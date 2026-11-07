@@ -53,7 +53,11 @@ weight, never drawn).
     pace level 1, so a character standing takes the coin's side); CT_DODGE_* (FUN_00040280 /
     FUN_00040510: the cooldowns DODGE 3, STUN and KNOCKDOWN 2 s) and the stand. It waits for the motion
     (states 9 / 10, 0x37790); **at its end the other timer is started at 1 s** (a pause running is stopped
-    and the fire timer started, 0x2d9ce-0x2da5a), so the next draw is the other kind.
+    and the fire timer started, 0x2d9ce-0x2da5a), so the next draw is the other kind. The data's sets
+    without the motions: ms_hound, ms_kingman and ms_hunter_lord have no short dodges (nor a crouch:
+    their CROUCH stands), ms_shadoon no short dodges, ms_shadoon_head none. (The demo's stands during
+    the wait keep the dodge's drive, `vary::stand_keeping_dodge`: a test map NPC sent one before its
+    model was in would lose it otherwise.)
   * RUN_FORWARD (124): a route to the target of more than one entry (state 8), walked to within 2 m. No
     enemy entry draws it (only the squad's personalities list it, at weight 0).
   * Each move but the stands is taken only when its end has a clear line to the target (FUN_0004cbc0: the
@@ -63,7 +67,10 @@ weight, never drawn).
   the target (brain+0x488, across) and calls the attack check at 25 degrees, so the strafes and the
   back-offs fire as they go while the fire timer runs; the move is FUN_0004d970 at the pace, neither held to
   the pace level nor slowed near its end (0x2e1d1: the update's last call wins over MOVE_LATERAL's own
-  `(.., 3, 1, 1)`). The approach (state 1) alone holds fire (#336).
+  `(.., 3, 1, 1)`). The approach (state 1) alone holds fire (#336). The campaign Hunter Lord has no
+  MT_RUN: its MOTIONs' transitions send a run request to its WALK, so its runs walk
+  (`goals::run_stand_in`, for every goal's walk; before #385 a run asked of it had no clip and never
+  moved it).
 * **The walk radius.** The lateral and back draws set brain+0x4f8 to 0.6 (and brain+0x4f4 to 3), and nothing
   puts the constructor's 1.5 back: ATTACK_FALLBACK's walk, the same update 0x29920, arrives within 0.6 m of
   its points from the first such draw on (`play_fallback.rs` reads `Vary::walk_radius`).

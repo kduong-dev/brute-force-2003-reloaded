@@ -471,6 +471,7 @@ pub fn go_facing(m: &mut Player, g: Option<&Graph>, target: Vec3, mv: Move, face
         }
         (mt, _) => (mt, false),
     };
+    let mt = mt.map(|mt| run_stand_in(m, mt));
     let held = way.length_squared() < 1e-6 || routes::shore(m, way, dt);
     match mt.filter(|_| !held) {
         Some(mt) => drive(m, mt, way, ready, face.is_some(), back),
@@ -479,6 +480,19 @@ pub fn go_facing(m: &mut Player, g: Option<&Graph>, target: Vec3, mv: Move, face
             m.router.avoid.stand();
         }
     }
+}
+
+/// `mt`, or MT_WALK for an MT_RUN that `m`'s MOTION table lacks. Of the data's motion sets only the
+/// campaign Hunter Lord's ms_hunter_lord (m09_c, m14_d) has no MT_RUN (#385's scan of the decoded
+/// sets), and its MOTIONs' transitions send a run request (motion-type 34) to its WALK MOTION
+/// h_09f372a5, from every MOTION but its second dash (whose goes to the dash h_f57a4192, which the
+/// demo doesn't follow): the game walks it where a run is asked (the motion request taking the
+/// current motion's transition, FUN_0012eab0). Without this a drive in MT_RUN has no clip and is
+/// dropped every frame, so a run asked of it (the approach's, ATTACK_VARY's RUN_LATERAL / RUN_BACK,
+/// the fallback's, the cover walk's: play_cover.rs `walk`) never moved it.
+pub fn run_stand_in(m: &Player, mt: i64) -> i64 {
+    let has = |mt: i64| m.loaded.as_ref().is_some_and(|l| l.motions.clip(mt, 0, true).is_some());
+    if mt == enemies::MT_RUN && !has(enemies::MT_RUN) && has(enemies::MT_WALK) { enemies::MT_WALK } else { mt }
 }
 
 /// The drive (play_enemies.rs) in motion type `mt` toward CARROT m along `way`: the drive it has
@@ -1227,7 +1241,7 @@ pub fn npc_fight(m: &mut Player, game: &Game, everyone: &[follow::Lead], g: Opti
             NpcMove::Stands
         }
         Act::Frame(f) => {
-            stand_npc(m);
+            vary::stand_keeping_dodge(m, stand_npc);
             if let (Some(n), Some(l)) = (m.npc.as_mut(), f.look.filter(|l| l.xz().length_squared() > 1e-6)) {
                 n.face = yaw_of(l);
             }

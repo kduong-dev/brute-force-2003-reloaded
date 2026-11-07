@@ -560,8 +560,20 @@ pub fn update(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, cx: &Ctx, stando
         f.look = None;
         f.fire = false;
     }
-    goals::stand(m);
+    stand_keeping_dodge(m, goals::stand);
     Out::Stand(f)
+}
+
+/// `stand` (a goal's stand: the walk let go, `brain::stop_walk`) for `m`, the drive of the dodge
+/// ATTACK_VARY sent kept: its motion starts in the body's step, which a test map NPC whose model
+/// came in after the frame that sent it hasn't had yet (the stand would drop it first and the
+/// motion wait, `dodging`, see the dodge over without its clip). Also `goals::npc_fight`'s.
+pub fn stand_keeping_dodge(m: &mut Player, stand: impl FnOnce(&mut Player)) {
+    let kept = m.enemy.drive.filter(|d| m.goals.vary.dodge.is_some_and(|(mt, _)| mt == d.mt));
+    stand(m);
+    if kept.is_some() {
+        m.enemy.drive = kept;
+    }
 }
 
 /// The state set (brain+0x4e8), logged.

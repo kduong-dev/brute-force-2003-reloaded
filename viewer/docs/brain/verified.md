@@ -441,9 +441,22 @@ todo/28-tutorial's takes:
     _RIGHT and MT_DODGE_SHORT_* in their MOTION tables; the Red Hand played DODGE_RIGHT (clip 19, 1.83 s),
     DODGE_SHORT_LEFT (clip 20, 1.13 s) and DODGE_LEFT (clip 18, 1.90 s), the Shrike DODGE_RIGHT (clip 10,
     1.00 s), each followed at its end by a fire draw; the DODGE cooldown (3 s) refused the dodges drawn
-    right after one; the Supermutant's were refused for no clear line from their places. A dodge sent
-    on an NPC's first fight frame, before its model is in, is lost (its spawn resets the drive): the
-    motion wait then sees it over at once.
+    right after one; the Supermutant's were refused for no clear line from their places. **A type
+    without the motions** (the decoded motion sets: ms_hound, ms_kingman and ms_hunter_lord have the
+    dodges but no short dodges or crouch, ms_shadoon no short dodges, ms_shadoon_head none; every
+    other enemy set has all three): the campaign Hunter Lord set to fight at `16,8` (`BF_TEST_NPC=
+    "0.5,hunter lord@m09_c,enemy,fight,16,8" BF_TEST_VARY=96,94`) logs its motions (MT_CROUCH false,
+    the dodges true, the short dodges false); every DODGE_SHORT drawn is refused ("the type has no
+    MT_DODGE_SHORT motion") and the DODGE after it taken: DODGE_RIGHT (clip 6, 1.10 s) at 0.07, 3.20,
+    6.33 and 9.47 s, each a pause behaviour whose end starts the fire timer (STAND_STILL then fires
+    2 s). Its first dodge was sent on its first fight frame, before its model was in: the stands that
+    follow (`vary::update`'s, `npc_fight`'s) let go of the drive, so before `stand_keeping_dodge` the
+    clip never started and the motion wait saw the dodge over at once (0.07 s, no clip played).
+    **No run:** its table has no MT_RUN, so its RUN_LATERAL's run drive had no clip and was dropped
+    every frame: it stood in state 5 from 2.07 s to the end of the run. Its MOTIONs' transitions send
+    a run request to its WALK (`goals::run_stand_in`); with `BF_TEST_VARY=90` it now walks the 3 m
+    (WALK clip 25 at 1.43 m/s, (16.00, 8.00) to (13.77, 6.84) in 1.87 s), then stands, its strafe a
+    pause behaviour.
   * **Regressions.** #384's take06 staging: the same story (h_157fd721 picked 9.5 m off, the hold, its
     10 s, the peek, PATH_TOWARD_HOME, the point again), the walk now firing (9 hits on Tex against 5 in
     the run) and 1.1 s longer (arrived 31.0 s against 29.9: its backing steps take FUN_0012cb40's 0.8 now;

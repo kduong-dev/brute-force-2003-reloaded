@@ -86,7 +86,9 @@ starts it.
   SLOW ones at the walk). A request for a motion type the current motion has no transition to
   fails and changes nothing (FUN_0012eab0), and the mutants have no BACKPEDAL: take07's Ugly asked
   BACKSTEP at the walk level and kept it for the 3 s of its fallback while the level climbed. The
-  demo's stand-in is the walking variant where the table lacks the run's. The speed is the motion's
+  demo's stand-in is the walking variant where the table lacks the run's; a forward run the table
+  lacks (the campaign Hunter Lord's, the only set with no MT_RUN) walks, where its MOTIONs'
+  transitions send the request (#385, `goals::run_stand_in`). The speed is the motion's
   (the walk speed for BACKSTEP) **x0.8, FUN_0012cb40's backward case** (`Drive::back`,
   `speed::AI_BACK_FACTOR`): the Ugly's 2.3 m/s walk backs off at 1.84, the footage's 1.82-1.83; the
   Red Hand's 5.5 m/s run at 4.4. The walk fires: `Drive::fire` keeps the brain's aim and fire

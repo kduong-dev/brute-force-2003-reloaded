@@ -1142,7 +1142,9 @@ fn walk(cv: &mut Cover, ctx: &Ctx, m: &mut Player, g: Option<&Graph>, target: Ve
             pick_mt(p.motion, walking, ahead, m)
         }
     };
-    let mt = fallback(m, mt, ahead);
+    // (a run the type's table lacks, the campaign Hunter Lord's: its walk, as its MOTIONs' transitions
+    // send the request, play_goals.rs `run_stand_in`)
+    let mt = goals::run_stand_in(m, fallback(m, mt, ahead));
     let goal = m.position.xz() + way.normalize_or_zero() * CARROT;
     if let Some(d) = m.enemy.drive.as_mut().filter(|d| d.mt == mt && d.ready) {
         d.goal = Some(goal);
