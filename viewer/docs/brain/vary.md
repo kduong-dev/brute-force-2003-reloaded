@@ -77,14 +77,19 @@ weight, never drawn).
 * **Back to the approach.** In state 2 with no draw due, a target beyond the stand-off whose approach may go
   (FUN_00023ee0) starts the approach again, standing up; in any state, a target beyond the held gun's reach
   (FUN_00023d00) does. At its home area's edge with the target outward the update fails before its states
-  (FUN_00024080); the demo stands and fires there, as before.
+  (FUN_00024080 at 0x2d866) and the attack goal is drawn again, its start refusing there too: `default`
+  comes to ATTACK_GUARD_CROUCH ([restarts.md](restarts.md); #385's second round: before, the demo stood
+  and fired as ATTACK_VARY). Beyond the gun's reach with the target unreachable the update fails and
+  posts HIDE (event 93), which the demo hasn't: it stands there.
 * **What it comes to for `default`:** the enemy fires for the 2, 5 or 4 s of its fire behaviour, standing,
   crouched or strafing 3 m, then holds fire through a short dodge (fires again when the dodge ends) or a
   2 s-drawn strafe after which **it stands holding fire**, nothing being due and the fire timer stopped,
-  until its goal starts again (the approach's end doesn't restart it; a pursuit, PATH_TOWARD_HOME, a
-  fallback, DEBUG1's return to cover or, in the game, a goal pushed over it such as EVT_SHOT_AT's GOAL_DODGE,
-  which the demo doesn't draw, do). As read; no take shows an ATTACK_VARY enemy left alone long enough
-  (todo/26's shot V1).
+  until its goal starts again (the approach's end doesn't restart it): a goal run over it ending
+  (EVT_SHOT_AT's GOAL_DODGE, a hit reaction, ATTACK_FALLBACK, PATH_TOWARD_HOME), or the attack goal drawn
+  again (a failure: the pursuit over, its home area's edge), whose start drops the behaviours and keeps
+  the timers, so the next draw is a pause one again (DODGE_SHORT, whose end starts the fire timer, or
+  another strafe): [restarts.md](restarts.md). With its target idle in the open and not shooting at it,
+  nothing does, as read; no take shows an ATTACK_VARY enemy left alone long enough (todo/26's shot V1).
 
 **Fire on the move elsewhere (#385).** The cover goal's walk to its point fires at 20 degrees with the look
 on the target unless it dashes (FUN_0002fd40 0x31341-0x3139d, the leads' §3.3; the burst gate's cover branch

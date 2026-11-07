@@ -472,3 +472,59 @@ todo/28-tutorial's takes:
     approach and fires only in its fire behaviours' windows: the Ugly NPC 20 m from Tex drew a
     RUN_LATERAL as its first, pause, behaviour and stood holding fire for the rest of the run (main's
     stood and fired throughout).
+* **#385's second round: the goals run over the attack goal** ([restarts.md](restarts.md); this build
+  against main 564131e's `bf_play_564131e.exe`; `BF_MUTE=1 BF_BACKGROUND=1 BF_NO_FADE=1`, 15 fps,
+  `BF_TEST_HEALTH=5000` on Tex). The measure is the tester's (`holds.py`): of ATTACK_VARY's half-second
+  rows (`BF_VARY_LOG=2`), the share standing in state 2 holding fire; with the hits that landed on Tex
+  (the damage log's "-> tex" lines). Round 1 is the tester's runs of 1ee050b / 7cd33ff. Unit tests: 328
+  pass (`play_restart.rs`: `the_shot_at_waits_for_the_fight_frame`, `a_reaction_pops_into_a_restart`,
+  `the_dodge_runs_until_its_motion_ends`).
+
+  | | round 1 | this | hits on Tex in the run |
+  |---|---|---|---|
+  | the tutorial's _18 at the plate, Tex idle (100 s) | 87%, longest 63.5 s | 50%, longest 29.0 s | 9 (round 1: 1); the leader in cover 46 |
+  | e23's ledge Ugly, Tex idle 23 m north | 86% | 100% | - |
+  | the same, Tex shooting at it (5000 hp) | - | 96%, longest 46.5 s | 1 |
+  | a test map Red Hand 20 m from Tex, idle (60 s) | never fires after 0.6 s | 98% | 0 (main 50) |
+  | the same, Tex shooting at it (5000 hp, the instant kill off) | - | 87-93% | 0 (main 50) |
+  | a test map Ugly 20 m from Tex, idle | never fires after 0.6 s | 98% | 0 (main 30) |
+  | the same, Tex shooting at it | - | 63-73% | 1-15 |
+
+  * **What runs as read.** EVT_SHOT_AT draws `default`'s entry on near misses (the ledge Ugly: 127 near
+    misses in 75 s, 7 GOAL_DODGEs, the rest NOOP, its GOAL_DODGE twice refused by the DODGE cooldown); a
+    GOAL_DODGE or a hit reaction pushed over the attack goal ends it and, at its end, starts it again
+    ("GOAL_DODGE over: its attack goal starts again", "the hit reaction over: ..."): the Red Hand NPC
+    under fire had 3-6 reactions and 1-2 dodges so in two runs, each followed by ATTACK_VARY's start. The pursuit's end
+    draws the attack goal again (_18 at 33.33 and 69.87 s: DEBUG1's cover test again, no point found).
+  * **Why it still stands holding fire under fire.** The start again drops the behaviours and keeps the
+    timers: the fire timer stopped, the pause "running" (never counted down), so its draw is a pause one
+    again (`default`: DODGE_SHORT 2 : RUN_LATERAL 2). The DODGE_SHORT is mostly refused, by the DODGE
+    cooldown the pushed GOAL_DODGE (3 s), a stun (2 s) or a knock-down (4 s) has just set (FUN_00040280,
+    0x3f460, 0x40870), or for no clear line from its place; the RUN_LATERAL that follows ends in the stand
+    again. Only a dodge taken by ATTACK_VARY itself (its end starts the fire timer at 1 s), the cover
+    goal's gate or the fallback's update start the fire timer. As read; answers-385 §5 expected "firing
+    again after each" restart, which these runs don't show: a question for the analyst (does anything on
+    a pushed goal's pop, its end 0x3f440 or the motion wait 0x37790, start the fire timer?).
+  * **The tutorial's _18** runs DEBUG1's ATTACK_VARY half because its pick finds no point, not because of
+    FUN_00036970 (which holds: Tex's threat 1.10 against its own 0.08 at 25 m): with Tex on the plate
+    (34.4, 94.3) h_1e75e701 (0.6, 65.2) is **30.27 degrees** off its facing against its 30-degree half cone
+    (`BF_COVER_LOG=2`), h_1772d797 is the leader's (picked at 16.60 s), h_e65f0eee is 36.44 degrees off,
+    h_09345e83 53.70, and the other two are over 50 m from Tex. A few tenths of a metre in where Tex stands
+    decides the first; in take05 it may well hold the point, firing all along from cover as the analyst
+    reads. A live read of the game's _18 (brain+0x44, +0x798, +0x510) would settle it. The marines aren't
+    among its contacts in this staging.
+  * **The first patrol at take07's spot**: the first hit at 12.3-12.4 s after the script start, as in round
+    1 (take07: 14.0 s).
+  * **The ledge Ugly idle**, 100% where round 1's ran 86%: its first draw (a pause one, the init's)
+    refuses DODGE_SHORT for no clear line from its place (-65.2, 28.4), now built from its hips and raised
+    again by FUN_0004cbc0 (the review's finding 2; round 1 took it from its feet and the dodge played), and
+    RUN_LATERAL for no 3 m link walk, so it comes to STAND_STILL and holds from its first frame.
+  * **The DEBUG1 retry gone**: _18's every-frame pick (526 refusals of each point in round 1's log at
+    `BF_COVER_LOG=2`) is no more; DEBUG1 picks at its starts only.
+  * **Regressions.** take06's cover staging: the same story to the frame (h_157fd721, arrival 31.00 s, the
+    step out 41.07, PATH_TOWARD_HOME 41.80, cover again 44.33, arrival 48.07). F2b with `BF_TEST_VARY=95`:
+    as round 1 (the fallback 37.47 s, PATH_TOWARD_HOME 40.20, the fallback started again from the held
+    event 42.53, over 44.07 at 8.1 m, then CROUCH drawn as a fire behaviour: the fallback's update had
+    the fire timer running); F2b's default draw as round 1 (a RUN_LATERAL out of its home area at 36.60).
+    The wall sentry: the same 55 events (its h_0bb586cf draw, ATTACK_GUARD or ATTACK_GUARD_CROUCH, differs
+    from run to run on one build: both stand and fire). The test map's Filthy Mutant fallback: the same.

@@ -40,8 +40,12 @@
 //!    it handles (the message handler 0x3dce0 returns at once when the goal's hook says 1).
 //!  - **DEBUG1** (`debug1_start`, `fight`): its start (0x36a70) tries cover only when the brain is
 //!    hurt below half or outnumbered (FUN_00036970 with the threat score FUN_0004a3a0 and its sum
-//!    FUN_0004a280, `outnumbered`), else ATTACK_VARY; the cover ended (done or failed), ATTACK_VARY
-//!    (0x36b70), and from ATTACK_VARY, 5 s on, cover again whenever FUN_00036970 says so.
+//!    FUN_0004a280, `outnumbered`), else ATTACK_VARY, whose start refuses at the home area's edge with
+//!    the target outward, and DEBUG1's with it (#385); the cover ended (done or failed), ATTACK_VARY
+//!    (0x36b70), kept until DEBUG1's start runs again: a goal run over it ends (play_restart.rs), or
+//!    the attack goal is drawn again. The update's own retry of cover from ATTACK_VARY, 5 s on, is dead
+//!    as compiled (0x36c48-0x36c62 needs its timer's time left below zero, which the timer list's tick
+//!    never leaves: answers-385 §2.3), so the demo has none (#385; before, it tried every frame).
 //!
 //! What the demo leaves out (brain/cover.md "Cover", brain/not-done.md "Not done"): the help call
 //! EVT_ALARM_CLOSE_RANGE at the pick (#26 part F), the squad's broadcasts (EVT_ORDER_*: no level
@@ -165,8 +169,6 @@ const OUT_CUT: f32 = 3.0;
 const ONE_MORE: f32 = 1.0;
 /// FUN_0002f960's extra field of view (degrees, 0x41f00000) when state 2 asks.
 const FLANK_EXTRA: f32 = 30.0;
-/// DEBUG1's timer before it tries cover again (0x36adc / 0x36b1b: 5.0, 0x40a00000).
-const VARY_TIME: f32 = 5.0;
 /// The random spans (FUN_00023900(a, b), s), by where each is drawn: the arrival's hold
 /// (0x3123b), the pop-up's peek (0x303c3), the open fire's hold (0x3042b), the step's (FUN_00047b40),
 /// the time out (states 4 and 6, 0x30a33, 0x30ac7), the walk back's hold (FUN_00047f20), the hold
@@ -294,10 +296,9 @@ pub struct Cover {
     /// where the character was at state 3's last frame (FUN_00025870's from: the walk back's pass
     /// test)
     last: Option<Vec3>,
-    /// GOAL_DEBUG1's: ATTACK_VARY's half runs (holder+0x758 = 1), and its timer (holder+0x75c,
-    /// s left; None stopped)
+    /// GOAL_DEBUG1's: ATTACK_VARY's half runs (holder+0x758 = 1). (Its 5 s timer, holder+0x75c, set
+    /// with it at 0x36adc / 0x36b1b, is read only by the update's dead retry: not kept, #385.)
     vary: bool,
-    vary_timer: Option<f32>,
 }
 
 impl Cover {
@@ -311,18 +312,14 @@ impl Cover {
         }
     }
 
-    /// The frame's time on its own clocks: the blacklist's (FUN_00048080, from the AI update
-    /// 0x1b10d, every frame whatever the goal) and DEBUG1's timer (on the brain's timer list,
-    /// brain+0x79c registered at 0x1746b). (The DODGE cooldown, brain+0x104, is ATTACK_VARY's too:
+    /// The frame's time on its own clock: the blacklist's (FUN_00048080, from the AI update 0x1b10d,
+    /// every frame whatever the goal). (The DODGE cooldown, brain+0x104, is ATTACK_VARY's too:
     /// `vary::Vary::dodge_cool`, since #385.)
     pub fn tick(&mut self, dt: f32) {
         for b in self.blacklist.iter_mut() {
             b.1 -= dt;
         }
         self.blacklist.retain(|b| b.1 > 0.0);
-        if let Some(t) = self.vary_timer.as_mut() {
-            *t -= dt;
-        }
     }
 }
 
@@ -439,10 +436,9 @@ fn label(g: &Graph, p: u32) -> String {
 pub fn start(cv: &mut Cover, m: &mut Player, g: Option<&mut Graph>, goal: i64, ctx: &Ctx) -> bool {
     cv.goal = None;
     cv.vary = false;
-    cv.vary_timer = None;
     let Some(g) = g else {
         // (no level points: no cover; DEBUG1 goes to ATTACK_VARY, `debug1_start`)
-        if goal == GOAL_DEBUG1 && ctx.target.is_some() {
+        if goal == GOAL_DEBUG1 && ctx.target.is_some() && !vary_refused(m, ctx) {
             cv.goal = Some(goal);
             to_vary(cv, m, ctx, "no world points");
             return true;
@@ -458,9 +454,17 @@ pub fn start(cv: &mut Cover, m: &mut Player, g: Option<&mut Graph>, goal: i64, c
         cv.goal = Some(goal);
     } else if log_level() > 0 || log_on() {
         println!("t={:.2} brain {}: {} refused (its start: {})", m.sim_time, ctx.label, name(goal),
-                 if goal == GOAL_ATTACK_COVER { "no cover point to be had" } else { "no target" });
+                 if goal == GOAL_ATTACK_COVER { "no cover point to be had" } else { "no target, or ATTACK_VARY's start refused at its home area's edge" });
     }
     ok
+}
+
+/// Whether ATTACK_VARY's start refuses for `m` (FUN_00024080(brain, target, 1.0) at 0x2cac2): at its
+/// home area's edge with its target outward (play_goals.rs `Leash::at_edge`). DEBUG1's start refuses
+/// with it when it doesn't take cover (#385; answers-385 §4: `default` then comes to its weight-0
+/// ATTACK_GUARD_CROUCH).
+fn vary_refused(m: &Player, ctx: &Ctx) -> bool {
+    ctx.target.is_some_and(|t| ctx.leash.at_edge(m.position, t.at))
 }
 
 /// The goal's name for the log.
@@ -480,8 +484,11 @@ fn log_on() -> bool {
 
 /// GOAL_DEBUG1's start (0x36a70): no target, refused; FUN_00036970 (`Ctx::outnumbered`) says take
 /// cover: ATTACK_COVER's start (`pick` at 0.75-30 m), holder+0x758 = 0; refused, or not
-/// outnumbered: ATTACK_VARY's start (`to_vary`). (Corrects todo/26 leads §3.5, which read only the
-/// update: the start tries cover only for a brain under half its hit points or outnumbered.)
+/// outnumbered: ATTACK_VARY's start (`to_vary`), which refuses at the home area's edge with the
+/// target outward, and DEBUG1's start with it (`vary_refused`, #385). (Corrects todo/26 leads §3.5,
+/// which read only the update: the start tries cover only for a brain under half its hit points or
+/// outnumbered.) It runs at each start of the attack goal: the fight's first frame, the attack goal
+/// drawn again, and a goal that ran over it ending (play_restart.rs).
 fn debug1_start(cv: &mut Cover, m: &mut Player, g: &mut Graph, ctx: &Ctx) -> bool {
     if ctx.target.is_none() {
         return false;
@@ -493,19 +500,21 @@ fn debug1_start(cv: &mut Cover, m: &mut Player, g: &mut Graph, ctx: &Ctx) -> boo
         }
         return true;
     }
+    if vary_refused(m, ctx) {
+        return false;
+    }
     to_vary(cv, m, ctx, if ctx.outnumbered { "no cover point to be had" } else { "not hurt or outnumbered (FUN_00036970)" });
     true
 }
 
 /// DEBUG1 turns to ATTACK_VARY (its start, the holder's +0x78: the demo's approach starts afresh,
-/// play_goals.rs `fight`): holder+0x758 = 1 and its 5 s timer (FUN_000124f0(5.0) on holder+0x75c).
+/// play_goals.rs `fight`): holder+0x758 = 1. It stays there until DEBUG1's start runs again (see the
+/// module notes: the update's retry of cover is dead).
 fn to_vary(cv: &mut Cover, m: &mut Player, ctx: &Ctx, why: &str) {
     cv.vary = true;
-    cv.vary_timer = Some(VARY_TIME);
     m.goals.fight_paused();
     if log_level() > 0 || log_on() {
-        println!("t={:.2} brain {}: GOAL_DEBUG1 runs ATTACK_VARY ({why}; {}); cover tried again in {VARY_TIME} s when hurt or outnumbered", m.sim_time, ctx.label,
-                 threat_note(ctx));
+        println!("t={:.2} brain {}: GOAL_DEBUG1 runs ATTACK_VARY ({why}; {})", m.sim_time, ctx.label, threat_note(ctx));
     }
 }
 
@@ -530,7 +539,6 @@ pub fn end(cv: &mut Cover, m: &mut Player, g: Option<&mut Graph>) {
     cv.point = None;
     cv.goal = None;
     cv.vary = false;
-    cv.vary_timer = None;
     cv.crouched = false;
     cv.dodge = None;
 }
@@ -545,14 +553,12 @@ pub fn dead(m: &mut Player, g: Option<&mut Graph>) {
     m.brain = Some(b);
 }
 
-/// Who asks for a cover pick (the log's): a goal's start, the re-pick from state 2 (FUN_0002f270's
-/// flag 1), DEBUG1's retry from ATTACK_VARY (each frame once its timer is out, as the game's: its
-/// failures logged at BF_COVER_LOG=2 only).
+/// Who asks for a cover pick (the log's): a goal's start, or the re-pick from state 2
+/// (FUN_0002f270's flag 1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Pick {
     Start,
     Again,
-    Retry,
 }
 
 /// FUN_0002f270(brain, `min`, `max`, flag) for `m` (see the module notes): the target's reach
@@ -569,7 +575,7 @@ fn pick(cv: &mut Cover, m: &mut Player, g: &mut Graph, ctx: &Ctx, min: f32, max:
     let Some(target) = ctx.target else { return false };
     let apart = target.hips.distance(ctx.hips);
     if target.seen && apart >= ctx.reach {
-        if log > u8::from(why == Pick::Retry) {
+        if log > 0 {
             println!("t={now:.2} brain {}: no cover pick: its target {apart:.1} m off is beyond its gun's reach {:.1} m (FUN_00023d00)", ctx.label, ctx.reach);
         }
         return false;
@@ -592,7 +598,7 @@ fn pick(cv: &mut Cover, m: &mut Player, g: &mut Graph, ctx: &Ctx, min: f32, max:
         }
     }
     let Some(p) = found else {
-        if log > u8::from(why == Pick::Retry) {
+        if log > 0 {
             println!("t={now:.2} brain {}: no cover point {} {min}-{max} m from it facing its {} enem{}", ctx.label, if again { "to move to" } else { "found" },
                      enemies.len(), if enemies.len() == 1 { "y" } else { "ies" });
         }
@@ -691,7 +697,7 @@ fn faces(cp: &CoverPoint, at: Vec3, me: Vec3, e: Vec3) -> Option<String> {
     }
     let angle = cone_angle(cp, at, e);
     if angle >= cp.fov * 0.5 {
-        return Some(format!("an enemy {angle:.0} deg off its facing (cone {:.0})", cp.fov * 0.5));
+        return Some(format!("an enemy {angle:.2} deg off its facing (cone {:.0})", cp.fov * 0.5));
     }
     None
 }
@@ -742,23 +748,10 @@ pub fn fight(cv: &mut Cover, m: &mut Player, g: Option<&mut Graph>, goal: i64, c
     if cv.goal != Some(goal) && !start(cv, m, g.as_deref_mut(), goal, ctx) {
         return Turn::Over;
     }
+    // (0x36c32-0x36c82: DEBUG1's ATTACK_VARY half runs ATTACK_VARY's update; its retry of cover there
+    // is dead as compiled, see the module notes)
     if goal == GOAL_DEBUG1 && cv.vary {
-        // (0x36c32-0x36c82: ATTACK_VARY's update, then with its timer out FUN_00036970 and cover's
-        // start again; the demo tries before VARY's frame, the order a frame apart)
-        let out = cv.vary_timer.is_some_and(|t| t < 0.0);
-        if out && ctx.outnumbered {
-            if let Some(g) = g.as_deref_mut() {
-                if pick(cv, m, g, ctx, MIN_RADIUS, MAX_RADIUS, Pick::Retry) {
-                    cv.vary = false;
-                    if log_level() > 0 || log_on() {
-                        println!("t={:.2} brain {}: GOAL_DEBUG1 takes cover again (FUN_00036970: hurt or outnumbered; {})", m.sim_time, ctx.label, threat_note(ctx));
-                    }
-                }
-            }
-        }
-        if cv.vary {
-            return Turn::Vary;
-        }
+        return Turn::Vary;
     }
     let Some(g) = g else { return Turn::Vary };
     let (status, did) = update(cv, m, g, ctx, dt);

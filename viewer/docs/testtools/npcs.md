@@ -38,7 +38,11 @@
     enemy type's) runs ATTACK_VARY's behaviours there instead ([brain/vary.md](../brain/vary.md)): it
     dodges, crouches, stands and strafes (straight, 3 m, on the test map's floor) and fires only in its
     fire behaviours' windows, so after a strafe drawn as a pause it stands holding fire, as the game's
-    code reads (`BF_VARY_LOG=1` says why; `BF_TEST_VARY=<goal>,...` picks the behaviours). A hostile it sees within its too-close radius (3 m for the Red Hand and the
+    code reads (`BF_VARY_LOG=1` says why; `BF_TEST_VARY=<goal>,...` picks the behaviours). A shot passing
+    close to it (EVT_SHOT_AT: `default`'s GOAL_DODGE 1 : NOOP 9) and a hit reaction run over its attack
+    goal and start it again when they end ([brain/restarts.md](../brain/restarts.md)); with nobody shooting
+    at it, nothing does. To shoot at one that survives: `BF_TEST_TOGGLE_KILL=0.2` (the instant kill off),
+    `BF_TEST_NPC_HP`, `BF_TEST_AIM_HOSTILE`. A hostile it sees within its too-close radius (3 m for the Red Hand and the
     mutants) sends it back (ATTACK_FALLBACK, #383, [brain.md](../brain/fallback.md) "The fallback"): 7 m straight
     away from it on the floor, facing and firing at it, done once it is 8 m off or at the walk's end
     (a target that follows doesn't start it again meanwhile: the event stays queued); a Filthy Mutant

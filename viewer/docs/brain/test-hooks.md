@@ -9,7 +9,10 @@
   sight ray ran between, their hips and its muzzle, #244), the muzzle corridor to each contact
   each time it changes (the head's and the hips', reason 4: "The muzzle corridor"),
   EVT_SHOT_BLOCKAGE when it posts, its target, contacts forgotten (and why), a shooter it learns
-  of, stopping to fight. The copies are named as the triggers' log names them. `BF_SIGHT_LOG=1`
+  of, stopping to fight; since #385's second round each EVT_SHOT_AT draw, each goal run over the
+  attack goal (GOAL_DODGE, a hit reaction), each start of the attack goal again under one, and each
+  failure of the attack goal drawn again ([restarts.md](restarts.md)), the test map's NPCs set to fight
+  too. The copies are named as the triggers' log names them. `BF_SIGHT_LOG=1`
   prints the corridor lines for the squad's AI and the NPCs the same way.
 * `BF_TEST_AIM_HOSTILE=<s>`: from that time the controlled character's camera turns onto the
   nearest living hostile it can see (within 120 m, nothing of the world in between: its chest,
@@ -38,8 +41,8 @@
 * `BF_COVER_LOG=1` (#384): the cover goals' events: each pick (the point, how far, from the
   target, its cone and bits), DEBUG1's halves with FUN_00036970's numbers (the hit points' share,
   its own threat at 25 m, its target's, the sum), the states, the peeks, the exits, the hits that
-  blow the cover. `=2` also why each cover point the flood met was passed over, every retry of a
-  DEBUG1 waiting in ATTACK_VARY, and a row every half second of each cover goal (`cover t=...`:
+  blow the cover. `=2` also why each cover point the flood met was passed over (the cone's angle to
+  two decimals), and a row every half second of each cover goal (`cover t=...`:
   its state, point, how far off it, the hold, the time at the point, the peek and re-pick timers,
   the crouch, the motion, where it is, its facing and how far its target).
 * `BF_VARY_LOG=1` (#385): ATTACK_VARY's behaviours ([vary.md](vary.md)): once, what the character's
@@ -92,4 +95,8 @@ BF_TEST_GOTO=4.5,30,4.5,30 BF_TEST_NPC="0.5,h_0b5f6e21,enemy,fight,4.5,28" BF_TE
 BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="24,me,-61.0,47.5,0" BF_TEST_TURN=25.5,40 BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_VARY_LOG=1 BF_GOAL_WATCH=0.25 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # (#385) the test map: an Ugly Mutant set to fight 20 m from Tex (no cover for an NPC: DEBUG1 runs ATTACK_VARY), every draw a dodge first (BF_TEST_VARY: the type has MT_DODGE_LEFT / _RIGHT)
 BF_TEST_GOTO=4.5,30,4.5,30 BF_TEST_NPC="0.5,ugly mutant@e23,enemy,fight,4.5,10" BF_TEST_VARY=94 BF_TEST_HEALTH=5000 BF_VARY_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play -- --test
+# (#385, #405) the goals run over the attack goal: the same NPC with Tex shooting at it (the instant kill off, 5000 hp): EVT_SHOT_AT's draws, its GOAL_DODGE and the hit reactions, each with its attack goal's start again after
+BF_TEST_GOTO=4.5,30,4.5,30 BF_TEST_NPC="0.5,ugly mutant@e23,enemy,fight,4.5,10" BF_TEST_NPC_HP=1.0,all,5000 BF_TEST_TOGGLE_KILL=0.2 BF_TEST_AIM_HOSTILE=2 BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_VARY_LOG=2 BF_GOAL_WATCH=0.5 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play -- --test
+# (#385, #405) the e23 ledge Ugly with Tex 23 m north shooting at it (5000 hp, put where it stands)
+BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP=24,me,-60.0,55.0,0 BF_TEST_PUT="23.0,h_e8008de4,-62.2,32.36,,5000" BF_TEST_TURN=25.5,40 BF_TEST_AIM_HOSTILE=26 BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_VARY_LOG=2 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 ```

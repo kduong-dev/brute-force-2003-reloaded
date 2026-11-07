@@ -1295,7 +1295,9 @@ const H_HOME_HEIGHT: u32 = 0x062F_BAF0;
 /// near miss as EVT_SHOT_AT for its command mode's personality (`Command::post`; #318: the
 /// follow, guard and moveout personalities grant combat on them, play_orders.rs `update`). A brain
 /// holding cover takes both into its cover goal's hook first (play_cover.rs `hit`, `shot_at`: the
-/// hits that blow the cover, the peeks cut short; #384).
+/// hits that blow the cover, the peeks cut short; #384). A near miss on a brain that knows an enemy,
+/// the hook not keeping it, is EVT_SHOT_AT for its goal machine (play_restart.rs: `default`'s
+/// GOAL_DODGE 1 : NOOP 9 over the attack goal; #405), and so is one on a test map NPC set to fight.
 pub fn attacked(u: &mut Player, by: Who, hit: bool) {
     if u.dead {
         return;
@@ -1309,16 +1311,25 @@ pub fn attacked(u: &mut Player, by: Who, hit: bool) {
         if hit && by != me {
             u.sensor.shot_by = Some(by);
         }
+        // (a test map NPC set to fight takes the near miss as a brain with an enemy known does:
+        // EVT_SHOT_AT for its goal machine, play_restart.rs; #405)
+        if !hit && by != me && knows && u.npc.is_some_and(|n| n.fight) {
+            restart::shot_at(u);
+        }
         return;
     }
     let Some(mut b) = u.brain.take() else { return };
     // (the cover goal's hook first, FUN_000313e0 at the head of the message handler 0x3dce0: the
-    // hit counted as EVT_DAMAGED, the near miss as EVT_SHOT_AT, which the hook keeps; #384)
+    // hit counted as EVT_DAMAGED, the near miss as EVT_SHOT_AT, which the hook keeps; #384. Not kept,
+    // a near miss with an enemy known is EVT_SHOT_AT for the goal machine, play_restart.rs: #405)
     if by != me {
         if hit {
             cover::hit(&mut b.cover, u, &b.label);
         } else {
             cover::shot_at(&mut b.cover, u);
+            if knows && !cover::takes(&b.cover, personality::EVT_SHOT_AT) {
+                restart::shot_at(u);
+            }
         }
     }
     if !(by == me || (!hit && knows)) {
@@ -1519,6 +1530,40 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
             m.brain = Some(b);
             return;
         }
+        // the goals run over the attack goal (#385, #405; play_restart.rs): EVT_SHOT_AT's GOAL_DODGE
+        // (20.15, under the fallback's 20.17, which ran above; the cover goal's hook keeps the event
+        // while the cover holds) and the hit reactions. The attack goal's end as one is pushed
+        // (FUN_0003b750 at 0x3b7ad: DEBUG1's and ATTACK_COVER's let the point go and reset the route,
+        // ATTACK_VARY's resets the route), and its start again when it's over (FUN_000377b0 at 0x37d85):
+        // `cover::fight` starts the cover goals afresh, the approach is decided again
+        let takes = !guard && !cover::takes(&b.cover, personality::EVT_SHOT_AT);
+        match restart::run(m, game, b.personality, takes, &b.label) {
+            restart::Out::Off => {}
+            restart::Out::Runs { pushed, dodge } => {
+                if pushed {
+                    cover::end(&mut b.cover, m, graph.as_deref_mut());
+                    m.router.stop = None;
+                }
+                vary::stand_keeping_dodge(m, goals::stand);
+                if let Some(mt) = dodge.filter(|_| !enemies::reacting(m)) {
+                    enemies::drive(m, mt, None, true);
+                }
+                // (no attack check under it: no fire; the gun stays raised, the look on the target)
+                if let Some(f) = foe {
+                    let to = f.at - m.position;
+                    npc.face = (-to.x).atan2(-to.z);
+                }
+                m.npc = Some(npc);
+                testtools::npc_ai(m, None, None, dt);
+                m.aim = true;
+                m.brain = Some(b);
+                return;
+            }
+            restart::Out::Popped => {
+                b.cover.goal = None;
+                m.goals.restart_attack();
+            }
+        }
         if m.goals.attack.is_none() {
             // (the fight begins, or its attack goal is drawn again after ATTACK_COVER ended: the walk
             // it had given up, the attack goal's start resetting the route, FUN_0002e490; the patrol
@@ -1532,9 +1577,12 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
             }
             let u = m.random(1_000_000) as f32 / 1_000_000.0;
             // (a goal whose start refuses is struck out and the draw made again, FUN_00054bc0:
-            // ATTACK_COVER's pick and DEBUG1's start, play_cover.rs)
-            let goal = goals::draw_attack(game, b.personality, u, |goal| cover::runs(goal) && !cover::start(&mut b.cover, m, graph.as_deref_mut(), goal, &ctx))
-                .unwrap_or(0);
+            // ATTACK_COVER's pick and DEBUG1's start, play_cover.rs; ATTACK_VARY's at its home area's
+            // edge with the target outward, FUN_00024080 at 0x2cac2, #385)
+            let edge = foe.is_some_and(|f| b.leash.at_edge(m.position, f.at));
+            let goal = goals::draw_attack(game, b.personality, u, |goal| {
+                (cover::runs(goal) && !cover::start(&mut b.cover, m, graph.as_deref_mut(), goal, &ctx)) || (goal == goals::GOAL_ATTACK_VARY && edge)
+            }).unwrap_or(0);
             if log {
                 println!("t={:.2} brain {}: its attack goal {goal} (personality h_{:08x}'s EVT_ENEMY_SEEN){}", m.sim_time, b.label, b.personality,
                          if cover::runs(goal) { ": the cover goals (play_cover.rs)" } else if goals::approaches(goal).is_some() { ": approaches beyond its stand-off" } else { ": stands" });
@@ -1587,6 +1635,13 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
                             goals::Act::Stands => false,
                             goals::Act::Frame(f) => {
                                 frame = Some(f);
+                                false
+                            }
+                            // (the attack goal failed, #385: its end, DEBUG1's letting the cover point
+                            // go, and EVT_ENEMY_SEEN's entry drawn again next frame)
+                            goals::Act::Failed => {
+                                cover::end(&mut b.cover, m, graph.as_deref_mut());
+                                m.goals.redraw_attack();
                                 false
                             }
                         }

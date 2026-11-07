@@ -564,12 +564,14 @@ pub fn update(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, cx: &Ctx, stando
     Out::Stand(f)
 }
 
-/// `stand` (a goal's stand: the walk let go, `brain::stop_walk`) for `m`, the drive of the dodge
-/// ATTACK_VARY sent kept: its motion starts in the body's step, which a test map NPC whose model
-/// came in after the frame that sent it hasn't had yet (the stand would drop it first and the
-/// motion wait, `dodging`, see the dodge over without its clip). Also `goals::npc_fight`'s.
+/// `stand` (a goal's stand: the walk let go, `brain::stop_walk`) for `m`, the drive of a dodge kept
+/// (MT_DODGE_LEFT to MT_DODGE_SHORT_RIGHT: the one ATTACK_VARY sent, or EVT_SHOT_AT's GOAL_DODGE,
+/// play_restart.rs): its motion starts in the body's step, which a test map NPC whose model came in
+/// after the frame that sent it hasn't had yet (the stand would drop it first and the motion wait,
+/// `dodging`, see the dodge over without its clip). A dodge's drive goes with its clip's end
+/// (play_enemies.rs `step`). Also `goals::npc_fight`'s.
 pub fn stand_keeping_dodge(m: &mut Player, stand: impl FnOnce(&mut Player)) {
-    let kept = m.enemy.drive.filter(|d| m.goals.vary.dodge.is_some_and(|(mt, _)| mt == d.mt));
+    let kept = m.enemy.drive.filter(|d| (MT_DODGE_LEFT..=MT_DODGE_SHORT_RIGHT).contains(&d.mt));
     stand(m);
     if kept.is_some() {
         m.enemy.drive = kept;
@@ -728,40 +730,14 @@ fn start(m: &mut Player, g: Option<&mut Graph>, cx: &Ctx, foe: &Foe, goal: i64) 
         }
         DODGE | DODGE_SHORT => {
             let short = goal == DODGE_SHORT;
-            // (GOAL_DODGE's start 0x40420: the type's dodges, the DODGE cooldown off; DODGE_SHORT's
-            // 0x40630: the short dodges, the cooldown off, not crouched)
-            if !(if short { cx.short_dodges } else { cx.dodges }) {
-                return (None, format!("the type has no {} motion", if short { "MT_DODGE_SHORT" } else { "MT_DODGE" }));
-            }
-            if m.goals.vary.dodge_cool > 0.0 {
-                return (None, format!("the DODGE cooldown, {:.1} s left", m.goals.vary.dodge_cool));
-            }
-            if short && m.goals.vary.crouch {
-                return (None, "crouched".into());
-            }
-            // (a coin for the side, then the feelers 5 m along it, the other side when blocked;
-            // FUN_0003fff0)
-            let mut side = if m.unit() > COIN { 1.0 } else { -1.0 };
-            let right = right_of(m.cam_yaw);
-            let mut tries = 0;
-            while tries < 2 && blocked(m, right * side) {
-                side = -side;
-                tries += 1;
-            }
-            if tries == 2 {
-                return (None, "both sides blocked within 5 m (FUN_0003fff0)".into());
-            }
-            let at = m.position + right * side * DODGE_REACH;
+            let (mt, at) = match dodge_start(m, cx.dodges, cx.short_dodges, short) {
+                Ok(d) => d,
+                Err(why) => return (None, why),
+            };
             // (FUN_0004cbc0 from the dodge's place, brain+0x7c0)
             if !clear_from(m, g.as_deref(), at, foe) {
                 return (None, format!("no clear line from its place ({:.1}, {:.1}) to the target", at.x, at.z));
             }
-            let mt = match (short, side > 0.0) {
-                (false, true) => MT_DODGE_RIGHT,
-                (false, false) => MT_DODGE_LEFT,
-                (true, true) => MT_DODGE_SHORT_RIGHT,
-                (true, false) => MT_DODGE_SHORT_LEFT,
-            };
             m.goals.vary.dodge = Some((mt, false));
             dodge_sent(m);
             // (FUN_0003f0e0(0): stood up)
@@ -792,6 +768,46 @@ fn start(m: &mut Player, g: Option<&mut Graph>, cx: &Ctx, foe: &Foe, goal: i64) 
         // (the switch's default, 125 RUN_ANY among them: state 2, nothing reset)
         _ => (Some(State::Stand), String::new()),
     }
+}
+
+/// GOAL_DODGE's start (0x40420) for `m`, or GOAL_DODGE_SHORT's (0x40630) when `short`, up to its
+/// command: the type's motions (`dodges` MT_DODGE_LEFT / _RIGHT, `short_dodges` MT_DODGE_SHORT_*:
+/// type+0x1a8 bits 10 and 11), the DODGE cooldown (brain+0x104) not running, not crouched for the
+/// short one (brain+0x3cc); a coin for the side (0x40464-0x404a4, 0x40678-0x40692: right over 0.5),
+/// and FUN_0003fff0's feelers 5 m along it, the other side when blocked, none when both are. The motion
+/// it sends (CT_DODGE_*: its MT) and its place, brain+0x7c0: the character's node position (its
+/// vtable +0x40, the hips: `missile::root_point`) plus the side times brain+0x364 (5 m) times the view
+/// frame's first column (FUN_0003fff0's last lines; #385's review, finding 2: the feet before). The
+/// caller sends it (`dodge_sent`): ATTACK_VARY's set-up after its clear-line test from the place, and
+/// EVT_SHOT_AT's GOAL_DODGE as it is (play_restart.rs).
+pub fn dodge_start(m: &mut Player, dodges: bool, short_dodges: bool, short: bool) -> Result<(i64, Vec3), String> {
+    if !(if short { short_dodges } else { dodges }) {
+        return Err(format!("the type has no {} motion", if short { "MT_DODGE_SHORT" } else { "MT_DODGE" }));
+    }
+    if m.goals.vary.dodge_cool > 0.0 {
+        return Err(format!("the DODGE cooldown, {:.1} s left", m.goals.vary.dodge_cool));
+    }
+    if short && m.goals.vary.crouch {
+        return Err("crouched".into());
+    }
+    let mut side = if m.unit() > COIN { 1.0 } else { -1.0 };
+    let right = right_of(m.cam_yaw);
+    let mut tries = 0;
+    while tries < 2 && blocked(m, right * side) {
+        side = -side;
+        tries += 1;
+    }
+    if tries == 2 {
+        return Err("both sides blocked within 5 m (FUN_0003fff0)".into());
+    }
+    let at = missile::root_point(m) + right * side * DODGE_REACH;
+    let mt = match (short, side > 0.0) {
+        (false, true) => MT_DODGE_RIGHT,
+        (false, false) => MT_DODGE_LEFT,
+        (true, true) => MT_DODGE_SHORT_RIGHT,
+        (true, false) => MT_DODGE_SHORT_LEFT,
+    };
+    Ok((mt, at))
 }
 
 /// FUN_0003fff0's feelers for `m` along `dir` (unit, across): FUN_00018c40 with the forced length

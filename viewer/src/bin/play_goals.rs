@@ -212,6 +212,9 @@ pub struct Goals {
     /// ATTACK_VARY's behaviours past its approach, the fire and pause timers the attack check's burst
     /// gate runs, the walk radius and the DODGE cooldown (#385, play_vary.rs)
     pub vary: vary::Vary,
+    /// the goals pushed over the attack goal (EVT_SHOT_AT's GOAL_DODGE, the hit reactions) and the
+    /// attack goal's start again under them (#385, #405, play_restart.rs)
+    pub pushed: restart::State,
 }
 
 /// The attack goal's approach (brain+0x4a8, FUN_0002e490 / FUN_0002e9c0): 0 not decided (the
@@ -242,6 +245,11 @@ impl Goals {
     fn now(&self) -> &'static str {
         if self.toward {
             "PATH_TOWARD_HOME"
+        } else if let Some(o) = self.pushed.over() {
+            match o {
+                restart::Over::Dodge(_) => "GOAL_DODGE (EVT_SHOT_AT)",
+                restart::Over::Reaction => "a hit reaction",
+            }
         } else if let Some(w) = self.fallback.walk {
             w.name()
         } else if self.guard > 0.0 {
@@ -286,6 +294,18 @@ impl Goals {
         self.guard = 0.0;
         self.foe = None;
         self.fallback.fight_over();
+        // (nothing waits over the attack goal; a dodge or reaction still playing plays out)
+        self.pushed = restart::State::default();
+    }
+
+    /// The attack goal's start again under a goal that ran over it (FUN_000377b0 at 0x37d85,
+    /// play_restart.rs): its approach decided again and ATTACK_VARY's behaviours dropped by its start
+    /// (`fight`, FUN_0002c9d0), the pursuit's state with it; the goal drawn, its timers and the walk
+    /// away from a target too close kept. The cover goals' start is the caller's (play_brain.rs: the
+    /// end called as the goal was pushed lets `cover::fight` start them again).
+    pub fn restart_attack(&mut self) {
+        self.approach = Approach::Start;
+        self.pursuit = Pursuit::Off;
     }
 
     /// The attack goal is broken off for a while (PATH_TOWARD_HOME over it): its approach and the
@@ -861,11 +881,17 @@ pub enum Act {
     /// it walks firing at its target as the `WalkFire` says (ATTACK_VARY's moves, play_vary.rs)
     WalksFiring(vary::WalkFire),
     /// it stands and fires at what it sees, facing its target (GOAL_ATTACK's stand, a goal that
-    /// stands, ATTACK_VARY at its home area's edge)
+    /// stands)
     Stands,
     /// it stands as the frame says (ATTACK_VARY's stand, crouch and dodges, play_vary.rs: its look,
     /// whether it fires, its crouch, a dodge to start)
     Frame(cover::Frame),
+    /// the attack goal failed (#385): its end, and the personality's EVT_ENEMY_SEEN entry drawn again
+    /// (FUN_000377b0's pop: the goal's own event popped, FUN_000230d0 at 0x379ae, the target pick run
+    /// and the queue taken at once, 0x37e3d-0x37e73; the demo's draw comes the next frame). ATTACK_VARY
+    /// at its home area's edge with the target outward, and the pursuit over (the target found again);
+    /// it stands this frame
+    Failed,
 }
 
 /// One frame of `m`'s fight, the attack goal `goal` against `foe` (its target), over the level's
@@ -917,28 +943,42 @@ pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, pursue:
         m.goals.pursuit = if started { Pursuit::On } else { Pursuit::Tried };
     }
     if m.goals.pursuit == Pursuit::On {
-        // (done as soon as a contact is seen, 0x2c886-0x2c90b: back to the attack goal)
+        // (done as soon as a contact is seen, 0x2c886-0x2c90b. The target entry had gone, so the attack
+        // goal had failed: EVT_ENEMY_SEEN draws it again now, and its start runs, DEBUG1's cover test
+        // with it; #385, answers-385 §2.2)
         if m.goals.seen_for >= PURSUE_SEEN {
             if log {
-                println!("t={:.2} brain {label}: GOAL_PURSUE done: a contact seen", m.sim_time);
+                println!("t={:.2} brain {label}: GOAL_PURSUE done: a contact seen: its attack goal drawn again", m.sim_time);
             }
             m.goals.pursuit = Pursuit::Off;
-            m.goals.approach = Approach::Start;
             if let Some(g) = g.as_deref_mut() {
                 routes::stop(m, g);
             }
-        } else {
-            return if pursue_walk(m, g, &foe, leash, label, dt) { Act::Walks } else { Act::Stands };
+            return Act::Failed;
         }
+        return if pursue_walk(m, g, &foe, leash, label, dt) { Act::Walks } else { Act::Stands };
     }
     let Some(clamp) = approaches(goal) else {
         m.router.stop = None;
         return Act::Stands;
     };
     let stop = stop_short(standoff, near);
-    // (ATTACK_VARY's home-area edge, FUN_00024080: its start refuses and its update fails at the
-    // edge with the target outward, so it fights from there; GOAL_ATTACK, `clamp`, has no such test)
-    let edge = !clamp && leash.at_edge(m.position, foe.at);
+    // (ATTACK_VARY at its home area's edge with the target outward, FUN_00024080 with 1.0: its start
+    // refuses there (0x2cac2) and its update fails before its states (0x2d866), so the attack goal is
+    // drawn again: the personality's next goal, `default`'s and h_eed3a76a's ATTACK_GUARD_CROUCH, when
+    // no cover is taken (play_brain.rs, play_cover.rs `debug1_start`); #385. GOAL_ATTACK, `clamp`, has no
+    // such test)
+    if !clamp && leash.at_edge(m.position, foe.at) {
+        if log {
+            println!("t={:.2} brain {label}: at its home area's edge ({:.1} m in), its target outward: ATTACK_VARY fails (FUN_00024080): its attack goal drawn again",
+                     m.sim_time, leash.margin(m.position));
+        }
+        if let Some(g) = g.as_deref_mut() {
+            routes::stop(m, g);
+        }
+        m.router.stop = None;
+        return Act::Failed;
+    }
     if m.goals.approach == Approach::Start {
         // (the goal's start: approach 1 when FUN_00023ee0 lets it and the budgeted route is found;
         // a route over the budget, or none, marks the target unreachable at once, its contact's
@@ -948,7 +988,7 @@ pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, pursue:
         if !clamp {
             m.goals.vary.start();
         }
-        let open = !edge && m.goals.unreachable <= 0.0;
+        let open = m.goals.unreachable <= 0.0;
         m.goals.approach = if open && approach_route(m, g.as_deref_mut(), &foe, label) {
             Approach::On
         } else {
@@ -957,16 +997,6 @@ pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, pursue:
             }
             Approach::Standing
         };
-    }
-    if m.goals.approach == Approach::On && edge {
-        if log {
-            println!("t={:.2} brain {label}: at its home area's edge ({:.1} m in), its target outward: stands and fires (FUN_00024080)", m.sim_time,
-                     leash.margin(m.position));
-        }
-        if let Some(g) = g.as_deref_mut() {
-            routes::stop(m, g);
-        }
-        m.goals.approach = Approach::Standing;
     }
     if m.goals.approach == Approach::On {
         if d >= stop {
@@ -1024,11 +1054,6 @@ pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, pursue:
             }
             m.goals.approach = Approach::On;
         }
-        return Act::Stands;
-    }
-    // (ATTACK_VARY at its home area's edge with the target outward: the game's update fails there,
-    // FUN_00024080 at 0x2d866, before its states; the demo stands and fires, as before #385)
-    if edge {
         return Act::Stands;
     }
     // ATTACK_VARY's state 2 and the behaviours it draws (play_vary.rs), the approach again from
@@ -1219,9 +1244,30 @@ pub fn npc_fight(m: &mut Player, game: &Game, everyone: &[follow::Lead], g: Opti
         }
         return NpcMove::Falls;
     }
+    let yaw_of = |l: Vec3| (-l.x).atan2(-l.z);
+    // (the goals run over its attack goal, play_restart.rs: EVT_SHOT_AT's GOAL_DODGE and the hit
+    // reactions; no cover goal to keep the event. Under one the attack goal stands aside, its route
+    // reset as it was pushed, and its start runs again when it's over)
+    match restart::run(m, game, personality, true, &label) {
+        restart::Out::Off => {}
+        restart::Out::Runs { pushed, dodge } => {
+            if pushed {
+                m.router.stop = None;
+                if let Some(g) = g.as_deref_mut() {
+                    routes::stop(m, g);
+                }
+            }
+            vary::stand_keeping_dodge(m, stand_npc);
+            let look = foe.at - m.position;
+            if let Some(n) = m.npc.as_mut() {
+                n.face = yaw_of(look);
+            }
+            return NpcMove::Frame(cover::Frame { look: Some(look), fire: false, crouch: false, dodge });
+        }
+        restart::Out::Popped => m.goals.restart_attack(),
+    }
     let (standoff, near) = (standoff(m, game), near_bound(m, game));
     let vx = vary::ctx(m, game, personality, can_fire, &foe, &label);
-    let yaw_of = |l: Vec3| (-l.x).atan2(-l.z);
     match fight(m, g, goal, foe, false, &Leash::default(), standoff, near, &label, &vx, dt) {
         Act::Walks => {
             // (its aim the way it goes while it moves: `npc_ai` turns its "camera" to `Npc::face`)
@@ -1246,6 +1292,13 @@ pub fn npc_fight(m: &mut Player, game: &Game, everyone: &[follow::Lead], g: Opti
                 n.face = yaw_of(l);
             }
             NpcMove::Frame(f)
+        }
+        // (its attack goal failed: drawn again next frame, as the fight's first; an NPC has no home
+        // area and doesn't pursue, so this doesn't come yet)
+        Act::Failed => {
+            m.goals.redraw_attack();
+            stand_npc(m);
+            NpcMove::Stands
         }
     }
 }

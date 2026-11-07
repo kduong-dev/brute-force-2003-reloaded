@@ -18,9 +18,15 @@ default, 60 at least) and their bits (`enable-left`, `enable-right`, h_18ed19af,
 * **DEBUG1** takes cover only when FUN_00036970 says so: the brain under half its hit points, or
   its target's threat (FUN_0004a3a0 at the target's distance) over twice its own at 25 m, or the
   sum over its contacts over four times its own. Otherwise, or with no point to be had, it runs
-  ATTACK_VARY (the approach, "Its goals on routes"); once the cover ends, ATTACK_VARY; from
-  ATTACK_VARY, 5 s on, cover again whenever FUN_00036970 says so (tried every frame until a point
-  is found). The threat score is the gun's: its rounds a second x damage x the holder's accuracy
+  ATTACK_VARY (the approach, "Its goals on routes"); once the cover ends, ATTACK_VARY. It tries
+  cover again only when its start runs again: a goal that ran over it ending (EVT_SHOT_AT's dodge,
+  a hit reaction, the fallback, PATH_TOWARD_HOME: [restarts.md](restarts.md)), or the attack goal
+  drawn again. The update's own retry from ATTACK_VARY, 5 s on, is dead as compiled (0x36c48-0x36c62
+  needs the 5 s timer's time left below zero, which the timer list's tick never leaves:
+  todo/26 answers-385 §2.3); before #385's second round the demo tried it every frame. At its home
+  area's edge with the target outward ATTACK_VARY's start refuses, and so does DEBUG1's unless it
+  takes cover: `default` then comes to ATTACK_GUARD_CROUCH (#385). The threat score is the gun's:
+  its rounds a second x damage x the holder's accuracy
   (over 20 1.0, 10 0.5, 5 0.3, else 0.1; 0 out of its reach), x2.5 to x1.25 by its blast radius,
   x2/3 for an accuracy max under 80, x1.25 for bullet-type 2, x1.5 when its target is the brain
   scoring it, then by the distance (x1.5 and at least 0.5 under 15 m, x1.1 at 15-35, x0.75 over 50;
@@ -81,11 +87,13 @@ default, 60 at least) and their bits (`enable-left`, `enable-right`, h_18ed19af,
   hit reaction plays is dropped (logged at `BF_COVER_LOG=1`). The side is the game's: the point's
   right is the ORIENTATION's first column, and `enable-left` alone peeks against it
   (todo/26-enemy-behaviour/answers-384.md §1).
-* **A goal pushed on top** (for #386, the grenade throws): when the goal machine pops a goal
-  (FUN_000377b0), the one under it is started again (its start, 0x37d85), not resumed. So after a
-  THROW_GRENADE DEBUG1's start runs again: FUN_00036970, then a fresh pick from where the
-  character is, which can't take the point it stands on (under 0.75 m from its hips): it runs
-  ATTACK_VARY for 5 s and picks again from where that leaves it. The demo pushes no goal yet.
+* **A goal pushed on top**: when the goal machine pops a goal (FUN_000377b0), the one under it is
+  started again (its start, 0x37d85: the record's +0x88 bits 17-19, set at its creation by
+  FUN_000556e0), not resumed; the push called its end first (FUN_0003b750 at 0x3b7ad: the point let
+  go). So after a THROW_GRENADE (#386) DEBUG1's start runs again: FUN_00036970, then a fresh pick from
+  where the character is, which can't take the point it stands on (under 0.75 m from its hips): it
+  runs ATTACK_VARY until its start runs again. The demo pushes EVT_SHOT_AT's GOAL_DODGE and the hit
+  reactions since #385's second round ([restarts.md](restarts.md)); the grenade throws are #386's.
 
 **Against the footage** (todo/132-mutants; the cover's own shots C1-C5 aren't filmed, so its
 timings are the code's):

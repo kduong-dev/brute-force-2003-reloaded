@@ -1325,6 +1325,8 @@ mod hud_fade;
 mod fallback;
 #[path = "play_vary.rs"]
 mod vary;
+#[path = "play_restart.rs"]
+mod restart;
 #[path = "play_demo_music.rs"]
 mod demo_music;
 use bf_viewer::arena as world;
