@@ -47,9 +47,10 @@
 //!    (FUN_00054c40, once a fight, and again when ATTACK_COVER ends), a goal whose start refuses
 //!    struck out (FUN_00054bc0). ATTACK_COVER (19) and DEBUG1 (120) are play_cover.rs's (#384):
 //!    DEBUG1's ATTACK_VARY half, and ATTACK_VARY drawn when the cover pick finds nothing, are this
-//!    module's approach; its state-2 moves (strafes, dodges) are #26's, it stands and fires. A test
-//!    map NPC has no brain to hold a cover point: its ATTACK_COVER refuses, its DEBUG1 runs
-//!    ATTACK_VARY. GOAL_PURSUE runs when the ray to the target has met
+//!    module's approach; past it ATTACK_VARY's state 2 and the behaviours it draws (the strafes,
+//!    crouches, back-offs and dodges, firing in the windows of its fire behaviours) are
+//!    play_vary.rs's (#385; `fight` hands its frame on as an `Act`). A test map NPC has no brain to
+//!    hold a cover point: its ATTACK_COVER refuses, its DEBUG1 runs ATTACK_VARY. GOAL_PURSUE runs when the ray to the target has met
 //!    something for LOST_SIGHT s (FUN_0002e330's EVT_TGT_LOST_SIGHT, whose entry's
 //!    REPOSITION_LOS_TO_TGT is #26's) for a personality whose entry lists it. The demo's brain
 //!    has no INVESTIGATE, GOTO, HIDE, SNIPE or
@@ -208,6 +209,9 @@ pub struct Goals {
     /// EVT_TGT_TOO_CLOSE's re-arm timer and the walk away from a target that came too close,
     /// ATTACK_FALLBACK or MOVE_BACK (#383, play_fallback.rs)
     pub fallback: fallback::State,
+    /// ATTACK_VARY's behaviours past its approach, the fire and pause timers the attack check's burst
+    /// gate runs, the walk radius and the DODGE cooldown (#385, play_vary.rs)
+    pub vary: vary::Vary,
 }
 
 /// The attack goal's approach (brain+0x4a8, FUN_0002e490 / FUN_0002e9c0): 0 not decided (the
@@ -247,7 +251,16 @@ impl Goals {
         } else if self.attack.is_some() {
             match self.approach {
                 Approach::On => "attack: approach",
-                Approach::Standing => "attack: stands",
+                // (ATTACK_VARY's states past its approach, play_vary.rs; GOAL_ATTACK's stand stays 2)
+                Approach::Standing => match self.vary.state {
+                    vary::State::Stand => "attack: stands",
+                    vary::State::Crouch => "attack: crouches",
+                    vary::State::Lateral => "attack: MOVE_LATERAL",
+                    vary::State::Back => "attack: MOVE_BACK",
+                    vary::State::Forward => "attack: runs forward",
+                    vary::State::Dodge => "attack: DODGE",
+                    vary::State::DodgeShort => "attack: DODGE_SHORT",
+                },
                 Approach::Start => "attack",
             }
         } else if self.home {
@@ -793,6 +806,8 @@ pub struct Foe {
     pub at: Vec3,
     pub point: Option<u32>,
     pub head: Vec3,
+    /// its node position, the hips (its vtable +0x40): FUN_0004cbc0's line ends there (play_vary.rs)
+    pub hips: Vec3,
     pub unseen: f32,
     /// the muzzle-blocked clock of its contact entry (`Sensor::blocked`, FUN_00054950's +0x38):
     /// FUN_0002e330's EVT_SHOT_BLOCKAGE clock
@@ -811,7 +826,7 @@ impl Foe {
     /// start); None when it isn't one of them or isn't a contact.
     pub fn of(m: &Player, who: Who, everyone: &[follow::Lead]) -> Option<Foe> {
         let l = everyone.iter().find(|l| l.who == who)?;
-        Some(Foe { who, at: l.at, point: l.point, head: l.head, unseen: m.sensor.unseen(who)?, blocked: m.sensor.blocked(who)?, raising: l.raising, quick: l.quick })
+        Some(Foe { who, at: l.at, point: l.point, head: l.head, hips: l.hips, unseen: m.sensor.unseen(who)?, blocked: m.sensor.blocked(who)?, raising: l.raising, quick: l.quick })
     }
 }
 
@@ -824,14 +839,31 @@ fn shot_blockage(goal: i64, lost: bool, foe: &Foe) -> bool {
     shot_blockage_goal(goal) && !lost && !foe.raising && foe.blocked > brain::sight_time(foe.quick)
 }
 
+/// What a frame of the fight comes to for the caller (`fight`; play_brain.rs `think`, `npc_fight`).
+#[derive(Clone, Copy, Debug)]
+pub enum Act {
+    /// it walks holding fire (the approach, the pursuit): the gun raised, the aim the way it goes
+    Walks,
+    /// it walks firing at its target as the `WalkFire` says (ATTACK_VARY's moves, play_vary.rs)
+    WalksFiring(vary::WalkFire),
+    /// it stands and fires at what it sees, facing its target (GOAL_ATTACK's stand, a goal that
+    /// stands, ATTACK_VARY at its home area's edge)
+    Stands,
+    /// it stands as the frame says (ATTACK_VARY's stand, crouch and dodges, play_vary.rs: its look,
+    /// whether it fires, its crouch, a dodge to start)
+    Frame(cover::Frame),
+}
+
 /// One frame of `m`'s fight, the attack goal `goal` against `foe` (its target), over the level's
 /// points `g` (None: the test map's floor, where the approach walks straight at the target, the
 /// demo's): GOAL_PURSUE when `pursue` and the target is lost, else the attack goal's approach (see
-/// the module notes). `standoff` and `near` are FUN_00023e40's and FUN_00023da0's; `leash` the home
-/// area's. True while the approach or the pursuit walks (held to a stand by the pace level or not:
-/// no fire, neither fires), false when it stands and fires (the caller's, as before #336).
+/// the module notes), and past the approach ATTACK_VARY's behaviours (play_vary.rs, `vx` what they
+/// read of the character). `standoff` and `near` are FUN_00023e40's and FUN_00023da0's; `leash` the
+/// home area's. What it comes to (`Act`): the approach and the pursuit walk holding fire, ATTACK_VARY's
+/// moves walk firing, the rest stands.
 #[allow(clippy::too_many_arguments)]
-pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, pursue: bool, leash: &Leash, standoff: f32, near: f32, label: &str, dt: f32) -> bool {
+pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, pursue: bool, leash: &Leash, standoff: f32, near: f32, label: &str, vx: &vary::Ctx,
+             dt: f32) -> Act {
     let mut g = g;
     // (the target's entry's +0x28: how long the world's sight ray between the two characters'
     // points has met something, whichever way the character faces; the same ray as
@@ -882,12 +914,12 @@ pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, pursue:
                 routes::stop(m, g);
             }
         } else {
-            return pursue_walk(m, g, &foe, leash, label, dt);
+            return if pursue_walk(m, g, &foe, leash, label, dt) { Act::Walks } else { Act::Stands };
         }
     }
     let Some(clamp) = approaches(goal) else {
         m.router.stop = None;
-        return false;
+        return Act::Stands;
     };
     let stop = stop_short(standoff, near);
     // (ATTACK_VARY's home-area edge, FUN_00024080: its start refuses and its update fails at the
@@ -897,7 +929,11 @@ pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, pursue:
         // (the goal's start: approach 1 when FUN_00023ee0 lets it and the budgeted route is found;
         // a route over the budget, or none, marks the target unreachable at once, its contact's
         // +0x80 bit 6 with +0x84 2 s: FUN_0002e490 at 0x2e70e, FUN_0002c9d0 at 0x2cc9f; so no
-        // search again meanwhile)
+        // search again meanwhile. ATTACK_VARY's start also drops the behaviours it held, holder+0x4ac
+        // / +0x4b0: play_vary.rs)
+        if !clamp {
+            m.goals.vary.start();
+        }
         let open = !edge && m.goals.unreachable <= 0.0;
         m.goals.approach = if open && approach_route(m, g.as_deref_mut(), &foe, label) {
             Approach::On
@@ -945,7 +981,7 @@ pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, pursue:
                 };
                 let mv = Move { mode, clamp, near: clamp };
                 go(m, g.as_deref(), target, mv, true, dt);
-                return true;
+                return Act::Walks;
             }
             // (no route: the update fails, 0x2f084 / 0x2f0a4, and the goal's start again finds the
             // target unreachable: it stands)
@@ -963,17 +999,38 @@ pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, pursue:
             m.goals.approach = Approach::Standing;
         }
     }
-    // approach 2: on again once the target is beyond the stand-off and reachable (0x2ef63; also
-    // when it's beyond the held gun's reach, FUN_00023d00, which the stand-off covers: it's at most
-    // that reach)
     m.router.stop = None;
-    if !edge && m.goals.unreachable <= 0.0 && standoff < d {
-        if log {
-            println!("t={:.2} brain {label}: its target {d:.1} m off, beyond its stand-off {standoff:.1} m: approaches", m.sim_time);
+    if clamp {
+        // GOAL_ATTACK's approach 2: on again once the target is beyond the stand-off and reachable
+        // (0x2ef63; also when it's beyond the held gun's reach, FUN_00023d00, which the stand-off
+        // covers: it's at most that reach)
+        if m.goals.unreachable <= 0.0 && standoff < d {
+            if log {
+                println!("t={:.2} brain {label}: its target {d:.1} m off, beyond its stand-off {standoff:.1} m: approaches", m.sim_time);
+            }
+            m.goals.approach = Approach::On;
         }
-        m.goals.approach = Approach::On;
+        return Act::Stands;
     }
-    false
+    // (ATTACK_VARY at its home area's edge with the target outward: the game's update fails there,
+    // FUN_00024080 at 0x2d866, before its states; the demo stands and fires, as before #385)
+    if edge {
+        return Act::Stands;
+    }
+    // ATTACK_VARY's state 2 and the behaviours it draws (play_vary.rs), the approach again from
+    // there (state 2 with nothing due and the target beyond the stand-off, 0x2ddfa-0x2de2d, or any
+    // state with it beyond the gun's reach, 0x2d807-0x2d81b)
+    match vary::update(m, g, &foe, vx, standoff, m.goals.unreachable > 0.0, dt) {
+        vary::Out::Approach => {
+            if log {
+                println!("t={:.2} brain {label}: its target {d:.1} m off (its stand-off {standoff:.1} m): approaches again", m.sim_time);
+            }
+            m.goals.approach = Approach::On;
+            Act::Stands
+        }
+        vary::Out::Walk(w) => Act::WalksFiring(w),
+        vary::Out::Stand(f) => Act::Frame(f),
+    }
 }
 
 /// FUN_0002e800 for `m`'s approach to `foe`: a route to its place (its own point) found within the
@@ -1100,8 +1157,10 @@ pub fn guarding(m: &mut Player, dt: f32) -> bool {
 /// approach does: straight on the test map's floor (no world points: the demo's; the game's
 /// characters always have their route), by routes where the map has points. No pursuit, no leash:
 /// the NPC has neither a brain nor a home. Over the attack goal, EVT_TGT_TOO_CLOSE's ATTACK_FALLBACK
-/// (#383, play_fallback.rs). What the caller does with it: `NpcMove`.
-pub fn npc_fight(m: &mut Player, game: &Game, everyone: &[follow::Lead], g: Option<&mut Graph>, dt: f32) -> NpcMove {
+/// (#383, play_fallback.rs); past the approach, ATTACK_VARY's behaviours (#385, play_vary.rs:
+/// `can_fire` says the NPC has a target to fire at this frame, the burst gate's condition). What the
+/// caller does with it: `NpcMove`.
+pub fn npc_fight(m: &mut Player, game: &Game, everyone: &[follow::Lead], g: Option<&mut Graph>, can_fire: bool, dt: f32) -> NpcMove {
     let mut g = g;
     if m.npc.is_none_or(|n| !n.fight) || m.sensor.known() == 0 {
         if m.goals.attack.is_some() {
@@ -1135,6 +1194,8 @@ pub fn npc_fight(m: &mut Player, game: &Game, everyone: &[follow::Lead], g: Opti
         stand_npc(m);
         return NpcMove::Stands;
     };
+    // (the DODGE cooldown's clock, brain+0x104's: on the brain's timer list)
+    m.goals.vary.tick(dt);
     // (EVT_TGT_TOO_CLOSE and ATTACK_FALLBACK: it backs away from a target within its too-close
     // radius, firing, its look on the target; no cover goals to hold the event or to end: no brain)
     if let fallback::Out::Walking { look: Some(look) } = fallback::run(m, g.as_deref_mut(), game, personality, Some(foe), everyone, &label, None, dt) {
@@ -1145,24 +1206,47 @@ pub fn npc_fight(m: &mut Player, game: &Game, everyone: &[follow::Lead], g: Opti
         return NpcMove::Falls;
     }
     let (standoff, near) = (standoff(m, game), near_bound(m, game));
-    let moves = fight(m, g, goal, foe, false, &Leash::default(), standoff, near, &label, dt);
-    if !moves {
-        stand_npc(m);
-    } else if let Some(n) = m.npc.as_mut() {
-        // (its aim the way it goes while it moves: `npc_ai` turns its "camera" to `Npc::face`)
-        n.face = m.yaw;
+    let vx = vary::ctx(m, game, personality, can_fire, &foe, &label);
+    let yaw_of = |l: Vec3| (-l.x).atan2(-l.z);
+    match fight(m, g, goal, foe, false, &Leash::default(), standoff, near, &label, &vx, dt) {
+        Act::Walks => {
+            // (its aim the way it goes while it moves: `npc_ai` turns its "camera" to `Npc::face`)
+            if let Some(n) = m.npc.as_mut() {
+                n.face = m.yaw;
+            }
+            NpcMove::Walks
+        }
+        Act::WalksFiring(w) => {
+            if let Some(n) = m.npc.as_mut() {
+                n.face = yaw_of(w.look);
+            }
+            NpcMove::WalksFiring(w)
+        }
+        Act::Stands => {
+            stand_npc(m);
+            NpcMove::Stands
+        }
+        Act::Frame(f) => {
+            stand_npc(m);
+            if let (Some(n), Some(l)) = (m.npc.as_mut(), f.look.filter(|l| l.xz().length_squared() > 1e-6)) {
+                n.face = yaw_of(l);
+            }
+            NpcMove::Frame(f)
+        }
     }
-    if moves { NpcMove::Walks } else { NpcMove::Stands }
 }
 
 /// What a test map NPC's fight comes to this frame (`npc_fight`): it stands and fires at what it sees,
-/// walks without firing (the attack's approach), or walks away from a target that came too close
-/// firing at it (ATTACK_FALLBACK, play_fallback.rs).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// walks without firing (the attack's approach), walks away from a target that came too close
+/// firing at it (ATTACK_FALLBACK, play_fallback.rs), walks firing (ATTACK_VARY's moves, play_vary.rs)
+/// or stands as ATTACK_VARY's frame says (its fire, crouch and dodge).
+#[derive(Clone, Copy, Debug)]
 pub enum NpcMove {
     Stands,
     Walks,
     Falls,
+    WalksFiring(vary::WalkFire),
+    Frame(cover::Frame),
 }
 
 /// A test map NPC's goal stands: its walk stops and it faces the way it is (`Npc::face`, which its
@@ -1277,7 +1361,7 @@ mod tests {
     /// dodging (FUN_0002e2e0, #384's goals: `Foe::quick`).
     #[test]
     fn shot_blockage_needs_the_clocks_and_the_goal() {
-        let foe = Foe { who: Who::Squad(0), at: Vec3::ZERO, point: None, head: Vec3::ZERO, unseen: 0.0, blocked: 3.8, raising: false, quick: false };
+        let foe = Foe { who: Who::Squad(0), at: Vec3::ZERO, point: None, head: Vec3::ZERO, hips: Vec3::ZERO, unseen: 0.0, blocked: 3.8, raising: false, quick: false };
         assert!(!shot_blockage(GOAL_ATTACK, false, &Foe { blocked: 2.0, ..foe }), "2 s: not yet for a target in the open");
         assert!(shot_blockage(GOAL_ATTACK, false, &Foe { blocked: 2.0, quick: true, ..foe }), "2 s: over T for one in cover");
         assert!(!shot_blockage(GOAL_ATTACK, false, &Foe { blocked: 1.5, quick: true, ..foe }), "not at 1.5 s itself");

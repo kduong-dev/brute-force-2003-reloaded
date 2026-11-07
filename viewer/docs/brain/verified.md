@@ -396,3 +396,66 @@ todo/28-tutorial's takes:
   began again each time). **Not staged:** the draw's ATTACK_COVER *started* (a refused fallback with a
   cover point to be had): it needs a point that passes the filter with the target within 3 m and
   the cover not holding at the post, which e23 doesn't give by itself.
+* **#385, ATTACK_VARY's behaviours and the fire on the move** (this build against main 8dd94a2's
+  `bf_play_8dd94a2.exe`; `BF_MUTE=1 BF_BACKGROUND=1 BF_NO_FADE=1`, 15 fps; the first patrol's times from
+  its script start, sim 2.27 s). Unit tests: `the_brain_timer`, `the_draws_follow_the_timers`,
+  `cover_and_fallback_start_the_fire`, `the_bodys_right`, `the_walk_fires_within_its_angle`
+  (play_vary.rs), `the_event_stays_queued_while_its_goal_runs` (play_fallback.rs); all 325 pass.
+  * **The first patrol at take07's own spot** (`BF_MAP=tutorial BF_TEST_GOTO=44,91,32.67,93.7
+    BF_TEST_PANEL=a,1 BF_BRAIN_LOG=1 BF_COMBAT_LOG=1 BF_SHOT_LOG=1`):
+
+    | | main 8dd94a2 | this | take07 |
+    |---|---|---|---|
+    | the leader sees Tex | 11.6 s, 45.4 m | 11.6 s, 45.4 m | blip 12.8 s, ~43 m |
+    | at its cover point h_1e75e701 | 14.7 s | 14.7 s | stands ~41 m off |
+    | its first round | 15.6 s, at the point | 12.3 s, walking to it (0.7 s after the sighting) | tracer 13.2 s (0.4 s after the blip) |
+    | first hit on Tex | 16.9 s | 12.4 s (0.8 s after the sighting) | 14.0 s (1.2 s after the blip) |
+
+    The walk to cover fires: the shot log's `off 89-90` is its aim 90 degrees off its body as it
+    side-steps and backs to the point with the gun on Tex, 43-50 m off. The demo's sighting is still
+    1.2 s before take07's blip (#244's finding: the pair table's schedule isn't modelled), so its first
+    hit now comes 1.6 s before the take's, where main's came 2.9 s after it; from the sighting, the
+    first round 0.7 s (take07 0.4) and the first hit 0.8 s (take07 1.2).
+  * **The plate's spot** (`BF_TEST_GOTO=44,91,34.4,94.3`, the recipe the ticket measured): the leader
+    sees Tex at 14.3 s (40.0 m) in both and first hits him at 16.3 s on its walk to h_1772d797, where
+    main's did at 20.9 s: 2.3 s behind take07's 14.0 s (6.9 s before), 1.5 s of it the later sighting.
+    The second terrorist finds no point facing Tex and runs ATTACK_VARY: the approach to 26.2 m (18.1 s),
+    DODGE_SHORT as a pause behaviour, at its end the fire timer started and RUN_LATERAL drawn as a fire
+    behaviour (4 s: it strafes 3 m firing), the target then beyond its stand-off, the approach again,
+    the fire timer out, DODGE_SHORT, RUN_LATERAL, then STAND_STILL (2 s of fire) and a RUN_LATERAL as a
+    pause behaviour, after which it stands holding fire to the end of the run (34.7 s on), as read.
+  * **e23, the ledge Ugly in ATTACK_VARY** (h_e8008de4, h_032b0602: no cover point in its 7 m home area;
+    `BF_TEST_WARP=24,me,-60.0,55.0,0 BF_TEST_TURN=25.5,40`, Tex 23 m north of it on the ground, the Ugly
+    on its walkway): DODGE_SHORT as it sees Tex (sim 23.9 s; a pause behaviour, the init's), its end
+    starting the fire timer, CROUCH (fires 5 s, a RUN_LATERAL refused first: no clear line from its end),
+    the fire timer out, DODGE_SHORT, STAND_STILL (fires 2 s), RUN_LATERAL as a pause behaviour (1.4 s on
+    the walkway), then it stands holding fire. take08's f6110 (the same Ugly, the same walkway, 32-36 m
+    from Tex) in ATTACK_VARY from 44 to 56 s: IDLE, DODGE_SHORT_LEFT, CROUCH (49.2-51.4), IDLE, BACKSTEP,
+    MOVE_RIGHT_BACK_SLOW: the same moves in the same kind of order (the frame strips side by side are
+    in the developer's scratchpad, `vary_e23_compare.png`; at 23-36 m behind Tex both views show the
+    figure small and dark). The draws are random and refuse often on the ledge: with Tex 15 m from it
+    (`-61.0,47.5`) every move was refused (no clear line from the dodges' places, no 3 m link walk) and
+    it stood holding fire from its first, pause, draw.
+  * **The dodges** (the test map, `BF_TEST_VARY=94,96`, four NPCs set to fight 26-30 m from Tex): the
+    Red Hand, the Shrike Soldier (m09_a), the Ugly and the Supermutant (e23) all have MT_DODGE_LEFT /
+    _RIGHT and MT_DODGE_SHORT_* in their MOTION tables; the Red Hand played DODGE_RIGHT (clip 19, 1.83 s),
+    DODGE_SHORT_LEFT (clip 20, 1.13 s) and DODGE_LEFT (clip 18, 1.90 s), the Shrike DODGE_RIGHT (clip 10,
+    1.00 s), each followed at its end by a fire draw; the DODGE cooldown (3 s) refused the dodges drawn
+    right after one; the Supermutant's were refused for no clear line from their places. A dodge sent
+    on an NPC's first fight frame, before its model is in, is lost (its spawn resets the drive): the
+    motion wait then sees it over at once.
+  * **Regressions.** #384's take06 staging: the same story (h_157fd721 picked 9.5 m off, the hold, its
+    10 s, the peek, PATH_TOWARD_HOME, the point again), the walk now firing (9 hits on Tex against 5 in
+    the run) and 1.1 s longer (arrived 31.0 s against 29.9: its backing steps take FUN_0012cb40's 0.8 now;
+    the game's crouches there 5.0 s after its DEBUG1, this build 5.6 s, main 4.5 s). #383's F2b staging:
+    the hook keeps the first post (35.93 s) and the cover fails on its 8 m rule as before; ATTACK_VARY's
+    first draw then decides: a RUN_LATERAL (half the draws) walks it out of its 9 m home area at 36.6 s,
+    before the second post, so no fallback; with `BF_TEST_VARY=95` (CROUCH, which take07's Ugly showed)
+    the second post at 37.47 s draws ATTACK_FALLBACK as before, PATH_TOWARD_HOME takes it home at 40.20 s
+    and **the fallback starts again from the held event at 42.53 s, 6.1 m from Tex**, over at 44.07 s,
+    8.1 m off (take07: PATH_TOWARD_HOME 17.45, ATTACK_FALLBACK 18.56 at 6.7 m, the walk 2.6 s). The
+    tutorial's wall sentry (the guards' personality: no ATTACK_VARY) and the test map's Filthy Mutant 2 m
+    from Tex: the same logs as main's. **Changed:** a test map NPC set to fight runs ATTACK_VARY past its
+    approach and fires only in its fire behaviours' windows: the Ugly NPC 20 m from Tex drew a
+    RUN_LATERAL as its first, pause, behaviour and stood holding fire for the rest of the run (main's
+    stood and fired throughout).

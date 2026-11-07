@@ -218,6 +218,9 @@ pub struct Lead {
     /// his point for the world's sight ray (FUN_0004cea0, `brain::ray_point`): where the ray an
     /// enemy casts at him ends, which the attack goals' lost-sight clock reads (`goals::fight`)
     pub head: Vec3,
+    /// his node position, the hips (his vtable +0x40, `missile::root_point`): what FUN_0004cbc0's
+    /// clear line ends at (ATTACK_VARY's moves, play_vary.rs, #385)
+    pub hips: Vec3,
     /// his gun is being raised: his ready timer char+0x7dc is over 4.0 (`FireState::raising`),
     /// which FUN_00054920 reads on a contact to hold an EVT_SHOT_BLOCKAGE back (`goals::fight`)
     pub raising: bool,
@@ -229,7 +232,8 @@ pub struct Lead {
 impl Lead {
     /// `u` as a leader.
     pub fn of(u: &Player) -> Lead {
-        Lead { who: u.who(), at: u.position, point: u.router.own.point, class: class(u), head: brain::ray_point(u), raising: u.fire_state.raising(), quick: brain::quick(u) }
+        Lead { who: u.who(), at: u.position, point: u.router.own.point, class: class(u), head: brain::ray_point(u), hips: missile::root_point(u), raising: u.fire_state.raising(),
+               quick: brain::quick(u) }
     }
 }
 
@@ -927,7 +931,7 @@ mod tests {
 
     /// The leader standing at `at` on point `point`.
     fn leader(at: Vec3, point: Option<u32>) -> Lead {
-        Lead { who: Who::Squad(3), at, point, class: 1, head: at, raising: false, quick: false }
+        Lead { who: Who::Squad(3), at, point, class: 1, head: at, hips: at, raising: false, quick: false }
     }
 
     /// The five distances: WINGMAN's 8, 10, 7, 7, 4 and FOLLOW's 1.4 times them.

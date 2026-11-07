@@ -34,7 +34,11 @@
     map that has them), until (the near bound + 3 x the stand-off) / 4 from it: 26.25 m for most
     types. There, or for a goal that stands (the guards'), it stays put (but dives from a grenade
     landing near, as the squad does) and aims and fires at the nearest hostile in sight, and the
-    squad AI fires at it. A hostile it sees within its too-close radius (3 m for the Red Hand and the
+    squad AI fires at it. **Since #385** one whose goal is ATTACK_VARY (DEBUG1's, `default`'s line: every
+    enemy type's) runs ATTACK_VARY's behaviours there instead ([brain/vary.md](../brain/vary.md)): it
+    dodges, crouches, stands and strafes (straight, 3 m, on the test map's floor) and fires only in its
+    fire behaviours' windows, so after a strafe drawn as a pause it stands holding fire, as the game's
+    code reads (`BF_VARY_LOG=1` says why; `BF_TEST_VARY=<goal>,...` picks the behaviours). A hostile it sees within its too-close radius (3 m for the Red Hand and the
     mutants) sends it back (ATTACK_FALLBACK, #383, [brain.md](../brain/fallback.md) "The fallback"): 7 m straight
     away from it on the floor, facing and firing at it, done once it is 8 m off or at the walk's end
     (a target that follows doesn't start it again meanwhile: the event stays queued); a Filthy Mutant

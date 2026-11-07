@@ -25,7 +25,7 @@
   entry, its target and how far, its pace, and the motion it plays ([nav.md](../nav/test-hooks.md), test hooks).
 * `BF_TEST_MOVE_BACK=<s>[,<name>[,<x>,<z>]]` (#383): at s seconds a level character with a brain (not
   following) whose name contains `name` (any when empty), the nearest to (x, z) when they're given,
-  starts GOAL_MOVE_BACK, which nothing draws yet; with a target in sight it backs off facing and
+  starts GOAL_MOVE_BACK, which no personality draws (ATTACK_VARY's RUN_BACK takes the same walk, `BF_TEST_VARY=91`, #385); with a target in sight it backs off facing and
   firing at it. `BF_BRAIN_LOG=1` also logs the post (and one kept by the cover's hook or held while
   the walk runs), the draw, the start with its route (or why it was refused) and the end (and why);
   `BF_ROUTE_LOG=1` the route's points.
@@ -42,6 +42,17 @@
   DEBUG1 waiting in ATTACK_VARY, and a row every half second of each cover goal (`cover t=...`:
   its state, point, how far off it, the hold, the time at the point, the peek and re-pick timers,
   the crouch, the motion, where it is, its facing and how far its target).
+* `BF_VARY_LOG=1` (#385): ATTACK_VARY's behaviours ([vary.md](vary.md)): once, what the character's
+  type can do (MT_CROUCH, the dodges, the short dodges; its h_03a79b6a / h_11300061 times); each draw
+  (the event, the goal, its seconds, the state it comes to, or why its start refused it); the states;
+  the fire timer running out; a dodge's end and the timer it starts; the approach taken up again.
+  `=2` also a row every half second (`vary t=...`: the state, the behaviours held, the two timers,
+  the pace, the crouch, whether it fires, where it is).
+* `BF_TEST_VARY=<goal>[,<goal>...]` (#385): every ATTACK_VARY draw tries these ATTACK_DATA goals first,
+  in order, through their starts, whatever the entry's weights (89 STAND_STILL, 90 RUN_LATERAL, 91
+  RUN_BACK, 92 WALK_LATERAL, 93 WALK_BACK, 94 DODGE, 95 CROUCH, 96 DODGE_SHORT, 124 RUN_FORWARD): to see
+  a behaviour the data draws rarely or never (`default` lists no DODGE or RUN_BACK). A goal the type
+  can't do is refused and logged, and the entry's own draw follows.
 * `BF_TEST_TURN=<s>[,<r>]` (#384): at s every level character with a brain within r m (60 by
   default) of the controlled character turns to face it at once: the takes' `!yaw` staging, so
   its sensor can see him.
@@ -66,8 +77,8 @@ BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="24,m
 BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-53,31 BF_TEST_GO_AT=37 BF_TEST_WARP="24,me,-63.59,51.01,26" BF_TEST_PUT="24.5,h_eef1a370,-64.12,46.83,0,500;24.5,h_f5f8f2ca,-30,90" BF_TEST_TURN=25.5,10 BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_COVER_LOG=1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # (#384) take08's staging (F1): the Ugly 83302960 at its take position, the mutants within 20 m turned to Tex
 BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="25,me,-57.7,64.8,0" BF_TEST_PUT="25,h_eef1a370,-64.12,46.83" BF_TEST_TURN=25.5,20 BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_COVER_LOG=1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
-# (#383 with #384) take07's staging (F2b) on take06's: the Ugly takes h_157fd721 and crouches by 30 s; Tex is warped 1.5 m from it at 36 s: the cover's hook keeps the first EVT_TGT_TOO_CLOSE, the cover fails on its 8 m rule, the next, 1.5 s on, draws ATTACK_FALLBACK, which ends the cover
-BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="24,me,-63.59,51.01,26;36,me,-66.09,38.82,25" BF_TEST_PUT="24.5,h_eef1a370,-64.12,46.83,0" BF_TEST_TURN=25.5,10 BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_COVER_LOG=1 BF_ROUTE_LOG=1 BF_GOAL_WATCH=0.25 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# (#383 with #384) take07's staging (F2b) on take06's: the Ugly takes h_157fd721 and crouches by 30 s; Tex is warped 1.5 m from it at 36 s: the cover's hook keeps the first EVT_TGT_TOO_CLOSE, the cover fails on its 8 m rule, the next, 1.5 s on, draws ATTACK_FALLBACK, which ends the cover; (#385) PATH_TOWARD_HOME takes it home and the fallback starts again from the queued event. Since #385 the cover's failure starts ATTACK_VARY's draws: BF_TEST_VARY=95 holds them to CROUCH, what take07's Ugly did (a RUN_LATERAL, half the draws, takes it out of its home area before the second post)
+BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="24,me,-63.59,51.01,26;36,me,-66.09,38.82,25" BF_TEST_PUT="24.5,h_eef1a370,-64.12,46.83,0" BF_TEST_TURN=25.5,10 BF_TEST_VARY=95 BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_COVER_LOG=1 BF_ROUTE_LOG=1 BF_GOAL_WATCH=0.25 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # (#383) the same with ATTACK_FALLBACK refused: the draw comes to ATTACK_COVER's pick (BF_COVER_LOG=2 says why no point passes: Tex stands between the Ugly and them)
 BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="24,me,-63.59,51.01,26;36,me,-66.09,38.82,25" BF_TEST_PUT="24.5,h_eef1a370,-64.12,46.83,0" BF_TEST_TURN=25.5,10 BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_COVER_LOG=2 BF_TEST_FALLBACK_REFUSE=1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # (#383) the fallback on e23: Tex warped 2 m north of the third Ugly (home (-71.6, 46.2), facing north
@@ -77,4 +88,8 @@ BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP=22,me
 BF_MAP=tutorial BF_NO_SQUAD=1 BF_TEST_GOTO=89,-55,89,-55 BF_TEST_WARP=8,me,-49.6,-10.0,270 BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_ROUTE_LOG=1 BF_GOAL_WATCH=0.5 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # (#383) the test map: a Filthy Mutant set to fight 2 m from Tex falls back straight, firing
 BF_TEST_GOTO=4.5,30,4.5,30 BF_TEST_NPC="0.5,h_0b5f6e21,enemy,fight,4.5,28" BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_GOAL_WATCH=0.5 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play -- --test
+# (#385) ATTACK_VARY on e23: Tex warped 15 m north of the ledge Ugly (h_e8008de4, h_032b0602: no cover point in its 7 m home area, so ATTACK_VARY), every mutant within 40 m turned to him: its dodges, crouches, stands and strafes, firing in its fire windows
+BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="24,me,-61.0,47.5,0" BF_TEST_TURN=25.5,40 BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_VARY_LOG=1 BF_GOAL_WATCH=0.25 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# (#385) the test map: an Ugly Mutant set to fight 20 m from Tex (no cover for an NPC: DEBUG1 runs ATTACK_VARY), every draw a dodge first (BF_TEST_VARY: the type has MT_DODGE_LEFT / _RIGHT)
+BF_TEST_GOTO=4.5,30,4.5,30 BF_TEST_NPC="0.5,ugly mutant@e23,enemy,fight,4.5,10" BF_TEST_VARY=94 BF_TEST_HEALTH=5000 BF_VARY_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play -- --test
 ```

@@ -92,6 +92,11 @@ const H_AI_STANDOFF: u32 = 0x150B_4E02;
 const H_AI_NEAR_BOUND: u32 = 0xE244_891C;
 /// A type `<ai>`'s h_f1dbdb99: the too-close radius (`TypeAi::too_close`; the name not recovered).
 const H_AI_TOO_CLOSE: u32 = 0xF1DB_DB99;
+/// A type `<ai>`'s h_03a79b6a and h_11300061: the AI's fire and pause times (`TypeAi::fire_time`,
+/// `pause_time`; FUN_00188470 puts them at the parse record's +0x88 / +0x8c, FUN_0001ff70 at the AI
+/// settings' +0x80 / +0x84; the names not recovered).
+const H_AI_FIRE_TIME: u32 = 0x03A7_9B6A;
+const H_AI_PAUSE_TIME: u32 = 0x1130_0061;
 const H_DROPS: u32 = 0x0F77_963D;
 const H_AMMO_ITEM: u32 = 0x10DD_6DB2;
 /// A type's death award `<base><h_1edc28b5 ..>` and its attributes in the parse record's order
@@ -345,6 +350,14 @@ pub struct TypeAi {
     /// 134 of the 198 types (the Red Hand, every mutant), 4 on 37 (the squad, the allies) and 5 on 27;
     /// 0 when the type has none. ATTACK_FALLBACK is done 5 m beyond it
     pub too_close: f32,
+    /// h_03a79b6a (the AI settings' +0x80): the seconds of fire the burst gate FUN_00024950 starts
+    /// the brain's fire timer (brain+0x398) at in cover, and the brain's init (FUN_00016ff0 at
+    /// 0x174fd) its pause timer (brain+0x3a8) at: 2 on 156 of the 198 types (the Red Hand, every
+    /// mutant), 3 on 40, 1 on the Supermutant's two; 0 when the type has none (#385)
+    pub fire_time: f32,
+    /// h_11300061 (the AI settings' +0x84): the pause timer's seconds when the fire timer runs out
+    /// (FUN_00024950 at 0x24a74): 2 on 196 of the 198 types, 1 on the Supermutant's two (#385)
+    pub pause_time: f32,
 }
 
 /// A combat-target's `<shield>` (FUN_00189c40 and FUN_00189a90 parse it, FUN_00154780 copies it
@@ -701,6 +714,8 @@ pub fn parse_type(e: &Element, archive: &str, library: &str) -> Option<Character
         standoff: num(a, H_AI_STANDOFF).unwrap_or(0.0),
         near_bound: num(a, H_AI_NEAR_BOUND).unwrap_or(0.0),
         too_close: num(a, H_AI_TOO_CLOSE).unwrap_or(0.0),
+        fire_time: num(a, H_AI_FIRE_TIME).unwrap_or(0.0),
+        pause_time: num(a, H_AI_PAUSE_TIME).unwrap_or(0.0),
     }).unwrap_or(TypeAi { alignment: ALIGN_NONE, ..Default::default() });
     let inventory = e.child(h("inventory"));
     let limit = e.child(h("limit-weapon"));

@@ -36,8 +36,10 @@ default, 60 at least) and their bits (`enable-left`, `enable-right`, h_18ed19af,
   (at their hips too), 5-50 m from it, not past it (an enemy nearer than the point within ~75
   degrees of its bearing) and inside the point's cone (under half the fov-angle off its facing).
   There's no sight test. Then a route to it ([nav.md](../nav/enemies-on-routes.md) "The enemies on routes": walked at a
-  run facing the target, the dash only for one under half its hit points going far; the run lets
-  the crouch go, FUN_0004d970), the point claimed, the re-pick timer 23 s. So a mutant standing
+  run facing the target and **firing at it** (the attack check at 20 degrees, FUN_0002fd40 0x3139d; #385,
+  [vary.md](vary.md)), the dash only for one under half its hit points going far, which neither looks
+  at the target nor fires; the run lets the crouch go, FUN_0004d970; a step backed off takes 0.8 off
+  the speed, FUN_0012cb40), the point claimed, the re-pick timer 23 s. So a mutant standing
   0.65 m across from a point (take08's Ugly by h_eed0869f, 0.70 m from its feet and 0.93 m from its
   hips) takes it and crouches in place, and one standing on its point after a grenade throw
   (take06's on h_157fd721, 0.60 m from its standing hips) can't take that point again.
@@ -55,7 +57,8 @@ default, 60 at least) and their bits (`enable-left`, `enable-right`, h_18ed19af,
   or against it until it's 2 m from the point, 1.5 m from where it started and clear of the cover
   in front; out there 5-7 s firing (cut to 1 s when it hasn't seen its target since it came out),
   then back: the opposite dodge (always after a short one, 30% of the time after a full one) or a
-  run back.
+  run back, firing at its target while that is within 35 degrees of the way it faces (0x30f38,
+  #385; the step out doesn't fire).
 * **Exits.** An enemy it sees outside the point's cone (30 degrees more field of view while it
   holds) flanks it: done. The third hit while it holds blows the cover (the point blacklisted):
   done. ATTACK_COVER over, the attack goal is drawn again; DEBUG1 goes on with ATTACK_VARY. The
@@ -73,7 +76,8 @@ default, 60 at least) and their bits (`enable-left`, `enable-right`, h_18ed19af,
   MT_CROUCH_WALK (FUN_0004d970), so a character crouched at one point stands at the next unless
   that one asks for the crouch. A dodge is the command CT_DODGE_* played as MT_DODGE_LEFT /
   _RIGHT / _SHORT_LEFT / _SHORT_RIGHT (15-18, the command handler's cases 0x122321-0x122357),
-  with the DODGE cooldown 3 s (and the knock-down and stun cooldowns 2 s); a dodge sent while a
+  with the DODGE cooldown 3 s (brain+0x104, which ATTACK_VARY's dodges share since #385:
+  `vary::Vary::dodge_cool`; and the knock-down and stun cooldowns 2 s); a dodge sent while a
   hit reaction plays is dropped (logged at `BF_COVER_LOG=1`). The side is the game's: the point's
   right is the ORIENTATION's first column, and `enable-left` alone peeks against it
   (todo/26-enemy-behaviour/answers-384.md §1).

@@ -25,7 +25,9 @@ read, and the route machinery, are [nav.md](../nav/enemies-on-routes.md)'s "The 
   ATTACK_VARY's (FUN_0002d710) the same (0x2e114 `je 0x2e1ad` and 0x2e141, past FUN_00024f80 at
   0x2e19e). So the first patrol's leader, which main's build had firing where it saw Tex, holds
   fire through its approach and first hits him later ([nav.md](../nav/verified.md) "Verified" has the timing
-  against take07).
+  against take07). Past the approach ATTACK_VARY's other states all reach that check, so its strafes,
+  back-offs and forward run fire as they go, in its fire behaviours' windows (#385,
+  [vary.md](vary.md)); the cover goal's walk to its point fires too (#385, "Cover").
 * **The home area.** Outside it the sense step posts EVT_PAST_HOME_AREA and the brain walks home by
   GOAL_PATH_TOWARD_HOME (20.19, over the fight's 18): RETURN_HOME's route at a run, no fire, until
   it's more than 7 m inside or its route ends. ATTACK_VARY's approach stops within 1 m of the area's
@@ -38,7 +40,8 @@ read, and the route machinery, are [nav.md](../nav/enemies-on-routes.md)'s "The 
   good, PATROL drawn again), as the game's do.
 
 The demo's brain has no INVESTIGATE, GOTO, HIDE, SNIPE or SCOUT draw and no event posts a point,
-so GOAL_IDLE's route to one isn't reached; those goals and ATTACK_VARY's state 2 are #26's.
+so GOAL_IDLE's route to one isn't reached; those goals are #26's (ATTACK_VARY's state 2 and the
+behaviours it draws are #385's, [vary.md](vary.md)).
 
 **Against todo/132-mutants** (e23, the takes of the mutants' fight; the strafes, the grenades and
 the specials are #26's and #374's, the cover #384's): the Uglys (`default`'s line) never came

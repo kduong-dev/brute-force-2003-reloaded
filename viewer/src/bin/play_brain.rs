@@ -1429,8 +1429,10 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     let Some(mut b) = m.brain.take() else { return };
     let log = log_on();
     let accuracy = accuracy_at(b.accuracy, n, b.follows);
-    // (the cover fields' clocks: the blacklist, DEBUG1's timer, the dodge's cooldown)
+    // (the cover fields' clocks: the blacklist, DEBUG1's timer; and the DODGE cooldown, brain+0x104,
+    // which ATTACK_VARY keeps, play_vary.rs)
     b.cover.tick(dt);
+    m.goals.vary.tick(dt);
     // a follower: the squad's wingman follow, firing at what it sees
     if b.follows {
         if b.base.is_none() {
@@ -1487,6 +1489,36 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
         // (what the cover goals see of the fight this frame, play_cover.rs; FUN_00036970's verdict
         // on the target among it)
         let ctx = cover_ctx(m, &b.label, &b.leash, b.target, b.follows, game, everyone, profiles);
+        let foe = b.target.and_then(|w| goals::Foe::of(m, w, everyone));
+        // EVT_TGT_TOO_CLOSE and its ATTACK_FALLBACK (#383, play_fallback.rs): a target within its
+        // too-close radius is backed away from, facing it and firing at it (FUN_00024f80 at 25
+        // degrees in the goal's update), over the attack goal, under PATH_TOWARD_HOME. The cover
+        // goals' hook keeps the event while the cover holds, the fallback's start ends the cover,
+        // and the entry's second goal, ATTACK_COVER, starts it (play_cover.rs). Not while the stuck
+        // handling's ATTACK_GUARD stands (it ends a walk and gives it no target to start with).
+        // Before the attack goal's draw: with both events queued as a fight begins (or the attack
+        // goal is drawn anew) and the target within its radius, the goal machine takes the higher,
+        // EVT_TGT_TOO_CLOSE's 20.17 over EVT_ENEMY_SEEN's 18, so the fallback runs before a cover
+        // pick (#383's review, #385)
+        let falling = if guard {
+            fallback::guarded(m, graph.as_deref_mut(), &b.label);
+            fallback::Out::Off
+        } else {
+            let held = fallback::Held { cover: &mut b.cover, ctx: &ctx };
+            fallback::run(m, graph.as_deref_mut(), game, b.personality, foe, everyone, &b.label, Some(held), dt)
+        };
+        if let fallback::Out::Walking { look } = falling {
+            npc.face = look.map_or(m.yaw, |l| {
+                let to = l - m.position;
+                (-to.x).atan2(-to.z)
+            });
+            m.npc = Some(npc);
+            testtools::npc_ai(m, target, None, dt);
+            m.aim = true;
+            aim(m, target, accuracy);
+            m.brain = Some(b);
+            return;
+        }
         if m.goals.attack.is_none() {
             // (the fight begins, or its attack goal is drawn again after ATTACK_COVER ended: the walk
             // it had given up, the attack goal's start resetting the route, FUN_0002e490; the patrol
@@ -1509,64 +1541,89 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
             }
             m.goals.attack = Some(goal);
         }
-        let foe = b.target.and_then(|w| goals::Foe::of(m, w, everyone));
-        // EVT_TGT_TOO_CLOSE and its ATTACK_FALLBACK (#383, play_fallback.rs): a target within its
-        // too-close radius is backed away from, facing it and firing at it (FUN_00024f80 at 25
-        // degrees in the goal's update), over the attack goal, under PATH_TOWARD_HOME. The cover
-        // goals' hook keeps the event while the cover holds, the fallback's start ends the cover,
-        // and the entry's second goal, ATTACK_COVER, starts it (play_cover.rs). Not while the stuck
-        // handling's ATTACK_GUARD stands (it ends a walk and gives it no target to start with)
-        let falling = if guard {
-            fallback::guarded(m, graph.as_deref_mut(), &b.label);
-            fallback::Out::Off
-        } else {
-            let held = fallback::Held { cover: &mut b.cover, ctx: &ctx };
-            fallback::run(m, graph.as_deref_mut(), game, b.personality, foe, everyone, &b.label, Some(held), dt)
-        };
-        if let fallback::Out::Walking { look } = falling {
-            npc.face = look.map_or(m.yaw, |l| {
-                let to = l - m.position;
-                (-to.x).atan2(-to.z)
-            });
-            m.npc = Some(npc);
-            testtools::npc_ai(m, target, None, dt);
-            m.aim = true;
-            aim(m, target, accuracy);
-            m.brain = Some(b);
-            return;
-        }
         // (the attack goal as it stands now: the fallback's draw may have started ATTACK_COVER)
         let goal = m.goals.attack.unwrap_or(0);
+        let ai = game.character_type(m.kind).map(|t| &t.ai);
         let mut frame = None;
+        // (a walk that fires at its target as it goes, #385: the cover goal's walk to its point and
+        // back, ATTACK_VARY's moves)
+        let mut walk_fire = None;
+        // (the cover goal ran this frame: the attack check's burst gate takes its cover branch)
+        let mut in_cover = false;
         let moves = match foe.filter(|_| !guard) {
             Some(f) => {
                 let (standoff, near) = (goals::standoff(m, game), goals::near_bound(m, game));
                 let pursue = goals::pursues(game, b.personality);
                 let turn = if cover::runs(goal) { cover::fight(&mut b.cover, m, graph.as_deref_mut(), goal, &ctx, dt) } else { cover::Turn::Vary };
                 match turn {
-                    cover::Turn::Walked => true,
+                    cover::Turn::Walked(fire) => {
+                        in_cover = true;
+                        walk_fire = fire;
+                        true
+                    }
                     cover::Turn::Stand(f) => {
+                        in_cover = true;
                         frame = Some(f);
                         false
                     }
                     // (ATTACK_COVER over: its attack goal drawn again next frame, as EVT_ENEMY_SEEN
-                    // keeps posting while an enemy is known)
+                    // keeps posting while an enemy is known; a cover goal EVT_TGT_TOO_CLOSE drew takes
+                    // its event with it, FUN_000230d0)
                     cover::Turn::Over => {
+                        m.goals.fallback.goal_over(goal);
                         m.goals.attack = None;
                         false
                     }
-                    cover::Turn::Vary => goals::fight(m, graph.as_deref_mut(), goal, f, pursue, &b.leash, standoff, near, &b.label, dt),
+                    // (ATTACK_VARY, or DEBUG1's ATTACK_VARY half: its approach, and its behaviours past
+                    // it, play_vary.rs)
+                    cover::Turn::Vary => {
+                        let vx = vary::ctx(m, game, b.personality, target.is_some(), &f, &b.label);
+                        match goals::fight(m, graph.as_deref_mut(), goal, f, pursue, &b.leash, standoff, near, &b.label, &vx, dt) {
+                            goals::Act::Walks => true,
+                            goals::Act::WalksFiring(w) => {
+                                walk_fire = Some(w);
+                                true
+                            }
+                            goals::Act::Stands => false,
+                            goals::Act::Frame(f) => {
+                                frame = Some(f);
+                                false
+                            }
+                        }
+                    }
                 }
             }
             None => false,
         };
+        // (FUN_00024950's cover branch, the cover goal's attack check getting as far as its burst
+        // gate: the fire timer at the type's h_03a79b6a, the pause stopped; play_vary.rs)
+        if in_cover && target.is_some() && (walk_fire.is_some_and(|w| w.fire) || frame.is_some_and(|f| f.fire)) {
+            vary::in_cover(m, ai);
+        }
         if moves {
-            // (the approach, the pursuit, the walk to cover: no fire, the gun raised, the aim the way
-            // it goes)
-            npc.face = m.yaw;
-            m.npc = Some(npc);
-            testtools::npc_ai(m, None, None, dt);
-            m.aim = true;
+            match walk_fire {
+                // (a walk that fires, #385: the look on its target, or as it faces on the walk back from
+                // a peek; the target within the attack check's angle of the look, FUN_0004dc10, and the
+                // fire timer running for ATTACK_VARY's: the drive keeps the aim and fire, `Drive::fire`)
+                Some(w) => {
+                    if w.look.xz().length_squared() > 1e-6 {
+                        npc.face = (-w.look.x).atan2(-w.look.z);
+                    }
+                    m.npc = Some(npc);
+                    let at = target.filter(|t| w.fire && vary::within(w.look, m.position, *t, w.angle));
+                    testtools::npc_ai(m, at, None, dt);
+                    m.aim = true;
+                    aim(m, at, accuracy);
+                }
+                // (the approach, the pursuit, the cover goal's dash: no fire, the gun raised, the aim the
+                // way it goes)
+                None => {
+                    npc.face = m.yaw;
+                    m.npc = Some(npc);
+                    testtools::npc_ai(m, None, None, dt);
+                    m.aim = true;
+                }
+            }
             m.brain = Some(b);
             return;
         }
@@ -1583,7 +1640,8 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
             }
         }
         m.npc = Some(npc);
-        // (the cover goal fires where its state does, FUN_00024f80)
+        // (the cover goal fires where its state does, FUN_00024f80; ATTACK_VARY's frame while its fire
+        // timer runs, play_vary.rs)
         testtools::npc_ai(m, target.filter(|_| frame.is_none_or(|f| f.fire)), None, dt);
         if let Some(f) = frame {
             // (its crouch, brain+0x3cc, and the dodge it sent: the motion goal plays it, unless a

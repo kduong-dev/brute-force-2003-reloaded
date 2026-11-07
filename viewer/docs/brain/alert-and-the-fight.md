@@ -29,8 +29,10 @@ With a contact known the brain fights: its attack goal's approach and pursuit wa
 Its personality's EVT_ENEMY_SEEN draws the attack goal (GOAL_DEBUG1 for `default`'s line,
 ATTACK_GUARD / ATTACK_GUARD_CROUCH for h_0bb586cf, ATTACK_COVER for h_eed3a76a) and posts
 EVT_USER0 (GOAL_PURSUE) and EVT_USER1 (GOAL_HIDE). The approach and the pursuit are #336's
-(below), the cover #384's ("Cover" below) and the fallback from a target within 3 m #383's ("The
-fallback", below); the strafes and hiding are #26's: there it stands.
+(below), the cover #384's ("Cover" below), the fallback from a target within 3 m #383's ("The
+fallback", below), and ATTACK_VARY's strafes, crouches and dodges past its approach #385's, whose fire
+comes in the windows of its fire behaviours ("ATTACK_VARY's behaviours", [vary.md](vary.md)); hiding
+is #26's.
 
 **Shot, or shot at, while it knows no enemy**: a hit (EVT_DAMAGED_NO_ENEMIES, 0x3e756) or a
 shot passing within 1.5 m (EVT_SHOT_AT_NO_ENEMIES; the radius is the squad's dodge's, a guess)

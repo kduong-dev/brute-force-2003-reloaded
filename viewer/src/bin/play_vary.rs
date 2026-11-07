@@ -1,0 +1,945 @@
+//! GOAL_ATTACK_VARY's behaviours (#385, part C of #26; viewer/docs/brain/vary.md "ATTACK_VARY's
+//! behaviours"): what ATTACK_VARY (8), and GOAL_DEBUG1's (120) ATTACK_VARY half, do once their
+//! approach has stopped: the update FUN_0002d710's states 2 and 5-10, the draws FUN_0002ce60 /
+//! FUN_0002cd20 / FUN_0002ced0, and the attack check's burst gate FUN_00024950 that drives them.
+//! Every function cited is in viewer/docs/code-map/ai.md, "AI"; the reading is
+//! todo/26-enemy-behaviour/leads.md §4, corrected where the code says otherwise (vary.md lists the
+//! corrections).
+//!
+//!  - **The fire and pause timers** (brain+0x398 and +0x3a8, two brain timers of vtable 0x3a4024;
+//!    `Vary::fire`, `Vary::pause`). The attack check FUN_00024f80 asks its burst gate FUN_00024950
+//!    before it fires: in ATTACK_COVER (and DEBUG1's cover half) the gate sets the fire timer to the
+//!    type's h_03a79b6a (2 s on the Red Hand and the mutants), stops the pause timer and fires
+//!    (`in_cover`); ATTACK_FALLBACK's update sets the fire timer to 1 s and stops the pause timer
+//!    every frame (`falling_back`); in ATTACK_VARY the gate counts the fire timer down by the frame's
+//!    time and fires while it runs, and when it runs out stops it and starts the pause timer at the
+//!    type's h_11300061 (2 s) (`gate`). **Nothing counts the pause timer down** (it is on no timer list
+//!    and nothing ticks it: only its "running with time left" is read), so a pause ends only when
+//!    something starts the fire timer again: the end of a dodge, the fallback, the cover. The brain's
+//!    init sets the pause timer to h_03a79b6a (FUN_00016ff0 at 0x174fd, `Vary::ready`).
+//!  - **The draw** (FUN_0002ce60, `due`): with no fire behaviour held (brain+0x4ec 0) and the fire
+//!    timer running, EVT_ATTACK_DATA_FIRE_TRUE (61) is due (the fire-false behaviour dropped); else
+//!    with no pause behaviour held (+0x4f0 0) and the pause timer running, EVT_ATTACK_DATA_FIRE_FALSE
+//!    (62) (the fire behaviour dropped). The set-up (FUN_0002ced0 with FUN_0002cd20, `set_up`): the
+//!    personality's entry for the event, its goals drawn by weight (FUN_00054c40), the drawn goal's
+//!    seconds (the entry's quick goal h_ed46a645 for it, FUN_0003a920) into the timer that runs, the
+//!    character stood up; then the goal's start, and one that refuses is struck out and the draw made
+//!    again (STAND_STILL with nothing left). `default`'s, which every enemy's personality inherits:
+//!    FIRE_TRUE STAND_STILL 2 (2 s), CROUCH 1 (5 s), RUN_LATERAL 3 (4 s); FIRE_FALSE DODGE_SHORT 2
+//!    (1 s), RUN_LATERAL 2 (2 s). So an enemy fires for the 2, 5 or 4 s its fire behaviour runs,
+//!    standing, crouched or strafing, and then holds fire through a short dodge (and fires again
+//!    when it ends: the dodge's end starts the fire timer at 1 s) or a strafe (after which it stands
+//!    holding fire until the goal starts again, the cover takes over or the fallback runs).
+//!  - **The behaviours** (the goal record's +0x94 is the pace: 3 a run, 2 a walk, 0 none):
+//!    STAND_STILL (89) stands (state 2); CROUCH (95) crouches (state 7, FUN_0003f0e0(1)); RUN /
+//!    WALK_LATERAL (90 / 92) MOVE_LATERAL's start 0x297e0: a coin for the side, the body's right or
+//!    left (its transform's first column), and the link walk of `Graph::away` (cos 0.6, 3 m, the
+//!    lateral length brain+0x4f4 the draw sets) walked at the walk radius brain+0x4f8 (0.6 from the
+//!    draw on: nothing puts the constructor's 1.5 back, so ATTACK_FALLBACK's walk takes 0.6 after it
+//!    too) (state 5); RUN / WALK_BACK (91 / 93) MOVE_BACK's start (FUN_00029a00: the backward axis,
+//!    7 m) (state 6); DODGE (94) GOAL_DODGE's start 0x40420 and DODGE_SHORT (96) 0x40630: a type
+//!    with the motions (MT_DODGE_LEFT / _RIGHT, MT_DODGE_SHORT_*), the DODGE cooldown off (and not
+//!    crouched for the short one), a coin for the side, the 5 m feelers along it (FUN_0003fff0: the
+//!    other side when blocked, none with both), CT_DODGE_* (FUN_00040280 / FUN_00040510) and the
+//!    stand (states 9 / 10, the motion wait 0x37790); RUN_FORWARD (124) a route to the target (state
+//!    8). Each move but the stands is taken only when its end has a clear line to the target
+//!    (FUN_0004cbc0: from the end's place at the character's height over its own point to the
+//!    target's hips).
+//!  - **The moves fire** (FUN_0002d710's tail, LAB_0002de36): in every state but the approach the
+//!    look is the target (brain+0x488, across) and the attack check is called at 25 degrees, so the
+//!    strafes, the back-offs and the forward run fire as they go while the fire timer runs; the move
+//!    is FUN_0004d970 at the pace (a run for the RUN_ draws), neither held to the pace level nor slowed
+//!    near its end. The approach (state 1) alone holds fire (#336, play_goals.rs).
+//!  - **Back to the approach**: in state 2 with no draw due, a target beyond the stand-off whose
+//!    approach may go (FUN_00023ee0) starts the approach again (standing up); in any state a target
+//!    beyond the held gun's reach (FUN_00023d00) does.
+//!
+//! Test hooks: BF_VARY_LOG=1 (the draws: the event, the goal, its seconds, what was struck out and
+//! why; the states; the timers at a dodge's end and a burst's; =2 also a row every half second: the
+//! state, the behaviours held, the timers, the pace, the crouch, where it is and its target);
+//! BF_TEST_VARY=<goal>[,<goal>...] (every draw tries these goals first, in order, through their
+//! starts, whatever the entry's weights: to see a behaviour the data draws rarely or never, DODGE
+//! (94) or RUN_BACK (91)).
+
+use bf_viewer::bf::character::Game;
+use bf_viewer::bf::character_type::TypeAi;
+use bf_viewer::bf::nav::{Dest, Graph, Place};
+
+use super::goals::{Foe, Move};
+use super::*;
+
+/// EVT_ATTACK_DATA_FIRE_TRUE (61) and _FIRE_FALSE (62) (the EVT_ name table 0x3bdb9c; FUN_0002ce60's
+/// 0x3d / 0x3e).
+pub const EVT_ATTACK_DATA_FIRE_TRUE: i64 = 61;
+pub const EVT_ATTACK_DATA_FIRE_FALSE: i64 = 62;
+/// The ATTACK_DATA_* goals the draws return (the GOAL_ name table 0x3bcbb4; no code of their own:
+/// FUN_0002ced0's switch): STAND_STILL, RUN_LATERAL, RUN_BACK, WALK_LATERAL, WALK_BACK, DODGE,
+/// CROUCH, DODGE_SHORT, RUN_FORWARD.
+const STAND_STILL: i64 = 89;
+const RUN_LATERAL: i64 = 90;
+const RUN_BACK: i64 = 91;
+const WALK_LATERAL: i64 = 92;
+const WALK_BACK: i64 = 93;
+const DODGE: i64 = 94;
+const CROUCH: i64 = 95;
+const DODGE_SHORT: i64 = 96;
+const RUN_FORWARD: i64 = 124;
+/// The quick goal that gives a drawn behaviour its seconds (h_ed46a645, by its `goal`; FUN_0003a920):
+/// the personality reader's name for it is the idle pauses' (`personality::QG_IDLE_TIME`).
+const QG_SECONDS: u32 = personality::QG_IDLE_TIME;
+/// FUN_000124f0's least time ([0x3a4ffc], 1.1920929e-07): a time at or under it sets nothing.
+const TIMER_LEAST: f32 = 1.192_092_9e-7;
+/// The lateral and back draws (0x2d155, 0x2d468): the lateral walk's length brain+0x4f4 = 3.0
+/// (0x40400000) and the walk updates' arrival radius brain+0x4f8 = 0.6 (0x3f19999a).
+const LATERAL_LENGTH: f32 = 3.0;
+const VARY_RADIUS: f32 = 0.6;
+/// The brain constructor's (0x16916-0x16954): brain+0x4f4 = 7.0, +0x4f8 = 1.5.
+const INIT_LENGTH: f32 = 7.0;
+const INIT_RADIUS: f32 = 1.5;
+/// MOVE_LATERAL's start and the dodges' (0x297e0, 0x40420, 0x40630): a coin against 0.5
+/// ([0x3a4f74]); MOVE_LATERAL's and MOVE_BACK's link walk within cos 0.6 (0x3f19999a) of the side.
+const COIN: f32 = 0.5;
+const LINK_COS: f32 = 0.6;
+/// MOVE_BACK's walk (FUN_00029a00: 7.0, 0x40e00000).
+const BACK_LENGTH: f32 = 7.0;
+/// RUN_FORWARD's walk (FUN_0002d710's state 8: FUN_00026d80 at 2.0, 0x40000000).
+const FORWARD_RADIUS: f32 = 2.0;
+/// FUN_0002d710's attack check (0x2e194: FUN_00024f80 at 25 degrees, 0x41c80000).
+pub const FIRE_ANGLE: f32 = 25.0;
+/// The dodges' feelers (FUN_0003fff0): FUN_00018c40 with the forced length brain+0x364, 5.0 from the
+/// brain's init (0x170e2-0x170e7), on each of its three rays; the dodge's place that far along the side.
+const DODGE_REACH: f32 = 5.0;
+/// FUN_00040280 / FUN_00040510's cooldowns (s): the DODGE one (brain+0x104), which the dodges' starts
+/// wait out, and STUN 2, KNOCKDOWN 2 (play_enemies.rs's, [knock-down, stun]).
+pub const DODGE_COOL: f32 = 3.0;
+const DODGE_REACTION_COOL: [f32; 2] = [2.0, 2.0];
+/// A dodge's end in ATTACK_VARY (0x2d9fe / 0x2da51): the other timer started at 1.0 s.
+const AFTER_DODGE: f32 = 1.0;
+/// ATTACK_FALLBACK's update (0x317ce): the fire timer set to 1.0 s every frame.
+const FALLBACK_FIRE: f32 = 1.0;
+/// FUN_0004cbc0's ray: 0.05 m longer than the way.
+const LINE_MORE: f32 = 0.05;
+/// How many times a frame the state machine may go round (FUN_0002d710 loops its switch while a state
+/// changes; the demo's bound).
+const ROUNDS: usize = 8;
+/// The dodge motions (the cover's, play_cover.rs: the command handler's cases 0x122321-0x122357).
+const MT_DODGE_LEFT: i64 = cover::MT_DODGE_LEFT;
+const MT_DODGE_RIGHT: i64 = cover::MT_DODGE_RIGHT;
+const MT_DODGE_SHORT_LEFT: i64 = cover::MT_DODGE_SHORT_LEFT;
+const MT_DODGE_SHORT_RIGHT: i64 = cover::MT_DODGE_SHORT_RIGHT;
+
+/// A brain timer (vtable 0x3a4024): FUN_000124f0 sets it (its time and length, bit 0 on, bits 1-2
+/// off), its tick 0x124a0 counts it down by the time it's given (bit 1 at 0: run out, bit 0 left
+/// on), `& 0xfa | 2` stops it (bit 0 off, bit 1 on, the time and length zeroed).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Timer {
+    /// bit 0: running
+    on: bool,
+    /// bit 1: run out (or stopped)
+    out: bool,
+    /// +4: the time left (s)
+    left: f32,
+}
+
+impl Timer {
+    /// FUN_000124f0(`t`): running with `t` s left; nothing for a time at or under TIMER_LEAST.
+    pub fn set(&mut self, t: f32) {
+        if t > TIMER_LEAST {
+            *self = Timer { on: true, out: false, left: t };
+        }
+    }
+
+    /// `& 0xfa | 2`, the time zeroed.
+    pub fn stop(&mut self) {
+        *self = Timer { on: false, out: true, left: 0.0 };
+    }
+
+    /// The tick 0x124a0 by `dt`: a running timer with time left counts down, and at 0 or under is
+    /// run out.
+    fn tick(&mut self, dt: f32) {
+        if self.on && !self.out && self.left > 0.0 {
+            self.left -= dt;
+            if self.left <= 0.0 {
+                self.left = 0.0;
+                self.out = true;
+            }
+        }
+    }
+
+    /// Running with time left (FUN_0002ce60's test, bit 0 and the time not 0; the dodge's end's,
+    /// 0x2d9ce-0x2da39, the same).
+    fn live(&self) -> bool {
+        self.on && self.left != 0.0
+    }
+}
+
+/// ATTACK_VARY's state past the approach (brain+0x4e8): 2 STAND, 5 MOVE_LATERAL, 6 MOVE_BACK, 7
+/// CROUCH, 8 the forward run, 9 DODGE, 10 DODGE_SHORT. (1, the approach, is play_goals.rs's; 3, a walk
+/// to an ordered point, has no order in the demo.)
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum State {
+    #[default]
+    Stand,
+    Lateral,
+    Back,
+    Crouch,
+    Forward,
+    Dodge,
+    DodgeShort,
+}
+
+impl State {
+    /// brain+0x4e8's number, for the log.
+    fn number(self) -> u8 {
+        match self {
+            State::Stand => 2,
+            State::Lateral => 5,
+            State::Back => 6,
+            State::Crouch => 7,
+            State::Forward => 8,
+            State::Dodge => 9,
+            State::DodgeShort => 10,
+        }
+    }
+}
+
+/// A character's ATTACK_VARY fields (`Goals::vary`; on a level character's brain they are brain+0x398
+/// .. +0x3b4, +0x4e8 .. +0x4f8, +0x104, +0x3cc and the goal record's +0x94; a test map NPC keeps them
+/// too, having no brain, as it keeps its other goals' state).
+#[derive(Clone, Debug)]
+pub struct Vary {
+    /// brain+0x4e8 past the approach
+    pub state: State,
+    /// brain+0x4ec / +0x4f0: the fire and pause behaviours held (an ATTACK_DATA_* goal; 0 none)
+    fire_true: i64,
+    fire_false: i64,
+    /// brain+0x398: the fire timer, counted down by the burst gate (`gate`) alone
+    pub fire: Timer,
+    /// brain+0x3a8: the pause timer, which nothing counts down
+    pub pause: Timer,
+    /// brain+0x4f8: the arrival radius of the walk update 0x29920 (MOVE_LATERAL's, MOVE_BACK's and
+    /// ATTACK_FALLBACK's walk: play_fallback.rs reads it)
+    pub walk_radius: f32,
+    /// brain+0x4f4: MOVE_LATERAL's walk length
+    lateral: f32,
+    /// the goal record's +0x94: the pace FUN_0004d970 moves at instead of the mode asked when it isn't
+    /// 0 (3 a run, 2 a walk)
+    pace: i32,
+    /// brain+0x3cc as ATTACK_VARY asks it (FUN_0003f0e0): crouched
+    pub crouch: bool,
+    /// the dodge sent (its motion type) and whether its motion has started: the motion wait 0x37790
+    dodge: Option<(i64, bool)>,
+    /// brain+0x104: the DODGE cooldown (s left; the cover's peeks wait on it too, play_cover.rs)
+    pub dodge_cool: f32,
+    /// the demo's straight walk's end on a floor without world points (the test map's NPCs)
+    end: Option<Vec3>,
+    /// the brain's init has run on the timers (FUN_00016ff0 at 0x174fd: the pause timer at the
+    /// type's h_03a79b6a)
+    init: bool,
+    /// BF_VARY_LOG has said what the character's type can do (once)
+    told: bool,
+}
+
+impl Default for Vary {
+    /// A fresh brain's (the constructor FUN_000163f0 and the init): standing, nothing held, both
+    /// timers stopped (the pause timer is started from the type at the first use, `ready`), the walk
+    /// radius 1.5 and the lateral length 7.
+    fn default() -> Self {
+        Vary { state: State::Stand, fire_true: 0, fire_false: 0, fire: Timer { out: true, ..Timer::default() }, pause: Timer { out: true, ..Timer::default() },
+               walk_radius: INIT_RADIUS, lateral: INIT_LENGTH, pace: 0, crouch: false, dodge: None, dodge_cool: 0.0, end: None, init: false, told: false }
+    }
+}
+
+impl Vary {
+    /// The brain's init on the timers, once (FUN_00016ff0 at 0x174fd-0x1753c): the pause timer
+    /// running at the type's h_03a79b6a (`TypeAi::fire_time`, when over FUN_000124f0's least).
+    fn ready(&mut self, ai: Option<&TypeAi>) {
+        if !self.init {
+            self.init = true;
+            self.pause.set(ai.map_or(0.0, |a| a.fire_time));
+        }
+    }
+
+    /// ATTACK_VARY's start (FUN_0002c9d0): the behaviours held dropped (holder+0x4ac / +0x4b0), the
+    /// state left to the approach's decision (brain+0x4a8; play_goals.rs), the demo's walk and dodge
+    /// with it. The timers, the walk radius, the pace and the crouch are the brain's and stay.
+    pub fn start(&mut self) {
+        self.fire_true = 0;
+        self.fire_false = 0;
+        self.state = State::Stand;
+        self.dodge = None;
+        self.end = None;
+    }
+
+    /// The frame's time on the DODGE cooldown (brain+0x104, on the brain's timer list: 0x17381).
+    pub fn tick(&mut self, dt: f32) {
+        self.dodge_cool = (self.dodge_cool - dt).max(0.0);
+    }
+
+    /// FUN_0002ce60: which draw is due (see the module notes), dropping the other kind's behaviour.
+    fn due(&mut self) -> Option<i64> {
+        if self.fire_true == 0 && self.fire.live() {
+            self.fire_false = 0;
+            return Some(EVT_ATTACK_DATA_FIRE_TRUE);
+        }
+        if self.fire_false == 0 && self.pause.live() {
+            self.fire_true = 0;
+            return Some(EVT_ATTACK_DATA_FIRE_FALSE);
+        }
+        None
+    }
+}
+
+/// How a walking goal fires this frame (FUN_00024f80 from its update): at its target when `fire`,
+/// with the look `look` (brain+0x488: a direction across), the target within `angle` degrees of it
+/// (the attack check's reason 11, FUN_0004dc10). ATTACK_COVER's walk to its point (20 degrees, the
+/// look on the target) and back (35, the look as it faces), ATTACK_VARY's moves (25, on the target).
+#[derive(Clone, Copy, Debug)]
+pub struct WalkFire {
+    pub look: Vec3,
+    pub angle: f32,
+    pub fire: bool,
+}
+
+/// What a frame of ATTACK_VARY past its approach comes to (`update`; play_goals.rs `fight` hands it
+/// on): a walk firing as it goes, a stand as the frame says, or the approach again.
+pub enum Out {
+    Walk(WalkFire),
+    Stand(cover::Frame),
+    Approach,
+}
+
+/// What ATTACK_VARY reads of the character's brain and type this frame (`update`; play_brain.rs
+/// `think`, play_goals.rs `npc_fight`).
+pub struct Ctx<'a> {
+    /// the brain's name for the log
+    pub label: &'a str,
+    pub game: &'a Game,
+    /// the personality its draws come from (the brain's, or the NPC's)
+    pub personality: u32,
+    /// the attack check gets as far as the burst gate this frame (FUN_00024f80 past its reasons 1, 2,
+    /// 0, 4 and 5: the demo's fire candidate, the target seen in range with its muzzle corridor clear)
+    pub can_fire: bool,
+    /// the held gun's reach (FUN_00023d00's FUN_0001a760: play_reticle.rs `reach`)
+    pub reach: f32,
+    /// FUN_00023d00's distance: the two node positions (the hips) apart
+    pub apart: f32,
+    /// its type's motions (type+0x1a8 bits 8, 10, 11 from its MOTION table, FUN_00130c50): a crouch
+    /// (MT 6), the dodges (MT 15 / 16), the short dodges (MT 17 / 18)
+    pub crouches: bool,
+    pub dodges: bool,
+    pub short_dodges: bool,
+}
+
+/// `Ctx` for `m` (`label` its name for the log) against `foe` with personality `personality`:
+/// its type's motions (enemies::has_motion, the flags FUN_00130c50 sets from the MOTION table), its
+/// held gun's reach (none in hand yet: no reach test) and the two hips apart.
+pub fn ctx<'a>(m: &Player, game: &'a Game, personality: u32, can_fire: bool, foe: &Foe, label: &'a str) -> Ctx<'a> {
+    let t = game.character_type(m.kind);
+    let has = |mt: i64| enemies::has_motion(game, t, mt);
+    let reach = m.loaded.as_ref().and_then(|l| l.weapons.get(m.weapon)).map_or(f32::MAX, |w| reticle::reach(m, &w.def));
+    Ctx {
+        label,
+        game,
+        personality,
+        can_fire,
+        reach,
+        apart: foe.hips.distance(missile::root_point(m)),
+        crouches: has(enemies::MT_CROUCH),
+        dodges: has(MT_DODGE_LEFT) || has(MT_DODGE_RIGHT),
+        short_dodges: has(MT_DODGE_SHORT_LEFT) || has(MT_DODGE_SHORT_RIGHT),
+    }
+}
+
+/// Whether BF_VARY_LOG is set (1 the draws and states, 2 also the half-second rows).
+fn log_level() -> u8 {
+    static LEVEL: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
+    *LEVEL.get_or_init(|| std::env::var("BF_VARY_LOG").ok().map_or(0, |v| v.parse().unwrap_or(1)))
+}
+
+/// BF_TEST_VARY=<goal>[,<goal>...]: the goals every draw tries first, in order (see the module notes).
+fn forced() -> &'static [i64] {
+    static GOALS: std::sync::OnceLock<Vec<i64>> = std::sync::OnceLock::new();
+    GOALS.get_or_init(|| std::env::var("BF_TEST_VARY").ok().map(|v| v.split(',').filter_map(|g| g.trim().parse().ok()).collect()).unwrap_or_default())
+}
+
+/// A behaviour's name for the log.
+fn name(goal: i64) -> &'static str {
+    match goal {
+        STAND_STILL => "STAND_STILL",
+        RUN_LATERAL => "RUN_LATERAL",
+        RUN_BACK => "RUN_BACK",
+        WALK_LATERAL => "WALK_LATERAL",
+        WALK_BACK => "WALK_BACK",
+        DODGE => "DODGE",
+        CROUCH => "CROUCH",
+        DODGE_SHORT => "DODGE_SHORT",
+        RUN_FORWARD => "RUN_FORWARD",
+        0 => "none",
+        _ => "an ATTACK_DATA goal",
+    }
+}
+
+/// FUN_00024950's cover branch (the goals 19 and 120 with brain+0x798 = 0): the fire timer at the
+/// type's h_03a79b6a, the pause timer stopped; it fires. Called each frame the cover goal fires
+/// (play_brain.rs `think`).
+pub fn in_cover(m: &mut Player, ai: Option<&TypeAi>) {
+    let v = &mut m.goals.vary;
+    v.ready(ai);
+    v.fire.set(ai.map_or(0.0, |a| a.fire_time));
+    v.pause.stop();
+}
+
+/// ATTACK_FALLBACK's update (0x317a8-0x317ce), each frame before its attack check: the pause timer
+/// stopped and zeroed, the fire timer at 1 s (play_fallback.rs `run`). The gate then fires (the
+/// fire timer can't run out under it).
+pub fn falling_back(m: &mut Player, ai: Option<&TypeAi>) {
+    let v = &mut m.goals.vary;
+    v.ready(ai);
+    v.pause.stop();
+    v.fire.set(FALLBACK_FIRE);
+}
+
+/// FUN_00024950 for ATTACK_VARY (the goal 8, DEBUG1 with brain+0x798 = 1; neither the goals that
+/// fire always within 60 m, 5 / 7 / 14 / 15 / 43, nor the cover's): the fire timer counted down by
+/// `dt` (its vtable +0 with brain+0x440); run out, it is stopped and the pause timer started at
+/// `pause_time` (the type's h_11300061); whether it fires (the fire timer running). Called only when
+/// the attack check gets that far (`Ctx::can_fire`). `now` and `label` for the log.
+fn gate(v: &mut Vary, pause_time: f32, dt: f32, now: f32, label: &str) -> bool {
+    v.fire.tick(dt);
+    if v.fire.on && v.fire.out {
+        v.fire.stop();
+        v.pause.set(pause_time);
+        if log_level() > 0 {
+            println!("t={now:.2} brain {label}: ATTACK_VARY's fire timer out: holds fire, the pause timer at {pause_time} s (FUN_00024950)");
+        }
+    }
+    v.fire.on
+}
+
+/// The dodge commands' cooldowns as FUN_00040280 / FUN_00040510 set them: DODGE 3 s (brain+0x104),
+/// STUN and KNOCKDOWN 2 s (their DIVE one isn't the demo's; EVT_DEBUG2 to friends within 25 m, which
+/// no personality lists, isn't posted). The cover's peeks send their dodges through it too.
+pub fn dodge_sent(m: &mut Player) {
+    m.goals.vary.dodge_cool = DODGE_COOL;
+    m.enemy.cooldowns = DODGE_REACTION_COOL;
+}
+
+/// The body's right (its transform's first column, MOVE_LATERAL's side at 0x297f9-0x29808): (cos yaw,
+/// 0, -sin yaw) for the demo's yaw (0 facing -z).
+fn right_of(yaw: f32) -> Vec3 {
+    Vec3::new(yaw.cos(), 0.0, -yaw.sin())
+}
+
+/// The direction across from `from` to `to`, unit (zero for a point on top of it).
+fn across(from: Vec3, to: Vec3) -> Vec3 {
+    Vec3::new(to.x - from.x, 0.0, to.z - from.z).normalize_or_zero()
+}
+
+/// FUN_0004cbc0(target) from the place `at` for `m`: the world's sight ray (mask 0x415a1018, play_brain.rs
+/// `line_of_sight`) from `at` raised by the character's height over its own point (its hips' over the
+/// floor point under it; the place's own height when it has no point) to the target's hips, 0.05 m
+/// longer than the way. Whether it's clear.
+fn clear_from(m: &Player, g: Option<&Graph>, at: Vec3, foe: &Foe) -> bool {
+    let hips = missile::root_point(m);
+    let floor = g.zip(m.router.own.point).map_or(m.position.y, |(g, p)| g.nodes[p as usize].at.y);
+    let from = at + Vec3::Y * (hips.y - floor);
+    let way = foe.hips - from;
+    let len = way.length();
+    len <= LINE_MORE || brain::line_of_sight(from, foe.hips + way / len * LINE_MORE)
+}
+
+/// One frame of ATTACK_VARY past its approach for `m` against `foe` (see the module notes), over the
+/// level's points `g` (None: the test map's floor, where the walks go straight): the draws due, the
+/// state's behaviour, then the attack check's burst gate. `standoff` is FUN_00023e40's,
+/// `unreachable` FUN_00023ee0's refusal (the target marked unreachable, play_goals.rs).
+#[allow(clippy::too_many_arguments)]
+pub fn update(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, cx: &Ctx, standoff: f32, unreachable: bool, dt: f32) -> Out {
+    let mut g = g;
+    let ai = cx.game.character_type(m.kind).map(|t| &t.ai);
+    m.goals.vary.ready(ai);
+    if !m.goals.vary.told && log_level() > 0 {
+        m.goals.vary.told = true;
+        println!("t={:.2} brain {}: ATTACK_VARY's behaviours: personality h_{:08x}, the type's motions: MT_CROUCH {}, MT_DODGE_LEFT / _RIGHT {}, MT_DODGE_SHORT_* {}; \
+                  the fire and pause times (h_03a79b6a, h_11300061) {} / {} s", m.sim_time, cx.label, cx.personality, cx.crouches, cx.dodges, cx.short_dodges,
+                 ai.map_or(0.0, |a| a.fire_time), ai.map_or(0.0, |a| a.pause_time));
+    }
+    let d = foe.at.distance(m.position);
+    // (0x2d807-0x2d81b: in every state but the approach, a target beyond the held gun's reach starts
+    // the approach again when it may go; else the goal fails (EVT 0x5d, whose HIDE the demo hasn't):
+    // it stands)
+    if cx.apart >= cx.reach && !unreachable {
+        stand_up(m, cx, "its target beyond its gun's reach");
+        return Out::Approach;
+    }
+    let mut moved: Option<Vec3> = None;
+    for _ in 0..ROUNDS {
+        let state = m.goals.vary.state;
+        match state {
+            State::Stand | State::Crouch => {
+                if state == State::Crouch && cx.crouches {
+                    m.goals.vary.crouch = true;
+                }
+                // (an ordered goal, +0x88 bit 13, fires and stands: no order in the demo)
+                match m.goals.vary.due() {
+                    Some(e) => redraw(m, g.as_deref_mut(), cx, foe, e),
+                    None => {
+                        if !unreachable && standoff < d {
+                            stand_up(m, cx, &format!("its target {d:.1} m off, beyond its stand-off {standoff:.1} m"));
+                            return Out::Approach;
+                        }
+                        break;
+                    }
+                }
+            }
+            State::Lateral | State::Back | State::Forward => {
+                if let Some(e) = m.goals.vary.due() {
+                    redraw(m, g.as_deref_mut(), cx, foe, e);
+                    continue;
+                }
+                let radius = if state == State::Forward { FORWARD_RADIUS } else { m.goals.vary.walk_radius };
+                match walk(m, g.as_deref_mut(), foe, radius, dt) {
+                    Some(target) => {
+                        moved = Some(target);
+                        break;
+                    }
+                    None => set_state(m, State::Stand, cx),
+                }
+            }
+            State::Dodge | State::DodgeShort => {
+                if let Some(e) = m.goals.vary.due() {
+                    redraw(m, g.as_deref_mut(), cx, foe, e);
+                    continue;
+                }
+                if dodging(m) {
+                    break;
+                }
+                // (the motion over, 0x2d9ca-0x2da5a: a pause running is stopped and the fire timer
+                // started at 1 s, else a fire running is stopped and the pause started at 1 s; then the
+                // same state again: the draw that's due now)
+                let v = &mut m.goals.vary;
+                let what = if v.pause.live() {
+                    v.pause.stop();
+                    v.fire.set(AFTER_DODGE);
+                    "the pause stopped, the fire timer at 1 s"
+                } else if v.fire.live() {
+                    v.fire.stop();
+                    v.pause.set(AFTER_DODGE);
+                    "the fire timer stopped, the pause at 1 s"
+                } else {
+                    break;
+                };
+                if log_level() > 0 {
+                    println!("t={:.2} brain {}: ATTACK_VARY's dodge over: {what} (0x2d9ca)", m.sim_time, cx.label);
+                }
+            }
+        }
+    }
+    // (LAB_0002de36: the look on the target across, FUN_00024f80 at 25 degrees: the gate counts the
+    // fire timer and says whether it fires; held, the gun is lowered, char+0x7dc = 0)
+    let look = across(m.position, foe.at);
+    let pause_time = ai.map_or(0.0, |a| a.pause_time);
+    let fire = cx.can_fire && gate(&mut m.goals.vary, pause_time, dt, m.sim_time, cx.label);
+    if cx.can_fire && !fire {
+        m.fire_state.lower();
+    }
+    if log_level() >= 2 && (m.sim_time * 2.0).floor() != ((m.sim_time - dt) * 2.0).floor() {
+        let v = &m.goals.vary;
+        println!("vary t={:.2} {}: state {} fire-true {} fire-false {} fire timer {:?} pause {:?} pace {} crouch {} {} at ({:.2}, {:.2}) target {d:.1} m{}", m.sim_time, cx.label,
+                 v.state.number(), name(v.fire_true), name(v.fire_false), (v.fire.on, (v.fire.left * 100.0).round() / 100.0), (v.pause.on, v.pause.left), v.pace, v.crouch,
+                 if fire { "fires" } else { "holds" }, m.position.x, m.position.z, if moved.is_some() { " walking" } else { "" });
+    }
+    if moved.is_some() {
+        return Out::Walk(WalkFire { look, angle: FIRE_ANGLE, fire });
+    }
+    let mut f = cover::Frame { look: Some(look), fire, crouch: m.goals.vary.crouch, dodge: None };
+    // (a dodge just sent: its motion starts this frame, the caller plays it)
+    if let Some((mt, false)) = m.goals.vary.dodge {
+        m.goals.vary.dodge = Some((mt, true));
+        f.dodge = Some(mt);
+        f.look = None;
+        f.fire = false;
+    }
+    goals::stand(m);
+    Out::Stand(f)
+}
+
+/// The state set (brain+0x4e8), logged.
+fn set_state(m: &mut Player, s: State, cx: &Ctx) {
+    let v = &mut m.goals.vary;
+    if v.state != s && log_level() > 0 {
+        println!("t={:.2} brain {}: ATTACK_VARY state {} -> {}", m.sim_time, cx.label, v.state.number(), s.number());
+    }
+    v.state = s;
+}
+
+/// A draw due (`event`, FUN_0002ce60's) set up and its state taken (FUN_0002ced0's answer into
+/// brain+0x4e8, 0x2da7a).
+fn redraw(m: &mut Player, g: Option<&mut Graph>, cx: &Ctx, foe: &Foe, event: i64) {
+    let s = set_up(m, g, cx, foe, event);
+    set_state(m, s, cx);
+}
+
+/// The approach again (state 1, FUN_0003f0e0(0): stood up), logged.
+fn stand_up(m: &mut Player, cx: &Ctx, why: &str) {
+    m.goals.vary.crouch = false;
+    m.goals.vary.state = State::Stand;
+    if log_level() > 0 {
+        println!("t={:.2} brain {}: ATTACK_VARY approaches again: {why}", m.sim_time, cx.label);
+    }
+}
+
+/// FUN_0002ced0(brain, `event`) with FUN_0002cd20 (see the module notes): the draw, the behaviour
+/// held, its seconds into the timer that runs, the stand-up, the goal's start; refused, struck out
+/// and drawn again; the state it comes to.
+fn set_up(m: &mut Player, mut g: Option<&mut Graph>, cx: &Ctx, foe: &Foe, event: i64) -> State {
+    let entry = cx.game.personality_entry(cx.personality, event);
+    let mut refused: Vec<i64> = vec![];
+    let mut forced: Vec<i64> = forced().to_vec();
+    let log = log_level() > 0;
+    loop {
+        // (FUN_0002cd20: no entry, STAND_STILL; else the draw by weight, FUN_00054c40, and the drawn
+        // goal's seconds, FUN_0003a920, into the timer that runs: the fire timer when it does, else the
+        // pause timer when it does. BF_TEST_VARY's goals first)
+        let goal = if !forced.is_empty() {
+            forced.remove(0)
+        } else {
+            match entry {
+                None => STAND_STILL,
+                Some(e) => {
+                    let u = m.unit();
+                    e.draw(u, &refused).unwrap_or(0)
+                }
+            }
+        };
+        let seconds = entry.and_then(|e| e.quick.iter().find(|q| q.name == QG_SECONDS && q.goal == Some(goal)).and_then(|q| q.value));
+        {
+            let v = &mut m.goals.vary;
+            if let Some(s) = seconds {
+                if v.fire.live() {
+                    v.fire.set(s);
+                } else if v.pause.live() {
+                    v.pause.set(s);
+                }
+            }
+        }
+        let goal = if goal == 0 { STAND_STILL } else { goal };
+        let fire_true = event == EVT_ATTACK_DATA_FIRE_TRUE;
+        if fire_true {
+            m.goals.vary.fire_true = goal;
+        } else {
+            // (the fire-false draw lowers the gun: char+0x7dc = 0, 0x2cfa9)
+            m.goals.vary.fire_false = goal;
+            m.fire_state.lower();
+        }
+        // (a type with a crouch is stood up first: brain+0x3cc = 0, 0x2d022-0x2d04f)
+        if cx.crouches {
+            m.goals.vary.crouch = false;
+        }
+        let (taken, why) = start(m, g.as_deref_mut(), cx, foe, goal);
+        if log {
+            println!("t={:.2} brain {}: ATTACK_VARY draws {} ({}{}): {}{}", m.sim_time, cx.label, name(goal), if fire_true { "EVT_ATTACK_DATA_FIRE_TRUE" } else { "EVT_ATTACK_DATA_FIRE_FALSE" },
+                     seconds.map_or(String::new(), |s| format!(", {s} s")), match taken { Some(s) => format!("state {}", s.number()), None => format!("refused ({why})") },
+                     if fire_true { "; the line 0f79cae7 not said (#36)" } else { "" });
+        }
+        if let Some(s) = taken {
+            return s;
+        }
+        // (refused: the route reset, FUN_0004e8f0, the goal struck out, FUN_001611d0, and the draw
+        // again: 0x2d518)
+        if let Some(gr) = g.as_deref_mut() {
+            routes::stop(m, gr);
+        }
+        refused.push(goal);
+    }
+}
+
+/// The start of behaviour `goal` (FUN_0002ced0's switch): the state it comes to, or None with why it
+/// refused (see the module notes).
+fn start(m: &mut Player, g: Option<&mut Graph>, cx: &Ctx, foe: &Foe, goal: i64) -> (Option<State>, String) {
+    let mut g = g;
+    match goal {
+        STAND_STILL | CROUCH => {
+            if let Some(gr) = g.as_deref_mut() {
+                routes::stop(m, gr);
+            }
+            m.goals.vary.pace = 0;
+            (Some(if goal == CROUCH { State::Crouch } else { State::Stand }), String::new())
+        }
+        RUN_LATERAL | WALK_LATERAL | RUN_BACK | WALK_BACK => {
+            let v = &mut m.goals.vary;
+            v.pace = if matches!(goal, RUN_LATERAL | RUN_BACK) { 3 } else { 2 };
+            v.lateral = LATERAL_LENGTH;
+            v.walk_radius = VARY_RADIUS;
+            if let Some(gr) = g.as_deref_mut() {
+                routes::stop(m, gr);
+            }
+            let lateral = matches!(goal, RUN_LATERAL | WALK_LATERAL);
+            // (MOVE_LATERAL's start 0x297e0: a coin for the body's right or its left; MOVE_BACK's,
+            // FUN_00029a00: the backward axis, the third column of its transform)
+            let (dir, length) = if lateral {
+                let r = right_of(m.yaw);
+                (if m.unit() < COIN { r } else { -r }, m.goals.vary.lateral)
+            } else {
+                (Vec3::new(m.yaw.sin(), 0.0, m.yaw.cos()), BACK_LENGTH)
+            };
+            let what = if lateral { "MOVE_LATERAL" } else { "MOVE_BACK" };
+            let end = match g.as_deref_mut() {
+                Some(gr) => {
+                    let place = Place::character(m.position, m.router.own.point);
+                    match gr.away(place, dir, LINK_COS, length, None) {
+                        Some(entries) => {
+                            let end = entries.last().map(|e| e.at);
+                            routes::start(m, gr, entries, what);
+                            end
+                        }
+                        None => return (None, format!("{what}: no link walk of {length} m within {LINK_COS} of ({:.2}, {:.2})", dir.x, dir.z)),
+                    }
+                }
+                None => {
+                    let end = m.position + dir * length;
+                    m.goals.vary.end = Some(end);
+                    Some(end)
+                }
+            };
+            let Some(end) = end else { return (None, format!("{what}: an empty route")) };
+            // (FUN_0004cbc0 from the route's last point: its end must see the target)
+            if !clear_from(m, g.as_deref(), end, foe) {
+                m.goals.vary.end = None;
+                return (None, format!("{what}: no clear line from ({:.1}, {:.1}) to the target", end.x, end.z));
+            }
+            // (brain+0x3c4 bit 14: the move's heading memory dropped, FUN_00019af0; FUN_00025730(route,
+            // 1, 1))
+            m.router.avoid.dir_was = Vec2::ZERO;
+            m.router.avoid.dir_now = Vec2::ZERO;
+            (Some(if lateral { State::Lateral } else { State::Back }), String::new())
+        }
+        DODGE | DODGE_SHORT => {
+            let short = goal == DODGE_SHORT;
+            // (GOAL_DODGE's start 0x40420: the type's dodges, the DODGE cooldown off; DODGE_SHORT's
+            // 0x40630: the short dodges, the cooldown off, not crouched)
+            if !(if short { cx.short_dodges } else { cx.dodges }) {
+                return (None, format!("the type has no {} motion", if short { "MT_DODGE_SHORT" } else { "MT_DODGE" }));
+            }
+            if m.goals.vary.dodge_cool > 0.0 {
+                return (None, format!("the DODGE cooldown, {:.1} s left", m.goals.vary.dodge_cool));
+            }
+            if short && m.goals.vary.crouch {
+                return (None, "crouched".into());
+            }
+            // (a coin for the side, then the feelers 5 m along it, the other side when blocked;
+            // FUN_0003fff0)
+            let mut side = if m.unit() > COIN { 1.0 } else { -1.0 };
+            let right = right_of(m.cam_yaw);
+            let mut tries = 0;
+            while tries < 2 && blocked(m, right * side) {
+                side = -side;
+                tries += 1;
+            }
+            if tries == 2 {
+                return (None, "both sides blocked within 5 m (FUN_0003fff0)".into());
+            }
+            let at = m.position + right * side * DODGE_REACH;
+            // (FUN_0004cbc0 from the dodge's place, brain+0x7c0)
+            if !clear_from(m, g.as_deref(), at, foe) {
+                return (None, format!("no clear line from its place ({:.1}, {:.1}) to the target", at.x, at.z));
+            }
+            let mt = match (short, side > 0.0) {
+                (false, true) => MT_DODGE_RIGHT,
+                (false, false) => MT_DODGE_LEFT,
+                (true, true) => MT_DODGE_SHORT_RIGHT,
+                (true, false) => MT_DODGE_SHORT_LEFT,
+            };
+            m.goals.vary.dodge = Some((mt, false));
+            dodge_sent(m);
+            // (FUN_0003f0e0(0): stood up)
+            m.goals.vary.crouch = false;
+            (Some(if short { State::DodgeShort } else { State::Dodge }), String::new())
+        }
+        RUN_FORWARD => {
+            m.goals.vary.pace = 3;
+            // (0x2d2f6-0x2d356, 0x2d5dc: a route to the character target of more than one entry, its second
+            // with a point, the line clear; FUN_00025730(route, 1, 1))
+            match g.as_deref_mut() {
+                Some(gr) => {
+                    if routes::plan(m, gr, Dest::Character { at: foe.at, point: foe.point }, "RUN_FORWARD").is_err() {
+                        return (None, "no route to the target".into());
+                    }
+                    let w = m.router.walker.as_ref();
+                    let ok = w.is_some_and(|w| w.entries.len() > 1 && w.entries[1].point.is_some());
+                    let end = w.and_then(|w| w.entries.last()).map(|e| e.at);
+                    if !ok || end.is_none_or(|e| !clear_from(m, Some(&*gr), e, foe)) {
+                        routes::stop(m, gr);
+                        return (None, "a route of one entry, or no clear line from its end".into());
+                    }
+                }
+                None => m.goals.vary.end = Some(foe.at),
+            }
+            (Some(State::Forward), String::new())
+        }
+        // (the switch's default, 125 RUN_ANY among them: state 2, nothing reset)
+        _ => (Some(State::Stand), String::new()),
+    }
+}
+
+/// FUN_0003fff0's feelers for `m` along `dir` (unit, across): FUN_00018c40 with the forced length
+/// DODGE_REACH on its three rays (play_avoid.rs `FEELERS`' angles about the heading) from the hips 0.25
+/// m lower and 0.5 m back, against the arena (a hit on walkable terrain isn't a block). Off, so clear,
+/// at the pace level 1 (a stand: 0x18c40's first test) or while the feelers are off (brain+0x924).
+fn blocked(m: &Player, dir: Vec3) -> bool {
+    if m.router.cap <= 1 || m.router.avoid.feelers_off > 0.0 {
+        return false;
+    }
+    let Some(arena) = world::arena() else { return false };
+    avoid::forced_blocked(&arena, m.position, Vec2::new(dir.x, dir.z), DODGE_REACH)
+}
+
+/// The walk of states 5, 6 and 8 for `m`: the route walked at `radius` (the walk update 0x29920,
+/// FUN_00026d80; state 8's at 2 m), steered and moved (FUN_000255d0, FUN_0004d970) at the pace (a run
+/// at 3, a walk at 2; MOVE_LATERAL's own 3 when it is 0), neither held to the pace level nor slowed
+/// near its end (FUN_0002d710's last call wins, 0x2e1d1), the look on the target (`goals::go_facing`:
+/// the motion picked against it, the drive firing). On a floor without world points the demo's
+/// straight walk to its end. The steering target while it walks; None at its end (the update's 2).
+fn walk(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, radius: f32, dt: f32) -> Option<Vec3> {
+    let pace = m.goals.vary.pace;
+    let mv = Move { mode: if pace != 0 { pace } else { 3 }, clamp: false, near: false };
+    // (the run lets the crouch go, FUN_0004d970 at 0x4db45)
+    if mv.mode > 2 {
+        m.goals.vary.crouch = false;
+    }
+    match g {
+        Some(g) => {
+            if !m.router.walking() {
+                return None;
+            }
+            let s = routes::step(m, g, radius, radius);
+            if !s.walking {
+                return None;
+            }
+            goals::go_facing(m, Some(&*g), s.target, mv, Some(foe.at), true, dt);
+            Some(s.target)
+        }
+        None => {
+            let end = m.goals.vary.end?;
+            if m.position.xz().distance(end.xz()) <= radius {
+                m.goals.vary.end = None;
+                return None;
+            }
+            goals::go_facing(m, None, end, mv, Some(foe.at), true, dt);
+            Some(end)
+        }
+    }
+}
+
+/// The motion wait (0x37790) for the dodge ATTACK_VARY sent: true while it plays (sent this frame or
+/// the last, or its motion on).
+fn dodging(m: &mut Player) -> bool {
+    match m.goals.vary.dodge {
+        Some((_, false)) => true,
+        Some((mt, true)) => {
+            let on = m.enemy.motion.is_some_and(|p| p.mt == mt) || m.enemy.drive.is_some_and(|d| d.mt == mt);
+            if !on {
+                m.goals.vary.dodge = None;
+            }
+            on
+        }
+        None => false,
+    }
+}
+
+/// Whether the angle between the look `look` (across) and the way to `to` from `from` is under
+/// `angle` degrees (FUN_0004dc10's test on the gun's aim, which follows the look): the walk's fire.
+pub fn within(look: Vec3, from: Vec3, to: Vec3, angle: f32) -> bool {
+    let a = across(Vec3::ZERO, look);
+    let b = across(from, to);
+    if a == Vec3::ZERO || b == Vec3::ZERO {
+        return true;
+    }
+    a.dot(b).clamp(-1.0, 1.0).acos().to_degrees() < angle
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The timer as the code has it: FUN_000124f0 ignores a time at or under its least; the tick runs
+    /// out at 0 (bit 0 left on), `& 0xfa | 2` stops it; FUN_0002ce60's test wants bit 0 and time left.
+    #[test]
+    fn the_brain_timer() {
+        let mut t = Timer::default();
+        t.set(0.0);
+        assert!(!t.live(), "no time: not set");
+        t.set(2.0);
+        assert!(t.live());
+        t.tick(1.5);
+        assert!(t.live() && !t.out);
+        t.tick(0.6);
+        assert!(t.on && t.out && !t.live(), "run out: on, out, no time left");
+        t.stop();
+        assert!(!t.on && t.out);
+    }
+
+    /// The handshake of FUN_0002ce60 with the gate FUN_00024950: a fresh brain's pause timer (its
+    /// init, h_03a79b6a) makes the first draw a fire-false one; a dodge's end starts the fire timer,
+    /// a fire-true draw follows; the fire timer counted out starts the pause and a fire-false draw is
+    /// due; a pause nothing counts down never runs out.
+    #[test]
+    fn the_draws_follow_the_timers() {
+        let ai = TypeAi { fire_time: 2.0, pause_time: 2.0, ..Default::default() };
+        let mut v = Vary::default();
+        v.ready(Some(&ai));
+        assert_eq!(v.due(), Some(EVT_ATTACK_DATA_FIRE_FALSE), "the init's pause");
+        v.fire_false = DODGE_SHORT;
+        assert_eq!(v.due(), None, "a pause behaviour held");
+        assert!(!gate(&mut v, ai.pause_time, 0.1, 0.0, "test"), "the fire timer stopped: holds fire");
+        // (the dodge's end, 0x2d9ce: the pause running, so it stops and the fire timer starts)
+        v.pause.stop();
+        v.fire.set(AFTER_DODGE);
+        assert_eq!(v.due(), Some(EVT_ATTACK_DATA_FIRE_TRUE));
+        assert_eq!(v.fire_false, 0, "the other kind's behaviour dropped");
+        v.fire_true = CROUCH;
+        v.fire.set(5.0);
+        for _ in 0..49 {
+            assert!(gate(&mut v, ai.pause_time, 0.1, 0.0, "test"), "fires while the fire timer runs");
+        }
+        assert!(!gate(&mut v, ai.pause_time, 0.11, 0.0, "test"), "run out: holds");
+        assert!(v.pause.live(), "the pause started");
+        assert_eq!(v.due(), Some(EVT_ATTACK_DATA_FIRE_FALSE));
+        assert_eq!(v.fire_true, 0);
+        v.fire_false = RUN_LATERAL;
+        for _ in 0..100 {
+            assert!(!gate(&mut v, ai.pause_time, 0.1, 0.0, "test"));
+        }
+        assert!(v.pause.live() && v.due().is_none(), "nothing counts the pause down");
+    }
+
+    /// The cover's gate and the fallback's update both stop the pause and run the fire timer, so
+    /// ATTACK_VARY after them draws a fire-true behaviour.
+    #[test]
+    fn cover_and_fallback_start_the_fire() {
+        let ai = TypeAi { fire_time: 2.0, pause_time: 2.0, ..Default::default() };
+        let mut v = Vary::default();
+        v.ready(Some(&ai));
+        v.fire.set(ai.fire_time);
+        v.pause.stop();
+        v.start();
+        assert_eq!(v.due(), Some(EVT_ATTACK_DATA_FIRE_TRUE));
+    }
+
+    /// The body's right in the demo's yaw: facing -z (yaw 0) the right is +x; facing -x (90) it is -z.
+    #[test]
+    fn the_bodys_right() {
+        assert!((right_of(0.0) - Vec3::X).length() < 1e-6);
+        assert!((right_of(std::f32::consts::FRAC_PI_2) - Vec3::NEG_Z).length() < 1e-6);
+    }
+
+    /// The walk's fire angle: under it, not at it.
+    #[test]
+    fn the_walk_fires_within_its_angle() {
+        let look = Vec3::NEG_Z;
+        assert!(within(look, Vec3::ZERO, Vec3::new(0.0, 0.0, -10.0), 20.0));
+        assert!(within(look, Vec3::ZERO, Vec3::new(3.0, 5.0, -10.0), 20.0), "across only");
+        assert!(!within(look, Vec3::ZERO, Vec3::new(10.0, 0.0, -10.0), 35.0), "45 degrees off");
+        assert!(within(look, Vec3::ZERO, Vec3::new(10.0, 0.0, -10.0), 46.0));
+    }
+}

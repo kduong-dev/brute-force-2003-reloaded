@@ -15,9 +15,12 @@ starts it.
   for the Red Hand and every mutant, 4 or 5 elsewhere, and 1.7 x the held gun's Damage radius) posts
   EVT_TGT_TOO_CLOSE (85) and sets the timer to **1.5 s**, queued or not; one timer a brain, whoever
   is near. It posts **unless an 85 is queued already** (the walk over brain+0x40c..+0x410 at
-  0x44c8b-0x44cbd), and **one stays queued while its ATTACK_FALLBACK walks** (`fallback::State::queued`):
-  the goal machine takes the front event once and then only refreshes the running goal's copy of it
-  (FUN_0003abe0, 0x3b3bc-0x3b437), nothing pops it when the goal starts and the 85 entry's decay is 0.
+  0x44c8b-0x44cbd), and **one stays queued while the goal it drew is on the stack** (`fallback::State::held`,
+  `queued`): its ATTACK_FALLBACK walking, or suspended under a goal that ran over it, or the
+  ATTACK_COVER the draw came to (#385); the goal machine takes the front event once and then only
+  refreshes the running goal's copy of it (FUN_0003abe0, 0x3b3bc-0x3b437), nothing pops it when the goal
+  starts and the 85 entry's decay is 0; **the goal's own end pops it** (FUN_000377b0's done path,
+  FUN_000230d0 at 0x379ae: the front event when it is the ending goal's).
   So an enemy that is pursued posts once, walks its 7 m and is not started again every 1.5 s. take07's
   breakpoint on the post (0x44cc0) logged 9.60 and 11.19 game seconds (1.59 apart) and nothing until
   22.25 (Flint), although from 12.69 to 13.1 s the Ugly stood 2.19 to 3.05 m from Tex with the timer
@@ -36,12 +39,15 @@ starts it.
   (the start finds no way) is struck out and the draw repeated, which comes to ATTACK_COVER (weight
   0, so only then): its start is the cover pick (`cover::start`, FUN_0002f270), and started the
   cover goal runs as the character's attack goal from there (`Goals::attack`, over when it is
-  done or failed, whereupon the attack goal is drawn again); with no point to be had, or for a test
+  done or failed, whereupon the attack goal is drawn again), the event held with it and the approach's
+  stop point cleared (#385, #383's review); with no point to be had, or for a test
   map NPC, it is struck out too and the attack goes on. The Molotov Mutant's entry has
   priority -1 (NOOP); the Supermutant's and the Shadoon's draw their own goals first (116 the
   pound, 117), which the demo doesn't have (#212): they stand as before. An event that comes while a
-  hit reaction plays waits for its end (STUN and KNOCKDOWN aren't interrupted), and a reaction
-  that starts during the walk ends it.
+  hit reaction plays waits for its end (STUN and KNOCKDOWN aren't interrupted). **The draw comes
+  before the attack goal's** (#385, #383's review): a fight begun (or its attack goal drawn anew)
+  with the target already within the radius has both events queued, and the goal machine takes the
+  higher, 20.17 over EVT_ENEMY_SEEN's 18, so the fallback runs before any cover pick.
 * **The start** (0x31610, FUN_00029a00): the direction **me - the target** (the two position
   records, 3D, **not normalised**) and the link walk from the character's place (its position and
   own point) with cos 0.6 and length 7.0 over its route: the first link in each point's list that
@@ -49,15 +55,23 @@ starts it.
   dropped (`Avoid::dir_was`: it turns at once), the attack goal's approach and pursuit are broken
   off (they start again after) and the character says fe56cd97 ("the fallback", the mutants' chatter:
   not said, the chatter is #36's). On a map without world points (the test map's NPCs) the demo
-  walks 7 m straight along the direction. **The cover goal ends with the start** (`cover::end`, 0x2f900:
-  the point unclaimed, the crouch cleared, the cover's route reset, before the walk's route starts): the
-  point a failed cover leaves claimed (DEBUG1 running ATTACK_VARY keeps it until its own end) is let
-  go. A start that refuses leaves the cover as it was.
+  walks 7 m straight along the direction. **The cover goal ends with the start** (`cover::end`, what
+  ATTACK_COVER's end 0x2f900 does: the point unclaimed, the crouch cleared, the cover's route reset,
+  before the walk's route starts): the point a failed cover leaves claimed (DEBUG1 running
+  ATTACK_VARY keeps it until its own end) is let go. That is **the demo's stand-in for the game's
+  suspend and restart**, not a call the game makes: the event's draw pushes ATTACK_FALLBACK over the
+  attack goal (FUN_0003b580 -> FUN_0003b750), which is suspended, and when the fallback is popped the
+  goal under it is started again (FUN_000377b0 at 0x37d85: DEBUG1's or ATTACK_COVER's start, a fresh
+  pick); the demo runs one goal at a time and draws the attack goal anew at the fallback's end, which
+  comes to the same start. A start that refuses leaves the cover as it was.
 * **The update** (0x316d0, then 0x29920, MOVE_LATERAL's walk, the same for MOVE_BACK): **done once
   the target is over the radius + 5 m away** (8 m: 3D, strictly); else the look is the target, it fires
   (FUN_00024f80 at 25 degrees: the demo's `ai_fire` bursts, with the placement's accuracy as the
-  standing fire's, the gun up) and the route is walked at the arrival radius **brain+0x4f8, 1.5 m**
-  (the brain constructor's: 0x1693e; ATTACK_VARY's lateral draws set it to 0.6, not here), steered
+  standing fire's, the gun up; each frame its fire timer is set to 1 s and its pause timer stopped,
+  0x317a8-0x317ce, so it always fires and ATTACK_VARY after it draws a fire behaviour first,
+  [vary.md](vary.md)) and the route is walked at the arrival radius **brain+0x4f8, 1.5 m**
+  (the brain constructor's: 0x1693e; from ATTACK_VARY's first lateral or back draw on 0.6, which
+  nothing puts back: `vary::Vary::walk_radius`, #385), steered
   (FUN_000255d0) and moved at **mode 3 held to the pace level with the pace near the route's end**
   (FUN_0004d970(.., 3, 1, 1)); the route's end ends it too. The update also sets the pace record's
   +0x24 to 0.1 s each frame, so each notch of the ramp takes a tenth of a second (`Router::step_time`;
@@ -87,8 +101,9 @@ starts it.
   seconds), but its second fallback is no fresh post (below).
 * **GOAL_MOVE_BACK** (48; start 0x29a80, the same update): the same walk 7 m **behind the character**
   (the third column of its transform, a unit vector, so the 53 degrees of the cone) with no done
-  distance. ATTACK_VARY's RUN_BACK / WALK_BACK (#26 part C) start it; the demo draws none, so
-  `BF_TEST_MOVE_BACK` does. It faces and fires at its target as ATTACK_VARY's state 6 does.
+  distance. ATTACK_VARY's RUN_BACK / WALK_BACK start the same walk (#385, [vary.md](vary.md): no enemy
+  entry draws them, `BF_TEST_VARY=91` does); `BF_TEST_MOVE_BACK` starts the goal itself. It faces and
+  fires at its target as ATTACK_VARY's state 6 does.
 * **The stuck ATTACK_GUARD** (play_goals.rs `stuck_guard`, FUN_00042620) marks the goal that ran
   done, so it ends a walk away, and `think` does not run the fallback while it stands guard
   (`fallback::guarded`): the guard has no target to give it (an event would only be refused for want
@@ -100,7 +115,7 @@ starts it.
   backed off, 0.12 s after the post that drew the fallback and 1.2 s before its BACKSTEP; the demo
   starts the walk in the frame of the post and plays BACKSTEP 0.3 s on (the drive lets the crouch go
   at once), 0.5-0.6 s ahead of the footage along the same route.
-* **Not here: the queued event outlives a preemption.** take07's Ugly goals (game seconds, `watch.csv`):
+* **The queued event outlives a preemption** (#385; it was "Not here" before). take07's Ugly goals (game seconds, `watch.csv`):
   ATTACK_FALLBACK 11.31 (post 11.19), PATH_TOWARD_HOME 15.0 (Tex 6.3 m off), THROW_GRENADE 16.35,
   PATH_TOWARD_HOME 17.45, **ATTACK_FALLBACK 18.56** (Tex 6.7 m off, the Ugly running home), ATTACK_GUARD_CROUCH
   21.14 (14.3 m off); then ATTACK_FALLBACK 22.37 (post 22.25, Flint within 3 m), PATH_TOWARD_HOME 23.59,
@@ -111,7 +126,10 @@ starts it.
   ATTACK_FALLBACK anew from where the Ugly is (the first of the three walked 10 m away in 2.6 s; the
   other two lasted 0.5-0.6 s, with the Ugly at home and its target, not read, over the done distance
   of 8 m or soon past it). A fallback that ended on its own (21.14, 26.67) took its event with it:
-  the next posts (22.25, 37.50) were fresh. The demo drops the walk when PATH_TOWARD_HOME or a hit
-  reaction takes the character and posts afresh, which it does within 3 m only; the restart from
-  the queue (and the pop at the goal's end, not read) would be a small change in
-  `fallback::State`: a follow-up.
+  the next posts (22.25, 37.50) were fresh. **Read since:** the goal machine's done path pops the front
+  event when it is the ending goal's own (FUN_000230d0 at 0x379ae), and restarts the goal under a
+  popped one (0x37d85). So the demo now keeps the event held (`State::held`) when PATH_TOWARD_HOME or
+  a hit reaction stops the walk, and starts ATTACK_FALLBACK again (its start: a new 7 m link walk from
+  where the character is) once that is over; the update then ends it at once if the target is past
+  the radius + 5. A restart that refuses drops the goal and its event (what the game's refused
+  restart does with the event isn't read).

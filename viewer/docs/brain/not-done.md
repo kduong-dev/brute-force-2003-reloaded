@@ -2,15 +2,27 @@
 
 ## Not done
 
-* #26: the attack goals' other moves (strafes, crouches out of cover, repositioning for a clear
-  line), calling for help, investigating noises and bodies,
-  the idle variations (pauses, cautious looks, crouches, walks), grenades.
+* #26: repositioning for a clear line (REPOSITION_LOS_TO_TGT, ATTACK_REPOS), calling for help,
+  investigating noises and bodies, the idle variations (pauses, cautious looks, crouches, walks),
+  grenades. (ATTACK_VARY's strafes, crouches and dodges are #385's: [vary.md](vary.md).)
+* Of ATTACK_VARY's behaviours (#385): EVT_SHOT_AT's GOAL_DODGE (`default`'s DODGE 1 : NOOP 9 at 20.15),
+  a goal pushed over the attack goal whose pop starts it again (FUN_000377b0 at 0x37d85), which in the
+  game is one of the things that ends ATTACK_VARY's standing without fire after a pause behaviour that
+  isn't a dodge; the goal record's 4 s (+0x84) that ends an ATTACK_VARY restarted under a popped goal
+  (0x37e07: no goal is pushed in the demo); the line 0f79cae7 at a fire draw (#36); WALK_LATERAL's
+  and WALK_BACK's walk (no enemy entry draws them; they'd walk as the runs do but at the walk); the
+  feelers' rise on a slope for the dodges' 5 m test (FUN_00115b00); the gate's tick of the fire timer
+  only when the demo has a target to fire at (the game's ticks it whenever the attack check gets past
+  its reason 5, the target seen or not); the view's turn onto the look before a walk's first round
+  (FUN_0004dc10: the demo's aim is on the target at once). As read and kept: the pause timer is never
+  counted down, so after a strafe drawn as a pause behaviour (or every pause behaviour refused) the
+  character stands holding fire until its goal starts again; no take shows an ATTACK_VARY enemy left
+  alone long enough to see it (todo/26's shot V1). Footage: V1 isn't filmed.
 * Of the cover (#384), not done: the help call EVT_ALARM_CLOSE_RANGE the pick posts (part F); the
   squad's side (a squad record's 10 s re-pick, the leader's EVT_ORDER_* broadcasts, FUN_0002fa90's
   turns out of cover: no level character has a squad record); the cover grenadier's throws
   (brain+0x464 bit 2, THROW_GRENADE from the walk and from state 7: part D) and the restart of
-  DEBUG1 after a goal pushed on top (#386); the fire on the walk to cover and back (FUN_00024f80 at
-  20 and 35 degrees: the demo's enemy drive holds fire while it moves); the arrival's slow-down
+  DEBUG1 after a goal pushed on top (#386); the arrival's slow-down
   (FUN_0002fba0); the look the pick sets toward its route (brain+0x478, the sensor's vtable +0x3c,
   brain+0x3c4 bit 14); the threat score's Molotov runner and grenadier cases; FUN_00023d00's second
   gun (the held gun's reach only); the flank test as the game's (it reads FUN_0004d140's answer
@@ -33,9 +45,10 @@
   aren't filmed, nor answers-384's peek with the grenades off, the restart across a throw, or a live
   read of the hips.
 * Of the fallback (#383): the Supermutant's pound and the Shadoon's rocks, which its entry draws
-  first; the crouch-to-stand wait before the walk; the line fe56cd97; MOVE_BACK's own draw
-  (ATTACK_VARY's RUN_BACK / WALK_BACK, part C); a squad type's walk (it has no drive); the 85 that
-  stays queued under a preemption and starts the fallback again when it ends ("Not here" above).
+  first; the crouch-to-stand wait before the walk; the line fe56cd97; a squad type's walk (it has no
+  drive). (MOVE_BACK's draw, ATTACK_VARY's RUN_BACK / WALK_BACK, and the 85 that stays queued under a
+  preemption and starts the fallback again when it ends are #385's.) What a refused restart does with
+  its event isn't read (the demo drops it with the goal).
 * Of the goals on routes (#336): the follow-ups in [nav.md](../nav/not-done.md)'s "Not done" (e40's patroller
   called home each round of a chain that leaves its 15 m area, terrorist 6's pauses at two corners
   on its way home, e23's ledge Ugly stepping off its ledge on its way home).
