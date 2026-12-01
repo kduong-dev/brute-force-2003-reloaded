@@ -20,7 +20,11 @@
 //!  - **A credited kill** (`BF_MATCH_KILLS`, the test hook) is one the match starts with, so a
 //!    score limit can be reached with no enemy to kill it: a multiplayer map places none.
 //!  - **At a limit** the match ends as Backspace does (`back_to_menu`, play.rs): the front end, on
-//!    that map's SELECT MISSION (`menu::Return`), after one line in the log.
+//!    that map's SELECT MISSION (`menu::Return`), after one line in the log. Under `BF_CAPTURE`
+//!    (without `BF_MENU_PRESS`, which captures the front end) it quits instead: the frame the match
+//!    ends at is the first the capture leaves out (`CAPTURE_END`, play.rs: it stands in for
+//!    `BF_CAPTURE_FRAMES`, so `capture` stops saving and quits after its idle frames), since the front end would save nothing and the
+//!    process would stay open (#432).
 //!  - **A round** (squad deathmatch): when one squad's characters are all dead, the next round
 //!    starts at once: both squads come back at the map's start points, a fresh character each, the
 //!    tally kept (the kills counted so far, and the clock). The demo's reading of the game's rule
@@ -117,7 +121,7 @@ pub struct Match {
     /// the round being played (squad deathmatch: 1 at the start, one more each time a squad is
     /// wiped out)
     pub round: u32,
-    /// its limit was reached: it has ended (the menu is on its way)
+    /// its limit was reached: it has ended (the menu is on its way; under a capture, the capture's end)
     pub over: bool,
 }
 
@@ -227,8 +231,17 @@ pub(super) fn update(time: Res<Time>, rules: Option<Res<Rules>>, data: Option<Re
     let Some(end) = rules.reached(state.clock, state.kills) else { return };
     state.over = true;
     let kills = if state.kills == 1 { "kill" } else { "kills" };
-    println!("match over: {} {} in {:.1} s (the {}): back to the menu", state.kills, kills, state.clock,
-             match end { End::Time => "time limit", End::Score => "score limit" });
+    // Under a capture the front end saves nothing (without BF_MENU_PRESS), so going back would
+    // leave the process open for good (#432): the capture ends with the match instead
+    // (`capture`, play.rs `CAPTURE_END`: no more frames saved, its idle frames, then the quit).
+    let capturing = std::env::var("BF_CAPTURE").is_ok() && std::env::var("BF_MENU_PRESS").is_err();
+    println!("match over: {} {} in {:.1} s (the {}): {}", state.kills, kills, state.clock,
+             match end { End::Time => "time limit", End::Score => "score limit" },
+             if capturing { "the capture ends here" } else { "back to the menu" });
+    if capturing {
+        super::CAPTURE_END.store(true, std::sync::atomic::Ordering::Relaxed);
+        return;
+    }
     let deathmatch = mode.as_ref().is_none_or(|m| m.deathmatch);
     commands.insert_resource(menu::Return { map: Some(map.0.clone()), deathmatch, main: false, editor: false });
     next.set(AppState::Menu);

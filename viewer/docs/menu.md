@@ -121,7 +121,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     another team (`Player::team`) that was alive at the last frame and isn't now (the demo keeps no
     kill record, so it counts for the player's side whoever fired: a stand-in, a guess); at either
     limit the match ends as Backspace does, the front end on that map's SELECT MISSION, with the
-    line `match over: <kills> kill(s) in <s> s (the <time limit|score limit>): back to the menu`.
+    line `match over: <kills> kill(s) in <s> s (the <time limit|score limit>): back to the menu`. Under `BF_CAPTURE` without `BF_MENU_PRESS`
+    the demo quits instead (the line ends `the capture ends here`; #432, `testtools/captures.md`).
     The other team's squad (`play_bots.rs` `spawn_enemy`) is four `Player`s of the squad TEAM 2
     picked, on the team table's TEAM1 (3), set to fight: they stand at the map's start points after
     the player's, walk in on an enemy they see and fire. The game's table makes TEAM1-TEAM3
