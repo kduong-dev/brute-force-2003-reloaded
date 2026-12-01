@@ -1289,6 +1289,7 @@ fn main() {
         .add_plugins(triggers::plugin)
         .add_plugins(triggers::sounds::plugin)
         .add_plugins(script::plugin)
+        .add_plugins(script_body::plugin)
         .add_plugins(brain::plugin)
         .add_plugins(orders::plugin)
         .add_plugins(placed_fx::plugin)
@@ -1472,6 +1473,8 @@ mod flags;
 mod objectives;
 #[path = "play_script.rs"]
 mod script;
+#[path = "play_script_body.rs"]
+mod script_body;
 #[path = "play_brain.rs"]
 mod brain;
 #[path = "play_orders.rs"]
@@ -1913,6 +1916,9 @@ struct Layer {
     /// how long (s) it takes to fade in over the others: FADE, or a ready time when it's the gun
     /// going up or down (#140, `ready_times`)
     fade: f32,
+    /// a script's clip (a 104, play_script_body.rs): the fade-in is smoothstep-eased
+    /// (`script_body::smoothstep`) and the clip is played in place, its root moving nothing
+    script: bool,
 }
 
 #[derive(Default, Clone, Copy, PartialEq, Debug)]
@@ -3232,6 +3238,9 @@ struct Player {
     /// chain, its attack's approach, its pursuit, a stuck walk's ATTACK_GUARD; a test map NPC set to
     /// fight its approach)
     goals: goals::Goals,
+    /// what a cutscene's events have it do (#391, play_script_body.rs `Body`): the clip a 104
+    /// started, the look (113) and aim (115) targets, the held trigger of a 111 and the head's turn
+    body: script_body::Body,
 }
 
 /// The character type of squad slot `c`: the campaign squad's types are named after them in
@@ -3336,6 +3345,7 @@ impl Player {
             router: Default::default(),
             follow: Default::default(),
             goals: Default::default(),
+            body: Default::default(),
         }
     }
 
@@ -6841,7 +6851,8 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     let surface = game.surfaces.get(p.surface).cloned().unwrap_or_default();
     // an enemy's own motion (#129, play_enemies.rs): a hit reaction or the test hook's drive,
     // played in place of the gait, its own inputs dropped meanwhile
-    let scripted = enemies::step(p, l, game, dt);
+    // (or, with none, the clip a script's 104 started: play_script_body.rs)
+    let scripted = enemies::step(p, l, game, dt).or_else(|| script_body::clip_step(p, l, game, dt));
     // a skill that holds the move stick under the run (Flint's targeting, 0.55: FUN_001195c0
     // through its +0x38) walks, as in the scope: no run, no sprint. Only this frame's gait takes
     // it (the inputs stay as read: the autopilot doesn't set the walk again each frame). Two of
@@ -7459,12 +7470,15 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // ---- crossfade stack ----
     // (a reaction played again from its start: a second knock-down on the same clip)
     let restart = std::mem::take(&mut p.enemy.restart);
+    // (a script's clip, a 104: it begins at its own time 0, faded in over the block's transition time
+    // and smoothstep-eased, and moves nothing by its root: play_script_body.rs)
+    let script = scripted.as_ref().and_then(|s| s.ease);
     if p.layers.last().map(|x| x.clip) != Some(want) || restart {
         // loops start in phase with the current clip (keeps feet in step), one-shots from 0
         let phase = p.layers.last().map(|x| x.time / l.model.anims[x.clip].duration.max(1e-3)).unwrap_or(0.0);
         let first = p.layers.is_empty();
-        let time = if once { 0.0 } else { phase * l.model.anims[want].duration };
-        p.layers.push(Layer { clip: want, time, weight: if first { 1.0 } else { 0.0 }, once, rate: 1.0, fade });
+        let time = if once || script.is_some() { 0.0 } else { phase * l.model.anims[want].duration };
+        p.layers.push(Layer { clip: want, time, weight: if first { 1.0 } else { 0.0 }, once, rate: 1.0, fade: script.unwrap_or(fade), script: script.is_some() });
     }
     if let (Some(s), Some(top)) = (&scripted, p.layers.last_mut()) {
         top.rate = s.rate;
@@ -7485,22 +7499,34 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     let mut poses = vec![];
     let ground = speed::targets(p, game);
     let top = (speed::gait_kind(p.gait), p.layers.len().saturating_sub(1));
+    // (a script's clip fading in is smoothstep-eased, 0x280330, and the layers under it share what
+    // its eased weight leaves, as their stored weights share what the linear one does)
+    let (top_weight, eased) = (p.layers.last().map_or(1.0, |x| x.weight), p.layers.last().filter(|x| x.script).map(|x| script_body::smoothstep(x.weight)));
     for (i, layer) in p.layers.iter_mut().enumerate() {
         let d = l.model.anims[layer.clip].duration.max(1e-3);
         let dt = dt * layer.rate;
         if layer.once {
             let step = (d - layer.time).clamp(0.0, dt);
-            delta += locomotion::root_delta(&l.model, game, layer.clip, layer.time, step) * layer.weight;
+            if !layer.script {
+                delta += locomotion::root_delta(&l.model, game, layer.clip, layer.time, step) * layer.weight;
+            }
             layer.time = (layer.time + dt).min(d - 1e-3);
         } else {
             let k = ground.map_or(1.0, |t| speed::scale(&c.ground, t, layer.clip, top.0.filter(|_| i == top.1)));
-            delta += clip_root_delta(&l.model, game, c, layer.clip, layer.time, dt) * (layer.weight * k);
+            if !layer.script {
+                delta += clip_root_delta(&l.model, game, c, layer.clip, layer.time, dt) * (layer.weight * k);
+            }
             layer.time = (layer.time + dt) % d;
         }
         let mut pose = l.model.pose(game, layer.clip, layer.time, None, 0.0);
         pose[0].1.x = 0.0;                                   // root motion moves the entity instead
         pose[0].1.z = 0.0;
-        poses.push((pose, layer.weight));
+        let weight = match eased {
+            Some(e) if i == top.1 => e,
+            Some(e) if top_weight < 1.0 => layer.weight * (1.0 - e) / (1.0 - top_weight),
+            _ => layer.weight,
+        };
+        poses.push((pose, weight));
     }
     let mut pose = locomotion::blend(&poses);
     // the lift for what's playing: the crouch clips' own, the stance's otherwise
@@ -7649,6 +7675,9 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             locomotion::twist(&l.model, &mut pose, &l.aim_chain, p.twist)
         }
     }
+    // the head turned to what a script's 113 has it look at (play_script_body.rs: the head's aim
+    // controller, the neck and head), over the body's own aim, under the face
+    script_body::apply_look(p, l, game, &mut pose, dt);
 
     // the left arm as the mirror of the right while a second gun is held, for a model without
     // berserk clips of its own (the demo's own, #407, play_mirror_arm.rs): eased in as the gun is

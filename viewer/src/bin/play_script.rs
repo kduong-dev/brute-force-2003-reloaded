@@ -42,9 +42,16 @@
 //!  * 120 on the script: a screen fade (0x1761e5 -> FUN_00069780: `dur` ms, to the colour or from
 //!    it, black or the event's r g b), which replaces the fade under way, the level's start one
 //!    included (#390; `ScriptFade`, started by play_mission.rs `script_fades`);
-//!  * every other code (104, 110, 111, 113-115: #232) is logged, not run.
+//!  * 104 on a character: a clip by name on its model (0x1721ca), 113 and 115: its look and aim
+//!    targets (0x171e2d / 0x171eeb), 111: its triggers held (0x17230c): `clip_104`,
+//!    `look_113_115`, `fire_111` hand them to the character (play_script_body.rs, #391);
+//!  * every other code (110, 114, ...: #232) is logged, not run.
 //! START_PATH_ANIMATION moves its first entity (a camera here) along its second (a path) over its
 //! `duration` (the event class at 0x392520: 0x275290 each frame): see `PathCurve`.
+//!
+//! The end of a script (#391, `end_pass`): the engine's stop calls each running USER_EVENT's end
+//! callback (0x1724f0) in the file's order, before the held characters are released: a 105's walk is
+//! cut where the character stands, a 113 and a 115 release their targets, nothing is run again.
 //!
 //! The letterbox (the view's +0x78..+0x80, FUN_00073460 / FUN_000734b0, its step 0x733ee): the
 //! letterbox-trigger's OPERATE brings the bars in over its show-duration, its STOP takes them out
@@ -65,6 +72,10 @@
 //!  * BF_SCRIPT_LOG=1: each script's start and end, every event as it runs (the camera cuts, the
 //!    paths, the holds, the signals sent, the fades asked), the letterbox and the cutscene bit.
 //!  * BF_NO_FADE=1 (play_mission.rs): no level start fade, and no script's 120 either.
+//!  * BF_NO_SCRIPT_BODY=1 (#391): 104, 111, 113 and 115 are logged, not run (the A / B of a capture).
+//!  * BF_SCRIPT_CAM=<s>,<x>,<y>,<z>,<yaw>,<pitch>[,<across>][;...] (#391): from sim second s the view
+//!    is that camera of the test's own (degrees; 90 across without a seventh value), over the
+//!    game's and the script's: `view`. BF_BODY_LOG=1 is play_script_body.rs's.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -179,28 +190,40 @@ const WALK_STALL: f32 = 1.0;
 
 /// A 105's walk (play.rs `Player::script_walk`): the world points left, in turn, and for the
 /// first the closest the walker has come and how long since it last came WALK_PROGRESS closer.
+/// `mode` is the move mode the event's second value gives (FUN_000182c0 keeps it at brain+0x460,
+/// which the AI's move FUN_0004d970 takes as its mode 0: 1 creeps, 2 walks, 3 runs, 4 dashes): 2 in
+/// e34's, 3 in 41 of the game's 60 (m01_a's feral, the e-missions' squads), 4 in m03_a_end's.
 #[derive(Clone, Debug)]
 pub struct Walk {
     points: Vec<Vec3>,
     best: f32,
     stalled: f32,
+    mode: i64,
 }
 
 impl Default for Walk {
     fn default() -> Walk {
-        Walk { points: vec![], best: f32::INFINITY, stalled: 0.0 }
+        Walk { points: vec![], best: f32::INFINITY, stalled: 0.0, mode: WALK_MODE }
     }
 }
 
+/// The move mode of a 105 whose value says none (FUN_0004d970's mode 2: a walk).
+const WALK_MODE: i64 = 2;
+
 impl Walk {
-    /// A walk to these points.
-    fn to(points: Vec<Vec3>) -> Walk {
-        Walk { points, ..Default::default() }
+    /// A walk to these points in this move mode.
+    fn to(points: Vec<Vec3>, mode: i64) -> Walk {
+        Walk { points, mode, ..Default::default() }
     }
 
     /// Whether it has no point left.
     pub fn is_empty(&self) -> bool {
         self.points.is_empty()
+    }
+
+    /// The point it is walking to now, None once it has none left.
+    pub fn goal(&self) -> Option<Vec3> {
+        self.points.first().copied()
     }
 
     /// The first point given up or reached: on to the next.
@@ -264,6 +287,32 @@ pub struct Cutscenes {
     /// the models of squad members `view` hid while they weren't in the world, shown again as
     /// they come (the player's own is the follow camera's to show, play.rs `follow_camera`)
     hidden: Vec<Entity>,
+    /// BF_SCRIPT_CAM's cameras, by time
+    test_cam: Vec<TestCam>,
+}
+
+/// One BF_SCRIPT_CAM entry: from `at` (sim s) the view is this camera: where (world), its yaw and
+/// pitch (radians: 0 looks down -Z, left and up positive) and its horizontal angle across (degrees).
+#[derive(Clone, Copy, Debug)]
+struct TestCam {
+    at: f32,
+    pos: Vec3,
+    yaw: f32,
+    pitch: f32,
+    across: f32,
+}
+
+/// BF_SCRIPT_CAM=<s>,<x>,<y>,<z>,<yaw>,<pitch>[,<across>][;...]: the entries (yaw and pitch in
+/// degrees; 90 across without a seventh value). A test hook for looking at what a script's
+/// cameras don't show (#391).
+fn test_cams() -> Vec<TestCam> {
+    let Ok(v) = std::env::var("BF_SCRIPT_CAM") else { return vec![] };
+    let mut out: Vec<TestCam> = v.split(';').filter(|e| !e.trim().is_empty()).filter_map(|e| {
+        let f: Vec<f32> = e.split(',').map(|x| x.trim().parse().ok()).collect::<Option<_>>()?;
+        (f.len() >= 6).then(|| TestCam { at: f[0], pos: Vec3::new(f[1], f[2], f[3]), yaw: f[4].to_radians(), pitch: f[5].to_radians(), across: f.get(6).copied().unwrap_or(90.0) })
+    }).collect();
+    out.sort_by(|a, b| a.at.total_cmp(&b.at));
+    out
 }
 
 /// A script's player (the 0x130-byte object FUN_00174620 makes): the script, whether it's
@@ -341,7 +390,7 @@ impl ScriptFade {
 fn start(mut commands: Commands, game: Res<GameData>, map: Res<MapLevel>, current: Res<CurrentMap>) {
     CUTSCENE.store(false, Ordering::Relaxed);
     LEVEL_STARTED.store(false, Ordering::Relaxed);
-    let mut cs = Cutscenes { log: std::env::var("BF_SCRIPT_LOG").is_ok(), bars_to: 0.0, ..Default::default() };
+    let mut cs = Cutscenes { log: std::env::var("BF_SCRIPT_LOG").is_ok(), bars_to: 0.0, test_cam: test_cams(), ..Default::default() };
     let hook = std::env::var("BF_SCRIPT").ok();
     cs.off = hook.as_deref().is_some_and(|v| matches!(v.trim(), "off" | "none" | "0"));
     cs.skip_start = !spawns_wait();
@@ -595,6 +644,11 @@ fn update(cs: &mut Cutscenes, k: usize, tr: &mut Triggers, player: &mut Player, 
     }
     let Some(s) = cs.scripts.get(&script).cloned() else { return false };
     if !resumed && cs.players[k].restart {
+        // (a script played again while it plays ends its events first: the engine's reset, whose
+        // callbacks aren't read, taken as the stop's)
+        if cs.players[k].playing {
+            end_pass(cs, script, cs.players[k].next, player, squad);
+        }
         let held = std::mem::take(&mut cs.players[k].held);
         release(&held, player, squad);
         let p = &mut cs.players[k];
@@ -659,9 +713,68 @@ fn update(cs: &mut Cutscenes, k: usize, tr: &mut Triggers, player: &mut Player, 
     false
 }
 
-/// Script `k` stops (FUN_00174bd0): its paths dropped, the characters it held released
-/// (FUN_00174e70: char+0x834 bits 0 and 1 cleared).
+/// The end-of-script pass (#391): the engine's stop (FUN_00174bd0 -> its vtable +0x5c) calls the end
+/// callback of every running USER_EVENT (0x1724f0, slot 4 of the COMPOUND controller's
+/// IUserEventControl), in the file's order, before the held characters are released. Every
+/// USER_EVENT runs until the stop (the parser sets USE_SCRIPT_DURATION on a record with no
+/// `duration`, which none has), so it is the burst the tap saw at the end of every script, whose
+/// first 100 / 104 / 105 hits looked like "the 100 / 104 / 105 events run again". What the callback
+/// does: **105** ends the scripted walk (FUN_00018330: the brain back to its earlier state, and a
+/// request for the idle motion): a character whose walk hasn't arrived is cut where it stands, with
+/// no snap to the walk's last point; **113** and **115** release their targets (FUN_0008f6a0 on
+/// char+0x64c / +0x684); a 111, 100, 104, 119 and the other codes nothing. Nothing is run again. (The
+/// walk's arrival ends it the same way mid-script, the tap's MARKER hits at 21.8, 22.5 and 23.1
+/// s: `held_step` ends a walk there.) Only the events that have begun: `ran` is how many.
+fn end_pass(cs: &Cutscenes, script: u32, ran: usize, player: &mut Player, squad: &mut Squad) {
+    let Some(s) = cs.scripts.get(&script) else { return };
+    for ev in &s.events[..ran.min(s.events.len())] {
+        let EventKind::User(u) = &ev.kind else { continue };
+        let first = ev.entities.first().map(String::as_str).unwrap_or("");
+        if s.entity(first).is_none_or(|e| e.kind != EntityKind::Compound) || !matches!(u.code, 105 | 111 | 113 | 115) {
+            continue;
+        }
+        let Some((c, _)) = unit(player, squad, h(first)) else { continue };
+        match u.code {
+            105 => {
+                let short = c.script_walk.goal().map(|g| Vec2::new(g.x - c.position.x, g.z - c.position.z).length());
+                if cs.log {
+                    println!("t {:.2}: {} ends: {first}'s 105 ends{}", cs.clock, s.name, match short {
+                        Some(d) => format!(": its walk is cut where it stands, {d:.1} m short of its point at {:.1} {:.1}", c.position.x, c.position.z),
+                        None => ": its walk was done".to_string(),
+                    });
+                }
+                c.script_walk.clear();
+            }
+            113 => {
+                if cs.log && c.body.look.is_some() {
+                    println!("t {:.2}: {} ends: {first}'s 113 releases its look target", cs.clock, s.name);
+                }
+                c.body.look = None;
+            }
+            115 => {
+                if cs.log && c.body.aim.is_some() {
+                    println!("t {:.2}: {} ends: {first}'s 115 releases its aim target", cs.clock, s.name);
+                }
+                c.body.aim = None;
+            }
+            // (111: the game's callback does nothing, the fire request staying until the brain's next
+            // command clears it; here the demo's AI takes the gun at once)
+            _ => {
+                if cs.log && c.body.fire {
+                    println!("t {:.2}: {} ends: {first}'s 111 lets go of the triggers", cs.clock, s.name);
+                }
+                c.body.fire = false;
+            }
+        }
+    }
+}
+
+/// Script `k` stops (FUN_00174bd0): the events' end callbacks (`end_pass`), its paths dropped, the
+/// characters it held released (FUN_00174e70: char+0x834 bits 0 and 1 cleared).
 fn stop(cs: &mut Cutscenes, k: usize, player: &mut Player, squad: &mut Squad) {
+    if cs.players[k].playing {
+        end_pass(cs, cs.players[k].script, cs.players[k].next, player, squad);
+    }
     let p = &mut cs.players[k];
     let was = p.playing;
     p.playing = false;
@@ -788,6 +901,13 @@ fn event(cs: &mut Cutscenes, k: usize, s: &Script, ev: &gscr::Event, tr: &mut Tr
                 119 if kind == EntityKind::Compound => flags_119(cs, k, name, u, player, squad, &say),
                 105 if kind == EntityKind::Compound => walk_105(cs, k, name, u, player, squad, &say),
                 100 if kind == EntityKind::Compound => command_100(cs, name, u, player, squad, &say),
+                // (BF_NO_SCRIPT_BODY=1: these four are logged only, as before #391: the A / B of a capture)
+                104 | 111 | 113 | 115 if kind == EntityKind::Compound && std::env::var("BF_NO_SCRIPT_BODY").is_ok() => {
+                    say(cs, format!("{} ({}): not run (BF_NO_SCRIPT_BODY)", u.code, u.raw));
+                }
+                104 if kind == EntityKind::Compound => clip_104(cs, name, u, player, squad, &say),
+                113 | 115 if kind == EntityKind::Compound => look_113_115(cs, name, ev, u, player, squad, &say),
+                111 if kind == EntityKind::Compound => fire_111(cs, name, u, player, squad, &say),
                 // (the game's twenty are all on their script's own entity; the fade is the script
                 // controller's case, 0x1761e5)
                 120 => say(cs, format!("120 ({}): not on the script itself (a {kind:?}): not run", u.raw)),
@@ -884,6 +1004,76 @@ fn command_100(cs: &Cutscenes, name: u32, u: &UserEvent, player: &mut Player, sq
     }
 }
 
+/// 104 on a character (0x1721ca): the clip named by the event (a hash of `<Sc_w1_idle_cautious>`),
+/// attached to its model with the transition and play rate the data gives (FUN_001171d0 ->
+/// FUN_0023d240), played by its next step (play_script_body.rs `clip_step`); one still playing is
+/// replaced. One not in the world gets nothing (`unit`: the data's 104 at 2.629 s on m01_a's Tex,
+/// before his spawn at 6.543 s, got no hit in take02).
+fn clip_104(cs: &Cutscenes, name: u32, u: &UserEvent, player: &mut Player, squad: &mut Squad, say: &dyn Fn(&Cutscenes, String)) {
+    let Some(play) = u.clip() else {
+        say(cs, format!("104: no clip name in '{}'", u.raw));
+        return;
+    };
+    match unit(player, squad, name) {
+        Some((c, _)) => {
+            say(cs, format!("104: the clip {} (rate {}, eased in over {} s, mode {}; {} ms is no end)", play.name, play.rate, play.ease, play.mode, play.ms));
+            c.body.clip = Some(script_body::Clip::new(play));
+        }
+        None => say(cs, format!("104 ({}): not in the world (its entity isn't bound): nothing", play.name)),
+    }
+}
+
+/// 113 and 115 on a character (0x171e2d / 0x171eeb, FUN_001200d0 / FUN_001201b0): its look target
+/// (113) or aim target (115) becomes the event's second entity: a character in the world (the point
+/// its head was at, less its position, kept: the look point follows its position, FUN_0011fd90), or
+/// any other object of the level (a barrel: its place). An entity not in the world is no object:
+/// the setter then only clears the old target. The target stays until the script stops (the end
+/// callback) or another event replaces it: the event's `ms` is not honoured. One not in the world
+/// gets nothing (`unit`).
+fn look_113_115(cs: &Cutscenes, name: u32, ev: &gscr::Event, u: &UserEvent, player: &mut Player, squad: &mut Squad, say: &dyn Fn(&Cutscenes, String)) {
+    let aim = u.code == 115;
+    let what = if aim { "115: aims at" } else { "113: looks at" };
+    let second = ev.entities.get(1).map(String::as_str).unwrap_or("");
+    let target_name = h(second);
+    let target = match unit(player, squad, target_name) {
+        Some((t, _)) => Some(script_body::Target::Unit { name: target_name, offset: script_body::head_offset(t) }),
+        None => cs.points.get(&target_name).map(|(at, _)| script_body::Target::At(*at)),
+    };
+    match unit(player, squad, name) {
+        Some((c, _)) => {
+            let seen = target.map(|target| script_body::Seen { target, point: None });
+            if aim {
+                c.body.aim = seen;
+            } else {
+                c.body.look = seen;
+            }
+            let how = match target {
+                Some(script_body::Target::Unit { offset, .. }) => format!("the character, its head {:.2} m up", offset.y),
+                Some(script_body::Target::At(at)) => format!("the object, at {at:.1}, {:.1} m from it at {:.1}", at.distance(c.position), c.position),
+                None => "nothing in the world: the old target is cleared".to_string(),
+            };
+            say(cs, format!("{what} {second}: {how} (for {} ms, which isn't an end: until the script stops or another event replaces it)",
+                            u.look().map_or(0, |l| l.ms)));
+        }
+        None => say(cs, format!("{} {second}: not in the world (its entity isn't bound): nothing", if aim { "115" } else { "113" })),
+    }
+}
+
+/// 111 on a character (0x17230c): with its first value set, both its guns' fire request is held
+/// (weapon+0x224 bit 2, the bit CT_FIRE_WEAPON sets, 0x122630): it fires at its aim target (a 115's)
+/// until the script stops. (The second value, the event's ms, isn't an end.) One not in the world
+/// gets nothing (`unit`).
+fn fire_111(cs: &Cutscenes, name: u32, u: &UserEvent, player: &mut Player, squad: &mut Squad, say: &dyn Fn(&Cutscenes, String)) {
+    let on = u.int(0) != 0;
+    match unit(player, squad, name) {
+        Some((c, _)) => {
+            c.body.fire |= on;
+            say(cs, format!("111: {}", if on { "both guns' fire request held, until the script stops" } else { "its first value is 0: no fire request" }));
+        }
+        None => say(cs, "111: not in the world (its entity isn't bound): nothing".into()),
+    }
+}
+
 /// 105 on a character (0x171f7a): it's handed to the script's movement and walks to the world
 /// points listed after the ':' ("105, 4, 0, 1, 1, 0, 1:wpoint1380": one point), in turn: a
 /// straight walk (`held_step`), the ticket's stub for the brain's goal (FUN_00171710). One not in
@@ -897,12 +1087,18 @@ fn walk_105(cs: &mut Cutscenes, k: usize, name: u32, u: &UserEvent, player: &mut
         say(cs, format!("105: no world point in '{list}'"));
         return;
     }
+    // (the event's second value: the move mode the brain's scripted walk goes in, brain+0x460)
+    let mode = u.int(1);
     match unit(player, squad, name) {
         Some((u, _)) => {
-            u.script_walk = Walk::to(points);
+            // (BF_SCRIPT_LOG: from where, and how far the last point is: the walk's length the end
+            // pass cuts short or finds done)
+            let (from, last) = (u.position, *points.last().unwrap_or(&u.position));
+            u.script_walk = Walk::to(points, mode);
             u.held = true;
             hold_list(&mut cs.players[k], name);
-            say(cs, format!("105: walks to {}", list.trim()));
+            say(cs, format!("105: {} to {} from ({:.1}, {:.1}, {:.1}), {:.1} m from its last point", match mode { 1 | 2 => "walks", 3 => "runs", _ => "dashes" },
+                            list.trim(), from.x, from.y, from.z, Vec2::new(last.x - from.x, last.z - from.z).length()));
         }
         None => say(cs, format!("105 to {}: not in the world (its entity isn't bound): nothing", list.trim())),
     }
@@ -1085,6 +1281,12 @@ pub fn held_step(m: &mut Player, dt: f32) {
     (m.jump_pressed, m.dodge_pressed, m.switch_pressed, m.reload_pressed) = (false, false, false, false);
     (m.item_use, m.next_surface, m.fire, m.aim, m.throw_held, m.sprint) = (false, false, false, false, false, false);
     m.ai_target = None;
+    // a script's 115 aims its gun at the target and its 111 holds the trigger (the aim and fire
+    // requests the script sets on the guns, play_script_body.rs)
+    if let Some(at) = m.body.aim.and_then(|s| s.point) {
+        (m.ai_target, m.aim) = (Some(at), true);
+    }
+    m.fire = m.body.fire;
     while let Some(&goal) = m.script_walk.points.first() {
         let to = Vec2::new(goal.x - m.position.x, goal.z - m.position.z);
         let d = to.length();
@@ -1095,16 +1297,24 @@ pub fn held_step(m: &mut Player, dt: f32) {
             w.stalled += dt;
         }
         if d > WALK_ARRIVE && w.stalled < WALK_STALL {
+            let mode = w.mode;
             m.cam_yaw = (-to.x).atan2(-to.y);
             m.face_yaw = Some(m.cam_yaw);
             m.move_input = Vec2::new(0.0, 1.0);
-            m.walk = true;
+            // (the move mode, FUN_0004d970: 1 and 2 on the stick at a walk, 3 a run, 4 a dash)
+            (m.walk, m.sprint) = (mode < 3, mode >= 4);
             return;
         }
-        if d > WALK_ARRIVE && std::env::var("BF_SCRIPT_LOG").is_ok() {
+        let log = std::env::var("BF_SCRIPT_LOG").is_ok();
+        if d > WALK_ARRIVE && log {
             println!("t {:.2}: a script's walk is stuck {d:.1} m short of its point: given up", m.sim_time);
         }
         w.next();
+        // (the walk's arrival: the game ends the 105 here, its end callback, 0x1724f0: the tap's
+        // MARKER hits at 21.8, 22.5 and 23.1 s of e34_startup)
+        if m.script_walk.is_empty() && log {
+            println!("t {:.2}: {}'s walk is done at ({:.1}, {:.1}, {:.1})", m.sim_time, unit_name(m), m.position.x, m.position.y, m.position.z);
+        }
     }
     m.move_input = Vec2::ZERO;
     m.walk = false;
@@ -1134,7 +1344,21 @@ fn view(time: Res<Time>, mut cs: ResMut<Cutscenes>, player: Res<Player>, squad: 
             n.height = height;
         }
     }
-    if let Some((m, fov_across)) = cs.shown.filter(|_| !editing).and_then(|c| cs.cameras.get(&c)).copied() {
+    // BF_SCRIPT_CAM: a camera of the test's own over the game's and the script's, from its time on
+    // (the way to look at a character the script's cameras don't, e.g. Tex's face in m01_a's 113s,
+    // whose own camera rides him by an ATTACH_ENTITY the demo doesn't run yet, #392)
+    let hooked = cs.test_cam.iter().rev().find(|c| c.at <= player.sim_time).copied().filter(|_| !editing);
+    if let Some(c) = hooked {
+        if let Ok((mut tr, mut projection)) = cam.single_mut() {
+            *tr = Transform::from_translation(c.pos).with_rotation(Quat::from_euler(EulerRot::YXZ, c.yaw, c.pitch, 0.0));
+            if let Projection::Perspective(pp) = projection.as_mut() {
+                let fov = 2.0 * ((c.across.to_radians() * 0.5).tan() / SCREEN_ASPECT).atan();
+                if (pp.fov - fov).abs() > 1e-4 {
+                    pp.fov = fov;
+                }
+            }
+        }
+    } else if let Some((m, fov_across)) = cs.shown.filter(|_| !editing).and_then(|c| cs.cameras.get(&c)).copied() {
         if let Ok((mut tr, mut projection)) = cam.single_mut() {
             *tr = Transform::from_matrix(m);
             if let Projection::Perspective(pp) = projection.as_mut() {
@@ -1200,5 +1424,97 @@ mod fade_tests {
         assert_eq!(read("120, 1, dur=1000, type=0, color=0, r=9, g=9, b=9").colour, [0; 3]);
         // (the channels are bytes, as FUN_000694f0 masks them)
         assert_eq!(read("120, 1, dur=1000, type=1, color=1, r=257, g=0, b=0").colour, [1, 0, 0]);
+    }
+}
+
+#[cfg(test)]
+mod body_tests {
+    use super::*;
+
+    /// A one-script level: `walker` (a COMPOUND) and `barrel`, with the events a test lists.
+    fn level(events: &str) -> (Cutscenes, u32) {
+        let entity = |name: &str| format!(r#"{{ entity_name = "{name}", type = COMPOUND, template_name = "NULL", template_id = 0,
+            spatialprops = {{ pos = {{0, 0, 0}}, orient = {{ {{1,0,0}},{{0,1,0}},{{0,0,1}} }} }} }}"#);
+        let src = format!("duration = 10.0;\nentities = {{ {}, {} }};\nevents = {{ {events} }};", entity("walker"), entity("barrel"));
+        let s = Script::parse("test_script", &src).expect("the test script reads");
+        let mut cs = Cutscenes::default();
+        cs.scripts.insert(h("test_script"), Arc::new(s));
+        (cs, h("test_script"))
+    }
+
+    /// A character the script names: in the world, at `at`.
+    fn walker(at: Vec3) -> Player {
+        let mut p = Player::new(0);
+        p.trigger_name = h("walker");
+        p.position = at;
+        p
+    }
+
+    /// The end of a script (0x1724f0, in the file's order): a 105 whose walk isn't done is cut where
+    /// the character stands, with no snap to its last point; a 113 and a 115 let their targets go;
+    /// a 111 lets the triggers go; a 104's clip is left to run its own length (nothing ends it).
+    #[test]
+    fn the_end_pass_cuts_a_walk_where_it_stands_and_releases_the_targets() {
+        let clip = "104, 5, 0, <Sc_w1_idle_cautious>, 1.0, 1.0, 0, 11633, 0, 0.0, 1.0, 0";
+        let (cs, script) = level(&format!(r#"{{0.0, USER_EVENT, {{"walker"}}, {{user_event_data = "105, 4, 0, 2, 1, 0, 1:wpoint1"}}}},
+            {{1.0, USER_EVENT, {{"walker", "barrel"}}, {{user_event_data = "113, 2, 3000, <null>, <null>"}}}},
+            {{1.0, USER_EVENT, {{"walker", "barrel"}}, {{user_event_data = "115, 2, 3000, <null>, <null>"}}}},
+            {{1.0, USER_EVENT, {{"walker"}}, {{user_event_data = "111, 4, 1, 15000"}}}},
+            {{2.0, USER_EVENT, {{"walker"}}, {{user_event_data = "{clip}"}}}}"#));
+        let mut p = walker(Vec3::new(3.0, 0.0, 4.0));
+        p.script_walk = Walk::to(vec![Vec3::new(30.0, 0.0, 40.0)], 2);
+        let seen = Some(script_body::Seen { target: script_body::Target::At(Vec3::ONE), point: None });
+        (p.body.look, p.body.aim, p.body.fire) = (seen, seen, true);
+        p.body.clip = Some(script_body::Clip::new(UserEvent::parse(clip).clip().unwrap()));
+        let mut squad = Squad::default();
+        end_pass(&cs, script, 5, &mut p, &mut squad);
+        assert!(p.script_walk.is_empty(), "the walk is over");
+        assert_eq!(p.position, Vec3::new(3.0, 0.0, 4.0), "cut where it stands: no snap to the point");
+        assert!(p.body.look.is_none() && p.body.aim.is_none() && !p.body.fire);
+        assert!(p.body.clip.is_some(), "the 104's clip runs its own length");
+    }
+
+    /// Only the events that have run get their end callback (the engine ends the ones running): a
+    /// script stopped early leaves the later events' effects alone.
+    #[test]
+    fn the_end_pass_ends_only_the_events_that_ran() {
+        let (cs, script) = level(r#"{0.0, USER_EVENT, {"walker", "barrel"}, {user_event_data = "113, 2, 3000, <null>, <null>"}},
+            {5.0, USER_EVENT, {"walker", "barrel"}, {user_event_data = "115, 2, 3000, <null>, <null>"}}"#);
+        let mut p = walker(Vec3::ZERO);
+        let seen = Some(script_body::Seen { target: script_body::Target::At(Vec3::ONE), point: None });
+        (p.body.look, p.body.aim) = (seen, seen);
+        let mut squad = Squad::default();
+        end_pass(&cs, script, 1, &mut p, &mut squad);
+        assert!(p.body.look.is_none(), "the 113 that ran is released");
+        assert!(p.body.aim.is_some(), "the 115 that hadn't begun isn't");
+    }
+
+    /// A 105's second value is its move mode (brain+0x460): 2 a walk, 3 a run, 4 a dash. `held_step`
+    /// sets the stride from it.
+    #[test]
+    fn a_105_walks_at_the_pace_its_move_mode_gives() {
+        let step = |mode: i64| {
+            let mut p = walker(Vec3::ZERO);
+            p.script_walk = Walk::to(vec![Vec3::new(0.0, 0.0, -20.0)], mode);
+            held_step(&mut p, 1.0 / 60.0);
+            (p.walk, p.sprint, p.move_input.y > 0.5)
+        };
+        assert_eq!(step(2), (true, false, true), "a walk");
+        assert_eq!(step(3), (false, false, true), "a run");
+        assert_eq!(step(4), (false, true, true), "a dash");
+    }
+
+    /// A held character's gun is aimed at a 115's point and its trigger held by a 111.
+    #[test]
+    fn a_held_character_aims_and_fires_for_its_script() {
+        let mut p = walker(Vec3::ZERO);
+        let at = Vec3::new(5.0, 1.0, -9.0);
+        p.body.aim = Some(script_body::Seen { target: script_body::Target::At(at), point: Some(at) });
+        p.body.fire = true;
+        held_step(&mut p, 1.0 / 60.0);
+        assert_eq!((p.ai_target, p.aim, p.fire), (Some(at), true, true));
+        p.body = Default::default();
+        held_step(&mut p, 1.0 / 60.0);
+        assert_eq!((p.ai_target, p.aim, p.fire), (None, false, false));
     }
 }

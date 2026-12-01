@@ -420,6 +420,91 @@ impl UserEvent {
     pub fn keyed(&self, key: &str) -> Option<i64> {
         self.args.iter().find_map(|a| a.strip_prefix(key)?.trim_start().strip_prefix('=')?.trim().parse::<i64>().ok())
     }
+
+    /// Argument `i` as a real number (0 when it isn't one).
+    fn real(&self, i: usize) -> f32 {
+        self.args.get(i).and_then(|s| s.trim().parse::<f32>().ok()).unwrap_or(0.0)
+    }
+
+    /// Argument `i` as the name between its angle brackets (`<Sc_w1_idle_cautious>`), None for
+    /// `<null>` or an argument that isn't one: FUN_001753f0 reads them with `<%[^>]>` and hashes
+    /// them (FUN_00234c90 / FUN_002383b0), leaving 0 for `<null>`.
+    fn name(&self, i: usize) -> Option<String> {
+        let s = self.args.get(i)?.trim().strip_prefix('<')?.strip_suffix('>')?.trim();
+        (!s.is_empty() && !s.eq_ignore_ascii_case("null")).then(|| s.to_string())
+    }
+
+    /// Code 104's fields: `104, 5, k, <clip>, rate1, rate2, int5, ms, int7, blend, f9, flag`
+    /// (FUN_001753f0 case 0x68, the format `%d, <%[^>]>, %f, %f, %d, %d, %d, %f, %f, %d` at
+    /// 0x40c640). None for another code or a record without a clip name.
+    pub fn clip(&self) -> Option<ClipPlay> {
+        if self.code != 104 {
+            return None;
+        }
+        let name = self.name(1)?;
+        Some(ClipPlay {
+            hash: h(&name),
+            name,
+            k: self.int(0),
+            ease: self.real(2),
+            rate: self.real(3),
+            mode: self.int(4),
+            ms: self.int(5),
+            int7: self.int(6),
+            blend: self.real(7),
+            weight: self.real(8),
+            flag: self.int(9) != 0,
+        })
+    }
+
+    /// Codes 113 and 115's fields: `113, 2, ms, <part>, <bone>` (FUN_001753f0 cases 0x71 / 0x73,
+    /// the format `%d, <%[^>]>, <%[^>]>` at 0x40c674), the two names `<null>` in all eight uses
+    /// in the game's scripts. None for another code.
+    pub fn look(&self) -> Option<LookAt> {
+        if self.code != 113 && self.code != 115 {
+            return None;
+        }
+        Some(LookAt { ms: self.int(0), part: self.name(1), bone: self.name(2) })
+    }
+}
+
+/// A code 104's clip play (`UserEvent::clip`): the animation to play on a character and how. The
+/// fields are named as the handler 0x1721ca uses them (the block FUN_000ce0e0 fills, copied to
+/// the player FUN_00234190 makes; the blink's use of the same block settled which is which,
+/// faces.md):
+///  * `ease`, the data's first real (`rate1`, block +0x10): the transition from the pose the node
+///    had to the clip's, in seconds (0x2536f0; 1.0 in all 33 uses of the game's scripts);
+///  * `rate`, the second (`rate2`, block +8, the player's +0x28): the clip's play rate (1.0, but
+///    0.5 on m01_a's feral, 0.38 and 0.17 in m01_b_vengar's two);
+///  * `mode`, the int before `ms` (FUN_00172400's switch: 0 and 3 pick the mode 0xf9d40e62, 1 and
+///    4 0xef2532de, 2 and 5 0x0ea20ad9; 3-5 set a flag bit): 0 and 1 in the data;
+///  * `ms`, the record's duration, never an end (every USER_EVENT runs to its script's stop);
+///  * `weight`, `f9` (block +0x18, the player's +0x2c): the clip's weight over the transition,
+///    1.0 in the data; `blend` (block +0x14) and `int7` (a byte that calls FUN_000120d0) and
+///    `k` (the script player's pause, 0 in the data) aren't used by the animation attach;
+///  * `flag`: the request kind 0xf4e18a7c in place of the play's 0x1a4e765d (not read).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClipPlay {
+    pub name: String,
+    pub hash: u32,
+    pub k: i64,
+    pub ease: f32,
+    pub rate: f32,
+    pub mode: i64,
+    pub ms: i64,
+    pub int7: i64,
+    pub blend: f32,
+    pub weight: f32,
+    pub flag: bool,
+}
+
+/// A code 113 or 115's fields (`UserEvent::look`): the record's duration in ms (never an end) and
+/// the two optional names (a hardpoint on the target's model and a bone), `<null>` in the data.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LookAt {
+    pub ms: i64,
+    pub part: Option<String>,
+    pub bone: Option<String>,
 }
 
 /// What an event does (its type, the event record's +0, FUN_0026cb40).
@@ -607,5 +692,32 @@ events =
         assert_eq!(u.keyed("du"), None, "a name is not a prefix match");
         let u = UserEvent::parse("120, 1, b=7, dur = 250 ,r=x");
         assert_eq!((u.keyed("b"), u.keyed("dur"), u.keyed("r")), (Some(7), Some(250), None));
+    }
+
+    /// Code 104's data as FUN_001753f0 reads it, for the game's own uses: e34_startup's Brutus
+    /// (a plain once clip), m01_a's feral (rate2 0.5) and e13_intro's looping one (int5 1, flag 1).
+    #[test]
+    fn reads_a_clip_play() {
+        let u = UserEvent::parse("104, 5, 0, <Sc_w1_idle_cautious>, 1.000000, 1.000000, 0, 11633, 0, 0.000000, 1.000000, 0");
+        let c = u.clip().unwrap();
+        assert_eq!((c.name.as_str(), c.hash), ("Sc_w1_idle_cautious", 0xe72f_d1a8), "the hash the tap's record holds at +0xc");
+        assert_eq!((c.ease, c.rate, c.mode, c.ms, c.weight, c.flag), (1.0, 1.0, 0, 11633, 1.0, false));
+        let c = UserEvent::parse("104, 5, 0, <Sc_w1_idle_general>, 1.000000, 0.500000, 0, 9966, 0, 0.000000, 1.000000, 0").clip().unwrap();
+        assert_eq!((c.ease, c.rate, c.ms), (1.0, 0.5, 9966));
+        let c = UserEvent::parse("104, 5, 0, <Sc_w1_idle_cautious>, 1.000000, 1.000000, 1, 14692, 0, 1.000000, 1.000000, 1").clip().unwrap();
+        assert_eq!((c.mode, c.blend, c.flag), (1, 1.0, true));
+        assert!(UserEvent::parse("105, 4, 0, 2, 1, 0, 1:wpoint1380").clip().is_none());
+        assert!(UserEvent::parse("104, 5, 0, <null>, 1, 1, 0, 1, 0, 0, 1, 0").clip().is_none(), "a clip with no name");
+    }
+
+    /// Codes 113 and 115 (`113, 2, ms, <part>, <bone>`): the duration and two names, `<null>` for
+    /// none, as in all eight uses.
+    #[test]
+    fn reads_a_look_at() {
+        let l = UserEvent::parse("113, 2, 3000, <null>, <null>").look().unwrap();
+        assert_eq!(l, LookAt { ms: 3000, part: None, bone: None });
+        let l = UserEvent::parse("115, 2, 13190, <null>, <Bip01 Head>").look().unwrap();
+        assert_eq!((l.ms, l.part, l.bone.as_deref()), (13190, None, Some("Bip01 Head")));
+        assert!(UserEvent::parse("111, 4, 1, 15000").look().is_none());
     }
 }

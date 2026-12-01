@@ -312,12 +312,17 @@ pub struct Drive {
 }
 
 /// What `step` tells `step_player`: the clip to play instead of the gait's, once or looping, at
-/// what rate, and whether it moves the body by its root (else by `State::velocity`).
+/// what rate, and whether it moves the body by its root (else by `State::velocity`). A script's
+/// clip (a 104, play_script_body.rs `clip_step`) is one too, with `ease` set.
 pub struct Scripted {
     pub clip: usize,
     pub once: bool,
     pub rate: f32,
     pub by_root: bool,
+    /// Some for a script's clip: it begins at its own time 0, in place (the body isn't moved by its
+    /// root), faded in over this many seconds and smoothstep-eased (the blink's block, FUN_000ce0e0:
+    /// the first real of the 104's data); None for an enemy's own motion
+    pub ease: Option<f32>,
 }
 
 pub fn plugin(app: &mut App) {
@@ -573,7 +578,7 @@ pub fn step(u: &mut Player, l: &Loaded, game: &Game, dt: f32) -> Option<Scripted
     u.dodge_pressed = false;
     u.jump_pressed = false;
     u.crouch_wanted = false;
-    Some(Scripted { clip: m.clip, once: m.once, rate: m.rate, by_root: m.by_root })
+    Some(Scripted { clip: m.clip, once: m.once, rate: m.rate, by_root: m.by_root, ease: None })
 }
 
 /// Whether a motion type is a hit reaction.
