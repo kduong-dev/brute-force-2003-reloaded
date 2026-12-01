@@ -132,7 +132,11 @@ stage 8 runs before its HUD (the scope's frame and the bars stay sharp over the 
   same "taken" flag. Before, the overlay kept a copy of its own (the centre ray's unshaken
   `Reticle::depth`, its own near and far, a flag that `BF_DOF`'s window never cleared), so the two
   could differ by the shake's few centimetres, and by `BF_DOF`'s window (the pass's flag clears
-  there, the overlay's didn't: it kept following the ray). Checked on e34 with `BF_TEST_GOTO` held
+  there, the overlay's didn't: it kept following the ray). `settle` also reads this frame's
+  letterbox bars (`script::view` steps them in Update after `update_hud`; the old `update` ran
+  before `update_hud` and read the previous frame's), so under a cutscene's letterbox the scope
+  frame and overlay now fade on the same frame as the HUD: a one-frame change, and the right one.
+  Checked on e34 with `BF_TEST_GOTO` held
   at (-44.4, 15.5), `BF_TEST_SWEEP="30;1.5,6,-8"`, 100 frames: Hawk `BF_TEST_SCOPE=1,1.0` and Flint
   `BF_TEST_SCOPE=2,1.0` (her overlay), and no scope at full health, against the build before: 0 of
   100 pictures differ in each, and the `BF_SCOPE_VIEW_LOG` lines are the same.

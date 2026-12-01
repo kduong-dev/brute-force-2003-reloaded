@@ -272,7 +272,11 @@ fn settle(mut commands: Commands, player: Res<Player>, focus: Res<dof::Focus>, m
     // what the pass draws: with the HUD; the overlay for her view only and not in a vision mode
     // (FUN_000b3970: the camera's +0xd8)
     let shown = std::env::var("BF_NO_HUD").is_err() && !hidden.any();
-    // (the letterbox's alpha of this frame, worked out here: `hud_fade::collect` runs after this)
+    // (the letterbox's alpha of this frame, worked out here, not read from `hud_fade::collect`,
+    // which isn't ordered against this system. The bars are this frame's: `script::view` steps
+    // them in Update after `update_hud`, and this runs in PostUpdate; before #429 it ran in
+    // Update before `update_hud` and read the previous frame's, so under a cutscene's letterbox
+    // the frame and the overlay now fade on the same frame as the HUD)
     let hud_alpha = hud_fade::alpha_for(cutscenes.bars());
     let frame_fade = if shown { fade(view.frame) * hud_alpha } else { 0.0 };
     let flint_fade = if shown && !framed && !skills::vengar_on(&player) { fade(view.overlay) * hud_alpha } else { 0.0 };

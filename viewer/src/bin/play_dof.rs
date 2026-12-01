@@ -159,8 +159,9 @@ pub struct Focus {
 }
 
 impl Default for Focus {
-    /// Before a scope's first frame: at the near plane (a share of 0 of the clip range, where the
-    /// overlay's state started), with the planes of a map that names no follow camera.
+    /// Before a scope's first frame: at the near plane (a share of 0 of the clip range), with the
+    /// planes of a map that names no follow camera. The starting depth is a guess, kept from the
+    /// scope overlay's old default; the game's cam+0x1f8 before the first scope isn't cited.
     fn default() -> Self {
         Focus { depth: DOF_NEAR, taken: false, near: DOF_NEAR, far: DOF_FAR, logged: String::new() }
     }
