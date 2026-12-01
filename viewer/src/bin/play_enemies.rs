@@ -345,7 +345,8 @@ pub fn reacting(u: &Player) -> bool {
     u.enemy.pending.is_some() || u.enemy.motion.is_some_and(|m| matches!(m.mt, MT_DIZZY | MT_KNOCKDOWN))
 }
 
-/// A skill's toggle took `u`'s body for its motion (MT_TOGGLE_SPECIAL, play_skills.rs `start_pose`): a
+/// A skill's toggle took `u`'s body for its motion (MT_TOGGLE_SPECIAL, play_skills.rs `start_pose`, and
+/// every frame the motion plays: `step`): a
 /// character the AI plays, a test map NPC or a level's character (`npc` set), stops where it stands. The
 /// MOTION's h_f6a410e6 has FUN_001195c0 skip the stick's move and turn, and the move a goal had it
 /// making is the AI's stick (FUN_0004d970), which the goal that sent the toggle no longer sends
@@ -368,6 +369,13 @@ pub fn hold(u: &mut Player) {
     if let Some(n) = u.npc.as_mut() {
         n.face = yaw;
     }
+}
+
+/// Whether a hit reaction's clip (a stun or a knock-down: `reaction`) is playing now, not merely due
+/// (`reacting`'s `pending`): it replaces the MOTION the character was in, so a skill's whole-body motion
+/// is cut by it as it is by a ragdoll knock-down (play_skills.rs `step`, `SkillKind::cut`, #374).
+pub fn reaction_playing(u: &Player) -> bool {
+    u.enemy.motion.is_some_and(|m| reaction(m.mt))
 }
 
 /// The speed (m/s) motion type `mt` moves at, by FUN_0012c6c0 with the stick (the drive's
@@ -563,6 +571,12 @@ pub fn step(u: &mut Player, l: &Loaded, game: &Game, dt: f32) -> Option<Scripted
                 break;
             }
         }
+    }
+    // a skill's whole-body motion holds the character where it stands for as long as it plays
+    // (`skills::holds_still`, the MOTION's h_f6a410e6): whatever a goal or a hook drives meanwhile, the
+    // approach's walk among them, is dropped each frame, not only in the toggle's (`hold`, #374)
+    if skills::holds_still(u) {
+        hold(u);
     }
     // the drive: a motion it holds (looping), or plays once
     if u.enemy.motion.is_none() || u.enemy.motion.is_some_and(|m| !reaction(m.mt)) {

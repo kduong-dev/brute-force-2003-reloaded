@@ -126,8 +126,14 @@ player makes in two steps, the second by the enemy.
 * **Killed while holding it** (`SkillKind::off` at the death: play_skills.rs `step` switches a dead
   character's skill off): the cloud at where he falls, as FUN_0013dc90's. Killed in the lunge before the event
   too (the bottle is still in his hand); not after it (it is let go), not with it put away.
-* A **knock-down in the lunge** cuts the clip short (`step` drops the pose) and he is holding the bottle
-  again (it was not let go): the lunge starts over once his motion takes it.
+* A **knock-down in the lunge** (or a hit reaction's clip) cuts the clip short: `step` drops the pose and its events and asks
+  the class (`SkillKind::cut`; the demo's guess, the game's behaviour isn't traced). **The squad's design**, cut before
+  the burst, is holding the bottle again (it was not let go): the lunge starts over once his motion takes it. **A
+  character the AI plays** (#374), cut before the burst, has the skill **switched off with the lit bottle still in its
+  hand** (`off` keeps the holder's bottle for it, so a death still bursts it), and its goal reads that at step 2
+  (`special_goals::lunge_cut`) and **starts again**: the dash on if its target is over 5 m away, the toggle once it is within
+  5 m and up, the second lunge as the first. Cut after the burst either is simply off. [NPC skills](npc-skills.md), "A pose
+  cut short", has the runs.
 * A **hand-over while he holds the bottle puts it away**, as a press of V would (`skills::control_left`, called
   from play_orders.rs `released`: the press is queued on the member control has left, and the next skills' frame
   takes it before the skill's own update): no cloud and no damage, the stamina spent stays spent, and the AI that

@@ -47,7 +47,9 @@ MT_TOGGLE_SPECIAL. In the demo (`Toggle`):
   toggled by the same command (`skills::send`, which carries the toggle out at once, as the game's handler is synchronous), sent
   by the personality's goals (GOAL_ATTACK_MOLOTOV at 5 m, GOAL_ATTACK_SM_GROUNDSHAKE for a target within 3 m) or by
   `BF_TEST_NPC_SKILL`. The pose clips' events (04592c53, the generic ead033a3) reach the skill through the character's event
-  handler (`skills::deliver`), for every character and whatever the type's stamina flag ([NPC skills](npc-skills.md)).
+  handler (`skills::deliver`), for every character and whatever the type's stamina flag ([NPC skills](npc-skills.md)). A pose cut short by a
+  knock-down or a hit reaction never reaches its events: `step` drops them and asks the class whether the skill goes off (`SkillKind::cut`,
+  yes by default: the demo's guess), for a character whose type has no stamina update too ([A pose cut short](npc-skills.md#a-pose-cut-short)).
 
 For a 1 the handler looks the overlay up by the skill's state after the toggle, OMT_SPECIAL_OFF
 (43) if it's on and OMT_SPECIAL_ON (44) if not (0x122500-0x122564), the only lookup of those two

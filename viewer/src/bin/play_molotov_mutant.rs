@@ -169,8 +169,11 @@ pub fn kind(settings: &CombatSkills) -> Box<dyn SkillKind> {
 /// throw (MT 42), the dodges (MT 15-18), the dive, the stun, the knock-down and the jumps (MT 20,
 /// 21, 24; MT 22's landing has one, MT 23's none) don't. The demo's states: standing, walking,
 /// running, dashing and kneeling, not sliding or knocked down, and with no grenade in the hand
-/// (charging, thrown or set down, its release pending: the demo's reading of the throw).
-fn has_transition(u: &Player) -> bool {
+/// (charging, thrown or set down, its release pending: the demo's reading of the throw). The Supermutant's
+/// pound gate is this one too (`pub(super)`, play_ground_pound.rs): ms_mutant's list (e23 `ms_mutant.xml`,
+/// todo/132-mutants answers-374 §2.3) has the same shape, with the crouch transitions (stand2crouch and
+/// crouch2stand, MT 46) refusing.
+pub(super) fn has_transition(u: &Player) -> bool {
     matches!(u.action, Action::None | Action::Crouched) && !u.slide_on && !knocked_down(u)
         && u.throwing.is_none() && u.charge <= 0.0 && u.pending_release.is_none() && !enemies::reacting(u)
 }
@@ -355,36 +358,47 @@ impl SkillKind for MolotovMutant {
         if !u.dead && self.bottle && u.stamina <= 0.0 && std::env::var("BF_SKILL_LOG").is_ok() {
             println!("t={:.2} {}: molotov: out of stamina, the bottle fizzles: no burst", u.sim_time, unit_name(u));
         }
-        // (an AI character that survives its own burst, with a FLAME factor that spares it, keeps nothing
-        // in the holder: the bottle is let go)
-        (self.phase, self.bottle, self.asked) = (Phase::Off, false, false);
+        // The squad's design puts the bottle away (the press, the fizzle) or has let it go (the burst); a character the
+        // AI plays has its holder keep it through every switch off but those: the clip's end follows the burst, which
+        // let it go, the death's was `burst_if_held`'s above, and a lunge cut before the burst (`cut`) leaves the skill
+        // off with the lit bottle still in the hand.
+        (self.phase, self.asked) = (Phase::Off, false);
+        if !ai(u) {
+            self.bottle = false;
+        }
     }
 
     /// Every frame, on or off, while alive (0xc0): the player's design only (a character the AI plays has
     /// the lunge sent by its goal). Holding: a hostile within the reach (`Skill::foe`, `watch_foes`) asks
-    /// for the lunge, once his motion can take it (the command is sent, `toggle` answers). In the lunge a
-    /// knock-down cuts the clip short (play_skills.rs `step` drops the pose and its events), and he's
-    /// holding again; the burst and the end are the clip's events (`event`, play_skills.rs `deliver`).
+    /// for the lunge, once his motion can take it (the command is sent, `toggle` answers). In the lunge the
+    /// burst and the end are the clip's events (`event`, play_skills.rs `deliver`), and a clip cut short is
+    /// `cut`'s.
     fn update(&mut self, u: &mut Player, _dt: f32) -> bool {
-        if ai(u) {
+        if ai(u) || self.phase != Phase::Holding {
             return false;
         }
-        match self.phase {
-            Phase::Off => false,
-            Phase::Holding => {
-                if u.skill.foe.is_some() && has_transition(u) && !overlay_busy(u) {
-                    self.asked = true;
-                    return true;
-                }
-                false
-            }
-            Phase::Lunging => {
-                if knocked_down(u) && !self.burst {
-                    self.phase = Phase::Holding;
-                }
-                false
-            }
+        if u.skill.foe.is_some() && has_transition(u) && !overlay_busy(u) {
+            self.asked = true;
+            return true;
         }
+        false
+    }
+
+    /// The lunge's clip cut short by a knock-down or a hit reaction while the skill is on (play_skills.rs `step`;
+    /// the demo's guess throughout, what the game does isn't traced: its Molotov Mutant's personality draws NOOP for
+    /// every damage event, so nothing in its goals knocks it down). **The player's design**, cut before the burst, is
+    /// holding the bottle again, the skill still on: the lunge starts over once his motion takes it (the hostile
+    /// is still in reach, `update` asks again). **A character the AI plays**, cut before the burst, has the skill
+    /// switched off with the lit bottle still in its hand (`off` keeps it); its goal starts again (the goal machine
+    /// draws EVT_ENEMY_SEEN again after the goal that preempted it, and 0x37070 resets the step:
+    /// play_special_goals.rs `molotov`), and sends the toggle once it is within 5 m and standing. Cut after the
+    /// burst (the bottle is gone, only the end event is missing) either design is simply off.
+    fn cut(&mut self, u: &mut Player) -> bool {
+        if !ai(u) && !self.burst {
+            self.phase = Phase::Holding;
+            return false;
+        }
+        true
     }
 
     /// The boss base's animation-event handler (0x13b800): **04592c53** calls the class's +0x138 (FUN_0013dce0:
@@ -998,6 +1012,63 @@ mod tests {
         v.skill.fire = false;
         k.died(&mut v);
         assert!(!v.skill.fire, "once");
+    }
+
+    /// A lunge's clip cut short by a knock-down or a hit reaction (play_skills.rs `step` drops the clip's events and
+    /// asks `cut`; the demo's guess, what the game does isn't traced). **The player's design**, cut before the burst, is
+    /// holding the bottle again: `cut` says the skill stays on, and `update` asks for the lunge again with the hostile
+    /// still in reach. **A character the AI plays**, cut before the burst: the skill goes off (`cut` says so) and the
+    /// lit bottle stays in its hand, which a lunge that ran its course never leaves (the goal reads it:
+    /// play_special_goals.rs `lunge_cut`). Cut after the burst, either design is simply off, the bottle gone.
+    #[test]
+    fn a_lunge_cut_short_is_the_players_hold_and_the_ais_off() {
+        let mut reserve = super::super::ammo::Reserve::default();
+        let npc = || {
+            let mut u = mutant();
+            u.npc = Some(super::super::testtools::Npc { id: 1, fight: true, face: 0.0, follow: false });
+            u
+        };
+        // the player's: in the lunge, before the burst
+        let mut u = mutant();
+        let mut k = u.skill.kind.take().unwrap();
+        run(&mut u, &mut k, &mut reserve);
+        u.skill.foe = Some(Vec3::X);
+        assert!(k.update(&mut u, 0.1));
+        assert_eq!(run(&mut u, &mut k, &mut reserve), Toggle::Pose);
+        assert!(!k.update(&mut u, 0.1), "in the lunge: no second ask");
+        assert!(!k.cut(&mut u) && k.bottle(), "the skill stays on, the bottle in his hand");
+        assert!(k.update(&mut u, 0.1), "holding again, the hostile in reach: the lunge is asked for again");
+        // ... and after the burst: off, nothing in the hand
+        assert_eq!(run(&mut u, &mut k, &mut reserve), Toggle::Pose);
+        assert!(k.event(&mut u, EV_BURST) && !k.bottle());
+        assert!(k.cut(&mut u), "the burst came: the clip's end is all that is missing");
+        // the AI's: before the burst, off with the bottle kept
+        let mut v = npc();
+        let mut k = v.skill.kind.take().unwrap();
+        k.made(&mut v);
+        let mut out = Outside { reserve: &mut reserve, log: false };
+        assert_eq!(k.toggle(&mut v, &mut out), Toggle::Motion);
+        v.skill.on = true;
+        k.on(&mut v, &mut out);
+        assert!(k.cut(&mut v), "a character the AI plays has nothing to hold again");
+        v.skill.on = false;
+        k.off(&mut v);
+        assert!(k.bottle() && !v.skill.fire && v.skill.self_damage.is_none(), "off, the lit bottle in its hand, no burst");
+        // (it is let go at the death, as ever)
+        v.dead = true;
+        k.died(&mut v);
+        assert!(v.skill.fire && !k.bottle());
+        // the AI's, after the burst: off, the bottle gone, as the clip's end leaves it
+        let mut w = npc();
+        let mut k = w.skill.kind.take().unwrap();
+        k.made(&mut w);
+        assert_eq!(k.toggle(&mut w, &mut Outside { reserve: &mut reserve, log: false }), Toggle::Motion);
+        w.skill.on = true;
+        k.on(&mut w, &mut Outside { reserve: &mut reserve, log: false });
+        assert!(k.event(&mut w, EV_BURST) && k.cut(&mut w));
+        w.skill.on = false;
+        k.off(&mut w);
+        assert!(!k.bottle());
     }
 
     /// The campaign's Molotov Mutant types have the stamina update off (h_e78efbb2 false: the AI's stamina

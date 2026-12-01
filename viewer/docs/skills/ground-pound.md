@@ -27,7 +27,11 @@ after and are what [NPC skills](npc-skills.md) (#374) is checked against.
   character has the skill, as the corpse eater's *Feast* is): the HUD draws a skill's name only from
   the table, so without it a press would show nothing.
 * **The toggle** (0x13b830, the boss base's): refused while the skill is on, with a motion request
-  pending, without a current motion or an MT 45 transition in it, on the overlay-slot states, or with
+  pending, without a current motion or an MT 45 transition in it (ms_mutant's idles, walk, run, side
+  steps, crouch idle and dashes have one; **the pound's own clip, stand2crouch and crouch2stand, the
+  dodges, the dive, the stun, the knock-down and the jumps don't**, which the demo reads as
+  `molotov::has_transition`: standing or kneeling, not mid-crouch, not reacting), on the overlay-slot
+  states, or with
   stamina under the animation-duration × the cost (3 × 6 = 18; equal passes). Else it switches the
   skill on itself (FUN_0010e470: the 10% of the maximum, the type's start sound, the on line) and
   returns 2, MT_TOGGLE_SPECIAL: the motion set's MT 45 motion (`Toggle::Motion`, `start_pose`). With
@@ -45,9 +49,15 @@ after and are what [NPC skills](npc-skills.md) (#374) is checked against.
 * **The end**: the clip's **ead033a3** at 1.97 s switches the skill off, as the game's event handler
   does; nothing in the class otherwise ends it. Since #374 the demo delivers that event as the game's
   handler does (`skills::deliver`: the skill's +0x18 first, then the generic toggle case), where it had
-  the class's `update` count the clip's time and ask for the command at 1.97 s. A knock-down cuts the
-  clip short (`play_skills.rs` `step` drops the pose and the events it hadn't reached, as for every
-  pose), and the skill goes off with it rather than waiting for an event that will never come.
+  the class's `update` count the clip's time and ask for the command at 1.97 s. A knock-down (or a hit
+  reaction's clip) cuts the clip short: `play_skills.rs` `step` drops the pose and the events it hadn't
+  reached, as for every pose, and the skill goes off at the cut (`SkillKind::cut`, the default, which the
+  pound keeps: the demo's guess; the game's skill would stay on for good, its toggle refusing while on)
+  rather than waiting for an event that will never come. That is made **outside the stamina flag's
+  gate**, so it holds for a Supermutant the AI plays too (the campaign type's flag is false: its skill
+  `update` never runs): its goal (0x374b0: busy while the skill is on) is over at the cut, no late burst
+  comes, and the next EVT_TGT_TOO_CLOSE draws a new pound once it is up ([NPC skills](npc-skills.md),
+  "A pose cut short"; `BF_TEST_NPC_KNOCK` throws an NPC down).
 
 ### The burst
 
@@ -88,21 +98,45 @@ The personality h_08cf55a2 maps EVT_TGT_TOO_CLOSE (85, priority 20.17) to GOAL_A
 `play_fallback.rs` `post`): the draw gives 116, whose start (0x37440, `special_goals::pound_start`) **refuses while the skill is on**,
 else sends CT_TOGGLE_SPECIAL (`skills::send`) and succeeds if the skill is then on; a refusal is struck out and the draw comes to the
 fallback, which backs it off the target. Its run (0x374b0) is busy while the skill is on (the character stands and fires nothing,
-`fallback::Out::Special`) and done once the clip's end event switched it off, when the attack goal is drawn again. A character the AI
+`fallback::Out::Special`) and done once the clip's end event switched it off (or the cut of a clip a knock-down interrupted), when the attack goal is drawn again. A character the AI
 plays runs the stamina update by its **type's** flag (`Skill::type_update`): the campaign Supermutant's is false, so its stamina stays
 100 and the gate never bites, where the demo class's 6 a second (the squad slot's, played with V) drains and refills as before. On the
 test map the pounding Supermutant is `BF_TEST_NPC="...,supermutant@e23,enemy,fight,..."` (its type's personality is h_08cf55a2). The goal,
 its footage (take03 / 04 / 14 of todo/132-mutants) and the cadence are in [NPC skills](npc-skills.md).
 
+**The cadence is the game's rule** (the analyst's reading, todo/132-mutants answers-374 §2, checked against the demo's logs): the pound recurs
+**3.0 s after the last while a seen target stays within 3 m** (take03 2.94 and 3.14 s, take14 3.11 to 3.14 s; the demo's 3.07 s is 23 frames of
+15 fps twice). The sense step's re-arm timer is restarted at 1.5 s **every time the distance test passes, posted or not** (0x44c68-0x44c85,
+before the walk over the queue), the EVT_TGT_TOO_CLOSE that drew the pound **stays queued while the goal runs** (decay 0; the pop of a finished
+goal leaves the queue alone, FUN_000377b0), so the timer's second run-out, at 1.5 s, finds the event queued and only restarts; the run-out
+at 3.0 s posts. `BF_BRAIN_LOG=1` shows it: the post at T0, "not posted ... one is queued while its GOAL_ATTACK_SM_GROUNDSHAKE runs; the
+timer restarts" at T0 + 1.53 s, the next post at T0 + 3.07 s. **After the clip** the queued event is drawn again at once and the pound's start is
+refused on that pass (its toggle needs a MOTION with a transition 45: the pound's own clip has none, nor have the crouch transitions: the
+gate `molotov::has_transition`, the Molotov Mutant's, which a pound now shares), so it is struck out and the entry's second goal,
+ATTACK_FALLBACK, is drawn: it **walks away 7 m when the link walk finds a way** (the Supermutant backs off, `play_fallback.rs` `run`: take03 at 9.64
+and 13.58 s, take14 at 7.87 s, 3 of about 12 cycles) **and otherwise the event is dropped** and the next pound waits for the next post. On a floor
+with no world points (the test map) there are no links to walk: the event is dropped, so the 3.0 s cadence shows there; on a level (e23) the
+geometry decides (the demo's staging: pound at 56.00 s, off at 58.00 s, ATTACK_FALLBACK from 58.00 s, a link walk found: 2.4 m from its target, BACKSTEP,
+over at 8.0 m, 61.87 s). Take04's 2.0 to 2.2 s back-to-back pounds are not this cycle: they are e23's script (see "What's not built").
+
 **The clip's events** are the character's event path since #374 ([NPC skills](npc-skills.md)): `GroundPound::event` takes 04592c53 (the
 spawner asked for, once) and the generic ead033a3 at 1.97 s switches the skill off (`skills::deliver`), replacing the clip's clock the
 class counted in its `update`. The burst therefore comes **0.97 s after the toggle's frame**, the clip's own event time, one 15 fps frame
-later than the clock had it (it counted the toggle's own frame, 0.93 s). `update` keeps only the knock-down's cut (a clip that never
-reaches its end asks for the off).
+later than the clock had it (it counted the toggle's own frame, 0.93 s). The class has no `update` any more: a clip a knock-down never lets
+reach its end is `step`'s cut (the skill is off at once, in the same frame and after the same drain as when `update` asked for it).
 
 ### What's not built
 
-* The gutterball (GOAL 115) and the Supermutant's model, clips and death (#134).
+* The gutterball (GOAL_ATTACK_SM_GUTTERBALL 115: the Roller bowled with the `gutter_ball` overlay) and the Supermutant's model, clips and
+  death (#134). **Take04's 2.0 to 2.2 s pound cadence is a scripted GUTTERBALL interleave, not the AI**: e23's level script (four ai-triggers on
+  plate-detectors filtered on the Supermutant's type) pushes 115 over the running 116 about a second into each pound, and when 115 pops the goal
+  machine restarts 116 from under it (its restart bits intact), which pounds again with no post (todo/132-mutants answers-374 §1.3, §2.5).
+  It is a level-trigger feature (the ai-trigger's goal lists, FUN_00203830), not #374's.
+* **The pound hurting its own Supermutant.** The game's Supermutant stands in its blast and takes 50 x its type's POWERBLADE factor 0.059 (x the
+  enemy step, 1.4 at STANDARD) a second, about 4 HP a pound (take04: 0.8 a 0.2 s row for the second, 591.7 to 353 over the take less the Roller's
+  222). The demo spares the owner (`SkillKind::spares_owner`, play_effects.rs `area_damage`, the product owner's choice for the demo class
+  of 95 HP, where 50 would be half its health), **the campaign type's NPC too**, which has the factor and 669 HP: letting an NPC owner take its
+  own pound (`spare` only for a squad owner, play_effect_skills.rs, the two `spawn` calls) is the faithful change, not made here.
 * The Shadoon's GOAL_ATTACK_SHADOON_TOO_CLOSE (117) is this function for a class the demo lacks ([NPC skills](npc-skills.md), "Not done").
 
 ### Checked
@@ -111,7 +145,17 @@ reaches its end asks for the off).
   the clip's events (since #374: the stand-in's numbers, the burst the class's event and the generic ead033a3
   the character's, each delivered once at its time), the effect record and the own point, the caption's id, and the
   three dispatch points (a type with skill-set 17 gets the class; BF_TEST_GIVE_SKILL=17 defaults to
-  1 / 1.5).
+  1 / 1.5), (#374, play_skills.rs) a pound cut by a hit reaction's clip on an NPC whose type has no stamina update: off at the cut,
+  its events dropped, no late burst, and the toggle's gate refusing the crouch transitions, a dodge and a jump (0x13b857: no MOTION
+  transition to 45; the idles and the crouch idle pass).
+* **The cadence and the redraw** (#374, todo/132-mutants answers-374): a Supermutant NPC on the test floor with the player walking in pounds
+  every 3.07 s (posts at 5.07, 8.13, 11.20, 14.27 s ...), `BF_BRAIN_LOG=1` showing the post skipped at T0 + 1.53 s with the timer restarted; on e23 (the
+  spawn-trigger's Supermutant, the player warped 2.4 m off) the pound at 56.00 s is followed by ATTACK_FALLBACK from 58.00 s, the link walk found, over at
+  8.0 m (61.87 s). [NPC skills](npc-skills.md), "Verified", has the lines.
+* **A knock-down mid-pound** (#374; `BF_TEST_NPC_KNOCK`, the details in [NPC skills](npc-skills.md), "Verified"): a Supermutant NPC pounding at a
+  player walking in, thrown down 0.40 s into the clip: the skill is off the next frame, the goal over a frame after, no burst, the next pound
+  after the limp and the re-arm at the usual cadence; the squad slot's pound (`BF_TEST_SQUAD_SLOT="0.3,me,mp_supermutant" BF_TEST_SKILL=1.5
+  BF_TEST_KNOCK=1.9`) is frame for frame main's (off at 2.00 s, 120 of 120 pictures identical).
 * A live test-map run (`--test` with `BF_TEST_SQUAD_SLOT="0.3,me,mp_supermutant"`, frozen `mp_tex`
   NPCs at 3 m and 10 m, `BF_DIFFICULTY=0`, `BF_TEST_SKILL=2.0`, `BF_SKILL_LOG=1 BF_DAMAGE_LOG=1
   BF_SHAKE_LOG=1`): the press at 2.01 (the bar 100, the gate 18) starts `special motion

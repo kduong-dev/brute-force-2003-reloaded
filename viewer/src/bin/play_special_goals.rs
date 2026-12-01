@@ -4,8 +4,11 @@
 //! (GOAL_TOGGLE_COMBAT_SKILL, play_orders.rs): the Molotov Mutant's personality h_f082a809 maps
 //! EVT_ENEMY_SEEN to 114, the Supermutant's h_08cf55a2 EVT_TGT_TOO_CLOSE to 116 (todo/npc-skills/answer.md
 //! §5, todo/132-mutants/leads.md §2.1, §4.1, §6.1). The Shadoon's 117 is the same function as 116 but needs
-//! the Shadoon's skill class (BOSS_SHADOON 18), which the demo doesn't have. Every function cited is in
-//! viewer/docs/code-map/ai.md, "AI".
+//! the Shadoon's skill class (BOSS_SHADOON 18), which the demo doesn't have. The functions cited are in
+//! viewer/docs/code-map/: the goals, the route walk, the move and the target in ai.md; the steering
+//! FUN_000255d0 in characters-and-motion.md; the object handle FUN_000120f0 in other.md; the boss base's
+//! toggle and event handler and the skill methods in skills-and-stamina.md; the chatter gate FUN_00140a60
+//! in sound.md.
 //!
 //!  - **GOAL_ATTACK_MOLOTOV** (114; start 0x37070, run FUN_000370b0, the goal holder's +0x5d8 / +0x5e0):
 //!    the attack goal of the Molotov Mutant. Its start sets the step (holder+0x4a8) to 1, runs GOAL_PURSUE's
@@ -20,7 +23,10 @@
 //!    sends CT_TOGGLE_SPECIAL (8, 0) and the step goes up to 2, returning whether the skill is now on (FUN_00023c80):
 //!    a refusal fails the goal, which the goal machine draws again (EVT_ENEMY_SEEN), so the toggle is sent again
 //!    on the next frame's run. **From step 2** the run returns 1 and does nothing more: the character is held
-//!    by the lunge's motion and the goal never ends, the burst killing it (`play_molotov_mutant.rs`). A step
+//!    by the lunge's motion and the goal never ends, the burst killing it (`play_molotov_mutant.rs`). **A
+//!    lunge cut short** (a knock-down or a hit reaction before the burst: the demo's guess, the game's step 2
+//!    would hang for good) leaves the skill off with the bottle still in the hand (`lunge_cut`): the goal
+//!    starts again, the run-up if the target is over 5 m off and the toggle once it is within and standing. A step
 //!    for a goal that had a start refused (no route): the draw's next goals, ATTACK 7 and IDLE 1, weigh 0; the
 //!    demo stands and fires as it did before.
 //!  - **GOAL_ATTACK_SM_GROUNDSHAKE** (116; start 0x37440, run 0x374b0): the Supermutant's EVT_TGT_TOO_CLOSE
@@ -29,10 +35,16 @@
 //!    clip's MT 45 motion, `Toggle::Motion`). A start that refuses is struck out and the draw made again,
 //!    which comes to ATTACK_FALLBACK (weight 0): the Supermutant backs off a target too close that it can't
 //!    pound at (take03: the fallbacks at 10.2, 14.2 and 42.2 s, between pounds). Its run is busy (1) while the
-//!    skill is on and done (2) once it is off, switched off by the clip's own end event (ead033a3). The
+//!    skill is on and done (2) once it is off, switched off by the clip's own end event (ead033a3), or at the
+//!    cut for a clip a knock-down or a hit reaction cut short (`SkillKind::cut`, the demo's guess). The
 //!    event stays queued while the goal runs, as the fallback's does (`fallback::State::queued`), so a
-//!    target that stays within 3 m is pounded again only once the clip is over (take04: a pound every
-//!    ~2.2 s, the 1.97 s clip and the next draw).
+//!    target that stays within 3 m is pounded again only once the clip is over: every 3.07 s in the demo,
+//!    which is the game's rule (the sense step's 1.5 s re-arm restarts while the event is queued, posted or
+//!    not: play_fallback.rs `post`; take03's and take14's cadence, 3.0-3.1 s). Take04's 2.0-2.2 s is e23's
+//!    scripted GUTTERBALL (115) interleave, not this cycle (npc-skills.md, "Not done"). When the goal pops
+//!    the event is drawn again at once and the pound refused (its toggle needs a MOTION with a transition 45):
+//!    ATTACK_FALLBACK next, which walks away where a link walk exists, else the event is dropped
+//!    (play_fallback.rs `run`).
 //!
 //! The pound and the lunge themselves, and what they do, are `play_ground_pound.rs`' and
 //! `play_molotov_mutant.rs`'; the event path that carries the clips' events to them is
@@ -43,7 +55,8 @@
 //! ATTACK_MOLOTOV or ATTACK_SM_GROUNDSHAKE). `BF_TEST_NPC="0.5,molotov mutant@e23,enemy,fight,0,-25"` is
 //! the Molotov Mutant's run at the player; `BF_TEST_NPC="0.5,h_f6a80c0e,enemy,fight,0,-3"` the pounding
 //! Supermutant of e23 (its placement's personality h_08cf55a2); `BF_TEST_NPC_SKILL=<n|all>,<s>[,<s>...]`
-//! sends the toggle without a goal.
+//! sends the toggle without a goal, and `BF_TEST_NPC_KNOCK=<n|all>,<s>[,<s>...]` throws the NPC down (the cut
+//! clip's check).
 
 use bf_viewer::bf::nav::{self, Graph};
 
@@ -97,6 +110,13 @@ pub fn has_molotov_skill(m: &Player) -> bool {
     m.skill.data.as_ref().is_some_and(|d| d.skill_set == molotov::CSKILL_MOLOTOV_MUTANT)
 }
 
+/// Whether the lunge this goal sent the toggle for was cut short: the goal is at step 2 and the skill is off with the lit
+/// bottle still in the hand, which a lunge that ran its course never leaves (its burst lets the bottle go and kills the
+/// mutant). The skill's `cut` (play_molotov_mutant.rs, play_skills.rs `step`) leaves it so for a character the AI plays.
+fn lunge_cut(m: &Player) -> bool {
+    m.goals.special.step == 2 && !m.skill.on && skills::holds_bottle(m)
+}
+
 /// GOAL_ATTACK_MOLOTOV's start (0x37070): the step is 1, the timers 3 s, and GOAL_PURSUE's start plans the
 /// route to the target (`goals::pursue_start`: refused when the target lies outside the home leash or
 /// has no route). Whether it started; a refusal leaves the goal not started.
@@ -116,6 +136,18 @@ pub fn molotov(m: &mut Player, g: Option<&mut Graph>, foe: Foe, leash: &Leash, l
     let mut g = g;
     let log = std::env::var("BF_BRAIN_LOG").is_ok();
     m.goals.note_foe(foe.who, foe.at.distance(m.position));
+    if lunge_cut(m) {
+        // The lunge's clip was cut short (a knock-down or a hit reaction, `SkillKind::cut`): the skill went off with the
+        // lit bottle still in the hand, which a lunge that ran its course never leaves (the burst lets it go and kills the
+        // mutant). The demo's guess: the goal starts again (0x37070 resets the step, which the goal machine's draw of
+        // EVT_ENEMY_SEEN after the goal that preempted this one would run), so it dashes on if it is over 5 m off and
+        // sends the toggle once it is within and able; the game's step 2 would hang for good. A knocked-down character
+        // isn't run by the AI at all until its limp is over (play.rs `update_player` skips it), so this is read once it is up.
+        if log {
+            println!("t={:.2} brain {label}: GOAL_ATTACK_MOLOTOV: its lunge was cut short, the skill is off, the bottle still in its hand: the goal starts again", m.sim_time);
+        }
+        m.goals.special.fight_over();
+    }
     if m.goals.special.step == 0 {
         // (a start that refused waits out the timer before it asks again)
         if m.goals.special.replan > 0.0 {
@@ -242,6 +274,35 @@ mod tests {
         // strikes out: ATTACK_FALLBACK, the entry's second goal)
         u.stamina = 2.9;
         assert!(!pound_start(&mut u, "test"));
+    }
+
+    /// A lunge cut short (a knock-down or a hit reaction before the burst) leaves the skill off with the lit bottle in
+    /// the hand, which the goal reads at step 2 only: before the toggle (step 1) the skill is off and the bottle in the
+    /// hand too, and after the burst the bottle is gone. The goal then starts again (`molotov`).
+    #[test]
+    fn a_cut_lunge_is_off_with_the_bottle_still_held() {
+        let mut u = Player::new(3);
+        u.skill = skills::Skill::new(Some(&SkillData { skill_set: molotov::CSKILL_MOLOTOV_MUTANT, max_stamina: 100.0, cost: 3.0, recovery: 1.5,
+                                                        stamina_update: false, ..Default::default() }), &CombatSkills::default());
+        u.npc = Some(testtools::Npc { id: 1, fight: true, face: 0.0, follow: false });
+        let mut k = u.skill.kind.take().unwrap();
+        k.made(&mut u);
+        u.skill.kind = Some(k);
+        // step 1: running at its target, the skill off, the bottle in the hand: not a cut
+        u.goals.special.step = 1;
+        assert!(skills::holds_bottle(&u) && !lunge_cut(&u));
+        // step 2, the lunge under way: not a cut
+        u.goals.special.step = 2;
+        u.skill.on = true;
+        assert!(!lunge_cut(&u));
+        // the skill switched off by the cut, the bottle kept (play_molotov_mutant.rs `off`): the goal starts again
+        u.skill.on = false;
+        assert!(lunge_cut(&u));
+        // after the burst (the bottle let go) and the clip's end: busy for good, as the game's step 2
+        let mut k = u.skill.kind.take().unwrap();
+        assert!(k.event(&mut u, molotov::EV_BURST));
+        u.skill.kind = Some(k);
+        assert!(!lunge_cut(&u));
     }
 
     /// GOAL_ATTACK_MOLOTOV needs the Molotov Mutant's skill; the goal's state is not started until its

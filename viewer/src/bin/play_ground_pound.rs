@@ -3,8 +3,9 @@
 //! class pays 6, below): "Pounds the ground when the target is too close". One of the effect
 //! skills (play_effect_skills.rs: the
 //! spawner, the target point and the effect's damage areas are #200's and #373's); its own part is
-//! here: a toggle that switches on and returns 2 (the MT 45 `ground_pound` motion, whole-body), an
-//! update that calls the spawner at the clip's event and switches the skill off at the clip's end.
+//! here: a toggle that switches on and returns 2 (the MT 45 `ground_pound` motion, whole-body) and an
+//! event handler that calls the spawner at the clip's 04592c53 (the generic event at the clip's end switches
+//! the skill off: play_skills.rs `deliver`).
 //! Read from default.xbe (the rows are in viewer/docs/code-map/skills-and-stamina.md: 0x13b940, the
 //! boss base 0x13b770, 0x13b830, 0x13b800, 0x13b7c0; the vtable 0x39c730), the analyst's answers
 //! (todo/npc-skills/answer.md §3.1, §5) and the data (`game-options-en.xml` lines 169-171,
@@ -39,8 +40,9 @@
 //!    game's Supermutant takes 0.059 x 50, ~3 HP of 669, its type's factor, which the class rule
 //!    strips, and 50 of the class's 95 would be half its health a pound.
 //!  - **The end**: the clip's **ead033a3** at 1.97 s switches the skill off, as the game's event
-//!    handler does; nothing in the class otherwise ends it. The demo's update asks for the command
-//!    when its clock reaches the end, and the toggle, on with the clip over, answers `Toggle::Now`.
+//!    handler does; nothing in the class otherwise ends it. The demo delivers it as the handler does
+//!    (`deliver`); a clip a knock-down or a hit reaction cuts short never reaches it, so the skill is
+//!    switched off at the cut (`SkillKind::cut`, the default: the demo's guess), an NPC's too.
 //!  - **Who it's for**: a type whose `<combat-skill skill-set="17">` has it, through the family's
 //!    three dispatch points (play_effect_skills.rs `kind`, `own_type_skill`, `give_defaults`): the
 //!    campaign's two e23 Supermutants and the demo's Supermutant class (`mp_supermutant`). The demo
@@ -55,9 +57,13 @@
 //! draws GOAL_ATTACK_SM_GROUNDSHAKE 116, whose start 0x37440 sends the toggle (`skills::send`) and whose
 //! run 0x374b0 is busy while the skill is on; the clip's events reach the class through the character's
 //! event handler (`event`: 04592c53; the generic ead033a3 switches the skill off, play_skills.rs
-//! `deliver`), which replaced the clock this class counted in `update`. Not built: the gutterball
-//! (115). The demo's squad-order goal refuses an attack skill (play_orders.rs), so a squad slot's pound
-//! is asked for by V or `BF_TEST_SKILL`.
+//! `deliver`), which replaced the clock this class counted in `update`. The pound recurs 3.0 s after the
+//! last while a target stays within 3 m (the sense step's re-arm, play_fallback.rs `post`; take03, take14),
+//! and when its goal pops the queued event is drawn again and the pound refused (the toggle needs a MOTION
+//! with a transition 45), which sends the draw to ATTACK_FALLBACK (`run`). Not built: the gutterball (115),
+//! which e23's script pushes over the pound (take04's 2.0-2.2 s cadence), and the pound hurting its own
+//! NPC (`spares_owner`). The demo's squad-order goal refuses an attack skill (play_orders.rs), so a squad
+//! slot's pound is asked for by V or `BF_TEST_SKILL`.
 //!
 //! Checked: unit tests here and in play_effect_skills.rs; a live test-map run of the class as the
 //! controlled character against NPCs at 3 m and 10 m (`BF_SKILL_LOG=1`, `BF_DAMAGE_LOG=1`,
@@ -116,16 +122,13 @@ fn name_skill(mut game: ResMut<GameData>, player: Res<Player>, squad: Res<Squad>
 /// The Supermutant's skill, with game-options' `<boss-supermutant>` block (FUN_0013b940): the
 /// play_effect_skills.rs `kind`'s arm for the class.
 pub fn kind(settings: &CombatSkills) -> Box<dyn SkillKind> {
-    Box::new(GroundPound { s: settings.boss_supermutant, cut: false })
+    Box::new(GroundPound { s: settings.boss_supermutant })
 }
 
 /// The Supermutant's ground pound (vtable 0x39c730): see the module notes.
 struct GroundPound {
     /// the `<boss-supermutant>` block, as the constructor copies it (the effect, the duration)
     s: BossSupermutantSkill,
-    /// a knock-down cut the clip short: it will never reach its end event, so `update` asks for the off
-    /// (the demo's choice, below) and the toggle answers it
-    cut: bool,
 }
 
 impl GroundPound {
@@ -146,15 +149,19 @@ impl SkillKind for GroundPound {
     }
 
     /// 0x13b830. On: refused, a press meanwhile does nothing; the clip's end event (the generic ead033a3,
-    /// play_skills.rs `deliver`) switches it off. (A knock-down that cut the clip has `update` ask for the
-    /// off, which this answers.) Off: an MT 45 transition, the overlay test and the stamina (>= the
-    /// animation-duration x cost, 18), then the switch and the pose (`Toggle::Motion`); nothing is
-    /// started until the clip's own event.
+    /// play_skills.rs `deliver`) switches it off, and a clip a knock-down or a hit reaction cut short, which
+    /// never reaches it, has `step` switch it off (`SkillKind::cut`, the default: the demo's guess). Off: a
+    /// MOTION with an MT 45 transition (not the crouch transitions, the pound's own clip, a dodge, a stun, a
+    /// knock-down), the overlay test and the stamina (>= the animation-duration x cost, 18), then the
+    /// switch and the pose (`Toggle::Motion`); nothing is started until the clip's own event.
     fn toggle(&mut self, u: &mut Player, out: &mut Outside) -> Toggle {
         if u.skill.on {
-            return if self.cut { Toggle::Now { overlay: false } } else { Toggle::Refused };
+            return Toggle::Refused;
         }
-        if !wrath::has_transition(u) || enemies::reacting(u) {
+        // (the MOTION's transition to motion type 45, 0x13b857-0x13b86f: ms_mutant's idles, walk, run, side steps,
+        // crouch idle and dashes have one; the pound's own clip, the crouch transitions, the dodges, the stun and
+        // the knock-down don't: `molotov::has_transition`, the Molotov Mutant's gate, which is the same shape)
+        if !molotov::has_transition(u) {
             return Self::refused(u, out, "no motion type 45 transition from his motion");
         }
         // (the game's overlay-slot test, read through the demo's free-to-act one, as the Wrath's
@@ -174,29 +181,10 @@ impl SkillKind for GroundPound {
         Toggle::Motion
     }
 
-    /// The skill switched on (FUN_0010e470, inside the toggle's return 2): the clip starts.
-    fn on(&mut self, _u: &mut Player, _out: &mut Outside) {
-        self.cut = false;
-    }
-
-    /// The skill switched off: the clip's end, a knock-down, the death or the key (the handler
-    /// 0x115df5 -> FUN_0010e3e0). The next press starts a fresh clip.
-    fn off(&mut self, _u: &mut Player) {
-        self.cut = false;
-    }
-
-    /// Every frame while on, for a type with the stamina update (0xc0). The burst and the end are the clip's
-    /// events (`event`, play_skills.rs `deliver`). A knock-down cuts the clip short (play_skills.rs `step`
-    /// drops the pose and its events): the clip never reaches its end event, so the off is asked for
-    /// rather than left on for good (the demo's choice, not traced in the game), and no late burst
-    /// comes.
-    fn update(&mut self, u: &mut Player, _dt: f32) -> bool {
-        if u.skill.on && knocked_down(u) {
-            self.cut = true;
-            return true;
-        }
-        false
-    }
+    // (no update, on or off of its own: the burst and the end are the clip's events, `event` and
+    // play_skills.rs `deliver`. A knock-down or a hit reaction that cuts the clip short drops its events and
+    // `step` switches the skill off through the default `SkillKind::cut`, for an NPC whose type has no
+    // stamina update too: the demo's guess, not traced in the game, and no late burst comes)
 
     /// The boss base's animation-event handler (0x13b800): **04592c53** calls the class's +0x138 (0x50b40:
     /// nothing for the Supermutant) and the spawner FUN_0013e410(0) (`Skill::fire`: the effect at the
@@ -281,6 +269,24 @@ mod tests {
         assert_eq!(k.name(), NAME);
         u.skill.on = true;
         assert_eq!(k.toggle(&mut u, &mut out), Toggle::Refused);
+    }
+
+    /// 0x13b857-0x13b86f: the toggle needs a current MOTION with a transition to motion type 45 (todo/132-mutants
+    /// answers-374 §2.3). ms_mutant's idles, walk, run and crouch idle have one (standing, kneeling: the demo's
+    /// `Action::None` and `Crouched`); the crouch transitions, stand2crouch and crouch2stand (kneeling down,
+    /// rising), have none, nor have the pound's own clip, the dodges, the stun and the knock-down. So a pound is
+    /// refused mid-crouch, which is what sends a post's draw to ATTACK_FALLBACK there (take03 at 9.64 s).
+    #[test]
+    fn the_toggle_refuses_the_crouch_transitions() {
+        let mut reserve = super::super::ammo::Reserve::default();
+        let mut out = Outside { reserve: &mut reserve, log: false };
+        let mut u = mutant();
+        let mut k = u.skill.kind.take().unwrap();
+        for (action, passes) in [(Action::None, true), (Action::Crouched, true), (Action::Crouching, false), (Action::Rising, false),
+                                 (Action::Dodge { left: true }, false), (Action::JumpFall, false)] {
+            u.action = action;
+            assert_eq!(k.toggle(&mut u, &mut out) == Toggle::Motion, passes, "{action:?}");
+        }
     }
 
     /// The clip's events as the character's event handler delivers them (play_skills.rs `deliver`): the

@@ -43,7 +43,9 @@ so GOAL_IDLE's route to one isn't reached; those goals and ATTACK_VARY's state 2
 **GOAL_ATTACK_MOLOTOV** (114, #374, `play_special_goals.rs`): the Molotov Mutant's personality draws it for EVT_ENEMY_SEEN, and it
 is not the attack goals' approach: the route to the target by GOAL_PURSUE's start (0x2c630, the goal holder's vtable +0x98, refused
 outside the home leash), planned afresh every 3 s, walked at the dash with no stand-off and no fire, and at 5 m the toggle
-([NPC skills](../skills/npc-skills.md)). `goals::fight` hands it over before the attack goals' logic.
+([NPC skills](../skills/npc-skills.md)). `goals::fight` hands it over before the attack goals' logic. The goal is busy for good
+once the toggle is sent (step 2), except for a lunge cut short by a knock-down before the burst (the skill off with the bottle
+still in the hand, `special_goals::lunge_cut`): the demo starts the goal again (a guess, [A pose cut short](../skills/npc-skills.md#a-pose-cut-short)).
 
 **Against todo/132-mutants** (e23, the takes of the mutants' fight; the strafes and the grenades
 are #26's, the specials #374's, the cover #384's): the Uglys (`default`'s line) never came

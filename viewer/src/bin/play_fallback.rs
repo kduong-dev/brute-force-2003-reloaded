@@ -25,8 +25,13 @@
 //!    (play_cover.rs); a test map NPC has no cover to pick and nothing then. The Supermutant's entry
 //!    draws its pound (116) first (#374, play_special_goals.rs `pound_start`: the start sends the toggle
 //!    and refuses while the skill is on, so a refusal comes to the fallback; the run, `Out::Special`, is
-//!    busy while the skill is on) and the Shadoon's 117, whose skill class the demo doesn't have: it does
-//!    nothing, and the Molotov Mutant's entry has priority -1 (NOOP).
+//!    busy while the skill is on). **When the pound's goal pops** the queued event is drawn again at once
+//!    (the pop leaves the queue alone, FUN_000377b0 0x37cf0-0x37df3) and the pound refused on that pass (its
+//!    toggle 0x13b830 needs a MOTION with a transition 45, which the clip's own hasn't), so the draw comes to
+//!    ATTACK_FALLBACK: it walks away 7 m where the link walk finds a way (a level), else the event is dropped
+//!    (FUN_00016150) and the next pound waits for the next post (`run`; todo/132-mutants answers-374 §2). The
+//!    Shadoon's 117, whose skill class the demo doesn't have, does nothing, and the Molotov Mutant's entry has
+//!    priority -1 (NOOP).
 //!  - **The start** (0x31610 -> FUN_00029a00; `start`): the direction me - target (the two position
 //!    records, 3D, **not normalised**), and from the character's place (its position and own point)
 //!    the link walk of `Graph::away` with cos 0.6 and length 7.0 over its route (brain+0x930);
@@ -258,20 +263,44 @@ pub fn run(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: 
     post(m, r, everyone, label, dt, kept);
     if m.goals.fallback.posted && !enemies::reacting(m) {
         m.goals.fallback.posted = false;
-        take(m, g.as_deref_mut(), game, personality, foe, label, held.as_mut());
+        take(m, g.as_deref_mut(), game, personality, foe, label, held.as_mut(), vec![]);
     }
     // GOAL_ATTACK_SM_GROUNDSHAKE's run (0x374b0): busy while the skill is on, done once the clip's end
-    // switched it off, whereupon the event goes with the goal and the attack goal is drawn again
+    // switched it off (or a knock-down cut the clip, play_skills.rs `SkillKind::cut`)
     if m.goals.fallback.pound {
         if special_goals::pound_busy(m) {
             return Out::Special;
         }
         m.goals.fallback.pound = false;
-        m.goals.redraw_attack();
         if log_on() {
             println!("t={:.2} brain {label}: GOAL_ATTACK_SM_GROUNDSHAKE over: its skill is off", m.sim_time);
         }
-        return Out::Off;
+        // The pop leaves the event queue alone (FUN_000377b0, 0x37cf0-0x37df3, and the entry's decay is 0), so the
+        // EVT_TGT_TOO_CLOSE that drew the pound is still queued and the same pass draws it again (the queue loop,
+        // 0x37e73). The pound is refused on that pass: its toggle (0x13b830) needs a current MOTION with a motion
+        // type 45 transition and the pound's own clip has none (nor has the crouch the goal under it asks for: both
+        // refuse, todo/132-mutants answers-374 §2.3), so it is struck out and the entry's second goal,
+        // ATTACK_FALLBACK, is drawn: it walks away 7 m when the link walk finds a way (FUN_00029a00), and when it
+        // finds none every goal is refused and the event is dropped (FUN_00016150, 0x3ba4f): the next pound waits
+        // for the next post (`post`: the timer restarted at 1.5 s, so 3.0 s after the last while a target stays
+        // within 3 m: take03 and take14). take03 at 9.64 and 13.58 s and take14 at 7.87 s are the walks.
+        // A floor with no world points has no links for the walk to follow, so there the event is dropped (the
+        // straight walk `start` gives the ordinary fallback stands in for a link walk that a level would have;
+        // the takes' walks were found in 3 of about 12 cycles, so the floor takes the other branch and the 3.0 s
+        // cadence shows there).
+        if g.is_some() {
+            if log_on() {
+                println!("t={:.2} brain {label}: the queued EVT_TGT_TOO_CLOSE is drawn again after the pound's pop: GOAL_ATTACK_SM_GROUNDSHAKE's toggle is refused (the clip's MOTION has no motion type 45 transition), ATTACK_FALLBACK next", m.sim_time);
+            }
+            take(m, g.as_deref_mut(), game, personality, foe, label, held.as_mut(), vec![special_goals::GOAL_ATTACK_SM_GROUNDSHAKE]);
+        }
+        if m.goals.fallback.walk.is_none() {
+            if log_on() && g.is_some() {
+                println!("t={:.2} brain {label}: no goal started: the queued event is dropped, the next pound waits for the next post", m.sim_time);
+            }
+            m.goals.redraw_attack();
+            return Out::Off;
+        }
     }
     let Some(w) = m.goals.fallback.walk else { return Out::Off };
     // (a hit reaction takes the character over: its goal is not the walk's any more)
@@ -347,6 +376,10 @@ fn post(m: &mut Player, r: f32, everyone: &[follow::Lead], label: &str, dt: f32,
         if fb.walk.is_some() && log_on() {
             println!("t={:.2} brain {label}: EVT_TGT_TOO_CLOSE (85) not posted: {:?} {:.2} m off, within {r:.1} m, but one is queued while its ATTACK_FALLBACK walks",
                      m.sim_time, near.who, near.at.distance(me));
+        } else if fb.pound && log_on() {
+            // (the timer is restarted all the same, above: the next post is 1.5 s on, which is how the pound recurs 3.0 s after the last)
+            println!("t={:.2} brain {label}: EVT_TGT_TOO_CLOSE (85) not posted: {:?} {:.2} m off, within {r:.1} m, but one is queued while its GOAL_ATTACK_SM_GROUNDSHAKE runs; the timer restarts",
+                     m.sim_time, near.who, near.at.distance(me));
         }
         return;
     }
@@ -375,9 +408,12 @@ fn post(m: &mut Player, r: f32, everyone: &[follow::Lead], label: &str, dt: f32,
 /// toggle and refuses while the skill is on, so a refusal is struck out and the draw comes to the
 /// fallback). The goal the demo doesn't have (the Shadoon's 117, whose skill class it lacks) does nothing:
 /// the attack goal goes on.
-fn take(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: u32, foe: Option<Foe>, label: &str, mut held: Option<&mut Held>) {
+/// `refused`: the goals struck out before the first draw (the pound's redraw after its pop has its own
+/// refused: `run`).
+#[allow(clippy::too_many_arguments)]
+fn take(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: u32, foe: Option<Foe>, label: &str, mut held: Option<&mut Held>,
+        mut refused: Vec<i64>) {
     let Some(entry) = game.personality_entry(personality, EVT_TGT_TOO_CLOSE).filter(|e| e.priority > FIGHT_PRIORITY) else { return };
-    let mut refused: Vec<i64> = vec![];
     loop {
         let u = m.random(1_000_000) as f32 / 1_000_000.0;
         let Some(goal) = entry.draw(u, &refused) else { return };

@@ -11,8 +11,9 @@ the skill (`src/bin/play_skills.rs` `deliver`), the AI's **goals that send the t
 (`src/bin/play_special_goals.rs`: GOAL_ATTACK_MOLOTOV 114 and GOAL_ATTACK_SM_GROUNDSHAKE 116) and a test hook
 that sends it without a goal. From default.xbe (the rows are in [code-map/skills-and-stamina.md](../code-map/skills-and-stamina.md)
 and [code-map/ai.md](../code-map/ai.md): FUN_00117660 at 0x11768d / 0x118bbc, 0x13b800, 0x13b830, FUN_0013dce0, FUN_0013dc90,
-0x13dc10, FUN_0013e410, 0x37070, FUN_000370b0, 0x37440, 0x374b0, 0x2c630), the analyst's answers (`todo/npc-skills/answer.md`
-§3.1, §5; `todo/132-mutants/leads.md` §4, §6) and the takes of `todo/132-mutants` (take02 / 09 / 10 / 11: the Molotov
+0x13dc10, FUN_0013e410, 0x37070, FUN_000370b0, 0x37440, 0x374b0, 0x2c630, 0x44b57-0x44cc0, FUN_000377b0, the GOAL_ table 0x3bcbb4), the
+analyst's answers (`todo/npc-skills/answer.md` §3.1, §5; `todo/132-mutants/leads.md` §4, §6; `todo/132-mutants/answers-374.md` §1-§3, the
+pound's cadence) and the takes of `todo/132-mutants` (take02 / 09 / 10 / 11: the Molotov
 Mutant's run, lunge and burst; take03 / 04 / 14: the Supermutant's pounds).
 
 ### What the game does
@@ -51,12 +52,23 @@ Mutant's run, lunge and burst; take03 / 04 / 14: the Supermutant's pounds).
   nothing more: the lunge's motion holds the character and the burst kills it.
 * **GOAL_ATTACK_SM_GROUNDSHAKE** (start 0x37440, run 0x374b0): the start **refuses while the skill is on**, else sends the toggle and succeeds
   if the skill is then on; the run is busy while it is on and done once it is off. A start that refuses is struck out and the draw
-  comes to ATTACK_FALLBACK (weight 0): the Supermutant backs off a target it can't pound at. The event stays queued while the goal runs,
-  as the fallback's does (inferred from #383's reading of the goal machine, not seen for this goal).
-* **The footage.** The Molotov Mutant ([the page](molotov-mutant.md)): take02 / take09 / take10 / take11. The Supermutant: take03 (it pounds at 4.15 s
-  with Brutus 2.5 m from it, again 3.05 s later; backs off at 10.2, 14.2 and 42.2 s when the squad is within 3 m), take04 (a pound every ~2.2 s
-  with Tex at 2.7 m, **each costing every squad member within range the same 29 HP** at 2.7, 3.9, 5.9 and 7.1 m: no falloff) and take14 (a live
-  Brutus runs off; the Supermutant stays 7-8 m from Tex and pounds at that range: Tex is inside its 7.5 m).
+  comes to ATTACK_FALLBACK (weight 0): the Supermutant backs off a target it can't pound at. The toggle (0x13b830) is refused while the skill is on
+  (only the clip's end event switches it off) and from a MOTION with no transition to motion type 45: the pound's own clip, the crouch transitions,
+  the dodges, the stun and the knock-down have none (the idles, walk, run, crouch idle and dashes have one). **The cadence** (the analyst's reading,
+  todo/132-mutants answers-374 §2): the sense step restarts the 1.5 s re-arm timer every time a seen target is within 3 m, **posted or not**
+  (0x44c68-0x44c85, before the walk over the queue at 0x44c8b); the event that drew the pound **stays queued while 116 runs** (decay 0; the pop of the
+  finished goal, FUN_000377b0, leaves the queue alone); so the timer's run-out at 1.5 s finds it queued and restarts, and the one at 3.0 s posts. When
+  the clip's end pops the goal, the same pass draws the queued event again and **116's start is refused** (the MOTION is still the clip's, or the crouch
+  the goal beneath asks for: neither has a transition 45): it is struck out and the draw comes to ATTACK_FALLBACK, which walks away 7 m when a link walk
+  exists and otherwise every goal is refused and **the event is dropped**; the next pound waits for the next post. Hence a pound every 3.0 s plus an AI
+  step while the target stays within 3 m, and a back-off in the cycles where a walk is found.
+* **The footage** (the Supermutant's times are the game's seconds of the analyst's watch csvs). The Molotov Mutant ([the page](molotov-mutant.md)): take02 / take09 /
+  take10 / take11. The Supermutant: take03 (pounds at 3.75, 6.70, 26.02, 30.72 and 33.87 s, 2.94 and 3.14 s apart where a target stayed within 3 m, 4.70 s
+  where it had backed to 5 m; ATTACK_FALLBACK at 9.64 and 13.58 s, the Supermutant backing off), take14 (pounds at 1.85, 4.96, 14.67 ... 33.65 s, 3.11 to 3.14 s apart,
+  a back-off at 7.87 s; a live Brutus runs off, the Supermutant stays 7-8 m from Tex and pounds at that range: Tex is inside its 7.5 m) and take04 (a pound every
+  2.0 to 2.2 s with Tex at 2.7 m, **each costing every squad member within range the same 29 HP** at 2.7, 3.9, 5.9 and 7.1 m: no falloff). **Take04's cadence is not the
+  AI's**: e23's level script pushes GOAL_ATTACK_SM_GUTTERBALL (115) over the running 116 about a second into each pound and the goal machine restarts 116 from under it
+  when it pops, a "scripted GUTTERBALL interleave" (todo/132-mutants answers-374 §1.3, §2.5): take03 and take14 are the reference for the pound's own cycle.
 
 ### What the demo does
 
@@ -73,8 +85,9 @@ Mutant's run, lunge and burst; take03 / 04 / 14: the Supermutant's pounds).
   delivers each at its time, once, in order, **whether or not the type has the stamina update**: to the skill's `event` (+0x18) first, which takes 04592c53
   for the boss classes (`SkillKind::event`: the spawner is asked for, and the Molotov Mutant's +0x138 lets the bottle go), then the generic ead033a3, which
   switches the skill off if it is on (`deliver`). A squad member the test hooks give the skill plays his own overlay for the pose, whose events are his
-  overlay's, so the class gives its own numbers (`SkillKind::stand_in_events`: the clip's 0.70 / 0.73 and 0.97 / 1.97 s). A knock-down or the death drops
-  the clip and the events it hadn't reached. (Tex's and Hawk's toggle overlays keep their own timer, `Toggling::switch_at`, which is the same event read at the clip's start:
+  overlay's, so the class gives its own numbers (`SkillKind::stand_in_events`: the clip's 0.70 / 0.73 and 0.97 / 1.97 s). The death drops
+  the clip and the events it hadn't reached; a knock-down or a hit reaction cuts the pose short too, which is [its own bullet below](#a-pose-cut-short).
+  (Tex's and Hawk's toggle overlays keep their own timer, `Toggling::switch_at`, which is the same event read at the clip's start:
   the event path is for the whole-body motions of a toggle's return 2, `Toggling::pose`.) **This replaced the two classes' clocks** (#211's lunge and #212's pound counted the clip's times in their `update`): the
   player's Molotov lunge is frame for frame what it was (the burst at the 11th frame of 15 fps, the same HP and stamina; the unit and capture comparisons are
   under Verified), the pound's burst comes one 15 fps frame later than it did, **0.97 s after the toggle's frame, the clip's own event time**, where the clock had counted
@@ -84,18 +97,39 @@ Mutant's run, lunge and burst; take03 / 04 / 14: the Supermutant's pounds).
   it holds fire in no case and is never held back from acting; and **killed with the skill off it bursts where it falls** (`SkillKind::died`: the death hook, whatever the
   skill's state). The squad's slots keep the product owner's player design (the bottle lit by a press, put away by one).
 * **A character the AI plays is held where it stands while the pose plays** (`enemies::hold`: the drive, its motion and its velocity dropped, the MOTION's h_f6a410e6
-  skipping the stick's move; the footage's burst is 0.1 m from the toggle's place), and its AI callers don't put its aim up (`m.aim = !skills::holds_still(m)`: a body that follows the
-  gun's aim turned with the pose's arms and spun). A hit reaction under way has no transition 45 and refuses the toggle (`enemies::reacting`).
+  skipping the stick's move; the footage's burst is 0.1 m from the toggle's place), **in the toggle's frame and in every frame the pose plays** (`enemies::step` holds it again
+  whichever goal or hook drives it meanwhile, so a goal that sent a drive after the toggle, or `BF_TEST_NPC_MOTION`, can't walk it out of its clip), and its AI callers don't put its aim up
+  (`m.aim = !skills::holds_still(m)`: a body that follows the gun's aim turned with the pose's arms and spun). A hit reaction under way has no transition 45 and refuses the toggle
+  (`enemies::reacting`); one the pose is cut by is left playing (`hold` doesn't drop a reaction).
+* **<a id="a-pose-cut-short"></a>A pose cut short** (the demo's guess throughout: what the game does with a skill whose clip is cut isn't traced). A knock-down (the ragdoll replaces the pose: the Energy
+  bolt's `knock_request`, `BF_TEST_NPC_KNOCK`) or a hit reaction's clip (`enemies::reaction_playing`: it replaces the MOTION; the Molotov Mutant's personality draws NOOP for every damage event, so it never plays one,
+  and the Supermutant's has the default draws: a heavy hit, over 334.5 damage in 2.7 s, draws KNOCKDOWN 1 : STUN 1 : NOOP 3) drops the pose and its events, and the generic ead033a3 that would have switched the skill off never comes. In the game that would leave the skill on for good:
+  its toggle refuses while on, and the goals that wait on it (0x374b0 returns 1 while it is on, FUN_000370b0's step 2) stay busy for ever, which nothing in the data supports. So `skills::step` asks the class
+  whether the skill goes off (`SkillKind::cut`, the default **yes**) **outside the stamina flag's gate** (an NPC of the campaign's types never passes it, which is why the first version hung) and switches it off as the
+  event would (its end sound and line), in the frame of the cut and after that frame's drain, as a squad member's pound did before the event path. The classes: **the pound** takes the default: off at the cut,
+  no late burst, its goal over (the run reads the skill's state) and the queued event drawn again as after any pound's pop (the fallback's walk on a level where a link walk exists, else dropped), the next pound after
+  the 1.5 s re-arm and once it is up. **The Molotov Mutant's player design**
+  (the squad's slots) cut before the burst is holding the bottle again, the skill still on (`cut` returns false and sets the phase back: his update asks for the lunge again with the hostile in reach, as #211
+  had it); cut after the burst the bottle is gone and he is simply off. **The Molotov Mutant a goal plays** cut before the burst is **off with the lit bottle still in its hand** (`off` keeps the holder's bottle for a
+  character the AI plays, and so a death still bursts it): GOAL_ATTACK_MOLOTOV reads that state at step 2 (`special_goals::lunge_cut`) and **starts again** (the goal machine would draw EVT_ENEMY_SEEN again, 0x37070
+  resets the step): the dash on if the target is over 5 m off, the toggle once it is within 5 m and the mutant is up. A knocked-down character is refused (no transition 45) until its limp 0.7 s is over, and the
+  AI loop skips it meanwhile (its clock stands still).
 * **GOAL_ATTACK_MOLOTOV** (`special_goals::molotov`, from `goals::fight`): the draw of EVT_ENEMY_SEEN gives the Molotov Mutant's personality goal 114, and the run is the game's:
   the route to the target by GOAL_PURSUE's start (`goals::pursue_start`: refused when the target is outside the home leash), planned afresh every 3 s or when none is left, walked at the
   dash (`goals::go` with `Move::held(DASH)`: the pace ramps up from a walk as for every goal), no fire, and at **5 m or under** (the squared distance between the position records over
-  25) the toggle sent (`skills::send`); on, the goal is busy for good (it stands, fires nothing); off (the toggle refused), the goal fails and the run starts again. A start that
+  25) the toggle sent (`skills::send`); on, the goal is busy for good (it stands, fires nothing: but for a lunge cut short, [below](#a-pose-cut-short), which starts it again); off (the toggle refused), the goal fails and the run starts again. A start that
   refuses leaves it standing and firing as before, trying again after 3 s. The shout f937e583 is not said (the one run that logged the chatter gate had it refuse every call, and the
   NPCs' chatter is #36's).
 * **GOAL_ATTACK_SM_GROUNDSHAKE** (`special_goals::pound_start`, from `fallback::take`): the Supermutant's EVT_TGT_TOO_CLOSE draw (a seen target within 3 m, #383) gives 116 first; its start sends
   the toggle if the skill is off and succeeds if it is then on, refuses while it is on, and a refusal is struck out so the draw comes to ATTACK_FALLBACK. The goal is busy while the skill
-  is on (`fallback::Out::Special`: the character stands, fires nothing) and done once the clip's end event switched it off, when the attack goal is drawn again; the event stays queued meanwhile (no
-  new post). The pound is [the page's](ground-pound.md).
+  is on (`fallback::Out::Special`: the character stands, fires nothing) and done once the clip's end event switched it off (or the cut of a clip a knock-down interrupted, [below](#a-pose-cut-short)); the event stays queued meanwhile
+  (`State::queued`: no new post, and the sense step's timer restarts all the same, so the next post is 1.5 s on: **the 3.07 s cadence is the game's rule**, 23 frames of 15 fps twice, and not "the goal's end + 1.5 s":
+  `BF_BRAIN_LOG=1` shows the post, "not posted ... one is queued while its GOAL_ATTACK_SM_GROUNDSHAKE runs; the timer restarts" 1.53 s on, and the next post 1.53 s after that). When the goal is done the queued event
+  is **drawn again at once with 116 refused** (its toggle needs a MOTION with a transition 45, which the pound's own clip hasn't: `fallback::run`, `take` with 116 struck out) and the draw comes to ATTACK_FALLBACK:
+  **on a level (a link graph) its start walks the Supermutant away 7 m when the link walk finds a way** (`Graph::away`: the geometry decides; the attack goal is drawn again when the walk is over, beyond 8 m), **else the
+  event is dropped** and the attack goal is drawn again, the next pound waiting for the next post. On the test floor, which has no world points and so no links, the event is dropped (the ordinary fallback's straight 7 m
+  walk, which stands in for a link walk there, is not used for this redraw: the takes found a walk in 3 of about 12 cycles, and with it the floor could not show the 3.0 s cadence, take03's and take14's). The toggle's gate
+  refuses the crouch transitions as ms_mutant's MOTION table does (`molotov::has_transition`, shared with the Molotov Mutant's). The pound is [the page's](ground-pound.md).
 * **Not the squad's**: the Squad Command menu's Toggle Ability refuses an attack skill ([the toggle](the-toggle.md)); the squad's AI never lunges or pounds on its own.
 
 ### Test hooks
@@ -110,6 +144,16 @@ Mutant's run, lunge and burst; take03 / 04 / 14: the Supermutant's pounds).
   `BF_TEST_NPC="0.5,supermutant@e23,enemy,fight,0,-3"` with the player walking in (`BF_TEST_GOTO=0,12,0,-1,0 BF_TEST_WALK=1`: it stands 10.5 m off and pounds once he is within 3 m).
   `BF_BRAIN_LOG=1` prints the goal's start, the toggle sent and its answer, the pound's start and end; `BF_GOAL_WATCH=<s>` shows the goal as ATTACK_MOLOTOV (toggled) or ATTACK_SM_GROUNDSHAKE.
   (An NPC spawned within 3 m of its target is asked its pound before its model and skill exist: it falls back instead. Give the player room.)
+  **Staging traps.** (1) A Molotov Mutant **stands still when the player is at the world's origin, (0, 0), exactly**: `avoid::steer`'s NO_TARGET guard (play_avoid.rs:772) reads a target at (0, 0) as none, so
+  the dash never moves it; keep the recipes' player off the origin (`BF_TEST_GOTO=0,8,0,8` is fine, `0,0,0,0` is not). (2) The characters' logs (`t=`) are each character's **own clock**: an NPC's starts when it is spawned
+  (`BF_TEST_NPC`'s first number, 0.5 s) and stands still while it lies knocked down (play.rs `update_player` skips a knocked-down character), so an NPC's line reads 0.5 s or more under the player's clock,
+  which the hooks' times and `BF_GOAL_WATCH`'s "watch t=" lines use. (3) `BF_TEST_AIM_HOSTILE=<s>` aims **and fires** from that time (play_brain.rs `aim_hostile`), so a dummy NPC is dead before a hook's toggle
+  at a later time: shoot from the time the pose is wanted cut, with `BF_TEST_TRIGGER`, and `BF_TEST_INSTANT_KILL=0 BF_DIFFICULTY=0` so a hit isn't lethal. (4) Two demo windows at once spoil each other's captures (the first run's
+  frames came out 1x1 pictures: a regression comparison's "79 of 90 differ" that alone was 0): run one at a time.
+* **`BF_TEST_NPC_KNOCK=<n|all>,<s>[,<s>...]`**: at those times (the controlled character's clock) the n-th test map NPC (or every NPC and level character that lives and isn't down) is thrown down, as
+  `BF_TEST_KNOCK` does the player and the Energy bolt does any character (play_energy.rs: `knock_request`, 4 m/s back and 1.5 m/s up): the ragdoll's knock-down, which cuts a toggle's pose short
+  ([above](#a-pose-cut-short)) without a weapon. The knock-down's check is `BF_TEST_NPC_SKILL` (or a goal) started a pose a moment before: a time 0.3-0.5 s into the pose is before its burst
+  (the pound's 0.97 s, the lunge's 0.70 s). `BF_SKILL_LOG=1` prints "thrown down" and the cut's line.
 * A level: `BF_MAP=e23` with Tex warped to the mutants' camp (`BF_TEST_WARP=25,me,-57.7,64.8,180`, [the brain's recipes](../brain/test-hooks.md)): the level's Molotov Mutants run, dash and burst.
 
 ### Verified (#374)
@@ -130,20 +174,49 @@ Mutant's run, lunge and burst; take03 / 04 / 14: the Supermutant's pounds).
 * **Shot dead on its run** (`BF_TEST_NPC_HP=2.0,1,1 BF_TEST_AIM_HOSTILE=2.4`, 14 m off): "killed holding the bottle: it bursts where he falls", the cloud at its root node (take11's M2).
 * **The Supermutant on the test map** (Tex walking in on a `supermutant@e23` NPC, personality h_08cf55a2): it stands 10.1 m off, and when Tex is 2.88 m from it "EVT_TGT_TOO_CLOSE (85)", "GOAL_ATTACK_SM_GROUNDSHAKE: CT_TOGGLE_SPECIAL sent, the skill is on: the pound starts",
   the MT 45 clip (1.97 s), the burst at 0.97 s at its root node and **30.0 HP** to Tex over the second (50 POWERBLADE x STANDARD 0.6; take04 measured 29 at every distance to 7.1 m), the skill off at 1.97 s, the goal over, the attack goal drawn
-  again, and the next pound **3.07 s** after the first (the 1.5 s re-arm, set each time the distance test passes whether or not the 85 is posted, ran out at 3.0 s). take03's pounds are 3.05 s apart; take04's 2.0 - 2.2 s apart,
-  which the demo doesn't reproduce (the footage's frozen squad may have been shoved out of the 3 m by the blast, the demo doesn't shove a living body: not read). The frames show the fists raised, the green burst with its white ring and the dust.
+  again, and the next pound **3.07 s** after the first, then every 3.07 s (posts at 5.07, 8.13, 11.20, 14.27, 17.33 and 20.40 s on the NPC's clock): the game's rule, not "the goal's end + 1.5 s" (`BF_BRAIN_LOG=1` prints the post, then "EVT_TGT_TOO_CLOSE (85) not posted ...
+  one is queued while its GOAL_ATTACK_SM_GROUNDSHAKE runs; the timer restarts" at 6.60, 9.67, 12.73, 15.80 and 18.87 s, 1.53 s after each post: the re-arm restarted while the event stays queued; the redraw of the event when the goal pops finds no links on the floor and drops it).
+  take03 and take14 are 2.94 to 3.14 s apart, the cycle's reference; take04's 2.0 - 2.2 s is e23's scripted GUTTERBALL interleave, not this cycle. The frames show the fists raised, the green burst with its white ring and the dust.
   Spawned within 3 m of its target at the map's start the NPC is asked its pound before its model and skill exist and falls back (staging: give it room).
+* **The pound's redraw after its pop, on a level** (`BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TRIGGER_FIRE=h_f8b26376,ENTER_DETECTOR,3 BF_TEST_WARP=55,me,38.0,-19.9,0 BF_TEST_TURN=56,25 BF_TEST_HEALTH=5000`:
+  the spawn-trigger's Supermutant with Tex warped 2.4 m from its home): the post at 56.00 s, the burst at 57.00 s, "not posted ... the timer restarts" at 57.53 s, off at 58.00 s and the goal over; then "the queued EVT_TGT_TOO_CLOSE is drawn again after the pound's pop:
+  GOAL_ATTACK_SM_GROUNDSHAKE's toggle is refused ..., ATTACK_FALLBACK next" and **"ATTACK_FALLBACK starts: 2.4 m from its target"** (the link walk found a way: route 2/4, the BACKSTEP at 1.84 m/s, 4.7 m off at 60.07 s), "ATTACK_FALLBACK over: its target is 8.0 m off, over 8.0 m (the too-close radius
+  3.0 + 5)" at 61.87 s: the Supermutant has backed off and no pound follows until its target comes within 3 m again, as take03 after its walks. Whether a level's redraw finds a walk is the geometry's (the takes: 3 of about 12 cycles).
+* **A pose cut short** ([above](#a-pose-cut-short); `BF_TEST_NPC_KNOCK`, the review's blocking case: before it, an NPC knocked down mid-pose kept the skill on for good, the pound goal busy and the lunge's goal at step 2 for ever).
+  *The pound, a goal's* (`BF_TEST_GOTO=0,12,0,-1,0 BF_TEST_WALK=1 BF_TEST_NPC="0.5,supermutant@e23,enemy,fight,0,-3" BF_TEST_NPC_KNOCK=1,6.0`): the pound starts at 5.07 s (its clock), the knock throws it at 5.47 s, 0.40 s into
+  the 1.97 s clip, before the burst at 0.97 s; the next step logs "the pose's clip is cut short ... the skill goes off", "skill off" at 5.53 s, the goal "over: its skill is off" at 5.60 s, **no burst** (the run's next
+  04592c53 is the next pound's), and after the limp 0.7 s and the 1.5 s re-arm the next EVT_TGT_TOO_CLOSE draws a new pound at 7.13 s that runs its course (burst at 8.13 s, off at 9.13 s, the goal over) and so on every
+  3.07 s. *The pound by hook* (`BF_TEST_NPC="0.5,supermutant@e23,enemy,dummy,0,3" BF_TEST_NPC_SKILL=1,2.0 BF_TEST_NPC_KNOCK=1,2.4`, a free camera 5.5 m to its side): the toggle at 1.40 s (its clock), the knock at 1.80 s,
+  off at 1.87 s, no burst; the frames show the fists raised, the body thrown into the air, lying, rising and standing at its idle with no pose or flash left.
+  *A hit reaction's cut, the pound* (the route a stun or a knock-down clip takes, `enemies::reaction_playing`; `BF_TEST_NPC="0.5,mp_tex,enemy,frozen,12,-4;0.5,mp_tex,enemy,frozen,-12,-4;0.5,mp_tex,enemy,frozen,18,-4;0.5,supermutant@e23,enemy,fight,0,-4" BF_TEST_NPC_HP=0.8,4,45
+  BF_TEST_NPC_SKILL=4,1.75 BF_TEST_TRIGGER=1.6-2.2 BF_TEST_INSTANT_KILL=0 BF_DIFFICULTY=0 BF_ENEMY_LOG=1 BF_SKILL_LOG=1`: three frozen decoys make the Supermutant NPC 4, whose own random draw gives the reaction, its max HP 45 makes a hit of 24.7 "heavy"; Tex fires from 1.6 s): the pound
+  toggled at 1.20 s (its clock), the hit at 1.33 s, and at 1.67 s the personality h_08cf55a2's event 15 drew **goal 63, STUN** (its goals [(65, 1), (63, 1), (86, 3)]: KNOCKDOWN, STUN, NOOP): the stun clip replaces the pose, "the pose's clip is cut short by a knock-down or a hit reaction:
+  the skill goes off, its events never reached", "skill off" at 1.67 s, 0.47 s into the clip and before the burst (no 04592c53); the frames show the stagger. The draw is each NPC's own: with the toggle at 1.4 s (the hit at 1.73 s, the burst at 1.80 s) NPC 2 and NPC 4 drew STUN at 2.07 s,
+  which cut the clip between its burst and its end (the skill off at 2.07 s instead of 2.80 s), and NPC 1 and NPC 3 drew NOOP (the 60% case: the pound ran its course).
+  *The pound on a level* (the e23 recipe of the redraw bullet below with `BF_TEST_NPC_KNOCK=all,56.4`, which throws every NPC and level character down): the pound at 56.00 s is cut at 56.47 s ("the pose's clip is cut short ...", "skill off"), the goal is over at 56.53 s
+  (its clock stood still through the limp), and the redraw runs: "the queued EVT_TGT_TOO_CLOSE is drawn again after the pound's pop ... ATTACK_FALLBACK next", "ATTACK_FALLBACK refused: no link walk of 7 m within 0.6 of its direction (me - target 4.92 m across ...)" (the knock threw it
+  to another place), "no goal started: the queued event is dropped, the next pound waits for the next post": nothing hangs.
+  *The lunge, a goal's* (`BF_TEST_GOTO=0,8,0,8 BF_TEST_NPC="0.5,molotov mutant@e23,enemy,fight,0,-2" BF_TEST_NPC_KNOCK=1,2.7`): the toggle at 1.93 s, 4.98 m off; the knock at 2.13 s, 0.20 s into the 0.73 s clip, before the burst at 0.70 s;
+  off at 2.20 s, the bottle still in its hand, **no burst**; the limp lasts 0.7 s (the character's clock stands still meanwhile), the goal reads the cut when it is up, at 2.27 s ("its lunge was cut short, the skill is off, the bottle still in its hand: the goal starts again"),
+  starts again 5.7 m from its target (the knock threw it 0.7 m back), sends the toggle at 4.95 m at 2.53 s, in the get-up's blend, and the second lunge runs its course (burst and "takes 350.0 of its own burst, dead" at 3.60 s: the clock
+  ticks twice a frame while the body gets up, seen in the log: the get-up's blend steps the character a second time, play.rs, so that is 0.70 s of the clip). The frames: the lunge's
+  leap, the body thrown with the pose's arms still up and the flame at its hand, lying crumpled, rising, then the second lunge's raised bottle and the fireball. **Unchanged against main** (0584b22; the pictures
+  identical, 120 of 120 each): the squad slot's pound knocked down mid-clip (`BF_TEST_SQUAD_SLOT=0.3,me,mp_supermutant BF_TEST_SKILL=1.5 BF_TEST_KNOCK=1.9`: off at 2.00 s in both, no burst, the stamina bar the same: the cut's switch comes
+  after that frame's drain, where main's `update` asked for the off) and the player's Molotov lunge knocked down mid-clip (the Mutant Horde, `BF_TEST_SKILL=1.0 BF_TEST_KNOCK=2.2` and a frozen enemy at 0.5 m: the first lunge cut at 1.93 s,
+  holding again, the second lunge at 2.33 s bursting at 3.53 s, the same in both).
 * **The level** (`BF_MAP=e23`): the F1 staging (`BF_TEST_WARP=25,me,-57.7,64.8,180`): the level's Molotov Mutants draw GOAL_ATTACK_MOLOTOV, walk the world points at the pace ramp, toggle at 4.89 m and burst (27.6 -> 0 HP), and the one at its home killed by an
   Ugly's Molotov bursts where it falls. The Supermutant (a spawn-trigger's copy with a brain, `BF_TRIGGER_FIRE=h_f8b26376,ENTER_DETECTOR,3`, Tex warped 2.4 m from its home at 55 s, `BF_NO_SQUAD=1`): the same pounds through `think` (the 85 post at 2.44 m, the toggle, the burst
   at its root node (35.57, 21.55, -19.61), Tex 30.0 HP, off at 1.97 s, the next pound 3.07 s later).
-* **Unchanged against main** (0584b22, the logs line for line but the wall-clock lines and the hash-ordered hardpoint lines, and the frames pixel for pixel: none of the 60 to 150 compared differs in any of them): the four squad skills switched on and off
+* **Unchanged against main** (0584b22, re-run on the final build of the cut-and-cadence round: the logs line for line but the wall-clock lines, the wording of the lunge's and the pound's events and the hash-ordered hardpoint lines, and the frames pixel for pixel: none of the 60 to 150 compared differs in any of them): the four squad skills switched on and off
   (`BF_CHARACTER=<tex|brutus|hawk|flint> BF_TEST_SKILL=1.5,4.0`: 90 frames each), the Squad Command menu's Toggle Ability on Hawk (`BF_TEST_FULL_SQUAD=1 BF_TEST_SQUAD_SKILL=hawk,1.0,3.0`, #333: the logs identical too), the Orbital Beam (`BF_TEST_GIVE_SKILL=9`), the Wrath of
   Garner given to Brutus (the logs identical), the player's Molotov lunge (the Mutant Horde, `BF_TEST_SKILL=1.0` and a frozen enemy at 3.5 m: only the log's wording of the lunge's events differs, the burst at the same frame, the HP and stamina lines the same) and Tex given the
   Molotov Mutant's skill (the stand-in clip and its numbers); and the NPC and level scenarios with no skill sent: a Filthy Mutant backing off (#383's recipe, 120 frames), a Red Hand, a Confed Marine (its Orbital Beam stepped and never toggled), Edward Kingman (his Berserker),
   an Ugly Mutant (150 - 240 frames) and the tutorial's first patrol (the level brains). **Differing by design**: the Supermutant's pound given to Tex (`BF_TEST_GIVE_SKILL=17`) and the squad slot's (`mp_supermutant`), one 15 fps frame later (the burst at 2.07 s of the press at 1.07, where it was 2.00),
   61 and 53 of 90 frames differing from the burst on.
-* Unit tests (`cargo test`: 118 in the library, 455 in the demo): the skill's step by the type's flag for an NPC, the holder filled for an NPC only, the events delivered once at their times whether or not the type has the stamina update, the dead NPC's death hook once,
-  the Molotov class's AI mode (the game's toggle, the burst, killed on its run) and its player design's events, the pound's events and the stand-in's numbers, the goals' numbers and the pound start's refusals.
+* Unit tests (`cargo test`: 118 in the library, 459 in the demo; the pound's gate refusing the crouch transitions, a dodge and a jump among them): the skill's step by the type's flag for an NPC, the holder filled for an NPC only, the events delivered once at their times whether or not the type has the stamina update, the dead NPC's death hook once,
+  the Molotov class's AI mode (the game's toggle, the burst, killed on its run) and its player design's events, the pound's events and the stand-in's numbers, the goals' numbers and the pound start's refusals, and the cut pose: an NPC pound
+  (type flag off) and an NPC lunge switched off at a hit reaction's cut with their events dropped, the lunge's bottle kept before the burst and gone after it, no late burst, the class's `cut` for the player's design and the AI's, and the goal's
+  `lunge_cut` reading at step 2 only. (The ragdoll's knock-down can't be built in a unit test; the demo runs above are its check.)
 
 ### Not done
 
@@ -151,9 +224,22 @@ Mutant's run, lunge and burst; take03 / 04 / 14: the Supermutant's pounds).
   doesn't have: one more arm in the family's three dispatch points and its own page, not built. Its entry draws 117 and the demo's draw says "not run by the demo".
 * The Molotov Mutant's **shout** f937e583 between 5 and 20 m, the **throw before it** (EVT_TGT_IN_GROUP's THROW_GRENADE with the Molotov kit: #78, whose bottle the game's mutants carry five of in e23), the **loose bottle's second burst**
   (the grenade rules on its first contact, [the page](molotov-mutant.md)) and what **char+0xdc** is.
-* **The run-up's pace**: the demo's pace ramp (#344, `routes::pace_ramp`) climbs the goal's dash from a walk, a notch a second, so a mutant reaches the dash about 3 s after its goal starts, where take09's does 1.0 s after (take02's, with a
-  throw in between, 3.6 s): the ramp isn't this ticket's. From 10 m the toggle comes 1.9 s after the goal starts in the demo, 1.6 s after in take09 (1.16 to 2.76 s).
-* The pound's **2.2 s cadence of take04** (above) and the **EVT_TGT_TOO_CLOSE re-arm during a pound**: read as #383 has it; the footage's two takes disagree with each other (3.05 and 2.2 s).
+* **The run-up is slow** (the tester's measurements): the demo's pace ramp (#344, `routes::pace_ramp`) climbs the goal's dash from a walk, a notch a second, so a mutant reaches the dash about 3 s after its goal starts, where take09's does 1.0 s after (take02's, with a
+  throw in between, 3.6 s): the ramp isn't this ticket's. From 10 m the toggle comes **1.93 s** after the goal starts in the demo, **1.6 s** after in take09 (1.16 to 2.76 s). Over 20 m the demo averages about **4.3 m/s**, where take10's mutant runs 4.8 m/s for the first second
+  and then dashes at **6.9 m/s**: about a second slow. The takes reach RUN almost at once and DASH after about a second; the ramp's walk, run and dash come at 0, 2.0 and 3.1 s.
+* **A mutant killed on its run in take11** is flung clear of the cloud and cartwheels; the demo's stumbles in the fireball and lies down (the tester's comparison; the cause isn't looked into: the death's shoves are the ragdoll's, `ragdoll::death_shoves`, and
+  the burst's own push on a body that falls where the bottle goes off).
+* **Take04's 2.0 to 2.2 s pound cadence: a scripted GUTTERBALL interleave**, not the Supermutant's AI (the analyst's answer, todo/132-mutants answers-374 §1, §2.5): e23's level script pushes GOAL_ATTACK_SM_GUTTERBALL (115) over the running 116 and the goal machine
+  restarts 116 from under it when it pops. The demo's pound cycle is take03's and take14's (3.0 s); the scripted goals (e23's ai-triggers: FUN_00203830, the plate-detectors filtered on the Supermutant's type, the Roller and its `gutter_ball` overlay) are a level-trigger ticket of their own. What
+  fired the pushes every ~2 s in take04 isn't settled (the plates' boxes are 8.8 m and more from where it stood).
+* **The pound hurting its own Supermutant** (the analyst's side note, checked): the game's Supermutant takes 50 x its POWERBLADE factor 0.059 x the enemy step a second in its own blast, about 4 HP a pound (take04: 0.8 a 0.2 s row for the second); the demo's `SkillKind::spares_owner`
+  spares the owner, **the campaign type's NPC too** (play_effect_skills.rs passes `spare` for every owner). Letting an NPC take its own pound is a two-line change (the demo class's sparing, the product owner's call for its 95 HP, stays for the squad), not made here:
+  [the pound's page](ground-pound.md), "What's not built".
+* **The back-off after a pound is the level's geometry on a floor with no links**: on the test floor the redraw always drops the event (no links), where the game's 3 of about 12 cycles found a walk (see the demo bullet above). Not modelled: the toggle's pending-request refusal (char+0x748 bit 3) and the
+  frame order that gives the pound's last frame or the crouch as the refusing MOTION (both refuse: the redraw strikes 116 on that pass).
+* **Take04's Supermutant body glows green from the toggle to the burst** (the tester's observation); the demo has no such glow, the effect being the spawner's at 0.97 s. What makes the body glow (a material or light the skill or the clip drives) isn't looked into.
 * The campaign's **Kingman** (his holder with the briefcase, its drop at death: FUN_0013da10, `todo/drafts/done/npc-skill-kingman.md`) and the **Confed allies' Orbital Beam** (nothing posts goal 127): a skill that is
   stepped now but that no goal toggles.
-* A character knocked down mid-skill: the pound's off is asked for (the demo's choice, play_ground_pound.rs); what the game does isn't traced.
+* **What the game does with a pose cut short** (a knock-down or a hit reaction mid-clip): not traced. The demo's switch off at the cut and the Molotov's restart are guesses ([above](#a-pose-cut-short)); the game's Molotov Mutant draws NOOP for every damage event,
+  so only an outside shove (an Energy bolt's knock, a blast) could cut its lunge, and the Supermutant's pound only a heavy hit that draws its stun or knock-down (over 334.5 damage in 2.7 s, 40% of the draws), or the same shove; nothing in the footage shows either.
+  The reaction route is seen in the demo too, [Verified](#verified-374) ("A pose cut short": a heavy hit stuns a pounding Supermutant).

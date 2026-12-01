@@ -32,7 +32,8 @@ demo's value: the class has no heal and the data no rate), exposed until V again
 And for every character nobody controls, the NPC skills (#374, `src/bin/play_special_goals.rs`:
 [below](npc-skills.md)): their skills are stepped, a toggle clip's events reach the skill through the character's
 event handler, and the Molotov Mutant's GOAL_ATTACK_MOLOTOV and the Supermutant's GOAL_ATTACK_SM_GROUNDSHAKE send the
-toggle: the level's and the test map's mutants run at the squad and burst, and the Supermutant pounds a target within 3 m.
+toggle: the level's and the test map's mutants run at the squad and burst, and the Supermutant pounds a target within 3 m;
+a knock-down that cuts such a pose short switches the skill off, and the Molotov Mutant's goal starts again.
 
 Everything here comes from default.xbe (the functions are in [code-map.md](../code-map/skills-and-stamina.md), "Skills
 and stamina", "HUD", "AI" and, for Brutus's view, "Effects / ALE") and the data, checked against the 32 takes in
@@ -59,5 +60,5 @@ and stamina", "HUD", "AI" and, for Brutus's view, "Effects / ALE") and the data,
 * [McTavish's Tracking (#207)](mctavishs-tracking.md)
 * [The Molotov Mutant's Self-Destruct (#211)](molotov-mutant.md)
 * [The Mutants' Corpse Eater (#210)](corpse-eater.md)
-* [NPC skills: the command path, the boss event path and the AI's goals (#374)](npc-skills.md)
+* [NPC skills: the command path, the boss event path, the AI's goals and a pose cut short (#374)](npc-skills.md)
 * [How it was checked (and, per skill, what each take showed)](how-it-was-checked.md)
