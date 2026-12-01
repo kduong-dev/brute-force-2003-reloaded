@@ -11,7 +11,8 @@
 //! FUN_00174b30), so two OPERATEs in one frame (the opening's two FIRST_UPDATEs, play_triggers.rs)
 //! start it once. The start holds every character the script names (FUN_00174e10). Each update
 //! advances its clock by the frame's milliseconds (FUN_00174270) and runs the events that are due,
-//! in order; the running path animations follow (the list at +0x98); at `duration` it stops
+//! in order; the running paths and attachments follow (the engine's running events, by type:
+//! FUN_0024ec10 over engine+0x88..+0x8c); at `duration` it stops
 //! (FUN_00174bd0), releasing the characters it held (FUN_00174e70). An event whose signal asks
 //! something of the world (a 103 to a spawn- or warp-trigger) has it done before the next event
 //! (`step`'s passes), as the game's signals act at once.
@@ -54,8 +55,9 @@
 //! place plus the offset in world axes, turned as the parent or looking at its origin: e40's
 //! spawn-triggers under the dropship, m01_a's camera before Tex's face, m09_b's behind its marine
 //! (`attach_begin`, `attach_update`). Both find their entities each frame (`bind`: a camera-object,
-//! a character, a level object, a trigger), run in the order they began, and leave everything
-//! where it is at their end or the script's stop. A level object they move is drawn there
+//! a character, a level object, a trigger), run the paths before the attachments (the engine's
+//! running events by type, FUN_00250840 / FUN_0024ec10), and leave everything where it is at their
+//! end or the script's stop. A level object they move is drawn there
 //! (`place_objects`) and heard there (a sound-trigger on it: `Triggers::object_moved`); a trigger
 //! makes its copies there (`Triggers::set_transform`).
 //!
@@ -113,19 +115,19 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Cutscenes>()
         .add_systems(OnEnter(AppState::Playing), start.after(setup))
         .add_systems(OnExit(AppState::Playing), finish)
-        .add_systems(Update, (view.after(update_hud), place_objects.after(super::triggers::run),
-                              ride_characters.after(update_player).before(view)).run_if(in_state(AppState::Playing)));
+        .add_systems(Update, (view.after(update_hud), ride_characters.after(update_player).before(view), place_objects.after(ride_characters))
+            .run_if(in_state(AppState::Playing)));
 }
 
 /// The attachments whose parent is a character, updated once more after the characters have
-/// stepped this frame (play.rs `update_player`), so what rides one is where it is now: the
+/// stepped this frame (play.rs `update_player`), so what rides one is where it is now, as in the
+/// game: its world update ticks the objects (FUN_000d9840 at 0xd9d0b) before the script manager
+/// (FUN_00174270 at 0xd9d18), and the triggers after (FUN_000d99d0 at 0xd9d20). The demo's
 /// triggers' frame, where the scripts run (`step`), comes before the characters' step, and a camera
 /// on a running character was put a frame behind him (m09_b's camera_startup_02 on its marine at
 /// 5.5 m/s: 0.37 m at the capture's 15 frames a second, the marine 12% smaller in the shot than
 /// take03's). The update (0x276a40) is the same function of where the two stand, so a second one in
-/// a frame only brings the child up to date; its end is the first's to find. The game's order of
-/// its script engine and its characters' update isn't traced: take03 has the marine no farther
-/// than this (the inference).
+/// a frame only brings the child up to date; its end is the first's to find.
 fn ride_characters(mut cs: ResMut<Cutscenes>, mut tr: ResMut<Triggers>, player: Res<Player>, squad: Res<Squad>) {
     let cs = &mut *cs;
     for k in 0..cs.players.len() {
@@ -148,8 +150,9 @@ fn ride_characters(mut cs: ResMut<Cutscenes>, mut tr: ResMut<Triggers>, player: 
 
 /// The level objects a script has moved (a path, an attachment: #392) drawn where they are now:
 /// their models' roots (`level_scene::Placed`, by name) put at `Cutscenes::objects`' transforms,
-/// after the triggers' frame (play_triggers.rs `run`, whose `script::step` moved them). Their
-/// collision (`arena`) stays where the level places them: the demo's world collision is fixed.
+/// after the triggers' frame (play_triggers.rs `run`, whose `script::step` moved them) and the
+/// attachments on characters (`ride_characters`). Their collision (`arena`) stays where the level
+/// places them: the demo's world collision is fixed.
 fn place_objects(cs: Res<Cutscenes>, mut placed: Query<(&Placed, &mut Transform)>) {
     if cs.moved.is_empty() {
         return;
@@ -394,8 +397,8 @@ fn test_cams() -> Vec<TestCam> {
 
 /// A script's player (the 0x130-byte object FUN_00174620 makes): the script, whether it's
 /// playing, a start asked (+0xa4), paused (+0x7c), its clock (ms, +0x88), the next event, its
-/// engine's events under way (the path animations, +0x98, and the attachments) and the
-/// characters it holds (its list at +0xc4).
+/// engine's events under way (the paths and the attachments: the engine's running vector,
+/// engine+0x88..+0x8c, FUN_0024ec10) and the characters it holds (its list at +0xc4).
 struct Playing {
     script: u32,
     playing: bool,
@@ -551,8 +554,11 @@ fn start(mut commands: Commands, game: Res<GameData>, map: Res<MapLevel>, curren
         cs.objects = level.objects.iter().filter(|o| o.name != 0 && o.tag != h("character-object") && !templates.contains(&o.name))
             .map(|o| (o.name, o.transform)).collect();
     }
-    if cs.log {
+    // (the names the logs print: BF_SCRIPT_TRACK's too)
+    if cs.log || cs.track > 0.0 {
         cs.names = game.0.script_names.clone();
+    }
+    if cs.log {
         let mut names: Vec<&str> = cs.scripts.values().map(|s| s.name.as_str()).collect();
         names.sort();
         println!("cutscenes: {} scripts ({}), {} cameras, {} paths{}", names.len(), names.join(", "), cs.cameras.len(), cs.paths.len(),
@@ -835,11 +841,15 @@ fn update(cs: &mut Cutscenes, k: usize, tr: &mut Triggers, player: &mut Player, 
         }
     }
     // the engine's events under way (each one's update, the path's 0x275290 and the attachment's
-    // 0x276a40, until its end): the paths first, then the attachments, each in the order they
-    // began. That the paths go first is read from the takes, not the code (the engine's loop
-    // isn't traced): take05/06's spawn-triggers ride at the dropship's own place less (11.4-11.5,
-    // -25.0, -1.2) all the way, where a tick behind it (7 m/s) they'd be 11.7 in x, so the
-    // attachments read the ship after its path has moved it that tick
+    // 0x276a40, until its end): the paths first, then the attachments, as the game's engine runs
+    // them. Its advance (0x24ddc0, vtable 0x393ae0 +0x68) begins the due events (FUN_0024e860), which
+    // keep its running events (engine+0x88..+0x8c) std::sorted by their type (FUN_00250840, the
+    // comparator at 0x250ecf-0x250ed7: USER_EVENT 1, START_PATH_ANIMATION 6, ATTACH_ENTITY 8), and
+    // FUN_0024ec10 updates them in that order. So the attachments read the ship after its path has
+    // moved it that tick: take05/06's spawn-triggers ride at the dropship's own place less
+    // (11.4-11.5, -25.0, -1.2) all the way, where a tick behind it (7 m/s) they'd be 11.7 in x. Within
+    // a type the sort isn't stable; here they keep the order they began (no event of the data
+    // depends on another of its type)
     let mut running = std::mem::take(&mut cs.players[k].running);
     let mut ended = vec![false; running.len()];
     for attachments in [false, true] {
@@ -1315,9 +1325,12 @@ fn follow(cs: &mut Cutscenes, tr: &mut Triggers, player: &Player, squad: &Squad,
     done
 }
 
-/// What `e` is bound to now (see `Bound`), None when it's nothing in the world: a COMPOUND whose
-/// spawn hasn't come or that the level doesn't have (m09_b's Bugs_1), a trigger without a
-/// transform, a LIGHT (the demo's lamps don't move: the vehicles' point lights, logged).
+/// What `e` is bound to now (see `Bound`), None when it's nothing the demo can move: a COMPOUND
+/// whose spawn hasn't come or that is an effect object (the game binds those too, FUN_000deac0's
+/// case 0x11 -> FUN_00172840: m09_b's bug swarms Bugs_0 and Bugs_1, spawn-triggers' copies of the
+/// effect object h_027f38be, which the demo plays once at their triggers and can't move; the
+/// vehicles a spawn-trigger makes, whose game-object copies `spawn_copy` doesn't make), a trigger
+/// without a transform, a LIGHT (the demo's lamps don't move: the vehicles' point lights, logged).
 fn bind(cs: &Cutscenes, tr: &Triggers, player: &Player, squad: &Squad, e: EntityRef) -> Option<Bound> {
     match e.kind {
         EntityKind::Camera => cs.cameras.contains_key(&e.name).then_some(Bound::Camera(e.name)),
@@ -1344,13 +1357,14 @@ fn unit_ref<'a>(player: &'a Player, squad: &'a Squad, name: u32) -> Option<&'a P
 /// Where what `b` is bound to stands now: its transform (the entity object's position and 3x3,
 /// vtable +0x14 / +0x18, 0x276ac7 / 0x276af9). A character's is its scene node, the root node at
 /// its hips (the feet's x and z, the feet's height + the root-height of the clip last started:
-/// `missile::root_point`, the place a 113's look point takes a character's from too, vtable
-/// +0x40), turned by its facing (the model looks down -Z at yaw 0). Not its feet: take03's shot
-/// from camera_startup_02, which looks at its marine's origin, is centred on his hips, and the
+/// `missile::root_point`), turned by its facing (the model looks down -Z at yaw 0). A COMPOUND's
+/// entity object is its controller's sub-object at +0x70 (vtable 0x39a67c, made by FUN_000deac0's
+/// case 3 -> FUN_00171740), whose getters 0x171b20 (position) and 0x171b70 (3x3) go through
+/// FUN_000120f0 to the character's vtable +0xec and that object's +0x40, 0x10fda0: `[char+0x6c] +
+/// 0x14`, the node's transform at the hips (its setters 0x171ac0 / 0x171af0). take03's shot from
+/// camera_startup_02, which looks at its marine's origin, is centred on his hips, and the
 /// scripts' own copies of the characters stand there (m01_a's tex_1 at y 130.79, 1.10 m over the
-/// demo's floor under its spawn-trigger, whose shot from FOV_camera_0 the demo then frames as
-/// take02 does), as the editor saved the same node. An inference from the takes: which object
-/// the engine's entity map holds for a character isn't traced (todo/232 answers §1.5).
+/// demo's floor under its spawn-trigger), as the editor saved the same node.
 fn transform_of(cs: &Cutscenes, tr: &Triggers, player: &Player, squad: &Squad, b: Bound) -> Option<Mat4> {
     match b {
         Bound::Camera(n) => cs.cameras.get(&n).map(|c| c.0),
@@ -1426,7 +1440,10 @@ fn look_frame(d: Vec3, front: i64, up: i64) -> Option<Quat> {
 /// (FUN_00061eb0, FUN_002338c0 at 0x2769e2-0x276a22), its `offset` not read: e40's spawn-triggers
 /// keep where they stand under the dropship's placement, m01_a's FOV_camera_0 its place in front of
 /// Tex's face. Without it nothing is kept. Then its first update, in the frame it begins (as a
-/// path's, `follow`), and it joins the player's running events.
+/// path's, `follow`), and it joins the player's running events. One whose child isn't bound isn't
+/// begun at all: the engine begins no event whose first entity has no object (FUN_0024e860 at
+/// 0x24e8c2-0x24e8e4), so it never runs, even if the child comes later (m09_b's Bugs_1, a spawn's
+/// copy of the bug swarm, an effect object the demo doesn't bind).
 #[allow(clippy::too_many_arguments)]
 fn attach_begin(cs: &mut Cutscenes, k: usize, s: &Script, ev: &gscr::Event, a: &Attach, tr: &mut Triggers, player: &mut Player, squad: &mut Squad,
                 say: &dyn Fn(&Cutscenes, String)) {
@@ -1450,8 +1467,8 @@ fn attach_begin(cs: &mut Cutscenes, k: usize, s: &Script, ev: &gscr::Event, a: &
         .iter().filter(|(_, f)| a.flags & f != 0).map(|(w, _)| *w).collect::<Vec<_>>().join(" + ");
     let until = end.map_or("to the script's stop".to_string(), |e| format!("to {:.3} s", e as f64 / 1000.0));
     let what = match (cb, pb) {
-        (None, _) if child.kind == EntityKind::Light => "the child is a point light: the demo's lamps don't move (not done)".to_string(),
-        (None, _) => "the child isn't in the world (its entity isn't bound): nothing moves".to_string(),
+        (None, _) if child.kind == EntityKind::Light => "the child is a point light: the demo's lamps don't move (not done); not begun".to_string(),
+        (None, _) => "the child isn't bound (not in the world, or an effect object the demo doesn't bind): not begun".to_string(),
         (_, None) => format!("the parent {parent_name} isn't in the world (its entity isn't bound): nothing moves until it is"),
         (Some(Bound::Unit(_)), _) => "the child is a character: not moved (none of the game's scripts attaches one)".to_string(),
         (Some(_), Some(_)) if a.flags & flags::PARENT_CHILD != 0 => match rel {
@@ -1467,6 +1484,9 @@ fn attach_begin(cs: &mut Cutscenes, k: usize, s: &Script, ev: &gscr::Event, a: &
                                       if a.flags & flags::ENTITY_RELATIVE != 0 { " in the parent's frame" } else { " in world axes" }),
     };
     say(cs, format!("ATTACH_ENTITY to {parent_name} ({how}) {until}: {what}"));
+    if cb.is_none() {
+        return;
+    }
     let mut run = AttachRun { child, parent, end, rel, attach: a.clone(), told: matches!(cb, Some(Bound::Unit(_))) };
     // its first update now (the event's update runs in the frame it begins)
     let now = cs.players[k].ms;
@@ -1481,11 +1501,14 @@ fn attach_begin(cs: &mut Cutscenes, k: usize, s: &Script, ev: &gscr::Event, a: &
 /// with POSITION, its turn with ORIENTATION. Without it, with POSITION its position is its
 /// parent's plus `offset` in world axes (turned by the parent's 3x3 with ENTITY_RELATIVE,
 /// 0x276c51); then with ORIENTATION its turn is the parent's (0x276cc6), else with LOOK_AT its
-/// `front` axis looks along -`offset`, from where the offset puts it to its parent's origin
-/// (0x276d67-0x276de6, FUN_0028b000; nothing when the offset is 0, the comparison with 0.0 at
-/// 0x3a4f88): m09_b's camera_startup_02 rides 2.7 m behind its marine looking at his feet. True once
-/// the clock reaches its end (0x276dff): the event is dropped and the child stays where it was
-/// last put.
+/// `front` axis looks along `parent.pos - (child.pos + offset)`: the child's own position, read
+/// back through its getter after the POSITION above (EDI reloaded with the child's node at
+/// 0x276c74 / 0x276cbb, its getter at 0x276d38, the difference 0x276d3b-0x276d93), then
+/// FUN_0028b000; nothing when that is exactly 0 (the comparison with 0.0 at 0x3a4f88). With
+/// POSITION that is -2 x `offset`, so m09_b's camera_startup_02 rides 2.7 m behind its marine
+/// looking at his hips; without it the child turns toward its parent from where it stands, as
+/// e16_failure's Final_cam, on its own path, turns after the chopper. True once the clock
+/// reaches its end (0x276dff): the event is dropped and the child stays where it was last put.
 fn attach_update(cs: &mut Cutscenes, tr: &mut Triggers, player: &Player, squad: &Squad, r: &mut AttachRun, now: i64) -> bool {
     let done = r.end.is_some_and(|e| now >= e);
     let (Some(c), Some(p)) = (bind(cs, tr, player, squad, r.child), bind(cs, tr, player, squad, r.parent)) else { return done };
@@ -1502,7 +1525,9 @@ fn attach_update(cs: &mut Cutscenes, tr: &mut Triggers, player: &Player, squad: 
         let rot = if a.flags & flags::ORIENTATION != 0 {
             Some(parent_turn)
         } else if a.flags & flags::LOOK_AT != 0 {
-            look_frame(-offset, a.front, a.up)
+            // (the child's position as its getter gives it now: the one just put with POSITION)
+            let child_at = pos.or_else(|| transform_of(cs, tr, player, squad, c).map(|m| m.w_axis.truncate()));
+            child_at.and_then(|at| look_frame(parent_at - (at + offset), a.front, a.up))
         } else {
             None
         };
@@ -2048,6 +2073,55 @@ mod attach_tests {
         marine.position += Vec3::new(5.0, 0.0, -1.0);
         assert!(!tick(&mut cs, &mut tr, &marine, &squad, 7000));
         assert_eq!(cs.cameras[&h("camera_startup_02")].0, last, "left where it was");
+    }
+
+    /// e16_failure's Final_cam on its chopper (LOOK_AT alone, offset 0, 8 s): the camera isn't moved
+    /// (no POSITION) and turns toward the chopper from where it stands, `parent.pos - (child.pos +
+    /// offset)` (its own position read back, 0x276d38), so it pans after the chopper as it flies
+    /// off; with no direction (the chopper at the camera's own place) it keeps its turn; it ends at
+    /// 0.1 + 8 s.
+    #[test]
+    fn look_at_alone_turns_the_child_toward_its_parent_from_where_it_stands() {
+        let (mut cs, s) = level(&[("Final_cam", "CAMERA", "NULL"), ("fv_chopper_nondestory_0", "COMPOUND", "NULL")], "Final_cam", "fv_chopper_nondestory_0",
+                                "duration = 8.000000, offset = {0.000000,0.000000,0.000000}, up = Y_AXIS, front = NEG_Z_AXIS, target_type = ROOT, \
+                                 flags = LOOK_AT");
+        let cam_at = Vec3::new(10.0, 5.0, 0.0);
+        cs.cameras.insert(h("Final_cam"), (Mat4::from_translation(cam_at), 90.0));
+        let chopper = Vec3::new(30.0, 15.0, -20.0);
+        cs.objects.insert(h("fv_chopper_nondestory_0"), Mat4::from_translation(chopper));
+        let (mut tr, mut player, mut squad) = (Triggers::default(), Player::new(0), Squad::default());
+        begin(&mut cs, &s, &mut tr, &mut player, &mut squad);
+        let look = |cs: &Cutscenes| {
+            let m = cs.cameras[&h("Final_cam")].0;
+            (m.w_axis.truncate(), -m.z_axis.truncate())
+        };
+        let (at, ahead) = look(&cs);
+        assert!((at - cam_at).length() < 1e-5, "not moved");
+        assert!(ahead.dot((chopper - cam_at).normalize()) > 0.9999, "turned at the chopper");
+        // the chopper flies off: the camera pans after it from where it stands
+        let away = Vec3::new(-40.0, 25.0, -60.0);
+        cs.objects.insert(h("fv_chopper_nondestory_0"), Mat4::from_translation(away));
+        assert!(!tick(&mut cs, &mut tr, &player, &squad, 2000));
+        let (at, ahead) = look(&cs);
+        assert!((at - cam_at).length() < 1e-5 && ahead.dot((away - cam_at).normalize()) > 0.9999);
+        // no direction: its turn kept
+        cs.objects.insert(h("fv_chopper_nondestory_0"), Mat4::from_translation(cam_at));
+        assert!(!tick(&mut cs, &mut tr, &player, &squad, 3000));
+        assert!(look(&cs).1.dot((away - cam_at).normalize()) > 0.9999);
+        assert!(tick(&mut cs, &mut tr, &player, &squad, 8100), "its end");
+    }
+
+    /// An attachment whose child isn't bound isn't begun (FUN_0024e860 begins no event whose first
+    /// entity has no object, 0x24e8c2-0x24e8e4): m09_b's Bugs_1 on camera_startup_03.
+    #[test]
+    fn an_attachment_whose_child_isnt_bound_isnt_begun() {
+        let (mut cs, s) = level(&[("Bugs_1", "COMPOUND", "NULL"), ("camera_startup_03", "CAMERA", "NULL")], "Bugs_1", "camera_startup_03",
+                                "duration = 10000.000000, offset = {0.000000,0.000000,0.000000}, up = Y_AXIS, front = NEG_Z_AXIS, target_type = ROOT, \
+                                 flags = POSITION + ORIENTATION + PARENT_CHILD");
+        cs.cameras.insert(h("camera_startup_03"), (Mat4::IDENTITY, 90.0));
+        let (mut tr, mut player, mut squad) = (Triggers::default(), Player::new(0), Squad::default());
+        begin(&mut cs, &s, &mut tr, &mut player, &mut squad);
+        assert!(cs.players[0].running.is_empty());
     }
 
     /// m01_a's FOV_camera_0 on Tex (PARENT_CHILD at 8.105 s, 10000 s): the level's camera-object (80.36,

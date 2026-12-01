@@ -100,9 +100,10 @@ impl Lua {
 
 /// The value of a global the game registers for its scripts (FUN_0026b7d0), None for one it
 /// doesn't: the entity types (names 0x3bb1dc, values 0x3bb214), the event types (names 0x3bb24c,
-/// values 0x3bb288), the axes (0x3bb2c4, by place) and the path and attachment flags (pushed one
+/// values 0x3bb288), the axes (0x3bb2c4, by place), the path and attachment flags (pushed one
 /// by one: USE_SCRIPT_DURATION 1, POSITION 2, PATH_POSITION 2, ORIENTATION 4, LOOK_AT 8,
-/// ENTITY_RELATIVE 32, PARENT_CHILD 64).
+/// ENTITY_RELATIVE 32, PARENT_CHILD 64) and an attachment's `target_type` ROOT 0 (the string at
+/// 0x405cdc, 0x26c1d2-0x26c221).
 pub fn constant(name: &str) -> Option<f64> {
     let v = match name {
         "UNKNOWN_ENTITY" => 0, "COMPOUND" => 1, "DEFORMABLE" => 2, "CAMERA" => 3, "MONITOR" => 4, "LIGHT" => 5, "SOUND" => 6,
@@ -113,7 +114,7 @@ pub fn constant(name: &str) -> Option<f64> {
         "START_PSYS_PROP_ANIM" => 14,
         "X_AXIS" => 0, "Y_AXIS" => 1, "Z_AXIS" => 2, "NEG_X_AXIS" => 3, "NEG_Y_AXIS" => 4, "NEG_Z_AXIS" => 5,
         "USE_SCRIPT_DURATION" => 1, "POSITION" => 2, "PATH_POSITION" => 2, "ORIENTATION" => 4, "LOOK_AT" => 8,
-        "ENTITY_RELATIVE" => 32, "PARENT_CHILD" => 64,
+        "ENTITY_RELATIVE" => 32, "PARENT_CHILD" => 64, "ROOT" => 0,
         _ => return None,
     };
     Some(v as f64)
@@ -403,19 +404,22 @@ pub mod flags {
 /// ship or a character, point lights and effect objects on vehicles.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Attach {
-    /// `duration` (s; the record's +0x38 in ms): the event ends at its start plus this (+0x1c,
-    /// 0x2768e7), and nothing is put back then. 10000 on 40 of the 47, "to the script's stop"
+    /// `duration` (s; the record's +0x38 in ms: FUN_0026cb40 multiplies it by the double 1000.0 at
+    /// 0x3a53e0, 0x26cd8a-0x26cd9a): the event ends at its start plus this (+0x1c, 0x2768e7), and
+    /// nothing is put back then. 10000 on 40 of the 47, "to the script's stop"
     pub duration: f32,
     /// `offset` (+0x48..+0x50): the child's place from its parent's, in world axes (turned by the
     /// parent only with ENTITY_RELATIVE); not read with PARENT_CHILD
     pub offset: Vec3,
-    /// `up` / `front` (+0x58 / +0x5c, axes: X_AXIS 0 .. NEG_Z_AXIS 5): the frame LOOK_AT builds
-    /// (FUN_0028b000); Y_AXIS and NEG_Z_AXIS on all 47
+    /// `up` / `front` (+0x58 / +0x5c, axes: X_AXIS 0 .. NEG_Z_AXIS 5; read, as `flags`, by the
+    /// optional-int reader FUN_0026b730): the frame LOOK_AT builds (FUN_0028b000); Y_AXIS and
+    /// NEG_Z_AXIS on all 47
     pub up: i64,
     pub front: i64,
-    /// `target_type` (+0x54, FUN_0026b730): 0 for ROOT, the parent's own transform. The scripts'
-    /// `ROOT` isn't a global FUN_0026b7d0 registers, so it reads as 0; another value with a
-    /// `target_part` takes a part of the parent's model (0x276b30), which no script does
+    /// `target_type` (+0x54, read inline at 0x26d44a-0x26d44f): 0 for ROOT (a global the game
+    /// registers with the value 0.0, the string at 0x405cdc, 0x26c1d2-0x26c221), the parent's own
+    /// transform; another value with a `target_part` takes a part of the parent's model
+    /// (0x276b30), which no script does
     pub target_type: i64,
     /// `target_part` (+0x60: the part's name), None on all 47
     pub target_part: Option<String>,
@@ -765,7 +769,7 @@ events =
     }
 
     /// ATTACH_ENTITY's record (FUN_002767e0): e40's spawn-trigger on its dropship and m09_b's camera
-    /// on its marine, as the files write them. `ROOT` isn't a registered global: 0.
+    /// on its marine, as the files write them (`ROOT` is the global 0).
     #[test]
     fn reads_an_attach() {
         let src = r#"duration = 55.715;

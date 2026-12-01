@@ -10,9 +10,7 @@ comments and in [code-map.md](code-map.md), "Cutscenes"). Three things are fitte
 HUD's fade-out is blended with (`BLEND_POWER`, below), the blend of the screen fade's colour
 (`GREY`, `GREY_COLOUR`: [mission.md](mission.md), and "The screen fade" below), and the speed and
 range of a character's head turning to a 113's target (`HEAD_DAMPING`, `HEAD_YAW_LIMIT`: "Clips,
-looks and the end of a script" below). Two more are read from the takes, not the code: the place an
-attachment takes for a character (its root node) and the order of the paths and the attachments in a
-frame ("Attachments and objects on paths" below).
+looks and the end of a script" below).
 
 ## The scripts (`bf/gscr.rs`)
 
@@ -72,9 +70,10 @@ frame ("Attachments and objects on paths" below).
 * **The start** holds every character the script binds (FUN_00174e10 -> FUN_00174cd0: char+0x834
   bit 0, its AI and its player's controls off, FUN_00129530). Each update moves the player's
   clock on by the frame's whole milliseconds (the manager's FUN_00174270 carries the fraction
-  over). It runs the events now due, in order (the file's order for equal times), then the path
-  animations under way (the list at +0x98). At `duration` it stops (FUN_00174bd0) and releases
-  the characters it held (FUN_00174e70).
+  over). It runs the events now due, in order (the file's order for equal times), then the paths
+  and attachments under way (the engine's running events, by type: 0x24ddc0, FUN_0024ec10; #392's
+  "Attachments and objects on paths"). At `duration` it stops (FUN_00174bd0) and releases the
+  characters it held (FUN_00174e70).
 * **In the demo's frame** (play_triggers.rs `run`): the triggers' updates, what they asked of
   the world (spawns, warps, doors), then the cutscenes (`script::step`). An event whose signal
   asks something of the world (a 103 to a spawn- or warp-trigger) ends the pass. `run` does
@@ -490,9 +489,12 @@ event's (0x275290), the analyst's answers (`todo/232-campaign-cutscenes/answers.
 checked against take02 (m01_a), take03 (m09_b) and take05 / take06 (e40) of the same folder.
 
 * **The record** (`gscr::Attach`; FUN_0026cb40 case 8 -> FUN_002767e0): the event's first entity is
-  the child, its second the parent; `duration` (s), `offset`, `up` / `front` (LOOK_AT's axes),
-  `target_type` (0: the scripts' `ROOT` isn't a global the game registers, so Lua reads nil, 0; a part
-  of the parent's model with another value and a `target_part`, which no script has) and `flags`:
+  the child, its second the parent; `duration` (s: FUN_0026cb40 multiplies it by the double 1000.0
+  at 0x3a53e0 into ms, 0x26cd8a-0x26cd9a), `offset`, `up` / `front` (LOOK_AT's axes; they, `flags`
+  and `event_flags` through the optional-int reader FUN_0026b730), `target_type` (read inline,
+  0x26d44a-0x26d44f: `ROOT` is a global the game registers with 0, the string at 0x405cdc,
+  0x26c1d2-0x26c221; a part of the parent's model with another value and a `target_part`, which no
+  script has) and `flags`:
   POSITION 2, ORIENTATION 4, LOOK_AT 8, ENTITY_RELATIVE 32 (no script), PARENT_CHILD 64; with no
   `duration` key USE_SCRIPT_DURATION, as every record's. 40 of the 47 run 10000 s, "to the script's
   stop" (m01_a's FOV_camera_0 among them: the spec's and the answers' "10 s" read 10000 as ms; the
@@ -500,9 +502,10 @@ checked against take02 (m01_a), take03 (m09_b) and take05 / take06 (e40) of the 
 * **The begin** (0x2768d0): its end is its start plus `duration` (none with USE_SCRIPT_DURATION);
   with **PARENT_CHILD** the child's transform in its parent's frame from where both stand now,
   `Trel = inv(T_parent) x T_child` (FUN_00061eb0, FUN_002338c0), and **the `offset` is not read**:
-  the script's offsets are the editor's note of the same thing, a little off. Either entity not in
-  the world then: nothing is kept, and the update moves nothing. Its first update runs in the frame
-  it begins, as a path's does.
+  the script's offsets are the editor's note of the same thing, a little off. The parent not in the
+  world then: nothing is kept, and the update moves nothing. A child that isn't bound: the event
+  isn't begun at all (FUN_0024e860 begins no event whose first entity has no object,
+  0x24e8c2-0x24e8e4). Its first update runs in the frame it begins, as a path's does.
 * **The update** (0x276a40, every frame): both entities found again (FUN_0024ff60: one missing,
   nothing this frame), then
   * PARENT_CHILD: the child at `T_parent x Trel`, its position with POSITION, its turn with
@@ -512,32 +515,48 @@ checked against take02 (m01_a), take03 (m09_b) and take05 / take06 (e40) of the 
     (the keys' -5 degrees) + (11.52, -25.00, -0.21);
   * otherwise: with POSITION the child at its parent's place + `offset` in **world axes** (turned by
     the parent's 3x3 only with ENTITY_RELATIVE); then with ORIENTATION the parent's turn, else with
-    **LOOK_AT** its `front` axis along -`offset` (from where the offset puts it to the parent's
-    origin: FUN_0028b000, `look_frame`, a camera looking along it with Y up; nothing when the offset is
-    exactly 0, the `!= 0.0` at 0x3a4f88, so e16_failure's Final_cam, offset 0, turns nothing);
+    **LOOK_AT** its `front` axis along `parent.pos - (child.pos + offset)`, the child's own position
+    as its getter gives it after the POSITION above (EDI reloaded with the child's node at 0x276c74 /
+    0x276cbb, its getter at 0x276d38, the difference 0x276d3b-0x276d93; FUN_0028b000, `look_frame`, a
+    camera looking along it with Y up; nothing when that is exactly 0, the `!= 0.0` at 0x3a4f88).
+    With POSITION that is -2 x `offset`, the parent's origin seen from the offset (m09_b's camera);
+    without it the child turns toward its parent from where it stands: e16_failure's Final_cam
+    (offset 0, LOOK_AT alone, 8 s) rides its own path9 and turns after fv_chopper_nondestory_0 as
+    E16_Chopper_out flies it off along path6;
   * at its end it's dropped and **nothing is put back**: the child stays where it was last put. The
     script's stop drops every attachment and path the same way.
 * **What an entity is** (`bind`, as FUN_00175090 binds them): a CAMERA the level's camera-object;
   a COMPOUND a character in the world, else the level's object of that name (not a character's
   placement, nor a spawn template, out of the world); a MARKER `trig` the level's trigger, if it has
-  a transform. A LIGHT isn't bound (the demo's lamps don't move: logged), nor an effect object
-  (M09_B_Ship_Takeoff's and m09_c's `Shrike_Spaceship_engines_*`, `farcast_in_*`: logged as not in
-  the world). **A character's place is its scene node**, the root node at its hips (the feet + the
-  root-height of the clip last started, `missile::root_point`, the place a 113's look point takes too),
-  turned by its facing: an inference from the takes, the entity map's object for a character isn't
-  traced. take03's shot from camera_startup_02, which looks at its marine's origin, is centred on his
-  hips (on his feet, the demo's first try had only his legs in the top of the frame), and the
-  scripts' own copies of characters stand there (m01_a's tex_1 at y 130.79, 1.10 m over the floor
-  under its spawn-trigger, where the demo stands him).
-* **The order.** Each frame the paths under way are updated first, then the attachments, each in
-  the order they began: take05 / take06's spawn-triggers ride at the ship's own place less (11.4-11.5,
-  -25.0, -1.2) all along, where a frame behind it (7 m/s) they'd be at 11.7 in x, so an attachment
-  reads its parent after its path has moved it (read from the takes; the engine's loop isn't
-  traced). The attachments on a character are updated once more after the characters' own step
-  (`ride_characters`): the triggers' frame, where the scripts run, comes first in the demo, and a
-  camera on a running character would be a frame behind him (m09_b's marine at 5.5 m/s: 0.37 m at
-  the capture's 15 a second, 12% smaller in the shot). The update is the same function of where the
-  two stand, so the second only brings the child up to date.
+  a transform. A LIGHT isn't bound (the demo's lamps don't move), nor an effect object, which the
+  game binds too (FUN_000deac0's case 0x11 -> FUN_00172840: M09_B_Ship_Takeoff's and m09_c's
+  `Shrike_Spaceship_engines_*`, `farcast_in_*`, m09_b's bug swarms): logged, the attachment not
+  begun. **A character's place is its scene node**, the root node at its hips (the feet + the
+  root-height of the clip last started, `missile::root_point`), turned by its facing. A COMPOUND's
+  entity object is its controller's sub-object at +0x70 (vtable 0x39a67c, made by FUN_000deac0's case 3
+  -> FUN_00171740), whose getters 0x171b20 (position) and 0x171b70 (3x3) go through FUN_000120f0 to the
+  character's vtable +0xec and that object's +0x40, 0x10fda0: `[char+0x6c] + 0x14`, the node at the
+  hips (the setters 0x171ac0 / 0x171af0). take03's shot from camera_startup_02, which looks at its
+  marine's origin, is centred on his hips (on his feet, the demo's first try had only his legs in the
+  top of the frame), and the scripts' own copies of characters stand there (m01_a's tex_1 at y 130.79,
+  1.10 m over the floor under its spawn-trigger, where the demo stands him).
+* **The order.** Each frame the paths under way are updated first, then the attachments, as the
+  game's engine runs them: its advance (0x24ddc0, vtable 0x393ae0 +0x68) begins the due events
+  (FUN_0024e860), which keep its running events (engine+0x88..+0x8c) std::sorted by their type
+  (FUN_00250840, the comparator at 0x250ecf-0x250ed7: USER_EVENT 1, START_PATH_ANIMATION 6,
+  ATTACH_ENTITY 8), and FUN_0024ec10 updates them in that order. So an attachment reads its parent
+  after its path has moved it that tick: take05 / take06's spawn-triggers ride at the ship's own
+  place less (11.4-11.5, -25.0, -1.2) all along, where a tick behind it (7 m/s) they'd be at 11.7 in
+  x. (Within a type the sort isn't stable; the demo keeps the order they began, and no event of the
+  data depends on another of its type.) The attachments on a character are updated once more after
+  the characters' own step (`ride_characters`), as the game's world update ticks its objects
+  (FUN_000d9840 at 0xd9d0b) before the script manager (FUN_00174270 at 0xd9d18; the triggers'
+  loop FUN_000d99d0 comes after, 0xd9d20): the demo's triggers' frame, where the scripts run, comes
+  before the characters' step, and a camera on a running character would be a frame behind him
+  (m09_b's marine at 5.5 m/s: 0.37 m at the capture's 15 a second, 12% smaller in the shot). The
+  update is the same function of where the two stand, so the second only brings the child up to
+  date. An attachment whose child isn't bound isn't begun at all (FUN_0024e860 begins no event whose
+  first entity has no object, 0x24e8c2-0x24e8e4), so it never runs.
 * **Objects on paths.** A path's target can be a camera, a level object or a trigger (`follow`, the
   path's own rules of "Cameras and paths"); a character is never one in the data. A level object a
   script moves is drawn where it is now (`place_objects`, the `Placed` model's root) and heard there:
@@ -545,8 +564,12 @@ checked against take02 (m01_a), take03 (m09_b) and take05 / take06 (e40) of the 
   `Triggers::object_moved`, play_sound_triggers.rs `object_place`). Its collision stays where the
   level places it (the demo's world collision is fixed). A trigger moved makes its next copy where it
   is now (FUN_00209620 reads its transform at the spawn: `Triggers::set_transform`), and a detector's
-  volume goes with it: m09_b's `m09_b_bug_path` takes `trigger_damage614` along `path_bugs` for 30 s
-  from the level's start (its `Bugs_0` isn't in the level).
+  volume goes with it. m09_b's `m09_b_bug_path` takes its bug swarm `Bugs_0` and `trigger_damage614`
+  along `path_bugs` for 30 s from the level's start. The swarm is a spawn-trigger's copy
+  (h_f63d4957's, named h_0621746f) of the effect object h_027f38be (type h_113fb55f), which the game
+  binds to the script's entity (FUN_000deac0's case 0x11 -> FUN_00172840) and the demo plays once at
+  its spawn-trigger and can't move; `trigger_damage614` is a damage trigger of the class h_1e966ec0,
+  which the demo doesn't run (main didn't either), so the plate circles the chamber unseen for 30 s.
 * **e40_shrike_dropship** (55.715 s): the eight spawn-triggers attached to `shrikedrop` at 0.1 s
   (PARENT_CHILD), the engine loop on (`trigger_sound_dropship_engines`, Type 1, on `shrikedrop`), and
   the ship along path2 over 55 s by a share of its length: from its placement (214.8, 67.1, -34.1) to
@@ -565,8 +588,8 @@ checked against take02 (m01_a), take03 (m09_b) and take05 / take06 (e40) of the 
 * **m09_b's camera_startup_02 -> m09_npc_confed_marine_3** (POSITION + LOOK_AT, 0.032 s, 6.5 s): the
   camera at the marine's origin + (-2.13, 0.58, 1.60), looking at it, so 2.7 m behind and to the left
   of him, 0.6 m over his hips, as he runs; it ends at 6.532 s and stays: from there the marine runs
-  away in the shot until the cut at 7.0 s. `Bugs_1 -> camera_startup_03` isn't run: the level has no
-  Bugs_1.
+  away in the shot until the cut at 7.0 s. `Bugs_1 -> camera_startup_03` isn't begun: Bugs_1 is the
+  other bug swarm, h_e0e6f23c's copy of the same effect object, which the demo doesn't bind.
 * **The log** (`BF_SCRIPT_LOG=1`): each attachment's begin (its flags, its end, what it keeps or that
   an entity isn't in the world) and end, a path's target kind, its end. **`BF_SCRIPT_TRACK=<s>`**:
   every s seconds of a script's clock, where each thing its paths and attachments move is (`track
@@ -968,8 +991,9 @@ frames were compared side by side.
   demo's frame for it `round((t + o) x 15) - 2` with o the script's start on the sim clock less one frame,
   -0.067 for a level's opening, 0.933 for `BF_SCRIPT=...,1`, as e40's first beam pins it). Unit tests:
   `cargo test` (the record read; e40's offsets kept and turned; m09_b's LOOK_AT in world axes and its end;
-  m01_a's camera kept before Tex as he walks and turns; FUN_0028b000's frame; a moved spawn-trigger's copy
-  made where it is).
+  e16_failure's LOOK_AT alone, turning the camera toward its chopper from where it stands; an attachment
+  whose child isn't bound not begun; m01_a's camera kept before Tex as he walks and turns; FUN_0028b000's
+  frame; a moved spawn-trigger's copy made where it is).
   * **e40's dropship** (the e40 recipe above): the ship's track against take06's (471 moving samples) and
     take05's (466), the takes' clocks' start fitted: x within 0.19 / 0.18 m RMS, every sample listed
     within 0.02-0.25 m; the spawn-triggers at the ship + (11.46, -25.00, -1.21) against the takes' (11.5,
@@ -987,10 +1011,16 @@ frames were compared side by side.
     the eyes at 0.52 of the frame's width against the demo's 0.55. The log: kept at (0.021, 0.725,
     -0.896) in Tex's frame (his root node, his idle's 1.19 m over his feet).
   * **m09_b's camera_startup_02** (take03 v 66.0-69.8 against 3.3-6.9 s): the marine from behind and to
-    his left, centred on his hips, the green orb top right, the ribbed ramp on the right; his figure 0.67
-    of the frame's height against the take's 0.73. After the attachment's end (6.532 s) he runs away in
-    both shots. Read on his feet, the shot had his legs alone in the top of the frame; with the
-    attachments on characters a frame behind (before `ride_characters`) he was 0.60 high.
+    his left, centred on his hips, the green orb top right, the ribbed ramp on the right; his size
+    within 5% of the take's (the tester's measure, head to belt). After the attachment's end (6.532 s)
+    he runs away in both shots. Read on his feet, the shot had his legs alone in the top of the frame;
+    with the attachments on characters a frame behind (before `ride_characters`) he was farther off and
+    smaller than the take's.
+  * **e16_failure's Final_cam** (unfilmed: `BF_MAP=e16 BF_SCRIPT=e16_failure,1 BF_SCRIPT_TRACK=1`, against
+    main's): main's camera keeps path9's own turn and the chopper never comes into the shot (main moved
+    no object); the branch's turns after fv_chopper_nondestory_0 from where it stands on path9 (its
+    yaw 57.4 at 1.1 s, 65.4 at 4.1 s as the chopper climbs off path6's start), the chopper rising
+    behind the tower at 2.5 s, in the middle of the shot at 4.5 s and passing over it at 6.5-7.9 s.
   * **Regressions** against `bf_play_ba7f7f5.exe` (main's), the same hooks: the tutorial's opening (70
     frames, every 6th), e34's opening (65), e40's opening (65) and m09_x's (42) are the same pixels;
     m01_a (69 of 690) differs in its FOV_camera_0 shot (19.458-22.375 s, the camera now on Tex) and, after
@@ -1006,13 +1036,20 @@ frames were compared side by side.
   (FUN_0028b000 from `up` and `front`), unchecked: no tutorial path has it.
 * **#392's**: a LIGHT entity doesn't move (the 24 point lights the scripts hang on vehicles: m09_a, m09_b, m09_x and
   m09_c's grav riders, outriders and dropships; the demo's lamps are fixed) and an effect object isn't
-  bound (`Shrike_Spaceship_engines_*`, `farcast_in_*`): both logged, not run. A level object a script
-  moves keeps its collision where the level places it (e40's dropship's 33 m over its start). The place
-  an attachment takes for a character (its root node) and the paths' coming before the attachments
-  in a frame are read from the takes (the code doesn't say which object the entity map holds, nor the
-  engine's loop); so is `ride_characters`' second update. m09_b's marine is 9% smaller in the shot than
-  take03's (not found: the model's size or his place in his run). The vehicles of m09, m14, e16 and e34's
-  flybys move on their paths now, unchecked against footage. `target_part` (a part of the parent's model)
+  bound, where the game binds one (`Shrike_Spaceship_engines_*`, `farcast_in_*`, m09_b's bug swarms
+  Bugs_0 and Bugs_1, whose effects the demo plays once at their spawn-triggers): both logged, not
+  begun. A level object a script
+  moves keeps its collision where the level places it (e40's dropship's 33 m over its start). Of the
+  40 COMPOUND targets of the game's paths, 25 move now (e16's chopper 2, e34's flybys 2, e40's
+  dropship 1, m09_c's M09_B_Ship_Takeoff 1, m14_a-d 19), unchecked against footage but e40's; the 15
+  of m09_a, m09_b, m09_c and m09_x don't: their grav riders and outriders and m09_c's
+  ev_shrikeDropship_0 / _1 are spawn copies of game-object templates that `spawn_copy` doesn't make,
+  and m09_b's Bugs_0 is an effect object's copy (above). The demo doesn't run the damage triggers
+  of the class h_1e966ec0 at all (m09_b's `trigger_damage614`). **The frame's order**: an event that
+  begins in a frame has its first update then, in the file's order, before that frame's updates of
+  the events already running, where the game's tick begins every due event first (FUN_0024e860) and
+  then updates all of them by type (FUN_0024ec10): an attachment begun while its parent's path runs
+  is a frame behind it at its start (a follow-up). `target_part` (a part of the parent's model)
   isn't run: no script has one. The beams' first frame can't be compared with take06's: both begin at the
   view's right edge.
 * 105's walk is a straight line at its move mode's pace (#391: a walk, a run or a dash) to each

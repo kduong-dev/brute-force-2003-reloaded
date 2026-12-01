@@ -35,3 +35,7 @@ update 0x1fa7e0) and FUN_001f8510, FUN_001f8420.
 
 `BF_COMBAT_LOG=1` prints each hit from a plate (this frame's, the total so far and the hit
 points left), the first with its factors.
+
+The other damage trigger, the class h_1e966ec0 (m09_b's `trigger_damage614`, which the level's
+`m09_b_bug_path` script carries round the chamber with its bug swarm for 30 s: [cutscenes.md](../cutscenes.md),
+"Attachments and objects on paths", #392), isn't run: the demo moves its transform and nothing hurts.
