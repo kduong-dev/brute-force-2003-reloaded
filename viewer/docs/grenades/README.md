@@ -13,7 +13,9 @@ group-type and h_e5f51266, Frag, Gas, Sonic, Energy, Light, Sentry, Roller (#281
 [play.md](../play/items.md) "Items: the squad's starting inventory"; BF_TEST_INV's grenade types the level
 defines but the squad doesn't carry are loaded too, #196). The squad carries only those seven. The
 Molotov (e01's h_f42e0faa, a labelled grenade with an icon) is the mutants' weapon (#78), not the
-squad's: its definition is read like the others' for an AI thrower to use (`BF_TEST_INV=Molotov:5
+squad's: its definition is read like the others' for an AI thrower to use (e23's mutants throw the
+Frags and Molotovs their placements carry through the same release, GOAL_THROW_GRENADE, #386,
+[brain/throw.md](../brain/throw.md); `BF_TEST_INV=Molotov:5
 BF_TEST_GRENADE_TYPE=Molotov BF_TEST_THROW=2.0,0.5` throws one for a look, #373: its explosion's
 effect type h_1a256542 carries a burning cloud of its own, 78 FLAME a second for 1 s within 7 m,
 which burns beside the bottle's one-off Damage, [effects.md](../effects.md)). Per type:

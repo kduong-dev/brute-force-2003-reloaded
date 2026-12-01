@@ -208,6 +208,9 @@ pub struct Goals {
     /// EVT_TGT_TOO_CLOSE's re-arm timer and the walk away from a target that came too close,
     /// ATTACK_FALLBACK or MOVE_BACK (#383, play_fallback.rs)
     pub fallback: fallback::State,
+    /// the grenade throw: its triggers' clocks (EVT_TGT_ENTRENCHED, EVT_TGT_IN_GROUP), its cooldown,
+    /// its stock of grenades and the goal while it runs (#386, play_throw.rs)
+    pub throw: throw::State,
 }
 
 /// The attack goal's approach (brain+0x4a8, FUN_0002e490 / FUN_0002e9c0): 0 not decided (the
@@ -236,7 +239,9 @@ impl Goals {
     /// The goal it runs now, for the log and the watch: ATTACK_GUARD, PURSUE, the attack goal, a
     /// walk home, the patrol.
     fn now(&self) -> &'static str {
-        if self.toward {
+        if self.throw.running() {
+            "THROW_GRENADE"
+        } else if self.toward {
             "PATH_TOWARD_HOME"
         } else if let Some(w) = self.fallback.walk {
             w.name()
@@ -273,6 +278,7 @@ impl Goals {
         self.guard = 0.0;
         self.foe = None;
         self.fallback.fight_over();
+        self.throw.fight_over();
     }
 
     /// The attack goal is broken off for a while (PATH_TOWARD_HOME over it): its approach and the
@@ -282,6 +288,16 @@ impl Goals {
         self.approach = Approach::Start;
         self.pursuit = Pursuit::Off;
         self.fallback.walk = None;
+    }
+
+    /// GOAL_THROW_GRENADE took the character over (play_throw.rs `begin`: an event's push calls the
+    /// running goal's end first, FUN_0003b750): a walk home (GOAL_PATH_TOWARD_HOME, GOAL_RETURN_HOME's
+    /// route) and the attack's approach and pursuit are given up and start again once the throw is
+    /// done; the walk away from a target too close is the fallback's (`fallback::interrupted`).
+    pub fn took_over(&mut self) {
+        self.toward = false;
+        self.home = false;
+        self.fight_paused();
     }
 
     /// The target and its distance as the fallback's frame saw them (BF_GOAL_WATCH).
@@ -804,6 +820,9 @@ pub struct Foe {
     /// dodge (FUN_0002e2e0, `brain::quick`): T is 1.5 s for both of FUN_0002e330's clocks
     /// (`brain::sight_time`)
     pub quick: bool,
+    /// a human controls the target (FUN_00112800): the grenade goal's EVT_TGT_ENTRENCHED looks at the
+    /// own world point of such a target (play_throw.rs `Sense`)
+    pub human: bool,
 }
 
 impl Foe {
@@ -811,7 +830,8 @@ impl Foe {
     /// start); None when it isn't one of them or isn't a contact.
     pub fn of(m: &Player, who: Who, everyone: &[follow::Lead]) -> Option<Foe> {
         let l = everyone.iter().find(|l| l.who == who)?;
-        Some(Foe { who, at: l.at, point: l.point, head: l.head, unseen: m.sensor.unseen(who)?, blocked: m.sensor.blocked(who)?, raising: l.raising, quick: l.quick })
+        Some(Foe { who, at: l.at, point: l.point, head: l.head, unseen: m.sensor.unseen(who)?, blocked: m.sensor.blocked(who)?, raising: l.raising, quick: l.quick,
+                   human: l.human })
     }
 }
 
@@ -1277,7 +1297,7 @@ mod tests {
     /// dodging (FUN_0002e2e0, #384's goals: `Foe::quick`).
     #[test]
     fn shot_blockage_needs_the_clocks_and_the_goal() {
-        let foe = Foe { who: Who::Squad(0), at: Vec3::ZERO, point: None, head: Vec3::ZERO, unseen: 0.0, blocked: 3.8, raising: false, quick: false };
+        let foe = Foe { who: Who::Squad(0), at: Vec3::ZERO, point: None, head: Vec3::ZERO, unseen: 0.0, blocked: 3.8, raising: false, quick: false, human: false };
         assert!(!shot_blockage(GOAL_ATTACK, false, &Foe { blocked: 2.0, ..foe }), "2 s: not yet for a target in the open");
         assert!(shot_blockage(GOAL_ATTACK, false, &Foe { blocked: 2.0, quick: true, ..foe }), "2 s: over T for one in cover");
         assert!(!shot_blockage(GOAL_ATTACK, false, &Foe { blocked: 1.5, quick: true, ..foe }), "not at 1.5 s itself");
