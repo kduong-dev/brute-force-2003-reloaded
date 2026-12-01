@@ -14,7 +14,8 @@ and [code-map/ai.md](../code-map/ai.md): FUN_00117660 at 0x11768d / 0x118bbc, 0x
 0x13dc10, FUN_0013e410, 0x37070, FUN_000370b0, 0x37440, 0x374b0, 0x2c630, 0x44b57-0x44cc0, FUN_000377b0, the GOAL_ table 0x3bcbb4), the
 analyst's answers (`todo/npc-skills/answer.md` §3.1, §5; `todo/132-mutants/leads.md` §4, §6; `todo/132-mutants/answers-374.md` §1-§3, the
 pound's cadence) and the takes of `todo/132-mutants` (take02 / 09 / 10 / 11: the Molotov
-Mutant's run, lunge and burst; take03 / 04 / 14: the Supermutant's pounds).
+Mutant's run, lunge and burst; take03 / 04 / 14: the Supermutant's pounds). **#431** added the pace record's part of the Molotov Mutant's run-up: the ramp that
+holds its dash request ([what the game does](#what-the-game-does)) and what its grenade throw leaves of it ([what the demo does](#what-the-demo-does), [Verified (#431)](#verified-431)).
 
 ### What the game does
 
@@ -50,6 +51,22 @@ Mutant's run, lunge and burst; take03 / 04 / 14: the Supermutant's pounds).
   between the two position records over 25, goes on (shouting f937e583 from 5 to 20 m); **at 25 or under, 5 m**, with the skill off
   it sends CT_TOGGLE_SPECIAL, the step goes to 2 and the goal returns whether the skill is on. From step 2 the run returns 1 and does
   nothing more: the lunge's motion holds the character and the burst kills it.
+  **The dash is held to the pace ramp** (#431: the call read from the disassembly, 0x371e3-0x371eb, `push 1; push 1; push 4; push dir; push brain`:
+  FUN_0004d970(brain, dir, **4**, **clamp 1**, **place 1**)). With the clamp the move is the lower of the mode asked (4) and the pace record's level
+  ([brain+0x1a8]+0), and the ramp FUN_00058670 (each AI frame, before the goal) steps the level a notch toward the mode asked each time its timer
+  runs out: **1.0 s a notch for a brain that isn't a squad member in FOLLOW or WINGMAN and has brain+0x770 clear** (0x586be / 0x586d5: the step
+  0.17 s only for those). So a mutant standing at level 1 with its timer long out goes to a walk in its first frame, a run a second later and the
+  dash a second after that, and the dash flag (FUN_00047a40: CT_DASH, 0x13, a toggle) is sent at level 4 only; the place argument lowers it again
+  within 6 m of the route's end (a run) and 3.2 m (a walk). **Nothing in the code skips the ramp for a mode 4.** What the footage shows of it (#431): take08's
+  second Molotov Mutant (8330a820, a long ATTACK_MOLOTOV run, 4 Hz rows of the analyst's `a:` column) climbs WALK 1.1-1.5 s, RUN 0.8-1.25 s, DASH, then after a
+  drop to a walk (1.5-2.0 s) RUN 1.0-1.5 s and DASH again: the 1.0 s notch three times over; take02's and take10's second runs (after the throw) are RUN
+  0.8-1.2 s then DASH. (Two starts reach the dash sooner than that, **unexplained**: take09's, DASH about 1.0 s after the goal's first row, and take08's first mutant's
+  RUN-to-DASH in under 0.5 s: [Not done](#not-done).)
+  **What leaves them at RUN at once is the throw before them** (GOAL_THROW_GRENADE's update, 0x35490): the thrower's update zeroes its move and calls FUN_0004d970 in
+  one place, the turn to its throw point (the holder's +0x5c0, 0x33c80, mode **2** for a walk: 0x33e3e), and never during the grenade's selection, the use
+  or the 1 s timer, so the record keeps asked = 2 and the level, which was climbing toward 4, falls to 2 and holds there with its timer run out;
+  when ATTACK_MOLOTOV starts again (0x37070) the first frame steps 2 -> 3 and the dash comes a notch (1.0 s) later. (take02's mutant keeps walking 0.4 s
+  into the throw goal: that turn walks.)
 * **GOAL_ATTACK_SM_GROUNDSHAKE** (start 0x37440, run 0x374b0): the start **refuses while the skill is on**, else sends the toggle and succeeds
   if the skill is then on; the run is busy while it is on and done once it is off. A start that refuses is struck out and the draw
   comes to ATTACK_FALLBACK (weight 0): the Supermutant backs off a target it can't pound at. The toggle (0x13b830) is refused while the skill is on
@@ -116,10 +133,16 @@ Mutant's run, lunge and burst; take03 / 04 / 14: the Supermutant's pounds).
   AI loop skips it meanwhile (its clock stands still).
 * **GOAL_ATTACK_MOLOTOV** (`special_goals::molotov`, from `goals::fight`): the draw of EVT_ENEMY_SEEN gives the Molotov Mutant's personality goal 114, and the run is the game's:
   the route to the target by GOAL_PURSUE's start (`goals::pursue_start`: refused when the target is outside the home leash), planned afresh every 3 s or when none is left, walked at the
-  dash (`goals::go` with `Move::held(DASH)`: the pace ramps up from a walk as for every goal), no fire, and at **5 m or under** (the squared distance between the position records over
+  dash (`goals::go` with `Move::held(DASH)`: **the pace ramps up as the game's does, a notch a second, #431**: from a walk in the first frame for a mutant that has lived a while, a run a second later and the dash two seconds in, and
+  at once after a throw, below), no fire, and at **5 m or under** (the squared distance between the position records over
   25) the toggle sent (`skills::send`); on, the goal is busy for good (it stands, fires nothing: but for a lunge cut short, [below](#a-pose-cut-short), which starts it again); off (the toggle refused), the goal fails and the run starts again. A start that
   refuses leaves it standing and firing as before, trying again after 3 s. The shout f937e583 is not said (the one run that logged the chatter gate had it refuse every call, and the
   NPCs' chatter is #36's).
+* **The throw leaves the pace record as the game's does** (#431; `play_throw.rs` `Out::Busy { turning }`, `goals::stand_unasked`, `play_brain.rs` `think`): while GOAL_THROW_GRENADE runs the character stands and, in the frames its facing test
+  fails (`facing_ok`: the throw point more than acos(0.98) off the view), asks the record for a **walk** (`router.asked = 2`, the holder's +0x5c0); the selection, the use and the 1 s timer ask nothing, so the mode
+  asked stays what it was. `goals::stand` had written a stand (asked 1) every frame of the goal, which made the level fall to 1 mid-throw and the run after it start from a walk. Now a Molotov Mutant that threw on its way (the game's did in take02 and take10, from 19 and 30 m)
+  holds level 2 through the throw and, the attack starting again, is at RUN in its first frames and DASH a second on. It reaches every thrower: an Ugly's Frag throw leaves its pace level as the approach had it (take08's staging on e23:
+  the first log difference against main is an Ugly Mutant's `asked 3` for `asked 1` at 31.27 s). The body stands, as before: the game's thrower walks on a step or two while it turns (take02's mutant, 0.4 s at 2.2 m/s into the goal).
 * **GOAL_ATTACK_SM_GROUNDSHAKE** (`special_goals::pound_start`, from `fallback::take`): the Supermutant's EVT_TGT_TOO_CLOSE draw (a seen target within 3 m, #383) gives 116 first; its start sends
   the toggle if the skill is off and succeeds if it is then on, refuses while it is on, and a refusal is struck out so the draw comes to ATTACK_FALLBACK. The goal is busy while the skill
   is on (`fallback::Out::Special`: the character stands, fires nothing) and done once the clip's end event switched it off (or the cut of a clip a knock-down interrupted, [below](#a-pose-cut-short)); the event stays queued meanwhile
@@ -153,7 +176,13 @@ Mutant's run, lunge and burst; take03 / 04 / 14: the Supermutant's pounds).
   (`BF_TEST_NPC`'s first number, 0.5 s) and stands still while it lies knocked down (play.rs `update_player` skips a knocked-down character), so an NPC's line reads 0.5 s or more under the player's clock,
   which the hooks' times and `BF_GOAL_WATCH`'s "watch t=" lines use. (3) `BF_TEST_AIM_HOSTILE=<s>` aims **and fires** from that time (play_brain.rs `aim_hostile`), so a dummy NPC is dead before a hook's toggle
   at a later time: shoot from the time the pose is wanted cut, with `BF_TEST_TRIGGER`, and `BF_TEST_INSTANT_KILL=0 BF_DIFFICULTY=0` so a hit isn't lethal. (4) Two demo windows at once spoil each other's captures (the first run's
-  frames came out 1x1 pictures: a regression comparison's "79 of 90 differ" that alone was 0): run one at a time.
+  frames came out 1x1 pictures: a regression comparison's "79 of 90 differ" that alone was 0): run one at a time. (5) **A test map NPC's first second is a fresh brain's** (#431): its pace record starts at a stand with its
+  0.3 s timer running (FUN_00058530), and a goal that starts in its first frame (`BF_TEST_NPC` with the player in sight) walks 0.4 s late, which a mutant of the takes (alive 20 s at its home) doesn't: stage the run the takes' way, the NPC facing
+  away and the player warped into its view once it has lived a second or two: `BF_NO_SQUAD=1 BF_TEST_GOTO=40,8,40,8 "BF_TEST_WARP=2.0,me,-9.2,-2,0" "BF_TEST_NPC=0.0,molotov mutant@e23,enemy,fight,0,-2,0,180"` (the mutant faces -x with the
+  player 40 m behind it and out of its view; at 2 s he appears 9.2 m in front of it, take09's distance to the nearest of the squad).
+* **A Molotov Mutant that throws, then runs** (#431; the e23 placement, whose brain has the Molotovs, and the take02 staging): `BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 "BF_TEST_PUT=25,h_e2d31cac,-71.08,84.6,-138"
+  BF_TEST_AI_THROW=26.0,h_e2d31cac BF_BRAIN_LOG=1 BF_GOAL_WATCH=0.1` puts the placement mutant where take02's stood (22.5 m from Tex, facing him), its attack starts at once and the group event is posted at 26.0 s, a second later as the footage's
+  was (the demo's own sense step posts it at the first sight, with the squad in view: not the footage's cadence, [Not done](#not-done)); with the squad present the AI squad shoots it dead first, hence `BF_NO_SQUAD=1`.
 * **`BF_TEST_NPC_KNOCK=<n|all>,<s>[,<s>...]`**: at those times (the controlled character's clock) the n-th test map NPC (or every NPC and level character that lives and isn't down) is thrown down, as
   `BF_TEST_KNOCK` does the player and the Energy bolt does any character (play_energy.rs: `knock_request`, 4 m/s back and 1.5 m/s up): the ragdoll's knock-down, which cuts a toggle's pose short
   ([above](#a-pose-cut-short)) without a weapon. The knock-down's check is `BF_TEST_NPC_SKILL` (or a goal) started a pose a moment before: a time 0.3-0.5 s into the pose is before its burst
@@ -222,15 +251,36 @@ Mutant's run, lunge and burst; take03 / 04 / 14: the Supermutant's pounds).
   (type flag off) and an NPC lunge switched off at a hit reaction's cut with their events dropped, the lunge's bottle kept before the burst and gone after it, no late burst, the class's `cut` for the player's design and the AI's, and the goal's
   `lunge_cut` reading at step 2 only. (The ragdoll's knock-down can't be built in a unit test; the demo runs above are its check.)
 
+### Verified (#431)
+
+(`bf_play --test` and `BF_MAP=e23` with `BF_MUTE=1 BF_BACKGROUND=1`, 15 and 30 fps captures, `BF_BRAIN_LOG` and `BF_GOAL_WATCH=0.1`; the branch against the build before the change (same frames) and against main's exe dfc969c, which had moved from the branch's base 9cedbb3
+by #429's scope focus alone; the takes' numbers are the game seconds of the analyst's watch csvs, rows 0.2 s apart.)
+
+* **The ramp for a dash request, no throw** (the code is [above](#what-the-game-does); the demo's ramp is unchanged by this ticket): a mutant that has lived 2 s, the target 10.0 m off: the goal starts at 2.03 s, it walks from 2.1, runs from 3.1 and the toggle is sent at **4.96 m, 1.77 s** after the start;
+  at **9.2 m** (take09's distance to the nearest of the squad: 4.2 m of travel to the toggle) **1.60 s**, where take09's goal-to-toggle is **1.52-1.71 s** (the goal's first row at 0.80 s, its toggle between the rows 2.17 and 2.37 s, 5 m from Hawk, the nearest of the squad, at about 2.32 s). The staging of the tester's measurements (an NPC spawned at 0.5 s with the goal
+  starting in its first frame) toggles **2.00 s** after the start at 10 m and **3.57 s** at 20 m, because the NPC's record is a fresh brain's, a stand with its 0.3 s timer running ([staging trap 5](#test-hooks)), and it travelled 5.06 m to take09's 4.2: that was the "1.93 s against 1.6 s". The first second of the walk
+  matches take02's first start (the game's, up to its throw at +1.0 s): speed at +0.2 / 0.4 / 0.6 / 0.8 / 1.0 s from the goal's first row (the goal began up to 0.19 s before it), take02 1.42 / 1.95 / 2.14 / 2.23 / 2.26 m/s, the demo 1.28 / 1.92 / 2.15 / 2.25 / 2.27.
+* **The throw, then the run** (the e23 placement mutant put where take02's stood, 22.5 m from Tex, the group event at +1.0 s: the staging [above](#test-hooks)). Main: the throw (25.93-27.20 s) wrote `asked 1` each frame, the level fell to 1 (`pace 1 asked 1` from 27.0), and the attack restarted at 27.20 walked 1.2 s, ran from 28.53 and
+  dashed from 29.53: **14.9 m of travel at 3.43 s after the restart (3.33 s after the first move), the toggle at 4.13 s**. The branch: `pace 2 asked 2` through the throw, **RUN in its first frames after the restart (27.40 s), DASH from 28.53 s** (1.3 s), **5 m at 1.23 s, 10 m at 2.03 s and 14.9 m at 2.63 s after the restart (2.60 s from the first
+  move)**, the toggle at 3.40 s: take10's 14.9 m in 2.4 s from the first move, take02's 14.9 m in 2.6-2.76 s from its restart, RUN 0.8-1.2 s then DASH in both. The "about a second slow over 20 m" was 0.9 s in main and is 0.2 s now.
+* **Unchanged**: the three no-throw NPC recipes (10 m and 20 m with a fresh NPC, 10 m with the warp-in): **0 of 120, 120 and 240 frames differ** from the build before the change, their logs line for line; the tutorial's first patrol (the plate's script, the walk past the camera, the fight; 300 frames) against main:
+  0 differ, the same 38 behaviour lines. The e23 staging with the squad (`BF_TEST_WARP=25,me,-57.7,64.8,180`, 600 frames): its first behaviour difference against main is an Ugly Mutant's Frag throw at 31.27 s (`asked 3` for `asked 1`: the throw's pace record reaches every thrower), and 74 of the 600
+  frames differ from the 526th on, by 0.002 of the picture's mean at most, in a 32 x 21 px patch.
+* Unit tests (`cargo test`: 118 in the library, 468 in the demo): a walk (level 2, its timer out) held while the mode asked is 2 and then asked the dash is a run in the first frame and the dash 1.0 s later, where a stand asked drops it to 1 and the run starts from a walk (`routes::tests`); `goals::stand_unasked` keeps the mode asked and `stand` writes 1.
+
 ### Not done
 
 * **GOAL_ATTACK_SHADOON_TOO_CLOSE (117)** is the pound's function (0x37440, 0x374b0) for the Shadoon's BOSS_SHADOON skill (class 18, `get_back` 0.93 s with the event at 0.60 s, 65 PSYCHIC within 5 m), which the demo
   doesn't have: one more arm in the family's three dispatch points and its own page, not built. Its entry draws 117 and the demo's draw says "not run by the demo".
 * The Molotov Mutant's **shout** f937e583 between 5 and 20 m, the **throw before it** (EVT_TGT_IN_GROUP's THROW_GRENADE with the Molotov kit: #78, whose bottle the game's mutants carry five of in e23), the **loose bottle's second burst**
   (the grenade rules on its first contact, [the page](molotov-mutant.md)) and what **char+0xdc** is.
-* **The run-up is slow** (the tester's measurements): the demo's pace ramp (#344, `routes::pace_ramp`) climbs the goal's dash from a walk, a notch a second, so a mutant reaches the dash about 3 s after its goal starts, where take09's does 1.0 s after (take02's, with a
-  throw in between, 3.6 s): the ramp isn't this ticket's. From 10 m the toggle comes **1.93 s** after the goal starts in the demo, **1.6 s** after in take09 (1.16 to 2.76 s). Over 20 m the demo averages about **4.3 m/s**, where take10's mutant runs 4.8 m/s for the first second
-  and then dashes at **6.9 m/s**: about a second slow. The takes reach RUN almost at once and DASH after about a second; the ramp's walk, run and dash come at 0, 2.0 and 3.1 s.
+* **Two fast starts the ramp doesn't explain** (#431): take09's mutant (a fresh start, 10 m) is at DASH about 1.0 s after its goal's first row (rows 0.2 s apart) and the toggle comes 1.52-1.71 s after it, and take08's first mutant (832902d0, INVESTIGATE then ATTACK_MOLOTOV) goes from RUN to DASH in under 0.5 s, where the code's
+  1.0 s notch (FUN_00058670, [above](#what-the-game-does)) gives 2.0 s from a stand and a second from a run, and take08's second mutant, take02's and take10's second runs show the 1.0 s exactly. Nothing else that writes the level was found (the feelers, the
+  hard turn, the door step, the follow's states and the blocker all lower it; +0x24 is written 0.1 only by ATTACK_FALLBACK, 0x31899; brain+0x770 only by 0x2b7a6, GOAL_HIDE's start, and the snapshot restore), and nothing in the staging tells the cases apart (take02 and take10 also
+  teleported the same placement while it was frozen; a stale own point makes take09's first 0.5 s a back-step, a reading of its face and velocity columns): a **code question for the analyst**. The demo's toggle time still comes within 0.1 s of take09's for take09's travel
+  ([Verified (#431)](#verified-431)).
+* **The demo's sense step posts EVT_TGT_IN_GROUP at the first sight**, the throw then starting before the attack goal: take02's and take10's group event came 0.8-1.0 s after ATTACK_MOLOTOV started (their throw goals at 1.78 and 1.79 s, the attack's first row at 0.80 and 1.0). The IN_GROUP timer (brain+0x168) is #386's
+  (`play_throw.rs` `GROUP_EVERY`); what delays the game's first evaluation isn't read. `BF_TEST_AI_THROW` stages the footage's order.
 * **A mutant killed on its run in take11** is flung clear of the cloud and cartwheels; the demo's stumbles in the fireball and lies down (the tester's comparison; the cause isn't looked into: the death's shoves are the ragdoll's, `ragdoll::death_shoves`, and
   the burst's own push on a body that falls where the bottle goes off).
 * **Take04's 2.0 to 2.2 s pound cadence: a scripted GUTTERBALL interleave**, not the Supermutant's AI (the analyst's answer, todo/132-mutants answers-374 §1, §2.5): e23's level script pushes GOAL_ATTACK_SM_GUTTERBALL (115) over the running 116 and the goal machine

@@ -520,6 +520,17 @@ pub fn stand(m: &mut Player) {
     m.router.avoid.stand();
 }
 
+/// A goal stands this frame **without a call of FUN_0004d970**: its update returns with the move output
+/// it zeroed first and never asks for a mode (GOAL_THROW_GRENADE's selection, use and timer, 0x35490), so
+/// the character stands and the pace record's mode asked stays what the last call wrote: its level goes on
+/// climbing or falling toward that one (play_routes.rs `pace_ramp`), where `stand` has it fall to a stand a
+/// notch at a time (#431). The walk stops and nothing of its move is kept for the next frame's turn, as in
+/// `stand`.
+pub fn stand_unasked(m: &mut Player) {
+    brain::stop_walk(m);
+    m.router.avoid.stand();
+}
+
 /// What a goal's update returned: still on (1), over (2), or its start refused (0).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
@@ -1285,6 +1296,22 @@ mod tests {
         let none = Leash::of(-1.0, -1.0, false);
         assert_eq!((none.radius, none.height), (100.0, 20.0), "the constructor's when not given");
         assert!(Leash { at: None, ..none }.inside(Vec3::splat(1e4)), "no home: anywhere");
+    }
+
+    /// A goal that returns with its move zeroed and no call of FUN_0004d970 (GOAL_THROW_GRENADE's
+    /// selection, use and timer) leaves the pace record's mode asked as the last call wrote it; one that asks
+    /// for a stand (`stand`) writes 1 (#431).
+    #[test]
+    fn a_stand_that_asks_nothing_keeps_the_mode_asked() {
+        let mut m = Player::new(2);
+        m.router.asked = 4;
+        stand_unasked(&mut m);
+        assert_eq!(m.router.asked, 4);
+        m.router.asked = 2;
+        stand_unasked(&mut m);
+        assert_eq!(m.router.asked, 2);
+        stand(&mut m);
+        assert_eq!(m.router.asked, 1);
     }
 
     /// FUN_000235d0: the margin inside the home area is the lower of the whole span less the

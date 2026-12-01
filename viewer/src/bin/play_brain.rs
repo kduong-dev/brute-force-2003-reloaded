@@ -1475,12 +1475,21 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     // (what the cover goals see of the fight this frame, play_cover.rs; FUN_00036970's verdict on the target
     // among it)
     let ctx = (known > 0).then(|| cover_ctx(m, &b.label, &b.leash, b.target, b.follows, game, everyone, profiles));
-    if let throw::Out::Busy { face, aim } = throw::run(m, &mut b.cover, graph.as_deref_mut(), game, kits, b.personality, foe, ctx.as_ref(), everyone, &b.label, dt) {
+    if let throw::Out::Busy { face, aim, turning } = throw::run(m, &mut b.cover, graph.as_deref_mut(), game, kits, b.personality, foe, ctx.as_ref(), everyone, &b.label, dt) {
         npc.face = face;
         m.npc = Some(npc);
         testtools::npc_ai(m, None, None, dt);
         m.aim = aim;
-        goals::stand(m);
+        // (the pace record, #431: the update asks FUN_0004d970 for a walk only in the frames it turns to its
+        // throw point, 0x33e3e through the holder's +0x5c0; the selection, the use and the timer ask nothing,
+        // so the mode asked stays the last one's and the level holds or climbs toward it, instead of falling
+        // to a stand as `goals::stand` has it: the run after the throw begins at the level it had, take02's
+        // and take10's RUN at once. The body stands, the demo's: the game's thrower walks on a step or two
+        // while it turns)
+        goals::stand_unasked(m);
+        if turning {
+            m.router.asked = 2;
+        }
         m.brain = Some(b);
         return;
     }

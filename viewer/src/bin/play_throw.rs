@@ -40,6 +40,14 @@
 //!    no personality has an entry for 54) and the cooldown **9 s** (0x35638). The goal is done once the
 //!    timer is out. Its end (0x35440) clears the impulse bit and the grenadier bit when no grenade is
 //!    left.
+//!  - **The pace record** (#431): the update zeroes its move output and calls FUN_0004d970 in one place
+//!    only, the turn (FUN_000337f0 returned 1, 0x3553a: the holder's +0x5c0, 0x33c80, walks a one-entry
+//!    route toward the throw point with FUN_0004d970(brain, dir, **2**, 1, 0), or **1**, a stand, when
+//!    FUN_00033b00 says stand: its test is on the own point's record, whose fields aren't identified). The selection, the use and the
+//!    1 s timer call nothing, so the record's mode asked stays the turn's 2 (`Out::Busy`'s `turning`,
+//!    `goals::stand_unasked`) and the level, climbing toward the attack's 4 until then, falls to 2 and
+//!    holds there: take02's and take10's second runs (after the throw) begin at RUN at once and dash a
+//!    notch later, 1.0 s, where a stand's mode 1 had it fall to a stand and climb again from a walk.
 //!  - **What the footage shows** (take06's Uglys): when the item use comes while a one-shot motion plays
 //!    (the stand-up from the crouch at cover, motion 46), the throw motion isn't taken (FUN_0012eab0
 //!    refuses a motion whose record waits for the current animation, and the mutants' MT 42 has
@@ -195,11 +203,16 @@ struct Goal {
 /// What a frame of the goal came to for `think`: not on, or standing to throw. `face` is the yaw of the
 /// throw point (the view's, `Player::cam_yaw`, which the body follows and the grenade leaves along);
 /// `aim` is set until the grenade is used (the character turns with its gun up, as at a target; the
-/// throw clip's own turn takes over from the use).
+/// throw clip's own turn takes over from the use). `turning` is set while the facing test fails
+/// (FUN_000337f0 returned 1, 0x3553a): that frame the game's update runs the holder's +0x5c0 (0x33c80), which
+/// asks FUN_0004d970 for a **walk** (mode 2, clamp 1, place 0: 0x33e3e-0x33e4a), so the pace record's mode
+/// asked is 2; every other frame of the goal (the grenade's selection, the use, the 1 s timer) the update
+/// returns without a call of FUN_0004d970, and the record keeps the mode the last call wrote (#431,
+/// `goals::stand_unasked`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Out {
     Off,
-    Busy { face: f32, aim: bool },
+    Busy { face: f32, aim: bool, turning: bool },
 }
 
 impl State {
@@ -564,7 +577,8 @@ fn begin(m: &mut Player, cover: &mut cover::Cover, g: Option<&mut Graph>, goal: 
 /// gives (+0x30: the demo's view, `Player::cam_yaw`, which this goal turns to the throw point at once as an
 /// AI's aim is; the body follows it with the gun on it, and the throw clip turns it the rest), under
 /// acos(0.98) off it goes on to the use (after SELECT_DELAY), over it the character turns (`Out::Busy`'s
-/// `face`) and stands. The use (`use_grenade`) sets the timer 1 s, tells the friends within 30 m and sets the
+/// `face`, and `turning`: the frame the game's update runs the holder's +0x5c0, which asks the pace record for a
+/// walk) and stands. The use (`use_grenade`) sets the timer 1 s, tells the friends within 30 m and sets the
 /// cooldown 9 s. The throw point stays the view while the throw plays, so the grenade leaves toward it.
 fn update(m: &mut Player, kits: &[grenade::GrenadeKit], everyone: &[follow::Lead], label: &str, dt: f32) -> Out {
     let Some(mut goal) = m.goals.throw.goal.take() else { return Out::Off };
@@ -586,17 +600,19 @@ fn update(m: &mut Player, kits: &[grenade::GrenadeKit], everyone: &[follow::Lead
             return Out::Off;
         }
         m.goals.throw.goal = Some(goal);
-        return Out::Busy { face, aim: false };
+        return Out::Busy { face, aim: false, turning: false };
     }
     goal.age += dt;
-    if !facing_ok(m.cam_yaw, to) || goal.age < SELECT_DELAY {
+    // (FUN_000337f0 at 0x35535: facing the throw point within acos(0.98) is its 0, the turn its 1)
+    let facing = facing_ok(m.cam_yaw, to);
+    if !facing || goal.age < SELECT_DELAY {
         m.goals.throw.goal = Some(goal);
-        return Out::Busy { face, aim: true };
+        return Out::Busy { face, aim: true, turning: !facing };
     }
     goal.used = Some(USE_TIMER);
     use_grenade(m, kits, &goal, everyone, label);
     m.goals.throw.goal = Some(goal);
-    Out::Busy { face, aim: false }
+    Out::Busy { face, aim: false, turning: false }
 }
 
 /// FUN_000337f0's test: the horizontal direction of `to` (FUN_0004c530: y zeroed, normalised; nothing to
@@ -839,6 +855,28 @@ mod tests {
         assert!(facing_ok(0.3, to(0.3f32.to_degrees() + 11.0)), "turned: the same from its own facing");
         assert!(!facing_ok(0.0, to(90.0)));
         assert!(facing_ok(1.0, Vec3::new(0.0, 7.0, 0.0)));
+    }
+
+    /// 0x35490 (#431): the update asks the pace record for a walk in the frames its facing test fails (the
+    /// holder's +0x5c0, `turning`), and in the rest of the goal (the selection's wait, the 1 s timer after the
+    /// use) calls FUN_0004d970 for nothing. A throw point 90 degrees off the view turns; faced, it waits out
+    /// the selection (`SELECT_DELAY`) without a turn; the timer after the use is no turn either.
+    #[test]
+    fn only_the_turn_asks_the_pace_record() {
+        let dt = 1.0 / 30.0;
+        let mut p = Player::new(3);
+        // (yaw 0 faces -z: a point 20 m to the +x is 90 degrees off)
+        let goal = Goal { at: p.position + Vec3::new(20.0, 0.0, 0.0), power: 0.5, kit: 0, age: 0.0, total: 0.0, used: None, pushed: false };
+        p.goals.throw.goal = Some(goal.clone());
+        p.cam_yaw = 0.0;
+        assert!(matches!(update(&mut p, &[], &[], "t", dt), Out::Busy { aim: true, turning: true, .. }), "90 degrees off: it turns");
+        // (turned to it, the view -90 degrees: the selection's wait, no turn)
+        p.cam_yaw = -std::f32::consts::FRAC_PI_2;
+        assert!(matches!(update(&mut p, &[], &[], "t", dt), Out::Busy { aim: true, turning: false, .. }), "facing it, before the selection is done");
+        // (the use done: the timer runs, nothing is asked)
+        p.goals.throw.goal = Some(Goal { used: Some(USE_TIMER), ..goal });
+        p.cam_yaw = 0.0;
+        assert!(matches!(update(&mut p, &[], &[], "t", dt), Out::Busy { aim: false, turning: false, .. }), "after the use: the 1 s timer, whichever way it faces");
     }
 
     /// FUN_000356b0 and FUN_00035670: the first stack with a count among the grenade types, by the item
