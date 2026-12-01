@@ -1480,8 +1480,9 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
         m.npc = Some(npc);
         testtools::npc_ai(m, None, None, dt);
         m.aim = aim;
-        // (the pace record, #431: the update asks FUN_0004d970 for a walk only in the frames it turns to its
-        // throw point, 0x33e3e through the holder's +0x5c0; the selection, the use and the timer ask nothing,
+        // (the pace record, #431: the update asks FUN_0004d970 only in the frames it turns to its throw point,
+        // through the holder's +0x5c0 (a walk, 0x33e3e, the branch take02 and take10 show; its stand and no-call
+        // branches aren't modelled); the selection, the use and the timer ask nothing,
         // so the mode asked stays the last one's and the level holds or climbs toward it, instead of falling
         // to a stand as `goals::stand` has it: the run after the throw begins at the level it had, take02's
         // and take10's RUN at once. The body stands, the demo's: the game's thrower walks on a step or two

@@ -75,11 +75,13 @@ const TOGGLE_RANGE_SQ: f32 = 25.0;
 const REPLAN: f32 = 3.0;
 /// The mode the run moves at (FUN_0004d970(brain, dir, 4, 1, 1): the dash, held to the pace level and slowed
 /// near the route's end; the arguments read from the disassembly, 0x371e3-0x371eb, #431). The level is the
-/// ramp's (play_routes.rs `pace_ramp`, FUN_00058670): a notch a second for this brain, so a mutant that has
-/// stood a while walks from its first frame, runs a second later and dashes a second after that, and one whose
-/// throw left the record at a walk (`goals::stand_unasked`) runs at once and dashes a second on. The takes
-/// show the notch (take08's second mutant three times, take02's and take10's second runs): viewer/docs/skills/npc-skills.md,
-/// "What the game does" and "Verified (#431)".
+/// ramp's (play_routes.rs `pace_ramp`, FUN_00058670): a notch a second for this brain while no enemy of its
+/// contact map is within 15 m (brain+0x770 clear; with one the game's step is probably 0.17 s, the alert state
+/// of FUN_00047730, which the demo doesn't have: not verified), so a mutant that has stood a while walks from
+/// its first frame, runs a second later and dashes a second after that, and one whose throw left the record at
+/// a walk (`goals::stand_unasked`) runs at once and dashes a second on. The takes show the notch (take08's
+/// second mutant three times, take02's and take10's second runs): viewer/docs/skills/npc-skills.md, "What the
+/// game does", "Verified (#431)" and "Not done".
 const DASH: i32 = 4;
 
 /// GOAL_ATTACK_MOLOTOV's state (`Goals::special`): the step the goal is in (holder+0x4a8), and the time

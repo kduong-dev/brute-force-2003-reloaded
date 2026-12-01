@@ -42,12 +42,16 @@
 //!    left.
 //!  - **The pace record** (#431): the update zeroes its move output and calls FUN_0004d970 in one place
 //!    only, the turn (FUN_000337f0 returned 1, 0x3553a: the holder's +0x5c0, 0x33c80, walks a one-entry
-//!    route toward the throw point with FUN_0004d970(brain, dir, **2**, 1, 0), or **1**, a stand, when
-//!    FUN_00033b00 says stand: its test is on the own point's record, whose fields aren't identified). The selection, the use and the
-//!    1 s timer call nothing, so the record's mode asked stays the turn's 2 (`Out::Busy`'s `turning`,
-//!    `goals::stand_unasked`) and the level, climbing toward the attack's 4 until then, falls to 2 and
-//!    holds there: take02's and take10's second runs (after the throw) begin at RUN at once and dash a
-//!    notch later, 1.0 s, where a stand's mode 1 had it fall to a stand and climb again from a walk.
+//!    route, brain+0x684, toward the throw point). What it asks comes out of the steering's answer
+//!    (FUN_000255d0, mask 0): **no call** (the move zeroed) when it answers 2, or 1 and then 2 with the
+//!    feelers masked; FUN_0004d970(brain, dir, **1**, 1, 0), a stand, when it answers 1 and then anything
+//!    but 2, or when FUN_00033b00 says stand (its test is on the own point's record, whose fields aren't
+//!    identified); else FUN_0004d970(brain, dir, **2**, 1, 0), a walk. The selection, the use and the
+//!    1 s timer call nothing, so the record's mode asked stays the turn's last: take02's and take10's
+//!    runs after the throw show the walk's 2 (`Out::Busy`'s `turning`, `goals::stand_unasked`, the only
+//!    branch the demo has) with the level, climbing toward the attack's 4 until then, falling to 2 and
+//!    holding there: they begin at RUN at once and dash a notch later, 1.0 s, where a stand's mode 1 had it
+//!    fall to a stand and climb again from a walk.
 //!  - **What the footage shows** (take06's Uglys): when the item use comes while a one-shot motion plays
 //!    (the stand-up from the crouch at cover, motion 46), the throw motion isn't taken (FUN_0012eab0
 //!    refuses a motion whose record waits for the current animation, and the mutants' MT 42 has
@@ -205,10 +209,10 @@ struct Goal {
 /// `aim` is set until the grenade is used (the character turns with its gun up, as at a target; the
 /// throw clip's own turn takes over from the use). `turning` is set while the facing test fails
 /// (FUN_000337f0 returned 1, 0x3553a): that frame the game's update runs the holder's +0x5c0 (0x33c80), which
-/// asks FUN_0004d970 for a **walk** (mode 2, clamp 1, place 0: 0x33e3e-0x33e4a), so the pace record's mode
-/// asked is 2; every other frame of the goal (the grenade's selection, the use, the 1 s timer) the update
-/// returns without a call of FUN_0004d970, and the record keeps the mode the last call wrote (#431,
-/// `goals::stand_unasked`).
+/// asks FUN_0004d970 for a **walk** (mode 2, clamp 1, place 0: 0x33e3e-0x33e4a; a stand or nothing by the
+/// steering's answer, the module notes), so the demo's pace record's mode asked is 2; every other frame of
+/// the goal (the grenade's selection, the use, the 1 s timer) the update returns without a call of
+/// FUN_0004d970, and the record keeps the mode the last call wrote (#431, `goals::stand_unasked`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Out {
     Off,
