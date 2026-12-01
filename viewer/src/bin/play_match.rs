@@ -21,9 +21,10 @@
 //!    score limit can be reached with no enemy to kill it: a multiplayer map places none.
 //!  - **At a limit** the match ends as Backspace does (`back_to_menu`, play.rs): the front end, on
 //!    that map's SELECT MISSION (`menu::Return`), after one line in the log. Under `BF_CAPTURE`
-//!    (without `BF_MENU_PRESS`, which captures the front end) it quits instead, 20 frames later,
-//!    as the capture's own end does: the front end would save nothing and the process would stay
-//!    open (#432).
+//!    (without `BF_MENU_PRESS`, which captures the front end) it quits instead: the frame the match
+//!    ends at is the capture's last (`CAPTURE_END`, play.rs: `capture` stops saving and quits after
+//!    its idle frames, as at `BF_CAPTURE_FRAMES`), since the front end would save nothing and the
+//!    process would stay open (#432).
 //!  - **A round** (squad deathmatch): when one squad's characters are all dead, the next round
 //!    starts at once: both squads come back at the map's start points, a fresh character each, the
 //!    tally kept (the kills counted so far, and the clock). The demo's reading of the game's rule
@@ -120,11 +121,8 @@ pub struct Match {
     /// the round being played (squad deathmatch: 1 at the start, one more each time a squad is
     /// wiped out)
     pub round: u32,
-    /// its limit was reached: it has ended (the menu is on its way)
+    /// its limit was reached: it has ended (the menu is on its way; under a capture, the capture's end)
     pub over: bool,
-    /// under a capture (without BF_MENU_PRESS) the frames left before the app quits, once the match
-    /// has ended (#432); None otherwise
-    quit_in: Option<u32>,
 }
 
 impl Match {
@@ -211,17 +209,7 @@ fn next_round(commands: &mut Commands, player: &mut Player, squad: &mut Squad) {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn update(time: Res<Time>, rules: Option<Res<Rules>>, data: Option<Res<GameData>>, map: Option<Res<CurrentMap>>,
                      mode: Option<Res<Mode>>, player: Option<ResMut<Player>>, squad: Option<ResMut<Squad>>, mut state: ResMut<Match>,
-                     mut commands: Commands, mut next: ResMut<NextState<AppState>>,
-                     mut exit: EventWriter<AppExit>) {
-    // (a capture's match that has ended: the last frames' screenshots are written, then it quits)
-    if let Some(left) = state.quit_in {
-        if left == 0 {
-            exit.write(AppExit::Success);
-        } else {
-            state.quit_in = Some(left - 1);
-        }
-        return;
-    }
+                     mut commands: Commands, mut next: ResMut<NextState<AppState>>) {
     let (Some(rules), Some(data), Some(map)) = (rules, data, map) else { return };
     if !rules.any() || state.over || !damage::multiplayer_map(&data.0, &map.0) {
         return;
@@ -244,14 +232,14 @@ pub(super) fn update(time: Res<Time>, rules: Option<Res<Rules>>, data: Option<Re
     state.over = true;
     let kills = if state.kills == 1 { "kill" } else { "kills" };
     // Under a capture the front end saves nothing (without BF_MENU_PRESS), so going back would
-    // leave the process open for good (#432): the capture ends with the match instead, after
-    // the 20 frames its own quit waits (`capture`, play.rs) for the last screenshots to be written.
+    // leave the process open for good (#432): the capture ends with the match instead
+    // (`capture`, play.rs `CAPTURE_END`: no more frames saved, its idle frames, then the quit).
     let capturing = std::env::var("BF_CAPTURE").is_ok() && std::env::var("BF_MENU_PRESS").is_err();
     println!("match over: {} {} in {:.1} s (the {}): {}", state.kills, kills, state.clock,
              match end { End::Time => "time limit", End::Score => "score limit" },
              if capturing { "the capture ends here" } else { "back to the menu" });
     if capturing {
-        state.quit_in = Some(20);
+        super::CAPTURE_END.store(true, std::sync::atomic::Ordering::Relaxed);
         return;
     }
     let deathmatch = mode.as_ref().is_none_or(|m| m.deathmatch);

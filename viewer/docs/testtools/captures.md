@@ -88,9 +88,13 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
      frames came faster than 15 a second), and the clock stops while a menu holds the frame
      (`frame_dt` is 0 then). Live play keeps the app's frame time, which goes on while a menu's
      cover holds the game's clock. A match that ends under a capture (without `BF_MENU_PRESS`)
-     does not go back to the front end, where nothing is captured: the demo quits 20 frames after
-     the limit (the log line ends "the capture ends here"), so the capture holds the frames up to the
-     limit and 20 more, and no process is left open (#432). With `BF_MENU_PRESS` the run goes back
+     does not go back to the front end, where nothing is captured: the frame it ends at is the
+     capture's last (the log line ends "the capture ends here"; `CAPTURE_END` in play.rs makes
+     `capture` stop saving and quit after its usual idle frames), so `BF_MATCH="0.1,-"` with
+     `BF_CAPTURE_FRAMES=200` leaves exactly 90 frames (`frame_000`-`frame_089`, the same in two
+     runs), every one written, and no process is left open (#432). Other ways back to the front
+     end under a capture (`BF_TEST_BACK`, the end screen's QUIT via `BF_END_PRESS`, the last
+     mission's post-movies) still idle there. With `BF_MENU_PRESS` the run goes back
      to the front end as in live play, which that capture saves.
   6. **Counters that the warm-up frames move**: the number of frames before the first captured one
      changes from run to run (the pipelines compile on other threads, the LOADING cover waits for

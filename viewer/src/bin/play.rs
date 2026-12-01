@@ -8175,6 +8175,11 @@ fn capture_step() -> f32 {
     1.0 / std::env::var("BF_CAPTURE_FPS").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(15.0).max(1.0)
 }
 
+/// Set by the match (play_match.rs, #432) when its limit ends it under a capture: `capture` takes the
+/// frame it is at as its last (as if BF_CAPTURE_FRAMES were reached) and quits after its idle
+/// frames, since the front end the match would go back to saves nothing without BF_MENU_PRESS.
+pub(crate) static CAPTURE_END: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// The frames `capture` has gone through since it started saving (its first saved frame is 0), for
 /// `app_clock`.
 static CAPTURED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -9178,7 +9183,8 @@ fn move_tracers(mut commands: Commands, time: Res<Time>, fx: Res<Fx>,
 /// run at the capture's step for its logs, #294), keeping their numbers. A capture is made to
 /// repeat from one run to the next (play_determinism.rs, #240); BF_CAPTURE_FREEZE=<n> holds the
 /// simulation from captured frame n on.
-fn capture(mut commands: Commands, player: Res<Player>, mut frame: Local<usize>, mut exit: EventWriter<AppExit>) {
+fn capture(mut commands: Commands, player: Res<Player>, mut frame: Local<usize>, mut ended: Local<Option<usize>>,
+           mut exit: EventWriter<AppExit>) {
     let Ok(dir) = std::env::var("BF_CAPTURE") else { return };
     // BF_CAPTURE_EARLY=1 (#311): from the level's first frame, with no wait for the character and
     // no warm-up, to see what a level's start shows before everything is ready
@@ -9195,7 +9201,12 @@ fn capture(mut commands: Commands, player: Res<Player>, mut frame: Local<usize>,
         WARMUP.store(left - 1, std::sync::atomic::Ordering::Relaxed);
         return;
     }
-    let frames: usize = std::env::var("BF_CAPTURE_FRAMES").ok().and_then(|s| s.parse().ok()).unwrap_or(200);
+    let mut frames: usize = std::env::var("BF_CAPTURE_FRAMES").ok().and_then(|s| s.parse().ok()).unwrap_or(200);
+    // a match that ended (play_match.rs, #432) is the capture's last frame: it saves no more and
+    // quits after the same idle frames as at BF_CAPTURE_FRAMES, so every requested frame is written
+    if CAPTURE_END.load(std::sync::atomic::Ordering::Relaxed) {
+        frames = frames.min(*ended.get_or_insert(*frame));
+    }
     let every: usize = std::env::var("BF_CAPTURE_EVERY").ok().and_then(|s| s.parse().ok()).unwrap_or(1).max(1);
     // BF_CAPTURE_FREEZE=<n>: the simulation stands still from captured frame n on (frame_dt is 0,
     // as under a menu), so the frames after it are drawn from one unchanging state, which shows
