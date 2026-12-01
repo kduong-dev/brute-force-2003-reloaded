@@ -6,9 +6,11 @@ tutorial (#28, plan step 3) has nine: its opening (the wall gate, the lava, Tex'
 first patrol, the grenade, mine and sniper lessons, the second patrol, the V-squad's farcast and
 its extension, and the ending. This page is how the demo plays them. Everything is read from
 default.xbe's script player and the triggers that drive it (the addresses are in the code's
-comments and in [code-map.md](code-map.md), "Cutscenes"). Two things are fitted: the power the
-HUD's fade-out is blended with (`BLEND_POWER`, below) and the blend of the screen fade's colour
-(`GREY`, `GREY_COLOUR`: [mission.md](mission.md), and "The screen fade" below).
+comments and in [code-map.md](code-map.md), "Cutscenes"). Three things are fitted or guessed: the power the
+HUD's fade-out is blended with (`BLEND_POWER`, below), the blend of the screen fade's colour
+(`GREY`, `GREY_COLOUR`: [mission.md](mission.md), and "The screen fade" below), and the speed and
+range of a character's head turning to a 113's target (`HEAD_DAMPING`, `HEAD_YAW_LIMIT`: "Clips,
+looks and the end of a script" below).
 
 ## The scripts (`bf/gscr.rs`)
 
@@ -90,7 +92,10 @@ USER_EVENT goes to the controller of the entity it names. Each controller runs i
 | 122 / 123 | the script | the world's cutscene bit on / off (world+0xc50 bit 4, "The cutscene bit") | 0x176227 / 0x176258 |
 | 120 | the script | a screen fade (#390, "The screen fade"): `dur=<ms>, type=<n>, color=<0\|1>, r=, g=, b=`; `dur` ms as seconds (0 is one second), `type` 0 from the colour and else to it, `color` 0 black and else the r g b ints. It replaces the app's one fade at once, with no blend, and is drawn over the HUD, the title card and the letterbox's bars | 0x1761e5 (calls FUN_00069780; the draw is FUN_000694f0) |
 | 119 | a character | the cutscene flags: with v0 or v9 set it joins the script's list (FUN_00174dc0), released at the end; then v0 without v1, or v9 without v10, hold it (FUN_00129470), else v0 with v1 hand it to the script's movement (FUN_001294a0); and apart from those, v9 with v10 release it (FUN_001294c0), last (0x17214b-0x17218e). All of the tutorial's 119s are `1,0,0,0,0,0,1,0,0,1,0,0`: hold | 0x17206d (fields FUN_001753f0 case 0x77) |
-| 105 | a character | hand it to the script's movement and send it to the world points listed after the `:` (FUN_001294a0, the goal FUN_00171710). The demo walks it there in straight lines (`held_step`): a point is done within 0.6 m, or given up once the walker hasn't come 0.1 m closer for 1 s (stuck: a guess, for the brain's route round what's in the way). The controlled character's walk ends as the script lets it go; another's goes on to its points | 0x171f7a |
+| 105 | a character | hand it to the script's movement and send it to the world points listed after the `:` (FUN_001294a0, the goal FUN_00171710), **in the move mode its second value gives** (FUN_000182c0 keeps it at brain+0x460, which the AI's move FUN_0004d970 takes as its mode 0: 2 a walk, 3 a run, 4 a dash; 41 of the game's 60 105s are a 3, #391: "Clips, looks and the end of a script"). The demo walks it there in straight lines (`held_step`) at that pace: a point is done within 0.6 m, or given up once the walker hasn't come 0.1 m closer for 1 s (stuck: a guess, for the brain's route round what's in the way). A walk ends when it arrives, or where the character stands when the script stops (the end pass) | 0x171f7a |
+| 104 | a character | a clip by name on its model, once or looped, eased in over the first real, at the second real's rate ("Clips, looks and the end of a script", `script_body::clip_step`, #391) | 0x1721ca |
+| 113 / 115 | a character | its look target (113) or aim target (115) is the event's second entity, until the script stops or another event replaces it: the head turns toward the look point, the held gun is aimed at the aim point (#391) | 0x171e2d / 0x171eeb |
+| 111 | a character | both guns' fire request held: it fires at its aim point until the script stops (#391; unfilmed) | 0x17230c |
 | 100 | a character | a command to its command handler (vtable +0x15c, 0x122040), the event's first value with 0 (#281, `command_100`). The scripts send three: CT_TOGGLE_WEAPON (9, eleven times) switches to its other gun, as Y does (play.rs `toggle_weapon`; silent for an AI member, as the switch sounds are the HUD weapon panel's, FUN_000cbec0, played only for a character a player slot controls, FUN_000bb220: the openings play their own `trigger_sound_weapon_select` / `_deselect`; the controlled character's is heard, #282); CT_RELOAD_WEAPON (17, five), with a gun in hand (none between a switch's put-away and its draw) and none in the second hand, takes a round out of a clip that isn't empty and reloads it (0x122069), so a full clip takes one round from the reserve; CT_TOGGLE_CROUCH (15, four) is logged, not run (below). That's how a fresh start's guns come: e34's opening switches Flint (13.06 s) and Tex (17.98 s, the LZR-50), e40's Hawk, Tex and Brutus (7.2-8.0 s) and reloads Flint's and Tex's (11mm 40 -> 39, Sonic 200 -> 199), as xemu read them after it (#196 notes) | 0x1722cc |
 
 * **START_PATH_ANIMATION** moves its first entity along its second (a path) over its `duration`
@@ -103,9 +108,10 @@ USER_EVENT goes to the controller of the entity it names. Each controller runs i
   their pads) as its home, but nothing sends them there: take11's watch log has the two on their
   spawn points to 0.1 m until Tex moves off, then following him (#227, [brain.md](brain.md),
   "The Confed marines").
-* **Not run** (logged, #232): codes 104, 110 (another script by name), 111, 113, 114 (a pad
-  rumble: #232's takes found it is not a camera shake; it waits for the pad, #149), 115, and
-  ATTACH_ENTITY. The tutorial uses none of them. Code 120, the screen fade, runs since #390 ("The
+* **Not run** (logged, #232): codes 110 (another script by name) and 114 (a pad rumble: #232's
+  takes found it is not a camera shake; it waits for the pad, #149), and ATTACH_ENTITY (#392).
+  The tutorial uses none of them. Codes 104, 111, 113 and 115 run since #391 ("Clips, looks and the
+  end of a script"). Code 120, the screen fade, runs since #390 ("The
   screen fade"). Code 100 runs since #281 (above), but for its CT_TOGGLE_CROUCH (15: 0x12247b asks
   for the crouch motion, standing up after FUN_0012b440's clearance when crouched): the demo's
   squad AI sets the crouch every frame for a member the script doesn't hold, so the toggle can't
@@ -330,6 +336,146 @@ Hooks: `BF_SCRIPT_LOG=1` prints each 120 as it runs (`120: a fade from [0, 0, 0]
 start fade (not begun)`), `BF_NO_FADE=1` leaves them out, and `BF_TEST_FADE` (mission.md) starts
 the same fades without a script.
 
+## Clips, looks and the end of a script (`play_script_body.rs`, #391)
+
+Part B of #232: the four codes that act on a character's body, and what the engine does to every
+running event as a script stops. Read from the COMPOUND controller's handler 0x171cd0 and its
+end callback 0x1724f0 (the analyst's answers, `todo/232-campaign-cutscenes/answers.md` §2-§4, then
+re-read here), checked against take01 (e34) and take02 (m01_a). Each code's handler hands the
+character a state (`Player::body`, `script_body::Body`); the character's own step plays it.
+
+* **104, a clip** (`104, 5, k, <clip>, rate1, rate2, int5, ms, int7, blend, f9, flag`; parser
+  FUN_001753f0 case 0x68, `%d, <%[^>]>, %f, %f, %d, %d, %d, %f, %f, %d`). The handler (0x1721ca)
+  fills FUN_000ce0e0's request block from the record and attaches the model's clip of that name
+  (FUN_001171d0 -> FUN_0023d240 -> FUN_00234190) as the blink does (faces.md "The blink": the same
+  block, whose fields that settled). What each field is, by where the block goes:
+  * `rate1` (the first real, block +0x10; 1.0 in all 20 uses) is the **ease**: the nodes move from the
+    pose they had to the clip's over this many seconds (the node controller 0x2536f0 makes a
+    transition source with it, 0x280330 weights it by w x w x (3 - 2 w): a smoothstep). The earlier
+    notes' "rate1" and "which is the rate" are settled: it is not a rate;
+  * `rate2` (block +8, the player's +0x28; 1.0 but 0.5 on m01_a's feral and 0.38 and 0.17 in
+    m01_b_vengar's two) is the clip's **play rate**: the player's step FUN_00233f80 advances the
+    clip's time by dt x +0x28 (0x233f96-0x233fab; FUN_000ce0e0 defaults it to 1.0 and the blink
+    sets it to 1.0 beside its 0.1 s ease). The feral's half speed is unfilmed;
+  * `int5` (before `ms`) picks the **mode** (FUN_00172400: 0 and 3 the hash 0xf9d40e62, 1 and 4
+    0xef2532de, 2 and 5 0x0ea20ad9, 3-5 set a flag bit; the player's +0x34), which the player's end
+    handling FUN_00233d40 acts on when the time passes the clip's length: 0xf9d40e62 **plays once**
+    (the time stays at the length, the model is told, the player ends), 0xef2532de **loops** (the clip
+    is attached again at the overshoot, mod its length), 0x0ea20ad9 **ping-pongs** (the same, with the
+    rate's sign flipped each cycle); the flag bit plays the clip backwards, its time measured from the
+    length (FUN_00233f80). The data has 0 and 1 (m02b-raise-bridge's `Sc_w1_alert` for 20 s and
+    e13_intro's idles run their `ms` past the clip's length with 1); the hashes' names aren't in the
+    names list, and 2-5 aren't played (they would be once);
+  * `f9` (block +0x18, the player's +0x2c) is the clip's weight over the transition, 1.0 in the data
+    (not applied); `blend` (block +0x14), `int7` (a byte that calls FUN_000120d0) and `k` (the
+    script player's pause, 0 in the data) aren't read by the attach; `flag` makes the request kind
+    0xf4e18a7c (not read: e13_intro's, m05_b_intro's and m01_brutus_idle's);
+  * `ms` is the record's duration and **never an end**: the parser gives every USER_EVENT
+    USE_SCRIPT_DURATION, the end callback does nothing for 104. The clip runs its own length
+    (e34's Brutus `Sc_w1_idle_cautious` 11.633 s = the 11633, m01_a's Tex 10.033 s, the feral's
+    `Sc_w1_idle_general` 9.967 s: in these the ms is the clip's length at rate 1; e13_intro's
+    looping idles have it longer or shorter).
+  The demo plays the clip as a layer of the character's own crossfade stack (play.rs `step_player`,
+  `Scripted` with an `ease`): in place (its root moves nothing), faded in over `rate1` s with the
+  smoothstep, at `rate2`, from its start; it ends at its length (a loop doesn't) to the gait's clip
+  again, and **is dropped when the character's motion changes** (the stick or an action: a 105 that
+  starts, a jump, a crouch), the motion system's next request replacing what the nodes play, a
+  reading, not read: e34's Brutus loses his at his own 105 (17.99 s) and m01_a's Tex his at his
+  (13.52 s). A clip the model doesn't have is skipped (logged); one for a character not in the world
+  does nothing (m01_a's 104 at 2.629 s on Tex, before his spawn at 6.543 s, got no hit in take02).
+* **113 and 115, a look and an aim** (`113, 2, ms, <part>, <bone>`: the two names `<null>` in all
+  eight uses; case 0x71 / 0x73). The handler (0x171e2d / 0x171eeb) takes the second entity's object
+  (FUN_000de9f0) and calls FUN_001200d0 / FUN_001201b0: the character's **look target** (char+0x64c)
+  / **aim target** (+0x684) is that object, with a point offset kept (+0x654..: for a character, its
+  head's place less its position as it is then, so the point follows its position but not its head's
+  motion; for any other object, such as m01_a's `fo_barrel_3`, none). An entity not in the world is no
+  object and the call only clears the old target. **The target stays until the script stops (the end
+  callback) or another event replaces it: the `ms` is not honoured** (take02's 3 / 8 / 1 s are the
+  authoring's lengths). Each update FUN_0011fd90 makes the look point: the target's position plus the
+  offset, and if its direction from the head makes a dot product with the facing under -0.55 (more
+  than ~123 degrees behind the face) the point is put **3 m straight ahead** instead; the point goes
+  where the reticle puts a player's (char+0x674), and the head's aim controller (the motion set's
+  `<aim h_07e97698="3">`: bones Bip01 Neck (Brutus's Neck1) to Bip01 Head, set-orientation, damping
+  0.5; slots 0 and 2 are the arms') turns the head to it. The aim target feeds the guns' aim point the same way
+  (FUN_0011f840, 0x11d093).
+  * **In the demo** (`resolve`, `apply_look`): a character target is its position plus the stored
+    offset each frame, a level object its place; the bones of the head's `<aim>` record (`Aim`, read
+    from the type's motion set: Neck to Head for Tex, Flint and Hawk, Neck1 to Head for Brutus) turn
+    (from the pose's own head direction to the point, `locomotion::turn`) at the record's damping, read as the
+    share of the remaining turn taken each game frame (1/30 s: a **guess**; the take has Tex's head in
+    its pose within 0.5 s, the demo's 75 % of the turn in 0.07 s and all of it in 0.5 s), inside a
+    neck's range (75 degrees across, 45 up, 50 down: a **guess**, the skeleton's limits aren't read),
+    and eases back to the animation's head when the target is released. The body's facing is not
+    touched. 115 aims the held character's gun at the point (`ai_target`) and raises it.
+  * **m01_a's three 113s.** Tex stands at direction_point4 (82.4, 130.1, -93.0, its facing +z) when the
+    first (3 s, 19.134 s) names `fo_barrel_3` (91.7, 129.8, -105.8), 15.9 m off and 126 to 142 degrees
+    behind his face (the demo faces his last step, 16 degrees off the point's +z): the point is put
+    3 m ahead, so the gaze is **level and fixed** until 27.408 s (the 113 at the colonist), not
+    turned 12 degrees down to the barrel as the first reading had it. From the camera that rides him
+    (0.9 m in front, 0.8 m over his origin, looking back level) a level gaze reads as up, as take02's
+    v 29.6-31.6 face does. The second and third (the colonist, 8 s and 1 s) turn it to the
+    colonist's head (0.5 m up).
+* **111, fire** (`111, 4, 1, 15000`: the first value is read, the second is the ms). With the first
+  set (0x17230c; 0x172494, a method of the controller's second interface, does the same for code
+  111, no caller found) both guns' fire request (weapon+0x224 bit 2, which CT_FIRE_WEAPON's 0x122630 and
+  the AI's FUN_000409e0 set) is set, and the weapon update (FUN_0022efe0) runs the fire loop
+  (FUN_0022f2a0, which also wants the trigger bit, +0x224 bit 1, that FUN_0011e000 sets while the
+  character may aim) on it. **The request lives one weapon update** (FUN_0022f770 clears it after the
+  loop; the update clears it at once while the cutscene bit is set, 0x22f003), so a fire held for the
+  event's length takes it set again every tick, which 0x172494 does for a running 111 if it is called
+  each tick (inferred: its caller isn't found; a 111 that set it once would fire one round or burst).
+  Nothing ends it but the event's: the character fires at its aim point until the script stops,
+  and then the demo's AI takes the gun. m05_a_outcast_fire_at_barrel (the only user, with the
+  five 115s) is unfilmed. It has no 122, so the cutscene bit is down and the guns fire; a 111 in a
+  script that also set the bit would fire nothing (the weapon update's first branch, 0x22efe6), and
+  the demo's `held_step` drops the request under the bit the same way.
+* **The end of a script** (`end_pass`, FUN_00174bd0 -> the engine's stop -> each event's end
+  callback, 0x1724f0, **in the event list's order**: time order, the file's among equal times, which
+  is the file's own, `Script::parse` sorting the events by time and all 179 files being written in
+  time order; and before the held characters are released). The tap
+  called it "the MARKER executor" and saw "the 100 / 104 / 105 events run again": it is not that; it
+  is the end of every running USER_EVENT, which is every one of them (no `duration` key: the parser
+  sets USE_SCRIPT_DURATION), so a burst at the stop. What it does by code (the byte table 0x1725b4):
+  **105** ends the scripted walk (FUN_00018330: the brain back to its earlier state, and, if that was
+  the default, a request for the idle motion, MT_IDLE 0x13): a character whose walk hasn't arrived
+  **is cut where it stands**, not snapped to its last point; **113** and **115** release their targets
+  (FUN_0008f6a0); the others (100, 104, 111, 119, 121) do nothing. Nothing is run again. The same
+  callback runs when a walk **arrives** (take01's hits at clk 21796, 22463 and 23092, each with the
+  walker's position frozen from then on): `held_step` ends a walk there. So the end of e34 places
+  nobody: Tex had arrived 36 ms before the stop, which is why he stands at his point from take01's
+  v 31.95; his absence from the picture for 0.45 s after the cut back (v 31.5-31.9) isn't the
+  script's. The demo's only change is the unfinished walk: before, a squad member's walk went on
+  after the release (Flint, warped 19 m off before his walk, kept walking at 1.75 m/s to his point,
+  the follow taking him only there); now he is cut where the stop finds him and the AI takes over at
+  once (the gait log: walking at 23.00 s, then back-stepping and running at 6.3 m/s to Tex).
+* **105's move mode** (found here, not in the ticket). The second value of a 105 is the brain's
+  move mode (FUN_000182c0 -> brain+0x460 -> FUN_0004d970's mode 0): 2 walks, 3 runs, 4 dashes. 41 of the
+  60 105s are 3s (the e-missions' openings, m09's, m01_a's feral), 14 are 2s (e34's four, m01_a's Tex), 3
+  are 4s (m03_a_end). The demo's walkers walked at one pace; now they go at it. m09_x_intro is the
+  check: the four 105s run 27.7 / 30.8 / 28.4 / 31.9 m, and now **arrive** at 6.00 / 8.07 / 9.00 / 9.73 s,
+  within half a second of the 119s that hold them at 6.5 / 8.0 / 9.5 / 10.0 s (a walk covered two
+  fifths of it by then, which the spec read as "the holds stop each walk where the character
+  stands"); take03's frames
+  have the four in the room by v 25-27 (script 9-11 s), as the run's, and not the walk's, which
+  has them still at the far doorway ("How it was checked").
+
+Hooks: `BF_SCRIPT_LOG=1` prints each clip (starts, rate, ease; missing from the set; ends;
+dropped), look and aim (what, where, released), 111, each 105 (its pace, from where, how far the
+last point is; "done at ..." on arrival) and the end pass (each walk done or cut, with how far
+short). `BF_BODY_LOG=1` prints, each half second while a character looks, the head's place, its
+turn and goal, and the animation's own head direction (the head's forward axis and aim record the
+first time), and, as a clip starts, the head's height in it at 0, 1, 2, 3, 5 and 8 s against the
+standing idle's.
+`BF_NO_SCRIPT_BODY=1` leaves 104, 111, 113 and 115 logged only, as before #391 (the A / B of a
+capture). `BF_SCRIPT_CAM=<s>,<x>,<y>,<z>,<yaw>,<pitch>[,<across>][;...]` makes the view a camera of
+the test's own (yaw and pitch in degrees, 0 looks down -z, left and up positive; 90 across without
+a seventh value) from sim second s over the game's and the script's, to look at what the scripts'
+cameras don't: m01_a's FOV_camera_0 rides Tex by an ATTACH_ENTITY (#392) the demo doesn't run, so
+`BF_SCRIPT_CAM=19.0,82.45,131.52,-92.64,16.2,0,90` puts the camera where it would be (0.9 m ahead
+of him, 0.8 m over his origin, level) after his walk. A fire for the outcasts of m05_a:
+`BF_MAP=m05_a BF_SCRIPT=m05_a_outcast_fire_at_barrel,2 BF_TRIGGER_FIRE="h_f632b4a7,10,0.3;h_ff358431,10,0.3"`
+spawns two of the five (signal 10) before the script.
+
 ## The mission title card (`play_title.rs`, #248)
 
 The card in the top right as a level opens ("Brute Force / Welcome to the 23rd!", "Rescue Brutus /
@@ -518,6 +664,12 @@ names.
   of a script's 120s either. `BF_MISSION_LOG=1` prints each script fade as it starts and
   `BF_TEST_FADE=<s>,<r>,<g>,<b>,<to|from>,<secs>[;...]` starts the same fades without a script
   (mission.md "A level's start"; "The screen fade" above).
+* #391 ("Clips, looks and the end of a script" above): `BF_SCRIPT_LOG=1` also prints each 104, 111,
+  113 and 115, a clip's start, end and drop, each 105's pace and its arrival, and the end pass;
+  `BF_BODY_LOG=1` the head turns of the 113s (each half second) and a clip's head heights; `BF_NO_SCRIPT_BODY=1` leaves
+  104, 111, 113 and 115 logged only (the A / B of a capture); `BF_SCRIPT_CAM=<s>,<x>,<y>,<z>,<yaw>,<pitch>[,<across>][;...]`
+  puts the view at a camera of the test's own from sim second s (degrees; 90 across by default),
+  over the game's and the script's.
 
 ```sh
 # the opening, as the level starts
@@ -530,6 +682,14 @@ BF_MAP=tutorial BF_SCRIPT_LOG=1 BF_TEST_GOTO=-15.6,-87.4,-15.6,-87.4 BF_MUTE=1 B
 BF_MAP=tutorial BF_SCRIPT_LOG=1 BF_SCRIPT=tutorial_ending,1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # every script of the game read
 BF_SCRIPT_CHECK=1 cargo run --bin bf_level
+# e34's opening with its clip, and with its walks' end pass: Flint put 19 m off before his walk, so
+# the stop finds it unfinished and cuts it (#391)
+BF_MAP=e34 BF_SCRIPT_LOG=1 BF_TEST_WARP="19.9,flint,-103,-96" BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# m01_a's opening: Tex's clip and look-ats, the feral's run and clip; the head's turns; Tex's face from
+# where his attached camera would be (0.9 m ahead, 0.8 m up, after his walk)
+BF_MAP=m01_a BF_SCRIPT_LOG=1 BF_BODY_LOG=1 BF_SCRIPT_CAM="19.0,82.45,131.52,-92.64,16.2,0,90" BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# m05_a's outcasts aim at a barrel and fire (two of the five spawn: signal 10 to their spawn-triggers)
+BF_MAP=m05_a BF_SCRIPT_LOG=1 BF_SCRIPT=m05_a_outcast_fire_at_barrel,2 BF_TRIGGER_FIRE="h_f632b4a7,10,0.3;h_ff358431,10,0.3" BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 ```
 
 `BF_TEST_GOTO`'s autopilot turns the camera to its goal every frame (or down -z when it stands
@@ -630,14 +790,97 @@ frames were compared side by side.
   (45) and m01_a (60) are the same pixels, the tutorial's ending (the end fade and the end screen's opening, 200
   frames) too, and `BF_TEST_FADE`'s red and black fades; the frames differ only by the
   effects' run-to-run noise (0.001-0.17 of 255 on the mean, as two baseline runs do).
+* **Clips, looks and the end of a script** (#391; BF_CAPTURE at 15 fps, 1280 x 720, `BF_NO_FADE=1`,
+  the take's frame for a script time from the tap's hits: v 22.77 for e34's 104 at 15.451 s, and the
+  picture 0.1 s behind; against `bf_play_43ff917.exe`, main's build while this ran: #386's AI
+  grenade throw is its only difference from the branch's base; `BF_NO_SCRIPT_BODY=1` is the A / B
+  on the branch's own build). Unit tests: `cargo test` (the clip's and the look's fields read, the
+  end pass, the pace, the held aim and fire).
+  * **e34, Brutus's 104** (take01 v 22.4 / 23.27 / 23.89 / 24.56 / 25.2 / 25.9 against the demo's
+    script 15.07 / 15.73 / 16.40 / 17.07 / 17.60 / 18.27 s): the log has it play at 15.47 s (11.633 s
+    long, eased in over 1 s) until his own 105 starts at 17.99 s. The take's Brutus is upright and
+    hunched at v 22.4, bent forward with his head down and the gun held low from v 23.3, deepest by
+    v 23.9-24.6; the demo's goes the same way, upright at 15.07 s, forward from about 16 s (the
+    smoothstep's middle) and low at 17.1 s. Main's, with no clip, leans in those frames too (the
+    camera is close and moving, so the framing does part of it) but less: the branch's head is lower
+    and more forward, a difference of degree, not of kind. Its deepest stoop comes 0.5-0.7 s after
+    the take's (the tester's reading; the 1 s ease-in). The camera path, the squad round him and the
+    title card are the same; the lighting differs.
+    As a number (`BF_BODY_LOG`): Brutus's head over his root in the clip is 0.706 m at its first frame,
+    0.555 at 1 s, 0.545 at 2 s, 0.524 at 3 s and 0.585 at 5 s, against the standing idle's 0.579: the
+    clip starts 13 cm above the idle and goes 2-5 cm under it within a second, the stoop the take
+    shows from v 22.8, and the ease reaches it a second after the event.
+  * **e34's end pass**: the walks are all done before the stop in the demo (Tex at 23.00 s at
+    (-82.9, -82.6), the tap's 23.092 at (-83.4, -82.8); Brutus 21.53 at (-86.8, -84.0), 21.796 at
+    (-87.2, -84.2); Hawk 21.60 at (-89.1, -87.9), 22.463 at (-89.5, -87.8); Flint 22.87 at (-90.5,
+    -83.6) where the game's was cut at (-91.3, -83.9): the demo's arrive 0.1-0.9 s early, the 0.6 m
+    radius), so the pass cuts nothing there. With Flint put 19 m away before his walk
+    (`BF_TEST_WARP=19.9,flint,-103,-96`): the log has "flint_0's 105 ends: its walk is cut where it stands,
+    13.6 m short of its point at -99.7 -92.9", and `BF_GAIT_LOG` has him at (-99.80, -92.99)
+    walking at 23.00 s on both builds, then main's walking on at 1.75 m/s along the scripted line
+    (-96.04, -89.31 at 26.0 s, at his point at 31.9 s) and the branch's back-stepping and
+    running to Tex at 6.3 m/s from 23.13 s.
+  * **m01_a, Tex's 113s and the feral** (take02): the log has the 104 at 12.576 s (dropped at his 105,
+    13.52 s), the 113 at the barrel at 19.134 s (the head's turn 19.6 of 26.1 degrees at 19.20 s,
+    29.4 of 29.5 at 19.73 s; the pose's own head direction sweeps 30 degrees either way, and the turn
+    cancels it, the head held within 0.2 degrees of straight ahead to 27.4 s) and the two at the
+    colonist (27.408 s, 34.665 s: the head held within a few degrees of him, the turn's -44 degrees
+    at 27.7 s cancelling the pose's +38), and the
+    feral's 105 as a run (done at 25.6 s, the game's 104 at 27.198 s after it) with its clip playing
+    from 27.2 s to 47.13 s (9.967 s at half speed). Frames with `BF_SCRIPT_CAM` at the attached camera's
+    place after Tex's walk (0.9 m ahead, 0.8 m over his origin, level, 90 across): take02 v 29.6 /
+    30.6 / 31.6 against the demo's 19.4 / 20.2 / 21.0 s with the look, and without it
+    (`BF_NO_SCRIPT_BODY=1`). The take has the body upright with the arms down and the gun low at
+    the lower left, the head back with the eyes up and fixed for the 3 s; the demo with the
+    look has the same body and a head back, eyes up and fixed; without it the head wanders across
+    (the idle's own, 30 degrees each way over 14 s) and looks to the side. The camera sits closer
+    than the take's: its field of view isn't the level's (the camera object's own, not read for the
+    hook's). What isn't matched: the take's feral **kneels** from v 38.3 (script 28.3 s), the
+    demo's stands (its idle isn't a kneel; the clip plays at half speed over the idle and shows the
+    standing hunch). Tex's profile at the colonist (take02 v 42-46.3 against the demo's script
+    32-36 s, camera_51's path in both) has him facing left with the gun down toward him in both.
+  * **m05_a, 115 and 111**: unfilmed. With two of the five outcasts spawned (signal 10) the log has
+    `m05_feral_meancast_5` aim at `fo_barrel_burnt_2` (23.1 m away) at 0.008 s and hold the fire
+    request at 0.412 s; frames at 15 fps show the muzzle flash at 0.67 s into the script and the
+    barrel exploding at 0.87 s; the trigger log has the level's script-trigger (trigger_script242)
+    operated by the barrel's DESTROYED in the frame the script ends ("ends: ... releases its aim
+    target ... lets go of the triggers").
+  * **m09_x_intro** (the move mode; take03 v 19.0 / 21.5 / 23.0 / 25.2 / 27.5 against the demo's
+    script 4 / 6 / 7 / 9 / 11 s on the branch and on main): the take has the room empty but for a far
+    figure to v 21.5, Tex entering at v 23, three or four in the room at v 25.2 and four standing at
+    v 27.5; main's walkers are still one far figure at every time; the branch's have one running in
+    at 4-7 s (too early by about 1.5 s: the straight walk, not the brain's route round the
+    door), two or three in the room at 9 s and standing at 11 s.
+  * **The tutorial** (the 105 pace, the layer stack, the end pass and `held_step` all touch it):
+    `BF_MAP=tutorial`, 420 frames saved every sixth, 70 against main's: the worst frame's mean
+    absolute difference is 0.046 of 255 and no frame has a pixel differing by more than 24
+    (the run-to-run noise): the opening is unchanged.
 
 ## Not done, or not known
 
-* The codes and event types the tutorial doesn't use (above, #232). LOOK_AT is read as "along
+* The codes and event types the tutorial doesn't use (above, #232): 110, 114 and ATTACH_ENTITY
+  (#392) are not run; 104, 111, 113 and 115 are (#391). LOOK_AT is read as "along
   the path" (FUN_0028b000 from `up` and `front`), unchecked: no tutorial path has it.
-* 105's walk is a straight line at a walk to each point, not the brain's goal (FUN_00171710:
-  the AI's routes, #227), given up where it's stuck (a guess). Its pause field isn't read. No
-  tutorial character it names is in the world at the time.
+* 105's walk is a straight line at its move mode's pace (#391: a walk, a run or a dash) to each
+  point, not the brain's goal (FUN_00171710: the AI's routes, #227), given up where it's stuck (a
+  guess). It arrives early against the game's (0.1-0.9 s on e34's four: the 0.6 m radius is a guess)
+  and m09_x's first runner comes in 1.5 s ahead of take03's (no route round the door). Its pause
+  field isn't read, nor what it faces at its last point (a direction point has an orientation: the
+  demo's walker faces its last step; m01_a's Tex has the same either way). No tutorial character it
+  names is in the world at the time.
+* **#391's guesses** ("Clips, looks and the end of a script"). 104: the feral's half speed is
+  unfilmed (shot 1b of the shot list); the modes 2-5 (ping-pong, backwards) are read from the code
+  (FUN_00233d40, FUN_00233f80) and not played, the data having 0 and 1; what ends a clip: the demo
+  drops it when the character's motion changes (one that lands on a moving character never starts)
+  and fades to the gait's clip at its end, neither seen (take01's Brutus and take02's Tex both
+  start a walk within 2.5 and 1 s of theirs); and the 1 s ease-in puts the deepest stoop of e34's
+  Brutus 0.5-0.7 s after take01's (the tester's reading). 113: the head's speed (the aim record's damping 0.5 read as a share
+  per game frame) and range, the facing the behind-the-face test uses (the body's: the game's is the
+  AI sensor's frame, char+0x1b4 vtable +0x28), and that the body doesn't turn with it. The 119's
+  v2..v5 flags (FUN_001268b0: char+0x7d8 bits 4-6, "puppet" mode: the character update jumps over its
+  normal body at 0x11d0d3 with bit 4 set) aren't run, and whether a 113's head turn needs them is
+  not read (take02 shows the turn without them). 115 and 111 (m05_a) are unfilmed. A script
+  played again while it plays ends its events first (the engine's reset isn't read).
 * A spawned squad member's controls can leak for one frame between its spawn and the 119 that
   holds it, where the two come in different frames (e40).
 * Turning along a path of more than two keys slerps between the two keys either side. What
