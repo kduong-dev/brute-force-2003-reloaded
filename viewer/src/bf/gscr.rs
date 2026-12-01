@@ -374,18 +374,55 @@ pub struct PathAnimation {
     pub event_flags: u32,
 }
 
-/// The path animation flags (the globals FUN_0026b7d0 registers; the running event tests its
-/// +0x28 with them, 0x275290).
+/// The path animation and attachment flags (the globals FUN_0026b7d0 registers; the running
+/// events test their +0x28 with them: the path's update 0x275290, the attachment's 0x276a40).
 pub mod flags {
     /// USE_SCRIPT_DURATION: runs until the script ends (0x275250: no end time)
     pub const USE_SCRIPT_DURATION: u32 = 1;
-    /// POSITION: the target goes to the path's point
+    /// POSITION: the target goes to the path's point; an attached child to its parent's place
     pub const POSITION: u32 = 2;
-    /// ORIENTATION: and turns as the path's keys do
+    /// ORIENTATION: and turns as the path's keys do; an attached child as its parent does
     pub const ORIENTATION: u32 = 4;
     /// LOOK_AT: with ORIENTATION, it looks along the path instead (FUN_0028b000 from `up` and
-    /// `front`)
+    /// `front`); an attached child without ORIENTATION or PARENT_CHILD turns its `front` axis at
+    /// its parent's origin (0x276d67)
     pub const LOOK_AT: u32 = 8;
+    /// ENTITY_RELATIVE: an attached child's `offset` is turned by its parent's 3x3 before it's
+    /// added (FUN_00066160 at 0x276c51); no script of the game's has it
+    pub const ENTITY_RELATIVE: u32 = 32;
+    /// PARENT_CHILD: the attachment keeps the child where it stood against its parent at the
+    /// begin (0x2768d0: `inv(T_parent) x T_child`), its `offset` unread
+    pub const PARENT_CHILD: u32 = 64;
+}
+
+/// An ATTACH_ENTITY's parameters (the event's record, FUN_0026cb40 case 8: `new 0xb0`,
+/// FUN_00276700 -> FUN_002767e0; the running event's vtable 0x3926c8, its begin 0x2768d0 and its
+/// update 0x276a40). The event's first entity is the child (the record's +0x3c), its second the
+/// parent (+0x40). 47 in the game's scripts: cameras on characters (m01_a's FOV_camera_0 on Tex,
+/// m09_b's camera_startup_02 on a marine), e40's eight spawn-triggers and e16's destroyer on a
+/// ship or a character, point lights and effect objects on vehicles.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Attach {
+    /// `duration` (s; the record's +0x38 in ms): the event ends at its start plus this (+0x1c,
+    /// 0x2768e7), and nothing is put back then. 10000 on 40 of the 47, "to the script's stop"
+    pub duration: f32,
+    /// `offset` (+0x48..+0x50): the child's place from its parent's, in world axes (turned by the
+    /// parent only with ENTITY_RELATIVE); not read with PARENT_CHILD
+    pub offset: Vec3,
+    /// `up` / `front` (+0x58 / +0x5c, axes: X_AXIS 0 .. NEG_Z_AXIS 5): the frame LOOK_AT builds
+    /// (FUN_0028b000); Y_AXIS and NEG_Z_AXIS on all 47
+    pub up: i64,
+    pub front: i64,
+    /// `target_type` (+0x54, FUN_0026b730): 0 for ROOT, the parent's own transform. The scripts'
+    /// `ROOT` isn't a global FUN_0026b7d0 registers, so it reads as 0; another value with a
+    /// `target_part` takes a part of the parent's model (0x276b30), which no script does
+    pub target_type: i64,
+    /// `target_part` (+0x60: the part's name), None on all 47
+    pub target_part: Option<String>,
+    /// `flags` (+0x28): POSITION, ORIENTATION, LOOK_AT, ENTITY_RELATIVE, PARENT_CHILD (`flags`);
+    /// USE_SCRIPT_DURATION when the table has no `duration` (the common record's rule, as the
+    /// path's)
+    pub flags: u32,
 }
 
 /// A USER_EVENT's `user_event_data` = "<code>, <n>, args" (FUN_001753f0: sscanf "%d, %d", then
@@ -517,7 +554,9 @@ pub enum EventKind {
     User(UserEvent),
     /// START_PATH_ANIMATION (6): its first entity follows its second, a path
     Path(PathAnimation),
-    /// any other type, by its global's value (ATTACH_ENTITY 8 ...: #232's), with its table
+    /// ATTACH_ENTITY (8): its first entity rides its second (#392)
+    Attach(Attach),
+    /// any other type, by its global's value, with its table (none in the game's scripts)
     Other(i64, Table),
 }
 
@@ -611,6 +650,18 @@ fn event(t: &Table) -> Result<Event, String> {
             flags: params.num("flags").map(|f| f as u32)
                 .unwrap_or(if params.get("duration").is_none() { flags::USE_SCRIPT_DURATION } else { 0 }),
             event_flags: params.num("event_flags").unwrap_or(0.0) as u32,
+        }),
+        // (FUN_002767e0's fields from the table FUN_0026cb40 read; the defaults its other branch
+        // sets, Y_AXIS up and NEG_Z_AXIS front)
+        8 => EventKind::Attach(Attach {
+            duration: params.num("duration").unwrap_or(0.0) as f32,
+            offset: params.get("offset").and_then(Lua::vec3).unwrap_or(Vec3::ZERO),
+            up: params.num("up").unwrap_or(1.0) as i64,
+            front: params.num("front").unwrap_or(5.0) as i64,
+            target_type: params.num("target_type").unwrap_or(0.0) as i64,
+            target_part: params.str("target_part").filter(|s| !s.is_empty()).map(str::to_string),
+            flags: params.num("flags").map(|f| f as u32)
+                .unwrap_or(if params.get("duration").is_none() { flags::USE_SCRIPT_DURATION } else { 0 }),
         }),
         k => EventKind::Other(k, params),
     };
@@ -711,6 +762,27 @@ events =
         assert_eq!((c.mode, c.blend, c.flag), (1, 1.0, true));
         assert!(UserEvent::parse("105, 4, 0, 2, 1, 0, 1:wpoint1380").clip().is_none());
         assert!(UserEvent::parse("104, 5, 0, <null>, 1, 1, 0, 1, 0, 0, 1, 0").clip().is_none(), "a clip with no name");
+    }
+
+    /// ATTACH_ENTITY's record (FUN_002767e0): e40's spawn-trigger on its dropship and m09_b's camera
+    /// on its marine, as the files write them. `ROOT` isn't a registered global: 0.
+    #[test]
+    fn reads_an_attach() {
+        let src = r#"duration = 55.715;
+entities = { };
+events =
+{
+	{0.100000, ATTACH_ENTITY, {"trigger_spawn_enemyone", "shrikedrop"}, {duration = 10000.000000, offset = {11.936554,-24.599991,-1.613811}, up = Y_AXIS, front = NEG_Z_AXIS, target_type = ROOT, flags = POSITION + ORIENTATION + PARENT_CHILD}},
+	{0.032000, ATTACH_ENTITY, {"camera_startup_02", "m09_npc_confed_marine_3"}, {duration = 6.500000, offset = {-2.128784,0.580786,1.597473}, up = Y_AXIS, front = NEG_Z_AXIS, target_type = ROOT, flags = POSITION + LOOK_AT}}
+};"#;
+        let s = Script::parse("e40_shrike_dropship", src).unwrap();
+        // (sorted by time: m09_b's first)
+        let EventKind::Attach(a) = &s.events[0].kind else { panic!() };
+        assert_eq!((a.duration, a.flags, a.up, a.front, a.target_type), (6.5, flags::POSITION | flags::LOOK_AT, 1, 5, 0));
+        assert!((a.offset - Vec3::new(-2.128784, 0.580786, 1.597473)).length() < 1e-6);
+        assert_eq!(s.events[0].entities, vec!["camera_startup_02".to_string(), "m09_npc_confed_marine_3".to_string()]);
+        let EventKind::Attach(a) = &s.events[1].kind else { panic!() };
+        assert_eq!((a.duration, a.flags, a.target_part.as_deref()), (10000.0, flags::POSITION | flags::ORIENTATION | flags::PARENT_CHILD, None));
     }
 
     /// Codes 113 and 115 (`113, 2, ms, <part>, <bone>`): the duration and two names, `<null>` for

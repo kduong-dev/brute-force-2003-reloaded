@@ -46,8 +46,18 @@
 //!    targets (0x171e2d / 0x171eeb), 111: its triggers held (0x17230c): `clip_104`,
 //!    `look_113_115`, `fire_111` hand them to the character (play_script_body.rs, #391);
 //!  * every other code (110, 114, ...: #232) is logged, not run.
-//! START_PATH_ANIMATION moves its first entity (a camera here) along its second (a path) over its
-//! `duration` (the event class at 0x392520: 0x275290 each frame): see `PathCurve`.
+//! START_PATH_ANIMATION moves its first entity (a camera, a level object such as e40's dropship, a
+//! trigger) along its second (a path) over its `duration` (the event class at 0x392520: 0x275290
+//! each frame): see `PathCurve`. ATTACH_ENTITY (#392, the event class at 0x3926c8: its begin
+//! 0x2768d0, its update 0x276a40 each frame) has its first entity ride its second: with
+//! PARENT_CHILD where it stood against it as it began (its `offset` unread), else at the parent's
+//! place plus the offset in world axes, turned as the parent or looking at its origin: e40's
+//! spawn-triggers under the dropship, m01_a's camera before Tex's face, m09_b's behind its marine
+//! (`attach_begin`, `attach_update`). Both find their entities each frame (`bind`: a camera-object,
+//! a character, a level object, a trigger), run in the order they began, and leave everything
+//! where it is at their end or the script's stop. A level object they move is drawn there
+//! (`place_objects`) and heard there (a sound-trigger on it: `Triggers::object_moved`); a trigger
+//! makes its copies there (`Triggers::set_transform`).
 //!
 //! The end of a script (#391, `end_pass`): the engine's stop calls each running USER_EVENT's end
 //! callback (0x1724f0) in the event list's order (time order, the file's among equal times:
@@ -78,14 +88,18 @@
 //!  * BF_SCRIPT_CAM=<s>,<x>,<y>,<z>,<yaw>,<pitch>[,<across>][;...] (#391): from sim second s the view
 //!    is that camera of the test's own (degrees; 90 across without a seventh value), over the
 //!    game's and the script's: `view`. BF_BODY_LOG=1 is play_script_body.rs's.
+//!  * BF_SCRIPT_TRACK=<s> (#392): every s seconds of a script's clock, where each thing its paths
+//!    and attachments move is (`track`: a path's target, an attachment's child and parent), the
+//!    numbers the #232 takes' watch logs track.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use bf_viewer::bf::gscr::{self, flags, EntityKind, EventKind, PathAnimation, Script, UserEvent};
+use bf_viewer::bf::gscr::{self, flags, Attach, EntityKind, EventKind, PathAnimation, Script, UserEvent};
 use bf_viewer::bf::hash::h;
 use bf_viewer::bf::triggers::sig;
+use bf_viewer::level_scene::Placed;
 
 use super::triggers::Triggers;
 use super::*;
@@ -99,7 +113,57 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Cutscenes>()
         .add_systems(OnEnter(AppState::Playing), start.after(setup))
         .add_systems(OnExit(AppState::Playing), finish)
-        .add_systems(Update, view.after(update_hud).run_if(in_state(AppState::Playing)));
+        .add_systems(Update, (view.after(update_hud), place_objects.after(super::triggers::run),
+                              ride_characters.after(update_player).before(view)).run_if(in_state(AppState::Playing)));
+}
+
+/// The attachments whose parent is a character, updated once more after the characters have
+/// stepped this frame (play.rs `update_player`), so what rides one is where it is now: the
+/// triggers' frame, where the scripts run (`step`), comes before the characters' step, and a camera
+/// on a running character was put a frame behind him (m09_b's camera_startup_02 on its marine at
+/// 5.5 m/s: 0.37 m at the capture's 15 frames a second, the marine 12% smaller in the shot than
+/// take03's). The update (0x276a40) is the same function of where the two stand, so a second one in
+/// a frame only brings the child up to date; its end is the first's to find. The game's order of
+/// its script engine and its characters' update isn't traced: take03 has the marine no farther
+/// than this (the inference).
+fn ride_characters(mut cs: ResMut<Cutscenes>, mut tr: ResMut<Triggers>, player: Res<Player>, squad: Res<Squad>) {
+    let cs = &mut *cs;
+    for k in 0..cs.players.len() {
+        if !cs.players[k].playing || cs.players[k].paused {
+            continue;
+        }
+        let now = cs.players[k].ms;
+        let mut running = std::mem::take(&mut cs.players[k].running);
+        for r in &mut running {
+            if let Running::Attach(run) = r {
+                if matches!(bind(cs, &tr, &player, &squad, run.parent), Some(Bound::Unit(_))) {
+                    attach_update(cs, &mut tr, &player, &squad, run, now);
+                }
+            }
+        }
+        // (no event begins here: the list is the one taken)
+        cs.players[k].running = running;
+    }
+}
+
+/// The level objects a script has moved (a path, an attachment: #392) drawn where they are now:
+/// their models' roots (`level_scene::Placed`, by name) put at `Cutscenes::objects`' transforms,
+/// after the triggers' frame (play_triggers.rs `run`, whose `script::step` moved them). Their
+/// collision (`arena`) stays where the level places them: the demo's world collision is fixed.
+fn place_objects(cs: Res<Cutscenes>, mut placed: Query<(&Placed, &mut Transform)>) {
+    if cs.moved.is_empty() {
+        return;
+    }
+    for (p, mut t) in &mut placed {
+        if p.name != 0 && cs.moved.contains(&p.name) {
+            if let Some(m) = cs.objects.get(&p.name) {
+                let to = Transform::from_matrix(*m);
+                if *t != to {
+                    *t = to;
+                }
+            }
+        }
+    }
 }
 
 /// The world's cutscene bit (world+0xc50 bit 4: set by a script's 122, cleared by its 123,
@@ -247,9 +311,20 @@ pub struct Cutscenes {
     scripts: HashMap<u32, Arc<Script>>,
     /// the scripts that have been started (one player each), in the order they first were
     players: Vec<Playing>,
-    /// the level's camera-objects by name: where each is now (paths move them) and its horizontal
-    /// FOV (degrees)
+    /// the level's camera-objects by name: where each is now (paths and attachments move them)
+    /// and its horizontal FOV (degrees)
     cameras: HashMap<u32, (Mat4, f32)>,
+    /// the level's objects a COMPOUND entity can be bound to (FUN_00175090: the world object of
+    /// its name; not a character's placement, which is a character, nor a spawn-trigger's template,
+    /// out of the world) by name: where each is now (a path or an attachment moves it: e40's
+    /// `shrikedrop` and the vehicles, #392)
+    objects: HashMap<u32, Mat4>,
+    /// the objects a script has moved: `place_objects` draws them where `objects` has them
+    moved: HashSet<u32>,
+    /// BF_SCRIPT_TRACK=<s>: the interval (s of a script's clock) of the track log, 0 none; and the
+    /// script clock (ms) each script last printed it at
+    track: f32,
+    tracked: HashMap<u32, i64>,
     /// the level's paths by name
     paths: HashMap<u32, PathCurve>,
     /// the level's world points by name (105's): where, and their orientation if they have one
@@ -319,7 +394,8 @@ fn test_cams() -> Vec<TestCam> {
 
 /// A script's player (the 0x130-byte object FUN_00174620 makes): the script, whether it's
 /// playing, a start asked (+0xa4), paused (+0x7c), its clock (ms, +0x88), the next event, its
-/// running path animations (+0x98) and the characters it holds (its list at +0xc4).
+/// engine's events under way (the path animations, +0x98, and the attachments) and the
+/// characters it holds (its list at +0xc4).
 struct Playing {
     script: u32,
     playing: bool,
@@ -329,17 +405,73 @@ struct Playing {
     /// the clock in seconds, kept whole (the manager's own, FUN_00174270, turned into ms)
     secs: f64,
     next: usize,
-    paths: Vec<Running>,
+    running: Vec<Running>,
     held: Vec<u32>,
 }
 
-/// A START_PATH_ANIMATION under way: who moves (an entity name's hash), along which path, from
-/// when (ms), its parameters.
-struct Running {
-    target: u32,
+/// An event of the script engine under way: a START_PATH_ANIMATION (vtable 0x392520, its update
+/// 0x275290) or an ATTACH_ENTITY (vtable 0x3926c8, its update 0x276a40). Each runs its update every
+/// tick, in the order they began (`update`), until its end; the script's stop (FUN_00174bd0) drops
+/// them all and puts nothing back.
+enum Running {
+    Path(PathRun),
+    Attach(AttachRun),
+}
+
+/// A START_PATH_ANIMATION under way: who moves, along which path, from when (ms), its parameters.
+struct PathRun {
+    target: EntityRef,
     path: u32,
     from: i64,
     anim: PathAnimation,
+}
+
+/// An ATTACH_ENTITY under way (the running event's record, FUN_002767e0): its child (the event's
+/// first entity, +0x3c) and parent (its second, +0x40); its end in ms of the script's clock (+0x1c;
+/// None for USE_SCRIPT_DURATION's -1); with PARENT_CHILD the child's transform in its parent's frame
+/// taken as it began (+0x80; None when either wasn't in the world then: nothing is kept, and the
+/// update moves nothing); its parameters; whether a child that can't be moved here has been told.
+struct AttachRun {
+    child: EntityRef,
+    parent: EntityRef,
+    end: Option<i64>,
+    rel: Option<Mat4>,
+    attach: Attach,
+    told: bool,
+}
+
+/// A script entity as an event names it: its type, whether it's a level trigger (a MARKER with the
+/// template `trig`) and its name's hash. What it's bound to is looked up from this every tick
+/// (`bind`), as the engine finds the event's entities in its entity map every tick (FUN_0024ff60 in
+/// 0x2768d0 and 0x276a40, 0x275290): a spawn's copy is there once it's made, a character gone isn't.
+#[derive(Clone, Copy, Debug)]
+struct EntityRef {
+    kind: EntityKind,
+    trig: bool,
+    name: u32,
+}
+
+impl EntityRef {
+    /// The entity of script `s` named `name` (Unknown when the script doesn't list it).
+    fn of(s: &Script, name: &str) -> EntityRef {
+        let e = s.entity(name);
+        EntityRef { kind: e.map_or(EntityKind::Unknown, |e| e.kind), trig: e.is_some_and(|e| e.template == "trig"), name: h(name) }
+    }
+}
+
+/// What a script entity is bound to in the demo's world, where a path or an attachment reads and
+/// writes its transform (FUN_00175090 binds them by name: a CAMERA to the level's camera-object, a
+/// COMPOUND to the world object of its name, a MARKER `trig` to the level's trigger).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Bound {
+    /// a level camera-object (`Cutscenes::cameras`)
+    Camera(u32),
+    /// a character in the world, by the name the level's triggers know it by (`unit`)
+    Unit(u32),
+    /// a level object (a game-object: e40's `shrikedrop`, the vehicles; `Cutscenes::objects`)
+    Object(u32),
+    /// a level trigger with a transform (`Triggers::transform`)
+    Trigger(u32),
 }
 
 /// What the triggers ask of the cutscenes (play_triggers.rs pushes them; `step` does them).
@@ -393,6 +525,8 @@ fn start(mut commands: Commands, game: Res<GameData>, map: Res<MapLevel>, curren
     CUTSCENE.store(false, Ordering::Relaxed);
     LEVEL_STARTED.store(false, Ordering::Relaxed);
     let mut cs = Cutscenes { log: std::env::var("BF_SCRIPT_LOG").is_ok(), bars_to: 0.0, test_cam: test_cams(), ..Default::default() };
+    // test hook (#392): BF_SCRIPT_TRACK=<s>, the track log's interval
+    cs.track = std::env::var("BF_SCRIPT_TRACK").ok().and_then(|v| v.trim().parse::<f32>().ok()).filter(|s| *s > 0.0).unwrap_or(0.0);
     let hook = std::env::var("BF_SCRIPT").ok();
     cs.off = hook.as_deref().is_some_and(|v| matches!(v.trim(), "off" | "none" | "0"));
     cs.skip_start = !spawns_wait();
@@ -411,6 +545,11 @@ fn start(mut commands: Commands, game: Res<GameData>, map: Res<MapLevel>, curren
         cs.paths = level.paths.iter().map(|p| (p.name, PathCurve::new(p))).collect();
         cs.points = level.objects.iter().filter(|o| o.name != 0)
             .map(|o| (o.name, (o.transform.w_axis.truncate(), o.oriented.then(|| Quat::from_mat4(&o.transform))))).collect();
+        // (a character's placement is a character, `unit`; a spawn-trigger's template is out of the
+        // world until its copy is made, FUN_000dfe90)
+        let templates = level.spawn_templates();
+        cs.objects = level.objects.iter().filter(|o| o.name != 0 && o.tag != h("character-object") && !templates.contains(&o.name))
+            .map(|o| (o.name, o.transform)).collect();
     }
     if cs.log {
         cs.names = game.0.script_names.clone();
@@ -611,7 +750,7 @@ fn take_requests(cs: &mut Cutscenes, tr: &mut Triggers, player: &mut Player, squ
                 let k = match cs.players.iter().position(|p| p.script == script) {
                     Some(k) => k,
                     None => {
-                        cs.players.push(Playing { script, playing: false, restart: false, paused: false, ms: 0, secs: 0.0, next: 0, paths: vec![], held: vec![] });
+                        cs.players.push(Playing { script, playing: false, restart: false, paused: false, ms: 0, secs: 0.0, next: 0, running: vec![], held: vec![] });
                         cs.players.len() - 1
                     }
                 };
@@ -655,7 +794,8 @@ fn update(cs: &mut Cutscenes, k: usize, tr: &mut Triggers, player: &mut Player, 
         release(&held, player, squad);
         let p = &mut cs.players[k];
         (p.restart, p.playing, p.paused, p.ms, p.secs, p.next) = (false, true, false, 0, 0.0, 0);
-        p.paths.clear();
+        p.running.clear();
+        cs.tracked.remove(&script);
         // every character it names that's in the world, held (FUN_00174e10 -> FUN_00174cd0; one
         // not in the world yet isn't bound to it)
         let mut held: Vec<u32> = vec![];
@@ -694,21 +834,40 @@ fn update(cs: &mut Cutscenes, k: usize, tr: &mut Triggers, player: &mut Player, 
             return true;
         }
     }
-    // the path animations under way (the list at +0x98: each one's update, 0x275290, until its end)
-    let paths = std::mem::take(&mut cs.players[k].paths);
-    let mut keep = vec![];
-    for r in paths {
-        let done = follow(cs, &r, now);
-        if !done {
-            keep.push(r);
-        } else if cs.log {
-            println!("t {:.2}: {}: {} reaches the end of {}", cs.clock, s.name, cs.label(r.target), cs.label(r.path));
+    // the engine's events under way (each one's update, the path's 0x275290 and the attachment's
+    // 0x276a40, until its end): the paths first, then the attachments, each in the order they
+    // began. That the paths go first is read from the takes, not the code (the engine's loop
+    // isn't traced): take05/06's spawn-triggers ride at the dropship's own place less (11.4-11.5,
+    // -25.0, -1.2) all the way, where a tick behind it (7 m/s) they'd be 11.7 in x, so the
+    // attachments read the ship after its path has moved it that tick
+    let mut running = std::mem::take(&mut cs.players[k].running);
+    let mut ended = vec![false; running.len()];
+    for attachments in [false, true] {
+        for (r, end) in running.iter_mut().zip(ended.iter_mut()) {
+            match r {
+                Running::Path(run) if !attachments => {
+                    *end = follow(cs, tr, player, squad, run, now);
+                    if *end && cs.log {
+                        println!("t {:.2}: {}: {} reaches the end of {}", cs.clock, s.name, cs.label(run.target.name), cs.label(run.path));
+                    }
+                }
+                Running::Attach(run) if attachments => {
+                    *end = attach_update(cs, tr, player, squad, run, now);
+                    if *end && cs.log {
+                        println!("t {:.2}: {}: {}'s attachment to {} ends: it stays where it is", cs.clock, s.name, cs.label(run.child.name),
+                                 cs.label(run.parent.name));
+                    }
+                }
+                _ => {}
+            }
         }
     }
-    // (a path started by this frame's events is in the player's list already)
+    let mut keep: Vec<Running> = running.into_iter().zip(ended).filter(|(_, end)| !end).map(|(r, _)| r).collect();
+    // (an event begun by this frame's events is in the player's list already, after these)
     let p = &mut cs.players[k];
-    keep.append(&mut p.paths);
-    p.paths = keep;
+    keep.append(&mut p.running);
+    p.running = keep;
+    track(cs, k, player, squad, tr, now);
     if now >= (s.duration as f64 * 1000.0).round() as i64 {
         stop(cs, k, player, squad);
     }
@@ -773,8 +932,10 @@ fn end_pass(cs: &Cutscenes, script: u32, ran: usize, player: &mut Player, squad:
     }
 }
 
-/// Script `k` stops (FUN_00174bd0): the events' end callbacks (`end_pass`), its paths dropped, the
-/// characters it held released (FUN_00174e70: char+0x834 bits 0 and 1 cleared).
+/// Script `k` stops (FUN_00174bd0): the events' end callbacks (`end_pass`), its paths and
+/// attachments dropped where they are (nothing put back: an attached child stays where it was
+/// last put, a path's target where its path left it), the characters it held released
+/// (FUN_00174e70: char+0x834 bits 0 and 1 cleared).
 fn stop(cs: &mut Cutscenes, k: usize, player: &mut Player, squad: &mut Squad) {
     if cs.players[k].playing {
         end_pass(cs, cs.players[k].script, cs.players[k].next, player, squad);
@@ -783,7 +944,7 @@ fn stop(cs: &mut Cutscenes, k: usize, player: &mut Player, squad: &mut Squad) {
     let was = p.playing;
     p.playing = false;
     p.restart = false;
-    p.paths.clear();
+    p.running.clear();
     let held = std::mem::take(&mut p.held);
     let script = p.script;
     release(&held, player, squad);
@@ -827,23 +988,33 @@ fn event(cs: &mut Cutscenes, k: usize, s: &Script, ev: &gscr::Event, tr: &mut Tr
     match &ev.kind {
         EventKind::Path(anim) => {
             let path = ev.entities.get(1).map(|p| h(p)).unwrap_or(0);
-            let movable = cs.cameras.contains_key(&name);
-            if !movable || !cs.paths.contains_key(&path) {
-                say(cs, format!("START_PATH_ANIMATION along {}: not run ({})", ev.entities.get(1).map_or("-", String::as_str),
-                                if movable { "no such path on the level" } else { "only cameras are moved (#232)" }));
+            let target = EntityRef::of(s, first);
+            // (a camera, a level object, a trigger: what the entity is bound to, #392; the game's
+            // paths move cameras and, on 41 of the 154, vehicles and one damage plate: e40's `shrikedrop`)
+            let bound = bind(cs, tr, player, squad, target);
+            let why = match bound {
+                _ if !cs.paths.contains_key(&path) => Some("no such path on the level"),
+                None => Some("not in the world (its entity isn't bound)"),
+                Some(Bound::Unit(_)) => Some("a character isn't moved by a path here: none of the game's scripts does"),
+                Some(_) => None,
+            };
+            if let Some(why) = why {
+                say(cs, format!("START_PATH_ANIMATION along {}: not run ({why})", ev.entities.get(1).map_or("-", String::as_str)));
                 return;
             }
-            say(cs, format!("START_PATH_ANIMATION along {} over {:.3} s ({:.2}..{:.2}, flags {}{})", ev.entities[1], anim.duration, anim.start,
-                            anim.stop, anim.flags, if anim.event_flags != 0 { ", by the keys' times" } else { "" }));
+            say(cs, format!("START_PATH_ANIMATION along {} over {:.3} s ({:.2}..{:.2}, flags {}{}){}", ev.entities[1], anim.duration, anim.start,
+                            anim.stop, anim.flags, if anim.event_flags != 0 { ", by the keys' times" } else { "" },
+                            match bound { Some(Bound::Object(_)) => ": a level object", Some(Bound::Trigger(_)) => ": a trigger", _ => "" }));
             let from = (ev.time as f64 * 1000.0).round() as i64;
-            let r = Running { target: name, path, from, anim: anim.clone() };
+            let r = PathRun { target, path, from, anim: anim.clone() };
             // its first step now (the event's update runs in the frame it starts)
             let now = cs.players[k].ms;
-            if !follow(cs, &r, now) {
-                cs.players[k].paths.push(r);
+            if !follow(cs, tr, player, squad, &r, now) {
+                cs.players[k].running.push(Running::Path(r));
             }
         }
-        EventKind::Other(kind, _) => say(cs, format!("event type {kind}: not run (#232)")),
+        EventKind::Attach(a) => attach_begin(cs, k, s, ev, a, tr, player, squad, &say),
+        EventKind::Other(kind, _) => say(cs, format!("event type {kind}: not run")),
         EventKind::User(u) => {
             let kind = entity.map_or(EntityKind::Unknown, |e| e.kind);
             let template = entity.map_or("", |e| e.template.as_str());
@@ -1109,18 +1280,23 @@ fn walk_105(cs: &mut Cutscenes, k: usize, name: u32, u: &UserEvent, player: &mut
     }
 }
 
-/// A path animation's step at `now` (ms; 0x275290): its target (a camera) to the path's point and
-/// turn for the time. Done (true) once `now` is past its end (it has been put at its end then).
-fn follow(cs: &mut Cutscenes, r: &Running, now: i64) -> bool {
-    let (Some(path), Some(cam)) = (cs.paths.get(&r.path), cs.cameras.get(&r.target)) else { return true };
+/// A path animation's step at `now` (ms; 0x275290): its target (a camera, a level object, a
+/// trigger: `bind`) to the path's point and turn for the time. Done (true) once `now` is past its
+/// end (it has been put at its end then). A target not in the world this tick isn't moved (the
+/// update finds no entity), and the event runs on to its end.
+fn follow(cs: &mut Cutscenes, tr: &mut Triggers, player: &Player, squad: &Squad, r: &PathRun, now: i64) -> bool {
     let a = &r.anim;
-    let elapsed = (now - r.from).max(0);
     let dur = (a.duration as f64 * 1000.0).round() as i64;
+    // (USE_SCRIPT_DURATION: until the script's end)
+    let done = a.flags & flags::USE_SCRIPT_DURATION == 0 && now >= r.from + dur;
+    let Some(path) = cs.paths.get(&r.path) else { return true };
+    let Some(b) = bind(cs, tr, player, squad, r.target) else { return done };
+    let Some(m) = transform_of(cs, tr, player, squad, b) else { return done };
+    let elapsed = (now - r.from).max(0);
     // the path's share now (0x275630): no stretch, its end; else the start plus the elapsed share
     let span = a.stop - a.start;
     let p = if span == 0.0 { 1.0 } else if dur <= 0 { a.stop } else { a.start + elapsed as f32 / dur as f32 * span };
-    let mut m = cam.0;
-    let (scale, mut rot, mut pos) = m.to_scale_rotation_translation();
+    let (_, mut rot, mut pos) = m.to_scale_rotation_translation();
     if a.flags & flags::POSITION != 0 {
         let local = if a.event_flags != 0 { path.keyed(elapsed as f32) } else { path.at(p) };
         pos = path.frame.transform_point3(local + a.offset);
@@ -1135,12 +1311,249 @@ fn follow(cs: &mut Cutscenes, r: &Running, now: i64) -> bool {
             Quat::from_mat4(&path.frame) * path.turn(ms)
         };
     }
-    m = Mat4::from_scale_rotation_translation(scale, rot, pos);
-    if let Some(c) = cs.cameras.get_mut(&r.target) {
-        c.0 = m;
+    put(cs, tr, b, Some(pos), Some(rot));
+    done
+}
+
+/// What `e` is bound to now (see `Bound`), None when it's nothing in the world: a COMPOUND whose
+/// spawn hasn't come or that the level doesn't have (m09_b's Bugs_1), a trigger without a
+/// transform, a LIGHT (the demo's lamps don't move: the vehicles' point lights, logged).
+fn bind(cs: &Cutscenes, tr: &Triggers, player: &Player, squad: &Squad, e: EntityRef) -> Option<Bound> {
+    match e.kind {
+        EntityKind::Camera => cs.cameras.contains_key(&e.name).then_some(Bound::Camera(e.name)),
+        // (a character in the world first, a spawn's copy by its copy's name, FUN_002096e0 ->
+        // FUN_00174fe0; else the level's object of that name)
+        EntityKind::Compound if unit_ref(player, squad, e.name).is_some() => Some(Bound::Unit(e.name)),
+        EntityKind::Compound => cs.objects.contains_key(&e.name).then_some(Bound::Object(e.name)),
+        EntityKind::Marker if e.trig => tr.transform(e.name).map(|_| Bound::Trigger(e.name)),
+        _ => None,
     }
-    // (USE_SCRIPT_DURATION: until the script's end)
-    a.flags & flags::USE_SCRIPT_DURATION == 0 && now >= r.from + dur
+}
+
+/// The character a COMPOUND entity is bound to, as `unit` finds it, to read.
+fn unit_ref<'a>(player: &'a Player, squad: &'a Squad, name: u32) -> Option<&'a Player> {
+    if name == 0 {
+        return None;
+    }
+    if player.trigger_name == name && !player.stand_in {
+        return (!player.absent).then_some(player);
+    }
+    squad.0.iter().find(|m| m.trigger_name == name && !m.absent)
+}
+
+/// Where what `b` is bound to stands now: its transform (the entity object's position and 3x3,
+/// vtable +0x14 / +0x18, 0x276ac7 / 0x276af9). A character's is its scene node, the root node at
+/// its hips (the feet's x and z, the feet's height + the root-height of the clip last started:
+/// `missile::root_point`, the place a 113's look point takes a character's from too, vtable
+/// +0x40), turned by its facing (the model looks down -Z at yaw 0). Not its feet: take03's shot
+/// from camera_startup_02, which looks at its marine's origin, is centred on his hips, and the
+/// scripts' own copies of the characters stand there (m01_a's tex_1 at y 130.79, 1.10 m over the
+/// demo's floor under its spawn-trigger, whose shot from FOV_camera_0 the demo then frames as
+/// take02 does), as the editor saved the same node. An inference from the takes: which object
+/// the engine's entity map holds for a character isn't traced (todo/232 answers §1.5).
+fn transform_of(cs: &Cutscenes, tr: &Triggers, player: &Player, squad: &Squad, b: Bound) -> Option<Mat4> {
+    match b {
+        Bound::Camera(n) => cs.cameras.get(&n).map(|c| c.0),
+        Bound::Object(n) => cs.objects.get(&n).copied(),
+        Bound::Trigger(n) => tr.transform(n),
+        Bound::Unit(n) => unit_ref(player, squad, n).map(|u| Mat4::from_rotation_translation(Quat::from_rotation_y(u.yaw), super::missile::root_point(u))),
+    }
+}
+
+/// What `b` is bound to, moved: its position to `pos` and its turn to `rot` where they're given
+/// (the entity object's setters, vtable +0xc and +0x10). A camera where the view takes it
+/// (`view`), a level object where `place_objects` draws it and the sound-triggers hear it, a
+/// trigger where its next copy is made (`Triggers::set_transform`). False for a character, which
+/// no script of the game's moves so (none is a path's target or an attachment's child).
+fn put(cs: &mut Cutscenes, tr: &mut Triggers, b: Bound, pos: Option<Vec3>, rot: Option<Quat>) -> bool {
+    let set = |m: Mat4| {
+        let (scale, r, p) = m.to_scale_rotation_translation();
+        Mat4::from_scale_rotation_translation(scale, rot.unwrap_or(r), pos.unwrap_or(p))
+    };
+    match b {
+        Bound::Camera(n) => {
+            if let Some(c) = cs.cameras.get_mut(&n) {
+                c.0 = set(c.0);
+            }
+        }
+        Bound::Object(n) => {
+            if let Some(o) = cs.objects.get_mut(&n) {
+                *o = set(*o);
+                let at = o.w_axis.truncate();
+                cs.moved.insert(n);
+                tr.object_moved(n, at);
+            }
+        }
+        Bound::Trigger(n) => {
+            if let Some(m) = tr.transform(n) {
+                tr.set_transform(n, set(m));
+            }
+        }
+        Bound::Unit(_) => return false,
+    }
+    true
+}
+
+/// FUN_0028b000, LOOK_AT's frame: its `front` axis along `d` and its `up` axis the world's Y made
+/// square to it (`d` x (Y x `d`); within ~8 degrees of vertical, |dot| over 0.99, `d` x (Y x Z)
+/// instead), a NEG_ axis taking its vector reversed, the third axis their cross product (X = Y x
+/// Z, Y = Z x X, Z = X x Y). With the data's NEG_Z_AXIS front and Y_AXIS up this is a camera
+/// looking along `d`, Y up. None for no direction or a front and an up on one axis.
+fn look_frame(d: Vec3, front: i64, up: i64) -> Option<Quat> {
+    let f = d.normalize_or_zero();
+    let (fa, ua) = (front.rem_euclid(6), up.rem_euclid(6));
+    if f == Vec3::ZERO || fa % 3 == ua % 3 {
+        return None;
+    }
+    let reference = if f.dot(Vec3::Y).abs() <= 0.99 { Vec3::Y.cross(f) } else { Vec3::Y.cross(Vec3::Z) };
+    let u = f.cross(reference).normalize_or_zero();
+    let mut cols = [None; 3];
+    cols[(fa % 3) as usize] = Some(if fa > 2 { -f } else { f });
+    cols[(ua % 3) as usize] = Some(if ua > 2 { -u } else { u });
+    let [x, y, z] = cols;
+    let (x, y, z) = match (x, y, z) {
+        (None, Some(y), Some(z)) => (y.cross(z), y, z),
+        (Some(x), None, Some(z)) => (x, z.cross(x), z),
+        (Some(x), Some(y), None) => (x, y, x.cross(y)),
+        _ => return None,
+    };
+    Some(Quat::from_mat3(&Mat3::from_cols(x, y, z)).normalize())
+}
+
+/// An ATTACH_ENTITY begins (0x2768d0, the running event's slot 3): its end, the event's start
+/// plus its `duration` (0x2768f0), none with USE_SCRIPT_DURATION; with PARENT_CHILD the child's
+/// transform in its parent's frame from where both stand now, `inv(T_parent) x T_child`
+/// (FUN_00061eb0, FUN_002338c0 at 0x2769e2-0x276a22), its `offset` not read: e40's spawn-triggers
+/// keep where they stand under the dropship's placement, m01_a's FOV_camera_0 its place in front of
+/// Tex's face. Without it nothing is kept. Then its first update, in the frame it begins (as a
+/// path's, `follow`), and it joins the player's running events.
+#[allow(clippy::too_many_arguments)]
+fn attach_begin(cs: &mut Cutscenes, k: usize, s: &Script, ev: &gscr::Event, a: &Attach, tr: &mut Triggers, player: &mut Player, squad: &mut Squad,
+                say: &dyn Fn(&Cutscenes, String)) {
+    let Some(parent_name) = ev.entities.get(1) else {
+        say(cs, "ATTACH_ENTITY with no parent: not run".into());
+        return;
+    };
+    let (child, parent) = (EntityRef::of(s, ev.entities.first().map(String::as_str).unwrap_or("")), EntityRef::of(s, parent_name));
+    let from = (ev.time as f64 * 1000.0).round() as i64;
+    let end = (a.flags & flags::USE_SCRIPT_DURATION == 0).then(|| from + (a.duration as f64 * 1000.0).round() as i64);
+    let (cb, pb) = (bind(cs, tr, player, squad, child), bind(cs, tr, player, squad, parent));
+    let rel = match (cb, pb) {
+        (Some(c), Some(p)) if a.flags & flags::PARENT_CHILD != 0 => match (transform_of(cs, tr, player, squad, c), transform_of(cs, tr, player, squad, p)) {
+            (Some(tc), Some(tp)) => Some(tp.inverse() * tc),
+            _ => None,
+        },
+        _ => None,
+    };
+    let how = [("POSITION", flags::POSITION), ("ORIENTATION", flags::ORIENTATION), ("LOOK_AT", flags::LOOK_AT),
+               ("ENTITY_RELATIVE", flags::ENTITY_RELATIVE), ("PARENT_CHILD", flags::PARENT_CHILD)]
+        .iter().filter(|(_, f)| a.flags & f != 0).map(|(w, _)| *w).collect::<Vec<_>>().join(" + ");
+    let until = end.map_or("to the script's stop".to_string(), |e| format!("to {:.3} s", e as f64 / 1000.0));
+    let what = match (cb, pb) {
+        (None, _) if child.kind == EntityKind::Light => "the child is a point light: the demo's lamps don't move (not done)".to_string(),
+        (None, _) => "the child isn't in the world (its entity isn't bound): nothing moves".to_string(),
+        (_, None) => format!("the parent {parent_name} isn't in the world (its entity isn't bound): nothing moves until it is"),
+        (Some(Bound::Unit(_)), _) => "the child is a character: not moved (none of the game's scripts attaches one)".to_string(),
+        (Some(_), Some(_)) if a.flags & flags::PARENT_CHILD != 0 => match rel {
+            Some(r) => {
+                let (_, turn, at) = r.to_scale_rotation_translation();
+                let (yaw, _, _) = turn.to_euler(EulerRot::YXZ);
+                format!("kept at ({:.3}, {:.3}, {:.3}) in its parent's frame, turned {:.1} deg from it (where both stand now; the offset isn't read)",
+                        at.x, at.y, at.z, yaw.to_degrees())
+            }
+            None => "no transform to keep".to_string(),
+        },
+        (Some(_), Some(_)) => format!("at its parent's place + ({:.3}, {:.3}, {:.3}){}", a.offset.x, a.offset.y, a.offset.z,
+                                      if a.flags & flags::ENTITY_RELATIVE != 0 { " in the parent's frame" } else { " in world axes" }),
+    };
+    say(cs, format!("ATTACH_ENTITY to {parent_name} ({how}) {until}: {what}"));
+    let mut run = AttachRun { child, parent, end, rel, attach: a.clone(), told: matches!(cb, Some(Bound::Unit(_))) };
+    // its first update now (the event's update runs in the frame it begins)
+    let now = cs.players[k].ms;
+    if !attach_update(cs, tr, player, squad, &mut run, now) {
+        cs.players[k].running.push(Running::Attach(run));
+    }
+}
+
+/// An ATTACH_ENTITY's update (0x276a40, the running event's slot 5, every tick): both its entities
+/// found again (either not in the world: nothing this tick, 0x276a8a / 0x276abc) and its parent's
+/// transform read. With PARENT_CHILD the child goes to `T_parent x rel` (0x276bc2): its position
+/// with POSITION, its turn with ORIENTATION. Without it, with POSITION its position is its
+/// parent's plus `offset` in world axes (turned by the parent's 3x3 with ENTITY_RELATIVE,
+/// 0x276c51); then with ORIENTATION its turn is the parent's (0x276cc6), else with LOOK_AT its
+/// `front` axis looks along -`offset`, from where the offset puts it to its parent's origin
+/// (0x276d67-0x276de6, FUN_0028b000; nothing when the offset is 0, the comparison with 0.0 at
+/// 0x3a4f88): m09_b's camera_startup_02 rides 2.7 m behind its marine looking at his feet. True once
+/// the clock reaches its end (0x276dff): the event is dropped and the child stays where it was
+/// last put.
+fn attach_update(cs: &mut Cutscenes, tr: &mut Triggers, player: &Player, squad: &Squad, r: &mut AttachRun, now: i64) -> bool {
+    let done = r.end.is_some_and(|e| now >= e);
+    let (Some(c), Some(p)) = (bind(cs, tr, player, squad, r.child), bind(cs, tr, player, squad, r.parent)) else { return done };
+    let Some(tp) = transform_of(cs, tr, player, squad, p) else { return done };
+    let a = &r.attach;
+    let (_, parent_turn, parent_at) = tp.to_scale_rotation_translation();
+    let (pos, rot) = if a.flags & flags::PARENT_CHILD != 0 {
+        let Some(rel) = r.rel else { return done };
+        let (_, turn, at) = (tp * rel).to_scale_rotation_translation();
+        ((a.flags & flags::POSITION != 0).then_some(at), (a.flags & flags::ORIENTATION != 0).then_some(turn))
+    } else {
+        let offset = if a.flags & flags::ENTITY_RELATIVE != 0 { parent_turn * a.offset } else { a.offset };
+        let pos = (a.flags & flags::POSITION != 0).then_some(parent_at + offset);
+        let rot = if a.flags & flags::ORIENTATION != 0 {
+            Some(parent_turn)
+        } else if a.flags & flags::LOOK_AT != 0 {
+            look_frame(-offset, a.front, a.up)
+        } else {
+            None
+        };
+        (pos, rot)
+    };
+    if (pos.is_some() || rot.is_some()) && !put(cs, tr, c, pos, rot) && !r.told {
+        r.told = true;
+        if cs.log {
+            println!("t {:.2}: {}'s attachment: a character isn't moved (none of the game's scripts attaches one)", cs.clock, cs.label(r.child.name));
+        }
+    }
+    done
+}
+
+/// BF_SCRIPT_TRACK=<s> (#392): every s seconds of script `k`'s clock, where each thing its running
+/// events move is: a path's target, an attachment's child and parent (world x y z and the yaw of
+/// its -Z, degrees), as the #232 takes' watch logs track the dropship and its spawn-triggers.
+fn track(cs: &mut Cutscenes, k: usize, player: &Player, squad: &Squad, tr: &Triggers, now: i64) {
+    if cs.track <= 0.0 {
+        return;
+    }
+    let script = cs.players[k].script;
+    let step = (cs.track as f64 * 1000.0).round() as i64;
+    if cs.tracked.get(&script).is_some_and(|&last| now - last < step) {
+        return;
+    }
+    cs.tracked.insert(script, now);
+    let mut seen: Vec<EntityRef> = vec![];
+    for r in &cs.players[k].running {
+        let refs = match r {
+            Running::Path(p) => vec![p.target],
+            Running::Attach(a) => vec![a.parent, a.child],
+        };
+        for e in refs {
+            if !seen.iter().any(|x| x.name == e.name) {
+                seen.push(e);
+            }
+        }
+    }
+    let name = cs.label(script);
+    for e in seen {
+        let place = bind(cs, tr, player, squad, e).and_then(|b| transform_of(cs, tr, player, squad, b));
+        match place {
+            Some(m) => {
+                let (at, ahead) = (m.w_axis.truncate(), -m.z_axis.truncate());
+                println!("track {:.3}: {name}: {} at ({:.2}, {:.2}, {:.2}) yaw {:.1}", now as f64 / 1000.0, cs.label(e.name), at.x, at.y, at.z,
+                         (-ahead.x).atan2(-ahead.z).to_degrees());
+            }
+            None => println!("track {:.3}: {name}: {} not in the world", now as f64 / 1000.0, cs.label(e.name)),
+        }
+    }
 }
 
 /// A level path as the script player follows it (the path-object, 0x16cca0 / 0x16ce20):
@@ -1353,8 +1766,7 @@ fn view(time: Res<Time>, mut cs: ResMut<Cutscenes>, player: Res<Player>, squad: 
         }
     }
     // BF_SCRIPT_CAM: a camera of the test's own over the game's and the script's, from its time on
-    // (the way to look at a character the script's cameras don't, e.g. Tex's face in m01_a's 113s,
-    // whose own camera rides him by an ATTACH_ENTITY the demo doesn't run yet, #392)
+    // (the way to look at what the script's cameras don't: e40's dropship from take06's plateau)
     let hooked = cs.test_cam.iter().rev().find(|c| c.at <= player.sim_time).copied().filter(|_| !editing);
     if let Some(c) = hooked {
         if let Ok((mut tr, mut projection)) = cam.single_mut() {
@@ -1524,5 +1936,170 @@ mod body_tests {
         p.body = Default::default();
         held_step(&mut p, 1.0 / 60.0);
         assert_eq!((p.ai_target, p.aim, p.fire), (None, false, false));
+    }
+}
+
+#[cfg(test)]
+mod attach_tests {
+    use super::*;
+
+    /// A one-script level with the entities listed (name, its type's global, its template) and one
+    /// ATTACH_ENTITY of `child` to `parent` at 0.1 s with `params`; its player under way at 100 ms.
+    fn level(entities: &[(&str, &str, &str)], child: &str, parent: &str, params: &str) -> (Cutscenes, Arc<Script>) {
+        let list: Vec<String> = entities.iter().map(|(name, kind, template)| format!(r#"{{ entity_name = "{name}", type = {kind}, template_name = "{template}",
+            template_id = 0, spatialprops = {{ pos = {{0, 0, 0}}, orient = {{ {{1,0,0}},{{0,1,0}},{{0,0,1}} }} }} }}"#)).collect();
+        let src = format!("duration = 60.0;\nentities = {{ {} }};\nevents = {{ {{0.100000, ATTACH_ENTITY, {{\"{child}\", \"{parent}\"}}, {{{params}}}}} }};",
+                          list.join(", "));
+        let s = Arc::new(Script::parse("attach_test", &src).expect("the test script reads"));
+        let mut cs = Cutscenes::default();
+        cs.scripts.insert(h("attach_test"), s.clone());
+        cs.players.push(Playing { script: h("attach_test"), playing: true, restart: false, paused: false, ms: 100, secs: 0.1, next: 1, running: vec![],
+                                  held: vec![] });
+        (cs, s)
+    }
+
+    /// The script's attachment begun at 100 ms (`attach_begin`, its first update with it).
+    fn begin(cs: &mut Cutscenes, s: &Script, tr: &mut Triggers, player: &mut Player, squad: &mut Squad) {
+        let EventKind::Attach(a) = &s.events[0].kind else { panic!("an ATTACH_ENTITY") };
+        attach_begin(cs, 0, s, &s.events[0], a, tr, player, squad, &|_, _| {});
+    }
+
+    /// Its updates at `ms` (`attach_update`, as `update` runs them); true when they've ended.
+    fn tick(cs: &mut Cutscenes, tr: &mut Triggers, player: &Player, squad: &Squad, ms: i64) -> bool {
+        let mut running = std::mem::take(&mut cs.players[0].running);
+        let mut ended = false;
+        for r in &mut running {
+            if let Running::Attach(a) = r {
+                ended |= attach_update(cs, tr, player, squad, a, ms);
+            }
+        }
+        cs.players[0].running = running;
+        ended
+    }
+
+    /// e40's spawn-triggers on the dropship (PARENT_CHILD, 0x2768d0 / 0x276a40): the child keeps where
+    /// it stood against its parent as the attachment began (the placements: the ship at yaw 91.0 at
+    /// (214.81, 67.10, -34.08), trigger_spawn_enemyone at (226.34, 42.10, -33.97)), its `offset` (11.94,
+    /// -24.60, -1.61) unread; the path's first key turns the ship to 97.6, carrying the child's world
+    /// offset to (11.46, -25.00, -1.22), take05/06's tracked (11.5, -25.0, -1.2). (A camera stands
+    /// for the trigger here: the math is the same.)
+    #[test]
+    fn parent_child_keeps_the_place_it_had_and_turns_with_the_parent() {
+        let (mut cs, s) = level(&[("trigger_spawn_enemyone", "CAMERA", "NULL"), ("shrikedrop", "COMPOUND", "NULL")], "trigger_spawn_enemyone", "shrikedrop",
+                                "duration = 10000.000000, offset = {11.936554,-24.599991,-1.613811}, up = Y_AXIS, front = NEG_Z_AXIS, \
+                                 target_type = ROOT, flags = POSITION + ORIENTATION + PARENT_CHILD");
+        let ship = Vec3::new(214.8116, 67.09985, -34.0796);
+        cs.objects.insert(h("shrikedrop"), Mat4::from_rotation_translation(Quat::from_rotation_y(91.0f32.to_radians()), ship));
+        let child = Mat4::from_rotation_translation(Quat::from_rotation_y(105.2f32.to_radians()), Vec3::new(226.3362, 42.0999, -33.97015));
+        cs.cameras.insert(h("trigger_spawn_enemyone"), (child, 90.0));
+        let (mut tr, mut player, mut squad) = (Triggers::default(), Player::new(0), Squad::default());
+        begin(&mut cs, &s, &mut tr, &mut player, &mut squad);
+        // (its first update, at the begin: nothing has moved)
+        assert!((cs.cameras[&h("trigger_spawn_enemyone")].0.w_axis - child.w_axis).length() < 1e-3);
+        // the path's first key: the ship turned to 97.6, then on along it
+        let moved = ship + Vec3::new(-50.0, 3.0, 4.0);
+        cs.objects.insert(h("shrikedrop"), Mat4::from_rotation_translation(Quat::from_rotation_y(97.6f32.to_radians()), moved));
+        assert!(!tick(&mut cs, &mut tr, &player, &squad, 5000));
+        let at = cs.cameras[&h("trigger_spawn_enemyone")].0;
+        let offset = at.w_axis.truncate() - moved;
+        assert!((offset - Vec3::new(11.461, -25.0, -1.216)).length() < 0.01, "the world offset {offset}");
+        // (and turned by the ship's 6.6 degrees too: ORIENTATION)
+        let ahead = -at.z_axis.truncate();
+        assert!(((-ahead.x).atan2(-ahead.z).to_degrees() - 111.8).abs() < 0.05);
+        // 10000 s: still running at the script's 60 s, its end; nothing ends it but the stop
+        assert!(!tick(&mut cs, &mut tr, &player, &squad, 60_000));
+    }
+
+    /// m09_b's camera_startup_02 on its marine (POSITION + LOOK_AT, no PARENT_CHILD): the camera at
+    /// the marine's origin (his root node, `missile::root_point`: 1.05 m over his feet for a model
+    /// with no clip, as here) plus the offset in world axes, its -Z along -offset (FUN_0028b000:
+    /// looking at that origin, Y up), wherever he runs and whichever way he faces; 6.5 s after it
+    /// began it ends, and the camera stays where it was last put.
+    #[test]
+    fn look_at_rides_at_the_offset_in_world_axes_and_looks_at_the_origin() {
+        let (mut cs, s) = level(&[("camera_startup_02", "CAMERA", "NULL"), ("m09_npc_confed_marine_3", "COMPOUND", "NULL")], "camera_startup_02",
+                                "m09_npc_confed_marine_3",
+                                "duration = 6.500000, offset = {-2.128784,0.580786,1.597473}, up = Y_AXIS, front = NEG_Z_AXIS, target_type = ROOT, \
+                                 flags = POSITION + LOOK_AT");
+        cs.cameras.insert(h("camera_startup_02"), (Mat4::from_translation(Vec3::new(-442.9, -8.4, 137.7)), 90.0));
+        let (mut tr, mut squad) = (Triggers::default(), Squad::default());
+        let mut marine = Player::new(0);
+        marine.trigger_name = h("m09_npc_confed_marine_3");
+        marine.position = Vec3::new(-440.8, -8.0 - GROUND, 136.1);
+        marine.yaw = 1.0;
+        begin(&mut cs, &s, &mut tr, &mut marine, &mut squad);
+        let offset = Vec3::new(-2.128784, 0.580786, 1.597473);
+        let check = |cs: &Cutscenes, feet: Vec3| {
+            let m = cs.cameras[&h("camera_startup_02")].0;
+            assert!((m.w_axis.truncate() - (feet - Vec3::Y * GROUND + offset)).length() < 1e-3);
+            assert!((-m.z_axis.truncate()).dot(-offset.normalize()) > 0.9999, "it looks at his origin");
+            assert!(m.y_axis.y > 0.97, "Y up");
+        };
+        check(&cs, Vec3::new(-440.8, -8.0, 136.1));
+        // he runs on (his facing doesn't turn it: world axes)
+        marine.position = Vec3::new(-426.9, -9.6 - GROUND, 128.8);
+        marine.yaw = -2.0;
+        assert!(!tick(&mut cs, &mut tr, &marine, &squad, 3000));
+        check(&cs, Vec3::new(-426.9, -9.6, 128.8));
+        // its end, 0.1 + 6.5 s: that update puts it once more, then it's dropped (`update`)
+        assert!(tick(&mut cs, &mut tr, &marine, &squad, 6600));
+        let last = cs.cameras[&h("camera_startup_02")].0;
+        cs.players[0].running.clear();
+        marine.position += Vec3::new(5.0, 0.0, -1.0);
+        assert!(!tick(&mut cs, &mut tr, &marine, &squad, 7000));
+        assert_eq!(cs.cameras[&h("camera_startup_02")].0, last, "left where it was");
+    }
+
+    /// m01_a's FOV_camera_0 on Tex (PARENT_CHILD at 8.105 s, 10000 s): the level's camera-object (80.36,
+    /// 131.61, -101.06, looking along (-0.71, 0, 0.71)) against Tex at his spawn (the demo's floor
+    /// there 129.69, facing (0.80, 0, -0.60): his root node 1.05 m up without a clip) is 0.896 m in
+    /// front of his face and 0.87 m over his root, looking back at him; it stays so where his walk
+    /// takes and turns him (direction_point4, facing +z).
+    #[test]
+    fn a_camera_rides_in_front_of_tex() {
+        let (mut cs, s) = level(&[("FOV_camera_0", "CAMERA", "NULL"), ("tex_1", "COMPOUND", "NULL")], "FOV_camera_0", "tex_1",
+                                "duration = 10000.000000, offset = {0.723587,0.814911,-0.528320}, up = Y_AXIS, front = NEG_Z_AXIS, target_type = ROOT, \
+                                 flags = POSITION + ORIENTATION + PARENT_CHILD");
+        let cam = Transform::from_translation(Vec3::new(80.35735, 131.6074, -101.0628)).looking_to(Vec3::new(-0.707108, 0.0, 0.707108), Vec3::Y);
+        cs.cameras.insert(h("FOV_camera_0"), (cam.compute_matrix(), 90.0));
+        let (mut tr, mut squad) = (Triggers::default(), Squad::default());
+        let mut tex = Player::new(0);
+        tex.trigger_name = h("tex_1");
+        tex.position = Vec3::new(79.63376, 129.69 - GROUND, -100.5345);
+        tex.yaw = (-0.802817f32).atan2(0.596225);
+        begin(&mut cs, &s, &mut tr, &mut tex, &mut squad);
+        let place = |cs: &Cutscenes, tex: &Player| {
+            let m = cs.cameras[&h("FOV_camera_0")].0;
+            let forward = Quat::from_rotation_y(tex.yaw) * Vec3::NEG_Z;
+            let d = m.w_axis.truncate() - super::super::missile::root_point(tex);
+            (d.dot(forward), d.y, (-m.z_axis.truncate()).dot(forward))
+        };
+        let (ahead, up, facing) = place(&cs, &tex);
+        assert!((ahead - 0.896).abs() < 0.002 && (up - 0.867).abs() < 0.002 && facing < -0.98, "{ahead} {up} {facing}");
+        tex.position = Vec3::new(82.26, 129.69 - GROUND, -93.38);
+        tex.yaw = std::f32::consts::PI;
+        assert!(!tick(&mut cs, &mut tr, &tex, &squad, 19_458));
+        let (ahead, up, facing) = place(&cs, &tex);
+        assert!((ahead - 0.896).abs() < 0.002 && (up - 0.867).abs() < 0.002 && facing < -0.98, "{ahead} {up} {facing}");
+    }
+
+    /// FUN_0028b000 with the data's NEG_Z_AXIS front and Y_AXIS up is a camera looking along the
+    /// direction with Y up; straight up it takes world Z for the reference (|dot| over 0.99); a zero
+    /// direction, or a front and an up on one axis, is none.
+    #[test]
+    fn the_look_at_frame() {
+        let d = Vec3::new(2.128784, -0.580786, -1.597473);
+        let q = look_frame(d, 5, 1).unwrap();
+        let want = Transform::default().looking_to(d, Vec3::Y).rotation;
+        for axis in [Vec3::X, Vec3::Y, Vec3::Z] {
+            assert!((q * axis - want * axis).length() < 1e-5, "{axis}: {} against {}", q * axis, want * axis);
+        }
+        let up = look_frame(Vec3::Y, 5, 1).unwrap();
+        assert!((up * Vec3::NEG_Z - Vec3::Y).length() < 1e-5, "its front along +Y");
+        assert!((up * Vec3::Y - Vec3::NEG_Z).length() < 1e-5, "its up Y x (Y x Z) = -Z");
+        assert!(look_frame(Vec3::ZERO, 5, 1).is_none() && look_frame(d, 2, 5).is_none());
+        // (a +Z front: its Z along the direction)
+        let z = look_frame(d, 2, 1).unwrap();
+        assert!((z * Vec3::Z - d.normalize()).length() < 1e-5);
     }
 }
