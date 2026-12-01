@@ -416,10 +416,10 @@ pub struct Attach {
     /// NEG_Z_AXIS on all 47
     pub up: i64,
     pub front: i64,
-    /// `target_type` (+0x54, read inline at 0x26d44a-0x26d44f): 0 for ROOT (a global the game
-    /// registers with the value 0.0, the string at 0x405cdc, 0x26c1d2-0x26c221), the parent's own
-    /// transform; another value with a `target_part` takes a part of the parent's model
-    /// (0x276b30), which no script does
+    /// `target_type` (+0x54, read inline in case 8 at 0x26d2c6-0x26d2ec, the key 0x405b44): 0 for
+    /// ROOT (a global the game registers with the value 0.0, the string at 0x405cdc,
+    /// 0x26c1d2-0x26c221), the parent's own transform; another value with a `target_part` takes a
+    /// part of the parent's model (0x276b30), which no script does
     pub target_type: i64,
     /// `target_part` (+0x60: the part's name), None on all 47
     pub target_part: Option<String>,

@@ -873,7 +873,9 @@ fn update(cs: &mut Cutscenes, k: usize, tr: &mut Triggers, player: &mut Player, 
         }
     }
     let mut keep: Vec<Running> = running.into_iter().zip(ended).filter(|(_, end)| !end).map(|(r, _)| r).collect();
-    // (an event begun by this frame's events is in the player's list already, after these)
+    // (the events this frame began are among these, updated again here as the game's tick begins
+    // its due events and then updates every running one, FUN_0024e860 / FUN_0024ec10; nothing is
+    // pushed during the pass, so the list only takes the ones kept)
     let p = &mut cs.players[k];
     keep.append(&mut p.running);
     p.running = keep;
@@ -1357,11 +1359,13 @@ fn unit_ref<'a>(player: &'a Player, squad: &'a Squad, name: u32) -> Option<&'a P
 /// Where what `b` is bound to stands now: its transform (the entity object's position and 3x3,
 /// vtable +0x14 / +0x18, 0x276ac7 / 0x276af9). A character's is its scene node, the root node at
 /// its hips (the feet's x and z, the feet's height + the root-height of the clip last started:
-/// `missile::root_point`), turned by its facing (the model looks down -Z at yaw 0). A COMPOUND's
-/// entity object is its controller's sub-object at +0x70 (vtable 0x39a67c, made by FUN_000deac0's
-/// case 3 -> FUN_00171740), whose getters 0x171b20 (position) and 0x171b70 (3x3) go through
-/// FUN_000120f0 to the character's vtable +0xec and that object's +0x40, 0x10fda0: `[char+0x6c] +
-/// 0x14`, the node's transform at the hips (its setters 0x171ac0 / 0x171af0). take03's shot from
+/// `missile::root_point`), turned by its facing (the model looks down -Z at yaw 0). A COMPOUND
+/// bound to a character answers through its controller's sub-object at +0x70 (vtable 0x39a67c, made
+/// by FUN_000deac0's case 3 -> FUN_00171740; the engine's entity forwards to it), whose getters
+/// 0x171b20 (position) and 0x171b70 (3x3) go through FUN_000120f0 to the character: its vtable +0xec
+/// (0x112a10) gives the interface at char+0x1b4, whose slot 0 (0x112a50) gives the character back,
+/// and then the character's own slot +0x40 (vtable 0x39ddd8), 0x10fda0: `[char+0x6c] + 0x14`, the
+/// node's transform at the hips (its setters 0x171ac0 / 0x171af0, the slots +0x38 / +0x3c). take03's shot from
 /// camera_startup_02, which looks at its marine's origin, is centred on his hips, and the
 /// scripts' own copies of the characters stand there (m01_a's tex_1 at y 130.79, 1.10 m over the
 /// demo's floor under its spawn-trigger), as the editor saved the same node.
@@ -1440,10 +1444,18 @@ fn look_frame(d: Vec3, front: i64, up: i64) -> Option<Quat> {
 /// (FUN_00061eb0, FUN_002338c0 at 0x2769e2-0x276a22), its `offset` not read: e40's spawn-triggers
 /// keep where they stand under the dropship's placement, m01_a's FOV_camera_0 its place in front of
 /// Tex's face. Without it nothing is kept. Then its first update, in the frame it begins (as a
-/// path's, `follow`), and it joins the player's running events. One whose child isn't bound isn't
-/// begun at all: the engine begins no event whose first entity has no object (FUN_0024e860 at
-/// 0x24e8c2-0x24e8e4), so it never runs, even if the child comes later (m09_b's Bugs_1, a spawn's
-/// copy of the bug swarm, an effect object the demo doesn't bind).
+/// path's, `follow`), and it joins the player's running events. One whose child or parent isn't
+/// bound is begun all the same and idles until both are: the engine's entity map holds its own
+/// entity object for every entity the script declares (made at the parse, FUN_0026db20 -> the
+/// engine's vtable +0x8c 0x24e3c0; a COMPOUND's FUN_00271610, vtable 0x392400), which forwards its
+/// getters and setters to the world object's IGeoTransformControl once the binding has put it at
+/// entity+8 (0x24dba0 -> 0x2719d0; 0x270eb0 / 0x270ef0 through FUN_00271330 / FUN_002713d0, the
+/// tests at 0x271355 / 0x2713d6) and otherwise keeps a transform of its own, the record's
+/// `spatialprops`. So the game runs such an attachment on that kept transform, and a child bound
+/// later (a spawn's copy, FUN_00174fe0) moves from its next update. (FUN_0024e860's test at
+/// 0x24e8c2-0x24e8e4 is for an index with no entity at all, a DELETED one.) The demo keeps no
+/// transform for an unbound entity: its PARENT_CHILD keeps nothing then, which no attachment of
+/// the data shows (its unbound children are lights and effect objects the demo doesn't move).
 #[allow(clippy::too_many_arguments)]
 fn attach_begin(cs: &mut Cutscenes, k: usize, s: &Script, ev: &gscr::Event, a: &Attach, tr: &mut Triggers, player: &mut Player, squad: &mut Squad,
                 say: &dyn Fn(&Cutscenes, String)) {
@@ -1467,8 +1479,8 @@ fn attach_begin(cs: &mut Cutscenes, k: usize, s: &Script, ev: &gscr::Event, a: &
         .iter().filter(|(_, f)| a.flags & f != 0).map(|(w, _)| *w).collect::<Vec<_>>().join(" + ");
     let until = end.map_or("to the script's stop".to_string(), |e| format!("to {:.3} s", e as f64 / 1000.0));
     let what = match (cb, pb) {
-        (None, _) if child.kind == EntityKind::Light => "the child is a point light: the demo's lamps don't move (not done); not begun".to_string(),
-        (None, _) => "the child isn't bound (not in the world, or an effect object the demo doesn't bind): not begun".to_string(),
+        (None, _) if child.kind == EntityKind::Light => "the child is a point light: the demo's lamps don't move (not done)".to_string(),
+        (None, _) => "the child isn't bound (not in the world yet, or an effect object the demo doesn't bind): it idles until it is".to_string(),
         (_, None) => format!("the parent {parent_name} isn't in the world (its entity isn't bound): nothing moves until it is"),
         (Some(Bound::Unit(_)), _) => "the child is a character: not moved (none of the game's scripts attaches one)".to_string(),
         (Some(_), Some(_)) if a.flags & flags::PARENT_CHILD != 0 => match rel {
@@ -1484,9 +1496,6 @@ fn attach_begin(cs: &mut Cutscenes, k: usize, s: &Script, ev: &gscr::Event, a: &
                                       if a.flags & flags::ENTITY_RELATIVE != 0 { " in the parent's frame" } else { " in world axes" }),
     };
     say(cs, format!("ATTACH_ENTITY to {parent_name} ({how}) {until}: {what}"));
-    if cb.is_none() {
-        return;
-    }
     let mut run = AttachRun { child, parent, end, rel, attach: a.clone(), told: matches!(cb, Some(Bound::Unit(_))) };
     // its first update now (the event's update runs in the frame it begins)
     let now = cs.players[k].ms;
@@ -1496,8 +1505,9 @@ fn attach_begin(cs: &mut Cutscenes, k: usize, s: &Script, ev: &gscr::Event, a: &
 }
 
 /// An ATTACH_ENTITY's update (0x276a40, the running event's slot 5, every tick): both its entities
-/// found again (either not in the world: nothing this tick, 0x276a8a / 0x276abc) and its parent's
-/// transform read. With PARENT_CHILD the child goes to `T_parent x rel` (0x276bc2): its position
+/// found again (0x276a8a / 0x276abc test only that the map has them: an entity not bound in the
+/// world is the engine's own, on the transform it keeps; the demo skips the tick while either isn't
+/// bound, see `attach_begin`) and its parent's transform read. With PARENT_CHILD the child goes to `T_parent x rel` (0x276bc2): its position
 /// with POSITION, its turn with ORIENTATION. Without it, with POSITION its position is its
 /// parent's plus `offset` in world axes (turned by the parent's 3x3 with ENTITY_RELATIVE,
 /// 0x276c51); then with ORIENTATION its turn is the parent's (0x276cc6), else with LOOK_AT its
@@ -2111,17 +2121,45 @@ mod attach_tests {
         assert!(tick(&mut cs, &mut tr, &player, &squad, 8100), "its end");
     }
 
-    /// An attachment whose child isn't bound isn't begun (FUN_0024e860 begins no event whose first
-    /// entity has no object, 0x24e8c2-0x24e8e4): m09_b's Bugs_1 on camera_startup_03.
+    /// LOOK_AT alone with an offset: the direction is `parent.pos - (child.pos + offset)`, the offset
+    /// added to where the child stands (0x276d3b-0x276d93), not to the parent's place, and the child
+    /// isn't moved by it.
     #[test]
-    fn an_attachment_whose_child_isnt_bound_isnt_begun() {
-        let (mut cs, s) = level(&[("Bugs_1", "COMPOUND", "NULL"), ("camera_startup_03", "CAMERA", "NULL")], "Bugs_1", "camera_startup_03",
-                                "duration = 10000.000000, offset = {0.000000,0.000000,0.000000}, up = Y_AXIS, front = NEG_Z_AXIS, target_type = ROOT, \
-                                 flags = POSITION + ORIENTATION + PARENT_CHILD");
-        cs.cameras.insert(h("camera_startup_03"), (Mat4::IDENTITY, 90.0));
+    fn look_at_alone_adds_the_offset_to_the_childs_own_place() {
+        let (mut cs, s) = level(&[("cam", "CAMERA", "NULL"), ("target", "COMPOUND", "NULL")], "cam", "target",
+                                "duration = 8.000000, offset = {0.000000,10.000000,0.000000}, up = Y_AXIS, front = NEG_Z_AXIS, target_type = ROOT, \
+                                 flags = LOOK_AT");
+        let cam_at = Vec3::new(0.0, 0.0, 0.0);
+        cs.cameras.insert(h("cam"), (Mat4::from_translation(cam_at), 90.0));
+        let target = Vec3::new(0.0, 0.0, -20.0);
+        cs.objects.insert(h("target"), Mat4::from_translation(target));
         let (mut tr, mut player, mut squad) = (Triggers::default(), Player::new(0), Squad::default());
         begin(&mut cs, &s, &mut tr, &mut player, &mut squad);
-        assert!(cs.players[0].running.is_empty());
+        let m = cs.cameras[&h("cam")].0;
+        let want = (target - (cam_at + Vec3::new(0.0, 10.0, 0.0))).normalize();
+        assert!((m.w_axis.truncate() - cam_at).length() < 1e-5, "not moved");
+        assert!((-m.z_axis.truncate()).dot(want) > 0.9999, "looking down 26.6 degrees, from 10 m over itself to the target");
+        assert!((-m.z_axis.truncate()).dot((target - cam_at).normalize()) < 0.95, "not straight at the target");
+    }
+
+    /// An attachment whose child isn't bound yet is begun all the same and idles until it is (the
+    /// engine's entity, made at the parse, runs on its own kept transform; a child bound later moves
+    /// from its next update): a POSITION attachment's camera, put at its parent + offset once it
+    /// comes into the world.
+    #[test]
+    fn an_attachment_whose_child_isnt_bound_idles_until_it_is() {
+        let (mut cs, s) = level(&[("late_cam", "CAMERA", "NULL"), ("ship", "COMPOUND", "NULL")], "late_cam", "ship",
+                                "duration = 10000.000000, offset = {0.000000,-25.000000,0.000000}, up = Y_AXIS, front = NEG_Z_AXIS, target_type = ROOT, \
+                                 flags = POSITION");
+        let ship = Vec3::new(50.0, 60.0, -20.0);
+        cs.objects.insert(h("ship"), Mat4::from_translation(ship));
+        let (mut tr, mut player, mut squad) = (Triggers::default(), Player::new(0), Squad::default());
+        begin(&mut cs, &s, &mut tr, &mut player, &mut squad);
+        assert_eq!(cs.players[0].running.len(), 1, "begun");
+        assert!(!tick(&mut cs, &mut tr, &player, &squad, 1000), "idle, not ended");
+        cs.cameras.insert(h("late_cam"), (Mat4::IDENTITY, 90.0));
+        assert!(!tick(&mut cs, &mut tr, &player, &squad, 2000));
+        assert!((cs.cameras[&h("late_cam")].0.w_axis.truncate() - (ship - Vec3::Y * 25.0)).length() < 1e-5, "put once bound");
     }
 
     /// m01_a's FOV_camera_0 on Tex (PARENT_CHILD at 8.105 s, 10000 s): the level's camera-object (80.36,
