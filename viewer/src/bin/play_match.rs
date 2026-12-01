@@ -9,7 +9,10 @@
 //! demo can see:
 //!  - **The clock** runs on the app's frame time while a multiplayer map plays. Not the game's
 //!    (`Player::sim_time`, which stops with the world in a cutscene and under the menu's cover):
-//!    a match's length is the front end's, as the menu's own settings are.
+//!    a match's length is the front end's, as the menu's own settings are. Under `BF_CAPTURE` it
+//!    counts the capture's steps instead (`frame_dt`: a 6 s time limit ends at captured frame 91,
+//!    and the clock stops while a menu holds the frame), so the frames of a capture are the same
+//!    from run to run (#240).
 //!  - **A kill** is a character of another team (`Player::team`: 0 the squad's) that was alive at
 //!    the last frame and isn't now. The demo keeps no kill record and #420 traced none of the
 //!    game's own score, so a kill counts for the player's side whoever fired it: a stand-in, a
@@ -208,7 +211,9 @@ pub(super) fn update(time: Res<Time>, rules: Option<Res<Rules>>, data: Option<Re
         return;
     }
     let (Some(mut player), Some(mut squad)) = (player, squad) else { return };
-    state.clock += time.delta_secs();
+    // (under a capture the simulation's own steps: the wall clock's count the frames the LOADING cover
+    // and the warm-up take, whose number differs from run to run, #240)
+    state.clock += if std::env::var("BF_CAPTURE").is_ok() { frame_dt(&time) } else { time.delta_secs() };
     state.kills += state.deaths(&player, Some(&squad));
     // (squad deathmatch's round: a squad with nobody left brings the next one on, the tally kept)
     if rules.squads[0].is_some() && rules.squads[1].is_some() && mode.as_ref().is_none_or(|m| !m.deathmatch) {

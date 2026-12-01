@@ -210,7 +210,12 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   cover isn't pixel-repeatable from run to run on e34 (99% of the differing pixels by 1/255): the
   cover's length varies with the load and the time-driven effects (the ALE effects' own clocks,
   foliage) run on the app's time, not the held game clock, so the first captured frame is at a
-  different phase each run (a guess: not isolated). `BF_WARMUP_LOG=1` prints the wait (frames, seconds,
+  different phase each run (a guess: not isolated). **#240 isolated it**: the differing pixels were
+  bevy's indirect drawing (see-through quads blended in another order, each blend rounding to 8
+  bits), not the cover. A capture taken after the cover now repeats ([testtools/captures.md](testtools/captures.md));
+  one from the map's first frame (`BF_CAPTURE_EARLY=1`) still can't, the cover's length, and so the
+  frame the level comes out of black at, being the machine's (3 runs of the tutorial's first 60
+  frames: 54 and 51 of 60 differ from the first). `BF_WARMUP_LOG=1` prints the wait (frames, seconds,
   pipelines); `BF_CAPTURE_EARLY=1` captures from the map's first frame, no warm-up and no wait for
   the character, to see the cover and the start.
   Since #266 the level comes out of black as the cover goes: the game's level start ends with a

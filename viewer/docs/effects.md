@@ -328,7 +328,8 @@ loose pickups thrown as before, a few more of the cloud's small green particles 
   and an e01 explosive barrel (`BF_MAP=e01 ... BF_TEST_GOTO=31.62,40.9,31.62,40.9
   BF_TEST_HIT_NEAR=31.62,43.58`: 640 lines). The captured frames differ between two runs of the
   *same* build in the bursts' particles (they aren't pixel-deterministic), so the frames can't be
-  compared; the barrel bursts look as they did.
+  compared; the barrel bursts look as they did. (Since #240 captures repeat: the difference was
+  bevy's indirect drawing, [testtools/captures.md](testtools/captures.md).)
 
 * **The effects on a body** (#397; `BF_TEST_EFFECT="1,vengar,me;1,pshield,me"`, and through
   the object menu with `BF_TEST_PLACER="1,vengar;3,pshield" BF_TEST_PLACE="2;4;7"`, frames looked at,

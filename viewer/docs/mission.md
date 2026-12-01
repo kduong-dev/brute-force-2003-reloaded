@@ -288,8 +288,8 @@ end, a briefing, a map.
 * `BF_MISSION_LOG=1`: the mode's flags, the countdown, the fades, the status line, the end
   screen's figures and choices, what follows; the front end's new campaign; the level start's
   fade ("the LOADING cover is down: a 1 s fade from black begins", then "the fade is done after
-  1.00 s of the game's clock (n s of real time)": the real time is the machine's under
-  `BF_CAPTURE`).
+  1.00 s of the game's clock (n s of the app's real-time clock)": that clock is the machine's in
+  live play and the capture's step a frame under `BF_CAPTURE`, so a capture shows 1.00 there too).
 * `BF_END_PRESS=<a|b|x|y>@<s>[;...]`: the end screen's (and its box's) buttons that long after
   it opened (real time, the capture's steps under `BF_CAPTURE`).
 * `BF_MENU_PRESS=<key>@<s>[;...]` (a, b, x, y, up, down, left, right, start): the front end's

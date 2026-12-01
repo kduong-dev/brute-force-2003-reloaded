@@ -1222,6 +1222,10 @@ fn main() {
     if background::on() {
         plugins = plugins.disable::<bevy::gilrs::GilrsPlugin>();
     }
+    // (a capture's frames repeat from one run to the next: pipelines built as they're queued and no
+    // compute threads here, no indirect drawing below in `plugin`, one thread per schedule in
+    // `finish`: play_determinism.rs)
+    plugins = determinism::configure(plugins);
     app.add_plugins(plugins)
         .insert_resource(ClearColor(Color::BLACK))
         .insert_resource(AmbientLight { brightness: 220.0, ..default() })
@@ -1317,6 +1321,7 @@ fn main() {
         .add_plugins(fallback::plugin)
         .add_plugins(throw::plugin)
         .add_plugins(demo_music::plugin)
+        .add_plugins(determinism::plugin)
         .init_resource::<UsePanel>()
         .init_resource::<AiHits>()
         .init_resource::<GameRandom>()
@@ -1330,8 +1335,10 @@ fn main() {
         .add_systems(Update, turn_sky.run_if(playing.clone()))
         .add_systems(Update, run_liquid_clock.run_if(playing.clone()))
         .add_systems(Update, (back_to_menu, audio_probe, match_rules::update).run_if(playing))
-        .add_systems(PostUpdate, bf_viewer::level_scene::follow_sky.before(bevy::transform::TransformSystem::TransformPropagate))
-        .run();
+        .add_systems(PostUpdate, bf_viewer::level_scene::follow_sky.before(bevy::transform::TransformSystem::TransformPropagate));
+    // (one thread for every schedule, and the app's clock the capture's: after every plugin has added its own)
+    determinism::finish(&mut app);
+    app.run();
 }
 
 #[path = "play_match.rs"]
@@ -1528,6 +1535,8 @@ mod fallback;
 mod throw;
 #[path = "play_demo_music.rs"]
 mod demo_music;
+#[path = "play_determinism.rs"]
+mod determinism;
 use bf_viewer::arena as world;
 
 /// The map's level (drawn at startup), if playing on one.
@@ -8130,6 +8139,23 @@ fn capture_step() -> f32 {
     1.0 / std::env::var("BF_CAPTURE_FPS").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(15.0).max(1.0)
 }
 
+/// The frames `capture` has gone through since it started saving (its first saved frame is 0), for
+/// `app_clock`.
+static CAPTURED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The app's real-time clock (s), for what the game runs on its own clock and not the simulation's
+/// (the squad chevrons' lighting, `update_squad_hud`): `time.elapsed_secs()`, or under BF_CAPTURE
+/// the capture's steps counted from its first saved frame. The app's own clock counts the frames
+/// the capture waits through first, the LOADING cover's and the warm-up's, whose number differs
+/// from run to run (#240).
+fn app_clock(time: &Time) -> f32 {
+    if std::env::var("BF_CAPTURE").is_ok() {
+        CAPTURED.load(std::sync::atomic::Ordering::Relaxed) as f32 * capture_step()
+    } else {
+        time.elapsed_secs()
+    }
+}
+
 /// The game's clock stopped under a menu: the objectives menu (play_objectives.rs), a tutorial
 /// panel (play_panels.rs), the item list (play_itembox.rs) or the Squad Command menu
 /// (play_squad_menu.rs). The game's app clock [[0x469b54]+0x38] stops while one is open
@@ -8155,6 +8181,9 @@ const PAUSE_SQUAD: u32 = 8;
 /// stands still behind its LOADING screen, so the level's script and its characters begin when
 /// the screen goes.
 const PAUSE_LOADING: u32 = 16;
+/// `BF_CAPTURE_FREEZE`'s hold on the clock (`capture`): the simulation stands still from a
+/// captured frame on, to see whether the drawing of one state repeats (play_determinism.rs).
+const PAUSE_FREEZE: u32 = 32;
 
 /// Stops (`on`) or lets go of the game's clock for one of its holders (a PAUSE_ bit; see PAUSED).
 fn set_paused(by: u32, on: bool) {
@@ -8617,7 +8646,9 @@ fn weapon_fx(commands: &mut Commands, p: &mut Player, l: &Loaded, fx: &Fx, trans
         if let Ok(mut v) = visibility.get_mut(w.flash) {
             *v = if on { Visibility::Inherited } else { Visibility::Hidden };
         }
-        if let Ok(mut f) = transforms.get_mut(w.flash) {
+        // (turned only as the simulation steps: a turn each frame counted the warm-up frames, which
+        // differ from run to run, so a capture's flash was another run's roll, play_determinism.rs)
+        if let (true, Ok(mut f)) = (dt > 0.0, transforms.get_mut(w.flash)) {
             f.rotation = f.rotation * Quat::from_rotation_z(1.3);      // vary the flash shape
         }
         if let Ok(mut light) = lights.get_mut(w.light) {
@@ -9108,7 +9139,9 @@ fn move_tracers(mut commands: Commands, time: Res<Time>, fx: Res<Fx>,
 
 /// BF_CAPTURE=<dir> (use with BF_AUTOPILOT): fixed 15 fps steps, saves every frame as
 /// <dir>/frame_NNN.png, then quits. BF_CAPTURE_EVERY=<n> saves only every n-th of them (a long
-/// run at the capture's step for its logs, #294), keeping their numbers.
+/// run at the capture's step for its logs, #294), keeping their numbers. A capture is made to
+/// repeat from one run to the next (play_determinism.rs, #240); BF_CAPTURE_FREEZE=<n> holds the
+/// simulation from captured frame n on.
 fn capture(mut commands: Commands, player: Res<Player>, mut frame: Local<usize>, mut exit: EventWriter<AppExit>) {
     let Ok(dir) = std::env::var("BF_CAPTURE") else { return };
     // BF_CAPTURE_EARLY=1 (#311): from the level's first frame, with no wait for the character and
@@ -9128,6 +9161,13 @@ fn capture(mut commands: Commands, player: Res<Player>, mut frame: Local<usize>,
     }
     let frames: usize = std::env::var("BF_CAPTURE_FRAMES").ok().and_then(|s| s.parse().ok()).unwrap_or(200);
     let every: usize = std::env::var("BF_CAPTURE_EVERY").ok().and_then(|s| s.parse().ok()).unwrap_or(1).max(1);
+    // BF_CAPTURE_FREEZE=<n>: the simulation stands still from captured frame n on (frame_dt is 0,
+    // as under a menu), so the frames after it are drawn from one unchanging state, which shows
+    // whether the drawing itself repeats (play_determinism.rs)
+    if std::env::var("BF_CAPTURE_FREEZE").ok().and_then(|s| s.parse::<usize>().ok()) == Some(*frame) {
+        set_paused(PAUSE_FREEZE, true);
+    }
+    CAPTURED.store(*frame, std::sync::atomic::Ordering::Relaxed);
     if *frame < frames {
         if *frame % every == 0 {
             commands.spawn(bevy::render::view::screenshot::Screenshot::primary_window())

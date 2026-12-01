@@ -585,6 +585,14 @@ fn load_bottle(mut commands: Commands, mut game: ResMut<GameData>, mut meshes: R
     commands.insert_resource(bottle);
 }
 
+/// The seed of a bottle's flame effect number `i`: from the character (`Who::seed`) and the
+/// simulation's time the bottle is shown at, not the bottle's entity index (the ids differ from run
+/// to run, #240). A mutant shows a bottle again with each lunge, and each one's flame plays
+/// differently. The constants are the demo's own mixing, not a game value.
+fn flame_seed(who: u32, now: f32, i: usize) -> u32 {
+    0x4D01_0000 ^ who.wrapping_mul(0x9E37_79B9) ^ now.to_bits().wrapping_mul(0x85EB_CA6B) ^ i as u32
+}
+
 /// A bottle in the left hand of each character who holds one (`skills::holds_bottle`), and none in
 /// anyone else's: the model on the joint of the bone the skill's hardpoint is on (`MolotovSkill::
 /// hardpoint`, the SUPPORT_HAND of its model), at the hardpoint's point and turned as it is, with its
@@ -608,6 +616,8 @@ fn show_bottle(mut commands: Commands, bottle: Option<Res<Bottle>>, mut player: 
         }
     }
     let hardpoint = game.0.combat_skills.molotov_mutant.hardpoint;
+    // (the simulation's time, read before the loop borrows the player: part of each flame's seed)
+    let now = player.sim_time;
     for u in std::iter::once(&mut *player).chain(squad.0.iter_mut()) {
         if !skills::holds_bottle(u) || shown.iter().any(|(_, of)| of.0 == u.who()) {
             continue;
@@ -625,7 +635,7 @@ fn show_bottle(mut commands: Commands, bottle: Option<Res<Bottle>>, mut player: 
         let start = globals.get(joint).map_or(u.position, |g| g.translation());
         for (i, fx) in bottle.flames.iter().enumerate() {
             commands.spawn((Transform::from_translation(start), Visibility::default(), Name::new("molotov flame"), FlameOf { bottle: e, who: u.who() },
-                            AleEffect::new(fx.clone(), 0.0, 0x4D01_0000 ^ e.index() ^ i as u32)));
+                            AleEffect::new(fx.clone(), 0.0, flame_seed(u.who().seed(), now, i))));
         }
         for &id in &bottle.sounds {
             u.sound_queue.push((id, FLAME_VOLUME));
@@ -673,6 +683,16 @@ mod tests {
     use super::*;
     use super::super::skills::can_activate;
     use bf_viewer::bf::character::SkillData;
+
+    /// #240: a flame's seed is the same for the same character, time and effect every run, and
+    /// another for each of them (a mutant's second bottle plays another flame than his first).
+    #[test]
+    fn a_flames_seed_is_its_own() {
+        assert_eq!(flame_seed(3, 12.5, 0), flame_seed(3, 12.5, 0));
+        assert_ne!(flame_seed(3, 12.5, 0), flame_seed(3, 20.0, 0));
+        assert_ne!(flame_seed(3, 12.5, 0), flame_seed(4, 12.5, 0));
+        assert_ne!(flame_seed(3, 12.5, 0), flame_seed(3, 12.5, 1));
+    }
 
     /// A Molotov Mutant as the demo makes him: the e23 type's cost and recovery, max-stamina 100,
     /// the stamina update on (the class rule), the settings' block.

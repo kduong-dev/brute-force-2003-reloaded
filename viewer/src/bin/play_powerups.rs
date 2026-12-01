@@ -556,7 +556,11 @@ fn draw_shells(mut commands: Commands, time: Res<Time>, player: Res<Player>, squ
     // the (body, look) pairs drawn now
     let mut wanted: Vec<(Entity, u32)> = units().filter_map(|u| u.loaded.as_ref().map(|l| (l.root, &u.powers.looks)))
         .flat_map(|(root, looks)| looks.iter().map(move |l| (root, l.material))).collect();
-    wanted.extend(shells.warming.iter().filter(|(_, &left)| left > 0.0).map(|(&root, _)| (root, WARM_LOOK)));
+    // (in the characters' order, not the map's: its order is another in every process, and the copies
+    // are made in the order of `wanted`, so the entities they are, their ids and the order the
+    // frame draws them in followed it, #240)
+    wanted.extend(units().filter_map(|u| u.loaded.as_ref()).filter(|l| shells.warming.get(&l.root).is_some_and(|&left| left > 0.0))
+        .map(|l| (l.root, WARM_LOOK)));
     let mut have: Vec<(Entity, u32)> = vec![];
     for (e, s) in &copies {
         if wanted.contains(&(s.root, s.material)) {
