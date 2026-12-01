@@ -871,15 +871,7 @@ fn area_damage(time: Res<Time>, mut work: ResMut<EffectsAtWork>, mut scenery: Re
             // effect's owner (+0xcc), a skill's character, else none
             let cause = chatter::Cause { by: a.owner, ..chatter::Cause::bare(a.damage.damage_type) };
             let first = !a.victims.iter().any(|v| v.0 == u.who());
-            // The owner's own area (#374: a Supermutant's pound takes its owner, about 4 HP) is no hit reaction for it: the
-            // game's brain with its target in contact knows its enemy, and its LIGHT draw is NOOP (the entry's priority,
-            // -20.2, is under the fight's 18), where the demo's brainless NPC, held still in its pose with nothing in its
-            // sights, reads "no enemy known" and draws EVT_USER2's stun or knock-down (play_enemies.rs `damaged`). So the
-            // owner loses the hit points and says its hurt line but is not put through `hurt`'s reaction draw, until a
-            // tick would kill it. (take04's watch rows show no stun or knock-down goal among its pounds,
-            // todo/132-mutants answers-374 §2.5.)
-            let own = a.owner == Some(u.who());
-            if (first && !own) || amount >= u.health {
+            if first || amount >= u.health {
                 // hurt as by a blast (blood, its hurt line); dies from it as from any hurt
                 let away = Vec3::new(u.position.x - a.at.x, 0.0, u.position.z - a.at.z).normalize_or(Vec3::X);
                 hurt(u, &game.0, amount, cause, away * 3.0 + Vec3::Y * 2.0, middle, -1);

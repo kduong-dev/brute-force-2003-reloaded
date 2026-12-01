@@ -40,7 +40,11 @@
 //!    `play_effect_skills.rs` `spares`): its type's factor 0.059 is stripped by the class rule, and 50
 //!    of the class's 95 would be half its health a pound. **An AI character takes its own pound**, as
 //!    the game's areas spare nobody (FUN_0021ade0 has no owner test): the e23 Supermutant loses 50 x
-//!    0.059 x 1.4, about 4 HP of 669 a pound (take04: 0.8 HP a 0.2 s row for the second).
+//!    0.059 x 1.4, about 4 HP of 669 a pound (take04: 0.8 HP a 0.2 s row for the second). The hit goes
+//!    through the damage path like any other (0x3dce0 never asks who the attacker is) and posts
+//!    EVT_DAMAGE_LIGHT, whose `default` entry (-20.2) never acts in a fight, so the Supermutant isn't
+//!    stunned by its own pound; a test-map NPC, which has no level brain, reads as knowing its enemy while
+//!    its sensor holds a contact (play_enemies.rs `damaged`, #374).
 //!  - **The end**: the clip's **ead033a3** at 1.97 s switches the skill off, as the game's event
 //!    handler does; nothing in the class otherwise ends it. The demo delivers it as the handler does
 //!    (`deliver`); a clip a knock-down or a hit reaction cuts short never reaches it, so the skill is

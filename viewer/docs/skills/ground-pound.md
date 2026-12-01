@@ -85,9 +85,14 @@ spares the owner only for **a squad member's** skill. **A squad member's class i
 Supermutant a player controls (the pound is the AI-only boss skill), so what a squad slot's would take isn't
 traced, and the demo's class has no vulnerabilities by the class rule and would take 50 of its 95 — half its
 health a press. Every other effect hurts its owner (the Orbital Beam's and the Wrath's takes show it). The
-owner's own area is **no hit reaction for it** (`area_damage`): the game's brain with its target in contact
-knows its enemy and its LIGHT draw is NOOP, where the demo's brainless test-map NPC, held still in its pose
-with nothing in its sights, read "no enemy known" and drew EVT_USER2's stun or knock-down from its own blast.
+game's damage path never asks who the attacker is (the brain's handler 0x3dce0, [code-map](../code-map/ai.md)),
+so the owner's hit is drawn like any other: its 4 HP posts **EVT_DAMAGE_LIGHT**, whose `default` entry (priority
+-20.2) never acts in a fight ([enemies.md](../enemies.md), "Hit reactions"), so the Supermutant isn't stunned by
+its own pound (take04's rows show no stun or knock-down among its pounds). The demo's test-map NPC needed one
+fix to read that way: it has no level brain, and during the pound its goal holds its aim and fire off
+(`fallback::Out::Special`: `ai_fire` is given no target, so `ai_target` is None), which `enemies::damaged` read as
+"no enemy known" and drew EVT_DAMAGED_NO_ENEMIES -> EVT_USER2's stun or knock-down from its own blast, cutting the pound. An NPC set to fight
+whose sensor holds a contact now knows its enemy (`damaged`'s `knows`, #374); a dummy still doesn't.
 
 ### Keys and test hooks
 
@@ -156,9 +161,11 @@ reach its end is `step`'s cut (the skill is off at once, in the same frame and a
   only: a character the AI plays, the Orbital Beam's and a character with no skill never.
 * **The owner takes its own pound** (#374; `BF_TEST_GOTO=0,12,0,-1,0 BF_TEST_WALK=1 BF_TEST_NPC="0.5,supermutant@e23,enemy,fight,0,-3" BF_DAMAGE_LOG=1
   BF_ENEMY_LOG=1`): each pound's 15 ticks log "area h_ece33110 at 0.00 m: Supermutant takes 0.28 (x1.40 the step) ... type 11 x0.059", 669 to 664.9 over the first
-  pound (4.1 HP), 660.7 after the second and 656.6 after the third, the player's 2.00 a tick as before, and **no stun or knock-down** on the NPC (before the
-  owner's own area was kept from `hurt`'s reaction draw it drew EVT_USER2's DIZZY and KNOCKDOWN from its own blast, "0.3 damage, no enemy known"); the pounds stay
-  3.07 s apart. On e23 the level's Supermutant, 669 to 664.9 over its pound, no reaction. The squad slot's pound (`BF_TEST_SQUAD_SLOT=0.3,me,mp_supermutant
+  pound (4.1 HP), 660.7 after the second and 656.6 after the third, the player's 2.00 a tick as before, and **no stun or knock-down** on the NPC: its first tick
+  logs "0.3 damage, record 0.3 of max 669: light" (EVT_DAMAGE_LIGHT, whose entry never acts in a fight; before `damaged`'s `knows` read a held NPC's contact it
+  logged "no enemy known: EVT_DAMAGED_NO_ENEMIES -> EVT_USER2" and drew DIZZY and KNOCKDOWN from its own blast); the pounds stay
+  3.07 s apart. A dummy (not set to fight) hit by a blast (`BF_TEST_NPC="0.5,supermutant@e23,enemy,dummy,0,-4" BF_TEST_EFFECT=2.0,h_ece33110,0,-4`) still logs "no enemy
+  known: EVT_DAMAGED_NO_ENEMIES -> EVT_USER2" and draws KNOCKDOWN (65), line for line main's (e39e74e), the 90 frames identical. On e23 the level's Supermutant, 669 to 664.9 over its pound, no reaction. The squad slot's pound (`BF_TEST_SQUAD_SLOT=0.3,me,mp_supermutant
   BF_TEST_SKILL=1.5`) and Tex given it (`BF_TEST_GIVE_SKILL=17`) hurt only the frozen targets, 15 ticks of 2.00 each, the owner none, and their frames against
   main (e39e74e) differ exactly as before (53 and 61 of 90, the same first frames and means: the one-frame shift of the burst).
 * **The cadence and the redraw** (#374, todo/132-mutants answers-374): a Supermutant NPC on the test floor with the player walking in pounds
