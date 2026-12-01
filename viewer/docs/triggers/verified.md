@@ -247,3 +247,5 @@ the log read and the frames looked at:
   frames start at the same times at the same volumes (tutorial_01 at 0.40, amb_estu_01 and the bird
   bed at 0.50), m01_a's three likewise, sdm_e34 in deathmatch its wind bed and its silenced music;
   only the tracks' names and places in the log lines are new.
+* **AI triggers** (#428): e23's GUTTERBALL plates firing their ai-triggers on the Supermutant's walk home, and the
+  opening's `trigger_ai275`: [ai-triggers.md](ai-triggers.md), "Verified".

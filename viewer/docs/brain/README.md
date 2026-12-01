@@ -7,7 +7,8 @@ walk home, their sight and alert, their fight and aim, and the Confed marines fo
 It's the tutorial's step 8 (#28) and the first slices of #26 (the AI): the goals on routes and
 the pursuit (#336), the cover (#384, "Cover" below), the fallback from a target too close (#383,
 "The fallback" below), the grenade throw (#386, "The AI's grenade throw" below), the goals that send a skill's toggle
-(#374: GOAL_ATTACK_MOLOTOV and GOAL_ATTACK_SM_GROUNDSHAKE, [NPC skills](../skills/npc-skills.md)); strafing and
+(#374: GOAL_ATTACK_MOLOTOV and GOAL_ATTACK_SM_GROUNDSHAKE, [NPC skills](../skills/npc-skills.md)), the goals a
+level's ai-triggers push over the brain's own (#428: e23's Supermutant bowling its Rollers, "Scripted goals" below); strafing and
 calling for help are #26's other parts. The squad's
 own AI (`squad_ai`, [squad.md](../squad/README.md)) and the
 test map's NPCs ([testtools.md](../testtools/npcs.md)) are unchanged; the hit reactions, death and blood
@@ -41,6 +42,7 @@ spawn with; the marines' mode isn't read yet.
 * [Cover (#384)](cover.md)
 * [The fallback: a target too close (#383)](fallback.md)
 * [The AI's grenade throw (#386)](throw.md)
+* [Scripted goals: an ai-trigger's list on the brain (#428)](scripted-goals.md)
 * [Held by a script](held-by-a-script.md)
 * [Test hooks](test-hooks.md)
 * [Verified](verified.md)

@@ -512,6 +512,11 @@ pub struct Thrown {
     /// side hurts everyone but is thrown by "no one" (`OTHER`) and only makes the characters hostile to
     /// that side dive from it
     pub team: Option<u8>,
+    /// an AI placer's (#428: a scripted GOAL_ATTACK_SM_GUTTERBALL's Roller, play_ai_triggers.rs): who set it
+    /// down and its body's forward, the Roller's owner (item+0x1e4, which its search skips) and the way its
+    /// first point lies (FUN_00148720: the placer's horizontal aim, 0x10fbf0); None for the controlled
+    /// character's own and the AI's thrown grenades
+    pub by: Option<(Who, Vec3)>,
 }
 
 /// Spawn the grenades let go this frame: the one in the hand flies on (its trail with it), or
@@ -532,7 +537,7 @@ fn launch_grenades(mut commands: Commands, mut player: ResMut<Player>, mut squad
         *next_test = player.sim_time + 1.5;
         let (x, z) = (player.position.x, player.position.z - 6.0);
         throws.push(Thrown { pos: Vec3::new(x, floor_y(x, z, player.position.y + GROUND + 1.0, world::Body::Thing) + GRENADE_RADIUS, z), velocity: Vec3::ZERO,
-                             kind: selected.min(kits.0.len() - 1), landed: true, team: None });
+                             kind: selected.min(kits.0.len() - 1), landed: true, team: None, by: None });
     }
     for t in throws {
         let Some(kit) = kits.0.get(t.kind) else { continue };
@@ -554,10 +559,14 @@ fn launch_grenades(mut commands: Commands, mut player: ResMut<Player>, mut squad
             }
         };
         // (the placer's horizontal aim: its aim frame's forward flattened, 0x10fbf0; the demo's aim
-        // frame is the camera's turn, `camera::aim_turn`)
+        // frame is the camera's turn, `camera::aim_turn`; an AI placer's its body's forward, its side and
+        // itself the owner, #428)
         if kit.def.function_type == super::roller::ROLLING_BOMB && !t.landed {
-            let aim = super::camera::aim_turn(&player) * Vec3::NEG_Z;
-            let roller = super::roller::Roller::let_go(kit, t.pos, Some(aim), Vec3::Z, player.team, Some(player.who()), player.sim_time);
+            let (aim, team, owner) = match t.by {
+                Some((who, forward)) => (forward, t.team.unwrap_or(player.team), who),
+                None => (super::camera::aim_turn(&player) * Vec3::NEG_Z, player.team, player.who()),
+            };
+            let roller = super::roller::Roller::let_go(kit, t.pos, Some(aim), Vec3::Z, team, Some(owner), player.sim_time);
             if std::env::var("BF_ROLLER_LOG").is_ok() {
                 println!("t {:.2}: Roller let go at {:.2}, its point {:.2} ({:.1} degrees, the logs' atan2(dz, dx))", player.sim_time, t.pos, roller.point,
                          (roller.point.z - t.pos.z).atan2(roller.point.x - t.pos.x).to_degrees());
@@ -1127,7 +1136,7 @@ mod tests {
     /// (the AI throwers' of #386) get another.
     #[test]
     fn a_throws_trail_seed_is_its_own() {
-        let throw = |x: f32, vz: f32, kind: usize, team: Option<u8>| Thrown { pos: Vec3::new(x, 1.5, -4.0), velocity: Vec3::new(3.0, 5.0, vz), kind, landed: false, team };
+        let throw = |x: f32, vz: f32, kind: usize, team: Option<u8>| Thrown { pos: Vec3::new(x, 1.5, -4.0), velocity: Vec3::new(3.0, 5.0, vz), kind, landed: false, team, by: None };
         let base = throw_salt(&throw(2.0, -12.0, 0, Some(1)));
         assert_eq!(base, throw_salt(&throw(2.0, -12.0, 0, Some(1))));
         assert_ne!(base, throw_salt(&throw(2.5, -12.0, 0, Some(1))));

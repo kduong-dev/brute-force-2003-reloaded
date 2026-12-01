@@ -213,6 +213,9 @@ pub struct Goals {
     pub throw: throw::State,
     /// GOAL_ATTACK_MOLOTOV's step and its route's timer (#374, play_special_goals.rs)
     pub special: special_goals::State,
+    /// the goals a level's ai-triggers pushed over the brain's own, and the AI inventory's selection
+    /// (#428, play_ai_triggers.rs)
+    pub script: ai_triggers::Stack,
 }
 
 /// The attack goal's approach (brain+0x4a8, FUN_0002e490 / FUN_0002e9c0): 0 not decided (the
@@ -241,6 +244,16 @@ impl Goals {
     /// The goal it runs now, for the log and the watch: ATTACK_GUARD, PURSUE, the attack goal, a
     /// walk home, the patrol.
     fn now(&self) -> &'static str {
+        if let Some(n) = self.script.name() {
+            scripted_name(n)
+        } else {
+            self.now_name()
+        }
+    }
+
+    /// The brain's own goal it runs now (`now` without the scripted goals over it), for the log: what an
+    /// ai-trigger's push covers (play_ai_triggers.rs).
+    pub fn now_name(&self) -> &'static str {
         if self.throw.running() {
             "THROW_GRENADE"
         } else if self.toward {
@@ -331,6 +344,16 @@ impl Goals {
         self.home = false;
         self.chain = None;
         self.chain_last = None;
+    }
+}
+
+/// BF_GOAL_WATCH's name for a scripted goal on top (an ai-trigger's, play_ai_triggers.rs `Stack::name`):
+/// the ones the demo runs by their GOAL_ names less the prefix, marked as the script's.
+fn scripted_name(n: &'static str) -> &'static str {
+    match n {
+        "GOAL_ATTACK_SM_GUTTERBALL" => "ATTACK_SM_GUTTERBALL (scripted)",
+        "GOAL_ATTACK_SM_GROUNDSHAKE" => "ATTACK_SM_GROUNDSHAKE (scripted)",
+        _ => "a scripted goal",
     }
 }
 
@@ -517,6 +540,17 @@ fn drive(m: &mut Player, mt: i64, way: Vec2, ready: bool, fire: bool, back: bool
 pub fn stand(m: &mut Player) {
     brain::stop_walk(m);
     m.router.asked = 1;
+    m.router.avoid.stand();
+}
+
+/// A goal stands this frame **without a call of FUN_0004d970**: its update returns with the move output
+/// it zeroed first and never asks for a mode (GOAL_THROW_GRENADE's selection, use and timer, 0x35490), so
+/// the character stands and the pace record's mode asked stays what the last call wrote: its level goes on
+/// climbing or falling toward that one (play_routes.rs `pace_ramp`), where `stand` has it fall to a stand a
+/// notch at a time (#431). The walk stops and nothing of its move is kept for the next frame's turn, as in
+/// `stand`.
+pub fn stand_unasked(m: &mut Player) {
+    brain::stop_walk(m);
     m.router.avoid.stand();
 }
 
@@ -1285,6 +1319,22 @@ mod tests {
         let none = Leash::of(-1.0, -1.0, false);
         assert_eq!((none.radius, none.height), (100.0, 20.0), "the constructor's when not given");
         assert!(Leash { at: None, ..none }.inside(Vec3::splat(1e4)), "no home: anywhere");
+    }
+
+    /// A goal that returns with its move zeroed and no call of FUN_0004d970 (GOAL_THROW_GRENADE's
+    /// selection, use and timer) leaves the pace record's mode asked as the last call wrote it; one that asks
+    /// for a stand (`stand`) writes 1 (#431).
+    #[test]
+    fn a_stand_that_asks_nothing_keeps_the_mode_asked() {
+        let mut m = Player::new(2);
+        m.router.asked = 4;
+        stand_unasked(&mut m);
+        assert_eq!(m.router.asked, 4);
+        m.router.asked = 2;
+        stand_unasked(&mut m);
+        assert_eq!(m.router.asked, 2);
+        stand(&mut m);
+        assert_eq!(m.router.asked, 1);
     }
 
     /// FUN_000235d0: the margin inside the home area is the lower of the whole span less the

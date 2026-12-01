@@ -89,6 +89,18 @@ todo/132-mutants take06 and take08 (the Uglys' Frags). The throw itself is the s
   grenadier bit. The grenade is the squad's `Thrown` with the AI's impulse along the throw point's
   direction, 15 degrees up (the sensor's frame is the demo's level facing: a **guess** for the pitch),
   its team the thrower's.
+* **The pace record while it runs** (#431; `Out::Busy`'s `turning`, `goals::stand_unasked`, `think`). The update calls FUN_0004d970 in one place only: when the facing test above fails (FUN_000337f0 returned 1, 0x3553a) it
+  sets up a route (one entry, a point 10 m along the throw point's direction, FUN_00025730 on **brain+0x684, the holder's +0x644**) and the update then runs the holder's +0x5c0 (0x33c80), which walks that turn route. Its call comes out of the
+  steering's answer (FUN_000255d0 with mask 0 says which avoidance stage acted: 1 the feelers, 2 a later stage, 0 none): an answer 2, or an answer 1 and then 2 from a second steer with the feelers masked, zeroes the move and returns with **no call**;
+  an answer 1 and then anything but 2 asks `FUN_0004d970(brain, dir, 1, 1, 0)`, **a stand** (0x33d76-0x33da7, 0x33e42); with the first answer 0, 4 or 8, FUN_00033b00 decides between that same stand and `FUN_0004d970(brain, dir, 2, 1, 0)`
+  (0x33e3e-0x33e4a: a **walk**; it also stores one of three constants at holder+0x860, its use not read): it says stand when the own point's record +0x34 is at most 1, or 2 with a turn of over 120 degrees between its two neighbours' directions
+  (cos under -0.5), and walk with no own point. The grenade's
+  selection, the use and the 1 s timer (0x3555a on) call nothing: **the record's mode asked stays what the last call wrote**. The demo stood the character with `goals::stand`, which writes a stand (asked 1) every frame of the goal, so
+  the level fell to 1 a notch after the throw began and the attack after it began again from a walk, where take02's and take10's Molotov Mutants run at once (RUN, then DASH a second on: [skills/npc-skills.md](../skills/npc-skills.md)
+  "Verified (#431)"). `think` now stands the thrower without a call (`stand_unasked`) and writes asked 2 in a frame the facing test fails (the first frame, mostly: the view is turned at once after it, above), so the mode asked after the throw is the
+  turn's 2 when it turned and the attack's own (a Frag Ugly's approach at 3, the mutant's dash at 4) when it already faced the throw point. **The walk branch is the one the footage shows** (take02's and take10's RUN at once after the throw: a stand's 1 would have
+  the level fall and the run start from a walk, and no call would leave the attack's 4 and the level at the dash by the restart), and the only one the demo has. A character walking at the dash when the throw starts has its level fall a notch a second toward 2 and hold
+  there. **Not modelled:** the game's thrower walks along the turn route while it turns (take02's mutant kept walking 0.4 s at 2.2 m/s into the goal, 0.9 m); the demo's stands; and the stand and no-call branches of the turn.
 * **A throw from a crouch fizzles** (take06's crouched Uglys): when the use falls in a one-shot
   motion (the stand-up of motion 46, a dodge, a jump, a hit reaction) the throw motion isn't taken
   (FUN_0012eab0 refuses a motion whose record waits for the current animation, and the mutants'
