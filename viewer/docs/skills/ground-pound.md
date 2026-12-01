@@ -73,11 +73,21 @@ shake from 1 s for 2 s within 10 m (falloff 2, h_f944a10f 0.7, so 0.49 at the po
 areas hurt everyone in range at each one's POWERBLADE factor (play_damage.rs), their hits his (the
 effect's owner); the shake rides the controlled character's camera (play_shake.rs). So at 3 m a
 squad member takes 50 over the second, and at 10 m nothing at all (the area is 7.5 m; the shake
-reaches 10 m). **The owner is spared** (demo-own, `SkillKind::spares_owner`): the game's own
-Supermutant stands in its blast and takes 50 × its type's 0.059 POWERBLADE factor, ~3 HP of its
-669, while the demo's class has no vulnerabilities by the class rule and would take 50 of its 95 —
-half its health a press. Every other effect still hurts its owner (the Orbital Beam's and the
-Wrath's takes show it).
+reaches 10 m). **The owner takes it too, as the game's areas have no owner or team test**
+(FUN_0021ade0 tests each target's range, hit points and its type's factor for the area's Type: todo/200
+answers §1-2, §9, "the owner and his team take it"; [code-map](../code-map/damage-and-combat.md)): **an AI
+Supermutant, the campaign type's NPC or a level's, loses 50 × its POWERBLADE factor 0.059 × the enemy step
+1.4 at STANDARD a second, about 4 HP of its 669 a pound** (15 ticks of 0.28 at 15 fps; take04's Supermutant
+lost 0.8 HP a 0.2 s row for the second, 591.7 to 353 over the take less the Roller's 222, todo/132-mutants
+answers-374 §3.6). That is #374's (the product owner's call, 2026-12-01): `play_effect_skills.rs` `spares`
+spares the owner only for **a squad member's** skill. **A squad member's class is still spared**
+(demo-own, `SkillKind::spares_owner`, the product owner's call of 2026-11-09, #212): the game has no
+Supermutant a player controls (the pound is the AI-only boss skill), so what a squad slot's would take isn't
+traced, and the demo's class has no vulnerabilities by the class rule and would take 50 of its 95 — half its
+health a press. Every other effect hurts its owner (the Orbital Beam's and the Wrath's takes show it). The
+owner's own area is **no hit reaction for it** (`area_damage`): the game's brain with its target in contact
+knows its enemy and its LIGHT draw is NOOP, where the demo's brainless test-map NPC, held still in its pose
+with nothing in its sights, read "no enemy known" and drew EVT_USER2's stun or knock-down from its own blast.
 
 ### Keys and test hooks
 
@@ -132,11 +142,6 @@ reach its end is `step`'s cut (the skill is off at once, in the same frame and a
   plate-detectors filtered on the Supermutant's type) pushes 115 over the running 116 about a second into each pound, and when 115 pops the goal
   machine restarts 116 from under it (its restart bits intact), which pounds again with no post (todo/132-mutants answers-374 §1.3, §2.5).
   It is a level-trigger feature (the ai-trigger's goal lists, FUN_00203830), not #374's.
-* **The pound hurting its own Supermutant.** The game's Supermutant stands in its blast and takes 50 x its type's POWERBLADE factor 0.059 (x the
-  enemy step, 1.4 at STANDARD) a second, about 4 HP a pound (take04: 0.8 a 0.2 s row for the second, 591.7 to 353 over the take less the Roller's
-  222). The demo spares the owner (`SkillKind::spares_owner`, play_effects.rs `area_damage`, the product owner's choice for the demo class
-  of 95 HP, where 50 would be half its health), **the campaign type's NPC too**, which has the factor and 669 HP: letting an NPC owner take its
-  own pound (`spare` only for a squad owner, play_effect_skills.rs, the two `spawn` calls) is the faithful change, not made here.
 * The Shadoon's GOAL_ATTACK_SHADOON_TOO_CLOSE (117) is this function for a class the demo lacks ([NPC skills](npc-skills.md), "Not done").
 
 ### Checked
@@ -146,8 +151,16 @@ reach its end is `step`'s cut (the skill is off at once, in the same frame and a
   the character's, each delivered once at its time), the effect record and the own point, the caption's id, and the
   three dispatch points (a type with skill-set 17 gets the class; BF_TEST_GIVE_SKILL=17 defaults to
   1 / 1.5), (#374, play_skills.rs) a pound cut by a hit reaction's clip on an NPC whose type has no stamina update: off at the cut,
-  its events dropped, no late burst, and the toggle's gate refusing the crouch transitions, a dodge and a jump (0x13b857: no MOTION
-  transition to 45; the idles and the crouch idle pass).
+  its events dropped, no late burst, the toggle's gate refusing the crouch transitions, a dodge and a jump (0x13b857: no MOTION
+  transition to 45; the idles and the crouch idle pass), and (play_effect_skills.rs) the pound sparing its owner for a squad member's skill
+  only: a character the AI plays, the Orbital Beam's and a character with no skill never.
+* **The owner takes its own pound** (#374; `BF_TEST_GOTO=0,12,0,-1,0 BF_TEST_WALK=1 BF_TEST_NPC="0.5,supermutant@e23,enemy,fight,0,-3" BF_DAMAGE_LOG=1
+  BF_ENEMY_LOG=1`): each pound's 15 ticks log "area h_ece33110 at 0.00 m: Supermutant takes 0.28 (x1.40 the step) ... type 11 x0.059", 669 to 664.9 over the first
+  pound (4.1 HP), 660.7 after the second and 656.6 after the third, the player's 2.00 a tick as before, and **no stun or knock-down** on the NPC (before the
+  owner's own area was kept from `hurt`'s reaction draw it drew EVT_USER2's DIZZY and KNOCKDOWN from its own blast, "0.3 damage, no enemy known"); the pounds stay
+  3.07 s apart. On e23 the level's Supermutant, 669 to 664.9 over its pound, no reaction. The squad slot's pound (`BF_TEST_SQUAD_SLOT=0.3,me,mp_supermutant
+  BF_TEST_SKILL=1.5`) and Tex given it (`BF_TEST_GIVE_SKILL=17`) hurt only the frozen targets, 15 ticks of 2.00 each, the owner none, and their frames against
+  main (e39e74e) differ exactly as before (53 and 61 of 90, the same first frames and means: the one-frame shift of the burst).
 * **The cadence and the redraw** (#374, todo/132-mutants answers-374): a Supermutant NPC on the test floor with the player walking in pounds
   every 3.07 s (posts at 5.07, 8.13, 11.20, 14.27 s ...), `BF_BRAIN_LOG=1` showing the post skipped at T0 + 1.53 s with the timer restarted; on e23 (the
   spawn-trigger's Supermutant, the player warped 2.4 m off) the pound at 56.00 s is followed by ATTACK_FALLBACK from 58.00 s, the link walk found, over at

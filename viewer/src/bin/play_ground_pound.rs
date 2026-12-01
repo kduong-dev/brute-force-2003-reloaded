@@ -36,9 +36,11 @@
 //!    no falloff, push h_ed582b3c 2.5, and a camera shake from 1 s for 2 s within 10 m (falloff 2,
 //!    h_f944a10f 0.7). The areas hurt his team and everyone else in range at their POWERBLADE
 //!    factors (play_damage.rs), and the shake rides the controlled character's camera
-//!    (play_shake.rs); **his own class is spared** (the demo's `SkillKind::spares_owner`): the
-//!    game's Supermutant takes 0.059 x 50, ~3 HP of 669, its type's factor, which the class rule
-//!    strips, and 50 of the class's 95 would be half its health a pound.
+//!    (play_shake.rs); **a squad member's own class is spared** (the demo's `SkillKind::spares_owner`,
+//!    `play_effect_skills.rs` `spares`): its type's factor 0.059 is stripped by the class rule, and 50
+//!    of the class's 95 would be half its health a pound. **An AI character takes its own pound**, as
+//!    the game's areas spare nobody (FUN_0021ade0 has no owner test): the e23 Supermutant loses 50 x
+//!    0.059 x 1.4, about 4 HP of 669 a pound (take04: 0.8 HP a 0.2 s row for the second).
 //!  - **The end**: the clip's **ead033a3** at 1.97 s switches the skill off, as the game's event
 //!    handler does; nothing in the class otherwise ends it. The demo delivers it as the handler does
 //!    (`deliver`); a clip a knock-down or a hit reaction cuts short never reaches it, so the skill is
@@ -61,9 +63,8 @@
 //! last while a target stays within 3 m (the sense step's re-arm, play_fallback.rs `post`; take03, take14),
 //! and when its goal pops the queued event is drawn again and the pound refused (the toggle needs a MOTION
 //! with a transition 45), which sends the draw to ATTACK_FALLBACK (`run`). Not built: the gutterball (115),
-//! which e23's script pushes over the pound (take04's 2.0-2.2 s cadence), and the pound hurting its own
-//! NPC (`spares_owner`). The demo's squad-order goal refuses an attack skill (play_orders.rs), so a squad
-//! slot's pound is asked for by V or `BF_TEST_SKILL`.
+//! which e23's script pushes over the pound (take04's 2.0-2.2 s cadence). The demo's squad-order goal
+//! refuses an attack skill (play_orders.rs), so a squad slot's pound is asked for by V or `BF_TEST_SKILL`.
 //!
 //! Checked: unit tests here and in play_effect_skills.rs; a live test-map run of the class as the
 //! controlled character against NPCs at 3 m and 10 m (`BF_SKILL_LOG=1`, `BF_DAMAGE_LOG=1`,
@@ -222,10 +223,14 @@ impl SkillKind for GroundPound {
         true
     }
 
-    /// (the demo's, not the game's: the game's Supermutant stands in its own blast and takes 50 x
-    /// its type's 0.059 POWERBLADE factor, ~3 HP of its 669; the demo's class has none by the class
-    /// rule and would take 50 of its 95, half its health a pound. So the class's own effect leaves
-    /// it alone, while his squadmates and everyone else in the 7.5 m take it as the data says.)
+    /// (the demo's, not the game's, whose damage areas have no owner test, FUN_0021ade0: the game's
+    /// Supermutant, an AI character, stands in its own blast and takes 50 x its type's 0.059 POWERBLADE
+    /// factor x the enemy step 1.4, about 4 HP of its 669 a pound, and so does the demo's since #374
+    /// (play_effect_skills.rs `spares` asks this for a squad member's skill only). The demo's class, a squad
+    /// slot, has no vulnerabilities by the class rule and would take 50 of its 95, half its health a
+    /// pound; the game has no Supermutant a player controls, so that case isn't traced, and the class
+    /// spares its owner, the product owner's call of 2026-11-09, #212. His squadmates and everyone else
+    /// in the 7.5 m take it as the data says.)
     fn spares_owner(&self) -> bool {
         true
     }

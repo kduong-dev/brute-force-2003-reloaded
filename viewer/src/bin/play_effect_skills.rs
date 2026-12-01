@@ -425,6 +425,21 @@ fn spawn(u: &mut Player, data: &EffectData, point: Vec3, spares_owner: bool) -> 
     out
 }
 
+/// Whether the effects `u`'s skill starts leave `u` alone (`SkillKind::spares_owner`): the demo class's own
+/// sparing, for a **squad member's** skill (the controlled character's included). The game's damage areas
+/// spare nobody: FUN_0021ade0 tests each target's range, hit points and its type's factor for the area's
+/// Type, with no owner or team test (todo/200 answers §1-2, §9: "the owner and his team take it"), so a
+/// character the AI plays, the e23 Supermutant with its own type, takes its own pound by the type's factor
+/// (POWERBLADE 0.059, x the enemy step 1.4 at STANDARD: 50 x 0.059 x 1.4, about 4 HP a pound; take04's
+/// Supermutant lost 0.8 HP a 0.2 s row for the second of each pound: 591.7 to 353 over the take less the
+/// Roller's 222, todo/132-mutants answers-374 §3.6). The game has no Supermutant a player controls (its
+/// pound is the AI-only boss skill), so what a squad slot's would take isn't traced: the demo's class (95 HP,
+/// its vulnerabilities stripped by the class rule, 50 of the 95 a pound) is spared, the product owner's call
+/// of 2026-11-09 (#212), and stays so.
+fn spares(u: &Player) -> bool {
+    u.in_squad() && u.skill.kind.as_ref().is_some_and(|k| k.spares_owner())
+}
+
 /// The spawner asked for this frame (`Skill::fire`, FUN_0013e410): for the controlled character
 /// its target point is found first (0x13df70: the reticle's lock, else the aim's rays,
 /// `target_point`) and kept (`Skill::point`); the boss base's skills' (`SkillKind::own_point`:
@@ -444,7 +459,7 @@ fn fire_effects(mut player: ResMut<Player>, mut squad: ResMut<Squad>, reticle: R
                 target_point(lock, reticle.eye, reticle.point, &data, |f, d, m| aim_ray(f, d, m, &others), world_ray)
             };
             player.skill.point = point;
-            let spare = player.skill.kind.as_ref().is_some_and(|k| k.spares_owner());
+            let spare = spares(&player);
             let made = spawn(&mut player, &data, point, spare);
             if log {
                 println!("t={:.2} {}: the target point {point:.2} ({found:?}; the camera at {:.2}, the reticle's point {:.2}, {:.1} m from the feet): {} effects",
@@ -459,7 +474,7 @@ fn fire_effects(mut player: ResMut<Player>, mut squad: ResMut<Squad>, reticle: R
         let Some(data) = m.skill.kind.as_ref().and_then(|k| k.effect_data()).copied() else { continue };
         let own = m.skill.kind.as_ref().is_some_and(|k| k.own_point());
         let point = if own { missile::root_point(m) } else { m.skill.point };
-        let spare = m.skill.kind.as_ref().is_some_and(|k| k.spares_owner());
+        let spare = spares(m);
         let made = spawn(m, &data, point, spare);
         if log {
             println!("t={:.2} {}: the target point {point:.2} ({}): {} effects", m.sim_time, unit_name(m),
@@ -771,5 +786,23 @@ mod tests {
         let made = spawn(&mut u, &beam(), point, true);
         assert!(made.iter().all(|s| s.spares_owner));
         assert!(!kind(CSKILL_ORBITAL_BEAM, &CombatSkills::default()).unwrap().spares_owner());
+    }
+
+    /// The demo class's sparing of its owner (`SkillKind::spares_owner`, #212) is a squad member's alone (#374): the
+    /// game's damage areas have no owner or team test (FUN_0021ade0), so a character the AI plays, the e23 Supermutant,
+    /// takes its own pound by its type's factor. No other skill spares its owner, and a character with no skill has
+    /// nothing to spare.
+    #[test]
+    fn only_a_squad_members_pound_spares_its_owner() {
+        let pound = SkillData { skill_set: super::super::ground_pound::CSKILL_BOSS_SUPERMUTANT, cost: 1.0, recovery: 1.5, ..Default::default() };
+        let mut u = Player::new(3);
+        u.skill = skills::Skill::new(Some(&pound), &CombatSkills::default());
+        assert!(spares(&u), "a squad member's pound (the demo class's, the player's) spares its owner");
+        u.npc = Some(super::super::testtools::Npc { id: 1, fight: true, face: 0.0, follow: false });
+        assert!(!spares(&u), "a character the AI plays takes its own pound");
+        let mut v = Player::new(3);
+        v.skill = skills::Skill::new(Some(&SkillData { skill_set: CSKILL_ORBITAL_BEAM, ..pound.clone() }), &CombatSkills::default());
+        assert!(!spares(&v), "the Orbital Beam never spares");
+        assert!(!spares(&Player::new(3)), "no skill");
     }
 }

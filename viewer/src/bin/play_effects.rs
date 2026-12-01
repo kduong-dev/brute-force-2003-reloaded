@@ -218,9 +218,11 @@ pub struct EffectSpawn {
     /// character's (play_chatter.rs `Cause::by`: its kill line). None: a barrel's, a grenade's, a
     /// hook's
     pub owner: Option<Who>,
-    /// whether its damage areas leave its owner alone (the demo's, not the game's: the ground
-    /// pound's, #212, whose class has no vulnerabilities by the class rule where the game's own
-    /// Supermutant's POWERBLADE factor 0.059 makes its own pound cost it ~3 HP of 669)
+    /// whether its damage areas leave its owner alone (the demo's, not the game's, whose areas spare
+    /// nobody: FUN_0021ade0 has no owner or team test): the demo class's ground pound, #212, a squad
+    /// member's whose class has no vulnerabilities by the class rule, so 50 of its 95 HP a pound
+    /// (play_effect_skills.rs `spares`). The game's own Supermutant, an AI character, takes its own
+    /// pound by its type's POWERBLADE factor 0.059 (about 4 HP of 669, #374)
     pub spares_owner: bool,
     /// the user parameter its ALE effects run at (FUN_0021c380; a skill's spawner FUN_0013e600 sets
     /// 1 - U x skill+0x30). 0 for the others, as they always ran
@@ -842,7 +844,8 @@ fn area_damage(time: Res<Time>, mut work: ResMut<EffectsAtWork>, mut scenery: Re
             if u.dead {
                 continue;
             }
-            // (a spawn that leaves its owner alone: the demo's ground pound, #212)
+            // (a spawn that leaves its owner alone: the demo class's ground pound, a squad member's, #212; the game's
+            // areas spare nobody, so an AI character's pound takes its owner by the type's factor, #374)
             if a.spares_owner && a.owner == Some(u.who()) {
                 continue;
             }
@@ -868,7 +871,15 @@ fn area_damage(time: Res<Time>, mut work: ResMut<EffectsAtWork>, mut scenery: Re
             // effect's owner (+0xcc), a skill's character, else none
             let cause = chatter::Cause { by: a.owner, ..chatter::Cause::bare(a.damage.damage_type) };
             let first = !a.victims.iter().any(|v| v.0 == u.who());
-            if first || amount >= u.health {
+            // The owner's own area (#374: a Supermutant's pound takes its owner, about 4 HP) is no hit reaction for it: the
+            // game's brain with its target in contact knows its enemy, and its LIGHT draw is NOOP (the entry's priority,
+            // -20.2, is under the fight's 18), where the demo's brainless NPC, held still in its pose with nothing in its
+            // sights, reads "no enemy known" and draws EVT_USER2's stun or knock-down (play_enemies.rs `damaged`). So the
+            // owner loses the hit points and says its hurt line but is not put through `hurt`'s reaction draw, until a
+            // tick would kill it. (take04's watch rows show no stun or knock-down goal among its pounds,
+            // todo/132-mutants answers-374 §2.5.)
+            let own = a.owner == Some(u.who());
+            if (first && !own) || amount >= u.health {
                 // hurt as by a blast (blood, its hurt line); dies from it as from any hurt
                 let away = Vec3::new(u.position.x - a.at.x, 0.0, u.position.z - a.at.z).normalize_or(Vec3::X);
                 hurt(u, &game.0, amount, cause, away * 3.0 + Vec3::Y * 2.0, middle, -1);

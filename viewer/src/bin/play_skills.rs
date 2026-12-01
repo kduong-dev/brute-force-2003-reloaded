@@ -512,8 +512,10 @@ pub trait SkillKind: Send + Sync {
         false
     }
     /// Whether the effect's damage areas leave its character alone (the demo's, not a method of the
-    /// game's: the ground pound's, #212, whose class has no vulnerabilities by the class rule where
-    /// the game's own Supermutant's 0.059 POWERBLADE factor makes its own pound ~3 HP of 669).
+    /// game's, whose areas spare nobody: FUN_0021ade0): the ground pound's, #212, whose class has no
+    /// vulnerabilities by the class rule where the game's own Supermutant's 0.059 POWERBLADE factor
+    /// makes its own pound about 4 HP of 669. Only for a squad member's skill (play_effect_skills.rs
+    /// `spares`, #374): a character the AI plays takes its own pound as the game's does.
     /// play_effect_skills.rs `spawn` sets it on the `EffectSpawn`; play_effects.rs `area_damage`
     /// skips the owner.
     fn spares_owner(&self) -> bool {
