@@ -559,17 +559,27 @@ pub fn step(u: &mut Player, l: &Loaded, game: &Game, dt: f32) -> Option<Scripted
     }
     // a damage event comes due: the brain takes it now, drawing its reaction with the cooldowns
     // as they are now (the goals' starts test them)
+    // (not while an ai-trigger's scripted goal holds the character, #428: the goal machine takes no event
+    // while the running goal has +0x88 bit 13, FUN_0003abe0 at 0x3b3bc-0x3b3e1; the event waits, and is
+    // taken once the scripted goals are gone, play_ai_triggers.rs)
+    let scripted = u.goals.script.holds();
     if let Some((left, event, face)) = u.enemy.pending.take() {
         let left = left - dt;
         if left > 0.0 {
             u.enemy.pending = Some((left, event, face));
+        } else if scripted {
+            let priority = game.personality_entry(u.enemy.personality, event).map_or(0.0, |e| e.priority);
+            if log {
+                println!("t={:.2} {}: event {event} waits: a scripted goal holds it", u.sim_time, unit_name(u));
+            }
+            u.enemy.queued.push((priority, event, face));
         } else if let Some(goal) = take_event(u, game, event, log) {
             react(u, l, goal, face, log);
         }
     }
     // the reaction done, the events that waited, highest priority first, until one draws a
     // reaction (the rest wait on)
-    if !reacting(u) && !u.enemy.queued.is_empty() {
+    if !reacting(u) && !u.enemy.queued.is_empty() && !scripted {
         u.enemy.queued.sort_by(|a, b| a.0.total_cmp(&b.0));
         while let Some((_, event, face)) = u.enemy.queued.pop() {
             if let Some(goal) = take_event(u, game, event, log) {

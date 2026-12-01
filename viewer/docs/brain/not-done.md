@@ -65,3 +65,6 @@
 * The marines' wingman follow (#331, [confed-marines.md](confed-marines.md)) sets them off at
   d0, 11.2 m, 1.2 and 2.0 s after Tex's first step against take11's about 1.5 and 2.1 s: within
   the take's sampling, without the game's ~0.15 s reaction lag (not traced).
+* Of the scripted goals (#428, [scripted-goals.md](scripted-goals.md)): every goal of the ai-triggers' lists but
+  GUTTERBALL and GROUNDSHAKE (taken as refused: PURSUE, SURPRISE, IDLE and TURN to a point, ATTACK, THROW_GRENADE
+  at a point ...), the exit events, GOAL_FINISHED's send, the hold mark, and take04's first bowl's pace.

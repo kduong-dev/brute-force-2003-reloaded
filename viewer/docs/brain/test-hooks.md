@@ -29,6 +29,11 @@
   firing at it. `BF_BRAIN_LOG=1` also logs the post (and one kept by the cover's hook or held while
   the walk runs), the draw, the start with its route (or why it was refused) and the end (and why);
   `BF_ROUTE_LOG=1` the route's points.
+* `BF_TEST_AI_GOALS=<s>,<name>,<goal>[:<timeout>][,<goal>...][;...]` (#428): at s seconds the level character
+  whose brain is named `name` (contains, any case: BF_BRAIN_LOG's names) gets that goal list pushed as an
+  ai-trigger with no settings of its own would push it (the first goal on top; each timeout -1, none, when not
+  given): `BF_TEST_AI_GOALS=56,h_e4a66d22,115` has e23's Supermutant bowl a Roller ([scripted-goals.md](scripted-goals.md)).
+  A level's own ai-trigger is fired with `BF_TRIGGER_FIRE` ([triggers/test-hooks.md](../triggers/test-hooks.md)).
 * `BF_TEST_FALLBACK_REFUSE=1` (#383): ATTACK_FALLBACK's start refuses as if the link walk found no 7 m
   way, so the entry's draw comes to its second goal, ATTACK_COVER's pick (a level's geometry rarely
   gives a refusal where a cover point could be had: e23's ledge is a dead end, but its Ugly has no

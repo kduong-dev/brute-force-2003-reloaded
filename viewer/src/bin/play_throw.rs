@@ -639,6 +639,11 @@ fn facing_ok(yaw: f32, to: Vec3) -> bool {
 fn use_grenade(m: &mut Player, kits: &[grenade::GrenadeKit], goal: &Goal, everyone: &[follow::Lead], label: &str) {
     let now = m.sim_time;
     let kind = kits.iter().position(|k| k.def.name == goal.kit);
+    // (the grenade is the inventory's current selection now, FUN_00035740 then FUN_00035770: what a scripted
+    // GOAL_ATTACK_SM_GUTTERBALL's ask for its Roller switches from, play_ai_triggers.rs, #428)
+    if let Some(k) = kind {
+        m.goals.script.used(kits[k].def.group_type, kits[k].def.item_index);
+    }
     let slot = m.loaded.as_ref().map_or(0, |l| super::stance_of(l, m.weapon));
     let why = match (kind, m.loaded.as_ref()) {
         (Some(_), Some(l)) if l.throw_clips[slot].is_some() && l.throw_hand.is_some() => body_takes(m),
@@ -691,6 +696,19 @@ fn body_takes(m: &Player) -> Option<&'static str> {
         Some("a one-shot motion plays")
     } else {
         None
+    }
+}
+
+/// A scripted goal (an ai-trigger's, play_ai_triggers.rs, #428) covers or pops the goal while it runs: its
+/// end (0x35440, called through the goal table by FUN_00203830 at 0x2040ea, or by the pop to the bottom
+/// FUN_00039f00): the impulse bit off, the goal gone. Its restart after the scripted goals would meet the
+/// cooldown its start left (5 s) and be refused, so the demo doesn't keep it.
+pub fn interrupted(m: &mut Player, label: &str) {
+    if m.goals.throw.goal.take().is_some() {
+        m.ai_throw = false;
+        if log_on() {
+            println!("t={:.2} brain {label}: GOAL_THROW_GRENADE ends: a scripted goal takes over", m.sim_time);
+        }
     }
 }
 

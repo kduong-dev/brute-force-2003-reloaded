@@ -76,3 +76,6 @@
     the script's and the sounds' times match the clock (Tex's spawn at 17.09, the co-op hint at
     FINISHED + 0.1 s). The tester reads it as the app clock running slow (0.94-0.96) through the
     watcher's pauses: the code's 31.30 stands; compare durations with that in mind.
+* AI triggers (#428): the goals of their lists the demo doesn't run (all but GUTTERBALL and GROUNDSHAKE), the exit
+  events, GOAL_FINISHED, the hold mark: [ai-triggers.md](ai-triggers.md) and
+  [brain/scripted-goals.md](../brain/scripted-goals.md), "Not done".
