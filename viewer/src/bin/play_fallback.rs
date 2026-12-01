@@ -289,6 +289,16 @@ pub fn guarded(m: &mut Player, g: Option<&mut Graph>, label: &str) {
     }
 }
 
+/// A goal with a higher priority pushed over the walk away (GOAL_THROW_GRENADE at 21.5 / 21.75 over
+/// the fallback's 20.17: play_throw.rs `begin`): the goal's end, its route reset (0x316c0 -> 0x28e70),
+/// and no redraw of the attack goal, which the throw's own end leaves to the brain. The event's walk
+/// is gone with the goal, so the sense step may post again once the timer is out (`State::queued`).
+pub fn interrupted(m: &mut Player, g: Option<&mut Graph>, label: &str, by: &str) {
+    if m.goals.fallback.walk.is_some() {
+        end(m, g, label, &format!("{by} takes over"), false);
+    }
+}
+
 /// The sense step's post (FUN_000447b0 at 0x44b57-0x44cc0): the re-arm timer runs; once it is out, a
 /// contact seen now (a character, +0x80 bits 5 and 2) whose position record is within the radius
 /// `r` of `m`'s (3D) sets the timer to REARM and posts EVT_TGT_TOO_CLOSE, unless one is queued

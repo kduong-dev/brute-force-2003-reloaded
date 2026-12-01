@@ -43,13 +43,15 @@
 //!
 //! What the demo leaves out (brain/cover.md "Cover", brain/not-done.md "Not done"): the help call
 //! EVT_ALARM_CLOSE_RANGE at the pick (#26 part F), the squad's broadcasts (EVT_ORDER_*: no level
-//! character has a squad record), the cover grenadier's throws (h_e1575d8d, part D), the fire on
+//! character has a squad record), the fire on
 //! the walk to cover and back (FUN_00024f80 at 20 and 35 degrees: the demo's enemy drive holds fire
 //! while it moves, play_enemies.rs `step`), the arrival's slow-down (FUN_0002fba0: only a walk
 //! takes it, as for the follow), the facing the pick sets (char+0x1b4's +0x3c), the threat score's
-//! Molotov runner and grenadier cases (no such goal or quick goal in the demo). A goal pushed on
-//! top (THROW_GRENADE, #386) restarts DEBUG1's start when it's popped (FUN_000377b0 at 0x37d85): no
-//! goal is pushed in the demo yet.
+//! Molotov runner and grenadier cases (the score doesn't read the quick goal the grenade throw
+//! has since #386). A goal pushed on top restarts DEBUG1's start when it's popped (FUN_000377b0 at
+//! 0x37d85): the grenade throw (play_throw.rs, #386) ends the cover goal when an event starts it,
+//! so `fight` runs the start again once it's done, and a cover grenadier's own push (h_e1575d8d,
+//! `Cover::throw_asked`: from the walk, state 7 and state 8) pauses the cover goal instead.
 //!
 //! Test hooks: BF_COVER_LOG=1 (each pick, the states, the peeks, the exits, DEBUG1's halves and
 //! FUN_00036970's numbers; =2 also why each point the flood met was passed over, and a row every
@@ -175,6 +177,9 @@ const BACK: (f32, f32) = (0.0, 3.0);
 const BACK_HOME: (f32, f32) = (2.0, 3.0);
 const RETURN_HOME: (f32, f32) = (1.75, 2.5);
 const POPUP_END: (f32, f32) = (1.0, 2.5);
+/// The hold timer after a cover grenadier's pop-up throw (0x307ab: FUN_00023900(2.0, 3.0), the
+/// pushes 0x40000000 and 0x40400000).
+const GRENADIER_HOLD: (f32, f32) = (2.0, 3.0);
 const OPEN_END: (f32, f32) = (0.0, 1.0);
 const HIT_PEEK: (f32, f32) = (0.5, 1.0);
 const SHOT_PEEK: (f32, f32) = (1.0, 2.0);
@@ -246,6 +251,19 @@ const PEEK_LEFT: u32 = 1 << 3;
 const PEEK_RIGHT: u32 = 1 << 4;
 const SEEN_OUT: u32 = 1 << 5;
 const SHORT: u32 = 1 << 7;
+/// brain+0x534 bit 8 (0x3132d: `or [brain+0x534], 0x100` after FUN_00024540 returned 1, 0x31308: the walk's
+/// push of THROW_GRENADE was **accepted**, its start returning 1; the walk tests it at 0x312c8, so it
+/// asks again every frame until then): a cover grenadier's walk has thrown. The cover pick clears it
+/// (FUN_0002f270's found path, 0x2f635-0x2f641: `and ecx, 0xfffffeff`; the path through 0x2f7c8 clears
+/// bit 0 only), so the start's pick and every re-pick lets the walk to the new point push once more
+/// (`pick`).
+const THROWN_WALK: u32 = 1 << 8;
+/// What a cover grenadier's push of GOAL_THROW_GRENADE (FUN_00024540(brain, 0x2c, 1, the target, 0,
+/// 1.3, 0)) asks of the brain (play_throw.rs `push`): from the walk to cover (0x312b9-0x31333: every
+/// frame until the start accepts it, no cooldown reset), and from state 7 and state 8
+/// (0x30c90-0x30d4b, 0x306f3-0x30789), which clear the throw's cooldown first (holder+0x24: left and
+/// length 0, stopped) and stop the peek timer.
+pub const THROW_LIFETIME: f32 = 1.3;
 
 /// A brain's cover fields (brain+0x510..+0x58c: FUN_0002f270, FUN_0002fd40, FUN_000313e0), its
 /// crouch (brain+0x3cc), and GOAL_DEBUG1's (holder+0x758..+0x768). Kept with the brain
@@ -298,9 +316,19 @@ pub struct Cover {
     /// s left; None stopped)
     vary: bool,
     vary_timer: Option<f32>,
+    /// a cover grenadier's push of GOAL_THROW_GRENADE this frame (#386): `Some(true)` from state 7 or
+    /// 8, which clear the throw's cooldown first, `Some(false)` from the walk, every frame until the
+    /// start accepts it (`THROWN_WALK`, `thrown_on_walk`). The brain takes it after the frame's `fight`
+    /// (play_brain.rs `think`, play_throw.rs `push`)
+    pub throw_asked: Option<bool>,
 }
 
 impl Cover {
+    /// The walk's push was accepted (0x3132d: brain+0x534 bit 8 set): it isn't asked again this walk.
+    pub fn thrown_on_walk(&mut self) {
+        self.flags |= THROWN_WALK;
+    }
+
     /// Whether the cover goal runs now: ATTACK_COVER, or DEBUG1's cover half (the hook's test,
     /// DEBUG1's hook 0x36ca0 passing to ATTACK_COVER's while holder+0x758 is 0).
     pub fn holds(&self) -> bool {
@@ -380,6 +408,9 @@ pub struct Ctx<'a> {
     /// numbers for the log (its own threat at 25 m, its target's, the sum over its contacts)
     pub outnumbered: bool,
     pub numbers: [f32; 3],
+    /// the cover grenadier bit, brain+0x464 bit 2 (h_e1575d8d, play_throw.rs `State::grenadier`):
+    /// the walk, state 7 and state 8 push GOAL_THROW_GRENADE (#386) where the others fire
+    pub grenadier: bool,
 }
 
 /// What the cover goal asks of the character this frame when it doesn't walk (think applies it):
@@ -599,7 +630,8 @@ fn pick(cv: &mut Cover, m: &mut Player, g: &mut Graph, ctx: &Ctx, min: f32, max:
     let at_p = g.nodes[p as usize].at;
     cv.state = 0;
     cv.pick_dist = at_p.xz().distance(me.xz());
-    cv.flags &= !BLOWN;
+    // (the walk's throw flag is the pick's to clear: 0x2f635-0x2f641)
+    cv.flags &= !(BLOWN | THROWN_WALK);
     if let Some(old) = cv.point {
         g.nodes[old as usize].state &= !nav::CLAIMED;
     }
@@ -1000,7 +1032,15 @@ fn update(cv: &mut Cover, m: &mut Player, g: &mut Graph, ctx: &Ctx, dt: f32) -> 
                 if let Some(t) = cv.peek.as_mut() {
                     *t -= dt;
                 }
-                f.fire = true;
+                // (a cover grenadier pushes GOAL_THROW_GRENADE in place of its fire while the peek
+                // timer runs (0x30cb7-0x30d4b: the throw's cooldown cleared first) and stops the
+                // peek timer, so it goes back in this frame; the others fire at 35 degrees)
+                if ctx.grenadier && ctx.target.is_some() && cv.peek.is_some_and(|t| t > 0.0) {
+                    cv.throw_asked = Some(true);
+                    cv.peek = Some(0.0);
+                } else {
+                    f.fire = true;
+                }
                 if cv.peek.is_none_or(|t| t <= 0.0) {
                     if let Some(who) = flanked(m, &cp, point, ctx, false) {
                         if log_level() > 0 {
@@ -1017,6 +1057,18 @@ fn update(cv: &mut Cover, m: &mut Player, g: &mut Graph, ctx: &Ctx, dt: f32) -> 
             // (the pop-up, 0x306bd: stood up, standing: fire at 25 degrees, face the target; the
             // peek timer isn't counted down here)
             crouch(cv, ctx, false);
+            // (standing, 0x306ce: a cover grenadier with its peek timer running pushes the throw in
+            // place of the fire, 0x306f3-0x30789, the throw's cooldown cleared first, and stops the
+            // peek timer; then the hold timer 2-3 s and state 1, 0x307ab)
+            let throws = matches!(m.action, Action::None) && ctx.grenadier && ctx.target.is_some() && cv.peek.is_some_and(|t| t > 0.0);
+            if throws {
+                cv.throw_asked = Some(true);
+                cv.peek = Some(0.0);
+                cv.hold = rand(m, GRENADIER_HOLD);
+                set(cv, 1, ctx, now, "the pop-up's throw");
+                f.crouch = cv.crouched;
+                return (Running, Some(f));
+            }
             if matches!(m.action, Action::None) {
                 f.fire = true;
             }
@@ -1078,6 +1130,12 @@ fn walk_to(cv: &mut Cover, m: &mut Player, g: &mut Graph, p: u32, ctx: &Ctx, dt:
     // the demo's drive holds fire while it moves)
     let view = ctx.target.filter(|_| !dash).map(|t| t.at - m.position);
     walk(cv, ctx, m, Some(g), s.target, if dash { DASH } else { RUN }, view, dt);
+    // (a cover grenadier asks for its throw on the walk, 0x312b9-0x31333, every frame until the goal's start
+    // accepts it: the push of a start that refuses is popped (FUN_00024540's mode 1) and the flag
+    // THROWN_WALK is set only when it returns 1, `thrown_on_walk`, which the brain calls after the push)
+    if ctx.grenadier && ctx.target.is_some() && cv.flags & THROWN_WALK == 0 {
+        cv.throw_asked = Some(false);
+    }
     (goals::Status::Running, None)
 }
 

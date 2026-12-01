@@ -1318,6 +1318,7 @@ fn main() {
         .add_plugins(cover::plugin)
         .add_plugins(hud_fade::plugin)
         .add_plugins(fallback::plugin)
+        .add_plugins(throw::plugin)
         .add_plugins(demo_music::plugin)
         .add_plugins(determinism::plugin)
         .init_resource::<UsePanel>()
@@ -1527,6 +1528,8 @@ mod cover;
 mod hud_fade;
 #[path = "play_fallback.rs"]
 mod fallback;
+#[path = "play_throw.rs"]
+mod throw;
 #[path = "play_demo_music.rs"]
 mod demo_music;
 #[path = "play_determinism.rs"]
@@ -2933,6 +2936,11 @@ struct Player {
     /// a place-on-ground type was set down on this press (wait for the button to come up)
     place_latch: bool,
     throwing: Option<Throw>,
+    /// the AI's throw impulse is on (char+0x748 bit 2: set by GOAL_THROW_GRENADE's start, 0x353ce,
+    /// cleared by the throw clip's release event, 0x117d01, and the goal's end): the grenade leaves
+    /// at 12 + 18 p^2 over its mass along the body's facing (FUN_00122ea0, `grenade::ai_throw_velocity`),
+    /// not the player's 16 + 7 p^2 along the camera's aim (play_throw.rs)
+    ai_throw: bool,
     /// set at a throw's release: (power, type, placed); the grenade leaves the hand once the
     /// pose is known
     pending_release: Option<(f32, usize, bool)>,
@@ -3322,7 +3330,7 @@ impl Player {
             height: 0.0, vy: 0.0, air_velocity: Vec3::ZERO, last_velocity: Vec3::ZERO, facial: Default::default(), sim_time: 0.0,
             move_input: Vec2::ZERO, sprint: false, walk: false, aim: false, jump_pressed: false, jump_buffer: 0.0, dodge_pressed: false,
             next_surface: false, fire: false, switch_pressed: false, twist: 0.0,
-            weapon: 0, weapon_dirty: true, holding: true, switching: None, stow: StowPlaces::default(), second: None, ammo: vec![], regen: vec![], reloading: None, grenades: vec![], medkits: 0, others: vec![], stocked: false, item: None, item_use: false, using: None, item_in_hand: false, item_used: false, item_let_go: false, use_face: false, vision_assist: false, medkit_kind: 0, use_stack: Item::Medkit, test_medkit_used: false, throw_held: false, charge: 0.0, meter_after: (0.0, 0.0), place_latch: false, throwing: None, pending_release: None, thrown: vec![], select: None, asks: vec![], replay: HashMap::new(), voice: None, voice_priority: 0, speaking: 0.0, health: 100.0, max_health: 100.0, bio: 0.0, stamina: 100.0, max_stamina: 100.0, skill: Default::default(), powers: Default::default(), dead: false, vaporised: false, vaporise: None, ragdoll: None, shoves: vec![], death_push: Vec3::ZERO, last_world: vec![], radar_contact: 1, knock: None, knock_request: None, knock_cooldown: 0.0, crouch_wanted: false, still_time: 0.0, kneel_jitter: 0.0, face_yaw: None, dodge_request: None, dive_from: None, idle_pause: 0, idle_left: 0.0, blood: vec![], thud: false, body_at: None, dead_for: 0.0, dna_done: false, prev_xz: Vec2::ZERO, sliding: 0.0, slide_amount: 0.0, slide_active: false, slide_vel: Vec3::ZERO, slide_yaw: 0.0, fall_from: 0.0, was_air: false, face: None, face_drop: 0.0, slide_on: false, slide_fx: None, pool_done: false, ai_delay: 0.0, ai_burst: false, ai_phase: 0.0, reload_pressed: false, use_held: false, reload_wanted: false, hud_list: 0.0, show_help: false, switch_sound_in: -1.0, cooldown: 0.0, aim_hold: 0.0, muzzle_off: 0.0, aim_weight: 0.0, mirror: 0.0, hand: 0.0, reach: Default::default(), aim_residual: 0.0, recoil: 0.0, flash: 0.0, lift_now: 0.0,
+            weapon: 0, weapon_dirty: true, holding: true, switching: None, stow: StowPlaces::default(), second: None, ammo: vec![], regen: vec![], reloading: None, grenades: vec![], medkits: 0, others: vec![], stocked: false, item: None, item_use: false, using: None, item_in_hand: false, item_used: false, item_let_go: false, use_face: false, vision_assist: false, medkit_kind: 0, use_stack: Item::Medkit, test_medkit_used: false, throw_held: false, charge: 0.0, meter_after: (0.0, 0.0), place_latch: false, throwing: None, ai_throw: false, pending_release: None, thrown: vec![], select: None, asks: vec![], replay: HashMap::new(), voice: None, voice_priority: 0, speaking: 0.0, health: 100.0, max_health: 100.0, bio: 0.0, stamina: 100.0, max_stamina: 100.0, skill: Default::default(), powers: Default::default(), dead: false, vaporised: false, vaporise: None, ragdoll: None, shoves: vec![], death_push: Vec3::ZERO, last_world: vec![], radar_contact: 1, knock: None, knock_request: None, knock_cooldown: 0.0, crouch_wanted: false, still_time: 0.0, kneel_jitter: 0.0, face_yaw: None, dodge_request: None, dive_from: None, idle_pause: 0, idle_left: 0.0, blood: vec![], thud: false, body_at: None, dead_for: 0.0, dna_done: false, prev_xz: Vec2::ZERO, sliding: 0.0, slide_amount: 0.0, slide_active: false, slide_vel: Vec3::ZERO, slide_yaw: 0.0, fall_from: 0.0, was_air: false, face: None, face_drop: 0.0, slide_on: false, slide_fx: None, pool_done: false, ai_delay: 0.0, ai_burst: false, ai_phase: 0.0, reload_pressed: false, use_held: false, reload_wanted: false, hud_list: 0.0, show_help: false, switch_sound_in: -1.0, cooldown: 0.0, aim_hold: 0.0, muzzle_off: 0.0, aim_weight: 0.0, mirror: 0.0, hand: 0.0, reach: Default::default(), aim_residual: 0.0, recoil: 0.0, flash: 0.0, lift_now: 0.0,
             spin: 0.0, spin_angle: 0.0, shots: vec![], launches: vec![], pending_hits: vec![], shots_fired: 0, fire_state: Default::default(),
             surface: usize::MAX, foot_prev: [1.0; 2], sound_queue: vec![], rng: 0x1234_5678, step_mute: 0.0,
             cam_yaw: 0.0, cam_pitch: 0.0, rig: Default::default(), head_height: 2.0,
@@ -5632,7 +5640,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             brain::held(m);
             script::held_step(m, dt);
         } else if m.brain.is_some() {
-            brain::think(m, &player, lead, &follow_mates, place, heading, dt, target, patrols, &game.0, difficulty.n, nav.graph.as_mut(), &leads, &profiles);
+            brain::think(m, &player, lead, &follow_mates, place, heading, dt, target, patrols, &game.0, difficulty.n, nav.graph.as_mut(), &leads, &profiles, kits);
         } else if follow::npc_follows(m, &player) {
             // (#364) a test map NPC set to follow a friend: the squad's own FOLLOW goal, the code a
             // squad member runs (`orders::think` in the mode the NPC starts in, FOLLOW), after the
@@ -5669,8 +5677,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         let Some(l) = m.loaded.take() else { continue };
         step_player(m, &l, &game.0, kits, dt, true, &mut transforms);
         gait_log(m);
-        // (only the player's grenades are launched)
-        m.thrown.clear();
+        // (only the player's grenades and an AI thrower's are launched: play_grenade.rs `launch_grenades`)
+        m.thrown.retain(|t| t.team.is_some());
         m.loaded = Some(l);
     }
     // the squad tells each other of its targets (FUN_00045090, after the sense step)
@@ -7826,6 +7834,9 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             // shot D): the game's release gives the body only its push, and whether the body
             // already moves with the hand isn't traced
             let carry = Vec3::new(p.last_velocity.x, 0.0, p.last_velocity.z);
+            // the AI's throw (the grenade goal, play_throw.rs): the release clears its impulse bit
+            // (0x117d01) and pushes at 12 + 18 p^2 along the thrower's own frame, the body's facing here
+            let ai = std::mem::take(&mut p.ai_throw);
             let (pos, velocity) = if placed {
                 // a placed one is let go from the hand and drops at the feet
                 (hand, carry)
@@ -7833,9 +7844,10 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
                 // moved along the world's (0, sin 15, -cos 15) first, then pushed along the aim
                 // frame (the camera's turn, the demo's stand-in for char+0x5bc) by its type's mass
                 let mass = kits.get(kind).map_or(1.0, |k| k.def.mass);
-                (hand + grenade::throw_nudge(), grenade::throw_velocity(camera::aim_turn(p), power, mass) + carry)
+                let push = if ai { grenade::ai_throw_velocity(facing, power, mass) } else { grenade::throw_velocity(camera::aim_turn(p), power, mass) };
+                (hand + grenade::throw_nudge(), push + carry)
             };
-            p.thrown.push(grenade::Thrown { pos, velocity, kind, landed: false });
+            p.thrown.push(grenade::Thrown { pos, velocity, kind, landed: false, team: ai.then_some(p.team) });
         }
     }
 
