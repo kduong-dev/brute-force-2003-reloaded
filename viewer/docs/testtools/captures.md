@@ -87,9 +87,11 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
      in 6.1 s"), where it ended at about frame 265 when it counted the machine's seconds (the
      frames came faster than 15 a second), and the clock stops while a menu holds the frame
      (`frame_dt` is 0 then). Live play keeps the app's frame time, which goes on while a menu's
-     cover holds the game's clock. A match that ends sends the run back to the front end, where
-     nothing is captured (without `BF_MENU_PRESS`) and the capture's quit never comes: keep
-     `BF_CAPTURE_FRAMES` within the match, or end the process by hand.
+     cover holds the game's clock. A match that ends under a capture (without `BF_MENU_PRESS`)
+     does not go back to the front end, where nothing is captured: the demo quits 20 frames after
+     the limit (the log line ends "the capture ends here"), so the capture holds the frames up to the
+     limit and 20 more, and no process is left open (#432). With `BF_MENU_PRESS` the run goes back
+     to the front end as in live play, which that capture saves.
   6. **Counters that the warm-up frames move**: the number of frames before the first captured one
      changes from run to run (the pipelines compile on other threads, the LOADING cover waits for
      them), so anything that changes each frame, not each step of the simulation, is another value
