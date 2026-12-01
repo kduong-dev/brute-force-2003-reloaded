@@ -36,7 +36,9 @@ which burns beside the bottle's one-off Damage, [effects.md](../effects.md)). Pe
 `BF_GRENADE_LOG=1` prints each type's fields at load (`grenade <label> ...`), each throw's launch
 ("Frag leaves the hand 2.13 m over the floor at the thrower's feet at 25.6 m/s, 6.0 degrees up
 (mass 0.9)", #161), each grenade's first contact (how long after leaving the hand, how far from
-the thrower), each blast and decal, and a throw called off.
+the thrower; an AI thrower's grenade, #386, is measured from the hand it left, and its height is over
+the floor under that hand: the controlled character isn't its thrower), each blast and decal, and a
+throw called off.
 
 **Sections**
 

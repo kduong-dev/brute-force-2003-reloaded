@@ -251,15 +251,18 @@ const PEEK_LEFT: u32 = 1 << 3;
 const PEEK_RIGHT: u32 = 1 << 4;
 const SEEN_OUT: u32 = 1 << 5;
 const SHORT: u32 = 1 << 7;
-/// brain+0x534 bit 8 (0x31329: `or [brain+0x534], 0x100` once the walk's push of THROW_GRENADE is
-/// accepted; the walk tests it at 0x312c8): a cover grenadier has asked for its throw on this walk.
-/// Where the game clears it isn't read: the demo clears it with a new pick (a guess).
+/// brain+0x534 bit 8 (0x3132d: `or [brain+0x534], 0x100` after FUN_00024540 returned 1, 0x31308: the walk's
+/// push of THROW_GRENADE was **accepted**, its start returning 1; the walk tests it at 0x312c8, so it
+/// asks again every frame until then): a cover grenadier's walk has thrown. **A guess:** where the game
+/// clears it isn't read (no `and` on brain+0x534 clears bit 8: only bits 3, 4, 5 and 7 at 0x30556, 0x30561,
+/// 0x30609, 0x30bfa, 0x30c05), so the game may push from the walk once in a brain's life; the demo clears
+/// it with a new pick, so each walk to a point may throw once.
 const THROWN_WALK: u32 = 1 << 8;
 /// What a cover grenadier's push of GOAL_THROW_GRENADE (FUN_00024540(brain, 0x2c, 1, the target, 0,
-/// 1.3, 0)) asks of the brain (play_throw.rs `push`): from the walk to cover (0x312b9-0x31303: once
-/// per walk, no cooldown reset), and from state 7 and state 8 (0x30c90-0x30d4b, 0x306f3-0x30789),
-/// which clear the throw's cooldown first (holder+0x24: left and length 0, stopped) and stop the peek
-/// timer.
+/// 1.3, 0)) asks of the brain (play_throw.rs `push`): from the walk to cover (0x312b9-0x31333: every
+/// frame until the start accepts it, no cooldown reset), and from state 7 and state 8
+/// (0x30c90-0x30d4b, 0x306f3-0x30789), which clear the throw's cooldown first (holder+0x24: left and
+/// length 0, stopped) and stop the peek timer.
 pub const THROW_LIFETIME: f32 = 1.3;
 
 /// A brain's cover fields (brain+0x510..+0x58c: FUN_0002f270, FUN_0002fd40, FUN_000313e0), its
@@ -314,12 +317,18 @@ pub struct Cover {
     vary: bool,
     vary_timer: Option<f32>,
     /// a cover grenadier's push of GOAL_THROW_GRENADE this frame (#386): `Some(true)` from state 7 or
-    /// 8, which clear the throw's cooldown first, `Some(false)` from the walk (`THROWN_WALK`). The
-    /// brain takes it after the frame's `fight` (play_brain.rs `think`, play_throw.rs `push`)
+    /// 8, which clear the throw's cooldown first, `Some(false)` from the walk, every frame until the
+    /// start accepts it (`THROWN_WALK`, `thrown_on_walk`). The brain takes it after the frame's `fight`
+    /// (play_brain.rs `think`, play_throw.rs `push`)
     pub throw_asked: Option<bool>,
 }
 
 impl Cover {
+    /// The walk's push was accepted (0x3132d: brain+0x534 bit 8 set): it isn't asked again this walk.
+    pub fn thrown_on_walk(&mut self) {
+        self.flags |= THROWN_WALK;
+    }
+
     /// Whether the cover goal runs now: ATTACK_COVER, or DEBUG1's cover half (the hook's test,
     /// DEBUG1's hook 0x36ca0 passing to ATTACK_COVER's while holder+0x758 is 0).
     pub fn holds(&self) -> bool {
@@ -1120,10 +1129,10 @@ fn walk_to(cv: &mut Cover, m: &mut Player, g: &mut Graph, p: u32, ctx: &Ctx, dt:
     // the demo's drive holds fire while it moves)
     let view = ctx.target.filter(|_| !dash).map(|t| t.at - m.position);
     walk(cv, ctx, m, Some(g), s.target, if dash { DASH } else { RUN }, view, dt);
-    // (a cover grenadier asks for its throw once on the walk, 0x312b9-0x31333, whatever the start
-    // says: the flag is set with the push, which the goal stack accepts)
+    // (a cover grenadier asks for its throw on the walk, 0x312b9-0x31333, every frame until the goal's start
+    // accepts it: the push of a start that refuses is popped (FUN_00024540's mode 1) and the flag
+    // THROWN_WALK is set only when it returns 1, `thrown_on_walk`, which the brain calls after the push)
     if ctx.grenadier && ctx.target.is_some() && cv.flags & THROWN_WALK == 0 {
-        cv.flags |= THROWN_WALK;
         cv.throw_asked = Some(false);
     }
     (goals::Status::Running, None)

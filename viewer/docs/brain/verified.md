@@ -418,3 +418,16 @@ todo/28-tutorial's takes:
   sdm_e34's `BF_AUTOPILOT=1` (frames 0, 20 ... 520: 22 of 26 identical, the others within the noise of two
   runs of this build against each other, 21 of 26, whose frames 480 and 500 differ in 94% of their pixels; the
   autopilot's Frag leaves the hand at 30.13 s, comes down at 31.00 and goes off at 32.53 s in both builds).
+* **#386's fix round** (the review's, same recipes): **the cover grenadier's walk asks every frame until the
+  start accepts it** (brain+0x534 bit 8 is set only when FUN_00024540 returns 1, 0x31308-0x3132d): the ledge
+  Ugly's push at Tex (no squad, Tex at (-65.3, 54.8), 24 m off, the others put away) is refused at 12.40 s by the
+  throw's first world ray and **accepted at 12.73 s** as it walks on (24.4 m, power 0.61): use 13.00, release
+  13.73 (2.29 m over the floor under its hand: the log was measured at Tex's feet, 6.98 m, before), the goal
+  done at 14.07 s with "its cover goal goes on", the walk arriving at 14.93 s; the second walk's push is refused
+  through 26.13 s and accepted at 26.53 s (23.5 m, power 0.59), where the first build, asking once at the walk's
+  first frame, was refused every time. **A throw takes over a fallback walk:** the Frag Ugly (Tex at (-65.3,
+  58.0)) starts MOVE_BACK at 21.93 s (`BF_TEST_MOVE_BACK`) and an IN_GROUP post at 22.4 s starts the goal at
+  22.33 s (11.9 m, power 0.30) with "MOVE_BACK over: GOAL_THROW_GRENADE takes over" (`fallback::interrupted`,
+  which `took_over` had made dead by dropping the walk first), the use at 22.53 s, the goal done at 23.60 s.
+  `BF_GRENADE_LOG`'s "m from the thrower" for an AI grenade is from the hand it left ("57.3 m from the hand it
+  left" for a Molotov over the ledge's edge). `cargo build --bins` clean, `cargo test --bins` 436 passed.

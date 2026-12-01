@@ -1572,9 +1572,14 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
                 let pursue = goals::pursues(game, b.personality);
                 let turn = if cover::runs(goal) { cover::fight(&mut b.cover, m, graph.as_deref_mut(), goal, &ctx, dt) } else { cover::Turn::Vary };
                 // (a cover grenadier's push of GOAL_THROW_GRENADE from its walk, its state 7 or 8: the goal
-                // runs from the next frame, the cover goal under it paused, play_throw.rs `push`)
+                // runs from the next frame, the cover goal under it paused, play_throw.rs `push`. The walk's
+                // sets brain+0x534 bit 8 only when the start accepted it (0x31308-0x3132d), so it asks
+                // again each frame until then)
                 if let Some(reset) = b.cover.throw_asked.take() {
-                    throw::push(m, &mut b.cover, graph.as_deref_mut(), kits, Some(f), Some(&ctx), everyone, &b.label, reset);
+                    let started = throw::push(m, &mut b.cover, graph.as_deref_mut(), kits, Some(f), Some(&ctx), everyone, &b.label, reset);
+                    if started && !reset {
+                        b.cover.thrown_on_walk();
+                    }
                 }
                 match turn {
                     cover::Turn::Walked => true,

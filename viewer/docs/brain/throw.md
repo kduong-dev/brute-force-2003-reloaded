@@ -40,7 +40,14 @@ todo/132-mutants take06 and take08 (the Uglys' Frags). The throw itself is the s
 * **The draw** (FUN_0003b580: highest priority first, not while a hit reaction plays;
   `take`): the personality's entry (FUN_00054c40), over the fight's 18; a goal that refuses is struck
   out of the draw (FUN_00054bc0) and the draw repeated, and with none left **the event is dropped**
-  (FUN_00016150): a refused throw is tried again at the next post, not at once. The cover goal's
+  (FUN_00016150): a refused throw is tried again at the next post, not at once. **A refusal changes
+  nothing that lasts** (todo/26 answers-386): FUN_0003b750 calls the running goal's end before the
+  first candidate's start, but saves the brain's goal-level state first (FUN_00048360, 0x3b7a6) and
+  puts it back when every candidate refused (FUN_00048da0, 0x3ba61), so the cover goal goes on as it
+  was, not restarted (take06's crouches hold across the refused draws). The one trace is the cover
+  point's own claim bit: ATTACK_COVER's end (0x2f900) clears `[brain+0x510]+0x28` bit 0 and the
+  restore doesn't set it again, so a refused draw leaves the point unclaimed while the Ugly keeps it;
+  the demo doesn't model that (cosmetic, no footage). The cover goal's
   hook keeps EVT_TGT_ENTRENCHED while it holds the point and lets it through in states 3, 4, 7 and
   8, out of cover (FUN_000313e0, [cover.md](cover.md); `cover::takes`): an Ugly crouched at its
   point is thrown at only by the IN_GROUP post, one that steps out of it by either.
@@ -99,13 +106,15 @@ todo/132-mutants take06 and take08 (the Uglys' Frags). The throw itself is the s
 * **The cover grenadier** (the quick goal h_e1575d8d of h_032b0602's EVT_CREATED entry: only e23's
   ledge Ugly; brain+0x464 bit 2, `State::grenadier`, cleared when the last grenade is gone): it
   pushes the goal itself (FUN_00024540(brain, 0x2c, 1, its target, 0, 1.3, 0): priority 1, a life of
-  1.3 s; `push`) from ATTACK_COVER's **walk to the point** (once, brain+0x534 bit 8), from **state 7**
-  (stepped out) and from **state 8** (the pop-up) while the peek timer runs, each of the last two
-  after clearing the throw's cooldown and stopping the peek timer, *instead of* the fire. The throw
-  point is then the target where it is now, the least distance 9 m. The cover goal is **paused**,
-  not ended: it goes on where it was when the throw pops (`Cover::throw_asked`; state 8 then holds
-  2-3 s and goes to state 1). Its refusals are the same gates (in the runs the friend guard
-  refused most of its pushes: another mutant stood within 18 m of the target).
+  1.3 s; `push`) from ATTACK_COVER's **walk to the point** (**every frame until the goal's start
+  accepts it**: brain+0x534 bit 8 is set only when FUN_00024540 returned 1, 0x31308-0x3132d, and a
+  push whose start refuses is popped, so the walk asks again next frame; `Cover::throw_asked`,
+  `thrown_on_walk`), from **state 7** (stepped out) and from **state 8** (the pop-up) while the
+  peek timer runs, each of the last two after clearing the throw's cooldown and stopping the peek
+  timer, *instead of* the fire. The throw point is then the target where it is now, the least
+  distance 9 m. The cover goal is **paused**, not ended: it goes on where it was when the throw
+  pops (state 8 then holds 2-3 s and goes to state 1). Its refusals are the same gates (the friend
+  guard, the range, the two rays), which a walk's per-frame ask passes as the grenadier moves.
 
 **Against the footage** (todo/132-mutants take06 and take08, the Uglys 83302960 / the demo's h_eef1a370; the
 runs are the recipes of [test-hooks.md](test-hooks.md), `BF_MUTE=1 BF_BACKGROUND=1`, at the capture's 15 Hz
@@ -122,11 +131,15 @@ unless a 60 Hz step is said; the other mutants put away where the friend guard w
   the same run has the use 0.20 s after the start, the release 0.73-0.74 s and the end 1.07 s after
   the use (the step's rounding).
 * **The flight** (15 Hz): the grenade leaves 2.35 m up at 19.5 m/s for a 22 m throw (power 0.56) and
-  comes down 1.33 s later, 1.20-1.27 s for 13-17 m ones (take06's ~1.15 s for a 13 m throw at power
-  0.33); the blast follows the first contact by 1.53 s (the Frag's fuse, 1.5 s); the first contact is
-  ~2.5 m past a 23 m throw point (15 degrees up, 12 + 18 p^2). The blast hurts the squad (Tex 10 at
-  5.9 m, Brutus 6 at 6.7 m: the existing blast); their dive from a grenade that lands within 6 m of them
-  (`DIVE_RADIUS`) is the existing one, now filtered by side (not rechecked frame by frame).
+  comes down 1.33 s later, 1.20-1.27 s for 13-17 m ones, against take06's ~0.9-1.15 s (a follow-up, "Not
+  done"); the blast follows the first contact by 1.53 s (the Frag's fuse, 1.5 s) and comes **~7 m past the
+  throw point** (7.0 and 8.3 m in the ENTRENCHED run; the tester measured the same: the grenade bounces
+  and rolls on from a first contact the ballistics put ~2.5 m past a 23 m point, 15 degrees up, 12 + 18
+  p^2). (The `BF_GRENADE_LOG` flight distance was measured from the controlled character; since the fix
+  round an AI thrower's is from the hand it left, and "leaves the hand .. m over the floor" is over the
+  floor under the hand.) The blast hurts the squad (Tex 10 at 5.9 m, Brutus 6 at 6.7 m: the existing blast);
+  their dive from a grenade that lands within 6 m of them (`DIVE_RADIUS`) is the existing one, now filtered
+  by side (not rechecked frame by frame).
 * **The 11 m rule and the friend guard**: the group's first events are refused as the Ugly backs off ("its
   throw point (..) is 10.8 m off (11-40 m)"), the next starts at 13.2 m; take06's first throw comes as the
   Ugly passes 11 m. With a Molotov Mutant 17 m from the throw point every group event from 28.7 to 41 s is
@@ -137,7 +150,10 @@ unless a 60 Hz step is said; the other mutants put away where the friend guard w
   (the crouch is let go: the frames show it rising, 31.07-31.60 s), the use at 31.13 s finds the stand-up
   playing and **nothing is thrown** (the timer and the cooldown run), the goal ends at 32.20 s (1.07 s after the
   use); DEBUG1's start runs again, finds the point **0.67 m from its hips** (take06's 0.60 m: it can't take it)
-  and runs ATTACK_VARY; the post at 33.0 s is refused by the cooldown (7.2 s to run).
+  and runs ATTACK_VARY; the post at 33.0 s is refused by the cooldown (7.2 s to run). (The demo's body
+  refuses the throw in the crouch's idle loop, `Action::Crouched`, as well as in the stand-up: that
+  isn't read from the code, `body_takes` says so; an event-started throw ends the cover goal first and
+  never meets the idle loop.)
 * **EVT_TGT_ENTRENCHED** (no take shows it; no squad, Tex on his cover point (-65.3, 54.8) from 24 s, the Frag Ugly
   put 17 m off): the posts come **3.00 s apart at 60 Hz** (19.88, 22.88, 25.88, 28.88 s, ...; 3.06-3.07 s apart at
   15 Hz before the overshoot was carried). In the 15 Hz run the cover goal's hook keeps the posts that come while the
@@ -154,13 +170,19 @@ unless a 60 Hz step is said; the other mutants put away where the friend guard w
   The take's Ugly is 25 pixels tall at its distance: its pose isn't comparable frame by frame.
 * **The cover grenadier**: the ledge Ugly's event throws (IN_GROUP at the squad 32-35 m off to the east, the
   rays passing) throw its Molotovs: start 31.35 s, use 31.58 s (0.23 s), release 32.27 s (0.69 s), end
-  32.60 s (1.02 s), at 60 Hz. Its own pushes at Tex on the plain below its ledge (13.5 and 22 m off, from its
-  walk to its point) were all refused by the throw's first world ray ("the world blocks the first 80% of the
-  throw"): the ledge's edge is in the way of a ray that goes down to the plain. `BF_TEST_GRENADIER` on the Frag
-  Ugly: its walk to cover (Tex 14.5 m off) pushes the goal at 16.93 s (power 0.36), it uses a Frag at 17.20 s,
-  the goal ends at 18.27 s ("its cover goal goes on") and the walk arrives at 20.80 s; later walks start
-  with the Ugly rising from its crouch, so the pushes at 30.93 and 44.53 s find the stand-up playing and
-  throw nothing. The pushes from state 7 and state 8 weren't reached in a run.
+  32.60 s (1.02 s), at 60 Hz. Its own pushes at Tex on the plain below its ledge (no squad, Tex at (-65.3,
+  54.8), 24 m off): the first build asked once on the walk, and the throw's first world ray refused it
+  every time ("the world blocks the first 80% of the throw"); asked every frame of the walk since the fix
+  round, the first walk's push is refused at 12.40 s and **accepted at 12.73 s** as the grenadier
+  moves (24.4 m, power 0.61): use 13.00, release 13.73, the goal done at 14.07 s ("its cover goal goes
+  on"), the walk arrives at 14.93 s; a second walk's push (a re-pick) is refused through 26.13 s and
+  accepted at 26.53 s (23.5 m, power 0.59), done at 27.87 s. The Molotovs land ~10 m past Tex (the
+  15-degree overshoot from a ledge 4.8 m up) and, the second, 57 m from the hand over the edge.
+  `BF_TEST_GRENADIER` on the Frag Ugly: its walk to cover (Tex 14.5 m off) pushes the goal at 16.93 s
+  (power 0.36), it uses a Frag at 17.20 s, the goal ends at 18.27 s ("its cover goal goes on") and the
+  walk arrives at 20.80 s; later walks start with the Ugly rising from its crouch, so the pushes at 30.93
+  and 44.53 s find the stand-up playing and throw nothing. The pushes from state 7 and state 8 weren't
+  reached in a run.
 
 **Corrections to the leads** (todo/26 §6, todo/132 §5.3 and the code map's rows before #386, all from
 the asm): the friends told of a throw are within **30 m**, not 15; the ENTRENCHED throw point is **6 m
@@ -168,8 +190,12 @@ along the cover point's own right axis on the target's side**, not "6 m beyond t
 line to the target"; EVT_TGT_ENTRENCHED is posted **only in a fight** (an EVT_ENEMY_SEEN for the target
 queued), not "unless one is queued"; the push of a cover grenadier **clears the cooldown** (states
 7 and 8); the start's gates are the ones above in that order, the 18 m friends' radius among them;
-and a popped goal's under-goal **starts again**, it isn't resumed (answers-384 §3), which take06's
-DEBUG1 shows.
+a popped goal's under-goal **starts again**, it isn't resumed (answers-384 §3), which take06's
+DEBUG1 shows; and todo/26 leads.md §3.4 and §6 have the ENTRENCHED hook **reversed**: case 0x12 of the
+cover goal's hook FUN_000313e0 returns 0 in states 3, 4, 7 and 8 (the event passes through to the
+draw) and 1 otherwise (kept), so an Ugly out of cover is thrown at on ENTRENCHED and one holding the
+point isn't (the leads' "swallows it while out of cover" is the other way round; `cover::takes` has had
+it right since #384, [cover.md](cover.md)).
 
 **Fitted or guessed** (the comments say so too): `SELECT_DELAY` (0.25 s from the start to the use: the
 selection FUN_00035740 / FUN_000357e0 is the likely cause, its latency not read); the IN_GROUP
@@ -178,13 +204,9 @@ and take08's 9.4 to 10.2 s are whole numbers of a period of about 1.03 s: 9 of t
 period of exactly 1.0 s would have had the second throw 10.0 s after the first); the throw's frame
 (the demo's level facing: a game's aim frame may carry a pitch); the grenade flag holder+0x54
 bit 0 taken as set; a pushed goal's life of 1.3 s ending the goal before the use; the cover's
-`THROWN_WALK` cleared at each pick. **An open question:** the code map's FUN_0003b750 row (#385's reading)
-has the running goal's end thunk called before the drawn goal's start, even when every goal the draw
-offers refuses, so a refused throw would still end the cover goal (the point let go, the crouch cleared)
-and leave it resumed without its start. The demo's refusal changes nothing. take06's Ugly backs off without
-a visible break in the 2.1 s between its DEBUG1 (3.08 s) and its first throw (5.21 s), when the range under
-11 m would have refused the group's events (if the group existed by then: not known); that neither
-confirms nor refutes the reading, and it is left to the analyst (todo/26 part D's report).
+`THROWN_WALK` cleared at each pick (a guess: the asm has no clear of brain+0x534 bit 8 anywhere, the only
+`and`s on holder+0x4f4 clear bits 3, 4, 5 and 7, at 0x30556, 0x30561, 0x30609, 0x30bfa and 0x30c05, so the
+game may push from the walk once in a brain's life, where the demo's grenadier may push once on each walk).
 
 **Not done:** an AI target's ENTRENCHED (the squad has no brain goals); the cover grenadier's pushes from
 state 7 and state 8 (the code is written, a run hasn't reached them: only the walk's has been seen); the grenade in the
@@ -193,4 +215,7 @@ reaction before the release loses its grenade (the game's use isn't read for tha
 reaction to EVT_FRIENDLY_GRENADE_THROWN (no personality has an entry) and the dive of the
 thrower's friends from its grenade (the game's scan takes a friend's grenade within 7 m,
 FUN_00043f00); the line 18ca248c; the squad's own throws (their goal tables, #26's squad part);
-the Molotov Mutant's ATTACK_MOLOTOV (#78, #374); the mode h_efb18d28's 2 s cooldowns.
+the Molotov Mutant's ATTACK_MOLOTOV (#78, #374); the mode h_efb18d28's 2 s cooldowns. **Follow-ups,
+the tester's:** the demo's flight is ~1.2-1.4 s against take06's ~0.9-1.15 s; its grenades land ~7 m past
+the throw point (the 15-degree pitch is a guess: the release is at 0x117be4, the frame it rotates by at
+0x117d68); and the throwing arm's apex comes ~0.1 s before the take's.

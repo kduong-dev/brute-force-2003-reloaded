@@ -54,7 +54,9 @@
   refused with the gate that said no: cooldown, no grenade, the throw point's distance and place, the height, a
   friend within 18 m, the world's ray), the start (how the throw point was found, how far, the power), the use
   (the grenade and how many are left, or why nothing is thrown), the friends told within 30 m and the end.
-  `BF_GRENADE_LOG=1` adds each grenade's launch, landing and blast.
+  A cover grenadier's walk asks every frame until its throw starts, so its refused pushes are logged at
+  most every 0.5 s. `BF_GRENADE_LOG=1` adds each grenade's launch, landing and blast (an AI thrower's
+  distances are from the hand it left).
 * `BF_TEST_GRENADES=<name>,<label>:<n>[,<label>:<n>...][;...]` (#386): at its first frame the level
   character whose brain is named `name` is given `n` grenades of the type labelled `label` (Frag, Gas,
   Molotov ...): the tutorial's terrorists carry none. e23's Uglys carry the placement's (the Frag Ugly
@@ -109,6 +111,10 @@ BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-65.3,54.8,-65.3,54.8 BF_TEST_WARP="24,me,
 # (#386) a throw from take06's crouch: no squad, the Ugly crouched at h_157fd721 from 30 s, EVT_TGT_IN_GROUP posted at 31 s: the goal
 # ends the cover, the stand-up has begun when the use comes and nothing is thrown; DEBUG1 starts again and finds its point 0.67 m off
 BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="24,me,-63.59,51.01,26" BF_TEST_PUT="24.5,h_eef1a370,-64.12,46.83,0,900;24.5,h_e8008de4,-36,96;28.5,h_14b9e823,-30,90;28.5,h_f5f8f2ca,-28,92;28.5,h_e2d31cac,-26,94;28.5,h_e187e355,-32,92" BF_TEST_TURN=25.5,10 BF_TEST_HEALTH=5000 BF_TEST_AI_THROW=31,h_eef1a370 BF_BRAIN_LOG=1 BF_THROW_LOG=1 BF_COVER_LOG=2 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# (#386) a throw that takes over a walk away: no squad, Tex at (-65.3, 58.0), the other mutants put away (again at 21.5 s: they walk
+# back); the Frag Ugly takes h_e4690f7a, GOAL_MOVE_BACK starts for it at 22 s and EVT_TGT_IN_GROUP is posted at 22.4 s: "MOVE_BACK over:
+# GOAL_THROW_GRENADE takes over"
+BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-65.3,58.0,-65.3,58.0 BF_TEST_PUT="9,h_e187e355,-30,90;9,h_14b9e823,-28,92;9,h_e2d31cac,-26,94;9,h_e880d3c3,-34,94;12.5,h_e8008de4,-36,96;13.5,h_f5f8f2ca,-32,92;21.5,h_e187e355,-30,90;21.5,h_14b9e823,-28,92;21.5,h_e2d31cac,-26,94;21.5,h_e880d3c3,-34,94;21.5,h_e8008de4,-36,96;21.5,h_f5f8f2ca,-32,92" BF_TEST_HEALTH=5000 BF_TEST_MOVE_BACK=22,Ugly,-68,46.6 BF_TEST_AI_THROW=22.4,h_eef1a370 BF_BRAIN_LOG=1 BF_THROW_LOG=1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # (#386) a cover grenadier on open ground: the Frag Ugly made one (BF_TEST_GRENADIER), Tex 11.7 m from its cover point; its walk to the
 # point pushes the throw at 16.9 s (14.5 m, power 0.36) and the cover goal goes on after it
 BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-65.3,58.0,-65.3,58.0 BF_TEST_PUT="9,h_e187e355,-30,90;9,h_14b9e823,-28,92;9,h_e2d31cac,-26,94;9,h_e880d3c3,-34,94;12.5,h_e8008de4,-36,96;13.5,h_f5f8f2ca,-32,92" BF_TEST_HEALTH=5000 BF_TEST_GRENADIER=h_eef1a370 BF_BRAIN_LOG=1 BF_THROW_LOG=1 BF_COVER_LOG=1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play

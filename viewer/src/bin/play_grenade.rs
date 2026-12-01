@@ -304,6 +304,9 @@ pub(super) struct Grenade {
     roll_sound: f32,
     /// when it left the hand (sim time; BF_GRENADE_LOG prints the flight to the first contact)
     launched: f32,
+    /// where it left the hand (BF_GRENADE_LOG measures an AI thrower's flight from it: the controlled
+    /// character isn't the thrower then)
+    from: Vec3,
     /// in a liquid (its obj+0x104 above 0, play_liquids.rs `object_enters`): it splashes going in
     /// only from out of one
     wet: bool,
@@ -319,7 +322,7 @@ impl Grenade {
     /// fuse the type's (the Sentry's 9999 s: what sets it off is its check; the Thermo's 15 s),
     /// thrown by no one (OTHER: no squad member's own, so no thrower's share of its blast).
     pub(super) fn placed(kind: usize, fuse: f32, now: f32) -> Grenade {
-        Grenade { kind, velocity: Vec3::ZERO, fuse, landed: true, set_off: false, spin: Vec3::ZERO, thrower: OTHER, roll_sound: 0.0, launched: now, wet: false, team: None }
+        Grenade { kind, velocity: Vec3::ZERO, fuse, landed: true, set_off: false, spin: Vec3::ZERO, thrower: OTHER, roll_sound: 0.0, launched: now, from: Vec3::ZERO, wet: false, team: None }
     }
 }
 
@@ -565,14 +568,17 @@ fn launch_grenades(mut commands: Commands, mut player: ResMut<Player>, mut squad
         let fuse = if t.landed { 0.0 } else { kit.def.fuse.max(0.0) };
         if std::env::var("BF_GRENADE_LOG").is_ok() && !t.landed {
             let v = t.velocity;
-            let feet = floor_y(player.position.x, player.position.z, player.position.y + GROUND + 1.0, world::Body::Player);
+            // (the floor at the thrower's feet: the controlled character's for his own throws, under the hand for an
+            // AI thrower's, who stands somewhere else, maybe on a ledge)
+            let at = if t.team.is_some() { t.pos } else { player.position };
+            let feet = floor_y(at.x, at.z, if t.team.is_some() { t.pos.y } else { player.position.y + GROUND + 1.0 }, world::Body::Player);
             println!("t {:.2}: {} leaves the hand {:.2} m over the floor at the thrower's feet at {:.1} m/s, {:.1} degrees up (mass {:.1})", player.sim_time,
                      kit.def.label, t.pos.y - feet, v.length(), v.y.atan2(Vec2::new(v.x, v.z).length()).to_degrees(), kit.def.mass);
         }
         // (an AI thrower's is thrown by "no one", OTHER: no squad member's own, so no thrower's share of its blast)
         commands.entity(e).insert(Grenade { kind: t.kind, velocity: t.velocity, fuse, landed: t.landed, set_off: false, spin,
                                             thrower: if t.team.is_some() { OTHER } else { player.character },
-                                            roll_sound: 0.0, launched: player.sim_time, wet: false, team: t.team });
+                                            roll_sound: 0.0, launched: player.sim_time, from: t.pos, wet: false, team: t.team });
     }
 }
 
@@ -783,8 +789,11 @@ fn fly_grenades(
             hit = true;
             if !g.landed {
                 if std::env::var("BF_GRENADE_LOG").is_ok() {
-                    println!("t {:.2}: {} down {:.2} s after leaving the hand, {:.1} m from the thrower", p.sim_time, kit.def.label,
-                             p.sim_time - g.launched, Vec2::new(pos.x - p.position.x, pos.z - p.position.z).length());
+                    // (from the controlled character for his own throws; an AI thrower's from where it left the hand: the
+                    // controlled character isn't the thrower, and the thrower moves on)
+                    let (origin, from) = if g.team.is_some() { (g.from, "the hand it left") } else { (p.position, "the thrower") };
+                    println!("t {:.2}: {} down {:.2} s after leaving the hand, {:.1} m from {from}", p.sim_time, kit.def.label,
+                             p.sim_time - g.launched, Vec2::new(pos.x - origin.x, pos.z - origin.z).length());
                 }
                 // squadmates close by dive away from a thrown one (EVT_GRENADE_NEAR ->
                 // GOAL_DIVE); not from one set down (a Roller, a Sentry). The test map's NPCs set

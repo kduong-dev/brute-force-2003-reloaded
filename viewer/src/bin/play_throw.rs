@@ -158,7 +158,12 @@ pub struct State {
     pub stock: Vec<(u32, i64)>,
     /// the goal while it runs
     goal: Option<Goal>,
+    /// when a cover grenadier's refused push was last logged (the walk asks every frame: `push`)
+    push_logged: f32,
 }
+
+/// How often (s) a cover grenadier's refused push is logged: the log's own, not the game's.
+const PUSH_LOG_EVERY: f32 = 0.5;
 
 /// An event the sense step posted: its id, the subject (the goal record's +0x58, the target) and the
 /// object (its +0x14: the cover point's node).
@@ -422,23 +427,33 @@ fn take(m: &mut Player, cover: &mut cover::Cover, mut g: Option<&mut Graph>, gam
 /// state 8, play_cover.rs `Cover::throw_asked`): the goal with the brain's own target and no object, so
 /// the throw point is where the target is now; states 7 and 8 clear the cooldown first (`reset`). The
 /// cover goal under it is paused, not ended: it goes on when the throw is done. Not with a goal
-/// already running or while a hit reaction plays.
+/// already running or while a hit reaction plays. Whether the goal started: FUN_00024540 in mode 1
+/// dispatches the pushed goal's start and returns its value, popping the record of one that refuses
+/// (0x24540's `local_294 != 1` branch), and the walk sets brain+0x534 bit 8 only on a 1 (0x31308-0x3132d),
+/// so it asks again every frame until the start accepts (`Cover::thrown_on_walk`). A refusal is logged at
+/// most every `PUSH_LOG_EVERY` s, the walk asking each frame.
 #[allow(clippy::too_many_arguments)]
 pub fn push(m: &mut Player, cover: &mut cover::Cover, g: Option<&mut Graph>, kits: &[grenade::GrenadeKit], foe: Option<Foe>, ctx: Option<&cover::Ctx>,
-            everyone: &[follow::Lead], label: &str, reset: bool) {
+            everyone: &[follow::Lead], label: &str, reset: bool) -> bool {
     if m.goals.throw.goal.is_some() || enemies::reacting(m) {
-        return;
+        return false;
     }
     if reset {
         m.goals.throw.cooldown = 0.0;
     }
     let ev = Posted { event: GOAL_THROW_GRENADE, subject: None, object: None };
     match start(m, g.as_deref(), kits, &ev, foe, ctx, everyone, label, true) {
-        Ok(goal) => begin(m, cover, g, goal, label, true),
+        Ok(goal) => {
+            begin(m, cover, g, goal, label, true);
+            true
+        }
         Err(why) => {
-            if log_on() {
-                println!("t={:.2} brain {label}: its cover grenadier's push of GOAL_THROW_GRENADE refused, {why}", m.sim_time);
+            let now = m.sim_time;
+            if log_on() && now - m.goals.throw.push_logged >= PUSH_LOG_EVERY {
+                m.goals.throw.push_logged = now;
+                println!("t={now:.2} brain {label}: its cover grenadier's push of GOAL_THROW_GRENADE refused, {why}");
             }
+            false
         }
     }
 }
@@ -534,8 +549,9 @@ fn begin(m: &mut Player, cover: &mut cover::Cover, g: Option<&mut Graph>, goal: 
     if !pushed {
         let mut g = g;
         super::cover::end(cover, m, g.as_deref_mut());
-        m.goals.took_over();
+        // (the fallback's walk first: `took_over` drops it without the goal's end)
         fallback::interrupted(m, g.as_deref_mut(), label, "GOAL_THROW_GRENADE");
+        m.goals.took_over();
         if let Some(g) = g {
             routes::stop(m, g);
         }
@@ -638,9 +654,12 @@ fn use_grenade(m: &mut Player, kits: &[grenade::GrenadeKit], goal: &Goal, everyo
 
 /// Whether the body takes the throw motion now: MT 42's record waits for the current animation to end
 /// (FUN_0012eab0's refusal at its +0x252 bit 1; h_f6a410e6 on the mutants' `throw_grenade`), so a one-shot
-/// motion refuses it: a dodge, a jump, the crouch or the stand-up (take06: the crouched Ugly's goal starts, it
+/// motion refuses it: a dodge, a jump, the stand-up (take06: the crouched Ugly's goal starts, it
 /// rises in motion 46 for 0.5 s, and its use comes 0.25 s in), a hit reaction, a throw under way. None when it
-/// takes it, else why not.
+/// takes it, else why not. **A guess beyond that:** `Action::Crouched` (the crouch's idle loop, a character
+/// that stays crouched, as one under a cover grenadier's push does) is refused too, which isn't read from
+/// the code: a looping idle may not be a motion the throw has to wait for. The goal's start ends the cover
+/// goal first, so an event-started throw meets the stand-up, never the idle loop.
 fn body_takes(m: &Player) -> Option<&'static str> {
     if m.throwing.is_some() || m.pending_release.is_some() {
         Some("a throw is under way")
