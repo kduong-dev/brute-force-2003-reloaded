@@ -927,7 +927,7 @@ fn begin(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx, cm: &CampaignMenus
 /// key's word pulsing.
 pub fn animate(time: Res<Time>, clock: Res<Clock>, mut texts: Query<(&mut RecordText, Option<&SlideIn>, Option<&FadeIn>, Option<&Typed>, Option<&mut Echo>,
                Option<&Pulse>)>, mut fills: Query<(&FadeFill, &mut BackgroundColor)>, cm: Option<Res<CampaignMenus>>) {
-    let now = time.elapsed_secs();
+    let now = super::menu_clock(&time);
     let t = now - clock.opened;
     let fade = (t / FADE_TIME).clamp(0.0, 1.0);
     let k = (t / SLIDE_TIME).clamp(0.0, 1.0);

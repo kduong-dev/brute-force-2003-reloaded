@@ -1340,7 +1340,7 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
     let came_from = last.map(|l| l.0);
     let opened = came_from != Some(menu.screen);
     *last = Some((menu.screen, menu.main));
-    clock.now = time.elapsed_secs();
+    clock.now = menu_clock(&time);
     if opened {
         clock.opened = clock.now;
     }
@@ -1709,6 +1709,23 @@ struct Clock {
     opened: f32,
 }
 
+/// The app's time for the menus' animations (s): `time.elapsed_secs()`, or under `BF_CAPTURE` the
+/// time since the first frame that asked for it (the menu's first). The app's own time counts the
+/// frames the boot takes, whose number differs from run to run (the game's data is read on a
+/// thread), and an animation works out its progress as `now - opened` in f32: with the clock at
+/// 10 s or at 14 s the two roundings differ in the last bits, which moved the sliding items and
+/// the fading texts by a fraction of a pixel, and the edges of their quads by 1-2 levels, from one
+/// run of a capture to the next (#240). The difference of two exact times is taken here, in
+/// nanoseconds, and only then made an f32.
+pub(crate) fn menu_clock(time: &Time) -> f32 {
+    static ORIGIN: std::sync::OnceLock<std::time::Duration> = std::sync::OnceLock::new();
+    if std::env::var("BF_CAPTURE").is_err() {
+        return time.elapsed_secs();
+    }
+    let origin = *ORIGIN.get_or_init(|| time.elapsed());
+    time.elapsed().saturating_sub(origin).as_secs_f32()
+}
+
 /// A picture's own colour, faded in as its screen opens (and, typed text, shown from `appear`
 /// seconds in).
 #[derive(Component)]
@@ -1750,7 +1767,7 @@ pub(crate) fn spawn_loading_art(commands: &mut Commands, assets: &Assets2, scree
 /// The loading ring's two pictures shown in turn, every RING_FRAME s (what `animate` does in the
 /// menu; the cover has to run it itself, play_warmup.rs).
 pub(crate) fn animate_ring(time: Res<Time>, mut ring: Query<(&RingFrame, &mut Visibility)>) {
-    let shown = (time.elapsed_secs() / RING_FRAME) as usize % 2;
+    let shown = (menu_clock(&time) / RING_FRAME) as usize % 2;
     for (frame, mut vis) in &mut ring {
         let v = if frame.0 == shown { Visibility::Inherited } else { Visibility::Hidden };
         if *vis != v {
@@ -1784,7 +1801,7 @@ struct Echo {
 fn animate(mut commands: Commands, time: Res<Time>, clock: Res<Clock>, assets: Option<Res<Assets2>>,
            mut tints: Query<(&Tint, &mut ImageNode)>, mut slides: Query<(&Slide, &mut Node)>,
            mut echoes: Query<(Entity, &mut Echo)>, mut ring: Query<(&RingFrame, &mut Visibility)>) {
-    let now = time.elapsed_secs();
+    let now = menu_clock(&time);
     let shown = (now / RING_FRAME) as usize % 2;
     for (frame, mut vis) in &mut ring {
         let v = if frame.0 == shown { Visibility::Inherited } else { Visibility::Hidden };

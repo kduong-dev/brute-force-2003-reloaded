@@ -329,6 +329,18 @@ struct Body {
     corners: Option<Vec<Vec3>>,
     /// how long it has been all but still on the ground (s): at RIGID_QUIET it comes to rest
     quiet: f32,
+    /// a number in [0, 1) of its own, for the spin a blast gives it (`next_jitter`)
+    jitter: f32,
+}
+
+/// The next body's `Body::jitter`: from the number of bodies made before it, as the entity's index
+/// made it before #240 (`sin(n x 12.9898)`'s fraction); an index is another in every run (the ids
+/// bevy hands out depend on when the GPU's read-backs of a capture's screenshots finish), so the
+/// bodies a blast spun came out another way each run.
+fn next_jitter() -> f32 {
+    static MADE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    ((n as f32) * 12.9898).sin().fract().abs()
 }
 
 impl Body {
@@ -486,7 +498,7 @@ fn find_pickups(mut commands: Commands, mut game: ResMut<GameData>, mut pickups:
         }
         let ground = floor_y(t.translation.x, t.translation.z, t.translation.y + 0.5, world::Body::Thing);
         let mut body = Body { velocity: Vec3::ZERO, spin: Vec3::ZERO, lift: (t.translation.y - ground).max(0.0), moving: drop_in,
-                              rest: None, corners: local_points(e, &children, &parts, &meshes, t.scale), quiet: 0.0 };
+                              rest: None, corners: local_points(e, &children, &parts, &meshes, t.scale), quiet: 0.0, jitter: next_jitter() };
         if drop_in {
             // falling from where it is, as it's turned
             body.lift = 0.0;
@@ -741,7 +753,7 @@ fn let_go(commands: &mut Commands, player: &mut Player, used: &mut UsedMedkit, j
     let k = player.random(1000) as f32 / 1000.0;
     let e = spawn_model(commands, &*used, Transform::from_translation(hand), None);
     commands.entity(e).insert(Body { velocity: forward * DROP_FORWARD + Vec3::Y * DROP_UP, spin: Vec3::new(4.0 + 3.0 * k, 2.0 * k, 3.0 - 2.0 * k),
-                                     lift: DROP_RADIUS, moving: true, rest: None, corners: used.corners.clone(), quiet: 0.0 });
+                                     lift: DROP_RADIUS, moving: true, rest: None, corners: used.corners.clone(), quiet: 0.0, jitter: next_jitter() });
     used.dropped.push(e);
     if used.dropped.len() > DROPS_KEPT {
         let old = used.dropped.remove(0);
@@ -758,7 +770,7 @@ fn throw(mut commands: Commands, thrown: Query<(Entity, &Thrown, &Transform)>, c
     for (e, t, tr) in &thrown {
         commands.entity(e).remove::<Thrown>().insert(Body {
             velocity: t.velocity, spin: t.spin, lift: DROP_RADIUS, moving: true, rest: None,
-            corners: local_points(e, &children, &parts, &meshes, tr.scale), quiet: 0.0,
+            corners: local_points(e, &children, &parts, &meshes, tr.scale), quiet: 0.0, jitter: next_jitter(),
         });
     }
 }
@@ -1040,7 +1052,7 @@ fn physics(time: Res<Time>, player: Res<Player>, squad: Res<Squad>, mut blasts: 
         }
         let at = tr.translation;
         // a fixed per-body jitter for spins
-        let j = ((e.index() as f32) * 12.9898).sin().fract().abs();
+        let j = b.jitter;
         // shot: knocked along the shot, and turned by where it was hit
         if let Some(&(dir, off)) = struck.get(&e) {
             b.velocity += dir * SHOT_PUSH + Vec3::Y * SHOT_HOP;
@@ -1147,7 +1159,7 @@ fn late_pickups(mut commands: Commands, game: Res<GameData>, mut pickups: ResMut
         commands.entity(e).remove::<LatePickup>();
         let ground = floor_y(t.translation.x, t.translation.z, t.translation.y + 0.5, world::Body::Thing);
         let body = Body { velocity: Vec3::ZERO, spin: Vec3::ZERO, lift: 0.0, moving: drop_in,
-                          rest: None, corners: local_points(e, &children, &parts, &meshes, t.scale), quiet: 0.0 };
+                          rest: None, corners: local_points(e, &children, &parts, &meshes, t.scale), quiet: 0.0, jitter: next_jitter() };
         if !drop_in {
             let (yaw, _, _) = t.rotation.to_euler(EulerRot::YXZ);
             t.rotation = lie(t.translation, yaw);

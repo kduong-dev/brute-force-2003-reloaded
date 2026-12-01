@@ -568,8 +568,10 @@ fn trail(commands: &mut Commands, player: &mut Player, kit: &GrenadeKit, e: Enti
     if let Some(ale) = ale {
         for (i, &effect) in kit.trail_fx.effects.iter().enumerate() {
             if let Some(fx) = ale.cached_recorded(effect) {
+                // (the seed from the simulation's time, not the entity's index: the ids a run hands out
+                // differ from the next run's, and with them the trail's particles, #240)
                 commands.spawn((Transform::default(), Visibility::default(),
-                                bf_viewer::ale_fx::AleEffect::new(fx, 0.0, 0x7A11_0000 ^ e.index() ^ i as u32), ChildOf(e)));
+                                bf_viewer::ale_fx::AleEffect::new(fx, 0.0, 0x7A11_0000 ^ player.sim_time.to_bits().wrapping_mul(0x9E37_79B9) ^ i as u32), ChildOf(e)));
             }
         }
     }

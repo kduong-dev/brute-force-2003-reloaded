@@ -73,6 +73,7 @@ the background (#163)".
 | `BF_TEST_FULL_SQUAD=1` | the test map starts with the four, as before #302 (over `BF_TEST_SQUAD`) |
 | `BF_TEST_COMMAND="<s>:<what>[:<hold s>];..."` | the Squad Command menu's buttons (#319, any map; [squad.md](../squad/squad-command-menu.md) **The Squad Command menu**): `<what>` a member (brutus / flint / hawk / tex or 0-3) holds its d-pad key (1-4) `<hold>` s (0.1, a tap: the hand-over; 0.4 selects and opens the menu), `stand` / `fire` / `cover` / `move` / `medkit` / `toggle` (or y / b / a / x / black / white) presses that order's key, `back` Esc, `accept` / `cancel` the Move To cursor's; on the hooks' clock (the sim time plus the time the menu's pause held it). With it the test map starts with the four (below) |
 | `BF_TEST_CURSOR_AT=<x>,<z>` | the Move To cursor takes the floor at x, z as its centre ray's point, as aiming there would (it snaps to the world point nearest, if that's on the screen). `BF_SQUAD_MENU_LOG=1` logs the menu: the level's world points at the start, the selection, the orders, the cursor's point |
+| `BF_DETERMINISTIC`, `BF_STATE_LOG`, `BF_STATE_ALL`, `BF_STATE_DUMP`, `BF_CAPTURE_FREEZE` | a capture repeats from one run to the next (`BF_DETERMINISTIC=0` turns that off, `1` turns it on without a capture), and what to print and hold to find where two runs differ (#240; [captures.md](captures.md)) |
 
 Without `BF_TEST_SQUAD`, a hook of the other pages that acts on the squad's members, or a death
 whose recipes look at the hand-over after it, starts the test map with the four, as before #302,

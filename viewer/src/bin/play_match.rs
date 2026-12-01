@@ -208,7 +208,9 @@ pub(super) fn update(time: Res<Time>, rules: Option<Res<Rules>>, data: Option<Re
         return;
     }
     let (Some(mut player), Some(mut squad)) = (player, squad) else { return };
-    state.clock += time.delta_secs();
+    // (under a capture the simulation's own steps: the wall clock's count the frames the LOADING cover
+    // and the warm-up take, whose number differs from run to run, #240)
+    state.clock += if std::env::var("BF_CAPTURE").is_ok() { frame_dt(&time) } else { time.delta_secs() };
     state.kills += state.deaths(&player, Some(&squad));
     // (squad deathmatch's round: a squad with nobody left brings the next one on, the tally kept)
     if rules.squads[0].is_some() && rules.squads[1].is_some() && mode.as_ref().is_none_or(|m| !m.deathmatch) {

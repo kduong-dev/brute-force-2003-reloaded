@@ -3820,7 +3820,8 @@ fn attach_rigid(geosets: &mut [Geoset], rigid: &[bool]) {
             let best = pts.iter().min_by(|a, b| a.0.distance_squared(p).total_cmp(&b.0.distance_squared(p))).unwrap();
             *votes.entry(best.1).or_default() += 1;
         }
-        let bone = votes.into_iter().max_by_key(|(_, c)| *c).map(|(b, _)| b).unwrap_or(0);
+        // (a tie goes to the lower bone: the map's order is another in every process, #240)
+        let bone = votes.into_iter().max_by_key(|&(b, c)| (c, std::cmp::Reverse(b))).map(|(b, _)| b).unwrap_or(0);
         g.joints.iter_mut().for_each(|j| *j = [bone, 0, 0, 0]);
         g.weights.iter_mut().for_each(|w| *w = [1.0, 0.0, 0.0, 0.0]);
     }

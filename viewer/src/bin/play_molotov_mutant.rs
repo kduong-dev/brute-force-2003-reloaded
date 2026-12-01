@@ -625,7 +625,8 @@ fn show_bottle(mut commands: Commands, bottle: Option<Res<Bottle>>, mut player: 
         let start = globals.get(joint).map_or(u.position, |g| g.translation());
         for (i, fx) in bottle.flames.iter().enumerate() {
             commands.spawn((Transform::from_translation(start), Visibility::default(), Name::new("molotov flame"), FlameOf { bottle: e, who: u.who() },
-                            AleEffect::new(fx.clone(), 0.0, 0x4D01_0000 ^ e.index() ^ i as u32)));
+                            // (the seed from the character, not the bottle's entity index: the ids differ from run to run, #240)
+                            AleEffect::new(fx.clone(), 0.0, 0x4D01_0000 ^ u.who().seed().wrapping_mul(0x9E37_79B9) ^ i as u32)));
         }
         for &id in &bottle.sounds {
             u.sound_queue.push((id, FLAME_VOLUME));

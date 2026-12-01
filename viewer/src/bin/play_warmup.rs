@@ -95,12 +95,16 @@ struct ProbeData {
 }
 
 /// The cover's state while a map starts: its entity, how many frames and seconds the wait has
-/// lasted (the game's clock is held meanwhile, so these are the app's own).
+/// lasted (the game's clock is held meanwhile, so these are the app's own; the seconds are the
+/// machine's, from `started`: under a capture the app's clock steps by the capture's step a frame,
+/// play_determinism.rs, and `GIVE_UP` is a time-out on how long the render world takes).
 #[derive(Resource, Default)]
 struct Cover {
     entity: Option<Entity>,
     frames: u32,
     seconds: f32,
+    /// the machine's clock when the wait began
+    started: Option<std::time::Instant>,
     log: bool,
     /// the clear colour the map's setup chose, put back when the cover goes
     clear: Color,
@@ -160,6 +164,7 @@ fn begin(mut commands: Commands, mut cover: ResMut<Cover>, probe: Res<Probe>, as
     cover.saved = false;
     cover.frames = 0;
     cover.seconds = 0.0;
+    cover.started = Some(std::time::Instant::now());
     cover.log = std::env::var("BF_WARMUP_LOG").is_ok();
     if cover.log {
         println!("warmup: cover up");
@@ -190,7 +195,7 @@ fn wait(mut commands: Commands, mut cover: ResMut<Cover>, probe: Res<Probe>, tim
             camera.is_active = ui_ready;
         }
     }
-    cover.seconds += time.delta_secs();
+    cover.seconds = cover.started.map_or(cover.seconds + time.delta_secs(), |t| t.elapsed().as_secs_f32());
     if ui_ready {
         cover.frames += 1;
     }

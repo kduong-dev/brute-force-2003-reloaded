@@ -44,5 +44,6 @@ a click is any left click off the panel, and F and its teleports do nothing.
 * [Skies and music](skies-and-music.md)
 * [The gallery of unused pictures (#397)](gallery.md)
 * [Level switch; what's not done; the clicks (#191)](level-switch.md)
+* [Captures, and checking that a run repeats (#240)](captures.md)
 * [Test hooks](test-hooks.md)
 * [Verified](verified.md)

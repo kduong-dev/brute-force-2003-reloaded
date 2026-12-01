@@ -2203,7 +2203,7 @@ fn update_squad_hud(
                     let dir = if u.x.abs() > u.y.abs() { if u.x > 0.0 { 0 } else { 1 } } else if u.y < 0.0 { 2 } else { 3 };
                     // lit one after another toward the portrait, then all dim again; after a d-pad
                     // press, the game's fade (`press_alpha`)
-                    let step = (time.elapsed_secs() * 10.0) as usize % 4;
+                    let step = (super::app_clock(&time) * 10.0) as usize % 4;
                     let lit = k < step;
                     if let Some(mut img) = img {
                         if img.image != gen.chevrons[dir] { img.image = gen.chevrons[dir].clone(); }
