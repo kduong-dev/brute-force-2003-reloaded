@@ -104,7 +104,8 @@ const DOF_FOCUS_RATE: f32 = 1000.0;
 /// The follow camera's near plane (m; clip-plane-near h_04570f05, 0.1 on every follow camera,
 /// answers.md §5), which the game clamps the focus to and builds its z-buffer from.
 const DOF_NEAR: f32 = 0.1;
-/// The far plane when the map names no follow camera (m; play_scope_view.rs's FAR).
+/// The far plane when the map names no follow camera the data has (m; the flat test floor): the
+/// `follow_camera` archetype's 250, 35 levels' (`Game::follow_cameras`, `Level::follow_camera`).
 const DOF_FAR: f32 = 250.0;
 /// The share of the max hit points `BF_DOF`'s window holds the low-health pass at when it names
 /// none (a test choice: a quarter, whose bias byte is 63).
@@ -140,14 +141,49 @@ mod pass {
 }
 pub use pass::DofPass;
 
-/// The effect's focus state: the scope's focus distance (cam+0x1f8, m) and whether it has taken
-/// one since the scope's first frame (the game's cam+0x1f4 bit 0: taken at once, then followed).
-#[derive(Resource, Default)]
+/// The scope's focus (cam+0x1f8, FUN_000702a0, m), whether it has taken one since the scope's first
+/// frame (cam+0x1f4 bit 0: taken at once, then followed), and the follow camera's clip planes it is
+/// clamped to: the one copy the screen effects share. This module's `update` keeps it; Flint's
+/// scope overlay (play_scope_view.rs) reads it for the ring's and the smear's scales (0xb3700), so
+/// the two never disagree about whether the scope has taken a focus.
+#[derive(Resource)]
 pub struct Focus {
     depth: f32,
     taken: bool,
+    /// the follow camera's near plane (m): `DOF_NEAR`, what the focus is clamped up to
+    near: f32,
+    /// the follow camera's far plane (m): the map's, or `DOF_FAR`; set by `update` each frame
+    far: f32,
     /// (BF_DOF_LOG: what it printed last, so a still picture prints once)
     logged: String,
+}
+
+impl Default for Focus {
+    /// Before a scope's first frame: at the near plane (a share of 0 of the clip range), with the
+    /// planes of a map that names no follow camera. The starting depth is a guess, kept from the
+    /// scope overlay's old default; the game's cam+0x1f8 before the first scope isn't cited.
+    fn default() -> Self {
+        Focus { depth: DOF_NEAR, taken: false, near: DOF_NEAR, far: DOF_FAR, logged: String::new() }
+    }
+}
+
+impl Focus {
+    /// The focus distance (m, cam+0x1f8): the last one taken, kept when the scope is left (the
+    /// overlay fades out at the scales it had).
+    pub fn depth(&self) -> f32 {
+        self.depth
+    }
+
+    /// The focus's share of the clip range, (focus - near) / (far - near) (0xb38e3-0xb38f9, with
+    /// the view's +0x24 and +0x28).
+    pub fn share(&self) -> f32 {
+        (self.depth - self.near) / (self.far - self.near).max(1e-3)
+    }
+
+    /// The far plane the share is measured to (m), for the scope view's log.
+    pub fn far(&self) -> f32 {
+        self.far
+    }
 }
 
 /// What the camera block hands the renderer: the bytes of S (cam+0x117), the focus (+0x118) and the
@@ -284,7 +320,7 @@ fn depth_usage(mut cams: Query<&mut Camera3d, With<MainCamera>>) {
 
 /// The camera block's bytes this frame (FUN_000702a0: the scope's, the low-health block's or none),
 /// with the planes the depth is read with and the picture's size, to the pass.
-fn update(time: Res<Time>, player: Res<Player>, reticle: Res<reticle::Reticle>, game: Res<GameData>, map: Res<MapLevel>,
+pub fn update(time: Res<Time>, player: Res<Player>, reticle: Res<reticle::Reticle>, game: Res<GameData>, map: Res<MapLevel>,
           windows: Query<&Window, With<PrimaryWindow>>, mut focus: ResMut<Focus>, mut commands: Commands,
           mut cams: Query<(Entity, Option<&mut DofPass>, &Projection, &Transform), With<MainCamera>>) {
     let dt = frame_dt(&time);
@@ -296,6 +332,7 @@ fn update(time: Res<Time>, player: Res<Player>, reticle: Res<reticle::Reticle>, 
     let scoped = held.is_none() && player.scope_level > 0 && !player.dead;
     let log = std::env::var("BF_DOF_LOG").is_ok();
     let (near, far) = (DOF_NEAR, map.0.as_ref().and_then(|l| game.0.follow_cameras.get(&l.follow_camera)).copied().unwrap_or(DOF_FAR).max(DOF_NEAR + 1e-3));
+    (focus.near, focus.far) = (near, far);
     // the default branch clears the scope's "focus taken" flag (+0x1f4 bit 0) whenever it isn't
     // scoped and alive (0x7154b-0x715b2)
     if !scoped {
@@ -626,7 +663,7 @@ mod tests {
         assert_eq!(held_share("garbage", 1.0), None);
     }
 
-    /// The focus takes its first value at once, then follows at FOCUS_RATE (cam+0x1f4 bit 0 and
+    /// The focus takes its first value at once, then follows at DOF_FOCUS_RATE (cam+0x1f4 bit 0 and
     /// 0x40de20).
     #[test]
     fn the_focus_is_taken_at_once_and_then_followed() {
