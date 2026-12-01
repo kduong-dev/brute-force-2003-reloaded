@@ -8176,8 +8176,8 @@ fn capture_step() -> f32 {
 }
 
 /// Set by the match (play_match.rs, #432) when its limit ends it under a capture: `capture` takes the
-/// frame it is at as its last (as if BF_CAPTURE_FRAMES were reached) and quits after its idle
-/// frames, since the front end the match would go back to saves nothing without BF_MENU_PRESS.
+/// frame it is at as the first it leaves out (as if BF_CAPTURE_FRAMES were reached) and quits after
+/// its idle frames, since the front end the match would go back to saves nothing without BF_MENU_PRESS.
 pub(crate) static CAPTURE_END: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// The frames `capture` has gone through since it started saving (its first saved frame is 0), for
@@ -9202,7 +9202,7 @@ fn capture(mut commands: Commands, player: Res<Player>, mut frame: Local<usize>,
         return;
     }
     let mut frames: usize = std::env::var("BF_CAPTURE_FRAMES").ok().and_then(|s| s.parse().ok()).unwrap_or(200);
-    // a match that ended (play_match.rs, #432) is the capture's last frame: it saves no more and
+    // a match that ended (play_match.rs, #432) is the first frame the capture leaves out: it saves no more and
     // quits after the same idle frames as at BF_CAPTURE_FRAMES, so every requested frame is written
     if CAPTURE_END.load(std::sync::atomic::Ordering::Relaxed) {
         frames = frames.min(*ended.get_or_insert(*frame));

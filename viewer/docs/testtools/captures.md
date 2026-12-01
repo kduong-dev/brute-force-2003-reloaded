@@ -83,14 +83,15 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
      fading texts by a fraction of a pixel and the edges of their quads by 1-2 levels). The LOADING
      cover's time-out is the machine's own time (`play_warmup.rs` `Cover::started`). **The match's
      clock** (`play_match.rs`) therefore runs on the capture's steps: `BF_MATCH="0.1,-"` (a 6 s time
-     limit) ends the match after 91 captured frames (the last is `frame_090`: "match over: 0 kills
+     limit) ends the match after 91 captured frames (with `BF_MENU_PRESS`; the last is `frame_090`: "match over: 0 kills
      in 6.1 s"), where it ended at about frame 265 when it counted the machine's seconds (the
      frames came faster than 15 a second), and the clock stops while a menu holds the frame
      (`frame_dt` is 0 then). Live play keeps the app's frame time, which goes on while a menu's
      cover holds the game's clock. A match that ends under a capture (without `BF_MENU_PRESS`)
      does not go back to the front end, where nothing is captured: the frame it ends at is the
-     capture's last (the log line ends "the capture ends here"; `CAPTURE_END` in play.rs makes
-     `capture` stop saving and quit after its usual idle frames), so `BF_MATCH="0.1,-"` with
+     first the capture leaves out (the log line ends "the capture ends here"; it stands in for
+     `BF_CAPTURE_FRAMES`: `CAPTURE_END` in play.rs makes `capture` save no more and quit after its
+     usual idle frames), so the `frame_090` the menu path saves isn't there: `BF_MATCH="0.1,-"` with
      `BF_CAPTURE_FRAMES=200` leaves exactly 90 frames (`frame_000`-`frame_089`, the same in two
      runs), every one written, and no process is left open (#432). Other ways back to the front
      end under a capture (`BF_TEST_BACK`, the end screen's QUIT via `BF_END_PRESS`, the last

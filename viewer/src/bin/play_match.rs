@@ -22,8 +22,8 @@
 //!  - **At a limit** the match ends as Backspace does (`back_to_menu`, play.rs): the front end, on
 //!    that map's SELECT MISSION (`menu::Return`), after one line in the log. Under `BF_CAPTURE`
 //!    (without `BF_MENU_PRESS`, which captures the front end) it quits instead: the frame the match
-//!    ends at is the capture's last (`CAPTURE_END`, play.rs: `capture` stops saving and quits after
-//!    its idle frames, as at `BF_CAPTURE_FRAMES`), since the front end would save nothing and the
+//!    ends at is the first the capture leaves out (`CAPTURE_END`, play.rs: it stands in for
+//!    `BF_CAPTURE_FRAMES`, so `capture` stops saving and quits after its idle frames), since the front end would save nothing and the
 //!    process would stay open (#432).
 //!  - **A round** (squad deathmatch): when one squad's characters are all dead, the next round
 //!    starts at once: both squads come back at the map's start points, a fresh character each, the
