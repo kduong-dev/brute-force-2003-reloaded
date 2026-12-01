@@ -473,11 +473,14 @@ impl UserEvent {
 /// the player FUN_00234190 makes; the blink's use of the same block settled which is which,
 /// faces.md):
 ///  * `ease`, the data's first real (`rate1`, block +0x10): the transition from the pose the node
-///    had to the clip's, in seconds (0x2536f0; 1.0 in all 33 uses of the game's scripts);
-///  * `rate`, the second (`rate2`, block +8, the player's +0x28): the clip's play rate (1.0, but
-///    0.5 on m01_a's feral, 0.38 and 0.17 in m01_b_vengar's two);
+///    had to the clip's, in seconds (0x2536f0; 1.0 in all 20 uses of the game's scripts);
+///  * `rate`, the second (`rate2`, block +8, the player's +0x28): the clip's play rate, the time
+///    advancing by dt x it (the player's step, FUN_00233f80; 1.0, but 0.5 on m01_a's feral, 0.38
+///    and 0.17 in m01_b_vengar's two);
 ///  * `mode`, the int before `ms` (FUN_00172400's switch: 0 and 3 pick the mode 0xf9d40e62, 1 and
-///    4 0xef2532de, 2 and 5 0x0ea20ad9; 3-5 set a flag bit): 0 and 1 in the data;
+///    4 0xef2532de, 2 and 5 0x0ea20ad9; 3-5 set a flag bit): 0 and 1 in the data. At the clip's
+///    end (FUN_00233d40) 0xf9d40e62 holds the length and ends, 0xef2532de loops, 0x0ea20ad9 ping-
+///    pongs; the flag bit plays the clip from its end backwards;
 ///  * `ms`, the record's duration, never an end (every USER_EVENT runs to its script's stop);
 ///  * `weight`, `f9` (block +0x18, the player's +0x2c): the clip's weight over the transition,
 ///    1.0 in the data; `blend` (block +0x14) and `int7` (a byte that calls FUN_000120d0) and

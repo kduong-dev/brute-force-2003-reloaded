@@ -11,14 +11,16 @@
 //!    model (FUN_001171d0 -> FUN_0023d240 -> FUN_00234190) with FUN_000ce0e0's block: the clip's own
 //!    time runs from 0 at its play rate (the data's second real, 1.0 but for the three slow ones),
 //!    the model's nodes take it over the pose they had over the transition time (the first real,
-//!    1.0 s in every use), smoothstep-eased (the flag bit 2 FUN_000ce0e0 sets). The int before `ms`
-//!    picks the mode (0 once, 1 a loop: the three mode hashes' names aren't known, the data uses
-//!    0 and 1); `ms` is never an end. Nothing in the script ends the clip (the end callback 0x1724f0
-//!    does nothing for 104), so it plays its own length. The demo plays it as a layer of the
-//!    character's own crossfade stack (`clip_step`, play.rs `step_player`), in place (the body isn't
-//!    moved by its root), and drops it when the character's motion changes (a walk, a jump, a
-//!    crouch: the motion system's next request replaces what the nodes play, the demo's reading),
-//!    or when the clip ends, to the gait's clip again.
+//!    1.0 s in every use), smoothstep-eased (the flag bit 2 FUN_000ce0e0 sets). The player's step
+//!    FUN_00233f80 advances the clip's time by dt x the play rate; the int before `ms` picks the
+//!    mode FUN_00233d40 acts on at the clip's end (0 plays once and ends, 1 loops, 2 ping-pongs, 3-5
+//!    play backwards: the data uses 0 and 1; the hashes' names aren't known); `ms` is never an end.
+//!    Nothing in the script ends the clip (the end callback 0x1724f0 does nothing for 104), so it
+//!    plays its own length. The demo plays it as a layer of the character's own crossfade stack
+//!    (`clip_step`, play.rs `step_player`), in place (the body isn't moved by its root), and drops
+//!    it when the character's motion changes (a walk, a jump, a crouch: the motion system's next
+//!    request replaces what the nodes play, the demo's reading; one that lands on a character
+//!    already moving never starts), or when the clip ends, to the gait's clip again.
 //!  - **113, a look** (0x171e2d, FUN_001200d0): the character's look target (char+0x64c) is the
 //!    event's second entity, with a point offset (+0x654..: the target's head point less its
 //!    position for a character, zero for any other object). Each update FUN_0011fd90 turns it into
@@ -32,14 +34,19 @@
 //!  - **115, an aim** (0x171eeb, FUN_001201b0): the same into the aim target (char+0x684..), which
 //!    feeds the guns' aim point (FUN_0011f840): the held character's gun is aimed at it.
 //!  - **111, fire** (0x17230c): with its first value set, both guns' fire request (weapon+0x224 bit
-//!    2, the bit CT_FIRE_WEAPON sets) is set, and the weapon update fires on it, until the brain's
-//!    next command clears it (the weapon update clears it while the cutscene bit is set, 0x22f003).
-//!    Here: the character fires at its aim point until the script stops. Unfilmed (m05_a only).
+//!    2, the bit CT_FIRE_WEAPON sets) is set. The request lives one weapon update (FUN_0022f770
+//!    clears it after the fire loop), so holding fire takes it set again every tick: 0x172494, a
+//!    method of the controller's second interface that sets both guns' flag for a record of code
+//!    111, is that (no caller found: that it is called each tick is inferred), and the fire stops
+//!    when the event does. (The weapon update clears the request while the cutscene bit is set,
+//!    0x22f003.) Here: the character fires at its aim point until the script stops. Unfilmed (m05_a
+//!    only).
 //!
 //! The end of a script (FUN_00174bd0 -> the engine's stop -> each event's end callback 0x1724f0, in
-//! the file's order, play_script.rs `end_pass`): 105 ends the scripted walk where the character
-//! stands (`Walk::clear`), 113 and 115 release their target, 100, 104, 119 and the rest do nothing
-//! (a 111's held trigger is let go here at once: the demo's AI takes the gun).
+//! the event list's order: time order, the file's among equal times, as `Script::parse` sorts them
+//! and all 179 files are written; play_script.rs `end_pass`): 105 ends the scripted walk where the
+//! character stands (`Walk::clear`), 113 and 115 release their target, 100, 104, 119 and the rest
+//! do nothing (a 111's held trigger is let go here at once: the demo's AI takes the gun).
 //!
 //! Test hooks: BF_SCRIPT_LOG=1 prints each clip (started, missing from the model, over or dropped),
 //! look and aim (what it looks at, released), 111 and the end pass; BF_BODY_LOG=1 prints, each half
@@ -191,8 +198,9 @@ pub fn plugin(app: &mut App) {
 /// The clip a script's 104 asked for, as the layer stack's next request (play.rs `step_player`
 /// takes it in place of an enemy's own motion): None when there is none, when the model has no
 /// clip by that name (logged once, dropped), when the character's motion has changed (it walks,
-/// jumps, crouches: dropped), or when it ends (a clip that isn't a loop runs its own length, `ms`
-/// being no end). `dt` is the frame's.
+/// jumps, crouches: dropped; a clip that lands on a character already doing so never starts), or
+/// when it ends (a clip that isn't a loop runs its own length, `ms` being no end). `dt` is the
+/// frame's.
 pub fn clip_step(p: &mut Player, l: &Loaded, game: &Game, dt: f32) -> Option<Scripted> {
     let name = unit_name(p);
     let log = std::env::var("BF_SCRIPT_LOG").is_ok();
@@ -207,14 +215,19 @@ pub fn clip_step(p: &mut Player, l: &Loaded, game: &Game, dt: f32) -> Option<Scr
         p.body.clip = None;
         return None;
     };
-    if moves && c.started {
+    // (a 104 that lands on a character already on the move is dropped before it starts a layer, not
+    // after one frame of it: its next motion request would have replaced it at once)
+    if moves {
         if log {
-            println!("t {now:.2}: {name}: the clip {} ends: its motion changed", c.play.name);
+            println!("t {now:.2}: {name}: the clip {} {}: its motion changed", c.play.name, if c.started { "ends" } else { "is not played" });
         }
         p.body.clip = None;
         return None;
     }
     let length = l.model.anims[index].duration;
+    // (FUN_00233d40, the player's end: the mode 0xef2532de, the data's 1 (and 4), loops; 0xf9d40e62, 0
+    // (and 3), plays once and ends; 0x0ea20ad9, 2 (and 5), ping-pongs, and 3-5 play from the end
+    // backwards (FUN_00233f80): the data has 0 and 1, the rest play as once)
     let looping = c.play.mode % 3 == 1;
     if c.started {
         c.time += dt * c.play.rate;

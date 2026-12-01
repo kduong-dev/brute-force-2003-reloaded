@@ -50,8 +50,10 @@
 //! `duration` (the event class at 0x392520: 0x275290 each frame): see `PathCurve`.
 //!
 //! The end of a script (#391, `end_pass`): the engine's stop calls each running USER_EVENT's end
-//! callback (0x1724f0) in the file's order, before the held characters are released: a 105's walk is
-//! cut where the character stands, a 113 and a 115 release their targets, nothing is run again.
+//! callback (0x1724f0) in the event list's order (time order, the file's among equal times:
+//! `gscr::Script::parse` sorts the events, and all 179 files are written that way), before the held
+//! characters are released: a 105's walk is cut where the character stands, a 113 and a 115
+//! release their targets, nothing is run again.
 //!
 //! The letterbox (the view's +0x78..+0x80, FUN_00073460 / FUN_000734b0, its step 0x733ee): the
 //! letterbox-trigger's OPERATE brings the bars in over its show-duration, its STOP takes them out
@@ -715,7 +717,9 @@ fn update(cs: &mut Cutscenes, k: usize, tr: &mut Triggers, player: &mut Player, 
 
 /// The end-of-script pass (#391): the engine's stop (FUN_00174bd0 -> its vtable +0x5c) calls the end
 /// callback of every running USER_EVENT (0x1724f0, slot 4 of the COMPOUND controller's
-/// IUserEventControl), in the file's order, before the held characters are released. Every
+/// IUserEventControl), in the event list's order, before the held characters are released: time
+/// order, the file's among equal times (`Script::parse` sorts the events by time, stably, and the
+/// game's 179 files are written in time order, so the list is the file's own). Every
 /// USER_EVENT runs until the stop (the parser sets USE_SCRIPT_DURATION on a record with no
 /// `duration`, which none has), so it is the burst the tap saw at the end of every script, whose
 /// first 100 / 104 / 105 hits looked like "the 100 / 104 / 105 events run again". What the callback
@@ -757,8 +761,8 @@ fn end_pass(cs: &Cutscenes, script: u32, ran: usize, player: &mut Player, squad:
                 }
                 c.body.aim = None;
             }
-            // (111: the game's callback does nothing, the fire request staying until the brain's next
-            // command clears it; here the demo's AI takes the gun at once)
+            // (111: the game's callback does nothing: the request lives one weapon update, so the fire
+            // stops as the per-tick method that sets it again, 0x172494, stops being called)
             _ => {
                 if cs.log && c.body.fire {
                     println!("t {:.2}: {} ends: {first}'s 111 lets go of the triggers", cs.clock, s.name);
@@ -1059,10 +1063,11 @@ fn look_113_115(cs: &Cutscenes, name: u32, ev: &gscr::Event, u: &UserEvent, play
     }
 }
 
-/// 111 on a character (0x17230c): with its first value set, both its guns' fire request is held
-/// (weapon+0x224 bit 2, the bit CT_FIRE_WEAPON sets, 0x122630): it fires at its aim target (a 115's)
-/// until the script stops. (The second value, the event's ms, isn't an end.) One not in the world
-/// gets nothing (`unit`).
+/// 111 on a character (0x17230c): with its first value set, both its guns' fire request is set
+/// (weapon+0x224 bit 2, the bit CT_FIRE_WEAPON sets, 0x122630), and kept so (the request lives one
+/// weapon update, FUN_0022f770, so the game's 0x172494 sets it again each tick, inferred): it fires
+/// at its aim target (a 115's) until the script stops. (The second value, the event's ms, isn't an
+/// end.) One not in the world gets nothing (`unit`).
 fn fire_111(cs: &Cutscenes, name: u32, u: &UserEvent, player: &mut Player, squad: &mut Squad, say: &dyn Fn(&Cutscenes, String)) {
     let on = u.int(0) != 0;
     match unit(player, squad, name) {
@@ -1282,11 +1287,14 @@ pub fn held_step(m: &mut Player, dt: f32) {
     (m.item_use, m.next_surface, m.fire, m.aim, m.throw_held, m.sprint) = (false, false, false, false, false, false);
     m.ai_target = None;
     // a script's 115 aims its gun at the target and its 111 holds the trigger (the aim and fire
-    // requests the script sets on the guns, play_script_body.rs)
+    // requests the script sets on the guns, play_script_body.rs); with the world's cutscene bit
+    // set (a script's 122) the weapon update throws every fire request away (FUN_0022efe0's
+    // first branch: the test at 0x22efe6, the clear at 0x22f003; no script of the data has a 111
+    // and a 122: m05_a's has no 122)
     if let Some(at) = m.body.aim.and_then(|s| s.point) {
         (m.ai_target, m.aim) = (Some(at), true);
     }
-    m.fire = m.body.fire;
+    m.fire = m.body.fire && !in_cutscene();
     while let Some(&goal) = m.script_walk.points.first() {
         let to = Vec2::new(goal.x - m.position.x, goal.z - m.position.z);
         let d = to.length();
@@ -1450,7 +1458,7 @@ mod body_tests {
         p
     }
 
-    /// The end of a script (0x1724f0, in the file's order): a 105 whose walk isn't done is cut where
+    /// The end of a script (0x1724f0, in the event list's order): a 105 whose walk isn't done is cut where
     /// the character stands, with no snap to its last point; a 113 and a 115 let their targets go;
     /// a 111 lets the triggers go; a 104's clip is left to run its own length (nothing ends it).
     #[test]

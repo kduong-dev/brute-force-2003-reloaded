@@ -349,18 +349,23 @@ character a state (`Player::body`, `script_body::Body`); the character's own ste
   fills FUN_000ce0e0's request block from the record and attaches the model's clip of that name
   (FUN_001171d0 -> FUN_0023d240 -> FUN_00234190) as the blink does (faces.md "The blink": the same
   block, whose fields that settled). What each field is, by where the block goes:
-  * `rate1` (the first real, block +0x10; 1.0 in all 33 uses) is the **ease**: the nodes move from the
+  * `rate1` (the first real, block +0x10; 1.0 in all 20 uses) is the **ease**: the nodes move from the
     pose they had to the clip's over this many seconds (the node controller 0x2536f0 makes a
     transition source with it, 0x280330 weights it by w x w x (3 - 2 w): a smoothstep). The earlier
     notes' "rate1" and "which is the rate" are settled: it is not a rate;
   * `rate2` (block +8, the player's +0x28; 1.0 but 0.5 on m01_a's feral and 0.38 and 0.17 in
-    m01_b_vengar's two) is the clip's **play rate** (FUN_000ce0e0 defaults it to 1.0; the blink sets
-    it to 1.0 beside its 0.1 s ease). The feral's half speed is unfilmed;
+    m01_b_vengar's two) is the clip's **play rate**: the player's step FUN_00233f80 advances the
+    clip's time by dt x +0x28 (0x233f96-0x233fab; FUN_000ce0e0 defaults it to 1.0 and the blink
+    sets it to 1.0 beside its 0.1 s ease). The feral's half speed is unfilmed;
   * `int5` (before `ms`) picks the **mode** (FUN_00172400: 0 and 3 the hash 0xf9d40e62, 1 and 4
-    0xef2532de, 2 and 5 0x0ea20ad9, 3-5 set a flag bit; the player's +0x34): the data has 0 and 1. The
-    names aren't known; the demo reads 0 as once and 1 as a loop (the ticket's "the loop-like int";
-    m02b-raise-bridge's `Sc_w1_alert` for 20 s and e13_intro's idles run their `ms` past the
-    clip's length with 1);
+    0xef2532de, 2 and 5 0x0ea20ad9, 3-5 set a flag bit; the player's +0x34), which the player's end
+    handling FUN_00233d40 acts on when the time passes the clip's length: 0xf9d40e62 **plays once**
+    (the time stays at the length, the model is told, the player ends), 0xef2532de **loops** (the clip
+    is attached again at the overshoot, mod its length), 0x0ea20ad9 **ping-pongs** (the same, with the
+    rate's sign flipped each cycle); the flag bit plays the clip backwards, its time measured from the
+    length (FUN_00233f80). The data has 0 and 1 (m02b-raise-bridge's `Sc_w1_alert` for 20 s and
+    e13_intro's idles run their `ms` past the clip's length with 1); the hashes' names aren't in the
+    names list, and 2-5 aren't played (they would be once);
   * `f9` (block +0x18, the player's +0x2c) is the clip's weight over the transition, 1.0 in the data
     (not applied); `blend` (block +0x14), `int7` (a byte that calls FUN_000120d0) and `k` (the
     script player's pause, 0 in the data) aren't read by the attach; `flag` makes the request kind
@@ -413,13 +418,21 @@ character a state (`Player::body`, `script_body::Body`); the character's own ste
 * **111, fire** (`111, 4, 1, 15000`: the first value is read, the second is the ms). With the first
   set (0x17230c; 0x172494, a method of the controller's second interface, does the same for code
   111, no caller found) both guns' fire request (weapon+0x224 bit 2, which CT_FIRE_WEAPON's 0x122630 and
-  the AI's FUN_000409e0 set) is set, and the weapon update (0x22f012) fires on it until something
-  clears it (FUN_0022dc00, 0x22d400's `& 0xf9`; the update clears it while the cutscene bit is set,
-  0x22f003). Nothing in the script clears it: the character fires at its aim point until the script
-  stops, and then the demo's AI takes the gun. m05_a_outcast_fire_at_barrel (the only user, with the
-  five 115s) is unfilmed.
+  the AI's FUN_000409e0 set) is set, and the weapon update (FUN_0022efe0) runs the fire loop
+  (FUN_0022f2a0, which also wants the trigger bit, +0x224 bit 1, that FUN_0011e000 sets while the
+  character may aim) on it. **The request lives one weapon update** (FUN_0022f770 clears it after the
+  loop; the update clears it at once while the cutscene bit is set, 0x22f003), so a fire held for the
+  event's length takes it set again every tick, which 0x172494 does for a running 111 if it is called
+  each tick (inferred: its caller isn't found; a 111 that set it once would fire one round or burst).
+  Nothing ends it but the event's: the character fires at its aim point until the script stops,
+  and then the demo's AI takes the gun. m05_a_outcast_fire_at_barrel (the only user, with the
+  five 115s) is unfilmed. It has no 122, so the cutscene bit is down and the guns fire; a 111 in a
+  script that also set the bit would fire nothing (the weapon update's first branch, 0x22efe6), and
+  the demo's `held_step` drops the request under the bit the same way.
 * **The end of a script** (`end_pass`, FUN_00174bd0 -> the engine's stop -> each event's end
-  callback, 0x1724f0, **in the file's order** and before the held characters are released). The tap
+  callback, 0x1724f0, **in the event list's order**: time order, the file's among equal times, which
+  is the file's own, `Script::parse` sorting the events by time and all 179 files being written in
+  time order; and before the held characters are released). The tap
   called it "the MARKER executor" and saw "the 100 / 104 / 105 events run again": it is not that; it
   is the end of every running USER_EVENT, which is every one of them (no `duration` key: the parser
   sets USE_SCRIPT_DURATION), so a burst at the stop. What it does by code (the byte table 0x1725b4):
@@ -788,8 +801,11 @@ frames were compared side by side.
     long, eased in over 1 s) until his own 105 starts at 17.99 s. The take's Brutus is upright and
     hunched at v 22.4, bent forward with his head down and the gun held low from v 23.3, deepest by
     v 23.9-24.6; the demo's goes the same way, upright at 15.07 s, forward from about 16 s (the
-    smoothstep's middle) and low at 17.1 s, where main's, with no clip, stays upright through all of
-    it. The camera path, the squad round him and the title card are the same; the lighting differs.
+    smoothstep's middle) and low at 17.1 s. Main's, with no clip, leans in those frames too (the
+    camera is close and moving, so the framing does part of it) but less: the branch's head is lower
+    and more forward, a difference of degree, not of kind. Its deepest stoop comes 0.5-0.7 s after
+    the take's (the tester's reading; the 1 s ease-in). The camera path, the squad round him and the
+    title card are the same; the lighting differs.
     As a number (`BF_BODY_LOG`): Brutus's head over his root in the clip is 0.706 m at its first frame,
     0.555 at 1 s, 0.545 at 2 s, 0.524 at 3 s and 0.585 at 5 s, against the standing idle's 0.579: the
     clip starts 13 cm above the idle and goes 2-5 cm under it within a second, the stoop the take
@@ -852,11 +868,13 @@ frames were compared side by side.
   field isn't read, nor what it faces at its last point (a direction point has an orientation: the
   demo's walker faces its last step; m01_a's Tex has the same either way). No tutorial character it
   names is in the world at the time.
-* **#391's guesses** ("Clips, looks and the end of a script"). 104: the mode hash names (0 once, 1 a
-  loop is the reading), the clip's play rate being `rate2` (the feral's 0.5 is unfilmed: shot 1b of
-  the shot list), and what ends it: the demo drops it when the character's motion changes and fades
-  to the gait's clip at its end, neither seen (take01's Brutus and take02's Tex both start a walk
-  within 2.5 and 1 s of theirs). 113: the head's speed (the aim record's damping 0.5 read as a share
+* **#391's guesses** ("Clips, looks and the end of a script"). 104: the feral's half speed is
+  unfilmed (shot 1b of the shot list); the modes 2-5 (ping-pong, backwards) are read from the code
+  (FUN_00233d40, FUN_00233f80) and not played, the data having 0 and 1; what ends a clip: the demo
+  drops it when the character's motion changes (one that lands on a moving character never starts)
+  and fades to the gait's clip at its end, neither seen (take01's Brutus and take02's Tex both
+  start a walk within 2.5 and 1 s of theirs); and the 1 s ease-in puts the deepest stoop of e34's
+  Brutus 0.5-0.7 s after take01's (the tester's reading). 113: the head's speed (the aim record's damping 0.5 read as a share
   per game frame) and range, the facing the behind-the-face test uses (the body's: the game's is the
   AI sensor's frame, char+0x1b4 vtable +0x28), and that the body doesn't turn with it. The 119's
   v2..v5 flags (FUN_001268b0: char+0x7d8 bits 4-6, "puppet" mode: the character update jumps over its
