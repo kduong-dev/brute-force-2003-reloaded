@@ -40,8 +40,15 @@ read, and the route machinery, are [nav.md](../nav/enemies-on-routes.md)'s "The 
 The demo's brain has no INVESTIGATE, GOTO, HIDE, SNIPE or SCOUT draw and no event posts a point,
 so GOAL_IDLE's route to one isn't reached; those goals and ATTACK_VARY's state 2 are #26's.
 
-**Against todo/132-mutants** (e23, the takes of the mutants' fight; the strafes, the grenades and
-the specials are #26's and #374's, the cover #384's): the Uglys (`default`'s line) never came
+**GOAL_ATTACK_MOLOTOV** (114, #374, `play_special_goals.rs`): the Molotov Mutant's personality draws it for EVT_ENEMY_SEEN, and it
+is not the attack goals' approach: the route to the target by GOAL_PURSUE's start (0x2c630, the goal holder's vtable +0x98, refused
+outside the home leash), planned afresh every 3 s, walked at the dash with no stand-off and no fire, and at 5 m the toggle
+([NPC skills](../skills/npc-skills.md)). `goals::fight` hands it over before the attack goals' logic. The goal is busy for good
+once the toggle is sent (step 2), except for a lunge cut short by a knock-down before the burst (the skill off with the bottle
+still in the hand, `special_goals::lunge_cut`): the demo starts the goal again (a guess, [A pose cut short](../skills/npc-skills.md#a-pose-cut-short)).
+
+**Against todo/132-mutants** (e23, the takes of the mutants' fight; the strafes and the grenades
+are #26's, the specials #374's, the cover #384's): the Uglys (`default`'s line) never came
 nearer than 10.6 m, held 17.9-31.5 m in the open and stood off 11.6-13.6 m at their cover points;
 the demo's approach stops at 26.25 m and a mutant within its 30 m stand-off stands where it is, so
 it holds inside the open-ground band and never closes under it (no fallback at 3 m). Since #384 an

@@ -61,6 +61,19 @@
   hook holds in place. With `BF_TEST_HOSTILE=<character>` (grenades.md) it puts a stealthed Hawk
   on the other side, for the crosshair's rule. The menu itself:
   `BF_TEST_COMMAND="2:brutus:0.4;3:toggle"` (squad.md).
+* `BF_TEST_NPC_SKILL=<n|all>,<s>[,<s>...]` (#374): sends CT_TOGGLE_SPECIAL to the n-th test map NPC spawned
+  (`BF_TEST_NPC`'s numbers, 1, 2, ...) or to every NPC and level character at those times (the controlled character's
+  clock), through `skills::send`: the command path an AI goal's toggle takes, without the goal. The NPC's skill answers
+  as the game's does (the gates, the pose, the clip's events, the spawner): `BF_TEST_NPC="0.5,molotov mutant@e23,enemy,dummy,0,3"
+  BF_TEST_NPC_SKILL=1,2.0 BF_SKILL_LOG=1` lunges and bursts 0.70 s later ([NPC skills](npc-skills.md)).
+* `BF_TEST_NPC_KNOCK=<n|all>,<s>[,<s>...]` (#374): throws the n-th test map NPC (or every NPC and level character that lives
+  and isn't down) down at those times, as `BF_TEST_KNOCK` does the player and the Energy bolt does any character: the
+  ragdoll's knock-down, which cuts a toggle's pose short (the skill goes off at the cut, `SkillKind::cut`). `BF_SKILL_LOG=1`
+  prints "thrown down" and the cut's line. With `BF_TEST_NPC_SKILL=1,2.0 BF_TEST_NPC_KNOCK=1,2.4` a pounding Supermutant is
+  thrown down 0.4 s into its clip, before the burst ([NPC skills](npc-skills.md), "A pose cut short"). The times are the player's
+  clock; an NPC's own, which its log lines print, starts at its spawn.
+  **Staging trap**: a Molotov Mutant stands still when the player is at the world's origin, (0, 0), exactly (`avoid::steer`'s
+  NO_TARGET guard): keep the recipes' player off it.
 * `BF_SIGHT_LOG=1` (play.rs): each AI character finding or losing its target, with the distance,
   the target's visibility and the reach (play_brain.rs `Sensor::reach`), and for the squad and
   the test map's NPCs each contact found and forgotten: when an enemy loses a fading Hawk.

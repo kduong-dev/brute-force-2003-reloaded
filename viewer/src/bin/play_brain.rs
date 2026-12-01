@@ -1533,7 +1533,9 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
                 .unwrap_or(0);
             if log {
                 println!("t={:.2} brain {}: its attack goal {goal} (personality h_{:08x}'s EVT_ENEMY_SEEN){}", m.sim_time, b.label, b.personality,
-                         if cover::runs(goal) { ": the cover goals (play_cover.rs)" } else if goals::approaches(goal).is_some() { ": approaches beyond its stand-off" } else { ": stands" });
+                         if cover::runs(goal) { ": the cover goals (play_cover.rs)" }
+                         else if goal == special_goals::GOAL_ATTACK_MOLOTOV && special_goals::has_molotov_skill(m) { ": runs at its target (play_special_goals.rs)" }
+                         else if goals::approaches(goal).is_some() { ": approaches beyond its stand-off" } else { ": stands" });
             }
             m.goals.attack = Some(goal);
         }
@@ -1560,6 +1562,17 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
             testtools::npc_ai(m, target, None, dt);
             m.aim = true;
             aim(m, target, accuracy);
+            m.brain = Some(b);
+            return;
+        }
+        // GOAL_ATTACK_SM_GROUNDSHAKE (#374, play_special_goals.rs): the skill's clip holds it where it stands
+        // and the goal fires nothing, its run returning before any attack check (0x374b0)
+        if let fallback::Out::Special = falling {
+            goals::stand(m);
+            npc.face = m.yaw;
+            m.npc = Some(npc);
+            testtools::npc_ai(m, None, None, dt);
+            m.aim = !skills::holds_still(m);
             m.brain = Some(b);
             return;
         }
@@ -1604,7 +1617,8 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
             npc.face = m.yaw;
             m.npc = Some(npc);
             testtools::npc_ai(m, None, None, dt);
-            m.aim = true;
+            // (not while a skill's motion holds it, #374: see play.rs's NPC walk)
+            m.aim = !skills::holds_still(m);
             m.brain = Some(b);
             return;
         }

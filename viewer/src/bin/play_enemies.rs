@@ -345,6 +345,39 @@ pub fn reacting(u: &Player) -> bool {
     u.enemy.pending.is_some() || u.enemy.motion.is_some_and(|m| matches!(m.mt, MT_DIZZY | MT_KNOCKDOWN))
 }
 
+/// A skill's toggle took `u`'s body for its motion (MT_TOGGLE_SPECIAL, play_skills.rs `start_pose`, and
+/// every frame the motion plays: `step`): a
+/// character the AI plays, a test map NPC or a level's character (`npc` set), stops where it stands. The
+/// MOTION's h_f6a410e6 has FUN_001195c0 skip the stick's move and turn, and the move a goal had it
+/// making is the AI's stick (FUN_0004d970), which the goal that sent the toggle no longer sends
+/// (GOAL_ATTACK_MOLOTOV's run returns before its move once its step is 2, FUN_000370b0): the cloud of
+/// the footage's Molotov Mutant bursts 0.1 m from where it toggled (take02: Tex 4.4 m from it at the
+/// toggle, 4.3 m at the burst), so the dash does not carry it on. The drive, a gait's motion and the
+/// velocity are dropped; a hit reaction is left (it has no transition 45 and the toggle refused). A
+/// character a player or the squad's AI plays (no `npc`) is left alone: its move is the controls',
+/// which `skills::holds_still` skips already.
+pub fn hold(u: &mut Player) {
+    if u.npc.is_none() || !enemy(u) {
+        return;
+    }
+    u.enemy.drive = None;
+    if u.enemy.motion.is_some_and(|m| !reaction(m.mt)) {
+        u.enemy.motion = None;
+    }
+    u.enemy.velocity = Vec3::ZERO;
+    let yaw = u.yaw;
+    if let Some(n) = u.npc.as_mut() {
+        n.face = yaw;
+    }
+}
+
+/// Whether a hit reaction's clip (a stun or a knock-down: `reaction`) is playing now, not merely due
+/// (`reacting`'s `pending`): it replaces the MOTION the character was in, so a skill's whole-body motion
+/// is cut by it as it is by a ragdoll knock-down (play_skills.rs `step`, `SkillKind::cut`, #374).
+pub fn reaction_playing(u: &Player) -> bool {
+    u.enemy.motion.is_some_and(|m| reaction(m.mt))
+}
+
 /// The speed (m/s) motion type `mt` moves at, by FUN_0012c6c0 with the stick (the drive's
 /// request) at full: the type's crouch walk for MT_CROUCH_WALK, walk for the walking types, run
 /// for the running ones, dash for MT_DASH, 0 for the rest.
@@ -385,8 +418,8 @@ pub fn drive(u: &mut Player, mt: i64, goal: Option<Vec2>, ready: bool) {
 /// world): the brain's damage message and event, its personality's draw (answers.md Q1; the brain's
 /// handler 0x3dce0, CBT_DAMAGED at 0x3e528 posting EVT_DAMAGED, handled at 0x3e756):
 ///  1. the hit goes on the damage record (FUN_0003dab0), which keeps the last DAMAGE_WINDOW s;
-///  2. a brain that knows an enemy (the demo: an NPC set to fight with a hostile in sight, or a
-///     level character's brain with a contact, play_brain.rs) posts
+///  2. a brain that knows an enemy (the demo: an NPC set to fight that aims at a hostile or has one
+///     in contact, or a level character's brain with a contact, play_brain.rs) posts
 ///     EVT_DAMAGE_HEAVY when the record's total is over HEAVY_SHARE of the max hit points (the
 ///     record emptied), else EVT_DAMAGE_LIGHT; an entry under FIGHT_PRIORITY never acts;
 ///  3. one that knows none (brain+0x3c4 bit 7; the demo's dummies) posts EVT_DAMAGED_NO_ENEMIES,
@@ -415,8 +448,14 @@ pub fn damaged(u: &mut Player, game: &Game, amount: f32, way: Vec3) {
     let log = std::env::var("BF_ENEMY_LOG").is_ok();
     let personality = u.enemy.personality;
     // (a level character's brain knows an enemy when it has a contact, play_brain.rs; the test
-    // map's NPCs when they have a hostile in sight)
-    let knows = u.ai_target.is_some() || brain::knows_enemy(u);
+    // map's NPCs when they have a hostile in sight: it aims at one this frame, or, set to fight, its
+    // sensor holds a contact. The second matters when a goal holds the character's aim and fire off,
+    // as the Supermutant's pound does (`fallback::Out::Special`: `ai_fire` is given no target, so
+    // `ai_target` is None): the game's brain knows its enemies from its contacts, not from whether it
+    // is shooting this frame, so a hit meanwhile, its own pound's, is EVT_DAMAGE_LIGHT whose entry
+    // never acts in a fight, not EVT_DAMAGED_NO_ENEMIES's stun or knock-down. A dummy (not set to
+    // fight) keeps no enemy, #374)
+    let knows = u.ai_target.is_some() || brain::knows_enemy(u) || (u.npc.is_some_and(|n| n.fight) && u.sensor.known() > 0);
     let (event, entry) = if knows {
         let sum: f32 = u.enemy.record.iter().map(|r| r.1).sum();
         let event = if sum > HEAVY_SHARE * u.max_health { EVT_DAMAGE_HEAVY } else { EVT_DAMAGE_LIGHT };
@@ -538,6 +577,12 @@ pub fn step(u: &mut Player, l: &Loaded, game: &Game, dt: f32) -> Option<Scripted
                 break;
             }
         }
+    }
+    // a skill's whole-body motion holds the character where it stands for as long as it plays
+    // (`skills::holds_still`, the MOTION's h_f6a410e6): whatever a goal or a hook drives meanwhile, the
+    // approach's walk among them, is dropped each frame, not only in the toggle's (`hold`, #374)
+    if skills::holds_still(u) {
+        hold(u);
     }
     // the drive: a motion it holds (looping), or plays once
     if u.enemy.motion.is_none() || u.enemy.motion.is_some_and(|m| !reaction(m.mt)) {

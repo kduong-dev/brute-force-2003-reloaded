@@ -63,6 +63,23 @@ take11 M2: the AI's own run, the lunge and the burst).
   traced); no step of that size is in the takes' HP (a blast of 26 at 4.2 m would add 6.2 to Tex's 18.3), so
   the demo doesn't make one.
 
+### The AI's version (#374)
+
+For a character nobody controls (a test map NPC, a level's character) the class is the game's own, not the player's
+design below: the skill is stepped like everyone's, the **lit bottle is in the left hand from the first frame**
+(`SkillKind::made`: the holder is filled as the character is made, 0x13dc10), GOAL_ATTACK_MOLOTOV runs at the target and sends
+CT_TOGGLE_SPECIAL at 5 m (`BF_TEST_NPC_SKILL` sends it without the goal), the toggle is the game's (`Toggle::Motion`: the gates,
+the skill on, the pose), the clip's 04592c53 (`SkillKind::event`: the bottle let go, 500 FLAME to the mutant, the cloud) and
+ead033a3 (the skill off) reach it through the character's event handler, and killed with the skill still off it bursts where it
+falls (`SkillKind::died`, FUN_0013dc90). It holds fire in no case and is never held back from acting (+0x108 and +0x14 are the
+base's). The stamina stays 100 and nothing drains it (the campaign type's h_e78efbb2 is false, `Skill::type_update`). See
+[NPC skills](npc-skills.md) for the goal, the event path and what was checked.
+
+**The clip's events replaced the lunge's clock** (#374): `update` no longer counts the clip's 0.70 and 0.73 s; the burst and the
+off come from the clip's own events, delivered by the skill's step (`deliver`), with the class's numbers for a stand-in clip
+(`stand_in_events`). The player's lunge is unchanged frame for frame (the burst at the 11th frame of 15 fps, the HP and stamina
+lines of the Mutant Horde's run the same).
+
 ### The player's design (demo-own)
 
 The product owner's request, 2026-11-08 (#211's comment): what the game's AI version does at the press the
@@ -109,14 +126,20 @@ player makes in two steps, the second by the enemy.
 * **Killed while holding it** (`SkillKind::off` at the death: play_skills.rs `step` switches a dead
   character's skill off): the cloud at where he falls, as FUN_0013dc90's. Killed in the lunge before the event
   too (the bottle is still in his hand); not after it (it is let go), not with it put away.
-* A **knock-down in the lunge** cuts the clip short (`step` drops the pose) and he is holding the bottle
-  again (it was not let go): the lunge starts over once his motion takes it.
+* A **knock-down in the lunge** (or a hit reaction's clip) cuts the clip short: `step` drops the pose and its events and asks
+  the class (`SkillKind::cut`; the demo's guess, the game's behaviour isn't traced). **The squad's design**, cut before
+  the burst, is holding the bottle again (it was not let go): the lunge starts over once his motion takes it. **A
+  character the AI plays** (#374), cut before the burst, has the skill **switched off with the lit bottle still in its
+  hand** (`off` keeps the holder's bottle for it, so a death still bursts it), and its goal reads that at step 2
+  (`special_goals::lunge_cut`) and **starts again**: the dash on if its target is over 5 m away, the toggle once it is within
+  5 m and up, the second lunge as the first. Cut after the burst either is simply off. [NPC skills](npc-skills.md), "A pose
+  cut short", has the runs.
 * A **hand-over while he holds the bottle puts it away**, as a press of V would (`skills::control_left`, called
   from play_orders.rs `released`: the press is queued on the member control has left, and the next skills' frame
   takes it before the skill's own update): no cloud and no damage, the stamina spent stays spent, and the AI that
   plays him from then on never lunges or bursts on its own, a hostile within 5 m or not. **The product owner's
   call (2026-11-08), the demo's own choice**, not the game's: the game has no player who holds the bottle (its
-  AI use is GOAL_ATTACK_MOLOTOV's, #374, out of scope; the squad's Toggle Ability order refuses the skill as the
+  AI use is GOAL_ATTACK_MOLOTOV's, #374, for the characters nobody controls; the squad's Toggle Ability order refuses the skill as the
   other attack skills' `attack_skill`). A lunge already under way is carried through, as a press of V is refused
   in it (control passes 0.5 s after the pick, `SELECT_TIME`, so the swap lands in the clip's 0.73 s only for a pick made
   from 0.5 s before the lunge starts to 0.23 s after it).
@@ -280,8 +303,9 @@ Molotov Mutant (55 HP):
     "refused: the lunge is under way" and the burst comes at 2.27 s. (Sheet I.)
 * Unit tests (`cargo test`: 113 + 394): the factory and the three dispatch points, the toggle's gates (8.99 refused, 9.0 passes, the
   crouch's transitions, a dodge, a jump, a slide, a grenade in the hand and a reload refuse), a press lighting and putting
-  it away and the stamina's 0 doing the same with no cloud, the lunge's start and burst (the burst at the 21st frame of 30 Hz,
-  once; the end the frame after), the motion that takes the lunge, the death's cloud only with the bottle in his hand,
+  it away and the stamina's 0 doing the same with no cloud, the lunge's start and burst (since #374 the burst is the clip's
+  04592c53 event handed to the class, once, and the end the generic event's, tested with the clip's clock in play_skills.rs; it was
+  the class's own clock, the 21st frame of 30 Hz), the motion that takes the lunge, the death's cloud only with the bottle in his hand,
   the campaign type's stamina update set on the character's copy of its data (and another skill's left as its type has
   it), and the hand-over's press taking the put-away with a hostile in reach; the block read in `bf/character.rs`.
 
@@ -290,10 +314,11 @@ Molotov Mutant (55 HP):
 * **The game's bottle that falls loose** (holder +0x38) isn't made, and with it the grenade rules' burst on its first
   contact (13 - 26 FLAME in 7 m and the same cloud again): not traced for this bottle, and the takes' damage is one
   cloud's (above). A follow-up if footage shows a second burst.
-* **The AI's own use** (GOAL_ATTACK_MOLOTOV on sight: the dash at the target, the shout f937e583 between 20 and 5 m, the
-  toggle, the throw before it, EVT_TGT_IN_GROUP) is #374's and #26's: nothing in the demo has the enemy mutants run at
-  anyone, so a test map NPC Molotov Mutant never lights its bottle (its skill is made and never stepped). The squad's
-  Toggle Ability order refuses the skill (an attack skill).
+* **The AI's own use** is built since #374 ([NPC skills](npc-skills.md)): GOAL_ATTACK_MOLOTOV runs the dash at the target
+  and sends the toggle at 5 m for a test map NPC or a level's Molotov Mutant, whose bottle is in its hand from the start.
+  What is left of it: the shout f937e583 between 20 and 5 m (not said: the one run that logged the chatter gate had it refuse
+  every call), the throw before it (EVT_TGT_IN_GROUP's THROW_GRENADE with the Molotov kit, #78) and the loose bottle's second
+  burst. The squad's Toggle Ability order refuses the skill (an attack skill).
 * **The HUD name** is the demo's pick ("Self-Destruct").
 * **The idle pose** holds the bottle neck-forward-down (above), which the flame no longer follows (it rises); the bottle
   itself is a guess for the armed idle. The smoke is a world-space trail by the ALE runtime's reading of its emitter

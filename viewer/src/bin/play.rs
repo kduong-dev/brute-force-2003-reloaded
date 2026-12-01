@@ -1533,6 +1533,8 @@ mod hud_fade;
 mod fallback;
 #[path = "play_throw.rs"]
 mod throw;
+#[path = "play_special_goals.rs"]
+mod special_goals;
 #[path = "play_demo_music.rs"]
 mod demo_music;
 #[path = "play_determinism.rs"]
@@ -5666,7 +5668,9 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             match goals::npc_fight(m, &game.0, &leads, nav.graph.as_mut(), dt) {
                 goals::NpcMove::Walks => {
                     testtools::npc_ai(m, None, None, dt);
-                    m.aim = true;
+                    // (not while a skill's motion holds it: a body that follows the gun's aim turns with the
+                    // pose's arms, the GOAL_ATTACK_MOLOTOV lunge's and the pound's, #374)
+                    m.aim = !skills::holds_still(m);
                 }
                 // (ATTACK_FALLBACK, #383: it fires at what it sees as it backs away)
                 goals::NpcMove::Falls => {

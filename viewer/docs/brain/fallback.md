@@ -38,8 +38,14 @@ starts it.
   cover goal runs as the character's attack goal from there (`Goals::attack`, over when it is
   done or failed, whereupon the attack goal is drawn again); with no point to be had, or for a test
   map NPC, it is struck out too and the attack goes on. The Molotov Mutant's entry has
-  priority -1 (NOOP); the Supermutant's and the Shadoon's draw their own goals first (116 the
-  pound, 117), which the demo doesn't have (#212): they stand as before. An event that comes while a
+  priority -1 (NOOP); the Supermutant's draws its pound first (GOAL_ATTACK_SM_GROUNDSHAKE 116: since #374 the demo has it,
+  `special_goals::pound_start`: its start sends the toggle and refuses while the skill is on, and a refusal is struck out so
+  the draw comes to the fallback; its run is busy while the skill is on, `Out::Special`: [NPC skills](../skills/npc-skills.md)).
+  **When the pound's goal pops** (the clip's end) the queued event is drawn again at once and the pound is refused on that pass (its
+  toggle needs a MOTION with a transition 45, which the clip's own hasn't), so the draw comes to ATTACK_FALLBACK: on a level it walks the
+  Supermutant away 7 m when the link walk finds a way (take03 at 9.64 and 13.58 s, take14 at 7.87 s), else the event is dropped and the
+  next pound waits for the next post, 3.0 s after the last while a target stays within 3 m (`fallback::run`; the floor of the test map has
+  no links and drops it). The Shadoon's entry draws 117 (the Shadoon's skill class isn't in the demo: it stands as before). An event that comes while a
   hit reaction plays waits for its end (STUN and KNOCKDOWN aren't interrupted), and a reaction
   that starts during the walk ends it.
 * **The start** (0x31610, FUN_00029a00): the direction **me - the target** (the two position

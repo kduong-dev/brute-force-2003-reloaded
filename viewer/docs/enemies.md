@@ -100,7 +100,13 @@ The game's rule, as the analyst read the brain (`answers.md` Q1, Q2):
   EVT_DAMAGED_NO_ENEMIES instead, whose entry posts EVT_USER2, "Involuntary response":
   KNOCKDOWN 1 : STUN 1 at priority 100. So a dummy reacts to every non-lethal hit, within the
   cooldowns. An NPC set to fight, with a hostile in sight, takes the heavy and light path, as the
-  takes' alerted Shrikes.
+  takes' alerted Shrikes. **"Knows an enemy" for a test-map NPC** (`damaged`'s `knows`, no level brain
+  to carry the game's brain+0x3c4 bit 7): it aims at a hostile this frame (`ai_target`), **or, since #374,
+  it is set to fight and its sensor holds a contact** (`Sensor::known`). The second is for a goal that
+  holds the aim and fire off while the character still has its enemy in contact: the Supermutant's
+  pound (`fallback::Out::Special`: `ai_fire` is given no target), whose own 4 HP of POWERBLADE then posts
+  EVT_DAMAGE_LIGHT (the `default` entry never acts in a fight) rather than the dummy's stun or knock-down.
+  A dummy (not set to fight) keeps no enemy, as before.
 * **A character a player controls reacts to none** (#200): passing a player's control to it
   (FUN_0008a720) sets char+0x834 bit 3 (0x129430), and FUN_00129530 then switches its brain off
   (brain+0x14 bit 1 cleared), which the brain's CBT_DAMAGED case tests first (0x3e528). So a test
