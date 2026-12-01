@@ -899,14 +899,29 @@ pub struct Return {
 }
 
 /// A zone to load behind the LOADING screen as the menu opens (the mission flow's, #226: after a
-/// briefing's movies, a restart): the menu opens straight onto LOADING (`open_menu`).
+/// briefing's movies, a restart): the menu opens straight onto LOADING (`open_menu`). `deathmatch`
+/// is the single-character deathmatch (`Mode`), and `rules` the match rules to play it by where
+/// they are kept (a match's restart, #40), else the screen's own (none).
 #[derive(Resource)]
-struct LoadNext(String);
+struct LoadNext {
+    map: String,
+    deathmatch: bool,
+    rules: Option<crate::match_rules::Rules>,
+}
 
 /// Load the zone in archive `map` behind the front end's LOADING screen and play it (from a
 /// briefing, or from a map: its state ends first).
 pub fn load_next(commands: &mut Commands, next: &mut NextState<super::AppState>, map: &str) {
-    commands.insert_resource(LoadNext(map.to_string()));
+    commands.insert_resource(LoadNext { map: map.to_string(), deathmatch: false, rules: None });
+    next.set(super::AppState::Menu);
+}
+
+/// The pause menu's RESTART MISSION in a match (#40; FUN_00084da0 with no campaign steps: take06's
+/// black, LOADING, fade in at the spawn, no movies): the same map again as the same kind of match
+/// (`deathmatch`: one character, else the squads) and by the same `rules`, which the front end's
+/// LOADING would otherwise reset to the default's no limit.
+pub fn restart_match(commands: &mut Commands, next: &mut NextState<super::AppState>, map: &str, deathmatch: bool, rules: crate::match_rules::Rules) {
+    commands.insert_resource(LoadNext { map: map.to_string(), deathmatch, rules: Some(rules) });
     next.set(super::AppState::Menu);
 }
 
@@ -1305,10 +1320,14 @@ fn open_menu(mut commands: Commands, mut images: ResMut<Assets<Image>>, media: R
         menu.screen = Screen::Main;
         menu.main = MAIN.iter().position(|m| m.0 == Say::Game(S_CREDITS)).unwrap_or(0);
     }
-    if let Some(LoadNext(map)) = load.as_deref() {
-        // a zone to load: LOADING at once
+    if let Some(LoadNext { map, deathmatch, rules }) = load.as_deref() {
+        // a zone to load: LOADING at once (a match's restart keeps its rules: `start_loading`
+        // puts the screen's, whose insert this one follows)
         commands.remove_resource::<LoadNext>();
-        start_loading(&mut commands, &mut menu, &mut next, map, false, false);
+        start_loading(&mut commands, &mut menu, &mut next, map, *deathmatch, false);
+        if let Some(rules) = rules {
+            commands.insert_resource(*rules);
+        }
     }
     commands.insert_resource(menu);
 }

@@ -216,8 +216,16 @@ pub(super) fn update(time: Res<Time>, rules: Option<Res<Rules>>, data: Option<Re
     }
     let (Some(mut player), Some(mut squad)) = (player, squad) else { return };
     // (under a capture the simulation's own steps: the wall clock's count the frames the LOADING cover
-    // and the warm-up take, whose number differs from run to run, #240)
-    state.clock += if std::env::var("BF_CAPTURE").is_ok() { frame_dt(&time) } else { time.delta_secs() };
+    // and the warm-up take, whose number differs from run to run, #240. Live, the wall clock, which
+    // stands while a menu holds the game's clock, the pause menu among them (#40: the match's time
+    // limit is a timer of the world the pause stops), but not while the LOADING cover does)
+    state.clock += if std::env::var("BF_CAPTURE").is_ok() {
+        frame_dt(&time)
+    } else if paused_by_other(PAUSE_LOADING) {
+        0.0
+    } else {
+        time.delta_secs()
+    };
     state.kills += state.deaths(&player, Some(&squad));
     // (squad deathmatch's round: a squad with nobody left brings the next one on, the tally kept)
     if rules.squads[0].is_some() && rules.squads[1].is_some() && mode.as_ref().is_none_or(|m| !m.deathmatch) {

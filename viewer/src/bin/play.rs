@@ -14,7 +14,7 @@
 //!   Z           crouch / stand (kneel standing still, crouch walk on the move)
 //!   Right mouse aim: upper body turns to the camera direction, legs keep running;
 //!               backpedal when moving away
-//!   Mouse       look (click to capture, Esc to release)
+//!   Mouse       look (click to capture; Esc opens the pause menu, which frees it)
 //!   Left mouse  fire (hold)
 //!   Q           switch weapon
 //!   R           reload early (the demo's own: the game reloads only by itself, see play_ammo.rs)
@@ -29,6 +29,7 @@
 //!   1-4         Brutus / Flint / Hawk / Tex
 //!   V           the special skill on / off (the game's White button; play_skills.rs)
 //!   I           in a mission, the objectives menu (the game's BACK; play_objectives.rs)
+//!   Esc         the pause menu (the game's START; play_pause_menu.rs)
 //!
 //! Movement is root motion: each frame the character moves by exactly what the playing clip's
 //! root channel moves. Clips are looked up by their real names (animation names are hashes of
@@ -1310,6 +1311,7 @@ fn main() {
         .add_plugins(faces::plugin)
         .add_plugins(chatter::plugin)
         .add_plugins(squad_menu::plugin)
+        .add_plugins(pause_menu::plugin)
         .add_plugins(nav::plugin)
         .add_plugins(routes::plugin)
         .add_plugins(speed::plugin)
@@ -1512,6 +1514,8 @@ mod vision;
 mod chatter;
 #[path = "play_squad_menu.rs"]
 mod squad_menu;
+#[path = "play_pause_menu.rs"]
+mod pause_menu;
 #[path = "play_nav.rs"]
 mod nav;
 #[path = "play_routes.rs"]
@@ -5138,6 +5142,8 @@ fn read_input(
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
     mut player: ResMut<Player>,
     tools: Res<testtools::Tools>,
+    aim_setting: Res<pause_menu::AimInvert>,
+    mut test_look: ResMut<pause_menu::TestLook>,
 ) {
     // under a menu (the game's clock stopped, `paused`; the menu takes the frame's presses,
     // play_objectives.rs) or the item list (its pause: the controller's movement, look and item
@@ -5202,7 +5208,9 @@ fn read_input(
     if keys.pressed(KeyCode::KeyD) { mv.x += 1.0; }
     if keys.pressed(KeyCode::KeyA) { mv.x -= 1.0; }
     // (finer in the scope: the turn is divided by the zoom)
-    let look = if captured { motion.delta * 0.004 / player.zoom.max(1.0) } else { Vec2::ZERO };
+    // (BF_TEST_PAUSE's `look`: mouse movement down, as the mouse's own)
+    let test_px = std::mem::take(&mut test_look.0);
+    let look = if captured { motion.delta * 0.004 / player.zoom.max(1.0) } else { Vec2::ZERO } + Vec2::new(0.0, test_px * 0.004 / player.zoom.max(1.0));
     let sprint = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
     let walk = keys.pressed(KeyCode::ControlLeft);
     // right mouse: with a gun whose scope has levels it's the scope button (`press_scope`: in,
@@ -5259,13 +5267,20 @@ fn read_input(
     // the mouse turns the aim, which the follow camera's view is (the game's right stick; no
     // zoom wheel: the boom is each character's own, play_camera.rs), the pitch held to +-60 degrees
     // (FUN_0011e7c0)
+    // (AIMING: INVERTED turns the vertical look the other way, the pause menu's choice, #40)
     player.cam_yaw -= look.x;
-    player.cam_pitch = (player.cam_pitch - look.y).clamp(-camera::PITCH_LIMIT, camera::PITCH_LIMIT);
+    player.cam_pitch = pause_menu::pitched(player.cam_pitch, look.y, *aim_setting).clamp(-camera::PITCH_LIMIT, camera::PITCH_LIMIT);
+    if test_px != 0.0 && std::env::var("BF_PAUSE_LOG").is_ok() {
+        println!("t {:.2}: look {test_px} px down: pitch {:.3}, AIMING {}", player.sim_time, player.cam_pitch, if aim_setting.0 { "INVERTED" } else { "STANDARD" });
+    }
 }
 
 /// The mouse's capture, the demo's own (the game has no mouse): a left or right click captures it
 /// (never under BF_BACKGROUND, play_background.rs, whose mouse events are dropped too), Escape
-/// frees it, and a lost window focus does until it is back (play_focus.rs). The right button
+/// frees it (in play that Escape opens the pause menu, which frees the mouse itself and captures
+/// it again as it closes, play_pause_menu.rs, #40; here it is the press that opens it, read in the
+/// frame before the game's clock is held, and the free mouse of a cutscene, where no menu
+/// opens, and of a test session), and a lost window focus does until it is back (play_focus.rs). The right button
 /// takes it back too, so aiming after Escape or an alt-tab needs no click first (the product
 /// owner's report, 2026-11-01). The menus that use the buttons for themselves (the Squad Command
 /// menu and its Move To cursor) have taken their presses before this reads them
@@ -8225,6 +8240,11 @@ const PAUSE_LOADING: u32 = 16;
 /// `BF_CAPTURE_FREEZE`'s hold on the clock (`capture`): the simulation stands still from a
 /// captured frame on, to see whether the drawing of one state repeats (play_determinism.rs).
 const PAUSE_FREEZE: u32 = 32;
+/// The pause menu's hold on the clock (play_pause_menu.rs, #40): START's menu h_fdcd29b4 is modal,
+/// and a modal menu pauses the game with one player (0x100a90). Taken a frame after START is read
+/// (the session takes the app's queued pause at its next pre-update, 0x7a230), and, unlike the
+/// other menus', with every sound paused too (`FUN_0007a360` with its argument set).
+const PAUSE_MENU: u32 = 64;
 
 /// Stops (`on`) or lets go of the game's clock for one of its holders (a PAUSE_ bit; see PAUSED).
 fn set_paused(by: u32, on: bool) {

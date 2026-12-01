@@ -732,7 +732,7 @@ mod tests {
 
     /// An item of a CAMPAIGN TYPE-like menu.
     fn item(name: u32, style: u32, kind: ItemKind, anims: &[u32]) -> MenuItem {
-        MenuItem { kind, name, style, at: Vec2::new(name as f32, 1.0), size: Vec2::new(200.0, 20.0), anims: anims.to_vec() }
+        MenuItem { kind, name, style, at: Vec2::new(name as f32, 1.0), size: Vec2::new(200.0, 20.0), anims: anims.to_vec(), entries: vec![] }
     }
 
     /// CAMPAIGN TYPE's shape (game-options h_f9728897): five buttons with a buddy each, the

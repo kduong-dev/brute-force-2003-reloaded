@@ -1,0 +1,221 @@
+*Part of [play/](README.md).*
+
+### The in-game pause menu (#40)
+
+`src/bin/play_pause_menu.rs`, from default.xbe and game-options' menu h_fdcd29b4 (OPTIONS), against
+six takes of the original (`todo/40-pause-menu/`: take01-take06; take07 and take08 for QUIT) and the
+analyst's leads (`leads.md`; the functions are in [code-map/](../code-map/README.md), "Front end,
+movies and text", "Sound", "Levels and triggers"). Esc (the game's START) opens it in a match; the
+game stands still behind it, with its sound, and RESUME GAME, RESTART MISSION, RESTART CHAPTER,
+AIMING and QUIT do what the game's do.
+
+| Key | Closed | Open |
+|---|---|---|
+| Esc, the pad's START | opens it (not in a cutscene; not over another menu; not in the editor's edit mode or a test session) | Esc closes it (B); START is A |
+| Up / Down, W / S, the d-pad | | the next / previous row, wrapping |
+| Left / Right, A / D, the d-pad | | AIMING: flips STANDARD / INVERTED |
+| Enter, Space, the pad's A or START | | the row's action (RESUME GAME and AIMING close it, the others open their box) |
+| Esc, Backspace, the pad's B or BACK | | closes it, dropping a flipped AIMING; in a box, back to the menu |
+
+While it's open the frame's keys, clicks and pad presses are the menu's alone (they are taken from
+the game: Tab doesn't step the item box, a click doesn't fire, Backspace doesn't leave the map, I
+opens no objectives menu), the mouse is free, and the close takes it again (never under
+`BF_BACKGROUND`). The mouse release the Esc key used to be moved into it. X, Y and the right stick do
+nothing; the left stick isn't read as an axis (the d-pad is), and a held d-pad doesn't repeat.
+
+#### What the game does, and the demo with it
+
+* **Opening** (the player manager's world-update step, FUN_0008c8c0): START (`VB_PAUSE`) opens the
+  menu for the player who pressed it, in every mode, unless the cutscene bit (world+0xc50 bit 4:
+  `script::in_cutscene`) is set; the objectives menu, a tutorial panel, the item list and the
+  Squad Command menu have the game paused already, so START opens nothing over them. The panel is
+  drawn in **one frame**, no slide and no sound, with RESUME GAME selected every time. The frame
+  START is read in still runs its world update, and the next is the first paused one (the menu's
+  open queues the app's pause and the session takes it at the next frame's pre-update, 0x100a90,
+  FUN_0007a230): `input` opens the menu, `hold` takes the game's clock (`PAUSE_MENU`, play.rs) the
+  frame after. So the tutorial's START gate, which reads the same press, still fires on it (checked:
+  the tutorial's "[START] for game options." hint clears on the press that opens the menu, and the
+  next hint comes 2.8 s of game clock after it, as the chain's recipe in [hints.md](../hints.md)
+  has it).
+* **What stands still**: the whole world update, which `frame_dt` has at 0 while any holder has the
+  clock (characters, AI, effects, timers, doors, a grenade's fuse, the sky and the liquids, the match's
+  clock), and the HUD's update. The picture is the last world frame: **not dimmed, not blurred, the
+  HUD drawn as it stood**; the panel's top and bottom bands (alpha 180) let the world through, its
+  body is opaque. The match's time limit stood still only in a capture before; live it ran in real
+  time through any menu's pause (`play_match.rs` `update`, now `paused_by_other(PAUSE_LOADING)`).
+* **All sound stands still** too (FUN_0007a360 with its argument set, which a modal menu of request
+  flags 0x13 gives it: FUN_001824e0 pauses every playing voice of all four classes, sfx, speech,
+  ambient and music, in place; DirectSound's pause, so a voice goes on from where it stopped): `hold`
+  pauses every voice (`AudioSink`) that is playing when the clock is taken and resumes those, and
+  only those, when it is given back, so the menu's own sounds, which start after the pause, play over
+  the silence. No fade, no ducking. The objectives menu, the panels, the item list and the Squad
+  Command menu pause sfx and speech only in the game (the music plays on under BACK): the demo
+  pauses no sound under them, the same shared machinery in a smaller form; not done (#40 leads 11).
+* **The game's pause rule** (0x100a90) is that a modal menu pauses with one player and no System
+  Link, and runs over a game that goes on with two players (take06). The demo has neither: it
+  always pauses, squad deathmatch too (the original starts none with one player: "One of the
+  squads is empty."; the product owner's recommendation, todo/40 spec 9: the campaign's behaviour).
+
+#### The items
+
+The data's rows (game-options, 272 x 204 at (184, 138) on the 640 x 480 screen: the safe area's
+centre, FUN_000f7420 and 0x1012e0), 25 units apart:
+
+| Row | At y | Does |
+|---|---|---|
+| RESUME GAME | 35 | closes the menu (and applies AIMING) |
+| RESTART MISSION | 60 | the box "Are you sure you want to restart the mission and lose your progress?" in a campaign (h_fea94d0f), "... the mission?" (h_0c0ef012) in a match; accepted: a campaign's mission again from its first zone's briefing (`Go::ReplayMission`, "Saving..." and "Saving Campaign..." a second each on the status line, take02), a match's map again as the same match with the same rules (play_menu.rs `restart_match`: black, LOADING, a 1 s fade in at the spawn, take06) |
+| RESTART CHAPTER | 85 | only when the zone isn't its `<level>`'s first (see below); "Are you sure you want to restart this chapter and lose your progress?" (h_14bb3852); `Go::ReplayChapter` (take05) |
+| AIMING: STANDARD / INVERTED | 110 | the spinner, see below |
+| QUIT | 135 | "Are you sure you want to quit and lose your progess in this chapter?" (sic, h_1e86e447) in a campaign, "Are you sure you want to quit?" (h_fa796b36) in a match; accepted: the front end's main menu on CAMPAIGN (`Go::Quit`) |
+
+* **RESTART CHAPTER is hidden when the current zone is the first zone of the campaign `<level>` that
+  holds it** (FUN_000f7420: the session's first-zone name against the current level's, case-blind),
+  and AIMING and QUIT then move up a row each (the panel is always 204 tall, the legends don't move).
+  The game has no mode test: every deathmatch and squad deathmatch map is a one-zone level, so it is
+  hidden there too, and in the tutorial, e34 and every other one-zone mission and in m09_a. It shows in
+  m09_x, m09_b, m09_c and the like (`first_zone`, checked on `BF_MAP=m09_b`: five rows, the box, B back).
+  A map in no level shows it (the first-zone name is null in the game's test).
+* **AIMING** is a spinner (the choices STANDARD and INVERTED, which wrap): LEFT or RIGHT flips the
+  shown one at once, with the spinner's sound, and **nothing is applied until the menu closes by
+  anything but B**: A, a second START, RESUME GAME or an accepted box keep it, B and BACK drop it
+  (FUN_000f7960). Kept, it is the player's `aim-invert-enabled` (`AimInvert`), "Updating player
+  profile..." (h_1c077b30) shows on the status line for 1 s (take01 53.567-54.567 s) and the vertical
+  look turns the other way (`pitched`: the same mouse push pitches the view up, take01 44.0 and 55.5
+  s); the turn isn't touched. Reopening shows the kept choice. The demo has no profiles (#27): the
+  choice lives for the run and isn't written anywhere.
+* **QUIT in a match.** The game ends the match and shows its results scoreboard first (take07:
+  "TIE GAME", the teams' scores, a table of each player's kills, deaths and accuracy, and the buttons
+  Replay, Change Map/Rules, Change Characters and Quit; the picture fades to black over 0.25 s from
+  0.25 s after the A and the scoreboard comes 0.25 s after that), whose Quit asks the question again
+  and then cuts to the main menu on CAMPAIGN (take07 31.0 s: black 0.25 s, then the menu). The demo has no scoreboard (#217's), so QUIT skips it and goes where the scoreboard's
+  Quit does, **the main menu on CAMPAIGN, as a campaign's QUIT does** (take08), with the campaign's
+  cut and fade. The lead's instruction after take07; the product owner's call in the end, so it is
+  one word: `MATCH_QUIT` (`MatchQuit::SelectMission` is that map's SELECT MISSION, which the demo's
+  first default was, and what Backspace does; `BF_MATCH_QUIT=select` shows it without a build).
+  **The cut** (take08: the A at 15.0 s, mean luma 34.7 at 15.15, 0.0 at 15.2 and to 15.6, the main
+  menu there at 15.75): the picture cuts to black the frame after the A, stays black `QUIT_BLACK` =
+  0.5 s (a full-screen black node over the frozen game, 8 frames at 15 fps), then `Go::Quit` opens the
+  front end, whose own opening (a 0.25 s slide and a 0.5 s fade, play_menu.rs) is take08's "fades in
+  at 15.75, settled at 16.5". No saving card and no LOADING.
+* **The boxes** are the message box h_0ec41ef2 the end screen uses (`endmenu::confirm_box`), at the
+  same place, replacing the menu on screen (FUN_000fe630 shows one menu a controller); A accepts
+  (silent), B goes back to the menu with the row that opened it selected (silent), nothing else does
+  anything, and no button is highlighted. **Its "Attention" title is lavender (180, 180, 230) with no
+  shadow**, not the menus' light blue with a shadow it had on the end screen (todo/40 spec 6: 175-178
+  181-182 239-241 measured in three takes): the title item has no style, so it keeps the item
+  constructor's colours (FUN_000ee640: the normal colour's dword 0xffe6b4b4, which is R, G, B, A in
+  memory because the style parser copies a style's four colour bytes as given, FUN_0019a780, and the
+  text drawer swaps R and B, FUN_0010a420), and a static text with no shadow colour draws none. The
+  end screen's two boxes changed with it (the only frames of its regression run that differ from
+  main's).
+
+#### The highlight, the layout, the sounds
+
+* **A pulse**, not the front end's white word with an echo: the selected item goes from its style's
+  `color-selected` (167 217 255) to half of it (83 108 127, each channel truncated) and back, 0.5 s
+  each way, the others sit at `color-normal` (30 110 150) and the item it left snaps back at once
+  (FUN_000fbdd0 sets the colour block, FUN_000b2070 steps it by the menu's frame time while the item
+  is selected, FUN_000b2110 reads it; `Pulse`). **Each item keeps its own clock**: the first selection
+  starts at the peak, a reselection carries on from the phase it was left at, the clocks stand while a
+  box hides the menu, and a fresh menu (the next START) starts them all at 0 and its first frame is
+  drawn at the peak (the menu's update runs before the world's, which opens it). AIMING's label and
+  value pulse together, and its two **arrows** (the style's `texture-1`, h_158f87c1, the front end's
+  carousel arrow at its own 32 x 32, the right one mirrored, at the value's box's two edges, whose
+  ink is 20 x 30 at x 289-309 and 421-441) show only while it is selected, pulsing between white and
+  half of it on a clock of their own that goes back to 0 whenever AIMING isn't selected (0x10c600).
+  The style attribute is `enable-selection-pulse`, which the front end's buttons and the box's text
+  turn off (`MenuStyle::no_pulse`).
+* **Layout**: every number is the data's (`bf/menus.rs` reads h_fdcd29b4: the buttons, the spinner's
+  `text-entry`, the title, the picture set, the legends; the styles' fonts, colours, alignments and
+  shadows), drawn by `endmenu::text_item` and `legend` in the game's font records: the title centred in
+  (10, 2, 136 x 24), the rows centred in 272 x 20 boxes, AIMING: right-aligned in (10, y, 92 x 20), its
+  value centred in (102, y, 158 x 20) with the label's black shadow (the spinner's own style has none,
+  but take01's frames show one), the legends A Accept and B Back at (34, 175) and (148, 175).
+* **Sounds** (game-options' `<global-sounds>`, 2D at the library's volume, through the world's sound
+  queue): a move h_ed2b5e99 (0.75), the AIMING flip h_1dffc5a1 (0.85), A on a row that takes it
+  h_e6b8bf54 (0.65): a box, RESUME GAME, AIMING. The open, B, a box's answer and the close make none.
+
+#### Test hooks
+
+* `BF_TEST_PAUSE=<button>[:<arg>]@<s>[;...]`: those buttons at those times, in seconds of the run's
+  clock since the LOADING cover went (real time, the capture's steps under `BF_CAPTURE`; not the game's,
+  which stops under the menu), once, in the first map of a run only (a restart would play them all
+  again). `esc` (opens it; open, B), `start` (opens it; open, the pad's START: A), `back`, `a`, `b`,
+  `up`, `down`, `left`, `right`, `look:<px>` (the mouse moved that many pixels down: use it without
+  `BF_TEST_GOTO`, which sets the view itself; `BF_SCRIPT=off` skips e34's opening cutscene) and
+  `key:<name>` (any key). `esc`, `a`, `b`, the arrows and `key:` go in as keyboard events, so the
+  tutorial's gate and the mouse's release see them as a key's; `start` and `back` are the pad's, which
+  has no entity under `BF_BACKGROUND`. A `b` with the menu closed is Backspace: it leaves the map.
+* `BF_PAUSE_LOG=1`: the menu's events with the run's clock: open, each press and what it did, the
+  box, the close, the AIMING change, the mouse, the clock held and let go with the voices paused and
+  resumed.
+* `BF_PAUSE_PROBE=<s>[,<s>...]`: a silent voice (a menu sound looping at volume 0, a real sink) starts at
+  each time, and `BF_PAUSE_LOG` prints when its sink pauses and resumes: the sound pause under
+  `BF_MUTE`, which starts none of the world's.
+* `BF_MATCH_QUIT=select`: QUIT in a match goes to that map's SELECT MISSION.
+
+#### How it was checked
+
+`cargo test --bin bf_play pause_menu` (12 tests: the rows and the zone rule, the wrap, the pulse's
+triangle in the game's bytes, each row's clock, AIMING's flip and what drops it, the boxes, the
+questions, when START opens it, the keys and the pad, the hook's parse, the mouse). In the game
+(`BF_MUTE=1 BF_BACKGROUND=1`, `BF_CAPTURE` at 15 fps, the frames beside the takes'; scratch
+`t40dev/`):
+
+* **Layout** (e34, `BF_TEST_GOTO`, `BF_TEST_PAUSE=esc@2;...`): the panel's text ink against take01's
+  at its first frame, in game units: RESUME GAME 264.0-374.7 (take01 264.0-375.3), RESTART MISSION
+  251.3-388.7 (250.7-388.0), AIMING: 224.0-284.7 (224.0-284.0), STANDARD 322.7-406.7 (322.7-406.7),
+  QUIT 302.0-338.0 (302.0-338.0), OPTIONS 224.7-298.7 (224.0-298.7), Accept and Back within 1.4; the
+  rows' y within one pixel (the film's are 0.7 units higher, a pixel), five rows on m09_b spaced 25
+  (183.7, 208.3, 233.7, 258.3, 284.3 against take05's text centres 182.3 ... 282.3: the demo's are
+  the whole ink rows with their shadows). The three boxes (campaign restart and quit, sdm restart and quit) set beside
+  take01 27.0 and 36.5 s and take06: the same wraps, the title the same colour, "progess" and all.
+* **Pulse** (take01 4.1 s on): the first frame at (167, 217, 255), then 156, 145, 134, 123, 111, 100,
+  89 in red to the trough at the 8th frame and back by the 16th, 1.0 s; unselected rows (30, 110, 150);
+  the arrows' brightest pixels (80, 198, 228) at selection falling to (42, 112, 131) against
+  take01's (71, 181, 217) and (40, 108, 131).
+* **The freeze** (e34, sdm_e34 with bots, the tutorial with its lava): the frames outside the panel
+  are identical from the frame after the hold to the close (78 of 78 with an Energy grenade on its
+  fuse, which then bursts 1.67 s of game time after the resume; 72 of 78 on sdm_e34 in a fight, the 6
+  before the hold; 80 of 82 on the tutorial; with 14 game keys pressed meanwhile (Tab, G, Q, 1, 2, V,
+  M, Z, C, I, R, E, Shift, H) 110 of 110: nothing steps the item box or opens the objectives menu); the
+  HUD stands drawn; e34's "Ripe for Plunder" title card fades in after the resume, not during the pause.
+* **Sound** (`BF_PAUSE_PROBE=1,5`, a real silent sink): paused with the clock held ("1 voices paused"),
+  a voice started during the pause keeps playing, and the close resumes only the first ("1 voices
+  resumed"); `BF_SOUND_LOG` shows no world sound between the hold and the close, only the menu's.
+* **AIMING**: a mouse push of 100 px down pitches the view -0.400 standard; after RIGHT and A, "AIMING
+  is now INVERTED", the status line up in the frame the panel goes and for 16 frames (1.07 s at 15
+  fps) at (72, 378), and the same push +0.400; LEFT then B leaves it INVERTED on reopening.
+* **Not during a cutscene**: e34's opening (the cutscene bit on) opens nothing, and Esc only frees the
+  mouse.
+* **The flows**: campaign RESTART MISSION (e34: the box, "Saving..." and "Saving Campaign..." queued,
+  `ReplayMission`, the level restarting with its 1 s fade; the briefing movie isn't converted here),
+  RESTART CHAPTER's box on m09_b, QUIT on e34 (frames 90-97 black, 0.53 s, then the main menu on
+  CAMPAIGN), sdm_e34's RESTART (the map
+  again, `BF_MATCH` kept, the fade in) and QUIT (the main menu on CAMPAIGN; SELECT MISSION with
+  `BF_MATCH_QUIT=select`).
+* **Regression against main's exe (ba7f7f5)** with the same hooks and no menu: e34 with a thrown
+  grenade (150 frames), sdm_e34 with bots (200), the tutorial with the objectives menu's pause (200),
+  Clone Squad's reload (330) and the front end's campaign path (150 menu frames): 0 frames differ
+  (`tools/capture_diff.py frames`). The end screen's boxes (the tutorial's SQUAD KILLED, X, B, B): 86 of
+  260 frames differ, every one in the box's "Attention" and nowhere else (x 459-583, y 220-248 px), by design.
+
+#### Not done, and what's a guess
+
+* The split-screen placement and the two-player rule (the menu in the pressing player's half of the
+  screen, the game running on, 0x1012e0, 0x100a90): the demo has one viewport and one player (take06).
+* The 0.58 s the campaign's restart waits before its cut to the briefing (take02: the A at 11.5 s,
+  the cut at 12.083; 0.2 s in take05 and take06): the demo's restarts cut at once.
+* After a match's QUIT the game's scoreboard (take07) is #217's; the demo goes to the main menu as the
+  scoreboard's own Quit does.
+* The restored campaign state of RESTART MISSION (squad records, flags: no save state, #10, #27) and
+  System Link's refusals (RESTART's items disabled for a client); the stick as a menu axis, the held
+  d-pad's repeat, the mouse over the rows.
+* The tutorial panels', the objectives menu's, the item list's and the Squad Command menu's own
+  sound pause (sfx and speech only in the game).
+* The pad's path (START, BACK, the d-pad) is tested as a function (`pressed`), not on a pad.
+* **A choice kept for the run only**: AIMING isn't saved (no profiles, #27).
+* **Not the pad's B quirk** (the product owner's default): on the pad the B that closes the menu also
+  steps the item box one item (take01 41.0 s, "Sonic 4" to "Energy 5": B is the item box's button, held,
+  and the menu unpauses with it still down). The keyboard's Esc can't do it, and the demo doesn't copy it.

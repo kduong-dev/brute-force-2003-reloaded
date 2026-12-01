@@ -193,9 +193,11 @@ shows skips it: the plate disables timer464, starts timer391 and clears the co-o
   | 63 | Black (held) | J | B | right shoulder (xemu's Black) |
 
   B is the demo's Black, also its Medkit shortcut (#196, [play.md](play.md) **The item box and
-  the item list**; in a test session the test tools' key); Escape stands for START,
-  whose pause menu the demo hasn't got. The mouse buttons count only while the mouse is
-  captured (the click that captures it doesn't fire).
+  the item list**; in a test session the test tools' key); Escape stands for START: it opens
+  the pause menu ([play/pause-menu.md](play/pause-menu.md), #40) and is the gate's press on the
+  same frame, as in the game, where the opener and the triggers run in one world update (the
+  menu holds the game's clock a frame later, so the gate still reads it). The mouse buttons
+  count only while the mouse is captured (the click that captures it doesn't fire).
 * **The AI events** are posted by `ai_events` each frame, before the triggers' frame, from the
   characters the triggers know by name (the player, the squad, the spawn copies): the health
   marks against last frame's. EVT_SOUND_ENEMY_NOISE is **a stub**: posted for a character the
@@ -258,8 +260,8 @@ BF_MAP=tutorial BF_HINT_LOG=1 BF_TEST_GOTO=57.5,68.22,57.5,68.22 BF_TEST_FALL=37
 * **MENU_ACCEPT** is sent whenever A closes a panel (the callback's +0 once the menu has closed on
   its accept item, as FUN_00100ea0 has it when the menu's controller takes the press: whether it
   does isn't traced); nothing in the tutorial acts on it.
-* **Black uses no Medkit** (B only clears the Medkit hint); START has no pause menu (Escape only
-  opens its gate). The input triggers' `controller` isn't read, as in the code: player 1's A
+* **Black uses no Medkit** (B only clears the Medkit hint); START opens the pause menu (#40) and
+  its gate on the one press. The input triggers' `controller` isn't read, as in the code: player 1's A
   opens the co-op hint's gates too (no take shows it either way).
 * **EVT_SOUND_ENEMY_NOISE** is a stub (the game's noise sources aren't traced), and event156's
   filter h_08267484 is taken as passing.

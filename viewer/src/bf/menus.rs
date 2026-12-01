@@ -3,8 +3,9 @@
 //! name (colour, font and size, alignment) and the picture sets (#224). bf_play draws the
 //! tutorial's panels from it (src/bin/play_panels.rs, viewer/docs/hints.md), the end screen
 //! (src/bin/play_endmenu.rs, #226) and the front end's campaign screens (play_campaign_menus.rs,
-//! #226: their buttons, lists and keyboard); the objectives menu (play_objectives.rs) and the rest
-//! of the front end (play_menu.rs) still lay theirs out by hand.
+//! #226: their buttons, lists and keyboard) and the in-game pause menu (src/bin/play_pause_menu.rs,
+//! #40: its buttons, its AIMING spinner's choices, its styles' pulse); the objectives menu
+//! (play_objectives.rs) and the rest of the front end (play_menu.rs) still lay theirs out by hand.
 //!
 //!   <game-menus>                                              its children by name: FUN_0019faf0
 //!     <menu-style iD="h_09ced527">                            a style (0x19fb0d)
@@ -70,6 +71,11 @@ const H_ALIGN_DOWN: u32 = 0x0C9D_2CE1;
 /// screen's title h_f2cef1ad, 153 209 251 at 100: take12's band (62, 84, 102) over black from y
 /// 68 to 110; the CAMPAIGN screen's group headings h_e8b4c2d6, 100 100 160 at 160).
 const H_STYLE_FILL: u32 = 0xF679_AEF5;
+/// A style's `enable-selection-pulse`, h_ee827cd8 (the name recovered by hashing, todo/40 leads
+/// 4.3; the style parser's record +0x3c, FUN_000fbfb0 puts it in an item's +0x28 bit 4): a selected
+/// item pulses between the style's `color-selected` and half of it unless the style says "false"
+/// (the front end's buttons and the message box's text do).
+const H_STYLE_PULSE: u32 = 0xEE82_7CD8;
 /// A button item, h_16a61c91 (FUN_0019bf10's case): its text h_ee895338 (a string id; h_0c07b477,
 /// the empty string, on the end screen's three page items) and its `<buddy-control name
 /// visibility>` list, the items shown with it (the end screen's pages).
@@ -162,6 +168,9 @@ pub struct MenuItem {
     /// `animation-id`: the animations it runs (a `translation-anim` sliding it in as its menu
     /// opens, a `color-anim` fading it in, a `select-anim` echoing it while it's selected), by name
     pub anims: Vec<u32>,
+    /// `text-entry`: a value spinner's choices, string ids in order (the pause menu's AIMING:
+    /// STANDARD, INVERTED: todo/40 leads 2.2); empty for any other item
+    pub entries: Vec<u32>,
 }
 
 /// A menu (`<menus>`): its name (`<data name>`), place and size on the 640 x 480 screen, and its
@@ -199,6 +208,10 @@ pub struct MenuStyle {
     pub font2: Option<(u32, f32)>,
     /// `<alignment>` across and down (see H_ALIGN_ACROSS); 0 0 when not given
     pub align: (i64, i64),
+    /// the style says `enable-selection-pulse="false"` (see H_STYLE_PULSE): a selected item of it
+    /// doesn't pulse. False (it pulses) when the style doesn't say, the item constructor's default
+    /// (FUN_000ee640 sets +0x28 bit 4)
+    pub no_pulse: bool,
 }
 
 /// The game's menus, styles and picture sets, by name hash; empty if the file isn't there.
@@ -309,7 +322,7 @@ fn item(c: &Element) -> MenuItem {
     };
     MenuItem { kind, name: data.map_or(0, |i| name_of(i, h("name"))), style: data.map_or(0, |i| name_of(i, h("style-id"))),
                at: data.map_or(Vec2::ZERO, |i| pair(i, h("position"))), size: data.map_or(Vec2::ZERO, |i| pair(i, h("size"))),
-               anims: data.map_or(vec![], |i| names(i, h("animation-id"))) }
+               anims: data.map_or(vec![], |i| names(i, h("animation-id"))), entries: names(c, h("text-entry")) }
 }
 
 impl GameMenus {
@@ -329,7 +342,8 @@ impl GameMenus {
                 }
                 let style = MenuStyle { color: color(e, h("color-normal")), selected: color(e, h("color-selected")), disabled: color(e, h("color-disabled")),
                                         textures, edge: color(e, H_STYLE_EDGE), fill: color(e, H_STYLE_FILL), font: font(e, H_STYLE_FONT),
-                                        font2: font(e, H_STYLE_FONT2), align };
+                                        font2: font(e, H_STYLE_FONT2), align,
+                                        no_pulse: e.attr(H_STYLE_PULSE).is_some() && !flag(e, H_STYLE_PULSE) };
                 // (the first of two styles of one iD: the data repeats some, alike)
                 out.styles.entry(name_of(e, h("iD"))).or_insert(style);
             } else if e.name == H_PICTURE_SET {
