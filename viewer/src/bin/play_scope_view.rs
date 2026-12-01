@@ -118,7 +118,7 @@ const FRAME_IN: f32 = 1.0;
 /// the model best at 2.0 of the scales 1.6-2.4 tried: at 1 the smear's streaks would ring the
 /// middle, not the picture's corners.
 const OVERLAY_IN: f32 = 2.0;
-/// The ring's scale (+0x74) from the focus's share t of the clip range (`ScopeView::share`): 1.5
+/// The ring's scale (+0x74) from the focus's share t of the clip range (`dof::Focus::share`): 1.5
 /// at t 0 (0x40d6f8), 1.2 at 1 (0x40d6fc), linear (0xb38fc-0xb391a).
 const RING_SCALE: [f32; 2] = [1.5, 1.2];
 /// The smear's (+0x78): 1.1 at t 0 (0x40d6f0), 1.0 at 1 (0x40d6f4), linear (0xb391d-0xb393b).
@@ -130,21 +130,13 @@ const SMEAR_SCALE: [f32; 2] = [1.1, 1.0];
 /// up the rest of the frame-to-frame change.
 const RING_COLOUR: f32 = 30.0;
 const SMEAR_COLOUR: f32 = 50.0;
-/// How fast the scope's focus (cam+0x1f8) follows the centre ray's depth (m a second, 0x40de20:
-/// 1000); it takes it at once on the first scoped frame (cam+0x1f4 bit 0; FUN_000702a0).
-const FOCUS_RATE: f32 = 1000.0;
-/// The follow camera's near plane (m): clip-plane-near h_04570f05, 0.1 in every level (the
-/// view's +0x24), which FUN_000702a0 clamps the focus to and 0xb38e3 measures its share from.
-const NEAR: f32 = 0.1;
-/// The far plane when the map names no follow camera the data has (m; the flat test floor): the
-/// `follow_camera` archetype's 250, 35 levels' (`Game::follow_cameras`, `Level::follow_camera`).
-const FAR: f32 = 250.0;
 
 /// The pass's shader (src/scope_view.wgsl).
 const PASS_SHADER: Handle<Shader> = weak_handle!("3c9e1f47-8a2b-4d6e-b5c0-7e1d2a9f4b38");
 
-/// The scope views' plugin: their state after the reticle (its centre ray's depth is the focus)
-/// and the scope's level (play.rs `follow_camera`); the pass in the render graph.
+/// The scope views' plugin: their scales after the reticle and the scope's level (play.rs
+/// `follow_camera`), the ring's and the smear's scales and the pass's settings in PostUpdate after
+/// the scope's focus (`dof::Focus`, kept by `dof::update`); the pass in the render graph.
 pub fn plugin(app: &mut App) {
     let mut shaders = app.world_mut().resource_mut::<Assets<Shader>>();
     shaders.insert(&PASS_SHADER, Shader::from_wgsl(include_str!("../scope_view.wgsl"), file!()));
@@ -152,7 +144,10 @@ pub fn plugin(app: &mut App) {
                      ExtractResourcePlugin::<ScopeTextures>::default(), PassPlugin))
         .init_resource::<ScopeView>()
         .add_systems(OnEnter(AppState::Playing), (load_textures, |mut commands: Commands| commands.insert_resource(ScopeView::default())).after(setup))
-        .add_systems(Update, update.after(reticle::update_reticle).before(update_weapons).run_if(in_state(AppState::Playing)));
+        .add_systems(Update, update.after(reticle::update_reticle).before(update_weapons).run_if(in_state(AppState::Playing)))
+        // (the focus is made in PostUpdate, after the camera's shake, as the game makes it after
+        // shaking the camera: the overlay's sizes read it from there, the same frame)
+        .add_systems(PostUpdate, settle.after(dof::update).run_if(in_state(AppState::Playing)));
 }
 
 /// The pass's settings (in a module of their own: the derives' own checks read as unused).
@@ -188,16 +183,14 @@ struct ScopeTextures {
 }
 
 /// The two widgets' state: the frame's scale (+0x38: its constructor's 12 eases out of sight
-/// before a scope can matter, so it starts at AWAY), Flint's overlay's (+0x84, from 3), the
-/// scope's focus (cam+0x1f8, m) and whether this scope has taken it (cam+0x1f4 bit 0), and the
+/// before a scope can matter, so it starts at AWAY), Flint's overlay's (+0x84, from 3), and the
 /// overlay's ring and smear scales (+0x74, +0x78: 1.0 from the constructor until the follow
-/// camera's first update sizes them).
+/// camera's first update sizes them). The scope's focus they're sized by (cam+0x1f8) is
+/// `dof::Focus`, not kept here.
 #[derive(Resource)]
 struct ScopeView {
     frame: f32,
     overlay: f32,
-    focus: f32,
-    focused: bool,
     ring: f32,
     smear: f32,
     /// (BF_SCOPE_VIEW_LOG: the line printed last)
@@ -206,15 +199,7 @@ struct ScopeView {
 
 impl Default for ScopeView {
     fn default() -> Self {
-        ScopeView { frame: AWAY, overlay: AWAY, focus: NEAR, focused: false, ring: 1.0, smear: 1.0, logged: String::new() }
-    }
-}
-
-impl ScopeView {
-    /// The focus's share of the clip range, (focus - near) / (far - near) (0xb38e3-0xb38f9, with
-    /// the view's +0x24 and +0x28).
-    fn share(&self, far: f32) -> f32 {
-        (self.focus - NEAR) / (far - NEAR).max(1e-3)
+        ScopeView { frame: AWAY, overlay: AWAY, ring: 1.0, smear: 1.0, logged: String::new() }
     }
 }
 
@@ -223,7 +208,7 @@ fn fade(scale: f32) -> f32 {
     1.0 - ((scale - FADE_FROM) / (AWAY - FADE_FROM)).clamp(0.0, 1.0)
 }
 
-/// `from` moved toward `to` by at most `step` (the widgets' and the focus's ease).
+/// `from` moved toward `to` by at most `step` (the widgets' ease).
 fn toward(from: f32, to: f32, step: f32) -> f32 {
     from + (to - from).clamp(-step, step)
 }
@@ -259,12 +244,9 @@ fn load_textures(mut commands: Commands, mut game: ResMut<GameData>, mut images:
     });
 }
 
-/// The two widgets' update each frame (FUN_000b4070, 0xb3700) and the focus they're sized by
-/// (FUN_000702a0), then the main camera's pass settings.
-#[allow(clippy::too_many_arguments)]
-fn update(mut commands: Commands, time: Res<Time>, player: Res<Player>, reticle: Res<reticle::Reticle>, game: Res<GameData>,
-          map: Res<MapLevel>, mut view: ResMut<ScopeView>, hidden: Res<hud::HudHidden>, cutscenes: Res<script::Cutscenes>,
-          mut cameras: Query<(Entity, Option<&mut ScopePass>), With<MainCamera>>) {
+/// The two widgets' scales each frame (FUN_000b4070, 0xb3700): the frame's and Flint's overlay's
+/// ease. What they're sized by, the scope's focus, comes later (`settle`).
+fn update(time: Res<Time>, player: Res<Player>, mut view: ResMut<ScopeView>) {
     let dt = frame_dt(&time);
     // char+0x7a8, and whose view it is: the frame (the skill's +0xa8 bit 0 clear) or Flint's
     // overlay, which the crosshair makes only for a skill with the bit (0xc6089)
@@ -275,20 +257,16 @@ fn update(mut commands: Commands, time: Res<Time>, player: Res<Player>, reticle:
     // Flint's overlay: toward 2 in the scope, 3 out of it
     let target = if scoped && !framed { OVERLAY_IN } else { AWAY };
     view.overlay = toward(view.overlay, target, EASE * dt);
-    // the focus (FUN_000702a0, scoped and alive): the centre ray's depth within the clip planes
-    // (the map's follow camera's), taken at once on the scope's first frame, then followed at
-    // FOCUS_RATE
-    let far = map.0.as_ref().and_then(|l| game.0.follow_cameras.get(&l.follow_camera)).copied().unwrap_or(FAR).max(NEAR + 1e-3);
-    if scoped && !player.dead {
-        let f = reticle.depth.clamp(NEAR, far);
-        view.focus = if view.focused { toward(view.focus, f, FOCUS_RATE * dt) } else { f };
-        view.focused = true;
-    } else {
-        view.focused = false;
-    }
-    // the ring's and the smear's scales by the focus's share of the clip range (0xb38cd: the
-    // follow camera's, the scope's camera)
-    let t = view.share(far);
+}
+
+/// The overlay's ring and smear scales by the scope's focus (0xb38cd-0xb393b: the focus's share of
+/// the follow camera's clip range), then the main camera's pass settings. In PostUpdate after
+/// `dof::update`, which keeps the focus (FUN_000702a0) once the camera has shaken.
+#[allow(clippy::too_many_arguments)]
+fn settle(mut commands: Commands, player: Res<Player>, focus: Res<dof::Focus>, mut view: ResMut<ScopeView>, hidden: Res<hud::HudHidden>,
+          cutscenes: Res<script::Cutscenes>, mut cameras: Query<(Entity, Option<&mut ScopePass>), With<MainCamera>>) {
+    let framed = skills::scope_frame(&player);
+    let t = focus.share();
     view.ring = RING_SCALE[0] * (1.0 - t) + RING_SCALE[1] * t;
     view.smear = SMEAR_SCALE[0] * (1.0 - t) + SMEAR_SCALE[1] * t;
     // what the pass draws: with the HUD; the overlay for her view only and not in a vision mode
@@ -314,8 +292,9 @@ fn update(mut commands: Commands, time: Res<Time>, player: Res<Player>, reticle:
     }
     // BF_SCOPE_VIEW_LOG=1: each frame something moves
     if std::env::var("BF_SCOPE_VIEW_LOG").is_ok() {
+        let far = focus.far();
         let line = format!("frame {:.3} (fade {frame_fade:.3}), overlay {:.3} (fade {flint_fade:.3}), focus {:.2} m (share {t:.3} of {far} m), ring {:.3}, smear {:.3}",
-                           view.frame, view.overlay, view.focus, view.ring, view.smear);
+                           view.frame, view.overlay, focus.depth(), view.ring, view.smear);
         if line != view.logged {
             println!("t={:.3} scope view: {line}", player.sim_time);
             view.logged = line;

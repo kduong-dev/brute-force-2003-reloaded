@@ -66,7 +66,9 @@
     `Level::follow_camera`, `Game::follow_cameras`; 250 m on 35 levels, e34's and e40's among
     them, 100 on 12, up to 800 on m14_c and m14_d). The focus is the centre ray's point's depth
     (`Reticle::depth`), taken at the scope's first frame and followed at 1000 m a second
-    (FUN_000702a0's cam+0x1f8): 11.3 m at e34's range spot, ring 1.49. Mode 2 adds them, ONE /
+    (FUN_000702a0's cam+0x1f8): 11.3 m at e34's range spot, ring 1.49. It's the depth of
+    field's own focus (`play_dof::Focus`, #429), read in PostUpdate after it's made: the
+    overlay keeps no copy. Mode 2 adds them, ONE /
     ONE, their texels times the vertex colours, grey 30 and 50, times the alpha. Not drawn in a
     vision mode (the camera's +0xd8: Brutus's Vengar view).
   * The console blends in the frame buffer's values (sRGB); Bevy's UI blends in linear light,

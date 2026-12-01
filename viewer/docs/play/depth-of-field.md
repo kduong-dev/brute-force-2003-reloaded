@@ -125,6 +125,17 @@ stage 8 runs before its HUD (the scope's frame and the bars stay sharp over the 
   frame, with nothing eased. `k` and the bias byte are worked in single precision in the game's
   order, so 30% is a knife edge (127.5 x 0.4 is 51.0 in the real numbers and 50.99999 in single
   precision: byte 50).
+- **One focus for both effects** (#429): the focus (cam+0x1f8) and the clip planes it's clamped to
+  are the resource `play_dof::Focus`, kept by `update` alone. Flint's scope overlay
+  (`play_scope_view.rs`, `settle`) reads it (`depth`, `share`, `far`) for its ring's and smear's
+  scales, in PostUpdate after `dof::update`, so it sees the same frame's shaken-view focus and the
+  same "taken" flag. Before, the overlay kept a copy of its own (the centre ray's unshaken
+  `Reticle::depth`, its own near and far, a flag that `BF_DOF`'s window never cleared), so the two
+  could differ by the shake's few centimetres, and by `BF_DOF`'s window (the pass's flag clears
+  there, the overlay's didn't: it kept following the ray). Checked on e34 with `BF_TEST_GOTO` held
+  at (-44.4, 15.5), `BF_TEST_SWEEP="30;1.5,6,-8"`, 100 frames: Hawk `BF_TEST_SCOPE=1,1.0` and Flint
+  `BF_TEST_SCOPE=2,1.0` (her overlay), and no scope at full health, against the build before: 0 of
+  100 pictures differ in each, and the `BF_SCOPE_VIEW_LOG` lines are the same.
 - **After the camera shake**: the bytes are made in PostUpdate after `shake::apply_shake`, which
   turns the view a little for a blast. The game shakes the camera before its effect block, so the
   depths are measured through the shaken view the depth buffer is drawn from (read in an Update
