@@ -155,7 +155,7 @@
 | `FUN_002b5440` | Ipion: steps the environment to a time (FUN_002c80b0, the time manager's vtable [0]). | code | todo/73 answer-round4 §Q1 |
 | `FUN_002c72b0` | Ipion physics (`insert_active_float`). | code | ghidra README |
 | `FUN_002eac34` | The C runtime's ceil (its FPU control word 0x1b3f rounds up). | code | `play_targeting.rs` (`GLYPH_HP`) |
-| `FUN_002ebf10` | MSVC's ftol (42 callers): the FPU's top to an integer in EAX, truncated toward zero (fistp, then the rounding taken back). FUN_000e47b0 turns 0.1 x 255 into the glare copies' vertex colour 25 with it. | code | `glare.rs` (`TAP_WEIGHT`) |
+| `FUN_002ebf10` | MSVC's ftol (42 callers): the FPU's top to an integer in EAX, truncated toward zero (fistp, then the rounding taken back). FUN_000e47b0 turns 0.1 x 255 into the glare copies' vertex colour 25 with it; FUN_000702a0 turns the depth of field's focus, S and bias into their bytes with it (#38: trunc(255 z), not a rounding). | code | `glare.rs` (`TAP_WEIGHT`); `play_dof.rs` (`focus_byte`) |
 | `FUN_00311070` | Static destructor of the debug-config name string (0x400438). | code | xemu.md |
 | `0x38db80` | A clip name suffix's fallback (6 ints: 0, 0, 0, 0, 1, 1): `_left_cr` and `_right_cr` fall back to `_cr`, `_cr`, `_left` and `_right` to none (FUN_00130c50, FUN_001314c0). | code | character-types.md; `bf/character_type.rs` (`SUFFIXES`) |
 | `0x39b508` | Item object vtable (the memory chip, STAMINA POWER): +0x38 FUN_001597d0, +0x140 FUN_0014a410, +0x144 FUN_00157260. | code, live | todo/43, todo/35 notes |
