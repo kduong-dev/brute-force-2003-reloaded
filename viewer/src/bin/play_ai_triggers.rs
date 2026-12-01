@@ -457,7 +457,9 @@ fn update(m: &mut Player, kits: &[grenade::GrenadeKit], label: &str, dt: f32) ->
     match goal {
         GOAL_ATTACK_SM_GUTTERBALL => gutter_update(m, kits, label, dt),
         special_goals::GOAL_ATTACK_SM_GROUNDSHAKE => {
-            goals::stand(m);
+            // The pound's run (0x374b0) asks no mode of FUN_0004d970, so the pace record keeps its level
+            // (#431's `stand_unasked`; #428/#431 reviews).
+            goals::stand_unasked(m);
             if special_goals::pound_busy(m) { goals::Status::Running } else { goals::Status::Done }
         }
         _ => goals::Status::Done,
@@ -481,7 +483,9 @@ fn inventory_held(m: &Player) -> bool {
 /// when it runs out; else the Roller asked for, and used once it is the current selection, the timer then
 /// 1 s.
 fn gutter_update(m: &mut Player, kits: &[grenade::GrenadeKit], label: &str, dt: f32) -> goals::Status {
-    goals::stand(m);
+    // 0x37330 zeroes the move and has no call of FUN_0004d970 (none in 0x37330-0x37432): the pace record
+    // keeps the mode last asked, #431's `stand_unasked` (#428 review).
+    goals::stand_unasked(m);
     let timer = m.goals.script.goals.last().and_then(|r| r.timer);
     if let Some(left) = timer {
         let left = left - dt;
