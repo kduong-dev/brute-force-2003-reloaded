@@ -213,6 +213,9 @@ pub struct Goals {
     pub throw: throw::State,
     /// GOAL_ATTACK_MOLOTOV's step and its route's timer (#374, play_special_goals.rs)
     pub special: special_goals::State,
+    /// the goals a level's ai-triggers pushed over the brain's own, and the AI inventory's selection
+    /// (#428, play_ai_triggers.rs)
+    pub script: ai_triggers::Stack,
 }
 
 /// The attack goal's approach (brain+0x4a8, FUN_0002e490 / FUN_0002e9c0): 0 not decided (the
@@ -241,6 +244,16 @@ impl Goals {
     /// The goal it runs now, for the log and the watch: ATTACK_GUARD, PURSUE, the attack goal, a
     /// walk home, the patrol.
     fn now(&self) -> &'static str {
+        if let Some(n) = self.script.name() {
+            scripted_name(n)
+        } else {
+            self.now_name()
+        }
+    }
+
+    /// The brain's own goal it runs now (`now` without the scripted goals over it), for the log: what an
+    /// ai-trigger's push covers (play_ai_triggers.rs).
+    pub fn now_name(&self) -> &'static str {
         if self.throw.running() {
             "THROW_GRENADE"
         } else if self.toward {
@@ -331,6 +344,16 @@ impl Goals {
         self.home = false;
         self.chain = None;
         self.chain_last = None;
+    }
+}
+
+/// BF_GOAL_WATCH's name for a scripted goal on top (an ai-trigger's, play_ai_triggers.rs `Stack::name`):
+/// the ones the demo runs by their GOAL_ names less the prefix, marked as the script's.
+fn scripted_name(n: &'static str) -> &'static str {
+    match n {
+        "GOAL_ATTACK_SM_GUTTERBALL" => "ATTACK_SM_GUTTERBALL (scripted)",
+        "GOAL_ATTACK_SM_GROUNDSHAKE" => "ATTACK_SM_GROUNDSHAKE (scripted)",
+        _ => "a scripted goal",
     }
 }
 

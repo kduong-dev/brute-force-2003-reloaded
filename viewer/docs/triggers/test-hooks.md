@@ -22,6 +22,9 @@
 * The game flags, the cash and the objectives menu have their own (`BF_FLAG_LOG`,
   `BF_FLAG_SET`, `BF_CASH_LOG`, `BF_TEST_OBJECTIVES`): [campaign.md](../campaign.md). The
   cutscenes' (`BF_SCRIPT`, `BF_SCRIPT_LOG`): [cutscenes.md](../cutscenes.md).
+* The ai-triggers (#428): `BF_TRIGGER_FIRE=h_0fdbd8ac,ENTER_DETECTOR,<s>` fires e23's first GUTTERBALL trigger as its
+  plate would; `BF_TEST_AI_GOALS` pushes a list of one's own on a level character ([ai-triggers.md](ai-triggers.md),
+  [brain/test-hooks.md](../brain/test-hooks.md)).
 * `BF_RADAR_LOG=1`: the radar-triggers' contacts (above). The damage plate's hits:
   `BF_COMBAT_LOG=1`. The level's mines: `BF_SENTRY_LOG=1` ([grenades.md](../grenades/sentry.md),
   "Sentry"); the DNA canister: `BF_PICKUP_LOG=1` ([pickups.md](../pickups/README.md)).

@@ -418,6 +418,9 @@ enum ClassState {
     /// other three (the object's +0x71 bit 6 from +0x44, the hazard kind and its float, +0x48 and
     /// +0x4c, for a special use: `Class::Property`) are an object's own state the demo doesn't keep
     Property { reticule: i64 },
+    /// ai-trigger (#428, its parser FUN_00203550): its settings and goal list (`data::AiTrigger`), which its
+    /// OPERATE hands to its objects' brains (play_ai_triggers.rs `push`)
+    Ai(Box<data::AiTrigger>),
 }
 
 /// Which class a trigger runs as (for `update` and `deliver`).
@@ -448,6 +451,7 @@ enum Kind {
     Relay,
     Waypoint,
     Property,
+    Ai,
 }
 
 /// A trigger as the game keeps it: its data (the entries' use counts are live) and +0x3d's bits:
@@ -477,6 +481,9 @@ enum Act {
     /// were at the OPERATE (the game warps them in its handler: a relay that unbinds its
     /// occupant after the event has passed, `Triggers::relay`, mustn't empty the list first)
     Warp { trigger: usize, objects: Vec<u32> },
+    /// an ai-trigger's OPERATE (FUN_00203830, #428): its goal list to its objects' brains, the objects as
+    /// they were at the OPERATE (as the warp's)
+    AiGoals { trigger: usize, objects: Vec<u32> },
 }
 
 /// A BF_TRIGGER_FIRE entry: when (sim time), an object's event (`@`) or a trigger's, whose, the
@@ -677,6 +684,7 @@ fn start(mut commands: Commands, map: Res<MapLevel>, game: Res<GameData>, spawns
             Class::Zone { next } => ClassState::Zone { next: next.clone() },
             Class::Relay { keep } => ClassState::Relay { keep: *keep },
             Class::Property { reticule, .. } => ClassState::Property { reticule: *reticule },
+            Class::Ai(ai) => ClassState::Ai(Box::new(ai.clone())),
             Class::Other if t.tag == H_WAYPOINT => waypoint_class(t),
             Class::Other => cutscene_class(t),
         };
@@ -1070,6 +1078,7 @@ pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Trigge
                     }
                 }
                 Act::Warp { trigger, objects } => warp(&mut tr, trigger, &objects, level, spawns, &mut player, &mut squad),
+                Act::AiGoals { trigger, objects } => ai_goals(&tr, trigger, &objects, level, spawns, &mut player, &mut squad, &game.0),
             }
         }
         if pass == script::Pass::Done {
@@ -1299,6 +1308,7 @@ impl Triggers {
             ClassState::Relay { .. } => Kind::Relay,
             ClassState::Waypoint { .. } => Kind::Waypoint,
             ClassState::Property { .. } => Kind::Property,
+            ClassState::Ai(_) => Kind::Ai,
         }
     }
 
@@ -1484,6 +1494,7 @@ impl Triggers {
             Kind::Relay => self.relay(i, ev),
             Kind::Waypoint => self.waypoint(i, ev),
             Kind::Property => self.property(i, ev),
+            Kind::Ai => self.ai(i, ev),
             Kind::Other => self.other(i, ev),
         }
         self.depth -= 1;
@@ -2015,6 +2026,54 @@ impl Triggers {
         }
     }
 
+    /// 0x204a30: an ai-trigger (#428). Disabled, its base actions; enabled, each entry that answers: OPERATE
+    /// fires it (FUN_00203830 at 0x204aa8: its goal list to its objects' brains, `Act::AiGoals`, which `run`
+    /// carries out after the updates, the objects as they are now) and counts the use (FUN_001feac0); any
+    /// other action is the base's (FUN_001ff0f0, then FUN_001ff000).
+    fn ai(&mut self, i: usize, ev: Ev) {
+        if !self.live[i].enabled {
+            return self.base_and_after(i, &ev);
+        }
+        let mut k = 0;
+        while let Some(j) = self.next_entry(i, &ev, k) {
+            k = j + 1;
+            if self.live[i].t.entries[j].action != act::OPERATE {
+                self.base_and_after(i, &ev);
+                continue;
+            }
+            let objects = self.live[i].t.objects.clone();
+            if self.log {
+                let to: Vec<String> = objects.iter().map(|&o| self.label(o)).collect();
+                println!("t {:.2}: {} OPERATE on {}: its goal list to {}", self.clock, self.who(i), sig::name(ev.signal),
+                         if to.is_empty() { "no object".to_string() } else { to.join(", ") });
+            }
+            self.acts.push(Act::AiGoals { trigger: i, objects });
+            self.entry_used(i, j, &ev);
+        }
+    }
+
+    /// 0x204ae0: an ai-trigger's update. Until its FIRST_UPDATE has gone (+0x3d bit 5), one with h_074c8d0d
+    /// empties its objects list (0x204aec-0x204b21: FUN_000e1ac0, then one empty handle, FUN_0020c180), so it
+    /// acts only on a subject a relay binds to it (FUN_001fe6c0, `bind`), the objects it lists no longer
+    /// heard; then the base update (FUN_001fe610).
+    fn ai_update(&mut self, i: usize) {
+        let empties = matches!(&self.live[i].state, ClassState::Ai(ai) if ai.no_objects);
+        if empties && !self.live[i].first_done && !self.live[i].t.objects.is_empty() {
+            for o in std::mem::take(&mut self.live[i].t.objects) {
+                if let Some(list) = self.listeners.get_mut(&o) {
+                    list.retain(|&x| x != i);
+                }
+                if let Some(list) = self.by_name.get(&o).copied().and_then(|k| self.copy_listeners.get_mut(&k)) {
+                    list.retain(|&x| x != i);
+                }
+            }
+            if self.log {
+                println!("t {:.2}: {} empties its objects list (h_074c8d0d)", self.clock, self.who(i));
+            }
+        }
+        self.base_update(i);
+    }
+
     /// FUN_001fe660: FIRST_UPDATE to the trigger itself, once.
     fn first_update(&mut self, i: usize) {
         if self.live[i].first_done {
@@ -2044,6 +2103,7 @@ impl Triggers {
             Kind::Timer => self.timer_update(i, dt),
             Kind::Spawn => self.spawn_update(i, dt),
             Kind::Destroyer => self.destroyer_update(i),
+            Kind::Ai => self.ai_update(i),
             _ => self.base_update(i),
         }
     }
@@ -2458,6 +2518,40 @@ fn warp(tr: &mut Triggers, i: usize, objects: &[u32], level: &Level, spawns: &Sq
             println!("t {now:.2}: {by} warps {} to {} at {feet:.2}{}{}", tr.label(name), tr.label(point),
                      yaw.map_or(" (keeping its facing)".to_string(), |y| format!(" facing {:.0} deg", y.to_degrees())),
                      if fade > 0.0 { format!(" (its {fade} s fade-in not drawn)") } else { String::new() });
+        }
+    }
+}
+
+/// An ai-trigger's OPERATE in the world (FUN_00203830, #428): each of its objects as they were at the
+/// OPERATE (a spawn-trigger's copy for a spawn-trigger, 0x203897-0x2038a8, as the warp's `warp_object`) that is
+/// in the world with a brain gets the trigger's goal list (play_ai_triggers.rs `push`). One that isn't there,
+/// or has no brain (the controlled character, the squad's AI, a placed character the demo doesn't make: e23's
+/// second Supermutant h_f33d1fdf, which no spawn-trigger names), is skipped as the game skips an object whose
+/// brain (vtable +0xf4) is none (0x203928).
+#[allow(clippy::too_many_arguments)]
+fn ai_goals(tr: &Triggers, i: usize, objects: &[u32], level: &Level, spawns: &SquadSpawns, player: &mut Player, squad: &mut Squad, game: &Game) {
+    let now = tr.clock;
+    let by = tr.label(tr.live[i].t.name);
+    let ClassState::Ai(ai) = &tr.live[i].state else { return };
+    for &o in objects {
+        let name = tr.warp_object(o, spawns);
+        let unit = if player.trigger_name == name && name != 0 && !player.stand_in {
+            (!player.absent).then_some(&mut *player)
+        } else {
+            squad.0.iter_mut().find(|m| m.trigger_name == name && name != 0 && !m.absent)
+        };
+        match unit {
+            Some(u) if u.brain.is_some() && !u.dead => ai_triggers::push(u, ai, &by, level, game),
+            Some(_) => {
+                if tr.log {
+                    println!("t {now:.2}: {by}: {} has no brain or is dead: no goals", tr.label(name));
+                }
+            }
+            None => {
+                if tr.log {
+                    println!("t {now:.2}: {by}: {} isn't in the world: no goals", tr.label(if name != 0 { name } else { o }));
+                }
+            }
         }
     }
 }

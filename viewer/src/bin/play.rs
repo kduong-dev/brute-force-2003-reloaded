@@ -1320,6 +1320,7 @@ fn main() {
         .add_plugins(hud_fade::plugin)
         .add_plugins(fallback::plugin)
         .add_plugins(throw::plugin)
+        .add_plugins(ai_triggers::plugin)
         .add_plugins(demo_music::plugin)
         .add_plugins(determinism::plugin)
         .init_resource::<UsePanel>()
@@ -1535,6 +1536,8 @@ mod fallback;
 mod throw;
 #[path = "play_special_goals.rs"]
 mod special_goals;
+#[path = "play_ai_triggers.rs"]
+mod ai_triggers;
 #[path = "play_demo_music.rs"]
 mod demo_music;
 #[path = "play_determinism.rs"]
@@ -2713,9 +2716,10 @@ struct Loaded {
     /// on the face at its attach_item
     face_clips: [Option<OverlayClip>; 2],
     throw_clips: [Option<OverlayClip>; 2],
-    /// the stance's place_hi overlay (Sc_w1/w2_place_hi: a Roller or Sentry set down)
+    /// the stance's place overlay (its type's OMT_PLACE_ITEM_HIGH, `place_names`: Sc_w1/w2_place_hi, the
+    /// Supermutant's Sc_w1/w2_gutter_ball: a Roller or Sentry set down)
     place_clips: [Option<OverlayClip>; 2],
-    /// the throwing hand: bone and the grip point in its frame
+    /// the throwing hand: bone and the grip point in its frame (from the throw clip, else the place clip)
     throw_hand: Option<(usize, Vec3)>,
     /// the skill's toggle overlays, [on, off] by stance (its type's motion set's OMT_SPECIAL_ON / OFF,
     /// `Game::skill_overlays`; play_skills.rs): Tex's Sc_w1_bz_start / bz_stop (the deathmatch and
@@ -4679,6 +4683,24 @@ fn switch_clips_of(model: &Character, game: &Game, weapons: &[HeldWeapon], holst
     clips
 }
 
+/// OMT_PLACE_ITEM_HIGH (35: the OMT_ name table's `0x407d44 "OMT_PLACE_ITEM_HIGH", 35` at 0x3bfc88): the overlay
+/// an IOU_PLACE_ON_GROUND item's use plays (FUN_00121170: the Roller, the Sentry).
+const OMT_PLACE_ITEM_HIGH: i64 = 35;
+
+/// The place overlay's clip names of a character of type `ty`, for its two stances (FUN_001314c0: `Sc_` + the
+/// stance + the script when the overlay's prefix-type isn't 0, else the script itself): its motion set's
+/// OMT_PLACE_ITEM_HIGH overlay, `place_hi` in the squad's sets and most others, `gutter_ball` in ms_mutant (the
+/// Supermutant's: e23, e01, m03_a, m03_b); the squad's `Sc_w1_place_hi` / `Sc_w2_place_hi` without one (#428).
+fn place_names(game: &Game, ty: Option<&bf_viewer::bf::character_type::CharacterType>) -> [String; 2] {
+    let o = ty.and_then(|t| game.motion_sets.get(&t.motion_set))
+        .and_then(|ms| ms.overlays.iter().find(|o| o.motion_type == OMT_PLACE_ITEM_HIGH && !o.script.trim().is_empty()));
+    [1, 2].map(|stance| match o {
+        Some(o) if o.prefix != 0 => format!("Sc_w{stance}_{}", o.script.trim()),
+        Some(o) => o.script.trim().to_string(),
+        None => format!("Sc_w{stance}_place_hi"),
+    })
+}
+
 /// A reload / throw clip by name with its events, and its bone masks (all animated bones but the
 /// root; without the legs and pelvis too: everything from the feet up to where the two legs
 /// meet; and all animated bones, the root among them).
@@ -4978,7 +5000,10 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
     let use_clips = ["Sc_w1_use_item", "Sc_w2_use_item"].map(|n| overlay_clip(&model, game, n, feet));
     let face_clips = ["Sc_w1_bring2face", "Sc_w2_bring2face"].map(|n| overlay_clip(&model, game, n, feet));
     let throw_clips = ["Sc_w1_throw_grenade", "Sc_w2_throw_grenade"].map(|n| overlay_clip(&model, game, n, feet));
-    let place_clips = ["Sc_w1_place_hi", "Sc_w2_place_hi"].map(|n| overlay_clip(&model, game, n, feet));
+    // the place overlay: its type's motion set's OMT_PLACE_ITEM_HIGH (35, the OMT_ name table at 0x3bfc88), which
+    // an IOU_PLACE_ON_GROUND item's use plays (FUN_00121170): the squad's and most sets' `place_hi`, ms_mutant's
+    // (the Supermutant's) `gutter_ball` (#428); a set without one has the squad's name
+    let place_clips = place_names(game, ty.as_ref()).map(|n| overlay_clip(&model, game, &n, feet));
     // the skill's toggle overlays, per stance: a prefixed script is Sc_w1_ / Sc_w2_ + script,
     // otherwise the clip's whole name (Tex's bz_start serves both his stances). Looked up where the
     // game's command handler does, in the character's TYPE (0x122500-0x122587 reads type+0x2cc, its
@@ -5016,18 +5041,22 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
         let m = ty.as_ref().and_then(|t| game.motion_sets.get(&t.motion_set)).and_then(|ms| ms.motions.iter().find(|m| m.motion_type == mt));
         [1, 2].into_iter().find_map(|stance| m.and_then(|m| m.clip(0, false, stance, 0, has)).and_then(|n| overlay_clip(&model, game, &n, feet)))
     });
-    // the throwing hand: whichever hand moves further between reaching for the grenade and letting go
-    let throw_hand = throw_clips[0].as_ref().and_then(|c| {
+    // the throwing hand: whichever hand moves further between reaching for the grenade and letting go (in
+    // the place overlay, between its reach and its let-go, for a type with no throw overlay: the
+    // Supermutant's `gutter_ball`, #428)
+    let hand_clip = throw_clips[0].as_ref().map(|c| (c, EV_RELEASE)).or(place_clips[0].as_ref().map(|c| (c, EV_PLACED)));
+    let throw_hand = hand_clip.and_then(|(c, let_go)| {
         let at = |t: f32| model.world(&model.pose(game, c.clip, t, None, 0.0));
-        let (reach, release) = (c.event(EV_REACH).unwrap_or(0.2), c.event(EV_RELEASE).unwrap_or(c.duration * 0.55));
+        let (reach, release) = (c.event(EV_REACH).unwrap_or(0.2), c.event(let_go).unwrap_or(c.duration * 0.55));
         let (a, b) = (at(reach), at(release));
         [weapon::TRIGGER_HAND, weapon::SUPPORT_HAND].iter().filter_map(|k| model.hardpoints.get(k))
             .map(|&(bone, hp)| (a[bone].transform_point3(hp.point).distance(b[bone].transform_point3(hp.point)), bone, hp.point))
             .max_by(|x, y| x.0.total_cmp(&y.0)).map(|(_, bone, point)| (bone, point))
     });
-    info!("{label} reload {:?} / throw {:?} clips, throwing hand {:?}",
+    info!("{label} reload {:?} / throw {:?} / place {:?} clips, throwing hand {:?}",
           reload_clips.iter().map(|c| c.as_ref().map(|c| c.duration)).collect::<Vec<_>>(),
-          throw_clips.iter().map(|c| c.as_ref().map(|c| c.duration)).collect::<Vec<_>>(), throw_hand.map(|h| h.0));
+          throw_clips.iter().map(|c| c.as_ref().map(|c| c.duration)).collect::<Vec<_>>(),
+          place_clips.iter().map(|c| c.as_ref().map(|c| (c.duration, c.event(EV_REACH), c.event(EV_PLACED)))).collect::<Vec<_>>(), throw_hand.map(|h| h.0));
     p.throwing = None;
     // (a new character has no item in use and nothing on its face: the OrgSen's mode 1 is gone, #21)
     p.using = None;
@@ -7870,6 +7899,9 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             // the AI's throw (the grenade goal, play_throw.rs): the release clears its impulse bit
             // (0x117d01) and pushes at 12 + 18 p^2 along the thrower's own frame, the body's facing here
             let ai = std::mem::take(&mut p.ai_throw);
+            // (an AI placer's Roller seeks with the placer as its owner, its point along the placer's facing,
+            // the body's: play_grenade.rs `launch_grenades`, #428)
+            let by = ai.then(|| (p.who(), facing * Vec3::NEG_Z));
             let (pos, velocity) = if placed {
                 // a placed one is let go from the hand and drops at the feet
                 (hand, carry)
@@ -7880,7 +7912,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
                 let push = if ai { grenade::ai_throw_velocity(facing, power, mass) } else { grenade::throw_velocity(camera::aim_turn(p), power, mass) };
                 (hand + grenade::throw_nudge(), push + carry)
             };
-            p.thrown.push(grenade::Thrown { pos, velocity, kind, landed: false, team: ai.then_some(p.team) });
+            p.thrown.push(grenade::Thrown { pos, velocity, kind, landed: false, team: ai.then_some(p.team), by });
         }
     }
 

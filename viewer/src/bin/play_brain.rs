@@ -1442,6 +1442,19 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     let accuracy = accuracy_at(b.accuracy, n, b.follows);
     // (the cover fields' clocks: the blacklist, DEBUG1's timer, the dodge's cooldown)
     b.cover.tick(dt);
+    // the goals a level's ai-trigger pushed (#428, play_ai_triggers.rs): over every goal of the brain's own,
+    // which wait under them (the goal machine takes no event meanwhile: their +0x88 bit 13) and start again
+    // when the last is gone. GUTTERBALL stands and fires nothing; the scripted pound is the pound's
+    let mut graph = graph;
+    if let Some(busy) = ai_triggers::run(m, &mut b.cover, graph.as_deref_mut(), kits, &b.label, dt) {
+        let mut npc = m.npc.unwrap_or(testtools::Npc { id: 0, fight: true, face: m.yaw, follow: false });
+        npc.face = m.yaw;
+        m.npc = Some(npc);
+        testtools::npc_ai(m, None, None, dt);
+        m.aim = busy.aim;
+        m.brain = Some(b);
+        return;
+    }
     // a follower: the squad's wingman follow, firing at what it sees
     if b.follows {
         if b.base.is_none() {
