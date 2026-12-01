@@ -77,11 +77,16 @@ default, 60 at least) and their bits (`enable-left`, `enable-right`, h_18ed19af,
   hit reaction plays is dropped (logged at `BF_COVER_LOG=1`). The side is the game's: the point's
   right is the ORIENTATION's first column, and `enable-left` alone peeks against it
   (todo/26-enemy-behaviour/answers-384.md §1).
-* **A goal pushed on top** (for #386, the grenade throws): when the goal machine pops a goal
-  (FUN_000377b0), the one under it is started again (its start, 0x37d85), not resumed. So after a
-  THROW_GRENADE DEBUG1's start runs again: FUN_00036970, then a fresh pick from where the
+* **A goal pushed on top** (the grenade throws, #386, [throw.md](throw.md)): when the goal machine
+  pops a goal (FUN_000377b0), the one under it is started again (its start, 0x37d85), not resumed. So
+  after a THROW_GRENADE DEBUG1's start runs again: FUN_00036970, then a fresh pick from where the
   character is, which can't take the point it stands on (under 0.75 m from its hips): it runs
-  ATTACK_VARY for 5 s and picks again from where that leaves it. The demo pushes no goal yet.
+  ATTACK_VARY for 5 s and picks again from where that leaves it. The demo does it since #386: an
+  event's THROW_GRENADE (EVT_TGT_IN_GROUP, EVT_TGT_ENTRENCHED) ends the cover goal (`cover::end`, as
+  FUN_0003b750 calls the running goal's end first) and the cover's start runs again once the throw
+  is done (`Cover::goal` None). A cover grenadier's own push (from the walk, state 7, state 8:
+  `Cover::throw_asked`) pauses the cover goal instead and it goes on where it was (the cover's pushes
+  clear the restart bits of the goal under them, 0x3074f, 0x30d11, 0x312eb).
 
 **Against the footage** (todo/132-mutants; the cover's own shots C1-C5 aren't filmed, so its
 timings are the code's):

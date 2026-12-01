@@ -4,12 +4,11 @@
 
 * #26: the attack goals' other moves (strafes, crouches out of cover, repositioning for a clear
   line), calling for help, investigating noises and bodies,
-  the idle variations (pauses, cautious looks, crouches, walks), grenades.
+  the idle variations (pauses, cautious looks, crouches, walks). The grenade throw is #386's
+  ([throw.md](throw.md); what it leaves is listed there).
 * Of the cover (#384), not done: the help call EVT_ALARM_CLOSE_RANGE the pick posts (part F); the
   squad's side (a squad record's 10 s re-pick, the leader's EVT_ORDER_* broadcasts, FUN_0002fa90's
-  turns out of cover: no level character has a squad record); the cover grenadier's throws
-  (brain+0x464 bit 2, THROW_GRENADE from the walk and from state 7: part D) and the restart of
-  DEBUG1 after a goal pushed on top (#386); the fire on the walk to cover and back (FUN_00024f80 at
+  turns out of cover: no level character has a squad record); the fire on the walk to cover and back (FUN_00024f80 at
   20 and 35 degrees: the demo's enemy drive holds fire while it moves); the arrival's slow-down
   (FUN_0002fba0); the look the pick sets toward its route (brain+0x478, the sensor's vtable +0x3c,
   brain+0x3c4 bit 14); the threat score's Molotov runner and grenadier cases; FUN_00023d00's second
@@ -17,7 +16,8 @@
   alone, which is 1 out of reach too, and the ray only in state 2; the demo's needs the target in
   reach and the ray clear, from the target's hips and head since #244's fix round:
   `Sensor::sees_at`); the timed re-pick's gate
-  for a pushed goal (+0x88 bit 13; no goal is pushed in the demo); FUN_000237b0's carrying on of the
+  for a pushed goal (+0x88 bit 13; only the cover grenadier's push pauses the cover goal in the demo, and
+  the gate isn't modelled for it); FUN_000237b0's carrying on of the
   last seen place by the target's velocity (the sensor keeps no velocity: the peek's side takes the
   place itself); a crouch-walking type's walk kept crouched (FUN_0004d970 keeps the crouch at a walk
   for one; the demo's walk stands it up); a dodge sent while a hit reaction plays is dropped
@@ -30,8 +30,8 @@
   it, 0x3057b). The draw again after a refusal uses the same number (the game draws a fresh one).
   Footage: C1-C5 (todo/26's shot list: the cover cycle's timings and peeks with the 23 s re-pick,
   the 8 m rule, the three hits, the flank with its +30 degrees, DEBUG1's half-hit-points cover)
-  aren't filmed, nor answers-384's peek with the grenades off, the restart across a throw, or a live
-  read of the hips.
+  aren't filmed, nor answers-384's peek with the grenades off or a live read of the hips (the restart
+  across a throw is take06's, [throw.md](throw.md)).
 * Of the fallback (#383): the Supermutant's pound and the Shadoon's rocks, which its entry draws
   first; the crouch-to-stand wait before the walk; the line fe56cd97; MOVE_BACK's own draw
   (ATTACK_VARY's RUN_BACK / WALK_BACK, part C); a squad type's walk (it has no drive); the 85 that

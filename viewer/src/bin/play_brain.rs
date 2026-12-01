@@ -1208,6 +1208,12 @@ impl Brain {
     pub fn label(&self) -> &str {
         &self.label
     }
+
+    /// Its target (FUN_00049ca0), if it has one: BF_TEST_AI_THROW's post names it as the event's subject
+    /// (play_throw.rs).
+    pub fn target(&self) -> Option<Who> {
+        self.target
+    }
 }
 
 /// Whether BF_BRAIN_LOG is set.
@@ -1268,6 +1274,11 @@ pub fn spawned(m: &mut Player, t: &Trigger, level: &Level, ty: &CharacterType, p
                  match b.home_mode { 1 => "stays", 3 => "runs", 4 => "dashes", _ => "walks" },
                  format!("{}{} m across, {} m high", if leash.on { "" } else { "off till home, " }, leash.radius, leash.height),
                  if follows { ", follows the leader" } else { "" });
+    }
+    // its grenades: the placement's `<inventory>` items (each through FUN_0014ce90 into the character's own
+    // store, the ammo among them); the thrown types are the throw goal's (play_throw.rs, #386)
+    for &(kind, n) in placement.map_or(&[][..], |p| &p.items[..]) {
+        m.goals.throw.give(kind, n);
     }
     m.brain = Some(Box::new(b));
 }
@@ -1425,7 +1436,7 @@ pub fn sense(m: &mut Player, me: usize, sight: &[Seen], dt: f32) -> Option<(usiz
 #[allow(clippy::too_many_arguments)]
 pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[follow::Mate], slot: usize, heading: f32, dt: f32, target: Option<Vec3>,
              patrols: &[PatrolPoint], game: &Game, n: i64, graph: Option<&mut bf_viewer::bf::nav::Graph>, everyone: &[follow::Lead],
-             profiles: &[cover::Profile]) {
+             profiles: &[cover::Profile], kits: &[grenade::GrenadeKit]) {
     let Some(mut b) = m.brain.take() else { return };
     let log = log_on();
     let accuracy = accuracy_at(b.accuracy, n, b.follows);
@@ -1452,10 +1463,30 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     }
     let mut graph = graph;
     let mut npc = m.npc.unwrap_or(testtools::Npc { id: 0, fight: true, face: m.yaw, follow: false });
+    // the grenade throw (#386, play_throw.rs): its triggers' posts (the sense step), the goal machine's take
+    // of an event and the goal's update, over everything but a hit reaction (EVT_TGT_ENTRENCHED 21.5 and
+    // EVT_TGT_IN_GROUP 21.75 are over the walk home's 20.19 and the fight's 18). While the goal runs it
+    // stands, turned to its throw point, and fires nothing: its update zeroes the move (0x35490)
+    throw::init(m, game, b.personality);
+    // (its home's world point, found once: the leash's home object, which `home_node` sets)
+    let home = graph.as_deref_mut().and_then(|g| b.home_node(m, g));
+    let known = m.sensor.contacts.len();
+    let foe = b.target.and_then(|w| goals::Foe::of(m, w, everyone));
+    // (what the cover goals see of the fight this frame, play_cover.rs; FUN_00036970's verdict on the target
+    // among it)
+    let ctx = (known > 0).then(|| cover_ctx(m, &b.label, &b.leash, b.target, b.follows, game, everyone, profiles));
+    if let throw::Out::Busy { face, aim } = throw::run(m, &mut b.cover, graph.as_deref_mut(), game, kits, b.personality, foe, ctx.as_ref(), everyone, &b.label, dt) {
+        npc.face = face;
+        m.npc = Some(npc);
+        testtools::npc_ai(m, None, None, dt);
+        m.aim = aim;
+        goals::stand(m);
+        m.brain = Some(b);
+        return;
+    }
     // the home area first (EVT_PAST_HOME_AREA's GOAL_PATH_TOWARD_HOME, 20.19, over EVT_ENEMY_SEEN's
     // 18 and the calm goals: play_goals.rs `past_home`); it walks home and doesn't fire
     if let Some(g) = graph.as_deref_mut() {
-        let home = b.home_node(m, g);
         let homeward = goals::homeward(game, b.personality);
         if let Some(h) = home.filter(|_| goals::past_home(m, &b.leash, b.home_refused, homeward)) {
             if !m.goals.toward {
@@ -1482,11 +1513,8 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     let guard = goals::guarding(m, dt);
     // alert: its attack goal (play_goals.rs: the approach, the pursuit; the moves of #26 aside, it
     // fights where it stands), facing the target, or its last place
-    let known = m.sensor.contacts.len();
     if known > 0 {
-        // (what the cover goals see of the fight this frame, play_cover.rs; FUN_00036970's verdict
-        // on the target among it)
-        let ctx = cover_ctx(m, &b.label, &b.leash, b.target, b.follows, game, everyone, profiles);
+        let ctx = ctx.expect("a fight has its context");
         if m.goals.attack.is_none() {
             // (the fight begins, or its attack goal is drawn again after ATTACK_COVER ended: the walk
             // it had given up, the attack goal's start resetting the route, FUN_0002e490; the patrol
@@ -1543,6 +1571,16 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
                 let (standoff, near) = (goals::standoff(m, game), goals::near_bound(m, game));
                 let pursue = goals::pursues(game, b.personality);
                 let turn = if cover::runs(goal) { cover::fight(&mut b.cover, m, graph.as_deref_mut(), goal, &ctx, dt) } else { cover::Turn::Vary };
+                // (a cover grenadier's push of GOAL_THROW_GRENADE from its walk, its state 7 or 8: the goal
+                // runs from the next frame, the cover goal under it paused, play_throw.rs `push`. The walk's
+                // sets brain+0x534 bit 8 only when the start accepted it (0x31308-0x3132d), so it asks
+                // again each frame until then)
+                if let Some(reset) = b.cover.throw_asked.take() {
+                    let started = throw::push(m, &mut b.cover, graph.as_deref_mut(), kits, Some(f), Some(&ctx), everyone, &b.label, reset);
+                    if started && !reset {
+                        b.cover.thrown_on_walk();
+                    }
+                }
                 match turn {
                     cover::Turn::Walked => true,
                     cover::Turn::Stand(f) => {
@@ -1727,6 +1765,7 @@ fn cover_ctx<'a>(m: &Player, label: &'a str, leash: &'a goals::Leash, target: Op
         reach: m.loaded.as_ref().and_then(|l| l.weapons.get(m.weapon)).map_or(ai_range(m), |w| reticle::reach(m, &w.def)),
         outnumbered,
         numbers,
+        grenadier: m.goals.throw.grenadier,
     }
 }
 

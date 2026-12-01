@@ -89,6 +89,11 @@ pub const GOAL_PAUSE_CROUCH: i64 = 99;
 pub const QG_ALLOW_COMBAT: u32 = 0xF023_3972;
 pub const QG_ALLOW_COVER: u32 = 0xEA87_4132;
 pub const QG_IDLE_TIME: u32 = 0xED46_A645;
+/// h_e1575d8d, the cover grenadier (FUN_0003a4a0 sets brain+0x464 bit 2): h_032b0602's entry for event
+/// 2 (priority 1.1, GOAL_NOOP) carries it, so a brain with that personality throws grenades from
+/// cover (the walk to it, ATTACK_COVER's state 7 and 8: FUN_0002fd40, GOAL_THROW_GRENADE pushed through
+/// FUN_00024540) and its THROW_GRENADE has the shorter minimum distance (0x34cfc: 9 m, not 11).
+pub const QG_GRENADIER: u32 = 0xE157_5D8D;
 /// An entry's quick goal list (h_f48f8744) and a quick goal of it (h_edf09800).
 const H_QUICK_GOALS: u32 = 0xF48F_8744;
 const H_QUICK_GOAL: u32 = 0xEDF0_9800;
