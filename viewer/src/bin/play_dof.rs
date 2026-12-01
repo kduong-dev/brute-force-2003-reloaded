@@ -23,8 +23,10 @@
 //! **The pass** (`dof.wgsl`): the picture downsampled twice by 2 x 2 box steps — the half-size
 //! copy and the quarter-size one — then one full-screen quad over the frame,
 //! `1/4 sharp + 1/2 half + 1/4 quarter`, blended by
-//! `alpha = clamp((64 (2S - 1) n + 2 bias_byte - 255) / 255, 0, 1)`, S = S_byte / 255, with `n`
-//! the number of byte steps between the pixel's depth and the focus. **The depth is compared as
+//! `alpha = clamp(min(1, 64 (2S - 1) n / 255) + (2 bias_byte - 255) / 255, 0, 1)`, S = S_byte / 255,
+//! with `n` the number of byte steps between the pixel's depth and the focus (the `min` is the
+//! combiner's stage clamp: the slope term saturates before the negative bias is added, answers.md
+//! §11; at low health the whole far field is `2 bias_byte / 255`). **The depth is compared as
 //! z-buffer bytes, not metres**: `z(d) = (1 - near / d) far / (far - near)` with the follow
 //! camera's own clip planes (0.1 and, by the level, 250 / 100 / 300 / 350 / 800), the pixel's byte
 //! the top 8 bits of the 24-bit fixed-point value, `floor(z x 16777215) >> 16`, the sky 255 (the
@@ -40,7 +42,9 @@
 //! The pass runs after the tonemapping and before the Vengar view's pass, which is before the
 //! scope view's and the HUD's — the game's stage 8 runs before its HUD too, so the scope's frame
 //! and the bars draw over the blur. It draws nothing while S is 0 (neither scoped nor hurt), so
-//! there is no component to add or remove.
+//! there is no component to add or remove. The bytes are made in PostUpdate after the camera shake
+//! (`shake::apply_shake`): the game shakes the camera before its effect block, so the focus depths
+//! are measured through the same shaken view the depth buffer is drawn from.
 //!
 //! Test hooks: `BF_DOF_LOG=1` prints each change (on and off, the kind, the focus and its byte,
 //! S, the bias byte, the health and the far field's alpha); `BF_DOF=<from>-<to>[:<hp%>],...` holds
@@ -88,12 +92,14 @@ const DOF_LOW_HEALTH: f32 = 0.5;
 /// The scope's S byte (0xff: FUN_000702a0's scope branch stores S = 1 as +0x117 = 255).
 const SCOPE_S: u8 = 255;
 /// The scope's bias byte (0x7f, in the scope branch 0x7138e-0x71549: the byte of bias -1/255, "0"
-/// within a step: the alpha is (64 n - 1) / 255, so n = 0 is sharp and n = 1 is 0.247).
+/// within a step: the alpha is `min(1, 64 n / 255) - 1/255`, so n = 0 is sharp, n = 1 is 0.247 and
+/// n of 4 or more is 254 / 255).
 const SCOPE_BIAS: u8 = 127;
 /// Low health's S byte: `trunc(255 x 0.8f)` (0x40de18: 255 x 0.8f is 204.000003), so 2S - 1 is 0.6
 /// and a byte step is 38.4 / 255 of alpha.
 const LOW_S: u8 = 204;
-/// The focus's ease in the scope (m a second, cam+0x118's 1000 at 0x40de20).
+/// The focus's ease in the scope (m a second): cam+0x1f8, the eased distance in metres, moves toward
+/// its target at 1000 (0x40de20; +0x118 is the byte made from it).
 const DOF_FOCUS_RATE: f32 = 1000.0;
 /// The follow camera's near plane (m; clip-plane-near h_04570f05, 0.1 on every follow camera,
 /// answers.md §5), which the game clamps the focus to and builds its z-buffer from.
@@ -184,11 +190,16 @@ fn depth_byte(d: f32, near: f32, far: f32) -> u8 {
 }
 
 /// Shader 0x1e's alpha for a pixel `n` byte steps from the focus (stages 2-7 of the definition at
-/// 0x3dfc90, answers.md §2): `clamp(64 (2S - 1) n / 255 + bias, 0, 1)` with S = S_byte / 255 and
-/// the bias `bias_byte x 2 / 255 - 1`, which is `(64 (2S - 1) n + 2 bias_byte - 255) / 255`.
+/// 0x3dfc90, answers.md §2 and §11): `clamp(min(1, 64 (2S - 1) n / 255) + bias, 0, 1)` with S =
+/// S_byte / 255 and the bias `bias_byte x 2 / 255 - 1`. The `min` is the stage clamp: stage 6
+/// writes the slope term to r0 and every stage's register write is clamped to [-1, 1] (the NV2A's,
+/// and xemu's `clamp(..., -1.0, 1.0)` per stage), so the slope saturates at 1 before stage 7 adds the
+/// negative bias. At low health that makes the far field (n of 7 or more, 38.4 / 255 a step) `2
+/// bias_byte / 255` whatever its depth; in the scope n of 4 or more is 254 / 255.
 fn alpha(bytes: Bytes, n: u32) -> f32 {
     let s = bytes.s as f32 / 255.0;
-    ((64.0 * (2.0 * s - 1.0) * n as f32 + 2.0 * bytes.bias as f32 - 255.0) / 255.0).clamp(0.0, 1.0)
+    let slope = (64.0 * (2.0 * s - 1.0) * n as f32 / 255.0).min(1.0);
+    (slope + (2.0 * bytes.bias as f32 - 255.0) / 255.0).clamp(0.0, 1.0)
 }
 
 /// The scope's bytes for a focus `d` metres deep (FUN_000702a0 0x7138e-0x71549): S 255, the focus's
@@ -222,8 +233,9 @@ pub fn plugin(app: &mut App) {
     app.add_plugins((ExtractComponentPlugin::<DofPass>::default(), UniformComponentPlugin::<DofPass>::default(), PassPlugin))
         .init_resource::<Focus>()
         .add_systems(OnEnter(AppState::Playing), |mut commands: Commands| commands.insert_resource(Focus::default()))
-        .add_systems(Update, update.after(follow_camera).after(reticle::update_reticle).before(update_weapons)
-            .run_if(in_state(AppState::Playing)))
+        // (after the shake has turned the view: the game shakes the camera before its screen-effect
+        // block, so both focus depths are measured through the view the picture is drawn from)
+        .add_systems(PostUpdate, update.after(shake::apply_shake).run_if(in_state(AppState::Playing)))
         // (the depth must be bindable as a texture: bevy creates it from the camera's usages,
         // before the render world's extraction and its view targets)
         .add_systems(PostUpdate, depth_usage.before(CameraUpdateSystem));
@@ -289,20 +301,23 @@ fn update(time: Res<Time>, player: Res<Player>, reticle: Res<reticle::Reticle>, 
     if !scoped {
         focus.taken = false;
     }
-    // the live camera, which the low-health focus measures along (FUN_000621c0 through the view
-    // matrix: the depth along the view axis, + in front)
+    // the live camera as it is drawn, shaken (apply_shake runs first), which both focus depths are
+    // measured through (FUN_000621c0 through the view matrix: a point's depth along the view axis,
+    // + in front)
     let eye = cams.iter().next().map(|(_, _, _, tr)| (tr.translation, tr.rotation * Vec3::NEG_Z));
+    let view_depth = |p: Vec3| eye.map(|(at, forward)| (p - at).dot(forward));
     let mut metres = 0.0;
     let bytes = if scoped {
-        // the focus: the centre ray's depth within the clip planes, taken at once and then followed
-        let target = reticle.depth.clamp(near, far);
+        // the focus: the centre ray's point's depth (`Reticle::depth` for the unshaken view) within
+        // the clip planes, taken at once and then followed
+        let target = view_depth(reticle.point).unwrap_or(reticle.depth).clamp(near, far);
         focus.depth = if focus.taken { toward(focus.depth, target, DOF_FOCUS_RATE * dt) } else { target };
         focus.taken = true;
         metres = focus.depth;
         Some(scope_bytes(focus.depth, near, far))
     } else if !player.dead {
         // the hips' depth along the view axis, from the camera as it is now
-        metres = eye.map_or(near, |(at, forward)| (missile::root_point(&player) - at).dot(forward));
+        metres = view_depth(missile::root_point(&player)).unwrap_or(near);
         low_health_bytes(share, metres, near, far)
     } else {
         None
@@ -501,35 +516,42 @@ mod tests {
         assert_eq!((focus_byte(4.9, 0.1, 250.0), focus_byte(5.1, 0.1, 250.0)), (249, 250));
     }
 
-    /// Shader 0x1e's alpha in byte steps: the scope's 0, 0.247, 0.498, 0.749, 1 for n = 0..4 (S 255,
-    /// bias 127: (64 n - 1) / 255) and low health's 38.4 / 255 a step on its bias.
+    /// Shader 0x1e's alpha in byte steps, with the combiner's stage clamp (answers.md §11): the scope's
+    /// (S 255, bias 127) 0, 0.247, 0.498, 0.749 for n = 0..3 and 254 / 255 from n = 4 (the slope
+    /// saturates at 1 before the bias of -1/255 is added); low health's (S 204) 38.4 / 255 a step
+    /// against its bias, saturating at n = 7, so every n from 7 is the same alpha, `2 bias_byte / 255`.
     #[test]
     fn the_alpha_is_the_games_formula() {
         let scope = Bytes { s: SCOPE_S, focus: 254, bias: SCOPE_BIAS };
-        let steps: Vec<f32> = (0..6).map(|n| alpha(scope, n)).collect();
-        for (got, want) in steps.iter().zip([0.0, 63.0 / 255.0, 127.0 / 255.0, 191.0 / 255.0, 1.0, 1.0]) {
+        let steps: Vec<f32> = (0..8).map(|n| alpha(scope, n)).collect();
+        for (got, want) in steps.iter().zip([0.0, 63.0 / 255.0, 127.0 / 255.0, 191.0 / 255.0, 254.0 / 255.0, 254.0 / 255.0, 254.0 / 255.0, 254.0 / 255.0]) {
             assert!((got - want).abs() < 1e-6, "{steps:?}");
         }
         // low health at a quarter (bias byte 63, bias -0.506): sharp for n <= 3 (3 x 38.4 + 126 - 255
-        // is under 0), 0.07 at 4 and 0.22 at 5, 0.55 at 7 and over the top from n = 10
+        // is under 0), 0.096, 0.247 and 0.398 at n = 4, 5 and 6 (the slope still under 1), and 126 / 255
+        // = 0.494 for every n from 7 (the unclamped sum was 0.548 at 7, 0.699 at 8 and 1 from 10)
         let low = Bytes { s: LOW_S, focus: 247, bias: 63 };
         assert_eq!((alpha(low, 0), alpha(low, 3)), (0.0, 0.0));
-        for n in [4.0, 5.0, 7.0] {
-            assert!((alpha(low, n as u32) - (38.4 * n + 126.0 - 255.0) / 255.0).abs() < 1e-5);
+        for (n, want) in [(4u32, 0.096), (5, 0.247), (6, 0.398)] {
+            assert!((alpha(low, n) - want).abs() < 1e-3, "n {n}");
+            assert!((alpha(low, n) - (38.4 * n as f32 + 126.0 - 255.0) / 255.0).abs() < 1e-5, "n {n}");
         }
-        assert_eq!((alpha(low, 9) < 1.0, alpha(low, 10)), (true, 1.0));
+        for n in [7, 8, 9, 10, 20, 100, 255] {
+            assert!((alpha(low, n) - 126.0 / 255.0).abs() < 1e-6, "n {n}");
+        }
     }
 
     /// The scope aimed far (focus 254, a wall at 50 m): answers.md §1's bands. The pixel's alpha is
-    /// by its depth byte against the focus byte: fully blurred under 5 m, 75% from 5.0-6.2 m, 50% to
-    /// 8.2 m, 25% to 12.2 m, sharp from 12.2-23.2 m, and 25% for the far field and the sky.
+    /// by its depth byte against the focus byte: fully blurred (254 / 255) under 5 m, 75% from
+    /// 5.0-6.2 m, 50% to 8.2 m, 25% to 12.2 m, sharp from 12.2-23.2 m, and 25% for the far field and
+    /// the sky.
     #[test]
     fn the_scope_aimed_far_makes_bands() {
         let focus = scope_bytes(50.0, 0.1, 250.0);
         assert_eq!(focus, Bytes { s: 255, focus: 254, bias: 127 });
         let alpha_at = |d: f32| alpha(focus, focus.focus.abs_diff(depth_byte(d, 0.1, 250.0)) as u32);
-        assert_eq!(alpha_at(2.0), 1.0);
-        assert_eq!(alpha_at(4.9), 1.0);
+        assert!((alpha_at(2.0) - 254.0 / 255.0).abs() < 1e-6);
+        assert!((alpha_at(4.9) - 254.0 / 255.0).abs() < 1e-6);
         assert!((alpha_at(5.5) - (3.0 * 64.0 - 1.0) / 255.0).abs() < 1e-6);
         assert!((alpha_at(7.0) - (2.0 * 64.0 - 1.0) / 255.0).abs() < 1e-6);
         assert!((alpha_at(10.0) - (64.0 - 1.0) / 255.0).abs() < 1e-6);
@@ -539,12 +561,13 @@ mod tests {
     }
 
     /// The low-health bias byte by hit points (answers.md §8's predictions): 0 / 6 / 25 / 63 / 102 at
-    /// 49.9 / 47.6 / 40 / 25 / 10%, and the rest of §8's table (30% is left out: 127.5 x 0.4 is 51.0
-    /// in the real numbers and 50.99999 in single precision, the game's, so it's a knife edge); S
-    /// 204; the focus the hips' byte (Hawk 246, Flint and Brutus 247, Tex 248 at their camera booms).
+    /// 49.9 / 47.6 / 40 / 25 / 10%, and the rest of §8's table. 30% is a knife edge: 127.5 x 0.4 is
+    /// 51.0 in the real numbers and 50.99999 in single precision, the game's, so the byte is 50 there
+    /// and 51 a little under (29.9%). S 204; the focus the hips' byte (Hawk 246, Flint and Brutus
+    /// 247, Tex 248 at their camera booms).
     #[test]
     fn low_health_bytes_follow_the_hit_points() {
-        for (hp, bias) in [(0.499, 0), (0.476, 6), (0.45, 12), (0.40, 25), (0.35, 38), (0.299, 51), (0.25, 63), (0.20, 76),
+        for (hp, bias) in [(0.499, 0), (0.476, 6), (0.45, 12), (0.40, 25), (0.35, 38), (0.30, 50), (0.299, 51), (0.25, 63), (0.20, 76),
                            (0.14, 91), (0.10, 102), (0.05, 114), (0.03, 119), (0.01, 124), (0.0, 127)] {
             let b = low_health_bytes(hp, 3.2, 0.1, 250.0).expect("under half");
             assert_eq!((b.s, b.bias), (LOW_S, bias), "hp {hp}");
@@ -557,25 +580,40 @@ mod tests {
         }
     }
 
-    /// The blur grows as the hit points fall (bias -hp / 0.5, not hp / 0.5 - 1): the far field (the
-    /// sky, byte 255) for Tex's focus 248 (n = 7) is answers.md §8's row, 0.05 at 49.9% to 0.95 at 5%;
-    /// the character's own band stays sharp to 7.5% (n <= 1 needs the bias byte past 108).
+    /// The blur grows as the hit points fall (bias -hp / 0.5, not hp / 0.5 - 1), and with the stage
+    /// clamp (answers.md §8, §11.3) **the far field, 7 or more byte steps from the focus (the 255
+    /// band: everything past 23 m and the sky), is `2 bias_byte / 255` for every character**, its focus
+    /// byte only placing the nearer bands: 0, 0.196, 0.494, 0.80 and 0.894 at 49.9, 40, 25, 10 and 5%
+    /// for Hawk (focus 246, n = 9), Brutus (247, n = 8) and Tex (248, n = 7) alike. The effect starts
+    /// from nothing at half health and never quite reaches 1 (0.996 at death).
     #[test]
     fn the_blur_grows_as_health_falls() {
-        let far_field = |hp: f32| {
-            let b = low_health_bytes(hp, 3.9, 0.1, 250.0).unwrap();
-            (b.focus, alpha(b, 255 - b.focus as u32))
-        };
-        let row: Vec<f32> = [0.499, 0.45, 0.35, 0.25, 0.14, 0.05].iter().map(|&hp| far_field(hp).1).collect();
-        for (got, want) in row.iter().zip([0.05, 0.15, 0.35, 0.55, 0.77, 0.95]) {
-            assert!((got - want).abs() < 0.012, "{row:?}");
+        for (hp, want) in [(0.499, 0.0), (0.476, 0.047), (0.40, 0.196), (0.25, 0.494), (0.10, 0.80), (0.05, 0.894), (0.01, 0.973), (0.0, 0.996)] {
+            for hips in [2.9, 3.4, 3.9] {
+                let b = low_health_bytes(hp, hips, 0.1, 250.0).unwrap();
+                let got = alpha(b, 255 - b.focus as u32);
+                assert!((got - want).abs() < 0.0015, "hp {hp}, hips {hips} m (focus {}): {got}", b.focus);
+            }
         }
-        assert!(row.windows(2).all(|w| w[0] < w[1]));
+        // it grows as health falls
+        let far: Vec<f32> = [0.499, 0.45, 0.35, 0.25, 0.14, 0.05, 0.0].iter()
+            .map(|&hp| { let b = low_health_bytes(hp, 3.9, 0.1, 250.0).unwrap(); alpha(b, 255 - b.focus as u32) }).collect();
+        assert!(far.windows(2).all(|w| w[0] < w[1]), "{far:?}");
+        // the nearer bands start at their own health (answers.md §11.3's rows): n = 6 below 45%, 5 below
+        // 37.5%, 4 below 30%, 3 below 22.5%, 2 below 14.7%, 1 below 7.3%; each cell is (hp, n, alpha)
+        for (hp, n, want) in [(0.45, 6, 0.0), (0.40, 6, 0.100), (0.25, 6, 0.398), (0.10, 6, 0.704), (0.35, 5, 0.051), (0.25, 5, 0.247),
+                              (0.25, 4, 0.096), (0.10, 4, 0.402), (0.20, 3, 0.048), (0.20, 2, 0.0), (0.14, 2, 0.015), (0.10, 1, 0.0),
+                              (0.05, 1, 0.045)] {
+            let b = low_health_bytes(hp, 3.9, 0.1, 250.0).unwrap();
+            assert!((alpha(b, n) - want).abs() < 0.0015, "hp {hp}, n {n}: {}", alpha(b, n));
+        }
+        // the character's own band (n = 0) never blurs, and the one next to it (n = 1) is sharp to 7.3%
+        for hp in [0.499, 0.4, 0.25, 0.1, 0.08, 0.01, 0.0] {
+            assert_eq!(alpha(low_health_bytes(hp, 3.9, 0.1, 250.0).unwrap(), 0), 0.0, "hp {hp}");
+        }
         for hp in [0.499, 0.4, 0.25, 0.1, 0.08] {
-            let b = low_health_bytes(hp, 3.9, 0.1, 250.0).unwrap();
-            assert_eq!((alpha(b, 0), alpha(b, 1)), (0.0, 0.0), "hp {hp}");
+            assert_eq!(alpha(low_health_bytes(hp, 3.9, 0.1, 250.0).unwrap(), 1), 0.0, "hp {hp}");
         }
-        assert!(alpha(low_health_bytes(0.05, 3.9, 0.1, 250.0).unwrap(), 1) > 0.0);
     }
 
     /// `BF_DOF`'s windows: seconds, then an optional `:<hp%>` (a quarter without one).

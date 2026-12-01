@@ -4,7 +4,7 @@
 // frame (SRC_ALPHA / INV_SRC_ALPHA) whose pixel shader picks the copy by the depth:
 //
 //   rgb   = 1/4 sharp + 1/2 half + 1/4 quarter
-//   alpha = clamp(64 (2S - 1) |t0.a - focus| + bias, 0, 1)
+//   alpha = clamp(min(1, 64 (2S - 1) |t0.a - focus|) + bias, 0, 1)
 //
 // with t0.a the depth buffer's top 8 bits (the 24-bit depth surface bound as a texture and read as
 // A8R8G8B8, so .a is bits 31..24: the depth's top byte), c0 = S (+0x117), c1 = the focus (+0x118)
@@ -13,7 +13,14 @@
 // the z-buffer's 8-bit value, and the combiner's constants are those bytes exactly, so in byte steps
 // n = |depth byte - focus byte|
 //
-//   alpha = clamp((64 (2S - 1) n + 2 bias_byte - 255) / 255, 0, 1),  S = S_byte / 255
+//   alpha = clamp(min(1, 64 (2S - 1) n / 255) + (2 bias_byte - 255) / 255, 0, 1),  S = S_byte / 255
+//
+// The min is the combiner's stage clamp (answers.md §11): stage 6 writes the slope term to r0 with a
+// x4 output mapping, every general-combiner stage's register write is clamped to [-1, 1] (the NV2A's;
+// xemu's psh.c emits clamp(..., -1.0, 1.0) for each), and stage 7 reads r0 back and adds the bias. So
+// the slope saturates at 1 BEFORE the negative bias is added: at low health (2S - 1 = 0.6, 38.4 / 255
+// a step) every pixel 7 or more steps from the focus, which is the whole far field, has the alpha
+// 2 bias_byte / 255 whatever its distance, and in the scope (64 / 255 a step) n >= 4 is 254 / 255.
 //
 // The z-buffer's value of a surface d metres deep is the projection's own (FUN_0006ee30:
 // m22 = far / (far - near), m23 = -near far / (far - near), m32 = 1):
@@ -112,10 +119,12 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     // the depth at this pixel (multisampled: sample 0, the same pixel the main pass's quad covers)
     let pixel = vec2<i32>(in.uv * dof.screen.xy);
     let byte = depth_byte(textureLoad(depth_texture, pixel, 0));
-    // the shader's alpha: the steps from the focus byte, 64 (2S - 1) of the byte range each, and the
-    // bias (stage 7: + (2 c2 - 1) = 2 bias_byte / 255 - 1)
+    // the shader's alpha: the steps from the focus byte, 64 (2S - 1) of the byte range each, saturated
+    // at 1 (stage 6's register write is clamped), then the bias (stage 7: + (2 c2 - 1) =
+    // 2 bias_byte / 255 - 1)
     let n = abs(byte - dof.focus_byte);
-    let alpha = clamp((64.0 * (2.0 * dof.s_byte / 255.0 - 1.0) * n + 2.0 * dof.bias_byte - 255.0) / 255.0, 0.0, 1.0);
+    let slope = min(1.0, 64.0 * (2.0 * dof.s_byte / 255.0 - 1.0) * n / 255.0);
+    let alpha = clamp(slope + (2.0 * dof.bias_byte - 255.0) / 255.0, 0.0, 1.0);
     if dof.view > 1.5 {
         return vec4<f32>(to_linear(vec3<f32>(byte / 255.0)), 1.0);
     }

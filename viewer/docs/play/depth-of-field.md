@@ -5,7 +5,9 @@ camera block's depth of field (`FUN_000702a0`, 0x7173c-0x7188d) and the renderer
 (`FUN_000e7d40`), whose composite `FUN_000e5730` draws shader **0x1e** in mode 2. The reading of
 the code is `todo/38-depth-of-field/answers.md` (the analyst's); this page is what the demo does with
 it. An earlier version of the page (and the ticket's comments) had the depth in **metres** and the
-low-health bias as `hp / 0.5 - 1`: both were wrong, see "What the first version got wrong" below.
+low-health bias as `hp / 0.5 - 1`: both were wrong, and the first fix missed the combiner's **stage
+clamp** (§11 of the answers), which makes the far field at low health `2 bias_byte / 255`, the same
+for every character: see "What the first version got wrong" below.
 
 ## What the game does
 
@@ -44,13 +46,19 @@ full-screen quad, SRC_ALPHA over the frame, with the depth buffer bound as a tex
 
 ```
 rgb   = 1/4 sharp + 1/2 half + 1/4 quarter
-alpha = clamp(64 (2S - 1) |t0.a - focus| + bias, 0, 1)            (S, t0.a, focus in 0..1)
-      = clamp((64 (2S - 1) n + 2 bias_byte - 255) / 255, 0, 1)    (n = |depth byte - focus byte|)
+alpha = clamp(min(1, 64 (2S - 1) |t0.a - focus|) + bias, 0, 1)                   (S, t0.a, focus in 0..1)
+      = clamp(min(1, 64 (2S - 1) n / 255) + (2 bias_byte - 255) / 255, 0, 1)    (n = |depth byte - focus byte|)
 ```
 
-In byte steps `n`, the scope's alpha (S 255, bias byte 127) is `(64 n - 1) / 255`: **0, 0.247, 0.498,
-0.749, 1** for n = 0..4. At low health (S byte 204, 2S - 1 = 0.6) a step is 38.4 / 255 = 0.15 of
-alpha, against the bias: `(38.4 n + 2 bias_byte - 255) / 255`.
+**The `min` is the stage clamp.** Stage 6 writes the slope term (`4 |r1.a|`) to r0, every
+general-combiner stage's register write is clamped to [-1, 1] (the NV2A's; xemu's translator emits
+`clamp(..., -1.0, 1.0)` for each stage), and stage 7 reads r0 back and adds the bias as a separate
+sum. So the slope saturates at 1 **before** the negative bias is added. The scope's alpha (S 255,
+bias byte 127) is `min(1, 64 n / 255) - 1/255`: **0, 0.247, 0.498, 0.749** for n = 0..3 and **0.996**
+from n = 4. At low health (S byte 204, 2S - 1 = 0.6) a step is 38.4 / 255 = 0.15 of alpha up to n = 6
+and the slope is 1 from n = 7, so every pixel 7 or more steps from the focus, which is the whole
+far field, has the same alpha, **`2 bias_byte / 255`, about k, whatever its depth and whichever
+character it is**.
 
 **The depth bytes** (near 0.1, far 250; `depth_byte` and the aim's `focus_byte` in `play_dof.rs`, from
 answers.md §4). A byte step is 0.2 m wide near the camera and tens of metres wide far off:
@@ -70,25 +78,37 @@ answers.md §4). A byte step is 0.2 m wide near the camera and tens of metres wi
 
 (The bands move by a few percent with the far plane: far 100 starts byte 255 at 20.4 m, 350 at 23.9
 m.) So **in the scope aimed at a far wall** (focus 254, anything from 23.2 m up): under 5 m fully
-blurred, 5.0-6.2 m 75%, 6.2-8.3 m 50%, 8.3-12.2 m 25%, **12.2-23.2 m sharp**, and the far field,
-the wall and the sky 25% (n = 1: 81% sharp + 12.5% half + 6% quarter, a soft edge, not a blur).
-**Aimed at a figure 5.2 m off** (focus 250): 4.2-5.0 m sharp, the figure itself 25%, 6-8 m 50%.
+blurred (0.996), 5.0-6.2 m 75%, 6.2-8.3 m 50%, 8.3-12.2 m 25%, **12.2-23.2 m sharp**, and the far
+field, the wall and the sky 25% (n = 1: 81% sharp + 12.5% half + 6% quarter, a soft edge, not a
+blur). **Aimed at a figure 5.2 m off** (focus 250): 4.2-5.0 m sharp, the figure itself 25%, 6-8 m 50%.
 
 **At low health** the focus byte is the hips' depth, which is the boom to a few centimetres: at a
-level view Hawk 2.9 m (byte 246), Flint 3.2 and Brutus 3.4 (247), Tex 3.9 (248); one byte more of
-focus moves every pixel's `n` by one, 0.15 of alpha. The bias byte by hit points:
+level view Hawk 2.9 m (byte 246), Flint 3.2 and Brutus 3.4 (247), Tex 3.9 (248). The focus byte only
+places the **near** bands (one byte more moves every nearer pixel's `n` by one, 0.15 of alpha); the
+far field, past 23 m and the sky (byte 255), is 7 steps or more from any of them (Tex 7, Brutus and
+Flint 8, Hawk 9) and so has the one alpha. The bias byte by hit points, and the alpha of each band
+(answers.md §8 and §11.3, the corrected tables):
 
-| hp | 49.9% | 47.6% | 45% | 40% | 35% | 25% | 20% | 14% | 10% | 5% | 1% |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| bias byte | 0 | 6 | 12 | 25 | 38 | 63 | 76 | 91 | 102 | 114 | 124 |
-| far field and sky, Tex (n = 7) | 0.05 | 0.10 | 0.15 | 0.25 | 0.35 | 0.55 | 0.65 | 0.77 | 0.85 | 0.95 | 1 |
-| far field and sky, Brutus (n = 8) | 0.20 | 0.25 | 0.30 | 0.40 | 0.50 | 0.70 | 0.80 | 0.92 | 1 | 1 | 1 |
+| hp | 49.9% | 47.6% | 45% | 40% | 35% | 30% | 25% | 20% | 14% | 10% | 5% | 1% |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| bias byte | 0 | 6 | 12 | 25 | 38 | 50 | 63 | 76 | 91 | 102 | 114 | 124 |
+| **n >= 7, the far field and the sky, every character** | 0 | 0.047 | 0.094 | 0.196 | 0.298 | 0.392 | 0.494 | 0.596 | 0.714 | 0.80 | 0.894 | 0.973 |
+| n = 6 (12-23 m for Tex) | 0 | 0 | 0 | 0.100 | 0.202 | 0.296 | 0.398 | 0.500 | 0.617 | 0.704 | 0.798 | 0.876 |
+| n = 5 | 0 | 0 | 0 | 0 | 0.051 | 0.145 | 0.247 | 0.349 | 0.467 | 0.553 | 0.647 | 0.725 |
+| n = 4 | 0 | 0 | 0 | 0 | 0 | 0 | 0.096 | 0.198 | 0.316 | 0.402 | 0.496 | 0.575 |
+| n = 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0.048 | 0.165 | 0.252 | 0.346 | 0.424 |
+| n = 2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0.015 | 0.101 | 0.195 | 0.274 |
+| n = 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0.045 | 0.123 |
 
-A band `n` byte steps from the focus starts to blur when the bias byte reaches `(255 - 38.4 n) / 2`:
-the character's own band (n <= 1) stays sharp down to 7.3% (bias byte 109), the band behind or in
-front of him (n = 2) from 14.7%, n = 3 from 22.5%, n = 4 from 30%, n = 5 from 37.5%, n = 6 (Tex's
-12-23 m) from 45% (0.10 at 40%, 0.90 at death: it never reaches 1), and the far field (n = 7 or 8) from
-the first byte below half.
+(30% is a knife edge: 127.5 x 0.4 is 51.0 in the real numbers and 50.99999 in single precision, the
+game's, so the byte is 50; the byte at 10% lands on 102.) So **nothing happens on the frame health
+crosses half**: the pass comes on with the far field at alpha 0, and the blur then grows linearly
+with the lost health, far field first (from the first bias byte, just under 50%), then each band
+at its own health: n = 6 (Tex's 12-23 m) from 45%, n = 5 from 37.5%, n = 4 from 30%, n = 3 from
+22.5%, n = 2 from 14.7%, the band next to the character (n = 1) from 7.3% (bias byte 109), and the
+character's own band (n = 0) never. The far field never quite reaches 1 (0.973 at 1%, 0.996 at
+death). Healing back is the same in reverse, a fade to 0, then the switch-off at 50% with nothing
+to see.
 
 ## What the demo does
 
@@ -97,13 +117,19 @@ tonemapping and the Vengar view's pass: so before the scope view's pass and the 
 stage 8 runs before its HUD (the scope's frame and the bars stay sharp over the blur).
 
 - **The bytes** (`scope_bytes`, `low_health_bytes`, `update`): the table above. The scope's focus is
-  `reticle::Reticle::depth` (the centre ray's hit point along the view), clamped to the map's
-  follow-camera clip planes (`Game::follow_cameras`, near 0.1) and eased at 1000 m/s, taken at
-  once on the scope's first frame; the flag clears whenever the character isn't scoped and alive. The
-  low-health focus is `missile::root_point` (the hips: the feet + the clip's root-height) dotted
-  with the live camera's forward from its transform, each frame, with nothing eased. `k` and the
-  bias byte are worked in single precision in the game's order, so 30% is a knife edge (127.5 x 0.4 is
-  51.0 in the real numbers and 50.99999 in single precision: byte 50).
+  the centre ray's hit point (`reticle::Reticle::point`) measured along the live camera's forward
+  (what `Reticle::depth` is for the unshaken view), clamped to the map's follow-camera clip planes
+  (`Game::follow_cameras`, near 0.1) and eased at 1000 m/s, taken at once on the scope's first frame;
+  the flag clears whenever the character isn't scoped and alive. The low-health focus is
+  `missile::root_point` (the hips: the feet + the clip's root-height) measured the same way, each
+  frame, with nothing eased. `k` and the bias byte are worked in single precision in the game's
+  order, so 30% is a knife edge (127.5 x 0.4 is 51.0 in the real numbers and 50.99999 in single
+  precision: byte 50).
+- **After the camera shake**: the bytes are made in PostUpdate after `shake::apply_shake`, which
+  turns the view a little for a blast. The game shakes the camera before its effect block, so the
+  depths are measured through the shaken view the depth buffer is drawn from (read in an Update
+  system they would be the unshaken view's). Checked with a kick at 0.5 s: the camera's roll as the
+  pass sees it is 0 before and about 0.004-0.013 rad after.
 - **The depth**: Bevy's depth texture is reverse-Z, its value the camera's near / z (0 where nothing
   was drawn). The shader turns it into metres, then `z_buffer(d)`, then `floor(floor(z x 16777215) /
   65536)`, and **the sky and anything past the far plane are byte 255**, nothing drawn is the far end,
@@ -117,7 +143,7 @@ stage 8 runs before its HUD (the scope's frame and the bars stay sharp over the 
 - **The picture's values**: read and written as sRGB, the console's frame-buffer values, as the
   scope view's pass does.
 
-## What the first version got wrong (corrected 2026-12-01)
+## What the first version got wrong (corrected 2026-12-01, twice)
 
 The first version (the ticket's comments 2-4, todo/283 leads §4.3 and this page before) compared
 **metres** (`alpha = 64 (2S - 1) |z - focus| + bias`, "the game's, so |z - focus| is metres"), took the
@@ -129,25 +155,41 @@ as health falls (`hp / 0.5 - 1` runs the other way: it is -0.04 at 48% and -1 at
 focus is the hips' depth along the live view, not a constant. Measured on e40's beach (Tex, the
 cliff, the edge energy of the picture's high frequencies, 100% = full health): the old build left
 **47% at 47.6%, 25% and 10% alike**, a step (its metres made everything but a one-centimetre band
-fully blurred the moment health was under half); the new one 97% at 49.9, 94% at 47.6, 84% at 40,
-67% at 25 and 52% at 10.
+fully blurred the moment health was under half).
+
+**The first fix (b48dc33) missed the stage clamp.** It summed the slope and the bias in one
+expression, `64 (2S - 1) n / 255 + bias`, and clamped the sum. Stage 6 writes the slope term to r0 and
+stage 7 adds the bias afterwards (answers.md §11), and every stage's register write is clamped to
+[-1, 1], so the slope saturates at 1 first. The sum overstated the far field at low health by
+0.05-0.35 (Tex's n = 7 / Brutus's n = 8: 0.10 / 0.25 at 47.6%, 0.55 / 0.70 at 25%, 0.85 / 1.0 at
+10%, and 1.0 for Hawk's n = 9 there; against 0.047, 0.494 and 0.80 for all of them) and made it
+depend on the character. The scope changes by 1/255 only (0.996 for n of 4 or more, where the sum
+gave 1).
 
 ## What the demo shows
 
 - **Low health** (Tex, e40's beach, the cliff 45-60 m off, `BF_TEST_HEALTH`): bias bytes 0, 6, 25,
   63 and 102 at 49.9, 47.6, 40, 25 and 10% as predicted; S byte 204; focus byte 248 (the hips
-  4.02 m deep with the camera pitched down 0.05); the far field's alpha 0.05, 0.10, 0.25, 0.55, 0.85
-  (n = 7). In the alpha view (`BF_DOF_VIEW=alpha`) the character's silhouette is 0 at 25% and at 10%,
-  the ground steps up in bands from 0 near the camera to the far-field value, and the cliff and
-  the sky are flat at it. The cliff's edge energy falls 100, 97, 94, 84, 67, 52% over 100, 49.9,
-  47.6, 40, 25, 10%: a soft growth, as the code says (the mix is a 2x2 and a 4x4 box, so even at
-  alpha 0.85 a rock texture keeps over half its detail).
+  4.02 m deep with the camera pitched down 0.05); the far field's alpha 0, 0.047, 0.196, 0.494 and
+  0.80 (n = 7). In the alpha view (`BF_DOF_VIEW=alpha`) the character's silhouette is 0 at 25% and at
+  10%, the ground steps up in bands from 0 near the camera to the far-field value, and the cliff and
+  the sky are flat at it. The cliff's edge energy falls 100, 98, 88, 70, 55% over 49.9, 47.6, 40,
+  25 and 10% (100% at full health and at 49.9: nothing blurs yet): a soft growth, as the code says
+  (the mix is a 2x2 and a 4x4 box, so even at alpha 0.80 a rock texture keeps over half its detail).
+- **The far field is the same for every character** (the stage clamp; BF_DOF holds the share, the
+  real camera and hips: e40's beach, the alpha view and the depth view of one frame, HUD off, every
+  pixel's byte against its alpha): Tex (focus 248, the sky and the far ground byte 255 at n = 7) and
+  Hawk (focus 246, n = 9, and byte 254 at n = 8 as well) both give the far field **0.196, 0.494 and
+  0.800 (grey 50, 126, 204 of 255) at 40, 25 and 10%**; Tex's 12-23 m band (byte 254, n = 6) is 0.098,
+  0.396 and 0.702 (answers §11.3: 0.100, 0.398, 0.704). No byte differs from the formula by more than
+  a level.
 - **#35 take07**, Brutus at 47.6% (50 of 105 hit points) in front of e34's gate, the demo with
   `BF_MAP=e34 BF_CHARACTER=brutus BF_TEST_GOTO=-55.78,30.28,-58.2,40.0 BF_TEST_GO_AT=999
-  BF_TEST_HEALTH=50`: bias byte 6, focus byte 248 (the hips 3.76 m deep), the gate wall about 10 m
-  off (n 5 or 6: alpha 0): **all 30 frames are the same, pixel for pixel, as at full health**, where
-  the take shows no blur either (edge energy within 3% of the picture at 62% health). Main's old
-  build blurred all 30 frames (mean difference from full health 1.34).
+  BF_TEST_HEALTH=50`: bias byte 6, focus byte 248 (the hips 3.76 m deep), the far field at 0.047,
+  the gate wall about 10 m off (n 5 or 6: alpha 0): **all 30 frames are the same, pixel for pixel, as
+  at full health** (nothing in them is past 23 m), where the take shows no blur either (edge energy
+  within 3% of the picture at 62% health). Main's old build blurred all 30 frames (mean difference
+  from full health 1.34).
 - **The scope aimed far** (Hawk on the flat floor, `BF_CAMERA_AIM_AT=4.5,-1.05,-30`: the ray ends
   52.6 m out, focus byte 254; the far floor and the sky are byte 255): the alpha view with the HUD
   off, down the centre column: **0.247** over the sky and far floor (rows 0-419, byte 255), **0**
@@ -168,9 +210,10 @@ fully blurred the moment health was under half); the new one 97% at 49.9, 94% at
   frame, which repeats, with the HUD off; every pixel's byte against its alpha): the scoped ruler
   (five dummies at 3-22 m, the ray 52.6 m out, S 255, focus 254, bias 127: 8 bytes between 246 and
   255 over 920 000 pixels) has each byte at exactly one alpha, the formula's, 0, 63, 127, 191 and
-  255 of 255 for n = 0, 1, 2, 3 and 4 or more (byte 255, the far field and the sky, and 253 both at
-  63); e40's beach at 25% (S 204, focus 248, bias 63: 16 bytes, 240 to 255) has 0 up to n = 3 and
-  25, 63, 101, 140 and 178 for n = 4 to 8. No byte differs from the formula by more than a level.
+  254 of 255 for n = 0, 1, 2, 3 and 4 or more (byte 255, the far field and the sky, and 253 both at
+  63); e40's beach at 25% (S 204, focus 248, bias 63: 16 bytes, 240 to 255) has 0 up to n = 3, then
+  25, 63, 101 for n = 4, 5, 6 and **126 for every n from 7** (the byte 240 at n = 8 too). No byte
+  differs from the formula by more than a level.
 - **Healing and dying**: a medkit from 40 hit points takes the pass off at 50% in one step (no
   fade); a death turns it off on the death frame (`BF_DOF_LOG`'s "off").
 - **Scoped at low health**: the scope's block wins (S 255, bias 127, focus the ray's), and on leaving
@@ -178,13 +221,15 @@ fully blurred the moment health was under half); the new one 97% at 49.9, 94% at
   0.6 m and moves out with the camera's boom: no easing of its own.
 - **Regressions**: five scenes of 60 frames at full health with no scope (sdm_e34's run, the flat
   test map, e34's Brutus, Brutus's Vengar view, the tutorial's start): **0 frames differ** from
-  main (0584b22). The HUD, the scope's frame and the Vengar view draw after the pass and are
-  unchanged (the alpha view shows the HUD and the frame over the grey).
+  main (0584b22); re-run after the stage clamp and the move behind the shake (sdm_e34, the flat map
+  and the Vengar view: 0 of 60 each). The HUD, the scope's frame and the Vengar view draw after the
+  pass and are unchanged (the alpha view shows the HUD and the frame over the grey).
 - **Tests**: 8 in `play_dof.rs` (the depth byte against answers.md §4's bands and the other far
-  planes, the focus byte's truncation and the two quantisers, the alpha in byte steps, the scope's
-  bands, the bias bytes by hit points 0 / 6 / 25 / 63 / 102 and the rest of the table, the blur
-  growing as health falls and the character's band staying sharp, the hook's windows, the focus's
-  ease), 118 lib and 453 demo tests pass.
+  planes, the focus byte's truncation and the two quantisers, the alpha in byte steps with the stage
+  clamp, the scope's bands, the bias bytes by hit points 0 / 6 / 25 / 63 / 102 and the rest of the
+  table, the far field's alpha the same for Hawk, Brutus and Tex at 0 / 0.196 / 0.494 / 0.80 /
+  0.894, the nearer bands' cells of §11.3 and the character's band staying sharp, the hook's
+  windows, the focus's ease), 118 lib and 453 demo tests pass.
 
 ## Checking it
 
@@ -198,7 +243,9 @@ fully blurred the moment health was under half); the new one 97% at 49.9, 94% at
 - `BF_DOF_VIEW=alpha|depth|off`: `alpha` draws the blend's alpha as grey (white is fully blurred)
   and `depth` the depth byte as grey (rows of 245-255 look all white: read the values, not the
   look), both instead of the picture; `off` leaves the pass out (an A / B of the same frame).
-  `BF_NO_HUD=1` hides the HUD and the scope's frame, which draw over the views.
+  `BF_NO_HUD=1` hides the HUD and the scope's frame, which draw over the views. **`alpha` and `depth`
+  draw only while the pass is on**: with S 0 (full health, not scoped) they show the plain picture,
+  so combine them with `BF_DOF`, `BF_TEST_HEALTH` or the scope.
 - Low health: `BF_TEST_HEALTH=<hp>` starts the character at that many hit points (Tex has 115: 54.74
   is 47.6%); `BF_TEST_HURT=<character>,<amount>,<s>` takes them down in play (play_chatter.rs; a hit
   of 15 or more knocks him down for a few seconds, which moves the camera). The scope: the scope's
@@ -218,6 +265,10 @@ fully blurred the moment health was under half); the new one 97% at 49.9, 94% at
 - **The game's live bytes** (the shot list's C2 / B4: cam+0x117 .. +0x119, +0x1f8, R+0x110 ..
   +0x120 through the health steps and the scope) are not read. The bias byte's direction rests on
   the code and on take07's "no visible blur" at 47.6%.
+- **The stage clamp** rests on the hardware's semantics (the NV2A clamps each stage's register
+  write to [-1, 1]) and on xemu's translator (its format strings), not on a take: C1 / C2's takes at
+  25% and 10% on anything past 23 m (0.49 and 0.80, against 0.55 and 0.85 or more without the
+  clamp) would settle it, best on a Hawk or Brutus view, where the unclamped values were highest.
 - **The strength against the original** at low health below half (the shot list's C1) and the scope
   with a near object against a far wall are not filmed.
 - **A hit's knock-down, crouching and a squad switch** change the hips' place and the camera: the
