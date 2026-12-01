@@ -253,10 +253,10 @@ const SEEN_OUT: u32 = 1 << 5;
 const SHORT: u32 = 1 << 7;
 /// brain+0x534 bit 8 (0x3132d: `or [brain+0x534], 0x100` after FUN_00024540 returned 1, 0x31308: the walk's
 /// push of THROW_GRENADE was **accepted**, its start returning 1; the walk tests it at 0x312c8, so it
-/// asks again every frame until then): a cover grenadier's walk has thrown. **A guess:** where the game
-/// clears it isn't read (no `and` on brain+0x534 clears bit 8: only bits 3, 4, 5 and 7 at 0x30556, 0x30561,
-/// 0x30609, 0x30bfa, 0x30c05), so the game may push from the walk once in a brain's life; the demo clears
-/// it with a new pick, so each walk to a point may throw once.
+/// asks again every frame until then): a cover grenadier's walk has thrown. The cover pick clears it
+/// (FUN_0002f270's found path, 0x2f635-0x2f641: `and ecx, 0xfffffeff`; the path through 0x2f7c8 clears
+/// bit 0 only), so the start's pick and every re-pick lets the walk to the new point push once more
+/// (`pick`).
 const THROWN_WALK: u32 = 1 << 8;
 /// What a cover grenadier's push of GOAL_THROW_GRENADE (FUN_00024540(brain, 0x2c, 1, the target, 0,
 /// 1.3, 0)) asks of the brain (play_throw.rs `push`): from the walk to cover (0x312b9-0x31333: every
@@ -630,6 +630,7 @@ fn pick(cv: &mut Cover, m: &mut Player, g: &mut Graph, ctx: &Ctx, min: f32, max:
     let at_p = g.nodes[p as usize].at;
     cv.state = 0;
     cv.pick_dist = at_p.xz().distance(me.xz());
+    // (the walk's throw flag is the pick's to clear: 0x2f635-0x2f641)
     cv.flags &= !(BLOWN | THROWN_WALK);
     if let Some(old) = cv.point {
         g.nodes[old as usize].state &= !nav::CLAIMED;

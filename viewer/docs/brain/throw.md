@@ -108,8 +108,10 @@ todo/132-mutants take06 and take08 (the Uglys' Frags). The throw itself is the s
   pushes the goal itself (FUN_00024540(brain, 0x2c, 1, its target, 0, 1.3, 0): priority 1, a life of
   1.3 s; `push`) from ATTACK_COVER's **walk to the point** (**every frame until the goal's start
   accepts it**: brain+0x534 bit 8 is set only when FUN_00024540 returned 1, 0x31308-0x3132d, and a
-  push whose start refuses is popped, so the walk asks again next frame; `Cover::throw_asked`,
-  `thrown_on_walk`), from **state 7** (stepped out) and from **state 8** (the pop-up) while the
+  push whose start refuses is popped, so the walk asks again next frame; the cover pick clears the
+  bit, 0x2f635-0x2f641, so the start's pick and every re-pick lets the walk to the new point push
+  once more; `Cover::throw_asked`, `thrown_on_walk`), from **state 7** (stepped out) and from
+  **state 8** (the pop-up) while the
   peek timer runs, each of the last two after clearing the throw's cooldown and stopping the peek
   timer, *instead of* the fire. The throw point is then the target where it is now, the least
   distance 9 m. The cover goal is **paused**, not ended: it goes on where it was when the throw
@@ -203,10 +205,7 @@ period of 1.0 s + one step (take06's four intervals between the uses, 10.13, 9.2
 and take08's 9.4 to 10.2 s are whole numbers of a period of about 1.03 s: 9 of them, 9.3 s, where a
 period of exactly 1.0 s would have had the second throw 10.0 s after the first); the throw's frame
 (the demo's level facing: a game's aim frame may carry a pitch); the grenade flag holder+0x54
-bit 0 taken as set; a pushed goal's life of 1.3 s ending the goal before the use; the cover's
-`THROWN_WALK` cleared at each pick (a guess: the asm has no clear of brain+0x534 bit 8 anywhere, the only
-`and`s on holder+0x4f4 clear bits 3, 4, 5 and 7, at 0x30556, 0x30561, 0x30609, 0x30bfa and 0x30c05, so the
-game may push from the walk once in a brain's life, where the demo's grenadier may push once on each walk).
+bit 0 taken as set; a pushed goal's life of 1.3 s ending the goal before the use.
 
 **Not done:** an AI target's ENTRENCHED (the squad has no brain goals); the cover grenadier's pushes from
 state 7 and state 8 (the code is written, a run hasn't reached them: only the walk's has been seen); the grenade in the
