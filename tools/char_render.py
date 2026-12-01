@@ -244,7 +244,7 @@ class Character:
             self.bind[b] = (R, -t @ R)                  # bone -> model (row vectors)
         self.parent, self.ppoint, self.cpoint = {}, {}, {}
         for j in walk(arch):
-            if X.hname(j.name) == 'h_151ace78':
+            if X.hname(j.name) in ('joint', 'h_151ace78'):   # recovered name, or the old hash spelling
                 a = A(j)
                 c = a['child-part']
                 self.parent[c] = a['parent-part']
@@ -287,7 +287,7 @@ class Character:
         return np.array(out)
 
     def _geoset(self, g):
-        rec = A(next(e for e in walk(g) if X.hname(e.name) == 'h_fde50e9f'))
+        rec = A(next(e for e in walk(g) if X.hname(e.name) in ('batch', 'h_fde50e9f')))  # name, or old hash
         cnt = rec['h_0fdf830e']
         if cnt >> 16:                                  # NV2A push buffer: size << 16 | index count
             prim, idx = self._pushbuffer(rec['h_fbb881da'])
@@ -361,7 +361,7 @@ class Character:
             f = 0.0 if j == i else float(np.clip((t - times[i]) / max(times[j] - times[i], 1e-9), 0, 1))
             off = 4
         else:
-            x = t / a.get('h_f63f0f49', 1 / 30)
+            x = t / a.get('sample-rate', a.get('h_f63f0f49', 1 / 30))   # name, or old hash spelling
             i = max(0, min(int(x), n - 1)); j = min(i + 1, n - 1); f = float(np.clip(x - i, 0, 1))
             off = 0
         fa, fb = raw[i * per + off:(i + 1) * per], raw[j * per + off:(j + 1) * per]
