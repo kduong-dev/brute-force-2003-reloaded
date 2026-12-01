@@ -330,8 +330,8 @@ pub struct Fade {
     /// LOADING cover (play_warmup.rs) comes down, as the game's first frame is, and then
     /// `LEVEL_FADE` starts (FUN_0007f960)
     waiting: bool,
-    /// the level's start fade is the one running: the game's clock and the real time (s) it has
-    /// run for, for BF_MISSION_LOG's line when it's done
+    /// the level's start fade is the one running: the game's clock and the app's real-time clock
+    /// (s of each) it has run for, for BF_MISSION_LOG's line when it's done
     level_ran: Option<(f32, f32)>,
     /// BF_NO_FADE: the scripts' 120s start no fade either (the level's start has none then, so a
     /// capture shows the picture as it was before the fades: `begin`)
@@ -653,8 +653,9 @@ fn script_fades(time: Res<Time>, mode: Res<MissionMode>, mut cutscenes: ResMut<s
 /// `frame_dt`, the capture's steps; a fade a script's 120 started this frame, `script_fades`, isn't
 /// stepped yet: it draws at k = 0), its quad's colour and alpha (in linear light, the game's blend
 /// on the picture's own values: GREY, `quad_colour`). BF_MISSION_LOG prints when the level's start
-/// fade begins and when it's done, with the game's clock and the real seconds it ran (the real
-/// time is the machine's under BF_CAPTURE), and each test fade and script fade as it starts.
+/// fade begins and when it's done, with the game's clock and the seconds of the app's real-time clock
+/// it ran for (`Time<Real>`: the machine's in live play, the capture's step a frame under BF_CAPTURE,
+/// play_determinism.rs `finish`), and each test fade and script fade as it starts.
 fn fade(time: Res<Time>, real: Res<Time<Real>>, mode: Res<MissionMode>, mut fade: ResMut<Fade>, mut nodes: Query<&mut BackgroundColor>) {
     if fade.waiting && !loading_cover() {
         fade.start(LEVEL_FADE, false);
@@ -680,7 +681,7 @@ fn fade(time: Res<Time>, real: Res<Time<Real>>, mode: Res<MissionMode>, mut fade
     if let (Some((clock, wall)), false) = (fade.level_ran, fade.running()) {
         fade.level_ran = None;
         if mode.log {
-            println!("level start: the fade is done after {clock:.2} s of the game's clock ({wall:.2} s of real time)");
+            println!("level start: the fade is done after {clock:.2} s of the game's clock ({wall:.2} s of the app's real-time clock)");
         }
     }
     let want = fade.quad();

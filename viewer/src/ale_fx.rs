@@ -1081,10 +1081,15 @@ fn start_late(mut commands: Commands, time: Res<Time>, fixed: Option<Res<AleCloc
 /// first needs it; gone after this many frames.
 #[derive(Component)]
 struct WarmUp(u32);
-/// Frames the warm-up quads stay (the captures' 60 warm-up frames, and some), counted as the
-/// effects' clock steps (`AleClock`, #240: counting every frame, the frames a capture waits
-/// through before its simulation starts, whose number differs from run to run, made them go at
-/// another simulation time each run, and with them the entities' ids).
+/// Steps of the effects' clock (`AleClock`) the warm-up quads stay for: 90, which in a capture are
+/// its first 90 captured frames (6 s at 15 fps). The count is of steps, not frames (#240): the
+/// frames a capture waits through before its simulation starts (the LOADING cover, its 60 warm-up
+/// frames, a menu, a held simulation) have no step, so the quads go at the same simulation time on
+/// every run; counting every frame, their number (which differs from run to run, as pipelines
+/// compile on other threads) moved the time they went at, and with it the ids of the entities made
+/// after. Live play counts the frames it draws while the game's clock runs. The 90 is a choice (it
+/// began as the captures' 60 warm-up frames and some), long enough for the pipelines to be built,
+/// not a game value.
 const WARM_UP_FRAMES: u32 = 90;
 
 /// Draw each of an effect's materials once, far below the ground and never culled, so their

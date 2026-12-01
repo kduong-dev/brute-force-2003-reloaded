@@ -548,7 +548,7 @@ fn launch_grenades(mut commands: Commands, mut player: ResMut<Player>, mut squad
                 if !test {
                     // (heard as far as the blast is, `BLAST_HEARD`: an AI thrower's hiss starts at its release)
                     let volume = if t.team.is_some() { (1.0 - t.pos.distance(player.position) / BLAST_HEARD).clamp(BLAST_QUIET, 1.0) } else { 1.0 };
-                    trail(&mut commands, &mut player, kit, e, volume, ale.as_deref_mut());
+                    trail(&mut commands, &mut player, kit, e, volume, throw_salt(&t), ale.as_deref_mut());
                 }
                 e
             }
@@ -592,7 +592,8 @@ fn hold_grenade(mut commands: Commands, mut player: ResMut<Player>, kits: Option
         (Some(kind), None, Some((joint, point))) => {
             let Some(kit) = kits.0.get(kind) else { return };
             let e = kit.spawn_model(&mut commands, Transform::from_translation(point), Some(joint));
-            trail(&mut commands, &mut player, kit, e, 1.0, ale.as_deref_mut());
+            let salt = (kind as u32).wrapping_mul(0x85EB_CA6B) ^ (player.character as u32).wrapping_mul(0xC2B2_AE35);
+            trail(&mut commands, &mut player, kit, e, 1.0, salt, ale.as_deref_mut());
             held.0 = Some((e, kind));
         }
         (None, Some((e, _)), _) => {
@@ -603,17 +604,25 @@ fn hold_grenade(mut commands: Commands, mut player: ResMut<Player>, kits: Option
     }
 }
 
+/// A number of one throw's own for its trail's seed (`trail`): where it was let go, how fast, its
+/// type and whose it is, so two grenades let go in one step (two AI throwers') don't play one trail.
+fn throw_salt(t: &Thrown) -> u32 {
+    let bits = |v: Vec3| v.x.to_bits() ^ v.y.to_bits().rotate_left(11) ^ v.z.to_bits().rotate_left(22);
+    bits(t.pos).wrapping_mul(0x85EB_CA6B) ^ bits(t.velocity).wrapping_mul(0xC2B2_AE35) ^ (t.kind as u32).wrapping_mul(0x27D4_EB2F)
+        ^ t.team.map_or(0, |side| (side as u32 + 1).wrapping_mul(0x1656_67B1))
+}
+
 /// The attached effect type on grenade `e`: its ALE effects (grenade_trail's smoke) riding on it
 /// and its sounds (the Frag's hiss 10318b29), `volume` of their usual loudness (the player's own are
-/// at 1; an AI thrower's by its distance).
-fn trail(commands: &mut Commands, player: &mut Player, kit: &GrenadeKit, e: Entity, volume: f32, ale: Option<&mut bf_viewer::ale_fx::AleAssets>) {
+/// at 1; an AI thrower's by its distance). Their particles' seed is the simulation's time and the
+/// throw's own `salt` (`throw_salt`), not the entity's index (the ids a run hands out differ from
+/// the next run's, and with them the trail's particles, #240).
+fn trail(commands: &mut Commands, player: &mut Player, kit: &GrenadeKit, e: Entity, volume: f32, salt: u32, ale: Option<&mut bf_viewer::ale_fx::AleAssets>) {
     if let Some(ale) = ale {
         for (i, &effect) in kit.trail_fx.effects.iter().enumerate() {
             if let Some(fx) = ale.cached_recorded(effect) {
-                // (the seed from the simulation's time, not the entity's index: the ids a run hands out
-                // differ from the next run's, and with them the trail's particles, #240)
                 commands.spawn((Transform::default(), Visibility::default(),
-                                bf_viewer::ale_fx::AleEffect::new(fx, 0.0, 0x7A11_0000 ^ player.sim_time.to_bits().wrapping_mul(0x9E37_79B9) ^ i as u32), ChildOf(e)));
+                                bf_viewer::ale_fx::AleEffect::new(fx, 0.0, 0x7A11_0000 ^ player.sim_time.to_bits().wrapping_mul(0x9E37_79B9) ^ salt ^ i as u32), ChildOf(e)));
             }
         }
     }
@@ -1112,6 +1121,21 @@ fn tint(mut commands: Commands, time: Res<Time>, mut tint: ResMut<ScreenTint>, m
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #240: a throw's trail seed is its own: the same throw gets the same one every run, and two
+    /// let go in one step from another place, with another speed, of another type or by another side
+    /// (the AI throwers' of #386) get another.
+    #[test]
+    fn a_throws_trail_seed_is_its_own() {
+        let throw = |x: f32, vz: f32, kind: usize, team: Option<u8>| Thrown { pos: Vec3::new(x, 1.5, -4.0), velocity: Vec3::new(3.0, 5.0, vz), kind, landed: false, team };
+        let base = throw_salt(&throw(2.0, -12.0, 0, Some(1)));
+        assert_eq!(base, throw_salt(&throw(2.0, -12.0, 0, Some(1))));
+        assert_ne!(base, throw_salt(&throw(2.5, -12.0, 0, Some(1))));
+        assert_ne!(base, throw_salt(&throw(2.0, -11.0, 0, Some(1))));
+        assert_ne!(base, throw_salt(&throw(2.0, -12.0, 1, Some(1))));
+        assert_ne!(base, throw_salt(&throw(2.0, -12.0, 0, Some(2))));
+        assert_ne!(throw_salt(&throw(2.0, -12.0, 0, Some(0))), throw_salt(&throw(2.0, -12.0, 0, None)));
+    }
 
     /// #161: the power by the charge (0x1348fd-0x134941): 0.01 for any charge up to 0.3 (a hold
     /// under 0.19 s at 1.6 a second), 1 at the full meter, linear between.

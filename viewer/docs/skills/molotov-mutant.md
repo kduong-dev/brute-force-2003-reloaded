@@ -259,7 +259,8 @@ Molotov Mutant (55 HP):
     swing, and the fire sprites that hung above the start for 0.4 s are gone; one faint smoke puff is left there, which
     take02 6.30 and 6.33 s show too. The flame's place is this frame's (the first version, put from the last transform
     propagation, trailed the bottle by 0.13 s in a 15 fps capture, half a metre in the swing). (Sheets G and H.)
-  * **The blast debris.** Cause: the pickups' spin jitter is by entity index (play_pickups.rs `physics`), and the first
+  * **The blast debris.** Cause: the pickups' spin jitter was by entity index (play_pickups.rs `physics`; since #240 it's
+    by the number of bodies made, `next_jitter`), and the first
     round's `OnEnter(Playing)` loader reordered its unordered neighbours there, so every pickup of the rack had main's
     index + 3 (+ 5 before the warm-up quads were taken out of it): `BF_PICKUP_LOG` "came to rest" lines 420v1 and 413v1
     in main, 423v1 and 416v1 in the build. Bisected by switching the plugin's systems off one at a time

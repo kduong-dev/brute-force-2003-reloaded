@@ -18,6 +18,14 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
   leaves it out). **New:** `BF_CAPTURE_FREEZE=<n>` stops the simulation from captured frame n on
   (the clock is held, as under a menu), so the frames after it are drawn from one state that
   doesn't change: they must all be the same picture, which shows whether the drawing itself repeats.
+  Not at once, though: with `BF_CAPTURE_FREEZE=100` on the tutorial the frames keep changing for
+  33 more frames (the effects settle) before they go static, so "all the same" holds only from
+  there on (frame 133 here); compare the frames after that. Measured (190 frames, 89 pictures after
+  the freeze): 33 differ from the one before them, the last of them frame 133, by 0.13 mean at
+  most and mostly under 0.001, in the lava bursts' particles and faintly over the rest of the
+  picture; `BF_STATE_LOG` shows the particle quads' places and those of two cameras that are
+  children of the main one (and a quad on them) changing for those 33 frames while `t`, the
+  effects and the lights have stopped at the freeze. What keeps them moving wasn't traced.
   The front end's captures (`BF_MENU_PRESS` with `BF_CAPTURE`: `menu_NNN.png`, `brief_NNN.png`) are
   made to repeat the same way.
 * **What makes a run repeat** (`play_determinism.rs`): under `BF_CAPTURE` a run is made to repeat,
@@ -73,7 +81,15 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
      `menu_clock`: from the menu's first frame, as an exact difference of two times: with the clock
      at 10 s or at 14 s `now - opened` rounds differently in f32, which moved the sliding items and
      fading texts by a fraction of a pixel and the edges of their quads by 1-2 levels). The LOADING
-     cover's time-out is the machine's own time (`play_warmup.rs` `Cover::started`).
+     cover's time-out is the machine's own time (`play_warmup.rs` `Cover::started`). **The match's
+     clock** (`play_match.rs`) therefore runs on the capture's steps: `BF_MATCH="0.1,-"` (a 6 s time
+     limit) ends the match after 91 captured frames (the last is `frame_090`: "match over: 0 kills
+     in 6.1 s"), where it ended at about frame 265 when it counted the machine's seconds (the
+     frames came faster than 15 a second), and the clock stops while a menu holds the frame
+     (`frame_dt` is 0 then). Live play keeps the app's frame time, which goes on while a menu's
+     cover holds the game's clock. A match that ends sends the run back to the front end, where
+     nothing is captured (without `BF_MENU_PRESS`) and the capture's quit never comes: keep
+     `BF_CAPTURE_FRAMES` within the match, or end the process by hand.
   6. **Counters that the warm-up frames move**: the number of frames before the first captured one
      changes from run to run (the pipelines compile on other threads, the LOADING cover waits for
      them), so anything that changes each frame, not each step of the simulation, is another value
@@ -84,7 +100,10 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
      is active, and the LOADING cover keeps the main one inactive for a number of frames that varies,
      so the meshes made meanwhile arrived in their table in another order each run, and with it the
      order the view draws them in (`vis` in the `state` line; ties between see-through items at one
-     distance are settled by it). Every mesh is made with it now (`determinism::plugin`).
+     distance are settled by it). Every mesh is made with it now (`determinism::plugin`, which has
+     to run before the first camera or mesh is made: if one exists bevy refuses the registration,
+     and the plugin says so in a warning and goes on with the old draw order, it doesn't stop the
+     demo).
   7. **A map's order**: `effect_lights` made a light for each light effect in the order of a
      `HashMap`'s keys (std's hasher is seeded differently in every process), and bevy sorts lights by
      entity before the shader adds them up, so the order of the sum was another each run; they're
@@ -95,9 +114,12 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
      most votes in a map's order; it's the lowest now.
   8. **Seeds from entity ids**: the grenade's trail and the Molotov's flame seeded their particles
      from their entity's index, and a loose body (a dropped gun, a thrown item) took the spin a blast
-     gave it from its index (`play_pickups.rs`); ids differ from run to run (below). The effects are
-     seeded from the simulation's time and the character, a body's spin from the number of bodies
-     made before it.
+     gave it from its index (`play_pickups.rs`); ids differ from run to run (below). A grenade's
+     trail is seeded from the simulation's time and the throw's own place, speed, type and side
+     (`play_grenade.rs` `throw_salt`: two let go in one step, the AI throwers', play different
+     trails), a Molotov's flame from the character and the simulation's time its bottle is shown at
+     (each bottle a mutant lifts plays another flame), a body's spin from the number of bodies made
+     before it.
 * **What still differs, and why.** *Entity ids*: bevy frees a screenshot's entity when the GPU's
   read-back of it arrives, which takes a varying time, and hands the id out again, so the ids of
   everything made after the first captured frame vary (with one screenshot, `BF_CAPTURE_EVERY=1000`,
@@ -135,8 +157,16 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
   its component names, one `group` line says which) `n:set:ids:rows`, its count and hashes of
   the places as a set, with each entity's id and in table order. The tool pairs the runs' lines by `t`
   and says, for each field that differs, when it first did and how many lines: `*.ids` alone is entity ids
-  (above); any other is a difference to chase, and `BF_STATE_DUMP=<group>` lists that group's
-  entities. A field that stays the same while the pictures differ points at the drawing:
+  (above), and so is `lights.order` on a line where the lights themselves (`lights.n`, `lights.set`) are
+  the same and `lights.ids` differs (bevy sorts the lights by entity: the order follows the ids; the
+  lights being made in another order each run looks the same here, so when `lights.order` is the
+  only difference and the pictures differ too, look at the order the lights are made in). The
+  tool labels both "entity ids" and leaves them out of its exit status; any other is a difference
+  to chase, and `BF_STATE_DUMP=<group>` lists that group's entities. It reads only the first line of
+  each `t`: `BF_STATE_ALL=1` prints one for every frame, and the frames where the simulation is held
+  (the LOADING cover, a menu, `BF_CAPTURE_FREEZE`) share a `t`, so for a frozen stretch compare the
+  pictures with `frames`, not the lines. The flags (`--list`, `--save <dir>`, `-v`) may come anywhere
+  among the arguments. A field that stays the same while the pictures differ points at the drawing:
   freeze the simulation (`BF_CAPTURE_FREEZE`) and compare the frozen frames among themselves.
 * **Verified** (this machine, `BF_MUTE=1 BF_BACKGROUND=1`, 1280 x 720, three runs of each, the
   second and third against the first; the numbers are the frames, or menu pictures, that differ
@@ -165,12 +195,29 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
     The old build differs from itself by as much (the rows above), so these are its noise. With
     `BF_DETERMINISTIC=0` the new build draws the old build's frames (the tutorial's frames 20, 40
     and 60: no difference).
+  * **A capture of this build differs from one of an older build in two ways** besides the noise
+    the old one had: a new effect or decal appears one frame earlier (the pipelines are compiled as
+    they're queued, item 3: the old build's frame, drawn without the effect while its pipeline was
+    still being built, was the wrong picture, and which frame it was drawn at varied), and the
+    layouts that came from a seed differ: how the spin of a loose body a blast moves lies (item 8's
+    new seed), the particles of a grenade's trail and of a Molotov's flame. A diff of a branch
+    against main's old build should be read with that in mind; two captures of one build are the same.
   * **More runs**, every picture and every `state` line (ids aside) the same as the first run's:
     the tutorial's first 110 frames (4 runs), 700 frames, past the release (3 runs, no differing
     frame), sdm_e34's first 200 (3), its explosion run (4), the tutorial's first patrol (3),
     m03_a's Sentry throw (3) and the test map (3), with other demos and a build running on the
     machine; and 3 runs of the tutorial's 300 frames and 3 of sdm_e34's explosion run (200 frames)
     while twenty busy processes ran as well, the same (0 of 300 and 0 of 200 differ).
-  * `cargo test`: 116 tests pass in the library and 430 in the demo (new: the hash's published
-    vectors and its bit and order sensitivity, and the switch's rule). `cargo build --bins`: no errors
-    or warnings.
+  * `cargo test`: 116 tests pass in the library and 440 in the demo (new in #240: the hash's
+    published vectors and its bit and order sensitivity, the switch's rule, and after the review the
+    grenade trail's and the Molotov flame's seeds and a registration bevy refuses; the rest of the
+    growth from 430 is main's, #386). `cargo build --bins`: no errors or warnings.
+  * **After the review's touch-up** (the build with per-throw and per-bottle seeds, main's #386
+    merged in): the tutorial's first 120 frames, two runs, 0 differ; sdm_e34's thrown Frag
+    (`BF_TEST_GOTO=-44.4,15.5,-44.4,15.5 BF_TEST_THROW=1.0,0.1 BF_TEST_INSTANT_KILL=0`, 200
+    frames), three runs, 0 and 0; the Molotov Mutant lighting his bottle twice
+    (`--test BF_TEST_SQUAD_PRESET=0.3,mutant_horde BF_TEST_SKILL=1.0,3.2,3.4`, 120 frames), three
+    runs, 0 and 0. The tool's rule and arguments were checked with 15 throwaway checks on made-up
+    logs and pictures (not kept in the repo): the exit status of `lights.order` with and without
+    the ids, with the lights' set changed and with only some lines the ids', the flags first,
+    between and last, `--save` with no folder.

@@ -64,8 +64,12 @@
 //!    The grenade trail's and the Molotov flame's particle seeds, and the spin a blast gave a loose
 //!    body (`play_pickups.rs`), came from the entity's index (different from run to run: the ids of
 //!    the entities made after the first captured frame depend on when the GPU read-backs of the
-//!    screenshots finish and free theirs): they come from the sim now. And the bone a rigid part is attached to (`bf/character.rs` `attach_rigid`) was
-//!    the last of those with the most votes in a map's order: the lowest now.
+//!    screenshots finish and free theirs): they come from the sim now (a grenade's from the
+//!    simulation's time and the throw's own place, speed, type and side, so two let go in one step
+//!    play different trails; a flame's from the character and the time its bottle is shown at, so
+//!    each bottle a mutant lifts plays another). And the bone a rigid part is attached to
+//!    (`bf/character.rs` `attach_rigid`) was the last of those with the most votes in a map's order:
+//!    the lowest now.
 //!
 //! What stays different, and why: entity ids (bevy frees a screenshot's entity when its read-back
 //! arrives, which takes the GPU a varying time, and hands the id out again), so nothing may depend
@@ -157,15 +161,32 @@ pub fn finish(app: &mut App) {
 /// Every 3D camera is made with `NoIndirectDrawing` and every mesh with `PreviousGlobalTransform` (a
 /// repeating run: see the module notes), and the digest line's system added (only with
 /// `BF_STATE_LOG`). The required components have to be registered before the first camera or mesh
-/// is made: this runs as the app is built.
+/// is made: this runs as the app is built (`register_required`).
 pub fn plugin(app: &mut App) {
     if on() {
-        app.register_required_components::<Camera3d, bevy::render::view::NoIndirectDrawing>();
-        app.register_required_components::<Mesh3d, bevy::pbr::PreviousGlobalTransform>();
+        register_required(app);
     }
     if digest::enabled() {
         app.add_systems(Last, state_log);
     }
+}
+
+/// Registers the two required components `plugin` needs, and says how many bevy refused (a warning
+/// for each). Bevy refuses a registration once an entity with the component already exists
+/// (`RequiredComponentsError::ArchetypeExists`), or a second time (`DuplicateRegistration`): that's
+/// a warning here, not the panic `register_required_components` gives, as the demo still runs, only
+/// with the draw order it had before (`BF_DETERMINISTIC=0`).
+fn register_required(app: &mut App) -> usize {
+    let mut refused = 0;
+    if let Err(e) = app.try_register_required_components::<Camera3d, bevy::render::view::NoIndirectDrawing>() {
+        warn!("this run can't repeat as meant: the 3D cameras keep indirect drawing ({e}); add the plugin before the first camera is made");
+        refused += 1;
+    }
+    if let Err(e) = app.try_register_required_components::<Mesh3d, bevy::pbr::PreviousGlobalTransform>() {
+        warn!("this run can't repeat as meant: the meshes don't start with a PreviousGlobalTransform ({e}); add the plugin before the first mesh is made");
+        refused += 1;
+    }
+    refused
 }
 
 /// One digest line, after the frame's last system (`Last`), for each time the simulation reached
@@ -271,7 +292,7 @@ fn state_log(world: &mut World, mut last: Local<Option<u32>>, mut frames: Local<
 
 #[cfg(test)]
 mod tests {
-    use super::wanted;
+    use super::*;
 
     /// A capture repeats unless `BF_DETERMINISTIC=0`; without one it does only if asked.
     #[test]
@@ -282,5 +303,22 @@ mod tests {
         assert!(!wanted(Some(" 0 "), true));
         assert!(wanted(Some("1"), false));
         assert!(wanted(Some(""), false));
+    }
+
+    /// A camera or a mesh made before the plugin ran, or the plugin run twice, makes bevy refuse the
+    /// registration: `register_required` counts what it refused (a warning each) and the demo goes on,
+    /// where `register_required_components` panicked.
+    #[test]
+    fn a_registration_bevy_refuses_is_counted_not_a_panic() {
+        let mut app = App::new();
+        assert_eq!(register_required(&mut app), 0, "nothing was made yet: both are registered");
+        assert_eq!(register_required(&mut app), 2, "a second time: both are duplicates");
+        let mut late = App::new();
+        late.world_mut().spawn(Camera3d::default());
+        late.world_mut().spawn(Mesh3d(Handle::default()));
+        assert_eq!(register_required(&mut late), 2, "a camera and a mesh exist already: both refused");
+        let mut camera_only = App::new();
+        camera_only.world_mut().spawn(Camera3d::default());
+        assert_eq!(register_required(&mut camera_only), 1, "only the camera's is refused");
     }
 }

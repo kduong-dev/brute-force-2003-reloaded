@@ -11,14 +11,22 @@ usage:
       differing picture's difference, x8, to DIR/diff_<name>.png. Exit status 1 if any differs.
   capture_diff.py state LOG_A LOG_B [-v]
       Compares the `state` lines two runs print with BF_STATE_LOG=1, paired by the simulation's time (the
-      `t=` field). For each field (rnd, ale, fx, lights, mats, meshes, vis and each entity group g<hash>,
-      whose count, set, ids and rows hashes are separate fields) prints when it first differed and for how
-      many lines, with the group's component names. A field named *.ids alone is entity ids, which differ
-      from run to run and which nothing may depend on; any other field is a difference to chase. -v prints
-      every differing line. Exit status 1 if a field other than *.ids differs.
+      `t=` field). Only the first line of each t is read: BF_STATE_ALL=1 prints a line for every frame,
+      so the frames of a stretch where the simulation is held (the LOADING cover, a menu, a
+      BF_CAPTURE_FREEZE) share a t and only the first of them is compared; use `frames` for those. For
+      each field (rnd, ale, fx, lights, mats, meshes, vis and each entity group g<hash>, whose count, set,
+      ids and rows hashes are separate fields) prints when it first differed and for how many lines, with
+      the group's component names. Entity ids differ from run to run and nothing may depend on them, so a
+      difference of two kinds is only the ids': a field named *.ids, and lights.order (bevy sorts the
+      point lights by entity) on a line where the lights themselves are the same (lights.n and lights.set
+      equal) and lights.ids differs. They're labelled "entity ids" and don't count; any other field is a
+      difference to chase. -v prints every differing line. Exit status 1 if a field differs by anything
+      but the ids.
 
-Needs Pillow and numpy for `frames`. See viewer/docs/testtools/captures.md.
+The flags may stand anywhere among the arguments. Needs Pillow and numpy for `frames`. See
+viewer/docs/testtools/captures.md.
 """
+import argparse
 import glob
 import os
 import re
@@ -71,7 +79,8 @@ def frames(dir_a, dir_b, listing, save):
 
 
 def read_state(path):
-    """The `state` lines of a log by their t= field, each split into named fields."""
+    """The `state` lines of a log by their t= field, each split into named fields. Only the first line
+    of a t is kept (under BF_STATE_ALL=1 several share one while the simulation is held)."""
     lines, order, legend = {}, [], {}
     with open(path, errors="replace") as f:
         for line in f:
@@ -109,41 +118,74 @@ def sim_time(bits):
     return struct.unpack("<f", struct.pack("<I", int(bits, 16)))[0]
 
 
+def id_driven(key, line_a, line_b):
+    """Whether a field's difference on one line is only the entity ids': a *.ids field, or lights.order
+    (the point lights in the order bevy sorts them, by entity) when the lights themselves (lights.n,
+    lights.set) are equal and lights.ids differs, the ids having moved them past each other."""
+    if key.endswith(".ids"):
+        return True
+    if key == "lights.order":
+        same_lights = all(line_a.get(k) == line_b.get(k) for k in ("lights.n", "lights.set"))
+        return same_lights and line_a.get("lights.ids") != line_b.get("lights.ids")
+    return False
+
+
 def state(log_a, log_b, verbose):
     a, order_a, legend_a = read_state(log_a)
     b, order_b, legend_b = read_state(log_b)
     common = [t for t in order_a if t in b]
     print(f"lines: {len(order_a)} and {len(order_b)}, {len(common)} in common")
-    first, count = {}, {}
+    # per field: the first line it differed on and how many, and the same for the lines where it
+    # wasn't the entity ids' doing
+    first, count, other, first_other = {}, {}, {}, {}
     for t in common:
         for key in sorted(set(a[t]) | set(b[t])):
             if key == "t" or a[t].get(key) == b[t].get(key):
                 continue
+            ids = id_driven(key, a[t], b[t])
             first.setdefault(key, t)
             count[key] = count.get(key, 0) + 1
+            if not ids:
+                first_other.setdefault(key, t)
+                other[key] = other.get(key, 0) + 1
             if verbose:
-                print(f"t={sim_time(t):.4f} {key}: {a[t].get(key)} and {b[t].get(key)}")
+                print(f"t={sim_time(t):.4f} {key}: {a[t].get(key)} and {b[t].get(key)}{'  (entity ids)' if ids else ''}")
     if not first:
         print("every state line is the same")
-    real = False
     for key in sorted(first, key=lambda k: (sim_time(first[k]), k)):
         group = key.split(".")[0]
         what = legend_a.get(group) or legend_b.get(group) or ""
         what = (what[:110] + "...") if len(what) > 110 else what
-        ids_only = key.endswith(".ids")
-        real = real or not ids_only
-        print(f"{key:18s} first at t={sim_time(first[key]):8.4f}, {count[key]:5d} of {len(common)} lines"
-              f"{'  (entity ids)' if ids_only else ''}  {what}")
-    return 1 if real else 0
+        if key not in other:
+            note = "  (entity ids)" if key.endswith(".ids") else "  (entity ids: bevy sorts the lights by them)"
+        elif other[key] < count[key]:
+            note = (f"  ({count[key] - other[key]} of them entity ids alone; the first that isn't at "
+                    f"t={sim_time(first_other[key]):.4f})")
+        else:
+            note = ""
+        print(f"{key:18s} first at t={sim_time(first[key]):8.4f}, {count[key]:5d} of {len(common)} lines{note}  {what}")
+    return 1 if other else 0
 
 
 def main(argv):
-    if len(argv) >= 4 and argv[1] == "frames":
-        save = argv[argv.index("--save") + 1] if "--save" in argv else None
-        return frames(argv[2], argv[3], "--list" in argv, save)
-    if len(argv) >= 4 and argv[1] == "state":
-        return state(argv[2], argv[3], "-v" in argv)
-    print(__doc__)
+    parser = argparse.ArgumentParser(prog="capture_diff.py", description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", metavar="{frames,state}")
+    f = commands.add_parser("frames", help="compare two capture folders picture by picture")
+    f.add_argument("dir_a")
+    f.add_argument("dir_b")
+    f.add_argument("--list", action="store_true", help="a line for each differing picture")
+    f.add_argument("--save", metavar="DIR", help="write each differing picture's difference, x8, to DIR/diff_<name>.png")
+    s = commands.add_parser("state", help="compare the BF_STATE_LOG lines of two runs")
+    s.add_argument("log_a")
+    s.add_argument("log_b")
+    s.add_argument("-v", "--verbose", action="store_true", help="print every differing line")
+    args = parser.parse_args(argv[1:])
+    if args.command == "frames":
+        return frames(args.dir_a, args.dir_b, args.list, args.save)
+    if args.command == "state":
+        return state(args.log_a, args.log_b, args.verbose)
+    parser.print_help()
     return 2
 
 

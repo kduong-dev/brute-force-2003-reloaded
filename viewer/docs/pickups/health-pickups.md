@@ -100,14 +100,16 @@
         not filmed).
     * **Blasts.** A grenade blast within 1.5x its radius throws it (9 m/s at the middle, less
       toward the reach), rolling the way it's sent. The demo's choice, #91's; unchanged. **The
-      turn it gets has a per-body jitter taken from the entity's index** (`physics`: `sin(index x
-      12.9898)`), so what is allocated before the rack decides how a blast turns each pickup, and
-      every build agrees with itself but not with another that allocates differently. A system added
-      to `OnEnter(Playing)` reorders the unordered ones there and moved the rack's indices by 3:
-      #211's bottle loader did, and the Orbital Beam's, the Air Strike's and the Wrath's debris flew
-      differently from main's until it was made a lazy `Update` system (play_molotov_mutant.rs
-      `load_bottle`). A follow-up is a jitter keyed by something that survives such changes (the
-      pickup's spot); it would change every build's debris once.
+      turn it gets has a per-body jitter** (`next_jitter`: `sin(n x 12.9898)`, `n` the number of
+      bodies made before it; until #240 it was the entity's index, which is another in every run
+      of a capture, so a blast turned the same bodies another way each time), so the order the
+      bodies are made in decides how a blast turns each pickup, and every build agrees with itself
+      but not with another that makes them in another order or number. (With the entity's index, a
+      system added to `OnEnter(Playing)` reordered the unordered ones there and moved the rack's
+      indices by 3: #211's bottle loader did, and the Orbital Beam's, the Air Strike's and the
+      Wrath's debris flew differently from main's until it was made a lazy `Update` system,
+      play_molotov_mutant.rs `load_bottle`.) A follow-up is a jitter keyed by something that
+      survives such changes (the pickup's spot); it would change every build's debris once.
     * **Shots.** Anyone's shot whose line passes through one (its bounding sphere, before
       the shot's end) knocks the first it meets: 2.5 m/s along the shot, a 1 m/s hop, and a
       turn from how far off its middle it was hit.
