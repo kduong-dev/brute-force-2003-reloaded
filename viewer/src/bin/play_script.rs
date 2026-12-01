@@ -432,8 +432,9 @@ struct PathRun {
 /// An ATTACH_ENTITY under way (the running event's record, FUN_002767e0): its child (the event's
 /// first entity, +0x3c) and parent (its second, +0x40); its end in ms of the script's clock (+0x1c;
 /// None for USE_SCRIPT_DURATION's -1); with PARENT_CHILD the child's transform in its parent's frame
-/// taken as it began (+0x80; None when either wasn't in the world then: nothing is kept, and the
-/// update moves nothing); its parameters; whether a child that can't be moved here has been told.
+/// taken as it began (+0x80; None when either wasn't bound then: the demo's gap, where the game's
+/// begin keeps one from the transform its entities keep, so the update moves nothing); its
+/// parameters; whether a child that can't be moved here has been told.
 struct AttachRun {
     child: EntityRef,
     parent: EntityRef,
@@ -445,8 +446,10 @@ struct AttachRun {
 
 /// A script entity as an event names it: its type, whether it's a level trigger (a MARKER with the
 /// template `trig`) and its name's hash. What it's bound to is looked up from this every tick
-/// (`bind`), as the engine finds the event's entities in its entity map every tick (FUN_0024ff60 in
-/// 0x2768d0 and 0x276a40, 0x275290): a spawn's copy is there once it's made, a character gone isn't.
+/// (`bind`), as the engine looks the event's entities up in its entity map every tick (FUN_0024ff60
+/// in 0x2768d0 and 0x276a40, 0x275290): the map always has the entity (the engine's own, made at
+/// the parse); what changes is its binding, a spawn's copy bound once it's made (FUN_00174fe0), a
+/// character gone no longer.
 #[derive(Clone, Copy, Debug)]
 struct EntityRef {
     kind: EntityKind,
@@ -1006,17 +1009,24 @@ fn event(cs: &mut Cutscenes, k: usize, s: &Script, ev: &gscr::Event, tr: &mut Tr
             let bound = bind(cs, tr, player, squad, target);
             let why = match bound {
                 _ if !cs.paths.contains_key(&path) => Some("no such path on the level"),
-                None => Some("not in the world (its entity isn't bound)"),
                 Some(Bound::Unit(_)) => Some("a character isn't moved by a path here: none of the game's scripts does"),
-                Some(_) => None,
+                _ => None,
             };
             if let Some(why) = why {
                 say(cs, format!("START_PATH_ANIMATION along {}: not run ({why})", ev.entities.get(1).map_or("-", String::as_str)));
                 return;
             }
+            // (a target not bound yet begins all the same and idles until it is: the path's begin,
+            // 0x275250, tests no entity, and its update, 0x275290, looks the target up each tick,
+            // 0x2752d6 / 0x27530d; m09's vehicles, spawn copies the demo doesn't make, idle for good)
             say(cs, format!("START_PATH_ANIMATION along {} over {:.3} s ({:.2}..{:.2}, flags {}{}){}", ev.entities[1], anim.duration, anim.start,
                             anim.stop, anim.flags, if anim.event_flags != 0 { ", by the keys' times" } else { "" },
-                            match bound { Some(Bound::Object(_)) => ": a level object", Some(Bound::Trigger(_)) => ": a trigger", _ => "" }));
+                            match bound {
+                                Some(Bound::Object(_)) => ": a level object",
+                                Some(Bound::Trigger(_)) => ": a trigger",
+                                None => ": its target isn't bound (a spawn's copy not made yet or one the demo doesn't make, an effect object): it idles until it is",
+                                _ => "",
+                            }));
             let from = (ev.time as f64 * 1000.0).round() as i64;
             let r = PathRun { target, path, from, anim: anim.clone() };
             // its first step now (the event's update runs in the frame it starts)
@@ -1294,8 +1304,8 @@ fn walk_105(cs: &mut Cutscenes, k: usize, name: u32, u: &UserEvent, player: &mut
 
 /// A path animation's step at `now` (ms; 0x275290): its target (a camera, a level object, a
 /// trigger: `bind`) to the path's point and turn for the time. Done (true) once `now` is past its
-/// end (it has been put at its end then). A target not in the world this tick isn't moved (the
-/// update finds no entity), and the event runs on to its end.
+/// end (it has been put at its end then). A target not bound this tick isn't moved (the game's
+/// entity would move the transform it keeps; the demo keeps none), and the event runs on to its end.
 fn follow(cs: &mut Cutscenes, tr: &mut Triggers, player: &Player, squad: &Squad, r: &PathRun, now: i64) -> bool {
     let a = &r.anim;
     let dur = (a.duration as f64 * 1000.0).round() as i64;
@@ -1455,7 +1465,9 @@ fn look_frame(d: Vec3, front: i64, up: i64) -> Option<Quat> {
 /// later (a spawn's copy, FUN_00174fe0) moves from its next update. (FUN_0024e860's test at
 /// 0x24e8c2-0x24e8e4 is for an index with no entity at all, a DELETED one.) The demo keeps no
 /// transform for an unbound entity: its PARENT_CHILD keeps nothing then, which no attachment of
-/// the data shows (its unbound children are lights and effect objects the demo doesn't move).
+/// the data shows (its unbound children are lights and effect objects the demo doesn't move, and
+/// E16_Gunther_Run's `trigger_destroyer337`, h_faed6692, a destroyer-trigger with no `<transform>`,
+/// levels-e16.xml 9862, so never bound).
 #[allow(clippy::too_many_arguments)]
 fn attach_begin(cs: &mut Cutscenes, k: usize, s: &Script, ev: &gscr::Event, a: &Attach, tr: &mut Triggers, player: &mut Player, squad: &mut Squad,
                 say: &dyn Fn(&Cutscenes, String)) {
@@ -1480,8 +1492,17 @@ fn attach_begin(cs: &mut Cutscenes, k: usize, s: &Script, ev: &gscr::Event, a: &
     let until = end.map_or("to the script's stop".to_string(), |e| format!("to {:.3} s", e as f64 / 1000.0));
     let what = match (cb, pb) {
         (None, _) if child.kind == EntityKind::Light => "the child is a point light: the demo's lamps don't move (not done)".to_string(),
-        (None, _) => "the child isn't bound (not in the world yet, or an effect object the demo doesn't bind): it idles until it is".to_string(),
-        (_, None) => format!("the parent {parent_name} isn't in the world (its entity isn't bound): nothing moves until it is"),
+        // (with PARENT_CHILD nothing is kept from an unbound entity, the demo keeping no transform for
+        // one, so that attachment never moves anything; the others wait for both to be bound)
+        (None, _) if a.flags & flags::PARENT_CHILD != 0 => {
+            "the child isn't bound (not in the world yet, or one the demo doesn't bind): it idles, and keeps nothing to place it by, so it never moves it"
+                .to_string()
+        }
+        (None, _) => "the child isn't bound (not in the world yet, or one the demo doesn't bind): it idles until it is".to_string(),
+        (_, None) if a.flags & flags::PARENT_CHILD != 0 => {
+            format!("the parent {parent_name} isn't bound: it idles, and keeps nothing to place the child by, so it never moves it")
+        }
+        (_, None) => format!("the parent {parent_name} isn't bound: it idles until it is"),
         (Some(Bound::Unit(_)), _) => "the child is a character: not moved (none of the game's scripts attaches one)".to_string(),
         (Some(_), Some(_)) if a.flags & flags::PARENT_CHILD != 0 => match rel {
             Some(r) => {
@@ -2119,6 +2140,32 @@ mod attach_tests {
         assert!(!tick(&mut cs, &mut tr, &player, &squad, 3000));
         assert!(look(&cs).1.dot((away - cam_at).normalize()) > 0.9999);
         assert!(tick(&mut cs, &mut tr, &player, &squad, 8100), "its end");
+    }
+
+    /// A path whose target isn't bound yet is begun all the same (the path's begin 0x275250 tests no
+    /// entity) and idles; once its target is bound its update (0x275290) moves it: a camera that comes
+    /// in after the begin, put at the path's point for the time.
+    #[test]
+    fn a_path_whose_target_isnt_bound_idles_until_it_is() {
+        let src = r#"duration = 10.0;
+entities = { { entity_name = "late_cam", type = CAMERA, template_name = "NULL", template_id = 0 },
+             { entity_name = "path_x", type = MOTION_PATH, template_name = "NULL", template_id = 0 } };
+events = { {0.000000, START_PATH_ANIMATION, {"late_cam", "path_x"}, {duration = 2.000000, start_percent = 0.000000, stop_percent = 1.000000, offset = {0.000000,0.000000,0.000000}, up = Y_AXIS, front = NEG_Z_AXIS, flags = POSITION}} };"#;
+        let s = Script::parse("path_test", src).expect("the test script reads");
+        let mut cs = Cutscenes::default();
+        cs.players.push(Playing { script: h("path_test"), playing: true, restart: false, paused: false, ms: 0, secs: 0.0, next: 1, running: vec![],
+                                  held: vec![] });
+        let keys = vec![(0.0, Mat4::IDENTITY), (1.0, Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0)))];
+        cs.paths.insert(h("path_x"), PathCurve::new(&bf_viewer::bf::level::LevelPath { name: h("path_x"), transform: Mat4::IDENTITY, keys }));
+        let (mut tr, mut player, mut squad) = (Triggers::default(), Player::new(0), Squad::default());
+        event(&mut cs, 0, &s, &s.events[0], &mut tr, &mut player, &mut squad);
+        assert_eq!(cs.players[0].running.len(), 1, "begun, idle");
+        cs.cameras.insert(h("late_cam"), (Mat4::IDENTITY, 90.0));
+        let running = std::mem::take(&mut cs.players[0].running);
+        let Some(Running::Path(run)) = running.first() else { panic!("a path") };
+        assert!(!follow(&mut cs, &mut tr, &player, &squad, run, 1000), "under way");
+        let at = cs.cameras[&h("late_cam")].0.w_axis.truncate();
+        assert!((at - Vec3::new(5.0, 0.0, 0.0)).length() < 0.05, "half way along it at 1 s of 2: {at}");
     }
 
     /// LOOK_AT alone with an offset: the direction is `parent.pos - (child.pos + offset)`, the offset

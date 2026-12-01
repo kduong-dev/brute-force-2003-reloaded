@@ -515,7 +515,9 @@ checked against take02 (m01_a), take03 (m09_b) and take05 / take06 (e40) of the 
   next update; FUN_0024e860's test (0x24e8c2-0x24e8e4) is for an index with no entity at all (a
   DELETED one). The demo begins it too and skips its updates while either entity isn't bound, and
   keeps no transform for an unbound one (its PARENT_CHILD keeps nothing then: no attachment of the
-  data shows it, its unbound children being lights and effect objects the demo doesn't move).
+  data shows it, its unbound children being lights and effect objects the demo doesn't move, and
+  E16_Gunther_Run's `trigger_destroyer337`, h_faed6692, a destroyer-trigger with no `<transform>`,
+  levels-e16.xml 9862, so never bound).
 * **The update** (0x276a40, every frame): both entities found again (FUN_0024ff60, the engine's
   entity objects; the demo: nothing this frame while either isn't bound), then
   * PARENT_CHILD: the child at `T_parent x Trel`, its position with POSITION, its turn with
@@ -569,7 +571,10 @@ checked against take02 (m01_a), take03 (m09_b) and take05 / take06 (e40) of the 
   update is the same function of where the two stand, so the second only brings the child up to
   date.
 * **Objects on paths.** A path's target can be a camera, a level object or a trigger (`follow`, the
-  path's own rules of "Cameras and paths"); a character is never one in the data. A level object a
+  path's own rules of "Cameras and paths"); a character is never one in the data. One whose target
+  isn't bound yet begins and idles until it is (the path's begin, 0x275250, tests no entity; its
+  update, 0x275290, looks the target up each tick, 0x2752d6 / 0x27530d): m09's vehicles, spawn copies
+  the demo doesn't make, idle for good. A level object a
   script moves is drawn where it is now (`place_objects`, the `Placed` model's root) and heard there:
   a sound-trigger whose first object it is plays at it and its voice follows it (FUN_00205fb0,
   `Triggers::object_moved`, play_sound_triggers.rs `object_place`). Its collision stays where the
