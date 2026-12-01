@@ -43,6 +43,11 @@ MT_TOGGLE_SPECIAL. In the demo (`Toggle`):
   toggle again with the skill on and gets the pose alone, after the same gates: the `molotov` clip
   (`Toggling::pose`, held where he stands, blended in over the MOTION's `transition` and not out:
   `SkillKind::pose_blend`) ([The Molotov Mutant](molotov-mutant.md)).
+* **A character nobody controls** (#374): a test map NPC or a level's character has its skill stepped like the squad's and
+  toggled by the same command (`skills::send`, which carries the toggle out at once, as the game's handler is synchronous), sent
+  by the personality's goals (GOAL_ATTACK_MOLOTOV at 5 m, GOAL_ATTACK_SM_GROUNDSHAKE for a target within 3 m) or by
+  `BF_TEST_NPC_SKILL`. The pose clips' events (04592c53, the generic ead033a3) reach the skill through the character's event
+  handler (`skills::deliver`), for every character and whatever the type's stamina flag ([NPC skills](npc-skills.md)).
 
 For a 1 the handler looks the overlay up by the skill's state after the toggle, OMT_SPECIAL_OFF
 (43) if it's on and OMT_SPECIAL_ON (44) if not (0x122500-0x122564), the only lookup of those two

@@ -61,6 +61,11 @@
   hook holds in place. With `BF_TEST_HOSTILE=<character>` (grenades.md) it puts a stealthed Hawk
   on the other side, for the crosshair's rule. The menu itself:
   `BF_TEST_COMMAND="2:brutus:0.4;3:toggle"` (squad.md).
+* `BF_TEST_NPC_SKILL=<n|all>,<s>[,<s>...]` (#374): sends CT_TOGGLE_SPECIAL to the n-th test map NPC spawned
+  (`BF_TEST_NPC`'s numbers, 1, 2, ...) or to every NPC and level character at those times (the controlled character's
+  clock), through `skills::send`: the command path an AI goal's toggle takes, without the goal. The NPC's skill answers
+  as the game's does (the gates, the pose, the clip's events, the spawner): `BF_TEST_NPC="0.5,molotov mutant@e23,enemy,dummy,0,3"
+  BF_TEST_NPC_SKILL=1,2.0 BF_SKILL_LOG=1` lunges and bursts 0.70 s later ([NPC skills](npc-skills.md)).
 * `BF_SIGHT_LOG=1` (play.rs): each AI character finding or losing its target, with the distance,
   the target's visibility and the reach (play_brain.rs `Sensor::reach`), and for the squad and
   the test map's NPCs each contact found and forgotten: when an enemy loses a fading Hawk.

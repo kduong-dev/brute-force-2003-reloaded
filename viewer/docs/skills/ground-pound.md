@@ -10,9 +10,10 @@ effect's damage areas are #200's and #373's). Read from default.xbe (0x13b940, t
 0x13b770, the toggle 0x13b830, the animation-event handler 0x13b800, the own-point target 0x13b7c0;
 the vtable 0x39c730; [code-map](../code-map/skills-and-stamina.md)), the analyst's answers
 (`todo/npc-skills/answer.md` §3.1, §5) and the data (`game-options-en.xml` lines 169-171,
-`characters/ms_mutant.xml` line 629, e23's `objecttypes-e23.xml` line 1742). **Not filmed**: the
-ticket's S1/S2 takes (walk up to a Supermutant, watch the squad's HP at 3 m and 6 m; stay at 10 m)
-weren't made, so the timings and numbers below are the code's and the data's, not footage's.
+`characters/ms_mutant.xml` line 629, e23's `objecttypes-e23.xml` line 1742). **Not filmed when it was built**
+(the ticket's S1/S2 takes weren't made, so the timings and numbers below are the code's and the data's); the takes
+of todo/132-mutants (take03 / 04 / 14: the AI's pounds, 29 HP to every squad member in range at 2.7 - 7.1 m, no falloff) came
+after and are what [NPC skills](npc-skills.md) (#374) is checked against.
 
 ### The class and the toggle
 
@@ -42,10 +43,11 @@ weren't made, so the timings and numbers below are the code's and the data's, no
   he stands (`holds_still`), takes no crouch or jump from him, and the aim doesn't turn the gun over
   it. The pose blends in and out over the MOTION's 0.1 s.
 * **The end**: the clip's **ead033a3** at 1.97 s switches the skill off, as the game's event handler
-  does; nothing in the class otherwise ends it. The demo's update asks for the command at the clip's
-  end and the toggle, on with the clip over, answers the off. A knock-down cuts the clip short
-  (`play_skills.rs` `step` drops the pose, as for every pose), and the skill goes off with it rather
-  than waiting for an event that will never come.
+  does; nothing in the class otherwise ends it. Since #374 the demo delivers that event as the game's
+  handler does (`skills::deliver`: the skill's +0x18 first, then the generic toggle case), where it had
+  the class's `update` count the clip's time and ask for the command at 1.97 s. A knock-down cuts the
+  clip short (`play_skills.rs` `step` drops the pose and the events it hadn't reached, as for every
+  pose), and the skill goes off with it rather than waiting for an event that will never come.
 
 ### The burst
 
@@ -79,20 +81,35 @@ Wrath's takes show it).
 * Against NPCs at distances: `BF_TEST_NPC="0.5,mp_tex,enemy,frozen,0,-3;0.5,mp_tex,enemy,frozen,0,-10"`
   with `BF_TEST_INSTANT_KILL=0 BF_DIFFICULTY=0`.
 
+### The AI's use (#374)
+
+The personality h_08cf55a2 maps EVT_TGT_TOO_CLOSE (85, priority 20.17) to GOAL_ATTACK_SM_GROUNDSHAKE 116 (weight 1; ATTACK_FALLBACK
+107 at 0). Since #374 a Supermutant NPC or level character pounds a seen target within 3 m (the post is #383's, the sense step's:
+`play_fallback.rs` `post`): the draw gives 116, whose start (0x37440, `special_goals::pound_start`) **refuses while the skill is on**,
+else sends CT_TOGGLE_SPECIAL (`skills::send`) and succeeds if the skill is then on; a refusal is struck out and the draw comes to the
+fallback, which backs it off the target. Its run (0x374b0) is busy while the skill is on (the character stands and fires nothing,
+`fallback::Out::Special`) and done once the clip's end event switched it off, when the attack goal is drawn again. A character the AI
+plays runs the stamina update by its **type's** flag (`Skill::type_update`): the campaign Supermutant's is false, so its stamina stays
+100 and the gate never bites, where the demo class's 6 a second (the squad slot's, played with V) drains and refills as before. On the
+test map the pounding Supermutant is `BF_TEST_NPC="...,supermutant@e23,enemy,fight,..."` (its type's personality is h_08cf55a2). The goal,
+its footage (take03 / 04 / 14 of todo/132-mutants) and the cadence are in [NPC skills](npc-skills.md).
+
+**The clip's events** are the character's event path since #374 ([NPC skills](npc-skills.md)): `GroundPound::event` takes 04592c53 (the
+spawner asked for, once) and the generic ead033a3 at 1.97 s switches the skill off (`skills::deliver`), replacing the clip's clock the
+class counted in its `update`. The burst therefore comes **0.97 s after the toggle's frame**, the clip's own event time, one 15 fps frame
+later than the clock had it (it counted the toggle's own frame, 0.93 s). `update` keeps only the knock-down's cut (a clip that never
+reaches its end asks for the off).
+
 ### What's not built
 
-* **The AI's own use**: the personality h_08cf55a2 maps EVT_TGT_TOO_CLOSE (85, priority 20.17) to
-  GOAL_ATTACK_SM_GROUNDSHAKE 116 (weight 1; 107 at 0), whose start 0x37440 sends CT_TOGGLE_SPECIAL
-  when the skill is off and succeeds if it is then on, and whose run 0x374b0 is busy while on and
-  done once off. What posts the event is the AI's sensor code (#26), not read. The demo's squad-order
-  goal refuses an attack skill (play_orders.rs), so 116 can't be ordered either.
 * The gutterball (GOAL 115) and the Supermutant's model, clips and death (#134).
+* The Shadoon's GOAL_ATTACK_SHADOON_TOO_CLOSE (117) is this function for a class the demo lacks ([NPC skills](npc-skills.md), "Not done").
 
 ### Checked
 
 * Unit tests (`cargo test`): the toggle's gate at 3 (2.99 refused, 3 passes, no burst at the press),
-  the clip's events (the burst at 0.97 s once, the off asked for at 1.97 s, a fresh clip after it
-  firing again), the effect record and the own point, the knock-down's cut, the caption's id, and the
+  the clip's events (since #374: the stand-in's numbers, the burst the class's event and the generic ead033a3
+  the character's, each delivered once at its time), the effect record and the own point, the caption's id, and the
   three dispatch points (a type with skill-set 17 gets the class; BF_TEST_GIVE_SKILL=17 defaults to
   1 / 1.5).
 * A live test-map run (`--test` with `BF_TEST_SQUAD_SLOT="0.3,me,mp_supermutant"`, frozen `mp_tex`

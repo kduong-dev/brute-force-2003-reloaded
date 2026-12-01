@@ -23,7 +23,9 @@
 //!    refuses is struck out and the draw made again (FUN_00054bc0), which comes to ATTACK_COVER: its
 //!    start is the cover pick (`cover::start`), and started it runs as the character's attack goal
 //!    (play_cover.rs); a test map NPC has no cover to pick and nothing then. The Supermutant's entry
-//!    draws its pound (116) first and the Shadoon's 117, which the demo doesn't have (#212's): they do
+//!    draws its pound (116) first (#374, play_special_goals.rs `pound_start`: the start sends the toggle
+//!    and refuses while the skill is on, so a refusal comes to the fallback; the run, `Out::Special`, is
+//!    busy while the skill is on) and the Shadoon's 117, whose skill class the demo doesn't have: it does
 //!    nothing, and the Molotov Mutant's entry has priority -1 (NOOP).
 //!  - **The start** (0x31610 -> FUN_00029a00; `start`): the direction me - target (the two position
 //!    records, 3D, **not normalised**), and from the character's place (its position and own point)
@@ -127,6 +129,10 @@ pub struct State {
     posted: bool,
     /// the walk away, while the goal runs
     pub walk: Option<Walk>,
+    /// GOAL_ATTACK_SM_GROUNDSHAKE runs (#374, play_special_goals.rs): the event's other goal, whose start
+    /// sent the toggle; busy while the skill is on. The event stays queued while it runs, as the
+    /// fallback's does (`queued`)
+    pub pound: bool,
 }
 
 /// A walk away from the target: which goal it is, and on a map without world points where the demo's
@@ -163,7 +169,7 @@ impl State {
     /// 2.19 to 3.05 m from Tex with the timer out. A MOVE_BACK walk (not started by the event) holds
     /// nothing.
     fn queued(&self) -> bool {
-        self.posted || self.walk.is_some_and(|w| w.goal == GOAL_ATTACK_FALLBACK)
+        self.posted || self.pound || self.walk.is_some_and(|w| w.goal == GOAL_ATTACK_FALLBACK)
     }
 }
 
@@ -177,6 +183,9 @@ pub enum Out {
     /// and fires at it when it sees it: the caller faces and fires, as the update's FUN_00024f80
     /// at 25 degrees does
     Walking { look: Option<Vec3> },
+    /// GOAL_ATTACK_SM_GROUNDSHAKE is busy (#374): the skill's clip holds the character where it stands
+    /// and the goal fires nothing, as the update 0x374b0 returns before any attack check
+    Special,
 }
 
 /// Whether BF_BRAIN_LOG is set.
@@ -250,6 +259,19 @@ pub fn run(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: 
     if m.goals.fallback.posted && !enemies::reacting(m) {
         m.goals.fallback.posted = false;
         take(m, g.as_deref_mut(), game, personality, foe, label, held.as_mut());
+    }
+    // GOAL_ATTACK_SM_GROUNDSHAKE's run (0x374b0): busy while the skill is on, done once the clip's end
+    // switched it off, whereupon the event goes with the goal and the attack goal is drawn again
+    if m.goals.fallback.pound {
+        if special_goals::pound_busy(m) {
+            return Out::Special;
+        }
+        m.goals.fallback.pound = false;
+        m.goals.redraw_attack();
+        if log_on() {
+            println!("t={:.2} brain {label}: GOAL_ATTACK_SM_GROUNDSHAKE over: its skill is off", m.sim_time);
+        }
+        return Out::Off;
     }
     let Some(w) = m.goals.fallback.walk else { return Out::Off };
     // (a hit reaction takes the character over: its goal is not the walk's any more)
@@ -348,8 +370,11 @@ fn post(m: &mut Player, r: f32, everyone: &[follow::Lead], label: &str, dt: f32,
 /// whose start is the cover pick (`cover::start`, 0x2f8e0: a brain with its cover context; a test
 /// map NPC's refuses): started, the cover goal runs as the character's attack goal from here
 /// (`Goals::attack`, as `think`'s own draw leaves it), and when it is over the attack goal is drawn
-/// again; refused, struck out in its turn, and the draw is spent. The goals the demo doesn't have
-/// (the Supermutant's pound and the Shadoon's) do nothing: the attack goal goes on.
+/// again; refused, struck out in its turn, and the draw is spent. The Supermutant's entry draws its
+/// pound first (GOAL_ATTACK_SM_GROUNDSHAKE 116, #374: `special_goals::pound_start`, whose start sends the
+/// toggle and refuses while the skill is on, so a refusal is struck out and the draw comes to the
+/// fallback). The goal the demo doesn't have (the Shadoon's 117, whose skill class it lacks) does nothing:
+/// the attack goal goes on.
 fn take(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: u32, foe: Option<Foe>, label: &str, mut held: Option<&mut Held>) {
     let Some(entry) = game.personality_entry(personality, EVT_TGT_TOO_CLOSE).filter(|e| e.priority > FIGHT_PRIORITY) else { return };
     let mut refused: Vec<i64> = vec![];
@@ -358,6 +383,20 @@ fn take(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: u32
         let Some(goal) = entry.draw(u, &refused) else { return };
         if goal == GOAL_ATTACK_FALLBACK {
             if start(m, g.as_deref_mut(), foe, GOAL_ATTACK_FALLBACK, label, held.as_mut().map(|h| &mut *h.cover)) {
+                return;
+            }
+        } else if goal == special_goals::GOAL_ATTACK_SM_GROUNDSHAKE {
+            // (the Supermutant's pound, #374: its start sends the toggle and refuses while the skill is on;
+            // refused, it is struck out and the draw comes to the fallback)
+            if special_goals::pound_start(m, label) {
+                // (it ends a walk away, and the cover goal it was drawn over is paused like the fallback's
+                // start does; the attack's approach and pursuit start again after)
+                m.goals.fight_paused();
+                if let Some(h) = held.as_mut() {
+                    cover::end(&mut *h.cover, m, g.as_deref_mut());
+                }
+                m.goals.fallback.pound = true;
+                goals::stand(m);
                 return;
             }
         } else if goal == GOAL_ATTACK_COVER {

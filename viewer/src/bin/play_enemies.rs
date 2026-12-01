@@ -345,6 +345,31 @@ pub fn reacting(u: &Player) -> bool {
     u.enemy.pending.is_some() || u.enemy.motion.is_some_and(|m| matches!(m.mt, MT_DIZZY | MT_KNOCKDOWN))
 }
 
+/// A skill's toggle took `u`'s body for its motion (MT_TOGGLE_SPECIAL, play_skills.rs `start_pose`): a
+/// character the AI plays, a test map NPC or a level's character (`npc` set), stops where it stands. The
+/// MOTION's h_f6a410e6 has FUN_001195c0 skip the stick's move and turn, and the move a goal had it
+/// making is the AI's stick (FUN_0004d970), which the goal that sent the toggle no longer sends
+/// (GOAL_ATTACK_MOLOTOV's run returns before its move once its step is 2, FUN_000370b0): the cloud of
+/// the footage's Molotov Mutant bursts 0.1 m from where it toggled (take02: Tex 4.4 m from it at the
+/// toggle, 4.3 m at the burst), so the dash does not carry it on. The drive, a gait's motion and the
+/// velocity are dropped; a hit reaction is left (it has no transition 45 and the toggle refused). A
+/// character a player or the squad's AI plays (no `npc`) is left alone: its move is the controls',
+/// which `skills::holds_still` skips already.
+pub fn hold(u: &mut Player) {
+    if u.npc.is_none() || !enemy(u) {
+        return;
+    }
+    u.enemy.drive = None;
+    if u.enemy.motion.is_some_and(|m| !reaction(m.mt)) {
+        u.enemy.motion = None;
+    }
+    u.enemy.velocity = Vec3::ZERO;
+    let yaw = u.yaw;
+    if let Some(n) = u.npc.as_mut() {
+        n.face = yaw;
+    }
+}
+
 /// The speed (m/s) motion type `mt` moves at, by FUN_0012c6c0 with the stick (the drive's
 /// request) at full: the type's crouch walk for MT_CROUCH_WALK, walk for the walking types, run
 /// for the running ones, dash for MT_DASH, 0 for the rest.

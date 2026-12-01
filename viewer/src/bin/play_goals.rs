@@ -211,6 +211,8 @@ pub struct Goals {
     /// the grenade throw: its triggers' clocks (EVT_TGT_ENTRENCHED, EVT_TGT_IN_GROUP), its cooldown,
     /// its stock of grenades and the goal while it runs (#386, play_throw.rs)
     pub throw: throw::State,
+    /// GOAL_ATTACK_MOLOTOV's step and its route's timer (#374, play_special_goals.rs)
+    pub special: special_goals::State,
 }
 
 /// The attack goal's approach (brain+0x4a8, FUN_0002e490 / FUN_0002e9c0): 0 not decided (the
@@ -243,8 +245,12 @@ impl Goals {
             "THROW_GRENADE"
         } else if self.toward {
             "PATH_TOWARD_HOME"
+        } else if self.fallback.pound {
+            "ATTACK_SM_GROUNDSHAKE"
         } else if let Some(w) = self.fallback.walk {
             w.name()
+        } else if self.special.running() {
+            if self.special.busy() { "ATTACK_MOLOTOV (toggled)" } else { "ATTACK_MOLOTOV" }
         } else if self.guard > 0.0 {
             "ATTACK_GUARD (stuck)"
         } else if self.pursuit == Pursuit::On {
@@ -279,6 +285,7 @@ impl Goals {
         self.foe = None;
         self.fallback.fight_over();
         self.throw.fight_over();
+        self.special.fight_over();
     }
 
     /// The attack goal is broken off for a while (PATH_TOWARD_HOME over it): its approach and the
@@ -288,6 +295,10 @@ impl Goals {
         self.approach = Approach::Start;
         self.pursuit = Pursuit::Off;
         self.fallback.walk = None;
+        // (a Molotov Mutant's run that was cut off starts again; one that has sent its toggle never ends)
+        if !self.special.busy() {
+            self.special.fight_over();
+        }
     }
 
     /// GOAL_THROW_GRENADE took the character over (play_throw.rs `begin`: an event's push calls the
@@ -763,7 +774,8 @@ pub fn budget(d: f32, dy: f32) -> f32 {
 /// What an attack goal's draw comes to in the demo (EVT_ENEMY_SEEN's goal, `draw_attack`): its
 /// approach with the move held to the pace level and slowed near its stop (GOAL_ATTACK), or not
 /// (ATTACK_VARY, and DEBUG1's ATTACK_VARY half: its cover half is play_cover.rs's); None for a goal
-/// that stands (ATTACK_GUARD, ATTACK_GUARD_CROUCH; the goals of #26 and the mutants' tickets).
+/// that stands (ATTACK_GUARD, ATTACK_GUARD_CROUCH; the goals of #26), or that `fight` hands over
+/// before it asks (the Molotov Mutant's GOAL_ATTACK_MOLOTOV, play_special_goals.rs, #374).
 pub fn approaches(goal: i64) -> Option<bool> {
     match goal {
         GOAL_ATTACK => Some(true),
@@ -853,6 +865,11 @@ fn shot_blockage(goal: i64, lost: bool, foe: &Foe) -> bool {
 #[allow(clippy::too_many_arguments)]
 pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, pursue: bool, leash: &Leash, standoff: f32, near: f32, label: &str, dt: f32) -> bool {
     let mut g = g;
+    // GOAL_ATTACK_MOLOTOV (#374, play_special_goals.rs): its own route walk and toggle, not the attack goals'
+    // approach (no stand-off, no fire, no pursuit: FUN_000370b0 is not FUN_0002e9c0)
+    if goal == special_goals::GOAL_ATTACK_MOLOTOV && special_goals::has_molotov_skill(m) {
+        return special_goals::molotov(m, g, foe, leash, label, dt);
+    }
     // (the target's entry's +0x28: how long the world's sight ray between the two characters'
     // points has met something, whichever way the character faces; the same ray as
     // `Sensor::scan`'s, FUN_0004cfd0 between the FUN_0004cea0 points)
@@ -1039,7 +1056,7 @@ fn approach_route(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, label: &str)
 /// point; FUN_00041660 into brain+0x930); else started (FUN_00025730(route, 1, 1), the state 2).
 /// The pursuer's line e072476b (5%) isn't said (the mutants' and the Red Hand's chatter: #36's).
 /// On the test map's floor the demo's straight walk always starts.
-fn pursue_start(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, leash: &Leash, label: &str) -> bool {
+pub fn pursue_start(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, leash: &Leash, label: &str) -> bool {
     let log = log_on();
     if !leash.inside(foe.at) {
         if log {
@@ -1145,7 +1162,8 @@ pub fn npc_fight(m: &mut Player, game: &Game, everyone: &[follow::Lead], g: Opti
         let goal = draw_attack(game, personality, u, |g| g == GOAL_ATTACK_COVER).unwrap_or(0);
         if log_on() {
             println!("t={:.2} brain {label}: its attack goal {goal} (personality h_{personality:08x}'s EVT_ENEMY_SEEN; no cover for an NPC){}", m.sim_time,
-                     if approaches(goal).is_some() { ": approaches" } else { ": stands" });
+                     if goal == special_goals::GOAL_ATTACK_MOLOTOV && special_goals::has_molotov_skill(m) { ": runs at its target (play_special_goals.rs)" }
+                     else if approaches(goal).is_some() { ": approaches" } else { ": stands" });
         }
         m.goals.attack = Some(goal);
     }
@@ -1157,12 +1175,20 @@ pub fn npc_fight(m: &mut Player, game: &Game, everyone: &[follow::Lead], g: Opti
     };
     // (EVT_TGT_TOO_CLOSE and ATTACK_FALLBACK: it backs away from a target within its too-close
     // radius, firing, its look on the target; no cover goals to hold the event or to end: no brain)
-    if let fallback::Out::Walking { look: Some(look) } = fallback::run(m, g.as_deref_mut(), game, personality, Some(foe), everyone, &label, None, dt) {
-        let to = look - m.position;
-        if let Some(n) = m.npc.as_mut() {
-            n.face = (-to.x).atan2(-to.z);
+    match fallback::run(m, g.as_deref_mut(), game, personality, Some(foe), everyone, &label, None, dt) {
+        fallback::Out::Walking { look: Some(look) } => {
+            let to = look - m.position;
+            if let Some(n) = m.npc.as_mut() {
+                n.face = (-to.x).atan2(-to.z);
+            }
+            return NpcMove::Falls;
         }
-        return NpcMove::Falls;
+        // (GOAL_ATTACK_SM_GROUNDSHAKE, #374: the pound's clip holds it where it stands; it fires nothing)
+        fallback::Out::Special => {
+            stand_npc(m);
+            return NpcMove::Walks;
+        }
+        _ => {}
     }
     let (standoff, near) = (standoff(m, game), near_bound(m, game));
     let moves = fight(m, g, goal, foe, false, &Leash::default(), standoff, near, &label, dt);

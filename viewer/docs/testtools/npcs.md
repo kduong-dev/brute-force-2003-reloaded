@@ -114,7 +114,10 @@
     type's own behaviour (#129, [enemies.md](../enemies.md)): the MOTION table's clips and the
     type's speeds, hit reactions by its personality, the game's ragdoll (every character's,
     [ragdoll.md](../ragdoll.md)), its death line from its type's chatter, and on Shrike flesh green
-    blood and the game's decal rule. It says nothing else and has no skill; its ground is the
+    blood and the game's decal rule. It says nothing else; its skill, for a type whose class the demo has (the
+    Molotov Mutant's and the Supermutant's among them), is stepped and toggled by its goals or by
+    `BF_TEST_NPC_SKILL` (#374, [skills/npc-skills.md](../skills/npc-skills.md): a Molotov Mutant NPC set to fight dashes at the
+    player and bursts, a Supermutant pounds a target within 3 m); its ground is the
     squad's (the sole lift); its
     capsule is the squad's and its skin's glow isn't drawn (#173). The other species' tickets
     (#130-#134) check theirs. See character-types.md, "In play" and "Not done".

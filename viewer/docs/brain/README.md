@@ -6,7 +6,8 @@ What a character a level's spawn-trigger makes does on its own: the Red Hand's p
 walk home, their sight and alert, their fight and aim, and the Confed marines following Tex.
 It's the tutorial's step 8 (#28) and the first slices of #26 (the AI): the goals on routes and
 the pursuit (#336), the cover (#384, "Cover" below), the fallback from a target too close (#383,
-"The fallback" below), the grenade throw (#386, "The AI's grenade throw" below); strafing and
+"The fallback" below), the grenade throw (#386, "The AI's grenade throw" below), the goals that send a skill's toggle
+(#374: GOAL_ATTACK_MOLOTOV and GOAL_ATTACK_SM_GROUNDSHAKE, [NPC skills](../skills/npc-skills.md)); strafing and
 calling for help are #26's other parts. The squad's
 own AI (`squad_ai`, [squad.md](../squad/README.md)) and the
 test map's NPCs ([testtools.md](../testtools/npcs.md)) are unchanged; the hit reactions, death and blood

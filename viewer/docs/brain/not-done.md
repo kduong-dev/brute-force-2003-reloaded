@@ -32,7 +32,8 @@
   the 8 m rule, the three hits, the flank with its +30 degrees, DEBUG1's half-hit-points cover)
   aren't filmed, nor answers-384's peek with the grenades off or a live read of the hips (the restart
   across a throw is take06's, [throw.md](throw.md)).
-* Of the fallback (#383): the Supermutant's pound and the Shadoon's rocks, which its entry draws
+* Of the fallback (#383): the Shadoon's rocks (118) and pound (117, which needs the Shadoon's skill class; the Supermutant's
+  pound, 116, is #374's: [NPC skills](../skills/npc-skills.md)), which its entry draws
   first; the crouch-to-stand wait before the walk; the line fe56cd97; MOVE_BACK's own draw
   (ATTACK_VARY's RUN_BACK / WALK_BACK, part C); a squad type's walk (it has no drive); the 85 that
   stays queued under a preemption and starts the fallback again when it ends ("Not here" above).
