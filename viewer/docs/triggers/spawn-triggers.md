@@ -24,7 +24,10 @@
   0x1fd6ba) and the parser only adds bit 2 for `h_0f95f576`.
   The copy goes to the trigger's own transform (FUN_00209620), named `h_14f15a34` ("tex_1",
   "TUTORIAL_terrorist_5": what the scripts and later triggers call it; a re-armable trigger's
-  copies get no name, the runtime makes one up). It sends SPAWNED to its listeners, and the
+  copies get no name, the runtime makes one up). The transform as it is at the spawn: a script's
+  ATTACH_ENTITY or path moves a trigger (#392, `Triggers::set_transform`, the MARKER controller's
+  setters 0x1770a0 / 0x1770e0), so e40's eight dropship spawn-triggers make their copies under the
+  ship where it is at 24-27 s ([cutscenes.md](../cutscenes.md), "Attachments and objects on paths"). It sends SPAWNED to its listeners, and the
   trigger OPERATED to its targets with the copy as the subject (FUN_002099e0). The triggers that
   list the spawn-trigger listen to its copies (FUN_001fe8a0, FUN_002096e0): router99's twelve,
   counting the base's kills.
@@ -70,7 +73,10 @@
   sight and the fight, #227, [brain.md](../brain/README.md)); an effect
   object plays its effect type's ALE effects once at the transform (the lava bursts, the farcast
   flashes; the farcast-out pad, which the game keeps until its destroyer, plays its emitters once
-  here), with the game's particle rules (`load_recorded_facing`: its shapes, its count once a
+  here), each from its alchemy entry's creation-time and none at or past the type's max-life
+  (FUN_00219fc0, #392: e40's dropship beam h_016e04ab, `shrike_teleport_beam` at once and
+  `shrike_teleport_grnd` 0.5 s later; none of the tutorial's, e34's or e40's openings' copies has a
+  later one), with the game's particle rules (`load_recorded_facing`: its shapes, its count once a
   game frame, its facing; #228, checked against take08's lava bursts, which the demo's half-size
   quads drew as a string of small blobs); a pickup (an inventory-object or weapon-object, #278)
   becomes a copy of its template's model at the transform, named as the copy
