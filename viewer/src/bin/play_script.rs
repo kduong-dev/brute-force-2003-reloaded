@@ -602,6 +602,13 @@ impl Cutscenes {
         self.shown.and_then(|c| self.cameras.get(&c)).map(|c| c.0.w_axis.truncate())
     }
 
+    /// Whether a cutscene camera is the view at `now` (the controlled character's clock), in place of
+    /// the follow camera: one `view` puts there, a level camera shown or BF_SCRIPT_CAM's. The
+    /// first-person view (#268, play_first_person.rs) leaves the view to it.
+    pub fn camera_shown(&self, now: f32) -> bool {
+        self.test_cam.iter().any(|c| c.at <= now) || self.shown.is_some_and(|c| self.cameras.contains_key(&c))
+    }
+
     /// The end screen's view (#226, FUN_001092e0 as the end screen opens): the view cut to the
     /// level camera `camera` (one of the level's end cameras, play_mission.rs picks it; None
     /// keeps the view) and the letterbox in at once (FUN_00073460 with 0 s).

@@ -55,7 +55,7 @@ pub const PITCH_LIMIT: f32 = std::f32::consts::FRAC_PI_3;
 const DOLLY_PER_PITCH: f32 = -0.4;
 /// 0x128316: crouched (motion state 6 or 7, or 6 queued) the pivot is at this share of the head's
 /// height (0x3a5154). take07: 30.577 = 29.187 + 0.7 x 1.985.
-const CROUCH_PIVOT: f32 = 0.7;
+pub const CROUCH_PIVOT: f32 = 0.7;
 /// The aim shift (0x1284e1-0x1287fe): the boom gains SHIFT_REACH m (0x40cbd4) along the
 /// crosshair's ray x clamp(SHIFT_RAMP x the timer, 0, 1) (0x3a4fb4) x min(1, the dolly). The timer
 /// (char+0x430) is set to SHIFT_HOLD s (0x40cbd8) every frame the gun is raised (the ready timer
@@ -114,8 +114,8 @@ const CUT_DISTANCE: f32 = 10.0;
 /// is above 0): a pivot SCOPE_PIVOT m above the root node (0x3a4f74) and the camera SCOPE_BOOM m
 /// straight behind it on the aim's axis (0x3f000000 at 0x12894c), both blended in by the progress.
 /// take15 / take16: Flint's boom 0.500 m, up 0.000, the camera ~0.07 m under her head's pivot.
-const SCOPE_PIVOT: f32 = 0.5;
-const SCOPE_BOOM: f32 = 0.5;
+pub const SCOPE_PIVOT: f32 = 0.5;
+pub const SCOPE_BOOM: f32 = 0.5;
 /// FUN_0011be80: the body's alpha (char+0x72c) is 1 while its sphere covers less than COVER_FROM of
 /// the screen (0x40cc0c); from there to COVER_FULL (0x40cc08) ALPHA_STEP - (ALPHA_STEP -
 /// ALPHA_FLOOR) x (1 - x^2), x = 1 - (cover - COVER_FROM) / (COVER_FULL - COVER_FROM) (0x40cc04,
@@ -299,14 +299,32 @@ pub struct Rig {
     scoped: bool,
     /// BF_CAMERA_LOG's next line (sim time)
     log_at: f32,
+    /// the cut asked for (`cut`) is the first-person view's suspension's (`cut_walled`): the camera is put at the
+    /// boom's full length as the game's cut puts it, but kept off a wall that frame (the game's own cuts, a
+    /// hand-over's, skip the wall test, 0x70339-0x70345)
+    wall_cut: bool,
 }
 
 impl Default for Rig {
     fn default() -> Self {
         Rig { cut: true, leash: Leash::default(), height: DeadZone::default(), pivot: Vec3::ZERO, dir: Vec3::Z, distance: 0.0, speed: 0.0,
               wanted: 0.0, wall: Wall::Clear, target: 0.0, at: Vec3::ZERO, turn: Quat::IDENTITY, shift: 0.0, alpha: 1.0,
-              alpha_timer: RISE_TIME, cover: 0.0, reaim: None, hook_turn: Vec2::ZERO, scoped: false, log_at: 0.0 }
+              alpha_timer: RISE_TIME, cover: 0.0, reaim: None, hook_turn: Vec2::ZERO, scoped: false, log_at: 0.0, wall_cut: false }
     }
+}
+
+/// The first-person view's eyes (**demo-own**, #268, play_first_person.rs): where the camera sits
+/// instead of on the boom, for the frames the controlled character is seen from them. The boom is
+/// then 0 long: the rig's distance eases in to 0 and out again by the game's own ease (FUN_00070090,
+/// `ease`), so P is a quick dolly into the head and back, and everything that reads the camera
+/// (`view`, the crosshair's ray, the scope's re-aim, the body's hiding) takes the eye as the
+/// camera's place with no change of its own. The body's fade by its cover of the screen (the follow
+/// camera's `step_alpha`, which never goes under 0.5 and, with the camera inside the body's sphere, flips
+/// between 1 and 0.5 with the pitch) is held off: what the view draws of the body is whole.
+#[derive(Clone, Copy, Debug)]
+pub struct Eye {
+    /// the eyes (world)
+    pub at: Vec3,
 }
 
 /// The camera plugin: the BF_CAMERA_AIM_AT hook, after the input and the hooks that turn the aim
@@ -370,16 +388,30 @@ fn boom_of(game: &Game, p: &Player) -> (f32, Vec3) {
 /// height (char+0x48c), x CROUCH_PIVOT kneeling or going down to it (the motion state 6 or 7, or 6
 /// queued: take07's pivot goes down with the crouch's transition and up with the stand's).
 fn wanted_pivot(p: &Player) -> Vec3 {
-    let crouched = matches!(p.action, Action::Crouching | Action::Crouched);
+    pivot_with(p, if crouched(p) { CROUCH_PIVOT } else { 1.0 })
+}
+
+/// Whether `p` is kneeling or going down to it (the motion state 6 or 7, or 6 queued), which takes the
+/// pivot down to CROUCH_PIVOT of the head's height.
+pub fn crouched(p: &Player) -> bool {
+    matches!(p.action, Action::Crouching | Action::Crouched)
+}
+
+/// The pivot with the head's height taken at `k` of its standing value (1 standing, CROUCH_PIVOT
+/// kneeling): `wanted_pivot`'s, and the first-person view's eyes' (play_first_person.rs, which eases
+/// `k` itself so the eyes go down and up with a crouch, not all at once).
+pub fn pivot_with(p: &Player, k: f32) -> Vec3 {
     let feet = p.position.y + GROUND + p.height;
-    Vec3::new(p.position.x, feet + p.head_height * if crouched { CROUCH_PIVOT } else { 1.0 }, p.position.z)
+    Vec3::new(p.position.x, feet + p.head_height * k, p.position.z)
 }
 
 /// The character's camera parameters this frame (0x128280): the pivot it wants and the boom in the
 /// aim frame (its length the distance before the wall test). The boom: the offset x the dolly,
 /// plus the aim shift along the crosshair's ray (in the aim frame, as the camera's own frame is);
-/// scoped, both blended by the scope's progress toward the scope's camera.
-fn params(p: &Player, game: &Game) -> (Vec3, Vec3) {
+/// scoped, both blended by the scope's progress toward the scope's camera. In the first-person
+/// view (`first`, #268) the pivot is the eyes and the boom nothing, the scope's blend as before: the
+/// camera moves from the eyes to the scope's.
+fn params(p: &Player, game: &Game, first: Option<&Eye>) -> (Vec3, Vec3) {
     let (d, dir) = boom_of(game, p);
     let dolly = 1.0 + DOLLY_PER_PITCH * p.cam_pitch;
     let mut boom = dir * (d * dolly);
@@ -388,6 +420,9 @@ fn params(p: &Player, game: &Game) -> (Vec3, Vec3) {
         boom += crosshair_local(p) * (SHIFT_REACH * s * dolly.min(1.0));
     }
     let mut pivot = wanted_pivot(p);
+    if let Some(eye) = first {
+        (pivot, boom) = (eye.at, Vec3::ZERO);
+    }
     if p.scope > 0.0 && p.holding {
         let turn = aim_turn(p);
         let near = missile::root_point(p) + Vec3::Y * SCOPE_PIVOT;
@@ -571,7 +606,14 @@ pub fn body_alpha(u: &Player, followed: &Player) -> f32 {
 /// bit 0) or with the camera within HIDE_NEAR of the near plane (0x126bc0). take16: no body from
 /// the zoom's first frame to its last.
 pub fn hides_body(p: &Player) -> bool {
-    p.zoom > 1.0 || p.rig.distance - NEAR < HIDE_NEAR
+    hides_body_within(p, HIDE_NEAR)
+}
+
+/// `hides_body` with the camera's distance from the near plane taken at `within` m (HIDE_NEAR is the game's
+/// 0.15): the first-person view (#268) takes the body out of the picture earlier, as the camera comes into
+/// it and as it comes out, so the camera doesn't show the inside of the body on its way.
+pub fn hides_body_within(p: &Player, within: f32) -> bool {
+    p.zoom > 1.0 || p.rig.distance - NEAR < within
 }
 
 /// The point the reticle is on for the scope's re-aim, its crosshair `up` (the tangent of its ray
@@ -682,20 +724,39 @@ fn reaim(p: &mut Player, dt: f32) {
 /// body's alpha from last frame's view, the scope's re-aim; the parameters; a cut, or the leash,
 /// the dead zone and the boom's turn; the wall test and the ease; the camera's place. Returns the
 /// view to draw (its place and turn), BF_VIEW_YAW turning it about the pivot.
-pub fn update(p: &mut Player, game: &Game, dt: f32) -> (Vec3, Quat) {
+///
+/// `eye` (**demo-own**, #268): the first-person view's eyes while the character is seen from them
+/// (`Eye`). The boom is then nothing, so the distance eases in to 0 by the game's own ease and the
+/// camera sits at the eyes, which aren't leashed (they are the character's, filtered by
+/// play_first_person.rs); the leash and the dead zone are kept on the follow camera's own pivot
+/// meanwhile, and the boom's direction on the type's, so P again is the game's camera easing out from
+/// the head as it was. Scoped (the scope's progress above 0 with a gun in hand) they follow the scope's own
+/// pivot as in the third person, and the camera's pivot is the eyes blended into that pivot by the progress:
+/// the eyes exactly at 0, the third person's scope at 1.
+pub fn update(p: &mut Player, game: &Game, dt: f32, eye: Option<Eye>) -> (Vec3, Quat) {
     step_shift(p, dt);
     // (a camera about to be cut has no view of last frame to measure the body by: its first
     // placement, a hand-over's, a teleport's)
     if !p.rig.cut {
-        step_alpha(p, dt);
+        if eye.is_some() {
+            // (the first-person view draws its body whole: the cover would see it through)
+            (p.rig.alpha, p.rig.alpha_timer) = (1.0, RISE_TIME);
+        } else {
+            step_alpha(p, dt);
+        }
     }
     reaim(p, dt);
-    let (want, boom) = params(p, game);
+    let (want, boom) = params(p, game, eye.as_ref());
     let turn = aim_turn(p);
     let wanted = boom.length();
-    let dir = if wanted > 1e-6 { boom / wanted } else { Vec3::Z };
+    // (at the eyes the boom has no direction: the type's own is kept turning, for the way out)
+    let dir = if wanted > 1e-6 { boom / wanted } else if eye.is_some() { boom_of(game, p).1 } else { Vec3::Z };
     let place = want + turn * boom;
     let far = p.rig.at.distance_squared(place) > CUT_DISTANCE * CUT_DISTANCE;
+    let third = wanted_pivot(p);
+    // (scoped from the first-person view, the scope's own pivot: the follow camera's, `third` blended toward the
+    // scope's by its progress, which the leash and the dead zone follow as in the third person)
+    let scope = (p.scope > 0.0 && p.holding).then(|| (p.scope, third.lerp(missile::root_point(p) + Vec3::Y * SCOPE_PIVOT, p.scope)));
     let rig = &mut p.rig;
     rig.wanted = wanted;
     if rig.cut || far {
@@ -708,13 +769,40 @@ pub fn update(p: &mut Player, game: &Game, dt: f32) -> (Vec3, Quat) {
         (rig.distance, rig.speed, rig.target, rig.wall) = (wanted, 0.0, wanted, Wall::Clear);
         if rig.cut {
             rig.cut = false;
+            if std::mem::take(&mut rig.wall_cut) {
+                // (a view that was the eyes put back at the follow camera's place: not through a wall behind the character)
+                let (room, wall) = wall_test(rig.pivot, turn * rig.dir, wanted);
+                let target = room.min(wanted).max(0.0);
+                (rig.distance, rig.target, rig.wall) = (target, target, wall);
+                (rig.at, rig.turn) = (rig.pivot + turn * rig.dir * target, turn);
+                return drawn(p);
+            }
             (rig.at, rig.turn) = (place, turn);
             return drawn(p);
         }
     }
-    let inner = rig.leash.step(want, dt);
-    let y = rig.height.step(inner.y, dt);
-    rig.pivot = Vec3::new(inner.x, y, inner.z);
+    // (in the first-person view the leash and the dead zone are parked on the follow camera's own pivot: the eyes are
+    // the character's. Scoped they follow the scope's own pivot, as they do in the third person, and the camera's pivot
+    // is the eyes blended into that by the scope's progress: at 0 the eyes exactly, at 1 the third person's scope, so
+    // the scope's going in and out doesn't jump)
+    if let Some(e) = eye {
+        match scope {
+            Some((s, own)) => {
+                let inner = rig.leash.step(own, dt);
+                let y = rig.height.step(inner.y, dt);
+                rig.pivot = e.at.lerp(Vec3::new(inner.x, y, inner.z), s);
+            }
+            None => {
+                rig.leash.reset(third);
+                rig.height.reset(third.y);
+                rig.pivot = want;
+            }
+        }
+    } else {
+        let inner = rig.leash.step(want, dt);
+        let y = rig.height.step(inner.y, dt);
+        rig.pivot = Vec3::new(inner.x, y, inner.z);
+    }
     if dt > 0.0 {
         rig.dir = turn_toward(rig.dir, dir, dt);
     }
@@ -727,6 +815,14 @@ pub fn update(p: &mut Player, game: &Game, dt: f32) -> (Vec3, Quat) {
     (rig.at, rig.turn) = (rig.pivot + back * rig.distance, turn);
     log(p);
     drawn(p)
+}
+
+/// Cut the camera to the follow camera's place this frame, as a hand-over's cut does (the leash and the dead zone on
+/// the wanted pivot, the boom as wanted), but with the wall test: the first-person view's suspension (a death, a
+/// cutscene, the editor's flight) puts the camera back out on its boom, where the character may stand with its back
+/// to a wall (`Rig::wall_cut`).
+pub fn cut_walled(p: &mut Player) {
+    (p.rig.cut, p.rig.wall_cut) = (true, true);
 }
 
 /// The view to draw: the camera's, turned BF_VIEW_YAW about the pivot (a test hook: the aim and the

@@ -8,8 +8,8 @@
 //!    first, with its size, its parts and how many its level places. Read from the archives on
 //!    threads (`pieces::scan_all`) the first time the menu opens, once a session.
 //!  - The menu: Up / Down picks, Page Up / Down jumps a level, the wheel turns the copy 15
-//!    degrees a notch, a click or Enter puts one there (the menu stays open for more), P or Esc
-//!    closes it. As the object menu's (O): a see-through copy stands at the crosshair; in the free
+//!    degrees a notch, a click or Enter puts one there (the menu stays open for more), P (`\` in play,
+//!    #268: P is the first-person view's there) or Esc closes it. As the object menu's (O): a see-through copy stands at the crosshair; in the free
 //!    camera it hangs in the air on the crosshair's ray (Shift + the wheel: how far), a yellow
 //!    ring at its foot, and it's put where it hangs (scenery never moves).
 //!  - A piece's origin goes where it's put, as its level places it: a building's floor on the
@@ -148,7 +148,8 @@ struct SceneAssets<'w> {
 }
 
 /// The scenery menu: its list (the session's), its state on each map, and the menu's system
-/// (after the tool registry's keys, `editor::open_tools`: P is its key there).
+/// (after the tool registry's keys, `editor::open_tools`: P is its key in edit mode and `\` in play, where P is the
+/// first-person view's, #268).
 pub fn plugin(app: &mut App) {
     app.init_resource::<Lists>().init_resource::<Menu>().init_resource::<SceneryText>()
         .add_systems(OnEnter(AppState::Playing), start_map.after(setup).run_if(resource_exists::<super::testmap::TestMap>))
@@ -525,7 +526,9 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
 /// The menu's text (see `SceneryText`): a window of the list round the pick, by level, and what's
 /// loading.
 fn panel_text(lists: &Lists, menu: &Menu, tools: &Tools, placed: &Query<&PlacedScenery>) -> String {
-    let mut s = String::from("PLACE SCENERY   (P / Esc: close)\n");
+    // (its key is P in edit mode and `\` in play, where P is the first-person view's: #268)
+    let key = if tools.edit { "P" } else { "\\" };
+    let mut s = format!("PLACE SCENERY   ({key} / Esc: close)\n");
     if !lists.scanned {
         s += "  (listing every level's scenery...)\n";
         return s;

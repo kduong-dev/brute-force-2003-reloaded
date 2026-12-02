@@ -149,6 +149,28 @@ it looks along the character's aim from behind a leashed pivot at the head.
   to measure]. The demo does it for the squad's four, whose bodies are made ready for fades; an
   NPC or enemy there is drawn whole.
 
+## First person (#268, demo-own)
+
+The follow camera is the demo's default and the game's only camera. P turns on **a first-person view**,
+which isn't the original's (it has none: [the code map](code-map/camera.md), `0x128280`, `offset-snipe`
+is dead data); [play/first-person.md](play/first-person.md) is its page. In this file's terms it is the
+rig with its boom run in to nothing and its pivot at the eyes (`camera::Eye`, handed to `camera::update`):
+
+* `rig.distance` eases to 0 by the game's own ease (FUN_00070090: 0.14 s in, 0.2 s out), so P is a quick
+  dolly into the head and out; `view`, the crosshair's ray, the scope's re-aim and the shots take the eye as
+  the camera's place with no change of their own. The scope's blend runs from the eyes to its own rig.
+* The leash and the dead zone are held on the follow camera's own pivot meanwhile (reset each frame), and
+  the boom's direction on the type's, so P again is the follow camera easing out from the head as it was;
+  scoped (the scope's progress above 0 with a gun in hand) they follow the scope's own pivot as in the third
+  person and the camera's pivot is the eyes blended into it by the progress (no jump at either end). A view
+  the character's death, a cutscene or the editor's flight suspends cuts the rig to the follow camera's place
+  with the wall test (`camera::cut_walled`, `Rig::wall_cut`: the game's own cuts skip it that frame).
+* The body's fade by cover (`step_alpha`, never under 0.5, and flipping between 1 and 0.5 with the pitch
+  from inside the body's sphere) is held off: `rig.alpha` is 1. The body is hidden by distance
+  (`hides_body_within`, the game's 0.15 m widened to 1 m on the way in and out of the gun view) or, in the
+  arms view, cut down to its forearms and hands (each arm clipped at the elbow and closed with a cap).
+* The near plane is 0.03 m while the camera is at the eyes (0.1 otherwise: the game's).
+
 ## Test hooks
 
 * `BF_CAMERA_LOG=1`: the camera every 0.05 s in the takes' watch-log order: the time, the feet,
