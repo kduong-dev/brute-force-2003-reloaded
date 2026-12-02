@@ -1208,6 +1208,12 @@ impl Brain {
     pub fn label(&self) -> &str {
         &self.label
     }
+
+    /// Its target (FUN_00049ca0), if it has one: BF_TEST_AI_THROW's post names it as the event's subject
+    /// (play_throw.rs).
+    pub fn target(&self) -> Option<Who> {
+        self.target
+    }
 }
 
 /// Whether BF_BRAIN_LOG is set.
@@ -1268,6 +1274,11 @@ pub fn spawned(m: &mut Player, t: &Trigger, level: &Level, ty: &CharacterType, p
                  match b.home_mode { 1 => "stays", 3 => "runs", 4 => "dashes", _ => "walks" },
                  format!("{}{} m across, {} m high", if leash.on { "" } else { "off till home, " }, leash.radius, leash.height),
                  if follows { ", follows the leader" } else { "" });
+    }
+    // its grenades: the placement's `<inventory>` items (each through FUN_0014ce90 into the character's own
+    // store, the ammo among them); the thrown types are the throw goal's (play_throw.rs, #386)
+    for &(kind, n) in placement.map_or(&[][..], |p| &p.items[..]) {
+        m.goals.throw.give(kind, n);
     }
     m.brain = Some(Box::new(b));
 }
@@ -1436,7 +1447,7 @@ pub fn sense(m: &mut Player, me: usize, sight: &[Seen], dt: f32) -> Option<(usiz
 #[allow(clippy::too_many_arguments)]
 pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[follow::Mate], slot: usize, heading: f32, dt: f32, target: Option<Vec3>,
              patrols: &[PatrolPoint], game: &Game, n: i64, graph: Option<&mut bf_viewer::bf::nav::Graph>, everyone: &[follow::Lead],
-             profiles: &[cover::Profile]) {
+             profiles: &[cover::Profile], kits: &[grenade::GrenadeKit]) {
     let Some(mut b) = m.brain.take() else { return };
     let log = log_on();
     let accuracy = accuracy_at(b.accuracy, n, b.follows);
@@ -1444,6 +1455,19 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     // which ATTACK_VARY keeps, play_vary.rs)
     b.cover.tick(dt);
     m.goals.vary.tick(dt);
+    // the goals a level's ai-trigger pushed (#428, play_ai_triggers.rs): over every goal of the brain's own,
+    // which wait under them (the goal machine takes no event meanwhile: their +0x88 bit 13) and start again
+    // when the last is gone. GUTTERBALL stands and fires nothing; the scripted pound is the pound's
+    let mut graph = graph;
+    if let Some(busy) = ai_triggers::run(m, &mut b.cover, graph.as_deref_mut(), kits, &b.label, dt) {
+        let mut npc = m.npc.unwrap_or(testtools::Npc { id: 0, fight: true, face: m.yaw, follow: false });
+        npc.face = m.yaw;
+        m.npc = Some(npc);
+        testtools::npc_ai(m, None, None, dt);
+        m.aim = busy.aim;
+        m.brain = Some(b);
+        return;
+    }
     // a follower: the squad's wingman follow, firing at what it sees
     if b.follows {
         if b.base.is_none() {
@@ -1465,10 +1489,40 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     }
     let mut graph = graph;
     let mut npc = m.npc.unwrap_or(testtools::Npc { id: 0, fight: true, face: m.yaw, follow: false });
+    // the grenade throw (#386, play_throw.rs): its triggers' posts (the sense step), the goal machine's take
+    // of an event and the goal's update, over everything but a hit reaction (EVT_TGT_ENTRENCHED 21.5 and
+    // EVT_TGT_IN_GROUP 21.75 are over the walk home's 20.19 and the fight's 18). While the goal runs it
+    // stands, turned to its throw point, and fires nothing: its update zeroes the move (0x35490)
+    throw::init(m, game, b.personality);
+    // (its home's world point, found once: the leash's home object, which `home_node` sets)
+    let home = graph.as_deref_mut().and_then(|g| b.home_node(m, g));
+    let known = m.sensor.contacts.len();
+    let foe = b.target.and_then(|w| goals::Foe::of(m, w, everyone));
+    // (what the cover goals see of the fight this frame, play_cover.rs; FUN_00036970's verdict on the target
+    // among it)
+    let ctx = (known > 0).then(|| cover_ctx(m, &b.label, &b.leash, b.target, b.follows, game, everyone, profiles));
+    if let throw::Out::Busy { face, aim, turning } = throw::run(m, &mut b.cover, graph.as_deref_mut(), game, kits, b.personality, foe, ctx.as_ref(), everyone, &b.label, dt) {
+        npc.face = face;
+        m.npc = Some(npc);
+        testtools::npc_ai(m, None, None, dt);
+        m.aim = aim;
+        // (the pace record, #431: the update asks FUN_0004d970 only in the frames it turns to its throw point,
+        // through the holder's +0x5c0 (a walk, 0x33e3e, the branch take02 and take10 show; its stand and no-call
+        // branches aren't modelled); the selection, the use and the timer ask nothing,
+        // so the mode asked stays the last one's and the level holds or climbs toward it, instead of falling
+        // to a stand as `goals::stand` has it: the run after the throw begins at the level it had, take02's
+        // and take10's RUN at once. The body stands, the demo's: the game's thrower walks on a step or two
+        // while it turns)
+        goals::stand_unasked(m);
+        if turning {
+            m.router.asked = 2;
+        }
+        m.brain = Some(b);
+        return;
+    }
     // the home area first (EVT_PAST_HOME_AREA's GOAL_PATH_TOWARD_HOME, 20.19, over EVT_ENEMY_SEEN's
     // 18 and the calm goals: play_goals.rs `past_home`); it walks home and doesn't fire
     if let Some(g) = graph.as_deref_mut() {
-        let home = b.home_node(m, g);
         let homeward = goals::homeward(game, b.personality);
         if let Some(h) = home.filter(|_| goals::past_home(m, &b.leash, b.home_refused, homeward)) {
             if !m.goals.toward {
@@ -1495,11 +1549,8 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     let guard = goals::guarding(m, dt);
     // alert: its attack goal (play_goals.rs: the approach, the pursuit; the moves of #26 aside, it
     // fights where it stands), facing the target, or its last place
-    let known = m.sensor.contacts.len();
     if known > 0 {
-        // (what the cover goals see of the fight this frame, play_cover.rs; FUN_00036970's verdict
-        // on the target among it)
-        let ctx = cover_ctx(m, &b.label, &b.leash, b.target, b.follows, game, everyone, profiles);
+        let ctx = ctx.expect("a fight has its context");
         let foe = b.target.and_then(|w| goals::Foe::of(m, w, everyone));
         // EVT_TGT_TOO_CLOSE and its ATTACK_FALLBACK (#383, play_fallback.rs): a target within its
         // too-close radius is backed away from, facing it and firing at it (FUN_00024f80 at 25
@@ -1527,6 +1578,17 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
             testtools::npc_ai(m, target, None, dt);
             m.aim = true;
             aim(m, target, accuracy);
+            m.brain = Some(b);
+            return;
+        }
+        // GOAL_ATTACK_SM_GROUNDSHAKE (#374, play_special_goals.rs): the skill's clip holds it where it stands
+        // and the goal fires nothing, its run returning before any attack check (0x374b0)
+        if let fallback::Out::Special = falling {
+            goals::stand(m);
+            npc.face = m.yaw;
+            m.npc = Some(npc);
+            testtools::npc_ai(m, None, None, dt);
+            m.aim = !skills::holds_still(m);
             m.brain = Some(b);
             return;
         }
@@ -1585,7 +1647,9 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
             }).unwrap_or(0);
             if log {
                 println!("t={:.2} brain {}: its attack goal {goal} (personality h_{:08x}'s EVT_ENEMY_SEEN){}", m.sim_time, b.label, b.personality,
-                         if cover::runs(goal) { ": the cover goals (play_cover.rs)" } else if goals::approaches(goal).is_some() { ": approaches beyond its stand-off" } else { ": stands" });
+                         if cover::runs(goal) { ": the cover goals (play_cover.rs)" }
+                         else if goal == special_goals::GOAL_ATTACK_MOLOTOV && special_goals::has_molotov_skill(m) { ": runs at its target (play_special_goals.rs)" }
+                         else if goals::approaches(goal).is_some() { ": approaches beyond its stand-off" } else { ": stands" });
             }
             m.goals.attack = Some(goal);
         }
@@ -1603,6 +1667,16 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
                 let (standoff, near) = (goals::standoff(m, game), goals::near_bound(m, game));
                 let pursue = goals::pursues(game, b.personality);
                 let turn = if cover::runs(goal) { cover::fight(&mut b.cover, m, graph.as_deref_mut(), goal, &ctx, dt) } else { cover::Turn::Vary };
+                // (a cover grenadier's push of GOAL_THROW_GRENADE from its walk, its state 7 or 8: the goal
+                // runs from the next frame, the cover goal under it paused, play_throw.rs `push`. The walk's
+                // sets brain+0x534 bit 8 only when the start accepted it (0x31308-0x3132d), so it asks
+                // again each frame until then)
+                if let Some(reset) = b.cover.throw_asked.take() {
+                    let started = throw::push(m, &mut b.cover, graph.as_deref_mut(), kits, Some(f), Some(&ctx), everyone, &b.label, reset);
+                    if started && !reset {
+                        b.cover.thrown_on_walk();
+                    }
+                }
                 match turn {
                     cover::Turn::Walked(fire) => {
                         in_cover = true;
@@ -1670,13 +1744,14 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
                     m.aim = true;
                     aim(m, at, accuracy);
                 }
-                // (the approach, the pursuit, the cover goal's dash: no fire, the gun raised, the aim the
-                // way it goes)
+                // (the approach, the pursuit, the cover goal's dash, the Molotov Mutant's run: no fire, the
+                // gun raised, the aim the way it goes; not while a skill's motion holds it, #374: see
+                // play.rs's NPC walk)
                 None => {
                     npc.face = m.yaw;
                     m.npc = Some(npc);
                     testtools::npc_ai(m, None, None, dt);
-                    m.aim = true;
+                    m.aim = !skills::holds_still(m);
                 }
             }
             m.brain = Some(b);
@@ -1840,6 +1915,7 @@ fn cover_ctx<'a>(m: &Player, label: &'a str, leash: &'a goals::Leash, target: Op
         reach: m.loaded.as_ref().and_then(|l| l.weapons.get(m.weapon)).map_or(ai_range(m), |w| reticle::reach(m, &w.def)),
         outnumbered,
         numbers,
+        grenadier: m.goals.throw.grenadier,
     }
 }
 

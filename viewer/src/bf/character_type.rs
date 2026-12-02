@@ -114,6 +114,10 @@ const H_PICKUP_MODE: u32 = 0xFB08_D4C6;
 /// An `<overlay>`'s h_f6a410e6 (name not recovered; the overlay parser FUN_001958f0 puts it at
 /// the parse record's +0x3c): the character is held still while it plays, `Overlay::holds`.
 const H_HOLDS: u32 = 0xF6A4_10E6;
+/// An `<aim>`'s slot (h_07e97698) and its first bone (h_08f36eec: a bone name's hash), names not
+/// recovered (#391, `Aim`).
+const H_AIM_SLOT: u32 = 0x07E9_7698;
+const H_AIM_BONE: u32 = 0x08F3_6EEC;
 /// A type's `<face>` attributes and list (names not recovered; FUN_001901a0: the blink interval
 /// h_09109ae2 into the parse record's +0x394, the blink chance h_f5a7b9d2 into +0x398;
 /// FUN_00190210 starts the list h_e42866a1 and FUN_001900f0 reads each h_fa110e09 record, `enum`
@@ -421,6 +425,29 @@ pub struct MotionSet {
     pub overlays: Vec<Overlay>,
     /// `<collision><bones><bone ..>` (FUN_00194d70; FUN_00130aa0 copies them to type+0x188)
     pub hit_bones: Vec<HitBone>,
+    /// its `<aim>` controllers (the `<h_0e1949a8>` block's), in the file's order (#391)
+    pub aims: Vec<Aim>,
+}
+
+/// An `<aim>` of a motion set: a controller that turns the chain of bones from `bone` to
+/// `effector` toward a target (FUN_0011f720 makes controller `slot` from it, as the character's
+/// look and aim targets want, FUN_00266540: a chain of at most four bones). The squad's sets have
+/// slot 0 (the right arm: Bip01 R Clavicle to R Hand), 2 (the left arm: L Clavicle to L Hand, with
+/// set-position) and 3 (the head: Bip01 Neck to Bip01 Head, Brutus's Neck1 to Head), Tex's also a
+/// 1; every one has set-orientation and damping 0.5.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Aim {
+    /// h_07e97698
+    pub slot: i64,
+    /// the chain's first bone (h_08f36eec) and its last, `effector-bone`: bone name hashes
+    pub bone: u32,
+    pub effector: u32,
+    pub set_position: bool,
+    pub set_orientation: bool,
+    /// `damping`: what it means inside the controller isn't read
+    pub damping: f32,
+    /// `Type`
+    pub kind: i64,
 }
 
 /// A MOTION of a motion set (attributes: FUN_001953a0; its record FUN_00195780).
@@ -829,6 +856,15 @@ pub fn parse_motion_set(root: &Element, file: &str) -> MotionSet {
                 recoil: int(b, h("recoil")).unwrap_or(0) != 0,
             })
         }).collect()).unwrap_or_default(),
+        aims: all.iter().filter(|e| e.name == h("aim")).map(|a| Aim {
+            slot: int(a, H_AIM_SLOT).unwrap_or(-1),
+            bone: name(a, H_AIM_BONE),
+            effector: name(a, h("effector-bone")),
+            set_position: int(a, h("set-position")).unwrap_or(0) != 0,
+            set_orientation: int(a, h("set-orientation")).unwrap_or(0) != 0,
+            damping: num(a, h("damping")).unwrap_or(0.0),
+            kind: int(a, h("Type")).unwrap_or(0),
+        }).collect(),
     }
 }
 

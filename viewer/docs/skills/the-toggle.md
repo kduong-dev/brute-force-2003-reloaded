@@ -21,13 +21,47 @@ MT_TOGGLE_SPECIAL. In the demo (`Toggle`):
   switches and returns 1; none of the four).
 * **At the clip's event**: the toggle returns 1 without switching, the overlay plays and the skill
   switches at its event (the game's animation event handler, FUN_00117660).
+* **Stays** (#200): the toggle did its own work and returns 0 without switching: the Orbital
+  Beam's (FUN_0013e910), which starts its effect, pays its cost and holds its name, and is never on
+  ([Other characters' skills](other-characters-skills.md)).
+* **Now after its own work** (#203): the Air Strike's toggle (FUN_0013b660) makes its call and pays
+  *before* it asks the shared switch to go on, so the 10% gate is tested on the stamina left: a press
+  at 20-29.9 calls once and stays off ([The Air Strike](air-strike.md)); pressed while on it is the
+  plain off.
+* **Motion** (#208): the toggle did its own work, switched the skill on itself (its FUN_0010e470) and
+  returns 2: the handler asks for motion type 45, MT_TOGGLE_SPECIAL (`mov [esp+0xc], 0x2d` at
+  0x1224ee), a **whole-body motion** of the character's motion set rather than an overlay. The
+  Outcast Shaman's Wrath of Garner (FUN_0013f240): the effect asked for, the skill on at the press,
+  his `spirit` pose for 1.5 s (`Toggling::pose`: the clip over the whole body, root included, the
+  character held where he stands, `holds_still`), and the skill's own update switches it off when its
+  timer runs out ([The Wrath of Garner](wrath-of-garner.md)).
+* **Pose** (#211): the return 2 **with the skill on already**: the MT_TOGGLE_SPECIAL whole-body motion
+  plays and nothing else happens, no second activate, sound or line (`Motion` without its switch). The
+  game's Molotov Mutant toggle (0x13b830, the boss base's) switches on and returns 2 in one call, and
+  is refused while on; the demo's player design splits that call in two: the press that lights the
+  bottle (`Now`: the skill on, no pose) and the lunge a hostile within 5 m brings on, which asks the
+  toggle again with the skill on and gets the pose alone, after the same gates: the `molotov` clip
+  (`Toggling::pose`, held where he stands, blended in over the MOTION's `transition` and not out:
+  `SkillKind::pose_blend`) ([The Molotov Mutant](molotov-mutant.md)).
+* **A character nobody controls** (#374): a test map NPC or a level's character has its skill stepped like the squad's and
+  toggled by the same command (`skills::send`, which carries the toggle out at once, as the game's handler is synchronous), sent
+  by the personality's goals (GOAL_ATTACK_MOLOTOV at 5 m, GOAL_ATTACK_SM_GROUNDSHAKE for a target within 3 m) or by
+  `BF_TEST_NPC_SKILL`. The pose clips' events (04592c53, the generic ead033a3) reach the skill through the character's event
+  handler (`skills::deliver`), for every character and whatever the type's stamina flag ([NPC skills](npc-skills.md)). A pose cut short by a
+  knock-down or a hit reaction never reaches its events: `step` drops them and asks the class whether the skill goes off (`SkillKind::cut`,
+  yes by default: the demo's guess), for a character whose type has no stamina update too ([A pose cut short](npc-skills.md#a-pose-cut-short)).
 
 For a 1 the handler looks the overlay up by the skill's state after the toggle, OMT_SPECIAL_OFF
 (43) if it's on and OMT_SPECIAL_ON (44) if not (0x122500-0x122564), the only lookup of those two
 overlay types in default.xbe, and queues it only into a free overlay slot (char+0x218, or +0x244
 by the overlay record's +0x3d bit 2: 0x12253a-0x122587). The overlays are the motion sets'
-`<overlay motion-type=44 / 43>` (`Game::skill_overlays`, read from `ms_<name>.xmb`; `prefix-type`
-1 puts `Sc_w1_` / `Sc_w2_` before the script for the held weapon's stance). They're played as the
+`<overlay motion-type=44 / 43>` (`Game::skill_overlays`, read from `ms_<name>.xmb` and kept by
+the motion set; `prefix-type` 1 puts `Sc_w1_` / `Sc_w2_` before the script for the held weapon's
+stance). The handler walks the character's *type's* overlay list (type+0x2cc, a 0x4c-byte record
+each, its first word the overlay type), so the demo looks them up through the type's motion set
+(`Game::type_skill_overlays`), not through the squad name: every type with `ms_tex` plays
+`bz_start` / `bz_stop`, the deathmatch and sdm_bf Texes, types of their own, as the squad's does
+([Tex's Berserker](texs-berserker.md)), and Kingman's `ms_kingman` has none. They're played as the
 reload is, the whole body standing and the upper body on the move (`Loaded::skill_clips`,
 `step_player`).
 
@@ -37,8 +71,14 @@ reload is, the whole body standing and the upper body on the move (`Loaded::skil
 | Brutus | FUN_0013bfe0 | 0 (0x13c00e, both ways) | none: his motion set's `Sc_w1/w2_spirit` never plays from the button | at the press |
 | Hawk | FUN_0013cf90 | 1; 0 at stamina 0 or dead | `Sc_w1/w2_activate_stealth`, 2.0 s, on and off | at the clip's 0.83 s event (ead033a3); refused unless she's free (FUN_00117210, 0x13cfd2; her clip under way counts), no request is pending and her fade isn't under way ([below](hawks-stealth.md)); at stamina 0 or dead: off at once, no clip |
 | Flint | FUN_0013cad0 | 0, or 2 with a rifle (motion type 45: her sniper motions, whose motion state is still 19 or 47, so the takes' logs never showed 45) | none | at the press; refused unless her motion has a type 45 transition, and switching on without a gun with rounds in hand ([below](flints-advanced-targeting.md)) |
+| McTavish | FUN_0013cad0 (Flint's) | as Flint's: 0, or 2 with a rifle, but his motion set has no sniper clips, so no pose | none | as Flint's ([his Tracking](mctavishs-tracking.md)) |
+| Gunthar Ghent | 0x13c5f0 | 0 | none | at the press: off at once at any level while on; on only with 10% and a level of exactly 1.0 or 0.0, so refused in the second of the fade-out after an off ([his Cloak](ghents-cloak.md)); no FUN_00117210 |
+| Outcast Shaman | FUN_0013f240 | 2 (0 while on, or refused) | none: the MT 45 MOTION `spirit` (`Sc_w1/w2_spirit`, 1.5 s), whole-body | at the press (its own FUN_0010e470); refused unless his motion has a type 45 transition, the overlay slots are free and the stamina is at least 33 x 3 = 99; off by its 3 s timer ([the Wrath](wrath-of-garner.md)) |
+| Molotov Mutant | 0x13b830 (the boss base's) | 2 (0 while on, or refused): the game's, AI only. The demo's player design: `Now` for the press that lights the bottle, `Pose` for the lunge | none: the MT 45 MOTION `molotov` (`Sc_w1/w2_molotov`, 0.73 s), whole-body | the game's: at the call (its own FUN_0010e470), refused unless his motion has a type 45 transition, the overlay slots are free and the stamina is at least 3 x 3 = 9; the clip's 0.73 s event switches it off. The demo's: the press lights the bottle and holds it, a hostile within 5 m brings the pose, V again puts it away ([the Molotov Mutant](molotov-mutant.md)) |
+| Boss Supermutant | 0x13b830 (the boss base's) | 2 (0 while on, or refused) | none: the MT 45 MOTION `ground_pound` (`Sc_w1_ground_pound`, 1.97 s), whole-body | the boss's: at the call (its own FUN_0010e470), refused unless his motion has a type 45 transition, the overlay slots are free and the stamina is at least 3 x 1 = 3; the clip's 0.97 s event (04592c53) is the burst and its 1.97 s end event (ead033a3) switches it off ([the pound](ground-pound.md), #212) |
+| Corpse eater (the mutants) | none: the game's class has no toggle at all (0x39d408's +4 is the base's) | the demo's: `Stays` at the press that kneels him, `Now` once the stand-up clip has played | none: the whole-body `eat_start` / `eat_idle` / `eat_stop` chain, with their roots, played by the skill's `feeding` | at the press: refused with no body within 2.2 m across and 1.8 m of his floor, busy, knocked down or under the 10%; while feeding, V stands him up through `eat_stop` and the skill switches off when it ends, and moving off the body, a knock-down, the death or the stamina's 0 does the same ([The Mutants' Corpse Eater](corpse-eater.md)) |
 
-Brutus's and Flint's toggles don't ask FUN_00117210 (Flint's makes checks of its own).
+Brutus's, Flint's and Gunthar's toggles don't ask FUN_00117210 (Flint's makes checks of its own).
 
 The demo switches 0.50 s (Tex) and 0.83 s (Hawk) after the press frame (a clip started this frame
 starts moving the next); the takes measured 0.53 s for Tex, the event plus about one 30 Hz frame,
@@ -46,14 +86,20 @@ and 0.89-0.97 s for Hawk less the rig's 0.02-0.06 s input delay.
 
 * **Switching on** (FUN_0010e470) needs stamina ≥ 10% of the maximum (equal is allowed). Tex's and
   Hawk's toggles check it before their clip; Brutus's and Flint's switch is refused by it the
-  same silent way.
+  same silent way; Gunthar's checks it itself (0x13c61e), with a level of exactly 0 or 1.
 * **Free to act** (`free_to_act`, the demo's FUN_00117210): alive, not knocked down, no grenade
   held (charging one: V then is refused instead of dropping the throw) and no reload, throw,
   medkit, weapon switch or toggle under way. FUN_00117210 itself tests the action slot +0x214,
-  +0x225, the dead flag and the items held in +0x1fc / +0x200.
+  +0x225, the dead flag and the items held in +0x1fc / +0x200. The skill's own word ends it
+  (+0x14, `lets_act`: false for Flint's targeting and the Wrath of Garner while on): those two also
+  refuse the crouch command (#208: the key is lost) and, as the demo's simplification, the X hold,
+  where the reload, switch and item use already asked (the game doesn't gate the hold: it defers or
+  cancels the completed use, FUN_00120290 at 0x1207b9).
 * **At 0** each skill ends as its toggle does: Tex plays his stop clip and goes off 0.5 s later,
   on at 0 meanwhile (the repeated commands refused by his timer; take02); Brutus, Hawk and Flint
-  go off in that frame (take07, take11, take17).
+  go off in that frame (take07, take11, take17), Gunthar Ghent too (his toggle's on branch,
+  [his Cloak](ghents-cloak.md): off at stamina 0, its line at 0). The Wrath's toggle answers 0 while on, so the
+  command at 0 does nothing: it goes off by its timer.
 * **What ends a skill**: the key again; stamina at 0; death (the death handler calls the
   deactivate, 0x115df5: in the frame of death, with its end sound and line); and each skill's
   own ends, from its `update` and the player controller (Tex's other gun dry, Flint's gun in hand

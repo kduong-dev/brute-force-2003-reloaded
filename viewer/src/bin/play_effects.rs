@@ -34,7 +34,10 @@
 //! body-less request thrown from the effect's place; a Type-3 kill is vaporised instead). So
 //! the Molotov's cloud (h_1a256542: 78 FLAME a second for 1 s within 7 m, falloff 1, push 1)
 //! and the pound (h_ece33110: 50 POWERBLADE a second for 1 s within 7.5 m, falloff 0, push 2.5)
-//! need nothing of their own here. The player hurt by one has the red screen tint of a blast.
+//! need nothing of their own here. The player hurt by one has the red screen tint of a blast, once
+//! for an area, from the first tick that hits him at more than `AREA_TINT_RATE` HP a second (the Air
+//! Strike's owner, 18-20 m off, takes a few a second and gets none; nor does the Wrath of Garner's
+//! owner, hurt 30.0 a second by its second area, take11 of #200).
 //!
 //! **Shakes** (FUN_0021b220 then FUN_0021b620, from the same tick): for each record while its
 //! start < the effect's age <= start + `duration`, every character within `range` of the
@@ -53,11 +56,18 @@
 //! `BF_DAMAGE_LOG` prints as an effect starts says when a record is longer than its ALE effects
 //! (the cloud's run 5.77 s and the pound's 10.93 s, `Compiled::duration`, an estimate: neither).
 //!
-//! **When**: the takes' first HP loss from a barrel or a rack comes about 0.1 s after the effect is
-//! spawned (AREA_DELAY: takes 01-04 and 07, a measurement of the break chain, the same 0.1 s as a
-//! grenade's blast to its damage), and the demo gives every effect spawn the same wait before the
-//! effect's clock starts, its damage and shake windows counted from then. It's unmeasured for a
-//! spawn that isn't a barrel's or a rack's (no take shows a Molotov's cloud or a pound).
+//! **When** (`Rules`): the effect object's age grows by dt in each of its ticks before the window
+//! test, so a record starting at 0 deals its first damage at age dt, in the spawn's frame or the
+//! next (todo/200-effect-skills/answers.md Q1): the clock runs from the spawn (#200's takes: the
+//! Orbital Beam's and the Wrath's first tick in the sample of the press). The barrels' and the
+//! rack's first HP loss about 0.1 s after their hit points reach 0 (takes 01-04 and 07) is their
+//! break chain's frames (the debris list spawned one entry a frame, the pieces first): the
+//! breaking scenery keeps AREA_DELAY before the clock, the fit it was checked with
+//! (`Rules::Checked`), as it keeps CENTRE_UP for the point of a character it measures to, where
+//! the code measures to its root node (`reach_point`). Every other spawn (a skill's, a grenade's
+//! blast's, the test hooks') is the game's effect object (`Rules::Game`). A
+//! skill's effect has an owner (`EffectSpawn::owner`), and its areas' hits are his (the damage
+//! record's attacker, FUN_0021ade0's +0x14 = the effect's +0xcc).
 //!
 //! **An effect on a body** (#397). An effect object can be given a parent, and then follows it: a
 //! level's `<parent Type="1">` link makes the effect object's tick place it at its parent's
@@ -111,16 +121,73 @@ use super::grenade::{ScreenTint, BLAST_HEARD, BLAST_QUIET};
 use bf_viewer::bf::character::{AreaDamage, EffectShake};
 use bf_viewer::bf::hash::h;
 
-/// An effect's clock starts this long after it is spawned: the takes' first HP loss is ~0.1 s
-/// after the object's hitpoints reach 0, for the barrel (takes 01-04: 2.04 -> 2.13-2.14 s) and
-/// the rack alike (take07). Measured on those two; the same as a grenade's DAMAGE_DELAY, and
-/// assumed for every other spawn (see the notes: unmeasured).
+/// The `Rules::Checked` effects' clock starts this long after they're spawned: the takes' first HP
+/// loss is ~0.1 s after the object's hitpoints reach 0, for the barrel (takes 01-04: 2.04 ->
+/// 2.13-2.14 s) and the rack alike (take07). A fit of the
+/// barrels' break chain, not the effect's own: the effect object's first tick deals its first
+/// damage (age = dt, FUN_0021ade0 from 0x21b7a0), and the barrel's death queues its debris list,
+/// spawned one entry a frame (FUN_00157260, FUN_0015af20), the pieces first, so its effect comes a
+/// frame or two after the hit points reach 0, which the takes' 20 Hz logs read as 0.05-0.15 s
+/// (todo/200-effect-skills/answers.md Q1). Kept for the spawns it was checked on (see `Rules`).
 const AREA_DELAY: f32 = 0.1;
-/// A character's point that a damage area (and a shake) measures to (m above the feet): the
-/// barrel's range of 3 m from its centre (0.435 m up) reached Tex 2.7 m away along the ground and
-/// not 2.9 m (takes 04 / 05), so a point 1.2-1.74 m up. The middle of that: a fit. The game
-/// measures to the character's position record (vtable +0x40: the hips, #366).
+/// A character's point that a `Rules::Checked` damage area (and a shake) measures to (m above the
+/// feet): the barrel's range of 3 m from its centre (0.435 m up) reached Tex 2.7 m away along the
+/// ground and not 2.9 m (takes 04 / 05), so a point 1.2-1.74 m up. The middle of that: a fit. The
+/// game measures to the character's root node (its vtable +0x40, FUN_0010fda0: the hips,
+/// `missile::root_point`) from the effect object's place (answers.md Q2), as `Rules::Game` does:
+/// for the barrels that place is the object's origin on the floor, not the centre (#366), which
+/// fits takes 04 / 05 too (2.95 m and 3.13 m at Tex's 1.19 m hips).
 const CENTRE_UP: f32 = 1.45;
+/// The rate (HP a second, at the victim, through every factor of the hit) an area has to **exceed** to
+/// give the controlled character the red screen tint: 30 itself gives none. Its origin is a guess: the
+/// Sonic's one HP a hit (play_sonic.rs `TINT_MIN`: a hit of a few tenths brought none) written for an
+/// area, which deals a tick a frame, as 30 a second, one HP a frame at the game's 30 Hz; it is a rate
+/// so that the frame's length (the tick's slice: a sliver on the frame an area starts in, 1/60 s at
+/// 60 fps) doesn't decide it. The takes put the edge between 30 and 80: tint, the Orbital Beam's
+/// owner at a wall in the first phase's 300 a second (10.9 HP a frame: the picture's green and blue
+/// fall to 0.12 of its red in that frame, take03 2.73 s) and the barrels' (80 a second and more, #85
+/// take29: "the whole top half turns red from 2.35 s"); none, the same owner in the 15 a second phase
+/// (0.5 HP a frame: green over red 0.49 -> 0.43, no dip, take03 4.73-4.8 s), the Air Strike's owner
+/// 18-20 m from a shell, 0.6-7 a second (take05 4.4-4.9 s, take13: nothing in the picture) and, at
+/// exactly 30, the Wrath of Garner's owner 14.6 m from the blast, hurt 30 x 1.0 a second (the Arena
+/// has no difficulty step) by its second area from 2.0 s: no red in the picture, only the health
+/// bar's brighten and the Medkit label going from red to white (todo/200-effect-skills take11, #208).
+/// So the test is strict: any falloff-0 record whose amount x step is exactly 30 gives none, on take11's
+/// evidence. The pound on STANDARD (50 a second, x0.6 for the squad) is one such, and has not been
+/// measured itself; nor has the Molotov's cloud near its centre (78 x 0.6 x (1 - d / 7): over 30
+/// within 2.5 m of it, which keeps its tint).
+const AREA_TINT_RATE: f32 = 30.0;
+
+/// Whether an area hitting at `rate` HP a second (`per_second`) gives the red tint: more than
+/// AREA_TINT_RATE. "More" is by a part in ten thousand (3 mHP a second) so that a rate that is the
+/// edge up to f32's last digit gives none: the pound on STANDARD is 50 x the squad's step 0.6, which
+/// f32 makes 30.000002, and the digit mustn't tint it.
+fn tints(rate: f32) -> bool {
+    rate > AREA_TINT_RATE * (1.0 + 1e-4)
+}
+
+/// The rules an effect starts by. The game has one effect object, whose clock starts at its spawn
+/// (todo/200-effect-skills/answers.md Q1); the delays the takes show are in whatever spawns it.
+/// The demo's spawns that come after such a chain carry fits checked against their takes, kept
+/// until each is checked again against the code's reading (answers.md Q1, Q2):
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rules {
+    /// the breaking scenery's (the barrels', the rack's: their death queues the debris list, one
+    /// entry a frame, FUN_0015af20), as it was checked (#85, #373): the chain stood for by
+    /// AREA_DELAY before the clock, the characters measured to CENTRE_UP above their feet from `at`,
+    /// the ALE effects by the grenades' rules (`AleAssets::load_recorded`)
+    Checked,
+    /// the effect object as the code has it, made at once (a skill's spawner, FUN_0013e600; a
+    /// grenade's blast's, which FUN_000d9a20 makes in the pass that makes the blast, 0xd9cf3; the
+    /// test hooks'; #200): the clock from the spawn, so the first damage at age dt (0x21b7a0 ->
+    /// FUN_0021ade0, Q1; the takes' first tick of the Orbital Beam's and the Wrath's 0-0.1 s area is
+    /// in the sample of the press), the characters measured to their root node (Q2: d^2 < range^2,
+    /// 3D, from the effect's place), and the ALE effects by the game's count and shapes
+    /// (`load_recorded_facing`, the triggers' and the hits' rules: the Orbital Beam's `godray.tga`
+    /// column is a shape-3 quad standing on its particle 55 m up, which the grenades' rules draw
+    /// centred there, out of sight)
+    Game,
+}
 /// How often BF_SHAKE_LOG reports the shake held on the camera (s).
 const SHAKE_LOG_EVERY: f32 = 0.25;
 
@@ -145,13 +212,53 @@ pub struct EffectSpawn {
     /// bodies about (pickups, debris: `pickups::Blasts`); false for a caller that does those
     /// itself (a grenade's blast, whose volume, ground and push it has worked out)
     pub look: bool,
+    /// the character whose skill started it (FUN_0013e600 sets the effect object's +0xcc and +0xd4
+    /// to its owner and the owner's player record, #200): FUN_0021ade0 puts the two into every
+    /// damage record its areas deal (+0x14, the attacker, and +0x1c), so their hits are that
+    /// character's (play_chatter.rs `Cause::by`: its kill line). None: a barrel's, a grenade's, a
+    /// hook's
+    pub owner: Option<Who>,
+    /// whether its damage areas leave its owner alone (the demo's, not the game's, whose areas spare
+    /// nobody: FUN_0021ade0 has no owner or team test): the demo class's ground pound, #212, a squad
+    /// member's whose class has no vulnerabilities by the class rule, so 50 of its 95 HP a pound
+    /// (play_effect_skills.rs `spares`). The game's own Supermutant, an AI character, takes its own
+    /// pound by its type's POWERBLADE factor 0.059 (about 4 HP of 669, #374)
+    pub spares_owner: bool,
+    /// the user parameter its ALE effects run at (FUN_0021c380; a skill's spawner FUN_0013e600 sets
+    /// 1 - U x skill+0x30). 0 for the others, as they always ran
+    pub user: f32,
+    /// the rules it starts by (`Rules`)
+    pub rules: Rules,
 }
 
 impl EffectSpawn {
     /// Effect type `kind` started at `at` with all it has: its look, its sounds, its damage areas
-    /// and its shakes, unturned, from no breakable object.
+    /// and its shakes, unturned, from no breakable object, by the game's rules.
     pub fn new(kind: u32, at: Vec3) -> Self {
-        EffectSpawn { kind, at, origin: at, rotation: Quat::IDENTITY, source: None, look: true }
+        EffectSpawn { kind, at, origin: at, rotation: Quat::IDENTITY, source: None, look: true, owner: None, spares_owner: false, user: 0.0, rules: Rules::Game }
+    }
+
+    /// Effect type `kind` started by a skill's spawner (FUN_0013e410 -> FUN_0013e600,
+    /// play_effect_skills.rs): at `at` turned by `rotation`, owned by `owner`, at user parameter
+    /// `user`, by the game's rules.
+    pub fn of_skill(kind: u32, at: Vec3, rotation: Quat, owner: Who, user: f32) -> Self {
+        EffectSpawn { rotation, owner: Some(owner), user, ..Self::new(kind, at) }
+    }
+
+    /// The same, by the checked rules: the breaking scenery's spawn, which comes after its chain
+    /// (`Rules::Checked`).
+    pub fn checked(mut self) -> Self {
+        self.rules = Rules::Checked;
+        self
+    }
+
+    /// The seconds before its clock starts (`Clock::wait`): AREA_DELAY by the checked rules, none
+    /// by the game's.
+    fn wait(&self) -> f32 {
+        match self.rules {
+            Rules::Checked => AREA_DELAY,
+            Rules::Game => 0.0,
+        }
     }
 
     /// The same, but only its damage areas and shakes: the caller plays the look and sounds and
@@ -268,6 +375,12 @@ struct Area {
     /// where a kill's shove goes from (`EffectSpawn::origin`; #366's take01 and take02: the
     /// records' directions are the victim's root body's place less this, to three digits)
     origin: Vec3,
+    /// the effect's owner (`EffectSpawn::owner`): its hits' attacker
+    owner: Option<Who>,
+    /// whether it leaves its owner alone (`EffectSpawn::spares_owner`): the demo's ground pound
+    spares_owner: bool,
+    /// the rules it started by (`Rules`): the point of a character it measures to
+    rules: Rules,
     /// the record (`EffectType::damage`)
     damage: AreaDamage,
     /// seconds until it starts (AREA_DELAY and the record's h_f724cb8c), then its age since it
@@ -276,6 +389,8 @@ struct Area {
     /// per character it reached: (who: a squad member, or a test map NPC by its number, #128;
     /// its age when first and last hurting them, HP)
     victims: Vec<(Who, f32, f32, f32)>,
+    /// it has given the controlled character the red screen tint (once an area: `AREA_TINT_RATE`)
+    tinted: bool,
 }
 
 /// A shake at work: one `<shake>` record of an effect started.
@@ -286,8 +401,22 @@ struct ShakeRun {
     at: Vec3,
     /// the record (`EffectType::shakes`)
     shake: EffectShake,
-    /// the effect's own clock, from AREA_DELAY: the record's start and duration are on its age
+    /// the effect's own clock (from AREA_DELAY by the checked rules, from the spawn by the game's):
+    /// the record's start and duration are on its age
     clock: Clock,
+    /// the rules it started by (`Rules`): the point of the character it measures to
+    rules: Rules,
+}
+
+/// The point of `u` an effect's damage area or shake measures to (FUN_0021ade0's target vtable
+/// +0x40, see `Rules`): its root node by the game's rules (`missile::root_point`, the hips: 1.19 m
+/// above an idle Tex's feet, the lock point of #200's takes), CENTRE_UP above its feet by the
+/// checked ones.
+fn reach_point(u: &Player, rules: Rules) -> Vec3 {
+    match rules {
+        Rules::Checked => u.position + Vec3::Y * (GROUND + u.height + CENTRE_UP),
+        Rules::Game => super::missile::root_point(u),
+    }
 }
 
 /// The effects at work: their damage areas, their shakes and their sounds waiting for their delay.
@@ -326,8 +455,8 @@ pub fn plugin(app: &mut App) {
 }
 
 /// A blast sound's volume heard at `listener`: full at the blast, BLAST_QUIET from BLAST_HEARD m
-/// (the grenades' choice).
-fn blast_volume(at: Vec3, listener: Vec3) -> f32 {
+/// (the grenades' choice). The bioreactive death's carrier blast asks it too (play_bio.rs, #147).
+pub(super) fn blast_volume(at: Vec3, listener: Vec3) -> f32 {
     (1.0 - at.distance(listener) / BLAST_HEARD).clamp(BLAST_QUIET, 1.0)
 }
 
@@ -493,15 +622,39 @@ fn start_effects(mut commands: Commands, time: Res<Time>, mut spawns: ResMut<Eff
         let listed = fx.effects.iter().filter(|&&e| e != 0).count();
         if s.look {
             if let Some(ale) = ale.as_deref_mut() {
-                for (k, &e) in fx.effects.iter().chain([&fx.light]).filter(|&&e| e != 0).enumerate() {
-                    if let Some(c) = ale.load_recorded(&mut game.0, &mut images, &mut materials, e) {
+                // (each with its creation-time, `EffectType::starts`: the object makes an entry's effect
+                // at once only when it is 0, the others when its age reaches it, FUN_00219fc0 as
+                // ale_fx.rs `StartAfter` has it: the Air Strike's six shell effects at 2 s, its
+                // trail and flare at once; the light effect is made at once)
+                let starts = fx.starts.iter().copied().chain(std::iter::repeat(0.0));
+                for (k, (&e, start)) in fx.effects.iter().zip(starts).chain([(&fx.light, 0.0)]).filter(|&(&e, _)| e != 0).enumerate() {
+                    // (none made at or past the type's max-life: the object has ended by then, so it
+                    // never starts, as `spawn_placed_effects` leaves it out. That keeps the entry that
+                    // would wait for ever from becoming an inactive entity that never goes: e01's
+                    // h_09af3040 (max-life 0, an entry at 7.7e31 s) and the Vengar hit's vengar_hit
+                    // at 6.9e28 s of 657656. `k` still counts it, for `listed` and the seed)
+                    if start >= fx.max_life {
+                        continue;
+                    }
+                    // (by the game's count and shapes, or the grenades' rules the checked spawns
+                    // were drawn with: `Rules`)
+                    let compiled = match s.rules {
+                        Rules::Game => ale.load_recorded_facing(&mut game.0, &mut images, &mut materials, e),
+                        Rules::Checked => ale.load_recorded(&mut game.0, &mut images, &mut materials, e),
+                    };
+                    if let Some(c) = compiled {
                         let life = c.duration();
                         if k < listed {
-                            runs = runs.max(life);
+                            runs = runs.max(start + life);
                         }
                         let seed = (s.at.x * 977.0 + s.at.z * 131.0) as u32 ^ k as u32;
-                        commands.spawn((Transform::from_translation(s.at).with_rotation(s.rotation), Visibility::default(),
-                                        bf_viewer::ale_fx::AleEffect::once(c, 0.0, seed), AleExpire(life)));
+                        let mut run = bf_viewer::ale_fx::AleEffect::once(c, s.user, seed);
+                        run.active = start <= 0.0;
+                        let mut made = commands.spawn((Transform::from_translation(s.at).with_rotation(s.rotation), Visibility::default(), run,
+                                                       AleExpire(start + life)));
+                        if start > 0.0 {
+                            made.insert(bf_viewer::ale_fx::StartAfter(start));
+                        }
                     }
                 }
             }
@@ -510,8 +663,8 @@ fn start_effects(mut commands: Commands, time: Res<Time>, mut spawns: ResMut<Eff
             }
         }
         for dmg in &fx.damage {
-            work.areas.push(Area { effect: s.kind, source: s.source, at: s.at, origin: s.origin, damage: *dmg,
-                                   clock: Clock { wait: AREA_DELAY + dmg.delay, age: 0.0 }, victims: vec![] });
+            work.areas.push(Area { effect: s.kind, source: s.source, at: s.at, origin: s.origin, owner: s.owner, spares_owner: s.spares_owner, rules: s.rules, damage: *dmg,
+                                   clock: Clock { wait: s.wait() + dmg.delay, age: 0.0 }, victims: vec![], tinted: false });
             // loose bodies about (pickups, earlier debris) are thrown by it: the push its damage
             // message carries (h_ed582b3c) is what throws a body, so an area with none (the acid's
             // and gas clouds', push 0) leaves them lying. The barrels' and the rack's are all 2 or
@@ -521,11 +674,18 @@ fn start_effects(mut commands: Commands, time: Res<Time>, mut spawns: ResMut<Eff
             }
         }
         for sh in &fx.shakes {
-            work.shakes.push(ShakeRun { effect: s.kind, at: s.at, shake: *sh, clock: Clock { wait: AREA_DELAY, age: 0.0 } });
+            work.shakes.push(ShakeRun { effect: s.kind, at: s.at, shake: *sh, clock: Clock { wait: s.wait(), age: 0.0 }, rules: s.rules });
         }
         if log {
             let look = if s.look { format!("ALE effects run {runs:.2} s, {} sounds", fx.sounds.len()) } else { "the caller plays its look".to_string() };
-            println!("t {:.2}: effect h_{:08x} starts at {:.2}: {} damage areas (amount, type, s, range, falloff) {:?}, {} shakes (start, s, range, falloff, from, to) {:?}, {look}",
+            // (a skill's: its owner, its user parameter, the game's rules)
+            let owned = s.owner.map_or(String::new(), |w| format!(", owner {}", who_name(w, &game.0)));
+            let rules = match s.rules {
+                Rules::Game => format!(", the game's rules (the clock from the spawn, to the root nodes, the game's ALE count and shapes), user parameter {:.2}", s.user),
+                Rules::Checked => String::new(),
+            };
+            let owned = owned + &rules;
+            println!("t {:.2}: effect h_{:08x} starts at {:.2}: {} damage areas (amount, type, s, range, falloff) {:?}, {} shakes (start, s, range, falloff, from, to) {:?}, {look}{owned}",
                      p.sim_time, s.kind, s.at, fx.damage.len(), fx.damage.iter().map(|d| (d.amount, d.damage_type, d.duration, d.range, d.falloff)).collect::<Vec<_>>(),
                      fx.shakes.len(), fx.shakes.iter().map(|k| (k.start, k.duration, k.range, k.falloff, k.from, k.to)).collect::<Vec<_>>());
             for d in fx.damage.iter().filter(|d| s.look && runs > 0.0 && d.delay + d.duration > runs) {
@@ -648,6 +808,15 @@ pub(super) fn falloff(damage: &AreaDamage, value: f32, d: f32) -> f32 {
     }
 }
 
+/// What a second of `damage`, `d` m from its centre, would deal a victim through the factors of `hit`
+/// (`Hit::on` has set them): HP a second. The tick's amount over its slice for the falloffs that
+/// scale the value (0, 1 and 3), so whatever the frame's length, which a tick's own amount isn't;
+/// for 2, whose frame's amount squares the value (`falloff`), the share applied to the record's own
+/// rate. What `AREA_TINT_RATE` is compared with.
+fn per_second(damage: &AreaDamage, d: f32, hit: &super::damage::Hit) -> f32 {
+    super::damage::Hit { base: damage.amount * falloff(damage, 1.0, d), ..*hit }.amount()
+}
+
 /// The damage areas: from their start for their duration, amount x dt x factor a frame to every
 /// character within range with no test of the way between (x its difficulty step,
 /// play_damage.rs), and to the breakable objects in range (chain reactions). See the module
@@ -675,25 +844,37 @@ fn area_damage(time: Res<Time>, mut work: ResMut<EffectsAtWork>, mut scenery: Re
             if u.dead {
                 continue;
             }
-            let middle = u.position + Vec3::Y * (GROUND + u.height + CENTRE_UP);
+            // (a spawn that leaves its owner alone: the demo class's ground pound, a squad member's, #212; the game's
+            // areas spare nobody, so an AI character's pound takes its owner by the type's factor, #374)
+            if a.spares_owner && a.owner == Some(u.who()) {
+                continue;
+            }
+            // (d < range: FUN_0021ade0's d^2 < range^2, strict)
+            let middle = reach_point(u, a.rules);
             let d = middle.distance(a.at);
             if d >= a.damage.range {
                 continue;
             }
             // (through the character's handler: its difficulty step, then its factor for the Type,
-            // play_damage.rs; FUN_0021ade0 calls the target's vtable slot 0, 0x125600)
+            // play_damage.rs; FUN_0021ade0 calls the target's vtable slot 0, 0x125600. No
+            // FRIENDLY share: the record isn't a weapon's, FUN_0022c4d0, so the owner and his team
+            // take what anyone takes)
             let mut hit = super::damage::Hit::new(falloff(&a.damage, value, d), "area", a.damage.damage_type);
+            if let Some(owner) = a.owner {
+                hit = hit.source(owner);
+            }
             let amount = hit.on(u, &game.0, &difficulty);
             if amount <= 0.0 {
                 continue;
             }
+            // the record FUN_0021ade0 builds (FUN_00222f60's, no flags): its attacker (+0x14) the
+            // effect's owner (+0xcc), a skill's character, else none
+            let cause = chatter::Cause { by: a.owner, ..chatter::Cause::bare(a.damage.damage_type) };
             let first = !a.victims.iter().any(|v| v.0 == u.who());
             if first || amount >= u.health {
-                // hurt as by a blast (blood, its hurt line); dies from it as from any hurt (the
-                // area's record from FUN_0021ade0 taken as one with no attacker character: not
-                // traced)
+                // hurt as by a blast (blood, its hurt line); dies from it as from any hurt
                 let away = Vec3::new(u.position.x - a.at.x, 0.0, u.position.z - a.at.z).normalize_or(Vec3::X);
-                hurt(u, &game.0, amount, chatter::Cause::bare(a.damage.damage_type), away * 3.0 + Vec3::Y * 2.0, middle, -1);
+                hurt(u, &game.0, amount, cause, away * 3.0 + Vec3::Y * 2.0, middle, -1);
                 // (a kill's own shoves, #366: FUN_0021ade0's record names no body (+0x20 = 0), its
                 // way is from the effect's place (the object's origin) to the victim's point (the
                 // root body, the hips: `missile::root_point`) and its push the area's, so the
@@ -706,13 +887,17 @@ fn area_damage(time: Res<Time>, mut work: ResMut<EffectsAtWork>, mut scenery: Re
                     ragdoll::death_shoves(u, ragdoll::Target::None, root, (root - a.origin).normalize_or_zero(), amount, a.damage.damage_type,
                                           ragdoll::area_push(a.damage.push));
                 }
-                if k == 0 {
-                    tint.0 = 0.0;
-                }
             } else {
                 // (a hit through the handler all the same: its hurt line, FUN_00125ad0)
-                chatter::hurt_line(u, chatter::Cause::bare(a.damage.damage_type), amount);
+                chatter::hurt_line(u, cause, amount);
                 u.health -= amount;
+            }
+            // the controlled character's red screen tint, once an area, from the first tick that hits
+            // him at more than AREA_TINT_RATE: by the rate, so that the frame an area starts in (its
+            // slice a sliver, its amount near 0) and the frame's length don't decide it
+            if k == 0 && !a.tinted && tints(per_second(&a.damage, d, &hit)) {
+                a.tinted = true;
+                tint.0 = 0.0;
             }
             if combat || detail {
                 let mut line = format!("t {now:.2}: area h_{:08x} at {d:.2} m: {} takes {amount:.2} (x{:.2} the step{}) -> {:.1} / {:.0}", a.effect, unit_name(u),
@@ -771,12 +956,11 @@ fn shake_amplitude(s: &EffectShake, age: f32, d: f32) -> Option<f32> {
 /// character's). A shake that's run its length is dropped.
 fn shake_view(time: Res<Time>, mut work: ResMut<EffectsAtWork>, player: Res<Player>, mut shake: ResMut<super::shake::CameraShake>) {
     let dt = frame_dt(&time);
-    let middle = player.position + Vec3::Y * (GROUND + player.height + CENTRE_UP);
     // (the strongest, and which effect and how far, for the log)
     let mut strongest: Option<(f32, u32, f32, f32)> = None;
     for run in work.shakes.iter_mut() {
         let Some((_, age)) = run.clock.step(dt) else { continue };
-        let d = middle.distance(run.at);
+        let d = reach_point(&player, run.rules).distance(run.at);
         if let Some(amp) = shake_amplitude(&run.shake, age, d).filter(|_| !player.dead) {
             if strongest.is_none_or(|s| amp > s.0) {
                 strongest = Some((amp, run.effect, d, age));
@@ -856,6 +1040,56 @@ mod tests {
                 }
             }
             assert!((dealt - 78.0).abs() < 0.01, "{fps} fps: {dealt}");
+        }
+    }
+
+    /// A hit on a victim whose step is `step` (what `Hit::on` leaves: the difficulty's factor; the
+    /// rest 1 here), for `per_second`.
+    fn on_victim(step: f32) -> super::super::damage::Hit {
+        super::super::damage::Hit { step, ..super::super::damage::Hit::new(0.0, "area", 10) }
+    }
+
+    /// The red tint goes by the area's rate at the victim (`per_second` against AREA_TINT_RATE), not by a
+    /// frame's tick, which the frame's length and the sliver an area starts in decide: it is the tick over
+    /// its slice for a linear falloff at 15, 30 and 60 fps and a sliver alike, and the takes' data fall
+    /// on its two sides, the edge itself on the none one (the test is strict: more than 30): tint,
+    /// take03's first phase at the wall (300 a second), the barrels (80) and the cloud near its centre;
+    /// none, take03's 15 a second, the Air Strike's owner 18-20 m from a shell (40 a second, linear
+    /// over 20 m) and take11's owner of the Wrath of Garner, hurt 30.0 a second (30 x 1.0) with no red
+    /// in his picture (#208). So the pound on STANDARD (50 x the squad's 0.6, which f32 makes
+    /// 30.000002) gives none, unmeasured.
+    #[test]
+    fn the_tint_goes_by_the_areas_rate() {
+        let area = |amount: f32, range: f32, falloff: i64| AreaDamage { amount, damage_type: 10, push: 2.0, delay: 0.0, duration: 1.0, range, falloff };
+        let none = on_victim(1.0);
+        let squad = on_victim(0.6);
+        // tint
+        assert!(tints(per_second(&area(300.0, 5.0, 0), 4.9, &none)), "take03's first phase at the wall");
+        assert!(tints(per_second(&area(80.0, 3.0, 0), 1.0, &none)), "the sdm_e34 barrel, no step there");
+        assert!(tints(per_second(&area(80.0, 3.0, 0), 1.0, &squad)), "and the campaign's, STANDARD's 0.6: 48");
+        assert!(tints(per_second(&cloud(), 2.0, &squad)), "the cloud 2 m off, 33");
+        assert!(tints(30.1) && tints(31.0), "just over the edge");
+        // none
+        assert!(!tints(per_second(&area(15.0, 15.0, 0), 4.9, &none)), "take03's 15 a second phase");
+        assert!(!tints(per_second(&area(40.0, 20.0, 1), 18.5, &none)), "the Air Strike's owner");
+        assert!(per_second(&area(40.0, 20.0, 1), 19.6, &none) < 1.0);
+        assert!(!tints(per_second(&cloud(), 4.5, &squad)), "the cloud's far edge, 17");
+        assert!(!tints(per_second(&area(30.0, 15.0, 0), 14.64, &none)), "take11: the Wrath's second area on its owner, 30.0 x 1.0");
+        // the edge itself, f32's last digit and all: the pound on STANDARD, the squad's step as the game's
+        // table makes it (n = -4, team 0)
+        let standard = on_victim(super::super::damage::Difficulty { n: -4, name: "set" }.step(0));
+        let pound = per_second(&area(50.0, 7.5, 0), 3.0, &standard);
+        assert!(pound > AREA_TINT_RATE && pound < AREA_TINT_RATE * 1.0001, "f32 makes the pound's 30 a hair over: {pound}");
+        assert!(!tints(pound) && !tints(AREA_TINT_RATE), "the pound at the edge of the rate, 30");
+        assert!(!tints(per_second(&area(50.0, 7.5, 0), 3.0, &squad)), "and with the step as a literal 0.6");
+        // the frame doesn't matter: the tick over its slice is the rate for a linear falloff, however
+        // long the slice (a 30 a second area's 1 HP at 30 fps is 0.5 at 60 fps and nothing in a sliver)
+        let record = area(78.0, 7.0, 1);
+        for slice in [1.0 / 15.0, 1.0 / 30.0, 1.0 / 60.0, 1e-4] {
+            let mut hit = super::super::damage::Hit::new(falloff(&record, record.amount * slice, 3.0), "area", 10);
+            hit.step = 0.6;
+            let tick = hit.amount();
+            assert!((tick / slice - per_second(&record, 3.0, &hit)).abs() < 0.05, "slice {slice}: {tick}");
         }
     }
 

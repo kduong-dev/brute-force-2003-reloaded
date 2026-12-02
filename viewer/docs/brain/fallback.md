@@ -42,12 +42,18 @@ starts it.
   done or failed, whereupon the attack goal is drawn again), the event held with it and the approach's
   stop point cleared (#385, #383's review); with no point to be had, or for a test
   map NPC, it is struck out too and the attack goes on. The Molotov Mutant's entry has
-  priority -1 (NOOP); the Supermutant's and the Shadoon's draw their own goals first (116 the
-  pound, 117), which the demo doesn't have (#212): they stand as before. An event that comes while a
-  hit reaction plays waits for its end (STUN and KNOCKDOWN aren't interrupted). **The draw comes
-  before the attack goal's** (#385, #383's review): a fight begun (or its attack goal drawn anew)
-  with the target already within the radius has both events queued, and the goal machine takes the
-  higher, 20.17 over EVT_ENEMY_SEEN's 18, so the fallback runs before any cover pick.
+  priority -1 (NOOP); the Supermutant's draws its pound first (GOAL_ATTACK_SM_GROUNDSHAKE 116: since #374 the demo has it,
+  `special_goals::pound_start`: its start sends the toggle and refuses while the skill is on, and a refusal is struck out so
+  the draw comes to the fallback; its run is busy while the skill is on, `Out::Special`: [NPC skills](../skills/npc-skills.md)).
+  **When the pound's goal pops** (the clip's end) the queued event is drawn again at once and the pound is refused on that pass (its
+  toggle needs a MOTION with a transition 45, which the clip's own hasn't), so the draw comes to ATTACK_FALLBACK: on a level it walks the
+  Supermutant away 7 m when the link walk finds a way (take03 at 9.64 and 13.58 s, take14 at 7.87 s), else the event is dropped and the
+  next pound waits for the next post, 3.0 s after the last while a target stays within 3 m (`fallback::run`; the floor of the test map has
+  no links and drops it). The Shadoon's entry draws 117 (the Shadoon's skill class isn't in the demo: it stands as before). An event that
+  comes while a hit reaction plays, or while EVT_SHOT_AT's GOAL_DODGE runs over the attack goal, waits for its end (STUN, KNOCKDOWN and the
+  dodges are of the uninterruptible class 0x30, FUN_000560c0: FUN_0003abe0 takes no event over them; #385). **The draw comes before the
+  attack goal's** (#385, #383's review): a fight begun (or its attack goal drawn anew) with the target already within the radius has
+  both events queued, and the goal machine takes the higher, 20.17 over EVT_ENEMY_SEEN's 18, so the fallback runs before any cover pick.
 * **The start** (0x31610, FUN_00029a00): the direction **me - the target** (the two position
   records, 3D, **not normalised**) and the link walk from the character's place (its position and
   own point) with cos 0.6 and length 7.0 over its route: the first link in each point's list that

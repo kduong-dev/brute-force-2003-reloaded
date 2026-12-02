@@ -32,6 +32,11 @@
   firing at it. `BF_BRAIN_LOG=1` also logs the post (and one kept by the cover's hook or held while
   the walk runs), the draw, the start with its route (or why it was refused) and the end (and why);
   `BF_ROUTE_LOG=1` the route's points.
+* `BF_TEST_AI_GOALS=<s>,<name>,<goal>[:<timeout>][,<goal>...][;...]` (#428): at s seconds the level character
+  whose brain is named `name` (contains, any case: BF_BRAIN_LOG's names) gets that goal list pushed as an
+  ai-trigger with no settings of its own would push it (the first goal on top; each timeout -1, none, when not
+  given): `BF_TEST_AI_GOALS=56,h_e4a66d22,115` has e23's Supermutant bowl a Roller ([scripted-goals.md](scripted-goals.md)).
+  A level's own ai-trigger is fired with `BF_TRIGGER_FIRE` ([triggers/test-hooks.md](../triggers/test-hooks.md)).
 * `BF_TEST_FALLBACK_REFUSE=1` (#383): ATTACK_FALLBACK's start refuses as if the link walk found no 7 m
   way, so the entry's draw comes to its second goal, ATTACK_COVER's pick (a level's geometry rarely
   gives a refusal where a cover point could be had: e23's ledge is a dead end, but its Ugly has no
@@ -62,6 +67,29 @@
 * `BF_TEST_PUT=<s>,<name>,<x>,<z>[,<heading>[,<hp>]][;...]` (#384): at s the level character whose
   brain is named `name` (as BF_BRAIN_LOG names it) is put on the floor at x, z (its heading in
   degrees, 0 facing -z; its hit points, now and at most): the takes' `!place` and `hp`.
+* `BF_THROW_LOG=1` (#386, or `BF_BRAIN_LOG=1`): the grenade throw's events ([throw.md](throw.md)): each
+  EVT_TGT_ENTRENCHED (with the cover point) and EVT_TGT_IN_GROUP post (the cluster's size, the member nearest
+  its centre), what the draw does with it (kept by the cover's hook, no personality entry over the fight's 18,
+  refused with the gate that said no: cooldown, no grenade, the throw point's distance and place, the height, a
+  friend within 18 m, the world's ray), the start (how the throw point was found, how far, the power), the use
+  (the grenade and how many are left, or why nothing is thrown), the friends told within 30 m and the end.
+  A cover grenadier's walk asks every frame until its throw starts, so its refused pushes are logged at
+  most every 0.5 s. `BF_GRENADE_LOG=1` adds each grenade's launch, landing and blast (an AI thrower's
+  distances are from the hand it left).
+* `BF_TEST_GRENADES=<name>,<label>:<n>[,<label>:<n>...][;...]` (#386): at its first frame the level
+  character whose brain is named `name` is given `n` grenades of the type labelled `label` (Frag, Gas,
+  Molotov ...): the tutorial's terrorists carry none. e23's Uglys carry the placement's (the Frag Ugly
+  h_eef1a370 four Frags, the ledge Ugly h_e8008de4 eight Molotovs).
+* `BF_TEST_AI_THROW=<s>,<name>[;...]` (#386): at s seconds the level character whose brain is named `name`
+  and has a target is posted EVT_TGT_IN_GROUP for that target, as the sense step posts it for a group in
+  sight; the draw and the start's gates are the game's, so it throws only from 11 m (9 m for the cover
+  grenadier) to 40 m, with no friend within 18 m of the target. For a throw at a moment of the test's
+  choosing, from a crouch at a cover point for one.
+* `BF_TEST_GRENADIER=<name>[;...]` (#386): the level character whose brain is named `name` is a cover
+  grenadier (brain+0x464 bit 2) from its first frame, which only e23's ledge Ugly is by its
+  personality (h_032b0602): its cover goal's pushes of the throw from the walk, state 7 and state 8 can
+  then be run on open ground (the ledge Ugly's own pushes at Tex on the plain below it were all refused by
+  the throw's first world ray in the runs).
 
 ```sh
 # the first patrol from its plate: the script, the walk past the camera, the fight
@@ -99,4 +127,22 @@ BF_TEST_GOTO=4.5,30,4.5,30 BF_TEST_NPC="0.5,ugly mutant@e23,enemy,fight,4.5,10" 
 BF_TEST_GOTO=4.5,30,4.5,30 BF_TEST_NPC="0.5,ugly mutant@e23,enemy,fight,4.5,10" BF_TEST_NPC_HP=1.0,all,5000 BF_TEST_TOGGLE_KILL=0.2 BF_TEST_AIM_HOSTILE=2 BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_VARY_LOG=2 BF_GOAL_WATCH=0.5 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play -- --test
 # (#385, #405) the e23 ledge Ugly with Tex 23 m north shooting at it (5000 hp, put where it stands)
 BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP=24,me,-60.0,55.0,0 BF_TEST_PUT="23.0,h_e8008de4,-62.2,32.36,,5000" BF_TEST_TURN=25.5,40 BF_TEST_AIM_HOSTILE=26 BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_VARY_LOG=2 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# (#386) take06's staging with the squad on: the Frag Ugly's IN_GROUP throws at the squad's cluster (the squad shoots it
+# meanwhile; its first throw comes on its walk to cover, ~28.7-29.7 s). The other mutants put far off at 28.5 s, once their
+# spawn triggers have fired (h_e187e355 27.3 s, h_14b9e823 28.3 s), so none stands within 18 m of the throw point (the friend guard):
+BF_MAP=e23 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="24,me,-63.59,51.01,26" BF_TEST_PUT="24.5,h_eef1a370,-64.12,46.83,0,900;28.5,h_14b9e823,-30,90;28.5,h_f5f8f2ca,-28,92;28.5,h_e2d31cac,-26,94;28.5,h_e187e355,-32,92" BF_TEST_TURN=25.5,10 BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_THROW_LOG=1 BF_GRENADE_LOG=1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# (#386) the EVT_TGT_ENTRENCHED throw on a clean stage: no squad, Tex on his cover point (-65.3, 54.8) from 24 s facing the Frag
+# Ugly, which is put 17 m north-west of him at (-71.4, 38.5), every other level mutant put far off: the post every 3 s (kept by the
+# Ugly's cover goal while it holds the point), the throw from its 6 m side point at about 26 s (and, at 15 Hz, again at 38.3 s)
+BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-65.3,54.8,-65.3,54.8 BF_TEST_WARP="24,me,-65.3,54.8,20" BF_TEST_PUT="24.5,h_eef1a370,-71.4,38.5,0,900;24.5,h_14b9e823,-30,90;24.5,h_e2d31cac,-28,92;24.5,h_f5f8f2ca,-26,94;24.5,h_e187e355,-32,92;24.5,h_e880d3c3,-34,94;24.5,h_e8008de4,-36,96" BF_TEST_TURN=25.5,30 BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_THROW_LOG=1 BF_GRENADE_LOG=1 BF_COVER_LOG=1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# (#386) a throw from take06's crouch: no squad, the Ugly crouched at h_157fd721 from 30 s, EVT_TGT_IN_GROUP posted at 31 s: the goal
+# ends the cover, the stand-up has begun when the use comes and nothing is thrown; DEBUG1 starts again and finds its point 0.67 m off
+BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="24,me,-63.59,51.01,26" BF_TEST_PUT="24.5,h_eef1a370,-64.12,46.83,0,900;24.5,h_e8008de4,-36,96;28.5,h_14b9e823,-30,90;28.5,h_f5f8f2ca,-28,92;28.5,h_e2d31cac,-26,94;28.5,h_e187e355,-32,92" BF_TEST_TURN=25.5,10 BF_TEST_HEALTH=5000 BF_TEST_AI_THROW=31,h_eef1a370 BF_BRAIN_LOG=1 BF_THROW_LOG=1 BF_COVER_LOG=2 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# (#386) a throw that takes over a walk away: no squad, Tex at (-65.3, 58.0), the other mutants put away (again at 21.5 s: they walk
+# back); the Frag Ugly takes h_e4690f7a, GOAL_MOVE_BACK starts for it at 22 s and EVT_TGT_IN_GROUP is posted at 22.4 s: "MOVE_BACK over:
+# GOAL_THROW_GRENADE takes over"
+BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-65.3,58.0,-65.3,58.0 BF_TEST_PUT="9,h_e187e355,-30,90;9,h_14b9e823,-28,92;9,h_e2d31cac,-26,94;9,h_e880d3c3,-34,94;12.5,h_e8008de4,-36,96;13.5,h_f5f8f2ca,-32,92;21.5,h_e187e355,-30,90;21.5,h_14b9e823,-28,92;21.5,h_e2d31cac,-26,94;21.5,h_e880d3c3,-34,94;21.5,h_e8008de4,-36,96;21.5,h_f5f8f2ca,-32,92" BF_TEST_HEALTH=5000 BF_TEST_MOVE_BACK=22,Ugly,-68,46.6 BF_TEST_AI_THROW=22.4,h_eef1a370 BF_BRAIN_LOG=1 BF_THROW_LOG=1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# (#386) a cover grenadier on open ground: the Frag Ugly made one (BF_TEST_GRENADIER), Tex 11.7 m from its cover point; its walk to the
+# point pushes the throw at 16.9 s (14.5 m, power 0.36) and the cover goal goes on after it
+BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-65.3,58.0,-65.3,58.0 BF_TEST_PUT="9,h_e187e355,-30,90;9,h_14b9e823,-28,92;9,h_e2d31cac,-26,94;9,h_e880d3c3,-34,94;12.5,h_e8008de4,-36,96;13.5,h_f5f8f2ca,-32,92" BF_TEST_HEALTH=5000 BF_TEST_GRENADIER=h_eef1a370 BF_BRAIN_LOG=1 BF_THROW_LOG=1 BF_COVER_LOG=1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 ```

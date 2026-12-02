@@ -79,11 +79,33 @@ and `todo/reference/DNA + Weapon Pickups.mp4`.
 * **The hold**: X (E) held 0.3 s on the target (the player controller's +0x50, 0x1332a0 ->
   FUN_000a9710), once per press. On a gun the character can't take the press only grumbles: its
   chatter line f2ce8278 through the chatter gate (its block: 100%, a 10 s replay delay: the 10
-  this page read as a one-in-ten chance before #155; [chatter.md](../chatter.md)).
+  this page read as a one-in-ten chance before #155; [chatter.md](../chatter.md)). **(#208)** While
+  the character's skill says it isn't free to act (FUN_00117210 through its +0x14: Flint's targeting
+  and the Wrath of Garner's skill, `skills::lets_act`) no hold arms (`use_target`'s `down`), nor on a
+  console or a panel (play_usables.rs `activate`): **the demo's simplification**. The game doesn't
+  gate the hold: the use update FUN_00120290 asks FUN_00117210 at 0x1207b9 only after the hold has
+  completed, and a refused use stays pending while char+0x620 is above 0, else it is cancelled
+  (0x12094c-0x12098c): it defers or cancels the completed use. Not filmed (#200's shot S1).
 * **The use** (FUN_00121670, then the use update FUN_00120290):
   * the slot it goes to by the type's pickup mode (`limit-weapon` h_fb08d4c6, FUN_00121ac0):
     Flint and Hawk (1) the first slot that takes the class; Brutus (2) a cannon to slot 2, a
     rifle to the slot in hand; Tex (3) the slot in hand;
+  * **the demo's Edward Kingman class (demo-own, #410, the product owner's rule;
+    `slot_in_hand`)**: **the slot of the pistol in his hand** (mid-switch, the one the switch
+    draws), so the gun he holds is the one let go and replaced, with no switch first. His data's
+    `<limit-weapon one="0 8" two="8 8" h_fb08d4c6="0">` (objecttypes-m03_c.xml) is mode 0, every
+    pickup to slot 1: with his second Kman Auto in hand (the demo's own extra, in a slot the data
+    lets take nothing, #407) the use switched to slot 1 first and replaced the pistol on his hip.
+    Only the type with the demo's holsters (play_holster.rs `Holsters`, the Berserker on a model
+    with no stow hardpoints) has it; the squad's slots are the game's. Each of his guns belongs to
+    a side and its hand (the first slot's the right, the second's the left), so the pickup replaces
+    the gun in the hand in use, right or left, and the new gun is in that hand (its own side's:
+    with the left gun in hand his arms are exchanged and the clip's pickup is his left hand's,
+    play.rs `Player::hand`). In berserk the slot in hand is the gun in hand's, not the second's;
+    the clip waits there for the berserk's end, as Tex's does (the skill's overlay filter), and for
+    his hands to be back from their holsters (play_reach.rs), then plays as anywhere: his
+    `Sc_w1_drop_pickup_w1` (ms_kingman's PICKUP_W1, the motion type every pickup of mode 0 asks
+    for), which was already his pickup's clip before #410;
   * that slot switched into the hand first when it isn't there (the normal switch clip, both
     panels: #52 take04's Brutus over the LZR-50), then the drop-and-pickup overlay from the motion
     set (FUN_00121920's motion type: Tex's `Sc_w_drop_<hand>_pickup_<picked>` at its speed 1.1,

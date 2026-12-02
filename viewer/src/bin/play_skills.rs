@@ -51,6 +51,38 @@
 //!    play_camera.rs). Her rolls are
 //!    doubled 15% of the time while on and x1.5 scoped (play_damage.rs), her rifles reach x1.25,
 //!    she walks, and the empty clip, the switch key and the reload key end it.
+//!  - **Other characters' skills** (#200): the effect skills, whose toggle or update starts an
+//!    effect type at a point (`Skill::fire`, `Skill::point`), are play_effect_skills.rs's: the
+//!    Confed Marine's Orbital Beam, whose toggle pays and fires without switching (`Toggle::Stays`)
+//!    and holds the HUD's name itself (`Skill::name_hold`).
+//!  - **The Outcast Shaman's Wrath of Garner** (#208, play_wrath.rs): the toggle fires the effect,
+//!    switches the skill on and returns 2 (`Toggle::Motion`: his `spirit` pose, a full-body motion
+//!    that holds him still, `Toggling::pose`, `holds_still`); it stays on for its timer, draining
+//!    the stamina all the while, and isn't free to act (`lets_act`) until it ends by itself.
+//!  - **Gunthar Ghent's Cloak** (#205, play_cloak.rs): Hawk's invisibility without her clip, her item
+//!    costs or her hold fire. It switches at the press (`Toggle::Now`, off at any level, on at 10% and a
+//!    level of exactly 0 or 1), through the same controller (`Skill::cloak`), look (play_stealth.rs,
+//!    `SkillKind::cloaks`) and visibility, a round costs the gun's Damage max (Hawk's twice that) and
+//!    the factor climbs back at 2 a second (Hawk's 4).
+//!  - **The Molotov Mutant's Self-Destruct** (#211, play_molotov_mutant.rs): the game's AI-only skill
+//!    in the product owner's design for a player. The press lights a bottle held in the left hand
+//!    (on, the drain, no fire or aim, not free to act); the press again, or the stamina's 0, puts it
+//!    away; a hostile within 5 m (`Skill::foe`) has `update` ask the command for the lunge, which
+//!    the toggle answers with `Toggle::Pose` (the motion alone: it is on already), and the clip's
+//!    event lets the bottle go: 500 FLAME to himself (`Skill::self_damage`) and the cloud at his own
+//!    root node (`Skill::fire`, `SkillKind::own_point`); killed holding it, the same cloud; control
+//!    passing to another squad member puts it away as a press would (`control_left`, from
+//!    play_orders.rs `released`: the product owner's call). Its type's stamina update flag
+//!    (h_e78efbb2, false on the campaign's types) is set on the character's copy (`Skill::new`).
+//!
+//!  - **NPC skills** (#374, viewer/docs/skills/npc-skills.md): every character's skill is stepped, the
+//!    test map's NPCs and the level's characters too (`update_skills`), the stamina update by the type's own
+//!    flag for them (`Skill::type_update`). The toggle command reaches them by `send` (the AI goals',
+//!    play_special_goals.rs, and `BF_TEST_NPC_SKILL`'s), and the events of the motion a toggle's return 2
+//!    asked for reach the skill through the character's event handler (`Skill::events`, `deliver`: the skill's
+//!    +0x18 first, which the boss base uses for 04592c53, then the generic toggle event ead033a3). A clip
+//!    cut short by a knock-down or a hit reaction drops its events with the skill on: the class says
+//!    whether it goes off then (`SkillKind::cut`), for the stamina flag's holders and for the others.
 //!
 //! Squad deathmatch maps (`sdm_*`) take the deathmatch squad's rates (play.rs `load_map`,
 //! `Game::load_squad_library`): take21 drains Tex at 6.55/s on sdm_e34.
@@ -58,11 +90,15 @@
 //! Test hooks: `BF_TEST_SKILL=<s>[,<s>...]` presses the skill key at those times;
 //! `BF_TEST_SQUAD_SKILL=<character>,<s>[,<s>...]` gives a squadmate the Squad Command menu's
 //! Toggle Ability at those times without the menu (its goal, #333);
+//! `BF_TEST_NPC_SKILL=<n|all>,<s>[,<s>...]` sends the toggle command to the n-th test map NPC (or all)
+//! at those times (#374);
+//! `BF_TEST_NPC_KNOCK=<n|all>,<s>[,<s>...]` throws the n-th test map NPC (or all) down at those times,
+//! as BF_TEST_KNOCK does the player (the knock that cuts a pose's clip short);
 //! `BF_TEST_STAMINA=<n>[@<s>][,...]` sets the controlled character's stamina (at those times, at
 //! the start without one);
 //! `BF_SKILL_CHATTER=<percent>` sets the skill lines' chance (100: every time);
 //! `BF_TEST_DOUBLE=<percent>` sets the chance of Flint's doubled rolls (100: every one);
-//! `BF_TEST_STEALTH_FLASH=<s>[,<s>...]` gives every stealthed Hawk a round's flash at those times
+//! `BF_TEST_STEALTH_FLASH=<s>[,<s>...]` gives every stealthed Hawk (or cloaked Gunthar Ghent) a round's flash at those times
 //! (her factor to 0, as a shot, without the shot or its cost: #198's check of the refraction's
 //! flash from a squadmate's view, where an AI Hawk holds fire);
 //! `BF_SKILL_LOG=1` logs each command, switch, sound and line, Tex's top-ups, refusals and second
@@ -71,7 +107,7 @@
 //! it shows).
 
 use super::*;
-use bf_viewer::bf::character::{CombatSkills, SkillData, StealthSkill, Tracking, VengarSkill};
+use bf_viewer::bf::character::{CombatSkills, EffectData, SkillData, StealthSkill, Tracking, VengarSkill};
 
 /// Squad deathmatch's Brute Force squad library (game-options-en.xml line 84, `<squad
 /// h_fed0689a="mp_tex mp_brutus mp_hawk mp_flint" library-name="sdm_bf">`): the rates sdm maps
@@ -103,22 +139,47 @@ const SOUND_VOLUME: f32 = 1.0;
 const EV_BERSERK_ON: u32 = 0xEABA_3D48;
 const EV_BERSERK_OFF: u32 = 0x14EE_2201;
 const EV_STEALTH: u32 = 0xEAD0_33A3;
+/// The generic toggle event (`EV_STEALTH`'s hash: the character's event handler FUN_00117660 at
+/// 0x118b8f / 0x118bbc): it asks whether the skill is on (FUN_00023c80) and switches it off if it is
+/// (FUN_0010e3e0, 0x118bd2), else on (FUN_0010e470, 0x118be4). Hawk's `activate_stealth` carries it
+/// at 0.83 s; the boss base's MT 45 clips (the Supermutant's `ground_pound`, the Molotov Mutant's
+/// `molotov`, the Shadoon's `get_back`) carry it at their end, which is what switches those skills off
+/// (`deliver`, the pose clips' event path).
+pub const EV_TOGGLE_SKILL: u32 = EV_STEALTH;
 /// Tex's toggle timer (skill+0x20, 0x13d490): 1.0 s from an accepted press; presses are refused
 /// until it runs out, the commands the stamina update sends at 0 included (take02: his stop clip
 /// plays once, on at 0 for its half second).
 const BERSERK_TIMER: f32 = 1.0;
+/// The motion type a toggle that returns 2 asks for (MT_TOGGLE_SPECIAL, 45 in the MT_ name table
+/// 0x3bfdac): the character's whole-body motion of that type (`Toggle::Motion`; the motion sets'
+/// `<MOTION motion-type="45">`).
+pub const MT_TOGGLE_SPECIAL: i64 = 45;
 /// The skills by `skill-set` (CSKILL_, default.xbe's name table 0x3bd814; the factory
 /// FUN_0012e590 makes the skill object by it).
-const CSKILL_BRUTUS: i64 = 1;
-const CSKILL_FLINT: i64 = 2;
-const CSKILL_TEX: i64 = 3;
-const CSKILL_HAWK: i64 = 4;
+pub const CSKILL_BRUTUS: i64 = 1;
+pub const CSKILL_FLINT: i64 = 2;
+pub const CSKILL_TEX: i64 = 3;
+pub const CSKILL_HAWK: i64 = 4;
 /// The skills' names (each skill's vtable +0x4c: string ids in
 /// common/stringtable/string-table-en.xml lines 1112-1115).
 const NAME_BERSERKER: u32 = 0x0DEE_4365;
 const NAME_VENGAR: u32 = 0x055B_624B;
+/// The Feral Outcast's Spirit of Garner (CSKILL_SPIRIT_OF_GARNER 15; its vtable 0x39c5f0 +0x4c,
+/// 0x13efb0, returns the string id): "Spirit of Garner" (string-table-en.xml line 779). The Feral
+/// Colonist's Spirit of Vengar (CSKILL_SPIRIT_OF_VENGAR 14, vtable 0x39cc28, +0x4c 0x13dd30) names
+/// itself NAME_VENGAR, as Brutus's does.
+pub const NAME_GARNER: u32 = 0x0E51_020F;
+/// The ferals' skill-sets (the name table 0x3bd814; the factory FUN_0012e590 makes them with
+/// FUN_0013dd80 and FUN_0013f000): Brutus's skill with another block of game-options' values
+/// (play_effect_skills.rs hands them out, `kind`).
+pub const CSKILL_SPIRIT_OF_VENGAR: i64 = 14;
+pub const CSKILL_SPIRIT_OF_GARNER: i64 = 15;
 const NAME_STEALTH: u32 = 0xEC52_79A7;
 const NAME_TARGETING: u32 = 0x19E6_36BD;
+/// McTavish's Tracking (CSKILL_TRACKING 12, #207; vtable 0x39c4b0, its name 0x13f0d0 returns the id):
+/// "Tracking" (string-table-en.xml line 777). Flint's skill under another name and block.
+pub const CSKILL_TRACKING: i64 = 12;
+const NAME_TRACKING: u32 = 0x0C2D_E503;
 /// Flint's +0x38 while on (0x13ceb0, 0.55 at 0x3a5208): the movement (FUN_001195c0) takes the
 /// smaller of the stick's length and this, as it caps a scoped character's at 0.55 (0x11962e).
 const TARGETING_MOVE_CAP: f32 = 0.55;
@@ -203,6 +264,23 @@ pub enum Toggle {
     /// return 1 without switching: the overlay plays and the skill switches at the clip's event
     /// (the id), handled as FUN_00117660 does (Tex, Hawk)
     AtEvent(u32),
+    /// the toggle did its own work and returns 0 without switching: the Orbital Beam's
+    /// (FUN_0013e910: its effect asked for and its cost paid, never activating; its refusal, under
+    /// the cost, is `Refused`). Nothing more happens: no switch, sound, line or motion
+    Stays,
+    /// the toggle did its own work, switched the skill on itself (FUN_0010e470 inside it) and
+    /// returns 2: the command handler asks for the character's MT_TOGGLE_SPECIAL motion
+    /// (0x1224ee), a full-body motion of its motion set, not an overlay (the Wrath of Garner's
+    /// FUN_0013f240: the Outcast Shaman's `spirit` pose, 1.5 s, which holds him where he stands).
+    /// The switch is at the press, with its sound and line; the skill's own `update` ends it
+    Motion,
+    /// the toggle returns 2 for a skill that is **on already**: the command handler asks for the
+    /// character's MT_TOGGLE_SPECIAL motion and nothing else (no second switch on, sound or line:
+    /// `Toggle::Motion` without its `activate`). The Molotov Mutant's lunge for the demo's player
+    /// design (#211, play_molotov_mutant.rs): the bottle is lit and held from the first press, and
+    /// the `molotov` clip plays when a hostile comes within 5 m, where the game's AI toggle both
+    /// switches on and plays it (0x13b830)
+    Pose,
 }
 
 /// What a skill's own methods reach outside its character: the squad's ammo reserve (Tex's
@@ -259,9 +337,16 @@ pub trait SkillKind: Send + Sync {
     }
     /// The factor on the damage the character takes (vtable +0xd8, which the damage handler
     /// 0x125600 multiplies in at 0x125747, after the difficulty step: play_damage.rs `Hit::on`).
-    /// The base gives 1.0 (0x10e3d0); Brutus's Vengar 0.85 while on (0x13c140).
+    /// The base gives 1.0 (0x10e3d0); Brutus's Vengar 0.85 while on (0x13c140), the Feral
+    /// Colonist's 1.2 and the Feral Outcast's 0.5 (the same method over their blocks).
     fn damage_factor(&self, _u: &Player) -> f32 {
         1.0
+    }
+    /// The Vengar tuning when this is a Spirit of Vengar (Brutus's, the Feral Colonist's or the
+    /// Feral Outcast's Spirit of Garner: one class over three blocks), which play_vengar.rs's charge
+    /// and view read; None for any other skill.
+    fn vengar(&self) -> Option<&VengarSkill> {
+        None
     }
     /// Whether the character may start an action now: the last word of FUN_00117210, which ends
     /// by asking the skill's vtable +0x14. The game asks it before a reload starts (FUN_00120d40,
@@ -336,6 +421,12 @@ pub trait SkillKind: Send + Sync {
     fn has_marker(&self) -> bool {
         false
     }
+    /// The marker's wide box as shares of the screen's width and height (the skill's +0x24 and
+    /// +0x28, which the marker's update reads at 0xb4b14 and 0xb4b49), on or off: Flint's block's
+    /// 0.4 x 0.4, McTavish's 0.6 x 0.3. None for a skill with no marker.
+    fn marker_shares(&self) -> Option<[f32; 2]> {
+        None
+    }
     /// Whether the skill keeps the gun raised now (FUN_00123ea0 every frame: Flint's update
     /// 0x13cbf0 while on), which holds the gun's ready timer (`Skill::raised`): the ready pose,
     /// and the controlled character's camera in (the aim shift, play_camera.rs).
@@ -390,6 +481,128 @@ pub trait SkillKind: Send + Sync {
     /// 6 / 7). The base says no (0x20e200: Brutus's, Hawk's); Tex's and Flint's yes (0x213690).
     fn stands_to_toggle(&self) -> bool {
         false
+    }
+    /// An effect skill's `<effect-data>` record (FUN_0013de50's copy at skill+0x20..+0x38): what
+    /// its spawner FUN_0013e410 starts when the skill sets `Skill::fire` (play_effect_skills.rs).
+    /// None for a skill without one: the squad's four.
+    fn effect_data(&self) -> Option<&EffectData> {
+        None
+    }
+    /// Whether the skill fades its character's body through the invisibility controller
+    /// (`Skill::cloak`, kind 2) that its on and off switch, so that play_stealth.rs readies the
+    /// body's copies and draws the refraction: Hawk's Stealth and Gunthar Ghent's Cloak (both share
+    /// the on and off, 0x13c650 / 0x13c670), no other. The demo's, not a method of the game's: the
+    /// game draws a character through its controllers whatever the skill.
+    fn cloaks(&self) -> bool {
+        false
+    }
+    /// Whether the skill is an attack for the AI (vtable +0x10c): GOAL_TOGGLE_COMBAT_SKILL's start
+    /// (0x36e80) then needs a target with no friend within 20 m of it (FUN_00034b20) and writes its
+    /// position into the skill's target point, which the demo's goal doesn't do yet
+    /// (play_orders.rs `toggle_ability` refuses such a skill). The base says no (0x20e200); the
+    /// effect skills yes (0x213690: the Orbital Beam, the Air Strike, the Wrath, the bosses).
+    fn attack_skill(&self) -> bool {
+        false
+    }
+    /// Whether the effect spawner's target point is the character's own root node, the hips (the
+    /// boss base's +0x134, 0x13b7c0: `vtable +0x40`'s record's +0x24..+0x2c, FUN_0010fda0's), not
+    /// the aim's (0x13df70, the Orbital Beam's, Air Strike's and Wrath's): the Molotov Mutant's
+    /// cloud starts where it stands. play_effect_skills.rs `fire_effects`.
+    fn own_point(&self) -> bool {
+        false
+    }
+    /// Whether the effect's damage areas leave its character alone (the demo's, not a method of the
+    /// game's, whose areas spare nobody: FUN_0021ade0): the ground pound's, #212, whose class has no
+    /// vulnerabilities by the class rule where the game's own Supermutant's 0.059 POWERBLADE factor
+    /// makes its own pound about 4 HP of 669. Only for a squad member's skill (play_effect_skills.rs
+    /// `spares`, #374): a character the AI plays takes its own pound as the game's does.
+    /// play_effect_skills.rs `spawn` sets it on the `EffectSpawn`; play_effects.rs `area_damage`
+    /// skips the owner.
+    fn spares_owner(&self) -> bool {
+        false
+    }
+    /// How close a hostile character's root node must come for the skill to act, m: the Molotov
+    /// Mutant's 5 (GOAL_ATTACK_MOLOTOV's squared compare with 25, FUN_000370b0 at 0x37240). The
+    /// skill reads `Skill::foe`, which play_molotov_mutant.rs `watch_foes` sets for the character
+    /// of a skill that names a reach, as the demo's goal can't (the skill's own methods have no
+    /// view of the other characters).
+    fn foe_reach(&self) -> Option<f32> {
+        None
+    }
+    /// Whether the character holds a lit bottle in its left hand now: the Molotov Mutant's skill
+    /// item holder filled (0x13dc10) and not yet let go (FUN_0013dce0, the character's death
+    /// FUN_0013dc90). play_molotov_mutant.rs shows the bottle, and the player's fire and aim are
+    /// held back while it does.
+    fn bottle(&self) -> bool {
+        false
+    }
+    /// The blend times of the motion a toggle's return 2 asked for, seconds in and out (the
+    /// MOTION's `transition` in, the demo's FADE both ways for the Wrath's `spirit`, whose
+    /// `transition` is 0.2 too): play.rs `step_player` lays the pose over the body by them. The
+    /// Molotov Mutant's `molotov` has `transition="0.1"` and ends in a death, so it blends in over
+    /// 0.1 s and doesn't blend out before its end.
+    fn pose_blend(&self) -> (f32, f32) {
+        (FADE, FADE)
+    }
+
+    /// The corpse eater's feeding chain (#210): its clip's slot (0 the kneel's start, 1 the loop he
+    /// feeds in, 2 the stand-up) and the seconds into it, which play.rs's pose plays from
+    /// `Loaded::eat_clips`. None for any other skill.
+    fn feeding(&self) -> Option<(usize, f32)> {
+        None
+    }
+
+    /// Whether the skill holds its character where it stands this frame (`skills::holds_still`,
+    /// play.rs `step_player`: no move from the stick and no turn): the corpse eater's stand-up,
+    /// so a cancel plays its clip out before he can walk off. False for every other skill (their
+    /// poses are the toggle's own, `Toggling::pose`).
+    fn holds_still(&self) -> bool {
+        false
+    }
+
+    /// The skill's animation-event handler (vtable +0x18): the character's event handler FUN_00117660
+    /// hands the skill each event of a clip the character plays before its own cases (0x11768d, the
+    /// handler's return replacing the hash: 0 ends the handling), so a skill sees them first. True
+    /// when it takes the event. The base's (0x262a40) takes none; the boss base's (0x13b800: the
+    /// Supermutant's, the Shadoon's, the Molotov Mutant's) takes **04592c53**, calls the class's
+    /// +0x138 and the spawner FUN_0013e410(0); the corpse eater's (0x13c830) e8262ae5. Delivered for
+    /// the motion a toggle's return 2 asked for (`Skill::events`, `deliver`).
+    fn event(&mut self, _u: &mut Player, _hash: u32) -> bool {
+        false
+    }
+
+    /// The events of a toggle's motion for a character whose motion set has no clip of its own for it
+    /// (a squad member the hooks give the skill: his overlay stands in for the pose, and its events are
+    /// his overlay's own, not the class's): the class's numbers, `(seconds into the clip, event)`. None
+    /// for a skill whose events the clip carries; the boss base's from `animations-*.chnl`
+    /// (`BF_ANIM_PROBE`).
+    fn stand_in_events(&self) -> Vec<(f32, u32)> {
+        vec![]
+    }
+
+    /// The skill's item holder is filled as the character is made (the skill's +0x5c, which the
+    /// inventory's FUN_0014cc90 calls at 0x14cd04: the Molotov Mutant's 0x13dc10 puts the lit bottle in
+    /// its left hand). The demo calls it the first frame a character that is not a squad member is
+    /// stepped, since the NPCs get their `npc` after they're spawned (`step`).
+    fn made(&mut self, _u: &mut Player) {}
+
+    /// The character died with the skill off (the skill's +0x70, called from the ragdoll build
+    /// FUN_00127290 at 0x127391 and the vaporise FUN_001252b0 at 0x125510, whatever the skill's state):
+    /// the Molotov Mutant's FUN_0013dc90 lets the bottle go and calls the spawner. A death with the
+    /// skill on is `off`'s, as before (the death handler's deactivate, 0x115df5, comes first).
+    fn died(&mut self, _u: &mut Player) {}
+
+    /// The motion a toggle's return 2 asked for was **cut short** while the skill is on: a knock-down (the
+    /// ragdoll takes the pose) or a hit reaction's clip (it replaces the MOTION) ends it, so it never reaches
+    /// its events and the generic ead033a3 that would switch the skill off never comes (`step` drops the
+    /// events). Whether the skill goes off now; `step` then switches it off as the event would (its end sound
+    /// and line). **The demo's guess, the default (yes):** the game's skill would keep its on bit for good, its
+    /// toggle refusing while on and the AI goals that wait on it (0x374b0 returns 1 while it is on) busy
+    /// for ever, which nothing in the data supports; what a knock-down does to the skill isn't traced.
+    /// A class that keeps it on says so by returning false (the Molotov Mutant's player design, cut before the
+    /// burst, is holding the bottle again).
+    fn cut(&mut self, _u: &mut Player) -> bool {
+        true
     }
 }
 
@@ -447,6 +660,85 @@ pub struct Skill {
     /// her own skin is drawn (`Skin`, `opacity`): on for everyone, faded out while Hawk's cloak
     /// fades in or is on
     pub skin: Skin,
+    /// an effect skill called its spawner this frame (FUN_0013e410: the Orbital Beam's press,
+    /// FUN_0013e910): play_effect_skills.rs `fire_effects` finds the target point and starts its
+    /// effects, and clears it
+    pub fire: bool,
+    /// the effect skills' target point (skill+0xc..+0x14): written by the target point's rule as
+    /// the spawner starts (0x13df70, for the controlled character), else as the AI's goal left it
+    /// (play_effect_skills.rs)
+    pub point: Vec3,
+    /// what's left of the HUD's skill-name hold a skill asked for (s; the name widget's timer
+    /// `[view+0xfc]+0x74`, which the Orbital Beam's press sets to 0.2, FUN_0013e910): the name shows
+    /// at full while it runs, then fades (play_hud.rs `update_stamina_bar`). Counted down by `step`
+    pub name_hold: f32,
+    /// the nearest hostile character's root node within the skill's reach (`SkillKind::foe_reach`)
+    /// this frame, None when there is none or the skill names no reach: play_molotov_mutant.rs
+    /// `watch_foes` sets it before the skills' frame, the Molotov Mutant's `update` reads it
+    pub foe: Option<Vec3>,
+    /// the nearest dead body's own point (its ragdoll's root, else where it died) at the character's
+    /// feet, any character's corpse whatever its side or type, None when there is none within the
+    /// corpse eater's reach or the skill doesn't feed: play_corpse_eater.rs `watch_bodies` sets it
+    /// before the skills' frame, the corpse eater's toggle, kneel and feed read it (#210)
+    pub corpse: Option<Vec3>,
+    /// damage the skill's character deals itself this frame, (amount, damage type): FUN_00223160
+    /// with no attacker, which the Molotov Mutant's +0x138 (FUN_0013dce0) calls with 500 FLAME as
+    /// the bottle is let go. play_molotov_mutant.rs `self_burst` takes it through the damage
+    /// handler, which the skill's own methods can't reach (no `Game`)
+    pub self_damage: Option<(f32, i64)>,
+    /// the corpse eater's gore is due this frame (the loop's three events, 0xe8262ae5):
+    /// play_corpse_eater.rs `show_gore` spawns the skill's effect at the character's left hand and
+    /// clears it. The skill's own methods can't reach `Commands` to spawn it, as `self_damage`'s
+    /// can't reach the damage handler (#210)
+    pub gore: bool,
+    /// the events of the motion a toggle's return 2 asked for (`start_pose`), delivered as the clip's
+    /// time passes them (`step`, `deliver`: FUN_00117660 hands each to the skill's +0x18 and then to
+    /// its own cases). Kept apart from `toggling`, whose overlay a short stand-in clip ends before the
+    /// class's own events are due; dropped with a knock-down, which cuts the clip, and with the death
+    pub events: Option<PoseEvents>,
+    /// the skill's item holder has been filled (`SkillKind::made`): done once, the first frame a
+    /// character that is not a squad member is stepped
+    pub made: bool,
+    /// the character's type's stamina-update flag (h_e78efbb2, type+0x1a8 bit 0), as `Skill::new` was
+    /// given it: FUN_0011a840 tests it before it touches the stamina or calls the skill's update. The
+    /// data's own copy has it forced on for the classes the demo gives a player (the Molotov Mutant's,
+    /// the corpse eater's, the Supermutant's), which a character that is not a squad member doesn't
+    /// run by: the campaign's AI-only skills keep the type's (stamina stays 100, nothing drains)
+    pub type_update: bool,
+}
+
+/// The events of a pose clip under way: `(seconds into the clip, event hash)` in time order, the clip's
+/// own clock (it runs on with the skill's step, not with the overlay's) and how many have been delivered.
+#[derive(Clone, Debug, Default)]
+pub struct PoseEvents {
+    pub list: Vec<(f32, u32)>,
+    pub time: f32,
+    pub next: usize,
+}
+
+impl PoseEvents {
+    /// The clip's events, sorted by time (the channel's order is the clip's, which this keeps).
+    pub fn new(mut list: Vec<(f32, u32)>) -> PoseEvents {
+        list.sort_by(|a, b| a.0.total_cmp(&b.0));
+        PoseEvents { list, time: 0.0, next: 0 }
+    }
+
+    /// The clock runs `dt`: the events it has passed (at or before the new time), each once, in order,
+    /// with the time each is at in the clip.
+    pub fn advance(&mut self, dt: f32) -> Vec<(f32, u32)> {
+        self.time += dt;
+        let mut due = vec![];
+        while let Some(&e) = self.list.get(self.next).filter(|e| e.0 <= self.time) {
+            due.push(e);
+            self.next += 1;
+        }
+        due
+    }
+
+    /// Every event has been delivered: the record can go.
+    pub fn done(&self) -> bool {
+        self.next >= self.list.len()
+    }
 }
 
 /// A material controller's fade: the base class of the controllers a character's model carries
@@ -677,21 +969,46 @@ impl Skin {
 impl Skill {
     /// The skill of a character type (the spawn, FUN_0012f440, has the factory FUN_0012e590 make
     /// it by skill-set), with game-options' `<combat-skills>` tuning (each constructor copies its
-    /// block).
+    /// block): the squad's four here, the effect skills' play_effect_skills.rs's (`kind`: the Orbital
+    /// Beam's, the Air Strike's, the ferals' spirits, the Wrath of Garner's and the Cloak's).
     pub fn new(data: Option<&SkillData>, settings: &CombatSkills) -> Self {
         let kind: Option<Box<dyn SkillKind>> = match data.map(|d| d.skill_set) {
             Some(CSKILL_TEX) => Some(Box::new(Berserker { timer: 0.0, empty_drain: settings.berserk_empty_drain })),
-            Some(CSKILL_BRUTUS) => Some(Box::new(Vengar { s: settings.vengar })),
+            Some(CSKILL_BRUTUS) => Some(Box::new(Vengar { s: settings.vengar, name: NAME_VENGAR })),
             Some(CSKILL_HAWK) => Some(Box::new(Stealth::new(settings.stealth))),
-            Some(CSKILL_FLINT) => Some(Box::new(Targeting { rifle: false, cfg: settings.tracking })),
-            _ => None,
+            Some(CSKILL_FLINT) => Some(Box::new(Targeting { rifle: false, cfg: settings.tracking, name: NAME_TARGETING })),
+            Some(other) => effect_skills::kind(other, settings),
+            None => None,
         };
-        Skill { data: data.cloned().filter(|_| kind.is_some()), kind, ..default() }
+        let mut data = data.cloned().filter(|_| kind.is_some());
+        // (the type's own flag, before the classes below turn it on: a character that is not a squad
+        // member runs by it, `Skill::type_update`)
+        let type_update = data.as_ref().is_some_and(|d| d.stamina_update);
+        // The Molotov Mutant's stamina runs whatever its type's h_e78efbb2 says (#211): the campaign's
+        // Molotov Mutants have it false, as the AI's bottle never drains (its stamina stays 100), but
+        // the product owner's player design drains 3 a second, refills when it's off and fizzles at 0,
+        // which is this update's work. Set on the character's own copy, here at the one place its kind
+        // is chosen, so `step`, `refills` and the other skills read it as they read every type's, and
+        // the type's own data (which play_enemies.rs reads for a test map NPC) stays the game's.
+        // The campaign Supermutant's type flag is false too (its stamina stays 100 and the pound's
+        // gate never bites in the game); the demo's class drains and refills it, #212.
+        if let Some(d) = data.as_mut().filter(|d| matches!(d.skill_set, molotov::CSKILL_MOLOTOV_MUTANT | corpse_eater::CSKILL_CORPSE_EATER
+                                                                   | ground_pound::CSKILL_BOSS_SUPERMUTANT)) {
+            d.stamina_update = true;
+        }
+        Skill { data, kind, type_update, ..default() }
     }
 
     /// The skill's name, a string table id (None: no skill).
     pub fn name(&self) -> Option<u32> {
         self.kind.as_ref().map(|k| k.name())
+    }
+
+    /// The corpse eater's clip under way, its slot and the seconds into it (`SkillKind::feeding`):
+    /// play.rs's pose plays it from `Loaded::eat_clips` (the kneel, the loop, the stand-up) together
+    /// with the rest of the body's pose
+    pub fn feeding(&self) -> Option<(usize, f32)> {
+        self.kind.as_ref().and_then(|k| k.feeding())
     }
 }
 
@@ -707,6 +1024,10 @@ pub struct Toggling {
     pub duration: f32,
     /// when it switches the skill (s into it: its event), until it has
     pub switch_at: Option<f32>,
+    /// a full-body motion, not an overlay (the toggle's return 2, MT_TOGGLE_SPECIAL: `Toggle::Motion`,
+    /// the Wrath's `spirit` pose): the clip is the type's (`Loaded::pose_clips`), laid over the whole
+    /// body, and the character stands where he is while it plays (`holds_still`)
+    pub pose: bool,
 }
 
 impl Toggling {
@@ -714,6 +1035,16 @@ impl Toggling {
     pub fn slot(&self) -> usize {
         if self.on { 0 } else { 1 }
     }
+}
+
+/// Whether `u` is held where it stands: the stick's move and turn are skipped (FUN_001195c0 at
+/// 0x11982f-0x11986b) while the current MOTION has +0x251 bit 5, its h_f6a410e6 — which the
+/// Outcast Shaman's MT_TOGGLE_SPECIAL MOTION h_e327688a has (`Toggling::pose`: the Wrath's
+/// `spirit`, 1.5 s) — or while a phase of the skill's own says so (`SkillKind::holds_still`: the
+/// corpse eater's stand-up, #210, so a cancel's clip plays out before he's free to move).
+/// play.rs `step_player`.
+pub fn holds_still(u: &Player) -> bool {
+    u.skill.toggling.as_ref().is_some_and(|t| t.pose) || u.skill.kind.as_ref().is_some_and(|k| k.holds_still())
 }
 
 /// Whether `u` is free to start a toggle (FUN_00117210: no action in the slot char+0x214 or a
@@ -755,7 +1086,7 @@ pub fn ended_by_actions(u: &Player) -> bool {
 }
 
 /// The factor `u`'s skill puts on the damage `u` takes (`SkillKind::damage_factor`, the skill's
-/// vtable +0xd8 at 0x125747): Vengar's 0.85 while on, else 1.
+/// vtable +0xd8 at 0x125747): Vengar's 0.85 (the ferals' 1.2 and 0.5) while on, else 1.
 pub fn damage_factor(u: &Player) -> f32 {
     u.skill.kind.as_ref().map_or(1.0, |k| k.damage_factor(u))
 }
@@ -766,10 +1097,37 @@ pub fn special_kill(u: &Player) -> bool {
     u.skill.kind.as_ref().is_some_and(|k| k.special_kill(u))
 }
 
-/// Whether `u`'s skill is Brutus's Spirit of Vengar and it's on (play_vengar.rs: the charge, the
-/// Vengar view; the vision mode 2 his on sets, char+0x644, 0x13c032).
+/// Whether `u`'s skill is a Spirit of Vengar (Brutus's, the Feral Colonist's, the Feral Outcast's
+/// Spirit of Garner: one class, FUN_0013bef0 under all three) and it's on (play_vengar.rs: the
+/// charge, the Vengar view; the vision mode 2 his on sets, char+0x644, 0x13c032).
 pub fn vengar_on(u: &Player) -> bool {
-    u.skill.on && u.skill.name() == Some(NAME_VENGAR)
+    u.skill.on && vengar_tuning(u).is_some()
+}
+
+/// The block of values `u`'s Spirit of Vengar runs on (`SkillKind::vengar`), copied at its
+/// constructor: Brutus's, the Feral Colonist's or the Feral Outcast's. None for any other skill.
+pub fn vengar_tuning(u: &Player) -> Option<VengarSkill> {
+    u.skill.kind.as_ref().and_then(|k| k.vengar()).copied()
+}
+
+/// The skill object of a feral's skill-set (the factory's arms for 14 and 15, FUN_0013dd80 and
+/// FUN_0013f000, each running Brutus's constructor and then copying its own block over his fields),
+/// with game-options' blocks; None for any other skill-set. Called from play_effect_skills.rs
+/// `kind`, the family's dispatch.
+pub fn spirit_kind(skill_set: i64, settings: &CombatSkills) -> Option<Box<dyn SkillKind>> {
+    match skill_set {
+        CSKILL_SPIRIT_OF_VENGAR => Some(Box::new(Vengar { s: settings.spirit_of_vengar, name: NAME_VENGAR })),
+        CSKILL_SPIRIT_OF_GARNER => Some(Box::new(Vengar { s: settings.spirit_of_garner, name: NAME_GARNER })),
+        _ => None,
+    }
+}
+
+/// The skill object of McTavish's skill-set (the factory's arm for 12, FUN_0013f0e0: Flint's
+/// constructor FUN_0013c9e0, then the `<tracking>` block copied over her fields, and the vtable
+/// 0x39c4b0, her methods with the name 0x13f0d0), so `Targeting` over the block `mctavish_tracking`
+/// and the name "Tracking". Called from play_effect_skills.rs `kind`, the family's dispatch.
+pub fn tracking_kind(settings: &CombatSkills) -> Box<dyn SkillKind> {
+    Box::new(Targeting { rifle: false, cfg: settings.mctavish_tracking, name: NAME_TRACKING })
 }
 
 /// The factor `u`'s skill puts on a damage roll `u` makes (FUN_0022c940 asks a character
@@ -830,10 +1188,60 @@ pub fn stands_to_toggle(u: &Player) -> bool {
     u.skill.kind.as_ref().is_some_and(|k| k.stands_to_toggle())
 }
 
-/// Whether `u`'s skill fades its body (Hawk's Stealth, which switches the invisibility
-/// controller her type has: `Cloak`), for play_stealth.rs to ready its copies.
+/// Whether `u`'s skill is an attack for the AI (the skill's +0x10c, `SkillKind::attack_skill`: the
+/// effect skills), whose target point GOAL_TOGGLE_COMBAT_SKILL's start would write
+/// (play_orders.rs `toggle_ability`).
+pub fn attack_skill(u: &Player) -> bool {
+    u.skill.kind.as_ref().is_some_and(|k| k.attack_skill())
+}
+
+/// Whether `u` holds a lit bottle in its left hand now (`SkillKind::bottle`: the Molotov Mutant's,
+/// play_molotov_mutant.rs).
+pub fn holds_bottle(u: &Player) -> bool {
+    u.skill.kind.as_ref().is_some_and(|k| k.bottle())
+}
+
+/// Control has passed from `u` to another squad member (the hand-over, play_orders.rs `released`)
+/// while its skill holds a lit bottle: the same as a press of V on it, so the bottle is put away with
+/// no cloud and the AI that plays it from now on never lunges or bursts on its own. The press is
+/// queued, and `step` takes it before the skill's own update (which would have asked the lunge of a
+/// hostile within reach). The product owner's call (#211, 2026-11-08), the demo's own: a lunge or a
+/// burst already under way is carried through, as a press of V is refused in it.
+pub fn control_left(u: &mut Player) {
+    if u.dead || !holds_bottle(u) {
+        return;
+    }
+    u.skill.request = true;
+    if std::env::var("BF_SKILL_LOG").is_ok() {
+        println!("t={:.2} {}: control has left him holding the bottle: the press that puts it away is sent", u.sim_time, unit_name(u));
+    }
+}
+
+/// How close a hostile must come for `u`'s skill to act (`SkillKind::foe_reach`), None for a skill
+/// with no such rule: play_molotov_mutant.rs `watch_foes` finds who is that close.
+pub fn foe_reach(u: &Player) -> Option<f32> {
+    u.skill.kind.as_ref().and_then(|k| k.foe_reach())
+}
+
+/// The blend times, in and out (s), of the motion `u`'s skill's toggle asked for
+/// (`SkillKind::pose_blend`): play.rs `step_player` lays the pose over the body by them. FADE both for
+/// a skill that says nothing.
+pub fn pose_blend(u: &Player) -> (f32, f32) {
+    u.skill.kind.as_ref().map_or((FADE, FADE), |k| k.pose_blend())
+}
+
+/// Whether `u`'s stamina is this module's to refill: a squad member's (the controlled one's too,
+/// `update_skills` steps both) whose skill has the stamina update (h_e78efbb2). A type of its own
+/// with no skill the demo has, or a test map NPC, is play_enemies.rs's (`refill`).
+pub fn refills(u: &Player) -> bool {
+    u.in_squad() && u.skill.data.as_ref().is_some_and(|d| d.stamina_update)
+}
+
+/// Whether `u`'s skill fades its body (Hawk's Stealth and Gunthar Ghent's Cloak, which switch the
+/// invisibility controller their types have: `Cloak`; `SkillKind::cloaks`), for play_stealth.rs to
+/// ready its copies.
 pub fn cloaks(u: &Player) -> bool {
-    u.skill.name() == Some(NAME_STEALTH)
+    u.skill.kind.as_ref().is_some_and(|k| k.cloaks())
 }
 
 /// How opaque `u`'s own skin is drawn, 0 to 1 (play_stealth.rs): its body controller's alpha
@@ -909,6 +1317,11 @@ pub fn has_marker(u: &Player) -> bool {
     u.skill.kind.as_ref().is_some_and(|k| k.has_marker())
 }
 
+/// The marker's wide box shares for `u`'s skill (`SkillKind::marker_shares`).
+pub fn marker_shares(u: &Player) -> Option<[f32; 2]> {
+    u.skill.kind.as_ref().and_then(|k| k.marker_shares())
+}
+
 /// Whether `u`'s skill holds the gun raised now: while it keeps it up and the ready timer's run
 /// after (`Skill::raised`): play.rs shows the ready pose.
 pub fn gun_raised(u: &Player) -> bool {
@@ -950,11 +1363,13 @@ fn gun_in_hand(u: &Player) -> Option<&WeaponDef> {
 /// The gun of `u`'s other weapon slot, the one berserk draws into the second hand: FUN_0014d090
 /// takes slot 2's with slot 1 in hand and slot 1's with slot 2 (inventory +0x1cc), and the
 /// toggle's top-up finds the same gun as the one a slot still holds (FUN_0014d430 slot 1, else
-/// FUN_0014d450 slot 2: the gun in hand has left its slot). None with a single gun.
+/// FUN_0014d450 slot 2: the gun in hand has left its slot). None with a single gun, or when the
+/// model has no hardpoint to hold it at (`HeldWeapon::second_hand`: Tex's SECOND_HAND, or, the
+/// demo's own choice for the other models, #407, the mirror of the trigger hand's mount, else their SUPPORT_HAND).
 pub fn other_gun(u: &Player) -> Option<usize> {
-    let n = u.loaded.as_ref()?.weapons.len();
+    let l = u.loaded.as_ref()?;
     let w = if u.weapon == 0 { 1 } else { 0 };
-    (u.weapon < 2 && w < n).then_some(w)
+    (u.weapon < 2 && l.weapons.get(w).is_some_and(|h| h.second_hand.is_some())).then_some(w)
 }
 
 /// Top the clip of `u`'s weapon `w` up from the squad's reserve: min(clip size - clip, reserve)
@@ -1162,14 +1577,29 @@ impl SkillKind for Berserker {
 ///    (the regeneration, the x0.85, the charge, the drain) and nothing to see or hear: the demo
 ///    draws the view and the fade for the controlled character alone (play_vengar.rs), as the
 ///    code does. No take shows an AI Brutus in Vengar.
+///
+/// **The ferals' two** (#202, #209) are the same class over other blocks: the Feral Colonist's
+/// Spirit of Vengar (CSKILL_SPIRIT_OF_VENGAR 14, vtable 0x39cc28, FUN_0013dd80) and the Feral
+/// Outcast's Spirit of Garner (15, vtable 0x39c5f0, FUN_0013f000) run Brutus's constructor and then
+/// copy their block's fields over his (the same nine fields: regeneration, damage taken, charge
+/// cost, knock-back, reach, cone, damage), and every vtable slot is Brutus's but the name (+0x4c,
+/// the Outcast's only) and the two effect getters (+0x134, +0x138: the block's effect names). So
+/// `s` is the block and `name` the string id; nothing of Brutus's is fixed in the code.
 struct Vengar {
-    /// his `<combat-skills>` block (h_f5dc6aac), as his constructor copies it
+    /// the `<combat-skills>` block (Brutus's h_f5dc6aac, the Feral Colonist's h_fec2c7d8, the
+    /// Outcast's h_08c5e089), as the constructor copies it
     s: VengarSkill,
+    /// the HUD's name (+0x4c): Brutus's and the Colonist's "Vengar", the Outcast's "Spirit of Garner"
+    name: u32,
 }
 
 impl SkillKind for Vengar {
     fn name(&self) -> u32 {
-        NAME_VENGAR
+        self.name
+    }
+
+    fn vengar(&self) -> Option<&VengarSkill> {
+        Some(&self.s)
     }
 
     fn toggle(&mut self, _u: &mut Player, _out: &mut Outside) -> Toggle {
@@ -1349,6 +1779,11 @@ impl SkillKind for Stealth {
     fn holds_fire(&self, u: &Player) -> bool {
         u.skill.on
     }
+
+    /// (her look is play_stealth.rs's; Gunthar Ghent's Cloak shares it, play_cloak.rs)
+    fn cloaks(&self) -> bool {
+        true
+    }
 }
 
 /// Whether `u`'s current motion has a motion type 45 transition, which Flint's toggle needs
@@ -1418,8 +1853,11 @@ struct Targeting {
     /// skill+0x48 bit 0: switched on with the rifle in hand (its toggle asked for motion type 45
     /// then, and asks for it again switching off)
     rifle: bool,
-    /// game-options' tuning, copied at the constructor
+    /// game-options' tuning, copied at the constructor: Flint's block, or McTavish's `<tracking>`
+    /// (`tracking_kind`)
     cfg: Tracking,
+    /// the HUD's name (+0x4c): Flint's "Targeting" or McTavish's "Tracking"
+    name: u32,
 }
 
 impl Targeting {
@@ -1434,7 +1872,7 @@ impl Targeting {
 
 impl SkillKind for Targeting {
     fn name(&self) -> u32 {
-        NAME_TARGETING
+        self.name
     }
 
     fn toggle(&mut self, u: &mut Player, out: &mut Outside) -> Toggle {
@@ -1558,6 +1996,10 @@ impl SkillKind for Targeting {
         true
     }
 
+    fn marker_shares(&self) -> Option<[f32; 2]> {
+        Some(self.cfg.box_shares)
+    }
+
     fn keeps_gun_up(&self, u: &Player) -> bool {
         u.skill.on
     }
@@ -1570,18 +2012,21 @@ impl SkillKind for Targeting {
 }
 
 /// The test hooks' progress on this map: the last BF_TEST_SKILL press, BF_TEST_STAMINA poke,
-/// BF_TEST_SQUAD_SKILL press and BF_TEST_STEALTH_FLASH flash carried out (their times, s).
+/// BF_TEST_SQUAD_SKILL press, BF_TEST_NPC_SKILL press, BF_TEST_NPC_KNOCK throw and
+/// BF_TEST_STEALTH_FLASH flash carried out (their times, s).
 #[derive(Resource)]
 struct SkillHooks {
     last_press: f32,
     last_poke: f32,
     last_squad_press: f32,
+    last_npc_press: f32,
+    last_npc_knock: f32,
     last_flash: f32,
 }
 
 impl Default for SkillHooks {
     fn default() -> Self {
-        SkillHooks { last_press: -1.0, last_poke: -1.0, last_squad_press: -1.0, last_flash: -1.0 }
+        SkillHooks { last_press: -1.0, last_poke: -1.0, last_squad_press: -1.0, last_npc_press: -1.0, last_npc_knock: -1.0, last_flash: -1.0 }
     }
 }
 
@@ -1642,7 +2087,63 @@ fn skill_input(keys: Res<ButtonInput<KeyCode>>, mut player: ResMut<Player>, mut 
             }
         }
     }
-    // test hook: BF_TEST_STEALTH_FLASH=<s>[,<s>...] gives every stealthed Hawk a round's flash at
+    // test hook: BF_TEST_NPC_SKILL=<n|all>,<s>[,<s>...] sends CT_TOGGLE_SPECIAL to the n-th test map NPC spawned
+    // (BF_TEST_NPC's number: 1, 2, ...) or to every NPC and level character, at those times (#374): the command
+    // handler's toggle for a character nobody controls, the path an AI goal's takes (`send`)
+    if let Ok(v) = std::env::var("BF_TEST_NPC_SKILL") {
+        let mut it = v.split(',').map(str::trim);
+        let who = it.next().map(str::to_string);
+        let due = it.filter_map(|x| x.parse::<f32>().ok()).filter(|&s| t >= s && hooks.last_npc_press < s)
+            .fold(None, |a: Option<f32>, s| Some(a.map_or(s, |a| a.max(s))));
+        if let (Some(who), Some(s)) = (who, due) {
+            hooks.last_npc_press = s;
+            // (the living characters, for the target a skill that aims at one is given)
+            let others: Vec<(Who, u8, Vec3)> = std::iter::once(&*player).chain(squad.0.iter()).filter(|u| !u.dead && !u.absent && u.loaded.is_some())
+                .map(|u| (u.who(), u.team, missile::root_point(u))).collect();
+            for m in squad.0.iter_mut().filter(|m| !m.dead && m.npc.is_some_and(|n| who == "all" || who.parse::<u32>().is_ok_and(|id| id == n.id))) {
+                if std::env::var("BF_SKILL_LOG").is_ok() {
+                    println!("t={:.2} {}: CT_TOGGLE_SPECIAL sent (BF_TEST_NPC_SKILL)", m.sim_time, unit_name(m));
+                }
+                // An effect skill that aims (the Orbital Beam's, the Air Strike's, the Wrath's) is given the nearest hostile's
+                // root node as its target point, as GOAL_TOGGLE_COMBAT_SKILL's start (0x36e80) writes the brain's target's position
+                // into skill+0xc..+0x14 before it sends the toggle; the hook has no goal, and leaves the point at the origin
+                // otherwise. (The goal's other refusal, a friend within 20 m of the target, isn't made.) A skill that starts at
+                // the character itself (`SkillKind::own_point`) needs none.
+                if attack_skill(m) && !m.skill.kind.as_ref().is_some_and(|k| k.own_point()) {
+                    let (me, who, team) = (missile::root_point(m), m.who(), m.team);
+                    if let Some(p) = others.iter().filter(|o| o.0 != who && damage::hostile(team, o.1)).map(|o| o.2)
+                        .min_by(|a, b| a.distance_squared(me).total_cmp(&b.distance_squared(me))) {
+                        m.skill.point = p;
+                    }
+                }
+                send(m, "BF_TEST_NPC_SKILL");
+            }
+        }
+    }
+    // test hook: BF_TEST_NPC_KNOCK=<n|all>,<s>[,<s>...] throws the n-th test map NPC (or every NPC and level character) down
+    // at those times, as BF_TEST_KNOCK does the player (the ragdoll's knock, pushed back 4 m/s and up 1.5): the knock-down
+    // that cuts a pose's clip short (`step`), without a weapon to cause it (#374). The times are the player's clock, as
+    // BF_TEST_NPC_SKILL's; a character's own clock, which its log lines print, starts when it is made (a BF_TEST_NPC's 0.5 s
+    // later), so the line a hook's time gives reads that much less, and it stands still while the character lies limp (the
+    // AI loop skips a knocked-down one: play.rs `update_player`)
+    if let Ok(v) = std::env::var("BF_TEST_NPC_KNOCK") {
+        let mut it = v.split(',').map(str::trim);
+        let who = it.next().map(str::to_string);
+        let due = it.filter_map(|x| x.parse::<f32>().ok()).filter(|&s| t >= s && hooks.last_npc_knock < s)
+            .fold(None, |a: Option<f32>, s| Some(a.map_or(s, |a| a.max(s))));
+        if let (Some(who), Some(s)) = (who, due) {
+            hooks.last_npc_knock = s;
+            for m in squad.0.iter_mut().filter(|m| !m.dead && m.loaded.is_some() && m.knock.is_none()
+                                                    && m.npc.is_some_and(|n| who == "all" || who.parse::<u32>().is_ok_and(|id| id == n.id))) {
+                if std::env::var("BF_SKILL_LOG").is_ok() {
+                    println!("t={:.2} {}: thrown down (BF_TEST_NPC_KNOCK)", m.sim_time, unit_name(m));
+                }
+                let back = Quat::from_rotation_y(m.yaw) * Vec3::Z;
+                m.knock_request = Some(back * 4.0 + Vec3::Y * 1.5);
+            }
+        }
+    }
+    // test hook: BF_TEST_STEALTH_FLASH=<s>[,<s>...] gives every stealthed Hawk (or cloaked Gunthar Ghent) a round's flash at
     // those times: her skill's +0xb0 with a gun of no damage, so her factor drops to 0 as a
     // shot's does and nothing is fired or paid (the shot list's H5, done the trainer's way)
     if let Ok(v) = std::env::var("BF_TEST_STEALTH_FLASH") {
@@ -1732,7 +2233,10 @@ impl Env<'_> {
 
 /// Every character's skill and stamina, after the movement (so the refill sees this frame's
 /// motion): the controlled one first, then the squad (the AI's, as the game runs it for
-/// everyone). Logs each half second with BF_SKILL_LOG.
+/// everyone) and then the rest, the test map's NPCs and the level's characters (#374: the game runs
+/// FUN_0011a840 and the character's event handler for every character; the NPCs' skills had never
+/// been stepped, so a Molotov Mutant NPC never lit its bottle). Logs each half second with
+/// BF_SKILL_LOG.
 pub fn update_skills(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut reserve: ResMut<ammo::Reserve>,
                      mut last_log: Local<f32>) {
     let dt = frame_dt(&time);
@@ -1740,7 +2244,7 @@ pub fn update_skills(time: Res<Time>, mut player: ResMut<Player>, mut squad: Res
     let mut env = Env { controlled: true, log, reserve: &mut *reserve };
     step(&mut player, &mut env, dt);
     follow_cloak(&mut player, dt);
-    for m in squad.0.iter_mut().filter(|m| m.in_squad()) {
+    for m in squad.0.iter_mut() {
         let mut env = Env { controlled: false, log, reserve: &mut *reserve };
         step(m, &mut env, dt);
         follow_cloak(m, dt);
@@ -1799,6 +2303,9 @@ fn step(u: &mut Player, env: &mut Env, dt: f32) {
     // the death fades back in. The invisibility controller's here; the body's, which follows it,
     // once the skill has switched it this frame (`follow_cloak`)
     u.skill.cloak.update(dt);
+    // the name widget's timer (0xc7300 counts its +0x74 down each frame), kept on the skill for
+    // the HUD: before the toggle, so a press's hold starts whole in its own frame
+    u.skill.name_hold = (u.skill.name_hold - dt).max(0.0);
     let Some(mut kind) = u.skill.kind.take() else { return };
     let k = kind.as_mut();
     if u.dead {
@@ -1811,8 +2318,13 @@ fn step(u: &mut Player, env: &mut Env, dt: f32) {
         // (and the order's goal goes with the brain: the demo's choice, a dead character's goal
         // stack isn't traced)
         u.command.toggle = None;
+        // (the clip it played never reaches its events)
+        u.skill.events = None;
         if u.skill.on {
             deactivate(u, k, env);
+        } else {
+            // (the skill's death hook, +0x70, whatever its state: the Molotov Mutant's bottle)
+            k.died(u);
         }
         // (the motions the toggle asked for go with the body, and the hold: the ready timer is 0
         // for the dead, FUN_00115d50 at 0x115da4, and with it the camera's aim shift, 0x11ccb8)
@@ -1821,11 +2333,24 @@ fn step(u: &mut Player, env: &mut Env, dt: f32) {
         u.skill.kind = Some(kind);
         return;
     }
+    // the skill's item holder, filled as the character is made (the skill's +0x5c, FUN_0014cc90 at
+    // 0x14cd04): the demo's squad members' skills are the players' (the Molotov Mutant lights his bottle
+    // at a press), so only a character that is not one of them
+    if !u.skill.made && !u.in_squad() {
+        u.skill.made = true;
+        k.made(u);
+    }
     // knocked down, the toggle's overlay is cut short, and the switch it carried with it: the
     // demo's choice (the knock-down's ragdoll replaces the pose; what the game does with an
-    // overlay at a knock-down isn't traced)
-    if knocked_down(u) {
+    // overlay at a knock-down isn't traced). So is a hit reaction's clip, which an enemy's brain plays
+    // in place of its MOTION (play_enemies.rs). The pose clip it cut never reaches its events, among
+    // them the generic one that switches the skill off: for a skill that is on, the class says whether
+    // it goes off (`SkillKind::cut`), and the switch is made below outside the stamina flag's gate, which an
+    // NPC's type (the campaign's AI-only skills) never passes
+    let mut cut = false;
+    if knocked_down(u) || enemies::reaction_playing(u) {
         u.skill.toggling = None;
+        cut = u.skill.events.take().is_some() && u.skill.on && k.cut(u);
     }
     // the overlay under way since an earlier frame: the skill switches at its event
     // (FUN_00117660), the clip plays on. (One started this frame starts moving next frame, so the
@@ -1848,6 +2373,18 @@ fn step(u: &mut Player, env: &mut Env, dt: f32) {
             }
         }
     }
+    // the events of the motion a toggle asked for, the clip's clock running with the step as the
+    // overlay's does (a clip started this frame starts moving the next); delivered below
+    let heard = match u.skill.events.as_mut() {
+        Some(ev) => {
+            let due = ev.advance(dt);
+            if ev.done() {
+                u.skill.events = None;
+            }
+            due
+        }
+        None => vec![],
+    };
     if std::mem::take(&mut u.skill.request) {
         command(u, k, env, "key");
     }
@@ -1855,15 +2392,11 @@ fn step(u: &mut Player, env: &mut Env, dt: f32) {
     if std::mem::take(&mut u.skill.ordered) {
         command(u, k, env, ORDERED);
     }
-    // the stamina update (FUN_0011a840), for types with h_e78efbb2
-    let (cost, recovery) = match &u.skill.data {
-        Some(d) if d.stamina_update => (d.cost, d.recovery),
-        _ => {
-            u.skill.kind = Some(kind);
-            return;
-        }
-    };
-    if u.skill.on {
+    // the stamina update (FUN_0011a840), for types with h_e78efbb2: a squad member's skill runs by the
+    // data's flag (the demo's classes have it on), anyone else's by the type's own (`Skill::type_update`)
+    let (by_type, type_update) = (!u.in_squad(), u.skill.type_update);
+    let update = u.skill.data.as_ref().filter(|d| if by_type { type_update } else { d.stamina_update }).map(|d| (d.cost, d.recovery));
+    if let (Some((cost, _)), true) = (update, u.skill.on) {
         // FUN_001258d0 clamps every write to 0..max; at 0 (0x11a8f5-0x11a900) the command, every
         // frame while it stays on (0x11a914)
         let used = k.drain(u, cost, dt);
@@ -1872,17 +2405,81 @@ fn step(u: &mut Player, env: &mut Env, dt: f32) {
             command(u, k, env, "at 0");
         }
     }
+    // the clip cut short (above): the skill goes off here, after the frame's drain, where the squad's pound used to
+    // ask for its own off at a knock-down (the stamina is charged for the frame as it was; a command the key or the
+    // stamina at 0 sent meanwhile may have switched it off already)
+    if cut && u.skill.on {
+        if env.log {
+            println!("t={:.2} {}: the pose's clip is cut short by a knock-down or a hit reaction: the skill goes off, its events never reached", u.sim_time, unit_name(u));
+        }
+        deactivate(u, k, env);
+    }
+    // the clip's events (FUN_00117660), whether or not the type has the stamina update: the character's
+    // event handler is not FUN_0011a840's. After the drain, where the skill's update used to count its
+    // clock (the burst and the end are the same frames)
+    for (at, hash) in heard {
+        deliver(u, k, env, at, hash);
+    }
+    let Some((_, recovery)) = update else {
+        u.skill.kind = Some(kind);
+        return;
+    };
     // the skill's update, on or off (vtable +0xc0): its own ends
     if k.update(u, dt) {
         command(u, k, env, "its own end");
     }
     // the gun it keeps raised (Flint's), which the camera's aim shift follows
     hold(u, k, dt);
-    // off (checked again: a skill that went off this frame refills this frame, take02)
-    if !u.skill.on {
+    // off (checked again: a skill that went off this frame refills this frame, take02). The squad's own:
+    // every other character's refill is play_enemies.rs's (`refill`, the type's recovery, `refills`)
+    if !u.skill.on && u.in_squad() {
         u.stamina = (u.stamina + recovery * dt * refill_factor(u)).min(u.max_stamina);
     }
     u.skill.kind = Some(kind);
+}
+
+/// One event of a toggle's clip, as the character's event handler takes it (FUN_00117660): the skill's
+/// own handler first (+0x18 at 0x11768d, which may take the event: the boss base's 04592c53), then the
+/// handler's own cases, of which the skill's concern is the generic toggle event ead033a3 (0x118bbc:
+/// the skill is switched off if it's on, else on). `at` is the event's time in the clip, for the log.
+fn deliver(u: &mut Player, k: &mut dyn SkillKind, env: &mut Env, at: f32, hash: u32) {
+    if env.log {
+        println!("t={:.2} {}: the clip's event {hash:08x} at {at:.2} s", u.sim_time, unit_name(u));
+    }
+    if k.event(u, hash) {
+        return;
+    }
+    if hash == EV_TOGGLE_SKILL {
+        if u.skill.on {
+            deactivate(u, k, env);
+        } else {
+            activate(u, k, env);
+        }
+    }
+}
+
+/// CT_TOGGLE_SPECIAL (8) sent to `u` by an AI goal or a test hook: the character's command handler
+/// (0x122040, the case at 0x1224a5) calls the skill's toggle and carries out its answer at once, as the
+/// game's handler is called synchronously from the goal (GOAL_ATTACK_MOLOTOV's run FUN_000370b0 and
+/// GOAL_ATTACK_SM_GROUNDSHAKE's start 0x37440 read FUN_00023c80 right after it). So an NPC's toggle
+/// takes the same path as a key's (`command`), with its refusals logged. `why` names the sender for the
+/// log. Whether the skill is on afterwards. The squad's ammo reserve the command's `Outside` carries is
+/// a throwaway: the classes an AI goal sends this to (the boss base's) never read it (Tex's top-up does).
+///
+/// **Timing:** a goal's or the hook's toggle comes in `update_player` / `skill_input`, before this frame's
+/// `update_skills`, where a key's command runs inside the step after the clip's clock has advanced. So the
+/// NPC's pose clip and its events clock get their first step in the frame of the toggle itself, one frame
+/// ahead of a key press's (whose clip starts moving in the next frame): the pose is drawn from the toggle's
+/// own frame and the clip's events fall a frame sooner after it than after a press. The pose's and the
+/// events' clocks move together in both, so the burst always lands on the clip's own event.
+pub fn send(u: &mut Player, why: &str) -> bool {
+    let Some(mut kind) = u.skill.kind.take() else { return false };
+    let log = std::env::var("BF_SKILL_LOG").is_ok();
+    let mut reserve = ammo::Reserve::default();
+    let mut env = Env { controlled: false, log, reserve: &mut reserve };
+    command(u, kind.as_mut(), &mut env, why);
+    u.skill.kind = Some(kind);
+    u.skill.on
 }
 
 /// The toggle command (CT_TOGGLE_SPECIAL: the key's, the stamina update's at 0, a skill's own
@@ -1903,7 +2500,7 @@ fn command(u: &mut Player, k: &mut dyn SkillKind, env: &mut Env, why: &str) {
     let does = match answer {
         Toggle::Refused => false,
         Toggle::Now { .. } => was || can_activate(u),
-        Toggle::AtEvent(_) => true,
+        Toggle::AtEvent(_) | Toggle::Stays | Toggle::Motion | Toggle::Pose => true,
     };
     if ordered && !does {
         u.skill.told = true;
@@ -1918,7 +2515,7 @@ fn command(u: &mut Player, k: &mut dyn SkillKind, env: &mut Env, why: &str) {
     // (the overlay, for a toggle that returns 1, is picked by the skill's state after the toggle:
     // the off one if it's on, 0x122500-0x122564)
     match answer {
-        Toggle::Refused => {}
+        Toggle::Refused | Toggle::Stays => {}
         Toggle::Now { overlay } => {
             let switched = if was {
                 deactivate(u, k, env);
@@ -1939,6 +2536,16 @@ fn command(u: &mut Player, k: &mut dyn SkillKind, env: &mut Env, why: &str) {
                     activate(u, k, env);
                 }
             }
+        }
+        Toggle::Motion => {
+            // the toggle's own activate (FUN_0010e470: the 10% check, the sound and the line), then
+            // its return 2: the full-body motion plays, switched or not
+            activate(u, k, env);
+            start_pose(u, k, env.log);
+        }
+        Toggle::Pose => {
+            // (its return 2 alone: the skill is on already)
+            start_pose(u, k, env.log);
         }
     }
     env.log = log;
@@ -1964,7 +2571,37 @@ fn start_overlay(u: &mut Player, on: bool, event: Option<u32>, log: bool) -> boo
         println!("t={:.2} {}: {} overlay, {:.2} s{}", u.sim_time, unit_name(u), if on { "on" } else { "off" },
                  clip.duration, switch_at.map_or(String::new(), |at| format!(", switches at {at:.2} s")));
     }
-    u.skill.toggling = Some(Toggling { on, stance, time: 0.0, duration: clip.duration, switch_at });
+    u.skill.toggling = Some(Toggling { on, stance, time: 0.0, duration: clip.duration, switch_at, pose: false });
+    true
+}
+
+/// Start the motion a toggle's return 2 asks for (the command handler's MT_TOGGLE_SPECIAL request,
+/// 0x1224ee: the MOTION of the motion type, `Loaded::pose_clips`, for the held weapon's stance; the
+/// motion set's OMT_SPECIAL_ON overlay stands in for a type with none, as Brutus's `spirit` does
+/// for the Wrath given to him by a test hook). The clip plays once, over the whole body. A
+/// crouch is dropped: the MOTION's next motion is the idle, standing. The clip's events
+/// (`Skill::events`) are the type's own clip's (the boss base's 04592c53 and ead033a3 at their times
+/// in it); a stand-in overlay's are its own, not the class's, so the class gives its numbers
+/// (`SkillKind::stand_in_events`). A character the AI plays (a test map NPC, a level's character) is
+/// held where it stands (`enemies::hold`: the MOTION's h_f6a410e6 skips the stick's move, and the
+/// demo's drive is the AI's stick), here and in every frame the pose plays (`enemies::step`), whichever
+/// goal or hook drives it meanwhile. False without a clip.
+fn start_pose(u: &mut Player, k: &mut dyn SkillKind, log: bool) -> bool {
+    let Some(l) = u.loaded.as_ref() else { return false };
+    let stance = stance_of(l, u.weapon);
+    let own = l.pose_clips[stance].as_ref();
+    let Some(clip) = own.or(l.skill_clips[0][stance].as_ref()) else { return false };
+    let events = if own.is_some() { clip.events.clone() } else { k.stand_in_events() };
+    if log {
+        println!("t={:.2} {}: special motion (MT_TOGGLE_SPECIAL), {:.2} s{}", u.sim_time, unit_name(u), clip.duration,
+                 if events.is_empty() { String::new() } else {
+                     format!(", events {}", events.iter().map(|e| format!("{:08x} at {:.2}", e.1, e.0)).collect::<Vec<_>>().join(", "))
+                 });
+    }
+    u.skill.toggling = Some(Toggling { on: true, stance, time: 0.0, duration: clip.duration, switch_at: None, pose: true });
+    u.skill.events = (!events.is_empty()).then(|| PoseEvents::new(events));
+    u.crouch_wanted = false;
+    enemies::hold(u);
     true
 }
 
@@ -2044,5 +2681,198 @@ mod tests {
         assert_eq!(c.fade.state, FadeState::Out);
         assert_eq!(c.alpha, 1.0);
         assert!((c.offset - offset).abs() < 1e-3);
+    }
+
+    /// A Molotov Mutant the AI plays (an NPC), made from a campaign type: the type's stamina-update flag
+    /// off, which `Skill::new` turns on in the character's copy of the data for the squad's player design.
+    fn npc_mutant() -> Player {
+        let campaign = SkillData { skill_set: molotov::CSKILL_MOLOTOV_MUTANT, max_stamina: 100.0, cost: 3.0, recovery: 1.5, stamina_update: false,
+                                   ..Default::default() };
+        let mut u = Player::new(3);
+        u.skill = Skill::new(Some(&campaign), &CombatSkills::default());
+        u.max_stamina = 100.0;
+        u.stamina = 100.0;
+        u.npc = Some(testtools::Npc { id: 1, fight: true, face: 0.0, follow: false });
+        u
+    }
+
+    /// #374: a character that is not a squad member runs its skill's stamina update by the TYPE's flag
+    /// (FUN_0011a840 tests it before it touches the stamina), not by the copy of the data the demo turns
+    /// on for the classes a player can have: the campaign's AI-only skills keep the stamina at 100, drain
+    /// nothing and refill nothing (play_enemies.rs `refill` is every NPC's); the same skill in the squad
+    /// drains at the class's cost.
+    #[test]
+    fn an_npc_steps_by_its_types_stamina_flag() {
+        let mut reserve = ammo::Reserve::default();
+        let dt = 1.0 / 30.0;
+        let mut u = npc_mutant();
+        assert!(u.skill.data.as_ref().is_some_and(|d| d.stamina_update) && !u.skill.type_update, "the copy is forced on, the type's isn't");
+        u.skill.on = true;
+        u.stamina = 50.0;
+        for _ in 0..30 {
+            step(&mut u, &mut Env { controlled: false, log: false, reserve: &mut reserve }, dt);
+        }
+        assert_eq!(u.stamina, 50.0, "no drain and no refill from the skill's step");
+        // (the squad's: the data's flag, the cost a second)
+        u.npc = None;
+        for _ in 0..30 {
+            step(&mut u, &mut Env { controlled: false, log: false, reserve: &mut reserve }, dt);
+        }
+        assert!((u.stamina - 47.0).abs() < 0.01, "{}", u.stamina);
+    }
+
+    /// #374: the skill item holder is filled the first frame a character that is not a squad member is stepped,
+    /// and the squad's own is not (his bottle is lit by a press).
+    #[test]
+    fn the_holder_is_filled_for_an_npc_only() {
+        let mut reserve = ammo::Reserve::default();
+        let mut u = npc_mutant();
+        assert!(!holds_bottle(&u));
+        step(&mut u, &mut Env { controlled: false, log: false, reserve: &mut reserve }, 1.0 / 30.0);
+        assert!(u.skill.made && holds_bottle(&u));
+        let mut v = npc_mutant();
+        v.npc = None;
+        step(&mut v, &mut Env { controlled: false, log: false, reserve: &mut reserve }, 1.0 / 30.0);
+        assert!(!v.skill.made && !holds_bottle(&v));
+    }
+
+    /// #374: the events of a toggle's motion reach the skill through the character's event handler
+    /// (`deliver`) whether or not the type has the stamina update: the boss base's 04592c53 is the class's
+    /// (the bottle let go, 500 FLAME to the mutant, the cloud asked for), and the generic ead033a3 at the
+    /// clip's end switches the skill off. Each is delivered once, at its time.
+    #[test]
+    fn a_pose_clips_events_reach_the_skill() {
+        let mut reserve = ammo::Reserve::default();
+        let mut u = npc_mutant();
+        u.skill.on = true;
+        let mut env = Env { controlled: false, log: false, reserve: &mut reserve };
+        // (the class in its lunge, as `on` leaves it for an NPC)
+        let mut k = u.skill.kind.take().unwrap();
+        k.on(&mut u, &mut Outside { reserve: &mut *env.reserve, log: false });
+        u.skill.kind = Some(k);
+        u.skill.events = Some(PoseEvents::new(vec![(0.05, molotov::EV_BURST), (0.10, EV_TOGGLE_SKILL)]));
+        step(&mut u, &mut env, 0.04);
+        assert!(!u.skill.fire && u.skill.on, "0.04 s: neither event yet");
+        step(&mut u, &mut env, 0.04);
+        assert!(u.skill.fire && u.skill.self_damage == Some((500.0, 5)) && u.skill.on, "0.08 s: the burst");
+        u.skill.fire = false;
+        u.skill.self_damage = None;
+        step(&mut u, &mut env, 0.04);
+        assert!(!u.skill.on && !u.skill.fire && u.skill.events.is_none(), "0.12 s: the generic event switched it off, nothing more");
+    }
+
+    /// A dead NPC with the skill off still has the skill's death hook called (+0x70, FUN_0013dc90 for the
+    /// Molotov Mutant): the bottle in the holder bursts where it falls, once.
+    #[test]
+    fn a_dead_npc_runs_the_skills_death_hook() {
+        let mut reserve = ammo::Reserve::default();
+        let mut u = npc_mutant();
+        let mut env = Env { controlled: false, log: false, reserve: &mut reserve };
+        step(&mut u, &mut env, 1.0 / 30.0);
+        assert!(holds_bottle(&u) && !u.skill.on);
+        u.dead = true;
+        step(&mut u, &mut env, 1.0 / 30.0);
+        assert!(u.skill.fire && !holds_bottle(&u));
+        u.skill.fire = false;
+        step(&mut u, &mut env, 1.0 / 30.0);
+        assert!(!u.skill.fire, "once");
+    }
+
+    /// A Supermutant the AI plays (an NPC), made from the campaign's type (CSKILL_BOSS_SUPERMUTANT, the stamina-update flag off).
+    fn npc_pounder() -> Player {
+        let campaign = SkillData { skill_set: ground_pound::CSKILL_BOSS_SUPERMUTANT, max_stamina: 100.0, cost: 1.0, recovery: 1.5, stamina_update: false,
+                                   ..Default::default() };
+        let mut u = Player::new(3);
+        u.skill = Skill::new(Some(&campaign), &CombatSkills::default());
+        u.max_stamina = 100.0;
+        u.stamina = 100.0;
+        u.npc = Some(testtools::Npc { id: 1, fight: true, face: 0.0, follow: false });
+        u
+    }
+
+    /// A hit reaction's clip playing in `u` (the enemy brain's knock-down, in place of its MOTION).
+    fn reacts(u: &mut Player) {
+        u.enemy.motion = Some(enemies::Playing { mt: enemies::MT_KNOCKDOWN, clip: 0, once: true, time: 0.0, hold: 1.5, by_root: true, rate: 1.0 });
+    }
+
+    /// #374, the review's blocking finding: a pose's clip cut short (by a hit reaction here; a ragdoll knock-down is the same
+    /// branch of `step`) never reaches its events, among them the generic one that switches the skill off. The cut is handled
+    /// outside the stamina flag's gate, which an NPC of the campaign's types never passes, so an NPC Supermutant mid-pound is
+    /// switched off at the cut with its events dropped (no late burst, nothing left holding the goal busy), and an NPC Molotov
+    /// Mutant mid-lunge, before the burst, is off with the lit bottle still in its hand, no burst and no damage.
+    #[test]
+    fn a_cut_pose_switches_an_npcs_skill_off() {
+        let mut reserve = ammo::Reserve::default();
+        let mut env = Env { controlled: false, log: false, reserve: &mut reserve };
+        // the pound: on, the pose and its events as `start_pose` leaves them
+        let mut u = npc_pounder();
+        assert!(!u.skill.type_update, "the campaign's type has no stamina update: `step` returns before the skill's update");
+        u.skill.on = true;
+        u.skill.toggling = Some(Toggling { on: true, stance: 0, time: 0.0, duration: 1.97, switch_at: None, pose: true });
+        u.skill.events = Some(PoseEvents::new(vec![(0.97, molotov::EV_BURST), (1.97, EV_TOGGLE_SKILL)]));
+        step(&mut u, &mut env, 0.1);
+        assert!(u.skill.on && u.skill.events.is_some() && u.skill.toggling.is_some() && !u.skill.fire, "0.1 s in: under way");
+        reacts(&mut u);
+        step(&mut u, &mut env, 0.1);
+        assert!(!u.skill.on && u.skill.events.is_none() && u.skill.toggling.is_none(), "cut: off, the pose and its events dropped");
+        u.enemy.motion = None;
+        for _ in 0..30 {
+            step(&mut u, &mut env, 0.1);
+        }
+        assert!(!u.skill.on && !u.skill.fire, "no late burst, no late end");
+        // the lunge, before the burst
+        let mut v = npc_mutant();
+        step(&mut v, &mut env, 0.1);
+        assert!(holds_bottle(&v), "the holder is filled as it is made");
+        v.skill.on = true;
+        let mut k = v.skill.kind.take().unwrap();
+        k.on(&mut v, &mut Outside { reserve: &mut *env.reserve, log: false });
+        v.skill.kind = Some(k);
+        v.skill.events = Some(PoseEvents::new(vec![(0.70, molotov::EV_BURST), (0.73, EV_TOGGLE_SKILL)]));
+        step(&mut v, &mut env, 0.1);
+        assert!(v.skill.on && v.skill.events.is_some(), "0.1 s in");
+        reacts(&mut v);
+        step(&mut v, &mut env, 0.1);
+        assert!(!v.skill.on && v.skill.events.is_none(), "cut: off");
+        assert!(holds_bottle(&v) && !v.skill.fire && v.skill.self_damage.is_none(), "the lit bottle is still in its hand: no burst, no damage");
+        // (killed after, it is let go where it falls, as ever)
+        v.dead = true;
+        step(&mut v, &mut env, 0.1);
+        assert!(v.skill.fire && !holds_bottle(&v));
+        // a clip cut after the burst: off, the bottle gone
+        let mut w = npc_mutant();
+        step(&mut w, &mut env, 0.1);
+        w.skill.on = true;
+        let mut k = w.skill.kind.take().unwrap();
+        k.on(&mut w, &mut Outside { reserve: &mut *env.reserve, log: false });
+        w.skill.kind = Some(k);
+        w.skill.events = Some(PoseEvents::new(vec![(0.05, molotov::EV_BURST), (0.73, EV_TOGGLE_SKILL)]));
+        step(&mut w, &mut env, 0.1);
+        assert!(w.skill.fire && w.skill.self_damage.is_some() && !holds_bottle(&w), "the burst");
+        w.skill.fire = false;
+        w.skill.self_damage = None;
+        reacts(&mut w);
+        step(&mut w, &mut env, 0.1);
+        assert!(!w.skill.on && w.skill.events.is_none() && !holds_bottle(&w) && !w.skill.fire, "cut after the burst: off, nothing more");
+        // a reaction while the skill is off (no pose under way) leaves everything as it was
+        let mut x = npc_pounder();
+        reacts(&mut x);
+        step(&mut x, &mut env, 0.1);
+        assert!(!x.skill.on && !x.skill.fire);
+    }
+
+    /// #208: a toggle's overlay doesn't hold its character, the motion a toggle that returns 2 asked
+    /// for does (the MOTION's h_f6a410e6, FUN_001195c0's skip of the stick's move and turn), for as
+    /// long as `step` keeps it (it drops it at the clip's end).
+    #[test]
+    fn a_pose_holds_the_character_still() {
+        let mut u = Player::new(3);
+        assert!(!holds_still(&u));
+        u.skill.toggling = Some(Toggling { on: true, stance: 0, time: 0.0, duration: 1.5, switch_at: None, pose: false });
+        assert!(!holds_still(&u));
+        u.skill.toggling = Some(Toggling { on: true, stance: 0, time: 0.4, duration: 1.5, switch_at: None, pose: true });
+        assert!(holds_still(&u));
+        u.skill.toggling = None;
+        assert!(!holds_still(&u));
     }
 }

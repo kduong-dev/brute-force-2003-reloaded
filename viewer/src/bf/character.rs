@@ -234,6 +234,9 @@ const H_SQUAD_MEMBER: u32 = 0xFED0_689A;
 pub struct GameSquad {
     /// `name`: the squad's name's string (h_1e67edcd "Brute Force")
     pub name: u32,
+    /// `image`: the squad's portrait, its four members together (h_1ac9ea02 for Brute Force): the
+    /// picture the game's SELECT SQUAD page shows beside the team
+    pub image: u32,
     /// `library-name`: the mp_common library its members' types are defined in (`sdm_bf`)
     pub library: String,
     /// h_fed0689a, once per member in the squad's order: the member's game-options character
@@ -413,10 +416,13 @@ pub struct Game {
     /// character name -> its special skill and stamina (see `SkillData`): the campaign squad's,
     /// or squad deathmatch's once `load_squad_library` has put them in their place
     pub character_skills: HashMap<String, SkillData>,
-    /// character name -> its motion set's skill toggle overlays (see `SkillOverlays`; from the
-    /// parsed `motion_sets`). (A motion set's hit bones are its `MotionSet::hit_bones`, a type's
-    /// `Game::hit_bones`.)
-    pub skill_overlays: HashMap<String, SkillOverlays>,
+    /// motion set -> its skill toggle overlays (see `SkillOverlays`; from the parsed `motion_sets`,
+    /// keyed as they are, by the hash of the file's stem: `ms_tex`). The game's command handler
+    /// reads a character's overlays from its type's list (type+0x2cc, the motion set's `<overlay>`s,
+    /// 0x122500-0x122587), so every type of a motion set has them: the squad's Tex, the deathmatch
+    /// library's Tex (h_e00f4e1d) and sdm_bf's (h_fa6ca831) all have `ms_tex`'s. (A motion set's hit
+    /// bones are its `MotionSet::hit_bones`, a type's `Game::hit_bones`.)
+    pub skill_overlays: HashMap<u32, SkillOverlays>,
     /// character name -> its type's `damage-multiplier` (h_e7e9fcd3, the type's +0x220): a
     /// direct hit's factor with the struck bone's (FUN_00125940). The campaign squad 0.62, the
     /// Shrikes 1; on a squad deathmatch map the sdm_bf squad's 1 (`load_squad_library`)
@@ -689,15 +695,304 @@ pub struct CombatSkills {
     pub berserk_empty_drain: f32,
     /// Brutus's block h_f5dc6aac (Spirit of Vengar, see `VengarSkill`)
     pub vengar: VengarSkill,
+    /// The Feral Colonist's block h_fec2c7d8 (`spirit-of-vengar`, CSKILL_SPIRIT_OF_VENGAR 14, #202):
+    /// Brutus's skill with its own values, FUN_0013dd80 copying the block over his
+    pub spirit_of_vengar: VengarSkill,
+    /// The Feral Outcast's block h_08c5e089 (`spirit-of-garner`, CSKILL_SPIRIT_OF_GARNER 15, #209),
+    /// FUN_0013f000 copying it over the Spirit of Vengar's
+    pub spirit_of_garner: VengarSkill,
     /// Hawk's block h_0ec919f1 (her Stealth, `StealthSkill`)
     pub stealth: StealthSkill,
+    /// the `<cloak>` block (h_e806e6f2, `CloakSettings`; game-options-en.xml line 173): the Cloak's
+    /// (CSKILL_CLOAK 8; Gunthar Ghent's, play_cloak.rs)
+    pub cloak: CloakSettings,
     /// Flint's block h_0725cdb1 (her Advanced Targeting, `Tracking`)
     pub tracking: Tracking,
+    /// the `<tracking>` block (game-options-en.xml line 188; handler FUN_0019f120, settings
+    /// +0x47c..+0x4a0): McTavish's Tracking (CSKILL_TRACKING 12, #207),
+    /// Flint's skill with these values (`Tracking::mctavish`)
+    pub mctavish_tracking: Tracking,
+    /// the `<orbital-beam>` block's `<effect-data>` (`EffectData`; game-options-en.xml lines 179-181):
+    /// the Orbital Beam's (CSKILL_ORBITAL_BEAM 9; the Confed Marine's, play_effect_skills.rs)
+    pub orbital_beam: EffectData,
+    /// the `<air-strike>` block (`AirStrikeSkill`; game-options-en.xml lines 163-165): the Air
+    /// Strike's (CSKILL_AIR_STRIKE 6; the Militia's, play_air_strike.rs)
+    pub air_strike: AirStrikeSkill,
+    /// the Wrath of Garner's block h_085b2f26 (`WrathSkill`; CSKILL_WRATH 13: the Outcast Shaman's,
+    /// play_wrath.rs)
+    pub wrath: WrathSkill,
+    /// the `<molotov-mutant>` block (`MolotovSkill`; CSKILL_MOLOTOV_MUTANT 20: the Molotov
+    /// Mutants', play_molotov_mutant.rs, #211)
+    pub molotov_mutant: MolotovSkill,
+    /// the `<corpse-eater>` block (`CorpseEaterSkill`; CSKILL_CORPSE_EATER 16: the m03 Filthy
+    /// Mutants', and the demo's Filthy Mutant class, play_corpse_eater.rs, #210)
+    pub corpse_eater: CorpseEaterSkill,
+    /// the `<boss-supermutant>` block (`BossSupermutantSkill`; CSKILL_BOSS_SUPERMUTANT 17: the two
+    /// e23 Supermutants' and the demo's class, play_ground_pound.rs, #212)
+    pub boss_supermutant: BossSupermutantSkill,
 }
 
 impl Default for CombatSkills {
     fn default() -> Self {
-        CombatSkills { berserk_empty_drain: 0.5, vengar: VengarSkill::default(), stealth: StealthSkill::default(), tracking: Tracking::default() }
+        CombatSkills { berserk_empty_drain: 0.5, vengar: VengarSkill::default(), spirit_of_vengar: VengarSkill::spirit_of_vengar(),
+                       spirit_of_garner: VengarSkill::spirit_of_garner(), stealth: StealthSkill::default(), cloak: CloakSettings::default(),
+                       tracking: Tracking::default(), mctavish_tracking: Tracking::mctavish(), orbital_beam: EffectData::orbital_beam(), air_strike: AirStrikeSkill::default(),
+                       wrath: WrathSkill::default(), molotov_mutant: MolotovSkill::default(), corpse_eater: CorpseEaterSkill::default(),
+                       boss_supermutant: BossSupermutantSkill::default() }
+    }
+}
+
+/// The corpse eater's `<combat-skills>` block (game-options-en.xml line 174: `<corpse-eater
+/// h_e698b665="h_1eeb36f7" h_0e13b0f0="h_f8474385"/>`; `H_CORPSE_EATER_BLOCK`). The parser
+/// FUN_0019e940 stores the effect at settings +0x370 and the hardpoint at +0x374; the class's
+/// constructor FUN_0013c800 (vtable 0x39d408) copies them into its animation-event handler, which
+/// on **e8262ae5** spawns the effect attached to the character at that hardpoint (FUN_0013c850;
+/// play_corpse_eater.rs, #210). No other field: the class has no toggle, no drain, no update and no
+/// name for the HUD.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CorpseEaterSkill {
+    /// h_e698b665 (+0x370): the effect type, h_1eeb36f7 (objecttypes-m03_a.xml 1228: one ALE effect
+    /// h_1d563f48, no damage, no light, no sound, max-life FLT_MAX)
+    pub effect: u32,
+    /// h_0e13b0f0 (+0x374): the hardpoint it is attached at, h_f8474385 (the left hand, the same
+    /// hardpoint hash as the Molotov Mutant's holder)
+    pub hardpoint: u32,
+}
+
+impl Default for CorpseEaterSkill {
+    /// The shipped game-options-en.xml's block.
+    fn default() -> Self {
+        CorpseEaterSkill { effect: 0x1EEB_36F7, hardpoint: 0xF847_4385 }
+    }
+}
+
+impl CorpseEaterSkill {
+    /// The block's element over `base`: a part it lacks keeps base's.
+    fn read(e: &Element, base: CorpseEaterSkill) -> CorpseEaterSkill {
+        CorpseEaterSkill {
+            effect: e.attr(H_CORPSE_EFFECT).and_then(|v| v.as_hash()).unwrap_or(base.effect),
+            hardpoint: e.attr(H_SKILL_HARDPOINT).and_then(|v| v.as_hash()).unwrap_or(base.hardpoint),
+        }
+    }
+}
+
+/// game-options' `<air-strike trigger-frequency="0.75">` block (h_1fd2f29f in `<combat-skills>`;
+/// game-options-en.xml lines 163-165): the Air Strike's constructor FUN_0013b5e0 copies the block's
+/// `<effect-data>` (settings +0x2c4, FUN_0013de50) and reads the attribute from settings +0x2f0 into
+/// skill+0x40, which the toggle and the update set the timer to at each call (FUN_0013b660,
+/// FUN_0013b6d0). The defaults are the shipped file's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AirStrikeSkill {
+    /// `trigger-frequency` (h_1657bd33, settings +0x2f0 -> skill+0x40): the seconds between one
+    /// strike's call and the next while the skill is on: 0.75 (take05's skill+0x40 reads 0x3f400000)
+    pub frequency: f32,
+    /// the `<effect-data>` record: one h_007aa97d at the target point +-2 m on x and z, turned by
+    /// `orientation-pitch` 1, the target point's rise 1 (play_air_strike.rs)
+    pub effect: EffectData,
+}
+
+impl Default for AirStrikeSkill {
+    /// The shipped game-options-en.xml's `<air-strike>`: every 0.75 s, `EffectData::air_strike`.
+    fn default() -> Self {
+        AirStrikeSkill { frequency: 0.75, effect: EffectData::air_strike() }
+    }
+}
+
+impl AirStrikeSkill {
+    /// An `<air-strike>` element over `base` (an attribute or child it lacks keeps base's).
+    fn read(e: &Element, base: AirStrikeSkill) -> AirStrikeSkill {
+        AirStrikeSkill {
+            frequency: e.attr(H_TRIGGER_FREQUENCY).and_then(|v| v.as_f32().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))).unwrap_or(base.frequency),
+            effect: e.child(H_EFFECT_DATA).map_or(base.effect, |d| EffectData::read(d, base.effect)),
+        }
+    }
+}
+
+/// The Wrath of Garner's `<combat-skills>` block (game-options-en.xml lines 187-189: `<h_085b2f26
+/// attack-duration="3"><effect-data h_17d82c44="h_1e72e858" ../></h_085b2f26>`; the block's name is
+/// the hash of `wrath-of-garner`). Its constructor FUN_0013f1c0 copies the `<effect-data>` with
+/// FUN_0013de50 (settings +0x4a4, the same record as the Orbital Beam's) and `attack-duration` from
+/// the settings' +0x4d0 into skill+0x40, which the toggle FUN_0013f240 multiplies by the stamina
+/// cost for its gate and loads the timer with (skill+0x3c).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WrathSkill {
+    /// the `<effect-data>`: one h_1e72e858, no scatter, no pitch, reach 50, rise 0
+    pub effect: EffectData,
+    /// `attack-duration` (h("attack-duration"), skill+0x40): 3 s, how long the skill stays on and
+    /// the factor on the cost that the stamina must beat (33 x 3 = 99)
+    pub duration: f32,
+}
+
+impl Default for WrathSkill {
+    /// The shipped game-options-en.xml's block.
+    fn default() -> Self {
+        WrathSkill { effect: EffectData { count: 1, effect: 0x1E72_E858, scatter: 0.0, pitch: 0.0, reroll: false, reach: 50.0, rise: 0.0 },
+                     duration: 3.0 }
+    }
+}
+
+impl WrathSkill {
+    /// The block's element (`<h_085b2f26 attack-duration=..><effect-data ../></h_085b2f26>`) over
+    /// `base`: a part it lacks keeps base's.
+    fn read(e: &Element, base: WrathSkill) -> WrathSkill {
+        WrathSkill {
+            effect: e.child(H_EFFECT_DATA).map_or(base.effect, |d| EffectData::read(d, base.effect)),
+            duration: e.attr(h("attack-duration")).and_then(|v| v.as_f32().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())))
+                .unwrap_or(base.duration),
+        }
+    }
+}
+
+/// The Molotov Mutant's `<combat-skills>` block (game-options-en.xml lines 172-174: `<molotov-mutant
+/// animation-duration="3" h_14307754="h_e8eb77f8" h_0e13b0f0="h_f8474385"><effect-data
+/// h_17d82c44="h_1a256542" ..></molotov-mutant>`; FUN_0019ea60 and FUN_0019eb10 read it into the
+/// settings at +0x380..+0x3b4, `H_MOLOTOV_BLOCK` the hash of its name). Its constructor FUN_0013db80
+/// is the boss base's (FUN_0013b770) with the block's `<effect-data>` copied by FUN_0013de50
+/// (settings +0x380) and `animation-duration` (+0x3ac) into skill+0x3c, which the toggle
+/// 0x13b830 multiplies by the stamina cost for its gate (3 x 3 = 9); the item type and the
+/// hardpoint (+0x3b0, +0x3b4) are what its skill item holder is made and filled with (0x13dbc0,
+/// 0x13dc10): the bottle in the left hand.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MolotovSkill {
+    /// the `<effect-data>`: one h_1a256542 (the Molotov's cloud, effects.md) at the character's own
+    /// place (the boss base's target point, 0x13b7c0), no scatter, no pitch, reach 1, rise 0
+    pub effect: EffectData,
+    /// `animation-duration` (h_1a55c30b, skill+0x3c): 3, the factor on the cost that the stamina must
+    /// reach for the toggle (3 x 3 = 9; the stamina of a character with no stamina update stays
+    /// 100, so it never bites in the game)
+    pub duration: f32,
+    /// h_14307754 (+0x3b0): the item type the holder is filled with, h_e8eb77f8: the bottle (an
+    /// `<inventory-grenade>` of object-type 24 whose mesh h_0157c126 and attached flame h_f61f99b7
+    /// at h_e9680caa are the throwable Molotov's, h_f42e0faa)
+    pub item: u32,
+    /// h_0e13b0f0 (+0x3b4): the hardpoint the holder is at, h_f8474385 (`weapon::SUPPORT_HAND`: the
+    /// left hand)
+    pub hardpoint: u32,
+}
+
+impl Default for MolotovSkill {
+    /// The shipped game-options-en.xml's block.
+    fn default() -> Self {
+        MolotovSkill { effect: EffectData { count: 1, effect: 0x1A25_6542, scatter: 0.0, pitch: 0.0, reroll: false, reach: 1.0, rise: 0.0 },
+                       duration: 3.0, item: 0xE8EB_77F8, hardpoint: 0xF847_4385 }
+    }
+}
+
+impl MolotovSkill {
+    /// The block's element over `base`: a part it lacks keeps base's.
+    fn read(e: &Element, base: MolotovSkill) -> MolotovSkill {
+        MolotovSkill {
+            effect: e.child(H_EFFECT_DATA).map_or(base.effect, |d| EffectData::read(d, base.effect)),
+            duration: e.attr(h("animation-duration")).and_then(|v| v.as_f32().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())))
+                .unwrap_or(base.duration),
+            item: e.attr(H_MOLOTOV_ITEM).and_then(|v| v.as_hash()).unwrap_or(base.item),
+            hardpoint: e.attr(H_SKILL_HARDPOINT).and_then(|v| v.as_hash()).unwrap_or(base.hardpoint),
+        }
+    }
+}
+
+/// The Supermutant's `<combat-skills>` block (game-options-en.xml lines 169-171: `<boss-supermutant
+/// animation-duration="3"><effect-data h_1fbc7e1e="1" h_17d82c44="h_ece33110" .. h_f71f4e3f="1"
+/// ..></boss-supermutant>`; parsed by FUN_0019e770 / FUN_0019e790). The boss base's constructor
+/// FUN_0013b940 copies the block's effect (+0x324) and its animation-duration (+0x350 -> skill+0x3c,
+/// the stamina gate's multiplier); the toggle 0x13b830, the clip's event handler 0x13b800 and the
+/// own-point target 0x13b7c0 are play_ground_pound.rs's (#212).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BossSupermutantSkill {
+    /// `animation-duration` (3 s): the toggle needs the stamina-cost x it (3 x 1)
+    pub duration: f32,
+    /// its `<effect-data>`: one h_ece33110 at the character's own point, reach 1
+    pub effect: EffectData,
+}
+
+impl Default for BossSupermutantSkill {
+    /// The shipped game-options-en.xml's block.
+    fn default() -> Self {
+        BossSupermutantSkill { duration: 3.0, effect: EffectData { count: 1, effect: 0xECE3_3110, scatter: 0.0, pitch: 0.0, reroll: false, reach: 1.0, rise: 0.0 } }
+    }
+}
+
+impl BossSupermutantSkill {
+    /// The block's element over `base`: a part it lacks keeps base's.
+    fn read(e: &Element, base: BossSupermutantSkill) -> BossSupermutantSkill {
+        BossSupermutantSkill {
+            duration: e.attr(h("animation-duration")).and_then(|v| v.as_f32().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())))
+                .unwrap_or(base.duration),
+            effect: e.child(H_EFFECT_DATA).map_or(base.effect, |d| EffectData::read(d, base.effect)),
+        }
+    }
+}
+
+/// The Supermutant's block in `<combat-skills>` (`<boss-supermutant>`, the hash of its name).
+const H_BOSS_SUPERMUTANT_BLOCK: u32 = h("boss-supermutant");
+
+/// An effect skill's `<effect-data>` record (h_1fea0b25, parsed by 0x18bbe0 / 0x18bce0 into the
+/// settings), which the skill's constructor copies with FUN_0013de50 (the offsets below): what the
+/// skill's spawner FUN_0013e410 starts, how many and where (play_effect_skills.rs). The Orbital
+/// Beam's, the Air Strike's, the Wrath of Garner's, the two bosses', the Molotov Mutant's and the
+/// Shrike thinker's blocks each hold one (game-options-en.xml lines 163-190). Names recovered by
+/// hashing: `orientation-pitch` alone; the others are read from the code that takes each field.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EffectData {
+    /// h_1fbc7e1e (the record's +0, a byte -> skill+0x34): how many effects a call of the spawner
+    /// starts
+    pub count: u8,
+    /// h_17d82c44 (the record's list at +8..+0xc -> skill+0x38): the effect type. FUN_0013de50
+    /// copies the list's first name alone (+0x36, the names held, never past 1), so the spawner's
+    /// pick of one at random (`% +0x36`) is always it; 0 for none ("", the Shrike thinker's), and
+    /// the spawner then starts nothing (FUN_0013e410 tests +0x36 first)
+    pub effect: u32,
+    /// h_f6bfb82f (+0x14 -> skill+0x20): each effect lands at the point plus a random offset
+    /// within +-this (m) on x and on z (FUN_0013e740); the Air Strike's 2
+    pub scatter: f32,
+    /// `orientation-pitch` (h_11485b3d, +0x18 -> skill+0x24): the effect's turn about x, radians
+    /// (FUN_0013e800 takes its cosine and sine); the Air Strike's 1
+    pub pitch: f32,
+    /// h_05215e19 (+0x1c -> skill+0x35 bit 0, and as 0.0 or 1.0 to skill+0x30): a new random turn
+    /// for each effect of a call (FUN_0013e410), and the effect's user parameter 1 - a random share
+    /// of 1 for each (FUN_0013e600: 1 - U x skill+0x30); without it, one turn and 1.0
+    pub reroll: bool,
+    /// h_f71f4e3f (+0x20 -> skill+0x28): how far the aim's ray reaches for the target point with
+    /// no lock (0x13df70), m; the second ray, straight down, goes 1.25 times as far
+    pub reach: f32,
+    /// h_e272cd2c (+0x24 -> skill+0x2c): how far above the ground the target point is put when the
+    /// aim's ray meets the terrain, or the second ray anything (0x13df70); the Air Strike's 1
+    pub rise: f32,
+}
+
+impl EffectData {
+    /// The shipped `<orbital-beam>`'s (game-options-en.xml lines 179-181): one h_ff8e79d6, no scatter,
+    /// no pitch, no re-roll, reach 50, rise 0. The constructor FUN_0013e8a0's own defaults (count 1,
+    /// reach 50, the rest 0) are the same but for the effect.
+    pub fn orbital_beam() -> Self {
+        EffectData { count: 1, effect: 0xFF8E_79D6, scatter: 0.0, pitch: 0.0, reroll: false, reach: 50.0, rise: 0.0 }
+    }
+
+    /// The shipped `<air-strike>`'s `<effect-data>` (game-options-en.xml line 164): one h_007aa97d (the
+    /// shell: objecttypes-common.xml line 500), landing at the target point plus up to 2 m either way
+    /// on x and z (h_f6bfb82f), turned by `orientation-pitch` 1 rad, no re-roll, reach 50, and
+    /// h_e272cd2c 1: the target point's rise over the terrain.
+    pub fn air_strike() -> Self {
+        EffectData { count: 1, effect: 0x007A_A97D, scatter: 2.0, pitch: 1.0, reroll: false, reach: 50.0, rise: 1.0 }
+    }
+
+    /// An `<effect-data>` element's record over `base` (an attribute it lacks keeps base's).
+    fn read(e: &Element, base: EffectData) -> EffectData {
+        let num = |k: u32| e.attr(k).and_then(|v| v.as_f32().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())));
+        let flag = |k: u32| e.attr(k).map(|v| match v {
+            Value::Str(s) => s.trim().eq_ignore_ascii_case("true") || s.trim() == "1",
+            v => v.as_i64().is_some_and(|n| n != 0),
+        });
+        EffectData {
+            count: e.attr(H_EFFECT_COUNT).and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())))
+                .map_or(base.count, |n| n.clamp(0, 255) as u8),
+            effect: e.attr(H_EFFECT_NAME).map_or(base.effect, |_| name_list(e, H_EFFECT_NAME).into_iter().find(|&n| n != h("")).unwrap_or(0)),
+            scatter: num(H_EFFECT_SCATTER).unwrap_or(base.scatter),
+            pitch: num(h("orientation-pitch")).unwrap_or(base.pitch),
+            reroll: flag(H_EFFECT_REROLL).unwrap_or(base.reroll),
+            reach: num(H_EFFECT_REACH).unwrap_or(base.reach),
+            rise: num(H_EFFECT_RISE).unwrap_or(base.rise),
+        }
     }
 }
 
@@ -726,6 +1021,40 @@ pub struct StealthSkill {
 impl Default for StealthSkill {
     fn default() -> Self {
         StealthSkill { second_slot_drain: 1.0, level_recovery: 4.0, noise_floor: 0.25 }
+    }
+}
+
+/// The `<combat-skills>` block `<cloak h_f726177e="2" h_1d194665="0.25"/>` (line 173 of the decoded
+/// game-options-en.xml; the element's name hashes to h_e806e6f2, bound to its handler FUN_0019e900 by
+/// the element dispatch at 0x19f50c): the Cloak's constructor FUN_0013c590 copies the settings' +0x368
+/// and +0x36c into the skill (the offsets below). Its two attributes are Hawk's block's two, with
+/// Hawk's own values changed: stealth-level-recovery-rate (h_f726177e, recovered by hashing) 2 where
+/// hers is 4, and the noise floor h_1d194665 0.25 as hers. The defaults are the shipped file's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CloakSettings {
+    /// stealth-level-recovery-rate, h_f726177e, +0x368 -> skill+0x28: how fast a second the factor
+    /// (skill+0x24) climbs back from the 0 a shot sets it to (FUN_0013c770): 2, so a shot shows him
+    /// to the AI for half a second
+    pub level_recovery: f32,
+    /// h_1d194665, +0x36c -> skill+0x2c: the floor of his noise and footsteps' factor, `floor +
+    /// (1 - floor) x his visibility` (his +0xe8, 0x13c7e0): 0.25, a quarter as loud cloaked
+    pub noise_floor: f32,
+}
+
+impl Default for CloakSettings {
+    fn default() -> Self {
+        CloakSettings { level_recovery: 2.0, noise_floor: 0.25 }
+    }
+}
+
+impl CloakSettings {
+    /// A `<cloak>` element over `base` (an attribute it lacks keeps base's).
+    fn read(e: &Element, base: CloakSettings) -> CloakSettings {
+        let num = |k: u32| e.attr(k).and_then(|v| v.as_f32().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())));
+        CloakSettings {
+            level_recovery: num(H_STEALTH_RECOVERY).unwrap_or(base.level_recovery),
+            noise_floor: num(H_STEALTH_NOISE).unwrap_or(base.noise_floor),
+        }
     }
 }
 
@@ -778,6 +1107,40 @@ impl Default for VengarSkill {
     }
 }
 
+impl VengarSkill {
+    /// The Feral Colonist's block h_fec2c7d8 as shipped (game-options-en.xml line 187; handler
+    /// FUN_0019ef70, settings +0x450..+0x478): Brutus's with a regeneration of 5, a damage-taken
+    /// factor of 1.2 and a charge damage of 100, and no kill effect.
+    pub fn spirit_of_vengar() -> Self {
+        VengarSkill { regen: 5.0, damage_taken: 1.2, damage: 100.0, ..VengarSkill::default() }
+    }
+
+    /// The Feral Outcast's block h_08c5e089 as shipped (game-options-en.xml line 186; handler
+    /// FUN_0019edc0, settings +0x424..+0x44c): no regeneration, half the damage taken, a charge
+    /// damage of 700, and a kill effect h_1e404572 that no objecttypes file defines.
+    pub fn spirit_of_garner() -> Self {
+        VengarSkill { regen: 0.0, damage_taken: 0.5, damage: 700.0, kill_effect: 0x1E40_4572, ..VengarSkill::default() }
+    }
+
+    /// Read a block's attributes over this (the three blocks share the handler layout); a missing
+    /// attribute keeps the value, an effect type given as "" is none.
+    fn read_block(&mut self, b: &Element) {
+        let num = |k: u32| b.attr(k).and_then(|v| v.as_f32().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())));
+        let effect = |k: u32| b.attr(k).map(|x| x.as_hash().filter(|&x| x != h("")).unwrap_or(0));
+        self.regen = num(H_VENGAR_REGEN).unwrap_or(self.regen);
+        self.damage_taken = num(H_VENGAR_DAMAGE_TAKEN).unwrap_or(self.damage_taken);
+        self.charge_cost = num(H_VENGAR_CHARGE_COST).unwrap_or(self.charge_cost);
+        self.knock_up = num(H_VENGAR_KNOCK_UP).unwrap_or(self.knock_up);
+        self.knock_weight = num(H_VENGAR_KNOCK_WEIGHT).unwrap_or(self.knock_weight);
+        self.knock_force = num(H_VENGAR_KNOCK_FORCE).unwrap_or(self.knock_force);
+        self.reach = num(H_VENGAR_REACH).unwrap_or(self.reach);
+        self.cone = num(H_VENGAR_CONE).unwrap_or(self.cone);
+        self.damage = num(H_VENGAR_DAMAGE).unwrap_or(self.damage);
+        self.hit_effect = effect(H_VENGAR_HIT_EFFECT).unwrap_or(self.hit_effect);
+        self.kill_effect = effect(H_VENGAR_KILL_EFFECT).unwrap_or(self.kill_effect);
+    }
+}
+
 /// Flint's `<combat-skills>` block h_0725cdb1 (line 162 of the decoded game-options-en.xml): its
 /// attribute handler 0x19e450 stores each in the settings, and her skill's constructor
 /// FUN_0013c9e0 copies them into the skill (0x13ca13-0x13cab9). The defaults are the shipped
@@ -815,6 +1178,31 @@ impl Default for Tracking {
     }
 }
 
+impl Tracking {
+    /// McTavish's `<tracking>` block as shipped (game-options-en.xml line 188; handler FUN_0019f120,
+    /// settings +0x47c..+0x4a0, which his constructor FUN_0013f0e0 copies over Flint's fields after
+    /// running hers): the same attributes with a lock box of 0.6 across (h_108f0925) and 0.3 down
+    /// (h_081520f0), a double chance of 0.25 and a scoped factor of 0.8 (a penalty). The weapon
+    /// class, the double factor and the range are Flint's.
+    pub fn mctavish() -> Self {
+        Tracking { box_shares: [0.6, 0.3], double_chance: 0.25, scope_factor: 0.8, ..Tracking::default() }
+    }
+
+    /// Read a block's attributes over this (both blocks share the handler layout); a missing
+    /// attribute keeps the value.
+    fn read_block(&mut self, b: &Element) {
+        let num = |k: u32| b.attr(k).and_then(|v| v.as_f32().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())));
+        let int = |k: u32| b.attr(k).and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())));
+        self.weapon_type = int(H_TRACKING_WEAPON_TYPE).unwrap_or(self.weapon_type);
+        self.box_shares = [num(H_TRACKING_BOX_X).unwrap_or(self.box_shares[0]), num(H_TRACKING_BOX_Y).unwrap_or(self.box_shares[1])];
+        self.double_chance = num(H_DOUBLE_CHANCE).unwrap_or(self.double_chance);
+        self.double_factor = num(H_DOUBLE_FACTOR).unwrap_or(self.double_factor);
+        self.scope_factor = num(H_SCOPE_FACTOR).unwrap_or(self.scope_factor);
+        self.range_weapon_type = int(H_RANGE_WEAPON_TYPE).unwrap_or(self.range_weapon_type);
+        self.range_factor = num(H_RANGE_FACTOR).unwrap_or(self.range_factor);
+    }
+}
+
 /// game-options' `<combat-skills>` element and Tex's block in it, and the block's attribute read
 /// as `CombatSkills::berserk_empty_drain` (names not recovered but the first).
 const H_COMBAT_SKILLS: u32 = 0xF7BC_2603;
@@ -834,15 +1222,26 @@ const H_VENGAR_CONE: u32 = 0xF3D8_2857;
 const H_VENGAR_DAMAGE: u32 = 0x1493_5EB6;
 const H_VENGAR_HIT_EFFECT: u32 = 0x0571_F62E;
 const H_VENGAR_KILL_EFFECT: u32 = 0xE541_7809;
+/// The ferals' blocks in `<combat-skills>` (same attributes as Brutus's): `spirit-of-vengar`
+/// h_fec2c7d8 (the Feral Colonist's) and `spirit-of-garner` h_08c5e089 (the Feral Outcast's).
+const H_SPIRIT_OF_VENGAR_BLOCK: u32 = 0xFEC2_C7D8;
+const H_SPIRIT_OF_GARNER_BLOCK: u32 = 0x08C5_E089;
 /// Hawk's block in `<combat-skills>` and its attributes (`StealthSkill`; stealth-level-recovery-rate
 /// recovered by hashing, the rest not).
 const H_STEALTH_BLOCK: u32 = 0x0EC9_19F1;
 const H_STEALTH_SECOND_SLOT: u32 = 0x0089_4F2A;
 const H_STEALTH_RECOVERY: u32 = 0xF726_177E;
 const H_STEALTH_NOISE: u32 = 0x1D19_4665;
+/// The Cloak's block in `<combat-skills>` (`<cloak>`, h_e806e6f2 = the hash of `cloak`, its handler
+/// FUN_0019e900; `CloakSettings`): its two attributes are Hawk's, `H_STEALTH_RECOVERY` and
+/// `H_STEALTH_NOISE`.
+const H_CLOAK_BLOCK: u32 = h("cloak");
 /// Flint's block in `<combat-skills>` and its attributes (`Tracking`; tracking-weapon-type and
 /// weapon-range-modifier recovered by hashing, the rest not).
 const H_TRACKING_BLOCK: u32 = 0x0725_CDB1;
+/// McTavish's block in `<combat-skills>`: `<tracking>` (the hash of the name; same handler layout as
+/// Flint's, FUN_0019f120).
+const H_TRACKING_MCTAVISH_BLOCK: u32 = h("tracking");
 const H_TRACKING_WEAPON_TYPE: u32 = 0x108B_56F9;
 const H_TRACKING_BOX_X: u32 = 0x108F_0925;
 const H_TRACKING_BOX_Y: u32 = 0x0815_20F0;
@@ -851,6 +1250,36 @@ const H_DOUBLE_FACTOR: u32 = 0xFE10_3E1B;
 const H_SCOPE_FACTOR: u32 = 0x191D_AFB6;
 const H_RANGE_WEAPON_TYPE: u32 = 0xEC0B_2194;
 const H_RANGE_FACTOR: u32 = 0xF82A_974C;
+/// The Orbital Beam's block in `<combat-skills>` (`<orbital-beam>`, h_06010d92, its handler
+/// FUN_0019ebb0) and the `<effect-data>` record in it (h_1fea0b25), whose attributes are
+/// `EffectData`'s (named for what the code does with each: only `orientation-pitch` is recovered).
+const H_ORBITAL_BLOCK: u32 = 0x0601_0D92;
+/// The Air Strike's block in `<combat-skills>` (`<air-strike>`, h_1fd2f29f; `AirStrikeSkill`) and its
+/// attribute `trigger-frequency` (h_1657bd33, settings +0x2f0), both recovered by hashing.
+const H_AIR_STRIKE_BLOCK: u32 = 0x1FD2_F29F;
+const H_TRIGGER_FREQUENCY: u32 = 0x1657_BD33;
+const H_EFFECT_DATA: u32 = 0x1FEA_0B25;
+const H_EFFECT_COUNT: u32 = 0x1FBC_7E1E;
+const H_EFFECT_NAME: u32 = 0x17D8_2C44;
+const H_EFFECT_SCATTER: u32 = 0xF6BF_B82F;
+const H_EFFECT_REROLL: u32 = 0x0521_5E19;
+const H_EFFECT_REACH: u32 = 0xF71F_4E3F;
+const H_EFFECT_RISE: u32 = 0xE272_CD2C;
+/// The Wrath of Garner's block in `<combat-skills>` (h_085b2f26, which is the hash of
+/// `wrath-of-garner`; `WrathSkill`); its `attack-duration` (settings +0x4d0) is read by its name.
+const H_WRATH_BLOCK: u32 = 0x085B_2F26;
+/// The Molotov Mutant's block in `<combat-skills>` (`<molotov-mutant>`, h_1b917a1d: the hash of the
+/// name; `MolotovSkill`), and its two hash attributes: the item type its holder is filled with
+/// (h_14307754, settings +0x3b0) and the hardpoint the holder is at (h_0e13b0f0, +0x3b4, the same
+/// attribute the corpse-eater's and Kingman's blocks have for their holders).
+const H_MOLOTOV_BLOCK: u32 = h("molotov-mutant");
+const H_MOLOTOV_ITEM: u32 = 0x1430_7754;
+const H_SKILL_HARDPOINT: u32 = 0x0E13_B0F0;
+/// The corpse eater's block in `<combat-skills>` (`<corpse-eater>`, the hash of its name;
+/// `CorpseEaterSkill`) and its effect type's attribute (h_e698b665, settings +0x370). Its hardpoint is
+/// `H_SKILL_HARDPOINT`, the same attribute the Molotov Mutant's block has.
+const H_CORPSE_EATER_BLOCK: u32 = h("corpse-eater");
+const H_CORPSE_EFFECT: u32 = 0xE698_B665;
 
 /// game-options' HUD `<main>` block (line 122 of the decoded game-options-en.xml, in the HUD's
 /// h_06c98fbe beside `<reticule>`): its attribute handler (0x19d5ef, 0x19d61e) stores h_1d9f07c5
@@ -1645,20 +2074,39 @@ impl Game {
     }
 
     /// An archive's motion sets whose file stem ("ms_lf") passes `keep` (character_type.rs
-    /// `add_motion_sets`), and each new one's skill toggle overlays by its name without "ms_":
-    /// its `<overlay motion-type=44|43 prefix-type script>` (the first archive with the set wins).
+    /// `add_motion_sets`), and each new one's skill toggle overlays by the hash of its stem, as
+    /// `motion_sets` is keyed (`Game::skill_overlays`): its `<overlay motion-type=44|43 prefix-type
+    /// script>` (the first archive with the set wins).
     pub(crate) fn load_motion_sets(&mut self, ar: &Archive, keep: impl Fn(&str) -> bool) {
         for stem in self.add_motion_sets(ar, keep) {
-            let Some(ms) = self.motion_sets.get(&h(&stem)) else { continue };
-            let mut overlays: SkillOverlays = [None, None];
-            for o in &ms.overlays {
-                let slot = match o.motion_type { OMT_SPECIAL_ON => 0, OMT_SPECIAL_OFF => 1, _ => continue };
-                if !o.script.is_empty() {
-                    overlays[slot] = Some((o.script.clone(), o.prefix == 1));
-                }
-            }
-            self.skill_overlays.entry(stem.trim_start_matches("ms_").to_string()).or_insert(overlays);
+            self.note_skill_overlays(&stem);
         }
+    }
+
+    /// Keep the skill toggle overlays of the loaded motion set `stem` ("ms_tex") in `skill_overlays`
+    /// (the first one noted for a set stays): its `<overlay>`s of OMT_SPECIAL_ON (44) and
+    /// OMT_SPECIAL_OFF (43) that name a script, each with whether the stance's prefix goes before it
+    /// (`prefix-type` 1).
+    fn note_skill_overlays(&mut self, stem: &str) {
+        let Some(ms) = self.motion_sets.get(&h(stem)) else { return };
+        let mut overlays: SkillOverlays = [None, None];
+        for o in &ms.overlays {
+            let slot = match o.motion_type { OMT_SPECIAL_ON => 0, OMT_SPECIAL_OFF => 1, _ => continue };
+            if !o.script.is_empty() {
+                overlays[slot] = Some((o.script.clone(), o.prefix == 1));
+            }
+        }
+        self.skill_overlays.entry(h(stem)).or_insert(overlays);
+    }
+
+    /// The skill toggle overlays [on, off] a character of type `t` plays (`skill_overlays`): its
+    /// motion set's, where the game's command handler finds them, in the character's type
+    /// (0x122500-0x122587). Every type of a motion set has them whatever it is called or which
+    /// library it is in: the squad's Tex h_fc310d72, the deathmatch library's h_e00f4e1d and sdm_bf's
+    /// h_fa6ca831 all have `ms_tex`'s `Sc_w1_bz_start` / `Sc_w1_bz_stop`; Kingman's `ms_kingman` has
+    /// none. None for a set that isn't loaded.
+    pub fn type_skill_overlays(&self, t: &CharacterType) -> SkillOverlays {
+        self.skill_overlays.get(&t.motion_set).cloned().unwrap_or_default()
     }
 
     /// An archive's chatter files (characters/<who>_chatter.xmb) whose `who` passes `keep`:
@@ -1813,6 +2261,7 @@ impl Game {
                 // the squad deathmatch squads: <squad name image h_fed0689a library-name> (GameSquad)
                 self.option_squads = list.children_named(h("squad")).map(|s| GameSquad {
                     name: hash_of(s.attr(h("name"))),
+                    image: hash_of(s.attr(h("image"))),
                     library: s.attr(h("library-name")).and_then(|v| v.as_str()).unwrap_or_default().trim().to_string(),
                     members: name_list(s, H_SQUAD_MEMBER),
                 }).collect();
@@ -1826,20 +2275,15 @@ impl Game {
             // Brutus's: <h_f5dc6aac h_eaa78fdf="1" h_f4f602c6="0.85" ..> (VengarSkill); an effect
             // type given as "" is none
             if let Some(b) = skills.and_then(|c| c.child(H_VENGAR_BLOCK)) {
-                let num = |k: u32| b.attr(k).and_then(|v| v.as_f32().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())));
-                let effect = |k: u32| b.attr(k).map(|x| x.as_hash().filter(|&x| x != h("")).unwrap_or(0));
-                let v = &mut self.combat_skills.vengar;
-                v.regen = num(H_VENGAR_REGEN).unwrap_or(v.regen);
-                v.damage_taken = num(H_VENGAR_DAMAGE_TAKEN).unwrap_or(v.damage_taken);
-                v.charge_cost = num(H_VENGAR_CHARGE_COST).unwrap_or(v.charge_cost);
-                v.knock_up = num(H_VENGAR_KNOCK_UP).unwrap_or(v.knock_up);
-                v.knock_weight = num(H_VENGAR_KNOCK_WEIGHT).unwrap_or(v.knock_weight);
-                v.knock_force = num(H_VENGAR_KNOCK_FORCE).unwrap_or(v.knock_force);
-                v.reach = num(H_VENGAR_REACH).unwrap_or(v.reach);
-                v.cone = num(H_VENGAR_CONE).unwrap_or(v.cone);
-                v.damage = num(H_VENGAR_DAMAGE).unwrap_or(v.damage);
-                v.hit_effect = effect(H_VENGAR_HIT_EFFECT).unwrap_or(v.hit_effect);
-                v.kill_effect = effect(H_VENGAR_KILL_EFFECT).unwrap_or(v.kill_effect);
+                self.combat_skills.vengar.read_block(b);
+            }
+            // the ferals': <h_fec2c7d8 h_eaa78fdf="5" h_f4f602c6="1.2" ..> (the Spirit of Vengar, #202)
+            // and <h_08c5e089 h_eaa78fdf="0" h_f4f602c6="0.5" .. h_14935eb6="700"> (the Spirit of Garner, #209)
+            if let Some(b) = skills.and_then(|c| c.child(H_SPIRIT_OF_VENGAR_BLOCK)) {
+                self.combat_skills.spirit_of_vengar.read_block(b);
+            }
+            if let Some(b) = skills.and_then(|c| c.child(H_SPIRIT_OF_GARNER_BLOCK)) {
+                self.combat_skills.spirit_of_garner.read_block(b);
             }
             // Hawk's: <h_0ec919f1 h_00894f2a="1" h_f726177e="4" h_1d194665="0.25" ..> (StealthSkill)
             if let Some(b) = skills.and_then(|c| c.child(H_STEALTH_BLOCK)) {
@@ -1849,18 +2293,50 @@ impl Game {
                 s.level_recovery = num(H_STEALTH_RECOVERY).unwrap_or(s.level_recovery);
                 s.noise_floor = num(H_STEALTH_NOISE).unwrap_or(s.noise_floor);
             }
+            // Gunthar Ghent's: <cloak h_f726177e="2" h_1d194665="0.25"/> (CloakSettings)
+            if let Some(b) = skills.and_then(|c| c.child(H_CLOAK_BLOCK)) {
+                self.combat_skills.cloak = CloakSettings::read(b, self.combat_skills.cloak);
+            }
             // Flint's: <h_0725cdb1 h_108b56f9="1" .. h_f82a974c="1.25"/> (Tracking)
             if let Some(b) = skills.and_then(|c| c.child(H_TRACKING_BLOCK)) {
-                let num = |k: u32| b.attr(k).and_then(|v| v.as_f32().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())));
-                let int = |k: u32| b.attr(k).and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())));
-                let t = &mut self.combat_skills.tracking;
-                t.weapon_type = int(H_TRACKING_WEAPON_TYPE).unwrap_or(t.weapon_type);
-                t.box_shares = [num(H_TRACKING_BOX_X).unwrap_or(t.box_shares[0]), num(H_TRACKING_BOX_Y).unwrap_or(t.box_shares[1])];
-                t.double_chance = num(H_DOUBLE_CHANCE).unwrap_or(t.double_chance);
-                t.double_factor = num(H_DOUBLE_FACTOR).unwrap_or(t.double_factor);
-                t.scope_factor = num(H_SCOPE_FACTOR).unwrap_or(t.scope_factor);
-                t.range_weapon_type = int(H_RANGE_WEAPON_TYPE).unwrap_or(t.range_weapon_type);
-                t.range_factor = num(H_RANGE_FACTOR).unwrap_or(t.range_factor);
+                self.combat_skills.tracking.read_block(b);
+            }
+            // McTavish's: <tracking h_081520f0="0.3" h_108f0925="0.6" h_18bf34d4="0.25" .. h_191dafb6="0.8"/>
+            // (Tracking, #207)
+            if let Some(b) = skills.and_then(|c| c.child(H_TRACKING_MCTAVISH_BLOCK)) {
+                self.combat_skills.mctavish_tracking.read_block(b);
+            }
+            // the Orbital Beam's: <orbital-beam><effect-data h_1fbc7e1e="1" h_17d82c44="h_ff8e79d6"
+            // .. h_f71f4e3f="50" ..> (EffectData)
+            if let Some(d) = skills.and_then(|c| c.child(H_ORBITAL_BLOCK)).and_then(|b| b.child(H_EFFECT_DATA)) {
+                self.combat_skills.orbital_beam = EffectData::read(d, self.combat_skills.orbital_beam);
+            }
+            // the Air Strike's: <air-strike trigger-frequency="0.75"><effect-data h_17d82c44=h_007aa97d
+            // h_f6bfb82f="2" orientation-pitch="1" .. h_e272cd2c="1" ..> (AirStrikeSkill)
+            if let Some(b) = skills.and_then(|c| c.child(H_AIR_STRIKE_BLOCK)) {
+                self.combat_skills.air_strike = AirStrikeSkill::read(b, self.combat_skills.air_strike);
+            }
+            // the Wrath of Garner's: <h_085b2f26 attack-duration="3"><effect-data h_17d82c44="h_1e72e858"
+            // ..></h_085b2f26> (WrathSkill)
+            if let Some(b) = skills.and_then(|c| c.child(H_WRATH_BLOCK)) {
+                self.combat_skills.wrath = WrathSkill::read(b, self.combat_skills.wrath);
+            }
+            // the Molotov Mutant's: <molotov-mutant animation-duration="3" h_14307754="h_e8eb77f8"
+            // h_0e13b0f0="h_f8474385"><effect-data h_17d82c44="h_1a256542" ..></molotov-mutant>
+            // (MolotovSkill, #211)
+            if let Some(b) = skills.and_then(|c| c.child(H_MOLOTOV_BLOCK)) {
+                self.combat_skills.molotov_mutant = MolotovSkill::read(b, self.combat_skills.molotov_mutant);
+            }
+            // the corpse eater's: <corpse-eater h_e698b665="h_1eeb36f7" h_0e13b0f0="h_f8474385"/>
+            // (CorpseEaterSkill, #210)
+            if let Some(b) = skills.and_then(|c| c.child(H_CORPSE_EATER_BLOCK)) {
+                self.combat_skills.corpse_eater = CorpseEaterSkill::read(b, self.combat_skills.corpse_eater);
+            }
+            // the Supermutant's: <boss-supermutant animation-duration="3"><effect-data
+            // h_17d82c44="h_ece33110" .. h_f71f4e3f="1" ..></boss-supermutant>
+            // (BossSupermutantSkill, #212)
+            if let Some(b) = skills.and_then(|c| c.child(H_BOSS_SUPERMUTANT_BLOCK)) {
+                self.combat_skills.boss_supermutant = BossSupermutantSkill::read(b, self.combat_skills.boss_supermutant);
             }
             // the HUD's safe margins: <main h_1d9f07c5="36" h_e72ec57a="48"> (Game::hud_safe)
             if let Some(m) = root.walk().into_iter().find(|e| e.name == h("main") && e.attr(H_HUD_SAFE_X).is_some()) {
@@ -2323,7 +2799,7 @@ impl Game {
         for n in ar.find("sounds-", ".xmb") {
             let Some(root) = self.parse(ar, &n)? else { continue };
             let mem = Arc::new(ar.get(&n.replace(".xmb", ".mem")).unwrap_or(&[]).to_vec());
-            self.sounds.add(&root, mem);
+            self.sounds.add(audio::library_of(&n), &root, mem);
         }
         Ok(())
     }
@@ -2489,8 +2965,8 @@ impl Game {
         for name in ar.find("sounds-", ".xmb") {
             let Some(root) = self.parse(&ar, &name)? else { continue };
             let mem = Arc::new(ar.get(&name.replace(".xmb", ".mem")).unwrap_or(&[]).to_vec());
-            self.sounds.add(&root, mem);
-            let bank = name.rsplit('/').next().unwrap_or(&name).trim_start_matches("sounds-").trim_end_matches(".xmb");
+            let bank = audio::library_of(&name);
+            self.sounds.add(bank, &root, mem);
             let path = data_dir.join("ml-sounds").join(lang).join(format!("{bank}-{lang}.tgz"));
             let Ok(waves) = Archive::open(&path, |x| x.ends_with(".xwb")) else { continue };
             for x in waves.find("", ".xwb") {
@@ -2506,6 +2982,33 @@ impl Game {
     /// holds one stereo track, caspian_action20) as WAV bytes: (track name, WAV) per entry.
     pub fn load_music(data_dir: &Path, level: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
         Self::load_xwb(&data_dir.join("sounds").join(format!("{level}.xwb")))
+    }
+
+    /// A level's music bank as the mix takes it (play.rs `music_mix`, the test tools' music menu):
+    /// every wave decoded, with the Type of the sound entry that plays it. The entry is found by the
+    /// wave's place in the bank file (the file record with that offset, `SoundBank::track_kind` on
+    /// `sounds`, the level's own sound bank), not by the wave's name, which is not the entry's for
+    /// 24 of the game's 187 (#398).
+    pub fn load_music_mix(data_dir: &Path, level: &str, sounds: &SoundBank) -> Result<Vec<audio::MixTrack>, String> {
+        let path = data_dir.join("sounds").join(format!("{level}.xwb"));
+        let d = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(audio::xwb_entries(&d).into_iter().filter_map(|(name, fmt, range)| {
+            let kind = sounds.track_kind(level, range.start);
+            Some(audio::MixTrack { name, wav: audio::xwb_wav(&d, fmt, range)?, kind })
+        }).collect())
+    }
+
+    /// Give the sounds of `level`'s music bank their waves' names for the logs
+    /// (`SoundBank::add_music_names`), from the first `audio::XWB_HEAD` bytes of
+    /// data/sounds/<level>.xwb. How many were named: 0 for a level without a bank.
+    pub fn load_music_names(&mut self, data_dir: &Path, level: &str) -> usize {
+        use std::io::Read;
+        let Ok(file) = std::fs::File::open(data_dir.join("sounds").join(format!("{level}.xwb"))) else { return 0 };
+        let mut head = vec![];
+        if file.take(audio::XWB_HEAD).read_to_end(&mut head).is_err() {
+            return 0;
+        }
+        self.sounds.add_music_names(level, &head)
     }
 
     /// Every wave of a wave bank file (e.g. media/Wave.xwb, the menu's sounds), decoded to WAV
@@ -2661,7 +3164,7 @@ impl Game {
         for n in ar.find("sounds-", ".xmb") {
             let Some(d) = ar.get(&n) else { continue };
             let root = bxml::parse(d, schemas).map_err(|e| format!("{n}: {e}"))?;
-            bank.add(&root, Arc::new(ar.get(&n.replace(".xmb", ".mem")).unwrap_or(&[]).to_vec()));
+            bank.add(audio::library_of(&n), &root, Arc::new(ar.get(&n.replace(".xmb", ".mem")).unwrap_or(&[]).to_vec()));
         }
         Ok(bank)
     }
@@ -3317,7 +3820,8 @@ fn attach_rigid(geosets: &mut [Geoset], rigid: &[bool]) {
             let best = pts.iter().min_by(|a, b| a.0.distance_squared(p).total_cmp(&b.0.distance_squared(p))).unwrap();
             *votes.entry(best.1).or_default() += 1;
         }
-        let bone = votes.into_iter().max_by_key(|(_, c)| *c).map(|(b, _)| b).unwrap_or(0);
+        // (a tie goes to the lower bone: the map's order is another in every process, #240)
+        let bone = votes.into_iter().max_by_key(|&(b, c)| (c, std::cmp::Reverse(b))).map(|(b, _)| b).unwrap_or(0);
         g.joints.iter_mut().for_each(|j| *j = [bone, 0, 0, 0]);
         g.weights.iter_mut().for_each(|w| *w = [1.0, 0.0, 0.0, 0.0]);
     }
@@ -3449,6 +3953,82 @@ mod load_order_tests {
     }
 }
 
+/// The skill toggle overlays a character finds through its type's motion set, not through the
+/// squad name (`Game::type_skill_overlays`): the Berserker's draw from the rack and its stow for the
+/// deathmatch and sdm_bf Texes.
+#[cfg(test)]
+mod skill_overlay_tests {
+    use super::*;
+    use super::super::character_type::Overlay;
+
+    /// An `<overlay>` of the given type, script and prefix-type.
+    fn overlay(motion_type: i64, script: &str, prefix: i64) -> Overlay {
+        Overlay { motion_type, script: script.to_string(), prefix, ..Default::default() }
+    }
+
+    /// A game that has loaded the motion set `stem` with these overlays.
+    fn game_with(stem: &str, overlays: Vec<Overlay>) -> Game {
+        let mut game = Game::empty(SchemaSet::default());
+        game.motion_sets.insert(h(stem), MotionSet { file: stem.to_string(), overlays, ..Default::default() });
+        game.note_skill_overlays(stem);
+        game
+    }
+
+    /// A character type of the motion set `stem`.
+    fn type_of(key: u32, stem: &str) -> CharacterType {
+        CharacterType { key, motion_set: h(stem), ..Default::default() }
+    }
+
+    /// ms_tex.xml's overlays (lines 1232-1244): the reload and its kin are no skill toggles, 44 is
+    /// `Sc_w1_bz_start` and 43 `Sc_w1_bz_stop`, both prefix-type 0 (the script is the clip's whole
+    /// name). Every type with `ms_tex` finds them: the squad's Tex h_fc310d72, the deathmatch
+    /// library's h_e00f4e1d and sdm_bf's h_fa6ca831, which the lookup by the squad name missed (a type
+    /// of its own has none), so they switched the Berserker on and off in the press's frame.
+    #[test]
+    fn every_type_of_ms_tex_has_the_berserk_clips() {
+        let game = game_with("ms_tex", vec![overlay(38, "reload", 1), overlay(44, "Sc_w1_bz_start", 0), overlay(43, "Sc_w1_bz_stop", 0),
+                                              overlay(12, "Sc_wc_cannon2rifle", 0)]);
+        let want: SkillOverlays = [Some(("Sc_w1_bz_start".to_string(), false)), Some(("Sc_w1_bz_stop".to_string(), false))];
+        for key in [h("tex"), 0xE00F_4E1D, 0xFA6C_A831] {
+            assert_eq!(game.type_skill_overlays(&type_of(key, "ms_tex")), want, "type h_{key:08x}");
+        }
+    }
+
+    /// A motion set with none of the two types has none (Kingman's `ms_kingman`: reload, use_item,
+    /// place_hi and the pickups only), so a Berserker on his type of its own stays clipless, as the
+    /// demo has it (#407, #409); one with one has that one only (`ms_brutus`: `spirit` on; the
+    /// Feral Colonist's: `spirit` off); the prefix flag is kept (`ms_hawk`: `activate_stealth`, both ways);
+    /// and a type whose set isn't loaded has none.
+    #[test]
+    fn a_set_has_the_skill_overlays_it_names() {
+        let mut game = game_with("ms_kingman", vec![overlay(38, "reload", 1), overlay(35, "place_hi", 1), overlay(33, "Sc_w1_drop_pickup_w1", 0)]);
+        assert_eq!(game.type_skill_overlays(&type_of(h("edward kingman"), "ms_kingman")), [None, None]);
+        game.motion_sets.insert(h("ms_hawk"), MotionSet { overlays: vec![overlay(44, "activate_stealth", 1), overlay(43, "activate_stealth", 1)], ..Default::default() });
+        game.motion_sets.insert(h("ms_brutus"), MotionSet { overlays: vec![overlay(44, "spirit", 1)], ..Default::default() });
+        game.motion_sets.insert(h("ms_feral_colonist"), MotionSet { overlays: vec![overlay(43, "spirit", 1)], ..Default::default() });
+        for stem in ["ms_hawk", "ms_brutus", "ms_feral_colonist"] {
+            game.note_skill_overlays(stem);
+        }
+        let stealth = ("activate_stealth".to_string(), true);
+        assert_eq!(game.type_skill_overlays(&type_of(h("hawk"), "ms_hawk")), [Some(stealth.clone()), Some(stealth)]);
+        assert_eq!(game.type_skill_overlays(&type_of(h("brutus"), "ms_brutus")), [Some(("spirit".to_string(), true)), None]);
+        assert_eq!(game.type_skill_overlays(&type_of(1, "ms_feral_colonist")), [None, Some(("spirit".to_string(), true))]);
+        assert_eq!(game.type_skill_overlays(&type_of(2, "ms_not_loaded")), [None, None]);
+        // an overlay with no script names no clip
+        let game = game_with("ms_blank", vec![overlay(44, "", 0)]);
+        assert_eq!(game.type_skill_overlays(&type_of(3, "ms_blank")), [None, None]);
+    }
+
+    /// The first copy of a motion set's overlays stays (every copy of a file is the same).
+    #[test]
+    fn the_first_noted_set_stays() {
+        let mut game = game_with("ms_tex", vec![overlay(44, "Sc_w1_bz_start", 0)]);
+        game.motion_sets.get_mut(&h("ms_tex")).unwrap().overlays = vec![overlay(44, "other", 0)];
+        game.note_skill_overlays("ms_tex");
+        assert_eq!(game.type_skill_overlays(&type_of(1, "ms_tex"))[0], Some(("Sc_w1_bz_start".to_string(), false)));
+    }
+}
+
 /// An effect type's own records (#373): the Damage areas and the shakes it carries.
 #[cfg(test)]
 mod effect_type_tests {
@@ -3483,5 +4063,124 @@ mod effect_type_tests {
         assert_eq!(fx.shakes.len(), 1);
         let s = fx.shakes[0];
         assert_eq!((s.start, s.duration, s.range, s.falloff, s.from, s.to), (1.0, 2.0, 10.0, 2, 0.7, 0.0));
+    }
+
+    /// The Wrath of Garner's `<combat-skills>` block (#208): h_085b2f26 is the hash of
+    /// `wrath-of-garner`, and the defaults are the shipped file's: one effect h_1e72e858, no scatter,
+    /// no pitch, reach 50, rise 0, and an `attack-duration` of 3 s.
+    #[test]
+    fn the_wrath_block_is_the_shipped_one() {
+        assert_eq!(h("wrath-of-garner"), H_WRATH_BLOCK);
+        let w = WrathSkill::default();
+        assert_eq!(w.effect, EffectData { count: 1, effect: 0x1E72_E858, scatter: 0.0, pitch: 0.0, reroll: false, reach: 50.0, rise: 0.0 });
+        assert_eq!(w.duration, 3.0);
+        assert_eq!(CombatSkills::default().wrath, w);
+        // read from the block's element: its attack-duration and its effect-data, over the defaults
+        let block = Element { name: H_WRATH_BLOCK, attrs: vec![(h("attack-duration"), Value::Float(4.5))],
+                              children: vec![Element { name: H_EFFECT_DATA, attrs: vec![(H_EFFECT_NAME, Value::Hash(0x1234_5678)), (H_EFFECT_REACH, Value::Float(40.0))],
+                                                       ..Default::default() }],
+                              ..Default::default() };
+        let r = WrathSkill::read(&block, w);
+        assert_eq!((r.duration, r.effect.effect, r.effect.reach, r.effect.count), (4.5, 0x1234_5678, 40.0, 1));
+        // a block with neither keeps the defaults
+        assert_eq!(WrathSkill::read(&Element { name: H_WRATH_BLOCK, ..Default::default() }, w), w);
+    }
+
+    /// The Molotov Mutant's `<combat-skills>` block (#211): h_1b917a1d is the hash of `molotov-mutant`
+    /// and h_1a55c30b of `animation-duration` (the analyst's table of the settings, todo/npc-skills),
+    /// and the defaults are the shipped file's: one effect h_1a256542 at the character itself (reach
+    /// 1, no scatter, no pitch), 3 s of animation-duration, the bottle h_e8eb77f8 held at h_f8474385.
+    #[test]
+    fn the_molotov_block_is_the_shipped_one() {
+        assert_eq!((H_MOLOTOV_BLOCK, h("animation-duration")), (0x1B91_7A1D, 0x1A55_C30B));
+        let m = MolotovSkill::default();
+        assert_eq!(m.effect, EffectData { count: 1, effect: 0x1A25_6542, scatter: 0.0, pitch: 0.0, reroll: false, reach: 1.0, rise: 0.0 });
+        assert_eq!((m.duration, m.item, m.hardpoint), (3.0, 0xE8EB_77F8, 0xF847_4385));
+        assert_eq!(CombatSkills::default().molotov_mutant, m);
+        // read from the block's element: what it names replaces, the rest is the base's
+        let block = Element { name: H_MOLOTOV_BLOCK, attrs: vec![(h("animation-duration"), Value::Float(2.0)), (H_MOLOTOV_ITEM, Value::Hash(0x1234_5678))],
+                              children: vec![Element { name: H_EFFECT_DATA, attrs: vec![(H_EFFECT_NAME, Value::Hash(0x8765_4321))], ..Default::default() }],
+                              ..Default::default() };
+        let r = MolotovSkill::read(&block, m);
+        assert_eq!((r.duration, r.item, r.hardpoint, r.effect.effect, r.effect.reach), (2.0, 0x1234_5678, 0xF847_4385, 0x8765_4321, 1.0));
+        assert_eq!(MolotovSkill::read(&Element { name: H_MOLOTOV_BLOCK, ..Default::default() }, m), m);
+    }
+
+    /// The Cloak's `<combat-skills>` block (#205): h_e806e6f2 is the hash of `cloak` (the element
+    /// dispatch's compare at 0x19f50c), its attributes are Hawk's block's two names, and the defaults
+    /// are the shipped file's `<cloak h_f726177e="2" h_1d194665="0.25"/>`: a recovery of 2 a second
+    /// (Hawk's is 4) and a noise floor of 0.25.
+    #[test]
+    fn the_cloak_block_is_the_shipped_one() {
+        assert_eq!((h("cloak"), H_CLOAK_BLOCK), (0xE806_E6F2, 0xE806_E6F2));
+        let c = CloakSettings::default();
+        assert_eq!((c.level_recovery, c.noise_floor), (2.0, 0.25));
+        assert_eq!(CombatSkills::default().cloak, c);
+        assert_eq!(StealthSkill::default().level_recovery, 4.0);
+        // read from the block's element: an attribute it lacks keeps the base's
+        let block = Element { name: H_CLOAK_BLOCK, attrs: vec![(H_STEALTH_RECOVERY, Value::Float(3.0))], ..Default::default() };
+        let r = CloakSettings::read(&block, c);
+        assert_eq!((r.level_recovery, r.noise_floor), (3.0, 0.25));
+        assert_eq!(CloakSettings::read(&Element { name: H_CLOAK_BLOCK, ..Default::default() }, c), c);
+    }
+
+    /// McTavish's `<tracking>` block (#207) as game-options has it (line 188): a box of 0.6 across
+    /// (h_108f0925) and 0.3 down (h_081520f0), a double chance of 0.25 and a scoped factor of 0.8,
+    /// Flint's weapon class, double factor and range; the defaults are the shipped file's, a block
+    /// read over them changes only what it names, and Flint's own defaults are untouched. The block's
+    /// name is the hash of `tracking`.
+    #[test]
+    fn mctavishs_tracking_block_is_the_shipped_one() {
+        assert_eq!(h("tracking"), H_TRACKING_MCTAVISH_BLOCK);
+        let t = Tracking::mctavish();
+        assert_eq!((t.weapon_type, t.box_shares, t.double_chance, t.double_factor, t.scope_factor, t.range_weapon_type, t.range_factor),
+                   (1, [0.6, 0.3], 0.25, 2.0, 0.8, 1, 1.25));
+        let f = CombatSkills::default().tracking;
+        assert_eq!((f.box_shares, f.double_chance, f.scope_factor), ([0.4, 0.4], 0.15, 1.5));
+        let block = Element { name: H_TRACKING_MCTAVISH_BLOCK, attrs: vec![(H_DOUBLE_CHANCE, Value::Float(0.5))], ..Default::default() };
+        let mut r = t;
+        r.read_block(&block);
+        assert_eq!((r.double_chance, r.box_shares, r.scope_factor), (0.5, [0.6, 0.3], 0.8));
+    }
+
+    /// An `<effect-data>` record (#200) as game-options has the Air Strike's (line 164): its count,
+    /// its one effect, the scatter, the pitch, the re-roll, the reach and the rise, each by the
+    /// attribute FUN_0013de50 copies; one it lacks keeps the base's, and an empty name is none. The
+    /// block's and the record's names are the hashes of `orbital-beam` and `effect-data`.
+    #[test]
+    fn an_effect_data_record_is_read() {
+        let record = Element { name: H_EFFECT_DATA, attrs: vec![(H_EFFECT_COUNT, Value::Int(1)), (H_EFFECT_NAME, Value::Hash(0x007A_A97D)),
+                                                             (H_EFFECT_SCATTER, Value::Float(2.0)), (h("orientation-pitch"), Value::Float(1.0)),
+                                                             (H_EFFECT_REROLL, Value::Str("false".into())), (H_EFFECT_REACH, Value::Float(50.0)),
+                                                             (H_EFFECT_RISE, Value::Float(1.0))], ..Default::default() };
+        let d = EffectData::read(&record, EffectData::orbital_beam());
+        assert_eq!(d, EffectData { count: 1, effect: 0x007A_A97D, scatter: 2.0, pitch: 1.0, reroll: false, reach: 50.0, rise: 1.0 });
+        let sparse = Element { name: H_EFFECT_DATA, attrs: vec![(H_EFFECT_NAME, Value::Str("".into())), (H_EFFECT_REROLL, Value::Str("true".into()))],
+                               ..Default::default() };
+        let d = EffectData::read(&sparse, EffectData::orbital_beam());
+        assert_eq!((d.effect, d.reroll, d.reach, d.count), (0, true, 50.0, 1));
+        assert_eq!((h("orbital-beam"), h("effect-data")), (H_ORBITAL_BLOCK, H_EFFECT_DATA));
+    }
+
+    /// The `<air-strike>` block (#203) as game-options has it (line 163): `trigger-frequency` 0.75 and
+    /// the record of line 164, read over the defaults, which are the same (the shipped file's); a
+    /// block with only the frequency (or a record with only some of its attributes) keeps the rest.
+    /// The block's and the attribute's names are the hashes of `air-strike` and `trigger-frequency`.
+    #[test]
+    fn the_air_strike_block_is_read() {
+        let record = Element { name: H_EFFECT_DATA, attrs: vec![(H_EFFECT_COUNT, Value::Int(1)), (H_EFFECT_NAME, Value::Hash(0x007A_A97D)),
+                                                             (H_EFFECT_SCATTER, Value::Float(2.0)), (h("orientation-pitch"), Value::Float(1.0)),
+                                                             (H_EFFECT_REROLL, Value::Str("false".into())), (H_EFFECT_REACH, Value::Float(50.0)),
+                                                             (H_EFFECT_RISE, Value::Float(1.0))], ..Default::default() };
+        let block = Element { name: H_AIR_STRIKE_BLOCK, attrs: vec![(H_TRIGGER_FREQUENCY, Value::Float(0.75))], children: vec![record], ..Default::default() };
+        let read = AirStrikeSkill::read(&block, AirStrikeSkill::default());
+        assert_eq!(read, AirStrikeSkill { frequency: 0.75, effect: EffectData { count: 1, effect: 0x007A_A97D, scatter: 2.0, pitch: 1.0, reroll: false, reach: 50.0, rise: 1.0 } });
+        assert_eq!(read, AirStrikeSkill::default());
+        assert_eq!(CombatSkills::default().air_strike, read);
+        // (a string value, as the file's text gives, and a record the block lacks)
+        let slow = Element { name: H_AIR_STRIKE_BLOCK, attrs: vec![(H_TRIGGER_FREQUENCY, Value::Str(" 1.5 ".into()))], ..Default::default() };
+        let read = AirStrikeSkill::read(&slow, AirStrikeSkill::default());
+        assert_eq!((read.frequency, read.effect), (1.5, EffectData::air_strike()));
+        assert_eq!((h("air-strike"), h("trigger-frequency")), (H_AIR_STRIKE_BLOCK, H_TRIGGER_FREQUENCY));
     }
 }

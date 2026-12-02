@@ -6,8 +6,11 @@ tutorial (#28, plan step 3) has nine: its opening (the wall gate, the lava, Tex'
 first patrol, the grenade, mine and sniper lessons, the second patrol, the V-squad's farcast and
 its extension, and the ending. This page is how the demo plays them. Everything is read from
 default.xbe's script player and the triggers that drive it (the addresses are in the code's
-comments and in [code-map.md](code-map.md), "Cutscenes"). One value is fitted: the power the
-HUD's fade-out is blended with (`BLEND_POWER`, below).
+comments and in [code-map.md](code-map.md), "Cutscenes"). Three things are fitted or guessed: the power the
+HUD's fade-out is blended with (`BLEND_POWER`, below), the blend of the screen fade's colour
+(`GREY`, `GREY_COLOUR`: [mission.md](mission.md), and "The screen fade" below), and the speed and
+range of a character's head turning to a 113's target (`HEAD_DAMPING`, `HEAD_YAW_LIMIT`: "Clips,
+looks and the end of a script" below).
 
 ## The scripts (`bf/gscr.rs`)
 
@@ -67,9 +70,10 @@ HUD's fade-out is blended with (`BLEND_POWER`, below).
 * **The start** holds every character the script binds (FUN_00174e10 -> FUN_00174cd0: char+0x834
   bit 0, its AI and its player's controls off, FUN_00129530). Each update moves the player's
   clock on by the frame's whole milliseconds (the manager's FUN_00174270 carries the fraction
-  over). It runs the events now due, in order (the file's order for equal times), then the path
-  animations under way (the list at +0x98). At `duration` it stops (FUN_00174bd0) and releases
-  the characters it held (FUN_00174e70).
+  over). It runs the events now due, in order (the file's order for equal times), then the paths
+  and attachments under way (the engine's running events, by type: 0x24ddc0, FUN_0024ec10; #392's
+  "Attachments and objects on paths"). At `duration` it stops (FUN_00174bd0) and releases the
+  characters it held (FUN_00174e70).
 * **In the demo's frame** (play_triggers.rs `run`): the triggers' updates, what they asked of
   the world (spawns, warps, doors), then the cutscenes (`script::step`). An event whose signal
   asks something of the world (a 103 to a spawn- or warp-trigger) ends the pass. `run` does
@@ -87,13 +91,20 @@ USER_EVENT goes to the controller of the entity it names. Each controller runs i
 | 101 | a camera, argument 0 | the view cuts to it (FUN_00173270: the view's +0x8c camera, its cut flag +0xc8). Only in a mission (the world's +0xbec +0x18, 0x8cd30). With 1 it hands the event to the script's (back), with 2 or 3 it does nothing | 0x1732c0 (FUN_00172f10's controller) |
 | 101 | the script, arguments 1-3 | back to the game's camera (FUN_00072f00: +0x8c cleared, the follow camera cut to its place) | 0x1761b0 (table 0x1764b4 / 0x176498) |
 | 122 / 123 | the script | the world's cutscene bit on / off (world+0xc50 bit 4, "The cutscene bit") | 0x176227 / 0x176258 |
+| 120 | the script | a screen fade (#390, "The screen fade"): `dur=<ms>, type=<n>, color=<0\|1>, r=, g=, b=`; `dur` ms as seconds (0 is one second), `type` 0 from the colour and else to it, `color` 0 black and else the r g b ints. It replaces the app's one fade at once, with no blend, and is drawn over the HUD, the title card and the letterbox's bars | 0x1761e5 (calls FUN_00069780; the draw is FUN_000694f0) |
 | 119 | a character | the cutscene flags: with v0 or v9 set it joins the script's list (FUN_00174dc0), released at the end; then v0 without v1, or v9 without v10, hold it (FUN_00129470), else v0 with v1 hand it to the script's movement (FUN_001294a0); and apart from those, v9 with v10 release it (FUN_001294c0), last (0x17214b-0x17218e). All of the tutorial's 119s are `1,0,0,0,0,0,1,0,0,1,0,0`: hold | 0x17206d (fields FUN_001753f0 case 0x77) |
-| 105 | a character | hand it to the script's movement and send it to the world points listed after the `:` (FUN_001294a0, the goal FUN_00171710). The demo walks it there in straight lines (`held_step`): a point is done within 0.6 m, or given up once the walker hasn't come 0.1 m closer for 1 s (stuck: a guess, for the brain's route round what's in the way). The controlled character's walk ends as the script lets it go; another's goes on to its points | 0x171f7a |
+| 105 | a character | hand it to the script's movement and send it to the world points listed after the `:` (FUN_001294a0, the goal FUN_00171710), **in the move mode its second value gives** (FUN_000182c0 keeps it at brain+0x460, which the AI's move FUN_0004d970 takes as its mode 0: 2 a walk, 3 a run, 4 a dash; 41 of the game's 60 105s are a 3, #391: "Clips, looks and the end of a script"). The demo walks it there in straight lines (`held_step`) at that pace: a point is done within 0.6 m, or given up once the walker hasn't come 0.1 m closer for 1 s (stuck: a guess, for the brain's route round what's in the way). A walk ends when it arrives, or where the character stands when the script stops (the end pass) | 0x171f7a |
+| 104 | a character | a clip by name on its model, once or looped, eased in over the first real, at the second real's rate ("Clips, looks and the end of a script", `script_body::clip_step`, #391) | 0x1721ca |
+| 113 / 115 | a character | its look target (113) or aim target (115) is the event's second entity, until the script stops or another event replaces it: the head turns toward the look point, the held gun is aimed at the aim point (#391) | 0x171e2d / 0x171eeb |
+| 111 | a character | both guns' fire request held: it fires at its aim point until the script stops (#391; unfilmed) | 0x17230c |
 | 100 | a character | a command to its command handler (vtable +0x15c, 0x122040), the event's first value with 0 (#281, `command_100`). The scripts send three: CT_TOGGLE_WEAPON (9, eleven times) switches to its other gun, as Y does (play.rs `toggle_weapon`; silent for an AI member, as the switch sounds are the HUD weapon panel's, FUN_000cbec0, played only for a character a player slot controls, FUN_000bb220: the openings play their own `trigger_sound_weapon_select` / `_deselect`; the controlled character's is heard, #282); CT_RELOAD_WEAPON (17, five), with a gun in hand (none between a switch's put-away and its draw) and none in the second hand, takes a round out of a clip that isn't empty and reloads it (0x122069), so a full clip takes one round from the reserve; CT_TOGGLE_CROUCH (15, four) is logged, not run (below). That's how a fresh start's guns come: e34's opening switches Flint (13.06 s) and Tex (17.98 s, the LZR-50), e40's Hawk, Tex and Brutus (7.2-8.0 s) and reloads Flint's and Tex's (11mm 40 -> 39, Sonic 200 -> 199), as xemu read them after it (#196 notes) | 0x1722cc |
 
-* **START_PATH_ANIMATION** moves its first entity along its second (a path) over its `duration`
-  (the event class at vtable 0x392520: FUN_00275180 builds it, 0x275290 updates it each frame).
-  See "Cameras and paths".
+* **START_PATH_ANIMATION** moves its first entity (a camera, a level object, a trigger) along its
+  second (a path) over its `duration` (the event class at vtable 0x392520: FUN_00275180 builds it,
+  0x275290 updates it each frame). See "Cameras and paths", and for what isn't a camera (#392),
+  "Attachments and objects on paths".
+* **ATTACH_ENTITY** has its first entity ride its second (the event class at vtable 0x3926c8: its
+  begin 0x2768d0, its update 0x276a40 each frame): "Attachments and objects on paths" (#392).
 * **A character not in the world gets nothing.** Its entity isn't bound, so its events reach no
   controller. The V-squad's 105s at 0.259 s name the two marines its 103s spawn at 7.57 and
   7.87 s, and do nothing. Each spawn-trigger gives its copy's AI the 105's own point
@@ -101,9 +112,11 @@ USER_EVENT goes to the controller of the entity it names. Each controller runs i
   their pads) as its home, but nothing sends them there: take11's watch log has the two on their
   spawn points to 0.1 m until Tex moves off, then following him (#227, [brain.md](brain.md),
   "The Confed marines").
-* **Not run** (logged, #232): codes 104, 110 (another script by name), 111, 113, 114 (a
-  camera shake), 115 and 120 (a fade, FUN_00069780), and ATTACH_ENTITY. The tutorial uses none
-  of them. Code 100 runs since #281 (above), but for its CT_TOGGLE_CROUCH (15: 0x12247b asks
+* **Not run** (logged, #232): codes 110 (another script by name) and 114 (a pad rumble: #232's
+  takes found it is not a camera shake; it waits for the pad, #149). The tutorial uses neither.
+  ATTACH_ENTITY runs since #392 ("Attachments and objects on paths"). Codes 104, 111, 113 and 115 run
+  since #391 ("Clips, looks and the end of a script"). Code 120, the screen fade, runs since #390 ("The
+  screen fade"). Code 100 runs since #281 (above), but for its CT_TOGGLE_CROUCH (15: 0x12247b asks
   for the crouch motion, standing up after FUN_0012b440's clearance when crouched): the demo's
   squad AI sets the crouch every frame for a member the script doesn't hold, so the toggle can't
   hold. e34's Hawk isn't held at her first (16.39 s: her copy comes after the script's start, so
@@ -207,6 +220,397 @@ USER_EVENT goes to the controller of the entity it names. Each controller runs i
   * **The bars' height.** The bars are the black the cropped 3D viewport leaves
     (FUN_00073110): at full 69 lines of 480 at the top and 70 at the bottom (`bar_lines`: both
     truncations), 103 and 106 rows of take03's 720, where the demo drew 105 each before #380.
+
+## The screen fade (code 120: `play_script.rs` `ScriptFade`, `play_mission.rs` `script_fades`, #390)
+
+A script's 120 is the game's one screen fade, the call the level's start makes too (#266,
+[mission.md](mission.md) "A level's start"; the machinery is `Fade::start_colour`). Read from the
+code and checked against take01 (e34), take03 (m09_x, m09_b) and take04 (M09_B_Whiteout) of
+`todo/232-campaign-cutscenes/`, whose gdb tap logged every call.
+
+* **The call.** The script controller's case (0x1761e5) hands FUN_00069780 the event's `type`
+  (ECX: 0 fades from the colour, anything else to it), a pointer to its r g b ints, or to three
+  zeros when `color` is 0 (black), and `dur` ms x 0.001 as a float (0x176770). FUN_001753f0's case
+  0x78 reads `dur=%d, type=%d, color=%d, r=%d, g=%d, b=%d`. A time under 1.19e-7, so `dur=0`, is
+  one second (the rate 1.0).
+* **One slot, no blend.** The app has a single fade (app+0xf0 to +0x108: on, way, colour, rate,
+  start). The call overwrites it, so a new fade replaces the one under way at once and starts at
+  its own k = 0. take01: the level's 1.0 s and e34_startup's 2.0 s calls are both at clk 0 and
+  the fade then reads rate 0.5; take03: m09_b_startup's `dur=0` black one (clk 77200) replaces
+  its red one (clk 76214) at k = 0.986, and the first frame after the cut is pure black, none of
+  the red left; take04: the white-out's second half (clk 75395) replaces its first (74926) at 469
+  of its 500 ms. Nothing queues.
+* **The draw** (FUN_000694f0, each frame): k = (the app clock - its start) x its rate, at most 1.
+  A fade to the colour then **stays** at alpha 255, the colour whole, until another starts; a
+  fade from it turns itself off at 1. The quad's alpha is
+  int(k x 255), or of 1 - k from the colour, and none is drawn at 0. The quad is the whole frame in
+  the colour (the ints `& 0xff`), blended over the picture's own values, source alpha over its
+  inverse, so each channel is `(1 - a) v + a c` in the console's stored (gamma) values: linear in k
+  for black, white and red alike. It is cancelled when the session isn't in play (the map ends).
+* **Where it draws.** The session's draw (0x7c580, vtable +0x14) calls it right after the world's
+  render (the views FUN_00072e40, then the HUD's draw FUN_000b8c30 on world+0xbe4: the widgets,
+  the mission title card among them) and before the menu system's draw. So it is **over the HUD,
+  the title card and the letterbox's bars** (the black the cropped 3D viewport leaves) and under
+  the objectives menu, the tutorial panels, the end screen and the status line. take04's white-out
+  washes the health bar, the ammo and the title card with the world, take03's red fade the bars.
+* **When it starts.** The app's frame is the update (FUN_00068d20: the clock steps, then the
+  scripts' events run) and then the draw (FUN_00069390, which calls 0x7c580) on that clock, so a fade
+  an event starts is drawn in that very frame at k = 0 (a fade to the colour not at all, one from it
+  whole) and in the next at one frame's k.
+* **The twenty uses** (all on their script's own entity; `ScriptFade`'s doc has them): black
+  from at a script's start, 1.0 s (E01_Startup, e13_ending2, e13_farcast_out, e23_startup, m09_x_intro,
+  m09_b_startup at 0.008 s), 2.0 s (e13_intro, e34_startup, m07_a_start: its `color=1` with r g b 0 is
+  black), 1.505 s (e16_startup); m09_b_startup's 1.0 s to red 191 0 0 at 11.0 s and its `dur=0` (one
+  second) from black at 12.0 s; M09_B_Whiteout's 0.5 s to white and 0.5 s from it; m14_c_shield_away's
+  2.0 s to white and from it; m14_d_kill_HL's 1.0 s to white at 10.0 s; m03_kingman_intro's 0.25 s to
+  black at 10.75 s and from it at 11.0 s; m05_c_ship_destruction's 0.25 s to white at 14.688 s.
+* **In the demo.** `event` turns a 120 on the script's own entity (MARKER `script`, as the 122 / 123)
+  into a `ScriptFade` (colour, way, seconds) on `Cutscenes::fades`. The system `script_fades`
+  (play_mission.rs) starts each through `Fade::start_script`, which is `Fade::start_colour`, the
+  call the level's start makes, drawn in its first frame at k = 0 as above: in the order they came,
+  so the last of a frame's is the one under way, the single slot. The fade runs on the game's
+  clock (`frame_dt`: the capture's steps, standing still under a pause), outlives its script and is
+  the same UI node as every fade, at `FADE_Z` 15: over the HUD (3 and under), the title card (4)
+  and the bars (10), under the panels (20), the end screen (25) and the status line (200).
+  * **The level's start fade is replaced, begun or not.** A script's events at 0 run behind the
+    LOADING cover with the game's clock held, so e34's 2.0 s fade (E01's, e13's, e23's, m07_a's)
+    is the only one, run from the cover's going (`waiting` is off: the level's 1.0 s never
+    begins), its first frame in sight whole black (k = 0: the flag that skips the first step
+    waits for a frame the clock runs) and the next one frame's k; the game's first drawn frame
+    is black too. m09_b_startup's, at 0.008 s, comes a frame after the cover and restarts the level's
+    one under way, as take03's two FADE hits do (clk 65194, then 65294). m09_x_intro's `dur=1000` is
+    the level's own 1.0 s, one step later: the first frame in sight is black (k = 0; the level's own
+    fade is one step in at its first frame) and the ramp is the level's from the 15th captured
+    frame on, pixel for pixel.
+  * **The order within a frame is the world update's.** FUN_000d9a20 runs the script manager
+    (FUN_00174270: the events) and then the end step (FUN_000e0410: the mission's end, a 0.5 s fade
+    to black), so `script_fades` runs after the triggers' frame and before the mission flow's
+    `frame`. m14_d_kill_HL's level-over 103 and its white 120 are both at 10.0 s: the 103 makes the
+    mission over (the mode's +0x14), the white starts, and the end step in the same update starts
+    its black over it. The white never shows: the picture darkens over 0.5 s and the end screen
+    opens. This is the code's order, not a take's (none has m14_d). m05_c_ship_destruction's
+    white (14.688 s, 0.25 s) is cut at 0.94 of its way by its level-over 103 at 14.922 s, a zone
+    end whose trigger starts a 0.5 s fade to black of its own (0x207fe0): the same replace, seen as
+    the white dropping to black.
+  * **`BF_NO_FADE=1`** leaves out the scripts' 120s as well as the level's start fade, so a
+    capture shows the picture as it was before the fades (and is the reference the ramps below
+    are measured against).
+* **How well the blend matches.** The timing is the game's: each fade is linear in the clock, the
+  cuts are cuts, and the peak of a white-out is a whole white frame. The blend of a colour isn't
+  exact: the demo blends in linear light with one alpha, the game in stored values per channel, so
+  the demo fits (`GREY`, `GREY_COLOUR`, `quad_colour`, [mission.md](mission.md)). m09_b_startup's
+  red fade over the letterbox, measured on the demo's own frames against the game's blend `(1 - a) v + a c`
+  of the same frames without the fade (mean over the bars' rows and over the rest, of 255):
+  * the **bars** (29 % of the frame, black pixels: the game's R is 191 a, G and B 0): G and B are
+    exact; R is early, the bars' 27 / 43 / 56 / 69 / 81 / 93 / 104 / 115 / 126 / 137 / 148 / 159 /
+    170 / 181 at k 1/15 to 14/15 against 12.7 / 25.5 / 38 / 51 / 64 / 76 / 89 / 102 / 115 / 127 / 140 /
+    153 / 166 / 178, by up to +18 at k 0.13-0.27 and +3 at 0.93;
+  * the **rest of the frame** (the world, the HUD, the title card): R is late, by up to -22 on the mean
+    at k 0.27-0.33 (-9 at k 1/15, -7 at 0.67, -1 at 0.8), G and B off by up to 3.7 (G down to -3.6, B to
+    -3.1) on the mean and 25 on a single bright pixel (the card's ink);
+  * so the red comes into the bars faster than into the world, where the game's frame goes red as
+    one, and the whole-frame mean of R lags by up to 10. One alpha can't serve R (toward 191) and
+    G and B (toward 0) in linear light; `quad_colour` serves G and B (black's alpha, exact for a
+    picture value of `GREY`) and fits R at `GREY_COLOUR`, the value #266 fitted on whole frames of
+    the tutorial's and m01_a's openings. An exact blend needs the stored values (blending the
+    UI in them is the follow-up of #379: a pass over the whole frame, which must still leave the
+    panels, the end screen and the status line above it); until then the letterbox's bars alone
+    could take the exact `a c` (they are pure black in the game too), at the price of the
+    whole-frame mean lagging more, if the red ever needs tightening.
+  * The other fades on the same comparison, by the frame's mean luma L against the unfaded frame's
+    L0. **Black** (the level's and every script's black-from): e34's 2.0 s fade-in has L / L0 at
+    0.000 / 0.036 / 0.155 / 0.313 / 0.480 / 0.651 / 0.824 / 0.965 / 1.000 at k 0 / 0.033 / 0.167 /
+    0.333 / 0.5 / 0.667 / 0.833 / 0.967 / 1.0 (the first captured frame whole black; up to 0.023
+    under the line, and the same at 60 captured frames a second); the dark m09_b chamber's 1.0 s from black at 12.0 s up to 0.059 under it (0.154 at k
+    0.2, 0.343 at 0.4, 0.548 at 0.6, 0.773 at 0.8), the fit's known weakness on a dark picture
+    (mission.md). **White** (M09_B_Whiteout at 7 s of m09_b, the HUD up): (L - L0) / (255 - L0) is
+    0.158 / 0.281 / 0.410 / 0.536 / 0.670 / 0.806 up against the line's 0.133 / 0.267 / 0.4 / 0.533 /
+    0.667 / 0.8 (up to +0.025), then **255 everywhere** (the peak, the second fade's first frame, one
+    frame at 60 a second too), then 0.867 / 0.735 / 0.605 / 0.472 / 0.348 / 0.219 / 0.088 down against
+    0.867 / 0.733 / 0.6 / 0.467 / 0.333 / 0.2 / 0.067 (up to +0.02). That is the frame's mean; the letterbox bars alone (pure black, 29% of
+    the frame) run ahead of the game's 255 k by up to +20 levels (about +0.08) early in each ramp, where
+    take04's bars follow 255 k to within 3 (#390's tester; the same linear-light fit as the red's bars,
+    fixed by the stored-value blend of #379). take04's rise and fall (the
+    mean luma of its unique frames, 0.15 at 19.80 s to 0.99 at 20.23 s, 0.79 at 20.40 s to 0.0 at
+    20.77 s) run at 1.9 and 2.1 k per video second: 0.5 s each, the guest's clock at 0.92-0.96 of
+    the video's, the recorder's frames uneven.
+
+Hooks: `BF_SCRIPT_LOG=1` prints each 120 as it runs (`120: a fade from [0, 0, 0] over 2 s`),
+`BF_MISSION_LOG=1` each start (`script fade at 0.00 s: from [0, 0, 0] over 2 s, replacing the level's
+start fade (not begun)`), `BF_NO_FADE=1` leaves them out, and `BF_TEST_FADE` (mission.md) starts
+the same fades without a script.
+
+## Clips, looks and the end of a script (`play_script_body.rs`, #391)
+
+Part B of #232: the four codes that act on a character's body, and what the engine does to every
+running event as a script stops. Read from the COMPOUND controller's handler 0x171cd0 and its
+end callback 0x1724f0 (the analyst's answers, `todo/232-campaign-cutscenes/answers.md` §2-§4, then
+re-read here), checked against take01 (e34) and take02 (m01_a). Each code's handler hands the
+character a state (`Player::body`, `script_body::Body`); the character's own step plays it.
+
+* **104, a clip** (`104, 5, k, <clip>, rate1, rate2, int5, ms, int7, blend, f9, flag`; parser
+  FUN_001753f0 case 0x68, `%d, <%[^>]>, %f, %f, %d, %d, %d, %f, %f, %d`). The handler (0x1721ca)
+  fills FUN_000ce0e0's request block from the record and attaches the model's clip of that name
+  (FUN_001171d0 -> FUN_0023d240 -> FUN_00234190) as the blink does (faces.md "The blink": the same
+  block, whose fields that settled). What each field is, by where the block goes:
+  * `rate1` (the first real, block +0x10; 1.0 in all 20 uses) is the **ease**: the nodes move from the
+    pose they had to the clip's over this many seconds (the node controller 0x2536f0 makes a
+    transition source with it, 0x280330 weights it by w x w x (3 - 2 w): a smoothstep). The earlier
+    notes' "rate1" and "which is the rate" are settled: it is not a rate;
+  * `rate2` (block +8, the player's +0x28; 1.0 but 0.5 on m01_a's feral and 0.38 and 0.17 in
+    m01_b_vengar's two) is the clip's **play rate**: the player's step FUN_00233f80 advances the
+    clip's time by dt x +0x28 (0x233f96-0x233fab; FUN_000ce0e0 defaults it to 1.0 and the blink
+    sets it to 1.0 beside its 0.1 s ease). The feral's half speed is unfilmed;
+  * `int5` (before `ms`) picks the **mode** (FUN_00172400: 0 and 3 the hash 0xf9d40e62, 1 and 4
+    0xef2532de, 2 and 5 0x0ea20ad9, 3-5 set a flag bit; the player's +0x34), which the player's end
+    handling FUN_00233d40 acts on when the time passes the clip's length: 0xf9d40e62 **plays once**
+    (the time stays at the length, the model is told, the player ends), 0xef2532de **loops** (the clip
+    is attached again at the overshoot, mod its length), 0x0ea20ad9 **ping-pongs** (the same, with the
+    rate's sign flipped each cycle); the flag bit plays the clip backwards, its time measured from the
+    length (FUN_00233f80). The data has 0 and 1 (m02b-raise-bridge's `Sc_w1_alert` for 20 s and
+    e13_intro's idles run their `ms` past the clip's length with 1); the hashes' names aren't in the
+    names list, and 2-5 aren't played (they would be once);
+  * `f9` (block +0x18, the player's +0x2c) is the clip's weight over the transition, 1.0 in the data
+    (not applied); `blend` (block +0x14), `int7` (a byte that calls FUN_000120d0) and `k` (the
+    script player's pause, 0 in the data) aren't read by the attach; `flag` makes the request kind
+    0xf4e18a7c (not read: e13_intro's, m05_b_intro's and m01_brutus_idle's);
+  * `ms` is the record's duration and **never an end**: the parser gives every USER_EVENT
+    USE_SCRIPT_DURATION, the end callback does nothing for 104. The clip runs its own length
+    (e34's Brutus `Sc_w1_idle_cautious` 11.633 s = the 11633, m01_a's Tex 10.033 s, the feral's
+    `Sc_w1_idle_general` 9.967 s: in these the ms is the clip's length at rate 1; e13_intro's
+    looping idles have it longer or shorter).
+  The demo plays the clip as a layer of the character's own crossfade stack (play.rs `step_player`,
+  `Scripted` with an `ease`): in place (its root moves nothing), faded in over `rate1` s with the
+  smoothstep, at `rate2`, from its start; it ends at its length (a loop doesn't) to the gait's clip
+  again, and **is dropped when the character's motion changes** (the stick or an action: a 105 that
+  starts, a jump, a crouch), the motion system's next request replacing what the nodes play, a
+  reading, not read: e34's Brutus loses his at his own 105 (17.99 s) and m01_a's Tex his at his
+  (13.52 s). A clip the model doesn't have is skipped (logged); one for a character not in the world
+  does nothing (m01_a's 104 at 2.629 s on Tex, before his spawn at 6.543 s, got no hit in take02).
+* **113 and 115, a look and an aim** (`113, 2, ms, <part>, <bone>`: the two names `<null>` in all
+  eight uses; case 0x71 / 0x73). The handler (0x171e2d / 0x171eeb) takes the second entity's object
+  (FUN_000de9f0) and calls FUN_001200d0 / FUN_001201b0: the character's **look target** (char+0x64c)
+  / **aim target** (+0x684) is that object, with a point offset kept (+0x654..: for a character, its
+  head's place less its position as it is then, so the point follows its position but not its head's
+  motion; for any other object, such as m01_a's `fo_barrel_3`, none). An entity not in the world is no
+  object and the call only clears the old target. **The target stays until the script stops (the end
+  callback) or another event replaces it: the `ms` is not honoured** (take02's 3 / 8 / 1 s are the
+  authoring's lengths). Each update FUN_0011fd90 makes the look point: the target's position plus the
+  offset, and if its direction from the head makes a dot product with the facing under -0.55 (more
+  than ~123 degrees behind the face) the point is put **3 m straight ahead** instead; the point goes
+  where the reticle puts a player's (char+0x674), and the head's aim controller (the motion set's
+  `<aim h_07e97698="3">`: bones Bip01 Neck (Brutus's Neck1) to Bip01 Head, set-orientation, damping
+  0.5; slots 0 and 2 are the arms') turns the head to it. The aim target feeds the guns' aim point the same way
+  (FUN_0011f840, 0x11d093).
+  * **In the demo** (`resolve`, `apply_look`): a character target is its position plus the stored
+    offset each frame, a level object its place; the bones of the head's `<aim>` record (`Aim`, read
+    from the type's motion set: Neck to Head for Tex, Flint and Hawk, Neck1 to Head for Brutus) turn
+    (from the pose's own head direction to the point, `locomotion::turn`) at the record's damping, read as the
+    share of the remaining turn taken each game frame (1/30 s: a **guess**; the take has Tex's head in
+    its pose within 0.5 s, the demo's 75 % of the turn in 0.07 s and all of it in 0.5 s), inside a
+    neck's range (75 degrees across, 45 up, 50 down: a **guess**, the skeleton's limits aren't read),
+    and eases back to the animation's head when the target is released. The body's facing is not
+    touched. 115 aims the held character's gun at the point (`ai_target`) and raises it.
+  * **m01_a's three 113s.** Tex stands at direction_point4 (82.4, 130.1, -93.0, its facing +z) when the
+    first (3 s, 19.134 s) names `fo_barrel_3` (91.7, 129.8, -105.8), 15.9 m off and 126 to 142 degrees
+    behind his face (the demo faces his last step, 16 degrees off the point's +z): the point is put
+    3 m ahead, so the gaze is **level and fixed** until 27.408 s (the 113 at the colonist), not
+    turned 12 degrees down to the barrel as the first reading had it. From the camera that rides him
+    (0.9 m in front, 0.8 m over his origin, looking back level) a level gaze reads as up, as take02's
+    v 29.6-31.6 face does. The second and third (the colonist, 8 s and 1 s) turn it to the
+    colonist's head (0.5 m up).
+* **111, fire** (`111, 4, 1, 15000`: the first value is read, the second is the ms). With the first
+  set (0x17230c; 0x172494, a method of the controller's second interface, does the same for code
+  111, no caller found) both guns' fire request (weapon+0x224 bit 2, which CT_FIRE_WEAPON's 0x122630 and
+  the AI's FUN_000409e0 set) is set, and the weapon update (FUN_0022efe0) runs the fire loop
+  (FUN_0022f2a0, which also wants the trigger bit, +0x224 bit 1, that FUN_0011e000 sets while the
+  character may aim) on it. **The request lives one weapon update** (FUN_0022f770 clears it after the
+  loop; the update clears it at once while the cutscene bit is set, 0x22f003), so a fire held for the
+  event's length takes it set again every tick, which 0x172494 does for a running 111 if it is called
+  each tick (inferred: its caller isn't found; a 111 that set it once would fire one round or burst).
+  Nothing ends it but the event's: the character fires at its aim point until the script stops,
+  and then the demo's AI takes the gun. m05_a_outcast_fire_at_barrel (the only user, with the
+  five 115s) is unfilmed. It has no 122, so the cutscene bit is down and the guns fire; a 111 in a
+  script that also set the bit would fire nothing (the weapon update's first branch, 0x22efe6), and
+  the demo's `held_step` drops the request under the bit the same way.
+* **The end of a script** (`end_pass`, FUN_00174bd0 -> the engine's stop -> each event's end
+  callback, 0x1724f0, **in the event list's order**: time order, the file's among equal times, which
+  is the file's own, `Script::parse` sorting the events by time and all 179 files being written in
+  time order; and before the held characters are released). The tap
+  called it "the MARKER executor" and saw "the 100 / 104 / 105 events run again": it is not that; it
+  is the end of every running USER_EVENT, which is every one of them (no `duration` key: the parser
+  sets USE_SCRIPT_DURATION), so a burst at the stop. What it does by code (the byte table 0x1725b4):
+  **105** ends the scripted walk (FUN_00018330: the brain back to its earlier state, and, if that was
+  the default, a request for the idle motion, MT_IDLE 0x13): a character whose walk hasn't arrived
+  **is cut where it stands**, not snapped to its last point; **113** and **115** release their targets
+  (FUN_0008f6a0); the others (100, 104, 111, 119, 121) do nothing. Nothing is run again. The same
+  callback runs when a walk **arrives** (take01's hits at clk 21796, 22463 and 23092, each with the
+  walker's position frozen from then on): `held_step` ends a walk there. So the end of e34 places
+  nobody: Tex had arrived 36 ms before the stop, which is why he stands at his point from take01's
+  v 31.95; his absence from the picture for 0.45 s after the cut back (v 31.5-31.9) isn't the
+  script's. The demo's only change is the unfinished walk: before, a squad member's walk went on
+  after the release (Flint, warped 19 m off before his walk, kept walking at 1.75 m/s to his point,
+  the follow taking him only there); now he is cut where the stop finds him and the AI takes over at
+  once (the gait log: walking at 23.00 s, then back-stepping and running at 6.3 m/s to Tex).
+* **105's move mode** (found here, not in the ticket). The second value of a 105 is the brain's
+  move mode (FUN_000182c0 -> brain+0x460 -> FUN_0004d970's mode 0): 2 walks, 3 runs, 4 dashes. 41 of the
+  60 105s are 3s (the e-missions' openings, m09's, m01_a's feral), 14 are 2s (e34's four, m01_a's Tex), 3
+  are 4s (m03_a_end). The demo's walkers walked at one pace; now they go at it. m09_x_intro is the
+  check: the four 105s run 27.7 / 30.8 / 28.4 / 31.9 m, and now **arrive** at 6.00 / 8.07 / 9.00 / 9.73 s,
+  within half a second of the 119s that hold them at 6.5 / 8.0 / 9.5 / 10.0 s (a walk covered two
+  fifths of it by then, which the spec read as "the holds stop each walk where the character
+  stands"); take03's frames
+  have the four in the room by v 25-27 (script 9-11 s), as the run's, and not the walk's, which
+  has them still at the far doorway ("How it was checked").
+
+Hooks: `BF_SCRIPT_LOG=1` prints each clip (starts, rate, ease; missing from the set; ends;
+dropped), look and aim (what, where, released), 111, each 105 (its pace, from where, how far the
+last point is; "done at ..." on arrival) and the end pass (each walk done or cut, with how far
+short). `BF_BODY_LOG=1` prints, each half second while a character looks, the head's place, its
+turn and goal, and the animation's own head direction (the head's forward axis and aim record the
+first time), and, as a clip starts, the head's height in it at 0, 1, 2, 3, 5 and 8 s against the
+standing idle's.
+`BF_NO_SCRIPT_BODY=1` leaves 104, 111, 113 and 115 logged only, as before #391 (the A / B of a
+capture). `BF_SCRIPT_CAM=<s>,<x>,<y>,<z>,<yaw>,<pitch>[,<across>][;...]` makes the view a camera of
+the test's own (yaw and pitch in degrees, 0 looks down -z, left and up positive; 90 across without
+a seventh value) from sim second s over the game's and the script's, to look at what the scripts'
+cameras don't. m01_a's FOV_camera_0 rides Tex by an ATTACH_ENTITY, which the demo runs since #392;
+before it `BF_SCRIPT_CAM=19.0,82.45,131.52,-92.64,16.2,0,90` stood in for it (0.9 m ahead of him,
+level, after his walk). A fire for the outcasts of m05_a:
+`BF_MAP=m05_a BF_SCRIPT=m05_a_outcast_fire_at_barrel,2 BF_TRIGGER_FIRE="h_f632b4a7,10,0.3;h_ff358431,10,0.3"`
+spawns two of the five (signal 10) before the script.
+
+## Attachments and objects on paths (`play_script.rs`, #392)
+
+Part C of #232: ATTACH_ENTITY (47 in the game's scripts), and START_PATH_ANIMATION on what isn't a
+camera (vehicles, e40's dropship, one damage plate: 41 of the 154). Read from the attach event's class (vtable
+0x3926c8: its begin 0x2768d0 and update 0x276a40, re-read here from the disassembly) and the path
+event's (0x275290), the analyst's answers (`todo/232-campaign-cutscenes/answers.md` §1, §8), and
+checked against take02 (m01_a), take03 (m09_b) and take05 / take06 (e40) of the same folder.
+
+* **The record** (`gscr::Attach`; FUN_0026cb40 case 8 -> FUN_002767e0): the event's first entity is
+  the child, its second the parent; `duration` (s: FUN_0026cb40 multiplies it by the double 1000.0
+  at 0x3a53e0 into ms, 0x26cd8a-0x26cd9a), `offset`, `up` / `front` (LOOK_AT's axes; they, `flags`
+  and `event_flags` through the optional-int reader FUN_0026b730), `target_type` (read inline in
+  case 8 at 0x26d2c6-0x26d2ec, the key 0x405b44: `ROOT` is a global the game registers with 0, the
+  string at 0x405cdc,
+  0x26c1d2-0x26c221; a part of the parent's model with another value and a `target_part`, which no
+  script has) and `flags`:
+  POSITION 2, ORIENTATION 4, LOOK_AT 8, ENTITY_RELATIVE 32 (no script), PARENT_CHILD 64; with no
+  `duration` key USE_SCRIPT_DURATION, as every record's. 40 of the 47 run 10000 s, "to the script's
+  stop" (m01_a's FOV_camera_0 among them: the spec's and the answers' "10 s" read 10000 as ms; the
+  unit is seconds, as the paths' 55.0 and m09_b's 6.5).
+* **The begin** (0x2768d0): its end is its start plus `duration` (none with USE_SCRIPT_DURATION);
+  with **PARENT_CHILD** the child's transform in its parent's frame from where both stand now,
+  `Trel = inv(T_parent) x T_child` (FUN_00061eb0, FUN_002338c0), and **the `offset` is not read**:
+  the script's offsets are the editor's note of the same thing, a little off. Its first update runs
+  in the frame it begins, as a path's does. **An entity not bound in the world** doesn't stop it: the
+  engine's entity map holds the engine's own entity object for every entity the script declares (made
+  at the parse, FUN_0026db20 -> the engine's vtable +0x8c 0x24e3c0; a COMPOUND's FUN_00271610, vtable
+  0x392400), which forwards its getters and setters to the world object's IGeoTransformControl once
+  the binding has put that at entity+8 (0x24dba0 -> 0x2719d0; 0x270eb0 / 0x270ef0 through
+  FUN_00271330 / FUN_002713d0, the tests at 0x271355 / 0x2713d6) and otherwise keeps a transform of its
+  own, the record's `spatialprops`. So the game begins an attachment whose child isn't bound and runs
+  it on that kept transform, and a child bound later (a spawn's copy, FUN_00174fe0) moves from its
+  next update; FUN_0024e860's test (0x24e8c2-0x24e8e4) is for an index with no entity at all (a
+  DELETED one). The demo begins it too and skips its updates while either entity isn't bound, and
+  keeps no transform for an unbound one (its PARENT_CHILD keeps nothing then: no attachment of the
+  data shows it, its unbound children being lights and effect objects the demo doesn't move, and
+  E16_Gunther_Run's `trigger_destroyer337`, h_faed6692, a destroyer-trigger with no `<transform>`,
+  levels-e16.xml 9862, so never bound).
+* **The update** (0x276a40, every frame): both entities found again (FUN_0024ff60, the engine's
+  entity objects; the demo: nothing this frame while either isn't bound), then
+  * PARENT_CHILD: the child at `T_parent x Trel`, its position with POSITION, its turn with
+    ORIENTATION. So it keeps its world offset from the begin, turned by the parent's turn *since*
+    then: e40's spawn-triggers, attached at 0.1 s with the ship at its placement's yaw (91.0), are
+    carried by the path's first key (97.6) to the ship's place + (11.46, -25.00, -1.21) and later
+    (the keys' -5 degrees) + (11.52, -25.00, -0.21);
+  * otherwise: with POSITION the child at its parent's place + `offset` in **world axes** (turned by
+    the parent's 3x3 only with ENTITY_RELATIVE); then with ORIENTATION the parent's turn, else with
+    **LOOK_AT** its `front` axis along `parent.pos - (child.pos + offset)`, the child's own position
+    as its getter gives it after the POSITION above (EDI reloaded with the child's node at 0x276c74 /
+    0x276cbb, its getter at 0x276d38, the difference 0x276d3b-0x276d93; FUN_0028b000, `look_frame`, a
+    camera looking along it with Y up; nothing when that is exactly 0, the `!= 0.0` at 0x3a4f88).
+    With POSITION that is -2 x `offset`, the parent's origin seen from the offset (m09_b's camera);
+    without it the child turns toward its parent from where it stands: e16_failure's Final_cam
+    (offset 0, LOOK_AT alone, 8 s) rides its own path9 and turns after fv_chopper_nondestory_0 as
+    E16_Chopper_out flies it off along path6;
+  * at its end it's dropped and **nothing is put back**: the child stays where it was last put. The
+    script's stop drops every attachment and path the same way.
+* **What an entity is** (`bind`, as FUN_00175090 binds them): a CAMERA the level's camera-object;
+  a COMPOUND a character in the world, else the level's object of that name (not a character's
+  placement, nor a spawn template, out of the world); a MARKER `trig` the level's trigger, if it has
+  a transform. A LIGHT isn't bound (the demo's lamps don't move), nor an effect object, which the
+  game binds too (FUN_000deac0's case 0x11 -> FUN_00172840: M09_B_Ship_Takeoff's and m09_c's
+  `Shrike_Spaceship_engines_*`, `farcast_in_*`, m09_b's bug swarms): logged, the attachment begun
+  and idle. **A character's place is its scene node**, the root node at its hips (the feet + the
+  root-height of the clip last started, `missile::root_point`), turned by its facing. The engine's
+  entity of a COMPOUND bound to a character forwards to its controller's sub-object at +0x70 (vtable
+  0x39a67c, made by FUN_000deac0's case 3 -> FUN_00171740), whose getters 0x171b20 (position) and
+  0x171b70 (3x3) go through FUN_000120f0 to the character: its vtable +0xec (0x112a10) gives the
+  interface at char+0x1b4, whose slot 0 (0x112a50) gives the character back, and the character's own
+  slot +0x40 (vtable 0x39ddd8) is 0x10fda0, `[char+0x6c] + 0x14`, the node at the hips (the setters
+  0x171ac0 / 0x171af0, through its +0x38 / +0x3c). take03's shot from camera_startup_02, which looks at its
+  marine's origin, is centred on his hips (on his feet, the demo's first try had only his legs in the
+  top of the frame), and the scripts' own copies of characters stand there (m01_a's tex_1 at y 130.79,
+  1.10 m over the floor under its spawn-trigger, where the demo stands him).
+* **The order.** Each frame the paths under way are updated first, then the attachments, as the
+  game's engine runs them: its advance (0x24ddc0, vtable 0x393ae0 +0x68) begins the due events
+  (FUN_0024e860), which keep its running events (engine+0x88..+0x8c) std::sorted by their type
+  (FUN_00250840, the comparator at 0x250ecf-0x250ed7: USER_EVENT 1, START_PATH_ANIMATION 6,
+  ATTACH_ENTITY 8), and FUN_0024ec10 updates them in that order. So an attachment reads its parent
+  after its path has moved it that tick: take05 / take06's spawn-triggers ride at the ship's own
+  place less (11.4-11.5, -25.0, -1.2) all along, where a tick behind it (7 m/s) they'd be at 11.7 in
+  x. (Within a type the sort isn't stable; the demo keeps the order they began, and no event of the
+  data depends on another of its type.) The attachments on a character are updated once more after
+  the characters' own step (`ride_characters`), as the game's world update ticks its objects
+  (FUN_000d9840 at 0xd9d0b) before the script manager (FUN_00174270 at 0xd9d18; the triggers'
+  loop FUN_000d99d0 comes after, 0xd9d20): the demo's triggers' frame, where the scripts run, comes
+  before the characters' step, and a camera on a running character would be a frame behind him
+  (m09_b's marine at 5.5 m/s: 0.37 m at the capture's 15 a second, 12% smaller in the shot). The
+  update is the same function of where the two stand, so the second only brings the child up to
+  date.
+* **Objects on paths.** A path's target can be a camera, a level object or a trigger (`follow`, the
+  path's own rules of "Cameras and paths"); a character is never one in the data. One whose target
+  isn't bound yet begins and idles until it is (the path's begin, 0x275250, tests no entity; its
+  update, 0x275290, looks the target up each tick, 0x2752d6 / 0x27530d): m09's vehicles, spawn copies
+  the demo doesn't make, idle for good. A level object a
+  script moves is drawn where it is now (`place_objects`, the `Placed` model's root) and heard there:
+  a sound-trigger whose first object it is plays at it and its voice follows it (FUN_00205fb0,
+  `Triggers::object_moved`, play_sound_triggers.rs `object_place`). Its collision stays where the
+  level places it (the demo's world collision is fixed). A trigger moved makes its next copy where it
+  is now (FUN_00209620 reads its transform at the spawn: `Triggers::set_transform`), and a detector's
+  volume goes with it. m09_b's `m09_b_bug_path` takes its bug swarm `Bugs_0` and `trigger_damage614`
+  along `path_bugs` for 30 s from the level's start. The swarm is a spawn-trigger's copy
+  (h_f63d4957's, named h_0621746f) of the effect object h_027f38be (type h_113fb55f), which the game
+  binds to the script's entity (FUN_000deac0's case 0x11 -> FUN_00172840) and the demo plays once at
+  its spawn-trigger and can't move; `trigger_damage614` is a damage trigger of the class h_1e966ec0,
+  which the demo doesn't run (main didn't either), so the plate circles the chamber unseen for 30 s.
+* **e40_shrike_dropship** (55.715 s): the eight spawn-triggers attached to `shrikedrop` at 0.1 s
+  (PARENT_CHILD), the engine loop on (`trigger_sound_dropship_engines`, Type 1, on `shrikedrop`), and
+  the ship along path2 over 55 s by a share of its length: from its placement (214.8, 67.1, -34.1) to
+  (-145.5, 30.1, -12.4), reached at 55.14 s, where it stays. At 24, 25, 26 and 27 s the routers fire a
+  pair each: an enemy (Shrike Soldier, Heavy, Soldier, Soldier) on the ground 8-10.5 m under its
+  trigger, and the effect copy h_016e04ab at its fx trigger, 40 m under the hull, whose
+  `shrike_teleport_beam` (a cube emitter 55.6 m over the copy, emitting for its 4 s lifespan, the
+  `once` run's) draws the violet shaft, and whose `shrike_teleport_grnd` starts at its creation-time
+  0.5 s later (`spawn_copy` now honours the alchemy entries' creation-times and the type's max-life,
+  FUN_00219fc0, as `start_effects` does). In the mission a chain of calculators and timers (5 s and
+  17 s) starts it (the takes forced it: notes.md); `BF_SCRIPT` plays it.
+* **m01_a's FOV_camera_0 -> tex_1** (PARENT_CHILD, 8.105 s, 10000 s): the camera-object (80.36,
+  131.61, -101.06) is kept 0.896 m in front of Tex's face and 0.725 m over his root node (1.19 m over
+  his feet) where he stands at his spawn, and rides him through his walk to direction_point4: the
+  cut to it at 19.458 s is his face from below and in front, as take02 has it.
+* **m09_b's camera_startup_02 -> m09_npc_confed_marine_3** (POSITION + LOOK_AT, 0.032 s, 6.5 s): the
+  camera at the marine's origin + (-2.13, 0.58, 1.60), looking at it, so 2.7 m behind and to the left
+  of him, 0.6 m over his hips, as he runs; it ends at 6.532 s and stays: from there the marine runs
+  away in the shot until the cut at 7.0 s. `Bugs_1 -> camera_startup_03` is begun and idles: Bugs_1
+  is the other bug swarm, h_e0e6f23c's copy of the same effect object, which the game moves with the
+  camera and the demo doesn't bind.
+* **The log** (`BF_SCRIPT_LOG=1`): each attachment's begin (its flags, its end, what it keeps or that
+  an entity isn't in the world) and end, a path's target kind, its end. **`BF_SCRIPT_TRACK=<s>`**:
+  every s seconds of a script's clock, where each thing its paths and attachments move is (`track
+  <t>: <script>: <name> at (x, y, z) yaw <deg>`), the numbers the takes' watch logs track.
 
 ## The mission title card (`play_title.rs`, #248)
 
@@ -317,8 +721,9 @@ keys and the mouse's look are all read past `read_input`'s early return.
 Escape isn't blocked, deliberately (#256): `read_input` reads the mouse's capture
 (`mouse_capture`) above the gate too, so Escape frees the mouse in a cutscene, while held and out
 of the world, and a click takes it again by the same rule as in play (the click itself reaches
-no control). It's the demo's convenience, and where a pause menu would open (#40: the game's
-START pauses in play). Backspace (back to the front end, `back_to_menu`) isn't blocked either.
+no control). It's the demo's convenience: the pause menu (#40, [play/pause-menu.md](play/pause-menu.md))
+doesn't open in a cutscene, as the game's START doesn't (the cutscene bit, world+0xc50 bit 4), so
+Escape there only frees the mouse. Backspace (back to the front end, `back_to_menu`) isn't blocked either.
 Also not blocked, on purpose: the input triggers' virtual buttons (play_hints.rs `buttons`: the
 game's 0x2008a0 reads the input objects, not the player controller), a tutorial panel's buttons
 (it pauses the game), the end screen, the briefing and the test tools' keys. The demo reads no
@@ -392,6 +797,20 @@ names.
   changes (the bars going in or out).
 * `BF_TITLE_LOG=1` and `BF_TITLE_AT=<s>`: the mission title card's log and a start of its clock
   at s ("The mission title card" above).
+* `BF_NO_FADE=1` (play_mission.rs, #266): no fade from black at a level's start; since #390 none
+  of a script's 120s either. `BF_MISSION_LOG=1` prints each script fade as it starts and
+  `BF_TEST_FADE=<s>,<r>,<g>,<b>,<to|from>,<secs>[;...]` starts the same fades without a script
+  (mission.md "A level's start"; "The screen fade" above).
+* #391 ("Clips, looks and the end of a script" above): `BF_SCRIPT_LOG=1` also prints each 104, 111,
+  113 and 115, a clip's start, end and drop, each 105's pace and its arrival, and the end pass;
+  `BF_BODY_LOG=1` the head turns of the 113s (each half second) and a clip's head heights; `BF_NO_SCRIPT_BODY=1` leaves
+  104, 111, 113 and 115 logged only (the A / B of a capture); `BF_SCRIPT_CAM=<s>,<x>,<y>,<z>,<yaw>,<pitch>[,<across>][;...]`
+  puts the view at a camera of the test's own from sim second s (degrees; 90 across by default),
+  over the game's and the script's.
+* #392 ("Attachments and objects on paths" above): `BF_SCRIPT_LOG=1` also prints each attachment's
+  begin (what it keeps, or which entity isn't in the world) and end, and a path's target kind;
+  `BF_SCRIPT_TRACK=<s>` prints, every s seconds of a script's clock, where each thing its paths and
+  attachments move is (a path's target, an attachment's child and parent: world x y z and yaw).
 
 ```sh
 # the opening, as the level starts
@@ -404,6 +823,21 @@ BF_MAP=tutorial BF_SCRIPT_LOG=1 BF_TEST_GOTO=-15.6,-87.4,-15.6,-87.4 BF_MUTE=1 B
 BF_MAP=tutorial BF_SCRIPT_LOG=1 BF_SCRIPT=tutorial_ending,1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # every script of the game read
 BF_SCRIPT_CHECK=1 cargo run --bin bf_level
+# e34's opening with its clip, and with its walks' end pass: Flint put 19 m off before his walk, so
+# the stop finds it unfinished and cuts it (#391)
+BF_MAP=e34 BF_SCRIPT_LOG=1 BF_TEST_WARP="19.9,flint,-103,-96" BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# m01_a's opening: Tex's clip and look-ats, the feral's run and clip; the head's turns; Tex's face from
+# where his attached camera would be (0.9 m ahead, 0.8 m up, after his walk)
+BF_MAP=m01_a BF_SCRIPT_LOG=1 BF_BODY_LOG=1 BF_SCRIPT_CAM="19.0,82.45,131.52,-92.64,16.2,0,90" BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# m05_a's outcasts aim at a barrel and fire (two of the five spawn: signal 10 to their spawn-triggers)
+BF_MAP=m05_a BF_SCRIPT_LOG=1 BF_SCRIPT=m05_a_outcast_fire_at_barrel,2 BF_TRIGGER_FIRE="h_f632b4a7,10,0.3;h_ff358431,10,0.3" BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# e40's dropship from the plateau take06 watches it from (Brutus on (11, 57) looking north), its track
+# every 0.5 s and the spawns it drops (#392); the ship crosses the top of the view at sim 27-40 s
+BF_MAP=e40 BF_CHARACTER=brutus BF_SCRIPT=e40_shrike_dropship,1 BF_TEST_GOTO=11,57,11,57 BF_SCRIPT_LOG=1 BF_TRIGGER_LOG=1 BF_SCRIPT_TRACK=0.5 BF_MUTE=1 BF_BACKGROUND=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=900 BF_CAPTURE_EVERY=5 cargo run --bin bf_play
+# m01_a's opening (Tex's face from FOV_camera_0, which rides him, at 19.458-22.375 s) and m09_b's (the
+# marine from camera_startup_02 at 3.0-7.0 s)
+BF_MAP=m01_a BF_SCRIPT_LOG=1 BF_SCRIPT_TRACK=0.5 BF_MUTE=1 BF_BACKGROUND=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=360 BF_CAPTURE_EVERY=3 cargo run --bin bf_play
+BF_MAP=m09_b BF_SCRIPT_LOG=1 BF_SCRIPT_TRACK=0.25 BF_MUTE=1 BF_BACKGROUND=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=200 BF_CAPTURE_EVERY=2 cargo run --bin bf_play
 ```
 
 `BF_TEST_GOTO`'s autopilot turns the camera to its goal every frame (or down -z when it stands
@@ -489,14 +923,178 @@ frames were compared side by side.
   the opening the frames are the edit view (the help, no bars, no HUD, the edit camera); the
   opening runs on and ends at 26.20 s; Shift+F5 at 30 s brings Tex to his spawn (65.55, 25.25,
   74.03) in the world, with the HUD and his controls.
+* **The screen fade** (#390; the figures are in "The screen fade"): BF_CAPTURE at 15 a second,
+  1280 x 720, each fade's frames against the same frames with `BF_NO_FADE=1` (the picture without
+  any fade). e34 (`BF_MAP=e34`: 2.0 s from black, the first captured frame whole black, done at
+  the 31st frame, the level's 1.0 s never begun); m09_b (`BF_MAP=m09_b`: the 0.008 s black-from restarting the level's, the red at 11.0 s
+  with the bars' R per frame, the cut to pure black at 12.0 s and its 1 s fade-in as the bars go
+  and the HUD comes back); M09_B_Whiteout (`BF_MAP=m09_b BF_SCRIPT=M09_B_Whiteout,7
+  BF_TRIGGER_FIRE=trigger_letterbox468,11,2`: the letterbox out, so the HUD and the title card
+  show: both washed, a peak of 255 everywhere for one frame); m03_kingman_intro (`BF_SCRIPT=
+  m03_kingman_intro,0`: to black and from it, a cut); m14_d_kill_HL and m05_c_ship_destruction
+  (the level's end taking the white over); the starts of E01, e13, e16 (1.505 s), e23, m07_a
+  and m09_x (the logs; m09_x's frames are the baseline's ramp one step later, equal from the 15th
+  on). Regressions against `bf_play_564131e.exe`: the tutorial's opening (60 frames), sdm_e34
+  (45) and m01_a (60) are the same pixels, the tutorial's ending (the end fade and the end screen's opening, 200
+  frames) too, and `BF_TEST_FADE`'s red and black fades; the frames differ only by the
+  effects' run-to-run noise (0.001-0.17 of 255 on the mean, as two baseline runs do).
+* **Clips, looks and the end of a script** (#391; BF_CAPTURE at 15 fps, 1280 x 720, `BF_NO_FADE=1`,
+  the take's frame for a script time from the tap's hits: v 22.77 for e34's 104 at 15.451 s, and the
+  picture 0.1 s behind; against `bf_play_43ff917.exe`, main's build while this ran: #386's AI
+  grenade throw is its only difference from the branch's base; `BF_NO_SCRIPT_BODY=1` is the A / B
+  on the branch's own build). Unit tests: `cargo test` (the clip's and the look's fields read, the
+  end pass, the pace, the held aim and fire).
+  * **e34, Brutus's 104** (take01 v 22.4 / 23.27 / 23.89 / 24.56 / 25.2 / 25.9 against the demo's
+    script 15.07 / 15.73 / 16.40 / 17.07 / 17.60 / 18.27 s): the log has it play at 15.47 s (11.633 s
+    long, eased in over 1 s) until his own 105 starts at 17.99 s. The take's Brutus is upright and
+    hunched at v 22.4, bent forward with his head down and the gun held low from v 23.3, deepest by
+    v 23.9-24.6; the demo's goes the same way, upright at 15.07 s, forward from about 16 s (the
+    smoothstep's middle) and low at 17.1 s. Main's, with no clip, leans in those frames too (the
+    camera is close and moving, so the framing does part of it) but less: the branch's head is lower
+    and more forward, a difference of degree, not of kind. Its deepest stoop comes 0.5-0.7 s after
+    the take's (the tester's reading; the 1 s ease-in). The camera path, the squad round him and the
+    title card are the same; the lighting differs.
+    As a number (`BF_BODY_LOG`): Brutus's head over his root in the clip is 0.706 m at its first frame,
+    0.555 at 1 s, 0.545 at 2 s, 0.524 at 3 s and 0.585 at 5 s, against the standing idle's 0.579: the
+    clip starts 13 cm above the idle and goes 2-5 cm under it within a second, the stoop the take
+    shows from v 22.8, and the ease reaches it a second after the event.
+  * **e34's end pass**: the walks are all done before the stop in the demo (Tex at 23.00 s at
+    (-82.9, -82.6), the tap's 23.092 at (-83.4, -82.8); Brutus 21.53 at (-86.8, -84.0), 21.796 at
+    (-87.2, -84.2); Hawk 21.60 at (-89.1, -87.9), 22.463 at (-89.5, -87.8); Flint 22.87 at (-90.5,
+    -83.6) where the game's was cut at (-91.3, -83.9): the demo's arrive 0.1-0.9 s early, the 0.6 m
+    radius), so the pass cuts nothing there. With Flint put 19 m away before his walk
+    (`BF_TEST_WARP=19.9,flint,-103,-96`): the log has "flint_0's 105 ends: its walk is cut where it stands,
+    13.6 m short of its point at -99.7 -92.9", and `BF_GAIT_LOG` has him at (-99.80, -92.99)
+    walking at 23.00 s on both builds, then main's walking on at 1.75 m/s along the scripted line
+    (-96.04, -89.31 at 26.0 s, at his point at 31.9 s) and the branch's back-stepping and
+    running to Tex at 6.3 m/s from 23.13 s.
+  * **m01_a, Tex's 113s and the feral** (take02): the log has the 104 at 12.576 s (dropped at his 105,
+    13.52 s), the 113 at the barrel at 19.134 s (the head's turn 19.6 of 26.1 degrees at 19.20 s,
+    29.4 of 29.5 at 19.73 s; the pose's own head direction sweeps 30 degrees either way, and the turn
+    cancels it, the head held within 0.2 degrees of straight ahead to 27.4 s) and the two at the
+    colonist (27.408 s, 34.665 s: the head held within a few degrees of him, the turn's -44 degrees
+    at 27.7 s cancelling the pose's +38), and the
+    feral's 105 as a run (done at 25.6 s, the game's 104 at 27.198 s after it) with its clip playing
+    from 27.2 s to 47.13 s (9.967 s at half speed). Frames with `BF_SCRIPT_CAM` at the attached camera's
+    place after Tex's walk (0.9 m ahead, 0.8 m over his origin, level, 90 across): take02 v 29.6 /
+    30.6 / 31.6 against the demo's 19.4 / 20.2 / 21.0 s with the look, and without it
+    (`BF_NO_SCRIPT_BODY=1`). The take has the body upright with the arms down and the gun low at
+    the lower left, the head back with the eyes up and fixed for the 3 s; the demo with the
+    look has the same body and a head back, eyes up and fixed; without it the head wanders across
+    (the idle's own, 30 degrees each way over 14 s) and looks to the side. The camera sits closer
+    than the take's: its field of view isn't the level's (the camera object's own, not read for the
+    hook's). What isn't matched: the take's feral **kneels** from v 38.3 (script 28.3 s), the
+    demo's stands (its idle isn't a kneel; the clip plays at half speed over the idle and shows the
+    standing hunch). Tex's profile at the colonist (take02 v 42-46.3 against the demo's script
+    32-36 s, camera_51's path in both) has him facing left with the gun down toward him in both.
+  * **m05_a, 115 and 111**: unfilmed. With two of the five outcasts spawned (signal 10) the log has
+    `m05_feral_meancast_5` aim at `fo_barrel_burnt_2` (23.1 m away) at 0.008 s and hold the fire
+    request at 0.412 s; frames at 15 fps show the muzzle flash at 0.67 s into the script and the
+    barrel exploding at 0.87 s; the trigger log has the level's script-trigger (trigger_script242)
+    operated by the barrel's DESTROYED in the frame the script ends ("ends: ... releases its aim
+    target ... lets go of the triggers").
+  * **m09_x_intro** (the move mode; take03 v 19.0 / 21.5 / 23.0 / 25.2 / 27.5 against the demo's
+    script 4 / 6 / 7 / 9 / 11 s on the branch and on main): the take has the room empty but for a far
+    figure to v 21.5, Tex entering at v 23, three or four in the room at v 25.2 and four standing at
+    v 27.5; main's walkers are still one far figure at every time; the branch's have one running in
+    at 4-7 s (too early by about 1.5 s: the straight walk, not the brain's route round the
+    door), two or three in the room at 9 s and standing at 11 s.
+  * **The tutorial** (the 105 pace, the layer stack, the end pass and `held_step` all touch it):
+    `BF_MAP=tutorial`, 420 frames saved every sixth, 70 against main's: the worst frame's mean
+    absolute difference is 0.046 of 255 and no frame has a pixel differing by more than 24
+    (the run-to-run noise): the opening is unchanged.
+
+* **Attachments and objects on paths** (#392; BF_CAPTURE at 15 fps, 1280 x 720, the demo's central 4:3
+  against the take's game area; the take's frame for a script time from its watch log's clock, the
+  demo's frame for it `round((t + o) x 15) - 2` with o the script's start on the sim clock less one frame,
+  -0.067 for a level's opening, 0.933 for `BF_SCRIPT=...,1`, as e40's first beam pins it). Unit tests:
+  `cargo test` (the record read; e40's offsets kept and turned; m09_b's LOOK_AT in world axes and its end;
+  e16_failure's LOOK_AT alone, turning the camera toward its chopper from where it stands; an attachment
+  whose child isn't bound idling until it is; LOOK_AT alone adding its offset to the child's own place;
+  m01_a's camera kept before Tex as he walks and turns; FUN_0028b000's
+  frame; a moved spawn-trigger's copy made where it is).
+  * **e40's dropship** (the e40 recipe above): the ship's track against take06's (471 moving samples) and
+    take05's (466), the takes' clocks' start fitted: x within 0.19 / 0.18 m RMS, every sample listed
+    within 0.02-0.25 m; the spawn-triggers at the ship + (11.46, -25.00, -1.21) against the takes' (11.5,
+    -25.0, -1.2), then (11.52, -25.00, -0.21) against (11.6, -25.0, -0.2) after the keys' turn (in the turn,
+    34.9 s: -0.80 against -1.0); its end (-145.5, 30.1, -12.4) at 55.14 s against the takes' 55.1, and it
+    stays. The four pairs at 24-27 s: the enemies on the ground (y 26.8) at (67.9, -24.9), (60.8, -24.3),
+    (53.9, -23.7), (46.7, -23.0), 8.1-10.5 m under their triggers, the beams at the fx points. Frames against
+    take06 (the plateau, Brutus facing north) at 25.0, 26.5, 28.0, 29.5, 31.0, 33.0 s: the ship crosses the
+    top of the view right to left at the same times, the violet beams stand at the right edge from about
+    25.4 s in both, three at 26.5-28 s, one at 29.5 s, none by 31 s. The demo's follow camera is pitched
+    lower than the take's, so the ship sits a little higher in its frame. The engine loop starts at the
+    ship (214.6, 67.2, -34.1) and stops at 55.161 s.
+  * **m01_a's FOV_camera_0** (take02 v 29.5-31.8 against the demo's 19.8-22.0 s): the same shot, Tex's
+    face from below and in front, his chest, the gun at the lower left, the missile rack at the right,
+    the eyes at 0.52 of the frame's width against the demo's 0.55. The log: kept at (0.021, 0.725,
+    -0.896) in Tex's frame (his root node, his idle's 1.19 m over his feet).
+  * **m09_b's camera_startup_02** (take03 v 66.0-69.8 against 3.3-6.9 s): the marine from behind and to
+    his left, centred on his hips, the green orb top right, the ribbed ramp on the right; his size
+    within 5% of the take's (the tester's measure, head to belt). After the attachment's end (6.532 s)
+    he runs away in both shots. Read on his feet, the shot had his legs alone in the top of the frame;
+    with the attachments on characters a frame behind (before `ride_characters`) he was farther off and
+    smaller than the take's.
+  * **e16_failure's Final_cam** (unfilmed: `BF_MAP=e16 BF_SCRIPT=e16_failure,1 BF_SCRIPT_TRACK=1`, against
+    main's): main's camera keeps path9's own turn and the chopper never comes into the shot (main moved
+    no object); the branch's turns after fv_chopper_nondestory_0 from where it stands on path9 (its
+    yaw 57.4 at 1.1 s, 65.4 at 4.1 s as the chopper climbs off path6's start), the chopper rising
+    behind the tower at 2.5 s, in the middle of the shot at 4.5 s and passing over it at 6.5-7.9 s.
+  * **Regressions** against `bf_play_ba7f7f5.exe` (main's), the same hooks: the tutorial's opening (70
+    frames, every 6th), e34's opening (65), e40's opening (65) and m09_x's (42) are the same pixels;
+    m01_a (69 of 690) differs in its FOV_camera_0 shot (19.458-22.375 s, the camera now on Tex) and, after
+    it, by single glow particles of the level's placed effects (at most 658 pixels, 0.034 of 255 on the
+    mean: the camera's place in that shot changes their distance LOD, so their particles run differently
+    after); m09_b (50 of 300) differs in its camera_startup_02 shot (3.0-7.0 s) alone, the damage plate on
+    `path_bugs` changing nothing in sight.
 
 ## Not done, or not known
 
-* The codes and event types the tutorial doesn't use (above, #232). LOOK_AT is read as "along
-  the path" (FUN_0028b000 from `up` and `front`), unchecked: no tutorial path has it.
-* 105's walk is a straight line at a walk to each point, not the brain's goal (FUN_00171710:
-  the AI's routes, #227), given up where it's stuck (a guess). Its pause field isn't read. No
-  tutorial character it names is in the world at the time.
+* The codes and event types the tutorial doesn't use (above, #232): 110 and 114 are not run; 104, 111,
+  113 and 115 are (#391), ATTACH_ENTITY too (#392). LOOK_AT along a path is read as "along the path"
+  (FUN_0028b000 from `up` and `front`), unchecked: no tutorial path has it.
+* **#392's**: a LIGHT entity doesn't move (the 24 point lights the scripts hang on vehicles: m09_a, m09_b, m09_x and
+  m09_c's grav riders, outriders and dropships; the demo's lamps are fixed) and an effect object isn't
+  bound, where the game binds one (`Shrike_Spaceship_engines_*`, `farcast_in_*`, m09_b's bug swarms
+  Bugs_0 and Bugs_1, whose effects the demo plays once at their spawn-triggers): both logged, their
+  attachments begun and idle. A level object a script
+  moves keeps its collision where the level places it (e40's dropship's 33 m over its start). Of the
+  40 COMPOUND targets of the game's paths, 25 move now (e16's chopper 2, e34's flybys 2, e40's
+  dropship 1, m09_c's M09_B_Ship_Takeoff 1, m14_a-d 19), unchecked against footage but e40's; the 15
+  of m09_a, m09_b, m09_c and m09_x don't: their grav riders and outriders and m09_c's
+  ev_shrikeDropship_0 / _1 are spawn copies of game-object templates that `spawn_copy` doesn't make,
+  and m09_b's Bugs_0 is an effect object's copy (above). The demo doesn't run the damage triggers
+  of the class h_1e966ec0 at all (m09_b's `trigger_damage614`). **The moment a PARENT_CHILD
+  attachment takes its transform**: an event begun in a frame is updated again in that frame's
+  typed pass, as the game's tick begins its due events and then updates every running one
+  (FUN_0024e860, FUN_0024ec10); but the demo's attachment takes its kept transform at the frame's
+  time, before that frame's path step, where the game's tick first brings the running events to the
+  event's own time (the intermediate times of FUN_0024e860's list), so one begun while its parent's
+  path runs keeps an offset off by up to a frame of the parent's motion, for good: a constant
+  offset, not a lag (of the attachments the demo moves things with, none begins on a moving parent:
+  e40's before its path, m01_a's on a standing Tex, m09_b's keeps no transform; a follow-up). `target_part` (a part of the parent's model)
+  isn't run: no script has one. The beams' first frame can't be compared with take06's: both begin at the
+  view's right edge.
+* 105's walk is a straight line at its move mode's pace (#391: a walk, a run or a dash) to each
+  point, not the brain's goal (FUN_00171710: the AI's routes, #227), given up where it's stuck (a
+  guess). It arrives early against the game's (0.1-0.9 s on e34's four: the 0.6 m radius is a guess)
+  and m09_x's first runner comes in 1.5 s ahead of take03's (no route round the door). Its pause
+  field isn't read, nor what it faces at its last point (a direction point has an orientation: the
+  demo's walker faces its last step; m01_a's Tex has the same either way). No tutorial character it
+  names is in the world at the time.
+* **#391's guesses** ("Clips, looks and the end of a script"). 104: the feral's half speed is
+  unfilmed (shot 1b of the shot list); the modes 2-5 (ping-pong, backwards) are read from the code
+  (FUN_00233d40, FUN_00233f80) and not played, the data having 0 and 1; what ends a clip: the demo
+  drops it when the character's motion changes (one that lands on a moving character never starts)
+  and fades to the gait's clip at its end, neither seen (take01's Brutus and take02's Tex both
+  start a walk within 2.5 and 1 s of theirs); and the 1 s ease-in puts the deepest stoop of e34's
+  Brutus 0.5-0.7 s after take01's (the tester's reading). 113: the head's speed (the aim record's damping 0.5 read as a share
+  per game frame) and range, the facing the behind-the-face test uses (the body's: the game's is the
+  AI sensor's frame, char+0x1b4 vtable +0x28), and that the body doesn't turn with it. The 119's
+  v2..v5 flags (FUN_001268b0: char+0x7d8 bits 4-6, "puppet" mode: the character update jumps over its
+  normal body at 0x11d0d3 with bit 4 set) aren't run, and whether a 113's head turn needs them is
+  not read (take02 shows the turn without them). 115 and 111 (m05_a) are unfilmed. A script
+  played again while it plays ends its events first (the engine's reset isn't read).
 * A spawned squad member's controls can leak for one frame between its spawn and the 119 that
   holds it, where the two come in different frames (e40).
 * Turning along a path of more than two keys slerps between the two keys either side. What
@@ -509,12 +1107,19 @@ frames were compared side by side.
 * The level's start fades in from black (take01, take12). That isn't in the scripts: it is the
   session's level start (FUN_0007f960, a 1 s fade of the app clock), done in #266
   ([mission.md](mission.md) "A level's start"). The script event 120 (a fade of a colour, a way
-  and a time: FUN_00069780 from 0x1761e5) is still logged, not run (#232); the screen fade it
-  needs is there (`Fade::start_colour`, play_mission.rs, with `BF_TEST_FADE`), and a script's own
-  120 at its start replaces the level's 1 s one (e34's is 2.0 s).
-* The mission title card is done (#248, above). Not known: whether its clock runs while the
-  pause menu is up (the demo stops it with the game's clock), which of two co-op views gets the
-  one card.
+  and a time: FUN_00069780 from 0x1761e5) runs since #390 ("The screen fade"), through the same
+  `Fade::start_colour`, and a script's own 120 at its start replaces the level's 1 s one (e34's is
+  2.0 s). Its colours are blended as a fit, not exactly: m09_b_startup's red fade has the
+  letterbox's bars up to 18 early in R and the rest of the frame up to 22 late (the numbers are
+  in that section); the stored-value blend is the follow-up of #379. A fade to a colour stays on
+  the screen after its script's end until another fade starts or the map ends, as the game's one
+  slot does; the two scripts that end on a white (m14_d_kill_HL, m05_c_ship_destruction) also end
+  their level at once, whose black fade takes over (above), so none shows. No take has m14_d or
+  m05_c: their order is the code's.
+* The mission title card is done (#248, above). Its clock stops while the pause menu is up (the
+  demo stops it with the game's clock: a capture of e34 paused at 4.1 s of play, where the card
+  is about to fade in, shows it fading in after the resume and none during the pause, #40); not
+  known: which of two co-op views gets the one card.
 * The demo's characters are darker than the game's in the front-lit shots, and its follow
   camera is closer: both are the demo's own, not the cutscenes'.
 * Take01's last two cuts come 0.18 and 0.30 s after the script's times while the first two are

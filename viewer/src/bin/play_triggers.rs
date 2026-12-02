@@ -418,6 +418,9 @@ enum ClassState {
     /// other three (the object's +0x71 bit 6 from +0x44, the hazard kind and its float, +0x48 and
     /// +0x4c, for a special use: `Class::Property`) are an object's own state the demo doesn't keep
     Property { reticule: i64 },
+    /// ai-trigger (#428, its parser FUN_00203550): its settings and goal list (`data::AiTrigger`), which its
+    /// OPERATE hands to its objects' brains (play_ai_triggers.rs `push`)
+    Ai(Box<data::AiTrigger>),
 }
 
 /// Which class a trigger runs as (for `update` and `deliver`).
@@ -448,6 +451,7 @@ enum Kind {
     Relay,
     Waypoint,
     Property,
+    Ai,
 }
 
 /// A trigger as the game keeps it: its data (the entries' use counts are live) and +0x3d's bits:
@@ -477,6 +481,9 @@ enum Act {
     /// were at the OPERATE (the game warps them in its handler: a relay that unbinds its
     /// occupant after the event has passed, `Triggers::relay`, mustn't empty the list first)
     Warp { trigger: usize, objects: Vec<u32> },
+    /// an ai-trigger's OPERATE (FUN_00203830, #428): its goal list to its objects' brains, the objects as
+    /// they were at the OPERATE (as the warp's)
+    AiGoals { trigger: usize, objects: Vec<u32> },
 }
 
 /// A BF_TRIGGER_FIRE entry: when (sim time), an object's event (`@`) or a trigger's, whose, the
@@ -562,6 +569,13 @@ pub struct Triggers {
     plates_on: HashSet<usize>,
     /// the sim time (s), for the log and BF_TRIGGER_FIRE
     clock: f32,
+    /// `run` has taken the first frame of the modal pause that holds the game's clock and stands
+    /// from the next one on (`stands`); false in a frame no modal menu holds it. A hand-over between
+    /// two modal pauses shows no such frame (the pause menu lets go and the objectives menu takes
+    /// its pause in the same PreUpdate, on a BACK pressed in the frame after the close), so the new
+    /// pause has no first frame of its own: the frame that brings its press runs because it is
+    /// `pending` (`HintWorld::pending`)
+    stood: bool,
     /// how deep the events in flight are nested (MAX_DEPTH)
     depth: u32,
     /// BF_TRIGGER_LOG is set
@@ -617,6 +631,10 @@ pub struct Triggers {
     /// the property triggers' OPERATEs since last taken (play_usables.rs applies them to the
     /// level's usable objects)
     reticules: Vec<ReticuleSet>,
+    /// the level objects a script has moved (a START_PATH_ANIMATION or an ATTACH_ENTITY,
+    /// play_script.rs, #392) by name: where each is now. A sound-trigger whose first object is one
+    /// plays at it and its voice follows it (FUN_00205fb0: e40's dropship engines on `shrikedrop`)
+    moved: HashMap<u32, Vec3>,
 }
 
 /// A property trigger's OPERATE (0x20b730): the reticule-action it gave its first object. The
@@ -677,6 +695,7 @@ fn start(mut commands: Commands, map: Res<MapLevel>, game: Res<GameData>, spawns
             Class::Zone { next } => ClassState::Zone { next: next.clone() },
             Class::Relay { keep } => ClassState::Relay { keep: *keep },
             Class::Property { reticule, .. } => ClassState::Property { reticule: *reticule },
+            Class::Ai(ai) => ClassState::Ai(Box::new(ai.clone())),
             Class::Other if t.tag == H_WAYPOINT => waypoint_class(t),
             Class::Other => cutscene_class(t),
         };
@@ -881,6 +900,19 @@ fn inside(volume: Volume, at: &Mat4, inv: &Mat4, a: &Actor) -> bool {
     }
 }
 
+/// Whether `run` stands this frame. `modal`: a modal menu holds the game's clock (`modal_pause`);
+/// `pending`: the frame brought input only `run` reads (`HintWorld::pending`). The first frame of a
+/// modal pause runs and sets `stood`, the frames after it stand unless they are `pending`, and a
+/// frame with no modal pause runs and clears it. (The game's own condition is any pause: see `run`.)
+fn stands(modal: bool, stood: &mut bool, pending: bool) -> bool {
+    if modal {
+        std::mem::replace(stood, true) && !pending
+    } else {
+        *stood = false;
+        false
+    }
+}
+
 /// The triggers' frame (see the module notes): the world's events (deaths, broken objects,
 /// panels, pickups, the test hook's), each trigger's update in the level file's order, then what
 /// they asked of the world.
@@ -896,9 +928,34 @@ pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Trigge
         events.0.clear();
         return;
     }
-    let dt = frame_dt(&time);
+    // The game's world update (FUN_000d9a20: it delivers the triggers' events, runs their updates and
+    // the scripts) doesn't run while the app is paused, whichever menu paused it: the session's step
+    // is skipped (todo/40 leads 1.4), the item list's and the Squad Command menu's pauses included.
+    // The demo stands this frame under the three menus #40 needs, the objectives menu, a tutorial
+    // panel and the pause menu (`modal_pause`; the other two pauses still run it at dt 0, as they
+    // did), so what an event started waits for the clock: the events queued stay queued, and a chain
+    // in flight (a console's use, a sound it starts, a spawn) doesn't go on under the pause. The
+    // LOADING cover's hold is not one: the level's start runs behind it.
+    //
+    // The first frame of the pause still runs, at dt 0 (`stands`; #40's re-review), and so does any
+    // later frame that brings input this frame reads (`HintWorld::pending`): it reads inputs that are
+    // replaced every frame and read nowhere else, the virtual buttons the frame's presses were read
+    // into (`HintWorld::held`) and the AI events the frame before queued (`ai_events`), and a closed
+    // panel's press, so a frame that stands loses them for good. The objectives menu takes its pause
+    // in the press's own frame and the press must still reach the BACK gate (take04), also when the
+    // pause menu's close hands its pause over to it in the same frame; a hit landed just before START
+    // or BACK, or an AI's first sight a frame late, must still raise its hint. A voice such a frame
+    // starts under the pause menu is held by `quiet` (play_pause_menu.rs).
+    //
+    // (The game's clock they read is kept as it stands: the panels' and the hint log's times and the
+    // other readers of `tr.clock` see what they saw before the pause held `run`)
     tr.clock = player.sim_time;
     tr.player_kind = player.kind;
+    let pending = tr.hints.pending();
+    if stands(modal_pause(), &mut tr.stood, pending) {
+        return;
+    }
+    let dt = frame_dt(&time);
     // the campaign's state, held while the triggers run (handed back at the end of `run`: no
     // return in between). Only in a mission: a multiplayer map's triggers keep their own empty
     // one, no flags (their gamevars read 0 and write nothing, as on a flag the tree lacks) and no
@@ -1070,6 +1127,7 @@ pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Trigge
                     }
                 }
                 Act::Warp { trigger, objects } => warp(&mut tr, trigger, &objects, level, spawns, &mut player, &mut squad),
+                Act::AiGoals { trigger, objects } => ai_goals(&tr, trigger, &objects, level, spawns, &mut player, &mut squad, &game.0),
             }
         }
         if pass == script::Pass::Done {
@@ -1218,10 +1276,19 @@ fn spawn_copy(commands: &mut Commands, tr: &mut Triggers, player: &mut Player, s
         return;
     }
     let effects = game.object_types.get(&o.kind).filter(|k| k.object_type == OBJECT_EFFECT).and_then(|_| game.effect_types.get(&o.kind)).cloned();
+    // (each alchemy entry's creation-time and the type's max-life, FUN_00219fc0: an entry whose
+    // creation-time is 0 is made at once, the others as the object's age reaches theirs, one at or
+    // past the object's life never; e40's dropship beams `shrike_teleport_beam` at 0 s and
+    // `shrike_teleport_grnd` at 0.5 s, type h_016e04ab, #392)
+    let (starts, max_life) = game.effect_type_defs.get(&o.kind).map_or((vec![], f32::MAX), |d| (d.starts.clone(), d.max_life));
     match (effects, fx.0.as_deref_mut()) {
         (Some(list), Some(ale)) => {
             let mut made = vec![];
-            for effect in list {
+            for (k, effect) in list.into_iter().enumerate() {
+                let start = starts.get(k).copied().unwrap_or(0.0);
+                if start >= max_life {
+                    continue;
+                }
                 // with the game's particle rules (its shapes, its count once a game frame and its
                 // facing: `Compiled::shapes`, `counted`, `facing`), as checked against take08's
                 // lava bursts (#228: the tutorial's only effects made by triggers), which the
@@ -1229,8 +1296,14 @@ fn spawn_copy(commands: &mut Commands, tr: &mut Triggers, player: &mut Player, s
                 if let Some(e) = ale.load_recorded_facing(game, &mut fx.1, &mut fx.2, effect) {
                     let life = e.duration();
                     let seed = (point.x * 977.0 + point.z * 131.0) as u32 ^ copy;
-                    made.push(commands.spawn((Transform::from_matrix(at), Visibility::default(), bf_viewer::ale_fx::AleEffect::once(e, 0.0, seed),
-                                              AleExpire(life), Name::new(format!("trigger effect h_{effect:08x}")))).id());
+                    let mut run = bf_viewer::ale_fx::AleEffect::once(e, 0.0, seed);
+                    run.active = start <= 0.0;
+                    let mut spawned = commands.spawn((Transform::from_matrix(at), Visibility::default(), run, AleExpire(life + start.max(0.0)),
+                                                      Name::new(format!("trigger effect h_{effect:08x}"))));
+                    if start > 0.0 {
+                        spawned.insert(bf_viewer::ale_fx::StartAfter(start));
+                    }
+                    made.push(spawned.id());
                 }
             }
             if tr.log {
@@ -1245,6 +1318,31 @@ fn spawn_copy(commands: &mut Commands, tr: &mut Triggers, player: &mut Player, s
 }
 
 impl Triggers {
+    /// Trigger `name`'s transform as it is now: where its copies spawn (FUN_00209620), where its
+    /// volume is. None for a trigger the level doesn't have, or one without a transform (a
+    /// router's).
+    pub fn transform(&self, name: u32) -> Option<Mat4> {
+        self.by_name.get(&name).and_then(|&i| self.live[i].t.transform)
+    }
+
+    /// Trigger `name` moved by a script (#392): an ATTACH_ENTITY or a START_PATH_ANIMATION moves a
+    /// `trig` MARKER through its controller's setters 0x1770a0 (position) and 0x1770e0
+    /// (orientation), which FUN_000d42b0 hands to the trigger's own transform, so its next copy is
+    /// made there (FUN_00209620: e40's spawn-triggers under the dropship) and its volume is there
+    /// (a detector's, `in_volume`). Nothing for a trigger without a transform.
+    pub fn set_transform(&mut self, name: u32, m: Mat4) {
+        if let Some(&i) = self.by_name.get(&name) {
+            if self.live[i].t.transform.is_some() {
+                self.live[i].t.transform = Some(m);
+            }
+        }
+    }
+
+    /// A level object moved by a script (#392, see `moved`): where it is now.
+    pub fn object_moved(&mut self, name: u32, at: Vec3) {
+        self.moved.insert(name, at);
+    }
+
     /// A name for the log (see `names`).
     fn label(&self, n: u32) -> String {
         match self.names.get(&n) {
@@ -1299,6 +1397,7 @@ impl Triggers {
             ClassState::Relay { .. } => Kind::Relay,
             ClassState::Waypoint { .. } => Kind::Waypoint,
             ClassState::Property { .. } => Kind::Property,
+            ClassState::Ai(_) => Kind::Ai,
         }
     }
 
@@ -1484,6 +1583,7 @@ impl Triggers {
             Kind::Relay => self.relay(i, ev),
             Kind::Waypoint => self.waypoint(i, ev),
             Kind::Property => self.property(i, ev),
+            Kind::Ai => self.ai(i, ev),
             Kind::Other => self.other(i, ev),
         }
         self.depth -= 1;
@@ -2015,6 +2115,54 @@ impl Triggers {
         }
     }
 
+    /// 0x204a30: an ai-trigger (#428). Disabled, its base actions; enabled, each entry that answers: OPERATE
+    /// fires it (FUN_00203830 at 0x204aa8: its goal list to its objects' brains, `Act::AiGoals`, which `run`
+    /// carries out after the updates, the objects as they are now) and counts the use (FUN_001feac0); any
+    /// other action is the base's (FUN_001ff0f0, then FUN_001ff000).
+    fn ai(&mut self, i: usize, ev: Ev) {
+        if !self.live[i].enabled {
+            return self.base_and_after(i, &ev);
+        }
+        let mut k = 0;
+        while let Some(j) = self.next_entry(i, &ev, k) {
+            k = j + 1;
+            if self.live[i].t.entries[j].action != act::OPERATE {
+                self.base_and_after(i, &ev);
+                continue;
+            }
+            let objects = self.live[i].t.objects.clone();
+            if self.log {
+                let to: Vec<String> = objects.iter().map(|&o| self.label(o)).collect();
+                println!("t {:.2}: {} OPERATE on {}: its goal list to {}", self.clock, self.who(i), sig::name(ev.signal),
+                         if to.is_empty() { "no object".to_string() } else { to.join(", ") });
+            }
+            self.acts.push(Act::AiGoals { trigger: i, objects });
+            self.entry_used(i, j, &ev);
+        }
+    }
+
+    /// 0x204ae0: an ai-trigger's update. Until its FIRST_UPDATE has gone (+0x3d bit 5), one with h_074c8d0d
+    /// empties its objects list (0x204aec-0x204b21: FUN_000e1ac0, then one empty handle, FUN_0020c180), so it
+    /// acts only on a subject a relay binds to it (FUN_001fe6c0, `bind`), the objects it lists no longer
+    /// heard; then the base update (FUN_001fe610).
+    fn ai_update(&mut self, i: usize) {
+        let empties = matches!(&self.live[i].state, ClassState::Ai(ai) if ai.no_objects);
+        if empties && !self.live[i].first_done && !self.live[i].t.objects.is_empty() {
+            for o in std::mem::take(&mut self.live[i].t.objects) {
+                if let Some(list) = self.listeners.get_mut(&o) {
+                    list.retain(|&x| x != i);
+                }
+                if let Some(list) = self.by_name.get(&o).copied().and_then(|k| self.copy_listeners.get_mut(&k)) {
+                    list.retain(|&x| x != i);
+                }
+            }
+            if self.log {
+                println!("t {:.2}: {} empties its objects list (h_074c8d0d)", self.clock, self.who(i));
+            }
+        }
+        self.base_update(i);
+    }
+
     /// FUN_001fe660: FIRST_UPDATE to the trigger itself, once.
     fn first_update(&mut self, i: usize) {
         if self.live[i].first_done {
@@ -2044,6 +2192,7 @@ impl Triggers {
             Kind::Timer => self.timer_update(i, dt),
             Kind::Spawn => self.spawn_update(i, dt),
             Kind::Destroyer => self.destroyer_update(i),
+            Kind::Ai => self.ai_update(i),
             _ => self.base_update(i),
         }
     }
@@ -2462,6 +2611,40 @@ fn warp(tr: &mut Triggers, i: usize, objects: &[u32], level: &Level, spawns: &Sq
     }
 }
 
+/// An ai-trigger's OPERATE in the world (FUN_00203830, #428): each of its objects as they were at the
+/// OPERATE (a spawn-trigger's copy for a spawn-trigger, 0x203897-0x2038a8, as the warp's `warp_object`) that is
+/// in the world with a brain gets the trigger's goal list (play_ai_triggers.rs `push`). One that isn't there,
+/// or has no brain (the controlled character, the squad's AI, a placed character the demo doesn't make: e23's
+/// second Supermutant h_f33d1fdf, which no spawn-trigger names), is skipped as the game skips an object whose
+/// brain (vtable +0xf4) is none (0x203928).
+#[allow(clippy::too_many_arguments)]
+fn ai_goals(tr: &Triggers, i: usize, objects: &[u32], level: &Level, spawns: &SquadSpawns, player: &mut Player, squad: &mut Squad, game: &Game) {
+    let now = tr.clock;
+    let by = tr.label(tr.live[i].t.name);
+    let ClassState::Ai(ai) = &tr.live[i].state else { return };
+    for &o in objects {
+        let name = tr.warp_object(o, spawns);
+        let unit = if player.trigger_name == name && name != 0 && !player.stand_in {
+            (!player.absent).then_some(&mut *player)
+        } else {
+            squad.0.iter_mut().find(|m| m.trigger_name == name && name != 0 && !m.absent)
+        };
+        match unit {
+            Some(u) if u.brain.is_some() && !u.dead => ai_triggers::push(u, ai, &by, level, game),
+            Some(_) => {
+                if tr.log {
+                    println!("t {now:.2}: {by}: {} has no brain or is dead: no goals", tr.label(name));
+                }
+            }
+            None => {
+                if tr.log {
+                    println!("t {now:.2}: {by}: {} isn't in the world: no goals", tr.label(if name != 0 { name } else { o }));
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2474,6 +2657,31 @@ mod tests {
         let t = Trigger { tag, name, enabled: true, disable_after_entry: false, disable_after_event: false, die_after_event: false, dead: false, id: 0,
                           entries, targets: targets.to_vec(), objects: vec![], transform: None, class, element: Default::default() };
         Live { t, enabled: true, dead: false, die_once: false, disable_once: false, first_done: false, state }
+    }
+
+    /// A modal pause's first frame runs the triggers (the buttons and AI events of the frame are read
+    /// only there: #40's re-review), the following ones stand unless they bring input only `run`
+    /// reads (`pending`), and the first frame after it runs again, as does the first of the next
+    /// pause. A hand-over between two modal pauses in one frame (the pause menu closes, the BACK press
+    /// of the next frame opens the objectives menu: `modal` stays true, `stood` too) is no first frame
+    /// but brings the press, so it runs.
+    #[test]
+    fn the_first_frame_of_a_modal_pause_runs() {
+        let mut stood = false;
+        let frames = [false, true, true, true, false, false, true, true, false, true];
+        let ran: Vec<bool> = frames.iter().map(|&m| !stands(m, &mut stood, false)).collect();
+        assert_eq!(ran, [true, true, false, false, true, true, true, false, true, true]);
+        // the hand-over: the pause menu's pause (frames 1-3), then the objectives menu's opens in the
+        // frame the first lets go of (modal stays true), carrying the BACK press (pending)
+        let mut stood = false;
+        let pause = [(true, false), (true, false), (true, false), (true, true), (true, false), (false, false)];
+        let ran: Vec<bool> = pause.iter().map(|&(m, p)| !stands(m, &mut stood, p)).collect();
+        assert_eq!(ran, [true, false, false, true, false, true], "the first frame, the pending one, and the frame no pause holds");
+        // a pending frame in the middle of a pause doesn't make the next one a first frame
+        let mut stood = false;
+        assert!(!stands(true, &mut stood, false));
+        assert!(!stands(true, &mut stood, true));
+        assert!(stands(true, &mut stood, false));
     }
 
     /// sdm_e34's STAMINA POWER chain (#278) cut down to its relay and timer: the spawn-trigger's
@@ -2502,6 +2710,29 @@ mod tests {
         // (an event without a subject binds nothing)
         tr.deliver(0, Ev::new(sig::OPERATED, 0));
         assert_eq!(tr.live[1].t.objects, vec![next]);
+    }
+
+    /// #392: a spawn-trigger a script moves (e40's `trigger_spawn_enemyone`, attached to the dropship)
+    /// makes its next copy where it is now, not where the level placed it (FUN_00209620 reads the
+    /// trigger's own transform at the spawn); a trigger without a transform isn't given one.
+    #[test]
+    fn a_moved_spawn_trigger_spawns_where_it_is_now() {
+        let (spawn, template, router) = (0xFE9C_F606, 0x1C39_8007, 0x0202_2CE6);
+        let mut tr = Triggers::default();
+        let class = Class::Spawn { template, copy_name: 0, ai_point: 0, fade: 1.0, delay: 0.0, rearm: true, member_check: true };
+        let state = ClassState::Spawn { armed: true, rearm: true, pending: 0.0, delay: 0.0, template, copy_name: 0, fade: 1.0, copy: 0, member: None, check: true };
+        let mut l = live(h("spawn-trigger"), spawn, class, state, &[(sig::USER_SIGNAL1, act::OPERATE)], &[]);
+        l.t.transform = Some(Mat4::from_translation(Vec3::new(226.34, 42.10, -33.97)));
+        tr.live.push(l);
+        tr.live.push(live(h("router-trigger"), router, Class::Other, ClassState::Other, &[], &[]));
+        tr.by_name.extend([(spawn, 0), (router, 1)]);
+        tr.known.insert(template);
+        let under_the_ship = Mat4::from_translation(Vec3::new(68.32, 37.24, -24.90));
+        tr.set_transform(spawn, under_the_ship);
+        tr.set_transform(router, under_the_ship);
+        assert_eq!((tr.transform(spawn), tr.transform(router)), (Some(under_the_ship), None));
+        tr.deliver(0, Ev::new(sig::USER_SIGNAL1, 0));
+        assert!(matches!(tr.acts.as_slice(), [Act::Spawn { at, .. }] if *at == under_the_ship), "the copy is made under the ship");
     }
 
     /// #262 (0x20b730): a property trigger's OPERATE gives its first object its reticule-action; one

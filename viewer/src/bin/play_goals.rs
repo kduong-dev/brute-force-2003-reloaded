@@ -215,6 +215,14 @@ pub struct Goals {
     /// the goals pushed over the attack goal (EVT_SHOT_AT's GOAL_DODGE, the hit reactions) and the
     /// attack goal's start again under them (#385, #405, play_restart.rs)
     pub pushed: restart::State,
+    /// the grenade throw: its triggers' clocks (EVT_TGT_ENTRENCHED, EVT_TGT_IN_GROUP), its cooldown,
+    /// its stock of grenades and the goal while it runs (#386, play_throw.rs)
+    pub throw: throw::State,
+    /// GOAL_ATTACK_MOLOTOV's step and its route's timer (#374, play_special_goals.rs)
+    pub special: special_goals::State,
+    /// the goals a level's ai-triggers pushed over the brain's own, and the AI inventory's selection
+    /// (#428, play_ai_triggers.rs)
+    pub script: ai_triggers::Stack,
 }
 
 /// The attack goal's approach (brain+0x4a8, FUN_0002e490 / FUN_0002e9c0): 0 not decided (the
@@ -243,8 +251,22 @@ impl Goals {
     /// The goal it runs now, for the log and the watch: ATTACK_GUARD, PURSUE, the attack goal, a
     /// walk home, the patrol.
     fn now(&self) -> &'static str {
-        if self.toward {
+        if let Some(n) = self.script.name() {
+            scripted_name(n)
+        } else {
+            self.now_name()
+        }
+    }
+
+    /// The brain's own goal it runs now (`now` without the scripted goals over it), for the log: what an
+    /// ai-trigger's push covers (play_ai_triggers.rs).
+    pub fn now_name(&self) -> &'static str {
+        if self.throw.running() {
+            "THROW_GRENADE"
+        } else if self.toward {
             "PATH_TOWARD_HOME"
+        } else if self.fallback.pound {
+            "ATTACK_SM_GROUNDSHAKE"
         } else if let Some(o) = self.pushed.over() {
             match o {
                 restart::Over::Dodge(_) => "GOAL_DODGE (EVT_SHOT_AT)",
@@ -252,6 +274,8 @@ impl Goals {
             }
         } else if let Some(w) = self.fallback.walk {
             w.name()
+        } else if self.special.running() {
+            if self.special.busy() { "ATTACK_MOLOTOV (toggled)" } else { "ATTACK_MOLOTOV" }
         } else if self.guard > 0.0 {
             "ATTACK_GUARD (stuck)"
         } else if self.pursuit == Pursuit::On {
@@ -294,15 +318,18 @@ impl Goals {
         self.guard = 0.0;
         self.foe = None;
         self.fallback.fight_over();
+        self.throw.fight_over();
+        self.special.fight_over();
         // (nothing waits over the attack goal; a dodge or reaction still playing plays out)
         self.pushed = restart::State::default();
     }
 
     /// The attack goal's start again under a goal that ran over it (FUN_000377b0 at 0x37d85,
-    /// play_restart.rs): its approach decided again and ATTACK_VARY's behaviours dropped by its start
-    /// (`fight`, FUN_0002c9d0), the pursuit's state with it; the goal drawn, its timers and the walk
-    /// away from a target too close kept. The cover goals' start is the caller's (play_brain.rs: the
-    /// end called as the goal was pushed lets `cover::fight` start them again).
+    /// play_restart.rs; an event's GOAL_THROW_GRENADE, play_throw.rs `finish`): its approach decided
+    /// again and ATTACK_VARY's behaviours dropped by its start (`fight`, FUN_0002c9d0), the pursuit's
+    /// state with it; the goal drawn, its timers and the walk away from a target too close kept. The
+    /// cover goals' start is the caller's (play_brain.rs: the end called as the goal was pushed lets
+    /// `cover::fight` start them again).
     pub fn restart_attack(&mut self) {
         self.approach = Approach::Start;
         self.pursuit = Pursuit::Off;
@@ -315,6 +342,20 @@ impl Goals {
         self.approach = Approach::Start;
         self.pursuit = Pursuit::Off;
         self.fallback.walk = None;
+        // (a Molotov Mutant's run that was cut off starts again; one that has sent its toggle never ends)
+        if !self.special.busy() {
+            self.special.fight_over();
+        }
+    }
+
+    /// GOAL_THROW_GRENADE took the character over (play_throw.rs `begin`: an event's push calls the
+    /// running goal's end first, FUN_0003b750): a walk home (GOAL_PATH_TOWARD_HOME, GOAL_RETURN_HOME's
+    /// route) and the attack's approach and pursuit are given up and start again once the throw is
+    /// done; the walk away from a target too close is the fallback's (`fallback::interrupted`).
+    pub fn took_over(&mut self) {
+        self.toward = false;
+        self.home = false;
+        self.fight_paused();
     }
 
     /// The target and its distance as the fallback's frame saw them (BF_GOAL_WATCH).
@@ -337,6 +378,16 @@ impl Goals {
         self.home = false;
         self.chain = None;
         self.chain_last = None;
+    }
+}
+
+/// BF_GOAL_WATCH's name for a scripted goal on top (an ai-trigger's, play_ai_triggers.rs `Stack::name`):
+/// the ones the demo runs by their GOAL_ names less the prefix, marked as the script's.
+fn scripted_name(n: &'static str) -> &'static str {
+    match n {
+        "GOAL_ATTACK_SM_GUTTERBALL" => "ATTACK_SM_GUTTERBALL (scripted)",
+        "GOAL_ATTACK_SM_GROUNDSHAKE" => "ATTACK_SM_GROUNDSHAKE (scripted)",
+        _ => "a scripted goal",
     }
 }
 
@@ -537,6 +588,17 @@ fn drive(m: &mut Player, mt: i64, way: Vec2, ready: bool, fire: bool, back: bool
 pub fn stand(m: &mut Player) {
     brain::stop_walk(m);
     m.router.asked = 1;
+    m.router.avoid.stand();
+}
+
+/// A goal stands this frame **without a call of FUN_0004d970**: its update returns with the move output
+/// it zeroed first and never asks for a mode (GOAL_THROW_GRENADE's selection, use and timer, 0x35490), so
+/// the character stands and the pace record's mode asked stays what the last call wrote: its level goes on
+/// climbing or falling toward that one (play_routes.rs `pace_ramp`), where `stand` has it fall to a stand a
+/// notch at a time (#431). The walk stops and nothing of its move is kept for the next frame's turn, as in
+/// `stand`.
+pub fn stand_unasked(m: &mut Player) {
+    brain::stop_walk(m);
     m.router.avoid.stand();
 }
 
@@ -794,7 +856,8 @@ pub fn budget(d: f32, dy: f32) -> f32 {
 /// What an attack goal's draw comes to in the demo (EVT_ENEMY_SEEN's goal, `draw_attack`): its
 /// approach with the move held to the pace level and slowed near its stop (GOAL_ATTACK), or not
 /// (ATTACK_VARY, and DEBUG1's ATTACK_VARY half: its cover half is play_cover.rs's); None for a goal
-/// that stands (ATTACK_GUARD, ATTACK_GUARD_CROUCH; the goals of #26 and the mutants' tickets).
+/// that stands (ATTACK_GUARD, ATTACK_GUARD_CROUCH; the goals of #26), or that `fight` hands over
+/// before it asks (the Molotov Mutant's GOAL_ATTACK_MOLOTOV, play_special_goals.rs, #374).
 pub fn approaches(goal: i64) -> Option<bool> {
     match goal {
         GOAL_ATTACK => Some(true),
@@ -853,6 +916,9 @@ pub struct Foe {
     /// dodge (FUN_0002e2e0, `brain::quick`): T is 1.5 s for both of FUN_0002e330's clocks
     /// (`brain::sight_time`)
     pub quick: bool,
+    /// a human controls the target (FUN_00112800): the grenade goal's EVT_TGT_ENTRENCHED looks at the
+    /// own world point of such a target (play_throw.rs `Sense`)
+    pub human: bool,
 }
 
 impl Foe {
@@ -860,7 +926,8 @@ impl Foe {
     /// start); None when it isn't one of them or isn't a contact.
     pub fn of(m: &Player, who: Who, everyone: &[follow::Lead]) -> Option<Foe> {
         let l = everyone.iter().find(|l| l.who == who)?;
-        Some(Foe { who, at: l.at, point: l.point, head: l.head, hips: l.hips, unseen: m.sensor.unseen(who)?, blocked: m.sensor.blocked(who)?, raising: l.raising, quick: l.quick })
+        Some(Foe { who, at: l.at, point: l.point, head: l.head, hips: l.hips, unseen: m.sensor.unseen(who)?, blocked: m.sensor.blocked(who)?, raising: l.raising,
+                   quick: l.quick, human: l.human })
     }
 }
 
@@ -905,6 +972,12 @@ pub enum Act {
 pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, pursue: bool, leash: &Leash, standoff: f32, near: f32, label: &str, vx: &vary::Ctx,
              dt: f32) -> Act {
     let mut g = g;
+    // GOAL_ATTACK_MOLOTOV (#374, play_special_goals.rs): its own route walk and toggle, not the attack goals'
+    // approach (no stand-off, no fire, no pursuit: FUN_000370b0 is not FUN_0002e9c0)
+    // (its run walks firing nothing, or stands busy after the toggle; a refused start stands and fires)
+    if goal == special_goals::GOAL_ATTACK_MOLOTOV && special_goals::has_molotov_skill(m) {
+        return if special_goals::molotov(m, g, foe, leash, label, dt) { Act::Walks } else { Act::Stands };
+    }
     // (the target's entry's +0x28: how long the world's sight ray between the two characters'
     // points has met something, whichever way the character faces; the same ray as
     // `Sensor::scan`'s, FUN_0004cfd0 between the FUN_0004cea0 points)
@@ -1115,7 +1188,7 @@ fn approach_route(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, label: &str)
 /// point; FUN_00041660 into brain+0x930); else started (FUN_00025730(route, 1, 1), the state 2).
 /// The pursuer's line e072476b (5%) isn't said (the mutants' and the Red Hand's chatter: #36's).
 /// On the test map's floor the demo's straight walk always starts.
-fn pursue_start(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, leash: &Leash, label: &str) -> bool {
+pub fn pursue_start(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, leash: &Leash, label: &str) -> bool {
     let log = log_on();
     if !leash.inside(foe.at) {
         if log {
@@ -1223,7 +1296,8 @@ pub fn npc_fight(m: &mut Player, game: &Game, everyone: &[follow::Lead], g: Opti
         let goal = draw_attack(game, personality, u, |g| g == GOAL_ATTACK_COVER).unwrap_or(0);
         if log_on() {
             println!("t={:.2} brain {label}: its attack goal {goal} (personality h_{personality:08x}'s EVT_ENEMY_SEEN; no cover for an NPC){}", m.sim_time,
-                     if approaches(goal).is_some() { ": approaches" } else { ": stands" });
+                     if goal == special_goals::GOAL_ATTACK_MOLOTOV && special_goals::has_molotov_skill(m) { ": runs at its target (play_special_goals.rs)" }
+                     else if approaches(goal).is_some() { ": approaches" } else { ": stands" });
         }
         m.goals.attack = Some(goal);
     }
@@ -1237,12 +1311,20 @@ pub fn npc_fight(m: &mut Player, game: &Game, everyone: &[follow::Lead], g: Opti
     m.goals.vary.tick(dt);
     // (EVT_TGT_TOO_CLOSE and ATTACK_FALLBACK: it backs away from a target within its too-close
     // radius, firing, its look on the target; no cover goals to hold the event or to end: no brain)
-    if let fallback::Out::Walking { look: Some(look) } = fallback::run(m, g.as_deref_mut(), game, personality, Some(foe), everyone, &label, None, dt) {
-        let to = look - m.position;
-        if let Some(n) = m.npc.as_mut() {
-            n.face = (-to.x).atan2(-to.z);
+    match fallback::run(m, g.as_deref_mut(), game, personality, Some(foe), everyone, &label, None, dt) {
+        fallback::Out::Walking { look: Some(look) } => {
+            let to = look - m.position;
+            if let Some(n) = m.npc.as_mut() {
+                n.face = (-to.x).atan2(-to.z);
+            }
+            return NpcMove::Falls;
         }
-        return NpcMove::Falls;
+        // (GOAL_ATTACK_SM_GROUNDSHAKE, #374: the pound's clip holds it where it stands; it fires nothing)
+        fallback::Out::Special => {
+            stand_npc(m);
+            return NpcMove::Walks;
+        }
+        _ => {}
     }
     let yaw_of = |l: Vec3| (-l.x).atan2(-l.z);
     // (the goals run over its attack goal, play_restart.rs: EVT_SHOT_AT's GOAL_DODGE and the hit
@@ -1392,6 +1474,22 @@ mod tests {
         assert!(Leash { at: None, ..none }.inside(Vec3::splat(1e4)), "no home: anywhere");
     }
 
+    /// A goal that returns with its move zeroed and no call of FUN_0004d970 (GOAL_THROW_GRENADE's
+    /// selection, use and timer) leaves the pace record's mode asked as the last call wrote it; one that asks
+    /// for a stand (`stand`) writes 1 (#431).
+    #[test]
+    fn a_stand_that_asks_nothing_keeps_the_mode_asked() {
+        let mut m = Player::new(2);
+        m.router.asked = 4;
+        stand_unasked(&mut m);
+        assert_eq!(m.router.asked, 4);
+        m.router.asked = 2;
+        stand_unasked(&mut m);
+        assert_eq!(m.router.asked, 2);
+        stand(&mut m);
+        assert_eq!(m.router.asked, 1);
+    }
+
     /// FUN_000235d0: the margin inside the home area is the lower of the whole span less the
     /// height over the home and the radius less the distance across; FLT_MAX with the leash off.
     /// FUN_00024080: at the edge (under 1 m in, or outside) with the target outward, not homeward.
@@ -1428,7 +1526,8 @@ mod tests {
     /// dodging (FUN_0002e2e0, #384's goals: `Foe::quick`).
     #[test]
     fn shot_blockage_needs_the_clocks_and_the_goal() {
-        let foe = Foe { who: Who::Squad(0), at: Vec3::ZERO, point: None, head: Vec3::ZERO, hips: Vec3::ZERO, unseen: 0.0, blocked: 3.8, raising: false, quick: false };
+        let foe = Foe { who: Who::Squad(0), at: Vec3::ZERO, point: None, head: Vec3::ZERO, hips: Vec3::ZERO, unseen: 0.0, blocked: 3.8, raising: false, quick: false,
+                        human: false };
         assert!(!shot_blockage(GOAL_ATTACK, false, &Foe { blocked: 2.0, ..foe }), "2 s: not yet for a target in the open");
         assert!(shot_blockage(GOAL_ATTACK, false, &Foe { blocked: 2.0, quick: true, ..foe }), "2 s: over T for one in cover");
         assert!(!shot_blockage(GOAL_ATTACK, false, &Foe { blocked: 1.5, quick: true, ..foe }), "not at 1.5 s itself");

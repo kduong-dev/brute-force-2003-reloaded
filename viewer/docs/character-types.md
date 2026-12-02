@@ -342,18 +342,20 @@ Origins: **real** is the data's (the base type's own value kept, or the cut rost
 **rule** is the demo's by the rule above, **guess** is the demo's with no rule behind it; the
 product owner chose the hit points, the seats, the faces and the names (2026-11-07). Every class
 also has damage-multiplier 1 (real: the campaign types' own), the player flag, no vulnerabilities,
-no shield (real), radar-range 60 and kill reward 0 (rule), and its skill block kept (real):
+no shield (real), radar-range 60 and kill reward 0 (rule), and its skill block kept (real) except
+four the product owner changed (#407 and #205, **demo-own**, labelled guess in each class's `why`: Kingman's
+Berserker, the Subversive's and the Red Hand's Orbital Beam, the Terrorist's Cloak):
 
 | Class (key) | From | hp | Home slot, place | Face | Speeds | Skill-set / cost / recovery | Gun, items |
 |---|---|---|---|---|---|---|---|
-| Edward Kingman (`mp_edward_kingman`, real: the cut roster's flag h_1b39dea1; also in the Posse) | m03_c (311 hp) | 95 rule | 1, Tex's (top) | `face_kingman.tga` real | kept 0 / 1.41 / 4.53 / 6.2 guess | 5 CSKILL_KINGMAN / 3 / 1.5 real | Kman Auto, 5 Gas grenades real; 120 High ROF Ammo rule (count guess) |
-| Subversive (`mp_subversive_marine`, real: h_1f330430; also in the Posse) | m03_c (36) | 70 rule | 4, Hawk's (left; guess, #400) | `face_subversive.tga` real | Tex's 3 / 3.6 / 7.8 / 8.5 rule | 0 / 3 / 1.5 real | Confed LZR-23 real |
-| Red Hand (`mp_red_hand`, guess: no cut name) | e05 (31) | 55 rule | 3, Brutus's (bottom) | `demo_face_red_hand.tga`: the demo's own, `face_terrorist.tga` with the armour below the helmet in the Red Hand's tan and red and the Terrorist's own skin under the visor kept (#402), made at load, guess (the data has none) | Tex's rule | 0 / 3 / 1.5 real | Confed LZR-23 real |
-| Terrorist (`mp_terrorist`, real: the cut flag) | m03_c (25) | 50 rule | 2, Flint's (right; guess, #400) | `face_terrorist.tga` real | Tex's rule | 0 / 3 / 1.5 real | Confed LZR-23 real |
-| Supermutant (`mp_supermutant`, real: the cut flag; also in the Posse) | e23 (669) | 95 rule | 2, Flint's (right; the product owner's, #401) | `face_supermutant.tga` real | kept 0 / 2.3 / 5 / 7 guess | 17 CSKILL_BOSS_SUPERMUTANT / 1 / 1.5 real | MNR-7 Bio, 5 Energy grenades, death effect h_e19a8348 real; 60 Bio Ammo rule (count guess) |
-| Molotov Mutant (`mp_mutant_molotov`, guess) | e23 (55) | 55 rule | 1, Tex's (top; the product owner's, #401) | `demo_face_mutant_molotov.tga` guess (demo-derived: the shared mutant face, box cleared, recoloured from the fur skin h_fe8edd48) | kept guess | 20 CSKILL_MOLOTOV_MUTANT / 3 / 1.5 real | Confed LZR-10, 2 Gas grenades real |
-| Ugly Mutant (`mp_mutant_ugly`, guess) | e23 (55) | 75 rule | 3, Brutus's (bottom) | `demo_face_mutant_ugly.tga` guess (demo-derived: the shared face in its own colours, box cleared) | kept guess | 0 / 3 / 1.5 real | Confed LZR-10, 2 grenades h_fd437c4d (the Frag's pickup model) real |
-| Filthy Mutant (`mp_mutant_filthy`, guess; also in the Posse) | e23 (55) | 70 rule | 4, Hawk's (left) | `demo_face_mutant_filthy.tga` guess (demo-derived: box cleared, recoloured from the head skin h_1ac02ad3) | kept guess | 0 / 3 / 1.5 real | Confed LZR-10, 2 Gas grenades real |
+| Edward Kingman (`mp_edward_kingman`, real: the cut roster's flag h_1b39dea1; also in the Posse) | m03_c (311 hp) | 95 rule | 1, Tex's (top) | `face_kingman.tga` real | kept 0 / 1.41 / 4.53 / 6.2 guess | **3 CSKILL_TEX, Tex's Berserker / 6.5 / 1.2, his start and end sounds, max-stamina 100: demo-own guess** (#407: the product owner's request, the deathmatch Tex's numbers, objecttypes-dm.xml line 51, `<base name="mp_tex">`, not the campaign Tex's 2.2 / 1.8; in place of the campaign type's 5 CSKILL_KINGMAN / 3 / 1.5, the briefcase of #201, not built) | Kman Auto, 5 Gas grenades real; 120 High ROF Ammo rule (count guess); **a second Kman Auto in the second weapon slot (two of the same gun in the inventory), on the same High ROF Ammo: demo-own guess, against his data** (#407: his `<limit-weapon one="0 8" two="8 8">`, objecttypes-m03_c.xml line 71, has slot 1 take pistols and slot 2 take nothing, so a gun in slot 2 is the demo's, which `spawn_unit` allows because it doesn't check `slot_classes`), switched between as usual, no dual wield; in berserk it is held in his left hand and his left arm is posed as the mirror of his right (demo-own: only Tex's model has a SECOND_HAND and berserk clips; `play_mirror_arm.rs`), across his torso's plane while the arms hang, swing or run and the aim's while they aim; **a holster on each side of his hips and each pistol its side's own (#410): slot 1 on the right hip and in the right hand, slot 2 on the left hip and in the left hand, aimed and fired left-handed with his arms exchanged; a swap is side to side (the hand in use holsters at its own hip, the other draws from its own), the berserk's second gun comes from its own hip into its own hand, with no pop** (demo-own, #409 and #410: his model has no stow hardpoints and his motion set no draw; `play_holster.rs`, `play_reach.rs`); **a pickup replaces the pistol in his hand** (demo-own, #410: his data sends every pickup to slot 1) |
+| Subversive (`mp_subversive_marine`, real: h_1f330430; also in the Posse) | m03_c (36) | 70 rule | 4, Hawk's (left; guess, #400) | `face_subversive.tga` real | Tex's 3 / 3.6 / 7.8 / 8.5 rule | **9 CSKILL_ORBITAL_BEAM, the Confed Marine's / 55 / 2.3, max-stamina 100: demo-own guess** (#407: the product owner's request; the campaign type has skill-set 0) | Ion Beamer, 100 Energy Ammo (guess: the product owner's request of 2026-11-09, in place of the base's Confed LZR-23) |
+| Red Hand (`mp_red_hand`, guess: no cut name) | e05 (31) | 55 rule | 3, Brutus's (bottom) | `demo_face_red_hand.tga`: the demo's own, `face_terrorist.tga` with the armour below the helmet in the Red Hand's tan and red and the Terrorist's own skin under the visor kept (#402), made at load, guess (the data has none) | Tex's rule | **9 CSKILL_ORBITAL_BEAM, the Confed Marine's / 55 / 2.3, max-stamina 100: demo-own guess** (#407: the product owner's request; the campaign type has skill-set 0) | Saryl-45, 100 Particle Ammo (guess: the product owner's request of 2026-11-09, in place of the base's Confed LZR-23) |
+| Terrorist (`mp_terrorist`, real: the cut flag) | m03_c (25) | 50 rule | 2, Flint's (right; guess, #400) | `face_terrorist.tga` real | Tex's rule | **8 CSKILL_CLOAK, Gunthar Ghent's Cloak / 6 / 1.5, max-stamina 100, no sounds: demo-own guess** (#205: the product owner's request, the deathmatch Gunthar Ghent's numbers, objecttypes-dm.xml line 415, [his Cloak](skills/ghents-cloak.md); the campaign type has skill-set 0, cost 3, recovery 1.5) | Ion Beamer, 100 Energy Ammo (guess: the product owner's request of 2026-11-09, in place of the base's Confed LZR-23) |
+| Supermutant (`mp_supermutant`, real: the cut flag; also in the Posse) | e23 (669) | 95 rule | 2, Flint's (right; the product owner's, #401) | `face_supermutant.tga` real | kept 0 / 2.3 / 5 / 7 guess | **17 CSKILL_BOSS_SUPERMUTANT / 6 / 1.5, max-stamina 100: cost demo-own guess** (#212: the product owner's choice, 2026-11-09, where the campaign type's 1 a second left the bar still; recovery real; [the pound](skills/ground-pound.md)) | MNR-7 Bio, 5 Energy grenades, death effect h_e19a8348 real; 60 Bio Ammo rule (count guess) |
+| Molotov Mutant (`mp_mutant_molotov`, guess) | e23 (55) | 55 rule | 1, Tex's (top; the product owner's, #401) | `demo_face_mutant_molotov.tga` guess (demo-derived: the shared mutant face, box cleared, recoloured from the fur skin h_fe8edd48) | kept guess | 20 CSKILL_MOLOTOV_MUTANT / 3 / 1.5 real; built (#211: [the bottle, the lunge and the burst](skills/molotov-mutant.md), the player's design) | Confed LZR-10, 2 Gas grenades real |
+| Ugly Mutant (`mp_mutant_ugly`, guess) | e23 (55) | 75 rule | 3, Brutus's (bottom) | `demo_face_mutant_ugly.tga` guess (demo-derived: the shared face in its own colours, box cleared) | kept guess | **16 CSKILL_CORPSE_EATER / 3 / 1.5, max-stamina 100: demo-own guess** (#210: the product owner's request of 2026-11-09, the m03 types' numbers; the campaign type has skill-set 0; built: [the feed](skills/corpse-eater.md), as the Filthy Mutant's) | Foley 356 Tact, 25 11mm Ammo (guess: the product owner's request of 2026-11-09, in place of the base's Confed LZR-10) |
+| Filthy Mutant (`mp_mutant_filthy`, guess; also in the Posse) | e23 (55) | 70 rule | 4, Hawk's (left) | `demo_face_mutant_filthy.tga` guess (demo-derived: box cleared, recoloured from the head skin h_1ac02ad3) | kept guess | **16 CSKILL_CORPSE_EATER / 3 / 1.5, max-stamina 100: demo-own guess** (#210: the product owner's design, the m03 types' numbers; the campaign type has skill-set 0; built: [the feed](skills/corpse-eater.md)) | Jax-iP, 100 Sonic Ammo (guess: the product owner's request of 2026-11-09, in place of the base's Confed LZR-10) |
 
 **The cameras** (`Class::camera`; each with its reason in the class's `why` and the log, and `rule_gaps` checks the walk boom is
 2.9 - 4 m and the dead camera 3.5 - 4 m). **Every class has the common set, by the rule**: `CAMERA_COMMON`, **3.2 m at 1 degree** alive
@@ -403,9 +405,36 @@ colours those of its skin texture h_e2aebd26 (`red_hand_face`, texture name
 his visor, a mauve and pink-brown patch the first version had recoloured as armour, the demo's own too),
 not the data's,
 the skulls the real types' (h_fe6fa2af, h_18343e47, h_19da7869, h_17bd5b5c). The skills
-themselves aren't built (Kingman's briefcase #201, the corpse eater #210, the self-destruct #211,
-the ground pound #212): a class carries the skill block's numbers, and V says "has no special
-skill". The ammo items are data only: the squad's reserve is shared (play_ammo.rs). The speeds of
+themselves aren't built for most (Kingman's briefcase #201): those classes carry the skill block's
+numbers, and V says "has no special skill" for them; the Supermutant's ground pound is built (#212,
+[the pound](skills/ground-pound.md)). **The
+Molotov Mutant's is** (#211: the campaign type's CSKILL_MOLOTOV_MUTANT 20, cost 3, recovery 1.5, kept; the class's
+stamina update is on by the rule, which the campaign type's `h_e78efbb2` false has off (a controlled campaign type
+runs it too: `Skill::new` sets the flag on the character's copy); the product owner's
+design for a player, [skills/molotov-mutant.md](skills/molotov-mutant.md)): V lights a bottle held in his left hand
+(the HUD says "Self-Destruct", the stamina drains 3 a second, no fire), V again puts it away, and a hostile within
+5 m has him lunge, take 500 FLAME and burst into the cloud. **The Filthy and Ugly Mutants' corpse eater is too** (#210:
+CSKILL_CORPSE_EATER 16, the m03 types' cost 3 and recovery 1.5 kept; demo-own, the product owner's design, and the HUD's
+"Feast" while he feeds (the demo's caption: the class names nothing),
+[skills/corpse-eater.md](skills/corpse-eater.md)): V next to a dead body kneels him over it (the `eat_start` /
+`eat_idle` / `eat_stop` chain, the left hand's gore effect at the loop's three events), he feeds at 6 HP a second
+(the demo's value: the class has no heal and the data no rate) while his stamina drains 3 a second, and V again
+or moving off the body stands him up. The demo-own skills of #407 and #205 are built: `Class::skill` (`SkillOverride`: the skill-set, cost,
+recovery, max-stamina and the start and end sounds, written into the type's skill block by `apply_seated`)
+makes the Terrorist's Gunthar Ghent's Cloak (`CLOAK_DEMO`: skill-set 8, 6 / 1.5, no sounds; the same
+`own_type_skill` lets skill-set 8 through, [skills/ghents-cloak.md](skills/ghents-cloak.md)), the Red Hand's and the Subversive's an Orbital Beam (`play_effect_skills.rs` `own_type_skill`, as the
+Confed Marine's, #200) and Kingman's Tex's Berserker (the same function lets skill-set 3 through for a type
+of its own: it runs the squad's `Berserker` class, #121, with the second gun the class adds,
+`Class::extra_gun`; without Tex's berserk motion set or toggle clips the character keeps its own motions,
+the second gun is drawn at the press and held in the left hand at the mirror of the trigger hand's mount, with the left arm
+posed as the mirror of the right, `build_weapon` and `play_mirror_arm.rs`: the demo's own choice, since only Tex's model has
+the SECOND_HAND hardpoint and berserk clips; a model without the Biped's arm bones holds it at its SUPPORT_HAND, and one with
+none of the three can't draw a second gun; the mirror is across the torso's plane except while the arms aim, and the
+pistol that isn't in his hand hangs on a hip, with a timed switch of the demo's own, #409, `play_holster.rs`; since #410 one
+holster on each hip, each gun its own side's and its own hand's, the left one held and fired left-handed, his hands drawing and
+holstering side to side, `play_reach.rs`). Kingman's Berserker
+uses the deathmatch Tex's 6.5 / 1.2 (objecttypes-dm.xml line 51; the product owner's choice), not the campaign
+Tex's 2.2 / 1.8. The ammo items are data only: the squad's reserve is shared (play_ammo.rs). The speeds of
 a controlled or following member of a type of its own are its clips' root (`play_speed.rs`), so the
 values show only in an NPC's drive (play_enemies.rs).
 

@@ -1348,6 +1348,46 @@ mod tests {
         assert_eq!(run(&mut m, 0.1), 2);
     }
 
+    /// An enemy's ramp, as the Molotov Mutant's runs show it (#431; todo/132-mutants take02, take08 and
+    /// take10): a goal that asks the dash (FUN_000370b0: FUN_0004d970(brain, dir, 4, 1, 1)) climbs a notch
+    /// every 1.0 s, so a walk (level 2) whose timer has run out goes to a run the frame the dash is asked
+    /// and to the dash one notch later, take10's and take02's second runs (RUN 0.8-1.2 s, then DASH) and
+    /// take08's second mutant's three climbs. What leaves it at a walk through a throw is the throw's turn
+    /// asking mode 2 and nothing after it (0x33e3e, 0x35490: `goals::stand_unasked`): a stand's mode 1 would
+    /// have the level fall to 1 (FUN_00058a20, 0.3 s) and the run after the throw start from a walk.
+    #[test]
+    fn a_walk_held_through_a_throw_runs_at_once_after_it() {
+        let dt = 1.0 / 60.0;
+        let run = |m: &mut Player, t: f32| {
+            for _ in 0..(t / dt).round() as i32 {
+                pace_ramp(m, dt);
+            }
+            m.router.cap
+        };
+        // (the first run: from level 2 with its timer out, any mode but the follow's)
+        let walking = || {
+            let mut m = Player::new(2);
+            m.command.mode = brain::Mode::MoveOut;
+            m.router.cap = 2;
+            m.router.cap_left = 0.0;
+            m
+        };
+        let mut m = walking();
+        m.router.asked = 2;
+        assert_eq!(run(&mut m, 1.5), 2, "a walk asked: the level holds");
+        m.router.asked = 4;
+        assert_eq!(run(&mut m, dt), 3, "the dash asked again: a run in the first frame");
+        assert_eq!(run(&mut m, 0.9), 3, "RUN for a second");
+        assert_eq!(run(&mut m, 0.15), 4, "then the dash");
+        // (the stand a throw used to leave: the level falls and the run starts from a walk)
+        let mut m = walking();
+        m.router.asked = 1;
+        assert_eq!(run(&mut m, 1.5), 1, "a stand asked: the level falls to a stand");
+        m.router.asked = 4;
+        assert_eq!(run(&mut m, 0.5), 2, "and the run after it starts at a walk, past the 0.3 s");
+        assert_eq!(run(&mut m, 1.2), 3);
+    }
+
     /// A test map NPC set to follow (#364) walks routes and has the squad's pace record as a member
     /// of FOLLOW does (0.17 s a notch, the walk at 2.7 m and the run at 4 m of a route's end); one
     /// that doesn't follow, an enemy on the map, and a member of another mode keep what they had.

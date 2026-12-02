@@ -14,7 +14,7 @@
 //!   Z           crouch / stand (kneel standing still, crouch walk on the move)
 //!   Right mouse aim: upper body turns to the camera direction, legs keep running;
 //!               backpedal when moving away
-//!   Mouse       look (click to capture, Esc to release)
+//!   Mouse       look (click to capture; Esc opens the pause menu, which frees it)
 //!   Left mouse  fire (hold)
 //!   Q           switch weapon
 //!   R           reload early (the demo's own: the game reloads only by itself, see play_ammo.rs)
@@ -29,6 +29,7 @@
 //!   1-4         Brutus / Flint / Hawk / Tex
 //!   V           the special skill on / off (the game's White button; play_skills.rs)
 //!   I           in a mission, the objectives menu (the game's BACK; play_objectives.rs)
+//!   Esc         the pause menu (the game's START; play_pause_menu.rs)
 //!
 //! Movement is root motion: each frame the character moves by exactly what the playing clip's
 //! root channel moves. Clips are looked up by their real names (animation names are hashes of
@@ -71,14 +72,16 @@ const CHARACTERS: [&str; 5] = ["brutus", "flint", "hawk", "tex", ""];
 /// BF_CHARACTER: the character the player starts as, a squad slot: a name from CHARACTERS
 /// ("brutus", "flint", "hawk", "tex"; any case) or its number (0-3, the numbers the docs' recipes
 /// use); Tex when unset. Before #330 only the number parsed, so a name silently gave Tex.
-fn start_character() -> usize {
-    let Ok(v) = std::env::var("BF_CHARACTER") else { return 3 };
+fn start_character(chosen: Option<usize>) -> usize {
+    // (the front end's MATCH SETUP picks the slot; BF_CHARACTER still wins, as a test hook: #420)
+    let default = chosen.map_or(3, |c| c % SQUAD);
+    let Ok(v) = std::env::var("BF_CHARACTER") else { return default };
     let v = v.trim().to_lowercase();
     match CHARACTERS[..SQUAD].iter().position(|c| *c == v) {
         Some(slot) => slot,
         None => v.parse::<usize>().map_or_else(|_| {
             eprintln!("BF_CHARACTER={v:?} is neither a squad name nor a number: Tex");
-            3
+            default
         }, |n| n % SQUAD),
     }
 }
@@ -234,6 +237,79 @@ pub fn load_game() -> Result<Game, String> {
     Ok(game)
 }
 
+/// Loads what the match's squads are made of (play_bots.rs `team_types`), once the map is in. The
+/// game's own squads name the four types of their library in mp_common (game-options `<character
+/// h_fa8c572a>`), so those types are loaded with their models (`Game::load_type_assets` on
+/// mp_common, the four names its entries give) and their library's skills by name
+/// (`Game::load_squad_library`: the squad deathmatch damage multiplier and skill rates). The demo's
+/// squads are classes of campaign types the map hasn't (character_class.rs `Class::base`, e.g.
+/// "edward kingman@m03_c"), so the archives those types are in are loaded and the classes added
+/// (`Game::add_classes`). Whatever still isn't there keeps its slot's own type (`team_types`'
+/// filter). What was loaded is listed under BF_COMBAT_LOG.
+pub fn load_match_squads(game: &mut Game, rules: &match_rules::Rules) {
+    let mut archives: Vec<&str> = vec![];
+    let mut libraries: Vec<String> = vec![];
+    let mut types: Vec<u32> = vec![];
+    for place in rules.squads.into_iter().flatten() {
+        if let Some(squad) = game.option_squads.get(place) {
+            if !libraries.contains(&squad.library) {
+                libraries.push(squad.library.clone());
+            }
+            // (the four types its members name: the character-options entries' h_fa8c572a)
+            for &a in &squad.members {
+                if let Some(c) = game.option_characters.iter().find(|c| c.archetype == a) {
+                    if !types.contains(&c.squad_type) {
+                        types.push(c.squad_type);
+                    }
+                }
+            }
+            continue;
+        }
+        let squad = place.checked_sub(game.option_squads.len())
+            .and_then(|i| bf_viewer::bf::character_class::SQUADS.get(i));
+        for seat in squad.into_iter().flat_map(|s| s.members.iter()) {
+            if let Some((_, archive)) = seat.class.base.split_once('@') {
+                if !archives.contains(&archive) {
+                    archives.push(archive);
+                }
+            }
+        }
+    }
+    if archives.is_empty() && libraries.is_empty() {
+        return;
+    }
+    for library in &libraries {
+        if let Err(e) = game.load_squad_library(&data_dir(), library) {
+            eprintln!("squads: no {library} skills from mp_common: {e}");
+        }
+    }
+    // (the types with their models, out of mp_common's objecttypes-sdm_*.xmb: the four a squad
+    // names are the only ones kept)
+    let mut results = if types.is_empty() {
+        vec![]
+    } else {
+        game.load_type_assets(&data_dir(), &["mp_common"], "en", |t| types.contains(&t.key))
+    };
+    if !archives.is_empty() {
+        results.extend(game.load_type_assets(&data_dir(), &archives, "en", |_| true));
+    }
+    let made = if archives.is_empty() { 0 } else { game.add_classes().iter().filter(|r| r.1.is_ok()).count() };
+    if std::env::var("BF_COMBAT_LOG").is_ok() {
+        println!("squads: {} libraries ({}), {} types, {} archives ({made} classes made)", libraries.len(),
+                 libraries.join(", "), types.len(), archives.len());
+        for &k in &types {
+            let t = game.character_type(k);
+            println!("squad type h_{k:08x}: {} ({})", t.map_or_else(|| "not loaded".into(), |_| game.type_label(k)),
+                     if t.is_some_and(|t| game.has_model(t)) { "model" } else { "no model" });
+        }
+        for (archive, r) in results {
+            if let Err(e) = r {
+                eprintln!("squads: no types from {archive}: {e}");
+            }
+        }
+    }
+}
+
 /// The data the demo adds beside the map's (`map`: "flat" for none): the default level's, `BF_LEVEL`
 /// (e01), and the multiplayer bank's sounds. The first mission's sounds are what the footsteps and
 /// landings play (its world materials: the surfaces' footstep / landing sets; the multiplayer bank
@@ -281,6 +357,9 @@ pub fn load_map(game: &mut Game, map: &str) -> Option<Level> {
         if let Err(e) = game.load_level_streams(&data_dir(), map, "en") {
             eprintln!("no streamed sounds for {map}: {e}");
         }
+        // the waves of its music bank give their names to the sounds that play them, for the
+        // logs (the game finds a wave by its file record's place, never by its name: #398)
+        game.load_music_names(&data_dir(), map);
     }
     load_default_level(game, map);
     let loaded = loaded?;
@@ -668,10 +747,52 @@ pub struct LoadedMap {
 #[derive(Resource)]
 struct CurrentMap(String);
 
+/// The four places a squad's members take round the radar, by their types' HUD slots (h_072ab4af,
+/// 1-4): `squad_menu::SLOT_ORDER` names each slot's CHARACTERS place (Tex 1 the top, Flint 2 the
+/// right, Brutus 3 the bottom, Hawk 4 the left: FUN_000c84e0). None unless `slots` is the four
+/// once each (every squad of the data's is, and every demo seat's).
+fn seat_places(slots: [i64; SQUAD]) -> Option<[usize; SQUAD]> {
+    let mut seen = [false; SQUAD];
+    let mut places = [0; SQUAD];
+    for (i, &slot) in slots.iter().enumerate() {
+        let s = usize::try_from(slot).ok().filter(|s| (1..=SQUAD).contains(s))?;
+        if std::mem::replace(&mut seen[s - 1], true) {
+            return None;
+        }
+        places[i] = squad_menu::SLOT_ORDER[s - 1];
+    }
+    Some(places)
+}
+
+/// Seats the player's squad by its members' HUD slots (their types' h_072ab4af), as the game's
+/// squad list puts a character at its type's place round the radar (FUN_000c84e0: 1 the top, 2 the
+/// right, 3 the bottom, 4 the left) and as the test map's predefined squads are seated
+/// (play_testsquad.rs `seat`, #339): the squad page's member order is the `<squad>` entry's, not
+/// the radar's, so a squad deathmatch's four portraits would otherwise stand in roster order. A
+/// squad the map has no type for (its campaign slot keeps its own), or one whose types aren't the
+/// four slots once each, is left as it is.
+fn seat_squad(game: &Game, player: &mut Player, squad: &mut Squad) {
+    let members: Vec<usize> = (0..squad.0.len()).filter(|&i| squad.0[i].in_squad()).collect();
+    if members.len() + 1 != SQUAD {
+        return;
+    }
+    let kinds = [player.kind, squad.0[members[0]].kind, squad.0[members[1]].kind, squad.0[members[2]].kind];
+    let slots = kinds.map(|kind| game.character_type(kind).map_or(0, |t| t.footstep_type));
+    let Some(places) = seat_places(slots) else { return };
+    player.character = places[0];
+    for (n, &i) in members.iter().enumerate() {
+        squad.0[i].character = places[n + 1];
+    }
+}
+
 /// Put a loaded map in place to play (its resources; `setup` and the plugins spawn it as
 /// AppState::Playing begins).
-pub fn begin_play(commands: &mut Commands, map: LoadedMap) {
-    let LoadedMap { game, level, deathmatch, map, test } = map;
+pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::Rules) {
+    let LoadedMap { mut game, level, deathmatch, map, test } = map;
+    // (the front end's MATCH SETUP rules and this match's clock: play_match.rs; none from any
+    // other way of starting a map)
+    commands.insert_resource(rules);
+    commands.insert_resource(match_rules::Match::new());
     // the difficulty every hit on a character is stepped by (play_damage.rs)
     let difficulty = damage::Difficulty::for_session(&game, &map);
     if std::env::var("BF_COMBAT_LOG").is_ok() {
@@ -681,13 +802,55 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap) {
     commands.insert_resource(difficulty);
     // (the test map of a test session: its own start squad, below)
     let test_map = test && map == editor::TEST_LEVEL;
+    // (the front end's bot squads: play_bots.rs; only a multiplayer map's match has them, and
+    // only while it plays are the squad and their teams hostile: play_damage.rs `bots_hostile`)
+    let multiplayer = damage::multiplayer_map(&game, &map);
+    let bot_squads = if multiplayer { rules.bots } else { 0 };
+    // (the squad page's two teams, from the game's own squad list, game-options' <squad> entries:
+    // play_bots.rs `team_types`; a mission's map plays the campaign squad, as it always did)
+    // (a demo squad's classes are campaign types the map hasn't: their archives load here, before
+    // the types are picked)
+    load_match_squads(&mut game, &rules);
+    let team = rules.squads[0].filter(|_| multiplayer).and_then(|p| play_bots::team_types(&game, p));
+    let enemy = rules.squads[1].filter(|_| multiplayer).and_then(|p| play_bots::team_types(&game, p));
+    if std::env::var("BF_COMBAT_LOG").is_ok() {
+        for (n, types) in [("team 1", team), ("team 2", enemy)] {
+            if let Some(types) = types {
+                let names: Vec<String> = types.iter().map(|k| k.map_or_else(|| "its own type".into(), |k| game.type_label(k))).collect();
+                println!("squad {n}: {}", names.join(", "));
+            }
+        }
+    }
     commands.insert_resource(CurrentMap(map));
     // a level whose squad its spawn-triggers spawn starts each member at its own (#102,
     // play_triggers.rs), led by BF_CHARACTER's if the level has them
     let spawns = level.as_ref().map(|l| triggers::squad_spawns(&game, l)).unwrap_or_default();
-    let start = spawns.leader(start_character());
+    let start = spawns.leader(start_character(rules.character));
     let mut player = player_at_start(start, &spawns);
     let mut squad = squad_at_start(start, deathmatch, &spawns);
+    if let Some(types) = team {
+        // (the squad page's squad, in its member order: the player takes their member's type, the
+        // squad their own; a slot the map's data has no type for keeps its own)
+        if let Some(k) = types.get(player.character).copied().flatten() {
+            player.kind = k;
+        }
+        for m in squad.0.iter_mut().filter(|m| m.in_squad()) {
+            if let Some(k) = types.get(m.character).copied().flatten() {
+                m.kind = k;
+            }
+        }
+        // (the game's radar seats each character at its type's HUD slot (h_072ab4af,
+        // FUN_000c84e0), as the test map's predefined squads do: the squad page's member order is
+        // the roster's, so without this the four portraits would stand in that order)
+        seat_squad(&game, &mut player, &mut squad);
+    }
+    damage::set_bot_match(bot_squads > 0 || enemy.is_some());
+    if let Some(types) = enemy {
+        play_bots::spawn_enemy(&mut squad, &types, damage::BOT_TEAMS[0], 1 + bot_squads * play_bots::SQUAD_SIZE);
+    }
+    if bot_squads > 0 {
+        play_bots::spawn(&mut squad, bot_squads);
+    }
     // the test map starts with the player's character alone, or the squad its hooks ask for
     // (#302, play_testsquad.rs); any other map with its own squad
     if test_map {
@@ -942,7 +1105,7 @@ fn main() {
         if test_map {
             testmap::load_weapon_data(&mut game);
         }
-        let start = start_character();
+        let start = start_character(None);
         // BF_DUMP_TYPES=1  the character types of the loaded archives (character_type.rs:
         // `character_type_report`), their placements and the squad's check, and exit; `all`:
         // every archive of data/ loaded first (the whole cast: 128 types, 542 placements);
@@ -1060,6 +1223,10 @@ fn main() {
     if background::on() {
         plugins = plugins.disable::<bevy::gilrs::GilrsPlugin>();
     }
+    // (a capture's frames repeat from one run to the next: pipelines built as they're queued and no
+    // compute threads here, no indirect drawing below in `plugin`, one thread per schedule in
+    // `finish`: play_determinism.rs)
+    plugins = determinism::configure(plugins);
     app.add_plugins(plugins)
         .insert_resource(ClearColor(Color::BLACK))
         .insert_resource(AmbientLight { brightness: 220.0, ..default() })
@@ -1086,7 +1253,8 @@ fn main() {
             app.insert_resource(testmap::TestMap::for_session());
         }
         let mut commands = app.world_mut().commands();
-        begin_play(&mut commands, l);
+        // (BF_MATCH's limits on a map started with BF_MAP: play_match.rs)
+        begin_play(&mut commands, l, match_rules::Rules::from_env());
         app.world_mut().flush();
     }
     let playing = in_state(AppState::Playing);
@@ -1102,6 +1270,11 @@ fn main() {
         .add_plugins(shake::plugin)
         .add_plugins(effects::plugin)
         .add_plugins(skills::plugin)
+        .add_plugins(effect_skills::plugin)
+        .add_plugins(corpse_eater::plugin)
+        .add_plugins(ground_pound::plugin)
+        .add_plugins(bio::plugin)
+        .add_plugins(molotov::plugin)
         .add_plugins(damage::plugin)
         .add_plugins(liquids::plugin)
         .add_plugins(reticle::plugin)
@@ -1111,6 +1284,7 @@ fn main() {
         .add_plugins(vengar::plugin)
         // (after the Vengar view's: its pass follows that one's in the render graph)
         .add_plugins(scope_view::plugin)
+        .add_plugins(dof::plugin)
         .add_plugins(radar_disc::plugin)
         .add_plugins(warmup::plugin)
         .add_plugins(ui_guard::plugin)
@@ -1120,6 +1294,7 @@ fn main() {
         .add_plugins(triggers::plugin)
         .add_plugins(triggers::sounds::plugin)
         .add_plugins(script::plugin)
+        .add_plugins(script_body::plugin)
         .add_plugins(brain::plugin)
         .add_plugins(orders::plugin)
         .add_plugins(placed_fx::plugin)
@@ -1136,6 +1311,7 @@ fn main() {
         .add_plugins(faces::plugin)
         .add_plugins(chatter::plugin)
         .add_plugins(squad_menu::plugin)
+        .add_plugins(pause_menu::plugin)
         .add_plugins(nav::plugin)
         .add_plugins(routes::plugin)
         .add_plugins(speed::plugin)
@@ -1145,7 +1321,10 @@ fn main() {
         .add_plugins(cover::plugin)
         .add_plugins(hud_fade::plugin)
         .add_plugins(fallback::plugin)
+        .add_plugins(throw::plugin)
+        .add_plugins(ai_triggers::plugin)
         .add_plugins(demo_music::plugin)
+        .add_plugins(determinism::plugin)
         .init_resource::<UsePanel>()
         .init_resource::<AiHits>()
         .init_resource::<GameRandom>()
@@ -1158,10 +1337,16 @@ fn main() {
         .add_systems(Update, spawn_splashes.after(update_player).run_if(playing.clone()))
         .add_systems(Update, turn_sky.run_if(playing.clone()))
         .add_systems(Update, run_liquid_clock.run_if(playing.clone()))
-        .add_systems(Update, (back_to_menu, audio_probe).run_if(playing))
-        .add_systems(PostUpdate, bf_viewer::level_scene::follow_sky.before(bevy::transform::TransformSystem::TransformPropagate))
-        .run();
+        .add_systems(Update, (back_to_menu, audio_probe, match_rules::update).run_if(playing))
+        .add_systems(PostUpdate, bf_viewer::level_scene::follow_sky.before(bevy::transform::TransformSystem::TransformPropagate));
+    // (one thread for every schedule, and the app's clock the capture's: after every plugin has added its own)
+    determinism::finish(&mut app);
+    app.run();
 }
+
+#[path = "play_match.rs"]
+pub(crate) mod match_rules;
+mod play_bots;
 
 #[path = "play_hud.rs"]
 mod hud;
@@ -1237,10 +1422,32 @@ mod bolts;
 mod rays;
 #[path = "play_minigun.rs"]
 mod minigun;
+#[path = "play_ground_pound.rs"]
+mod ground_pound;
 #[path = "play_shake.rs"]
 mod shake;
 #[path = "play_skills.rs"]
 mod skills;
+#[path = "play_effect_skills.rs"]
+mod effect_skills;
+#[path = "play_mirror_arm.rs"]
+mod mirror_arm;
+#[path = "play_holster.rs"]
+mod holster;
+#[path = "play_reach.rs"]
+mod reach;
+#[path = "play_air_strike.rs"]
+mod air_strike;
+#[path = "play_wrath.rs"]
+mod wrath;
+#[path = "play_cloak.rs"]
+mod cloak;
+#[path = "play_molotov_mutant.rs"]
+mod molotov;
+#[path = "play_corpse_eater.rs"]
+mod corpse_eater;
+#[path = "play_bio.rs"]
+mod bio;
 #[path = "play_background.rs"]
 mod background;
 #[path = "play_focus.rs"]
@@ -1259,6 +1466,8 @@ mod ragdoll;
 mod vengar;
 #[path = "play_scope_view.rs"]
 mod scope_view;
+#[path = "play_dof.rs"]
+mod dof;
 #[path = "play_radar_disc.rs"]
 mod radar_disc;
 #[path = "play_ui_guard.rs"]
@@ -1275,6 +1484,8 @@ mod flags;
 mod objectives;
 #[path = "play_script.rs"]
 mod script;
+#[path = "play_script_body.rs"]
+mod script_body;
 #[path = "play_brain.rs"]
 mod brain;
 #[path = "play_orders.rs"]
@@ -1303,6 +1514,8 @@ mod vision;
 mod chatter;
 #[path = "play_squad_menu.rs"]
 mod squad_menu;
+#[path = "play_pause_menu.rs"]
+mod pause_menu;
 #[path = "play_nav.rs"]
 mod nav;
 #[path = "play_routes.rs"]
@@ -1327,8 +1540,16 @@ mod fallback;
 mod vary;
 #[path = "play_restart.rs"]
 mod restart;
+#[path = "play_throw.rs"]
+mod throw;
+#[path = "play_special_goals.rs"]
+mod special_goals;
+#[path = "play_ai_triggers.rs"]
+mod ai_triggers;
 #[path = "play_demo_music.rs"]
 mod demo_music;
+#[path = "play_determinism.rs"]
+mod determinism;
 use bf_viewer::arena as world;
 
 /// The map's level (drawn at startup), if playing on one.
@@ -1720,6 +1941,9 @@ struct Layer {
     /// how long (s) it takes to fade in over the others: FADE, or a ready time when it's the gun
     /// going up or down (#140, `ready_times`)
     fade: f32,
+    /// a script's clip (a 104, play_script_body.rs): the fade-in is smoothstep-eased
+    /// (`script_body::smoothstep`) and the clip is played in place, its root moving nothing
+    script: bool,
 }
 
 #[derive(Default, Clone, Copy, PartialEq, Debug)]
@@ -2005,12 +2229,30 @@ struct HeldWeapon {
     shell: Option<Hardpoint>,
     /// fire direction in the weapon's frame
     fire_dir: Vec3,
+    /// its TRIGGER_GRIP hardpoint's point in its own frame (the origin without one): where a hand
+    /// holds it, the point Kingman's hand carries along its path to and from the holster (#410,
+    /// play_reach.rs `Holstered`)
+    grip: Vec3,
+    /// **Demo-own (#410):** a gun of the left side, held and fired with the left hand: the second
+    /// slot's of the type with the demo's holsters (Kingman's), which hangs on his left hip; its
+    /// `in_hand` and `second_hand` are both the left hand's mount, the mirror of the trigger hand's,
+    /// and his arms are exchanged while it is the gun in hand (`step_player`). False for every other
+    /// gun: the right hand's
+    left: bool,
     /// placement under a joint (bone, rotation, translation): in hand, and stowed at each of the
-    /// character's stow hardpoints (`weapon::STOW`; its slot's place picks one, `StowPlaces`)
+    /// character's stow hardpoints (`weapon::STOW`; its slot's place picks one, `StowPlaces`).
+    /// **Demo-own (#409):** the Berserker-carrying type of a model with none of them (Kingman) hangs
+    /// whichever gun isn't in his hand on his left hip, places 0 and 1 both (play_holster.rs
+    /// `Holsters::mounts`)
     in_hand: Option<(usize, Quat, Vec3)>,
     stow: [Option<(usize, Quat, Vec3)>; 3],
     /// and in the second hand (Tex's berserk): its trigger grip at the character's SECOND_HAND
-    /// hardpoint, as the gun in hand's at TRIGGER_HAND (weapon.rs); None for a model without it
+    /// hardpoint, as the gun in hand's at TRIGGER_HAND (weapon.rs). **Demo-own (#407, the product
+    /// owner's choice):** a model without a SECOND_HAND (only Tex's has one) holds it at the
+    /// mirror of the trigger hand's mount on its left hand, which its mirrored arm poses
+    /// (play_mirror_arm.rs), or without the Biped's arm bones at its SUPPORT_HAND, so the demo's
+    /// Edward Kingman class can run the Berserker; None for a model with none of the three, which
+    /// can't draw a second gun (`skills::other_gun`)
     second_hand: Option<(usize, Quat, Vec3)>,
     /// no gun: the slot's stand-in from a weapon pickup's release_weapon to its grab_weapon
     /// (play_weapon_pickups.rs `release`), the game's hand holder empty then (FUN_0014dc50 finds
@@ -2439,6 +2681,17 @@ struct Loaded {
     aim_chain: Vec<usize>,
     /// spine bones carrying the trigger arm (not the head, not above the legs): turned to aim guns
     arm_chain: Vec<usize>,
+    /// the two arms, to pose the left as the mirror of the right while a second gun is held (the
+    /// demo's own, #407, play_mirror_arm.rs); None for a model with a SECOND_HAND (Tex's, whose
+    /// berserk has clips of its own) or without the Biped's arm bones
+    mirror_arm: Option<mirror_arm::MirrorArm>,
+    /// the two hip holsters (one on each side of the pelvis, #410), for the type that carries the Berserker on a model with no stow
+    /// hardpoints of its own (the demo's own, #409, play_holster.rs: Edward Kingman's class); None
+    /// for every other character
+    holsters: Option<holster::Holsters>,
+    /// the arms that reach to that holster to draw and holster its guns (the demo's own, #410,
+    /// play_reach.rs); None for every character without `holsters`
+    reach: Option<reach::Arms>,
     /// left / right lowest foot bones and their planted (resting) heights
     feet: [usize; 2],
     /// how far the model is raised so its soles stand on the floor: the floor is GROUND under
@@ -2471,15 +2724,26 @@ struct Loaded {
     /// on the face at its attach_item
     face_clips: [Option<OverlayClip>; 2],
     throw_clips: [Option<OverlayClip>; 2],
-    /// the stance's place_hi overlay (Sc_w1/w2_place_hi: a Roller or Sentry set down)
+    /// the stance's place overlay (its type's OMT_PLACE_ITEM_HIGH, `place_names`: Sc_w1/w2_place_hi, the
+    /// Supermutant's Sc_w1/w2_gutter_ball: a Roller or Sentry set down)
     place_clips: [Option<OverlayClip>; 2],
-    /// the throwing hand: bone and the grip point in its frame
+    /// the throwing hand: bone and the grip point in its frame (from the throw clip, else the place clip)
     throw_hand: Option<(usize, Vec3)>,
-    /// the skill's toggle overlays, [on, off] by stance (the motion set's OMT_SPECIAL_ON / OFF,
-    /// `Game::skill_overlays`; play_skills.rs): Tex's Sc_w1_bz_start / bz_stop, Hawk's
-    /// Sc_w1/w2_activate_stealth. (Brutus's Sc_w1/w2_spirit is loaded too, but his toggle never
-    /// plays it: it returns 0, FUN_0013bfe0.)
+    /// the skill's toggle overlays, [on, off] by stance (its type's motion set's OMT_SPECIAL_ON / OFF,
+    /// `Game::skill_overlays`; play_skills.rs): Tex's Sc_w1_bz_start / bz_stop (the deathmatch and
+    /// sdm_bf Texes' too: they have `ms_tex`), Hawk's Sc_w1/w2_activate_stealth. (Brutus's
+    /// Sc_w1/w2_spirit is loaded too, but his toggle never plays it: it returns 0, FUN_0013bfe0.)
     skill_clips: [[Option<OverlayClip>; 2]; 2],
+    /// the clips of its type's MT_TOGGLE_SPECIAL MOTION (motion type 45) by stance: the whole-body
+    /// motion a toggle that returns 2 asks for (play_skills.rs `Toggle::Motion`, `start_pose`).
+    /// Only the Outcast Shaman's set has one, `spirit` (`Sc_w1_spirit` / `Sc_w2_spirit`: Brutus's
+    /// clips, the ferals' animation set; the Wrath's pose, #208); the squad's sets have none
+    pose_clips: [Option<OverlayClip>; 2],
+    /// the corpse eater's three clips (#210), from its type's motion set's MOTIONs: MT 37
+    /// `eat_start` (the kneel), MT 41 `eat_idle` (the 9.13 s loop whose events the gore is spawned
+    /// at) and MT 40 `eat_stop` (the stand-up). The whole body's, played by play_corpse_eater.rs's
+    /// `CorpseEater` through `SkillKind::feeding`
+    eat_clips: [Option<OverlayClip>; 3],
     /// its type's MOTION table resolved to its clips (#129, play_enemies.rs): an enemy's gait,
     /// reactions and the test hook's motions
     motions: enemies::Motions,
@@ -2692,6 +2956,11 @@ struct Player {
     /// a place-on-ground type was set down on this press (wait for the button to come up)
     place_latch: bool,
     throwing: Option<Throw>,
+    /// the AI's throw impulse is on (char+0x748 bit 2: set by GOAL_THROW_GRENADE's start, 0x353ce,
+    /// cleared by the throw clip's release event, 0x117d01, and the goal's end): the grenade leaves
+    /// at 12 + 18 p^2 over its mass along the body's facing (FUN_00122ea0, `grenade::ai_throw_velocity`),
+    /// not the player's 16 + 7 p^2 along the camera's aim (play_throw.rs)
+    ai_throw: bool,
     /// set at a throw's release: (power, type, placed); the grenade leaves the hand once the
     /// pose is known
     pending_release: Option<(f32, usize, bool)>,
@@ -2717,6 +2986,10 @@ struct Player {
     /// hitpoints (the character's combat-target hitpoints at the start)
     health: f32,
     max_health: f32,
+    /// the bio build-up (char+0x554, #419, play_bio.rs): what type-3 hits have taken after every
+    /// factor, less FUN_00125210's fall, clamped to 0..max HP; a vaporise zeroes it, and the game's
+    /// only reader is the corpse rule (a body already dead vaporises once it passes half max HP)
+    bio: f32,
     /// stamina and its maximum (the game's char+0x490 / +0x494: both the type's max-stamina at
     /// spawn, 0x12f46e), and the special skill it pays for (play_skills.rs)
     stamina: f32,
@@ -2731,8 +3004,11 @@ struct Player {
     /// 0x1257a7, so FUN_00115d50 skips FUN_000dfff0) and no shoves, the game takes the body out
     /// at once (FUN_001252b0: its removal timer -99, a squad member out of the world) and the
     /// demo hides it (`ragdoll::hide_vaporised`). The vaporise's effect, the carrier blast that
-    /// chains and the corpse's bio build-up are #147's
+    /// chains and the bio build-up are #147's (#419 for the build-up)
     vaporised: bool,
+    /// the bioreactive death's vaporise, for play_bio.rs to take (#147): where the body was, who
+    /// killed it and its max HP (the blast's owner and its factor), set with `vaporised`
+    vaporise: Option<(Vec3, Option<Who>, f32)>,
     /// the body once dead: the game's ragdoll (play_ragdoll.rs, #259)
     ragdoll: Option<ragdoll::Ragdoll>,
     /// shoves requested of its ragdoll (the world's queue entries for it, FUN_000e00b0
@@ -2822,6 +3098,20 @@ struct Player {
     muzzle_off: f32,
     /// 0..1 blend of gun aiming (turning the arm chain onto the crosshair)
     aim_weight: f32,
+    /// 0..1 how far the arm without the gun in hand has been taken over by the mirror of the one
+    /// with it while a second gun is held, ramping over `mirror_arm::BLEND_TIME` as it is drawn and
+    /// stowed (the demo's own, #409, `step_player`); with `Loaded::reach`, while the second gun's own
+    /// hand holds it (#410)
+    mirror: f32,
+    /// 0..1 how far the arms are exchanged for a gun in the left hand (the demo's own, #410,
+    /// `step_player`, play_mirror_arm.rs `MirrorArm::swap`): 0 the clips' own arms, the right
+    /// carrying and aiming; 1 the left carrying and aiming as the clips have the right do it, the
+    /// right hanging as they have the left. It follows the side of the gun in hand
+    /// (`HeldWeapon::left`) over `reach::LEG_TIME`; only with `Loaded::reach`
+    hand: f32,
+    /// the hands' reaches to their hip holsters and the gun in each hand (the demo's own, #410,
+    /// play_reach.rs: only with `Loaded::reach`)
+    reach: reach::Reaches,
     /// yaw the spine still has to turn to put the gun on the crosshair (last frame); standing,
     /// the feet take all but a little of it so the body doesn't stay twisted
     aim_residual: f32,
@@ -2979,6 +3269,9 @@ struct Player {
     /// chain, its attack's approach, its pursuit, a stuck walk's ATTACK_GUARD; a test map NPC set to
     /// fight its approach)
     goals: goals::Goals,
+    /// what a cutscene's events have it do (#391, play_script_body.rs `Body`): the clip a 104
+    /// started, the look (113) and aim (115) targets, the held trigger of a 111 and the head's turn
+    body: script_body::Body,
 }
 
 /// The character type of squad slot `c`: the campaign squad's types are named after them in
@@ -3060,7 +3353,7 @@ impl Player {
             height: 0.0, vy: 0.0, air_velocity: Vec3::ZERO, last_velocity: Vec3::ZERO, facial: Default::default(), sim_time: 0.0,
             move_input: Vec2::ZERO, sprint: false, walk: false, aim: false, jump_pressed: false, jump_buffer: 0.0, dodge_pressed: false,
             next_surface: false, fire: false, switch_pressed: false, twist: 0.0,
-            weapon: 0, weapon_dirty: true, holding: true, switching: None, stow: StowPlaces::default(), second: None, ammo: vec![], regen: vec![], reloading: None, grenades: vec![], medkits: 0, others: vec![], stocked: false, item: None, item_use: false, using: None, item_in_hand: false, item_used: false, item_let_go: false, use_face: false, vision_assist: false, medkit_kind: 0, use_stack: Item::Medkit, test_medkit_used: false, throw_held: false, charge: 0.0, meter_after: (0.0, 0.0), place_latch: false, throwing: None, pending_release: None, thrown: vec![], select: None, asks: vec![], replay: HashMap::new(), voice: None, voice_priority: 0, speaking: 0.0, health: 100.0, max_health: 100.0, stamina: 100.0, max_stamina: 100.0, skill: Default::default(), powers: Default::default(), dead: false, vaporised: false, ragdoll: None, shoves: vec![], death_push: Vec3::ZERO, last_world: vec![], radar_contact: 1, knock: None, knock_request: None, knock_cooldown: 0.0, crouch_wanted: false, still_time: 0.0, kneel_jitter: 0.0, face_yaw: None, dodge_request: None, dive_from: None, idle_pause: 0, idle_left: 0.0, blood: vec![], thud: false, body_at: None, dead_for: 0.0, dna_done: false, prev_xz: Vec2::ZERO, sliding: 0.0, slide_amount: 0.0, slide_active: false, slide_vel: Vec3::ZERO, slide_yaw: 0.0, fall_from: 0.0, was_air: false, face: None, face_drop: 0.0, slide_on: false, slide_fx: None, pool_done: false, ai_delay: 0.0, ai_burst: false, ai_phase: 0.0, reload_pressed: false, use_held: false, reload_wanted: false, hud_list: 0.0, show_help: false, switch_sound_in: -1.0, cooldown: 0.0, aim_hold: 0.0, muzzle_off: 0.0, aim_weight: 0.0, aim_residual: 0.0, recoil: 0.0, flash: 0.0, lift_now: 0.0,
+            weapon: 0, weapon_dirty: true, holding: true, switching: None, stow: StowPlaces::default(), second: None, ammo: vec![], regen: vec![], reloading: None, grenades: vec![], medkits: 0, others: vec![], stocked: false, item: None, item_use: false, using: None, item_in_hand: false, item_used: false, item_let_go: false, use_face: false, vision_assist: false, medkit_kind: 0, use_stack: Item::Medkit, test_medkit_used: false, throw_held: false, charge: 0.0, meter_after: (0.0, 0.0), place_latch: false, throwing: None, ai_throw: false, pending_release: None, thrown: vec![], select: None, asks: vec![], replay: HashMap::new(), voice: None, voice_priority: 0, speaking: 0.0, health: 100.0, max_health: 100.0, bio: 0.0, stamina: 100.0, max_stamina: 100.0, skill: Default::default(), powers: Default::default(), dead: false, vaporised: false, vaporise: None, ragdoll: None, shoves: vec![], death_push: Vec3::ZERO, last_world: vec![], radar_contact: 1, knock: None, knock_request: None, knock_cooldown: 0.0, crouch_wanted: false, still_time: 0.0, kneel_jitter: 0.0, face_yaw: None, dodge_request: None, dive_from: None, idle_pause: 0, idle_left: 0.0, blood: vec![], thud: false, body_at: None, dead_for: 0.0, dna_done: false, prev_xz: Vec2::ZERO, sliding: 0.0, slide_amount: 0.0, slide_active: false, slide_vel: Vec3::ZERO, slide_yaw: 0.0, fall_from: 0.0, was_air: false, face: None, face_drop: 0.0, slide_on: false, slide_fx: None, pool_done: false, ai_delay: 0.0, ai_burst: false, ai_phase: 0.0, reload_pressed: false, use_held: false, reload_wanted: false, hud_list: 0.0, show_help: false, switch_sound_in: -1.0, cooldown: 0.0, aim_hold: 0.0, muzzle_off: 0.0, aim_weight: 0.0, mirror: 0.0, hand: 0.0, reach: Default::default(), aim_residual: 0.0, recoil: 0.0, flash: 0.0, lift_now: 0.0,
             spin: 0.0, spin_angle: 0.0, shots: vec![], launches: vec![], pending_hits: vec![], shots_fired: 0, fire_state: Default::default(),
             surface: usize::MAX, foot_prev: [1.0; 2], sound_queue: vec![], rng: 0x1234_5678, step_mute: 0.0,
             cam_yaw: 0.0, cam_pitch: 0.0, rig: Default::default(), head_height: 2.0,
@@ -3083,6 +3376,7 @@ impl Player {
             router: Default::default(),
             follow: Default::default(),
             goals: Default::default(),
+            body: Default::default(),
         }
     }
 
@@ -3110,6 +3404,19 @@ impl Player {
         p.position = at;
         p.prev_xz = at.xz();
         p
+    }
+
+    /// A weapon switch cut short - knocked down, or by a hit reaction (play_enemies.rs): between its
+    /// `drop_weapon` and its grab the gun in hand had been let go (`holding` false) and the other not
+    /// yet taken, and the grab that would have taken it never comes, which left both guns stowed
+    /// for good (found in #409's review: the squad's own switch clips had the hole, and Kingman's
+    /// timed switch inherits it); the gun let go is back in the hand (`weapon` still names it: the
+    /// grab sets it). The demo's choice: the game's own behaviour after a cut switch isn't traced.
+    fn cancel_switch(&mut self) {
+        if self.switching.take().is_some_and(|s| s.dropped && !s.grabbed) {
+            self.holding = true;
+            self.weapon_dirty = true;
+        }
     }
 
     /// A grenade throw (or set-down) cut short - knocked down, or control handed over - before
@@ -3158,7 +3465,12 @@ impl Player {
     }
 
     /// A type of its own (none of the squad's four): its data is its type's (`spawn_unit`), its
-    /// behaviour play_enemies.rs's, and it has no skill. Its chatter is its type's library: a
+    /// behaviour play_enemies.rs's, and it has no skill but the classes of play_effect_skills.rs
+    /// `own_type_skill` that its type carries: the Orbital Beam (#200: the Confed Marine, the
+    /// campaign's Confed allies; the demo's Red Hand and Subversive, #407), the Air Strike (#203), the
+    /// ferals' spirits (#202, #209), the Outcast Shaman's Wrath of Garner (#208: play_wrath.rs),
+    /// Gunthar Ghent's Cloak (#205: play_cloak.rs; the demo's Terrorist class has it too) and
+    /// Tex's Berserker on the demo's Kingman class (#407). Its chatter is its type's library: a
     /// member of the squad says every line it's asked, a test map NPC only its hurt lines and its
     /// death cry (play_chatter.rs `speaks`, #357).
     fn own_type(&self) -> bool {
@@ -3962,21 +4274,32 @@ fn test_floor(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mu
 #[derive(Component)]
 pub struct LevelMusic;
 
-/// A level's music bank (`Game::load_music`) as the game mixes it, by the sounds' Types in
-/// `sounds` (the level's sound bank): (track, WAV, "music" or "ambience", its share of the music
+/// A level's music bank (`Game::load_music_mix`) as the game mixes it, by the Types of the sound
+/// entries that play the tracks (`MixTrack::kind`, found by each wave's place in the bank file
+/// through the file records: #398): (track, WAV, "music" or "ambience", its share of the music
 /// volume). A bank holds its music and its ambience bed (sdm_e13: amb_singe_02, then
-/// tmp_full-on1a-f): the first of each, the bed under the music at AMBIENCE_VOLUME (names the
-/// sound bank doesn't define: an "amb" prefix is ambience). A bank without music (sdm_m07's)
-/// plays all its beds, ambiencehellish-2ch its score.
-pub fn music_mix(tracks: Vec<(String, Vec<u8>)>, sounds: &bf_viewer::bf::audio::SoundBank) -> Vec<(String, Vec<u8>, &'static str, f32)> {
-    let ambient = |n: &str| match sounds.sound_type(bf_viewer::bf::hash::h(n)) {
-        Some(t) => t != bf_viewer::bf::audio::MUSIC_TYPE,
-        None => n.to_ascii_lowercase().starts_with("amb"),
-    };
-    let (beds, music): (Vec<_>, Vec<_>) = tracks.into_iter().partition(|(n, _)| ambient(n));
+/// tmp_full-on1a-f): the first of each, the bed under the music at AMBIENCE_VOLUME. **Only a track
+/// no sound entry plays is told by its name** (an "amb" prefix is ambience): the test tools' fallback
+/// for a bank without a sound bank, or a wave of one the entries don't reach; the game's levels
+/// don't use this at all, their sound-triggers play the tracks (play_sound_triggers.rs). A bank
+/// without music plays all its beds.
+pub fn music_mix(tracks: Vec<bf_viewer::bf::audio::MixTrack>) -> Vec<(String, Vec<u8>, &'static str, f32)> {
+    let (beds, music): (Vec<_>, Vec<_>) = tracks.into_iter().partition(|t| is_bed(t.kind, &t.name));
     let bed_count = if music.is_empty() { beds.len() } else { 1 };
-    music.into_iter().take(1).map(|(n, w)| (n, w, "music", 1.0))
-        .chain(beds.into_iter().take(bed_count).map(|(n, w)| (n, w, "ambience", AMBIENCE_VOLUME))).collect()
+    music.into_iter().take(1).map(|t| (t.name, t.wav, "music", 1.0))
+        .chain(beds.into_iter().take(bed_count).map(|t| (t.name, t.wav, "ambience", AMBIENCE_VOLUME))).collect()
+}
+
+/// Whether a track of a music bank is an ambience bed rather than the level's music: by the Type of
+/// the sound entry that plays it (`kind`: anything but `MUSIC_TYPE` is a bed, "ambient"), else, for
+/// a track no entry plays, by its name, an "amb" prefix. That name rule is the test tools' fallback
+/// only (#398): the entries say it for every wave of the game's 38 banks, and the names mislead
+/// (ambience19-2ch and ambiencehellish-2ch are music; caspian_amb_mux_temp too).
+pub fn is_bed(kind: Option<u32>, name: &str) -> bool {
+    match kind {
+        Some(kind) => kind != bf_viewer::bf::audio::MUSIC_TYPE,
+        None => name.to_ascii_lowercase().starts_with("amb"),
+    }
 }
 
 /// The music's volume, linear: BF_MUSIC_VOLUME, default MUSIC_VOLUME. A level's tracks play at it
@@ -4060,19 +4383,19 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
     }
     commands.insert_resource(ale);
     // the level's music, looping (BF_MUTE / BF_NO_MUSIC: none; BF_MUSIC_VOLUME, default 0.5);
-    // deathmatch plays without music (but for the product owner's choices on two maps, #403,
-    // play_demo_music.rs). A level whose sound-triggers play its music bank's tracks
-    // (every level with a bank does) has them play it, cue by cue, and its ambience beds, as the
-    // player stands outdoors or in (play_sound_triggers.rs, #223)
+    // deathmatch plays without music (but for sdm_e40's and sdm_m07's own tracks, the product
+    // owner's choice, play_demo_music.rs). A level whose sound-triggers play its music bank's
+    // tracks (every level with a bank does) has them play it, cue by cue, and its ambience beds,
+    // as the player stands outdoors or in (play_sound_triggers.rs, #223)
     let by_triggers = map.0.as_ref().is_some_and(|l| triggers::sounds::plays_music(l, &game.0.sounds));
     if by_triggers {
         println!("music: the level's sound-triggers play it");
     }
     if map.0.is_some() && !by_triggers && !mode.deathmatch && std::env::var("BF_MUTE").is_err() && std::env::var("BF_NO_MUSIC").is_err() {
         let name = current.0.clone();
-        match Game::load_music(&data_dir(), &name) {
+        match Game::load_music_mix(&data_dir(), &name, &game.0.sounds) {
             Ok(tracks) => {
-                for (track, wav, label, k) in music_mix(tracks, &game.0.sounds) {
+                for (track, wav, label, k) in music_mix(tracks) {
                     println!("{label}: {track}");
                     spawn_music(&mut commands, &mut sources, wav, label, k);
                 }
@@ -4218,6 +4541,20 @@ fn sole_lift(model: &Character, game: &Game, idle: Option<usize>) -> f32 {
 /// vertex), at LIFT_SAMPLES even times. A loop gets one value, the most (its lowest point over
 /// the cycle on the floor: a walk always has a foot down, a kneel its knee). Without these, a
 /// kneel was lifted by the standing soles' amount: Hawk and Flint knelt in the air.
+/// A clip's own lift (`clip_lift`) at `time`, s into it: the crouch clips' and the corpse eater's
+/// kneel's, whose lowest point is a knee rather than a sole (a body lifted by the standing soles'
+/// amount kneels in the air). None for a clip of no table (the stance's own `lift`).
+fn clip_lift_at(l: &Loaded, clip: usize, time: f32) -> Option<f32> {
+    let t = l.crouch_lift.get(&clip)?;
+    if t.len() <= 1 {
+        return Some(t[0]);
+    }
+    let d = l.model.anims[clip].duration.max(1e-3);
+    let x = (time / d).clamp(0.0, 1.0) * (t.len() - 1) as f32;
+    let (i, f) = (x.floor() as usize, x.fract());
+    Some(t[i] + (t[(i + 1).min(t.len() - 1)] - t[i]) * f)
+}
+
 fn clip_lift(model: &Character, game: &Game, clip: usize, looping: bool) -> Vec<f32> {
     let d = model.anims[clip].duration.max(1e-3);
     let lifts: Vec<f32> = (0..LIFT_SAMPLES).map(|k| {
@@ -4334,6 +4671,44 @@ fn switch_clip(model: &Character, game: &Game, weapons: &[HeldWeapon], to: usize
     Some(SwitchClip { clip, duration: a.duration, drop, grab, stow_events, mask })
 }
 
+/// A character's two switch clips (`switch_clip`, to weapon slot 1 and 2). **Demo-own (#409):** a
+/// model with the demo's holsters (`holsters`) and no switch clip of its own, Edward Kingman's, gets
+/// a timed switch of the demo's, with the squad's machinery (`start_switch`, `Switching`) and a clip
+/// that animates no bone (`idle`, any clip of the model, with an empty mask). Its events drive the
+/// hands (#410, play_reach.rs): the drop at `SWAP_DROP` sends the hand in use to its own hip with
+/// its gun, the grab at `SWAP_GRAB` the other hand to the other hip for the other gun, which it has
+/// up by `SWAP_TIME`, and nothing aims or fires until then (play_holster.rs).
+fn switch_clips_of(model: &Character, game: &Game, weapons: &[HeldWeapon], holsters: bool, idle: Option<usize>) -> [Option<SwitchClip>; 2] {
+    let mut clips = [switch_clip(model, game, weapons, 0), switch_clip(model, game, weapons, 1)];
+    if holsters {
+        for c in &mut clips {
+            c.get_or_insert_with(|| SwitchClip {
+                clip: idle.unwrap_or(0), duration: holster::SWAP_TIME, drop: holster::SWAP_DROP, grab: holster::SWAP_GRAB,
+                stow_events: vec![], mask: vec![false; model.bones.len()],
+            });
+        }
+    }
+    clips
+}
+
+/// OMT_PLACE_ITEM_HIGH (35: the OMT_ name table's `0x407d44 "OMT_PLACE_ITEM_HIGH", 35` at 0x3bfc88): the overlay
+/// an IOU_PLACE_ON_GROUND item's use plays (FUN_00121170: the Roller, the Sentry).
+const OMT_PLACE_ITEM_HIGH: i64 = 35;
+
+/// The place overlay's clip names of a character of type `ty`, for its two stances (FUN_001314c0: `Sc_` + the
+/// stance + the script when the overlay's prefix-type isn't 0, else the script itself): its motion set's
+/// OMT_PLACE_ITEM_HIGH overlay, `place_hi` in the squad's sets and most others, `gutter_ball` in ms_mutant (the
+/// Supermutant's: e23, e01, m03_a, m03_b); the squad's `Sc_w1_place_hi` / `Sc_w2_place_hi` without one (#428).
+fn place_names(game: &Game, ty: Option<&bf_viewer::bf::character_type::CharacterType>) -> [String; 2] {
+    let o = ty.and_then(|t| game.motion_sets.get(&t.motion_set))
+        .and_then(|ms| ms.overlays.iter().find(|o| o.motion_type == OMT_PLACE_ITEM_HIGH && !o.script.trim().is_empty()));
+    [1, 2].map(|stance| match o {
+        Some(o) if o.prefix != 0 => format!("Sc_w{stance}_{}", o.script.trim()),
+        Some(o) => o.script.trim().to_string(),
+        None => format!("Sc_w{stance}_place_hi"),
+    })
+}
+
 /// A reload / throw clip by name with its events, and its bone masks (all animated bones but the
 /// root; without the legs and pelvis too: everything from the feet up to where the two legs
 /// meet; and all animated bones, the root among them).
@@ -4371,8 +4746,28 @@ fn overlay_clip(model: &Character, game: &Game, name: &str, feet: [usize; 2]) ->
 /// (the clips posed at 17 times each over the idle; with it they stay within 3 cm of it in play,
 /// BF_FEET_LOG).
 fn apply_overlay(pose: &mut [(Quat, Vec3)], model: &Character, game: &Game, c: &OverlayClip, t: f32, full: bool, root: bool) {
+    apply_overlay_blend(pose, model, game, c, t, full, root, (FADE, FADE));
+}
+
+/// The weight `apply_overlay_blend` lays an overlay's clip over the body at `t`: faded in over the
+/// first `blend.0` seconds, out over the last `blend.1` (0: not at all, the clip plays to its end),
+/// its last millisecond left to the pose under it. The corpse eater's lift takes the same weight
+/// (#210: a body lifted by the clip's own soles under a half-blended pose had its feet through the
+/// floor at each of the chain's fades).
+fn overlay_weight(c: &OverlayClip, t: f32, blend: (f32, f32)) -> f32 {
     let t = t.min(c.duration - 1e-3);
-    let k = (t / FADE).min((c.duration - t) / FADE).clamp(0.0, 1.0);
+    (t / blend.0.max(1e-3)).min(if blend.1 > 0.0 { (c.duration - t) / blend.1 } else { 1.0 }).clamp(0.0, 1.0)
+}
+
+/// `apply_overlay` with the clip blending in over `blend.0` seconds and out over `blend.1` (0: not before
+/// its end): a toggle's pose (`Toggling::pose`) takes its MOTION's `transition` in, the `molotov` lunge's
+/// 0.1 s, and the Molotov Mutant's, which ends in a death, none out (`SkillKind::pose_blend`, #211);
+/// the corpse eater's chain ties its clips together by them (the start from his stance, the stand-up
+/// back to it, the loop and the stand-up starting where the clip before ended).
+#[allow(clippy::too_many_arguments)]
+fn apply_overlay_blend(pose: &mut [(Quat, Vec3)], model: &Character, game: &Game, c: &OverlayClip, t: f32, full: bool, root: bool, blend: (f32, f32)) {
+    let k = overlay_weight(c, t, blend);
+    let t = t.min(c.duration - 1e-3);
     let over = model.pose(game, c.clip, t, None, 0.0);
     for (b, m) in (match (full, root) { (true, true) => &c.whole, (true, false) => &c.mask, _ => &c.upper }).iter().enumerate() {
         if *m {
@@ -4416,10 +4811,12 @@ fn spawn_player(
 /// hangs in the hand and the second hand and at each stow hardpoint (`model`'s hardpoints and the
 /// gun's), and its stance in that slot for the character type's pickup `mode` (`stance_for`).
 /// None when its model doesn't load. `spawn_unit`'s for the starting inventory;
-/// play_weapon_pickups.rs's for the gun a pickup puts in a slot (#17).
+/// play_weapon_pickups.rs's for the gun a pickup puts in a slot (#17). `holsters`: the character's
+/// own holster, on the left hip, where its model has no stow hardpoints (the demo's, #409,
+/// `Loaded::holsters`), which the gun hangs at in place of them.
 #[allow(clippy::too_many_arguments)]
 fn build_weapon(commands: &mut Commands, game: &mut Game, assets: &mut ModelAssets, model: &Character, root: Entity, def: WeaponDef, slot: usize,
-                mode: i64) -> Option<HeldWeapon> {
+                mode: i64, holsters: Option<&holster::Holsters>) -> Option<HeldWeapon> {
     let wm = match WeaponModel::load(game, def.archetype) {
         Ok(m) => m,
         Err(e) => {
@@ -4452,17 +4849,38 @@ fn build_weapon(commands: &mut Commands, game: &mut Game, assets: &mut ModelAsse
     let held_at = |hand: u32| model.hardpoints.get(&hand).zip(wm.hardpoints.get(&weapon::TRIGGER_GRIP))
         .map(|(&(bone, hand), grip)| { let (r, t) = hand.mount(grip); (bone, r, t) });
     let in_hand = held_at(weapon::TRIGGER_HAND);
+    // (the demo's own mount of a second gun on a model without a SECOND_HAND: the mirror of the
+    // trigger hand's, on the left hand the mirrored arm poses; else its SUPPORT_HAND)
+    let grip = wm.hardpoints.get(&weapon::TRIGGER_GRIP).map_or(Vec3::ZERO, |g| g.point);
+    let mirrored_mount = || if model.hardpoints.contains_key(&weapon::SECOND_HAND) { None } else {
+        in_hand.and_then(|m| mirror_arm::MirrorArm::new(model).and_then(|a| a.mount(m, fire_dir, muzzle.point - grip)))
+    };
     let stance = stance_for(mode, def.weapon_type, slot);
+    // (the demo's own holsters, one on each hip, of a model without stow hardpoints, #409, #410: the
+    // gun's HOLSTER hardpoint on them; else on the model's own)
+    let stow = match (holsters, wm.hardpoints.get(&weapon::HOLSTER)) {
+        (Some(hips), Some(holster)) => hips.mounts(holster, fire_dir, muzzle.point - grip),
+        _ => weapon::STOW.map(|k| model.hardpoints.get(&k).zip(wm.hardpoints.get(&weapon::HOLSTER))
+            .map(|(&(bone, stow), h)| { let (r, t) = stow.mount(h); (bone, r, t) })),
+    };
+    // (the demo's own, #410: with the holsters each gun belongs to a side and a hand, the first slot's
+    // the right and the second's the left, in its own hand whether it is the gun in hand or the
+    // berserk's second gun)
+    let left = holsters.is_some() && slot == 1;
+    let (in_hand, second_hand) = match (holsters.is_some(), left) {
+        (true, true) => (mirrored_mount(), mirrored_mount()),
+        (true, false) => (in_hand, in_hand),
+        _ => (in_hand, held_at(weapon::SECOND_HAND).or_else(mirrored_mount).or_else(|| held_at(weapon::SUPPORT_HAND))),
+    };
     Some(HeldWeapon {
         stance,
         in_hand,
-        second_hand: held_at(weapon::SECOND_HAND),
-        stow: weapon::STOW.map(|k| model.hardpoints.get(&k).zip(wm.hardpoints.get(&weapon::HOLSTER))
-            .map(|(&(bone, stow), h)| { let (r, t) = stow.mount(h); (bone, r, t) })),
+        second_hand,
+        stow,
         shell: wm.hardpoints.get(&def.shots.shell_hardpoint).copied(),
         data_light: game.effect_type_defs.get(&def.shots.muzzle_effect).is_some_and(|t| t.light != 0),
         empty: false,
-        def, entity, spinners, light, flash, muzzle, fire_dir,
+        def, entity, spinners, light, flash, muzzle, fire_dir, grip, left,
     })
 }
 
@@ -4482,6 +4900,10 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
             return;
         }
     };
+    // its left arm as the mirror of its right while a second gun is held (the demo's own, #407,
+    // play_mirror_arm.rs): a model without a SECOND_HAND (Tex's has berserk clips of its own) and
+    // with the Biped's arm bones
+    let mirror_arm = if model.hardpoints.contains_key(&weapon::SECOND_HAND) { None } else { mirror_arm::MirrorArm::new(&model) };
     // its face controller (the game's, made with the character: play_faces.rs)
     faces::spawned(p, &label, &model, game);
     let mut clips = pick_clips(&model, game);
@@ -4493,6 +4915,12 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
         enemies::table_clips(&mut clips, &motions, game, t);
         clips.root_stand_in = root_stand_ins(&model, &clips.slots, clips.special.as_ref());
     }
+    // the two hip holsters (one each side, #410) the type that carries the Berserker has on such a
+    // model with no stow hardpoints (the demo's own, #409, play_holster.rs), with the arms that reach
+    // to them (#410, play_reach.rs)
+    let rest = || model.world(&clips.loco.idle.map_or_else(|| model.bind_local(), |c| model.pose(game, c, 0.0, None, 0.0)));
+    let holsters = mirror_arm.as_ref().and_then(|arm| holster::Holsters::new(&model, arm, ty.as_ref().and_then(|t| t.skill.as_ref()).map(|s| s.skill_set), rest));
+    let reach = holsters.as_ref().and(mirror_arm.as_ref()).and_then(|arm| reach::Arms::new(&model, arm));
     info!("{label} clips: {clips:?}");
     // the head the follow camera pivots on (char+0x48c, measured at spawn: play_camera.rs)
     p.head_height = camera::head_height(&model, game, clips.loco.idle);
@@ -4540,7 +4968,7 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
     let mode = ty.as_ref().map_or(0, |t| t.pickup_mode);
     for (slot, w) in inventory.into_iter().enumerate() {
         let Some(def) = game.weapons.get(&w).cloned() else { continue };
-        if let Some(held) = build_weapon(commands, game, assets, &model, root, def, slot, mode) {
+        if let Some(held) = build_weapon(commands, game, assets, &model, root, def, slot, mode, holsters.as_ref()) {
             weapons.push(held);
         }
     }
@@ -4563,6 +4991,11 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
     p.stow = StowPlaces::default();
     p.stow.draw(mode, p.weapon);
     p.second = None;
+    // (a new body has no mirrored arm and no hand on its way to the hip yet, #409, #410; its gun in
+    // hand is in that gun's own hand, below)
+    p.mirror = 0.0;
+    p.reach = Default::default();
+    p.hand = 0.0;
     p.reloading = None;
     // new weapon objects: their accuracy, tracer counters, burst and casings start afresh
     // (play_shots.rs), as a new gun's do
@@ -4570,32 +5003,68 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
     // a full clip each (the reserve is the squad's: play_ammo.rs)
     p.ammo = weapons.iter().map(|w| [w.def.ammo.max(1), 0]).collect();
     p.regen = vec![ammo::Charge::default(); weapons.len()];
-    let switch_clips = [switch_clip(&model, game, &weapons, 0), switch_clip(&model, game, &weapons, 1)];
+    let switch_clips = switch_clips_of(&model, game, &weapons, holsters.is_some(), clips.loco.idle);
     let reload_clips = ["Sc_w1_reload", "Sc_w2_reload"].map(|n| overlay_clip(&model, game, n, feet));
     let use_clips = ["Sc_w1_use_item", "Sc_w2_use_item"].map(|n| overlay_clip(&model, game, n, feet));
     let face_clips = ["Sc_w1_bring2face", "Sc_w2_bring2face"].map(|n| overlay_clip(&model, game, n, feet));
     let throw_clips = ["Sc_w1_throw_grenade", "Sc_w2_throw_grenade"].map(|n| overlay_clip(&model, game, n, feet));
-    let place_clips = ["Sc_w1_place_hi", "Sc_w2_place_hi"].map(|n| overlay_clip(&model, game, n, feet));
+    // the place overlay: its type's motion set's OMT_PLACE_ITEM_HIGH (35, the OMT_ name table at 0x3bfc88), which
+    // an IOU_PLACE_ON_GROUND item's use plays (FUN_00121170): the squad's and most sets' `place_hi`, ms_mutant's
+    // (the Supermutant's) `gutter_ball` (#428); a set without one has the squad's name
+    let place_clips = place_names(game, ty.as_ref()).map(|n| overlay_clip(&model, game, &n, feet));
     // the skill's toggle overlays, per stance: a prefixed script is Sc_w1_ / Sc_w2_ + script,
-    // otherwise the clip's whole name (Tex's bz_start serves both his stances)
-    let skill_clips = game.skill_overlays.get(name).cloned().unwrap_or_default().map(|o| [0, 1].map(|stance| {
+    // otherwise the clip's whole name (Tex's bz_start serves both his stances). Looked up where the
+    // game's command handler does, in the character's TYPE (0x122500-0x122587 reads type+0x2cc, its
+    // motion set's overlays), so a type of its own that has the squad Tex's `ms_tex`, the deathmatch
+    // library's Tex h_e00f4e1d and sdm_bf's h_fa6ca831, draws and stows his second gun with
+    // Sc_w1_bz_start / _stop as the campaign Tex does. Before, the lookup went by the squad name
+    // (`data_name`, "" for a type of its own), so those two Texes, which have had the Berserker since
+    // #407, switched it on in the press's frame with no clip. A squad member whose type isn't loaded
+    // goes by its name's motion set
+    let overlays = match ty.as_ref() {
+        Some(t) => game.type_skill_overlays(t),
+        None => game.skill_overlays.get(&bf_viewer::bf::hash::h(&format!("ms_{name}"))).cloned().unwrap_or_default(),
+    };
+    let skill_clips = overlays.map(|o| [0, 1].map(|stance| {
         o.as_ref().and_then(|(script, prefixed)| {
             let clip = if *prefixed { format!("Sc_w{}_{script}", stance + 1) } else { script.clone() };
             overlay_clip(&model, game, &clip, feet)
         })
     }));
-    // the throwing hand: whichever hand moves further between reaching for the grenade and letting go
-    let throw_hand = throw_clips[0].as_ref().and_then(|c| {
+    // the clips of its MT_TOGGLE_SPECIAL MOTION (motion type 45), per stance: the motion set's
+    // MOTION of that type names its script and prefix as any MOTION's (`Motion::clip`), so the
+    // Shaman's `spirit` is `Sc_w1_spirit` / `Sc_w2_spirit` in the model's animation set (Brutus's)
+    let pose_clips = [1, 2].map(|stance| {
+        let has = |c: u32| model.anims.iter().any(|a| a.name == c);
+        ty.as_ref().and_then(|t| game.motion_sets.get(&t.motion_set))
+            .and_then(|ms| ms.motions.iter().find(|m| m.motion_type == skills::MT_TOGGLE_SPECIAL))
+            .and_then(|m| m.clip(0, false, stance, 0, has))
+            .and_then(|n| overlay_clip(&model, game, &n, feet))
+    });
+    // the corpse eater's chain (#210): its motion set's MT 37 `eat_start`, MT 41 `eat_idle` (the
+    // loop) and MT 40 `eat_stop`, each resolved as any MOTION is (`Motion::clip`: its script and
+    // prefix, the first stance the model has a clip for)
+    let eat_clips = [37, 41, 40].map(|mt| {
+        let has = |c: u32| model.anims.iter().any(|a| a.name == c);
+        let m = ty.as_ref().and_then(|t| game.motion_sets.get(&t.motion_set)).and_then(|ms| ms.motions.iter().find(|m| m.motion_type == mt));
+        [1, 2].into_iter().find_map(|stance| m.and_then(|m| m.clip(0, false, stance, 0, has)).and_then(|n| overlay_clip(&model, game, &n, feet)))
+    });
+    // the throwing hand: whichever hand moves further between reaching for the grenade and letting go (in
+    // the place overlay, between its reach and its let-go, for a type with no throw overlay: the
+    // Supermutant's `gutter_ball`, #428)
+    let hand_clip = throw_clips[0].as_ref().map(|c| (c, EV_RELEASE)).or(place_clips[0].as_ref().map(|c| (c, EV_PLACED)));
+    let throw_hand = hand_clip.and_then(|(c, let_go)| {
         let at = |t: f32| model.world(&model.pose(game, c.clip, t, None, 0.0));
-        let (reach, release) = (c.event(EV_REACH).unwrap_or(0.2), c.event(EV_RELEASE).unwrap_or(c.duration * 0.55));
+        let (reach, release) = (c.event(EV_REACH).unwrap_or(0.2), c.event(let_go).unwrap_or(c.duration * 0.55));
         let (a, b) = (at(reach), at(release));
         [weapon::TRIGGER_HAND, weapon::SUPPORT_HAND].iter().filter_map(|k| model.hardpoints.get(k))
             .map(|&(bone, hp)| (a[bone].transform_point3(hp.point).distance(b[bone].transform_point3(hp.point)), bone, hp.point))
             .max_by(|x, y| x.0.total_cmp(&y.0)).map(|(_, bone, point)| (bone, point))
     });
-    info!("{label} reload {:?} / throw {:?} clips, throwing hand {:?}",
+    info!("{label} reload {:?} / throw {:?} / place {:?} clips, throwing hand {:?}",
           reload_clips.iter().map(|c| c.as_ref().map(|c| c.duration)).collect::<Vec<_>>(),
-          throw_clips.iter().map(|c| c.as_ref().map(|c| c.duration)).collect::<Vec<_>>(), throw_hand.map(|h| h.0));
+          throw_clips.iter().map(|c| c.as_ref().map(|c| c.duration)).collect::<Vec<_>>(),
+          place_clips.iter().map(|c| c.as_ref().map(|c| (c.duration, c.event(EV_REACH), c.event(EV_PLACED)))).collect::<Vec<_>>(), throw_hand.map(|h| h.0));
     p.throwing = None;
     // (a new character has no item in use and nothing on its face: the OrgSen's mode 1 is gone, #21)
     p.using = None;
@@ -4605,8 +5074,12 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
     p.grenades.clear();
     p.max_health = game.character_hitpoints.get(name).copied().or(ty.as_ref().map(|t| t.hitpoints)).unwrap_or(100.0);
     p.health = p.max_health;
-    // stamina, full at spawn (0x12f46e), and the skill, off (play_skills.rs; the squad's only)
-    p.skill = skills::Skill::new(game.character_skills.get(name), &game.combat_skills);
+    // stamina, full at spawn (0x12f46e), and the skill, off (play_skills.rs): the squad's by name;
+    // a type of its own's from its type, the classes it may have (the effect skills' and the ferals'
+    // spirits: the Orbital Beam, the Air Strike, the Outcast Shaman's Wrath of Garner, Gunthar Ghent's
+    // Cloak ..., and the demo's Kingman class's Berserker, #407: play_effect_skills.rs `own_type_skill`)
+    let own_skill = if p.own_type() { effect_skills::own_type_skill(ty.as_ref().and_then(|t| t.skill.as_ref())) } else { None };
+    p.skill = skills::Skill::new(game.character_skills.get(name).or(own_skill), &game.combat_skills);
     p.max_stamina = p.skill.data.as_ref().map_or(ty.as_ref().map_or(100.0, |t| t.max_stamina.max(1.0)), |d| d.max_stamina.max(1.0));
     p.stamina = p.max_stamina;
     p.scope_sounds = game.character_scope_sounds.get(name).copied().unwrap_or((0, 0));
@@ -4627,6 +5100,19 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
             }
         }
     }
+    // the corpse eater's chain's own lifts (#210): the kneel, the loop and the stand-up, each its
+    // clip's lowest point over its length (a kneeling body's is its knee; `clip_lift`'s note).
+    // `play.rs`'s pose sets it while he feeds; the loop gets its most, as a loop's does
+    for (i, c) in eat_clips.iter().enumerate() {
+        if let Some(c) = c {
+            crouch_lift.entry(c.clip).or_insert_with(|| clip_lift(&model, game, c.clip, i == 1));
+        }
+    }
+    if eat_clips.iter().any(|c| c.is_some()) {
+        let span = |c: &OverlayClip| crouch_lift.get(&c.clip).map(|t| (t.iter().copied().fold(f32::MAX, f32::min), t.iter().copied().fold(f32::MIN, f32::max)));
+        let lifts: Vec<Option<(f32, f32)>> = eat_clips.iter().map(|c| c.as_ref().and_then(|c| span(c))).collect();
+        info!("{label}: the corpse eater's clips' lifts {lifts:?} (his stance's {lift:.3} m)");
+    }
     p.lift_now = lift;
     info!("{label}: soles {lift:.3} m below the floor, raised by that; flesh {flesh}");
     // an enemy's personality, stamina refill and shield (play_enemies.rs)
@@ -4639,8 +5125,17 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
     let set = ty.as_ref().and_then(|t| game.motion_sets.get(&t.motion_set));
     let (ready_pc, ready_npc) = set.map_or((READY_FALLBACK, READY_FALLBACK), |s| (s.pc_ready, s.npc_ready));
     info!("{}: sight {} m, field of view {} deg; ready times pc {ready_pc:?}, npc {ready_npc:?}", p.name, p.sensor.vision, p.sensor.fov);
-    p.loaded = Some(Loaded { index, kind: p.kind, flesh, root, joints, model, clips, aim_chain, arm_chain, feet, lift, weapon_dropped: false, crouch_lift, foot_rest, foot_range, footstep_type, jump_sound,
-                                  ready_pc, ready_npc, weapons, switch_clips, reload_clips, use_clips, face_clips, throw_clips, place_clips, throw_hand, skill_clips, motions });
+    p.loaded = Some(Loaded { index, kind: p.kind, flesh, root, joints, model, clips, aim_chain, arm_chain, mirror_arm, holsters, reach, feet, lift, weapon_dropped: false, crouch_lift, foot_rest, foot_range, footstep_type, jump_sound,
+                                  ready_pc, ready_npc, weapons, switch_clips, reload_clips, use_clips, face_clips, throw_clips, place_clips, throw_hand, skill_clips, pose_clips, eat_clips, motions });
+    // (Kingman starts with the gun in hand in its own side's hand, and his arms exchanged for a
+    // left-side one, with no reach and no ramp: #410)
+    if let Some(l) = p.loaded.take() {
+        if l.reach.is_some() {
+            (p.reach.right.held, p.reach.left.held) = (hand_gun(p, &l, false), hand_gun(p, &l, true));
+            p.hand = if l.weapons.get(p.weapon).is_some_and(|w| w.left) { 1.0 } else { 0.0 };
+        }
+        p.loaded = Some(l);
+    }
 }
 
 fn read_input(
@@ -4651,6 +5146,8 @@ fn read_input(
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
     mut player: ResMut<Player>,
     tools: Res<testtools::Tools>,
+    aim_setting: Res<pause_menu::AimInvert>,
+    mut test_look: ResMut<pause_menu::TestLook>,
 ) {
     // under a menu (the game's clock stopped, `paused`; the menu takes the frame's presses,
     // play_objectives.rs) or the item list (its pause: the controller's movement, look and item
@@ -4670,7 +5167,8 @@ fn read_input(
     // the stick, A and START pushed through the opening moved nothing); a script's walk moves it
     if script::blocks_input(&player) {
         // (the mouse's capture isn't a control: Escape frees it here too, #256, and a click
-        // takes it again by the same rule as in play; a pause menu would open here, #40)
+        // takes it again by the same rule as in play; no pause menu opens here, the cutscene bit
+        // is set, #40)
         mouse_capture(&mut windows, &keys, &mouse, player.sim_time);
         script::held_step(&mut player, frame_dt(&time));
         return;
@@ -4715,7 +5213,9 @@ fn read_input(
     if keys.pressed(KeyCode::KeyD) { mv.x += 1.0; }
     if keys.pressed(KeyCode::KeyA) { mv.x -= 1.0; }
     // (finer in the scope: the turn is divided by the zoom)
-    let look = if captured { motion.delta * 0.004 / player.zoom.max(1.0) } else { Vec2::ZERO };
+    // (BF_TEST_PAUSE's `look`: mouse movement down, as the mouse's own)
+    let test_px = std::mem::take(&mut test_look.0);
+    let look = if captured { motion.delta * 0.004 / player.zoom.max(1.0) } else { Vec2::ZERO } + Vec2::new(0.0, test_px * 0.004 / player.zoom.max(1.0));
     let sprint = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
     let walk = keys.pressed(KeyCode::ControlLeft);
     // right mouse: with a gun whose scope has levels it's the scope button (`press_scope`: in,
@@ -4741,8 +5241,12 @@ fn read_input(
         player.show_help = !player.show_help;
     }
     // Z: crouch (kneel standing, crouch walk on the move) or stand; jumping, dodging or
-    // sprinting stands up
-    if keys.just_pressed(KeyCode::KeyZ) {
+    // sprinting stands up. The press is lost while the character isn't free to act: the player
+    // controller sends the crouch command (VB 11 -> CT_TOGGLE_CROUCH) only if FUN_00117210 says so
+    // at 0x134df6, whose last word is the skill's +0x14 (`skills::lets_act`: the Wrath of Garner on,
+    // Flint's targeting), so it is the key that is gated, and a crouch already asked for is left
+    // to the skill's own start (`start_pose`, the `special` motions: #208)
+    if keys.just_pressed(KeyCode::KeyZ) && skills::lets_act(&player) {
         player.crouch_wanted = !player.crouch_wanted;
     }
     if jump || dodge || sprint {
@@ -4768,13 +5272,20 @@ fn read_input(
     // the mouse turns the aim, which the follow camera's view is (the game's right stick; no
     // zoom wheel: the boom is each character's own, play_camera.rs), the pitch held to +-60 degrees
     // (FUN_0011e7c0)
+    // (AIMING: INVERTED turns the vertical look the other way, the pause menu's choice, #40)
     player.cam_yaw -= look.x;
-    player.cam_pitch = (player.cam_pitch - look.y).clamp(-camera::PITCH_LIMIT, camera::PITCH_LIMIT);
+    player.cam_pitch = pause_menu::pitched(player.cam_pitch, look.y, *aim_setting).clamp(-camera::PITCH_LIMIT, camera::PITCH_LIMIT);
+    if test_px != 0.0 && std::env::var("BF_PAUSE_LOG").is_ok() {
+        println!("t {:.2}: look {test_px} px down: pitch {:.3}, AIMING {}", player.sim_time, player.cam_pitch, if aim_setting.0 { "INVERTED" } else { "STANDARD" });
+    }
 }
 
 /// The mouse's capture, the demo's own (the game has no mouse): a left or right click captures it
 /// (never under BF_BACKGROUND, play_background.rs, whose mouse events are dropped too), Escape
-/// frees it, and a lost window focus does until it is back (play_focus.rs). The right button
+/// frees it (in play that Escape opens the pause menu, which frees the mouse itself and captures
+/// it again as it closes, play_pause_menu.rs, #40; here it is the press that opens it, read in the
+/// frame before the game's clock is held, and the free mouse of a cutscene, where no menu
+/// opens, and of a test session), and a lost window focus does until it is back (play_focus.rs). The right button
 /// takes it back too, so aiming after Escape or an alt-tab needs no click first (the product
 /// owner's report, 2026-11-01). The menus that use the buttons for themselves (the Squad Command
 /// menu and its Move To cursor) have taken their presses before this reads them
@@ -4858,9 +5369,13 @@ fn autopilot(player: &mut Player) -> bool {
         // BF_TEST_WALK=1: walk toward it (Ctrl), as #146's takes' half-stick (motion 47, 2.15 m/s;
         // play_liquids.rs)
         player.walk = std::env::var("BF_TEST_WALK").is_ok();
-        // BF_TEST_CROUCH=<s>: crouch from that time on
+        // BF_TEST_CROUCH=<s>: crouch from that time on (the crouch key held, so as Z's press it
+        // asks nothing while the character isn't free to act, `skills::lets_act`, #208: it takes
+        // up again at the skill's end)
         if let Some(at) = std::env::var("BF_TEST_CROUCH").ok().and_then(|v| v.parse::<f32>().ok()) {
-            player.crouch_wanted = player.sim_time >= at;
+            if skills::lets_act(player) {
+                player.crouch_wanted = player.sim_time >= at;
+            }
         }
         // (#285) BF_TEST_DODGE=<s>[,<s>...]: the dodge pressed at those times (to the side the move
         // goes, or to the right standing: `step_player`); BF_TEST_DIVE=<s>: a dive at that time
@@ -5026,6 +5541,12 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                  kits: Option<Res<grenade::GrenadeKits>>, mut mines: ResMut<sentry::MineTargets>, mut ai_hits: ResMut<AiHits>,
                  difficulty: Res<damage::Difficulty>, reticle: Res<reticle::Reticle>, map: Res<MapLevel>, mut nav: ResMut<nav::Nav>) {
     let dt = frame_dt(&time);
+    // (#419) the bio build-up's fall (FUN_00125210, from the character update at 0x11cf11)
+    let bio_log = std::env::var("BF_BIO_LOG").is_ok();
+    bio::tick(&mut player, dt, bio_log);
+    for m in squad.0.iter_mut() {
+        bio::tick(m, dt, bio_log);
+    }
     let kits: &[grenade::GrenadeKit] = kits.as_ref().map_or(&[], |k| &k.0);
     // the controlled character's guns aim at the crosshair's lock (play_reticle.rs, last
     // frame's); the AI's at its own target
@@ -5180,7 +5701,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             brain::held(m);
             script::held_step(m, dt);
         } else if m.brain.is_some() {
-            brain::think(m, &player, lead, &follow_mates, place, heading, dt, target, patrols, &game.0, difficulty.n, nav.graph.as_mut(), &leads, &profiles);
+            brain::think(m, &player, lead, &follow_mates, place, heading, dt, target, patrols, &game.0, difficulty.n, nav.graph.as_mut(), &leads, &profiles, kits);
         } else if follow::npc_follows(m, &player) {
             // (#364) a test map NPC set to follow a friend: the squad's own FOLLOW goal, the code a
             // squad member runs (`orders::think` in the mode the NPC starts in, FOLLOW), after the
@@ -5196,7 +5717,9 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             match goals::npc_fight(m, &game.0, &leads, nav.graph.as_mut(), target.is_some(), dt) {
                 goals::NpcMove::Walks => {
                     testtools::npc_ai(m, None, None, dt);
-                    m.aim = true;
+                    // (not while a skill's motion holds it: a body that follows the gun's aim turns with the
+                    // pose's arms, the GOAL_ATTACK_MOLOTOV lunge's and the pound's, #374)
+                    m.aim = !skills::holds_still(m);
                 }
                 // (ATTACK_FALLBACK, #383: it fires at what it sees as it backs away)
                 goals::NpcMove::Falls => {
@@ -5234,8 +5757,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         let Some(l) = m.loaded.take() else { continue };
         step_player(m, &l, &game.0, kits, dt, true, &mut transforms);
         gait_log(m);
-        // (only the player's grenades are launched)
-        m.thrown.clear();
+        // (only the player's grenades and an AI thrower's are launched: play_grenade.rs `launch_grenades`)
+        m.thrown.retain(|t| t.team.is_some());
         m.loaded = Some(l);
     }
     // the squad tells each other of its targets (FUN_00045090, after the sense step)
@@ -5445,7 +5968,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                 u.thud = false;
                 u.action = Action::None;
                 u.crouch_wanted = false;
-                u.switching = None;
+                u.cancel_switch();
                 u.cancel_throw();
                 // (a weapon pickup ends: FUN_000c4f10; play_weapon_pickups.rs `swap`)
                 if let Some(g) = u.gun_use.as_mut() {
@@ -6118,8 +6641,22 @@ fn take_hit(u: &mut Player, game: &Game, amount: f32, cause: chatter::Cause, pus
         u.blood.push(Bleed { at, dir, ammo, a: 0.0, hp_left: u.health, shielded: true, record: None, burn: liquid });
         return;
     }
-    chatter::hurt_line(u, cause, amount);
+    // (a hit that vaporises makes no voice line at all: not the hurt line for the killing hit,
+    // and not the death's lines below; the only sound is the carrier blast's, #147)
+    let vaporising = amount >= u.health && cause.damage_type == ragdoll::BIOREACTIVE;
+    if !vaporising {
+        chatter::hurt_line(u, cause, amount);
+    }
     u.health = (u.health - amount).max(0.0);
+    // (the bio build-up: a type-3 record's amount after every factor, char+0x554, 0x1257dc; the
+    // game adds it to a body already dead too, which the early return above keeps out until the
+    // corpse rule's slice, #419)
+    if cause.damage_type == ragdoll::BIOREACTIVE {
+        u.bio = (u.bio + amount).min(u.max_health);
+        if std::env::var("BF_BIO_LOG").is_ok() {
+            println!("  bio {:.1} of {:.0}", u.bio, u.max_health);
+        }
+    }
     // (the game's blood decals size by the amount over the type's damage-multiplier, and by the
     // hit points left after it: FUN_00124a70, play_fx.rs)
     let a = amount / damage::damage_multiplier(game, u).max(1e-3);
@@ -6136,15 +6673,23 @@ fn take_hit(u: &mut Player, game: &Game, amount: f32, cause: chatter::Cause, pus
         // (a type-3 kill is vaporised, not ragdolled: the damage handler clears the ragdoll-deaths
         // byte around the record, 0x1257a7, and FUN_001252b0 takes the body out; #366's take02.
         // One lying limp from a knock-down goes with it)
-        u.vaporised = cause.damage_type == ragdoll::BIOREACTIVE;
+        u.vaporised = vaporising;
+        if u.vaporised {
+            u.vaporise = Some((u.position, cause.by, u.max_health));
+        }
         // (one lying limp from a knock-down dies where it lies: its ragdoll goes on as the corpse's,
         // a thing's body now, update_player; one already getting up starts a ragdoll from its pose)
         if !knocked_down(u) || u.vaporised {
             u.knock = None;
         }
         // the death's lines (FUN_00125f40): its cry, an enemy's from its type's chatter library
-        // too, and its killer's line; a teammate's reply is the cry's response (play_chatter.rs)
-        chatter::death(u, cause);
+        // too, and its killer's line; a teammate's reply is the cry's response (play_chatter.rs).
+        // A vaporised body says none: a type-3 death goes to FUN_001252b0 instead of the death's
+        // handler, and the code shows no cry or other sound at t0 (#147; the only sound is the
+        // carrier blast's own, play_bio.rs)
+        if !u.vaporised {
+            chatter::death(u, cause);
+        }
         return;
     }
     // a hard hit floors them now and then (not right after getting up); an enemy reacts by its
@@ -6331,10 +6876,11 @@ fn shot_seed(character: usize, npc: Option<u32>) -> u32 {
 /// 0x12253a-0x122587; whether a switch waits for one isn't traced). Nor while the skill's overlay
 /// filter refuses the switch's overlay (Tex's berserk, `skills::overlays_blocked`), nor while the
 /// skill says the character isn't free (FUN_0011e130 asking FUN_00117210: Flint's targeting on,
-/// `skills::lets_act`). Whether it started.
+/// `skills::lets_act`). Nor, the demo's own (#410, play_reach.rs), while one of Kingman's hands is on its
+/// way to or from its hip (a swap mustn't start while a hand is mid-reach). Whether it started.
 fn start_switch(p: &mut Player, l: &Loaded) -> bool {
     if !(l.weapons.len() > 1 && p.switching.is_none() && p.reloading.is_none() && p.throwing.is_none() && p.using.is_none()
-        && p.skill.toggling.is_none() && !skills::overlays_blocked(p) && skills::lets_act(p)) {
+        && p.skill.toggling.is_none() && !skills::overlays_blocked(p) && skills::lets_act(p) && !p.reach.busy()) {
         return false;
     }
     let to = (p.weapon + 1) % l.weapons.len();
@@ -6392,7 +6938,8 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     let surface = game.surfaces.get(p.surface).cloned().unwrap_or_default();
     // an enemy's own motion (#129, play_enemies.rs): a hit reaction or the test hook's drive,
     // played in place of the gait, its own inputs dropped meanwhile
-    let scripted = enemies::step(p, l, game, dt);
+    // (or, with none, the clip a script's 104 started: play_script_body.rs)
+    let scripted = enemies::step(p, l, game, dt).or_else(|| script_body::clip_step(p, l, game, dt));
     // a skill that holds the move stick under the run (Flint's targeting, 0.55: FUN_001195c0
     // through its +0x38) walks, as in the scope: no run, no sprint. Only this frame's gait takes
     // it (the inputs stay as read: the autopilot doesn't set the walk again each frame). Two of
@@ -6409,8 +6956,9 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     let input = p.move_input;
     // (no move from the stick while a weapon pickup's clip holds the character where it stands:
     // FUN_001195c0 skips the move and the turn while the playing overlay has h_f6a410e6,
-    // `weapon_pickups::GunUse::holds_still`, #293)
-    let moving = input.length() > 0.1 && !p.gun_use.as_ref().is_some_and(|u| u.holds_still());
+    // `weapon_pickups::GunUse::holds_still`, #293; nor while the motion a skill's toggle asked for
+    // does, the MOTION's own h_f6a410e6: the Wrath's `spirit` pose, `skills::holds_still`, #208)
+    let moving = input.length() > 0.1 && !p.gun_use.as_ref().is_some_and(|u| u.holds_still()) && !skills::holds_still(p);
     let dir = if moving { (right * input.x + fwd * input.y).normalize() } else { Vec3::ZERO };
     let dir_yaw = (-dir.x).atan2(-dir.z);
     let turn_to = |yaw: &mut f32, want: f32, rate: f32| {
@@ -6438,12 +6986,19 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     if special.is_some() {
         p.crouch_wanted = false;
     }
+    // (the crouch command's gate, 0x134df6, is on the key, not here: Z and the test hooks ask
+    // `skills::lets_act` before they toggle `crouch_wanted` in `read_input`, so a crouch asked for
+    // before a skill came on is the skill's to end: the Wrath's `start_pose` and the `special`
+    // motions above stand the character up, #208)
     let crouch_wanted = p.crouch_wanted;
-    let dodge_pressed = p.dodge_pressed && special.is_none();
+    // (the Wrath's pose, the MT_TOGGLE_SPECIAL MOTION, has a transition to the fall alone: no dodge
+    // and no jump from it)
+    let posing = skills::holds_still(p);
+    let dodge_pressed = p.dodge_pressed && special.is_none() && !posing;
 
     // ---- actions: dodge and the jump chain (crouch -> launch -> fall -> land) ----
     p.action_left -= dt;
-    p.jump_buffer = if p.jump_pressed { 0.4 } else { p.jump_buffer - dt };
+    p.jump_buffer = if p.jump_pressed && !posing { 0.4 } else if posing { 0.0 } else { p.jump_buffer - dt };
     let start_launch = |p: &mut Player| {
         p.action = Action::JumpLaunch;
         p.action_left = dur(if four { c.leg4_launch } else { jump_launch });
@@ -6561,6 +7116,35 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             p.switching = None;
             p.cooldown = 0.1;
         }
+    }
+    // ---- the hands' reaches to their hip holsters (the demo's own, #410, play_reach.rs): each
+    // hand goes to its own hip while the gun the game has it hold (`hand_gun`) isn't the one it
+    // holds, takes it or lets go of it there, and comes back; so a swap's drop sends the hand in
+    // use to its hip with its gun, and its grab the other hand to the other hip for the other gun,
+    // and the berserk's second gun is fetched and put back by its own hand. In a weapon pickup's clip
+    // the guns go between the ground and the hand as the clip has them (play_weapon_pickups.rs): the
+    // hand holds what the game has it hold, with no reach
+    if l.reach.is_some() && !l.weapon_dropped {
+        let picking = p.gun_use.as_ref().is_some_and(|u| u.overlay().is_some());
+        for left in [false, true] {
+            let wanted = hand_gun(p, l, left);
+            let hand = if left { &mut p.reach.left } else { &mut p.reach.right };
+            let had = hand.held;
+            let changed = if picking { hand.held = wanted; had != wanted } else { hand.step_to(wanted, dt) };
+            if changed {
+                p.weapon_dirty = true;
+                if std::env::var("BF_WEAPON_LOG").is_ok() && !picking {
+                    let gun = wanted.or(had).map_or(String::new(), |i| format!("slot {} {}", i + 1, l.weapons[i].def.label));
+                    println!("t {:.2}: {}'s {} hand at the hip {} {gun}", p.sim_time, unit_name(p), if left { "left" } else { "right" },
+                             if wanted.is_some() { "takes" } else { "lets go of" });
+                }
+            }
+        }
+        // (the arms exchanged as the side of the gun in hand: from the swap's grab, as the hand that
+        // let go comes back up and the other goes down for its gun)
+        let side = if l.weapons.get(p.weapon).is_some_and(|w| w.left) { 1.0 } else { 0.0 };
+        let ramp = dt / reach::LEG_TIME;
+        p.hand += (side - p.hand).clamp(-ramp, ramp);
     }
     // ---- a weapon pickup (#17): the slot it goes to into the hand, then the drop-and-pickup clip
     // and its events (play_weapon_pickups.rs)
@@ -6709,12 +7293,17 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     }
     // (nor during a weapon pickup, from the hold to the clip's end: the demo's, as for the other
     // overlays; the game's use lowers the gun, char+0x7dc = 0 at FUN_00121670)
+    // (and Kingman's only in its own hand, up from the hip: #410, play_reach.rs)
     let gun_up = armed && p.reloading.is_none() && p.throwing.is_none() && p.gun_use.is_none()
-        && p.switching.is_none() && p.holding && !matches!(p.action, Action::Dodge { .. }) && !p.on_all_fours;
+        && p.switching.is_none() && p.holding && !matches!(p.action, Action::Dodge { .. }) && !p.on_all_fours
+        && (l.reach.is_none() || l.weapons.get(p.weapon).is_some_and(|w| hand_still(p, w, p.weapon)));
     let clip_of = |p: &Player, w: usize| p.ammo.get(w).map_or(0, |a| a[0]);
     // the second hand's gun (Tex's berserk): the trigger fires it too, each gun while it has a
     // round (take05: the gun in hand empty, the other fires on alone)
-    let second = p.second.filter(|s| s.weapon < l.weapons.len());
+    // (only one with a mount to be held at: `second_hand`; a model with neither hardpoint fires nothing;
+    // and Kingman's only once its own hand has it up from the hip, #410, play_reach.rs)
+    let second = p.second.filter(|s| l.weapons.get(s.weapon).is_some_and(|w| w.second_hand.is_some()))
+        .filter(|s| l.reach.is_none() || l.weapons.get(s.weapon).is_some_and(|w| hand_still(p, w, s.weapon)));
     let can_fire = [gun_up && clip_of(p, p.weapon) > 0, gun_up && second.is_some_and(|s| clip_of(p, s.weapon) > 0)];
     // (an AI holds a lobbed weapon's fire while its target is within 1.5 x the blast's radius of it:
     // the attack check's refusal, FUN_00024f80 reason 10, `missile::lob_holds`, for every brain; its
@@ -6968,12 +7557,15 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // ---- crossfade stack ----
     // (a reaction played again from its start: a second knock-down on the same clip)
     let restart = std::mem::take(&mut p.enemy.restart);
+    // (a script's clip, a 104: it begins at its own time 0, faded in over the block's transition time
+    // and smoothstep-eased, and moves nothing by its root: play_script_body.rs)
+    let script = scripted.as_ref().and_then(|s| s.ease);
     if p.layers.last().map(|x| x.clip) != Some(want) || restart {
         // loops start in phase with the current clip (keeps feet in step), one-shots from 0
         let phase = p.layers.last().map(|x| x.time / l.model.anims[x.clip].duration.max(1e-3)).unwrap_or(0.0);
         let first = p.layers.is_empty();
-        let time = if once { 0.0 } else { phase * l.model.anims[want].duration };
-        p.layers.push(Layer { clip: want, time, weight: if first { 1.0 } else { 0.0 }, once, rate: 1.0, fade });
+        let time = if once || script.is_some() { 0.0 } else { phase * l.model.anims[want].duration };
+        p.layers.push(Layer { clip: want, time, weight: if first { 1.0 } else { 0.0 }, once, rate: 1.0, fade: script.unwrap_or(fade), script: script.is_some() });
     }
     if let (Some(s), Some(top)) = (&scripted, p.layers.last_mut()) {
         top.rate = s.rate;
@@ -6994,22 +7586,34 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     let mut poses = vec![];
     let ground = speed::targets(p, game);
     let top = (speed::gait_kind(p.gait), p.layers.len().saturating_sub(1));
+    // (a script's clip fading in is smoothstep-eased, 0x280330, and the layers under it share what
+    // its eased weight leaves, as their stored weights share what the linear one does)
+    let (top_weight, eased) = (p.layers.last().map_or(1.0, |x| x.weight), p.layers.last().filter(|x| x.script).map(|x| script_body::smoothstep(x.weight)));
     for (i, layer) in p.layers.iter_mut().enumerate() {
         let d = l.model.anims[layer.clip].duration.max(1e-3);
         let dt = dt * layer.rate;
         if layer.once {
             let step = (d - layer.time).clamp(0.0, dt);
-            delta += locomotion::root_delta(&l.model, game, layer.clip, layer.time, step) * layer.weight;
+            if !layer.script {
+                delta += locomotion::root_delta(&l.model, game, layer.clip, layer.time, step) * layer.weight;
+            }
             layer.time = (layer.time + dt).min(d - 1e-3);
         } else {
             let k = ground.map_or(1.0, |t| speed::scale(&c.ground, t, layer.clip, top.0.filter(|_| i == top.1)));
-            delta += clip_root_delta(&l.model, game, c, layer.clip, layer.time, dt) * (layer.weight * k);
+            if !layer.script {
+                delta += clip_root_delta(&l.model, game, c, layer.clip, layer.time, dt) * (layer.weight * k);
+            }
             layer.time = (layer.time + dt) % d;
         }
         let mut pose = l.model.pose(game, layer.clip, layer.time, None, 0.0);
         pose[0].1.x = 0.0;                                   // root motion moves the entity instead
         pose[0].1.z = 0.0;
-        poses.push((pose, layer.weight));
+        let weight = match eased {
+            Some(e) if i == top.1 => e,
+            Some(e) if top_weight < 1.0 => layer.weight * (1.0 - e) / (1.0 - top_weight),
+            _ => layer.weight,
+        };
+        poses.push((pose, weight));
     }
     let mut pose = locomotion::blend(&poses);
     // the lift for what's playing: the crouch clips' own, the stance's otherwise
@@ -7066,11 +7670,43 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             apply_overlay(&mut pose, &l.model, game, c, t.time, standing, false);
         }
     }
-    // the skill's toggle overlay (play_skills.rs times it and switches at its event)
+    // the skill's toggle overlay (play_skills.rs times it and switches at its event); or the motion
+    // its toggle asked for (MT_TOGGLE_SPECIAL, `Toggling::pose`: the Wrath's `spirit`), which is the
+    // whole body's, root included, with the character held where he stands
     if let Some(t) = &p.skill.toggling {
-        if let Some(c) = &l.skill_clips[t.slot()][t.stance] {
+        if t.pose {
+            if let Some(c) = l.pose_clips[t.stance].as_ref().or(l.skill_clips[0][t.stance].as_ref()) {
+                apply_overlay_blend(&mut pose, &l.model, game, c, t.time, true, true, skills::pose_blend(p));
+            }
+        } else if let Some(c) = &l.skill_clips[t.slot()][t.stance] {
             apply_overlay(&mut pose, &l.model, game, c, t.time, standing, false);
         }
+    }
+    // the corpse eater's feed (#210): the kneel's start, the loop he feeds in or the stand-up, the
+    // whole body's with its root, where he is (`SkillKind::feeding`). The chain's clips follow one
+    // another: the kneel fades in from his stance, the loop and the stand-up begin where the clip
+    // before ended (no fade at their join, where `apply_overlay`'s FADE both ways stood the body
+    // up for 0.2 s at every clip), and the stand-up fades out to the stance at its end
+    if let Some((slot, t)) = p.skill.feeding() {
+        if let Some(c) = l.eat_clips[slot].as_ref() {
+            let blend = match slot { 0 => (FADE, 0.0), 1 => (0.0, 0.0), _ => (0.0, FADE) };
+            apply_overlay_blend(&mut pose, &l.model, game, c, t, true, true, blend);
+            // (his own lift, not the standing soles': the kneel's lowest point is a knee, and the
+            // clip's root brings its drop; the stance's lift has him in the air, `clip_lift`. It
+            // takes the overlay's own weight, so a fade has the feet where its pose has them)
+            if let Some(lift) = clip_lift_at(l, c.clip, t) {
+                p.lift_now += (lift - p.lift_now) * overlay_weight(c, t, blend);
+            }
+        }
+    }
+    // the arms exchanged while Kingman holds his left-side gun (the demo's own, #410,
+    // play_mirror_arm.rs `MirrorArm::swap`): his left arm carries it, swings it, reloads it and goes
+    // up to aim it as the clips and the overlays above have his right do it, mirrored across the
+    // torso's plane, and his right hangs and swings empty as they have his left; the aim below then
+    // turns the spine for the gun in the left hand as it does for the right's
+    if let (Some(arms), true) = (l.mirror_arm.as_ref().filter(|_| l.reach.is_some()), p.hand > 0.0) {
+        let normal = arms.torso(&l.model, &pose);
+        arms.swap(&l.model, &mut pose, normal, reach::ease(p.hand));
     }
     if let Some(w) = l.weapons.get(p.weapon) {
         if let Some((hb, r, _)) = w.in_hand {
@@ -7124,6 +7760,47 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         _ => {
             p.aim_residual = 0.0;
             locomotion::twist(&l.model, &mut pose, &l.aim_chain, p.twist)
+        }
+    }
+    // the head turned to what a script's 113 has it look at (play_script_body.rs: the head's aim
+    // controller, the neck and head), over the body's own aim, under the face
+    script_body::apply_look(p, l, game, &mut pose, dt);
+
+    // the left arm as the mirror of the right while a second gun is held, for a model without
+    // berserk clips of its own (the demo's own, #407, play_mirror_arm.rs): eased in as the gun is
+    // drawn and out as it is stowed (#409), across the torso's plane while the arms hang, swing or
+    // run and across the aim's while they aim (`MirrorArm::plane`, by `aim_weight`). With the reach
+    // (#410) it is wanted while the second gun's own hand holds it, so it eases in as the hand brings
+    // the gun up from the hip and out as it goes back down there empty; and the arm mirrored is the
+    // one without the gun in hand: the right one, from the left, while the left-side gun is in hand
+    let mirrored = l.mirror_arm.as_ref().zip(l.weapons.get(p.weapon).and_then(|w| w.in_hand.map(|m| (m, w))));
+    let holds = match &l.reach {
+        Some(_) => p.second.is_some_and(|s| l.weapons.get(s.weapon).is_some_and(|w| p.reach.held(w.left) == Some(s.weapon))),
+        None => p.second.is_some(),
+    };
+    let wanted = if holds && mirrored.is_some() { 1.0 } else { 0.0 };
+    let ramp = dt / mirror_arm::BLEND_TIME;
+    p.mirror += (wanted - p.mirror).clamp(-ramp, ramp);
+    if let (Some((arms, ((_, r, _), w))), true) = (mirrored, p.mirror > 0.0) {
+        let normal = arms.plane(&l.model, &pose, r * w.fire_dir, p.aim_weight, w.left);
+        arms.apply(&l.model, &mut pose, normal, p.mirror * p.mirror * (3.0 - 2.0 * p.mirror), w.left);
+    }
+    // the hands reaching to their hip holsters (the demo's own, #410, play_reach.rs), over the clips,
+    // the arms' exchange, the aim and the mirrored arm: each for the gun it carries or goes for, at
+    // that gun's own holster (a gun in the hand stays in its mount there)
+    if let (Some(arms), false) = (&l.reach, l.weapon_dropped) {
+        for left in [false, true] {
+            let hand = *p.reach.hand(left);
+            if !hand.busy() {
+                continue;
+            }
+            let world = l.model.world(&pose);
+            if let Some(at) = hand.gun.and_then(|i| holstered(&world, p, l, arms.hand(left), i)) {
+                let clavicle = pose[arms.clavicle(left)].0;
+                reach::pose_arm(&l.model, &mut pose, arms, left, &at, hand.at);
+                let shrug = clavicle.angle_between(pose[arms.clavicle(left)].0).to_degrees();
+                reach_log(p, l, &pose, arms, left, &at, hand.held.is_some(), shrug);
+            }
         }
     }
 
@@ -7186,6 +7863,52 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
 
     let world = l.model.world(&pose);
     p.last_world.clone_from(&world);
+    // test hook: BF_MIRROR_LOG=1 (#407, play_mirror_arm.rs) prints, while a second gun is drawn, both
+    // guns' muzzles and barrels in the world (yaw and pitch of each barrel, degrees) and the left
+    // muzzle's place from the right's: across the right barrel's heading, up, along it; and (#409)
+    // the aim's weight and the arm's blend, the heading of the plane the arm is mirrored across
+    // (degrees, in the world) beside the torso's and the aim's own, and how far the left muzzle is
+    // from the right one's reflection across that plane and across the torso's
+    if p.controlled && std::env::var("BF_MIRROR_LOG").is_ok() {
+        // (Kingman's once its own hand has it, and his guns by their sides, the right-side one as the
+        // right, #410)
+        let second = p.second.filter(|s| l.reach.is_none() || l.weapons.get(s.weapon).is_some_and(|w| p.reach.held(w.left) == Some(s.weapon)))
+            .and_then(|s| l.weapons.get(s.weapon)).and_then(|w| w.second_hand.map(|m| (w, m)));
+        let mut pair = (l.weapons.get(p.weapon).and_then(|w| w.in_hand.map(|m| (w, m))), second);
+        if pair.0.is_some_and(|(w, _)| w.left) {
+            pair = (pair.1, pair.0);
+        }
+        if let (Some((rw, (rb, rr, rt))), Some((lw, (lb, lr, lt)))) = pair {
+            let at = |bone: usize, r: Quat, t: Vec3, w: &HeldWeapon| {
+                let m = Mat4::from_rotation_translation(facing, p.position + Vec3::Y * (p.height + p.lift_now)) * world[bone];
+                (m.transform_point3(r * w.muzzle.point + t), m.transform_vector3(r * w.fire_dir).normalize())
+            };
+            let ((rm, rd), (lm, ld)) = (at(rb, rr, rt, rw), at(lb, lr, lt, lw));
+            let yaw = |d: Vec3| (-d.x).atan2(-d.z).to_degrees();
+            let pitch = |d: Vec3| d.y.asin().to_degrees();
+            let heading = Vec3::new(rd.x, 0.0, rd.z).normalize_or_zero();
+            let side = Vec3::new(-heading.z, 0.0, heading.x);
+            let d = lm - rm;
+            // (the plane's heading, the yaw of its horizontal line forward as a barrel's yaw is
+            // read, for the aim's weight as it is, 0 and 1)
+            let planes = mirrored.map_or([0.0; 3], |(arms, ((_, r, _), w))| [p.aim_weight, 0.0, 1.0].map(|aim| {
+                let n = facing * arms.plane(&l.model, &pose, r * w.fire_dir, aim, w.left);
+                (-n.z).atan2(n.x).to_degrees()
+            }));
+            // (how far the left muzzle is from the right one's reflection across the plane used, and
+            // across the torso's, each through the point between the shoulders: 0 for a true mirror)
+            let errors = mirrored.map_or([0.0; 2], |(arms, ((_, r, _), w))| {
+                let mid = Mat4::from_rotation_translation(facing, p.position + Vec3::Y * (p.height + p.lift_now)).transform_point3(arms.between_shoulders(&world));
+                [p.aim_weight, 0.0].map(|aim| {
+                    let n = facing * arms.plane(&l.model, &pose, r * w.fire_dir, aim, w.left);
+                    lm.distance(rm - 2.0 * n * (rm - mid).dot(n))
+                })
+            });
+            println!("t={:.2} mirror: right muzzle {:.2} barrel yaw {:.1} pitch {:.1} | left muzzle {:.2} barrel yaw {:.1} pitch {:.1} | cam yaw {:.1} body yaw {:.1} at {:.1} | left from right: across {:+.2} up {:+.2} along {:+.2}, apart {:.2} m | aim {:.2} blend {:.2} plane heading {:.1} (torso's {:.1}, aim's {:.1}), left muzzle off the right's reflection {:.3} m across that plane, {:.3} m across the torso's",
+                     p.sim_time, rm, yaw(rd), pitch(rd), lm, yaw(ld), pitch(ld), p.cam_yaw.to_degrees(), p.yaw.to_degrees(), p.position, d.dot(side), d.y, d.dot(heading), d.length(),
+                     p.aim_weight, p.mirror, planes[0], planes[1], planes[2], errors[0], errors[1]);
+        }
+    }
     // test hook: BF_FEET_LOG=1 prints, each frame, the controlled character's soles (the posed
     // model's lowest skinned vertex, `lowest_vertex`) and its two foot bones over its ground (the
     // floor GROUND under its node), with the overlays playing and their times (#293)
@@ -7210,6 +7933,12 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             // shot D): the game's release gives the body only its push, and whether the body
             // already moves with the hand isn't traced
             let carry = Vec3::new(p.last_velocity.x, 0.0, p.last_velocity.z);
+            // the AI's throw (the grenade goal, play_throw.rs): the release clears its impulse bit
+            // (0x117d01) and pushes at 12 + 18 p^2 along the thrower's own frame, the body's facing here
+            let ai = std::mem::take(&mut p.ai_throw);
+            // (an AI placer's Roller seeks with the placer as its owner, its point along the placer's facing,
+            // the body's: play_grenade.rs `launch_grenades`, #428)
+            let by = ai.then(|| (p.who(), facing * Vec3::NEG_Z));
             let (pos, velocity) = if placed {
                 // a placed one is let go from the hand and drops at the feet
                 (hand, carry)
@@ -7217,9 +7946,10 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
                 // moved along the world's (0, sin 15, -cos 15) first, then pushed along the aim
                 // frame (the camera's turn, the demo's stand-in for char+0x5bc) by its type's mass
                 let mass = kits.get(kind).map_or(1.0, |k| k.def.mass);
-                (hand + grenade::throw_nudge(), grenade::throw_velocity(camera::aim_turn(p), power, mass) + carry)
+                let push = if ai { grenade::ai_throw_velocity(facing, power, mass) } else { grenade::throw_velocity(camera::aim_turn(p), power, mass) };
+                (hand + grenade::throw_nudge(), push + carry)
             };
-            p.thrown.push(grenade::Thrown { pos, velocity, kind, landed: false });
+            p.thrown.push(grenade::Thrown { pos, velocity, kind, landed: false, team: ai.then_some(p.team), by });
         }
     }
 
@@ -7482,6 +8212,28 @@ fn capture_step() -> f32 {
     1.0 / std::env::var("BF_CAPTURE_FPS").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(15.0).max(1.0)
 }
 
+/// Set by the match (play_match.rs, #432) when its limit ends it under a capture: `capture` takes the
+/// frame it is at as the first it leaves out (as if BF_CAPTURE_FRAMES were reached) and quits after
+/// its idle frames, since the front end the match would go back to saves nothing without BF_MENU_PRESS.
+pub(crate) static CAPTURE_END: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The frames `capture` has gone through since it started saving (its first saved frame is 0), for
+/// `app_clock`.
+static CAPTURED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The app's real-time clock (s), for what the game runs on its own clock and not the simulation's
+/// (the squad chevrons' lighting, `update_squad_hud`): `time.elapsed_secs()`, or under BF_CAPTURE
+/// the capture's steps counted from its first saved frame. The app's own clock counts the frames
+/// the capture waits through first, the LOADING cover's and the warm-up's, whose number differs
+/// from run to run (#240).
+fn app_clock(time: &Time) -> f32 {
+    if std::env::var("BF_CAPTURE").is_ok() {
+        CAPTURED.load(std::sync::atomic::Ordering::Relaxed) as f32 * capture_step()
+    } else {
+        time.elapsed_secs()
+    }
+}
+
 /// The game's clock stopped under a menu: the objectives menu (play_objectives.rs), a tutorial
 /// panel (play_panels.rs), the item list (play_itembox.rs) or the Squad Command menu
 /// (play_squad_menu.rs). The game's app clock [[0x469b54]+0x38] stops while one is open
@@ -7507,6 +8259,14 @@ const PAUSE_SQUAD: u32 = 8;
 /// stands still behind its LOADING screen, so the level's script and its characters begin when
 /// the screen goes.
 const PAUSE_LOADING: u32 = 16;
+/// `BF_CAPTURE_FREEZE`'s hold on the clock (`capture`): the simulation stands still from a
+/// captured frame on, to see whether the drawing of one state repeats (play_determinism.rs).
+const PAUSE_FREEZE: u32 = 32;
+/// The pause menu's hold on the clock (play_pause_menu.rs, #40): START's menu h_fdcd29b4 is modal,
+/// and a modal menu pauses the game with one player (0x100a90). Taken a frame after START is read
+/// (the session takes the app's queued pause at its next pre-update, 0x7a230), and, unlike the
+/// other menus', with every sound paused too (`FUN_0007a360` with its argument set).
+const PAUSE_MENU: u32 = 64;
 
 /// Stops (`on`) or lets go of the game's clock for one of its holders (a PAUSE_ bit; see PAUSED).
 fn set_paused(by: u32, on: bool) {
@@ -7530,6 +8290,23 @@ fn loading_cover() -> bool {
 /// Whether a holder other than `by` (a PAUSE_ bit) has the game's clock stopped.
 fn paused_by_other(by: u32) -> bool {
     PAUSED.load(std::sync::atomic::Ordering::Relaxed) & !by != 0
+}
+
+/// The holders of the game's clock that are modal menus: the objectives menu, a tutorial panel and
+/// the pause menu (the menu data's `is-modal`; not the item list, the Squad Command menu, the
+/// LOADING cover or a capture's freeze). The game's player controller returns at once while a modal
+/// menu is open and the app is paused (0x1332b8-0x1332cc, todo/40 leads 1.4), so none of its
+/// sections runs: a grenade's charge, the item section's lock and timers and what the buttons last
+/// read all stand as they were, and a button still held reads again on the first frame that runs
+/// (`item_controls`). The triggers' frame (`play_triggers.rs` `run`) stands under them too, from the
+/// second frame of the pause on unless the frame brings input only it reads (`stands`): the game's
+/// world update stands under every pause, the item list's and the Squad Command menu's too, but the
+/// demo takes only these for #40.
+const PAUSE_MODAL: u32 = PAUSE_OBJECTIVES | PAUSE_PANELS | PAUSE_MENU;
+
+/// Whether a modal menu has the game paused (see PAUSE_MODAL).
+fn modal_pause() -> bool {
+    PAUSED.load(std::sync::atomic::Ordering::Relaxed) & PAUSE_MODAL != 0
 }
 
 fn frame_dt(time: &Time) -> f32 {
@@ -7813,6 +8590,75 @@ const DROP_HOP: f32 = 1.5;
 /// most 0.98 and ranges of 0.28-4.6 m at a shot.)
 const FLASH_LIGHT: f32 = bf_viewer::level_scene::LAMP_LUMENS;
 
+/// The gun the game has the hand of a side hold (`left`, or the right), for a character with the
+/// demo's reach (#410, play_reach.rs `Reach::step_to`): the gun in hand if it is that side's
+/// (`HeldWeapon::left`) and held, or the berserk's second gun if that is.
+fn hand_gun(p: &Player, l: &Loaded, left: bool) -> Option<usize> {
+    let ours = |i: usize| l.weapons.get(i).is_some_and(|w| w.left == left);
+    if p.holding && ours(p.weapon) {
+        return Some(p.weapon);
+    }
+    p.second.map(|s| s.weapon).filter(|&i| ours(i))
+}
+
+/// Whether weapon `i` (`w`) is in its own side's hand and the hand is still, in its pose, not on
+/// its way to or from the hip (#410, play_reach.rs): only then is the gun up to fire and kick in a
+/// character with the demo's reach.
+fn hand_still(p: &Player, w: &HeldWeapon, i: usize) -> bool {
+    let hand = p.reach.hand(w.left);
+    hand.held == Some(i) && !hand.busy()
+}
+
+/// Weapon `i` at its holster (its slot's stow place, `StowPlaces`) as the bone `hand` reaching for it
+/// holds it (#410, play_reach.rs `Holstered`): its place there in the model's space (`world`, this
+/// frame's pose), its mount in its own side's hand (`in_hand`, which `second_hand` is too for these
+/// guns, `build_weapon`), and its grip. None for a gun with no holster or no mount on that hand bone
+/// (a pickup's stand-in).
+fn holstered(world: &[Mat4], p: &Player, l: &Loaded, hand: usize, i: usize) -> Option<reach::Holstered> {
+    let w = l.weapons.get(i)?;
+    let (bone, r, t) = p.stow.of(i).and_then(|k| w.stow[k])?;
+    let (held, mr, mt) = w.in_hand?;
+    (held == hand).then(|| reach::Holstered { gun: world[bone] * Mat4::from_rotation_translation(r, t), mount: (mr, mt), grip: w.grip })
+}
+
+/// Test hook: BF_REACH_LOG=1 (#410, play_reach.rs) prints, each frame the controlled character's hand
+/// is on its way to or from its hip holster: which hand, how far along it is (`Reach::at`: 0 its own
+/// pose, 1 at the hip); the gun's grip point as the hand holds it (in its mount, whether the hand
+/// has the gun or not) and at the holster (`holstered`), in the model's space, and how far apart they
+/// are, with the angle between the gun as the hand holds it and the holstered one: both 0 at the hip,
+/// where a gun goes between the hand and the hip, so nothing pops there; the elbow; the wrist's turn
+/// from straight (the bind pose's hand), and how far the upper arm, the forearm and the hand turned
+/// since the last frame (a pop is a jump there); the grip's and the gun's clearance from his body,
+/// the least distance from each to the lines of his thigh bones and his spine (`reach::Arms::body`),
+/// against their reach out of them, which a coat and a thigh fill; and how straight the arm is
+/// (`reach::Arms::stretch`: 1 straight) and how far the clavicle shrugs this frame (`shrug`,
+/// degrees, play_reach.rs `CLAVICLE_REACH`).
+#[allow(clippy::too_many_arguments)]
+fn reach_log(p: &Player, l: &Loaded, pose: &[(Quat, Vec3)], arms: &reach::Arms, left: bool, at: &reach::Holstered, holding: bool, shrug: f32) {
+    if !p.controlled || std::env::var("BF_REACH_LOG").is_err() {
+        return;
+    }
+    let world = l.model.world(pose);
+    let reach = if left { p.reach.left } else { p.reach.right };
+    let hand = world[arms.hand(left)];
+    let (r, t) = at.mount;
+    let (held, holster) = (hand.transform_point3(r * at.grip + t), at.gun.transform_point3(at.grip));
+    let off = (hand.to_scale_rotation_translation().1 * r).angle_between(at.gun.to_scale_rotation_translation().1).to_degrees();
+    // (the gun as the hand holds it: half way from its origin to its muzzle)
+    let gun = reach.gun.and_then(|i| l.weapons.get(i)).map(|w| hand.transform_point3(r * (w.muzzle.point * 0.5) + t));
+    let clear = |p: Vec3| arms.body(&world).iter().map(|&(a, b, name)| (reach::distance_to_segment(p, a, b), name))
+        .min_by(|x, y| x.0.total_cmp(&y.0)).map_or(String::new(), |(d, name)| format!("{d:.3} m from his {name}"));
+    // (the wrist's turn from the bind pose's straight hand: its bend and wring together, degrees)
+    let bone = arms.hand(left);
+    let bent = pose[bone].0.angle_between(l.model.bind_local()[bone].0).to_degrees();
+    // (and how far each bone of the arm turned since the last frame, `last_world`: a pop is a jump)
+    let [upper, fore, palm] = arms.turned(&p.last_world, &world, left);
+    let holds = if holding { "" } else { " (the hand empty)" };
+    println!("t={:.3} reach {}: at {:.3} grip {:.3} holster {:.3} off {:.3} m {off:.1} deg{holds}, elbow {:.3}, wrist turned {bent:.0} deg, this frame {upper:.1} / {fore:.1} / {palm:.1} deg; the grip {}, the gun {}; the arm {:.2} straight, the clavicle shrugged {shrug:.1} deg",
+             p.sim_time, if left { "left" } else { "right" }, reach.at, held, holster, held.distance(holster), arms.elbow(&world, left), clear(held),
+             gun.map_or(String::new(), clear), arms.stretch(&world, left));
+}
+
 /// One unit's weapons: placement, recoil, spin, flash, and tracers for its new shots.
 #[allow(clippy::too_many_arguments)]
 fn weapon_fx(commands: &mut Commands, p: &mut Player, l: &Loaded, fx: &Fx, transforms: &mut Query<&mut Transform, Without<Tracer>>,
@@ -7821,9 +8667,15 @@ fn weapon_fx(commands: &mut Commands, p: &mut Player, l: &Loaded, fx: &Fx, trans
     if std::mem::take(&mut p.weapon_dirty) && !l.weapon_dropped {
         for (i, w) in l.weapons.iter().enumerate() {
             // the gun in the hand, the one drawn into the second hand (Tex's berserk), the rest
-            // at their stow points
-            let drawn = i == p.weapon && p.holding;
-            let second = p.second.is_some_and(|s| s.weapon == i);
+            // at their stow points. (Kingman's are each in its own side's hand only once the hand has
+            // taken it from its hip, and until it puts it back: #410, play_reach.rs)
+            let (drawn, second) = match &l.reach {
+                Some(_) => {
+                    let held = p.reach.held(w.left) == Some(i);
+                    (held && i == p.weapon, held && i != p.weapon)
+                }
+                None => (i == p.weapon && p.holding, p.second.is_some_and(|s| s.weapon == i)),
+            };
             // (stowed: at its slot's place, `StowPlaces`)
             let stow_at = p.stow.of(i);
             let stowed = stow_at.and_then(|k| w.stow[k]);
@@ -7839,6 +8691,9 @@ fn weapon_fx(commands: &mut Commands, p: &mut Player, l: &Loaded, fx: &Fx, trans
             if std::env::var("BF_WEAPON_LOG").is_ok() {
                 let at = match (drawn, second, stow_at) {
                     _ if w.empty => "none (a pickup's stand-in)".to_string(),
+                    // (Kingman's, #410: in which hand)
+                    (true, ..) | (_, true, _) if l.reach.is_some() => format!("in the {} hand{}", if w.left { "left" } else { "right" },
+                                                                             if second { " (the second gun)" } else { "" }),
                     (true, ..) => "in the hand".to_string(),
                     (_, true, _) => "in the second hand".to_string(),
                     (_, _, Some(k)) => format!("stowed at {:08x}{}", weapon::STOW[k],
@@ -7848,6 +8703,8 @@ fn weapon_fx(commands: &mut Commands, p: &mut Player, l: &Loaded, fx: &Fx, trans
                 println!("t {:.2}: {}'s slot {} {} (class {}, stance w{}): {at}", p.sim_time, unit_name(p), i + 1, w.def.label, w.def.weapon_type,
                          w.stance + 1);
             }
+            // (Kingman's guns go between a hand and the hip only when the hand is at the hip, #410:
+            // placed at once, they don't pop)
             match place {
                 Some((bone, r, t)) => {
                     commands.entity(w.entity).insert((ChildOf(l.joints[bone]), Transform::from_translation(t).with_rotation(r)));
@@ -7863,8 +8720,10 @@ fn weapon_fx(commands: &mut Commands, p: &mut Player, l: &Loaded, fx: &Fx, trans
     let firing = p.aim_hold > 0.5 && p.fire;
     if let Some(w) = l.weapons.get(p.weapon) {
         // recoil: kick the gun back along its barrel (only while it's in the hand: between a
-        // switch's drop and grab it hangs from its stow point)
-        if let (true, Some((_, r, t)), Ok(mut tr)) = (p.holding, w.in_hand, transforms.get_mut(w.entity)) {
+        // switch's drop and grab it hangs from its stow point; and Kingman's only while its hand
+        // holds it and isn't carrying it to or from the hip, #410)
+        let kick = p.holding && (l.reach.is_none() || hand_still(p, w, p.weapon));
+        if let (true, Some((_, r, t)), Ok(mut tr)) = (kick, w.in_hand, transforms.get_mut(w.entity)) {
             tr.translation = t - r * w.fire_dir * (0.04 * p.recoil);
             tr.rotation = r;
         }
@@ -7887,7 +8746,9 @@ fn weapon_fx(commands: &mut Commands, p: &mut Player, l: &Loaded, fx: &Fx, trans
         if let Ok(mut v) = visibility.get_mut(w.flash) {
             *v = if on { Visibility::Inherited } else { Visibility::Hidden };
         }
-        if let Ok(mut f) = transforms.get_mut(w.flash) {
+        // (turned only as the simulation steps: a turn each frame counted the warm-up frames, which
+        // differ from run to run, so a capture's flash was another run's roll, play_determinism.rs)
+        if let (true, Ok(mut f)) = (dt > 0.0, transforms.get_mut(w.flash)) {
             f.rotation = f.rotation * Quat::from_rotation_z(1.3);      // vary the flash shape
         }
         if let Ok(mut light) = lights.get_mut(w.light) {
@@ -7900,12 +8761,15 @@ fn weapon_fx(commands: &mut Commands, p: &mut Player, l: &Loaded, fx: &Fx, trans
     // the second hand's gun (Tex's berserk): its own kick, plain flash and light, as the gun in
     // hand's; its barrels spin with the gun in hand's (one trigger fires both)
     let spin_angle = p.spin_angle;
+    // (Kingman's only once its own hand holds it, and not on the way to or from the hip: until then
+    // it hangs on the hip, #410)
+    let kick = p.second.is_some_and(|s| l.reach.is_none() || l.weapons.get(s.weapon).is_some_and(|w| hand_still(p, w, s.weapon)));
     if let Some(s) = p.second.as_mut() {
         s.recoil *= (-16.0 * dt).exp();
         let flash_on = s.flash > 0.0;
         s.flash -= dt;
         if let Some(w) = l.weapons.get(s.weapon) {
-            if let (Some((_, r, t)), Ok(mut tr)) = (w.second_hand, transforms.get_mut(w.entity)) {
+            if let (Some((_, r, t)), Ok(mut tr)) = (w.second_hand.filter(|_| kick), transforms.get_mut(w.entity)) {
                 tr.translation = t - r * w.fire_dir * (0.04 * s.recoil);
                 tr.rotation = r;
             }
@@ -8375,8 +9239,11 @@ fn move_tracers(mut commands: Commands, time: Res<Time>, fx: Res<Fx>,
 
 /// BF_CAPTURE=<dir> (use with BF_AUTOPILOT): fixed 15 fps steps, saves every frame as
 /// <dir>/frame_NNN.png, then quits. BF_CAPTURE_EVERY=<n> saves only every n-th of them (a long
-/// run at the capture's step for its logs, #294), keeping their numbers.
-fn capture(mut commands: Commands, player: Res<Player>, mut frame: Local<usize>, mut exit: EventWriter<AppExit>) {
+/// run at the capture's step for its logs, #294), keeping their numbers. A capture is made to
+/// repeat from one run to the next (play_determinism.rs, #240); BF_CAPTURE_FREEZE=<n> holds the
+/// simulation from captured frame n on.
+fn capture(mut commands: Commands, player: Res<Player>, mut frame: Local<usize>, mut ended: Local<Option<usize>>,
+           mut exit: EventWriter<AppExit>) {
     let Ok(dir) = std::env::var("BF_CAPTURE") else { return };
     // BF_CAPTURE_EARLY=1 (#311): from the level's first frame, with no wait for the character and
     // no warm-up, to see what a level's start shows before everything is ready
@@ -8393,8 +9260,20 @@ fn capture(mut commands: Commands, player: Res<Player>, mut frame: Local<usize>,
         WARMUP.store(left - 1, std::sync::atomic::Ordering::Relaxed);
         return;
     }
-    let frames: usize = std::env::var("BF_CAPTURE_FRAMES").ok().and_then(|s| s.parse().ok()).unwrap_or(200);
+    let mut frames: usize = std::env::var("BF_CAPTURE_FRAMES").ok().and_then(|s| s.parse().ok()).unwrap_or(200);
+    // a match that ended (play_match.rs, #432) is the first frame the capture leaves out: it saves no more and
+    // quits after the same idle frames as at BF_CAPTURE_FRAMES, so every requested frame is written
+    if CAPTURE_END.load(std::sync::atomic::Ordering::Relaxed) {
+        frames = frames.min(*ended.get_or_insert(*frame));
+    }
     let every: usize = std::env::var("BF_CAPTURE_EVERY").ok().and_then(|s| s.parse().ok()).unwrap_or(1).max(1);
+    // BF_CAPTURE_FREEZE=<n>: the simulation stands still from captured frame n on (frame_dt is 0,
+    // as under a menu), so the frames after it are drawn from one unchanging state, which shows
+    // whether the drawing itself repeats (play_determinism.rs)
+    if std::env::var("BF_CAPTURE_FREEZE").ok().and_then(|s| s.parse::<usize>().ok()) == Some(*frame) {
+        set_paused(PAUSE_FREEZE, true);
+    }
+    CAPTURED.store(*frame, std::sync::atomic::Ordering::Relaxed);
     if *frame < frames {
         if *frame % every == 0 {
             commands.spawn(bevy::render::view::screenshot::Screenshot::primary_window())
@@ -8620,6 +9499,24 @@ mod tests {
         assert!(!stands_still(&p));
     }
 
+    /// #409's review: a switch cut short (a knock-down, a hit reaction) between its drop and its
+    /// grab gives the gun let go back to the hand, where it had left both stowed for good; before
+    /// the drop, or after the grab, there is nothing to give back.
+    #[test]
+    fn a_switch_cut_short_between_its_drop_and_grab_gives_the_gun_back() {
+        let switching = |dropped, grabbed| Some(Switching { to: 1, time: 0.3, dropped, grabbed });
+        let mut p = Player::new(3);
+        (p.switching, p.holding, p.weapon_dirty) = (switching(true, false), false, false);
+        p.cancel_switch();
+        assert!(p.switching.is_none() && p.holding && p.weapon_dirty && p.weapon == 0);
+        // (before the drop the old gun is in the hand, after the grab the new one: nothing to give back)
+        for (dropped, grabbed) in [(false, false), (true, true)] {
+            (p.switching, p.holding, p.weapon_dirty) = (switching(dropped, grabbed), true, false);
+            p.cancel_switch();
+            assert!(p.switching.is_none() && p.holding && !p.weapon_dirty, "dropped {dropped} grabbed {grabbed}");
+        }
+    }
+
     /// #297 (FUN_0011aa20): Flint's and Hawk's guns (pickup mode 1) take their slot's stance,
     /// Brutus's and Tex's (2, 3) their class's, so a rifle in Tex's second slot is held as a
     /// rifle; a type of any other mode holds everything in the first.
@@ -8705,5 +9602,19 @@ mod tests {
         let end = Vec3::new(1.0, 2.0, 3.0 - 25.0);
         assert!(place.forward().as_vec3().distance((end - from).normalize()) < 1e-6);
         assert!((sp - 0.125).abs() < 1e-6);
+    }
+
+    /// The squad page's member order is not the radar's: each character stands at its type's HUD
+    /// slot (h_072ab4af), as the test map's predefined squads seat them (play_testsquad.rs
+    /// `seat`): Tex's place for slot 1, Flint's 2, Brutus's 3, Hawk's 4.
+    #[test]
+    fn a_squad_is_seated_by_its_types_hud_slots() {
+        // (slots in the squad's member order -> the place each member takes)
+        assert_eq!(seat_places([2, 4, 1, 3]), Some([1, 2, 3, 0]));
+        // (the campaign's own seats are each place once)
+        assert_eq!(seat_places([3, 2, 4, 1]), Some([0, 1, 2, 3]));
+        // (not the four slots once each: no seating)
+        assert_eq!(seat_places([1, 1, 2, 3]), None);
+        assert_eq!(seat_places([0, 2, 3, 4]), None);
     }
 }

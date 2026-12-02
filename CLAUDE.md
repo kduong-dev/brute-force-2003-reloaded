@@ -47,7 +47,13 @@ BF_MAP=sdm_e34 BF_TEST_GOTO=x,z,x2,z2[,height] BF_CAPTURE=<dir> BF_CAPTURE_FRAME
 
 - `BF_TEST_GOTO`: start at (x, z) and run toward (x2, z2). A goal equal to the start stands
   still.
-- `BF_CAPTURE`: saves every frame as a PNG, at a fixed 15 fps.
+- `BF_CAPTURE`: saves every frame as a PNG, at a fixed 15 fps. Captures repeat exactly (#240):
+  two runs of the same build with the same hooks give identical frames on this machine, so
+  compare runs with `python tools/capture_diff.py frames <a> <b>` (or `state` on two
+  `BF_STATE_LOG` logs) and treat any difference as real. What still varies, and why an older
+  build's capture differs, is in `viewer/docs/testtools/captures.md`. Give every run a bounded
+  length (`BF_CAPTURE_FRAMES`, or a hard kill) and a `BF_MAP`: without a map the demo sits in
+  the front end, on screen, until it is killed.
 - **The user may be at the PC.** Agents run the demo with `BF_MUTE=1` and `BF_BACKGROUND=1`
   (no gamepad, the window opens without focus; from #163), unless the check is about sound or
   input. Drive it with the `BF_TEST_*` hooks, not live play.

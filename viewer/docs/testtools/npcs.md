@@ -122,10 +122,19 @@
     type's own behaviour (#129, [enemies.md](../enemies.md)): the MOTION table's clips and the
     type's speeds, hit reactions by its personality, the game's ragdoll (every character's,
     [ragdoll.md](../ragdoll.md)), its death line from its type's chatter, and on Shrike flesh green
-    blood and the game's decal rule. It says nothing else and has no skill; its ground is the
-    squad's (the sole lift); its
+    blood and the game's decal rule. It says nothing else; its skill, for a type whose class the demo has (the
+    Molotov Mutant's and the Supermutant's among them), is stepped and toggled by its goals or by
+    `BF_TEST_NPC_SKILL` (#374, [skills/npc-skills.md](../skills/npc-skills.md): a Molotov Mutant NPC set to fight dashes at the
+    player and bursts, a Supermutant pounds a target within 3 m; `BF_TEST_NPC_KNOCK` throws one down mid-pose, which switches the
+    skill off); its ground is the squad's (the sole lift); its
     capsule is the squad's and its skin's glow isn't drawn (#173). The other species' tickets
     (#130-#134) check theirs. See character-types.md, "In play" and "Not done".
+  * **Staging traps for the skill recipes** (#374): a Molotov Mutant **stands still when the player is at the world's origin,
+    (0, 0), exactly** (`avoid::steer`'s NO_TARGET guard, play_avoid.rs, reads a steering target at the origin as none), so keep the
+    player off it (`BF_TEST_GOTO=0,8,0,8`); a Supermutant spawned within 3 m of its target is asked its pound before its
+    model and skill exist and falls back, so give it room; and an NPC's log lines carry its **own clock** (it starts at its spawn,
+    0.5 s after the player's for `BF_TEST_NPC=0.5,...`, and stands still while the NPC lies knocked down), which is not the clock the
+    hooks' times and `BF_GOAL_WATCH`'s "watch" lines use.
   * A **frozen** one (`BF_TEST_NPC`'s behaviour) is a dummy with its brain off, as the takes'
     trainer freeze: no hit reactions (enemies.md).
   * Several characters can share a squad character (an NPC Tex beside the squad's Tex), so

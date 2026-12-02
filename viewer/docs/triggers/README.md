@@ -36,6 +36,7 @@ kept whole for the classes later steps run. `Level::triggers` holds them in the 
 * [Hints, button gates and panels](hints-button-gates-and-panels.md)
 * [Radar-triggers](radar-triggers.md)
 * [The damage plate](the-damage-plate.md)
+* [AI triggers: a level's goal lists for its characters (#428)](ai-triggers.md)
 * [Edit mode](edit-mode.md)
 * [Test hooks](test-hooks.md)
 * [Verified](verified.md)

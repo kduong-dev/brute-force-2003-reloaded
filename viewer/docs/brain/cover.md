@@ -87,13 +87,19 @@ default, 60 at least) and their bits (`enable-left`, `enable-right`, h_18ed19af,
   hit reaction plays is dropped (logged at `BF_COVER_LOG=1`). The side is the game's: the point's
   right is the ORIENTATION's first column, and `enable-left` alone peeks against it
   (todo/26-enemy-behaviour/answers-384.md §1).
-* **A goal pushed on top**: when the goal machine pops a goal (FUN_000377b0), the one under it is
-  started again (its start, 0x37d85: the record's +0x88 bits 17-19, set at its creation by
-  FUN_000556e0), not resumed; the push called its end first (FUN_0003b750 at 0x3b7ad: the point let
-  go). So after a THROW_GRENADE (#386) DEBUG1's start runs again: FUN_00036970, then a fresh pick from
-  where the character is, which can't take the point it stands on (under 0.75 m from its hips): it
-  runs ATTACK_VARY until its start runs again. The demo pushes EVT_SHOT_AT's GOAL_DODGE and the hit
-  reactions since #385's second round ([restarts.md](restarts.md)); the grenade throws are #386's.
+* **A goal pushed on top** (the grenade throws, #386, [throw.md](throw.md); EVT_SHOT_AT's GOAL_DODGE
+  and the hit reactions, #385 and #405, [restarts.md](restarts.md)): when the goal machine pops a goal
+  (FUN_000377b0), the one under it is started again (its start, 0x37d85: the record's +0x88 bits
+  17-19, set at its creation by FUN_000556e0), not resumed; the push called its end first
+  (FUN_0003b750 at 0x3b7ad: the point let go). So after a THROW_GRENADE DEBUG1's start runs again:
+  FUN_00036970, then a fresh pick from where the character is, which can't take the point it stands
+  on (under 0.75 m from its hips): it runs ATTACK_VARY until its start runs again (the update's 5 s
+  retry of cover is dead as compiled, #385). The demo does it since #386: an event's THROW_GRENADE
+  (EVT_TGT_IN_GROUP, EVT_TGT_ENTRENCHED) ends the cover goal (`cover::end`, as FUN_0003b750 calls the
+  running goal's end first) and the cover's start runs again once the throw is done (`Cover::goal`
+  None); since #385 the dodge and the reactions do the same. A cover grenadier's own push (from the
+  walk, state 7, state 8: `Cover::throw_asked`) pauses the cover goal instead and it goes on where it
+  was (the cover's pushes clear the restart bits of the goal under them, 0x3074f, 0x30d11, 0x312eb).
 
 **Against the footage** (todo/132-mutants; the cover's own shots C1-C5 aren't filmed, so its
 timings are the code's):

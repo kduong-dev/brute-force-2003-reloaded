@@ -36,8 +36,8 @@
 //! BF_TEST_RELOAD=<s>[,<s>...] presses the reload key (R) once at each time;
 //! BF_TEST_KNOCK=<s> knocks the player down then; BF_TEST_CROUCH_KEY=<s>[,<s>...] presses the
 //! crouch key (Z) once at each time (play.rs's crouch; its toggle, where BF_TEST_CROUCH holds
-//! it); BF_AMMO_LOG prints the reserve, each reload, dry shot, recharged round and the switch
-//! hint.
+//! it; both are lost while the skill says the character isn't free to act); BF_AMMO_LOG prints
+//! the reserve, each reload, dry shot, recharged round and the switch hint.
 //!
 //! **A gun in the second hand** (Tex's berserk, play_skills.rs): the character's reload,
 //! FUN_00120d40, does nothing while the inventory holds one (it returns at once, before the
@@ -265,12 +265,16 @@ pub fn test_trigger(mut player: ResMut<Player>, mut last_switch: Local<f32>, mut
         }
     }
     // (once per time given, as the others: Z's toggle of the crouch, play.rs `read_input`; for
-    // a press that isn't held, as BF_TEST_CROUCH's is)
+    // a press that isn't held, as BF_TEST_CROUCH's is. As Z's, a press made while the character
+    // isn't free to act (`skills::lets_act`: the Wrath on, Flint's targeting) is lost, not kept:
+    // the controller doesn't send the command, 0x134df6, #208)
     if let Ok(v) = std::env::var("BF_TEST_CROUCH_KEY") {
         let due = v.split(',').filter_map(|x| x.trim().parse::<f32>().ok()).filter(|&s| t >= s && *last_crouch < s).fold(None, |a: Option<f32>, s| Some(a.map_or(s, |a| a.max(s))));
         if let Some(s) = due {
             *last_crouch = s;
-            player.crouch_wanted = !player.crouch_wanted;
+            if super::skills::lets_act(&player) {
+                player.crouch_wanted = !player.crouch_wanted;
+            }
         }
     }
 }
@@ -369,6 +373,12 @@ fn reload_or_click(u: &mut Player, l: &Loaded, reserve: &mut Reserve, log: bool)
         if let Some(c) = u.regen.get_mut(w) {
             c.cooldown = u.cooldown;
         }
+        // the message FUN_00120d40 posts on the empty cycle: 0x52 out of ammo, 0x53 out of
+        // charge, and the speaker's line for it (#36; a gun in the second hand is a dry click with
+        // no message, FUN_00120d40's return before the reserve check)
+        if let Some(tag) = dry_line(def.ammo_regen, second) {
+            chatter::say(u, tag);
+        }
         clicked = true;
         if log {
             println!("t={:.2} {} dry fire {} (sound h_{:08x})", u.sim_time, unit_name(u), def.label, def.empty_sound);
@@ -393,6 +403,13 @@ fn reload_or_click(u: &mut Player, l: &Loaded, reserve: &mut Reserve, log: bool)
         }
     }
     clicked
+}
+
+/// The line a dry reload says (#36): CBT_OUT_OF_CHARGE (0x53) for a gun that recharges, else
+/// CBT_OUT_OF_AMMO (0x52); none with a gun in the second hand, where FUN_00120d40 returns before
+/// the message.
+fn dry_line(regen: f32, second: bool) -> Option<u32> {
+    (!second).then(|| if regen > 0.0 { chatter::OUT_OF_CHARGE } else { chatter::OUT_OF_AMMO })
 }
 
 /// A weapon's own recharge state (the game's weapon object): the timer toward the next round

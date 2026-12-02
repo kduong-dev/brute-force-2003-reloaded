@@ -318,12 +318,17 @@ pub struct Drive {
 }
 
 /// What `step` tells `step_player`: the clip to play instead of the gait's, once or looping, at
-/// what rate, and whether it moves the body by its root (else by `State::velocity`).
+/// what rate, and whether it moves the body by its root (else by `State::velocity`). A script's
+/// clip (a 104, play_script_body.rs `clip_step`) is one too, with `ease` set.
 pub struct Scripted {
     pub clip: usize,
     pub once: bool,
     pub rate: f32,
     pub by_root: bool,
+    /// Some for a script's clip: it begins at its own time 0, in place (the body isn't moved by its
+    /// root), faded in over this many seconds and smoothstep-eased (the blink's block, FUN_000ce0e0:
+    /// the first real of the 104's data); None for an enemy's own motion
+    pub ease: Option<f32>,
 }
 
 pub fn plugin(app: &mut App) {
@@ -332,7 +337,9 @@ pub fn plugin(app: &mut App) {
 
 /// Whether `u` is an enemy of a type of its own (none of the squad's four: `Player::own_type`),
 /// which this module runs: a test map NPC, a level's character, or on the test map a squad member
-/// of such a type (#302), which reacts, shields and dies as its type does whoever controls it.
+/// of such a type (#302), which shields and dies as its type does whoever controls it, and reacts
+/// to hits as its type does while the AI drives it (its brain is off while a player controls it:
+/// `damaged`, #200).
 pub fn enemy(u: &Player) -> bool {
     u.own_type()
 }
@@ -344,12 +351,41 @@ pub fn reacting(u: &Player) -> bool {
     u.enemy.pending.is_some() || reaction_playing(u)
 }
 
-/// Whether a reaction goal (GOAL_STUN or GOAL_KNOCKDOWN, drawn from a damage event) is playing its
-/// clip: the goal the goal machine pushed over the running one (FUN_0003b580), which it starts again
-/// when this is over (play_restart.rs). Not while the event is only due (`State::pending`: its draw
-/// may come to NOOP, which pushes nothing).
+/// A skill's toggle took `u`'s body for its motion (MT_TOGGLE_SPECIAL, play_skills.rs `start_pose`, and
+/// every frame the motion plays: `step`): a
+/// character the AI plays, a test map NPC or a level's character (`npc` set), stops where it stands. The
+/// MOTION's h_f6a410e6 has FUN_001195c0 skip the stick's move and turn, and the move a goal had it
+/// making is the AI's stick (FUN_0004d970), which the goal that sent the toggle no longer sends
+/// (GOAL_ATTACK_MOLOTOV's run returns before its move once its step is 2, FUN_000370b0): the cloud of
+/// the footage's Molotov Mutant bursts 0.1 m from where it toggled (take02: Tex 4.4 m from it at the
+/// toggle, 4.3 m at the burst), so the dash does not carry it on. The drive, a gait's motion and the
+/// velocity are dropped; a hit reaction is left (it has no transition 45 and the toggle refused). A
+/// character a player or the squad's AI plays (no `npc`) is left alone: its move is the controls',
+/// which `skills::holds_still` skips already.
+pub fn hold(u: &mut Player) {
+    if u.npc.is_none() || !enemy(u) {
+        return;
+    }
+    u.enemy.drive = None;
+    if u.enemy.motion.is_some_and(|m| !reaction(m.mt)) {
+        u.enemy.motion = None;
+    }
+    u.enemy.velocity = Vec3::ZERO;
+    let yaw = u.yaw;
+    if let Some(n) = u.npc.as_mut() {
+        n.face = yaw;
+    }
+}
+
+/// Whether a hit reaction's clip (a stun or a knock-down: `reaction`) is playing now, not merely due
+/// (`reacting`'s `pending`): it replaces the MOTION the character was in, so a skill's whole-body motion
+/// is cut by it as it is by a ragdoll knock-down (play_skills.rs `step`, `SkillKind::cut`, #374). It is
+/// also the reaction goal (GOAL_STUN or GOAL_KNOCKDOWN, drawn from a damage event) the goal machine
+/// pushed over the running one (FUN_0003b580), which it starts again when this is over
+/// (play_restart.rs, #385); not while the event is only due (its draw may come to NOOP, which pushes
+/// nothing).
 pub fn reaction_playing(u: &Player) -> bool {
-    u.enemy.motion.is_some_and(|m| matches!(m.mt, MT_DIZZY | MT_KNOCKDOWN))
+    u.enemy.motion.is_some_and(|m| reaction(m.mt))
 }
 
 /// The speed (m/s) motion type `mt` moves at, by FUN_0012c6c0 with the stick (the drive's
@@ -392,21 +428,28 @@ pub fn drive(u: &mut Player, mt: i64, goal: Option<Vec2>, ready: bool) {
 /// world): the brain's damage message and event, its personality's draw (answers.md Q1; the brain's
 /// handler 0x3dce0, CBT_DAMAGED at 0x3e528 posting EVT_DAMAGED, handled at 0x3e756):
 ///  1. the hit goes on the damage record (FUN_0003dab0), which keeps the last DAMAGE_WINDOW s;
-///  2. a brain that knows an enemy (the demo: an NPC set to fight with a hostile in sight, or a
-///     level character's brain with a contact, play_brain.rs) posts
+///  2. a brain that knows an enemy (the demo: an NPC set to fight that aims at a hostile or has one
+///     in contact, or a level character's brain with a contact, play_brain.rs) posts
 ///     EVT_DAMAGE_HEAVY when the record's total is over HEAVY_SHARE of the max hit points (the
 ///     record emptied), else EVT_DAMAGE_LIGHT; an entry under FIGHT_PRIORITY never acts;
 ///  3. one that knows none (brain+0x3c4 bit 7; the demo's dummies) posts EVT_DAMAGED_NO_ENEMIES,
 ///     whose entry posts EVT_USER2 ("Involuntary response", KNOCKDOWN 1 : STUN 1 at 100);
 ///  4. REACTION_DELAY s later the brain takes the event (`step`): the entry's draw
 ///     (`take_event`); STUN or KNOCKDOWN starts then, NOOP does nothing.
-/// A frozen brain gets nothing (mode 6). While an event is due or a reaction plays the event waits
+/// A frozen brain gets nothing (mode 6), nor does the character a player controls (#200): passing a
+/// player's control to a character (FUN_0008a720) sets its char+0x834 bit 3 (0x129430), and
+/// FUN_00129530 then switches its player controller on and its brain off (the brain's vtable +0x10,
+/// brain+0x14 bit 1 cleared); the brain's CBT_DAMAGED case begins by testing that bit (0x3e528:
+/// `test byte [brain+0x14], 2`, out with it clear), so no record, no event and no reaction (#200
+/// take03: the Confed Marine hit by his own Orbital Beam stays in motion state 19 through both
+/// hits). While an event is due or a reaction plays the event waits
 /// (`State::queued`): STUN and KNOCKDOWN are uninterruptible goals (class 0x30 in the goal table
 /// 0x4a5908, filled by FUN_000560c0; the event processing tests 0x20), and the brain takes the
 /// queued events, highest priority first, once the reaction's goal is done (`step`), when the
 /// cooldowns mostly refuse them (not a knock-down 2.0 s into the Heavy's 2.17 s stunned2).
 pub fn damaged(u: &mut Player, game: &Game, amount: f32, way: Vec3) {
-    if !enemy(u) || u.dead || u.enemy.frozen || amount <= 0.0 {
+    // (the controlled character's brain is off: see above)
+    if !enemy(u) || u.dead || u.enemy.frozen || u.controlled || amount <= 0.0 {
         return;
     }
     let now = u.sim_time;
@@ -415,8 +458,14 @@ pub fn damaged(u: &mut Player, game: &Game, amount: f32, way: Vec3) {
     let log = std::env::var("BF_ENEMY_LOG").is_ok();
     let personality = u.enemy.personality;
     // (a level character's brain knows an enemy when it has a contact, play_brain.rs; the test
-    // map's NPCs when they have a hostile in sight)
-    let knows = u.ai_target.is_some() || brain::knows_enemy(u);
+    // map's NPCs when they have a hostile in sight: it aims at one this frame, or, set to fight, its
+    // sensor holds a contact. The second matters when a goal holds the character's aim and fire off,
+    // as the Supermutant's pound does (`fallback::Out::Special`: `ai_fire` is given no target, so
+    // `ai_target` is None): the game's brain knows its enemies from its contacts, not from whether it
+    // is shooting this frame, so a hit meanwhile, its own pound's, is EVT_DAMAGE_LIGHT whose entry
+    // never acts in a fight, not EVT_DAMAGED_NO_ENEMIES's stun or knock-down. A dummy (not set to
+    // fight) keeps no enemy, #374)
+    let knows = u.ai_target.is_some() || brain::knows_enemy(u) || (u.npc.is_some_and(|n| n.fight) && u.sensor.known() > 0);
     let (event, entry) = if knows {
         let sum: f32 = u.enemy.record.iter().map(|r| r.1).sum();
         let event = if sum > HEAVY_SHARE * u.max_health { EVT_DAMAGE_HEAVY } else { EVT_DAMAGE_LIGHT };
@@ -520,17 +569,27 @@ pub fn step(u: &mut Player, l: &Loaded, game: &Game, dt: f32) -> Option<Scripted
     }
     // a damage event comes due: the brain takes it now, drawing its reaction with the cooldowns
     // as they are now (the goals' starts test them)
+    // (not while an ai-trigger's scripted goal holds the character, #428: the goal machine takes no event
+    // while the running goal has +0x88 bit 13, FUN_0003abe0 at 0x3b3bc-0x3b3e1; the event waits, and is
+    // taken once the scripted goals are gone, play_ai_triggers.rs)
+    let scripted = u.goals.script.holds();
     if let Some((left, event, face)) = u.enemy.pending.take() {
         let left = left - dt;
         if left > 0.0 {
             u.enemy.pending = Some((left, event, face));
+        } else if scripted {
+            let priority = game.personality_entry(u.enemy.personality, event).map_or(0.0, |e| e.priority);
+            if log {
+                println!("t={:.2} {}: event {event} waits: a scripted goal holds it", u.sim_time, unit_name(u));
+            }
+            u.enemy.queued.push((priority, event, face));
         } else if let Some(goal) = take_event(u, game, event, log) {
             react(u, l, goal, face, log);
         }
     }
     // the reaction done, the events that waited, highest priority first, until one draws a
     // reaction (the rest wait on)
-    if !reacting(u) && !u.enemy.queued.is_empty() {
+    if !reacting(u) && !u.enemy.queued.is_empty() && !scripted {
         u.enemy.queued.sort_by(|a, b| a.0.total_cmp(&b.0));
         while let Some((_, event, face)) = u.enemy.queued.pop() {
             if let Some(goal) = take_event(u, game, event, log) {
@@ -538,6 +597,12 @@ pub fn step(u: &mut Player, l: &Loaded, game: &Game, dt: f32) -> Option<Scripted
                 break;
             }
         }
+    }
+    // a skill's whole-body motion holds the character where it stands for as long as it plays
+    // (`skills::holds_still`, the MOTION's h_f6a410e6): whatever a goal or a hook drives meanwhile, the
+    // approach's walk among them, is dropped each frame, not only in the toggle's (`hold`, #374)
+    if skills::holds_still(u) {
+        hold(u);
     }
     // the drive: a motion it holds (looping), or plays once
     if u.enemy.motion.is_none() || u.enemy.motion.is_some_and(|m| !reaction(m.mt)) {
@@ -578,7 +643,7 @@ pub fn step(u: &mut Player, l: &Loaded, game: &Game, dt: f32) -> Option<Scripted
     u.dodge_pressed = false;
     u.jump_pressed = false;
     u.crouch_wanted = false;
-    Some(Scripted { clip: m.clip, once: m.once, rate: m.rate, by_root: m.by_root })
+    Some(Scripted { clip: m.clip, once: m.once, rate: m.rate, by_root: m.by_root, ease: None })
 }
 
 /// Whether a motion type is a hit reaction.
@@ -626,7 +691,7 @@ fn start_once(u: &mut Player, l: &Loaded, mt: i64, log: bool) {
         u.enemy.drive = None;
         // (the gun lowered, a throw or reload cut short as the knock-down's ragdoll cut them)
         u.reloading = None;
-        u.switching = None;
+        u.cancel_switch();
         u.cancel_throw();
     }
 }
@@ -790,8 +855,10 @@ const SHIELD_LOOK_HEIGHT: f32 = 1.0;
 /// (The x4 while the byte char+0x5c is set isn't known: left out.)
 fn refill(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squad>) {
     let dt = frame_dt(&time);
-    // (the controlled character too: on the test map it may be such a type, #302)
-    for u in std::iter::once(&mut *player).chain(squad.0.iter_mut()).filter(|u| enemy(u) && !u.dead && u.enemy.recovery > 0.0) {
+    // (the controlled character too: on the test map it may be such a type, #302; but not one
+    // whose skill's stamina update runs, play_skills.rs `step`, which refills it already: a squad
+    // slot's Confed Marine and his Orbital Beam, #200)
+    for u in std::iter::once(&mut *player).chain(squad.0.iter_mut()).filter(|u| enemy(u) && !u.dead && u.enemy.recovery > 0.0 && !skills::refills(u)) {
         let k = match u.enemy.motion.map(|m| m.mt) {
             Some(MT_DASH) => DASH_REFILL,
             Some(MT_CROUCH) => CROUCH_REFILL,

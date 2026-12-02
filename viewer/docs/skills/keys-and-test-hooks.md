@@ -11,6 +11,25 @@
   are off (a cutscene, #256) is lost, as the key's is.
 * `BF_TEST_STAMINA=<n>[@<s>][,...]`: sets the controlled character's stamina to n at those times
   (at the start without one), as the takes' pokes: `30@1.9` with `BF_TEST_SKILL=2.0` is take02.
+* `BF_TEST_GIVE_SKILL=<skill-set>[,<cost>[,<recovery>]]` (#200): the character controlled at a
+  map's start takes that skill class (9, the Orbital Beam; the dm Confed Marine's cost 55 and
+  recovery 2.3 unless given; 6, the Air Strike, #203: the Militia's 20 and 1; 14 and 15, the Feral
+  Colonist's Spirit of Vengar and the Feral Outcast's Spirit of Garner, #202 and #209: their types'
+  2.9 / 1.05 and 3.3 / 1, [the ferals' skills](ferals-spirits.md); 13, the Wrath of Garner, #208: the
+  Outcast Shaman's 33 and 2.8; 8, Gunthar Ghent's Cloak, #205: his 6 and 1.5; 12, McTavish's Tracking,
+  #207: his 10 and 1.1, [his page](mctavishs-tracking.md); 20, the Molotov Mutant's Self-Destruct, #211: his
+  3 and 1.5, [his page](molotov-mutant.md); 16, the corpse eater, #210: the m03 mutants' 3 and 1.5, [the page](corpse-eater.md)). A type of its own with the
+  Orbital Beam (the Confed Marine: `BF_TEST_SQUAD="3:confed marine@sdm_ferg"`) or the Air Strike
+  (the Militia: `BF_TEST_SQUAD="3:militia@sdm_ferg"`) has it from its type ([Other characters'
+  skills](other-characters-skills.md), [The Air Strike](air-strike.md)), and so does a Feral
+  Colonist or Outcast (`BF_TEST_SQUAD="3:feral colonist@sdm_feral"`), and the Outcast Shaman the Wrath
+  (`BF_TEST_SQUAD_SLOT="0.3,me,h_e973af9e"` on a map of a test session: [the Wrath of
+  Garner](wrath-of-garner.md)), and Gunthar Ghent the Cloak
+  (`BF_TEST_SQUAD_SLOT="0.3,me,gunthar ghent@sdm_ferg"`, or `BF_TEST_SQUAD="3:gunthar ghent@sdm_ferg"`
+  on the test map: [his Cloak](ghents-cloak.md)), and McTavish the Tracking
+  (`BF_TEST_SQUAD_SLOT="0.3,me,mctavish@sdm_ferg"`: [his page](mctavishs-tracking.md)), as does the demo's Terrorist class (`BF_CHARACTER=flint
+  BF_TEST_SQUAD_PRESET="0.3,terrorist_cell"`), and the Molotov Mutant of the demo's Mutant Horde
+  (`BF_TEST_SQUAD_PRESET="0.3,mutant_horde"`: [his page](molotov-mutant.md)), and so do the demo's Filthy Mutant and Ugly Mutant, the corpse eater (`BF_TEST_SQUAD_SLOT="0.3,me,mp_mutant_filthy"` or `,mp_mutant_ugly`: [the feed](corpse-eater.md)).
 * `BF_SKILL_CHATTER=<percent>`: the skill lines' `probability` (100: every line the rest of the
   chatter gate lets through), to hear them.
 * `BF_SKILL_LOG=1`: each toggle command (the key's, at 0, a skill's own) and its answer, each
@@ -22,8 +41,17 @@
   for Hawk each shot's and item's cost while stealthed, her invisibility controller's state,
   level, her visibility, her skin's alpha and the refraction's alpha and offset in the
   half-second line while it isn't off, her model's copies and refraction twins made
-  (play_stealth.rs) and each time her body goes see-through or whole again.
-* `BF_TEST_STEALTH_FLASH=<s>[,<s>...]`: gives every stealthed Hawk a round's flash at those times
+  (play_stealth.rs) and each time her body goes see-through or whole again. For the Orbital Beam
+  (#200) each press paid or refused under its cost, and the target point with how it was found
+  (the lock, the aim ray's terrain or face, the second ray) and the effects started; for the Air
+  Strike (#203) each call (the press's or the timer's), its stamina, and the switch off by the
+  press, by the update's own end or at 0; for the Wrath (#208) each press, its refusal and why (the
+  transition, busy, the stamina under 33 x 3), the pose and the end by its timer; for the Cloak
+  (#205) each refusal and why (under 10%, mid-fade with the level), each shot's cost and the time
+  the factor takes to climb back to 1, and in the half-second line his controller's state, level,
+  visibility, skin and refraction as Hawk's.
+* `BF_TEST_STEALTH_FLASH=<s>[,<s>...]`: gives every stealthed Hawk (and every cloaked Gunthar Ghent,
+  #205: `skills::cloaks`) a round's flash at those times
   (her factor to 0, as a shot, through her skill's +0xb0 with a gun of no damage: nothing fired,
   nothing paid). An AI Hawk holds fire while stealthed, so this is how the flash is seen from a
   squadmate's view (#198's take07; the shot list's H5).
@@ -33,6 +61,19 @@
   hook holds in place. With `BF_TEST_HOSTILE=<character>` (grenades.md) it puts a stealthed Hawk
   on the other side, for the crosshair's rule. The menu itself:
   `BF_TEST_COMMAND="2:brutus:0.4;3:toggle"` (squad.md).
+* `BF_TEST_NPC_SKILL=<n|all>,<s>[,<s>...]` (#374): sends CT_TOGGLE_SPECIAL to the n-th test map NPC spawned
+  (`BF_TEST_NPC`'s numbers, 1, 2, ...) or to every NPC and level character at those times (the controlled character's
+  clock), through `skills::send`: the command path an AI goal's toggle takes, without the goal. The NPC's skill answers
+  as the game's does (the gates, the pose, the clip's events, the spawner): `BF_TEST_NPC="0.5,molotov mutant@e23,enemy,dummy,0,3"
+  BF_TEST_NPC_SKILL=1,2.0 BF_SKILL_LOG=1` lunges and bursts 0.70 s later ([NPC skills](npc-skills.md)).
+* `BF_TEST_NPC_KNOCK=<n|all>,<s>[,<s>...]` (#374): throws the n-th test map NPC (or every NPC and level character that lives
+  and isn't down) down at those times, as `BF_TEST_KNOCK` does the player and the Energy bolt does any character: the
+  ragdoll's knock-down, which cuts a toggle's pose short (the skill goes off at the cut, `SkillKind::cut`). `BF_SKILL_LOG=1`
+  prints "thrown down" and the cut's line. With `BF_TEST_NPC_SKILL=1,2.0 BF_TEST_NPC_KNOCK=1,2.4` a pounding Supermutant is
+  thrown down 0.4 s into its clip, before the burst ([NPC skills](npc-skills.md), "A pose cut short"). The times are the player's
+  clock; an NPC's own, which its log lines print, starts at its spawn.
+  **Staging trap**: a Molotov Mutant stands still when the player is at the world's origin, (0, 0), exactly (`avoid::steer`'s
+  NO_TARGET guard): keep the recipes' player off it.
 * `BF_SIGHT_LOG=1` (play.rs): each AI character finding or losing its target, with the distance,
   the target's visibility and the reach (play_brain.rs `Sensor::reach`), and for the squad and
   the test map's NPCs each contact found and forgotten: when an enemy loses a fading Hawk.
@@ -49,7 +90,9 @@
   hand, as takes 05 and 26), `BF_TEST_CLIP=<n>[,<n>...]` (a clip per slot: `99,4` is take05's
   poke), `BF_TEST_TRIGGER`, `BF_TEST_SWITCH`, `BF_TEST_RELOAD=<s>[,...]` (presses R),
   `BF_TEST_THROW`, `BF_TEST_CROUCH_KEY=<s>[,...]` (presses Z: a crouch press, not
-  `BF_TEST_CROUCH`'s hold), `BF_TEST_SCOPE=<step>[,<from s>]` (the scope asked for from that time,
+  `BF_TEST_CROUCH`'s hold; Z and both hooks are lost while the skill says the character isn't
+  free to act, the Wrath of Garner on or Flint's targeting: #208, the game's gate at 0x134df6;
+  `BF_MOVE_LOG=frame` prints the action each frame), `BF_TEST_SCOPE=<step>[,<from s>]` (the scope asked for from that time,
   without `BF_TEST_GOTO`, whose autopilot doesn't read it); on the test map
   `BF_TEST_NPC_HP=<s>,<n|aim|all>,<hp>` (testtools.md) gives an NPC take04's 999 HP, and
   `BF_RETICLE_LOG=1` (play.md) shows the lock's reach.

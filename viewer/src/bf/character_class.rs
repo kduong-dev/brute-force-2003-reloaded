@@ -124,6 +124,10 @@ pub const CAMERA_COMMON: CameraOffsets = camera(3.2, 1.0, 3.5);
 /// h_e5f51266 = 2, name h_02735ad0, stack-limit 600): the reserve of the Kman Auto and the
 /// MK-ASLT, which the sdm Militia and Shrike Soldier carry 120 of.
 pub const HIGH_ROF_AMMO: u32 = 0x0273_5AD0;
+/// The Kman Auto (weapon-type 0, a pistol; ammo-type 2, clip 35): Edward Kingman's gun, whose archetype
+/// name hash is `CharacterType::weapons`' 0xEAE7F2E3 on his campaign type (what `BF_TEST_GUN` prints
+/// for it), and so his second gun too (#407, the product owner's request).
+pub const KMAN_AUTO: u32 = 0xEAE7_F2E3;
 /// The Bio Ammo item (ammo-type 8, name h_01c1965b, stack-limit 200): the MNR-7 Bio's. No sdm
 /// type carries any.
 pub const BIO_AMMO: u32 = 0x01C1_965B;
@@ -152,6 +156,59 @@ impl Origin {
 
 /// A value of a class, where it came from and why: (the value's name, its origin, the reason).
 pub type Why = (&'static str, Origin, &'static str);
+
+/// A skill the demo gives a class in place of its base type's, set by the product owner and not
+/// by the game's data (#407): `Class::apply_seated` writes these into the type's skill block (its
+/// skill-set, cost, recovery, start and end sounds, and the type's `max-stamina` too) and keeps the
+/// rest of the block (the radar range, the hazards and the hit sound).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SkillOverride {
+    /// the `skill-set` (default.xbe's CSKILL_ table 0x3bd814)
+    pub skill_set: i64,
+    /// `stamina-cost`
+    pub cost: f32,
+    /// `stamina-recovery`
+    pub recovery: f32,
+    /// `max-stamina`: the stamina at spawn and its cap
+    pub max_stamina: f32,
+    /// the `start-skill` and `end-skill` sounds, `Some((0, 0))` for none, `None` for the base
+    /// type's kept
+    pub sounds: Option<(u32, u32)>,
+}
+
+/// A gun the demo adds to a class's starting weapons (#407, the product owner's request), with the
+/// ammo item its ammo-type draws on where the class doesn't carry one already.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ExtraGun {
+    /// the weapon's archetype name hash, as `CharacterType::weapons` lists them
+    pub weapon: u32,
+    /// the ammo item (objecttypes `<inventory>`, function-type 14) and how many of it the class
+    /// carries; None where `Class::ammo` has it (Kingman's second Kman Auto draws on his High ROF Ammo)
+    pub ammo: Option<(u32, i64)>,
+}
+
+/// The guns the demo's five armed classes carry (#421), by the object type name of each weapon's
+/// data entry: the `<base name>` of the entry named by its stringtable name, which is the key
+/// `CharacterType::weapons` lists (the Kman Auto's h_19d816bc -> h_eae7f2e3 checks the reading).
+/// Ion Beamer h_fb0a72d0 -> h_ea241276 (e16's objecttypes-e16.xml line 5872), Saryl-45
+/// h_fe7d9105 -> h_1c8e42e0 (line 6050), Bower 20 h_fd5e544f -> h_fa9e169d (line 6005), Foley
+/// 356 Tact h_173f0051 -> h_e93533d1 (e01's line 5178), Jax-iP h_f71e9371 -> h_fc8af8aa (e23's
+/// line 6791).
+pub const ION_BEAMER: u32 = 0xEA24_1276;
+pub const SARYL_45: u32 = 0x1C8E_42E0;
+pub const BOWER_20: u32 = 0xFA9E_169D;
+pub const FOLEY_356: u32 = 0xE935_33D1;
+pub const JAX_IP: u32 = 0xFC8A_F8AA;
+
+/// Their ammo items, and what a class carries of each (guess: half the item's stack, about the
+/// share the sdm types carry): the 11mm (h_12302d03, stack 50), Sonic h_ef0c4c1e (200), Particle
+/// h_fc0d262e (200), Shotgun h_e5d6b39e (80) and Energy h_15c866a4 (200) Ammo
+/// (`docs/pickups/ammo-boxes.md`).
+pub const AMMO_11MM: u32 = 0x1230_2D03;
+pub const SONIC_AMMO: u32 = 0xEF0C_4C1E;
+pub const PARTICLE_AMMO: u32 = 0xFC0D_262E;
+pub const SHOTGUN_AMMO: u32 = 0xE5D6_B39E;
+pub const ENERGY_AMMO: u32 = 0x15C8_66A4;
 
 /// A deathmatch class: one character made by the rule (see the module notes).
 #[derive(Clone, Copy, Debug)]
@@ -183,11 +240,23 @@ pub struct Class {
     pub speeds: Option<[f32; 4]>,
     /// the ammo item its gun uses and how many it carries, added to the base's items
     pub ammo: Option<(u32, i64)>,
+    /// a second gun the demo adds to the base's weapons, with its ammo item (`ExtraGun`), None for
+    /// the base's guns alone: Edward Kingman's only
+    pub extra_gun: Option<ExtraGun>,
+    /// the guns it carries in place of the base type's (`CharacterType::weapons`'s archetype name
+    /// hashes), with the ammo item `ammo` for them, None for the base's own: the five classes #421
+    /// arms
+    pub guns: Option<&'static [u32]>,
     /// its camera block (`CharacterType::camera`: the follow camera's boom is its walk, the death
     /// camera's framing its dead): the deathmatch types' 2.9 - 4 m, not the campaign enemies' 1.55 m
     /// at 10 degrees. `CAMERA_COMMON` for every class, by the rule (the sdm Militia's values for the
     /// militia model, the common set for the rest)
     pub camera: CameraOffsets,
+    /// a skill of the demo's choosing in place of the base type's (`SkillOverride`), None for the
+    /// base's own skill block, kept: every class but the Red Hand and the Subversive (the Orbital
+    /// Beam), Edward Kingman (the Berserker), #407, the Terrorist (Gunthar Ghent's Cloak), #205,
+    /// and the Supermutant (its pound's demo cost), #212
+    pub skill: Option<SkillOverride>,
     /// where each of those values came from (`report` prints them); the slot's reason is the
     /// seat's (`Seat::why`)
     pub why: &'static [Why],
@@ -212,11 +281,14 @@ pub const RULE: [Why; 8] = [
 ///  - home slot 1, Tex's place at the top (rule: the boss at the top, as the Shadoon and the
 ///    Hunter Lord; the product owner's choice);
 ///  - face_kingman.tga (real: one of the cut faces the data keeps in common's library);
-///  - the skill CSKILL_KINGMAN 5, stamina cost 3, recovery 1.5 (real: the campaign type's; the
-///    briefcase, #201, isn't built, so no skill is played);
+///  - Tex's Berserker, CSKILL_TEX 3, cost 6.5, recovery 1.2, the deathmatch Tex's (guess: demo-own,
+///    the product owner's request, #407; the campaign type's CSKILL_KINGMAN 5, the briefcase of
+///    #201, isn't built);
 ///  - speeds 0 / 1.41 / 4.53 / 6.2 kept (guess: no sdm type is of his model; the sdm bosses
 ///    run 5 - 5.5 and dash 7 - 7.2, the Hunter Lord and the Shadoon, who keeps the campaign's
 ///    walk and trims its run and dash from 6 / 7.5);
+///  - a second Kman Auto (guess: demo-own, the product owner's request, #407; the campaign type
+///    carries one), the same ammo item (the High ROF Ammo below);
 ///  - the Kman Auto (real), 5 Gas grenades (real: `h_e8c67904`), and 120 High ROF Ammo, the
 ///    Kman Auto's ammo-type 2 (rule: the campaign gun plus its ammo item; guess: 120, the sdm
 ///    Militia's and Shrike Soldier's count);
@@ -232,15 +304,19 @@ pub const KINGMAN: Class = Class {
     face: Some("face_kingman.tga"),
     speeds: None,
     ammo: Some((HIGH_ROF_AMMO, 120)),
+    extra_gun: Some(ExtraGun { weapon: KMAN_AUTO, ammo: None }),
+    guns: None,
     camera: CAMERA_COMMON,
+    skill: Some(BERSERKER_DEMO),
     why: &[
         ("name", Origin::Real, "mp_edward_kingman h_1b39dea1: the cut roster's unlock flag in default-global-gameflags.xml"),
         ("hitpoints", Origin::Rule, "95: the boss tier, the sdm Shadoon's; the product owner's choice"),
         ("face", Origin::Real, "face_kingman.tga h_1cc0787c: a cut face in common's textures"),
-        ("skill", Origin::Real, "CSKILL_KINGMAN 5, cost 3, recovery 1.5: the campaign type's (the briefcase, #201, isn't built)"),
+        ("skill", Origin::Guess, "Tex's Berserker, CSKILL_TEX 3, cost 6.5, recovery 1.2, his start and end sounds, max-stamina 100: demo-own, the product owner's request (#407), in place of the campaign type's CSKILL_KINGMAN 5 (cost 3, recovery 1.5: the briefcase, #201, isn't built). The cost and recovery are the deathmatch Tex's (objecttypes-dm.xml line 51, mp_common's `<base name=\"mp_tex\">`), the product owner's choice, not the campaign Tex's 2.2 / 1.8"),
         ("speeds", Origin::Guess, "the campaign type's 0 / 1.41 / 4.53 / 6.2 kept: no sdm type is his model; the sdm bosses run 5 - 5.5 and dash 7 - 7.2"),
         ("camera", Origin::Rule, "3.2 1 0 alive, dead 3.5 5 0: the common set, carried by 9 of the 20 sdm types; no sdm type is of his model. The product owner chose it over the sdm Hunter Lord's 4 5 0 (h_0959b0fc, the boss of the nearest body: capsule r 0.45 x 2.1 against his 0.5 x 2.0)"),
         ("ammo", Origin::Guess, "High ROF Ammo for the Kman Auto (rule); 120 as the sdm Militia's"),
+        ("second gun", Origin::Guess, "a second Kman Auto h_eae7f2e3 in his second weapon slot (two of the same gun in the inventory), switched between as usual (no dual wield): demo-own, the product owner's request (#407). Against his data: his `<limit-weapon one=\"0 8\" two=\"8 8\">` (objecttypes-m03_c.xml line 71) has slot 1 take pistols (class 0) and slot 2 take nothing, so a second gun in slot 2 is the demo's, which `spawn_unit` allows as it doesn't check `slot_classes`; both draw on the one High ROF Ammo reserve (the `ammo` row). In berserk both are drawn, the second gun in the other hand (the left one at the mirror of the trigger hand's mount), with the arm without the gun in hand posed as the mirror of the other (the demo's own: only Tex's model has a SECOND_HAND and berserk clips; play.rs `build_weapon`, play_mirror_arm.rs). His model has no stow hardpoint either, so the demo gives him a holster on the side of each hip (#410: Flint's pistol holster h_f4ccf78c on the right, scaled to his thigh, set 0.10 m back and 0.12 m up onto his pelvis, and its mirror on the left; #409 had both guns on the left hip), each gun belonging to a side and its hand, the left one held and fired left-handed (his arms exchanged, play_mirror_arm.rs); the swap is a timed switch of the demo's (play_holster.rs, #409) that his hands do side to side, the hand in use holstering its gun and the other drawing from its own hip, and the berserk's second gun is fetched and put back by its own hand (play_reach.rs, #410); a pickup replaces the pistol in the hand in use (#410: his data's mode 0 sends every pickup to slot 1)"),
     ],
 };
 
@@ -248,8 +324,10 @@ pub const KINGMAN: Class = Class {
 /// campaign type (36 hp; m08's 88), with hit points 70 (rule: the standard tier, Tex's), home slot 4,
 /// Hawk's place at the left (guess: the product owner's seat, #400, which swapped the two cut
 /// troopers' seats), face_subversive.tga (real: a cut
-/// face), Tex's speeds (rule: the Ferguson four's, on the same ms_militia) and the Confed LZR-23
-/// (real; the LZR line has no ammo item). Skill-set 0, cost 3, recovery 1.5 (real).
+/// face), Tex's speeds (rule: the Ferguson four's, on the same ms_militia) and the Bower 20 with 40
+/// Shotgun Ammo (guess: demo-own, the product owner's request of 2026-11-09, in place of the base's
+/// Confed LZR-23, which has no ammo item). The Orbital Beam, cost 55, recovery 2.3 (guess: demo-own,
+/// the product owner's request, #407; the campaign type has skill-set 0).
 /// Its camera is 3.2 m at 1 degree alive, 3.5 m dead (rule: the sdm Militia's block h_1563301d, the same
 /// ms_militia model and the common set, as their speeds), not the campaign type's 1.55 m at 10.
 pub const SUBVERSIVE: Class = Class {
@@ -260,13 +338,17 @@ pub const SUBVERSIVE: Class = Class {
     slot: 4,
     face: Some("face_subversive.tga"),
     speeds: Some(MILITIA_SPEEDS),
-    ammo: None,
+    ammo: Some((SHOTGUN_AMMO, 40)),
+    extra_gun: None,
+    guns: Some(&[BOWER_20]),
     camera: CAMERA_COMMON,
+    skill: Some(ORBITAL_BEAM_DEMO),
     why: &[
         ("name", Origin::Real, "mp_subversive_marine h_1f330430: the cut roster's unlock flag"),
+        ("gun", Origin::Guess, "the Bower 20 h_fa9e169d and 40 Shotgun Ammo h_e5d6b39e, in place of the base type's Confed LZR-23 (which has no ammo item): demo-own, the product owner's request of 2026-11-09"),
         ("hitpoints", Origin::Rule, "70: the standard tier, Tex's; the senior terrorist (36 hp to the Terrorist's 25)"),
         ("face", Origin::Real, "face_subversive.tga h_f7f1acff: a cut face in common's textures"),
-        ("skill", Origin::Real, "none: skill-set 0, cost 3, recovery 1.5, the campaign type's"),
+        ("skill", Origin::Guess, "the Orbital Beam, CSKILL_ORBITAL_BEAM 9, cost 55, recovery 2.3, max-stamina 100: demo-own, the product owner's request (#407), the dm Confed Marine's skill. The game's Subversive has skill-set 0, no skill"),
         ("speeds", Origin::Rule, "Tex's 3 / 3.6 / 7.8 / 8.5: the Ferguson four's, on the same ms_militia"),
         ("camera", Origin::Rule, "3.2 1 0 alive, dead 3.5 5 0, copied from the sdm Militia h_1563301d: the same ms_militia model (the Ferguson four all carry it)"),
     ],
@@ -567,10 +649,50 @@ pub fn derived_face(name: u32) -> Option<&'static DerivedFace> {
     DERIVED_FACES.iter().find(|d| h(d.name) == name)
 }
 
+/// The Orbital Beam the Red Hand carries (#407, demo-own: the product owner's request; the
+/// Red Hand's campaign type has skill-set 0): CSKILL_ORBITAL_BEAM 9 with the dm Confed Marine's
+/// cost 55 and recovery 2.3 (objecttypes-dm.xml, h_048b8580; `play_effect_skills.rs`
+/// MARINE_COST / MARINE_RECOVERY) and max-stamina 100.
+pub const ORBITAL_BEAM_DEMO: SkillOverride = SkillOverride { skill_set: 9, cost: 55.0, recovery: 2.3, max_stamina: 100.0, sounds: Some((0, 0)) };
+
+/// Tex's Berserker, CSKILL_TEX 3, as the deathmatch Tex carries it (#407, demo-own: the product
+/// owner's request for Edward Kingman, in place of his CSKILL_KINGMAN 5, with the deathmatch
+/// numbers by his choice): `mp_common/objecttypes-dm.xml` line 51, the combat-skill of the
+/// character entry whose `<base name="mp_tex">`: `skill-set="3"`, stamina-cost h_105c13aa 6.5,
+/// stamina-recovery h_f2a2beb9 1.2, `<sounds start-skill="h_ed7492f4" end-skill="h_e00d91fa">` (the
+/// campaign Tex's, `<base name="tex">` h_fc310d72, has 2.2 / 1.8 and the same sounds) and max-stamina 100.
+pub const BERSERKER_DEMO: SkillOverride = SkillOverride { skill_set: 3, cost: 6.5, recovery: 1.2, max_stamina: 100.0, sounds: Some((0xED74_92F4, 0xE00D_91FA)) };
+
+/// Gunthar Ghent's Cloak, CSKILL_CLOAK 8, as the deathmatch Gunthar Ghent carries it (#205, demo-own:
+/// the product owner's request for the Terrorist, whose campaign type has skill-set 0):
+/// `mp_common/objecttypes-dm.xml` line 415, the combat-skill of the character entry whose `<base
+/// name="h_1dc1aa6d">` (the Ferguson Platoon's h_e714d929, objecttypes-sdm_ferg.xml line 235, has the
+/// same): `skill-set="8"`, stamina-cost h_105c13aa 6, stamina-recovery h_f2a2beb9 1.5, `<sounds
+/// start-skill="" end-skill="">` (none) and max-stamina 100.
+pub const CLOAK_DEMO: SkillOverride = SkillOverride { skill_set: 8, cost: 6.0, recovery: 1.5, max_stamina: 100.0, sounds: Some((0, 0)) };
+
+/// The m03 Filthy Mutants' corpse eater, CSKILL_CORPSE_EATER 16, as the demo's Filthy and Ugly Mutant
+/// classes carry it (#210, demo-own: the product owner's design, 2026-11-09; the Ugly Mutant's too,
+/// 2026-11-09, as he shares the mutants' motion set and so the eat clips). e23's copy (the class's base
+/// type) has skill-set 0; m03's carry 16 as the AI's set dressing, and the cost 3 and recovery 1.5
+/// are theirs (`<combat-skill skill-set="16" h_105c13aa="3" h_f2a2beb9="1.5">`,
+/// objecttypes-m03_a.xml's h_1662a599), max-stamina 100, no sounds (the type's are empty).
+pub const CORPSE_EATER_DEMO: SkillOverride = SkillOverride { skill_set: 16, cost: 3.0, recovery: 1.5, max_stamina: 100.0, sounds: Some((0, 0)) };
+
+/// The Supermutant's ground pound, CSKILL_BOSS_SUPERMUTANT 17, with the campaign type's recovery
+/// 1.5, max-stamina 100 and start and end sounds kept and a demo-own stamina cost of 6 a second
+/// (#212: the product owner's choice, 2026-11-09). The campaign type's 1 a second took about 2 of
+/// the 100 over the clip's 1.97 s, which the 1.5 a second recovery refilled in a second and a bit,
+/// so the HUD's bar never showed the pound; 6 takes about 12 a pound, a visible slice (the cost
+/// Gunthar Ghent's Cloak has, `CLOAK_DEMO`), and the gate the game's own toggle asks
+/// (`animation-duration` 3 x the cost) is 18 to start one.
+pub const GROUND_POUND_DEMO: SkillOverride = SkillOverride { skill_set: 17, cost: 6.0, recovery: 1.5, max_stamina: 100.0, sounds: None };
+
 /// The Red Hand, the Terrorist Cell's heavy fighter: e05's campaign type (31 hp; e13's 128, the
 /// tutorial's 23), with hit points 55 (rule: the light-armoured tier, the Shrike Heavy's), home
 /// slot 3, Brutus's place at the bottom (rule: the heavy fighter's), Tex's speeds (rule), the
-/// Confed LZR-23 (real) and the demo's own derived portrait `RED_HAND_FACE` (#400: the data has
+/// Saryl-45 with 100 Particle Ammo (guess: demo-own, the product owner's request of 2026-11-09, in
+/// place of the base's Confed LZR-23) and the demo's own derived portrait `RED_HAND_FACE` (#400: the data has
 /// no face for the Red Hand, so the ring shows the cut Terrorist's face with the armour below the helmet recoloured tan and red). The key
 /// is the demo's own (guess: the data has no cut name for it).
 /// Its camera is 3.2 m at 1 degree alive, 3.5 m dead (rule: the sdm Militia's block h_1563301d, the same
@@ -583,13 +705,17 @@ pub const RED_HAND: Class = Class {
     slot: 3,
     face: Some(RED_HAND_FACE),
     speeds: Some(MILITIA_SPEEDS),
-    ammo: None,
+    ammo: Some((PARTICLE_AMMO, 100)),
+    extra_gun: None,
+    guns: Some(&[SARYL_45]),
     camera: CAMERA_COMMON,
+    skill: Some(ORBITAL_BEAM_DEMO),
     why: &[
         ("name", Origin::Guess, "mp_red_hand h_ebefd26c: the demo's, the data has no cut name for it"),
+        ("gun", Origin::Guess, "the Saryl-45 h_1c8e42e0 and 100 Particle Ammo h_fc0d262e, in place of the base type's Confed LZR-23 (which has no ammo item): demo-own, the product owner's request of 2026-11-09"),
         ("hitpoints", Origin::Rule, "55: the light-armoured tier, the Shrike Heavy's"),
         ("face", Origin::Guess, "the demo's own derived portrait, not the data's (the data has none for the Red Hand): face_terrorist.tga h_0be444b1 with everything below the helmet recoloured to the Red Hand's own tan and red (its skin texture h_e2aebd26, `red_hand_face`, made when the texture is asked for), except the Terrorist's own skin under the visor, kept as it is (#402)"),
-        ("skill", Origin::Real, "none: skill-set 0, cost 3, recovery 1.5, the campaign type's"),
+        ("skill", Origin::Guess, "the Orbital Beam, CSKILL_ORBITAL_BEAM 9, cost 55, recovery 2.3, max-stamina 100: demo-own, the product owner's request (#407), the dm Confed Marine's skill. The game's Red Hand has skill-set 0, no skill"),
         ("speeds", Origin::Rule, "Tex's 3 / 3.6 / 7.8 / 8.5: the Ferguson four's, on the same ms_militia"),
         ("camera", Origin::Rule, "3.2 1 0 alive, dead 3.5 5 0, copied from the sdm Militia h_1563301d: the same ms_militia model (the Ferguson four all carry it)"),
     ],
@@ -599,7 +725,9 @@ pub const RED_HAND: Class = Class {
 /// three), with hit points 50 (rule: the grunt tier, Hawk's and the Shrike Soldier's), home slot 2,
 /// Flint's place at the right (guess: the product owner's seat, #400, which swapped the two cut
 /// troopers' seats), face_terrorist.tga (real: a cut face), Tex's
-/// speeds (rule) and the Confed LZR-23 (real).
+/// speeds (rule) and the Ion Beamer with 100 Energy Ammo (guess: demo-own, the product owner's
+/// request of 2026-11-09, in place of the base's Confed LZR-23). Gunthar Ghent's Cloak, cost 6, recovery 1.5 (guess:
+/// demo-own, the product owner's request, #205; the campaign type has skill-set 0).
 /// Its camera is 3.2 m at 1 degree alive, 3.5 m dead (rule: the sdm Militia's block h_1563301d, the same
 /// ms_militia model and the common set, as their speeds), not the campaign type's 1.55 m at 10.
 pub const TERRORIST: Class = Class {
@@ -610,13 +738,17 @@ pub const TERRORIST: Class = Class {
     slot: 2,
     face: Some("face_terrorist.tga"),
     speeds: Some(MILITIA_SPEEDS),
-    ammo: None,
+    ammo: Some((ENERGY_AMMO, 100)),
+    extra_gun: None,
+    guns: Some(&[ION_BEAMER]),
     camera: CAMERA_COMMON,
+    skill: Some(CLOAK_DEMO),
     why: &[
         ("name", Origin::Real, "mp_terrorist h_03589fbb: the cut roster's unlock flag"),
+        ("gun", Origin::Guess, "the Ion Beamer h_ea241276 and 100 Energy Ammo h_15c866a4, in place of the base type's Confed LZR-23 (which has no ammo item): demo-own, the product owner's request of 2026-11-09"),
         ("hitpoints", Origin::Rule, "50: the grunt tier, Hawk's and the Shrike Soldier's"),
         ("face", Origin::Real, "face_terrorist.tga h_0be444b1: a cut face in common's textures"),
-        ("skill", Origin::Real, "none: skill-set 0, cost 3, recovery 1.5, the campaign type's"),
+        ("skill", Origin::Guess, "Gunthar Ghent's Cloak, CSKILL_CLOAK 8, cost 6, recovery 1.5, max-stamina 100, no sounds: demo-own, the product owner's request (#205), the dm Gunthar Ghent's skill. The game's Terrorist has skill-set 0, no skill"),
         ("speeds", Origin::Rule, "Tex's 3 / 3.6 / 7.8 / 8.5: the Ferguson four's, on the same ms_militia"),
         ("camera", Origin::Rule, "3.2 1 0 alive, dead 3.5 5 0, copied from the sdm Militia h_1563301d: the same ms_militia model (the Ferguson four all carry it)"),
     ],
@@ -626,7 +758,9 @@ pub const TERRORIST: Class = Class {
 /// campaign type (669 hp), with hit points 95 (rule: the boss tier), home slot 2, Flint's place at
 /// the right (guess: the product owner's seat, #401: his portrait fits a side slot; the rule's boss-at-
 /// the-top seat went to the Molotov Mutant), face_supermutant.tga (real: a cut face), the skill CSKILL_BOSS_SUPERMUTANT 17,
-/// cost 1, recovery 1.5 (real: the campaign type's; the ground pound, #212, isn't built), the
+/// recovery 1.5 (real: the campaign type's) and cost 6 a second (guess: demo-own, the product
+/// owner's choice of 2026-11-09, #212, as the campaign type's 1 left the bar all but still; the
+/// ground pound is built in play_ground_pound.rs), the
 /// MNR-7 Bio, 5 Energy grenades and its death effect h_e19a8348 (real), 60 Bio Ammo (rule: the
 /// gun's ammo-type 8 item; guess: 60, 0.3 of its stack of 200, about the share the sdm types
 /// carry) and speeds 0 / 2.3 / 5 / 7 kept (guess: the sdm bosses run 5 - 5.5 and dash 7 - 7.2,
@@ -642,12 +776,15 @@ pub const SUPERMUTANT: Class = Class {
     face: Some("face_supermutant.tga"),
     speeds: None,
     ammo: Some((BIO_AMMO, 60)),
+    extra_gun: None,
+    guns: None,
     camera: CAMERA_COMMON,
+    skill: Some(GROUND_POUND_DEMO),
     why: &[
         ("name", Origin::Real, "mp_supermutant h_16122b66: the cut roster's unlock flag"),
         ("hitpoints", Origin::Rule, "95: the boss tier"),
         ("face", Origin::Real, "face_supermutant.tga h_f05a2afc: a cut face in common's textures"),
-        ("skill", Origin::Real, "CSKILL_BOSS_SUPERMUTANT 17, cost 1, recovery 1.5: the campaign type's (the ground pound, #212, isn't built)"),
+        ("skill", Origin::Guess, "CSKILL_BOSS_SUPERMUTANT 17, cost 6, recovery 1.5, max-stamina 100: demo-own, the product owner's choice of 2026-11-09 (#212, the ground pound built in play_ground_pound.rs); the campaign type's 1 a second took about 2 of the 100 over the clip's 1.97 s, which the 1.5 a second recovery refilled in a second and a bit, so the HUD's bar never showed the pound"),
         ("speeds", Origin::Guess, "the campaign type's 0 / 2.3 / 5 / 7 kept: the sdm bosses run 5 - 5.5 and dash 7 - 7.2"),
         ("camera", Origin::Rule, "3.2 1 0 alive, dead 3.5 5 0: the common set, carried by 9 of the 20 sdm types; no sdm type is of the mutants' model. The product owner chose it over the sdm Hunter Lord's 4 5 0 (h_0959b0fc, the boss of the nearest body: capsule r 0.45 x 2.1 against his 0.5 x 1.9)"),
         ("ammo", Origin::Guess, "Bio Ammo for the MNR-7 Bio (rule); 60, about the share of its stack the sdm types carry"),
@@ -659,8 +796,9 @@ pub const SUPERMUTANT: Class = Class {
 /// slot 1, Tex's place at the top (guess: the product owner's seat, #401; #394 had it at the right,
 /// where #365 put it), the demo's own derived mutant face `MUTANT_MOLOTOV_FACE` (#401: the data has
 /// one mutant face, `face_mutant.tga`, shared and boxed in black), the skill
-/// CSKILL_MOLOTOV_MUTANT 20, cost 3, recovery 1.5 (real: the campaign type's; the
-/// self-destruct, #211, isn't built), the Confed LZR-10 and 2 Gas grenades (real), speeds kept
+/// CSKILL_MOLOTOV_MUTANT 20, cost 3, recovery 1.5 (real: the campaign type's, whose AI-only bottle and lunge the
+/// demo gives a player by the product owner's design, #211: play_molotov_mutant.rs), the Confed LZR-10 and 2
+/// Gas grenades (real), speeds kept
 /// (guess, as the Supermutant's). The key is the demo's own (guess).
 /// Its camera is the common 3.2 m at 1 degree alive, 3.5 m dead (rule: `CAMERA_COMMON`, no sdm type is of the mutants'
 /// model), not the campaign type's 1.55 m at 10.
@@ -673,12 +811,15 @@ pub const MOLOTOV: Class = Class {
     face: Some(MUTANT_MOLOTOV_FACE),
     speeds: None,
     ammo: None,
+    extra_gun: None,
+    guns: None,
     camera: CAMERA_COMMON,
+    skill: None,
     why: &[
         ("name", Origin::Guess, "mp_mutant_molotov h_02f7069a: the demo's, the cut roster names two of the three mutants at most"),
         ("hitpoints", Origin::Rule, "55: the specialist tier, Flint's"),
         ("face", Origin::Guess, "the demo's own derived portrait, not the data's (the data has one mutant face for all three, face_mutant.tga h_fc5f519f, with an opaque black box): that face with the box cleared, recoloured from the skin texture h_fe8edd48 of its model's material h_09083c5f (e23, the hair and fur, tan and cream; the Filthy's model and textures are the same, so the choice of this texture over his h_1ac02ad3 is the demo's, to tell the two apart), fitted to the slot (`mutant_face`, made when the texture is asked for)"),
-        ("skill", Origin::Real, "CSKILL_MOLOTOV_MUTANT 20, cost 3, recovery 1.5: the campaign type's (the self-destruct, #211, isn't built)"),
+        ("skill", Origin::Real, "CSKILL_MOLOTOV_MUTANT 20, cost 3, recovery 1.5: the campaign type's, kept (built as the product owner's design for a player, #211: a lit bottle held in his left hand, put away by a press, a lunge, 500 FLAME to himself and a cloud within 5 m of a hostile; the game's version is AI-only)"),
         ("speeds", Origin::Guess, "the campaign type's 0 / 2.3 / 5 / 7 kept, as the Supermutant's"),
         ("camera", Origin::Rule, "3.2 1 0 alive, dead 3.5 5 0: the common set, carried by 9 of the 20 sdm types (the Ferguson four, Flint, the Shrike Heavy and Soldier, the two hounds); no sdm type is of the mutants' model"),
     ],
@@ -687,10 +828,11 @@ pub const MOLOTOV: Class = Class {
 /// The Ugly Mutant, the Mutant Horde's big one: e23's campaign type (55 hp, on the bigger
 /// ms_mutant model), with hit points 75 (rule: Brutus's tier, the Supermutant's model), home slot
 /// 3, Brutus's place at the bottom (rule), the data's mutant face with its black box cleared,
-/// `MUTANT_UGLY_FACE` (the demo's own derived image, #401), the Confed LZR-10 and
+/// `MUTANT_UGLY_FACE` (the demo's own derived image, #401), the Foley 356 Tact with 25 11mm Ammo
+/// (guess: demo-own, the product owner's request of 2026-11-09, in place of the base's Confed LZR-10) and
 /// 2 of the grenade item h_fd437c4d (real: an item of its own, stack-limit 999, whose pickup is
-/// the Frag's h_060f95f7; the analyst's draft calls them Frag), speeds kept (guess). Skill-set 0,
-/// cost 3, recovery 1.5 (real). The key is the demo's own (guess).
+/// the Frag's h_060f95f7; the analyst's draft calls them Frag), speeds kept (guess). The corpse eater, CSKILL_CORPSE_EATER 16 (`CORPSE_EATER_DEMO`, demo-own: the product owner's, #210),
+/// cost 3, recovery 1.5 (the campaign type's skill-set is 0). The key is the demo's own (guess).
 /// Its camera is the common 3.2 m at 1 degree alive, 3.5 m dead (rule: `CAMERA_COMMON`, no sdm type is of the mutants'
 /// model), not the campaign type's 1.55 m at 10.
 pub const UGLY: Class = Class {
@@ -701,13 +843,17 @@ pub const UGLY: Class = Class {
     slot: 3,
     face: Some(MUTANT_UGLY_FACE),
     speeds: None,
-    ammo: None,
+    ammo: Some((AMMO_11MM, 25)),
+    extra_gun: None,
+    guns: Some(&[FOLEY_356]),
     camera: CAMERA_COMMON,
+    skill: Some(CORPSE_EATER_DEMO),
     why: &[
         ("name", Origin::Guess, "mp_mutant_ugly h_0ca8ee04: the demo's"),
+        ("gun", Origin::Guess, "the Foley 356 Tact h_e93533d1 and 25 11mm Ammo h_12302d03, in place of the base type's Confed LZR-10: demo-own, the product owner's request of 2026-11-09"),
         ("hitpoints", Origin::Rule, "75: Brutus's tier; the bigger ms_mutant model, the Supermutant's"),
         ("face", Origin::Guess, "the demo's own derived portrait: face_mutant.tga h_fc5f519f, the data's one mutant face, in its own colours but with its opaque black box cleared and the whole art fitted inside the slot (`mutant_face`, made when the texture is asked for)"),
-        ("skill", Origin::Real, "none: skill-set 0, cost 3, recovery 1.5, the campaign type's"),
+        ("skill", Origin::Guess, "the corpse eater, CSKILL_CORPSE_EATER 16, cost 3, recovery 1.5, max-stamina 100: demo-own, the product owner's design (#210), given to this class too (2026-11-09), as he shares the mutants' motion set and so the eat clips. The cost and recovery are m03's Filthy Mutants' (objecttypes-m03_a.xml's h_1662a599); the class's own base type, e23's copy, has skill-set 0, and the game's eating is an AI set piece the level's script plays"),
         ("speeds", Origin::Guess, "the campaign type's 0 / 2.3 / 5 / 7 kept, as the Supermutant's"),
         ("camera", Origin::Rule, "3.2 1 0 alive, dead 3.5 5 0: the common set, carried by 9 of the 20 sdm types (the Ferguson four, Flint, the Shrike Heavy and Soldier, the two hounds); no sdm type is of the mutants' model"),
     ],
@@ -716,8 +862,10 @@ pub const UGLY: Class = Class {
 /// The Filthy Mutant, the Mutant Horde's common one (his home) and the Kingman Posse's mutant: e23's
 /// campaign type (55 hp; m03's copies carry the corpse-eater skill, #210), with hit points 70
 /// (rule: the standard tier, the ferals' 70 - 75), home slot 4, Hawk's place at the left (rule: the
-/// lightest model, ms_mutant2), the demo's own derived mutant face `MUTANT_FILTHY_FACE` (#401), the Confed LZR-10 and 2 Gas
-/// grenades (real), speeds kept (guess). Skill-set 0, cost 3, recovery 1.5 (real: e23's copy).
+/// lightest model, ms_mutant2), the demo's own derived mutant face `MUTANT_FILTHY_FACE` (#401), the Jax-iP with
+/// 100 Sonic Ammo (guess: demo-own, the product owner's request of 2026-11-09, in place of the base's Confed LZR-10) and 2 Gas
+/// grenades (real), speeds kept (guess). The corpse eater, CSKILL_CORPSE_EATER 16 (`CORPSE_EATER_DEMO`,
+/// demo-own: the product owner's design, #210; e23's copy has skill-set 0), cost 3, recovery 1.5.
 /// The key is the demo's own (guess).
 /// Its camera is the common 3.2 m at 1 degree alive, 3.5 m dead (rule: `CAMERA_COMMON`, no sdm type is of the mutants'
 /// model), not the campaign type's 1.55 m at 10.
@@ -729,13 +877,17 @@ pub const FILTHY: Class = Class {
     slot: 4,
     face: Some(MUTANT_FILTHY_FACE),
     speeds: None,
-    ammo: None,
+    ammo: Some((SONIC_AMMO, 100)),
+    extra_gun: None,
+    guns: Some(&[JAX_IP]),
     camera: CAMERA_COMMON,
+    skill: Some(CORPSE_EATER_DEMO),
     why: &[
         ("name", Origin::Guess, "mp_mutant_filthy h_fa73c507: the demo's"),
+        ("gun", Origin::Guess, "the Jax-iP h_fc8af8aa and 100 Sonic Ammo h_ef0c4c1e, in place of the base type's Confed LZR-10: demo-own, the product owner's request of 2026-11-09"),
         ("hitpoints", Origin::Rule, "70: the standard tier, the ferals' 70 - 75"),
         ("face", Origin::Guess, "the demo's own derived portrait, not the data's (the data has one mutant face for all three, face_mutant.tga h_fc5f519f, with an opaque black box): that face with the box cleared, recoloured from the skin texture h_1ac02ad3 of its model's materials h_ed6ca9fc and h_000f0cc9 (e23, the head and hands' skin; the Molotov Mutant's model and textures are the same), fitted to the slot (`mutant_face`, made when the texture is asked for)"),
-        ("skill", Origin::Real, "none: skill-set 0, cost 3, recovery 1.5, e23's copy (m03's carry the corpse eater, #210)"),
+        ("skill", Origin::Guess, "the corpse eater, CSKILL_CORPSE_EATER 16, cost 3, recovery 1.5, max-stamina 100: demo-own, the product owner's design (#210). The cost and recovery are m03's Filthy Mutants' (objecttypes-m03_a.xml's h_1662a599); the class's own base type, e23's copy, has skill-set 0, and the game's eating is an AI set piece the level's script plays"),
         ("speeds", Origin::Guess, "the campaign type's 0 / 2.3 / 5 / 7 kept, as the Supermutant's"),
         ("camera", Origin::Rule, "3.2 1 0 alive, dead 3.5 5 0: the common set, carried by 9 of the 20 sdm types (the Ferguson four, Flint, the Shrike Heavy and Soldier, the two hounds); no sdm type is of the mutants' model"),
     ],
@@ -900,9 +1052,11 @@ impl Class {
     /// rule's columns applied (damage-multiplier 1, the player flag, no vulnerabilities or shield,
     /// kill reward 0, radar-range `RADAR_RANGE`, the stamina update on) and the class's own values
     /// (hit points, the slot as `footstep_type`, which is the footstep set too, with the slot's
-    /// skull, the face, speeds, the camera block, the ammo item), under its key at that seat (`seated_key`), in the
-    /// archive `CLASS_ARCHIVE` and that library. Everything else is the base's, the skill block's
-    /// numbers included.
+    /// skull, the face, speeds, the camera block, the ammo item, the second gun `extra_gun` and its ammo
+    /// item, and the guns `guns` in place of the base type's), under its key at that seat (`seated_key`), in the archive `CLASS_ARCHIVE` and that
+    /// library. The skill block is the base's with the stamina update on and, for a class with a
+    /// `skill` override (#407), that skill-set, cost, recovery, sounds and max-stamina; everything
+    /// else is the base's.
     pub fn apply_seated(&self, base: &CharacterType, library: &str, slot: i64) -> CharacterType {
         let mut t = base.clone();
         t.key = self.seated_key(library, slot);
@@ -921,12 +1075,29 @@ impl Class {
         if let Some(speeds) = self.speeds {
             t.speeds = speeds;
         }
+        if let Some(gun) = self.extra_gun {
+            // (an inventory has two weapon slots: a class made again from a made type adds none)
+            if t.weapons.len() < 2 {
+                t.weapons.push(gun.weapon);
+            }
+            if let Some(ammo) = gun.ammo.filter(|a| !t.items.iter().any(|&(i, _)| i == a.0)) {
+                t.items.push(ammo);
+            }
+        }
+        if let Some(guns) = self.guns {
+            t.weapons = guns.to_vec();
+        }
         if let Some((item, count)) = self.ammo {
             if !t.items.iter().any(|&(i, _)| i == item) {
                 t.items.push((item, count));
             }
         }
         let mut skill = t.skill.take().unwrap_or_default();
+        if let Some(o) = self.skill {
+            (skill.skill_set, skill.cost, skill.recovery, skill.max_stamina) = (o.skill_set, o.cost, o.recovery, o.max_stamina);
+            if let Some(sounds) = o.sounds { (skill.start_sound, skill.end_sound) = sounds; }
+            t.max_stamina = o.max_stamina;
+        }
         skill.radar_range = RADAR_RANGE;
         skill.stamina_update = true;
         t.skill = Some(skill);
@@ -1126,9 +1297,12 @@ mod tests {
         assert!(t.vulnerabilities.is_empty() && t.shield.is_none());
         let skill = t.skill.as_ref().expect("a skill block");
         assert_eq!((skill.radar_range, skill.stamina_update), (60.0, true));
-        // the skill's numbers are the campaign type's, and so are the gun, the model and the rest
-        assert_eq!((skill.skill_set, skill.cost, skill.recovery, skill.max_stamina), (5, 3.0, 1.5, 100.0));
-        assert_eq!((t.label, t.mesh, t.motion_set, t.chatter.as_str(), &t.weapons, t.speeds), (7, 11, 12, "edward_kingman_chatter", &base.weapons, base.speeds));
+        // the skill is the demo's Berserker (#407); the model and the rest are the campaign type's, and the
+        // gun is its gun with the demo's second one after it
+        assert_eq!((skill.skill_set, skill.cost, skill.recovery, skill.max_stamina), (3, 6.5, 1.2, 100.0));
+        assert_eq!((skill.start_sound, skill.end_sound), (0xED74_92F4, 0xE00D_91FA));
+        assert_eq!(t.weapons, vec![base.weapons[0], KMAN_AUTO]);
+        assert_eq!((t.label, t.mesh, t.motion_set, t.chatter.as_str(), t.speeds), (7, 11, 12, "edward_kingman_chatter", base.speeds));
         // the camera is the class's, the common set for Kingman as for every class: 3.2 m at 1 degree in the live modes, 3.5 dead
         let cam = t.camera.expect("a camera block");
         let live = [3.2, 1.0, 0.0];
@@ -1144,12 +1318,62 @@ mod tests {
     fn a_class_with_a_derived_face_or_speeds_of_its_own_says_so() {
         let t = RED_HAND.apply(&campaign());
         assert_eq!((t.portrait, t.speeds, t.footstep_type, t.skull), (h("demo_face_red_hand.tga"), MILITIA_SPEEDS, 3, h("skull_brutus.tga")));
-        // (no ammo item for the LZR line)
-        assert_eq!(t.items, vec![(0xE8C6_7904, 5)]);
+        // (the Saryl-45's Particle Ammo joins the grenades)
+        assert_eq!(t.items, vec![(0xE8C6_7904, 5), (PARTICLE_AMMO, 100)]);
         assert!(rule_gaps(&t).is_empty());
         // a class doesn't add its ammo item twice
         let twice = KINGMAN.apply(&KINGMAN.apply(&campaign()));
         assert_eq!(twice.items.iter().filter(|&&(i, _)| i == HIGH_ROF_AMMO).count(), 1);
+    }
+
+    #[test]
+    fn the_red_hand_the_subversive_kingman_the_terrorist_and_the_mutants_carry_a_skill_of_the_demos_choosing() {
+        // the Red Hand and the Subversive: the Orbital Beam (9), cost 55, recovery 2.3, stamina 100 (#407), the rest of the block kept
+        for class in [&RED_HAND, &SUBVERSIVE] {
+            let t = class.apply(&campaign());
+            let skill = t.skill.as_ref().expect("a skill block");
+            assert_eq!((skill.skill_set, skill.cost, skill.recovery, skill.max_stamina, t.max_stamina), (9, 55.0, 2.3, 100.0, 100.0), "{}", class.key);
+            assert_eq!((skill.radar_range, skill.stamina_update), (60.0, true));
+            assert!(class.why.iter().any(|w| w.0 == "skill" && w.1 == Origin::Guess && w.2.contains("demo-own")), "{}", class.key);
+        }
+        // Edward Kingman: Tex's Berserker (3), the dm Tex's cost 6.5, recovery 1.2, in place of CSKILL_KINGMAN 5
+        assert_eq!(KINGMAN.skill, Some(BERSERKER_DEMO));
+        assert!(KINGMAN.why.iter().any(|w| w.0 == "skill" && w.1 == Origin::Guess && w.2.contains("demo-own")));
+        // the Terrorist: Gunthar Ghent's Cloak (8), the dm Gunthar's cost 6, recovery 1.5, no sounds (#205), the rest of the block kept
+        assert_eq!(TERRORIST.skill, Some(CLOAK_DEMO));
+        let t = TERRORIST.apply(&campaign());
+        let skill = t.skill.as_ref().expect("a skill block");
+        assert_eq!((skill.skill_set, skill.cost, skill.recovery, skill.max_stamina, t.max_stamina), (8, 6.0, 1.5, 100.0, 100.0));
+        assert_eq!((skill.start_sound, skill.end_sound, skill.radar_range, skill.stamina_update), (0, 0, 60.0, true));
+        assert!(TERRORIST.why.iter().any(|w| w.0 == "skill" && w.1 == Origin::Guess && w.2.contains("demo-own")));
+        // the Filthy and Ugly Mutants: the corpse eater (16), the m03 Filthy Mutants' cost 3 and recovery 1.5, stamina 100 (#210; the Ugly Mutant's too, 2026-11-09, as he shares the mutants' motion set)
+        for class in [&FILTHY, &UGLY] {
+            assert_eq!(class.skill, Some(CORPSE_EATER_DEMO), "{}", class.key);
+            let t = class.apply(&campaign());
+            let skill = t.skill.as_ref().expect("a skill block");
+            assert_eq!((skill.skill_set, skill.cost, skill.recovery, skill.max_stamina, t.max_stamina), (16, 3.0, 1.5, 100.0, 100.0), "{}", class.key);
+            assert_eq!((skill.start_sound, skill.end_sound, skill.radar_range, skill.stamina_update), (0, 0, 60.0, true), "{}", class.key);
+            assert!(class.why.iter().any(|w| w.0 == "skill" && w.1 == Origin::Guess && w.2.contains("demo-own")), "{}", class.key);
+        }
+        // the Supermutant: its ground pound (17), the demo's cost 6 a second (#212), the campaign type's recovery, max-stamina and sounds kept
+        assert_eq!(SUPERMUTANT.skill, Some(GROUND_POUND_DEMO));
+        let t = SUPERMUTANT.apply(&campaign());
+        let skill = t.skill.as_ref().expect("a skill block");
+        assert_eq!((skill.skill_set, skill.cost, skill.recovery, skill.max_stamina, t.max_stamina), (17, 6.0, 1.5, 100.0, 100.0));
+        assert!(SUPERMUTANT.why.iter().any(|w| w.0 == "skill" && w.1 == Origin::Guess && w.2.contains("demo-own")));
+        // every other class keeps its base's block
+        for class in CLASSES.iter().filter(|c| !["mp_red_hand", "mp_subversive_marine", "mp_edward_kingman", "mp_terrorist", "mp_supermutant", "mp_mutant_filthy", "mp_mutant_ugly"].contains(&c.key)) {
+            assert_eq!(class.skill, None, "{}", class.key);
+        }
+        // only Kingman carries a second gun, a second Kman Auto, demo-own
+        for class in CLASSES.iter().filter(|c| c.key != "mp_edward_kingman") {
+            assert_eq!(class.extra_gun, None, "{}", class.key);
+        }
+        assert_eq!(KINGMAN.extra_gun.map(|g| g.weapon), Some(KMAN_AUTO));
+        assert!(KINGMAN.why.iter().any(|w| w.0 == "second gun" && w.1 == Origin::Guess && w.2.contains("demo-own")));
+        // (a class applied twice doesn't double it)
+        let twice = KINGMAN.apply(&KINGMAN.apply(&campaign()));
+        assert_eq!(twice.weapons, vec![KMAN_AUTO, KMAN_AUTO]);
     }
 
     #[test]
@@ -1507,7 +1731,7 @@ mod tests {
     fn the_report_says_where_each_value_came_from() {
         let t = KINGMAN.apply(&campaign());
         let lines = KINGMAN.report(&t, Some(&TERRORIST_CELL.members[0]));
-        assert!(lines[0].starts_with("hp 95, slot 1, face h_1cc0787c, skull h_fe6fa2af, skill-set 5 cost 3 recovery 1.5"), "{}", lines[0]);
+        assert!(lines[0].starts_with("hp 95, slot 1, face h_1cc0787c, skull h_fe6fa2af, skill-set 3 cost 6.5 recovery 1.2"), "{}", lines[0]);
         assert!(lines[0].contains("radar-range 60") && lines[0].contains("damage-multiplier 1") && lines[0].contains("kill reward 0"), "{}", lines[0]);
         assert!(lines.iter().any(|l| l.starts_with("    hitpoints: rule (")));
         assert!(lines.iter().any(|l| l.starts_with("    slot: rule (the boss at the top")));
@@ -1566,6 +1790,26 @@ mod tests {
         assert!(lines[0].starts_with("class h_1b39dea1 [demo/terrorist_cell] \"Edward Kingman\" (from edward kingman@m03_c): hp 95, slot 1"), "{}", lines[0]);
         assert!(lines[1].starts_with("class h_") && lines[1].contains("[demo/kingman_posse]"), "{}", lines[1]);
         assert!(lines.iter().all(|l| l.ends_with("rule gaps: none")), "{lines:?}");
+    }
+
+    #[test]
+    fn the_armed_classes_carry_their_gun_in_place_of_the_base_types() {
+        for (class, gun, ammo, count) in [
+            (&TERRORIST, ION_BEAMER, ENERGY_AMMO, 100),
+            (&RED_HAND, SARYL_45, PARTICLE_AMMO, 100),
+            (&SUBVERSIVE, BOWER_20, SHOTGUN_AMMO, 40),
+            (&UGLY, FOLEY_356, AMMO_11MM, 25),
+            (&FILTHY, JAX_IP, SONIC_AMMO, 100),
+        ] {
+            let base = campaign();
+            let t = class.apply(&base);
+            // the base's Kman Auto is gone, the class's gun in its place, with its ammo after the grenades
+            assert_eq!(t.weapons, vec![gun], "{}", class.key);
+            assert_eq!(t.items.last(), Some(&(ammo, count)), "{}", class.key);
+            assert_eq!(class.guns, Some(&[gun][..]));
+            // the base is untouched
+            assert_eq!(base.weapons, vec![KMAN_AUTO]);
+        }
     }
 
     #[test]

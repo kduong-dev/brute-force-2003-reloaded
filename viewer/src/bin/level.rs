@@ -88,6 +88,7 @@ fn script_check(dir: &std::path::Path) {
                         let k = match &e.kind {
                             EventKind::User(u) => u.code.to_string(),
                             EventKind::Path(_) => "path".to_string(),
+                            EventKind::Attach(_) => "attach".to_string(),
                             EventKind::Other(k, _) => format!("type {k}"),
                         };
                         *mine.entry(k.clone()).or_default() += 1;

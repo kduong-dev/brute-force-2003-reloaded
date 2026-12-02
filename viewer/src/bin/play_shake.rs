@@ -131,8 +131,10 @@ pub fn plugin(app: &mut App) {
             .run_if(in_state(AppState::Playing).and(not(in_state(super::editor::EditorMode::Edit)))));
 }
 
-/// The shake's turn on the view, its game frames run in SHAKE_TICK steps.
-fn apply_shake(time: Res<Time>, mut shake: ResMut<CameraShake>, mut cam: Query<&mut Transform, With<MainCamera>>) {
+/// The shake's turn on the view, its game frames run in SHAKE_TICK steps. (`pub(super)` for the
+/// depth of field, play_dof.rs, which reads the view after it: the game shakes the camera before
+/// its screen-effect block, #38.)
+pub(super) fn apply_shake(time: Res<Time>, mut shake: ResMut<CameraShake>, mut cam: Query<&mut Transform, With<MainCamera>>) {
     shake.clock += frame_dt(&time);
     while shake.clock >= SHAKE_TICK {
         shake.clock -= SHAKE_TICK;

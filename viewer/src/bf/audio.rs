@@ -5,12 +5,22 @@
 //! resource-type 0 lives in the .mem blob (one offset); type 1 are streamed from the level's
 //! language wave bank (ml-sounds/<lang>/<lvl>-<lang>.xwb, absolute offsets, one per language
 //! slot, all equal), see `SoundBank::add_stream`; type 2 are the tracks of the level's music bank
-//! (data/sounds/<lvl>.xwb: its music and ambience beds, whose entry names hash to the sound ids:
-//! "tutorial_01" is h_f5862d3f), kept apart (`SoundBank::is_music`). format = sample_rate * 32 +
-//! codec (5 = Xbox ADPCM mono, 9 stereo). A sound id is the hash of its wave's name in the wave
-//! banks (the tutorial's h_e759c574 is dxmi_bratton_m00049).
+//! (data/sounds/<lvl>.xwb: its music and ambience beds), kept apart (`SoundBank::is_music`,
+//! `MusicFile`). format = sample_rate * 32 + codec (5 = Xbox ADPCM mono, 9 stereo).
+//!
+//! **A sound reaches its wave through the file record, never through a name** (#398: the game's
+//! FUN_0017bf40 finds the record by the sound id, FUN_00183710 seeks the bank file to the record's
+//! `offset` and streams its `size` bytes; the bank's own entry table and names are never read).
+//! The sound id is the hash of the sound *entry's* name, which is the wave's name for most (the
+//! tutorial's h_f5862d3f is "tutorial_01", its h_e759c574 dxmi_bratton_m00049) and not
+//! for 24 of the 187 entries of the 38 level banks (sdm_e40's h_10fb2011 is
+//! creepy_estuary_mutant_01, sdm_m07's h_e70fb918 ambiencehellish-2ch): looking a wave up by the
+//! hash of its name loses those. The wave banks' names are for the logs and the test tools'
+//! lists (`xwb_directory`, `SoundBank::add_music_names`).
 //! Xbox ADPCM: 36-byte blocks per channel = 4-byte header (i16 sample, u8 step index, pad) plus
-//! 64 nibbles -> 65 samples (port of xwb_tool.adpcm_decode).
+//! 32 bytes of nibbles -> **64 samples** a block (`ADPCM_SAMPLES`, #399): the header's sample,
+//! then the first 63 nibbles; the 64th nibble is padding (see `adpcm_decode_mono`; port of
+//! xwb_tool.adpcm_decode).
 //!
 //! A speech sound (Type h_012ed199) also carries its lip-sync (#255, #325): a speech block of
 //! viseme tracks, one per mouth shape, each a curve of `<frame time weight>` keys (seconds into
@@ -41,55 +51,88 @@ const STEP: [i32; 89] = [
 ];
 const INDEX: [i32; 16] = [-1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 6, 8];
 
-/// Decode mono Xbox ADPCM to i16 samples.
+/// The samples an Xbox ADPCM block gives per channel: 64 (#399). The game's own format says so:
+/// FUN_00183c30 fills the Xbox ADPCM WAVEFORMATEX (tag 0x69, block align 36 x channels) with a
+/// `wSamplesPerBlock` of 0x40 (at +0x12) and an `nAvgBytesPerSec` of (rate >> 6) x 36 x channels,
+/// which counts 64 samples for each 36 bytes of a channel, and the banks' `time` attributes count
+/// them alike (`bytes_per_second`). The decoder used to give 65, the header's sample and all 64
+/// nibbles, so every sound played 1.6% long with one extra sample, the decode of padding, in every
+/// block.
+///
+/// **Which sample goes** is the block's last nibble, not the header's: the header's sample is the
+/// block's first and the 64th nibble is padding. Measured on the game's data (the tests
+/// `a_block_is_the_header_and_63_nibbles` and `the_real_blocks_keep_the_header_and_drop_the_padding`):
+/// * the 64th nibble is 0 in each of the 21,020,334 channel-blocks of the music banks (186 waves),
+///   the English voice banks (14,297 lines) and the in-memory sounds of three levels, where every
+///   other position of the block has the full spread of codes;
+/// * the next block's header step index is the decoder's index after 63 nibbles in each of the
+///   21,005,242 consecutive pairs (after the 64th it is a chance 2%): the encoder coded the header
+///   sample and 63 more;
+/// * a block's first sample follows the last of the block before it like any two neighbours:
+///   the mean step into it is 1.002 times the mean step inside a block (30 music waves and 400
+///   voice lines pooled), where without the header's sample it is 1.58 to 1.72 times, a sample
+///   missing at every seam (wave by wave, over the 186 music waves, 0.96 to 1.06 against 1.1 to
+///   2.0).
+pub const ADPCM_SAMPLES: usize = 64;
+
+/// One step of IMA ADPCM: the predictor and the step index after the 4-bit code `n` (bit 3 the
+/// sign, bits 0-2 the parts of the step added: its eighth always, then a quarter, a half and a
+/// whole by the bits), both clamped as the standard has them.
+fn ima_step(pred: i32, idx: i32, n: i32) -> (i32, i32) {
+    let step = STEP[idx as usize];
+    let mut diff = step >> 3;
+    if n & 4 != 0 { diff += step; }
+    if n & 2 != 0 { diff += step >> 1; }
+    if n & 1 != 0 { diff += step >> 2; }
+    let pred = if n & 8 != 0 { pred - diff } else { pred + diff }.clamp(-32768, 32767);
+    (pred, (idx + INDEX[n as usize]).clamp(0, 88))
+}
+
+/// Decode mono Xbox ADPCM to i16 samples, `ADPCM_SAMPLES` a 36-byte block: the header's sample,
+/// then the decode of the first 63 of the 32 data bytes' 64 nibbles (low nibble first); the last
+/// is padding and isn't decoded. A block is decoded from its own header, whatever came before.
 pub fn adpcm_decode_mono(data: &[u8]) -> Vec<i16> {
-    let mut out = Vec::with_capacity(data.len() / 36 * 65);
+    let mut out = Vec::with_capacity(data.len() / 36 * ADPCM_SAMPLES);
     for blk in data.chunks_exact(36) {
         let mut pred = i16::from_le_bytes([blk[0], blk[1]]) as i32;
         let mut idx = (blk[2] as i32).clamp(0, 88);
         out.push(pred as i16);
-        for &byte in &blk[4..] {
-            for n in [byte & 0x0F, byte >> 4] {
-                let n = n as i32;
-                let step = STEP[idx as usize];
-                let mut diff = step >> 3;
-                if n & 4 != 0 { diff += step; }
-                if n & 2 != 0 { diff += step >> 1; }
-                if n & 1 != 0 { diff += step >> 2; }
-                pred = if n & 8 != 0 { pred - diff } else { pred + diff }.clamp(-32768, 32767);
-                idx = (idx + INDEX[n as usize]).clamp(0, 88);
-                out.push(pred as i16);
-            }
+        let nibbles = blk[4..].iter().flat_map(|&byte| [byte & 0x0F, byte >> 4]);
+        for n in nibbles.take(ADPCM_SAMPLES - 1) {
+            (pred, idx) = ima_step(pred, idx, n as i32);
+            out.push(pred as i16);
         }
     }
     out
 }
 
-/// Decode Xbox ADPCM with any number of channels to interleaved i16 samples. A block is 36
-/// bytes per channel: every channel's 4-byte header, then 4-byte runs of 8 nibbles taking turns
-/// between the channels (port of xwb_tool.adpcm_decode).
+/// Decode Xbox ADPCM with any number of channels to interleaved i16 samples, `ADPCM_SAMPLES`
+/// frames a block. A block is 36 bytes per channel: every channel's 4-byte header, then 4-byte
+/// runs of 8 nibbles taking turns between the channels (port of xwb_tool.adpcm_decode).
 pub fn adpcm_decode(data: &[u8], channels: usize) -> Vec<i16> {
     let ch = channels.max(1);
     if ch == 1 {
         return adpcm_decode_mono(data);
     }
-    let mut out = Vec::with_capacity(data.len() / (36 * ch) * 65 * ch);
+    let mut out = Vec::with_capacity(data.len() / (36 * ch) * ADPCM_SAMPLES * ch);
     for blk in data.chunks_exact(36 * ch) {
-        let mut chans: Vec<Vec<i16>> = vec![];
-        for c in 0..ch {
-            // this channel's block as a mono one: header, then its 8 runs of 4 bytes
-            let mut mono = blk[c * 4..c * 4 + 4].to_vec();
-            for run in 0..8 {
-                let at = 4 * ch + (run * ch + c) * 4;
-                mono.extend_from_slice(&blk[at..at + 4]);
-            }
-            chans.push(adpcm_decode_mono(&mono));
-        }
-        for i in 0..65 {
+        let chans: Vec<Vec<i16>> = (0..ch).map(|c| adpcm_decode_mono(&channel_block(blk, ch, c))).collect();
+        for i in 0..ADPCM_SAMPLES {
             out.extend(chans.iter().map(|c| c[i]));
         }
     }
     out
+}
+
+/// Channel `c` of a block of `ch` channels (`blk`, 36 x `ch` bytes) as a mono block of 36 bytes:
+/// its 4-byte header, then its 8 runs of 4 bytes, one from each round of the interleave.
+fn channel_block(blk: &[u8], ch: usize, c: usize) -> Vec<u8> {
+    let mut mono = blk[c * 4..c * 4 + 4].to_vec();
+    for run in 0..8 {
+        let at = 4 * ch + (run * ch + c) * 4;
+        mono.extend_from_slice(&blk[at..at + 4]);
+    }
+    mono
 }
 
 /// 16-bit mono PCM WAV file bytes.
@@ -127,6 +170,64 @@ struct FileRec {
     blob: Arc<Vec<u8>>,
 }
 
+/// Where a track of a level's music bank is, as its sound library's file record has it (a
+/// resource-type 2 `<h_0f6056c9>`, FUN_0017adb0 copies it into the runtime record: +0x1c the
+/// `offset`, +0x30 the `size`, +0x58 the `format`, +0x6c the hash of the library's name): the
+/// bytes at `offset` for `size` of `data/sounds/<library>.xwb`, in `format`. FUN_00183710 seeks the
+/// bank file there and streams the sound; the bank's entry table is not consulted (#398).
+#[derive(Clone, Debug, PartialEq)]
+pub struct MusicFile {
+    /// the sound library the record belongs to (`sounds-<library>.xmb`, `library_of`), whose
+    /// bank file `data/sounds/<library>.xwb` the bytes are in (FUN_00183570's path slot 2,
+    /// `<data dir>\sounds\<library>.xwb`)
+    pub library: Arc<str>,
+    /// the absolute byte offset in that file (`offset`, the first of its five language slots)
+    pub offset: usize,
+    /// the length in bytes (`size`)
+    pub size: usize,
+    /// the packed format (`format`): codec in bits 0-1 (1 Xbox ADPCM), channels in bits 2-4, sample
+    /// rate from bit 5; 705609 is 22050 Hz stereo ADPCM, every track's
+    pub format: u32,
+}
+
+impl MusicFile {
+    /// The bytes' place in the bank file.
+    pub fn range(&self) -> std::ops::Range<usize> {
+        self.offset..self.offset + self.size
+    }
+
+    /// How long the track plays as the game reckons it (`bytes_per_second`; the record's own
+    /// `time` is the same figure).
+    pub fn secs(&self) -> f32 {
+        self.size as f32 / bytes_per_second(self.format)
+    }
+
+    /// The track's bytes, read from its bank file in `data_dir` (`<data_dir>/sounds/<library>.xwb`):
+    /// a seek to the offset and a read of the size, as the stream does, not the whole bank.
+    pub fn read(&self, data_dir: &std::path::Path) -> Result<Vec<u8>, String> {
+        use std::io::{Read, Seek, SeekFrom};
+        let path = data_dir.join("sounds").join(format!("{}.xwb", self.library));
+        let mut f = std::fs::File::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        f.seek(SeekFrom::Start(self.offset as u64)).map_err(|e| format!("{}: {e}", path.display()))?;
+        let mut bytes = vec![0u8; self.size];
+        f.read_exact(&mut bytes).map_err(|e| format!("{}: {} bytes at {} aren't all there: {e}", path.display(), self.size, self.offset))?;
+        Ok(bytes)
+    }
+
+    /// The track as a WAV file, from the bytes `read` gave (`xwb_wav`: Xbox ADPCM of any channel
+    /// count, or PCM); None for a format the decoder doesn't read.
+    pub fn wav(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+        xwb_wav(bytes, self.format, 0..bytes.len())
+    }
+}
+
+/// The library a sound bank's archive member holds: `e05/sounds-e05.xmb` is "e05" (the folder
+/// and the `sounds-` and `.xmb` taken off), the name of its wave bank `data/sounds/e05.xwb`
+/// (FUN_0017adb0 builds the path from the library's name).
+pub fn library_of(member: &str) -> &str {
+    member.rsplit('/').next().unwrap_or(member).trim_start_matches("sounds-").trim_end_matches(".xmb")
+}
+
 /// Sound ids -> decodable in-memory sample data, merged over several banks.
 #[derive(Default)]
 pub struct SoundBank {
@@ -138,9 +239,10 @@ pub struct SoundBank {
     voices: HashMap<u32, (u32, Arc<Vec<u8>>, std::ops::Range<usize>)>,
     /// streamed files (resource-type 1) not yet attached to their wave bank: (offset, size, format)
     streamed: HashMap<u32, (usize, usize, u32)>,
-    /// the music bank's files (resource-type 2, data/sounds/<lvl>.xwb): file name -> (size,
-    /// format), for their length; their data is the music bank's (play_sound_triggers.rs)
-    music: HashMap<u32, (usize, u32)>,
+    /// the music banks' files (resource-type 2, data/sounds/<library>.xwb): file name -> where
+    /// their bytes are (`MusicFile`); the data is read from the bank file when a track plays
+    /// (play_sound_triggers.rs `MusicBank`), the first record of a file name kept
+    music: HashMap<u32, MusicFile>,
     /// sound id -> its Type (MUSIC_TYPE, h("ambient"), ...)
     types: HashMap<u32, u32>,
     /// sound id -> its library entry's distances and volume (`SoundParams`)
@@ -298,8 +400,10 @@ const H_VOLUME: u32 = 0xEFF0_DEAB;
 /// A format's bytes a second, FUN_00183c30's nAvgBytesPerSec: `format` packs the codec (bits 0-1:
 /// 1 Xbox ADPCM, else PCM), the channels (bits 2-4), the sample rate (bits 5-30) and, for PCM,
 /// 16-bit samples (bit 31; else 8). Xbox ADPCM counts 36 bytes a channel for each whole 64 of the
-/// rate ((rate >> 6) x 36 x channels: 12384 at 22050 Hz mono, 24768 stereo); PCM rate x channels x
-/// bytes a sample.
+/// rate ((rate >> 6) x 36 x channels: 12384 at 22050 Hz mono, 24768 stereo; a block is
+/// `ADPCM_SAMPLES` = 64 samples, so it counts 344 blocks a second where 22050 Hz really plays
+/// 344.5, and a sound's audio is 0.99846 of its length by this rate); PCM rate x channels x bytes
+/// a sample.
 pub fn bytes_per_second(format: u32) -> f32 {
     let (tag, channels, rate) = (format & 3, (format >> 2) & 7, (format >> 5) & 0x3ff_ffff);
     let n = if tag == 1 { (rate >> 6) * 36 * channels } else { rate * channels * if format & 0x8000_0000 != 0 { 2 } else { 1 } };
@@ -309,6 +413,31 @@ pub fn bytes_per_second(format: u32) -> f32 {
 /// A sound's Type for a music track (a level's sound-triggers play them); ambience beds are
 /// Type "ambient".
 pub const MUSIC_TYPE: u32 = 0xF92F_B2B9;
+
+/// One wave of a level's music bank as the test tools list it (`SoundBank::bank_tracks`, #398).
+#[derive(Clone, Debug, PartialEq)]
+pub struct BankTrack {
+    /// the wave's name in the bank's entry table (the game never reads it; the wave is found by
+    /// the file record's place)
+    pub name: String,
+    /// where its bytes are: the file record of the entry that plays it, else the bank entry's own
+    /// place (every wave of the game's banks has a record)
+    pub file: MusicFile,
+    /// the Type of the sound entry that plays it (`MUSIC_TYPE`, or "ambient" for a bed); None when
+    /// no entry does
+    pub kind: Option<u32>,
+    /// the sound ids whose entries play it
+    pub sounds: Vec<u32>,
+}
+
+/// A wave of a music bank decoded for a mix (play.rs `music_mix`): its name, its WAV and the Type
+/// of the sound entry that plays it (`BankTrack::kind`), which says whether it's the level's music
+/// or a bed; None when no entry does, and the mix falls back to the name (`amb...` is a bed).
+pub struct MixTrack {
+    pub name: String,
+    pub wav: Vec<u8>,
+    pub kind: Option<u32>,
+}
 
 /// The entry names of an XACT wave bank from its start alone (`head`: as much of the file as
 /// holds its header, metadata and names; see `xwb_entries`), without its wave data. Empty for
@@ -331,10 +460,18 @@ pub fn xwb_names(head: &[u8]) -> Vec<String> {
     }).collect()
 }
 
-/// Entries of an XACT wave bank (WBND v2/v3, port of xwb_tool.WaveBank.parse): name, packed
-/// MINIWAVEFORMAT (tag = fmt & 3: 0 PCM, 1 Xbox ADPCM; channels = fmt >> 2 & 7; rate = fmt >> 5
-/// & 0x3ffffff) and the data's byte range.
-pub fn xwb_entries(d: &[u8]) -> Vec<(String, u32, std::ops::Range<usize>)> {
+/// How much of a wave bank file holds its header, entry table and names, for `xwb_directory`: in
+/// data/sounds the names end by byte 868 at most (m09_b.xwb's, 9 entries), so 16 KB is more than
+/// enough, and none of the wave data is read.
+pub const XWB_HEAD: u64 = 16 * 1024;
+
+/// The entries of an XACT wave bank (WBND v2/v3, port of xwb_tool.WaveBank.parse) from its start
+/// alone (`head`: `XWB_HEAD` bytes of the file will do): name, packed MINIWAVEFORMAT (tag = fmt &
+/// 3: 0 PCM, 1 Xbox ADPCM; channels = fmt >> 2 & 7; rate = fmt >> 5 & 0x3ffffff) and the data's
+/// byte range **in the file**, which may reach past `head` (`xwb_entries` drops what reaches past
+/// the bytes it is given). Empty names for a bank without any.
+pub fn xwb_directory(head: &[u8]) -> Vec<(String, u32, std::ops::Range<usize>)> {
+    let d = head;
     let u32_at = |o: usize| d.get(o..o + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize);
     if d.get(..4) != Some(b"WBND".as_slice()) {
         return vec![];
@@ -352,9 +489,21 @@ pub fn xwb_entries(d: &[u8]) -> Vec<(String, u32, std::ops::Range<usize>)> {
         } else {
             String::new()
         };
-        let range = wave + off..wave + off + len;
-        (range.end <= d.len()).then_some((name, fmt, range))
+        Some((name, fmt, wave + off..wave + off + len))
     }).collect()
+}
+
+/// The entries of a whole XACT wave bank file `d` (`xwb_directory`), those whose data lie in it.
+pub fn xwb_entries(d: &[u8]) -> Vec<(String, u32, std::ops::Range<usize>)> {
+    xwb_directory(d).into_iter().filter(|e| e.2.end <= d.len()).collect()
+}
+
+/// How long a WAV made by `wav_bytes_channels` plays (s): its data over its byte rate (the
+/// header's bytes 28-31 and 40-43); 0 for a stub or no header.
+pub fn wav_secs(wav: &[u8]) -> f32 {
+    let u32_at = |o: usize| wav.get(o..o + 4).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()));
+    let rate = u32_at(28);
+    if rate == 0 { 0.0 } else { u32_at(40) as f32 / rate as f32 }
 }
 
 /// One entry of a wave bank (`d` the .xwb's bytes; its MINIWAVEFORMAT `fmt` and data `range` from
@@ -372,8 +521,8 @@ pub fn xwb_wav(d: &[u8], fmt: u32, range: std::ops::Range<usize>) -> Option<Vec<
 }
 
 impl SoundBank {
-    /// Add a bank: decoded sounds-<lvl>.xmb and its .mem blob.
-    pub fn add(&mut self, index: &Element, mem: Arc<Vec<u8>>) {
+    /// Add a bank: decoded sounds-<library>.xmb (`library`, see `library_of`) and its .mem blob.
+    pub fn add(&mut self, library: &str, index: &Element, mem: Arc<Vec<u8>>) {
         let first = |v: &super::bxml::Value| v.ints().first().copied().unwrap_or(0);
         // streamed offsets are into this bank's own wave bank (`add_stream` after it)
         self.streamed.clear();
@@ -409,10 +558,16 @@ impl SoundBank {
                 let format = get("format") as u32;
                 match e.attr(h("resource-type")).map(first) {
                     Some(0) => {}
-                    // a track of the level's music bank (its offsets are into that file, not the
-                    // language wave bank's)
+                    // a track of the level's music bank (its offset is into that library's own
+                    // bank file, not the language wave bank's): where its bytes are, whatever the
+                    // wave in the bank is called (#398)
                     Some(2) => {
-                        self.music.entry(name).or_insert((get("size") as usize, format));
+                        self.music.entry(name).or_insert_with(|| MusicFile {
+                            library: library.into(),
+                            offset: get("offset") as usize,
+                            size: get("size") as usize,
+                            format,
+                        });
                         continue;
                     }
                     // streamed from the language wave bank
@@ -454,18 +609,80 @@ impl SoundBank {
         self.sounds.get(&id).is_some_and(|f| self.music.contains_key(f))
     }
 
+    /// Where a music-bank sound's bytes are: sound id -> its file name -> that file's record
+    /// (offset, size, format) and the library whose bank file holds it (FUN_0017bf40's lookup, then
+    /// FUN_00183710's seek; #398). None for a sound that isn't a music-bank track.
+    pub fn music_file(&self, id: u32) -> Option<&MusicFile> {
+        self.sounds.get(&id).and_then(|f| self.music.get(f))
+    }
+
+    /// The file name of the record that has `library`'s bank bytes at `offset`, if one does.
+    fn music_file_at(&self, library: &str, offset: usize) -> Option<u32> {
+        self.music.iter().filter(|(_, m)| &*m.library == library && m.offset == offset).map(|(f, _)| *f).min()
+    }
+
+    /// The sounds (ids, in order) whose entries play the wave at `offset` of `library`'s music bank:
+    /// the entries that name the file record with that place. Empty for a wave no entry plays (none
+    /// in the game's 38 banks: every wave of every bank is some entry's).
+    pub fn track_sounds(&self, library: &str, offset: usize) -> Vec<u32> {
+        let Some(file) = self.music_file_at(library, offset) else { return vec![] };
+        let mut ids: Vec<u32> = self.sounds.iter().filter(|(_, f)| **f == file).map(|(id, _)| *id).collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    /// The Type of the sound entry that plays the wave at `offset` of `library`'s music bank
+    /// (`MUSIC_TYPE`, or "ambient" for a bed; the lowest sound id's when several entries share the
+    /// wave, which in the data have one Type between them), if an entry does: how a track is told
+    /// to be the level's music or its bed without going by the wave's name (#398).
+    pub fn track_kind(&self, library: &str, offset: usize) -> Option<u32> {
+        self.track_sounds(library, offset).into_iter().find_map(|id| self.types.get(&id).copied())
+    }
+
+    /// Name the sounds that play the waves of `library`'s music bank, for the logs: `head` is the
+    /// first `XWB_HEAD` bytes of `data/sounds/<library>.xwb`, whose entry at a file record's offset
+    /// gives its name to the sounds that name that record (the game itself never reads the names).
+    /// A name already known stays. Returns how many sounds got one.
+    pub fn add_music_names(&mut self, library: &str, head: &[u8]) -> usize {
+        let mut named = vec![];
+        for (name, _, range) in xwb_directory(head) {
+            named.extend(self.track_sounds(library, range.start).into_iter().map(|id| (id, name.clone())));
+        }
+        let before = self.names.len();
+        for (id, name) in named {
+            self.names.entry(id).or_insert(name);
+        }
+        self.names.len() - before
+    }
+
+    /// The waves of `library`'s music bank (`head`: the first `XWB_HEAD` bytes of its file) in the
+    /// bank's order, each with where its bytes are, the sounds that play it and their Type: the
+    /// list the test tools' track menu shows (#398).
+    pub fn bank_tracks(&self, library: &str, head: &[u8]) -> Vec<BankTrack> {
+        xwb_directory(head).into_iter().map(|(name, fmt, range)| {
+            let file = self.music_file_at(library, range.start).and_then(|f| self.music.get(&f)).cloned()
+                .unwrap_or(MusicFile { library: library.into(), offset: range.start, size: range.len(), format: fmt });
+            BankTrack { name, kind: self.track_kind(library, range.start), sounds: self.track_sounds(library, range.start), file }
+        }).collect()
+    }
+
     /// How long a sound plays as the game reckons it, the sound system's vtable +0x64
     /// (0x17f620): its file's size over its format's bytes a second (`bytes_per_second`), for the
-    /// slot the banks keep (the first: English). The file records' own `time` agrees (the
-    /// tutorial's terminal_03: 12852 / 12384 = 1.0378 s, time="1.037791"). A sound-trigger's
-    /// FINISHED comes that long after it starts (FUN_002062a0). None for a sound the loaded banks
-    /// don't have.
+    /// slot the banks keep (the first: English). The streamed and music files' own `time` is that
+    /// number (the tutorial's terminal_03: 12852 / 12384 = 1.0378 s, time="1.037791"); the
+    /// in-memory files' is the size over 12403, the 22050 x 36 / 64 of the format with the rate
+    /// kept whole, which is the audio's own length to a part in 10^5 (the game doesn't read the
+    /// attribute here: 0x17f620 works from the size and the format). A sound-trigger's FINISHED
+    /// comes that long after it starts (FUN_002062a0). The audio itself, 64 samples a block
+    /// (`ADPCM_SAMPLES`, #399), is 344 x 64 / 22050 = 0.99846 of it: the byte rate takes the
+    /// rate's whole 64s, so FINISHED comes up to 0.15% (10 ms in 6.7 s) after the sound has
+    /// played out, as in the game. None for a sound the loaded banks don't have.
     pub fn length(&self, id: u32) -> Option<f32> {
         if let Some(f) = self.sounds.get(&id).and_then(|f| self.files.get(f)) {
             return Some(f.size as f32 / bytes_per_second((f.rate << 5) | f.codec));
         }
-        if let Some(&(size, format)) = self.sounds.get(&id).and_then(|f| self.music.get(f)) {
-            return Some(size as f32 / bytes_per_second(format));
+        if let Some(m) = self.music_file(id) {
+            return Some(m.secs());
         }
         let (fmt, _, range) = self.voices.get(&id)?;
         Some(range.len() as f32 / bytes_per_second(*fmt))
@@ -729,5 +946,365 @@ mod tests {
         assert!(Visemes::read(&el(h("Sound"), vec![], vec![])).is_none());
         let empty = el(h("Sound"), vec![], vec![el(H_SPEECH, vec![], vec![])]);
         assert_eq!(Visemes::read(&empty), Some(Visemes::default()));
+    }
+
+    /// 22050 Hz stereo Xbox ADPCM, the format of every track of the music banks (`format` 705609).
+    const STEREO_22050: u32 = 22050 * 32 + 9;
+
+    /// A wave bank file as `xwb_directory` reads one (WBND: the segment table at 8, the bank's
+    /// count, entry size and name size, the entries' format / offset / length, their names, then the
+    /// wave data from 0x800, each wave on a 0x800 boundary as the game's banks have them): `waves` are
+    /// (name, data).
+    fn wave_bank(waves: &[(&str, Vec<u8>)]) -> Vec<u8> {
+        let (bank, meta, names, wave) = (0x40usize, 0x80usize, 0x400usize, 0x800usize);
+        let (meta_size, name_size) = (24usize, 64usize);
+        let mut d = vec![0u8; wave];
+        d[..4].copy_from_slice(b"WBND");
+        let put = |d: &mut Vec<u8>, at: usize, v: usize| d[at..at + 4].copy_from_slice(&(v as u32).to_le_bytes());
+        for (i, v) in [(0, bank), (2, meta), (4, names), (5, waves.len() * name_size), (6, wave)] {
+            put(&mut d, 8 + i * 4, v);
+        }
+        put(&mut d, bank + 4, waves.len());
+        put(&mut d, bank + 24, meta_size);
+        put(&mut d, bank + 28, name_size);
+        let mut at = 0;
+        for (i, (name, data)) in waves.iter().enumerate() {
+            put(&mut d, meta + i * meta_size + 4, STEREO_22050 as usize);
+            put(&mut d, meta + i * meta_size + 8, at);
+            put(&mut d, meta + i * meta_size + 12, data.len());
+            d[names + i * name_size..names + i * name_size + name.len()].copy_from_slice(name.as_bytes());
+            d.resize(wave + at, 0);
+            d.extend_from_slice(data);
+            at = (at + data.len()).div_ceil(0x800) * 0x800;
+        }
+        d
+    }
+
+    /// A sound library holding sounds (wave-file, id, Type) and music file records (file, offset,
+    /// size, format) as the decoded `sounds-<level>.xml` has them.
+    fn sound_library(sounds: &[(u32, u32, u32)], files: &[(u32, usize, usize, u32)]) -> Element {
+        let el = |name: u32, attrs: Vec<(u32, Value)>, children: Vec<Element>| Element { name, attrs, children, text: None };
+        let mut kids: Vec<Element> = sounds.iter().map(|&(file, id, kind)| {
+            el(h("Sound"), vec![(0x1D70_DB35, Value::Hash(file))], vec![
+                el(H_FIELDS, vec![(h("iD"), Value::Hash(id)), (h("Type"), Value::Hash(kind))], vec![])])
+        }).collect();
+        kids.extend(files.iter().map(|&(file, offset, size, format)| {
+            // (a value per language slot, five of them, as the data has them)
+            let slots = |v: usize| Value::List(vec![Value::Int(v as i64), Value::Int(0), Value::Int(0), Value::Int(0), Value::Int(0)]);
+            el(0x0F60_56C9, vec![(h("file-name"), Value::Hash(file)), (h("resource-type"), Value::Int(2)), (h("offset"), slots(offset)),
+                                 (h("size"), slots(size)), (h("format"), slots(format as usize))], vec![])
+        }));
+        el(h("sound-library"), vec![], kids)
+    }
+
+    /// The lookup the game does (#398): a music sound's id leads to its file, the file's record gives
+    /// the offset, size and format of its bytes in its library's bank file, and the wave's name
+    /// plays no part. Here the entry for the second wave is named otherwise ("renamed_entry", as
+    /// sdm_m07's `ambiencehellish_2` is for the wave `ambiencehellish-2ch`): the id is the hash
+    /// of the entry's name, not the wave's, and a lookup by the wave's name finds nothing.
+    #[test]
+    fn a_music_sound_finds_its_bytes_by_its_file_record() {
+        let waves = [("first_wave", vec![1u8; 144]), ("second_wave", vec![2u8; 216])];
+        let bank = wave_bank(&waves);
+        let entries = xwb_entries(&bank);
+        assert_eq!(entries.iter().map(|e| (e.0.as_str(), e.1, e.2.start, e.2.len())).collect::<Vec<_>>(),
+                   vec![("first_wave", STEREO_22050, 0x800, 144), ("second_wave", STEREO_22050, 0x1000, 216)]);
+        let (first_id, second_id) = (h("first_wave"), h("renamed_entry"));
+        assert_ne!(second_id, h("second_wave"));
+        let library = sound_library(&[(h("music\\first_wave.wav"), first_id, MUSIC_TYPE), (h("music\\second_wave.wav"), second_id, h("ambient"))],
+                                    &[(h("music\\first_wave.wav"), 0x800, 144, STEREO_22050), (h("music\\second_wave.wav"), 0x1000, 216, STEREO_22050)]);
+        let mut sounds = SoundBank::default();
+        sounds.add("lvl", &library, Arc::new(vec![]));
+        // the record of the renamed entry: its bytes' place, though the wave's name hashes to no sound
+        let file = sounds.music_file(second_id).expect("a file record");
+        assert_eq!((&*file.library, file.offset, file.size, file.format), ("lvl", 0x1000, 216, STEREO_22050));
+        assert!(sounds.music_file(h("second_wave")).is_none(), "the wave's own name is no sound's id");
+        assert!(sounds.is_music(second_id) && !sounds.has(second_id));
+        assert_eq!(sounds.length(second_id), Some(216.0 / bytes_per_second(STEREO_22050)));
+        // the wave at a place: the sounds that play it and their Type, in that library only
+        assert_eq!(sounds.track_sounds("lvl", 0x1000), vec![second_id]);
+        assert_eq!(sounds.track_kind("lvl", 0x1000), Some(h("ambient")));
+        assert_eq!(sounds.track_kind("lvl", 0x800), Some(MUSIC_TYPE));
+        assert_eq!(sounds.track_kind("other", 0x1000), None);
+        assert_eq!(sounds.track_kind("lvl", 0x1800), None);
+        // the bank's list: each wave by its place, a wave no entry plays with its own entry's place
+        let listed = sounds.bank_tracks("lvl", &bank);
+        assert_eq!(listed.iter().map(|t| (t.name.as_str(), t.file.offset, t.kind, t.sounds.clone())).collect::<Vec<_>>(),
+                   vec![("first_wave", 0x800, Some(MUSIC_TYPE), vec![first_id]), ("second_wave", 0x1000, Some(h("ambient")), vec![second_id])]);
+        let unplayed = SoundBank::default().bank_tracks("lvl", &bank);
+        assert_eq!(unplayed[1].file, MusicFile { library: "lvl".into(), offset: 0x1000, size: 216, format: STEREO_22050 });
+        assert_eq!((unplayed[1].kind, unplayed[1].sounds.is_empty()), (None, true));
+        // the names, for the logs: the wave at the record's place names the sound
+        assert_eq!(sounds.add_music_names("lvl", &bank), 2);
+        assert_eq!((sounds.name(first_id), sounds.name(second_id)), (Some("first_wave"), Some("second_wave")));
+        assert_eq!(sounds.add_music_names("lvl", &bank), 0);
+    }
+
+    /// The bytes come from the bank file by the record's offset and size alone (`MusicFile::read`: a
+    /// seek and a read, not the whole bank), whatever the entry table says; a file too short for the
+    /// record is an error. They decode by the record's format: three blocks of stereo ADPCM make 3 x
+    /// 64 frames of 22050 Hz (#399).
+    #[test]
+    fn the_bytes_are_read_at_the_records_offset_and_decoded_by_its_format() {
+        let bank = wave_bank(&[("first_wave", vec![1u8; 144]), ("second_wave", vec![2u8; 216])]);
+        let dir = std::env::temp_dir().join(format!("bf_music_bank_{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sounds")).unwrap();
+        std::fs::write(dir.join("sounds").join("lvl.xwb"), &bank).unwrap();
+        let file = MusicFile { library: "lvl".into(), offset: 0x1000, size: 216, format: STEREO_22050 };
+        let bytes = file.read(&dir);
+        let short = MusicFile { size: 217 + 0x10000, ..file.clone() }.read(&dir);
+        let missing = MusicFile { library: "nowhere".into(), ..file.clone() }.read(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(bytes.as_deref(), Ok(&[2u8; 216][..]));
+        assert!(short.is_err() && missing.is_err());
+        let wav = file.wav(&bytes.unwrap()).expect("decodes");
+        assert!((wav_secs(&wav) - 3.0 * 64.0 / 22050.0).abs() < 1e-5, "{}", wav_secs(&wav));
+        assert_eq!(file.range(), 0x1000..0x1000 + 216);
+        // (a format the decoder doesn't read: none)
+        assert!(MusicFile { format: 22050 * 32 + 2, ..file }.wav(&[0u8; 16]).is_none());
+    }
+
+    /// A library's bank is named by its archive member: `e05/sounds-e05.xmb` is "e05",
+    /// `mp_common/sounds-sdm_bf.xmb` "sdm_bf", a bare name stays; and a WAV's length is its data over
+    /// its byte rate (three seconds of 22050 Hz stereo; none for a stub).
+    #[test]
+    fn a_library_is_named_by_its_member_and_a_wav_knows_its_length() {
+        assert_eq!(library_of("e05/sounds-e05.xmb"), "e05");
+        assert_eq!(library_of("mp_common/sounds-sdm_bf.xmb"), "sdm_bf");
+        assert_eq!(library_of("sounds-common.xmb"), "common");
+        assert_eq!(library_of("tutorial"), "tutorial");
+        let wav = wav_bytes_channels(22050, 2, &vec![0i16; 22050 * 2 * 3]);
+        assert!((wav_secs(&wav) - 3.0).abs() < 1e-4);
+        assert_eq!(wav_secs(&[]), 0.0);
+        assert_eq!(wav_secs(&[0u8; 44]), 0.0);
+    }
+
+    /// The game's data directory, if it's there: $BF_DATA_DIR, else the one beside this crate. The
+    /// tests that read the real banks skip without it (the data isn't in the repository).
+    fn game_data() -> Option<std::path::PathBuf> {
+        let dir = std::env::var("BF_DATA_DIR").map(std::path::PathBuf::from).ok()
+            .or_else(|| std::env::var("CARGO_MANIFEST_DIR").ok().map(|m| std::path::PathBuf::from(m).join("../Brute Force/data")))?;
+        dir.join("common.tgz").exists().then_some(dir)
+    }
+
+    /// The real records (#398, todo/398-level-music/answers.md section 1): in five of the game's
+    /// banks every wave of the bank file has exactly one file record at its place, with its size and
+    /// format, and a sound entry that plays it with a Type; the five tracks the demo lost by the name
+    /// lookup are found at the offsets the record gives (sdm_e40's music h_10fb2011 at 2048, e05's
+    /// at 2072576, sdm_m07's h_e70fb918 at 2195456, whose entry is `ambiencehellish_2`), and the
+    /// bytes at them decode to the waves' lengths. Skipped without the game's data.
+    #[test]
+    fn the_real_records_land_on_the_waves_of_their_banks() {
+        let Some(dir) = game_data() else { return };
+        let mut schemas = super::super::bxml::SchemaSet::default();
+        let common = super::super::archive::Archive::open(&dir.join("common.tgz"), |n| n.ends_with(".xsb")).unwrap();
+        for n in common.find("", ".xsb") {
+            schemas.add(common.get(&n).unwrap()).unwrap();
+        }
+        let sounds_of = |level: &str| super::super::character::Game::sound_bank_of(&schemas, &dir, level).unwrap();
+        for level in ["sdm_e40", "e05", "sdm_m07", "m04_a", "tutorial"] {
+            let bank = std::fs::read(dir.join("sounds").join(format!("{level}.xwb"))).unwrap();
+            let sounds = sounds_of(level);
+            let listed = sounds.bank_tracks(level, &bank[..XWB_HEAD as usize]);
+            assert_eq!(listed.len(), xwb_entries(&bank).len(), "{level}");
+            for (t, (name, fmt, range)) in listed.iter().zip(xwb_entries(&bank)) {
+                assert_eq!(t.name, name);
+                assert_eq!((t.file.offset, t.file.size, t.file.format), (range.start, range.len(), fmt), "{level}: {name}'s record");
+                assert!(!t.sounds.is_empty() && t.kind.is_some(), "{level}: no sound entry plays {name}");
+            }
+        }
+        let e40 = sounds_of("sdm_e40");
+        let creepy = e40.music_file(0x10FB_2011).expect("sdm_e40's music");
+        assert_eq!((&*creepy.library, creepy.offset, creepy.size), ("sdm_e40", 2048, 2541744));
+        assert!(e40.music_file(h("creepy_estuary_mutant_01")).is_none(), "no sound is named as the wave");
+        assert_eq!(e40.sound_type(0x10FB_2011), Some(MUSIC_TYPE));
+        // (35302 blocks of 64 samples at 22050 Hz: 102.46 s; the game's byte rate, which takes the
+        // rate's whole 64s, counts the 35302 blocks as 102.62, `MusicFile::secs`)
+        let wav = creepy.wav(&creepy.read(&dir).unwrap()).unwrap();
+        assert!((wav_secs(&wav) - 35302.0 * 64.0 / 22050.0).abs() < 1e-3, "{}", wav_secs(&wav));
+        assert!((creepy.secs() - 35302.0 / 344.0).abs() < 1e-3, "{}", creepy.secs());
+        let e05 = sounds_of("e05");
+        assert_eq!(e05.music_file(0x10FB_2011).map(|f| (f.offset, f.size)), Some((2072576, 2541744)));
+        // (and its stings: the victory and defeat cues the name lookup missed)
+        assert_eq!(e05.music_file(0xF934_A4BE).map(|f| (f.offset, f.size)), Some((8833024, 538560)));
+        assert_eq!(e05.music_file(0xEA61_DFAE).map(|f| (f.offset, f.size)), Some((8187904, 644616)));
+        let m07 = sounds_of("sdm_m07");
+        assert_eq!(h("ambiencehellish_2"), 0xE70F_B918);
+        assert_eq!(m07.music_file(0xE70F_B918).map(|f| (f.offset, f.size)), Some((2195456, 3839328)));
+        assert_eq!(m07.sound_type(0xE70F_B918), Some(MUSIC_TYPE));
+    }
+
+    /// A mono Xbox ADPCM block of 36 bytes: the header (the sample, the step index, the pad byte)
+    /// and the 64 nibbles in order, the low nibble of each byte first.
+    fn block(sample: i16, index: u8, nibbles: &[u8; 64]) -> Vec<u8> {
+        let mut b = sample.to_le_bytes().to_vec();
+        b.extend_from_slice(&[index, 0]);
+        b.extend(nibbles.chunks(2).map(|p| p[0] | p[1] << 4));
+        b
+    }
+
+    /// Two mono blocks as one stereo block of 72 bytes: both headers, then the 4-byte runs of nibbles
+    /// taking turns (left's first).
+    fn stereo_block(left: &[u8], right: &[u8]) -> Vec<u8> {
+        let mut b = left[..4].to_vec();
+        b.extend_from_slice(&right[..4]);
+        for run in 0..8 {
+            b.extend_from_slice(&left[4 + run * 4..8 + run * 4]);
+            b.extend_from_slice(&right[4 + run * 4..8 + run * 4]);
+        }
+        b
+    }
+
+    /// #399: a block gives 64 samples, the header's and the decode of nibbles 0 to 62; the 64th
+    /// nibble is padding and changes nothing, and the next block starts from its own header. The
+    /// steps are worked by hand from the standard IMA tables: from 1000 at step index 0 (step 7), the
+    /// code 4 adds 7 (index to 2, step 9), 4 adds 1 + 9, 0xC takes 1 + 11 (index 4 to 6), 9 takes
+    /// 1 + 3 (to 5), and the zeros after it add a step's eighth (1 while the step is 8 or more, then
+    /// 0 at 7).
+    #[test]
+    fn a_block_is_the_header_and_63_nibbles() {
+        let mut nibbles = [0u8; 64];
+        nibbles[..4].copy_from_slice(&[0x4, 0x4, 0xC, 0x9]);
+        nibbles[62] = 0x7;
+        nibbles[63] = 0x0;
+        let first = block(1000, 0, &nibbles);
+        let out = adpcm_decode_mono(&first);
+        assert_eq!(out.len(), ADPCM_SAMPLES);
+        assert_eq!(&out[..11], &[1000, 1007, 1017, 1005, 1001, 1002, 1003, 1004, 1005, 1006, 1006]);
+        assert!(out[10..63].iter().all(|&s| s == 1006), "{:?}", &out[10..63]);
+        // nibble 62 is the last decoded: code 7 at step 7 adds 0 + 7 + 3 + 1
+        assert_eq!(out[63], 1017);
+        // whatever the 64th nibble holds, the block gives the same 64 samples
+        for pad in 1..16u8 {
+            nibbles[63] = pad;
+            assert_eq!(adpcm_decode_mono(&block(1000, 0, &nibbles)), out, "padding nibble {pad:#x}");
+        }
+        // blocks are whole: the second starts at its own header, not where the first left off
+        let second = block(-500, 40, &[0u8; 64]);
+        let both = adpcm_decode_mono(&[first.clone(), second.clone()].concat());
+        assert_eq!(both.len(), 2 * ADPCM_SAMPLES);
+        assert_eq!(&both[..ADPCM_SAMPLES], &out[..]);
+        assert_eq!(both[ADPCM_SAMPLES], -500);
+        assert_eq!(&both[ADPCM_SAMPLES..], &adpcm_decode_mono(&second)[..]);
+        // a partial block is not decoded
+        assert_eq!(adpcm_decode_mono(&first[..35]).len(), 0);
+    }
+
+    /// Stereo takes turns by 4-byte runs and gives the two mono decodes' samples frame by frame, 64
+    /// frames a block (#399).
+    #[test]
+    fn a_stereo_block_is_two_channels_of_64_samples() {
+        let (mut l, mut r) = ([0u8; 64], [0u8; 64]);
+        for i in 0..64 {
+            l[i] = (i * 7 % 16) as u8;
+            r[i] = (i * 5 % 16) as u8;
+        }
+        let (left, right) = (block(300, 12, &l), block(-2000, 30, &r));
+        let stereo = stereo_block(&left, &right);
+        assert_eq!(stereo.len(), 72);
+        assert_eq!(channel_block(&stereo, 2, 0), left);
+        assert_eq!(channel_block(&stereo, 2, 1), right);
+        let out = adpcm_decode(&stereo, 2);
+        assert_eq!(out.len(), 2 * ADPCM_SAMPLES);
+        let (ml, mr) = (adpcm_decode_mono(&left), adpcm_decode_mono(&right));
+        for i in 0..ADPCM_SAMPLES {
+            assert_eq!((out[2 * i], out[2 * i + 1]), (ml[i], mr[i]), "frame {i}");
+        }
+        assert_eq!((out[0], out[1]), (300, -2000));
+        // two blocks make 128 frames; one channel through the stereo path alone is the mono one
+        assert_eq!(adpcm_decode(&[stereo.clone(), stereo].concat(), 2).len(), 4 * ADPCM_SAMPLES);
+        assert_eq!(adpcm_decode(&left, 1), ml);
+    }
+
+    /// The step index after a mono block's first 63 nibbles, as the decoder reaches it.
+    fn index_after_63(mono: &[u8]) -> i32 {
+        let (mut pred, mut idx) = (i16::from_le_bytes([mono[0], mono[1]]) as i32, (mono[2] as i32).clamp(0, 88));
+        for n in mono[4..].iter().flat_map(|&b| [b & 0x0F, b >> 4]).take(ADPCM_SAMPLES - 1) {
+            (pred, idx) = ima_step(pred, idx, n as i32);
+        }
+        idx
+    }
+
+    /// The game's data keeps the layout #399 reads from it (the measurements in `ADPCM_SAMPLES`'s
+    /// doc, over a whole music bank, the tutorial's six waves): in every block of every channel the
+    /// 64th nibble is 0; each block's header step index is the index its neighbour before reached after
+    /// 63 nibbles; and the step into a block's first sample is like the steps inside the blocks (the
+    /// ratio of the means is 1.003 on this bank, where a decode without the header's sample, a sample
+    /// missing at each seam, gives 1.65). The window is 0.9 to 1.1 because a wave's ratio wanders with
+    /// its content: over all 186 music waves (their first 4000 blocks) the header-kept reading's is 0.96
+    /// to 1.06 (sdm_e34's caspian_action20 0.968) and the header-dropped one's 1.1 to 2.0, so the
+    /// window separates the two on this bank, not on every wave. Skipped without the game's data.
+    #[test]
+    fn the_real_blocks_keep_the_header_and_drop_the_padding() {
+        let Some(dir) = game_data() else { return };
+        let bank = std::fs::read(dir.join("sounds").join("tutorial.xwb")).unwrap();
+        let (mut blocks, mut pairs, mut padded, mut chained) = (0usize, 0usize, 0usize, 0usize);
+        let (mut seam_sum, mut seam_n, mut inner_sum, mut inner_n) = (0f64, 0usize, 0f64, 0usize);
+        for (name, fmt, range) in xwb_entries(&bank) {
+            let ch = ((fmt >> 2) & 7) as usize;
+            assert_eq!(fmt & 3, 1, "{name} is Xbox ADPCM");
+            let data = &bank[range];
+            for c in 0..ch {
+                let mono: Vec<Vec<u8>> = data.chunks_exact(36 * ch).map(|blk| channel_block(blk, ch, c)).collect();
+                blocks += mono.len();
+                padded += mono.iter().filter(|b| b[35] >> 4 == 0).count();
+                for pair in mono.windows(2) {
+                    pairs += 1;
+                    chained += (pair[1][2] as i32 == index_after_63(&pair[0])) as usize;
+                }
+                // the first 4000 blocks (11.6 s) of the channel decoded: steps by their place in the block
+                let pcm = adpcm_decode_mono(&mono.iter().take(4000).flatten().copied().collect::<Vec<u8>>());
+                for (n, w) in pcm.windows(2).enumerate() {
+                    let step = (w[1] as f64 - w[0] as f64).abs();
+                    if (n + 1) % ADPCM_SAMPLES == 0 {
+                        seam_sum += step;
+                        seam_n += 1;
+                    } else {
+                        inner_sum += step;
+                        inner_n += 1;
+                    }
+                }
+            }
+        }
+        assert!(blocks > 150_000, "{blocks} channel-blocks");
+        assert_eq!(padded, blocks, "the 64th nibble is 0 in every block");
+        assert_eq!(chained, pairs, "every block's header index follows the 63rd nibble of the one before");
+        let ratio = (seam_sum / seam_n as f64) / (inner_sum / inner_n as f64);
+        assert!((0.9..1.1).contains(&ratio), "the mean step into a block's first sample is {ratio:.3} times the mean inside");
+    }
+
+    /// A level's sounds play as long as the game counts them, less the game's own truncation: the
+    /// tutorial's in-memory sounds and its streamed English voice lines (712 sounds with mono ADPCM
+    /// data) decode to 64 samples a 36-byte block, which is 344 x 64 / 22050 = 0.99846 of what
+    /// `SoundBank::length` says, its byte rate taking the rate's whole 64s (FUN_00183c30: 344 blocks
+    /// a second for 22050 Hz, where the 22050 Hz really has 344.5), so FINISHED and the dialog
+    /// queue's time come within 0.15% of the audio (#399). Skipped without the game's data.
+    #[test]
+    fn a_levels_sounds_play_as_long_as_the_game_counts_them() {
+        let Some(dir) = game_data() else { return };
+        let mut schemas = super::super::bxml::SchemaSet::default();
+        let common = super::super::archive::Archive::open(&dir.join("common.tgz"), |n| n.ends_with(".xsb")).unwrap();
+        for n in common.find("", ".xsb") {
+            schemas.add(common.get(&n).unwrap()).unwrap();
+        }
+        let mut sounds = super::super::character::Game::sound_bank_of(&schemas, &dir, "tutorial").unwrap();
+        let waves = super::super::archive::Archive::open(&dir.join("ml-sounds").join("en").join("tutorial-en.tgz"), |n| n.ends_with(".xwb")).unwrap();
+        for n in waves.find("", ".xwb") {
+            sounds.add_stream(Arc::new(waves.get(&n).unwrap().to_vec()));
+        }
+        let ids = sounds.ids();
+        let want = 344.0 * 64.0 / 22050.0;
+        let mut checked = 0;
+        for id in ids {
+            // (the one stereo sting among the streamed files isn't a `pcm` sound: it's mono only)
+            let Some((rate, pcm)) = sounds.pcm(id) else { continue };
+            checked += 1;
+            assert_eq!(rate, 22050);
+            assert_eq!(pcm.len() % ADPCM_SAMPLES, 0, "h_{id:08x} is whole blocks");
+            let ratio = (pcm.len() as f32 / rate as f32) as f64 / sounds.length(id).unwrap() as f64;
+            assert!((ratio - want).abs() < 2e-4, "h_{id:08x}: {} s decoded against the game's {} s: {ratio:.5}, want {want:.5}",
+                    pcm.len() as f32 / rate as f32, sounds.length(id).unwrap());
+        }
+        assert!(checked > 500, "{checked} sounds checked");
     }
 }

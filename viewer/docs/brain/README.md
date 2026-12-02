@@ -7,9 +7,12 @@ walk home, their sight and alert, their fight and aim, and the Confed marines fo
 It's the tutorial's step 8 (#28) and the first slices of #26 (the AI): the goals on routes and
 the pursuit (#336), the cover (#384, "Cover" below), the fallback from a target too close (#383,
 "The fallback" below), ATTACK_VARY's strafes, crouches and dodges and the fire on the move (#385,
-"ATTACK_VARY's behaviours" below), and the goals run over the attack goal with its start again
-after them (#385, #405: EVT_SHOT_AT's dodge, the hit reactions); grenades and calling for help are
-#26's other parts. The squad's
+"ATTACK_VARY's behaviours" below), the goals run over the attack goal with its start again after
+them (#385, #405: EVT_SHOT_AT's dodge, the hit reactions), the grenade throw (#386, "The AI's grenade
+throw" below), the goals that send a skill's toggle (#374: GOAL_ATTACK_MOLOTOV and
+GOAL_ATTACK_SM_GROUNDSHAKE, [NPC skills](../skills/npc-skills.md)), the goals a level's ai-triggers push
+over the brain's own (#428: e23's Supermutant bowling its Rollers, "Scripted goals" below); calling for
+help is #26's other part. The squad's
 own AI (`squad_ai`, [squad.md](../squad/README.md)) and the
 test map's NPCs ([testtools.md](../testtools/npcs.md)) are unchanged; the hit reactions, death and blood
 are [enemies.md](../enemies.md)'s.
@@ -43,6 +46,8 @@ spawn with; the marines' mode isn't read yet.
 * [The fallback: a target too close (#383)](fallback.md)
 * [ATTACK_VARY's behaviours (#385)](vary.md)
 * [The goals run over the attack goal and its start again (#385, #405)](restarts.md)
+* [The AI's grenade throw (#386)](throw.md)
+* [Scripted goals: an ai-trigger's list on the brain (#428)](scripted-goals.md)
 * [Held by a script](held-by-a-script.md)
 * [Test hooks](test-hooks.md)
 * [Verified](verified.md)

@@ -28,8 +28,15 @@
 //!    refuses is struck out and the draw made again (FUN_00054bc0), which comes to ATTACK_COVER: its
 //!    start is the cover pick (`cover::start`), and started it runs as the character's attack goal
 //!    (play_cover.rs); a test map NPC has no cover to pick and nothing then. The Supermutant's entry
-//!    draws its pound (116) first and the Shadoon's 117, which the demo doesn't have (#212's): they do
-//!    nothing, and the Molotov Mutant's entry has priority -1 (NOOP).
+//!    draws its pound (116) first (#374, play_special_goals.rs `pound_start`: the start sends the toggle
+//!    and refuses while the skill is on, so a refusal comes to the fallback; the run, `Out::Special`, is
+//!    busy while the skill is on). **When the pound's goal pops** the queued event is drawn again at once
+//!    (the pop leaves the queue alone, FUN_000377b0 0x37cf0-0x37df3) and the pound refused on that pass (its
+//!    toggle 0x13b830 needs a MOTION with a transition 45, which the clip's own hasn't), so the draw comes to
+//!    ATTACK_FALLBACK: it walks away 7 m where the link walk finds a way (a level), else the event is dropped
+//!    (FUN_00016150) and the next pound waits for the next post (`run`; todo/132-mutants answers-374 §2). The
+//!    Shadoon's 117, whose skill class the demo doesn't have, does nothing, and the Molotov Mutant's entry has
+//!    priority -1 (NOOP).
 //!  - **The start** (0x31610 -> FUN_00029a00; `start`): the direction me - target (the two position
 //!    records, 3D, **not normalised**), and from the character's place (its position and own point)
 //!    the link walk of `Graph::away` with cos 0.6 and length 7.0 over its route (brain+0x930);
@@ -144,6 +151,13 @@ pub struct State {
     /// ATTACK_FALLBACK with no walk is such a suspended one, started again when that goal is over
     /// (FUN_000377b0 restarts the goal under a popped one, 0x37d85): take07's 18.56, 26.05, 41.93 s
     held: Option<i64>,
+    /// GOAL_ATTACK_SM_GROUNDSHAKE runs (#374, play_special_goals.rs): the event's other goal, whose start
+    /// sent the toggle; busy while the skill is on. The event stays queued while it runs, as the
+    /// fallback's does (`queued`)
+    pub pound: bool,
+    /// the pound's goal was popped from under a scripted goal (#428, `restart_pound`: its start refused
+    /// when the last scripted goal popped): its event, still queued, is drawn again on the next pass
+    redraw: bool,
 }
 
 /// A walk away from the target: which goal it is, and on a map without world points where the demo's
@@ -181,7 +195,7 @@ impl State {
     /// although from 12.69 to 13.1 s the Ugly stood 2.19 to 3.05 m from Tex with the timer out. A
     /// MOVE_BACK walk (not started by the event) holds nothing.
     fn queued(&self) -> bool {
-        self.posted || self.held.is_some()
+        self.posted || self.pound || self.redraw || self.held.is_some()
     }
 
     /// The goal `goal` the event drew is over on its own (the cover drawn from it done or failed,
@@ -191,6 +205,36 @@ impl State {
             self.held = None;
         }
     }
+
+    /// The brain's event queue emptied (FUN_00015fe0: an ai-trigger with a personality, #428): an
+    /// EVT_TGT_TOO_CLOSE posted and not taken goes with it.
+    pub fn clear_posted(&mut self) {
+        self.posted = false;
+        self.redraw = false;
+    }
+}
+
+/// The last scripted goal over the pound popped (#428, play_ai_triggers.rs `run`): the goal under it,
+/// GOAL_ATTACK_SM_GROUNDSHAKE, is started again (FUN_000377b0's pop: its +0x88 bits 17-19, which the
+/// ai-trigger's push FUN_00055d30 leaves set; its end, 0x2d5e40, did nothing, so the clip played on under
+/// the scripted goal). Its start (0x37440, `special_goals::pound_start`) sends the toggle again when the skill
+/// is off and the motion has a transition 45 (the clip's next motion, idle_stop): a new pound with no
+/// EVT_TGT_TOO_CLOSE post, take04's back-to-back pounds 2.0 to 2.2 s apart (todo/132-mutants answers-374
+/// §2.5). Refused (the skill still on: the scripted goal popped before the clip's end), it is popped further
+/// and its event, still queued (116's own), is drawn again on the next pass (`run`: 116 refused again, so
+/// ATTACK_FALLBACK, or dropped). Nothing when the pound wasn't the goal under.
+pub fn restart_pound(m: &mut Player, label: &str) {
+    if !m.goals.fallback.pound {
+        return;
+    }
+    if log_on() {
+        println!("t={:.2} brain {label}: GOAL_ATTACK_SM_GROUNDSHAKE starts again from under the scripted goal (its +0x88 bits 17-19)", m.sim_time);
+    }
+    if special_goals::pound_start(m, label) {
+        return;
+    }
+    m.goals.fallback.pound = false;
+    m.goals.fallback.redraw = true;
 }
 
 /// What a frame of the goal came to for the caller (play_brain.rs `think`, play_goals.rs
@@ -203,6 +247,9 @@ pub enum Out {
     /// and fires at it when it sees it: the caller faces and fires, as the update's FUN_00024f80
     /// at 25 degrees does
     Walking { look: Option<Vec3> },
+    /// GOAL_ATTACK_SM_GROUNDSHAKE is busy (#374): the skill's clip holds the character where it stands
+    /// and the goal fires nothing, as the update 0x374b0 returns before any attack check
+    Special,
 }
 
 /// Whether BF_BRAIN_LOG is set.
@@ -275,7 +322,52 @@ pub fn run(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: 
     post(m, r, everyone, label, dt, kept);
     if m.goals.fallback.posted && !enemies::reacting(m) {
         m.goals.fallback.posted = false;
-        take(m, g.as_deref_mut(), game, personality, foe, label, held.as_mut());
+        take(m, g.as_deref_mut(), game, personality, foe, label, held.as_mut(), vec![]);
+    }
+    // (the pound popped from under a scripted goal, its start refused: its event drawn again, #428)
+    if m.goals.fallback.redraw && !enemies::reacting(m) {
+        m.goals.fallback.redraw = false;
+        if log_on() {
+            println!("t={:.2} brain {label}: the queued EVT_TGT_TOO_CLOSE is drawn again after the pound's restart was refused", m.sim_time);
+        }
+        take(m, g.as_deref_mut(), game, personality, foe, label, held.as_mut(), vec![]);
+    }
+    // GOAL_ATTACK_SM_GROUNDSHAKE's run (0x374b0): busy while the skill is on, done once the clip's end
+    // switched it off (or a knock-down cut the clip, play_skills.rs `SkillKind::cut`)
+    if m.goals.fallback.pound {
+        if special_goals::pound_busy(m) {
+            return Out::Special;
+        }
+        m.goals.fallback.pound = false;
+        if log_on() {
+            println!("t={:.2} brain {label}: GOAL_ATTACK_SM_GROUNDSHAKE over: its skill is off", m.sim_time);
+        }
+        // The pop leaves the event queue alone (FUN_000377b0, 0x37cf0-0x37df3, and the entry's decay is 0), so the
+        // EVT_TGT_TOO_CLOSE that drew the pound is still queued and the same pass draws it again (the queue loop,
+        // 0x37e73). The pound is refused on that pass: its toggle (0x13b830) needs a current MOTION with a motion
+        // type 45 transition and the pound's own clip has none (nor has the crouch the goal under it asks for: both
+        // refuse, todo/132-mutants answers-374 §2.3), so it is struck out and the entry's second goal,
+        // ATTACK_FALLBACK, is drawn: it walks away 7 m when the link walk finds a way (FUN_00029a00), and when it
+        // finds none every goal is refused and the event is dropped (FUN_00016150, 0x3ba4f): the next pound waits
+        // for the next post (`post`: the timer restarted at 1.5 s, so 3.0 s after the last while a target stays
+        // within 3 m: take03 and take14). take03 at 9.64 and 13.58 s and take14 at 7.87 s are the walks.
+        // A floor with no world points has no links for the walk to follow, so there the event is dropped (the
+        // straight walk `start` gives the ordinary fallback stands in for a link walk that a level would have;
+        // the takes' walks were found in 3 of about 12 cycles, so the floor takes the other branch and the 3.0 s
+        // cadence shows there).
+        if g.is_some() {
+            if log_on() {
+                println!("t={:.2} brain {label}: the queued EVT_TGT_TOO_CLOSE is drawn again after the pound's pop: GOAL_ATTACK_SM_GROUNDSHAKE's toggle is refused (the clip's MOTION has no motion type 45 transition), ATTACK_FALLBACK next", m.sim_time);
+            }
+            take(m, g.as_deref_mut(), game, personality, foe, label, held.as_mut(), vec![special_goals::GOAL_ATTACK_SM_GROUNDSHAKE]);
+        }
+        if m.goals.fallback.walk.is_none() {
+            if log_on() && g.is_some() {
+                println!("t={:.2} brain {label}: no goal started: the queued event is dropped, the next pound waits for the next post", m.sim_time);
+            }
+            m.goals.redraw_attack();
+            return Out::Off;
+        }
     }
     // (an ATTACK_FALLBACK a goal ran over, its event still queued, is started again once that goal is
     // over: FUN_000377b0 restarts the goal under a popped one, 0x37d85; take07's 18.56 s, after
@@ -331,6 +423,16 @@ pub fn guarded(m: &mut Player, g: Option<&mut Graph>, label: &str) {
     }
 }
 
+/// A goal with a higher priority pushed over the walk away (GOAL_THROW_GRENADE at 21.5 / 21.75 over
+/// the fallback's 20.17: play_throw.rs `begin`): the goal's end, its route reset (0x316c0 -> 0x28e70),
+/// and no redraw of the attack goal, which the throw's own end leaves to the brain. The event's walk
+/// is gone with the goal, so the sense step may post again once the timer is out (`State::queued`).
+pub fn interrupted(m: &mut Player, g: Option<&mut Graph>, label: &str, by: &str) {
+    if m.goals.fallback.walk.is_some() {
+        end(m, g, label, &format!("{by} takes over"), false);
+    }
+}
+
 /// The sense step's post (FUN_000447b0 at 0x44b57-0x44cc0): the re-arm timer runs; once it is out, a
 /// contact seen now (a character, +0x80 bits 5 and 2) whose position record is within the radius
 /// `r` of `m`'s (3D) sets the timer to REARM and posts EVT_TGT_TOO_CLOSE, unless one is queued
@@ -357,6 +459,10 @@ fn post(m: &mut Player, r: f32, everyone: &[follow::Lead], label: &str, dt: f32,
         if fb.walk.is_some() && log_on() {
             println!("t={:.2} brain {label}: EVT_TGT_TOO_CLOSE (85) not posted: {:?} {:.2} m off, within {r:.1} m, but one is queued while its ATTACK_FALLBACK walks",
                      m.sim_time, near.who, near.at.distance(me));
+        } else if fb.pound && log_on() {
+            // (the timer is restarted all the same, above: the next post is 1.5 s on, which is how the pound recurs 3.0 s after the last)
+            println!("t={:.2} brain {label}: EVT_TGT_TOO_CLOSE (85) not posted: {:?} {:.2} m off, within {r:.1} m, but one is queued while its GOAL_ATTACK_SM_GROUNDSHAKE runs; the timer restarts",
+                     m.sim_time, near.who, near.at.distance(me));
         }
         return;
     }
@@ -380,17 +486,37 @@ fn post(m: &mut Player, r: f32, everyone: &[follow::Lead], label: &str, dt: f32,
 /// whose start is the cover pick (`cover::start`, 0x2f8e0: a brain with its cover context; a test
 /// map NPC's refuses): started, the cover goal runs as the character's attack goal from here
 /// (`Goals::attack`, as `think`'s own draw leaves it), and when it is over the attack goal is drawn
-/// again; refused, struck out in its turn, and the draw is spent. The goals the demo doesn't have
-/// (the Supermutant's pound and the Shadoon's) do nothing: the attack goal goes on.
-fn take(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: u32, foe: Option<Foe>, label: &str, mut held: Option<&mut Held>) {
+/// again; refused, struck out in its turn, and the draw is spent. The Supermutant's entry draws its
+/// pound first (GOAL_ATTACK_SM_GROUNDSHAKE 116, #374: `special_goals::pound_start`, whose start sends the
+/// toggle and refuses while the skill is on, so a refusal is struck out and the draw comes to the
+/// fallback). The goal the demo doesn't have (the Shadoon's 117, whose skill class it lacks) does nothing:
+/// the attack goal goes on.
+/// `refused`: the goals struck out before the first draw (the pound's redraw after its pop has its own
+/// refused: `run`).
+#[allow(clippy::too_many_arguments)]
+fn take(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: u32, foe: Option<Foe>, label: &str, mut held: Option<&mut Held>,
+        mut refused: Vec<i64>) {
     let Some(entry) = game.personality_entry(personality, EVT_TGT_TOO_CLOSE).filter(|e| e.priority > FIGHT_PRIORITY) else { return };
-    let mut refused: Vec<i64> = vec![];
     loop {
         let u = m.random(1_000_000) as f32 / 1_000_000.0;
         let Some(goal) = entry.draw(u, &refused) else { return };
         if goal == GOAL_ATTACK_FALLBACK {
             if start(m, g.as_deref_mut(), foe, GOAL_ATTACK_FALLBACK, label, held.as_mut().map(|h| &mut *h.cover)) {
                 m.goals.fallback.held = Some(GOAL_ATTACK_FALLBACK);
+                return;
+            }
+        } else if goal == special_goals::GOAL_ATTACK_SM_GROUNDSHAKE {
+            // (the Supermutant's pound, #374: its start sends the toggle and refuses while the skill is on;
+            // refused, it is struck out and the draw comes to the fallback)
+            if special_goals::pound_start(m, label) {
+                // (it ends a walk away, and the cover goal it was drawn over is paused like the fallback's
+                // start does; the attack's approach and pursuit start again after)
+                m.goals.fight_paused();
+                if let Some(h) = held.as_mut() {
+                    cover::end(&mut *h.cover, m, g.as_deref_mut());
+                }
+                m.goals.fallback.pound = true;
+                goals::stand(m);
                 return;
             }
         } else if goal == GOAL_ATTACK_COVER {
@@ -712,6 +838,31 @@ fn move_back_hook(player: Res<Player>, mut squad: ResMut<Squad>, mut nav: ResMut
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bf_viewer::bf::character::{CombatSkills, SkillData};
+
+    /// #428: the pound's goal under a scripted goal is started again when the last scripted goal pops
+    /// (FUN_000377b0's pop, its +0x88 bits 17-19): the skill off, the toggle sent, a new pound with no post
+    /// (take04); the skill still on, its start refuses, the goal is popped and its queued event drawn again
+    /// on the next pass (which holds the sense step's post meanwhile). Nothing when the pound wasn't under.
+    #[test]
+    fn the_pound_starts_again_from_under_a_scripted_goal() {
+        let mut u = Player::new(3);
+        u.skill = skills::Skill::new(Some(&SkillData { skill_set: 17, max_stamina: 100.0, cost: 1.0, recovery: 1.5, stamina_update: false, ..Default::default() }),
+                                     &CombatSkills::default());
+        u.max_stamina = 100.0;
+        u.stamina = 100.0;
+        restart_pound(&mut u, "test");
+        assert!(!u.skill.on && !u.goals.fallback.pound, "the pound wasn't the goal under");
+        u.goals.fallback.pound = true;
+        restart_pound(&mut u, "test");
+        assert!(u.skill.on && u.goals.fallback.pound, "the skill off: the toggle, a new pound");
+        assert!(!u.goals.fallback.redraw);
+        restart_pound(&mut u, "test");
+        assert!(!u.goals.fallback.pound && u.goals.fallback.redraw, "the skill still on: popped, its event drawn again");
+        assert!(u.goals.fallback.queued(), "the event is queued until then");
+        u.goals.fallback.clear_posted();
+        assert!(!u.goals.fallback.queued());
+    }
 
     /// 0x44c4a-0x44c62: a seen contact strictly inside the radius is too close; at it, not.
     #[test]

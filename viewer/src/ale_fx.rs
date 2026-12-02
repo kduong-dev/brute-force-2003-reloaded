@@ -936,10 +936,14 @@ fn effect_lights(mut commands: Commands, lamps: Res<EffectLamps>, effects: Query
     }
     // (only for an effect that's still there: the particles of one that's gone live out their
     // lives, and give no light, as the game's light goes with its effect object, #308)
-    for (&source, lamp) in &lamps.0 {
-        if !made.contains(&source) && effects.contains(source) && lamp_lit(lamp.range, lamp.colour) {
-            commands.spawn((lamp_light(lamp.colour, lamp.range), Transform::from_translation(lamp.at), EffectLight { source }));
-        }
+    let mut new: Vec<(Entity, &EffectLamp)> = lamps.0.iter().map(|(&source, lamp)| (source, lamp))
+        .filter(|(source, lamp)| !made.contains(source) && effects.contains(*source) && lamp_lit(lamp.range, lamp.colour)).collect();
+    // (made in the order their particles were born, not the map's: its order is another in every
+    // process, std's hasher being seeded at random, and bevy sorts the lights by entity before the
+    // shader adds them up, so the order they're made in is the order of the sum: #240)
+    new.sort_by_key(|(_, lamp)| lamp.seq);
+    for (source, lamp) in new {
+        commands.spawn((lamp_light(lamp.colour, lamp.range), Transform::from_translation(lamp.at), EffectLight { source }));
     }
 }
 
@@ -948,7 +952,42 @@ pub fn plugin(app: &mut App) {
         .init_resource::<EffectLamps>()
         .add_systems(PostUpdate, (take_away, follow_camera, start_late, emit, animate, effect_lights, beams).chain().before(TransformSystem::TransformPropagate))
         .add_systems(PostUpdate, place_quads.after(TransformSystem::TransformPropagate).before(VisibilitySystems::CheckVisibility))
+        .init_resource::<AleDigest>()
+        .add_systems(PostUpdate, ale_digest.after(place_quads).run_if(crate::digest::enabled))
         .add_systems(Update, end_warm_up);
+}
+
+/// What the effects hold, as `BF_STATE_LOG` digests it each frame (`ale_digest`, #240): how many
+/// particles are alive and a hash of their state (summed, so the order they're in doesn't count:
+/// each one's birth number, age, velocity, random state, drawn step and where its quad is drawn),
+/// and the same for the effects (their clock, random state, counters and place).
+#[derive(Resource, Default, Clone, Copy, Debug)]
+pub struct AleDigest {
+    pub particles: usize,
+    pub particle_hash: u64,
+    pub effects: usize,
+    pub effect_hash: u64,
+}
+
+/// Fills `AleDigest` (BF_STATE_LOG only; runs after the quads are placed).
+fn ale_digest(mut out: ResMut<AleDigest>, particles: Query<(&AleParticle, &GlobalTransform)>, effects: Query<(&AleEffect, &GlobalTransform)>) {
+    use crate::digest::Fnv;
+    let mut d = AleDigest::default();
+    for (p, g) in &particles {
+        let mut f = Fnv::new();
+        f.text(&p.fx.name).u32(p.pair as u32).u64(p.seq).f32(p.age).f32(p.life).floats(&p.vel.to_array()).u32(p.rng).u32(p.step as u32).u32(p.level as u32)
+            .f32(p.since).floats(&p.local.to_array()).floats(&g.affine().to_cols_array());
+        d.particles += 1;
+        d.particle_hash = d.particle_hash.wrapping_add(f.done());
+    }
+    for (e, g) in &effects {
+        let mut f = Fnv::new();
+        f.text(&e.fx.name).f32(e.t).u32(e.rng).u32(e.ticks).u32(e.active as u32).u32(e.started as u32).u32(e.placed as u32).f32(e.lod).floats(&e.acc)
+            .floats(&e.last).floats(&g.affine().to_cols_array());
+        d.effects += 1;
+        d.effect_hash = d.effect_hash.wrapping_add(f.done());
+    }
+    *out = d;
 }
 
 /// A camera-attached effect object (its type's h_1e40fd68, `EffectType::camera`): kept this many
@@ -1042,7 +1081,15 @@ fn start_late(mut commands: Commands, time: Res<Time>, fixed: Option<Res<AleCloc
 /// first needs it; gone after this many frames.
 #[derive(Component)]
 struct WarmUp(u32);
-/// Frames the warm-up quads stay (the captures' 60 warm-up frames, and some).
+/// Steps of the effects' clock (`AleClock`) the warm-up quads stay for: 90, which in a capture are
+/// its first 90 captured frames (6 s at 15 fps). The count is of steps, not frames (#240): the
+/// frames a capture waits through before its simulation starts (the LOADING cover, its 60 warm-up
+/// frames, a menu, a held simulation) have no step, so the quads go at the same simulation time on
+/// every run; counting every frame, their number (which differs from run to run, as pipelines
+/// compile on other threads) moved the time they went at, and with it the ids of the entities made
+/// after. Live play counts the frames it draws while the game's clock runs. The 90 is a choice (it
+/// began as the captures' 60 warm-up frames and some), long enough for the pipelines to be built,
+/// not a game value.
 const WARM_UP_FRAMES: u32 = 90;
 
 /// Draw each of an effect's materials once, far below the ground and never culled, so their
@@ -1057,7 +1104,11 @@ pub fn warm_up(commands: &mut Commands, assets: &AleAssets, fx: &Compiled) {
     }
 }
 
-fn end_warm_up(mut commands: Commands, mut quads: Query<(Entity, &mut WarmUp)>) {
+fn end_warm_up(mut commands: Commands, fixed: Option<Res<AleClock>>, mut quads: Query<(Entity, &mut WarmUp)>) {
+    // (no step of the clock, no frame: while the LOADING cover holds the clock, or a menu)
+    if fixed.is_some_and(|c| c.0 <= 0.0) {
+        return;
+    }
     for (e, mut w) in &mut quads {
         w.0 = w.0.saturating_sub(1);
         if w.0 == 0 {
@@ -1128,6 +1179,14 @@ impl AleAssets {
     pub fn load_recorded_facing(&mut self, game: &mut Game, images: &mut Assets<Image>, materials: &mut Assets<StandardMaterial>,
                                 effect: u32) -> Option<Arc<Compiled>> {
         self.load_as(game, images, materials, effect, true, true, false, false, false)
+    }
+
+    /// `load_recorded_facing`, with the root emitters' particles riding on the effect (see
+    /// `Compiled::ride`): for the flame of a bottle held in a hand (play_molotov_mutant.rs, #211),
+    /// whose particles travel with the bottle and go with it, as a bolt's head does.
+    pub fn load_recorded_riding(&mut self, game: &mut Game, images: &mut Assets<Image>, materials: &mut Assets<StandardMaterial>,
+                                effect: u32) -> Option<Arc<Compiled>> {
+        self.load_as(game, images, materials, effect, true, true, true, false, false)
     }
 
     /// `load_recorded_facing`, with the placed rules (see `Compiled::placed`): for the level's

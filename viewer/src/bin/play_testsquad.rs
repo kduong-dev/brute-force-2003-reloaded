@@ -491,7 +491,7 @@ struct Change {
 /// (its grenades refilled to the start's as its body is made, as at a respawn: play_inventory.rs
 /// `stock`). The rest starts afresh: full health, its type's guns, no power-ups; `spawn_player`
 /// makes its body.
-fn fresh(c: usize, kind: u32, old: &Player, controlled: bool) -> Player {
+pub(super) fn fresh(c: usize, kind: u32, old: &Player, controlled: bool) -> Player {
     let mut p = Player::new(c);
     p.kind = kind;
     let feet = floor_y(old.position.x, old.position.z, old.position.y + GROUND + STEP_UP, world::Body::Character);
@@ -852,7 +852,7 @@ fn panel_text(menu: &Menu, types: &[(String, u32)], squads: &[Preset], roster: &
         s += &format!("{mark} {}  {}'s place: {who}\n", c + 1, title(CHARACTERS[c]));
     }
     if own {
-        s += "  (a type of its own: no skill; its type's voice)\n";
+        s += "  (a type of its own: its type's skill, if the demo has it, and voice)\n";
     }
     if deathmatch {
         s += "  (played alone here: only your slot changes)\n";

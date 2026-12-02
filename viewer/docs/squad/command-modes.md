@@ -88,7 +88,10 @@
     character keeps its mode while a player controls it, for when control passes on; the one
     left has its allow flags set by that mode again (FUN_00018230's FUN_00018000), so left in
     FOLLOW it holds fire until an event allows it (take02: Tex a3 to a0 at the hand-over to
-    Hawk, Hawk a3 to a0 when left in turn).
+    Hawk, Hawk a3 to a0 when left in turn). A Molotov Mutant left **holding his lit bottle** has
+    it put away as a press of V would (`skills::control_left`, from `released`, #211: the
+    product owner's call, the demo's own), so the AI that plays him never lunges or bursts on
+    its own ([his page](../skills/molotov-mutant.md)).
     **The lines** (#320, chatter.md "Lines of several parts"): the one left, if alive, says by
     its mode, through the chatter gate as control passes: Cover Me f415ab02 ("I'm right behind
     you"), Stand Ground 0e69bfe5, or e635ecc6 when the one taken is over 50 m away (the far case
@@ -105,7 +108,10 @@
     * **its start** keeps the skill's state (brain+0x3c4 bit 6) and, when the skill wants its
       character standing (the skill's +0x11c: Tex's and Flint's; Brutus's and Hawk's no), has the
       brain stand (0x3f0e0 with 0: the crouch wanted cleared). (Its +0x10c branch, for a skill
-      that needs the brain's target, keeping its position at skill+0xc, is no squad skill's.)
+      that needs the brain's target, keeping its position at skill+0xc, is no squad skill's: it's
+      the effect skills', #200, whose order the demo refuses, its brain giving no target point
+      (`skills::attack_skill`): the Orbital Beam of a Confed Marine, the Air Strike of a Militia, in a test
+      map's squad slot.)
     * **its update**, each frame it's on top: with a +0x11c skill and the member kneeling or
       crouch-walking (motion state 6 / 7) it waits; once the skill's state isn't the kept one it's
       done; else it sends CT_TOGGLE_SPECIAL, the command V sends (the character's +0x15c with 8),

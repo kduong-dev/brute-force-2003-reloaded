@@ -52,9 +52,14 @@ use bf_viewer::bf::character::EffectType;
 /// A throw's impulse at no charge and its charge term (N s): FUN_00122ea0 returns 16 + 7 x for
 /// x = p^2 (0x3a4ff4 16, 0x3a501c 7), the release event's push (`throw_velocity`). The AI's 12
 /// + 18 x (0x3a5020, 0x3a5024, with char+0x748 bit 2, set only by its grenade goal at 0x353ce) is
-/// the enemies' (#110, #78), not done.
+/// `AI_IMPULSE`'s (`ai_throw_velocity`, #386).
 const THROW_IMPULSE: f32 = 16.0;
 const THROW_IMPULSE_CHARGE: f32 = 7.0;
+/// The AI's throw impulse at no power and its power term: FUN_00122ea0 with the character's
+/// char+0x748 bit 2 on (GOAL_THROW_GRENADE's start sets it, 0x353ce; the release event and the goal's end
+/// clear it) returns 12 + 18 x ([0x3a5020], [0x3a5024]).
+const AI_IMPULSE: f32 = 12.0;
+const AI_IMPULSE_CHARGE: f32 = 18.0;
 /// How far above the aim a throw leaves (rad): the release event (FUN_00117660 at 0x117be4)
 /// turns (0, sin 15, -cos 15) (0x3e84816f 0.2588, 0xbf774539 -0.9659) by the aim frame
 /// (char+0x5bc, FUN_0001f9c0): 15 degrees above the aim's forward, whatever the charge.
@@ -166,6 +171,18 @@ pub fn throw_velocity(aim: Quat, power: f32, mass: f32) -> Vec3 {
     let impulse = THROW_IMPULSE + THROW_IMPULSE_CHARGE * power * power;
     let dir = aim * Vec3::new(0.0, THROW_UP.sin(), -THROW_UP.cos());
     // (a definition without a mass: 1 kg, `WeaponDef::mass`'s own default)
+    dir * impulse / if mass > 0.0 { mass } else { 1.0 }
+}
+
+/// An AI thrower's grenade at the release event (FUN_00117660 at 0x117be4 with the character's
+/// char+0x748 bit 2 on): the same push as `throw_velocity`'s, 15 degrees above the aim frame's
+/// forward (`frame`: the sensor's frame, vtable +0x28, at 0x117d68; the demo's the body's facing),
+/// with J = 12 + 18 p^2 (FUN_00122ea0, `AI_IMPULSE`) over the grenade's `mass`. The power is the
+/// goal's, the throw's distance x 0.025 at most 1 (play_throw.rs): a Frag (0.9 kg) at 11 m leaves
+/// at 14.8 m/s and comes down ~16 m out from the hand 2 m up, at 40 m at 33.3 m/s and ~56 m.
+pub fn ai_throw_velocity(frame: Quat, power: f32, mass: f32) -> Vec3 {
+    let impulse = AI_IMPULSE + AI_IMPULSE_CHARGE * power * power;
+    let dir = frame * Vec3::new(0.0, THROW_UP.sin(), -THROW_UP.cos());
     dir * impulse / if mass > 0.0 { mass } else { 1.0 }
 }
 
@@ -287,9 +304,15 @@ pub(super) struct Grenade {
     roll_sound: f32,
     /// when it left the hand (sim time; BF_GRENADE_LOG prints the flight to the first contact)
     launched: f32,
+    /// where it left the hand (BF_GRENADE_LOG measures an AI thrower's flight from it: the controlled
+    /// character isn't the thrower then)
+    from: Vec3,
     /// in a liquid (its obj+0x104 above 0, play_liquids.rs `object_enters`): it splashes going in
     /// only from out of one
     wet: bool,
+    /// the side of the AI thrower's brain that threw it (`Thrown::team`, #386): only characters hostile to it
+    /// dive from it; None for the player's and the level's
+    team: Option<u8>,
 }
 
 impl Grenade {
@@ -299,7 +322,7 @@ impl Grenade {
     /// fuse the type's (the Sentry's 9999 s: what sets it off is its check; the Thermo's 15 s),
     /// thrown by no one (OTHER: no squad member's own, so no thrower's share of its blast).
     pub(super) fn placed(kind: usize, fuse: f32, now: f32) -> Grenade {
-        Grenade { kind, velocity: Vec3::ZERO, fuse, landed: true, set_off: false, spin: Vec3::ZERO, thrower: OTHER, roll_sound: 0.0, launched: now, wet: false }
+        Grenade { kind, velocity: Vec3::ZERO, fuse, landed: true, set_off: false, spin: Vec3::ZERO, thrower: OTHER, roll_sound: 0.0, launched: now, from: Vec3::ZERO, wet: false, team: None }
     }
 }
 
@@ -414,7 +437,10 @@ fn load_kits(mut commands: Commands, mut game: ResMut<GameData>, mut meshes: Res
     // and e16's, e34's and e40's Sentry mines (h_f73de83d), so a level's own mine is armed
     // (`place_mines`) and a picked-up stack has its kit (the pickups that hand them out are #17's)
     let laid: Vec<u32> = map.iter().flat_map(|m| m.0.iter()).flat_map(|l| l.objects.iter()).filter(|o| o.tag == ITEM_SPAWN).map(|o| o.kind).collect();
-    for n in carried.chain(laid) {
+    // and the grenades the level's other characters carry (their placements' `<inventory>`: e23's Uglys' Frags
+    // and its mutants' Molotovs, which only they have), for an AI thrower to use (play_throw.rs, #386)
+    let enemies: Vec<u32> = game.0.placements.iter().flat_map(|p| p.items.iter().map(|i| i.0)).collect();
+    for n in carried.chain(laid).chain(enemies) {
         let other = game.0.weapons.get(&n).filter(|d| matches!(d.group_type, 2 | 3) && usable(d))
             .filter(|d| !defs.iter().any(|k| k.label.eq_ignore_ascii_case(&d.label)));
         if let Some(d) = other.cloned() {
@@ -481,15 +507,28 @@ pub struct Thrown {
     pub velocity: Vec3,
     pub kind: usize,
     pub landed: bool,
+    /// the side of an AI thrower's (play_throw.rs: its brain's goal threw it); None for the controlled
+    /// character's own, which `launch_grenades` takes from the `Player` resource. A grenade with a
+    /// side hurts everyone but is thrown by "no one" (`OTHER`) and only makes the characters hostile to
+    /// that side dive from it
+    pub team: Option<u8>,
+    /// an AI placer's (#428: a scripted GOAL_ATTACK_SM_GUTTERBALL's Roller, play_ai_triggers.rs): who set it
+    /// down and its body's forward, the Roller's owner (item+0x1e4, which its search skips) and the way its
+    /// first point lies (FUN_00148720: the placer's horizontal aim, 0x10fbf0); None for the controlled
+    /// character's own and the AI's thrown grenades
+    pub by: Option<(Who, Vec3)>,
 }
 
 /// Spawn the grenades let go this frame: the one in the hand flies on (its trail with it), or
 /// drops at the feet (a placed type). A Roller let go gets its seek helper (the item set's let-go
 /// 0x148640 -> FUN_00148720, play_roller.rs): its point 50 m along the thrower's aim.
-fn launch_grenades(mut commands: Commands, mut player: ResMut<Player>, kits: Option<Res<GrenadeKits>>, mut held: ResMut<Held>,
+fn launch_grenades(mut commands: Commands, mut player: ResMut<Player>, mut squad: ResMut<Squad>, kits: Option<Res<GrenadeKits>>, mut held: ResMut<Held>,
                    mut ale: Option<ResMut<bf_viewer::ale_fx::AleAssets>>, mut next_test: Local<f32>) {
     let Some(kits) = kits else { return };
     let mut throws = std::mem::take(&mut player.thrown);
+    // the AI throwers' (play_throw.rs: a level character's brain's GOAL_THROW_GRENADE; `update_player`
+    // keeps only the grenades its release gave a side, `Thrown::team`)
+    throws.extend(squad.0.iter_mut().flat_map(|m| std::mem::take(&mut m.thrown)));
     // test hook: BF_TEST_EXPLOSION=1 drops the selected type 6 m ahead every 1.5 s, going off at
     // once
     let test = std::env::var("BF_TEST_EXPLOSION").is_ok();
@@ -498,13 +537,13 @@ fn launch_grenades(mut commands: Commands, mut player: ResMut<Player>, kits: Opt
         *next_test = player.sim_time + 1.5;
         let (x, z) = (player.position.x, player.position.z - 6.0);
         throws.push(Thrown { pos: Vec3::new(x, floor_y(x, z, player.position.y + GROUND + 1.0, world::Body::Thing) + GRENADE_RADIUS, z), velocity: Vec3::ZERO,
-                             kind: selected.min(kits.0.len() - 1), landed: true });
+                             kind: selected.min(kits.0.len() - 1), landed: true, team: None, by: None });
     }
     for t in throws {
         let Some(kit) = kits.0.get(t.kind) else { continue };
         let e = match held.0.take() {
-            // the one in the hand, with its trail
-            Some((e, kind)) if kind == t.kind && !t.landed => {
+            // the one in the player's hand, with its trail (not an AI thrower's)
+            Some((e, kind)) if kind == t.kind && !t.landed && t.team.is_none() => {
                 commands.entity(e).remove::<ChildOf>().insert(Transform::from_translation(t.pos));
                 e
             }
@@ -512,16 +551,22 @@ fn launch_grenades(mut commands: Commands, mut player: ResMut<Player>, kits: Opt
                 held.0 = other;
                 let e = kit.spawn_model(&mut commands, Transform::from_translation(t.pos), None);
                 if !test {
-                    trail(&mut commands, &mut player, kit, e, ale.as_deref_mut());
+                    // (heard as far as the blast is, `BLAST_HEARD`: an AI thrower's hiss starts at its release)
+                    let volume = if t.team.is_some() { (1.0 - t.pos.distance(player.position) / BLAST_HEARD).clamp(BLAST_QUIET, 1.0) } else { 1.0 };
+                    trail(&mut commands, &mut player, kit, e, volume, throw_salt(&t), ale.as_deref_mut());
                 }
                 e
             }
         };
         // (the placer's horizontal aim: its aim frame's forward flattened, 0x10fbf0; the demo's aim
-        // frame is the camera's turn, `camera::aim_turn`)
+        // frame is the camera's turn, `camera::aim_turn`; an AI placer's its body's forward, its side and
+        // itself the owner, #428)
         if kit.def.function_type == super::roller::ROLLING_BOMB && !t.landed {
-            let aim = super::camera::aim_turn(&player) * Vec3::NEG_Z;
-            let roller = super::roller::Roller::let_go(kit, t.pos, Some(aim), Vec3::Z, player.team, Some(player.who()), player.sim_time);
+            let (aim, team, owner) = match t.by {
+                Some((who, forward)) => (forward, t.team.unwrap_or(player.team), who),
+                None => (super::camera::aim_turn(&player) * Vec3::NEG_Z, player.team, player.who()),
+            };
+            let roller = super::roller::Roller::let_go(kit, t.pos, Some(aim), Vec3::Z, team, Some(owner), player.sim_time);
             if std::env::var("BF_ROLLER_LOG").is_ok() {
                 println!("t {:.2}: Roller let go at {:.2}, its point {:.2} ({:.1} degrees, the logs' atan2(dz, dx))", player.sim_time, t.pos, roller.point,
                          (roller.point.z - t.pos.z).atan2(roller.point.x - t.pos.x).to_degrees());
@@ -532,12 +577,17 @@ fn launch_grenades(mut commands: Commands, mut player: ResMut<Player>, kits: Opt
         let fuse = if t.landed { 0.0 } else { kit.def.fuse.max(0.0) };
         if std::env::var("BF_GRENADE_LOG").is_ok() && !t.landed {
             let v = t.velocity;
-            let feet = floor_y(player.position.x, player.position.z, player.position.y + GROUND + 1.0, world::Body::Player);
+            // (the floor at the thrower's feet: the controlled character's for his own throws, under the hand for an
+            // AI thrower's, who stands somewhere else, maybe on a ledge)
+            let at = if t.team.is_some() { t.pos } else { player.position };
+            let feet = floor_y(at.x, at.z, if t.team.is_some() { t.pos.y } else { player.position.y + GROUND + 1.0 }, world::Body::Player);
             println!("t {:.2}: {} leaves the hand {:.2} m over the floor at the thrower's feet at {:.1} m/s, {:.1} degrees up (mass {:.1})", player.sim_time,
                      kit.def.label, t.pos.y - feet, v.length(), v.y.atan2(Vec2::new(v.x, v.z).length()).to_degrees(), kit.def.mass);
         }
-        commands.entity(e).insert(Grenade { kind: t.kind, velocity: t.velocity, fuse, landed: t.landed, set_off: false, spin, thrower: player.character,
-                                            roll_sound: 0.0, launched: player.sim_time, wet: false });
+        // (an AI thrower's is thrown by "no one", OTHER: no squad member's own, so no thrower's share of its blast)
+        commands.entity(e).insert(Grenade { kind: t.kind, velocity: t.velocity, fuse, landed: t.landed, set_off: false, spin,
+                                            thrower: if t.team.is_some() { OTHER } else { player.character },
+                                            roll_sound: 0.0, launched: player.sim_time, from: t.pos, wet: false, team: t.team });
     }
 }
 
@@ -551,7 +601,8 @@ fn hold_grenade(mut commands: Commands, mut player: ResMut<Player>, kits: Option
         (Some(kind), None, Some((joint, point))) => {
             let Some(kit) = kits.0.get(kind) else { return };
             let e = kit.spawn_model(&mut commands, Transform::from_translation(point), Some(joint));
-            trail(&mut commands, &mut player, kit, e, ale.as_deref_mut());
+            let salt = (kind as u32).wrapping_mul(0x85EB_CA6B) ^ (player.character as u32).wrapping_mul(0xC2B2_AE35);
+            trail(&mut commands, &mut player, kit, e, 1.0, salt, ale.as_deref_mut());
             held.0 = Some((e, kind));
         }
         (None, Some((e, _)), _) => {
@@ -562,19 +613,30 @@ fn hold_grenade(mut commands: Commands, mut player: ResMut<Player>, kits: Option
     }
 }
 
+/// A number of one throw's own for its trail's seed (`trail`): where it was let go, how fast, its
+/// type and whose it is, so two grenades let go in one step (two AI throwers') don't play one trail.
+fn throw_salt(t: &Thrown) -> u32 {
+    let bits = |v: Vec3| v.x.to_bits() ^ v.y.to_bits().rotate_left(11) ^ v.z.to_bits().rotate_left(22);
+    bits(t.pos).wrapping_mul(0x85EB_CA6B) ^ bits(t.velocity).wrapping_mul(0xC2B2_AE35) ^ (t.kind as u32).wrapping_mul(0x27D4_EB2F)
+        ^ t.team.map_or(0, |side| (side as u32 + 1).wrapping_mul(0x1656_67B1))
+}
+
 /// The attached effect type on grenade `e`: its ALE effects (grenade_trail's smoke) riding on it
-/// and its sounds (the Frag's hiss 10318b29).
-fn trail(commands: &mut Commands, player: &mut Player, kit: &GrenadeKit, e: Entity, ale: Option<&mut bf_viewer::ale_fx::AleAssets>) {
+/// and its sounds (the Frag's hiss 10318b29), `volume` of their usual loudness (the player's own are
+/// at 1; an AI thrower's by its distance). Their particles' seed is the simulation's time and the
+/// throw's own `salt` (`throw_salt`), not the entity's index (the ids a run hands out differ from
+/// the next run's, and with them the trail's particles, #240).
+fn trail(commands: &mut Commands, player: &mut Player, kit: &GrenadeKit, e: Entity, volume: f32, salt: u32, ale: Option<&mut bf_viewer::ale_fx::AleAssets>) {
     if let Some(ale) = ale {
         for (i, &effect) in kit.trail_fx.effects.iter().enumerate() {
             if let Some(fx) = ale.cached_recorded(effect) {
                 commands.spawn((Transform::default(), Visibility::default(),
-                                bf_viewer::ale_fx::AleEffect::new(fx, 0.0, 0x7A11_0000 ^ e.index() ^ i as u32), ChildOf(e)));
+                                bf_viewer::ale_fx::AleEffect::new(fx, 0.0, 0x7A11_0000 ^ player.sim_time.to_bits().wrapping_mul(0x9E37_79B9) ^ salt ^ i as u32), ChildOf(e)));
             }
         }
     }
     for &(id, _, _, _) in &kit.trail_fx.sounds {
-        player.sound_queue.push((id, 0.8));
+        player.sound_queue.push((id, 0.8 * volume));
     }
 }
 
@@ -682,7 +744,11 @@ fn fly_grenades(
             let burn = blast(&mut commands, &mut game.0, ale.as_deref_mut(), &mut images, &mut materials, kit, at, p, &mut delayed);
             // the explosion's effect type's own damage areas and shakes, the effect object's work
             // (play_effects.rs, #373: the Molotov's cloud h_1a256542, 78 FLAME a second for 1 s),
-            // beside the explosion's own Damage below; its look is the blast's, above
+            // beside the explosion's own Damage below; its look is the blast's, above. By the
+            // game's rules (`Rules::Game`): FUN_000d9a20 makes the weapon blast (0x22bfc0, at
+            // 0xd9cdc) and the explosion's effect (0x22cea0, at 0xd9cf3) in the same pass, and the
+            // effect ticks from its spawn; the blast object's delay (+0x2c, FUN_00225220) gates the
+            // blast's own gather and deal alone (DAMAGE_DELAY below), not the effect
             if !kit.blast_fx.damage.is_empty() || !kit.blast_fx.shakes.is_empty() {
                 effects.0.push(super::effects::EffectSpawn::new(kit.blast.blast_effect, at).without_look());
             }
@@ -743,14 +809,22 @@ fn fly_grenades(
             hit = true;
             if !g.landed {
                 if std::env::var("BF_GRENADE_LOG").is_ok() {
-                    println!("t {:.2}: {} down {:.2} s after leaving the hand, {:.1} m from the thrower", p.sim_time, kit.def.label,
-                             p.sim_time - g.launched, Vec2::new(pos.x - p.position.x, pos.z - p.position.z).length());
+                    // (from the controlled character for his own throws; an AI thrower's from where it left the hand: the
+                    // controlled character isn't the thrower, and the thrower moves on)
+                    let (origin, from) = if g.team.is_some() { (g.from, "the hand it left") } else { (p.position, "the thrower") };
+                    println!("t {:.2}: {} down {:.2} s after leaving the hand, {:.1} m from {from}", p.sim_time, kit.def.label,
+                             p.sim_time - g.launched, Vec2::new(pos.x - origin.x, pos.z - origin.z).length());
                 }
                 // squadmates close by dive away from a thrown one (EVT_GRENADE_NEAR ->
                 // GOAL_DIVE); not from one set down (a Roller, a Sentry). The test map's NPCs set
                 // to fight dive too; its dummies stand where they were put
+                // (an AI thrower's only for those hostile to its side: EVT_GRENADE_NEAR's scan takes
+                // a hostile's grenade within 10 m, a friend's within 7, FUN_00043f00; the friends'
+                // dive isn't in the demo, #386)
                 if !kit.placed() {
-                    for m in squad.0.iter_mut().filter(|m| !m.dead && m.npc.is_none_or(|n| n.fight) && m.position.distance(pos) < DIVE_RADIUS) {
+                    let side = g.team;
+                    for m in squad.0.iter_mut().filter(|m| !m.dead && m.npc.is_none_or(|n| n.fight) && m.position.distance(pos) < DIVE_RADIUS
+                                                           && side.is_none_or(|t| damage::hostile(t, m.team))) {
                         m.dive_from = Some(pos);
                     }
                 }
@@ -1056,6 +1130,21 @@ fn tint(mut commands: Commands, time: Res<Time>, mut tint: ResMut<ScreenTint>, m
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #240: a throw's trail seed is its own: the same throw gets the same one every run, and two
+    /// let go in one step from another place, with another speed, of another type or by another side
+    /// (the AI throwers' of #386) get another.
+    #[test]
+    fn a_throws_trail_seed_is_its_own() {
+        let throw = |x: f32, vz: f32, kind: usize, team: Option<u8>| Thrown { pos: Vec3::new(x, 1.5, -4.0), velocity: Vec3::new(3.0, 5.0, vz), kind, landed: false, team, by: None };
+        let base = throw_salt(&throw(2.0, -12.0, 0, Some(1)));
+        assert_eq!(base, throw_salt(&throw(2.0, -12.0, 0, Some(1))));
+        assert_ne!(base, throw_salt(&throw(2.5, -12.0, 0, Some(1))));
+        assert_ne!(base, throw_salt(&throw(2.0, -11.0, 0, Some(1))));
+        assert_ne!(base, throw_salt(&throw(2.0, -12.0, 1, Some(1))));
+        assert_ne!(base, throw_salt(&throw(2.0, -12.0, 0, Some(2))));
+        assert_ne!(throw_salt(&throw(2.0, -12.0, 0, Some(0))), throw_salt(&throw(2.0, -12.0, 0, None)));
+    }
 
     /// #161: the power by the charge (0x1348fd-0x134941): 0.01 for any charge up to 0.3 (a hold
     /// under 0.19 s at 1.6 a second), 1 at the full meter, linear between.

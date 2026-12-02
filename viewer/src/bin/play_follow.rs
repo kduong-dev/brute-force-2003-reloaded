@@ -227,13 +227,22 @@ pub struct Lead {
     /// his brain is in a goal that shortens an enemy's FUN_0002e330 clocks to 1.5 s (FUN_0002e2e0,
     /// `brain::quick`: in cover, stunned, knocked down, dodging)
     pub quick: bool,
+    /// a human controls him (FUN_00112800: the player's character): the sense step's
+    /// EVT_TGT_ENTRENCHED test takes the own world point of a human target (FUN_00044560 at 0x445b7,
+    /// play_throw.rs)
+    pub human: bool,
+    /// his side (char+0x9c: the team table's index) and whether he is alive and in the world: the
+    /// grenade goal's check for friends near its throw point walks the world's characters, dead and
+    /// absent ones left out (FUN_00034b20, play_throw.rs)
+    pub team: u8,
+    pub alive: bool,
 }
 
 impl Lead {
     /// `u` as a leader.
     pub fn of(u: &Player) -> Lead {
         Lead { who: u.who(), at: u.position, point: u.router.own.point, class: class(u), head: brain::ray_point(u), hips: missile::root_point(u), raising: u.fire_state.raising(),
-               quick: brain::quick(u) }
+               quick: brain::quick(u), human: u.controlled, team: u.team, alive: !u.dead && !u.absent }
     }
 }
 
@@ -931,7 +940,7 @@ mod tests {
 
     /// The leader standing at `at` on point `point`.
     fn leader(at: Vec3, point: Option<u32>) -> Lead {
-        Lead { who: Who::Squad(3), at, point, class: 1, head: at, hips: at, raising: false, quick: false }
+        Lead { who: Who::Squad(3), at, point, class: 1, head: at, hips: at, raising: false, quick: false, human: false, team: 0, alive: true }
     }
 
     /// The five distances: WINGMAN's 8, 10, 7, 7, 4 and FOLLOW's 1.4 times them.

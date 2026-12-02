@@ -3,33 +3,31 @@
 ## Not done
 
 * #26: repositioning for a clear line (REPOSITION_LOS_TO_TGT, ATTACK_REPOS), calling for help,
-  investigating noises and bodies, the idle variations (pauses, cautious looks, crouches, walks),
-  grenades. (ATTACK_VARY's strafes, crouches and dodges are #385's: [vary.md](vary.md).)
+  investigating noises and bodies, the idle variations (pauses, cautious looks, crouches, walks).
+  (ATTACK_VARY's strafes, crouches and dodges are #385's: [vary.md](vary.md); the grenade throw is
+  #386's: [throw.md](throw.md), what it leaves is listed there.)
 * Of ATTACK_VARY's behaviours and the restarts (#385, #405; [restarts.md](restarts.md)): the goals
-  the demo doesn't push, whose end would start the attack goal again too: THROW_GRENADE
-  (TGT_IN_GROUP 21.75, TGT_ENTRENCHED 21.5: #386), DIVE (GRENADE_NEAR 28) and HIDE (event 93 at 27,
-  which ATTACK_VARY's update posts as it fails with its target beyond the held gun's reach and
-  unreachable, 0x2d94f-0x2d958: the demo stands there, as a draw again without HIDE would come every
-  frame); GOAL_DODGE_RND (61, h_0bb586cf's EVT_SHOT_AT goal; its start 0x406f0 isn't read, so it's
-  taken as refused and the entry comes to its NOOP); EVT_SHOT_AT's quick goal h_17b8a295 (char+0x578
-  = 20 and a 4 s timer, not identified); ATTACK_GUARD_CROUCH's crouch (`default`'s goal at the home
-  area's edge: the demo's 43 stands and fires); the goal record's 4 s (+0x84) that ends a goal
-  resumed past it (0x37e07: the demo's restarts always start the goal); the line 0f79cae7 at a fire draw (#36); WALK_LATERAL's
-  and WALK_BACK's walk (no enemy entry draws them; they'd walk as the runs do but at the walk); the
-  feelers' rise on a slope for the dodges' 5 m test (FUN_00115b00); the gate's tick of the fire timer
-  only when the demo has a target to fire at (the game's ticks it whenever the attack check gets past
-  its reason 5, the target seen or not); the view's turn onto the look before a walk's first round
-  (FUN_0004dc10: the demo's aim is on the target at once). As read and kept: the pause timer is never
-  counted down, so after a strafe drawn as a pause behaviour (or every pause behaviour refused) the
-  character stands holding fire until its goal starts again; with its target idle in the open and
-  not shooting at it nothing starts it again (answers-385 §3), and no take shows an ATTACK_VARY enemy
-  left alone that long (todo/26's shot V1). A fresh brain's first draw is a pause one (the init
-  starts the pause timer). Footage: V1 isn't filmed.
+  the demo doesn't push, whose end would start the attack goal again too: DIVE (GRENADE_NEAR 28) and
+  HIDE (event 93 at 27, which ATTACK_VARY's update posts as it fails with its target beyond the held
+  gun's reach and unreachable, 0x2d94f-0x2d958: the demo stands there, as a draw again without HIDE
+  would come every frame); GOAL_DODGE_RND (61, h_0bb586cf's EVT_SHOT_AT goal; its start 0x406f0 isn't
+  read, so it's taken as refused and the entry comes to its NOOP); EVT_SHOT_AT's quick goal h_17b8a295
+  (char+0x578 = 20 and a 4 s timer, not identified); ATTACK_GUARD_CROUCH's crouch (`default`'s goal at
+  the home area's edge: the demo's 43 stands and fires); the goal record's 4 s (+0x84) that ends a goal
+  resumed past it (0x37e07: the demo's restarts always start the goal); the line 0f79cae7 at a fire
+  draw (#36); WALK_LATERAL's and WALK_BACK's walk (no enemy entry draws them; they'd walk as the runs do
+  but at the walk); the feelers' rise on a slope for the dodges' 5 m test (FUN_00115b00); the gate's
+  tick of the fire timer only when the demo has a target to fire at (the game's ticks it whenever the
+  attack check gets past its reason 5, the target seen or not); the view's turn onto the look before a
+  walk's first round (FUN_0004dc10: the demo's aim is on the target at once). As read and kept: the
+  pause timer is never counted down, so after a strafe drawn as a pause behaviour (or every pause
+  behaviour refused) the character stands holding fire until its goal starts again; with its target
+  idle in the open and not shooting at it nothing starts it again (answers-385 §3), and no take shows
+  an ATTACK_VARY enemy left alone that long (todo/26's shot V1). A fresh brain's first draw is a pause
+  one (the init starts the pause timer). Footage: V1 isn't filmed.
 * Of the cover (#384), not done: the help call EVT_ALARM_CLOSE_RANGE the pick posts (part F); the
   squad's side (a squad record's 10 s re-pick, the leader's EVT_ORDER_* broadcasts, FUN_0002fa90's
-  turns out of cover: no level character has a squad record); the cover grenadier's throws
-  (brain+0x464 bit 2, THROW_GRENADE from the walk and from state 7: part D) and DEBUG1's start again
-  after one (#386; after EVT_SHOT_AT's dodge and a hit reaction it does since #385, restarts.md); the arrival's slow-down
+  turns out of cover: no level character has a squad record); the arrival's slow-down
   (FUN_0002fba0); the look the pick sets toward its route (brain+0x478, the sensor's vtable +0x3c,
   brain+0x3c4 bit 14); the threat score's Molotov runner and grenadier cases; FUN_00023d00's second
   gun (the held gun's reach only); the flank test as the game's (it reads FUN_0004d140's answer
@@ -37,7 +35,8 @@
   reach and the ray clear, from the target's hips and head since #244's fix round:
   `Sensor::sees_at`); the timed re-pick's gate
   for a pushed goal (+0x88 bit 13: the demo's pushed goals stand the cover goal aside, its end called,
-  restarts.md); FUN_000237b0's carrying on of the
+  restarts.md, but for the cover grenadier's push, which pauses the cover goal, and the gate isn't
+  modelled for it); FUN_000237b0's carrying on of the
   last seen place by the target's velocity (the sensor keeps no velocity: the peek's side takes the
   place itself); a crouch-walking type's walk kept crouched (FUN_0004d970 keeps the crouch at a walk
   for one; the demo's walk stands it up); a dodge sent while a hit reaction is due is dropped
@@ -51,9 +50,10 @@
   it, 0x3057b). The draw again after a refusal uses the same number (the game draws a fresh one).
   Footage: C1-C5 (todo/26's shot list: the cover cycle's timings and peeks with the 23 s re-pick,
   the 8 m rule, the three hits, the flank with its +30 degrees, DEBUG1's half-hit-points cover)
-  aren't filmed, nor answers-384's peek with the grenades off, the restart across a throw, or a live
-  read of the hips.
-* Of the fallback (#383): the Supermutant's pound and the Shadoon's rocks, which its entry draws
+  aren't filmed, nor answers-384's peek with the grenades off or a live read of the hips (the restart
+  across a throw is take06's, [throw.md](throw.md)).
+* Of the fallback (#383): the Shadoon's rocks (118) and pound (117, which needs the Shadoon's skill class; the Supermutant's
+  pound, 116, is #374's: [NPC skills](../skills/npc-skills.md)), which its entry draws
   first; the crouch-to-stand wait before the walk; the line fe56cd97; a squad type's walk (it has no
   drive). (MOVE_BACK's draw, ATTACK_VARY's RUN_BACK / WALK_BACK, and the 85 that stays queued under a
   preemption and starts the fallback again when it ends are #385's.) What a refused restart does with
@@ -83,9 +83,9 @@
   brain who threw them.
 * A warp's FUN_0004c5e0 for a living character (it checks the home point again, FUN_0014f7a0,
   and goes through a world list at [0x469ab0]+0x1348) isn't done.
-* The marines' follow is the squad's (`squad_ai`): they set off within 0.2 s of Tex and run
-  abreast or ahead of him. In take11 they set off 1.6-2.2 s after him, trailed him, and stopped
-  9.1 and 10.2 m behind him, opposite his heading. The game's wingman follow (FUN_00020b10) is a
-  state machine of 17 states with its own distances (8, 10, 7, 7, 4 m); its follow distance,
-  side and start delay aren't readable without tracing those states: the wingman follow's own
-  ticket.
+* The marines' wingman follow (#331, [confed-marines.md](confed-marines.md)) sets them off at
+  d0, 11.2 m, 1.2 and 2.0 s after Tex's first step against take11's about 1.5 and 2.1 s: within
+  the take's sampling, without the game's ~0.15 s reaction lag (not traced).
+* Of the scripted goals (#428, [scripted-goals.md](scripted-goals.md)): every goal of the ai-triggers' lists but
+  GUTTERBALL and GROUNDSHAKE (taken as refused: PURSUE, SURPRISE, IDLE and TURN to a point, ATTACK, THROW_GRENADE
+  at a point ...), the exit events, GOAL_FINISHED's send, the hold mark, and take04's first bowl's pace.

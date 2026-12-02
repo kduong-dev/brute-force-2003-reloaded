@@ -528,3 +528,38 @@ todo/28-tutorial's takes:
     the fire timer running); F2b's default draw as round 1 (a RUN_LATERAL out of its home area at 36.60).
     The wall sentry: the same 55 events (its h_0bb586cf draw, ATTACK_GUARD or ATTACK_GUARD_CROUCH, differs
     from run to run on one build: both stand and fire). The test map's Filthy Mutant fallback: the same.
+* **#386, the grenade throw** (`BF_MUTE=1 BF_BACKGROUND=1`, captures at 15 fps and, for the cadence, a 60 Hz
+  step; the recipes are in [test-hooks.md](test-hooks.md), the numbers against take06 and take08 in
+  [throw.md](throw.md) "Against the footage"): the Frag Ugly's IN_GROUP throws at the squad: the use 0.23 s after
+  the goal starts, the release 0.68 s after the use, the goal done 1.02 s after it, the next throw **9.30 s**
+  after the first (take06 9.24-9.28, take08 about 9.4); its ENTRENCHED throws from Tex's cover point: the
+  posts 3.00 s apart, kept while its cover goal holds the point, the throw point 6.0 m from the cover point
+  at 23.0 m (power 0.57) and 14.3 m (0.36), the grenade 1.33 s in the air and the blast 1.53 s after its first
+  contact; a throw from a crouch (`BF_TEST_AI_THROW` at 31 s with it crouched at h_157fd721): the goal starts at
+  30.93 s, the use at 31.13 s plays no throw (the stand-up) and spends no grenade, the goal ends 1.07 s later and
+  DEBUG1's start finds its point 0.67 m off (take06's 0.60 m) and runs ATTACK_VARY; the friend guard (a Molotov
+  Mutant 17 m from the throw point refused every group event for 12 s, and none with the mutants put away) and
+  the 11 m rule; the ledge Ugly's event throws (Molotovs, 32-35 m off) and a made-up cover grenadier's push from
+  its walk to cover (`BF_TEST_GRENADIER`: the cover goal goes on after it). Frames: the Ugly's overhand throw at
+  17 m (the squad's clip: wind-up, arm over the head, release at the log's release, follow-through) and the
+  stand-up that throws nothing. **Not checked:** the pushes from state 7 and state 8; a take of an
+  ENTRENCHED throw or a cover grenadier (none exists); the grenade in the thrower's hand. **Unchanged against
+  main** (bf_play_99241a6, 15 fps): the player's full Frag on the test map (the same "2.13 m over the floor at 25.6
+  m/s, 6.0 degrees up"), e23's take08 staging (F1) and the tutorial's first patrol (the same brain and combat
+  log, line for line, 72 and 83 lines, but the grenade types the loader lists: the Molotov is in now), and
+  sdm_e34's `BF_AUTOPILOT=1` (frames 0, 20 ... 520: 22 of 26 identical, the others within the noise of two
+  runs of this build against each other, 21 of 26, whose frames 480 and 500 differ in 94% of their pixels; the
+  autopilot's Frag leaves the hand at 30.13 s, comes down at 31.00 and goes off at 32.53 s in both builds).
+* **#386's fix round** (the review's, same recipes): **the cover grenadier's walk asks every frame until the
+  start accepts it** (brain+0x534 bit 8 is set only when FUN_00024540 returns 1, 0x31308-0x3132d): the ledge
+  Ugly's push at Tex (no squad, Tex at (-65.3, 54.8), 24 m off, the others put away) is refused at 12.40 s by the
+  throw's first world ray and **accepted at 12.73 s** as it walks on (24.4 m, power 0.61): use 13.00, release
+  13.73 (2.29 m over the floor under its hand: the log was measured at Tex's feet, 6.98 m, before), the goal
+  done at 14.07 s with "its cover goal goes on", the walk arriving at 14.93 s; the second walk's push is refused
+  through 26.13 s and accepted at 26.53 s (23.5 m, power 0.59), where the first build, asking once at the walk's
+  first frame, was refused every time. **A throw takes over a fallback walk:** the Frag Ugly (Tex at (-65.3,
+  58.0)) starts MOVE_BACK at 21.93 s (`BF_TEST_MOVE_BACK`) and an IN_GROUP post at 22.4 s starts the goal at
+  22.33 s (11.9 m, power 0.30) with "MOVE_BACK over: GOAL_THROW_GRENADE takes over" (`fallback::interrupted`,
+  which `took_over` had made dead by dropping the walk first), the use at 22.53 s, the goal done at 23.60 s.
+  `BF_GRENADE_LOG`'s "m from the thrower" for an AI grenade is from the hand it left ("57.3 m from the hand it
+  left" for a Molotov over the ledge's edge). `cargo build --bins` clean, `cargo test --bins` 436 passed.

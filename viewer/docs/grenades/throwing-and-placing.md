@@ -45,6 +45,21 @@
     the hand isn't traced (#161's shot D would show it). Before #161 the demo threw at 12-20 m/s,
     0.25 rad below the crosshair's ray (fitted to a recording looking down), so a level throw
     landed ~5 m ahead where the game's goes ~26 m.
+  * **The AI's throw** (#386, GOAL_THROW_GRENADE, [brain/throw.md](../brain/throw.md)): a level
+    character's brain begins the same throw (`Player::throwing`: the stance's `throw_grenade` clip, its
+    reach and release events) with the power its goal gives, the throw's distance x 0.025 at most 1
+    (0x35091). Its start sets char+0x748 bit 2 (0x353ce), which makes FUN_00122ea0 return 12 + 18 p^2
+    (0x3a5020, 0x3a5024) instead of 16 + 7 p^2, and the release (0x117be4) rotates (0, sin 15, -cos 15)
+    by the sensor's frame (vtable +0x28, 0x117d68), not the player's aim: `grenade::ai_throw_velocity`
+    with the AI's view (the body has turned to it by the release) and the grenade's mass, so a Frag
+    (0.9 kg) at 11 m leaves at 14.8 m/s, at 20 m 18.3 m/s, at 40 m 33.3 m/s. The release clears the
+    bit (0x117d01). An AI's grenade carries its thrower's side (`Thrown::team`): the dive of the
+    characters near its first contact (EVT_GRENADE_NEAR's `dive_from`) is for those hostile to that
+    side only (`damage::hostile`; the game's scan takes a hostile's grenade within 10 m and a
+    friend's within 7, FUN_00043f00; the demo keeps its 6 m, `DIVE_RADIUS`, and has no dive for the
+    thrower's friends), where the player's and the squad's grenades still make everyone near dive. Not done: the grenade in the AI's hand and
+    its hiss before the release (the grenade appears at the release event), and a throw cancelled by
+    a hit reaction before the release (the grenade is lost with it).
   * Checked (`-- --test BF_NO_SQUAD=1 BF_TEST_GOTO=0,30,0,60 BF_TEST_GO_AT=100
     BF_GRENADE_LOG=1 BF_CAPTURE_FPS=60`, facing away from the rack): at `BF_CAMERA_PITCH=-0.157`
     (#119 take01's -9 degrees) a full Frag (`BF_TEST_THROW=2.0,1.0`) leaves the hand 2.13 m over

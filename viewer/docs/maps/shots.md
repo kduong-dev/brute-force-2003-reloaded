@@ -42,5 +42,8 @@
     * `BF_CAPTURE_FPS=<n>` sets the capture's fixed step (default 15).
     * `BF_CAPTURE_EARLY=1` captures from the map's first frame, with no warm-up and no wait for
       the character or the LOADING cover (#311, menu.md "The level's start behind LOADING").
+    * `BF_CAPTURE_FREEZE=<n>` stops the simulation from captured frame n on. A capture repeats
+      from one run to the next (#240; `BF_DETERMINISTIC=0` turns that off, `BF_STATE_LOG=1` prints
+      what to compare when it doesn't): [testtools/captures.md](../testtools/captures.md).
     * `bf_level` with `BF_FX_TEST=<effect name>` (and `BF_FX_MOVE=<m/s>`) runs one effect in
       front of the view.

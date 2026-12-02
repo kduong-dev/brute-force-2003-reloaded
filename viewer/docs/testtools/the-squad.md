@@ -28,8 +28,17 @@
     (its skill, voice lines, camera, scope, Brutus not kneeling, its own face on the HUD at that
     place). Any other type is "a type of its own", as an NPC of it: its model, clips, HP, weapons,
     flesh, decals and damage are its type's; its behaviour is play_enemies.rs's (its hit
-    reactions by its personality, its stamina shield, refilled for the controlled one too, its
-    ragdoll, its death line), it has no skill (V says "<name> has no special skill") and says its
+    reactions by its personality while the AI drives it, none while a player controls it: the
+    controlled character's brain is off, FUN_00129530 with char+0x834 bit 3, and the brain's
+    CBT_DAMAGED case tests it first, 0x3e528, #200; its stamina shield, refilled for the
+    controlled one too, its
+    ragdoll, its death line), it has no skill (V says "<name> has no special skill") but the
+    Orbital Beam of the types that carry it (#200: the Confed Marine, the campaign's Confed allies, and
+    the demo's Red Hand and Subversive classes, #407), the Militia's Air
+    Strike (#203: [skills/air-strike.md](../skills/air-strike.md)), Gunthar Ghent's Cloak (#205: Gunthar
+    Ghent himself and the demo's Terrorist class, [skills/ghents-cloak.md](../skills/ghents-cloak.md)) and Tex's Berserker on the demo's Kingman
+    class (#407; [skills/other-characters-skills.md](../skills/other-characters-skills.md)), whose stamina its
+    skill then refills, not the enemies' refill, and says its
     type's chatter lines (#357: as a member of the squad every line it's asked, the order line,
     the hand-over's, the hurt, kill and death lines, from its type's `chatter-library`; as an NPC
     its hurt lines and death cry only), and its follow camera and death camera framing are its type's
@@ -216,11 +225,38 @@
       but the same two textures h_1ac02ad3 and h_1cbbb846. The ramps, the 2 and the fit's box are labelled in
       `character_class.rs`. `BF_DUMP_FACES=<dir>` (bf_play) writes the four derived portraits as raw RGBA. The voices are the campaign types'
       (terrorist_chatter, edward_kingman_chatter, mutant_chatter, mutant_super_chatter, #357's rule; no
-      sdm chatter library exists for them). The skill block is the campaign type's, kept (Kingman's
-      CSKILL_KINGMAN 5, the Supermutant's CSKILL_BOSS_SUPERMUTANT 17, the Molotov Mutant's
-      CSKILL_MOLOTOV_MUTANT 20, the others none), but the skills themselves aren't built (the
-      briefcase #201, the ground pound #212, the self-destruct #211, the corpse eater #210), so V
-      says "has no special skill" for all eight. A class has the sdm types' common camera, not the
+      sdm chatter library exists for them). The skill block is the campaign type's, kept (the
+      Supermutant's CSKILL_BOSS_SUPERMUTANT 17, the Molotov Mutant's CSKILL_MOLOTOV_MUTANT 20, the
+      Ugly and Filthy Mutants none); the ground pound is (#212: V plays the 1.97 s `Sc_w1_ground_pound`
+      and its burst, [skills/ground-pound.md](../skills/ground-pound.md)), and **the Molotov Mutant's is** (#211, the product owner's design: V lights a
+      bottle in his left hand, the HUD says "Self-Destruct", V again puts it away, a hostile within 5 m has him lunge and
+      burst: [skills/molotov-mutant.md](../skills/molotov-mutant.md); his class sets the stamina update the campaign type
+      lacks, so the bottle drains 3 a second, and so does a controlled campaign type's: `Skill::new` sets the flag on the
+      character's own copy; control passing to another member while he holds the bottle puts it away). **Four classes carry a
+      skill of the demo's own** (#407 and #205, the product owner's requests, labelled demo-own guess in their `why`
+      rows: `Class::skill`): the **Terrorist** Gunthar Ghent's **Cloak** (CSKILL_CLOAK 8, cost 6, recovery
+      1.5, max-stamina 100, no sounds; V or `BF_TEST_SKILL`, the HUD says "Cloak", he fades into the
+      refraction as Hawk does and a shot costs the gun's damage: [skills/ghents-cloak.md](../skills/ghents-cloak.md);
+      Flint's place, `BF_CHARACTER=flint BF_TEST_SQUAD_PRESET="0.3,terrorist_cell"`), the **Red Hand** and the
+      **Subversive** the Confed Marine's **Orbital
+      Beam** (CSKILL_ORBITAL_BEAM 9, cost 55, recovery 2.3, max-stamina 100; V or `BF_TEST_SKILL`, the
+      HUD says "Orbital Beam", the beam lands: [skills/other-characters-skills.md](../skills/other-characters-skills.md)),
+      and **Edward Kingman** Tex's **Berserker** (CSKILL_TEX 3, cost 6.5, recovery 1.2, the deathmatch
+      Tex's, objecttypes-dm.xml line 51, in place of his CSKILL_KINGMAN 5 whose briefcase #201 isn't built). Kingman also starts with
+      **two pistols**: **two Kman Autos**, both on his High ROF Ammo (demo-own, `Class::extra_gun`; the inventory holds the
+      two of one weapon: the HUD lists both, the switch swaps them and a reload takes from the one reserve,
+      against his data: his `<limit-weapon one="0 8" two="8 8">` gives slot 2 no class, and the demo's
+      `spawn_unit` doesn't check it; switched between as usual, no dual wield). Since #410 each Kman Auto
+      belongs to a side and its hand, the first on his right hip and in his right hand, the second on his left
+      hip and in his left hand (`play_holster.rs`), and with the left one in hand he aims and fires left-handed
+      (his arms exchanged, `play_mirror_arm.rs`). In Berserker both are drawn, each by its own hand from its own
+      hip, and the arm without the gun in hand is **posed as the mirror of the other** (demo-own: only Tex's model
+      has a SECOND_HAND and berserk clips), so it aims and kicks as the other does, and both fire; hanging,
+      walking and running the arms are plain mirrors across his torso, aiming across the aim's plane (#409). His
+      hands draw and holster (`play_reach.rs`, #410): the swap goes side to side, the hand in use putting its gun
+      on its own hip and the other drawing from the other hip. The Terrorist Cell's bottom seat is the
+      Red Hand: `BF_CHARACTER=brutus BF_TEST_SQUAD_PRESET="0.3,terrorist_cell" BF_TEST_SKILL=2.5` fires the
+      beam; `BF_CHARACTER=hawk` is the Subversive, the default Tex's place Kingman. A class has the sdm types' common camera, not the
       campaign type's 1.55 m (the body filled the lower 40% of the screen): 3.2 m at 1 degree, every class, by
       the rule (the sdm Militia's block for the militia-model terrorists, the same set for the bosses and the
       mutants, whom no sdm type matches; the product owner chose it for the two bosses over the sdm Hunter

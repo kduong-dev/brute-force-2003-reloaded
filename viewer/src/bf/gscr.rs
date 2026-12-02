@@ -100,9 +100,10 @@ impl Lua {
 
 /// The value of a global the game registers for its scripts (FUN_0026b7d0), None for one it
 /// doesn't: the entity types (names 0x3bb1dc, values 0x3bb214), the event types (names 0x3bb24c,
-/// values 0x3bb288), the axes (0x3bb2c4, by place) and the path and attachment flags (pushed one
+/// values 0x3bb288), the axes (0x3bb2c4, by place), the path and attachment flags (pushed one
 /// by one: USE_SCRIPT_DURATION 1, POSITION 2, PATH_POSITION 2, ORIENTATION 4, LOOK_AT 8,
-/// ENTITY_RELATIVE 32, PARENT_CHILD 64).
+/// ENTITY_RELATIVE 32, PARENT_CHILD 64) and an attachment's `target_type` ROOT 0 (the string at
+/// 0x405cdc, 0x26c1d2-0x26c221).
 pub fn constant(name: &str) -> Option<f64> {
     let v = match name {
         "UNKNOWN_ENTITY" => 0, "COMPOUND" => 1, "DEFORMABLE" => 2, "CAMERA" => 3, "MONITOR" => 4, "LIGHT" => 5, "SOUND" => 6,
@@ -113,7 +114,7 @@ pub fn constant(name: &str) -> Option<f64> {
         "START_PSYS_PROP_ANIM" => 14,
         "X_AXIS" => 0, "Y_AXIS" => 1, "Z_AXIS" => 2, "NEG_X_AXIS" => 3, "NEG_Y_AXIS" => 4, "NEG_Z_AXIS" => 5,
         "USE_SCRIPT_DURATION" => 1, "POSITION" => 2, "PATH_POSITION" => 2, "ORIENTATION" => 4, "LOOK_AT" => 8,
-        "ENTITY_RELATIVE" => 32, "PARENT_CHILD" => 64,
+        "ENTITY_RELATIVE" => 32, "PARENT_CHILD" => 64, "ROOT" => 0,
         _ => return None,
     };
     Some(v as f64)
@@ -374,18 +375,58 @@ pub struct PathAnimation {
     pub event_flags: u32,
 }
 
-/// The path animation flags (the globals FUN_0026b7d0 registers; the running event tests its
-/// +0x28 with them, 0x275290).
+/// The path animation and attachment flags (the globals FUN_0026b7d0 registers; the running
+/// events test their +0x28 with them: the path's update 0x275290, the attachment's 0x276a40).
 pub mod flags {
     /// USE_SCRIPT_DURATION: runs until the script ends (0x275250: no end time)
     pub const USE_SCRIPT_DURATION: u32 = 1;
-    /// POSITION: the target goes to the path's point
+    /// POSITION: the target goes to the path's point; an attached child to its parent's place
     pub const POSITION: u32 = 2;
-    /// ORIENTATION: and turns as the path's keys do
+    /// ORIENTATION: and turns as the path's keys do; an attached child as its parent does
     pub const ORIENTATION: u32 = 4;
     /// LOOK_AT: with ORIENTATION, it looks along the path instead (FUN_0028b000 from `up` and
-    /// `front`)
+    /// `front`); an attached child without ORIENTATION or PARENT_CHILD turns its `front` axis at
+    /// its parent's origin (0x276d67)
     pub const LOOK_AT: u32 = 8;
+    /// ENTITY_RELATIVE: an attached child's `offset` is turned by its parent's 3x3 before it's
+    /// added (FUN_00066160 at 0x276c51); no script of the game's has it
+    pub const ENTITY_RELATIVE: u32 = 32;
+    /// PARENT_CHILD: the attachment keeps the child where it stood against its parent at the
+    /// begin (0x2768d0: `inv(T_parent) x T_child`), its `offset` unread
+    pub const PARENT_CHILD: u32 = 64;
+}
+
+/// An ATTACH_ENTITY's parameters (the event's record, FUN_0026cb40 case 8: `new 0xb0`,
+/// FUN_00276700 -> FUN_002767e0; the running event's vtable 0x3926c8, its begin 0x2768d0 and its
+/// update 0x276a40). The event's first entity is the child (the record's +0x3c), its second the
+/// parent (+0x40). 47 in the game's scripts: cameras on characters (m01_a's FOV_camera_0 on Tex,
+/// m09_b's camera_startup_02 on a marine), e40's eight spawn-triggers and e16's destroyer on a
+/// ship or a character, point lights and effect objects on vehicles.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Attach {
+    /// `duration` (s; the record's +0x38 in ms: FUN_0026cb40 multiplies it by the double 1000.0 at
+    /// 0x3a53e0, 0x26cd8a-0x26cd9a): the event ends at its start plus this (+0x1c, 0x2768e7), and
+    /// nothing is put back then. 10000 on 40 of the 47, "to the script's stop"
+    pub duration: f32,
+    /// `offset` (+0x48..+0x50): the child's place from its parent's, in world axes (turned by the
+    /// parent only with ENTITY_RELATIVE); not read with PARENT_CHILD
+    pub offset: Vec3,
+    /// `up` / `front` (+0x58 / +0x5c, axes: X_AXIS 0 .. NEG_Z_AXIS 5; read, as `flags`, by the
+    /// optional-int reader FUN_0026b730): the frame LOOK_AT builds (FUN_0028b000); Y_AXIS and
+    /// NEG_Z_AXIS on all 47
+    pub up: i64,
+    pub front: i64,
+    /// `target_type` (+0x54, read inline in case 8 at 0x26d2c6-0x26d2ec, the key 0x405b44): 0 for
+    /// ROOT (a global the game registers with the value 0.0, the string at 0x405cdc,
+    /// 0x26c1d2-0x26c221), the parent's own transform; another value with a `target_part` takes a
+    /// part of the parent's model (0x276b30), which no script does
+    pub target_type: i64,
+    /// `target_part` (+0x60: the part's name), None on all 47
+    pub target_part: Option<String>,
+    /// `flags` (+0x28): POSITION, ORIENTATION, LOOK_AT, ENTITY_RELATIVE, PARENT_CHILD (`flags`);
+    /// USE_SCRIPT_DURATION when the table has no `duration` (the common record's rule, as the
+    /// path's)
+    pub flags: u32,
 }
 
 /// A USER_EVENT's `user_event_data` = "<code>, <n>, args" (FUN_001753f0: sscanf "%d, %d", then
@@ -412,6 +453,102 @@ impl UserEvent {
     pub fn int(&self, i: usize) -> i64 {
         self.args.get(i).and_then(|s| s.split(':').next()).and_then(|s| s.trim().parse::<f64>().ok()).map_or(0, |v| v as i64)
     }
+
+    /// The whole number of a `key=value` argument, None when there is none by that name or it
+    /// isn't a number. Code 120's data is of this kind: `dur=1000, type=0, color=0, r=0, g=0,
+    /// b=0`, which FUN_001753f0 (case 0x78) reads with the format at 0x40c6b0 ("dur=%d, type=%d,
+    /// color=%d, r=%d, g=%d, b=%d", in that order, one `%d` each).
+    pub fn keyed(&self, key: &str) -> Option<i64> {
+        self.args.iter().find_map(|a| a.strip_prefix(key)?.trim_start().strip_prefix('=')?.trim().parse::<i64>().ok())
+    }
+
+    /// Argument `i` as a real number (0 when it isn't one).
+    fn real(&self, i: usize) -> f32 {
+        self.args.get(i).and_then(|s| s.trim().parse::<f32>().ok()).unwrap_or(0.0)
+    }
+
+    /// Argument `i` as the name between its angle brackets (`<Sc_w1_idle_cautious>`), None for
+    /// `<null>` or an argument that isn't one: FUN_001753f0 reads them with `<%[^>]>` and hashes
+    /// them (FUN_00234c90 / FUN_002383b0), leaving 0 for `<null>`.
+    fn name(&self, i: usize) -> Option<String> {
+        let s = self.args.get(i)?.trim().strip_prefix('<')?.strip_suffix('>')?.trim();
+        (!s.is_empty() && !s.eq_ignore_ascii_case("null")).then(|| s.to_string())
+    }
+
+    /// Code 104's fields: `104, 5, k, <clip>, rate1, rate2, int5, ms, int7, blend, f9, flag`
+    /// (FUN_001753f0 case 0x68, the format `%d, <%[^>]>, %f, %f, %d, %d, %d, %f, %f, %d` at
+    /// 0x40c640). None for another code or a record without a clip name.
+    pub fn clip(&self) -> Option<ClipPlay> {
+        if self.code != 104 {
+            return None;
+        }
+        let name = self.name(1)?;
+        Some(ClipPlay {
+            hash: h(&name),
+            name,
+            k: self.int(0),
+            ease: self.real(2),
+            rate: self.real(3),
+            mode: self.int(4),
+            ms: self.int(5),
+            int7: self.int(6),
+            blend: self.real(7),
+            weight: self.real(8),
+            flag: self.int(9) != 0,
+        })
+    }
+
+    /// Codes 113 and 115's fields: `113, 2, ms, <part>, <bone>` (FUN_001753f0 cases 0x71 / 0x73,
+    /// the format `%d, <%[^>]>, <%[^>]>` at 0x40c674), the two names `<null>` in all eight uses
+    /// in the game's scripts. None for another code.
+    pub fn look(&self) -> Option<LookAt> {
+        if self.code != 113 && self.code != 115 {
+            return None;
+        }
+        Some(LookAt { ms: self.int(0), part: self.name(1), bone: self.name(2) })
+    }
+}
+
+/// A code 104's clip play (`UserEvent::clip`): the animation to play on a character and how. The
+/// fields are named as the handler 0x1721ca uses them (the block FUN_000ce0e0 fills, copied to
+/// the player FUN_00234190 makes; the blink's use of the same block settled which is which,
+/// faces.md):
+///  * `ease`, the data's first real (`rate1`, block +0x10): the transition from the pose the node
+///    had to the clip's, in seconds (0x2536f0; 1.0 in all 20 uses of the game's scripts);
+///  * `rate`, the second (`rate2`, block +8, the player's +0x28): the clip's play rate, the time
+///    advancing by dt x it (the player's step, FUN_00233f80; 1.0, but 0.5 on m01_a's feral, 0.38
+///    and 0.17 in m01_b_vengar's two);
+///  * `mode`, the int before `ms` (FUN_00172400's switch: 0 and 3 pick the mode 0xf9d40e62, 1 and
+///    4 0xef2532de, 2 and 5 0x0ea20ad9; 3-5 set a flag bit): 0 and 1 in the data. At the clip's
+///    end (FUN_00233d40) 0xf9d40e62 holds the length and ends, 0xef2532de loops, 0x0ea20ad9 ping-
+///    pongs; the flag bit plays the clip from its end backwards;
+///  * `ms`, the record's duration, never an end (every USER_EVENT runs to its script's stop);
+///  * `weight`, `f9` (block +0x18, the player's +0x2c): the clip's weight over the transition,
+///    1.0 in the data; `blend` (block +0x14) and `int7` (a byte that calls FUN_000120d0) and
+///    `k` (the script player's pause, 0 in the data) aren't used by the animation attach;
+///  * `flag`: the request kind 0xf4e18a7c in place of the play's 0x1a4e765d (not read).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClipPlay {
+    pub name: String,
+    pub hash: u32,
+    pub k: i64,
+    pub ease: f32,
+    pub rate: f32,
+    pub mode: i64,
+    pub ms: i64,
+    pub int7: i64,
+    pub blend: f32,
+    pub weight: f32,
+    pub flag: bool,
+}
+
+/// A code 113 or 115's fields (`UserEvent::look`): the record's duration in ms (never an end) and
+/// the two optional names (a hardpoint on the target's model and a bone), `<null>` in the data.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LookAt {
+    pub ms: i64,
+    pub part: Option<String>,
+    pub bone: Option<String>,
 }
 
 /// What an event does (its type, the event record's +0, FUN_0026cb40).
@@ -421,7 +558,9 @@ pub enum EventKind {
     User(UserEvent),
     /// START_PATH_ANIMATION (6): its first entity follows its second, a path
     Path(PathAnimation),
-    /// any other type, by its global's value (ATTACH_ENTITY 8 ...: #232's), with its table
+    /// ATTACH_ENTITY (8): its first entity rides its second (#392)
+    Attach(Attach),
+    /// any other type, by its global's value, with its table (none in the game's scripts)
     Other(i64, Table),
 }
 
@@ -516,6 +655,18 @@ fn event(t: &Table) -> Result<Event, String> {
                 .unwrap_or(if params.get("duration").is_none() { flags::USE_SCRIPT_DURATION } else { 0 }),
             event_flags: params.num("event_flags").unwrap_or(0.0) as u32,
         }),
+        // (FUN_002767e0's fields from the table FUN_0026cb40 read; the defaults its other branch
+        // sets, Y_AXIS up and NEG_Z_AXIS front)
+        8 => EventKind::Attach(Attach {
+            duration: params.num("duration").unwrap_or(0.0) as f32,
+            offset: params.get("offset").and_then(Lua::vec3).unwrap_or(Vec3::ZERO),
+            up: params.num("up").unwrap_or(1.0) as i64,
+            front: params.num("front").unwrap_or(5.0) as i64,
+            target_type: params.num("target_type").unwrap_or(0.0) as i64,
+            target_part: params.str("target_part").filter(|s| !s.is_empty()).map(str::to_string),
+            flags: params.num("flags").map(|f| f as u32)
+                .unwrap_or(if params.get("duration").is_none() { flags::USE_SCRIPT_DURATION } else { 0 }),
+        }),
         k => EventKind::Other(k, params),
     };
     Ok(Event { time, entities, kind })
@@ -584,5 +735,68 @@ events =
         let EventKind::Path(p) = &s.events[2].kind else { panic!() };
         assert_eq!(p.flags, flags::POSITION | flags::ORIENTATION);
         assert_eq!(s.events[2].entities, vec!["camera_opening".to_string(), "path0".to_string()]);
+    }
+
+    /// Code 120's `key=value` data (m09_b_startup's red fade, M09_B_Whiteout's white): each value
+    /// by its name, whatever order they come in, and None for a name that isn't there or isn't a
+    /// number.
+    #[test]
+    fn reads_keyed_arguments() {
+        let u = UserEvent::parse("120, 1, dur=1000, type=1, color=1, r=191, g=0, b=0");
+        assert_eq!((u.code, u.variant), (120, 1));
+        let got: Vec<_> = ["dur", "type", "color", "r", "g", "b"].iter().map(|k| u.keyed(k)).collect();
+        assert_eq!(got, vec![Some(1000), Some(1), Some(1), Some(191), Some(0), Some(0)]);
+        assert_eq!(u.keyed("x"), None);
+        assert_eq!(u.keyed("du"), None, "a name is not a prefix match");
+        let u = UserEvent::parse("120, 1, b=7, dur = 250 ,r=x");
+        assert_eq!((u.keyed("b"), u.keyed("dur"), u.keyed("r")), (Some(7), Some(250), None));
+    }
+
+    /// Code 104's data as FUN_001753f0 reads it, for the game's own uses: e34_startup's Brutus
+    /// (a plain once clip), m01_a's feral (rate2 0.5) and e13_intro's looping one (int5 1, flag 1).
+    #[test]
+    fn reads_a_clip_play() {
+        let u = UserEvent::parse("104, 5, 0, <Sc_w1_idle_cautious>, 1.000000, 1.000000, 0, 11633, 0, 0.000000, 1.000000, 0");
+        let c = u.clip().unwrap();
+        assert_eq!((c.name.as_str(), c.hash), ("Sc_w1_idle_cautious", 0xe72f_d1a8), "the hash the tap's record holds at +0xc");
+        assert_eq!((c.ease, c.rate, c.mode, c.ms, c.weight, c.flag), (1.0, 1.0, 0, 11633, 1.0, false));
+        let c = UserEvent::parse("104, 5, 0, <Sc_w1_idle_general>, 1.000000, 0.500000, 0, 9966, 0, 0.000000, 1.000000, 0").clip().unwrap();
+        assert_eq!((c.ease, c.rate, c.ms), (1.0, 0.5, 9966));
+        let c = UserEvent::parse("104, 5, 0, <Sc_w1_idle_cautious>, 1.000000, 1.000000, 1, 14692, 0, 1.000000, 1.000000, 1").clip().unwrap();
+        assert_eq!((c.mode, c.blend, c.flag), (1, 1.0, true));
+        assert!(UserEvent::parse("105, 4, 0, 2, 1, 0, 1:wpoint1380").clip().is_none());
+        assert!(UserEvent::parse("104, 5, 0, <null>, 1, 1, 0, 1, 0, 0, 1, 0").clip().is_none(), "a clip with no name");
+    }
+
+    /// ATTACH_ENTITY's record (FUN_002767e0): e40's spawn-trigger on its dropship and m09_b's camera
+    /// on its marine, as the files write them (`ROOT` is the global 0).
+    #[test]
+    fn reads_an_attach() {
+        let src = r#"duration = 55.715;
+entities = { };
+events =
+{
+	{0.100000, ATTACH_ENTITY, {"trigger_spawn_enemyone", "shrikedrop"}, {duration = 10000.000000, offset = {11.936554,-24.599991,-1.613811}, up = Y_AXIS, front = NEG_Z_AXIS, target_type = ROOT, flags = POSITION + ORIENTATION + PARENT_CHILD}},
+	{0.032000, ATTACH_ENTITY, {"camera_startup_02", "m09_npc_confed_marine_3"}, {duration = 6.500000, offset = {-2.128784,0.580786,1.597473}, up = Y_AXIS, front = NEG_Z_AXIS, target_type = ROOT, flags = POSITION + LOOK_AT}}
+};"#;
+        let s = Script::parse("e40_shrike_dropship", src).unwrap();
+        // (sorted by time: m09_b's first)
+        let EventKind::Attach(a) = &s.events[0].kind else { panic!() };
+        assert_eq!((a.duration, a.flags, a.up, a.front, a.target_type), (6.5, flags::POSITION | flags::LOOK_AT, 1, 5, 0));
+        assert!((a.offset - Vec3::new(-2.128784, 0.580786, 1.597473)).length() < 1e-6);
+        assert_eq!(s.events[0].entities, vec!["camera_startup_02".to_string(), "m09_npc_confed_marine_3".to_string()]);
+        let EventKind::Attach(a) = &s.events[1].kind else { panic!() };
+        assert_eq!((a.duration, a.flags, a.target_part.as_deref()), (10000.0, flags::POSITION | flags::ORIENTATION | flags::PARENT_CHILD, None));
+    }
+
+    /// Codes 113 and 115 (`113, 2, ms, <part>, <bone>`): the duration and two names, `<null>` for
+    /// none, as in all eight uses.
+    #[test]
+    fn reads_a_look_at() {
+        let l = UserEvent::parse("113, 2, 3000, <null>, <null>").look().unwrap();
+        assert_eq!(l, LookAt { ms: 3000, part: None, bone: None });
+        let l = UserEvent::parse("115, 2, 13190, <null>, <Bip01 Head>").look().unwrap();
+        assert_eq!((l.ms, l.part, l.bone.as_deref()), (13190, None, Some("Bip01 Head")));
+        assert!(UserEvent::parse("111, 4, 1, 15000").look().is_none());
     }
 }

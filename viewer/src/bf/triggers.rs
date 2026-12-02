@@ -60,6 +60,11 @@ pub mod sig {
     /// EVENT_MATCH: an event-trigger's AI event seen (0x202dd0: the AI event passed on as this,
     /// #224)
     pub const EVENT_MATCH: i64 = 16;
+    /// GOAL_FINISHED: a character's scripted goal (an ai-trigger's goal list record) ended by its
+    /// timeout or its exit event (FUN_0003abe0 at 0x3ad36-0x3ad77: {iD the record's place in its
+    /// list + 1, the character as the subject, data -1}, to the triggers listening to the character).
+    /// No trigger in the data answers it (#428)
+    pub const GOAL_FINISHED: i64 = 23;
     /// SPAWNED: a spawn copy, to its listeners as it appears (FUN_002096e0)
     pub const SPAWNED: i64 = 24;
     /// FINISHED: a sound-trigger's sound ended (#223), a menu-trigger's menu closed (its update
@@ -654,8 +659,142 @@ pub enum Class {
     /// and the object's +0x71 bit 6 to `flag` (h_e8ce605a, +0x44); for a 6 (special use) its
     /// hazard kind +0x110 to `kind` (h_06761f1c, +0x48) and +0x114 to `time` (h_ea199c91, +0x4c)
     Property { reticule: i64, flag: bool, kind: i64, time: f32 },
+    /// ai-trigger h_e035e1e6 (vtable 0x395980, parser FUN_00203550, handler 0x204a30, update
+    /// 0x204ae0, #428): OPERATE hands each of its objects' brains its goal list (FUN_00203830): see
+    /// `AiTrigger`
+    Ai(AiTrigger),
     /// every other class: its base actions only, until its step runs it
     Other,
+}
+
+/// An ai-trigger's own attributes (its parser FUN_00203550, the constructor 0x1fc9d0's values
+/// where the data gives none) and its goal list (#428). Its OPERATE (the handler 0x204a30 -> the fire
+/// FUN_00203830) walks its objects (`h_0b6b92ba`: a spawn-trigger stands for its copy, 0x203897-0x2038a8)
+/// and, for each one with a brain, applies the settings below and pushes the list onto the brain's goal
+/// stack (play_ai_triggers.rs). 591 in the campaign; e23's give its Supermutant GOAL_ATTACK_SM_GUTTERBALL.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AiTrigger {
+    /// `personality` (+0x44, a name; 0 for ""): with one, the fire pops the goal stack to its bottom,
+    /// empties it and the event queues (FUN_00039f00, FUN_00055b50, FUN_00015fe0 at 0x2039a6-0x2039c2)
+    /// before the list; nothing in the ai-trigger's code hands the name itself to the brain
+    pub personality: u32,
+    /// `player-command` (+0x40; -1 by the constructor 0x1fca1e): for a squad type's brain (type+0x1a8
+    /// bit 0), 0-3 sets its command mode (FUN_00018040 at 0x203a3a)
+    pub command: i64,
+    /// `alignment` (+0x74; -1): not -1, the character's team set to it when it differs (its object's
+    /// vtable +0x9c / +0xa0) and the brain's contacts dropped (FUN_0004e030, 0x203972-0x2039a1)
+    pub alignment: i64,
+    /// `event` (+0x5c; 0): an AI event posted to the brain about the trigger's world point (0x203a3f-
+    /// 0x203b16). 0 on all 591 in the data
+    pub event: i64,
+    /// `world-point` (+0x60's handle, FUN_000ee560 with h_0fe604ae): the event's point
+    pub point: u32,
+    /// h_f27d26c9, the `locomotion` of the spawn-triggers (+0x70): not 0, the brain's move mode for a
+    /// goal that asks mode 0 (brain+0x460, 0x203949; FUN_0004d970: 1 creeps, 2 walks, 3 runs, 4 dashes)
+    pub locomotion: i64,
+    /// h_ed64ffe3 (+0x48 bit 0): FUN_00039980 (0x203b28) pops the goal stack down to its bottom goal or
+    /// to a scripted goal its exit event unlocked (+0x88 bit 8, which it clears)
+    pub pop_unlocked: bool,
+    /// h_e4d873b1 (+0x48 bit 1): FUN_00039f00 (0x203b34) pops the goal stack down to its bottom goal
+    pub pop_to_bottom: bool,
+    /// h_0886701d (+0x48 bit 2; set by the constructor 0x1fca29): the brain's +0x3c4 bit 1 cleared, its
+    /// steering's stage that turns aside from characters on (FUN_000255d0); false sets the bit
+    /// (0x20394f-0x20396c). False on 2 of the 591
+    pub avoid: bool,
+    /// h_0366699f (+0x48 bit 3): nothing in the fire reads it (false on all 591)
+    pub bit3: bool,
+    /// h_074c8d0d (+0x78 bit 0): the update, until the trigger's FIRST_UPDATE has gone (+0x3d bit 5),
+    /// empties the objects list to one empty handle (0x204aec-0x204b21), so it acts only on a subject a
+    /// relay binds to it (58 of the 591: m02, m04, m07_a)
+    pub no_objects: bool,
+    /// h_ee4ba31f and h_f6b6639a (+0x80 bits 0 and 1): a squad type's character held by a script
+    /// (FUN_00129470) or, with the second, released (FUN_001294c0), 0x2039f8-0x203a27 (false on all 591)
+    pub hold: bool,
+    pub release: bool,
+    /// the goal list `<h_066f7e0f>` (FUN_00203350), in the file's order
+    pub goals: Vec<ScriptedGoal>,
+}
+
+/// One record of an ai-trigger's goal list (`<h_066f7e0f ...>` inside `<h_066f7e0f>`): FUN_00203350
+/// loads each 0x1c-byte data record {+0 h_ebbd515f, +1 h_f1ab4905, +2 h_142eee21, +4 Type, +8 timeout,
+/// +0xc world-point, +0x10 exit-event, +0x14 h_e6e48951, +0x18 h_0b6b92ba} into a 0x40-byte runtime
+/// record (the two names resolved by FUN_000d6ac0), from which the fire builds a goal record
+/// (0x203b9c-0x203ce4) and pushes it (FUN_00055d30). A record whose Type is 0 is skipped (0x203b96).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ScriptedGoal {
+    /// `Type`: the goal's id (the GOAL_ table 0x3bcbb4), the record's +0x5c
+    pub goal: i64,
+    /// `timeout` (s): the record's +0x8c (-1: none), which the goal machine's step counts down for a
+    /// scripted goal and ends it at 0 (FUN_0003abe0 at 0x3ac9b-0x3ace8) unless `untimed`
+    pub timeout: f32,
+    /// `world-point`: the record's point (+0x14 by FUN_00058b60, +0x18 = 1), 0 for none
+    pub point: u32,
+    /// `exit-event` (+0x98) and h_e6e48951, its filter (+0x9c): while it isn't 0 the step asks
+    /// FUN_0004c970 with the filter whether the brain's queue makes the goal end (0x3acea-0x3ad2e)
+    pub exit_event: i64,
+    pub filter: u32,
+    /// h_0b6b92ba: the record's object (+0x58, +0x88 bit 11): the goal's target, a name (0 for none)
+    pub object: u32,
+    /// h_ebbd515f: the record's +0x88 bit 2 (0x203cc4; its reader not traced). True on 4 of the 803
+    pub bit2: bool,
+    /// h_f1ab4905: the record's +0x88 bit 1 is cleared (0x203c83-0x203c97), so the step doesn't count
+    /// its timeout. True on 170 (the 0.1 s and 0.01 s IDLEs at a point among them)
+    pub untimed: bool,
+    /// h_142eee21: the record's +0x88 bit 9 (0x203c9d-0x203caa): its exit event unlocks the goal (bit 8:
+    /// events may interrupt it, FUN_00039980 stops at it) instead of ending it. True on 12
+    pub unlocks: bool,
+}
+
+/// The goal list's element and its records' (h_066f7e0f, "goals" hashed), the record's object
+/// (h_0b6b92ba, the objects list's name) and its filter (h_e6e48951).
+const H_AI_GOALS: u32 = 0x066F_7E0F;
+const H_AI_GOAL_OBJECT: u32 = 0x0B6B_92BA;
+const H_AI_GOAL_FILTER: u32 = 0xE6E4_8951;
+/// The record's three flags (see `ScriptedGoal`).
+const H_AI_GOAL_BIT2: u32 = 0xEBBD_515F;
+const H_AI_GOAL_UNTIMED: u32 = 0xF1AB_4905;
+const H_AI_GOAL_UNLOCKS: u32 = 0x142E_EE21;
+/// The ai-trigger's own flags (see `AiTrigger`): h_ed64ffe3, h_e4d873b1, h_0886701d, h_0366699f,
+/// h_074c8d0d, h_ee4ba31f, h_f6b6639a, and h_f27d26c9 (the spawn-triggers' `locomotion`).
+const H_AI_POP_UNLOCKED: u32 = 0xED64_FFE3;
+const H_AI_POP_TO_BOTTOM: u32 = 0xE4D8_73B1;
+const H_AI_AVOID: u32 = 0x0886_701D;
+const H_AI_BIT3: u32 = 0x0366_699F;
+const H_AI_NO_OBJECTS: u32 = 0x074C_8D0D;
+const H_AI_HOLD: u32 = 0xEE4B_A31F;
+const H_AI_RELEASE: u32 = 0xF6B6_639A;
+const H_AI_LOCOMOTION: u32 = 0xF27D_26C9;
+
+/// An ai-trigger element's `AiTrigger` (FUN_00203550, the constructor 0x1fc9d0's values where the
+/// data gives none: -1 for player-command and alignment, h_0886701d on).
+fn ai_trigger(e: &Element) -> AiTrigger {
+    let goals = e.child(H_AI_GOALS).map(|l| l.children.iter().filter(|c| c.name == H_AI_GOALS).map(|g| ScriptedGoal {
+        goal: int(g, h("Type"), 0),
+        timeout: float(g, h("timeout"), -1.0),
+        point: name_of(g, h("world-point")),
+        exit_event: int(g, h("exit-event"), 0),
+        filter: g.attr(H_AI_GOAL_FILTER).and_then(|v| v.as_hash()).filter(|&f| f != h("")).unwrap_or(EVENT_FILTER_NONE),
+        object: name_of(g, H_AI_GOAL_OBJECT),
+        bit2: flag(g, H_AI_GOAL_BIT2),
+        untimed: flag(g, H_AI_GOAL_UNTIMED),
+        unlocks: flag(g, H_AI_GOAL_UNLOCKS),
+    }).collect()).unwrap_or_default();
+    AiTrigger {
+        personality: name_of(e, h("personality")),
+        command: int(e, h("player-command"), -1),
+        alignment: int(e, h("alignment"), -1),
+        event: int(e, h("event"), 0),
+        point: name_of(e, h("world-point")),
+        locomotion: int(e, H_AI_LOCOMOTION, 0),
+        pop_unlocked: flag(e, H_AI_POP_UNLOCKED),
+        pop_to_bottom: flag(e, H_AI_POP_TO_BOTTOM),
+        avoid: e.attr(H_AI_AVOID).and_then(|v| v.as_i64()).is_none_or(|v| v != 0),
+        bit3: flag(e, H_AI_BIT3),
+        no_objects: flag(e, H_AI_NO_OBJECTS),
+        hold: flag(e, H_AI_HOLD),
+        release: flag(e, H_AI_RELEASE),
+        goals,
+    }
 }
 
 /// A level trigger (see the module notes).
@@ -857,6 +996,8 @@ fn class(e: &Element) -> Class {
     } else if tag == H_PROPERTY {
         Class::Property { reticule: int(e, H_PROPERTY_RETICULE, 0), flag: flag(e, H_PROPERTY_FLAG), kind: int(e, H_PROPERTY_KIND, 0),
                           time: float(e, H_PROPERTY_TIME, 0.0) }
+    } else if tag == h("ai-trigger") {
+        Class::Ai(ai_trigger(e))
     } else {
         Class::Other
     }
@@ -934,5 +1075,47 @@ pub fn class_name(tag: u32) -> String {
         0x1308_18C0 => "damage-plate".into(),
         H_RELAY => "relay".into(),
         t => format!("h_{t:08x}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An element named `name` with `attrs` and `children`.
+    fn el(name: u32, attrs: Vec<(u32, Value)>, children: Vec<Element>) -> Element {
+        Element { name, attrs, children, text: None }
+    }
+
+    /// e23's first GUTTERBALL ai-trigger as the level file has it (h_0fdbd8ac): its flags, its settings
+    /// and its list, a GOAL_ATTACK_SM_GUTTERBALL with no timeout and five unused records of Type 0; the
+    /// constructor's values (0x1fc9d0) where the element gives none (`player-command` -1, h_0886701d on).
+    #[test]
+    fn an_ai_triggers_goal_list_is_read() {
+        let record = |goal: i64| el(H_AI_GOALS, vec![
+            (H_AI_GOAL_BIT2, Value::Bool(false)), (H_AI_GOAL_UNTIMED, Value::Bool(false)), (H_AI_GOAL_UNLOCKS, Value::Bool(false)),
+            (h("Type"), Value::Int(goal)), (h("timeout"), Value::Int(-1)), (h("world-point"), Value::Str(String::new())),
+            (h("exit-event"), Value::Int(0)), (H_AI_GOAL_FILTER, Value::Hash(EVENT_FILTER_NONE)), (H_AI_GOAL_OBJECT, Value::Str(String::new())),
+        ], vec![]);
+        let mut list = vec![record(115)];
+        list.extend((0..5).map(|_| record(0)));
+        let e = el(h("ai-trigger"), vec![
+            (h("name"), Value::Hash(0x0FDB_D8AC)), (h("enabled"), Value::Bool(true)), (H_DISABLE_AFTER_ENTRY, Value::Bool(false)),
+            (H_AI_NO_OBJECTS, Value::Bool(false)), (H_AI_POP_UNLOCKED, Value::Bool(false)), (H_AI_POP_TO_BOTTOM, Value::Bool(false)),
+            (h("personality"), Value::Str(String::new())), (h("alignment"), Value::Int(1)), (h("event"), Value::Int(0)),
+            (H_AI_LOCOMOTION, Value::Int(0)),
+        ], vec![
+            el(H_OBJECTS, vec![(h("objects"), Value::List(vec![Value::Hash(0xF8B2_6376)]))], vec![]),
+            el(H_AI_GOALS, vec![], list),
+        ]);
+        let t = &read(&[&e])[0];
+        assert_eq!(t.objects, vec![0xF8B2_6376]);
+        let Class::Ai(ai) = &t.class else { panic!("not read as an ai-trigger: {:?}", t.class) };
+        assert_eq!((ai.personality, ai.command, ai.alignment, ai.event, ai.locomotion), (0, -1, 1, 0, 0));
+        assert!(ai.avoid && !ai.pop_unlocked && !ai.pop_to_bottom && !ai.no_objects);
+        assert_eq!(ai.goals.len(), 6);
+        assert_eq!((ai.goals[0].goal, ai.goals[0].timeout, ai.goals[0].point, ai.goals[0].object), (115, -1.0, 0, 0));
+        assert_eq!(ai.goals[0].filter, EVENT_FILTER_NONE);
+        assert!(ai.goals[1..].iter().all(|g| g.goal == 0));
     }
 }
