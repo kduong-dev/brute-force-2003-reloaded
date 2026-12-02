@@ -1322,7 +1322,6 @@ fn main() {
         .add_plugins(hud_fade::plugin)
         .add_plugins(fallback::plugin)
         .add_plugins(throw::plugin)
-        .add_plugins(alarm::plugin)
         .add_plugins(ai_triggers::plugin)
         .add_plugins(demo_music::plugin)
         .add_plugins(determinism::plugin)
@@ -5544,6 +5543,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                  kits: Option<Res<grenade::GrenadeKits>>, mut mines: ResMut<sentry::MineTargets>, mut ai_hits: ResMut<AiHits>,
                  difficulty: Res<damage::Difficulty>, reticle: Res<reticle::Reticle>, map: Res<MapLevel>, mut nav: ResMut<nav::Nav>) {
     let dt = frame_dt(&time);
+    // (#388) BF_TEST_ALARM's calls for help, posted before the characters step (play_alarm.rs)
+    alarm::test_hook(&player, &mut squad.0);
     // (#419) the bio build-up's fall (FUN_00125210, from the character update at 0x11cf11)
     let bio_log = std::env::var("BF_BIO_LOG").is_ok();
     bio::tick(&mut player, dt, bio_log);
@@ -6216,6 +6217,9 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             tr.translation = u.position + Vec3::Y * (u.height + u.lift_now);
         }
     }
+    // (#388) the calls the brains posted this frame, taken to the friends within their radius (play_alarm.rs `deliver`):
+    // inside this system, not a system of its own after it, so the schedule keeps the order it had without the module
+    alarm::deliver(&mut squad.0, nav.graph.as_ref());
 }
 
 /// The liquids' clock (level_scene::LiquidClock: their scroll and the water's shimmer) on the

@@ -627,14 +627,39 @@ todo/28-tutorial's takes:
   `BF_GRENADE_LOG`'s "m from the thrower" for an AI grenade is from the hand it left ("57.3 m from the hand it
   left" for a Molotov over the ledge's edge). `cargo build --bins` clean, `cargo test --bins` 436 passed.
 * **Calling for help** (#388, [calling-for-help.md](calling-for-help.md); the recipes of [test-hooks.md](test-hooks.md), 15 fps captures, the
-  branch against main's exe a14f197): **a call that reaches no idle friend changes nothing**: e23's cover stagings (take06 and
-  take07's, the third Ugly's fallback) and #386's two throw stagings, 300 pictures each, **0 differ** between main and the branch
-  while the log shows the calls made (told nobody, or a friend already fighting that drops it at 18). **The tutorial's first patrol
+  branch against main's exe a14f197 for the first round and a0898ed (with #385 and #405) for the fix round): **a call that reaches no idle
+  friend changes nothing**: e23's cover stagings (take06 and take07's, the third Ugly's fallback), #386's two throw stagings and the test
+  map's pounding Supermutant with a chip picked up on the way (`BF_TEST_CHIP=0,6,0.5`, 360 pictures), 300 pictures each, **0 differ**
+  between main and the branch while the log shows the calls made (told nobody, or a friend already fighting that drops it at 18); the
+  throw stagings differ in the last 3 of 300 pictures against a0898ed (frames 891-897), where the Frag Ugly dies at 57.00 s and its
+  EVT_FRIEND_DEATH_NOISE reaches the three mutants within 15 m (two learn the killer, ADD OBJ TO CONTACTS: a radar blip and one mutant's
+  stance), which main doesn't do. The earlier mismatch of the chip message on the pound (frames 218, 219 and 280-287) came from the two
+  systems the module added to the schedule (`test_hook`, `deliver`): they are now called from inside `update_player`, and no system of
+  the module is left. **The tutorial's first patrol
   differs where a call reaches the follower**: terrorist_2's cover pick at 16.60 s calls and terrorist_18, 3.9 m off and on its patrol,
-  turns 0.5 s and runs toward Tex's point until it sees him at 19.00 s (main: 17.60 s); the first differing picture (frame 279) shows the
-  follower's blip elsewhere on the radar (29 to 669 pixels there through frame 306) and the pictures from frame 309 differ
-  wholly, as the two fights go their own ways (the aim helper's pick, hit rolls, the camera). take08 of todo/132-mutants
+  turns 0.4 s and runs toward Tex's point until it sees him at 19.00 s at 32.7 m (main: 17.60 s at 41.0 m); the first differing picture
+  (frame 279) shows the follower's blip elsewhere on the radar (a yellow dot where main has a red one) and the pictures from there differ as
+  the two fights go their own ways (207 of 300 against a0898ed; the aim helper's pick, hit rolls, the camera): the tester found the
+  radar's second blip as take07's (5.7 s after the first, at about 20.5 m). take08 of todo/132-mutants
   shows two answers inside 15 m (7.8 m: the Molotov Mutant 0a820's INVESTIGATE as f6110's ATTACK_VARY starts; 13.9 m: 21d30's as 08b90's
   ATTACK_COVER starts) and the leash's refusal (the Uglys' 9 m areas); the demo, staged as the first pair, reaches the same
-  (INVESTIGATE for the Molotov Mutant 8.6 m off, a refusal for the Uglys). The unit tests: the radius's inclusive 3D test, the facing's
-  acos 0.98, INVESTIGATE_GUARD's memory, a door's first point.
+  (INVESTIGATE for the Molotov Mutant 8.6 m off, a refusal for the Uglys); 385's take03 has `_18` 4.1 m from `_2` going INVESTIGATE
+  0.12 s after `_2`'s DEBUG1 (the demo: 3.9 m, 0.07 s). The unit tests (521 in all, 8 in `alarm`): the radius's inclusive 3D test, the
+  facing's acos 0.98, INVESTIGATE_GUARD's memory (and its bearing, horizontal), a one-shot call dropped under a fight, the death noise's
+  USER9 over USER1, an erased goal's event (a one-shot goes, one without decay stays), and a door's, a jump's and a landing's first point
+  passed over for the second (on a built graph: the first draft of the test never met a door).
+* **Calling for help, the fix round** (#388; the review's and the analyst's answers, todo/387-hearing answers §3, §5, §6): **an outranked INVESTIGATE
+  is erased, not resumed** (the e23 first pair: the Molotov Mutant turns 1.9 s, runs, sees Tex at 23.5 m at 27.60 s, "GOAL_INVESTIGATE
+  erased (priority 14.3): something outranks it" and its ATTACK_MOLOTOV starts; the tutorial's `_18` likewise at 19.00 s). **A shot in the
+  back makes a contact with a point** (the tutorial's first patrol, `BF_TEST_WARP=13,me,10,50,180`, the two terrorists put 4 m apart
+  facing away: "TUTORIAL_terrorist_18: shot at by Squad(3) 9.5 m off: a contact" and its call "about the point h_e86ea0dd (10.7, 48.9)", Tex's
+  own point, "told TUTORIAL_terrorist_2 4.2 m", which turns toward the way to it; before, the entry had no point until the target was seen
+  and the friend refused the call). **The guards call at their start** (the tutorial's guard `_16`, `BF_TEST_WARP=6,me,32.6,-50,0`:
+  "GOAL_ATTACK_GUARD's start ... about the point h_f7375f3c (32.7, -64.4): told TUTORIAL_terrorist_3 12.3 m, TUTORIAL_terrorist_1 8.8 m",
+  once). **The turn is fixed at its start**: a close first route point (the long-range call to `_18` at 10 s: it stands at (10.6, 51.8) facing
+  173 degrees and its first waypoint (13.7, 51.9) is 3.1 m off, 90 degrees round) turns 1.1 s and ends ("has turned (1.1 s)"), where the
+  old turn, aimed anew each frame, circled to its 3 s limit (the tester's report; take04 turns in 1.1 s). **CLOSE's start asks for the contact's point again**: with Tex warped from near (18.0, 34.6) to
+  (-20, 60) during that turn, "CLOSE's start asks for the point again (0x32ad5): h_fea14f4f (-31.3, 59.9) now, h_10df1d8d (18.0, 34.6) when
+  the goal began", and the route to it found none ("no route ... (Unreachable)": the goal fails and ends). Not staged: the fight's end before an
+  alarm goal in the same frame (read, and every regression above passes), and `stuck_guard`'s call. `cargo build --bins` clean, `cargo test`
+  521 passed in the bin.

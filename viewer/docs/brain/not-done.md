@@ -59,9 +59,11 @@
   aren't filmed, nor answers-384's peek with the grenades off or a live read of the hips (the restart
   across a throw is take06's, [throw.md](throw.md)).
 * Of the calls for help (#388): the look left and right (GOAL_INVESTIGATE_GUARD's update states 0 and 1, not
-  reached as read), GOAL_HIDE and HIDE_SLOPPY (#26 part H) that a friend's death draws first, the alarm's bark, a
-  goal pushed over a running INVESTIGATE (one alarm goal at a time), the shot list's K1 and K2 (never filmed)
-  and the footage of the call itself: [calling-for-help.md](calling-for-help.md) has the list and the guesses.
+  reached as read: the game's guard has no look-around either), GOAL_HIDE and HIDE_SLOPPY (#26 part H) that a
+  friend's death draws first, the alarm's bark, the turn's **rate** (the demo's shared walk turns at about 90
+  degrees a second, the game's at 137-178 by the tester's measure of #387's takes: it is the walk's, not the
+  alarm's), the turn made standing (FUN_00033b00) and its end by the steering's character push, the shot list's
+  K1 and K2 (never filmed): [calling-for-help.md](calling-for-help.md) has the list and the guesses.
 * Of the fallback (#383): the Shadoon's rocks (118) and pound (117, which needs the Shadoon's skill class; the Supermutant's
   pound, 116, is #374's: [NPC skills](../skills/npc-skills.md)), which its entry draws
   first; the crouch-to-stand wait before the walk; the line fe56cd97; a squad type's walk (it has no

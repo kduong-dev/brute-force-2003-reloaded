@@ -98,7 +98,8 @@
   brain makes (which goal's start, or its death, and what it is about), who it reached and who it didn't with the
   distances ("told h_e2d31cac 8.6 m; not: h_eef1a370 17.2 m (too far)", hostile and no-brain friends too), and what each friend
   does with it: its priority against what outranks it, the draw, a refusal and why (outside its home area, no point, no
-  route), the turn and the run, a goal that waits under a fight and starts again, the end, a one-shot call dropped.
+  route), the turn and the run, the point CLOSE asks for again at the turn's end, a goal that a fight or the walk home erases (it isn't
+  started again), the end, a one-shot call dropped.
 * `BF_TEST_ALARM=<s>,<name>[,long|death][;...]` (#388): at s seconds the level character whose brain is named `name`
   (contains, any case: mind `TUTORIAL_terrorist_3` also matches `_30`) posts EVT_ALARM_CLOSE_RANGE at 15 m with the controlled
   character's own world point as its subject, as its attack goal's start would; `long` posts EVT_ALARM_LONG_RANGE at 40 m with
@@ -170,7 +171,7 @@ BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-65.3,58.0,-65.3,58.0 BF_TEST_PUT="9,h_e18
 # (#388) take08's first pair: Tex warped to (-57.7, 64.8) at 25 s; the ledge Ugly (h_e8008de4, its 7 m home area) put at its home facing him
 # (it sees him 33 m off, its cover pick finds no point and its ATTACK_VARY starts: both call), the Molotov Mutant (h_e2d31cac, a 100 m
 # area) put 8.6 m from it facing away: it draws GOAL_INVESTIGATE, turns 1.9 s toward the first point of its route to Tex's point, runs,
-# and waits under its own fight at 27.6 s; the Ugly's later calls reach nobody (18.9 m)
+# and is erased by its own fight at 27.6 s; the Ugly's later calls reach nobody (18.9 m)
 BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="25,me,-57.7,64.8,0" BF_TEST_PUT="24.5,h_e8008de4,-62.4,32.5,188;24.5,h_e2d31cac,-68,37,0" BF_TEST_HEALTH=5000 BF_ALARM_LOG=1 BF_BRAIN_LOG=1 BF_GOAL_WATCH=0.5 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # (#388) a kill: the Molotov Mutant (1 hit point) put 13 m from Tex, the Frag Ugly 12.5 m from it facing away, Tex's aim helper from 27 s:
 # EVT_FRIEND_DEATH_NOISE at the Mutant's death reaches the Ugly, which draws NOOP, spawns USER9 / USER1 / RETURN_HOME, turns (USER9's
@@ -179,4 +180,10 @@ BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="25,m
 # (#388) the tutorial's bases with every spawn router fired, Tex far off: a call from _3 and then its death noise (the guard _16 drops the
 # call at -1; _1's 15 m area refuses the point; _29 turns toward the killer's point)
 BF_MAP=tutorial BF_TEST_GOTO=89,-55,89,-55 BF_TEST_PANEL=a,1 BF_TRIGGER_FIRE='trigger_router103,ENTER_DETECTOR,1;trigger_router38,ENTER_DETECTOR,1;trigger_router50,ENTER_DETECTOR,1;trigger_router22,ENTER_DETECTOR,1;trigger_router473,ENTER_DETECTOR,1;trigger_router_spawn_first_patrol,USER1,1;h_020415dc,ENTER_DETECTOR,1' BF_TEST_ALARM='8,TUTORIAL_terrorist_3;10,TUTORIAL_terrorist_3,death' BF_ALARM_LOG=1 BF_BRAIN_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# (#388) a shot in the back: the first patrol's two terrorists put 4 m apart facing away (heading 180) with Tex warped 8 m behind the rear one,
+# whose contact is made by the shot, unseen: its call carries Tex's own point (h_e86ea0dd) and the front one turns toward the way to it
+BF_MAP=tutorial BF_NO_SQUAD=1 BF_TEST_GOTO=89,-55,89,-55 BF_TRIGGER_FIRE='trigger_router_spawn_first_patrol,USER1,1' BF_TEST_WARP="13,me,10,50,180" BF_TEST_PUT="13.5,TUTORIAL_terrorist_18,10,58,180,900;13.5,TUTORIAL_terrorist_2,10,62,180,900" BF_TEST_HEALTH=5000 BF_TEST_AIM_HOSTILE=14 BF_TEST_PANEL=a,1 BF_ALARM_LOG=1 BF_BRAIN_LOG=1 BF_COMBAT_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# (#388) CLOSE's start asks for the contact's point again: a long-range call about Tex at 10 s, Tex warped away at 10.3 s during the friend's
+# 1.1 s turn: "CLOSE's start asks for the point again (0x32ad5): h_fea14f4f (-31.3, 59.9) now, h_10df1d8d (18.0, 34.6) when the goal began"
+BF_MAP=tutorial BF_NO_SQUAD=1 BF_TEST_GOTO=89,-55,89,-55 BF_TRIGGER_FIRE='trigger_router_spawn_first_patrol,USER1,1' BF_TEST_WARP="8,me,12,20,0;10.3,me,-20,60,0" BF_TEST_ALARM='10,TUTORIAL_terrorist_2,long' BF_TEST_HEALTH=5000 BF_TEST_PANEL=a,1 BF_ALARM_LOG=1 BF_BRAIN_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 ```

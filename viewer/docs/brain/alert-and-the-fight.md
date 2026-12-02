@@ -29,7 +29,9 @@ With a contact known the brain fights: its attack goal's approach and pursuit wa
 **Calling for help** (#388, [calling-for-help.md](calling-for-help.md)): every attack goal's start (and each time the demo
 starts it again) posts EVT_ALARM_CLOSE_RANGE to the characters within 15 m whose side it isn't hostile to, which a friend
 that is idle or walking its patrol answers with GOAL_INVESTIGATE (a run to the point its target stood at, inside its
-home area), and a character's death names its killer to them; a friend already fighting never hears it.
+home area), and a character's death names its killer to them; a friend already fighting never hears it, and a friend's
+INVESTIGATE that the fight outranks is erased, not resumed (the goal machine erases the record under a goal that
+took over: FUN_00055c00).
 
 Its personality's EVT_ENEMY_SEEN draws the attack goal (GOAL_DEBUG1 for `default`'s line,
 ATTACK_GUARD / ATTACK_GUARD_CROUCH for h_0bb586cf, ATTACK_COVER for h_eed3a76a) and posts

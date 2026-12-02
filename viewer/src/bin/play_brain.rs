@@ -107,7 +107,8 @@
 //!  - **Calling for help** (#388, play_alarm.rs): an attack goal's start (and each time the demo starts it
 //!    again) posts EVT_ALARM_CLOSE_RANGE to the friends within 15 m, whose idle or patrolling brains answer with
 //!    GOAL_INVESTIGATE (a run to the point its target stood at, inside their home area); a character's death
-//!    names its killer to them (EVT_FRIEND_DEATH_NOISE). A brain in a fight never hears one.
+//!    names its killer to them (EVT_FRIEND_DEATH_NOISE). A brain in a fight never hears one, and the fight's attack goal
+//!    erases an INVESTIGATE it was running (the goal machine erases the record under a goal that took over).
 //!
 //!  - **The command mode** (`Command`, #318): every character's brain has one (brain+0x58, the
 //!    PCMD_ enum, name table 0x3bd210), which picks its personality from its type's `<ai>` and
@@ -1546,6 +1547,11 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     // do (the calls are one-shot events, dropped then), the walk home's 1.5 and the base goal's 1 don't. A goal
     // they drew runs here, over the calm goals below it
     let toward = home.is_some() && goals::past_home(m, &b.leash, b.home_refused, goals::homeward(game, b.personality));
+    // (a fight that has just ended is ended before the goal a call drew takes the frame: the clean-up below isn't reached
+    // while that goal holds the character)
+    if known == 0 && !toward {
+        fight_ended(m, &mut b.cover, graph.as_deref_mut());
+    }
     let called = alarm::run(m, graph.as_deref_mut(), game, b.personality, &b.leash, alarm::outrank(toward, known > 0, b.go_home), everyone, &b.label, dt);
     b.learned.extend(called.learned);
     if called.go_home && b.home.is_some() {
@@ -1694,11 +1700,6 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
                          else if goals::approaches(goal).is_some() { ": approaches beyond its stand-off" } else { ": stands" });
             }
             m.goals.attack = Some(goal);
-            // (the guards' start posts the call for help first of all, 0x31943: the standing goals have no approach,
-            // `goals::fight`'s start, which posts the others')
-            if let (true, Some(w)) = (matches!(goal, 14 | 43), b.target) {
-                alarm::call(m, w, "GOAL_ATTACK_GUARD's start", &b.label);
-            }
         }
         // (the attack goal as it stands now: the fallback's draw may have started ATTACK_COVER)
         let goal = m.goals.attack.unwrap_or(0);
@@ -1838,16 +1839,8 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
         m.brain = Some(b);
         return;
     }
-    // (the fight over: its goals' ends reset the route: FUN_0002e7b0, the attack goals', 0x28e70,
-    // PURSUE's, 0x2f900 ATTACK_COVER's and 0x36b50 DEBUG1's, which unclaim the cover point)
-    if m.goals.attack.is_some() {
-        m.goals.fight_over();
-        m.router.stop = None;
-        cover::end(&mut b.cover, m, graph.as_deref_mut());
-        if let Some(g) = graph.as_deref_mut() {
-            routes::stop(m, g);
-        }
-    }
+    // (the fight over: `fight_ended`, which the walk home (PATH_TOWARD_HOME, the early call above skips it) held off until now)
+    fight_ended(m, &mut b.cover, graph.as_deref_mut());
     // GOAL_MOVE_BACK from BF_TEST_MOVE_BACK with no fight on (play_fallback.rs): its walk, no target
     if m.goals.fallback.walk.is_some() {
         if let fallback::Out::Walking { .. } = fallback::run(m, graph.as_deref_mut(), game, b.personality, None, everyone, &b.label, None, dt) {
@@ -1918,6 +1911,21 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
         goals::stand(m);
     }
     m.brain = Some(b);
+}
+
+/// The fight is over for `m` (no contact left): the attack goal's and the pursuit's state dropped, the route reset and
+/// the cover point let go, once (nothing to do without an attack goal drawn). Its goals' ends reset the route (FUN_0002e7b0,
+/// the attack goals', 0x28e70 PURSUE's, 0x2f900 ATTACK_COVER's and 0x36b50 DEBUG1's, which unclaim the cover point).
+fn fight_ended(m: &mut Player, cover: &mut cover::Cover, mut g: Option<&mut bf_viewer::bf::nav::Graph>) {
+    if m.goals.attack.is_none() {
+        return;
+    }
+    m.goals.fight_over();
+    m.router.stop = None;
+    cover::end(cover, m, g.as_deref_mut());
+    if let Some(g) = g {
+        routes::stop(m, g);
+    }
 }
 
 /// What the cover goals see of `m`'s fight this frame (play_cover.rs `Ctx`; from its brain: its
