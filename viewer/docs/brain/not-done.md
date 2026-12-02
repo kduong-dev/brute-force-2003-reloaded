@@ -2,30 +2,57 @@
 
 ## Not done
 
-* #26: the attack goals' other moves (strafes, crouches out of cover, repositioning for a clear
-  line), investigating noises and bodies (hearing, #387; GOAL_INVESTIGATE itself runs, for a call
-  for help: [calling-for-help.md](calling-for-help.md)), the idle variations (pauses, cautious looks,
-  crouches, walks). The grenade throw is #386's ([throw.md](throw.md); what it leaves is listed there).
+* #26: ATTACK_REPOS (h_0bb586cf's EVT_SHOT_BLOCKAGE goal: REPOSITION_LOS_TO_TGT's walk with fire;
+  its start 0x2aab0 isn't read), investigating noises and bodies (hearing, #387; GOAL_INVESTIGATE itself
+  runs, for a call for help: [calling-for-help.md](calling-for-help.md)), the idle
+  variations (pauses, cautious looks, crouches, walks). (ATTACK_VARY's strafes, crouches and dodges and
+  `default`'s REPOSITION_LOS_TO_TGT are #385's: [vary.md](vary.md); the grenade throw is #386's:
+  [throw.md](throw.md), what it leaves is listed there.)
+* Of ATTACK_VARY's behaviours and the restarts (#385, #405; [restarts.md](restarts.md)): the goals
+  the demo doesn't push, whose end would start the attack goal again too: DIVE (GRENADE_NEAR 28) and
+  HIDE (event 93 at 27, which ATTACK_VARY's update posts as it fails with its target beyond the held
+  gun's reach and unreachable, 0x2d94f-0x2d958: the demo stands there, as a draw again without HIDE
+  would come every frame); GOAL_DODGE_RND (61, h_0bb586cf's EVT_SHOT_AT goal; its start 0x406f0 isn't
+  read, so it's taken as refused and the entry comes to its NOOP); EVT_SHOT_AT's quick goal h_17b8a295
+  (char+0x578 = 20 and a 4 s timer, not identified); ATTACK_GUARD_CROUCH's crouch (`default`'s goal at
+  the home area's edge: the demo's 43 stands and fires); the goal record's 4 s (+0x84) that ends a goal
+  resumed past it (0x37e07: the demo's restarts always start the goal); the line 0f79cae7 at a fire
+  draw (#36); WALK_LATERAL's and WALK_BACK's walk (no enemy entry draws them; they'd walk as the runs do
+  but at the walk); the feelers' rise on a slope for the dodges' 5 m test (FUN_00115b00); the gate's
+  tick of the fire timer only when the demo has a target to fire at (the game's ticks it whenever the
+  attack check gets past its reason 5, the target seen or not); the view's turn onto the look before a
+  walk's first round (FUN_0004dc10: the demo's aim is on the target at once); the AI update's timers
+  through a knock-down (the game's update runs while the character lies, so its pause and its DODGE
+  cooldown count down; the demo runs no AI for a knocked-down character, so they wait: a guess that it
+  matters little, the limp being a few seconds); the take's muzzle-blocked stand at e23's ledge (the
+  demo's corridor to Tex below the ledge's edge isn't blocked there, so its ledge Ugly fires where the
+  game's holds, take01 11.6-15.2 s, and posts no EVT_SHOT_BLOCKAGE: #244's corridor, not this goal's).
+  **The test map's floor:** an NPC's strafes (3 m straight, no points) can take it where a pillar blocks
+  its muzzle line, and there it holds fire with its fire timer standing still until the target moves: the
+  game's answer is EVT_SHOT_BLOCKAGE's reposition, which needs world points, and a test map NPC has no
+  brain to post it (the Red Hand 20 m from Tex: 38 s so from 21 s on; the 2.4 m walks before the third
+  round hadn't met it).
 * Of the cover (#384), not done: the squad's side (a squad record's 10 s re-pick, the leader's EVT_ORDER_* broadcasts, FUN_0002fa90's
-  turns out of cover: no level character has a squad record); the fire on the walk to cover and back (FUN_00024f80 at
-  20 and 35 degrees: the demo's enemy drive holds fire while it moves); the arrival's slow-down
+  turns out of cover: no level character has a squad record); the arrival's slow-down
   (FUN_0002fba0); the look the pick sets toward its route (brain+0x478, the sensor's vtable +0x3c,
   brain+0x3c4 bit 14); the threat score's Molotov runner and grenadier cases; FUN_00023d00's second
   gun (the held gun's reach only); the flank test as the game's (it reads FUN_0004d140's answer
   alone, which is 1 out of reach too, and the ray only in state 2; the demo's needs the target in
   reach and the ray clear, from the target's hips and head since #244's fix round:
   `Sensor::sees_at`); the timed re-pick's gate
-  for a pushed goal (+0x88 bit 13; only the cover grenadier's push pauses the cover goal in the demo, and
-  the gate isn't modelled for it); FUN_000237b0's carrying on of the
+  for a pushed goal (+0x88 bit 13: the demo's pushed goals stand the cover goal aside, its end called,
+  restarts.md, but for the cover grenadier's push, which pauses the cover goal, and the gate isn't
+  modelled for it); FUN_000237b0's carrying on of the
   last seen place by the target's velocity (the sensor keeps no velocity: the peek's side takes the
   place itself); a crouch-walking type's walk kept crouched (FUN_0004d970 keeps the crouch at a walk
-  for one; the demo's walk stands it up); a dodge sent while a hit reaction plays is dropped
-  (logged), where the game's reaction is a goal of its own on top. Guessed or inferred: the names of
+  for one; the demo's walk stands it up); a dodge sent while a hit reaction is due is dropped
+  (logged). Guessed or inferred: the names of
   bits h_18ed19af and h_f9f3561f (read by their use: the crouch, the crouched fire), a dead
   character's brain letting its point go (the goal's end, inferred). As read and left so: the pop-up
   (state 8) and the crouched fire at a h_f9f3561f point (9) end only when the character is flanked
-  (only state 7 counts the peek timer down); DEBUG1 left in ATTACK_VARY tries cover every frame;
-  with no target the peek's side is decided by the point's place (the coin's offset isn't added to
+  (only state 7 counts the peek timer down); DEBUG1 left in ATTACK_VARY doesn't try cover again by
+  itself (its update's retry is dead as compiled, answers-385 §2.3: the demo's every-frame retry
+  went in #385's second round); with no target the peek's side is decided by the point's place (the coin's offset isn't added to
   it, 0x3057b). The draw again after a refusal uses the same number (the game draws a fresh one).
   Footage: C1-C5 (todo/26's shot list: the cover cycle's timings and peeks with the 23 s re-pick,
   the 8 m rule, the three hits, the flank with its +30 degrees, DEBUG1's half-hit-points cover)
@@ -37,9 +64,10 @@
   and the footage of the call itself: [calling-for-help.md](calling-for-help.md) has the list and the guesses.
 * Of the fallback (#383): the Shadoon's rocks (118) and pound (117, which needs the Shadoon's skill class; the Supermutant's
   pound, 116, is #374's: [NPC skills](../skills/npc-skills.md)), which its entry draws
-  first; the crouch-to-stand wait before the walk; the line fe56cd97; MOVE_BACK's own draw
-  (ATTACK_VARY's RUN_BACK / WALK_BACK, part C); a squad type's walk (it has no drive); the 85 that
-  stays queued under a preemption and starts the fallback again when it ends ("Not here" above).
+  first; the crouch-to-stand wait before the walk; the line fe56cd97; a squad type's walk (it has no
+  drive). (MOVE_BACK's draw, ATTACK_VARY's RUN_BACK / WALK_BACK, and the 85 that stays queued under a
+  preemption and starts the fallback again when it ends are #385's.) What a refused restart does with
+  its event isn't read (the demo drops it with the goal).
 * Of the goals on routes (#336): the follow-ups in [nav.md](../nav/not-done.md)'s "Not done" (e40's patroller
   called home each round of a chain that leaves its 15 m area, terrorist 6's pauses at two corners
   on its way home, e23's ledge Ugly stepping off its ledge on its way home).
@@ -51,9 +79,9 @@
   points (the reach from the owner's position record to the target's; the fov test, 0x3d300,
   from the head node's place, char+0x3e8, along its matrix's Z column at the target's root
   node: the demo keeps its eye and looks along its aim or facing, at the target's hips); the ray
-  cast at once when a contact is added or in GOAL_ATTACK_COVER's update; EVT_SHOT_BLOCKAGE's
-  goal it draws, REPOSITION_LOS_TO_TGT (#26: the demo tries GOAL_PURSUE, which ends at once
-  with a contact in sight). And what the two takes show that the ray and the corridor don't
+  cast at once when a contact is added or in GOAL_ATTACK_COVER's update. (EVT_SHOT_BLOCKAGE's
+  goal, REPOSITION_LOS_TO_TGT, runs since #385's third round: [vary.md](vary.md).) And what the
+  two takes show that the ray and the corridor don't
   explain: take07's first-patrol leader stands ~41 m from Tex and fires from 0.4 s after it's
   seen, where the demo's walks in to 26 m (the attack goal's mapping, #26) and, at take07's own
   spot, fires its hips-aimed rounds into the slope from there; take08's lava-yard terrorists fire

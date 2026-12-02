@@ -582,6 +582,24 @@ pub fn feel(level: i32, factor: f32, prism: bool, origin: Vec3, heading: Vec2, r
     out
 }
 
+/// FUN_00018c40 with a forced length (FUN_0003fff0's dodge feelers, play_vary.rs, #385): its three rays
+/// at FEELERS' angles about `heading` (across), each `length` long (the forced length replaces the
+/// feeler's own and its level and factor scales, 0x19104-0x1911a), from `position` FEELER_DROP lower
+/// and FEELER_BACK back along the heading (as `feelers`), against the arena: whether one meets
+/// something that isn't walkable terrain (the function's 1, a block). The ground's rise ahead
+/// (FUN_00115b00) isn't taken: the demo's.
+pub fn forced_blocked(a: &world::Arena, position: Vec3, heading: Vec2, length: f32) -> bool {
+    let h = Vec3::new(heading.x, 0.0, heading.y).normalize_or_zero();
+    if h == Vec3::ZERO || length <= FEELER_MIN {
+        return false;
+    }
+    let origin = position - Vec3::Y * FEELER_DROP - h * FEELER_BACK;
+    FEELERS.iter().any(|&(_, yaw)| {
+        let d = Quat::from_rotation_y(yaw.to_radians()) * h;
+        a.ray_kind_normal(origin, d, length).is_some_and(|(_, k, n)| !(met(k) == Met::Terrain && n.y > WALKABLE))
+    })
+}
+
 /// FUN_00018b50: the side of `heading` (unit, xz) `target` lies on seen from `origin`, `left` when
 /// (target - origin) x heading in xz is over 0, else `right`; none with a zero heading (SIDE_HEADING)
 /// or the target within 4.5 mm (SIDE_NEAR).

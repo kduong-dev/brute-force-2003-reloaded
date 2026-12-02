@@ -10,9 +10,14 @@
 //!    between the two characters' position records is under FUN_0002e210's radius squared (`radius`:
 //!    max(the type's `<ai>` h_f1dbdb99, 1.7 x the held gun's Damage radius); 3 m for the Red Hand and
 //!    the mutants), the timer is set to 1.5 s (REARM) and EVT_TGT_TOO_CLOSE is posted unless one is
-//!    queued, and one is queued **while ATTACK_FALLBACK runs** (`State::queued`): a pursued enemy
-//!    posts once and walks its 7 m, it does not start again every 1.5 s. take07: posts at 9.60 and
-//!    11.19 game seconds, 1.59 s apart, then none until 22.25 s. **The cover goal's hook keeps the
+//!    queued, and one is queued **while the goal it drew is on the brain's stack** (`State::held`,
+//!    `queued`: ATTACK_FALLBACK walking or suspended, or the ATTACK_COVER the draw came to): a pursued
+//!    enemy posts once and walks its 7 m, it does not start again every 1.5 s. take07: posts at 9.60
+//!    and 11.19 game seconds, 1.59 s apart, then none until 22.25 s. The goal's own end pops it
+//!    (FUN_000230d0 at 0x379ae); a goal run over it (PATH_TOWARD_HOME, a hit reaction) leaves it, and
+//!    the fallback starts again once that goal is over (FUN_000377b0 at 0x37d85; take07's 18.56 s,
+//!    #385). The draw comes before the attack goal's when both are due (20.17 over 18, play_brain.rs
+//!    `think`). **The cover goal's hook keeps the
 //!    event while the cover holds** (`Held`, `cover::takes`; FUN_000313e0 via the message handler's
 //!    ask of the running goal, FUN_0003d890): nothing is queued or drawn, and the next post, 1.5 s on,
 //!    goes through again. take07's first post drew nothing, the cover failed on its 8 m rule, the second
@@ -37,12 +42,16 @@
 //!    the link walk of `Graph::away` with cos 0.6 and length 7.0 over its route (brain+0x930);
 //!    refused when it finds none. On a map without world points (the test map's NPCs) the demo
 //!    walks straight along the direction, 7 m. The line fe56cd97 is said (#36's: not here). The
-//!    cover goal ends with it (`cover::end`, 0x2f900): its point let go, the crouch cleared.
+//!    cover goal ends with it (`cover::end`, what 0x2f900 does: its point let go, the crouch
+//!    cleared): the demo's stand-in for the game's suspend and restart of the goal under a pushed one,
+//!    not a call the game makes (`start`).
 //!  - **The update** (0x316d0; `walk`): done (2) once the squared distance to the target exceeds
 //!    (the radius + 5)^2; else the look is the direction to the target, it fires at it (25 degrees;
-//!    the caller's `ai_fire`), the pace record's +0x24 is set to 0.1 (`STEP_TIME`: the ramp climbs a
+//!    the caller's `ai_fire`; its fire timer at 1 s and its pause timer stopped every frame,
+//!    `vary::falling_back`), the pace record's +0x24 is set to 0.1 (`STEP_TIME`: the ramp climbs a
 //!    notch a tenth of a second) and the walk update 0x29920 runs: the route walked at the arrival
-//!    radius brain+0x4f8 (1.5 m, the constructor's), steered (FUN_000255d0) and moved at mode 3 held
+//!    radius brain+0x4f8 (1.5 m, the constructor's; 0.6 after an ATTACK_VARY lateral or back draw,
+//!    `vary::Vary::walk_radius`), steered (FUN_000255d0) and moved at mode 3 held
 //!    to the pace level with the pace near the route's end (FUN_0004d970(.., 3, 1, 1)); at the route's
 //!    end done. The view turns to the look, so the move away is a back step: the motion is picked
 //!    as FUN_001195c0 picks it (`facing_mt`: a back or side step with the stick at 65 percent or
@@ -55,8 +64,8 @@
 //!  - **GOAL_MOVE_BACK** (48; start 0x29a80, update the same 0x29920): the start's direction is the
 //!    character's own backward axis (the third column of its transform, a unit vector: 53 degrees
 //!    either way), the walk and the end the fallback's but for the done distance. ATTACK_VARY's
-//!    RUN_BACK / WALK_BACK (#26 part C) start it; the demo has no draw for them, so BF_TEST_MOVE_BACK
-//!    does.
+//!    RUN_BACK / WALK_BACK start the same walk (play_vary.rs, #385); BF_TEST_MOVE_BACK starts the goal
+//!    itself.
 //!
 //! Test hooks: BF_BRAIN_LOG=1 (the post, the draw, the start with its route or its refusal, the end
 //! and why; BF_ROUTE_LOG=1 the route's points), BF_GOAL_WATCH=<s> (the goal reads ATTACK_FALLBACK or
@@ -102,9 +111,9 @@ const DONE_BEYOND: f32 = 5.0;
 /// and the length 7.0 (0x40e00000) the legs must pass.
 const WALK_COS: f32 = 0.6;
 const WALK_LENGTH: f32 = 7.0;
-/// The walk update's arrival radius (0x29920: brain+0x4f8, which the brain's constructor sets to
-/// 1.5, 0x3fc00000, at 0x1693e; ATTACK_VARY's lateral draws set it to 0.6, #26 part C).
-const WALK_RADIUS: f32 = 1.5;
+// (The walk update's arrival radius, 0x29920, is brain+0x4f8: the brain's constructor sets it to
+// 1.5, 0x3fc00000, at 0x1693e, and ATTACK_VARY's lateral and back draws to 0.6 for good, #385:
+// `vary::Vary::walk_radius`.)
 /// The pace record's +0x24 the fallback's update sets (0x31899: 0x3dcccccd, 0.1): each notch of the
 /// ramp takes this long (`Router::step_time`).
 pub const STEP_TIME: f32 = 0.1;
@@ -134,6 +143,14 @@ pub struct State {
     posted: bool,
     /// the walk away, while the goal runs
     pub walk: Option<Walk>,
+    /// the goal the taken EVT_TGT_TOO_CLOSE drew while it is on the brain's goal stack
+    /// (ATTACK_FALLBACK, or ATTACK_COVER when the draw came to it): the event stays queued with it
+    /// (FUN_0003abe0 only refreshes the running goal's copy) and goes with that goal's own end
+    /// (FUN_000377b0's done path pops the front event when it is the ending goal's, FUN_000230d0 at
+    /// 0x379ae). A goal run over it (PATH_TOWARD_HOME, a hit reaction) leaves it queued: an
+    /// ATTACK_FALLBACK with no walk is such a suspended one, started again when that goal is over
+    /// (FUN_000377b0 restarts the goal under a popped one, 0x37d85): take07's 18.56, 26.05, 41.93 s
+    held: Option<i64>,
     /// GOAL_ATTACK_SM_GROUNDSHAKE runs (#374, play_special_goals.rs): the event's other goal, whose start
     /// sent the toggle; busy while the skill is on. The event stays queued while it runs, as the
     /// fallback's does (`queued`)
@@ -167,17 +184,26 @@ impl State {
 
     /// Whether the brain's queue holds an EVT_TGT_TOO_CLOSE, which makes the sense step skip its post
     /// (the walk over the queue at 0x44c8b-0x44cbd finds an event 0x55): one posted and not taken yet,
-    /// and **the one whose goal ATTACK_FALLBACK is running**. The second is inferred, not read to its
-    /// end: the goal machine takes the front event once and, while it is the running goal's own, only
-    /// refreshes the goal's copy of it (FUN_0003abe0 at 0x3b3bc-0x3b437, FUN_00022e90), FUN_0003b580
-    /// does not pop it when the goal starts (only a NOOP draw, FUN_0003aa10, and a draw that every
-    /// goal refused, FUN_0003b750 -> FUN_00016150, do), and the entry's decay is 0, so the priority
-    /// never takes it out. take07 agrees: its breakpoint on the post (0x44cc0) logged 9.60 and 11.19
-    /// game seconds and then nothing until 22.25 (Flint), although from 12.69 to 13.1 s the Ugly stood
-    /// 2.19 to 3.05 m from Tex with the timer out. A MOVE_BACK walk (not started by the event) holds
-    /// nothing.
+    /// and **the one whose goal is on the brain's stack** (`held`: ATTACK_FALLBACK, walking or
+    /// suspended under another goal, or the ATTACK_COVER the draw came to, #385). The goal machine
+    /// takes the front event once and, while it is the running goal's own, only refreshes the goal's
+    /// copy of it (FUN_0003abe0 at 0x3b3bc-0x3b437, FUN_00022e90), FUN_0003b580 does not pop it when
+    /// the goal starts (only a NOOP draw, FUN_0003aa10, and a draw that every goal refused,
+    /// FUN_0003b750 -> FUN_00016150, do), and the entry's decay is 0, so the priority never takes it
+    /// out; the goal's own end pops it (FUN_000230d0 at 0x379ae). take07 agrees: its breakpoint on
+    /// the post (0x44cc0) logged 9.60 and 11.19 game seconds and then nothing until 22.25 (Flint),
+    /// although from 12.69 to 13.1 s the Ugly stood 2.19 to 3.05 m from Tex with the timer out. A
+    /// MOVE_BACK walk (not started by the event) holds nothing.
     fn queued(&self) -> bool {
-        self.posted || self.pound || self.redraw || self.walk.is_some_and(|w| w.goal == GOAL_ATTACK_FALLBACK)
+        self.posted || self.pound || self.redraw || self.held.is_some()
+    }
+
+    /// The goal `goal` the event drew is over on its own (the cover drawn from it done or failed,
+    /// play_brain.rs `think`): FUN_000230d0 pops the event with it (0x379ae).
+    pub fn goal_over(&mut self, goal: i64) {
+        if self.held == Some(goal) {
+            self.held = None;
+        }
     }
 
     /// The brain's event queue emptied (FUN_00015fe0: an ai-trigger with a personality, #428): an
@@ -294,7 +320,9 @@ pub fn run(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: 
     }
     let kept = held.as_ref().is_some_and(|h| cover::takes(h.cover, EVT_TGT_TOO_CLOSE));
     post(m, r, everyone, label, dt, kept);
-    if m.goals.fallback.posted && !enemies::reacting(m) {
+    // (the goal machine takes it once no hit reaction plays and no GOAL_DODGE runs over the attack goal:
+    // goals of the class 0x30, over which FUN_0003abe0 takes no event, `restart::dodging`; #385)
+    if m.goals.fallback.posted && !enemies::reacting(m) && !restart::dodging(m) {
         m.goals.fallback.posted = false;
         take(m, g.as_deref_mut(), game, personality, foe, label, held.as_mut(), vec![]);
     }
@@ -343,11 +371,27 @@ pub fn run(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: 
             return Out::Off;
         }
     }
+    // (an ATTACK_FALLBACK a goal ran over, its event still queued, is started again once that goal is
+    // over: FUN_000377b0 restarts the goal under a popped one, 0x37d85; take07's 18.56 s, after
+    // PATH_TOWARD_HOME, with Tex 6.7 m off. Refused, it is popped too, its event with it: inferred)
+    if m.goals.fallback.held == Some(GOAL_ATTACK_FALLBACK) && m.goals.fallback.walk.is_none() && !enemies::reacting(m) {
+        if log_on() {
+            println!("t={:.2} brain {label}: ATTACK_FALLBACK started again: the goal over it is done, its EVT_TGT_TOO_CLOSE still queued (FUN_000377b0 at 0x37d85)", m.sim_time);
+        }
+        if !start(m, g.as_deref_mut(), foe, GOAL_ATTACK_FALLBACK, label, held.as_mut().map(|h| &mut *h.cover)) {
+            m.goals.fallback.held = None;
+        }
+    }
     let Some(w) = m.goals.fallback.walk else { return Out::Off };
-    // (a hit reaction takes the character over: its goal is not the walk's any more)
+    // (a hit reaction takes the character over: a goal on top of the walk, which is suspended, its
+    // event kept queued, and started again when the reaction is over, as after PATH_TOWARD_HOME)
     if enemies::reacting(m) {
-        end(m, g, label, "a hit reaction takes over", false);
+        suspend(m, g, label, "a hit reaction takes over");
         return Out::Off;
+    }
+    if w.goal == GOAL_ATTACK_FALLBACK {
+        // (0x317a8-0x317ce: the pause timer stopped, the fire timer at 1 s, every frame: play_vary.rs)
+        vary::falling_back(m);
     }
     // (ATTACK_FALLBACK's update needs a target, the brain's else the goal's: none fails it, and it
     // is done beyond its radius + 5; MOVE_BACK's walk asks for none)
@@ -460,6 +504,7 @@ fn take(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: u32
         let Some(goal) = entry.draw(u, &refused) else { return };
         if goal == GOAL_ATTACK_FALLBACK {
             if start(m, g.as_deref_mut(), foe, GOAL_ATTACK_FALLBACK, label, held.as_mut().map(|h| &mut *h.cover)) {
+                m.goals.fallback.held = Some(GOAL_ATTACK_FALLBACK);
                 return;
             }
         } else if goal == special_goals::GOAL_ATTACK_SM_GROUNDSHAKE {
@@ -488,10 +533,17 @@ fn take(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: u32
                 ok
             });
             if started {
+                // (the cover goal over the attack goal, with its event: the event stays queued
+                // while it runs, as it does with the fallback, and goes with its own end; the
+                // approach's stop point, brain+0x1b4, is zeroed by the AI update before every goal,
+                // 0x1b2c5, so the cover's walk paces by its own route's end: #383's review)
                 m.goals.fight_paused();
                 m.goals.attack = Some(GOAL_ATTACK_COVER);
+                m.goals.fallback.held = Some(GOAL_ATTACK_COVER);
+                m.router.stop = None;
                 if log_on() {
-                    println!("t={:.2} brain {label}: EVT_TGT_TOO_CLOSE draws ATTACK_COVER (the fallback refused): its cover goal runs (play_cover.rs)", m.sim_time);
+                    println!("t={:.2} brain {label}: EVT_TGT_TOO_CLOSE draws ATTACK_COVER (the fallback refused): its cover goal runs (play_cover.rs), the event held with it",
+                             m.sim_time);
                 }
                 return;
             }
@@ -520,9 +572,16 @@ fn take(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: u32
 /// `cover`: the brain's cover fields, when it has a brain (#384). A fallback that starts while the
 /// cover goal is up (take07's Ugly was crouched at its cover point when it fell back, the cover
 /// failed on its 8 m rule and DEBUG1 running ATTACK_VARY, its point still claimed) ends the cover
-/// with it (`cover::end`, 0x2f900): the point let go, the crouch cleared, the cover's route reset.
-/// It ends before the walk's route starts (it resets the route record), and only once the walk is
-/// found: a start that refuses leaves the cover as it was.
+/// here, which is **the demo's stand-in for the game's suspend and restart**, not a call the game
+/// makes: the event's draw pushes ATTACK_FALLBACK over the attack goal (FUN_0003b580 ->
+/// FUN_0003b750, onto the goal stack FUN_00024540 keeps), the goal under it suspended, not ended;
+/// when the fallback is popped the goal under it is started again (FUN_000377b0 at 0x37d85:
+/// DEBUG1's or ATTACK_COVER's start, a fresh pick, which lets the old point go). The demo runs one
+/// goal at a time: it ends the cover now (`cover::end`, what ATTACK_COVER's end 0x2f900 does: the
+/// point let go, the crouch cleared, the cover's route reset) and draws the attack goal anew at the
+/// fallback's end (`Goals::redraw_attack`), which comes to the same start. It ends before the walk's
+/// route starts (it resets the route record), and only once the walk is found: a start that
+/// refuses leaves the cover as it was.
 pub fn start(m: &mut Player, g: Option<&mut Graph>, foe: Option<Foe>, goal: i64, label: &str, cover: Option<&mut cover::Cover>) -> bool {
     let log = log_on();
     // (BF_TEST_MOVE_BACK reaches here without `run`'s check of the type)
@@ -556,8 +615,8 @@ pub fn start(m: &mut Player, g: Option<&mut Graph>, foe: Option<Foe>, goal: i64,
             let place = Place::character(m.position, m.router.own.point);
             match g.away(place, dir, WALK_COS, WALK_LENGTH, None) {
                 Some(entries) => {
-                    // (the cover goal beneath ends first: its end resets the route record, which the
-                    // walk's route then takes over)
+                    // (the cover goal beneath ends first, the demo's stand-in for its suspension: see
+                    // above; its end resets the route record, which the walk's route then takes over)
                     if let Some(c) = cover {
                         cover::end(c, m, Some(&mut *g));
                     }
@@ -589,7 +648,7 @@ pub fn start(m: &mut Player, g: Option<&mut Graph>, foe: Option<Foe>, goal: i64,
                 if let Some(c) = cover {
                     cover::end(c, m, None);
                 }
-                let end = m.position + Vec3::new(along.x, 0.0, along.y) * (WALK_LENGTH + WALK_RADIUS);
+                let end = m.position + Vec3::new(along.x, 0.0, along.y) * (WALK_LENGTH + m.goals.vary.walk_radius);
                 m.router.stop = Some(end);
                 if log {
                     println!("t={:.2} brain {label}: {name}: a straight walk of {WALK_LENGTH} m on a floor with no world points, to ({:.1}, {:.1})", m.sim_time, end.x, end.z);
@@ -617,12 +676,17 @@ pub fn start(m: &mut Player, g: Option<&mut Graph>, foe: Option<Foe>, goal: i64,
     true
 }
 
-/// The goal is over: its route reset (FUN_0004e8f0, the goal's end 0x316c0 -> 0x28e70), the pace
-/// record's mode, and for the fallback the attack goal drawn again (`done`: the update's
-/// return 2 / 0 ends the goal and the personality's EVT_ENEMY_SEEN draws anew).
+/// The goal is over on its own: its route reset (FUN_0004e8f0, the goal's end 0x316c0 -> 0x28e70),
+/// the pace record's mode, for ATTACK_FALLBACK its EVT_TGT_TOO_CLOSE popped with it (FUN_000230d0 at
+/// 0x379ae: the front event when it is the ending goal's own; `State::held`), and for the fallback
+/// the attack goal drawn again (`redraw`: the update's return 2 / 0 ends the goal and the
+/// personality's EVT_ENEMY_SEEN draws anew).
 fn end(m: &mut Player, g: Option<&mut Graph>, label: &str, why: &str, redraw: bool) {
     if log_on() {
         println!("t={:.2} brain {label}: {} over: {why}", m.sim_time, m.goals.fallback.walk.map_or("the fallback", |w| w.name()));
+    }
+    if m.goals.fallback.walk.is_some_and(|w| w.goal == GOAL_ATTACK_FALLBACK) {
+        m.goals.fallback.held = None;
     }
     m.goals.fallback.walk = None;
     m.router.stop = None;
@@ -635,30 +699,50 @@ fn end(m: &mut Player, g: Option<&mut Graph>, label: &str, why: &str, redraw: bo
     }
 }
 
+/// A goal runs over the walk (a hit reaction's, pushed on top): the walk stops (the demo's: its route
+/// goes, the character stands) and the goal is suspended, its EVT_TGT_TOO_CLOSE kept queued
+/// (`State::held`), so it starts again when that goal is over (`run`), as the goal machine restarts
+/// the goal under a popped one (FUN_000377b0 at 0x37d85). A MOVE_BACK holds no event: it is not
+/// started again.
+fn suspend(m: &mut Player, g: Option<&mut Graph>, label: &str, why: &str) {
+    if log_on() {
+        println!("t={:.2} brain {label}: {} suspended: {why}{}", m.sim_time, m.goals.fallback.walk.map_or("the fallback", |w| w.name()),
+                 if m.goals.fallback.held.is_some() { "; its EVT_TGT_TOO_CLOSE stays queued" } else { "" });
+    }
+    m.goals.fallback.walk = None;
+    m.router.stop = None;
+    if let Some(g) = g {
+        routes::stop(m, g);
+    }
+    goals::stand(m);
+}
+
 /// The walk update (0x316d0's tail into 0x29920) for `walk` after the target at `target`: the pace
 /// record's +0x24 = STEP_TIME (the fallback's update sets it every frame; MOVE_BACK's start doesn't,
-/// its own update never touches it), the route walked at WALK_RADIUS (FUN_00026d80 with brain+0x4f8),
+/// its own update never touches it), the route walked at brain+0x4f8 (FUN_00026d80 with it: 1.5 m,
+/// 0.6 once an ATTACK_VARY lateral or back draw has set it, `vary::Vary::walk_radius`),
 /// steered and moved at WALK_MODE held to the pace level, with the pace near the route's end, the
 /// motion picked against the view toward `target` (`goals::go_facing`). Whether the walk goes on
 /// (false: the route's end, or none: the update returns done / fails). The demo's straight walk on a
-/// floor without points ends within WALK_RADIUS of its end.
+/// floor without points ends within that radius of its end.
 fn step(m: &mut Player, g: Option<&mut Graph>, walk: Walk, target: Option<Vec3>, dt: f32) -> bool {
     if walk.goal == GOAL_ATTACK_FALLBACK {
         m.router.step_time = STEP_TIME;
     }
+    let radius = m.goals.vary.walk_radius;
     match (g, walk.end) {
         (Some(g), _) => {
             if !m.router.walking() {
                 return false;
             }
-            let s = routes::step(m, g, WALK_RADIUS, WALK_RADIUS);
+            let s = routes::step(m, g, radius, radius);
             if !s.walking {
                 return false;
             }
             goals::go_facing(m, Some(&*g), s.target, Move::held(WALK_MODE), target, true, dt);
         }
         (None, Some(end)) => {
-            if m.position.xz().distance(end.xz()) <= WALK_RADIUS {
+            if m.position.xz().distance(end.xz()) <= radius {
                 return false;
             }
             goals::go_facing(m, None, end, Move::held(WALK_MODE), target, true, dt);
@@ -715,8 +799,8 @@ fn motion_for(motion: avoid::Motion, by_pace: i64, has: impl Fn(i64) -> bool, cu
 
 /// BF_TEST_MOVE_BACK=<s>[,<name>[,<x>,<z>]]: at s seconds (the controlled character's clock) a level
 /// character with a brain (not following) whose name contains `name` (any when it is empty or
-/// missing), the nearest to (x, z) when they are given, starts GOAL_MOVE_BACK, which nothing draws
-/// yet (ATTACK_VARY's RUN_BACK / WALK_BACK are #26 part C's): the same walk as the fallback's, 7 m
+/// missing), the nearest to (x, z) when they are given, starts GOAL_MOVE_BACK (no personality draws the goal itself;
+/// ATTACK_VARY's RUN_BACK / WALK_BACK take the same walk, play_vary.rs): the same walk as the fallback's, 7 m
 /// behind it by the link walk, on a map with points. It faces and fires at its target as
 /// ATTACK_VARY's state 6 does, with one, else it walks with no look.
 fn move_back_hook(player: Res<Player>, mut squad: ResMut<Squad>, mut nav: ResMut<super::nav::Nav>, mut done: Local<bool>) {
@@ -791,11 +875,12 @@ mod tests {
     }
 
     /// 0x44c8b-0x44cbd: the sense step posts nothing while the queue holds an 85: one posted and not
-    /// taken yet, or the one whose ATTACK_FALLBACK walks (take07: no post from 12.69 to 13.1 s with
-    /// the Ugly inside 3 m and the timer out); a MOVE_BACK walk, which the event did not start,
-    /// holds nothing.
+    /// taken yet, or the one whose goal is on the stack: ATTACK_FALLBACK walking (take07: no post from
+    /// 12.69 to 13.1 s with the Ugly inside 3 m and the timer out) or suspended under another goal, or
+    /// the ATTACK_COVER the draw came to (#385); the goal's own end pops it (FUN_000230d0); a MOVE_BACK
+    /// walk, which the event did not start, holds nothing.
     #[test]
-    fn the_event_stays_queued_while_its_fallback_walks() {
+    fn the_event_stays_queued_while_its_goal_runs() {
         let walk = |goal| Some(Walk { goal, end: None });
         let mut s = State::default();
         assert!(!s.queued());
@@ -803,10 +888,17 @@ mod tests {
         assert!(s.queued());
         s.posted = false;
         s.walk = walk(GOAL_ATTACK_FALLBACK);
+        s.held = Some(GOAL_ATTACK_FALLBACK);
         assert!(s.queued());
-        s.walk = walk(GOAL_MOVE_BACK);
-        assert!(!s.queued());
         s.walk = None;
+        assert!(s.queued(), "suspended under PATH_TOWARD_HOME: still queued");
+        s.held = Some(GOAL_ATTACK_COVER);
+        assert!(s.queued(), "the cover drawn from it");
+        s.goal_over(GOAL_ATTACK_FALLBACK);
+        assert!(s.queued(), "another goal's end leaves it");
+        s.goal_over(GOAL_ATTACK_COVER);
+        assert!(!s.queued(), "its own goal's end pops it");
+        s.walk = walk(GOAL_MOVE_BACK);
         assert!(!s.queued());
     }
 

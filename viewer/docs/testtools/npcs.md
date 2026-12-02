@@ -34,7 +34,19 @@
     map that has them), until (the near bound + 3 x the stand-off) / 4 from it: 26.25 m for most
     types. There, or for a goal that stands (the guards'), it stays put (but dives from a grenade
     landing near, as the squad does) and aims and fires at the nearest hostile in sight, and the
-    squad AI fires at it. A hostile it sees within its too-close radius (3 m for the Red Hand and the
+    squad AI fires at it. **Since #385** one whose goal is ATTACK_VARY (DEBUG1's, `default`'s line: every
+    enemy type's) runs ATTACK_VARY's behaviours there instead ([brain/vary.md](../brain/vary.md)): it
+    dodges, crouches, stands and strafes (straight, 3 m, on the test map's floor) and fires in its fire
+    behaviours' windows, holding fire for the 1-2 s of each pause behaviour (the pause timer counted
+    down as a brain's AI update counts it, FUN_000126f0: `vary::ai_step` runs for every NPC each frame;
+    `BF_VARY_LOG=1` says why; `BF_TEST_VARY=<goal>,...` picks the behaviours). An NPC set to fight from
+    its spawn draws a pause behaviour first (the init's 2 s pause). A shot passing close to it
+    (EVT_SHOT_AT: `default`'s GOAL_DODGE 1 : NOOP 9) and a hit reaction run over its attack goal and start
+    it again when they end ([brain/restarts.md](../brain/restarts.md)). Its strafes can take it behind one
+    of the floor's pillars, where its muzzle line is blocked and it holds fire until the target moves: an
+    NPC has no brain to post EVT_SHOT_BLOCKAGE, and the floor no points for its reposition
+    ([brain/not-done.md](../brain/not-done.md)). To shoot at one that survives: `BF_TEST_TOGGLE_KILL=0.2` (the instant kill off),
+    `BF_TEST_NPC_HP`, `BF_TEST_AIM_HOSTILE`. A hostile it sees within its too-close radius (3 m for the Red Hand and the
     mutants) sends it back (ATTACK_FALLBACK, #383, [brain.md](../brain/fallback.md) "The fallback"): 7 m straight
     away from it on the floor, facing and firing at it, done once it is 8 m off or at the walk's end
     (a target that follows doesn't start it again meanwhile: the event stays queued); a Filthy Mutant

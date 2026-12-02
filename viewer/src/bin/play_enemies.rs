@@ -101,10 +101,16 @@ const HEAVY_SHARE: f32 = 0.5;
 const FIGHT_PRIORITY: f32 = 18.0;
 /// The reactions' cooldowns, [knock-down, stun] (s), set when one starts (FUN_000124f0 overwrites
 /// them): a knock-down's start (goal 65, 0x40870) sets 6 and 3, a stun's (goal 63, 0x3f460) 2 and
-/// 4; a goal refuses to start while its own runs (brain+0xd4, +0xe4). (They set the dive's and
-/// the dodge's too, which the demo's enemies don't use.)
+/// 4; a goal refuses to start while its own runs (brain+0xd4, +0xe4). (They set the dive's too,
+/// which the demo's enemies don't use, and the dodge's: `KNOCKDOWN_DODGE`, `STUN_DODGE`.)
 const KNOCKDOWN_COOLDOWNS: [f32; 2] = [6.0, 3.0];
 const STUN_COOLDOWNS: [f32; 2] = [2.0, 4.0];
+/// The DODGE cooldown (brain+0x104, `vary::Vary::dodge_cool`: every dodge's start waits it out) a
+/// reaction's start sets (s): a knock-down's 4 (0x40870), a stun's 2 (0x3f460). Since #385 the
+/// demo's enemies dodge, so after a reaction ATTACK_VARY's DODGE_SHORT and EVT_SHOT_AT's GOAL_DODGE
+/// wait for it as the game's do.
+const KNOCKDOWN_DODGE: f32 = 4.0;
+const STUN_DODGE: f32 = 2.0;
 /// How far short of a drive's goal (m) the hook lets go, besides what the slide covers (the
 /// demo's).
 const ARRIVE: f32 = 0.15;
@@ -342,7 +348,7 @@ pub fn enemy(u: &Player) -> bool {
 /// starts no reaction, its event waits for this one's end (`State::queued`; take 12's and take
 /// 14's hits during a stun drew none).
 pub fn reacting(u: &Player) -> bool {
-    u.enemy.pending.is_some() || u.enemy.motion.is_some_and(|m| matches!(m.mt, MT_DIZZY | MT_KNOCKDOWN))
+    u.enemy.pending.is_some() || reaction_playing(u)
 }
 
 /// A skill's toggle took `u`'s body for its motion (MT_TOGGLE_SPECIAL, play_skills.rs `start_pose`, and
@@ -373,7 +379,11 @@ pub fn hold(u: &mut Player) {
 
 /// Whether a hit reaction's clip (a stun or a knock-down: `reaction`) is playing now, not merely due
 /// (`reacting`'s `pending`): it replaces the MOTION the character was in, so a skill's whole-body motion
-/// is cut by it as it is by a ragdoll knock-down (play_skills.rs `step`, `SkillKind::cut`, #374).
+/// is cut by it as it is by a ragdoll knock-down (play_skills.rs `step`, `SkillKind::cut`, #374). It is
+/// also the reaction goal (GOAL_STUN or GOAL_KNOCKDOWN, drawn from a damage event) the goal machine
+/// pushed over the running one (FUN_0003b580), which it starts again when this is over
+/// (play_restart.rs, #385); not while the event is only due (its draw may come to NOOP, which pushes
+/// nothing).
 pub fn reaction_playing(u: &Player) -> bool {
     u.enemy.motion.is_some_and(|m| reaction(m.mt))
 }
@@ -664,8 +674,14 @@ fn start_once(u: &mut Player, l: &Loaded, mt: i64, log: bool) {
         println!("t={:.2} {}: {} plays clip {} slot {} ({:.2} s)", u.sim_time, unit_name(u), mt_name(mt), clip, v + 1, len);
     }
     match mt {
-        MT_KNOCKDOWN => u.enemy.cooldowns = KNOCKDOWN_COOLDOWNS,
-        MT_DIZZY => u.enemy.cooldowns = STUN_COOLDOWNS,
+        MT_KNOCKDOWN => {
+            u.enemy.cooldowns = KNOCKDOWN_COOLDOWNS;
+            u.goals.vary.dodge_cool = KNOCKDOWN_DODGE;
+        }
+        MT_DIZZY => {
+            u.enemy.cooldowns = STUN_COOLDOWNS;
+            u.goals.vary.dodge_cool = STUN_DODGE;
+        }
         _ => {}
     }
     u.enemy.motion = Some(Playing { mt, clip, once: true, time: 0.0, hold: len, by_root: BY_ROOT.contains(&mt), rate: 1.0 });

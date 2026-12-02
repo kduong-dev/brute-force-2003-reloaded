@@ -19,8 +19,10 @@
 //!  - **The walk** (FUN_0002fd40's first branch, `walk_to`): the route at 1 m an entry, 0.15 m
 //!    the point; a run, the dash when the point is over 5 m off, the pick was over 13 m and the
 //!    character under half its hit points; the look on the target unless dashing (brain+0x488),
-//!    so it backs and side-steps to cover facing the enemy (`walk`, FUN_001195c0's pick); the run
-//!    lets the crouch go (FUN_0004d970). Arrived: the hold timer 1-2.5 s, state 1.
+//!    so it backs and side-steps to cover facing the enemy (`walk`, FUN_001195c0's pick), **firing
+//!    at it** (the attack check at 20 degrees, 0x3139d; #385); the run lets the crouch go
+//!    (FUN_0004d970). Arrived: the hold timer 1-2.5 s, state 1. The walk back from a peek (state 3)
+//!    fires too, at 35 degrees of the look it has (0x30f38); the step out (4) doesn't.
 //!  - **At the point** (`update`, the state brain+0x518): flanked (FUN_0002f960, an enemy seen
 //!    outside the cone) ends it; 1 settles (the point on the recent list); 2 holds: the target seen
 //!    within 8 m blacklists the point and fails it, a crouch where the point says (h_18ed19af), more
@@ -38,15 +40,18 @@
 //!    it handles (the message handler 0x3dce0 returns at once when the goal's hook says 1).
 //!  - **DEBUG1** (`debug1_start`, `fight`): its start (0x36a70) tries cover only when the brain is
 //!    hurt below half or outnumbered (FUN_00036970 with the threat score FUN_0004a3a0 and its sum
-//!    FUN_0004a280, `outnumbered`), else ATTACK_VARY; the cover ended (done or failed), ATTACK_VARY
-//!    (0x36b70), and from ATTACK_VARY, 5 s on, cover again whenever FUN_00036970 says so.
+//!    FUN_0004a280, `outnumbered`), else ATTACK_VARY, whose start refuses at the home area's edge with
+//!    the target outward, and DEBUG1's with it (#385); the cover ended (done or failed), ATTACK_VARY
+//!    (0x36b70), kept until DEBUG1's start runs again: a goal run over it ends (play_restart.rs), or
+//!    the attack goal is drawn again. The update's own retry of cover from ATTACK_VARY, 5 s on, is dead
+//!    as compiled (0x36c48-0x36c62 needs its timer's time left below zero, which the timer list's tick
+//!    never leaves: answers-385 §2.3), so the demo has none (#385; before, it tried every frame).
 //!
 //! The pick calls for help (EVT_ALARM_CLOSE_RANGE, #388, play_alarm.rs) when its target is seen.
 //!
 //! What the demo leaves out (brain/cover.md "Cover", brain/not-done.md "Not done"): the squad's
-//! broadcasts (EVT_ORDER_*: no level character has a squad record), the fire on
-//! the walk to cover and back (FUN_00024f80 at 20 and 35 degrees: the demo's enemy drive holds fire
-//! while it moves, play_enemies.rs `step`), the arrival's slow-down (FUN_0002fba0: only a walk
+//! broadcasts (EVT_ORDER_*: no level character has a squad record), the view's turn onto the look before the walk's first round
+//! (FUN_0004dc10's angle: the demo's aim is on the target at once), the arrival's slow-down (FUN_0002fba0: only a walk
 //! takes it, as for the follow), the facing the pick sets (char+0x1b4's +0x3c), the threat score's
 //! Molotov runner and grenadier cases (the score doesn't read the quick goal the grenade throw
 //! has since #386). A goal pushed on top restarts DEBUG1's start when it's popped (FUN_000377b0 at
@@ -114,6 +119,10 @@ const BLACKLIST: f32 = 10.0;
 /// The walk's radii (FUN_0002fd40 0x31133, 0x31185): 1.0 an entry, 0.15 for its last, the point.
 const WALK_RADIUS: f32 = 1.0;
 const LAST_RADIUS: f32 = 0.15;
+/// The walk's attack check (0x31393: FUN_00024f80 at 20 degrees, 0x41a00000), and the walk back's
+/// (state 3, 0x30f26: 35, 0x420c0000).
+const WALK_FIRE: f32 = 20.0;
+const BACK_FIRE: f32 = 35.0;
 /// The walk's dash (0x310d1-0x310fe): the point over this across (25 = 5 m squared) ...
 const DASH_FAR: f32 = 5.0;
 /// ... the pick's distance (brain+0x540) over this ([0x3a53c4] = 13.0) ...
@@ -162,8 +171,6 @@ const OUT_CUT: f32 = 3.0;
 const ONE_MORE: f32 = 1.0;
 /// FUN_0002f960's extra field of view (degrees, 0x41f00000) when state 2 asks.
 const FLANK_EXTRA: f32 = 30.0;
-/// DEBUG1's timer before it tries cover again (0x36adc / 0x36b1b: 5.0, 0x40a00000).
-const VARY_TIME: f32 = 5.0;
 /// The random spans (FUN_00023900(a, b), s), by where each is drawn: the arrival's hold
 /// (0x3123b), the pop-up's peek (0x303c3), the open fire's hold (0x3042b), the step's (FUN_00047b40),
 /// the time out (states 4 and 6, 0x30a33, 0x30ac7), the walk back's hold (FUN_00047f20), the hold
@@ -189,10 +196,6 @@ const SHOT_PEEK: (f32, f32) = (1.0, 2.0);
 const HIT_PEEK_OVER: f32 = 1.0;
 const SHOT_PEEK_OVER: f32 = 2.0;
 const SHOT_HOLD: f32 = 1.5;
-/// FUN_00040280 / FUN_00040510's cooldowns (s) when a dodge goes: the DODGE one (brain+0x104),
-/// which FUN_00040280 waits out, and STUN 2, KNOCKDOWN 2 (play_enemies.rs's, [knock-down, stun]).
-const DODGE_COOL: f32 = 3.0;
-const DODGE_REACTION_COOL: [f32; 2] = [2.0, 2.0];
 /// The dodge commands (the CT_ table 0x3bc9dc) and the motions the command handler 0x122040 plays
 /// for them: CT_DODGE_LEFT (23) MT_DODGE_LEFT 15, _RIGHT (24) 16, CT_DODGE_SHORT_LEFT (33)
 /// MT_DODGE_SHORT_LEFT 17, _RIGHT (34) 18 (its cases 0x122321-0x122357: by the names, nothing
@@ -311,12 +314,9 @@ pub struct Cover {
     /// where the character was at state 3's last frame (FUN_00025870's from: the walk back's pass
     /// test)
     last: Option<Vec3>,
-    /// brain+0x104: the DODGE cooldown (s left; FUN_00040280 refuses while it runs)
-    dodge_cool: f32,
-    /// GOAL_DEBUG1's: ATTACK_VARY's half runs (holder+0x758 = 1), and its timer (holder+0x75c,
-    /// s left; None stopped)
+    /// GOAL_DEBUG1's: ATTACK_VARY's half runs (holder+0x758 = 1). (Its 5 s timer, holder+0x75c, set
+    /// with it at 0x36adc / 0x36b1b, is read only by the update's dead retry: not kept, #385.)
     vary: bool,
-    vary_timer: Option<f32>,
     /// a cover grenadier's push of GOAL_THROW_GRENADE this frame (#386): `Some(true)` from state 7 or
     /// 8, which clear the throw's cooldown first, `Some(false)` from the walk, every frame until the
     /// start accepts it (`THROWN_WALK`, `thrown_on_walk`). The brain takes it after the frame's `fight`
@@ -340,18 +340,14 @@ impl Cover {
         }
     }
 
-    /// The frame's time on its own clocks: the blacklist's (FUN_00048080, from the AI update
-    /// 0x1b10d, every frame whatever the goal), DEBUG1's timer (on the brain's timer list, brain+0x79c
-    /// registered at 0x1746b) and the DODGE cooldown.
+    /// The frame's time on its own clock: the blacklist's (FUN_00048080, from the AI update 0x1b10d,
+    /// every frame whatever the goal). (The DODGE cooldown, brain+0x104, is ATTACK_VARY's too:
+    /// `vary::Vary::dodge_cool`, since #385.)
     pub fn tick(&mut self, dt: f32) {
         for b in self.blacklist.iter_mut() {
             b.1 -= dt;
         }
         self.blacklist.retain(|b| b.1 > 0.0);
-        if let Some(t) = self.vary_timer.as_mut() {
-            *t -= dt;
-        }
-        self.dodge_cool = (self.dodge_cool - dt).max(0.0);
     }
 }
 
@@ -425,14 +421,22 @@ pub struct Frame {
     pub dodge: Option<i64>,
 }
 
-/// One frame of the cover goals (`fight`): the character walked (no fire), stood as `Frame` says,
-/// or ATTACK_VARY's turn (DEBUG1's other half: the caller runs play_goals.rs `fight`), or the goal
-/// is over (ATTACK_COVER done or failed: the attack goal drawn again next frame).
+/// One frame of the cover goals (`fight`): the character walked (firing as the `WalkFire` says: the
+/// walk to the point and the walk back, #385; None, holding fire: the dash, the step out), stood as
+/// `Frame` says, or ATTACK_VARY's turn (DEBUG1's other half: the caller runs play_goals.rs `fight`),
+/// or the goal is over (ATTACK_COVER done or failed: the attack goal drawn again next frame).
 pub enum Turn {
-    Walked,
+    Walked(Option<vary::WalkFire>),
     Stand(Frame),
     Vary,
     Over,
+}
+
+/// What a frame of the cover goal's update asked of the character (`update`): it walked (firing as
+/// the `WalkFire` says, or holding fire), or it stood as the `Frame` says.
+enum Did {
+    Walked(Option<vary::WalkFire>),
+    Stood(Frame),
 }
 
 /// Whether BF_COVER_LOG is set (1 the goal's events, 2 also the pick's candidates).
@@ -463,10 +467,9 @@ fn label(g: &Graph, p: u32) -> String {
 pub fn start(cv: &mut Cover, m: &mut Player, g: Option<&mut Graph>, goal: i64, ctx: &Ctx) -> bool {
     cv.goal = None;
     cv.vary = false;
-    cv.vary_timer = None;
     let Some(g) = g else {
         // (no level points: no cover; DEBUG1 goes to ATTACK_VARY, `debug1_start`)
-        if goal == GOAL_DEBUG1 && ctx.target.is_some() {
+        if goal == GOAL_DEBUG1 && ctx.target.is_some() && !vary_refused(m, ctx) {
             cv.goal = Some(goal);
             to_vary(cv, m, ctx, "no world points");
             return true;
@@ -482,9 +485,17 @@ pub fn start(cv: &mut Cover, m: &mut Player, g: Option<&mut Graph>, goal: i64, c
         cv.goal = Some(goal);
     } else if log_level() > 0 || log_on() {
         println!("t={:.2} brain {}: {} refused (its start: {})", m.sim_time, ctx.label, name(goal),
-                 if goal == GOAL_ATTACK_COVER { "no cover point to be had" } else { "no target" });
+                 if goal == GOAL_ATTACK_COVER { "no cover point to be had" } else { "no target, or ATTACK_VARY's start refused at its home area's edge" });
     }
     ok
+}
+
+/// Whether ATTACK_VARY's start refuses for `m` (FUN_00024080(brain, target, 1.0) at 0x2cac2): at its
+/// home area's edge with its target outward (play_goals.rs `Leash::at_edge`). DEBUG1's start refuses
+/// with it when it doesn't take cover (#385; answers-385 §4: `default` then comes to its weight-0
+/// ATTACK_GUARD_CROUCH).
+fn vary_refused(m: &Player, ctx: &Ctx) -> bool {
+    ctx.target.is_some_and(|t| ctx.leash.at_edge(m.position, t.at))
 }
 
 /// The goal's name for the log.
@@ -504,8 +515,11 @@ fn log_on() -> bool {
 
 /// GOAL_DEBUG1's start (0x36a70): no target, refused; FUN_00036970 (`Ctx::outnumbered`) says take
 /// cover: ATTACK_COVER's start (`pick` at 0.75-30 m), holder+0x758 = 0; refused, or not
-/// outnumbered: ATTACK_VARY's start (`to_vary`). (Corrects todo/26 leads §3.5, which read only the
-/// update: the start tries cover only for a brain under half its hit points or outnumbered.)
+/// outnumbered: ATTACK_VARY's start (`to_vary`), which refuses at the home area's edge with the
+/// target outward, and DEBUG1's start with it (`vary_refused`, #385). (Corrects todo/26 leads §3.5,
+/// which read only the update: the start tries cover only for a brain under half its hit points or
+/// outnumbered.) It runs at each start of the attack goal: the fight's first frame, the attack goal
+/// drawn again, and a goal that ran over it ending (play_restart.rs).
 fn debug1_start(cv: &mut Cover, m: &mut Player, g: &mut Graph, ctx: &Ctx) -> bool {
     if ctx.target.is_none() {
         return false;
@@ -517,19 +531,21 @@ fn debug1_start(cv: &mut Cover, m: &mut Player, g: &mut Graph, ctx: &Ctx) -> boo
         }
         return true;
     }
+    if vary_refused(m, ctx) {
+        return false;
+    }
     to_vary(cv, m, ctx, if ctx.outnumbered { "no cover point to be had" } else { "not hurt or outnumbered (FUN_00036970)" });
     true
 }
 
 /// DEBUG1 turns to ATTACK_VARY (its start, the holder's +0x78: the demo's approach starts afresh,
-/// play_goals.rs `fight`): holder+0x758 = 1 and its 5 s timer (FUN_000124f0(5.0) on holder+0x75c).
+/// play_goals.rs `fight`): holder+0x758 = 1. It stays there until DEBUG1's start runs again (see the
+/// module notes: the update's retry of cover is dead).
 fn to_vary(cv: &mut Cover, m: &mut Player, ctx: &Ctx, why: &str) {
     cv.vary = true;
-    cv.vary_timer = Some(VARY_TIME);
     m.goals.fight_paused();
     if log_level() > 0 || log_on() {
-        println!("t={:.2} brain {}: GOAL_DEBUG1 runs ATTACK_VARY ({why}; {}); cover tried again in {VARY_TIME} s when hurt or outnumbered", m.sim_time, ctx.label,
-                 threat_note(ctx));
+        println!("t={:.2} brain {}: GOAL_DEBUG1 runs ATTACK_VARY ({why}; {})", m.sim_time, ctx.label, threat_note(ctx));
     }
 }
 
@@ -554,7 +570,6 @@ pub fn end(cv: &mut Cover, m: &mut Player, g: Option<&mut Graph>) {
     cv.point = None;
     cv.goal = None;
     cv.vary = false;
-    cv.vary_timer = None;
     cv.crouched = false;
     cv.dodge = None;
 }
@@ -569,14 +584,12 @@ pub fn dead(m: &mut Player, g: Option<&mut Graph>) {
     m.brain = Some(b);
 }
 
-/// Who asks for a cover pick (the log's): a goal's start, the re-pick from state 2 (FUN_0002f270's
-/// flag 1), DEBUG1's retry from ATTACK_VARY (each frame once its timer is out, as the game's: its
-/// failures logged at BF_COVER_LOG=2 only).
+/// Who asks for a cover pick (the log's): a goal's start, or the re-pick from state 2
+/// (FUN_0002f270's flag 1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Pick {
     Start,
     Again,
-    Retry,
 }
 
 /// FUN_0002f270(brain, `min`, `max`, flag) for `m` (see the module notes): the target's reach
@@ -589,15 +602,14 @@ fn pick(cv: &mut Cover, m: &mut Player, g: &mut Graph, ctx: &Ctx, min: f32, max:
     let now = m.sim_time;
     // (a target is needed, 0x2f444; seen with a clear ray, the help call EVT_ALARM_CLOSE_RANGE goes out first,
     // 0x2f35c, and then it must be within the held gun's reach, FUN_00023d00, the two node positions apart,
-    // FUN_0001a850, or the goal refuses. The retry a DEBUG1 in ATTACK_VARY makes each frame is the demo's own
-    // reading of a branch the game never takes, answers-385 §2.3: it calls for no help)
+    // FUN_0001a850, or the goal refuses)
     let Some(target) = ctx.target else { return false };
     let apart = target.hips.distance(ctx.hips);
-    if target.seen && why != Pick::Retry {
+    if target.seen {
         alarm::call(m, target.who, "the cover pick", ctx.label);
     }
     if target.seen && apart >= ctx.reach {
-        if log > u8::from(why == Pick::Retry) {
+        if log > 0 {
             println!("t={now:.2} brain {}: no cover pick: its target {apart:.1} m off is beyond its gun's reach {:.1} m (FUN_00023d00)", ctx.label, ctx.reach);
         }
         return false;
@@ -620,7 +632,7 @@ fn pick(cv: &mut Cover, m: &mut Player, g: &mut Graph, ctx: &Ctx, min: f32, max:
         }
     }
     let Some(p) = found else {
-        if log > u8::from(why == Pick::Retry) {
+        if log > 0 {
             println!("t={now:.2} brain {}: no cover point {} {min}-{max} m from it facing its {} enem{}", ctx.label, if again { "to move to" } else { "found" },
                      enemies.len(), if enemies.len() == 1 { "y" } else { "ies" });
         }
@@ -720,7 +732,7 @@ fn faces(cp: &CoverPoint, at: Vec3, me: Vec3, e: Vec3) -> Option<String> {
     }
     let angle = cone_angle(cp, at, e);
     if angle >= cp.fov * 0.5 {
-        return Some(format!("an enemy {angle:.0} deg off its facing (cone {:.0})", cp.fov * 0.5));
+        return Some(format!("an enemy {angle:.2} deg off its facing (cone {:.0})", cp.fov * 0.5));
     }
     None
 }
@@ -771,26 +783,13 @@ pub fn fight(cv: &mut Cover, m: &mut Player, g: Option<&mut Graph>, goal: i64, c
     if cv.goal != Some(goal) && !start(cv, m, g.as_deref_mut(), goal, ctx) {
         return Turn::Over;
     }
+    // (0x36c32-0x36c82: DEBUG1's ATTACK_VARY half runs ATTACK_VARY's update; its retry of cover there
+    // is dead as compiled, see the module notes)
     if goal == GOAL_DEBUG1 && cv.vary {
-        // (0x36c32-0x36c82: ATTACK_VARY's update, then with its timer out FUN_00036970 and cover's
-        // start again; the demo tries before VARY's frame, the order a frame apart)
-        let out = cv.vary_timer.is_some_and(|t| t < 0.0);
-        if out && ctx.outnumbered {
-            if let Some(g) = g.as_deref_mut() {
-                if pick(cv, m, g, ctx, MIN_RADIUS, MAX_RADIUS, Pick::Retry) {
-                    cv.vary = false;
-                    if log_level() > 0 || log_on() {
-                        println!("t={:.2} brain {}: GOAL_DEBUG1 takes cover again (FUN_00036970: hurt or outnumbered; {})", m.sim_time, ctx.label, threat_note(ctx));
-                    }
-                }
-            }
-        }
-        if cv.vary {
-            return Turn::Vary;
-        }
+        return Turn::Vary;
     }
     let Some(g) = g else { return Turn::Vary };
-    let (status, frame) = update(cv, m, g, ctx, dt);
+    let (status, did) = update(cv, m, g, ctx, dt);
     if log_level() >= 2 && (m.sim_time * 2.0).floor() != ((m.sim_time - dt) * 2.0).floor() {
         let d = ctx.target.map_or(-1.0, |t| t.at.distance(m.position));
         println!("cover t={:.2} {}: state {} point {} off {:.2} m hold {:.2} at {:.2} peek {:?} repick {:?} crouch {} action {:?} at ({:.2}, {:.2}) yaw {:.0} target {d:.1} m{}",
@@ -800,9 +799,9 @@ pub fn fight(cv: &mut Cover, m: &mut Player, g: Option<&mut Graph>, goal: i64, c
                  if ctx.target.is_some_and(|t| t.seen) { " seen" } else { "" });
     }
     match status {
-        goals::Status::Running => match frame {
-            Some(f) => Turn::Stand(f),
-            None => Turn::Walked,
+        goals::Status::Running => match did {
+            Did::Stood(f) => Turn::Stand(f),
+            Did::Walked(fire) => Turn::Walked(fire),
         },
         _ => {
             let done = status == goals::Status::Done;
@@ -826,33 +825,34 @@ pub fn fight(cv: &mut Cover, m: &mut Player, g: Option<&mut Graph>, goal: i64, c
 }
 
 /// FUN_0002fd40, ATTACK_COVER's update: the walk while its route has entries (FUN_00012620 on
-/// brain+0x930), else the state machine at the point. The status (running, done 2, failed 0) and,
-/// standing, what the character does (`Frame`; None when it walked).
-fn update(cv: &mut Cover, m: &mut Player, g: &mut Graph, ctx: &Ctx, dt: f32) -> (goals::Status, Option<Frame>) {
+/// brain+0x930), else the state machine at the point. The status (running, done 2, failed 0) and
+/// what the character does: walked (firing or not), or stood as the `Frame` says.
+fn update(cv: &mut Cover, m: &mut Player, g: &mut Graph, ctx: &Ctx, dt: f32) -> (goals::Status, Did) {
     use goals::Status::{Done, Refused as Failed, Running};
+    let none = || Did::Walked(None);
     if cv.flags & BLOWN != 0 {
-        return (Done, None);
+        return (Done, none());
     }
-    let Some(p) = cv.point else { return (Failed, None) };
+    let Some(p) = cv.point else { return (Failed, none()) };
     if m.router.walking() {
         return walk_to(cv, m, g, p, ctx, dt);
     }
     let now = m.sim_time;
     let point = g.nodes[p as usize].at;
-    let Some(cp) = g.nodes[p as usize].cover_point else { return (Failed, None) };
+    let Some(cp) = g.nodes[p as usize].cover_point else { return (Failed, none()) };
     // (the re-pick timer, 0x2fe51)
     if let Some(t) = cv.repick.as_mut() {
         *t -= dt;
     }
     if cv.state == 0 {
-        return (Failed, None);
+        return (Failed, none());
     }
     if let Some(who) = flanked(m, &cp, point, ctx, cv.state == 2) {
         if log_level() > 0 {
             println!("t={now:.2} brain {}: flanked at its cover point by {who:?} (FUN_0002f960): stands, done", ctx.label);
         }
         crouch(cv, ctx, false);
-        return (Done, None);
+        return (Done, none());
     }
     // (the look on the point's facing, 0x2feb8; the hold timer down, 0x2ff02)
     let mut f = Frame { look: Some(cp.facing()), ..default() };
@@ -882,7 +882,7 @@ fn update(cv: &mut Cover, m: &mut Player, g: &mut Graph, ctx: &Ctx, dt: f32) -> 
                     if log_level() > 0 {
                         println!("t={now:.2} brain {}: its target {:?} {:.1} m off at its cover point: blacklisted, failed", ctx.label, t.who, t.hips.distance(ctx.hips));
                     }
-                    return (Failed, None);
+                    return (Failed, none());
                 }
             }
             cv.at_cover += dt;
@@ -900,7 +900,7 @@ fn update(cv: &mut Cover, m: &mut Player, g: &mut Graph, ctx: &Ctx, dt: f32) -> 
                     if log_level() > 0 {
                         println!("t={now:.2} brain {}: {off:.2} m off its cover point: failed", ctx.label);
                     }
-                    return (Failed, None);
+                    return (Failed, none());
                 }
             }
             // (FUN_0004ad00: the nearest enemy seen with a clear ray; faced, fired at 35 degrees,
@@ -914,14 +914,14 @@ fn update(cv: &mut Cover, m: &mut Player, g: &mut Graph, ctx: &Ctx, dt: f32) -> 
             }
             if cv.hold > 0.0 && cv.at_cover < AT_COVER {
                 f.crouch = cv.crouched;
-                return (Running, Some(f));
+                return (Running, Did::Stood(f));
             }
             // (a re-pick with an enemy in sight, or the re-pick timer out; none: the timer again)
             if seen.is_some() || cv.repick.is_some_and(|t| t <= 0.0) {
                 let (lo, hi) = cv.radii;
                 if pick(cv, m, g, ctx, lo, hi, Pick::Again) {
                     f.crouch = cv.crouched;
-                    return (Running, Some(f));
+                    return (Running, Did::Stood(f));
                 }
                 cv.repick = Some(if ctx.squad_record { REPICK_SQUAD } else { REPICK });
             }
@@ -963,7 +963,8 @@ fn update(cv: &mut Cover, m: &mut Player, g: &mut Graph, ctx: &Ctx, dt: f32) -> 
         }
         3 => {
             // (the walk back, 0x30e31: the look as it faces, straight to the point at a run, a walk
-            // within 1 m; done once it passes within 0.2 m of it)
+            // within 1 m, firing at the target within 35 degrees of the look, 0x30f38; done once it
+            // passes within 0.2 m of it)
             let last = cv.last.replace(me).unwrap_or(me);
             if nav::passed(last.xz(), me.xz(), point.xz(), BACK_RADIUS) || off <= BACK_RADIUS {
                 cv.last = None;
@@ -972,22 +973,23 @@ fn update(cv: &mut Cover, m: &mut Player, g: &mut Graph, ctx: &Ctx, dt: f32) -> 
                 f.look = None;
                 f.fire = true;
                 f.crouch = cv.crouched;
-                return (Running, Some(f));
+                return (Running, Did::Stood(f));
             }
             let mode = if off * off < BACK_WALK { WALK } else { RUN };
             let view = Vec3::new(-m.yaw.sin(), 0.0, -m.yaw.cos());
-            walk(cv, ctx, m, None, point, mode, Some(view), dt);
-            return (Running, None);
+            let fire = ctx.target.is_some();
+            walk(cv, ctx, m, None, point, mode, Some(view), fire, dt);
+            return (Running, Did::Walked(fire.then_some(vary::WalkFire { look: view, angle: BACK_FIRE, fire })));
         }
         4 => {
             // (the step out, 0x308b2: on while the cover is in front, within 5 m along the
             // point's facing from the hips, or within 2 m of the point or 1.5 m of where it
-            // started)
+            // started; no attack check in this state)
             let behind = ray_hit(ctx.hips, cp.facing(), PROBE).is_some();
             let start = *cv.start.get_or_insert(me);
             if behind || off < STEP_POINT || me.xz().distance(start.xz()) < STEP_START {
-                walk(cv, ctx, m, None, me + cv.step * CARROT, RUN, Some(cp.facing()), dt);
-                return (Running, None);
+                walk(cv, ctx, m, None, me + cv.step * CARROT, RUN, Some(cp.facing()), false, dt);
+                return (Running, Did::Walked(None));
             }
             cv.hold = rand(m, OUT);
             cv.peek = Some(cv.hold);
@@ -996,7 +998,7 @@ fn update(cv: &mut Cover, m: &mut Player, g: &mut Graph, ctx: &Ctx, dt: f32) -> 
         5 | 6 => {
             // (the dodge motions' wait, 0x37790: on while the dodge plays)
             if dodging(cv, m) {
-                return (Running, Some(f));
+                return (Running, Did::Stood(f));
             }
             if cv.state == 6 {
                 cv.peek = Some(rand(m, OUT));
@@ -1052,7 +1054,7 @@ fn update(cv: &mut Cover, m: &mut Player, g: &mut Graph, ctx: &Ctx, dt: f32) -> 
                             println!("t={now:.2} brain {}: flanked out of cover by {who:?} (FUN_0002f960): stands, done", ctx.label);
                         }
                         crouch(cv, ctx, false);
-                        return (Done, None);
+                        return (Done, none());
                     }
                     back_in(cv, m, ctx);
                 }
@@ -1072,7 +1074,7 @@ fn update(cv: &mut Cover, m: &mut Player, g: &mut Graph, ctx: &Ctx, dt: f32) -> 
                 cv.hold = rand(m, GRENADIER_HOLD);
                 set(cv, 1, ctx, now, "the pop-up's throw");
                 f.crouch = cv.crouched;
-                return (Running, Some(f));
+                return (Running, Did::Stood(f));
             }
             if matches!(m.action, Action::None) {
                 f.fire = true;
@@ -1114,14 +1116,16 @@ fn update(cv: &mut Cover, m: &mut Player, g: &mut Graph, ctx: &Ctx, dt: f32) -> 
         f.fire = false;
     }
     f.crouch = cv.crouched;
-    (Running, Some(f))
+    (Running, Did::Stood(f))
 }
 
 /// The walk to the cover point (FUN_0002fd40's first branch, see the module notes): arrived, the
-/// hold timer and state 1 (the goal record's +0x88 bit 1); else the move, the look on the target
-/// unless dashing. (A route that fails at its start returns 1 with the move zeroed: the next frame
-/// is the state machine's, state 0, failed.)
-fn walk_to(cv: &mut Cover, m: &mut Player, g: &mut Graph, p: u32, ctx: &Ctx, dt: f32) -> (goals::Status, Option<Frame>) {
+/// hold timer and state 1 (the goal record's +0x88 bit 1); else the move, and unless dashing the
+/// look on the target and the attack check at 20 degrees (0x31341-0x3139d: **it fires on its way**,
+/// #385; the burst gate's cover branch keeps it firing, play_vary.rs `in_cover`). (A route that
+/// fails at its start returns 1 with the move zeroed: the next frame is the state machine's, state
+/// 0, failed.)
+fn walk_to(cv: &mut Cover, m: &mut Player, g: &mut Graph, p: u32, ctx: &Ctx, dt: f32) -> (goals::Status, Did) {
     let point = g.nodes[p as usize].at;
     let far = point.xz().distance(m.position.xz());
     let dash = far > DASH_FAR && cv.pick_dist > DASH_PICK && ctx.hp_share < DASH_HP;
@@ -1129,19 +1133,17 @@ fn walk_to(cv: &mut Cover, m: &mut Player, g: &mut Graph, p: u32, ctx: &Ctx, dt:
     if !s.walking {
         cv.hold = rand(m, SETTLE);
         set(cv, 1, ctx, m.sim_time, "arrived");
-        return (goals::Status::Running, Some(Frame { crouch: cv.crouched, ..default() }));
+        return (goals::Status::Running, Did::Stood(Frame { crouch: cv.crouched, ..default() }));
     }
-    // (the look on the target unless dashing, 0x31341-0x31386; its fire at 20 degrees is left out:
-    // the demo's drive holds fire while it moves)
     let view = ctx.target.filter(|_| !dash).map(|t| t.at - m.position);
-    walk(cv, ctx, m, Some(g), s.target, if dash { DASH } else { RUN }, view, dt);
+    walk(cv, ctx, m, Some(g), s.target, if dash { DASH } else { RUN }, view, view.is_some(), dt);
     // (a cover grenadier asks for its throw on the walk, 0x312b9-0x31333, every frame until the goal's start
     // accepts it: the push of a start that refuses is popped (FUN_00024540's mode 1) and the flag
     // THROWN_WALK is set only when it returns 1, `thrown_on_walk`, which the brain calls after the push)
     if ctx.grenadier && ctx.target.is_some() && cv.flags & THROWN_WALK == 0 {
         cv.throw_asked = Some(false);
     }
-    (goals::Status::Running, None)
+    (goals::Status::Running, Did::Walked(view.map(|v| vary::WalkFire { look: Vec3::new(v.x, 0.0, v.z), angle: WALK_FIRE, fire: true })))
 }
 
 /// FUN_0004d970(brain, the way to `target`, `mode`, 1, 1) with the look `view` (brain+0x488): the
@@ -1155,9 +1157,12 @@ fn walk_to(cv: &mut Cover, m: &mut Player, g: &mut Graph, p: u32, ctx: &Ctx, dt:
 /// _RIGHT, MT_BACKPEDAL, MT_MOVE_*_BACK; their walking _SLOW ones and MT_BACKSTEP at a walk), each
 /// where the type has it, else the next one down (a running back motion to its walking one), else
 /// straight on. No look: straight on, as play_goals.rs `go`. (A crouch kept at a walk is still the
-/// demo's standing walk: think's walk lets the character's crouch go.)
+/// demo's standing walk: think's walk lets the character's crouch go.) `fire`: the walk fires at the
+/// target (the walk to the point and the walk back, #385): the drive keeps the aim and fire the brain
+/// gives it (`Drive::fire`). A pick that backs off (FUN_001195c0's backward case) takes another 0.8
+/// off the speed (`Drive::back`, FUN_0012cb40), as ATTACK_FALLBACK's walk.
 #[allow(clippy::too_many_arguments)]
-fn walk(cv: &mut Cover, ctx: &Ctx, m: &mut Player, g: Option<&Graph>, target: Vec3, mode: i32, view: Option<Vec3>, dt: f32) {
+fn walk(cv: &mut Cover, ctx: &Ctx, m: &mut Player, g: Option<&Graph>, target: Vec3, mode: i32, view: Option<Vec3>, fire: bool, dt: f32) {
     let (dir, _) = avoid::steer(m, target);
     m.router.asked = mode;
     if let Some(g) = g {
@@ -1182,32 +1187,50 @@ fn walk(cv: &mut Cover, ctx: &Ctx, m: &mut Player, g: Option<&Graph>, target: Ve
         _ => enemies::MT_RUN,
     };
     let walking = level == WALK;
+    let mut back = false;
     let mt = match view.filter(|v| v.xz().length_squared() > 1e-6) {
         None => ahead,
-        Some(v) => match avoid::pick(avoid::yaw_of(v.xz()), m.yaw, avoid::yaw_of(way), true, dashing).motion {
-            avoid::Motion::Run => ahead,
-            avoid::Motion::Side { left } => match (left, walking) {
-                (true, false) => MT_MOVE_LEFT,
-                (false, false) => MT_MOVE_RIGHT,
-                (true, true) => enemies::MT_MOVE_LEFT_SLOW,
-                (false, true) => enemies::MT_MOVE_RIGHT_SLOW,
-            },
-            avoid::Motion::Back => if walking { enemies::MT_BACKSTEP } else { enemies::MT_BACKPEDAL },
-            avoid::Motion::SideBack { left } => match (left, walking) {
-                (true, false) => MT_MOVE_LEFT_BACK,
-                (false, false) => MT_MOVE_RIGHT_BACK,
-                (true, true) => enemies::MT_MOVE_LEFT_BACK_SLOW,
-                (false, true) => enemies::MT_MOVE_RIGHT_BACK_SLOW,
-            },
-            avoid::Motion::Keep => m.enemy.drive.map_or(enemies::MT_BACKSTEP, |d| d.mt),
-        },
+        Some(v) => {
+            let p = avoid::pick(avoid::yaw_of(v.xz()), m.yaw, avoid::yaw_of(way), true, dashing);
+            back = !p.forward;
+            pick_mt(p.motion, walking, ahead, m)
+        }
     };
-    let mt = fallback(m, mt, ahead);
+    // (a run the type's table lacks, the campaign Hunter Lord's: its walk, as its MOTIONs' transitions
+    // send the request, play_goals.rs `run_stand_in`)
+    let mt = goals::run_stand_in(m, fallback(m, mt, ahead));
     let goal = m.position.xz() + way.normalize_or_zero() * CARROT;
     if let Some(d) = m.enemy.drive.as_mut().filter(|d| d.mt == mt && d.ready) {
         d.goal = Some(goal);
+        (d.fire, d.back) = (fire, back);
     } else if !enemies::reacting(m) {
         enemies::drive(m, mt, Some(goal), true);
+        if let Some(d) = m.enemy.drive.as_mut() {
+            (d.fire, d.back) = (fire, back);
+        }
+    }
+}
+
+/// FUN_001195c0's command for a pick `motion` as the cover walk maps it to the type's motion types:
+/// forward the pace's own `ahead`; a side or back step the run's variant, or at a walk (`walking`) the
+/// walking one; no command keeps the motion it has.
+fn pick_mt(motion: avoid::Motion, walking: bool, ahead: i64, m: &Player) -> i64 {
+    match motion {
+        avoid::Motion::Run => ahead,
+        avoid::Motion::Side { left } => match (left, walking) {
+            (true, false) => MT_MOVE_LEFT,
+            (false, false) => MT_MOVE_RIGHT,
+            (true, true) => enemies::MT_MOVE_LEFT_SLOW,
+            (false, true) => enemies::MT_MOVE_RIGHT_SLOW,
+        },
+        avoid::Motion::Back => if walking { enemies::MT_BACKSTEP } else { enemies::MT_BACKPEDAL },
+        avoid::Motion::SideBack { left } => match (left, walking) {
+            (true, false) => MT_MOVE_LEFT_BACK,
+            (false, false) => MT_MOVE_RIGHT_BACK,
+            (true, true) => enemies::MT_MOVE_LEFT_BACK_SLOW,
+            (false, true) => enemies::MT_MOVE_RIGHT_BACK_SLOW,
+        },
+        avoid::Motion::Keep => m.enemy.drive.map_or(enemies::MT_BACKSTEP, |d| d.mt),
     }
 }
 
@@ -1246,7 +1269,7 @@ fn peek(cv: &mut Cover, m: &mut Player, g: &Graph, p: u32, cp: &CoverPoint, ctx:
             }
         } else if ctx.dodges {
             cv.flags = (cv.flags & !SHORT) | if left { DODGED_LEFT } else { DODGED_RIGHT };
-            if cv.dodge_cool <= 0.0 {
+            if m.goals.vary.dodge_cool <= 0.0 {
                 send_dodge(cv, m, if left { MT_DODGE_LEFT } else { MT_DODGE_RIGHT });
             }
             set(cv, 6, ctx, now, &format!("a dodge {side}"));
@@ -1285,7 +1308,7 @@ fn back_in(cv: &mut Cover, m: &mut Player, ctx: &Ctx) {
     };
     if let Some(mt) = back {
         let short = matches!(mt, MT_DODGE_SHORT_LEFT | MT_DODGE_SHORT_RIGHT);
-        let ok = if short { ctx.short_dodges && !cv.crouched } else { ctx.dodges && cv.dodge_cool <= 0.0 };
+        let ok = if short { ctx.short_dodges && !cv.crouched } else { ctx.dodges && m.goals.vary.dodge_cool <= 0.0 };
         if ok {
             send_dodge(cv, m, mt);
             set(cv, 5, ctx, now, "dodges back");
@@ -1298,12 +1321,11 @@ fn back_in(cv: &mut Cover, m: &mut Player, ctx: &Ctx) {
 
 /// FUN_00040280 / FUN_00040510's command: the dodge motion `mt` asked (brain+0x8b8; the motion
 /// goal sends it: the demo's drive starts it this frame, `Frame::dodge`), and the cooldowns DODGE 3,
-/// STUN 2, KNOCKDOWN 2 s (its DIVE one isn't the demo's; EVT_DEBUG2 to friends within 25 m, which
-/// no personality lists, isn't posted).
+/// STUN 2, KNOCKDOWN 2 s (`vary::dodge_sent`: the DODGE one, brain+0x104, ATTACK_VARY's dodges wait
+/// on too).
 fn send_dodge(cv: &mut Cover, m: &mut Player, mt: i64) {
     cv.dodge = Some((mt, false));
-    cv.dodge_cool = DODGE_COOL;
-    m.enemy.cooldowns = DODGE_REACTION_COOL;
+    vary::dodge_sent(m);
 }
 
 /// A dodge the goal sent (`Frame::dodge`) that think couldn't start because a hit reaction plays
