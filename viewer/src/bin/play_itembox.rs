@@ -603,6 +603,17 @@ fn item_name_plain(_p: &Player, item: Option<Item>) -> String {
 #[allow(clippy::too_many_arguments)]
 fn item_controls(time: Res<Time>, input: Res<ItemInput>, mut player: ResMut<Player>, mut boxed: ResMut<ItemBox>,
                  mut status: ResMut<UsePanel>, game: Res<GameData>) {
+    // a modal menu over the game (the objectives menu, a tutorial panel, the pause menu): the
+    // player controller's update returns at once under one (0x1332b8-0x1332cc, todo/40 leads 1.4),
+    // so the section is left as it stands: a grenade's charge (`throw_held`) keeps its place and
+    // isn't read as a release, the lock, B's timer and the buttons it last read stay, and a button
+    // still held reads again on the first frame that runs. The input lock zeroes the buttons the
+    // menu is up (leads 1.3), but nothing reads them (#40's review: pausing mid-charge threw the
+    // grenade). The item list's and the Squad Command menu's pauses are not modal menus: the
+    // controller runs under them, as the demo has it below
+    if modal_pause() {
+        return;
+    }
     let dt = frame_dt(&time);
     let (p, b, g) = (&mut *player, &mut *boxed, &game.0);
     let i = *input;

@@ -90,7 +90,15 @@ doesn't blink. take09 and take11 show it alone.
   game-options' `<action>` block and the hard-coded START, BACK and d-pad records; FUN_001e7b30
   sets a virtual button from one by its mode): a mode 0 binding counts every frame its button is
   held, a mode 1 one the frame it goes down (2 the frame it's let go, 3 while it's up). Under a
-  menu or a panel the world isn't updated: no gate sees a press.
+  menu or a panel the world isn't updated: no gate sees a press, but the one that opened it: the
+  opener (FUN_0008c8c0) and the triggers run in one world update, so the BACK press that opens the
+  objectives menu reaches the BACK gate (take04: the START hint 3 s of clock after it), and the START
+  press that opens the pause menu the START gate. The demo's objectives menu takes its pause in the press's own frame, so the
+  triggers' frame (play_triggers.rs `run`) still runs the first frame of a modal pause, at dt 0, and
+  stands from the second (#40: it reads the frame's buttons and AI events, which are replaced every
+  frame), except for a frame that brings such input or a closed panel's press (`HintWorld::pending`:
+  the pause menu's close and a BACK in the next frame hand the clock over in one PreUpdate, and that
+  press still reaches its gate).
 * Each gate's TRUE clears its hint (a message trigger that shows nothing) and starts a timer (3 s)
   that shows the next hint and enables the next gate: BACK, START, the right trigger, X, B, B
   held, the left trigger, Y (take04's presses: 62.6, 91.9, 118, 131.5, 144.7, 158.3, 176, 191 s).
@@ -193,9 +201,11 @@ shows skips it: the plate disables timer464, starts timer391 and clears the co-o
   | 63 | Black (held) | J | B | right shoulder (xemu's Black) |
 
   B is the demo's Black, also its Medkit shortcut (#196, [play.md](play.md) **The item box and
-  the item list**; in a test session the test tools' key); Escape stands for START,
-  whose pause menu the demo hasn't got. The mouse buttons count only while the mouse is
-  captured (the click that captures it doesn't fire).
+  the item list**; in a test session the test tools' key); Escape stands for START: it opens
+  the pause menu ([play/pause-menu.md](play/pause-menu.md), #40) and is the gate's press on the
+  same frame, as in the game, where the opener and the triggers run in one world update (the
+  menu holds the game's clock a frame later, so the gate still reads it). The mouse buttons
+  count only while the mouse is captured (the click that captures it doesn't fire).
 * **The AI events** are posted by `ai_events` each frame, before the triggers' frame, from the
   characters the triggers know by name (the player, the squad, the spawn copies): the health
   marks against last frame's. EVT_SOUND_ENEMY_NOISE is **a stub**: posted for a character the
@@ -258,8 +268,8 @@ BF_MAP=tutorial BF_HINT_LOG=1 BF_TEST_GOTO=57.5,68.22,57.5,68.22 BF_TEST_FALL=37
 * **MENU_ACCEPT** is sent whenever A closes a panel (the callback's +0 once the menu has closed on
   its accept item, as FUN_00100ea0 has it when the menu's controller takes the press: whether it
   does isn't traced); nothing in the tutorial acts on it.
-* **Black uses no Medkit** (B only clears the Medkit hint); START has no pause menu (Escape only
-  opens its gate). The input triggers' `controller` isn't read, as in the code: player 1's A
+* **Black uses no Medkit** (B only clears the Medkit hint); START opens the pause menu (#40) and
+  its gate on the one press. The input triggers' `controller` isn't read, as in the code: player 1's A
   opens the co-op hint's gates too (no take shows it either way).
 * **EVT_SOUND_ENEMY_NOISE** is a stub (the game's noise sources aren't traced), and event156's
   filter h_08267484 is taken as passing.

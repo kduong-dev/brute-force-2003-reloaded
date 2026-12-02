@@ -7,12 +7,14 @@
 //! on an Xbox live in the session's own tables, which #420 didn't read. So the screen, its values
 //! and the rules below are the demo's, the product owner's choices, and they do only what the
 //! demo can see:
-//!  - **The clock** runs on the app's frame time while a multiplayer map plays. Not the game's
-//!    (`Player::sim_time`, which stops with the world in a cutscene and under the menu's cover):
-//!    a match's length is the front end's, as the menu's own settings are. Under `BF_CAPTURE` it
-//!    counts the capture's steps instead (`frame_dt`: a 6 s time limit ends at captured frame 91,
-//!    and the clock stops while a menu holds the frame), so the frames of a capture are the same
-//!    from run to run (#240).
+//!  - **The clock** runs on the app's frame time while a multiplayer map plays, and stands while a
+//!    menu holds the game's clock (the pause menu's, #40, the item list's and the Squad Command
+//!    menu's: the game's pause stops the mode's timers too), but not while the LOADING cover does
+//!    (its frames are counted live). Not the game's `Player::sim_time`, which also stops with the
+//!    world in a cutscene: a match's length is the front end's, as the menu's own settings are. Under
+//!    `BF_CAPTURE` it counts the capture's steps instead (`frame_dt`: a 6 s time limit ends at
+//!    captured frame 91, and the clock stops while any holder has the frame, the cover too), so the
+//!    frames of a capture are the same from run to run (#240).
 //!  - **A kill** is a character of another team (`Player::team`: 0 the squad's) that was alive at
 //!    the last frame and isn't now. The demo keeps no kill record and #420 traced none of the
 //!    game's own score, so a kill counts for the player's side whoever fired it: a stand-in, a
@@ -112,7 +114,7 @@ pub enum End {
 /// The match in progress on a multiplayer map.
 #[derive(Resource, Default)]
 pub struct Match {
-    /// how long it has run (s, the app's frame time)
+    /// how long it has run (s, the app's frame time; not while a menu holds the game's clock)
     pub clock: f32,
     /// the player's side's kills
     pub kills: u32,
@@ -216,8 +218,16 @@ pub(super) fn update(time: Res<Time>, rules: Option<Res<Rules>>, data: Option<Re
     }
     let (Some(mut player), Some(mut squad)) = (player, squad) else { return };
     // (under a capture the simulation's own steps: the wall clock's count the frames the LOADING cover
-    // and the warm-up take, whose number differs from run to run, #240)
-    state.clock += if std::env::var("BF_CAPTURE").is_ok() { frame_dt(&time) } else { time.delta_secs() };
+    // and the warm-up take, whose number differs from run to run, #240. Live, the wall clock, which
+    // stands while a menu holds the game's clock, the pause menu among them (#40: the match's time
+    // limit is a timer of the world the pause stops), but not while the LOADING cover does)
+    state.clock += if std::env::var("BF_CAPTURE").is_ok() {
+        frame_dt(&time)
+    } else if paused_by_other(PAUSE_LOADING) {
+        0.0
+    } else {
+        time.delta_secs()
+    };
     state.kills += state.deaths(&player, Some(&squad));
     // (squad deathmatch's round: a squad with nobody left brings the next one on, the tally kept)
     if rules.squads[0].is_some() && rules.squads[1].is_some() && mode.as_ref().is_none_or(|m| !m.deathmatch) {

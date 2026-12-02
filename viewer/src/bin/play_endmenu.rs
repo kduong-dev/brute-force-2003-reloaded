@@ -78,7 +78,7 @@ const END_MENU: u32 = 0xE8E1_4FCF;
 const BOX_MENU: u32 = 0x0EC4_1EF2;
 /// Where the menu system puts the box: centred on the 640 x 480 screen ((640 - 272) / 2, (480 -
 /// 204) / 2); take10's box from x 192 (its picture's 8 in) and y 139.
-const BOX_AT: Vec2 = Vec2::new(184.0, 138.0);
+pub(crate) const BOX_AT: Vec2 = Vec2::new(184.0, 138.0);
 /// The box's texts: "Are you sure you want to quit?" (h_fa796b36, 0x400db0) after B and "Are you
 /// sure you want to restart the mission?" (h_0c0ef012, 0x1078b3) after X, under "Attention"
 /// (h_0cc05846).
@@ -322,7 +322,7 @@ pub(crate) fn legend(commands: &mut Commands, screen: Entity, icons: &Option<Han
 }
 
 /// A screen root over the game: the whole window with the 640 x 480 screen 4:3 at its height.
-fn root(commands: &mut Commands, name: &str, z: i32) -> (Entity, Entity) {
+pub(crate) fn root(commands: &mut Commands, name: &str, z: i32) -> (Entity, Entity) {
     let root = commands.spawn((Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0),
                                       justify_content: JustifyContent::Center, ..default() }, GlobalZIndex(z), Name::new(name.to_string()))).id();
     let screen = commands.spawn((Node { height: Val::Percent(100.0), aspect_ratio: Some(4.0 / 3.0), ..default() }, ChildOf(root))).id();
@@ -603,7 +603,7 @@ fn clear_keys_and_clicks(keys: &mut ButtonInput<KeyCode>, mouse: &mut ButtonInpu
 
 /// Take the frame's presses off the game: a key, a click or a pad button just pressed is cleared,
 /// so what the end screen took is not also the demo's own (Backspace's `back_to_menu`).
-fn clear_presses(keys: &mut ButtonInput<KeyCode>, mouse: &mut ButtonInput<MouseButton>, pads: &mut Query<&mut Gamepad>) {
+pub(crate) fn clear_presses(keys: &mut ButtonInput<KeyCode>, mouse: &mut ButtonInput<MouseButton>, pads: &mut Query<&mut Gamepad>) {
     clear_keys_and_clicks(keys, mouse);
     for mut g in pads.iter_mut() {
         let down: Vec<GamepadButton> = g.digital().get_just_pressed().copied().collect();
@@ -733,7 +733,7 @@ fn input(mut commands: Commands, mut menu: ResMut<EndMenu>, mut keys: ResMut<But
         }
         Press::X | Press::B => {
             let ask = if press == Press::B { Ask::Quit } else { Ask::Replay };
-            if let Some(node) = confirm_box(&mut commands, &mut game.0, &mut images, ask) {
+            if let Some(node) = confirm_box(&mut commands, &mut game.0, &mut images, if ask == Ask::Quit { S_QUIT_ASK } else { S_RESTART_ASK }) {
                 if let Some(Ok(mut v)) = menu.root.map(|r| vis.get_mut(r)) {
                     *v = Visibility::Hidden;
                 }
@@ -746,16 +746,10 @@ fn input(mut commands: Commands, mut menu: ResMut<EndMenu>, mut keys: ResMut<But
     }
 }
 
-/// The message box (h_0ec41ef2 at BOX_AT): its frame (the picture set h_e78d23b5), "Attention",
-/// the question in its message's style, A Accept and B Back.
-fn confirm_box(commands: &mut Commands, game: &mut Game, images: &mut Assets<Image>, ask: Ask) -> Option<Entity> {
-    let data: GameMenu = game.menus.menus.get(&BOX_MENU).cloned()?;
-    let (root, screen) = root(commands, "end screen box", MENU_Z + 1);
-    let icons_atlas = game.texture_rgba(ICON12_ATLAS).map(|(w, hgt, px)| images.add(Image::new(
-        bevy::render::render_resource::Extent3d { width: w, height: hgt, depth_or_array_layers: 1 }, bevy::render::render_resource::TextureDimension::D2, px,
-        bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb, bevy::asset::RenderAssetUsages::default())));
-    let question = string(game, if ask == Ask::Quit { S_QUIT_ASK } else { S_RESTART_ASK });
-    // the pictures first, then the texts and legends
+/// The panel's pictures of a 272 x 204 menu at BOX_AT (the message box's and the pause menu's:
+/// the picture set h_e78d23b5, the top band, the body and the bottom band, drawn in the item's
+/// order, each piece at its place and size in its own colour and alpha).
+pub(crate) fn pictures(commands: &mut Commands, screen: Entity, game: &mut Game, images: &mut Assets<Image>, data: &GameMenu) {
     for item in &data.items {
         let ItemKind::Picture { set, .. } = &item.kind else { continue };
         for pc in game.menus.pictures.get(set).cloned().unwrap_or_default() {
@@ -769,16 +763,38 @@ fn confirm_box(commands: &mut Commands, game: &mut Game, images: &mut Assets<Ima
             commands.spawn((hud::at(at.x, at.y, size.x, size.y), ImageNode { flip_y: !pc.flipped, ..ImageNode::new(image) }.with_color(tint), ChildOf(screen)));
         }
     }
+}
+
+/// The message box (h_0ec41ef2 at BOX_AT): its frame (the picture set h_e78d23b5), "Attention",
+/// the question (the string `question`, which the menu system's +0x38 is given as its message:
+/// the end screen's two, and the pause menu's five, play_pause_menu.rs), A Accept and B Back.
+/// Returns its root node.
+pub(crate) fn confirm_box(commands: &mut Commands, game: &mut Game, images: &mut Assets<Image>, question: u32) -> Option<Entity> {
+    let data: GameMenu = game.menus.menus.get(&BOX_MENU).cloned()?;
+    let (root, screen) = root(commands, "end screen box", MENU_Z + 1);
+    let icons_atlas = game.texture_rgba(ICON12_ATLAS).map(|(w, hgt, px)| images.add(Image::new(
+        bevy::render::render_resource::Extent3d { width: w, height: hgt, depth_or_array_layers: 1 }, bevy::render::render_resource::TextureDimension::D2, px,
+        bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb, bevy::asset::RenderAssetUsages::default())));
+    let question = string(game, question);
+    // the pictures first, then the texts and legends
+    pictures(commands, screen, game, images, &data);
     for item in &data.items {
         let style = game.menus.styles.get(&item.style).cloned().unwrap_or_default();
         match &item.kind {
             ItemKind::Text(_) => {
-                // "Title" has no style: the body font at 16 points in the menus' light blue; the
-                // question in its style's normal colour, not a static text's disabled grey (take10
-                // at 215 s: 153 209 251; the code sets its text: read from the footage)
+                // "Title" has no style, so it keeps the item constructor's colours (FUN_000ee640:
+                // +0x2d normal 0xffe6b4b4) and has no shadow (its +0x94 stays 0, FUN_0010a420 draws
+                // none). The menu's colours are four bytes R, G, B, A in memory (the style parser
+                // copies a `color-normal`'s four bytes as they come, FUN_0019a780;
+                // FUN_0010a420 swaps R and B for the text renderer), so the dword is (180, 180, 230):
+                // the lavender the pause menu's takes measure, 175-178 181-182 239-241 (todo/40 spec
+                // 6: take01 27.0 s, take05 8.0 s, take06 10.0 s, whose OPTIONS title reads 3 higher),
+                // with no shadow in the frames (take01 27.0 s zoomed). It was the menus' light
+                // blue with a black shadow, a guess (#226). The body font at 16 points. The question
+                // is in its style's normal colour, not a static text's disabled grey (take10 at
+                // 215 s: 153 209 251; the code sets its text: read from the footage)
                 let (text, style, colours) = if item.name == h("Title") {
-                    (string(game, S_ATTENTION), MenuStyle { font: Some((0, 16.0)), color: Some([153, 209, 251, 255]), edge: Some([0, 0, 0, 255]),
-                                                                  ..default() }, None)
+                    (string(game, S_ATTENTION), MenuStyle { font: Some((0, 16.0)), color: Some([180, 180, 230, 255]), edge: None, ..default() }, None)
                 } else {
                     let normal = style.color.map(|c| vec![Color::srgba_u8(c[0], c[1], c[2], c[3])]);
                     (question.clone(), style, normal)

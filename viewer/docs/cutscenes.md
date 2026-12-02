@@ -721,8 +721,9 @@ keys and the mouse's look are all read past `read_input`'s early return.
 Escape isn't blocked, deliberately (#256): `read_input` reads the mouse's capture
 (`mouse_capture`) above the gate too, so Escape frees the mouse in a cutscene, while held and out
 of the world, and a click takes it again by the same rule as in play (the click itself reaches
-no control). It's the demo's convenience, and where a pause menu would open (#40: the game's
-START pauses in play). Backspace (back to the front end, `back_to_menu`) isn't blocked either.
+no control). It's the demo's convenience: the pause menu (#40, [play/pause-menu.md](play/pause-menu.md))
+doesn't open in a cutscene, as the game's START doesn't (the cutscene bit, world+0xc50 bit 4), so
+Escape there only frees the mouse. Backspace (back to the front end, `back_to_menu`) isn't blocked either.
 Also not blocked, on purpose: the input triggers' virtual buttons (play_hints.rs `buttons`: the
 game's 0x2008a0 reads the input objects, not the player controller), a tutorial panel's buttons
 (it pauses the game), the end screen, the briefing and the test tools' keys. The demo reads no
@@ -1115,9 +1116,10 @@ frames were compared side by side.
   slot does; the two scripts that end on a white (m14_d_kill_HL, m05_c_ship_destruction) also end
   their level at once, whose black fade takes over (above), so none shows. No take has m14_d or
   m05_c: their order is the code's.
-* The mission title card is done (#248, above). Not known: whether its clock runs while the
-  pause menu is up (the demo stops it with the game's clock), which of two co-op views gets the
-  one card.
+* The mission title card is done (#248, above). Its clock stops while the pause menu is up (the
+  demo stops it with the game's clock: a capture of e34 paused at 4.1 s of play, where the card
+  is about to fade in, shows it fading in after the resume and none during the pause, #40); not
+  known: which of two co-op views gets the one card.
 * The demo's characters are darker than the game's in the front-lit shots, and its follow
   camera is closer: both are the demo's own, not the cutscenes'.
 * Take01's last two cuts come 0.18 and 0.30 s after the script's times while the first two are

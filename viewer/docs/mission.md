@@ -274,7 +274,10 @@ name):
   point is #41's), Replay Chapter / Mission. X asks "Are you
   sure you want to restart the mission?" and B "Are you sure you want to quit?" in the message
   box h_0ec41ef2 (A Accept, B Back; take10 at 209-226 s): Replay Mission, or the main menu on
-  CAMPAIGN.
+  CAMPAIGN. The box's "Attention" is the lavender (180, 180, 230) with no shadow (#40: the title item
+  has no style, so it keeps the item constructor's colours; it was the menus' light blue). The same
+  box, `Go::ReplayMission`, `ReplayChapter` and `Quit` are the in-game pause menu's
+  ([play/pause-menu.md](play/pause-menu.md), #40).
 
 ## The status line
 

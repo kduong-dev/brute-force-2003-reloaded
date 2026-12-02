@@ -64,8 +64,9 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     back to the main menu on MULTIPLAYER, with no sound of its own. SELECT MISSION's B goes back
     to the submenu **on that mode**; in a map, Backspace still comes back to its SELECT MISSION,
     so B, B walks on to the submenu and the main menu on MULTIPLAYER. A campaign
-    mission's Backspace goes to the main menu on CAMPAIGN instead (the pause menu's Quit's place,
-    #312: the same `menu::Return` as the end menu's Quit). The submenu opens on
+    mission's Backspace goes to the main menu on CAMPAIGN instead (the pause menu's QUIT's place,
+    #312: the same `menu::Return` as the end menu's Quit; the pause menu's QUIT in a match goes
+    there too, #40, [play/pause-menu.md](play/pause-menu.md)). The submenu opens on
     DEATHMATCH every time it's entered from the main menu (the product owner's choice; CAMPAIGN
     TYPE too opens on its first button). Coming back from SELECT MISSION it's on that mode.
   * The mouse works here as on the main menu (CAMPAIGN TYPE's screens take none): each button has
@@ -117,7 +118,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     page are its classes' own (`play_menu.rs` `demo_class_name`), since the menu's data hasn't its
     campaign types.
   * What they do (`play_match.rs` `Rules`, `Match`; `start_loading` hands them to the match): the
-    clock runs on the app's frame time while a multiplayer map plays; a **kill** is a character of
+    clock runs on the app's frame time while a multiplayer map plays and stands while a menu holds
+    the game's clock, the pause menu's among them (#40); a **kill** is a character of
     another team (`Player::team`) that was alive at the last frame and isn't now (the demo keeps no
     kill record, so it counts for the player's side whoever fired: a stand-in, a guess); at either
     limit the match ends as Backspace does, the front end on that map's SELECT MISSION, with the
