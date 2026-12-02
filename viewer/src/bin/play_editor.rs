@@ -22,7 +22,10 @@
 //!    Backspace (leaving for the front end) wants a second press (play.rs `back_to_menu`).
 //!  - **The tools** (`TOOLS`, the registry): a key and the menu it opens (P scenery, O objects,
 //!    N NPCs, T squad, Y sky, U music, L the level to build on, [ the gallery of unused pictures);
-//!    `open_tools` opens and closes them, in both modes, and the edit mode's help lists them. A later tool (#186 liquids, #189 lights,
+//!    `open_tools` opens and closes them, in both modes, and the edit mode's help lists them. One key
+//!    changes with the mode: P is the scenery tool's in edit mode only, and in play it is the
+//!    first-person view's (play_first_person.rs, #268), the scenery tool's key there `\` (`SCENERY_PLAY_KEY`).
+//!    A later tool (#186 liquids, #189 lights,
 //!    #187's selection, #194, #195) adds an entry and its `Panel`.
 //!  - **The placed things** (`Placements`, the one list that owns them): what the tools have put
 //!    on the map, each with its number, what it is (enough to make it again: #188's file, #187's
@@ -382,11 +385,17 @@ pub fn plugin(app: &mut App) {
             .run_if(super::testtools::active));
 }
 
+/// The scenery tool's key in play (#268): P is the first-person view's there (play_first_person.rs), and
+/// stays the scenery tool's in edit mode, where the view doesn't act. The one tool whose key changes
+/// with the mode (a key no other of the demo's reads: `\`).
+pub(super) const SCENERY_PLAY_KEY: KeyCode = KeyCode::Backslash;
+
 /// The registry's keys (`TOOLS`): each opens its tool's menu, or closes it if it's the one open
-/// (before the tools read their menus' keys).
-pub(super) fn open_tools(keys: Res<ButtonInput<KeyCode>>, mut tools: ResMut<Tools>) {
+/// (before the tools read their menus' keys). The scenery tool's is `SCENERY_PLAY_KEY` in play.
+pub(super) fn open_tools(keys: Res<ButtonInput<KeyCode>>, mut tools: ResMut<Tools>, mode: Res<State<EditorMode>>) {
     for t in &TOOLS {
-        if keys.just_pressed(t.key) {
+        let key = if t.panel == Panel::Scenery && *mode.get() == EditorMode::Play { SCENERY_PLAY_KEY } else { t.key };
+        if keys.just_pressed(key) {
             tools.panel = if tools.panel == t.panel { Panel::None } else { t.panel };
         }
     }

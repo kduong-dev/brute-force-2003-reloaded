@@ -321,7 +321,7 @@ fn depth_usage(mut cams: Query<&mut Camera3d, With<MainCamera>>) {
 /// The camera block's bytes this frame (FUN_000702a0: the scope's, the low-health block's or none),
 /// with the planes the depth is read with and the picture's size, to the pass.
 pub fn update(time: Res<Time>, player: Res<Player>, reticle: Res<reticle::Reticle>, game: Res<GameData>, map: Res<MapLevel>,
-          windows: Query<&Window, With<PrimaryWindow>>, mut focus: ResMut<Focus>, mut commands: Commands,
+          windows: Query<&Window, With<PrimaryWindow>>, mut focus: ResMut<Focus>, mut commands: Commands, view: Res<first_person::FirstPerson>,
           mut cams: Query<(Entity, Option<&mut DofPass>, &Projection, &Transform), With<MainCamera>>) {
     let dt = frame_dt(&time);
     let hp = (player.health / player.max_health.max(1.0)).clamp(0.0, 1.0);
@@ -353,8 +353,15 @@ pub fn update(time: Res<Time>, player: Res<Player>, reticle: Res<reticle::Reticl
         metres = focus.depth;
         Some(scope_bytes(focus.depth, near, far))
     } else if !player.dead {
-        // the hips' depth along the view axis, from the camera as it is now
-        metres = view_depth(missile::root_point(&player)).unwrap_or(near);
+        // the hips' depth along the view axis, from the camera as it is now; in the first-person view
+        // (#268, demo-own) the eyes are over the hips and that depth is nothing, which would put the
+        // whole picture out of focus at the near plane, so the focus is the crosshair's point's, as the
+        // scope's (the demo's choice: the game has no such view)
+        metres = if view.is_seen() {
+            view_depth(reticle.point).unwrap_or(reticle.depth).clamp(near, far)
+        } else {
+            view_depth(missile::root_point(&player)).unwrap_or(near)
+        };
         low_health_bytes(share, metres, near, far)
     } else {
         None

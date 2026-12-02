@@ -111,7 +111,7 @@ use bf_viewer::level_scene::Placed;
 pub const HELP: &str = "tools:   F5 edit mode (the map editor: the squad out, a free camera, the tools at the mouse pointer; F5 again plays from there)   Backspace twice: leave for the menu\n\
                         F free camera (WASD fly, Space / Ctrl up / down, Shift faster; left click: teleport to the crosshair, right click: under the camera)\n\
                         N spawn NPC   O place object (in the free camera: in the air, Shift + wheel: distance)   J / ; / ' / Delete: team / fight / follow you / remove the NPC under the crosshair (Shift+Delete: all)\n\
-                        P place any level's buildings and scenery   Y sky   U music (Left / Right: previous / next; Shift+Enter: a bank's tracks one by one; the last five are bank tracks)   L switch level\n\
+                        \\ place any level's buildings and scenery (P in edit mode)   P first-person view (F7: gun / arms)   Y sky   U music (Left / Right: previous / next; Shift+Enter: a bank's tracks one by one; the last five are bank tracks)   L switch level\n\
                         T squad: any character type in each of its four slots (1-4), or empty, your own too (Left / Right slot, Up / Down type, Enter put, Delete empty); or a predefined squad in all four (the campaign's, squad deathmatch's: the first rows)\n\
                         [ gallery of the game's unused pictures and faces (Up / Down: page)\n\
                         Home: put back every pickup taken (the grid's, and the ones placed with O), where they were";
@@ -852,7 +852,8 @@ pub(super) fn run_script(player: Res<Player>, mut script: ResMut<Script>) {
 /// A key as BF_TEST_KEYS names it (#364): a letter (any case), `semicolon`, `quote` (or `'`),
 /// `bracketleft` (or `[`, the gallery's key, #397), `enter`, `delete`, `up`, `down`, `pageup`,
 /// `pagedown`, `left`, `right`, `esc`, `space`, `backspace` or `shift` (the music menu's
-/// Shift+Enter, #398: two entries at the same time press both together): the ones the tools'
+/// Shift+Enter, #398: two entries at the same time press both together), `backslash` (the scenery
+/// tool's key in play, #268) or `f7` (the first-person view's body key): the ones the tools'
 /// menus read. (`semicolon` and not `;`: the hooks' entries are separated by that.)
 fn key_named(s: &str) -> Option<KeyCode> {
     use KeyCode::*;
@@ -877,6 +878,8 @@ fn key_named(s: &str) -> Option<KeyCode> {
             "space" => Some(Space),
             "backspace" => Some(Backspace),
             "shift" => Some(ShiftLeft),
+            "backslash" => Some(Backslash),
+            "f7" => Some(F7),
             _ => None,
         },
     }

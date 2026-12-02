@@ -25,3 +25,13 @@
   frame 61 (1.017 s; 256-385.3 across, (221, 136, 92)), fading from 1.433 s, swelling to 2.3x
   by 1.617 s; `BF_TEST_GOTO=15.3,37,15.0,29 BF_TEST_DIE=1`: "BRUTUS" from 4.517 s, fading from
   4.933 s, the cut at 5.0 s, swelling past it.
+* **The character left behind is drawn again** (#268; found by its leads). The follow camera hides the controlled
+  character's body in the scope (and, since #268, in the first-person view's gun body) and only ever writes the
+  controlled one's visibility, so a hand-over made scoped (or in first person) left the member left behind undrawn
+  until it was controlled again. `squad_control` now sets the character it hands over from to `Visibility::Inherited`
+  at the swap (not one out of the world, `absent`, or vaporised, whose bodies other systems keep hidden).
+  Checked on e34 with `BF_MAP=e34 BF_CHARACTER=1 BF_TEST_WEAPON=L-Shot-75 BF_TEST_SCOPE=1
+  BF_TEST_SELECT=3,2.0 BF_TEST_GOTO=-53.56,30.81,-53.56,30.81`: a temporary print of each squad member's root
+  read `Hidden` for Flint from the cut (2.5 s) on in main's build and `Inherited` after the fix. In the
+  first-person view the cut goes to the new character's eyes, facing its own heading: `clear_follow_yaw` (the
+  third-person boom's room) isn't asked ([first-person.md](../play/first-person.md)).
