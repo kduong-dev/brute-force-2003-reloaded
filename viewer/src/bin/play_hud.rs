@@ -2060,8 +2060,9 @@ fn update_squad_hud(
     let dt = frame_dt(&time);
     // the chevrons' lighting runs on the app's clock (below), which stands while the game is paused
     // under a menu that stops the HUD too (the objectives menu, a panel, the pause menu: #40's
-    // review: it cycled under the pause menu); through the Squad Command menu's and the item
-    // list's pauses, where the HUD is updated, it runs, as it did
+    // review: it cycled under the pause menu) and under the capture's own hold, BF_CAPTURE_FREEZE's
+    // (`PAUSE_FREEZE`: the whole simulation stands then); through the Squad Command menu's and the
+    // item list's pauses, where the HUD is updated, it runs, as it did
     let app_now = clock.now(super::app_clock(&time), paused_by_other(PAUSE_SQUAD | PAUSE_ITEMS | PAUSE_LOADING));
     // the radar panel's slide toward the middle while the Squad Command menu is open
     // (FUN_000c2be0, RADAR_SLIDE: #319)

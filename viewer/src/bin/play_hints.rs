@@ -287,7 +287,10 @@ struct HintHud {
 /// the gates under one) and before the objectives menu does (its opening on BACK must still let
 /// the BACK gate see it: take04's START hint 3 s of clock after the BACK press), and the AI events
 /// before the triggers' frame; the lines after it, and after the use prompt's target is known
-/// (play_usables.rs `target`, play_weapon_pickups.rs `use_target`).
+/// (play_usables.rs `target`, play_weapon_pickups.rs `use_target`). Both the buttons and the events
+/// are replaced every frame and read only by the triggers' frame, which therefore still runs (at
+/// dt 0) in the first frame of a modal pause, the one the objectives menu takes in the press's own
+/// frame: the BACK press that opens it reaches its gate (play_triggers.rs `stands`, #40).
 pub fn plugin(app: &mut App) {
     app.init_resource::<HintLines>()
         .add_systems(OnEnter(AppState::Playing), build.after(setup))

@@ -90,7 +90,13 @@ doesn't blink. take09 and take11 show it alone.
   game-options' `<action>` block and the hard-coded START, BACK and d-pad records; FUN_001e7b30
   sets a virtual button from one by its mode): a mode 0 binding counts every frame its button is
   held, a mode 1 one the frame it goes down (2 the frame it's let go, 3 while it's up). Under a
-  menu or a panel the world isn't updated: no gate sees a press.
+  menu or a panel the world isn't updated: no gate sees a press, but the one that opened it: the
+  opener (FUN_0008c8c0) and the triggers run in one world update, so the BACK press that opens the
+  objectives menu reaches the BACK gate (take04: the START hint 3 s of clock after it), and the START
+  press that opens the pause menu the START gate. The demo's objectives menu takes its pause in the press's own frame, so the
+  triggers' frame (play_triggers.rs `run`) still runs the first frame of a modal pause, at dt 0, and
+  stands from the second (#40: it reads the frame's buttons and AI events, which are replaced every
+  frame).
 * Each gate's TRUE clears its hint (a message trigger that shows nothing) and starts a timer (3 s)
   that shows the next hint and enables the next gate: BACK, START, the right trigger, X, B, B
   held, the left trigger, Y (take04's presses: 62.6, 91.9, 118, 131.5, 144.7, 158.3, 176, 191 s).

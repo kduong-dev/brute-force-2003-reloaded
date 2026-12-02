@@ -54,16 +54,26 @@ nothing; the left stick isn't read as an axis (the d-pad is), and a held d-pad d
   release): the throw leaves at the same time, 4.67 s on e34 with `BF_TEST_ITEM_INPUT="1.0:lt:3.0"`,
   with the menu up from 1.5 to 3.5 s or not (`item_controls`, play_itembox.rs). The item list and the
   Squad Command menu aren't modal menus (the controller runs under them, and so does that section).
-  The triggers' update (`play_triggers.rs` `run`) stands too: the events they queue (a tutorial's
-  sound triggers, a USE chain) wait and fire after the close, not through the pause.
+  The triggers' update (`play_triggers.rs` `run`) stands too, **from the second frame of the pause
+  on**: the events they queue (a tutorial's sound triggers, a USE chain) wait and fire after the
+  close, not through the pause. **Its first frame runs, at dt 0** (`stands`; #40's re-review): the
+  update reads the virtual buttons the frame's presses went into and the AI events the frame before
+  queued, both replaced every frame and read nowhere else, so a frame that stands loses them for
+  good. The objectives menu takes its pause in the press's own frame, and the BACK press that opens
+  it must still pass the tutorial's BACK gate (take04: the START hint 3 s of clock after it; without
+  the first frame the gate never passed and the rest of the chain never came); a hit that landed
+  just before START or BACK must still raise the Medkit hint (without it the health event was lost).
+  The game's world update stands under every pause, the item list's and the Squad Command menu's
+  included (leads 1.4); the demo stands it under the three modal menus, which is what this ticket
+  needs, and the other two still run it at dt 0.
 * **All sound stands still** too (FUN_0007a360 with its argument set, which a modal menu of request
   flags 0x13 gives it: FUN_001824e0 pauses every playing voice of all four classes, sfx, speech,
   ambient and music, in place; DirectSound's pause, so a voice goes on from where it stopped): `hold`
   pauses every voice (`AudioSink`) that is playing when the clock is taken and resumes those, and
   only those, when it is given back, so the menu's own sounds, which start after the pause, play over
-  the silence. A voice that **starts while the clock is held** (the first paused frame's world update
-  still runs, at dt 0, before the triggers and the controller stand: #40's review, a sound the USE
-  chain started played through the pause) is created paused and kept for the close, by an observer on
+  the silence. A voice that **starts while the clock is held** (the first paused frame still runs the
+  triggers at dt 0, and a sound they start, a USE chain's, would play through the pause: #40's review) is
+  created paused and kept for the close, by an observer on
   `AudioPlayer` (`quiet`) that skips the menu's own voices (`MenuVoice`: `play` spawns them with the
   marker in the same bundle). No fade, no ducking. The objectives menu, the panels, the item list and the Squad
   Command menu pause sfx and speech only in the game (the music plays on under BACK): the demo
@@ -249,9 +259,35 @@ the hook's parse, the mouse, a voice started under the pause) and `the_chevrons_
   The menu from 1.5 to 3.5 s moves none of them: the charge stands and goes on.
 * **A sound started in the first paused frame** (the review's repro, `BF_MAP=tutorial
   BF_TEST_GOTO=-45.7,-11.2,-43.9,-11.2 BF_TEST_GO_AT=100 BF_TEST_USE=0.5
-  BF_TEST_PAUSE="esc@1.05;esc@3" BF_SOUND_LOG=1 BF_PAUSE_LOG=1`): the USE chain's trigger voices
-  (terminal_03 at game time 1.07, the two metal_gate_05 at 2.07) are logged after the close line,
-  none between the hold and the close.
+  BF_TEST_PAUSE="esc@1.05;esc@3" BF_SOUND_LOG=1 BF_PAUSE_LOG=1`, run unmuted with `BF_NO_MUSIC=1` for
+  this one check, the voices being real): "the game's clock held, 2 voices paused" (the lava loop and the
+  opening's dxud_ai line); the first paused frame, which runs the triggers (`stands`), starts the USE
+  chain's terminal_03 (game time 1.07) and "a voice that starts under the pause is held" follows at once;
+  the close says "3 voices resumed"; the two metal_gate_05 start at 2.07, after it. Muted, the same run
+  logs those voices as "not played (BF_MUTE)" with no hold line, and the probe's voices
+  (`BF_PAUSE_PROBE=1.5,2.0,2.5m`, above) stand for them.
+* **The tutorial's gates and hints across a pause** (the re-review's recipes: `BF_MAP=tutorial
+  BF_HINT_LOG=1 BF_FLAG_LOG=1 BF_CAPTURE_FPS=5`; "the chain" is hints.md's, with its `BF_TRIGGER_FIRE`,
+  `BF_TEST_GOTO=65.0,74.4,57.6,68.3 BF_TEST_GO_AT=16 BF_TEST_PANEL="a,1"`); the game's clock is about 2.6
+  s behind the run's by then, so `BF_TEST_PAUSE`'s times are that much ahead of the log's:
+  * **The BACK gate on the press that opens the objectives menu**: the chain with `BF_TEST_VB="62,29;17,34"
+    BF_TEST_OBJECTIVES=29,1`: "t 29.00: VB 62 held: h_1dbe671c (input) sends TRUE", the START hint at 31.80
+    and "VB 17 held" at 34.00, as main's; 230 of 230 frames the same as main's (4f3ff2c). aae12c3 logged no
+    "VB 62 held" and the chain stopped there.
+  * **The same with the real key** (the chain with its VB list less the 62 and `BF_TEST_PAUSE="key:i@29;key:enter@31"`):
+    "VB 62 held" in the opening frame (game clock 26.40), the START hint 2.8 s of clock after it (29.20), and the
+    chain on through VB 6 at 44.00 (the test presses are on the game's clock); aae12c3 stopped at the key.
+    With the full VB list and the literal `key:i@31;key:enter@33;key:i@35;key:enter@37` the chain goes on
+    too, the START hint at 31.20: 2.8 s after the key's press at 28.40, which came before the test press
+    at 29.00.
+  * **The Medkit hint after a hit** (`BF_TEST_GOTO=57.5,68.22,57.5,68.22 BF_TEST_FALL=37 BF_TEST_OBJECTIVES=2.1,1`):
+    the AI events (health 100% to 14%, logged at 2.00), the event-trigger hearing EVT_HEALTH_PCT_25 and the
+    Medkit hint (VB 63) at 2.20, as main's; 40 of 40 frames the same as main's. aae12c3 dropped them.
+  * **The same over the pause menu** (that fall with `BF_TEST_PAUSE="esc@2.2;esc@5"`): the same three lines
+    in the first paused frame, after "the game's clock held"; aae12c3 logged the events and nothing after.
+  * **START's gate on the pause menu's own press** (the chain with `BF_TEST_VB="62,29;5,39;6,44;12,49;12,54,2.5;7,60;10,65"`,
+    no 17, and `BF_TEST_PAUSE="esc@36;esc@38"`): "VB 17 held" in the START frame (game clock 33.40) and the
+    next hint 2.8 s of clock after it (36.20).
 * **The flows**: campaign RESTART MISSION (e34: the box, "Saving..." and "Saving Campaign..." queued,
   `ReplayMission`, the level restarting with its 1 s fade; the briefing movie isn't converted here),
   RESTART CHAPTER's box on m09_b, QUIT on e34 (frames 90-97 black, 0.53 s, then the main menu on
@@ -285,9 +321,12 @@ the hook's parse, the mouse, a voice started under the pause) and `the_chevrons_
   sound pause (sfx and speech only in the game).
 * The pad's path (START, BACK, the d-pad) is tested as a function (`pressed`), not on a pad.
 * The game's paused-frame update (0x7a140) still runs the triggers flagged +0x3d bit 0x80 (FUN_001fe2e0)
-  and the join prompts under a pause (todo/40 leads 1.4); which triggers carry that flag isn't read, so
-  the demo's `run` skips them all under a modal menu. The tutorial's hints chain, which has panels, isn't
-  changed by it: its frames and hint log are the same as main's.
+  and the join prompts under a pause (todo/40 leads 1.4). The flag is the base trigger attribute
+  `h_0a82e377` (its accessor at 0x1fef77-0x1fefa8: the reviewer's static read, the analyst to confirm),
+  and all 19,839 occurrences of it in `decompiled/xml` are "false" (checked: the count of the attribute
+  and of `="false"` is the same), so no level trigger is flagged: the demo's `run`, which stands under a
+  modal menu from the pause's second frame on, loses none of the game's. The join prompts have no part
+  in the one-player demo.
 * **A choice kept for the run only**: AIMING isn't saved (no profiles, #27).
 * **Not the pad's B quirk** (the product owner's default): on the pad the B that closes the menu also
   steps the item box one item (take01 41.0 s, "Sonic 4" to "Energy 5": B is the item box's button, held,
