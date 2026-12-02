@@ -2,6 +2,9 @@
 
 ## Verified
 
+GOAL_ALERT and the fast pace ramp (#389, #434) are verified on [alert.md](alert.md) ("Verified"): take01's two alerters
+and take06's against their app clocks, the take09 and take08 dashes, and the regressions against main.
+
 Muted runs in the background window (`BF_MUTE=1 BF_BACKGROUND=1`), captured at 15 fps, against
 todo/28-tutorial's takes:
 

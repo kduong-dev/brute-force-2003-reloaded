@@ -79,13 +79,18 @@
 //!    (GOAL_PATH_TOWARD_HOME, over the fight). Once it knows no contact it goes back to its base
 //!    goal (a patrol from the point nearest it), home first if a shot sent it there.
 //!  - **Shot, or shot at, while it knows no enemy**: EVT_DAMAGED_NO_ENEMIES (a hit, 0x3e756) or
-//!    EVT_SHOT_AT_NO_ENEMIES (a shot passing close) posts, among others, EVT_USER1, whose
-//!    personality entry's quick goal h_f765fc45 adds the shooter to its contacts ("QUICK GOAL!!!
-//!    QG ADD OBJ TO CONTACTS being set here", the data's note on every Red Hand line), and
-//!    EVT_RETURN_HOME. So a shot terrorist turns on its shooter, and after the fight goes home.
-//!    (A brain that knows an enemy registers the one who hits it itself, at 0x3ea02; a near miss
-//!    tells it nothing then.) The player's shots and the AI's alike; a hit from its own side
-//!    posts none of it (0x3e8fc). Its hit reaction is play_enemies.rs's.
+//!    EVT_SHOT_AT_NO_ENEMIES (a shot passing close) posts, by `default`'s spawn-events, EVT_USER2
+//!    (100: the stun or knock-down) or EVT_USER9 (99: INVESTIGATE_GUARD), EVT_USER1 and
+//!    EVT_RETURN_HOME among others. EVT_USER1's quick goal h_f765fc45 would add the shooter to its
+//!    contacts ("QUICK GOAL!!! QG ADD OBJ TO CONTACTS being set here", the data's note on every Red
+//!    Hand line), but USER2 or USER9 is the queue's front, so USER1 (15.1, a one-shot) goes at the
+//!    AI step's end and its quick goal never runs (FUN_0001b4b0; #389's review). The demo's
+//!    stand-in: its next sense step makes the shooter a contact, seen or not (`Brain::attacked`,
+//!    `sense`); it is identified, and posts EVT_FIRST_ENEMY_KNOWN, once the scan sees it. So a shot
+//!    terrorist turns on its shooter, and after the fight goes home. (A brain that knows
+//!    an enemy registers the one who hits it itself, at 0x3ea02; a near miss tells it nothing then.)
+//!    The player's shots and the AI's alike; a hit from its own side posts none of it (0x3e8fc). Its
+//!    hit reaction is play_enemies.rs's.
 //!  - **Aim** (FUN_00024f80's FUN_00024c00, with FUN_00024ae0): each time it fires at a character
 //!    the aim is on its hips (the root node's place, the vtable +0x40 point, 0x25391; about 1 m
 //!    over the feet, `missile::root_point`) with the probability of its accuracy, else off it by
@@ -498,23 +503,40 @@ pub struct Brain {
     pub gun_bonus: f32,
     /// the contact it fires at (the hostiles it knows are its character's, `Player::sensor`)
     target: Option<Who>,
-    /// who shot at it since the last frame (registered by the next `sense`)
+    /// who shot at it since the last frame (registered by the next `sense`). It posts no EVT_FIRST_ENEMY_KNOWN itself
+    /// (#389): a hit on a brain that knew no enemy posts EVT_DAMAGED_NO_ENEMIES only (0x3e8e4-0x3e95c), whose USER2
+    /// (100) is the queue's front, as a near miss's USER9 (99) is, so EVT_USER1 (15.1, one-shot) goes at the step's
+    /// end and its quick goal ADD OBJ TO CONTACTS never runs. The contact the demo registers (its stand-in for the
+    /// shooter learned) is identified by the next sense steps and posts the event as the scan does, once seen
     attacked: Option<Who>,
     /// the characters a call for help told it of since the last frame, which a quick goal made contacts
     /// (ADD OBJ TO CONTACTS: a friend's death names its killer, play_alarm.rs), registered by the next `sense`
     learned: Vec<Who>,
     /// its cover fields and GOAL_DEBUG1's (brain+0x510.., holder+0x758..: play_cover.rs, #384)
     pub cover: cover::Cover,
+    /// brain+0x3c4 bit 5: EVT_FIRST_ENEMY_KNOWN has been posted (`first_known`, the scan at 0x4438e and the
+    /// quick goal ADD OBJ TO CONTACTS at 0x3a7d9 set it; only the brain's init clears it, 0x175ce): once a life,
+    /// whatever its goal made of it (#389)
+    first_known: bool,
 }
 
 /// A contact (an entry of the brain's map brain+0x358: kind 1, a living enemy character): who,
-/// how long it's been unseen (+0x18), where it was last seen (+0x3c), and its muzzle line (the
-/// attack check's second pair bit, `Muzzle`).
+/// how long it's been unseen (+0x18), where it was last seen (+0x3c), its muzzle line (the
+/// attack check's second pair bit, `Muzzle`), and whether the brain has it identified (#389).
 #[derive(Clone, Copy, Debug)]
 struct Contact {
     who: Who,
     unseen: f32,
     last: Vec3,
+    /// the entry's +0xc: how long (s) it has been seen without a break (FUN_00054950, from the map update
+    /// FUN_000447b0 at 0x44e0c after the scan: + the AI step's time while the entry's bit 5 is set, the sensor
+    /// accepting it and the head-to-head ray clear, 0 after a step without). The clock the identification reads
+    /// (`identifies`); a goal's start doesn't touch it (0x23f20 zeroes +0x14 / +0x18, not +0xc)
+    sight: f32,
+    /// the entry's +0x80 bit 2, "identified" (FUN_00054f90 from FUN_00043000 at 0x4315e, `identifies`): set
+    /// once and never cleared while the entry lives. The alert state follows it (`Sensor::alert_step`), and its
+    /// first one seen posts EVT_FIRST_ENEMY_KNOWN (`sense`)
+    identified: bool,
     /// the pair table's bit for "my muzzle line to it is clear" (entry+0x14 bit 1 or 2,
     /// FUN_00057570): renewed only on a frame the head-to-head ray is clear, else kept
     /// (FUN_00057730 leaves the direction bits alone with the ray blocked)
@@ -534,7 +556,7 @@ impl Contact {
     /// A new entry for `who`, last seen at `at`: its muzzle line taken as clear until the first
     /// look at it (`tick_line`).
     fn new(who: Who, at: Vec3) -> Contact {
-        Contact { who, unseen: 0.0, last: at, pair: true, line: true, blocked: 0.0, logged: None }
+        Contact { who, unseen: 0.0, last: at, sight: 0.0, identified: false, pair: true, line: true, blocked: 0.0, logged: None }
     }
 
     /// This frame's muzzle line for the entry (`l`, from `Sensor::lines`; None for a hostile not in
@@ -575,15 +597,216 @@ pub struct Sensor {
     shot_by: Option<Who>,
     /// the squad broadcast's timer (brain+0x158, `broadcast`): s to its next look
     broadcast: f32,
+    /// its type's perception and stealth (`TypeAi::perception`, `stealth`: the AI settings' +0x88 and +0x8c,
+    /// h_f1c85c44 and h_09c1a3e9): the bases of FUN_00054e00's and FUN_00054ec0's scores (#389)
+    perception: f32,
+    pub stealth: f32,
+    /// brain+0x770, the alert state (FUN_00047730, `alert_step`; 0 from the brain's constructor, 0x16b86): 0
+    /// until a contact is identified, then 1, 2 while the attack check has passed within ALERT_FIRED s, back
+    /// to 0 when the contact map empties (3 is GOAL_HIDE's, 0x2b7a6: not run by the demo). Kept here, with the
+    /// contacts, for the brains and the test map's NPCs set to fight; the squad's AI and the controlled
+    /// character keep 0. Its readers: the perception score (`perception_now`), the sight reach (FUN_000481c0's
+    /// 1.15 for any candidate, `scan`) and the pace ramp's fast settings (FUN_00058670, play_routes.rs
+    /// `fast_pace`, #434)
+    alert: u8,
+    /// brain+0x784: seconds since the attack check last passed every refusal (FUN_00024f80 zeroes it at
+    /// 0x25374; FUN_00047730 adds the AI step's time each call; 0 from the constructor, 0x16bbb). The demo's
+    /// pass is a round fired (`Player::fire` the frame before)
+    fired: f32,
+    /// the awareness record's timer ([brain+0x1b0]+0x10, FUN_00016300): s left of the 4 s
+    /// QG_RESET_CAUTIOUS_IDLE_TIMER starts (`cautious_start`), ticked with the brain's timer list (0x1b0d7);
+    /// the perception is 0.25 higher while it runs (FUN_00054e00 at 0x54e24-0x54e3a)
+    cautious: f32,
+}
+
+/// FUN_00054f90's first sure branch: two characters under this far apart (m, 3D, node position to node
+/// position: 225.0, 0x3a5284, against the squared distance, strictly) identify each other at once.
+const IDENTIFY_NEAR: f32 = 15.0;
+/// FUN_00054f90's second branch: the seen character's stealth less this times the seconds it has been seen
+/// without a break (0.5, 0x3a4f74) against the watcher's perception.
+const IDENTIFY_RATE: f32 = 0.5;
+/// FUN_00054e00's terms by the watcher's alert state (brain+0x770): 0 less 0.25 (0x3a5028), 1 plus 0.25, 2
+/// and 3 plus 0.5 (0x3a4f74; the jump table 0x54eac).
+const PERCEPTION_BY_ALERT: [f32; 3] = [-0.25, 0.25, 0.5];
+/// FUN_00054e00's term while the awareness record's timer runs (0.25, 0x3e800000 at 0x54e3a).
+const PERCEPTION_CAUTIOUS: f32 = 0.25;
+/// QG_RESET_CAUTIOUS_IDLE_TIMER's length (s): FUN_000124f0 at 0x3a5fa with 4.0 (#387 answers §4).
+pub(super) const CAUTIOUS_TIME: f32 = 4.0;
+/// FUN_00047730's limit on brain+0x784 (s, 0x3a4fd4: 5.0): state 1 goes to 2 while the attack check passed
+/// within this, state 2 back to 1 once it hasn't for this long.
+const ALERT_FIRED: f32 = 5.0;
+/// FUN_00054ec0's terms by the seen character's motion, in the order it tests them: MT_CROUCH (6, char+0x1f8)
+/// plus 0.5; MT_CROUCH_WALK (7) plus 0.25; its current MOTION an idle, none or stop one (19, 0, 43: char+0x1fc's
+/// type) plus 0.1 (0x3dcccccd); a walk (FUN_00126b40: 4, 28, 29, 32, 33, 47) nothing; a run (FUN_00126a40: 3,
+/// 26, 27, 30, 31, 34) less 0.1; MT_DASH (8) less 0.5; anything else nothing.
+const STEALTH_CROUCH: f32 = 0.5;
+const STEALTH_CROUCH_WALK: f32 = 0.25;
+const STEALTH_IDLE: f32 = 0.1;
+const STEALTH_RUN: f32 = -0.1;
+const STEALTH_DASH: f32 = -0.5;
+/// FUN_00054ec0's term for a character whose own world point (char+0x24c) has +0x24 bit 13, the point's
+/// h_09aeb0fa (0.5, 0x3a4f74 at 0x54f68).
+const STEALTH_POINT: f32 = 0.5;
+/// The line FUN_00047730 asks as the alert state goes from 1 to 2 (e8d6caf7, through the gate FUN_00140a60 at
+/// 0x477f1): only edward_kingman's chatter set has its block.
+const LINE_ALERT_FIRED: u32 = 0xE8D6_CAF7;
+
+/// The watcher's side of an identification (FUN_00054f90): its node position (the hips, its vtable +0x40)
+/// and its perception score now (`Sensor::perception_now`, FUN_00054e00).
+#[derive(Clone, Copy, Debug)]
+struct Ident {
+    at: Vec3,
+    perception: f32,
+}
+
+/// FUN_00054f90 (from FUN_00043000 at 0x4315e, for a known character entry whose bit 2 is clear): whether the
+/// watcher `id` identifies `s` (the seen character, its stealth score `Seen::stealth`, FUN_00054ec0) after
+/// `sight` s of unbroken sight (the entry's +0xc as it stood before this step's clock, FUN_00054950 running after
+/// the scan): under IDENTIFY_NEAR m apart at once, else when `stealth - IDENTIFY_RATE x sight <= perception`. So
+/// beyond 15 m an enemy (perception 0.5 - 0.25) needs 2 x (2.6 - 0.25) = 4.7 s of unbroken sight of a standing
+/// Tex (2.5 + 0.1). Its first test, "the contact has a brain", always holds here (every character of the game has
+/// one). How, for the log; None when not.
+fn identifies(id: Ident, s: &Seen, sight: f32) -> Option<String> {
+    if id.at.distance_squared(s.hips) < IDENTIFY_NEAR * IDENTIFY_NEAR {
+        return Some(format!("within {IDENTIFY_NEAR} m ({:.1} m)", id.at.distance(s.hips)));
+    }
+    (s.stealth - IDENTIFY_RATE * sight <= id.perception)
+        .then(|| format!("its stealth {:.2} - 0.5 x {sight:.2} s of unbroken sight <= its perception {:.2}, {:.1} m off", s.stealth, id.perception, id.at.distance(s.hips)))
+}
+
+/// FUN_00054ec0's motion term for character `u` (see STEALTH_CROUCH and the rest): the demo's crouch (its
+/// `Action`, still or on the move), else the motion its drive asks (an AI walking a goal: play_enemies.rs), else
+/// its move by the stick and gait (`follow::class`: the controlled character, the squad's AI), standing in an
+/// idle (`Action::None`) the idle's.
+fn stealth_motion(u: &Player) -> f32 {
+    let moving = follow::class(u) > 1 || u.enemy.drive.is_some();
+    match u.action {
+        Action::Crouching | Action::Crouched | Action::Rising => return if moving { STEALTH_CROUCH_WALK } else { STEALTH_CROUCH },
+        Action::None => {}
+        // (a jump, a dodge, a dive: none of FUN_00054ec0's motions)
+        _ => return 0.0,
+    }
+    if let Some(d) = u.enemy.drive {
+        return match d.mt {
+            enemies::MT_DASH => STEALTH_DASH,
+            3 | 26 | 27 | 30 | 31 | enemies::MT_RUN => STEALTH_RUN,
+            _ => 0.0,
+        };
+    }
+    match follow::class(u) {
+        1 => STEALTH_IDLE,
+        2 => 0.0,
+        3 => STEALTH_RUN,
+        _ => STEALTH_DASH,
+    }
+}
+
+/// FUN_00054ec0 for character `u` (the stealth score an enemy brain identifies it by, `identifies`): its type's
+/// h_09c1a3e9 (`Sensor::stealth`), its motion's term (`stealth_motion`), and STEALTH_POINT when its own world
+/// point carries h_09aeb0fa (`Router::own_hides`). A standing Tex 2.6, crouched 3.0, running 2.4, dashing 2.0
+/// (#389). play.rs `sight_list` takes it for each character every frame.
+pub fn stealth(u: &Player) -> f32 {
+    u.sensor.stealth + stealth_motion(u) + if u.router.own_hides { STEALTH_POINT } else { 0.0 }
+}
+
+/// What a frame's `Sensor::update` came to: the contacts forgotten (and why), the new ones (and how far), and
+/// the ones identified this frame (and how, for the log).
+struct Updated {
+    forgot: Vec<(Who, &'static str)>,
+    found: Vec<(Who, f32)>,
+    identified: Vec<(Who, String)>,
 }
 
 impl Sensor {
     /// Its sight distance and field of view for a character of type `ty` from a placement whose
-    /// `<ai>` is `ai` (None: from none), its contacts kept. A spawn's `spawned` sets it, and
-    /// play.rs `spawn_unit` again as the model loads (`enemies::State::ai` keeps the placement's).
+    /// `<ai>` is `ai` (None: from none), its contacts kept, and its type's perception and stealth (#389).
+    /// A spawn's `spawned` sets it, and play.rs `spawn_unit` again as the model loads
+    /// (`enemies::State::ai` keeps the placement's).
     pub fn set(&mut self, ty: Option<&CharacterType>, ai: Option<&PlacementAi>) {
         self.vision = ai.filter(|a| a.vision_own).map(|a| a.vision).or(ty.map(|t| t.ai.vision_range)).unwrap_or(0.0);
         self.fov = ai.map(|a| a.field_of_view).or(ty.map(|t| t.ai.half_fov)).unwrap_or(0.0);
+        self.perception = ty.map_or(0.0, |t| t.ai.perception);
+        self.stealth = ty.map_or(0.0, |t| t.ai.stealth);
+    }
+
+    /// Its alert state (brain+0x770: 0 none identified, 1, 2 fired within ALERT_FIRED s), the log's.
+    pub fn alert_state(&self) -> u8 {
+        self.alert
+    }
+
+    /// Whether its alert state isn't 0 (brain+0x770 set): FUN_00058670's fast pace settings (play_routes.rs
+    /// `fast_pace`, #434), FUN_000481c0's 1.15 for any candidate (`scan`).
+    pub fn alerted(&self) -> bool {
+        self.alert != 0
+    }
+
+    /// The alert state set as a test's staging (#434's pace tests, play_routes.rs).
+    #[cfg(test)]
+    pub fn set_alert(&mut self, state: u8) {
+        self.alert = state;
+    }
+
+    /// Whether contact `who` is identified (its entry's +0x80 bit 2).
+    pub fn identified(&self, who: Who) -> bool {
+        self.contact(who).is_some_and(|c| c.identified)
+    }
+
+    /// QG_RESET_CAUTIOUS_IDLE_TIMER (h_17b8a295, FUN_0003a4a0 at 0x3a5d7-0x3a5fa) for the brain: the awareness
+    /// record's timer started at CAUTIOUS_TIME, run by the entries that carry it as they are taken (the attack
+    /// goal's EVT_ENEMY_SEEN draw, the calls, EVT_SHOT_AT, the damage events). (Its char+0x578 = 20, the cautious
+    /// idle's countdown, isn't modelled: the demo's enemies have no cautious idle.)
+    pub fn cautious_start(&mut self) {
+        self.cautious = CAUTIOUS_TIME;
+    }
+
+    /// FUN_00054e00 for the brain this sensor is (ESI its awareness record): its type's perception, PERCEPTION_BY_ALERT
+    /// by its alert state, and PERCEPTION_CAUTIOUS while the awareness record's timer runs: 0.25 for an enemy at
+    /// state 0, 0.5 while the timer runs, 0.75 at state 1, 1.0 at 2.
+    fn perception_now(&self) -> f32 {
+        self.perception + PERCEPTION_BY_ALERT[usize::from(self.alert.min(2))] + if self.cautious > 0.0 { PERCEPTION_CAUTIOUS } else { 0.0 }
+    }
+
+    /// FUN_00047730 (EDI = brain+0x770, from the AI update at 0x1b0f9 before the goal machine, and the off-update
+    /// at 0x1a2fd), a step of `dt` s, `fired` the attack check having passed since the last (it zeroes brain+0x784
+    /// later in the AI update, 0x25374, so the next call reads one step's time): +0x784 takes the step's time; then
+    /// by the state: 0 goes to 1 when a contact is identified; 1 goes to 0 with no contact left, and to 2 when
+    /// +0x784 is under ALERT_FIRED (tested after the first, as the code has it, so an empty map with a recent pass
+    /// reads 2 for one step); 2 goes to 1 at ALERT_FIRED or more, then to 0 with no contact left. So the state follows
+    /// the identified bit one step later (the bit is set by the scan, after this). The new state when it changed. (Its
+    /// char+0x578 = 20 in states 1-3, the cautious idle's countdown, isn't modelled.)
+    fn alert_step(&mut self, fired: bool, dt: f32) -> Option<u8> {
+        if fired {
+            self.fired = 0.0;
+        }
+        self.fired += dt;
+        self.cautious = (self.cautious - dt).max(0.0);
+        let was = self.alert;
+        let any = !self.contacts.is_empty();
+        match self.alert {
+            0 => {
+                if self.contacts.iter().any(|c| c.identified) {
+                    self.alert = 1;
+                }
+            }
+            1 => {
+                if !any {
+                    self.alert = 0;
+                }
+                if self.fired < ALERT_FIRED {
+                    self.alert = 2;
+                }
+            }
+            2 => {
+                if self.fired >= ALERT_FIRED {
+                    self.alert = 1;
+                }
+                if !any {
+                    self.alert = 0;
+                }
+            }
+            _ => {}
+        }
+        (self.alert != was).then_some(self.alert)
     }
 
     /// How far (m) it sees a fully visible character it doesn't know yet: its sight distance, or
@@ -647,6 +870,12 @@ impl Sensor {
             return false;
         }
         line_of_sight(ray_point(m), head)
+    }
+
+    /// Where contact `who` was last seen (its entry's +0x3c), if it is one: GOAL_ALERT's state-2 post (FUN_00023a80,
+    /// play_alert.rs).
+    pub fn last_seen(&self, who: Who) -> Option<Vec3> {
+        self.contact(who).map(|c| c.last)
     }
 
     /// Whether any contact is seen this frame (its unseen time 0): GOAL_PURSUE's end test
@@ -717,10 +946,11 @@ impl Sensor {
     }
 
     /// Forget every contact: the controlled character's (a player sees for it; it starts afresh
-    /// when control passes on).
+    /// when control passes on), its alert state with them (#389).
     pub fn clear(&mut self) {
         self.contacts.clear();
         self.shot_by = None;
+        (self.alert, self.fired, self.cautious) = (0, 0.0, 0.0);
     }
 
     /// Where it turns to with nothing to fire at (`glance`, `think`'s follower): the last place
@@ -730,6 +960,14 @@ impl Sensor {
     /// is faced so.
     pub fn toward(&self, eye: Vec3) -> Option<Vec3> {
         self.contacts.iter().filter(|c| c.unseen < LOST_SIGHT).map(|c| c.last).min_by(|a, b| a.distance(eye).total_cmp(&b.distance(eye)))
+    }
+
+    /// FUN_000481c0's sight factor for `who`: ENGAGED when it is a contact already, or when the alert state is
+    /// set (brain+0x770, read first at 0x481ca: an alerted brain sees every candidate 15% farther; #389), else 1.
+    /// (Its brain+0x1d8 branch isn't modelled: over 1.01 while GOAL_INVESTIGATE_CLOSE runs, whose start writes 1.1
+    /// there, 0x32b35, and its end 1.0, 0x32b7c; 1.0 from the constructor, 0x166aa, and a saved record's at 0x4911c.)
+    fn engaged(&self, who: Who) -> f32 {
+        if self.alert != 0 || self.knows(who) { ENGAGED } else { 1.0 }
     }
 
     /// The hostiles `m` (unit `me` of `sight`, whose sensor this is) sees now: those the team table
@@ -764,7 +1002,7 @@ impl Sensor {
                 continue;
             }
             let d = eye.distance(s.hips);
-            if d >= reach * if self.knows(s.who) { ENGAGED } else { 1.0 } * s.visibility {
+            if d >= reach * self.engaged(s.who) * s.visibility {
                 continue;
             }
             let to = (s.hips - eye) / d.max(1e-3);
@@ -795,10 +1033,9 @@ impl Sensor {
             if i == me || !(sees || self.knows(s.who)) {
                 continue;
             }
-            let engaged = if self.knows(s.who) { ENGAGED } else { 1.0 };
             out.push(Line {
                 who: s.who,
-                reach: eye.distance(s.hips) < reach * engaged * s.visibility,
+                reach: eye.distance(s.hips) < reach * self.engaged(s.who) * s.visibility,
                 fresh: sees.then(|| muzzle_line(&gun, me, i, sight, both)),
             });
         }
@@ -821,20 +1058,34 @@ impl Sensor {
     }
 
     /// The contacts' clocks for this frame's sightings `seen` (FUN_00054950): one seen has its
-    /// unseen time and last place renewed, the rest count up `dt`, and the new sightings become
-    /// contacts (the scan's FUN_00039880). Each one's muzzle line goes the same way from `lines`
+    /// unseen time and last place renewed and its unbroken-sight clock counted up `dt`, the rest count
+    /// their unseen time up `dt` and their sight clock goes to 0, and the new sightings become
+    /// contacts (the scan's FUN_00039880). With `ident` (a brain, or a test map NPC set to fight: the
+    /// watcher's place and perception) each contact not yet identified is tested first, on the sight
+    /// clock as it stood before this frame (`identifies`: the scan's FUN_00043000 runs before the map
+    /// update's FUN_00054950), and a new one at once with its clock at 0 (the game's tests it the step
+    /// after it is made: the demo's one frame sooner, so a first sight within 15 m is identified in the
+    /// frame the attack goal would be drawn). Each one's muzzle line goes the same way from `lines`
     /// (`Contact::tick_line`: the bit and the blocked clock). Then, as the scan's tail does after
     /// them, the forgotten ones are dropped and returned with why: unseen `forget` s ("unseen"),
     /// dead or out of the world or no longer hostile to `team` by the team table ("gone": the
     /// scan's dead list, EVT_TGT_KILLED), or stealthed to STEALTH_FORGET or under ("stealthed",
     /// FUN_00044140 at 0x443f1, every step: so a stealthed Hawk never keeps the 1.15). One knocked
     /// down stays (unseen meanwhile). The new contacts that stay are returned with their
-    /// distances.
-    fn update(&mut self, seen: &[(usize, f32)], lines: &[Line], sight: &[Seen], team: u8, dt: f32, forget: f32) -> (Vec<(Who, &'static str)>, Vec<(Who, f32)>) {
+    /// distances, and the ones identified this frame with how.
+    #[allow(clippy::too_many_arguments)]
+    fn update(&mut self, seen: &[(usize, f32)], lines: &[Line], sight: &[Seen], team: u8, dt: f32, forget: f32, ident: Option<Ident>) -> Updated {
+        let mut identified = vec![];
         for c in self.contacts.iter_mut() {
+            if let (Some(id), false) = (ident, c.identified) {
+                if let Some(how) = sight.iter().find(|s| s.who == c.who).and_then(|s| identifies(id, s, c.sight)) {
+                    c.identified = true;
+                    identified.push((c.who, how));
+                }
+            }
             match seen.iter().find(|(i, _)| sight[*i].who == c.who) {
-                Some(&(i, _)) => (c.unseen, c.last) = (0.0, sight[i].hips),
-                None => c.unseen += dt,
+                Some(&(i, _)) => (c.unseen, c.last, c.sight) = (0.0, sight[i].hips, c.sight + dt),
+                None => (c.unseen, c.sight) = (c.unseen + dt, 0.0),
             }
             c.tick_line(lines.iter().find(|l| l.who == c.who), dt);
         }
@@ -844,6 +1095,10 @@ impl Sensor {
                 // (the new entry's first look at its line: the clock starts at 0)
                 if let Some(c) = self.contacts.last_mut() {
                     c.tick_line(lines.iter().find(|l| l.who == c.who), 0.0);
+                    if let Some(how) = ident.and_then(|id| identifies(id, &sight[i], 0.0)) {
+                        c.identified = true;
+                        identified.push((c.who, how));
+                    }
                 }
                 found.push((sight[i].who, d));
             }
@@ -865,9 +1120,10 @@ impl Sensor {
                 Some(k) => _ = found.remove(k),
                 None => forgot.push((c.who, why)),
             }
+            identified.retain(|x: &(Who, String)| x.0 != c.who);
             false
         });
-        (forgot, found)
+        Updated { forgot, found, identified }
     }
 }
 
@@ -1114,6 +1370,14 @@ const SHOOTER_SEEN: f32 = 0.1;
 pub fn glance(m: &mut Player, me: usize, sight: &[Seen], dt: f32, now: f32) -> (Option<(usize, f32)>, Option<Vec3>) {
     let log = std::env::var("BF_SIGHT_LOG").is_ok();
     let team = m.team;
+    // (#389, #434) a test map NPC set to fight stands in for a brain: its alert state (FUN_00047730) and its contacts'
+    // identification (FUN_00054f90), which its pace ramp reads (play_routes.rs `fast_pace`). The squad's AI and the
+    // controlled character keep the state at 0 (the game's squad brains run it too: not modelled)
+    let fights = m.npc.is_some_and(|n| n.fight);
+    if fights {
+        let name = unit_name(m).to_string();
+        step_alert(m, &name, log_on(), dt);
+    }
     if let Some(who) = m.sensor.shot_by.take() {
         if let Some(s) = sight.iter().find(|s| s.who == who && s.target && damage::hostile(s.team, team) && s.visibility > SHOOTER_SEEN) {
             if m.sensor.remember(who, s.hips) && log {
@@ -1123,7 +1387,13 @@ pub fn glance(m: &mut Player, me: usize, sight: &[Seen], dt: f32, now: f32) -> (
     }
     let seen = m.sensor.scan(m, me, sight);
     let lines = m.sensor.lines(m, me, sight, &seen, log);
-    let (forgot, found) = m.sensor.update(&seen, &lines, sight, team, dt, FORGET);
+    let ident = fights.then(|| Ident { at: missile::root_point(m), perception: m.sensor.perception_now() });
+    let Updated { forgot, found, identified } = m.sensor.update(&seen, &lines, sight, team, dt, FORGET, ident);
+    if log || log_on() {
+        for (who, how) in &identified {
+            println!("t={now:.2} {}: identifies {who:?} (FUN_00054f90: {how})", unit_name(m));
+        }
+    }
     if log {
         for (who, d) in found {
             println!("t={now:.2} {}: a contact: {who:?} at {d:.1} m", unit_name(m));
@@ -1260,6 +1530,14 @@ pub fn spawned(m: &mut Player, t: &Trigger, level: &Level, ty: &CharacterType, p
     let personality = if follows { ai.map(|a| a.personalities[4]).filter(|&p| p != 0).unwrap_or(ty.ai.personalities[4]) } else {
         Some(m.enemy.personality).filter(|&p| p != 0).unwrap_or(ty.ai.personalities[0])
     };
+    // (BF_TEST_PERSONALITY: another one, the brain's and its hit reactions', `test_personality`)
+    let personality = match test_personality(&label) {
+        Some(p) => {
+            m.enemy.personality = p;
+            p
+        }
+        None => personality,
+    };
     // the sensor's sight distance (0x10fb90) and field of view (0x3d300: the placement's), the
     // placement's `<ai>` kept for the model's load (play.rs `spawn_unit` sets them again)
     m.enemy.ai = ai.cloned();
@@ -1273,6 +1551,7 @@ pub fn spawned(m: &mut Player, t: &Trigger, level: &Level, ty: &CharacterType, p
     let b = Brain {
         label, personality, home, go_home: home_point.is_some(), home_mode: home_mode(locomotion), home_name: home_at.map_or(0, |p| p.2), home_node: None,
         home_refused: false, leash, base: None, refused: vec![], follows, accuracy, gun_bonus, target: None, attacked: None, learned: vec![], cover: cover::Cover::default(),
+        first_known: false,
     };
     if log_on() {
         println!("t={:.2} brain {}: home {}{} (locomotion {locomotion}: {}), leash {}, sight {vision} m, field of view {fov} deg, accuracy {accuracy}%, \
@@ -1291,6 +1570,21 @@ pub fn spawned(m: &mut Player, t: &Trigger, level: &Level, ty: &CharacterType, p
     m.brain = Some(Box::new(b));
 }
 
+/// BF_TEST_PERSONALITY=<name>,<h_xxxxxxxx>[;...] (#389): a level character whose brain is named `name` (its spawn's
+/// copy name as BF_BRAIN_LOG prints it; contains, any case) runs that personality from its spawn, its hit reactions
+/// too (play_enemies.rs). For a staging no placement of the data gives: GOAL_ALERT's refusal with no alert point
+/// (`BF_MAP=tutorial`, a Red Hand given e23's alert personality h_e399930f: the tutorial has no `<alert-point>`).
+fn test_personality(label: &str) -> Option<u32> {
+    let spec = std::env::var("BF_TEST_PERSONALITY").ok()?;
+    let label = label.to_ascii_lowercase();
+    spec.split(';').find_map(|e| {
+        let (name, p) = e.split_once(',')?;
+        let name = name.trim().to_ascii_lowercase();
+        let p = u32::from_str_radix(p.trim().trim_start_matches("h_").trim_start_matches("0x"), 16).ok()?;
+        (!name.is_empty() && label.contains(&name)).then_some(p)
+    })
+}
+
 /// A spawn-trigger's home-point (h_1b747c8d, +0x80, FUN_002096e0 -> FUN_00018510) and its
 /// `locomotion` (h_f27d26c9, named in xmb_names.txt; +0x84, FUN_00018510's 5th argument, which
 /// stores it as GOAL_RETURN_HOME's +0x94 at 0x18750: its speed mode).
@@ -1304,11 +1598,14 @@ const H_HOME_RADIUS: u32 = 0xF63B_86A2;
 const H_HOME_HEIGHT: u32 = 0x062F_BAF0;
 
 /// `u` was hit by `by` (`hit`), or a shot of `by`'s passed close, the player's or an AI's (play.rs
-/// `update_player`). A hit always tells it the shooter: EVT_DAMAGED_NO_ENEMIES (30) with no enemy
-/// known, whose EVT_USER1 quick goal adds it, else the damage handler's own registration
-/// (0x3ea02). A near miss only with no enemy known (EVT_SHOT_AT_NO_ENEMIES, 87, the same
-/// EVT_USER1). With no enemy known before, it goes home after the fight (EVT_RETURN_HOME,
-/// posted with them). Its next sense makes the shooter a contact. An AI with no brain (the
+/// `update_player`). With an enemy known a hit tells it the shooter (the damage handler's own
+/// registration, 0x3ea02) and a near miss doesn't. With none known the hit posts
+/// EVT_DAMAGED_NO_ENEMIES (30) and the near miss EVT_SHOT_AT_NO_ENEMIES (87), whose EVT_USER1 quick
+/// goal would add the shooter, but their EVT_USER2 (100) or EVT_USER9 (99) is the queue's front and
+/// USER1, a one-shot, goes untaken (#389's review). The demo's stand-in: its next sense step makes
+/// the shooter a contact, seen or not (`sense`); it is identified, and posts EVT_FIRST_ENEMY_KNOWN,
+/// once the scan sees it. With no enemy known before, it goes home after the
+/// fight (EVT_RETURN_HOME, posted with them). An AI with no brain (the
 /// squad's, the test map's NPCs) learns its shooter from a hit only, EVT_DAMAGED's 0x3ea02 path
 /// (`glance`): a near miss tells it nothing. The squad's AI gets the hit as EVT_DAMAGED and the
 /// near miss as EVT_SHOT_AT for its command mode's personality (`Command::post`; #318: the
@@ -1375,13 +1672,22 @@ pub fn accuracy_of(u: &Player, game: &Game, n: i64) -> f32 {
 /// One frame of `m`'s sensor (the brain's sense step FUN_00044480, `m` being unit `me` of `sight`):
 /// the hostiles it sees, its contacts and their clocks (the muzzle line's too), its target. The
 /// target's place in `sight` and distance when it's seen now and within the gun's reach (its fire
-/// may go, once `fire_gate` has read the muzzle line), as `glance` gives it for the squad.
-pub fn sense(m: &mut Player, me: usize, sight: &[Seen], dt: f32) -> Option<(usize, f32)> {
+/// may go, once `fire_gate` has read the muzzle line), as `glance` gives it for the squad. Since #389
+/// it also runs the alert state (FUN_00047730, `Sensor::alert_step`, from the previous frame's bits: the
+/// AI update runs it before the goals), identifies its contacts (`identifies`) and posts
+/// EVT_FIRST_ENEMY_KNOWN once a life (`first_known`) to the goal queue `game`'s personality entry gives it.
+pub fn sense(m: &mut Player, me: usize, sight: &[Seen], game: &Game, dt: f32) -> Option<(usize, f32)> {
     let mut b = m.brain.take()?;
     let eye = m.position + Vec3::Y * (GROUND + m.height + AI_EYE);
     let log = log_on();
     let team = m.team;
-    // the shooter it was told of: a contact now (not one on its own side)
+    // the alert state (FUN_00047730 at 0x1b0f9, before the goals: it follows the identified bits the last frame's
+    // scan set) and the awareness record's 4 s timer (the timer list's tick, 0x1b0d7); a round fired last frame is
+    // the attack check's pass (brain+0x784 zeroed, 0x25374)
+    step_alert(m, &b.label, log, dt);
+    // the shooter it was told of: a contact now (not one on its own side). (No EVT_FIRST_ENEMY_KNOWN here: USER1's
+    // quick goal ADD OBJ TO CONTACTS never runs under USER2 or USER9, `Brain::attacked`; the scan below posts it once
+    // the contact is identified and seen)
     if let Some(who) = b.attacked.take() {
         if let Some(s) = sight.iter().find(|s| s.who == who && s.target && damage::hostile(s.team, team)) {
             if m.sensor.remember(who, s.hips) && log {
@@ -1391,21 +1697,25 @@ pub fn sense(m: &mut Player, me: usize, sight: &[Seen], dt: f32) -> Option<(usiz
     }
     // the characters a friend's call named (its entry's quick goal ADD OBJ TO CONTACTS, FUN_0003a4a0 at 0x3a7a8:
     // FUN_00039880 makes the front event's contact one of its contacts, the demo's own team test kept: a hostile
-    // one that is alive)
+    // one that is alive; a new one posts EVT_FIRST_ENEMY_KNOWN, 0x3a7e9)
     for who in std::mem::take(&mut b.learned) {
         if let Some(s) = sight.iter().find(|s| s.who == who && s.target && damage::hostile(s.team, team)) {
-            if m.sensor.remember(who, s.hips) && log {
-                println!("t={:.2} brain {}: told of {who:?} {:.1} m off by a friend's call (ADD OBJ TO CONTACTS): a contact", m.sim_time, b.label, eye.distance(s.hips));
+            if m.sensor.remember(who, s.hips) {
+                if log {
+                    println!("t={:.2} brain {}: told of {who:?} {:.1} m off by a friend's call (ADD OBJ TO CONTACTS): a contact", m.sim_time, b.label, eye.distance(s.hips));
+                }
+                first_known(m, &mut b, game, who, "the quick goal ADD OBJ TO CONTACTS (a friend's call)");
             }
         }
     }
     // who it sees (FUN_00043000: in reach, in the field of view, the ray clear), the contacts'
     // clocks (forgotten unseen FORGET s, gone with the character, at once when stealthed) and the
-    // new sightings (`Sensor`), and each one's muzzle line
+    // new sightings (`Sensor`), each one's muzzle line, and the ones identified (FUN_00054f90, #389)
     let seen = m.sensor.scan(m, me, sight);
     let lines = m.sensor.lines(m, me, sight, &seen, log);
     let before = m.sensor.contacts.len();
-    let (forgot, found) = m.sensor.update(&seen, &lines, sight, team, dt, FORGET);
+    let ident = Ident { at: missile::root_point(m), perception: m.sensor.perception_now() };
+    let Updated { forgot, found, identified } = m.sensor.update(&seen, &lines, sight, team, dt, FORGET, Some(ident));
     if log {
         for (who, why) in forgot {
             println!("t={:.2} brain {}: forgets {who:?} ({})", m.sim_time, b.label, if why == "unseen" { "unseen 15 s" } else { why });
@@ -1420,10 +1730,22 @@ pub fn sense(m: &mut Player, me: usize, sight: &[Seen], dt: f32) -> Option<(usiz
                                  s.hips.y - s.feet.y, reticle::gun_muzzle(m).map_or("not posed".into(), |p| format!("{:.2} m", p.y - own))));
             println!("t={:.2} brain {}: sees {who:?} at {d:.1} m: a contact ({} known){}", m.sim_time, b.label, known + k + 1, ends.unwrap_or_default());
         }
+        for (who, how) in &identified {
+            println!("t={:.2} brain {}: identifies {who:?} (FUN_00054f90: {how})", m.sim_time, b.label);
+        }
         // (both corridors from its muzzle, to the head and to the hips: the attack check's
         // reason 4 when neither is clear)
         for (who, mz) in m.sensor.muzzle_news(&lines) {
             println!("t={:.2} brain {}: muzzle corridor to {who:?}: {}", m.sim_time, b.label, mz.describe());
+        }
+    }
+    // EVT_FIRST_ENEMY_KNOWN (the scan FUN_00044140 at 0x44346-0x443e5): the first contact, in the scan's order,
+    // that is seen this step (the sensor's yes, in reach, the ray clear: `scan`) and identified, while brain+0x3c4
+    // bit 5 is clear. (The game's needs the entry made a step before; the demo's takes one made this frame too,
+    // so a first sight within 15 m is ALERT's before the attack goal's draw, as the game's one step later is.)
+    if !b.first_known {
+        if let Some(who) = seen.iter().map(|&(i, _)| sight[i].who).find(|&w| m.sensor.identified(w)) {
+            first_known(m, &mut b, game, who, "the scan: seen and identified");
         }
     }
     // the target: kept while it's been seen in the last LOST_SIGHT s and its muzzle line hasn't
@@ -1453,6 +1775,45 @@ pub fn sense(m: &mut Player, me: usize, sight: &[Seen], dt: f32) -> Option<(usiz
     out
 }
 
+/// The alert state's step for `m` (`Sensor::alert_step`, FUN_00047730; a round fired last frame, `Player::fire`, is
+/// the attack check's pass), logged under `label` when `log`; going from 1 to 2 it asks LINE_ALERT_FIRED (0x477f1:
+/// only edward_kingman's chatter set has its block, `chatter::say_ai`).
+fn step_alert(m: &mut Player, label: &str, log: bool, dt: f32) {
+    let was = m.sensor.alert;
+    let Some(now) = m.sensor.alert_step(m.fire, dt) else { return };
+    if log {
+        let why = match (was, now) {
+            (_, 0) => "no contact left",
+            (0, _) => "a contact identified",
+            (2, 1) => "the attack check hasn't passed for 5 s",
+            _ => "the attack check passed within 5 s",
+        };
+        println!("t={:.2} brain {label}: its alert state {was} -> {now} (FUN_00047730: {why})", m.sim_time);
+    }
+    if (was, now) == (1, 2) {
+        chatter::say_ai(m, LINE_ALERT_FIRED);
+    }
+}
+
+/// EVT_FIRST_ENEMY_KNOWN (88) for `m`'s brain `b` about contact `who` (`how` it came, for the log): once a life
+/// (brain+0x3c4 bit 5, set however the event fares). It goes to the goal queue at its personality entry's priority
+/// (h_e399930f's 26, GOAL_ALERT: play_alert.rs) with the contact as its subject (FUN_00012320). Without an entry
+/// nothing comes of it (FUN_0003dbb0 queues it at 1e-7 with the decay 1.0 and no goal), and the demo queues nothing.
+fn first_known(m: &mut Player, b: &mut Brain, game: &Game, who: Who, how: &str) {
+    if std::mem::replace(&mut b.first_known, true) {
+        return;
+    }
+    let entry = game.personality_entry(b.personality, alert::EVT_FIRST_ENEMY_KNOWN);
+    if log_on() {
+        println!("t={:.2} brain {}: EVT_FIRST_ENEMY_KNOWN (88) about {who:?}, once a life (brain+0x3c4 bit 5; {how}): {}", m.sim_time, b.label,
+                 entry.map_or(format!("no entry in personality h_{:08x}: nothing comes of it", b.personality),
+                              |e| format!("priority {} (personality h_{:08x}: {:?})", e.priority, b.personality, e.goals)));
+    }
+    if let Some(e) = entry {
+        alert::post(m, who, e.priority);
+    }
+}
+
 /// One frame of `m`'s brain, in place of the squad's AI or the test map NPC's (see the module
 /// notes). `leader`, `lead`, `mates`, `slot` and `heading`: the squad AI's, for a follower;
 /// `target`: the hips it may fire at (`sense`, once `fire_gate` has read its muzzle line);
@@ -1474,6 +1835,9 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     // pause timer's tick, FUN_000126f0 at 0x1b258, whose end starts the fire timer again: play_vary.rs)
     b.cover.tick(dt);
     vary::ai_step(m, game, &b.label, dt);
+    // (GOAL_ALERT's timer B on the brain's timer list, ticked at the top of every AI update whatever the goal, 0x1b0d7, and
+    // its alert overlay as the character update plays it: #389, play_alert.rs)
+    alert::tick(m, &b.label, dt);
     // the goals a level's ai-trigger pushed (#428, play_ai_triggers.rs): over every goal of the brain's own,
     // which wait under them (the goal machine takes no event meanwhile: their +0x88 bit 13) and start again
     // when the last is gone. GUTTERBALL stands and fires nothing; the scripted pound is the pound's
@@ -1552,18 +1916,49 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     if known == 0 && !toward {
         fight_ended(m, &mut b.cover, graph.as_deref_mut());
     }
-    let called = alarm::run(m, graph.as_deref_mut(), game, b.personality, &b.leash, alarm::outrank(toward, known > 0, b.go_home), everyone, &b.label, dt);
+    let called = alarm::run(m, graph.as_deref_mut(), game, b.personality, &b.leash, alarm::outrank(alert::holds(m), toward, known > 0, b.go_home), everyone,
+                            &b.label, dt);
     b.learned.extend(called.learned);
     if called.go_home && b.home.is_some() {
         b.go_home = true;
     }
     if called.busy {
+        // (a call's goal over GOAL_ALERT's 26, USER9's INVESTIGATE_GUARD at 99, erases it: drawn again after, #389. Its
+        // end resets the route (0x28e70); the guard's start reset it too and walks none, FUN_000337f0)
+        if alert::running(m) {
+            alert::erase(m, graph.as_deref_mut(), &b.label, "a call's goal of a higher event starts over it");
+        }
         npc.face = m.yaw;
         m.npc = Some(npc);
         testtools::npc_ai(m, None, None, dt);
         m.aim = false;
         m.brain = Some(b);
         return;
+    }
+    // GOAL_ALERT (#389, play_alert.rs): EVT_FIRST_ENEMY_KNOWN at 26 for the alert personality, over everything below:
+    // the fight's 18 (its attack goal ended and erased, drawn afresh when ALERT is done), PATH_TOWARD_HOME's 20.19, the
+    // fallback's 20.17, the calls. It aims a second at its target (the attack check at 25 degrees: it fires only within
+    // them), then runs to its alert point, stopping for its alert motion every 2 s of the run. A throw that runs, a
+    // dodge, a hit reaction and a scripted goal hold the event back (they ran or return above)
+    match alert::run(m, graph.as_deref_mut(), game, b.personality, &mut b.cover, b.target, target, everyone, &b.label, dt) {
+        alert::Out::Off | alert::Out::Ended => {}
+        alert::Out::Busy { face, fire, aim: up } => {
+            // (state 0 keeps the crouch it had in cover: the request stays, the character's; `npc_ai` lets it go)
+            let crouch = m.crouch_wanted;
+            npc.face = face.map_or(m.yaw, |f| {
+                let to = f - m.position;
+                (-to.x).atan2(-to.z)
+            });
+            m.npc = Some(npc);
+            testtools::npc_ai(m, fire, None, dt);
+            m.aim = up;
+            if up {
+                aim(m, fire, accuracy);
+                m.crouch_wanted = crouch;
+            }
+            m.brain = Some(b);
+            return;
+        }
     }
     // the home area first (EVT_PAST_HOME_AREA's GOAL_PATH_TOWARD_HOME, 20.19, over EVT_ENEMY_SEEN's
     // 18 and the calm goals: play_goals.rs `past_home`); it walks home and doesn't fire
@@ -1686,6 +2081,11 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
                 routes::stop(m, g);
             }
             let u = m.random(1_000_000) as f32 / 1_000_000.0;
+            // (EVT_ENEMY_SEEN's quick goals as the goal machine takes it, FUN_0003b580: QG_RESET_CAUTIOUS_IDLE_TIMER, the
+            // 4 s of the perception's 0.25 more, #389)
+            if game.personality_entry(b.personality, goals::EVT_ENEMY_SEEN).is_some_and(|e| e.has_quick(personality::QG_CAUTIOUS)) {
+                m.sensor.cautious_start();
+            }
             // (a goal whose start refuses is struck out and the draw made again, FUN_00054bc0:
             // ATTACK_COVER's pick and DEBUG1's start, play_cover.rs; ATTACK_VARY's at its home area's
             // edge with the target outward, FUN_00024080 at 0x2cac2, #385)
@@ -1914,10 +2314,11 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
 }
 
 /// The fight is over for `m` (no contact left): the attack goal's and the pursuit's state dropped, the route reset and
-/// the cover point let go, once (nothing to do without an attack goal drawn). Its goals' ends reset the route (FUN_0002e7b0,
-/// the attack goals', 0x28e70 PURSUE's, 0x2f900 ATTACK_COVER's and 0x36b50 DEBUG1's, which unclaim the cover point).
+/// the cover point let go, once (nothing to do without an attack goal drawn, or a fight held under GOAL_ALERT, #389:
+/// `Goals::fight_held`). Its goals' ends reset the route (FUN_0002e7b0, the attack goals', 0x28e70 PURSUE's, 0x2f900
+/// ATTACK_COVER's and 0x36b50 DEBUG1's, which unclaim the cover point).
 fn fight_ended(m: &mut Player, cover: &mut cover::Cover, mut g: Option<&mut bf_viewer::bf::nav::Graph>) {
-    if m.goals.attack.is_none() {
+    if m.goals.attack.is_none() && !m.goals.fight_held {
         return;
     }
     m.goals.fight_over();
@@ -2116,7 +2517,8 @@ mod tests {
     /// GROUND: hips 1 m up, head node 1.9 m, an enemy of the squad, a solid body.
     fn body(i: usize, x: f32, z: f32) -> Seen {
         let feet = Vec3::new(x, GROUND, z);
-        Seen { who: Who::Squad(i), team: 1, hips: feet + Vec3::Y, head: feet + Vec3::Y * 1.9, feet, solid: true, quick: false, target: true, alive: true, visibility: 1.0 }
+        Seen { who: Who::Squad(i), team: 1, hips: feet + Vec3::Y, head: feet + Vec3::Y * 1.9, feet, solid: true, quick: false, target: true, alive: true, visibility: 1.0,
+               stealth: 2.6 }
     }
 
     /// #175: the scan takes as targets only the teams the table (0x3ffd80) makes hostile to the
@@ -2287,5 +2689,70 @@ mod tests {
         assert_eq!(fire_gate(&mut m, seen, hips, None, &sight), (None, hips), "a blocked line turns to it");
         assert_eq!(fire_gate(&mut m, None, None, None, &sight), (None, None), "no target, no change");
         assert_eq!(fire_gate(&mut m, seen, None, hips, &sight), (None, hips), "a target the skill's hold took away stays so");
+    }
+
+    /// FUN_00054f90 (#389): under 15 m apart (3D, strictly) at once; beyond, once the stealth less half the seconds
+    /// of unbroken sight comes down to the perception: a standing Tex (2.6) to an Ugly at alert state 0 (0.5 - 0.25)
+    /// takes 4.7 s, while its 4 s timer runs (0.5) 4.2 s; crouched (3.0) 5.5 s.
+    #[test]
+    fn a_contact_is_identified_within_15_m_or_by_its_scores() {
+        let at = Vec3::new(0.0, GROUND + 1.0, 0.0);
+        let id = |perception: f32| Ident { at, perception };
+        let tex = |z: f32, stealth: f32| Seen { stealth, ..body(1, 0.0, z) };
+        assert!(identifies(id(0.25), &tex(-14.99, 2.6), 0.0).is_some(), "within 15 m: at once");
+        assert!(identifies(id(0.25), &tex(-15.0, 2.6), 0.0).is_none(), "15 m is not under 15");
+        let t = |perception: f32, stealth: f32| (0..800).map(|k| k as f32 * 0.01).find(|&s| identifies(id(perception), &tex(-19.1, stealth), s).is_some());
+        assert!(t(0.25, 2.6).is_some_and(|t| (t - 4.7).abs() < 0.011), "a standing Tex: {:?}", t(0.25, 2.6));
+        assert!(t(0.5, 2.6).is_some_and(|t| (t - 4.2).abs() < 0.011), "the 4 s timer running: {:?}", t(0.5, 2.6));
+        assert!(t(0.25, 3.0).is_some_and(|t| (t - 5.5).abs() < 0.011), "crouched: {:?}", t(0.25, 3.0));
+        assert!(t(0.25, 2.0).is_some_and(|t| (t - 3.5).abs() < 0.011), "dashing: {:?}", t(0.25, 2.0));
+    }
+
+    /// FUN_00047730 (#389, #434): 0 to 1 a step after a contact is identified, 1 to 2 while the attack check passed
+    /// within 5 s, 2 back to 1 after 5 s without, to 0 when the map empties; the perception by the state (FUN_00054e00).
+    #[test]
+    fn the_alert_state_follows_the_identified_bit() {
+        let mut s = Sensor { perception: 0.5, ..Default::default() };
+        s.fired = 10.0;
+        assert_eq!(s.alert_step(false, 0.1), None, "no contact");
+        assert!((s.perception_now() - 0.25).abs() < 1e-6);
+        s.contacts.push(Contact::new(Who::Squad(1), Vec3::ZERO));
+        assert_eq!(s.alert_step(false, 0.1), None, "a contact not identified");
+        s.contacts[0].identified = true;
+        assert_eq!(s.alert_step(false, 0.1), Some(1));
+        assert!((s.perception_now() - 0.75).abs() < 1e-6);
+        assert_eq!(s.alert_step(false, 0.1), None, "no pass within 5 s: stays 1");
+        assert_eq!(s.alert_step(true, 0.1), Some(2), "the attack check passed");
+        assert!((s.perception_now() - 1.0).abs() < 1e-6);
+        let steps = (1..100).find(|_| s.alert_step(false, 0.1).is_some());
+        assert!(steps.is_some_and(|n| (49..=50).contains(&n)) && s.alert == 1, "back to 1 after 5 s without a pass: {steps:?}");
+        s.contacts.clear();
+        assert_eq!(s.alert_step(false, 0.1), Some(0), "the map empty");
+        s.cautious_start();
+        assert!((s.perception_now() - 0.5).abs() < 1e-6, "the 4 s timer's 0.25");
+    }
+
+    /// FUN_00054ec0's motion term (#389): standing idle +0.1, walking 0, running -0.1, dashing -0.5, crouched +0.5 and
+    /// crouch-walking +0.25; the own point's h_09aeb0fa +0.5.
+    #[test]
+    fn the_stealth_score_by_the_motion() {
+        let mut u = Player::new(0);
+        u.sensor.stealth = 2.5;
+        let at = |u: &Player| stealth(u);
+        assert!((at(&u) - 2.6).abs() < 1e-6, "standing");
+        u.move_input = Vec2::new(0.0, 1.0);
+        assert!((at(&u) - 2.4).abs() < 1e-6, "running");
+        u.walk = true;
+        assert!((at(&u) - 2.5).abs() < 1e-6, "walking");
+        u.walk = false;
+        u.sprint = true;
+        assert!((at(&u) - 2.0).abs() < 1e-6, "dashing");
+        u.sprint = false;
+        u.action = Action::Crouched;
+        assert!((at(&u) - 2.75).abs() < 1e-6, "crouch-walking");
+        u.move_input = Vec2::ZERO;
+        assert!((at(&u) - 3.0).abs() < 1e-6, "crouched");
+        u.router.own_hides = true;
+        assert!((at(&u) - 3.5).abs() < 1e-6, "on a point that hides");
     }
 }

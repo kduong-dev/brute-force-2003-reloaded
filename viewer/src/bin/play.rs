@@ -1544,6 +1544,8 @@ mod restart;
 mod throw;
 #[path = "play_alarm.rs"]
 mod alarm;
+#[path = "play_alert.rs"]
+mod alert;
 #[path = "play_special_goals.rs"]
 mod special_goals;
 #[path = "play_ai_triggers.rs"]
@@ -2729,6 +2731,10 @@ struct Loaded {
     /// the stance's place overlay (its type's OMT_PLACE_ITEM_HIGH, `place_names`: Sc_w1/w2_place_hi, the
     /// Supermutant's Sc_w1/w2_gutter_ball: a Roller or Sentry set down)
     place_clips: [Option<OverlayClip>; 2],
+    /// the stance's alert overlay (its type's motion set's overlay of motion-type 1, OMT_ALERT, `alert_names`: the
+    /// Ugly Mutant's Sc_w1_alert, 3.50 s), which GOAL_ALERT's alert motion plays (CT_ALERT, 0x122216; play_alert.rs,
+    /// #389); None for a type whose set has none
+    alert_clips: [Option<OverlayClip>; 2],
     /// the throwing hand: bone and the grip point in its frame (from the throw clip, else the place clip)
     throw_hand: Option<(usize, Vec3)>,
     /// the skill's toggle overlays, [on, off] by stance (its type's motion set's OMT_SPECIAL_ON / OFF,
@@ -3846,6 +3852,9 @@ struct Seen {
     /// target each frame, 0x11a934-0x11a94a: `skills::visibility`): 1, or a stealthed Hawk's
     /// near 0
     visibility: f32,
+    /// its stealth score (FUN_00054ec0, `brain::stealth`: its type's h_09c1a3e9, its posture, its own point's
+    /// flag), what an enemy brain's identification compares with its perception beyond 15 m (#389)
+    stealth: f32,
 }
 
 /// How each character can be seen (`Seen`), in the order the AI's sight counts its `me`: the
@@ -3862,6 +3871,7 @@ fn sight_list<'a>(units: impl Iterator<Item = &'a Player>) -> Vec<Seen> {
         target: !u.dead && !knocked_down(u) && !u.test_hold && !u.absent && u.npc.is_none_or(|n| n.fight),
         alive: !u.dead && !u.absent,
         visibility: skills::visibility(u),
+        stealth: brain::stealth(u),
     }).collect()
 }
 
@@ -4711,6 +4721,15 @@ fn place_names(game: &Game, ty: Option<&bf_viewer::bf::character_type::Character
     })
 }
 
+/// The alert overlay's clip names of a character of type `ty`, for its two stances (FUN_001314c0: `Sc_` + the stance +
+/// the script when the overlay's prefix-type isn't 0, else the script itself): its motion set's overlay of motion-type 1
+/// (OMT_ALERT, `alert` in ms_mutant, ms_militia and ten other sets: todo/389-alert answers §3.6); None without one (#389).
+fn alert_names(game: &Game, ty: Option<&bf_viewer::bf::character_type::CharacterType>) -> [Option<String>; 2] {
+    let o = ty.and_then(|t| game.motion_sets.get(&t.motion_set))
+        .and_then(|ms| ms.overlays.iter().find(|o| o.motion_type == alert::OMT_ALERT && !o.script.trim().is_empty()));
+    [1, 2].map(|stance| o.map(|o| if o.prefix != 0 { format!("Sc_w{stance}_{}", o.script.trim()) } else { o.script.trim().to_string() }))
+}
+
 /// A reload / throw clip by name with its events, and its bone masks (all animated bones but the
 /// root; without the legs and pelvis too: everything from the feet up to where the two legs
 /// meet; and all animated bones, the root among them).
@@ -5014,6 +5033,9 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
     // an IOU_PLACE_ON_GROUND item's use plays (FUN_00121170): the squad's and most sets' `place_hi`, ms_mutant's
     // (the Supermutant's) `gutter_ball` (#428); a set without one has the squad's name
     let place_clips = place_names(game, ty.as_ref()).map(|n| overlay_clip(&model, game, &n, feet));
+    // the alert overlay (#389): its type's motion set's overlay of motion-type 1, OMT_ALERT (FUN_001314c0 sets the
+    // type's +0x1a8 bit 1 for a set that has one, 0x1315c1, which GOAL_ALERT_MOTION's start tests)
+    let alert_clips = alert_names(game, ty.as_ref()).map(|n| n.and_then(|n| overlay_clip(&model, game, &n, feet)));
     // the skill's toggle overlays, per stance: a prefixed script is Sc_w1_ / Sc_w2_ + script,
     // otherwise the clip's whole name (Tex's bz_start serves both his stances). Looked up where the
     // game's command handler does, in the character's TYPE (0x122500-0x122587 reads type+0x2cc, its
@@ -5128,7 +5150,7 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
     let (ready_pc, ready_npc) = set.map_or((READY_FALLBACK, READY_FALLBACK), |s| (s.pc_ready, s.npc_ready));
     info!("{}: sight {} m, field of view {} deg; ready times pc {ready_pc:?}, npc {ready_npc:?}", p.name, p.sensor.vision, p.sensor.fov);
     p.loaded = Some(Loaded { index, kind: p.kind, flesh, root, joints, model, clips, aim_chain, arm_chain, mirror_arm, holsters, reach, feet, lift, weapon_dropped: false, crouch_lift, foot_rest, foot_range, footstep_type, jump_sound,
-                                  ready_pc, ready_npc, weapons, switch_clips, reload_clips, use_clips, face_clips, throw_clips, place_clips, throw_hand, skill_clips, pose_clips, eat_clips, motions });
+                                  ready_pc, ready_npc, weapons, switch_clips, reload_clips, use_clips, face_clips, throw_clips, place_clips, alert_clips, throw_hand, skill_clips, pose_clips, eat_clips, motions });
     // (Kingman starts with the gun in hand in its own side's hand, and his arms exchanged for a
     // left-side one, with no reach and no ramp: #410)
     if let Some(l) = p.loaded.take() {
@@ -5645,7 +5667,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         // (its sensor, play_brain.rs: its sight distance, field of view and contacts, #197; a
         // level character's brain keeps its target among them, the rest fire at the nearest seen)
         // (`toward`: with nothing to fire at, where a brainless AI turns to, a contact's last place)
-        let (seen, toward) = if m.brain.is_some() { (brain::sense(m, slot + 1, &sight, dt), None) } else { brain::glance(m, slot + 1, &sight, dt, clock) };
+        let (seen, toward) = if m.brain.is_some() { (brain::sense(m, slot + 1, &sight, &game.0, dt), None) } else { brain::glance(m, slot + 1, &sight, dt, clock) };
         let target = seen.map(|(i, _)| sight[i].hips);
         held.push((slot + 1, if m.brain.is_some() { brain::target(m) } else { seen.map(|(i, _)| sight[i].who) }));
         // BF_SIGHT_LOG: an AI character finding or losing its target
@@ -7682,6 +7704,13 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             apply_overlay(&mut pose, &l.model, game, c, t.time, standing, false);
         }
     }
+    // GOAL_ALERT's alert overlay (#389, play_alert.rs): whole body standing, upper body on the move (the pace ramp
+    // brings the walk to a stand while it plays)
+    if let Some(t) = p.goals.alert.overlay() {
+        if let Some(c) = &l.alert_clips[stance_of(l, p.weapon)] {
+            apply_overlay(&mut pose, &l.model, game, c, t, standing, false);
+        }
+    }
     // the skill's toggle overlay (play_skills.rs times it and switches at its event); or the motion
     // its toggle asked for (MT_TOGGLE_SPECIAL, `Toggling::pose`: the Wrath's `spirit`), which is the
     // whole body's, root included, with the character held where he stands
@@ -7733,7 +7762,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // game's aim follows the flag isn't traced)
     let held = l.weapons.get(p.weapon).and_then(|w| w.in_hand.map(|h| (w, h)));
     let want_aim = if upper_aim && armed && p.switching.is_none() && p.reloading.is_none() && p.throwing.is_none() && p.using.is_none()
-        && p.skill.toggling.is_none() && p.gun_use.is_none() { 1.0 } else { 0.0 };
+        && p.skill.toggling.is_none() && p.gun_use.is_none() && p.goals.alert.overlay().is_none() { 1.0 } else { 0.0 };
     p.aim_weight += (want_aim - p.aim_weight) * (1.0 - (-10.0 * dt).exp());
     match held {
         Some((w, (hb, r, t))) if p.aim_weight > 0.01 && !l.arm_chain.is_empty() => {

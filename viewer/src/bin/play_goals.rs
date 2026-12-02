@@ -111,7 +111,7 @@ pub const GOAL_DEBUG1: i64 = 120;
 /// 0x3bdb9c): the attack goal's entry, the one whose goals follow a target lost from sight, and the
 /// one the sense step posts outside the home area (`default`'s and h_0bb586cf's: PATH_TOWARD_HOME
 /// at 20.19).
-const EVT_ENEMY_SEEN: i64 = 4;
+pub const EVT_ENEMY_SEEN: i64 = 4;
 const EVT_TGT_LOST_SIGHT: i64 = 7;
 const EVT_PAST_HOME_AREA: i64 = 84;
 /// EVT_SHOT_BLOCKAGE (33, 0x21): FUN_0002e330's blocked muzzle line.
@@ -246,6 +246,14 @@ pub struct Goals {
     /// the calls for help it made and was told of, and the goal they drew (GOAL_INVESTIGATE, INVESTIGATE_GUARD:
     /// #388, play_alarm.rs)
     pub alarm: alarm::State,
+    /// EVT_FIRST_ENEMY_KNOWN queued and the GOAL_ALERT it draws, its timer B and the `alert` overlay (#389,
+    /// play_alert.rs)
+    pub alert: alert::State,
+    /// GOAL_ALERT erased the attack goal of a fight that goes on (#389, `attack_erased`): set from then until the fight's
+    /// end (`fight_over`), through the fresh attack goal drawn after ALERT, so that `fight_ended` (play_brain.rs) runs
+    /// `fight_over` even when the fight ends with no attack goal drawn (no contact left during ALERT or on a walk home
+    /// after it)
+    pub fight_held: bool,
     /// the standing attack goal's start (ATTACK_GUARD, GUARD_CROUCH: 0x31943) has posted its call for help. The
     /// approaching goals' start is `approach` at `Start`, which posts as it runs; a standing goal has no approach, so
     /// this flag stands for it, cleared wherever the goal's start would run again (`fight_over`, `fight_paused`,
@@ -292,7 +300,9 @@ impl Goals {
     /// The brain's own goal it runs now (`now` without the scripted goals over it), for the log: what an
     /// ai-trigger's push covers (play_ai_triggers.rs).
     pub fn now_name(&self) -> &'static str {
-        if self.throw.running() {
+        if let Some(n) = self.alert.name() {
+            n
+        } else if self.throw.running() {
             "THROW_GRENADE"
         } else if self.toward {
             "PATH_TOWARD_HOME"
@@ -344,6 +354,7 @@ impl Goals {
     /// ATTACK_VARY's, and 0x28e70, GOAL_PURSUE's).
     pub fn fight_over(&mut self) {
         self.attack = None;
+        self.fight_held = false;
         self.approach = Approach::Start;
         self.called = false;
         self.pursuit = Pursuit::Off;
@@ -409,6 +420,27 @@ impl Goals {
         self.approach = Approach::Start;
         self.called = false;
         self.pursuit = Pursuit::Off;
+    }
+
+    /// The attack goal ended and erased under GOAL_ALERT (#389: FUN_0003b750 calls its end before ALERT's start,
+    /// FUN_00055c00 erases its record after): its own state goes as a fight's end takes it (the approach, the pursuit,
+    /// the clocks of its lost sight and blocked line, the stuck handling's ATTACK_GUARD, the goals pushed over it, a walk
+    /// away from a target too close), to be drawn afresh from EVT_ENEMY_SEEN when ALERT is over; the sense step's posts
+    /// and clocks stay (the fight goes on), and `fight_held` keeps the fight's end to come (`fight_over`).
+    pub fn attack_erased(&mut self) {
+        self.redraw_attack();
+        self.fight_held = true;
+        self.seen_for = 0.0;
+        self.no_ray = 0.0;
+        self.blockage = false;
+        self.unreachable = 0.0;
+        self.guard = 0.0;
+        self.foe = None;
+        self.fallback.walk = None;
+        if !self.special.busy() {
+            self.special.fight_over();
+        }
+        self.pushed = restart::State::default();
     }
 
     /// The base goal is let go (a fight begins, a draw again, a script holds the character): the
@@ -552,8 +584,8 @@ pub fn go(m: &mut Player, g: Option<&Graph>, target: Vec3, mv: Move, ready: bool
 /// `go` for a walk that keeps its gaze on `face` (a position: the fallback's target, play_fallback.rs)
 /// and fires at it: the motion picked as the game's is, by the move against the view
 /// (`fallback::facing_mt`: forward, a side step, or backing off, each at the walk or the run by the
-/// pace), and the drive leaves the aim and the fire the brain gave it (`Drive::fire`). With `None`
-/// it is `go`.
+/// pace; `ready`, the gun up, loosens the pick's straight test), and the drive leaves the aim and the fire the brain
+/// gave it (`Drive::fire`). With `None` it is `go`.
 #[allow(clippy::too_many_arguments)]
 pub fn go_facing(m: &mut Player, g: Option<&Graph>, target: Vec3, mv: Move, face: Option<Vec3>, ready: bool, dt: f32) {
     let (dir, _) = avoid::steer(m, target);
@@ -576,7 +608,7 @@ pub fn go_facing(m: &mut Player, g: Option<&Graph>, target: Vec3, mv: Move, face
     };
     let (mt, back) = match (mt, face) {
         (Some(by_pace), Some(f)) => {
-            let (mt, back) = fallback::facing_mt(m, by_pace, way, f);
+            let (mt, back) = fallback::facing_mt(m, by_pace, way, f, ready);
             (Some(mt), back)
         }
         (mt, _) => (mt, false),
@@ -1356,9 +1388,12 @@ fn pursue_walk(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, leash: &Leash, 
 /// follower) whose target's contact was seen now or within GUARD_SEEN s, GOAL_ATTACK_GUARD (14) is
 /// pushed at priority 2 for GUARD_TIME s (FUN_00024540) and the goal it ran is done (+0x88 bit 1):
 /// it stands and fires meanwhile (ATTACK_GUARD's update with no route, FUN_00031b40), its attack
-/// goal started again after. True when pushed (the caller drops the route with the goal).
+/// goal started again after. True when pushed (the caller drops the route with the goal). Not while
+/// GOAL_ALERT runs (#389): the game would push it over ALERT and mark ALERT done, whose aftermath (its
+/// event consumed or drawn again) isn't traced; the demo re-routes ALERT's walk (the caller's
+/// `reroute`), so no guard outlives ALERT into the fight after it.
 pub fn stuck_guard(m: &mut Player) -> bool {
-    if !m.brain.as_ref().is_some_and(|b| !b.follows()) {
+    if !m.brain.as_ref().is_some_and(|b| !b.follows()) || alert::running(m) {
         return false;
     }
     let Some(target) = brain::target(m) else { return false };
@@ -1555,8 +1590,10 @@ fn watch(player: Res<Player>, squad: Res<Squad>, nav: Res<super::nav::Nav>, mut 
         let route = m.router.walker.as_ref().filter(|w| w.walking()).map_or("-".to_string(), |w| format!("{}/{}", w.index, w.entries.len()));
         let foe = m.goals.foe.map_or("-".to_string(), |(w, d)| format!("{w:?} {d:.1} m"));
         let motion = m.enemy.motion.map_or("-", |p| enemies::mt_name(p.mt));
-        println!("watch t={now:.2} {}: {} at ({:.2}, {:.2}, {:.2}) facing {:.0} own {own} route {route} target {foe} pace {} asked {} speed {:.2} motion {motion}", unit_name(m),
-                 m.goals.now(), m.position.x, m.position.y, m.position.z, m.yaw.to_degrees(), m.router.cap, m.router.asked, m.enemy.velocity.length());
+        // (the drive's motion, the walk or run a goal's move asks: play_enemies.rs `Drive`)
+        let drive = m.enemy.drive.map_or("-", |d| enemies::mt_name(d.mt));
+        println!("watch t={now:.2} {}: {} at ({:.2}, {:.2}, {:.2}) facing {:.0} own {own} route {route} target {foe} pace {} asked {} speed {:.2} motion {motion} drive {drive} alert {}", unit_name(m), m.goals.now(), m.position.x, m.position.y, m.position.z, m.yaw.to_degrees(), m.router.cap, m.router.asked,
+                 m.enemy.velocity.length(), m.sensor.alert_state());
     }
 }
 
@@ -1573,6 +1610,19 @@ mod tests {
         assert_eq!(budget(50.0, 0.0), 75.0, "x1.5 from 50 m");
         assert!((budget(30.0, -12.0) - 63.0).abs() < 1e-4, "x1.2 more 12 m below");
         assert_eq!(budget(30.0, 10.0), 52.5, "not at 10 m exactly");
+    }
+
+    /// #389's review: the attack goal erased under GOAL_ALERT takes its own state with it (the stuck
+    /// handling's ATTACK_GUARD, the lost-sight clock) and holds the fight, whose end `fight_over` still
+    /// clears (`fight_ended` runs it while `fight_held` is set and no attack goal is drawn).
+    #[test]
+    fn an_attack_erased_under_alert_holds_the_fight() {
+        let mut g = Goals { guard: 2.5, seen_for: 1.0, ..Goals::default() };
+        g.attack_erased();
+        assert!(g.fight_held && g.attack.is_none(), "the fight held, no attack goal");
+        assert_eq!((g.guard, g.seen_for), (0.0, 0.0), "no ATTACK_GUARD or sight clock outlives it");
+        g.fight_over();
+        assert!(!g.fight_held, "the fight's end lets it go");
     }
 
     /// FUN_0002e9c0's stop: (the near bound + 3 x the stand-off) / 4 (the Red Hand's and the

@@ -343,7 +343,9 @@ impl WorldPoint {
     /// +0x24 bit 15: h_1346678f (true on a few: 8 of e34's 1015 world points, 18 of its cover
     /// points).
     pub const BIT_15: u32 = 1 << 15;
-    /// +0x24 bit 13: h_09aeb0fa (false on every point of the data).
+    /// +0x24 bit 13: h_09aeb0fa: FUN_00054ec0 adds 0.5 to the stealth score of a character whose own
+    /// point has it (#389). True on 14 of e23's 1138 points and on many campaign levels' (e01 91, m05_c
+    /// 241), on none of the tutorial's or e34's.
     pub const BIT_13: u32 = 1 << 13;
 }
 

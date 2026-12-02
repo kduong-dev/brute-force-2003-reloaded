@@ -2,7 +2,8 @@
 
 ## Test hooks
 
-* `BF_BRAIN_LOG=1`: each brain at its spawn (home, its pace there, sight, field of view,
+* `BF_BRAIN_LOG=1`: since #389 also each contact identified and how, each alert state change, EVT_FIRST_ENEMY_KNOWN and
+  GOAL_ALERT's events ([alert.md](alert.md)); each brain at its spawn (home, its pace there, sight, field of view,
   accuracy, gun bonus, personality), its base goal and the draw, its patrol route (iD, points,
   where it starts), each point reached, home reached or given up short of (and how far), each
   goal's start, refusal and end (#336), each contact seen (with the heights over their feet the
@@ -24,8 +25,13 @@
   (play.md, The scope), and leaves the scope it went into once no hostile is in sight.
 * `BF_GOAL_WATCH=<s>` (#336): every s seconds a row for each level character with a brain
   (not following) and each test map NPC set to fight: its goal (ATTACK_FALLBACK and MOVE_BACK
-  since #383), where it is and its facing (degrees, the demo's yaw), its own point, its route's
-  entry, its target and how far, its pace, and the motion it plays ([nav.md](../nav/test-hooks.md), test hooks).
+  since #383, GOAL_ALERT's state since #389), where it is and its facing (degrees, the demo's yaw), its own point, its route's
+  entry, its target and how far, its pace, the motion it plays, and since #389 its drive's motion (the walk, run
+  or dash a goal's move asks) and its alert state (brain+0x770) ([nav.md](../nav/test-hooks.md), test hooks).
+* `BF_TEST_PERSONALITY=<name>,<h_personality>[;...]` (#389): the level character whose brain is named `name` (contains,
+  any case) runs that personality from its spawn, its hit reactions too: GOAL_ALERT's refusal staged in the tutorial,
+  which has no alert point ([alert.md](alert.md) has the recipe and the ALERT ones), and #386's throw recipes below,
+  whose Frag Ugly gets its parent h_f0330ad7 so that no GOAL_ALERT comes first.
 * `BF_TEST_MOVE_BACK=<s>[,<name>[,<x>,<z>]]` (#383): at s seconds a level character with a brain (not
   following) whose name contains `name` (any when empty), the nearest to (x, z) when they're given,
   starts GOAL_MOVE_BACK, which no personality draws (ATTACK_VARY's RUN_BACK takes the same walk, `BF_TEST_VARY=91`, #385); with a target in sight it backs off facing and
@@ -156,18 +162,23 @@ BF_MAP=tutorial BF_TEST_GOTO=44,91,32.7,93.7 BF_TEST_PANEL=a,1 BF_TEST_PUT="4,TU
 BF_MAP=e23 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="24,me,-63.59,51.01,26" BF_TEST_PUT="24.5,h_eef1a370,-64.12,46.83,0,900;28.5,h_14b9e823,-30,90;28.5,h_f5f8f2ca,-28,92;28.5,h_e2d31cac,-26,94;28.5,h_e187e355,-32,92" BF_TEST_TURN=25.5,10 BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_THROW_LOG=1 BF_GRENADE_LOG=1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # (#386) the EVT_TGT_ENTRENCHED throw on a clean stage: no squad, Tex on his cover point (-65.3, 54.8) from 24 s facing the Frag
 # Ugly, which is put 17 m north-west of him at (-71.4, 38.5), every other level mutant put far off: the post every 3 s (kept by the
-# Ugly's cover goal while it holds the point), the throw from its 6 m side point at about 26 s (and, at 15 Hz, again at 38.3 s)
-BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-65.3,54.8,-65.3,54.8 BF_TEST_WARP="24,me,-65.3,54.8,20" BF_TEST_PUT="24.5,h_eef1a370,-71.4,38.5,0,900;24.5,h_14b9e823,-30,90;24.5,h_e2d31cac,-28,92;24.5,h_f5f8f2ca,-26,94;24.5,h_e187e355,-32,92;24.5,h_e880d3c3,-34,94;24.5,h_e8008de4,-36,96" BF_TEST_TURN=25.5,30 BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_THROW_LOG=1 BF_GRENADE_LOG=1 BF_COVER_LOG=1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# Ugly's cover goal while it holds the point), the throw from its 6 m side point at about 26 s (and, at 15 Hz, again at 38.3 s);
+# the parent personality h_f0330ad7 (#389): with its own h_e399930f it runs GOAL_ALERT from 16.8 s and throws first at 27.6 s
+BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-65.3,54.8,-65.3,54.8 BF_TEST_WARP="24,me,-65.3,54.8,20" BF_TEST_PUT="24.5,h_eef1a370,-71.4,38.5,0,900;24.5,h_14b9e823,-30,90;24.5,h_e2d31cac,-28,92;24.5,h_f5f8f2ca,-26,94;24.5,h_e187e355,-32,92;24.5,h_e880d3c3,-34,94;24.5,h_e8008de4,-36,96" BF_TEST_TURN=25.5,30 BF_TEST_HEALTH=5000 BF_TEST_PERSONALITY="h_eef1a370,h_f0330ad7" BF_BRAIN_LOG=1 BF_THROW_LOG=1 BF_GRENADE_LOG=1 BF_COVER_LOG=1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # (#386) a throw from take06's crouch: no squad, the Ugly crouched at h_157fd721 from 30 s, EVT_TGT_IN_GROUP posted at 31 s: the goal
-# ends the cover, the stand-up has begun when the use comes and nothing is thrown; DEBUG1 starts again and finds its point 0.67 m off
-BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="24,me,-63.59,51.01,26" BF_TEST_PUT="24.5,h_eef1a370,-64.12,46.83,0,900;24.5,h_e8008de4,-36,96;28.5,h_14b9e823,-30,90;28.5,h_f5f8f2ca,-28,92;28.5,h_e2d31cac,-26,94;28.5,h_e187e355,-32,92" BF_TEST_TURN=25.5,10 BF_TEST_HEALTH=5000 BF_TEST_AI_THROW=31,h_eef1a370 BF_BRAIN_LOG=1 BF_THROW_LOG=1 BF_COVER_LOG=2 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# ends the cover, the stand-up has begun when the use comes and nothing is thrown; DEBUG1 starts again and finds its point 0.67 m off.
+# The parent personality h_f0330ad7 (#389), or GOAL_ALERT comes first. (On main 498359d the Ugly is still 0.9 m from the point at
+# 30.5 s and the throw at 31.13 s plays: the staging has drifted since #386, not checked which change)
+BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="24,me,-63.59,51.01,26" BF_TEST_PUT="24.5,h_eef1a370,-64.12,46.83,0,900;24.5,h_e8008de4,-36,96;28.5,h_14b9e823,-30,90;28.5,h_f5f8f2ca,-28,92;28.5,h_e2d31cac,-26,94;28.5,h_e187e355,-32,92" BF_TEST_TURN=25.5,10 BF_TEST_HEALTH=5000 BF_TEST_AI_THROW=31,h_eef1a370 BF_TEST_PERSONALITY="h_eef1a370,h_f0330ad7" BF_BRAIN_LOG=1 BF_THROW_LOG=1 BF_COVER_LOG=2 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # (#386) a throw that takes over a walk away: no squad, Tex at (-65.3, 58.0), the other mutants put away (again at 21.5 s: they walk
 # back); the Frag Ugly takes h_e4690f7a, GOAL_MOVE_BACK starts for it at 22 s and EVT_TGT_IN_GROUP is posted at 22.4 s: "MOVE_BACK over:
-# GOAL_THROW_GRENADE takes over"
-BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-65.3,58.0,-65.3,58.0 BF_TEST_PUT="9,h_e187e355,-30,90;9,h_14b9e823,-28,92;9,h_e2d31cac,-26,94;9,h_e880d3c3,-34,94;12.5,h_e8008de4,-36,96;13.5,h_f5f8f2ca,-32,92;21.5,h_e187e355,-30,90;21.5,h_14b9e823,-28,92;21.5,h_e2d31cac,-26,94;21.5,h_e880d3c3,-34,94;21.5,h_e8008de4,-36,96;21.5,h_f5f8f2ca,-32,92" BF_TEST_HEALTH=5000 BF_TEST_MOVE_BACK=22,Ugly,-68,46.6 BF_TEST_AI_THROW=22.4,h_eef1a370 BF_BRAIN_LOG=1 BF_THROW_LOG=1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# GOAL_THROW_GRENADE takes over". Since #389 the Frag Ugly (personality h_e399930f) runs GOAL_ALERT at its first sighting of Tex,
+# which would cover the walk and the throw: BF_TEST_PERSONALITY gives it its parent h_f0330ad7 (the same lines without event 88)
+BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-65.3,58.0,-65.3,58.0 BF_TEST_PUT="9,h_e187e355,-30,90;9,h_14b9e823,-28,92;9,h_e2d31cac,-26,94;9,h_e880d3c3,-34,94;12.5,h_e8008de4,-36,96;13.5,h_f5f8f2ca,-32,92;21.5,h_e187e355,-30,90;21.5,h_14b9e823,-28,92;21.5,h_e2d31cac,-26,94;21.5,h_e880d3c3,-34,94;21.5,h_e8008de4,-36,96;21.5,h_f5f8f2ca,-32,92" BF_TEST_HEALTH=5000 BF_TEST_MOVE_BACK=22,Ugly,-68,46.6 BF_TEST_AI_THROW=22.4,h_eef1a370 BF_TEST_PERSONALITY="h_eef1a370,h_f0330ad7" BF_BRAIN_LOG=1 BF_THROW_LOG=1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # (#386) a cover grenadier on open ground: the Frag Ugly made one (BF_TEST_GRENADIER), Tex 11.7 m from its cover point; its walk to the
-# point pushes the throw at 16.9 s (14.5 m, power 0.36) and the cover goal goes on after it
-BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-65.3,58.0,-65.3,58.0 BF_TEST_PUT="9,h_e187e355,-30,90;9,h_14b9e823,-28,92;9,h_e2d31cac,-26,94;9,h_e880d3c3,-34,94;12.5,h_e8008de4,-36,96;13.5,h_f5f8f2ca,-32,92" BF_TEST_HEALTH=5000 BF_TEST_GRENADIER=h_eef1a370 BF_BRAIN_LOG=1 BF_THROW_LOG=1 BF_COVER_LOG=1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# point pushes the throw at 16.9 s (14.5 m, power 0.36) and the cover goal goes on after it; the parent personality h_f0330ad7
+# again (BF_TEST_PERSONALITY, #389), or GOAL_ALERT's run to the alert point takes the walk's place
+BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-65.3,58.0,-65.3,58.0 BF_TEST_PUT="9,h_e187e355,-30,90;9,h_14b9e823,-28,92;9,h_e2d31cac,-26,94;9,h_e880d3c3,-34,94;12.5,h_e8008de4,-36,96;13.5,h_f5f8f2ca,-32,92" BF_TEST_HEALTH=5000 BF_TEST_GRENADIER=h_eef1a370 BF_TEST_PERSONALITY="h_eef1a370,h_f0330ad7" BF_BRAIN_LOG=1 BF_THROW_LOG=1 BF_COVER_LOG=1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # (#388) take08's first pair: Tex warped to (-57.7, 64.8) at 25 s; the ledge Ugly (h_e8008de4, its 7 m home area) put at its home facing him
 # (it sees him 33 m off, its cover pick finds no point and its ATTACK_VARY starts: both call), the Molotov Mutant (h_e2d31cac, a 100 m
 # area) put 8.6 m from it facing away: it draws GOAL_INVESTIGATE, turns 1.9 s toward the first point of its route to Tex's point, runs,

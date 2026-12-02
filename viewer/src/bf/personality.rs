@@ -19,8 +19,9 @@
 //! Names: `name`, `event` and `goal` are the attribute names; h_f38c9694 is read as the parent
 //! (every personality names one that exists, or none at the root), h_e146dc86 the priority (the
 //! squad's EVT_SHOT_AT 20.15, docs/squad/ai-table.md), h_0054cf83 a goal's weight (the comment
-//! above); h_f167afaa the priority's decay a second (exactly 86.86, and 0, don't decay: the AI step
-//! FUN_0001b4b0), `<h_e5d8ff78><spawn-events event>` the events an entry posts in turn
+//! above); h_f167afaa the priority's decay a second (exactly 86.86 and 0 leave it as it is: the AI step
+//! FUN_0001b4b0; 86.86 marks a one-shot, which its second pass removes at the step's end unless it is
+//! the queue's front: #388, #389), `<h_e5d8ff78><spawn-events event>` the events an entry posts in turn
 //! (FUN_0003a200), and `<h_f48f8744><h_edf09800 quick-goal float_value goal>` its quick goals:
 //! settings the entry makes on the brain as it's taken (FUN_0003a4a0, by the quick goal's hash:
 //! `QuickGoal`). The brain builds its runtime entries with FUN_0004ece0 (todo/129-shrikes
@@ -49,8 +50,9 @@ pub const GOAL_NOOP: i64 = 86;
 
 /// The parent attribute (h_f38c9694: every personality has one but the root's), an event entry
 /// (h_143df498), its priority (h_e146dc86) and the priority's decay a second (h_f167afaa:
-/// FUN_0001b4b0, exactly 86.86 and 0 don't decay), a goal of it (h_04701700) and the goal's
-/// weight (h_0054cf83).
+/// FUN_0001b4b0, exactly 86.86 and 0 leave it as it is, 86.86 marking a one-shot that goes at the
+/// step's end unless it is the queue's front), a goal of it (h_04701700) and the goal's weight
+/// (h_0054cf83).
 const H_PARENT: u32 = 0xF38C_9694;
 const H_EVENT: u32 = 0x143D_F498;
 const H_PRIORITY: u32 = 0xE146_DC86;
@@ -99,6 +101,12 @@ pub const QG_GRENADIER: u32 = 0xE157_5D8D;
 /// quick goal of `default`'s EVT_USER1 (69, "QUICK GOAL!!! QG ADD OBJ TO CONTACTS being set here"), which
 /// a friend's death (EVT_FRIEND_DEATH_NOISE's spawn) and a shot while no enemy is known both reach.
 pub const QG_ADD_CONTACT: u32 = 0xF765_FC45;
+/// h_17b8a295, `QG_RESET_CAUTIOUS_IDLE_TIMER` (the name recovered by hashing, todo/389-alert answers §1.3):
+/// FUN_0003a4a0 at 0x3a5d7-0x3a605 sets char+0x578 to 20 (the cautious idle's countdown) and starts the 4 s
+/// timer of the brain's awareness record ([brain+0x1b0]+0x10), during which its perception score is 0.25
+/// higher (FUN_00054e00). `default` carries it on EVT_ENEMY_SEEN (4), the damage entries, EVT_SHOT_AT and
+/// EVT_USER1 among others, the hearing base h_ff1e6600 on its two sound events (48, 51).
+pub const QG_CAUTIOUS: u32 = 0x17B8_A295;
 /// An entry's quick goal list (h_f48f8744) and a quick goal of it (h_edf09800).
 const H_QUICK_GOALS: u32 = 0xF48F_8744;
 const H_QUICK_GOAL: u32 = 0xEDF0_9800;
@@ -120,7 +128,9 @@ pub struct EventEntry {
     /// its priority (h_e146dc86): the damage entries 21 (heavy), and for the light one -20.2 in
     /// `default` ("TESTING"), 20.8 in h_0bb586cf
     pub priority: f32,
-    /// h_f167afaa: the priority's decay a second (86.86 on the damage entries: no decay)
+    /// h_f167afaa: the priority's decay a second; exactly 86.86 (the damage entries', the calls') leaves it as it
+    /// is and marks a one-shot, which FUN_0001b4b0's second pass removes at the AI step's end unless it is the
+    /// queue's front (#388, #389)
     pub h_f167afaa: f32,
     /// its goals: (the GOAL_ number, weight)
     pub goals: Vec<(i64, f32)>,

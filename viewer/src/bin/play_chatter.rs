@@ -217,14 +217,26 @@ const CONDITION_ALERT: u32 = 0xE8F6_4B20;
 const CONDITION_AMMO: u32 = 0x1969_0A85;
 /// h_e3bdaee0: the brain's mode (`mode_value`).
 const CONDITION_MODE: u32 = 0xE3BD_AEE0;
-/// The alert value (FUN_00137360's h_e8f64b20): a brain's +0x770 0 gives 10, 3 gives 20, no
-/// brain 0. +0x770 is 0 from the brain's constructor (0x16b86) and 3 only after GOAL_PATROL's
-/// spotting (FUN_0002b5b0 at 0x2b7a6), which the demo's brains don't run; and every character
-/// the demo has has a brain in the game, the controlled one too (char+0x830 is set only by the
-/// brain's constructor, through the character's vtable +0x164 at 0x16e9e, and cleared only by its
-/// destructors, 0x111ede / 0x112e80). So 10 for everyone, and the "X is down" replies' 0..0
-/// variants never fit (leads §2.4).
+/// The alert value (FUN_00137360's h_e8f64b20, `alert_value`): a brain's +0x770 0 gives 10, 3 gives 20, else (1 and 2)
+/// 0; no brain 0. +0x770 is the alert state of FUN_00047730 (#389, #434: 1 once a contact is identified, 2 while the
+/// attack check passed within 5 s; play_brain.rs `Sensor::alert_state`), 3 GOAL_HIDE's (0x2b7a6), which the demo's
+/// brains don't run; and every character the demo has has a brain in the game, the controlled one too (char+0x830 is
+/// set only by the brain's constructor, through the character's vtable +0x164 at 0x16e9e, and cleared only by its
+/// destructors, 0x111ede / 0x112e80). The demo keeps the state for the level's brains and the test map's NPCs set to
+/// fight only: the squad's AI and the controlled character stay at 0, so 10 for them, and the "X is down" replies'
+/// 0..0 variants never fit them (leads §2.4).
 const ALERT_VALUE: i64 = 10;
+/// The alert value at alert state 3 (GOAL_HIDE's), FUN_00137360's other case.
+const ALERT_VALUE_HIDE: i64 = 20;
+
+/// FUN_00137360's h_e8f64b20 for `u`: ALERT_VALUE at alert state 0, ALERT_VALUE_HIDE at 3, else 0 (`ALERT_VALUE`).
+fn alert_value(u: &Player) -> i64 {
+    match u.sensor.alert_state() {
+        0 => ALERT_VALUE,
+        3 => ALERT_VALUE_HIDE,
+        _ => 0,
+    }
+}
 /// FUN_00137360's value for the brain's mode (h_e3bdaee0, brain+0x58): FOLLOW (Cover Me) 30,
 /// GUARD (Stand Ground) 20, WINGMAN (Fire At Will) 40, MOVE_OUT (Move To) 10, FREEWILL and
 /// FORMATION 0. A squad member's mode is its `Player::command`'s (play_brain.rs `Command`, set by
@@ -381,6 +393,15 @@ fn speaks(u: &Player) -> bool {
 /// see `speaks` and the module notes).
 pub fn say(u: &mut Player, tag: u32) {
     say_with(u, tag, None);
+}
+
+/// Ask `tag` of `u` for a line its brain says (#389: GOAL_ALERT_MOTION's `sound_alarm` at 0x407c5, the alert
+/// state's e8d6caf7 at 0x477f1): through the gate as `say`, whatever `speaks` says, as the brain's callers of
+/// FUN_00140a60 never look at the type. The speaker's own chatter set decides (`set_of`: the Ugly Mutant's
+/// mutant_chatter has `sound_alarm`; a set without the tag's block refuses it). The enemies' other combat lines
+/// aren't asked yet.
+pub fn say_ai(u: &mut Player, tag: u32) {
+    u.asks.push(Ask::Tag { tag, chance: None });
 }
 
 /// `say` with a test hook's chance for it (% in place of the block's `probability`).
@@ -816,7 +837,7 @@ fn condition(u: &Player, me: usize, kind: u32, held: Option<Who>, ctx: &Ctx) -> 
         // char+0x5a8, which only ever gets 0 (answer-120-chatter §2)
         CONDITION_COUNTER => 0,
         CONDITION_HEALTH => if u.max_health > 0.0 { (u.health / u.max_health * 100.0) as i64 } else { 0 },
-        CONDITION_ALERT => ALERT_VALUE,
+        CONDITION_ALERT => alert_value(u),
         CONDITION_AMMO => (ammo_ratio(u, ctx.reserve) * 100.0) as i64,
         CONDITION_MODE => if u.in_squad() { mode_value(u.command.mode) } else { 0 },
         _ => (morale(u) * 100.0) as i64,

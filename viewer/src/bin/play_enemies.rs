@@ -46,7 +46,7 @@
 
 use super::*;
 use bf_viewer::bf::character_type::{CharacterType, MOTION_TYPES};
-use bf_viewer::bf::personality::{EVT_DAMAGED_NO_ENEMIES, EVT_DAMAGE_HEAVY, EVT_DAMAGE_LIGHT, EVT_USER2, GOAL_KNOCKDOWN, GOAL_STUN};
+use bf_viewer::bf::personality::{EVT_DAMAGED_NO_ENEMIES, EVT_DAMAGE_HEAVY, EVT_DAMAGE_LIGHT, EVT_USER2, GOAL_KNOCKDOWN, GOAL_STUN, QG_CAUTIOUS};
 
 /// The motion types this module names (default.xbe's MT_ name table 0x3bfdac; `MOTION_TYPES`).
 pub const MT_BACKPEDAL: i64 = 3;
@@ -260,8 +260,13 @@ pub struct State {
     /// the reactions' cooldowns left (s): knock-down, stun (brain+0xd4, +0xe4)
     pub cooldowns: [f32; 2],
     /// damage events posted during a reaction, waiting for it to end: (the entry's priority, the
-    /// event, the yaw that faces the shooter). The brain's event heap (brain+0x404, FUN_0001d800)
-    /// keeps them: the damage entries don't decay (h_f167afaa 86.86, and EVT_USER2's 0)
+    /// event, the yaw that faces the shooter), one per event (`State::queue`: FUN_000161b0 merges a
+    /// second of the same id into the one queued, the one due included). The demo's: in the game
+    /// the decay 86.86 (the damage entries') leaves the priority as it is but marks a one-shot,
+    /// which the brain's event heap (brain+0x404, FUN_0001d800) keeps past an AI step only as its
+    /// front (FUN_0001b4b0's second pass; #388, #389), and EVT_USER2's 0 keeps it until taken. The
+    /// demo takes them once the reaction is done; under GOAL_ALERT's 26 a one-shot at or under it
+    /// goes there and then, as one coming due does (`step`, `settle`)
     pub queued: Vec<(f32, i64, Option<f32>)>,
     /// its brain is off (BF_TEST_NPC's `frozen`: the takes' trainer freeze, brain mode 6, which
     /// gets no damage message, 0x3dd83): no reactions
@@ -277,6 +282,63 @@ pub struct State {
     /// the playing clip begins anew this frame, though the top of the stack is the same clip (a
     /// second knock-down)
     pub restart: bool,
+}
+
+impl State {
+    /// Queues damage event `event` (its entry's `priority`, the yaw `face` that faces the shooter) to wait for the
+    /// reaction (`queued`), as FUN_0003d970 inserts an event in the brain's queue: FUN_000161b0 finds one of the same
+    /// id already queued, the one due (`pending`) or one waiting, and FUN_0003d810 refreshes it in place (the newest
+    /// hit's way), so no copy is queued: two pellets of one shot draw one reaction (#389's review). A simplification:
+    /// FUN_000161b0 also matches the event's kind and, for kind 2, its contact, so hits from two different shooters
+    /// stay two events in the game; the demo merges by id alone (#389's round-3 review). Whether it was
+    /// merged into one.
+    pub fn queue(&mut self, priority: f32, event: i64, face: Option<f32>) -> bool {
+        if let Some(p) = self.pending.as_mut().filter(|p| p.1 == event) {
+            p.2 = face.or(p.2);
+            return true;
+        }
+        if let Some(q) = self.queued.iter_mut().find(|q| q.1 == event) {
+            q.2 = face.or(q.2);
+            return true;
+        }
+        self.queued.push((priority, event, face));
+        false
+    }
+}
+
+/// The damage events waiting (`State::queued`) while GOAL_ALERT holds the brain at priority `alert` (its event
+/// queued or its goal running, #389's review): a one-shot (`one_shot`: the decay 86.86) at or under it isn't the
+/// queue's front at the AI step's end and goes (FUN_0001b4b0's second pass), as one coming due under it does
+/// (`step`); one without the decay waits on, and one over it is taken (`next_due`). The ones that went, (priority,
+/// event).
+fn settle(queued: &mut Vec<(f32, i64, Option<f32>)>, alert: f32, one_shot: impl Fn(i64) -> bool) -> Vec<(f32, i64)> {
+    let mut gone = vec![];
+    queued.retain(|&(p, event, _)| {
+        let goes = p <= alert && one_shot(event);
+        if goes {
+            gone.push((p, event));
+        }
+        !goes
+    });
+    gone
+}
+
+/// The next damage event waiting (`State::queued`) the brain takes once its reaction is done: the highest
+/// priority's (the later queued of two alike), taken out; none while GOAL_ALERT holds the brain at `alert` and the
+/// highest is at or under it (it waits through ALERT, `settle`).
+fn next_due(queued: &mut Vec<(f32, i64, Option<f32>)>, alert: Option<f32>) -> Option<(f32, i64, Option<f32>)> {
+    let at = (0..queued.len()).max_by(|&a, &b| queued[a].0.total_cmp(&queued[b].0))?;
+    if alert.is_some_and(|a| queued[at].0 <= a) {
+        return None;
+    }
+    Some(queued.remove(at))
+}
+
+/// Whether personality `personality`'s entry for `event` has the one-shot decay (h_f167afaa exactly 86.86,
+/// play_alarm.rs `ONE_SHOT`): FUN_0001b4b0's second pass takes such an event out at the AI step's end unless it is
+/// the queue's front (#388, #389).
+fn one_shot(game: &Game, personality: u32, event: i64) -> bool {
+    game.personality_entry(personality, event).is_some_and(|e| (e.h_f167afaa - alarm::ONE_SHOT).abs() < 1e-4)
 }
 
 /// A motion played in place of the gait (`State::motion`).
@@ -388,6 +450,20 @@ pub fn reaction_playing(u: &Player) -> bool {
     u.enemy.motion.is_some_and(|m| reaction(m.mt))
 }
 
+/// Whether a damage event of `u`'s, due (`State::pending`) or waiting (`State::queued`), has a personality entry over
+/// `priority`: the involuntary EVT_USER2 (100) a hit on a brain that knew no enemy posts (#389). GOAL_ALERT's take (26)
+/// waits for it, as the queue's front: the stun or knock-down it draws comes first. (One waiting is taken once the
+/// reaction is done, ALERT's event queued or not: `step`'s `next_due`, so the wait ends.)
+pub fn pending_over(u: &Player, game: &Game, priority: f32) -> bool {
+    due_over(&u.enemy, priority, |event| game.personality_entry(u.enemy.personality, event).map(|e| e.priority))
+}
+
+/// `pending_over`'s test on an enemy state, with `priority_of` an event's entry's priority (None: no entry).
+fn due_over(st: &State, priority: f32, priority_of: impl Fn(i64) -> Option<f32>) -> bool {
+    let over = |event: i64| priority_of(event).is_some_and(|p| p > priority);
+    st.pending.is_some_and(|(_, event, _)| over(event)) || st.queued.iter().any(|&(_, event, _)| over(event))
+}
+
 /// The speed (m/s) motion type `mt` moves at, by FUN_0012c6c0 with the stick (the drive's
 /// request) at full: the type's crouch walk for MT_CROUCH_WALK, walk for the walking types, run
 /// for the running ones, dash for MT_DASH, 0 for the rest.
@@ -442,11 +518,19 @@ pub fn drive(u: &mut Player, mt: i64, goal: Option<Vec2>, ready: bool) {
 /// brain+0x14 bit 1 cleared); the brain's CBT_DAMAGED case begins by testing that bit (0x3e528:
 /// `test byte [brain+0x14], 2`, out with it clear), so no record, no event and no reaction (#200
 /// take03: the Confed Marine hit by his own Orbital Beam stays in motion state 19 through both
-/// hits). While an event is due or a reaction plays the event waits
-/// (`State::queued`): STUN and KNOCKDOWN are uninterruptible goals (class 0x30 in the goal table
-/// 0x4a5908, filled by FUN_000560c0; the event processing tests 0x20), and the brain takes the
-/// queued events, highest priority first, once the reaction's goal is done (`step`), when the
-/// cooldowns mostly refuse them (not a knock-down 2.0 s into the Heavy's 2.17 s stunned2).
+/// hits). While an event is due or a reaction plays the event waits in the demo
+/// (`State::queued`), one per id: a second of the same id is merged into the one queued, the one
+/// due included (FUN_000161b0, `State::queue`: two pellets of one shot draw one reaction). STUN and
+/// KNOCKDOWN are uninterruptible goals (class 0x30 in the goal table 0x4a5908, filled by
+/// FUN_000560c0; the event processing tests 0x20), so the game takes no event meanwhile, and a
+/// one-shot (the damage entries' decay 86.86) stays queued only as the front at each AI step's end
+/// (FUN_0001b4b0's second pass: the priority doesn't decay). The demo takes the queued events,
+/// highest priority first, once the reaction's goal is done (`step`), when the cooldowns mostly
+/// refuse them (not a knock-down 2.0 s into the Heavy's 2.17 s stunned2); under GOAL_ALERT a
+/// one-shot at or under its 26 goes instead (`settle`). Not done: the reaction's own event stays
+/// queued while it plays (FUN_0003abe0's row) and the reaction's pop takes the front event of its id
+/// (FUN_000230d0 at 0x379ae), so in the game a hit of that id during the reaction merges into it and
+/// goes with it; the demo keeps no event for a reaction playing and queues it.
 pub fn damaged(u: &mut Player, game: &Game, amount: f32, way: Vec3) {
     // (the controlled character's brain is off: see above)
     if !enemy(u) || u.dead || u.enemy.frozen || u.controlled || amount <= 0.0 {
@@ -494,10 +578,11 @@ pub fn damaged(u: &mut Player, game: &Game, amount: f32, way: Vec3) {
     let back = Vec2::new(way.x, way.z);
     let face = (back.length() > 1e-3).then(|| back.x.atan2(back.y));
     if reacting(u) {
+        // (one of the same id already queued, the one due among them, takes it in: FUN_000161b0)
+        let merged = u.enemy.queue(entry.priority, event, face);
         if log {
-            println!("  (reacting: event {event} waits)");
+            println!("  (reacting: event {event} {})", if merged { "merged into the one queued (FUN_000161b0)" } else { "waits" });
         }
-        u.enemy.queued.push((entry.priority, event, face));
         return;
     }
     u.enemy.pending = Some((REACTION_DELAY, event, face));
@@ -512,6 +597,10 @@ pub fn damaged(u: &mut Player, game: &Game, amount: f32, way: Vec3) {
 fn take_event(u: &mut Player, game: &Game, event: i64, log: bool) -> Option<i64> {
     let personality = u.enemy.personality;
     let entry = game.personality_entry(personality, event)?;
+    // (its quick goal QG_RESET_CAUTIOUS_IDLE_TIMER as the event is taken: `default`'s EVT_DAMAGE_HEAVY carries it, #389)
+    if entry.has_quick(QG_CAUTIOUS) {
+        u.sensor.cautious_start();
+    }
     let t = game.character_type(u.kind);
     let mut out: Vec<i64> = vec![];
     let goal = loop {
@@ -582,16 +671,40 @@ pub fn step(u: &mut Player, l: &Loaded, game: &Game, dt: f32) -> Option<Scripted
             if log {
                 println!("t={:.2} {}: event {event} waits: a scripted goal holds it", u.sim_time, unit_name(u));
             }
-            u.enemy.queued.push((priority, event, face));
+            u.enemy.queue(priority, event, face);
+        } else if let Some(priority) = game.personality_entry(u.enemy.personality, event).map(|e| e.priority)
+            .filter(|&p| alert::holds(u).is_some_and(|a| a >= p))
+        {
+            // (GOAL_ALERT's 26 holds the brain, #389: the damage events, 21 and -20.2 with the one-shot decay 86.86, aren't
+            // the queue's front at the step's end and go, FUN_0001b4b0's second pass; one without it waits)
+            let one_shot = one_shot(game, u.enemy.personality, event);
+            if log {
+                println!("t={:.2} {}: event {event} ({priority}) {}: GOAL_ALERT outranks it", u.sim_time, unit_name(u), if one_shot { "dropped" } else { "waits" });
+            }
+            if !one_shot {
+                u.enemy.queue(priority, event, face);
+            }
         } else if let Some(goal) = take_event(u, game, event, log) {
             react(u, l, goal, face, log);
         }
     }
-    // the reaction done, the events that waited, highest priority first, until one draws a
-    // reaction (the rest wait on)
+    // the reaction done, the events that waited, highest priority first, until one draws a reaction (the rest wait
+    // on). While GOAL_ALERT holds the brain (its event queued or its goal running, #389) they go as one coming due
+    // does above: a one-shot at or under its priority goes (`settle`), one without the decay waits through ALERT,
+    // one over it is taken, the involuntary EVT_USER2 that ALERT's take waits for (`pending_over`; #389's review: the
+    // queue waited for ALERT's take, the take for the queue)
     if !reacting(u) && !u.enemy.queued.is_empty() && !scripted {
-        u.enemy.queued.sort_by(|a, b| a.0.total_cmp(&b.0));
-        while let Some((_, event, face)) = u.enemy.queued.pop() {
+        let held = alert::holds(u);
+        if let Some(a) = held {
+            let personality = u.enemy.personality;
+            let gone = settle(&mut u.enemy.queued, a, |event| one_shot(game, personality, event));
+            if log {
+                for (p, event) in gone {
+                    println!("t={:.2} {}: event {event} ({p}) dropped: GOAL_ALERT outranks it", u.sim_time, unit_name(u));
+                }
+            }
+        }
+        while let Some((_, event, face)) = next_due(&mut u.enemy.queued, held) {
             if let Some(goal) = take_event(u, game, event, log) {
                 react(u, l, goal, face, log);
                 break;
@@ -891,3 +1004,57 @@ pub fn spawned(u: &mut Player, t: Option<&CharacterType>) {
 
 /// EST_STAMINA_SHIELD (the shield-type enum, 0x3bf99c).
 const STAMINA_SHIELD: i64 = 2;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #389's review: an unaware alerter (h_e399930f) hit by two pellets of one shot, each an EVT_USER2 (100), with its
+    /// EVT_FIRST_ENEMY_KNOWN (26) queued. The second merges into the one due (FUN_000161b0): one reaction. A USER2
+    /// waiting all the same (the state that deadlocked: the queue waited for ALERT's take, the take for the queue) is
+    /// taken once the reaction is done though ALERT's event waits, and then nothing over 26 holds ALERT's take
+    /// (`pending_over`); a one-shot under 26 that waited (EVT_DAMAGE_HEAVY, 21) goes (FUN_0001b4b0); one without the
+    /// decay waits through ALERT and is taken after it.
+    #[test]
+    fn two_pellets_one_reaction_then_alert() {
+        const ALERT: f32 = 26.0;
+        // `default`'s entries: USER2 100 (decay 0), DAMAGE_HEAVY 21 (one-shot); `kept` a made-up event under 26
+        // whose entry has no one-shot decay
+        let kept = 0x7fff;
+        let priority_of = |event: i64| match event {
+            EVT_USER2 => Some(100.0),
+            EVT_DAMAGE_HEAVY => Some(21.0),
+            e if e == kept => Some(20.0),
+            _ => None,
+        };
+        let one_shot = |event: i64| event == EVT_DAMAGE_HEAVY;
+        // the first pellet's event is due; the second's, in the same frame, merges into it
+        let mut st = State { pending: Some((REACTION_DELAY, EVT_USER2, Some(0.0))), ..State::default() };
+        assert!(st.queue(100.0, EVT_USER2, Some(0.5)), "merged into the one due");
+        assert!(st.queued.is_empty(), "no copy queued");
+        assert_eq!(st.pending.map(|p| p.2), Some(Some(0.5)), "refreshed by the newer hit's way");
+        assert!(due_over(&st, ALERT, priority_of), "ALERT's take waits for it");
+        // a pending USER2 and a queued one (and a HEAVY that came during the reaction), ALERT's event queued
+        st.queued = vec![(100.0, EVT_USER2, None)];
+        assert!(st.queue(100.0, EVT_USER2, None), "a third merges as well");
+        assert_eq!(st.queued.len(), 1);
+        st.pending = None;
+        assert!(!st.queue(21.0, EVT_DAMAGE_HEAVY, None), "another id is queued");
+        assert!(due_over(&st, ALERT, priority_of), "the queued USER2 holds ALERT's take");
+        // the reaction done: the HEAVY goes, the USER2 is taken though ALERT holds the brain
+        assert_eq!(settle(&mut st.queued, ALERT, one_shot), vec![(21.0, EVT_DAMAGE_HEAVY)]);
+        assert_eq!(next_due(&mut st.queued, Some(ALERT)).map(|q| q.1), Some(EVT_USER2));
+        assert!(st.queued.is_empty() && !due_over(&st, ALERT, priority_of), "nothing over 26 left: ALERT is taken");
+        // an event under 26 without the one-shot decay waits through ALERT, and is taken after it
+        st.queued = vec![(20.0, kept, None)];
+        assert!(settle(&mut st.queued, ALERT, one_shot).is_empty());
+        assert!(next_due(&mut st.queued, Some(ALERT)).is_none(), "it waits under ALERT");
+        assert_eq!(next_due(&mut st.queued, None).map(|q| q.1), Some(kept), "ALERT over: taken");
+        // without ALERT the highest priority first, the later queued of two alike
+        st.queued = vec![(21.0, EVT_DAMAGE_HEAVY, Some(1.0)), (100.0, EVT_USER2, None), (21.0, kept, Some(2.0))];
+        assert_eq!(next_due(&mut st.queued, None).map(|q| q.1), Some(EVT_USER2));
+        assert_eq!(next_due(&mut st.queued, None).map(|q| q.2), Some(Some(2.0)));
+        assert_eq!(next_due(&mut st.queued, None).map(|q| q.2), Some(Some(1.0)));
+        assert!(next_due(&mut st.queued, None).is_none());
+    }
+}

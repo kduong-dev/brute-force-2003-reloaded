@@ -17,6 +17,12 @@ each EVT_ALARM_CLOSE_RANGE post of GOAL_ALERT and with Ugly 83302960's attack st
 of todo/132-mutants ("Against the footage"). The shot list's K1 and K2 (two idle terrorists 10 m apart,
 one shown Tex; a kill with a friend 10 m away) aren't filmed.
 
+* **GOAL_ALERT's calls** (#389, [alert.md](alert.md)) go through the same `post` and `deliver`: EVT_ALARM_LONG_RANGE at
+  40 m with the enemy as the contact at its start (`alarm::long`), EVT_ALARM_CLOSE_RANGE at 15 m every 3 s with the
+  entry's point (`call`), and EVT_ALARM_LONG_RANGE again at its alert point with **a bare position**
+  (`Subject::Position`, FUN_00023a80), which GOAL_INVESTIGATE has no point for and refuses ("the event carries no
+  point"). A brain in ALERT, or with EVT_FIRST_ENEMY_KNOWN queued, holds 26 (`outrank`): it hears no call. And the queue
+  takes no event while a dodge plays (the class 0x30, `restart::dodging`), as while a hit reaction plays.
 * **Who calls, and when.** A level character's brain, at **the start of an attack goal, first of
   all its acts**: GOAL_ATTACK (`goals::fight`'s approach start), ATTACK_VARY (the same, unless its start
   refuses at the home area's edge: FUN_00024080, before the post), ATTACK_GUARD and
@@ -180,8 +186,11 @@ modelled), FUN_000330b0's extra test on the turn's point (the demo turns toward 
 0, 0.2 under 0.7: not seen applied in 387's takes), a turn made standing (FUN_00033b00: an own point with at most
 one link, or two opposed), the turn's end by the steering's character push, ATTACK_SNIPE's call (no personality
 draws it), the goal that stays under a THROW or a dodge (class bit 0x20: nothing is erased under them, so an INVESTIGATE
-shot at while it runs would start again after EVT_SHOT_AT's dodge; the demo's INVESTIGATE runs on through a shot) and the
-world's message-queue delay for the spawn-events (one step here). GOAL_ALERT's posts are #389's: the friends
+shot at while it runs would start again after EVT_SHOT_AT's dodge; the demo's INVESTIGATE runs on through a shot), the
+world's message-queue delay for the spawn-events (one step here) and a scripted goal over a running INVESTIGATE
+(play_ai_triggers.rs): the demo ends it and empties its queue (`alarm::interrupted`), where the game's covering record
+leaves its record under it (FUN_00055c00 erases nothing under a scripted top) and starts it again at the pop (GOAL_ALERT
+keeps its event and starts again, #389). GOAL_ALERT's posts are #389's: the friends
 already take EVT_ALARM_LONG_RANGE (38) as they take 37, with the target as the contact
 (`BF_TEST_ALARM=..,long`). **Guesses:** a call that waits more than 0.5 s of its friend's own clock for the friend's
 step is dropped (`STALE`: the friend was held or floored; the game's brain takes the event at its next step and the

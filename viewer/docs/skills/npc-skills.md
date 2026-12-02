@@ -55,10 +55,11 @@ holds its dash request ([what the game does](#what-the-game-does)) and what its 
   FUN_0004d970(brain, dir, **4**, **clamp 1**, **place 1**)). With the clamp the move is the lower of the mode asked (4) and the pace record's level
   ([brain+0x1a8]+0), and the ramp FUN_00058670 (each AI frame, before the goal) steps the level a notch toward the mode asked each time its timer
   runs out: **1.0 s a notch for a brain that isn't a squad member in FOLLOW or WINGMAN and has brain+0x770 clear** (0x586be / 0x586d5: the step
-  0.17 s only for those: brain+0x770 is the alert state of FUN_00047730, set while an enemy of its contact map is within 15 m, [Not done](#not-done)). So a mutant
-  standing at level 1 with its timer long out and no such enemy goes to a walk in its first frame, a run a second later and the
+  0.17 s and the distances 2.7 / 4.0 m for the others: brain+0x770 is the alert state of FUN_00047730, set the step after an enemy contact is
+  identified, at once within 15 m and after its stealth's seconds of unbroken sight beyond: #434, [brain/alert.md](../brain/alert.md)). So a mutant
+  standing at level 1 with its timer long out and no enemy identified goes to a walk in its first frame, a run a second later and the
   dash a second after that, and the dash flag (FUN_00047a40: CT_DASH, 0x13, a toggle) is sent at level 4 only; the place argument lowers it again
-  within 6 m of the route's end (a run) and 3.2 m (a walk). **Nothing in the code skips the ramp for a mode 4.** What the footage shows of it (#431): take08's
+  within 6 m of the route's end (a run) and 3.2 m (a walk); with an enemy identified a notch every 0.17 s, a run within 4 m, a walk within 2.7. **Nothing in the code skips the ramp for a mode 4.** What the footage shows of it (#431): take08's
   second Molotov Mutant (8330a820 of todo/132-mutants/notes.md, `0a820` in the `a:83326580:80` column of take08's watch csv: the analyst's scan of every live
   enemy within 80 m of Tex, one cell per 0.25 s video row, each enemy as `<last five hex digits of its id> <type> <motion> <goal> hp d<distance to Tex> (x,z)`;
   a long ATTACK_MOLOTOV run) climbs WALK 1.1-1.5 s, RUN 0.8-1.25 s, DASH, then after a
@@ -279,15 +280,13 @@ among them (`0a820`, the notes' 8330a820), are read from its `a:83326580:80` col
   doesn't have: one more arm in the family's three dispatch points and its own page, not built. Its entry draws 117 and the demo's draw says "not run by the demo".
 * The Molotov Mutant's **shout** f937e583 between 5 and 20 m, the **throw before it** (EVT_TGT_IN_GROUP's THROW_GRENADE with the Molotov kit: #78, whose bottle the game's mutants carry five of in e23), the **loose bottle's second burst**
   (the grenade rules on its first contact, [the page](molotov-mutant.md)) and what **char+0xdc** is.
-* **Two fast starts: probably the alert state's 0.17 s notch, not verified** (#431): take09's mutant (a fresh start, 9.2 m from the nearest of the squad) is at DASH about 1.0 s after its goal's first row (rows 0.2 s apart) and the toggle comes 1.52-1.71 s after it, and take08's
-  first mutant (832902d0, INVESTIGATE then ATTACK_MOLOTOV, 15.2 m from Tex) goes from RUN to DASH in under 0.5 s, where the code's 1.0 s notch (FUN_00058670, [above](#what-the-game-does)) gives 2.0 s from a stand and a second from a run; take08's second mutant (29 m from Tex), take02's
-  (19-21 m) and take10's (29-30 m) runs show the 1.0 s exactly. **The likely cause is FUN_00047730**, which the AI update runs for every brain with EDI = brain+0x770 (0x1b0f9 `lea edi, [esi + 0x770]; call 0x47730`, and 0x1a2fd in the off-update; a search for `+ 0x770]` misses its writes, which go
-  through EDI, and this note's first version, saying only 0x2b7a6 and the snapshot restore wrote brain+0x770, missed them): its state 0 writes **1 when the brain's contact map (brain+0x358) holds a living enemy character (an entry of kind 1) with entry+0x80 bit 2**, which FUN_00054f90 sets within 15 m
-  (else a score test, not read), and its states 1 and 2 hold until the map is empty (3 is GOAL_HIDE's, 0x2b7a6). FUN_00058670 reads brain+0x770 != 0 as its fast settings, **0.17 s a notch**, distances 2.7 / 4.0. So an AI with an enemy within 15 m would climb a notch in 0.17 s and one farther off a notch a
-  second, which fits all five starts (take08's first mutant at 15.2 m from Tex, a squad member perhaps nearer). **Not verified**: no take read brain+0x770, and FUN_00054f90's second test and the timer at brain+0x784 aren't read. The demo has no such state (`routes::pace_ramp` takes the 0.17 s step for the
-  squad's FOLLOW / WINGMAN only), so **a run that starts within 15 m of an enemy is slower in the demo than in the game**, and the 10 m recipes' toggle time coming within 0.1 s of take09's ([Verified (#431)](#verified-431)) is a back-step and a slower walk cancelling out: a ticket of its own (the state in
-  `pace_ramp`, and its distances 2.7 / 4.0 m, which FUN_00058590 uses too). The other writers of the level and of the step override were searched and only lower or reset them (the feelers, the hard turn, the door step, the follow's states and the blocker lower the level; +0x24 is written 0.1 only by
-  ATTACK_FALLBACK, 0x31899, and -1.0 by FUN_00058530 and FUN_00058590).
+* **The two fast starts** (#431's, take09's and take08's first mutant) are the alert state's 0.17 s notch, **done in #434**
+  ([brain/alert.md](../brain/alert.md), "Verified"): the take09 recipe (9.2 m) now walks at once, runs 0.27 s and dashes 0.47 s after the goal, the toggle
+  at 1.07 s (with take09's 0.5 s back-step, which the recipe's mutant facing the player doesn't make: about 1.0 s and 1.57 s, take09's 1.0 s and 1.52-1.71 s);
+  take08's first mutant, identified at 12.7 m on its INVESTIGATE, goes from RUN to DASH 0.07 s after its ATTACK_MOLOTOV starts. A start beyond 15 m
+  keeps the 1.0 s notches until its clock identifies the target (a standing Tex 4.7 s): take08's second mutant (29 m) and take02's and take10's
+  first seconds are unchanged. The throw-then-run recipe above toggles 0.13 s sooner (3.27 s after the restart), the fast end distances keeping
+  its dash to 4 m once it is identified in its run.
 * **The demo's sense step posts EVT_TGT_IN_GROUP at the first sight**, the throw then starting before the attack goal: take02's and take10's group event came 0.8-1.0 s after ATTACK_MOLOTOV started (their throw goals at 1.78 and 1.79 s, the attack's first row at 0.80 and 1.0). The IN_GROUP timer (brain+0x168) is #386's
   (`play_throw.rs` `GROUP_EVERY`); what delays the game's first evaluation isn't read. `BF_TEST_AI_THROW` stages the footage's order.
 * **A mutant killed on its run in take11** is flung clear of the cloud and cartwheels; the demo's stumbles in the fireball and lies down (the tester's comparison; the cause isn't looked into: the death's shoves are the ragdoll's, `ragdoll::death_shoves`, and

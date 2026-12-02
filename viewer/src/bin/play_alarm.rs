@@ -24,8 +24,10 @@
 //!    PATH_TOWARD_HOME, a throw, the stuck handling's ATTACK_GUARD) posts again (`Goals::called`, play_goals.rs).
 //!    Its subject (FUN_00023b20's object slot) is **the entry's +0x48: the target's own world point**, written
 //!    when the entry is made, seen or not (FUN_00054810), and each time the target is seen (FUN_00054950 writes
-//!    char+0x24c there), not the target: `note` keeps it. GOAL_ALERT's EVT_ALARM_LONG_RANGE (38, 40 m, a
-//!    contact as its subject) is #389's and would use the same post.
+//!    char+0x24c there), not the target: `note` keeps it. GOAL_ALERT (#389, play_alert.rs) posts through the same
+//!    `post`: EVT_ALARM_LONG_RANGE (38, 40 m) at its start with the enemy as the contact (`long`), CLOSE_RANGE every
+//!    3 s with the entry's point (`call`), and LONG_RANGE again at its end with a bare position (`Subject::Position`),
+//!    which no listener can go to.
 //!  - **EVT_FRIEND_DEATH_NOISE (86) at 15 m** is posted by a character's brain when it dies and its killer is a
 //!    character (the handler's death case, 0x3e670: FUN_00012320(0x56) with the killer as the contact), from the
 //!    dead character's position (`died`, play.rs `take_hit`).
@@ -36,8 +38,9 @@
 //!    at 99), USER1 (69: HIDE 1 : HIDE_SLOPPY 1 : INVESTIGATE_GUARD 0 at 15.1, with the quick goal ADD OBJ TO
 //!    CONTACTS) and RETURN_HOME (31); the guards' h_0bb586cf line answers 37 and 38 at -1 (never: below
 //!    EVT_BASE's 1), 86 with INVESTIGATE_GUARD at 15 and spawns USER1 and RETURN_HOME. The front of the queue is
-//!    taken when nothing outranks it (`outrank`: the fight's 18, PATH_TOWARD_HOME's 20.19, the base goal's 1,
-//!    RETURN_HOME's 1.5, which the caller tells); **a call with the decay 86.86 that isn't the front when the AI
+//!    taken when nothing outranks it (`outrank`: GOAL_ALERT's 26, the fight's 18, PATH_TOWARD_HOME's 20.19, the base
+//!    goal's 1, RETURN_HOME's 1.5, which the caller tells) nor holds the goal machine (a hit reaction, a dodge: the class
+//!    0x30); **a call with the decay 86.86 that isn't the front when the AI
 //!    step ends is removed** (FUN_0001b4b0's second pass), so a brain in a fight, or on its way home, never
 //!    hears one, and USER1 of `default` is lost to USER9 above it. A draw whose goals all refuse drops the event.
 //!  - **A goal that is outranked is erased, it doesn't wait** (`erase`): once an event's goal has started, FUN_0003b580
@@ -84,7 +87,7 @@
 
 use bf_viewer::bf::character::Game;
 use bf_viewer::bf::nav::{self, Dest, Graph};
-use bf_viewer::bf::personality::{EventEntry, QG_ADD_CONTACT};
+use bf_viewer::bf::personality::{EventEntry, QG_ADD_CONTACT, QG_CAUTIOUS};
 
 use super::goals::{self, Move};
 use super::*;
@@ -126,7 +129,7 @@ pub const DEATH_RADIUS: f32 = 15.0;
 /// A personality entry's decay of exactly this (h_f167afaa 86.86, between 0x3a53a0 and 0x3a53a4) is no decay:
 /// FUN_0001b4b0's second pass removes such an event from the queue when it isn't the front at the end of the AI
 /// step.
-const ONE_SHOT: f32 = 86.86;
+pub const ONE_SHOT: f32 = 86.86;
 /// How long a delivered call may wait for its friend's step (s of the friend's own clock, stamped when it came) before
 /// the demo drops it. The game's queue takes the event at the brain's next step, and a one-shot it didn't take there
 /// is removed by that step's end (FUN_0001b4b0); a character held by a script or floored by a hit reaction takes no
@@ -175,6 +178,9 @@ pub enum Subject {
     Point(u32),
     /// the contact slot: a character
     Contact(Who),
+    /// the position slot alone (FUN_00023a80: kind 1, no contact, no object): GOAL_ALERT's state-2 post (#389), which
+    /// no listener can go to (FUN_000329f0 finds no point for it: GOAL_INVESTIGATE refuses)
+    Position(Vec3),
     /// neither slot was filled
     None,
 }
@@ -326,11 +332,12 @@ fn event_name(event: i64) -> String {
     }
 }
 
-/// The priority of the highest event the rest of the brain holds queued, for `run`'s `outrank`: PATH_TOWARD_HOME's
+/// The priority of the highest event the rest of the brain holds queued, for `run`'s `outrank`: EVT_FIRST_ENEMY_KNOWN's
+/// while GOAL_ALERT runs or waits to be taken (`alert`: h_e399930f's 26, #389, play_alert.rs `holds`), PATH_TOWARD_HOME's
 /// EVT_PAST_HOME_AREA (84, 20.19), the fight's EVT_ENEMY_SEEN (4, 18: "constantly updated to be pri 18 if sight is
 /// kept"), a walk home's EVT_RETURN_HOME (31, 1.5), else EVT_BASE's (3, 1.0): the `default` entries.
-pub fn outrank(past_home: bool, fighting: bool, go_home: bool) -> f32 {
-    if past_home {
+pub fn outrank(alert: Option<f32>, past_home: bool, fighting: bool, go_home: bool) -> f32 {
+    let rest = if past_home {
         20.19
     } else if fighting {
         18.0
@@ -338,7 +345,8 @@ pub fn outrank(past_home: bool, fighting: bool, go_home: bool) -> f32 {
         1.5
     } else {
         1.0
-    }
+    };
+    alert.map_or(rest, |a| a.max(rest))
 }
 
 /// What a subject is, for the log.
@@ -347,6 +355,7 @@ fn subject_name(g: Option<&Graph>, s: Subject) -> String {
         (Subject::Point(p), Some(g)) => format!("the point {}", label(g, p)),
         (Subject::Point(p), None) => format!("a world point (node {p})"),
         (Subject::Contact(w), _) => format!("{w:?}"),
+        (Subject::Position(p), _) => format!("a bare position ({:.1}, {:.1})", p.x, p.z),
         (Subject::None, _) => "nothing".into(),
     }
 }
@@ -443,6 +452,13 @@ pub fn call(m: &mut Player, target: Who, why: &'static str, label: &str) {
     post(m, EVT_ALARM_CLOSE_RANGE, CLOSE_RADIUS, subject, why, label);
 }
 
+/// EVT_ALARM_LONG_RANGE at 40 m (LONG_RADIUS) about `subject` (GOAL_ALERT's two posts, #389, play_alert.rs: its start's
+/// with the enemy as the contact, FUN_00012320 at 0x2bea6; its state 2's with a bare position, FUN_00023a80 at 0x2c2f2).
+/// `why` names the post for the log, `label` the brain.
+pub fn long(m: &mut Player, subject: Subject, why: &'static str, label: &str) {
+    post(m, EVT_ALARM_LONG_RANGE, LONG_RADIUS, subject, why, label);
+}
+
 /// A character's death (play.rs `take_hit`): EVT_FRIEND_DEATH_NOISE at 15 m with its killer as the contact, when a
 /// character killed it and it has a brain (0x3e64b-0x3e6ac: the killer must be an object with a sensor of type
 /// 3, a character).
@@ -526,14 +542,16 @@ pub fn run(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: 
         arrive(&mut m.goals.alarm, game, personality, c, outrank, g.as_deref(), label, now);
     }
     m.goals.alarm.queue.sort_by(|a, b| b.priority.total_cmp(&a.priority));
-    let reacting = enemies::reacting(m);
+    // (the goal machine takes no event over a goal of the class 0x30: a hit reaction, or EVT_SHOT_AT's dodge, `restart::dodging`;
+    // the queue loop at 0x3b3bc-0x3b3e1)
+    let reacting = enemies::reacting(m) || restart::dodging(m);
     // the running goal an event outranks is erased, with no resume (FUN_0003b580 -> FUN_00055c00): the goal that took
     // over, the fight's attack goal or PATH_TOWARD_HOME, is the caller's
     if m.goals.alarm.goal.as_ref().is_some_and(|goal| outrank >= goal.priority) {
         if let Some(g) = g.as_deref_mut() {
             routes::stop(m, g);
         }
-        erase(m, &format!("something outranks it ({outrank}: the fight's 18, PATH_TOWARD_HOME's 20.19)"), label);
+        erase(m, &format!("something outranks it ({outrank}: the fight's 18, PATH_TOWARD_HOME's 20.19, GOAL_ALERT's 26)"), label);
     }
     // the goal machine's take: the front of the queue when nothing outranks it, its own event excepted
     let front = m.goals.alarm.queue.first().copied().filter(|q| q.priority > outrank);
@@ -655,6 +673,10 @@ fn take(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: u32
     let Some(entry) = game.personality_entry(personality, ev.event) else { return };
     let (now, log) = (m.sim_time, log_on());
     let pop = |m: &mut Player| m.goals.alarm.queue.retain(|q| q.event != ev.event || q.subject != ev.subject);
+    // (QG_RESET_CAUTIOUS_IDLE_TIMER: the 4 s of the perception's 0.25 more, #389; `default`'s USER1 carries it)
+    if entry.has_quick(QG_CAUTIOUS) {
+        m.sensor.cautious_start();
+    }
     if entry.has_quick(QG_ADD_CONTACT) {
         if let Subject::Contact(w) = ev.subject {
             out.learned.push(w);
@@ -746,7 +768,8 @@ fn subject_point(subject: Subject, everyone: &[follow::Lead]) -> Option<u32> {
     match subject {
         Subject::Point(p) => Some(p),
         Subject::Contact(w) => everyone.iter().find(|l| l.who == w).and_then(|l| l.point),
-        Subject::None => None,
+        // (a position event's record has no point and no contact: the getter answers 0, #389)
+        Subject::Position(_) | Subject::None => None,
     }
 }
 
@@ -776,7 +799,8 @@ fn start(m: &mut Player, g: Option<&mut Graph>, leash: &goals::Leash, id: i64, s
 }
 
 /// INVESTIGATE_CLOSE's start (0x32aa0): a route from the character's place to the point (FUN_000416a0), started
-/// (FUN_00025730); none refuses the goal. (It also sets brain+0x1d8 to 1.1, whose reader wasn't found.)
+/// (FUN_00025730); none refuses the goal. (It also sets brain+0x1d8 to 1.1, 0x32b35, its end 1.0 again, 0x32b7c: the
+/// sight factor FUN_000481c0 reads, 1.15 for every candidate while it runs; not modelled, #389's review.)
 fn close_start(m: &mut Player, g: &mut Graph, point: u32) -> Result<(), String> {
     routes::plan(m, g, Dest::Point(point), "GOAL_INVESTIGATE_CLOSE").map_err(|e| format!("no route to {} ({e:?})", label(g, point)))
 }
@@ -897,7 +921,9 @@ fn update(m: &mut Player, g: &mut Graph, goal: &mut Goal, everyone: &[follow::Le
 }
 
 /// A scripted goal (play_ai_triggers.rs) takes the brain over: the goal and its queue go (the goal table's end,
-/// the stack popped to its bottom).
+/// the stack popped to its bottom). Not done: a covering record isn't a pop, and FUN_00055c00 erases nothing under a
+/// scripted top, so in the game INVESTIGATE's record stays under it and the goal machine starts it again at the pop;
+/// the demo drops it here, where GOAL_ALERT keeps its event to start again (`alert::interrupted`, #389's review).
 pub fn interrupted(m: &mut Player, label: &str) {
     if let Some(goal) = m.goals.alarm.goal.take() {
         if log_on() {
@@ -1056,6 +1082,24 @@ mod tests {
         assert!(decay(&mut q, 18.0).is_empty(), "no decay: it stays");
         assert_eq!(q.len(), 1);
         assert!(!q[0].own, "and is no goal's, so the draw takes it again once nothing outranks it");
+    }
+
+    /// `outrank` (#389): GOAL_ALERT's 26 over the fight's 18 and the walk home's 20.19 while it runs or waits; without
+    /// it the rest as before.
+    #[test]
+    fn alert_outranks_the_fight_and_the_walk_home() {
+        assert_eq!(outrank(None, true, true, true), 20.19);
+        assert_eq!(outrank(None, false, true, false), 18.0);
+        assert_eq!(outrank(Some(26.0), true, true, false), 26.0);
+        assert_eq!(outrank(Some(26.0), false, false, false), 26.0);
+    }
+
+    /// GOAL_ALERT's state-2 post carries a bare position (FUN_00023a80): no point for GOAL_INVESTIGATE (FUN_000329f0
+    /// answers 0), which refuses it.
+    #[test]
+    fn a_bare_position_gives_no_point() {
+        assert_eq!(subject_point(Subject::Position(Vec3::new(1.0, 2.0, 3.0)), &[]), None);
+        assert_eq!(subject_point(Subject::Point(7), &[]), Some(7));
     }
 
     /// A graph of points of the kinds given, one each, at x = 0, 1, 2...

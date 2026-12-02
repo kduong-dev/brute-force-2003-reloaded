@@ -86,6 +86,10 @@ pub mod kind {
     /// `<door-point>` (h_1ff1d816, FUN_000eb730): the walk hands it to FUN_00026820; no corner
     /// rule and no first-entry drop at one.
     pub const DOOR: u8 = 6;
+    /// `<alert-point>` (h_0282a91f): where GOAL_ALERT runs to (its start's flood, the kind filter
+    /// 0x3a400c with kind 9 at 0x2bdcc; play_alert.rs, #389). e23 has 9, e16 8, e01 and m09_b one each,
+    /// the tutorial and e34 none.
+    pub const ALERT: u8 = 9;
     /// `<cover-point>` (h_126f47a3, FUN_000ec070): set-valid writes its +0x64 bit 5, not +0x28.
     pub const COVER: u8 = 10;
     /// `<patrol-point>` (h_efd397a1, FUN_000ec180) and `<patrol-first-point>` (h_0eef0757,
@@ -120,7 +124,7 @@ pub fn kind_of(ty: u32) -> Option<u8> {
         0x1FF1_D816 => kind::DOOR,
         0x1EE1_B020 => 7,
         0x0F79_22F8 => 8,
-        0x0282_A91F => 9,
+        0x0282_A91F => kind::ALERT,
         0x126F_47A3 => kind::COVER,
         0xEFD3_97A1 => kind::PATROL,
         0x0EEF_0757 => kind::PATROL_HEAD,

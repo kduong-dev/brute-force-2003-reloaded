@@ -60,9 +60,11 @@ In the code's order; the first that fails refuses the line, and nothing is remem
      kill line (counted whatever the distance: the entry's bit 2 isn't modelled);
    * char+0x5a8 (h_e7fad8d2): always 0 in the game;
    * health % (h_e63846de);
-   * the alert value (h_e8f64b20): 10 for everyone (a brain's +0x770 is 0 until GOAL_PATROL's
-     spotting, which the demo's brains don't run, and every character has a brain: char+0x830
-     is set only by the brain's constructor and cleared only by the character's destructors);
+   * the alert value (h_e8f64b20): a brain's +0x770 (the alert state, #389 / #434:
+     [brain/alert.md](brain/alert.md)) 0 gives 10, 3 (GOAL_HIDE's) 20, 1 and 2 give 0; every character
+     has a brain (char+0x830 is set only by the brain's constructor and cleared only by the
+     character's destructors), and the demo keeps the state for the level's brains and the test
+     map's NPCs set to fight, so 10 for the squad and the controlled character;
    * the ammo ratio (h_19690a85, FUN_001265c0): the gun in hand's reserve over its clip size
      (a recharging gun: its clip x 5 over its size), x 0.2, held to 0..1, x 100;
    * the brain's mode (h_e3bdaee0): a squad member's by its command mode (squad.md, "Squad

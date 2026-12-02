@@ -5,8 +5,8 @@
 The brain's sensor (FUN_0004d140 with the fov test 0x3d300; the scan FUN_00044140; the contact
 clock FUN_00054950; the target pick FUN_0004a780), each frame:
 
-* **Seen**: a living hostile within its sight distance x 1.15 once it's a contact
-  (FUN_000481c0) x the hostile's visibility (a stealthed Hawk's near 0); within the placement's
+* **Seen**: a living hostile within its sight distance x 1.15 once it's a contact, or once the brain's
+  alert state is set (FUN_000481c0) x the hostile's visibility (a stealthed Hawk's near 0); within the placement's
   `field-of-view` (h_1b2327a0) either way of the way it looks (its aim while it fires, else its
   facing); with the world's sight ray between the two characters clear ("The sight ray" below,
   #244). The sight distance is the
@@ -36,6 +36,14 @@ clock FUN_00054950; the target pick FUN_0004a780), each frame:
   (EVT_TGT_LOST_SIGHT, FUN_0002e330; 10 s, FUN_0004a780) and its muzzle line hasn't been blocked
   that long (EVT_SHOT_BLOCKAGE, "The muzzle corridor" below), then the nearest seen, one whose
   line isn't blocked first.
+
+**Identified, and the alert state** (#389, #434; [alert.md](alert.md)): a contact is **identified** (its entry's +0x80
+bit 2, FUN_00054f90) at once within 15 m, and beyond it once its stealth less half the seconds it has been seen without a
+break comes down to the brain's perception (a standing Tex 4.7 s for an enemy). The brain's **alert state** (brain+0x770,
+FUN_00047730) is 0 until a contact is identified, then 1 (2 while its attack check passed within 5 s), back to 0 when it
+knows no contact. Once it is set the sight reach is x1.15 for every candidate, not only a known contact (FUN_000481c0,
+`Sensor::engaged`), and the pace ramp takes its fast settings (#434). The first contact identified and seen posts
+EVT_FIRST_ENEMY_KNOWN, once a life: the alert personality's GOAL_ALERT.
 
 **The sight ray** (#244, #340; the world's pair table, FUN_00057a30 -> FUN_00057730 ->
 FUN_0004cfd0; `play_brain.rs` `ray_point` and `line_of_sight`). The world casts it once for a pair
