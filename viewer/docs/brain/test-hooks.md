@@ -229,4 +229,8 @@ BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="24,m
 # a grenade's gunfire: BF_TEST_EXPLOSION drops Tex's grenades 6 m ahead of him every 1.5 s; the brains within 50 m of each blast re-post it
 # as his gunfire at 80 m
 BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_PUT="24,h_eef1a370,-64.12,46.83,-95" BF_TEST_WARP="24.5,me,-71.79,43.62,33" OTHERS BF_TEST_EXPLOSION=1 BF_TEST_HEALTH=5000 BF_ALARM_LOG=1 BF_HEARING_LOG=1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# take20: Tex throws an Energy grenade west-south-west at 26 s (a tap), the blind Ugly 2.4 m from him as at the take's blast, three blind
+# mutants put at the take's far listeners' places (they walk home meanwhile: the take froze them), the rest deaf and blind; the Ugly's own
+# re-post is queued before its 9 and asks e36f9a08 once, then GOAL_ALERT (the take's PURSUE is struck out)
+BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GRENADE_TYPE=Energy BF_TEST_GOTO=-56.5,101.8,-166.8,12.2 BF_TEST_GO_AT=999 BF_TEST_PUT="24,h_eef1a370,-74.20,43.52,90;24,h_e8008de4,-63.69,-12.73,0;24,h_f5f8f2ca,-28.46,14.81,0;24,h_e2d31cac,-45.21,-14.68,0" BF_TEST_WARP="24.5,me,-71.79,43.62,72" BF_TEST_VISION="h_eef1a370,1;h_e8008de4,0.01;h_f5f8f2ca,0.01;h_e2d31cac,0.01;h_e187e355,0.01;h_14b9e823,0.01;h_e880d3c3,0.01" BF_TEST_HEARING="h_e187e355,1000000;h_14b9e823,1000000;h_e880d3c3,1000000" BF_TEST_THROW=26.0,0.2 BF_TEST_HEALTH=5000 BF_ALARM_LOG=1 BF_BRAIN_LOG=1 BF_HEARING_LOG=1 BF_GRENADE_LOG=1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 ```

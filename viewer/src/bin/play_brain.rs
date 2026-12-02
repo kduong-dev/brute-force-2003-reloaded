@@ -1499,6 +1499,20 @@ pub fn broadcast(player: &mut Player, squad: &mut [Player], held: &[(usize, Opti
     }
 }
 
+#[cfg(test)]
+impl Brain {
+    /// A level character's brain with nothing set (no home, the constructor's leash, no target, no
+    /// personality), following or not: for the tests of the modules that hand brains their events
+    /// (play_hearing.rs).
+    pub fn bare(follows: bool) -> Box<Brain> {
+        Box::new(Brain {
+            label: "test".into(), personality: 0, home: None, go_home: false, home_mode: 0, home_name: 0, home_node: None, home_refused: false,
+            leash: goals::Leash::default(), base: None, refused: vec![], follows, accuracy: 0.0, gun_bonus: 0.0, target: None, attacked: None,
+            learned: vec![], cover: cover::Cover::default(), first_known: false,
+        })
+    }
+}
+
 impl Brain {
     /// Whether it follows the leader (a squad-type character on the player's side): the squad's
     /// follow (play.rs `update_player`, `squad_ai`; play_follow.rs).
@@ -1720,16 +1734,17 @@ pub fn sense(m: &mut Player, me: usize, sight: &[Seen], game: &Game, dt: f32) ->
             }
         }
     }
-    // the characters a friend's call named (its entry's quick goal ADD OBJ TO CONTACTS, FUN_0003a4a0 at 0x3a7a8:
-    // FUN_00039880 makes the front event's contact one of its contacts, the demo's own team test kept: a hostile
-    // one that is alive; a new one posts EVT_FIRST_ENEMY_KNOWN, 0x3a7e9)
+    // the characters a friend's call or a grenade's blast named (its entry's quick goal ADD OBJ TO CONTACTS, FUN_0003a4a0
+    // at 0x3a7a8: FUN_00039880 makes the front event's contact one of its contacts, the demo's own team test kept: a
+    // hostile one that is alive; a new one posts EVT_FIRST_ENEMY_KNOWN, 0x3a7e9; the blast's EVT_GRENADE_EXPLODED names
+    // its thrower, #387)
     for who in std::mem::take(&mut b.learned) {
         if let Some(s) = sight.iter().find(|s| s.who == who && s.target && damage::hostile(s.team, team)) {
             if m.sensor.remember(who, s.hips) {
                 if log {
-                    println!("t={:.2} brain {}: told of {who:?} {:.1} m off by a friend's call (ADD OBJ TO CONTACTS): a contact", m.sim_time, b.label, eye.distance(s.hips));
+                    println!("t={:.2} brain {}: told of {who:?} {:.1} m off by an event's entry (ADD OBJ TO CONTACTS): a contact", m.sim_time, b.label, eye.distance(s.hips));
                 }
-                first_known(m, &mut b, game, who, "the quick goal ADD OBJ TO CONTACTS (a friend's call)");
+                first_known(m, &mut b, game, who, "the quick goal ADD OBJ TO CONTACTS (an event's entry: a friend's call, a grenade's blast)");
             }
         }
     }

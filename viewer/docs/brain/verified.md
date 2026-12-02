@@ -19,16 +19,24 @@ Ugly 25 degrees off as the take's, show the same turn, run and stand beside Tex;
 INVESTIGATE again (the memory's 1 s window; the turn not needed there, the demo's IDLE_VARY having stood where CLOSE ended); the line
 e36f9a08 asked at each heard shot that is the queue's front; **take17 / 18**'s radii from the squad on e23 (Tex run 12, Brutus dash 15,
 Flint dash 12 and run 9.6, Hawk walk 1.8, run 4.8, dash 6); a grenade (BF_TEST_EXPLOSION): EVT_GRENADE_EXPLODED within 50 m, the
-re-posts at 80 m, the 9's entry (NOOP, ADD OBJ TO CONTACTS, USER0, RETURN_HOME) and its contact learned. **Against main** (40 pictures
+re-posts at 80 m, the 9's entry (NOOP, ADD OBJ TO CONTACTS, USER0, RETURN_HOME) and its contact learned; **take20**'s staging (Tex's
+Energy grenade thrown WSW, the blind Ugly 2.4 m from him as at the take's blast, three blind mutants put at the take's far listeners'
+places): the grenade rolls down the slope and goes off 37 m out (the take's came down 14 m out: the grenade's roll, not this ticket's),
+47.2 m from the Ugly, the only brain hostile to Tex within 50 m; its re-post from Tex at 80 m is heard 2.4-64 m off; the Ugly's own 48
+is queued before its 9 and asks e36f9a08 once, as the front; the 9's NOOP makes Tex its contact, identified at 2.4 m, and GOAL_ALERT
+(26) follows where the take's ran PURSUE ([hearing.md](hearing.md)'s differences). **Against main** (40 pictures
 a run, one a second): e23's #385 ATTACK_VARY staging **0 differ**; the others differ from the first INVESTIGATE or GUARD turn, as the
 turn is now the aim frame's: the tutorial's first patrol (terrorist_18's call: the same 0.4 s, a path 0.1 m off, 19 of 40 pictures from
 20 s, max mean 2.9, the fight going as main's), its bases (terrorist_29's death-noise GUARD 1.2 s where main's took 1.9: 9 of 20),
 #388's first pair (the Molotov Mutant's turn 1.2 s, was 1.9: it sees Tex at 27.33 s where main's did at 27.60; 9 of 35), #389's take01
 (its turn 0.9 s, was 1.3: 13 of 40) and #386's throw staging (the Molotov's turn; then the squad's and the Uglys' shots are heard, and an
 idle Ugly 13 m off investigates a fight's gunfire: 14 of 40). The heard shots the fighting brains get are dropped (18 over 13); the idle
-Uglys with 7-9 m areas refuse theirs, taking the 4 s perception bonus first. `cargo build --bins` clean; `cargo test --bins` 536 passed
-(the hearing rule's take brackets, the gaits' radii, the memory's second, the line's front test, the turn's time at the view's rate),
-`cargo test --lib` 120.
+Uglys with 7-9 m areas refuse theirs, taking the 4 s perception bonus first. `cargo build --bins` clean; `cargo test --bins` 538 passed
+(the hearing rule's take brackets, the gaits' radii, the memory's second, the line's front test, the turn's time at the view's rate,
+a blast queued by its hostile brains after their own re-post, a script-held brain handed nothing), `cargo test --lib` 120. The review's
+round (the 9 for hostile listeners only, the re-post delivered at once, held brains skipped, one bark a step, the body left to a hit
+reaction): the take08 staging and the tutorial's, its bases' and #388's first pair's recipes give pictures identical to the round
+before's (0 differ in each).
 
 Muted runs in the background window (`BF_MUTE=1 BF_BACKGROUND=1`), captured at 15 fps, against
 todo/28-tutorial's takes:

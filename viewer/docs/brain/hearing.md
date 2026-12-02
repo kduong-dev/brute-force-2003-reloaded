@@ -38,18 +38,25 @@ edge, 16 a held trigger, 17-18 the gaits, 19-20 a grenade, 21 a Bower 20.
   character within the explosion's own `noise-factor` (50 on every grenade explosion of the data: the loader copies the
   parse record's +0x290 to the type's +0x2c0, 0x22b19d) of the blast, 3D and inclusive (the filter's test 0x5df70), the
   thrower left out (take19 / 20's Energy grenade: delivered at 50.2 m, not at 56.2). The brain handler's case 9 (0x3eaea)
-  of each one whose sensor calls the thrower's side hostile makes the thrower the event's contact (FUN_00012250 at
-  0x3eb5e) and **re-posts EVT_SOUND_WEAPON_FIRE at 80 m with the thrower as its source**, through the hearing rule:
-  measured from the thrower, once for each such brain (take20: listeners 56-67 m off that the blast didn't reach heard
-  it; a frozen listener re-posts nothing, take19); then the 9 joins its queue (`hearing::blast`). `default`'s entry for it
-  (16.5, over the re-post's 13): NOOP with ADD OBJ TO CONTACTS (the thrower: a contact, and its first EVT_FIRST_ENEMY_KNOWN)
-  and QG_RESET_CAUTIOUS_IDLE_TIMER, spawning EVT_USER0 ("pursue contact": GOAL_PURSUE at 17) and RETURN_HOME. take20's
-  blind Ugly 8.5 m off drew **PURSUE**, not INVESTIGATE, walked 1.7 m toward Tex for 0.94 s, then IDLE_VARY and a short
-  RETURN_HOME. The demo strikes PURSUE out (the goal machine runs no pursuit of its own; the contact learned makes the
-  brain fight, whose pursuit is play_goals.rs's), and a brain that hasn't posted its EVT_FIRST_ENEMY_KNOWN yet runs
-  GOAL_ALERT first when its personality has one (h_e399930f's, as e23's Ugly; take20's had already spent its once-a-life
-  post, inferred: it wasn't logged). The demo does it for the controlled character's grenades (its grenade doesn't know
-  an AI thrower, only its side: the brains that would answer an AI's are the squad's, which have none here).
+  goes on only when the event's projectile gives a thrower (FUN_00043190: its +0x1e4; it refuses a projectile whose type's
+  +0x164 is 8, a grenade kind not identified and not modelled) **whom the listener's sensor calls hostile**; any other
+  listener's case leaves at once and **queues nothing** (0x3eaf5, 0x3eb21, 0x3eb2d and 0x3eb54 all jump to 0x3e2ad, past
+  the queue's call at 0x3e2a7). For a hostile thrower it makes him the event's contact (FUN_00012250 at 0x3eb5e) and
+  **re-posts EVT_SOUND_WEAPON_FIRE at 80 m with the thrower as its source**, through the hearing rule: measured from the
+  thrower, once for each such brain (take20: listeners 56-67 m off that the blast didn't reach heard it; a frozen listener
+  re-posts nothing, take19); then the 9 joins its queue (`hearing::blast`). The re-post's FUN_0004d230 calls each listener's
+  handler at once (FUN_0004b8f0), the poster's own included, so **its 48 is queued before its 9**: the front then, it asks
+  the line e36f9a08 (take20: one bark at the delivery). The demo delivers the re-post at once too, before the 9. When several
+  hostile brains near the blast re-post, a brain gets the 48 once for each, in the same frame; the game's handler runs the
+  48 case for each delivery, and whether it asks the line again then (the gate would likely refuse a repeat at once) isn't
+  settled: the demo asks it once a step. `default`'s entry for the 9 (16.5, over the re-post's 13): NOOP with ADD OBJ TO
+  CONTACTS (the thrower: a contact, and its first EVT_FIRST_ENEMY_KNOWN) and QG_RESET_CAUTIOUS_IDLE_TIMER, spawning EVT_USER0
+  ("pursue contact": GOAL_PURSUE at 17) and RETURN_HOME. take20's blind Ugly 8.5 m off drew **PURSUE**, not INVESTIGATE,
+  walked 1.7 m toward Tex for 0.94 s, then IDLE_VARY and a short RETURN_HOME. The demo strikes PURSUE out (the goal machine
+  runs no pursuit of its own; the contact learned makes the brain fight, whose pursuit is play_goals.rs's), and a brain that
+  hasn't posted its EVT_FIRST_ENEMY_KNOWN yet runs GOAL_ALERT first when its personality has one (below, "Differences").
+  The demo does it for the controlled character's grenades (its grenade doesn't know an AI thrower, only its side: the
+  brains that would answer an AI's are the squad's, which have none here).
 * **Who hears it** (FUN_0004d230, `hearing::deliver`, at the end of `update_player` after the calls'): every other
   character alive and in the world, in the character list's order (the game walks its two world lists, +0x68 then +0x74;
   who is in which isn't traced). First the team test, the source's side against the listener's (the source's sensor
@@ -63,17 +70,19 @@ edge, 16 a held trigger, 17-18 the gaits, 19-20 a grenade, 21 a Bower 20.
   getter 0x10fbc0, `Sensor::hearing`). So **d < R x 50 / h: a larger value hears less far**, and 0 hears everything. 50 on
   every e23 mutant and the Red Hand (a 60 m shot is heard 60 m off), 25 on the squad's types, 60 Brutus, 100 / 150 some
   hounds; 73 placements in 20 levels set their own (none in e23: its Uglys' 37.5 and 25 go unused). Delivery is at once and
-  whatever the listener's brain mode: the listener's brain decides (one held by a script, as a frozen one, takes nothing:
-  `alarm::run`'s STALE drops the call; take06's frozen Ugly got the shot and did nothing). One with no brain that takes
-  events (the controlled character, the squad's AI, a follower, the test map's NPCs) hears it and nothing comes of it.
+  whatever the listener's brain mode: the listener's brain decides. One held by a script (as a frozen one: its brain is
+  off and its handler drops the event) takes nothing, so `deliver` doesn't hand it the event (take06's frozen Ugly got the
+  shot and did nothing; the grenade's case 9 the same, take19). One with no brain that takes events (the controlled
+  character, the squad's AI, a follower, the test map's NPCs) hears it and nothing comes of it.
 * **What it does** (play_alarm.rs, as for a call). The event joins the brain's queue with its personality entry's
   priority: `default` (through h_ff1e6600) **48 at 13 -> GOAL_INVESTIGATE**, with the quick goal
   QG_RESET_CAUTIOUS_IDLE_TIMER (the 4 s of perception +0.25, run before the start whatever it answers), and **52 at 9 ->
   INVESTIGATE_GUARD**, both one-shots; the guards' h_e1cd5297 both with INVESTIGATE_GUARD (13). The fight's 18,
   PATH_TOWARD_HOME's 20.19, GOAL_ALERT's 26 and a running call's goal (14.1-14.3) outrank both: **a brain fighting,
   walking back or already investigating a call drops a heard shot**. A shot it has an entry for and holds as its queue's
-  front makes it say **e36f9a08** ("I hear gunfire", the handler's 48 case at 0x3df26, at the delivery; the speaker's
-  chatter set decides: take07-09's Ugly said it at the first shot, the gate refused take07's and take09's later ones). GOAL_INVESTIGATE's start
+  front makes it say **e36f9a08** ("I hear gunfire", the handler's 48 case at 0x3df26, at the delivery, once a step in the
+  demo: a grenade's re-posts, above; the speaker's chatter set decides: take07-09's Ugly said it at the first shot, the gate
+  refused take07's and take09's later ones). GOAL_INVESTIGATE's start
   **refuses a point outside the home area** (take01: a shot 19.8 m off, Tex's point 21.5 m from the leash centre: heard, no
   goal, nothing moves for 26 s; take14: refused for Tex's own world point 9.9 and 10.0 m from the centre, taken at 7.8: the
   test reads the shooter's own point, not where he stands); INVESTIGATE_GUARD's has no such test (take15: a dash from the
@@ -114,18 +123,35 @@ mutants made deaf and blind with the hooks below: the takes froze them; the reci
 | a dash 10 m behind (take05, take10) | heard at 10.4 m, GUARD (13, not 11), 1.2-1.3 s, 1.5-1.8 m, then IDLE_VARY where it stands; later posts at 15.2 m and farther not heard | heard at 12.9 m (Tex already dashing at the staging's warp), GUARD 1.2 s, 1.5 m, then standing; 18-27 m not heard |
 | a shot outside the leash (take01) | heard at 19.8 m, nothing for 26 s | heard at 19.8 m, "refused, the point h_e4dbbaae is outside its home area", nothing for 27 s |
 | the whole CLOSE (take08) | above | above |
+| a grenade (take20) | the 9 to the Ugly alone (the blast's 50 m), its re-post from Tex at 80 m to listeners 56-67 m off, one bark at the delivery, then PURSUE 0.94 s, 1.7 m toward Tex | the 9 to the Ugly alone, 47.2 m off (the grenade rolled down the slope, 37 m out), its re-post from Tex at 80 m heard 2.4-64 m off, its 48 queued before its 9 and one bark, then GOAL_ALERT (Tex identified 2.4 m off) |
 
 **Not done, or a guess:** the look left and right (GUARD's states 0 and 1, never reached: take07-09's state byte reads only 0
 and 2), the cautious idle QG_RESET_CAUTIOUS_IDLE_TIMER starts (char+0x578 = 20 s of the motion set's `cautious-idle`, the idle
 pick 0x116ea0: the demo's enemies stand in their default motion, and the idle pick is the idle variations' work), a missile's
-blast (FUN_0004d490 at 75 m), an AI thrower's grenade, the GOAL_PURSUE EVT_USER0 draws (struck out: the fight's pursuit stands
-in), the turn made standing (FUN_00033b00) and its end by the character push, 47, 49, 50 and 51 (nothing in the game posts
-them, answers §8). **Timing:** the game takes a footstep in the frame it is delivered and a shot 100 ms later (take07-12; why
+blast (FUN_0004d490 at 75 m), an AI thrower's grenade, the goals a heard event draws that the demo doesn't run, struck out as
+the draw goes on (GOAL_TURN, 112: h_fee60d0c's answer to 48 and 52, m14's placements; GOAL_FOLLOW_HOLD_BACK, 132: h_e9b4c523's,
+the squad's follow personality's parent; GOAL_PURSUE, 10: the grenade's EVT_USER0, where the fight's pursuit stands in), the
+turn made standing (FUN_00033b00) and its end by the character push, 47, 49, 50 and 51 (nothing in the game posts them, answers
+§8). **Timing:** the game takes a footstep in the frame it is delivered and a shot 100 ms later (take07-12; why
 isn't traced: a shot is posted from the weapon's update, a footstep from the AI update, which may come before the listener's);
-the demo takes both at the listener's next step (one frame, 0.067 s at the capture's 15 fps). **Differences left:** the route's first point is the demo's
-plan (take05 / 10's Ugly turned south toward a point the game's route code picked, the demo's turns north toward (-67.9, 46.6),
-the first point of its own route), the brain's walk has no backing motions after a turn (take04's Ugly backstepped east after
-its turn, the demo's walks round in a loop of about 2 m: FUN_001195c0's pick, which only the squad's route walkers have, #363),
-and the body outside the turn turns at the type's turn-rate (play_enemies.rs), where the game's follows its move at 400 degrees
-a second. **Guesses:** the listener order (the demo's list, for the in-place change), BF_TEST_* stagings for the takes' trainer
-edits.
+the demo takes both at the listener's next step (one frame, 0.067 s at the capture's 15 fps). **Guesses:** the listener
+order (the demo's list, for the in-place change), BF_TEST_* stagings for the takes' trainer edits.
+
+**Differences left** (the tester's, against the takes):
+* **The grenade's goal.** take20's unaware Ugly ran GOAL_PURSUE for 0.94 s (EVT_USER0's) and walked 1.7 m toward Tex. The demo's
+  runs GOAL_ALERT and then a fight: the thrower the 9's ADD OBJ TO CONTACTS makes its contact is identified at once within
+  15 m ([alert.md](alert.md), FUN_00054f90) and so posts EVT_FIRST_ENEMY_KNOWN (88, h_e399930f's GOAL_ALERT at 26), which
+  outranks USER0's 17, and the demo strikes PURSUE out anyway. (Why take20's Ugly drew no ALERT isn't logged: its once-a-life
+  post spent earlier in the snapshot is a guess.)
+* **The wide loop after a turn.** When the route's first leg points away from where the turn left the character (take09's
+  second shot; take04's CLOSE and its walk home), the game's Ugly backs up (take04's BACKSTEP and MOVE_RIGHT_BACK_SLOW:
+  FUN_001195c0's pick against the view) and the demo's walks a loop of about 2 m round to it: a brain's walk has no backing
+  pick (only the squad's route walkers have it, #363).
+* **The route's first point** is the demo's plan: take05 / 10's Ugly turned south toward a point the game's route code
+  picked, the demo's turns north toward (-67.9, 46.6), the first point of its own route.
+* **The body outside the turn** turns at the type's turn-rate (play_enemies.rs), where the game's follows its move at 400
+  degrees a second.
+* **Who listens.** The controlled character isn't walked as a listener (its brain idles under a player and isn't in the
+  list `deliver` walks, where the game's rule walks every character, the controlled one included), and the squad AI's shots
+  never name a target to a friend (the squad's AI has no brain here, so `brain::target` gives none), where in the game a
+  squad member's shot heard by a friend names the shooter's target.

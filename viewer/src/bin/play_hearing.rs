@@ -21,9 +21,9 @@
 //!    2.25 crouch-walking, Hawk 1.8 / 6 and stealthed a quarter, Flint 3.6 / 12 (his force 0.8).
 //!  - **A grenade's blast** (0x149704 -> FUN_0004d490): EVT_GRENADE_EXPLODED (9) to every living character
 //!    within the explosion's `noise-factor` of the blast (50 on every grenade's explosion: the filter's test
-//!    0x5df70, 3D, inclusive, the thrower left out), whose brain's handler (case 9, 0x3eaea) re-posts
-//!    EVT_SOUND_WEAPON_FIRE at 80 m with the thrower as its source when its sensor calls the thrower hostile, and
-//!    queues the 9 with the thrower as its contact (`blast`; take19 / 20).
+//!    0x5df70, 3D, inclusive, the thrower left out), whose brain's handler (case 9, 0x3eaea), when its sensor calls
+//!    the thrower hostile, re-posts EVT_SOUND_WEAPON_FIRE at 80 m with the thrower as its source and then queues the
+//!    9 with the thrower as its contact; any other listener's case leaves without queuing it (`blast`; take19 / 20).
 //!  - **The hearing rule** (FUN_0004d230, `deliver`): every other character of the world's lists with a sensor
 //!    hears a noise of radius R when `d^2 x (h x 0.02)^2 < R^2` (`heard`): d 3D between the two node positions
 //!    (the hips: the source's, not the muzzle's), h the listener's hearing value (the placement's `hearing` when
@@ -91,7 +91,7 @@ const GAIT_CROUCH_WALK: f32 = 0.15;
 const RUNNING: [i64; 6] = [3, 26, 27, 30, 31, 34];
 const WALKING: [i64; 6] = [4, 28, 29, 32, 33, 47];
 /// MT_MOVE_LEFT (26), MT_MOVE_LEFT_BACK (27), MT_MOVE_RIGHT (30), MT_MOVE_RIGHT_BACK (31): the running side
-/// steps (the MT_ table 0x3bc8e8).
+/// steps (the MT_ name table 0x3bfdac).
 const MT_MOVE_LEFT: i64 = 26;
 const MT_MOVE_LEFT_BACK: i64 = 27;
 const MT_MOVE_RIGHT: i64 = 30;
@@ -260,50 +260,49 @@ pub fn movement(m: &mut Player, dt: f32) {
 /// node position is within `radius` (the explosion's `noise-factor`) of the blast, 3D and inclusive (the
 /// filter's test 0x5df70; take19 / take20's Energy grenade reached a listener 50.2 m off, not one 56.2 m off), and
 /// the handler's case 9 (0x3eaea) of each brain among them (a level character's, not following, not held by a
-/// script: a frozen one does nothing, take19): when its sensor calls the thrower's side hostile, the event's
-/// contact becomes the thrower (FUN_00012250 at 0x3eb5e) and EVT_SOUND_WEAPON_FIRE goes out at GRENADE_HEARD m with
-/// the thrower as its source, through the hearing rule (`deliver`, with this frame's noises: take20's reached
-/// listeners 56-67 m off that the blast itself didn't), once for each such brain; then the event joins its own
-/// queue (`alarm::hear`). `default`'s entry for it (16.5, over the re-post's 13) takes ADD OBJ TO CONTACTS, the
-/// thrower, and spawns EVT_USER0 ("pursue contact", GOAL_PURSUE at 17) and RETURN_HOME: take20's Ugly drew
-/// PURSUE toward Tex, not INVESTIGATE (the demo runs no PURSUE of a goal's drawing: the contact learned makes the
-/// brain fight, whose pursuit is play_goals.rs's). `label` names the grenade for the log.
+/// script: a frozen one does nothing, take19). The case leaves at once, queuing nothing, unless the event's
+/// projectile gives a thrower (FUN_00043190, which also refuses a projectile whose type's +0x164 is 8: a grenade
+/// kind not identified, not modelled) whom the listener's sensor calls hostile (0x3eaf5, 0x3eb21, 0x3eb2d and
+/// 0x3eb54 all jump to 0x3e2ad, past the queue's call at 0x3e2a7). For such a brain the event's contact becomes
+/// the thrower (FUN_00012250 at 0x3eb5e) and EVT_SOUND_WEAPON_FIRE goes out at GRENADE_HEARD m with the thrower as
+/// its source, through the hearing rule at once (FUN_0004d230 -> FUN_0004b8f0 calls each listener's handler, so
+/// the brain's own 48 is queued, and asks its line as the queue's front, before its 9: take20's one bark at the
+/// delivery; take20's re-post also reached listeners 56-67 m off that the blast itself didn't), once for each such
+/// brain; then the 9 joins its queue (0x3e2a7, `alarm::hear`). `default`'s entry for it (16.5, over the re-post's
+/// 13) takes ADD OBJ TO CONTACTS, the thrower, and spawns EVT_USER0 ("pursue contact", GOAL_PURSUE at 17) and
+/// RETURN_HOME: take20's Ugly drew PURSUE toward Tex, not INVESTIGATE (the demo runs no PURSUE of a goal's
+/// drawing: the contact learned makes the brain fight, whose pursuit is play_goals.rs's). `label` names the
+/// grenade for the log.
 pub fn blast(thrower: &mut Player, squad: &mut [Player], at: Vec3, radius: f32, label: &str) {
-    let mut posters = vec![];
-    let (who, team) = (thrower.who(), thrower.team);
-    for u in squad.iter_mut().filter(|u| !u.dead && !u.absent && u.who() != who) {
-        let d = missile::root_point(u).distance(at);
-        if d > radius {
-            continue;
-        }
-        if !(u.brain.as_ref().is_some_and(|b| !b.follows()) && !u.held && u.script_walk.is_empty()) {
-            continue;
-        }
-        let hostile = damage::hostile(u.team, team);
-        // (the case's contact: the thrower once it has set it, the hostile branch; else the grenade, no character)
-        alarm::hear(u, EVT_GRENADE_EXPLODED, if hostile { Subject::Contact(who) } else { Subject::None }, who);
-        if hostile {
-            posters.push(format!("{} {d:.1} m", name_of(u)));
-        }
+    let level = log_level();
+    let (who, team, target, now) = (thrower.who(), thrower.team, brain::target(thrower), thrower.sim_time);
+    let from = missile::root_point(thrower);
+    let hips: Vec<Vec3> = squad.iter().map(missile::root_point).collect();
+    // (the brains whose case 9 re-posts and queues: hostile to the thrower; the others' leaves at once)
+    let posters: Vec<(usize, f32)> = squad.iter().enumerate().filter_map(|(i, u)| {
+        let d = hips[i].distance(at);
+        let takes = u.brain.as_ref().is_some_and(|b| !b.follows()) && !u.held && u.script_walk.is_empty();
+        (!u.dead && !u.absent && u.who() != who && d <= radius && takes && damage::hostile(u.team, team)).then_some((i, d))
+    }).collect();
+    let source = if level > 0 { unit_name(thrower) } else { String::new() };
+    if level > 0 {
+        let names: Vec<String> = posters.iter().map(|&(i, d)| format!("{} {d:.1} m", name_of(&squad[i]))).collect();
+        println!("t={now:.2} hearing: {label} goes off at ({:.1}, {:.1}, {:.1}): EVT_GRENADE_EXPLODED (9) within {radius} m; {}", at.x, at.y, at.z,
+                 if names.is_empty() { "no brain hostile to its thrower took it: no re-post".to_string() }
+                 else { format!("re-posted as EVT_SOUND_WEAPON_FIRE at {GRENADE_HEARD} m from its thrower, then queued, by {}", names.join(", ")) });
     }
-    if log_level() > 0 {
-        println!("t={:.2} hearing: {label} goes off at ({:.1}, {:.1}, {:.1}): EVT_GRENADE_EXPLODED (9) within {radius} m; {}", thrower.sim_time, at.x, at.y, at.z,
-                 if posters.is_empty() { "no brain hostile to its thrower took it: no re-post".to_string() }
-                 else { format!("re-posted as EVT_SOUND_WEAPON_FIRE at {GRENADE_HEARD} m from its thrower by {}", posters.join(", ")) });
-    }
-    for p in posters {
-        post(thrower, EVT_SOUND_WEAPON_FIRE, GRENADE_HEARD, format!("its {label}'s blast, re-posted by {p}"));
+    for (i, d) in posters {
+        // the re-post first, delivered at once (the poster's own 48 among them), then the poster's own 9
+        let why = if level > 0 { format!("its {label}'s blast, re-posted by {} {d:.1} m", name_of(&squad[i])) } else { String::new() };
+        let n = Noise { event: EVT_SOUND_WEAPON_FIRE, radius: GRENADE_HEARD, from: who, team, target, why, time: now };
+        deliver_one(&n, from, &source, squad, &hips, level);
+        alarm::hear(&mut squad[i], EVT_GRENADE_EXPLODED, Subject::Contact(who), who);
     }
 }
 
 /// The noises of the frame (the controlled character's and the rest's) taken to their listeners by the hearing
-/// rule (FUN_0004d230, see the module notes): for each, every other character alive and in the world, in the
-/// list's order; the team test; the distance from the source's node position (the hips, `missile::root_point`,
-/// as they stand at the frame's end) against the listener's hearing value (`heard`). A listener that hears it gets
-/// the event in its brain's inbox (`alarm::hear`), taken at its next step; one without a brain that takes
-/// events (the controlled character, whose brain idles under a player, the squad's AI and the test map's NPCs,
-/// which have none here, a follower) hears it and nothing comes of it. Logged under BF_HEARING_LOG. Run once a
-/// frame at the end of play.rs `update_player`, after `alarm::deliver`.
+/// rule (`deliver_one`), each from its source's node position (the hips, `missile::root_point`, as they stand at
+/// the frame's end). Run once a frame at the end of play.rs `update_player`, after `alarm::deliver`.
 pub fn deliver(player: &mut Player, squad: &mut [Player]) {
     let mut noises = std::mem::take(&mut player.goals.hearing.out);
     for u in squad.iter_mut() {
@@ -316,50 +315,67 @@ pub fn deliver(player: &mut Player, squad: &mut [Player]) {
     let me = (player.who(), missile::root_point(player));
     let hips: Vec<Vec3> = squad.iter().map(missile::root_point).collect();
     for n in noises {
-        let source = if n.from == me.0 { Some(me.1) } else { squad.iter().position(|u| u.who() == n.from).map(|i| hips[i]) };
-        let Some(at) = source else { continue };
-        // (the event's contact: the source, until a friend of a shooter with a target changes it in place)
-        let mut subject = Subject::Contact(n.from);
-        let (mut told, mut missed) = (vec![], vec![]);
-        for (i, r) in squad.iter_mut().enumerate() {
-            if r.who() == n.from || r.dead || r.absent {
+        let (at, source) = if n.from == me.0 {
+            (me.1, if level > 0 { unit_name(player) } else { String::new() })
+        } else {
+            let Some(i) = squad.iter().position(|u| u.who() == n.from) else { continue };
+            (hips[i], if level > 0 { name_of(&squad[i]) } else { String::new() })
+        };
+        deliver_one(&n, at, &source, squad, &hips, level);
+    }
+}
+
+/// One noise `n` from `at` (its source's node position; `source` its name for the log) taken to the listeners by
+/// the hearing rule (FUN_0004d230, see the module notes): every other character of `squad` alive and in the world,
+/// in the list's order (`hips` their node positions); the team test; the distance against the listener's hearing
+/// value (`heard`). A listener that hears it gets the event in its brain's inbox (`alarm::hear`), taken at its next
+/// step; one held by a script (its brain off, as a frozen one, whose handler drops the event: take06) and one
+/// without a brain that takes events (the controlled character, whose brain idles under a player and isn't in
+/// `squad`, the squad's AI and the test map's NPCs, which have none here, a follower) hears it and nothing comes of
+/// it. Logged under BF_HEARING_LOG (`level`), its strings made only then.
+fn deliver_one(n: &Noise, at: Vec3, source: &str, squad: &mut [Player], hips: &[Vec3], level: u8) {
+    // (the event's contact: the source, until a friend of a shooter with a target changes it in place)
+    let mut subject = Subject::Contact(n.from);
+    let (mut told, mut missed) = (vec![], vec![]);
+    for (i, r) in squad.iter_mut().enumerate() {
+        if r.who() == n.from || r.dead || r.absent {
+            continue;
+        }
+        let d2 = hips[i].distance_squared(at);
+        let far = limit(r.sensor.hearing, n.radius);
+        if !damage::hostile(n.team, r.team) {
+            if n.event == EVT_SOUND_QUIET_UNIDENTIFIED {
                 continue;
             }
-            let d2 = hips[i].distance_squared(at);
-            let (d, far) = (d2.sqrt(), limit(r.sensor.hearing, n.radius));
-            let who = name_of(r);
-            if !damage::hostile(n.team, r.team) {
-                if n.event == EVT_SOUND_QUIET_UNIDENTIFIED {
-                    continue;
-                }
-                let Some(target) = n.target else {
-                    if level > 0 && d < far {
-                        missed.push(format!("{who} {d:.1} m (a friend: its shooter has no target)"));
-                    }
-                    continue;
-                };
-                subject = Subject::Contact(target);
-            }
-            if !heard(d2, r.sensor.hearing, n.radius) {
-                if level > 0 && d <= 2.0 * far {
-                    missed.push(format!("{who} {d:.1} m (beyond {far:.1})"));
+            let Some(target) = n.target else {
+                if level > 0 && d2.sqrt() < far {
+                    missed.push(format!("{} {:.1} m (a friend: its shooter has no target)", name_of(r), d2.sqrt()));
                 }
                 continue;
-            }
-            if r.brain.as_ref().is_some_and(|b| !b.follows()) {
-                alarm::hear(r, n.event, subject, n.from);
-                told.push(format!("{who} {d:.1} m (within {far:.1}){}", if subject == Subject::Contact(n.from) { String::new() } else { format!(", about {subject:?}") }));
-            } else if level > 0 {
-                missed.push(format!("{who} {d:.1} m (heard; no brain to take it)"));
-            }
+            };
+            subject = Subject::Contact(target);
         }
-        if level >= 2 || (level == 1 && (n.event == EVT_SOUND_WEAPON_FIRE || !told.is_empty())) {
-            println!("t={:.2} hearing: {:?} ({}), {}: {} R {:.2} from ({:.1}, {:.1}, {:.1}): heard by {}{}", n.time, n.from,
-                     if n.from == me.0 { unit_name(player) } else { squad.iter().find(|u| u.who() == n.from).map_or_else(String::new, name_of) },
-                     n.why, event_name(n.event), n.radius, at.x, at.y, at.z,
-                     if told.is_empty() { "no brain".to_string() } else { told.join(", ") },
-                     if missed.is_empty() { String::new() } else { format!("; not: {}", missed.join(", ")) });
+        if !heard(d2, r.sensor.hearing, n.radius) {
+            if level > 0 && d2.sqrt() <= 2.0 * far {
+                missed.push(format!("{} {:.1} m (beyond {far:.1})", name_of(r), d2.sqrt()));
+            }
+            continue;
         }
+        let takes = r.brain.as_ref().is_some_and(|b| !b.follows());
+        if takes && !r.held && r.script_walk.is_empty() {
+            alarm::hear(r, n.event, subject, n.from);
+            if level > 0 {
+                told.push(format!("{} {:.1} m (within {far:.1}){}", name_of(r), d2.sqrt(),
+                                  if subject == Subject::Contact(n.from) { String::new() } else { format!(", about {subject:?}") }));
+            }
+        } else if level > 0 {
+            missed.push(format!("{} {:.1} m (heard; {})", name_of(r), d2.sqrt(), if takes { "held by a script: its brain drops it" } else { "no brain to take it" }));
+        }
+    }
+    if level >= 2 || (level == 1 && (n.event == EVT_SOUND_WEAPON_FIRE || !told.is_empty())) {
+        println!("t={:.2} hearing: {:?} ({source}), {}: {} R {:.2} from ({:.1}, {:.1}, {:.1}): heard by {}{}", n.time, n.from, n.why, event_name(n.event), n.radius,
+                 at.x, at.y, at.z, if told.is_empty() { "no brain".to_string() } else { told.join(", ") },
+                 if missed.is_empty() { String::new() } else { format!("; not: {}", missed.join(", ")) });
     }
 }
 
@@ -440,6 +456,60 @@ mod tests {
         assert!(heard(1.0e6, 0.0, 1.0));
         assert!(!heard(0.0, 50.0, 0.0));
         assert!((limit(25.0, 60.0) - 120.0).abs() < 1e-3 && (limit(100.0, 60.0) - 30.0).abs() < 1e-3);
+    }
+
+    /// A grenade's blast (`blast`: FUN_0004d490 and the brain handler's case 9, 0x3eaea; take19 / take20): a brain
+    /// hostile to the thrower within the blast's radius re-posts it as the thrower's gunfire and then queues the 9,
+    /// so its own 48 waits before its 9 (FUN_0004d230 -> FUN_0004b8f0 at once, the queue's call at 0x3e2a7 after:
+    /// take20's one bark at the delivery); a friend of the thrower within it queues nothing (0x3eb54 jumps past the
+    /// queue); one held by a script gets neither (take19's frozen listeners re-posted nothing, take06's took
+    /// nothing); a hostile one beyond the blast but within the re-post's 80 m of the thrower hears the 48 only
+    /// (take20's listeners 56-67 m off).
+    #[test]
+    fn a_blast_is_queued_by_its_hostile_brains_after_their_own_re_post() {
+        let mut tex = Player::new(3);
+        let unit = |c: usize, x: f32, team: u8| {
+            let mut u = Player::new(c);
+            u.position = Vec3::new(x, 0.0, 0.0);
+            u.team = team;
+            u.sensor.hearing = 50.0;
+            u.brain = Some(brain::Brain::bare(false));
+            u
+        };
+        // (the blast 5 m from Tex: an enemy 3 m from it, a friend 4 m, a held enemy 6 m, an enemy 60 m off and 65 m
+        // from Tex)
+        let mut squad = [unit(0, 8.0, 1), unit(1, 9.0, 0), unit(2, 11.0, 1), unit(4, 65.0, 1)];
+        squad[2].held = true;
+        blast(&mut tex, &mut squad, Vec3::new(5.0, 0.0, 0.0), 50.0, "Energy");
+        let tex_is = Subject::Contact(tex.who());
+        assert_eq!(alarm::waiting(&squad[0]), [(EVT_SOUND_WEAPON_FIRE, tex_is), (EVT_GRENADE_EXPLODED, tex_is)], "its own 48, then its 9");
+        assert!(alarm::waiting(&squad[1]).is_empty(), "a friend of the thrower: no 9, and his shot names no target");
+        assert!(alarm::waiting(&squad[2]).is_empty(), "held by a script");
+        assert_eq!(alarm::waiting(&squad[3]), [(EVT_SOUND_WEAPON_FIRE, tex_is)], "beyond the blast, within the re-post");
+    }
+
+    /// The hearing rule hands a script-held brain nothing (its brain is off and its handler drops the event: take06's
+    /// frozen Ugly got the shot and did nothing), nor a follower's or a brainless character's; a free brain within
+    /// reach gets the shot.
+    #[test]
+    fn a_held_brain_hears_nothing() {
+        let mut tex = Player::new(3);
+        let unit = |c: usize, has: Option<bool>| {
+            let mut u = Player::new(c);
+            u.position = Vec3::new(5.0, 0.0, 0.0);
+            u.team = 1;
+            u.sensor.hearing = 50.0;
+            u.brain = has.map(brain::Brain::bare);
+            u
+        };
+        let mut squad = [unit(0, Some(false)), unit(1, Some(false)), unit(2, Some(true)), unit(4, None)];
+        squad[1].held = true;
+        tex.goals.hearing.out.push(Noise { event: EVT_SOUND_WEAPON_FIRE, radius: 60.0, from: tex.who(), team: 0, target: None, why: String::new(), time: 0.0 });
+        deliver(&mut tex, &mut squad);
+        assert_eq!(alarm::waiting(&squad[0]), [(EVT_SOUND_WEAPON_FIRE, Subject::Contact(tex.who()))]);
+        for u in &squad[1..] {
+            assert!(alarm::waiting(u).is_empty());
+        }
     }
 
     /// FUN_0001aeb0's radii for a force of 1 and no skill: the dash 15, a run 12, a walk 4.5, a crouch-walk

@@ -524,11 +524,19 @@ pub fn long(m: &mut Player, subject: Subject, why: &'static str, label: &str) {
     post(m, EVT_ALARM_LONG_RANGE, LONG_RADIUS, subject, why, label);
 }
 
-/// A noise `r` heard (the hearing rule, play_hearing.rs `deliver`, #387): `event` (EVT_SOUND_WEAPON_FIRE or
-/// EVT_SOUND_QUIET_UNIDENTIFIED) about `subject` (the source as the contact, or a shooter's target), made by
-/// `from`, in its brain's inbox (FUN_0004b8f0), taken at its next step as a call is.
+/// An event `r`'s brain was handed by play_hearing.rs (#387): a noise it heard by the hearing rule (`deliver`:
+/// EVT_SOUND_WEAPON_FIRE or EVT_SOUND_QUIET_UNIDENTIFIED, about the source as the contact or a shooter's target) or a
+/// grenade's EVT_GRENADE_EXPLODED (9) its case queues (`blast`: about the thrower), made by `from`, in its brain's
+/// inbox (FUN_0004b8f0), taken at its next step as a call is.
 pub fn hear(r: &mut Player, event: i64, subject: Subject, from: Who) {
     r.goals.alarm.inbox.push(Call { event, subject, from, at: r.sim_time });
+}
+
+/// The events waiting in `r`'s brain's inbox, in the order they came, and what each is about (the tests of
+/// play_hearing.rs).
+#[cfg(test)]
+pub fn waiting(r: &Player) -> Vec<(i64, Subject)> {
+    r.goals.alarm.inbox.iter().map(|c| (c.event, c.subject)).collect()
 }
 
 /// A character's death (play.rs `take_hit`): EVT_FRIEND_DEATH_NOISE at 15 m with its killer as the contact, when a
@@ -604,6 +612,10 @@ pub fn run(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: 
     let log = log_on();
     // the calls delivered since its last step join the queue
     let calls = std::mem::take(&mut m.goals.alarm.inbox);
+    // (a heard shot's line is asked once a step: a grenade's re-posts reach a brain once for each hostile brain near the
+    // blast, all in one frame, and take20's Ugly barked once; whether the game's handler, which runs the 48 case for
+    // each delivery, asks again isn't settled: viewer/docs/brain/hearing.md)
+    let mut asked = false;
     for c in calls {
         if now - c.at > STALE {
             if log {
@@ -611,9 +623,10 @@ pub fn run(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: 
             }
             continue;
         }
-        if arrive(&mut m.goals.alarm, game, personality, c, outrank, g.as_deref(), label, now) && heard_shot(&m.goals.alarm.queue, &c, outrank) {
+        if arrive(&mut m.goals.alarm, game, personality, c, outrank, g.as_deref(), label, now) && !asked && heard_shot(&m.goals.alarm.queue, &c, outrank) {
             // (the handler's 48 case asks the line at the delivery, before any take: FUN_00140a60 at 0x3df26; the speaker's
             // chatter set decides, play_chatter.rs. todo/387-hearing take08: "line made", the Ugly's h_082a74f2 played)
+            asked = true;
             chatter::say_ai(m, LINE_HEARD_SHOT);
             if log {
                 println!("t={now:.2} brain {label}: EVT_SOUND_WEAPON_FIRE is its queue's front: asks the line e36f9a08 (the handler's 48 case)");
@@ -982,10 +995,13 @@ fn update(m: &mut Player, g: &mut Graph, goal: &mut Goal, everyone: &[follow::Le
             let to = goal.ahead - m.position;
             goal.view.turn_at(Vec2::new(to.x, to.z).normalize_or_zero(), avoid::move_size(TURN_MODE), dt, m.sensor.view_rate);
             // (and the body toward that move, FUN_001195c0's request: the demo's own walk turns an enemy's body at its type's
-            // turn-rate, which would leave it 75-95 degrees behind the view as the turn ends, where take04's was 6.5)
-            let off = wrap_angle(goal.view.yaw - m.yaw);
-            let most = BODY_TURN * if off.abs() > std::f32::consts::FRAC_PI_2 { BODY_TURN_FAR } else { 1.0 } * dt;
-            m.yaw = wrap_angle(m.yaw + off.clamp(-most, most));
+            // turn-rate, which would leave it 75-95 degrees behind the view as the turn ends, where take04's was 6.5; not
+            // while a hit reaction holds the body, whose clip turns it)
+            if !enemies::reacting(m) {
+                let off = wrap_angle(goal.view.yaw - m.yaw);
+                let most = BODY_TURN * if off.abs() > std::f32::consts::FRAC_PI_2 { BODY_TURN_FAR } else { 1.0 } * dt;
+                m.yaw = wrap_angle(m.yaw + off.clamp(-most, most));
+            }
             let along = Vec3::new(-goal.view.yaw.sin(), 0.0, -goal.view.yaw.cos());
             goals::go(m, Some(g), m.position + along * TURN_AHEAD, Move { mode: TURN_MODE, clamp: true, near: false }, false, dt);
             return goals::Status::Running;

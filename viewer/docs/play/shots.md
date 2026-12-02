@@ -535,8 +535,9 @@ BF_TEST_FIRE=1 BF_SHOT_LOG=1`, the pillar 10 m ahead) and sdm_e34:
   * The Minigun's spin (`BF_SOUND_LOG`): the loop with the first round, the spin-down 0.1 s after
     the release, a tap's round spinning it too.
   * The scopes (the MK's 2, the Foley's 3: one level each for everyone but Flint): § The scope.
-  * Not done: the Foley's silence (its noise radius 10: no AI hearing yet); the MK's scoped held
-    rate (no take). (The LZR bolts fly since #136: § Bolts; the tracers and beams are drawn as
+  * The Foley's quiet: its `noise-factor` 10 is the radius its rounds are heard at (#387,
+    [brain/hearing.md](../brain/hearing.md): 10 m for a listener of hearing 50, where the MK-ASLT's
+    and the Saryl-45's 60 carry 60 m). Not done: the MK's scoped held rate (no take). (The LZR bolts fly since #136: § Bolts; the tracers and beams are drawn as
     the game places them since #237: **Tracers and beams** above.)
 * **The Kman Auto** (#60; `todo/60-kman-auto/spec.md`), Hawk (`BF_CHARACTER=2`) with it: nothing of
   its own to build. Held fire 5-6 game frames a round, 5.38 a second (the takes 5.18-5.62: 6 a
