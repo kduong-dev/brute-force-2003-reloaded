@@ -569,8 +569,12 @@ pub struct Triggers {
     plates_on: HashSet<usize>,
     /// the sim time (s), for the log and BF_TRIGGER_FIRE
     clock: f32,
-    /// `run` has taken the first frame of the modal pause that holds the game's clock now and
-    /// stands from the next one on (`stands`); false when no modal menu holds it
+    /// `run` has taken the first frame of the modal pause that holds the game's clock and stands
+    /// from the next one on (`stands`); false in a frame no modal menu holds it. A hand-over between
+    /// two modal pauses shows no such frame (the pause menu lets go and the objectives menu takes
+    /// its pause in the same PreUpdate, on a BACK pressed in the frame after the close), so the new
+    /// pause has no first frame of its own: the frame that brings its press runs because it is
+    /// `pending` (`HintWorld::pending`)
     stood: bool,
     /// how deep the events in flight are nested (MAX_DEPTH)
     depth: u32,
@@ -896,12 +900,13 @@ fn inside(volume: Volume, at: &Mat4, inv: &Mat4, a: &Actor) -> bool {
     }
 }
 
-/// Whether `run` stands this frame. `modal`: a modal menu holds the game's clock (`modal_pause`).
-/// The first frame of such a pause runs and sets `stood`, the frames after it stand, and a frame
-/// with no modal pause runs and clears it. (The game's own condition is any pause: see `run`.)
-fn stands(modal: bool, stood: &mut bool) -> bool {
+/// Whether `run` stands this frame. `modal`: a modal menu holds the game's clock (`modal_pause`);
+/// `pending`: the frame brought input only `run` reads (`HintWorld::pending`). The first frame of a
+/// modal pause runs and sets `stood`, the frames after it stand unless they are `pending`, and a
+/// frame with no modal pause runs and clears it. (The game's own condition is any pause: see `run`.)
+fn stands(modal: bool, stood: &mut bool, pending: bool) -> bool {
     if modal {
-        std::mem::replace(stood, true)
+        std::mem::replace(stood, true) && !pending
     } else {
         *stood = false;
         false
@@ -932,19 +937,22 @@ pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Trigge
     // in flight (a console's use, a sound it starts, a spawn) doesn't go on under the pause. The
     // LOADING cover's hold is not one: the level's start runs behind it.
     //
-    // The first frame of the pause still runs, at dt 0 (`stands`; #40's re-review): this frame reads
-    // two inputs that are replaced every frame and read nowhere else, the virtual buttons the frame's
-    // presses were read into (`HintWorld::held`) and the AI events the frame before queued
-    // (`ai_events`), so a frame that stands loses them for good. The objectives menu takes its pause
-    // in the press's own frame and the press must still reach the BACK gate (take04); a hit landed
-    // just before START or BACK must still raise its health hint. A voice that frame starts under the
-    // pause menu is held by `quiet` (play_pause_menu.rs).
+    // The first frame of the pause still runs, at dt 0 (`stands`; #40's re-review), and so does any
+    // later frame that brings input this frame reads (`HintWorld::pending`): it reads inputs that are
+    // replaced every frame and read nowhere else, the virtual buttons the frame's presses were read
+    // into (`HintWorld::held`) and the AI events the frame before queued (`ai_events`), and a closed
+    // panel's press, so a frame that stands loses them for good. The objectives menu takes its pause
+    // in the press's own frame and the press must still reach the BACK gate (take04), also when the
+    // pause menu's close hands its pause over to it in the same frame; a hit landed just before START
+    // or BACK, or an AI's first sight a frame late, must still raise its hint. A voice such a frame
+    // starts under the pause menu is held by `quiet` (play_pause_menu.rs).
     //
     // (The game's clock they read is kept as it stands: the panels' and the hint log's times and the
     // other readers of `tr.clock` see what they saw before the pause held `run`)
     tr.clock = player.sim_time;
     tr.player_kind = player.kind;
-    if stands(modal_pause(), &mut tr.stood) {
+    let pending = tr.hints.pending();
+    if stands(modal_pause(), &mut tr.stood, pending) {
         return;
     }
     let dt = frame_dt(&time);
@@ -2652,14 +2660,28 @@ mod tests {
     }
 
     /// A modal pause's first frame runs the triggers (the buttons and AI events of the frame are read
-    /// only there: #40's re-review), the following ones stand, and the first frame after it runs
-    /// again, as does the first of the next pause.
+    /// only there: #40's re-review), the following ones stand unless they bring input only `run`
+    /// reads (`pending`), and the first frame after it runs again, as does the first of the next
+    /// pause. A hand-over between two modal pauses in one frame (the pause menu closes, the BACK press
+    /// of the next frame opens the objectives menu: `modal` stays true, `stood` too) is no first frame
+    /// but brings the press, so it runs.
     #[test]
     fn the_first_frame_of_a_modal_pause_runs() {
         let mut stood = false;
         let frames = [false, true, true, true, false, false, true, true, false, true];
-        let ran: Vec<bool> = frames.iter().map(|&m| !stands(m, &mut stood)).collect();
+        let ran: Vec<bool> = frames.iter().map(|&m| !stands(m, &mut stood, false)).collect();
         assert_eq!(ran, [true, true, false, false, true, true, true, false, true, true]);
+        // the hand-over: the pause menu's pause (frames 1-3), then the objectives menu's opens in the
+        // frame the first lets go of (modal stays true), carrying the BACK press (pending)
+        let mut stood = false;
+        let pause = [(true, false), (true, false), (true, false), (true, true), (true, false), (false, false)];
+        let ran: Vec<bool> = pause.iter().map(|&(m, p)| !stands(m, &mut stood, p)).collect();
+        assert_eq!(ran, [true, false, false, true, false, true], "the first frame, the pending one, and the frame no pause holds");
+        // a pending frame in the middle of a pause doesn't make the next one a first frame
+        let mut stood = false;
+        assert!(!stands(true, &mut stood, false));
+        assert!(!stands(true, &mut stood, true));
+        assert!(stands(true, &mut stood, false));
     }
 
     /// sdm_e34's STAMINA POWER chain (#278) cut down to its relay and timer: the spawn-trigger's

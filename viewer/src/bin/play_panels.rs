@@ -175,6 +175,14 @@ pub(crate) struct PanelWorld {
     shown: usize,
 }
 
+impl PanelWorld {
+    /// A panel has been closed since the triggers' last frame: its trigger's update (`menu_update`)
+    /// is the one that sends the press out, in the first frame that runs.
+    pub(crate) fn has_closed(&self) -> bool {
+        !self.closed.is_empty()
+    }
+}
+
 /// The pictures the panels draw, loaded once: each texture as an image with its size (the
 /// legends' icon atlas among them).
 #[derive(Resource, Default)]
@@ -532,6 +540,18 @@ impl Triggers {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A panel closed since the triggers' last frame is input for that frame (`has_closed`) until its
+    /// trigger's update takes the press (`menu_update`), which the hint world's `pending` counts.
+    #[test]
+    fn a_closed_panels_press_waits_for_its_trigger() {
+        let mut p = PanelWorld::default();
+        assert!(!p.has_closed());
+        p.closed.push((3, Button::Accept));
+        assert!(p.has_closed());
+        p.closed.retain(|c| c.0 != 3);
+        assert!(!p.has_closed());
+    }
 
     /// `gamma_blend`: opaque and clear texels stay; a part-covering one, blended in linear light
     /// over black, gives what the game's sRGB blend gives (the ring's edge texel (107, 52, 0) at

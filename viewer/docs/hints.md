@@ -96,7 +96,9 @@ doesn't blink. take09 and take11 show it alone.
   press that opens the pause menu the START gate. The demo's objectives menu takes its pause in the press's own frame, so the
   triggers' frame (play_triggers.rs `run`) still runs the first frame of a modal pause, at dt 0, and
   stands from the second (#40: it reads the frame's buttons and AI events, which are replaced every
-  frame).
+  frame), except for a frame that brings such input or a closed panel's press (`HintWorld::pending`:
+  the pause menu's close and a BACK in the next frame hand the clock over in one PreUpdate, and that
+  press still reaches its gate).
 * Each gate's TRUE clears its hint (a message trigger that shows nothing) and starts a timer (3 s)
   that shows the next hint and enables the next gate: BACK, START, the right trigger, X, B, B
   held, the left trigger, Y (take04's presses: 62.6, 91.9, 118, 131.5, 144.7, 158.3, 176, 191 s).

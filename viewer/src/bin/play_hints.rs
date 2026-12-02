@@ -265,6 +265,17 @@ pub(crate) struct HintWorld {
     pub(crate) panels: super::panels::PanelWorld,
 }
 
+impl HintWorld {
+    /// Whether this frame brought input that only the triggers' frame reads, and that is replaced
+    /// or lost if that frame doesn't run: virtual buttons pressed or held (`held`, taken afresh every
+    /// frame by `buttons`), AI events (`ai_events`, overwritten every frame), or a panel closed since
+    /// the last triggers' frame (its press waits in `PanelWorld::closed`). `run` goes on at dt 0 for
+    /// such a frame even under a pause that stands it (play_triggers.rs `stands`, #40).
+    pub(crate) fn pending(&self) -> bool {
+        !self.held.is_empty() || !self.ai_events.is_empty() || self.panels.has_closed()
+    }
+}
+
 /// Which hint lines are up (shown, blinking or not), for the skill's name under the bars, which
 /// stands 20 lower for each (0xc73b4-0xc73cb; play_hud.rs).
 #[derive(Resource, Default)]
@@ -730,6 +741,22 @@ mod tests {
         }
         assert_eq!(offs, 6);
         assert!(blink_on(0.0));
+    }
+
+    /// `pending` is what only the triggers' frame reads: nothing for a fresh world, true for a pressed
+    /// button or an AI event (a pause that stands the triggers' frame would lose either: #40).
+    #[test]
+    fn pending_input_is_what_only_the_triggers_frame_reads() {
+        let mut h = HintWorld::default();
+        assert!(!h.pending());
+        h.held.push(62);
+        assert!(h.pending());
+        h.held.clear();
+        assert!(!h.pending());
+        h.ai_events.push((7, 56));
+        assert!(h.pending());
+        h.ai_events.clear();
+        assert!(!h.pending());
     }
 
     /// Every icon a binding names has its cell (FUN_000c9d70's letters in ICON_GLYPHS).

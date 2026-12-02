@@ -21,13 +21,16 @@
 //! play_hud.rs `AppClock`), the player controller's (it returns at once under a modal menu,
 //! 0x1332b8-0x1332cc: `modal_pause()` in play.rs, so a grenade's charge and the item section stand
 //! and a button still held reads again at the close, and pausing mid-charge doesn't throw it), the
-//! triggers' update (the events queued wait for the close), and **all sound**: the sound system's
-//! pause (FUN_0007a360 with its argument set, which a modal menu of request flags 0x13 gives it:
-//! FUN_001824e0 pauses every playing voice of the four classes, sfx, speech, ambient and music, in
-//! place) is every voice that plays at the pause paused and, at the close, resumed where it was
-//! (`hold`): no fade, no restart. The menu's own sounds start after the pause and play, as voices
-//! of their own (`MenuVoice`); a voice that starts while the clock is held (the first paused frame
-//! still runs part of the world) is created paused and resumed at the close (`quiet`). The draw
+//! triggers' update (from the pause's second frame on: the events queued wait for the close; the
+//! first frame, and a later one that brings a press, an AI event or a closed panel's, which only
+//! that update reads and the next frame replaces, runs at dt 0: play_triggers.rs `stands`), and
+//! **all sound**: the sound system's pause (FUN_0007a360 with its argument set, which a modal menu
+//! of request flags 0x13 gives it: FUN_001824e0 pauses every playing voice of the four classes,
+//! sfx, speech, ambient and music, in place) is every voice that plays at the pause paused and, at
+//! the close, resumed where it was (`hold`): no fade, no restart. The menu's own sounds start after
+//! the pause and play, as voices of their own (`MenuVoice`); a voice that starts while the clock is
+//! held (the first paused frame still runs part of the world) is created paused and resumed at the
+//! close (`quiet`). The draw
 //! goes on: the world as it stood, no dim and no blur, the HUD as it stood, the panel over it (its
 //! top and bottom bands let the world through, alpha 180, its body is opaque).
 //!
@@ -127,7 +130,8 @@
 //!    main menu (`MATCH_QUIT`).
 //!  * `BF_PAUSE_LOG=1`: the menu's events (open, each press and what it did, the close, the clock
 //!    it holds, the voices paused and resumed) with the run's clock. BF_SOUND_LOG shows the sounds
-//!    it plays and every sound the world starts: none while it is up but its own.
+//!    it plays and every sound the world starts: while it is up, its own and a sound the first
+//!    paused frame starts (a USE chain's), which `quiet` holds at once; the rest wait for the close.
 //!
 //! Not done: the menu isn't placed in a split-screen viewport (the demo has one: the game's two
 //! players put it in the presser's half and leave the game running, 0x1012e0, 0x100a90), System

@@ -8278,8 +8278,9 @@ fn paused_by_other(by: u32) -> bool {
 /// sections runs: a grenade's charge, the item section's lock and timers and what the buttons last
 /// read all stand as they were, and a button still held reads again on the first frame that runs
 /// (`item_controls`). The triggers' frame (`play_triggers.rs` `run`) stands under them too, from the
-/// second frame of the pause on: the game's world update stands under every pause, the item list's
-/// and the Squad Command menu's too, but the demo takes only these for #40.
+/// second frame of the pause on unless the frame brings input only it reads (`stands`): the game's
+/// world update stands under every pause, the item list's and the Squad Command menu's too, but the
+/// demo takes only these for #40.
 const PAUSE_MODAL: u32 = PAUSE_OBJECTIVES | PAUSE_PANELS | PAUSE_MENU;
 
 /// Whether a modal menu has the game paused (see PAUSE_MODAL).

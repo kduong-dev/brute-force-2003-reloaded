@@ -63,6 +63,14 @@ nothing; the left stick isn't read as an axis (the d-pad is), and a held d-pad d
   it must still pass the tutorial's BACK gate (take04: the START hint 3 s of clock after it; without
   the first frame the gate never passed and the rest of the chain never came); a hit that landed
   just before START or BACK must still raise the Medkit hint (without it the health event was lost).
+  **So does any later frame that brings such input** (`HintWorld::pending`: a button pressed or held,
+  an AI event, a closed panel's press still waiting for its trigger). The pause menu's close can hand
+  the clock over to the objectives menu in one frame: BACK pressed in the frame after the close, where
+  `hold` lets go and the objectives menu takes its pause in the same PreUpdate, so no frame shows no
+  pause and the new pause has no first frame of its own (`stood` survives it); the press must still
+  reach the BACK gate, and it does because the frame is `pending` (43fdd78's first-frame rule missed it). An AI's
+  first sight posted a frame late and the press of a panel closed over another panel's pause are kept
+  the same way (the second is main's MENU_ACCEPT, sent at once).
   The game's world update stands under every pause, the item list's and the Squad Command menu's
   included (leads 1.4); the demo stands it under the three modal menus, which is what this ticket
   needs, and the other two still run it at dt 0.
@@ -240,7 +248,8 @@ the hook's parse, the mouse, a voice started under the pause) and `the_chevrons_
   and 2.0 s and `2.5m` and the menu from 1.07 to 3.07 s: the two world voices that start under the
   pause are held as they appear ("a voice that starts under the pause is held", then "paused"), the
   menu's own kind plays ("playing"), and the close resumes the two ("2 voices resumed").
-  `BF_SOUND_LOG` shows no world sound between the hold and the close, only the menu's own.
+  `BF_SOUND_LOG` shows, between the hold and the close, the menu's own sounds and a sound the first
+  paused frame starts (a USE chain's), which `quiet` holds at once (below); no other world sound.
 * **AIMING**: a mouse push of 100 px down pitches the view -0.400 standard; after RIGHT and A, "AIMING
   is now INVERTED", the status line up in the frame the panel goes and for 16 frames (1.07 s at 15
   fps) at (72, 378), and a push of 50 px moves it +0.200 (the log's -0.400 and then -0.200: the
@@ -288,6 +297,12 @@ the hook's parse, the mouse, a voice started under the pause) and `the_chevrons_
   * **START's gate on the pause menu's own press** (the chain with `BF_TEST_VB="62,29;5,39;6,44;12,49;12,54,2.5;7,60;10,65"`,
     no 17, and `BF_TEST_PAUSE="esc@36;esc@38"`): "VB 17 held" in the START frame (game clock 33.40) and the
     next hint 2.8 s of clock after it (36.20).
+  * **BACK in the frame after the pause menu's close** (the reviewer's A/B, found after 43fdd78: the chain
+    with `BF_TEST_VB="17,34;5,39"`, `BF_PAUSE_LOG=1` and `BF_TEST_PAUSE="esc@30.9;esc@32.9;key:i@33.1;key:enter@35.1"`):
+    the Esc that closes the menu is run clock 33.00 and the `I` 33.20, the frame in which `hold` lets the clock
+    go and the objectives menu takes its pause; "VB 62 held" follows in that frame (game clock 28.60) and the START
+    hint 2.8 s of clock after it (31.40). With `key:i@33.3` (two frames after) the same at 28.80 and 31.60.
+    43fdd78 logged no "VB 62 held" in the first.
 * **The flows**: campaign RESTART MISSION (e34: the box, "Saving..." and "Saving Campaign..." queued,
   `ReplayMission`, the level restarting with its 1 s fade; the briefing movie isn't converted here),
   RESTART CHAPTER's box on m09_b, QUIT on e34 (frames 90-97 black, 0.53 s, then the main menu on
