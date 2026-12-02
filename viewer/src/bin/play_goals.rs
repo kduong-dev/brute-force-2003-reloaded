@@ -246,6 +246,9 @@ pub struct Goals {
     /// the calls for help it made and was told of, and the goal they drew (GOAL_INVESTIGATE, INVESTIGATE_GUARD:
     /// #388, play_alarm.rs)
     pub alarm: alarm::State,
+    /// the noises it made this frame and its movement noise's timer (brain+0x9a4: #387, play_hearing.rs); what it
+    /// hears joins `alarm`'s queue
+    pub hearing: hearing::State,
     /// EVT_FIRST_ENEMY_KNOWN queued and the GOAL_ALERT it draws, its timer B and the `alert` overlay (#389,
     /// play_alert.rs)
     pub alert: alert::State,

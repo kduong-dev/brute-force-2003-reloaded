@@ -5,6 +5,31 @@
 GOAL_ALERT and the fast pace ramp (#389, #434) are verified on [alert.md](alert.md) ("Verified"): take01's two alerters
 and take06's against their app clocks, the take09 and take08 dashes, and the regressions against main.
 
+**Hearing** (#387, [hearing.md](hearing.md): its table has the takes against the demo; the recipes are [test-hooks.md](test-hooks.md)'s,
+15 fps captures with BF_HEARING_LOG and BF_ALARM_LOG, the branch against main's exe b028004). todo/387-hearing's takes, staged on e23
+with the takes' Ugly (h_eef1a370) and the other mutants made deaf and blind: **take02 / 03's rule** the same yes / no for all eight
+listeners (h 25 heard at 78.4 m, h 100 at 18.3 not at 38.5, the type's 50 at 39.8 and 54.6 not at 62.8 and 68.5, the placements' 37.5
+unused); **take01** heard at 19.8 m and refused ("the point h_e4dbbaae is outside its home area"), nothing moving for 27 s; **take04**
+heard at 8.3 m, INVESTIGATE the next frame, its turn 1.2 s (the take's 0.86 s is the odd one out of five takes), CLOSE's start asking
+for Tex's new point after his warp (h_1bd1478c), PATH_TOWARD_HOME at the leash's edge 2.86 s in, home 1.7 m from the centre; **take05**
+(blind, Tex dashing 8 m behind) his first footstep at 12.9 m draws INVESTIGATE_GUARD (13), 1.2 s, 1.5 m, then standing, the later ones
+beyond 15 m not heard; **take08**, the blind Ugly's whole INVESTIGATE_CLOSE, the same route (h_1144277c, h_19d1507d), the turn 1.13 s
+(take: 1.18), CLOSE 1.53 s (1.70), done at (-65.77, 42.99) (the take's (-65.86, 43.03)), then standing; its pictures, the camera on the
+Ugly 25 degrees off as the take's, show the same turn, run and stand beside Tex; **take09**'s second shot 11 s after the first draws
+INVESTIGATE again (the memory's 1 s window; the turn not needed there, the demo's IDLE_VARY having stood where CLOSE ended); the line
+e36f9a08 asked at each heard shot that is the queue's front; **take17 / 18**'s radii from the squad on e23 (Tex run 12, Brutus dash 15,
+Flint dash 12 and run 9.6, Hawk walk 1.8, run 4.8, dash 6); a grenade (BF_TEST_EXPLOSION): EVT_GRENADE_EXPLODED within 50 m, the
+re-posts at 80 m, the 9's entry (NOOP, ADD OBJ TO CONTACTS, USER0, RETURN_HOME) and its contact learned. **Against main** (40 pictures
+a run, one a second): e23's #385 ATTACK_VARY staging **0 differ**; the others differ from the first INVESTIGATE or GUARD turn, as the
+turn is now the aim frame's: the tutorial's first patrol (terrorist_18's call: the same 0.4 s, a path 0.1 m off, 19 of 40 pictures from
+20 s, max mean 2.9, the fight going as main's), its bases (terrorist_29's death-noise GUARD 1.2 s where main's took 1.9: 9 of 20),
+#388's first pair (the Molotov Mutant's turn 1.2 s, was 1.9: it sees Tex at 27.33 s where main's did at 27.60; 9 of 35), #389's take01
+(its turn 0.9 s, was 1.3: 13 of 40) and #386's throw staging (the Molotov's turn; then the squad's and the Uglys' shots are heard, and an
+idle Ugly 13 m off investigates a fight's gunfire: 14 of 40). The heard shots the fighting brains get are dropped (18 over 13); the idle
+Uglys with 7-9 m areas refuse theirs, taking the 4 s perception bonus first. `cargo build --bins` clean; `cargo test --bins` 536 passed
+(the hearing rule's take brackets, the gaits' radii, the memory's second, the line's front test, the turn's time at the view's rate),
+`cargo test --lib` 120.
+
 Muted runs in the background window (`BF_MUTE=1 BF_BACKGROUND=1`), captured at 15 fps, against
 todo/28-tutorial's takes:
 

@@ -617,6 +617,21 @@ pub struct Sensor {
     /// QG_RESET_CAUTIOUS_IDLE_TIMER starts (`cautious_start`), ticked with the brain's timer list (0x1b0d7);
     /// the perception is 0.25 higher while it runs (FUN_00054e00 at 0x54e24-0x54e3a)
     cautious: f32,
+    /// its hearing value (the sensor's getter 0x10fbc0, its vtable +0xb0, which the hearing rule FUN_0004d230
+    /// reads): the placement's `hearing` when its h_fd7e60ff is set, else the type's `hearing-range`; 0 without
+    /// a type (every noise heard: no brain of the demo's is without one). See `hearing::heard` (#387,
+    /// play_hearing.rs)
+    pub hearing: f32,
+    /// its type's `<footprint force>` (type+0x21c, `CharacterType::footprint_force`): the factor on its movement
+    /// noise's radius (FUN_0001aeb0, `hearing::movement`); 0 without a type
+    pub footprint: f32,
+    /// how fast its AI's view turns (rad/s): FUN_00019ed0's type+0x2d0 (the type's turn-rate) x char+0x7ec, which the
+    /// brain's set-up makes 200 / (the rate x 57.2958) (0x17699-0x176ab: 200 degrees a second) and then, for a type
+    /// without the squad bit (type+0x1a8 bit 0, h_e78efbb2: `CharacterType::player_type`), 1.8 (0x17737): the e23
+    /// Ugly's 90 degrees a second make 162. The turn of GOAL_INVESTIGATE and INVESTIGATE_GUARD reads it (#387,
+    /// play_alarm.rs; the takes' turns of 161-173 degrees in 1.18-1.29 s, take04's in 0.86); the squad's route
+    /// walkers keep their 200 (play_avoid.rs `view_turn`). 200 degrees a second without a type
+    pub view_rate: f32,
 }
 
 /// FUN_00054f90's first sure branch: two characters under this far apart (m, 3D, node position to node
@@ -632,6 +647,12 @@ const PERCEPTION_BY_ALERT: [f32; 3] = [-0.25, 0.25, 0.5];
 const PERCEPTION_CAUTIOUS: f32 = 0.25;
 /// QG_RESET_CAUTIOUS_IDLE_TIMER's length (s): FUN_000124f0 at 0x3a5fa with 4.0 (#387 answers §4).
 pub(super) const CAUTIOUS_TIME: f32 = 4.0;
+/// The AI view's turn rate for a squad type (rad/s): 200 degrees a second (0x3a52dc over the type's rate, 0x17699-0x176ab;
+/// `Sensor::view_rate`).
+const VIEW_RATE_SQUAD: f32 = 3.490_658_5;
+/// char+0x7ec for a type without the squad bit: 1.8 (0x3fe66666 at 0x17737), times the type's turn-rate
+/// (`Sensor::view_rate`).
+const VIEW_RATE_OTHER: f32 = 1.8;
 /// FUN_00047730's limit on brain+0x784 (s, 0x3a4fd4: 5.0): state 1 goes to 2 while the attack check passed
 /// within this, state 2 back to 1 once it hasn't for this long.
 const ALERT_FIRED: f32 = 5.0;
@@ -719,14 +740,18 @@ struct Updated {
 
 impl Sensor {
     /// Its sight distance and field of view for a character of type `ty` from a placement whose
-    /// `<ai>` is `ai` (None: from none), its contacts kept, and its type's perception and stealth (#389).
-    /// A spawn's `spawned` sets it, and play.rs `spawn_unit` again as the model loads
+    /// `<ai>` is `ai` (None: from none), its contacts kept, its type's perception and stealth (#389), its
+    /// hearing value (the placement's when its flag says so, as the sight distance; #387) and its type's
+    /// footprint force. A spawn's `spawned` sets it, and play.rs `spawn_unit` again as the model loads
     /// (`enemies::State::ai` keeps the placement's).
     pub fn set(&mut self, ty: Option<&CharacterType>, ai: Option<&PlacementAi>) {
         self.vision = ai.filter(|a| a.vision_own).map(|a| a.vision).or(ty.map(|t| t.ai.vision_range)).unwrap_or(0.0);
         self.fov = ai.map(|a| a.field_of_view).or(ty.map(|t| t.ai.half_fov)).unwrap_or(0.0);
         self.perception = ty.map_or(0.0, |t| t.ai.perception);
         self.stealth = ty.map_or(0.0, |t| t.ai.stealth);
+        self.hearing = ai.filter(|a| a.hearing_own).map(|a| a.hearing).or(ty.map(|t| t.ai.hearing_range)).unwrap_or(0.0);
+        self.footprint = ty.map_or(0.0, |t| t.footprint_force);
+        self.view_rate = ty.filter(|t| !t.player_type && t.turn_rate > 0.0).map_or(VIEW_RATE_SQUAD, |t| t.turn_rate.to_radians() * VIEW_RATE_OTHER);
     }
 
     /// Its alert state (brain+0x770: 0 none identified, 1, 2 fired within ALERT_FIRED s), the log's.

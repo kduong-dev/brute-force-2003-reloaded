@@ -741,6 +741,12 @@ fn fly_grenades(
         }
         if g.set_off || (counts && g.fuse <= 0.0) {
             let at = tr.translation;
+            // (#387) its EVT_GRENADE_EXPLODED within the explosion's noise-factor (0x149704 -> FUN_0004d490), which a
+            // brain hostile to the thrower re-posts as its gunfire at 80 m (play_hearing.rs `blast`): the controlled
+            // character's own grenades, the thrower a grenade with a side doesn't name (`Thrown::team`)
+            if g.team.is_none() && g.thrower == p.character {
+                super::hearing::blast(p, &mut squad.0, at, kit.blast.noise_factor, &kit.def.label);
+            }
             let burn = blast(&mut commands, &mut game.0, ale.as_deref_mut(), &mut images, &mut materials, kit, at, p, &mut delayed);
             // the explosion's effect type's own damage areas and shakes, the effect object's work
             // (play_effects.rs, #373: the Molotov's cloud h_1a256542, 78 FLAME a second for 1 s),

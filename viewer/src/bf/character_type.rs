@@ -56,6 +56,19 @@ const H_FOOTSTEP: u32 = 0x072A_B4AF;
 /// of this type by. Written as a tag hash on every squad type (Tex fb962749, Hawk f5359692,
 /// Brutus f0c93785, Flint 116501dc), the Confed marines' (181b6433) and a few enemy types'.
 const H_NAME_TAG: u32 = 0x0D3B_DCF5;
+/// The type's `<footprint Type decal-name rumble force>` (h_050952fd, `footprint`; the attribute handler
+/// 0x18ff70, FUN_00190580's case at 0x1905c5) and its `force` (h_15da23d7): the parse record's +0x360, which
+/// the type's loader copies to type+0x21c (0x12f0f9-0x12f102), the movement noise's factor (FUN_0001aeb0,
+/// `CharacterType::footprint_force`; todo/387-hearing answers §1).
+const H_FOOTPRINT: u32 = 0x0509_52FD;
+const H_FOOTPRINT_FORCE: u32 = 0x15DA_23D7;
+/// A type `<ai>`'s `hearing-range` (h_e95020d4, the name recovered by hashing; the AI settings' +0x54) and a
+/// placement `<ai>`'s `hearing` (h_0016dad0, likewise; the sensor's +0x28) with h_fd7e60ff, the flag that
+/// makes it count (the sensor's byte +6, char+0x1ba; the name not recovered, read by its place in the record):
+/// the hearing value the sensor's getter 0x10fbc0 answers (`TypeAi::hearing_range`, `PlacementAi::hearing`).
+const H_AI_HEARING_RANGE: u32 = 0xE950_20D4;
+const H_HEARING: u32 = 0x0016_DAD0;
+const H_HEARING_OWN: u32 = 0xFD7E_60FF;
 /// The two blood decal lists: h_fb4bfc68 the hit's, h_efc2a874 the second (FUN_00190930's two
 /// cursors, the type's vectors +0x1b4 / +0x1c4).
 const H_DECALS: [u32; 2] = [0xFB4B_FC68, 0xEFC2_A874];
@@ -278,6 +291,12 @@ pub struct CharacterType {
     /// `H_FOOTSTEP`; -1 when a type gives none) and `<movement-sounds jump-sound>` (0 none)
     pub footstep_type: i64,
     pub jump_sound: u32,
+    /// `<footprint force>` (H_FOOTPRINT_FORCE, type+0x21c): the factor on the radius of its movement noise
+    /// (FUN_0001aeb0: gait x it x the skill's +0xe8 x 15). Every type of the data has one (198 records):
+    /// 1 on Tex, Brutus, every mutant, the militia and most others, 0.8 Flint, 0.5 the hounds, 0.4 Hawk, 0 the
+    /// Priests and the Shadoon (floaters, never heard: todo/387-hearing answers §1). 0 without one (the parse
+    /// record's own default isn't traced)
+    pub footprint_force: f32,
     /// h_0d3bdcf5 (type+0x1f0): the chatter tag the Squad Command menu's order line calls a member
     /// of this type by (`H_NAME_TAG`); 0 none (the order line skips such a member's name)
     pub name_tag: u32,
@@ -376,6 +395,13 @@ pub struct TypeAi {
     /// brain compares with its own perception to identify it beyond 15 m (#389): Tex 2.5, Brutus 3, Flint 4,
     /// Hawk 8, the enemies 0.5, the multiplayer types and the allies 2.5
     pub stealth: f32,
+    /// `hearing-range` (h_e95020d4, the AI settings' +0x54): its hearing value when its placement gives none of
+    /// its own (the sensor's getter 0x10fbc0). The hearing rule (FUN_0004d230) takes a noise of radius R as heard
+    /// at d when d^2 x (hearing x 0.02)^2 < R^2, d < R x 50 / hearing: **a larger value hears less far**
+    /// (todo/387-hearing takes 02 / 03: 25 heard a 60 m shot at 79.8 m, 100 not at 39.8). 50 on every e23
+    /// mutant and the Red Hand, 25 on the squad's types, 60 on Brutus, 75 and 100 on some campaign types, 150
+    /// on the e13 / m02 / m04 / m07 hounds (spec §3.2); 0 when the type has none (it hears every noise)
+    pub hearing_range: f32,
 }
 
 /// A combat-target's `<shield>` (FUN_00189c40 and FUN_00189a90 parse it, FUN_00154780 copies it
@@ -571,6 +597,14 @@ pub struct PlacementAi {
     /// direction (degrees, either way) it sees (the sensor's fov test 0x3d300): 60 on the Red
     /// Hand, 90 on the Confed marines and the squad
     pub field_of_view: f32,
+    /// `hearing` (h_0016dad0, the sensor's +0x28) and h_fd7e60ff (the sensor's flag byte +6, char+0x1ba):
+    /// with the flag set its own `hearing` is its hearing value, else its type's `hearing-range` (the
+    /// sensor's getter 0x10fbc0, `TypeAi::hearing_range`). The flag is set on 73 placements in 20 levels
+    /// (values 1 to 400; the tutorial's sniper-lesson guard 5), none in e23, whose Uglys' 37.5 and 25 go
+    /// unused (todo/387-hearing take03: the Ugly 83302960 wasn't heard at 63.8 m, which 37.5 would have
+    /// heard)
+    pub hearing: f32,
+    pub hearing_own: bool,
 }
 
 impl CharacterType {
@@ -759,6 +793,7 @@ pub fn parse_type(e: &Element, archive: &str, library: &str) -> Option<Character
         pause_time: num(a, H_AI_PAUSE_TIME).unwrap_or(0.0),
         perception: num(a, H_AI_PERCEPTION).unwrap_or(0.0),
         stealth: num(a, H_AI_STEALTH).unwrap_or(0.0),
+        hearing_range: num(a, H_AI_HEARING_RANGE).unwrap_or(0.0),
     }).unwrap_or(TypeAi { alignment: ALIGN_NONE, ..Default::default() });
     let inventory = e.child(h("inventory"));
     let limit = e.child(h("limit-weapon"));
@@ -819,6 +854,7 @@ pub fn parse_type(e: &Element, archive: &str, library: &str) -> Option<Character
             .filter(|&(fx, _)| fx != 0).collect()).unwrap_or_default(),
         footstep_type: int(e, H_FOOTSTEP).unwrap_or(-1),
         jump_sound: e.child(h("movement-sounds")).map_or(0, |m| name(m, h("jump-sound"))),
+        footprint_force: e.child(H_FOOTPRINT).and_then(|f| num(f, H_FOOTPRINT_FORCE)).unwrap_or(0.0),
         name_tag: name(e, H_NAME_TAG),
         skill: skill_data(e),
         award: part.child(H_AWARD).map(|a| Award {
@@ -903,6 +939,8 @@ pub fn parse_placements(root: &Element, archive: &str) -> Vec<Placement> {
                 goal_id: ai.and_then(|a| int(a, h("goal-id"))).unwrap_or(0),
                 vision_own: ai.and_then(|a| int(a, H_VISION_OWN)).unwrap_or(0) != 0,
                 field_of_view: ai.and_then(|a| num(a, H_FIELD_OF_VIEW)).unwrap_or(0.0),
+                hearing: ai.and_then(|a| num(a, H_HEARING)).unwrap_or(0.0),
+                hearing_own: ai.and_then(|a| int(a, H_HEARING_OWN)).unwrap_or(0) != 0,
             },
             weapons: inventory.map(|i| counted(i.children_named(h("weapon")))).unwrap_or_default(),
             items: inventory.map(|i| counted(i.children_named(H_AMMO_ITEM))).unwrap_or_default(),
