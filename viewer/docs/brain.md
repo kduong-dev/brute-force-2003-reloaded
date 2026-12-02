@@ -13,6 +13,7 @@ This page was split into one file per section (#393). [brain/README.md](brain/RE
 * [Its goals on routes (#336)](brain/goals-on-routes.md)
 * [Cover (#384)](brain/cover.md)
 * [The fallback: a target too close (#383)](brain/fallback.md)
+* [Calling for help (#388)](brain/calling-for-help.md)
 * [Held by a script](brain/held-by-a-script.md)
 * [Test hooks](brain/test-hooks.md)
 * [Verified](brain/verified.md)

@@ -11,8 +11,9 @@ the pursuit (#336), the cover (#384, "Cover" below), the fallback from a target 
 them (#385, #405: EVT_SHOT_AT's dodge, the hit reactions), the grenade throw (#386, "The AI's grenade
 throw" below), the goals that send a skill's toggle (#374: GOAL_ATTACK_MOLOTOV and
 GOAL_ATTACK_SM_GROUNDSHAKE, [NPC skills](../skills/npc-skills.md)), the goals a level's ai-triggers push
-over the brain's own (#428: e23's Supermutant bowling its Rollers, "Scripted goals" below); calling for
-help is #26's other part. The squad's
+over the brain's own (#428: e23's Supermutant bowling its Rollers, "Scripted goals" below), the calls for
+help an attack goal's start or a death makes to the friends within 15 m and the goals they draw (#388,
+"Calling for help" below). The squad's
 own AI (`squad_ai`, [squad.md](../squad/README.md)) and the
 test map's NPCs ([testtools.md](../testtools/npcs.md)) are unchanged; the hit reactions, death and blood
 are [enemies.md](../enemies.md)'s.
@@ -47,6 +48,7 @@ spawn with; the marines' mode isn't read yet.
 * [ATTACK_VARY's behaviours (#385)](vary.md)
 * [The goals run over the attack goal and its start again (#385, #405)](restarts.md)
 * [The AI's grenade throw (#386)](throw.md)
+* [Calling for help (#388)](calling-for-help.md)
 * [Scripted goals: an ai-trigger's list on the brain (#428)](scripted-goals.md)
 * [Held by a script](held-by-a-script.md)
 * [Test hooks](test-hooks.md)

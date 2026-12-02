@@ -107,7 +107,7 @@ timings are the code's):
 * **take06** (F2: the Ugly 83302960, the demo's h_eef1a370, put at its take position (-64.1,
   46.8), Tex 4.2 m from it): the game's goes ALERT, backsteps, starts DEBUG1 at 3.08 s and crouches
   at its cover point (-66.6, 37.8) 13.5 m from Tex by 8.1 s, then holds 11.6-13.6 m. The demo's
-  starts DEBUG1 at once (no ALERT: #26 part F) and takes the same point, h_157fd721 (9.5 m off,
+  starts DEBUG1 at once (no ALERT: #26 part G, #389) and takes the same point, h_157fd721 (9.5 m off,
   13.4 m from Tex's hips); h_eed0869f beside it is refused, Tex's hips being 3.9 m from it (under
   5). It's there 4.5 s later (the game's 5.0 s after its DEBUG1), crouches facing Tex and fires from
   the crouch at 13.4-13.5 m. Side by side at take06's 13 s the two crouch in the same spot. After

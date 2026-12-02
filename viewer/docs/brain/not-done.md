@@ -3,7 +3,8 @@
 ## Not done
 
 * #26: ATTACK_REPOS (h_0bb586cf's EVT_SHOT_BLOCKAGE goal: REPOSITION_LOS_TO_TGT's walk with fire;
-  its start 0x2aab0 isn't read), calling for help, investigating noises and bodies, the idle
+  its start 0x2aab0 isn't read), investigating noises and bodies (hearing, #387; GOAL_INVESTIGATE itself
+  runs, for a call for help: [calling-for-help.md](calling-for-help.md)), the idle
   variations (pauses, cautious looks, crouches, walks). (ATTACK_VARY's strafes, crouches and dodges and
   `default`'s REPOSITION_LOS_TO_TGT are #385's: [vary.md](vary.md); the grenade throw is #386's:
   [throw.md](throw.md), what it leaves is listed there.)
@@ -31,8 +32,7 @@
   game's answer is EVT_SHOT_BLOCKAGE's reposition, which needs world points, and a test map NPC has no
   brain to post it (the Red Hand 20 m from Tex: 38 s so from 21 s on; the 2.4 m walks before the third
   round hadn't met it).
-* Of the cover (#384), not done: the help call EVT_ALARM_CLOSE_RANGE the pick posts (part F); the
-  squad's side (a squad record's 10 s re-pick, the leader's EVT_ORDER_* broadcasts, FUN_0002fa90's
+* Of the cover (#384), not done: the squad's side (a squad record's 10 s re-pick, the leader's EVT_ORDER_* broadcasts, FUN_0002fa90's
   turns out of cover: no level character has a squad record); the arrival's slow-down
   (FUN_0002fba0); the look the pick sets toward its route (brain+0x478, the sensor's vtable +0x3c,
   brain+0x3c4 bit 14); the threat score's Molotov runner and grenadier cases; FUN_00023d00's second
@@ -58,6 +58,12 @@
   the 8 m rule, the three hits, the flank with its +30 degrees, DEBUG1's half-hit-points cover)
   aren't filmed, nor answers-384's peek with the grenades off or a live read of the hips (the restart
   across a throw is take06's, [throw.md](throw.md)).
+* Of the calls for help (#388): the look left and right (GOAL_INVESTIGATE_GUARD's update states 0 and 1, not
+  reached as read: the game's guard has no look-around either), GOAL_HIDE and HIDE_SLOPPY (#26 part H) that a
+  friend's death draws first, the alarm's bark, the turn's **rate** (the demo's shared walk turns at about 90
+  degrees a second, the game's at 137-178 by the tester's measure of #387's takes: it is the walk's, not the
+  alarm's), the turn made standing (FUN_00033b00) and its end by the steering's character push, the shot list's
+  K1 and K2 (never filmed): [calling-for-help.md](calling-for-help.md) has the list and the guesses.
 * Of the fallback (#383): the Shadoon's rocks (118) and pound (117, which needs the Shadoon's skill class; the Supermutant's
   pound, 116, is #374's: [NPC skills](../skills/npc-skills.md)), which its entry draws
   first; the crouch-to-stand wait before the walk; the line fe56cd97; a squad type's walk (it has no

@@ -47,9 +47,10 @@
 //!    as compiled (0x36c48-0x36c62 needs its timer's time left below zero, which the timer list's tick
 //!    never leaves: answers-385 §2.3), so the demo has none (#385; before, it tried every frame).
 //!
-//! What the demo leaves out (brain/cover.md "Cover", brain/not-done.md "Not done"): the help call
-//! EVT_ALARM_CLOSE_RANGE at the pick (#26 part F), the squad's broadcasts (EVT_ORDER_*: no level
-//! character has a squad record), the view's turn onto the look before the walk's first round
+//! The pick calls for help (EVT_ALARM_CLOSE_RANGE, #388, play_alarm.rs) when its target is seen.
+//!
+//! What the demo leaves out (brain/cover.md "Cover", brain/not-done.md "Not done"): the squad's
+//! broadcasts (EVT_ORDER_*: no level character has a squad record), the view's turn onto the look before the walk's first round
 //! (FUN_0004dc10's angle: the demo's aim is on the target at once), the arrival's slow-down (FUN_0002fba0: only a walk
 //! takes it, as for the follow), the facing the pick sets (char+0x1b4's +0x3c), the threat score's
 //! Molotov runner and grenadier cases (the score doesn't read the quick goal the grenade throw
@@ -599,11 +600,14 @@ fn pick(cv: &mut Cover, m: &mut Player, g: &mut Graph, ctx: &Ctx, min: f32, max:
     cv.radii = (min, max);
     let log = log_level();
     let now = m.sim_time;
-    // (a target is needed, 0x2f444; seen with a clear ray, it must be within the held gun's
-    // reach, FUN_00023d00, the two node positions apart, FUN_0001a850; the help call
-    // EVT_ALARM_CLOSE_RANGE it posts first is #26 part F's)
+    // (a target is needed, 0x2f444; seen with a clear ray, the help call EVT_ALARM_CLOSE_RANGE goes out first,
+    // 0x2f35c, and then it must be within the held gun's reach, FUN_00023d00, the two node positions apart,
+    // FUN_0001a850, or the goal refuses)
     let Some(target) = ctx.target else { return false };
     let apart = target.hips.distance(ctx.hips);
+    if target.seen {
+        alarm::call(m, target.who, "the cover pick", ctx.label);
+    }
     if target.seen && apart >= ctx.reach {
         if log > 0 {
             println!("t={now:.2} brain {}: no cover pick: its target {apart:.1} m off is beyond its gun's reach {:.1} m (FUN_00023d00)", ctx.label, ctx.reach);

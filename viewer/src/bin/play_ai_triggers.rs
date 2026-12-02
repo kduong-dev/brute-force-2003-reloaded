@@ -294,6 +294,7 @@ fn pop_to_bottom(u: &mut Player) {
 fn clear_events(u: &mut Player) {
     u.goals.fallback.clear_posted();
     u.goals.throw.fight_over();
+    alarm::clear(u);
     u.enemy.pending = None;
     u.enemy.queued.clear();
 }
@@ -419,6 +420,7 @@ fn end_own(m: &mut Player, cover: &mut cover::Cover, mut g: Option<&mut Graph>, 
     super::cover::end(cover, m, g.as_deref_mut());
     fallback::interrupted(m, g.as_deref_mut(), label, "a scripted goal");
     throw::interrupted(m, label);
+    alarm::interrupted(m, label);
     m.goals.took_over();
     if let Some(g) = g {
         routes::stop(m, g);

@@ -104,6 +104,11 @@
 //!    the Red Hand and the mutants) posts EVT_TGT_TOO_CLOSE, whose personality entry draws
 //!    ATTACK_FALLBACK over the attack goal: it walks 7 m of links away from the target facing it
 //!    and firing, and is done 5 m beyond the radius.
+//!  - **Calling for help** (#388, play_alarm.rs): an attack goal's start (and each time the demo starts it
+//!    again) posts EVT_ALARM_CLOSE_RANGE to the friends within 15 m, whose idle or patrolling brains answer with
+//!    GOAL_INVESTIGATE (a run to the point its target stood at, inside their home area); a character's death
+//!    names its killer to them (EVT_FRIEND_DEATH_NOISE). A brain in a fight never hears one, and the fight's attack goal
+//!    erases an INVESTIGATE it was running (the goal machine erases the record under a goal that took over).
 //!
 //!  - **The command mode** (`Command`, #318): every character's brain has one (brain+0x58, the
 //!    PCMD_ enum, name table 0x3bd210), which picks its personality from its type's `<ai>` and
@@ -495,6 +500,9 @@ pub struct Brain {
     target: Option<Who>,
     /// who shot at it since the last frame (registered by the next `sense`)
     attacked: Option<Who>,
+    /// the characters a call for help told it of since the last frame, which a quick goal made contacts
+    /// (ADD OBJ TO CONTACTS: a friend's death names its killer, play_alarm.rs), registered by the next `sense`
+    learned: Vec<Who>,
     /// its cover fields and GOAL_DEBUG1's (brain+0x510.., holder+0x758..: play_cover.rs, #384)
     pub cover: cover::Cover,
 }
@@ -1264,7 +1272,7 @@ pub fn spawned(m: &mut Player, t: &Trigger, level: &Level, ty: &CharacterType, p
     let gun_bonus = bonus.map_or(shots::ACCURACY_BONUS, |b| b as f32);
     let b = Brain {
         label, personality, home, go_home: home_point.is_some(), home_mode: home_mode(locomotion), home_name: home_at.map_or(0, |p| p.2), home_node: None,
-        home_refused: false, leash, base: None, refused: vec![], follows, accuracy, gun_bonus, target: None, attacked: None, cover: cover::Cover::default(),
+        home_refused: false, leash, base: None, refused: vec![], follows, accuracy, gun_bonus, target: None, attacked: None, learned: vec![], cover: cover::Cover::default(),
     };
     if log_on() {
         println!("t={:.2} brain {}: home {}{} (locomotion {locomotion}: {}), leash {}, sight {vision} m, field of view {fov} deg, accuracy {accuracy}%, \
@@ -1378,6 +1386,16 @@ pub fn sense(m: &mut Player, me: usize, sight: &[Seen], dt: f32) -> Option<(usiz
         if let Some(s) = sight.iter().find(|s| s.who == who && s.target && damage::hostile(s.team, team)) {
             if m.sensor.remember(who, s.hips) && log {
                 println!("t={:.2} brain {}: shot at by {who:?} {:.1} m off: a contact", m.sim_time, b.label, eye.distance(s.hips));
+            }
+        }
+    }
+    // the characters a friend's call named (its entry's quick goal ADD OBJ TO CONTACTS, FUN_0003a4a0 at 0x3a7a8:
+    // FUN_00039880 makes the front event's contact one of its contacts, the demo's own team test kept: a hostile
+    // one that is alive)
+    for who in std::mem::take(&mut b.learned) {
+        if let Some(s) = sight.iter().find(|s| s.who == who && s.target && damage::hostile(s.team, team)) {
+            if m.sensor.remember(who, s.hips) && log {
+                println!("t={:.2} brain {}: told of {who:?} {:.1} m off by a friend's call (ADD OBJ TO CONTACTS): a contact", m.sim_time, b.label, eye.distance(s.hips));
             }
         }
     }
@@ -1498,6 +1516,8 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     // (its home's world point, found once: the leash's home object, which `home_node` sets)
     let home = graph.as_deref_mut().and_then(|g| b.home_node(m, g));
     let known = m.sensor.contacts.len();
+    // (the own world point of each contact it sees now: the contact entry's +0x48, which its calls for help carry)
+    alarm::note(m, everyone);
     let foe = b.target.and_then(|w| goals::Foe::of(m, w, everyone));
     // (what the cover goals see of the fight this frame, play_cover.rs; FUN_00036970's verdict on the target
     // among it)
@@ -1518,6 +1538,30 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
         if turning {
             m.router.asked = 2;
         }
+        m.brain = Some(b);
+        return;
+    }
+    // calling for help (#388, play_alarm.rs): the calls of the friends round it (EVT_ALARM_CLOSE_RANGE 14.3,
+    // EVT_ALARM_LONG_RANGE 14.1: GOAL_INVESTIGATE; a friend's death, EVT_FRIEND_DEATH_NOISE 12 and what it
+    // spawns), taken by the goal machine when nothing outranks them: the fight's 18 and PATH_TOWARD_HOME's 20.19
+    // do (the calls are one-shot events, dropped then), the walk home's 1.5 and the base goal's 1 don't. A goal
+    // they drew runs here, over the calm goals below it
+    let toward = home.is_some() && goals::past_home(m, &b.leash, b.home_refused, goals::homeward(game, b.personality));
+    // (a fight that has just ended is ended before the goal a call drew takes the frame: the clean-up below isn't reached
+    // while that goal holds the character)
+    if known == 0 && !toward {
+        fight_ended(m, &mut b.cover, graph.as_deref_mut());
+    }
+    let called = alarm::run(m, graph.as_deref_mut(), game, b.personality, &b.leash, alarm::outrank(toward, known > 0, b.go_home), everyone, &b.label, dt);
+    b.learned.extend(called.learned);
+    if called.go_home && b.home.is_some() {
+        b.go_home = true;
+    }
+    if called.busy {
+        npc.face = m.yaw;
+        m.npc = Some(npc);
+        testtools::npc_ai(m, None, None, dt);
+        m.aim = false;
         m.brain = Some(b);
         return;
     }
@@ -1795,16 +1839,8 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
         m.brain = Some(b);
         return;
     }
-    // (the fight over: its goals' ends reset the route: FUN_0002e7b0, the attack goals', 0x28e70,
-    // PURSUE's, 0x2f900 ATTACK_COVER's and 0x36b50 DEBUG1's, which unclaim the cover point)
-    if m.goals.attack.is_some() {
-        m.goals.fight_over();
-        m.router.stop = None;
-        cover::end(&mut b.cover, m, graph.as_deref_mut());
-        if let Some(g) = graph.as_deref_mut() {
-            routes::stop(m, g);
-        }
-    }
+    // (the fight over: `fight_ended`, which the walk home (PATH_TOWARD_HOME, the early call above skips it) held off until now)
+    fight_ended(m, &mut b.cover, graph.as_deref_mut());
     // GOAL_MOVE_BACK from BF_TEST_MOVE_BACK with no fight on (play_fallback.rs): its walk, no target
     if m.goals.fallback.walk.is_some() {
         if let fallback::Out::Walking { .. } = fallback::run(m, graph.as_deref_mut(), game, b.personality, None, everyone, &b.label, None, dt) {
@@ -1875,6 +1911,21 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
         goals::stand(m);
     }
     m.brain = Some(b);
+}
+
+/// The fight is over for `m` (no contact left): the attack goal's and the pursuit's state dropped, the route reset and
+/// the cover point let go, once (nothing to do without an attack goal drawn). Its goals' ends reset the route (FUN_0002e7b0,
+/// the attack goals', 0x28e70 PURSUE's, 0x2f900 ATTACK_COVER's and 0x36b50 DEBUG1's, which unclaim the cover point).
+fn fight_ended(m: &mut Player, cover: &mut cover::Cover, mut g: Option<&mut bf_viewer::bf::nav::Graph>) {
+    if m.goals.attack.is_none() {
+        return;
+    }
+    m.goals.fight_over();
+    m.router.stop = None;
+    cover::end(cover, m, g.as_deref_mut());
+    if let Some(g) = g {
+        routes::stop(m, g);
+    }
 }
 
 /// What the cover goals see of `m`'s fight this frame (play_cover.rs `Ctx`; from its brain: its

@@ -56,9 +56,9 @@
 //!    whose entry lists GOAL_PURSUE: `default`'s GOAL_REPOSITION_LOS_TO_TGT 1 before GOAL_PURSUE 0
 //!    (#385, `reposition_start`, `reposition_walk`: a step to a linked point with a clear line to the
 //!    target, then the attack goal drawn again), GOAL_PURSUE when the reposition finds no point. The
-//!    demo's brain has no INVESTIGATE, GOTO, HIDE, SNIPE or
-//!    SCOUT goal, and posts no event with a point (no AI command triggers), so GOAL_IDLE's start
-//!    has none to route to.
+//!    demo's brain has no GOTO, HIDE, SNIPE or SCOUT goal, and the only events that post a point are the
+//!    calls for help (#388, play_alarm.rs: GOAL_INVESTIGATE runs to it), so GOAL_IDLE's start has none to
+//!    route to.
 //!  - **ATTACK_FALLBACK and MOVE_BACK** (#383, play_fallback.rs): over the attack goal, a walk away
 //!    from a target that came within its too-close radius, by a route of the link walk
 //!    (`Graph::away`), facing the target and firing at it (`go_facing`: the motion picked against the
@@ -92,9 +92,12 @@ pub fn plugin(app: &mut App) {
 }
 
 /// The goal numbers the demo's brains tell apart (the GOAL_ name table 0x3bcbb4): GOAL_ATTACK,
-/// GOAL_ATTACK_VARY, GOAL_PURSUE, GOAL_ATTACK_COVER, GOAL_PATH_TOWARD_HOME, GOAL_DEBUG1.
+/// GOAL_ATTACK_VARY, GOAL_PURSUE, GOAL_ATTACK_COVER, GOAL_PATH_TOWARD_HOME, GOAL_DEBUG1, and the two goals
+/// that stand and fire, GOAL_ATTACK_GUARD (14) and GOAL_ATTACK_GUARD_CROUCH (43).
 pub const GOAL_ATTACK: i64 = 7;
 pub const GOAL_ATTACK_VARY: i64 = 8;
+pub const GOAL_ATTACK_GUARD: i64 = 14;
+pub const GOAL_ATTACK_GUARD_CROUCH: i64 = 43;
 pub const GOAL_PURSUE: i64 = 10;
 pub const GOAL_ATTACK_COVER: i64 = 19;
 /// GOAL_REPOSITION_LOS_TO_TGT (110, the GOAL_ name table 0x3bcbb4; start 0x2a1e0, end 0x2a330 ->
@@ -240,6 +243,14 @@ pub struct Goals {
     /// the goals a level's ai-triggers pushed over the brain's own, and the AI inventory's selection
     /// (#428, play_ai_triggers.rs)
     pub script: ai_triggers::Stack,
+    /// the calls for help it made and was told of, and the goal they drew (GOAL_INVESTIGATE, INVESTIGATE_GUARD:
+    /// #388, play_alarm.rs)
+    pub alarm: alarm::State,
+    /// the standing attack goal's start (ATTACK_GUARD, GUARD_CROUCH: 0x31943) has posted its call for help. The
+    /// approaching goals' start is `approach` at `Start`, which posts as it runs; a standing goal has no approach, so
+    /// this flag stands for it, cleared wherever the goal's start would run again (`fight_over`, `fight_paused`,
+    /// `restart_attack`, `redraw_attack`, `stuck_guard`)
+    called: bool,
 }
 
 /// The attack goal's approach (brain+0x4a8, FUN_0002e490 / FUN_0002e9c0): 0 not decided (the
@@ -317,6 +328,8 @@ impl Goals {
                 },
                 Approach::Start => "attack",
             }
+        } else if let Some(n) = self.alarm.name() {
+            n
         } else if self.home {
             "RETURN_HOME"
         } else if self.chain.is_some() {
@@ -332,6 +345,7 @@ impl Goals {
     pub fn fight_over(&mut self) {
         self.attack = None;
         self.approach = Approach::Start;
+        self.called = false;
         self.pursuit = Pursuit::Off;
         self.seen_for = 0.0;
         self.no_ray = 0.0;
@@ -354,6 +368,7 @@ impl Goals {
     /// `cover::fight` start them again).
     pub fn restart_attack(&mut self) {
         self.approach = Approach::Start;
+        self.called = false;
         self.pursuit = Pursuit::Off;
     }
 
@@ -362,6 +377,7 @@ impl Goals {
     /// from a target too close is over (its route is reset with the rest, the caller's).
     pub fn fight_paused(&mut self) {
         self.approach = Approach::Start;
+        self.called = false;
         self.pursuit = Pursuit::Off;
         self.fallback.walk = None;
         // (a Molotov Mutant's run that was cut off starts again; one that has sent its toggle never ends)
@@ -391,6 +407,7 @@ impl Goals {
     pub fn redraw_attack(&mut self) {
         self.attack = None;
         self.approach = Approach::Start;
+        self.called = false;
         self.pursuit = Pursuit::Off;
     }
 
@@ -1069,6 +1086,12 @@ pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, pursue:
     }
     let Some(clamp) = approaches(goal) else {
         m.router.stop = None;
+        // (the standing goals' start posts the call for help first of all, ATTACK_GUARD and GUARD_CROUCH at 0x31943: once
+        // each time the goal starts, the approaching goals' being `Approach::Start` below; play_alarm.rs)
+        if !m.goals.called && matches!(goal, GOAL_ATTACK_GUARD | GOAL_ATTACK_GUARD_CROUCH) {
+            m.goals.called = true;
+            alarm::call(m, foe.who, "GOAL_ATTACK_GUARD's start", label);
+        }
         return Act::Stands;
     };
     let stop = stop_short(standoff, near);
@@ -1089,6 +1112,10 @@ pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, pursue:
         return Act::Failed;
     }
     if m.goals.approach == Approach::Start {
+        // (the goal's start's first act: the call for help, EVT_ALARM_CLOSE_RANGE at 15 m, with a target that has a
+        // contact entry: GOAL_ATTACK 0x2e538 before anything; ATTACK_VARY 0x2caf8 once it hasn't refused at its
+        // home area's edge, 0x2cac2, which returned above: play_alarm.rs)
+        alarm::call(m, foe.who, if clamp { "GOAL_ATTACK's start" } else { "GOAL_ATTACK_VARY's start" }, label);
         // (the goal's start: approach 1 when FUN_00023ee0 lets it and the budgeted route is found;
         // a route over the budget, or none, marks the target unreachable at once, its contact's
         // +0x80 bit 6 with +0x84 2 s: FUN_0002e490 at 0x2e70e, FUN_0002c9d0 at 0x2cc9f; so no
@@ -1334,17 +1361,22 @@ pub fn stuck_guard(m: &mut Player) -> bool {
     if !m.brain.as_ref().is_some_and(|b| !b.follows()) {
         return false;
     }
-    let Some(unseen) = brain::target(m).and_then(|w| m.sensor.unseen(w)) else { return false };
+    let Some(target) = brain::target(m) else { return false };
+    let Some(unseen) = m.sensor.unseen(target) else { return false };
     if unseen >= GUARD_SEEN {
         return false;
     }
     m.goals.guard = GUARD_TIME;
     m.goals.approach = Approach::Start;
+    m.goals.called = false;
     m.goals.pursuit = Pursuit::Off;
     m.router.stop = None;
     if log_on() {
         println!("t={:.2} {}: stuck with its target seen {unseen:.1} s ago: GOAL_ATTACK_GUARD for {GUARD_TIME} s (FUN_00042620)", m.sim_time, unit_name(m));
     }
+    // (the pushed ATTACK_GUARD's start posts the call for help, 0x31943, as any attack goal's does: play_alarm.rs)
+    let label = m.brain.as_ref().map(|b| b.label().to_string()).unwrap_or_default();
+    alarm::call(m, target, "GOAL_ATTACK_GUARD's start (the stuck handling's push)", &label);
     true
 }
 
