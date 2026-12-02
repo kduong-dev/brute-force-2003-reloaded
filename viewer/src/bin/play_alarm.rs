@@ -613,8 +613,10 @@ pub fn run(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: 
     // the calls delivered since its last step join the queue
     let calls = std::mem::take(&mut m.goals.alarm.inbox);
     // (a heard shot's line is asked once a step: a grenade's re-posts reach a brain once for each hostile brain near the
-    // blast, all in one frame, and take20's Ugly barked once; whether the game's handler, which runs the 48 case for
-    // each delivery, asks again isn't settled: viewer/docs/brain/hearing.md)
+    // blast, all in one frame, and take20's Ugly barked once. The game's 48 case asks at every delivery while a 48 is
+    // the queue's front (0x3defb-0x3df03, no once-a-step guard), but every e36f9a08 block has replay-delay 60, so the
+    // gate refuses the repeats; one ask a step differs only in its rolls for a set whose probability is under 100
+    // (the squad's and the marines', whose brains take no events in the demo): viewer/docs/brain/hearing.md)
     let mut asked = false;
     for c in calls {
         if now - c.at > STALE {

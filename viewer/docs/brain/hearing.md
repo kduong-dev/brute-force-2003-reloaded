@@ -48,8 +48,10 @@ edge, 16 a held trigger, 17-18 the gaits, 19-20 a grenade, 21 a Bower 20.
   handler at once (FUN_0004b8f0), the poster's own included, so **its 48 is queued before its 9**: the front then, it asks
   the line e36f9a08 (take20: one bark at the delivery). The demo delivers the re-post at once too, before the 9. When several
   hostile brains near the blast re-post, a brain gets the 48 once for each, in the same frame; the game's handler runs the
-  48 case for each delivery, and whether it asks the line again then (the gate would likely refuse a repeat at once) isn't
-  settled: the demo asks it once a step. `default`'s entry for the 9 (16.5, over the re-post's 13): NOOP with ADD OBJ TO
+  48 case for each delivery and asks the line every time a 48 is the queue's front (0x3defb-0x3df03, no once-a-step guard);
+  every e36f9a08 block has `replay-delay` 60, so the gate refuses the repeats. The demo asks it once a step, which differs
+  only in the rolls of a set whose `probability` is under 100 (the squad's and the Confed marines', whose brains take no
+  events in the demo). `default`'s entry for the 9 (16.5, over the re-post's 13): NOOP with ADD OBJ TO
   CONTACTS (the thrower: a contact, and its first EVT_FIRST_ENEMY_KNOWN) and QG_RESET_CAUTIOUS_IDLE_TIMER, spawning EVT_USER0
   ("pursue contact": GOAL_PURSUE at 17) and RETURN_HOME. take20's blind Ugly 8.5 m off drew **PURSUE**, not INVESTIGATE,
   walked 1.7 m toward Tex for 0.94 s, then IDLE_VARY and a short RETURN_HOME. The demo strikes PURSUE out (the goal machine

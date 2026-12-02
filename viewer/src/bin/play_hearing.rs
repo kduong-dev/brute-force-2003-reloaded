@@ -61,7 +61,8 @@
 //! contains, any case, hears with h from then on: the takes' sensor edit, flag +6 and +0x28);
 //! `BF_TEST_VISION=<name>,<m>[;...]` (its sight distance set to m: the blind Ugly of the S2 takes). The module
 //! adds no system: its posts are made in the characters' step, its delivery and its hooks run inside play.rs
-//! `update_player`, as play_alarm.rs's do, so the schedule keeps its order (#240).
+//! `update_player`, as play_alarm.rs's do, and a grenade's re-post is delivered from `blast`, called in
+//! `fly_grenades` (ordered after `update_player`), so the schedule keeps its order (#240).
 
 use bf_viewer::bf::weapon::WeaponDef;
 
