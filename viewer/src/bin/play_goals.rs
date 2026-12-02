@@ -52,9 +52,9 @@
 //!    ATTACK_VARY. GOAL_PURSUE runs when the ray to the target has met
 //!    something for LOST_SIGHT s (FUN_0002e330's EVT_TGT_LOST_SIGHT, whose entry's
 //!    REPOSITION_LOS_TO_TGT is #26's) for a personality whose entry lists it. The demo's brain
-//!    has no INVESTIGATE, GOTO, HIDE, SNIPE or
-//!    SCOUT goal, and posts no event with a point (no AI command triggers), so GOAL_IDLE's start
-//!    has none to route to.
+//!    has no GOTO, HIDE, SNIPE or SCOUT goal, and the only events that post a point are the calls
+//!    for help (#388, play_alarm.rs: GOAL_INVESTIGATE runs to it), so GOAL_IDLE's start has none
+//!    to route to.
 //!  - **ATTACK_FALLBACK and MOVE_BACK** (#383, play_fallback.rs): over the attack goal, a walk away
 //!    from a target that came within its too-close radius, by a route of the link walk
 //!    (`Graph::away`), facing the target and firing at it (`go_facing`: the motion picked against the
@@ -216,6 +216,9 @@ pub struct Goals {
     /// the goals a level's ai-triggers pushed over the brain's own, and the AI inventory's selection
     /// (#428, play_ai_triggers.rs)
     pub script: ai_triggers::Stack,
+    /// the calls for help it made and was told of, and the goal they drew (GOAL_INVESTIGATE, INVESTIGATE_GUARD:
+    /// #388, play_alarm.rs)
+    pub alarm: alarm::State,
 }
 
 /// The attack goal's approach (brain+0x4a8, FUN_0002e490 / FUN_0002e9c0): 0 not decided (the
@@ -274,6 +277,8 @@ impl Goals {
                 Approach::Standing => "attack: stands",
                 Approach::Start => "attack",
             }
+        } else if let Some(n) = self.alarm.name() {
+            n
         } else if self.home {
             "RETURN_HOME"
         } else if self.chain.is_some() {
@@ -965,6 +970,12 @@ pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, pursue:
     // edge with the target outward, so it fights from there; GOAL_ATTACK, `clamp`, has no such test)
     let edge = !clamp && leash.at_edge(m.position, foe.at);
     if m.goals.approach == Approach::Start {
+        // (the goal's start's first act: the call for help, EVT_ALARM_CLOSE_RANGE at 15 m, with a target that has a
+        // contact entry: GOAL_ATTACK 0x2e538 before anything; ATTACK_VARY 0x2caf8 once it hasn't refused at its
+        // home area's edge, 0x2cac2: play_alarm.rs)
+        if clamp || !edge {
+            alarm::call(m, foe.who, if clamp { "GOAL_ATTACK's start" } else { "GOAL_ATTACK_VARY's start" }, label);
+        }
         // (the goal's start: approach 1 when FUN_00023ee0 lets it and the budgeted route is found;
         // a route over the budget, or none, marks the target unreachable at once, its contact's
         // +0x80 bit 6 with +0x84 2 s: FUN_0002e490 at 0x2e70e, FUN_0002c9d0 at 0x2cc9f; so no

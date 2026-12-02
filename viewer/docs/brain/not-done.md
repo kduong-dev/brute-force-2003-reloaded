@@ -3,11 +3,10 @@
 ## Not done
 
 * #26: the attack goals' other moves (strafes, crouches out of cover, repositioning for a clear
-  line), calling for help, investigating noises and bodies,
-  the idle variations (pauses, cautious looks, crouches, walks). The grenade throw is #386's
-  ([throw.md](throw.md); what it leaves is listed there).
-* Of the cover (#384), not done: the help call EVT_ALARM_CLOSE_RANGE the pick posts (part F); the
-  squad's side (a squad record's 10 s re-pick, the leader's EVT_ORDER_* broadcasts, FUN_0002fa90's
+  line), investigating noises and bodies (hearing, #387; GOAL_INVESTIGATE itself runs, for a call
+  for help: [calling-for-help.md](calling-for-help.md)), the idle variations (pauses, cautious looks,
+  crouches, walks). The grenade throw is #386's ([throw.md](throw.md); what it leaves is listed there).
+* Of the cover (#384), not done: the squad's side (a squad record's 10 s re-pick, the leader's EVT_ORDER_* broadcasts, FUN_0002fa90's
   turns out of cover: no level character has a squad record); the fire on the walk to cover and back (FUN_00024f80 at
   20 and 35 degrees: the demo's enemy drive holds fire while it moves); the arrival's slow-down
   (FUN_0002fba0); the look the pick sets toward its route (brain+0x478, the sensor's vtable +0x3c,
@@ -32,6 +31,10 @@
   the 8 m rule, the three hits, the flank with its +30 degrees, DEBUG1's half-hit-points cover)
   aren't filmed, nor answers-384's peek with the grenades off or a live read of the hips (the restart
   across a throw is take06's, [throw.md](throw.md)).
+* Of the calls for help (#388): the look left and right (GOAL_INVESTIGATE_GUARD's update states 0 and 1, not
+  reached as read), GOAL_HIDE and HIDE_SLOPPY (#26 part H) that a friend's death draws first, the alarm's bark, a
+  goal pushed over a running INVESTIGATE (one alarm goal at a time), the shot list's K1 and K2 (never filmed)
+  and the footage of the call itself: [calling-for-help.md](calling-for-help.md) has the list and the guesses.
 * Of the fallback (#383): the Shadoon's rocks (118) and pound (117, which needs the Shadoon's skill class; the Supermutant's
   pound, 116, is #374's: [NPC skills](../skills/npc-skills.md)), which its entry draws
   first; the crouch-to-stand wait before the walk; the line fe56cd97; MOVE_BACK's own draw

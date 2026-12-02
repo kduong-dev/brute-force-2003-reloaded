@@ -94,6 +94,11 @@ pub const QG_IDLE_TIME: u32 = 0xED46_A645;
 /// cover (the walk to it, ATTACK_COVER's state 7 and 8: FUN_0002fd40, GOAL_THROW_GRENADE pushed through
 /// FUN_00024540) and its THROW_GRENADE has the shorter minimum distance (0x34cfc: 9 m, not 11).
 pub const QG_GRENADIER: u32 = 0xE157_5D8D;
+/// h_f765fc45, "ADD OBJ TO CONTACTS" (FUN_0003a4a0 at 0x3a7a8-0x3a7e9: the front event's contact becomes a
+/// kind-1 entry of the brain's contacts, FUN_00039880, and the first one posts EVT_FIRST_ENEMY_KNOWN): the
+/// quick goal of `default`'s EVT_USER1 (69, "QUICK GOAL!!! QG ADD OBJ TO CONTACTS being set here"), which
+/// a friend's death (EVT_FRIEND_DEATH_NOISE's spawn) and a shot while no enemy is known both reach.
+pub const QG_ADD_CONTACT: u32 = 0xF765_FC45;
 /// An entry's quick goal list (h_f48f8744) and a quick goal of it (h_edf09800).
 const H_QUICK_GOALS: u32 = 0xF48F_8744;
 const H_QUICK_GOAL: u32 = 0xEDF0_9800;

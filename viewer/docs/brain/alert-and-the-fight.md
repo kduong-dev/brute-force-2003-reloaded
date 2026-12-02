@@ -26,6 +26,11 @@ With a contact known the brain fights: its attack goal's approach and pursuit wa
   #26's;
 * once it knows no contact it takes up its base goal again, home first if a shot sent it there.
 
+**Calling for help** (#388, [calling-for-help.md](calling-for-help.md)): every attack goal's start (and each time the demo
+starts it again) posts EVT_ALARM_CLOSE_RANGE to the characters within 15 m whose side it isn't hostile to, which a friend
+that is idle or walking its patrol answers with GOAL_INVESTIGATE (a run to the point its target stood at, inside its
+home area), and a character's death names its killer to them; a friend already fighting never hears it.
+
 Its personality's EVT_ENEMY_SEEN draws the attack goal (GOAL_DEBUG1 for `default`'s line,
 ATTACK_GUARD / ATTACK_GUARD_CROUCH for h_0bb586cf, ATTACK_COVER for h_eed3a76a) and posts
 EVT_USER0 (GOAL_PURSUE) and EVT_USER1 (GOAL_HIDE). The approach and the pursuit are #336's

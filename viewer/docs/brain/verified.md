@@ -431,3 +431,15 @@ todo/28-tutorial's takes:
   which `took_over` had made dead by dropping the walk first), the use at 22.53 s, the goal done at 23.60 s.
   `BF_GRENADE_LOG`'s "m from the thrower" for an AI grenade is from the hand it left ("57.3 m from the hand it
   left" for a Molotov over the ledge's edge). `cargo build --bins` clean, `cargo test --bins` 436 passed.
+* **Calling for help** (#388, [calling-for-help.md](calling-for-help.md); the recipes of [test-hooks.md](test-hooks.md), 15 fps captures, the
+  branch against main's exe a14f197): **a call that reaches no idle friend changes nothing**: e23's cover stagings (take06 and
+  take07's, the third Ugly's fallback) and #386's two throw stagings, 300 pictures each, **0 differ** between main and the branch
+  while the log shows the calls made (told nobody, or a friend already fighting that drops it at 18). **The tutorial's first patrol
+  differs where a call reaches the follower**: terrorist_2's cover pick at 16.60 s calls and terrorist_18, 3.9 m off and on its patrol,
+  turns 0.5 s and runs toward Tex's point until it sees him at 19.00 s (main: 17.60 s); the first differing picture (frame 279) shows the
+  follower's blip elsewhere on the radar (29 to 669 pixels there through frame 306) and the pictures from frame 309 differ
+  wholly, as the two fights go their own ways (the aim helper's pick, hit rolls, the camera). take08 of todo/132-mutants
+  shows two answers inside 15 m (7.8 m: the Molotov Mutant 0a820's INVESTIGATE as f6110's ATTACK_VARY starts; 13.9 m: 21d30's as 08b90's
+  ATTACK_COVER starts) and the leash's refusal (the Uglys' 9 m areas); the demo, staged as the first pair, reaches the same
+  (INVESTIGATE for the Molotov Mutant 8.6 m off, a refusal for the Uglys). The unit tests: the radius's inclusive 3D test, the facing's
+  acos 0.98, INVESTIGATE_GUARD's memory, a door's first point.

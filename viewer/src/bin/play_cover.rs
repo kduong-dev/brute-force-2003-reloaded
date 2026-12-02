@@ -41,9 +41,10 @@
 //!    FUN_0004a280, `outnumbered`), else ATTACK_VARY; the cover ended (done or failed), ATTACK_VARY
 //!    (0x36b70), and from ATTACK_VARY, 5 s on, cover again whenever FUN_00036970 says so.
 //!
-//! What the demo leaves out (brain/cover.md "Cover", brain/not-done.md "Not done"): the help call
-//! EVT_ALARM_CLOSE_RANGE at the pick (#26 part F), the squad's broadcasts (EVT_ORDER_*: no level
-//! character has a squad record), the fire on
+//! The pick calls for help (EVT_ALARM_CLOSE_RANGE, #388, play_alarm.rs) when its target is seen.
+//!
+//! What the demo leaves out (brain/cover.md "Cover", brain/not-done.md "Not done"): the squad's
+//! broadcasts (EVT_ORDER_*: no level character has a squad record), the fire on
 //! the walk to cover and back (FUN_00024f80 at 20 and 35 degrees: the demo's enemy drive holds fire
 //! while it moves, play_enemies.rs `step`), the arrival's slow-down (FUN_0002fba0: only a walk
 //! takes it, as for the follow), the facing the pick sets (char+0x1b4's +0x3c), the threat score's
@@ -586,11 +587,15 @@ fn pick(cv: &mut Cover, m: &mut Player, g: &mut Graph, ctx: &Ctx, min: f32, max:
     cv.radii = (min, max);
     let log = log_level();
     let now = m.sim_time;
-    // (a target is needed, 0x2f444; seen with a clear ray, it must be within the held gun's
-    // reach, FUN_00023d00, the two node positions apart, FUN_0001a850; the help call
-    // EVT_ALARM_CLOSE_RANGE it posts first is #26 part F's)
+    // (a target is needed, 0x2f444; seen with a clear ray, the help call EVT_ALARM_CLOSE_RANGE goes out first,
+    // 0x2f35c, and then it must be within the held gun's reach, FUN_00023d00, the two node positions apart,
+    // FUN_0001a850, or the goal refuses. The retry a DEBUG1 in ATTACK_VARY makes each frame is the demo's own
+    // reading of a branch the game never takes, answers-385 §2.3: it calls for no help)
     let Some(target) = ctx.target else { return false };
     let apart = target.hips.distance(ctx.hips);
+    if target.seen && why != Pick::Retry {
+        alarm::call(m, target.who, "the cover pick", ctx.label);
+    }
     if target.seen && apart >= ctx.reach {
         if log > u8::from(why == Pick::Retry) {
             println!("t={now:.2} brain {}: no cover pick: its target {apart:.1} m off is beyond its gun's reach {:.1} m (FUN_00023d00)", ctx.label, ctx.reach);

@@ -37,8 +37,9 @@ read, and the route machinery, are [nav.md](../nav/enemies-on-routes.md)'s "The 
 * **No stall guess.** A goal whose route can't be found refuses at its start (RETURN_HOME for
   good, PATROL drawn again), as the game's do.
 
-The demo's brain has no INVESTIGATE, GOTO, HIDE, SNIPE or SCOUT draw and no event posts a point,
-so GOAL_IDLE's route to one isn't reached; those goals and ATTACK_VARY's state 2 are #26's.
+The demo's brain has no GOTO, HIDE, SNIPE or SCOUT draw, and the only events that post a point are the calls for
+help (#388: EVT_ALARM_CLOSE_RANGE, whose GOAL_INVESTIGATE runs to it, [calling-for-help.md](calling-for-help.md)), so
+GOAL_IDLE's route to one isn't reached; those goals and ATTACK_VARY's state 2 are #26's.
 
 **GOAL_ATTACK_MOLOTOV** (114, #374, `play_special_goals.rs`): the Molotov Mutant's personality draws it for EVT_ENEMY_SEEN, and it
 is not the attack goals' approach: the route to the target by GOAL_PURSUE's start (0x2c630, the goal holder's vtable +0x98, refused

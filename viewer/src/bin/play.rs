@@ -1322,6 +1322,7 @@ fn main() {
         .add_plugins(hud_fade::plugin)
         .add_plugins(fallback::plugin)
         .add_plugins(throw::plugin)
+        .add_plugins(alarm::plugin)
         .add_plugins(ai_triggers::plugin)
         .add_plugins(demo_music::plugin)
         .add_plugins(determinism::plugin)
@@ -1538,6 +1539,8 @@ mod hud_fade;
 mod fallback;
 #[path = "play_throw.rs"]
 mod throw;
+#[path = "play_alarm.rs"]
+mod alarm;
 #[path = "play_special_goals.rs"]
 mod special_goals;
 #[path = "play_ai_triggers.rs"]
@@ -6668,6 +6671,11 @@ fn take_hit(u: &mut Player, game: &Game, amount: f32, cause: chatter::Cause, pus
         // carrier blast's own, play_bio.rs)
         if !u.vaporised {
             chatter::death(u, cause);
+        }
+        // (a character's brain tells the friends within 15 m of its death, when a character killed it:
+        // EVT_FRIEND_DEATH_NOISE, the handler's death case 0x3e670, play_alarm.rs)
+        if let Some(killer) = cause.by {
+            alarm::died(u, killer);
         }
         return;
     }
