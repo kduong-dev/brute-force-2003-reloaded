@@ -17,11 +17,17 @@
 //!
 //! **What stands still** (FUN_00068d20 paused): the whole world update, which `frame_dt` has at 0
 //! with the clock held (the characters, the AI, the effects, the timers, the doors, a grenade's
-//! fuse, the match's clock), the HUD's update (`hud_step`), and **all sound**: the sound system's
+//! fuse, the match's clock), the HUD's update (`hud_step`, the squad-switch chevrons' clock too:
+//! play_hud.rs `AppClock`), the player controller's (it returns at once under a modal menu,
+//! 0x1332b8-0x1332cc: `modal_pause()` in play.rs, so a grenade's charge and the item section stand
+//! and a button still held reads again at the close, and pausing mid-charge doesn't throw it), the
+//! triggers' update (the events queued wait for the close), and **all sound**: the sound system's
 //! pause (FUN_0007a360 with its argument set, which a modal menu of request flags 0x13 gives it:
 //! FUN_001824e0 pauses every playing voice of the four classes, sfx, speech, ambient and music, in
 //! place) is every voice that plays at the pause paused and, at the close, resumed where it was
-//! (`hold`): no fade, no restart. The menu's own sounds start after the pause and play. The draw
+//! (`hold`): no fade, no restart. The menu's own sounds start after the pause and play, as voices
+//! of their own (`MenuVoice`); a voice that starts while the clock is held (the first paused frame
+//! still runs part of the world) is created paused and resumed at the close (`quiet`). The draw
 //! goes on: the world as it stood, no dim and no blur, the HUD as it stood, the panel over it (its
 //! top and bottom bands let the world through, alpha 180, its body is opaque).
 //!
@@ -111,11 +117,12 @@
 //!    pressed key's, so every system that reads the keys sees them (the tutorial's START gate,
 //!    the mouse's release); `start` and `back` are the pad's, which has no entity under
 //!    BF_BACKGROUND.
-//!  * `BF_PAUSE_PROBE=<s>[,<s>...]`: a silent voice (a looping menu sound at volume 0, a real
+//!  * `BF_PAUSE_PROBE=<s>[m][,<s>[m]...]`: a silent voice (a looping menu sound at volume 0, a real
 //!    sink with no sound) is started at each of those times of the run's clock, and with
 //!    BF_PAUSE_LOG each prints whether its sink is paused or playing as that changes: the sound
-//!    pause can be seen under BF_MUTE, which starts none of the world's. A voice started while the
-//!    menu is up is the menu's own kind and keeps playing.
+//!    pause can be seen under BF_MUTE, which starts none of the world's. A world voice (`5`) that
+//!    starts while the menu is up is held as it appears and resumed at the close; one of the menu's
+//!    own kind (`5m`, a `MenuVoice`) keeps playing. First map of the run only, as the presses.
 //!  * `BF_MATCH_QUIT=select`: QUIT in a match goes to that map's SELECT MISSION instead of the
 //!    main menu (`MATCH_QUIT`).
 //!  * `BF_PAUSE_LOG=1`: the menu's events (open, each press and what it did, the close, the clock
@@ -579,14 +586,27 @@ static HOOK_SPENT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool
 // ---------------------------------------------------------------------------------------------
 
 /// A row's text nodes (see `build`) and the colours they are drawn in: the style's `color-normal`
-/// and the `color-selected` its pulse starts from. AIMING's has the spinner's value besides, with
-/// its own style's.
+/// and the `color-selected` its pulse starts from (`pulses`: unless the style says
+/// `enable-selection-pulse="false"`, then it stays at `color-selected`: FUN_000ef3a0). AIMING's has
+/// the spinner's value besides.
 struct RowNodes {
     row: Row,
     label: Entity,
     normal: [u8; 4],
     selected: [u8; 4],
-    value: Option<(Entity, [u8; 4], [u8; 4])>,
+    pulses: bool,
+    value: Option<ValueNode>,
+}
+
+/// AIMING's spinner value: its text node, its own style's colours and its two choices' texts
+/// (`MenuItem::entries`: STANDARD, INVERTED), of which `animate` writes the one the menu has chosen
+/// (the text item the spinner makes of its selected entry, FUN_0010c660, 0x10c490).
+struct ValueNode {
+    node: Entity,
+    normal: [u8; 4],
+    selected: [u8; 4],
+    pulses: bool,
+    texts: [String; 2],
 }
 
 /// The menu while it is up: its state, its nodes, its box.
@@ -613,6 +633,8 @@ pub struct PauseMenu {
     /// the game's pause to take (true) or give back (false) at the next frame's start: the app's
     /// pause is queued, the session takes it at its next pre-update (0x7a320, FUN_0007a230)
     hold: Option<bool>,
+    /// the game's clock is held by the menu now (`hold` took it and has not given it back)
+    holding: bool,
     /// the sound voices (entities with an AudioSink) the pause stopped, to resume
     voices: Vec<Entity>,
     /// seconds of the run since the LOADING cover went (real time; the capture's steps)
@@ -625,9 +647,9 @@ pub struct PauseMenu {
     /// the hook's pad presses of this frame
     start: bool,
     back: bool,
-    /// BF_PAUSE_PROBE: the times its voices start (None once started), and each started voice's
-    /// last logged state (paused or not)
-    probes: Vec<Option<f32>>,
+    /// BF_PAUSE_PROBE: the times its voices start (None once started; whether it is the menu's own
+    /// kind), and each started voice's last logged state (paused or not)
+    probes: Vec<Option<(f32, bool)>>,
     probed: Vec<Option<bool>>,
     /// BF_PAUSE_LOG
     log: bool,
@@ -636,6 +658,11 @@ pub struct PauseMenu {
 /// A BF_PAUSE_PROBE voice: its number.
 #[derive(Component)]
 struct Probe(usize);
+
+/// A voice of the menu's own (its move, flip and select sounds, `play`): it plays through the
+/// pause, which holds every other voice (`hold`, `quiet`).
+#[derive(Component)]
+struct MenuVoice;
 
 impl PauseMenu {
     /// Whether the menu is up (in any state: a box too).
@@ -683,6 +710,8 @@ pub fn plugin(app: &mut App) {
         .init_resource::<TestLook>()
         .add_systems(OnEnter(AppState::Playing), begin)
         .add_systems(OnExit(AppState::Playing), end)
+        // (a voice that starts under the pause is held as it appears, `quiet`)
+        .add_observer(quiet)
         // (the hook's keys go in as keyboard events before bevy_input reads them)
         .add_systems(First, inject.after(EventUpdates).run_if(in_state(AppState::Playing)))
         // (the pause is taken and given back at a frame's start, before any system reads the
@@ -698,7 +727,16 @@ pub fn plugin(app: &mut App) {
 fn begin(mut menu: ResMut<PauseMenu>, mut look: ResMut<TestLook>) {
     let spent = HOOK_SPENT.load(std::sync::atomic::Ordering::Relaxed);
     let presses = if spent { vec![] } else { std::env::var("BF_TEST_PAUSE").map(|v| parse_presses(&v)).unwrap_or_default() };
-    let probes = std::env::var("BF_PAUSE_PROBE").map(|v| v.split(',').filter_map(|t| t.trim().parse().ok().map(Some)).collect()).unwrap_or_default();
+    // (BF_PAUSE_PROBE's `<s>m`: a voice of the menu's own kind. First map only, as the presses)
+    let probes = if spent {
+        vec![]
+    } else {
+        std::env::var("BF_PAUSE_PROBE").map(|v| v.split(',').filter_map(|t| {
+            let t = t.trim();
+            let own = t.ends_with('m');
+            t.trim_end_matches('m').parse().ok().map(|at| Some((at, own)))
+        }).collect()).unwrap_or_default()
+    };
     *menu = PauseMenu { presses, log: std::env::var("BF_PAUSE_LOG").is_ok(), probes, ..default() };
     look.0 = 0.0;
 }
@@ -709,6 +747,7 @@ fn end(mut menu: ResMut<PauseMenu>) {
     set_paused(PAUSE, false);
     menu.open = None;
     menu.hold = None;
+    menu.holding = false;
     menu.voices.clear();
     HOOK_SPENT.store(true, std::sync::atomic::Ordering::Relaxed);
 }
@@ -769,19 +808,29 @@ fn inject(time: Res<Time<Real>>, mut menu: ResMut<PauseMenu>, mut look: ResMut<T
     }
 }
 
-/// BF_PAUSE_PROBE's voices (see the module notes): started at their times, logged as their sinks
-/// pause and resume.
+/// BF_PAUSE_PROBE's voices (see the module notes): started at their times, and with BF_PAUSE_LOG
+/// printed as their sinks pause and resume.
 fn probe(mut commands: Commands, mut menu: ResMut<PauseMenu>, game: Res<GameData>, mut sources: ResMut<Assets<AudioSource>>, voices: Query<(&Probe, &AudioSink)>) {
     let now = menu.clock;
     for n in 0..menu.probes.len() {
-        if menu.probes[n].is_some_and(|at| at <= now) {
-            menu.probes[n] = None;
-            if let Some(wav) = game.0.sounds.wav(SND_SELECT) {
-                let source = sources.add(AudioSource { bytes: std::sync::Arc::from(wav.into_boxed_slice()) });
-                commands.spawn((AudioPlayer::new(source), PlaybackSettings { volume: Volume::Linear(0.0), ..PlaybackSettings::LOOP }, Probe(n)));
-                let all = menu.probes.len();
-                menu.probed.resize(all, None);
-                println!("t {now:.2}: pause menu probe {n}: a silent voice started");
+        let Some((at, own)) = menu.probes[n] else { continue };
+        if at > now {
+            continue;
+        }
+        menu.probes[n] = None;
+        if let Some(wav) = game.0.sounds.wav(SND_SELECT) {
+            let source = sources.add(AudioSource { bytes: std::sync::Arc::from(wav.into_boxed_slice()) });
+            // (the menu's own kind carries its marker in the spawn: `quiet` runs as the voice is added)
+            let silent = PlaybackSettings { volume: Volume::Linear(0.0), ..PlaybackSettings::LOOP };
+            if own {
+                commands.spawn((AudioPlayer::new(source), silent, Probe(n), MenuVoice));
+            } else {
+                commands.spawn((AudioPlayer::new(source), silent, Probe(n)));
+            }
+            let all = menu.probes.len();
+            menu.probed.resize(all, None);
+            if menu.log {
+                println!("t {now:.2}: pause menu probe {n}: a silent {} voice started", if own { "menu's own" } else { "world" });
             }
         }
     }
@@ -791,7 +840,29 @@ fn probe(mut commands: Commands, mut menu: ResMut<PauseMenu>, game: Res<GameData
             if let Some(last) = menu.probed.get_mut(*n) {
                 *last = Some(paused);
             }
-            println!("t {now:.2}: pause menu probe {n}: {}", if paused { "paused" } else { "playing" });
+            if menu.log {
+                println!("t {now:.2}: pause menu probe {n}: {}", if paused { "paused" } else { "playing" });
+            }
+        }
+    }
+}
+
+/// A voice that starts while the pause menu holds the game's clock, the menu's own apart, is
+/// created paused (`PlaybackSettings::paused`, before its sink exists) and resumed with the rest at
+/// the close. The game's pause is the sound system's, which pauses the voices that exist at that
+/// moment (FUN_001824e0), and its world update doesn't run; the demo's first paused frame still runs
+/// parts of it (a trigger's queued event, a sound queued the frame before), and any of them may
+/// start a voice after `hold` paused the rest: it would play through the pause (#40's review).
+fn quiet(trigger: Trigger<OnAdd, AudioPlayer>, mut voices: Query<&mut PlaybackSettings, Without<MenuVoice>>, mut menu: ResMut<PauseMenu>) {
+    if !menu.holding {
+        return;
+    }
+    let e = trigger.target();
+    if let Ok(mut settings) = voices.get_mut(e) {
+        settings.paused = true;
+        menu.voices.push(e);
+        if menu.log || std::env::var("BF_SOUND_LOG").is_ok() {
+            println!("t {:.2}: pause menu: a voice that starts under the pause is held", menu.clock);
         }
     }
 }
@@ -800,9 +871,11 @@ fn probe(mut commands: Commands, mut menu: ResMut<PauseMenu>, game: Res<GameData
 /// the sound's: taking it pauses every voice that is playing (a DirectSound pause: it goes on from
 /// where it stopped), giving it back resumes those and only those, so the menu's own sounds, which
 /// start after the pause, play over it.
-fn hold(mut menu: ResMut<PauseMenu>, sinks: Query<(Entity, &AudioSink)>, spatial: Query<(Entity, &SpatialAudioSink)>) {
+fn hold(mut menu: ResMut<PauseMenu>, sinks: Query<(Entity, &AudioSink), Without<MenuVoice>>, spatial: Query<(Entity, &SpatialAudioSink), Without<MenuVoice>>,
+        mut settings: Query<&mut PlaybackSettings>) {
     let Some(on) = menu.hold.take() else { return };
     set_paused(PAUSE, on);
+    menu.holding = on;
     let log = menu.log || std::env::var("BF_SOUND_LOG").is_ok();
     if on {
         let mut stopped = 0;
@@ -832,6 +905,10 @@ fn hold(mut menu: ResMut<PauseMenu>, sinks: Query<(Entity, &AudioSink)>, spatial
             } else if let Ok((_, sink)) = spatial.get(e) {
                 sink.play();
                 resumed += 1;
+            } else if let Ok(mut s) = settings.get_mut(e) {
+                // (started held and its sink isn't up yet: it plays as it comes)
+                s.paused = false;
+                resumed += 1;
             }
         }
         if log {
@@ -848,7 +925,10 @@ fn mouse(windows: &mut Query<&mut Window, With<PrimaryWindow>>, capture: bool) -
 }
 
 /// `mouse`'s change of one window: captured (locked, hidden) or released (free, visible); a capture
-/// is skipped when `background` (BF_BACKGROUND, whose window the mouse never reaches).
+/// is skipped when `background` (BF_BACKGROUND, whose window the mouse never reaches) and while the
+/// window has no focus (a pad's A or B can close the menu with the window in the background: the grab
+/// would trap the cursor of a window nobody is at; the mouse stays free, and a click takes it
+/// again, as after an alt-tab, play_focus.rs).
 fn set_mouse(win: &mut Window, capture: bool, background: bool) -> &'static str {
     if !capture {
         win.cursor_options.grab_mode = CursorGrabMode::None;
@@ -856,6 +936,8 @@ fn set_mouse(win: &mut Window, capture: bool, background: bool) -> &'static str 
         "released"
     } else if background {
         "left free (BF_BACKGROUND has no mouse)"
+    } else if !win.focused {
+        "left free (the window has no focus)"
     } else {
         win.cursor_options.grab_mode = CursorGrabMode::Locked;
         win.cursor_options.visible = false;
@@ -864,10 +946,39 @@ fn set_mouse(win: &mut Window, capture: bool, background: bool) -> &'static str 
 }
 
 /// A menu sound: the library's own volume (the session's event player 0x81200 plays the event's
-/// sound 2D, `FUN_0017c020`), through the world's sound queue.
-fn play(player: &mut Player, game: &Game, sfx: Sfx) {
-    let volume = game.sounds.params(sfx.id()).map_or(1.0, |p| p.volume);
-    player.sound_queue.push((sfx.id(), volume));
+/// sound 2D, `FUN_0017c020`), a voice of its own (`MenuVoice`: the pause lets it play) from the
+/// world's decoded waves (`SoundCache`). BF_MUTE starts none; BF_SOUND_LOG prints it as the
+/// world's queue does.
+fn play(env: &mut Env, sfx: Sfx) {
+    let id = sfx.id();
+    let volume = env.game.0.sounds.params(id).map_or(1.0, |p| p.volume);
+    if std::env::var("BF_SOUND_LOG").is_ok() {
+        println!("t={:6.2} sound {id:08x} vol {volume:.2} (the pause menu's own)", env.player.sim_time);
+    }
+    if std::env::var("BF_MUTE").is_ok() {
+        return;
+    }
+    let handle = env.cache.0.entry(id).or_insert_with(|| env.game.0.sounds.wav(id).map(|w| env.sources.add(AudioSource { bytes: std::sync::Arc::from(w.into_boxed_slice()) }))).clone();
+    if let Some(h) = handle {
+        env.commands.spawn((AudioPlayer::new(h), PlaybackSettings { volume: Volume::Linear(volume), ..PlaybackSettings::DESPAWN }, MenuVoice));
+    }
+}
+
+/// The spinner's chosen entry (its `text-entry` list, a string id each: STANDARD h_19b09350, INVERTED
+/// h_fb3623f4): the second when the choice is INVERTED, else the first (0 when the data gives none).
+fn spinner_entry(entries: &[u32], inverted: bool) -> u32 {
+    entries.get(inverted as usize).copied().unwrap_or(0)
+}
+
+/// A row's text colour now (FUN_000ef3a0): `color-normal` when it isn't selected; selected, its
+/// pulse block's colour (the item's +0x28 bit 4, on unless the style says
+/// `enable-selection-pulse="false"`, `pulses`) else `color-selected` as it is.
+fn row_colour(on: bool, pulses: bool, pulse: &Pulse, normal: [u8; 4], selected: [u8; 4]) -> [u8; 4] {
+    match (on, pulses) {
+        (false, _) => normal,
+        (true, true) => pulse.colour(selected),
+        (true, false) => selected,
+    }
 }
 
 /// A colour as the menus' styles give it.
@@ -907,7 +1018,7 @@ fn build(commands: &mut Commands, game: &mut Game, images: &mut Assets<Image>, d
                 let colour = rgba(if menu.rows.first() == Some(&row) { selected } else { normal });
                 let text = string(game, *text);
                 let Some(&label) = text_item(commands, screen, BOX_AT, item, &style, &text, Some(vec![colour]), dy).last() else { continue };
-                nodes.push((row, RowNodes { row, label, normal, selected, value: None }));
+                nodes.push((row, RowNodes { row, label, normal, selected, pulses: !style.no_pulse, value: None }));
             }
             (ItemKind::Other(_), I_SPINNER) => {
                 // the spinner's value: the text item it makes of its chosen entry (FUN_0010c660),
@@ -918,10 +1029,12 @@ fn build(commands: &mut Commands, game: &mut Game, images: &mut Assets<Image>, d
                 let mut moved = item.clone();
                 moved.at.y += dy_aiming;
                 spinner_box = (BOX_AT + moved.at, moved.size);
-                let entry = item.entries.get(menu.inverted as usize).copied().unwrap_or(0);
+                let texts = [0, 1].map(|k| string(game, spinner_entry(&item.entries, k == 1)));
                 let value_style = MenuStyle { fill: None, align: (2, 2), edge: Some([0, 0, 0, 255]), ..style };
-                let text = string(game, entry);
-                value = text_item(commands, screen, BOX_AT, &moved, &value_style, &text, Some(vec![rgba(normal)]), 0.0).last().map(|&e| (e, normal, selected));
+                let pulses = !value_style.no_pulse;
+                let text = &texts[menu.inverted as usize];
+                value = text_item(commands, screen, BOX_AT, &moved, &value_style, text, Some(vec![rgba(normal)]), 0.0).last()
+                    .map(|&node| ValueNode { node, normal, selected, pulses, texts: texts.clone() });
             }
             (ItemKind::Text(id), _) if item.name == I_TITLE => {
                 // (the title shows in its style's color-normal: #28 take04, not the end screen's
@@ -965,6 +1078,8 @@ struct Env<'w, 's> {
     commands: Commands<'w, 's>,
     game: ResMut<'w, GameData>,
     images: ResMut<'w, Assets<Image>>,
+    cache: ResMut<'w, SoundCache>,
+    sources: ResMut<'w, Assets<AudioSource>>,
     player: ResMut<'w, Player>,
     aim: ResMut<'w, AimInvert>,
     console: ResMut<'w, Console>,
@@ -1128,7 +1243,7 @@ fn input(mut menu: ResMut<PauseMenu>, mut env: Env, mut keys: ResMut<ButtonInput
         let Some(open) = menu.open.as_mut() else { break };
         let step = open.menu.press(button);
         if let Some(sfx) = step.sound {
-            play(&mut env.player, &env.game.0, sfx);
+            play(&mut env, sfx);
         }
         if menu.log {
             let now = menu.open.as_ref().map(|o| (o.menu.row(), o.menu.inverted));
@@ -1194,7 +1309,7 @@ fn animate(time: Res<Time<Real>>, mut menu: ResMut<PauseMenu>, mut texts: Query<
         open.menu.step(dt);
     }
     let m = &open.menu;
-    let mut set = |e: Entity, c: [u8; 4]| {
+    let set = |texts: &mut Query<&mut RecordText>, e: Entity, c: [u8; 4]| {
         if let Ok(mut t) = texts.get_mut(e) {
             let want = rgba(c);
             if t.colours.first() != Some(&want) {
@@ -1206,12 +1321,25 @@ fn animate(time: Res<Time<Real>>, mut menu: ResMut<PauseMenu>, mut texts: Query<
     for n in &open.nodes {
         let Some(i) = m.rows.iter().position(|r| *r == n.row) else { continue };
         let on = i == m.selected;
-        set(n.label, if on { m.pulses[i].colour(n.selected) } else { n.normal });
-        if let Some((value, normal, selected)) = n.value {
-            set(value, if on { m.pulses[i].colour(selected) } else { normal });
+        set(&mut texts, n.label, row_colour(on, n.pulses, &m.pulses[i], n.normal, n.selected));
+        if let Some(v) = &n.value {
+            set(&mut texts, v.node, row_colour(on, v.pulses, &m.pulses[i], v.normal, v.selected));
+            // LEFT and RIGHT change the chosen entry at once (take01 51.0 s: INVERTED within 0.1 s)
+            if let Ok(mut t) = texts.get_mut(v.node) {
+                let want = &v.texts[m.inverted as usize];
+                if t.text != *want {
+                    t.text = want.clone();
+                }
+            }
         }
     }
-    // the arrows' colour: white at the peak, half of it at the trough
+    // the arrows' colour: white at the peak, half of it at the trough. A FIT, not the game's code:
+    // the arrow's colour block (+0x84, stepped by 0x10c600) was traced as far as its clock, and its
+    // two colours are the spinner style's application's, which weren't found, so the tint is the
+    // rows' own pulse (`Pulse::colour`: a colour to half of it) on white, which take01 fits (10.6
+    // and 11.05 s: the arrow's brightest pixels (71, 181, 217) and (40, 108, 131) against the
+    // texture's own (90, 225, 255) and its half (45, 112, 127), the video's chroma reading green
+    // and blue high)
     let [r, g, b, _] = m.arrow.colour([255; 4]);
     let shown = m.row() == Row::Aiming;
     for e in open.arrows {
@@ -1420,6 +1548,91 @@ mod tests {
         assert_eq!(AimInvert::default().sign(), 1.0);
     }
 
+    /// AIMING's value shows the chosen entry: the first (STANDARD) for a standard choice, the second
+    /// (INVERTED) after a flip, and nothing when the data gives none.
+    #[test]
+    fn the_spinners_text_follows_its_choice() {
+        let entries = [0x19B0_9350, 0xFB36_23F4];
+        assert_eq!(spinner_entry(&entries, false), 0x19B0_9350);
+        assert_eq!(spinner_entry(&entries, true), 0xFB36_23F4);
+        assert_eq!(spinner_entry(&[], true), 0);
+        // the menu's flip is what picks it: RIGHT on AIMING, and again back
+        let mut m = Menu::new(false, false);
+        m.press(Button::Down);
+        m.press(Button::Down);
+        assert_eq!(spinner_entry(&entries, m.inverted), 0x19B0_9350);
+        m.press(Button::Right);
+        assert_eq!(spinner_entry(&entries, m.inverted), 0xFB36_23F4);
+        m.press(Button::Left);
+        assert_eq!(spinner_entry(&entries, m.inverted), 0x19B0_9350);
+    }
+
+    /// `animate` writes the value's text node: the frame after RIGHT it says INVERTED (the bug: it
+    /// was built once and only recoloured), and STANDARD again after LEFT, with the colours as before.
+    #[test]
+    fn animate_redraws_the_value_after_a_flip() {
+        use super::super::fonts::{record_text, Across, BODY14};
+        let mut app = App::new();
+        app.insert_resource(Time::<Real>::default()).insert_resource(PauseMenu::default()).add_systems(Update, animate);
+        let text = |s: &str| record_text(s, 0.0, 0.0, &BODY14, vec![Color::WHITE], None, Across::Left);
+        let (label, value) = (app.world_mut().spawn(text("AIMING:")).id(), app.world_mut().spawn(text("STANDARD")).id());
+        let arrows = [app.world_mut().spawn((ImageNode::default(), Visibility::Hidden)).id(), app.world_mut().spawn((ImageNode::default(), Visibility::Hidden)).id()];
+        let root = app.world_mut().spawn_empty().id();
+        let mut menu = Menu::new(false, false);
+        menu.press(Button::Down);
+        menu.press(Button::Down);
+        let (normal, selected) = ([30, 110, 150, 255], [167, 217, 255, 255]);
+        let nodes = vec![RowNodes { row: Row::Aiming, label, normal, selected, pulses: true,
+                                    value: Some(ValueNode { node: value, normal, selected, pulses: true, texts: ["STANDARD".into(), "INVERTED".into()] }) }];
+        // (the rows: only AIMING has nodes here, the menu's other rows none)
+        app.world_mut().resource_mut::<PauseMenu>().open = Some(Open { menu, root, nodes, arrows, boxed: None, fresh: true });
+        let shows = |app: &App| app.world().get::<RecordText>(value).unwrap().text.clone();
+        app.update();
+        assert_eq!(shows(&app), "STANDARD");
+        let press = |app: &mut App, b: Button| {
+            app.world_mut().resource_mut::<PauseMenu>().open.as_mut().unwrap().menu.press(b);
+        };
+        press(&mut app, Button::Right);
+        app.update();
+        assert_eq!(shows(&app), "INVERTED", "RIGHT: the value changes in the next frame");
+        press(&mut app, Button::Left);
+        app.update();
+        assert_eq!(shows(&app), "STANDARD", "LEFT: and back");
+    }
+
+    /// A style that turns the pulse off keeps its selected row at `color-selected`; one that doesn't
+    /// pulses it, and an unselected row is `color-normal` either way (FUN_000ef3a0).
+    #[test]
+    fn a_style_can_turn_the_pulse_off() {
+        let (normal, selected) = ([30, 110, 150, 255], [167, 217, 255, 255]);
+        let trough = Pulse { time: PULSE_PERIOD, rate: -1.0 };
+        assert_eq!(row_colour(true, true, &trough, normal, selected), [83, 108, 127, 255]);
+        assert_eq!(row_colour(true, false, &trough, normal, selected), selected);
+        assert_eq!(row_colour(false, true, &trough, normal, selected), normal);
+        assert_eq!(row_colour(false, false, &trough, normal, selected), normal);
+    }
+
+    /// A voice that starts while the menu holds the game's clock is created paused and kept for the
+    /// close, except the menu's own (`MenuVoice`); with the clock not held nothing is touched (#40's
+    /// review: a sound started in the first paused frame played through the pause).
+    #[test]
+    fn a_voice_started_under_the_pause_is_held() {
+        let mut app = App::new();
+        app.init_resource::<PauseMenu>().add_observer(quiet);
+        let voice = |app: &mut App, own: bool| {
+            let player = AudioPlayer::<AudioSource>::new(Handle::default());
+            if own { app.world_mut().spawn((player, PlaybackSettings::DESPAWN, MenuVoice)).id() } else { app.world_mut().spawn((player, PlaybackSettings::DESPAWN)).id() }
+        };
+        let paused = |app: &App, e: Entity| app.world().get::<PlaybackSettings>(e).unwrap().paused;
+        let before = voice(&mut app, false);
+        assert!(!paused(&app, before), "the clock isn't held: nothing is touched");
+        app.world_mut().resource_mut::<PauseMenu>().holding = true;
+        let (world, own) = (voice(&mut app, false), voice(&mut app, true));
+        assert!(paused(&app, world), "a world voice starts held");
+        assert!(!paused(&app, own), "the menu's own plays");
+        assert_eq!(app.world().resource::<PauseMenu>().voices, [world], "kept to resume at the close");
+    }
+
     /// The mouse: released as the menu opens, captured again as it closes (locked and hidden), but
     /// left free under BF_BACKGROUND, which has none.
     #[test]
@@ -1431,6 +1644,10 @@ mod tests {
         assert_eq!((win.cursor_options.grab_mode, win.cursor_options.visible), (CursorGrabMode::None, true));
         assert_eq!(set_mouse(&mut win, true, true), "left free (BF_BACKGROUND has no mouse)");
         assert_eq!((win.cursor_options.grab_mode, win.cursor_options.visible), (CursorGrabMode::None, true));
+        win.focused = false;
+        assert_eq!(set_mouse(&mut win, true, false), "left free (the window has no focus)");
+        assert_eq!((win.cursor_options.grab_mode, win.cursor_options.visible), (CursorGrabMode::None, true), "an unfocused window isn't grabbed");
+        win.focused = true;
         assert_eq!(set_mouse(&mut win, true, false), "captured again");
         assert_eq!((win.cursor_options.grab_mode, win.cursor_options.visible), (CursorGrabMode::Locked, false));
     }

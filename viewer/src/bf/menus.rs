@@ -209,8 +209,9 @@ pub struct MenuStyle {
     /// `<alignment>` across and down (see H_ALIGN_ACROSS); 0 0 when not given
     pub align: (i64, i64),
     /// the style says `enable-selection-pulse="false"` (see H_STYLE_PULSE): a selected item of it
-    /// doesn't pulse. False (it pulses) when the style doesn't say, the item constructor's default
-    /// (FUN_000ee640 sets +0x28 bit 4)
+    /// doesn't pulse, it stays at `color-selected` (FUN_000ef3a0; the pause menu's rows read it,
+    /// play_pause_menu.rs `row_colour`). False (it pulses) when the style doesn't say, the item
+    /// constructor's default (FUN_000ee640 sets +0x28 bit 4)
     pub no_pulse: bool,
 }
 

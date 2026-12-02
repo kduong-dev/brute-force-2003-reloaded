@@ -5163,7 +5163,8 @@ fn read_input(
     // the stick, A and START pushed through the opening moved nothing); a script's walk moves it
     if script::blocks_input(&player) {
         // (the mouse's capture isn't a control: Escape frees it here too, #256, and a click
-        // takes it again by the same rule as in play; a pause menu would open here, #40)
+        // takes it again by the same rule as in play; no pause menu opens here, the cutscene bit
+        // is set, #40)
         mouse_capture(&mut windows, &keys, &mouse, player.sim_time);
         script::held_step(&mut player, frame_dt(&time));
         return;
@@ -8268,6 +8269,20 @@ fn loading_cover() -> bool {
 /// Whether a holder other than `by` (a PAUSE_ bit) has the game's clock stopped.
 fn paused_by_other(by: u32) -> bool {
     PAUSED.load(std::sync::atomic::Ordering::Relaxed) & !by != 0
+}
+
+/// The holders of the game's clock that are modal menus: the objectives menu, a tutorial panel and
+/// the pause menu (the menu data's `is-modal`; not the item list, the Squad Command menu, the
+/// LOADING cover or a capture's freeze). The game's player controller returns at once while a modal
+/// menu is open and the app is paused (0x1332b8-0x1332cc, todo/40 leads 1.4), so none of its
+/// sections runs: a grenade's charge, the item section's lock and timers and what the buttons last
+/// read all stand as they were, and a button still held reads again on the first frame that runs
+/// (`item_controls`).
+const PAUSE_MODAL: u32 = PAUSE_OBJECTIVES | PAUSE_PANELS | PAUSE_MENU;
+
+/// Whether a modal menu has the game paused (see PAUSE_MODAL).
+fn modal_pause() -> bool {
+    PAUSED.load(std::sync::atomic::Ordering::Relaxed) & PAUSE_MODAL != 0
 }
 
 fn frame_dt(time: &Time) -> f32 {

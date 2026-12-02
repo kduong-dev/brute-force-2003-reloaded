@@ -908,9 +908,20 @@ pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Trigge
         events.0.clear();
         return;
     }
-    let dt = frame_dt(&time);
+    // a modal menu has the game paused (the objectives menu, a tutorial panel, the pause menu): the
+    // world's update, which delivers the triggers' events and runs their updates and the scripts,
+    // doesn't run under it (FUN_000d9a20, todo/40 leads 1.4), so what an event started waits for the
+    // clock: the events queued stay queued, and a chain in flight (a console's use, a sound it
+    // starts, a spawn) doesn't go on under the pause (#40's review: a sound started in the first
+    // paused frame played through it). The LOADING cover's hold is not one: the level's start runs
+    // behind it. (The game's clock they read is kept as it stands: the panels' and the hint log's
+    // times and the other readers of `tr.clock` see what they saw before the pause held `run`)
     tr.clock = player.sim_time;
     tr.player_kind = player.kind;
+    if modal_pause() {
+        return;
+    }
+    let dt = frame_dt(&time);
     // the campaign's state, held while the triggers run (handed back at the end of `run`: no
     // return in between). Only in a mission: a multiplayer map's triggers keep their own empty
     // one, no flags (their gamevars read 0 and write nothing, as on a flag the tree lacks) and no

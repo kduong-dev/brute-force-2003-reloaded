@@ -39,16 +39,33 @@ nothing; the left stick isn't read as an axis (the d-pad is), and a held d-pad d
   has it).
 * **What stands still**: the whole world update, which `frame_dt` has at 0 while any holder has the
   clock (characters, AI, effects, timers, doors, a grenade's fuse, the sky and the liquids, the match's
-  clock), and the HUD's update. The picture is the last world frame: **not dimmed, not blurred, the
+  clock), and the HUD's update, the squad-switch chevrons' pulse too (it runs on a clock of its own,
+  `AppClock` in play_hud.rs, which stands while a menu holds the HUD and goes on from where it stood).
+  The picture is the last world frame: **not dimmed, not blurred, the
   HUD drawn as it stood**; the panel's top and bottom bands (alpha 180) let the world through, its
   body is opaque. The match's time limit stood still only in a capture before; live it ran in real
   time through any menu's pause (`play_match.rs` `update`, now `paused_by_other(PAUSE_LOADING)`).
+* **The controller doesn't run under a modal menu** (the player controller returns at once while the
+  app is paused by a menu, 0x1332b8-0x1332cc, todo/40 leads 1.4: the pause menu, the objectives menu
+  and a tutorial panel; `PAUSE_MODAL` and `modal_pause()` in play.rs). Nothing in it moves: a
+  grenade's charge, the item section's lock and timers stand, and a button still held reads again on
+  the first frame that runs. **Pausing mid-charge doesn't throw the grenade** (#40's review: the item
+  section cleared the held button under any other holder's pause, and the throw read that as the
+  release): the throw leaves at the same time, 4.67 s on e34 with `BF_TEST_ITEM_INPUT="1.0:lt:3.0"`,
+  with the menu up from 1.5 to 3.5 s or not (`item_controls`, play_itembox.rs). The item list and the
+  Squad Command menu aren't modal menus (the controller runs under them, and so does that section).
+  The triggers' update (`play_triggers.rs` `run`) stands too: the events they queue (a tutorial's
+  sound triggers, a USE chain) wait and fire after the close, not through the pause.
 * **All sound stands still** too (FUN_0007a360 with its argument set, which a modal menu of request
   flags 0x13 gives it: FUN_001824e0 pauses every playing voice of all four classes, sfx, speech,
   ambient and music, in place; DirectSound's pause, so a voice goes on from where it stopped): `hold`
   pauses every voice (`AudioSink`) that is playing when the clock is taken and resumes those, and
   only those, when it is given back, so the menu's own sounds, which start after the pause, play over
-  the silence. No fade, no ducking. The objectives menu, the panels, the item list and the Squad
+  the silence. A voice that **starts while the clock is held** (the first paused frame's world update
+  still runs, at dt 0, before the triggers and the controller stand: #40's review, a sound the USE
+  chain started played through the pause) is created paused and kept for the close, by an observer on
+  `AudioPlayer` (`quiet`) that skips the menu's own voices (`MenuVoice`: `play` spawns them with the
+  marker in the same bundle). No fade, no ducking. The objectives menu, the panels, the item list and the Squad
   Command menu pause sfx and speech only in the game (the music plays on under BACK): the demo
   pauses no sound under them, the same shared machinery in a smaller form; not done (#40 leads 11).
 * **The game's pause rule** (0x100a90) is that a modal menu pauses with one player and no System
@@ -82,7 +99,11 @@ centre, FUN_000f7420 and 0x1012e0), 25 units apart:
   (FUN_000f7960). Kept, it is the player's `aim-invert-enabled` (`AimInvert`), "Updating player
   profile..." (h_1c077b30) shows on the status line for 1 s (take01 53.567-54.567 s) and the vertical
   look turns the other way (`pitched`: the same mouse push pitches the view up, take01 44.0 and 55.5
-  s); the turn isn't touched. Reopening shows the kept choice. The demo has no profiles (#27): the
+  s); the turn isn't touched. Reopening shows the kept choice. **The value's text follows the flip at
+  once** (take01 shows INVERTED within 0.1 s of the RIGHT at 51.0 s): `animate` sets it again from
+  `menu.inverted` when it differs from the text shown (`ValueNode`; #40's review found the demo
+  re-coloured it and never rewrote it; the unit tests `the_spinners_text_follows_its_choice` and
+  `animate_redraws_the_value_after_a_flip`). The demo has no profiles (#27): the
   choice lives for the run and isn't written anywhere.
 * **QUIT in a match.** The game ends the match and shows its results scoreboard first (take07:
   "TIE GAME", the teams' scores, a table of each player's kills, deaths and accuracy, and the buttons
@@ -125,7 +146,13 @@ centre, FUN_000f7420 and 0x1012e0), 25 units apart:
   ink is 20 x 30 at x 289-309 and 421-441) show only while it is selected, pulsing between white and
   half of it on a clock of their own that goes back to 0 whenever AIMING isn't selected (0x10c600).
   The style attribute is `enable-selection-pulse`, which the front end's buttons and the box's text
-  turn off (`MenuStyle::no_pulse`).
+  turn off (`MenuStyle::no_pulse`): a selected row of such a style stays at `color-selected`
+  (`row_colour`, which `animate` asks for every row; the unit test `a_style_can_turn_the_pulse_off`);
+  the pause menu's own styles all pulse. **The arrows' tint is a fit**: the arrow's colour block
+  (+0x84, stepped by FUN_0010c600) was traced as far as its clock, and its two colours, the spinner
+  style's application's, weren't, so the demo pulses white to half of it on the arrows' clock, which
+  take01 fits (10.6 and 11.05 s: the arrows' brightest pixels (71, 181, 217) and (40, 108, 131) against
+  the texture's own (90, 225, 255) and its half, the video's chroma reading green and blue high).
 * **Layout**: every number is the data's (`bf/menus.rs` reads h_fdcd29b4: the buttons, the spinner's
   `text-entry`, the title, the picture set, the legends; the styles' fonts, colours, alignments and
   shadows), drawn by `endmenu::text_item` and `legend` in the game's font records: the title centred in
@@ -149,17 +176,29 @@ centre, FUN_000f7420 and 0x1012e0), 25 units apart:
   has no entity under `BF_BACKGROUND`. A `b` with the menu closed is Backspace: it leaves the map.
 * `BF_PAUSE_LOG=1`: the menu's events with the run's clock: open, each press and what it did, the
   box, the close, the AIMING change, the mouse, the clock held and let go with the voices paused and
-  resumed.
-* `BF_PAUSE_PROBE=<s>[,<s>...]`: a silent voice (a menu sound looping at volume 0, a real sink) starts at
-  each time, and `BF_PAUSE_LOG` prints when its sink pauses and resumes: the sound pause under
-  `BF_MUTE`, which starts none of the world's.
+  resumed. **Its times are the run's clock** (real time, the capture's steps under `BF_CAPTURE`),
+  which doesn't stop under the menu: `BF_HINT_LOG` and `BF_SOUND_LOG` print the **game's clock**, which
+  does (a line at 2.0 s there is 2.0 s of play, with the paused seconds taken out), so line the logs
+  up by the hold and the close, not by the number.
+* `BF_PAUSE_PROBE=<s>[m][,<s>[m]...]`: a silent voice (a menu sound looping at volume 0, a real sink)
+  starts at each time, and with `BF_PAUSE_LOG` (it prints nothing without it) its sink's pausing and
+  resuming is logged: the sound pause under `BF_MUTE`, which starts none of the world's. A plain time
+  is a world voice (held if it starts under the pause, resumed at the close); `<s>m` is one of the
+  menu's own kind (`MenuVoice`: it plays through the pause). First map of the run only, as the
+  presses (a restart's second map starts none).
 * `BF_MATCH_QUIT=select`: QUIT in a match goes to that map's SELECT MISSION.
+* **A HUD on e34**: `BF_SCRIPT=off` alone skips the opening cutscene but leaves its letterbox up,
+  and with it no HUD. Add `BF_TRIGGER_FIRE=trigger_letterbox204,12,0.05` (the letterbox trigger's STOP,
+  signal 12, at 0.05 s, [camera.md](../camera.md)) to see the HUD and the squad chevrons under the
+  menu: `BF_MAP=e34 BF_SCRIPT=off BF_TRIGGER_FIRE=trigger_letterbox204,12,0.05 BF_TEST_PAUSE="esc@3;esc@5"`.
 
 #### How it was checked
 
-`cargo test --bin bf_play pause_menu` (12 tests: the rows and the zone rule, the wrap, the pulse's
-triangle in the game's bytes, each row's clock, AIMING's flip and what drops it, the boxes, the
-questions, when START opens it, the keys and the pad, the hook's parse, the mouse). In the game
+`cargo test --bin bf_play pause_menu` (16 tests: the rows and the zone rule, the wrap, the pulse's
+triangle in the game's bytes, each row's clock, AIMING's flip and what drops it, its value's text and
+the redraw, a style with no pulse, the boxes, the questions, when START opens it, the keys and the pad,
+the hook's parse, the mouse, a voice started under the pause) and `the_chevrons_clock_stands_while_the_hud_is_held`
+(play_hud.rs). In the game
 (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_CAPTURE` at 15 fps, the frames beside the takes'; scratch
 `t40dev/`):
 
@@ -181,25 +220,55 @@ questions, when START opens it, the keys and the pad, the hook's parse, the mous
   before the hold; 80 of 82 on the tutorial; with 14 game keys pressed meanwhile (Tab, G, Q, 1, 2, V,
   M, Z, C, I, R, E, Shift, H) 110 of 110: nothing steps the item box or opens the objectives menu); the
   HUD stands drawn; e34's "Ripe for Plunder" title card fades in after the resume, not during the pause.
-* **Sound** (`BF_PAUSE_PROBE=1,5`, a real silent sink): paused with the clock held ("1 voices paused"),
-  a voice started during the pause keeps playing, and the close resumes only the first ("1 voices
-  resumed"); `BF_SOUND_LOG` shows no world sound between the hold and the close, only the menu's.
+  **The chevrons** (the HUD recipe above with `BF_TEST_SELECT=1,2.0` and `esc@2.1;esc@4`: the hand-over
+  to Flint is in flight as the menu opens, its three chevrons lit on the radar): from the first
+  paused frame (9 pixels of 1 level from the frame before it) to the close, the 28 frames are each
+  identical to the one before outside the panel, the chevrons lit the same in all, where `app_clock`
+  cycled them every 0.1 s before.
+* **Sound** (`BF_PAUSE_PROBE=0.5`, a real silent sink, the menu up from 1.0 to 2.0 s): "the game's clock
+  held, 1 voices paused" at the hold, "1 voices resumed" at the close. With the probe's voices at 1.5
+  and 2.0 s and `2.5m` and the menu from 1.07 to 3.07 s: the two world voices that start under the
+  pause are held as they appear ("a voice that starts under the pause is held", then "paused"), the
+  menu's own kind plays ("playing"), and the close resumes the two ("2 voices resumed").
+  `BF_SOUND_LOG` shows no world sound between the hold and the close, only the menu's own.
 * **AIMING**: a mouse push of 100 px down pitches the view -0.400 standard; after RIGHT and A, "AIMING
   is now INVERTED", the status line up in the frame the panel goes and for 16 frames (1.07 s at 15
-  fps) at (72, 378), and the same push +0.400; LEFT then B leaves it INVERTED on reopening.
+  fps) at (72, 378), and a push of 50 px moves it +0.200 (the log's -0.400 and then -0.200: the
+  tester's `look:100@2;esc@4;down@5;down@6;right@7;b@8;esc@10;down@11;down@12;right@13;a@14;look:50@17`);
+  LEFT then B leaves it INVERTED on reopening. **The value's text** (the HUD recipe above with
+  `BF_TEST_PAUSE="esc@3;down@4;down@5;right@6;left@7;esc@8"`): the RIGHT is logged at 6.07 s, frame 89
+  says STANDARD and frame 90 INVERTED; the LEFT at 7.07 s, frame 104 INVERTED and 105 STANDARD: the
+  frame after the key, as take01's 50.9 s (STANDARD), 51.2 and 51.5 s (INVERTED) have it, with the
+  label's and the value's pulse and the arrows alike.
 * **Not during a cutscene**: e34's opening (the cutscene bit on) opens nothing, and Esc only frees the
   mouse.
+* **A charge held through the pause** (the review's repro, `BF_MAP=sdm_e34 BF_TEST_ITEM_INPUT="1.0:lt:3.0"
+  BF_ITEM_LOG=1 BF_GRENADE_LOG=1`, with and without `BF_TEST_PAUSE="esc@1.5;esc@3.5"`, and with the
+  objectives menu instead, `BF_TEST_OBJECTIVES=1.5,2`): all three have the lock on from 1.067 s of the
+  game's clock, the count 3 to 2 at 4.133 s, the Frag leaving the hand at 4.67 s and bursting at 7.60 s.
+  The menu from 1.5 to 3.5 s moves none of them: the charge stands and goes on.
+* **A sound started in the first paused frame** (the review's repro, `BF_MAP=tutorial
+  BF_TEST_GOTO=-45.7,-11.2,-43.9,-11.2 BF_TEST_GO_AT=100 BF_TEST_USE=0.5
+  BF_TEST_PAUSE="esc@1.05;esc@3" BF_SOUND_LOG=1 BF_PAUSE_LOG=1`): the USE chain's trigger voices
+  (terminal_03 at game time 1.07, the two metal_gate_05 at 2.07) are logged after the close line,
+  none between the hold and the close.
 * **The flows**: campaign RESTART MISSION (e34: the box, "Saving..." and "Saving Campaign..." queued,
   `ReplayMission`, the level restarting with its 1 s fade; the briefing movie isn't converted here),
   RESTART CHAPTER's box on m09_b, QUIT on e34 (frames 90-97 black, 0.53 s, then the main menu on
   CAMPAIGN), sdm_e34's RESTART (the map
   again, `BF_MATCH` kept, the fade in) and QUIT (the main menu on CAMPAIGN; SELECT MISSION with
   `BF_MATCH_QUIT=select`).
-* **Regression against main's exe (ba7f7f5)** with the same hooks and no menu: e34 with a thrown
+* **Regression against main's exe** with the same hooks and no menu: against ba7f7f5, e34 with a thrown
   grenade (150 frames), sdm_e34 with bots (200), the tutorial with the objectives menu's pause (200),
   Clone Squad's reload (330) and the front end's campaign path (150 menu frames): 0 frames differ
-  (`tools/capture_diff.py frames`). The end screen's boxes (the tutorial's SQUAD KILLED, X, B, B): 86 of
-  260 frames differ, every one in the box's "Attention" and nowhere else (x 459-583, y 220-248 px), by design.
+  (`tools/capture_diff.py frames`); against 4f3ff2c, after the fix round and #392's merge, sdm_e34 with
+  a thrown grenade (150), sdm_e34 with `BF_MATCH=10,-,1` (200), the tutorial with the objectives menu
+  (`BF_TEST_GOTO=57.5,68.22,56.8,68.22 BF_TEST_OBJECTIVES=1,2`, 200) and the hints chain with its
+  panels (hints.md's recipe at `BF_CAPTURE_FPS=5`, 380 frames: the 32 lines of its `BF_HINT_LOG` the
+  same too, the panels' close times among them, which is why `run` keeps `tr.clock` current under a
+  pause): 0 frames differ in each. The end screen's boxes (the tutorial's SQUAD KILLED, X, B, B):
+  86 of 260 frames differ, every one in the box's "Attention" and nowhere else (x 459-583,
+  y 220-248 px), by design.
 
 #### Not done, and what's a guess
 
@@ -215,6 +284,10 @@ questions, when START opens it, the keys and the pad, the hook's parse, the mous
 * The tutorial panels', the objectives menu's, the item list's and the Squad Command menu's own
   sound pause (sfx and speech only in the game).
 * The pad's path (START, BACK, the d-pad) is tested as a function (`pressed`), not on a pad.
+* The game's paused-frame update (0x7a140) still runs the triggers flagged +0x3d bit 0x80 (FUN_001fe2e0)
+  and the join prompts under a pause (todo/40 leads 1.4); which triggers carry that flag isn't read, so
+  the demo's `run` skips them all under a modal menu. The tutorial's hints chain, which has panels, isn't
+  changed by it: its frames and hint log are the same as main's.
 * **A choice kept for the run only**: AIMING isn't saved (no profiles, #27).
 * **Not the pad's B quirk** (the product owner's default): on the pad the B that closes the menu also
   steps the item box one item (take01 41.0 s, "Sonic 4" to "Energy 5": B is the item box's button, held,

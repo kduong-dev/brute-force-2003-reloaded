@@ -943,6 +943,27 @@ fn tab_flash(t: f32) -> (f32, f32, f32) {
     (s, offset, alpha)
 }
 
+/// The app's clock as the squad-switch chevrons read it (`update_squad_hud`): `play.rs`
+/// `app_clock` less what it advanced while a menu held the HUD still (`now` is told which frames
+/// those are). The game's app clock (+0x38) stands while the game is paused; the demo's runs on,
+/// and a capture's counts its saved frames. Without a pause it is `app_clock` itself.
+#[derive(Default)]
+struct AppClock {
+    last: Option<f32>,
+    stopped: f32,
+}
+
+impl AppClock {
+    /// The clock now: `raw` (the app clock this frame) less the time it ran while `held`.
+    fn now(&mut self, raw: f32, held: bool) -> f32 {
+        let ran = raw - self.last.replace(raw).unwrap_or(raw);
+        if held {
+            self.stopped += ran;
+        }
+        raw - self.stopped
+    }
+}
+
 /// The HUD's clock step for the tabs (s): the HUD's widgets are updated through the Squad Command
 /// menu's and the item list's pauses (their fades and slides: play_squad_menu.rs and
 /// play_itembox.rs run on the same clock; take03's bars flash as the menu fades out), not while
@@ -2034,8 +2055,14 @@ fn update_squad_hud(
                       Option<&mut BackgroundColor>, Option<&mut BorderColor>)>,
     mut name_text: Query<(&mut RecordText, &mut Visibility), (With<NameLabelText>, Without<SquadPart>)>,
     (menu, mut panel): (Res<super::squad_menu::SquadMenu>, Query<&mut Node, (With<RadarPanel>, Without<SquadPart>)>),
+    mut clock: Local<AppClock>,
 ) {
     let dt = frame_dt(&time);
+    // the chevrons' lighting runs on the app's clock (below), which stands while the game is paused
+    // under a menu that stops the HUD too (the objectives menu, a panel, the pause menu: #40's
+    // review: it cycled under the pause menu); through the Squad Command menu's and the item
+    // list's pauses, where the HUD is updated, it runs, as it did
+    let app_now = clock.now(super::app_clock(&time), paused_by_other(PAUSE_SQUAD | PAUSE_ITEMS | PAUSE_LOADING));
     // the radar panel's slide toward the middle while the Squad Command menu is open
     // (FUN_000c2be0, RADAR_SLIDE: #319)
     if let Ok(mut n) = panel.single_mut() {
@@ -2203,7 +2230,7 @@ fn update_squad_hud(
                     let dir = if u.x.abs() > u.y.abs() { if u.x > 0.0 { 0 } else { 1 } } else if u.y < 0.0 { 2 } else { 3 };
                     // lit one after another toward the portrait, then all dim again; after a d-pad
                     // press, the game's fade (`press_alpha`)
-                    let step = (super::app_clock(&time) * 10.0) as usize % 4;
+                    let step = (app_now * 10.0) as usize % 4;
                     let lit = k < step;
                     if let Some(mut img) = img {
                         if img.image != gen.chevrons[dir] { img.image = gen.chevrons[dir].clone(); }
@@ -2682,6 +2709,22 @@ fn blend(dst: &mut [f32; 4], rgb: [f32; 3], a: f32) {
 mod tests {
     use super::*;
     use super::super::brain::Mode;
+
+    /// The chevrons' clock is the app clock itself until a menu holds the HUD (#40's review: it ran on
+    /// under the pause menu), then it stands where it was and carries on from there, the paused time
+    /// gone from it for good.
+    #[test]
+    fn the_chevrons_clock_stands_while_the_hud_is_held() {
+        let mut c = AppClock::default();
+        assert_eq!(c.now(10.0, false), 10.0, "the first frame: the app clock");
+        assert_eq!(c.now(10.5, false), 10.5, "running: the app clock");
+        // held for 2 s of the app clock: it stands at 10.5
+        assert_eq!(c.now(11.0, true), 10.5);
+        assert_eq!(c.now(12.5, true), 10.5);
+        // and goes on from there, not from 12.5
+        assert!((c.now(13.0, false) - 11.0).abs() < 1e-6);
+        assert!((c.now(14.0, false) - 12.0).abs() < 1e-6);
+    }
 
     /// Each notch fill is the one beside its own character's portrait box (#351: both tables are by
     /// character, so a death hides its own fill and no other).

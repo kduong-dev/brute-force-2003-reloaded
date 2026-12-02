@@ -118,7 +118,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     page are its classes' own (`play_menu.rs` `demo_class_name`), since the menu's data hasn't its
     campaign types.
   * What they do (`play_match.rs` `Rules`, `Match`; `start_loading` hands them to the match): the
-    clock runs on the app's frame time while a multiplayer map plays; a **kill** is a character of
+    clock runs on the app's frame time while a multiplayer map plays and stands while a menu holds
+    the game's clock, the pause menu's among them (#40); a **kill** is a character of
     another team (`Player::team`) that was alive at the last frame and isn't now (the demo keeps no
     kill record, so it counts for the player's side whoever fired: a stand-in, a guess); at either
     limit the match ends as Backspace does, the front end on that map's SELECT MISSION, with the

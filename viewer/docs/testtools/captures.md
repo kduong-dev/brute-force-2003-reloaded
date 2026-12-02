@@ -77,7 +77,7 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
      time. Reading it as an absolute time still depends on how many frames came before the
      capture (the boot's number varies), so what did counts from a fixed frame: the match's clock
      (`play_match.rs`: the simulation's steps), the squad menu's chevrons (`play_hud.rs`: from the
-     capture's first frame, `app_clock`) and the front end's animations (`play_menu.rs`
+     capture's first frame, `app_clock`, less the time a menu held the HUD: `AppClock`, #40) and the front end's animations (`play_menu.rs`
      `menu_clock`: from the menu's first frame, as an exact difference of two times: with the clock
      at 10 s or at 14 s `now - opened` rounds differently in f32, which moved the sliding items and
      fading texts by a fraction of a pixel and the edges of their quads by 1-2 levels). The LOADING
