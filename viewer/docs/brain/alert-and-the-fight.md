@@ -49,11 +49,16 @@ is #26's.
 
 **Shot, or shot at, while it knows no enemy**: a hit (EVT_DAMAGED_NO_ENEMIES, 0x3e756) or a
 shot passing within 1.5 m (EVT_SHOT_AT_NO_ENEMIES; the radius is the squad's dodge's, a guess)
-posts EVT_USER1, whose entry's quick goal h_f765fc45 adds the shooter to its contacts ("QUICK
-GOAL!!! QG ADD OBJ TO CONTACTS being set here", the data's note on every Red Hand
-personality), and EVT_RETURN_HOME. So a terrorist shot from behind turns on its shooter, fires
-once it sees it, and goes home after the fight. A brain that knows an enemy registers the one
-who hits it itself (0x3ea02), but a near miss tells it nothing then. The player's shots and the
+posts, by `default`'s spawn-events, EVT_USER2 (100: the stun or knock-down) or EVT_USER9 (99:
+INVESTIGATE_GUARD), EVT_USER1 and EVT_RETURN_HOME among others. EVT_USER1's quick goal
+h_f765fc45 would add the shooter to its contacts ("QUICK GOAL!!! QG ADD OBJ TO CONTACTS being
+set here", the data's note on every Red Hand personality), but USER2 or USER9 is the front of
+the queue, so USER1 (15.1, a one-shot) goes at the AI step's end and its quick goal never runs
+(FUN_0001b4b0; #389's review, [alert.md](alert.md)). The demo makes the shooter a contact once it
+sees it (`Brain::attacked`), as the scan does any hostile it sees: so a terrorist shot from
+behind turns on its shooter, fires once it sees it, and goes home after the fight (EVT_RETURN_HOME
+waits in the queue). A brain that knows an enemy registers the one who hits it itself (0x3ea02),
+but a near miss tells it nothing then. The player's shots and the
 AI's count alike; a hit from its own side posts nothing of this (0x3e8fc, FUN_0004b9c0). The
 hit's reaction (the involuntary KNOCKDOWN / STUN draw) is play_enemies.rs's, which now counts a
 contact as an enemy known. A contact knocked down stays a contact (the scan drops one only when

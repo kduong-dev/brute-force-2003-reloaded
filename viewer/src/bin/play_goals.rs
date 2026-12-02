@@ -249,9 +249,10 @@ pub struct Goals {
     /// EVT_FIRST_ENEMY_KNOWN queued and the GOAL_ALERT it draws, its timer B and the `alert` overlay (#389,
     /// play_alert.rs)
     pub alert: alert::State,
-    /// a fight's state is held with no attack goal drawn: GOAL_ALERT erased the attack goal (#389, `attack_erased`), to
-    /// be drawn afresh when ALERT is over. `fight_ended` (play_brain.rs) runs `fight_over` for it all the same when the
-    /// fight ends meanwhile (no contact left, during ALERT or on a walk home after it)
+    /// GOAL_ALERT erased the attack goal of a fight that goes on (#389, `attack_erased`): set from then until the fight's
+    /// end (`fight_over`), through the fresh attack goal drawn after ALERT, so that `fight_ended` (play_brain.rs) runs
+    /// `fight_over` even when the fight ends with no attack goal drawn (no contact left during ALERT or on a walk home
+    /// after it)
     pub fight_held: bool,
     /// the standing attack goal's start (ATTACK_GUARD, GUARD_CROUCH: 0x31943) has posted its call for help. The
     /// approaching goals' start is `approach` at `Start`, which posts as it runs; a standing goal has no approach, so

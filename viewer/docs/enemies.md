@@ -121,8 +121,16 @@ The game's rule, as the analyst read the brain (`answers.md` Q1, Q2):
   deathmatch Shadoon has a DIZZY and no KNOCKDOWN); the draw strikes it out and draws again
   among the rest (FUN_00054bc0).
 * **One at a time.** The reactions are uninterruptible goals (class 0x30 in the goal table
-  0x4a5908): a damage event during one waits in the brain's queue (it doesn't decay) and is taken
-  when the reaction ends, where the cooldowns mostly refuse it.
+  0x4a5908): a damage event during one waits in the brain's queue, one per id (FUN_000161b0 merges
+  a second of the same id into the one queued, the one due included, so two pellets of one shot
+  draw one reaction: `State::queue`, #389's review), and the demo takes it when the reaction ends,
+  where the cooldowns mostly refuse it. The damage entries' decay 86.86 leaves the priority as it
+  is but marks a one-shot, which FUN_0001b4b0 removes at an AI step's end unless it is the queue's
+  front; while GOAL_ALERT holds the brain (26) the demo drops such an event at or under it, and
+  takes one over it, the involuntary EVT_USER2, though ALERT's event waits (#389). Not done: the
+  reaction's own event stays queued while it plays and its pop takes the front event of its id
+  (FUN_000230d0 at 0x379ae), so in the game a hit of that id during the reaction goes with it; the
+  demo queues it and takes it after.
 * **The motion.** GOAL_STUN plays MT_DIZZY, GOAL_KNOCKDOWN MT_KNOCKDOWN: one of the two clips at
   random (FUN_00150670), once, at rate 1, moving by its root; the state lasts the clip, then the
   idle. The takes' 3.2-3.4 s stuns and 2.6-3.0 s knock-downs were the hit log's stalls: the game

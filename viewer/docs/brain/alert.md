@@ -66,10 +66,13 @@ The goal machine takes the event at once over anything under 26: the fight's EVT
 (20.19), the fallback (20.17), EVT_SHOT_AT (20.15), the damage events (21, -20.2), the throw's (21.5, 21.75), the calls
 (14.x). **Not** over a dodge, a stun or a knock-down (class 0x30), a grenade throw (0x22) or a scripted goal, nor
 **behind an event over 26 still due**, which is the front of the queue and taken first (a hit's USER2 waits 0.3 s before
-its reaction plays: `enemies::pending_over`): the event waits them out (`alert::run`, and `think`'s order). While it
-waits or runs the one-shot events under it go at the step's end (FUN_0001b4b0): the calls (`alarm::outrank` takes 26),
-EVT_SHOT_AT (`restart::outranked`), the throw's (`throw::take`) and a hit's (`enemies::step`; a hit's event under 26
-still due is only queued, so ALERT is taken over it). Above 26 the demo has USER9's INVESTIGATE_GUARD (99) and the
+its reaction plays: `enemies::pending_over`): the event waits them out (`alert::run`, and `think`'s order). A second hit
+of the same id merges into the one due (FUN_000161b0, `enemies::State::queue`: two pellets of one shot draw one
+reaction), and one over 26 that waited for a reaction is taken when the reaction ends, ALERT's event queued or not
+(`enemies::step`), so the wait always ends. While it waits or runs the one-shot events under it go at the step's end
+(FUN_0001b4b0): the calls (`alarm::outrank` takes 26), EVT_SHOT_AT (`restart::outranked`), the throw's (`throw::take`)
+and a hit's, due or waiting for a reaction (`enemies::step`, `settle`; a hit's event under 26 still due is only queued,
+so ALERT is taken over it). Above 26 the demo has USER9's INVESTIGATE_GUARD (99) and the
 involuntary EVT_USER2 (100: a hit while it knew no enemy draws a stun or a knock-down): either erases a running ALERT,
 and the event, not consumed, draws it again from its start once it is over (`alert::erase`: the route reset, the flood,
 the LONG post and state 0 again). On e23 with the squad on, 832fe760 shot from behind identifies Tex (11.4 m) 0.2 s
@@ -160,6 +163,9 @@ BF_MAP=e23 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="25,me,-57.7,64.8,1
 BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="25,me,-57.7,64.8,0" BF_TEST_PUT="24.5,h_eef1a370,-64.12,46.83,20,5000;24.5,h_f5f8f2ca,-26,94;24.5,h_e2d31cac,-28,92;24.5,h_e880d3c3,-34,94;24.5,h_e8008de4,-36,96;28.5,h_14b9e823,-30,90;28.5,h_e187e355,-32,92" BF_TEST_AIM_HOSTILE=26 BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_ALARM_LOG=1 BF_ENEMY_LOG=1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # state 0's turn: take01's staging with 832fe760 put 55 degrees off Tex and no turn hook
 BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="25,me,-57.7,64.8,0" BF_TEST_PUT="25,h_eef1a370,-64.12,46.83,-160;25,h_f5f8f2ca,-51.12,55.33,90" BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_ALARM_LOG=1 BF_GOAL_WATCH=0.05 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# two pellets in one frame (the review's run3): Brutus with the Bower 20 at the Frag Ugly 5 m off, facing away; one knock-down,
+# then ALERT. Add BF_TEST_RESERVE=0 BF_TEST_CLIP=2 and put the Ugly at 150 hp for the HEAVY queued during it, dropped under ALERT
+BF_MAP=e23 BF_NO_SQUAD=1 BF_CHARACTER=brutus BF_TEST_WEAPON="Bower 20" BF_TEST_AIM=1 BF_CAMERA_PITCH=0 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="25,me,-64.12,51.83,0" BF_TEST_PUT="24.5,h_eef1a370,-64.12,46.83,20,5000;24.5,h_f5f8f2ca,-26,94;24.5,h_e2d31cac,-28,92;24.5,h_e880d3c3,-34,94;24.5,h_e8008de4,-36,96;28.5,h_14b9e823,-30,90;28.5,h_e187e355,-32,92" BF_TEST_AIM_HOSTILE=26 BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_ALARM_LOG=1 BF_ENEMY_LOG=1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 ```
 
 To see the alert overlay, add `BF_VIEW_YAW=0.7 BF_CAMERA_DISTANCE=6 BF_NO_HUD=1` to take01's recipe (the drawn view turned off Tex's
@@ -228,6 +234,18 @@ answers.md §13 correct them.)
     22.33 s ("MOVE_BACK over: GOAL_THROW_GRENADE takes over"), the use at 22.53, done 23.60 s; the cover grenadier's push at
     16.93 s (14.5 m, power 0.36), done 18.27 s ("its cover goal goes on"): #386's numbers. The crouch recipe gives main's
     lines (the throw plays at 31.13 s: on main too the Ugly hasn't reached its crouch, see test-hooks.md).
+* **The third round** (against main's exe 498359d; Brutus with the Bower 20 at the Frag Ugly 5 m off, facing away, no
+  squad: the review's run3, `BF_CHARACTER=brutus BF_TEST_WEAPON="Bower 20" BF_TEST_AIM=1 BF_TEST_WARP="25,me,-64.12,51.83,0"`,
+  the Ugly put as in the 19 m recipe, `BF_TEST_AIM_HOSTILE=26`):
+  * **Two pellets in one frame** (two EVT_USER2 at 26.00 s): the second merges into the one due ("merged into the one queued
+    (FUN_000161b0)"), **one knock-down** (26.33-31.80 s), EVT_FIRST_ENEMY_KNOWN queued meanwhile, and **ALERT at 31.80 s**,
+    done 2.40 s later. b5febd6 queued the copy and its ALERT waited for good (the review); main stuns it again at 31.87 s.
+  * **A one-shot queued during the reaction** (the same with `BF_TEST_RESERVE=0 BF_TEST_CLIP=2`, the Ugly at 150 hp so it
+    lives): the second shell's EVT_DAMAGE_HEAVY waits for the knock-down; ALERT starts as it ends (31.80 s) and the HEAVY is
+    dropped ("event 15 (21) dropped: GOAL_ALERT outranks it"), nothing drawn after ALERT. Main stuns it after the knock-down
+    and draws the HEAVY at 33.47 s.
+  * The shot from behind, take01's two alerters: the same lines as the review round; the tutorial's first patrol, 300 frames,
+    **0 differ**.
 * Unit tests: the identification's distances and times (4.7, 4.2, 5.5, 3.5 s), the alert state's steps, the stealth
   terms, the goal's timers at the 1/15 s step, `outrank` with 26, the bare position's refusal, the fast ramp for an alerted
   NPC.
@@ -258,6 +276,18 @@ answers.md §13 correct them.)
   (`goals::stuck_guard`) and re-routes ALERT's walk instead.
 * **State 0's first round** depends on the facing at the sighting: the demo's 832fe760 fires in its state 0 in both
   stagings, take01's didn't; its facing in the take is inferred, not measured.
+* **The gun at ALERT's start.** take01's 832fe760 was walking (IDLE_VARY, mot 47) when it saw Tex; for the goal's first
+  0.35 s (three 8 Hz rows) it played MOVE_RIGHT_SLOW (mot 33) with the gun down (char+0x7dc 0.00) and the attack check's
+  reason (brain+0x3b8) not written, then stood (mot 19) with the gun raised (4.27: the npc in-time 0.3 s the demo has too)
+  and refused (11, 9) for the rest of state 0, no round: its first round could not have come before about +0.65 s. The
+  demo raises the gun in the start's frame (`ai_fire`'s raise, #140) and fires at +0.33 s (BF_SHOT_LOG, take01's recipe,
+  whose put leaves 832fe760 standing). What keeps FUN_00024f80 from its raise (before reason 4) in those 0.35 s isn't
+  traced: the Ugly's walking motions can aim (ms_mutant's MOVE_RIGHT_SLOW has aim="true"), so it isn't `can_aim`'s;
+  a code question.
+* **A hit during its own reaction**: the reaction's event stays queued while it plays and the reaction's pop takes the front
+  event of its id (FUN_000230d0 at 0x379ae), so in the game a hit of that id during the reaction merges into it and goes
+  with it; the demo merges only into an event still due or waiting, and takes a hit queued during the reaction after it
+  (main's way, the cooldowns mostly refusing it; play_enemies.rs `damaged`).
 * **A scripted goal over INVESTIGATE** (the calls' goal, not ALERT's) ends it for good; the game's starts it again at the
   pop ([calling-for-help.md](calling-for-help.md), Not done). ALERT keeps its event and starts again (`alert::interrupted`).
 * **The scripted ALERTs** (e16's ai-triggers list goal 16 six times, two with a `world-point`): play_ai_triggers.rs has

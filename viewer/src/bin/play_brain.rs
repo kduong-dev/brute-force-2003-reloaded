@@ -79,13 +79,17 @@
 //!    (GOAL_PATH_TOWARD_HOME, over the fight). Once it knows no contact it goes back to its base
 //!    goal (a patrol from the point nearest it), home first if a shot sent it there.
 //!  - **Shot, or shot at, while it knows no enemy**: EVT_DAMAGED_NO_ENEMIES (a hit, 0x3e756) or
-//!    EVT_SHOT_AT_NO_ENEMIES (a shot passing close) posts, among others, EVT_USER1, whose
-//!    personality entry's quick goal h_f765fc45 adds the shooter to its contacts ("QUICK GOAL!!!
-//!    QG ADD OBJ TO CONTACTS being set here", the data's note on every Red Hand line), and
-//!    EVT_RETURN_HOME. So a shot terrorist turns on its shooter, and after the fight goes home.
-//!    (A brain that knows an enemy registers the one who hits it itself, at 0x3ea02; a near miss
-//!    tells it nothing then.) The player's shots and the AI's alike; a hit from its own side
-//!    posts none of it (0x3e8fc). Its hit reaction is play_enemies.rs's.
+//!    EVT_SHOT_AT_NO_ENEMIES (a shot passing close) posts, by `default`'s spawn-events, EVT_USER2
+//!    (100: the stun or knock-down) or EVT_USER9 (99: INVESTIGATE_GUARD), EVT_USER1 and
+//!    EVT_RETURN_HOME among others. EVT_USER1's quick goal h_f765fc45 would add the shooter to its
+//!    contacts ("QUICK GOAL!!! QG ADD OBJ TO CONTACTS being set here", the data's note on every Red
+//!    Hand line), but USER2 or USER9 is the queue's front, so USER1 (15.1, a one-shot) goes at the
+//!    AI step's end and its quick goal never runs (FUN_0001b4b0; #389's review). The demo makes the
+//!    shooter a contact once it sees it (`Brain::attacked`), as the scan does any hostile it sees:
+//!    so a shot terrorist turns on its shooter, and after the fight goes home. (A brain that knows
+//!    an enemy registers the one who hits it itself, at 0x3ea02; a near miss tells it nothing then.)
+//!    The player's shots and the AI's alike; a hit from its own side posts none of it (0x3e8fc). Its
+//!    hit reaction is play_enemies.rs's.
 //!  - **Aim** (FUN_00024f80's FUN_00024c00, with FUN_00024ae0): each time it fires at a character
 //!    the aim is on its hips (the root node's place, the vtable +0x40 point, 0x25391; about 1 m
 //!    over the feet, `missile::root_point`) with the probability of its accuracy, else off it by
@@ -1593,11 +1597,13 @@ const H_HOME_RADIUS: u32 = 0xF63B_86A2;
 const H_HOME_HEIGHT: u32 = 0x062F_BAF0;
 
 /// `u` was hit by `by` (`hit`), or a shot of `by`'s passed close, the player's or an AI's (play.rs
-/// `update_player`). A hit always tells it the shooter: EVT_DAMAGED_NO_ENEMIES (30) with no enemy
-/// known, whose EVT_USER1 quick goal adds it, else the damage handler's own registration
-/// (0x3ea02). A near miss only with no enemy known (EVT_SHOT_AT_NO_ENEMIES, 87, the same
-/// EVT_USER1). With no enemy known before, it goes home after the fight (EVT_RETURN_HOME,
-/// posted with them). Its next sense makes the shooter a contact. An AI with no brain (the
+/// `update_player`). With an enemy known a hit tells it the shooter (the damage handler's own
+/// registration, 0x3ea02) and a near miss doesn't. With none known the hit posts
+/// EVT_DAMAGED_NO_ENEMIES (30) and the near miss EVT_SHOT_AT_NO_ENEMIES (87), whose EVT_USER1 quick
+/// goal would add the shooter, but their EVT_USER2 (100) or EVT_USER9 (99) is the queue's front and
+/// USER1, a one-shot, goes untaken (#389's review); the demo's next sense makes the shooter a
+/// contact once it sees it, as the scan would. With no enemy known before, it goes home after the
+/// fight (EVT_RETURN_HOME, posted with them). An AI with no brain (the
 /// squad's, the test map's NPCs) learns its shooter from a hit only, EVT_DAMAGED's 0x3ea02 path
 /// (`glance`): a near miss tells it nothing. The squad's AI gets the hit as EVT_DAMAGED and the
 /// near miss as EVT_SHOT_AT for its command mode's personality (`Command::post`; #318: the
