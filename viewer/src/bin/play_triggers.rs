@@ -624,6 +624,10 @@ pub struct Triggers {
     /// the property triggers' OPERATEs since last taken (play_usables.rs applies them to the
     /// level's usable objects)
     reticules: Vec<ReticuleSet>,
+    /// the level objects a script has moved (a START_PATH_ANIMATION or an ATTACH_ENTITY,
+    /// play_script.rs, #392) by name: where each is now. A sound-trigger whose first object is one
+    /// plays at it and its voice follows it (FUN_00205fb0: e40's dropship engines on `shrikedrop`)
+    moved: HashMap<u32, Vec3>,
 }
 
 /// A property trigger's OPERATE (0x20b730): the reticule-action it gave its first object. The
@@ -1227,10 +1231,19 @@ fn spawn_copy(commands: &mut Commands, tr: &mut Triggers, player: &mut Player, s
         return;
     }
     let effects = game.object_types.get(&o.kind).filter(|k| k.object_type == OBJECT_EFFECT).and_then(|_| game.effect_types.get(&o.kind)).cloned();
+    // (each alchemy entry's creation-time and the type's max-life, FUN_00219fc0: an entry whose
+    // creation-time is 0 is made at once, the others as the object's age reaches theirs, one at or
+    // past the object's life never; e40's dropship beams `shrike_teleport_beam` at 0 s and
+    // `shrike_teleport_grnd` at 0.5 s, type h_016e04ab, #392)
+    let (starts, max_life) = game.effect_type_defs.get(&o.kind).map_or((vec![], f32::MAX), |d| (d.starts.clone(), d.max_life));
     match (effects, fx.0.as_deref_mut()) {
         (Some(list), Some(ale)) => {
             let mut made = vec![];
-            for effect in list {
+            for (k, effect) in list.into_iter().enumerate() {
+                let start = starts.get(k).copied().unwrap_or(0.0);
+                if start >= max_life {
+                    continue;
+                }
                 // with the game's particle rules (its shapes, its count once a game frame and its
                 // facing: `Compiled::shapes`, `counted`, `facing`), as checked against take08's
                 // lava bursts (#228: the tutorial's only effects made by triggers), which the
@@ -1238,8 +1251,14 @@ fn spawn_copy(commands: &mut Commands, tr: &mut Triggers, player: &mut Player, s
                 if let Some(e) = ale.load_recorded_facing(game, &mut fx.1, &mut fx.2, effect) {
                     let life = e.duration();
                     let seed = (point.x * 977.0 + point.z * 131.0) as u32 ^ copy;
-                    made.push(commands.spawn((Transform::from_matrix(at), Visibility::default(), bf_viewer::ale_fx::AleEffect::once(e, 0.0, seed),
-                                              AleExpire(life), Name::new(format!("trigger effect h_{effect:08x}")))).id());
+                    let mut run = bf_viewer::ale_fx::AleEffect::once(e, 0.0, seed);
+                    run.active = start <= 0.0;
+                    let mut spawned = commands.spawn((Transform::from_matrix(at), Visibility::default(), run, AleExpire(life + start.max(0.0)),
+                                                      Name::new(format!("trigger effect h_{effect:08x}"))));
+                    if start > 0.0 {
+                        spawned.insert(bf_viewer::ale_fx::StartAfter(start));
+                    }
+                    made.push(spawned.id());
                 }
             }
             if tr.log {
@@ -1254,6 +1273,31 @@ fn spawn_copy(commands: &mut Commands, tr: &mut Triggers, player: &mut Player, s
 }
 
 impl Triggers {
+    /// Trigger `name`'s transform as it is now: where its copies spawn (FUN_00209620), where its
+    /// volume is. None for a trigger the level doesn't have, or one without a transform (a
+    /// router's).
+    pub fn transform(&self, name: u32) -> Option<Mat4> {
+        self.by_name.get(&name).and_then(|&i| self.live[i].t.transform)
+    }
+
+    /// Trigger `name` moved by a script (#392): an ATTACH_ENTITY or a START_PATH_ANIMATION moves a
+    /// `trig` MARKER through its controller's setters 0x1770a0 (position) and 0x1770e0
+    /// (orientation), which FUN_000d42b0 hands to the trigger's own transform, so its next copy is
+    /// made there (FUN_00209620: e40's spawn-triggers under the dropship) and its volume is there
+    /// (a detector's, `in_volume`). Nothing for a trigger without a transform.
+    pub fn set_transform(&mut self, name: u32, m: Mat4) {
+        if let Some(&i) = self.by_name.get(&name) {
+            if self.live[i].t.transform.is_some() {
+                self.live[i].t.transform = Some(m);
+            }
+        }
+    }
+
+    /// A level object moved by a script (#392, see `moved`): where it is now.
+    pub fn object_moved(&mut self, name: u32, at: Vec3) {
+        self.moved.insert(name, at);
+    }
+
     /// A name for the log (see `names`).
     fn label(&self, n: u32) -> String {
         match self.names.get(&n) {
@@ -2596,6 +2640,29 @@ mod tests {
         // (an event without a subject binds nothing)
         tr.deliver(0, Ev::new(sig::OPERATED, 0));
         assert_eq!(tr.live[1].t.objects, vec![next]);
+    }
+
+    /// #392: a spawn-trigger a script moves (e40's `trigger_spawn_enemyone`, attached to the dropship)
+    /// makes its next copy where it is now, not where the level placed it (FUN_00209620 reads the
+    /// trigger's own transform at the spawn); a trigger without a transform isn't given one.
+    #[test]
+    fn a_moved_spawn_trigger_spawns_where_it_is_now() {
+        let (spawn, template, router) = (0xFE9C_F606, 0x1C39_8007, 0x0202_2CE6);
+        let mut tr = Triggers::default();
+        let class = Class::Spawn { template, copy_name: 0, ai_point: 0, fade: 1.0, delay: 0.0, rearm: true, member_check: true };
+        let state = ClassState::Spawn { armed: true, rearm: true, pending: 0.0, delay: 0.0, template, copy_name: 0, fade: 1.0, copy: 0, member: None, check: true };
+        let mut l = live(h("spawn-trigger"), spawn, class, state, &[(sig::USER_SIGNAL1, act::OPERATE)], &[]);
+        l.t.transform = Some(Mat4::from_translation(Vec3::new(226.34, 42.10, -33.97)));
+        tr.live.push(l);
+        tr.live.push(live(h("router-trigger"), router, Class::Other, ClassState::Other, &[], &[]));
+        tr.by_name.extend([(spawn, 0), (router, 1)]);
+        tr.known.insert(template);
+        let under_the_ship = Mat4::from_translation(Vec3::new(68.32, 37.24, -24.90));
+        tr.set_transform(spawn, under_the_ship);
+        tr.set_transform(router, under_the_ship);
+        assert_eq!((tr.transform(spawn), tr.transform(router)), (Some(under_the_ship), None));
+        tr.deliver(0, Ev::new(sig::USER_SIGNAL1, 0));
+        assert!(matches!(tr.acts.as_slice(), [Act::Spawn { at, .. }] if *at == under_the_ship), "the copy is made under the ship");
     }
 
     /// #262 (0x20b730): a property trigger's OPERATE gives its first object its reticule-action; one

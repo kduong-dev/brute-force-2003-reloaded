@@ -659,18 +659,26 @@ impl Triggers {
     }
 
     /// FUN_00205fb0: where sound-trigger `i` plays: its first object's place (a character as it
-    /// stands, a placed object), else its own.
+    /// stands, a placed object where it is now: where a script has moved it, #392, e40's dropship
+    /// engines on `shrikedrop`), else its own.
     fn sound_place(&self, i: usize) -> Vec3 {
         let ClassState::Sound(s) = &self.live[i].state else { return Vec3::ZERO };
         if s.object != 0 {
-            if let Some(c) = self.seen(self.copy_or(s.object)) {
-                return c.feet;
+            if let Some(at) = self.object_place(s.object) {
+                return at;
             }
             if let Some(p) = s.object_at {
                 return p;
             }
         }
         s.at
+    }
+
+    /// Where an object that moves is now: a character (a spawn-trigger's copy for a spawn-trigger)
+    /// as it stands, or a level object a script has moved (`Triggers::moved`); None for one that
+    /// stays where the level places it.
+    fn object_place(&self, object: u32) -> Option<Vec3> {
+        self.seen(self.copy_or(object)).map(|c| c.feet).or_else(|| self.moved.get(&object).copied())
     }
 
     /// 0x206450: a sound-trigger's handler (see the module notes).
@@ -984,11 +992,12 @@ impl Triggers {
         if s.queued {
             return;
         }
-        // a positional voice follows its object as it moves (a character's: a placed one stays)
+        // a positional voice follows its object as it moves (a character's, or a placed one a
+        // script moves, #392: a placed one stays)
         if s.voice != 0 && positional(s.data.kind) && s.object != 0 {
             let (voice, object) = (s.voice, s.object);
-            if let Some(c) = self.seen(self.copy_or(object)) {
-                self.sound.acts.push(VoiceAct::Move { voice, at: c.feet });
+            if let Some(at) = self.object_place(object) {
+                self.sound.acts.push(VoiceAct::Move { voice, at });
             }
         }
         let Some(s) = self.sound_of(i) else { return };
