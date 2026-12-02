@@ -217,6 +217,14 @@ impl Default for Editor {
     }
 }
 
+impl Editor {
+    /// Whether the camera is flying between the modes (`Flight`): the first-person view (play_first_person.rs,
+    /// #268) is suspended for it, the camera not being the character's.
+    pub(super) fn flying(&self) -> bool {
+        self.flight.is_some()
+    }
+}
+
 /// The edit mode's help, shown in the tools' panel with no menu open (play_testtools.rs
 /// `show_panel`).
 #[derive(Resource, Default)]

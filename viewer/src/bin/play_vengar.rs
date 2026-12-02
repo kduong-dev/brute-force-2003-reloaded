@@ -649,6 +649,7 @@ fn vision_terrain(mut commands: Commands, view: Res<VengarView>, map: Res<MapLev
 /// body, +0xc for what it carries). Everyone as they were once the view is off.
 #[allow(clippy::too_many_arguments)]
 fn heat_figures(mut commands: Commands, view: Res<VengarView>, player: Res<Player>, squad: Res<Squad>, children: Query<&Children>,
+                held: Res<super::first_person::FirstPerson>,
                 plain: Query<&MeshMaterial3d<StandardMaterial>, Without<Heated>>, heated: Query<(&Heated, &MeshMaterial3d<HeatMaterial>)>,
                 standard: Res<Assets<StandardMaterial>>, mut assets: ResMut<Assets<HeatMaterial>>,
                 mut looks: Local<Option<[Handle<HeatMaterial>; 4]>>) {
@@ -676,7 +677,11 @@ fn heat_figures(mut commands: Commands, view: Res<VengarView>, player: Res<Playe
         } else {
             Default::default()
         };
-        for e in children.iter_descendants(l.root) {
+        // (and the guns the first-person view's gun alone holds in front of the camera, which hang under no
+        // joint of the body: they stay in the look and go back to their own with the others)
+        let in_view: Vec<Entity> = held.held_guns().filter(|g| l.weapons.iter().any(|w| w.entity == *g))
+            .flat_map(|g| std::iter::once(g).chain(children.iter_descendants(g))).collect();
+        for e in children.iter_descendants(l.root).chain(in_view) {
             let want = match view.mode {
                 2 if !u.dead => Some(if u.who() == viewer || damage::hostile(u.team, player.team) { &bright } else { &dim }),
                 1 => Some(if guns.contains(&e) { &carried } else { &thermal }),

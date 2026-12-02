@@ -726,7 +726,8 @@ fn reaim(p: &mut Player, dt: f32) {
 /// camera sits at the eyes, which aren't leashed (they are the character's, filtered by
 /// play_first_person.rs); the leash and the dead zone are kept on the follow camera's own pivot
 /// meanwhile, and the boom's direction on the type's, so P again is the game's camera easing out from
-/// the head as it was.
+/// the head as it was. Scoped (the scope's progress above 0 with a gun in hand) they step as in the third
+/// person.
 pub fn update(p: &mut Player, game: &Game, dt: f32, eye: Option<Eye>) -> (Vec3, Quat) {
     step_shift(p, dt);
     // (a camera about to be cut has no view of last frame to measure the body by: its first
@@ -764,7 +765,9 @@ pub fn update(p: &mut Player, game: &Game, dt: f32, eye: Option<Eye>) -> (Vec3, 
             return drawn(p);
         }
     }
-    if eye.is_some() {
+    // (scoped from the first-person view the leash and the dead zone step as they do in the third person: the scope's
+    // pivot is the one the follow camera's own scope uses, with the eyes' share of the blend as it goes in and out)
+    if eye.is_some() && !(p.scope > 0.0 && p.holding) {
         rig.leash.reset(third);
         rig.height.reset(third.y);
         rig.pivot = want;

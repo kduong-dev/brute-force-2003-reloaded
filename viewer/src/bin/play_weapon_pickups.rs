@@ -800,7 +800,8 @@ fn release(commands: &mut Commands, p: &mut Player, l: &mut Loaded, game: &Game,
     let Some(held) = l.weapons.get_mut(w) else { return };
     let ammo_type = held.def.ammo_type;
     let clip = release_rounds(reserve, ammo_type, p.ammo.get(w).map_or(0, |a| a[0]), ammo_item(game, ammo_type).is_some());
-    let at = globals.get(held.entity).map_or(Transform::from_translation(p.position), |g| g.compute_transform());
+    // (a gun the first-person view holds is let go at the size it is drawn at in front of the camera: not at that scale)
+    let at = globals.get(held.entity).map_or(Transform::from_translation(p.position), |g| first_person::unscaled(g.compute_transform()));
     let spin = Vec3::new(p.random(100) as f32 - 50.0, p.random(100) as f32 - 50.0, p.random(100) as f32 - 50.0) * (DROP_SPIN / 50.0);
     commands.entity(held.entity).remove::<ChildOf>().insert((at, Visibility::Inherited, pickups::Thrown { velocity: Vec3::ZERO, spin },
                                                               LyingGun { kind: held.def.name, clip, name: 0 }));

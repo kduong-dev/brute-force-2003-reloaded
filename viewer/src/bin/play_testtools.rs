@@ -526,8 +526,8 @@ impl std::fmt::Debug for FreeCam {
 ///    (the picked object at the crosshair: in the air in the free camera); or that object put at
 ///    x, z turned that way, `height` m above the ground (in the air: it drops, scenery hangs).
 ///  - BF_TEST_AIR=<s>,<m>: the free camera's air distance (Shift + the wheel).
-///  - BF_TEST_SCENERY_MENU=<s>: P (the scenery menu opens, play_testscenery.rs).
-///    BF_TEST_SCENERY=<s>,<level>:<piece>[,<yaw>]: P with that level's piece picked (its type or
+///  - BF_TEST_SCENERY_MENU=<s>: the scenery menu opens (P in edit mode, `\` in play, play_testscenery.rs).
+///    BF_TEST_SCENERY=<s>,<level>:<piece>[,<yaw>]: the menu opened with that level's piece picked (its type or
 ///    archetype `h_xxxxxxxx`, or its place in the level's list, 0 the largest), turned that way.
 ///    BF_TEST_SCENERY_PLACE=<s>[,<level>:<piece>[,<x>,<z>[,<yaw>[,<height>]]]]: the scenery
 ///    menu's click (the picked piece at the crosshair), that piece at the crosshair, or that piece

@@ -148,7 +148,8 @@ struct SceneAssets<'w> {
 }
 
 /// The scenery menu: its list (the session's), its state on each map, and the menu's system
-/// (after the tool registry's keys, `editor::open_tools`: P is its key there).
+/// (after the tool registry's keys, `editor::open_tools`: P is its key in edit mode and `\` in play, where P is the
+/// first-person view's, #268).
 pub fn plugin(app: &mut App) {
     app.init_resource::<Lists>().init_resource::<Menu>().init_resource::<SceneryText>()
         .add_systems(OnEnter(AppState::Playing), start_map.after(setup).run_if(resource_exists::<super::testmap::TestMap>))

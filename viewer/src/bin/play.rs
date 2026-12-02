@@ -3912,8 +3912,8 @@ fn ai_range(m: &Player) -> f32 {
 /// Hand control to another squad member: their name shows over them for SELECT_TIME (as in the
 /// game), then they become the player and the camera cuts behind them; the previous character
 /// joins the squad AI.
-fn squad_control(mut commands: Commands, time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>, mut test_died: ResMut<TestDied>,
-                 view: Res<first_person::FirstPerson>) {
+fn squad_control(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>, mut test_died: ResMut<TestDied>,
+                 view: Res<first_person::FirstPerson>, mut bodies: Query<&mut Visibility>) {
     let dt = frame_dt(&time);
     // (the voice lines, their speech icon's time and a death's reply are the chatter's:
     // play_chatter.rs)
@@ -3972,8 +3972,12 @@ fn squad_control(mut commands: Commands, time: Res<Time>, mut player: ResMut<Pla
     // made scoped left it undrawn until it was controlled again. Not one out of the world or vaporised,
     // whose bodies other systems keep hidden)
     if let Some(l) = squad.0[i].loaded.as_ref().filter(|_| !squad.0[i].absent && !squad.0[i].vaporised) {
-        commands.entity(l.root).insert(Visibility::Inherited);
+        if let Ok(mut v) = bodies.get_mut(l.root) {
+            *v = Visibility::Inherited;
+        }
     }
+    // (the first-person arms view's raised gun is the controlled character's alone)
+    (player.fp_ready, squad.0[i].fp_ready) = (false, false);
     (player.grenades, player.medkits, player.medkit_kind, player.others, player.stocked, player.item) = inventory;
     // (the one taken stops moving out: FUN_000c8e80; the one left has its allow flags set by its
     // mode again: FUN_00018230)
@@ -8051,13 +8055,6 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             // muzzle sits ~0.4 m lower: through a 5-10x zoom its line lands visibly low), or to
             // the lock's point when the crosshair holds one
             let scoped = p.scope > 0.5 && side == 0;
-            // (and in the first-person view's gun alone, from the view-model's muzzle, which the camera
-            // carries: the tracer starts where the flash is, play_first_person.rs `muzzle`)
-            let origin = if scoped {
-                cam + ray * 0.3
-            } else {
-                first_person::muzzle(p, side).unwrap_or_else(|| hand.transform_point3(r * w.muzzle.point + t))
-            };
             // (the bullet's range in this character's hands, FUN_002324c0: Flint's rifles x1.25)
             let reach = skills::weapon_range(p, &w.def);
             let range = reach.max(20.0);
@@ -8066,6 +8063,14 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             // the demo's choice, as FUN_0022e5b0 leaves a weapon whose data +0x170 is set alone
             // (which weapons have it isn't traced)
             let target = p.ai_target.or(p.lock_aim).unwrap_or_else(|| cam + ray * ray_hit(cam, ray, range + 10.0).unwrap_or(range));
+            // (and in the first-person view's gun alone, from the view-model's muzzle, which the camera
+            // carries: the tracer starts where the flash is; from the eye when the target is nearer than
+            // the muzzle, play_first_person.rs `shot_origin`)
+            let origin = if scoped {
+                cam + ray * 0.3
+            } else {
+                first_person::shot_origin(p, side, cam, ray, target).unwrap_or_else(|| hand.transform_point3(r * w.muzzle.point + t))
+            };
             let mut dir = if scoped && p.lock_aim.is_none() { ray } else { (target - origin).normalize_or_zero() };
             if dir.dot(ray) < 0.3 || dir == Vec3::ZERO {
                 dir = if upper_aim { ray } else { barrel };
@@ -8409,9 +8414,10 @@ fn frame_dt(time: &Time) -> f32 {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn follow_camera(mut commands: Commands, time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>,
+fn follow_camera(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>,
                  mut cam: Query<(&mut Transform, &mut Projection), With<MainCamera>>, mut vis: Query<&mut Visibility>,
-                 mut view: ResMut<first_person::FirstPerson>, cutscenes: Res<script::Cutscenes>, tools: Res<testtools::Tools>) {
+                 mut view: ResMut<first_person::FirstPerson>, cutscenes: Res<script::Cutscenes>, tools: Res<testtools::Tools>,
+                 editor: Res<editor::Editor>) {
     let dt = frame_dt(&time);
     // the scope: none in Tex's berserk either, from the accepted press to the second gun's
     // stowing (his toggle only refuses a press made scoped, 0x13d490): the demo's choice until a
@@ -8507,8 +8513,15 @@ fn follow_camera(mut commands: Commands, time: Res<Time>, mut player: ResMut<Pla
     // takes without a target has a camera to come from, and a hand-over finds the camera in place
     // (the first-person view, #268: the eyes the camera sits at while the character is seen from
     // them, unless a cutscene's camera or the test tools' free camera is the view, play_first_person.rs)
-    let blocked = cutscenes.camera_shown(player.sim_time) || tools.freecam.is_some();
+    // (or the map editor's camera flies back to play)
+    let blocked = cutscenes.camera_shown(player.sim_time) || tools.freecam.is_some() || editor.flying();
+    let was_seen = view.is_seen();
     let eye = view.begin(&player, &game.0, blocked, dt);
+    // (a view the character's death or fall, a cutscene or a flight suspends is cut to the follow camera's place, not
+    // eased out from the eyes through the body: it would draw the head's insides for the frames the camera takes)
+    if was_seen && eye.is_none() && view.is_on() {
+        player.rig.cut = true;
+    }
     let (at, turn) = camera::update(&mut player, &game.0, dt, eye);
     for m in squad.0.iter_mut() {
         m.rig.cut = true;
@@ -8526,7 +8539,7 @@ fn follow_camera(mut commands: Commands, time: Res<Time>, mut player: ResMut<Pla
         }
     }
     // (the gun the view holds in front of the camera, or back in its hand: before the guns are placed)
-    view.settle(&mut commands, &mut player, &mut squad);
+    view.settle(&mut player, &mut squad);
     if let Ok((mut tr, mut projection)) = cam.single_mut() {
         *tr = Transform::from_translation(at).with_rotation(turn);
         if let Projection::Perspective(pp) = projection.as_mut() {
@@ -8652,7 +8665,7 @@ fn update_weapons(
                     let spin = Vec3::new(p.random(100) as f32 - 50.0, p.random(100) as f32 - 50.0, p.random(100) as f32 - 50.0) * 0.1;
                     let clip = p.ammo.get(i).map_or(0, |a| a[0]);
                     commands.entity(w.entity).remove::<ChildOf>()
-                        .insert((g.compute_transform(), pickups::Thrown { velocity: push, spin },
+                        .insert((first_person::unscaled(g.compute_transform()), pickups::Thrown { velocity: push, spin },
                                  weapon_pickups::LyingGun { kind: w.def.name, clip, name: 0 }));
                     let vanish = weapon_pickups::death_vanish(mission, p.in_squad());
                     if let Some(v) = vanish {
