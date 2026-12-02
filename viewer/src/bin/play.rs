@@ -3224,10 +3224,16 @@ struct Player {
     /// view's gun-alone view-model has it, in the camera's space (play_first_person.rs, #268,
     /// **demo-own**); None unless that gun is drawn there. The shots leave it (`step_player`)
     view_muzzle: [Option<Vec3>; 2],
+    /// Some while the first-person view's gun or arms body draws this character's gun (play_first_person.rs, #268,
+    /// **demo-own**), the distance along the crosshair's ray from the eye to another character's body when one is
+    /// within reach of it (`INFINITY`: none): the shots then start at the eye, not at a muzzle 0.8-1.2 m ahead of it,
+    /// when what the crosshair is on or that body is nearer than the muzzle (`first_person::shot_origin`, `step_player`).
+    /// None in the third person and for every other character
+    view_near: Option<f32>,
     /// the first-person view's arms body keeps this character's gun raised, the ready pose of the
     /// aimed stance whatever it does (play_first_person.rs, #268, **demo-own**): from the camera at the
     /// arms' shoulder the carried gun hangs by the hip, out of the picture. Set only on the controlled
-    /// character while that view is up (`step_player`'s `upper_aim`)
+    /// character while that view is up and no cutscene holds or walks it (`step_player`'s `upper_aim`)
     fp_ready: bool,
     /// an enemy's own state (#129, play_enemies.rs: its personality, reactions, the test hook's
     /// drive, its stamina shield); the squad's stays at its default
@@ -3383,6 +3389,7 @@ impl Player {
             splashes: vec![], world_sounds: vec![], wading: Default::default(), team: 0, test_hold: false, npc: None, ai_target: None, ai_hips: None,
             lock_aim: None,
             view_muzzle: [None; 2],
+            view_near: None,
             fp_ready: false,
             enemy: Default::default(),
             stand_in: false,
@@ -8063,13 +8070,13 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             // the demo's choice, as FUN_0022e5b0 leaves a weapon whose data +0x170 is set alone
             // (which weapons have it isn't traced)
             let target = p.ai_target.or(p.lock_aim).unwrap_or_else(|| cam + ray * ray_hit(cam, ray, range + 10.0).unwrap_or(range));
-            // (and in the first-person view's gun alone, from the view-model's muzzle, which the camera
-            // carries: the tracer starts where the flash is; from the eye when the target is nearer than
-            // the muzzle, play_first_person.rs `shot_origin`)
+            // (and in the first-person view, from the muzzle: the view-model's in the gun alone, which the
+            // camera carries, so the tracer starts where the flash is, the hand's in the arms; from the eye
+            // when the target, or a body, is nearer than the muzzle: play_first_person.rs `shot_origin`)
             let origin = if scoped {
                 cam + ray * 0.3
             } else {
-                first_person::shot_origin(p, side, cam, ray, target).unwrap_or_else(|| hand.transform_point3(r * w.muzzle.point + t))
+                first_person::shot_origin(p, side, hand.transform_point3(r * w.muzzle.point + t), cam, ray, target)
             };
             let mut dir = if scoped && p.lock_aim.is_none() { ray } else { (target - origin).normalize_or_zero() };
             if dir.dot(ray) < 0.3 || dir == Vec3::ZERO {

@@ -139,7 +139,7 @@ barrel in view, a third of the picture's height or less.
 
 | Class | its grip in the camera's space | drawn at | toe-in |
 |---|---|---|---|
-| 0, pistols (LZR-10, Foley 356 Tact) | 0.19 right, 0.10 down, 0.42 ahead | 0.50 m long | 14 degrees, to show the slide's side |
+| 0, pistols (LZR-10, Foley 356 Tact, Kingman's Kman Auto) | 0.19 right, 0.10 down, 0.42 ahead | 0.44 m long | 14 degrees, to show the slide's side |
 | 1, rifles (LZR-23, Feral Cutter, Bower 20, L-Shot-50) | 0.26, 0.12, 0.62 | 0.72 m | 6 |
 | 2, cannons (the Minigun, the Jax-iC) | 0.31, 0.17, 0.76 | 0.80 m | 10 |
 
@@ -162,16 +162,19 @@ gun) is the mirror. **Procedural motion only** (no hand, no authored clip):
 | a rise | the view taking the gun over (the camera's arrival, the scope's end, a hand-over) | 0.3 m from below over 0.22 s |
 | a wall | the room the camera's forward ray leaves, less the gun's length ahead of the eyes and 6 cm | drawn back toward the camera by the difference, at most 0.34 m |
 
-**The shots leave the view-model's muzzle** (`Player::view_muzzle`, read by play.rs `step_player` through
-`first_person::shot_origin`, as in the scope they leave the eye along the crosshair's ray): toward what the crosshair is on,
-so the tracer starts where the flash is. Without that they would leave the hidden body's hand, below the picture. The muzzle
-is 0.5-1.2 m ahead of the eye, so **when what the crosshair is on is nearer along its ray than the muzzle is** (a wall, a
-pillar or a body between the eye and the muzzle, the ground at the feet) **the shot leaves the eye**, 0.3 m ahead along
-the ray as the scope's does (`EYE_SHOT`), and hits what the muzzle would have passed. Another living character's body
-(the cylinder the demo's shots test, play.rs `ray_body`: BODY_RADIUS 0.4 m round and BODY_HEIGHT 1.9 m high on its feet;
-`body_ahead`, tested each frame in `viewmodel` over the squad's and the NPCs') between the eye and the muzzle counts as the
-same, the shot starting half way to what is in the way (`ORIGIN_SHARE`) and at most 0.3 m on: an unlocked squadmate at 0.7 m ahead gets the shot
-from 0.3 m ahead of the eye, one at 3 m from the muzzle. **No shadow**: the hidden body casts none
+**The shots leave the muzzle** (play.rs `step_player` through `first_person::shot_origin`): in the gun view the view-model's
+(`Player::view_muzzle`), toward what the crosshair is on, so the tracer starts where the flash is (without that they would
+leave the hidden body's hand, below the picture); in the arms view the muzzle of the gun in the character's hand, as in the
+third person, which is left as it was. Either muzzle is 0.8-1.2 m ahead of the eye, so **when what the crosshair is on is
+nearer along its ray than the muzzle is** (a wall, a pillar, the ground at the feet, a locked character) **or another living
+character's body is, the shot leaves the eye**, at most 0.3 m ahead along the ray as the scope's does (`EYE_SHOT`) and half
+way to what is in the way (`ORIGIN_SHARE`), and hits what the muzzle would have passed. The body test is the cylinder the demo's
+shots use (play.rs `ray_body`: BODY_RADIUS 0.4 m round and BODY_HEIGHT 1.9 m high on its feet), run each frame over the squad's
+and the NPCs' places (`body_ahead`, `Player::view_near`): an unlocked squadmate at 0.7 m ahead gets the shot from 0.15 m ahead
+of the eye, one at 1.4 m from the muzzle. **The arms view failed the wall half of it at first**: fired within 0.65 m of a wall or
+pillar the shot left the real muzzle, 0.78 m ahead of the eye, past it, and flew on (`dist 90`, no hit; the tester's repro `--test
+BF_FIRST_PERSON=arms BF_TEST_GOTO=9,<8.57-d>,9,<9.57-d> BF_TEST_GO_AT=999 BF_SHOT_LOG=1 BF_TEST_FIRE=1 BF_CAMERA_PITCH=0`, d = 0.15,
+0.3, 0.6); now it hits at 0.6-0.9 m. **No shadow**: the hidden body casts none
 and the gun's meshes are kept out of the shadow pass (a floating gun's shadow at the player's feet isn't wanted); a **known
 gap** the leads named.
 
@@ -186,7 +189,11 @@ ready pose only and at the picture's corners):
   conditions of `upper_aim` in play.rs `step_player` (the right mouse, the post-shot hold, a skill holding the gun up): the
   ready pose of the aimed stance, the one the game draws the arms in when shooting, whatever the character does; the
   carried poses hang the hands by the hip. The demo's rule (`BF_FIRST_PERSON_READY=0` leaves it off); it is false with the
-  view off or suspended and on the character handed over from.
+  view off or suspended, on the character handed over from, and **while a cutscene holds or walks the character**
+  (`Player::held`, the script's walk): a script's start holds it some seconds before its camera is the view, and the stance
+  it was left in would show through them (the tester's A4, from the tutorial's intro; reasoned from the code, the test
+  hooks start no held cutscene in a level, and the intro's own start, with the view asked for from frame 0, is the same
+  frames as the third person's).
 * **The camera is on the gun hand** (`Source::Hand`, "The eyes"): the grip at 0.19 m right, 0.19 down and 0.56 ahead of the eyes,
   the forearm coming in from the lower right corner and its elbow near or past the picture's lower right edge.
 * **The arms are cut clean at the elbow.** Each of the body's skinned meshes is cut in place (`arms::cut`) and put back whole
@@ -322,4 +329,11 @@ times.
   the camera is faded.
 * A level's pillar or wall the camera is *inside* (the flat floor's pillars aren't solid to the eyes) shows a flat colour: only
   the guard of the eyes' offset keeps it off walls, not collision of the camera itself.
+* **Known, from the tester's pass** (their symptoms; the causes weren't looked at beyond the first suspect):
+  * A3: the wall's draw-back moves the gun toward the camera, so it is drawn larger against a wall.
+  * A5: the low-health blur's focus on the crosshair's point clears in open scenes (nothing in range to hit: the point is as far
+    as the shot's range, the first suspect).
+  * A6: in the arms view the test hooks' autopilot (`BF_TEST_GOTO`) drifts from its line (the raised stance's turning on a move,
+    the first suspect).
+  * A7: a short, sideways tracer near a face (a shot that leaves the eye at a close target, the first suspect).
 * **The pad**: nothing is bound (#456); the keys are P and F7.

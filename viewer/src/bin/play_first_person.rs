@@ -52,10 +52,11 @@
 //! the shadow pass. In `arms` the arms and the gun are the body's meshes and cast theirs as it does.
 //!
 //! **The shots** leave the view-model's muzzle in `gun` (`Player::view_muzzle`, play.rs `step_player`):
-//! toward what the crosshair is on, as always, so the tracer starts where the flash is. They leave the eye
-//! instead, 0.3 m along the crosshair's ray as in the scope, when what the crosshair is on (a wall, the
-//! ground at the feet, or another character) is nearer than the muzzle (`shot_origin`, `body_ahead`). In
-//! `arms` the muzzle is the hand's, as in the third person.
+//! toward what the crosshair is on, as always, so the tracer starts where the flash is; in `arms` the
+//! muzzle of the gun in the hand, as in the third person. In both they leave the eye instead, at most
+//! 0.3 m along the crosshair's ray as in the scope, when what the crosshair is on (a wall, the ground at the
+//! feet, a locked character) or another character's body is nearer than the muzzle, which is 0.8-1.2 m
+//! ahead of the eye (`shot_origin`, `body_ahead`, `Player::view_near`).
 //!
 //! Test hooks: `BF_FIRST_PERSON=gun|arms` starts in the view; `BF_TEST_FIRST_PERSON=<s>[,<s>...]` presses
 //! P at those times of the controlled character's clock and `BF_TEST_FIRST_PERSON_BODY=<s>[,<s>...]` F7;
@@ -138,7 +139,7 @@ struct Frame {
 
 const FRAMES: [Frame; 3] = [
     // (the pistols, seen from behind, are a grip and a slide: turned in they show a side)
-    Frame { grip: Vec3::new(0.19, -0.10, -0.42), length: 0.50, toe: 14.0 },
+    Frame { grip: Vec3::new(0.19, -0.10, -0.42), length: 0.44, toe: 14.0 },
     Frame { grip: Vec3::new(0.26, -0.12, -0.62), length: 0.72, toe: 6.0 },
     Frame { grip: Vec3::new(0.31, -0.17, -0.76), length: 0.80, toe: 10.0 },
 ];
@@ -242,6 +243,9 @@ const HAND_RATE: f32 = 1.5;
 /// from the head's height to the chest's (or back) in a frame: at 15 fps the first frame's step is a twentieth of
 /// the way. The demo's choice.
 const SWITCH_TIME: f32 = 0.5;
+/// How far ahead of the eye another character's body is looked for when the shots' start is chosen (m): past any
+/// muzzle's distance (0.8-1.2 m). The demo's choice.
+const BODY_LOOK: f32 = 3.0;
 /// How far toward what is nearer than the muzzle (a wall, another character's body) a shot that leaves the eye starts:
 /// this share of the way to it, at most `EYE_SHOT`, so the start is on the eye's side with room to spare and not in
 /// it (a wall at 0.2 m gets a start 0.1 m ahead of the eye). The demo's choice.
@@ -753,6 +757,7 @@ impl FirstPerson {
         for u in std::iter::once(&mut *player).chain(squad.0.iter_mut()) {
             u.weapon_dirty = true;
             u.view_muzzle = [None; 2];
+            u.view_near = None;
         }
         self.holder = None;
         if std::env::var("BF_FIRST_PERSON_LOG").is_ok() {
@@ -1024,14 +1029,9 @@ fn viewmodel(mut commands: Commands, time: Res<Time>, mut fp: ResMut<FirstPerson
         muzzles[hand_ix] = Some(at + turned * (w.muzzle.point * size));
     }
     fp.retract += (most.clamp(0.0, RETRACT_MAX) - fp.retract) * k(RETRACT_TIME);
-    // (another character's body between the eye and a muzzle: the shot leaves the eye, `shot_origin`'s rule for the
-    // world's walls, so it is hit and not passed; the muzzle stored is then that point on the crosshair's ray)
-    for m in muzzles.iter_mut().flatten() {
-        let ahead = m.dot(ray);
-        if let Some(t) = body_ahead(p, &squad, eye, turn * ray, ahead) {
-            *m = ray * EYE_SHOT.min(t * ORIGIN_SHARE);
-        }
-    }
+    // (another character's body in reach of the crosshair's ray: a shot from a muzzle beyond it leaves the eye instead,
+    // `shot_origin`'s rule for a wall, so the body is hit and not passed)
+    p.view_near = Some(body_ahead(p, &squad, eye, turn * ray, BODY_LOOK).unwrap_or(f32::INFINITY));
     p.view_muzzle = muzzles;
     if std::env::var("BF_FIRST_PERSON_LOG").is_ok() && p.sim_time >= fp.log_at {
         fp.log_at = p.sim_time + LOG_EVERY;
@@ -1058,21 +1058,26 @@ fn body_ahead(p: &Player, squad: &Squad, eye: Vec3, wray: Vec3, ahead: f32) -> O
         .filter_map(|u| ray_body(eye, wray, u, ahead)).reduce(f32::min)
 }
 
-/// Where a shot of the controlled character's gun in `hand` (0 the gun in hand, 1 the second hand's) leaves
-/// in the gun view (play.rs `step_player`), if that gun is drawn there: the view-model's muzzle, which the camera
-/// carries (the tracer starts where the flash is), in the world by the camera's place and this frame's aim turn
-/// (`Player::view_muzzle` is in the camera's space). The muzzle is 0.5-1.2 m ahead of the eye, though, so when what
-/// the crosshair is on (`target`, with `cam` and `ray` the crosshair's ray) is nearer along it than the muzzle is
-/// (a wall or a pillar between the eye and the muzzle, the ground at the feet) the shot leaves the eye, at most
-/// `EYE_SHOT` ahead along the ray as it does in the scope (`ORIGIN_SHARE` of the way to what is in the way), and
-/// passes nothing it should hit; another character's body in the way (`body_ahead`) is moved into the muzzle by
-/// `viewmodel` the same way. None unless that gun is drawn as the view-model.
-pub fn shot_origin(p: &Player, hand: usize, cam: Vec3, ray: Vec3, target: Vec3) -> Option<Vec3> {
-    let local = p.view_muzzle.get(hand).copied().flatten()?;
-    let (eye, turn) = camera::view(p);
-    let muzzle = eye + turn * local;
-    let (ahead, to) = ((muzzle - cam).dot(ray), (target - cam).dot(ray));
-    Some(if to < ahead { cam + ray * EYE_SHOT.min(to.max(0.0) * ORIGIN_SHARE) } else { muzzle })
+/// Where a shot of the controlled character's gun in `hand` (0 the gun in hand, 1 the second hand's) leaves in the
+/// first-person view (play.rs `step_player`): the gun view's view-model's muzzle, which the camera carries (the tracer
+/// starts where the flash is; `Player::view_muzzle`, in the camera's space), or in the arms view the muzzle of the gun in
+/// the character's hand, `hand_muzzle` (in the world, as the third person has it). Either is 0.8-1.2 m ahead of the eye,
+/// though, so when what the crosshair is on (`target`, with `cam` and `ray` the crosshair's ray), or another character's
+/// body (`Player::view_near`, from `body_ahead`), is nearer along it than the muzzle is (a wall or a pillar between the
+/// eye and the muzzle, the ground at the feet) the shot leaves the eye, at most `EYE_SHOT` ahead along the ray as it
+/// does in the scope (`ORIGIN_SHARE` of the way to what is in the way), and passes nothing it should hit. `hand_muzzle`
+/// itself outside the first-person view (`Player::view_near` None).
+pub fn shot_origin(p: &Player, hand: usize, hand_muzzle: Vec3, cam: Vec3, ray: Vec3, target: Vec3) -> Vec3 {
+    let Some(near) = p.view_near else { return hand_muzzle };
+    let muzzle = match p.view_muzzle.get(hand).copied().flatten() {
+        Some(local) => {
+            let (eye, turn) = camera::view(p);
+            eye + turn * local
+        }
+        None => hand_muzzle,
+    };
+    let (ahead, to) = ((muzzle - cam).dot(ray), (target - cam).dot(ray).min(near));
+    if to < ahead { cam + ray * EYE_SHOT.min(to.max(0.0) * ORIGIN_SHARE) } else { muzzle }
 }
 
 /// The arms view: the character's own arms and gun, the head and the rest of the body left out of the
@@ -1403,10 +1408,21 @@ mod arms {
                  skins: Query<&Mesh3d, With<SkinnedMesh>>, mut meshes: ResMut<Assets<Mesh>>, mut visibility: Query<&mut Visibility>) {
         let root = player.loaded.as_ref().map(|l| l.root);
         let wanted = if fp.seen == Some(Body::Arms) { root } else { None };
-        // (the gun kept up while the arms are the view: the controlled character's only)
-        player.fp_ready = wanted.is_some() && fp.ready;
+        // (the gun kept up while the arms are the view: the controlled character's only, and not while a cutscene
+        // holds it or walks it: its script's start holds it some seconds before the cutscene's camera is the view,
+        // and the stance it was left in, the raised one, would show through them)
+        player.fp_ready = wanted.is_some() && fp.ready && !player.held && player.script_walk.is_empty();
         for u in squad.0.iter_mut() {
-            u.fp_ready = false;
+            (u.fp_ready, u.view_near) = (false, None);
+        }
+        // (and the shots' rule: in the arms view they leave the eye when a wall or a body is nearer than the hand's muzzle;
+        // the gun view's is `viewmodel`'s, and neither view leaves it set)
+        if wanted.is_some() {
+            let (eye, turn) = camera::view(&player);
+            let near = body_ahead(&player, &squad, eye, turn * camera::crosshair_local(&player), BODY_LOOK);
+            player.view_near = Some(near.unwrap_or(f32::INFINITY));
+        } else if !fp.shown {
+            player.view_near = None;
         }
         if fp.arms.root != wanted {
             // (the body that was cut is whole again, its stowed guns shown as `weapon_fx` places them;
