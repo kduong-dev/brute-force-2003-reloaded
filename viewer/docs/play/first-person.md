@@ -17,7 +17,7 @@ mount in its hand); every other number is the demo's choice and is called one, t
 | **P** | the view on and off, for the controlled character. In play only, and not under a menu or a stopped clock. **In the map editor's edit mode P is still the scenery tool's**; on the test map (`--test`, where P was the scenery tool's in play too) that menu opens on `\` in play now, and P in edit mode as before ([editor.md](../editor.md), [testtools/README.md](../testtools/README.md)). Bound to the key directly; **it moves to the action layer with #456** (the input epic #455), and no pad button is picked |
 | **F7** | the view's body, `gun` or `arms` (below), and the view on. The two can be compared in one session |
 | `BF_FIRST_PERSON=gun\|arms` | starts in the view, in that body (P then turns it off, F7 changes the body) |
-| `BF_TEST_FIRST_PERSON=<s>[,<s>...]` | P pressed at those times of the controlled character's clock; `BF_TEST_FIRST_PERSON_BODY=<s>[,<s>...]` F7. A press that falls due while the clock is stopped is made when it runs; a new level starts the times again from 0 |
+| `BF_TEST_FIRST_PERSON=<s>[,<s>...]` | P pressed at those times of the controlled character's clock; `BF_TEST_FIRST_PERSON_BODY=<s>[,<s>...]` F7. A press that falls due while the clock is stopped is made when it runs; each map's start (`OnEnter(AppState::Playing)`: a level, a switch, a restart) starts the times again from 0, a hand-over doesn't |
 | `BF_FIRST_PERSON_EYE=pivot\|los\|scope\|hand` | where the eyes are taken from (below); by default the pivot for `gun`, the gun hand's for `arms` |
 | `BF_FIRST_PERSON_ARMS=clavicle\|upper\|forearm` | where the arms view's meshes are cut (default `forearm`) |
 | `BF_FIRST_PERSON_FRAME="<class>=<x>,<y>,<z>,<length>[,<toe>];..."` | the gun view's framing, for tuning without a build: each class 0-2 a grip in the camera's space (right, up, ahead as -z, m), the length the gun is drawn at (m) and the barrel's toe-in (degrees) |
@@ -75,9 +75,19 @@ aim, as in [camera.md](../camera.md)). The eyes' place is one function (`FirstPe
   (`HAND_TIME`): the hand holds its place in the picture through the aim's pitch and the stance's changes, whatever
   the character's size or its gun's hold (the head, the scope camera or an offset from the pelvis each showed one
   character's arms and lost another's: Brutus's minigun is held at the hip and was out of the picture), while a
-  stride's bob, a reload's dip and a throw's swing, which are quicker, show as the hand's own motion. The pelvis's
-  height is filtered over the feet (`LOS_FILTER` 0.1 s), not in the world, so a jump or a fall is followed at once;
-  the way across the ground is kept off a wall (`EYE_CLEARANCE`).
+  stride's bob, a reload's dip and a throw's swing, which are quicker, show as the hand's own motion. The offset
+  moves at most `HAND_RATE` 1.5 m/s, so a hand that reaches far from the ready pose (a weapon pickup's stoop to the
+  floor) doesn't lurch the camera: the eyes dip about 0.3 m over four frames and come back. **While no gun is in
+  the hand** (a pickup's release to its grab) **the offset stays as it was**; the pivot's eyes are only the first
+  frames of a character that has been framed with no gun. The pelvis's height is filtered over the feet
+  (`LOS_FILTER` 0.1 s), not in the world, so a jump or a fall is followed at once; the way across the ground is kept off
+  a wall (`EYE_CLEARANCE`).
+
+**A change of source glides.** F7 between the bodies changes the eyes' place by 0.9 m (Tex: 2.06 m over the floor for the
+gun, about 1.7 for the arms, and 0.65 m further back: the eyes sit behind the grip), and the filters kept by one source mean nothing to the other
+(they start from where the eyes are, as a new character's do). `FirstPerson::begin` carries the camera's place of last
+frame into the new one and takes the difference out over `SWITCH_TIME` 0.5 s by a smoothstep: the largest step at 15 fps
+is 0.15 m, where the one-frame drop was 1.4 m.
 * **`los`**: the head's `los` hardpoint, its height over the root node low-passed (`LOS_FILTER` 0.1 s), its place
   ahead of the root the idle's, along the aim's heading, the same wall guard (Brutus's head is 0.76 m ahead of his hips).
 * **`scope`**: the game's scope camera, `camera::SCOPE_PIVOT` 0.5 m over the hips and `SCOPE_BOOM` 0.5 m back along the
@@ -91,9 +101,13 @@ throws, the aim pose, the scope's re-aim and the lock box read gives the eyes, a
 split. The boom run in to 0, the rig's distance eases by the game's own ease (FUN_00070090: 0.14 s in, 0.2 s
 out), so P is a quick dolly into the head and out again. Meanwhile the leash and the dead zone are reset to the
 follow camera's own pivot each frame, and the boom's direction kept on the type's, so P again is the follow camera
-coming out from the head as it was; **scoped (the scope's progress above 0 with a gun in hand) they step as in the
-third person**, the eyes' share of the blend as it goes in and out. The squad's other members' rigs are cut to their
-third-person places every frame as before; only the controlled one is first person.
+coming out from the head as it was. **Scoped** (the scope's progress above 0 with a gun in hand) the leash and the dead zone
+follow the scope's own pivot as in the third person (the follow camera's pivot blended toward the scope's by the
+progress), and the camera's pivot is the eyes blended into that pivot by the progress: at 0 exactly the eyes, at 1 the
+third person's scope, so the scope going in and out doesn't jump (the leash parked on the follow camera's pivot started
+the first scoped step from the wrong place and snapped back at progress 0: 0.15-0.4 m a frame; now at most 0.28 m, in
+the scope's own few frames, where the third person's camera moves 1.2 m in one). The squad's other members' rigs are cut
+to their third-person places every frame as before; only the controlled one is first person.
 
 * **The near plane** is 0.03 m at the eyes (`NEAR`; 0.1, the game's, otherwise): the stock and the arms come closer than
   that. The projection is reverse-z, so it costs no precision.
@@ -150,7 +164,10 @@ gun) is the mirror. **Procedural motion only** (no hand, no authored clip):
 so the tracer starts where the flash is. Without that they would leave the hidden body's hand, below the picture. The muzzle
 is 0.5-1.2 m ahead of the eye, so **when what the crosshair is on is nearer along its ray than the muzzle is** (a wall, a
 pillar or a body between the eye and the muzzle, the ground at the feet) **the shot leaves the eye**, 0.3 m ahead along
-the ray as the scope's does (`EYE_SHOT`), and hits what the muzzle would have passed. **No shadow**: the hidden body casts none
+the ray as the scope's does (`EYE_SHOT`), and hits what the muzzle would have passed. Another living character's body
+(a column 1.9 m high and 0.45 m round on its place, `body_ahead`, tested each frame in `viewmodel` from the squad's and
+the NPCs' places) between the eye and the muzzle counts as the same: an unlocked squadmate at 0.7 m ahead gets the shot
+from 0.3 m ahead of the eye, one at 3 m from the muzzle. **No shadow**: the hidden body casts none
 and the gun's meshes are kept out of the shadow pass (a floating gun's shadow at the player's feet isn't wanted); a **known
 gap** the leads named.
 
@@ -204,9 +221,9 @@ minigun, held at the hip, out of it, and the arms rose out of the picture as the
 | **A cutscene** | suspended while a script's camera is the view (`script::Cutscenes::camera_shown`, the level's end cameras and `BF_SCRIPT_CAM` too): the controlled character is drawn in the scenes staged for the follow camera, and the view comes back after, the camera easing in |
 | **Knocked down**, not in the world, the editor's stand-in | suspended (the third person on the body); the view comes back when they get up |
 | **The test tools' free camera** (F) | suspended while it is on |
-| **A suspension** | cuts the follow camera to its own place that frame (`Rig::cut`) instead of easing it out from the eyes through the body, which drew the head's insides for the frames the ease takes (the death camera's first frames). Turning the view off with P is the quick dolly out |
+| **A suspension** | cuts the follow camera to its own place that frame (`camera::cut_walled`: the game's cut, the boom at its full length, but **with the wall test** that frame, which the game's own cuts skip) instead of easing it out from the eyes through the body, which drew the head's insides for the frames the ease takes (the death camera's first frames); dying against a wall puts the camera 0.4 m behind the body, as the third person's does, not 3.9 m back outside the wall. Turning the view off with P is the quick dolly out |
 | **The map editor's edit mode** | its own camera and keys; the view doesn't act, and the gun view-model goes with the squad's bodies (`reap`: its weapon entities hang under the camera's rig, not under their body, so a body despawned from outside, by the editor, a restart or a level's end, would leave them in front of the camera). F5 into play keeps the view, **suspended while the camera flies back to the character** (`Editor::flying`: the camera isn't the character's then, and the gun was up in front of the flight) |
-| **A level switch** | the view stays; the hooks' times start again from the new level's clock |
+| **A level switch** | the view stays; the hooks' times start again from the new map's start |
 | **The vision modes** (Vengar's and the OrgSen's heat figures, play_vengar.rs) | the gun the view-model holds is in the figures' look with the rest of the body's, and goes back with it (it hangs under the camera's rig, outside the body the figures walk: `FirstPerson::held_guns`) |
 
 ## Checked
@@ -249,6 +266,23 @@ BF_TEST_GOTO=0,0,0,0`, or e34's start, `BF_MAP=e34 BF_NO_SQUAD=1 BF_TEST_GOTO=-9
   the old bodies' guns stayed).
 * **A hand-over** (`BF_TEST_SELECT=1,2.0`), **a death** (`BF_TEST_DIE=2`: the death camera cut in, the body whole from its first
   frame, the next member's view after it) and **e34's opening cutscene** (the view comes back at t = 23 s, when it ends).
+* **The camera's steps** (`BF_CAMERA_LOG=1`: the camera less the feet's own move, each frame, at 15 fps; the logs read with a
+  small script in the developer's scratchpad):
+  * *F7 gun to arms and back* (`BF_MAP=flat BF_NO_SQUAD=1 BF_TEST_GOTO=0,0,0,0 BF_FIRST_PERSON=gun
+    BF_TEST_FIRST_PERSON_BODY=2.0,4.5`): the eye goes from 1.00 to 0.70 (and 0.65 m back) over six frames,
+    steps 0.05, 0.12, 0.14, 0.15, 0.15, 0.12, 0.06 m, and back the same way; before, 2.06 to 0.69 m in one frame.
+  * *Flint's scope* (`BF_CHARACTER=1 BF_TEST_SCOPE_PRESS=1.5,2.5,3.8`, the flat floor): in the gun view in 0.13, 0.22, 0.17 m
+    and out 0.19, 0.28, 0.17 m; in the arms view in 0.22, 0.14, 0.09, 0.10 and out 0.19, 0.11, 0.08 (before: 0.42 m in one
+    frame, 0.3 out); no step where the scope's progress reaches 0.
+  * *A weapon pickup in the arms view* (`--test BF_TEST_GOTO=0,0,0,-1.8 BF_TEST_WALK=1 BF_TEST_GUN="L-Shot-50,3.0,0.0"
+    BF_TEST_SWAP=5 BF_FIRST_PERSON=arms`): the eye holds at (0.19, 0.71, -0.76) from the release (5.67 s) to the grab
+    (6.00 s), then dips 0.3 m with the hand's stoop at 0.10 m a frame at most and is back by 7 s; before, 0.5 m to the head's
+    pivot and back.
+  * *Dying with a wall behind* (e34, `BF_TEST_GOTO=-84.5,-93.0,-91.39,-86.83 BF_TEST_DIE=1.0`): the gun view's death frames
+    match the third person's (the camera 0.4 m behind the body).
+* **A body in the way of a shot** (`--test BF_CHARACTER=2 BF_FIRST_PERSON=gun BF_TEST_NPC=0.5,brutus,neutral,frozen,0,-0.7
+  BF_TEST_TRIGGER=2.0-2.3 BF_SHOT_LOG=1`): the origin 0.3 m ahead of the eye with Brutus at 0.7 m, the muzzle's (0.8 m ahead)
+  with him at 3 m.
 * **The OrgSen** (`BF_TEST_INV=OrgSen:1 BF_TEST_ITEM=OrgSen BF_TEST_ITEM_USE=1.0,5.5`, Flint, the gun view): the gun in the
   thermal figures' carried look while the mode is on, and in its own materials again after the take-off.
 * **The arms** (Tex, Hawk, Brutus, Flint, standing, running, firing, reloading, throwing, on e34 and the flat floor): the forearms,

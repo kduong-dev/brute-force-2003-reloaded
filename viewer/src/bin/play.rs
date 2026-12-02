@@ -8520,7 +8520,7 @@ fn follow_camera(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     // (a view the character's death or fall, a cutscene or a flight suspends is cut to the follow camera's place, not
     // eased out from the eyes through the body: it would draw the head's insides for the frames the camera takes)
     if was_seen && eye.is_none() && view.is_on() {
-        player.rig.cut = true;
+        camera::cut_walled(&mut player);
     }
     let (at, turn) = camera::update(&mut player, &game.0, dt, eye);
     for m in squad.0.iter_mut() {
