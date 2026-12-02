@@ -83,15 +83,18 @@ aim, as in [camera.md](../camera.md)). The eyes' place is one function (`FirstPe
   (`LOS_FILTER` 0.1 s), not in the world, so a jump or a fall is followed at once; the way across the ground is kept off
   a wall (`EYE_CLEARANCE`).
 
-**A change of source glides.** F7 between the bodies changes the eyes' place by 0.9 m (Tex: 2.06 m over the floor for the
-gun, about 1.7 for the arms, and 0.65 m further back: the eyes sit behind the grip), and the filters kept by one source mean nothing to the other
-(they start from where the eyes are, as a new character's do). `FirstPerson::begin` carries the camera's place of last
-frame into the new one and takes the difference out over `SWITCH_TIME` 0.5 s by a smoothstep: the largest step at 15 fps
-is 0.15 m, where the one-frame drop was 1.4 m.
 * **`los`**: the head's `los` hardpoint, its height over the root node low-passed (`LOS_FILTER` 0.1 s), its place
   ahead of the root the idle's, along the aim's heading, the same wall guard (Brutus's head is 0.76 m ahead of his hips).
 * **`scope`**: the game's scope camera, `camera::SCOPE_PIVOT` 0.5 m over the hips and `SCOPE_BOOM` 0.5 m back along the
   aim, kept off a wall behind. From it the hands are in the picture in the ready pose only (the arms' first version).
+
+**A change of the eyes' place glides.** F7 between the bodies moves the eyes about 0.77 m (Tex: 0.31 m down, from 2.06 m
+over the feet for the gun to 1.75 for the arms, and about 0.7 m back: the eyes sit behind the grip), and the filters one
+source kept mean nothing to the other (they start from where the eyes are, as a new character's do). So does the arms
+view's first grip after the pivot's eyes (a gun taken into an empty hand with no offset framed before). `FirstPerson::begin`
+carries the camera's place of last frame into the new one and takes the difference out over `SWITCH_TIME` 0.5 s by a
+smoothstep: the largest step at 15 fps is 0.15 m, where the whole move was made in one frame before. A hand-over leaves
+no glide: its camera is cut.
 
 ## The camera: through the rig
 
@@ -165,8 +168,9 @@ so the tracer starts where the flash is. Without that they would leave the hidde
 is 0.5-1.2 m ahead of the eye, so **when what the crosshair is on is nearer along its ray than the muzzle is** (a wall, a
 pillar or a body between the eye and the muzzle, the ground at the feet) **the shot leaves the eye**, 0.3 m ahead along
 the ray as the scope's does (`EYE_SHOT`), and hits what the muzzle would have passed. Another living character's body
-(a column 1.9 m high and 0.45 m round on its place, `body_ahead`, tested each frame in `viewmodel` from the squad's and
-the NPCs' places) between the eye and the muzzle counts as the same: an unlocked squadmate at 0.7 m ahead gets the shot
+(the cylinder the demo's shots test, play.rs `ray_body`: BODY_RADIUS 0.4 m round and BODY_HEIGHT 1.9 m high on its feet;
+`body_ahead`, tested each frame in `viewmodel` over the squad's and the NPCs') between the eye and the muzzle counts as the
+same, the shot starting half way to what is in the way (`ORIGIN_SHARE`) and at most 0.3 m on: an unlocked squadmate at 0.7 m ahead gets the shot
 from 0.3 m ahead of the eye, one at 3 m from the muzzle. **No shadow**: the hidden body casts none
 and the gun's meshes are kept out of the shadow pass (a floating gun's shadow at the player's feet isn't wanted); a **known
 gap** the leads named.
@@ -269,8 +273,9 @@ BF_TEST_GOTO=0,0,0,0`, or e34's start, `BF_MAP=e34 BF_NO_SQUAD=1 BF_TEST_GOTO=-9
 * **The camera's steps** (`BF_CAMERA_LOG=1`: the camera less the feet's own move, each frame, at 15 fps; the logs read with a
   small script in the developer's scratchpad):
   * *F7 gun to arms and back* (`BF_MAP=flat BF_NO_SQUAD=1 BF_TEST_GOTO=0,0,0,0 BF_FIRST_PERSON=gun
-    BF_TEST_FIRST_PERSON_BODY=2.0,4.5`): the eye goes from 1.00 to 0.70 (and 0.65 m back) over six frames,
-    steps 0.05, 0.12, 0.14, 0.15, 0.15, 0.12, 0.06 m, and back the same way; before, 2.06 to 0.69 m in one frame.
+    BF_TEST_FIRST_PERSON_BODY=2.0,4.5`): the eye goes from 2.06 m over the feet to 1.75 (and about 0.7 m
+    back) over six frames, steps 0.05, 0.12, 0.14, 0.15, 0.15, 0.12, 0.06 m, and back the same way; before, the whole move in
+    one frame. With `BF_TEST_SELECT=1,1.6` (the hand-over lands just after the F7 at 2.0 s) the new character's camera has no glide left.
   * *Flint's scope* (`BF_CHARACTER=1 BF_TEST_SCOPE_PRESS=1.5,2.5,3.8`, the flat floor): in the gun view in 0.13, 0.22, 0.17 m
     and out 0.19, 0.28, 0.17 m; in the arms view in 0.22, 0.14, 0.09, 0.10 and out 0.19, 0.11, 0.08 (before: 0.42 m in one
     frame, 0.3 out); no step where the scope's progress reaches 0.
