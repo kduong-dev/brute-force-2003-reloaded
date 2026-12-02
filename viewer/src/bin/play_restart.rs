@@ -34,7 +34,7 @@
 //! each start again (the test map's NPCs set to fight too).
 
 use bf_viewer::bf::character::Game;
-use bf_viewer::bf::personality::{EVT_SHOT_AT, GOAL_NOOP};
+use bf_viewer::bf::personality::{EVT_SHOT_AT, GOAL_NOOP, QG_CAUTIOUS};
 
 use super::*;
 
@@ -86,6 +86,12 @@ fn log_on() -> bool {
 /// cover goal's hook doesn't keep it): the fight's next frame takes it (`run`).
 pub fn shot_at(m: &mut Player) {
     m.goals.pushed.posted = true;
+}
+
+/// GOAL_ALERT holds `m`'s brain (26, #389, play_alert.rs): EVT_SHOT_AT posted meanwhile (20.15, the one-shot decay
+/// 86.86) isn't the queue's front at the step's end and goes (FUN_0001b4b0's second pass): no dodge comes of it.
+pub fn outranked(m: &mut Player) {
+    m.goals.pushed.posted = false;
 }
 
 impl State {
@@ -180,6 +186,10 @@ fn popped(m: &mut Player, what: &str, label: &str) -> Out {
 fn shot_at_draw(m: &mut Player, game: &Game, personality: u32, label: &str) -> Option<i64> {
     let log = log_on();
     let entry = game.personality_entry(personality, EVT_SHOT_AT).filter(|e| e.priority > ATTACK_PRIORITY)?;
+    // (its quick goal QG_RESET_CAUTIOUS_IDLE_TIMER as the event is taken: `default`'s carries it, #389)
+    if entry.has_quick(QG_CAUTIOUS) {
+        m.sensor.cautious_start();
+    }
     let t = game.character_type(m.kind);
     let has = |mt: i64| enemies::has_motion(game, t, mt);
     let dodges = has(cover::MT_DODGE_LEFT) || has(cover::MT_DODGE_RIGHT);

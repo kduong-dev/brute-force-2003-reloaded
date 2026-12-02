@@ -13,7 +13,9 @@ throw" below), the goals that send a skill's toggle (#374: GOAL_ATTACK_MOLOTOV a
 GOAL_ATTACK_SM_GROUNDSHAKE, [NPC skills](../skills/npc-skills.md)), the goals a level's ai-triggers push
 over the brain's own (#428: e23's Supermutant bowling its Rollers, "Scripted goals" below), the calls for
 help an attack goal's start or a death makes to the friends within 15 m and the goals they draw (#388,
-"Calling for help" below). The squad's
+"Calling for help" below), the contact identified and the alert state that follows it, with the pace ramp's fast
+settings it gives, and GOAL_ALERT, the alert personality's run to an alert point and its alarms (#389, #434: "GOAL_ALERT"
+below). The squad's
 own AI (`squad_ai`, [squad.md](../squad/README.md)) and the
 test map's NPCs ([testtools.md](../testtools/npcs.md)) are unchanged; the hit reactions, death and blood
 are [enemies.md](../enemies.md)'s.
@@ -49,6 +51,7 @@ spawn with; the marines' mode isn't read yet.
 * [The goals run over the attack goal and its start again (#385, #405)](restarts.md)
 * [The AI's grenade throw (#386)](throw.md)
 * [Calling for help (#388)](calling-for-help.md)
+* [GOAL_ALERT, and the contact identified (#389, #434)](alert.md)
 * [Scripted goals: an ai-trigger's list on the brain (#428)](scripted-goals.md)
 * [Held by a script](held-by-a-script.md)
 * [Test hooks](test-hooks.md)

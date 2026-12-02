@@ -46,7 +46,7 @@
 
 use super::*;
 use bf_viewer::bf::character_type::{CharacterType, MOTION_TYPES};
-use bf_viewer::bf::personality::{EVT_DAMAGED_NO_ENEMIES, EVT_DAMAGE_HEAVY, EVT_DAMAGE_LIGHT, EVT_USER2, GOAL_KNOCKDOWN, GOAL_STUN};
+use bf_viewer::bf::personality::{EVT_DAMAGED_NO_ENEMIES, EVT_DAMAGE_HEAVY, EVT_DAMAGE_LIGHT, EVT_USER2, GOAL_KNOCKDOWN, GOAL_STUN, QG_CAUTIOUS};
 
 /// The motion types this module names (default.xbe's MT_ name table 0x3bfdac; `MOTION_TYPES`).
 pub const MT_BACKPEDAL: i64 = 3;
@@ -512,6 +512,10 @@ pub fn damaged(u: &mut Player, game: &Game, amount: f32, way: Vec3) {
 fn take_event(u: &mut Player, game: &Game, event: i64, log: bool) -> Option<i64> {
     let personality = u.enemy.personality;
     let entry = game.personality_entry(personality, event)?;
+    // (its quick goal QG_RESET_CAUTIOUS_IDLE_TIMER as the event is taken: `default`'s EVT_DAMAGE_HEAVY carries it, #389)
+    if entry.has_quick(QG_CAUTIOUS) {
+        u.sensor.cautious_start();
+    }
     let t = game.character_type(u.kind);
     let mut out: Vec<i64> = vec![];
     let goal = loop {
@@ -583,13 +587,24 @@ pub fn step(u: &mut Player, l: &Loaded, game: &Game, dt: f32) -> Option<Scripted
                 println!("t={:.2} {}: event {event} waits: a scripted goal holds it", u.sim_time, unit_name(u));
             }
             u.enemy.queued.push((priority, event, face));
+        } else if let Some((priority, one_shot)) = game.personality_entry(u.enemy.personality, event).map(|e| (e.priority, (e.h_f167afaa - alarm::ONE_SHOT).abs() < 1e-4))
+            .filter(|&(p, _)| alert::holds(u).is_some_and(|a| a >= p))
+        {
+            // (GOAL_ALERT's 26 holds the brain, #389: the damage events, 21 and -20.2 with the one-shot decay 86.86, aren't
+            // the queue's front at the step's end and go, FUN_0001b4b0's second pass; one without it waits)
+            if log {
+                println!("t={:.2} {}: event {event} ({priority}) {}: GOAL_ALERT outranks it", u.sim_time, unit_name(u), if one_shot { "dropped" } else { "waits" });
+            }
+            if !one_shot {
+                u.enemy.queued.push((priority, event, face));
+            }
         } else if let Some(goal) = take_event(u, game, event, log) {
             react(u, l, goal, face, log);
         }
     }
     // the reaction done, the events that waited, highest priority first, until one draws a
-    // reaction (the rest wait on)
-    if !reacting(u) && !u.enemy.queued.is_empty() && !scripted {
+    // reaction (the rest wait on); not while GOAL_ALERT holds the brain (#389)
+    if !reacting(u) && !u.enemy.queued.is_empty() && !scripted && alert::holds(u).is_none() {
         u.enemy.queued.sort_by(|a, b| a.0.total_cmp(&b.0));
         while let Some((_, event, face)) = u.enemy.queued.pop() {
             if let Some(goal) = take_event(u, game, event, log) {

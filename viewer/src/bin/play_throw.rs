@@ -399,6 +399,15 @@ fn take(m: &mut Player, cover: &mut cover::Cover, mut g: Option<&mut Graph>, gam
     if m.goals.throw.posted.is_empty() || enemies::reacting(m) || restart::dodging(m) {
         return;
     }
+    // (GOAL_ALERT's 26 holds the brain, #389: the throw's events, 21.5 and 21.75 with the one-shot decay, aren't the
+    // queue's front at the step's end and go, FUN_0001b4b0's second pass)
+    if alert::holds(m).is_some() {
+        if log_on() {
+            println!("t={:.2} brain {label}: the throw's events dropped: GOAL_ALERT outranks them", m.sim_time);
+        }
+        m.goals.throw.posted.clear();
+        return;
+    }
     let mut events = std::mem::take(&mut m.goals.throw.posted);
     let priority = |e: &Posted| game.personality_entry(personality, e.event).map_or(f32::MIN, |x| x.priority);
     events.sort_by(|a, b| priority(b).total_cmp(&priority(a)));

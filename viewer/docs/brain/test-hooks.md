@@ -2,7 +2,8 @@
 
 ## Test hooks
 
-* `BF_BRAIN_LOG=1`: each brain at its spawn (home, its pace there, sight, field of view,
+* `BF_BRAIN_LOG=1`: since #389 also each contact identified and how, each alert state change, EVT_FIRST_ENEMY_KNOWN and
+  GOAL_ALERT's events ([alert.md](alert.md)); each brain at its spawn (home, its pace there, sight, field of view,
   accuracy, gun bonus, personality), its base goal and the draw, its patrol route (iD, points,
   where it starts), each point reached, home reached or given up short of (and how far), each
   goal's start, refusal and end (#336), each contact seen (with the heights over their feet the
@@ -24,8 +25,12 @@
   (play.md, The scope), and leaves the scope it went into once no hostile is in sight.
 * `BF_GOAL_WATCH=<s>` (#336): every s seconds a row for each level character with a brain
   (not following) and each test map NPC set to fight: its goal (ATTACK_FALLBACK and MOVE_BACK
-  since #383), where it is and its facing (degrees, the demo's yaw), its own point, its route's
-  entry, its target and how far, its pace, and the motion it plays ([nav.md](../nav/test-hooks.md), test hooks).
+  since #383, GOAL_ALERT's state since #389), where it is and its facing (degrees, the demo's yaw), its own point, its route's
+  entry, its target and how far, its pace, the motion it plays, and since #389 its drive's motion (the walk, run
+  or dash a goal's move asks) and its alert state (brain+0x770) ([nav.md](../nav/test-hooks.md), test hooks).
+* `BF_TEST_PERSONALITY=<name>,<h_personality>[;...]` (#389): the level character whose brain is named `name` (contains,
+  any case) runs that personality from its spawn, its hit reactions too: GOAL_ALERT's refusal staged in the tutorial,
+  which has no alert point ([alert.md](alert.md) has the recipe and the ALERT ones).
 * `BF_TEST_MOVE_BACK=<s>[,<name>[,<x>,<z>]]` (#383): at s seconds a level character with a brain (not
   following) whose name contains `name` (any when empty), the nearest to (x, z) when they're given,
   starts GOAL_MOVE_BACK, which no personality draws (ATTACK_VARY's RUN_BACK takes the same walk, `BF_TEST_VARY=91`, #385); with a target in sight it backs off facing and

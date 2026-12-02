@@ -97,6 +97,12 @@ const H_AI_TOO_CLOSE: u32 = 0xF1DB_DB99;
 /// settings' +0x80 / +0x84; the names not recovered).
 const H_AI_FIRE_TIME: u32 = 0x03A7_9B6A;
 const H_AI_PAUSE_TIME: u32 = 0x1130_0061;
+/// A type `<ai>`'s h_f1c85c44 and h_09c1a3e9: its perception and its stealth (`TypeAi::perception`,
+/// `stealth`; FUN_00188470 puts them at the parse record's +0x90 / +0x94 (handlers 0x18884b, 0x18851c),
+/// FUN_0001ff70 at the AI settings' +0x88 / +0x8c, which FUN_00054e00 and FUN_00054ec0 read; the names not
+/// recovered, todo/389-alert answers §1.3).
+const H_AI_PERCEPTION: u32 = 0xF1C8_5C44;
+const H_AI_STEALTH: u32 = 0x09C1_A3E9;
 const H_DROPS: u32 = 0x0F77_963D;
 const H_AMMO_ITEM: u32 = 0x10DD_6DB2;
 /// A type's death award `<base><h_1edc28b5 ..>` and its attributes in the parse record's order
@@ -362,6 +368,14 @@ pub struct TypeAi {
     /// h_11300061 (the AI settings' +0x84): the pause timer's seconds when the fire timer runs out
     /// (FUN_00024950 at 0x24a74): 2 on 196 of the 198 types, 1 on the Supermutant's two (#385)
     pub pause_time: f32,
+    /// h_f1c85c44 (the AI settings' +0x88): the base of its brain's perception score (FUN_00054e00), the
+    /// side a contact must come down to before the brain has it identified (FUN_00054f90, #389): 0.5 on
+    /// every enemy type (157 `<ai>` blocks), 1 on the squad's four, the multiplayer types and the allies
+    pub perception: f32,
+    /// h_09c1a3e9 (the AI settings' +0x8c): the base of its stealth score (FUN_00054ec0), what an enemy's
+    /// brain compares with its own perception to identify it beyond 15 m (#389): Tex 2.5, Brutus 3, Flint 4,
+    /// Hawk 8, the enemies 0.5, the multiplayer types and the allies 2.5
+    pub stealth: f32,
 }
 
 /// A combat-target's `<shield>` (FUN_00189c40 and FUN_00189a90 parse it, FUN_00154780 copies it
@@ -743,6 +757,8 @@ pub fn parse_type(e: &Element, archive: &str, library: &str) -> Option<Character
         too_close: num(a, H_AI_TOO_CLOSE).unwrap_or(0.0),
         fire_time: num(a, H_AI_FIRE_TIME).unwrap_or(0.0),
         pause_time: num(a, H_AI_PAUSE_TIME).unwrap_or(0.0),
+        perception: num(a, H_AI_PERCEPTION).unwrap_or(0.0),
+        stealth: num(a, H_AI_STEALTH).unwrap_or(0.0),
     }).unwrap_or(TypeAi { alignment: ALIGN_NONE, ..Default::default() });
     let inventory = e.child(h("inventory"));
     let limit = e.child(h("limit-weapon"));

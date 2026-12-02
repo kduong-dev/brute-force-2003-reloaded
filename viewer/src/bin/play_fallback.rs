@@ -759,11 +759,13 @@ fn step(m: &mut Player, g: Option<&mut Graph>, walk: Walk, target: Option<Vec3>,
 /// the run's variant the walking one stands for it, which is take07's Ugly: no BACKPEDAL, so its
 /// back step is BACKSTEP at its walk speed whatever the pace, and no MOVE_*_BACK, so MOVE_*_BACK_SLOW.
 /// A pick that gives no command (the body turning) keeps the motion it has. Also whether the pick is
-/// the backward case (char+0x800 = 0), which takes 0.8 off the speed (`Drive::back`).
-pub fn facing_mt(m: &Player, by_pace: i64, way: Vec2, face: Vec3) -> (i64, bool) {
+/// the backward case (char+0x800 = 0), which takes 0.8 off the speed (`Drive::back`). `raised`: the gun is up (char+0x7dc
+/// over 0, FUN_000d4440), which loosens the straight test (`avoid::pick`): the fallback's, the reposition's and ATTACK_VARY's
+/// walks fire as they go; GOAL_ALERT's run has it down (#389).
+pub fn facing_mt(m: &Player, by_pace: i64, way: Vec2, face: Vec3, raised: bool) -> (i64, bool) {
     let to = face - m.position;
     let view = avoid::yaw_of(Vec2::new(to.x, to.z));
-    let pick = avoid::pick(view, m.yaw, avoid::yaw_of(way), true, false);
+    let pick = avoid::pick(view, m.yaw, avoid::yaw_of(way), raised, false);
     let has = |mt: i64| m.loaded.as_ref().is_some_and(|l| l.motions.clip(mt, 0, true).is_some());
     let mt = motion_for(pick.motion, by_pace, has, m.enemy.drive.map(|d| d.mt));
     (mt.unwrap_or(by_pace), !pick.forward)

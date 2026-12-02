@@ -2,6 +2,10 @@
 
 ## Not done
 
+* GOAL_ALERT and the identified contact (#389, #434): what isn't, or is a guess, is listed on
+  [alert.md](alert.md) ("Not done, or a guess"): the stand-up from a crouch's timing, the first steps a frame late at
+  15 fps, the overlay's look (not filmed), the squad's alert state, the scripted ALERTs of e16.
+
 * #26: ATTACK_REPOS (h_0bb586cf's EVT_SHOT_BLOCKAGE goal: REPOSITION_LOS_TO_TGT's walk with fire;
   its start 0x2aab0 isn't read), investigating noises and bodies (hearing, #387; GOAL_INVESTIGATE itself
   runs, for a call for help: [calling-for-help.md](calling-for-help.md)), the idle

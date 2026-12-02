@@ -90,8 +90,8 @@ const BLOCKER_RUN: f32 = 0.5;
 /// The pace level's top, the dash (FUN_00058b10's level 4).
 pub const NO_CAP: i32 = 4;
 /// The pace ramp's step (s, the record's +0x20, FUN_00058670 each AI frame): 0.17 (0x3e2e147b)
-/// for a squad brain (brain+0x3c4 bit 8) in FOLLOW or WINGMAN (brain+0x58 1 or 4; or with +0x770
-/// set, not read), 1.0 (0x3f800000) for any other. Run out, its timer lets the level step one
+/// for a squad brain (brain+0x3c4 bit 8) in FOLLOW or WINGMAN (brain+0x58 1 or 4), or any brain
+/// whose alert state brain+0x770 is set (#434, `fast_pace`), 1.0 (0x3f800000) for any other. Run out, its timer lets the level step one
 /// notch toward the move asked, up (FUN_000589b0 to 2, FUN_00058a60 to 3, FUN_00058aa0 to 4) or
 /// down (FUN_00058b10 to 3, FUN_00058aa0 to 2, FUN_00058a20 to 1), and starts again at the step
 /// (PACE_STAND for the step down to 1): a member of the follow climbs from a stand to the dash in
@@ -102,7 +102,7 @@ const PACE_STEP: f32 = 1.0;
 /// 0x3e99999a, running) and after the step down from a walk to a stand (FUN_00058a20).
 const PACE_STAND: f32 = 0.3;
 /// The pace record's two distances (m, +0xc and +0x10), which FUN_00058670 sets each AI frame with
-/// the step: a squad brain in FOLLOW or WINGMAN 2.7 (0x402ccccd) and 4.0 (0x40800000)...
+/// the step: a squad brain in FOLLOW or WINGMAN, or an alerted one, 2.7 (0x402ccccd) and 4.0 (0x40800000)...
 const PACE_WALK_SQUAD: f32 = 2.7;
 const PACE_RUN_SQUAD: f32 = 4.0;
 /// ...any other 3.2 (0x404ccccd) and 6.0 (0x40c00000), a squad member on a Move To among them
@@ -161,6 +161,9 @@ pub struct Router {
     /// the own point's position, for the hand-over's Move To to it (FUN_0005cc20 sends the
     /// members to the one left's world point)
     pub own_at: Option<Vec3>,
+    /// the own point has +0x24 bit 13 (h_09aeb0fa, `WorldPoint::BIT_13`), which adds 0.5 to the character's stealth
+    /// score (FUN_00054ec0 at 0x54f42-0x54f6e, play_brain.rs `stealth`; #389); kept with the own point (`keep_point`)
+    pub own_hides: bool,
     /// brain+0x930 with brain+0x478 (its target) and +0x9dc (its corner point); None while empty
     pub walker: Option<Walker>,
     /// what the route goes to, as planned (a detour or a re-route plans to it again)
@@ -205,7 +208,7 @@ impl Default for Router {
     /// A spawned character's: its own point wanted, no route, its pace record as the brain's init
     /// makes it (FUN_00058530: the level 1, a stand, its timer at PACE_STAND, +0x24 at -1).
     fn default() -> Self {
-        Router { own: OwnPoint::spawned(), own_at: None, walker: None, dest: None, ordered: None, last: None, stuck_at: None, stuck_count: 0,
+        Router { own: OwnPoint::spawned(), own_at: None, own_hides: false, walker: None, dest: None, ordered: None, last: None, stuck_at: None, stuck_count: 0,
                  cap: 1, cap_left: PACE_STAND, asked: 1, wait: 0.0, stale: false, avoid: avoid::Avoid::default(), stop: None, step_time: -1.0 }
     }
 }
@@ -250,13 +253,14 @@ pub fn pace(m: &mut Player, asked: i32) -> bool {
     at > 1
 }
 
-/// Whether `m` has the squad's pace record settings (FUN_00058670: a squad brain, bit 8, in
-/// FOLLOW or WINGMAN, brain+0x58 1 or 4; char+0x770 not read): the ramp's PACE_STEP_SQUAD and the
-/// distances PACE_WALK_SQUAD and PACE_RUN_SQUAD. A test map NPC set to follow has them as a
-/// squad member's (#364: it runs the squad's follow in FOLLOW, so it should climb to the dash
-/// as the squad does).
-fn squad_pace(m: &Player) -> bool {
-    (m.in_squad() || m.follow_set()) && matches!(m.command.mode, brain::Mode::Follow | brain::Mode::Wingman)
+/// Whether `m` has the pace record's fast settings (FUN_00058670, 0x58687-0x586be): a squad brain (bit 8) in
+/// FOLLOW or WINGMAN (brain+0x58 1 or 4), **or any brain whose alert state brain+0x770 isn't 0** (0x586aa-0x586bc:
+/// it has an identified enemy contact, `Sensor::alerted`; #434): the ramp's PACE_STEP_SQUAD and the distances
+/// PACE_WALK_SQUAD and PACE_RUN_SQUAD. A test map NPC set to follow has them as a squad member's (#364: it runs
+/// the squad's follow in FOLLOW, so it should climb to the dash as the squad does), one set to fight by its alert
+/// state as a brain's; the squad's AI keeps its state at 0 (play_brain.rs `glance`).
+fn fast_pace(m: &Player) -> bool {
+    ((m.in_squad() || m.follow_set()) && matches!(m.command.mode, brain::Mode::Follow | brain::Mode::Wingman)) || m.sensor.alerted()
 }
 
 /// FUN_0004d840, the pace near the route's points, which FUN_0004d970 runs after it writes the
@@ -321,9 +325,9 @@ pub fn pace_to(m: &mut Player, end: Vec3) {
     }
 }
 
-/// The pace record's walk and run distances for `m` (+0xc, +0x10: FUN_00058670's, `squad_pace`).
+/// The pace record's walk and run distances for `m` (+0xc, +0x10: FUN_00058670's, `fast_pace`).
 fn pace_distances(m: &Player) -> (f32, f32) {
-    if squad_pace(m) { (PACE_WALK_SQUAD, PACE_RUN_SQUAD) } else { (PACE_WALK, PACE_RUN) }
+    if fast_pace(m) { (PACE_WALK_SQUAD, PACE_RUN_SQUAD) } else { (PACE_WALK, PACE_RUN) }
 }
 
 /// FUN_00058590 (from FUN_00058610 with the distance across `off` to the end of the way): within
@@ -442,6 +446,7 @@ pub fn keep_point(u: &mut Player, g: &Graph, dt: f32) {
     let jumping = matches!(u.action, Action::JumpCrouch | Action::JumpLaunch | Action::JumpFall | Action::JumpLand);
     let change = u.router.own.update(g, u.position, dt, jumping, &ray);
     u.router.own_at = u.router.own.point.map(|p| g.nodes[p as usize].at);
+    u.router.own_hides = u.router.own.point.is_some_and(|p| g.nodes[p as usize].flags & WorldPoint::BIT_13 != 0);
     if let (Some(c), true) = (change, log_level() >= 2) {
         let (how, i) = match c {
             OwnChange::Near(i) => ("the near walk", i),
@@ -510,7 +515,7 @@ const NEAR: f32 = 2.0;
 /// and climbs again from there when it sets off: walk, run, dash (#33 take04's motion numbers go
 /// 47, 34, 8: walk, run, dash). Then the hard turn's drop (`hard_turn`, FUN_0001ad50).
 pub fn pace_ramp(m: &mut Player, dt: f32) {
-    let step = if squad_pace(m) { PACE_STEP_SQUAD } else { PACE_STEP };
+    let step = if fast_pace(m) { PACE_STEP_SQUAD } else { PACE_STEP };
     let r = &mut m.router;
     // (the record's +0x24 over 0 is each notch's timer, in place of the step: FUN_000589e0 / FUN_00058a60)
     let step = if r.step_time > 0.0 { r.step_time } else { step };
@@ -1399,20 +1404,41 @@ mod tests {
             m
         };
         let (a, b) = (npc(1, true), npc(2, false));
-        assert!(walks_routes(&a) && squad_pace(&a) && pace_distances(&a) == (PACE_WALK_SQUAD, PACE_RUN_SQUAD));
-        assert!(!walks_routes(&b) && !squad_pace(&b) && pace_distances(&b) == (PACE_WALK, PACE_RUN));
+        assert!(walks_routes(&a) && fast_pace(&a) && pace_distances(&a) == (PACE_WALK_SQUAD, PACE_RUN_SQUAD));
+        assert!(!walks_routes(&b) && !fast_pace(&b) && pace_distances(&b) == (PACE_WALK, PACE_RUN));
         // (an NPC set to follow in a mode the squad's pace isn't: Guard keeps the others')
         let mut guard = npc(3, true);
         guard.command.mode = brain::Mode::Guard;
-        assert!(!squad_pace(&guard));
+        assert!(!fast_pace(&guard));
         // (a squad member's, as ever)
-        assert!(walks_routes(&Player::new(1)) && squad_pace(&Player::new(1)));
+        assert!(walks_routes(&Player::new(1)) && fast_pace(&Player::new(1)));
         // (the climb: a notch every 0.17 s, as the ramp's test above has the squad's)
         let mut m = npc(1, true);
         m.router.asked = 4;
         m.router.cap_left = 0.0;
         pace_ramp(&mut m, 1.0 / 60.0);
         assert_eq!((m.router.cap, m.router.cap_left), (2, PACE_STEP_SQUAD));
+    }
+
+    /// #434: any brain whose alert state brain+0x770 is set has the fast settings (FUN_00058670 at 0x586aa-0x586be): an
+    /// enemy, a test map NPC set to fight, in any mode; with the state 0 the slow ones. The climb then goes a notch every
+    /// 0.17 s, and the end's walk and run distances are 2.7 and 4 m.
+    #[test]
+    fn an_alerted_brain_takes_the_fast_ramp() {
+        let mut m = Player::new(1);
+        m.npc = Some(testtools::Npc { id: 1, fight: true, face: 0.0, follow: false });
+        m.command.mode = brain::Mode::Guard;
+        assert!(!fast_pace(&m) && pace_distances(&m) == (PACE_WALK, PACE_RUN), "not alerted: the slow ones");
+        m.sensor.set_alert(1);
+        assert!(fast_pace(&m) && pace_distances(&m) == (PACE_WALK_SQUAD, PACE_RUN_SQUAD));
+        m.router.asked = 4;
+        m.router.cap_left = 0.0;
+        pace_ramp(&mut m, 1.0 / 60.0);
+        assert_eq!((m.router.cap, m.router.cap_left), (2, PACE_STEP_SQUAD));
+        m.sensor.set_alert(2);
+        assert!(fast_pace(&m), "fired within 5 s: the same for the ramp");
+        m.sensor.set_alert(0);
+        assert!(!fast_pace(&m));
     }
 
     /// The door step (FUN_00026820): reaching a door point whose next entry is a door point too,

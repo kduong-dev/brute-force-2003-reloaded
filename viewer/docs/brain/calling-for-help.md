@@ -17,6 +17,12 @@ each EVT_ALARM_CLOSE_RANGE post of GOAL_ALERT and with Ugly 83302960's attack st
 of todo/132-mutants ("Against the footage"). The shot list's K1 and K2 (two idle terrorists 10 m apart,
 one shown Tex; a kill with a friend 10 m away) aren't filmed.
 
+* **GOAL_ALERT's calls** (#389, [alert.md](alert.md)) go through the same `post` and `deliver`: EVT_ALARM_LONG_RANGE at
+  40 m with the enemy as the contact at its start (`alarm::long`), EVT_ALARM_CLOSE_RANGE at 15 m every 3 s with the
+  entry's point (`call`), and EVT_ALARM_LONG_RANGE again at its alert point with **a bare position**
+  (`Subject::Position`, FUN_00023a80), which GOAL_INVESTIGATE has no point for and refuses ("the event carries no
+  point"). A brain in ALERT, or with EVT_FIRST_ENEMY_KNOWN queued, holds 26 (`outrank`): it hears no call. And the queue
+  takes no event while a dodge plays (the class 0x30, `restart::dodging`), as while a hit reaction plays.
 * **Who calls, and when.** A level character's brain, at **the start of an attack goal, first of
   all its acts**: GOAL_ATTACK (`goals::fight`'s approach start), ATTACK_VARY (the same, unless its start
   refuses at the home area's edge: FUN_00024080, before the post), ATTACK_GUARD and

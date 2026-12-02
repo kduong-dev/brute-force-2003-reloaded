@@ -130,8 +130,10 @@ starts it at the level 1 (a stand) with its timer at 0.3 s; FUN_00058670, each A
 before the route steps), runs the timer and, once it has run out with the level not the mode
 asked, steps the level one notch toward it, up (FUN_000589b0 to 2, FUN_00058a60 to 3, FUN_00058aa0
 to 4) or down (FUN_00058b10 to 3, FUN_00058aa0 to 2, FUN_00058a20 to 1, that one with 0.3 s), and
-starts the timer again at the step: 0.17 s for a squad brain in FOLLOW or WINGMAN, 1.0 s for any
-other. A follower stopping steps down to a stand and climbs again when it sets off: a walk at
+starts the timer again at the step: 0.17 s for a squad brain in FOLLOW or WINGMAN or any brain whose
+alert state (brain+0x770) is set, an enemy contact identified (#434, `fast_pace`, [brain/alert.md](../brain/alert.md)),
+1.0 s for any other, with the end's walk and run distances 2.7 / 4.0 m and 3.2 / 6.0 m. A follower stopping steps down
+to a stand and climbs again when it sets off: a walk at
 once, a run 0.17 s later, the dash 0.34 s after it; on a Move To, the run after 1 s and the dash
 after 2. Then **the hard turn** (FUN_0001ad50, 0x1b16b, `hard_turn`): a route walker at a run or a
 dash turning faster than 2.5 rad/s (char+0x488; the demo's: its facing's turn over the last frame)

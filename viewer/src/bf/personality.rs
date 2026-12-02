@@ -99,6 +99,12 @@ pub const QG_GRENADIER: u32 = 0xE157_5D8D;
 /// quick goal of `default`'s EVT_USER1 (69, "QUICK GOAL!!! QG ADD OBJ TO CONTACTS being set here"), which
 /// a friend's death (EVT_FRIEND_DEATH_NOISE's spawn) and a shot while no enemy is known both reach.
 pub const QG_ADD_CONTACT: u32 = 0xF765_FC45;
+/// h_17b8a295, `QG_RESET_CAUTIOUS_IDLE_TIMER` (the name recovered by hashing, todo/389-alert answers §1.3):
+/// FUN_0003a4a0 at 0x3a5d7-0x3a605 sets char+0x578 to 20 (the cautious idle's countdown) and starts the 4 s
+/// timer of the brain's awareness record ([brain+0x1b0]+0x10), during which its perception score is 0.25
+/// higher (FUN_00054e00). `default` carries it on EVT_ENEMY_SEEN (4), the damage entries, EVT_SHOT_AT and
+/// EVT_USER1 among others, the hearing base h_ff1e6600 on its two sound events (48, 51).
+pub const QG_CAUTIOUS: u32 = 0x17B8_A295;
 /// An entry's quick goal list (h_f48f8744) and a quick goal of it (h_edf09800).
 const H_QUICK_GOALS: u32 = 0xF48F_8744;
 const H_QUICK_GOAL: u32 = 0xEDF0_9800;

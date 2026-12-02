@@ -33,6 +33,12 @@ home area), and a character's death names its killer to them; a friend already f
 INVESTIGATE that the fight outranks is erased, not resumed (the goal machine erases the record under a goal that
 took over: FUN_00055c00).
 
+**GOAL_ALERT** (#389, [alert.md](alert.md)): a brain of the alert personality h_e399930f (e23's Ugly Mutants, e16's
+militia) answers its first identified enemy with GOAL_ALERT at 26, over the fight: within 15 m before any attack goal,
+beyond it after the seconds of sight its identification takes, the attack goal it ran ended and drawn afresh when ALERT
+is over. It aims a second, runs to an alert point within 80 m with a stand for its `alert` overlay every 2 s of the run,
+and calls: 40 m at its start and at the point, 15 m every 3 s.
+
 Its personality's EVT_ENEMY_SEEN draws the attack goal (GOAL_DEBUG1 for `default`'s line,
 ATTACK_GUARD / ATTACK_GUARD_CROUCH for h_0bb586cf, ATTACK_COVER for h_eed3a76a) and posts
 EVT_USER0 (GOAL_PURSUE) and EVT_USER1 (GOAL_HIDE). The approach and the pursuit are #336's
