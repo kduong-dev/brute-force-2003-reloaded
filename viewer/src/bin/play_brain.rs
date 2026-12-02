@@ -1451,10 +1451,11 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     let Some(mut b) = m.brain.take() else { return };
     let log = log_on();
     let accuracy = accuracy_at(b.accuracy, n, b.follows);
-    // (the cover fields' clocks: the blacklist, DEBUG1's timer; and the DODGE cooldown, brain+0x104,
-    // which ATTACK_VARY keeps, play_vary.rs)
+    // (the cover fields' clock, the blacklist (FUN_00048080 at 0x1b10d); and ATTACK_VARY's timers as the
+    // AI update runs them before any goal, whatever the goal: the DODGE cooldown, brain+0x104, and the
+    // pause timer's tick, FUN_000126f0 at 0x1b258, whose end starts the fire timer again: play_vary.rs)
     b.cover.tick(dt);
-    m.goals.vary.tick(dt);
+    vary::ai_step(m, game, &b.label, dt);
     // the goals a level's ai-trigger pushed (#428, play_ai_triggers.rs): over every goal of the brain's own,
     // which wait under them (the goal machine takes no event meanwhile: their +0x88 bit 13) and start again
     // when the last is gone. GUTTERBALL stands and fires nothing; the scripted pound is the pound's
@@ -1524,7 +1525,10 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     // 18 and the calm goals: play_goals.rs `past_home`); it walks home and doesn't fire
     if let Some(g) = graph.as_deref_mut() {
         let homeward = goals::homeward(game, b.personality);
-        if let Some(h) = home.filter(|_| goals::past_home(m, &b.leash, b.home_refused, homeward)) {
+        // (the event waits while EVT_SHOT_AT's GOAL_DODGE runs over the attack goal: the goal machine
+        // takes none over a goal of the class 0x30, `restart::dodging`; #385)
+        let takes = m.goals.toward || !restart::dodging(m);
+        if let Some(h) = home.filter(|_| takes && goals::past_home(m, &b.leash, b.home_refused, homeward)) {
             if !m.goals.toward {
                 // (the goal it ran is given up: the attack's approach and pursuit start again after
                 // it, the patrol from the point nearest it; the cover goals' end, their start again

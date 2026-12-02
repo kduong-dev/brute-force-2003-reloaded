@@ -1,8 +1,10 @@
 //! The goals the demo runs over a character's attack goal, and the attack goal's start again when
 //! they're over (#385's second round, #405; viewer/docs/brain/restarts.md;
-//! todo/26-enemy-behaviour/answers-385.md §2 and §4). ATTACK_VARY's pause timer is never counted down
-//! (play_vary.rs), so after a pause behaviour that isn't a dodge the enemy stands holding fire until
-//! its goal starts again. In the game that start comes from the goal machine, not from a timer:
+//! todo/26-enemy-behaviour/answers-385.md §2 and §4). A goal run over the attack goal ends it, and the
+//! goal machine starts it again when that goal is over: ATTACK_VARY's start drops the behaviours it held
+//! and keeps the fire and pause timers, whose pause the AI update counts down into the fire timer
+//! (FUN_000126f0, play_vary.rs `Vary::ai_step`; #385's third round), so it fires again within 2 s
+//! (todo/385-vary-stand take02):
 //!
 //!  - **A goal pushed over the attack goal.** An event ranking above the attack goal's own
 //!    EVT_ENEMY_SEEN (18) is taken (FUN_0003abe0's queue loop at 0x3b294-0x3b446: no comparison with
@@ -90,6 +92,19 @@ impl State {
     /// The goal running over the attack goal, if any (`Goals::now`, the watch).
     pub fn over(&self) -> Option<Over> {
         self.over
+    }
+}
+
+/// Whether EVT_SHOT_AT's GOAL_DODGE runs over `m`'s attack goal now: its motion plays, or its drive
+/// waits to start it. The dodges (59-61) are of the goal class 0x30 (FUN_000560c0, with STUN,
+/// KNOCKDOWN and DIVE), over which FUN_0003abe0's queue loop takes no event (0x3b3bc-0x3b3e1): the
+/// events queued meanwhile wait for its end, as they wait out a hit reaction (`enemies::reacting`):
+/// the grenade throw's (play_throw.rs `take`), EVT_TGT_TOO_CLOSE (play_fallback.rs `run`) and
+/// EVT_PAST_HOME_AREA (play_brain.rs `think`).
+pub fn dodging(m: &Player) -> bool {
+    match m.goals.pushed.over {
+        Some(Over::Dodge(mt)) => m.enemy.motion.is_some_and(|p| p.mt == mt) || m.enemy.drive.is_some_and(|d| d.mt == mt),
+        _ => false,
     }
 }
 
@@ -239,6 +254,22 @@ mod tests {
         assert_eq!(running(&mut m, "test"), Some(Out::Popped));
         assert_eq!(m.goals.pushed.over(), None);
         assert_eq!(running(&mut m, "test"), None);
+    }
+
+    /// While EVT_SHOT_AT's GOAL_DODGE runs (its drive waiting or its motion playing) no event is taken
+    /// (the class 0x30, FUN_000560c0): `dodging` says so; a hit reaction over the attack goal is
+    /// `enemies::reacting`'s, and nothing over it is neither.
+    #[test]
+    fn no_event_is_taken_over_the_dodge() {
+        let mut m = Player::new(0);
+        assert!(!dodging(&m), "nothing over the attack goal");
+        m.goals.pushed.over = Some(Over::Dodge(cover::MT_DODGE_RIGHT));
+        enemies::drive(&mut m, cover::MT_DODGE_RIGHT, None, true);
+        assert!(dodging(&m), "the dodge's drive waits to start it");
+        enemies::drive(&mut m, enemies::MT_WALK, None, true);
+        assert!(!dodging(&m), "its motion over: the events are taken again");
+        m.goals.pushed.over = Some(Over::Reaction);
+        assert!(!dodging(&m));
     }
 
     /// The dodge pushed over the attack goal runs while its drive waits or its motion plays, and its

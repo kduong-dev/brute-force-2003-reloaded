@@ -320,7 +320,9 @@ pub fn run(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: 
     }
     let kept = held.as_ref().is_some_and(|h| cover::takes(h.cover, EVT_TGT_TOO_CLOSE));
     post(m, r, everyone, label, dt, kept);
-    if m.goals.fallback.posted && !enemies::reacting(m) {
+    // (the goal machine takes it once no hit reaction plays and no GOAL_DODGE runs over the attack goal:
+    // goals of the class 0x30, over which FUN_0003abe0 takes no event, `restart::dodging`; #385)
+    if m.goals.fallback.posted && !enemies::reacting(m) && !restart::dodging(m) {
         m.goals.fallback.posted = false;
         take(m, g.as_deref_mut(), game, personality, foe, label, held.as_mut(), vec![]);
     }
@@ -389,7 +391,7 @@ pub fn run(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: 
     }
     if w.goal == GOAL_ATTACK_FALLBACK {
         // (0x317a8-0x317ce: the pause timer stopped, the fire timer at 1 s, every frame: play_vary.rs)
-        vary::falling_back(m, game.character_type(m.kind).map(|t| &t.ai));
+        vary::falling_back(m);
     }
     // (ATTACK_FALLBACK's update needs a target, the brain's else the goal's: none fails it, and it
     // is done beyond its radius + 5; MOVE_BACK's walk asks for none)

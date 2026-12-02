@@ -2,10 +2,11 @@
 
 ## Not done
 
-* #26: repositioning for a clear line (REPOSITION_LOS_TO_TGT, ATTACK_REPOS), calling for help,
-  investigating noises and bodies, the idle variations (pauses, cautious looks, crouches, walks).
-  (ATTACK_VARY's strafes, crouches and dodges are #385's: [vary.md](vary.md); the grenade throw is
-  #386's: [throw.md](throw.md), what it leaves is listed there.)
+* #26: ATTACK_REPOS (h_0bb586cf's EVT_SHOT_BLOCKAGE goal: REPOSITION_LOS_TO_TGT's walk with fire;
+  its start 0x2aab0 isn't read), calling for help, investigating noises and bodies, the idle
+  variations (pauses, cautious looks, crouches, walks). (ATTACK_VARY's strafes, crouches and dodges and
+  `default`'s REPOSITION_LOS_TO_TGT are #385's: [vary.md](vary.md); the grenade throw is #386's:
+  [throw.md](throw.md), what it leaves is listed there.)
 * Of ATTACK_VARY's behaviours and the restarts (#385, #405; [restarts.md](restarts.md)): the goals
   the demo doesn't push, whose end would start the attack goal again too: DIVE (GRENADE_NEAR 28) and
   HIDE (event 93 at 27, which ATTACK_VARY's update posts as it fails with its target beyond the held
@@ -19,12 +20,17 @@
   but at the walk); the feelers' rise on a slope for the dodges' 5 m test (FUN_00115b00); the gate's
   tick of the fire timer only when the demo has a target to fire at (the game's ticks it whenever the
   attack check gets past its reason 5, the target seen or not); the view's turn onto the look before a
-  walk's first round (FUN_0004dc10: the demo's aim is on the target at once). As read and kept: the
-  pause timer is never counted down, so after a strafe drawn as a pause behaviour (or every pause
-  behaviour refused) the character stands holding fire until its goal starts again; with its target
-  idle in the open and not shooting at it nothing starts it again (answers-385 §3), and no take shows
-  an ATTACK_VARY enemy left alone that long (todo/26's shot V1). A fresh brain's first draw is a pause
-  one (the init starts the pause timer). Footage: V1 isn't filmed.
+  walk's first round (FUN_0004dc10: the demo's aim is on the target at once); the AI update's timers
+  through a knock-down (the game's update runs while the character lies, so its pause and its DODGE
+  cooldown count down; the demo runs no AI for a knocked-down character, so they wait: a guess that it
+  matters little, the limp being a few seconds); the take's muzzle-blocked stand at e23's ledge (the
+  demo's corridor to Tex below the ledge's edge isn't blocked there, so its ledge Ugly fires where the
+  game's holds, take01 11.6-15.2 s, and posts no EVT_SHOT_BLOCKAGE: #244's corridor, not this goal's).
+  **The test map's floor:** an NPC's strafes (3 m straight, no points) can take it where a pillar blocks
+  its muzzle line, and there it holds fire with its fire timer standing still until the target moves: the
+  game's answer is EVT_SHOT_BLOCKAGE's reposition, which needs world points, and a test map NPC has no
+  brain to post it (the Red Hand 20 m from Tex: 38 s so from 21 s on; the 2.4 m walks before the third
+  round hadn't met it).
 * Of the cover (#384), not done: the help call EVT_ALARM_CLOSE_RANGE the pick posts (part F); the
   squad's side (a squad record's 10 s re-pick, the leader's EVT_ORDER_* broadcasts, FUN_0002fa90's
   turns out of cover: no level character has a squad record); the arrival's slow-down
@@ -69,9 +75,9 @@
   points (the reach from the owner's position record to the target's; the fov test, 0x3d300,
   from the head node's place, char+0x3e8, along its matrix's Z column at the target's root
   node: the demo keeps its eye and looks along its aim or facing, at the target's hips); the ray
-  cast at once when a contact is added or in GOAL_ATTACK_COVER's update; EVT_SHOT_BLOCKAGE's
-  goal it draws, REPOSITION_LOS_TO_TGT (#26: the demo tries GOAL_PURSUE, which ends at once
-  with a contact in sight). And what the two takes show that the ray and the corridor don't
+  cast at once when a contact is added or in GOAL_ATTACK_COVER's update. (EVT_SHOT_BLOCKAGE's
+  goal, REPOSITION_LOS_TO_TGT, runs since #385's third round: [vary.md](vary.md).) And what the
+  two takes show that the ray and the corridor don't
   explain: take07's first-patrol leader stands ~41 m from Tex and fires from 0.4 s after it's
   seen, where the demo's walks in to 26 m (the attack goal's mapping, #26) and, at take07's own
   spot, fires its hips-aimed rounds into the slope from there; take08's lava-yard terrorists fire

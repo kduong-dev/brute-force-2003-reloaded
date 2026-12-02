@@ -22,8 +22,8 @@ With a contact known the brain fights: its attack goal's approach and pursuit wa
   a friend can still take a round the corridor didn't see (a shot that strays, the gun's spread,
   a friend who steps in). The game also posts EVT_SHOT_BLOCKED_BY_FRIEND (34, FUN_0022c4d0) from
   the instant ray of a squad AI at a squadmate, whose goals reposition the shooter; that move
-  (with EVT_SHOT_BLOCKAGE's GOAL_REPOSITION_LOS_TO_TGT and h_0bb586cf's GOAL_ATTACK_REPOS) is
-  #26's;
+  and h_0bb586cf's GOAL_ATTACK_REPOS are #26's (`default`'s EVT_SHOT_BLOCKAGE and
+  EVT_TGT_LOST_SIGHT goal, GOAL_REPOSITION_LOS_TO_TGT, is #385's: [vary.md](vary.md));
 * once it knows no contact it takes up its base goal again, home first if a shot sent it there.
 
 Its personality's EVT_ENEMY_SEEN draws the attack goal (GOAL_DEBUG1 for `default`'s line,

@@ -408,8 +408,8 @@ pub fn in_prism() -> bool {
     *ON.get_or_init(|| std::env::var("BF_TEST_PRISM").is_ok_and(|v| v != "0"))
 }
 
-/// A point's name and place, for the log.
-fn label(g: &Graph, i: Option<u32>) -> String {
+/// A point's name and place, for the log (also play_goals.rs's).
+pub(super) fn label(g: &Graph, i: Option<u32>) -> String {
     match i {
         Some(i) => {
             let n = &g.nodes[i as usize];

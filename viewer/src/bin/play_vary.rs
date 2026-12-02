@@ -13,10 +13,18 @@
 //!    (`in_cover`); ATTACK_FALLBACK's update sets the fire timer to 1 s and stops the pause timer
 //!    every frame (`falling_back`); in ATTACK_VARY the gate counts the fire timer down by the frame's
 //!    time and fires while it runs, and when it runs out stops it and starts the pause timer at the
-//!    type's h_11300061 (2 s) (`gate`). **Nothing counts the pause timer down** (it is on no timer list
-//!    and nothing ticks it: only its "running with time left" is read), so a pause ends only when
-//!    something starts the fire timer again: the end of a dodge, the fallback, the cover. The brain's
-//!    init sets the pause timer to h_03a79b6a (FUN_00016ff0 at 0x174fd, `Vary::ready`).
+//!    type's h_11300061 (2 s) (`gate`). **The AI update counts the pause timer down** every frame
+//!    before the goals run, whatever the goal (FUN_000126f0 at 0x1b258, `Vary::ai_step`; the timer is
+//!    handed to it as brain+0x398 + 0x10, which is why the first reading of the timer's writers missed
+//!    it): once it has run out it is stopped and the fire timer started at the type's h_03a79b6a, so a
+//!    pause lasts its seconds and the fire comes back by itself (todo/385-vary-stand: a write
+//!    watchpoint on brain+0x3ac hit the tick from 0x1b25d, and every watch shows the pause counting
+//!    down and the fire timer at 2.00 when it ends). The brain's init starts the pause timer at
+//!    h_03a79b6a (FUN_00016ff0 at 0x1751e, `Vary::ready`), so 2 s after its spawn the fire timer runs
+//!    and a fight's first draw is a fire one (take01: CROUCH, fire-true). The gate alone counts the
+//!    fire timer down: while the attack check refuses before it (its reason 4, the muzzle line blocked)
+//!    the fire timer stands still and nothing is due, the one hold the takes show (take01 11.6-15.2 s,
+//!    take02 8.8-13.5 s), which EVT_SHOT_BLOCKAGE ends 3.75 s on (play_goals.rs `fight`).
 //!  - **The draw** (FUN_0002ce60, `due`): with no fire behaviour held (brain+0x4ec 0) and the fire
 //!    timer running, EVT_ATTACK_DATA_FIRE_TRUE (61) is due (the fire-false behaviour dropped); else
 //!    with no pause behaviour held (+0x4f0 0) and the pause timer running, EVT_ATTACK_DATA_FIRE_FALSE
@@ -24,17 +32,20 @@
 //!    personality's entry for the event, its goals drawn by weight (FUN_00054c40), the drawn goal's
 //!    seconds (the entry's quick goal h_ed46a645 for it, FUN_0003a920) into the timer that runs, the
 //!    character stood up; then the goal's start, and one that refuses is struck out and the draw made
-//!    again (STAND_STILL with nothing left). `default`'s, which every enemy's personality inherits:
-//!    FIRE_TRUE STAND_STILL 2 (2 s), CROUCH 1 (5 s), RUN_LATERAL 3 (4 s); FIRE_FALSE DODGE_SHORT 2
-//!    (1 s), RUN_LATERAL 2 (2 s). So an enemy fires for the 2, 5 or 4 s its fire behaviour runs,
-//!    standing, crouched or strafing, and then holds fire through a short dodge (and fires again
-//!    when it ends: the dodge's end starts the fire timer at 1 s) or a strafe (after which it stands
-//!    holding fire until the goal starts again, the cover takes over or the fallback runs).
+//!    again (STAND_STILL with nothing left: the seconds of the last goal drawn stay in the timer,
+//!    take01's fire-false STAND of 1 s at 47.1 s). `default`'s, which every enemy's personality
+//!    inherits: FIRE_TRUE STAND_STILL 2 (2 s), CROUCH 1 (5 s), RUN_LATERAL 3 (4 s); FIRE_FALSE
+//!    DODGE_SHORT 2 (1 s), RUN_LATERAL 2 (2 s). So an enemy fires for the 2, 5 or 4 s its fire
+//!    behaviour runs, standing, crouched or strafing, holds fire through the 1 or 2 s of its pause
+//!    behaviour, a short dodge or a strafe, and fires again when the pause runs out (the fire timer at
+//!    h_03a79b6a, then the fire draw's seconds): take01's cycle, CROUCH 5 s, DODGE_SHORT 1 s, STAND 2
+//!    s, ... (A dodge whose motion ends before its pause does starts the fire timer at 1 s, 0x2d9ce.)
 //!  - **The behaviours** (the goal record's +0x94 is the pace: 3 a run, 2 a walk, 0 none):
 //!    STAND_STILL (89) stands (state 2); CROUCH (95) crouches (state 7, FUN_0003f0e0(1)); RUN /
 //!    WALK_LATERAL (90 / 92) MOVE_LATERAL's start 0x297e0: a coin for the side, the body's right or
-//!    left (its transform's first column), and the link walk of `Graph::away` (cos 0.6, 3 m, the
-//!    lateral length brain+0x4f4 the draw sets) walked at the walk radius brain+0x4f8 (0.6 from the
+//!    left (its transform's first column), and the link walk of `Graph::away` (cos 0.6, legs passed
+//!    until they are over 3 m, the lateral length brain+0x4f4 the draw sets: one or two of the level's
+//!    legs, 2.6 to 7.3 m in the takes, `LATERAL_LENGTH`) walked at the walk radius brain+0x4f8 (0.6 from the
 //!    draw on: nothing puts the constructor's 1.5 back, so ATTACK_FALLBACK's walk takes 0.6 after it
 //!    too) (state 5); RUN / WALK_BACK (91 / 93) MOVE_BACK's start (FUN_00029a00: the backward axis,
 //!    7 m) (state 6); DODGE (94) GOAL_DODGE's start 0x40420 and DODGE_SHORT (96) 0x40630: a type
@@ -55,7 +66,7 @@
 //!    beyond the held gun's reach (FUN_00023d00) does.
 //!
 //! Test hooks: BF_VARY_LOG=1 (the draws: the event, the goal, its seconds, what was struck out and
-//! why; the states; the timers at a dodge's end and a burst's; =2 also a row every half second: the
+//! why; the states; the timers at a dodge's end, a burst's and a pause's; =2 also a row every half second: the
 //! state, the behaviours held, the timers, the pace, the crouch, where it is and its target);
 //! BF_TEST_VARY=<goal>[,<goal>...] (every draw tries these goals first, in order, through their
 //! starts, whatever the entry's weights: to see a behaviour the data draws rarely or never, DODGE
@@ -90,7 +101,11 @@ const QG_SECONDS: u32 = personality::QG_IDLE_TIME;
 /// FUN_000124f0's least time ([0x3a4ffc], 1.1920929e-07): a time at or under it sets nothing.
 const TIMER_LEAST: f32 = 1.192_092_9e-7;
 /// The lateral and back draws (0x2d155, 0x2d468): the lateral walk's length brain+0x4f4 = 3.0
-/// (0x40400000) and the walk updates' arrival radius brain+0x4f8 = 0.6 (0x3f19999a).
+/// (0x40400000) and the walk updates' arrival radius brain+0x4f8 = 0.6 (0x3f19999a). The link walk
+/// passes whole legs until they are over the length (`Graph::away`), so a run is as long as the level's
+/// points make it: todo/385-vary-stand's runs that ran out were 6.0 m (take01, 48.1-51.5 s), 4.3 and
+/// 7.3 m (take03), 5.8 m (take06), 3.1 m (take09) and 2.6 m (take05); the demo's on take01's ground
+/// 6.2 m, on the tutorial's 2 to 6 m.
 const LATERAL_LENGTH: f32 = 3.0;
 const VARY_RADIUS: f32 = 0.6;
 /// The brain constructor's (0x16916-0x16954): brain+0x4f4 = 7.0, +0x4f8 = 1.5.
@@ -173,9 +188,11 @@ impl Timer {
     }
 }
 
-/// ATTACK_VARY's state past the approach (brain+0x4e8): 2 STAND, 5 MOVE_LATERAL, 6 MOVE_BACK, 7
-/// CROUCH, 8 the forward run, 9 DODGE, 10 DODGE_SHORT. (1, the approach, is play_goals.rs's; 3, a walk
-/// to an ordered point, has no order in the demo.)
+/// ATTACK_VARY's state past the approach (holder+0x4a8, which is brain+0x4e8: FUN_0002d710's
+/// switch reads `[holder+0x4a8]` at 0x2d92b; todo/385-vary-stand's watch reads 1, 2, 5, 7 and 10
+/// there while brain+0x4a8 stays 0): 2 STAND, 5 MOVE_LATERAL, 6 MOVE_BACK, 7 CROUCH, 8 the forward
+/// run, 9 DODGE, 10 DODGE_SHORT. (1, the approach, is play_goals.rs's; 3, a walk to an ordered point,
+/// has no order in the demo.)
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum State {
     #[default]
@@ -205,7 +222,8 @@ impl State {
 
 /// A character's ATTACK_VARY fields (`Goals::vary`; on a level character's brain they are brain+0x398
 /// .. +0x3b4, +0x4e8 .. +0x4f8, +0x104, +0x3cc and the goal record's +0x94; a test map NPC keeps them
-/// too, having no brain, as it keeps its other goals' state).
+/// too, having no brain, as it keeps its other goals' state, and runs the AI update's part on them,
+/// `ai_step`, as a brain does).
 #[derive(Clone, Debug)]
 pub struct Vary {
     /// brain+0x4e8 past the approach
@@ -215,7 +233,7 @@ pub struct Vary {
     fire_false: i64,
     /// brain+0x398: the fire timer, counted down by the burst gate (`gate`) alone
     pub fire: Timer,
-    /// brain+0x3a8: the pause timer, which nothing counts down
+    /// brain+0x3a8: the pause timer, counted down by the AI update (FUN_000126f0, `ai_step`)
     pub pause: Timer,
     /// brain+0x4f8: the arrival radius of the walk update 0x29920 (MOVE_LATERAL's, MOVE_BACK's and
     /// ATTACK_FALLBACK's walk: play_fallback.rs reads it)
@@ -251,13 +269,34 @@ impl Default for Vary {
 }
 
 impl Vary {
-    /// The brain's init on the timers, once (FUN_00016ff0 at 0x174fd-0x1753c): the pause timer
-    /// running at the type's h_03a79b6a (`TypeAi::fire_time`, when over FUN_000124f0's least).
+    /// The brain's init on the timers, once (FUN_00016ff0 at 0x174fd-0x1753c: the AI settings' +0x80
+    /// into brain+0x3ac / +0x3b4, bit 0 of +0x3b0 set, at 0x1751e-0x17536): the pause timer running at
+    /// the type's h_03a79b6a (`TypeAi::fire_time`, when over FUN_000124f0's least).
     fn ready(&mut self, ai: Option<&TypeAi>) {
         if !self.init {
             self.init = true;
             self.pause.set(ai.map_or(0.0, |a| a.fire_time));
         }
+    }
+
+    /// The AI update's part on these fields, each frame before any goal runs, whatever the goal
+    /// (FUN_0001afe0): the brain's init once (`ready`), the DODGE cooldown (brain+0x104, on the
+    /// brain's timer list, ticked at 0x1b0d7), and FUN_000126f0(dt, the AI settings' +0x80) at 0x1b258
+    /// (EDI brain+0x398, the pause timer its +0x10): the pause timer counted down by `dt` (its vtable
+    /// slot 0, the tick 0x124a0, at 0x126fe) and, when it has run out (bits 0 and 1 of +0x3b0,
+    /// 0x12700-0x1270f), stopped (`& 0xfa | 2`, its time and length zeroed, 0x12711-0x1272c) and the
+    /// fire timer started at the type's h_03a79b6a (FUN_000124f0's least applies, 0x12734-0x12749).
+    /// True when the pause ran out this frame.
+    pub fn ai_step(&mut self, ai: Option<&TypeAi>, dt: f32) -> bool {
+        self.ready(ai);
+        self.dodge_cool = (self.dodge_cool - dt).max(0.0);
+        self.pause.tick(dt);
+        if self.pause.on && self.pause.out {
+            self.pause.stop();
+            self.fire.set(ai.map_or(0.0, |a| a.fire_time));
+            return true;
+        }
+        false
     }
 
     /// ATTACK_VARY's start (FUN_0002c9d0): the behaviours held dropped (holder+0x4ac / +0x4b0), the
@@ -269,11 +308,6 @@ impl Vary {
         self.state = State::Stand;
         self.dodge = None;
         self.end = None;
-    }
-
-    /// The frame's time on the DODGE cooldown (brain+0x104, on the brain's timer list: 0x17381).
-    pub fn tick(&mut self, dt: f32) {
-        self.dodge_cool = (self.dodge_cool - dt).max(0.0);
     }
 
     /// FUN_0002ce60: which draw is due (see the module notes), dropping the other kind's behaviour.
@@ -380,12 +414,23 @@ fn name(goal: i64) -> &'static str {
     }
 }
 
+/// The AI update's part on `m`'s ATTACK_VARY fields this frame (`Vary::ai_step`: the init, the DODGE
+/// cooldown, FUN_000126f0's pause tick), its type's `<ai>` from `game`; the pause's end logged at
+/// BF_VARY_LOG (`label` names it). Every frame before any goal runs: play_brain.rs `think` for a level
+/// character's brain, play_goals.rs `npc_fight` for a test map NPC.
+pub fn ai_step(m: &mut Player, game: &Game, label: &str, dt: f32) {
+    let ai = game.character_type(m.kind).map(|t| &t.ai);
+    if m.goals.vary.ai_step(ai, dt) && log_level() > 0 {
+        println!("t={:.2} brain {label}: ATTACK_VARY's pause timer out: the fire timer at {} s (FUN_000126f0 at 0x1b258)", m.sim_time,
+                 ai.map_or(0.0, |a| a.fire_time));
+    }
+}
+
 /// FUN_00024950's cover branch (the goals 19 and 120 with brain+0x798 = 0): the fire timer at the
 /// type's h_03a79b6a, the pause timer stopped; it fires. Called each frame the cover goal fires
 /// (play_brain.rs `think`).
 pub fn in_cover(m: &mut Player, ai: Option<&TypeAi>) {
     let v = &mut m.goals.vary;
-    v.ready(ai);
     v.fire.set(ai.map_or(0.0, |a| a.fire_time));
     v.pause.stop();
 }
@@ -393,9 +438,8 @@ pub fn in_cover(m: &mut Player, ai: Option<&TypeAi>) {
 /// ATTACK_FALLBACK's update (0x317a8-0x317ce), each frame before its attack check: the pause timer
 /// stopped and zeroed, the fire timer at 1 s (play_fallback.rs `run`). The gate then fires (the
 /// fire timer can't run out under it).
-pub fn falling_back(m: &mut Player, ai: Option<&TypeAi>) {
+pub fn falling_back(m: &mut Player) {
     let v = &mut m.goals.vary;
-    v.ready(ai);
     v.pause.stop();
     v.fire.set(FALLBACK_FIRE);
 }
@@ -440,7 +484,7 @@ fn across(from: Vec3, to: Vec3) -> Vec3 {
 /// `line_of_sight`) from `at` raised by the character's height over its own point (its hips' over the
 /// floor point under it; the place's own height when it has no point) to the target's hips, 0.05 m
 /// longer than the way. Whether it's clear.
-fn clear_from(m: &Player, g: Option<&Graph>, at: Vec3, foe: &Foe) -> bool {
+pub fn clear_from(m: &Player, g: Option<&Graph>, at: Vec3, foe: &Foe) -> bool {
     let hips = missile::root_point(m);
     let floor = g.zip(m.router.own.point).map_or(m.position.y, |(g, p)| g.nodes[p as usize].at.y);
     let from = at + Vec3::Y * (hips.y - floor);
@@ -457,7 +501,6 @@ fn clear_from(m: &Player, g: Option<&Graph>, at: Vec3, foe: &Foe) -> bool {
 pub fn update(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, cx: &Ctx, standoff: f32, unreachable: bool, dt: f32) -> Out {
     let mut g = g;
     let ai = cx.game.character_type(m.kind).map(|t| &t.ai);
-    m.goals.vary.ready(ai);
     if !m.goals.vary.told && log_level() > 0 {
         m.goals.vary.told = true;
         println!("t={:.2} brain {}: ATTACK_VARY's behaviours: personality h_{:08x}, the type's motions: MT_CROUCH {}, MT_DODGE_LEFT / _RIGHT {}, MT_DODGE_SHORT_* {}; \
@@ -710,8 +753,11 @@ fn start(m: &mut Player, g: Option<&mut Graph>, cx: &Ctx, foe: &Foe, goal: i64) 
                         None => return (None, format!("{what}: no link walk of {length} m within {LINK_COS} of ({:.2}, {:.2})", dir.x, dir.z)),
                     }
                 }
+                // (the floor of the test map has no points: the demo's straight walk, out to its end
+                // past the walk radius, so it covers the whole length as the fallback's straight walk
+                // does; a level's link walk passes whole legs, longer as a rule, above)
                 None => {
-                    let end = m.position + dir * length;
+                    let end = m.position + dir * (length + m.goals.vary.walk_radius);
                     m.goals.vary.end = Some(end);
                     Some(end)
                 }
@@ -907,24 +953,29 @@ mod tests {
         assert!(!t.on && t.out);
     }
 
-    /// The handshake of FUN_0002ce60 with the gate FUN_00024950: a fresh brain's pause timer (its
-    /// init, h_03a79b6a) makes the first draw a fire-false one; a dodge's end starts the fire timer,
-    /// a fire-true draw follows; the fire timer counted out starts the pause and a fire-false draw is
-    /// due; a pause nothing counts down never runs out.
+    /// The handshake of FUN_0002ce60 with the gate FUN_00024950 and the AI update's FUN_000126f0
+    /// (todo/385-vary-stand take01): a fresh brain's pause timer (its init, h_03a79b6a) runs out 2 s on
+    /// into the fire timer at h_03a79b6a, so a fight begun later draws a fire behaviour first (take01's
+    /// CROUCH); the fire timer counted out by the gate starts the pause at h_11300061 and a fire-false
+    /// draw is due, whose seconds go into the pause; the pause counted out by the AI update starts the
+    /// fire timer again, and a fire-true draw is due.
     #[test]
     fn the_draws_follow_the_timers() {
         let ai = TypeAi { fire_time: 2.0, pause_time: 2.0, ..Default::default() };
         let mut v = Vary::default();
-        v.ready(Some(&ai));
-        assert_eq!(v.due(), Some(EVT_ATTACK_DATA_FIRE_FALSE), "the init's pause");
-        v.fire_false = DODGE_SHORT;
-        assert_eq!(v.due(), None, "a pause behaviour held");
-        assert!(!gate(&mut v, ai.pause_time, 0.1, 0.0, "test"), "the fire timer stopped: holds fire");
-        // (the dodge's end, 0x2d9ce: the pause running, so it stops and the fire timer starts)
-        v.pause.stop();
-        v.fire.set(AFTER_DODGE);
-        assert_eq!(v.due(), Some(EVT_ATTACK_DATA_FIRE_TRUE));
-        assert_eq!(v.fire_false, 0, "the other kind's behaviour dropped");
+        assert!(!v.ai_step(Some(&ai), 0.1), "the init: the pause timer starts");
+        assert_eq!(v.due(), Some(EVT_ATTACK_DATA_FIRE_FALSE), "a fight in the init's first 2 s draws a pause behaviour first");
+        for _ in 0..18 {
+            assert!(!v.ai_step(Some(&ai), 0.1));
+        }
+        assert!(v.ai_step(Some(&ai), 0.11), "the init's pause runs out at 2 s");
+        assert!(!v.pause.on && v.fire.live() && v.fire.left == 2.0, "the fire timer at h_03a79b6a, the pause stopped");
+        assert_eq!(v.due(), Some(EVT_ATTACK_DATA_FIRE_TRUE), "a fight begun later draws a fire behaviour first");
+        // (the gate alone counts the fire timer: the AI update leaves it)
+        for _ in 0..50 {
+            v.ai_step(Some(&ai), 0.1);
+        }
+        assert_eq!(v.fire.left, 2.0, "nothing but the gate counts the fire timer down");
         v.fire_true = CROUCH;
         v.fire.set(5.0);
         for _ in 0..49 {
@@ -933,12 +984,41 @@ mod tests {
         assert!(!gate(&mut v, ai.pause_time, 0.11, 0.0, "test"), "run out: holds");
         assert!(v.pause.live(), "the pause started");
         assert_eq!(v.due(), Some(EVT_ATTACK_DATA_FIRE_FALSE));
-        assert_eq!(v.fire_true, 0);
-        v.fire_false = RUN_LATERAL;
-        for _ in 0..100 {
-            assert!(!gate(&mut v, ai.pause_time, 0.1, 0.0, "test"));
+        assert_eq!(v.fire_true, 0, "the other kind's behaviour dropped");
+        // (DODGE_SHORT drawn: its 1 s into the pause, which runs)
+        v.fire_false = DODGE_SHORT;
+        v.pause.set(1.0);
+        assert_eq!(v.due(), None, "a pause behaviour held");
+        for _ in 0..9 {
+            assert!(!v.ai_step(Some(&ai), 0.1));
+            assert!(!gate(&mut v, ai.pause_time, 0.1, 0.0, "test"), "holds fire through the pause");
         }
-        assert!(v.pause.live() && v.due().is_none(), "nothing counts the pause down");
+        assert!(v.ai_step(Some(&ai), 0.11), "the pause runs out after its 1 s");
+        assert!(v.fire.live() && !v.pause.on);
+        assert_eq!(v.due(), Some(EVT_ATTACK_DATA_FIRE_TRUE), "a fire behaviour drawn again");
+        assert_eq!(v.fire_false, 0);
+        assert!(gate(&mut v, ai.pause_time, 0.1, 0.0, "test"), "and it fires");
+    }
+
+    /// A pause behaviour that isn't a dodge (a strafe drawn fire-false) doesn't leave the character
+    /// standing for good: the pause runs its 2 s and the fire timer starts again (take03's `_2`, 67.4 to
+    /// 69.5 s: RUN_LATERAL fire-false, then STAND fire-true with the fire timer at 1.87).
+    #[test]
+    fn a_strafe_in_the_pause_ends_in_fire() {
+        let ai = TypeAi { fire_time: 2.0, pause_time: 2.0, ..Default::default() };
+        let mut v = Vary::default();
+        v.ready(Some(&ai));
+        v.pause.stop();
+        v.fire.stop();
+        v.pause.set(2.0);
+        v.fire_false = RUN_LATERAL;
+        let mut t = 0.0f32;
+        while !v.ai_step(Some(&ai), 1.0 / 30.0) {
+            t += 1.0 / 30.0;
+            assert!(t < 2.1, "the pause runs out");
+        }
+        assert!((t - 2.0).abs() < 0.05, "after its 2 s: {t}");
+        assert_eq!(v.due(), Some(EVT_ATTACK_DATA_FIRE_TRUE));
     }
 
     /// The cover's gate and the fallback's update both stop the pause and run the fire timer, so

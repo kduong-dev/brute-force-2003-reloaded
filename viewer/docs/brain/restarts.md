@@ -3,10 +3,11 @@
 ## The goals run over the attack goal and its start again (#385, #405)
 
 `src/bin/play_restart.rs` (`Goals::pushed`), from play_brain.rs `think` and play_goals.rs `npc_fight`,
-before the attack goal's frame. ATTACK_VARY's pause timer is never counted down ([vary.md](vary.md)),
-so after a pause behaviour that isn't a dodge the enemy stands holding fire until its goal starts
-again. In the game that start comes from the goal machine, not from a timer (todo/26
-answers-385.md §2; the rows on [code-map/ai.md](../code-map/ai.md), "AI"):
+before the attack goal's frame. A goal run over the attack goal ends it, and the goal machine starts it
+again when that goal is over (todo/26 answers-385.md §2; the rows on [code-map/ai.md](../code-map/ai.md),
+"AI"). (The second round built this to end a stand that never ended, the pause timer being read as never
+counted down; #385's third round found the AI update's tick, FUN_000126f0, so a pause ends by itself
+([vary.md](vary.md)) and the restart drops the behaviours as it should, no more:)
 
 * **An event over the attack goal.** The brain's event heap keeps the attack goal's own
   EVT_ENEMY_SEEN (18, no decay) at its front while the goal runs, and the queue loop (FUN_0003abe0,
@@ -22,7 +23,14 @@ answers-385.md §2; the rows on [code-map/ai.md](../code-map/ai.md), "AI"):
   17-19 are set at its creation (FUN_000556e0), so the attack goal's start runs, not a resume. For
   DEBUG1 that's its cover test again (FUN_00036970, then a pick); for ATTACK_VARY its start
   (FUN_0002c9d0): the approach decided again, both behaviours dropped, the fire and pause timers
-  kept, so the next draw is fire-true when the fire timer runs, else fire-false.
+  kept, so the next draw is fire-true when the fire timer runs, else fire-false, and a pause runs out
+  into the fire timer within its 1-2 s (take02: STAND fire-true, the fire timer at 2.00, 0.6 s after the
+  hit at 37.4 s; after each THROW_GRENADE and PATH_TOWARD_HOME it fired again within 2 s).
+* **No event over a dodge.** The dodges (59-61) are of the goal class 0x30 (FUN_000560c0, with STUN,
+  KNOCKDOWN and DIVE), over which FUN_0003abe0's queue loop takes no event (0x3b3bc-0x3b3e1): what is
+  posted while EVT_SHOT_AT's GOAL_DODGE runs waits for its end (`restart::dodging`, #386's review): the
+  grenade throw's events (play_throw.rs `take`), EVT_TGT_TOO_CLOSE (play_fallback.rs `run`) and
+  EVT_PAST_HOME_AREA's walk home (play_brain.rs `think`), as they wait out a hit reaction.
 * **What the demo pushes** (`restart::run`):
   * EVT_SHOT_AT (24): a shot passing within 1.5 m of the character's chest (play.rs's near miss: the
     player's shots, and the AI's on a level character) when it knows an enemy (play_brain.rs
@@ -42,6 +50,11 @@ answers-385.md §2; the rows on [code-map/ai.md](../code-map/ai.md), "AI"):
   * ATTACK_FALLBACK ends the cover goal as it starts and draws the attack goal again at its end
     (play_fallback.rs, #383), and PATH_TOWARD_HOME ends it and starts it again after (`think`'s
     `fight_paused`), as before.
+  * An event's GOAL_THROW_GRENADE (#386, play_throw.rs: EVT_TGT_IN_GROUP, EVT_TGT_ENTRENCHED) ends the
+    attack goal as it starts (`begin`: `cover::end`, `Goals::took_over`) and its end starts it again
+    (`finish`: `Goals::restart_attack`, FUN_000377b0 at 0x37d85, #386's review), ATTACK_VARY's start
+    dropping its behaviours. A cover grenadier's own push (FUN_00024540 mode 1) clears the bits of the
+    goal under it, which resumes.
 * **The attack goal failing: drawn again** (`goals::Act::Failed`). The pop path of a goal whose
   own update fails pops its own event (FUN_000230d0 at 0x379ae), runs the target pick and takes the
   queue at once (0x37e3d-0x37e73), so EVT_ENEMY_SEEN draws it again in the same step; the demo draws
@@ -58,13 +71,11 @@ answers-385.md §2; the rows on [code-map/ai.md](../code-map/ai.md), "AI"):
     fails and posts event 93 (HIDE, 27; 0x2d94f-0x2d958). HIDE isn't in the demo, and without it the
     draw again would come every frame (the start decides the approach anew and the update fails
     again), so the demo stands there as before.
-* **What doesn't start it again** (answers-385 §3): a lone enemy whose target stands idle in the
-  open, not shooting at it, not at a cover point and with no two others near it, inside its home
-  area: no event ranks above 18, so after its first strafe drawn as a pause it stands holding fire,
-  as the code reads. No take shows one left that long (todo/26's shot V1); take05's terrorists
-  firing for 83 s at an idle Tex are, by the code, in DEBUG1's cover half (whose gate restarts the
-  fire timer at every attack check), which the demo's pick doesn't give the second one: see
-  verified.md, "#385's second round".
+* **A lone enemy with its target idle** (answers-385 §3): no event ranks above 18, so nothing starts its
+  attack goal again, and none needs to: its pause runs out and it fires again (todo/385-vary-stand take01,
+  60 s of the ledge Ugly with Tex idle 20 m off: the fire timer running in 86% of its ATTACK_VARY rows,
+  never stopped for over 1.1 s). The second round's "it stands holding fire for good" was the missing
+  pause tick.
 
 Test hooks: `BF_BRAIN_LOG=1` says each EVT_SHOT_AT draw ("EVT_SHOT_AT (...'s [(59, 1.0), (86, 9.0)]):
 GOAL_DODGE (DODGE_LEFT) over its attack goal", "NOOP", "dropped (GOAL_DODGE refused: ...)"), each hit
