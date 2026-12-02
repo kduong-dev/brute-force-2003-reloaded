@@ -210,7 +210,8 @@ Frame n of a capture is the demo's clock (n + 1) / 15 s. Nothing here is compare
 * **The Terrorist's controller**: the game's FUN_00210060 gives the kind-2 controller to a model by its type's
   name, which a demo class has none of; the demo gives every character one, so the demo's Terrorist fades and
   refracts as Gunthar does. The choice, and the class's skill, are the product owner's.
-* **Not in** (as Hawk's page): the radar's RCONTACT_INVISIBLE, the AI's hearing his noise (the demo's AI
-  doesn't hear), the shadow's own fade, the chatter lines the type's library has no block for.
+* **Not in** (as Hawk's page): the radar's RCONTACT_INVISIBLE, the shadow's own fade, the chatter lines the type's
+  library has no block for. (The AI hears his movement noise since #387, [brain/hearing.md](../brain/hearing.md): the
+  Cloak's +0xe8 scales it as Hawk's Stealth does, 0.25 + 0.75 x his visibility, through `skills::noise`.)
 * **What the enemies' goals do** when they lose him: the demo's AI has no goals, so an enemy stands and fires
   again when it sees him (#123's "not in").

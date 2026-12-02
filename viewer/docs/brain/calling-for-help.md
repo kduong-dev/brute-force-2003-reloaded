@@ -17,6 +17,9 @@ each EVT_ALARM_CLOSE_RANGE post of GOAL_ALERT and with Ugly 83302960's attack st
 of todo/132-mutants ("Against the footage"). The shot list's K1 and K2 (two idle terrorists 10 m apart,
 one shown Tex; a kill with a friend 10 m away) aren't filmed.
 
+* **What a brain hears** (#387, [hearing.md](hearing.md)) joins the same queue and draws the same goals: a gun's round
+  (EVT_SOUND_WEAPON_FIRE, 48 at 13: GOAL_INVESTIGATE) and a character's moves (EVT_SOUND_QUIET_UNIDENTIFIED, 52 at 9:
+  INVESTIGATE_GUARD), delivered by the hearing rule instead of the friend filter.
 * **GOAL_ALERT's calls** (#389, [alert.md](alert.md)) go through the same `post` and `deliver`: EVT_ALARM_LONG_RANGE at
   40 m with the enemy as the contact at its start (`alarm::long`), EVT_ALARM_CLOSE_RANGE at 15 m every 3 s with the
   entry's point (`call`), and EVT_ALARM_LONG_RANGE again at its alert point with **a bare position**
@@ -80,19 +83,26 @@ one shown Tex; a kill with a friend 10 m away) aren't filmed.
   the Molotov Mutants, whose trigger gives a 100 m area, do. INVESTIGATE_GUARD's start (0x33ea0,
   `guard_turn`) is tried next; it returns 1 only when the brain has to turn (its facing farther than acos 0.98,
   11.5 degrees, from the first point of a route to the point, found within 80 m), and 0 for a point it filters
-  (over 200 m, and, once a facing point has been found, over 1.4 times as far as the last point it turned to,
+  (over 200 m, and, within 1.0 s of the last facing point, over 1.4 times as far as the last point it turned to,
   within 0.4 of that distance of it or on nearly its bearing, the cosine of the horizontal bearings over 0.8;
   the memory is brain+0x65c and its clock brain+0x658, 999999.0 from the brain's constructor, set to 0 when a
-  facing point is found and counted up by nothing, so the memory is read from the first facing point on and
-  nothing clears it: a second call about the same place never turns it again). With a 0 INVESTIGATE_CLOSE's
+  facing point is found and **counting up from then** (#387's takes read it at 1.19 s at the turn's end and 8.14 s at a
+  second shot: an earlier reading here had nothing count it, so that a second call about the same place never turned the
+  brain again; todo/387-hearing take09's second shot, 8 s after the first, turned it again), the memory read while it is under 1.0 s; a
+  start the draw refuses leaves it as it was, FUN_0003b750's restore). With a 0 INVESTIGATE_CLOSE's
   start (0x32aa0) is run: it asks for the point again (FUN_000329f0 at 0x32ad5) and plans a route to it,
   refused without one. **The turn** is set up once by FUN_000339c0 / FUN_000337f0: the goal's route is reset
   (FUN_0004e8f0: the patrol's or the walk home's route is stopped), the horizontal way to the route's first
   point stored (brain+0x664, cosine 0.98 at brain+0x67c) and a one-entry route made to the place 10 m along it
-  from where the character stands. GOAL_TURN's update (0x33c80) walks that fixed place (mode 2) and is done once
-  the facing is within acos 0.98 of the stored way (or at once when the steering's character push acts: not
-  modelled); **it has no time limit**, the demo's `TURN_LIMIT` (5 s) is only a guard against a body that can't
-  turn. Then CLOSE starts, **the point asked again**: the event's own point when it carried one (the alarms), else
+  from where the character stands. GOAL_TURN's update (0x33c80) steers toward that fixed place (mode 2) and is done
+  once **the aim frame** is within acos 0.98 of the stored way (its facing is the +0x1b4 object's vtable +0x30, 0x10fbf0:
+  char+0x5bc, not the body; or at once when the steering's character push acts: not modelled). The AI update's
+  FUN_00019ed0 turns that frame toward the steering at the view's rate (200 degrees a second for a squad type, 1.8 x the
+  type's turn-rate for the rest: 162 for the mutants) and, the turn route being set, moves the character forward along it;
+  the body follows the move at 400 degrees a second (#387, [hearing.md](hearing.md) "The turn": the takes' 1.2-1.3 s for
+  160-175 degrees; before, the demo walked toward the place and tested the body, which its type's turn-rate turned at 90
+  degrees a second: 1.9 s for 180). **It has no time limit**, the demo's `TURN_LIMIT` (5 s) is only a guard against a view
+  that can't come round. Then CLOSE starts, **the point asked again**: the event's own point when it carried one (the alarms), else
   the contact's own point as it has moved to meanwhile (`update`: the long-range alarm and a friend's death carry a
   contact; with `BF_TEST_ALARM=..,long` and Tex warped during the turn the log reads "CLOSE's start asks for the
   point again (0x32ad5)"). Its update walks the route at 2 m at **mode 3, a run**, done at its end, never planned
@@ -147,9 +157,9 @@ goal of every enemy within 80 m, 4 Hz):
 The demo, staged as take08's first pair (`BF_ALARM_LOG=1`; [test-hooks.md](test-hooks.md)): the ledge Ugly
 h_e8008de4 sees Tex 33.1 m off at 24.93 s, its cover pick finds no point and ATTACK_VARY starts, and **both
 start by calling**: "told h_e2d31cac 8.6 m; not: h_f5f8f2ca 25.9 m (too far), h_eef1a370 17.2 m (too far)"; the
-Molotov Mutant (put 8.6 m from it, facing away) draws GOAL_INVESTIGATE, **turns 1.9 s** toward the first point of
-its route to Tex's point (a 180 degree turn from a stand, at the demo's pace ramp and turn rate: not compared with
-footage), runs, sees Tex at 23.5 m at 27.60 s and **its INVESTIGATE is erased** (the fight's 18) while its
+Molotov Mutant (put 8.6 m from it, facing away) draws GOAL_INVESTIGATE, **turns 1.2 s** toward the first point of
+its route to Tex's point (a 180 degree turn from a stand: 1.9 s before #387's aim-frame turn, [hearing.md](hearing.md)),
+runs, sees Tex at 25.5 m at 27.33 s (23.5 m at 27.60 s before) and **its INVESTIGATE is erased** (the fight's 18) while its
 attack goal, ATTACK_MOLOTOV, takes over. A friend 15.4 m off is told nothing ("too far"); the same Ugly's later
 start at 18.9 m from the Mutant likewise. The Uglys' 7 m and 9 m home areas refuse the call: "draws goal 11:
 refused, the point h_1808c7c4 (-58.6, 63.8) is outside its home area (7.0 m across round (-62.4, 32.5))".
@@ -177,12 +187,12 @@ states are not reached from the start, and without a point the goal is refused; 
 killer as its contact, and only a **character's** kill posts it; a goal outranked is erased and not resumed.
 
 **Not done, or a guess:** the look left and right (GUARD's update states 0 and 1, unreachable as read: the game's
-GUARD has no look-around either), HIDE and HIDE_SLOPPY (part H: struck out, so a `default` friend whose USER9 is
-refused goes to its fight without the hide the game's USER1 draws first), the line 0xe4e3a0db the alarm's case
-plays (#36's chatter), the quick goal h_17b8a295 (the cautious idle for 20 s and a 4 s bonus to its perception: not
-modelled), FUN_000330b0's extra test on the turn's point (the demo turns toward the first point of the route as
-`Graph::plan` returns it, which already drops a first point the corridor skips), brain+0x1d8 = 1.1, the turn's
-**rate** (the demo's shared walk turns at about 90 degrees a second; the tester measured 137-178 in #387's takes), the turn walk's speed factor by the facing (0x33dd8-0x33e2f: 0.6 under -0.6, 0.4 under
+GUARD has no look-around either; #387's blind Ugly shows none), HIDE and HIDE_SLOPPY (part H: struck out, so a `default`
+friend whose USER9 is refused goes to its fight without the hide the game's USER1 draws first), the line 0xe4e3a0db the
+alarm's case plays (#36's chatter; the heard shot's e36f9a08 is #387's), the quick goal h_17b8a295's cautious idle for 20 s
+(its 4 s bonus to the perception is #389's), FUN_000330b0's extra test on the turn's point (the demo turns toward the first
+point of the route as `Graph::plan` returns it, which already drops a first point the corridor skips), brain+0x1d8 = 1.1,
+the turn walk's speed factor by the facing (0x33dd8-0x33e2f: 0.6 under -0.6, 0.4 under
 0, 0.2 under 0.7: not seen applied in 387's takes), a turn made standing (FUN_00033b00: an own point with at most
 one link, or two opposed), the turn's end by the steering's character push, ATTACK_SNIPE's call (no personality
 draws it), the goal that stays under a THROW or a dodge (class bit 0x20: nothing is erased under them, so an INVESTIGATE

@@ -43,6 +43,11 @@
 //!    0x30); **a call with the decay 86.86 that isn't the front when the AI
 //!    step ends is removed** (FUN_0001b4b0's second pass), so a brain in a fight, or on its way home, never
 //!    hears one, and USER1 of `default` is lost to USER9 above it. A draw whose goals all refuse drops the event.
+//!  - **What a brain hears** (#387, play_hearing.rs) joins the same queue through `hear`: a gun's round
+//!    (EVT_SOUND_WEAPON_FIRE, 48: `default`'s GOAL_INVESTIGATE at 13), a character's moves (EVT_SOUND_QUIET_UNIDENTIFIED,
+//!    52: INVESTIGATE_GUARD at 9) and a grenade's blast (EVT_GRENADE_EXPLODED, 9: NOOP at 16.5, which learns the thrower
+//!    and spawns EVT_USER0's GOAL_PURSUE, struck out here); a heard shot it holds as its queue's front makes the brain ask
+//!    the line e36f9a08 at the delivery (the handler's 48 case, `heard_shot`).
 //!  - **A goal that is outranked is erased, it doesn't wait** (`erase`): once an event's goal has started, FUN_0003b580
 //!    calls FUN_00055c00 on the goal stack (0x3b71a-0x3b72d), which erases every record between the base goal and
 //!    the new top (FUN_00055da0) except the one EVT_BASE drew, and nothing at all when the new top's record has
@@ -62,15 +67,19 @@
 //!    refuses the goal without one. The turn is set up by FUN_000339c0 / FUN_000337f0, which reset the goal's route
 //!    (FUN_0004e8f0), store the horizontal way to the first point of the route (brain+0x664) with the cosine (0.98,
 //!    brain+0x67c) and build a one-entry route to the place 10 m along that way from where the character stands,
-//!    **once**; GOAL_TURN's update (0x33c80) walks it (FUN_0004d970 mode 2) and is done once the facing is within acos
-//!    0.98 of the stored way (or at once when the steering's character push acts: not modelled). It has **no time
-//!    limit** (todo/387-hearing answers §3: `TURN_LIMIT` is the demo's own guard). Then CLOSE starts, the point asked
+//!    **once**; GOAL_TURN's update (0x33c80) steers toward it (FUN_0004d970 mode 2) and is done once **the aim frame**
+//!    (0x10fbf0, char+0x5bc) is within acos 0.98 of the stored way (or at once when the steering's character push acts:
+//!    not modelled): the AI update's FUN_00019ed0 turns that frame toward the steering at the view's rate and, the
+//!    turn route being set, walks the character forward along it (#387, `update`: todo/387-hearing's turns of 161-173
+//!    degrees in 1.18-1.29 s). It has **no time limit** (todo/387-hearing answers §3: `TURN_LIMIT` is the demo's own
+//!    guard). Then CLOSE starts, the point asked
 //!    again (a contact's own point as it has moved to meanwhile: `update`), and its update (0x32b90) walks the route at
 //!    2 m at **mode 3, a run**, done at its end, never planned again. INVESTIGATE_GUARD (13) alone, where USER9 and the
 //!    guards' death noise send it, is the turn.
 //!  - **Not modelled**: the look left and right (CT_LOOK_LEFT / RIGHT, GUARD's update states 0 and 1, which its start
 //!    never leaves the state at: not reached as read), HIDE and HIDE_SLOPPY (struck out: #26 part H), the bark
-//!    e4e3a0db the alarm's case plays, the quick goal h_17b8a295, the turn walk's speed factor by how far the facing
+//!    e4e3a0db the alarm's case plays, the quick goal h_17b8a295's cautious idle (its 4 s of perception are #389's), the
+//!    turn walk's speed factor by how far the facing
 //!    is from the way (0x33dd8-0x33e2f: 0.6 under -0.6, 0.4 under 0, 0.2 under 0.7, else 0, stored at +0x860; todo/387's
 //!    takes walk at 2.0-2.1 m/s throughout, so it isn't applied), a turn made standing (FUN_00033b00: a point with at most
 //!    one link, or two opposed), the turn's end by the steering's character push, the goal that stays under a THROW or a
@@ -107,6 +116,9 @@ const EVT_RETURN_HOME: i64 = 31;
 const EVT_USER1: i64 = 69;
 /// EVT_USER9 (77): the first of the friend-death entry's spawns (INVESTIGATE_GUARD at 99, no decay), likewise.
 const EVT_USER9: i64 = 77;
+/// EVT_USER0 (68): what `default`'s EVT_GRENADE_EXPLODED spawns, "pursue contact" (GOAL_PURSUE at 17, decay 0.02:
+/// personality.xml), struck out here (#387, play_hearing.rs `blast`).
+const EVT_USER0: i64 = 68;
 /// The goals they draw (the GOAL_ name table 0x3bcbb4): GOAL_INVESTIGATE 11, GOAL_INVESTIGATE_GUARD 13, GOAL_NOOP
 /// 86 (the draw that consumes the event), and the two the demo doesn't run, GOAL_HIDE 5 and GOAL_HIDE_SLOPPY 123
 /// (USER1's first two: `take` strikes them out, #26 part H).
@@ -119,6 +131,15 @@ const GOAL_NOOP: i64 = 86;
 const GOAL_HIDE: i64 = 5;
 /// GOAL_HIDE_SLOPPY (123), likewise: USER1's second goal.
 const GOAL_HIDE_SLOPPY: i64 = 123;
+/// GOAL_TURN (112) and GOAL_FOLLOW_HOLD_BACK (132), from the same table: what h_fee60d0c and h_e9b4c523 draw for
+/// the heard events 48 and 52 (personality.xml: the squad's follow personality h_169b2725 inherits h_e9b4c523's,
+/// whose brain the demo doesn't run; m14's placements name h_fee60d0c), which the demo doesn't run either: struck
+/// out as HIDE is (#387).
+const GOAL_TURN: i64 = 112;
+const GOAL_FOLLOW_HOLD_BACK: i64 = 132;
+/// GOAL_PURSUE (10), the same table: EVT_USER0's goal (#387's grenade, take20), struck out as the demo's pursuit is the
+/// fight's (play_goals.rs).
+const GOAL_PURSUE: i64 = 10;
 /// How far the attack goals' posts reach (m): 0x41700000 at 0x2e58e, 0x2cb48, 0x3198e and 0x35ce3, and the death
 /// noise's, pushed at 0x3e684 (15.0), against the radius GOAL_ALERT's LONG_RANGE has (0x42200000, 40.0: #389).
 pub const CLOSE_RADIUS: f32 = 15.0;
@@ -144,12 +165,16 @@ const GUARD_FAR: f32 = 200.0;
 /// The route search's radius, and the distance under which it is made at all (m, 0x3a5240 and DAT_004021a8).
 const GUARD_ROUTE: f32 = 80.0;
 /// The same start's memory of the last point it took (brain+0x65c; brain+0x658 is its clock: 999999.0 from the
-/// brain's constructor, 0x16a7b, set to 0 whenever a facing point is found and counted up by nothing, and the memory
-/// is read while it is under 1.0 s, 0x3a4f78: so only after the first facing point, `State::fresh`): the new point
-/// is refused when it is over 1.4
-/// (0x3a5530) times as far as that one, when it lies within 0.4 (0x3a51fc) of that one's distance of it, or when its
-/// horizontal bearing is within 0.8 (0x3a5014) in cosine of that one's (0x34014-0x34135).
+/// brain's constructor, 0x16a7b, set to 0 whenever a facing point is found, 0x3427e, **and counted up with the game's
+/// time**: todo/387-hearing take08 / take09 read it at 1.19 at the turn's end, 2.91 at CLOSE's, 8.14 at a second
+/// shot 8 s later, 1000048.75 never set; the memory is read while it is under MEMORY_FOR, `State::found`): the new
+/// point is refused when it is over 1.4 (0x3a5530) times as far as that one, when it lies within 0.4 (0x3a51fc) of
+/// that one's distance of it, or when its horizontal bearing is within 0.8 (0x3a5014) in cosine of that one's
+/// (0x34014-0x34135). So it holds a second call off for a second only: take09's second shot from the same spot, 8 s
+/// after the first (bearing 119 degrees against 111), turned the Ugly again.
 const PREV_FAR: f32 = 1.4;
+/// How long after a facing point the memory is read (s): the clock brain+0x658 against 1.0 (0x3a4f78).
+const MEMORY_FOR: f32 = 1.0;
 /// The memory's nearness test, 0.4 (0x3a51fc): see `PREV_FAR`.
 const PREV_NEAR: f32 = 0.4;
 /// The memory's bearing test, 0.8 (0x3a5014): see `PREV_FAR`.
@@ -161,14 +186,29 @@ const FACING_COS: f32 = 0.98;
 const TURN_AHEAD: f32 = 10.0;
 /// The turn's move mode: 2, a walk held to the pace level (FUN_0004d970(.., 2, 1, 0) at 0x33e3e-0x33e4a).
 const TURN_MODE: i32 = 2;
+/// How fast the body turns toward the move during the turn (rad/s): FUN_001195c0's request through FUN_0011e950, 400
+/// degrees a second (the code map's #363 row), 1.8 times that (0x3a5234) with the move more than 90 degrees (0x3a53f4) off
+/// the body. The move is the aim frame's forward while the turn route is set (FUN_00019ed0), so the body keeps up with the
+/// view (`update`). The step 0x11d7fb takes k x the rate, k = |the angle| x 2 / pi held within 0.4 x char+0x7ec (0.72 for
+/// the e23 Ugly: 288 degrees a second) and 1: still faster than the view's 162-200, so the demo's full rate is a
+/// simplification that keeps the same body (take04's 6.5 degrees off the way as the turn ended).
+const BODY_TURN: f32 = 6.981_317;
+/// See BODY_TURN (0x3a5234).
+const BODY_TURN_FAR: f32 = 1.8;
 /// CLOSE's mode (0x32890: [holder+0x5f8] = 3; its update 0x32c4a passes it): a run, held to the pace level with the
 /// pace near the route's end.
 const CLOSE_MODE: i32 = 3;
 /// How long the demo lets a turn go on before it gives it up (s). **The demo's own guard, not the game's**: GOAL_TURN's
 /// update (0x33c80) has no timer, the 0.4 s one INVESTIGATE_GUARD's start sets is read only in a state that never runs,
-/// and the route stuck handling (FUN_000426b0) watches another route (todo/387-hearing answers §3). It is only against
-/// a body that can't turn at all, and long for the demo's slow turn (about 90 degrees a second: 180 degrees take 2 s).
+/// and the route stuck handling (FUN_000426b0) watches another route (todo/387-hearing answers §3; D1 of its spec: take05's
+/// 1.2 s is a turn that finished, not a limit). It is only against a view that can't come round at all: the aim frame
+/// turns at its view's rate (162-200 degrees a second, `Goal::view`), so 180 degrees take about 1.2 s.
 const TURN_LIMIT: f32 = 5.0;
+
+/// The line the handler's EVT_SOUND_WEAPON_FIRE case asks of a brain that has an entry for the shot it heard and has it
+/// at its queue's front (0xe36f9a08 at 0x3df15, FUN_00140a60 at 0x3df26: "I hear gunfire", todo/36; the e23 Ugly's
+/// mutant_chatter says it, todo/387-hearing take07-09).
+const LINE_HEARD_SHOT: u32 = 0xE36F_9A08;
 
 /// What an event is about: the event's object slot (FUN_00023b20: a world point, the node), its contact slot
 /// (FUN_00012320: a character), or nothing.
@@ -234,7 +274,7 @@ enum Phase {
 /// it erases it, `run`), what that event was about (CLOSE asks for its point again when the turn is done), the point it
 /// goes to (its node) and how long it has been in its phase. For a turn, the horizontal way it faces (FUN_000337f0
 /// stores it at brain+0x664) and the place its walk is aimed at, 10 m along it from where the character stood when
-/// the turn began: both fixed then.
+/// the turn began: both fixed then; and the aim frame the turn's test reads (`view`, see `update`).
 #[derive(Clone, Debug)]
 struct Goal {
     id: i64,
@@ -245,6 +285,10 @@ struct Goal {
     ahead: Vec3,
     phase: Phase,
     time: f32,
+    /// the character's aim frame during the turn (char+0x5bc, which GOAL_TURN's test reads through the +0x1b4
+    /// object's vtable +0x30, 0x10fbf0, and FUN_00019ed0 turns toward the steering at the view's rate, the walk
+    /// going forward along it while the turn route at brain+0x684 is set): from `aim_yaw` as the turn begins (#387)
+    view: avoid::View,
 }
 
 /// What a goal's start made of its event (`start`): the point it goes to, the phase it starts in and, for a turn, the
@@ -268,9 +312,11 @@ pub struct State {
     /// the point INVESTIGATE_GUARD's start last took (brain+0x65c), stored once the new point passed its tests and is
     /// under 80 m off (0x34161)
     prev: Option<Vec3>,
-    /// brain+0x658 is under its limit: a facing point has been found at least once (0x3427e sets the clock to 0),
-    /// and nothing counts it up again; until then (999999.0 from the constructor, 0x16a7b) the memory isn't read
-    fresh: bool,
+    /// when (the brain's clock) a facing point was last found: brain+0x658 set to 0 then (0x3427e), counting up
+    /// since; the memory is read while that is under MEMORY_FOR. None before the first (999999.0 from the
+    /// constructor, 0x16a7b). A start the draw then refuses leaves both as they were (FUN_0003b750 restores the
+    /// brain's state it saved, 0x3ba61: take13's GUARD that needed no turn kept no memory)
+    found: Option<f32>,
     /// the own world point of each contact (its entry's +0x48: `note`); None while its character has none
     points: Vec<(Who, Option<u32>)>,
 }
@@ -319,7 +365,8 @@ fn label(g: &Graph, p: u32) -> String {
     format!("h_{:08x} ({:.1}, {:.1})", n.name, n.at.x, n.at.z)
 }
 
-/// The EVT_ name of the events this module handles, for the log.
+/// The EVT_ name of the events this module handles, for the log: the calls, their spawns and the noises a brain
+/// hears (#387, play_hearing.rs).
 fn event_name(event: i64) -> String {
     match event {
         EVT_ALARM_CLOSE_RANGE => "EVT_ALARM_CLOSE_RANGE (37)".into(),
@@ -328,6 +375,10 @@ fn event_name(event: i64) -> String {
         EVT_USER9 => "EVT_USER9 (77)".into(),
         EVT_USER1 => "EVT_USER1 (69)".into(),
         EVT_RETURN_HOME => "EVT_RETURN_HOME (31)".into(),
+        hearing::EVT_SOUND_WEAPON_FIRE => "EVT_SOUND_WEAPON_FIRE (48)".into(),
+        hearing::EVT_SOUND_QUIET_UNIDENTIFIED => "EVT_SOUND_QUIET_UNIDENTIFIED (52)".into(),
+        hearing::EVT_GRENADE_EXPLODED => "EVT_GRENADE_EXPLODED (9)".into(),
+        EVT_USER0 => "EVT_USER0 (68)".into(),
         n => format!("event {n}"),
     }
 }
@@ -366,6 +417,13 @@ fn within(a: Vec3, b: Vec3, radius: f32) -> bool {
     a.distance_squared(b) <= radius * radius
 }
 
+/// The facing FUN_000337f0 and GOAL_TURN's update test (the +0x1b4 object's vtable +0x30, 0x10fbf0: the aim frame
+/// char+0x5bc's forward, flattened), as the demo keeps it: a route walker's view (`Avoid::view`, play_avoid.rs, which
+/// FUN_00019ed0 turns), else the body's facing (a standing AI's body follows its view, FUN_00119fa0). #387.
+fn aim_yaw(m: &Player) -> f32 {
+    m.router.avoid.view.map_or(m.yaw, |v| v.yaw)
+}
+
 /// FUN_000337f0's facing test: the horizontal direction of `to` (FUN_0004c530: y zeroed and normalised; nothing to
 /// turn to when it has no length) against the facing of a character at `yaw` (the demo's yaw 0 faces -z): over
 /// FACING_COS, no turn needed (0x33845: the turn starts when the dot is at most it).
@@ -398,6 +456,13 @@ fn guard_refuses(me: Vec3, p: Vec3, prev: Vec3) -> Option<&'static str> {
         }
     }
     None
+}
+
+/// Whether INVESTIGATE_GUARD's start reads its memory at `now`, the last facing point found at `found` (the brain's
+/// clock): its clock brain+0x658 under MEMORY_FOR (0x33f8a), counting up from that point (0x3427e); never before the
+/// first (999999.0).
+fn remembers(found: Option<f32>, now: f32) -> bool {
+    found.is_some_and(|at| now - at < MEMORY_FOR)
 }
 
 /// FUN_000332c0's pick of the point to turn toward: the route's first point, or its second when the first is a door
@@ -457,6 +522,21 @@ pub fn call(m: &mut Player, target: Who, why: &'static str, label: &str) {
 /// `why` names the post for the log, `label` the brain.
 pub fn long(m: &mut Player, subject: Subject, why: &'static str, label: &str) {
     post(m, EVT_ALARM_LONG_RANGE, LONG_RADIUS, subject, why, label);
+}
+
+/// An event `r`'s brain was handed by play_hearing.rs (#387): a noise it heard by the hearing rule (`deliver`:
+/// EVT_SOUND_WEAPON_FIRE or EVT_SOUND_QUIET_UNIDENTIFIED, about the source as the contact or a shooter's target) or a
+/// grenade's EVT_GRENADE_EXPLODED (9) its case queues (`blast`: about the thrower), made by `from`, in its brain's
+/// inbox (FUN_0004b8f0), taken at its next step as a call is.
+pub fn hear(r: &mut Player, event: i64, subject: Subject, from: Who) {
+    r.goals.alarm.inbox.push(Call { event, subject, from, at: r.sim_time });
+}
+
+/// The events waiting in `r`'s brain's inbox, in the order they came, and what each is about (the tests of
+/// play_hearing.rs).
+#[cfg(test)]
+pub fn waiting(r: &Player) -> Vec<(i64, Subject)> {
+    r.goals.alarm.inbox.iter().map(|c| (c.event, c.subject)).collect()
 }
 
 /// A character's death (play.rs `take_hit`): EVT_FRIEND_DEATH_NOISE at 15 m with its killer as the contact, when a
@@ -532,6 +612,12 @@ pub fn run(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: 
     let log = log_on();
     // the calls delivered since its last step join the queue
     let calls = std::mem::take(&mut m.goals.alarm.inbox);
+    // (a heard shot's line is asked once a step: a grenade's re-posts reach a brain once for each hostile brain near the
+    // blast, all in one frame, and take20's Ugly barked once. The game's 48 case asks at every delivery while a 48 is
+    // the queue's front (0x3defb-0x3df03, no once-a-step guard), but every e36f9a08 block has replay-delay 60, so the
+    // gate refuses the repeats; one ask a step differs only in its rolls for a set whose probability is under 100
+    // (the squad's and the marines', whose brains take no events in the demo): viewer/docs/brain/hearing.md)
+    let mut asked = false;
     for c in calls {
         if now - c.at > STALE {
             if log {
@@ -539,7 +625,15 @@ pub fn run(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: 
             }
             continue;
         }
-        arrive(&mut m.goals.alarm, game, personality, c, outrank, g.as_deref(), label, now);
+        if arrive(&mut m.goals.alarm, game, personality, c, outrank, g.as_deref(), label, now) && !asked && heard_shot(&m.goals.alarm.queue, &c, outrank) {
+            // (the handler's 48 case asks the line at the delivery, before any take: FUN_00140a60 at 0x3df26; the speaker's
+            // chatter set decides, play_chatter.rs. todo/387-hearing take08: "line made", the Ugly's h_082a74f2 played)
+            asked = true;
+            chatter::say_ai(m, LINE_HEARD_SHOT);
+            if log {
+                println!("t={now:.2} brain {label}: EVT_SOUND_WEAPON_FIRE is its queue's front: asks the line e36f9a08 (the handler's 48 case)");
+            }
+        }
     }
     m.goals.alarm.queue.sort_by(|a, b| b.priority.total_cmp(&a.priority));
     // (the goal machine takes no event over a goal of the class 0x30: a hit reaction, or EVT_SHOT_AT's dodge, `restart::dodging`;
@@ -637,15 +731,16 @@ fn goal_name(g: &Goal) -> &'static str {
 /// of the same id, and for a contact event the same contact, already queued is refreshed instead (FUN_000161b0,
 /// FUN_0003d810). Without an entry the game queues it at the priority 1e-7 with the decay 1.0 (FUN_0003dbb0 writes
 /// those, +0x2c and +0x30, and answers 0) and its goal is none: nothing comes of it, and the demo doesn't queue it.
-/// A one-shot call that doesn't outrank what the brain holds is dropped at the step's end (`run`).
+/// A one-shot call that doesn't outrank what the brain holds is dropped at the step's end (`run`). Whether the brain
+/// has an entry for it (FUN_0003dbb0's answer, which the handler's cases read: `heard_shot`).
 #[allow(clippy::too_many_arguments)]
-fn arrive(st: &mut State, game: &Game, personality: u32, c: Call, outrank: f32, g: Option<&Graph>, label: &str, now: f32) {
+fn arrive(st: &mut State, game: &Game, personality: u32, c: Call, outrank: f32, g: Option<&Graph>, label: &str, now: f32) -> bool {
     let log = log_on();
     let Some(entry) = game.personality_entry(personality, c.event) else {
         if log {
             println!("t={now:.2} brain {label}: {} from {:?}: no entry in personality h_{personality:08x}: no goal", event_name(c.event), c.from);
         }
-        return;
+        return false;
     };
     let (priority, one_shot) = (entry.priority, (entry.h_f167afaa - ONE_SHOT).abs() < 1e-4);
     let same = |q: &Queued| q.event == c.event && (!matches!(c.subject, Subject::Contact(_)) || q.subject == c.subject);
@@ -660,6 +755,17 @@ fn arrive(st: &mut State, game: &Game, personality: u32, c: Call, outrank: f32, 
         println!("t={now:.2} brain {label}: {} from {:?} about {}: priority {priority} (decay {}) against {outrank}", event_name(c.event), c.from, subject_name(g, c.subject),
                  if one_shot { "none: a one-shot" } else { "0" });
     }
+    true
+}
+
+/// Whether a heard shot `c` the brain has an entry for is the front of its queue right after it joined (the handler's
+/// EVT_SOUND_WEAPON_FIRE case, 0x3dedb: FUN_0003dca0 answered 1 and the front record, FUN_0001ba10 on brain+0x408, is
+/// this event, 0x3df00): its brain then asks its line LINE_HEARD_SHOT (`run`). The front is the queue's highest when it
+/// outranks `outrank`, what the rest of the brain holds (`decay`'s rule): a brain fighting or walking back says nothing.
+fn heard_shot(queue: &[Queued], c: &Call, outrank: f32) -> bool {
+    c.event == hearing::EVT_SOUND_WEAPON_FIRE
+        && queue.iter().max_by(|a, b| a.priority.total_cmp(&b.priority))
+            .is_some_and(|q| q.priority > outrank && q.event == c.event && q.subject == c.subject)
 }
 
 /// The goal machine takes `ev`, the front (FUN_0003b580): the entry's quick goals (ADD OBJ TO CONTACTS: the contact
@@ -704,13 +810,17 @@ fn take(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: u32
                 pop(m);
                 return;
             }
-            GOAL_INVESTIGATE | GOAL_INVESTIGATE_GUARD => match start(m, g.as_deref_mut(), leash, goal, ev.subject, everyone, label) {
-                Ok(s) => {
+            // (the brain's state is saved before the start and put back when it refuses, FUN_0003b750 at 0x3ba61: the
+            // GUARD memory a refused start wrote with it, take13)
+            GOAL_INVESTIGATE | GOAL_INVESTIGATE_GUARD => match (m.goals.alarm.prev, m.goals.alarm.found, start(m, g.as_deref_mut(), leash, goal, ev.subject, everyone, label)) {
+                (_, _, Ok(s)) => {
                     // (the goal under it is erased, not paused: its route was replaced by the new goal's own, or stopped by the turn)
                     erase(m, &format!("the higher {} takes over", event_name(ev.event)), label);
                     // (the base goal and the walk home are given up for it, as a fight's start does: they start again after)
                     m.goals.calm_over();
-                    m.goals.alarm.goal = Some(Goal { id: goal, priority: ev.priority, subject: ev.subject, point: s.point, way: s.way, ahead: s.ahead, phase: s.phase, time: 0.0 });
+                    let view = avoid::View { yaw: aim_yaw(m), ..Default::default() };
+                    m.goals.alarm.goal = Some(Goal { id: goal, priority: ev.priority, subject: ev.subject, point: s.point, way: s.way, ahead: s.ahead, phase: s.phase, time: 0.0,
+                                                     view });
                     if let Some(q) = m.goals.alarm.queue.iter_mut().find(|q| q.event == ev.event && q.subject == ev.subject) {
                         q.own = true;
                     }
@@ -721,7 +831,8 @@ fn take(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: u32
                     }
                     return;
                 }
-                Err(why) => {
+                (prev, found, Err(why)) => {
+                    (m.goals.alarm.prev, m.goals.alarm.found) = (prev, found);
                     if log {
                         println!("t={now:.2} brain {label}: {} draws goal {goal}: refused, {why}", event_name(ev.event));
                     }
@@ -730,12 +841,15 @@ fn take(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: u32
             },
             other => {
                 if log {
-                    let name = match other {
-                        GOAL_HIDE => "GOAL_HIDE",
-                        GOAL_HIDE_SLOPPY => "GOAL_HIDE_SLOPPY",
-                        _ => "a goal",
+                    let (name, whose) = match other {
+                        GOAL_HIDE => ("GOAL_HIDE", " (#26 part H)"),
+                        GOAL_HIDE_SLOPPY => ("GOAL_HIDE_SLOPPY", " (#26 part H)"),
+                        GOAL_TURN => ("GOAL_TURN", ""),
+                        GOAL_PURSUE => ("GOAL_PURSUE", " (a contact the event made is fought, pursued, by play_goals.rs)"),
+                        GOAL_FOLLOW_HOLD_BACK => ("GOAL_FOLLOW_HOLD_BACK", ""),
+                        _ => ("a goal", ""),
                     };
-                    println!("t={now:.2} brain {label}: {} draws {name} ({other}): not run by the demo (#26 part H), struck out", event_name(ev.event));
+                    println!("t={now:.2} brain {label}: {} draws {name} ({other}): not run by the demo{whose}, struck out", event_name(ev.event));
                 }
                 refused.push(other);
             }
@@ -807,7 +921,7 @@ fn close_start(m: &mut Player, g: &mut Graph, point: u32) -> Result<(), String> 
 
 /// INVESTIGATE_GUARD's start (0x33ea0): whether the brain turns before it goes, and how. The point's distance from
 /// the character's position record must be over FLT_EPSILON and at most 200 m; the memory of the last point it
-/// took (`guard_refuses`, read once a facing point has been found, `State::fresh`); for a point under 80 m the
+/// took (`guard_refuses`, read within MEMORY_FOR of the last facing point, `State::found`); for a point under 80 m the
 /// memory takes it, a route is searched within 80 m (FUN_00041660) and its first point (`first_waypoint`) is what
 /// it turns toward (finding one sets the memory's clock); a farther point, or none found, turns toward the event's
 /// contact if it sees it (not modelled: none). FUN_000339c0 then asks FUN_000337f0 whether the facing is within acos
@@ -825,7 +939,7 @@ fn guard_turn(m: &mut Player, g: &Graph, point: u32, label: &str) -> Option<(Vec
         }
         return None;
     }
-    let remembered = m.goals.alarm.prev.filter(|_| m.goals.alarm.fresh);
+    let remembered = m.goals.alarm.prev.filter(|_| remembers(m.goals.alarm.found, now));
     if let Some(why) = remembered.and_then(|prev| guard_refuses(me, p, prev)) {
         if log {
             println!("t={now:.2} brain {label}: INVESTIGATE_GUARD's start refuses the point ({d:.1} m off): {why}: no turn");
@@ -846,9 +960,9 @@ fn guard_turn(m: &mut Player, g: &Graph, point: u32, label: &str) -> Option<(Vec
         }
         return None;
     };
-    m.goals.alarm.fresh = true;
+    m.goals.alarm.found = Some(now);
     let to = face - me;
-    if facing_ok(m.yaw, to) {
+    if facing_ok(aim_yaw(m), to) {
         if log {
             println!("t={now:.2} brain {label}: INVESTIGATE_GUARD's start: it faces the way to the point already (within acos 0.98): no turn");
         }
@@ -862,23 +976,42 @@ fn guard_turn(m: &mut Player, g: &Graph, point: u32, label: &str) -> Option<(Vec
 }
 
 /// One frame of the goal (GOAL_INVESTIGATE's update FUN_00032980, INVESTIGATE_GUARD's 0x34320 and CLOSE's
-/// 0x32b90): the turn is GOAL_TURN's walk (0x33c80) toward the place 10 m along the way, fixed when it began, at
-/// mode 2, done once the body faces the stored way within acos 0.98 (or after TURN_LIMIT s, the demo's own guard),
-/// and INVESTIGATE then starts CLOSE: its start asks for the point again (0x32ad5: `subject_point`, a contact's own
-/// point as it is now, no leash test) and plans the route to it, refused (no point, no route): the goal fails; CLOSE
-/// walks its route at 2 m at the run and is done at its end, without planning it again. A route another goal dropped
-/// meanwhile is planned again to the point CLOSE took, the point reached within ARRIVE being the end (the demo's).
+/// 0x32b90): the turn is GOAL_TURN's (0x33c80), done once the aim frame faces the stored way within acos 0.98 (the
+/// facing it tests is the +0x1b4 object's vtable +0x30, 0x10fbf0: the aim frame char+0x5bc, not the body) or after
+/// TURN_LIMIT s (the demo's own guard). Until then it steers toward the place 10 m along the way, fixed when it
+/// began, at mode 2; the AI update's FUN_00019ed0 turns the aim frame toward that steering at the view's rate and,
+/// the turn route at brain+0x684 being set, moves the character forward along the aim frame (char+0x5e8 = (0, 0,
+/// -|dir|)) instead of FUN_00019af0's turned move: so the walk bends round with the view and the test ends it with
+/// the view, whatever the body (take04: 171 degrees in 0.86 s, 1.6 m from where it stood). INVESTIGATE then starts
+/// CLOSE: its start asks for the point again (0x32ad5: `subject_point`, a contact's own point as it is now, no
+/// leash test) and plans the route to it, refused (no point, no route): the goal fails; CLOSE walks its route at 2 m
+/// at the run and is done at its end, without planning it again. A route another goal dropped meanwhile is planned
+/// again to the point CLOSE took, the point reached within ARRIVE being the end (the demo's).
 fn update(m: &mut Player, g: &mut Graph, goal: &mut Goal, everyone: &[follow::Lead], label: &str, dt: f32) -> goals::Status {
     let (now, log) = (m.sim_time, log_on());
     goal.time += dt;
     if goal.phase == Phase::Turn {
         let way = Vec3::new(goal.way.x, 0.0, goal.way.y);
-        if !facing_ok(m.yaw, way) && goal.time < TURN_LIMIT {
-            goals::go(m, Some(g), goal.ahead, Move { mode: TURN_MODE, clamp: true, near: false }, false, dt);
+        if !facing_ok(goal.view.yaw, way) && goal.time < TURN_LIMIT {
+            // (the steering toward the turn route's place, then the AI update's view turn and the move along the view)
+            let to = goal.ahead - m.position;
+            goal.view.turn_at(Vec2::new(to.x, to.z).normalize_or_zero(), avoid::move_size(TURN_MODE), dt, m.sensor.view_rate);
+            // (and the body toward that move, FUN_001195c0's request: the demo's own walk turns an enemy's body at its type's
+            // turn-rate, which would leave it 75-95 degrees behind the view as the turn ends, where take04's was 6.5; not
+            // while a hit reaction holds the body, whose clip turns it)
+            if !enemies::reacting(m) {
+                let off = wrap_angle(goal.view.yaw - m.yaw);
+                let most = BODY_TURN * if off.abs() > std::f32::consts::FRAC_PI_2 { BODY_TURN_FAR } else { 1.0 } * dt;
+                m.yaw = wrap_angle(m.yaw + off.clamp(-most, most));
+            }
+            let along = Vec3::new(-goal.view.yaw.sin(), 0.0, -goal.view.yaw.cos());
+            goals::go(m, Some(g), m.position + along * TURN_AHEAD, Move { mode: TURN_MODE, clamp: true, near: false }, false, dt);
             return goals::Status::Running;
         }
         if log {
-            println!("t={now:.2} brain {label}: {} has turned ({:.1} s{})", goal_name(goal), goal.time, if facing_ok(m.yaw, way) { "" } else { ": given up (the demo's guard)" });
+            println!("t={now:.2} brain {label}: {} has turned ({:.1} s{}; the body {:.0} degrees off the way)", goal_name(goal), goal.time,
+                     if facing_ok(goal.view.yaw, way) { "" } else { ": given up (the demo's guard)" },
+                     Vec2::new(-m.yaw.sin(), -m.yaw.cos()).angle_to(goal.way).to_degrees().abs());
         }
         if goal.id == GOAL_INVESTIGATE_GUARD {
             return goals::Status::Done;
@@ -1100,6 +1233,49 @@ mod tests {
     fn a_bare_position_gives_no_point() {
         assert_eq!(subject_point(Subject::Position(Vec3::new(1.0, 2.0, 3.0)), &[]), None);
         assert_eq!(subject_point(Subject::Point(7), &[]), Some(7));
+    }
+
+    /// The memory is read within a second of the last facing point only (todo/387: take13 / take15's footstep 0.5 s on
+    /// refused, take09's second shot 8 s on turned again), and never before the first.
+    #[test]
+    fn the_guards_memory_lasts_a_second() {
+        assert!(!remembers(None, 100.0));
+        assert!(remembers(Some(10.0), 10.52));
+        assert!(!remembers(Some(10.0), 11.0));
+        assert!(!remembers(Some(10.0), 18.14));
+    }
+
+    /// The handler's 48 case asks its line only for a shot at its queue's front, over what the rest of the brain holds:
+    /// an idle brain (1) says it, one fighting (18) or investigating a call (14.3 queued) doesn't.
+    #[test]
+    fn the_heard_shots_line_needs_the_front() {
+        let shot = Call { event: hearing::EVT_SOUND_WEAPON_FIRE, subject: Subject::Contact(Who::Squad(3)), from: Who::Squad(3), at: 0.0 };
+        let queued = |event: i64, priority: f32| Queued { event, priority, one_shot: true, subject: Subject::Contact(Who::Squad(3)), from: Who::Squad(3), own: false };
+        assert!(heard_shot(&[queued(hearing::EVT_SOUND_WEAPON_FIRE, 13.0)], &shot, 1.0));
+        assert!(!heard_shot(&[queued(hearing::EVT_SOUND_WEAPON_FIRE, 13.0)], &shot, 18.0));
+        assert!(!heard_shot(&[queued(EVT_ALARM_CLOSE_RANGE, 14.3), queued(hearing::EVT_SOUND_WEAPON_FIRE, 13.0)], &shot, 1.0));
+        let step = Call { event: hearing::EVT_SOUND_QUIET_UNIDENTIFIED, ..shot };
+        assert!(!heard_shot(&[queued(hearing::EVT_SOUND_QUIET_UNIDENTIFIED, 9.0)], &step, 1.0), "a footstep asks nothing");
+    }
+
+    /// The turn's aim frame at the e23 Ugly's view rate (1.8 x its 90 degrees a second: `Sensor::view_rate`), from a stand,
+    /// at the capture's 15 fps: 170 degrees come within acos 0.98 in about 1.2 s, as the takes' 161-173 in 1.18-1.29 s
+    /// (todo/387 take05, take08-12), and 97 in about 0.8 (take07's 0.79).
+    #[test]
+    fn the_turn_takes_the_takes_time() {
+        let time_for = |degrees: f32| {
+            let way = Vec2::new(-(degrees.to_radians()).sin(), -(degrees.to_radians()).cos());
+            let mut v = avoid::View::default();
+            let (dt, mut t) = (1.0 / 15.0, 0.0);
+            while !facing_ok(v.yaw, Vec3::new(way.x, 0.0, way.y)) && t < 5.0 {
+                v.turn_at(way, avoid::move_size(TURN_MODE), dt, 90f32.to_radians() * 1.8);
+                t += dt;
+            }
+            t
+        };
+        let (t170, t97) = (time_for(170.0), time_for(97.0));
+        assert!((1.05..1.35).contains(&t170), "{t170}");
+        assert!((0.6..0.95).contains(&t97), "{t97}");
     }
 
     /// A graph of points of the kinds given, one each, at x = 0, 1, 2...

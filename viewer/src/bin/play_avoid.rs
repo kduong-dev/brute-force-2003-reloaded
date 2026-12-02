@@ -348,24 +348,35 @@ fn turned(r: &mut Avoid, heading: Vec2, dir: Vec2, size: f32, dt: f32) -> Vec2 {
 pub fn view_turn(m: &mut Player, dir: Vec2, size: f32, dt: f32) {
     let facing = m.yaw;
     let v = m.router.avoid.view.get_or_insert(View { yaw: facing, ..Default::default() });
-    v.turned = true;
-    let angle = wrap_angle(yaw_of(dir) - v.yaw);
-    if dir == Vec2::ZERO || dt <= 0.0 || angle.abs() <= VIEW_TURN_LEAST {
-        v.rate = 0.0;
-        return;
+    v.turn_at(dir, size, dt, VIEW_TURN_MAX);
+}
+
+impl View {
+    /// FUN_00019ed0's turn of this view toward `dir` of size `size`, a frame of `dt` s, at most `max` rad/s
+    /// (`view_turn`'s at VIEW_TURN_MAX, which keeps the route walkers' view on their steering; the turn of
+    /// the brain goals' GOAL_TURN keeps its own at its character's rate, `Sensor::view_rate`: play_alarm.rs,
+    /// #387).
+    pub fn turn_at(&mut self, dir: Vec2, size: f32, dt: f32, max: f32) {
+        let v = self;
+        v.turned = true;
+        let angle = wrap_angle(yaw_of(dir) - v.yaw);
+        if dir == Vec2::ZERO || dt <= 0.0 || angle.abs() <= VIEW_TURN_LEAST {
+            v.rate = 0.0;
+            return;
+        }
+        let most = max * dt;
+        let wanted = if angle.abs() < most {
+            v.rate = angle / most * VIEW_TURN_CLOSE;
+            angle / most
+        } else {
+            angle.signum()
+        };
+        let last = if wanted * v.rate < 0.0 { 0.0 } else { v.rate };
+        let k = if size > MOVE_TURN_SLOW { MOVE_TURN_EASE_RUN } else { MOVE_TURN_EASE_WALK };
+        let keep = (k / (k + 1.0)).powf(dt / GAME_FRAME);
+        v.rate = wanted + (last - wanted) * keep;
+        v.yaw = wrap_angle(v.yaw + v.rate * most);
     }
-    let most = VIEW_TURN_MAX * dt;
-    let wanted = if angle.abs() < most {
-        v.rate = angle / most * VIEW_TURN_CLOSE;
-        angle / most
-    } else {
-        angle.signum()
-    };
-    let last = if wanted * v.rate < 0.0 { 0.0 } else { v.rate };
-    let k = if size > MOVE_TURN_SLOW { MOVE_TURN_EASE_RUN } else { MOVE_TURN_EASE_WALK };
-    let keep = (k / (k + 1.0)).powf(dt / GAME_FRAME);
-    v.rate = wanted + (last - wanted) * keep;
-    v.yaw = wrap_angle(v.yaw + v.rate * most);
 }
 
 /// The demo's yaw (0 down -z, positive to the left) of a direction across (x, z).
