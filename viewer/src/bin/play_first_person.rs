@@ -59,8 +59,8 @@
 //! P at those times of the controlled character's clock and `BF_TEST_FIRST_PERSON_BODY=<s>[,<s>...]` F7;
 //! `BF_FIRST_PERSON_EYE=pivot|los|scope|hand` and `BF_FIRST_PERSON_ARMS=clavicle|upper|forearm` pick the
 //! eyes and the arms' cut; `BF_FIRST_PERSON_FRAME`, `BF_FIRST_PERSON_AIM` and `BF_FIRST_PERSON_ARMS_GRIP` set
-//! the gun's framing, the distance it is aimed at and where the hand is framed; `BF_FIRST_PERSON_READY=0`
-//! leaves the arms' gun as the character carries it; `BF_FIRST_PERSON_LOG=1` prints each change of state,
+//! the gun's framing, the distance it is aimed at and where the hand is framed, `BF_FIRST_PERSON_ARMS_HAND`
+//! how fast the eyes follow it; `BF_FIRST_PERSON_READY=0` leaves the arms' gun as the character carries it; `BF_FIRST_PERSON_LOG=1` prints each change of state,
 //! each gun's fit and the eyes and the gun twice a second.
 
 use std::collections::HashMap;
@@ -219,15 +219,17 @@ const WALL_LOOK: f32 = 3.0;
 const BODY_OUT: f32 = 1.0;
 
 /// Where the gun hand's grip is in the camera's space in the arms view (m: right, up, ahead as -z; the
-/// left hand's mirrored): `Source::Hand` puts the eyes where the grip of the gun in hand, as the ready
-/// pose's idle holds it, lands here. The demo's choice, tuned by eye on the four characters
+/// left hand's mirrored): `Source::Hand` puts the eyes where the grip of the gun in hand lands here. The demo's
+/// choice, tuned by eye on the four characters
 /// (BF_FIRST_PERSON_ARMS_GRIP=<x>,<y>,<z> overrides it): the hand in the lower right quarter of the
 /// picture with the gun running ahead of it and the forearm coming in from the corner, its elbow behind
 /// the camera.
 const ARMS_GRIP: Vec3 = Vec3::new(0.19, -0.19, -0.56);
-/// How fast the eyes' offset from the pelvis follows a change of the gun in hand (the time constant, s):
-/// a switch changes the grip's place, and the view eases to it. The demo's choice.
-const HAND_TIME: f32 = 0.15;
+/// How fast the eyes' offset from the pelvis follows the gun hand (the time constant, s): the grip stays in its
+/// place in the picture (`ARMS_GRIP`) through the aim's turns and the stance's changes, and a stride's bob, a
+/// reload's dip or a throw's swing, which are quicker than this, show as the hand's own motion. The demo's choice,
+/// by eye (BF_FIRST_PERSON_ARMS_HAND sets it).
+const HAND_TIME: f32 = 0.30;
 
 /// The log's interval (s of the controlled character's clock).
 const LOG_EVERY: f32 = 0.5;
@@ -273,8 +275,8 @@ enum Source {
     /// hang them by the hips
     Scope,
     /// the demo's own, the default of the arms view: the eyes where the gun hand's grip lands at
-    /// `ARMS_GRIP` in the camera's space (`ready_grip`), whatever the character's size or its gun's hold, so
-    /// the forearms, hands and gun are in the lower part of the picture
+    /// `ARMS_GRIP` in the camera's space (`grip_now`), whatever the character's size, its gun's hold or the
+    /// aim's pitch, so the forearms, hands and gun are in the lower part of the picture
     Hand,
 }
 
@@ -399,10 +401,10 @@ pub struct FirstPerson {
     /// gun raised (`Player::fp_ready`; BF_FIRST_PERSON_READY=0 turns that off)
     arms_grip: Vec3,
     ready: bool,
-    /// the gun hand's grip's place from the pelvis in the ready pose's idle (`ready_grip`) for this
-    /// character and weapon, and the offset the eyes are at (it eases to the first: `HAND_TIME`)
-    grip: Option<(Entity, usize, Vec3)>,
+    /// the offset of the eyes from the pelvis, in the aim's heading, that puts the gun hand's grip at
+    /// `ARMS_GRIP`: filtered (`HAND_TIME`, BF_FIRST_PERSON_ARMS_HAND)
     hand: Vec3,
+    hand_time: f32,
     /// the hooks' presses done, and the log's next time
     presses: (usize, usize),
     log_at: f32,
@@ -445,7 +447,8 @@ impl Default for FirstPerson {
             on: matches!(start.as_deref(), Some("gun" | "arms")), body, seen: None, shown: false, leaving: false, source: Source::from_env(), owner: None, crouch: 1.0,
             head_y: 0.0, cut: false, unshadow: vec![], orphans: vec![], clock: 0.0, holder: None, held: vec![], rig: None, los_ahead: 0.0, fits: HashMap::new(), phase: 0.0, last_aim: Vec2::ZERO, lag: Vec2::ZERO, dip: 0.0,
             raised: 0.0, rise: 1.0, retract: 0.0, frames: frames_from_env(), aim_at: std::env::var("BF_FIRST_PERSON_AIM").ok().and_then(|v| v.parse().ok()).unwrap_or(AIM_AT),
-            arms_grip: arms_grip_from_env(), ready: std::env::var("BF_FIRST_PERSON_READY").map_or(true, |v| v.trim() != "0"), grip: None, hand: Vec3::ZERO,
+            arms_grip: arms_grip_from_env(), ready: std::env::var("BF_FIRST_PERSON_READY").map_or(true, |v| v.trim() != "0"), hand: Vec3::ZERO,
+            hand_time: std::env::var("BF_FIRST_PERSON_ARMS_HAND").ok().and_then(|v| v.parse().ok()).unwrap_or(HAND_TIME),
             presses: (0, 0), log_at: 0.0, arms: arms::Filter::default(),
         }
     }
@@ -576,27 +579,23 @@ impl FirstPerson {
                 return Some(camera::Eye { at: pivot + back * room.clamp(0.0, camera::SCOPE_BOOM) });
             }
             (Source::Hand, _) => {
-                // the grip of the gun in hand, where the ready pose's idle holds it (from the pelvis, in the
-                // model's frame), set at `ARMS_GRIP` in the camera's space: the eyes are over the pelvis
-                // by the difference, in the aim's heading, the pelvis's height filtered as the others'
-                let key = (l.root, p.weapon);
-                if self.grip.map(|g| (g.0, g.1)) != Some(key) {
-                    if let Some(v) = ready_grip(l, game, p.weapon) {
-                        self.grip = Some((key.0, key.1, v));
-                    }
-                }
+                // the grip of the gun in hand where the pose has it now, put at `ARMS_GRIP` in the camera's space:
+                // the eyes are over the pelvis by the difference, in the aim's heading, filtered (the pelvis's height
+                // over the feet as the others', so a fall is followed at once)
                 let held = l.weapons.get(p.weapon).filter(|w| w.in_hand.is_some());
-                let Some((_, _, grip)) = self.grip.filter(|_| held.is_some()) else {
+                let Some(grip) = held.and_then(|w| grip_now(p, w)) else {
                     // (no gun in the hand, no grip to frame: the pivot's eyes)
                     self.seen = Some(self.body);
                     return Some(camera::Eye { at: camera::pivot_with(p, self.crouch) + Vec3::Y * EYE_UP });
                 };
-                self.hand = if fresh { grip } else { self.hand + (grip - self.hand) * (1.0 - (-dt / HAND_TIME).exp()) };
                 let (hips, feet) = (missile::root_point(p), camera::pivot_with(p, 0.0).y);
                 self.head_y = if fresh { hips.y - feet } else { self.head_y + (hips.y - feet - self.head_y) * (1.0 - (-dt / LOS_FILTER).exp()) };
                 let side = if held.is_some_and(|w| w.left) { -1.0 } else { 1.0 };
-                let want = self.hand - Vec3::new(self.arms_grip.x * side, self.arms_grip.y, self.arms_grip.z);
-                let by = Quat::from_rotation_y(p.cam_yaw) * want;
+                let (yaw, turn) = (Quat::from_rotation_y(p.cam_yaw), camera::aim_turn(p));
+                let at = Vec3::new(self.arms_grip.x * side, self.arms_grip.y, self.arms_grip.z);
+                let want = yaw.inverse() * (grip - hips - turn * at);
+                self.hand = if fresh { want } else { self.hand + (want - self.hand) * (1.0 - (-dt / self.hand_time).exp()) };
+                let by = yaw * self.hand;
                 // (the way across the ground kept clear of a wall)
                 let flat = Vec3::new(by.x, 0.0, by.z);
                 let long = flat.length();
@@ -731,29 +730,21 @@ fn idle_point(l: &Loaded, game: &Game, bone: usize, point: Vec3) -> Vec3 {
     l.model.world(&l.model.pose(game, idle, 0.0, None, 0.0))[bone].transform_point3(point)
 }
 
-/// Where the grip of weapon `weapon`'s gun is from the character's pelvis in the idle of its ready pose
-/// (the locomotion set its stance picks, `SlotClips::rp`; the carried idle without one), in the model's
-/// frame (facing -z at heading 0): the place of the hand that holds it, which `Source::Hand` frames. The
-/// gun's mount in the hand (`HeldWeapon::in_hand`) and its trigger grip's point (`grip`) are the game's.
-/// None without a gun in the hand or a clip.
-fn ready_grip(l: &Loaded, game: &Game, weapon: usize) -> Option<Vec3> {
-    let w = l.weapons.get(weapon)?;
-    let (bone, rot, at) = w.in_hand?;
-    let set = l.clips.slots.get(w.stance)?;
-    let clip = set.rp.idle.or(set.carry.idle).filter(|&c| c < l.model.anims.len())?;
-    let world = l.model.world(&l.model.pose(game, clip, 0.0, None, 0.0));
-    let root = l.model.parent.iter().position(|p| p.is_none())?;
-    Some(world[bone].transform_point3(rot * w.grip + at) - world[root].transform_point3(Vec3::ZERO))
-}
-
-/// Where the grip of the gun in hand is in the camera's space this frame (right, up, ahead as -z), from the
-/// pose just posed (`Player::last_world`): the log's check of what `Source::Hand` frames.
-fn grip_in_camera(p: &Player) -> Option<Vec3> {
-    let l = p.loaded.as_ref()?;
-    let w = l.weapons.get(p.weapon)?;
+/// Where the grip of `w`, the gun in the character's hand, is in the world now, from the pose just posed
+/// (`Player::last_world`): the place of the hand that holds it, which `Source::Hand` frames. The gun's mount in the
+/// hand (`HeldWeapon::in_hand`) and its trigger grip's point (`grip`) are the game's. None while the gun isn't
+/// in a hand.
+fn grip_now(p: &Player, w: &HeldWeapon) -> Option<Vec3> {
     let (bone, rot, at) = w.in_hand?;
     let local = p.last_world.get(bone)?.transform_point3(rot * w.grip + at);
-    let world = Quat::from_rotation_y(p.yaw) * local + p.position + Vec3::Y * (p.height + p.lift_now);
+    Some(Quat::from_rotation_y(p.yaw) * local + p.position + Vec3::Y * (p.height + p.lift_now))
+}
+
+/// Where the grip of the gun in hand is in the camera's space this frame (right, up, ahead as -z): the log's check
+/// of what `Source::Hand` frames.
+fn grip_in_camera(p: &Player) -> Option<Vec3> {
+    let l = p.loaded.as_ref()?;
+    let world = grip_now(p, l.weapons.get(p.weapon)?)?;
     let (eye, turn) = camera::view(p);
     Some(turn.inverse() * (world - eye))
 }
@@ -1375,7 +1366,7 @@ mod arms {
                 let local = player.last_world[b].transform_point3(Vec3::ZERO);
                 turn.inverse() * (Quat::from_rotation_y(player.yaw) * local + player.position + Vec3::Y * (player.height + player.lift_now) - eye)
             };
-            println!("t={:.2} first person arms: grip in the camera's space {:.3}, held offset {:.3}, R elbow {:.3} R hand {:.3} L elbow {:.3} L hand {:.3}", player.sim_time,
+            println!("t={:.2} first person arms: grip in the camera's space {:.3}, eyes' offset from the pelvis {:.3}, R elbow {:.3} R hand {:.3} L elbow {:.3} L hand {:.3}", player.sim_time,
                      grip_in_camera(&player).unwrap_or(Vec3::ZERO), fp.hand, bone_at("Bip01 R Forearm"), bone_at("Bip01 R Hand"), bone_at("Bip01 L Forearm"), bone_at("Bip01 L Hand"));
         }
         // the guns that hang on the body, not in a hand: out of the arms view (the body they hang from

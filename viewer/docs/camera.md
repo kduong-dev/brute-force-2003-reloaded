@@ -160,11 +160,14 @@ rig with its boom run in to nothing and its pivot at the eyes (`camera::Eye`, ha
   dolly into the head and out; `view`, the crosshair's ray, the scope's re-aim and the shots take the eye as
   the camera's place with no change of their own. The scope's blend runs from the eyes to its own rig.
 * The leash and the dead zone are held on the follow camera's own pivot meanwhile (reset each frame), and
-  the boom's direction on the type's, so P again is the follow camera easing out from the head as it was.
+  the boom's direction on the type's, so P again is the follow camera easing out from the head as it was;
+  scoped (the scope's progress above 0 with a gun in hand) they step as in the third person. A view the
+  character's death, a cutscene or the editor's flight suspends cuts the rig (`Rig::cut`) to the follow
+  camera's place.
 * The body's fade by cover (`step_alpha`, never under 0.5, and flipping between 1 and 0.5 with the pitch
   from inside the body's sphere) is held off: `rig.alpha` is 1. The body is hidden by distance
   (`hides_body_within`, the game's 0.15 m widened to 1 m on the way in and out of the gun view) or, in the
-  arms view, cut down to its forearms and hands.
+  arms view, cut down to its forearms and hands (each arm clipped at the elbow and closed with a cap).
 * The near plane is 0.03 m while the camera is at the eyes (0.1 otherwise: the game's).
 
 ## Test hooks

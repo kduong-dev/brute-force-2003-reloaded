@@ -231,6 +231,9 @@ gave 1).
   differs from the formula by more than a level.
 - **Healing and dying**: a medkit from 40 hit points takes the pass off at 50% in one step (no
   fade); a death turns it off on the death frame (`BF_DOF_LOG`'s "off").
+- **In the first-person view** (#268, demo-own, [first-person.md](first-person.md)): the low-health focus is the
+  crosshair's point along the view, as the scope's is, not the hips' depth, which from the eyes is about 0 (the
+  whole picture would be out of focus at the near plane).
 - **Scoped at low health**: the scope's block wins (S 255, bias 127, focus the ray's), and on leaving
   the scope the low-health focus is the hips' depth along the live camera, which first sits at
   0.6 m and moves out with the camera's boom: no easing of its own.
