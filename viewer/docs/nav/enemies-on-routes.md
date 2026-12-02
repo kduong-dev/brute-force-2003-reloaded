@@ -57,7 +57,8 @@ pace level, turned at 200 degrees a second. An enemy type moves by its type's sp
   (FUN_000235d0: the lower of the radius less the distance across and the whole span less the
   height over the home point) or at the route's end. ATTACK_VARY's start refuses, and its update
   fails, within 1 m of the edge with its target outward (FUN_00024080: the way home and the way to
-  the target, their dot under 0.3), so it fights from there.
+  the target, their dot under 0.3), so the attack goal is drawn again and `default`'s comes to
+  ATTACK_GUARD_CROUCH, which stands and fires from there (#385: [brain/restarts.md](../brain/restarts.md)).
 * **ATTACK_FALLBACK and MOVE_BACK** (#383): a route of the link walk ("The link walk" below), walked
   by 0x29920 at 1.5 m and mode 3 on this same route record, so the AI update's steps and the stuck
   handling run on it as on any; its start ends the cover goal that held the character

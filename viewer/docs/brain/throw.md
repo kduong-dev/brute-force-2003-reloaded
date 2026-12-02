@@ -37,8 +37,9 @@ todo/132-mutants take06 and take08 (the Uglys' Frags). The throw itself is the s
   centroid as its subject (brain+0x454). The demo's period is 1.0 s plus one 30 Hz step (a **fit**,
   below). Both posts are dropped when the fight is over (no contact left), and a post that is
   already queued isn't posted again.
-* **The draw** (FUN_0003b580: highest priority first, not while a hit reaction plays;
-  `take`): the personality's entry (FUN_00054c40), over the fight's 18; a goal that refuses is struck
+* **The draw** (FUN_0003b580: highest priority first, not while a hit reaction plays nor while
+  EVT_SHOT_AT's GOAL_DODGE runs over the attack goal, both goals of the class 0x30 over which
+  FUN_0003abe0 takes no event, FUN_000560c0: `restart::dodging`, #385; `take`): the personality's entry (FUN_00054c40), over the fight's 18; a goal that refuses is struck
   out of the draw (FUN_00054bc0) and the draw repeated, and with none left **the event is dropped**
   (FUN_00016150): a refused throw is tried again at the next post, not at once. **A refusal changes
   nothing that lasts** (todo/26 answers-386): FUN_0003b750 calls the running goal's end before the
@@ -113,8 +114,11 @@ todo/132-mutants take06 and take08 (the Uglys' Frags). The throw itself is the s
   (`cover::end`: the point let go, the crouch cleared), the attack's approach and pursuit, a walk
   away (ATTACK_FALLBACK, MOVE_BACK: `fallback::interrupted`) or home (PATH_TOWARD_HOME), and those
   start again once the throw is done: take06's DEBUG1 runs its start again after every throw, finds
-  its own point under 0.75 m from its hips, runs ATTACK_VARY for 5 s and picks a point again
-  ([cover.md](cover.md), "A goal pushed on top").
+  its own point under 0.75 m from its hips, runs ATTACK_VARY and picks a point again
+  ([cover.md](cover.md), "A goal pushed on top"). The throw's end starts the attack goal again as a
+  goal pushed over it does (`finish`: `Goals::restart_attack`, as play_restart.rs's pop; #385, #386's
+  review), so ATTACK_VARY's start drops the behaviours it held; its timers stay, and its pause runs
+  out into the fire timer as the AI update counts it ([vary.md](vary.md)).
 * **The cover grenadier** (the quick goal h_e1575d8d of h_032b0602's EVT_CREATED entry: only e23's
   ledge Ugly; brain+0x464 bit 2, `State::grenadier`, cleared when the last grenade is gone): it
   pushes the goal itself (FUN_00024540(brain, 0x2c, 1, its target, 0, 1.3, 0): priority 1, a life of

@@ -127,9 +127,13 @@ ray's, that the demo didn't have:
   it) is REPOSITION_LOS_TO_TGT (110, weight 1), GOAL_PURSUE (weight 0). The demo gives the target
   up as a lost one, in those goals only (`sense`, `glance`: another seen contact whose line isn't
   blocked that long is taken instead; the squad's AI, which has no attack goal, and a brain in
-  ATTACK_COVER keep theirs) and, the reposition being #26's, tries GOAL_PURSUE once for the spell
-  (`fight`): which ends at once while a contact is in sight (0x2c886), so nothing walks, and the
-  AI holds fire facing the target until the corridor clears. In the game a brain in DEBUG1's cover
+  ATTACK_COVER keep theirs) and draws the event once for the spell (`fight`): since #385's third
+  round GOAL_REPOSITION_LOS_TO_TGT first (a step to the first link of its own point that has a clear
+  line to the target, over 1.5 m off, then the attack goal drawn again: [vary.md](vary.md)), and
+  GOAL_PURSUE when no link has, which ends at once while a contact is in sight (0x2c886), so nothing
+  walks, and the AI holds fire facing the target until the corridor clears. (#244's plate staging:
+  the second terrorist's post at 32.7 s now steps it 8.6 m to h_f748ef1b in 2.7 s, after which its
+  attack goal is drawn again: DEBUG1's ATTACK_VARY, its approach to 26 m.) In the game a brain in DEBUG1's cover
   half takes the post to its cover goal's hook, which keeps it; the demo posts nothing there (`fight`
   doesn't run in the cover half), so only `sense`'s target drop applies. **T is 1.5 s when the
   *target's* brain is in a dodge, stun, knock-down or cover-attack goal** (FUN_0002e2e0 reads the

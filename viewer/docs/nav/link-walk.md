@@ -7,7 +7,8 @@
 **the first link in the current point's list that lies within a cone round a direction**, until the legs
 add up to more than a length. ATTACK_FALLBACK and MOVE_BACK walk it away from a target or behind the
 character (cos 0.6, 7 m: [brain.md](../brain/fallback.md) "The fallback"), MOVE_LATERAL (3 m sideways: its length is
-the brain's +0x4f4, 7 by the constructor and 3 from a lateral draw) and GOAL_HOUND_ATTACK (9 and 12 m;
+the brain's +0x4f4, 7 by the constructor and 3 from a lateral draw; ATTACK_VARY's strafes, #385,
+[brain/vary.md](../brain/vary.md): the side a coin, the body's right or left) and GOAL_HOUND_ATTACK (9 and 12 m;
 nothing posts it) call it too. Read from the asm; every step below is checked against take07's Ugly
 (the next section).
 

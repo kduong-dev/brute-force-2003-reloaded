@@ -1536,6 +1536,10 @@ mod cover;
 mod hud_fade;
 #[path = "play_fallback.rs"]
 mod fallback;
+#[path = "play_vary.rs"]
+mod vary;
+#[path = "play_restart.rs"]
+mod restart;
 #[path = "play_throw.rs"]
 mod throw;
 #[path = "play_special_goals.rs"]
@@ -5710,7 +5714,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             follow::let_go(m, nav.graph.as_mut());
             // (#336) one set to fight closes in on its enemy as the attack goals' approach does
             // (play_goals.rs `npc_fight`), holding fire meanwhile; else it stands and fires
-            match goals::npc_fight(m, &game.0, &leads, nav.graph.as_mut(), dt) {
+            match goals::npc_fight(m, &game.0, &leads, nav.graph.as_mut(), target.is_some(), dt) {
                 goals::NpcMove::Walks => {
                     testtools::npc_ai(m, None, None, dt);
                     // (not while a skill's motion holds it: a body that follows the gun's aim turns with the
@@ -5722,7 +5726,24 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                     testtools::npc_ai(m, target, None, dt);
                     m.aim = true;
                 }
+                // (ATTACK_VARY's moves, #385: it fires as it goes while its fire timer runs, the
+                // target within the attack check's angle of its look, play_vary.rs)
+                goals::NpcMove::WalksFiring(w) => {
+                    let at = target.filter(|t| w.fire && vary::within(w.look, m.position, *t, w.angle));
+                    testtools::npc_ai(m, at, None, dt);
+                    m.aim = true;
+                }
                 goals::NpcMove::Stands => testtools::npc_ai(m, target, toward, dt),
+                // (ATTACK_VARY's stand, crouch and dodges, #385: its fire held through a pause, its
+                // crouch asked, a dodge played unless a hit reaction plays)
+                goals::NpcMove::Frame(f) => {
+                    testtools::npc_ai(m, target.filter(|_| f.fire), toward, dt);
+                    m.aim = true;
+                    m.crouch_wanted = f.crouch;
+                    if let Some(mt) = f.dodge.filter(|_| !enemies::reacting(m)) {
+                        enemies::drive(m, mt, None, true);
+                    }
+                }
             }
         } else if (slot != 0 || std::env::var("BF_TEST_TARGET").is_err()) && !m.test_hold {
             // (its goal by its command mode: the follow, GUARD's hold, MOVE_OUT's walk)

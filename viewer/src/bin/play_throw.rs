@@ -386,7 +386,8 @@ fn cluster(contacts: &[cover::Contact]) -> Option<(Who, Vec3, usize)> {
 }
 
 /// The goal machine takes the events the sense step posted (FUN_0003b580): not while a hit reaction
-/// plays (an uninterruptible goal), highest priority first; the personality's entry for it (over the
+/// plays or EVT_SHOT_AT's GOAL_DODGE runs over the attack goal (goals of the uninterruptible class 0x30,
+/// FUN_0003abe0 at 0x3b3bc-0x3b3e1: `restart::dodging`, #385), highest priority first; the personality's entry for it (over the
 /// fight's 18: `default`'s and the guards' have 21.5 and 21.75, with GOAL_THROW_GRENADE alone), its draw
 /// (FUN_00054c40), the goal's start, which an event it refuses is struck out of (FUN_00054bc0) and
 /// dropped. The cover goal's hook keeps EVT_TGT_ENTRENCHED out while it is in states 3, 4, 7 or 8
@@ -395,7 +396,7 @@ fn cluster(contacts: &[cover::Contact]) -> Option<(Who, Vec3, usize)> {
 #[allow(clippy::too_many_arguments)]
 fn take(m: &mut Player, cover: &mut cover::Cover, mut g: Option<&mut Graph>, game: &Game, kits: &[grenade::GrenadeKit], personality: u32, foe: Option<Foe>,
         ctx: Option<&cover::Ctx>, everyone: &[follow::Lead], label: &str) {
-    if m.goals.throw.posted.is_empty() || enemies::reacting(m) {
+    if m.goals.throw.posted.is_empty() || enemies::reacting(m) || restart::dodging(m) {
         return;
     }
     let mut events = std::mem::take(&mut m.goals.throw.posted);
@@ -713,13 +714,20 @@ pub fn interrupted(m: &mut Player, label: &str) {
 }
 
 /// The goal's end (0x35440, after the update's 2): the impulse bit off (a grenade not yet released throws
-/// as the squad's), the grenadier bit off when no grenade is left, and the goals it paused go on (an
-/// event-started one ended them: they start again by themselves; the cover grenadier's push left the cover
-/// goal as it was).
+/// as the squad's), the grenadier bit off when no grenade is left, and the goals it paused go on. An
+/// event-started one ended them (`begin`) and its pop starts the goal under it again (FUN_000377b0 at
+/// 0x37d85, the record's +0x88 bits 17-19), as a goal run over the attack goal does (play_restart.rs,
+/// `Out::Popped`): the attack goal's start runs again (`Goals::restart_attack`: ATTACK_VARY's drops the
+/// behaviours it held, FUN_0002c9d0; the cover goals start afresh, `begin` having ended them). The cover
+/// grenadier's push left the cover goal as it was (its pushes clear the bits of the goal under them): it
+/// resumes.
 fn finish(m: &mut Player, goal: &Goal, kits: &[grenade::GrenadeKit], label: &str) {
     m.ai_throw = false;
     if m.goals.throw.slot(kits).is_none() {
         m.goals.throw.grenadier = false;
+    }
+    if !goal.pushed {
+        m.goals.restart_attack();
     }
     if log_on() {
         println!("t={:.2} brain {label}: GOAL_THROW_GRENADE done{}", m.sim_time, if goal.pushed { ", its cover goal goes on" } else { ": the goals it interrupted start again" });

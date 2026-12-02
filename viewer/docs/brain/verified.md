@@ -396,6 +396,201 @@ todo/28-tutorial's takes:
   began again each time). **Not staged:** the draw's ATTACK_COVER *started* (a refused fallback with a
   cover point to be had): it needs a point that passes the filter with the target within 3 m and
   the cover not holding at the post, which e23 doesn't give by itself.
+* **#385, ATTACK_VARY's behaviours and the fire on the move** (this build against main 8dd94a2's
+  `bf_play_8dd94a2.exe`; `BF_MUTE=1 BF_BACKGROUND=1 BF_NO_FADE=1`, 15 fps; the first patrol's times from
+  its script start, sim 2.27 s). Unit tests: `the_brain_timer`, `the_draws_follow_the_timers`,
+  `cover_and_fallback_start_the_fire`, `the_bodys_right`, `the_walk_fires_within_its_angle`
+  (play_vary.rs), `the_event_stays_queued_while_its_goal_runs` (play_fallback.rs); all 325 pass.
+  * **The first patrol at take07's own spot** (`BF_MAP=tutorial BF_TEST_GOTO=44,91,32.67,93.7
+    BF_TEST_PANEL=a,1 BF_BRAIN_LOG=1 BF_COMBAT_LOG=1 BF_SHOT_LOG=1`):
+
+    | | main 8dd94a2 | this | take07 |
+    |---|---|---|---|
+    | the leader sees Tex | 11.6 s, 45.4 m | 11.6 s, 45.4 m | blip 12.8 s, ~43 m |
+    | at its cover point h_1e75e701 | 14.7 s | 14.7 s | stands ~41 m off |
+    | its first round | 15.6 s, at the point | 12.3 s, walking to it (0.7 s after the sighting) | tracer 13.2 s (0.4 s after the blip) |
+    | first hit on Tex | 16.9 s | 12.4 s (0.8 s after the sighting) | 14.0 s (1.2 s after the blip) |
+
+    The walk to cover fires: the shot log's `off 89-90` is its aim 90 degrees off its body as it
+    side-steps and backs to the point with the gun on Tex, 43-50 m off. The demo's sighting is still
+    1.2 s before take07's blip (#244's finding: the pair table's schedule isn't modelled), so its first
+    hit now comes 1.6 s before the take's, where main's came 2.9 s after it; from the sighting, the
+    first round 0.7 s (take07 0.4) and the first hit 0.8 s (take07 1.2).
+  * **The plate's spot** (`BF_TEST_GOTO=44,91,34.4,94.3`, the recipe the ticket measured): the leader
+    sees Tex at 14.3 s (40.0 m) in both and first hits him at 16.3 s on its walk to h_1772d797, where
+    main's did at 20.9 s: 2.3 s behind take07's 14.0 s (6.9 s before), 1.5 s of it the later sighting.
+    The second terrorist finds no point facing Tex and runs ATTACK_VARY: the approach to 26.2 m (18.1 s),
+    DODGE_SHORT as a pause behaviour, at its end the fire timer started and RUN_LATERAL drawn as a fire
+    behaviour (4 s: it strafes 3 m firing), the target then beyond its stand-off, the approach again,
+    the fire timer out, DODGE_SHORT, RUN_LATERAL, then STAND_STILL (2 s of fire) and a RUN_LATERAL as a
+    pause behaviour, after which it stands holding fire to the end of the run (34.7 s on), as read.
+  * **e23, the ledge Ugly in ATTACK_VARY** (h_e8008de4, h_032b0602: no cover point in its 7 m home area;
+    `BF_TEST_WARP=24,me,-60.0,55.0,0 BF_TEST_TURN=25.5,40`, Tex 23 m north of it on the ground, the Ugly
+    on its walkway): DODGE_SHORT as it sees Tex (sim 23.9 s; a pause behaviour, the init's), its end
+    starting the fire timer, CROUCH (fires 5 s, a RUN_LATERAL refused first: no clear line from its end),
+    the fire timer out, DODGE_SHORT, STAND_STILL (fires 2 s), RUN_LATERAL as a pause behaviour (1.4 s on
+    the walkway), then it stands holding fire. take08's f6110 (the same Ugly, the same walkway, 32-36 m
+    from Tex) in ATTACK_VARY from 44 to 56 s: IDLE, DODGE_SHORT_LEFT, CROUCH (49.2-51.4), IDLE, BACKSTEP,
+    MOVE_RIGHT_BACK_SLOW: the same moves in the same kind of order (the frame strips side by side are
+    in the developer's scratchpad, `vary_e23_compare.png`; at 23-36 m behind Tex both views show the
+    figure small and dark). The draws are random and refuse often on the ledge: with Tex 15 m from it
+    (`-61.0,47.5`) every move was refused (no clear line from the dodges' places, no 3 m link walk) and
+    it stood holding fire from its first, pause, draw.
+  * **The dodges** (the test map, `BF_TEST_VARY=94,96`, four NPCs set to fight 26-30 m from Tex): the
+    Red Hand, the Shrike Soldier (m09_a), the Ugly and the Supermutant (e23) all have MT_DODGE_LEFT /
+    _RIGHT and MT_DODGE_SHORT_* in their MOTION tables; the Red Hand played DODGE_RIGHT (clip 19, 1.83 s),
+    DODGE_SHORT_LEFT (clip 20, 1.13 s) and DODGE_LEFT (clip 18, 1.90 s), the Shrike DODGE_RIGHT (clip 10,
+    1.00 s), each followed at its end by a fire draw; the DODGE cooldown (3 s) refused the dodges drawn
+    right after one; the Supermutant's were refused for no clear line from their places. **A type
+    without the motions** (the decoded motion sets: ms_hound, ms_kingman and ms_hunter_lord have the
+    dodges but no short dodges or crouch, ms_shadoon no short dodges, ms_shadoon_head none; every
+    other enemy set has all three): the campaign Hunter Lord set to fight at `16,8` (`BF_TEST_NPC=
+    "0.5,hunter lord@m09_c,enemy,fight,16,8" BF_TEST_VARY=96,94`) logs its motions (MT_CROUCH false,
+    the dodges true, the short dodges false); every DODGE_SHORT drawn is refused ("the type has no
+    MT_DODGE_SHORT motion") and the DODGE after it taken: DODGE_RIGHT (clip 6, 1.10 s) at 0.07, 3.20,
+    6.33 and 9.47 s, each a pause behaviour whose end starts the fire timer (STAND_STILL then fires
+    2 s). Its first dodge was sent on its first fight frame, before its model was in: the stands that
+    follow (`vary::update`'s, `npc_fight`'s) let go of the drive, so before `stand_keeping_dodge` the
+    clip never started and the motion wait saw the dodge over at once (0.07 s, no clip played).
+    **No run:** its table has no MT_RUN, so its RUN_LATERAL's run drive had no clip and was dropped
+    every frame: it stood in state 5 from 2.07 s to the end of the run. Its MOTIONs' transitions send
+    a run request to its WALK (`goals::run_stand_in`); with `BF_TEST_VARY=90` it now walks the 3 m
+    (WALK clip 25 at 1.43 m/s, (16.00, 8.00) to (13.77, 6.84) in 1.87 s), then stands, its strafe a
+    pause behaviour.
+  * **Regressions.** #384's take06 staging: the same story (h_157fd721 picked 9.5 m off, the hold, its
+    10 s, the peek, PATH_TOWARD_HOME, the point again), the walk now firing (9 hits on Tex against 5 in
+    the run) and 1.1 s longer (arrived 31.0 s against 29.9: its backing steps take FUN_0012cb40's 0.8 now;
+    the game's crouches there 5.0 s after its DEBUG1, this build 5.6 s, main 4.5 s). #383's F2b staging:
+    the hook keeps the first post (35.93 s) and the cover fails on its 8 m rule as before; ATTACK_VARY's
+    first draw then decides: a RUN_LATERAL (half the draws) walks it out of its 9 m home area at 36.6 s,
+    before the second post, so no fallback; with `BF_TEST_VARY=95` (CROUCH, which take07's Ugly showed)
+    the second post at 37.47 s draws ATTACK_FALLBACK as before, PATH_TOWARD_HOME takes it home at 40.20 s
+    and **the fallback starts again from the held event at 42.53 s, 6.1 m from Tex**, over at 44.07 s,
+    8.1 m off (take07: PATH_TOWARD_HOME 17.45, ATTACK_FALLBACK 18.56 at 6.7 m, the walk 2.6 s). The
+    tutorial's wall sentry (the guards' personality: no ATTACK_VARY) and the test map's Filthy Mutant 2 m
+    from Tex: the same logs as main's. **Changed:** a test map NPC set to fight runs ATTACK_VARY past its
+    approach and fires only in its fire behaviours' windows: the Ugly NPC 20 m from Tex drew a
+    RUN_LATERAL as its first, pause, behaviour and stood holding fire for the rest of the run (main's
+    stood and fired throughout).
+* **#385's second round: the goals run over the attack goal** ([restarts.md](restarts.md); this build
+  against main 564131e's `bf_play_564131e.exe`; `BF_MUTE=1 BF_BACKGROUND=1 BF_NO_FADE=1`, 15 fps,
+  `BF_TEST_HEALTH=5000` on Tex). The measure is the tester's (`holds.py`): of ATTACK_VARY's half-second
+  rows (`BF_VARY_LOG=2`), the share standing in state 2 holding fire; with the hits that landed on Tex
+  (the damage log's "-> tex" lines). Round 1 is the tester's runs of 1ee050b / 7cd33ff. Unit tests: 328
+  pass (`play_restart.rs`: `the_shot_at_waits_for_the_fight_frame`, `a_reaction_pops_into_a_restart`,
+  `the_dodge_runs_until_its_motion_ends`).
+
+  | | round 1 | this | hits on Tex in the run |
+  |---|---|---|---|
+  | the tutorial's _18 at the plate, Tex idle (100 s) | 87%, longest 63.5 s | 50%, longest 29.0 s | 9 (round 1: 1); the leader in cover 46 |
+  | e23's ledge Ugly, Tex idle 23 m north | 86% | 100% | - |
+  | the same, Tex shooting at it (5000 hp) | - | 96%, longest 46.5 s | 1 |
+  | a test map Red Hand 20 m from Tex, idle (60 s) | never fires after 0.6 s | 98% | 0 (main 50) |
+  | the same, Tex shooting at it (5000 hp, the instant kill off) | - | 87-93% | 0 (main 50) |
+  | a test map Ugly 20 m from Tex, idle | never fires after 0.6 s | 98% | 0 (main 30) |
+  | the same, Tex shooting at it | - | 63-73% | 1-15 |
+
+  * **What runs as read.** EVT_SHOT_AT draws `default`'s entry on near misses (the ledge Ugly: 127 near
+    misses in 75 s, 7 GOAL_DODGEs, the rest NOOP, its GOAL_DODGE twice refused by the DODGE cooldown); a
+    GOAL_DODGE or a hit reaction pushed over the attack goal ends it and, at its end, starts it again
+    ("GOAL_DODGE over: its attack goal starts again", "the hit reaction over: ..."): the Red Hand NPC
+    under fire had 3-6 reactions and 1-2 dodges so in two runs, each followed by ATTACK_VARY's start. The pursuit's end
+    draws the attack goal again (_18 at 33.33 and 69.87 s: DEBUG1's cover test again, no point found).
+  * **Why it still stands holding fire under fire.** The start again drops the behaviours and keeps the
+    timers: the fire timer stopped, the pause "running" (never counted down), so its draw is a pause one
+    again (`default`: DODGE_SHORT 2 : RUN_LATERAL 2). The DODGE_SHORT is mostly refused, by the DODGE
+    cooldown the pushed GOAL_DODGE (3 s), a stun (2 s) or a knock-down (4 s) has just set (FUN_00040280,
+    0x3f460, 0x40870), or for no clear line from its place; the RUN_LATERAL that follows ends in the stand
+    again. Only a dodge taken by ATTACK_VARY itself (its end starts the fire timer at 1 s), the cover
+    goal's gate or the fallback's update start the fire timer. As read; answers-385 §5 expected "firing
+    again after each" restart, which these runs don't show: a question for the analyst (does anything on
+    a pushed goal's pop, its end 0x3f440 or the motion wait 0x37790, start the fire timer?).
+  * **The tutorial's _18** runs DEBUG1's ATTACK_VARY half because its pick finds no point, not because of
+    FUN_00036970 (which holds: Tex's threat 1.10 against its own 0.08 at 25 m): with Tex on the plate
+    (34.4, 94.3) h_1e75e701 (0.6, 65.2) is **30.27 degrees** off its facing against its 30-degree half cone
+    (`BF_COVER_LOG=2`), h_1772d797 is the leader's (picked at 16.60 s), h_e65f0eee is 36.44 degrees off,
+    h_09345e83 53.70, and the other two are over 50 m from Tex. A few tenths of a metre in where Tex stands
+    decides the first; in take05 it may well hold the point, firing all along from cover as the analyst
+    reads. A live read of the game's _18 (brain+0x44, +0x798, +0x510) would settle it. The marines aren't
+    among its contacts in this staging.
+  * **The first patrol at take07's spot**: the first hit at 12.3-12.4 s after the script start, as in round
+    1 (take07: 14.0 s).
+  * **The ledge Ugly idle**, 100% where round 1's ran 86%: its first draw (a pause one, the init's)
+    refuses DODGE_SHORT for no clear line from its place (-65.2, 28.4), now built from its hips and raised
+    again by FUN_0004cbc0 (the review's finding 2; round 1 took it from its feet and the dodge played), and
+    RUN_LATERAL for no 3 m link walk, so it comes to STAND_STILL and holds from its first frame.
+  * **The DEBUG1 retry gone**: _18's every-frame pick (526 refusals of each point in round 1's log at
+    `BF_COVER_LOG=2`) is no more; DEBUG1 picks at its starts only.
+  * **Regressions.** take06's cover staging: the same story to the frame (h_157fd721, arrival 31.00 s, the
+    step out 41.07, PATH_TOWARD_HOME 41.80, cover again 44.33, arrival 48.07). F2b with `BF_TEST_VARY=95`:
+    as round 1 (the fallback 37.47 s, PATH_TOWARD_HOME 40.20, the fallback started again from the held
+    event 42.53, over 44.07 at 8.1 m, then CROUCH drawn as a fire behaviour: the fallback's update had
+    the fire timer running); F2b's default draw as round 1 (a RUN_LATERAL out of its home area at 36.60).
+    The wall sentry: the same 55 events (its h_0bb586cf draw, ATTACK_GUARD or ATTACK_GUARD_CROUCH, differs
+    from run to run on one build: both stand and fire). The test map's Filthy Mutant fallback: the same.
+* **#385's third round: the pause tick** (FUN_000126f0, [vary.md](vary.md); GOAL_REPOSITION_LOS_TO_TGT; merged
+  with main a14f197; this build against main's `bf_play_a14f197.exe`, `BF_MUTE=1 BF_BACKGROUND=1 BF_NO_FADE=1`,
+  15 fps, `BF_TEST_HEALTH=5000` on Tex; the stagings in [test-hooks.md](test-hooks.md)). The measure: of each
+  character's ATTACK_VARY rows, the share with the fire timer running and the longest stretch without it (the
+  takes: the watch's +0x3a0 bit 0 in goal 8, or 120 with brain+0x798 = 1; the demo: `BF_VARY_LOG=2`'s
+  half-second rows), with the share of rows holding fire and the hits on Tex (`BF_COMBAT_LOG`'s "hit tex").
+  Unit tests: `the_draws_follow_the_timers` (rewritten round `Vary::ai_step`) and `a_strafe_in_the_pause_ends_in_fire`
+  (play_vary.rs), `no_event_is_taken_over_the_dodge` (play_restart.rs); `cargo test --bins` 513 passed.
+
+  | | fire timer running | longest without it | holding fire | hits on Tex (main) | round 2 |
+  |---|---|---|---|---|---|
+  | take01: the ledge Ugly, Tex idle 20 m below | 86% | 1.1 s | (37% at reason 4) | - | - |
+  | e23's ledge Ugly, take01's staging (the others parked) | 71% | 2.5 s | 30% | 27 (32) | 100% standing holding |
+  | take02: the same under fire | 82% | 1.1 s | (41% at reason 4) | - | - |
+  | e23's ledge Ugly under fire (Tex's aim helper from 26 s) | 73% | 2.5 s | 30% | 20 (7) | 96%, 46.5 s |
+  | take03: the tutorial's `_2`, DEBUG1's vary half | 79% | 2.1 s | - | - | - |
+  | the tutorial's `_18` at the plate (DEBUG1's vary half), 110 s | 77% | 2.0 s | 41%, at most 5.5 s | 73 (38) | 50%, 29.0 s, 9 hits |
+  | take05-09: F2b's Ugly in DEBUG1's vary half | 63-100% | 0.0-4.3 s | - | - | - |
+  | a test map Red Hand 20 m from Tex, idle, 60 s | 85% | 2.0 s | 79%, 38.5 s (a pillar) | 20 (91) | 98%, no hits |
+  | the same, Tex shooting at it | 72% | 2.0 s | 29%, at most 2.5 s | 55 (91) | 87-93%, no hits |
+  | a test map Ugly 20 m from Tex, idle | 70% | 2.0 s | 30%, at most 2.0 s | 37 (30) | 98%, no hits |
+  | the same, Tex shooting at it (44 s of rows) | 79% | 2.0 s | 56%, 15.0 s (a pillar) | 22 (30) | 63-73%, 1-15 hits |
+
+  * **The cycle is take01's.** The ledge Ugly: CROUCH (fire-true, 5 s), the fire timer out, DODGE_SHORT or a
+    STAND (both refused: no clear line from their ends) as its pause, "ATTACK_VARY's pause timer out: the fire
+    timer at 2 s (FUN_000126f0 at 0x1b258)" 1-2 s on, a fire behaviour again: CROUCH, STAND_STILL, RUN_LATERAL.
+    Its first draw is fire-true (the init's pause run out long before its fight), as take01's CROUCH; a test
+    map NPC fighting from its spawn draws a pause one first. The demo's ledge Ugly holds less than take01's
+    because its muzzle corridor to Tex below the platform's edge isn't blocked: no reason-4 stand and no
+    EVT_SHOT_BLOCKAGE there (#244's corridor).
+  * **The lateral run on take01's ground**: 36.27-39.27 s from (-61.1, 32.2) to (-67.3, 31.3), 6.2 m in 3.0 s,
+    where take01's ran from (-61.2, 32.3) to (-67.2, 31.3), 6.0 m in 3.45 s (MOVE_RIGHT_BACK_SLOW): the same
+    link walk. On the tutorial `_18`'s runs came to 2-6 m at 1.5-4.6 m/s (take03's `_2`: 4.3 and 7.3 m at
+    3.5-3.9 m/s).
+  * **GOAL_REPOSITION_LOS_TO_TGT**: `_18`'s EVT_SHOT_BLOCKAGE at 32.67 s (its muzzle line blocked 3.8 s) draws
+    it: to its own point's link h_f748ef1b, 8.6 m off with a clear line, done at 35.40 s, the attack goal drawn
+    again, DEBUG1's ATTACK_VARY, the approach to 26.2 m and a STAND_STILL that fires at 37.27 s; again at 104.2 s
+    to h_09c7afbc, 2.9 m off. (The takes' 0.5 m in 0.5-0.6 s came from the ledge's own links.)
+  * **The test map's pillars:** two of the four NPC runs ended up behind one (the Red Hand at (22.95, 14.43)
+    crouched from 21 s, `BF_SIGHT_LOG`: "head blocked, hips blocked: the attack check refuses it, reason 4"),
+    holding fire with the fire timer standing still to the end of the run; with the floor's strafes 2.4 m long
+    (before this round's straight walk covered its 3 m) the same two runs didn't (66% / 34% / 60 hits for
+    the Red Hand). [not-done.md](not-done.md).
+  * **The first patrol at take07's spot**: its first hit 12.4 s after the script start (sim 14.67 s), 0.8 s
+    after the sighting, as rounds 1 and 2 (take07 14.0 s, 1.2 s after the blip; main 16.9 s).
+  * **take04's staging** (`_2` put at (90, 20), some 90 m off, from 4 s on, Tex at (32.7, 93.7)): `_18` alone takes
+    h_1e75e701 at 15.20 s, as take04's does; with `_2` in the fight (take03's staging) `_2` takes h_1e75e701 and
+    `_18` h_1772d797, as take03 shows. The cone test is the game's (FUN_00026060: fov / 2 plus the filter's
+    +0x248, which FUN_00020170 zeroes and FUN_0002f270 doesn't write; the enemy's vtable +0x40 position): round
+    2's 30.27 degrees was with Tex on the plate itself, where no take stood.
+  * **F2b** (#383's staging): with CROUCH forced the second EVT_TGT_TOO_CLOSE comes 1.54 s after the first and
+    draws ATTACK_FALLBACK at once (take05-09: 1.9-2.4 s after, the fallback 0.2-0.4 s on, in 4 of 5), then
+    PATH_TOWARD_HOME and the held fallback again at 42.53 s, as round 2; with the default draw its first,
+    fire-true, RUN_LATERAL took it out of its home area at 36.60 s before a second post (take06, the takes'
+    run 2: a strafe out of 3 m, no fallback).
+  * **Regressions** (each staging on both builds): #384's take06 cover, the same as round 2 to the frame (the
+    arrival 31.00 s, the step out 41.07, PATH_TOWARD_HOME 41.80, the point again 44.33); #386's IN_GROUP
+    throws at 28.60, 37.93 and 47.20 s as main's, the fourth at 59.60 against main's 56.53 (refused three times
+    meanwhile for the 11 m rule, the Ugly 10.8 m from the group after ATTACK_VARY's moves); #374 / #428's
+    Supermutant (its plates' GUTTERBALL at 30.93 and 37.80 s, the pound at 56.00, GUTTERBALL pushed into it at
+    57.00, the pound's restart at 58.07) as main's, its attack goal drawn after the pound's event (the
+    branch's order, 20.17 over 18) and its approach a frame sooner; the Molotov Mutant's run and the test map's
+    Filthy Mutant fallback as main's.
 * **#386, the grenade throw** (`BF_MUTE=1 BF_BACKGROUND=1`, captures at 15 fps and, for the cadence, a 60 Hz
   step; the recipes are in [test-hooks.md](test-hooks.md), the numbers against take06 and take08 in
   [throw.md](throw.md) "Against the footage"): the Frag Ugly's IN_GROUP throws at the squad: the use 0.23 s after
