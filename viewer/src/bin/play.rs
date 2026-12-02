@@ -3222,6 +3222,11 @@ struct Player {
     /// view's gun-alone view-model has it, in the camera's space (play_first_person.rs, #268,
     /// **demo-own**); None unless that gun is drawn there. The shots leave it (`step_player`)
     view_muzzle: [Option<Vec3>; 2],
+    /// the first-person view's arms body keeps this character's gun raised, the ready pose of the
+    /// aimed stance whatever it does (play_first_person.rs, #268, **demo-own**): from the camera at the
+    /// arms' shoulder the carried gun hangs by the hip, out of the picture. Set only on the controlled
+    /// character while that view is up (`step_player`'s `upper_aim`)
+    fp_ready: bool,
     /// an enemy's own state (#129, play_enemies.rs: its personality, reactions, the test hook's
     /// drive, its stamina shield); the squad's stays at its default
     enemy: enemies::State,
@@ -3376,6 +3381,7 @@ impl Player {
             splashes: vec![], world_sounds: vec![], wading: Default::default(), team: 0, test_hold: false, npc: None, ai_target: None, ai_hips: None,
             lock_aim: None,
             view_muzzle: [None; 2],
+            fp_ready: false,
             enemy: Default::default(),
             stand_in: false,
             trigger_name: 0,
@@ -7439,7 +7445,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // (and while a skill holds the gun raised: FUN_00123ea0 every frame of Flint's targeting, and
     // the ready timer's 4 s after the off, `skills::gun_raised`; the camera comes in with it,
     // play_camera.rs)
-    let upper_aim = p.aim || (p.aim_hold > 0.0 && armed) || (armed && skills::gun_raised(p));
+    let upper_aim = p.aim || (p.aim_hold > 0.0 && armed) || (armed && skills::gun_raised(p)) || (armed && p.fp_ready);
     let mut twist_goal = 0.0;
     if sliding {
         let down = p.slide_yaw;

@@ -6,20 +6,25 @@
 //!
 //!  - **`gun`**: the body is out of the picture (hidden as the follow camera hides it close to the
 //!    camera and in the scope, `FirstPerson::hides_body`) and the game's own gun model hangs in front of
-//!    the camera at a hip-fire place (`GRIP_AT`), aimed at the crosshair and moved by procedural motion
-//!    only: a kick back and up with each shot, a bob while walking, a lag behind the turn, a dip for a
-//!    reload and for what takes the hand off the gun (a switch, a throw, an item, a pickup), a rise as
-//!    it comes into view, a draw back from a wall (`viewmodel`). No hand, no authored clip.
+//!    the camera in the lower right quarter of the picture (`FRAMES`: a place, a length and a toe-in for
+//!    each class of gun, the gun scaled to its class's length), its barrel aimed at the crosshair's ray and
+//!    moved by procedural motion only: a kick back and up with each shot, a bob while walking, a lag
+//!    behind the turn, a dip for a reload and for what takes the hand off the gun (a switch, a throw, an
+//!    item, a pickup), a rise as it comes into view, a draw back from a wall (`viewmodel`). No hand, no
+//!    authored clip.
 //!  - **`arms`**: the character's own third-person arms and gun with their real animations (the fire,
 //!    reload, throw and switch clips), the head and the rest of the body left out of the picture (the
-//!    forearms and hands are all that stay: `arms`, cut per triangle by bone). Seen from the game's own
-//!    scope camera (`Source::Scope`): from the head the third person's poses hold the hands and the gun
-//!    below the picture.
+//!    forearms and hands are all that stay: `arms`, each arm cut across at the elbow and closed with a
+//!    cap). The gun is kept raised in its ready pose whatever the character does (`Player::fp_ready`), and
+//!    the camera is put where the gun hand's grip lands in the lower right of the picture (`Source::Hand`,
+//!    `ARMS_GRIP`): from the head, or the game's own scope camera, the carried poses' hands and gun hang
+//!    below or beside the picture.
 //!
-//! **The eyes** (`FirstPerson::begin`): by default the game's head pivot (char+0x48c, the follow camera's
-//! own: over the root node, the feet + the head bone's height, x 0.7 kneeling, no bob) lifted and moved
-//! ahead a little, kept off a wall (`Source::Pivot`); the head's `los` hardpoint (`Source::Los`) and the
-//! scope camera are the other two (BF_FIRST_PERSON_EYE). The follow camera's rig carries the camera
+//! **The eyes** (`FirstPerson::begin`): in the gun view the game's head pivot (char+0x48c, the follow
+//! camera's own: over the root node, the feet + the head bone's height, x 0.7 kneeling, no bob) lifted and
+//! moved ahead a little, kept off a wall (`Source::Pivot`); in the arms view over the pelvis where the gun
+//! hand's grip lands at `ARMS_GRIP` (`Source::Hand`). The head's `los` hardpoint (`Source::Los`) and the
+//! game's scope camera (`Source::Scope`) are two more (BF_FIRST_PERSON_EYE). The follow camera's rig carries the camera
 //! there with its boom run in to nothing (play_camera.rs `Eye`), so the view eases in and out by the
 //! game's own ease, and the crosshair, the aim, the shots, the throws and the lock box see the camera
 //! where the eyes are and change nothing of their own.
@@ -52,9 +57,11 @@
 //!
 //! Test hooks: `BF_FIRST_PERSON=gun|arms` starts in the view; `BF_TEST_FIRST_PERSON=<s>[,<s>...]` presses
 //! P at those times of the controlled character's clock and `BF_TEST_FIRST_PERSON_BODY=<s>[,<s>...]` F7;
-//! `BF_FIRST_PERSON_EYE=pivot|los|scope` and `BF_FIRST_PERSON_ARMS=clavicle|upper|forearm` pick the eyes
-//! and the arms' cut; `BF_FIRST_PERSON_LOG=1` prints each change of state, each gun's fit and the eyes
-//! and the gun twice a second.
+//! `BF_FIRST_PERSON_EYE=pivot|los|scope|hand` and `BF_FIRST_PERSON_ARMS=clavicle|upper|forearm` pick the
+//! eyes and the arms' cut; `BF_FIRST_PERSON_FRAME`, `BF_FIRST_PERSON_AIM` and `BF_FIRST_PERSON_ARMS_GRIP` set
+//! the gun's framing, the distance it is aimed at and where the hand is framed; `BF_FIRST_PERSON_READY=0`
+//! leaves the arms' gun as the character carries it; `BF_FIRST_PERSON_LOG=1` prints each change of state,
+//! each gun's fit and the eyes and the gun twice a second.
 
 use std::collections::HashMap;
 
@@ -106,24 +113,45 @@ const EYE_CROUCH_TIME: f32 = 0.10;
 /// the aim's heading, so the head's turn doesn't swing it. The demo's choice.
 const LOS_FILTER: f32 = 0.10;
 
-/// Where the right hand's grip is in the camera's space (m: right, up, ahead as -z), the gun held at the
-/// hip, by the gun's class (`WeaponDef::weapon_type`: 0 a pistol, 1 a rifle, 2 a cannon): the demo's
-/// choice, tuned by eye on the squad's guns at the game's 55.4 degrees down and 70 across 4:3. The
-/// rifle's is the leads' starting offset, the grip of the game's own hold seen from its scope camera
-/// (about 0.25 m right, 0.2-0.3 down, 0.5 ahead, todo/268 leads 4.4) drawn in a little and back, a
-/// pistol's nearer (it is small) and a cannon's lower and further (the Minigun is a metre long and
-/// 0.3 wide). The left hand's (Tex's second gun, the Kingman class's left-side gun) is its mirror.
-const GRIP_AT: [Vec3; 3] = [Vec3::new(0.17, -0.17, -0.45), Vec3::new(0.20, -0.23, -0.60), Vec3::new(0.22, -0.30, -0.74)];
+/// How a class of gun is held and drawn (`WeaponDef::weapon_type`: 0 a pistol, 1 a rifle, 2 a cannon): where
+/// its grip is in the camera's space (m: right, up, ahead as -z), the length it is drawn at (m, from its
+/// stock to its muzzle) and how far its barrel is turned in (degrees). A gun longer than its class's length
+/// is scaled down to it, one shorter up to at most `SCALE_MAX` of its own size, so the Minigun (1.1 m and
+/// a hand's width of receiver) and the Jax-iC (1.5 m) fill no more of the picture than a rifle does. The
+/// demo's choice, **a guess tuned by eye** at the game's 55.4 degrees down (BF_FIRST_PERSON_FRAME overrides
+/// it, `<class>=<x>,<y>,<z>,<length>,<toe>`): the gun in the lower right quarter of the picture, its long
+/// axis running forward and a little inward to the crosshair, its barrel in view, a third of the
+/// picture's height or less (todo/268 round 2: the first try drew the guns upright and large). The rifle's
+/// grip started from the leads' offset, the grip of the game's own hold seen from its scope camera (about
+/// 0.25 m right, 0.2-0.3 down, 0.5 ahead, todo/268 leads 4.4). The left hand's (Tex's second gun, the
+/// Kingman class's left-side gun) is its mirror.
+#[derive(Clone, Copy, Debug)]
+struct Frame {
+    grip: Vec3,
+    length: f32,
+    /// how far the barrel is turned in toward the middle of the picture on top of its aim at the crosshair
+    /// (degrees): it shows the gun's side
+    toe: f32,
+}
+
+const FRAMES: [Frame; 3] = [
+    // (the pistols, seen from behind, are a grip and a slide: turned in they show a side)
+    Frame { grip: Vec3::new(0.19, -0.10, -0.42), length: 0.50, toe: 14.0 },
+    Frame { grip: Vec3::new(0.26, -0.12, -0.62), length: 0.72, toe: 6.0 },
+    Frame { grip: Vec3::new(0.31, -0.17, -0.76), length: 0.80, toe: 10.0 },
+];
+/// How far a gun is scaled to its class's length (`Frame::length`): never below SCALE_MIN of its size or
+/// above SCALE_MAX. The demo's choice.
+const SCALE_MIN: f32 = 0.45;
+const SCALE_MAX: f32 = 1.15;
 /// The grip's move with the gun raised (a shot lately, the right mouse held, a skill holding the gun
 /// up): in toward the middle and up, 3 cm each. The demo's choice.
 const RAISED_SHIFT: Vec3 = Vec3::new(-0.03, 0.03, 0.0);
-/// How far from the eyes the barrel is aimed at the crosshair's ray (m): the gun points where the
-/// crosshair's ray is at the distance the crosshair is on, held between these (the muzzle is a few
-/// tens of centimetres off the ray, so the nearer the more it toes in). The demo's choice.
-const CONVERGE: (f32, f32) = (6.0, 40.0);
-/// How fast the barrel's convergence follows the crosshair's distance (per second): a pillar passing
-/// the crosshair doesn't shake the gun. The demo's choice.
-const CONVERGE_RATE: f32 = 6.0;
+/// How far the crosshair's ray the barrel is aimed at (m): the gun points at where the ray is this far
+/// from the eyes, so its long axis runs forward and inward to the crosshair (the muzzle is a few tens of
+/// centimetres off the ray: the nearer the more it would toe in, and a gun aimed at what the crosshair is
+/// on swung up at every near wall). The demo's choice (BF_FIRST_PERSON_AIM overrides it).
+const AIM_AT: f32 = 24.0;
 
 /// The kick with a shot (`Player::recoil`, 1 at the shot and falling by exp(-16 t)): back toward the
 /// camera, m, and the muzzle's rise, rad. The demo's choice (the third person's kick along the barrel
@@ -182,6 +210,17 @@ const WALL_LOOK: f32 = 3.0;
 /// or two). The demo's choice.
 const BODY_OUT: f32 = 1.0;
 
+/// Where the gun hand's grip is in the camera's space in the arms view (m: right, up, ahead as -z; the
+/// left hand's mirrored): `Source::Hand` puts the eyes where the grip of the gun in hand, as the ready
+/// pose's idle holds it, lands here. The demo's choice, tuned by eye on the four characters
+/// (BF_FIRST_PERSON_ARMS_GRIP=<x>,<y>,<z> overrides it): the hand in the lower right quarter of the
+/// picture with the gun running ahead of it and the forearm coming in from the corner, its elbow behind
+/// the camera.
+const ARMS_GRIP: Vec3 = Vec3::new(0.19, -0.19, -0.56);
+/// How fast the eyes' offset from the pelvis follows a change of the gun in hand (the time constant, s):
+/// a switch changes the grip's place, and the view eases to it. The demo's choice.
+const HAND_TIME: f32 = 0.15;
+
 /// The log's interval (s of the controlled character's clock).
 const LOG_EVERY: f32 = 0.5;
 
@@ -222,28 +261,34 @@ enum Source {
     /// the game's own scope camera, 0.5 m behind a point 0.5 m over the hips (`camera::SCOPE_PIVOT`,
     /// `SCOPE_BOOM`; 0x12887f-0x128ebe: the one first-person-like view the game has): from the head the
     /// hands and the gun of the third person's poses are below the picture, from here they are in the
-    /// lower right of it (todo/268 leads 4.3). The default of the arms view
+    /// lower right of it (todo/268 leads 4.3), but only in the poses that hold them out: the carried ones
+    /// hang them by the hips
     Scope,
+    /// the demo's own, the default of the arms view: the eyes where the gun hand's grip lands at
+    /// `ARMS_GRIP` in the camera's space (`ready_grip`), whatever the character's size or its gun's hold, so
+    /// the forearms, hands and gun are in the lower part of the picture
+    Hand,
 }
 
 impl Source {
-    /// BF_FIRST_PERSON_EYE=pivot|los|scope (a test hook: the leads' candidates B, A and C, todo/268
-    /// leads 4.1); None leaves it to the body.
+    /// BF_FIRST_PERSON_EYE=pivot|los|scope|hand (a test hook: the leads' candidates B, A and C, todo/268
+    /// leads 4.1, and the hand's); None leaves it to the body.
     fn from_env() -> Option<Source> {
         match std::env::var("BF_FIRST_PERSON_EYE").ok().map(|v| v.trim().to_ascii_lowercase()).as_deref() {
             Some("pivot") => Some(Source::Pivot),
             Some("los") => Some(Source::Los),
             Some("scope") => Some(Source::Scope),
+            Some("hand") => Some(Source::Hand),
             _ => None,
         }
     }
 
-    /// The eyes of a body: the head pivot for the gun alone, the game's scope camera for the arms (from the
-    /// head they are out of the picture).
+    /// The eyes of a body: the head pivot for the gun alone, the gun hand's for the arms (from the head they
+    /// are out of the picture).
     fn of(body: Body) -> Source {
         match body {
             Body::Gun => Source::Pivot,
-            Body::Arms => Source::Scope,
+            Body::Arms => Source::Hand,
         }
     }
 }
@@ -271,8 +316,17 @@ struct Held {
 #[derive(Clone, Copy, Debug)]
 struct Fit {
     reach: f32,
+    /// how far its model reaches behind its grip along the barrel (its stock)
+    back: f32,
     /// the gun's up in its own frame (a unit vector)
     up: Vec3,
+}
+
+impl Fit {
+    /// The scale the gun is drawn at in `frame`: its class's length over its own (`Frame::length`).
+    fn scale(&self, frame: &Frame) -> f32 {
+        (frame.length / (self.reach + self.back).max(0.05)).clamp(SCALE_MIN, SCALE_MAX)
+    }
 }
 
 /// The first-person view's state: what is asked for (the keys, the hooks), what is seen this frame,
@@ -309,7 +363,7 @@ pub struct FirstPerson {
     fits: HashMap<u32, Fit>,
     /// the view-model's motion: the bob's phase, the aim's last place, the lag behind the turn (yaw,
     /// pitch), the dip (0 gun up, 1 down), the raised share, the rise from below (0 low, 1 up), the
-    /// wall's push back (m) and the convergence distance
+    /// wall's push back (m)
     phase: f32,
     last_aim: Vec2,
     lag: Vec2,
@@ -317,12 +371,48 @@ pub struct FirstPerson {
     raised: f32,
     rise: f32,
     retract: f32,
-    converge: f32,
+    /// the gun frames (`FRAMES`, or BF_FIRST_PERSON_FRAME's) and the aim's distance (BF_FIRST_PERSON_AIM)
+    frames: [Frame; 3],
+    aim_at: f32,
+    /// the arms view's grip place (`ARMS_GRIP`, or BF_FIRST_PERSON_ARMS_GRIP's) and whether it keeps the
+    /// gun raised (`Player::fp_ready`; BF_FIRST_PERSON_READY=0 turns that off)
+    arms_grip: Vec3,
+    ready: bool,
+    /// the gun hand's grip's place from the pelvis in the ready pose's idle (`ready_grip`) for this
+    /// character and weapon, and the offset the eyes are at (it eases to the first: `HAND_TIME`)
+    grip: Option<(Entity, usize, Vec3)>,
+    hand: Vec3,
     /// the hooks' presses done, and the log's next time
     presses: (usize, usize),
     log_at: f32,
     /// the arms view's mesh filter
     arms: arms::Filter,
+}
+
+/// `FRAMES`, with BF_FIRST_PERSON_FRAME's changes: `<class>=<x>,<y>,<z>,<length>[,<toe>][;...]`, each class
+/// 0-2 a grip (right, up, ahead as -z), the length it is drawn at and the toe-in (degrees), for tuning the
+/// view-model's framing without a build.
+fn frames_from_env() -> [Frame; 3] {
+    let mut frames = FRAMES;
+    for entry in std::env::var("BF_FIRST_PERSON_FRAME").unwrap_or_default().split(';') {
+        let Some((class, values)) = entry.split_once('=') else { continue };
+        let v: Vec<f32> = values.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+        if let (Ok(c), [x, y, z, length, rest @ ..]) = (class.trim().parse::<usize>(), &v[..]) {
+            if let Some(f) = frames.get_mut(c) {
+                *f = Frame { grip: Vec3::new(*x, *y, *z), length: *length, toe: rest.first().copied().unwrap_or(f.toe) };
+            }
+        }
+    }
+    frames
+}
+
+/// `ARMS_GRIP`, or BF_FIRST_PERSON_ARMS_GRIP's `<x>,<y>,<z>`.
+fn arms_grip_from_env() -> Vec3 {
+    let v: Vec<f32> = std::env::var("BF_FIRST_PERSON_ARMS_GRIP").unwrap_or_default().split(',').filter_map(|x| x.trim().parse().ok()).collect();
+    match v[..] {
+        [x, y, z] => Vec3::new(x, y, z),
+        _ => ARMS_GRIP,
+    }
 }
 
 impl Default for FirstPerson {
@@ -333,7 +423,9 @@ impl Default for FirstPerson {
         FirstPerson {
             on: matches!(start.as_deref(), Some("gun" | "arms")), body, seen: None, shown: false, leaving: false, source: Source::from_env(), owner: None, crouch: 1.0,
             head_y: 0.0, holder: None, held: vec![], rig: None, los_ahead: 0.0, fits: HashMap::new(), phase: 0.0, last_aim: Vec2::ZERO, lag: Vec2::ZERO, dip: 0.0,
-            raised: 0.0, rise: 1.0, retract: 0.0, converge: CONVERGE.1, presses: (0, 0), log_at: 0.0, arms: arms::Filter::default(),
+            raised: 0.0, rise: 1.0, retract: 0.0, frames: frames_from_env(), aim_at: std::env::var("BF_FIRST_PERSON_AIM").ok().and_then(|v| v.parse().ok()).unwrap_or(AIM_AT),
+            arms_grip: arms_grip_from_env(), ready: std::env::var("BF_FIRST_PERSON_READY").map_or(true, |v| v.trim() != "0"), grip: None, hand: Vec3::ZERO,
+            presses: (0, 0), log_at: 0.0, arms: arms::Filter::default(),
         }
     }
 }
@@ -453,6 +545,35 @@ impl FirstPerson {
                 self.seen = Some(self.body);
                 return Some(camera::Eye { at: pivot + back * room.clamp(0.0, camera::SCOPE_BOOM) });
             }
+            (Source::Hand, _) => {
+                // the grip of the gun in hand, where the ready pose's idle holds it (from the pelvis, in the
+                // model's frame), set at `ARMS_GRIP` in the camera's space: the eyes are over the pelvis
+                // by the difference, in the aim's heading, the pelvis's height filtered as the others'
+                let key = (l.root, p.weapon);
+                if self.grip.map(|g| (g.0, g.1)) != Some(key) {
+                    if let Some(v) = ready_grip(l, game, p.weapon) {
+                        self.grip = Some((key.0, key.1, v));
+                    }
+                }
+                let held = l.weapons.get(p.weapon).filter(|w| w.in_hand.is_some());
+                let Some((_, _, grip)) = self.grip.filter(|_| held.is_some()) else {
+                    // (no gun in the hand, no grip to frame: the pivot's eyes)
+                    self.seen = Some(self.body);
+                    return Some(camera::Eye { at: camera::pivot_with(p, self.crouch) + Vec3::Y * EYE_UP });
+                };
+                self.hand = if fresh { grip } else { self.hand + (grip - self.hand) * (1.0 - (-dt / HAND_TIME).exp()) };
+                let hips = missile::root_point(p);
+                self.head_y = if fresh { hips.y } else { self.head_y + (hips.y - self.head_y) * (1.0 - (-dt / LOS_FILTER).exp()) };
+                let side = if held.is_some_and(|w| w.left) { -1.0 } else { 1.0 };
+                let want = self.hand - Vec3::new(self.arms_grip.x * side, self.arms_grip.y, self.arms_grip.z);
+                let by = Quat::from_rotation_y(p.cam_yaw) * want;
+                // (the way across the ground kept clear of a wall)
+                let flat = Vec3::new(by.x, 0.0, by.z);
+                let long = flat.length();
+                let scale = if long > 1e-3 { ray_hit(hips, flat / long, long + EYE_CLEARANCE).map_or(1.0, |t| ((t - EYE_CLEARANCE) / long).clamp(0.0, 1.0)) } else { 1.0 };
+                self.seen = Some(self.body);
+                return Some(camera::Eye { at: Vec3::new(hips.x + flat.x * scale, self.head_y + by.y, hips.z + flat.z * scale) });
+            }
             (Source::Los, Some(&(bone, hp))) => {
                 // the `los` point over the root node, its height filtered and its place along the aim's
                 // heading the idle's (the head swings and bobs, the eyes follow its height only)
@@ -552,6 +673,33 @@ fn idle_point(l: &Loaded, game: &Game, bone: usize, point: Vec3) -> Vec3 {
     l.model.world(&l.model.pose(game, idle, 0.0, None, 0.0))[bone].transform_point3(point)
 }
 
+/// Where the grip of weapon `weapon`'s gun is from the character's pelvis in the idle of its ready pose
+/// (the locomotion set its stance picks, `SlotClips::rp`; the carried idle without one), in the model's
+/// frame (facing -z at heading 0): the place of the hand that holds it, which `Source::Hand` frames. The
+/// gun's mount in the hand (`HeldWeapon::in_hand`) and its trigger grip's point (`grip`) are the game's.
+/// None without a gun in the hand or a clip.
+fn ready_grip(l: &Loaded, game: &Game, weapon: usize) -> Option<Vec3> {
+    let w = l.weapons.get(weapon)?;
+    let (bone, rot, at) = w.in_hand?;
+    let set = l.clips.slots.get(w.stance)?;
+    let clip = set.rp.idle.or(set.carry.idle).filter(|&c| c < l.model.anims.len())?;
+    let world = l.model.world(&l.model.pose(game, clip, 0.0, None, 0.0));
+    let root = l.model.parent.iter().position(|p| p.is_none())?;
+    Some(world[bone].transform_point3(rot * w.grip + at) - world[root].transform_point3(Vec3::ZERO))
+}
+
+/// Where the grip of the gun in hand is in the camera's space this frame (right, up, ahead as -z), from the
+/// pose just posed (`Player::last_world`): the log's check of what `Source::Hand` frames.
+fn grip_in_camera(p: &Player) -> Option<Vec3> {
+    let l = p.loaded.as_ref()?;
+    let w = l.weapons.get(p.weapon)?;
+    let (bone, rot, at) = w.in_hand?;
+    let local = p.last_world.get(bone)?.transform_point3(rot * w.grip + at);
+    let world = Quat::from_rotation_y(p.yaw) * local + p.position + Vec3::Y * (p.height + p.lift_now);
+    let (eye, turn) = camera::view(p);
+    Some(turn.inverse() * (world - eye))
+}
+
 /// The camera-space rotation that turns a gun (its barrel along `barrel` in its own frame, its `up`
 /// above it) so its barrel points along `aim` with no roll, about its grip: the gun's model frame to
 /// the camera's. The gun's frame is (right, up, back) with back = -barrel and right = up x back.
@@ -582,21 +730,23 @@ fn reload_dip(t: f32, d: f32) -> f32 {
 /// line on every hand gun (the up the grip's offset gives is 21-26 degrees off the muzzle's, and the
 /// guns drawn by the muzzle's are upright).
 fn fit_of(game: &Game, def: &weapon::WeaponDef, muzzle: &Hardpoint, grip: Vec3, barrel: Vec3) -> Fit {
-    let Ok(model) = WeaponModel::load(game, def.archetype) else { return Fit { reach: 0.3, up: Vec3::Y } };
-    let mut reach = 0.0f32;
+    let Ok(model) = WeaponModel::load(game, def.archetype) else { return Fit { reach: 0.3, back: 0.2, up: Vec3::Y } };
+    let (mut reach, mut back) = (0.0f32, 0.0f32);
     for part in &model.parts {
         for g in &part.geosets {
             for v in &g.positions {
                 let at = part.rotation * Vec3::from(*v) + part.offset;
-                reach = reach.max((at - grip).dot(barrel));
+                let along = (at - grip).dot(barrel);
+                (reach, back) = (reach.max(along), back.max(-along));
             }
         }
     }
     let up = muzzle.rot * Vec3::Y;
     if std::env::var("BF_FIRST_PERSON_LOG").is_ok() {
-        println!("first person fit: {} reach {reach:.3} m, grip {grip:.3}, muzzle {:.3}, barrel {barrel:.3}, up {up:.3}", def.label, muzzle.point);
+        println!("first person fit: {} (class {}) reach {reach:.3} m, back {back:.3} m, grip {grip:.3}, muzzle {:.3}, barrel {barrel:.3}, up {up:.3}",
+                 def.label, def.weapon_type, muzzle.point);
     }
-    Fit { reach, up }
+    Fit { reach, back, up }
 }
 
 /// The view-model's frame, after the guns have been placed in the hands (`update_weapons`): the guns
@@ -712,11 +862,8 @@ fn viewmodel(mut commands: Commands, time: Res<Time>, mut fp: ResMut<FirstPerson
     fp.raised += ((up as u8 as f32) - fp.raised) * k(0.12);
     fp.rise = (fp.rise + dt / RISE_TIME).min(1.0);
     let rise = 1.0 - smooth(fp.rise);
-    // the barrel's aim: at the crosshair's ray where it's on something, held between CONVERGE
+    // the barrel's aim: at the crosshair's ray `aim_at` m out
     let ray = camera::crosshair_local(p);
-    let (cam, world_ray) = aim_ray(p);
-    let on = ray_hit(cam, world_ray, CONVERGE.1).unwrap_or(CONVERGE.1).clamp(CONVERGE.0, CONVERGE.1);
-    fp.converge += (on - fp.converge) * k(1.0 / CONVERGE_RATE);
     // the wall: how much room the camera's forward ray leaves
     let forward = turn * Vec3::NEG_Z;
     let room = ray_hit(eye, forward, WALL_LOOK).unwrap_or(WALL_LOOK);
@@ -727,9 +874,10 @@ fn viewmodel(mut commands: Commands, time: Res<Time>, mut fp: ResMut<FirstPerson
         let Some(w) = l.weapons.get(held.weapon) else { continue };
         let fit = *fp.fits.entry(w.def.name).or_insert_with(|| fit_of(&game.0, &w.def, &w.muzzle, w.grip, w.fire_dir));
         let side = if held.left { -1.0 } else { 1.0 };
-        let grip_at = GRIP_AT[w.def.weapon_type.clamp(0, 2) as usize];
-        let hand = Vec3::new(grip_at.x * side, grip_at.y, grip_at.z);
-        let ahead = -grip_at.z + fit.reach;
+        let frame = fp.frames[w.def.weapon_type.clamp(0, 2) as usize];
+        let size = fit.scale(&frame);
+        let hand = Vec3::new(frame.grip.x * side, frame.grip.y, frame.grip.z);
+        let ahead = -frame.grip.z + fit.reach * size;
         most = most.max(ahead + WALL_MARGIN - room);
         // the kick: this gun's (`Player::recoil`, the second hand's own)
         let kick = if held.weapon == p.weapon { p.recoil } else { p.second.map_or(0.0, |s| s.recoil) };
@@ -741,28 +889,28 @@ fn viewmodel(mut commands: Commands, time: Res<Time>, mut fp: ResMut<FirstPerson
         shift += DIP_SHIFT * Vec3::new(side, 1.0, 1.0) * fp.dip + RELOAD_SHIFT * Vec3::new(side, 1.0, 1.0) * reload;
         shift.z += KICK_BACK * kick + fp.retract;
         // the barrel at the crosshair's ray as far off as it is on something, from where the muzzle is
-        let target = ray * fp.converge;
-        let from = shift + Vec3::NEG_Z * fit.reach;
-        let barrel = (target - from).normalize_or(Vec3::NEG_Z);
+        let target = ray * fp.aim_at;
+        let from = shift + Vec3::NEG_Z * (fit.reach * size);
+        let barrel = Quat::from_rotation_y(frame.toe.to_radians() * side) * (target - from).normalize_or(Vec3::NEG_Z);
         let mut turned = Quat::from_euler(EulerRot::YXZ, -fp.lag.x, -fp.lag.y, 0.0)
             * Quat::from_rotation_x(KICK_UP * kick + DIP_TURN * fp.dip + RELOAD_TIP * reload)
             * Quat::from_rotation_z(RELOAD_ROLL * reload * side);
         turned = turned * gun_turn(barrel, w.fire_dir, fit.up);
-        let at = shift - turned * w.grip;
+        let at = shift - turned * (w.grip * size);
         if let Ok(mut tr) = transforms.get_mut(held.gun) {
-            *tr = Transform { translation: at, rotation: turned, scale: Vec3::ONE };
+            *tr = Transform { translation: at, rotation: turned, scale: Vec3::splat(size) };
         }
         // (the muzzle's place in the camera's space, for the shots: `Player::view_muzzle`, hand 0
         // the gun in hand and 1 the second)
         let hand_ix = if held.weapon == p.weapon { 0 } else { 1 };
-        muzzles[hand_ix] = Some(at + turned * w.muzzle.point);
+        muzzles[hand_ix] = Some(at + turned * (w.muzzle.point * size));
     }
     fp.retract += (most.clamp(0.0, RETRACT_MAX) - fp.retract) * k(RETRACT_TIME);
     p.view_muzzle = muzzles;
     if std::env::var("BF_FIRST_PERSON_LOG").is_ok() && p.sim_time >= fp.log_at {
         fp.log_at = p.sim_time + LOG_EVERY;
-        println!("t={:.2} first person gun: eye {eye:.3} speed {speed:.2} dip {:.2} reload {reload:.2} kick {:.2} converge {:.1} room {room:.2} retract {:.3} muzzles {:?}",
-                 p.sim_time, fp.dip, p.recoil, fp.converge, fp.retract, muzzles);
+        println!("t={:.2} first person gun: eye {eye:.3} speed {speed:.2} dip {:.2} reload {reload:.2} kick {:.2} room {room:.2} retract {:.3} muzzles {:?}",
+                 p.sim_time, fp.dip, p.recoil, fp.retract, muzzles);
     }
     p.loaded = Some(l);
 }
@@ -777,25 +925,43 @@ pub fn muzzle(p: &Player, hand: usize) -> Option<Vec3> {
     Some(eye + turn * local)
 }
 
-/// The arms view: the character's own arms and gun, the head and the rest of the body left out of
-/// the mesh. Each skinned mesh of the body keeps only the triangles whose vertices are skinned to
-/// the arms by at least half (`ARMS_SHARE`): the upper arms, the forearms, the hands and the
-/// fingers under them. The meshes are the character's own (`spawn_model` makes each geoset's), cut in
-/// place, so the see-through copies and the refraction twins of play_stealth.rs, which share their
-/// handles, are cut too, and put back whole when the view is left (or control passes).
+/// The arms view: the character's own arms and gun, the head and the rest of the body left out of the
+/// mesh. Each skinned mesh of the body keeps the part of each arm beyond a plane across it, the cut
+/// (`Cut`, at the elbow by default): the triangles whose vertices are skinned to the arm by at least half
+/// (`ARMS_SHARE`) and lie beyond the plane whole, the ones the plane crosses clipped at it, and the cut
+/// closed with a cap, so the arm ends in a clean flat end where the camera sees its elbow. The meshes are
+/// the character's own (`spawn_model` makes each geoset's), cut in place, so the see-through copies and the
+/// refraction twins of play_stealth.rs, which share their handles, are cut too, and put back whole when
+/// the view is left (or control passes).
 mod arms {
+    use std::collections::HashSet;
+
     use super::*;
 
-    /// How much of a vertex's skin weight must be on the arm bones for it to be the arm's, and so
-    /// how many of a triangle's vertices (all three) for it to stay: the seam at the shoulder, where
-    /// the skin blends into the torso's, is cut halfway. The demo's choice.
+    /// How much of a vertex's skin weight must be on the arm's bones for it to be the arm's, and so how
+    /// many of a triangle's vertices (all three) for it to be cut at all: the seam at the shoulder, where the
+    /// skin blends into the torso's, is cut halfway. The demo's choice.
     pub const ARMS_SHARE: f32 = 0.5;
 
-    /// Where the arms are cut: the bones whose subtrees stay (BF_FIRST_PERSON_ARMS=clavicle|upper|forearm, a
-    /// test hook). The leads' two cuts are the clavicle and the upper arm (todo/268 leads 3.1); from the
-    /// game's scope camera the upper arms hang beside the camera and fill its sides (the carry poses'
-    /// sleeves, the shoulder's open end), so the default is the forearm: the forearms and hands (the
-    /// elbow's open end shows only where the elbow is in the picture).
+    /// How much of a vertex's skin weight must be on the cut bone's own subtree for it to be solidly the
+    /// part's (the forearm's and under), not still blending with the joint's other side: the skin near an
+    /// elbow carries weight to both bones and, when the elbow is bent, is pulled out into a pointed fin there
+    /// (todo/268 round 2: Flint's and Tex's in the first-person arms), so the cut is made past the blend.
+    /// The demo's choice.
+    pub const SOLID_SHARE: f32 = 0.9;
+    /// How far past the cut bone's origin the cutting plane is taken along the arm (m): to the farthest vertex
+    /// still blending with the joint's other side and `SHIFT_MARGIN` more, but not less than `MIN_SHIFT`, which
+    /// clears the elbow's bulge and the flare of a forearm's armour (Flint's vambraces, a wedge that widens to
+    /// the elbow), nor more than `MAX_SHIFT`. The demo's choice.
+    pub const MIN_SHIFT: f32 = 0.08;
+    pub const MAX_SHIFT: f32 = 0.16;
+    pub const SHIFT_MARGIN: f32 = 0.01;
+
+    /// Where the arms are cut: the bone whose origin the cutting plane passes through, across the arm
+    /// (BF_FIRST_PERSON_ARMS=clavicle|upper|forearm, a test hook). The leads' two cuts are the clavicle and
+    /// the upper arm (todo/268 leads 3.1). Seen from the gun hand's eyes (`Source::Hand`) the upper arms
+    /// hang beside the camera and fill a third of its width, so the default is the forearm: the forearms
+    /// and hands, ending in the cap at the elbow, which is by or past the picture's lower corners.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum Cut {
         /// the clavicle and all under it: the shoulders' caps too
@@ -807,7 +973,7 @@ mod arms {
     }
 
     impl Cut {
-        /// The bone's name by the Biped's (`Bip01 R UpperArm`: play_mirror_arm.rs `ARM`), side to put in.
+        /// The cut bone's name by the Biped's (`Bip01 R UpperArm`: play_mirror_arm.rs `ARM`), side to put in.
         fn bone(self) -> &'static str {
             match self {
                 Cut::Clavicle => "Clavicle",
@@ -816,6 +982,17 @@ mod arms {
             }
         }
 
+        /// The next bone along the arm, whose bind place gives the cut's axis from the cut bone's.
+        fn below(self) -> &'static str {
+            match self {
+                Cut::Clavicle => "UpperArm",
+                Cut::Upper => "Forearm",
+                Cut::Forearm => "Hand",
+            }
+        }
+
+        /// BF_FIRST_PERSON_ARMS=clavicle|upper|forearm: the cut a test run asks for; anything else, or none,
+        /// is the default (the forearm).
         fn from_env() -> Cut {
             match std::env::var("BF_FIRST_PERSON_ARMS").ok().map(|v| v.trim().to_ascii_lowercase()).as_deref() {
                 Some("clavicle") => Cut::Clavicle,
@@ -825,14 +1002,14 @@ mod arms {
         }
     }
 
-    /// The meshes cut and their triangles as they were, for putting them back.
+    /// The meshes cut and the meshes as they were, for putting them back.
     pub struct Filter {
         /// where the arms are cut
         cut_at: Cut,
         /// the body whose meshes are cut (its root entity)
         root: Option<Entity>,
-        /// per cut mesh: its handle and its indices before
-        cut: Vec<(Handle<Mesh>, Indices)>,
+        /// per cut mesh: its handle and the mesh before
+        cut: Vec<(Handle<Mesh>, Mesh)>,
     }
 
     impl Default for Filter {
@@ -841,29 +1018,230 @@ mod arms {
         }
     }
 
-    /// The bones of the arms: the cut's bone of each side and what hangs from it (the forearm, the hand and
-    /// the fingers under an upper arm), by the Biped's names.
-    pub fn bones(model: &Character, cut: Cut) -> Vec<bool> {
-        let roots: Vec<usize> = ["R", "L"].iter()
-            .filter_map(|side| model.bones.iter().position(|&b| b == h(&format!("Bip01 {side} {}", cut.bone())))).collect();
-        (0..model.bones.len()).map(|mut b| loop {
-            if roots.contains(&b) {
-                break true;
+    /// One arm's cut.
+    pub struct Cutter {
+        /// the bones of the whole arm: the clavicle and all under it (`joints` of a vertex index it)
+        pub chain: Vec<bool>,
+        /// the cutting plane: the cut bone's place in the bind pose (the mesh's own space), and the axis
+        /// across it along the arm toward the hand (a unit vector: the mean of the directions of the bone
+        /// before the joint and the one after it); what is beyond it stays
+        pub point: Vec3,
+        pub axis: Vec3,
+        /// the cut bone: the new edge's vertices and the cap are skinned to it alone, so the end turns with
+        /// the forearm
+        pub bone: u16,
+    }
+
+    /// The cutters of a model's two arms for a cut, by the Biped's names; none for a side the model has no
+    /// arm bones on.
+    pub fn cutters(model: &Character, cut: Cut) -> Vec<Cutter> {
+        ["R", "L"].iter().filter_map(|side| {
+            let find = |name: &str| model.bones.iter().position(|&b| b == h(&format!("Bip01 {side} {name}")));
+            let (clavicle, bone, below) = (find("Clavicle")?, find(cut.bone())?, find(cut.below())?);
+            // (the plane across the joint halves the angle between the bone before it and the one after: a
+            // plane across the one after alone would take a wedge of the one before, where the arm bends)
+            let onward = (model.bind_pos[below] - model.bind_pos[bone]).try_normalize()?;
+            let before = model.parent[bone].and_then(|p| (model.bind_pos[bone] - model.bind_pos[p]).try_normalize()).unwrap_or(onward);
+            let axis = (before + onward).try_normalize().unwrap_or(onward);
+            let under = |top: usize| -> Vec<bool> {
+                (0..model.bones.len()).map(|mut b| loop {
+                    if b == top {
+                        break true;
+                    }
+                    match model.parent[b] {
+                        Some(p) => b = p,
+                        None => break false,
+                    }
+                }).collect()
+            };
+            let (chain, subtree) = (under(clavicle), under(bone));
+            // (the plane moved along the arm past the farthest vertex still blending with the joint)
+            let weight = |g: &bf_viewer::bf::character::Geoset, v: usize, mask: &[bool]| -> f32 {
+                g.joints[v].iter().zip(g.weights[v]).filter(|(&j, _)| mask.get(j as usize).copied().unwrap_or(false)).map(|(_, w)| w).sum()
+            };
+            let origin = model.bind_pos[bone];
+            let mut shift = 0.0f32;
+            for g in &model.geosets {
+                for v in 0..g.positions.len() {
+                    let d = (Vec3::from(g.positions[v]) - origin).dot(axis);
+                    if d > shift && weight(g, v, &chain) >= ARMS_SHARE && weight(g, v, &subtree) < SOLID_SHARE {
+                        shift = d;
+                    }
+                }
             }
-            match model.parent[b] {
-                Some(p) => b = p,
-                None => break false,
-            }
+            let shift = (shift + SHIFT_MARGIN).clamp(MIN_SHIFT, MAX_SHIFT);
+            Some(Cutter { chain, point: origin + axis * shift, axis, bone: bone as u16 })
         }).collect()
     }
 
-    /// The indices that keep a mesh's arm triangles: those whose three vertices have `ARMS_SHARE` of
-    /// their weight on `arm` bones (`joints` indexing `arm` by bone).
-    pub fn arm_triangles(indices: &[u32], joints: &[[u16; 4]], weights: &[[f32; 4]], arm: &[bool]) -> Vec<u32> {
+    /// A skinned mesh's arrays as `spawn_model` (scene.rs) makes a character's geosets: what the cut reads
+    /// and writes.
+    #[derive(Clone, Debug, Default)]
+    pub struct Arrays {
+        pub positions: Vec<[f32; 3]>,
+        pub normals: Vec<[f32; 3]>,
+        pub uvs: Vec<[f32; 2]>,
+        pub joints: Vec<[u16; 4]>,
+        pub weights: Vec<[f32; 4]>,
+        pub indices: Vec<u32>,
+    }
+
+    impl Arrays {
+        /// A mesh's arrays; None for a mesh that isn't a character's skinned geoset (a missing array or a
+        /// kind the cut doesn't read).
+        pub fn of(mesh: &Mesh) -> Option<Arrays> {
+            let (Some(VertexAttributeValues::Float32x3(positions)), Some(VertexAttributeValues::Float32x3(normals)), Some(VertexAttributeValues::Float32x2(uvs)),
+                 Some(VertexAttributeValues::Uint16x4(joints)), Some(VertexAttributeValues::Float32x4(weights)), Some(Indices::U32(indices))) =
+                (mesh.attribute(Mesh::ATTRIBUTE_POSITION), mesh.attribute(Mesh::ATTRIBUTE_NORMAL), mesh.attribute(Mesh::ATTRIBUTE_UV_0),
+                 mesh.attribute(Mesh::ATTRIBUTE_JOINT_INDEX), mesh.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT), mesh.indices())
+            else { return None };
+            Some(Arrays { positions: positions.clone(), normals: normals.clone(), uvs: uvs.clone(), joints: joints.clone(), weights: weights.clone(), indices: indices.clone() })
+        }
+
+        /// Replace a mesh's arrays with these.
+        pub fn write(self, mesh: &mut Mesh) {
+            mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, VertexAttributeValues::Float32x3(self.positions));
+            mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, VertexAttributeValues::Float32x3(self.normals));
+            mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, VertexAttributeValues::Float32x2(self.uvs));
+            mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, VertexAttributeValues::Uint16x4(self.joints));
+            mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, VertexAttributeValues::Float32x4(self.weights));
+            mesh.insert_indices(Indices::U32(self.indices));
+        }
+
+        /// A vertex of the given attributes appended; its index.
+        fn push(&mut self, position: [f32; 3], normal: [f32; 3], uv: [f32; 2], joints: [u16; 4], weights: [f32; 4]) -> u32 {
+            self.positions.push(position);
+            self.normals.push(normal);
+            self.uvs.push(uv);
+            self.joints.push(joints);
+            self.weights.push(weights);
+            (self.positions.len() - 1) as u32
+        }
+    }
+
+    /// Both arms of a mesh, cut: each arm's triangles beyond its plane, clipped on it and capped.
+    pub fn cut(src: &Arrays, cutters: &[Cutter]) -> Arrays {
+        let mut out = Arrays::default();
+        for cutter in cutters {
+            clip(src, cutter, &mut out);
+        }
+        out
+    }
+
+    /// The mean of some uvs (the cap's: a texel in the middle of the skin the loop's vertices lie on, where one
+    /// vertex's could be a dark seam's).
+    fn mix_all(uvs: impl Iterator<Item = [f32; 2]>) -> [f32; 2] {
+        let (sum, n) = uvs.fold(([0.0f32; 2], 0.0f32), |(s, n), uv| ([s[0] + uv[0], s[1] + uv[1]], n + 1.0));
+        [sum[0] / n.max(1.0), sum[1] / n.max(1.0)]
+    }
+
+    /// The linear mix of two attribute arrays' values.
+    fn mix<const N: usize>(a: [f32; N], b: [f32; N], t: f32) -> [f32; N] {
+        std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
+    }
+
+    /// One arm's part of a mesh appended to `out`. A triangle with all three vertices skinned to the arm
+    /// (`ARMS_SHARE`) is kept whole when its vertices are all beyond the plane (depth 0 or more along the axis
+    /// from the cut bone), dropped when none is, and clipped when the plane crosses it: the polygon beyond the
+    /// plane, its new vertices where the plane crosses the edges (one per edge, shared by both sides' triangles,
+    /// their position, normal and uv mixed along the edge, skinned to the cut bone). The new edges form
+    /// closed loops (each directed as its triangle's winding goes); each loop is closed by a fan from a hub at
+    /// its centre in the reverse direction, so the cut is closed: the rim is the loop's own vertices (the arm's
+    /// own texture and shading to its edge) and the hub's normal is back along the axis.
+    fn clip(src: &Arrays, c: &Cutter, out: &mut Arrays) {
         let share = |v: usize| -> f32 {
-            joints[v].iter().zip(weights[v]).filter(|(&j, _)| arm.get(j as usize).copied().unwrap_or(false)).map(|(_, w)| w).sum()
+            src.joints[v].iter().zip(src.weights[v]).filter(|(&j, _)| c.chain.get(j as usize).copied().unwrap_or(false)).map(|(_, w)| w).sum()
         };
-        indices.chunks_exact(3).filter(|t| t.iter().all(|&v| share(v as usize) >= ARMS_SHARE)).flatten().copied().collect()
+        let depth = |v: u32| (Vec3::from(src.positions[v as usize]) - c.point).dot(c.axis);
+        let skin = ([c.bone, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]);
+        let mut kept: HashMap<u32, u32> = HashMap::new();
+        let mut edges: HashMap<(u32, u32), u32> = HashMap::new();
+        let mut ring: Vec<(u32, u32)> = vec![];
+        for t in src.indices.chunks_exact(3) {
+            if !t.iter().all(|&v| share(v as usize) >= ARMS_SHARE) {
+                continue;
+            }
+            let d = [depth(t[0]), depth(t[1]), depth(t[2])];
+            if d.iter().all(|&x| x < 0.0) {
+                continue;
+            }
+            let (mut poly, mut exit, mut enter): (Vec<u32>, Option<u32>, Option<u32>) = (Vec::with_capacity(4), None, None);
+            for i in 0..3 {
+                let (a, b, da, db) = (t[i], t[(i + 1) % 3], d[i], d[(i + 1) % 3]);
+                if da >= 0.0 {
+                    let v = *kept.entry(a).or_insert_with(|| {
+                        let a = a as usize;
+                        out.push(src.positions[a], src.normals[a], src.uvs[a], src.joints[a], src.weights[a])
+                    });
+                    poly.push(v);
+                }
+                if (da >= 0.0) != (db >= 0.0) {
+                    // (one vertex to an edge, from either side. Worked out from the end that comes first by place, so
+                    // the copies a uv seam makes of an edge, their ends at the same places, make the same point to
+                    // the last bit, which the cap's loop is closed by)
+                    let x = *edges.entry((a.min(b), a.max(b))).or_insert_with(|| {
+                        let (from, to) = if src.positions[a as usize] <= src.positions[b as usize] { (a, b) } else { (b, a) };
+                        let t = depth(from) / (depth(from) - depth(to));
+                        let (from, to) = (from as usize, to as usize);
+                        let normal = Vec3::from(mix(src.normals[from], src.normals[to], t)).normalize_or(Vec3::Y).to_array();
+                        out.push(mix(src.positions[from], src.positions[to], t), normal, mix(src.uvs[from], src.uvs[to], t), skin.0, skin.1)
+                    });
+                    poly.push(x);
+                    if da >= 0.0 { exit = Some(x) } else { enter = Some(x) }
+                }
+            }
+            if let (Some(e), Some(n)) = (exit, enter) {
+                ring.push((e, n));
+            }
+            for k in 1..poly.len().saturating_sub(1) {
+                out.indices.extend([poly[0], poly[k], poly[k + 1]]);
+            }
+        }
+        // the cap: each closed loop of the new edges (joined by their places, a seam's two copies of a vertex
+        // being one place), fanned from a hub at its centre against its direction
+        fn place(out: &Arrays, v: u32) -> [u32; 3] {
+            let p = out.positions[v as usize];
+            [p[0].to_bits(), p[1].to_bits(), p[2].to_bits()]
+        }
+        let mut stand: HashMap<[u32; 3], u32> = HashMap::new();
+        let mut next: HashMap<[u32; 3], [u32; 3]> = HashMap::new();
+        for &(a, b) in &ring {
+            stand.entry(place(out, a)).or_insert(a);
+            stand.entry(place(out, b)).or_insert(b);
+            next.insert(place(out, a), place(out, b));
+        }
+        let mut done: HashSet<[u32; 3]> = HashSet::new();
+        let normal = (-c.axis).to_array();
+        for &(start, _) in &ring {
+            let start = place(out, start);
+            if done.contains(&start) {
+                continue;
+            }
+            let mut chain = vec![start];
+            let mut at = start;
+            let closed = loop {
+                done.insert(at);
+                let Some(&n) = next.get(&at) else { break false };
+                if n == start {
+                    break true;
+                }
+                if done.contains(&n) || chain.len() > ring.len() {
+                    break false;
+                }
+                chain.push(n);
+                at = n;
+            };
+            if !closed || chain.len() < 3 {
+                continue;
+            }
+            let rim: Vec<u32> = chain.iter().map(|k| stand[k]).collect();
+            let uv = mix_all(rim.iter().map(|&v| out.uvs[v as usize]));
+            let centre = rim.iter().map(|&v| Vec3::from(out.positions[v as usize])).sum::<Vec3>() / rim.len() as f32;
+            let hub = out.push(centre.to_array(), normal, uv, skin.0, skin.1);
+            for k in 0..rim.len() {
+                out.indices.extend([rim[(k + 1) % rim.len()], rim[k], hub]);
+            }
+        }
     }
 
     /// Cut the body's meshes to the arms while the view is the arms', and put them back whole at any
@@ -875,13 +1253,18 @@ mod arms {
                  skins: Query<&Mesh3d, With<SkinnedMesh>>, mut meshes: ResMut<Assets<Mesh>>, mut visibility: Query<&mut Visibility>) {
         let root = player.loaded.as_ref().map(|l| l.root);
         let wanted = if fp.seen == Some(Body::Arms) { root } else { None };
+        // (the gun kept up while the arms are the view: the controlled character's only)
+        player.fp_ready = wanted.is_some() && fp.ready;
+        for u in squad.0.iter_mut() {
+            u.fp_ready = false;
+        }
         if fp.arms.root != wanted {
             // (the body that was cut is whole again, its stowed guns shown as `weapon_fx` places them;
             // a body that's gone leaves nothing to restore)
             if fp.arms.root.is_some() {
-                for (handle, indices) in fp.arms.cut.drain(..) {
+                for (handle, original) in fp.arms.cut.drain(..) {
                     if let Some(mesh) = meshes.get_mut(&handle) {
-                        mesh.insert_indices(indices);
+                        *mesh = original;
                     }
                 }
                 for u in std::iter::once(&mut *player).chain(squad.0.iter_mut()) {
@@ -890,24 +1273,37 @@ mod arms {
             }
             fp.arms.root = None;
             if let (Some(root), Some(l)) = (wanted, player.loaded.as_ref()) {
-                let arm = bones(&l.model, fp.arms.cut_at);
+                let cutters = cutters(&l.model, fp.arms.cut_at);
                 let mut kept = (0, 0);
                 for e in children.iter_descendants(root) {
                     let Ok(handle) = skins.get(e) else { continue };
+                    // (a mesh the character's copies share is cut once)
+                    if fp.arms.cut.iter().any(|(h, _)| *h == handle.0) {
+                        continue;
+                    }
                     let Some(mesh) = meshes.get_mut(&handle.0) else { continue };
-                    let (Some(Indices::U32(was)), Some(VertexAttributeValues::Uint16x4(joints)), Some(VertexAttributeValues::Float32x4(weights))) =
-                        (mesh.indices().cloned(), mesh.attribute(Mesh::ATTRIBUTE_JOINT_INDEX).cloned(), mesh.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT).cloned())
-                    else { continue };
-                    let now = arm_triangles(&was, &joints, &weights, &arm);
-                    kept = (kept.0 + now.len() / 3, kept.1 + was.len() / 3);
-                    mesh.insert_indices(Indices::U32(now));
-                    fp.arms.cut.push((handle.0.clone(), Indices::U32(was)));
+                    let Some(src) = Arrays::of(mesh) else { continue };
+                    let now = cut(&src, &cutters);
+                    kept = (kept.0 + now.indices.len() / 3, kept.1 + src.indices.len() / 3);
+                    fp.arms.cut.push((handle.0.clone(), mesh.clone()));
+                    now.write(mesh);
                 }
                 fp.arms.root = Some(root);
                 if std::env::var("BF_FIRST_PERSON_LOG").is_ok() {
-                    println!("first person arms: {} of {} triangles kept, {} meshes", kept.0, kept.1, fp.arms.cut.len());
+                    println!("first person arms: {} triangles of {} after the cut and its caps, {} meshes", kept.0, kept.1, fp.arms.cut.len());
                 }
             }
+        }
+        if fp.seen == Some(Body::Arms) && std::env::var("BF_FIRST_PERSON_LOG").is_ok() && player.sim_time >= fp.log_at {
+            fp.log_at = player.sim_time + LOG_EVERY;
+            let bone_at = |name: &str| -> Vec3 {
+                let (Some(l), (eye, turn)) = (player.loaded.as_ref(), camera::view(&player)) else { return Vec3::ZERO };
+                let Some(b) = l.model.bones.iter().position(|&b| b == h(name)) else { return Vec3::ZERO };
+                let local = player.last_world[b].transform_point3(Vec3::ZERO);
+                turn.inverse() * (Quat::from_rotation_y(player.yaw) * local + player.position + Vec3::Y * (player.height + player.lift_now) - eye)
+            };
+            println!("t={:.2} first person arms: grip in the camera's space {:.3}, held offset {:.3}, R elbow {:.3} R hand {:.3} L elbow {:.3} L hand {:.3}", player.sim_time,
+                     grip_in_camera(&player).unwrap_or(Vec3::ZERO), fp.hand, bone_at("Bip01 R Forearm"), bone_at("Bip01 R Hand"), bone_at("Bip01 L Forearm"), bone_at("Bip01 L Hand"));
         }
         // the guns that hang on the body, not in a hand: out of the arms view (the body they hang from
         // isn't drawn); `weapon_fx` shows them again when it places them
@@ -967,20 +1363,102 @@ mod tests {
         assert!((side * Vec3::Y - Vec3::Y).length() < 1e-5);
     }
 
-    /// The arms' triangles: a triangle stays when all three of its vertices have at least ARMS_SHARE of
-    /// their skin weight on the arm bones; one with a vertex on the torso goes.
+    /// A tube along x from -1 to 1 (8 sides, 0.1 m across), one ring at each end, all skinned to bone 1: every
+    /// one of its 16 triangles crosses the plane at x = 0.
+    fn tube() -> arms::Arrays {
+        let n = 8usize;
+        let mut a = arms::Arrays::default();
+        // (each ring of n + 1 vertices: the last is the first again with a uv of 1, the seam a texture's wrap
+        // makes in a mesh)
+        for x in [-1.0f32, 1.0] {
+            for k in 0..=n {
+                let th = (k % n) as f32 / n as f32 * std::f32::consts::TAU;
+                a.positions.push([x, th.cos() * 0.1, th.sin() * 0.1]);
+                a.normals.push([0.0, th.cos(), th.sin()]);
+                a.uvs.push([k as f32 / n as f32, (x + 1.0) / 2.0]);
+                a.joints.push([1, 0, 0, 0]);
+                a.weights.push([1.0, 0.0, 0.0, 0.0]);
+            }
+        }
+        for k in 0..n {
+            let (a0, a1, b0, b1) = (k as u32, (k + 1) as u32, (n + 1 + k) as u32, (n + 2 + k) as u32);
+            // (the outward side faces the camera: counter-clockwise from outside)
+            a.indices.extend([a0, a1, b1, a0, b1, b0]);
+        }
+        a
+    }
+
+    /// The arm's cut across a tube: nothing of it is left on the near side of the plane, the cut's new edge
+    /// and its cap close each other (every edge in the plane has its reverse, by position), the cap faces
+    /// back along the axis and is skinned to the cut bone, and the tube's far end stays as it was.
     #[test]
-    fn the_arms_keep_the_triangles_skinned_to_them() {
-        // bones: 0 torso, 1 forearm, 2 hand (the arm: 1 and 2)
-        let arm = [false, true, true];
-        // vertices 0-2 on the forearm and the hand (0.6 + 0.4 and 1.0), 3 on the torso, 4 half and half
-        let joints = [[1, 2, 0, 0], [2, 0, 0, 0], [1, 0, 0, 0], [0, 0, 0, 0], [1, 0, 0, 0]];
-        let weights = [[0.6, 0.4, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0], [0.5, 0.5, 0.0, 0.0]];
-        // triangles (0 1 2) and (2 3 4) and (0 2 4)
-        let indices = [0, 1, 2, 2, 3, 4, 0, 2, 4];
-        let kept = arms::arm_triangles(&indices, &joints, &weights, &arm);
-        // (the second has the torso's vertex 3; the third's vertex 4 has exactly half on the arm: kept)
-        assert_eq!(kept, vec![0, 1, 2, 0, 2, 4]);
+    fn the_arm_is_cut_clean_and_capped() {
+        let src = tube();
+        let cutter = arms::Cutter { chain: vec![false, true], point: Vec3::ZERO, axis: Vec3::X, bone: 1 };
+        let out = arms::cut(&src, &[cutter]);
+        assert!(out.positions.iter().all(|p| p[0] >= -1e-6), "all beyond the plane");
+        assert!(out.indices.iter().all(|&i| (i as usize) < out.positions.len()));
+        let key = |i: u32| { let p = out.positions[i as usize]; [(p[0] * 1e4).round() as i32, (p[1] * 1e4).round() as i32, (p[2] * 1e4).round() as i32] };
+        let mut edges: std::collections::HashSet<([i32; 3], [i32; 3])> = std::collections::HashSet::new();
+        for t in out.indices.chunks_exact(3) {
+            for i in 0..3 {
+                edges.insert((key(t[i]), key(t[(i + 1) % 3])));
+            }
+        }
+        let flat: Vec<_> = edges.iter().filter(|(a, b)| a[0] == 0 && b[0] == 0).collect();
+        assert!(flat.len() >= 32, "the cut has its 16 edges and the cap's 16 spokes");
+        assert!(flat.iter().all(|(a, b)| edges.contains(&(*b, *a))), "every edge in the plane is met by its reverse: the cut is closed");
+        // (the cap: its triangles lie in the plane, face back along the axis, and are skinned to bone 1 alone)
+        let mut caps = 0;
+        for t in out.indices.chunks_exact(3) {
+            let p = |i: u32| Vec3::from(out.positions[i as usize]);
+            if t.iter().all(|&i| out.positions[i as usize][0].abs() < 1e-6) {
+                let normal = (p(t[1]) - p(t[0])).cross(p(t[2]) - p(t[0]));
+                assert!(normal.dot(Vec3::NEG_X) > 0.0, "the cap faces back along the axis");
+                assert!(t.iter().all(|&i| out.joints[i as usize] == [1, 0, 0, 0] && out.weights[i as usize] == [1.0, 0.0, 0.0, 0.0]));
+                caps += 1;
+            }
+        }
+        assert_eq!(caps, 16, "a fan of one triangle a new edge");
+        // (the far ring's 9 vertices, the seam's copy included, are the source's, the rest the 17 new on the
+        // plane, one for each of the tube's 9 + 8 edges the plane crosses, and the cap's hub)
+        assert_eq!(out.positions.iter().filter(|p| p[0] > 0.99).count(), 9);
+        assert_eq!(out.positions.iter().filter(|p| p[0].abs() < 1e-6).count(), 17 + 1);
+    }
+
+    /// A triangle with a vertex mostly on the body (under ARMS_SHARE on the arm's bones) is dropped, a triangle
+    /// wholly beyond the plane is kept as it is and one wholly before it is dropped.
+    #[test]
+    fn the_cut_keeps_the_arms_own_triangles() {
+        let mut a = arms::Arrays::default();
+        let mut vertex = |x: f32, y: f32, joint: u16| {
+            a.positions.push([x, y, 0.0]);
+            a.normals.push([0.0, 0.0, 1.0]);
+            a.uvs.push([0.0, 0.0]);
+            a.joints.push([joint, 0, 0, 0]);
+            a.weights.push([1.0, 0.0, 0.0, 0.0]);
+        };
+        // 0-2 on the arm beyond the plane, 3 on the body beyond it, 4 and 5 on the arm before it
+        for (x, y, joint) in [(1.0, 0.0, 1), (2.0, 0.0, 1), (1.5, 1.0, 1), (1.0, 1.0, 0), (-1.0, 0.0, 1), (-2.0, 0.0, 1)] {
+            vertex(x, y, joint);
+        }
+        // (0 1 2) beyond and on the arm; (0 1 3) has the body's vertex; (4 5 4) is before the plane
+        a.indices = vec![0, 1, 2, 0, 1, 3, 4, 5, 4];
+        let cutter = arms::Cutter { chain: vec![false, true], point: Vec3::ZERO, axis: Vec3::X, bone: 1 };
+        let out = arms::cut(&a, &[cutter]);
+        assert_eq!(out.indices, vec![0, 1, 2], "only the first triangle is left, as it was");
+        assert_eq!(out.positions.len(), 3);
+    }
+
+    /// A gun's drawn scale: its class's length over its own, held between SCALE_MIN and SCALE_MAX of it.
+    #[test]
+    fn a_gun_is_drawn_to_its_classs_length() {
+        let frame = Frame { grip: Vec3::ZERO, length: 0.8, toe: 0.0 };
+        let fit = |reach: f32, back: f32| Fit { reach, back, up: Vec3::Y };
+        assert!((fit(0.6, 0.2).scale(&frame) - 1.0).abs() < 1e-6, "a gun of the class's length is drawn as it is");
+        assert!((fit(1.1, 0.4).scale(&frame) - 0.8 / 1.5).abs() < 1e-6, "a longer one is scaled down to it");
+        assert_eq!(fit(0.2, 0.1).scale(&frame), SCALE_MAX, "a tiny one is enlarged no further than SCALE_MAX");
+        assert_eq!(fit(2.5, 0.5).scale(&frame), SCALE_MIN, "a huge one is reduced no further than SCALE_MIN");
     }
 
     /// The hooks' times: `<s>,<s>...` read in order, what isn't a number left out.
