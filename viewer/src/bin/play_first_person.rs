@@ -344,9 +344,30 @@ impl Default for FirstPerson {
 pub fn plugin(app: &mut App) {
     let playing = in_state(AppState::Playing);
     app.init_resource::<FirstPerson>()
+        .add_systems(Update, reap.before(follow_camera).run_if(playing.clone()))
         .add_systems(Update, toggle.after(read_input).before(follow_camera).run_if(playing.clone()).run_if(not(in_state(editor::EditorMode::Edit))))
         .add_systems(Update, viewmodel.after(update_weapons).before(move_tracers).run_if(playing.clone()).run_if(not(in_state(editor::EditorMode::Edit))))
         .add_systems(Update, arms::apply.after(update_weapons).before(move_tracers).run_if(playing.clone()).run_if(not(in_state(editor::EditorMode::Edit))));
+}
+
+/// The guns of a body that has gone go with it. The gun view-model's weapon entities hang under the camera's
+/// rig, not under their character's body, so a body despawned from outside (the map editor's edit mode takes
+/// the squad's bodies out of the world, a restart or a respawn makes new ones, a level's end clears the map)
+/// would leave them in front of the camera. Runs in every mode, so the edit mode's camera has none.
+fn reap(mut commands: Commands, mut fp: ResMut<FirstPerson>, bodies: Query<(), With<Transform>>) {
+    let Some(holder) = fp.holder else { return };
+    if bodies.contains(holder) {
+        return;
+    }
+    for held in fp.held.drain(..) {
+        if let Ok(mut gun) = commands.get_entity(held.gun) {
+            gun.despawn();
+        }
+    }
+    (fp.holder, fp.shown) = (None, false);
+    if std::env::var("BF_FIRST_PERSON_LOG").is_ok() {
+        println!("first person: the body the guns belonged to is gone, and they with it");
+    }
 }
 
 /// The times a hook names (`<s>,<s>...`), in order.

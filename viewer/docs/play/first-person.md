@@ -154,7 +154,7 @@ shows the empty view.
 | **A cutscene** | suspended while a script's camera is the view (`script::Cutscenes::camera_shown`, the level's end cameras and `BF_SCRIPT_CAM` too): the controlled character is drawn in the scenes staged for the follow camera, and the view comes back after, the camera easing in |
 | **Knocked down**, not in the world, the editor's stand-in | suspended (the third person on the body); the view comes back when they get up |
 | **The test tools' free camera** (F) | suspended while it is on |
-| **The map editor's edit mode** | its own camera and keys; the view doesn't act. F5 into play keeps the view |
+| **The map editor's edit mode** | its own camera and keys; the view doesn't act, and the gun view-model goes with the squad's bodies (`reap`: its weapon entities hang under the camera's rig, not under their body, so a body despawned from outside, by the editor, a restart or a level's end, would leave them in front of the camera). F5 into play keeps the view |
 | **A level switch** | the view stays |
 
 ## Checked
@@ -186,6 +186,9 @@ BF_TEST_GOTO=0,0,0,0`, or e34's start, `BF_MAP=e34 BF_NO_SQUAD=1 BF_TEST_GOTO=-9
 * **P** (`BF_TEST_FIRST_PERSON=1.5,3.5`): in two frames at 15 fps the camera runs in to the head and the gun rises; out, the body
   comes back see-through as the camera leaves it. In a test session `BF_TEST_KEYS="1.5,p;3.0,backslash"` turns the view on and
   then opens the scenery menu (its title reads "(\ / Esc: close)").
+* **The editor and a level switch**: `--test BF_FIRST_PERSON=gun BF_TEST_EDIT=2.0 BF_TEST_PLAY=4.5` leaves the edit camera
+  with no gun in front of it and the new body's gun back when play starts; `BF_TEST_LEVEL=2.0,sdm_e34` keeps the view on
+  the new map with its gun. (Before `reap` the gun stayed in front of the edit camera.)
 * **A hand-over** (`BF_TEST_SELECT=1,2.0`), **a death** (`BF_TEST_DIE=2`: the death camera for the 4 s, the next member's view
   after it) and **e34's opening cutscene** (the view comes back at t = 23 s, when it ends).
 * **The arms** (Tex, Hawk, Brutus, Flint; both the cuts): the arms and the gun in the ready pose, the real reload (the left hand
