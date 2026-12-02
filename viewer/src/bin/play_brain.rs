@@ -498,10 +498,12 @@ pub struct Brain {
     pub gun_bonus: f32,
     /// the contact it fires at (the hostiles it knows are its character's, `Player::sensor`)
     target: Option<Who>,
-    /// who shot at it since the last frame (registered by the next `sense`), and whether through the quick goal
-    /// ADD OBJ TO CONTACTS (it knew no enemy: EVT_DAMAGED_NO_ENEMIES / EVT_SHOT_AT_NO_ENEMIES post EVT_USER1, whose
-    /// quick goal adds it and posts EVT_FIRST_ENEMY_KNOWN, 0x3a7e9), not the damage handler's own registration
-    attacked: Option<(Who, bool)>,
+    /// who shot at it since the last frame (registered by the next `sense`). It posts no EVT_FIRST_ENEMY_KNOWN itself
+    /// (#389): a hit on a brain that knew no enemy posts EVT_DAMAGED_NO_ENEMIES only (0x3e8e4-0x3e95c), whose USER2
+    /// (100) is the queue's front, as a near miss's USER9 (99) is, so EVT_USER1 (15.1, one-shot) goes at the step's
+    /// end and its quick goal ADD OBJ TO CONTACTS never runs. The contact the demo registers (its stand-in for the
+    /// shooter learned) is identified by the next sense steps and posts the event as the scan does, once seen
+    attacked: Option<Who>,
     /// the characters a call for help told it of since the last frame, which a quick goal made contacts
     /// (ADD OBJ TO CONTACTS: a friend's death names its killer, play_alarm.rs), registered by the next `sense`
     learned: Vec<Who>,
@@ -957,7 +959,8 @@ impl Sensor {
 
     /// FUN_000481c0's sight factor for `who`: ENGAGED when it is a contact already, or when the alert state is
     /// set (brain+0x770, read first at 0x481ca: an alerted brain sees every candidate 15% farther; #389), else 1.
-    /// (Its brain+0x1d8 branch, written only by a saved record's restore, isn't modelled.)
+    /// (Its brain+0x1d8 branch isn't modelled: over 1.01 while GOAL_INVESTIGATE_CLOSE runs, whose start writes 1.1
+    /// there, 0x32b35, and its end 1.0, 0x32b7c; 1.0 from the constructor, 0x166aa, and a saved record's at 0x4911c.)
     fn engaged(&self, who: Who) -> f32 {
         if self.alert != 0 || self.knows(who) { ENGAGED } else { 1.0 }
     }
@@ -1641,7 +1644,7 @@ pub fn attacked(u: &mut Player, by: Who, hit: bool) {
         if !knows && b.home.is_some() && !b.follows {
             b.go_home = true;
         }
-        b.attacked = Some((by, !knows));
+        b.attacked = Some(by);
     }
     u.brain = Some(b);
 }
@@ -1674,17 +1677,13 @@ pub fn sense(m: &mut Player, me: usize, sight: &[Seen], game: &Game, dt: f32) ->
     // scan set) and the awareness record's 4 s timer (the timer list's tick, 0x1b0d7); a round fired last frame is
     // the attack check's pass (brain+0x784 zeroed, 0x25374)
     step_alert(m, &b.label, log, dt);
-    // the shooter it was told of: a contact now (not one on its own side); through the quick goal ADD OBJ TO
-    // CONTACTS (it knew no enemy) a new one posts EVT_FIRST_ENEMY_KNOWN (0x3a7c7-0x3a7ef)
-    if let Some((who, quick)) = b.attacked.take() {
+    // the shooter it was told of: a contact now (not one on its own side). (No EVT_FIRST_ENEMY_KNOWN here: USER1's
+    // quick goal ADD OBJ TO CONTACTS never runs under USER2 or USER9, `Brain::attacked`; the scan below posts it once
+    // the contact is identified and seen)
+    if let Some(who) = b.attacked.take() {
         if let Some(s) = sight.iter().find(|s| s.who == who && s.target && damage::hostile(s.team, team)) {
-            if m.sensor.remember(who, s.hips) {
-                if log {
-                    println!("t={:.2} brain {}: shot at by {who:?} {:.1} m off: a contact", m.sim_time, b.label, eye.distance(s.hips));
-                }
-                if quick {
-                    first_known(m, &mut b, game, who, "the quick goal ADD OBJ TO CONTACTS (shot while it knew no enemy)");
-                }
+            if m.sensor.remember(who, s.hips) && log {
+                println!("t={:.2} brain {}: shot at by {who:?} {:.1} m off: a contact", m.sim_time, b.label, eye.distance(s.hips));
             }
         }
     }
@@ -1916,9 +1915,10 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
         b.go_home = true;
     }
     if called.busy {
-        // (a call's goal over GOAL_ALERT's 26, USER9's INVESTIGATE_GUARD at 99, erases it: drawn again after, #389)
+        // (a call's goal over GOAL_ALERT's 26, USER9's INVESTIGATE_GUARD at 99, erases it: drawn again after, #389. Its
+        // end resets the route (0x28e70); the guard's start reset it too and walks none, FUN_000337f0)
         if alert::running(m) {
-            alert::erase(m, &b.label, "a call's goal of a higher event starts over it");
+            alert::erase(m, graph.as_deref_mut(), &b.label, "a call's goal of a higher event starts over it");
         }
         npc.face = m.yaw;
         m.npc = Some(npc);
@@ -2306,10 +2306,11 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
 }
 
 /// The fight is over for `m` (no contact left): the attack goal's and the pursuit's state dropped, the route reset and
-/// the cover point let go, once (nothing to do without an attack goal drawn). Its goals' ends reset the route (FUN_0002e7b0,
-/// the attack goals', 0x28e70 PURSUE's, 0x2f900 ATTACK_COVER's and 0x36b50 DEBUG1's, which unclaim the cover point).
+/// the cover point let go, once (nothing to do without an attack goal drawn, or a fight held under GOAL_ALERT, #389:
+/// `Goals::fight_held`). Its goals' ends reset the route (FUN_0002e7b0, the attack goals', 0x28e70 PURSUE's, 0x2f900
+/// ATTACK_COVER's and 0x36b50 DEBUG1's, which unclaim the cover point).
 fn fight_ended(m: &mut Player, cover: &mut cover::Cover, mut g: Option<&mut bf_viewer::bf::nav::Graph>) {
-    if m.goals.attack.is_none() {
+    if m.goals.attack.is_none() && !m.goals.fight_held {
         return;
     }
     m.goals.fight_over();

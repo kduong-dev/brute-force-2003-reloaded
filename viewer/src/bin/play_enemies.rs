@@ -260,8 +260,12 @@ pub struct State {
     /// the reactions' cooldowns left (s): knock-down, stun (brain+0xd4, +0xe4)
     pub cooldowns: [f32; 2],
     /// damage events posted during a reaction, waiting for it to end: (the entry's priority, the
-    /// event, the yaw that faces the shooter). The brain's event heap (brain+0x404, FUN_0001d800)
-    /// keeps them: the damage entries don't decay (h_f167afaa 86.86, and EVT_USER2's 0)
+    /// event, the yaw that faces the shooter). The demo's: in the game the decay 86.86 (the damage
+    /// entries') leaves the priority as it is but marks a one-shot, which the brain's event heap
+    /// (brain+0x404, FUN_0001d800) keeps past an AI step only as its front (FUN_0001b4b0's second
+    /// pass; #388, #389), and EVT_USER2's 0 keeps it until taken; whether a hit's event outlives a
+    /// reaction (the front, or refreshing the reaction's own, FUN_000161b0) isn't traced. Under
+    /// GOAL_ALERT's 26 a one-shot goes (`step`)
     pub queued: Vec<(f32, i64, Option<f32>)>,
     /// its brain is off (BF_TEST_NPC's `frozen`: the takes' trainer freeze, brain mode 6, which
     /// gets no damage message, 0x3dd83): no reactions
@@ -388,6 +392,14 @@ pub fn reaction_playing(u: &Player) -> bool {
     u.enemy.motion.is_some_and(|m| reaction(m.mt))
 }
 
+/// Whether a damage event of `u`'s, due (`State::pending`) or waiting (`State::queued`), has a personality entry over
+/// `priority`: the involuntary EVT_USER2 (100) a hit on a brain that knew no enemy posts (#389). GOAL_ALERT's take (26)
+/// waits for it, as the queue's front: the stun or knock-down it draws comes first.
+pub fn pending_over(u: &Player, game: &Game, priority: f32) -> bool {
+    let over = |event: i64| game.personality_entry(u.enemy.personality, event).is_some_and(|e| e.priority > priority);
+    u.enemy.pending.is_some_and(|(_, event, _)| over(event)) || u.enemy.queued.iter().any(|&(_, event, _)| over(event))
+}
+
 /// The speed (m/s) motion type `mt` moves at, by FUN_0012c6c0 with the stick (the drive's
 /// request) at full: the type's crouch walk for MT_CROUCH_WALK, walk for the walking types, run
 /// for the running ones, dash for MT_DASH, 0 for the rest.
@@ -442,11 +454,14 @@ pub fn drive(u: &mut Player, mt: i64, goal: Option<Vec2>, ready: bool) {
 /// brain+0x14 bit 1 cleared); the brain's CBT_DAMAGED case begins by testing that bit (0x3e528:
 /// `test byte [brain+0x14], 2`, out with it clear), so no record, no event and no reaction (#200
 /// take03: the Confed Marine hit by his own Orbital Beam stays in motion state 19 through both
-/// hits). While an event is due or a reaction plays the event waits
+/// hits). While an event is due or a reaction plays the event waits in the demo
 /// (`State::queued`): STUN and KNOCKDOWN are uninterruptible goals (class 0x30 in the goal table
-/// 0x4a5908, filled by FUN_000560c0; the event processing tests 0x20), and the brain takes the
-/// queued events, highest priority first, once the reaction's goal is done (`step`), when the
-/// cooldowns mostly refuse them (not a knock-down 2.0 s into the Heavy's 2.17 s stunned2).
+/// 0x4a5908, filled by FUN_000560c0; the event processing tests 0x20), so the game takes no event
+/// meanwhile, and a one-shot (the damage entries' decay 86.86) stays queued only as the front at
+/// each AI step's end (FUN_0001b4b0's second pass: the priority doesn't decay); whether it outlives
+/// the reaction isn't traced. The demo takes the queued events, highest priority first, once the
+/// reaction's goal is done (`step`), when the cooldowns mostly refuse them (not a knock-down 2.0 s
+/// into the Heavy's 2.17 s stunned2).
 pub fn damaged(u: &mut Player, game: &Game, amount: f32, way: Vec3) {
     // (the controlled character's brain is off: see above)
     if !enemy(u) || u.dead || u.enemy.frozen || u.controlled || amount <= 0.0 {

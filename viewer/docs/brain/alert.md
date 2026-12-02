@@ -46,9 +46,13 @@ has been watched long enough, and only then does its alert state go up and GOAL_
   and the test map's NPCs set to fight; the squad's AI and the controlled character stay at 0.
 * **EVT_FIRST_ENEMY_KNOWN** (88; `first_known`): posted **once in a brain's life** (brain+0x3c4 bit 5, cleared only by
   the brain's init) by the scan for the first contact seen this step and identified (0x44346-0x443e5), or by the quick
-  goal ADD OBJ TO CONTACTS as it adds a character (0x3a7e9: a friend's death named the killer, or a shot while it knew
-  no enemy). The event goes to the goal queue at the personality entry's priority; only **h_e399930f** has one (26,
-  decay 0, GOAL_ALERT). Without an entry nothing comes of it, and the bit is set all the same.
+  goal ADD OBJ TO CONTACTS as it adds a character (0x3a7e9), which runs when its EVT_USER1 entry is taken: a friend's
+  death named the killer (`learned`). **A hit or a near miss posts none**: on a brain that knew no enemy their USER2
+  (100: the stun or knock-down) or USER9 (99: INVESTIGATE_GUARD) is the front of the queue, so USER1 (15.1, a one-shot)
+  goes at the step's end and its quick goal never runs (`Brain::attacked`); the demo's contact for the shooter is
+  identified and posts the event by the scan's rule, once seen. The event goes to the goal queue at the personality
+  entry's priority; only **h_e399930f** has one (26, decay 0, GOAL_ALERT). Without an entry nothing comes of it, and
+  the bit is set all the same.
 
 ### Who alerts
 
@@ -60,14 +64,17 @@ militia. Its other entries are its parent h_f0330ad7's (`default`'s line and one
 
 The goal machine takes the event at once over anything under 26: the fight's EVT_ENEMY_SEEN (18), PATH_TOWARD_HOME
 (20.19), the fallback (20.17), EVT_SHOT_AT (20.15), the damage events (21, -20.2), the throw's (21.5, 21.75), the calls
-(14.x). **Not** over a dodge, a stun or a knock-down (class 0x30), a grenade throw (0x22) or a scripted goal: the event
-waits them out (`alert::run`, and `think`'s order). While it waits or runs the one-shot events under it go at the step's
-end (FUN_0001b4b0): the calls (`alarm::outrank` takes 26), EVT_SHOT_AT (`restart::outranked`), the throw's
-(`throw::take`) and a hit's (`enemies::step`; a hit's event still due is only queued, so ALERT is taken over it). Above
-26 the demo has USER9's INVESTIGATE_GUARD (99) and the involuntary EVT_USER2 (100: a hit while it knew no enemy draws a
-stun or a knock-down): either erases ALERT, and the event, not consumed, draws it again from its start once it is over
-(`alert::erase`: the flood, the LONG post and state 0 again). On e23 with the squad on, 832fe760 shot from behind took
-ALERT at once (the quick goal's EVT_FIRST_ENEMY_KNOWN), was stunned 0.34 s later, and alerted again as the stun ended.
+(14.x). **Not** over a dodge, a stun or a knock-down (class 0x30), a grenade throw (0x22) or a scripted goal, nor
+**behind an event over 26 still due**, which is the front of the queue and taken first (a hit's USER2 waits 0.3 s before
+its reaction plays: `enemies::pending_over`): the event waits them out (`alert::run`, and `think`'s order). While it
+waits or runs the one-shot events under it go at the step's end (FUN_0001b4b0): the calls (`alarm::outrank` takes 26),
+EVT_SHOT_AT (`restart::outranked`), the throw's (`throw::take`) and a hit's (`enemies::step`; a hit's event under 26
+still due is only queued, so ALERT is taken over it). Above 26 the demo has USER9's INVESTIGATE_GUARD (99) and the
+involuntary EVT_USER2 (100: a hit while it knew no enemy draws a stun or a knock-down): either erases a running ALERT,
+and the event, not consumed, draws it again from its start once it is over (`alert::erase`: the route reset, the flood,
+the LONG post and state 0 again). On e23 with the squad on, 832fe760 shot from behind identifies Tex (11.4 m) 0.2 s
+after the hit and posts the event, which waits behind the hit's USER2 and its stun, and **alerts once**, as the stun
+ends (Verified).
 
 * **Within 15 m** the contact is identified in the frame of its first sight, so ALERT is the brain's first goal: no
   attack goal and no call for help before it (take06, take01's 832fe760, take08's fe760). The demo tests a new contact
@@ -105,7 +112,10 @@ ALERT at once (the quick goal's EVT_FIRST_ENEMY_KNOWN), was stunned 0.34 s later
     (the enemy's last-seen place, FUN_00023a80), which GOAL_INVESTIGATE can't go to and refuses; state 3;
   * **state 3**: done once the alert motion's flag is clear.
 * **The end**: the route reset; its own event popped; then PATH_TOWARD_HOME when the run took it out of its home area
-  (take01's and take08's 832fe760), else the fresh attack goal.
+  (take01's and take08's 832fe760), else the fresh attack goal. The attack goal erased under ALERT takes its own state
+  with it (the approach, the pursuit, the stuck handling's ATTACK_GUARD, the goals pushed over it: `Goals::attack_erased`)
+  and the fight is held (`fight_held`): if its contacts go while ALERT or the walk home after it runs, the fight's end
+  runs all the same (`fight_ended`, `fight_over`), so nothing of it outlives into the next fight.
 
 | post | event | radius | subject | when |
 |---|---|---|---|---|
@@ -143,6 +153,13 @@ BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="25,m
 BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="24,me,-63.59,51.01,26" BF_TEST_PUT="24.5,h_eef1a370,-64.12,46.83,0" BF_TEST_TURN=25.5,10 BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_GOAL_WATCH=0.05 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # the refusal: a tutorial Red Hand given the alert personality, put 12 m from Tex (the tutorial has no alert point)
 BF_MAP=tutorial BF_TEST_GOTO=89,-55,89,-55 "BF_TRIGGER_FIRE=trigger_router_spawn_first_patrol,USER1,1" BF_TEST_PUT="5,TUTORIAL_terrorist_2,89,-67,180" BF_TEST_PERSONALITY="TUTORIAL_terrorist_2,h_e399930f" BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_ALARM_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# a shot from behind: the squad on, Tex warped at 25 s turned from the camp; a squad member's round hits 832fe760 (h_f5f8f2ca) from
+# behind: it identifies Tex, is stunned and alerts once
+BF_MAP=e23 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="25,me,-57.7,64.8,180" BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_ALARM_LOG=1 BF_ENEMY_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# Tex opening fire from 19 m: no squad, the Frag Ugly put facing away, the others put far off; its fight first, ALERT after the clock
+BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="25,me,-57.7,64.8,0" BF_TEST_PUT="24.5,h_eef1a370,-64.12,46.83,20,5000;24.5,h_f5f8f2ca,-26,94;24.5,h_e2d31cac,-28,92;24.5,h_e880d3c3,-34,94;24.5,h_e8008de4,-36,96;28.5,h_14b9e823,-30,90;28.5,h_e187e355,-32,92" BF_TEST_AIM_HOSTILE=26 BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_ALARM_LOG=1 BF_ENEMY_LOG=1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# state 0's turn: take01's staging with 832fe760 put 55 degrees off Tex and no turn hook
+BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="25,me,-57.7,64.8,0" BF_TEST_PUT="25,h_eef1a370,-64.12,46.83,-160;25,h_f5f8f2ca,-51.12,55.33,90" BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_ALARM_LOG=1 BF_GOAL_WATCH=0.05 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 ```
 
 To see the alert overlay, add `BF_VIEW_YAW=0.7 BF_CAMERA_DISTANCE=6 BF_NO_HUD=1` to take01's recipe (the drawn view turned off Tex's
@@ -188,7 +205,29 @@ answers.md §13 correct them.)
   lines the same, the leader identified at 20.93 s by its scores); #388's take08 first pair (the same 60 lines but the
   Molotov's toggle, 0.14 s sooner, as above); #385's ledge Ugly ATTACK_VARY cycle (its lines and `vary` rows the same; the
   alerter walking back from far off now alerts). #386's throws by the Frag Ugly h_eef1a370 come after its ALERT now (the
-  entrenched throw at 27.60 s on its clock, after ALERT's 7.8 s, where main's came at 25.87): the game's order, as take06 shows.
+  entrenched throw at 27.60 s on its clock, after ALERT's 7.8 s, where main's came at 25.87): the game's order, as take06
+  shows; #386's recipes but take06's own give it the parent personality since the review round (above).
+* **The review round** (the same recipes and these, against main's exe 498359d):
+  * **A shot from behind** (the recipe above, the squad on): 832fe760 is hit at 29.13 s by
+    a squad member 16.8 m off (DEBUG1, as main), identifies Tex 11.4 m off at 29.33 s and posts the event; the hit's USER2
+    is due then and its stun plays 29.47-30.73 s; **ALERT starts once, at 30.73 s, with one LONG post** (main throws a
+    grenade at 30.73 s instead). No ALERT before the stun, none erased.
+  * **Tex opening fire from 19 m** (no squad, the Frag Ugly put facing away, `BF_TEST_AIM_HOSTILE=26`): the same lines as
+    main to 30.53 s, the cover and fight first (DEBUG1, ATTACK_COVER done, ATTACK_VARY failing at its home area's edge,
+    DEBUG1 again at 27.87 s); identified at 30.53 s after **4.27 s** of unbroken sight, its perception 0.50: the 4 s timer
+    the second DEBUG1 draw started still runs (+0.25), so 2 x (2.6 - 0.5) = 4.2 s and a step, where take01's 83302960
+    (the timer run out, 0.25) needs 4.7 s. ALERT then: the point 0.7 m off, done 1.27 s later, the attack goal drawn afresh.
+  * **State 0's turn**: 832fe760 put 55 degrees off Tex (heading 90, no turn hook): its view turns at 162 degrees a second
+    and it fires in its state 0: its alert state goes 1 -> 2 (a round the step before) **0.47 s into state 0**, at
+    25.40 s; in the take01 recipe 0.33 s in. take01's 832fe760 fired none in its state 0 (its view about 115 degrees
+    off, inferred from the take, with breaks of sight): see Not done.
+  * take01's staging: both alerters' numbers as above (identified 4.73 s, the overlay 28.47-32.00, CLOSE every 3.00 s, the
+    arrival 1.97 m); take06's: the same as round one; the tutorial's first patrol: 300 frames, **0 differ**.
+  * #386's throws with the Frag Ugly given its parent personality (`BF_TEST_PERSONALITY="h_eef1a370,h_f0330ad7"`, the
+    recipes of [test-hooks.md](test-hooks.md)): the ENTRENCHED throws at 25.87 and 37.87 s as main; MOVE_BACK taken over at
+    22.33 s ("MOVE_BACK over: GOAL_THROW_GRENADE takes over"), the use at 22.53, done 23.60 s; the cover grenadier's push at
+    16.93 s (14.5 m, power 0.36), done 18.27 s ("its cover goal goes on"): #386's numbers. The crouch recipe gives main's
+    lines (the throw plays at 31.13 s: on main too the Ugly hasn't reached its crouch, see test-hooks.md).
 * Unit tests: the identification's distances and times (4.7, 4.2, 5.5, 3.5 s), the alert state's steps, the stealth
   terms, the goal's timers at the 1/15 s step, `outrank` with 26, the bare position's refusal, the fast ramp for an alerted
   NPC.
@@ -214,6 +253,13 @@ answers.md §13 correct them.)
   on, its posts dropped under 26.
 * **A refused start** calls no end in the demo: the game's FUN_0003b750 ends the running goal first and the snapshot
   restores it, its cover point left unclaimed.
+* **The stuck handling over ALERT**: the game's FUN_00024540 pushes ATTACK_GUARD over a stuck walk and marks the goal under
+  it done (+0x88 bit 1); what that does to ALERT and its event isn't traced. The demo doesn't push it while ALERT runs
+  (`goals::stuck_guard`) and re-routes ALERT's walk instead.
+* **State 0's first round** depends on the facing at the sighting: the demo's 832fe760 fires in its state 0 in both
+  stagings, take01's didn't; its facing in the take is inferred, not measured.
+* **A scripted goal over INVESTIGATE** (the calls' goal, not ALERT's) ends it for good; the game's starts it again at the
+  pop ([calling-for-help.md](calling-for-help.md), Not done). ALERT keeps its event and starts again (`alert::interrupted`).
 * **The scripted ALERTs** (e16's ai-triggers list goal 16 six times, two with a `world-point`): play_ai_triggers.rs has
   the name only. The per-goal seen clocks the start zeroes (0x23f20) and the hook 0x2c400 (nothing reads what it
   writes) aren't modelled.

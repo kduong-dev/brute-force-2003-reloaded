@@ -24,8 +24,9 @@
 //!  - **When EVT_SHOT_AT isn't taken:** while the cover goal holds (its hook keeps it, FUN_000313e0:
 //!    the caller's `takes`), while a goal of a higher event runs (the fallback's TGT_TOO_CLOSE 20.17,
 //!    PATH_TOWARD_HOME's PAST_HOME_AREA 20.19, a reaction's 21: those run before this in the frame), or
-//!    while the dodge it pushed runs (the same event: only its copy is refreshed, FUN_00022e90). It
-//!    decays meanwhile (86.86 a second) and goes.
+//!    while the dodge it pushed runs (the same event: only its copy is refreshed, FUN_00022e90). Its
+//!    decay 86.86 marks a one-shot: the priority stays, and an event that isn't the queue's front at
+//!    the AI step's end goes (FUN_0001b4b0's second pass; #388, #389).
 //!  - GOAL_DODGE_RND (61, h_0bb586cf's SHOT_AT), whose start 0x406f0 isn't read, and any other goal an
 //!    entry lists are taken as refused: struck out and the draw made again (FUN_00054bc0), which comes
 //!    to the entry's NOOP.

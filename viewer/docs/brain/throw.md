@@ -136,7 +136,11 @@ todo/132-mutants take06 and take08 (the Uglys' Frags). The throw itself is the s
 
 **Against the footage** (todo/132-mutants take06 and take08, the Uglys 83302960 / the demo's h_eef1a370; the
 runs are the recipes of [test-hooks.md](test-hooks.md), `BF_MUTE=1 BF_BACKGROUND=1`, at the capture's 15 Hz
-unless a 60 Hz step is said; the other mutants put away where the friend guard would refuse):
+unless a 60 Hz step is said; the other mutants put away where the friend guard would refuse). Since #389 the Frag
+Ugly runs GOAL_ALERT when it first identifies Tex (its personality h_e399930f, [alert.md](alert.md)), which comes before
+its fight: the ENTRENCHED, crouch, MOVE_BACK and cover-grenadier recipes give it its parent h_f0330ad7
+(`BF_TEST_PERSONALITY`, the same entries without event 88) to stage the throw as they were written; take06's own
+staging keeps the alert, as take06 does (its first throw at 28.60 s, after ALERT's 2.2 s):
 
 * **The cadence and the timings** (take06's staging, the squad on, a 60 Hz step): the Frag Ugly's goal
   starts at 28.62 s (the cluster's nearest member 29.9 m off, power 0.75), it **uses the Frag 0.23 s

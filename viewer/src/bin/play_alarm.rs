@@ -799,7 +799,8 @@ fn start(m: &mut Player, g: Option<&mut Graph>, leash: &goals::Leash, id: i64, s
 }
 
 /// INVESTIGATE_CLOSE's start (0x32aa0): a route from the character's place to the point (FUN_000416a0), started
-/// (FUN_00025730); none refuses the goal. (It also sets brain+0x1d8 to 1.1, whose reader wasn't found.)
+/// (FUN_00025730); none refuses the goal. (It also sets brain+0x1d8 to 1.1, 0x32b35, its end 1.0 again, 0x32b7c: the
+/// sight factor FUN_000481c0 reads, 1.15 for every candidate while it runs; not modelled, #389's review.)
 fn close_start(m: &mut Player, g: &mut Graph, point: u32) -> Result<(), String> {
     routes::plan(m, g, Dest::Point(point), "GOAL_INVESTIGATE_CLOSE").map_err(|e| format!("no route to {} ({e:?})", label(g, point)))
 }
@@ -920,7 +921,9 @@ fn update(m: &mut Player, g: &mut Graph, goal: &mut Goal, everyone: &[follow::Le
 }
 
 /// A scripted goal (play_ai_triggers.rs) takes the brain over: the goal and its queue go (the goal table's end,
-/// the stack popped to its bottom).
+/// the stack popped to its bottom). Not done: a covering record isn't a pop, and FUN_00055c00 erases nothing under a
+/// scripted top, so in the game INVESTIGATE's record stays under it and the goal machine starts it again at the pop;
+/// the demo drops it here, where GOAL_ALERT keeps its event to start again (`alert::interrupted`, #389's review).
 pub fn interrupted(m: &mut Player, label: &str) {
     if let Some(goal) = m.goals.alarm.goal.take() {
         if log_on() {

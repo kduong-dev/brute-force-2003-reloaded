@@ -14,7 +14,9 @@
 //!    decay 0; no other personality of the data has one. The event waits in the queue (`State::event`, `post`) until
 //!    the goal machine takes it: at once, over anything under 26 (the attack goal's 18, PATH_TOWARD_HOME's 20.19, the
 //!    calls' 14.x), but not over a dodge, a stun or a knock-down (class 0x30) nor a grenade throw (0x22: the caller's
-//!    order), nor while a scripted goal holds the brain.
+//!    order), nor while a scripted goal holds the brain, nor behind an event over 26 still due (a hit's involuntary
+//!    EVT_USER2 at 100, the front of the queue: `enemies::pending_over`). A hit or a near miss posts no 88 itself: its
+//!    USER2 or USER9 is the front, so USER1's quick goal never runs (play_brain.rs `Brain::attacked`).
 //!  - **The take** (FUN_0003b580, `take`): the draw (goal 16, weight 1), the running goal's end (FUN_0003b750: the
 //!    attack goal's, DEBUG1's letting its cover point go, the fallback's, a walk home's), the start; once it started
 //!    the goal machine erases the record under it (FUN_00055c00): **the attack goal isn't resumed but drawn afresh from
@@ -94,7 +96,9 @@ const RUN: i32 = 3;
 const AIM_ANGLE: f32 = 25.0;
 /// The view's turn for a type without the squad bit (FUN_00019ed0: the type's turn-rate, type+0x2d0, x char+0x7ec, which
 /// the brain's set-up makes 1.8 for such a type, 0x17737): the Ugly's 90 degrees a second x 1.8 = 162 (todo/389-alert
-/// answers §7). State 0's look turns it to the enemy; in state 1 it follows the move again at the same rate.
+/// answers §7). State 0's look turns it from where the body faced to the enemy, and the attack check's 25 degrees are
+/// measured against it; in state 1 it follows the move again at the same rate. The demo's body follows the view (the
+/// stand's turn, play.rs `TURN_RATE`, is faster), and once a round is let through the aim goes onto the target.
 const VIEW_FACTOR: f32 = 1.8;
 /// The view's turn stops within this of the way it turns to (rad: 0x3a4fe0 = 0.0174533 at 0x1a009, a degree).
 const VIEW_LEAST: f32 = 0.017_453_3;
@@ -281,15 +285,17 @@ pub fn tick(m: &mut Player, label: &str, dt: f32) {
     }
 }
 
-/// A scripted goal took the brain over (play_ai_triggers.rs `end_own`): the goal and its event go (the goal table's
-/// end, the stack popped to its bottom), as play_alarm.rs's `interrupted` has its queue go; brain+0x3c4 bit 5 stays set.
+/// A scripted goal took the brain over (play_ai_triggers.rs `end_own`, which resets the route): ALERT's end is called. A
+/// covering record leaves ALERT's record under it (FUN_00055c00 erases nothing under a scripted top) and the goal machine
+/// starts it again at the pop; a pop to the bottom (FUN_00039f00) takes the record but not its event (decay 0), which
+/// draws it again. Either way ALERT comes back from its start once the scripted goals are gone: the demo keeps the event
+/// queued and draws it again (`run`). A queue the script empties takes the event with it (`clear`).
 pub fn interrupted(m: &mut Player, label: &str) {
-    m.goals.alert.event = None;
-    if m.goals.alert.goal.take().is_some() {
-        m.goals.alert.pending = false;
-        if log_on() {
-            println!("t={:.2} brain {label}: GOAL_ALERT ends: a scripted goal takes over", m.sim_time);
-        }
+    let Some(goal) = m.goals.alert.goal.take() else { return };
+    m.goals.alert.pending = false;
+    m.goals.alert.event.get_or_insert((goal.enemy, goal.priority));
+    if log_on() {
+        println!("t={:.2} brain {label}: GOAL_ALERT ends: a scripted goal takes over; its event stays queued, to start it again after", m.sim_time);
     }
 }
 
@@ -299,11 +305,15 @@ pub fn clear(u: &mut Player) {
     u.goals.alert.event = None;
 }
 
-/// GOAL_ALERT erased under a goal of a higher event that started over it (FUN_00055c00: USER9's INVESTIGATE_GUARD at 99,
-/// play_alarm.rs): no resume; its event, decay 0 and not consumed, stays queued and draws it again from its start once
-/// nothing outranks it.
-pub fn erase(m: &mut Player, label: &str, why: &str) {
+/// GOAL_ALERT ended and erased under a goal of a higher event that started over it (FUN_0003b750 calls its end, 0x28e70:
+/// the route reset; FUN_00055c00 erases the record: USER9's INVESTIGATE_GUARD at 99, play_alarm.rs; the involuntary
+/// EVT_USER2's stun or knock-down at 100): no resume; its event, decay 0 and not consumed, stays queued and draws it again
+/// from its start once nothing outranks it. `g` the level's points, for the route.
+pub fn erase(m: &mut Player, g: Option<&mut Graph>, label: &str, why: &str) {
     let Some(goal) = m.goals.alert.goal.take() else { return };
+    if let Some(g) = g {
+        routes::stop(m, g);
+    }
     m.goals.alert.pending = false;
     m.goals.alert.event.get_or_insert((goal.enemy, goal.priority));
     if log_on() {
@@ -324,14 +334,16 @@ pub fn run(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: 
     // events under 26 go meanwhile, play_enemies.rs `step`. Started over ALERT, it erases it; ALERT's event draws it again
     // from its start once the reaction is over)
     if m.goals.alert.goal.is_some() && enemies::reaction_playing(m) {
-        erase(m, label, "a hit reaction drawn over 26 plays");
+        erase(m, g.as_deref_mut(), label, "a hit reaction drawn over 26 plays");
         return Out::Off;
     }
     if m.goals.alert.goal.is_none() {
         let Some((enemy, priority)) = m.goals.alert.event else { return Out::Off };
-        // (a hit's event still due is only queued: 26 is the front over it, and it goes at the step's end, play_enemies.rs
-        // `step`; the reaction it drew, playing, holds the goal machine)
-        if restart::dodging(m) || enemies::reaction_playing(m) {
+        // (a hit's event still due is only queued: a damage event under 26 isn't the front and goes at the step's end,
+        // play_enemies.rs `step`, so ALERT is taken over it; one over 26, the involuntary EVT_USER2 at 100 of a hit on a
+        // brain that knew no enemy, is the front and is taken first: ALERT waits for its stun or knock-down. A reaction
+        // playing, or a dodge, holds the goal machine: class 0x30)
+        if restart::dodging(m) || enemies::reaction_playing(m) || enemies::pending_over(m, game, priority) {
             return Out::Off;
         }
         if !take(m, g.as_deref_mut(), game, personality, cover, enemy, priority, label) {
@@ -401,10 +413,10 @@ fn take(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: u32
 
 /// The running goal's end as GOAL_ALERT is pushed over it (FUN_0003b750 at 0x3b7ad), and its record erased once ALERT has
 /// started (FUN_00055c00): the cover goals' end (DEBUG1's 0x36b50, ATTACK_COVER's 0x2f900: the point let go, the route
-/// reset; the crouch it asked stays, the character's), the fallback's walk, the approach and pursuit, a walk home and the
-/// base goal's walk given up, the attack goal to be drawn afresh (`Goals::redraw_attack`), the goals pushed over it gone.
-/// An INVESTIGATE was erased by the calls' own queue (play_alarm.rs `run`, ALERT's 26 outranking it). `what` names the
-/// goal for the log.
+/// reset; the crouch it asked stays, the character's), the fallback's walk, a walk home and the base goal's walk given
+/// up, the attack goal and its state erased, to be drawn afresh (`Goals::attack_erased`: the stuck handling's
+/// ATTACK_GUARD and the goals pushed over it with it; the fight held for its end, `Goals::fight_held`). An INVESTIGATE
+/// was erased by the calls' own queue (play_alarm.rs `run`, ALERT's 26 outranking it). `what` names the goal for the log.
 fn end_running(m: &mut Player, mut g: Option<&mut Graph>, cover: &mut cover::Cover, label: &str) -> &'static str {
     let what = if m.goals.toward {
         "PATH_TOWARD_HOME"
@@ -419,9 +431,10 @@ fn end_running(m: &mut Player, mut g: Option<&mut Graph>, cover: &mut cover::Cov
     cover::end(cover, m, g.as_deref_mut());
     fallback::interrupted(m, g.as_deref_mut(), label, "GOAL_ALERT");
     m.goals.took_over();
-    m.goals.redraw_attack();
     m.goals.calm_over();
-    m.goals.pushed = Default::default();
+    // (the attack goal erased with its state, to be drawn afresh after ALERT; the fight held for its end, `fight_ended`,
+    // whether an attack goal ran or ALERT is the fight's first goal)
+    m.goals.attack_erased();
     m.router.stop = None;
     if let Some(g) = g {
         routes::stop(m, g);
@@ -507,19 +520,29 @@ fn update(m: &mut Player, g: Option<&mut Graph>, goal: &mut Goal, target: Option
             goal.a.tick(dt);
             if goal.a.ran_out() {
                 goal.state = 1;
-                // (the view as the look left it, on the enemy: it turns to the run's way from here)
-                goal.view = Some(m.yaw);
+                // (the view as the look left it: it turns to the run's way from here)
+                goal.view.get_or_insert(m.yaw);
                 if log {
                     println!("t={:.2} brain {label}: GOAL_ALERT: timer A out ({:.2} s): state 1, the gun down, it runs to the alert point", m.sim_time, goal.time);
                 }
                 goals::stand_unasked(m);
             } else {
-                // (no move asked, 0x2c08c-0x2c175: it stands, the pace record's mode asked left as it was; the attack
-                // check at 25 degrees of the view, the look on the target)
+                // (no move asked, 0x2c08c-0x2c175: it stands, the pace record's mode asked left as it was. The look
+                // override, brain+0x488, the unit vector to the target, which the steering turns the view to at
+                // `view_rate`, FUN_00019ed0, from where the body faced; the attack check at 25 degrees of the view,
+                // reason 11: no round until the view has come within them)
                 goals::stand_unasked(m);
-                let facing = Vec3::new(-m.yaw.sin(), 0.0, -m.yaw.cos());
-                let shot = fire.filter(|t| vary::within(facing, m.position, *t, AIM_ANGLE));
-                out = Out::Busy { face: foe, fire: shot, aim: true };
+                let v = goal.view.get_or_insert(m.yaw);
+                if let Some(h) = foe {
+                    let to = h - m.position;
+                    let d = wrap_angle(avoid::yaw_of(Vec2::new(to.x, to.z)) - *v);
+                    if d.abs() > VIEW_LEAST {
+                        *v = wrap_angle(*v + d.clamp(-view_rate * dt, view_rate * dt));
+                    }
+                }
+                let look = Vec3::new(-v.sin(), 0.0, -v.cos());
+                let shot = fire.filter(|t| vary::within(look, m.position, *t, AIM_ANGLE));
+                out = Out::Busy { face: Some(m.position + look * 10.0), fire: shot, aim: true };
             }
         }
         1 => {
