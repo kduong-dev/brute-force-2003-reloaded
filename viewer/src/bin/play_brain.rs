@@ -84,9 +84,10 @@
 //!    EVT_RETURN_HOME among others. EVT_USER1's quick goal h_f765fc45 would add the shooter to its
 //!    contacts ("QUICK GOAL!!! QG ADD OBJ TO CONTACTS being set here", the data's note on every Red
 //!    Hand line), but USER2 or USER9 is the queue's front, so USER1 (15.1, a one-shot) goes at the
-//!    AI step's end and its quick goal never runs (FUN_0001b4b0; #389's review). The demo makes the
-//!    shooter a contact once it sees it (`Brain::attacked`), as the scan does any hostile it sees:
-//!    so a shot terrorist turns on its shooter, and after the fight goes home. (A brain that knows
+//!    AI step's end and its quick goal never runs (FUN_0001b4b0; #389's review). The demo's
+//!    stand-in: its next sense step makes the shooter a contact, seen or not (`Brain::attacked`,
+//!    `sense`); it is identified, and posts EVT_FIRST_ENEMY_KNOWN, once the scan sees it. So a shot
+//!    terrorist turns on its shooter, and after the fight goes home. (A brain that knows
 //!    an enemy registers the one who hits it itself, at 0x3ea02; a near miss tells it nothing then.)
 //!    The player's shots and the AI's alike; a hit from its own side posts none of it (0x3e8fc). Its
 //!    hit reaction is play_enemies.rs's.
@@ -1601,8 +1602,9 @@ const H_HOME_HEIGHT: u32 = 0x062F_BAF0;
 /// registration, 0x3ea02) and a near miss doesn't. With none known the hit posts
 /// EVT_DAMAGED_NO_ENEMIES (30) and the near miss EVT_SHOT_AT_NO_ENEMIES (87), whose EVT_USER1 quick
 /// goal would add the shooter, but their EVT_USER2 (100) or EVT_USER9 (99) is the queue's front and
-/// USER1, a one-shot, goes untaken (#389's review); the demo's next sense makes the shooter a
-/// contact once it sees it, as the scan would. With no enemy known before, it goes home after the
+/// USER1, a one-shot, goes untaken (#389's review). The demo's stand-in: its next sense step makes
+/// the shooter a contact, seen or not (`sense`); it is identified, and posts EVT_FIRST_ENEMY_KNOWN,
+/// once the scan sees it. With no enemy known before, it goes home after the
 /// fight (EVT_RETURN_HOME, posted with them). An AI with no brain (the
 /// squad's, the test map's NPCs) learns its shooter from a hit only, EVT_DAMAGED's 0x3ea02 path
 /// (`glance`): a near miss tells it nothing. The squad's AI gets the hit as EVT_DAMAGED and the

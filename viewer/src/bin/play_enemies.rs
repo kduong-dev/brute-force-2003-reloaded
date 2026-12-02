@@ -288,7 +288,9 @@ impl State {
     /// Queues damage event `event` (its entry's `priority`, the yaw `face` that faces the shooter) to wait for the
     /// reaction (`queued`), as FUN_0003d970 inserts an event in the brain's queue: FUN_000161b0 finds one of the same
     /// id already queued, the one due (`pending`) or one waiting, and FUN_0003d810 refreshes it in place (the newest
-    /// hit's way), so no copy is queued: two pellets of one shot draw one reaction (#389's review). Whether it was
+    /// hit's way), so no copy is queued: two pellets of one shot draw one reaction (#389's review). A simplification:
+    /// FUN_000161b0 also matches the event's kind and, for kind 2, its contact, so hits from two different shooters
+    /// stay two events in the game; the demo merges by id alone (#389's round-3 review). Whether it was
     /// merged into one.
     pub fn queue(&mut self, priority: f32, event: i64, face: Option<f32>) -> bool {
         if let Some(p) = self.pending.as_mut().filter(|p| p.1 == event) {

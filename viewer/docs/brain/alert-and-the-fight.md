@@ -54,9 +54,9 @@ INVESTIGATE_GUARD), EVT_USER1 and EVT_RETURN_HOME among others. EVT_USER1's quic
 h_f765fc45 would add the shooter to its contacts ("QUICK GOAL!!! QG ADD OBJ TO CONTACTS being
 set here", the data's note on every Red Hand personality), but USER2 or USER9 is the front of
 the queue, so USER1 (15.1, a one-shot) goes at the AI step's end and its quick goal never runs
-(FUN_0001b4b0; #389's review, [alert.md](alert.md)). The demo makes the shooter a contact once it
-sees it (`Brain::attacked`), as the scan does any hostile it sees: so a terrorist shot from
-behind turns on its shooter, fires once it sees it, and goes home after the fight (EVT_RETURN_HOME
+(FUN_0001b4b0; #389's review, [alert.md](alert.md)). The demo's stand-in: its next sense step
+makes the shooter a contact, seen or not (`Brain::attacked`, `sense`); it is identified, and posts
+EVT_FIRST_ENEMY_KNOWN, once the scan sees it. So a terrorist shot from behind turns on its shooter, fires once it sees it, and goes home after the fight (EVT_RETURN_HOME
 waits in the queue). A brain that knows an enemy registers the one who hits it itself (0x3ea02),
 but a near miss tells it nothing then. The player's shots and the
 AI's count alike; a hit from its own side posts nothing of this (0x3e8fc, FUN_0004b9c0). The
