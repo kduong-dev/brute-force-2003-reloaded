@@ -113,6 +113,18 @@
   killer, without the character dying. A call to stage without a fight. A real kill is staged with `BF_TEST_PUT`'s hit points
   and `BF_TEST_AIM_HOSTILE`.
 
+* `BF_HEARING_LOG=1` (#387, [hearing.md](hearing.md)): each gun's round's noise and each noise that reaches a brain: who made it
+  and why ("a round of its Saryl-45", "moving (DASH: gait 1 x footprint force 1 x skill 1 x 15)", a grenade's re-post), the event, its
+  radius, who heard it with the distance and its limit R x 50 / h ("heard by h_eef1a370 8.3 m (within 60.0)"), a friend that got the
+  shooter's target instead ("about Contact(Squad(3))"), and who didn't within twice the limit (beyond it, a friend whose shooter has no
+  target, one with no brain to take it); each grenade's EVT_GRENADE_EXPLODED and the brains that re-post it. `=2` every noise, the
+  footsteps nobody heard included. What the brain then does is `BF_ALARM_LOG`'s (the queue, the draw, the line e36f9a08, the turn and
+  CLOSE).
+* `BF_TEST_HEARING=<name>,<h>[;...]` (#387): from then on the level character whose brain is named `name` (contains, any case) hears
+  with the hearing value h (the takes' sensor edit: the flag byte +6 set, +0x28 = h): take02's 25 and 100, or 1000000 for one that
+  hears nothing. `BF_TEST_VISION=<name>,<m>[;...]`: its sight distance is m (the S2 takes' blind Ugly: 1; not 0, which lets the gun's
+  reach stand in, `Sensor::vision`). Both logged once each.
+
 ```sh
 # the first patrol from its plate: the script, the walk past the camera, the fight
 BF_MAP=tutorial BF_TEST_GOTO=44,91,34.4,94.3 BF_TEST_PANEL=a,1 BF_BRAIN_LOG=1 BF_COMBAT_LOG=1 BF_TEST_AIM_HOSTILE=14 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
@@ -181,8 +193,8 @@ BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-65.3,58.0,-65.3,58.0 BF_TEST_PUT="9,h_e18
 BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-65.3,58.0,-65.3,58.0 BF_TEST_PUT="9,h_e187e355,-30,90;9,h_14b9e823,-28,92;9,h_e2d31cac,-26,94;9,h_e880d3c3,-34,94;12.5,h_e8008de4,-36,96;13.5,h_f5f8f2ca,-32,92" BF_TEST_HEALTH=5000 BF_TEST_GRENADIER=h_eef1a370 BF_TEST_PERSONALITY="h_eef1a370,h_f0330ad7" BF_BRAIN_LOG=1 BF_THROW_LOG=1 BF_COVER_LOG=1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # (#388) take08's first pair: Tex warped to (-57.7, 64.8) at 25 s; the ledge Ugly (h_e8008de4, its 7 m home area) put at its home facing him
 # (it sees him 33 m off, its cover pick finds no point and its ATTACK_VARY starts: both call), the Molotov Mutant (h_e2d31cac, a 100 m
-# area) put 8.6 m from it facing away: it draws GOAL_INVESTIGATE, turns 1.9 s toward the first point of its route to Tex's point, runs,
-# and is erased by its own fight at 27.6 s; the Ugly's later calls reach nobody (18.9 m)
+# area) put 8.6 m from it facing away: it draws GOAL_INVESTIGATE, turns 1.2 s toward the first point of its route to Tex's point, runs,
+# and is erased by its own fight at 27.33 s; the Ugly's later calls reach nobody (18.9 m)
 BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="25,me,-57.7,64.8,0" BF_TEST_PUT="24.5,h_e8008de4,-62.4,32.5,188;24.5,h_e2d31cac,-68,37,0" BF_TEST_HEALTH=5000 BF_ALARM_LOG=1 BF_BRAIN_LOG=1 BF_GOAL_WATCH=0.5 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # (#388) a kill: the Molotov Mutant (1 hit point) put 13 m from Tex, the Frag Ugly 12.5 m from it facing away, Tex's aim helper from 27 s:
 # EVT_FRIEND_DEATH_NOISE at the Mutant's death reaches the Ugly, which draws NOOP, spawns USER9 / USER1 / RETURN_HOME, turns (USER9's
@@ -197,4 +209,28 @@ BF_MAP=tutorial BF_NO_SQUAD=1 BF_TEST_GOTO=89,-55,89,-55 BF_TRIGGER_FIRE='trigge
 # (#388) CLOSE's start asks for the contact's point again: a long-range call about Tex at 10 s, Tex warped away at 10.3 s during the friend's
 # 1.1 s turn: "CLOSE's start asks for the point again (0x32ad5): h_fea14f4f (-31.3, 59.9) now, h_10df1d8d (18.0, 34.6) when the goal began"
 BF_MAP=tutorial BF_NO_SQUAD=1 BF_TEST_GOTO=89,-55,89,-55 BF_TRIGGER_FIRE='trigger_router_spawn_first_patrol,USER1,1' BF_TEST_WARP="8,me,12,20,0;10.3,me,-20,60,0" BF_TEST_ALARM='10,TUTORIAL_terrorist_2,long' BF_TEST_HEALTH=5000 BF_TEST_PANEL=a,1 BF_ALARM_LOG=1 BF_BRAIN_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# (#387) the hearing takes of todo/387-hearing on e23: the level-start Ugly h_eef1a370 put where the takes' 83302960 stood, the other
+# mutants deaf and blind (the takes froze them). OTHERS stands for
+# BF_TEST_VISION="h_e8008de4,0.01;h_f5f8f2ca,0.01;h_e2d31cac,0.01;h_e187e355,0.01;h_14b9e823,0.01;h_e880d3c3,0.01" with
+# BF_TEST_HEARING the same names at 1000000. take04: Tex 8 m behind it fires one round at 27 s and is warped away at 27.6 s: INVESTIGATE,
+# the turn (1.2 s), CLOSE toward his new point, PATH_TOWARD_HOME at the leash's edge
+BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_PUT="24,h_eef1a370,-64.12,46.83,-95" BF_TEST_WARP="24.5,me,-71.79,43.62,33;27.6,me,-50,96" OTHERS BF_TEST_TRIGGER=27.0-27.3 BF_TEST_HEALTH=5000 BF_ALARM_LOG=1 BF_HEARING_LOG=1 BF_GOAL_WATCH=0.1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# take08: the blind Ugly at the leash's centre facing west, Tex 8 m east firing north (the goal far off, BF_TEST_GO_AT=999 holds him): the
+# whole INVESTIGATE_CLOSE, done 2 m short of his point, then standing
+BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-63.4,300 BF_TEST_GO_AT=999 BF_TEST_PUT="24,h_eef1a370,-71.4,44.4,90" BF_TEST_WARP="24.5,me,-63.36,44.2,90" BF_TEST_VISION="h_eef1a370,1;..." OTHERS BF_TEST_TRIGGER=27.0-27.3 BF_TEST_HEALTH=5000 BF_ALARM_LOG=1 BF_HEARING_LOG=1 BF_GOAL_WATCH=0.1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# take05: Tex runs from the start at 24 s, dashing (the timer half run out), and is warped 8 m behind the blind Ugly at 24.5 s, dashing on
+# west-south-west: his first post 12.9 m off draws INVESTIGATE_GUARD (1.2 s), the later ones are beyond 15 m
+BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-89.4,36.5 BF_TEST_GO_AT=24.0 BF_TEST_SPRINT=24.0 BF_TEST_PUT="23.5,h_eef1a370,-64.12,46.83,-95" BF_TEST_WARP="24.5,me,-71.79,43.62,67" BF_TEST_VISION="h_eef1a370,1;..." OTHERS BF_TEST_HEALTH=5000 BF_ALARM_LOG=1 BF_HEARING_LOG=2 BF_GOAL_WATCH=0.1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# take01: a shot 19.8 m off, its point outside the 9 m area: heard, refused, nothing moves
+BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_PUT="23.5,h_eef1a370,-69.85,45.27,30" BF_TEST_WARP="24,me,-58.09,61.23,0" OTHERS BF_TEST_TRIGGER=26.0-26.3 BF_TEST_HEALTH=5000 BF_ALARM_LOG=1 BF_HEARING_LOG=1 BF_GOAL_WATCH=1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# take02's rule: four mutants at the take's places round Tex, hearing 100, 100, 25 and the type's 50, one round at 25 s (take03's: the
+# take's other places, every one at the type's 50)
+BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="24,me,-58.09,61.23,0" BF_TEST_PUT="24.2,h_f5f8f2ca,-73.63,48.79,0;24.2,h_eef1a370,-52.63,21.79,0;24.2,h_e8008de4,-73.11,-17.17,0;24.2,h_e2d31cac,-57.33,-8.77,0" BF_TEST_VISION="h_eef1a370,0.01;..." BF_TEST_HEARING="h_f5f8f2ca,100;h_eef1a370,100;h_e8008de4,25;h_e187e355,1000000;h_14b9e823,1000000;h_e880d3c3,1000000" BF_TEST_TRIGGER=25.0-25.3 BF_TEST_HEALTH=5000 BF_HEARING_LOG=1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# a grenade's gunfire: BF_TEST_EXPLOSION drops Tex's grenades 6 m ahead of him every 1.5 s; the brains within 50 m of each blast re-post it
+# as his gunfire at 80 m
+BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_PUT="24,h_eef1a370,-64.12,46.83,-95" BF_TEST_WARP="24.5,me,-71.79,43.62,33" OTHERS BF_TEST_EXPLOSION=1 BF_TEST_HEALTH=5000 BF_ALARM_LOG=1 BF_HEARING_LOG=1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# take20: Tex throws an Energy grenade west-south-west at 26 s (a tap), the blind Ugly 2.4 m from him as at the take's blast, three blind
+# mutants put at the take's far listeners' places (they walk home meanwhile: the take froze them), the rest deaf and blind; the Ugly's own
+# re-post is queued before its 9 and asks e36f9a08 once, then GOAL_ALERT (the take's PURSUE is struck out)
+BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GRENADE_TYPE=Energy BF_TEST_GOTO=-56.5,101.8,-166.8,12.2 BF_TEST_GO_AT=999 BF_TEST_PUT="24,h_eef1a370,-74.20,43.52,90;24,h_e8008de4,-63.69,-12.73,0;24,h_f5f8f2ca,-28.46,14.81,0;24,h_e2d31cac,-45.21,-14.68,0" BF_TEST_WARP="24.5,me,-71.79,43.62,72" BF_TEST_VISION="h_eef1a370,1;h_e8008de4,0.01;h_f5f8f2ca,0.01;h_e2d31cac,0.01;h_e187e355,0.01;h_14b9e823,0.01;h_e880d3c3,0.01" BF_TEST_HEARING="h_e187e355,1000000;h_14b9e823,1000000;h_e880d3c3,1000000" BF_TEST_THROW=26.0,0.2 BF_TEST_HEALTH=5000 BF_ALARM_LOG=1 BF_BRAIN_LOG=1 BF_HEARING_LOG=1 BF_GRENADE_LOG=1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 ```

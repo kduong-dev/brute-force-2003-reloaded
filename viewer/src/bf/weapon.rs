@@ -97,6 +97,8 @@ const H_ATTACHED_EFFECTS: u32 = 0x18B6_AB72;
 const H_DAMAGE_TIME: u32 = 0x04EA_9251;
 /// weapon: the crosshair's lock box scale (name not recovered; see `WeaponDef::lock_box`)
 const H_LOCK_BOX: u32 = 0xE1E4_1C2D;
+/// weapon: `noise-factor` (h_0d3ef82b, the name recovered by hashing): see `WeaponDef::noise_factor`
+const H_NOISE_FACTOR: u32 = 0x0D3E_F82B;
 /// `mass` (h_1a19ff7a, the name recovered by hashing, #156): on an object base (the element with
 /// its mesh-name) the object's mass, on a `<bullet>` the bullet's (`WeaponDef::mass`)
 const H_MASS: u32 = 0x1A19_FF7A;
@@ -296,6 +298,14 @@ pub struct WeaponDef {
     /// #259; todo/280-ragdoll answer §2.5: 2 on 28 bullets, 5 on 17, 4 on the two L-Shots, 0 on 10).
     /// 0 when absent
     pub push: f32,
+    /// `<weapon>` `noise-factor` (H_NOISE_FACTOR, an int: the weapon-type handler writes the parse record's
+    /// +0x290 at 0x193c52, the type's loader copies it to type +0x2c0 at 0x22b19d, the weapon data's +0xe8):
+    /// the radius (m) of the noise each round makes (0x22de10: EVT_SOUND_WEAPON_FIRE through the hearing rule,
+    /// FUN_0004d230), and for an explosion the radius of the EVT_GRENADE_EXPLODED it sends (0x149704: a
+    /// grenade's explosion type's +0x2c0, FUN_0004d490). 10 to 100 in the data: the Foley 356 Tact 10, the
+    /// LZR-10 20, the Saryl-45 and the MK-ASLT 60, the Sweepers 100; every grenade explosion 50
+    /// (todo/387-hearing answers §7). 0 when absent: never heard (the test is strict)
+    pub noise_factor: f32,
 }
 
 impl WeaponDef {
@@ -528,6 +538,7 @@ pub fn parse_weapons(root: &Element, strings: &HashMap<u32, String>) -> Vec<Weap
                 .and_then(|v| v.as_i64().or(v.as_f32().map(|f| f as i64))).unwrap_or(0),
             no_gravity: find(0x11E7_D864).and_then(|v| v.as_i64()).is_some_and(|v| v != 0),
             push: f32_of(bullet, 0xE39B_994B, 0.0),
+            noise_factor: f32_of(Some(&w), H_NOISE_FACTOR, 0.0),
         });
     }
     out

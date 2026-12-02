@@ -96,8 +96,10 @@ at 2x and of an item, the hold fire, the x5 with the Power Blade). A type of its
   the press, as the count drops), nothing for the Power Blade's melee. The medkit (IOU_USE_IN_HAND)
   costs 5.
 * **Noise** (+0xe8, 0x13d210): her footsteps x (0.25 + 0.75 x her visibility), a quarter
-  stealthed (FUN_00119020 at 0x11918e; play_liquids.rs `step`). The game's movement noise that the AI
-  hears (FUN_0001aeb0) is scaled the same: the demo's AI doesn't hear.
+  stealthed (FUN_00119020 at 0x11918e; play_liquids.rs `step`). The movement noise the AI hears
+  (FUN_0001aeb0, #387: [brain/hearing.md](../brain/hearing.md)) is scaled the same (`skills::noise` in
+  play_hearing.rs `movement`): her walk's 1.8 m and dash's 6 m (her `<footprint force>` 0.4) shrink to 0.45 and
+  1.5 stealthed, as todo/387-hearing take18 measured.
 * **The AI's sight** (play_brain.rs `Sensor`, #197; todo/197-ai-sight/answer.md): FUN_0004d140
   gives the AI the reach of its sight distance (the sensor's +0xa8, 0x10fb90: the type's
   `<ai vision-range>`, 75 for e40's Shrikes, 80 for Brutus, Hawk and Tex, 105 for Flint, or the

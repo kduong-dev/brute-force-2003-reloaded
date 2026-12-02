@@ -7,9 +7,18 @@
   15 fps, the overlay's look (not filmed), the squad's alert state, the scripted ALERTs of e16.
 
 * #26: ATTACK_REPOS (h_0bb586cf's EVT_SHOT_BLOCKAGE goal: REPOSITION_LOS_TO_TGT's walk with fire;
-  its start 0x2aab0 isn't read), investigating noises and bodies (hearing, #387; GOAL_INVESTIGATE itself
-  runs, for a call for help: [calling-for-help.md](calling-for-help.md)), the idle
-  variations (pauses, cautious looks, crouches, walks). (ATTACK_VARY's strafes, crouches and dodges and
+  its start 0x2aab0 isn't read), investigating bodies (the noises are heard since #387: [hearing.md](hearing.md)), the idle
+  variations (pauses, cautious looks, crouches, walks).
+* Of the hearing (#387, [hearing.md](hearing.md)): the cautious idle QG_RESET_CAUTIOUS_IDLE_TIMER starts (char+0x578 = 20 s
+  of the motion set's `cautious-idle`, the idle pick 0x116ea0: the demo's enemies stand in their default motion), a missile's
+  blast (FUN_0004d490 at 75 m) and an AI thrower's grenade as noises, the goals a heard event draws that the demo doesn't run
+  (struck out: GOAL_TURN, 112, h_fee60d0c's answer to 48 and 52; GOAL_FOLLOW_HOLD_BACK, 132, h_e9b4c523's, the squad's follow
+  personality's parent; GOAL_PURSUE, 10, the grenade's EVT_USER0), the route's first point as the game's route code picks it
+  (take05 / take10's Ugly turned south, the demo's north), the backing motions after a turn (take04's BACKSTEP and
+  MOVE_RIGHT_BACK_SLOW, take09's second shot, take04's walk home: a brain's walk has no FUN_001195c0 pick, #363, and walks a
+  wide loop where the game's backs up), the body outside the turn turning at its type's turn-rate (the game's follows its move
+  at 400 degrees a second), the controlled character as a listener (the squad's own brains would get the noises), and the
+  squad AI's shots naming its target to a friend (its target isn't a brain's here). (ATTACK_VARY's strafes, crouches and dodges and
   `default`'s REPOSITION_LOS_TO_TGT are #385's: [vary.md](vary.md); the grenade throw is #386's:
   [throw.md](throw.md), what it leaves is listed there.)
 * Of ATTACK_VARY's behaviours and the restarts (#385, #405; [restarts.md](restarts.md)): the goals
@@ -64,9 +73,8 @@
   across a throw is take06's, [throw.md](throw.md)).
 * Of the calls for help (#388): the look left and right (GOAL_INVESTIGATE_GUARD's update states 0 and 1, not
   reached as read: the game's guard has no look-around either), GOAL_HIDE and HIDE_SLOPPY (#26 part H) that a
-  friend's death draws first, the alarm's bark, the turn's **rate** (the demo's shared walk turns at about 90
-  degrees a second, the game's at 137-178 by the tester's measure of #387's takes: it is the walk's, not the
-  alarm's), the turn made standing (FUN_00033b00) and its end by the steering's character push, the shot list's
+  friend's death draws first, the alarm's bark (the turn's rate is the aim frame's since #387: 1.2-1.3 s for 160-175
+  degrees, as the takes), the turn made standing (FUN_00033b00) and its end by the steering's character push, the shot list's
   K1 and K2 (never filmed): [calling-for-help.md](calling-for-help.md) has the list and the guesses.
 * Of the fallback (#383): the Shadoon's rocks (118) and pound (117, which needs the Shadoon's skill class; the Supermutant's
   pound, 116, is #374's: [NPC skills](../skills/npc-skills.md)), which its entry draws
@@ -96,7 +104,8 @@
 * The patrol's 4 s timers in FUN_0002b490 (brain+0x1e0 / +0x1e8, and a 0x1f / 0x20 call on the
   character for a type with type+0x1a8 bit 15) aren't read.
 * A shot's EVT_SHOT_AT radius is the squad's 1.5 m (a guess); grenades and blasts don't tell a
-  brain who threw them.
+  brain who threw them, but for the gunfire a brain re-posts for the controlled character's grenade (#387,
+  [hearing.md](hearing.md)), whose contact is the thrower.
 * A warp's FUN_0004c5e0 for a living character (it checks the home point again, FUN_0014f7a0,
   and goes through a world list at [0x469ab0]+0x1348) isn't done.
 * The marines' wingman follow (#331, [confed-marines.md](confed-marines.md)) sets them off at

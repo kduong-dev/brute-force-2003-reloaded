@@ -1547,6 +1547,8 @@ mod throw;
 mod alarm;
 #[path = "play_alert.rs"]
 mod alert;
+#[path = "play_hearing.rs"]
+mod hearing;
 #[path = "play_special_goals.rs"]
 mod special_goals;
 #[path = "play_ai_triggers.rs"]
@@ -5590,6 +5592,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     let dt = frame_dt(&time);
     // (#388) BF_TEST_ALARM's calls for help, posted before the characters step (play_alarm.rs)
     alarm::test_hook(&player, &mut squad.0);
+    // (#387) BF_TEST_HEARING's and BF_TEST_VISION's sensor values (play_hearing.rs)
+    hearing::test_hooks(&mut squad.0);
     // (#419) the bio build-up's fall (FUN_00125210, from the character update at 0x11cf11)
     let bio_log = std::env::var("BF_BIO_LOG").is_ok();
     bio::tick(&mut player, dt, bio_log);
@@ -5626,6 +5630,9 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             step_player(&mut player, &l, &game.0, kits, dt, true, &mut transforms);
             move_log(&player, &l, dt);
             player.loaded = Some(l);
+            // (#387) its movement noise: the brain's off-update for the character a player drives
+            // (0x1a30a -> FUN_0001aeb0), by the motion this step gave it (play_hearing.rs)
+            hearing::movement(&mut player, dt);
         }
     } else if !player.dead {
         // knocked down: no step, the ragdoll has the body (below), but its face controller ticks
@@ -5809,6 +5816,11 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         // (only the player's grenades and an AI thrower's are launched: play_grenade.rs `launch_grenades`)
         m.thrown.retain(|t| t.team.is_some());
         m.loaded = Some(l);
+        // (#387) its movement noise (the AI update's FUN_0001aeb0 at 0x1b199), by the motion this step gave
+        // it; not while a script holds it, its brain off (play_hearing.rs)
+        if !m.held && m.script_walk.is_empty() {
+            hearing::movement(m, dt);
+        }
     }
     // the squad tells each other of its targets (FUN_00045090, after the sense step)
     brain::broadcast(&mut player, &mut squad.0, &held, &sight, dt, clock);
@@ -6265,6 +6277,9 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     // (#388) the calls the brains posted this frame, taken to the friends within their radius (play_alarm.rs `deliver`):
     // inside this system, not a system of its own after it, so the schedule keeps the order it had without the module
     alarm::deliver(&mut squad.0, nav.graph.as_ref());
+    // (#387) the noises of the frame (the rounds, the moves, a grenade's re-posts) taken to whoever hears them
+    // (play_hearing.rs `deliver`), the same way
+    hearing::deliver(&mut player, &mut squad.0);
 }
 
 /// The liquids' clock (level_scene::LiquidClock: their scroll and the water's shimmer) on the
@@ -7423,6 +7438,9 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
                 // the skill's +0xb0 for each round taken (FUN_0022f640 from the fire loop):
                 // Hawk's flash and cost while stealthed
                 skills::fired(p, g.def);
+                // (#387) the round's noise for the AI's hearing (0x22de10, from the same block of the
+                // fire loop, FUN_0022f2a0 at 0x22f437), delivered at the frame's end (play_hearing.rs)
+                hearing::gun(p, g.def);
             }
         }
     }
