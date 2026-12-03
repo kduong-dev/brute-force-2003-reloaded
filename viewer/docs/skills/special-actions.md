@@ -71,7 +71,8 @@ skills-and-stamina, effects-ale) and the data, checked against the 18 takes in
   dash to within 2 m), then the same use; the goal ends with her countdown (a goal for another
   object, an order given meanwhile, stays). The orderer's line (ec753edd for a bypass) goes through
   the chatter gate. The end clip gives her gun back at the grab of the clip of her gun's stance:
-  0.90 s for a w1 gun (her Confed LZR-10), 1.17 s for a w2 (the L-Shot-50 the takes' Hawk holds).
+  0.90 s for a w1 gun (her Confed LZR-10), 1.17 s for a w2 (the L-Shot-50 the takes' Hawk holds: e05's
+  opening switches her to it at 9.86 s, below).
 * **The ring** (the widget FUN_000c7660, drawn by FUN_000c7b30): for up to two living characters
   whose countdown runs, the base ring h_05626ad2 and the lit segments of h_079bdeb6 over it, 64 x 64
   at (52, 219), the action word above; in every view (take02: Tex's). It's up through the
@@ -249,9 +250,22 @@ within ~10 ms) and their hits exactly, which confirms the timer: take08 and take
   0.59-0.61 s in take02 and take13: her AI aim turns 2.22 times as fast and had tracked the walk to
   within 0.19 rad. Tex's prompt reads "Hold [X] to order Hawk to bypass  (Moderate).", then "console is
   in use." at x 245 (take02 244). His view shows her ring, and the second X changes nothing. Her gun
-  comes back 0.93 s into the end clip: the demo's AI Hawk on e05 holds her Confed LZR-10, a w1 gun.
-  With the L-Shot-50, the gun of take13's Hawk, it comes back at 1.20 s as in take02 and take13. Two
-  runs checked that:
+  comes back 1.20 s into the end clip, as in take02 and take13, because her gun is the L-Shot-50, a w2
+  gun (#470). Her inventory is the level's placement (Confed LZR-10, L-Shot-50, slot 1 in hand at the
+  start), and e05's opening script (`e05_start`) sends hawk_1 a code 100, CT_TOGGLE_WEAPON, at 9.86 s
+  (`BF_SCRIPT_LOG=1`): a switch to her other gun, which the takes' snapshots (taken after it) hold.
+  `BF_TEST_GOTO` skips that start script, so a run with it leaves her slot 1, the LZR-10, and the gun
+  comes back 0.93 s in. Two ways to the take's gun:
+  * the recipe above with `BF_START_WEAPON=1` (every character starts with its second gun; Tex's
+    doesn't enter the order), which gives 1.200 s (`the gun back in hand (1.200 s into the end clip,
+    Sc_w2_)`), with the order at 3.33 s, her route's end 5.80, the clip 6.47, the gun stowed 0.433 s into
+    it (the take's w2 0.43; the LZR-10's is 0.533), the countdown 8.13 and the end 13.20;
+  * a real start, past the opening (it frees the squad at 16.6 s):
+    `BF_MAP=e05 BF_CHARACTER=tex BF_TEST_NO_HOSTILES=1 BF_TEST_WARP="18,me,-43.4,-63.3,220.8,30.5;18,hawk,-44.4,-55.3,,30.5"
+    BF_TEST_USE="21.0,0.6" BF_SPECIAL_LOG=1`: the order at 21.27 s, her route's end 25.07, the clip 25.67, the
+    countdown 27.33, the end 32.40 and the gun back at 33.60, 1.200 s in, `Sc_w2_`.
+
+  Two more runs checked the L-Shot-50's time:
   * Tex ordering a Hawk who started under the player's control, with the player's L-Shot-50
     (`BF_TEST_SELECT=3,1.4`, the order at 3.4 s);
   * Hawk handing control to Tex mid-countdown (`BF_TEST_SELECT=3,7.0`). Her use ran on to its end
