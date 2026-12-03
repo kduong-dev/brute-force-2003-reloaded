@@ -87,7 +87,9 @@
 //! entities); two runs that should repeat print the same lines, and the first field that differs
 //! says what to look at (tools/capture_diff.py; viewer/docs/testtools/captures.md, "Checking that
 //! a build repeats"). `BF_CAPTURE_FREEZE=<n>` (play.rs `capture`) holds the simulation from
-//! captured frame n on, to see whether the drawing of one state repeats.
+//! captured frame n on, to see whether the drawing of one state repeats. `BF_SCHEDULE_DUMP=1`
+//! (`SCHEDULE_DUMP`) prints the order each schedule runs its systems in, to compare two builds whose
+//! captures differ by a frame with no change of their own.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -102,6 +104,14 @@ use super::*;
 /// `BF_DETERMINISTIC`: `0` leaves a capture as bevy runs it, any other value makes a run repeat
 /// even without `BF_CAPTURE`.
 pub const DETERMINISTIC: &str = "BF_DETERMINISTIC";
+
+/// Test hook (an environment variable): set, the first frame prints every schedule's systems in the
+/// order its executor runs them, a line each: `SCHED <schedule> <n> <system>` (`schedule_dump`). Two
+/// builds' lists show where a system moved: bevy orders a schedule from its whole graph, so a system
+/// added to it can move unrelated ones (#145: six in `Update` put the bolts' hits after the chatter's
+/// update, every hit reaction a frame later; play_special_use.rs `SpecialUpdate`). The order is the
+/// single-threaded executor's, the one a repeating run uses (`finish`).
+pub const SCHEDULE_DUMP: &str = "BF_SCHEDULE_DUMP";
 
 /// Whether this run is made to repeat (see the module notes): under `BF_CAPTURE` unless
 /// `BF_DETERMINISTIC=0`, or with `BF_DETERMINISTIC` set to anything else. Read once.
@@ -168,6 +178,24 @@ pub fn plugin(app: &mut App) {
     }
     if digest::enabled() {
         app.add_systems(Last, state_log);
+    }
+    if std::env::var(SCHEDULE_DUMP).is_ok() {
+        app.add_systems(Last, schedule_dump);
+    }
+}
+
+/// SCHEDULE_DUMP's list, once: every schedule built by then (the main ones but `Last`, which is out of
+/// `Schedules` while it runs), each system with its place in the run.
+fn schedule_dump(world: &mut World, mut done: Local<bool>) {
+    if std::mem::replace(&mut *done, true) {
+        return;
+    }
+    let Some(schedules) = world.get_resource::<Schedules>() else { return };
+    for (label, schedule) in schedules.iter() {
+        let Ok(systems) = schedule.systems() else { continue };
+        for (i, (_, system)) in systems.enumerate() {
+            println!("SCHED {label:?} {i} {}", system.name());
+        }
     }
 }
 

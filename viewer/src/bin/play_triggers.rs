@@ -415,8 +415,10 @@ enum ClassState {
     /// for "leave it" (every h_06d92de9 in the data is -1)
     Waypoint { point: u32, valid: i64, claim: i64 },
     /// property trigger (#262, its parser FUN_0020b680): the reticule-action it sets (+0x40). Its
-    /// other three (the object's +0x71 bit 6 from +0x44, the hazard kind and its float, +0x48 and
-    /// +0x4c, for a special use: `Class::Property`) are an object's own state the demo doesn't keep
+    /// other three (the object's +0x71 bit 6 from +0x44, the special action and its time, +0x48 and
+    /// +0x4c, for a special use: `Class::Property`) aren't applied: all 52 in the data set the
+    /// reticule-action 0, so none makes an object a special use (#145 reads a placement's own,
+    /// `level::SpecialAction`)
     Property { reticule: i64 },
     /// ai-trigger (#428, its parser FUN_00203550): its settings and goal list (`data::AiTrigger`), which its
     /// OPERATE hands to its objects' brains (play_ai_triggers.rs `push`)

@@ -1690,7 +1690,7 @@ impl SkillKind for Vengar {
 ///    Power Blade in her left hand, 0.100-1.333 s of each swing (#145 take16: 12.7 a second against 2.53,
 ///    15.4 a swing; play_power_blade.rs).
 ///  - **The kill line** (+8, 0x13d300): on, with the Power Blade in her hand (`special_kill`).
-///  - **The holder** (+0x134 and +0x5c, 0x13d2b0): every Hawk's skill holder keeps a Power Blade
+///  - **The holder** (+0x134, 0x13cef0, and +0x5c, 0x13d2b0): every Hawk's skill holder keeps a Power Blade
 ///    (`holder_item`, the item box's last entry: play_power_blade.rs).
 struct Stealth {
     /// the request (skill+0x20): set by an accepted toggle, cleared by the next update

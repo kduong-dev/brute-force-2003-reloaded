@@ -4,8 +4,8 @@
 //! against the takes (take06 swings at the air, take08-10 hits on a frozen Soldier, take11 a kill,
 //! take16 the stealth drain, take18 a held LT and a swing on the run).
 //!
-//!  - **The item** (`carried`): Hawk's skill's +0x134 (0x13d2b0) names the PwrBld h_f6b07f87
-//!    (game-options' h_1883630e, play_skills.rs `holder_item`); her +0x5c fills her skill holder
+//!  - **The item** (`carried`): Hawk's skill's +0x134 (0x13cef0) names the PwrBld h_f6b07f87
+//!    (game-options' h_1883630e, play_skills.rs `holder_item`); her +0x5c (0x13d2b0) fills her skill holder
 //!    (inv+0x1ac) with one (FUN_0014cc90 at 0x13014f). The item box offers it after the last stack as
 //!    the pair (10, -2) (FUN_0014d960; play_itembox.rs): its icon h_f00a60c5, "PwrBld", no count.
 //!  - **The use** (`use_blade`): LT on it is IOU_SKILL_MELEE_ATTACK (8): FUN_00121170 ->
@@ -15,15 +15,17 @@
 //!    tested: it swings at the air. One swing a press (the item box's lock, take18).
 //!  - **The swing** (`Swing`, `step`): the clip's events, FUN_00117660's handlers, at its clip times:
 //!    0.100 the blade into the hand holder (0x117895); 0.233 its place state 2 (0x1188c2: the item's
-//!    event 4, the extend sound h_fefd4d04 and the model's clip; the item's effect h_e7af0e22, the glow
-//!    and its light; the effect object h_1531db8a, the ribbons, FUN_00117580; the left hand's melee bit
-//!    on with its timer at 0); 0.333 the bit on, its timer 0 (0x11810c); 1.100 the bit off (0x118819);
-//!    1.233 place state 1 (0x11812c: the item's event 5, the retract sound h_f36998bc; the glow
-//!    stopped, FUN_000cdcb0 mode 3; the ribbons taken, FUN_00117620; the bit off); 1.333 out of the
-//!    hand (0x118667). Laid over the upper body on the move (take18: her legs run on through it) and
+//!    event 4, the extend sound h_fefd4d04 and the model's clip, FUN_000cdcb0 mode 0; the item's effect
+//!    h_e7af0e22, the glow and its light; the effect object h_1531db8a, the ribbons, FUN_00117580; the
+//!    left hand's melee bit on with its timer at 0); 0.333 the bit on, its timer 0 (0x11810c); 1.100 the
+//!    bit off (0x118819); 1.233 place state 1 (0x11812c: the item's event 5, the retract sound
+//!    h_f36998bc and the model's clip played back, FUN_000cdcb0 mode 3; the ribbons taken,
+//!    FUN_00117620; the bit off); 1.333 out of the hand (0x118667), the item out of the world and its
+//!    attached effects stopped (the glow). Laid over the upper body on the move (take18: her legs run on through it) and
 //!    the whole body standing, as the other overlays.
 //!  - **The sweeps** (0x123740, `sweep`): while the bit is on, a sweep each game frame its timer is out,
-//!    the timer then 0.2 s; FUN_00123850's five casts from the L Hand node; each that meets a
+//!    the timer then 0.2 s; FUN_00123850's five casts from the L Hand node along the aim's flat forward,
+//!    the hand and the aim taken at the sweep's game frame; each that meets a
 //!    character deals FUN_00123430's hit (`land`): the weapon's 78 x 0.2 x the struck part's factor
 //!    x5 from behind x0.3 on the attacker's own squad x5 on a victim that hasn't identified the
 //!    attacker, then the victim's difficulty step and POWERBLADE (11) factor (0x22d0b0 -> 0x125600).
@@ -49,16 +51,16 @@ const OMT_MELEE_ATTACK_A: i64 = 28;
 /// 031e98d4 at 0.100 (0x117895): with an item in the skill holder and the pending holder, char+0x7e8 =
 /// 1 and the pending holder's item into the hand holder (inv+0x110), place state 1.
 const EV_IN_HAND: u32 = 0x031E_98D4;
-/// e7e78455 at 0.233 (0x1188c2): place state 2 (the item's event 4), its effect started
-/// (FUN_000cdcb0), the ribbons' effect object made (FUN_00117580), char+0x77c bit 0 on and the timer
-/// +0x774 at 0.
+/// e7e78455 at 0.233 (0x1188c2): place state 2 (the item's event 4), the model's clip h_f2f2305d played
+/// (FUN_000cdcb0 mode 0: the world's object-animation queue, todo/145 answers §5), the ribbons' effect
+/// object made (FUN_00117580), char+0x77c bit 0 on and the timer +0x774 at 0.
 const EV_EXTEND: u32 = 0xE7E7_8455;
 /// 1342def2 at 0.333 (0x11810c): bit 0 on, its timer at 0 again.
 const EV_MELEE_ON: u32 = 0x1342_DEF2;
 /// e3f05d60 at 1.100 (0x118819): bit 0 off.
 const EV_MELEE_OFF: u32 = 0xE3F0_5D60;
-/// 152e8939 at 1.233 (0x11812c): place state 1 (the item's event 5), its effect stopped (FUN_000cdcb0
-/// mode 3, 0x1181da), the ribbons' object killed (FUN_00117620), bit 0 off.
+/// 152e8939 at 1.233 (0x11812c): place state 1 (the item's event 5), the model's clip played back
+/// (FUN_000cdcb0 mode 3, 0x1181da), the ribbons' object killed (FUN_00117620), bit 0 off.
 const EV_RETRACT: u32 = 0x152E_8939;
 /// 1da39f39 at 1.333 (0x118667): with char+0x7e8 set, place state 0 and the hand holder's +0x38 puts
 /// the item away; inv+0x1c8 bit 0 (the use under way) cleared; char+0x7e8 = 0.
@@ -86,10 +88,15 @@ const TIMER_SLACK: f32 = 1e-4;
 /// FUN_00123430's factor on each hit: the sweep's 0.2 ([0x3c0600], FUN_00123850's third argument)
 /// into the record's +0x4c.
 const SWEEP_FACTOR: f32 = 0.2;
-/// FUN_00123850's casts (FUN_000ddd10) along the attacker's flat facing f: the first from 0.4 m
+/// FUN_00123850's casts (FUN_000ddd10) along the attacker's aim, f: the aim frame's flat forward
+/// (char+0x1b4's vtable +0x30, 0x10fbf0: the view frame char+0x5bc's third column negated, flattened
+/// and normalised; not the body's yaw char+0x434: todo/145 answers §1.1). The first from 0.4 m
 /// (0x3ecccccd) behind the hand, 2.0 m (0x40000000) forward; then from the hand 0.6 m (0x3f19999a)
 /// to either side, and 1.2 m (0x3f99999a) along the two forward diagonals (the normalised half-sum
-/// of f and a side).
+/// of f and a side). The lengths are metres: nothing scales them on the way to the collector's end
+/// point (FUN_000ddd10, FUN_000dd8e0, FUN_002b7970). The reach beyond 1.5 m isn't confirmed by the
+/// takes (the dry runs at 1.6 and 2.0 m hit nothing where the demo hits twice; their spacing isn't
+/// logged: todo/145 answers §1.4).
 const CAST_BACK: f32 = 0.4;
 const CAST_FORWARD: f32 = 2.0;
 const CAST_SIDE: f32 = 0.6;
@@ -122,6 +129,12 @@ pub const STEALTH_DRAIN: f32 = 5.0;
 /// (FUN_0021c380(1.0)).
 const RIBBON_TYPE: u32 = 0x1531_DB8A;
 const RIBBON_USER: f32 = 1.0;
+/// A factor on the ribbons' width (`AleEffect::with_beam_width`): **a fit**, not the data's. Their beam
+/// (silentribbon.app, class h_1f55f13e) is h_fba203b8 0.197 m wide at a particle's birth, 0 at its end
+/// (0.393 s), over beam_4.tga's soft line (its alpha over half its width); drawn so the ribbons were
+/// 10-20 px wide where take06's are 3-4 px at the same place in the frame (fix round 1, the tester's
+/// air_zoom.png). How the game's beam draws its width isn't traced.
+const RIBBON_WIDTH: f32 = 0.25;
 /// The self-lit shader's colour constant and texture parameter (h_e01baa40; bf/character.rs
 /// `GLOW_TEXTURE`): the blade plane's colour, 1 1 1 (`self_lit_material`).
 const SELF_LIT_COLOUR: u32 = 0xE01B_AA40;
@@ -156,8 +169,13 @@ pub struct Swing {
     melee: bool,
     /// char+0x774: the sweep timer
     timer: f32,
-    /// sweeps the timer called for that `sweep` hasn't cast yet
-    due: u32,
+    /// the sweeps the timer called for that `sweep` hasn't cast yet: the clip time of each one's game
+    /// frame (its end), where its hand and aim are taken
+    due: Vec<f32>,
+    /// the clip time, the L Hand node's place in the world and the aim's yaw as `sweep` last found them
+    /// (the frame before), to take a sweep's hand and aim at its own game frame between that frame's and
+    /// this one's
+    was: Option<(f32, Vec3, f32)>,
     /// sweeps cast so far (for the log)
     sweeps: u32,
     /// set by EV_EXTEND for `blade_look`: the glow and the ribbons start
@@ -167,8 +185,8 @@ pub struct Swing {
 impl Swing {
     /// A swing starting with the clip of `stance`.
     fn new(stance: usize) -> Self {
-        Swing { t: 0.0, frames: 0, stance, in_hand: false, put_away: false, place: 0, extended: None, melee: false, timer: 0.0, due: 0, sweeps: 0,
-                lit: false }
+        Swing { t: 0.0, frames: 0, stance, in_hand: false, put_away: false, place: 0, extended: None, melee: false, timer: 0.0, due: vec![], was: None,
+                sweeps: 0, lit: false }
     }
 
     /// What clip event `id` at clip time `at` sets on the swing (its own state; the sounds are
@@ -229,7 +247,7 @@ impl Swing {
             }
             if self.melee {
                 if self.timer <= TIMER_SLACK {
-                    self.due += 1;
+                    self.due.push(to);
                     self.timer = SWEEP_TIME;
                 } else {
                     self.timer -= GAME_FRAME;
@@ -290,7 +308,7 @@ pub fn step(p: &mut Player, l: &Loaded, game: &Game, dt: f32) {
     let Some(mut s) = p.blade.take() else { return };
     let Some(clip) = l.blade_clips.clips[s.stance].as_ref() else { return };
     let log = log_on();
-    let due = s.due;
+    let due = s.due.len();
     for (at, id) in s.tick(&clip.events, dt) {
         let sound = match id {
             EV_EXTEND if s.extended == Some(at) => item_sound(p, game, EVENT_EXTEND),
@@ -306,15 +324,15 @@ pub fn step(p: &mut Player, l: &Loaded, game: &Game, dt: f32) {
                 EV_EXTEND => "e7e78455: place state 2 (event 4: the extend), the glow and the ribbons, the left hand's sweeps on (timer 0)",
                 EV_MELEE_ON => "1342def2: the sweeps on (timer 0)",
                 EV_MELEE_OFF => "e3f05d60: the sweeps off",
-                EV_RETRACT => "152e8939: place state 1 (event 5: the retract), the glow stopped, the ribbons taken, the sweeps off",
-                _ => "1da39f39: out of the hand, put away (the use over)",
+                EV_RETRACT => "152e8939: place state 1 (event 5: the retract), the model's clip back, the ribbons taken, the sweeps off",
+                _ => "1da39f39: out of the hand, put away (the use over), the glow stopped",
             };
             println!("t {:.3}: {}: blade clip {at:.3} s: {what}{}", p.sim_time, unit_name(p),
                      sound.map_or(String::new(), |id| format!("; sound h_{id:08x} (in the bank: {})", game.sounds.has(id))));
         }
     }
-    if log && s.due > due {
-        println!("t {:.3}: {}: blade clip {:.3} s (game frame {}): {} sweep(s) due", p.sim_time, unit_name(p), s.t, s.frames, s.due - due);
+    if log && s.due.len() > due {
+        println!("t {:.3}: {}: blade clip {:.3} s (game frame {}): sweep(s) due at {:.3?}", p.sim_time, unit_name(p), s.t, s.frames, &s.due[due..]);
     }
     if s.t < clip.duration {
         p.blade = Some(s);
@@ -404,8 +422,8 @@ fn flat_facing(yaw: f32) -> Vec3 {
     Vec3::new(-yaw.sin(), 0.0, -yaw.cos())
 }
 
-/// FUN_00123850's five casts from `hand` along the flat facing `f`, in its order: (origin, unit
-/// direction, length).
+/// FUN_00123850's five casts from `hand` along the aim's flat forward `f` (CAST_FORWARD), in its order:
+/// (origin, unit direction, length).
 fn casts(hand: Vec3, f: Vec3) -> [(Vec3, Vec3, f32); 5] {
     let side = Vec3::new(-f.z, 0.0, f.x);
     let other = Vec3::new(f.z, 0.0, -f.x);
@@ -424,48 +442,77 @@ fn melee_factor(yaw: f32, at: Vec3, from: Vec3, own: bool, unaware: bool) -> (f3
 }
 
 /// The sweeps the swings called for this frame (0x123740 from each character's update): each one
-/// FUN_00123850's five casts (`sweep_once`). A character dead has its swing ended (no sweep, the
-/// blade gone).
+/// FUN_00123850's five casts (`sweep_once`) from the L Hand and along the aim (the character's view
+/// yaw, `Player::cam_yaw`) as they were at its own game frame: between where the last frame left them
+/// and where this one has them, by the sweep's clip time (the demo steps two game frames a frame at
+/// 15 fps, so a sweep on the first of them took the second's pose: sweeps 1, 3 and 5 at 0.267, 0.600
+/// and 1.067 s of the clip, not the game's 0.233, 0.567 and 1.033; at 1.033 the hand is 0.42 m forward
+/// and 0.26 m up from the hips, at 1.067 0.19 and 0.09: todo/145 answers §1.3). Those are the times at a
+/// steady 30 Hz. The game in single play steps by the measured frame time (FUN_00068d20; xemu's frames
+/// run 28-38 ms), so in the takes the sweeps fall a little later in the clip: take09's third 0.61 s
+/// after the blade-in-hand flag, take11's 0.575. At take09's 1.2 m behind a frozen Soldier, the hand at
+/// 0.567 lands one limb hit (273) where take09's third sweep landed 546 + 273, as the hand at 0.600 does,
+/// and at 1.033 one more (273) where the fifth landed nothing, as at 1.067 (fix round 1). A character
+/// dead has its swing ended (no sweep, the blade gone).
 fn sweep(mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>, difficulty: Res<damage::Difficulty>) {
     let log = log_on();
     let arena = world::arena();
     for k in 0..=squad.0.len() {
-        let due = {
+        let (due, now) = {
             let a = unit(&mut player, &mut squad, k);
             if a.dead {
                 a.blade = None;
             }
-            a.blade.as_mut().map_or(0, |s| std::mem::take(&mut s.due))
+            let hand = hand_node(a);
+            let aim = a.cam_yaw;
+            let Some(s) = a.blade.as_mut() else { continue };
+            (std::mem::take(&mut s.due), hand.map(|h| (s.t, h, aim)))
         };
-        for _ in 0..due {
-            sweep_once(&mut player, &mut squad, k, &game.0, &difficulty, arena.as_deref(), log);
+        let was = unit(&mut player, &mut squad, k).blade.as_ref().and_then(|s| s.was);
+        for at in due {
+            // (the hand and the aim at the sweep's frame: this frame's, or between the last and this)
+            let taken = match (was, now) {
+                (Some((t0, h0, a0)), Some((t1, h1, a1))) if t1 > t0 => {
+                    let f = ((at - t0) / (t1 - t0)).clamp(0.0, 1.0);
+                    Some((h0.lerp(h1, f), wrap_angle(a0 + wrap_angle(a1 - a0) * f)))
+                }
+                _ => now.map(|(_, h, a)| (h, a)),
+            };
+            sweep_once(&mut player, &mut squad, k, at, taken, &game.0, &difficulty, arena.as_deref(), log);
+        }
+        if let Some(s) = unit(&mut player, &mut squad, k).blade.as_mut() {
+            s.was = now;
         }
     }
 }
 
-/// One sweep of character `k` (FUN_00123850): its five casts from its L Hand node along its flat
-/// facing, each ending at the first placed object it meets (`Arena::ray_melee`: the filter's objects;
+/// One sweep of character `k` at clip time `at` (FUN_00123850), its L Hand node's place and its aim's yaw
+/// then `taken` (none without the node: no casts): its five casts from the hand along the aim's flat
+/// forward, each ending at the first placed object it meets (`Arena::ray_melee`: the filter's objects;
 /// the ground isn't met), each landing on the nearest living character's hit part it meets before
 /// that (`damage::ray_parts`; the attacker's own body skipped), in turn. No list of the struck: a
 /// victim takes every cast that meets it. A corpse isn't met (the demo's: the game's casts meet its
 /// bones and its damage handler takes nothing more).
-fn sweep_once(player: &mut Player, squad: &mut Squad, k: usize, game: &Game, difficulty: &damage::Difficulty, arena: Option<&world::Arena>, log: bool) {
-    let (hand, f, n, clip_t, name) = {
+#[allow(clippy::too_many_arguments)]
+fn sweep_once(player: &mut Player, squad: &mut Squad, k: usize, at: f32, taken: Option<(Vec3, f32)>, game: &Game, difficulty: &damage::Difficulty,
+              arena: Option<&world::Arena>, log: bool) {
+    let (hand, f, n, name) = {
         let a = unit(player, squad, k);
         let Some(s) = a.blade.as_mut() else { return };
         s.sweeps += 1;
-        let (n, clip_t) = (s.sweeps, s.t);
-        let Some(hand) = hand_node(a) else {
+        let n = s.sweeps;
+        let Some((hand, aim)) = taken else {
             if log {
                 println!("t {:.3}: {}: sweep {n}: no {L_HAND} node, no casts", a.sim_time, unit_name(a));
             }
             return;
         };
-        (hand, flat_facing(a.yaw), n, clip_t, unit_name(a))
+        (hand, flat_facing(aim), n, unit_name(a))
     };
     let now = unit(player, squad, k).sim_time;
     if log {
-        println!("t {now:.3}: {name}: sweep {n} at blade clip {clip_t:.3} s from the L Hand at ({:.2}, {:.2}, {:.2})", hand.x, hand.y, hand.z);
+        println!("t {now:.3}: {name}: sweep {n} at blade clip {at:.3} s from the L Hand at ({:.2}, {:.2}, {:.2}) along the aim ({:.3}, {:.3})", hand.x, hand.y, hand.z,
+                 f.x, f.z);
     }
     for (i, (o, d, len)) in casts(hand, f).into_iter().enumerate() {
         let reach = arena.and_then(|w| w.ray_melee(o, d, len)).unwrap_or(len);
@@ -549,10 +596,11 @@ struct BladeLook {
     /// vtable +0x6c, 0x13da00): it's mounted by it on the character's SUPPORT_HAND, as the molotov
     /// bottle is; None without one (its origin at the hand)
     grip: Option<Hardpoint>,
-    /// the item type's attached effect (its `<h_18b6ab72>` first, h_e7af0e22): its ALE effects and light
-    /// effect, compiled with the game's count and shapes (`AleAssets::load_recorded_facing`), its user
-    /// parameter and bounding sphere
+    /// the item type's attached effect (its `<h_18b6ab72>` first, h_e7af0e22): its ALE effects (the glow,
+    /// `silentkill`) and its light effect (`light_silentkill`), compiled with the game's count and shapes
+    /// (`AleAssets::load_recorded_facing`), its user parameter and bounding sphere
     glow: Vec<Arc<Compiled>>,
+    light: Option<Arc<Compiled>>,
     glow_user: f32,
     glow_bounds: Option<(Vec3, f32)>,
     /// RIBBON_TYPE's ALE effects and bounding sphere
@@ -596,12 +644,23 @@ struct SegmentOf {
     part: usize,
 }
 
-/// One of the effects a swing's extend starts on the blade: whose, and whether it's the ribbons' (else
-/// the item's glow and light). Its frame is the world's (`blade_look`).
+/// One of the effects a swing's extend starts on the blade: whose, and which. Its frame is the world's
+/// (`blade_look`).
 #[derive(Component)]
 struct BladeFx {
     who: Who,
-    ribbon: bool,
+    kind: FxKind,
+}
+
+/// Which of the blade's effects a `BladeFx` is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum FxKind {
+    /// the item's attached effect's ALE effects (`silentkill`)
+    Glow,
+    /// its light effect (`light_silentkill`): the lamp
+    Light,
+    /// the ribbons' effect object's (RIBBON_TYPE)
+    Ribbon,
 }
 
 /// The blade's model and effects (`BladeLook`), loaded the first frame of a map on which a character has
@@ -650,7 +709,11 @@ fn load_blade(mut commands: Commands, mut game: ResMut<GameData>, mut meshes: Re
             for &e in fx.effects.iter().chain([&fx.light]).filter(|&&e| e != 0) {
                 if let Some(c) = ale.load_recorded_facing(&mut game.0, &mut images, &mut materials, e) {
                     bf_viewer::ale_fx::warm_up(&mut commands, ale, &c);
-                    look.glow.push(c);
+                    if e == fx.light {
+                        look.light = Some(c);
+                    } else {
+                        look.glow.push(c);
+                    }
                 }
             }
         }
@@ -666,8 +729,9 @@ fn load_blade(mut commands: Commands, mut game: ResMut<GameData>, mut meshes: Re
             }
         }
     }
-    info!("power blade h_{item:08x}: {} parts ({} moving), grip {}, glow effects {} (user {}), ribbon effects {}", look.parts.len(),
-          look.parts.iter().filter(|p| p.moving.is_some()).count(), look.grip.is_some(), look.glow.len(), look.glow_user, look.ribbon.len());
+    info!("power blade h_{item:08x}: {} parts ({} moving), grip {}, glow effects {} and light {} (user {}), ribbon effects {}", look.parts.len(),
+          look.parts.iter().filter(|p| p.moving.is_some()).count(), look.grip.is_some(), look.glow.len(), look.light.is_some(), look.glow_user,
+          look.ribbon.len());
     commands.insert_resource(look);
 }
 
@@ -730,17 +794,35 @@ fn mount(u: &Player, look: &BladeLook) -> Option<(Entity, usize, Quat, Vec3)> {
 /// the item's glow and light and the ribbons' effects on the blade, its frame the world's written each
 /// frame (an effect without a parent is placed from its global transform before the transforms
 /// propagate: ale_fx.rs). At the retract the ribbons are taken with everything they made (FUN_00117620
-/// kills the object: `TakenAway`) and the glow stops making particles (FUN_000cdcb0's mode 3); the glow's
-/// effect goes when the swing does, at its clip's end or cut, and its light with it, its particles living
-/// out in the world. That end is a fit to take06, where the light the swing casts on the ground (the
+/// kills the object: `TakenAway`); the glow makes particles while the blade is in the hand, to the
+/// put-away, where the item leaves the world and its attached effects are stopped (FUN_001586a0 ->
+/// FUN_0015a1d0 -> FUN_0021c700 with AL 1: no more particles, those out live on; the retract's
+/// FUN_000cdcb0 mode 3 is the model's clip played back, the world's object-animation queue, not the glow:
+/// todo/145 answers §5, round 1). The glow's effect goes when the swing does, at its clip's end or cut,
+/// and its light with it, its particles living out in the world. That end is a fit to take06, where the light the swing casts on the ground (the
 /// red over the frame's lower ground, R - (G + B) / 2 up from 4.7 to 14-21 while lit) falls back to 4.9
 /// between 7.6 and 7.7 s: clip 1.50-1.60 s by the watch's clock (the extend sound at 6.345 s is the
 /// glow's start at clk 5.727), after the clip's end (1.467) and 0.2 s after the put-away (1.333), where
-/// the light's own particle (2.23 s, light_silentkill.emt) still had ~0.9 s to live. The code that takes
-/// the item's attached effect away isn't traced.
+/// the light's own particle (2.23 s, light_silentkill.emt) still had ~0.9 s to live; the code has the
+/// item leave the world at the put-away and its attached effects stopped then (FUN_001586a0 ->
+/// FUN_0015a1d0 -> FUN_0021c700: todo/145 answers §2.7), the light with them by #308's rule (inferred).
+///
+/// The light: light_silentkill's one particle (InitialParticles 1, its life h_0a635880 2.229 s) is born
+/// where its emitter's transform puts it, (0, -0.0015, -1.2117) in the effect's frame, the blade's, and
+/// stays there (speed 0.004 m/s, not attached); its lamp's colour (0.910, 0.255, 0.090) fades to 0 over
+/// the particle's whole life and its range (the Size curve) rises from 0 to 5.40 m at 18.5 % of it (0.41
+/// s) and falls back to 0 (ale_fx.rs `EffectLamps`). The node's own life, 0.4 s, is the emitter's, not
+/// the light's (todo/145 spec §3.3 has it as the light's fade). **A guess:** the effect starts at the
+/// extend (0.233 s) with the glow; the code starts the item's attached effect as the item object enters
+/// the world (FUN_00158440 -> FUN_0015b000), inferred to be at the hand-holder event (0.100 s), from the
+/// item's frame then (todo/145 answers §2.2, §2.6: not read live).
+///
+/// In the first-person view (#465, the demo's own) the glow and the ribbons of the character seen from
+/// its eyes aren't drawn (`fx_hidden`).
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn blade_look(mut commands: Commands, look: Option<Res<BladeLook>>, mut player: ResMut<Player>, mut squad: ResMut<Squad>,
-              shown: Query<(Entity, &BladeOf)>, mut segments: Query<(&SegmentOf, &mut Transform), (Without<BladeFx>, Without<BladeOf>)>,
+              view: Res<first_person::FirstPerson>, shown: Query<(Entity, &BladeOf)>,
+              mut segments: Query<(&SegmentOf, &mut Transform), (Without<BladeFx>, Without<BladeOf>)>,
               mut effects: Query<(Entity, &mut BladeFx, &mut AleEffect, &mut Transform, &mut GlobalTransform), (Without<SegmentOf>, Without<BladeOf>)>) {
     let Some(look) = look else { return };
     /// One character's blade this frame.
@@ -759,6 +841,8 @@ fn blade_look(mut commands: Commands, look: Option<Res<BladeLook>>, mut player: 
         now: f32,
         /// the swing's clip still plays
         swinging: bool,
+        /// seen from its own eyes (`fx_hidden`): its glow and ribbons not drawn
+        hidden: bool,
     }
     let mut states: Vec<State> = vec![];
     for u in std::iter::once(&mut *player).chain(squad.0.iter_mut()) {
@@ -767,7 +851,8 @@ fn blade_look(mut commands: Commands, look: Option<Res<BladeLook>>, mut player: 
         let frame = held.and_then(|(_, bone, q, p)| Some(damage::model_root(u) * *u.last_world.get(bone)? * Mat4::from_rotation_translation(q, p)));
         let s = u.blade.as_ref();
         states.push(State { who: u.who(), held: held.map(|(e, _, q, p)| (e, q, p)), frame, clip: s.and_then(|s| s.extended.map(|e| (s.t - e).max(0.0))).unwrap_or(0.0),
-                            lit, out: s.is_some_and(|s| s.place == 2) && held.is_some(), now: u.sim_time, swinging: s.is_some() && !u.dead });
+                            lit, out: s.is_some_and(|s| s.place == 2) && held.is_some(), now: u.sim_time, swinging: s.is_some() && !u.dead,
+                            hidden: fx_hidden(u, &view) });
     }
     let state = |who: Who| states.iter().find(|s| s.who == who);
     // the model: gone from the hands that no longer hold it, put in those that do
@@ -802,14 +887,19 @@ fn blade_look(mut commands: Commands, look: Option<Res<BladeLook>>, mut player: 
     for s in states.iter().filter(|s| s.lit) {
         let Some(frame) = s.frame else { continue };
         let at = Transform::from_matrix(frame);
-        for (i, c) in look.glow.iter().enumerate() {
+        // (the seeds by the effect's place in the item's list, its light last, then the ribbons' from 16:
+        // as they were with the light among the glow's)
+        let glow = look.glow.iter().enumerate().filter(|_| !s.hidden).map(|(i, c)| (c, i, FxKind::Glow));
+        let light = look.light.iter().map(|c| (c, look.glow.len(), FxKind::Light));
+        for (c, i, kind) in glow.chain(light) {
             let run = AleEffect::new(c.clone(), look.glow_user, fx_seed(s.who.seed(), s.now, i)).with_lod_sphere(look.glow_bounds);
-            commands.spawn((at, GlobalTransform::from(at), Visibility::default(), run, BladeFx { who: s.who, ribbon: false },
-                            Name::new("power blade glow")));
+            let name = if kind == FxKind::Light { "power blade light" } else { "power blade glow" };
+            commands.spawn((at, GlobalTransform::from(at), Visibility::default(), run, BladeFx { who: s.who, kind }, Name::new(name)));
         }
-        for (i, c) in look.ribbon.iter().enumerate() {
-            let run = AleEffect::new(c.clone(), RIBBON_USER, fx_seed(s.who.seed(), s.now, 16 + i)).with_lod_sphere(look.ribbon_bounds);
-            commands.spawn((at, GlobalTransform::from(at), Visibility::default(), run, BladeFx { who: s.who, ribbon: true },
+        for (i, c) in look.ribbon.iter().enumerate().filter(|_| !s.hidden) {
+            let run = AleEffect::new(c.clone(), RIBBON_USER, fx_seed(s.who.seed(), s.now, 16 + i)).with_lod_sphere(look.ribbon_bounds)
+                .with_beam_width(RIBBON_WIDTH);
+            commands.spawn((at, GlobalTransform::from(at), Visibility::default(), run, BladeFx { who: s.who, kind: FxKind::Ribbon },
                             Name::new("power blade ribbon")));
         }
     }
@@ -819,13 +909,19 @@ fn blade_look(mut commands: Commands, look: Option<Res<BladeLook>>, mut player: 
             *at = Transform::from_matrix(frame);
             *global = GlobalTransform::from(*at);
         }
-        if s.is_some_and(|s| s.out) {
+        // (the view gone to the swinger's eyes mid-swing: its glow and ribbons go with all they made)
+        if fx.kind != FxKind::Light && s.is_some_and(|s| s.hidden) {
+            commands.entity(e).insert(TakenAway);
             continue;
         }
-        if fx.ribbon {
+        // (the ribbons while the blade is out, the glow and its light while it's in the hand)
+        if s.is_some_and(|s| if fx.kind == FxKind::Ribbon { s.out } else { s.held.is_some() }) {
+            continue;
+        }
+        if fx.kind == FxKind::Ribbon {
             commands.entity(e).insert(TakenAway);
         } else if s.is_some_and(|s| s.swinging) {
-            // stopped at the retract: no more particles
+            // put away: stopped with the item's other attached effects, no more particles
             run.active = false;
         } else {
             // the swing over (its clip's end, or cut): the effect goes, and its light with it; its
@@ -835,15 +931,22 @@ fn blade_look(mut commands: Commands, look: Option<Res<BladeLook>>, mut player: 
     }
 }
 
-/// The systems, after the characters' step: the use on the press (before the sounds are played, as the
-/// other items' uses), the sweeps, and the look (`load_blade` before it). None is an `OnEnter` system
-/// (play_molotov_mutant.rs `plugin`: one there reorders its neighbours and moves entity ids).
+/// Whether `u`'s glow and ribbons go undrawn (`blade_look`): in the first-person view (#465,
+/// play_first_person.rs), for the character seen from its eyes, those started before the view came in
+/// taken away; its light still lights. The demo's choice (the game has no such view): the swing brings the
+/// blade past the eyes, and the glow's flare and the ribbons filled the picture (fix round 1, the tester's
+/// fp_swing_a.png: a white flare over the right half at 5.00 s, the ribbons' streaks across it at 5.20).
+fn fx_hidden(u: &Player, view: &first_person::FirstPerson) -> bool {
+    u.controlled && view.is_seen()
+}
+
+/// The systems, after the characters' step (in play_special_use.rs `SpecialUpdate`, which keeps `Update`'s
+/// order as main has it): the use on the press, the sweeps, and the look (`load_blade` before it). None
+/// is an `OnEnter` system (play_molotov_mutant.rs `plugin`: one there reorders its neighbours and moves
+/// entity ids). A swing's sounds are queued by the characters' step (`step`), so the use's place after
+/// `play_sounds` delays none.
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, (use_blade.after(update_player).before(play_sounds),
-                             sweep.after(update_player),
-                             load_blade.before(blade_look),
-                             blade_look.after(update_player))
-        .run_if(in_state(AppState::Playing)));
+    app.add_systems(special_use::SpecialUpdate, (use_blade, sweep, load_blade, blade_look).chain().run_if(in_state(AppState::Playing)));
 }
 
 #[cfg(test)]
@@ -856,15 +959,16 @@ mod tests {
              (1.333_333, EV_PUT_AWAY), (1.466_667, 0x0367_0002)]
     }
 
-    /// The clip times of the sweeps a swing calls for at a frame rate of `fps`: the game frames' (the
-    /// timer runs on them whatever the demo's rate), so the same five at any rate.
+    /// The game frames of the sweeps a swing calls for at a frame rate of `fps`, from the clip times
+    /// they're due at: the game frames' (the timer runs on them whatever the demo's rate), so the same
+    /// five at any rate.
     fn sweeps(fps: f32) -> Vec<u32> {
         let mut s = Swing::new(0);
         let mut out = vec![];
         while s.t < 1.467 {
             s.tick(&events(), 1.0 / fps);
-            for _ in 0..std::mem::take(&mut s.due) {
-                out.push(s.frames);
+            for at in std::mem::take(&mut s.due) {
+                out.push((at / GAME_FRAME).round() as u32);
             }
         }
         out
@@ -872,12 +976,12 @@ mod tests {
 
     /// 0x123740's timer at the game's frames: five sweeps, at its 7th, 10th, 17th, 24th and 31st frames
     /// (0.233, 0.333, 0.567, 0.800, 1.033 s), the bit off at 1.100 before a sixth; the demo's 15 fps
-    /// capture and 60 fps play step the same frames.
+    /// capture and 60 fps play call for them at the same frames' times (at 15 fps, two in a frame of the
+    /// demo's take their hand and aim from between its two poses: `sweep`).
     #[test]
     fn five_sweeps_on_the_games_frames() {
         assert_eq!(sweeps(30.0), vec![7, 10, 17, 24, 31]);
-        let at15: Vec<u32> = sweeps(15.0);
-        assert_eq!(at15.len(), 5);
+        assert_eq!(sweeps(15.0), vec![7, 10, 17, 24, 31]);
         assert_eq!(sweeps(60.0), vec![7, 10, 17, 24, 31]);
     }
 

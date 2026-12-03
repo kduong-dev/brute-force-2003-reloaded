@@ -45,10 +45,13 @@
 //!
 //! Test hooks: the use and the order are X held (BF_TEST_USE) in front of the object as the
 //! controlled character (BF_CHARACTER, BF_TEST_GOTO); BF_SPECIAL_LOG=1 logs the use's phases, its
-//! events, the countdown, the cancel and the order's goal; BF_TRIGGER_LOG=1 shows the events reach
+//! events, the countdown, the cancel and the order's goal (=2 also each frame of the walk and the turn:
+//! the aim, how far off its point, the body and its request); BF_TRIGGER_LOG=1 shows the events reach
 //! the level's triggers (e05's turret trigger: logged only, #233).
 
 use super::fonts::{record_text, Across, RecordText, BODY12};
+use bevy::app::MainScheduleOrder;
+use bevy::ecs::schedule::ScheduleLabel;
 use super::hud::{at, flipped, texture, HudImages, HudRoot};
 use super::weapon_pickups::HOLD;
 use super::*;
@@ -96,33 +99,50 @@ const GAME_HZ: f32 = 30.0;
 /// point (FUN_0015a0d0), else 1.0.
 const RADIUS_POINT: f32 = 0.25;
 const RADIUS_PLAIN: f32 = 1.0;
-/// The facing test (FUN_001209c0 on FUN_001209f0): a flat facing within this of the way from the
-/// character to the button (rad) ends the arrival's phase. The demo tests the use's heading
-/// (`SpecialUse::heading`), not the body: see TURN_PC.
+/// The facing test (FUN_001209c0 on FUN_001209f0): the aim's flat forward (0x10fbf0) within this of
+/// the flat way from the character to the button (rad) ends the arrival's phase (use kinds 4-6 skip
+/// it); then BEFORE_USE_OBJECT, and the wait raised to at least the object's +0x150 (0 on the four).
 const FACING: f32 = 0.025;
 /// The wait before the start clip (+0x628, 0.25 from FUN_00121860, run down from the use's start).
 const WAIT: f32 = 0.25;
-/// The turn to the button after the walk: **a fit** to the takes, not the game's code (who turns
-/// her isn't traced: spec §2.5, Q2). The takes' body is still turning as the start clip begins
-/// (0.42-0.54 rad short of where it ends in the five controlled first tries, 1.12-1.19 in the two
-/// ordered ones) and ends its turn inside the clip, while the gap from the arrival to the clip
-/// grows with the whole turn: 0.75 s a radian under a player (take01 1.54 rad in 1.16 s, take04
-/// 1.32 in 0.97, take05 1.36 in 1.07, take14 1.19 in 0.90, take15 1.14 in 0.83: 1.27-1.37 rad/s),
-/// 3.2 and 3.7 rad/s under the AI (take02 1.90 in 0.59, take13 1.93 in 0.52). So the demo turns a
-/// heading of the use's at TURN_PC / TURN_AI, starts the clip when it faces the button (FACING),
-/// and has the body follow that heading (BODY_FOLLOW).
-const TURN_PC: f32 = 1.33;
-const TURN_AI: f32 = 3.4;
-/// How fast the body follows the use's heading (1/s, the share of the angle left it turns each
-/// second): **a fit**, the lag that leaves the takes' body 0.49 rad behind at the clip's start under
-/// a player (measured 0.42-0.54) and 1.0 under the AI (1.12-1.19), and turned in by the countdown
-/// (take02 1.012 against its button's 1.02).
-const BODY_FOLLOW: f32 = 2.5;
-/// The longest the turn holds the start clip back (s): the spec's rule (todo/145 spec §2.5, the
-/// takes' 0.52-1.16 s from the arrival to the clip); a turn the demo leaves longer than that (its run
-/// stops further past the use point than the game's: e05's console 0.5 m against take01's 0.2, so
-/// more to turn) starts the clip then, the heading ending its turn in the clip.
-const MAX_TURN: f32 = 1.2;
+/// The use's turn of the aim (FUN_0011caa0 at 0x11d0e6-0x11d6fc, every frame the character has a use
+/// target, char+0x638, and the scope's re-aim isn't running): the yaw rate char+0x5f8 = the signed
+/// angle from the aim's flat forward (0x10fbf0) to the flat way to FUN_00120ad0's point (the walk's
+/// point in the walk, from the arrival the object's button: FUN_0015a480, its h_10f81d34 hardpoint) /
+/// dt x AIM_SHARE ([0x3a4f74]), clamped to +- the type's turn-rate (type+0x2d0: h_1182c05d in degrees
+/// a second, Hawk's 90), and 0 under AIM_LEAST rad/s ([0x3a4f94]); FUN_00119fa0 then turns the view
+/// frame by char+0x7ec x that x dt. So the aim halves what it has left to turn each game frame, at
+/// most the turn-rate under a player (todo/145 answers §4). The takes: the controlled ones' 1.14-1.54
+/// rad from the arrival to the clip in 0.83-1.16 s, the ordered ones' 0.52-0.59 s.
+const AIM_SHARE: f32 = 0.5;
+const AIM_LEAST: f32 = 0.05;
+/// char+0x7ec, the factor FUN_00119fa0 puts on the view's turn: 1.0 under a player (FUN_00018150); for
+/// the AI of a type with the squad bit 200 / (its turn-rate in degrees), from the brain's set-up
+/// (0x17699-0x176ab, [0x3a52dc] = 200): its view turns 200 degrees a second at most whatever the type
+/// (play_avoid.rs VIEW_TURN_MAX). Only squad types have special actions.
+const AI_VIEW_DEGREES: f32 = 200.0;
+/// The turn-rate (degrees a second) of a type whose data gives none: Hawk's h_1182c05d. The demo's.
+const TURN_RATE_DEFAULT: f32 = 90.0;
+/// FUN_00119fa0's standing body follow (0x11a0fd-0x11a427), each frame she stands in the use (from the
+/// arrival to the start clip; in the clips her motion isn't one it follows in, 0x11a0a7, so it asks for
+/// nothing new, while the body's step goes on to its last request): the cosine of the body's flat
+/// forward and the view's under the dead zone makes a request (FUN_0011e950) toward the view's yaw,
+/// kept (+0x261 bit 4) until the cosine passes FOLLOW_DONE ([0x3a5300] 0.985, 10 degrees). The dead
+/// zone: under a player DEAD_ZONE_PLAYER ([0x3a5304] 0.819, 35 degrees; 0.94 while the ready timer
+/// char+0x7dc runs, which a use doesn't: the gun is stowed), for the AI FOLLOW_DONE (the player test is
+/// the world's +0xbec record's +0x24 +0x14 bit 1, 0x11a1a5 / 0x11a291, as FUN_00112800's). The rate
+/// (rad/s): a player's FOLLOW_PLAYER x the greater of the type's turn-rate and the view's rate
+/// (FOLLOW_AWAY, [0x3a4fd0], with the view more than a right angle off the body), the AI's its
+/// turn-rate (0x11a2ff); inside the dead zone while still kept, the view's rate, or the turn-rate with
+/// the view still.
+const DEAD_ZONE_PLAYER: f32 = 0.819;
+const FOLLOW_DONE: f32 = 0.985;
+const FOLLOW_PLAYER: f32 = 2.0;
+const FOLLOW_AWAY: f32 = 4.0;
+/// The body's turn step (0x11d7fb-0x11d8e0): the request's rate x k, k = the angle left x 2 / pi
+/// ([0x3a552c]) held to BODY_EASE_LEAST ([0x3a51fc]) x char+0x7ec .. 1.0, no further than the angle:
+/// the body slows in its last degrees.
+const BODY_EASE_LEAST: f32 = 0.4;
 /// The special use's motion types (the MT_ table): 37 SPECIAL_USE_A_START (Hawk's high start), 39
 /// SPECIAL_USE_C_START (her low start), 41 SPECIAL_USE_IDLE (the loop), 40 SPECIAL_USE_END.
 const MT_A_START: i64 = 37;
@@ -231,19 +251,19 @@ pub struct SpecialUse {
     /// w1, 1 w2: the gun in hand as the clip starts)
     variant: usize,
     stance: usize,
-    /// the heading the use turns toward the button from the arrival (the demo's yaw; TURN_PC), which
-    /// the body follows (BODY_FOLLOW), and the seconds since the arrival (MAX_TURN)
-    heading: f32,
-    since: f32,
-    /// the look (the camera's yaw) from the arrival to the countdown's end: turned toward the button
-    /// from where the view was, at the heading's rate (`turn_heading`)
-    look: f32,
+    /// the aim's yaw (the view frame char+0x5bc, the demo's `Player::cam_yaw`), which the use turns
+    /// toward its point from its start to the countdown's end (`turn_aim`), and this frame's yaw rate
+    /// (char+0x5f8, before char+0x7ec)
+    aim: f32,
+    aim_rate: f32,
+    /// the body's turn request (FUN_0011e950: char+0x4a0, the yaw it turns to, and char+0x5fc, its
+    /// rate), with the least of the step's k (BODY_EASE_LEAST x char+0x7ec), which the body's step
+    /// follows (`facing`); and whether FUN_00119fa0 still keeps it (+0x261 bit 4)
+    body: Option<(f32, f32, f32)>,
+    following: bool,
     /// how long X has been held (the player controller's +0x4c in its use branch, 0x134236): it
     /// accumulates while X is down, a cancel on the frame it passes HOLD with the countdown on
     x_held: f32,
-    /// the trigger signals it sent this frame, for `send` (the object's listeners, the character as
-    /// the subject)
-    out: Vec<i64>,
 }
 
 impl SpecialUse {
@@ -252,6 +272,13 @@ impl SpecialUse {
     /// colour go by.
     pub fn linked(&self) -> bool {
         !matches!(self.phase, Phase::Stop(_))
+    }
+
+    /// Whether the countdown ring shows it (`ring_hud`): while its countdown runs (+0x590 set, +0x584
+    /// and +0x588 not 0), and on the frame it ended (the end clip's first, `Phase::Stop` at 0), which
+    /// the game's HUD still draws from the state before the characters' update.
+    fn ringed(&self) -> bool {
+        self.total > 0.0 && ((self.counting && self.left > 0.0) || self.phase == Phase::Stop(0.0))
     }
 }
 
@@ -378,8 +405,16 @@ pub fn start(u: &mut Player, object: Object, held: bool) {
                  object.point.z, (object.point.xz() - u.position.xz()).length());
     }
     u.special = Some(SpecialUse { phase: Phase::Walk, budget: WALK_BUDGET, still: STILL_TIME, wait: WAIT, last: u.position, left: object.time,
-                                  total: object.time, counting: false, variant: 0, stance: 0, heading: u.yaw, since: 0.0, look: u.cam_yaw, x_held: if held { HOLD } else { 0.0 },
-                                  out: vec![], object });
+                                  total: object.time, counting: false, variant: 0, stance: 0, aim: u.cam_yaw, aim_rate: 0.0, body: None, following: false,
+                                  x_held: if held { HOLD } else { 0.0 }, object });
+}
+
+/// A trigger signal of `u`'s special use to its object's listeners, with `u` as the subject (FUN_001fe3d0's
+/// {signal, iD 0, the user, data -1}): queued on the character (`Player::special_events`), not on the use,
+/// so a use that ends in the frame it sends one (BEFORE_USE_OBJECT and a give-up, the skill's refusal)
+/// still sends it; `send` hands them to the triggers.
+fn post(u: &mut Player, object: u32, signal: i64) {
+    u.special_events.push((object, signal));
 }
 
 /// The order (FUN_000a9710 without the action): GOAL_SPECIAL on squad member `m` (its route planned on
@@ -397,16 +432,61 @@ pub fn order(by: &mut Player, m: &mut Player, object: Object) {
     m.special_goal = Some(Goal { object, point: None, started: false, stood: 0.0 });
 }
 
-/// The flat angle between the heading `yaw` and the way from `p` to the object's button
-/// (FUN_001209f0).
-fn facing_error(p: &Player, object: &Object, yaw: f32) -> f32 {
-    wrap_angle(button_yaw(p, object) - yaw)
+/// The flat angle between the yaw `yaw` and the way from `p` to `point` (FUN_001209f0 with FUN_00120ad0's
+/// point: the button from the arrival on).
+fn facing_error(p: &Player, point: Vec3, yaw: f32) -> f32 {
+    wrap_angle(yaw_to(p, point) - yaw)
 }
 
-/// The yaw facing the object's button from `p` (the demo's yaw: 0 faces -z).
-fn button_yaw(p: &Player, object: &Object) -> f32 {
-    let d = object.button - p.position;
+/// The yaw facing `point` from `p` (the demo's yaw: 0 faces -z); `p`'s own with the point under it.
+fn yaw_to(p: &Player, point: Vec3) -> f32 {
+    let d = point - p.position;
     if d.xz().length_squared() < 1e-6 { p.yaw } else { (-d.x).atan2(-d.z) }
+}
+
+/// The type's turn-rate (rad/s; type+0x2d0, h_1182c05d in degrees a second) of `l`'s character.
+fn turn_rate(l: &Loaded, game: &Game) -> f32 {
+    game.character_type(l.kind).map(|t| t.turn_rate).filter(|&r| r > 0.0).unwrap_or(TURN_RATE_DEFAULT).to_radians()
+}
+
+/// char+0x7ec for `p` (AI_VIEW_DEGREES): 1 under a player, else 200 / its turn-rate in degrees.
+fn view_factor(p: &Player, rate: f32) -> f32 {
+    if p.controlled { 1.0 } else { AI_VIEW_DEGREES / rate.to_degrees() }
+}
+
+/// The use's turn of the aim toward `point` over `dt` (see AIM_SHARE): in game frames (GAME_FRAME; the
+/// demo's frame split into as many, at least one), each a rate of the angle left / the frame x
+/// AIM_SHARE, held to the turn-rate `rate`, none under AIM_LEAST, the aim turned by char+0x7ec of it
+/// (`view_factor`). The last frame's rate is kept for the body's follow.
+fn turn_aim(s: &mut SpecialUse, p: &Player, point: Vec3, rate: f32, dt: f32) {
+    let k = view_factor(p, rate);
+    let n = (dt / GAME_FRAME).round().max(1.0);
+    let h = dt / n;
+    for _ in 0..n as usize {
+        let r = (facing_error(p, point, s.aim) / GAME_FRAME * AIM_SHARE).clamp(-rate, rate);
+        s.aim_rate = if r.abs() < AIM_LEAST { 0.0 } else { r };
+        s.aim = wrap_angle(s.aim + k * s.aim_rate * h);
+    }
+}
+
+/// FUN_00119fa0's standing follow of the body toward the aim, for a frame she stands in the use (see
+/// DEAD_ZONE_PLAYER): its request made, kept or let go.
+fn follow_aim(s: &mut SpecialUse, p: &Player, rate: f32) {
+    let off = wrap_angle(s.aim - p.yaw);
+    let cos = off.cos();
+    if cos > FOLLOW_DONE {
+        s.following = false;
+    }
+    let zone = if p.controlled { DEAD_ZONE_PLAYER } else { FOLLOW_DONE };
+    let ask = if cos < zone {
+        if p.controlled { rate.max(s.aim_rate.abs()) * if cos < 0.0 { FOLLOW_AWAY } else { FOLLOW_PLAYER } } else { rate }
+    } else if s.following {
+        if s.aim_rate != 0.0 { s.aim_rate.abs() } else { rate }
+    } else {
+        return;
+    };
+    s.following = true;
+    s.body = Some((s.aim, ask, BODY_EASE_LEAST * view_factor(p, rate)));
 }
 
 /// Whether no overlay plays on `p` (FUN_00120290's +0x214 test before the start clip): a reload, a
@@ -419,30 +499,34 @@ fn overlay_free(p: &Player) -> bool {
 
 /// One frame of `p`'s special use, at the top of its step (play.rs `step_player`, before its input
 /// is read): FUN_00120290's phases, the clips' events, the countdown (0x11a9ba), the end (0x122800)
-/// and the cancel (FUN_00122870); and while it runs the character's input is the use's (the player
-/// controller's use branch takes the frame, 0x134236; the script owns the move while 0x11e620 sees
-/// +0x604 set): the walk's move, else none, no fire, aim, jump, crouch, switch, reload or item.
-/// A player taking the character drops its GOAL_SPECIAL (the brain idles under a player).
-pub fn step(p: &mut Player, l: &Loaded, dt: f32) {
+/// and the cancel (FUN_00122870); the aim's turn toward the use's point and the standing body's
+/// follow (FUN_0011caa0's turn, FUN_00119fa0: `turn_aim`, `follow_aim`); and while it runs the
+/// character's input is the use's (the player controller's use branch takes the frame, 0x134236; the
+/// script owns the move while 0x11e620 sees +0x604 set): the walk's move, else none, no fire, aim,
+/// jump, crouch, switch, reload or item. A player taking the character drops its GOAL_SPECIAL (the
+/// brain idles under a player).
+pub fn step(p: &mut Player, l: &Loaded, game: &Game, dt: f32) {
     let log = log_on();
     if p.controlled && p.special_goal.take().is_some() && log {
         println!("t {:.2}: {}: GOAL_SPECIAL dropped: a player has the character", p.sim_time, unit_name(p));
     }
     let Some(mut s) = p.special.take() else { return };
     let (now, who) = (p.sim_time, if log { unit_name(p) } else { String::new() });
+    let name = s.object.name;
+    let rate = turn_rate(l, game);
     // X under a player: the cancel on the frame its hold passes HOLD with the countdown on
     let was = s.x_held;
     s.x_held = if p.controlled && p.use_held { s.x_held + dt } else { 0.0 };
     if s.counting && was < HOLD && s.x_held >= HOLD {
         // (FUN_00122870: +0x590 and +0x584 cleared, the links cleared, ABORT_SPECIAL_USE from the
         // object's side to its listeners; the motion the footage's END clip, take04)
-        s.out.push(sig::ABORT_SPECIAL_USE);
+        post(p, name, sig::ABORT_SPECIAL_USE);
         (s.counting, s.left) = (false, 0.0);
         s.phase = Phase::Stop(0.0);
         if log {
-            println!("t {now:.2}: {who}: cancels the use of h_{:08x}: ABORT_SPECIAL_USE (48), the end clip", s.object.name);
+            println!("t {now:.2}: {who}: cancels the use of h_{name:08x}: ABORT_SPECIAL_USE (48), the end clip");
         }
-        end_goal(p, log);
+        end_goal(p, name, log);
     }
     let mut walk: Option<Vec2> = None;
     match s.phase {
@@ -462,35 +546,27 @@ pub fn step(p: &mut Player, l: &Loaded, dt: f32) {
                 if to.length_squared() > s.object.radius * s.object.radius {
                     walk = Some(to.normalize());
                 } else {
+                    // (0x120589: for use kinds 3 and 9 the character's vtable +0x48, 0x1158f0, with the
+                    // walk's last point char+0x608: the position setter FUN_001154b0 puts her on it; the
+                    // move command zeroed, FUN_0011e570. The demo keeps her height: its feet follow the
+                    // ground)
+                    (p.position.x, p.position.z) = (s.object.point.x, s.object.point.z);
+                    s.last = p.position;
                     s.phase = Phase::Arrived;
-                    (s.heading, s.look) = (p.yaw, p.cam_yaw);
                     if log {
-                        println!("t {now:.2}: {who}: at the use point ({:.2} m off), turns to the button ({:.2} rad)", to.length(),
-                                 facing_error(p, &s.object, p.yaw));
+                        println!("t {now:.2}: {who}: at the use point ({:.2} m off, put on it), turns to the button: the aim {:.2} rad off, the body {:.2}",
+                                 to.length(), facing_error(p, s.object.button, s.aim), facing_error(p, s.object.button, p.yaw));
                     }
                 }
             }
-            if s.phase != Phase::Walk {
-                turn_heading(&mut s, p, dt);
-            }
-            if s.phase == Phase::Arrived && std::env::var("BF_SPECIAL_LOG").is_ok_and(|v| v == "2") {
-                println!("t {now:.2}: {who}: turning, heading {:.3} ({:.3} rad off the button), body {:.3}, at ({:.2}, {:.2})", s.heading,
-                         facing_error(p, &s.object, s.heading), p.yaw, p.position.x, p.position.z);
-            }
-            if s.phase == Phase::Arrived {
-                s.since += dt;
-            }
-            if s.phase == Phase::Arrived && (facing_error(p, &s.object, s.heading).abs() < FACING || s.since >= MAX_TURN) {
+            if s.phase == Phase::Arrived && facing_error(p, s.object.button, s.aim).abs() < FACING {
                 // (0x1207c4: BEFORE_USE_OBJECT {iD 0, the user, data -1}; the wait at least the
                 // object's +0x150, 0 on these)
-                s.out.push(sig::BEFORE_USE_OBJECT);
+                post(p, name, sig::BEFORE_USE_OBJECT);
                 s.phase = Phase::Ready;
                 if log {
-                    println!("t {now:.2}: {who}: {}: BEFORE_USE_OBJECT (18) to h_{:08x}'s listeners", if s.since >= MAX_TURN {
-                        format!("turned {MAX_TURN} s, {:.2} rad to go", facing_error(p, &s.object, s.heading))
-                    } else {
-                        "faces the button".to_string()
-                    }, s.object.name);
+                    println!("t {now:.2}: {who}: the aim faces the button ({:.3} rad off; the body {:.2}): BEFORE_USE_OBJECT (18) to h_{name:08x}'s listeners",
+                             facing_error(p, s.object.button, s.aim), facing_error(p, s.object.button, p.yaw));
                 }
             }
             if s.phase == Phase::Ready && s.wait <= 0.0 && overlay_free(p) && skills::free_to_act(p) {
@@ -499,30 +575,30 @@ pub fn step(p: &mut Player, l: &Loaded, dt: f32) {
                         (s.variant, s.stance) = (v, stance_of(l, p.weapon));
                         s.phase = Phase::Start(0.0);
                         if log {
-                            println!("t {now:.2}: {who}: the start clip (MT {}, {:.3} s)", if v == 1 { MT_C_START } else { MT_A_START },
-                                     clip_of(l, &s, 0).map_or(0.0, |c| c.duration));
+                            println!("t {now:.2}: {who}: the start clip (MT {}, {:.3} s; the body {:.2} rad off the button)", if v == 1 { MT_C_START } else { MT_A_START },
+                                     clip_of(l, &s, 0).map_or(0.0, |c| c.duration), facing_error(p, s.object.button, p.yaw));
                         }
                     }
                     None => {
                         if log {
                             println!("t {now:.2}: {who}: the skill takes no special use of action {}: given up", s.object.action);
                         }
-                        end_goal(p, log);
+                        end_goal(p, name, log);
+                        take_input(p, None);
                         return;
                     }
                 }
             }
             if s.budget <= 0.0 && matches!(s.phase, Phase::Walk | Phase::Arrived | Phase::Ready) {
                 if log {
-                    println!("t {now:.2}: {who}: gives up the use of h_{:08x} ({}): no event", s.object.name,
-                             if s.still < 0.0 { "0.9 s without moving" } else { "5 s" });
+                    println!("t {now:.2}: {who}: gives up the use of h_{name:08x} ({}): no event", if s.still < 0.0 { "0.9 s without moving" } else { "5 s" });
                 }
-                end_goal(p, log);
+                end_goal(p, name, log);
+                take_input(p, None);
                 return;
             }
         }
         Phase::Start(t) => {
-            turn_heading(&mut s, p, dt);
             let d = clip_of(l, &s, 0).map_or(0.0, |c| c.duration);
             let t2 = t + dt;
             // drop_weapon (e2a3fff9 at 0.533 s in w1's, 0.433 s in w2's): the gun to its stow point
@@ -551,20 +627,19 @@ pub fn step(p: &mut Player, l: &Loaded, dt: f32) {
             }
         }
         Phase::Count(t) => {
-            turn_heading(&mut s, p, dt);
             s.phase = Phase::Count(t + dt);
             if s.counting {
                 s.left -= dt;
                 if s.left <= 0.0 {
                     // (0x122800: the object's +0x138, FUN_00158140's USE_OBJECT with the user as the
                     // subject; MT 40; the links cleared)
-                    s.out.push(sig::USE_OBJECT);
+                    post(p, name, sig::USE_OBJECT);
                     (s.counting, s.left) = (false, 0.0);
                     s.phase = Phase::Stop(0.0);
                     if log {
-                        println!("t {now:.2}: {who}: the countdown ends: USE_OBJECT (14) to h_{:08x}'s listeners, the end clip", s.object.name);
+                        println!("t {now:.2}: {who}: the countdown ends: USE_OBJECT (14) to h_{name:08x}'s listeners, the end clip");
                     }
-                    end_goal(p, log);
+                    end_goal(p, name, log);
                 }
             }
         }
@@ -578,7 +653,7 @@ pub fn step(p: &mut Player, l: &Loaded, dt: f32) {
                 // (the weapon box lists both a moment again, the gun in hand orange: take04 8.3 s)
                 p.hud_list = HUD_LIST_TIME;
                 if log {
-                    println!("t {now:.2}: {who}: the gun back in hand");
+                    println!("t {now:.2}: {who}: the gun back in hand ({:.3} s into the end clip, Sc_w{}_)", t2, s.stance + 1);
                 }
             }
             if t2 >= d && t > 0.0 {
@@ -595,23 +670,27 @@ pub fn step(p: &mut Player, l: &Loaded, dt: f32) {
             s.phase = Phase::Stop(t2);
         }
     }
-    take_input(p, walk);
-    // (the view turns to the button from the arrival to the countdown's end: the takes' view swings
-    // round behind her to the console with no stick moved, take01 2.9-5.8 s, and stays on it where it
-    // was already, take04's retry 13.0-15.7 s with her body turned away; the player's look meanwhile is
-    // the use's, as the rest of the controller's update is)
-    if !matches!(s.phase, Phase::Walk | Phase::Stop(_)) {
-        p.cam_yaw = s.look;
+    // the aim turned toward the use's point while the use has its object (char+0x638: the walk's point,
+    // then the button, to the countdown's end), the body following it while she stands (from the arrival
+    // to the start clip); the view is the aim (the takes' view swings round behind her to the console with
+    // no stick moved, take01 2.9-5.8 s, and stays on it where it was already, take04's retry 13.0-15.7 s
+    // with her body turned away; the player's look meanwhile is the use's, as the rest of the controller's
+    // update is)
+    if s.linked() {
+        let point = if s.phase == Phase::Walk { s.object.point } else { s.object.button };
+        turn_aim(&mut s, p, point, rate, dt);
+        if matches!(s.phase, Phase::Arrived | Phase::Ready) {
+            follow_aim(&mut s, p, rate);
+        }
+        p.cam_yaw = s.aim;
+        if matches!(s.phase, Phase::Walk | Phase::Arrived) && std::env::var("BF_SPECIAL_LOG").is_ok_and(|v| v == "2") {
+            println!("t {now:.2}: {who}: {}, the aim {:.3} ({:.3} rad off the {}, {:.2} rad/s), the body {:.3} (request {:?}), at ({:.2}, {:.2})",
+                     if s.phase == Phase::Walk { "walking" } else { "turning" }, s.aim, facing_error(p, point, s.aim), if s.phase == Phase::Walk { "use point" } else { "button" },
+                     s.aim_rate, p.yaw, s.body, p.position.x, p.position.z);
+        }
     }
+    take_input(p, walk);
     p.special = Some(s);
-}
-
-/// The use's heading and look turned toward the way from `p` to the button, at TURN_PC under a
-/// player and TURN_AI under the AI (fits: see TURN_PC).
-fn turn_heading(s: &mut SpecialUse, p: &Player, dt: f32) {
-    let rate = if p.controlled { TURN_PC } else { TURN_AI } * dt;
-    s.heading = wrap_angle(s.heading + facing_error(p, &s.object, s.heading).clamp(-rate, rate));
-    s.look = wrap_angle(s.look + facing_error(p, &s.object, s.look).clamp(-rate, rate));
 }
 
 /// The clip of slot `slot` (0 the start, 1 the loop, 2 the end) of the use `s`'s variant and stance.
@@ -643,9 +722,7 @@ fn take_input(p: &mut Player, walk: Option<Vec2>) {
 /// the start clip had stowed it, an order's goal over. The demo's choice: the game's knock-down
 /// during a special use isn't traced nor filmed.
 pub fn knocked(u: &mut Player) {
-    if u.special.take().is_none() {
-        return;
-    }
+    let Some(name) = u.special.take().map(|s| s.object.name) else { return };
     let log = log_on();
     if !u.holding {
         u.holding = true;
@@ -654,16 +731,18 @@ pub fn knocked(u: &mut Player) {
     if log {
         println!("t {:.2}: {}: knocked down: the special use ends, no event", u.sim_time, unit_name(u));
     }
-    end_goal(u, log);
+    end_goal(u, name, log);
 }
 
-/// The use's links cleared (the countdown's end, the cancel, the walk given up): an ordered member's
-/// GOAL_SPECIAL ends with them (FUN_00029f90 returns 2 once its route is empty and +0x640 is 0), and
-/// its mode's goal draws again (the demo's: its follow from the start, `Follow::restart`, and its
-/// route planned again; whether the game's follow goes on where it was under the pushed goal isn't
-/// read).
-fn end_goal(p: &mut Player, log: bool) {
-    if p.special_goal.take().is_some() {
+/// The use's links cleared (the countdown's end, the cancel, the walk given up) on the object `object`:
+/// an ordered member's GOAL_SPECIAL to that object ends with them (FUN_00029f90 returns 2 once its route
+/// is empty and +0x640 is 0), and its mode's goal draws again (the demo's: its follow from the start,
+/// `Follow::restart`, and its route planned again; whether the game's follow goes on where it was under
+/// the pushed goal isn't read). A goal to another object, an order given while this use ran, is the
+/// newer one and stays: it walks on once this use is over.
+fn end_goal(p: &mut Player, object: u32, log: bool) {
+    if p.special_goal.as_ref().is_some_and(|g| g.object.name == object) {
+        p.special_goal = None;
         // (the follow plans its own route again)
         p.router.stale = true;
         p.follow.restart();
@@ -673,17 +752,20 @@ fn end_goal(p: &mut Player, log: bool) {
     }
 }
 
-/// The way `p` turns during its use (play.rs `step_player`'s facing, which turns the body toward
-/// the first at most the second rad/s): from the arrival to the countdown's end the body follows the
-/// use's heading (BODY_FOLLOW: the share of what's left each second), as the takes' body ends its
-/// turn inside the start clip; in the end clip held where it faces. None in the walk.
+/// The way `p` turns during its use (play.rs `step_player`'s facing, which turns the body toward the
+/// first at most the second rad/s): from the arrival on, the body's step toward its last request
+/// (0x11d7fb: the request's rate x k, k the angle left x 2 / pi held to BODY_EASE_LEAST x char+0x7ec ..
+/// 1), which `follow_aim` makes while she stands and the clips leave as it was: the takes' body still
+/// turning as the start clip begins and ending its turn inside it. Held where it faces without one. None
+/// in the walk (the run faces its way).
 pub fn facing(p: &Player) -> Option<(f32, f32)> {
     let s = p.special.as_ref()?;
-    match s.phase {
-        Phase::Walk => None,
-        Phase::Stop(_) => Some((p.yaw, 0.0)),
-        _ => Some((s.heading, wrap_angle(s.heading - p.yaw).abs() * BODY_FOLLOW)),
+    if s.phase == Phase::Walk {
+        return None;
     }
+    let Some((want, rate, least)) = s.body else { return Some((p.yaw, 0.0)) };
+    let left = wrap_angle(want - p.yaw).abs();
+    Some((want, rate * (left * std::f32::consts::FRAC_2_PI).clamp(least.min(1.0), 1.0)))
 }
 
 /// The clip `p`'s use poses it with (play.rs `step_player`, laid over the whole body with its root as
@@ -833,16 +915,14 @@ pub fn think(m: &mut Player, dt: f32, graph: Option<&mut Graph>) -> bool {
     true
 }
 
-/// The signals each character's use sent this frame, to its object's listeners with the character as
-/// the subject (FUN_001fe3d0's {signal, iD 0, the user, data -1}); play_triggers.rs `run` delivers
-/// them next frame. BF_TRIGGER_LOG shows what they reach.
+/// The signals each character's use sent this frame (`Player::special_events`, `post`), to their
+/// object's listeners with the character as the subject (FUN_001fe3d0's {signal, iD 0, the user, data
+/// -1}); play_triggers.rs `run` delivers them next frame. BF_TRIGGER_LOG shows what they reach.
 fn send(mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut events: ResMut<triggers::TriggerEvents>) {
     for u in std::iter::once(&mut *player).chain(squad.0.iter_mut()) {
         let subject = u.trigger_name;
-        if let Some(s) = u.special.as_mut() {
-            for signal in s.out.drain(..) {
-                events.0.push(triggers::ObjectEvent { from: s.object.name, signal, subject, data: -1 });
-            }
+        for (from, signal) in u.special_events.drain(..) {
+            events.0.push(triggers::ObjectEvent { from, signal, subject, data: -1 });
         }
     }
 }
@@ -870,7 +950,10 @@ struct RingFill {
 /// segment's code, 12 steps of about 20 from 21 to 247) is at least that times 255, white; so the
 /// segments go one by one from the top clockwise and the last two left of the top go last (take01
 /// 5.8-10.8 s: lit = ceil(12 x left / total)). The label is the action word of the character's target.
-/// Made when a countdown first runs (none in a game without one), hidden with none running.
+/// Made when a countdown first runs (none in a game without one), hidden with none running. Kept on the
+/// frame the countdown ends (`SpecialUse::ringed`), its fill as the last frame left it: the game's HUD
+/// takes the characters' state before their update, so its ring goes a frame after the end (take01's
+/// label 0.05 s past it; the demo's went a frame before it).
 #[allow(clippy::too_many_arguments)]
 fn ring_hud(mut commands: Commands, player: Res<Player>, squad: Res<Squad>, mut game: ResMut<GameData>, mut images: ResMut<Assets<Image>>,
             mut cache: ResMut<HudImages>, mut fill: Local<RingFill>, mut parts: Query<(Entity, &RingPart, &mut Visibility)>,
@@ -879,7 +962,7 @@ fn ring_hud(mut commands: Commands, player: Res<Player>, squad: Res<Squad>, mut 
         return;
     }
     let counting: Vec<&SpecialUse> = std::iter::once(&*player).chain(squad.0.iter())
-        .filter(|u| !u.dead && !u.absent).filter_map(|u| u.special.as_ref()).filter(|s| s.counting && s.left > 0.0 && s.total > 0.0).take(2).collect();
+        .filter(|u| !u.dead && !u.absent).filter_map(|u| u.special.as_ref()).filter(|s| s.ringed()).take(2).collect();
     if parts.is_empty() {
         if counting.is_empty() {
             return;
@@ -916,6 +999,10 @@ fn ring_hud(mut commands: Commands, player: Res<Player>, squad: Res<Squad>, mut 
         let Some(s) = counting.get(n) else { continue };
         match *part {
             RingPart::Fill(_) => {
+                // (the frame it ended: the fill the last frame drew)
+                if !s.counting {
+                    continue;
+                }
                 let Some((w, h, px)) = fill.texels.as_ref() else { continue };
                 let (w, h) = (*w, *h);
                 // the alpha test against 1 - left / total (FUN_000c7b30's +0x44)
@@ -955,9 +1042,23 @@ fn ring_hud(mut commands: Commands, player: Res<Player>, squad: Res<Squad>, mut 
     }
 }
 
-/// The use's events to the triggers and the countdown ring, after the characters' step.
+/// The schedule the special uses' and the Power Blade's systems run in (#145): right after `Update`
+/// and before `PostUpdate` (bevy's `MainScheduleOrder`), so after the characters' step, as they ran in
+/// `Update` after `update_player`. Added to `Update` they moved its other systems: bevy orders a
+/// schedule's systems from its whole graph (each set taken out of the node list by a swap, the order
+/// picked from the nodes' places), and the six of #145 put the bolts' hits after the chatter's update,
+/// every hit reaction a frame later in a fight with neither the blade nor a bypass (e34's fight in fix
+/// round 1: the chatter log one tick behind main's, the radar's bubble on two frames). In a schedule of
+/// their own `Update`'s order is main's to the system (`BF_SCHEDULE_DUMP`, play_determinism.rs).
+#[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct SpecialUpdate;
+
+/// The use's events to the triggers and the countdown ring, after the characters' step (in
+/// `SpecialUpdate`).
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, (send, ring_hud).after(update_player).run_if(in_state(AppState::Playing)));
+    app.init_schedule(SpecialUpdate);
+    app.world_mut().resource_mut::<MainScheduleOrder>().insert_after(Update, SpecialUpdate);
+    app.add_systems(SpecialUpdate, (send, ring_hud).chain().run_if(in_state(AppState::Playing)));
 }
 
 #[cfg(test)]

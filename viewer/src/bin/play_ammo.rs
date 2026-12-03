@@ -337,8 +337,13 @@ fn reload_or_click(u: &mut Player, l: &Loaded, reserve: &mut Reserve, log: bool)
     // follows it)
     // (nor through a Power Blade swing, #145 play_power_blade.rs: its OMT_MELEE_ATTACK_A overlay is
     // the one that plays; one overlay at a time, the demo's choice as above)
+    // (nor through a special use, #145 play_special_use.rs: its clips hold the whole body and the player
+    // controller's use branch takes X alone, 0x134236, so R during it is dropped with the rest of the
+    // input, `take_input`; a reload asked for before it began waits for its end, the demo's, as for the
+    // overlays above: whether the game's does isn't traced)
     let busy = u.reloading.is_some() || u.switching.is_some() || u.throwing.is_some() || u.using.is_some() || knocked_down(u)
-        || u.skill.toggling.is_some() || u.gun_use.is_some() || u.blade.is_some() || second || !super::skills::lets_act(u);
+        || u.skill.toggling.is_some() || u.gun_use.is_some() || u.blade.is_some() || u.special.is_some() || second
+        || !super::skills::lets_act(u);
     // a recharging gun never reloads (FUN_00120d40's ammo-regen branch, message 0x53); the test
     // map's NPCs (play_testtools.rs) aren't the squad: they reload from a bottomless reserve of
     // their own (the demo's choice)

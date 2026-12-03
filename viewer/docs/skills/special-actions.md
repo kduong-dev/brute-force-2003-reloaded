@@ -25,8 +25,9 @@ skills-and-stamina, effects-ale) and the data, checked against the 18 takes in
 
 ### The System Bypass
 
-* **The objects** (`bf::level::SpecialAction`, the placement's h_0b8f1337 action, h_ea199c91 time
-  and h_e8ce605a variant; the property trigger 0x20b730 sets the same three): e05's console
+* **The objects** (`bf::level::SpecialAction`, the placement's h_0b8f1337 action, h_ed287bc6 time
+  and h_0c3eae3f low variant; a type's default time is its h_ea199c91, 5 on every type; the property
+  trigger 0x20b730 sets the same three from its h_06761f1c, h_ea199c91 and h_e8ce605a): e05's console
   h_e2b59f15 and radar target h_0a86839d, e13's panel h_14908485 (120 s) and m08_b's panel
   h_1ccbf2eb, all action 1 (SA_SYSTEM_BYPASS), the high variant, 5 s but e13's. Who has the action
   (FUN_00121f10): the type's `<combat-skill>` list (Hawk "1 4", Tex "3").
@@ -37,11 +38,28 @@ skills-and-stamina, effects-ale) and the data, checked against the 18 takes in
   bypass  (Moderate)." (h_16899b66), then "console is in use." (h_08b11720, no glyph) once her use
   target is the object; nobody, no prompt and a red ring. During her own countdown "Hold [X] to
   cancel bypass." (h_f0a8fc00); none from her use's start to the countdown. No line for a refused
-  hold ("Cannot use this skill", "Item in use": the code writes them, no take shows one).
+  hold: FUN_000a9910 writes "Cannot use this skill" and "Item in use" into the HUD entry's message
+  (+0xe4), but none of FUN_000bcfe0's four callers shows them (todo/145 answers §3), and no take does.
+  A line with no glyph ("console is in use.", #17's "cannot pick up") starts its text the glyph's gap
+  in (FUN_000ca000 with the empty glyph DAT_004a5ba4: 4 units, `GLYPH_GAP`), as take02's (x 244 of
+  1280 against a "Hold" line's 240).
 * **The use** (FUN_00121860, then FUN_00120290 a frame): the walk to the object's use point at a
-  run until within 0.25 m (FUN_00120b60; given up after 5 s, or 0.9 s without moving), the turn to
-  the button (FUN_001209c0 on FUN_001209f0: within 0.025 rad), BEFORE_USE_OBJECT (18) to the object's
-  listeners (0x1207c4), the start clip (her skill's +0x8c, 0x13d230: MT 37 `bypass_start`, 1.667 s,
+  run until within 0.25 m (FUN_00120b60; given up after 5 s, or 0.9 s without moving); at the
+  arrival she's put on the point (0x1158f0 -> FUN_001154b0, her move zeroed, FUN_0011e570), and her
+  run's own motion carries her on a little as it eases out (the demo's root motion: 0.49 m, take01's
+  ~0.3 m past the point). From the use's start her **aim** turns to its point (FUN_0011caa0
+  0x11d0e6-0x11d6fc: the walk's point, then the button, FUN_00120ad0): half the angle left a game
+  frame, at most her type's turn-rate (h_1182c05d, Hawk 90 degrees a second), and nothing under
+  0.05 rad/s; an AI's view turns char+0x7ec times that (200 / the turn-rate in degrees, 2.22 for
+  Hawk). The view is the aim, so the camera swings round to the console by itself (take01 2.9-5.8 s).
+  Standing, her body follows the aim (FUN_00119fa0: under a player once it's more than 35 degrees
+  off, at twice the greater of the turn-rate and the aim's rate, four times with the aim behind her,
+  until within 10 degrees; an AI past 10 degrees at its turn-rate; each step slowed in the last
+  degrees, 0x11d7fb), and goes on turning to its last request through the start clip, as the takes'
+  bodies do. The facing test (FUN_001209c0 on FUN_001209f0) is on the aim: within 0.025 rad of the
+  button, BEFORE_USE_OBJECT (18) to the object's listeners (0x1207c4), and once the wait (+0x628,
+  0.25 s from the use's start) is out, no overlay plays and she's free (FUN_00117210), the start clip
+  (her skill's +0x8c, 0x13d230: MT 37 `bypass_start`, 1.667 s,
   the gun stowed at its drop_weapon), at its special_action_start event (0x118d51) the countdown in
   `bypass_idle_hi` for the object's time, at 0 USE_OBJECT (14) to the listeners (0x122800) and the end
   clip `bypass_stop` (the gun back at its grab). The object stays usable.
@@ -50,20 +68,39 @@ skills-and-stamina, effects-ale) and the data, checked against the 18 takes in
   countdown (take05), not by the one who ordered it (take13).
 * **The order** (FUN_000a9710 without the action): GOAL_SPECIAL (25) on the member's brain (start
   0x29e50: a route to the valid world point nearest the object; update FUN_00029f90: walked at the
-  dash to within 2 m), then the same use; the goal ends with her countdown. The orderer's line
-  (ec753edd for a bypass) goes through the chatter gate.
+  dash to within 2 m), then the same use; the goal ends with her countdown (a goal for another
+  object, an order given meanwhile, stays). The orderer's line (ec753edd for a bypass) goes through
+  the chatter gate. The end clip gives her gun back at the grab of the clip of her gun's stance:
+  0.90 s for a w1 gun (her Confed LZR-10), 1.17 s for a w2 (the L-Shot-50 the takes' Hawk holds).
 * **The ring** (the widget FUN_000c7660, drawn by FUN_000c7b30): for up to two living characters
   whose countdown runs, the base ring h_05626ad2 and the lit segments of h_079bdeb6 over it, 64 x 64
-  at (52, 219), the action word above; in every view (take02: Tex's).
+  at (52, 219), the action word above; in every view (take02: Tex's). It's up through the
+  countdown's last frame (the end's), its fill as the frame before.
 * **Hits and death** (take14, take15): a hit changes nothing; dead, the use freezes (no event, no
   end clip, the ring gone with the living test).
+* **During the use** the character's input is the use's (the player controller's use branch takes
+  the frame, 0x134236, to its tail 0x1350a7; the script owns the move, 0x11e620): the walk's move, and
+  nothing else but X's cancel: no fire, aim, jump, crouch, weapon switch, reload (an R pressed is
+  dropped; one asked for before waits for the end, play_ammo.rs) or item. A grenade being charged
+  when the use starts isn't thrown (the branch skips the grenade section): the demo lets the charge
+  go, its meter fading as for any charge that ends unthrown. The squad switch (the d-pad, 0xc7e20,
+  FUN_000c8470; 1-4 in the demo) tests no use: control passes, and the use runs on to its end under
+  the AI, the ring in the new view (the demo's; unfilmed, spec E11).
+* **The events** are queued on the character (`Player::special_events`) where the use posts them and
+  sent to the object's listeners after the characters' step (`send`): one posted on a frame the use
+  is given up still goes out.
 * **What the events do**: e05's turret trigger only logs them (#233): the view doesn't cut to the
   turret (take01's player Hawk gets it; an ordered one doesn't, take13).
+* **The schedule.** The use's sender and ring and the blade's systems run in `SpecialUpdate`
+  (play_special_use.rs), a schedule of their own right after `Update`: added to `Update`, any new
+  system reorders the others there (bevy sorts the graph anew), which moved main's chatter hit
+  reactions a tick in the tester's fight scene; in their own schedule `Update` keeps main's order,
+  frame for frame (`BF_SCHEDULE_DUMP`, [testtools/captures.md](../testtools/captures.md)).
 
 ### The Power Blade
 
-* **The item** (`carried`): Hawk's skill's +0x134 (0x13d2b0) names the PwrBld h_f6b07f87; her
-  +0x5c keeps one in her skill holder (FUN_0014cc90 at 0x13014f). The item box offers it after the
+* **The item** (`carried`): Hawk's skill's +0x134 (0x13cef0) names the PwrBld h_f6b07f87; her
+  +0x5c (0x13d2b0) keeps one in her skill holder (FUN_0014cc90 at 0x13014f). The item box offers it after the
   last stack as the pair (10, -2) (FUN_0014d960): its icon h_f00a60c5, "PwrBld", the blinking NEW, no
   count. The reticle and the ammo counter keep the gun's (take06).
 * **The use** (`use_blade`): LT on it is IOU_SKILL_MELEE_ATTACK (8): FUN_00121170 -> FUN_00123340,
@@ -76,12 +113,16 @@ skills-and-stamina, effects-ale) and the data, checked against the 18 takes in
   h_fefd4d04, the glow and its light, the effect h_e7af0e22; the ribbons, the effect object
   h_1531db8a, FUN_00117580; the left hand's melee bit on); 0.333 the bit on again (0x11810c); 1.100
   the bit off (0x118819); 1.233 in (place state 1, 0x11812c: event 5, the retract sound h_f36998bc,
-  the glow stopped, FUN_000cdcb0 mode 3, the ribbons taken, FUN_00117620); 1.333 put away
-  (0x118667).
+  the model's clip played back, FUN_000cdcb0 mode 3, the world's object-animation queue; the ribbons
+  taken, FUN_00117620); 1.333 put away (0x118667): the item leaves the world and its attached effect,
+  the glow and its light, stops (FUN_001586a0 -> FUN_0015a1d0).
 * **The sweeps** (0x123740): while the bit is on, a sweep each game frame (30 Hz) its timer is out,
-  then 0.2 s ([0x3c0600]); the five land at 0.233, 0.333, 0.567, 0.800 and 1.033 s. Each is
-  FUN_00123850's five casts from the "L Hand" node (0x12fc5d) along her flat facing: 2.0 m forward
-  from 0.4 m behind the hand, 0.6 m to each side, 1.2 m on the two forward diagonals. Each cast that
+  then 0.2 s ([0x3c0600]); the five land at 0.233, 0.333, 0.567, 0.800 and 1.033 s of the clip, the
+  game frames 7, 10, 17, 24 and 31 (the demo's frame takes each one its frame holds, the hand and the
+  aim taken between the frame before and this one at the sweep's own time). Each is FUN_00123850's
+  five casts from the "L Hand" node (0x12fc5d) along the aim's flat forward (0x10fbf0: char+0x5bc's
+  third column, the view, not her body's facing; todo/145 answers §1): 2.0 m forward from 0.4 m
+  behind the hand, 0.6 m to each side, 1.2 m on the two forward diagonals. Each cast that
   meets a character deals FUN_00123430's hit: the weapon's 78 x 0.2 x the struck part's factor, x5
   from behind (the victim's facing against the way to her under -0.4), x0.3 on her own squad, x5 on
   a victim that hasn't identified her (FUN_0010fe20; a stealthed Hawk is always forgotten), then the
@@ -91,8 +132,20 @@ skills-and-stamina, effects-ale) and the data, checked against the 18 takes in
   drawn as the self-lit shader draws it (h_f978ce72: texture h_173b5f89 x colour 1 1 1 at alpha 0.5,
   unlit, two-sided; `self_lit_material`, the blend from `level_scene::self_lit_blend`, FUN_0008fd20's
   reading), the glow (ALE h_ee0da9c0) and its light (light_silentkill) from the extend, the ribbons
-  (`silentribbon`, `silentribbon#1`) at the blade's two tips, left in the world behind it. The glow
-  and its light go at the swing's end.
+  (`silentribbon`, `silentribbon#1`) at the blade's two tips, left in the world behind it, drawn at a
+  quarter of their data's width (`RIBBON_WIDTH`, a fit). The glow makes particles to the put-away;
+  its effect and its light go at the swing's end.
+* **The light** (light_silentkill, the item's effect h_e7af0e22 with the glow, its light-object of
+  type h_09020c30, a point light): its one particle (InitialParticles 1, a life of 2.229 s) is born
+  1.21 m along the effect's -z ((0, -0.0015, -1.2117), the effect's frame the blade's) and stays
+  there; the lamp is that particle's Color, (0.910, 0.255, 0.090) easing to 0 over its whole life,
+  and its Size as the range, 0 to 5.40 m at 0.41 s and back to 0 (ale_fx.rs `EffectLamps`). The 0.4
+  s of spec §3.3 is the emitter node's life, not the light's fade. Checked in the demo: born 1.21 m
+  from the effect's place (0.9 m behind Hawk, 0.6 m over her hand), a life of 2.23 s, the lamp's red
+  0.80 linear at the start (`BF_ALE_DUMP=light_silentkill`, `BF_LINK_LOG=1 BF_LINK_AT=-52.76,31.02`).
+* **First person** (#465's view, the demo's own): the glow and the ribbons of the character seen from
+  its eyes aren't drawn (`fx_hidden`; the demo's choice: the swing brings the blade past the eyes and
+  they filled the picture); its light still lights.
 * **Stealth** (`play_skills.rs`): her drain x5 while the blade is in the hand (FUN_0013d030's fmul at
   0x13d07e), no item cost for the use (0x13d340); she stays stealthed.
 * **Silence**: the melee path posts no hearing event (leads §3.6). A kill makes the victim's death
@@ -105,95 +158,164 @@ skills-and-stamina, effects-ale) and the data, checked against the 18 takes in
 
 * `BF_SPECIAL_LOG=1`: each special use's phases (the walk, the arrival, the turn, the start clip, the
   gun stowed and back, the countdown, the end), its events to the object's listeners, the cancel,
-  and the order's goal (`=2` also each frame of the turn to the button: the heading, how far off the
-  button, the body's yaw).
+  and the order's goal. `=2` also prints each frame of the walk and the turn: the aim, how far it is
+  off its point, its rate, the body's yaw and the body's request.
 * `BF_TEST_USE=<s>,<hold s>[;...]` (play_usables.rs) holds X: the use, the order and the cancel.
 * `BF_TEST_ITEM=PwrBld` selects the blade in the item box (as for any item).
 * `BF_TEST_ITEM_USE=<s>[,<s>...]` presses LT for a frame at each time;
   `BF_TEST_ITEM_INPUT="<s>:lt:<hold s>"` holds it ([play/item-box-and-item-list.md](../play/item-box-and-item-list.md)).
-* `BF_BLADE_LOG=1`: each swing's start, its clip events, its sweeps and each cast (what it met, at
-  what distance, behind / own squad / unaware and the factor); `BF_COMBAT_LOG=1` each hit's factors.
+* `BF_BLADE_LOG=1`: each swing's start, its clip events, its sweeps (the clip time, the hand and the
+  aim) and each cast (what it met, at what distance, behind / own squad / unaware and the factor);
+  `BF_COMBAT_LOG=1` each hit's factors.
+* `BF_SCHEDULE_DUMP=1` (play_determinism.rs) prints the order each schedule runs its systems in;
+  [testtools/captures.md](../testtools/captures.md).
 * `BF_TEST_WARP`'s sixth value, a height ([nav/test-hooks.md](../nav/test-hooks.md)): puts the
   character on the first floor under it (e05's console platform).
 
 ### Checked
 
-`BF_MUTE=1 BF_BACKGROUND=1`, fixed-step captures; scratchpad t145dev.
+`BF_MUTE=1 BF_BACKGROUND=1`, fixed-step captures; scratchpad t145dev (round 1: `r1/`, `reg/`).
 
 * **Her own bypass** (take01; `BF_MAP=e05 BF_CHARACTER=hawk BF_TEST_NO_HOSTILES=1 BF_TEST_SWITCH=0.2
   BF_TEST_GOTO=-43.40,-63.30,-41.748,-61.391,30.5 BF_TEST_GO_AT=99 BF_TEST_USE=2.0,0.6
-  BF_SPECIAL_LOG=1 BF_TRIGGER_LOG=1`): the use at 2.27 s (take 2.36), at the point 2.67 (2.86), the
-  start clip 3.80 (4.06), the gun stowed 4.27 (4.46), the countdown 5.47 (5.77), its end and
-  USE_OBJECT 10.53 (10.78), the gun back 11.73 (11.99), free 12.20 (12.49): the demo 0.25-0.3 s
-  early from the clip on (the turn's fit). BEFORE_USE_OBJECT reaches trigger_router415 and 506 at the
-  clip's start, as take13's hook found. Prompts and ring as take01 at 5.80 s.
-* **Cancel and retry** (take04; the same with `BF_TEST_USE="2.0,0.6;7.4,0.6;12.5,0.6"`): the cancel
-  at 7.80 (take 7.85) with ABORT_SPECIAL_USE, the gun back 8.93 (8.95), free 9.40 (9.55); the retry's
-  countdown 15.80 (15.67) and end 20.87 (20.69), a full 5 s.
+  BF_SPECIAL_LOG=1 BF_TRIGGER_LOG=1`). The take's times are in brackets:
+  * the use at 2.27 s (2.36);
+  * at the point 2.67 (2.86), put on it 0.02 m off, the aim 1.20 rad off the button;
+  * the aim on the button and the start clip at 4.00 (4.06), her body still 0.58 rad round;
+  * the gun stowed 4.47 (4.46) and the countdown 5.67 (5.77);
+  * its end and USE_OBJECT 10.73 (10.78), the gun back 11.93 (11.99) and free 12.40 (12.49).
+
+  From the clip on the demo is within 0.1 s; the round before was 0.25-0.3 s early with the fitted
+  turn. BEFORE_USE_OBJECT reaches trigger_router415 and 506 at the clip's start, as take13's hook
+  found. The prompts and the ring match take01 at 5.80 s, and the ring is up through the end's frame.
+* **Cancel and retry** (take04; the same with `BF_TEST_USE="2.0,0.6;7.4,0.6;12.5,0.6"`):
+  * the cancel at 7.80 (take 7.85) with ABORT_SPECIAL_USE;
+  * the gun back 8.93 (8.95) and free 9.40 (9.55);
+  * the retry's countdown 15.60 (15.67) and its end 20.67 (20.69), a full 5 s.
 * **The order** (take02 / take13; `BF_CHARACTER=tex`, the same goto, `BF_TEST_WARP="2,hawk,-44.4,-55.3,,30.5"
-  BF_TEST_USE="3.0,0.6;11.4,0.6"`): GOAL_SPECIAL at 3.33, the route's end 5.60, the clip 6.67, the
-  countdown 8.33, its end 13.40 with the goal back to the mode's: 3.3 s from the order to the clip
-  (take13 3.4). Tex's prompt "Hold [X] to order Hawk to bypass  (Moderate).", then "console is in
-  use."; his view shows her ring; the second X changes nothing.
+  BF_TEST_USE="3.0,0.6;11.4,0.6"`):
+  * GOAL_SPECIAL at 3.33 and the route's end 5.60;
+  * at the point 6.00 (2.67 s after the order; take13 2.7);
+  * the clip 6.27 and the countdown 7.93;
+  * its end 13.00, with the goal back to the mode's.
+
+  From the order to the clip is 2.9 s (take13 3.3). From the arrival to the clip is 0.27 s, against
+  0.59-0.61 s in take02 and take13: her AI aim turns 2.22 times as fast and had tracked the walk to
+  within 0.19 rad. Tex's prompt reads "Hold [X] to order Hawk to bypass  (Moderate).", then "console is
+  in use." at x 245 (take02 244). His view shows her ring, and the second X changes nothing. Her gun
+  comes back 0.93 s into the end clip: the demo's AI Hawk on e05 holds her Confed LZR-10, a w1 gun.
+  With the L-Shot-50, the gun of take13's Hawk, it comes back at 1.20 s as in take02 and take13. Two
+  runs checked that:
+  * Tex ordering a Hawk who started under the player's control, with the player's L-Shot-50
+    (`BF_TEST_SELECT=3,1.4`, the order at 3.4 s);
+  * Hawk handing control to Tex mid-countdown (`BF_TEST_SELECT=3,7.0`). Her use ran on to its end
+    under the AI, on her own run's times.
+* **During the use** (the own recipe):
+  * with `BF_TEST_THROW=1.6,2.0`, the charge started before the use is let go: no throw, and the
+    count stays (without the use the Frag leaves at 4.27);
+  * with `BF_TEST_TRIGGER=1.3-1.4 BF_TEST_RELOAD=6.5`, the R in the countdown is dropped (without the
+    use she reloads at 3.13).
 * **A hit and a death** (take14, take15; `BF_TEST_HURT="hawk,30,7.6"` / `"hawk,9999,7.6"`): the hit
-  changes nothing (the end at 10.53 as without it); dead, no event after the countdown's start and
-  the ring gone.
+  changes nothing (the end at 10.73, as without it). Dead, no event after the countdown's start and
+  the ring gone (`r1/use_hit_death.png`).
 * **The blade at the air** (take06; e34, Hawk at (-52.76, 31.02) facing 163.2 with the squad sent
   away: `BF_MAP=e34 BF_CHARACTER=hawk BF_TEST_NO_HOSTILES=1 BF_TEST_GOTO=-52.76,31.02,-52.76,31.02
   BF_TEST_WARP="0.2,me,-52.76,31.02,163.2;0.2,tex,-91.4,-86.8;0.2,brutus,-93.4,-86.8;0.2,flint,-89.4,-86.8"
   BF_TEST_ORDER=all,guard@0.3 BF_TEST_SWEEP=163.2 BF_CAMERA_PITCH=-0.0165
   BF_TRIGGER_FIRE=trigger_letterbox204,USER2,0.1 BF_TEST_ITEM=PwrBld BF_TEST_ITEM_USE=4.0
   BF_BLADE_LOG=1`, `--test`; the USER2 ends e34's opening letterbox, which the goto's skip of the start
-  script leaves up): the events at 0.100 / 0.233 / 0.333 / 1.100 / 1.233 / 1.333, five sweeps, the two
-  sounds at the extend and the retract; side by side with take06 the blade, its translucent bluish
-  plane, the glow and the ribbons' streaks match once the take's ~0.1 s video lag is allowed for, but
-  for the light on her (below).
+  script leaves up):
+  * the events at 0.100 / 0.233 / 0.333 / 1.100 / 1.233 / 1.333, and the two sounds at the extend and
+    the retract;
+  * the five sweeps at clip 0.233, 0.333, 0.567, 0.800 and 1.033, along the aim;
+  * side by side with take06, the blade, its translucent bluish plane, the glow and the ribbons'
+    streaks match once the take's ~0.1 s video lag is allowed for, but for the light on her (below);
+  * the glow made to the put-away leaves a trail of puffs from the retract's place up to her hip,
+    which take06 shows at 7.43-7.63 s (`r1/glow_putaway_take06.png`). The round before stopped it at
+    the retract.
 * **Hits** (a frozen Soldier h_e96829a0 1.2 m ahead: `BF_TEST_NPC="0.5,h_e96829a0,enemy,frozen,-53.11,32.17,31,107"
-  BF_TEST_NPC_HP=1.0,1,50000 BF_TEST_ITEM_USE=2.0 BF_COMBAT_LOG=1`): behind, 546 + 273 at sweep 3 and
-  546 at sweep 4, 1365 in all (take08, take09: the same three, the same bones); in front (bearing -73),
-  2 x 109.2 (take10). A real Soldier (no `BF_TEST_NPC_HP`) dies at sweep 3, 0.567 s into the clip
-  (take11 0.575 s after the flag), with his death cry; Hawk's kill line refused by the gate (as both
-  kills in the takes), his gun dropped with its prompt.
-* **Stealthed** (take16; `BF_TEST_SKILL=0.8 BF_TEST_ITEM_USE=4.0 BF_SKILL_LOG=1`): on at 1.73 s (take
-  1.737), 2.5 a second, 15.0 for the swing (take 15.4), stealth held; the blade, glow and streaks
-  drawn over her invisible body as in take16.
-* **LT held and on the run** (take18; `BF_TEST_ITEM_INPUT="4.0:lt:2.0"`; and the goto toward
+  BF_TEST_NPC_HP=1.0,1,50000 BF_TEST_ITEM_USE=2.0 BF_COMBAT_LOG=1`):
+  * behind: 273 at sweep 3, 546 at sweep 4 and 273 at sweep 5, 1092 in all. take08 and take09 have
+    546 + 273 at sweep 3 and 546 at sweep 4, 1365 in all: see "Not in";
+  * in front (bearing -73): 54.6, 109.2 and 54.6, where take10 has 2 x 109.2;
+  * a real Soldier (no `BF_TEST_NPC_HP`) dies at sweep 3, 0.567 s into the clip (take11 0.575 s after
+    the flag). Round 0 also checked his death cry, Hawk's kill line refused by the gate (as both kills
+    in the takes were) and his gun dropped with its prompt.
+* **Stealthed** (take16; `BF_TEST_SKILL=0.8 BF_TEST_ITEM_USE=4.0 BF_SKILL_LOG=1`; round 0): on at
+  1.73 s (take 1.737), 2.5 a second, 15.0 for the swing (take 15.4), and the stealth held. The blade,
+  the glow and the streaks are drawn over her invisible body, as in take16.
+* **LT held and on the run** (take18; round 0; `BF_TEST_ITEM_INPUT="4.0:lt:2.0"`; and the goto toward
   (-58.54, 50.16) with `BF_TEST_GO_AT=3.2` and no sweep, LT at 4.0): one swing for the held key (4.13
-  to 5.60, none after); on the run the same timeline with her legs running on into e34's door, as
-  take18 12.9-14.3.
-* **Regressions** (the build before, main c7a0d58, against this one: `tools/capture_diff.py frames`):
-  identical frames on the tutorial (150), e05's start (150), sdm_e34 running (120), Hawk stealthed on
-  e34 (90), the test map firing (90), e01's opening (90) and Tex stepping his item box on the test
-  map (150). Hawk's item box differs from the eighth step on, only in the box (x 962-1043, y 568-660):
-  PwrBld where main wrapped to Frag.
+  to 5.60, none after). On the run the timeline is the same, with her legs running on into e34's door,
+  as in take18 12.9-14.3.
+* **First person** (`BF_TEST_FIRST_PERSON=1.0` with the blade recipe): no glow or ribbon in the view.
+  Her forearm still crosses it mid-swing (below).
+* **Regressions** (`tools/capture_diff.py frames` against main c7a0d58,
+  `bf_main/bf_play_c7a0d58.exe`, the tester's scenes): 0 frames differ in each of these:
+  * Tex, Flint and Brutus stepping their item boxes on e34 (150 each);
+  * a death and its hand-over (200), a squad select (180) and e05's opening cutscene (300);
+  * the tester's e34 fight, two Shrike Soldiers with Hawk firing 1-6 s (150), the same chatter log as
+    main's; the same fight in first person (150);
+  * a throw (120), Hawk stealthed (120), a reload and a weapon switch (150), a medkit (150), a hurt (60);
+  * a weapon swap at a gun on the ground (150) and the tutorial's first panel (150).
+
+  The round before, the fight's every chatter hit reaction came a game frame late (the schedule,
+  above).
 
 ### Fits and guesses
 
-* The turn to the button (`TURN_PC` 1.33, `TURN_AI` 3.4 rad/s, `BODY_FOLLOW` 2.5; `MAX_TURN` 1.2 s is
-  the spec's bound): fits to the takes' turns; who turns her isn't traced (spec §2.5, Q2).
-* The ring's label place (`LABEL_AT`): a fit to take01's pixels. Its second slot 70 units down: a
-  guess (no take has two countdowns).
-* The glow and its light go at the swing's end: a fit to take06 (the red on the ground back to its
-  level between 1.50 and 1.60 s into the clip); the code that takes the attached effect away wasn't
-  traced.
+* The ring's label place (`LABEL_AT`) is a fit to take01's pixels. Its second slot 70 units down is
+  a guess: no take has two countdowns.
+* The ribbons' width (`RIBBON_WIDTH`, a quarter of the data's) is a fit to take06: 3-4 px where the
+  data's width drew 10-20. How the game's beam takes its width isn't traced.
+* The glow's effect and its light go at the swing's end. That is a fit to take06, where the red on the
+  ground is back to its level between 1.50 and 1.60 s into the clip. The code stops the item's attached
+  effect at the put-away (1.333, FUN_001586a0 -> FUN_0015a1d0). That the light goes with it is
+  inferred (#308's rule).
+* The light's start at the extend (0.233) is a guess. The code starts the item's attached effect as
+  the item enters the world (FUN_0015b000), inferred to be the hand-holder event at 0.100.
+* The squad switch during a use is open (above): nothing in the switch tests a use. The demo lets
+  control pass and the use run on under the AI. This is unfilmed (spec E11).
+* Hiding the glow and the ribbons in the first-person view is the demo's choice.
 
 ### Not in, and what differs
 
-* **The reach is longer than the game's.** The dry runs (spec §3.4, behind and unaware) hit out to
-  1.5 m (1 x 546 at 1.4 and 1.5 m) and none at 1.6 or 2.0; the demo hits 2 x 546 out to 2.0 m (none
-  at 2.4), and at 0.8 and 1.0 m four and three hits where the game had two. At 1.2 and 1.3 m it
-  matches (3 and 2). The casts are the code's reading (FUN_00123850, FUN_000ddd10's length 2.0); a
-  forward cast of about 1.3 m would fit every far distance, so the hand node's place, the facing
-  vector or what the cast meets differ: a code question.
-* **The light on her.** light_silentkill lights her and the objects round her strongly red; in the
-  takes the ground and the walls take it and she barely does (take18 13.4-13.7 s: the door stays
-  blue). The demo lights every bevy-lit surface with every effect lamp (levels/effect-lights.md); the
-  game's spawned light-object (the effect type h_e7af0e22 lists h_09020c30) is gathered for a
-  character only with its pair's bit (0x9ed80), which a light-object made by an effect may not have.
-  The terrain takes no effect light at all here (#181).
+* **The hits at 1.2 m.** At a steady 30 Hz the sweeps land at 0.567 and 1.033 (the code's timer). At
+  take09's spacing the hand there lands 273 at sweep 3 and 273 at sweep 5, where take09 has 546 + 273
+  and nothing. The hand at 0.600 and 1.067 lands take09's (the round before cast there, a game frame
+  late). The game in single play steps by the measured frame time (FUN_00068d20). xemu's frames run
+  28-38 ms, so the takes' sweeps fall a little later in the clip: take09's third 0.61 s after the flag,
+  take11's 0.575. Two readings are open, and the live read in todo/145 answers §1.6 settles both (its
+  P at each sweep):
+  * the takes' frame times;
+  * the hand's place at a sweep.
+* **The reach beyond 1.5 m isn't confirmed.** The casts are the code's (FUN_00123850; FUN_000ddd10
+  keeps the 2.0 m) and run along the aim. The dry runs (spec §3.4, behind and unaware) hit out to
+  1.5 m and none at 1.6 or 2.0, where the demo hits out to 2.0 m. The analyst reads that as the dry
+  runs' Soldier standing ~0.7 m farther than logged (todo/145 answers §1.4), to be checked in xemu.
+* **The light on her.** light_silentkill is placed and timed as its data says (above), and she still
+  floods. Measured on e34 (the air recipe; the red's gain over the frame before the swing, 0.2-1.0 s
+  after the extend):
+
+  | | demo | take06 |
+  |---|---|---|
+  | her boots | +21 to +44 | +9 to +22 |
+  | her thighs | +17 to +38 | -1 to +4 |
+  | her lower back | +29 to +54 | -1 to +11 |
+  | the ground under her | +6 to +14 | +7 to +13 |
+  | the ground to her left | 0 (the terrain takes no effect light, #181) | +7 to +16 |
+
+  The round before gave about the same (within 10), measured at the same clip times. The demo lights
+  every bevy-lit surface with every effect lamp per pixel, unclamped (levels/effect-lights.md). The
+  game gives a vertex its three heaviest lamps, saturating (todo/145 answers §2.4, §2.7). That rule
+  covers the 116 effect types with a light, so it is its own ticket.
+* **First person**: her left forearm passes through the camera at the swing's top (#465's view; the
+  game has none).
+* The ribbons fade sooner than take06's, which keeps the retract's ribbon ~0.15 s longer. The
+  high-pose flare is smaller than take06's (50 x 33 units).
+* Her run to the use point eases out ~0.5 m past it (her own run's root motion), where take01's
+  stops ~0.3 m past. The aim's turn from there is the code's.
 * The glare on the blade's plane (its wrapper's h_e59d69a0) and the bloom of the flare specks.
 * Later sweeps on a body already dead (take12, take17: the game's casts hit the corpse).
 * The "+300" score popup after a kill (no score system).
-* The AI swinging the blade (no goal uses it); a breakable object struck by a cast.
-* Her run to the use point stops ~0.5 m past it where take01's stops 0.2 m past, so she has more to
-  turn (`MAX_TURN` starts the clip on time).
+* The AI swinging the blade (no goal uses it), and a breakable object struck by a cast.

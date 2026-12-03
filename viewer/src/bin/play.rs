@@ -3347,6 +3347,10 @@ struct Player {
     /// an AI squad member's GOAL_SPECIAL (#145, play_special_use.rs `Goal`: the order's goal, 25, on
     /// its brain), until the use it starts ends or is given up; dropped when a player takes it
     special_goal: Option<special_use::Goal>,
+    /// the trigger signals its special use sent this frame, each with its object's name (#145,
+    /// play_special_use.rs `post`; `send` hands them to the triggers after the step): on the character, so
+    /// a use that ends in the frame it sends one still sends it
+    special_events: Vec<(u32, i64)>,
     /// a Power Blade swing under way (#145, play_power_blade.rs `Swing`: the OMT_MELEE_ATTACK_A
     /// overlay `silent_kill` and its events: the blade in the hand holder, its place state, the melee
     /// bit char+0x77c and the sweep timer char+0x774), from the use to the clip's end
@@ -3461,6 +3465,7 @@ impl Player {
             body: Default::default(),
             special: None,
             special_goal: None,
+            special_events: vec![],
             blade: None,
         }
     }
@@ -7108,7 +7113,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     let yaw_was = p.yaw;
     // a special use under way (#145, play_special_use.rs): its frame, and while it runs the input is
     // the use's (the walk to the use point, else none)
-    special_use::step(p, l, dt);
+    special_use::step(p, l, game, dt);
     // a Power Blade swing under way (#145, play_power_blade.rs): its clip's time and events
     power_blade::step(p, l, game, dt);
     if p.next_surface && !game.surfaces.is_empty() {
@@ -7389,10 +7394,13 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // throw: #35 take26 20.5 s, LT throws nothing and the count stays; nor while the skill says
     // the character isn't free: the item use FUN_001210c0 asks FUN_00117210 for all but
     // IOU_JUST_USE, 0x121139, so not in Flint's targeting, `skills::lets_act`; nor through a Power
-    // Blade swing, #145: one overlay at a time)
+    // Blade swing, #145: one overlay at a time; nor through a special use, #145: the player controller's
+    // use branch skips the item and grenade section while char+0x640 is set, 0x134236 -> 0x1350a7, so a
+    // charge under way when the use starts isn't thrown. The demo lets it go, the meter fading from its
+    // level as for any charge that ends unthrown; the game's charge, left as it was, isn't followed)
     let can_throw = kind.is_some() && l.throw_hand.is_some() && p.throwing.is_none() && p.gun_use.is_none()
         && p.reloading.is_none() && p.using.is_none() && p.switching.is_none() && p.skill.toggling.is_none() && p.blade.is_none()
-        && !skills::overlays_blocked(p) && skills::lets_act(p) && matches!(p.action, Action::None) && !p.on_all_fours;
+        && p.special.is_none() && !skills::overlays_blocked(p) && skills::lets_act(p) && matches!(p.action, Action::None) && !p.on_all_fours;
     p.meter_after.1 = (p.meter_after.1 - dt).max(0.0);
     if !p.throw_held {
         p.place_latch = false;

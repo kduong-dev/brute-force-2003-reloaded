@@ -665,8 +665,9 @@ pub enum Class {
     /// the property trigger H_PROPERTY (vtable 0x395780, parser FUN_0020b680, handler 0x20b730,
     /// #262): OPERATE sets its first object's reticule-action (the object's byte +0x79) to
     /// `reticule` (h_e92285dc, +0x40: 0 on all 52 in the data, so the object stops being usable)
-    /// and the object's +0x71 bit 6 to `flag` (h_e8ce605a, +0x44); for a 6 (special use) its
-    /// hazard kind +0x110 to `kind` (h_06761f1c, +0x48) and +0x114 to `time` (h_ea199c91, +0x4c)
+    /// and the object's +0x71 bit 6 to `flag` (h_e8ce605a, +0x44: the special use's low variant);
+    /// for a 6 (special use) its special action +0x110 (SA_, #145) to `kind` (h_06761f1c, +0x48) and
+    /// its time +0x114 to `time` (h_ea199c91, +0x4c)
     Property { reticule: i64, flag: bool, kind: i64, time: f32 },
     /// ai-trigger h_e035e1e6 (vtable 0x395980, parser FUN_00203550, handler 0x204a30, update
     /// 0x204ae0, #428): OPERATE hands each of its objects' brains its goal list (FUN_00203830): see
