@@ -116,13 +116,11 @@ skills-and-stamina, effects-ale) and the data, checked against the 18 takes in
   the model's clip played back, FUN_000cdcb0 mode 3, the world's object-animation queue; the ribbons
   taken, FUN_00117620); 1.333 put away (0x118667): the item leaves the world and its attached effect,
   the glow and its light, stops (FUN_001586a0 -> FUN_0015a1d0).
-* **The sweeps** (0x123740): while the bit is on, a sweep each game frame its timer (an f32) is at 0
-  or under, the timer then 0.2 s ([0x3c0600]), else the frame's dt taken off. Six f32 steps of 1/30
-  leave +7.45e-9 of the 0.2, so a sweep comes on the eighth frame after the last. At the demo's
-  steady 30 Hz they land at 0.233 (the extend), 0.333 (the second set), 0.600 and 0.867 s of the
-  clip, the game frames 7, 10, 18 and 26. The fifth would be at 1.133, after the bit goes off at
-  1.100. The demo's frame takes each one its frame holds, the hand and the aim taken between the
-  frame before and this one at the sweep's own time (`SWEEP_TIME`, `Swing::tick`). Each is FUN_00123850's
+* **The sweeps** (0x123740; the timer below): while the bit is on, a sweep each game frame its timer
+  is out. At the console's pace there are five, at 0.233, 0.333, 0.567, 0.800 and 1.033 s of the
+  clip: the game frames 7, 10, 17, 24 and 31, before the bit goes off at 1.100. The demo's frame takes
+  each one its frame holds, the hand and the aim taken between the frame before and this one at the
+  sweep's own time (`Swing::tick`, `sweep`). Each is FUN_00123850's
   five casts from the "L Hand" node (0x12fc5d) along the aim's flat forward (0x10fbf0: char+0x5bc's
   third column, the view, not her body's facing; todo/145 answers §1): 2.0 m forward from 0.4 m
   behind the hand, 0.6 m to each side, 1.2 m on the two forward diagonals. Each cast that
@@ -156,6 +154,51 @@ skills-and-stamina, effects-ale) and the data, checked against the 18 takes in
 * **One overlay at a time**: while a swing runs the reload, the weapon switch, a throw, the item uses
   (medkit, vision items, the Black button's), a weapon pickup, a skill's toggle and a special use
   wait (`free_to_act`, `overlay_free` and the gates beside them).
+
+#### The sweep timer, and the takes' frame times
+
+The timer, from 0x123740's disassembly:
+* **The test comes before the count.** It runs `fcomp` against 0.0 ([0x3a4f88]) and `test ah,
+  0x41`, and sweeps at 0 or under (0x12375d-0x12376e).
+* **A sweep reloads exactly 0.2** ([0x3c0600]), with nothing of the frame carried
+  (0x123783-0x12378b).
+* **Otherwise the timer takes the character update's dt off** (0x123793-0x12379d; the dt is
+  FUN_0011caa0's, pushed at 0x11cee8). A frame that sweeps doesn't count.
+* **The events.** The extend (0.233) and the second set (0.333) set the bit and the timer to 0
+  (0x118970 -> 0x1181f3 / 0x118200; 0x11810f / 0x11811d, with the handler's EBX 0 from 0x117670),
+  so each sweeps in its own frame. The event at 1.100 clears the bit and the timer (0x11881c /
+  0x11882a).
+
+In single play the dt is the frame's measured time (FUN_00068d20), so the sweeps' place in the clip
+follows the frame rate. The takes' sweeps, by the game's own clock (`clk`, ms after the swing-start
+hook 0x123340; notes.md). The last column is the first sweep's time over its seven frames:
+
+| Take | Sweep 1 | 2 | 3 | 4 | 5 | Mean frame to sweep 1 |
+|---|---|---|---|---|---|---|
+| take07, swing 1 (no target) | 234 | 334 | 558 | 774 | 999 | 33.4 ms |
+| take07, swing 2 | 234 | 334 | 552 | 787 | 1017 | 33.4 ms |
+| take08 (behind, 1.2 m) | 254 | 354 | 598 | 845 | (not hooked) | 36.3 ms |
+| take10 (in front, 1.2 m) | 263 | 363 | 611 | 838 | (not hooked) | 37.6 ms |
+| take12 (the kill) | 260 | 360 | 589 | 851 | (not hooked) | 37.1 ms |
+
+take07 ran with breakpoints on (notes.md), and its third to fifth sweeps come 9-35 ms before the
+console pace's.
+
+The same timer with the demo's casts, at three frame times (a scratch build of fix round 1):
+
+| Frame time | Sweeps (clip s) | Behind, 1.2 m | In front, 1.2 m |
+|---|---|---|---|
+| 1001/30000 s (the console's NTSC pace; the demo's count) | 0.234, 0.334, 0.567, 0.801, 1.034 | 273 / 546 / 273 | 54.6 / 109.2 / 54.6 |
+| exactly 1/30 s in f32, no slack | 0.233, 0.333, 0.600, 0.867 (four) | 546 + 273 / 546 | 2 x 109.2 |
+| 35 ms (the hit takes') | 0.245, 0.350, 0.595, 0.840, 1.085 | 546 + 273 / 546 | 2 x 109.2 |
+
+The demo keeps the console's pace, the game's code at its steady rate. Its game frames are exactly
+1/30 s, where six f32 steps leave +7.45e-9 of the 0.2: an artefact of that value, which with no slack
+puts each sweep on the eighth frame and leaves four sweeps. So its test takes a slack of 1e-4
+(`TIMER_SLACK`) to count seven frames as the console does, at 0.233, 0.333, 0.567, 0.800 and 1.033
+(take07's within about a frame, 34 ms at most). The 35 ms row has the hit takes' times (take08's
+within ~10 ms) and their hits exactly, which confirms the timer: take08 and take10 ran slow in xemu
+(~28 fps).
 
 ### Test hooks
 
@@ -230,7 +273,7 @@ skills-and-stamina, effects-ale) and the data, checked against the 18 takes in
   script leaves up):
   * the events at 0.100 / 0.233 / 0.333 / 1.100 / 1.233 / 1.333, and the two sounds at the extend and
     the retract;
-  * the four sweeps at clip 0.233, 0.333, 0.600 and 0.867, along the aim;
+  * the five sweeps at clip 0.233, 0.333, 0.567, 0.800 and 1.033, along the aim;
   * side by side with take06, the blade, its translucent bluish plane, the glow and the ribbons'
     streaks match once the take's ~0.1 s video lag is allowed for, but for the light on her (below);
   * the glow made to the put-away leaves a trail of puffs from the retract's place up to her hip,
@@ -238,14 +281,16 @@ skills-and-stamina, effects-ale) and the data, checked against the 18 takes in
     the retract.
 * **Hits** (a frozen Soldier h_e96829a0 1.2 m ahead: `BF_TEST_NPC="0.5,h_e96829a0,enemy,frozen,-53.11,32.17,31,107"
   BF_TEST_NPC_HP=1.0,1,50000 BF_TEST_ITEM_USE=2.0 BF_COMBAT_LOG=1`):
-  * behind: 546 (the torso, the forward cast) + 273 (the R forearm, a diagonal) at sweep 3 and 546 at
-    sweep 4, 1365 in all, as in take08 and take09;
-  * in front (bearing -73): 2 x 109.2 at sweeps 3 and 4, as in take10;
-  * a real Soldier (no `BF_TEST_NPC_HP`) dies at sweep 3, 0.600 s into the clip (take11 0.575 s after
+  * behind: 273 (his L forearm) at sweep 3, 546 (the torso, Spine2) at sweep 4 and 273 (the L
+    forearm) at sweep 5, 1092 in all. take08 and take09 have 546 + 273 at sweep 3 and 546 at sweep 4,
+    1365 in all;
+  * in front (bearing -73): 54.6 (the R forearm), 109.2 (the torso) and 54.6, where take10 has
+    2 x 109.2;
+  * the takes' hits differ because those takes ran slower in xemu (the sweep timer, above): the same
+    timer at their ~35 ms frames gives their hits exactly (its 35 ms row);
+  * a real Soldier (no `BF_TEST_NPC_HP`) dies at sweep 3, 0.567 s into the clip (take11 0.575 s after
     the flag). Round 0 also checked his death cry, Hawk's kill line refused by the gate (as both kills
     in the takes were) and his gun dropped with its prompt.
-  * The seven-frame reading this round tried first (0.567 / 0.800 / 1.033, a slack on the timer's
-    test) landed 273 / 546 / 273 behind and 54.6 / 109.2 / 54.6 in front.
 * **Stealthed** (take16; `BF_TEST_SKILL=0.8 BF_TEST_ITEM_USE=4.0 BF_SKILL_LOG=1`; round 0): on at
   1.73 s (take 1.737), 2.5 a second, 15.0 for the swing (take 15.4), and the stealth held. The blade,
   the glow and the streaks are drawn over her invisible body, as in take16.
@@ -263,6 +308,9 @@ skills-and-stamina, effects-ale) and the data, checked against the 18 takes in
     main's; the same fight in first person (150);
   * a throw (120), Hawk stealthed (120), a reload and a weapon switch (150), a medkit (150), a hurt (60);
   * a weapon swap at a gun on the ground (150) and the tutorial's first panel (150).
+
+  The fight and the item boxes were run again on the final build (the sweep timer's slack), 0 frames
+  differ and the same 35 chatter lines; the timer runs only in a swing, which no other scene has.
 
   The round before, the fight's every chatter hit reaction came a game frame late (the schedule,
   above).
@@ -282,15 +330,17 @@ skills-and-stamina, effects-ale) and the data, checked against the 18 takes in
 * The squad switch during a use is open (above): nothing in the switch tests a use. The demo lets
   control pass and the use run on under the AI. This is unfilmed (spec E11).
 * Hiding the glow and the ribbons in the first-person view is the demo's choice.
+* The sweep timer's slack (`TIMER_SLACK`, 1e-4 s) is the demo's: it counts the demo's exact 1/30 s
+  frames seven to a sweep, as the console's frames count, where f32 1/30 alone would count eight (the
+  sweep timer, above). The console's pace, 1001/30000 s a frame, is inferred, not measured: the takes
+  ran at xemu's pace.
 
 ### Not in, and what differs
 
-* **The sweeps' times in the takes.** In single play the game's dt is the frame's measured time
-  (FUN_00068d20), and xemu's frames run 28-38 ms, so the takes' sweep times vary round the demo's
-  steady 30 Hz ones. take09's third and fourth hits are 0.61 and 0.82 s after the blade-in-hand flag
-  (the demo 0.600 and 0.867). take10's two hits are 0.227 s apart (the demo 0.267). take07's hooks
-  saw five sweeps, where the demo makes four, but that run's breakpoints changed its frame times. The
-  hits are take08-10's, hit for hit.
+* **The hits at 1.2 m differ from take08 and take10's.** Those takes ran at ~35 ms frames, which put
+  the third and fourth sweeps about a frame later in the clip than the console's pace does. The demo
+  keeps the console's pace, so it lands 273 / 546 / 273 behind and 54.6 / 109.2 / 54.6 in front (the
+  sweep timer, above).
 * **The reach beyond 1.5 m isn't confirmed.** The casts are the code's (FUN_00123850; FUN_000ddd10
   keeps the 2.0 m) and run along the aim. The dry runs (spec §3.4, behind and unaware) hit out to
   1.5 m and none at 1.6 or 2.0, where the demo hits out to 2.0 m. The analyst reads that as the dry

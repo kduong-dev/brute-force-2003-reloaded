@@ -75,20 +75,39 @@ const EVENT_RETRACT: i64 = 5;
 /// hair either side of. The demo's.
 const EVENT_SLACK: f32 = 1e-4;
 /// The sweep timer's reset (s): [0x3c0600] = 0.2, which 0x123740 sets after each sweep (and hands
-/// FUN_00123850 as the hits' factor, `SWEEP_FACTOR`). The timer is the game's f32 (+0x774), counted
-/// down a game frame at a time as the game does it (`Swing::tick`): 0x123740 sweeps when it is at 0
-/// or under (`fcomp`, `test ah, 0x41`) and otherwise takes the frame's dt off, so a frame that sweeps
-/// doesn't count. Six f32 steps of 1/30 (0.033333335) take 0.2 (0.200000003) to +7.45e-9, not 0: the
-/// seventh frame still counts down and the sweep comes on the eighth, 0.267 s on. So at the demo's
-/// steady 30 Hz the sweeps land at 0.233 (the extend sets the timer to 0), 0.333 (the second set),
-/// 0.600 and 0.867 s of the clip, and the fifth would be at 1.133, after the bit goes off at 1.100:
-/// four. That is take08/09's three hits at 1.2 m behind a frozen Soldier (546 + 273 at the third, 546
-/// at the fourth) and take10's two in front (fix round 1, the lead's call; the exact seven-frame
-/// reading, 0.567 / 0.800 / 1.033, landed 273 / 546 / 273). In single play the game's dt is the
-/// frame's measured time (FUN_00068d20), and xemu's frames run 28-38 ms, so the takes' times vary
-/// round these: take09's third and fourth hits 0.61 and 0.82 s after the blade-in-hand flag, take10's
-/// two 0.227 s apart, take11's kill at the third 0.575 s after it (a 30 Hz watch, +-0.033 s).
+/// FUN_00123850 as the hits' factor, `SWEEP_FACTOR`).
 const SWEEP_TIME: f32 = 0.2;
+/// The slack (s) the demo's timer test takes (`Swing::tick`): the demo's choice, to count the frames
+/// as the console does.
+///
+/// The game's rule (0x123740):
+/// - its test comes before the count: `fcomp` against 0.0 ([0x3a4f88]), `test ah, 0x41`, the sweep
+///   at 0 or under (0x12375d-0x12376e);
+/// - a sweep reloads exactly SWEEP_TIME, with nothing of the frame carried (0x123783-0x12378b);
+/// - otherwise the timer takes the character update's dt off (0x123793-0x12379d; the dt is
+///   FUN_0011caa0's, pushed at 0x11cee8);
+/// - so a frame that sweeps doesn't count.
+///
+/// The extend (0.233) and the second set (0.333) set the bit and the timer to 0 (0x118970 ->
+/// 0x1181f3 / 0x118200; 0x11810f / 0x11811d with the handler's EBX 0 from 0x117670), so each sweeps
+/// in its own frame. The event at 1.100 clears the bit (0x11881c).
+///
+/// In single play the dt is the frame's measured time (FUN_00068d20). At the console's steady pace
+/// (NTSC, a frame every second 59.94 Hz field: 1001/30000 s, inferred) six frames take the 0.2 to
+/// -0.0002, and the next sweep comes on the seventh frame. The sweeps then land at 0.234, 0.334,
+/// 0.567, 0.801 and 1.034 s of the clip: five, the fifth before the bit goes off at 1.100. take07's
+/// game clock has them within about a frame (234, 334, 552-558, 774-787, 999-1017 ms after the
+/// swing's start; a breakpoint run).
+///
+/// The demo's frames are exactly 1/30 s, where six f32 steps leave +7.45e-9 of the 0.2 (an artefact of
+/// that value): with no slack the sweep would come on the eighth frame (0.600, 0.867, and no fifth;
+/// fix round 1 tried it). With this slack the demo sweeps at 0.233, 0.333, 0.567, 0.800 and 1.033.
+///
+/// The hit takes ran slower in xemu, ~35 ms frames, so their sweeps came later in the clip (take08's
+/// 254, 354, 598, 845 ms). The same timer at 35 ms frames gives their hits at 1.2 m: 546 + 273, then
+/// 546 behind (take08/09); 2 x 109.2 in front (take10). At the console's pace it gives 273 / 546 /
+/// 273 and 54.6 / 109.2 / 54.6 (viewer/docs/skills/special-actions.md).
+const TIMER_SLACK: f32 = 1e-4;
 /// FUN_00123430's factor on each hit: the sweep's 0.2 ([0x3c0600], FUN_00123850's third argument)
 /// into the record's +0x4c.
 const SWEEP_FACTOR: f32 = 0.2;
@@ -250,8 +269,8 @@ impl Swing {
                 }
             }
             if self.melee {
-                // (0x123740's test, on the f32 timer: SWEEP_TIME)
-                if self.timer <= 0.0 {
+                // (0x123740's test, at 0 or under: TIMER_SLACK)
+                if self.timer <= TIMER_SLACK {
                     self.due.push(to);
                     self.timer = SWEEP_TIME;
                 } else {
@@ -451,7 +470,7 @@ fn melee_factor(yaw: f32, at: Vec3, from: Vec3, own: bool, unaware: bool) -> (f3
 /// yaw, `Player::cam_yaw`) as they were at its own game frame: between where the last frame left them
 /// and where this one has them, by the sweep's clip time: the demo steps two game frames a frame at
 /// 15 fps, and a sweep on the first of them would otherwise take the second's pose. The game frames
-/// are the f32 timer's (SWEEP_TIME): 0.233, 0.333, 0.600 and 0.867 s of the clip. A character dead
+/// are the timer's (TIMER_SLACK): 0.233, 0.333, 0.567, 0.800 and 1.033 s of the clip. A character dead
 /// has its swing ended (no sweep, the blade gone).
 fn sweep(mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>, difficulty: Res<damage::Difficulty>) {
     let log = log_on();
@@ -973,15 +992,16 @@ mod tests {
         out
     }
 
-    /// 0x123740's f32 timer at the game's frames (SWEEP_TIME): four sweeps, at its 7th, 10th, 18th and
-    /// 26th frames (0.233, 0.333, 0.600, 0.867 s), the bit off at 1.100 before the fifth's 1.133; the
-    /// demo's 15 fps capture and 60 fps play call for them at the same frames' times (at 15 fps, one on
-    /// the first of a demo frame's two takes its hand and aim from between the two poses: `sweep`).
+    /// 0x123740's timer at the game's frames, counted as the console does (TIMER_SLACK): five sweeps,
+    /// at its 7th, 10th, 17th, 24th and 31st frames (0.233, 0.333, 0.567, 0.800, 1.033 s), the bit off
+    /// at 1.100 before a sixth. The demo's 15 fps capture and 60 fps play call for them at the same
+    /// frames' times; at 15 fps, a sweep on the first of a demo frame's two game frames takes its hand
+    /// and aim from between the two poses (`sweep`).
     #[test]
-    fn four_sweeps_on_the_games_frames() {
-        assert_eq!(sweeps(30.0), vec![7, 10, 18, 26]);
-        assert_eq!(sweeps(15.0), vec![7, 10, 18, 26]);
-        assert_eq!(sweeps(60.0), vec![7, 10, 18, 26]);
+    fn five_sweeps_on_the_games_frames() {
+        assert_eq!(sweeps(30.0), vec![7, 10, 17, 24, 31]);
+        assert_eq!(sweeps(15.0), vec![7, 10, 17, 24, 31]);
+        assert_eq!(sweeps(60.0), vec![7, 10, 17, 24, 31]);
     }
 
     /// The blade is in the hand from 0.100 to 1.333 s and out (place state 2) from 0.233 to 1.233 s.
