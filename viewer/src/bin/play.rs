@@ -135,6 +135,25 @@ fn raise(p: &mut Player, in_time: f32) {
                  if p.controlled { "pc" } else { "npc" });
     }
 }
+
+/// Hold a shot until the first-person body view's gun is up (#468, **demo-own**,
+/// play_first_person.rs `shot_wait`: `wait` s): as `raise` holds the first round for the in-time,
+/// both hands' cooldowns held at the wait and one game frame and the press latched as long
+/// (`FireState::latch_for`), the ready timer left as it is. The view lowers its gun after a shot's
+/// 0.7 s hold (`aim_hold`), inside the ready timer's 4 s, where the game raises nothing; a shot
+/// then left the lowered gun's muzzle (#468's review). Outside the view nothing calls it, so the
+/// third person's timing is the game's. BF_SHOT_LOG logs it.
+fn view_raise(p: &mut Player, wait: f32) {
+    p.fire_state.latch_for(wait);
+    let hold = wait + shots::TICK;
+    p.cooldown = p.cooldown.max(hold);
+    if let Some(s) = p.second.as_mut() {
+        s.cooldown = s.cooldown.max(hold);
+    }
+    if std::env::var("BF_SHOT_LOG").is_ok() {
+        println!("t={:.2} {}: the first-person view raises its gun: the round in {wait:.3} s", p.sim_time, unit_name(p));
+    }
+}
 /// Whether `p`'s motion can aim now (FUN_0011e000's "may aim", char+0x260 bit 3, from the motion's
 /// aim flag, aim="false" in the motion set being its +0x250 bit 6, and an overlay's +0x3d bit 0):
 /// not in the crouch's transitions (stand2crouch, crouch2stand; the crouch itself can), a dash, a
@@ -7420,6 +7439,11 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             raise(p, ready_times(p, l).0);
         }
         p.aim_hold = 0.7;
+        // (and in the first-person body view, until its gun is up: it is lowered again after the hold, where the ready
+        // timer raises nothing more, `view_raise`)
+        if let Some(wait) = first_person::shot_wait(p, l).filter(|w| w + shots::TICK > p.cooldown) {
+            view_raise(p, wait);
+        }
     }
     // the fire loop in 30 Hz game frames (play_shots.rs): the cooldown, bursts and pellets,
     // accuracy; each round fired takes one from its clip and plays one report. The fire command
@@ -7486,8 +7510,9 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // aiming points the gun, not the chest: the held weapon's yaw in the animated pose (muzzle_off)
     // is subtracted, so a gun carried across the body still lines up with the crosshair
     let aim_yaw = p.cam_yaw;
-    // (the first-person body view's gun carried, not aimed, is no yaw to turn the body by: `first_person::gun_yaw`)
-    let off = if armed { first_person::gun_yaw(p) } else { 0.0 };
+    // (the first-person body view turns the body by its own: the chest's yaw with the gun carried, the gun's raised,
+    // `first_person::turn_yaw`; outside the view `muzzle_off` itself)
+    let off = if armed { first_person::turn_yaw(p) } else { 0.0 };
     // (and while a skill holds the gun raised: FUN_00123ea0 every frame of Flint's targeting, and
     // the ready timer's 4 s after the off, `skills::gun_raised`; the camera comes in with it,
     // play_camera.rs)
@@ -7628,7 +7653,13 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // while aiming or firing. During a switch the set changes when the new gun is grabbed.
     // (the berserk set carried and aimed alike: its script is its ready-script)
     let set = &c.slots[if armed { stance_of(l, p.weapon) } else { 0 }];
-    let ready_set = special.is_none() && upper_aim && armed && set.rp.idle.is_some() && set.rp.run.is_some();
+    // (the first-person view's body steps and runs sideways in the ready pose, #468, demo-own: the
+    // game steps sideways aimed, its side walks are the ready set's (`sides` below), and its carried
+    // side runs keep the chest square to the root, the head alone turned to the view, so the view's
+    // arms held Brutus's carried Minigun across the middle of the picture running right and out of
+    // it at its lower right running left)
+    let fp_side = fp_moves && matches!(p.action, Action::None) && matches!(p.gait, Gait::Side { .. } | Gait::SideRun { .. });
+    let ready_set = special.is_none() && (upper_aim || fp_side) && armed && set.rp.idle.is_some() && set.rp.run.is_some();
     let lo = match special {
         Some(s) => &s.loco,
         None if ready_set => &set.rp,
@@ -7866,6 +7897,8 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             let d = l.model.world(gun_pose)[hb].transform_vector3(r * w.fire_dir);
             let off = (-d.x).atan2(-d.z);
             p.muzzle_off = wrap_angle(p.muzzle_off + wrap_angle(off - p.muzzle_off) * (1.0 - (-8.0 * dt).exp()));
+            // (and the body view's own turn of the body, the gun's yaw in the ready pose whether raised or not, #468)
+            first_person::follow_turn(p, l, game, off, dt);
         }
     }
     // aim the gun itself: yaw and pitch from the barrel in the animated pose to what the crosshair
@@ -8010,7 +8043,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // the gun raised by the arms' IK, on the pose as the clips, the overlays and the aim made it and where the root now
     // is, before the joints are written: the shots, the throws and the camera see what is drawn ----
     if let (Some(base), Some(over)) = (&fp_base, &fp_over) {
-        first_person::raise(p, l, &mut pose, base, over, dt);
+        first_person::raise(p, l, game, &mut pose, base, over, dt);
     }
     if let Ok(mut tr) = transforms.get_mut(l.root) {
         tr.translation = p.position + Vec3::Y * (p.height + p.lift_now);
@@ -8597,7 +8630,7 @@ fn follow_camera(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     // (a pitch the view left under the game's limit eases back up to it, #465)
     camera::ease_pitch(&mut player, dt);
     let was_seen = view.is_seen();
-    let eye = view.begin(&player, blocked);
+    let eye = view.begin(&player, &game.0, blocked);
     // (a view the character's death or fall, a cutscene or a flight suspends is cut to the follow camera's place, not
     // eased out from the eyes through the body: it would draw the head's insides for the frames the camera takes)
     if was_seen && eye.is_none() && view.is_on() {

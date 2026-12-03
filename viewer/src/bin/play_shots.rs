@@ -321,6 +321,13 @@ impl FireState {
         self.latch_left = in_time + LATCH_GRACE;
     }
 
+    /// A press latched while the first-person body view's gun comes up (#468, **demo-own**: play.rs
+    /// `view_raise`, play_first_person.rs `shot_wait`): as through the raise (`raise`), for `wait` s
+    /// and `LATCH_GRACE`, the ready timer left as it is.
+    pub fn latch_for(&mut self, wait: f32) {
+        self.latch_left = self.latch_left.max(wait + LATCH_GRACE);
+    }
+
     /// FUN_00123ea0 asked for besides a shot (Flint's targeting, every frame while it's on,
     /// play_skills.rs; the right mouse's aim, play.rs, the demo's stand-in for it): the gun raised,
     /// its ready timer held at READY_HOLD or more.

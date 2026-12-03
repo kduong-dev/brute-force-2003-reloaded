@@ -6,8 +6,9 @@
 //! on the head's bones reaches half, the cut closed with caps), so looking far down shows the feet below the
 //! raised arms (viewer/docs/play/first-person.md). A two-bone IK on each arm (`raise`, in play.rs `step_player`
 //! after the clips, the overlays and the aim and before the joints are written) brings the gun hand to a
-//! place in the lower right of the picture (`HOLDS`), the gun aimed at the crosshair; the off hand follows
-//! its grip on the gun (on a rifle's fore end, a pistol's grip; a heavy gun's side handle, its `off_hand_attach`,
+//! place in the lower right of the picture, the gun aimed at the crosshair while the character aims, fires or
+//! steps sideways (`HOLDS`) and carried lower otherwise, its barrel tipped down and swinging with the stride
+//! (`LOWERED`, `Raise::lift`, #468); the off hand follows its grip on the gun (on a rifle's fore end, a pistol's grip; a heavy gun's side handle, its `off_hand_attach`,
 //! `on_handle`, let go in its reload and kept under the eyes then, `keep_low`); the
 //! game's upper-body clips (a reload, a switch, a throw, an item's use, a pickup) play as an offset from
 //! that place, at half, so they keep their motion. (#268's other body, the gun alone in front of the camera
@@ -57,11 +58,13 @@
 //! `BF_FIRST_PERSON_OVER` the clips' offset that hands a raised arm to its clip and the share of it laid on the
 //! hold; `BF_FIRST_PERSON_IK=0` leaves the arms as the clips have them, `BF_FIRST_PERSON_READY=1` keeps the gun raised
 //! all the time (the default carries it lowered until the aim or a shot, `LOWERED`), `BF_FIRST_PERSON_LOWER` sets the lowered
-//! holds, `BF_FIRST_PERSON_HANDLE` how far in along a heavy gun's side handle the off hand grips; `BF_FIRST_PERSON_HEADLESS=1` cuts the head out of the controlled character's
+//! holds, `BF_FIRST_PERSON_LOWLINE` the line under the eyes the carried gun's hand keeps under (`HAND_LOW_CARRIED`),
+//! `BF_FIRST_PERSON_SWING` the share of the carry clips' swing laid on the carried gun (`SWING_SHARE`; 0 none),
+//! `BF_FIRST_PERSON_HANDLE` how far in along a heavy gun's side handle the off hand grips; `BF_FIRST_PERSON_HEADLESS=1` cuts the head out of the controlled character's
 //! body in the third person too and `BF_FIRST_PERSON_OUT=<right>,<up>,<back>` moves the camera off the eyes (to
 //! look at the cut and the raised arms from outside); `BF_FIRST_PERSON_LOG=1` prints each change of state, the
-//! cut's triangles and twice a second the eyes and the arms (`BF_FIRST_PERSON_LOG=<s>`, a time under 0.5, logs
-//! the arms that often).
+//! cut's triangles and twice a second the eyes, the gun's lift, the view's turn, the swing, the muzzle's place in the
+//! picture and the arms (`BF_FIRST_PERSON_LOG=<s>`, a time under 0.5, logs them that often).
 
 use std::collections::HashMap;
 
@@ -168,43 +171,65 @@ impl Hold {
     }
 }
 
-/// The holds by class (0 pistols, 1 rifles, 2 the heavy guns), the demo's guesses above (the table in
-/// viewer/docs/play/first-person.md). The heavy guns' isn't reached: the reach moves the gun in 0.5-0.6 m for the off hand on
-/// its side handle (`on_handle`), its grip by the eyes' plane, while the hand holds it.
+/// The raised holds by class (0 pistols, 1 rifles, 2 the heavy guns), the demo's guesses above (the table in
+/// viewer/docs/play/first-person.md), the gun aimed (`Raise::lift` 1). The heavy guns' isn't reached: the reach moves the gun in
+/// for the off hand on its side handle (`on_handle`, its grip `HANDLE_INWARD` in from the handle's end: 0.5-0.8 m standing,
+/// Tex's 0.52 and Brutus's 0.69 raised, 0.53-0.56 and 0.77 carried, `BF_FIRST_PERSON_LOG`'s `moved in`), its grip near
+/// the eyes' plane, while the hand holds it.
 const HOLDS: [Hold; 3] = [
     Hold { grip: Vec3::new(0.15, -0.19, -0.40), toe: 5.0, pitch: 0.0 },
     Hold { grip: Vec3::new(0.15, -0.21, -0.34), toe: 3.0, pitch: 0.0 },
     Hold { grip: Vec3::new(0.19, -0.26, -0.36), toe: 3.0, pitch: 0.0 },
 ];
 
-/// The holds by class while the gun is carried (the ready pose is out: not aiming, not within `aim_hold` of a shot, not
-/// held up by a skill): the barrel tipped down from its aim and the grip a little higher, so the gun stays in the lower
-/// right of the picture, angled at the ground, both hands on a heavy one. The arms' reach pins the hands to the line
-/// under the eyes (`HAND_LOW`) either way, so what shows the gun lowered is the barrel's angle and the carry clips' swing
-/// (`SWING_SHARE`). The grips are not lower than the raised holds': the gun went out of the picture at the bottom edge
-/// when they were (Tex's Minigun at 0.30 under the eyes), and a heavy gun is not tipped down at all: Brutus's, whose eyes
-/// are 0.6 m ahead of his shoulders, went out of the picture's bottom edge at 3 degrees (Tex's showed at 8). **The place and the angle are the demo's choice, a guess tuned by
-/// eye** on the four characters (#468; BF_FIRST_PERSON_LOWER overrides it like BF_FIRST_PERSON_HOLD).
+/// The holds by class while the gun is carried (`Raise::lift` 0: not aiming, not within `aim_hold` of a shot, not stepping
+/// sideways, not held up by a skill or a special set, `lift_goal`): the barrel tipped down from its aim, so the gun stays in
+/// the lower right of the picture angled at the ground, both hands on a rifle or a heavy gun and one on a pistol
+/// (`PISTOL_CLASS`). What shows the gun lowered is the barrel's angle and the carry clips' swing (`SWING_SHARE`); the arms'
+/// reach keeps the gun hand under a line beneath the eyes either way, higher while the gun is carried (`HAND_LOW_CARRIED`
+/// against the raised `HAND_LOW`). The grips are not lower than the raised holds': the gun went out of the picture at the
+/// bottom edge when they were (Tex's Minigun at 0.30 under the eyes). A heavy gun's is its raised hold: not tipped down
+/// (Brutus's, whose eyes are 0.6 m ahead of his shoulders, went out of the picture's bottom edge at 3 degrees; Tex's showed
+/// at 8), and not higher either: its arms' reach moves it in 0.5-0.8 m, and a grip 0.05 m over the raised one lifted Tex's
+/// Minigun 4 cm in the 0.2 s it went down after an aim, the reach's ease (`REACH_TIME`) letting it sag back over the next
+/// second (#468's tester). **The place and the angle are the demo's choice, a guess tuned by eye** on the four characters
+/// (#468; BF_FIRST_PERSON_LOWER overrides it like BF_FIRST_PERSON_HOLD).
 const LOWERED: [Hold; 3] = [
     Hold { grip: Vec3::new(0.15, -0.22, -0.38), toe: 5.0, pitch: 12.0 },
     Hold { grip: Vec3::new(0.15, -0.22, -0.34), toe: 3.0, pitch: 12.0 },
-    Hold { grip: Vec3::new(0.19, -0.21, -0.36), toe: 3.0, pitch: 0.0 },
+    Hold { grip: Vec3::new(0.19, -0.26, -0.36), toe: 3.0, pitch: 0.0 },
 ];
 
-/// The share of the carry clips' swing laid on the lowered hold: the hands' place and turn in the torso's frame in the
-/// pose less their mean over `REST_TIME` (what the walk's and the run's carry clips add to the stance: the arms'
-/// swing and bob), so a lowered gun moves with the stride; the whole swing (1.0) brought a running Tex's Minigun 0.3 m
-/// across the picture and up to the camera, so it is laid at 0.4. The demo's choice, by eye.
+/// The share of the carry clips' swing laid on the lowered hold: each looping clip's hands, their place and turn in the
+/// torso's frame at the clip's time less their mean over its cycle (`SwingTable`: what the walk's and the run's carry clips
+/// add to the stance, the arms' swing and bob), by the clips' weights in the blend, so a lowered gun moves with the stride;
+/// the whole swing (1.0) brought a running Tex's Minigun 0.3 m across the picture and up to the camera, so it is laid at 0.4.
+/// The demo's choice, by eye.
 const SWING_SHARE: f32 = 0.4;
 
-/// The most the carry clips' swing moves a lowered gun (m) and turns it (radians): Brutus's walk and run swung his
-/// Minigun out of the picture's lower left corner (his eyes are 0.6 m ahead of his shoulders) and Tex's run's start
-/// 0.3 m. The demo's choice, by eye.
-const SWING_MAX: (f32, f32) = (0.12, 0.35);
+/// The most a loop's swing moves a lowered gun (m) and turns it (radians), at `SWING_SHARE`: a clip whose hands go further
+/// off their mean has its swing scaled down to these at its peak (`SwingTable::peak`), its shape kept. Tex's and Flint's
+/// runs swing their guns 0.021-0.026 m and 0.05 rad at the most, Brutus's 0.064 m and 0.11 rad and Hawk's one-handed
+/// pistol 0.072 m and 0.15 rad (BF_FIRST_PERSON_LOG's `swing`, the test map), which took the front of Brutus's carried
+/// Minigun 15 degrees up and down the picture's lower edge at a run against Tex's 6 (the log's muzzle; #468's tester).
+/// Tex's and Flint's peaks are under them. The demo's choice.
+const SWING_MAX: (f32, f32) = (0.03, 0.06);
 
-/// The time constant (s) of the mean the carry clips' swing is taken from (`SWING_SHARE`), about a run cycle. The demo's
-/// choice.
-const REST_TIME: f32 = 0.6;
+/// How many times a looping clip's hands are read over its cycle for its swing (`SwingTable`), evenly; a run's cycle is
+/// 0.6-0.8 s, so about 20-25 ms apart, read between them linearly. The demo's choice.
+const SWING_SAMPLES: usize = 32;
+
+/// How fast the view's turn of the body (`Raise::turn`) follows its goal, the gun's yaw in the ready pose (`ready_yaw`; 1/s,
+/// a first-order low-pass): play.rs's own for the gun's yaw in the pose (`Player::muzzle_off`, 1 - exp(-8 dt)), so the body
+/// turns as #465's view, whose gun was always raised, turned it. The eyes are carried by the turn (`eye_heading`).
+const TURN_FOLLOW: f32 = 8.0;
+
+/// The weapon-type of the pistols (`WeaponDef::weapon_type` 0: the LZR-10, the Foley 356 Tact, the Kman Auto): carried, they
+/// are held in the gun hand alone, as the carry clips hold them (Hawk's hangs at her side), and the off hand joins the
+/// gun as it goes up (`Raise::lift`) into the ready clips' two-handed grip. Tex's carry clips leave his left hand 0.18 m
+/// from his Foley's line, inside `OFF_NEAR`, and the view held it there as on the gun, an open palm over a pistol the reach
+/// drew in 0.2 m and down to the picture's bottom edge (#468's tester).
+const PISTOL_CLASS: i64 = 0;
 /// The body view's eyes: the head's `los` point, in the model's space (the root node's frame, so the root's
 /// own move, a jump's height and the body's turn are followed at once), through two first-order low-passes of
 /// this time constant each (s): the head bone bobs 10-15 cm at a run and 42 cm at Brutus's dash (todo/268 leads
@@ -288,8 +313,8 @@ const HAND_LOW_CARRIED: f32 = 0.2;
 const HAND_LOW_SLOPE: f32 = 0.3;
 /// How fast a gun's move into reach follows what the shoulders ask (the time constant, s): the shoulders swing and
 /// twist with a run's stride (Tex's left one 0.1 m to and fro), which moved the gun across the picture with it; eased,
-/// the gun keeps the stride's mean place and the off hand falls a little short of the fore end at its ends. The
-/// demo's choice.
+/// the gun keeps the stride's mean place and the off hand falls a little short of the fore end at its ends. Not past
+/// an arm's whole length: the gun is moved in at once as far as that takes (`raise`). The demo's choice.
 const REACH_TIME: f32 = 0.3;
 
 /// How far ahead of the head's `los` the body view's eyes go along the aim's heading as the aim looks down (m, by the
@@ -481,7 +506,7 @@ impl FirstPerson {
     /// has placed them: `Raise::at`), placed on the root where the collision has left it (`place_eyes`: the step's root
     /// may be in a wall the collision then pushed it out of); the raw `los` point, placed the same way, the frames the
     /// step hasn't (the view's first, before its state is made); the pivot's for a head without one (`EYE_UP`).
-    pub fn begin(&mut self, p: &Player, blocked: bool) -> Option<camera::Eye> {
+    pub fn begin(&mut self, p: &Player, game: &Game, blocked: bool) -> Option<camera::Eye> {
         // (turned off: the body stays out of the picture until the camera is out of it)
         self.leaving = !self.on && (self.leaving || self.seen) && near_eyes(p);
         self.seen = false;
@@ -491,8 +516,8 @@ impl FirstPerson {
         }
         let root = p.position + Vec3::Y * (p.height + p.lift_now);
         let at = match p.fp_body.as_ref().filter(|r| r.at.is_some()) {
-            Some(r) => r.eye.map_or_else(|| headless_eyes(p), |stages| place_eyes(p, l, root, root, stages[1], r.lift)),
-            None => los_now(p, l).map_or_else(|| headless_eyes(p), |eye| place_eyes(p, l, root, root, eye, 1.0)),
+            Some(r) => r.eye.map_or_else(|| headless_eyes(p), |stages| place_eyes(p, l, root, root, stages[1], turn_yaw(p))),
+            None => los_now(p, l).map_or_else(|| headless_eyes(p), |eye| place_eyes(p, l, root, root, eye, first_turn(p, l, game))),
         };
         self.seen = true;
         Some(camera::Eye { at: at + camera::aim_turn(p) * self.out })
@@ -536,24 +561,116 @@ fn headless_eyes(p: &Player) -> Vec3 {
 }
 
 /// The heading the eyes are carried over the root by (`raise`): the one the body turns to as the view keeps it (play.rs
-/// `step_player`: standing and stepping sideways the aim's less the gun's yaw in the pose, `Player::muzzle_off`, so the
-/// gun is on the crosshair; running forward or back within 30 degrees of it), not the one it has. The camera turns with
-/// the aim at once and the body after it at TURN_RATE (9 rad/s), and the head's `los`, 0.1-0.8 m ahead of the root,
-/// swung round the hips with the body's turn under a camera that had already turned: Brutus's eyes slid a metre in
-/// three frames after a quarter turn of the mouse, Tex's 0.3 m (#465 review). Carried so, they turn with the view and
-/// stay as the body catches up; they are off the head by as much as the body is off that heading (a run's diagonal, the
-/// turn's catch-up), where the head is cut out of the picture. Unarmed (no guns at all, as the step's `armed`), the aim's
-/// own.
-fn eye_heading(p: &Player, l: &Loaded, lift: f32) -> f32 {
-    p.cam_yaw - if l.weapons.is_empty() { 0.0 } else { p.muzzle_off * lift }
+/// `step_player`: standing and stepping sideways the aim's less `turn`, the view's turn of the body, `turn_yaw`; running
+/// forward or back within 30 degrees of it), not the one it has. The camera turns with the aim at once and the body after
+/// it at TURN_RATE (9 rad/s), and the head's `los`, 0.1-0.8 m ahead of the root, swung round the hips with the body's turn
+/// under a camera that had already turned: Brutus's eyes slid a metre in three frames after a quarter turn of the mouse,
+/// Tex's 0.3 m (#465 review). Carried so, they turn with the view and stay as the body catches up; they are off the head by
+/// as much as the body is off that heading (a run's diagonal, the turn's catch-up), where the head is cut out of the
+/// picture. Unarmed (no guns at all, as the step's `armed`), the aim's own.
+fn eye_heading(p: &Player, l: &Loaded, turn: f32) -> f32 {
+    p.cam_yaw - if l.weapons.is_empty() { 0.0 } else { turn }
 }
 
-/// The gun's yaw in the pose that the body is turned by (`Player::muzzle_off`, so the gun is on the crosshair) as far as the
-/// gun is raised (`Raise::lift`; `raise` itself, which has the state out of the player, takes the lift from its own): a gun carried lowered is no gun to turn the body to, and the carry clips hold it across
-/// the body, 0.3 rad and more off (Brutus's Minigun: 0.6-0.74 rad), which turned the shoulders away from the camera and the
-/// lowered gun into the picture's lower left corner (#468). The whole yaw outside the view's body, and in it while the gun is up.
-pub fn gun_yaw(p: &Player) -> f32 {
-    p.muzzle_off * p.fp_body.as_ref().map_or(1.0, |r| r.lift)
+/// The yaw in the stance's pose the body is turned by against the aim (play.rs `step_player`'s `off`: standing, the body
+/// to the aim less it; stepping sideways, the root to it, the side clips' upper body turned back to the aim). Outside the
+/// view the gun's (`Player::muzzle_off`, so the gun is on the crosshair). In the view its own (`Raise::turn`, `follow_turn`):
+/// the gun's yaw in the ready pose of what the clips play (`ready_yaw`), raised or carried, so the body stands and steps as
+/// with the gun raised (#465's view, which raised it always) and the gun going up or down turns nothing. The carried
+/// gun's own yaw is no yaw to turn the body to: the carry clips hold it across the body (Brutus's Minigun 0.6-1.2 rad off,
+/// `BF_HEADING_LOG`), which turned the shoulders away from the camera and the lowered gun into the picture's lower left
+/// corner (#468). Nor is none: the side steps' clips (f_side_run, b_side_run) run along the root with the upper body
+/// turned toward the view, and with the body square to the aim a carried strafe ran forward (Brutus 17 m ahead with left
+/// held, #468's tester's strafe). Nor is the chest's: with the gun's yaw raised and the chest's carried, every raise and
+/// lowering turned Brutus's body by 0.2 rad, his eyes, 0.77 m ahead of his root, sliding 0.15-0.25 m sideways, and his
+/// carried side run's chest is square to his root (its head is turned to the view), so he still ran forward (the view
+/// steps sideways in the ready pose now, play.rs `fp_side`).
+pub fn turn_yaw(p: &Player) -> f32 {
+    p.fp_body.as_ref().and_then(|r| r.turn).unwrap_or(p.muzzle_off)
+}
+
+/// How far the view's gun is to be raised (`Raise::lift`'s goal): 1 in the ready pose (`Player::ready_pose`: the aim, a
+/// shot's 0.7 s hold, a skill holding the gun up, and in the view a side step or a side run, play.rs `fp_side`), in a special set (play.rs `special`, `Skill::special_motions`: Flint's
+/// targeting, Tex's berserk; their clips are carried and aimed alike, the set's own ready script, so the step never takes
+/// the ready pose in them, and Flint's rifle stayed lowered through her targeting, #468's review) and with the berserk's two
+/// guns; 0 otherwise, the gun carried.
+fn lift_goal(p: &Player, l: &Loaded) -> f32 {
+    if p.ready_pose || p.second.is_some() || (p.skill.special_motions && l.clips.special.is_some()) { 1.0 } else { 0.0 }
+}
+
+/// The ready set's counterpart of clip `clip` in the stance `set` (`ready_yaw`): a carry clip's (the idle's, the walk's,
+/// the run's, the back walk's and run's, a running side step's; the dash's the ready run, the ready sets having no dash),
+/// any other clip itself (a ready clip, the side walks, which are the ready set's carried or not, the crouch's, a special
+/// set's, a one-shot).
+fn ready_of(set: &SlotClips, clip: usize) -> usize {
+    let (c, r) = (&set.carry, &set.rp);
+    let pairs = [(c.idle, r.idle), (c.walk, r.walk), (c.run, r.run), (c.sprint, r.sprint.or(r.run)), (c.walk_back, r.walk_back), (c.run_back, r.run_back)];
+    pairs.into_iter().chain(set.side_run.into_iter().zip(set.rp_side_run))
+        .find_map(|(from, to)| (from == Some(clip)).then_some(to).flatten())
+        .unwrap_or(clip)
+}
+
+/// The gun's yaw in the ready pose of what the character's clips play, as play.rs reads `Player::muzzle_off` (the barrel's,
+/// 0 ahead along -z, positive to the left, in the model's space): each of the locomotion's layers (`Player::layers`) its
+/// ready counterpart (`ready_of`) posed at the same share of its loop, Kingman's arms swapped for his left-side gun as the
+/// step swaps them (play_mirror_arm.rs `MirrorArm::swap`), the yaws' mean by the layers' weights. The view's turn of the
+/// body (`turn_yaw`). None without a gun in hand or a clip.
+fn ready_yaw(p: &Player, l: &Loaded, game: &Game) -> Option<f32> {
+    let w = l.weapons.get(p.weapon)?;
+    let (bone, r, _) = w.in_hand?;
+    let set = l.clips.slots.get(stance_of(l, p.weapon))?;
+    let mirror = l.mirror_arm.as_ref().filter(|_| l.reach.is_some() && p.hand > 0.0);
+    let (mut sin, mut cos) = (0.0f32, 0.0f32);
+    for layer in &p.layers {
+        let clip = ready_of(set, layer.clip);
+        let (Some(from), Some(to)) = (l.model.anims.get(layer.clip), l.model.anims.get(clip)) else { continue };
+        let mut pose = l.model.pose(game, clip, layer.time / from.duration.max(1e-3) * to.duration, None, 0.0);
+        if let Some(arms) = mirror {
+            let normal = arms.torso(&l.model, &pose);
+            arms.swap(&l.model, &mut pose, normal, reach::ease(p.hand));
+        }
+        let d = l.model.world(&pose)[bone].transform_vector3(r * w.fire_dir);
+        let yaw = (-d.x).atan2(-d.z);
+        (sin, cos) = (sin + yaw.sin() * layer.weight, cos + yaw.cos() * layer.weight);
+    }
+    (sin.abs() + cos.abs() > 1e-6).then(|| sin.atan2(cos))
+}
+
+/// play.rs `step_player`, where it follows the gun's yaw in the stance's pose (`Player::muzzle_off`, `gun` this frame's
+/// unfiltered): the view's own turn of the body (`Raise::turn`, `turn_yaw`) toward the ready pose's gun yaw (`ready_yaw`,
+/// `gun` without one), at `TURN_FOLLOW`; at once for a new body. Nothing outside the view.
+pub fn follow_turn(p: &mut Player, l: &Loaded, game: &Game, gun: f32, dt: f32) {
+    if p.fp_body.is_none() {
+        return;
+    }
+    let goal = ready_yaw(p, l, game).unwrap_or(gun);
+    let Some(r) = p.fp_body.as_mut() else { return };
+    let new = r.root != Some(l.root);
+    r.turn = Some(match r.turn.filter(|_| !new) {
+        Some(was) => wrap_angle(was + wrap_angle(goal - was) * (1.0 - (-TURN_FOLLOW * dt).exp())),
+        None => goal,
+    });
+}
+
+/// The view's turn before its state has one (`FirstPerson::begin` the frame before the character's step has run in the
+/// view): as `follow_turn` will start it (`ready_yaw`, the gun's own yaw without one). The gun's yaw in the third person's
+/// carried pose put Brutus's eyes 0.3 m off where his next frame had them (#468's review).
+fn first_turn(p: &Player, l: &Loaded, game: &Game) -> f32 {
+    ready_yaw(p, l, game).unwrap_or(p.muzzle_off)
+}
+
+/// Whether a shot in the view must wait for its gun to come up, and how long: the time left (s) until `Raise::lift` is 1 at
+/// the ready in-time (`ready_times`), while the gun is lower and going up when the trigger is pulled (play.rs `step_player`,
+/// which holds the round that long and latches the press, as its own raise from the ready timer, `raise`). The ready
+/// timer's raise doesn't come within its 4 s, but the view lowers the gun after the shot's 0.7 s hold, and a second shot
+/// inside the 4 s left the lowered gun's muzzle (#468's review). None outside the view, before the view's first step (its
+/// lift starts at its goal), at a gun already up, and for a gun that doesn't go up (no ready set: the lift's goal stays 0),
+/// whose shot doesn't wait.
+pub fn shot_wait(p: &Player, l: &Loaded) -> Option<f32> {
+    let r = p.fp_body.as_ref().filter(|r| r.root == Some(l.root))?;
+    let up = p.second.is_some() || (p.skill.special_motions && l.clips.special.is_some())
+        || l.clips.slots.get(stance_of(l, p.weapon)).is_some_and(|s| s.rp.idle.is_some() && s.rp.run.is_some());
+    (up && r.lift < 1.0).then(|| (1.0 - r.lift) * ready_times(p, l).0)
 }
 
 /// The eyes `at` kept off a wall (`EYE_CLEARANCE`): the way from the body's column (`from`'s x and z, a place outside the
@@ -588,10 +705,10 @@ fn los_now(p: &Player, l: &Loaded) -> Option<Vec3> {
 /// cap in the picture, #465 test). The first frame once took the body's own heading and no wall test, and a body
 /// turned away from the aim (Brutus at his spawn, his back to a wall) put the eyes 0.7 m behind him for two frames
 /// (#465 review).
-fn place_eyes(p: &Player, l: &Loaded, root: Vec3, from: Vec3, eye: Vec3, lift: f32) -> Vec3 {
+fn place_eyes(p: &Player, l: &Loaded, root: Vec3, from: Vec3, eye: Vec3, turn: f32) -> Vec3 {
     let down = (-p.cam_pitch).sin().max(0.0);
     let ahead = Vec3::new(-p.cam_yaw.sin(), 0.0, -p.cam_yaw.cos()) * (LOOK_DOWN_AHEAD * down * down);
-    off_wall(from, root + Quat::from_rotation_y(eye_heading(p, l, lift)) * eye + ahead)
+    off_wall(from, root + Quat::from_rotation_y(eye_heading(p, l, turn)) * eye + ahead)
 }
 
 /// The camera-space rotation that turns a gun (its barrel along `barrel` in its own frame, its `up`
@@ -733,14 +850,8 @@ fn holds_handle(w: &HeldWeapon) -> bool {
 /// grips the bar this far in instead, its turn the handle's, so the fist is nearer the middle and the gun's axis and the reach
 /// moves the gun in less for it. **The demo's choice, not in the game's data** (the game's `off_hand_attach` is the FOREGRIP
 /// itself); the grip stays on the bar, which is as long as the FOREGRIP's offset. BF_FIRST_PERSON_HANDLE=<m> sets it (0
-/// puts the hand on the FOREGRIP as the game's holder does).
+/// puts the hand on the FOREGRIP as the game's holder does; `Raise::handle`).
 const HANDLE_INWARD: f32 = 0.2;
-
-/// `HANDLE_INWARD`, or BF_FIRST_PERSON_HANDLE's value (m), read once, for tuning without a build.
-fn handle_inward() -> f32 {
-    static INWARD: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
-    *INWARD.get_or_init(|| std::env::var("BF_FIRST_PERSON_HANDLE").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(HANDLE_INWARD))
-}
 
 /// The point where the off hand holds the heavy gun `w`'s handle, in the gun's frame, and the handle's frame there: the
 /// gun's FOREGRIP slid `inward` m along the bar toward the barrel's line (from its trigger grip to its muzzle), the
@@ -756,12 +867,13 @@ fn handle_grip(w: &HeldWeapon, f: Hardpoint, inward: f32) -> Hardpoint {
 /// The off hand `hand` (its wrist's transform in the model's space) moved onto the handle of the heavy gun `w` placed at
 /// `gun` (the gun's frame in the model's space): its support point (`support`, its SUPPORT_HAND hardpoint in its frame;
 /// the wrist without one) on the gun's FOREGRIP, the game's `off_hand_attach`, where the item-in-hand holder (0x13da00)
-/// puts the support hand and Tex's carry clips have it (2.7 cm off on average, weapon.rs), its turn kept, slid
-/// `HANDLE_INWARD` along the bar toward the barrel (`handle_grip`, the demo's choice for #468). The stances' clips
-/// leave it 0.18 m short of the Minigun's handle, Tex's fist in the air beside the gun, which read as one-handed (#465);
-/// a rifle's and a pistol's hold (`holds_handle` false) are the clips' as they are.
-fn on_handle(w: &HeldWeapon, gun: &Mat4, hand: Mat4, support: Option<Hardpoint>) -> Mat4 {
-    match (w.foregrip.filter(|_| holds_handle(w)).map(|f| handle_grip(w, f, handle_inward())), support) {
+/// puts the support hand and Tex's carry clips have it (2.7 cm off on average, weapon.rs), slid `inward` m along the bar
+/// toward the barrel (`handle_grip`; `HANDLE_INWARD`, the demo's choice for #468), the hand's frame the handle's with a
+/// support point and its turn kept without one. The stances' clips leave it 0.18 m short of the Minigun's handle, Tex's
+/// fist in the air beside the gun, which read as one-handed (#465); a rifle's and a pistol's hold (`holds_handle` false) are
+/// the clips' as they are.
+fn on_handle(w: &HeldWeapon, gun: &Mat4, hand: Mat4, support: Option<Hardpoint>, inward: f32) -> Mat4 {
+    match (w.foregrip.filter(|_| holds_handle(w)).map(|f| handle_grip(w, f, inward)), support) {
         (Some(f), Some(s)) => {
             let (r, t) = s.mount(&f);
             *gun * Mat4::from_rotation_translation(r, t).inverse()
@@ -927,10 +1039,11 @@ pub struct Raise {
     last: [Option<Mat4>; 2],
     /// the guns' draw back from a wall (m)
     retract: f32,
-    /// each gun's move into the arms' reach (`within_reach`, in the camera's space), eased (`REACH_TIME`)
+    /// each gun's move into the arms' reach (`within_reach`, in the camera's space), eased (`REACH_TIME`), then as far as
+    /// it must at once for both wrists to be within their arms' whole length
     moved: [Option<Vec3>; 2],
-    /// the holds (`HOLDS`, BF_FIRST_PERSON_HOLD), the eyes' time constant (BF_FIRST_PERSON_EYE_TIME), the aim's distance
-    /// (BF_FIRST_PERSON_AIM) and whether the arms are posed (BF_FIRST_PERSON_IK=0: not), read as it is made
+    /// the raised holds (`HOLDS`, BF_FIRST_PERSON_HOLD), the eyes' time constant (BF_FIRST_PERSON_EYE_TIME), the aim's
+    /// distance (BF_FIRST_PERSON_AIM) and whether the arms are posed (BF_FIRST_PERSON_IK=0: not), read as it is made
     holds: [Hold; 3],
     /// the lowered holds (`LOWERED`, BF_FIRST_PERSON_LOWER)
     lowered: [Hold; 3],
@@ -938,19 +1051,24 @@ pub struct Raise {
     low_line: f32,
     /// `SWING_SHARE`, or BF_FIRST_PERSON_SWING's value
     swing: f32,
+    /// `HANDLE_INWARD`, or BF_FIRST_PERSON_HANDLE's value
+    handle: f32,
     eye_time: f32,
     aim_at: f32,
     ik: bool,
     /// the clips' offset over which a raised hand is handed to its clip and the share of it laid on the hold (`OVER_NEAR`,
     /// `OVER_FAR`, `OVER_SHARE`; BF_FIRST_PERSON_OVER=<near>,<far>[,<share>])
     over: (f32, f32, f32),
-    /// how far the gun is raised, 0 carried (`LOWERED`) to 1 aimed (`HOLDS`): it follows the ready pose (`Player::ready_pose`:
-    /// the aim, a shot's hold, a skill) over the game's ready times in and out (`ready_times`, the motion set's blend),
-    /// linearly, the holds blended by its smoothstep
+    /// how far the gun is raised, 0 carried (`LOWERED`) to 1 aimed (`HOLDS`): it follows its goal (`lift_goal`: the ready
+    /// pose, a special set, the berserk's pair) over the game's ready times in and out (`ready_times`, the motion set's
+    /// blend of the clips, play.rs `fade`), linearly, the holds blended by its smoothstep. Moved first in each step, so
+    /// the eyes, the holds and the swing all read this frame's
     lift: f32,
-    /// each hand's mean place and turn in the torso's frame in the pose (`REST_TIME`), that the carry clips' swing is
-    /// taken from (`SWING_SHARE`); followed at once while the gun is going up or down
-    rest: [Option<(Vec3, Quat)>; 2],
+    /// the view's turn of the body against the aim (`turn_yaw`, `follow_turn`: the gun's yaw in the ready pose, low-passed);
+    /// None until the step has set it
+    turn: Option<f32>,
+    /// the looping clips' hands over their cycles, by clip, made as each clip is first seen carried (`SwingTable`)
+    swings: HashMap<usize, SwingTable>,
     /// the log's next time
     log_at: f32,
 }
@@ -958,11 +1076,77 @@ pub struct Raise {
 impl Default for Raise {
     /// A body view's state before its first step, its settings from the hooks.
     fn default() -> Self {
+        let number = |var: &str, default: f32| std::env::var(var).ok().and_then(|v| v.trim().parse().ok()).unwrap_or(default);
         Raise {
             root: None, skeleton: None, eye: None, at: None, weights: [0.0; 2], follow: [0.0; 2], last: [None; 2], retract: 0.0, moved: [None; 2],
-            holds: holds_from_env(), lowered: lowered_from_env(), low_line: std::env::var("BF_FIRST_PERSON_LOWLINE").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(HAND_LOW_CARRIED), swing: std::env::var("BF_FIRST_PERSON_SWING").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(SWING_SHARE), lift: 0.0, rest: [None; 2], eye_time: std::env::var("BF_FIRST_PERSON_EYE_TIME").ok().and_then(|v| v.parse().ok()).unwrap_or(BODY_EYE_TIME),
-            aim_at: aim_at_from_env(), ik: std::env::var("BF_FIRST_PERSON_IK").map_or(true, |v| v.trim() != "0"), over: over_from_env(), log_at: 0.0,
+            holds: holds_from_env(), lowered: lowered_from_env(), low_line: number("BF_FIRST_PERSON_LOWLINE", HAND_LOW_CARRIED),
+            swing: number("BF_FIRST_PERSON_SWING", SWING_SHARE), handle: number("BF_FIRST_PERSON_HANDLE", HANDLE_INWARD),
+            eye_time: number("BF_FIRST_PERSON_EYE_TIME", BODY_EYE_TIME), aim_at: aim_at_from_env(),
+            ik: std::env::var("BF_FIRST_PERSON_IK").map_or(true, |v| v.trim() != "0"), over: over_from_env(), lift: 0.0, turn: None,
+            swings: HashMap::new(), log_at: 0.0,
         }
+    }
+}
+
+/// A looping clip's hands over its cycle, for the carry clips' swing (`SWING_SHARE`): each hand's place and turn in the
+/// frame of the bone the clavicles hang from, read `SWING_SAMPLES` times evenly over the clip, right then left, and their
+/// means over the cycle. A loop's swing is the hands' way off their mean at its time (`at`): the walk's and the run's arms'
+/// swing and bob, nothing for a still loop (an idle, the crouch's), and none for the one-shots (a crouch's or a jump's
+/// transition, a landing) whose hands go from one stance's place to another's. Taken from a running mean of the pose
+/// instead, a change of stance was a swing until the mean caught up: the crouch turned Tex's lowered LZR-23 across the
+/// picture, its stock at the camera, for a second (#468's tester), and the mean set to the pose while the gun went up
+/// dropped a stride's swing in one frame (#468's review).
+#[derive(Clone, Debug)]
+struct SwingTable {
+    samples: [Vec<(Vec3, Quat)>; 2],
+    mean: [(Vec3, Quat); 2],
+    /// each hand's farthest way off its mean over the cycle: its place's (m) and its turn's (radians), for `SWING_MAX`
+    peak: [(f32, f32); 2],
+}
+
+impl SwingTable {
+    /// The table of clip `clip`, its hands read in the torso's frame (`limbs`) as `Character::pose` poses it.
+    fn of(l: &Loaded, game: &Game, limbs: &Limbs, clip: usize) -> SwingTable {
+        let duration = l.model.anims.get(clip).map_or(1.0, |a| a.duration.max(1e-3));
+        let mut samples: [Vec<(Vec3, Quat)>; 2] = [Vec::with_capacity(SWING_SAMPLES), Vec::with_capacity(SWING_SAMPLES)];
+        for k in 0..SWING_SAMPLES {
+            let world = l.model.world(&l.model.pose(game, clip, duration * k as f32 / SWING_SAMPLES as f32, None, 0.0));
+            for (h, s) in samples.iter_mut().enumerate() {
+                let rel = world[limbs.torso].inverse() * world[limbs.arms[h].hand];
+                s.push((place_of(&rel), turn_of(&rel)));
+            }
+        }
+        SwingTable::from_samples(samples)
+    }
+
+    /// A table from its samples (each hand's, evenly over the cycle), its means taken: the places' average, and the turns'
+    /// (summed on one side of the sphere, normalised: they are near one another); and each hand's peak off them.
+    fn from_samples(samples: [Vec<(Vec3, Quat)>; 2]) -> SwingTable {
+        let mean = [0, 1].map(|h| {
+            let s = &samples[h];
+            let Some(&(_, first)) = s.first() else { return (Vec3::ZERO, Quat::IDENTITY) };
+            let at = s.iter().map(|x| x.0).sum::<Vec3>() / s.len() as f32;
+            let sum = s.iter().fold(Vec4::ZERO, |acc, x| acc + if x.1.dot(first) < 0.0 { -Vec4::from(x.1) } else { Vec4::from(x.1) });
+            (at, Quat::from_vec4(sum).normalize())
+        });
+        let peak = [0, 1].map(|h| {
+            samples[h].iter().fold((0.0f32, 0.0f32), |(at, turn), x| (at.max(x.0.distance(mean[h].0)), turn.max(x.1.angle_between(mean[h].1))))
+        });
+        SwingTable { samples, mean, peak }
+    }
+
+    /// Hand `h`'s way off its mean `t` s into a clip of `duration` s: its place less the mean's and its turn from the mean's
+    /// (on the near side, w >= 0), in the torso's frame, read linearly between the samples round the loop.
+    fn at(&self, h: usize, t: f32, duration: f32) -> (Vec3, Quat) {
+        let s = &self.samples[h];
+        if s.is_empty() {
+            return (Vec3::ZERO, Quat::IDENTITY);
+        }
+        let x = (t / duration.max(1e-3)).rem_euclid(1.0) * s.len() as f32;
+        let (i, f) = ((x.floor() as usize).min(s.len() - 1), x.fract());
+        let (a, b) = (s[i], s[(i + 1) % s.len()]);
+        let turn = a.1.slerp(b.1, f) * self.mean[h].1.inverse();
+        (a.0.lerp(b.0, f) - self.mean[h].0, if turn.w < 0.0 { -turn } else { turn })
     }
 }
 
@@ -972,6 +1156,9 @@ impl Default for Raise {
 /// upper-body overlays laid on it (the switch, the reload, the item's use, the pickup, the throw, the alert, the skill's
 /// toggle). Only while the body view is up (`Player::fp_body`).
 ///
+///  - **The lift** first (`Raise::lift`): the gun goes up toward its goal (`lift_goal`: the ready pose, a special set, the
+///    berserk's pair) over the ready in-time and down over the out-time (`ready_times`), so the eyes' turn, the holds and
+///    the swing all read this frame's.
 ///  - **The eyes**: the head's `los` point (h_0b51deb8) where the locomotion's pose (`base`) has it, moved by as much as
 ///    the torso the clavicles hang from is moved in `pose` but not turned with it (the upper-body clips' turn of the neck
 ///    and of the torso doesn't swing the eyes; a lean takes them along), in the model's space, through two low-passes
@@ -982,11 +1169,14 @@ impl Default for Raise {
 ///    root was last pushed out of the walls (`Player::prev_xz`; `EYE_CLEARANCE`, `place_eyes`), as this step's root hasn't
 ///    been yet. The arms are raised for these eyes (`Raise::at`). The camera goes to the eyes placed again on the root
 ///    the collision leaves (`FirstPerson::begin`), so near a wall the gun is off its hold by the collision's push.
-///  - **The gun hand** to its hold (`HOLDS` by the gun's class, `hold_gun`): the hand that holds the gun in its mount
-///    there, in the camera's space, the gun aimed at the crosshair's ray. A hold out of the arms' reach is moved in, the
-///    least way that brings the gun hand's wrist within its shoulder's reach (`GUN_REACH`), under a line below the eyes
-///    (`HAND_LOW`) and the off hand within its own (`OFF_REACH`, its grip slid back along the barrel up to `OFF_SLIDE`
-///    first), eased (`REACH_TIME`; `within_reach`). Then the clips' offset from the stance (the hand's place and turn in
+///  - **The gun hand** to its hold (`LOWERED` carried to `HOLDS` raised by the gun's class, by the lift's smoothstep,
+///    `hold_gun`): the hand that holds the gun in its mount there, in the camera's space, the gun aimed at the
+///    crosshair's ray, a carried one's barrel tipped down and swung by the carry clips' hands (`SwingTable`,
+///    `SWING_SHARE`, at most `SWING_MAX`; none on all fours). A hold out of the arms' reach is moved in, the least way
+///    that brings the gun hand's wrist within its shoulder's reach (`GUN_REACH`), under a line below the eyes
+///    (`HAND_LOW`, `HAND_LOW_CARRIED` carried) and the off hand within its own (`OFF_REACH`, its grip slid back along
+///    the barrel up to `OFF_SLIDE` first), eased (`REACH_TIME`; `within_reach`), and at once as far as it must for both
+///    wrists to be within their arms' whole length. Then the clips' offset from the stance (the hand's place and turn in
 ///    the torso's frame in `over` less in `base`, at `OVER_SHARE`) and `BOB_SHARE` of the head's bob the eyes took out,
 ///    at most `BOB_MAX`; an offset past `OVER_NEAR` hands the arm to its clip. Two-bone IK (play_reach.rs `two_bone`) with the elbow toward
 ///    its pole (`POLES`), the hand turned to hold the gun. The second hand's gun (Tex's berserk, a mirrored arm's) at the
@@ -995,14 +1185,22 @@ impl Default for Raise {
 ///  - **The off hand** keeps its place on the gun (relative to the gun hand, as the pose had it, on the gun hand as it
 ///    is drawn), slid back along the barrel as far as it must to be in reach, while it is near the gun's line (`OFF_NEAR`,
 ///    `OFF_FAR`), else its clip's. A heavy gun's is on its handle (`on_handle`), as far as the clips have it near there
-///    now (a reload lets go); let go in a reload, it is kept under the line beneath the eyes (`keep_low`).
+///    now (a reload lets go; raised, as the ready clips have it near there); let go in a reload, it is kept under the
+///    line beneath the eyes (`keep_low`). A pistol's joins it as far as the gun is raised (`PISTOL_CLASS`).
 ///  - Each hand's weight eases in and out (`IK_TIME`); the arm's bones are blended from the pose to the IK's.
-pub fn raise(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)], base: &[(Quat, Vec3)], over: &[(Quat, Vec3)], dt: f32) {
+pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)], base: &[(Quat, Vec3)], over: &[(Quat, Vec3)], dt: f32) {
     let Some(mut r) = p.fp_body.take() else { return };
     let fresh = r.root != Some(l.root);
     if fresh {
-        r = Raise { root: Some(l.root), skeleton: Skeleton::of(&l.model), ..Raise::default() };
+        // (the turn is `follow_turn`'s, set for this body before this pass)
+        r = Raise { root: Some(l.root), skeleton: Skeleton::of(&l.model), turn: r.turn, ..Raise::default() };
     }
+    // ---- how far the gun is raised (`lift_goal`: the ready pose, a special set, the berserk's two guns), over the game's
+    // ready times: the in-time as it goes up and the out-time as it comes down (`ready_times`, the clips' own blend, play.rs
+    // `fade`); first, so the eyes, the holds and the swing read this frame's, and with or without the arms ----
+    let goal = lift_goal(p, l);
+    let (time_in, time_out) = ready_times(p, l);
+    r.lift = if fresh { goal } else { r.lift + (goal - r.lift).clamp(-dt / time_out.max(1e-3), dt / time_in.max(1e-3)) };
     let model = Mat4::from_rotation_translation(Quat::from_rotation_y(p.yaw), p.position + Vec3::Y * (p.height + p.lift_now));
     let world = l.model.world(pose);
     let Some(sk) = r.skeleton else {
@@ -1026,11 +1224,11 @@ pub fn raise(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)], base: &[(Qua
     stages[1] += (stages[0] - stages[1]) * ke;
     let eye = stages[1];
     let bob = raw - eye;
-    // (carried over the root by the heading the body turns to, not the one it has: the aim's, less the gun's yaw in the
-    // stance; ahead as the aim looks down; off a wall from where the root was last pushed out of the walls, as this
-    // step's root hasn't been yet: `place_eyes`. The camera goes to them again from the root the collision leaves,
-    // `FirstPerson::begin`)
-    let at = place_eyes(p, l, model.w_axis.truncate(), Vec3::new(p.prev_xz.x, 0.0, p.prev_xz.y), eye, r.lift);
+    // (carried over the root by the heading the body turns to, not the one it has: the aim's, less the view's turn of the
+    // body (`Raise::turn`); ahead as the aim looks down; off a wall from where the root was last pushed out of the walls,
+    // as this step's root hasn't been yet: `place_eyes`. The camera goes to them again from the root the collision
+    // leaves, `FirstPerson::begin`)
+    let at = place_eyes(p, l, model.w_axis.truncate(), Vec3::new(p.prev_xz.x, 0.0, p.prev_xz.y), eye, r.turn.unwrap_or(p.muzzle_off));
     r.at = Some(at);
     let log = std::env::var("BF_FIRST_PERSON_LOG").is_ok() && (fresh || p.sim_time >= r.log_at);
     // ---- the arms ----
@@ -1039,7 +1237,8 @@ pub fn raise(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)], base: &[(Qua
         _ => {
             if log {
                 r.log_at = p.sim_time + log_every();
-                println!("t={:.2} first person body: eye {at:.3}, its bob smoothed {:.3} m, no arms raised", p.sim_time, bob.length());
+                println!("t={:.2} first person body: eye {at:.3}, its bob smoothed {:.3} m, lift {:.2}, turn {:.3} rad, no arms raised", p.sim_time, bob.length(),
+                         r.lift, r.turn.unwrap_or(p.muzzle_off));
             }
             (r.weights, r.follow, r.last, r.moved) = ([0.0; 2], [0.0; 2], [None; 2], [None; 2]);
             p.fp_body = Some(r);
@@ -1088,34 +1287,45 @@ pub fn raise(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)], base: &[(Qua
     // the hand the gun in hand is in, whether it is in it now or not
     let main = l.weapons.get(p.weapon).and_then(|w| w.in_hand).and_then(|m| side_of(m.0));
     let wo = l.model.world(over);
-    // ---- how far the gun is raised: the ready pose's (`Player::ready_pose`: the aim, a shot's 0.7 s hold, a skill's), or
-    // the berserk's two guns (its script is its ready-script, carried and aimed alike), over the game's ready times:
-    // the in-time as it goes up and the out-time as it comes down (`ready_times`, the clips' own blend, play.rs `fade`) ----
-    let target = if p.ready_pose || p.second.is_some() { 1.0 } else { 0.0 };
-    let (time_in, time_out) = ready_times(p, l);
-    r.lift = if fresh { target } else { r.lift + (target - r.lift).clamp(-dt / time_out.max(1e-3), dt / time_in.max(1e-3)) };
-    let settling = r.lift != target;
-    // ---- the carry clips' swing, per hand: the hand's place and turn in the pose (`base`), in the torso's frame, from
-    // their mean over `REST_TIME`, as far as the gun is lowered (`SWING_SHARE`); the mean follows the pose at once while
-    // the gun goes up or down, so the change of clips makes no offset to settle. Laid on the gun before it is moved into
-    // the arms' reach, so the reach counts it (a run's start swung Tex's gun beyond his left arm's) ----
+    // (each hand's offset by the upper-body clips from its stance's place, in the torso's frame: `over` less `base`)
+    let clips_offset = |h: usize| {
+        let rel = |w: &[Mat4]| w[limbs.torso].inverse() * w[limbs.arms[h].hand];
+        place_of(&rel(&wo)).distance(place_of(&rel(&wb)))
+    };
+    // ---- the carry clips' swing, per hand: each looping clip's hands at its time less their mean over its cycle
+    // (`SwingTable`), by the clips' weights in the blend (`Player::layers`, which made `base`), as far as the gun is lowered
+    // (`SWING_SHARE`); a one-shot's none, so a change of stance or of clips (a crouch, a jump, the ready set's fade) is no
+    // swing. Laid on the gun before it is moved into the arms' reach, so the reach counts it (a run's start swung Tex's gun
+    // beyond his left arm's) ----
     let torso = turn_of(&world[limbs.torso]);
+    // (none on all fours: the dash's clip is no swing of a carried gun, the lowered hold as it is; and Kingman's fades out
+    // as his arms are swapped for his left-side gun, play_mirror_arm.rs `MirrorArm::swap`: the tables' hands are the clips')
+    let swapped = if l.mirror_arm.is_some() && l.reach.is_some() { reach::ease(p.hand) } else { 0.0 };
+    let carried = if p.on_all_fours { 0.0 } else { (1.0 - smooth(r.lift)) * r.swing * (1.0 - swapped) };
     let mut swing_model = [Vec3::ZERO; 2];
     let mut swing_cam = [Vec3::ZERO; 2];
     let mut swing_spin = [Quat::IDENTITY; 2];
-    for h in 0..2 {
-        let b = wb[limbs.torso].inverse() * wb[limbs.arms[h].hand];
-        let (mean_at, mean_turn) = match r.rest[h] {
-            Some((at, turn)) if !fresh && !settling => (at + (place_of(&b) - at) * k(REST_TIME), turn.slerp(turn_of(&b), k(REST_TIME))),
-            _ => (place_of(&b), turn_of(&b)),
-        };
-        r.rest[h] = Some((mean_at, mean_turn));
-        // (the dash's all-fours clip is no swing of a carried gun: the lowered hold as it is)
-        let carried = if p.on_all_fours { 0.0 } else { (1.0 - smooth(r.lift)) * r.swing };
-        swing_model[h] = (torso * (place_of(&b) - mean_at) * carried).clamp_length_max(SWING_MAX.0);
-        swing_cam[h] = into.inverse().transform_vector3(swing_model[h]);
-        let turn = Quat::IDENTITY.slerp(torso * (turn_of(&b) * mean_turn.inverse()) * torso.inverse(), carried);
-        swing_spin[h] = Quat::IDENTITY.slerp(turn, (SWING_MAX.1 / turn.angle_between(Quat::IDENTITY).max(1e-4)).min(1.0));
+    let total: f32 = p.layers.iter().map(|x| x.weight).sum();
+    if carried > 0.0 && total > 0.0 {
+        // (by hand: the place, and the turn as a rotation vector, both in the torso's frame; each loop's scaled down to
+        // `SWING_MAX` at its peak at the full share, so its shape is kept)
+        let fit = |peak: f32, most: f32| if peak * r.swing > most { most / (peak * r.swing) } else { 1.0 };
+        let mut sum = [(Vec3::ZERO, Vec3::ZERO); 2];
+        for layer in p.layers.iter().filter(|x| !x.once) {
+            let Some(duration) = l.model.anims.get(layer.clip).map(|a| a.duration) else { continue };
+            let table = r.swings.entry(layer.clip).or_insert_with(|| SwingTable::of(l, game, &limbs, layer.clip));
+            for (h, s) in sum.iter_mut().enumerate() {
+                let (at, turn) = table.at(h, layer.time, duration);
+                let (peak, share) = (table.peak[h], layer.weight / total);
+                s.0 += at * (fit(peak.0, SWING_MAX.0) * share);
+                s.1 += turn.to_scaled_axis() * (fit(peak.1, SWING_MAX.1) * share);
+            }
+        }
+        for h in 0..2 {
+            swing_model[h] = (torso * (sum[h].0 * carried)).clamp_length_max(SWING_MAX.0);
+            swing_cam[h] = into.inverse().transform_vector3(swing_model[h]);
+            swing_spin[h] = torso * Quat::from_scaled_axis((sum[h].1 * carried).clamp_length_max(SWING_MAX.1)) * torso.inverse();
+        }
     }
     // ---- each gun's place: its hold, moved into the arms' reach ----
     // (each arm's shoulder and reach in the pose)
@@ -1130,6 +1340,21 @@ pub fn raise(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)], base: &[(Qua
         let barrel = gun.transform_vector3(shape.barrel).normalize_or(Vec3::NEG_Z);
         -barrel * OFF_SLIDE.min(((goal - hand_at).dot(barrel) - OFF_GAP).max(0.0))
     };
+    // (how much the off hand `o` holds the gun `w`, its grip `d` m from it in the clips' pose (`off_grip`): from `OFF_NEAR`
+    // to `OFF_FAR`. A carried heavy gun's handle held unless an upper-body clip takes the hand off it (`clips_offset`: a
+    // reload's hand to the magazine lets go): Brutus's dash on all fours and the carry clips' swing of the off arm put his
+    // claw on the ground and off the Minigun's handle, the gun held by nothing in the middle of the picture (#468's tester).
+    // Raised, as the ready clips have it, as #465's view held it: their side runs swing Brutus's left arm free of the gun
+    // (1 m off it), his left shoulder behind the eyes, and held on the handle it pulled the gun out of the picture at its
+    // lower right. A pistol's as far as the gun is raised, carried in the gun hand alone (`PISTOL_CLASS`))
+    let lift = smooth(r.lift);
+    let hold_share = |w: &HeldWeapon, d: f32, o: usize| {
+        let d = if holds_handle(w) { d.min(clips_offset(o)) + (d - d.min(clips_offset(o))) * lift } else { d };
+        (1.0 - smooth((d - OFF_NEAR) / (OFF_FAR - OFF_NEAR))) * if w.def.weapon_type == PISTOL_CLASS { lift } else { 1.0 }
+    };
+    // (the head's bob the hands keep, in the model's space: `BOB_SHARE` of what the eyes' smoothing took out, at most
+    // `BOB_MAX`)
+    let bob_kept = bob.clamp_length_max(BOB_MAX) * BOB_SHARE;
     // (per hand with a gun up: its shape, its mount under the hand as the pose has it, its grip's place in the camera's
     // space before the wall's retract, its toe, its pitch and its kick; and how far it was moved into reach)
     let mut placed: [Option<(GunShape, Mat4, Vec3, f32, f32, f32)>; 2] = [None; 2];
@@ -1139,34 +1364,41 @@ pub fn raise(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)], base: &[(Qua
         let side = if h == 0 { 1.0 } else { -1.0 };
         let w = &l.weapons[weapon];
         let class = w.def.weapon_type.clamp(0, 2) as usize;
-        let (shape, hold) = (GunShape::of(w), r.lowered[class].lerp(&r.holds[class], smooth(r.lift)));
+        let (shape, hold) = (GunShape::of(w), r.lowered[class].lerp(&r.holds[class], lift));
         let mount = world[limbs.arms[h].hand].inverse() * world[bone] * Mat4::from_rotation_translation(mr, mt);
         let grip = hold.place(side, kick, 0.0);
         let gun = Mat4::from_translation(swing_model[h]) * into * hold_gun(&shape, grip, hold.toe * side, hold.pitch, kick, ray, r.aim_at);
         let held = gun * mount.inverse();
         // (the off hand, free of a gun of its own, holds this one as far as the stance's clip has it on the gun: near
-        // the gun's line or its foregrip in `base` (`off_grip`), and its place relative to the gun hand there. A heavy
-        // gun's handle as far as the clips have it there now, in the pose: the gun is moved in 0.5-0.6 m for the handle,
-        // and a reload's tilt of it from there, its grip beside the eyes, took the Minigun out of the picture for the
-        // second the clip's hand is at the magazine; let go, the gun goes back out to its hold, `REACH_TIME`)
+        // the gun's line or its foregrip in `base` (`off_grip`), and its place relative to the gun hand there; `hold_share`.
+        // A heavy gun's handle as far as the clips have it there now, in the pose: the gun is moved in 0.5-0.8 m for the
+        // handle, and a reload's tilt of it from there, its grip beside the eyes, took the Minigun out of the picture for
+        // the second the clip's hand is at the magazine; let go, the gun goes back out to its hold, `REACH_TIME`)
         let o = 1 - h;
         let off = (up[o].is_none() && main != Some(o) && !busy(o)).then(|| {
             let wh = if holds_handle(w) { &world } else { &wb };
             let d = off_grip(&(wh[bone] * Mat4::from_rotation_translation(mr, mt)), w, &wh[limbs.arms[o].hand], support(o)).min();
             // (a heavy gun's by its handle, which doesn't slide: the gun is moved in for it, `on_handle`)
-            let goal = place_of(&on_handle(w, &gun, held * wb[limbs.arms[h].hand].inverse() * wb[limbs.arms[o].hand], support_at(o)));
+            let goal = place_of(&on_handle(w, &gun, held * wb[limbs.arms[h].hand].inverse() * wb[limbs.arms[o].hand], support_at(o), r.handle));
             let slide = if holds_handle(w) { Vec3::ZERO } else { slide_of(&gun, &shape, place_of(&held), goal) };
-            OffHold { goal, slide, shoulder: shoulder(o), reach: OFF_REACH * length(o), share: 1.0 - smooth((d - OFF_NEAR) / (OFF_FAR - OFF_NEAR)) }
+            OffHold { goal, slide, shoulder: shoulder(o), reach: OFF_REACH * length(o), share: hold_share(w, d, o) }
         });
         // (the line under the eyes, in the model's space: `n . w <= c` with n the camera's (0, 1, HAND_LOW_SLOPE))
         let n = into.transform_vector3(Vec3::new(0.0, 1.0, HAND_LOW_SLOPE));
-        let hand_low = r.low_line + (HAND_LOW - r.low_line) * smooth(r.lift);
+        let hand_low = r.low_line + (HAND_LOW - r.low_line) * lift;
         let low = (n, n.dot(place_of(&into)) - hand_low);
         let shift = into.inverse().transform_vector3(within_reach(place_of(&held), (shoulder(h), GUN_REACH * length(h)), low, off));
         let eased = match r.moved[h] {
             Some(was) if !fresh => was + (shift - was) * k(REACH_TIME),
             _ => shift,
         };
+        // (and from there at once as far as it must for both wrists to be within their arms' whole length, the head's bob
+        // the hands keep (`BOB_SHARE`, below) counted: the ease let Tex's left arm fall 0.07-0.09 m short of his Minigun's
+        // handle for a quarter of a second as his run's lean took his shoulders back, #468's tester. No line under the eyes
+        // here: that one is the ease's)
+        let reached = into.transform_vector3(eased) + bob_kept;
+        let whole = off.map(|x| OffHold { goal: x.goal + reached, reach: length(o), ..x });
+        let eased = eased + into.inverse().transform_vector3(within_reach(place_of(&held) + reached, (shoulder(h), length(h)), (Vec3::ZERO, 0.0), whole));
         (r.moved[h], moved[h]) = (Some(eased), eased.length());
         placed[h] = Some((shape, mount, grip + eased + swing_cam[h], hold.toe * side, hold.pitch, kick));
     }
@@ -1208,7 +1440,7 @@ pub fn raise(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)], base: &[(Qua
         offset[h] = shift.length();
         want[h] *= 1.0 - smooth((offset[h] - r.over.0) / (r.over.1 - r.over.0).max(1e-3));
         let m = into * held;
-        aim[h] = Some(Mat4::from_rotation_translation((spin * turn_of(&m)).normalize(), place_of(&m) + shift * r.over.2 + bob.clamp_length_max(BOB_MAX) * BOB_SHARE));
+        aim[h] = Some(Mat4::from_rotation_translation((spin * turn_of(&m)).normalize(), place_of(&m) + shift * r.over.2 + bob_kept));
     }
     // ---- the IK: the gun hands, each blended from the pose by its weight; then the off hand on the gun as drawn ----
     let pole = |h: usize| torso * limbs.torso_rest.inverse() * POLES[h];
@@ -1238,11 +1470,11 @@ pub fn raise(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)], base: &[(Qua
         let o = 1 - gh;
         if aim[o].is_none() && !busy(o) {
             // (how near the off hand is to holding the gun, in the pose: on a rifle's fore end, a pistol's grip or a heavy
-            // gun's side handle, `off_grip`)
+            // gun's side handle, `off_grip`; `hold_share`)
             let w = &l.weapons[weapon];
             let near = off_grip(&(world[bone] * Mat4::from_rotation_translation(mr, mt)), w, &world[limbs.arms[o].hand], support(o));
             grip_seen = Some((o, near, weapon, (bone, mr, mt)));
-            follow[o] = 1.0 - smooth((near.min() - OFF_NEAR) / (OFF_FAR - OFF_NEAR));
+            follow[o] = hold_share(w, near.min(), o);
             if follow[o] > 0.0 || r.follow[o] > 0.0 {
                 // (its place on the gun relative to the gun hand, as the pose had it, on the gun hand as it is drawn now,
                 // slid back along the barrel as far as it must to be in reach)
@@ -1250,7 +1482,7 @@ pub fn raise(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)], base: &[(Qua
                 let drawn = l.model.world(pose);
                 let gun = drawn[bone] * Mat4::from_rotation_translation(mr, mt);
                 // (a heavy gun's by its handle, `on_handle`)
-                let g = on_handle(w, &gun, drawn[limbs.arms[gh].hand] * on_gun, support_at(o));
+                let g = on_handle(w, &gun, drawn[limbs.arms[gh].hand] * on_gun, support_at(o), r.handle);
                 let slide = if holds_handle(w) { Vec3::ZERO } else { slide_of(&gun, &GunShape::of(w), place_of(&drawn[limbs.arms[gh].hand]), place_of(&g)) };
                 let hold = OffHold { goal: place_of(&g), slide, shoulder: shoulder(o), reach: OFF_REACH * length(o), share: 1.0 };
                 let g = Mat4::from_translation(hold.slide * slide_into_reach(&hold)) * g;
@@ -1279,8 +1511,9 @@ pub fn raise(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)], base: &[(Qua
         }
     }
     // test hook: BF_FIRST_PERSON_LOG=1 - twice a second (and on the first step) the eyes, how much of the head's bob
-    // they took out, the wall's draw back, and each arm: its weights, its wrist and shoulder in the camera's space
-    // (right, up, ahead as -z), how far short of its goal the wrist is (an arm that can't reach), its length
+    // they took out, the gun's lift, the view's turn, the swing, the wall's draw back, the muzzle's place in the picture,
+    // and each arm: its weights, its wrist and shoulder in the camera's space (right, up, ahead as -z), how far short of
+    // its goal the wrist is (an arm that can't reach), its length
     if log {
         r.log_at = p.sim_time + log_every();
         let done = l.model.world(pose);
@@ -1305,8 +1538,15 @@ pub fn raise(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)], base: &[(Qua
             format!(" | the {} hand off its gun's line {:.3} m and its foregrip {} in the clips' pose, {:.3} m and {} as drawn", ["right", "left"][o], g.line,
                     fore(g.fore), drawn.line, fore(drawn.fore))
         });
-        println!("t={:.2} first person body: eye {at:.3}, its bob smoothed {:.3} m, retract {:.3}, the head's bone {:.3} and the torso's {:.3} in the camera's space{arms}{grip}",
-                 p.sim_time, bob.length(), r.retract, seen.transform_point3(place_of(&done[sk.los.0])), seen.transform_point3(place_of(&done[limbs.torso])));
+        // (and where the gun in hand's muzzle is in the picture: degrees under the view's middle and right of it; the
+        // picture's bottom edge is `FOV_Y`'s half, 27.7 degrees, under it)
+        let muzzle = main.and_then(|h| up[h]).map_or(String::new(), |(weapon, (bone, mr, mt), _)| {
+            let at = seen.transform_point3((done[bone] * Mat4::from_rotation_translation(mr, mt)).transform_point3(l.weapons[weapon].muzzle.point));
+            format!(", the muzzle {:.1} degrees under the view's middle and {:.1} right of it", (-at.y).atan2(-at.z).to_degrees(), at.x.atan2(-at.z).to_degrees())
+        });
+        println!("t={:.2} first person body: eye {at:.3}, its bob smoothed {:.3} m, lift {:.2}, turn {:.3} rad, swing {:.3} m {:.3} rad, retract {:.3}, the head's bone {:.3} and the torso's {:.3} in the camera's space{muzzle}{arms}{grip}",
+                 p.sim_time, bob.length(), r.lift, r.turn.unwrap_or(p.muzzle_off), swing_model[main.unwrap_or(0)].length(), swing_spin[main.unwrap_or(0)].angle_between(Quat::IDENTITY), r.retract,
+                 seen.transform_point3(place_of(&done[sk.los.0])), seen.transform_point3(place_of(&done[limbs.torso])));
     }
     p.fp_body = Some(r);
 }
@@ -1816,18 +2056,48 @@ mod tests {
         assert_eq!(grip.rot, fore.rot, "its frame the handle's");
         assert_eq!(handle_grip(&heavy, fore, 0.0).point, fore.point, "none without the offset");
         assert!(line(handle_grip(&heavy, fore, 9.0).point) < 1e-3, "never past the barrel's line");
-        let held = on_handle(&heavy, &gun, clip, Some(support));
+        let held = on_handle(&heavy, &gun, clip, Some(support), HANDLE_INWARD);
         assert!(held.transform_point3(support.point).distance(gun.transform_point3(grip.point)) < 1e-5, "the support point on the handle");
         let (_, hand_turn, _) = held.to_scale_rotation_translation();
         let (_, gun_turn, _) = gun.to_scale_rotation_translation();
         assert!((hand_turn * support.rot).angle_between(gun_turn * grip.rot) < 1e-4, "the hand's frame the handle's");
-        let bare = on_handle(&heavy, &gun, clip, None);
+        let bare = on_handle(&heavy, &gun, clip, None, HANDLE_INWARD);
         assert!(place_of(&bare).distance(gun.transform_point3(grip.point)) < 1e-5, "the wrist on the handle");
         assert!(turn_of(&bare).angle_between(turn_of(&clip)) < 1e-5, "its turn kept");
         for other in [gun_with(1, Some(fore)), gun_with(HANDLE_CLASS, None)] {
             assert!(!holds_handle(&other));
-            assert_eq!(on_handle(&other, &gun, clip, Some(support)), clip, "the clip's hold");
+            assert_eq!(on_handle(&other, &gun, clip, Some(support), HANDLE_INWARD), clip, "the clip's hold");
         }
+    }
+
+    /// A looping clip's swing (`SwingTable`) is its hands' way off their mean over the cycle: at a sample its place less
+    /// the mean and its turn from the mean's, between two samples half way, past the clip's end round the loop; a still
+    /// hand has none. Its peak is the farthest of them (`SWING_MAX`). The right hand goes round a circle 0.1 m across in the
+    /// torso's frame, turning 0.2 rad to and fro about y; the left is still.
+    #[test]
+    fn a_loops_swing_is_its_hands_off_their_mean() {
+        let n = 8;
+        let right: Vec<(Vec3, Quat)> = (0..n).map(|k| {
+            let a = std::f32::consts::TAU * k as f32 / n as f32;
+            (Vec3::new(0.3 + 0.1 * a.cos(), 1.0 + 0.1 * a.sin(), -0.2), Quat::from_rotation_y(0.2 * a.sin()) * Quat::from_rotation_x(0.5))
+        }).collect();
+        let left = vec![(Vec3::new(-0.3, 1.0, -0.2), Quat::from_rotation_z(0.4)); n];
+        let table = SwingTable::from_samples([right.clone(), left]);
+        let centre = Vec3::new(0.3, 1.0, -0.2);
+        assert!(table.mean[0].0.distance(centre) < 1e-5, "the mean place: {}", table.mean[0].0);
+        assert!(table.mean[0].1.angle_between(Quat::from_rotation_x(0.5)) < 1e-4, "the mean turn");
+        let (at, turn) = table.at(0, 0.0, 2.0);
+        assert!(at.distance(Vec3::new(0.1, 0.0, 0.0)) < 1e-5 && turn.angle_between(Quat::IDENTITY) < 1e-4, "the first sample");
+        // (the samples are 0.25 s apart in a 2 s clip)
+        let (at, _) = table.at(0, 0.125, 2.0);
+        assert!(at.distance((right[0].0 + right[1].0) * 0.5 - centre) < 1e-5, "half way between two");
+        let (at, turn) = table.at(0, 2.5, 2.0);
+        assert!(at.distance(Vec3::new(0.0, 0.1, 0.0)) < 1e-5, "round the loop: {at}");
+        assert!((turn.angle_between(Quat::IDENTITY) - 0.2).abs() < 1e-3 && turn.w >= 0.0, "its turn from the mean's");
+        let (at, turn) = table.at(1, 0.7, 2.0);
+        assert!(at.length() < 1e-6 && turn.angle_between(Quat::IDENTITY) < 1e-4, "a still hand: no swing");
+        assert!((table.peak[0].0 - 0.1).abs() < 1e-5 && (table.peak[0].1 - 0.2).abs() < 1e-3, "its peak: {:?}", table.peak[0]);
+        assert!(table.peak[1].0 < 1e-6 && table.peak[1].1 < 1e-4, "a still hand's peak: none");
     }
 
     /// A free hand above the line under the eyes and ahead of them (`keep_low`) comes down onto the line, its elbow bent
