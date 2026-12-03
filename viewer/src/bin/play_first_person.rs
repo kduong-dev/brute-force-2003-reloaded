@@ -194,8 +194,8 @@ const LOWERED: [Hold; 3] = [
 /// The share of the carry clips' swing laid on the lowered hold: the hands' place and turn in the torso's frame in the
 /// pose less their mean over `REST_TIME` (what the walk's and the run's carry clips add to the stance: the arms'
 /// swing and bob), so a lowered gun moves with the stride; the whole swing (1.0) brought a running Tex's Minigun 0.3 m
-/// across the picture and up to the camera, so it is laid at 0.6. The demo's choice, by eye.
-const SWING_SHARE: f32 = 0.6;
+/// across the picture and up to the camera, so it is laid at 0.4. The demo's choice, by eye.
+const SWING_SHARE: f32 = 0.4;
 
 /// The most the carry clips' swing moves a lowered gun (m) and turns it (radians): Brutus's walk and run swung his
 /// Minigun out of the picture's lower left corner (his eyes are 0.6 m ahead of his shoulders) and Tex's run's start
@@ -278,6 +278,12 @@ const OFF_GAP: f32 = 0.15;
 /// picture with its gun, where it filled half of it; a hand held out ahead isn't moved (Tex's, Flint's and Hawk's at
 /// their holds are under it). The demo's choice.
 const HAND_LOW: f32 = 0.3;
+/// `HAND_LOW` for the gun carried lowered (m), blended to `HAND_LOW` as the gun goes up (`Raise::lift`). The raised line
+/// keeps a hand the reach brings back beside the eyes out of the picture; a carried gun is meant to sit low in the picture,
+/// and under that line Brutus's Minigun (his eyes 0.6 m ahead of his shoulders) was pinned 0.35 m under the eyes and out of the
+/// picture's bottom edge, standing and walking (#468, the product owner: it should sit higher). The demo's choice, by
+/// eye (BF_FIRST_PERSON_LOWLINE=<m> sets it).
+const HAND_LOW_CARRIED: f32 = 0.2;
 /// How far the line under the eyes rises per m ahead (m), with HAND_LOW above.
 const HAND_LOW_SLOPE: f32 = 0.3;
 /// How fast a gun's move into reach follows what the shoulders ask (the time constant, s): the shoulders swing and
@@ -485,8 +491,8 @@ impl FirstPerson {
         }
         let root = p.position + Vec3::Y * (p.height + p.lift_now);
         let at = match p.fp_body.as_ref().filter(|r| r.at.is_some()) {
-            Some(r) => r.eye.map_or_else(|| headless_eyes(p), |stages| place_eyes(p, l, root, root, stages[1])),
-            None => los_now(p, l).map_or_else(|| headless_eyes(p), |eye| place_eyes(p, l, root, root, eye)),
+            Some(r) => r.eye.map_or_else(|| headless_eyes(p), |stages| place_eyes(p, l, root, root, stages[1], r.lift)),
+            None => los_now(p, l).map_or_else(|| headless_eyes(p), |eye| place_eyes(p, l, root, root, eye, 1.0)),
         };
         self.seen = true;
         Some(camera::Eye { at: at + camera::aim_turn(p) * self.out })
@@ -538,14 +544,14 @@ fn headless_eyes(p: &Player) -> Vec3 {
 /// stay as the body catches up; they are off the head by as much as the body is off that heading (a run's diagonal, the
 /// turn's catch-up), where the head is cut out of the picture. Unarmed (no guns at all, as the step's `armed`), the aim's
 /// own.
-fn eye_heading(p: &Player, l: &Loaded) -> f32 {
-    p.cam_yaw - if l.weapons.is_empty() { 0.0 } else { gun_yaw(p) }
+fn eye_heading(p: &Player, l: &Loaded, lift: f32) -> f32 {
+    p.cam_yaw - if l.weapons.is_empty() { 0.0 } else { p.muzzle_off * lift }
 }
 
 /// The gun's yaw in the pose that the body is turned by (`Player::muzzle_off`, so the gun is on the crosshair) as far as the
-/// gun is raised (`Raise::lift`): a gun carried lowered is no gun to turn the body to, and the carry clips hold it across
-/// the body, 0.3 rad and more off (Brutus's Minigun), which turned the shoulders away from the camera and the lowered gun
-/// into the picture's lower left corner (#468). The whole yaw outside the view's body, and in it while the gun is up.
+/// gun is raised (`Raise::lift`; `raise` itself, which has the state out of the player, takes the lift from its own): a gun carried lowered is no gun to turn the body to, and the carry clips hold it across
+/// the body, 0.3 rad and more off (Brutus's Minigun: 0.6-0.74 rad), which turned the shoulders away from the camera and the
+/// lowered gun into the picture's lower left corner (#468). The whole yaw outside the view's body, and in it while the gun is up.
 pub fn gun_yaw(p: &Player) -> f32 {
     p.muzzle_off * p.fp_body.as_ref().map_or(1.0, |r| r.lift)
 }
@@ -582,10 +588,10 @@ fn los_now(p: &Player, l: &Loaded) -> Option<Vec3> {
 /// cap in the picture, #465 test). The first frame once took the body's own heading and no wall test, and a body
 /// turned away from the aim (Brutus at his spawn, his back to a wall) put the eyes 0.7 m behind him for two frames
 /// (#465 review).
-fn place_eyes(p: &Player, l: &Loaded, root: Vec3, from: Vec3, eye: Vec3) -> Vec3 {
+fn place_eyes(p: &Player, l: &Loaded, root: Vec3, from: Vec3, eye: Vec3, lift: f32) -> Vec3 {
     let down = (-p.cam_pitch).sin().max(0.0);
     let ahead = Vec3::new(-p.cam_yaw.sin(), 0.0, -p.cam_yaw.cos()) * (LOOK_DOWN_AHEAD * down * down);
-    off_wall(from, root + Quat::from_rotation_y(eye_heading(p, l)) * eye + ahead)
+    off_wall(from, root + Quat::from_rotation_y(eye_heading(p, l, lift)) * eye + ahead)
 }
 
 /// The camera-space rotation that turns a gun (its barrel along `barrel` in its own frame, its `up`
@@ -928,6 +934,10 @@ pub struct Raise {
     holds: [Hold; 3],
     /// the lowered holds (`LOWERED`, BF_FIRST_PERSON_LOWER)
     lowered: [Hold; 3],
+    /// `HAND_LOW_CARRIED`, or BF_FIRST_PERSON_LOWLINE's value
+    low_line: f32,
+    /// `SWING_SHARE`, or BF_FIRST_PERSON_SWING's value
+    swing: f32,
     eye_time: f32,
     aim_at: f32,
     ik: bool,
@@ -950,7 +960,7 @@ impl Default for Raise {
     fn default() -> Self {
         Raise {
             root: None, skeleton: None, eye: None, at: None, weights: [0.0; 2], follow: [0.0; 2], last: [None; 2], retract: 0.0, moved: [None; 2],
-            holds: holds_from_env(), lowered: lowered_from_env(), lift: 0.0, rest: [None; 2], eye_time: std::env::var("BF_FIRST_PERSON_EYE_TIME").ok().and_then(|v| v.parse().ok()).unwrap_or(BODY_EYE_TIME),
+            holds: holds_from_env(), lowered: lowered_from_env(), low_line: std::env::var("BF_FIRST_PERSON_LOWLINE").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(HAND_LOW_CARRIED), swing: std::env::var("BF_FIRST_PERSON_SWING").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(SWING_SHARE), lift: 0.0, rest: [None; 2], eye_time: std::env::var("BF_FIRST_PERSON_EYE_TIME").ok().and_then(|v| v.parse().ok()).unwrap_or(BODY_EYE_TIME),
             aim_at: aim_at_from_env(), ik: std::env::var("BF_FIRST_PERSON_IK").map_or(true, |v| v.trim() != "0"), over: over_from_env(), log_at: 0.0,
         }
     }
@@ -1020,7 +1030,7 @@ pub fn raise(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)], base: &[(Qua
     // stance; ahead as the aim looks down; off a wall from where the root was last pushed out of the walls, as this
     // step's root hasn't been yet: `place_eyes`. The camera goes to them again from the root the collision leaves,
     // `FirstPerson::begin`)
-    let at = place_eyes(p, l, model.w_axis.truncate(), Vec3::new(p.prev_xz.x, 0.0, p.prev_xz.y), eye);
+    let at = place_eyes(p, l, model.w_axis.truncate(), Vec3::new(p.prev_xz.x, 0.0, p.prev_xz.y), eye, r.lift);
     r.at = Some(at);
     let log = std::env::var("BF_FIRST_PERSON_LOG").is_ok() && (fresh || p.sim_time >= r.log_at);
     // ---- the arms ----
@@ -1101,7 +1111,7 @@ pub fn raise(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)], base: &[(Qua
         };
         r.rest[h] = Some((mean_at, mean_turn));
         // (the dash's all-fours clip is no swing of a carried gun: the lowered hold as it is)
-        let carried = if p.on_all_fours { 0.0 } else { (1.0 - smooth(r.lift)) * SWING_SHARE };
+        let carried = if p.on_all_fours { 0.0 } else { (1.0 - smooth(r.lift)) * r.swing };
         swing_model[h] = (torso * (place_of(&b) - mean_at) * carried).clamp_length_max(SWING_MAX.0);
         swing_cam[h] = into.inverse().transform_vector3(swing_model[h]);
         let turn = Quat::IDENTITY.slerp(torso * (turn_of(&b) * mean_turn.inverse()) * torso.inverse(), carried);
@@ -1150,7 +1160,8 @@ pub fn raise(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)], base: &[(Qua
         });
         // (the line under the eyes, in the model's space: `n . w <= c` with n the camera's (0, 1, HAND_LOW_SLOPE))
         let n = into.transform_vector3(Vec3::new(0.0, 1.0, HAND_LOW_SLOPE));
-        let low = (n, n.dot(place_of(&into)) - HAND_LOW);
+        let hand_low = r.low_line + (HAND_LOW - r.low_line) * smooth(r.lift);
+        let low = (n, n.dot(place_of(&into)) - hand_low);
         let shift = into.inverse().transform_vector3(within_reach(place_of(&held), (shoulder(h), GUN_REACH * length(h)), low, off));
         let eased = match r.moved[h] {
             Some(was) if !fresh => was + (shift - was) * k(REACH_TIME),
