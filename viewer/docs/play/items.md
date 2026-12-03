@@ -52,9 +52,11 @@ Appendix A lists every campaign zone).
   activation (vtable +0xa4) draws the first slot with a gun (FUN_00123fa0). A zone's opening then
   switches some by its script's code 100 (CT_TOGGLE_WEAPON, [cutscenes.md](../cutscenes.md)): after
   e34's opening Tex holds the Confed LZR-50 and Flint the Jax-iP, after e40's Tex the Jax-iC,
-  Hawk the Jax-iR and Brutus the PU Cutter, as xemu read them and take27 / take30 show ("99 Regen",
+  Hawk the Jax-iR and Brutus the PU Cutter, and after e05's Hawk the L-Shot-50 (her placement's second gun; the
+  take02 / take13 Hawk holds it, #470), as xemu read them and take27 / take30 show ("99 Regen",
   "36 / 199"). With `BF_TEST_GOTO` or `BF_SCRIPT` the opening doesn't play, so slot 1 stays in
-  hand.
+  hand (`BF_START_WEAPON=1` starts every character on its second gun: e05's order recipe
+  [special-actions.md](../skills/special-actions.md)).
 * **The first item shown** is the first listable stack in the game's store order (category,
   index: Frag 2/0, Gas 2/1, Sonic 2/4, Energy 2/5, Light 2/32, Sentry 3/1, Roller 3/4, Medkit
   5/0, the 60-point Medkit 5/2, OrgSen 6/0, Hat 6/3; `load_kits` sorts the grenade kits by it):
