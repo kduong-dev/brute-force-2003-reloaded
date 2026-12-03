@@ -55,8 +55,9 @@
 //! P at those times of the controlled character's clock; `BF_FIRST_PERSON_HOLD` sets the holds,
 //! `BF_FIRST_PERSON_AIM` the distance the guns are aimed at, `BF_FIRST_PERSON_EYE_TIME` the eyes' smoothing,
 //! `BF_FIRST_PERSON_OVER` the clips' offset that hands a raised arm to its clip and the share of it laid on the
-//! hold; `BF_FIRST_PERSON_IK=0` leaves the arms as the clips have them, `BF_FIRST_PERSON_READY=0` the stance as
-//! the character carries its gun; `BF_FIRST_PERSON_HEADLESS=1` cuts the head out of the controlled character's
+//! hold; `BF_FIRST_PERSON_IK=0` leaves the arms as the clips have them, `BF_FIRST_PERSON_READY=1` keeps the gun raised
+//! all the time (the default carries it lowered until the aim or a shot, `LOWERED`), `BF_FIRST_PERSON_LOWER` sets the lowered
+//! holds, `BF_FIRST_PERSON_HANDLE` how far in along a heavy gun's side handle the off hand grips; `BF_FIRST_PERSON_HEADLESS=1` cuts the head out of the controlled character's
 //! body in the third person too and `BF_FIRST_PERSON_OUT=<right>,<up>,<back>` moves the camera off the eyes (to
 //! look at the cut and the raised arms from outside); `BF_FIRST_PERSON_LOG=1` prints each change of state, the
 //! cut's triangles and twice a second the eyes and the arms (`BF_FIRST_PERSON_LOG=<s>`, a time under 0.5, logs
@@ -154,16 +155,56 @@ const ORIGIN_SHARE: f32 = 0.5;
 struct Hold {
     grip: Vec3,
     toe: f32,
+    /// how far the barrel is tipped down from its aim (degrees about the camera's right): 0 for the raised holds, which
+    /// aim at the crosshair; the lowered holds carry the gun angled down (`LOWERED`)
+    pitch: f32,
+}
+
+impl Hold {
+    /// The hold `t` of the way from `self` to `to` (the grip, the toe and the pitch each linearly): the lowered hold
+    /// to the raised one as the ready pose comes in (`Raise::lift`).
+    fn lerp(&self, to: &Hold, t: f32) -> Hold {
+        Hold { grip: self.grip.lerp(to.grip, t), toe: self.toe + (to.toe - self.toe) * t, pitch: self.pitch + (to.pitch - self.pitch) * t }
+    }
 }
 
 /// The holds by class (0 pistols, 1 rifles, 2 the heavy guns), the demo's guesses above (the table in
 /// viewer/docs/play/first-person.md). The heavy guns' isn't reached: the reach moves the gun in 0.5-0.6 m for the off hand on
 /// its side handle (`on_handle`), its grip by the eyes' plane, while the hand holds it.
 const HOLDS: [Hold; 3] = [
-    Hold { grip: Vec3::new(0.15, -0.19, -0.40), toe: 5.0 },
-    Hold { grip: Vec3::new(0.15, -0.21, -0.34), toe: 3.0 },
-    Hold { grip: Vec3::new(0.19, -0.26, -0.36), toe: 3.0 },
+    Hold { grip: Vec3::new(0.15, -0.19, -0.40), toe: 5.0, pitch: 0.0 },
+    Hold { grip: Vec3::new(0.15, -0.21, -0.34), toe: 3.0, pitch: 0.0 },
+    Hold { grip: Vec3::new(0.19, -0.26, -0.36), toe: 3.0, pitch: 0.0 },
 ];
+
+/// The holds by class while the gun is carried (the ready pose is out: not aiming, not within `aim_hold` of a shot, not
+/// held up by a skill): the barrel tipped down from its aim and the grip a little higher, so the gun stays in the lower
+/// right of the picture, angled at the ground, both hands on a heavy one. The arms' reach pins the hands to the line
+/// under the eyes (`HAND_LOW`) either way, so what shows the gun lowered is the barrel's angle and the carry clips' swing
+/// (`SWING_SHARE`). The grips are not lower than the raised holds': the gun went out of the picture at the bottom edge
+/// when they were (Tex's Minigun at 0.30 under the eyes), and a heavy gun is not tipped down at all: Brutus's, whose eyes
+/// are 0.6 m ahead of his shoulders, went out of the picture's bottom edge at 3 degrees (Tex's showed at 8). **The place and the angle are the demo's choice, a guess tuned by
+/// eye** on the four characters (#468; BF_FIRST_PERSON_LOWER overrides it like BF_FIRST_PERSON_HOLD).
+const LOWERED: [Hold; 3] = [
+    Hold { grip: Vec3::new(0.15, -0.22, -0.38), toe: 5.0, pitch: 12.0 },
+    Hold { grip: Vec3::new(0.15, -0.22, -0.34), toe: 3.0, pitch: 12.0 },
+    Hold { grip: Vec3::new(0.19, -0.21, -0.36), toe: 3.0, pitch: 0.0 },
+];
+
+/// The share of the carry clips' swing laid on the lowered hold: the hands' place and turn in the torso's frame in the
+/// pose less their mean over `REST_TIME` (what the walk's and the run's carry clips add to the stance: the arms'
+/// swing and bob), so a lowered gun moves with the stride; the whole swing (1.0) brought a running Tex's Minigun 0.3 m
+/// across the picture and up to the camera, so it is laid at 0.6. The demo's choice, by eye.
+const SWING_SHARE: f32 = 0.6;
+
+/// The most the carry clips' swing moves a lowered gun (m) and turns it (radians): Brutus's walk and run swung his
+/// Minigun out of the picture's lower left corner (his eyes are 0.6 m ahead of his shoulders) and Tex's run's start
+/// 0.3 m. The demo's choice, by eye.
+const SWING_MAX: (f32, f32) = (0.12, 0.35);
+
+/// The time constant (s) of the mean the carry clips' swing is taken from (`SWING_SHARE`), about a run cycle. The demo's
+/// choice.
+const REST_TIME: f32 = 0.6;
 /// The body view's eyes: the head's `los` point, in the model's space (the root node's frame, so the root's
 /// own move, a jump's height and the body's turn are followed at once), through two first-order low-passes of
 /// this time constant each (s): the head bone bobs 10-15 cm at a run and 42 cm at Brutus's dash (todo/268 leads
@@ -279,8 +320,8 @@ pub struct FirstPerson {
     seen: bool,
     /// the view was turned off and the camera hasn't yet come out of the body (BODY_OUT)
     leaving: bool,
-    /// whether the view keeps the character in its aimed stance (`Player::fp_ready`; BF_FIRST_PERSON_READY=0
-    /// turns that off)
+    /// whether the view keeps the character in its aimed stance all the time (`Player::fp_ready`; BF_FIRST_PERSON_READY=1
+    /// turns that on: #468 left it off by default, the character carries its gun until it aims or fires)
     ready: bool,
     /// the hook's presses done (BF_TEST_FIRST_PERSON)
     presses: usize,
@@ -294,13 +335,23 @@ pub struct FirstPerson {
 /// `HOLDS`, with BF_FIRST_PERSON_HOLD's changes: `<class>=<x>,<y>,<z>[,<toe>][;...]`, each class 0-2 a grip in the
 /// camera's space (right, up, ahead as -z) and the toe-in (degrees), for tuning the holds without a build.
 fn holds_from_env() -> [Hold; 3] {
-    let mut holds = HOLDS;
-    for entry in std::env::var("BF_FIRST_PERSON_HOLD").unwrap_or_default().split(';') {
+    holds_from(HOLDS, "BF_FIRST_PERSON_HOLD")
+}
+
+/// `LOWERED`, with BF_FIRST_PERSON_LOWER's changes (`<class>=<x>,<y>,<z>[,<toe>[,<pitch>]][;...]`, as BF_FIRST_PERSON_HOLD).
+fn lowered_from_env() -> [Hold; 3] {
+    holds_from(LOWERED, "BF_FIRST_PERSON_LOWER")
+}
+
+/// `from` with the changes the variable `var` makes: `<class>=<x>,<y>,<z>[,<toe>[,<pitch>]]` entries joined by `;`.
+fn holds_from(from: [Hold; 3], var: &str) -> [Hold; 3] {
+    let mut holds = from;
+    for entry in std::env::var(var).unwrap_or_default().split(';') {
         let Some((class, values)) = entry.split_once('=') else { continue };
         let v: Vec<f32> = values.split(',').filter_map(|x| x.trim().parse().ok()).collect();
         if let (Ok(c), [x, y, z, rest @ ..]) = (class.trim().parse::<usize>(), &v[..]) {
             if let Some(hold) = holds.get_mut(c) {
-                *hold = Hold { grip: Vec3::new(*x, *y, *z), toe: rest.first().copied().unwrap_or(hold.toe) };
+                *hold = Hold { grip: Vec3::new(*x, *y, *z), toe: rest.first().copied().unwrap_or(hold.toe), pitch: rest.get(1).copied().unwrap_or(hold.pitch) };
             }
         }
     }
@@ -338,7 +389,7 @@ impl Default for FirstPerson {
         let start = std::env::var("BF_FIRST_PERSON").ok().map(|v| v.trim().to_ascii_lowercase());
         FirstPerson {
             on: matches!(start.as_deref(), Some("1" | "body")), seen: false, leaving: false,
-            ready: std::env::var("BF_FIRST_PERSON_READY").map_or(true, |v| v.trim() != "0"),
+            ready: std::env::var("BF_FIRST_PERSON_READY").map_or(false, |v| v.trim() == "1"),
             presses: 0, headless: headless::Filter::default(), out: out_from_env(),
         }
     }
@@ -488,7 +539,15 @@ fn headless_eyes(p: &Player) -> Vec3 {
 /// turn's catch-up), where the head is cut out of the picture. Unarmed (no guns at all, as the step's `armed`), the aim's
 /// own.
 fn eye_heading(p: &Player, l: &Loaded) -> f32 {
-    p.cam_yaw - if l.weapons.is_empty() { 0.0 } else { p.muzzle_off }
+    p.cam_yaw - if l.weapons.is_empty() { 0.0 } else { gun_yaw(p) }
+}
+
+/// The gun's yaw in the pose that the body is turned by (`Player::muzzle_off`, so the gun is on the crosshair) as far as the
+/// gun is raised (`Raise::lift`): a gun carried lowered is no gun to turn the body to, and the carry clips hold it across
+/// the body, 0.3 rad and more off (Brutus's Minigun), which turned the shoulders away from the camera and the lowered gun
+/// into the picture's lower left corner (#468). The whole yaw outside the view's body, and in it while the gun is up.
+pub fn gun_yaw(p: &Player) -> f32 {
+    p.muzzle_off * p.fp_body.as_ref().map_or(1.0, |r| r.lift)
 }
 
 /// The eyes `at` kept off a wall (`EYE_CLEARANCE`): the way from the body's column (`from`'s x and z, a place outside the
@@ -613,11 +672,11 @@ impl Hold {
 /// The body view's gun held up (`raise`), in the camera's space: its trigger grip at `grip` (a hold's place,
 /// `Hold::place`, moved into the arms' reach by `within_reach`), its barrel aimed from where its muzzle is at the
 /// crosshair's ray (`ray`, unit, in the camera's space) `aim_at` m out, turned in by `toe` (degrees about the camera's
-/// up, the hold's toe across by the hand's side) and up by the kick (`KICK_UP`, `kick` the gun's `Player::recoil`),
+/// up, the hold's toe across by the hand's side) and down by `pitch` (degrees, the lowered holds') and up by the kick (`KICK_UP`, `kick` the gun's `Player::recoil`),
 /// upright by its muzzle hardpoint's up with no roll (`gun_turn`), at its own size.
-fn hold_gun(gun: &GunShape, grip: Vec3, toe: f32, kick: f32, ray: Vec3, aim_at: f32) -> Mat4 {
+fn hold_gun(gun: &GunShape, grip: Vec3, toe: f32, pitch: f32, kick: f32, ray: Vec3, aim_at: f32) -> Mat4 {
     let from = grip + Vec3::NEG_Z * gun.reach();
-    let barrel = Quat::from_rotation_y(toe.to_radians()) * (ray * aim_at - from).normalize_or(Vec3::NEG_Z);
+    let barrel = Quat::from_rotation_x(-pitch.to_radians()) * Quat::from_rotation_y(toe.to_radians()) * (ray * aim_at - from).normalize_or(Vec3::NEG_Z);
     let turn = Quat::from_rotation_x(KICK_UP * kick) * gun_turn(barrel, gun.barrel, gun.muzzle.rot * Vec3::Y);
     Mat4::from_rotation_translation(turn, grip - turn * gun.grip)
 }
@@ -662,14 +721,41 @@ fn holds_handle(w: &HeldWeapon) -> bool {
     w.def.weapon_type == HANDLE_CLASS && w.foregrip.is_some()
 }
 
+/// How far the off hand is slid inward along a heavy gun's side handle from its FOREGRIP (m), toward the barrel's line.
+/// The FOREGRIP is the handle's outer end, 0.42-0.43 m left of the barrel (the bar runs from the gun's body to it), so the
+/// hand on it put the left fist and forearm well out to the side of the picture (the product owner's report, #468). The hand
+/// grips the bar this far in instead, its turn the handle's, so the fist is nearer the middle and the gun's axis and the reach
+/// moves the gun in less for it. **The demo's choice, not in the game's data** (the game's `off_hand_attach` is the FOREGRIP
+/// itself); the grip stays on the bar, which is as long as the FOREGRIP's offset. BF_FIRST_PERSON_HANDLE=<m> sets it (0
+/// puts the hand on the FOREGRIP as the game's holder does).
+const HANDLE_INWARD: f32 = 0.2;
+
+/// `HANDLE_INWARD`, or BF_FIRST_PERSON_HANDLE's value (m), read once, for tuning without a build.
+fn handle_inward() -> f32 {
+    static INWARD: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *INWARD.get_or_init(|| std::env::var("BF_FIRST_PERSON_HANDLE").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(HANDLE_INWARD))
+}
+
+/// The point where the off hand holds the heavy gun `w`'s handle, in the gun's frame, and the handle's frame there: the
+/// gun's FOREGRIP slid `inward` m along the bar toward the barrel's line (from its trigger grip to its muzzle), the
+/// bar's direction being the FOREGRIP's offset from that line square to the barrel. A FOREGRIP on the line (no bar) stays.
+fn handle_grip(w: &HeldWeapon, f: Hardpoint, inward: f32) -> Hardpoint {
+    let barrel = (w.muzzle.point - w.grip).normalize_or(Vec3::NEG_Z);
+    let off = f.point - w.grip;
+    let side = off - barrel * off.dot(barrel);
+    let bar = (-side).normalize_or_zero() * inward.min(side.length());
+    Hardpoint { point: f.point + bar, rot: f.rot }
+}
+
 /// The off hand `hand` (its wrist's transform in the model's space) moved onto the handle of the heavy gun `w` placed at
 /// `gun` (the gun's frame in the model's space): its support point (`support`, its SUPPORT_HAND hardpoint in its frame;
 /// the wrist without one) on the gun's FOREGRIP, the game's `off_hand_attach`, where the item-in-hand holder (0x13da00)
-/// puts the support hand and Tex's carry clips have it (2.7 cm off on average, weapon.rs), its turn kept. The stances' clips
+/// puts the support hand and Tex's carry clips have it (2.7 cm off on average, weapon.rs), its turn kept, slid
+/// `HANDLE_INWARD` along the bar toward the barrel (`handle_grip`, the demo's choice for #468). The stances' clips
 /// leave it 0.18 m short of the Minigun's handle, Tex's fist in the air beside the gun, which read as one-handed (#465);
 /// a rifle's and a pistol's hold (`holds_handle` false) are the clips' as they are.
 fn on_handle(w: &HeldWeapon, gun: &Mat4, hand: Mat4, support: Option<Hardpoint>) -> Mat4 {
-    match (w.foregrip.filter(|_| holds_handle(w)), support) {
+    match (w.foregrip.filter(|_| holds_handle(w)).map(|f| handle_grip(w, f, handle_inward())), support) {
         (Some(f), Some(s)) => {
             let (r, t) = s.mount(&f);
             *gun * Mat4::from_rotation_translation(r, t).inverse()
@@ -840,12 +926,21 @@ pub struct Raise {
     /// the holds (`HOLDS`, BF_FIRST_PERSON_HOLD), the eyes' time constant (BF_FIRST_PERSON_EYE_TIME), the aim's distance
     /// (BF_FIRST_PERSON_AIM) and whether the arms are posed (BF_FIRST_PERSON_IK=0: not), read as it is made
     holds: [Hold; 3],
+    /// the lowered holds (`LOWERED`, BF_FIRST_PERSON_LOWER)
+    lowered: [Hold; 3],
     eye_time: f32,
     aim_at: f32,
     ik: bool,
     /// the clips' offset over which a raised hand is handed to its clip and the share of it laid on the hold (`OVER_NEAR`,
     /// `OVER_FAR`, `OVER_SHARE`; BF_FIRST_PERSON_OVER=<near>,<far>[,<share>])
     over: (f32, f32, f32),
+    /// how far the gun is raised, 0 carried (`LOWERED`) to 1 aimed (`HOLDS`): it follows the ready pose (`Player::ready_pose`:
+    /// the aim, a shot's hold, a skill) over the game's ready times in and out (`ready_times`, the motion set's blend),
+    /// linearly, the holds blended by its smoothstep
+    lift: f32,
+    /// each hand's mean place and turn in the torso's frame in the pose (`REST_TIME`), that the carry clips' swing is
+    /// taken from (`SWING_SHARE`); followed at once while the gun is going up or down
+    rest: [Option<(Vec3, Quat)>; 2],
     /// the log's next time
     log_at: f32,
 }
@@ -855,7 +950,7 @@ impl Default for Raise {
     fn default() -> Self {
         Raise {
             root: None, skeleton: None, eye: None, at: None, weights: [0.0; 2], follow: [0.0; 2], last: [None; 2], retract: 0.0, moved: [None; 2],
-            holds: holds_from_env(), eye_time: std::env::var("BF_FIRST_PERSON_EYE_TIME").ok().and_then(|v| v.parse().ok()).unwrap_or(BODY_EYE_TIME),
+            holds: holds_from_env(), lowered: lowered_from_env(), lift: 0.0, rest: [None; 2], eye_time: std::env::var("BF_FIRST_PERSON_EYE_TIME").ok().and_then(|v| v.parse().ok()).unwrap_or(BODY_EYE_TIME),
             aim_at: aim_at_from_env(), ik: std::env::var("BF_FIRST_PERSON_IK").map_or(true, |v| v.trim() != "0"), over: over_from_env(), log_at: 0.0,
         }
     }
@@ -983,6 +1078,35 @@ pub fn raise(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)], base: &[(Qua
     // the hand the gun in hand is in, whether it is in it now or not
     let main = l.weapons.get(p.weapon).and_then(|w| w.in_hand).and_then(|m| side_of(m.0));
     let wo = l.model.world(over);
+    // ---- how far the gun is raised: the ready pose's (`Player::ready_pose`: the aim, a shot's 0.7 s hold, a skill's), or
+    // the berserk's two guns (its script is its ready-script, carried and aimed alike), over the game's ready times:
+    // the in-time as it goes up and the out-time as it comes down (`ready_times`, the clips' own blend, play.rs `fade`) ----
+    let target = if p.ready_pose || p.second.is_some() { 1.0 } else { 0.0 };
+    let (time_in, time_out) = ready_times(p, l);
+    r.lift = if fresh { target } else { r.lift + (target - r.lift).clamp(-dt / time_out.max(1e-3), dt / time_in.max(1e-3)) };
+    let settling = r.lift != target;
+    // ---- the carry clips' swing, per hand: the hand's place and turn in the pose (`base`), in the torso's frame, from
+    // their mean over `REST_TIME`, as far as the gun is lowered (`SWING_SHARE`); the mean follows the pose at once while
+    // the gun goes up or down, so the change of clips makes no offset to settle. Laid on the gun before it is moved into
+    // the arms' reach, so the reach counts it (a run's start swung Tex's gun beyond his left arm's) ----
+    let torso = turn_of(&world[limbs.torso]);
+    let mut swing_model = [Vec3::ZERO; 2];
+    let mut swing_cam = [Vec3::ZERO; 2];
+    let mut swing_spin = [Quat::IDENTITY; 2];
+    for h in 0..2 {
+        let b = wb[limbs.torso].inverse() * wb[limbs.arms[h].hand];
+        let (mean_at, mean_turn) = match r.rest[h] {
+            Some((at, turn)) if !fresh && !settling => (at + (place_of(&b) - at) * k(REST_TIME), turn.slerp(turn_of(&b), k(REST_TIME))),
+            _ => (place_of(&b), turn_of(&b)),
+        };
+        r.rest[h] = Some((mean_at, mean_turn));
+        // (the dash's all-fours clip is no swing of a carried gun: the lowered hold as it is)
+        let carried = if p.on_all_fours { 0.0 } else { (1.0 - smooth(r.lift)) * SWING_SHARE };
+        swing_model[h] = (torso * (place_of(&b) - mean_at) * carried).clamp_length_max(SWING_MAX.0);
+        swing_cam[h] = into.inverse().transform_vector3(swing_model[h]);
+        let turn = Quat::IDENTITY.slerp(torso * (turn_of(&b) * mean_turn.inverse()) * torso.inverse(), carried);
+        swing_spin[h] = Quat::IDENTITY.slerp(turn, (SWING_MAX.1 / turn.angle_between(Quat::IDENTITY).max(1e-4)).min(1.0));
+    }
     // ---- each gun's place: its hold, moved into the arms' reach ----
     // (each arm's shoulder and reach in the pose)
     let shoulder = |h: usize| place_of(&world[limbs.arms[h].upper]);
@@ -997,17 +1121,18 @@ pub fn raise(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)], base: &[(Qua
         -barrel * OFF_SLIDE.min(((goal - hand_at).dot(barrel) - OFF_GAP).max(0.0))
     };
     // (per hand with a gun up: its shape, its mount under the hand as the pose has it, its grip's place in the camera's
-    // space before the wall's retract, its toe and its kick; and how far it was moved into reach)
-    let mut placed: [Option<(GunShape, Mat4, Vec3, f32, f32)>; 2] = [None; 2];
+    // space before the wall's retract, its toe, its pitch and its kick; and how far it was moved into reach)
+    let mut placed: [Option<(GunShape, Mat4, Vec3, f32, f32, f32)>; 2] = [None; 2];
     let mut moved = [0.0f32; 2];
     for h in 0..2 {
         let Some((weapon, (bone, mr, mt), kick)) = up[h] else { continue };
         let side = if h == 0 { 1.0 } else { -1.0 };
         let w = &l.weapons[weapon];
-        let (shape, hold) = (GunShape::of(w), r.holds[w.def.weapon_type.clamp(0, 2) as usize]);
+        let class = w.def.weapon_type.clamp(0, 2) as usize;
+        let (shape, hold) = (GunShape::of(w), r.lowered[class].lerp(&r.holds[class], smooth(r.lift)));
         let mount = world[limbs.arms[h].hand].inverse() * world[bone] * Mat4::from_rotation_translation(mr, mt);
         let grip = hold.place(side, kick, 0.0);
-        let gun = into * hold_gun(&shape, grip, hold.toe * side, kick, ray, r.aim_at);
+        let gun = Mat4::from_translation(swing_model[h]) * into * hold_gun(&shape, grip, hold.toe * side, hold.pitch, kick, ray, r.aim_at);
         let held = gun * mount.inverse();
         // (the off hand, free of a gun of its own, holds this one as far as the stance's clip has it on the gun: near
         // the gun's line or its foregrip in `base` (`off_grip`), and its place relative to the gun hand there. A heavy
@@ -1032,24 +1157,23 @@ pub fn raise(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)], base: &[(Qua
             _ => shift,
         };
         (r.moved[h], moved[h]) = (Some(eased), eased.length());
-        placed[h] = Some((shape, mount, grip + eased, hold.toe * side, kick));
+        placed[h] = Some((shape, mount, grip + eased + swing_cam[h], hold.toe * side, hold.pitch, kick));
     }
     // (the wall: the guns and the hands drawn back by what the camera's forward ray leaves of their length ahead of the
     // eyes)
     let room = ray_hit(at, turn * Vec3::NEG_Z, WALL_LOOK).unwrap_or(WALL_LOOK);
-    let most = placed.iter().flatten().map(|(shape, _, grip, _, _)| -grip.z + shape.reach() + WALL_MARGIN - room).fold(0.0f32, f32::max);
+    let most = placed.iter().flatten().map(|(shape, _, grip, _, _, _)| -grip.z + shape.reach() + WALL_MARGIN - room).fold(0.0f32, f32::max);
     r.retract += (most.clamp(0.0, RETRACT_MAX) - r.retract) * k(RETRACT_TIME);
     // ---- each gun hand's goal ----
-    let torso = turn_of(&world[limbs.torso]);
     let mut aim: [Option<Mat4>; 2] = [None; 2];
     let mut want = [0.0f32; 2];
     let mut offset = [0.0f32; 2];
     for h in 0..2 {
         let hand = limbs.arms[h].hand;
         let held = match placed[h] {
-            Some((shape, mount, grip, toe, kick)) => {
+            Some((shape, mount, grip, toe, pitch, kick)) => {
                 // (the hand that holds the gun there in its mount)
-                let held = hold_gun(&shape, grip + Vec3::Z * r.retract, toe, kick, ray, r.aim_at) * mount.inverse();
+                let held = hold_gun(&shape, grip + Vec3::Z * r.retract, toe, pitch, kick, ray, r.aim_at) * mount.inverse();
                 (r.last[h], want[h]) = (Some(held), 1.0);
                 Some(held)
             }
@@ -1069,7 +1193,7 @@ pub fn raise(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)], base: &[(Qua
         let rel = |w: &[Mat4]| w[limbs.torso].inverse() * w[hand];
         let (b, o) = (rel(&wb), rel(&wo));
         let shift = torso * (place_of(&o) - place_of(&b));
-        let spin = Quat::IDENTITY.slerp(torso * (turn_of(&o) * turn_of(&b).inverse()) * torso.inverse(), r.over.2);
+        let spin = swing_spin[h] * Quat::IDENTITY.slerp(torso * (turn_of(&o) * turn_of(&b).inverse()) * torso.inverse(), r.over.2);
         offset[h] = shift.length();
         want[h] *= 1.0 - smooth((offset[h] - r.over.0) / (r.over.1 - r.over.0).max(1e-3));
         let m = into * held;
@@ -1584,10 +1708,10 @@ mod tests {
     #[test]
     fn a_held_gun_is_at_its_hold_and_aimed_at_the_crosshair() {
         let gun = GunShape { grip: Vec3::new(0.0, -0.05, 0.1), muzzle: Hardpoint { point: Vec3::new(0.0, 0.0, -0.5), rot: Quat::IDENTITY }, barrel: Vec3::NEG_Z };
-        let hold = Hold { grip: Vec3::new(0.15, -0.2, -0.35), toe: 0.0 };
+        let hold = Hold { grip: Vec3::new(0.15, -0.2, -0.35), toe: 0.0, pitch: 0.0 };
         let ray = Vec3::new(0.0, 0.1, -1.0).normalize();
         for side in [1.0f32, -1.0] {
-            let m = hold_gun(&gun, hold.place(side, 0.0, 0.0), hold.toe * side, 0.0, ray, 24.0);
+            let m = hold_gun(&gun, hold.place(side, 0.0, 0.0), hold.toe * side, 0.0, 0.0, ray, 24.0);
             let grip = m.transform_point3(gun.grip);
             assert!((grip - Vec3::new(0.15 * side, -0.2, -0.35)).length() < 1e-5, "the grip at the hold");
             let muzzle_from = Vec3::new(0.15 * side, -0.2, -0.35 - gun.reach());
@@ -1595,9 +1719,9 @@ mod tests {
             assert!((m.transform_vector3(Vec3::NEG_Z) - want).length() < 1e-4, "the barrel at the crosshair's ray");
             assert!((m.transform_vector3(Vec3::X)).y.abs() < 1e-4, "no roll: the gun's right stays level");
         }
-        let kicked = hold_gun(&gun, hold.place(1.0, 1.0, 0.0), hold.toe, 1.0, ray, 24.0);
+        let kicked = hold_gun(&gun, hold.place(1.0, 1.0, 0.0), hold.toe, 0.0, 1.0, ray, 24.0);
         assert!((kicked.transform_point3(gun.grip).z - (-0.35 + KICK_BACK)).abs() < 1e-5, "drawn back by the kick");
-        let (calm, up) = (hold_gun(&gun, hold.place(1.0, 0.0, 0.0), hold.toe, 0.0, ray, 24.0).transform_vector3(Vec3::NEG_Z), kicked.transform_vector3(Vec3::NEG_Z));
+        let (calm, up) = (hold_gun(&gun, hold.place(1.0, 0.0, 0.0), hold.toe, 0.0, 0.0, ray, 24.0).transform_vector3(Vec3::NEG_Z), kicked.transform_vector3(Vec3::NEG_Z));
         assert!(up.y > calm.y, "the muzzle tips up");
         assert!((hold.place(1.0, 0.0, 0.1).z - (-0.25)).abs() < 1e-6, "drawn back by a wall");
     }
@@ -1655,8 +1779,9 @@ mod tests {
     }
 
     /// A heavy gun's off hand is on its handle (`on_handle`): with the hand's SUPPORT_HAND, its support point lands on the
-    /// gun's FOREGRIP and its frame is the FOREGRIP's (the hand's turn from them, not from the clip); without one, its
-    /// wrist is moved there with its turn kept; and a rifle's (weapon-type 1) or a gun with no FOREGRIP keeps the clip's.
+    /// gun's FOREGRIP slid `HANDLE_INWARD` along the bar toward the barrel (`handle_grip`) and its frame is the FOREGRIP's
+    /// (the hand's turn from them, not from the clip); without one, its wrist is moved there with its turn kept; and a
+    /// rifle's (weapon-type 1) or a gun with no FOREGRIP keeps the clip's.
     #[test]
     fn a_heavy_guns_off_hand_is_on_its_handle() {
         let gun_with = |weapon_type: i64, foregrip: Option<Hardpoint>| HeldWeapon {
@@ -1671,13 +1796,22 @@ mod tests {
         let clip = Mat4::from_rotation_translation(Quat::from_rotation_x(0.5), Vec3::new(-0.3, 1.0, -0.6));
         let heavy = gun_with(HANDLE_CLASS, Some(fore));
         assert!(holds_handle(&heavy));
+        // (the grip is `HANDLE_INWARD` in from the FOREGRIP, square to the barrel, toward its line: +x for this gun)
+        let grip = handle_grip(&heavy, fore, HANDLE_INWARD);
+        let (barrel, slid) = ((heavy.muzzle.point - heavy.grip).normalize(), grip.point - fore.point);
+        assert!((slid.length() - HANDLE_INWARD).abs() < 1e-5 && slid.dot(barrel).abs() < 1e-5, "slid HANDLE_INWARD square to the barrel");
+        let line = |p: Vec3| reach::distance_to_segment(p, heavy.grip, heavy.muzzle.point + barrel * 5.0);
+        assert!((line(fore.point) - line(grip.point) - HANDLE_INWARD).abs() < 1e-3, "toward the barrel's line");
+        assert_eq!(grip.rot, fore.rot, "its frame the handle's");
+        assert_eq!(handle_grip(&heavy, fore, 0.0).point, fore.point, "none without the offset");
+        assert!(line(handle_grip(&heavy, fore, 9.0).point) < 1e-3, "never past the barrel's line");
         let held = on_handle(&heavy, &gun, clip, Some(support));
-        assert!(held.transform_point3(support.point).distance(gun.transform_point3(fore.point)) < 1e-5, "the support point on the handle");
+        assert!(held.transform_point3(support.point).distance(gun.transform_point3(grip.point)) < 1e-5, "the support point on the handle");
         let (_, hand_turn, _) = held.to_scale_rotation_translation();
         let (_, gun_turn, _) = gun.to_scale_rotation_translation();
-        assert!((hand_turn * support.rot).angle_between(gun_turn * fore.rot) < 1e-4, "the hand's frame the handle's");
+        assert!((hand_turn * support.rot).angle_between(gun_turn * grip.rot) < 1e-4, "the hand's frame the handle's");
         let bare = on_handle(&heavy, &gun, clip, None);
-        assert!(place_of(&bare).distance(gun.transform_point3(fore.point)) < 1e-5, "the wrist on the handle");
+        assert!(place_of(&bare).distance(gun.transform_point3(grip.point)) < 1e-5, "the wrist on the handle");
         assert!(turn_of(&bare).angle_between(turn_of(&clip)) < 1e-5, "its turn kept");
         for other in [gun_with(1, Some(fore)), gun_with(HANDLE_CLASS, None)] {
             assert!(!holds_handle(&other));

@@ -3235,7 +3235,8 @@ struct Player {
     /// None in the third person and for every other character
     view_near: Option<f32>,
     /// the first-person view keeps this character in its aimed stance, the ready pose's
-    /// whatever it does (play_first_person.rs, #268, #465, **demo-own**): standing, the body turns to the
+    /// whatever it does (play_first_person.rs, #268, #465, **demo-own**; only with BF_FIRST_PERSON_READY=1 since #468:
+    /// the view's character otherwise carries its gun until it aims or fires): standing, the body turns to the
     /// aim (`stand_aim_yaw`), and the arms the view raises start from the ready pose's hold (the carried
     /// poses hang the hands by the hip). Set only on the controlled character while that view is up and
     /// no cutscene holds or walks it (`step_player`'s `upper_aim`)
@@ -7485,7 +7486,8 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // aiming points the gun, not the chest: the held weapon's yaw in the animated pose (muzzle_off)
     // is subtracted, so a gun carried across the body still lines up with the crosshair
     let aim_yaw = p.cam_yaw;
-    let off = if armed { p.muzzle_off } else { 0.0 };
+    // (the first-person body view's gun carried, not aimed, is no yaw to turn the body by: `first_person::gun_yaw`)
+    let off = if armed { first_person::gun_yaw(p) } else { 0.0 };
     // (and while a skill holds the gun raised: FUN_00123ea0 every frame of Flint's targeting, and
     // the ready timer's 4 s after the off, `skills::gun_raised`; the camera comes in with it,
     // play_camera.rs)
@@ -7570,7 +7572,9 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             // (no dash in the berserk set: the dash request finds no transition, the run goes on)
             if sprint && special.is_none() { Gait::Sprint } else if walk { Gait::Walk } else { Gait::Run }
         } else {
-            if upper_aim {
+            // (the first-person view's body, #465/#468, stays turned to the aim standing as it does moving, the gun carried
+            // or raised: its eyes are its head's, and a body left at the heading it stopped at has its shoulder in the picture)
+            if upper_aim || fp_moves {
                 let goal = stand_aim_yaw(p, aim_yaw - off);
                 turn_to(&mut p.yaw, goal, TURN_RATE);
             } else if let Some(f) = settle_heading(p) {
