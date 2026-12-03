@@ -11,7 +11,7 @@
   only runs for h_08c2d2ee = 0.12 s, so the texture sits at a fixed offset (0.446, 0.102).
   * **Drop** (measured from the game's memory and frames in `todo/43-memory-chip/`; the spawn
     code wasn't traced): on the frame the squadmate dies (one frame later in the demo when a
-    grenade or gas kills them: those systems aren't ordered before the drop) (take02: the chip's first frame is the
+    grenade, gas, a ray or a liquid kills them: the schedule runs those after the drop, "The order" below) (take02: the chip's first frame is the
     body's first reaction, full size, no build-up), 0.50 m in front of where they stood along
     their facing, its middle over their feet by Tex 1.098 m (standing and kneeling alike) and
     Hawk 0.925 m. Brutus and Flint weren't measured: theirs (1.016, 1.064) are their bind
@@ -41,7 +41,26 @@
     isn't settled, and the test wasn't found in the code). It goes on that frame, h_ee2c16da
     plays and the pickup lines show "Memory Chip Recovered!" (no count). The footage's green
     "+ 2000" by the radar on the same frame is the score, which the demo doesn't keep; nor does
-    it reclone the squadmate.
+    it reclone the squadmate. **The order** (play_dna.rs `plugin`; the Update order dumped from main's
+    build and #465's): the take runs after the pickups' systems (`PickupSystems`), whose take steps the
+    pickup lines' fade-in and their time (`PickupFeed::tick`), so a medkit's press and heal also come
+    before it. The two had no order, the schedule's own pick changed when #465 added systems, and the
+    chip's line, put in before the step, came a frame early (`--test BF_MAP=flat BF_TEST_SQUAD=none
+    BF_TEST_DIE=2`, frames 90-91 and 152-159 against main). The drop is ordered only after the
+    character's step (and before the take); the schedule puts it where main's had it, after the
+    missiles' and the bolts' hits and before the rays, the liquids, the skills, the grenades and the
+    pickups (#465's round 4 ordered it after the pickups too, and a frag's self-kill dropped its chip a
+    frame early, at 3.53 s instead of 3.60). Ordering the drop against those moved other systems in the
+    schedule's pick, so it is left to it. One order differs from main's: the take now runs after the
+    item pickups and the power-ups, so a chip taken on the same frame as one of those lists its line
+    after theirs, where main listed it before. Checked against main (`bf_main/bf_play_7e2866a.exe`;
+    0 differing frames, and the same `BF_PICKUP_LOG` lines in the same order where logged): the lone death, a frag's
+    self-kill (`--test BF_MAP=flat BF_TEST_SQUAD=none BF_TEST_GOTO=0,0,-0.28,-8.07 BF_TEST_GO_AT=1.9
+    BF_TEST_HEALTH=5 BF_TEST_THROW=1.0,0.1 BF_CAMERA_PITCH=-0.9 BF_PICKUP_LOG=1`, 75 frames: the drop
+    at 3.60 s), and a chip dropped at the medkit's press and at its heal (`--test BF_MAP=flat
+    BF_TEST_SQUAD=none BF_TEST_HEALTH=50 BF_TEST_INV=Medkit:3 BF_TEST_ITEM=Medkit BF_TEST_MEDKIT=1.53
+    BF_TEST_CHIP=0,0,1.53` or `0,0,1.80 BF_PICKUP_LOG=1`, 40 frames: the drop, the press, the take,
+    the heal; and the press, the drop, the heal, the take).
   * The green
   sprites and blue light the demo drew before were effect h_ee11d51f (powerup_pill +
   light_powerup_pill), which belongs to the DNA canister pickup (mesh h_e3e4caad, "Alien
