@@ -3224,17 +3224,23 @@ struct Player {
     /// view's gun-alone view-model has it, in the camera's space (play_first_person.rs, #268,
     /// **demo-own**); None unless that gun is drawn there. The shots leave it (`step_player`)
     view_muzzle: [Option<Vec3>; 2],
-    /// Some while the first-person view's gun or arms body draws this character's gun (play_first_person.rs, #268,
+    /// Some while the first-person view's gun or body view draws this character's gun (play_first_person.rs, #268, #465,
     /// **demo-own**), the distance along the crosshair's ray from the eye to another character's body when one is
-    /// within reach of it (`INFINITY`: none): the shots then start at the eye, not at a muzzle 0.8-1.2 m ahead of it,
+    /// within reach of it (`INFINITY`: none): the shots then start at the eye, not at a muzzle 0.6-1.2 m ahead of it,
     /// when what the crosshair is on or that body is nearer than the muzzle (`first_person::shot_origin`, `step_player`).
     /// None in the third person and for every other character
     view_near: Option<f32>,
-    /// the first-person view's arms body keeps this character's gun raised, the ready pose of the
-    /// aimed stance whatever it does (play_first_person.rs, #268, **demo-own**): from the camera at the
-    /// arms' shoulder the carried gun hangs by the hip, out of the picture. Set only on the controlled
-    /// character while that view is up and no cutscene holds or walks it (`step_player`'s `upper_aim`)
+    /// the first-person view's body view keeps this character in its aimed stance, the ready pose's
+    /// whatever it does (play_first_person.rs, #268, #465, **demo-own**): standing, the body turns to the
+    /// aim (`stand_aim_yaw`), and the arms the view raises start from the ready pose's hold (the carried
+    /// poses hang the hands by the hip). Set only on the controlled character while that view is up and
+    /// no cutscene holds or walks it (`step_player`'s `upper_aim`)
     fp_ready: bool,
+    /// the first-person view's body view's state on this character (play_first_person.rs `Raise`, #465,
+    /// **demo-own**): while that view draws its body, its step raises the gun in its arms to the view's
+    /// hold by a two-bone IK and places the eyes at its head's `los`, smoothed (`first_person::raise`).
+    /// None in the third person, in the gun view and for every other character
+    fp_body: Option<first_person::Raise>,
     /// an enemy's own state (#129, play_enemies.rs: its personality, reactions, the test hook's
     /// drive, its stamina shield); the squad's stays at its default
     enemy: enemies::State,
@@ -3391,6 +3397,7 @@ impl Player {
             view_muzzle: [None; 2],
             view_near: None,
             fp_ready: false,
+            fp_body: None,
             enemy: Default::default(),
             stand_in: false,
             trigger_name: 0,
@@ -3983,8 +3990,10 @@ fn squad_control(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             *v = Visibility::Inherited;
         }
     }
-    // (the first-person arms view's raised gun is the controlled character's alone)
+    // (the first-person body view's aimed stance is the controlled character's alone; its raised arms and its eyes go
+    // to the new character, a new state started from its own pose: play_first_person.rs `Raise`, #465)
     (player.fp_ready, squad.0[i].fp_ready) = (false, false);
+    player.fp_body = squad.0[i].fp_body.take().map(|_| first_person::Raise::default());
     (player.grenades, player.medkits, player.medkit_kind, player.others, player.stocked, player.item) = inventory;
     // (the one taken stops moving out: FUN_000c8e80; the one left has its allow flags set by its
     // mode again: FUN_00018230)
@@ -5331,10 +5340,11 @@ fn read_input(
     player.use_held = use_key;
     // the mouse turns the aim, which the follow camera's view is (the game's right stick; no
     // zoom wheel: the boom is each character's own, play_camera.rs), the pitch held to +-60 degrees
-    // (FUN_0011e7c0)
+    // (FUN_0011e7c0; further down in the first-person body view, `camera::pitch_limits`, #465)
     // (AIMING: INVERTED turns the vertical look the other way, the pause menu's choice, #40)
     player.cam_yaw -= look.x;
-    player.cam_pitch = pause_menu::pitched(player.cam_pitch, look.y, *aim_setting).clamp(-camera::PITCH_LIMIT, camera::PITCH_LIMIT);
+    let (down, up) = camera::pitch_limits(&player);
+    player.cam_pitch = pause_menu::pitched(player.cam_pitch, look.y, *aim_setting).clamp(down, up);
     if test_px != 0.0 && std::env::var("BF_PAUSE_LOG").is_ok() {
         println!("t {:.2}: look {test_px} px down: pitch {:.3}, AIMING {}", player.sim_time, player.cam_pitch, if aim_setting.0 { "INVERTED" } else { "STANDARD" });
     }
@@ -5387,7 +5397,8 @@ fn autopilot(player: &mut Player) -> bool {
         let turn = player.rig.hook_turn;
         player.cam_yaw = (-to.x).atan2(-to.y) + turn.x;
         let pitch: f32 = std::env::var("BF_CAMERA_PITCH").ok().and_then(|v| v.parse().ok()).unwrap_or(-0.2);
-        player.cam_pitch = (pitch + turn.y).clamp(-camera::PITCH_LIMIT, camera::PITCH_LIMIT);
+        let (down, up) = camera::pitch_limits(player);
+        player.cam_pitch = (pitch + turn.y).clamp(down, up);
         player.aim = std::env::var("BF_TEST_AIM").is_ok();
         // a goal on the start itself: stand there (and look down -z)
         let stay = g[0] == g[2] && g[1] == g[3];
@@ -7702,6 +7713,9 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         poses.push((pose, weight));
     }
     let mut pose = locomotion::blend(&poses);
+    // (the first-person body view, #465, play_first_person.rs `raise`: the stance's pose before the overlays, which the
+    // raised hands take the overlays' offsets from)
+    let fp_base = p.fp_body.is_some().then(|| pose.clone());
     // the lift for what's playing: the crouch clips' own, the stance's otherwise
     let (mut lift, mut weight) = (0.0, 0.0);
     for layer in &p.layers {
@@ -7792,6 +7806,8 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             }
         }
     }
+    // (the first-person body view's pose with the overlays on it, #465: the raised hands' offsets are this less `fp_base`)
+    let fp_over = fp_base.is_some().then(|| pose.clone());
     // the arms exchanged while Kingman holds his left-side gun (the demo's own, #410,
     // play_mirror_arm.rs `MirrorArm::swap`): his left arm carries it, swings it, reloads it and goes
     // up to aim it as the clips and the overlays above have his right do it, mirrored across the
@@ -7801,7 +7817,12 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         let normal = arms.torso(&l.model, &pose);
         arms.swap(&l.model, &mut pose, normal, reach::ease(p.hand));
     }
-    if let Some(w) = l.weapons.get(p.weapon) {
+    // (held in the first-person body view while an upper-body clip swings the gun, #465: its raised stance turns the
+    // standing body by it, `stand_aim_yaw`, and a switch's reach to the back swung Tex's body round half a turn under
+    // the camera, his collar and the neck's cap into the picture; its arms raise the gun to the crosshair themselves)
+    let swung = p.switching.is_some() || p.reloading.is_some() || p.throwing.is_some() || p.using.is_some() || p.skill.toggling.is_some()
+        || p.gun_use.is_some() || p.goals.alert.overlay().is_some();
+    if let Some(w) = l.weapons.get(p.weapon).filter(|_| p.fp_body.is_none() || !swung) {
         if let Some((hb, r, _)) = w.in_hand {
             let d = l.model.world(&pose)[hb].transform_vector3(r * w.fire_dir);
             let off = (-d.x).atan2(-d.z);
@@ -7846,7 +7867,10 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
                 locomotion::turn(&l.model, &mut pose, &l.arm_chain, Vec3::Y, dyaw);
                 let heading = yaw_of(barrel) + dyaw;
                 let right = Vec3::new(heading.cos(), 0.0, -heading.sin());
-                let dpitch = (pitch_of(want) - pitch_of(barrel)).clamp(-0.8, 0.8) * weight;
+                // (none in the first-person body view, #465: its arms raise the gun to the crosshair themselves, and the
+                // spine bent over the pitch took the eyes, which ride it, 0.2-0.4 m forward and down looking down,
+                // away from the legs)
+                let dpitch = if p.fp_body.is_some() { 0.0 } else { (pitch_of(want) - pitch_of(barrel)).clamp(-0.8, 0.8) * weight };
                 locomotion::turn(&l.model, &mut pose, &l.arm_chain, right, dpitch);
             }
         }
@@ -7942,6 +7966,12 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         if dt > 0.0 {
             p.last_velocity = step / dt;
         }
+    }
+    // ---- the first-person body view (#465, play_first_person.rs `raise`): the eyes at the head's `los`, smoothed, and
+    // the gun raised by the arms' IK, on the pose as the clips, the overlays and the aim made it and where the root now
+    // is, before the joints are written: the shots, the throws and the camera see what is drawn ----
+    if let (Some(base), Some(over)) = (&fp_base, &fp_over) {
+        first_person::raise(p, l, &mut pose, base, over, dt);
     }
     if let Ok(mut tr) = transforms.get_mut(l.root) {
         tr.translation = p.position + Vec3::Y * (p.height + p.lift_now);
@@ -8071,7 +8101,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             // (which weapons have it isn't traced)
             let target = p.ai_target.or(p.lock_aim).unwrap_or_else(|| cam + ray * ray_hit(cam, ray, range + 10.0).unwrap_or(range));
             // (and in the first-person view, from the muzzle: the view-model's in the gun alone, which the
-            // camera carries, so the tracer starts where the flash is, the hand's in the arms; from the eye
+            // camera carries, so the tracer starts where the flash is, the raised hand's in the body view; from the eye
             // when the target, or a body, is nearer than the muzzle: play_first_person.rs `shot_origin`)
             let origin = if scoped {
                 cam + ray * 0.3
@@ -8535,8 +8565,8 @@ fn follow_camera(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         camera::update(m, &game.0, dt, None);
     }
     // the body: not drawn by its own camera in the scope (the zoom above 1) or with the camera at
-    // its near plane (0x126bc0); its fade by the camera is play_stealth.rs's. The first-person view's
-    // arms keep it drawn (its mesh cut down to them), out of the scope
+    // its near plane (0x126bc0); its fade by the camera is play_stealth.rs's. The first-person body
+    // view keeps it drawn once the camera is at the eyes (its head cut out of the meshes), out of the scope
     if let Some(root) = player.loaded.as_ref().map(|l| l.root) {
         if let Ok(mut v) = vis.get_mut(root) {
             let want = if view.hides_body(&player) { Visibility::Hidden } else { Visibility::Inherited };

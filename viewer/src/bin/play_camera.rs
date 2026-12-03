@@ -50,6 +50,17 @@ use super::*;
 /// FUN_0011e7c0 (0x11e7c8): the aim's pitch, which the camera's is, is held to +-60 degrees (+
 /// up). take01 / 10 / 11 / 12 reach exactly +-1.0472 and stay.
 pub const PITCH_LIMIT: f32 = std::f32::consts::FRAC_PI_3;
+/// How far the aim may pitch down in the first-person body view (#465, demo-own; up stays at PITCH_LIMIT): its eyes,
+/// the head's `los`, are 0.1-0.8 m ahead of the hips and 1.5-2.1 m over the feet, so at the game's 60 degrees, with
+/// the picture's 27.7 degrees under its middle (play.rs FOV_Y), the chest and the legs stay under its bottom edge; at
+/// 85 degrees (1.48 rad) they are in its lower half. The demo's choice.
+pub const BODY_PITCH_DOWN: f32 = 1.48;
+
+/// The aim's pitch limits for the controlled character `p` (down, up; radians, + up): the game's +-PITCH_LIMIT, and
+/// BODY_PITCH_DOWN down while the first-person body view is up (`Player::fp_body`, #465).
+pub fn pitch_limits(p: &Player) -> (f32, f32) {
+    (if p.fp_body.is_some() { -BODY_PITCH_DOWN } else { -PITCH_LIMIT }, PITCH_LIMIT)
+}
 /// 0x1283eb: the boom's distance is x (1 + DOLLY_PER_PITCH x the aim pitch) (0x3a5380): x0.58 at
 /// the up limit, x1.42 at the down limit (take01: 5.534 m for Tex's 3.9 at -1.0472).
 const DOLLY_PER_PITCH: f32 = -0.4;
@@ -614,6 +625,13 @@ pub fn hides_body(p: &Player) -> bool {
 /// it and as it comes out, so the camera doesn't show the inside of the body on its way.
 pub fn hides_body_within(p: &Player, within: f32) -> bool {
     p.zoom > 1.0 || p.rig.distance - NEAR < within
+}
+
+/// How far the camera is out along its boom from the pivot it hangs from (m, the eased distance, cam+0x190): the
+/// first-person body view (#465) shows the body only once the camera has come in to the eyes, where it is about 0 (the
+/// ease overshoots by a few centimetres on its last frames).
+pub fn boom_now(p: &Player) -> f32 {
+    p.rig.distance
 }
 
 /// The point the reticle is on for the scope's re-aim, its crosshair `up` (the tangent of its ray
