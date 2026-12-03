@@ -3114,7 +3114,8 @@ struct Player {
     cooldown: f32,
     /// seconds the upper body keeps aiming after the last shot
     aim_hold: f32,
-    /// model-space yaw of the held weapon's fire direction (from the animation), smoothed
+    /// model-space yaw of the held weapon's fire direction (from the animation), smoothed; in the first-person body view
+    /// (#465) the stance's, before the upper-body clips (`step_player`)
     muzzle_off: f32,
     /// 0..1 blend of gun aiming (turning the arm chain onto the crosshair)
     aim_weight: f32,
@@ -7849,14 +7850,16 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // (the first-person body view's pose with the overlays on it and the arms as drawn, #465: the raised hands' offsets
     // are this less `fp_base`)
     let fp_over = fp_base.is_some().then(|| pose.clone());
-    // (held in the first-person body view while an upper-body clip swings the gun, #465: its raised stance turns the
-    // standing body by it, `stand_aim_yaw`, and a switch's reach to the back swung Tex's body round half a turn under
-    // the camera, his collar and the neck's cap into the picture; its arms raise the gun to the crosshair themselves)
-    let swung = p.switching.is_some() || p.reloading.is_some() || p.throwing.is_some() || p.using.is_some() || p.skill.toggling.is_some()
-        || p.gun_use.is_some() || p.goals.alert.overlay().is_some();
-    if let Some(w) = l.weapons.get(p.weapon).filter(|_| p.fp_body.is_none() || !swung) {
+    // (in the first-person body view, #465, the gun's yaw in the stance's pose before the upper-body clips, `fp_base`,
+    // its arms swapped as drawn for Kingman's left-side gun: the view turns the standing body and the side steps' root
+    // by it, and a clip's swing of the gun isn't theirs to follow there (a switch's reach to the back swung Tex's body
+    // round half a turn under the camera, his collar and the neck's cap into the picture); its arms raise the gun to
+    // the crosshair themselves. Held through such a clip instead, the yaw went stale: a side step begun under a reload
+    // ran along the stance's heading, Flint 11 m straight ahead with A held, #465 review)
+    let gun_pose: &[(Quat, Vec3)] = fp_base.as_deref().unwrap_or(&pose);
+    if let Some(w) = l.weapons.get(p.weapon) {
         if let Some((hb, r, _)) = w.in_hand {
-            let d = l.model.world(&pose)[hb].transform_vector3(r * w.fire_dir);
+            let d = l.model.world(gun_pose)[hb].transform_vector3(r * w.fire_dir);
             let off = (-d.x).atan2(-d.z);
             p.muzzle_off = wrap_angle(p.muzzle_off + wrap_angle(off - p.muzzle_off) * (1.0 - (-8.0 * dt).exp()));
         }

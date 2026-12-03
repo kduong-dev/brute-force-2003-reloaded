@@ -41,7 +41,11 @@
     isn't settled, and the test wasn't found in the code). It goes on that frame, h_ee2c16da
     plays and the pickup lines show "Memory Chip Recovered!" (no count). The footage's green
     "+ 2000" by the radar on the same frame is the score, which the demo doesn't keep; nor does
-    it reclone the squadmate.
+    it reclone the squadmate. The drop and the take run after the pickups' systems
+    (`PickupSystems`), whose take steps the pickup lines' fade-in and their time (`PickupFeed::tick`):
+    the two had no order, the schedule's own pick changed when #465 added systems, and the line,
+    put in before the step, came a frame early (`--test BF_MAP=flat BF_TEST_SQUAD=none BF_TEST_DIE=2`, frames 90-91 and 152-159 against
+    main). The order is now the one main's schedule had (0 differing frames in that scene).
   * The green
   sprites and blue light the demo drew before were effect h_ee11d51f (powerup_pill +
   light_powerup_pill), which belongs to the DNA canister pickup (mesh h_e3e4caad, "Alien

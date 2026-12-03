@@ -176,7 +176,9 @@ rig with its boom run in to nothing and its pivot at the eyes (`camera::Eye`, ha
   everywhere else, the game's 60 degrees. A pitch the view leaves under 60 down (P off, or the scope taken,
   looking down past it) is held as the limit and eased back up to it (`ease_pitch`, `PITCH_EASE_TIME` 0.1 s;
   #465's first form snapped it 20-25 degrees in a frame), the hooks that set the aim every frame keeping the
-  eased turn (`Rig::hook_turn`) as they keep the scope's re-aim.
+  eased turn (`Rig::hook_turn`) as they keep the scope's re-aim, and giving it back when the view looks down
+  again (`Rig::eased`: P off and on again under `BF_TEST_GOTO BF_CAMERA_PITCH=-1.4` once left the autopilot at
+  -1.047; now back at -1.4 in the view, `BF_CAMERA_LOG`).
 * The near plane is 0.03 m while the camera is at the eyes (0.1 otherwise: the game's).
 
 ## Test hooks

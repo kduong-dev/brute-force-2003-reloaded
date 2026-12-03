@@ -3,8 +3,8 @@
 //! owner's option, toggled in play with P: the camera sits at the controlled character's eyes and
 //! turns with the aim the demo already has, and the character's whole body is drawn on its own clips,
 //! the head and the neck left out of its meshes (`headless`: each skinned mesh cut where the skin's weight
-//! on the head's bones reaches half, the cut closed with caps), so looking down shows the legs and the
-//! torso (viewer/docs/play/first-person.md). A two-bone IK on each arm (`raise`, in play.rs `step_player`
+//! on the head's bones reaches half, the cut closed with caps), so looking far down shows the feet below the
+//! raised arms (viewer/docs/play/first-person.md). A two-bone IK on each arm (`raise`, in play.rs `step_player`
 //! after the clips, the overlays and the aim and before the joints are written) brings the gun hand to a
 //! place in the lower right of the picture (`HOLDS`), the gun aimed at the crosshair; the off hand follows
 //! its grip on the gun (on a rifle's fore end, a pistol's grip; a heavy gun's side handle, its `off_hand_attach`,
@@ -14,8 +14,8 @@
 //! on procedural motion, is gone, #465: the product owner kept this one.)
 //!
 //! **The eyes** (`FirstPerson::begin`): the head's `los` hardpoint as the character's step posed it, its
-//! bob smoothed, its turn not taken, carried over the root by the heading the body turns to (`raise`,
-//! `place_eyes`, `Raise::at`). The follow camera's rig carries the camera
+//! bob smoothed, its turn not taken, carried over the root by the heading the body turns to, on the root where
+//! the collision has left it and kept off the walls (`raise`, `place_eyes`, `Raise::eye`). The follow camera's rig carries the camera
 //! there with its boom run in to nothing (play_camera.rs `Eye`), so the view eases in and out by the
 //! game's own ease, and the crosshair, the aim, the shots, the throws and the lock box see the camera
 //! where the eyes are and change nothing of their own.
@@ -126,9 +126,11 @@ const WALL_LOOK: f32 = 3.0;
 /// only 0.25 m from its pivot, and the camera would show the head's and the chest's insides for a frame
 /// or two). The demo's choice.
 const BODY_OUT: f32 = 1.0;
-/// The view draws the body again once the camera is this close to the eyes along its boom (m,
-/// `camera::boom_now`): the game's ease (FUN_00070090) comes in from 3-4 m in three frames at 15 fps and
-/// overshoots by a few centimetres on the last (0.045 m from Tex's 3.9). The demo's choice.
+/// The view draws the body again once the camera is no farther than this behind the eyes along its boom (m,
+/// `camera::boom_now`), or past them: the game's ease (FUN_00070090) comes in from 3-4 m in three frames at 15
+/// fps and overshoots the eyes by a few centimetres on the last (the boom's distance under 0: 0.045-0.063 m from
+/// Tex's 3.9-4.1, 0.055 from Brutus's 3.5, which taken as a distance put the arms out of the picture for the frame
+/// after their first, #465's round 4). The demo's choice.
 const ARRIVED: f32 = 0.05;
 
 /// How far ahead of the eye another character's body is looked for when the shots' start is chosen (m): past any
@@ -247,8 +249,9 @@ const REACH_TIME: f32 = 0.3;
 /// square of the sine of the pitch below level: under 1 cm at the default -0.2 rad, 0.15 m at 60 degrees, 0.20 m at the
 /// body view's 85, `camera::BODY_PITCH_DOWN`). From the `los` itself, 0.1-0.2 m ahead of the hips, the chest is right under the
 /// eyes and hides the legs (Hawk's collar and Tex's vest filled the lower half of the picture at 80 degrees); from further
-/// ahead the chest, the belly and the legs are seen as a person looking down at them does, the head bent forward. The
-/// demo's choice.
+/// ahead the feet are seen below the raised arms as a person looking down at them sees them, the head bent forward (from
+/// about 80 degrees down, -1.4 rad; the torso stays behind the arms and the gun, and Brutus's legs under the picture's
+/// edge: #465's tester, kept as it is by the product owner). The demo's choice.
 const LOOK_DOWN_AHEAD: f32 = 0.2;
 
 /// The log's interval (s of the controlled character's clock); BF_FIRST_PERSON_LOG=<s> with a time under it logs the body
@@ -417,9 +420,10 @@ fn raised(p: &Player) -> bool {
 impl FirstPerson {
     /// The eyes this frame, if the controlled character is seen from them (before the follow camera places the
     /// camera): the view is on, nothing suspends it (`suspended`; `blocked`: another camera is the view) and the
-    /// character has been posed. Sets `seen`. The eyes are where the character's step put them (`Raise::at`: its
-    /// head's `los`, smoothed and kept off a wall); the raw `los` point, placed the same way (`place_eyes`), the frames
-    /// the step hasn't (the view's first, before its state is made), the pivot's for a head without one (`EYE_UP`).
+    /// character has been posed. Sets `seen`. The eyes are the ones the character's step smoothed (`Raise::eye`, once it
+    /// has placed them: `Raise::at`), placed on the root where the collision has left it (`place_eyes`: the step's root
+    /// may be in a wall the collision then pushed it out of); the raw `los` point, placed the same way, the frames the
+    /// step hasn't (the view's first, before its state is made); the pivot's for a head without one (`EYE_UP`).
     pub fn begin(&mut self, p: &Player, blocked: bool) -> Option<camera::Eye> {
         // (turned off: the body stays out of the picture until the camera is out of it)
         self.leaving = !self.on && (self.leaving || self.seen) && near_eyes(p);
@@ -429,7 +433,10 @@ impl FirstPerson {
             return None;
         }
         let root = p.position + Vec3::Y * (p.height + p.lift_now);
-        let at = p.fp_body.as_ref().and_then(|r| r.at).or_else(|| los_now(p, l).map(|eye| place_eyes(p, l, root, eye))).unwrap_or_else(|| headless_eyes(p));
+        let at = match p.fp_body.as_ref().filter(|r| r.at.is_some()) {
+            Some(r) => r.eye.map_or_else(|| headless_eyes(p), |stages| place_eyes(p, l, root, root, stages[1])),
+            None => los_now(p, l).map_or_else(|| headless_eyes(p), |eye| place_eyes(p, l, root, root, eye)),
+        };
         self.seen = true;
         Some(camera::Eye { at: at + camera::aim_turn(p) * self.out })
     }
@@ -451,7 +458,7 @@ impl FirstPerson {
     /// raised its arms (`raised`), its head cut out of the meshes (`headless`), but for the scope.
     pub fn hides_body(&self, p: &Player) -> bool {
         if self.seen {
-            p.zoom > 1.0 || (near_eyes(p) && (camera::boom_now(p).abs() > ARRIVED || !raised(p)))
+            p.zoom > 1.0 || (near_eyes(p) && (camera::boom_now(p) > ARRIVED || !raised(p)))
         } else if self.leaving {
             near_eyes(p)
         } else {
@@ -484,10 +491,11 @@ fn eye_heading(p: &Player, l: &Loaded) -> f32 {
     p.cam_yaw - if l.weapons.is_empty() { 0.0 } else { p.muzzle_off }
 }
 
-/// The eyes `at` kept off a wall (`EYE_CLEARANCE`): the way from the root's column (`root`'s x and z) at the eyes' height
-/// to them, held short of what it meets. A wall between them and the column brings them back toward it.
-fn off_wall(root: Vec3, at: Vec3) -> Vec3 {
-    let column = Vec3::new(root.x, at.y, root.z);
+/// The eyes `at` kept off a wall (`EYE_CLEARANCE`): the way from the body's column (`from`'s x and z, a place outside the
+/// walls: `place_eyes`) at the eyes' height to them, held short of what it meets. A wall between them and the column
+/// brings them back toward it.
+fn off_wall(from: Vec3, at: Vec3) -> Vec3 {
+    let column = Vec3::new(from.x, at.y, from.z);
     let flat = at - column;
     let long = flat.length();
     if long <= 1e-3 {
@@ -507,14 +515,18 @@ fn los_now(p: &Player, l: &Loaded) -> Option<Vec3> {
 
 /// The eyes in the world from their place in the model's space (`eye`) on the root node at `root`: carried over the
 /// root by the heading the body turns to (`eye_heading`), not the one it has; moved ahead along the aim's heading as
-/// the aim looks down, so the legs are seen past the chest (`LOOK_DOWN_AHEAD`); kept off a wall from the root's column
-/// (`off_wall`). The step's (`raise`) and the view's first frame's (`FirstPerson::begin`): the first frame took the
-/// body's own heading and no wall test, and a body turned away from the aim (Brutus at his spawn, his back to a wall)
-/// put the eyes 0.7 m behind him for two frames (#465 review).
-fn place_eyes(p: &Player, l: &Loaded, root: Vec3, eye: Vec3) -> Vec3 {
+/// the aim looks down, so the feet are seen past the chest (`LOOK_DOWN_AHEAD`); kept off a wall from the column of
+/// `from` (`off_wall`), a place outside the walls: the root where the collision has left it (`FirstPerson::begin`), or
+/// before the collision, in the step (`raise`), where it left the root last frame (`Player::prev_xz`). The step's root
+/// has moved and not yet been pushed out of what it moved into: from in a pillar the wall test met nothing, and the
+/// eyes were left in it (Tex running into one at a 15 fps step) or behind the head (Hawk backing into one, the neck's
+/// cap in the picture, #465 test). The first frame once took the body's own heading and no wall test, and a body
+/// turned away from the aim (Brutus at his spawn, his back to a wall) put the eyes 0.7 m behind him for two frames
+/// (#465 review).
+fn place_eyes(p: &Player, l: &Loaded, root: Vec3, from: Vec3, eye: Vec3) -> Vec3 {
     let down = (-p.cam_pitch).sin().max(0.0);
     let ahead = Vec3::new(-p.cam_yaw.sin(), 0.0, -p.cam_yaw.cos()) * (LOOK_DOWN_AHEAD * down * down);
-    off_wall(root, root + Quat::from_rotation_y(eye_heading(p, l)) * eye + ahead)
+    off_wall(from, root + Quat::from_rotation_y(eye_heading(p, l)) * eye + ahead)
 }
 
 /// The camera-space rotation that turns a gun (its barrel along `barrel` in its own frame, its `up`
@@ -638,10 +650,11 @@ fn off_grip(gun: &Mat4, w: &HeldWeapon, hand: &Mat4, support: Option<Vec3>) -> O
     OffGrip { line, fore }
 }
 
-/// The weapon-type (`WeaponDef::weapon_type`) of the heavy guns, the cannons and the Minigun (the RVG50, the Therm Sweeper,
-/// the Sweeper V, the Saryl-99, the LZR-50, the A50 Bioreactive): their FOREGRIP is a side handle 0.42-0.43 m left of the
-/// barrel's line and 0.6-0.7 m ahead of the trigger grip (objects-*.xml, the hardpoint h_ea5e02f2), where a rifle's is on
-/// its fore end 0.11 m under it.
+/// The weapon-type (`WeaponDef::weapon_type`) of the heavy guns, the cannons and the Minigun (the RVG50 Minigun, the Therm
+/// Sweeper, the Sweeper V, the Saryl-99, the Confed LZR-50, the A50 Bioreactive, the Jax-iC, the PU Cutter, the Rail CLVR:
+/// every weapon-type 2 in the levels' objecttypes-*.xml): their FOREGRIP is a side handle 0.42-0.43 m left of the barrel's
+/// line and 0.66 m ahead of the trigger grip (objects-*.xml, the hardpoint h_ea5e02f2), where a rifle's is on its fore end
+/// 0.11 m under it.
 const HANDLE_CLASS: i64 = 2;
 
 /// Whether the off hand holds the gun `w` by its handle (`on_handle`): a heavy gun's (`HANDLE_CLASS`) with a FOREGRIP.
@@ -808,10 +821,10 @@ pub struct Raise {
     /// the body it is for (its root entity) and its bones
     root: Option<Entity>,
     skeleton: Option<Skeleton>,
-    /// the eyes' two low-passes (`BODY_EYE_TIME`), in the model's space
+    /// the eyes' two low-passes (`BODY_EYE_TIME`), in the model's space: the second is the eyes
     eye: Option<[Vec3; 2]>,
-    /// this frame's eyes in the world, once the step has placed them (`FirstPerson::place` puts the camera there);
-    /// cleared at each frame's end
+    /// this frame's eyes in the world as the step placed them, which the arms are raised for, once it has (the camera
+    /// goes to `eye` placed again on the root the collision leaves, `FirstPerson::begin`); cleared at each frame's end
     at: Option<Vec3>,
     /// each hand's IK weight (0 its clip's place, 1 the held one; right, left), and the off hand's on the gun
     weights: [f32; 2],
@@ -907,8 +920,10 @@ pub fn raise(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)], base: &[(Qua
     let eye = stages[1];
     let bob = raw - eye;
     // (carried over the root by the heading the body turns to, not the one it has: the aim's, less the gun's yaw in the
-    // pose; ahead as the aim looks down; off a wall: `place_eyes`)
-    let at = place_eyes(p, l, model.w_axis.truncate(), eye);
+    // stance; ahead as the aim looks down; off a wall from where the root was last pushed out of the walls, as this
+    // step's root hasn't been yet: `place_eyes`. The camera goes to them again from the root the collision leaves,
+    // `FirstPerson::begin`)
+    let at = place_eyes(p, l, model.w_axis.truncate(), Vec3::new(p.prev_xz.x, 0.0, p.prev_xz.y), eye);
     r.at = Some(at);
     let log = std::env::var("BF_FIRST_PERSON_LOG").is_ok() && (fresh || p.sim_time >= r.log_at);
     // ---- the arms ----
@@ -1493,6 +1508,9 @@ mod headless {
             return;
         }
         // (the body that was cut is whole again; a body that's gone leaves nothing to restore)
+        if fp.headless.root.is_some() && std::env::var("BF_FIRST_PERSON_LOG").is_ok() {
+            println!("t={:.2} first person body: the head put back, the camera {:.3} m out from the eyes", player.sim_time, camera::boom_now(&player));
+        }
         for (handle, original) in fp.headless.cut.drain(..) {
             if let Some(mesh) = meshes.get_mut(&handle) {
                 *mesh = original;
@@ -1525,7 +1543,8 @@ mod headless {
             }
         }
         if std::env::var("BF_FIRST_PERSON_LOG").is_ok() {
-            println!("first person body: {} triangles of {} after the head's cut and its {caps} caps, {} meshes", triangles.0, triangles.1, kept.len());
+            println!("t={:.2} first person body: {} triangles of {} after the head's cut and its {caps} caps, {} meshes, the camera {:.3} m out from \
+                      the eyes", player.sim_time, triangles.0, triangles.1, kept.len(), camera::boom_now(&player));
         }
         fp.headless = Filter { root: Some(root), cut: kept, always: fp.headless.always };
     }

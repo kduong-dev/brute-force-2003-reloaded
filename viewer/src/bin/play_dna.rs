@@ -120,7 +120,10 @@ struct Chip;
 pub fn plugin(app: &mut App) {
     app.init_resource::<TestChipDropped>()
         .add_systems(OnEnter(AppState::Playing), (load_chip.after(setup), |mut d: ResMut<TestChipDropped>| d.0 = false))
-        .add_systems(Update, (drop_chips, take_chips).chain().after(update_player).before(play_sounds)
+        // (after the pickups', whose take ticks the pickup lines (`PickupFeed::tick`): a chip's line put in before the
+        // tick showed a frame early. The two had no order, and the schedule's own pick changed with other systems (#465
+        // moved it); this is the order the schedule had before)
+        .add_systems(Update, (drop_chips, take_chips).chain().after(update_player).after(super::pickups::PickupSystems).before(play_sounds)
             .run_if(in_state(AppState::Playing)));
 }
 

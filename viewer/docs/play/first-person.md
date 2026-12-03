@@ -54,8 +54,9 @@ Read for #268 (todo/268-first-person/leads.md; the code map's [camera](../code-m
 * **Where the support hand goes**: each gun's `off_hand_attach` hardpoint (h_ea5e02f2, weapon.rs `FOREGRIP`), which the
   item-in-hand holder (0x13da00) puts on the character's `left_hand` (h_f8474385, `SUPPORT_HAND`); Tex's carry clips have his
   support hand on it, 2.7 cm off on average (weapon.rs). On a rifle it is on the fore end, 0.11 m under the barrel's line; on
-  the heavy guns (weapon-type 2: the RVG50 Minigun, the Therm Sweeper, the Sweeper V, the Saryl-99, the LZR-50, the A50
-  Bioreactive) it is a **side handle 0.42-0.43 m left of the barrel's line**, 0.6-0.7 m ahead of the trigger grip.
+  the heavy guns (weapon-type 2, every one in the levels' objecttypes: the RVG50 Minigun, the Therm Sweeper, the Sweeper V, the
+  Saryl-99, the Confed LZR-50, the A50 Bioreactive, the Jax-iC, the PU Cutter, the Rail CLVR) it is a **side handle 0.42-0.43 m
+  left of the barrel's line**, 0.66 m ahead of the trigger grip.
 * A free-fly **debug camera** is compiled in and unreachable from the shipped menus (the leads, §1.5); the test tools
   already have a free camera, so nothing of it is used.
 
@@ -82,7 +83,7 @@ once):
   run and 42 cm at Brutus's dash, which they bring to a few centimetres, and a kneel's 0.4-0.5 m drop follows in about a quarter
   of a second. **No turn of the head's**: the camera turns with the aim.
 * **Carried over the root by the heading the body turns to, not the one it has** (`eye_heading`: the aim's, less the gun's
-  yaw in the pose, `Player::muzzle_off`; the aim's own unarmed). The camera turns with the mouse at once and the body after it
+  yaw in the stance's pose, `Player::muzzle_off`, "The stance"; the aim's own unarmed). The camera turns with the mouse at once and the body after it
   at `TURN_RATE` (9 rad/s), and the head's `los` is 0.1-0.8 m ahead of the hips the body turns about: carried by the body's own
   heading, it swung round the hips under a camera that had already turned (Brutus's eyes slid a metre over three frames after
   a quarter turn of the mouse, Tex's 0.3 m: #465's review). Carried so, they turn with the view and stay put as the body
@@ -93,7 +94,12 @@ once):
   at the feet: from the `los` itself the chest is right under the eyes and hid the legs (Hawk's collar and Tex's vest filled the
   lower half of the picture).
 * **Kept off a wall**: a ray from the root's column at the eyes' height to them, held `EYE_CLEARANCE` 0.25 m short of what it
-  meets (`off_wall`; the pre-#126 scope eye's guard, `git show e25467f^:viewer/src/bin/play.rs`, `camera_pose`).
+  meets (`off_wall`; the pre-#126 scope eye's guard, `git show e25467f^:viewer/src/bin/play.rs`, `camera_pose`). **The column
+  is one outside the walls**: the camera's eyes are placed again on the root where the collision has left it (`begin`, after
+  the step), and the step's own (`raise`, which the arms are raised for) test from where the root was left the frame before
+  (`Player::prev_xz`). The step moves the root before the collision pushes it out of what it moved into, and a ray from inside
+  a pillar meets nothing: at a 15 fps step Tex running into one had his eyes inside it (the floor past it in the picture) and
+  Hawk backing into one had hers behind her head (her hair and the neck's cap filling the picture; #465's tester, round 3).
 * **The view's first frames**, before the step has made its state (the camera still coming in to the eyes), take the `los`
   point from the last pose, placed the same way (`place_eyes`). #465's first form took the body's own heading there and no wall
   test, so a body turned away from the aim put the eyes behind it and, nose to a wall, through it (the reviewer's finding).
@@ -103,7 +109,9 @@ once):
   under 60 degrees down (P off, or the scope taken, while looking down past it) isn't snapped up: it is held as the limit and
   **eased back up** to 60 (`camera::ease_pitch`, `PITCH_EASE_TIME` 0.1 s, all but there in a third of a second, as the camera
   eases out of the eyes), and the hooks that set the aim every frame keep the eased turn (`Rig::hook_turn`), as they keep the
-  scope's re-aim. #465's first form snapped it 20-25 degrees in one frame on P, and let the scope look down to 85.
+  scope's re-aim, and give it back when the view looks down again (`Rig::eased`: P off and on again left the autopilot at the
+  eased -1.047 for good, the reviewer's; now at its -1.4 again once the view is back). #465's first form snapped it 20-25
+  degrees in one frame on P, and let the scope look down to 85.
 
 | Head and eyes, m, in the idle | Tex | Brutus | Flint | Hawk |
 |---|---|---|---|---|
@@ -133,8 +141,12 @@ to their third-person places every frame as before; only the controlled one is f
 * **The body** is hidden by distance: `hides_body_within` (the game's rule, 0.15 m from the near plane, widened to 1 m,
   `BODY_OUT`, on the way in and out, so the camera never shows the head's and the chest's insides: the body vanishes as the
   camera comes within a metre of the head and comes back as it leaves). It is drawn again once the camera has come in to the
-  eyes (`ARRIVED`, 0.05 m along its boom: the game's ease overshoots by a few centimetres) and the step has raised the arms,
-  the head cut out of its meshes; in the scope it is hidden as in the third person.
+  eyes (`ARRIVED`: no more than 0.05 m behind them along its boom, or past them, where the game's ease overshoots by a few
+  centimetres) and the step has raised the arms, the head cut out of its meshes; in the scope it is hidden as in the third
+  person. The overshoot was once taken as a distance, and Brutus's (0.055 m past the eyes) and Tex's (0.063) put the arms out
+  of the picture for the frame after their first (round 4). **The head is cut the frame the camera comes within the metre**,
+  which draws no body: the frame before it, the camera on its way in (1.9 m from Brutus's eyes, 2.2 m from Tex's), shows the
+  body whole with its head (from behind, Brutus's is under his shoulder plates: "Checked").
 * **The scope**: pressing the scope button takes the follow camera's scope view as it does (the camera blends from the
   eyes to the scope's rig by the scope's progress, the field of view narrows, the body and the guns are out of the
   picture, the scope frame is drawn); leaving it blends back and the body is drawn again with its raised gun. Flint's second
@@ -147,8 +159,10 @@ to their third-person places every frame as before; only the controlled one is f
 
 The character's **whole body on its own clips** (the stand, the walk, the run, the crouch, the jump, the fire, the reload,
 the switch, the throw, an item's use), **its head and neck cut out of its meshes**, its gun **raised into the picture by its
-own arms**: looking down shows the torso, the legs and the feet as they walk, and the body casts its shadow (without the
-head). Everything here is the demo's; the clips, the meshes, the hardpoints and the skeleton are the game's.
+own arms**: looking far down shows the feet as they walk below the raised arms, and the body casts its shadow (without the
+head). Everything here is the demo's; the clips, the meshes, the hardpoints and the skeleton are the game's. (How much of the
+body shows looking down is the product owner's call, kept as it is: the feet from about 80 degrees down, -1.4 to -1.48 rad,
+the torso never, behind the arms and the gun, and Brutus's legs not at all, "Not done".)
 
 * **The stance.** `Player::fp_ready`, set on the controlled character while the view is up, joins the conditions of
   `upper_aim` in play.rs `step_player` (the right mouse, the post-shot hold, a skill holding the gun up): the ready pose of
@@ -158,10 +172,15 @@ head). Everything here is the demo's; the clips, the meshes, the hardpoints and 
   character** (`Player::held`, the script's walk: a script's start holds it some seconds before its camera is the view,
   #268's tester's A4). **The aim pose's pitch is left out** (play.rs, the aim pose's `dpitch`): in the third person it bends
   the spine toward the crosshair, which from the eyes moved them 0.22-0.37 m into the chest as the aim looked down; the IK
-  aims the gun at the crosshair by itself. Its yaw stays. **The standing body doesn't turn with the gun's swing in a clip**
-  (play.rs, `muzzle_off` held while a switch, a reload, a throw, an item's use, a skill's toggle or the alert plays): the raised
-  stance turns the standing body to put the gun on the crosshair (`stand_aim_yaw`, by the barrel's yaw in the pose), and a
-  switch's reach to the back swung Tex's body half a turn round under the camera.
+  aims the gun at the crosshair by itself. Its yaw stays. **The body turns by the gun's yaw in the stance's pose, not in the
+  clips'** (play.rs, `muzzle_off` taken from the pose before the upper-body clips, `fp_base`, with Kingman's arms swapped as
+  drawn): the raised stance turns the standing body to put the gun on the crosshair (`stand_aim_yaw`, by the barrel's yaw in
+  the pose), the side steps turn it to the aim less that yaw, and the eyes are carried by the same heading (`eye_heading`).
+  Taken from the drawn pose, a switch's reach to the back swung Tex's body half a turn round under the camera. #465's second
+  form held the yaw while a switch, a reload, a throw, an item's use, a skill's toggle or the alert played instead, and it
+  went stale: a side step begun under a reload or a switch ran along the stance's heading of the moment before (Flint with A
+  held ran 11 m straight ahead after a reload: the reviewer's repro, round 3). From the stance's pose it runs left
+  (`BF_HEADING_LOG`, "Checked").
 * **The gait** (play.rs `step_player`, the `fp_moves` branch). Moving without the right mouse, the third person's free run
   turns the body to the move; from the eyes that swung the body round under the camera (backing off turned it to face the
   camera, its vest filling the picture, and a strafe turned it side-on: #465's review). In the view the body keeps turned to the
@@ -193,7 +212,7 @@ head). Everything here is the demo's; the clips, the meshes, the hardpoints and 
 |---|---|---|
 | 0, pistols (LZR-10, Foley 356 Tact, Kman Auto) | 0.15 right, 0.19 down, 0.40 ahead | 5 degrees |
 | 1, rifles (LZR-23, Feral Cutter, Bower 20, L-Shot-50) | 0.15, 0.21, 0.34 | 3 |
-| 2, the heavy guns (the Minigun, the Sweepers, the LZR-50) | 0.19, 0.26, 0.36 (moved in for the handle, below) | 3 |
+| 2, the heavy guns (the Minigun, the Sweepers and the cannons: the Saryl-99, the LZR-50, the Jax-iC ...) | 0.19, 0.26, 0.36 (moved in for the handle, below) | 3 |
 
 * **Into the arms' reach** (`within_reach`). A hold is a place in the camera's space and the arms hang from the shoulders, which
   aren't where the eyes are: the `los` eyes are 0.1-0.2 m ahead of Tex's, Flint's and Hawk's shoulders and **0.6 m ahead of
@@ -299,15 +318,57 @@ tracer 0.2-0.3 m long, rising at 48-71 degrees; #268's A7).
 
 ## Checked
 
+### The review's and the tester's findings (#465's fourth round)
+
+Every run `BF_MUTE=1 BF_BACKGROUND=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=<n>`; the frames and sheets are in the developer's
+scratchpad `t465dev/r5/`.
+
+* **The heading under a clip** (the reviewer's repro: `BF_MAP=flat BF_NO_SQUAD=1 BF_CHARACTER=1 BF_FIRST_PERSON=1
+  BF_TEST_GOTO=0,0,0,-30 BF_TEST_STRAFE=-1,0 BF_TEST_CLIP=5 BF_TEST_RELOAD=0.6 BF_CAMERA_PITCH=-0.35 BF_HEADING_LOG=1`, 70
+  frames; `strafe_clips.png`): Flint's root turns to +1.42 rad for the side run by 1.6 s and she runs left, at x -8.46 m by
+  2.4 s, z -2.9 (the autopilot turning the aim after its goal); with `BF_TEST_SWITCH=0.6` instead +1.45, x -8.51 by 2.4 s;
+  with `BF_TEST_AIM=1` (her scope's first level, the picture the scope's when the reload is done) +1.48-1.53, walking left,
+  x -1.93 by 2.4 s and z -0.42, where the build before went 2.46 m straight ahead first. Tex's switch standing
+  (`BF_CHARACTER=3 BF_TEST_GOTO=0,0,0,0 BF_TEST_SWITCH=1.0`): his heading moves at most 15 degrees (+0.188, +0.011, -0.075
+  rad), no half turn.
+* **The eyes against a pillar** (#465's tester's repros, `--test BF_MAP=flat BF_NO_SQUAD=1 BF_FIRST_PERSON=1
+  BF_TEST_GOTO=0,0,0,-30`; `hawk_wall_cmp.png`, `tex_wall_cmp.png`, the build before above this one): Hawk backing into one
+  (`BF_CHARACTER=2 BF_CAMERA_PITCH=-0.35 BF_TEST_STRAFE=0,-1`, frames 70-104) has the floor ahead and her pistol in the picture
+  where the build before had her hair and the neck's cap filling it; Tex running into one (`BF_CHARACTER=3
+  BF_CAMERA_PITCH=-0.1`, frames 55-79) has its face filling the picture, its edge at the right as he slides along it, where the
+  build before showed the floor past it from inside.
+* **P into the view, Brutus** (#465's tester's frame 53: `--test BF_MAP=flat BF_NO_SQUAD=1 BF_FIRST_PERSON=1 BF_CHARACTER=0
+  BF_CAMERA_YAW=3.1416 BF_CAMERA_PITCH=-0.1 BF_TEST_FIRST_PERSON=1.5,3.5,5.5 BF_FIRST_PERSON_LOG=1 BF_CAMERA_LOG=1`;
+  `ptog6_52_59.png`): frame 53 is the camera 1.894 m out on its way in, the body whole; the head's cut is logged at 3.67 s with
+  the camera 0.323 m out (frame 54, no body drawn), the arms up from frame 55. The head isn't cut at frame 53: it is under his
+  shoulder plates from behind, as in the third person's frames before it. Against the same run with his head cut out in the third
+  person too (`BF_FIRST_PERSON_HEADLESS=1`; `headless_diff.png`), frames 52 and 53 differ only in a sliver at his shoulder and in
+  the head's shadow on the floor. With the overshoot taken as a distance (`ARRIVED`, above), frame 56 had no arms (the camera
+  0.055 m past the eyes), nor did Tex's (`BF_CHARACTER=3 BF_CAMERA_PITCH=-0.1 BF_TEST_FIRST_PERSON=1.5,3.5`, 0.063 m); now
+  each draws the arms from frame 55 on (`ptog6_52_59.png`, `ptog_tex_r5_r6.png`, the build before above this one).
+* **The hooks' pitch after P off and on** (`BF_TEST_GOTO=0,0,0,-30 BF_CAMERA_PITCH=-1.4 BF_TEST_FIRST_PERSON=1.0,2.5
+  BF_CAMERA_LOG=1`): eased to -1.0472 with the view off, back at -1.4 by 2.93 s once the view is on; the build before stayed at
+  -1.0472.
+* **The Jax-iC** (e34, Tex's start gun: `BF_MAP=e34 BF_NO_SQUAD=1 BF_TEST_GOTO=-91.39,-86.83,-91.39,-86.83 BF_FIRST_PERSON=1`,
+  `BF_FIRST_PERSON_LOG=0.5`, and `BF_TEST_FIRE=hip`; `jax_crop.png`): held in both hands, the left on the side handle (0.000 m
+  off its FOREGRIP as drawn, 0.15-0.18 m in the clips' pose), the gun low in the lower right, its prongs toward the crosshair
+  and the flash at its front when it fires.
+* **Flint's aimed strafe after the reload** shows the scope's picture (the teal ring) at frames 8, 38 and 44: `BF_TEST_AIM=1`
+  is the scope's first level for her gun, dropped through the reload; the build before shows the same.
+
 ### The body view alone (#465's second round)
 
 **With the view off the game is the one before it.** With the baseline `bf_main/bf_play_7e2866a.exe` (main at #268's merge) and
-this build (`BF_CAPTURE`, 15 fps, `tools/capture_diff.py frames`): **0 of the pictures differ** in each of nine scenes: e34 with
+this build (`BF_CAPTURE`, 15 fps, `tools/capture_diff.py frames`): **0 of the pictures differ** in each of ten scenes (the fourth
+round's build; the tenth added then): e34 with
 `BF_TEST_GOTO`, `BF_TEST_TRIGGER`, `BF_TEST_RELOAD` and `BF_TEST_THROW` (150), e34's opening with its cutscene (90), Flint's scope in,
 level 2 and out then fire and reload (120), a death and its guns' drop (60), a hand-over (100), a test session's play with fire (90),
 a switch, a reload and a throw on the flat floor (110), **a weapon pickup** on the test map (`--test BF_MAP=flat
 BF_TEST_GOTO=0,0,0,-1.8 BF_TEST_WALK=1 BF_TEST_GUN="L-Shot-50,3.0,0.0" BF_TEST_SWAP=5 BF_WEAPON_LOG=1`: Tex lets the LZR-23 go at
-5.67 s and takes the L-Shot-50 at 6.00 s, 120) and Tex's Berserker firing (75). The removal of the gun view touched the dropped
+5.67 s and takes the L-Shot-50 at 6.00 s, 120), Tex's Berserker firing (75) and **a lone death and respawn** on the test map
+(`--test BF_MAP=flat BF_TEST_SQUAD=none BF_TEST_DIE=2`, 200: #465's tester's, where the third round's build showed "Memory Chip
+Recovered!" a frame early, at frames 90-91 and 152-159, as #465's systems had moved the schedule's order of the chip's take and the
+pickups', [squad/memory-chip.md](../squad/memory-chip.md)). The removal of the gun view touched the dropped
 guns' place (`update_weapons`, play_weapon_pickups.rs `release`) and the shots' effects (`weapon_fx`), which the third person uses:
 the death, the pickup and the fire scenes cover them. (A first try at the pickup, Tex standing with a Bower 20 laid 1.2 m ahead,
 never swapped: the gun was behind the camera's look, so it was no target; the log shows no use.)
@@ -474,13 +535,33 @@ eyes not moved, one just over it moved as little), a gun's turn onto its aim wit
   over a second (Tex), and **a slide down ground too steep to climb** turns the body side-on and low (e34 after a hand-over to Flint,
   `BF_TEST_GOTO=-91.39,-86.83,-91.39,-130 BF_TEST_SELECT=1,2.0`, the hill ahead of the start at 4.4-5.1 s): the slope fills the
   picture close up and the raised gun is inside it, out of sight, for about a second.
-* **P into the view** leaves three frames of an empty picture (the camera in, the body not yet drawn), and the eyes of its first
-  two frames are the last pose's (the third person's stance) where the step's are the raised stance's: Brutus's moved 0.45 m
-  sideways between the second and the third frame of the wall test ("Checked"). **P out of it** shows the body see-through as
-  the camera leaves.
-* **The Jax-iC** (Tex's gun at e34's start) is drawn with its side tube lying across the picture, pointing left (as #268's gun
-  view had it): its muzzle hardpoint's direction, which the aim turns onto the crosshair, isn't along that tube. Not looked into.
-* Hawk's stealth (her skin's fade and refraction) fades her body and gun in the view as in the third person (not looked at).
+* **P into the view** leaves one frame of an empty picture (the camera 0.3-0.4 m from the eyes, the body out of the picture),
+  after one of the body whole as the camera comes in (1.9-2.2 m from the eyes); the arms are up from the third frame (round 4,
+  Brutus and Tex; #465's first round counted three empty frames). The eyes of the view's first two frames are the last
+  pose's (the third person's stance) where the step's are the raised stance's: Brutus's moved 0.45 m sideways between the
+  second and the third frame of the wall test ("Checked"). **P out of it** shows the body see-through as the camera leaves.
+* **Near a wall the arms are raised for the step's eyes** (`Raise::at`, their wall test from the root's place the frame before)
+  and the camera is at the eyes placed again on the root the collision has left (`begin`): where the two tests meet the wall at
+  different places, the gun is off its hold in the picture by the difference that frame. Not measured; the frames against the
+  pillars look right (round 4's wall repros, "Checked").
+* **Brutus's scope in and out** moves the camera 0.40, 0.48, 0.24 and 0.10 m in the first four frames in and 0.44, 0.54 and 0.23
+  out (#465's tester, round 3:
+  `--test BF_MAP=flat BF_NO_SQUAD=1 BF_FIRST_PERSON=1 BF_CHARACTER=0 BF_TEST_WEAPON="L-Shot-50" BF_TEST_SCOPE_PRESS=1.5,2.5,3.8
+  BF_CAMERA_PITCH=-0.1 BF_CAMERA_LOG=1`; Flint's 0.10-0.25 m): the camera's pivot is his eyes blended into the scope's pivot by
+  the scope's progress, and his eyes are 0.71 m ahead of his root where the scope's camera is 0.5 m behind it, so the blend
+  carries the camera 1.25 m in the frames the field of view takes to narrow (70 to 28, 17.5 and 16 degrees; the third person's
+  camera moves 1.2 m in one). Not changed: a slower blend would lag the scope's own progress, for every character.
+* **The Jax-iC** (Tex's gun at e34's start; a heavy gun, weapon-type 2) is held as the Minigun is: his left hand on its side handle
+  in the lower left (0.000 m off its FOREGRIP as drawn), the bar from the handle along the picture's bottom edge, the gun low in
+  the lower right with its prongs toward the crosshair and the flash at its front, moved in 0.50-0.51 m (`t465dev/r5/jax_crop.png`,
+  "Checked"). #268's gun view drew it with its side tube lying across the picture; the hold, the class's guess, is what is left.
+* **The product owner's calls, kept as they are** (#465's tester, round 3):
+  * **Looking down** shows the feet only near the view's limit (-1.4 to -1.48 rad), never the torso (the raised arms and the gun
+    are between it and the eyes), and **Brutus no legs** at all (his eyes are 0.76 m ahead of his hips).
+  * **The steep tracer at close range** (#268's A7, below): a muzzle just short of what the crosshair is on fires from under the
+    ray steeply up to it.
+  * **Stealth hides the arms and the gun**: Hawk's stealth (her skin's fade and refraction) fades her body and her gun in the view
+    as it does in the third person, her raised arms and gun with them (#465's tester).
 * The squad's members' depth fade by the camera (`body_alpha`) takes the eye as the camera's place: a squadmate right at
   the camera is faded.
 * A level's pillar or wall the camera is *inside* (the flat floor's pillars aren't solid to the eyes) shows a flat colour: only
@@ -493,7 +574,7 @@ eyes not moved, one just over it moved as little), a gun's turn onto its aim wit
     move, the first suspect); the body view keeps to it within 0.05 m in 18 m ("Checked").
   * A7: a short, sideways tracer near a face (a shot that leaves the eye at a close target, the first suspect). The body view's
     pillar and wall shots show a cause of a short steep one: a muzzle just short of what the crosshair is on fires from under
-    the ray up to it ("The shots").
+    the ray up to it ("The shots"). Kept as it is, the product owner's call (above).
 * **The pad**: nothing is bound (#456); the key is P.
 
 ## History: #268's gun view and arms view (removed by #465)

@@ -77,16 +77,23 @@ fn looks_down(p: &Player) -> bool {
 const PITCH_EASE_TIME: f32 = 0.1;
 
 /// A pitch the first-person view left under the game's limit (`pitch_limits`: turned off, or scoped, looking down past it)
-/// eased back up to it (#465, `PITCH_EASE_TIME`); nothing else while the view looks down or the pitch is within the limit.
+/// eased back up to it (#465, `PITCH_EASE_TIME`); nothing else while the pitch is within the limit. While the view looks
+/// down the hooks' own pitch is theirs again (`Rig::eased`).
 pub fn ease_pitch(p: &mut Player, dt: f32) {
-    if looks_down(p) || p.cam_pitch >= -PITCH_LIMIT {
+    if looks_down(p) {
+        p.rig.hook_turn.y -= std::mem::take(&mut p.rig.eased);
+        return;
+    }
+    if p.cam_pitch >= -PITCH_LIMIT {
         return;
     }
     let to = p.cam_pitch + (-PITCH_LIMIT - p.cam_pitch) * (1.0 - (-dt / PITCH_EASE_TIME).exp());
     let to = if to > -PITCH_LIMIT - 1e-4 { -PITCH_LIMIT } else { to };
     // (kept by the hooks that set the aim each frame, as the scope's re-aim's turn is, `Rig::hook_turn`: else they would
-    // pull it back down to theirs once a re-aim ends)
+    // pull it back down to theirs once a re-aim ends; until the view looks down again, `Rig::eased`: BF_TEST_GOTO's
+    // aim stayed at the eased pitch after P off and on)
     p.rig.hook_turn.y += to - p.cam_pitch;
+    p.rig.eased += to - p.cam_pitch;
     p.cam_pitch = to;
 }
 /// 0x1283eb: the boom's distance is x (1 + DOLLY_PER_PITCH x the aim pitch) (0x3a5380): x0.58 at
@@ -334,6 +341,9 @@ pub struct Rig {
     /// every frame (BF_TEST_GOTO's BF_CAMERA_PITCH, BF_TEST_SWEEP) add to theirs, so a scope's
     /// re-aim holds under them as it does under the mouse
     pub hook_turn: Vec2,
+    /// the part of `hook_turn`'s pitch the first-person view's ease gave it (`ease_pitch`, #465), taken back out when
+    /// the view looks down again, so the hooks' own pitch comes back with it
+    eased: f32,
     /// in the scope last frame (its level above 0)
     scoped: bool,
     /// BF_CAMERA_LOG's next line (sim time)
@@ -348,7 +358,7 @@ impl Default for Rig {
     fn default() -> Self {
         Rig { cut: true, leash: Leash::default(), height: DeadZone::default(), pivot: Vec3::ZERO, dir: Vec3::Z, distance: 0.0, speed: 0.0,
               wanted: 0.0, wall: Wall::Clear, target: 0.0, at: Vec3::ZERO, turn: Quat::IDENTITY, shift: 0.0, alpha: 1.0,
-              alpha_timer: RISE_TIME, cover: 0.0, reaim: None, hook_turn: Vec2::ZERO, scoped: false, log_at: 0.0, wall_cut: false }
+              alpha_timer: RISE_TIME, cover: 0.0, reaim: None, hook_turn: Vec2::ZERO, eased: 0.0, scoped: false, log_at: 0.0, wall_cut: false }
     }
 }
 
@@ -657,7 +667,7 @@ pub fn hides_body_within(p: &Player, within: f32) -> bool {
 
 /// How far the camera is out along its boom from the pivot it hangs from (m, the eased distance, cam+0x190): the
 /// first-person view (#465) shows the body only once the camera has come in to the eyes, where it is about 0 (the
-/// ease overshoots by a few centimetres on its last frames).
+/// ease overshoots the eyes by a few centimetres on its last frames: under 0 then).
 pub fn boom_now(p: &Player) -> f32 {
     p.rig.distance
 }
