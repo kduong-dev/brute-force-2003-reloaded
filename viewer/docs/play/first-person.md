@@ -329,8 +329,11 @@ scratchpad `t465dev/r5/`.
   2.4 s, z -2.9 (the autopilot turning the aim after its goal); with `BF_TEST_SWITCH=0.6` instead +1.45, x -8.51 by 2.4 s;
   with `BF_TEST_AIM=1` (her scope's first level, the picture the scope's when the reload is done) +1.48-1.53, walking left,
   x -1.93 by 2.4 s and z -0.42, where the build before went 2.46 m straight ahead first. Tex's switch standing
-  (`BF_CHARACTER=3 BF_TEST_GOTO=0,0,0,0 BF_TEST_SWITCH=1.0`): his heading moves at most 15 degrees (+0.188, +0.011, -0.075
-  rad), no half turn.
+  (`--test BF_MAP=flat BF_NO_SQUAD=1 BF_CHARACTER=3 BF_FIRST_PERSON=1 BF_TEST_GOTO=0,0,0,0 BF_TEST_SWITCH=1.0
+  BF_CAMERA_PITCH=-0.35 BF_HEADING_LOG=1`, round 5, `t465dev/r7/tex_switch*`): his heading swings 21 degrees in one frame
+  and back the next (+0.160, -0.200 at 1.13 s, +0.011 rad), then stays within 0.11 rad of the aim; no half turn. Main's
+  aimed third person makes the same swing on that frame (+0.173 to -0.193), then turns on to -2.87 by 1.93 s (main's
+  build, `BF_TEST_AIM=1` in place of `BF_FIRST_PERSON=1`).
 * **The eyes against a pillar** (#465's tester's repros, `--test BF_MAP=flat BF_NO_SQUAD=1 BF_FIRST_PERSON=1
   BF_TEST_GOTO=0,0,0,-30`; `hawk_wall_cmp.png`, `tex_wall_cmp.png`, the build before above this one): Hawk backing into one
   (`BF_CHARACTER=2 BF_CAMERA_PITCH=-0.35 BF_TEST_STRAFE=0,-1`, frames 70-104) has the floor ahead and her pistol in the picture
@@ -359,8 +362,8 @@ scratchpad `t465dev/r5/`.
 ### The body view alone (#465's second round)
 
 **With the view off the game is the one before it.** With the baseline `bf_main/bf_play_7e2866a.exe` (main at #268's merge) and
-this build (`BF_CAPTURE`, 15 fps, `tools/capture_diff.py frames`): **0 of the pictures differ** in each of ten scenes (the fourth
-round's build; the tenth added then): e34 with
+this build (`BF_CAPTURE`, 15 fps, `tools/capture_diff.py frames`): **0 of the pictures differ** in each of thirteen scenes (the
+fifth round's build; the tenth added in the fourth round, the last three in the fifth): e34 with
 `BF_TEST_GOTO`, `BF_TEST_TRIGGER`, `BF_TEST_RELOAD` and `BF_TEST_THROW` (150), e34's opening with its cutscene (90), Flint's scope in,
 level 2 and out then fire and reload (120), a death and its guns' drop (60), a hand-over (100), a test session's play with fire (90),
 a switch, a reload and a throw on the flat floor (110), **a weapon pickup** on the test map (`--test BF_MAP=flat
@@ -368,7 +371,12 @@ BF_TEST_GOTO=0,0,0,-1.8 BF_TEST_WALK=1 BF_TEST_GUN="L-Shot-50,3.0,0.0" BF_TEST_S
 5.67 s and takes the L-Shot-50 at 6.00 s, 120), Tex's Berserker firing (75) and **a lone death and respawn** on the test map
 (`--test BF_MAP=flat BF_TEST_SQUAD=none BF_TEST_DIE=2`, 200: #465's tester's, where the third round's build showed "Memory Chip
 Recovered!" a frame early, at frames 90-91 and 152-159, as #465's systems had moved the schedule's order of the chip's take and the
-pickups', [squad/memory-chip.md](../squad/memory-chip.md)). The removal of the gun view touched the dropped
+pickups', [squad/memory-chip.md](../squad/memory-chip.md)), **a frag's self-kill** (`--test BF_MAP=flat BF_TEST_SQUAD=none
+BF_TEST_GOTO=0,0,-0.28,-8.07 BF_TEST_GO_AT=1.9 BF_TEST_HEALTH=5 BF_TEST_THROW=1.0,0.1 BF_CAMERA_PITCH=-0.9 BF_PICKUP_LOG=1`, 75:
+the chip dropped at 3.60 s, where the fourth round's build dropped it at 3.53 and frame 52 differed) and **a chip dropped at a
+medkit's press and at its heal** (`--test BF_MAP=flat BF_TEST_SQUAD=none BF_TEST_HEALTH=50 BF_TEST_INV=Medkit:3
+BF_TEST_ITEM=Medkit BF_TEST_MEDKIT=1.53 BF_TEST_CHIP=0,0,1.53` or `0,0,1.80 BF_PICKUP_LOG=1`, 40 each); in the last three the
+`BF_PICKUP_LOG` lines are main's, in main's order. The removal of the gun view touched the dropped
 guns' place (`update_weapons`, play_weapon_pickups.rs `release`) and the shots' effects (`weapon_fx`), which the third person uses:
 the death, the pickup and the fire scenes cover them. (A first try at the pickup, Tex standing with a Bower 20 laid 1.2 m ahead,
 never swapped: the gun was behind the camera's look, so it was no target; the log shows no use.)
@@ -540,10 +548,14 @@ eyes not moved, one just over it moved as little), a gun's turn onto its aim wit
   Brutus and Tex; #465's first round counted three empty frames). The eyes of the view's first two frames are the last
   pose's (the third person's stance) where the step's are the raised stance's: Brutus's moved 0.45 m sideways between the
   second and the third frame of the wall test ("Checked"). **P out of it** shows the body see-through as the camera leaves.
-* **Near a wall the arms are raised for the step's eyes** (`Raise::at`, their wall test from the root's place the frame before)
-  and the camera is at the eyes placed again on the root the collision has left (`begin`): where the two tests meet the wall at
-  different places, the gun is off its hold in the picture by the difference that frame. Not measured; the frames against the
-  pillars look right (round 4's wall repros, "Checked").
+* **Near a wall the gun is off its hold by the collision's push**: the arms are raised in the character's step for the step's
+  eyes (`Raise::at`), placed on the root the step has moved before the collision pushes it out of what it moved into, and the
+  camera is at the eyes placed again on the root the collision has left (`begin`). So the gun is off its hold in the picture by
+  the whole push that frame: 0.43-0.59 m at 15 fps and 0.11-0.15 m at 60 (#465's reviewer, round 4, Tex running into a pillar).
+  It is mainly the push, not the difference between the two eyes' wall tests (from the root's place the frame before, and from
+  the root the collision has left). The frames against the pillars look right (round 4's wall repros, "Checked").
+* **Follow-up, not done: raise the arms after the collision**, for the eyes the camera is given, so a push leaves the gun on
+  its hold.
 * **Brutus's scope in and out** moves the camera 0.40, 0.48, 0.24 and 0.10 m in the first four frames in and 0.44, 0.54 and 0.23
   out (#465's tester, round 3:
   `--test BF_MAP=flat BF_NO_SQUAD=1 BF_FIRST_PERSON=1 BF_CHARACTER=0 BF_TEST_WEAPON="L-Shot-50" BF_TEST_SCOPE_PRESS=1.5,2.5,3.8

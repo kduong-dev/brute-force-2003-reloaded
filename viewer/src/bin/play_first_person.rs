@@ -873,8 +873,10 @@ impl Default for Raise {
 ///    (`BODY_EYE_TIME`), so the head's bob is smoothed and its turn not taken; a jump's height and the root's move are
 ///    the root node's, followed at once. Carried over the root by the heading the body turns to (`eye_heading`), not the
 ///    one it has, so its turn after the aim doesn't swing them round the hips. Moved
-///    ahead along the aim's heading as the aim looks down (`LOOK_DOWN_AHEAD`), kept off a wall from the root's column
-///    (`EYE_CLEARANCE`, `off_wall`). The camera goes there (`Raise::at`).
+///    ahead along the aim's heading as the aim looks down (`LOOK_DOWN_AHEAD`), kept off a wall from the column where the
+///    root was last pushed out of the walls (`Player::prev_xz`; `EYE_CLEARANCE`, `place_eyes`), as this step's root hasn't
+///    been yet. The arms are raised for these eyes (`Raise::at`). The camera goes to the eyes placed again on the root
+///    the collision leaves (`FirstPerson::begin`), so near a wall the gun is off its hold by the collision's push.
 ///  - **The gun hand** to its hold (`HOLDS` by the gun's class, `hold_gun`): the hand that holds the gun in its mount
 ///    there, in the camera's space, the gun aimed at the crosshair's ray. A hold out of the arms' reach is moved in, the
 ///    least way that brings the gun hand's wrist within its shoulder's reach (`GUN_REACH`), under a line below the eyes
