@@ -50,23 +50,51 @@ use super::*;
 /// FUN_0011e7c0 (0x11e7c8): the aim's pitch, which the camera's is, is held to +-60 degrees (+
 /// up). take01 / 10 / 11 / 12 reach exactly +-1.0472 and stay.
 pub const PITCH_LIMIT: f32 = std::f32::consts::FRAC_PI_3;
-/// How far the aim may pitch down in the first-person body view (#465, demo-own; up stays at PITCH_LIMIT): its eyes,
+/// How far the aim may pitch down in the first-person view (#465, demo-own; up stays at PITCH_LIMIT): its eyes,
 /// the head's `los`, are 0.1-0.8 m ahead of the hips and 1.5-2.1 m over the feet, so at the game's 60 degrees, with
 /// the picture's 27.7 degrees under its middle (play.rs FOV_Y), the chest and the legs stay under its bottom edge; at
 /// 85 degrees (1.48 rad) they are in its lower half. The demo's choice.
 pub const BODY_PITCH_DOWN: f32 = 1.48;
 
 /// The aim's pitch limits for the controlled character `p` (down, up; radians, + up): the game's +-PITCH_LIMIT, and
-/// BODY_PITCH_DOWN down while the first-person body view is up (`Player::fp_body`, #465).
+/// BODY_PITCH_DOWN down while the first-person view looks down (`looks_down`, #465). A pitch the view left under the
+/// game's limit (the view turned off or scoped while looking down past it) stays the limit, so nothing snaps it up, and
+/// eases back up to it (`ease_pitch`); the third person's pitch is never under it, so its limit is the game's.
 pub fn pitch_limits(p: &Player) -> (f32, f32) {
-    (if p.fp_body.is_some() { -BODY_PITCH_DOWN } else { -PITCH_LIMIT }, PITCH_LIMIT)
+    (if looks_down(p) { -BODY_PITCH_DOWN } else { (-PITCH_LIMIT).min(p.cam_pitch) }, PITCH_LIMIT)
+}
+
+/// Whether the first-person view lets the aim look down past the game's limit (`BODY_PITCH_DOWN`, #465): its body is up
+/// (`Player::fp_body`) and it isn't scoped, nor zooming in or out, as the scope keeps the game's +-PITCH_LIMIT
+/// (FUN_0011e7c0, which its re-aim clamps to).
+fn looks_down(p: &Player) -> bool {
+    p.fp_body.is_some() && p.scope_level == 0 && p.zoom <= 1.0
+}
+
+/// How fast a pitch left under the game's limit (`pitch_limits`) comes back up to it: the time constant (s) of its ease, a
+/// third of a second to all but there, as the camera eases out of the eyes over (the game's ease, FUN_00070090: three
+/// frames at 15 fps). The demo's choice (#465).
+const PITCH_EASE_TIME: f32 = 0.1;
+
+/// A pitch the first-person view left under the game's limit (`pitch_limits`: turned off, or scoped, looking down past it)
+/// eased back up to it (#465, `PITCH_EASE_TIME`); nothing else while the view looks down or the pitch is within the limit.
+pub fn ease_pitch(p: &mut Player, dt: f32) {
+    if looks_down(p) || p.cam_pitch >= -PITCH_LIMIT {
+        return;
+    }
+    let to = p.cam_pitch + (-PITCH_LIMIT - p.cam_pitch) * (1.0 - (-dt / PITCH_EASE_TIME).exp());
+    let to = if to > -PITCH_LIMIT - 1e-4 { -PITCH_LIMIT } else { to };
+    // (kept by the hooks that set the aim each frame, as the scope's re-aim's turn is, `Rig::hook_turn`: else they would
+    // pull it back down to theirs once a re-aim ends)
+    p.rig.hook_turn.y += to - p.cam_pitch;
+    p.cam_pitch = to;
 }
 /// 0x1283eb: the boom's distance is x (1 + DOLLY_PER_PITCH x the aim pitch) (0x3a5380): x0.58 at
 /// the up limit, x1.42 at the down limit (take01: 5.534 m for Tex's 3.9 at -1.0472).
 const DOLLY_PER_PITCH: f32 = -0.4;
 /// 0x128316: crouched (motion state 6 or 7, or 6 queued) the pivot is at this share of the head's
 /// height (0x3a5154). take07: 30.577 = 29.187 + 0.7 x 1.985.
-pub const CROUCH_PIVOT: f32 = 0.7;
+const CROUCH_PIVOT: f32 = 0.7;
 /// The aim shift (0x1284e1-0x1287fe): the boom gains SHIFT_REACH m (0x40cbd4) along the
 /// crosshair's ray x clamp(SHIFT_RAMP x the timer, 0, 1) (0x3a4fb4) x min(1, the dolly). The timer
 /// (char+0x430) is set to SHIFT_HOLD s (0x40cbd8) every frame the gun is raised (the ready timer
@@ -125,8 +153,8 @@ const CUT_DISTANCE: f32 = 10.0;
 /// is above 0): a pivot SCOPE_PIVOT m above the root node (0x3a4f74) and the camera SCOPE_BOOM m
 /// straight behind it on the aim's axis (0x3f000000 at 0x12894c), both blended in by the progress.
 /// take15 / take16: Flint's boom 0.500 m, up 0.000, the camera ~0.07 m under her head's pivot.
-pub const SCOPE_PIVOT: f32 = 0.5;
-pub const SCOPE_BOOM: f32 = 0.5;
+const SCOPE_PIVOT: f32 = 0.5;
+const SCOPE_BOOM: f32 = 0.5;
 /// FUN_0011be80: the body's alpha (char+0x72c) is 1 while its sphere covers less than COVER_FROM of
 /// the screen (0x40cc0c); from there to COVER_FULL (0x40cc08) ALPHA_STEP - (ALPHA_STEP -
 /// ALPHA_FLOOR) x (1 - x^2), x = 1 - (cover - COVER_FROM) / (COVER_FULL - COVER_FROM) (0x40cc04,
@@ -404,13 +432,13 @@ fn wanted_pivot(p: &Player) -> Vec3 {
 
 /// Whether `p` is kneeling or going down to it (the motion state 6 or 7, or 6 queued), which takes the
 /// pivot down to CROUCH_PIVOT of the head's height.
-pub fn crouched(p: &Player) -> bool {
+fn crouched(p: &Player) -> bool {
     matches!(p.action, Action::Crouching | Action::Crouched)
 }
 
 /// The pivot with the head's height taken at `k` of its standing value (1 standing, CROUCH_PIVOT
-/// kneeling): `wanted_pivot`'s, and the first-person view's eyes' (play_first_person.rs, which eases
-/// `k` itself so the eyes go down and up with a crouch, not all at once).
+/// kneeling): `wanted_pivot`'s, and the first-person view's eyes' for a body with no head to take them
+/// from (play_first_person.rs `headless_eyes`, standing).
 pub fn pivot_with(p: &Player, k: f32) -> Vec3 {
     let feet = p.position.y + GROUND + p.height;
     Vec3::new(p.position.x, feet + p.head_height * k, p.position.z)
@@ -628,7 +656,7 @@ pub fn hides_body_within(p: &Player, within: f32) -> bool {
 }
 
 /// How far the camera is out along its boom from the pivot it hangs from (m, the eased distance, cam+0x190): the
-/// first-person body view (#465) shows the body only once the camera has come in to the eyes, where it is about 0 (the
+/// first-person view (#465) shows the body only once the camera has come in to the eyes, where it is about 0 (the
 /// ease overshoots by a few centimetres on its last frames).
 pub fn boom_now(p: &Player) -> f32 {
     p.rig.distance
@@ -732,7 +760,10 @@ fn reaim(p: &mut Player, dt: f32) {
         return;
     }
     let dir = to.normalize();
-    let pitch = (dir.y.clamp(-1.0, 1.0).asin() - crosshair_tan(p).atan()).clamp(-PITCH_LIMIT, PITCH_LIMIT);
+    // (to the aim's limits: the game's, FUN_0011e7c0, or a pitch the first-person view left under them, which eases up to
+    // them, `pitch_limits`, #465: the re-aim snapped it up at the scope's entry)
+    let (down, up) = pitch_limits(p);
+    let pitch = (dir.y.clamp(-1.0, 1.0).asin() - crosshair_tan(p).atan()).clamp(down, up);
     let yaw = if (p.rig.turn.inverse() * dir).x.abs() > REAIM_SIDE { (-dir.x).atan2(-dir.z) } else { p.cam_yaw };
     p.rig.hook_turn += Vec2::new(wrap_angle(yaw - p.cam_yaw), pitch - p.cam_pitch);
     (p.cam_yaw, p.cam_pitch) = (yaw, pitch);

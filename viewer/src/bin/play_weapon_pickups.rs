@@ -800,8 +800,7 @@ fn release(commands: &mut Commands, p: &mut Player, l: &mut Loaded, game: &Game,
     let Some(held) = l.weapons.get_mut(w) else { return };
     let ammo_type = held.def.ammo_type;
     let clip = release_rounds(reserve, ammo_type, p.ammo.get(w).map_or(0, |a| a[0]), ammo_item(game, ammo_type).is_some());
-    // (a gun the first-person view holds is let go at the size it is drawn at in front of the camera: not at that scale)
-    let at = globals.get(held.entity).map_or(Transform::from_translation(p.position), |g| first_person::unscaled(g.compute_transform()));
+    let at = globals.get(held.entity).map_or(Transform::from_translation(p.position), |g| g.compute_transform());
     let spin = Vec3::new(p.random(100) as f32 - 50.0, p.random(100) as f32 - 50.0, p.random(100) as f32 - 50.0) * (DROP_SPIN / 50.0);
     commands.entity(held.entity).remove::<ChildOf>().insert((at, Visibility::Inherited, pickups::Thrown { velocity: Vec3::ZERO, spin },
                                                               LyingGun { kind: held.def.name, clip, name: 0 }));
@@ -1049,7 +1048,7 @@ mod tests {
     fn held(ammo_type: i64, empty: bool) -> HeldWeapon {
         HeldWeapon { def: WeaponDef { ammo_type, ..default() }, stance: 0, entity: Entity::PLACEHOLDER, spinners: vec![], light: Entity::PLACEHOLDER,
                      data_light: false, flash: Entity::PLACEHOLDER, muzzle: Hardpoint { point: Vec3::ZERO, rot: Quat::IDENTITY }, shell: None,
-                     fire_dir: Vec3::NEG_Z, grip: Vec3::ZERO, left: false, in_hand: None, stow: [None; 3], second_hand: None, empty }
+                     fire_dir: Vec3::NEG_Z, grip: Vec3::ZERO, foregrip: None, left: false, in_hand: None, stow: [None; 3], second_hand: None, empty }
     }
 
     /// The demo's Kingman class (#410) takes a pickup into the slot in his hand, slot 2 too (where

@@ -1,39 +1,29 @@
 //! The first-person view (#268, #465, **demo-own**: Brute Force is third-person and has no first-person
 //! camera, the follow camera of play_camera.rs stays the default and the faithful view). The product
 //! owner's option, toggled in play with P: the camera sits at the controlled character's eyes and
-//! turns with the aim the demo already has, in one of two bodies the owner can compare
-//! (viewer/docs/play/first-person.md):
+//! turns with the aim the demo already has, and the character's whole body is drawn on its own clips,
+//! the head and the neck left out of its meshes (`headless`: each skinned mesh cut where the skin's weight
+//! on the head's bones reaches half, the cut closed with caps), so looking down shows the legs and the
+//! torso (viewer/docs/play/first-person.md). A two-bone IK on each arm (`raise`, in play.rs `step_player`
+//! after the clips, the overlays and the aim and before the joints are written) brings the gun hand to a
+//! place in the lower right of the picture (`HOLDS`), the gun aimed at the crosshair; the off hand follows
+//! its grip on the gun (on a rifle's fore end, a pistol's grip; a heavy gun's side handle, its `off_hand_attach`,
+//! `on_handle`, let go in its reload and kept under the eyes then, `keep_low`); the
+//! game's upper-body clips (a reload, a switch, a throw, an item's use, a pickup) play as an offset from
+//! that place, at half, so they keep their motion. (#268's other body, the gun alone in front of the camera
+//! on procedural motion, is gone, #465: the product owner kept this one.)
 //!
-//!  - **`gun`**: the body is out of the picture (hidden as the follow camera hides it close to the
-//!    camera and in the scope, `FirstPerson::hides_body`) and the game's own gun model hangs in front of
-//!    the camera in the lower right quarter of the picture (`FRAMES`: a place, a length and a toe-in for
-//!    each class of gun, the gun scaled to its class's length), its barrel aimed at the crosshair's ray and
-//!    moved by procedural motion only: a kick back and up with each shot, a bob while walking, a lag
-//!    behind the turn, a dip for a reload and for what takes the hand off the gun (a switch, a throw, an
-//!    item, a pickup), a rise as it comes into view, a draw back from a wall (`viewmodel`). No hand, no
-//!    authored clip.
-//!  - **`body`** (#465): the character's whole body on its own clips, the head and the neck left out of its
-//!    meshes (`headless`: each skinned mesh cut where the skin's weight on the head's bones reaches half, the
-//!    cut closed with caps), so looking down shows the legs and the torso. A two-bone IK on each arm (`raise`,
-//!    in play.rs `step_player` after the clips, the overlays and the aim and before the joints are written)
-//!    brings the gun hand to a view-model place in the lower right of the picture (`HOLDS`), the gun aimed
-//!    at the crosshair; the off hand follows its grip on the gun; the game's upper-body clips (a reload, a
-//!    switch, a throw, an item's use, a pickup) play as an offset from that place, at half, so they keep their motion.
-//!
-//! **The eyes** (`FirstPerson::begin`): in the gun view the game's head pivot (char+0x48c, the follow
-//! camera's own: over the root node, the feet + the head bone's height, x 0.7 kneeling, no bob) lifted and
-//! moved ahead a little, kept off a wall (`Source::Pivot`); in the body view the head's `los` hardpoint as
-//! the character's step posed it, its bob smoothed, its turn not taken (`Source::Body`, `raise`). The head's
-//! `los` over the root node with its height low-passed (`Source::Los`) and the game's scope camera
-//! (`Source::Scope`) are two more (BF_FIRST_PERSON_EYE). The follow camera's rig carries the camera
+//! **The eyes** (`FirstPerson::begin`): the head's `los` hardpoint as the character's step posed it, its
+//! bob smoothed, its turn not taken, carried over the root by the heading the body turns to (`raise`,
+//! `place_eyes`, `Raise::at`). The follow camera's rig carries the camera
 //! there with its boom run in to nothing (play_camera.rs `Eye`), so the view eases in and out by the
 //! game's own ease, and the crosshair, the aim, the shots, the throws and the lock box see the camera
 //! where the eyes are and change nothing of their own.
 //!
 //! **The rules** (the product owner's: "pick and document", #268):
-//!  - P turns the view on and off, F7 changes the body (and turns the view on). They act in play,
-//!    never in the map editor's edit mode (P is the scenery tool's there; on the test map the scenery
-//!    menu opens on `\` in play, play_editor.rs `open_tools`), and not under a menu or a stopped clock.
+//!  - P turns the view on and off. It acts in play, never in the map editor's edit mode (P is the
+//!    scenery tool's there; on the test map the scenery menu opens on `\` in play, play_editor.rs
+//!    `open_tools`), and not under a menu or a stopped clock.
 //!  - The view is the demo's, not a character's: it stays through a squad hand-over (the new character is
 //!    seen from its eyes, heading its own way) and a level switch.
 //!  - **Suspended**, the game's own cameras showing, while a cutscene's camera is the view, the test
@@ -47,38 +37,35 @@
 //!
 //! **Not drawn into the body**: the camera is at the eyes, so the near plane is pulled in (`NEAR`) and the
 //! body's fade by its cover of the screen, which flips between 1 and 0.5 with the pitch from inside it, is
-//! held off. Both bodies take the body out of the picture while the camera passes through it, from `BODY_OUT`
-//! m of the eyes on the way in and out; in `body` it is drawn again once the camera is at the eyes and the arms
-//! are raised, the head cut out of the meshes. No body shadow in `gun`: a hidden body casts none, and the
-//! view-model's gun is kept out of the shadow pass. In `body` the body casts its own, without the head.
+//! held off. The body is out of the picture while the camera passes through it, from `BODY_OUT` m of the
+//! eyes on the way in and out, and drawn again once the camera is at the eyes and the arms are raised, the
+//! head cut out of the meshes. It casts its own shadow, without the head.
 //!
-//! **The shots** leave the view-model's muzzle in `gun` (`Player::view_muzzle`, play.rs `step_player`):
-//! toward what the crosshair is on, as always, so the tracer starts where the flash is; in `body` the
-//! muzzle of the raised gun in the hand. In both they leave the eye instead, at most 0.3 m along the
-//! crosshair's ray as in the scope, when what the crosshair is on (a wall, the ground at the feet, a locked
-//! character) or another character's body is nearer than the muzzle, which is 0.6-1.2 m ahead of the eye
-//! (`shot_origin`, `body_ahead`, `Player::view_near`).
+//! **The shots** leave the muzzle of the raised gun in the hand, toward what the crosshair is on, as always,
+//! so the tracer starts where the flash is; they leave the eye instead, at most 0.3 m along the crosshair's
+//! ray as in the scope, when what the crosshair is on (a wall, the ground at the feet, a locked character) or
+//! another character's body is nearer than the muzzle, which is 0.6-1.2 m ahead of the eye (`shot_origin`,
+//! `body_ahead`, `Player::view_near`).
 //!
-//! Test hooks: `BF_FIRST_PERSON=gun|body` starts in the view; `BF_TEST_FIRST_PERSON=<s>[,<s>...]` presses
-//! P at those times of the controlled character's clock and `BF_TEST_FIRST_PERSON_BODY=<s>[,<s>...]` F7;
-//! `BF_FIRST_PERSON_EYE=pivot|los|scope|body` picks the eyes; `BF_FIRST_PERSON_FRAME` and `BF_FIRST_PERSON_AIM`
-//! set the gun view's framing and the distance the guns are aimed at, `BF_FIRST_PERSON_HOLD` the body view's
-//! holds, `BF_FIRST_PERSON_EYE_TIME` its eyes' smoothing, `BF_FIRST_PERSON_OVER` the clips' offset that hands a
-//! raised arm to its clip and the share of it laid on the hold; `BF_FIRST_PERSON_IK=0` leaves the body view's arms as the clips have them,
-//! `BF_FIRST_PERSON_READY=0` its stance as the character carries its gun; `BF_FIRST_PERSON_HEADLESS=1` cuts the head
-//! out of the controlled character's body in the third person too and `BF_FIRST_PERSON_OUT=<right>,<up>,<back>` moves
-//! the body view's camera off the eyes (to look at the cut and the raised arms from outside); `BF_FIRST_PERSON_LOG=1`
-//! prints each change of state, each gun's fit, the cut's triangles and twice a second the eyes, the guns and the
-//! hands (`BF_FIRST_PERSON_LOG=<s>`, a time under 0.5, logs the body view's arms that often).
+//! **The pitch** may look down to 85 degrees in the view (play_camera.rs `pitch_limits`), not in the scope, and a
+//! pitch the view leaves under the game's 60 is eased back up to it (`ease_pitch`). **The gait** keeps the body to
+//! the aim as it moves (play.rs `step_player`, `fp_moves`).
+//!
+//! Test hooks: `BF_FIRST_PERSON=1` (or `body`) starts in the view; `BF_TEST_FIRST_PERSON=<s>[,<s>...]` presses
+//! P at those times of the controlled character's clock; `BF_FIRST_PERSON_HOLD` sets the holds,
+//! `BF_FIRST_PERSON_AIM` the distance the guns are aimed at, `BF_FIRST_PERSON_EYE_TIME` the eyes' smoothing,
+//! `BF_FIRST_PERSON_OVER` the clips' offset that hands a raised arm to its clip and the share of it laid on the
+//! hold; `BF_FIRST_PERSON_IK=0` leaves the arms as the clips have them, `BF_FIRST_PERSON_READY=0` the stance as
+//! the character carries its gun; `BF_FIRST_PERSON_HEADLESS=1` cuts the head out of the controlled character's
+//! body in the third person too and `BF_FIRST_PERSON_OUT=<right>,<up>,<back>` moves the camera off the eyes (to
+//! look at the cut and the raised arms from outside); `BF_FIRST_PERSON_LOG=1` prints each change of state, the
+//! cut's triangles and twice a second the eyes and the arms (`BF_FIRST_PERSON_LOG=<s>`, a time under 0.5, logs
+//! the arms that often).
 
 use std::collections::HashMap;
 
-use bevy::{
-    pbr::NotShadowCaster,
-    render::mesh::{skinning::SkinnedMesh, Indices, VertexAttributeValues},
-};
+use bevy::render::mesh::{skinning::SkinnedMesh, Indices, VertexAttributeValues};
 use bf_viewer::bf::hash::h;
-use bf_viewer::bf::weapon::WeaponModel;
 
 use super::*;
 
@@ -87,154 +74,63 @@ use super::*;
 /// other keys are. In a test session P is also the scenery tool's registry key (play_editor.rs
 /// `TOOLS`); there it opens in edit mode only, and in play on `\` (`editor::SCENERY_PLAY_KEY`).
 pub const KEY: KeyCode = KeyCode::KeyP;
-/// The body of the view, `gun` or `body`, changed in play (and the view turned on). A key no other of
-/// the demo's reads. (#456 as above.)
-pub const BODY_KEY: KeyCode = KeyCode::F7;
 
 /// The near plane while the camera is at the eyes (m): the follow camera's is 0.1 (the levels'
-/// clip-plane-near, play_camera.rs `NEAR`); the view-model's stock and the raised arms come closer than
-/// that to the eyes. The projection is reverse-z with no far plane, so a closer one costs no precision.
-/// The demo's choice.
+/// clip-plane-near, play_camera.rs `NEAR`); the raised arms and the gun's stock come closer than that to
+/// the eyes. The projection is reverse-z with no far plane, so a closer one costs no precision. The demo's
+/// choice.
 const NEAR: f32 = 0.03;
 
-/// The eyes (`Source::Pivot`, the default of the gun view): the game's head pivot (char+0x48c, the follow
-/// camera's own, `camera::pivot_with`: over the character's root, its feet + the head bone's height measured
-/// at spawn, x 0.7 kneeling) with no bob and no turn of the head's, lifted EYE_UP and moved EYE_AHEAD along
-/// the aim's heading. The pivot is the head bone's origin, the base of the skull; the eyes are a little
-/// over and ahead of it (the head's `los` hardpoint, h_0b51deb8, which only the AI reads, is 0.07 m over
-/// the origin and 0.14 ahead for Tex, 0.09 and 0.12 for Flint, 0.07 and 0.11 for Hawk, 0.01 and 0.18 for
-/// Brutus: todo/268 leads 1.3). The demo's choice: the leads' numbers for the three, rounded.
+/// The eyes of a body with no head to take them from (no `los` hardpoint and no `Bip01 Head`; none of the
+/// squad's): the game's head pivot (char+0x48c, the follow camera's own, `camera::pivot_with`: over the
+/// character's root, its feet + the head bone's height measured at spawn) lifted this much (m). The pivot is
+/// the head bone's origin, the base of the skull; the head's `los` hardpoint, h_0b51deb8, is 0.07 m over the
+/// origin for Tex, 0.09 for Flint, 0.07 for Hawk (todo/268 leads 1.3). The demo's choice: the leads' number,
+/// rounded.
 const EYE_UP: f32 = 0.07;
-const EYE_AHEAD: f32 = 0.15;
-/// How far short of a wall along the aim's heading the eyes are kept (m): a ray from the pivot's
-/// along the heading, and the eyes' distance ahead held to what it leaves less this (the pre-#126
-/// scope eye's guard, `camera_pose`'s EYE_CLEARANCE 0.25). The body's collision radius is 0.4 m, so
-/// the pivot's own offset never meets it, but the `los` eye reaches 0.76 m (Brutus's head) and more
-/// at a run. The body view's eyes are kept off a wall the same way, from the root's column.
+/// How far short of a wall the eyes are kept (m): a ray from the root's column at the eyes' height toward
+/// the eyes, and their distance from the column held to what it leaves less this (the pre-#126 scope eye's
+/// guard, `camera_pose`'s EYE_CLEARANCE 0.25). The body's collision radius is 0.4 m, but the `los` eye
+/// reaches 0.76 m ahead of it (Brutus's head) and more at a run (`raise`).
 const EYE_CLEARANCE: f32 = 0.25;
-/// The time constant of the crouch's share of the head's height (s): the pivot goes to 0.7 of it with
-/// a kneel at once, and the eyes take a quarter of a second to follow. The demo's choice.
-const EYE_CROUCH_TIME: f32 = 0.10;
-/// `Source::Los`: the eyes' height over the root node is the head's `los` hardpoint's, low-passed with
-/// this time constant (s) so the stride's bob (10-15 cm at a run, 22 cm at Brutus's walk,
-/// todo/268 leads 4.2) doesn't shake the camera; ahead of the root it is the idle's `los` and
-/// the aim's heading, so the head's turn doesn't swing it. The demo's choice.
-const LOS_FILTER: f32 = 0.10;
 
-/// How a class of gun is held and drawn (`WeaponDef::weapon_type`: 0 a pistol, 1 a rifle, 2 a cannon): where
-/// its grip is in the camera's space (m: right, up, ahead as -z), the length it is drawn at (m, from its
-/// stock to its muzzle) and how far its barrel is turned in (degrees). A gun longer than its class's length
-/// is scaled down to it, one shorter up to at most `SCALE_MAX` of its own size, so the Minigun (1.1 m and
-/// a hand's width of receiver) and the Jax-iC (1.5 m) fill no more of the picture than a rifle does. The
-/// demo's choice, **a guess tuned by eye** at the game's 55.4 degrees down (BF_FIRST_PERSON_FRAME overrides
-/// it, `<class>=<x>,<y>,<z>,<length>,<toe>`): the gun in the lower right quarter of the picture, its long
-/// axis running forward and a little inward to the crosshair, its barrel in view, a third of the
-/// picture's height or less (todo/268 round 2: the first try drew the guns upright and large). The rifle's
-/// grip started from the leads' offset, the grip of the game's own hold seen from its scope camera (about
-/// 0.25 m right, 0.2-0.3 down, 0.5 ahead, todo/268 leads 4.4). The left hand's (Tex's second gun, the
-/// Kingman class's left-side gun) is its mirror.
-#[derive(Clone, Copy, Debug)]
-struct Frame {
-    grip: Vec3,
-    length: f32,
-    /// how far the barrel is turned in toward the middle of the picture on top of its aim at the crosshair
-    /// (degrees): it shows the gun's side
-    toe: f32,
-}
-
-const FRAMES: [Frame; 3] = [
-    // (the pistols, seen from behind, are a grip and a slide: turned in they show a side)
-    Frame { grip: Vec3::new(0.19, -0.10, -0.42), length: 0.44, toe: 14.0 },
-    Frame { grip: Vec3::new(0.26, -0.12, -0.62), length: 0.72, toe: 6.0 },
-    Frame { grip: Vec3::new(0.31, -0.17, -0.76), length: 0.80, toe: 10.0 },
-];
-/// How far a gun is scaled to its class's length (`Frame::length`): never below SCALE_MIN of its size or
-/// above SCALE_MAX. The demo's choice.
-const SCALE_MIN: f32 = 0.45;
-const SCALE_MAX: f32 = 1.15;
-/// The grip's move with the gun raised (a shot lately, the right mouse held, a skill holding the gun
-/// up): in toward the middle and up, 3 cm each. The demo's choice.
-const RAISED_SHIFT: Vec3 = Vec3::new(-0.03, 0.03, 0.0);
 /// How far the crosshair's ray the barrel is aimed at (m): the gun points at where the ray is this far
 /// from the eyes, so its long axis runs forward and inward to the crosshair (the muzzle is a few tens of
 /// centimetres off the ray: the nearer the more it would toe in, and a gun aimed at what the crosshair is
-/// on swung up at every near wall). The demo's choice (BF_FIRST_PERSON_AIM overrides it), both bodies'.
+/// on swung up at every near wall). The demo's choice (BF_FIRST_PERSON_AIM overrides it).
 const AIM_AT: f32 = 24.0;
 
-/// The kick with a shot (`Player::recoil`, 1 at the shot and falling by exp(-16 t)): back toward the
-/// camera, m, and the muzzle's rise, rad. The demo's choice (the third person's kick along the barrel
-/// is 4 cm, play.rs `weapon_fx`, which the body view's gun in the hand keeps on top), both bodies'.
+/// The kick with a shot (`Player::recoil`, 1 at the shot and falling by exp(-16 t)): the held gun drawn back
+/// toward the camera, m, and its muzzle's rise, rad (`Hold::place`, `hold_gun`). The demo's choice (the third
+/// person's kick along the barrel is 4 cm, play.rs `weapon_fx`, which the gun in the hand keeps on top).
 const KICK_BACK: f32 = 0.05;
 const KICK_UP: f32 = 0.05;
 
-/// The walk bob: it runs at BOB_HZ.0 + BOB_HZ.1 x the ground speed cycles a second (a cycle is two
-/// steps: the squad's clips step 1.6-3 times a second at their run), its amplitude (m: across, up) up to
-/// the ground speed BOB_FULL (m/s), 1.5 times that at a sprint. The demo's choice.
-const BOB_HZ: (f32, f32) = (0.7, 0.12);
-const BOB_AMPLITUDE: Vec2 = Vec2::new(0.008, 0.012);
-const BOB_FULL: f32 = 6.0;
-/// The breathing at rest: a slow rise and fall, m and Hz. The demo's choice.
-const BREATH: (f32, f32) = (0.002, 0.4);
-/// The lag behind the turn: the aim's rate of turn (rad/s) times LAG_PER_RATE (s) is how far the gun
-/// stays behind it (rad), held to LAG_MAX, and closes by LAG_TIME (s); the same in metres across
-/// (LAG_SHIFT m a radian). The demo's choice.
-const LAG_PER_RATE: f32 = 0.018;
-const LAG_MAX: f32 = 0.08;
-const LAG_TIME: f32 = 0.07;
-const LAG_SHIFT: f32 = 0.35;
-
-/// The time constant of the raised share (s): the gun moves in toward the middle and up by `RAISED_SHIFT` over
-/// about this long when it is raised (a shot lately, the right mouse, a skill). The demo's choice (a guess: it
-/// reads as quick without a jump).
-const RAISE_TIME: f32 = 0.12;
 /// How far along the crosshair's ray from the eye a shot leaves when something is nearer on it than the
-/// view-model's muzzle (m): as the scope's (`cam + ray * 0.3`, play.rs `step_player`).
+/// raised gun's muzzle (m): as the scope's (`cam + ray * 0.3`, play.rs `step_player`).
 const EYE_SHOT: f32 = 0.3;
-
-/// The gun's dip when the hand is off it (a switch, a throw, an item's use, a pickup's, a skill's
-/// toggle, no gun in hand between a switch's drop and grab): where it goes (m) and the muzzle's turn
-/// down (rad), and how fast it gets there (the time constant, s). The demo's choice.
-const DIP_SHIFT: Vec3 = Vec3::new(0.05, -0.36, 0.10);
-const DIP_TURN: f32 = -0.30;
-const DIP_TIME: f32 = 0.08;
-/// A reload's dip, by the progress of the reload clip: down over RELOAD_DOWN s, held, up over the last
-/// RELOAD_UP s; at its deepest the gun is lowered and tipped up and to the left, as the magazine is
-/// changed (m and rad). The demo's choice (the clip's own length is the game's: `Loaded::reload_clips`).
-const RELOAD_DOWN: f32 = 0.20;
-const RELOAD_UP: f32 = 0.25;
-const RELOAD_SHIFT: Vec3 = Vec3::new(-0.07, -0.27, 0.08);
-const RELOAD_TIP: f32 = 0.30;
-const RELOAD_ROLL: f32 = 0.55;
-/// The gun comes up from below when the view takes it over (the camera's arrival at the eyes, the
-/// end of the scope, a hand-over): over RISE_TIME s from RISE_FROM m low. The demo's choice.
-const RISE_TIME: f32 = 0.22;
-const RISE_FROM: f32 = 0.30;
 
 /// The gun's clearance from a wall: its length ahead of the eyes and this much more (m) must fit in
 /// the room the camera's forward ray leaves, else the gun is drawn back toward the camera by the
 /// difference, at most RETRACT_MAX (m), so it doesn't poke through (a wall nearer than the muzzle still
-/// is: the shot then leaves the eye, `shot_origin`). It closes by RETRACT_TIME s. The demo's choice,
-/// both bodies' (the body view's gun and the hands holding it are drawn back together).
+/// is: the shot then leaves the eye, `shot_origin`). It closes by RETRACT_TIME s; the gun and the hands
+/// holding it are drawn back together. The demo's choice.
 const WALL_MARGIN: f32 = 0.06;
 const RETRACT_MAX: f32 = 0.34;
 const RETRACT_TIME: f32 = 0.05;
 /// How far the wall test looks (m).
 const WALL_LOOK: f32 = 3.0;
 
-/// Both views take the body out of the picture while the camera is within this distance (m) of the
+/// The view takes the body out of the picture while the camera is within this distance (m) of the
 /// eyes on its way in and on its way out, before it is at them (the follow camera's own rule hides it
 /// only 0.25 m from its pivot, and the camera would show the head's and the chest's insides for a frame
 /// or two). The demo's choice.
 const BODY_OUT: f32 = 1.0;
-/// The body view draws the body again once the camera is this close to the eyes along its boom (m,
+/// The view draws the body again once the camera is this close to the eyes along its boom (m,
 /// `camera::boom_now`): the game's ease (FUN_00070090) comes in from 3-4 m in three frames at 15 fps and
 /// overshoots by a few centimetres on the last (0.045 m from Tex's 3.9). The demo's choice.
 const ARRIVED: f32 = 0.05;
 
-/// How long the glide lasts when the eyes' source changes (F7 between the bodies, s): the camera's place before it is
-/// carried into the new one and the difference taken out by a smoothstep over this time, so the eyes don't jump
-/// from one place to the other in a frame. The demo's choice.
-const SWITCH_TIME: f32 = 0.5;
 /// How far ahead of the eye another character's body is looked for when the shots' start is chosen (m): past any
 /// muzzle's distance (0.6-1.2 m). The demo's choice.
 const BODY_LOOK: f32 = 3.0;
@@ -251,14 +147,16 @@ const ORIGIN_SHARE: f32 = 0.5;
 /// the arm's IK (`raise`), so it must be in reach of the shoulders and leave the off hand its grip on a rifle's
 /// fore end. **The demo's choice, a guess tuned by eye** on the four characters (BF_FIRST_PERSON_HOLD overrides
 /// it, `<class>=<x>,<y>,<z>[,<toe>]`): the gun in the lower right of the picture, held close under the eye as a
-/// shouldered gun is, nearer than the gun view's, whose guns are scaled to fit and held by no arm.
+/// shouldered gun is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Hold {
     grip: Vec3,
     toe: f32,
 }
 
-/// The holds by class (0 pistols, 1 rifles, 2 cannons), the demo's guesses above (the table in viewer/docs/play/first-person.md).
+/// The holds by class (0 pistols, 1 rifles, 2 the heavy guns), the demo's guesses above (the table in
+/// viewer/docs/play/first-person.md). The heavy guns' isn't reached: the reach moves the gun in 0.5-0.6 m for the off hand on
+/// its side handle (`on_handle`), its grip by the eyes' plane, while the hand holds it.
 const HOLDS: [Hold; 3] = [
     Hold { grip: Vec3::new(0.15, -0.19, -0.40), toe: 5.0 },
     Hold { grip: Vec3::new(0.15, -0.21, -0.34), toe: 3.0 },
@@ -362,203 +260,36 @@ fn log_every() -> f32 {
     std::env::var("BF_FIRST_PERSON_LOG").ok().and_then(|v| v.parse::<f32>().ok()).filter(|&t| t > 0.0 && t < LOG_EVERY).unwrap_or(LOG_EVERY)
 }
 
-/// The body the view draws.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Body {
-    /// the gun alone, procedurally moved
-    Gun,
-    /// the character's whole body without its head, its gun raised by its own arms
-    Body,
-}
-
-impl Body {
-    /// The hook's name for it (`BF_FIRST_PERSON`), and the log's.
-    fn name(self) -> &'static str {
-        match self {
-            Body::Gun => "gun",
-            Body::Body => "body",
-        }
-    }
-
-    /// The other one (F7).
-    fn other(self) -> Body {
-        match self {
-            Body::Gun => Body::Body,
-            Body::Body => Body::Gun,
-        }
-    }
-}
-
-/// Where the eyes are taken from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Source {
-    /// the game's head pivot, lifted and moved ahead a little: no bob (the default of the gun view)
-    Pivot,
-    /// the head's `los` hardpoint, the AI's eyes (`LOS`), its height low-passed over the root node
-    Los,
-    /// the game's own scope camera, 0.5 m behind a point 0.5 m over the hips (`camera::SCOPE_PIVOT`,
-    /// `SCOPE_BOOM`; 0x12887f-0x128ebe: the one first-person-like view the game has)
-    Scope,
-    /// the default of the body view: the head's `los` point where the character's step posed it, smoothed and
-    /// kept off a wall (`raise`, `Raise::at`)
-    Body,
-}
-
-impl Source {
-    /// BF_FIRST_PERSON_EYE=pivot|los|scope|body (a test hook: the leads' candidates B, A and C, todo/268
-    /// leads 4.1, and the body view's); None leaves it to the body. The body view's arms are raised to its own
-    /// eyes whatever the hook puts the camera at.
-    fn from_env() -> Option<Source> {
-        match std::env::var("BF_FIRST_PERSON_EYE").ok().map(|v| v.trim().to_ascii_lowercase()).as_deref() {
-            Some("pivot") => Some(Source::Pivot),
-            Some("los") => Some(Source::Los),
-            Some("scope") => Some(Source::Scope),
-            Some("body") => Some(Source::Body),
-            _ => None,
-        }
-    }
-
-    /// The eyes of a body: the head pivot for the gun alone, the head's `los` for the whole body.
-    fn of(body: Body) -> Source {
-        match body {
-            Body::Gun => Source::Pivot,
-            Body::Body => Source::Body,
-        }
-    }
-}
-
 /// The head's line-of-sight hardpoint, `los` (h_0b51deb8, recovered by hashing: todo/268 leads 1.3): a
 /// point and a frame on every head part, in the head bone's frame, which the AI's field-of-view test
 /// takes its look from (0x3d300). The squad's four have one.
 const LOS: u32 = 0x0B51_DEB8;
 
-/// A gun the view-model holds: its weapon entity (re-parented under the camera's rig), which weapon
-/// of the character it is, which hand, and the meshes under it given `NotShadowCaster` for it (the
-/// body that would cast the gun's shadow is hidden; a floating gun's shadow at the player's feet
-/// isn't wanted), to take it off again when the gun goes back to the hand.
-#[derive(Clone, Debug)]
-struct Held {
-    gun: Entity,
-    weapon: usize,
-    left: bool,
-    unshadowed: Vec<Entity>,
-}
-
-/// A gun's size in its own frame (m): how far its model reaches ahead of its grip along the barrel
-/// (its vertices' largest extent that way), which the wall test keeps clear of what's ahead of the
-/// camera.
-#[derive(Clone, Copy, Debug)]
-struct Fit {
-    reach: f32,
-    /// how far its model reaches behind its grip along the barrel (its stock)
-    back: f32,
-    /// the gun's up in its own frame (a unit vector)
-    up: Vec3,
-}
-
-impl Fit {
-    /// The scale the gun is drawn at in `frame`: its class's length over its own (`Frame::length`).
-    fn scale(&self, frame: &Frame) -> f32 {
-        (frame.length / (self.reach + self.back).max(0.05)).clamp(SCALE_MIN, SCALE_MAX)
-    }
-}
-
-/// The first-person view's state: what is asked for (the keys, the hooks), what is seen this frame,
-/// the eyes' filter and the gun view-model's motion. The body view's own state is the character's
-/// (`Player::fp_body`, `Raise`): its step poses it.
+/// The first-person view's state: whether it is asked for (the key, the hooks) and seen this frame, and the
+/// body's head cut. The view's own state on the character is the character's (`Player::fp_body`, `Raise`): its
+/// step poses it.
 #[derive(Resource)]
 pub struct FirstPerson {
     /// the view is asked for (P, BF_FIRST_PERSON)
     on: bool,
-    /// the body it draws (F7, BF_FIRST_PERSON)
-    body: Body,
-    /// this frame: the controlled character is seen from its eyes, in this body (`begin`)
-    seen: Option<Body>,
-    /// the gun-alone view-model is up this frame (`settle`): the body hidden, the camera at the eyes
-    /// and not scoped
-    shown: bool,
+    /// this frame: the controlled character is seen from its eyes (`begin`)
+    seen: bool,
     /// the view was turned off and the camera hasn't yet come out of the body (BODY_OUT)
     leaving: bool,
-    /// where the eyes are taken from, if a hook says (BF_FIRST_PERSON_EYE); else by the body (`Source::of`)
-    source: Option<Source>,
-    /// the character the eyes follow (its root entity), the crouch's share of the head's height eased
-    /// (`Source::Pivot`) and the height over the feet of the `los` point (`Source::Los`) or the scope's
-    /// pivot (`Source::Scope`), filtered: a clip's root height changes with the clip and a stride bobs it,
-    /// but the feet's own height (a jump, a fall) is followed at once
-    owner: Option<Entity>,
-    crouch: f32,
-    head_y: f32,
-    /// this frame's follow camera is about to be cut (a hand-over, a teleport: `Rig::cut`, which
-    /// `camera::update` clears before the view-model is placed), so the aim's jump is no turn of the gun
-    cut: bool,
-    /// guns the view-model has let go that are still to be dealt with (`flush`): the meshes that were kept
-    /// out of the shadow pass of those that go back to a hand, and the guns whose character is gone, which
-    /// are despawned (they hang under the camera's rig, not under a body that would take them with it)
-    unshadow: Vec<Entity>,
-    orphans: Vec<Entity>,
-    /// the eyes' source as of the last frame, and whether it changed this frame (`place`); the eyes' place last
-    /// frame, the difference a change of source carries into the new place and how long it has been taken out
-    /// (`begin`, `SWITCH_TIME`)
-    source_seen: Option<Source>,
-    switched: bool,
-    last_eye: Option<Vec3>,
-    glide: Vec3,
-    glide_time: f32,
-    /// the character whose guns the view-model holds (its root), and the guns held
-    holder: Option<Entity>,
-    held: Vec<Held>,
-    /// the camera's view-model rig (a child of the camera: where the guns are placed in the
-    /// camera's space)
-    rig: Option<Entity>,
-    /// how far ahead of the root node the idle's `los` point is (m, along the heading), for the owner
-    los_ahead: f32,
-    /// the guns' fits, by weapon definition
-    fits: HashMap<u32, Fit>,
-    /// the view-model's motion: the bob's phase, the aim's last place, the lag behind the turn (yaw,
-    /// pitch), the dip (0 gun up, 1 down), the raised share, the rise from below (0 low, 1 up), the
-    /// wall's push back (m)
-    phase: f32,
-    last_aim: Vec2,
-    lag: Vec2,
-    dip: f32,
-    raised: f32,
-    rise: f32,
-    retract: f32,
-    /// the gun frames (`FRAMES`, or BF_FIRST_PERSON_FRAME's) and the aim's distance (BF_FIRST_PERSON_AIM)
-    frames: [Frame; 3],
-    aim_at: f32,
-    /// whether the body view keeps the character in its aimed stance (`Player::fp_ready`; BF_FIRST_PERSON_READY=0
+    /// whether the view keeps the character in its aimed stance (`Player::fp_ready`; BF_FIRST_PERSON_READY=0
     /// turns that off)
     ready: bool,
-    /// the hooks' presses done, and the log's next time
-    presses: (usize, usize),
-    log_at: f32,
-    /// the body view's mesh cut (the head out of the body)
+    /// the hook's presses done (BF_TEST_FIRST_PERSON)
+    presses: usize,
+    /// the mesh cut (the head out of the body)
     headless: headless::Filter,
-    /// test hook: BF_FIRST_PERSON_OUT=<right>,<up>,<back> - the body view's camera that far from the eyes in its own
-    /// frame (m), the arms still raised to the eyes: to look at the raised arms, the gun and the head's cut from outside
+    /// test hook: BF_FIRST_PERSON_OUT=<right>,<up>,<back> - the camera that far from the eyes in its own frame (m),
+    /// the arms still raised to the eyes: to look at the raised arms, the gun and the head's cut from outside
     out: Vec3,
 }
 
-/// `FRAMES`, with BF_FIRST_PERSON_FRAME's changes: `<class>=<x>,<y>,<z>,<length>[,<toe>][;...]`, each class
-/// 0-2 a grip (right, up, ahead as -z), the length it is drawn at and the toe-in (degrees), for tuning the
-/// view-model's framing without a build.
-fn frames_from_env() -> [Frame; 3] {
-    let mut frames = FRAMES;
-    for entry in std::env::var("BF_FIRST_PERSON_FRAME").unwrap_or_default().split(';') {
-        let Some((class, values)) = entry.split_once('=') else { continue };
-        let v: Vec<f32> = values.split(',').filter_map(|x| x.trim().parse().ok()).collect();
-        if let (Ok(c), [x, y, z, length, rest @ ..]) = (class.trim().parse::<usize>(), &v[..]) {
-            if let Some(f) = frames.get_mut(c) {
-                *f = Frame { grip: Vec3::new(*x, *y, *z), length: *length, toe: rest.first().copied().unwrap_or(f.toe) };
-            }
-        }
-    }
-    frames
-}
-
 /// `HOLDS`, with BF_FIRST_PERSON_HOLD's changes: `<class>=<x>,<y>,<z>[,<toe>][;...]`, each class 0-2 a grip in the
-/// camera's space (right, up, ahead as -z) and the toe-in (degrees), for tuning the body view's holds without a build.
+/// camera's space (right, up, ahead as -z) and the toe-in (degrees), for tuning the holds without a build.
 fn holds_from_env() -> [Hold; 3] {
     let mut holds = HOLDS;
     for entry in std::env::var("BF_FIRST_PERSON_HOLD").unwrap_or_default().split(';') {
@@ -584,7 +315,7 @@ fn over_from_env() -> (f32, f32, f32) {
     }
 }
 
-/// BF_FIRST_PERSON_OUT's offset of the body view's camera from the eyes (`FirstPerson::out`): none without it.
+/// BF_FIRST_PERSON_OUT's offset of the camera from the eyes (`FirstPerson::out`): none without it.
 fn out_from_env() -> Vec3 {
     let v: Vec<f32> = std::env::var("BF_FIRST_PERSON_OUT").unwrap_or_default().split(',').filter_map(|x| x.trim().parse().ok()).collect();
     match v[..] {
@@ -599,60 +330,33 @@ fn aim_at_from_env() -> f32 {
 }
 
 impl Default for FirstPerson {
-    /// Off, the `gun` body; `BF_FIRST_PERSON=gun|body` turns it on in that body.
+    /// Off; `BF_FIRST_PERSON=1` (or `body`) turns it on.
     fn default() -> Self {
         let start = std::env::var("BF_FIRST_PERSON").ok().map(|v| v.trim().to_ascii_lowercase());
-        let body = if start.as_deref() == Some("body") { Body::Body } else { Body::Gun };
         FirstPerson {
-            on: matches!(start.as_deref(), Some("gun" | "body")), body, seen: None, shown: false, leaving: false, source: Source::from_env(), owner: None, crouch: 1.0,
-            head_y: 0.0, cut: false, unshadow: vec![], orphans: vec![], source_seen: None, switched: false, last_eye: None, glide: Vec3::ZERO, glide_time: SWITCH_TIME, holder: None, held: vec![], rig: None, los_ahead: 0.0, fits: HashMap::new(), phase: 0.0, last_aim: Vec2::ZERO, lag: Vec2::ZERO, dip: 0.0,
-            raised: 0.0, rise: 1.0, retract: 0.0, frames: frames_from_env(), aim_at: aim_at_from_env(),
+            on: matches!(start.as_deref(), Some("1" | "body")), seen: false, leaving: false,
             ready: std::env::var("BF_FIRST_PERSON_READY").map_or(true, |v| v.trim() != "0"),
-            presses: (0, 0), log_at: 0.0, headless: headless::Filter::default(), out: out_from_env(),
+            presses: 0, headless: headless::Filter::default(), out: out_from_env(),
         }
     }
 }
 
-/// The plugin: the guns of a gone body let go (`reap`, in every mode), the keys, before the follow camera
-/// places the eyes, the view-model, after the guns have been placed (`update_weapons`) and before the shots'
-/// effects (`shot_fx`) are spawned on them, the body view's head cut and its state for the next step
-/// (`headless::apply`, the same place), and the hooks' count started again with each map (`start_map`). The
-/// body view's arms and eyes are posed in the character's own step (play.rs `step_player`, `raise`).
+/// The plugin: the key, before the follow camera places the eyes; the head's cut and the view's state for the
+/// character's next step, after the guns have been placed (`update_weapons`) and before the shots' effects
+/// (`shot_fx`) are spawned on them (`headless::apply`); and the hook's count started again with each map
+/// (`start_map`). The arms and the eyes are posed in the character's own step (play.rs `step_player`, `raise`).
 pub fn plugin(app: &mut App) {
     let playing = in_state(AppState::Playing);
     app.init_resource::<FirstPerson>()
         .add_systems(OnEnter(AppState::Playing), start_map)
-        .add_systems(Update, reap.before(follow_camera).run_if(playing.clone()))
         .add_systems(Update, toggle.after(read_input).before(follow_camera).run_if(playing.clone()).run_if(not(in_state(editor::EditorMode::Edit))))
-        .add_systems(Update, viewmodel.after(update_weapons).before(move_tracers).run_if(playing.clone()).run_if(not(in_state(editor::EditorMode::Edit))))
         .add_systems(Update, headless::apply.after(update_weapons).before(move_tracers).run_if(playing.clone()).run_if(not(in_state(editor::EditorMode::Edit))));
 }
 
-/// The guns of a body that has gone go with it. The gun view-model's weapon entities hang under the camera's
-/// rig, not under their character's body, so a body despawned from outside (the map editor's edit mode takes
-/// the squad's bodies out of the world, a restart or a respawn makes new ones, a level's end clears the map)
-/// would leave them in front of the camera. Runs in every mode, so the edit mode's camera has none.
-fn reap(mut commands: Commands, mut fp: ResMut<FirstPerson>, bodies: Query<(), With<Transform>>) {
-    fp.flush(&mut commands);
-    let Some(holder) = fp.holder else { return };
-    if bodies.contains(holder) {
-        return;
-    }
-    for held in fp.held.drain(..) {
-        if let Ok(mut gun) = commands.get_entity(held.gun) {
-            gun.despawn();
-        }
-    }
-    (fp.holder, fp.shown) = (None, false);
-    if std::env::var("BF_FIRST_PERSON_LOG").is_ok() {
-        println!("first person: the body the guns belonged to is gone, and they with it");
-    }
-}
-
 /// A map starts (a level, a switch, a restart: `OnEnter(AppState::Playing)`): the characters' clocks start again
-/// from 0, so the hooks' times (`BF_TEST_FIRST_PERSON`) count again and the log's next time is the first.
+/// from 0, so the hook's times (`BF_TEST_FIRST_PERSON`) count again.
 fn start_map(mut fp: ResMut<FirstPerson>) {
-    (fp.presses, fp.log_at) = ((0, 0), 0.0);
+    fp.presses = 0;
 }
 
 /// The times a hook names (`<s>,<s>...`), in order.
@@ -660,31 +364,24 @@ fn times(var: &str) -> Vec<f32> {
     std::env::var(var).ok().map(|v| v.split(',').filter_map(|x| x.trim().parse().ok()).collect()).unwrap_or_default()
 }
 
-/// The keys and the hooks: P turns the view on and off, F7 changes its body (and turns it on). Not
-/// under a menu or a stopped clock (`paused`): the keys of a menu are the menu's. Not in the map
-/// editor's edit mode (this system doesn't run there: P is the scenery tool's).
+/// The key and the hook: P turns the view on and off. Not under a menu or a stopped clock (`paused`): the keys
+/// of a menu are the menu's. Not in the map editor's edit mode (this system doesn't run there: P is the scenery
+/// tool's).
 fn toggle(keys: Res<ButtonInput<KeyCode>>, mut fp: ResMut<FirstPerson>, player: Res<Player>) {
-    let now = player.sim_time;
-    // (the hooks: each time once, in the controlled character's clock, as BF_TEST_JUMP's. Not while paused: a
+    // (the hook: each time once, in the controlled character's clock, as BF_TEST_JUMP's. Not while paused: a
     // press that falls due then is made when the clock runs)
-    let due = |at: &[f32], done: usize| if paused() { 0 } else { at.iter().skip(done).take_while(|&&s| now >= s).count() };
-    let (on, body) = (times("BF_TEST_FIRST_PERSON"), times("BF_TEST_FIRST_PERSON_BODY"));
-    let (turned, changed) = (due(&on, fp.presses.0), due(&body, fp.presses.1));
-    fp.presses = (fp.presses.0 + turned, fp.presses.1 + changed);
-    let mut flips = turned + keys.just_pressed(KEY) as usize;
-    let mut swaps = changed + keys.just_pressed(BODY_KEY) as usize;
     if paused() {
-        (flips, swaps) = (0, 0);
+        return;
     }
+    let now = player.sim_time;
+    let due = times("BF_TEST_FIRST_PERSON").iter().skip(fp.presses).take_while(|&&s| now >= s).count();
+    fp.presses += due;
+    let flips = due + keys.just_pressed(KEY) as usize;
     if flips % 2 == 1 {
         fp.on = !fp.on;
     }
-    for _ in 0..swaps {
-        fp.body = fp.body.other();
-        fp.on = true;
-    }
-    if flips + swaps > 0 && std::env::var("BF_FIRST_PERSON_LOG").is_ok() {
-        println!("t={:.2} first person: {} ({})", now, if fp.on { "on" } else { "off" }, fp.body.name());
+    if flips > 0 && std::env::var("BF_FIRST_PERSON_LOG").is_ok() {
+        println!("t={:.2} first person: {}", now, if fp.on { "on" } else { "off" });
     }
 }
 
@@ -705,107 +402,36 @@ fn suspended(p: &Player, blocked: bool) -> Option<&'static str> {
     }
 }
 
-/// Whether the camera is within `BODY_OUT` of the eyes, or scoped: where both views take the body out of the
+/// Whether the camera is within `BODY_OUT` of the eyes, or scoped: where the view takes the body out of the
 /// picture on the camera's way in and out (`camera::hides_body_within`).
 fn near_eyes(p: &Player) -> bool {
     camera::hides_body_within(p, BODY_OUT)
 }
 
-/// Whether the character's step raised the body view's arms and placed its eyes this frame (`raise`, `Raise::at`):
-/// until it has, the body view's body isn't drawn (the first frame after F7, a hand-over's before its step).
+/// Whether the character's step raised the view's arms and placed its eyes this frame (`raise`, `Raise::at`): until
+/// it has, the body isn't drawn (the view's first frame, a hand-over's before its step).
 fn raised(p: &Player) -> bool {
     p.fp_body.as_ref().is_some_and(|r| r.at.is_some())
 }
 
 impl FirstPerson {
-    /// The eyes this frame, if the controlled character is seen from them (before the follow camera
-    /// places the camera): the view is on and nothing suspends it (`suspended`), and the character has
-    /// been posed. `blocked`: another camera is the view. Sets `seen`; eases the crouch's share and
-    /// filters the heights. When the eyes' place changes by a change of source (F7 between the bodies) the
-    /// camera's place of last frame is carried into the new one and taken out over `SWITCH_TIME` by a
-    /// smoothstep, so the view glides and doesn't jump. A new character's cut leaves none.
-    pub fn begin(&mut self, p: &Player, game: &Game, blocked: bool, dt: f32) -> Option<camera::Eye> {
-        let Some(mut eye) = self.place(p, game, blocked, dt) else {
-            (self.glide, self.glide_time, self.last_eye, self.switched) = (Vec3::ZERO, SWITCH_TIME, None, false);
-            return None;
-        };
-        if std::mem::take(&mut self.switched) {
-            if let Some(last) = self.last_eye {
-                (self.glide, self.glide_time) = (last - eye.at, 0.0);
-            }
-        }
-        self.glide_time = (self.glide_time + dt).min(SWITCH_TIME);
-        eye.at += self.glide * (1.0 - smooth(self.glide_time / SWITCH_TIME));
-        self.last_eye = Some(eye.at);
-        Some(eye)
-    }
-
-    /// The eyes' own place this frame (`begin` carries a change of source over it).
-    fn place(&mut self, p: &Player, game: &Game, blocked: bool, dt: f32) -> Option<camera::Eye> {
+    /// The eyes this frame, if the controlled character is seen from them (before the follow camera places the
+    /// camera): the view is on, nothing suspends it (`suspended`; `blocked`: another camera is the view) and the
+    /// character has been posed. Sets `seen`. The eyes are where the character's step put them (`Raise::at`: its
+    /// head's `los`, smoothed and kept off a wall); the raw `los` point, placed the same way (`place_eyes`), the frames
+    /// the step hasn't (the view's first, before its state is made), the pivot's for a head without one (`EYE_UP`).
+    pub fn begin(&mut self, p: &Player, blocked: bool) -> Option<camera::Eye> {
         // (turned off: the body stays out of the picture until the camera is out of it)
-        self.leaving = !self.on && (self.leaving || self.seen.is_some()) && near_eyes(p);
-        self.seen = None;
-        self.cut = p.rig.cut;
+        self.leaving = !self.on && (self.leaving || self.seen) && near_eyes(p);
+        self.seen = false;
         let l = p.loaded.as_ref()?;
         if !self.on || suspended(p, blocked).is_some() || p.last_world.is_empty() {
-            (self.owner, self.source_seen) = (None, None);
             return None;
         }
-        let heading = Vec3::new(-p.cam_yaw.sin(), 0.0, -p.cam_yaw.cos());
-        let source = self.source.unwrap_or_else(|| Source::of(self.body));
-        // (a new character's eyes, or the same character's from another source: what the filters kept is the
-        // other source's, or none, so they start from where the eyes are now)
-        let new_body = self.owner != Some(l.root);
-        if new_body {
-            // (a hand-over cuts the camera: no glide left over from an F7 a moment before)
-            (self.glide, self.glide_time) = (Vec3::ZERO, SWITCH_TIME);
-        }
-        let changed = !new_body && self.source_seen.is_some_and(|s| s != source);
-        let fresh = new_body || changed;
-        (self.owner, self.source_seen, self.switched) = (Some(l.root), Some(source), changed);
-        let k = if fresh { 1.0 } else { 1.0 - (-dt / EYE_CROUCH_TIME).exp() };
-        // (the crouch's share, eased: a kneel's pivot is at CROUCH_PIVOT of the height at once)
-        let crouch = if camera::crouched(p) { camera::CROUCH_PIVOT } else { 1.0 };
-        self.crouch = if fresh { crouch } else { self.crouch + (crouch - self.crouch) * k };
-        let (mut at, ahead) = match (source, l.model.hardpoints.get(&LOS)) {
-            (Source::Scope, _) => {
-                // the scope's rig (camera.rs `params`): over the hips and 0.5 m back along the aim, its height
-                // over the feet filtered as the others' (a clip's root-height changes with the clip), kept off
-                // a wall behind
-                let (hips, feet) = (missile::root_point(p) + Vec3::Y * camera::SCOPE_PIVOT, camera::pivot_with(p, 0.0).y);
-                self.head_y = if fresh { hips.y - feet } else { self.head_y + (hips.y - feet - self.head_y) * (1.0 - (-dt / LOS_FILTER).exp()) };
-                let pivot = Vec3::new(hips.x, feet + self.head_y, hips.z);
-                let back = camera::aim_turn(p) * Vec3::Z;
-                let room = ray_hit(pivot, back, camera::SCOPE_BOOM + EYE_CLEARANCE).map_or(camera::SCOPE_BOOM, |t| t - EYE_CLEARANCE);
-                self.seen = Some(self.body);
-                return Some(camera::Eye { at: pivot + back * room.clamp(0.0, camera::SCOPE_BOOM) });
-            }
-            (Source::Body, _) => {
-                // the eyes the character's step put at its head's `los` this frame, smoothed and kept off a wall
-                // (`raise`); the raw `los` point the frames the step hasn't (the body view's first, before its
-                // state is made), the pivot's for a head without one
-                let at = p.fp_body.as_ref().and_then(|r| r.at).or_else(|| los_now(p, l))
-                    .unwrap_or_else(|| camera::pivot_with(p, self.crouch) + Vec3::Y * EYE_UP);
-                self.seen = Some(self.body);
-                return Some(camera::Eye { at: at + camera::aim_turn(p) * self.out });
-            }
-            (Source::Los, Some(&(bone, hp))) => {
-                // the `los` point over the root node, its height filtered and its place along the aim's
-                // heading the idle's (the head swings and bobs, the eyes follow its height only)
-                let local = p.last_world.get(bone)?.transform_point3(hp.point);
-                if fresh {
-                    self.los_ahead = -idle_point(l, game, bone, hp.point).z;
-                }
-                self.head_y = if fresh { local.y } else { self.head_y + (local.y - self.head_y) * (1.0 - (-dt / LOS_FILTER).exp()) };
-                (p.position + Vec3::Y * (p.height + p.lift_now + self.head_y), self.los_ahead)
-            }
-            _ => (camera::pivot_with(p, self.crouch) + Vec3::Y * EYE_UP, EYE_AHEAD),
-        };
-        // (kept off a wall in the aim's way)
-        let room = ray_hit(at, heading, ahead + EYE_CLEARANCE).map_or(ahead, |t| t - EYE_CLEARANCE).clamp(0.0, ahead);
-        at += heading * room;
-        self.seen = Some(self.body);
-        Some(camera::Eye { at })
+        let root = p.position + Vec3::Y * (p.height + p.lift_now);
+        let at = p.fp_body.as_ref().and_then(|r| r.at).or_else(|| los_now(p, l).map(|eye| place_eyes(p, l, root, eye))).unwrap_or_else(|| headless_eyes(p));
+        self.seen = true;
+        Some(camera::Eye { at: at + camera::aim_turn(p) * self.out })
     }
 
     /// Whether the view is asked for (P, the hook): a hand-over's cut then goes to the new character's eyes,
@@ -816,114 +442,79 @@ impl FirstPerson {
 
     /// Whether the controlled character is seen from its eyes this frame (the camera is at them).
     pub fn is_seen(&self) -> bool {
-        self.seen.is_some()
+        self.seen
     }
 
     /// Whether the follow camera leaves the controlled character's body undrawn: its own rule
-    /// (`camera::hides_body`: in the scope, or the camera at its near plane), widened to `BODY_OUT` in both views
-    /// and while leaving them. The body view draws it again once the camera has come in to the eyes (`ARRIVED`) and
-    /// the step has raised its arms (`raised`), its head cut out of the meshes (`headless`), but for the scope.
+    /// (`camera::hides_body`: in the scope, or the camera at its near plane), widened to `BODY_OUT` in the view and
+    /// while leaving it. The view draws it again once the camera has come in to the eyes (`ARRIVED`) and the step has
+    /// raised its arms (`raised`), its head cut out of the meshes (`headless`), but for the scope.
     pub fn hides_body(&self, p: &Player) -> bool {
-        match self.seen {
-            Some(Body::Body) => p.zoom > 1.0 || (near_eyes(p) && (camera::boom_now(p).abs() > ARRIVED || !raised(p))),
-            Some(Body::Gun) => near_eyes(p),
-            None if self.leaving => near_eyes(p),
-            None => camera::hides_body(p),
+        if self.seen {
+            p.zoom > 1.0 || (near_eyes(p) && (camera::boom_now(p).abs() > ARRIVED || !raised(p)))
+        } else if self.leaving {
+            near_eyes(p)
+        } else {
+            camera::hides_body(p)
         }
     }
 
     /// The near plane the camera has this frame: `NEAR` at the eyes, else the follow camera's.
     pub fn near(&self) -> f32 {
-        if self.seen.is_some() { NEAR } else { PerspectiveProjection::default().near }
-    }
-
-    /// After the camera has been placed and before the guns are (play.rs `follow_camera`): whether the
-    /// gun-alone view-model is up this frame. When it isn't, or it's another character's, the guns
-    /// go back to their hands: every character's `weapon_dirty` set, which `weapon_fx` answers by
-    /// placing each gun under its joint, and the muzzles cleared. The gun comes up from below when the
-    /// view takes it over: the camera's arrival at the eyes, the end of the scope, a hand-over.
-    pub fn settle(&mut self, player: &mut Player, squad: &mut Squad) {
-        let up = self.seen == Some(Body::Gun) && camera::hides_body(player) && player.zoom <= 1.0
-            && player.loaded.as_ref().is_some_and(|l| !l.weapon_dropped);
-        let holder = player.loaded.as_ref().map(|l| l.root);
-        let handed = self.holder.is_some() && self.holder != holder;
-        if !self.held.is_empty() && (!up || self.holder != holder) {
-            self.release(player, squad);
-        }
-        if up && (self.shown != up || handed) {
-            self.rise = 0.0;
-        }
-        self.shown = up;
-    }
-
-    /// Every gun back to where its character carries it: the view-model let go. A gun no character carries
-    /// any more (its body was replaced or taken out of the world with the gun held out of its skeleton: a
-    /// hand-over to a squad built again, a round's start, a respawn) has nothing to go back to and is
-    /// despawned (`flush`).
-    fn release(&mut self, player: &mut Player, squad: &mut Squad) {
-        let carried = |gun: Entity| std::iter::once(&*player).chain(squad.0.iter())
-            .any(|u| u.loaded.as_ref().is_some_and(|l| l.weapons.iter().any(|w| w.entity == gun)));
-        for held in self.held.drain(..) {
-            if carried(held.gun) {
-                self.unshadow.extend(held.unshadowed);
-            } else {
-                self.orphans.push(held.gun);
-            }
-        }
-        for u in std::iter::once(&mut *player).chain(squad.0.iter_mut()) {
-            u.weapon_dirty = true;
-            u.view_muzzle = [None; 2];
-            u.view_near = None;
-        }
-        self.holder = None;
-        if std::env::var("BF_FIRST_PERSON_LOG").is_ok() {
-            println!("first person: the guns back in their hands");
-        }
-    }
-
-    /// What the view-model's release left for the world to do (it has no `Commands` of the systems that call
-    /// it): the guns' meshes shadow again, and the guns that belong to no body are despawned.
-    fn flush(&mut self, commands: &mut Commands) {
-        for e in self.unshadow.drain(..) {
-            if let Ok(mut c) = commands.get_entity(e) {
-                c.remove::<NotShadowCaster>();
-            }
-        }
-        for gun in self.orphans.drain(..) {
-            if let Ok(mut c) = commands.get_entity(gun) {
-                c.despawn();
-            }
-        }
-    }
-
-    /// The weapon entities the view-model holds in front of the camera: they are no descendants of their
-    /// character's body, which what walks the body's parts (the vision modes' heat figures, play_vengar.rs)
-    /// has to add.
-    pub fn held_guns(&self) -> impl Iterator<Item = Entity> + '_ {
-        self.held.iter().map(|h| h.gun)
-    }
-
-    /// Whether `gun` (a weapon entity) is held by the view-model: `weapon_fx` leaves it where the view
-    /// puts it.
-    pub fn holds(&self, gun: Entity) -> bool {
-        self.held.iter().any(|h| h.gun == gun)
+        if self.seen { NEAR } else { PerspectiveProjection::default().near }
     }
 }
 
-/// Where a point of bone `bone` (its frame's `point`) is in a character's idle's first pose, in the
-/// model's space (its -z ahead): the idle's `los` point, which the eyes' place ahead of the root node
-/// is taken from (`Source::Los`). The bone's bind place without an idle.
-fn idle_point(l: &Loaded, game: &Game, bone: usize, point: Vec3) -> Vec3 {
-    let Some(idle) = l.clips.loco.idle.filter(|&c| c < l.model.anims.len()) else { return l.model.bind_pos[bone] + point };
-    l.model.world(&l.model.pose(game, idle, 0.0, None, 0.0))[bone].transform_point3(point)
+/// The eyes of a body with no head to take them from (`Skeleton::of` finds none): the game's head pivot lifted
+/// `EYE_UP`.
+fn headless_eyes(p: &Player) -> Vec3 {
+    camera::pivot_with(p, 1.0) + Vec3::Y * EYE_UP
 }
 
-/// Where the head's `los` point is in the world as the character's last pose left it (`Player::last_world`): the body
-/// view's eyes for a frame its step hasn't placed them (`Raise::at`). None for a head without the hardpoint.
+/// The heading the eyes are carried over the root by (`raise`): the one the body turns to as the view keeps it (play.rs
+/// `step_player`: standing and stepping sideways the aim's less the gun's yaw in the pose, `Player::muzzle_off`, so the
+/// gun is on the crosshair; running forward or back within 30 degrees of it), not the one it has. The camera turns with
+/// the aim at once and the body after it at TURN_RATE (9 rad/s), and the head's `los`, 0.1-0.8 m ahead of the root,
+/// swung round the hips with the body's turn under a camera that had already turned: Brutus's eyes slid a metre in
+/// three frames after a quarter turn of the mouse, Tex's 0.3 m (#465 review). Carried so, they turn with the view and
+/// stay as the body catches up; they are off the head by as much as the body is off that heading (a run's diagonal, the
+/// turn's catch-up), where the head is cut out of the picture. Unarmed (no guns at all, as the step's `armed`), the aim's
+/// own.
+fn eye_heading(p: &Player, l: &Loaded) -> f32 {
+    p.cam_yaw - if l.weapons.is_empty() { 0.0 } else { p.muzzle_off }
+}
+
+/// The eyes `at` kept off a wall (`EYE_CLEARANCE`): the way from the root's column (`root`'s x and z) at the eyes' height
+/// to them, held short of what it meets. A wall between them and the column brings them back toward it.
+fn off_wall(root: Vec3, at: Vec3) -> Vec3 {
+    let column = Vec3::new(root.x, at.y, root.z);
+    let flat = at - column;
+    let long = flat.length();
+    if long <= 1e-3 {
+        return at;
+    }
+    let room = ray_hit(column, flat / long, long + EYE_CLEARANCE).map_or(long, |t| (t - EYE_CLEARANCE).clamp(0.0, long));
+    column + flat * (room / long)
+}
+
+/// Where the head's `los` point is in the model's space as the character's last pose left it (`Player::last_world`):
+/// the view's eyes (`place_eyes`) for a frame the character's step hasn't placed them (`Raise::at`). None for a head
+/// without the hardpoint.
 fn los_now(p: &Player, l: &Loaded) -> Option<Vec3> {
     let &(bone, hp) = l.model.hardpoints.get(&LOS)?;
-    let local = p.last_world.get(bone)?.transform_point3(hp.point);
-    Some(Quat::from_rotation_y(p.yaw) * local + p.position + Vec3::Y * (p.height + p.lift_now))
+    Some(p.last_world.get(bone)?.transform_point3(hp.point))
+}
+
+/// The eyes in the world from their place in the model's space (`eye`) on the root node at `root`: carried over the
+/// root by the heading the body turns to (`eye_heading`), not the one it has; moved ahead along the aim's heading as
+/// the aim looks down, so the legs are seen past the chest (`LOOK_DOWN_AHEAD`); kept off a wall from the root's column
+/// (`off_wall`). The step's (`raise`) and the view's first frame's (`FirstPerson::begin`): the first frame took the
+/// body's own heading and no wall test, and a body turned away from the aim (Brutus at his spawn, his back to a wall)
+/// put the eyes 0.7 m behind him for two frames (#465 review).
+fn place_eyes(p: &Player, l: &Loaded, root: Vec3, eye: Vec3) -> Vec3 {
+    let down = (-p.cam_pitch).sin().max(0.0);
+    let ahead = Vec3::new(-p.cam_yaw.sin(), 0.0, -p.cam_yaw.cos()) * (LOOK_DOWN_AHEAD * down * down);
+    off_wall(root, root + Quat::from_rotation_y(eye_heading(p, l)) * eye + ahead)
 }
 
 /// The camera-space rotation that turns a gun (its barrel along `barrel` in its own frame, its `up`
@@ -943,246 +534,28 @@ fn smooth(x: f32) -> f32 {
     x * x * (3.0 - 2.0 * x)
 }
 
-/// The reload's dip, 0..1, `t` s into a reload clip of `d` s: down over RELOAD_DOWN, up over the last
-/// RELOAD_UP (a clip shorter than the two together dips and rises without a hold).
-fn reload_dip(t: f32, d: f32) -> f32 {
-    let (down, up) = (RELOAD_DOWN.min(d * 0.5), RELOAD_UP.min(d * 0.5));
-    smooth(t / down) * (1.0 - smooth((t - (d - up)) / up))
-}
-
-/// A gun's fit (`Fit`): the model's extent ahead of its grip along its barrel, and which way is up in its
-/// own frame: its muzzle hardpoint's +y (the barrel along -z). That holds for the squad's guns, the
-/// Minigun's too; the grip's point isn't a guide to it, as it sits 4-5 cm to one side of the barrel's
-/// line on every hand gun (the up the grip's offset gives is 21-26 degrees off the muzzle's, and the
-/// guns drawn by the muzzle's are upright).
-fn fit_of(game: &Game, def: &weapon::WeaponDef, muzzle: &Hardpoint, grip: Vec3, barrel: Vec3) -> Fit {
-    // (a model that can't be read: a guess, a short rifle's 0.5 m about its grip)
-    let Ok(model) = WeaponModel::load(game, def.archetype) else { return Fit { reach: 0.3, back: 0.2, up: Vec3::Y } };
-    let (mut reach, mut back) = (0.0f32, 0.0f32);
-    for part in &model.parts {
-        for g in &part.geosets {
-            for v in &g.positions {
-                let at = part.rotation * Vec3::from(*v) + part.offset;
-                let along = (at - grip).dot(barrel);
-                (reach, back) = (reach.max(along), back.max(-along));
-            }
-        }
-    }
-    let up = muzzle.rot * Vec3::Y;
-    if std::env::var("BF_FIRST_PERSON_LOG").is_ok() {
-        println!("first person fit: {} (class {}) reach {reach:.3} m, back {back:.3} m, grip {grip:.3}, muzzle {:.3}, barrel {barrel:.3}, up {up:.3}",
-                 def.label, def.weapon_type, muzzle.point);
-    }
-    Fit { reach, back, up }
-}
-
-/// The view-model's frame, after the guns have been placed in the hands (`update_weapons`): the guns
-/// of the controlled character held under the camera's rig and moved. Only while the gun-alone view
-/// is up (`FirstPerson::settle`).
-#[allow(clippy::too_many_arguments)]
-fn viewmodel(mut commands: Commands, time: Res<Time>, mut fp: ResMut<FirstPerson>, mut player: ResMut<Player>, game: Res<GameData>, squad: Res<Squad>,
-             camera: Query<Entity, With<MainCamera>>, children: Query<&Children>, parents: Query<&ChildOf>,
-             meshes: Query<(), (With<Mesh3d>, Without<NotShadowCaster>)>, mut transforms: Query<&mut Transform>, mut visibility: Query<&mut Visibility>) {
-    fp.flush(&mut commands);
-    if !fp.shown {
-        return;
-    }
-    let dt = frame_dt(&time);
-    let fp = &mut *fp;
-    let p = &mut *player;
-    let Some(l) = p.loaded.take() else { return };
-    let (eye, turn) = camera::view(p);
-    // the camera's rig, under it (made again after a level's switch)
-    let Ok(cam) = camera.single() else {
-        p.loaded = Some(l);
-        return;
-    };
-    let rig = match fp.rig.filter(|&r| transforms.get(r).is_ok()) {
-        Some(r) => r,
-        None => {
-            let r = commands.spawn((Transform::IDENTITY, Visibility::Inherited, Name::new("first-person view-model"), ChildOf(cam))).id();
-            fp.rig = Some(r);
-            r
-        }
-    };
-    fp.holder = Some(l.root);
-    // the guns: the one in hand and the second hand's (Tex's berserk), each as the character holds it
-    // (Kingman's only once its own hand has it and the hand is still, play_reach.rs, #410)
-    let mut wanted: Vec<(usize, bool)> = vec![];
-    if p.holding && !l.weapon_dropped {
-        if l.weapons.get(p.weapon).is_some_and(|w| w.in_hand.is_some() && (l.reach.is_none() || hand_still(p, w, p.weapon))) {
-            wanted.push((p.weapon, l.weapons[p.weapon].left));
-        }
-    }
-    if let Some(s) = p.second {
-        if l.weapons.get(s.weapon).is_some_and(|w| w.second_hand.is_some() && (l.reach.is_none() || hand_still(p, w, s.weapon))) {
-            // (the other hand's)
-            let main_left = wanted.first().map_or(false, |x| x.1);
-            wanted.push((s.weapon, !main_left));
-        }
-    }
-    // a gun that's no longer wanted goes back (its character's guns are placed afresh next frame:
-    // hidden until then), or isn't the slot's any more (a weapon pickup's: the gun it let go lies in the
-    // world, where it stays as it is, and the slot's new one is held next)
-    let current = |h: &Held| wanted.iter().any(|w| w.0 == h.weapon && l.weapons.get(w.0).is_some_and(|x| x.entity == h.gun));
-    let gone: Vec<Held> = fp.held.iter().filter(|h| !current(h)).cloned().collect();
-    if !gone.is_empty() {
-        for held in &gone {
-            if parents.get(held.gun).is_ok_and(|p| p.parent() == rig) {
-                if let Ok(mut v) = visibility.get_mut(held.gun) {
-                    *v = Visibility::Hidden;
-                }
-            }
-            for &e in &held.unshadowed {
-                if let Ok(mut c) = commands.get_entity(e) {
-                    c.remove::<NotShadowCaster>();
-                }
-            }
-        }
-        fp.held.retain(|h| !gone.iter().any(|g| g.gun == h.gun));
-        p.weapon_dirty = true;
-    }
-    for &(weapon, left) in &wanted {
-        let Some(w) = l.weapons.get(weapon) else { continue };
-        if fp.holds(w.entity) {
-            continue;
-        }
-        // taken up: under the rig, shown, its meshes out of the shadow pass
-        let mut unshadowed = vec![];
-        for e in children.iter_descendants(w.entity) {
-            if meshes.contains(e) {
-                commands.entity(e).insert(NotShadowCaster);
-                unshadowed.push(e);
-            }
-        }
-        // (its transform is set below, at once: a deferred one here would put the gun at the camera for the frame)
-        commands.entity(w.entity).insert(ChildOf(rig));
-        if let Ok(mut v) = visibility.get_mut(w.entity) {
-            *v = Visibility::Inherited;
-        }
-        fp.held.push(Held { gun: w.entity, weapon, left, unshadowed });
-        if std::env::var("BF_FIRST_PERSON_LOG").is_ok() {
-            println!("t={:.2} first person: {} held in the {} hand", p.sim_time, w.def.label, if left { "left" } else { "right" });
-        }
-    }
-    // ---- the motion ----
-    let aim = Vec2::new(p.cam_yaw, p.cam_pitch);
-    let rate = if dt > 0.0 { Vec2::new(wrap_angle(aim.x - fp.last_aim.x), aim.y - fp.last_aim.y) / dt } else { Vec2::ZERO };
-    fp.last_aim = aim;
-    // (a hand-over or a cut: the aim jumps, no lag)
-    let rate = if fp.cut { Vec2::ZERO } else { rate };
-    let k = |tau: f32| 1.0 - (-dt / tau).exp();
-    let lag_to = (rate * LAG_PER_RATE).clamp(Vec2::splat(-LAG_MAX), Vec2::splat(LAG_MAX));
-    fp.lag += (lag_to - fp.lag) * k(LAG_TIME);
-    // the walk's bob, by the ground speed (not in the air)
-    let speed = if p.action.airborne() { 0.0 } else { Vec2::new(p.last_velocity.x, p.last_velocity.z).length() };
-    fp.phase = (fp.phase + dt * std::f32::consts::TAU * (BOB_HZ.0 + BOB_HZ.1 * speed)) % (std::f32::consts::TAU * 64.0);
-    let sprint = if p.gait == Gait::Sprint { 1.5 } else { 1.0 };
-    let bob = (speed / BOB_FULL).min(1.0) * sprint;
-    // the hand off the gun: a dip toward below, a reload's by its clip
-    let busy = !p.holding || p.switching.is_some() || p.throwing.is_some() || p.using.is_some() || p.gun_use.is_some() || p.skill.toggling.is_some();
-    fp.dip += ((busy as u8 as f32) - fp.dip) * k(DIP_TIME);
-    let reload = p.reloading.as_ref().map_or(0.0, |r| {
-        let d = l.reload_clips[stance_of(&l, r.weapon)].as_ref().map_or(RELOAD_TIME, |c| c.duration);
-        reload_dip(r.time, d)
-    });
-    let up = p.fire_state.raised() || p.skill.raised > 0.0 || p.aim;
-    fp.raised += ((up as u8 as f32) - fp.raised) * k(RAISE_TIME);
-    fp.rise = (fp.rise + dt / RISE_TIME).min(1.0);
-    let rise = 1.0 - smooth(fp.rise);
-    // the barrel's aim: at the crosshair's ray `aim_at` m out
-    let ray = camera::crosshair_local(p);
-    // the wall: how much room the camera's forward ray leaves
-    let forward = turn * Vec3::NEG_Z;
-    let room = ray_hit(eye, forward, WALL_LOOK).unwrap_or(WALL_LOOK);
-    let mut muzzles = [None; 2];
-    let mut most = 0.0f32;
-    let guns: Vec<(Held, f32)> = fp.held.iter().map(|h| (h.clone(), 0.0)).collect();
-    for (held, _) in &guns {
-        let Some(w) = l.weapons.get(held.weapon) else { continue };
-        let fit = *fp.fits.entry(w.def.name).or_insert_with(|| fit_of(&game.0, &w.def, &w.muzzle, w.grip, w.fire_dir));
-        let side = if held.left { -1.0 } else { 1.0 };
-        let frame = fp.frames[w.def.weapon_type.clamp(0, 2) as usize];
-        let size = fit.scale(&frame);
-        let hand = Vec3::new(frame.grip.x * side, frame.grip.y, frame.grip.z);
-        let ahead = -frame.grip.z + fit.reach * size;
-        most = most.max(ahead + WALL_MARGIN - room);
-        // the kick: this gun's (`Player::recoil`, the second hand's own)
-        let kick = if held.weapon == p.weapon { p.recoil } else { p.second.map_or(0.0, |s| s.recoil) };
-        let bobbed = Vec3::new((fp.phase).sin() * BOB_AMPLITUDE.x * bob * side, -(fp.phase * 2.0).cos().abs() * BOB_AMPLITUDE.y * bob, 0.0)
-            + Vec3::Y * ((p.sim_time * std::f32::consts::TAU * BREATH.1).sin() * BREATH.0);
-        let mut shift = hand + RAISED_SHIFT * Vec3::new(side, 1.0, 1.0) * fp.raised + bobbed;
-        shift += Vec3::new(fp.lag.x * LAG_SHIFT, -fp.lag.y * LAG_SHIFT, 0.0);
-        shift += Vec3::new(0.0, -RISE_FROM * rise, 0.0);
-        shift += DIP_SHIFT * Vec3::new(side, 1.0, 1.0) * fp.dip + RELOAD_SHIFT * Vec3::new(side, 1.0, 1.0) * reload;
-        shift.z += KICK_BACK * kick + fp.retract;
-        // the barrel at the crosshair's ray as far off as it is on something, from where the muzzle is
-        let target = ray * fp.aim_at;
-        let from = shift + Vec3::NEG_Z * (fit.reach * size);
-        let barrel = Quat::from_rotation_y(frame.toe.to_radians() * side) * (target - from).normalize_or(Vec3::NEG_Z);
-        let mut turned = Quat::from_euler(EulerRot::YXZ, -fp.lag.x, -fp.lag.y, 0.0)
-            * Quat::from_rotation_x(KICK_UP * kick + DIP_TURN * fp.dip + RELOAD_TIP * reload)
-            * Quat::from_rotation_z(RELOAD_ROLL * reload * side);
-        turned = turned * gun_turn(barrel, w.fire_dir, fit.up);
-        let at = shift - turned * (w.grip * size);
-        if let Ok(mut tr) = transforms.get_mut(held.gun) {
-            *tr = Transform { translation: at, rotation: turned, scale: Vec3::splat(size) };
-        }
-        // (the muzzle's place in the camera's space, for the shots: `Player::view_muzzle`, hand 0
-        // the gun in hand and 1 the second)
-        let hand_ix = if held.weapon == p.weapon { 0 } else { 1 };
-        muzzles[hand_ix] = Some(at + turned * (w.muzzle.point * size));
-    }
-    fp.retract += (most.clamp(0.0, RETRACT_MAX) - fp.retract) * k(RETRACT_TIME);
-    // (another character's body in reach of the crosshair's ray: a shot from a muzzle beyond it leaves the eye instead,
-    // `shot_origin`'s rule for a wall, so the body is hit and not passed)
-    p.view_near = Some(body_ahead(p, &squad, eye, turn * ray, BODY_LOOK).unwrap_or(f32::INFINITY));
-    p.view_muzzle = muzzles;
-    if std::env::var("BF_FIRST_PERSON_LOG").is_ok() && p.sim_time >= fp.log_at {
-        fp.log_at = p.sim_time + LOG_EVERY;
-        println!("t={:.2} first person gun: eye {eye:.3} speed {speed:.2} dip {:.2} reload {reload:.2} kick {:.2} room {room:.2} retract {:.3} muzzles {:?}",
-                 p.sim_time, fp.dip, p.recoil, fp.retract, muzzles);
-    }
-    p.loaded = Some(l);
-}
-
-/// A gun's place in the world as a loose gun is put there (the death's drop, a pickup's release): the gun the
-/// view-model holds is drawn at a scale (`Fit::scale`), which a gun let go of in the world doesn't keep. A scale
-/// within float error of 1 (a gun under a hand's joint) is left as it is.
-pub fn unscaled(t: Transform) -> Transform {
-    if (t.scale - Vec3::ONE).abs().max_element() > 1e-3 { t.with_scale(Vec3::ONE) } else { t }
-}
-
 /// How far along the crosshair's ray from the eye (`wray`, a unit vector in the world) the nearest other living
 /// character's body is, if it is nearer than `ahead` (m, where a muzzle is along the ray): a body is the cylinder the
 /// game's shots test in this demo (play.rs `ray_body`, BODY_RADIUS round and BODY_HEIGHT high on its feet). The demo's
-/// rule: the view's muzzles are 0.6-1.2 m ahead of the eye, where a third-person muzzle is at the hand by the body.
+/// rule: the raised guns' muzzles are 0.6-1.2 m ahead of the eye, where a third-person muzzle is at the hand by the body.
 fn body_ahead(p: &Player, squad: &Squad, eye: Vec3, wray: Vec3, ahead: f32) -> Option<f32> {
     let me = p.who();
     squad.0.iter().filter(|u| !u.dead && !u.absent && !u.vaporised && u.loaded.is_some() && u.who() != me)
         .filter_map(|u| ray_body(eye, wray, u, ahead)).reduce(f32::min)
 }
 
-/// Where a shot of the controlled character's gun in `hand` (0 the gun in hand, 1 the second hand's) leaves in the
-/// first-person view (play.rs `step_player`): the gun view's view-model's muzzle, which the camera carries (the tracer
-/// starts where the flash is; `Player::view_muzzle`, in the camera's space), or in the body view the muzzle of the gun the
-/// character's arms hold up, `hand_muzzle` (in the world, as the third person has it). Either is 0.6-1.2 m ahead of the
-/// eye, though, so when what the crosshair is on (`target`, with `cam` and `ray` the crosshair's ray), or another
-/// character's body (`Player::view_near`, from `body_ahead`), is nearer along it than the muzzle is (a wall or a pillar
-/// between the eye and the muzzle, the ground at the feet) the shot leaves the eye, at most `EYE_SHOT` ahead along the ray
-/// as it does in the scope (`ORIGIN_SHARE` of the way to what is in the way), and passes nothing it should hit.
-/// `hand_muzzle` itself outside the first-person view (`Player::view_near` None).
-pub fn shot_origin(p: &Player, hand: usize, hand_muzzle: Vec3, cam: Vec3, ray: Vec3, target: Vec3) -> Vec3 {
+/// Where a shot of the controlled character's gun leaves in the first-person view (play.rs `step_player`): the muzzle of
+/// the gun the character's arms hold up, `hand_muzzle` (in the world, as the third person has it, the tracer starting
+/// where the flash is). That is 0.6-1.2 m ahead of the eye, though, so when what the crosshair is on (`target`, with
+/// `cam` and `ray` the crosshair's ray), or another character's body (`Player::view_near`, from `body_ahead`), is
+/// nearer along it than the muzzle is (a wall or a pillar between the eye and the muzzle, the ground at the feet) the
+/// shot leaves the eye, at most `EYE_SHOT` ahead along the ray as it does in the scope (`ORIGIN_SHARE` of the way to
+/// what is in the way), and passes nothing it should hit. `hand_muzzle` itself outside the view (`Player::view_near`
+/// None).
+pub fn shot_origin(p: &Player, hand_muzzle: Vec3, cam: Vec3, ray: Vec3, target: Vec3) -> Vec3 {
     let Some(near) = p.view_near else { return hand_muzzle };
-    let muzzle = match p.view_muzzle.get(hand).copied().flatten() {
-        Some(local) => {
-            let (eye, turn) = camera::view(p);
-            eye + turn * local
-        }
-        None => hand_muzzle,
-    };
-    let (ahead, to) = ((muzzle - cam).dot(ray), (target - cam).dot(ray).min(near));
-    if to < ahead { cam + ray * EYE_SHOT.min(to.max(0.0) * ORIGIN_SHARE) } else { muzzle }
+    let (ahead, to) = ((hand_muzzle - cam).dot(ray), (target - cam).dot(ray).min(near));
+    if to < ahead { cam + ray * EYE_SHOT.min(to.max(0.0) * ORIGIN_SHARE) } else { hand_muzzle }
 }
 
 /// The rotation of a rigid transform.
@@ -1229,12 +602,90 @@ impl Hold {
 /// `Hold::place`, moved into the arms' reach by `within_reach`), its barrel aimed from where its muzzle is at the
 /// crosshair's ray (`ray`, unit, in the camera's space) `aim_at` m out, turned in by `toe` (degrees about the camera's
 /// up, the hold's toe across by the hand's side) and up by the kick (`KICK_UP`, `kick` the gun's `Player::recoil`),
-/// upright by its muzzle hardpoint's up with no roll (`gun_turn`): the gun view's aim, the gun at its own size.
+/// upright by its muzzle hardpoint's up with no roll (`gun_turn`), at its own size.
 fn hold_gun(gun: &GunShape, grip: Vec3, toe: f32, kick: f32, ray: Vec3, aim_at: f32) -> Mat4 {
     let from = grip + Vec3::NEG_Z * gun.reach();
     let barrel = Quat::from_rotation_y(toe.to_radians()) * (ray * aim_at - from).normalize_or(Vec3::NEG_Z);
     let turn = Quat::from_rotation_x(KICK_UP * kick) * gun_turn(barrel, gun.barrel, gun.muzzle.rot * Vec3::Y);
     Mat4::from_rotation_translation(turn, grip - turn * gun.grip)
+}
+
+/// How near an off hand is to holding a gun, as a pose has them (`off_grip`): its wrist's distance from the gun's line
+/// from its trigger grip to its muzzle (m), and its support point's from the gun's FOREGRIP (`HeldWeapon::foregrip`,
+/// the game's `off_hand_attach`), if the gun has one.
+#[derive(Clone, Copy, Debug)]
+struct OffGrip {
+    line: f32,
+    fore: Option<f32>,
+}
+
+impl OffGrip {
+    /// The nearer of the two (m): the off hand holds the gun near either, `OFF_NEAR`.
+    fn min(&self) -> f32 {
+        self.fore.map_or(self.line, |f| f.min(self.line))
+    }
+}
+
+/// How near the off hand (`hand`, its bone's place in the model's space; `support`, the point on it an item's
+/// `off_hand_attach` goes to, its SUPPORT_HAND hardpoint, in its frame; its wrist without one) is to holding the gun
+/// `w` placed at `gun` (model space): near its line, as a rifle's fore end and a pistol's two-handed grip are held
+/// (0.0-0.18 m in the four characters' stances), or at its FOREGRIP, where the clips put the support hand (weapon.rs:
+/// 2.7 cm off on average in Tex's carry clips). A heavy gun's FOREGRIP is a handle 0.42 m left of its barrel's line, so
+/// the line alone left Tex's Minigun one-handed (#465).
+fn off_grip(gun: &Mat4, w: &HeldWeapon, hand: &Mat4, support: Option<Vec3>) -> OffGrip {
+    let line = reach::distance_to_segment(place_of(hand), gun.transform_point3(w.grip), gun.transform_point3(w.muzzle.point));
+    let fore = w.foregrip.map(|f| hand.transform_point3(support.unwrap_or(Vec3::ZERO)).distance(gun.transform_point3(f.point)));
+    OffGrip { line, fore }
+}
+
+/// The weapon-type (`WeaponDef::weapon_type`) of the heavy guns, the cannons and the Minigun (the RVG50, the Therm Sweeper,
+/// the Sweeper V, the Saryl-99, the LZR-50, the A50 Bioreactive): their FOREGRIP is a side handle 0.42-0.43 m left of the
+/// barrel's line and 0.6-0.7 m ahead of the trigger grip (objects-*.xml, the hardpoint h_ea5e02f2), where a rifle's is on
+/// its fore end 0.11 m under it.
+const HANDLE_CLASS: i64 = 2;
+
+/// Whether the off hand holds the gun `w` by its handle (`on_handle`): a heavy gun's (`HANDLE_CLASS`) with a FOREGRIP.
+fn holds_handle(w: &HeldWeapon) -> bool {
+    w.def.weapon_type == HANDLE_CLASS && w.foregrip.is_some()
+}
+
+/// The off hand `hand` (its wrist's transform in the model's space) moved onto the handle of the heavy gun `w` placed at
+/// `gun` (the gun's frame in the model's space): its support point (`support`, its SUPPORT_HAND hardpoint in its frame;
+/// the wrist without one) on the gun's FOREGRIP, the game's `off_hand_attach`, where the item-in-hand holder (0x13da00)
+/// puts the support hand and Tex's carry clips have it (2.7 cm off on average, weapon.rs), its turn kept. The stances' clips
+/// leave it 0.18 m short of the Minigun's handle, Tex's fist in the air beside the gun, which read as one-handed (#465);
+/// a rifle's and a pistol's hold (`holds_handle` false) are the clips' as they are.
+fn on_handle(w: &HeldWeapon, gun: &Mat4, hand: Mat4, support: Option<Hardpoint>) -> Mat4 {
+    match (w.foregrip.filter(|_| holds_handle(w)), support) {
+        (Some(f), Some(s)) => {
+            let (r, t) = s.mount(&f);
+            *gun * Mat4::from_rotation_translation(r, t).inverse()
+        }
+        (Some(f), None) => Mat4::from_translation(gun.transform_point3(f.point) - place_of(&hand)) * hand,
+        _ => hand,
+    }
+}
+
+/// Keeps the wrist of `arm` under the line beneath the eyes that the gun hand keeps under (`HAND_LOW`, rising
+/// `HAND_LOW_SLOPE` per m ahead) while it is ahead of them: a wrist above the line is moved square to it, onto it, by
+/// two-bone IK in the plane the arm bends in now, the hand's turn kept. `seen` takes the model's space to the camera's.
+/// The move grows from nothing as the wrist crosses the line (the IK to the wrist's own place in its own plane leaves
+/// the arm as it is), so it needs no ease. For the off hand let go of a heavy gun's handle in its reload (`raise`).
+fn keep_low(model: &Character, pose: &mut [(Quat, Vec3)], arm: reach::Bones, seen: &Mat4) {
+    let world = model.world(pose);
+    let (shoulder, elbow, wrist) = (place_of(&world[arm.upper]), place_of(&world[arm.fore]), place_of(&world[arm.hand]));
+    let at = seen.transform_point3(wrist);
+    let n = Vec3::new(0.0, 1.0, HAND_LOW_SLOPE);
+    let over = n.dot(at) + HAND_LOW;
+    if at.z >= 0.0 || over <= 0.0 {
+        return;
+    }
+    let goal = seen.inverse().transform_point3(at - n * (over / n.length_squared()));
+    let along = (wrist - shoulder).normalize_or_zero();
+    let bend = (elbow - shoulder) - along * (elbow - shoulder).dot(along);
+    let turn = turn_of(&world[arm.hand]);
+    reach::two_bone(model, pose, arm, goal, bend);
+    reach::set_world_rot(model, pose, arm.hand, turn);
 }
 
 /// The off hand's hold on a raised gun as the reach reads it (`within_reach`, `slide_into_reach`), all in the model's
@@ -1407,9 +858,10 @@ impl Default for Raise {
 ///    the torso the clavicles hang from is moved in `pose` but not turned with it (the upper-body clips' turn of the neck
 ///    and of the torso doesn't swing the eyes; a lean takes them along), in the model's space, through two low-passes
 ///    (`BODY_EYE_TIME`), so the head's bob is smoothed and its turn not taken; a jump's height and the root's move are
-///    the root node's, followed at once. Moved
+///    the root node's, followed at once. Carried over the root by the heading the body turns to (`eye_heading`), not the
+///    one it has, so its turn after the aim doesn't swing them round the hips. Moved
 ///    ahead along the aim's heading as the aim looks down (`LOOK_DOWN_AHEAD`), kept off a wall from the root's column
-///    (`EYE_CLEARANCE`). The camera goes there (`Raise::at`).
+///    (`EYE_CLEARANCE`, `off_wall`). The camera goes there (`Raise::at`).
 ///  - **The gun hand** to its hold (`HOLDS` by the gun's class, `hold_gun`): the hand that holds the gun in its mount
 ///    there, in the camera's space, the gun aimed at the crosshair's ray. A hold out of the arms' reach is moved in, the
 ///    least way that brings the gun hand's wrist within its shoulder's reach (`GUN_REACH`), under a line below the eyes
@@ -1422,7 +874,8 @@ impl Default for Raise {
 ///    moving it; Kingman's hand on its way to and from his hip is his reach's.
 ///  - **The off hand** keeps its place on the gun (relative to the gun hand, as the pose had it, on the gun hand as it
 ///    is drawn), slid back along the barrel as far as it must to be in reach, while it is near the gun's line (`OFF_NEAR`,
-///    `OFF_FAR`), else its clip's.
+///    `OFF_FAR`), else its clip's. A heavy gun's is on its handle (`on_handle`), as far as the clips have it near there
+///    now (a reload lets go); let go in a reload, it is kept under the line beneath the eyes (`keep_low`).
 ///  - Each hand's weight eases in and out (`IK_TIME`); the arm's bones are blended from the pose to the IK's.
 pub fn raise(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)], base: &[(Quat, Vec3)], over: &[(Quat, Vec3)], dt: f32) {
     let Some(mut r) = p.fp_body.take() else { return };
@@ -1434,7 +887,7 @@ pub fn raise(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)], base: &[(Qua
     let world = l.model.world(pose);
     let Some(sk) = r.skeleton else {
         // (no head to take the eyes from: the pivot's, and the arms as they are)
-        r.at = Some(camera::pivot_with(p, 1.0) + Vec3::Y * EYE_UP);
+        r.at = Some(headless_eyes(p));
         p.fp_body = Some(r);
         return;
     };
@@ -1453,17 +906,9 @@ pub fn raise(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)], base: &[(Qua
     stages[1] += (stages[0] - stages[1]) * ke;
     let eye = stages[1];
     let bob = raw - eye;
-    // (ahead along the aim's heading as the aim looks down, so the legs are seen past the chest: `LOOK_DOWN_AHEAD`)
-    let down = (-p.cam_pitch).sin().max(0.0);
-    let mut at = model.transform_point3(eye) + Vec3::new(-p.cam_yaw.sin(), 0.0, -p.cam_yaw.cos()) * (LOOK_DOWN_AHEAD * down * down);
-    // (kept off a wall: the way from the root's column at the eyes' height)
-    let column = Vec3::new(model.w_axis.x, at.y, model.w_axis.z);
-    let flat = at - column;
-    let long = flat.length();
-    if long > 1e-3 {
-        let room = ray_hit(column, flat / long, long + EYE_CLEARANCE).map_or(long, |t| (t - EYE_CLEARANCE).clamp(0.0, long));
-        at = column + flat * (room / long);
-    }
+    // (carried over the root by the heading the body turns to, not the one it has: the aim's, less the gun's yaw in the
+    // pose; ahead as the aim looks down; off a wall: `place_eyes`)
+    let at = place_eyes(p, l, model.w_axis.truncate(), eye);
     r.at = Some(at);
     let log = std::env::var("BF_FIRST_PERSON_LOG").is_ok() && (fresh || p.sim_time >= r.log_at);
     // ---- the arms ----
@@ -1495,6 +940,10 @@ pub fn raise(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)], base: &[(Qua
         }
         None
     };
+    // (where on each hand an item is held by its `off_hand_attach`: the model's SUPPORT_HAND hardpoint, when it is on
+    // that hand's bone; the wrist for a hand without it)
+    let support_at = |h: usize| l.model.hardpoints.get(&weapon::SUPPORT_HAND).filter(|(b, _)| *b == limbs.arms[h].hand).map(|&(_, hp)| hp);
+    let support = |h: usize| support_at(h).map(|hp| hp.point);
     // (Kingman's hand on its way to or from his hip holster, #410: his reach's, not the view's)
     let busy = |h: usize| l.reach.is_some() && p.reach.hand(h == 1).busy();
     // the guns up, by hand: the gun in hand and the second hand's (Tex's berserk, a mirrored arm's), each as the
@@ -1543,16 +992,19 @@ pub fn raise(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)], base: &[(Qua
         let grip = hold.place(side, kick, 0.0);
         let gun = into * hold_gun(&shape, grip, hold.toe * side, kick, ray, r.aim_at);
         let held = gun * mount.inverse();
-        // (the off hand, free of a gun of its own, holds this one as far as the stance's clip has it on the gun: its
-        // wrist near the gun's line in `base`, and its place relative to the gun hand there)
+        // (the off hand, free of a gun of its own, holds this one as far as the stance's clip has it on the gun: near
+        // the gun's line or its foregrip in `base` (`off_grip`), and its place relative to the gun hand there. A heavy
+        // gun's handle as far as the clips have it there now, in the pose: the gun is moved in 0.5-0.6 m for the handle,
+        // and a reload's tilt of it from there, its grip beside the eyes, took the Minigun out of the picture for the
+        // second the clip's hand is at the magazine; let go, the gun goes back out to its hold, `REACH_TIME`)
         let o = 1 - h;
         let off = (up[o].is_none() && main != Some(o) && !busy(o)).then(|| {
-            let line = wb[bone] * Mat4::from_rotation_translation(mr, mt);
-            let wrist = place_of(&wb[limbs.arms[o].hand]);
-            let d = reach::distance_to_segment(wrist, line.transform_point3(w.grip), line.transform_point3(w.muzzle.point));
-            let goal = place_of(&(held * wb[limbs.arms[h].hand].inverse() * wb[limbs.arms[o].hand]));
-            OffHold { goal, slide: slide_of(&gun, &shape, place_of(&held), goal), shoulder: shoulder(o), reach: OFF_REACH * length(o),
-                      share: 1.0 - smooth((d - OFF_NEAR) / (OFF_FAR - OFF_NEAR)) }
+            let wh = if holds_handle(w) { &world } else { &wb };
+            let d = off_grip(&(wh[bone] * Mat4::from_rotation_translation(mr, mt)), w, &wh[limbs.arms[o].hand], support(o)).min();
+            // (a heavy gun's by its handle, which doesn't slide: the gun is moved in for it, `on_handle`)
+            let goal = place_of(&on_handle(w, &gun, held * wb[limbs.arms[h].hand].inverse() * wb[limbs.arms[o].hand], support_at(o)));
+            let slide = if holds_handle(w) { Vec3::ZERO } else { slide_of(&gun, &shape, place_of(&held), goal) };
+            OffHold { goal, slide, shoulder: shoulder(o), reach: OFF_REACH * length(o), share: 1.0 - smooth((d - OFF_NEAR) / (OFF_FAR - OFF_NEAR)) }
         });
         // (the line under the eyes, in the model's space: `n . w <= c` with n the camera's (0, 1, HAND_LOW_SLOPE))
         let n = into.transform_vector3(Vec3::new(0.0, 1.0, HAND_LOW_SLOPE));
@@ -1628,24 +1080,27 @@ pub fn raise(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)], base: &[(Qua
     }
     let mut off: [Option<Mat4>; 2] = [None; 2];
     let mut follow = [0.0f32; 2];
+    // (for the log: the off hand's distances from holding the gun, and the gun: its index and its mount)
+    let mut grip_seen: Option<(usize, OffGrip, usize, (usize, Quat, Vec3))> = None;
     if let Some((gh, (weapon, (bone, mr, mt), _))) = (0..2).find_map(|h| up[h].filter(|_| aim[h].is_some()).map(|u| (h, u))) {
         let o = 1 - gh;
         if aim[o].is_none() && !busy(o) {
-            // (how near the gun's line the off hand's wrist is, in the pose: on a rifle's fore end or a pistol's grip)
+            // (how near the off hand is to holding the gun, in the pose: on a rifle's fore end, a pistol's grip or a heavy
+            // gun's side handle, `off_grip`)
             let w = &l.weapons[weapon];
-            let gun = world[bone] * Mat4::from_rotation_translation(mr, mt);
-            let wrist = place_of(&world[limbs.arms[o].hand]);
-            let d = reach::distance_to_segment(wrist, gun.transform_point3(w.grip), gun.transform_point3(w.muzzle.point));
-            follow[o] = 1.0 - smooth((d - OFF_NEAR) / (OFF_FAR - OFF_NEAR));
+            let near = off_grip(&(world[bone] * Mat4::from_rotation_translation(mr, mt)), w, &world[limbs.arms[o].hand], support(o));
+            grip_seen = Some((o, near, weapon, (bone, mr, mt)));
+            follow[o] = 1.0 - smooth((near.min() - OFF_NEAR) / (OFF_FAR - OFF_NEAR));
             if follow[o] > 0.0 || r.follow[o] > 0.0 {
                 // (its place on the gun relative to the gun hand, as the pose had it, on the gun hand as it is drawn now,
                 // slid back along the barrel as far as it must to be in reach)
                 let on_gun = world[limbs.arms[gh].hand].inverse() * world[limbs.arms[o].hand];
                 let drawn = l.model.world(pose);
-                let g = drawn[limbs.arms[gh].hand] * on_gun;
                 let gun = drawn[bone] * Mat4::from_rotation_translation(mr, mt);
-                let hold = OffHold { goal: place_of(&g), slide: slide_of(&gun, &GunShape::of(w), place_of(&drawn[limbs.arms[gh].hand]), place_of(&g)),
-                                     shoulder: shoulder(o), reach: OFF_REACH * length(o), share: 1.0 };
+                // (a heavy gun's by its handle, `on_handle`)
+                let g = on_handle(w, &gun, drawn[limbs.arms[gh].hand] * on_gun, support_at(o));
+                let slide = if holds_handle(w) { Vec3::ZERO } else { slide_of(&gun, &GunShape::of(w), place_of(&drawn[limbs.arms[gh].hand]), place_of(&g)) };
+                let hold = OffHold { goal: place_of(&g), slide, shoulder: shoulder(o), reach: OFF_REACH * length(o), share: 1.0 };
                 let g = Mat4::from_translation(hold.slide * slide_into_reach(&hold)) * g;
                 reach::two_bone(&l.model, &mut ik, limbs.arms[o], place_of(&g), pole(o));
                 reach::set_world_rot(&l.model, &mut ik, limbs.arms[o].hand, turn_of(&g));
@@ -1660,6 +1115,15 @@ pub fn raise(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)], base: &[(Qua
         }
         if off[h].is_some() {
             blend(pose, &ik, limbs.arms[h], smooth(r.follow[h]));
+        }
+    }
+    // (a heavy gun's reload lets go of its handle (the hold read from the pose, above) and the off hand goes its clip's
+    // way: Brutus's to his chest, which is under his eyes (they are 0.6 m ahead of his shoulders), so his claw filled the
+    // upper left of the picture for two frames of his Minigun's reload; kept under the line beneath the eyes, as a gun
+    // hand is: `keep_low`)
+    if let Some(&(o, _, weapon, _)) = grip_seen.as_ref() {
+        if p.reloading.is_some() && holds_handle(&l.weapons[weapon]) {
+            keep_low(&l.model, pose, limbs.arms[o], &into.inverse());
         }
     }
     // test hook: BF_FIRST_PERSON_LOG=1 - twice a second (and on the first step) the eyes, how much of the head's bob
@@ -1681,7 +1145,15 @@ pub fn raise(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)], base: &[(Qua
                              seen.transform_point3(wrist), seen.transform_point3(place_of(&world[arm.hand])), short, seen.transform_point3(place_of(&done[arm.fore])),
                              seen.transform_point3(place_of(&done[arm.upper])), length);
         }
-        println!("t={:.2} first person body: eye {at:.3}, its bob smoothed {:.3} m, retract {:.3}, the head's bone {:.3} and the torso's {:.3} in the camera's space{arms}",
+        // (and as drawn: a heavy gun's handle held, `on_handle`)
+        let grip = grip_seen.map_or(String::new(), |(o, g, weapon, (bone, mr, mt))| {
+            let w = &l.weapons[weapon];
+            let drawn = off_grip(&(done[bone] * Mat4::from_rotation_translation(mr, mt)), w, &done[limbs.arms[o].hand], support(o));
+            let fore = |f: Option<f32>| f.map_or("(none)".into(), |f| format!("{f:.3} m"));
+            format!(" | the {} hand off its gun's line {:.3} m and its foregrip {} in the clips' pose, {:.3} m and {} as drawn", ["right", "left"][o], g.line,
+                    fore(g.fore), drawn.line, fore(drawn.fore))
+        });
+        println!("t={:.2} first person body: eye {at:.3}, its bob smoothed {:.3} m, retract {:.3}, the head's bone {:.3} and the torso's {:.3} in the camera's space{arms}{grip}",
                  p.sim_time, bob.length(), r.retract, seen.transform_point3(place_of(&done[sk.los.0])), seen.transform_point3(place_of(&done[limbs.torso])));
     }
     p.fp_body = Some(r);
@@ -1990,18 +1462,18 @@ mod headless {
         }
     }
 
-    /// After the camera and the guns have been placed: the body view's state for the next frame and its mesh cut. While
-    /// the view draws the body and the camera is within `BODY_OUT` of the eyes: the character keeps its `Raise` (its
+    /// After the camera and the guns have been placed: the view's state for the next frame and its mesh cut. While the
+    /// character is seen from its eyes and the camera is within `BODY_OUT` of them: the character keeps its `Raise` (its
     /// `at` cleared, for its next step to set), its aimed stance (`Player::fp_ready`; not while a cutscene holds or walks
     /// it: its script's start holds it some seconds before the cutscene's camera is the view, and the raised stance would
     /// show through them), the shots' rule for a body in the way (`Player::view_near`, `body_ahead`), and its meshes
-    /// cut (`cut`); at any other time (the other view, the view off or suspended, control passed to another character,
-    /// or a new body) none of them, the meshes put back whole. Every other character has none.
+    /// cut (`cut`); at any other time (the view off or suspended, control passed to another character, or a new body)
+    /// none of them, the meshes put back whole. Every other character has none.
     #[allow(clippy::too_many_arguments)]
     pub fn apply(mut fp: ResMut<FirstPerson>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, children: Query<&Children>,
                  skins: Query<&Mesh3d, With<SkinnedMesh>>, mut meshes: ResMut<Assets<Mesh>>) {
         let root = player.loaded.as_ref().map(|l| l.root);
-        let body = fp.seen == Some(Body::Body) && near_eyes(&player);
+        let body = fp.seen && near_eyes(&player);
         let wanted = if body || (fp.headless.always && !player.dead) { root } else { None };
         player.fp_ready = body && fp.ready && !player.held && player.script_walk.is_empty();
         if body {
@@ -2012,15 +1484,11 @@ mod headless {
         for u in squad.0.iter_mut() {
             (u.fp_ready, u.view_near, u.fp_body) = (false, None, None);
         }
-        // (and the shots' rule: in the body view they leave the eye when a wall or a body is nearer than the hand's
-        // muzzle; the gun view's is `viewmodel`'s, and neither view leaves it set)
-        if body {
+        // (and the shots' rule: they leave the eye when a wall or a body is nearer than the hand's muzzle)
+        player.view_near = body.then(|| {
             let (eye, turn) = camera::view(&player);
-            let near = body_ahead(&player, &squad, eye, turn * camera::crosshair_local(&player), BODY_LOOK);
-            player.view_near = Some(near.unwrap_or(f32::INFINITY));
-        } else if !fp.shown {
-            player.view_near = None;
-        }
+            body_ahead(&player, &squad, eye, turn * camera::crosshair_local(&player), BODY_LOOK).unwrap_or(f32::INFINITY)
+        });
         if fp.headless.root == wanted {
             return;
         }
@@ -2066,22 +1534,6 @@ mod headless {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The reload's dip: nothing at the clip's start and end, all of it held between the ramps, and a
-    /// clip shorter than the two ramps together dips and rises without a hold.
-    #[test]
-    fn the_reload_dips_and_comes_back() {
-        assert_eq!(reload_dip(0.0, 1.5), 0.0);
-        assert!(reload_dip(RELOAD_DOWN, 1.5) > 0.99);
-        assert!(reload_dip(0.75, 1.5) > 0.99);
-        assert!(reload_dip(1.5 - RELOAD_UP * 0.5, 1.5) < 0.6);
-        assert_eq!(reload_dip(1.5, 1.5), 0.0);
-        // (a 0.2 s clip: the ramps are halves of it)
-        let short = [0.0, 0.05, 0.1, 0.15, 0.2].map(|t| reload_dip(t, 0.2));
-        assert_eq!(short[0], 0.0);
-        assert!(short[2] > 0.99 || short[1] > 0.4);
-        assert_eq!(short[4], 0.0);
-    }
 
     /// A gun is turned about its grip so its barrel points along the aim and its up stays in the
     /// vertical plane of the aim (no roll): an aim along -z is no turn, one pitched up 10 degrees points
@@ -2179,6 +1631,84 @@ mod tests {
         assert!((slide_into_reach(&hold) - 0.4).abs() < 1e-5);
         let past = OffHold { goal: Vec3::new(0.8, 0.0, -0.3), ..hold };
         assert!((slide_into_reach(&past) - 0.6).abs() < 1e-5, "nearest the shoulder: {}", slide_into_reach(&past));
+    }
+
+    /// A heavy gun's off hand is on its handle (`on_handle`): with the hand's SUPPORT_HAND, its support point lands on the
+    /// gun's FOREGRIP and its frame is the FOREGRIP's (the hand's turn from them, not from the clip); without one, its
+    /// wrist is moved there with its turn kept; and a rifle's (weapon-type 1) or a gun with no FOREGRIP keeps the clip's.
+    #[test]
+    fn a_heavy_guns_off_hand_is_on_its_handle() {
+        let gun_with = |weapon_type: i64, foregrip: Option<Hardpoint>| HeldWeapon {
+            def: WeaponDef { weapon_type, ..default() }, stance: 0, entity: Entity::PLACEHOLDER, spinners: vec![], light: Entity::PLACEHOLDER,
+            data_light: false, flash: Entity::PLACEHOLDER, muzzle: Hardpoint { point: Vec3::new(0.0, 0.05, -0.3), rot: Quat::IDENTITY }, shell: None,
+            fire_dir: Vec3::NEG_Z, grip: Vec3::new(0.04, -0.05, 0.78), foregrip, left: false, in_hand: None, stow: [None; 3], second_hand: None, empty: false,
+        };
+        // (the Minigun's handle, 0.42 m left of its barrel, and Tex's left hand's support point)
+        let fore = Hardpoint { point: Vec3::new(-0.416, 0.023, 0.123), rot: Quat::from_rotation_y(0.7) * Quat::from_rotation_x(-0.4) };
+        let support = Hardpoint { point: Vec3::new(0.08, -0.02, 0.01), rot: Quat::from_rotation_z(1.2) };
+        let gun = Mat4::from_rotation_translation(Quat::from_rotation_y(0.3), Vec3::new(0.2, 1.2, -0.4));
+        let clip = Mat4::from_rotation_translation(Quat::from_rotation_x(0.5), Vec3::new(-0.3, 1.0, -0.6));
+        let heavy = gun_with(HANDLE_CLASS, Some(fore));
+        assert!(holds_handle(&heavy));
+        let held = on_handle(&heavy, &gun, clip, Some(support));
+        assert!(held.transform_point3(support.point).distance(gun.transform_point3(fore.point)) < 1e-5, "the support point on the handle");
+        let (_, hand_turn, _) = held.to_scale_rotation_translation();
+        let (_, gun_turn, _) = gun.to_scale_rotation_translation();
+        assert!((hand_turn * support.rot).angle_between(gun_turn * fore.rot) < 1e-4, "the hand's frame the handle's");
+        let bare = on_handle(&heavy, &gun, clip, None);
+        assert!(place_of(&bare).distance(gun.transform_point3(fore.point)) < 1e-5, "the wrist on the handle");
+        assert!(turn_of(&bare).angle_between(turn_of(&clip)) < 1e-5, "its turn kept");
+        for other in [gun_with(1, Some(fore)), gun_with(HANDLE_CLASS, None)] {
+            assert!(!holds_handle(&other));
+            assert_eq!(on_handle(&other, &gun, clip, Some(support)), clip, "the clip's hold");
+        }
+    }
+
+    /// A free hand above the line under the eyes and ahead of them (`keep_low`) comes down onto the line, its elbow bent
+    /// the way it was and its hand turned as it was; one under the line or behind the eyes isn't moved, and one just over
+    /// the line moves by as little. The arm: a right arm reaching ahead and up from a shoulder at (0.25, 1.4, 0), its
+    /// elbow bent down, its wrist at (0.25, 1.55, -0.55); the eyes looking along -z.
+    #[test]
+    fn a_free_hand_is_kept_under_the_eyes() {
+        let n = 6;
+        let model = Character {
+            bones: (0..n as u32).collect(), parent: vec![None, Some(0), Some(1), Some(2), Some(3), Some(4)],
+            bind_rows: vec![Mat3::IDENTITY; n], bind_pos: vec![Vec3::ZERO; n], parent_point: vec![Vec3::ZERO; n],
+            child_point: vec![Vec3::ZERO; n], inverse_bind: vec![Mat4::IDENTITY; n], geosets: vec![], anims: vec![], face_anims: vec![],
+            default_face: None, face: None, hardpoints: Default::default(), part_collision: vec![vec![]; n], part_mass_centre: vec![None; n],
+            part_spheres: vec![None; n], bounds: None,
+        };
+        let arm = reach::Bones { clavicle: 2, upper: 3, fore: 4, hand: 5 };
+        let pose = [Vec3::ZERO, Vec3::Y, Vec3::new(0.05, 0.4, 0.0), Vec3::new(0.2, 0.0, 0.0), Vec3::new(0.05, -0.05, -0.28), Vec3::new(-0.05, 0.2, -0.27)]
+            .map(|t| (Quat::IDENTITY, t)).to_vec();
+        let line = Vec3::new(0.0, 1.0, HAND_LOW_SLOPE);
+        let kept = |eye: Vec3| {
+            let mut posed = pose.clone();
+            keep_low(&model, &mut posed, arm, &Mat4::from_translation(-eye));
+            posed
+        };
+        // (the eyes 0.05 m over the wrist: it is 0.085 over the line, and comes down onto it)
+        let eye = Vec3::new(0.0, 1.6, 0.0);
+        let (before, after) = (model.world(&pose), model.world(&kept(eye)));
+        let wrist = place_of(&after[5]) - eye;
+        assert!((line.dot(wrist) + HAND_LOW).abs() < 1e-3, "on the line: {wrist}");
+        assert!(wrist.y < place_of(&before[5]).y - eye.y - 0.05, "down: {wrist}");
+        assert!(turn_of(&after[5]).angle_between(turn_of(&before[5])) < 1e-4, "the hand's turn kept");
+        let below = |w: &[Mat4]| {
+            let (s, e, h) = (place_of(&w[3]), place_of(&w[4]), place_of(&w[5]));
+            let along = (h - s).normalize();
+            ((e - s) - along * (e - s).dot(along)).y
+        };
+        assert!(below(&before) < 0.0 && below(&after) < 0.0, "the elbow still bent down");
+        // (under the line: the eyes 0.45 m over the wrist; behind the eyes: they 0.8 m ahead of the shoulder)
+        assert_eq!(kept(Vec3::new(0.0, 2.0, 0.0)), pose);
+        assert_eq!(kept(Vec3::new(0.0, 1.6, -0.8)), pose);
+        // (just over the line, 1 mm: every bone moves a little)
+        let edge = place_of(&before[5]).y + HAND_LOW - HAND_LOW_SLOPE * 0.55 - 0.001;
+        let nudged = model.world(&kept(Vec3::new(0.0, edge, 0.0)));
+        for b in 3..6 {
+            assert!(place_of(&nudged[b]).distance(place_of(&before[b])) < 5e-3, "bone {b} moved {}", place_of(&nudged[b]).distance(place_of(&before[b])));
+        }
     }
 
     /// A tube up y from 0 to 2 (8 sides, 0.1 m across), a ring at y = 0, 1 and 2 with a uv seam (each ring's last vertex
@@ -2299,17 +1829,6 @@ mod tests {
         let (j, w) = headless::heaviest([(5, 0.1), (4, 0.2), (3, 0.3), (2, 0.15), (1, 0.25)].into_iter());
         assert_eq!(j, [3, 1, 4, 2]);
         assert!((w.iter().sum::<f32>() - 1.0).abs() < 1e-6);
-    }
-
-    /// A gun's drawn scale: its class's length over its own, held between SCALE_MIN and SCALE_MAX of it.
-    #[test]
-    fn a_gun_is_drawn_to_its_classs_length() {
-        let frame = Frame { grip: Vec3::ZERO, length: 0.8, toe: 0.0 };
-        let fit = |reach: f32, back: f32| Fit { reach, back, up: Vec3::Y };
-        assert!((fit(0.6, 0.2).scale(&frame) - 1.0).abs() < 1e-6, "a gun of the class's length is drawn as it is");
-        assert!((fit(1.1, 0.4).scale(&frame) - 0.8 / 1.5).abs() < 1e-6, "a longer one is scaled down to it");
-        assert_eq!(fit(0.2, 0.1).scale(&frame), SCALE_MAX, "a tiny one is enlarged no further than SCALE_MAX");
-        assert_eq!(fit(2.5, 0.5).scale(&frame), SCALE_MIN, "a huge one is reduced no further than SCALE_MIN");
     }
 
     /// The hooks' times: `<s>,<s>...` read in order, what isn't a number left out.
