@@ -120,7 +120,16 @@ struct Chip;
 pub fn plugin(app: &mut App) {
     app.init_resource::<TestChipDropped>()
         .add_systems(OnEnter(AppState::Playing), (load_chip.after(setup), |mut d: ResMut<TestChipDropped>| d.0 = false))
-        .add_systems(Update, (drop_chips, take_chips).chain().after(update_player).before(play_sounds)
+        // (the take after the pickups': their take steps the pickup lines' fade (`PickupFeed::tick`), so a chip's line
+        // put in before that showed a frame early, and a medkit's press and heal list before the chip's take. Both are
+        // the order main's schedule had (dumped from its build and this one, #465 round 5): there the two had no order
+        // against the pickups, and #465's systems moved the schedule's own pick. The drop is pinned only after the
+        // character's step; the schedule puts it where main's had it, after the missiles' and the bolts' hits (a kill by
+        // those drops its chip on its frame) and before the rays, the liquids, the skills, the grenades and the pickups
+        // (a kill by those drops it the frame after). A pin on the drop moved other systems in the schedule's pick, so
+        // it is left to it. Not as in main: the take now runs after the item pickups and the power-ups, which main ran
+        // after it, so a chip taken on the frame of one of those lists its line after theirs)
+        .add_systems(Update, (drop_chips, take_chips.after(super::pickups::PickupSystems)).chain().after(update_player).before(play_sounds)
             .run_if(in_state(AppState::Playing)));
 }
 

@@ -16,7 +16,7 @@ it looks along the character's aim from behind a leashed pivot at the head.
 ## Controls (keyboard and mouse)
 
 * **The mouse turns the aim**, and the camera's view is the aim (the game's right stick). The
-  pitch is held to +-60 degrees (FUN_0011e7c0). No lag and no rate cap: the game's camera may
+  pitch is held to +-60 degrees (FUN_0011e7c0; down to 85 in the first-person view, below). No lag and no rate cap: the game's camera may
   turn 360 degrees/s toward the aim (FUN_00073e40 compares the limit with half the rotation's
   angle), which never binds. **No zoom wheel**: the game has a fixed boom per character (the
   product owner's call).
@@ -149,9 +149,10 @@ it looks along the character's aim from behind a leashed pivot at the head.
   to measure]. The demo does it for the squad's four, whose bodies are made ready for fades; an
   NPC or enemy there is drawn whole.
 
-## First person (#268, demo-own)
+## First person (#268, #465, demo-own)
 
-The follow camera is the demo's default and the game's only camera. P turns on **a first-person view**,
+The follow camera is the demo's default and the game's only camera. P turns on **a first-person view** (the
+character's whole body seen from its eyes, its head cut out),
 which isn't the original's (it has none: [the code map](code-map/camera.md), `0x128280`, `offset-snipe`
 is dead data); [play/first-person.md](play/first-person.md) is its page. In this file's terms it is the
 rig with its boom run in to nothing and its pivot at the eyes (`camera::Eye`, handed to `camera::update`):
@@ -167,8 +168,17 @@ rig with its boom run in to nothing and its pivot at the eyes (`camera::Eye`, ha
   with the wall test (`camera::cut_walled`, `Rig::wall_cut`: the game's own cuts skip it that frame).
 * The body's fade by cover (`step_alpha`, never under 0.5, and flipping between 1 and 0.5 with the pitch
   from inside the body's sphere) is held off: `rig.alpha` is 1. The body is hidden by distance
-  (`hides_body_within`, the game's 0.15 m widened to 1 m on the way in and out of the gun view) or, in the
-  arms view, cut down to its forearms and hands (each arm clipped at the elbow and closed with a cap).
+  (`hides_body_within`, the game's 0.15 m widened to 1 m on the way in and out of the view) and drawn again
+  at the eyes (#465) with its head and neck cut out (each mesh clipped where the skin's
+  weight on the head's bones is half, the cut closed with caps), its arms raising the gun into the picture.
+* In the view the aim may pitch down to 85 degrees (`BODY_PITCH_DOWN` 1.48 rad, `pitch_limits`: the
+  mouse, the hooks' autopilot), so the feet can be seen; up, in the scope (whose re-aim clamps to it) and
+  everywhere else, the game's 60 degrees. A pitch the view leaves under 60 down (P off, or the scope taken,
+  looking down past it) is held as the limit and eased back up to it (`ease_pitch`, `PITCH_EASE_TIME` 0.1 s;
+  #465's first form snapped it 20-25 degrees in a frame), the hooks that set the aim every frame keeping the
+  eased turn (`Rig::hook_turn`) as they keep the scope's re-aim, and giving it back when the view looks down
+  again (`Rig::eased`: P off and on again under `BF_TEST_GOTO BF_CAMERA_PITCH=-1.4` once left the autopilot at
+  -1.047; now back at -1.4 in the view, `BF_CAMERA_LOG`).
 * The near plane is 0.03 m while the camera is at the eyes (0.1 otherwise: the game's).
 
 ## Test hooks
@@ -183,7 +193,7 @@ rig with its boom run in to nothing and its pivot at the eyes (`camera::Eye`, ha
   point (`aim_onto`: the camera swings with the aim, so a few rounds), over `BF_CAMERA_PITCH` /
   `BF_TEST_SWEEP`. Within 0.001 m at 14 m (the e34 barrel from the range spot).
 * `BF_CAMERA_PITCH` / `BF_CAMERA_YAW` (the start; with `BF_TEST_GOTO` the pitch is held), held to
-  +-60 degrees; `BF_CAMERA_DISTANCE` (the boom's distance, every character); `BF_VIEW_YAW` (the
+  +-60 degrees (with `BF_TEST_GOTO` in the first-person view, down to 85: `camera::pitch_limits`); `BF_CAMERA_DISTANCE` (the boom's distance, every character); `BF_VIEW_YAW` (the
   drawn view turned about the pivot, the aim and controls unchanged).
 * **The recipes in these pages from before #126** aimed with `BF_CAMERA_PITCH` on the old orbit
   camera (3.6 m back, looking at the hips from above): with the game's camera the same pitch puts

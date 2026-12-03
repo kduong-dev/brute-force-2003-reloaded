@@ -85,13 +85,14 @@ pub fn ease(s: f32) -> f32 {
     s * s * (3.0 - 2.0 * s)
 }
 
-/// One arm's bones, top down.
+/// One arm's bones, top down. The first-person body view's arms (#465, play_first_person.rs `raise`) are
+/// posed by the same IK (`two_bone`, `set_world_rot`).
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Bones {
-    clavicle: usize,
-    upper: usize,
-    fore: usize,
-    hand: usize,
+pub struct Bones {
+    pub clavicle: usize,
+    pub upper: usize,
+    pub fore: usize,
+    pub hand: usize,
 }
 
 /// A model's two arms for the reach (see the module notes), built with its holsters.
@@ -254,7 +255,7 @@ fn waypoint(from: Vec3, to: Vec3, e: f32) -> Vec3 {
 }
 
 /// Sets bone `b`'s rotation so it is `turn` in the model's space, under its parent as `pose` has it.
-fn set_world_rot(model: &Character, pose: &mut [(Quat, Vec3)], b: usize, turn: Quat) {
+pub fn set_world_rot(model: &Character, pose: &mut [(Quat, Vec3)], b: usize, turn: Quat) {
     let above = model.parent[b].map_or(Quat::IDENTITY, |p| rot(&model.world(pose)[p]));
     pose[b].0 = (above.inverse() * turn).normalize();
 }
@@ -269,8 +270,8 @@ fn turn_bone(model: &Character, pose: &mut [(Quat, Vec3)], b: usize, turn: Quat)
 /// `target`, the elbow bent toward `pole` (a direction in the model's space; only its part square to
 /// the line from the shoulder counts). A target past the arm's reach leaves the arm straight toward
 /// it. The bones are turned the least way from where they were, so their roll is the pose's, and the
-/// hand keeps its turn under the forearm (`pose_arm` turns it after).
-fn two_bone(model: &Character, pose: &mut [(Quat, Vec3)], arm: Bones, target: Vec3, pole: Vec3) {
+/// hand keeps its turn under the forearm (`pose_arm` turns it after; the first-person body view's `raise`, #465, too).
+pub fn two_bone(model: &Character, pose: &mut [(Quat, Vec3)], arm: Bones, target: Vec3, pole: Vec3) {
     let world = model.world(pose);
     let (s, e, w) = (at(&world[arm.upper]), at(&world[arm.fore]), at(&world[arm.hand]));
     let (a, b) = ((e - s).length(), (w - e).length());
