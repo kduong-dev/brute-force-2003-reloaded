@@ -3285,7 +3285,7 @@ struct Player {
     view_near: Option<f32>,
     /// the first-person view keeps this character in its aimed stance, the ready pose's
     /// whatever it does (play_first_person.rs, #268, #465, **demo-own**; only with BF_FIRST_PERSON_READY=1 since #468:
-    /// the view's character otherwise carries its gun until it aims or fires): standing, the body turns to the
+    /// the view's character otherwise carries its gun until it aims, fires or steps sideways, `fp_side`): standing, the body turns to the
     /// aim (`stand_aim_yaw`), and the arms the view raises start from the ready pose's hold (the carried
     /// poses hang the hands by the hip). Set only on the controlled character while that view is up and
     /// no cutscene holds or walks it (`step_player`'s `upper_aim`)
@@ -7602,8 +7602,8 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // aiming points the gun, not the chest: the held weapon's yaw in the animated pose (muzzle_off)
     // is subtracted, so a gun carried across the body still lines up with the crosshair
     let aim_yaw = p.cam_yaw;
-    // (the first-person body view turns the body by its own: the chest's yaw with the gun carried, the gun's raised,
-    // `first_person::turn_yaw`; outside the view `muzzle_off` itself)
+    // (the first-person body view turns the body by its own: the gun's yaw in the ready pose of what the clips play,
+    // raised or carried, `first_person::turn_yaw`; outside the view `muzzle_off` itself)
     let off = if armed { first_person::turn_yaw(p) } else { 0.0 };
     // (and while a skill holds the gun raised: FUN_00123ea0 every frame of Flint's targeting, and
     // the ready timer's 4 s after the off, `skills::gun_raised`; the camera comes in with it,

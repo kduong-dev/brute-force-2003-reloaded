@@ -6,8 +6,8 @@
 //! on the head's bones reaches half, the cut closed with caps), so looking far down shows the feet below the
 //! raised arms (viewer/docs/play/first-person.md). A two-bone IK on each arm (`raise`, in play.rs `step_player`
 //! after the clips, the overlays and the aim and before the joints are written) brings the gun hand to a
-//! place in the lower right of the picture, the gun aimed at the crosshair while the character aims, fires or
-//! steps sideways (`HOLDS`) and carried lower otherwise, its barrel tipped down and swinging with the stride
+//! place in the lower right of the picture, the gun aimed at the crosshair while the character aims, fires,
+//! steps sideways or crouches (`HOLDS`) and carried lower otherwise, its barrel tipped down and swinging with the stride
 //! (`LOWERED`, `Raise::lift`, #468); the off hand follows its grip on the gun (on a rifle's fore end, a pistol's grip; a heavy gun's side handle, its `off_hand_attach`,
 //! `on_handle`, let go in its reload and kept under the eyes then, `keep_low`); the
 //! game's upper-body clips (a reload, a switch, a throw, an item's use, a pickup) play as an offset from
@@ -592,10 +592,15 @@ pub fn turn_yaw(p: &Player) -> f32 {
 /// How far the view's gun is to be raised (`Raise::lift`'s goal): 1 in the ready pose (`Player::ready_pose`: the aim, a
 /// shot's 0.7 s hold, a skill holding the gun up, and in the view a side step or a side run, play.rs `fp_side`), in a special set (play.rs `special`, `Skill::special_motions`: Flint's
 /// targeting, Tex's berserk; their clips are carried and aimed alike, the set's own ready script, so the step never takes
-/// the ready pose in them, and Flint's rifle stayed lowered through her targeting, #468's review) and with the berserk's two
-/// guns; 0 otherwise, the gun carried.
+/// the ready pose in them, and Flint's rifle stayed lowered through her targeting, #468's review), with the berserk's two
+/// guns, and kneeling and knelt (`Action::Crouching`, `Action::Crouched`: the crouch's clips are the ready pose's, the
+/// demo's crouch idle the motion script's ready script `rp_crouch_idle` (play.rs `slot`; ms_tex.xml's, ms_brutus.xml's
+/// crouch idle motion) and its walks and side steps carried and aimed alike (their ready scripts their own), which hold the
+/// gun up at the chest in both hands: carried in the view, Tex's pistol hung under an open palm and his rifle's butt came
+/// at the camera, #468's tester); 0 otherwise, the gun carried, and coming down as the character gets up (crouch2stand).
 fn lift_goal(p: &Player, l: &Loaded) -> f32 {
-    if p.ready_pose || p.second.is_some() || (p.skill.special_motions && l.clips.special.is_some()) { 1.0 } else { 0.0 }
+    let knelt = matches!(p.action, Action::Crouching | Action::Crouched);
+    if p.ready_pose || p.second.is_some() || (p.skill.special_motions && l.clips.special.is_some()) || knelt { 1.0 } else { 0.0 }
 }
 
 /// The ready set's counterpart of clip `clip` in the stance `set` (`ready_yaw`): a carry clip's (the idle's, the walk's,
@@ -610,18 +615,43 @@ fn ready_of(set: &SlotClips, clip: usize) -> usize {
         .unwrap_or(clip)
 }
 
+/// Whether clip `clip` is one of the stance's poses (`ready_yaw`): the stance set's locomotion, carried or ready (the
+/// idles, the walks, the runs, the dash, the back walks and runs, the side walks and runs), the crouch's loops (its idle,
+/// its walks, its side steps) and a special set's (`special`). Not a jump's clips, the crouch's way down and up
+/// (stand2crouch, crouch2stand), a dodge, a dive or a slide: they swing the gun across the body, no pose to stand the body
+/// by. Followed, kneeling and getting up turned the view's body 0.7-1.05 rad off the crouch idle's 0.02-0.08 (Tex 0.71
+/// and 0.86 rad, Brutus 0.98 and 1.05, `BF_FIRST_PERSON_LOG`'s turn), its shoulders swung away under the eyes and the gun
+/// was drawn 0.6-0.76 m in toward them and out of the picture at its left (#468's tester's crouch).
+fn is_pose(set: &SlotClips, special: Option<&SpecialClips>, clip: usize) -> bool {
+    let loco = |lo: &Locomotion| [lo.idle, lo.walk, lo.run, lo.sprint, lo.walk_back, lo.run_back];
+    loco(&set.carry).into_iter().chain(loco(&set.rp))
+        .chain([set.crouch_idle, set.cr_walk, set.cr_back_walk])
+        .chain(set.rp_side).chain(set.cr_side).chain(set.side_run).chain(set.rp_side_run)
+        .chain(special.into_iter().flat_map(|s| loco(&s.loco).into_iter().chain(s.side)))
+        .any(|c| c == Some(clip))
+}
+
 /// The gun's yaw in the ready pose of what the character's clips play, as play.rs reads `Player::muzzle_off` (the barrel's,
-/// 0 ahead along -z, positive to the left, in the model's space): each of the locomotion's layers (`Player::layers`) its
-/// ready counterpart (`ready_of`) posed at the same share of its loop, Kingman's arms swapped for his left-side gun as the
-/// step swaps them (play_mirror_arm.rs `MirrorArm::swap`), the yaws' mean by the layers' weights. The view's turn of the
-/// body (`turn_yaw`). None without a gun in hand or a clip.
+/// 0 ahead along -z, positive to the left, in the model's space): each of the locomotion's layers (`Player::layers`) that
+/// is one of the stance's poses (`is_pose`) its ready counterpart (`ready_of`) posed at the same share of its loop,
+/// Kingman's arms swapped for his left-side gun as the step swaps them (play_mirror_arm.rs `MirrorArm::swap`), the yaws'
+/// mean by the layers' weights; with none of them playing (a jump, kneeling, getting up), the view's turn as this body
+/// has it, kept (all the layers' for a body without one yet). The view's turn of the body (`turn_yaw`). None without a
+/// gun in hand or a clip.
 fn ready_yaw(p: &Player, l: &Loaded, game: &Game) -> Option<f32> {
     let w = l.weapons.get(p.weapon)?;
     let (bone, r, _) = w.in_hand?;
     let set = l.clips.slots.get(stance_of(l, p.weapon))?;
     let mirror = l.mirror_arm.as_ref().filter(|_| l.reach.is_some() && p.hand > 0.0);
+    let of_stance = |x: &Layer| x.weight > 0.0 && is_pose(set, l.clips.special.as_ref(), x.clip);
+    let posed = p.layers.iter().any(of_stance);
+    if !posed {
+        if let Some(kept) = p.fp_body.as_ref().filter(|b| b.root == Some(l.root)).and_then(|b| b.turn) {
+            return Some(kept);
+        }
+    }
     let (mut sin, mut cos) = (0.0f32, 0.0f32);
-    for layer in &p.layers {
+    for layer in p.layers.iter().filter(|x| !posed || of_stance(*x)) {
         let clip = ready_of(set, layer.clip);
         let (Some(from), Some(to)) = (l.model.anims.get(layer.clip), l.model.anims.get(clip)) else { continue };
         let mut pose = l.model.pose(game, clip, layer.time / from.duration.max(1e-3) * to.duration, None, 0.0);
@@ -1060,7 +1090,7 @@ pub struct Raise {
     /// `OVER_FAR`, `OVER_SHARE`; BF_FIRST_PERSON_OVER=<near>,<far>[,<share>])
     over: (f32, f32, f32),
     /// how far the gun is raised, 0 carried (`LOWERED`) to 1 aimed (`HOLDS`): it follows its goal (`lift_goal`: the ready
-    /// pose, a special set, the berserk's pair) over the game's ready times in and out (`ready_times`, the motion set's
+    /// pose, a special set, the berserk's pair, the crouch) over the game's ready times in and out (`ready_times`, the motion set's
     /// blend of the clips, play.rs `fade`), linearly, the holds blended by its smoothstep. Moved first in each step, so
     /// the eyes, the holds and the swing all read this frame's
     lift: f32,
@@ -1098,7 +1128,9 @@ impl Default for Raise {
 /// dropped a stride's swing in one frame (#468's review).
 #[derive(Clone, Debug)]
 struct SwingTable {
+    /// each hand's place and turn in the torso's frame at `SWING_SAMPLES` even times over the cycle, right then left
     samples: [Vec<(Vec3, Quat)>; 2],
+    /// each hand's mean place and turn over the cycle
     mean: [(Vec3, Quat); 2],
     /// each hand's farthest way off its mean over the cycle: its place's (m) and its turn's (radians), for `SWING_MAX`
     peak: [(f32, f32); 2],
@@ -1157,7 +1189,7 @@ impl SwingTable {
 /// toggle). Only while the body view is up (`Player::fp_body`).
 ///
 ///  - **The lift** first (`Raise::lift`): the gun goes up toward its goal (`lift_goal`: the ready pose, a special set, the
-///    berserk's pair) over the ready in-time and down over the out-time (`ready_times`), so the eyes' turn, the holds and
+///    berserk's pair, the crouch) over the ready in-time and down over the out-time (`ready_times`), so the eyes' turn, the holds and
 ///    the swing all read this frame's.
 ///  - **The eyes**: the head's `los` point (h_0b51deb8) where the locomotion's pose (`base`) has it, moved by as much as
 ///    the torso the clavicles hang from is moved in `pose` but not turned with it (the upper-body clips' turn of the neck
@@ -1195,9 +1227,9 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
         // (the turn is `follow_turn`'s, set for this body before this pass)
         r = Raise { root: Some(l.root), skeleton: Skeleton::of(&l.model), turn: r.turn, ..Raise::default() };
     }
-    // ---- how far the gun is raised (`lift_goal`: the ready pose, a special set, the berserk's two guns), over the game's
-    // ready times: the in-time as it goes up and the out-time as it comes down (`ready_times`, the clips' own blend, play.rs
-    // `fade`); first, so the eyes, the holds and the swing read this frame's, and with or without the arms ----
+    // ---- how far the gun is raised (`lift_goal`: the ready pose, a special set, the berserk's two guns, the crouch), over
+    // the game's ready times: the in-time as it goes up and the out-time as it comes down (`ready_times`, the clips' own
+    // blend, play.rs `fade`); first, so the eyes, the holds and the swing read this frame's, and with or without the arms ----
     let goal = lift_goal(p, l);
     let (time_in, time_out) = ready_times(p, l);
     r.lift = if fresh { goal } else { r.lift + (goal - r.lift).clamp(-dt / time_out.max(1e-3), dt / time_in.max(1e-3)) };
@@ -2098,6 +2130,28 @@ mod tests {
         assert!(at.length() < 1e-6 && turn.angle_between(Quat::IDENTITY) < 1e-4, "a still hand: no swing");
         assert!((table.peak[0].0 - 0.1).abs() < 1e-5 && (table.peak[0].1 - 0.2).abs() < 1e-3, "its peak: {:?}", table.peak[0]);
         assert!(table.peak[1].0 < 1e-6 && table.peak[1].1 < 1e-4, "a still hand's peak: none");
+    }
+
+    /// The view's turn follows the stance's poses alone (`is_pose`): the locomotion's clips carried and ready, the crouch's
+    /// loops and a special set's; not the crouch's way down and up, a dodge, a dive or another clip (a jump's). The clip
+    /// numbers are made up: a stance with its carry and ready idles and runs, its crouch and its side steps.
+    #[test]
+    fn the_turn_follows_the_stances_poses() {
+        let loco = |idle, run| Locomotion { idle: Some(idle), run: Some(run), dodge_left: Some(90), dodge_right: Some(91), ..Default::default() };
+        let set = SlotClips {
+            carry: loco(1, 2), rp: loco(3, 4), stand2crouch: Some(5), crouch_idle: Some(6), crouch2stand: Some(7), cr_walk: Some(8),
+            cr_side: [Some(9), None, None, None], rp_side: [Some(10), None, None, None], side_run: [Some(11), None, None, None],
+            rp_side_run: [Some(12), None, None, None], dive: Some(13), ..Default::default()
+        };
+        let special = SpecialClips { loco: loco(20, 21), side: [Some(22), None, None, None], jump_launch: Some(23), ..Default::default() };
+        for clip in [1, 2, 3, 4, 6, 8, 9, 10, 11, 12] {
+            assert!(is_pose(&set, None, clip), "clip {clip}: one of the stance's poses");
+        }
+        for clip in [5, 7, 13, 90, 91, 23, 40] {
+            assert!(!is_pose(&set, Some(&special), clip), "clip {clip}: no pose");
+        }
+        assert!(is_pose(&set, Some(&special), 20) && is_pose(&set, Some(&special), 22), "a special set's");
+        assert!(!is_pose(&set, None, 20), "without the special set");
     }
 
     /// A free hand above the line under the eyes and ahead of them (`keep_low`) comes down onto the line, its elbow bent
