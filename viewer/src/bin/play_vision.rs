@@ -87,10 +87,11 @@ pub fn mode(u: &Player) -> u8 {
 }
 
 /// Whether the character can start an item use now (FUN_001210c0's gate, as play_pickups.rs
-/// `use_medkit` has it): alive, free to act, no other overlay under way, nothing in the second hand,
-/// the skill's word (`skills::lets_act`).
+/// `use_medkit` has it): alive, free to act, no other overlay under way (a Power Blade swing's too,
+/// #145), nothing in the second hand, the skill's word (`skills::lets_act`).
 fn free_for_item(p: &Player) -> bool {
     !p.dead && p.using.is_none() && p.gun_use.is_none() && p.reloading.is_none() && p.throwing.is_none() && p.switching.is_none()
+        && p.blade.is_none()
         && p.skill.toggling.is_none() && p.second.is_none() && !skills::overlays_blocked(p) && skills::lets_act(p)
 }
 

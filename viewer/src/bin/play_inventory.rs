@@ -378,13 +378,17 @@ pub fn put_other(p: &mut Player, game: &Game, kind: u32, n: i64) -> i64 {
 
 /// The squad's stack a test hook names (BF_TEST_ITEM, BF_TEST_INV_NEW): a grenade type's label,
 /// Medkit (the (5, 0) stack), Medkit60 (the (5, 2) one), another listed item's label (OrgSen,
-/// Hat), any case.
+/// Hat), the controlled character's skill holder's item by its label (PwrBld, Hawk's Power Blade,
+/// #145), any case.
 fn named(p: &Player, game: &Game, kits: &GrenadeKits, name: &str) -> Option<Item> {
     if let Some(k) = kits.find(name) {
         return Some(Item::Grenade(k));
     }
     if name.eq_ignore_ascii_case("medkit") {
         return Some(Item::Medkit);
+    }
+    if super::power_blade::carried(p) && item_info(game, super::skills::holder_item(p)).is_some_and(|i| i.label.eq_ignore_ascii_case(name)) {
+        return Some(Item::Blade);
     }
     let medkit60 = name.eq_ignore_ascii_case("medkit60");
     p.others.iter().map(|c| c.kind).find(|&k| item_info(game, k).is_some_and(|i| if medkit60 { (i.group, i.index) == MEDKIT60 } else { i.label.eq_ignore_ascii_case(name) }))
@@ -439,12 +443,17 @@ fn test_inventory(p: &mut Player, game: &Game, kits: &GrenadeKits, spec: &str, l
 }
 
 /// An item's name in the item box (its type's stringtable-name): a grenade type's label, the
-/// carried Medkit's, another item's.
+/// carried Medkit's, another item's, the skill holder's item's (the Power Blade's h_11cb3e08
+/// "PwrBld", #145 take06).
 pub fn item_label(game: &Game, kits: &GrenadeKits, p: &Player, item: Item) -> String {
     match item {
         Item::Grenade(k) => kits.0.get(k).map_or_else(String::new, |g| g.def.label.clone()),
         Item::Medkit => game.items.get(&p.medkit_kind).map(|t| t.label.clone()).filter(|s| !s.is_empty()).unwrap_or("Medkit".into()),
         Item::Other(kind) => game.items.get(&kind).map_or_else(|| format!("h_{kind:08x}"), |t| t.label.clone()),
+        Item::Blade => {
+            let kind = super::skills::holder_item(p);
+            game.items.get(&kind).map_or_else(|| format!("h_{kind:08x}"), |t| t.label.clone())
+        }
     }
 }
 

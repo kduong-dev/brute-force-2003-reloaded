@@ -2098,7 +2098,10 @@ impl Triggers {
     }
 
     /// A class not run: its base actions as every handler has them; its own actions counted as
-    /// used, as its handler counts them.
+    /// used, as its handler counts them. A turret trigger's OPERATE (e05's h_fceb51ee and
+    /// h_1a873115, on a special use's BEFORE_USE_OBJECT and USE_OBJECT through their routers:
+    /// #145) is logged as not built: the turret's hand-over is #233's (todo/145 spec 2.10 point 2:
+    /// logged only, nothing on screen, the player kept on the character).
     fn other(&mut self, i: usize, ev: Ev) {
         if !self.live[i].enabled {
             return self.base_and_after(i, &ev);
@@ -2110,6 +2113,10 @@ impl Triggers {
             if matches!(action, act::ENABLE | act::DISABLE | act::TOGGLE_ENABLE) || (act::USER_SIG1..=act::USER_SIG8).contains(&action) {
                 self.base_and_after(i, &ev);
                 continue;
+            }
+            if self.log && action == act::OPERATE && self.live[i].t.tag == h("turret-trigger") {
+                println!("t {:.2}: {} OPERATE on {} from {}: handler not built (#233)", self.clock, self.who(i), sig::name(ev.signal),
+                         self.label(ev.subject));
             }
             self.entry_used(i, j, &ev);
         }

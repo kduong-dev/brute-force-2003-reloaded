@@ -184,11 +184,16 @@ pub fn gate(u: &Player, target: Option<Vec3>, toward: Option<Vec3>) -> (Option<V
 /// One frame of an AI squad member `m`'s goal in its mode (in place of play.rs `squad_ai`, which
 /// is FOLLOW's and WINGMAN's: `leader`, `lead`, `mates`, `slot`, `heading` are its), firing at
 /// `target` and turning to `toward` as `gate` left them; or, while the Squad Command menu's Toggle
-/// Ability has its goal on top, that goal alone (`toggle_skill`). `graph`: the level's world
-/// points, which the follow and Move To walk routes over (play_routes.rs, #335).
+/// Ability has its goal on top, that goal alone (`toggle_skill`); or, while a special use runs or
+/// its order's GOAL_SPECIAL is on (#145, play_special_use.rs `think`), that alone. `graph`: the
+/// level's world points, which the follow and Move To walk routes over (play_routes.rs, #335).
 #[allow(clippy::too_many_arguments)]
 pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[follow::Mate], slot: usize, heading: f32, dt: f32, target: Option<Vec3>,
              toward: Option<Vec3>, game: &Game, graph: Option<&mut bf_viewer::bf::nav::Graph>) {
+    let mut graph = graph;
+    if special_use::think(m, dt, graph.as_deref_mut()) {
+        return;
+    }
     if toggle_skill(m, dt) {
         return;
     }
@@ -333,10 +338,10 @@ fn toggle_skill(m: &mut Player, dt: f32) -> bool {
     true
 }
 
-/// A goal that neither moves nor fires (GOAL_TOGGLE_COMBAT_SKILL's): no move, no fire, the posture
-/// as it is (`crouch_wanted` left), facing as it faces; the idle pause's clock left where the
-/// mode's goal had it.
-fn hold(m: &mut Player, dt: f32) {
+/// A goal that neither moves nor fires (GOAL_TOGGLE_COMBAT_SKILL's, GOAL_SPECIAL's while its use
+/// runs: play_special_use.rs, #145): no move, no fire, the posture as it is (`crouch_wanted` left),
+/// facing as it faces; the idle pause's clock left where the mode's goal had it.
+pub(super) fn hold(m: &mut Player, dt: f32) {
     m.move_input = Vec2::ZERO;
     m.sprint = false;
     m.walk = false;

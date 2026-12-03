@@ -941,8 +941,17 @@ pub fn self_lit(game: &Game, id: u32) -> Option<SelfLit> {
     if game.material_texture(id).is_some() || game.material_type(id) != GLOW_SHELL {
         return None;
     }
-    let num = |param: u32, or: f32| game.material_constant(id, param).and_then(|v| v.first().copied()).unwrap_or(or);
     let colour = game.material_constant(id, GLOW_TEXTURE).filter(|c| c.len() >= 3).map_or(GLOW_SHELL_DEFAULT, |c| [c[0], c[1], c[2]]);
+    let (blend, two_sided) = self_lit_blend(game, id);
+    Some(SelfLit { colour, blend, two_sided, key: glare_key(game, id) })
+}
+
+/// How the self-lit shader blends material `id` and whether it draws both faces, by its constants as
+/// its render-state setup FUN_0008fd20 reads them (`SelfLitBlend`, h_18954f8d): `self_lit`'s reading,
+/// which holds for a textured one too (its texture x its h_e01baa40 colour, pixel shader 0). The Power
+/// Blade's plane is one (#145, play_power_blade.rs: h_f978ce72, `alpha` 0.5, see-through).
+pub fn self_lit_blend(game: &Game, id: u32) -> (SelfLitBlend, bool) {
+    let num = |param: u32, or: f32| game.material_constant(id, param).and_then(|v| v.first().copied()).unwrap_or(or);
     let alpha = num(h("alpha"), 1.0);
     let blend = if num(SELF_LIT_BLEND_MODE, 0.0) == 1.0 {
         SelfLitBlend::Add
@@ -951,7 +960,7 @@ pub fn self_lit(game: &Game, id: u32) -> Option<SelfLit> {
     } else {
         SelfLitBlend::Alpha(alpha)
     };
-    Some(SelfLit { colour, blend, two_sided: num(SELF_LIT_TWO_SIDED, 0.0) != 0.0, key: glare_key(game, id) })
+    (blend, num(SELF_LIT_TWO_SIDED, 0.0) != 0.0)
 }
 
 /// The colour of a self-lit material that names none (the demo's: a pale blue, as level_scene

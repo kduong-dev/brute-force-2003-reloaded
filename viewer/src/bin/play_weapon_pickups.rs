@@ -497,8 +497,9 @@ fn can_take(p: &Player, game: &Game, class: i64) -> bool {
 }
 
 /// The character's name for the refusal ("Tex cannot pick up Jax-iP."): its type's display name
-/// (h_1dd3a49d), else its type's squad name, capitalised.
-fn character_name(p: &Player, game: &Game) -> String {
+/// (h_1dd3a49d), else its type's squad name, capitalised. The special use's order prompt names the
+/// member by it too ("Hold [X] to order Hawk to bypass ...", play_special_use.rs, #145).
+pub(super) fn character_name(p: &Player, game: &Game) -> String {
     if let Some(s) = game.character_types.get(&p.kind).and_then(|t| game.strings.get(&t.label)).filter(|s| !s.is_empty()) {
         return s.clone();
     }
@@ -537,9 +538,10 @@ pub(super) fn use_target(mut commands: Commands, time: Res<Time>, mut guns: ResM
     let at = player.position;
     let using = player.gun_use.as_ref().filter(|u| u.using()).map(|u| u.target);
     // the candidates: in reach, in front, in sight (FUN_000bf2f0), the most in front first; none
-    // for a type that can't pick guns up (mode 4: FUN_000bf1e0)
+    // for a type that can't pick guns up (mode 4: FUN_000bf1e0), nor while a special use runs (its
+    // object stays the target to its end clip's end, play_usables.rs; #145)
     let offered = !player.dead && player.loaded.is_some() && !script::blocks_input(&player) && player.scope < 0.5
-        && limits(&game.0, player.kind).1 != 4;
+        && limits(&game.0, player.kind).1 != 4 && player.special.is_none();
     let mut best: Option<(Entity, f32, Vec3, LyingGun)> = None;
     for (e, gun, g, vis) in &lying {
         if !offered || *vis == Visibility::Hidden {
@@ -619,9 +621,8 @@ pub(super) fn use_target(mut commands: Commands, time: Res<Time>, mut guns: ResM
         }
         guns.target = None;
         guns.held = 0.0;
-        if use_panel.target.is_some() {
-            use_panel.ring.colour = RingColour::Usable;
-        }
+        // (a panel's or console's ring keeps the colour play_usables.rs gave it: a special use's is
+        // red where nobody can or a member is on it, #145)
     }
     ring(&mut use_panel, dt);
 }
@@ -722,7 +723,7 @@ pub(super) fn step(p: &mut Player, l: &Loaded, game: &Game, dt: f32) {
             start_switch(p, l);
         }
     } else if p.switching.is_none() && p.reloading.is_none() && p.throwing.is_none() && p.using.is_none() && p.skill.toggling.is_none()
-        && !skills::overlays_blocked(p) && skills::lets_act(p) && !p.reach.busy() {
+        && p.blade.is_none() && !skills::overlays_blocked(p) && skills::lets_act(p) && !p.reach.busy() {
         if let Some(c) = pickup_clip(p, l, game, &u) {
             if std::env::var("BF_WEAPON_LOG").is_ok() {
                 println!("t {:.2}: {} plays {} ({:.2} s at x{}, release {:.2}, grab {:.2})", p.sim_time, unit_name(p), c.name, c.overlay.duration, c.speed,

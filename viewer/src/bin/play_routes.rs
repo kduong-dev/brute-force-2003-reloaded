@@ -34,9 +34,9 @@
 //!
 //! Test hooks: BF_ROUTE_LOG=1 (each plan and why, each point reached, corner held, skip,
 //! catch-up, stuck, detour, re-route, warp, hard turn and blocker step of the AI squad's routes;
-//! =2 also their own points' changes and the pace level's steps), BF_TEST_WARP=<s>,<who>,<x>,<z>[,<heading>][;...] (the controlled
+//! =2 also their own points' changes and the pace level's steps), BF_TEST_WARP=<s>,<who>,<x>,<z>[,<heading>[,<height>]][;...] (the controlled
 //! character, `me`, or a member put on the floor at x, z at time s, facing the heading in degrees,
-//! 0 = -z: the takes' trainer `tp`), BF_TEST_PRISM=1 (every character counts as inside one of the
+//! 0 = -z, on the first floor under the height when one is given: the takes' trainer `tp`), BF_TEST_PRISM=1 (every character counts as inside one of the
 //! level's prisms,
 //! brain+0x3c4 bit 10, which the demo doesn't read: the walk's 1 m radius, the dash a run, and
 //! FUN_00041870's route round a friend, which only runs then).
@@ -1077,7 +1077,8 @@ fn reroute(m: &mut Player, g: &mut Graph) -> bool {
 }
 
 /// One BF_TEST_WARP entry: when (s), who (`testsquad::slot_named`: me, a member's name or slot),
-/// where (x, z) and the heading (degrees), and whether it's been done.
+/// where (x, z), the heading (degrees), the height the floor is looked for under, and whether it's
+/// been done.
 #[derive(Clone, Debug)]
 struct Warp {
     at: f32,
@@ -1085,15 +1086,17 @@ struct Warp {
     x: f32,
     z: f32,
     heading: Option<f32>,
+    height: Option<f32>,
     done: bool,
 }
 
-/// BF_TEST_WARP=<s>,<who>,<x>,<z>[,<heading>][;...]: at time s (the controlled character's clock)
-/// `who` (me, the controlled character, or a member by name or slot, as BF_TEST_ORDER names one)
-/// is put on the floor at (x, z) (the first under 50 m above where it stands), facing the heading
-/// (degrees; 0 faces -z, 90 -x, as the camera's yaw) or as it faced: the takes' trainer `tp`
-/// (todo/242-ai-routes take01: Tex put on the north rim with the squad on the south one). Each
-/// entry once; a bad one is logged and skipped.
+/// BF_TEST_WARP=<s>,<who>,<x>,<z>[,<heading>[,<height>]][;...]: at time s (the controlled character's
+/// clock) `who` (me, the controlled character, or a member by name or slot, as BF_TEST_ORDER names
+/// one) is put on the floor at (x, z) (the first under 50 m above where it stands, or under the
+/// height when one is given: indoors under a roof, as BF_TEST_GOTO's fifth value; #145 puts Hawk in
+/// e05's console room so), facing the heading (degrees; 0 faces -z, 90 -x, as the camera's yaw; left
+/// empty, as it faced): the takes' trainer `tp` (todo/242-ai-routes take01: Tex put on the north rim
+/// with the squad on the south one). Each entry once; a bad one is logged and skipped.
 fn warp_hook(mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut warps: Local<Option<Vec<Warp>>>) {
     let warps = warps.get_or_insert_with(|| {
         let Ok(v) = std::env::var("BF_TEST_WARP") else { return vec![] };
@@ -1101,9 +1104,9 @@ fn warp_hook(mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut warps: Lo
             let parts: Vec<&str> = e.split(',').map(str::trim).collect();
             let num = |i: usize| parts.get(i).and_then(|x| x.parse::<f32>().ok());
             match (num(0), parts.get(1), num(2), num(3)) {
-                (Some(at), Some(who), Some(x), Some(z)) => Some(Warp { at, who: who.to_string(), x, z, heading: num(4), done: false }),
+                (Some(at), Some(who), Some(x), Some(z)) => Some(Warp { at, who: who.to_string(), x, z, heading: num(4), height: num(5), done: false }),
                 _ => {
-                    println!("BF_TEST_WARP: \"{e}\" isn't <s>,<who>,<x>,<z>[,<heading>]: skipped");
+                    println!("BF_TEST_WARP: \"{e}\" isn't <s>,<who>,<x>,<z>[,<heading>[,<height>]]: skipped");
                     None
                 }
             }
@@ -1122,7 +1125,7 @@ fn warp_hook(mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut warps: Lo
         if p.dead {
             continue;
         }
-        let feet = floor_y(w.x, w.z, p.position.y + 50.0, world::Mover::of(p.controlled).body());
+        let feet = floor_y(w.x, w.z, w.height.unwrap_or(p.position.y + 50.0), world::Mover::of(p.controlled).body());
         p.position = Vec3::new(w.x, feet - GROUND, w.z);
         p.prev_xz = Vec2::new(w.x, w.z);
         p.fall_from = feet;

@@ -576,6 +576,8 @@ fn prompt_words(prompt: &Prompt, strings: &HashMap<u32, String>) -> (i64, String
         Prompt::Swap { name, shots: Some(n) } => (PROMPT_KIND, text(S_TO_SWAP_SHOTS, "to swap %s. (%d shots)").replacen("%s", name, 1)
             .replacen("%d", &n.to_string(), 1)),
         Prompt::Refuse { who, name } => (0, text(S_CANNOT_PICK_UP, "%s cannot pick up %s.").replacen("%s", who, 1).replacen("%s", name, 1)),
+        // (a special-use object's line, made from its own formats: play_special_use.rs `prompt`, #145)
+        Prompt::Special { glyph, text } => (if *glyph { PROMPT_KIND } else { 0 }, text.clone()),
     }
 }
 

@@ -624,7 +624,7 @@ mod tests {
     /// event's material `look`.
     fn item(function: i64, health: f32, stamina: f32, look: u32) -> ItemType {
         ItemType { function, stack_limit: 2000, amount: 1, health, stamina, kind: 0, gives: 0, sound: 0, use_sound: 0, label: String::new(), icon: 0,
-                   message: 0, group: 8, gameflag: vec![], use_type: 0, selectable: false, look }
+                   message: 0, group: 8, gameflag: vec![], use_type: 0, selectable: false, look, sounds: vec![], effects: vec![] }
     }
 
     /// The data's four (sdm_e34's objecttypes): BRUTE 2 / 45, FORCE 50 / 45, HEALTH 50 / 0,
