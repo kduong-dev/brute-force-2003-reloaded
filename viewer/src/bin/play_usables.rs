@@ -46,6 +46,13 @@
 //!    triggers). The wall panels are one use too, by the demo's own rule (#125, as before the
 //!    tracker: used, or the doors their signal reaches unchanged already opening, and no prompt).
 //!
+//!  - **Special uses** (#145, play_special_use.rs): the four placements with reticule-action 6
+//!    (RACT_SPECIAL_USE: e05's console and radar target, e13's and m08_b's panels) are candidates as
+//!    a console is, with their own prompt and ring colour by who can do the action (FUN_000aa600's
+//!    RACT 6 cases, `special_use::case`), and the completed hold starts the controlled character's
+//!    use or orders the squad member who has the action to it, instead of sending an event. While
+//!    the controlled character's use has the object, the target stays on it whatever the aim.
+//!
 //! Test hooks: BF_TEST_USE=<s>[,<hold s>][;<s>[,<hold s>]...] holds use (E) from each time for its
 //! hold, a second without one (play.rs); BF_DOOR_LOG=1 lists the panels and consoles with their
 //! button, use point and facing, and logs each use target, use and property trigger's change of
@@ -103,6 +110,9 @@ pub(super) struct Usable {
     used: bool,
     /// how long X is held on it to use it (s): `HOLD` for a console, `PANEL_HOLD` for a panel
     hold: f32,
+    /// a special use's object (reticule-action 6, #145: play_special_use.rs): its action, time and
+    /// variant with the points its user walks to and faces; None for a plain use
+    special: Option<special_use::Object>,
 }
 
 impl Usable {
@@ -118,10 +128,17 @@ impl Usable {
             .unwrap_or_else(|| if b.console { "console" } else { "panel" }.to_string());
         let reached = level.button_opens(b);
         let opens = doors.iter().enumerate().filter(|(_, d)| reached.iter().any(|x| x.0 == d.door.name)).map(|(i, _)| i).collect();
+        // (a special use's: its object for the use, the use point the walk's end, #145)
+        let special = b.special.as_ref().map(|s| special_use::Object::new(b.name, s, origin, reach, button.unwrap_or(origin), &label));
         let u = Usable { name: b.name, panel: !b.console, label, signal: b.signal, data: b.data, button: button.unwrap_or(origin),
-                         reach: reach.unwrap_or(origin), facing, action: 1, opens, used: false, hold: if b.console { HOLD } else { PANEL_HOLD } };
+                         reach: reach.unwrap_or(origin), facing, action: if special.is_some() { RACT_SPECIAL_USE } else { 1 }, opens, used: false,
+                         hold: if b.console { HOLD } else { PANEL_HOLD }, special };
         if log {
-            let what = if u.panel { "panel".to_string() } else { format!("console ({:?}, type h_{:08x})", u.label, b.kind) };
+            let what = match u.special.as_ref() {
+                Some(o) => format!("special use ({:?}, type h_{:08x}, action {}, {} s{})", u.label, b.kind, o.action, o.time, if o.low { ", low" } else { "" }),
+                None if u.panel => "panel".to_string(),
+                None => format!("console ({:?}, type h_{:08x})", u.label, b.kind),
+            };
             println!("{what} h_{:08x} button at {:.1} use point {:.1} facing {} signal {}: opens {:x?}", u.name, u.button, u.reach,
                      u.facing.map_or("none".to_string(), |f| format!("{f:.2}")), u.signal, reached);
         }
@@ -157,13 +174,21 @@ impl Usable {
         ray_hit(self.reach, to.normalize_or_zero(), to.length()).is_none()
     }
 
-    /// Whether it's offered at all: its reticule-action is 1, and a panel not used and not
-    /// already opening what it opens (the demo's rule for the panels).
+    /// Whether it's offered at all: its reticule-action is 1, or 6 with a special use's fields (#145),
+    /// and a panel not used and not already opening what it opens (the demo's rule for the panels).
     fn offered(&self, doors: Option<&Doors>) -> bool {
-        self.action == 1
+        (self.action == 1 || (self.action == RACT_SPECIAL_USE && self.special.is_some()))
             && !(self.panel && (self.used || (!self.opens.is_empty() && doors.is_some_and(|d| self.opens.iter().all(|&i| d.list[i].opening())))))
     }
+
+    /// Its special use's object while its reticule-action is still 6 (#145).
+    fn special(&self) -> Option<&special_use::Object> {
+        self.special.as_ref().filter(|_| self.action == RACT_SPECIAL_USE)
+    }
 }
+
+/// RACT_SPECIAL_USE (the RACT_ table 0x3beb64): a special use's reticule-action (#145).
+const RACT_SPECIAL_USE: i64 = 6;
 
 /// The level's usable objects and the use key's hold on the one in reach (`UsePanel` has the
 /// prompt, the ring and the target they draw): made by play.rs `setup`, none on the test floor.
@@ -223,9 +248,13 @@ pub fn plugin(app: &mut App) {
 /// frame taken (an object whose reticule-action they set to 0 is no longer a candidate), then the
 /// candidate most in front of the controlled character (see the module notes) is its target, with
 /// the prompt "Hold [X] to activate %s." and the ring on its button. Not scoped, in a cutscene,
-/// dead, or while a gun's pickup is under way (FUN_000a9910: the character using something).
-fn target(usables: Option<ResMut<Usables>>, mut tr: ResMut<triggers::Triggers>, player: Res<Player>, doors: Option<Res<Doors>>,
-          mut use_panel: ResMut<UsePanel>) {
+/// dead, or while a gun's pickup is under way (FUN_000a9910: the character using something). A
+/// special use's object has its own prompt and ring colour (`special_use::case`, #145), and while the
+/// controlled character's own special use has it, it stays the target (take01 3.0 s: the ring on the
+/// console while she turns away from it, no prompt until the countdown's cancel line).
+#[allow(clippy::too_many_arguments)]
+fn target(usables: Option<ResMut<Usables>>, mut tr: ResMut<triggers::Triggers>, player: Res<Player>, squad: Res<Squad>, game: Res<GameData>,
+          doors: Option<Res<Doors>>, mut use_panel: ResMut<UsePanel>) {
     let Some(mut usables) = usables else { return };
     let u = &mut *usables;
     for r in tr.take_reticules() {
@@ -239,8 +268,15 @@ fn target(usables: Option<ResMut<Usables>>, mut tr: ResMut<triggers::Triggers>, 
     }
     let offered = !player.dead && player.loaded.is_some() && !script::blocks_input(&player) && player.scope < 0.5
         && player.gun_use.as_ref().is_none_or(|g| !g.using());
+    // (the controlled character's own special use: its object, as long as the use has it, #145)
+    let using = player.special.as_ref().filter(|s| s.linked() && !player.dead).and_then(|s| u.list.iter().position(|x| x.name == s.object.name));
     let (at, look) = (player.position, Vec2::new(-player.cam_yaw.sin(), -player.cam_yaw.cos()));
-    let best = if offered { u.pick(at, look, doors.as_deref(), |x| x.sees(at)) } else { None };
+    let best = match using {
+        Some(i) => Some((i, 1.0)),
+        // (from the end clip on the tracker is free again: take04 7.900, the prompt back 0.05 s into it)
+        None if offered => u.pick(at, look, doors.as_deref(), |x| x.sees(at)),
+        None => None,
+    };
     if u.log && best.map(|b| b.0) != u.target {
         match best {
             Some((i, dot)) => println!("t {:.2}: use target {} h_{:08x} ({:?}) at {:.2}, dot {dot:.2}", player.sim_time, if u.list[i].panel { "panel" } else { "console" },
@@ -251,10 +287,21 @@ fn target(usables: Option<ResMut<Usables>>, mut tr: ResMut<triggers::Triggers>, 
     u.target = best.map(|b| b.0);
     if let Some((i, _)) = best {
         let x = &u.list[i];
-        use_panel.prompt = Some(Prompt::Activate(x.label.clone()));
+        match x.special() {
+            // (a special use's: by who can do its action, FUN_000aa600's RACT 6 cases and the ring's
+            // update 0xa9bf0)
+            Some(o) => {
+                let case = special_use::case(&player, &squad.0, o.name, o.action);
+                use_panel.prompt = special_use::prompt(case, o, &squad.0, &game.0);
+                use_panel.ring.colour = special_use::ring_colour(case);
+            }
+            None => {
+                use_panel.prompt = Some(Prompt::Activate(x.label.clone()));
+                use_panel.ring.colour = RingColour::Usable;
+            }
+        }
         use_panel.target = Some(x.button);
         use_panel.target_id = i as u64 + 1;
-        use_panel.ring.colour = RingColour::Usable;
     }
 }
 
@@ -262,8 +309,12 @@ fn target(usables: Option<ResMut<Usables>>, mut tr: ResMut<triggers::Triggers>, 
 /// held HOLD s on a target that's still a usable's (a gun more in front took the frame, else) the
 /// object is used: a panel's signal and data, or a console's USE_OBJECT and -1, go to the
 /// triggers listening to it, the character as the subject (play_triggers.rs `run` delivers them
-/// next frame). A panel is then used up for the demo's rule.
-fn activate(usables: Option<ResMut<Usables>>, player: Res<Player>, time: Res<Time>, mut use_panel: ResMut<UsePanel>, mut events: ResMut<triggers::TriggerEvents>) {
+/// next frame). A panel is then used up for the demo's rule. A special use's object (#145) starts
+/// the controlled character's use when it has the action, else orders the member who has it, else
+/// nothing (no message: spec §1 line 1); while the controlled character's special use runs X is
+/// the use's (its cancel, play_special_use.rs `step`) and arms nothing here.
+fn activate(usables: Option<ResMut<Usables>>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, time: Res<Time>, mut use_panel: ResMut<UsePanel>,
+            mut events: ResMut<triggers::TriggerEvents>) {
     let Some(mut usables) = usables else { return };
     let u = &mut *usables;
     // (the demo's simplification, #208: with the skill saying the character isn't free to act,
@@ -273,11 +324,15 @@ fn activate(usables: Option<ResMut<Usables>>, player: Res<Player>, time: Res<Tim
     // is cancelled (0x12094c-0x12098c): it defers or cancels the completed use. Not filmed: #200's
     // shot S1)
     let down = player.use_held && super::skills::lets_act(&player);
-    if down && !u.was_down {
+    // (the player controller's use branch takes X while a use runs, 0x134236: no press arms then, and
+    // X held through the use's end arms nothing after it; #145. The demo's: the end clip counts as
+    // the use, so a hold during it does nothing, unfilmed)
+    let busy = player.special.is_some();
+    if down && !u.was_down && !busy {
         u.armed = true;
         u.held = 0.0;
     }
-    if !down {
+    if !down || busy {
         u.armed = false;
         u.held = 0.0;
     }
@@ -298,6 +353,20 @@ fn activate(usables: Option<ResMut<Usables>>, player: Res<Player>, time: Res<Tim
     }
     (u.armed, u.held, use_panel.held) = (false, 0.0, 0.0);
     let x = &mut u.list[i];
+    // a special use's object: the use or the order (FUN_000a9710 -> the object's +0x140 with the
+    // action, else GOAL_SPECIAL on the member who has it; #145)
+    if let Some(o) = x.special() {
+        let case = special_use::case(&player, &squad.0, o.name, o.action);
+        if u.log {
+            println!("t {:.2}: special use h_{:08x} ({:?}) held: {case:?}", player.sim_time, x.name, x.label);
+        }
+        match case {
+            special_use::Case::Own => special_use::start(&mut player, o.clone(), true),
+            special_use::Case::Order(k) => special_use::order(&mut player, &mut squad.0[k], o.clone()),
+            _ => {}
+        }
+        return;
+    }
     // its event to its listeners (0x163060 for a panel: its signal and data; FUN_00158140 for a
     // console: USE_OBJECT, -1), the user as the subject
     events.0.push(triggers::ObjectEvent { from: x.name, signal: x.signal, subject: player.trigger_name, data: x.data });
@@ -321,7 +390,8 @@ mod tests {
         let m = bf_viewer::bf::level::transform(&[-0.409923, 0.0, -0.912121, 0.0, 1.0, 0.0, 0.912121, 0.0, -0.409923, -34.49934, 33.61102, 28.17535]).unwrap();
         let (button, reach) = (m.transform_point3(Vec3::new(-0.497337, 1.223195, 0.0)), m.transform_point3(Vec3::new(-1.027083, 1.252068, 0.000182)));
         Usable { name: 1, panel: false, label: "console".into(), signal: 14, data: -1, button, reach,
-                 facing: Vec3::new(reach.x - button.x, 0.0, reach.z - button.z).try_normalize(), action: 1, opens: vec![], used: false, hold: HOLD }
+                 facing: Vec3::new(reach.x - button.x, 0.0, reach.z - button.z).try_normalize(), action: 1, opens: vec![], used: false, hold: HOLD,
+                 special: None }
     }
 
     /// The aim heading of a camera yaw (play.rs `doors`' own: -sin, -cos across).

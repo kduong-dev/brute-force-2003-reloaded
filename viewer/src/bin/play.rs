@@ -159,13 +159,15 @@ fn view_raise(p: &mut Player, wait: f32) {
 /// not in the crouch's transitions (stand2crouch, crouch2stand; the crouch itself can), a dash, a
 /// jump, a dodge, a dive, a slide or a grenade's throw (ms_tex.xml: 43 of its 83 motions can't),
 /// nor a reload (its overlay's, inferred from #35 take29), a weapon switch or a weapon pickup
-/// (FUN_00121670, the pickup's start: #17) or dead (FUN_00115d50). While it can't, the ready
-/// timer is held at 0 (`FireState::lower`; todo/126 answers.md Q7, Q11).
+/// (FUN_00121670, the pickup's start: #17) or dead (FUN_00115d50), nor through a special use (#145,
+/// the demo's: its clips stow the gun, and the use's start isn't read for a lowering). While it
+/// can't, the ready timer is held at 0 (`FireState::lower`; todo/126 answers.md Q7, Q11).
 fn can_aim(p: &Player) -> bool {
     let dash = matches!((p.action, p.gait), (Action::None, Gait::Sprint));
     let moving = matches!(p.action, Action::Crouching | Action::Rising | Action::Dodge { .. } | Action::Dive
         | Action::JumpCrouch | Action::JumpLaunch | Action::JumpFall | Action::JumpLand);
-    !(p.dead || dash || moving || p.slide_on || p.throwing.is_some() || p.reloading.is_some() || p.switching.is_some() || p.gun_use.is_some())
+    !(p.dead || dash || moving || p.slide_on || p.throwing.is_some() || p.reloading.is_some() || p.switching.is_some() || p.gun_use.is_some()
+        || p.special.is_some())
 }
 const TURN_RATE: f32 = 9.0;
 /// yaw (radians) the spine takes when aiming standing; the feet turn for the rest
@@ -1322,6 +1324,8 @@ fn main() {
         .add_plugins(inventory::plugin)
         .add_plugins(itembox::plugin)
         .add_plugins(usables::plugin)
+        .add_plugins(special_use::plugin)
+        .add_plugins(power_blade::plugin)
         .add_plugins(weapon_pickups::plugin)
         .add_plugins(pickup_spawns::plugin)
         .add_plugins(powerups::plugin)
@@ -1520,6 +1524,10 @@ mod camera;
 mod liquids;
 #[path = "play_usables.rs"]
 mod usables;
+#[path = "play_special_use.rs"]
+mod special_use;
+#[path = "play_power_blade.rs"]
+mod power_blade;
 #[path = "play_weapon_pickups.rs"]
 mod weapon_pickups;
 #[path = "play_pickup_spawns.rs"]
@@ -1685,6 +1693,10 @@ pub enum Prompt {
     /// a lying gun the character's slots can't take: "%s cannot pick up %s." (h_0ff85d29) with
     /// the character's name and the gun's, no "Hold" and no button (#17)
     Refuse { who: String, name: String },
+    /// a special-use object (#145, play_special_use.rs `prompt`, FUN_000aa600's RACT 6 cases): the
+    /// line made from its format and words ("to bypass  (Moderate).", "to order Hawk to bypass
+    /// (Moderate).", "to cancel bypass.", "console is in use."), after "Hold [X]" when `glyph`
+    Special { glyph: bool, text: String },
 }
 
 /// The target ring (the reticle controller's ring widget, vtable 0x3a02e8, the texture h_1d2a68d0
@@ -2364,13 +2376,15 @@ const EV_PLACED: u32 = EV_LET_GO;
 /// An inventory item, one stack of the squad's store: a grenade type (an index into
 /// `grenade::GrenadeKits`, the same as into `Player::grenades`), the Medkit (the 80-point (5, 0)
 /// stack), or another item of the store by its item type (`Player::others`: the OrgSen, the Hat,
-/// the 60-point Medkit (5, 2); play_inventory.rs). The item box's selection is one
-/// (`Player::item`, play_itembox.rs).
+/// the 60-point Medkit (5, 2); play_inventory.rs), or the controlled character's skill holder's
+/// item (Hawk's Power Blade, the item box's special pair (10, -2) after the last stack:
+/// play_power_blade.rs, #145). The item box's selection is one (`Player::item`, play_itembox.rs).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Item {
     Grenade(usize),
     Medkit,
     Other(u32),
+    Blade,
 }
 
 /// The inventory items, in the store's (category, index) order, the item box's (FUN_0014c230's
@@ -2378,18 +2392,23 @@ pub enum Item {
 /// 2 and 3), then the Medkit (5, 0), then the other items the item box lists (their type's
 /// h_1852ab6c: the OrgSen and the Hat, not "Alien Technology Acquired!"), kept in that order too
 /// (play_inventory.rs: categories 5 and up). Each whether carried or not: the listable ones are
-/// those with a count (play_itembox.rs `listable`).
+/// those with a count (play_itembox.rs `listable`). Last, the skill holder's item of the
+/// character (Hawk's Power Blade: FUN_0014d960 offers the pair (10, -2) after the last listable
+/// stack, #145 take06's B x5 Sonic, Energy, Medkit, OrgSen, PwrBld; play_power_blade.rs).
 fn items(p: &Player) -> Vec<Item> {
     (0..p.grenades.len()).map(Item::Grenade).chain([Item::Medkit])
-        .chain(p.others.iter().filter(|c| c.listed).map(|c| Item::Other(c.kind))).collect()
+        .chain(p.others.iter().filter(|c| c.listed).map(|c| Item::Other(c.kind)))
+        .chain(power_blade::carried(p).then_some(Item::Blade)).collect()
 }
 
-/// How many of an item the squad carries.
+/// How many of an item the squad carries (the skill holder's item: 1 while its character has it,
+/// the box showing no count for it, as for any stack of one).
 fn item_count(p: &Player, item: Item) -> i64 {
     match item {
         Item::Grenade(k) => p.grenades.get(k).copied().unwrap_or(0),
         Item::Medkit => p.medkits,
         Item::Other(kind) => p.others.iter().find(|c| c.kind == kind).map_or(0, |c| c.count),
+        Item::Blade => power_blade::carried(p) as i64,
     }
 }
 
@@ -2406,6 +2425,8 @@ fn item_usable(p: &Player, item: Item) -> bool {
         Item::Medkit => p.health < p.max_health,
         Item::Other(kind) => p.others.iter().find(|c| c.kind == kind)
             .is_some_and(|c| skills::uses_item(p, c.use_type) && (!c.heals || p.health < p.max_health)),
+        // (the Power Blade: blue in the box throughout #145's takes 06 and 16)
+        Item::Blade => true,
     }
 }
 /// The highest ledge a character steps onto; a bigger drop is a fall.
@@ -2783,6 +2804,15 @@ struct Loaded {
     /// at) and MT 40 `eat_stop` (the stand-up). The whole body's, played by play_corpse_eater.rs's
     /// `CorpseEater` through `SkillKind::feeding`
     eat_clips: [Option<OverlayClip>; 3],
+    /// a special use's clips (#145, play_special_use.rs `clips`): by the start's variant (MT 37 the
+    /// high, MT 39 the low) and the stance (w1, w2), the start, the loop (its next-motion, MT 41) and
+    /// the end (the loop's transition for MT 40): Hawk's `bypass_start`, `bypass_idle_hi` /
+    /// `bypass_idle_lo` and `bypass_stop`. Empty for a type without special actions
+    special_clips: [[[Option<OverlayClip>; 3]; 2]; 2],
+    /// its type's OMT_MELEE_ATTACK_A overlay (#145, play_power_blade.rs `Clips`): Hawk's
+    /// `Sc_w1/w2_silent_kill`, the Power Blade's swing, with the weapon it strikes with and its blend.
+    /// Empty for a type without one
+    blade_clips: power_blade::Clips,
     /// its type's MOTION table resolved to its clips (#129, play_enemies.rs): an enemy's gait,
     /// reactions and the test hook's motions
     motions: enemies::Motions,
@@ -3330,6 +3360,21 @@ struct Player {
     /// what a cutscene's events have it do (#391, play_script_body.rs `Body`): the clip a 104
     /// started, the look (113) and aim (115) targets, the held trigger of a 111 and the head's turn
     body: script_body::Body,
+    /// a special use under way (#145, play_special_use.rs `SpecialUse`: char+0x640 on a special-use
+    /// object, FUN_00120290's phase and the countdown char+0x584 / +0x590), from the use's start to
+    /// its end clip's end. It goes with the character through a hand-over
+    special: Option<special_use::SpecialUse>,
+    /// an AI squad member's GOAL_SPECIAL (#145, play_special_use.rs `Goal`: the order's goal, 25, on
+    /// its brain), until the use it starts ends or is given up; dropped when a player takes it
+    special_goal: Option<special_use::Goal>,
+    /// the trigger signals its special use sent this frame, each with its object's name (#145,
+    /// play_special_use.rs `post`; `send` hands them to the triggers after the step): on the character, so
+    /// a use that ends in the frame it sends one still sends it
+    special_events: Vec<(u32, i64)>,
+    /// a Power Blade swing under way (#145, play_power_blade.rs `Swing`: the OMT_MELEE_ATTACK_A
+    /// overlay `silent_kill` and its events: the blade in the hand holder, its place state, the melee
+    /// bit char+0x77c and the sweep timer char+0x774), from the use to the clip's end
+    blade: Option<power_blade::Swing>,
 }
 
 /// The character type of squad slot `c`: the campaign squad's types are named after them in
@@ -3438,6 +3483,10 @@ impl Player {
             follow: Default::default(),
             goals: Default::default(),
             body: Default::default(),
+            special: None,
+            special_goal: None,
+            special_events: vec![],
+            blade: None,
         }
     }
 
@@ -5159,6 +5208,10 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
           throw_clips.iter().map(|c| c.as_ref().map(|c| c.duration)).collect::<Vec<_>>(),
           place_clips.iter().map(|c| c.as_ref().map(|c| (c.duration, c.event(EV_REACH), c.event(EV_PLACED)))).collect::<Vec<_>>(), throw_hand.map(|h| h.0));
     p.throwing = None;
+    // (and no special use or its order's goal, nor a Power Blade swing, #145)
+    p.special = None;
+    p.special_goal = None;
+    p.blade = None;
     // (a new character has no item in use and nothing on its face: the OrgSen's mode 1 is gone, #21)
     p.using = None;
     p.use_face = false;
@@ -5206,6 +5259,26 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
         let lifts: Vec<Option<(f32, f32)>> = eat_clips.iter().map(|c| c.as_ref().and_then(|c| span(c))).collect();
         info!("{label}: the corpse eater's clips' lifts {lifts:?} (his stance's {lift:.3} m)");
     }
+    // a special use's clips (#145: Hawk's bypass, the low variant's kneel) and their lifts, as the
+    // corpse eater's: each its clip's lowest point over its length, the loop's as a loop's
+    let special_clips = special_use::clips(&model, game, ty.as_ref(), feet);
+    for c in special_clips.iter().flatten() {
+        for (i, c) in c.iter().enumerate() {
+            if let Some(c) = c {
+                crouch_lift.entry(c.clip).or_insert_with(|| clip_lift(&model, game, c.clip, i == 1));
+            }
+        }
+    }
+    if special_clips.iter().flatten().flatten().any(|c| c.is_some()) {
+        let durations: Vec<Option<f32>> = special_clips.iter().flatten().flatten().map(|c| c.as_ref().map(|c| c.duration)).collect();
+        info!("{label}: special use clips (high w1, w2, low w1, w2: start, loop, end) {durations:?}");
+    }
+    // the Power Blade's swing (#145): its type's OMT_MELEE_ATTACK_A overlay
+    let blade_clips = power_blade::clips(&model, game, ty.as_ref(), feet);
+    if blade_clips.clips.iter().any(|c| c.is_some()) {
+        info!("{label}: melee overlay clips (w1, w2) {:?}, weapon h_{:08x}, blend {} s", blade_clips.clips.iter().map(|c| c.as_ref().map(|c| c.duration)).collect::<Vec<_>>(),
+              blade_clips.weapon, blade_clips.blend);
+    }
     p.lift_now = lift;
     info!("{label}: soles {lift:.3} m below the floor, raised by that; flesh {flesh}");
     // an enemy's personality, stamina refill and shield (play_enemies.rs)
@@ -5219,7 +5292,7 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
     let (ready_pc, ready_npc) = set.map_or((READY_FALLBACK, READY_FALLBACK), |s| (s.pc_ready, s.npc_ready));
     info!("{}: sight {} m, field of view {} deg; ready times pc {ready_pc:?}, npc {ready_npc:?}", p.name, p.sensor.vision, p.sensor.fov);
     p.loaded = Some(Loaded { index, kind: p.kind, flesh, root, joints, model, clips, aim_chain, arm_chain, mirror_arm, holsters, reach, feet, lift, weapon_dropped: false, crouch_lift, foot_rest, foot_range, footstep_type, jump_sound,
-                                  ready_pc, ready_npc, weapons, switch_clips, reload_clips, use_clips, face_clips, throw_clips, place_clips, alert_clips, throw_hand, skill_clips, pose_clips, eat_clips, motions });
+                                  ready_pc, ready_npc, weapons, switch_clips, reload_clips, use_clips, face_clips, throw_clips, place_clips, alert_clips, throw_hand, skill_clips, pose_clips, eat_clips, special_clips, blade_clips, motions });
     // (Kingman starts with the gun in hand in its own side's hand, and his arms exchanged for a
     // left-side one, with no reach and no ramp: #410)
     if let Some(l) = p.loaded.take() {
@@ -6081,6 +6154,10 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                 if let Some(g) = u.gun_use.as_mut() {
                     g.cancelled = true;
                 }
+                // (and a special use, with no event: #145, play_special_use.rs `knocked`; and a Power
+                // Blade swing, its overlay cut: play_power_blade.rs `knocked`)
+                special_use::knocked(u);
+                power_blade::knocked(u);
             }
         }
         if u.dead {
@@ -6813,11 +6890,14 @@ fn take_hit(u: &mut Player, game: &Game, amount: f32, cause: chatter::Cause, pus
     // a hard hit floors them now and then (not right after getting up); an enemy reacts by its
     // personality instead (#129: a stun or a knock-down clip, play_enemies.rs). A liquid's hit
     // does neither (take03 of #146: thirteen entry hits of 30 left Brutus walking; an enemy's
-    // reaction to one isn't filmed)
+    // reaction to one isn't filmed). Nor one during a special use (#145's take14: a hit of 30 in
+    // Hawk's countdown left her at the console with no reaction, where this rule floors two in
+    // three; the demo's reading, the game's rule for the squad's falls isn't traced)
     if !liquid {
         if enemies::enemy(u) {
             enemies::damaged(u, game, amount, dir);
-        } else if amount >= KNOCKDOWN_DAMAGE && u.knock.is_none() && u.knock_cooldown <= 0.0 && !u.action.airborne() && u.random(3) != 0 {
+        } else if amount >= KNOCKDOWN_DAMAGE && u.knock.is_none() && u.knock_cooldown <= 0.0 && !u.action.airborne() && u.special.is_none()
+            && u.random(3) != 0 {
             u.knock_request = Some(push);
             if std::env::var("BF_COMBAT_LOG").is_ok() {
                 println!("  knocked down: {}", unit_name(u));
@@ -6995,10 +7075,11 @@ fn shot_seed(character: usize, npc: Option<u32>) -> u32 {
 /// filter refuses the switch's overlay (Tex's berserk, `skills::overlays_blocked`), nor while the
 /// skill says the character isn't free (FUN_0011e130 asking FUN_00117210: Flint's targeting on,
 /// `skills::lets_act`). Nor, the demo's own (#410, play_reach.rs), while one of Kingman's hands is on its
-/// way to or from its hip (a swap mustn't start while a hand is mid-reach). Whether it started.
+/// way to or from its hip (a swap mustn't start while a hand is mid-reach). Nor through a Power
+/// Blade swing (#145, play_power_blade.rs: its overlay is the one that plays). Whether it started.
 fn start_switch(p: &mut Player, l: &Loaded) -> bool {
     if !(l.weapons.len() > 1 && p.switching.is_none() && p.reloading.is_none() && p.throwing.is_none() && p.using.is_none()
-        && p.skill.toggling.is_none() && !skills::overlays_blocked(p) && skills::lets_act(p) && !p.reach.busy()) {
+        && p.skill.toggling.is_none() && p.blade.is_none() && !skills::overlays_blocked(p) && skills::lets_act(p) && !p.reach.busy()) {
         return false;
     }
     let to = (p.weapon + 1) % l.weapons.len();
@@ -7050,6 +7131,11 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     p.sim_time += dt;
     // (the heading the step starts from, for BF_HEADING_LOG)
     let yaw_was = p.yaw;
+    // a special use under way (#145, play_special_use.rs): its frame, and while it runs the input is
+    // the use's (the walk to the use point, else none)
+    special_use::step(p, l, game, dt);
+    // a Power Blade swing under way (#145, play_power_blade.rs): its clip's time and events
+    power_blade::step(p, l, game, dt);
     if p.next_surface && !game.surfaces.is_empty() {
         p.surface = (p.surface + 1) % game.surfaces.len();
     }
@@ -7327,10 +7413,14 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // nor in Tex's berserk, whose overlay filter refuses the throw's and whose motions have no
     // throw: #35 take26 20.5 s, LT throws nothing and the count stays; nor while the skill says
     // the character isn't free: the item use FUN_001210c0 asks FUN_00117210 for all but
-    // IOU_JUST_USE, 0x121139, so not in Flint's targeting, `skills::lets_act`)
+    // IOU_JUST_USE, 0x121139, so not in Flint's targeting, `skills::lets_act`; nor through a Power
+    // Blade swing, #145: one overlay at a time; nor through a special use, #145: the player controller's
+    // use branch skips the item and grenade section while char+0x640 is set, 0x134236 -> 0x1350a7, so a
+    // charge under way when the use starts isn't thrown. The demo lets it go, the meter fading from its
+    // level as for any charge that ends unthrown; the game's charge, left as it was, isn't followed)
     let can_throw = kind.is_some() && l.throw_hand.is_some() && p.throwing.is_none() && p.gun_use.is_none()
-        && p.reloading.is_none() && p.using.is_none() && p.switching.is_none() && p.skill.toggling.is_none()
-        && !skills::overlays_blocked(p) && skills::lets_act(p) && matches!(p.action, Action::None) && !p.on_all_fours;
+        && p.reloading.is_none() && p.using.is_none() && p.switching.is_none() && p.skill.toggling.is_none() && p.blade.is_none()
+        && p.special.is_none() && !skills::overlays_blocked(p) && skills::lets_act(p) && matches!(p.action, Action::None) && !p.on_all_fours;
     p.meter_after.1 = (p.meter_after.1 - dt).max(0.0);
     if !p.throw_held {
         p.place_latch = false;
@@ -7412,7 +7502,9 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // (nor during a weapon pickup, from the hold to the clip's end: the demo's, as for the other
     // overlays; the game's use lowers the gun, char+0x7dc = 0 at FUN_00121670)
     // (and Kingman's only in its own hand, up from the hip: #410, play_reach.rs)
-    let gun_up = armed && p.reloading.is_none() && p.throwing.is_none() && p.gun_use.is_none()
+    // (nor through a Power Blade swing, whose overlay swings the gun arm too: the demo's, as for the
+    // throw; #145)
+    let gun_up = armed && p.reloading.is_none() && p.throwing.is_none() && p.gun_use.is_none() && p.blade.is_none()
         && p.switching.is_none() && p.holding && !matches!(p.action, Action::Dodge { .. }) && !p.on_all_fours
         && (l.reach.is_none() || l.weapons.get(p.weapon).is_some_and(|w| hand_still(p, w, p.weapon)));
     let clip_of = |p: &Player, w: usize| p.ammo.get(w).map_or(0, |a| a[0]);
@@ -7520,7 +7612,12 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // (the first-person view's body, #465, keeps to the aim as it moves, unless a cutscene holds or walks it)
     let fp_moves = p.fp_body.is_some() && !p.held && p.script_walk.is_empty();
     let mut twist_goal = 0.0;
-    if sliding {
+    if let Some((want, rate)) = special_use::facing(p) {
+        // (a special use's turn to its object's button after the walk, then held where it faces
+        // through its clips: #145)
+        turn_to(&mut p.yaw, want, rate);
+        p.gait = Gait::Idle;
+    } else if sliding {
         let down = p.slide_yaw;
         turn_to(&mut p.yaw, down, TURN_RATE);
         p.gait = Gait::Idle;
@@ -7821,6 +7918,11 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             apply_overlay(&mut pose, &l.model, game, c, t, standing, false);
         }
     }
+    // a Power Blade swing (#145, play_power_blade.rs `posed`): whole body standing, upper body on the
+    // move (take18: her legs run on through it), blended over the overlay's own transition
+    if let Some((c, t, blend)) = power_blade::posed(p, l) {
+        apply_overlay_blend(&mut pose, &l.model, game, c, t, standing, false, blend);
+    }
     // a weapon pickup's drop-and-pickup clip (#17, play_weapon_pickups.rs): the whole body, its
     // root too (#293); the character is held still while it plays (`moving` above)
     if let Some((c, t)) = p.gun_use.as_ref().and_then(|u| u.overlay()) {
@@ -7867,6 +7969,18 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             }
         }
     }
+    // a special use's clips (#145, play_special_use.rs `posed`): the start, the countdown's loop and
+    // the end, the whole body's with its root where the character stands, as the corpse eater's
+    // chain: the start fades in from the stance, the loop and the end join where the clip before
+    // ended, the end fades out to the stance; its own lift (the low variant's kneel)
+    if let Some((variant, stance, slot, t, blend)) = special_use::posed(p, l) {
+        if let Some(c) = l.special_clips[variant][stance][slot].as_ref() {
+            apply_overlay_blend(&mut pose, &l.model, game, c, t, true, true, blend);
+            if let Some(lift) = clip_lift_at(l, c.clip, t) {
+                p.lift_now += (lift - p.lift_now) * overlay_weight(c, t, blend);
+            }
+        }
+    }
     // the arms exchanged while Kingman holds his left-side gun (the demo's own, #410,
     // play_mirror_arm.rs `MirrorArm::swap`): his left arm carries it, swings it, reloads it and goes
     // up to aim it as the clips and the overlays above have his right do it, mirrored across the
@@ -7907,7 +8021,8 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // game's aim follows the flag isn't traced)
     let held = l.weapons.get(p.weapon).and_then(|w| w.in_hand.map(|h| (w, h)));
     let want_aim = if upper_aim && armed && p.switching.is_none() && p.reloading.is_none() && p.throwing.is_none() && p.using.is_none()
-        && p.skill.toggling.is_none() && p.gun_use.is_none() && p.goals.alert.overlay().is_none() { 1.0 } else { 0.0 };
+        && p.skill.toggling.is_none() && p.gun_use.is_none() && p.goals.alert.overlay().is_none() && !special_use::holds(p)
+        && p.blade.is_none() { 1.0 } else { 0.0 };
     p.aim_weight += (want_aim - p.aim_weight) * (1.0 - (-10.0 * dt).exp());
     match held {
         Some((w, (hb, r, t))) if p.aim_weight > 0.01 && !l.arm_chain.is_empty() => {

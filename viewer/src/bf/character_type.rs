@@ -35,6 +35,10 @@ use super::hash::h;
 use super::level;
 use super::weapon;
 
+/// A MOTION's list of transitions, h_e4c49c2e (name not recovered): `<transition motion-type=..
+/// MOTION=..>` children (`Motion::transitions`).
+const H_TRANSITIONS: u32 = 0xE4C4_9C2E;
+
 /// The objecttypes entries' element (`h_e275fb80`: every list's archetype record) and a
 /// character's game-archetype part's display name (`<base h_1dd3a49d>`, a string id: h_19bcc17f
 /// "Shrike Soldier").
@@ -509,6 +513,10 @@ pub struct Motion {
     pub next: u32,
     pub transition: f32,
     pub looping: bool,
+    /// its `<h_e4c49c2e>` list of `<transition motion-type=T MOTION=M>`: the MOTION a request for
+    /// motion type T plays from this one (#145: Hawk's `bypass_start` h_ecdb4046 and its loop
+    /// h_0ddde8ab go to `bypass_stop` h_13dd7b22 on MT 40, the low variant's to h_e85f742b)
+    pub transitions: Vec<(i64, u32)>,
 }
 
 /// An `<overlay>` of a motion set: an upper-body clip (FUN_001314c0 builds its clip names).
@@ -535,6 +543,15 @@ pub struct Overlay {
     /// transitions and throw_grenade). True on `place_hi` and on every motion set's weapon pickups
     /// (the DROP_* and PICKUP_* types), false on the rest; false without
     pub holds: bool,
+    /// `weapon`: the weapon type the overlay strikes with, 0 for none. FUN_00123340 (the item use's
+    /// IOU_SKILL_MELEE_ATTACK case) takes the overlay's weapon (cached per overlay in char+0x760) for
+    /// char+0x76c, the active melee weapon type whose Damage the sweeps deal: Hawk's `silent_kill`
+    /// (OMT_MELEE_ATTACK_A, 28) names the Power Blade's h_e8f3c573 (#145); every other overlay of the
+    /// data names none
+    pub weapon: u32,
+    /// `transition`: the seconds the overlay blends in over. 0.2 on the squad's overlays, 0.1 on
+    /// `silent_kill` (ms_hawk.xml); 0.2 without
+    pub transition: f32,
 }
 
 /// A hit bone: a motion set's `<collision><bones><bone name mass Damage recoil>` (FUN_00194d70;
@@ -891,6 +908,8 @@ pub fn parse_motion_set(root: &Element, file: &str) -> MotionSet {
             next: name(m, h("next-motion")),
             transition: num(m, h("transition")).unwrap_or(0.0),
             looping: int(m, h("loop")).unwrap_or(0) != 0,
+            transitions: m.child(H_TRANSITIONS).map(|l| l.children_named(h("transition"))
+                .map(|t| (int(t, h("motion-type")).unwrap_or(-1), name(t, h("MOTION")))).collect()).unwrap_or_default(),
         }).collect(),
         overlays: all.iter().filter(|e| e.name == h("overlay")).map(|o| Overlay {
             name: name(o, h("name")),
@@ -899,6 +918,8 @@ pub fn parse_motion_set(root: &Element, file: &str) -> MotionSet {
             prefix: int(o, h("prefix-type")).unwrap_or(0),
             speed: num(o, h("speed")).unwrap_or(1.0),
             holds: int(o, H_HOLDS).unwrap_or(0) != 0,
+            weapon: name(o, h("weapon")),
+            transition: num(o, h("transition")).unwrap_or(0.2),
         }).collect(),
         hit_bones: root.child(h("collision")).and_then(|c| c.child(h("bones"))).map(|b| b.children_named(h("bone")).filter_map(|b| {
             Some(HitBone {

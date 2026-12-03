@@ -175,6 +175,15 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
   pictures with `frames`, not the lines. The flags (`--list`, `--save <dir>`, `-v`) may come anywhere
   among the arguments. A field that stays the same while the pictures differ points at the drawing:
   freeze the simulation (`BF_CAPTURE_FREEZE`) and compare the frozen frames among themselves.
+* **When a build's capture moves by a frame with no change of its own** (#145). `BF_SCHEDULE_DUMP=1`
+  (play_determinism.rs `schedule_dump`) prints, on the first frame, every schedule's systems in the
+  order its executor runs them, a line each: `SCHED <schedule> <n> <system>`. Diff two builds'
+  lines (`grep ^SCHED`): bevy orders a schedule from its whole graph, so systems added to `Update`
+  can move unrelated ones. #145's six in `Update` put the bolts' hits after the chatter's update,
+  and every hit reaction came a frame later than main's (the tester's e34 fight). They now run in a
+  schedule of their own after `Update` (play_special_use.rs `SpecialUpdate`), and the fight's
+  frames are main's again. A new feature's systems that don't need to be in `Update`'s order can go
+  there as well.
 * **Verified** (this machine, `BF_MUTE=1 BF_BACKGROUND=1`, 1280 x 720, three runs of each, the
   second and third against the first; the numbers are the frames, or menu pictures, that differ
   in each comparison, and the largest mean difference of a frame, 0-255; "before" is the build

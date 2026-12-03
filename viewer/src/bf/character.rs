@@ -148,6 +148,13 @@ const H_ARCHETYPE_CENTRE: u32 = 0xE997_50A9;
 /// type keeps the record of state n at its item data's +0x3c + 4n (FUN_00145fa0: type+0x19c for
 /// state 0), which a power-up's "on" reads (`ItemType::look`).
 const H_EVENT_NAME: u32 = 0x05DB_8834;
+/// An `<events><event>` record's sound, h_fa04e025 (name not recovered): the sound its state change
+/// plays (`ItemType::sounds`; the Power Blade's extend h_fefd4d04 and retract h_f36998bc, #145).
+const H_EVENT_SOUND: u32 = 0xFA04_E025;
+/// An inventory type's attached effects, `<base><h_18b6ab72><h_081398d6 effect-name>` x 8 (names not
+/// recovered; character_type.rs reads a character's the same way): `ItemType::effects`.
+const H_ITEM_ATTACHED: u32 = 0x18B6_AB72;
+const H_ITEM_ATTACHED_EFFECT: u32 = 0x0813_98D6;
 /// Collision: the objects file's surface table, its entries (name, h_e9e44859 = offset in the
 /// .ipn) and the attribute an archetype / terrain block / blocker names its surface with.
 pub(crate) const H_PHYSICS_FILE: u32 = 0x104D_B1CD;
@@ -1001,8 +1008,8 @@ impl EffectData {
 /// constructor FUN_0013cf10 copies the settings' +0x28c, +0x290 and +0x294 into the skill (the
 /// offsets below). Only stealth-level-recovery-rate (h_f726177e) is named, by hashing. The
 /// fourth, h_1883630e (settings +0x298, her vtable +0x134), names the Power Blade's item type
-/// h_f6b07f87, with which in hand her drain is x5 (0x13d030): the demo has no Power Blade. The
-/// defaults are the shipped file's.
+/// h_f6b07f87 (`blade`), with which in hand her drain is x5 (0x13d030; #145). The defaults are the
+/// shipped file's.
 #[derive(Clone, Copy, Debug)]
 pub struct StealthSkill {
     /// h_00894f2a, +0x28c -> skill+0x34: her drain's factor while the gun of the second weapon
@@ -1016,13 +1023,21 @@ pub struct StealthSkill {
     /// h_1d194665, +0x294 -> skill+0x30: the floor of her noise and footsteps' factor, `floor +
     /// (1 - floor) x her visibility` (her +0xe8, 0x13d210): 0.25, a quarter as loud stealthed
     pub noise_floor: f32,
+    /// h_1883630e, +0x298 (her vtable +0x134 hands it out): the item type of her skill holder's
+    /// item, the Power Blade "PwrBld" h_f6b07f87 (her +0x5c, 0x13d2b0, puts one in every Hawk's
+    /// holder; #145, play_power_blade.rs)
+    pub blade: u32,
 }
 
 impl Default for StealthSkill {
     fn default() -> Self {
-        StealthSkill { second_slot_drain: 1.0, level_recovery: 4.0, noise_floor: 0.25 }
+        StealthSkill { second_slot_drain: 1.0, level_recovery: 4.0, noise_floor: 0.25, blade: H_POWER_BLADE }
     }
 }
+
+/// The Power Blade's item type, "PwrBld" h_f6b07f87 (objecttypes-common.xml: use type 8,
+/// IOU_SKILL_MELEE_ATTACK): Hawk's block's h_1883630e in the shipped game-options.
+const H_POWER_BLADE: u32 = 0xF6B0_7F87;
 
 /// The `<combat-skills>` block `<cloak h_f726177e="2" h_1d194665="0.25"/>` (line 173 of the decoded
 /// game-options-en.xml; the element's name hashes to h_e806e6f2, bound to its handler FUN_0019e900 by
@@ -1232,6 +1247,7 @@ const H_STEALTH_BLOCK: u32 = 0x0EC9_19F1;
 const H_STEALTH_SECOND_SLOT: u32 = 0x0089_4F2A;
 const H_STEALTH_RECOVERY: u32 = 0xF726_177E;
 const H_STEALTH_NOISE: u32 = 0x1D19_4665;
+const H_STEALTH_BLADE: u32 = 0x1883_630E;
 /// The Cloak's block in `<combat-skills>` (`<cloak>`, h_e806e6f2 = the hash of `cloak`, its handler
 /// FUN_0019e900; `CloakSettings`): its two attributes are Hawk's, `H_STEALTH_RECOVERY` and
 /// `H_STEALTH_NOISE`.
@@ -1771,6 +1787,13 @@ pub struct ItemType {
     /// materials h_e2e30593 and h_f3c269d3) their "on" gives the taker's material controllers
     /// (0x15f610 / 0x15f760 -> FUN_002135a0). HEALTH and STAMINA POWER have no state-0 event
     pub look: u32,
+    /// its `<events>`' sounds (h_fa04e025), by the event's `state`: what a change of the item's place
+    /// state plays (FUN_0014a780: 0->1 event 3, 1->2 event 4, 2->1 event 5, 1->0 event 6). The Power
+    /// Blade's: 4 h_fefd4d04 (the extend), 5 h_f36998bc (the retract) (#145)
+    pub sounds: Vec<(i64, u32)>,
+    /// its `<base><h_18b6ab72>` attached effects (effect types, `<h_081398d6 effect-name>`), the
+    /// empty ones left out: the Power Blade's h_e7af0e22 (its glow and light, #145)
+    pub effects: Vec<u32>,
 }
 
 /// An item's group-type IG_DNA_CANNISTER (the IG_ name table 0x3be594, its last record: 9): a DNA
@@ -2292,6 +2315,7 @@ impl Game {
                 s.second_slot_drain = num(H_STEALTH_SECOND_SLOT).unwrap_or(s.second_slot_drain);
                 s.level_recovery = num(H_STEALTH_RECOVERY).unwrap_or(s.level_recovery);
                 s.noise_floor = num(H_STEALTH_NOISE).unwrap_or(s.noise_floor);
+                s.blade = b.attr(H_STEALTH_BLADE).and_then(|v| v.as_hash()).filter(|&x| x != 0 && x != h("")).unwrap_or(s.blade);
             }
             // Gunthar Ghent's: <cloak h_f726177e="2" h_1d194665="0.25"/> (CloakSettings)
             if let Some(b) = skills.and_then(|c| c.child(H_CLOAK_BLOCK)) {
@@ -2439,6 +2463,12 @@ impl Game {
                         look: t.child(h("events")).into_iter().flat_map(|ev| ev.children_named(h("event")))
                             .find(|ev| ev.attr(h("state")).and_then(|v| v.as_i64()) == Some(0))
                             .map(|ev| hash_of(ev.attr(H_EVENT_NAME))).filter(|&x| x != 0 && x != h("")).unwrap_or(0),
+                        sounds: t.child(h("events")).into_iter().flat_map(|ev| ev.children_named(h("event")))
+                            .filter_map(|ev| Some((ev.attr(h("state")).and_then(|v| v.as_i64())?, hash_of(ev.attr(H_EVENT_SOUND)))))
+                            .filter(|&(_, x)| x != 0 && x != h("")).collect(),
+                        effects: t.child(h("base")).and_then(|b| b.child(H_ITEM_ATTACHED)).into_iter()
+                            .flat_map(|a| a.children_named(H_ITEM_ATTACHED_EFFECT)).map(|e| hash_of(e.attr(h("effect-name"))))
+                            .filter(|&x| x != 0 && x != h("")).collect(),
                     });
                 }
             }

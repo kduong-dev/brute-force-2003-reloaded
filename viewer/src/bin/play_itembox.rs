@@ -489,12 +489,14 @@ fn item_input(keys: Res<ButtonInput<KeyCode>>, scroll: Res<AccumulatedMouseScrol
 }
 
 /// The (category, index) of an item's stack (its type's group-type and h_e5f51266): a grenade
-/// kit's, the Medkit's (5, 0), another item's (play_inventory.rs `item_info`).
+/// kit's, the Medkit's (5, 0), another item's (play_inventory.rs `item_info`), the skill holder's
+/// item's special pair (10, -2) (FUN_0014d960, #145 leads 3.2: the Power Blade).
 pub fn key(game: &Game, kits: Option<&GrenadeKits>, item: Item) -> (i64, i64) {
     match item {
         Item::Grenade(k) => kits.and_then(|g| g.0.get(k)).map_or((2, k as i64), |g| (g.def.group_type, g.def.item_index)),
         Item::Medkit => (5, 0),
         Item::Other(kind) => super::inventory::item_info(game, kind).map_or((10, -1), |i| (i.group, i.index)),
+        Item::Blade => (10, -2),
     }
 }
 
@@ -592,6 +594,7 @@ fn item_name_plain(_p: &Player, item: Option<Item>) -> String {
         Some(Item::Grenade(k)) => format!("grenade {k}"),
         Some(Item::Medkit) => "Medkit".into(),
         Some(Item::Other(kind)) => format!("h_{kind:08x}"),
+        Some(Item::Blade) => "the skill holder's item".into(),
     }
 }
 
@@ -631,8 +634,10 @@ fn item_controls(time: Res<Time>, input: Res<ItemInput>, mut player: ResMut<Play
         b.b_timer = 0.0;
     }
     // the section runs for a living character whose controls are on (0x1340e5 bit 2, 0x134101's
-    // char+0x70 bit 0); a menu over the game takes the controls (a list open under it closes)
-    let on = !p.dead && p.loaded.is_some() && !p.stand_in && !script::blocks_input(p) && !paused_by_other(PAUSE_ITEMS);
+    // char+0x70 bit 0); a menu over the game takes the controls (a list open under it closes); and
+    // not while a special use runs (#145: the player controller's use branch takes X and the rest of
+    // its update, 0x134236; the demo's to the end clip's end)
+    let on = !p.dead && p.loaded.is_some() && !p.stand_in && !script::blocks_input(p) && !paused_by_other(PAUSE_ITEMS) && p.special.is_none();
     if !on {
         if b.list_mode {
             close_list(b, p, g);
@@ -736,7 +741,7 @@ fn item_controls(time: Res<Time>, input: Res<ItemInput>, mut player: ResMut<Play
             // down, another each time it can (a Medkit after a Medkit until healed), never while
             // the use button's lock is held (0x134459)
             let can = p.using.is_none() && p.throwing.is_none() && p.reloading.is_none() && p.switching.is_none() && p.second.is_none()
-                && p.gun_use.is_none() && skills::lets_act(p) && item_usable(p, Item::Medkit);
+                && p.gun_use.is_none() && p.blade.is_none() && skills::lets_act(p) && item_usable(p, Item::Medkit);
             if (can || !b.black_used) && b.lock == UseLock::Free {
                 forced = true;
                 b.black_used = true;
@@ -839,7 +844,8 @@ fn item_controls(time: Res<Time>, input: Res<ItemInput>, mut player: ResMut<Play
 /// The inventory front's frame (FUN_0014db60, from the world's update: not under a pause): a
 /// "none" selection becomes the first listable stack; the shown pair follows the wanted unless a
 /// use is under way (+0x1c8 bit 0: FUN_00121170 sets it as the use starts; here the grenade not
-/// yet out of the hand or the medkit's use clip); a shown stack that ran out sets both to none
+/// yet out of the hand, the medkit's use clip, or a Power Blade swing until the blade leaves the
+/// hand, whose 1da39f39 event clears the bit at 0x118667); a shown stack that ran out sets both to none
 /// (take09: (10, -1) at 5.219, the Frag wanted at 5.270, shown at 5.572 as the throw ended).
 fn settle(mut player: ResMut<Player>, mut boxed: ResMut<ItemBox>) {
     if paused() {
@@ -855,7 +861,7 @@ fn settle(mut player: ResMut<Player>, mut boxed: ResMut<ItemBox>) {
             println!("item t={:.3}: none -> {} (the first stack)", hook_time(p, b), item_name_plain(p, p.item));
         }
     }
-    let in_use = p.throwing.as_ref().is_some_and(|t| !t.released) || p.using.is_some();
+    let in_use = p.throwing.as_ref().is_some_and(|t| !t.released) || p.using.is_some() || super::power_blade::in_use(p);
     if b.shown != p.item && !in_use {
         b.shown = p.item;
     }
@@ -1209,12 +1215,14 @@ fn draw(boxed: Res<ItemBox>, player: Res<Player>, mut game: ResMut<GameData>, ki
 }
 
 /// An item's HUD icon (its type's h_e5ec3f1f): a grenade type's (the Frag's without one), the
-/// carried Medkit's, another item's (the OrgSen's h_1b73c691, the Hat's h_06a6c5ad).
+/// carried Medkit's, another item's (the OrgSen's h_1b73c691, the Hat's h_06a6c5ad), the skill
+/// holder's item's (the Power Blade's green blade h_f00a60c5, #145 take06).
 fn icon_of(game: &Game, kits: Option<&GrenadeKits>, p: &Player, item: Item) -> u32 {
     match item {
         Item::Grenade(k) => kits.and_then(|g| g.0.get(k)).map(|g| g.def.icon).filter(|&x| x != 0).unwrap_or(FRAG_ICON),
         Item::Medkit => game.items.get(&p.medkit_kind).map(|t| t.icon).filter(|&x| x != 0).unwrap_or(MEDKIT_ICON),
         Item::Other(kind) => game.items.get(&kind).map(|t| t.icon).filter(|&x| x != 0).unwrap_or(MEDKIT_ICON),
+        Item::Blade => game.items.get(&skills::holder_item(p)).map(|t| t.icon).filter(|&x| x != 0).unwrap_or(MEDKIT_ICON),
     }
 }
 

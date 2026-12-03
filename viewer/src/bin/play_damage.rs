@@ -323,8 +323,9 @@ impl Part {
 }
 
 /// Where `u`'s model is drawn: its root's frame (play.rs: the position, raised by the height and
-/// the soles' lift, turned by the yaw).
-fn model_root(u: &Player) -> Mat4 {
+/// the soles' lift, turned by the yaw). The Power Blade's sweeps and look place the hand by it
+/// (play_power_blade.rs).
+pub(super) fn model_root(u: &Player) -> Mat4 {
     Mat4::from_rotation_translation(Quat::from_rotation_y(u.yaw), u.position + Vec3::Y * (u.height + u.lift_now))
 }
 
@@ -339,6 +340,23 @@ fn posed_parts<'a>(u: &'a Player, game: &'a Game) -> Vec<(u32, f32, Mat4, &'a [[
         let surface = l.model.part_collision.get(i).filter(|s| !s.is_empty())?;
         Some((b.bone, b.damage, root * *u.last_world.get(i)?, surface.as_slice()))
     }).collect()
+}
+
+/// The nearest of `u`'s hit parts a melee cast meets (#145, play_power_blade.rs): the ray from
+/// `from` along `dir` (a unit vector) within `max` m against its parts' collision surfaces as drawn
+/// (`posed_parts`, the surfaces `struck_bone`'s first rule tests), how far along it and the part's
+/// bone. FUN_00123850's casts (FUN_000ddd10, the filter 0x39dbdc) meet a character's bone bodies,
+/// and FUN_00123430 takes the bone of the body met (FUN_001259b0 -> FUN_00115000), so the part is the
+/// one the cast met, never `struck_bone`'s nearest. None knocked down (the ragdoll's bones aren't
+/// tested: the demo's) or without a model or hit parts.
+pub fn ray_parts(u: &Player, game: &Game, from: Vec3, dir: Vec3, max: f32) -> Option<(f32, u32)> {
+    if u.knock.is_some() {
+        return None;
+    }
+    posed_parts(u, game).into_iter().filter_map(|(bone, _, frame, surface)| {
+        let back = frame.inverse();
+        Some((ray_triangles(surface, back.transform_point3(from), back.transform_vector3(dir), max)?, bone))
+    }).min_by(|a, b| a.0.total_cmp(&b.0))
 }
 
 /// One of a character's hit parts as a liquid sees it (`part_bodies`), posed as drawn, in the
@@ -546,13 +564,23 @@ pub struct Hit {
     /// blast's hit 2 when it's 0): the factor of the death's shove (play_ragdoll.rs
     /// `death_shoves`). 0 for a hit of no weapon
     pub push: f32,
+    /// a melee hit's factor (FUN_00123430, the record's +0x4c, #145 play_power_blade.rs): the sweep's
+    /// 0.2, x5 from behind, x0.3 on its own squad, x5 on a victim that hasn't identified the attacker;
+    /// the hit part's FUN_001259b0 is `part`'s. 1 for anything else
+    pub melee: f32,
 }
 
 impl Hit {
     /// A hit of `base` (`kind`, for the log) of damage type `damage_type`, with no other factor yet.
     pub fn new(base: f32, kind: &'static str, damage_type: i64) -> Self {
         Hit { base, kind, skill: 1.0, power: 1.0, by: None, falloff: 1.0, part: None, friendly: 1.0, step: 1.0, difficulty: None, victim_skill: 1.0,
-              victim_power: 1.0, damage_type, vulnerability: 1.0, push: 0.0 }
+              victim_power: 1.0, damage_type, vulnerability: 1.0, push: 0.0, melee: 1.0 }
+    }
+
+    /// A melee hit's factor (FUN_00123430's, but the hit part's: `struck`).
+    pub fn melee(mut self, factor: f32) -> Self {
+        self.melee = factor;
+        self
     }
 
     /// The weapon's push into the record (FUN_0022c4d0: +0x54 = the type's +0x234, 2 for a blast's
@@ -623,11 +651,12 @@ impl Hit {
     }
 
     /// The hit record's damage (FUN_0022c4d0's, before the victim's own factors): the roll x the
-    /// shooter's skill and modifiers x the falloff x FUN_00125940's hit part x the own side's
-    /// share. The damage handler 0x22d0b0 hands it (the record's +8) to FUN_0022cd80, whose hit
-    /// effect takes 0.036 of it as its user parameter (play_fx.rs `flesh_sp`).
+    /// shooter's skill and modifiers x the falloff x FUN_00125940's hit part x a melee hit's factor
+    /// x the own side's share. The damage handler 0x22d0b0 hands it (the record's +8) to
+    /// FUN_0022cd80, whose hit effect takes 0.036 of it as its user parameter (play_fx.rs
+    /// `flesh_sp`).
     pub fn record(&self) -> f32 {
-        self.base * self.skill * self.power * self.falloff * self.part.map_or(1.0, |p| p.factor()) * self.friendly
+        self.base * self.skill * self.power * self.falloff * self.part.map_or(1.0, |p| p.factor()) * self.melee * self.friendly
     }
 
     /// The amount: every factor's product.
@@ -669,6 +698,9 @@ impl Hit {
                 }),
                 None => " x no hit part 1".into(),
             };
+        }
+        if self.melee != 1.0 {
+            s += &format!(" x melee {:.2}", self.melee);
         }
         if self.friendly != 1.0 {
             s += &format!(" x own side {}", self.friendly);

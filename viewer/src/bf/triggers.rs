@@ -60,6 +60,11 @@ pub mod sig {
     /// EVENT_MATCH: an event-trigger's AI event seen (0x202dd0: the AI event passed on as this,
     /// #224)
     pub const EVENT_MATCH: i64 = 16;
+    /// BEFORE_USE_OBJECT: a special use under way, to its object's listeners as its user faces the
+    /// object (FUN_00120290's phase 2 at 0x1207c4: {iD 0, the user as the subject, data -1}), just
+    /// before the start clip (#145: e13's uplink starts its scripted defence on it, m08_b's panel its
+    /// clip and sound)
+    pub const BEFORE_USE_OBJECT: i64 = 18;
     /// GOAL_FINISHED: a character's scripted goal (an ai-trigger's goal list record) ended by its
     /// timeout or its exit event (FUN_0003abe0 at 0x3ad36-0x3ad77: {iD the record's place in its
     /// list + 1, the character as the subject, data -1}, to the triggers listening to the character).
@@ -75,6 +80,10 @@ pub mod sig {
     pub const ANIM_START: i64 = 31;
     /// ANIM_BACK_START: an anim-trigger starts its clip backward (FUN_00204bb0), to its targets
     pub const ANIM_BACK_START: i64 = 49;
+    /// ABORT_SPECIAL_USE: a special use cancelled during its countdown (FUN_00122870), to its
+    /// object's listeners, the user as the subject (#145: e13's switches its ai-triggers back and
+    /// stops its loop sound)
+    pub const ABORT_SPECIAL_USE: i64 = 48;
     /// USER_SIGNAL3: the first of USER_SIGNAL3-8 (32-37), a trigger's USER_SIG3-8 actions
     pub const USER_SIGNAL3: i64 = 32;
     /// ENTER_DETECTOR_TO_SELF: to a detector's own handler, with each ENTER_DETECTOR it sends
@@ -656,8 +665,9 @@ pub enum Class {
     /// the property trigger H_PROPERTY (vtable 0x395780, parser FUN_0020b680, handler 0x20b730,
     /// #262): OPERATE sets its first object's reticule-action (the object's byte +0x79) to
     /// `reticule` (h_e92285dc, +0x40: 0 on all 52 in the data, so the object stops being usable)
-    /// and the object's +0x71 bit 6 to `flag` (h_e8ce605a, +0x44); for a 6 (special use) its
-    /// hazard kind +0x110 to `kind` (h_06761f1c, +0x48) and +0x114 to `time` (h_ea199c91, +0x4c)
+    /// and the object's +0x71 bit 6 to `flag` (h_e8ce605a, +0x44: the special use's low variant);
+    /// for a 6 (special use) its special action +0x110 (SA_, #145) to `kind` (h_06761f1c, +0x48) and
+    /// its time +0x114 to `time` (h_ea199c91, +0x4c)
     Property { reticule: i64, flag: bool, kind: i64, time: f32 },
     /// ai-trigger h_e035e1e6 (vtable 0x395980, parser FUN_00203550, handler 0x204a30, update
     /// 0x204ae0, #428): OPERATE hands each of its objects' brains its goal list (FUN_00203830): see
@@ -1030,10 +1040,12 @@ pub const H_PROPERTY: u32 = 0x14CC_CFAA;
 const H_PROPERTY_RETICULE: u32 = 0xE922_85DC;
 /// A property trigger's h_e8ce605a (+0x44): bit 0 goes to the object's +0x71 bit 6 (0x20b854).
 const H_PROPERTY_FLAG: u32 = 0xE8CE_605A;
-/// A property trigger's h_06761f1c (+0x48): the hazard kind it gives an object it makes a special
-/// use (a 6: 0x20b868-0x20b87a stores it at the object's +0x110).
+/// A property trigger's h_06761f1c (+0x48): the special action (SA_, the table 0x3bec64) it gives an
+/// object it makes a special use (a 6: 0x20b868-0x20b87a stores it at the object's +0x110, the field a
+/// placement's h_0b8f1337 fills: `level::SpecialAction`, #145).
 const H_PROPERTY_KIND: u32 = 0x0676_1F1C;
-/// A property trigger's h_ea199c91 (+0x4c): the hazard's float, +0x114 (0.34 on two of e16's).
+/// A property trigger's h_ea199c91 (+0x4c): that action's time in seconds, +0x114 (a placement's
+/// h_ed287bc6; 0.34 on two of e16's, whose triggers set reticule-action 0, so it's never used).
 const H_PROPERTY_TIME: u32 = 0xEA19_9C91;
 
 /// Every trigger of a level file's elements (`all`, its walk), in the file's order.
@@ -1060,10 +1072,10 @@ pub fn read(all: &[&Element]) -> Vec<Trigger> {
 /// unnamed classes do (leads §5).
 pub fn class_name(tag: u32) -> String {
     /// The class elements named in the data (their names hash to the tags).
-    const NAMED: [&str; 24] = ["router-trigger", "timer-trigger", "calculator-trigger", "spawn-trigger", "plate-detector", "proximity-detector",
+    const NAMED: [&str; 25] = ["router-trigger", "timer-trigger", "calculator-trigger", "spawn-trigger", "plate-detector", "proximity-detector",
         "anim-trigger", "destroyer-trigger", "sound-trigger", "dialog-trigger", "script-trigger", "letterbox-trigger", "warp-trigger",
         "radar-trigger", "menu-trigger", "gamevar-trigger", "score-trigger", "evaluate-trigger", "event-trigger", "camera-trigger",
-        "effect-trigger", "ai-trigger", "level-over-trigger", "zone-trigger"];
+        "effect-trigger", "ai-trigger", "level-over-trigger", "zone-trigger", "turret-trigger"];
     if let Some(n) = NAMED.iter().find(|n| h(n) == tag) {
         return n.trim_end_matches("-trigger").to_string();
     }

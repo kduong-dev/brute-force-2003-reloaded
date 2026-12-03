@@ -749,6 +749,9 @@ pub struct AleEffect {
     /// the game frames its counted emitters have run (GAME_FRAME), or a beam's on the demo's
     /// count (stepped a game frame at a time since #287)
     ticks: u32,
+    /// a factor on its beams' width (`beams`; 1 the data's): set by the effects the demo narrows by a
+    /// fit of its own (`with_beam_width`: the Power Blade's ribbons, play_power_blade.rs RIBBON_WIDTH)
+    pub beam_width: f32,
 }
 
 /// One batch of an emitter's new particles in a frame (`emit`): the demo's one a render frame,
@@ -835,6 +838,8 @@ struct BeamStrip {
     fx: Arc<Compiled>,
     mesh: Handle<Mesh>,
     age: f32,
+    /// its effect's `AleEffect::beam_width`, kept for the particles it draws after the effect has gone
+    width: f32,
 }
 
 #[derive(Resource, Default)]
@@ -1390,7 +1395,13 @@ impl AleEffect {
     pub fn new(fx: Arc<Compiled>, sp: f32, seed: u32) -> Self {
         let n = fx.pairs.len();
         AleEffect { fx, active: true, sp, once: false, placed: false, prev: None, strips: vec![None; n], t: 0.0, acc: vec![0.0; n], started: false, rng: seed | 1,
-                    hide_flat: false, lod_sphere: None, lod: 1.0, last: vec![0.0; n], ticks: 0 }
+                    hide_flat: false, lod_sphere: None, lod: 1.0, last: vec![0.0; n], ticks: 0, beam_width: 1.0 }
+    }
+
+    /// With its beams drawn `k` times as wide as the data's (`beam_width`).
+    pub fn with_beam_width(mut self, k: f32) -> Self {
+        self.beam_width = k;
+        self
     }
 
     /// With its effect type's bounding sphere (`EffectType::bounds`), so its distance LOD is
@@ -1890,7 +1901,7 @@ fn emit(mut commands: Commands, time: Res<Time>, fixed: Option<Res<AleClock>>, a
                     // being rebuilt in the world every frame)
                     fx.strips[i] = Some(commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone()), NotShadowCaster,
                         bevy::render::view::NoFrustumCulling, Transform::default(), Visibility::default(),
-                        BeamStrip { source: owner, pair: i, fx: compiled.clone(), mesh, age: 0.0 })).id());
+                        BeamStrip { source: owner, pair: i, fx: compiled.clone(), mesh, age: 0.0, width: fx.beam_width })).id());
                 }
                 if n > 0 && std::env::var("BF_ALE_LOG").is_ok() {
                     println!("{} pair {i}: t {:.3} dt {dt:.4} emits {n} (alive {}) at {:.2}", compiled.name, b.born, count.others + count.placed, place.translation);
@@ -2293,7 +2304,7 @@ fn beams(mut commands: Commands, time: Res<Time>, fixed: Option<Res<AleClock>>, 
             let next = pts[(i + 1).min(n - 1)].1;
             let along = (next - prev).normalize_or_zero();
             let side = along.cross((eye - p).normalize_or_zero()).normalize_or_zero();
-            let w = app.floats(BEAM_WIDTH, sp, k).unwrap_or(0.2).max(0.0) * 0.5;
+            let w = app.floats(BEAM_WIDTH, sp, k).unwrap_or(0.2).max(0.0) * 0.5 * strip.width;
             let [r, g, b] = app.color(BEAM_COLOR, sp, k).unwrap_or([1.0; 3]);
             let a = app.floats(BEAM_ALPHA, sp, k).unwrap_or(1.0).clamp(0.0, 1.0);
             let u = if n > 1 { i as f32 / (n - 1) as f32 } else { 0.0 };

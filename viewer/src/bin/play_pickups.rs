@@ -661,8 +661,9 @@ fn use_medkit(mut player: ResMut<Player>, mut status: ResMut<UsePanel>, game: Re
     };
     let stack = if test { Some(Item::Medkit) } else { selected.filter(|_| player.item_use) };
     let Some(stack) = stack else { return };
-    // (nor during a weapon pickup, #17: one overlay at a time, the demo's choice)
-    if player.dead || player.using.is_some() || player.gun_use.is_some() {
+    // (nor during a weapon pickup, #17, or a Power Blade swing, #145: one overlay at a time, the
+    // demo's choice)
+    if player.dead || player.using.is_some() || player.gun_use.is_some() || player.blade.is_some() {
         return;
     }
     player.test_medkit_used |= test;

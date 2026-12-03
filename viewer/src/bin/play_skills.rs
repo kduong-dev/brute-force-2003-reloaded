@@ -205,7 +205,7 @@ const SECOND_ZOOM_MORE: f32 = 5.0;
 pub const IOU_USE_IN_HAND: i64 = 0;
 const IOU_PLACE_ON_GROUND: i64 = 2;
 const IOU_THROW_TO_USE: i64 = 3;
-const IOU_SKILL_MELEE_ATTACK: i64 = 8;
+pub const IOU_SKILL_MELEE_ATTACK: i64 = 8;
 /// The use types Brutus's skill refuses (+0x1c, 0x13c160: `cmp eax, 1` / `cmp eax, 7` on the
 /// stack's use type for him, FUN_001463c0): IOU_ATTACH_TO_FACE (the OrgSen's h_1ee2f4ed) and
 /// IOU_ATTACH_TO_EQUIP_SLOT (the Hat's).
@@ -318,7 +318,7 @@ pub trait SkillKind: Send + Sync {
     /// ask of the killer's skill at 0x126030): its kill line is then h_13601f7b, else h_02da3fee
     /// (play_chatter.rs). Brutus's says no (0x20e200, the base's here); Tex's and Flint's while on
     /// (0x13c8e0: +0x1c bit 0 with an owner); Hawk's (0x13d300) while on with the inventory's
-    /// +0x130 item of the type her +0x134 names, which the demo doesn't carry: no.
+    /// +0x130 item of the type her +0x134 names: the Power Blade in her hand (#145).
     fn special_kill(&self, _u: &Player) -> bool {
         false
     }
@@ -585,6 +585,14 @@ pub trait SkillKind: Send + Sync {
     /// its left hand). The demo calls it the first frame a character that is not a squad member is
     /// stepped, since the NPCs get their `npc` after they're spawned (`step`).
     fn made(&mut self, _u: &mut Player) {}
+
+    /// The item type of the item the skill's holder keeps (vtable +0x134): Hawk's hands out the
+    /// Power Blade's h_f6b07f87, game-options' h_1883630e (her settings +0x298, which her +0x5c
+    /// 0x13d2b0 puts in every Hawk's skill holder: play_power_blade.rs, #145). 0, none: the base's,
+    /// and every other class's the demo has
+    fn holder_item(&self) -> u32 {
+        0
+    }
 
     /// The character died with the skill off (the skill's +0x70, called from the ragdoll build
     /// FUN_00127290 at 0x127391 and the vaporise FUN_001252b0 at 0x125510, whatever the skill's state):
@@ -1052,10 +1060,14 @@ pub fn holds_still(u: &Player) -> bool {
 /// +0x252 bit 1, then the skill's +0x14, `lets_act`). In the demo: alive, not knocked down, no
 /// grenade held (charging, `charge`), no reload, throw, medkit, weapon switch, weapon pickup (#17)
 /// or toggle under way, and the skill's word. Only Tex's toggle (switching on, 0x13d5c4) and Hawk's
-/// (0x13cfd2) ask it; Brutus's (0x13bfe0) and Flint's (0x13cad0) don't.
+/// (0x13cfd2) ask it; Brutus's (0x13bfe0) and Flint's (0x13cad0) don't. Nor a special use under way
+/// (#145, play_special_use.rs: the toggle's command is ignored while the use target char+0x640 is
+/// set, 0x1224a5; the demo's to the end clip's end. The use's own start asks this with its use
+/// taken out of the character, so it doesn't refuse itself). Nor through a Power Blade swing (#145,
+/// play_power_blade.rs: its overlay is the one that plays, one overlay at a time as for the rest).
 pub fn free_to_act(u: &Player) -> bool {
     !u.dead && !knocked_down(u) && u.charge <= 0.0 && u.reloading.is_none() && u.throwing.is_none() && u.using.is_none()
-        && u.switching.is_none() && u.gun_use.is_none() && u.skill.toggling.is_none() && lets_act(u)
+        && u.switching.is_none() && u.gun_use.is_none() && u.skill.toggling.is_none() && u.special.is_none() && u.blade.is_none() && lets_act(u)
 }
 
 /// Whether `u`'s skill lets `u` start an action now (`SkillKind::lets_act`, the skill's +0x14 that
@@ -1095,6 +1107,12 @@ pub fn damage_factor(u: &Player) -> f32 {
 /// asks at 0x126030): its kill line h_13601f7b over h_02da3fee (play_chatter.rs). No skill, no.
 pub fn special_kill(u: &Player) -> bool {
     u.skill.kind.as_ref().is_some_and(|k| k.special_kill(u))
+}
+
+/// The item type `u`'s skill holder keeps (`SkillKind::holder_item`, the skill's vtable +0x134):
+/// Hawk's Power Blade (play_power_blade.rs); 0 without one, or while the skill's own methods run.
+pub fn holder_item(u: &Player) -> u32 {
+    u.skill.kind.as_ref().map_or(0, |k| k.holder_item())
 }
 
 /// Whether `u`'s skill is a Spirit of Vengar (Brutus's, the Feral Colonist's, the Feral Outcast's
@@ -1667,8 +1685,13 @@ impl SkillKind for Vengar {
 ///    AI doesn't).
 ///  - **Hold fire** (+0x108, 0x13d3f0): while on, the AI's attack check refuses her (play.rs
 ///    `update_player` gives her no target): an AI Hawk doesn't shoot while stealthed.
-///  - **Drain** (0x13d030): `stamina-cost` x dt, x h_00894f2a (1) with the second weapon slot's gun
-///    in hand. Not in: the x5 with the Power Blade in hand (the demo has no Power Blade).
+///  - **Drain** (FUN_0013d030): `stamina-cost` x dt, x h_00894f2a (1) with the second weapon slot's
+///    gun in hand, x5 ([0x3a4fd4]) while the hand holder's item (inv+0x130) is her +0x134's type: the
+///    Power Blade in her left hand, 0.100-1.333 s of each swing (#145 take16: 12.7 a second against 2.53,
+///    15.4 a swing; play_power_blade.rs).
+///  - **The kill line** (+8, 0x13d300): on, with the Power Blade in her hand (`special_kill`).
+///  - **The holder** (+0x134, 0x13cef0, and +0x5c, 0x13d2b0): every Hawk's skill holder keeps a Power Blade
+///    (`holder_item`, the item box's last entry: play_power_blade.rs).
 struct Stealth {
     /// the request (skill+0x20): set by an accepted toggle, cleared by the next update
     request: bool,
@@ -1718,8 +1741,19 @@ impl SkillKind for Stealth {
     }
 
     fn drain(&self, u: &Player, cost: f32, dt: f32) -> f32 {
-        // (the inventory's slot in hand, +0x1cc: 2, the second; the demo's weapon index 1)
+        // (the inventory's slot in hand, +0x1cc: 2, the second; the demo's weapon index 1; and the
+        // hand holder's item her +0x134's type, the Power Blade: x5, FUN_0013d030 at 0x13d07e)
         cost * dt * if u.weapon == 1 { self.cfg.second_slot_drain } else { 1.0 }
+            * if super::power_blade::in_hand(u) { super::power_blade::STEALTH_DRAIN } else { 1.0 }
+    }
+
+    fn holder_item(&self) -> u32 {
+        self.cfg.blade
+    }
+
+    /// (0x13d300: on, and the hand holder's item her +0x134's type)
+    fn special_kill(&self, u: &Player) -> bool {
+        u.skill.on && super::power_blade::in_hand(u)
     }
 
     fn on(&mut self, u: &mut Player, _out: &mut Outside) {
@@ -2170,7 +2204,10 @@ fn skill_input(keys: Res<ButtonInput<KeyCode>>, mut player: ResMut<Player>, mut 
             press = true;
         }
     }
-    if ended_by_actions(&player) && !player.dead {
+    // (none of the controller's keys while a special use runs: its use branch takes X and the rest of
+    // its update, 0x134236; #145)
+    let using = player.special.is_some();
+    if ended_by_actions(&player) && !player.dead && !using {
         let log = std::env::var("BF_SKILL_LOG").is_ok();
         if std::mem::take(&mut player.switch_pressed) {
             press = true;
@@ -2196,7 +2233,7 @@ fn skill_input(keys: Res<ButtonInput<KeyCode>>, mut player: ResMut<Player>, mut 
     // (FUN_00129530), as a cutscene does for every control (`read_input`, play_script.rs
     // `blocks_input`); nor under the item list or a menu (`paused`: the list's input locks,
     // FUN_000ac080, #196); a press then, the key's or BF_TEST_SKILL's, is lost, not kept for later
-    if press && !player.dead && !script::blocks_input(&player) && !paused() {
+    if press && !player.dead && !script::blocks_input(&player) && !paused() && !using {
         player.skill.request = true;
     }
     if let Ok(v) = std::env::var("BF_TEST_STAMINA") {
