@@ -118,7 +118,8 @@ at 2x and of an item, the hold fire, the x5 with the Power Blade). A type of its
   while she's stealthed: under the squad AI she follows and doesn't aim or fire (play.rs
   `update_player` gives her no target), and opens up once it's over.
 * **The drain** (FUN_0013d030): `stamina-cost` 2.5 x dt, x h_00894f2a (1) with her second weapon
-  slot's gun in hand; x5 with the Power Blade in hand, which the demo hasn't.
+  slot's gun in hand; x5 with the Power Blade in hand (the fmul at 0x13d07e: 0.100 to 1.333 s of each
+  swing, 15.0 a swing against take16's 15.4; [special-actions.md](special-actions.md), #145).
 * **Hand-over and death** (#120's rule): handed over, it stays on under the AI, drains and she
   stays invisible (take19); dead, it goes off in the frame of death and her body fades back in.
   The gun she drops is fully seen from the frame it leaves her hand (#197): the game draws a
@@ -128,9 +129,9 @@ at 2x and of an item, the hold fire, the x5 with the Power Blade). A type of its
   invisible through her fade and then popped in).
 * **Not in**: what the enemies' goals do (take14's Shrike went RETURN_HOME when it lost her and
   INVESTIGATE at her shot, and didn't fire again: the demo's AI has no goals, so it stands and
-  fires again once it sees her); the AI hearing her noise; the Power Blade (its x5 drain, the
-  silent kill); the squad order's Toggle Ability (#33: `BF_TEST_SQUAD_SKILL` stands in); the
-  radar's RCONTACT_INVISIBLE (not traced); her shadow's own fade (the game's follows the cloak's
+  fires again once it sees her); the AI hearing her noise; the squad order's Toggle Ability (#33:
+  `BF_TEST_SQUAD_SKILL` stands in); the radar's RCONTACT_INVISIBLE (not traced); her shadow's own
+  fade (the game's follows the cloak's
   body alpha, FUN_002109b0: full for the first half of the fade-out, gone stealthed; the demo's
   is her skin's, which bevy cuts once its alpha is under 0.05). In the Vengar view
   (play_vengar.rs) a stealthed Hawk shows as a dim heat figure: the game's heat pass draws her

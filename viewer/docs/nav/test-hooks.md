@@ -38,9 +38,12 @@
   down -z, positive to the left) and the motion it plays (`motion BACKSTEP`, `-` with none); ATTACK_FALLBACK
   and MOVE_BACK read as their own goals. `BF_TEST_MOVE_BACK=<s>[,<name>[,<x>,<z>]]` starts GOAL_MOVE_BACK
   ([brain.md](../brain/test-hooks.md), test hooks).
-* `BF_TEST_WARP=<s>,<who>,<x>,<z>[,<heading>][;...]` (bf_play): at time s `who` (`me`, the
+* `BF_TEST_WARP=<s>,<who>,<x>,<z>[,<heading>[,<height>]][;...]` (bf_play): at time s `who` (`me`, the
   controlled character, or a member by name or slot, as `BF_TEST_ORDER`) is put on the floor at
-  (x, z), facing the heading (degrees, 0 = -z) or as it faced: the takes' trainer `tp`.
+  (x, z), facing the heading (degrees, 0 = -z; left empty, as it faced): the takes' trainer `tp`.
+  With a height, on the first floor under it (indoors under a roof, as `BF_TEST_GOTO`'s fifth
+  value; #145's order run: `BF_TEST_WARP="2,hawk,-44.4,-55.3,,30.5"` puts Hawk in e05's console
+  room); without, the first under 50 m above where it stood.
 * `BF_TEST_PRISM=1` (bf_play): every character counts as inside one of the level's prisms
   (brain+0x3c4 bit 10, whose records the demo doesn't read): the walk's radius at most 1 m, the
   dash a run, and FUN_00041870's route round a friend, which only runs then.

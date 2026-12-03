@@ -1913,6 +1913,16 @@ impl Arena {
             .map(|(t, i)| (t, i.and_then(|i| self.tris[i].piece.filter(|p| !p.1).map(|p| p.0 as usize))))
     }
 
+    /// What a melee sweep's cast meets of the world within `max` (#145, bf_play's
+    /// play_power_blade.rs): the placed objects' faces, not the terrain and not the level's
+    /// blockers. FUN_00123850 casts FUN_000ddd10 with the filter vtable 0x39dbdc, whose +0x10c mask
+    /// 0xfffffffc keeps the PID_ list's kinds 0 and 1 (the objects' bodies and the bones: `ray_shot`'s
+    /// filter, 0xfffffff8, without the terrain's 2), so a cast stops at a wall or a crate and passes
+    /// through the ground. The flat floor's ground isn't met either.
+    pub fn ray_melee(&self, origin: Vec3, dir: Vec3, max: f32) -> Option<f32> {
+        self.ray_tri_where(origin, dir, max, |t| !t.blocker && !t.terrain).and_then(|(t, i)| i.map(|_| t))
+    }
+
     /// `ray` with the level's hinters left out (the blockers kept).
     pub fn ray_past_hinters(&self, origin: Vec3, dir: Vec3, max: f32) -> Option<f32> {
         self.ray_tri_where(origin, dir, max, |t| !t.hinter).map(|(t, _)| t)

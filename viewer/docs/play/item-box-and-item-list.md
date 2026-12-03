@@ -44,6 +44,9 @@ widget (FUN_000ab8d0, its update 0xabc60 / FUN_000ac220) and the inventory front
   are used on the press. A Tab or B press while G is held leaves it dead until it's let go
   (ctrl+0x68: take19, take12), and so does a use (ctrl+0xa0 bit 7); once G is up the lock is
   free again (0x1346a7), so a use never leaves G or B dead.
+* **Hawk's special entry** (#145): after the last stack comes the pair (10, -2), the item her skill
+  names (FUN_0014d960): the Power Blade, its icon h_f00a60c5, "PwrBld", NEW, no count; G on it
+  swings the blade once a press ([skills/special-actions.md](../skills/special-actions.md)).
 * **B, the Black button** (0x134316): a charge dropped; Tex's or Flint's skill on: switched off
   instead (#35); no Medkit (5, 0): "No Medkits" (the 60-point one doesn't count, take11); else the
   Medkit selected (the item before it saved) and used the next frame as if G were pressed
@@ -107,7 +110,7 @@ widget (FUN_000ab8d0, its update 0xabc60 / FUN_000ac220) and the inventory front
   motion, a Medkit's use, a reload or Flint's targeting; only the pair's part is in); the rest of
   the HUD's death fade (the health bars, the weapon panel); whether the HUD's other timers (the
   message line, the throw meter) run under the list's pause (they stop in the demo); the sound
-  groups paused under it (FUN_0007a360); Hawk's special pair (10, -2); the two silent LT presses
+  groups paused under it (FUN_0007a360); the two silent LT presses
   of take13 / take15 (the code's alternating ctrl+0x68 explains them, code-map's 0x1332a0 row;
   not copied, as the spec asks).
 

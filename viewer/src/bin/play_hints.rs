@@ -576,6 +576,8 @@ fn prompt_words(prompt: &Prompt, strings: &HashMap<u32, String>) -> (i64, String
         Prompt::Swap { name, shots: Some(n) } => (PROMPT_KIND, text(S_TO_SWAP_SHOTS, "to swap %s. (%d shots)").replacen("%s", name, 1)
             .replacen("%d", &n.to_string(), 1)),
         Prompt::Refuse { who, name } => (0, text(S_CANNOT_PICK_UP, "%s cannot pick up %s.").replacen("%s", who, 1).replacen("%s", name, 1)),
+        // (a special-use object's line, made from its own formats: play_special_use.rs `prompt`, #145)
+        Prompt::Special { glyph, text } => (if *glyph { PROMPT_KIND } else { 0 }, text.clone()),
     }
 }
 
@@ -596,7 +598,12 @@ fn draw_prompt(commands: &mut Commands, hud: &mut HintHud, font: &Handle<Image>,
         let parent = hud.prompt;
         commands.entity(parent).despawn_related::<Children>();
         let vb = if *kind == 0 { 0 } else { PROMPT_VB };
-        spawn_cells(commands, parent, layout(*kind, vb, text, strings), hud.corner + Vec2::Y * *drop, &hud.icons, font);
+        // (a line with no glyph is set with the empty one, FUN_000ca000 with DAT_004a5ba4: no lead, the
+        // glyph's advance 0, the words GLYPH_GAP in as after any glyph. #145: take02's "console is in use."
+        // starts 5 px right of where the demo had it at the line's start; #17's "%s cannot pick up %s." is
+        // set the same way, FUN_000aa600's row)
+        let indent = if *kind == 0 { GLYPH_GAP } else { 0.0 };
+        spawn_cells(commands, parent, layout(*kind, vb, text, strings), hud.corner + Vec2::new(indent, *drop), &hud.icons, font);
         hud.prompt_drawn = Some((text.clone(), *drop));
     }
     if let Ok(mut v) = nodes.get_mut(hud.prompt) {

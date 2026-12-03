@@ -1797,10 +1797,14 @@ fn update_hud_widgets(
     // tinted as held, two rows for as long as it's drawn (#35 take01 6.0 s, take04 8.5 s: "99
     // Regen" over "36 / 200"); the list after a switch adds the rest
     let second = player.second.map(|s| s.weapon).filter(|&w| w < l.weapons.len());
-    let held = |w: usize| w == player.weapon || Some(w) == second;
+    // (a special use's stow, #145: no gun in a hand, so no row is the held one's, and the weapon box
+    // shows only in the list the stow and the grab open: take01 4.6-6.4 s both rows blue, then
+    // nothing; take04 7.0-8.2 s nothing during the countdown)
+    let stowed = player.special.is_some() && !player.holding;
+    let held = |w: usize| !stowed && (w == player.weapon || Some(w) == second);
     let mut order: Vec<usize> = (0..l.weapons.len()).collect();
     order.sort_by_key(|&i| (i != player.weapon, Some(i) != second));
-    order.truncate(if list { WEAPON_ROWS } else if second.is_some() { 2 } else { 1 });
+    order.truncate(if list { WEAPON_ROWS } else if stowed { 0 } else if second.is_some() { 2 } else { 1 });
     // a world point on the HUD's 640 x 480 screen (4:3, centred in the window), through the view
     // this frame draws: the camera's Transform as the cameras have just set it (it's a root, so
     // that's its place in the world), not its GlobalTransform, which is the last frame's until

@@ -27,7 +27,9 @@
 //!  buttons     the usable objects, the placements with reticule-action 1: a wall panel
 //!              (world-button-object, h_16f22d4b) that sends its signal (h_eaf8a35b, 14 on
 //!              every one) when used, or a console (a game-object: 37 in the campaign, #262)
-//!              that sends USE_OBJECT
+//!              that sends USE_OBJECT; and those with reticule-action 6, the special uses (four
+//!              game-objects: e05's two, e13's and m08_b's panels, #145) with their action, time
+//!              and variant (`SpecialAction`)
 //!  triggers    every element built on the game's trigger base (routers, timers, calculators,
 //!              spawn-triggers, detectors, anim-triggers ...), read by `bf::triggers` and run by
 //!              bf_play's trigger runtime (play_triggers.rs). A gate's panels reach its
@@ -580,7 +582,42 @@ pub struct Button {
     /// a console (a game-object, whose use is FUN_00158140's), not a panel (a world-button-object,
     /// 0x163060's)
     pub console: bool,
+    /// a special use's object (reticule-action 6, RACT_SPECIAL_USE: #145): its action, time and
+    /// variant; None for a plain use (reticule-action 1)
+    pub special: Option<SpecialAction>,
 }
+
+/// A special-use object's fields (#145; todo/145 leads §1.1): what a placement with
+/// `reticule-action` 6 (RACT_SPECIAL_USE, the RACT_ table 0x3beb64) asks of its user. The game's
+/// object reads them into +0x110, +0x114 and +0x71 bit 6 (the property trigger 0x20b730 sets the same
+/// three, from h_06761f1c / h_ea199c91 / h_e8ce605a). The four placements in the data (e05's console
+/// h_e2b59f15 and radar target h_0a86839d, e13's panel h_14908485, m08_b's panel h_1ccbf2eb) are all
+/// action 1 with the high variant; e13's time is 120, the others' 5.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpecialAction {
+    /// h_0b8f1337 (object +0x110): the SA_ action (the table 0x3bec64: 1 SYSTEM_BYPASS, 2
+    /// BARRIER_BASH, 3 DISARM, 4 SILENT_KILL)
+    pub action: i64,
+    /// h_ed287bc6 (+0x114): the action's time in seconds, the countdown (FUN_00121860 copies it into
+    /// the user's +0x584 / +0x588), and the prompt's difficulty word (FUN_000aa340)
+    pub time: f32,
+    /// h_0c3eae3f (+0x71 bit 6): the low variant (its user's MT 39 SPECIAL_USE_C_START and
+    /// `bypass_idle_lo`); clear, the high one (MT 37, `bypass_idle_hi`)
+    pub low: bool,
+}
+
+/// RACT_USE and RACT_SPECIAL_USE (the RACT_ table 0x3beb64): the `reticule-action` of a plain usable
+/// object (#262) and of a special use's (#145).
+const RACT_USE: i64 = 1;
+const RACT_SPECIAL_USE: i64 = 6;
+/// A special use's attributes on its placement (`SpecialAction`; names not recovered): the action
+/// (h_0b8f1337), its time (h_ed287bc6) and the low variant (h_0c3eae3f).
+const H_SPECIAL_ACTION: u32 = 0x0B8F_1337;
+const H_SPECIAL_TIME: u32 = 0xED28_7BC6;
+const H_SPECIAL_LOW: u32 = 0x0C3E_AE3F;
+/// A special use's time when its placement doesn't give one: every type's default h_ea199c91 is 5
+/// (objecttypes-*.xml; the four placements give theirs).
+const SPECIAL_TIME_DEFAULT: f32 = 5.0;
 
 /// What a plain game object's use sends (FUN_00158140: the event {14, iD 0, the user, data -1}
 /// sent by FUN_001fe3d0): USE_OBJECT,
@@ -1125,11 +1162,18 @@ impl Level {
             _ => background,
         };
         // the usable objects: the placements with reticule-action 1, a world button's own signal
-        // and data, a console's the game object's (`CONSOLE_SIGNAL`, data -1)
+        // and data, a console's the game object's (`CONSOLE_SIGNAL`, data -1); and the special uses'
+        // (reticule-action 6, #145), whose use ends in the same USE_OBJECT (0x122800 -> FUN_00158140)
+        let ract = |e: &Element| e.attr(h("reticule-action")).and_then(|v| v.as_i64());
         let buttons = all.iter().filter(|e| (e.name == H_WORLD_BUTTON || e.name == h("game-object"))
-            && e.attr(h("reticule-action")).and_then(|v| v.as_i64()) == Some(1))
+            && matches!(ract(e), Some(RACT_USE) | Some(RACT_SPECIAL_USE)))
             .filter_map(|e| {
                 let console = e.name != H_WORLD_BUTTON;
+                let special = (ract(e) == Some(RACT_SPECIAL_USE)).then(|| SpecialAction {
+                    action: e.attr(H_SPECIAL_ACTION).and_then(|v| v.as_i64()).unwrap_or(0),
+                    time: e.attr(H_SPECIAL_TIME).and_then(|v| v.as_f32().or(v.as_i64().map(|i| i as f32))).unwrap_or(SPECIAL_TIME_DEFAULT),
+                    low: e.attr(H_SPECIAL_LOW).and_then(|v| v.as_i64()).unwrap_or(0) != 0,
+                });
                 Some(Button {
                     name: hash(e, h("name")),
                     kind: hash(e, H_TYPE),
@@ -1137,6 +1181,7 @@ impl Level {
                     signal: if console { CONSOLE_SIGNAL } else { e.attr(H_BUTTON_SIGNAL).and_then(|v| v.as_i64())? },
                     data: if console { -1 } else { e.attr(H_BUTTON_DATA).and_then(|v| v.as_f32()).map_or(-1, |v| v as i64) },
                     console,
+                    special,
                 })
             }).collect();
         let triggers = triggers::read(&all);
