@@ -116,10 +116,13 @@ skills-and-stamina, effects-ale) and the data, checked against the 18 takes in
   the model's clip played back, FUN_000cdcb0 mode 3, the world's object-animation queue; the ribbons
   taken, FUN_00117620); 1.333 put away (0x118667): the item leaves the world and its attached effect,
   the glow and its light, stops (FUN_001586a0 -> FUN_0015a1d0).
-* **The sweeps** (0x123740): while the bit is on, a sweep each game frame (30 Hz) its timer is out,
-  then 0.2 s ([0x3c0600]); the five land at 0.233, 0.333, 0.567, 0.800 and 1.033 s of the clip, the
-  game frames 7, 10, 17, 24 and 31 (the demo's frame takes each one its frame holds, the hand and the
-  aim taken between the frame before and this one at the sweep's own time). Each is FUN_00123850's
+* **The sweeps** (0x123740): while the bit is on, a sweep each game frame its timer (an f32) is at 0
+  or under, the timer then 0.2 s ([0x3c0600]), else the frame's dt taken off. Six f32 steps of 1/30
+  leave +7.45e-9 of the 0.2, so a sweep comes on the eighth frame after the last. At the demo's
+  steady 30 Hz they land at 0.233 (the extend), 0.333 (the second set), 0.600 and 0.867 s of the
+  clip, the game frames 7, 10, 18 and 26. The fifth would be at 1.133, after the bit goes off at
+  1.100. The demo's frame takes each one its frame holds, the hand and the aim taken between the
+  frame before and this one at the sweep's own time (`SWEEP_TIME`, `Swing::tick`). Each is FUN_00123850's
   five casts from the "L Hand" node (0x12fc5d) along the aim's flat forward (0x10fbf0: char+0x5bc's
   third column, the view, not her body's facing; todo/145 answers §1): 2.0 m forward from 0.4 m
   behind the hand, 0.6 m to each side, 1.2 m on the two forward diagonals. Each cast that
@@ -227,7 +230,7 @@ skills-and-stamina, effects-ale) and the data, checked against the 18 takes in
   script leaves up):
   * the events at 0.100 / 0.233 / 0.333 / 1.100 / 1.233 / 1.333, and the two sounds at the extend and
     the retract;
-  * the five sweeps at clip 0.233, 0.333, 0.567, 0.800 and 1.033, along the aim;
+  * the four sweeps at clip 0.233, 0.333, 0.600 and 0.867, along the aim;
   * side by side with take06, the blade, its translucent bluish plane, the glow and the ribbons'
     streaks match once the take's ~0.1 s video lag is allowed for, but for the light on her (below);
   * the glow made to the put-away leaves a trail of puffs from the retract's place up to her hip,
@@ -235,12 +238,14 @@ skills-and-stamina, effects-ale) and the data, checked against the 18 takes in
     the retract.
 * **Hits** (a frozen Soldier h_e96829a0 1.2 m ahead: `BF_TEST_NPC="0.5,h_e96829a0,enemy,frozen,-53.11,32.17,31,107"
   BF_TEST_NPC_HP=1.0,1,50000 BF_TEST_ITEM_USE=2.0 BF_COMBAT_LOG=1`):
-  * behind: 273 at sweep 3, 546 at sweep 4 and 273 at sweep 5, 1092 in all. take08 and take09 have
-    546 + 273 at sweep 3 and 546 at sweep 4, 1365 in all: see "Not in";
-  * in front (bearing -73): 54.6, 109.2 and 54.6, where take10 has 2 x 109.2;
-  * a real Soldier (no `BF_TEST_NPC_HP`) dies at sweep 3, 0.567 s into the clip (take11 0.575 s after
+  * behind: 546 (the torso, the forward cast) + 273 (the R forearm, a diagonal) at sweep 3 and 546 at
+    sweep 4, 1365 in all, as in take08 and take09;
+  * in front (bearing -73): 2 x 109.2 at sweeps 3 and 4, as in take10;
+  * a real Soldier (no `BF_TEST_NPC_HP`) dies at sweep 3, 0.600 s into the clip (take11 0.575 s after
     the flag). Round 0 also checked his death cry, Hawk's kill line refused by the gate (as both kills
     in the takes were) and his gun dropped with its prompt.
+  * The seven-frame reading this round tried first (0.567 / 0.800 / 1.033, a slack on the timer's
+    test) landed 273 / 546 / 273 behind and 54.6 / 109.2 / 54.6 in front.
 * **Stealthed** (take16; `BF_TEST_SKILL=0.8 BF_TEST_ITEM_USE=4.0 BF_SKILL_LOG=1`; round 0): on at
   1.73 s (take 1.737), 2.5 a second, 15.0 for the swing (take 15.4), and the stealth held. The blade,
   the glow and the streaks are drawn over her invisible body, as in take16.
@@ -280,15 +285,12 @@ skills-and-stamina, effects-ale) and the data, checked against the 18 takes in
 
 ### Not in, and what differs
 
-* **The hits at 1.2 m.** At a steady 30 Hz the sweeps land at 0.567 and 1.033 (the code's timer). At
-  take09's spacing the hand there lands 273 at sweep 3 and 273 at sweep 5, where take09 has 546 + 273
-  and nothing. The hand at 0.600 and 1.067 lands take09's (the round before cast there, a game frame
-  late). The game in single play steps by the measured frame time (FUN_00068d20). xemu's frames run
-  28-38 ms, so the takes' sweeps fall a little later in the clip: take09's third 0.61 s after the flag,
-  take11's 0.575. Two readings are open, and the live read in todo/145 answers §1.6 settles both (its
-  P at each sweep):
-  * the takes' frame times;
-  * the hand's place at a sweep.
+* **The sweeps' times in the takes.** In single play the game's dt is the frame's measured time
+  (FUN_00068d20), and xemu's frames run 28-38 ms, so the takes' sweep times vary round the demo's
+  steady 30 Hz ones. take09's third and fourth hits are 0.61 and 0.82 s after the blade-in-hand flag
+  (the demo 0.600 and 0.867). take10's two hits are 0.227 s apart (the demo 0.267). take07's hooks
+  saw five sweeps, where the demo makes four, but that run's breakpoints changed its frame times. The
+  hits are take08-10's, hit for hit.
 * **The reach beyond 1.5 m isn't confirmed.** The casts are the code's (FUN_00123850; FUN_000ddd10
   keeps the 2.0 m) and run along the aim. The dry runs (spec §3.4, behind and unaware) hit out to
   1.5 m and none at 1.6 or 2.0, where the demo hits out to 2.0 m. The analyst reads that as the dry
