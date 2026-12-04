@@ -3265,9 +3265,11 @@ struct Player {
     /// held where a test hook puts it, without the squad AI (play_sentry.rs's BF_TEST_HOSTILE
     /// and BF_TEST_MINE_FRIEND)
     test_hold: bool,
-    /// set by the squad loop each frame: no goal of the demo's AI runs on this member (a cutscene's hold or walk,
-    /// a test hook's hold in place: `test_hold`, BF_TEST_TARGET's first squadmate), so a dodge asked of it would
-    /// never be played, or played late (play_squad_hit.rs `hit`, the near miss's draw)
+    /// set by the squad loop each frame on a unit whose dodge is played (`squad_hit::plays_dodge`: an AI member, a
+    /// brain unit following the leader) when no goal of the demo's AI runs on it (a cutscene's hold or walk, a test
+    /// hook's hold in place: `test_hold`, BF_TEST_TARGET's first squadmate), so a dodge asked of it would never be
+    /// played, or played late (play_squad_hit.rs `hit`, the near miss's draw). Never set on the others, an enemy's
+    /// brain or a test map NPC, whose draws are main's
     held_in_place: bool,
     /// a character spawned by the test map's NPC tool (play_testtools.rs): not one of the squad
     /// (no formation, can't be taken control of), run by `testtools::npc_ai`
@@ -5878,8 +5880,11 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         // (its follow's leader: the formation's, else the controlled character, `leads[0]`)
         let lead = m.follow.leader.and_then(|w| leads.iter().find(|l| l.who == w)).unwrap_or(&leads[0]);
         if m.held || !m.script_walk.is_empty() {
-            // (a script moves it, not its steering: no view of its own, #363)
-            (m.held_in_place, m.dodge_request) = (true, None);
+            // (a script moves it, not its steering: no view of its own, #363; nor does a dodge asked of one whose
+            // dodge is played wait for the release, #471: an enemy's or an NPC's request is as main left it)
+            if squad_hit::plays_dodge(m) {
+                (m.held_in_place, m.dodge_request) = (true, None);
+            }
             m.router.avoid.stand();
             brain::held(m);
             script::held_step(m, dt);

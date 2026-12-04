@@ -16,7 +16,7 @@
   | Event | Goals (weight) | Here |
   |---|---|---|
   | `EVT_GRENADE_NEAR` (pri 28) | `GOAL_DIVE` | dive away from a grenade that lands near |
-  | `EVT_SHOT_AT` (20.15) | `GOAL_DODGE` 1, `GOAL_NOOP` 7 | a shot of yours passing within 1.5 m (the distance is a guess): sidestep one time in eight, under the DODGE cooldown (3 s: a burst gives a cartwheel each 3 s at most, #471) |
+  | `EVT_SHOT_AT` (20.15) | `GOAL_DODGE` 1, `GOAL_NOOP` 7 | a shot of yours passing within 1.5 m (the distance is a guess): sidestep one time in eight, under the DODGE cooldown (3 s: a burst gives a cartwheel each 3 s at most, #471), in Cover Me and Fire At Will only (Stand Ground and Move To play none) |
   | `EVT_DAMAGED_BY_PC` (15) | FOLLOW `GOAL_DODGE` alone; WINGMAN `GOAL_DODGE` 1, `GOAL_NOOP` 2; GUARD -15 (off); MOVE_OUT none | shot by a squad character, yours or another's (#471): sidestep every time in Cover Me, one time in three in Fire At Will, never in Stand Ground or Move To |
   | `EVT_DAMAGED` (20.2; MOVE_OUT 20) | FOLLOW `GOAL_NOOP` 2, `GOAL_DODGE` 1; WINGMAN `GOAL_DODGE` 1, `GOAL_NOOP` 4; GUARD, MOVE_OUT `GOAL_NOOP` | hit by a hostile it can see, an enemy known (#471): sidestep one time in three in Cover Me, one in five in Fire At Will, never in Stand Ground or Move To |
   | `EVT_BASE` (1) | `GOAL_WINGMAN_FOLLOW` | the follow (#331) |

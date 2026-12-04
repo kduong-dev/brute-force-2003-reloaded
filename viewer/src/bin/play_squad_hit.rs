@@ -289,7 +289,7 @@ fn dodge(u: &mut Player, game: &Game, entry: &EventEntry, name: &str, personalit
 /// demo plays a dodge from a stand only) or is in a special use. The dodge's motion; the send sets the
 /// cooldowns (`vary::dodge_sent`).
 fn start(u: &mut Player, dodges: bool) -> Result<i64, String> {
-    if u.dodge_request.is_some() || !matches!(u.action, Action::None) || u.special.is_some() {
+    if u.dodge_request.is_some() || !standing(u) {
         return Err(format!("busy: action {:?}, a dodge asked {}, a special use {}", u.action, u.dodge_request.is_some(), u.special.is_some()));
     }
     // (the member's own cam_yaw is the leader's one frame and its walking view the next: the body's is the clip's frame)
@@ -300,23 +300,51 @@ fn start(u: &mut Player, dodges: bool) -> Result<i64, String> {
     Ok(mt)
 }
 
+/// Whether `u` can start a dodge's clip now: the demo plays one from a stand only (`step_player`), with no action
+/// going (a kneel, another clip, a dive: a running dodge's goal class is 0x30 and nothing interrupts it; the dodge
+/// key only stands a kneeling member up) and no special use. The hit's `start` and the near miss's `shot_at` both
+/// ask it, so a dodge that can't play doesn't start the cooldown.
+fn standing(u: &Player) -> bool {
+    matches!(u.action, Action::None) && u.special.is_none()
+}
+
+/// Whether `m`'s command mode plays an asked dodge: Cover Me's and Fire At Will's follow does (play.rs `squad_ai`);
+/// Stand Ground's and Move To's goals (`orders::guard`, `move_out`) clear the request every frame, as their
+/// personalities have no dodge for a shot (GUARD's EVT_SHOT_AT is a NOOP, MOVE_OUT has no entry), so an ask there
+/// would only burn the cooldown. A following brain unit's mode is the default, Cover Me's.
+fn mode_dodges(m: &Player) -> bool {
+    !matches!(m.command.mode, brain::Mode::Guard | brain::Mode::MoveOut)
+}
+
+/// Whether `m`'s asked dodge (`Player::dodge_request`) is one the demo plays and whose DODGE cooldown ticks: an AI
+/// squad member's (`tick`, from `update_player`) and a brain unit following the leader's (`vary::Vary::ai_step` in
+/// `think`, before its follower branch), both of which `squad_ai` plays. Any other unit keeps main's behaviour: an
+/// enemy's brain (its request is one nothing plays; its own dodges are ATTACK_VARY's and the brain's) and a test map
+/// NPC (a following one's request is played by `squad_ai` too, through `orders::think`, but nothing ticks its
+/// cooldown: `npc_fight`'s `ai_step` runs for the other NPCs only).
+pub fn plays_dodge(m: &Player) -> bool {
+    match &m.brain {
+        Some(b) => b.follows(),
+        None => m.in_squad(),
+    }
+}
+
 /// A shot passing close to `m` without hitting it (play.rs: within `SHOT_AT_RADIUS`), EVT_SHOT_AT's near miss: the
 /// demo's own draw, one in `odds` asks a dodge to a coin's side (the table's GOAL_DODGE x1 against NOOP x7, in every
 /// mode: not the personalities' own, which differ), as before #471, but under the game's one DODGE cooldown
 /// (brain+0x104, the same object the hit's reaction and ATTACK_VARY's dodges run): none while it runs, and the
 /// ask starts it (`vary::dodge_sent`), so a burst of fire past a member gives a cartwheel each 3 s at most,
 /// not one round in `odds` of every round (Friendly Fire.mp4's cartwheels are 3.0-4.7 s apart; #471's review).
-/// The cooldown is the one the AI squad members' and the following brain units' timers tick (`tick`,
-/// `vary::Vary::ai_step`), the units whose asked dodge `squad_ai` plays; any other unit (an enemy's brain, a test map
-/// NPC) keeps the old draw, as before #471, with no cooldown: its request is one nothing plays, and an enemy's own
-/// dodges are ATTACK_VARY's and the brain's, which a near miss must not hold off. None too when one is already asked
-/// or the member is held in place (no AI runs on it to play it). Some(left) when it asks.
+/// That is for the units `plays_dodge` names (the AI squad members and the following brain units): none either when
+/// the member is held in place (no AI runs on it to play it), isn't standing (`standing`, as the hit's start: a
+/// kneeling member gets no cartwheel, so the ask must not burn the cooldown, which a near miss no longer stands it
+/// up through the dodge key for) or is on Stand Ground or Move To (`mode_dodges`: those modes play none). Any other
+/// unit, an enemy's brain (held by a script or not) or a test map NPC (a following one's request is played, but
+/// nothing ticks its cooldown), keeps main's draw, with no cooldown and no held test, so its random stream is as
+/// before #471. None too when one is already asked. Some(left) when it asks.
 pub fn shot_at(m: &mut Player, odds: usize) -> Option<bool> {
-    let ticked = match &m.brain {
-        Some(b) => b.follows(),
-        None => m.in_squad(),
-    };
-    if m.dodge_request.is_some() || m.held_in_place || (ticked && m.goals.vary.dodge_cool > 0.0) {
+    let ticked = plays_dodge(m);
+    if m.dodge_request.is_some() || (ticked && (m.held_in_place || m.goals.vary.dodge_cool > 0.0 || !standing(m) || !mode_dodges(m))) {
         return None;
     }
     if m.random(odds) != 0 {
@@ -421,7 +449,9 @@ mod tests {
 
     /// The near miss's draw is under the one DODGE cooldown: sixty seconds of a shot passing every 0.05 s asks a
     /// dodge (the clip taken at once) each 3 s at most, where the old draw, one in eight of every shot, asked one
-    /// about each 0.4 s; a member held in place, or with one asked already, asks none.
+    /// about each 0.4 s; a member held in place, not standing, on Stand Ground or Move To, or with one asked already,
+    /// asks none (and burns no cooldown); an enemy's brain draws as main did, held by a script or not, with no
+    /// cooldown, a following brain unit as a member does.
     #[test]
     fn the_near_miss_keeps_the_cooldown() {
         let mut m = Player::new(0);
@@ -447,11 +477,47 @@ mod tests {
         let mut f = Player::new(3);
         assert!(shot_at(&mut f, 1).is_some());
         assert_eq!(f.goals.vary.dodge_cool, vary::DODGE_COOL);
-        // (a test map NPC: the old draw, its request one nothing plays, and no cooldown to hold its own dodges off)
+        // (a test map NPC: the old draw, and no cooldown to hold its own dodges off)
         let mut n = Player::new(0);
         n.npc = Some(testtools::Npc { id: 0, fight: true, face: 0.0, follow: false });
+        assert!(!plays_dodge(&n));
         assert!(shot_at(&mut n, 1).is_some());
         assert_eq!(n.goals.vary.dodge_cool, 0.0);
+        // (Stand Ground and Move To play no dodge: none asked, no cooldown burned; Fire At Will's and Cover Me's do)
+        let mut g = Player::new(7);
+        for mode in [brain::Mode::Guard, brain::Mode::MoveOut] {
+            g.command.mode = mode;
+            assert!((0..400).all(|_| shot_at(&mut g, 1).is_none()));
+            assert_eq!(g.goals.vary.dodge_cool, 0.0);
+        }
+        g.command.mode = brain::Mode::Wingman;
+        assert!(shot_at(&mut g, 1).is_some());
+        // (kneeling, or in a clip: none asked, and no cooldown burned on a dodge that can't play; standing again, it asks)
+        let mut k = Player::new(4);
+        k.action = Action::Crouched;
+        assert!((0..400).all(|_| shot_at(&mut k, 1).is_none()));
+        assert_eq!(k.goals.vary.dodge_cool, 0.0);
+        k.action = Action::Dodge { left: true };
+        assert!(shot_at(&mut k, 1).is_none());
+        k.action = Action::None;
+        assert!(shot_at(&mut k, 1).is_some());
+        assert_eq!(k.goals.vary.dodge_cool, vary::DODGE_COOL);
+        // (an enemy's brain: main's draw, held or not, no cooldown; one following the leader: a member's)
+        let mut e = Player::new(5);
+        e.brain = Some(brain::Brain::bare(false));
+        e.held_in_place = true;
+        e.action = Action::Crouched;
+        assert!(!plays_dodge(&e));
+        assert!(shot_at(&mut e, 1).is_some(), "an enemy held by a script still draws, as on main");
+        assert_eq!(e.goals.vary.dodge_cool, 0.0);
+        let mut b = Player::new(6);
+        b.brain = Some(brain::Brain::bare(true));
+        assert!(plays_dodge(&b));
+        b.held_in_place = true;
+        assert!((0..400).all(|_| shot_at(&mut b, 1).is_none()));
+        b.held_in_place = false;
+        assert!(shot_at(&mut b, 1).is_some());
+        assert_eq!(b.goals.vary.dodge_cool, vary::DODGE_COOL);
     }
 
     /// The dodge's side is the body's: with the camera looking the other way (`cam_yaw` half a turn off, as for a

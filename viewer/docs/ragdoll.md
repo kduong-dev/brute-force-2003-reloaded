@@ -232,11 +232,15 @@ squad.md's death paragraph and skills.md's Vengar charge point here.
   not do in the game: they take the damage and their own hit reaction; and `land_player_shot` no longer makes
   the `random(3)` and then `random(2)` draws on every unit its shot hits and leaves standing (the one-in-three
   sidestep request and its side, which only the squad's and the following brain units' AI played), so the
-  victim's random stream (`Player::random`, the one its own AI draws from) isn't shifted by the shot:
-  a capture of the player shooting an enemy twice can differ from main's from the second hit on (the review's
-  reading: the stream shifts as soon as the victim draws again. e34's start valley fight, 23 of its 29 hits leaving
-  the target standing, a Shrike Soldier hit more than twice among them, is frame for frame main's all the
-  same, `BF_TEST_GOTO=-83.39,-82.79,-43,-80,27 BF_SCRIPT=off BF_TEST_GO_AT=4`, so the shift didn't show there).
+  victim's random stream (`Player::random`, the one its own AI draws from) isn't shifted by the shot. A capture
+  of the player shooting an enemy shows it: Tex's hip fire on a standing Shrike Soldier dummy (`-- --test
+  BF_TEST_INSTANT_KILL=0 BF_TEST_GOTO=0,8,0,7.3 BF_TEST_NPC="0.3,shrike soldier@m09_a,enemy,dummy,0,3"
+  BF_TEST_FIRE=hip BF_CAMERA_PITCH=-0.12`, 300 frames) differs from a build of main's from frame 24 (1.6 s), 276
+  of the 300: the first hit (0.93 s) draws EVT_DAMAGED_NO_ENEMIES -> EVT_USER2 -> KNOCKDOWN at 1.27 s in both
+  builds, main's pick the Soldier's second knock-down variant (clip 24, 2.0 s) and this build's the first (clip 23,
+  2.3 s), and the later hits land where each body lies. A fighting Soldier that strafes out of Tex's line takes none
+  of his shots there, and that capture is main's. (e34's start valley fight, frame for frame main's, is no check of
+  the draws: its hits on enemies are the squad AI's shots, `land_ai_shot`, which never made them.)
 * **Shots and the Energy grenade.** A shot through a body on the ground (a corpse)
   brings the hit part it meets first up to 3 m/s along the shot at that point, no faster, and it
   bleeds there (spec S6.5: the demo's, no such code was found; #129 take14's lying Heavy shifts
