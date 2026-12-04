@@ -128,7 +128,8 @@ BF_SENTRY_LOG=1 BF_COMBAT_LOG=1`, Tex backing away from it with `BF_TEST_GOTO=20
 BF_TEST_STRAFE=0,-1 BF_TEST_THROW=1.05,0.1` unless said):
 * Trigger distance (`BF_TEST_HOSTILE=flint,4,0,0.5`): stays at 3.05 m (2.93 across), goes off
   at the next check, 2.99 m (2.87 across), with Tex 5.3 m away; Flint, 3.0 m from the blast,
-  takes 22 HP and is knocked down. The blast frames show exp-mine's fireball as before.
+  takes 22 HP and is knocked down (the demo's old knock-down, gone in #471: she now takes the
+  damage and nothing else). The blast frames show exp-mine's fireball as before.
 * A friend near (`BF_TEST_HOSTILE=flint,4,2,1 BF_TEST_MINE_FRIEND=hawk,2,6`): Flint stands at
   2.0 m from +3.2 s, the mine stays while Hawk is at 2.2 m, and goes off at the first check
   with Hawk past 3 m as he walks off (3.02 m; an earlier run, 2.95 m: stays, 4.19 m: goes off).

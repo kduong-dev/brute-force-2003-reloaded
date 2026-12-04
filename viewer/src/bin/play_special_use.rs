@@ -716,24 +716,6 @@ fn take_input(p: &mut Player, walk: Option<Vec2>) {
     p.item_use = false;
 }
 
-/// A knock-down during a use (play.rs's ragdoll knock: a shove, a charge, an energy blast; a hit's
-/// own knock-down doesn't come during a use, take14): the use ends there with no event, its links
-/// cleared (FUN_000c4f10's end, as the knock-down ends a weapon pickup), the gun back in the hand if
-/// the start clip had stowed it, an order's goal over. The demo's choice: the game's knock-down
-/// during a special use isn't traced nor filmed.
-pub fn knocked(u: &mut Player) {
-    let Some(name) = u.special.take().map(|s| s.object.name) else { return };
-    let log = log_on();
-    if !u.holding {
-        u.holding = true;
-        u.weapon_dirty = true;
-    }
-    if log {
-        println!("t {:.2}: {}: knocked down: the special use ends, no event", u.sim_time, unit_name(u));
-    }
-    end_goal(u, name, log);
-}
-
 /// The use's links cleared (the countdown's end, the cancel, the walk given up) on the object `object`:
 /// an ordered member's GOAL_SPECIAL to that object ends with them (FUN_00029f90 returns 2 once its route
 /// is empty and +0x640 is 0), and its mode's goal draws again (the demo's: its follow from the start,

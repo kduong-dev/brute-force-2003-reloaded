@@ -437,4 +437,5 @@ that never ends being cut to three seconds.
 * The other spawn paths listed under "Starting one": missiles, triggers, placed effect objects.
 * The game's shake reaches every character's camera in range; here the controlled character's.
 * What the demo's NPCs do about a cloud (they stand in it: nothing flees fire), and any knock-down
-  from a heavy tick: the pound's trigger and its effect on the squad are #212's.
+  from a heavy tick (the game knocks no squad member down, #471): the pound's trigger and its
+  effect on the squad are #212's.

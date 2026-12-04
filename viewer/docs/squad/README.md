@@ -13,6 +13,6 @@ Squad movement and deaths follow the game's own data and the captures:
 * [Squad commands: the command modes (#318)](command-modes.md)
 * [The Squad Command menu (#319)](squad-command-menu.md)
 * [Liquids that burn (#1)](liquids-that-burn.md)
-* [Hits and deaths](hits-and-deaths.md)
+* [Hits and deaths; a hit's dodge by command mode, never a knock-down (#471)](hits-and-deaths.md)
 * [Memory chip (#43)](memory-chip.md)
 * [Death camera; the combat log](death-camera-and-combat-log.md)

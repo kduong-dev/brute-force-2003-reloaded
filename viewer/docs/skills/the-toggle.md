@@ -47,8 +47,8 @@ MT_TOGGLE_SPECIAL. In the demo (`Toggle`):
   toggled by the same command (`skills::send`, which carries the toggle out at once, as the game's handler is synchronous), sent
   by the personality's goals (GOAL_ATTACK_MOLOTOV at 5 m, GOAL_ATTACK_SM_GROUNDSHAKE for a target within 3 m) or by
   `BF_TEST_NPC_SKILL`. The pose clips' events (04592c53, the generic ead033a3) reach the skill through the character's event
-  handler (`skills::deliver`), for every character and whatever the type's stamina flag ([NPC skills](npc-skills.md)). A pose cut short by a
-  knock-down or a hit reaction never reaches its events: `step` drops them and asks the class whether the skill goes off (`SkillKind::cut`,
+  handler (`skills::deliver`), for every character and whatever the type's stamina flag ([NPC skills](npc-skills.md)). A pose cut short by
+  a hit reaction never reaches its events: `step` drops them and asks the class whether the skill goes off (`SkillKind::cut`,
   yes by default: the demo's guess), for a character whose type has no stamina update too ([A pose cut short](npc-skills.md#a-pose-cut-short)).
 
 For a 1 the handler looks the overlay up by the skill's state after the toggle, OMT_SPECIAL_OFF
@@ -87,7 +87,7 @@ and 0.89-0.97 s for Hawk less the rig's 0.02-0.06 s input delay.
 * **Switching on** (FUN_0010e470) needs stamina ≥ 10% of the maximum (equal is allowed). Tex's and
   Hawk's toggles check it before their clip; Brutus's and Flint's switch is refused by it the
   same silent way; Gunthar's checks it itself (0x13c61e), with a level of exactly 0 or 1.
-* **Free to act** (`free_to_act`, the demo's FUN_00117210): alive, not knocked down, no grenade
+* **Free to act** (`free_to_act`, the demo's FUN_00117210): alive, no grenade
   held (charging one: V then is refused instead of dropping the throw) and no reload, throw,
   medkit, weapon switch or toggle under way. FUN_00117210 itself tests the action slot +0x214,
   +0x225, the dead flag and the items held in +0x1fc / +0x200. The skill's own word ends it
@@ -108,8 +108,8 @@ and 0.89-0.97 s for Hawk less the rig's 0.02-0.06 s input delay.
 * **Handing control over doesn't end it** (take19): the skill stays on and drains on the
   character you left, under the AI; it's on when control comes back. A clip under way plays on.
 * **The demo's choices** (not traced in the game):
-  * a knock-down cuts a toggle's clip short, and the switch it carried with it (the ragdoll
-    takes over the pose);
+  * a hit reaction's clip (an enemy's stun or knock-down) cuts a toggle's clip short, and the switch it
+    carried with it (it replaces the MOTION; the demo's ragdoll knock-down did the same until #471);
   * one overlay at a time: no reload, throw, medkit or weapon switch starts during a toggle's
     overlay. The code shows only that a toggle overlay goes into a free overlay slot (above);
     whether a reload, throw or switch waits for one isn't traced.

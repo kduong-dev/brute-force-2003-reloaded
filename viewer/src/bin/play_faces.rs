@@ -40,11 +40,7 @@
 //!  - **Alive only, once a frame**: the game ticks the controller from the character's update
 //!    while it lives (FUN_0011caa0, 0x11dc7b), so `step` runs in `step_player`: a dead
 //!    character's face keeps the pose it died with (the ragdoll starts from `last_world`, which
-//!    has it), a cutscene's characters blink like the rest. A knocked-down living character has
-//!    no step while its ragdoll lies, but its controller ticks all the same (`tick`): its line and
-//!    its blink run on their time, not drawn (the ragdoll holds the face it fell with), and the
-//!    get-up draws the face where they are by then; the get-up's second step of a frame draws it
-//!    without a second tick.
+//!    has it), a cutscene's characters blink like the rest.
 //!
 //! **The lip-sync** (#325): the weights, 22 floats in the VE_ order (`face::VISEME_NAMES`: 0-14
 //! the mouth shapes, 15-21 the expressions), come from the line being said. Every speech path
@@ -379,9 +375,8 @@ static COST_SPEAKING: AtomicU32 = AtomicU32::new(0);
 /// squad's four are copies made 0.5 s apart in e34's opening, and the takes' controllers show it
 /// (todo/255 take01-03, measured: each controller's clock +0x40 against the session's clock puts
 /// its start at 9.16 s for Flint, 9.63 Brutus, 10.14 Hawk and 10.64 Tex, and their blinks are
-/// 1.48, 1.01 and 0.51 s ahead of Tex's in the four-second cycle). A `dt` of 0 draws the face
-/// without a tick (a knock-down's get-up steps twice in a frame, `step_player`'s `tick_face`).
-/// BF_FACE_LOG: its blinks, and while it speaks its weights each tick, and the line's end;
+/// 1.48, 1.01 and 0.51 s ahead of Tex's in the four-second cycle). BF_FACE_LOG: its blinks, and
+/// while it speaks its weights each tick, and the line's end;
 /// BF_FACE_COST: the step's time.
 pub fn step(p: &mut Player, l: &Loaded, game: &Game, dt: f32, pose: &mut [(Quat, Vec3)]) {
     let Some(table) = &l.model.face else { return };
@@ -389,37 +384,20 @@ pub fn step(p: &mut Player, l: &Loaded, game: &Game, dt: f32, pose: &mut [(Quat,
         return;
     }
     let started = costing().then(std::time::Instant::now);
-    run(p, table, dt, "");
+    run(p, table, dt);
     p.facial.apply(table, game, pose);
     count(started, p);
 }
 
-/// A knocked-down living character's face for this frame (`update_player`, which gives it no step
-/// while the ragdoll has its body): its controller ticks all the same, for the game ticks every
-/// living character's controller from its update (FUN_0011caa0 at 0x11dc87; 0x11dc7b tests only
-/// the dead bit), so a line said as the hit knocks it down runs on its own time; nothing is drawn
-/// (the ragdoll writes the bones), and once the get-up draws the face again it shows where the
-/// line is by then. (The game's knock-down is a clip, which leaves the face bones to the
-/// controller, so its mouth would be seen moving: the demo's ragdoll holds the face it fell with.)
-pub fn tick(p: &mut Player, dt: f32) {
-    let Some(l) = p.loaded.take() else { return };
-    if let Some(table) = l.model.face.as_ref().filter(|_| !p.absent) {
-        let started = costing().then(std::time::Instant::now);
-        run(p, table, dt, " (knocked down, not drawn)");
-        count(started, p);
-    }
-    p.loaded = Some(l);
-}
-
 /// The controller's tick with BF_FACE_LOG's lines (each blink; while a line speaks its weights;
-/// the line's end), `note` after the character's name.
-fn run(p: &mut Player, table: &FaceTable, dt: f32, note: &str) {
+/// the line's end).
+fn run(p: &mut Player, table: &FaceTable, dt: f32) {
     let was = p.facial.talking();
     let blinked = p.facial.tick(table, dt);
     if dt <= 0.0 || std::env::var("BF_FACE_LOG").is_err() {
         return;
     }
-    let name = format!("{}{note}", unit_name(p));
+    let name = unit_name(p);
     if blinked {
         println!("t={:.2} {name}: blink {}", p.sim_time, p.facial.blinks);
     }
@@ -439,7 +417,7 @@ fn count(started: Option<std::time::Instant>, p: &Player) {
 }
 
 /// BF_FACE_COST: each second of the controlled character's clock, the faces' steps' time (the
-/// controller's tick and the pose written: `step`; a knocked-down one's tick, `tick`) over the
+/// controller's tick and the pose written: `step`) over the
 /// frames since the last report, the steps a frame and how many spoke.
 fn report_cost(player: Res<Player>, mut since: Local<(f32, u32)>) {
     if !costing() {

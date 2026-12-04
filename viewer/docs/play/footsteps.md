@@ -38,7 +38,7 @@ FUN_00119020's sound request (the code map's row has every address; todo/36-squa
 * **One draw.** The game draws twice from its one random stream, the pick and then U. The demo spends
   one draw of the character's own random state (`Player::random`) on both, the pick its low bits and
   U its value (`DRAW_STEPS`): it spent one on the pick alone before and one on a wading step's
-  pitch alone, and that state also rolls the character's damage, dodges, knock-downs and its AI's
+  pitch alone, and that state also rolls the character's damage, dodges and its AI's
   delays and idle choices, which a second draw each step would move. The same run on main
   (cf6ef48) and here has the same squad, positions, goals and idle choices (below).
 * **`BF_SOUND_LOG`** prints each footstep with its kind (4), the volume heard and the volume asked, the

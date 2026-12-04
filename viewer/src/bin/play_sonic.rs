@@ -93,10 +93,7 @@ fn self_damage(kit: &super::grenade::GrenadeKit, d: f32) -> f32 {
 /// gets to it; due hits hurt (`hurt_by_blast`, the thrower by `self_damage`), with the red tint
 /// for the player if it hurt them by TINT_MIN or more. A body that has left the radius by then
 /// is missed. Nobody is knocked down by the ring: the recording's Tex took 28 HP at ~2 m and
-/// an enemy ~1 m away
-/// lurched back, and both stayed up (a hit this hard floors a body two times in three
-/// otherwise, play.rs's KNOCKDOWN_DAMAGE). A knock-down already pending from another hit that
-/// frame is kept.
+/// an enemy ~1 m away lurched back, and both stayed up (no blast moves a living body, #471).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn ring(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>, kits: Option<Res<GrenadeKits>>,
                    mut requests: ResMut<RingRequests>, mut hits: ResMut<RingHits>, mut tint: ResMut<super::grenade::ScreenTint>,
@@ -134,12 +131,7 @@ pub(super) fn ring(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMu
             let own = self_damage(kit, u.position.distance(hit.at));
             // (the test map's instant kill: anyone but the player)
             let kill = instant && !controlled;
-            // no knock-down: `hurt` floors a body only off its cooldown, so it's held up for
-            // the call (and its log says nothing of one)
-            let cooldown = u.knock_cooldown;
-            u.knock_cooldown = cooldown.max(1.0);
             let hurt = super::grenade::hurt_by_blast(u, &game.0, kit, hit.at, own, hit.thrower, kill, &difficulty, now);
-            u.knock_cooldown = cooldown;
             if hurt.is_some_and(|d| d >= TINT_MIN) && controlled {
                 tint.0 = 0.0;
             }

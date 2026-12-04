@@ -34,10 +34,12 @@
 //! trigger over those windows (s, overriding BF_TEST_FIRE); BF_TEST_SWITCH=<s>[,<s>...] presses
 //! the weapon switch once at each time (owning the switch for the run, Q included);
 //! BF_TEST_RELOAD=<s>[,<s>...] presses the reload key (R) once at each time;
-//! BF_TEST_KNOCK=<s> knocks the player down then; BF_TEST_CROUCH_KEY=<s>[,<s>...] presses the
+//! BF_TEST_CROUCH_KEY=<s>[,<s>...] presses the
 //! crouch key (Z) once at each time (play.rs's crouch; its toggle, where BF_TEST_CROUCH holds
 //! it; both are lost while the skill says the character isn't free to act); BF_AMMO_LOG prints
-//! the reserve, each reload, dry shot, recharged round and the switch hint.
+//! the reserve, each reload, dry shot, recharged round and the switch hint. (BF_TEST_KNOCK, which
+//! threw the player down, is retired with the demo's knock-down: the game never knocks a squad
+//! member down, #471; `test_trigger` says so once if it is set.)
 //!
 //! **A gun in the second hand** (Tex's berserk, play_skills.rs): the character's reload,
 //! FUN_00120d40, does nothing while the inventory holds one (it returns at once, before the
@@ -229,17 +231,15 @@ fn test_clip(mut player: ResMut<Player>, mut done: Local<bool>) {
 
 /// BF_TEST_TRIGGER=<from>-<to>,...: the trigger held over those windows; BF_TEST_SWITCH=<s>,...:
 /// the weapon switch pressed at those times; BF_TEST_RELOAD=<s>,...: the reload key (R) pressed
-/// at those times; BF_TEST_KNOCK=<s>: the player knocked down then (thrown back, as by a blast),
-/// once; BF_TEST_CROUCH_KEY=<s>,...: the crouch key (Z) pressed at those times.
-pub fn test_trigger(mut player: ResMut<Player>, mut last_switch: Local<f32>, mut last_reload: Local<f32>, mut knocked: Local<bool>,
+/// at those times; BF_TEST_CROUCH_KEY=<s>,...: the crouch key (Z) pressed at those times.
+/// BF_TEST_KNOCK, which knocked the player down, is retired (#471): the game has no such reaction
+/// for the squad, and the hook only says so, once, if it is set.
+pub fn test_trigger(mut player: ResMut<Player>, mut last_switch: Local<f32>, mut last_reload: Local<f32>, mut told: Local<bool>,
                     mut last_crouch: Local<f32>) {
     let t = player.sim_time;
-    if let Some(at) = std::env::var("BF_TEST_KNOCK").ok().and_then(|v| v.parse::<f32>().ok()) {
-        if !*knocked && t >= at && player.loaded.is_some() {
-            *knocked = true;
-            let back = Quat::from_rotation_y(player.yaw) * Vec3::Z;
-            player.knock_request = Some(back * 4.0 + Vec3::Y * 1.5);
-        }
+    if !*told && std::env::var("BF_TEST_KNOCK").is_ok() {
+        *told = true;
+        println!("BF_TEST_KNOCK is retired: the game never knocks a squad member down (#471); nothing happens");
     }
     if let Ok(v) = std::env::var("BF_TEST_TRIGGER") {
         player.fire = v.split(',').filter_map(|w| w.split_once('-'))
@@ -283,7 +283,7 @@ pub fn test_trigger(mut player: ResMut<Player>, mut last_switch: Local<f32>, mut
 /// conditions in `step_player`, less the ammo).
 fn ready(u: &Player) -> bool {
     u.holding && u.switching.is_none() && u.reloading.is_none() && u.throwing.is_none() && u.using.is_none() && u.gun_use.is_none()
-        && !matches!(u.action, Action::Dodge { .. }) && !u.on_all_fours && !knocked_down(u)
+        && !matches!(u.action, Action::Dodge { .. }) && !u.on_all_fours
 }
 
 /// Each character's held gun: start a reload (empty clip, as the game does; or R, the demo's),
@@ -326,7 +326,6 @@ fn reload_or_click(u: &mut Player, l: &Loaded, reserve: &mut Reserve, log: bool)
     // FUN_00120d40 returns at once while a gun is in the second hand (Tex's berserk): no reload,
     // and a reload asked for waits (#35 take26: the R-key's reload follows berserk's end)
     let second = u.second.is_some();
-    // (knocked down: step_player doesn't run for them, so nothing may start here either)
     // (nor during a skill's toggle overlay, play_skills.rs: one overlay at a time is the demo's
     // choice; the game queues a toggle overlay only into a free overlay slot, char+0x218 or +0x244,
     // 0x12253a-0x122587, and whether a reload waits for one isn't traced)
@@ -341,7 +340,7 @@ fn reload_or_click(u: &mut Player, l: &Loaded, reserve: &mut Reserve, log: bool)
     // controller's use branch takes X alone, 0x134236, so R during it is dropped with the rest of the
     // input, `take_input`; a reload asked for before it began waits for its end, the demo's, as for the
     // overlays above: whether the game's does isn't traced)
-    let busy = u.reloading.is_some() || u.switching.is_some() || u.throwing.is_some() || u.using.is_some() || knocked_down(u)
+    let busy = u.reloading.is_some() || u.switching.is_some() || u.throwing.is_some() || u.using.is_some()
         || u.skill.toggling.is_some() || u.gun_use.is_some() || u.blade.is_some() || u.special.is_some() || second
         || !super::skills::lets_act(u);
     // a recharging gun never reloads (FUN_00120d40's ammo-regen branch, message 0x53); the test

@@ -27,10 +27,10 @@
 //!    it or bounces off it (`Bolt::after_hit`, #238).
 //!  - **What a sweep meets** (its filter, vtable 0x394848 with the mask 0xfffffff8: the bodies of
 //!    PID 0, 1 and 2, `Arena::ray_shot`): the terrain and the placed objects, a breakable among
-//!    them, but not the level's invisible blockers; a character's body (standing, play.rs's
-//!    `ray_body`; knocked down, play_missile.rs's `ray_lying`; a corpse, its ragdoll's bodies,
-//!    play_ragdoll.rs `Ragdoll::first_hit`); a Sentry. Never its shooter (the filter holds the shooter's body,
-//!    +0x48's at its +0x6c), nor what it last passed through (+0x40, for that one sweep).
+//!    them, but not the level's invisible blockers; a character's body (play.rs's `ray_body`; a
+//!    corpse, its ragdoll's bodies, play_ragdoll.rs `Ragdoll::first_hit`); a Sentry. Never its
+//!    shooter (the filter holds the shooter's body, +0x48's at its +0x6c), nor what it last passed
+//!    through (+0x40, for that one sweep).
 //!  - **A hit** (the damage handler 0x22d0b0, `deal`): a character takes the launch roll x the
 //!    shooter's skill x the struck hit part's factor (FUN_00125940), x0.7 on its own side, then
 //!    its own step and damage-type factor as it lands (play_damage.rs, through play.rs's
@@ -276,7 +276,7 @@ pub(super) enum What {
     /// the world: its world material, whether it's the terrain, and the breakable object it is,
     /// if one
     World { material: i64, terrain: bool, breakable: Option<usize> },
-    /// a character standing, or knocked down
+    /// a character (alive: standing, or in a clip)
     Body(Who),
     /// a corpse (its ragdoll)
     Corpse(Who),
@@ -425,9 +425,8 @@ fn ray_aabb_both(origin: Vec3, dir: Vec3, lo: Vec3, hi: Vec3) -> Option<(f32, f3
 /// The characters (and their bodies on the ground) and the Sentries a line from `from` along
 /// `dir` meets within `len` m, each once, but its shooter `owner`, one out of the world
 /// (`Player::absent`) and `skip`: standing, the cylinder (`ray_body`), its normal out from the
-/// axis; knocked down, its ragdoll's bones (play_missile.rs's `ray_lying`); dead, its ragdoll
-/// (`Ragdoll::first_hit`); a Sentry, its sphere (`MineTargets::first_on`). The lying, the dead
-/// and the Sentries are met with the normal straight back along the line: the demo's (no bolt
+/// axis; dead, its ragdoll (`Ragdoll::first_hit`); a Sentry, its sphere (`MineTargets::first_on`).
+/// The dead and the Sentries are met with the normal straight back along the line: the demo's (no bolt
 /// bounces off them: none has the character count, and a Sentry a cutter's blade meets goes off).
 pub(super) fn units_met(from: Vec3, dir: Vec3, len: f32, owner: Who, skip: Option<Struck>, units: &[&Player],
                         mines: &super::sentry::MineTargets) -> Vec<Met> {
@@ -440,11 +439,7 @@ pub(super) fn units_met(from: Vec3, dir: Vec3, len: f32, owner: Who, skip: Optio
             }
             continue;
         }
-        if knocked_down(u) {
-            if let Some(t) = super::missile::ray_lying(from, dir, u, len) {
-                out.push(Met { t, what: What::Body(u.who()), id, normal: -dir });
-            }
-        } else if let Some(t) = ray_body(from, dir, u, len) {
+        if let Some(t) = ray_body(from, dir, u, len) {
             let at = from + dir * t;
             let normal = Vec3::new(at.x - u.position.x, 0.0, at.z - u.position.z).normalize_or(-dir);
             out.push(Met { t, what: What::Body(u.who()), id, normal });
@@ -621,7 +616,6 @@ pub(super) fn deal(commands: &mut Commands, game: &mut Game, ale: Option<&mut bf
             let hit = damage::Hit::new(k.roll, "roll", s.damage_type).skill(k.skill).power(k.power).by(k.owner, k.team, u).falloff(k.falloff)
                 .struck(u, game, bone).push(game.weapons.get(&s.weapon).map_or(0.0, |w| w.push));
             let landing = PendingHit { delay: 0.0, member: 0, hit, dir, local: at - u.position, ammo: s.ammo };
-            let lying = knocked_down(u);
             // (the player's shot's rules on anyone but the controlled character: control may have
             // passed while it flew)
             if k.human && !controlled {
@@ -629,11 +623,7 @@ pub(super) fn deal(commands: &mut Commands, game: &mut Game, ale: Option<&mut bf
             } else {
                 land_ai_shot(u, &landing, game, difficulty, now);
             }
-            // (one knocked down is shoved too, as a shot's line shoves it, play.rs)
-            if let Some(kd) = u.knock.as_mut() {
-                kd.ragdoll.shot(from, dir, met.t);
-            }
-            format!("hits {}{}", name(u), if lying { " (knocked down)" } else { "" })
+            format!("hits {}", name(u))
         }
         What::Corpse(who) => {
             let Some((u, _)) = unit_mut(player, squad, who) else { return "hits a body that's gone".into() };

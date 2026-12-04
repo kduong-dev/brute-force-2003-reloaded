@@ -110,15 +110,10 @@ controller's pose is written over the bones last.
   controller comes with the copy the trigger makes, so the blink's phase is the arrival (below).
 * **Alive only, once a frame**: `step_player` runs for a living character, as the game ticks the
   controller from the character's update (0x11dc7b: bit 0 of char+0x70 clear). A dead character's
-  ragdoll starts from the pose it last stood in (`last_world`), so its face stays as it died. **A
-  knocked-down living character** gets no step while its ragdoll lies (0.7 s), but its controller
-  ticks all the same (`faces::tick`, from `update_player`): its clock, its line's time and weights
-  and its blink run on, the face not drawn (the ragdoll writes the bones, holding the face it fell
-  with). The get-up (0.45 s) steps it twice a frame (`update_player`'s knock-down); the second
-  step draws the face without ticking it (`step_player`'s `tick_face`). So a line said as a hit
-  knocks its speaker down runs on its own time, and the mouth shows where the line is once the
-  get-up draws it again. (The game's knock-down is a clip that leaves the face bones to the
-  controller, so its mouth would be seen moving through it: a difference of the demo's ragdoll.)
+  ragdoll starts from the pose it last stood in (`last_world`), so its face stays as it died. (Until
+  #471 a living character the demo knocked down was ticked while its ragdoll lay, its face not drawn,
+  and stepped twice a frame in the get-up; the game never knocks a squad member down, so that
+  case, `faces::tick` and the double step are gone: [squad/hits-and-deaths.md](squad/hits-and-deaths.md).)
 * **Cutscenes**: a held character is stepped like any other, so Tex in the second patrol's close
   shot blinks on its schedule.
 
@@ -470,9 +465,7 @@ the expressions' slice (#326; the fade is built, nothing sets an expression):
   that was read; no take could read it). Brutus's lids are unread (take02).
 * The first blink after a spawn was not caught on screen (no take logged one): the staggered phases
   are what show it.
-* A knocked-down living character's face ticks once a frame but isn't drawn while it lies (above):
-  the game's mouth would be seen moving through its knock-down clip. The rest of the get-up's
-  second step in a frame (its clock, its clips) is the knock-down code's gap, `update_player`, not
-  the face's.
+* (A knocked-down living character's face, ticked but not drawn while it lay, and the get-up's second
+  step in a frame: gone with the demo's knock-down, #471.)
 * A face bone missing from the model would stop the game's writes altogether (FUN_00143820's count
   test); the demo leaves that bone out. None of the data's models misses one.

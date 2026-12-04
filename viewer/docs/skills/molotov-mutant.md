@@ -126,7 +126,7 @@ player makes in two steps, the second by the enemy.
 * **Killed while holding it** (`SkillKind::off` at the death: play_skills.rs `step` switches a dead
   character's skill off): the cloud at where he falls, as FUN_0013dc90's. Killed in the lunge before the event
   too (the bottle is still in his hand); not after it (it is let go), not with it put away.
-* A **knock-down in the lunge** (or a hit reaction's clip) cuts the clip short: `step` drops the pose and its events and asks
+* A **hit reaction's clip in the lunge** (an enemy's stun or knock-down; the demo's ragdoll knock-down is gone, #471) cuts the clip short: `step` drops the pose and its events and asks
   the class (`SkillKind::cut`; the demo's guess, the game's behaviour isn't traced). **The squad's design**, cut before
   the burst, is holding the bottle again (it was not let go): the lunge starts over once his motion takes it. **A
   character the AI plays** (#374), cut before the burst, has the skill **switched off with the lit bottle still in its
@@ -208,7 +208,7 @@ and takes it away when he no longer does.
   burst at 0.70 s and the end at 0.73 s are the clip's numbers, used where the stand-in has no such event).
 * `BF_TEST_NPC=<s>,<type>,enemy,frozen,<x>,<z>` for the hostiles (`friend` for a squadmate to see the cloud
   hurt: frozen NPCs stand where they're put), `BF_TEST_STAMINA=<n>@<s>` for the fizzle (`10.5@0.5` with V at 1.0
-  drains to 0 at 4.8 s), `BF_TEST_DIE=<s>` for a death while holding, `BF_TEST_KNOCK=<s>`, `BF_TEST_FIRE=1`
+  drains to 0 at 4.8 s), `BF_TEST_DIE=<s>` for a death while holding, `BF_TEST_KNOCK=<s>` (retired, #471), `BF_TEST_FIRE=1`
   (fire held from 1 s: nothing leaves the gun while the bottle is held), `BF_TEST_SELECT=<character>[,<s>]`
   (the hand-over). Under `BF_TEST_FREECAM` the movement hooks are dropped (`testtools::gate_input`), the
   skill's are not.
@@ -257,7 +257,8 @@ Molotov Mutant (55 HP):
 * **Killed while holding** (`BF_TEST_DIE=3.0`, V at 1.0 s): "killed holding the bottle: it bursts where he falls", the
   cloud at [-0.00, -0.12, 8.00], his root node; two frozen friends at 3.2 and 3.0 m lost 26.2 and 24.3 HP. **Knocked down in
   the lunge** (`BF_TEST_KNOCK=1.3`, the lunge begun at 1.13 s): the clip is cut, he is holding again, and the lunge starts over
-  at 1.47 s, once the knock-down is over ("a hostile within 5 m" twice), the burst at 2.67 s.
+  at 1.47 s, once the knock-down is over ("a hostile within 5 m" twice), the burst at 2.67 s (#471 took the ragdoll
+  knock-down and its hook out; a hit reaction's clip makes the same cut).
 * **`BF_TEST_GIVE_SKILL=20`** on Tex (`BF_CHARACTER=tex`): lit, the 1.00 s `bz_start` overlay stands in for the clip, the
   burst at the 0.70 s fallback, killed.
 * **Unchanged against main** (round 1: 5482136 for the eleven below; round 2: c665902, rebased onto it, for Hawk, the Orbital Beam, the Wrath, Tex's Berserker through a hand-over (`BF_CHARACTER=tex BF_TEST_SKILL=1.0 BF_TEST_SELECT=1,2.0`) and the Horde: 5 of 5 with no difference in 22 - 32 lines each), the skill and effect logs line for line (`BF_SKILL_LOG`, `BF_DAMAGE_LOG`,

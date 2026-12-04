@@ -329,13 +329,16 @@ pub struct Cause {
     pub damage_type: i64,
     /// a fall's hit (the death cry ed35ffae)
     pub landing: bool,
+    /// the attacker is of the victim's own side (FUN_0004b9c0: `damage::Hit::friendly` under 1, the
+    /// weapons' own-side share): not hostile to it, for the squad brain's EVT_DAMAGED (play_squad_hit.rs)
+    pub friendly: bool,
 }
 
 impl Cause {
     /// A weapon's, a grenade's, a gas cloud's or a skill's hit: its shooter and damage type
     /// (`damage::Hit::by`, `source`).
     pub fn hit(hit: &damage::Hit) -> Cause {
-        Cause { by: hit.by, damage_type: hit.damage_type, ..Default::default() }
+        Cause { by: hit.by, damage_type: hit.damage_type, friendly: hit.friendly < 1.0, ..Default::default() }
     }
 
     /// A landing's (FUN_0012b740): no attacker, +0x5c bit 2, DTYPE_NORMAL.
@@ -1759,33 +1762,61 @@ fn tag_label(tag: u32, ctx: &Ctx) -> String {
     }
 }
 
-/// Test hook: BF_TEST_HURT=<character>,<amount>[:fall],<s>[,<s>...][;...] hits that squad member
-/// (by name or 0-3, the controlled one too) for `amount` hit points at each time, once: a bare hit
-/// with no attacker, as the trainer's `hit` calls FUN_002232d0 (no difficulty step, no shooter;
+/// Test hook: BF_TEST_HURT=<character>,<amount>[:fall][:by=<who>],<s>[,<s>...][;...] hits that squad
+/// member (by name or 0-3, the controlled one too) for `amount` hit points at each time, once: a bare
+/// hit with no attacker, as the trainer's `hit` calls FUN_002232d0 (no difficulty step, no shooter;
 /// the shot list's A1), or with `:fall` a landing's record (no attacker, +0x5c bit 2: the hurt
-/// line ef32191d, the death cry ed35ffae), through play.rs `hurt` (its blood, a knock-down at 15 or
-/// more, its hurt line).
+/// line ef32191d, the death cry ed35ffae), through play.rs `hurt` (its blood, its hurt line, and a
+/// squad member's reaction by its command mode, play_squad_hit.rs: never a knock-down, #471). With
+/// `:by=` the record names an attacker (#471: the reaction depends on who hit): a squad character
+/// (a name or 0-3: a friendly hit, EVT_DAMAGED_BY_PC), the victim itself (its own grenade: nothing),
+/// `foe` (the first living test map NPC, `BF_TEST_NPC`: a hostile's hit), or `npc<n>` (the NPC with
+/// that number). The attacker's own side is the hit's `friendly` flag (a squad character's: yes, a
+/// test map NPC's: no).
 fn test_hurt(mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>, mut done: Local<Vec<(usize, u32)>>) {
     let Ok(v) = std::env::var("BF_TEST_HURT") else { return };
     let t = player.sim_time;
     for (n, entry) in v.split(';').enumerate() {
         let mut it = entry.split(',').map(str::trim);
         let who = it.next().and_then(|c| c.parse::<usize>().ok().or_else(|| CHARACTERS.iter().position(|x| x.eq_ignore_ascii_case(c))));
-        let (amount, cause) = match it.next().map(|a| a.split_once(':').unwrap_or((a, ""))) {
-            Some((a, "fall")) => (a.parse::<f32>().ok(), Cause::fall(0)),
-            Some((a, _)) => (a.parse::<f32>().ok(), Cause::bare(0)),
-            None => (None, Cause::bare(0)),
-        };
+        // (the amount, then its flags after a colon each: `fall`, `by=<who>`)
+        let mut parts = it.next().unwrap_or("").split(':');
+        let amount = parts.next().and_then(|a| a.parse::<f32>().ok());
+        let mut cause = Cause::bare(0);
+        let mut by = None;
+        for flag in parts {
+            match flag.strip_prefix("by=") {
+                Some(w) => by = Some(w),
+                None if flag == "fall" => cause = Cause::fall(0),
+                None => {}
+            }
+        }
         let (Some(c), Some(amount)) = (who, amount) else { continue };
         for at in it.filter_map(|x| x.parse::<f32>().ok()) {
             if t < at || done.contains(&(n, at.to_bits())) {
                 continue;
             }
             done.push((n, at.to_bits()));
+            // (the attacker, by its name: a squad character, `foe` the first living NPC, `npc<n>` one by its number)
+            let attacker = by.and_then(|w| {
+                let npc = |id: Option<u32>| squad.0.iter().find(|m| !m.dead && m.npc.is_some_and(|x| id.is_none_or(|i| x.id == i)));
+                if w.eq_ignore_ascii_case("foe") {
+                    npc(None).map(|m| (m.who(), false))
+                } else if let Some(id) = w.strip_prefix("npc").and_then(|i| i.parse::<u32>().ok()) {
+                    npc(Some(id)).map(|m| (m.who(), false))
+                } else {
+                    w.parse::<usize>().ok().or_else(|| CHARACTERS.iter().position(|x| x.eq_ignore_ascii_case(w))).map(|a| (Who::Squad(a), true))
+                }
+            });
+            let cause = match attacker {
+                Some((a, friendly)) => Cause { by: Some(a), friendly, ..cause },
+                None => cause,
+            };
             let u = if player.character == c && player.in_squad() { Some(&mut *player) } else { squad.0.iter_mut().find(|m| m.character == c && m.in_squad()) };
             if let Some(u) = u.filter(|u| !u.dead) {
                 if std::env::var("BF_CHATTER_LOG").is_ok() {
-                    println!("t={t:6.2} chatter: BF_TEST_HURT hits {} for {amount}{}", unit_name(u), if cause.landing { " (a fall's)" } else { "" });
+                    println!("t={t:6.2} chatter: BF_TEST_HURT hits {} for {amount}{}{}", unit_name(u), if cause.landing { " (a fall's)" } else { "" },
+                             cause.by.map_or(String::new(), |b| format!(" by {b:?}")));
                 }
                 let at = u.position + Vec3::Y * (GROUND + BODY_HEIGHT * 0.5);
                 hurt(u, &game.0, amount, cause, Vec3::ZERO, at, -1);

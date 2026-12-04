@@ -275,9 +275,8 @@ open air, a side view, cover) came after its spec and are compared under **Verif
   (0x2268b4-0x22690d) shows only in that frame's picture. So the drawn missile faces its
   velocity, and the tests read the direction it left in. Round 3's one-step lag is gone.
 * **Hitting something** (the collision callback FUN_002278e0): the map's collision, a living body
-  (not the shooter's) standing (play.rs's cylinder) or lying knocked down (its ragdoll's bones,
-  each a ball 0.2 m round: `LYING_RADIUS`, the demo's shape; the game's missile strikes the
-  ragdoll's bodies, where the plain shots pass over them), a breakable object, or a Sentry. A
+  (not the shooter's: play.rs's cylinder; the demo's ragdoll of a knocked-down one, each bone a ball
+  0.2 m round, is gone with the knock-down, #471), a breakable object, or a Sentry. A
   body struck takes a roll of Damage min..max (84-96, FUN_0022c4d0; min + U x (max - min) as
   written, FUN_0022c940: the iKhan-GPL's min 20 and max 18 roll 18-20), x the hit-location factor,
   x 0.7 on the shooter's side (FUN_0004b9c0), x the victim's difficulty step and damage-type
@@ -288,7 +287,7 @@ open air, a side view, cover) came after its spec and are compared under **Verif
   bone's `Damage` from its motion set's `<collision>` list (the head x5, x3 for Brutus and the
   hounds; upper arms x0.8; forearms and calves x0.5; the hips, spine and thighs x1; no feet).
   The struck part is the first of the body's hit-part surfaces along the missile's way, from
-  0.5 m before the contact (`STRUCK_BACK`; the ragdoll's nearest bone while knocked down): see
+  0.5 m before the contact (`STRUCK_BACK`): see
   **Damage** below, where the same factor, the step and the log are shared with every gun's
   shots. Blast shares take none of it (FUN_00224a90 passes 0). A breakable object struck takes
   a roll too (the scenery applies its damage-type factor), then the blast's share. A missile that hits something before its split goes off there
@@ -309,8 +308,7 @@ open air, a side view, cover) came after its spec and are compared under **Verif
   The demo meets the ball with the hit parts' collision surfaces as drawn
   (`damage::part_distances`, the same surfaces the shots strike), a part counting within the
   radius and 0.62 m more (`BLAST_PART_REACH`), and the line of sight goes to that part's bone;
-  lying knocked down, the ragdoll's bones (`lying_parts`); a body without parts, its standing
-  cylinder 1.35 m round (`BLAST_BODY_REACH`). The engine's own overlap rule isn't in the game's
+  a body without parts, its standing cylinder 1.35 m round (`BLAST_BODY_REACH`). The engine's own overlap rule isn't in the game's
   code, so both margins are fits to three takes: Tex was hurt by the Sweeper V's blast at the gate
   10.2 m away six times in six for a 9 m radius (#72 take01), and by the Therm's at 5 m but not at
   6 m for 4.5 m (#73 takes 15, 13). With Tex aiming at the blast, his arms out, the demo puts his
@@ -323,11 +321,13 @@ open air, a side view, cover) came after its spec and are compared under **Verif
   its own centre (FUN_00224a90), so FUN_0022c4d0 sees it at distance 0: half the roll here
   (h_011cb154 false), the whole roll when true, no falloff. (The grenades' scenery keeps its
   falloff: their path isn't checked against this one.)
-* **No knockdown** (`hurt_still`): in the takes no hit or blast of a missile knocks its victim
+* **No knockdown**: in the takes no hit or blast of a missile knocks its victim
   down or shoves it (Tex hurt by his own blasts, takes 10-16; frozen enemies hit directly and by
-  blasts, takes 06, 18, 19, 23), where play.rs's `hurt` floors a body for 15 HP or more two
-  times in three. The game's knockdown rule isn't traced. A kill still throws the body (the
-  death push). An enemy of a type of its own reacts by its personality whatever hurt it
+  blasts, takes 06, 18, 19, 23). Before #471 the demo's `hurt` floored a living squad member for
+  15 HP or more two times in three and a missile's hits were kept out of it (`hurt_still`); the
+  game knocks no squad member down for any hit (nor does a blast push a living character,
+  [squad/hits-and-deaths.md](../squad/hits-and-deaths.md)), so no hit does now. A kill still throws
+  the body (the death push). An enemy of a type of its own reacts by its personality whatever hurt it
   ([enemies.md](../enemies.md), "Hit reactions").
 * **The explosion** (FUN_0022cfc0): the bullet's effect type h_173132f0 (exp-rocket-dirt, -fire,
   -fire#1, -shrap, -flash, -fire-add, light_explosion and the sound 0ab060f5) at the blast

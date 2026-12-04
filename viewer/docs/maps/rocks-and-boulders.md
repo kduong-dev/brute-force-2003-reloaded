@@ -11,7 +11,8 @@
       terrain is a height field with no rocks of its own; there are no physics blocks among them.
     * Why a body got in: the wall test pushed the body's spheres out from the nearest point of
       each steep triangle where the move ended. A move that carried the body's middle past a face
-      in one frame (a sprint, a dive, a knock: more than its 0.4 m radius at 15 fps) left it
+      in one frame (a sprint, a dive, a knock: more than its 0.4 m radius at 15 fps; the demo's knock is
+      gone, #471) left it
       behind the face, where the push sent it further in; inside, the inner faces held it, and the
       twins of the rock's underside facing up into it were floors to stand on. A thin wall went
       the same way: sprinting slantwise at sdm_e34's barracks
@@ -118,7 +119,7 @@
       and an 8 m drop onto sdm_e34's boulders land on their tops).
     * Test hooks for the moves (with `BF_TEST_GOTO`): `BF_TEST_DODGE=<s>[,<s>...]` presses the dodge
       at those times (to the right, standing), `BF_TEST_DIVE=<s>` dives toward the goal then (as
-      from a grenade behind); `BF_TEST_SPRINT`, `BF_TEST_KNOCK` (thrown back) as before.
+      from a grenade behind); `BF_TEST_SPRINT`, as before, and `BF_TEST_KNOCK` (thrown back; retired, #471).
     * Checked (15 fps captures, `BF_INSIDE_LOG=1 BF_NO_SQUAD=1`):
       * From 6-7 m out sprinting at a rock's middle, or 3.4-4.2 m out dodging, diving or knocked
         at it (27 runs over sdm_e34, e34, e40 and the tutorial): before #285, 7 ended in a rock;

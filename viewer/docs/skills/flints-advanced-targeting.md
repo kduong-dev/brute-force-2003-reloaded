@@ -16,7 +16,7 @@ page](mctavishs-tracking.md). A type of its own with skill-set 2, the deathmatch
 * **The press** (her toggle, FUN_0013cad0), either way, needs a motion type 45 transition from
   her motion (the motion record's +0x534): in `ms_flint.xml` her idles, walk, run, side and back
   steps, dash, crouch idle and crouch walks have one, so not getting down or up, in a jump, a
-  dodge, a dive or a slide, knocked down, nor with a grenade in the hand (the throw,
+  dodge, a dive or a slide, nor with a grenade in the hand (the throw,
   `throw_grenade`, MT 42, has none; the demo counts its charge and a pending release too, as its
   charge runs in her own motion) (`sniper_transition`). Switching on is also refused
   with a gun in the second hand, no gun in hand, or its clip at 0; then the 10% check. It

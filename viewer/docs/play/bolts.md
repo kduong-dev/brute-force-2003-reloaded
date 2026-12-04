@@ -26,8 +26,7 @@ squad's LZRs and cutter go this way.
   §1 leaves it to the takes). The sweep meets what's there then (`sweep`): the world as the
   weapons' ray filter takes it (`Arena::ray_shot`: the terrain and the placed objects, a breakable
   among them, not the level's invisible blockers, which the filter's PID mask 0xfffffff8 leaves
-  out), a character where it is now (standing, its cylinder; knocked down, its ragdoll's bones; a
-  corpse, its ragdoll), a Sentry; never its shooter. On a hit the bolt is set back 0.1 % of the
+  out), a character where it is now (its cylinder; a corpse, its ragdoll), a Sentry; never its shooter. On a hit the bolt is set back 0.1 % of the
   way toward its last checked point, the hit is dealt that frame (FUN_00224770 -> 0x22d0b0: the
   damage through `land_player_shot` / `land_ai_shot`, the hole, the hit effect and its sound, a
   breakable's roll through `ObjectHits`, a Sentry set off, a body on the ground shoved) and the

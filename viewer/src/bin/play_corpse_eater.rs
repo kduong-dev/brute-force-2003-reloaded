@@ -37,8 +37,7 @@
 //!    animation finishes before he can walk off. **A full health bar** stands him up too, the press
 //!    refused on one (there is nothing left to give; the product owner's ask of 2026-11-09).
 //!    **Moving off the body** does the same, and so does the **body's own going** (a blast that
-//!    throws it out of the reach, a trigger that removes it), a knock-down, the stamina's 0 or the
-//!    death.
+//!    throws it out of the reach, a trigger that removes it), the stamina's 0 or the death.
 //!
 //! The extension is `skills::SkillKind`, the same one the Molotov Mutant (#211) uses; the three
 //! family dispatch points in `play_effect_skills.rs` (`kind`, `own_type_skill`, `give_defaults`)
@@ -191,7 +190,7 @@ impl SkillKind for CorpseEater {
     }
 
     /// **Off**: a dead body (`Skill::corpse`, `watch_bodies`), health below its max (a full bar has
-    /// nothing to feed for), no overlay under way, not knocked down, and the class's stamina cost.
+    /// nothing to feed for), no overlay under way, and the class's stamina cost.
     /// **On**: the press stands him up (`Stays`: the stop clip is asked for, the skill stays on
     /// until it ends); in the stop clip a press is ignored; once the clip has ended the answer is
     /// the off (`Now`).
@@ -213,8 +212,8 @@ impl SkillKind for CorpseEater {
         if u.health >= u.max_health {
             return Self::refused(u, out, "his health is full");
         }
-        if knocked_down(u) || Self::busy(u) {
-            return Self::refused(u, out, "busy or knocked down");
+        if Self::busy(u) {
+            return Self::refused(u, out, "busy");
         }
         if !skills::can_activate(u) {
             return Self::refused(u, out, &format!("stamina {:.2} under the 10% a skill needs", u.stamina));
@@ -253,15 +252,10 @@ impl SkillKind for CorpseEater {
 
     /// The chain's clock: the kneel, then the loop (its three gore events, the heal), then the
     /// stand-up, which returns true when its clip has played whole (the toggle's off). Movement off
-    /// `at`, the body's own going (out of the reach, removed from the world), a full health bar, a
-    /// knock-down or the death stands him up; at 0 stamina the base's command does the same
-    /// through `toggle`.
+    /// `at`, the body's own going (out of the reach, removed from the world), a full health bar or
+    /// the death stands him up; at 0 stamina the base's command does the same through `toggle`.
     fn update(&mut self, u: &mut Player, dt: f32) -> bool {
         if matches!(self.phase, Phase::Off) || u.dead {
-            return false;
-        }
-        if knocked_down(u) {
-            self.stand(u, "knocked down");
             return false;
         }
         if self.phase != Phase::Stop && u.skill.corpse.is_none() {
@@ -651,8 +645,7 @@ mod tests {
         assert_eq!(k.feeding().map(|(slot, _)| slot), Some(1));
     }
 
-    /// Moving off the body or being knocked down stands him up (the stop clip), and nothing feeds on
-    /// the way out.
+    /// Moving off the body stands him up (the stop clip), and nothing feeds on the way out.
     #[test]
     fn moving_off_the_body_stands_him_up() {
         let mut reserve = ammo::Reserve::default();

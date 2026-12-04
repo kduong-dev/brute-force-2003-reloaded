@@ -59,14 +59,14 @@
       is unchanged: the tutorial's lava yard (`BF_TEST_GOTO=49.5,-15.5,62,-34 BF_TEST_GO_AT=999`
       with `BF_BRAIN_LOG`) has 29 home at 1.53 s and 30 at 2.53 s as before, and sdm_e13's band
       run (`BF_TEST_GOTO=90,-91,130,-91`) the player at (124.50, -95.15) at 11 s. The player's
-      other queries leave the hinters out as well (the review's round): a knocked-down
-      character's ragdoll body is `Mover::of(controlled).body()`, set again every frame it
-      lies (`Ragdoll::set_body`, so a squad switch gives the member switched to or from the right
-      one), the rock escape (`Arena::out_of_rock`, `escape`) and the warps' and spawn copies'
+      other queries leave the hinters out as well (the review's round): the rock escape
+      (`Arena::out_of_rock`, `escape`) and the warps' and spawn copies'
       `on_ground` take the mover; the squad's spawn table, made before it's known who is
-      controlled, asks as the AI. Checked: `BF_MAP=m02_b BF_TEST_GOTO=125.5,117.5,125.5,117.5
-      BF_TEST_FALL=10 BF_TEST_KNOCK=0.3 BF_TEST_HEALTH=5000`, Tex knocked down falling through
-      body 89's band, gets up on the floor at 25.0 (JumpLand at 2.53 s), not on the band's 30.
+      controlled, asks as the AI. (This round also had a knocked-down character's ragdoll body set
+      from `Mover::of(controlled).body()` every frame, `Ragdoll::set_body`, checked with
+      `BF_MAP=m02_b BF_TEST_GOTO=125.5,117.5,125.5,117.5 BF_TEST_FALL=10 BF_TEST_KNOCK=0.3
+      BF_TEST_HEALTH=5000`: Tex knocked down falling through body 89's band got up on the floor at
+      25.0, not on the band's 30. The knock-down, `set_body` and `BF_TEST_KNOCK` are gone, #471.)
     * sdm_e34's chasm, as main: from (56, 32) Tex is held at the rim, ending at (55.95, 15.42)
       (`BF_HELD_LOG`: "no floor, face or flank under it" from 4.53 s), and down the face west of it
       (`30,5,60,5`) at its foot, ending at (42.65, 7.16) as main's.

@@ -123,8 +123,7 @@ in the code), checked against the weapon takes in `todo/49-*` … `todo/68-*`.
   dry reloads 0.13 s after its last shot, not at its 1 s cooldown; the game's L-Shot 0.07 s after
   the release). The rounds leave the reserve at once (the takes: the reserve drops at the start),
   the clip reads 0 on the red panel until the reload clip's magazine-in event (Brutus 0.93 s,
-  Tex 1.1-1.2 s; the takes 1.0-1.3 s). Not while knocked down (lying limp): it starts as they
-  begin to get up. A reload drops out of the scope (FUN_00120d40 calls
+  Tex 1.1-1.2 s; the takes 1.0-1.3 s). A reload drops out of the scope (FUN_00120d40 calls
   FUN_001249b0 first; medium confidence that its flag is the scope).
   * **R reloads early**, from a partial clip, once the character isn't busy. The game's X does
     it too: tapped (let go before its hold time, or with nothing to hold it for), the player
@@ -181,7 +180,8 @@ Also checked: the Minigun's reserve 600 → 520 when its reload starts as the co
 release; the hint from the first dry click; f740ecdd and 16bbf95c found in sdm_e34's banks
 (`BF_SOUND_LOG`); the LZR-23 recharging held and stowed, its first round 1.7 s after the switch
 away and no gap on the switch back (`BF_TEST_SWITCH=1.5,4.0`: rounds every 1.27 s through it);
-a knocked-down Brutus's Bower reload held until he gets up (`BF_TEST_KNOCK`); R reloading the
+a knocked-down Brutus's Bower reload held until he gets up (`BF_TEST_KNOCK`; gone with the demo's
+knock-down, #471); R reloading the
 Minigun at 27.40 s of `BF_MAP=sdm_e34 BF_AUTOPILOT=1 BF_START_WEAPON=1` (26 rounds).
 
 * **A gun in the second hand** (Tex's berserk, [skills.md](../skills/texs-berserker.md)): the character's reload,
@@ -205,8 +205,9 @@ starts the player's clips at n (one value for every weapon, or one per weapon sl
 the rest: Tex's `99,4`); `BF_TEST_TRIGGER=<from>-<to>[,...]` holds the trigger over those
 windows (s; overrides `BF_TEST_FIRE`); `BF_TEST_SWITCH=<s>[,...]` presses the weapon switch once
 at each time (it owns the switch for the run: Q does nothing then); `BF_TEST_RELOAD=<s>[,...]`
-presses R once at each time (it owns R for the run); `BF_TEST_KNOCK=<s>` knocks the player down
-then, once; `BF_TEST_CROUCH_KEY=<s>[,...]` presses Z once at each time. These run after the
+presses R once at each time (it owns R for the run); `BF_TEST_KNOCK=<s>` is retired (#471: it threw the
+player down as the demo's old knock-down did; the game never knocks a squad member down, and it now says
+so and does nothing); `BF_TEST_CROUCH_KEY=<s>[,...]` presses Z once at each time. These run after the
 test tools' input gate, so they work under `BF_TEST_FREECAM` too (the gate drops the keyboard's
 and `BF_TEST_FIRE`'s input, which `read_input` takes; #227 made that order explicit after a
 new system flipped it);

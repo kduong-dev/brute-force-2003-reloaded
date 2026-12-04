@@ -505,8 +505,8 @@ fn test_rig(mut player: ResMut<Player>, mut squad: ResMut<Squad>, kits: Option<R
             m.sprint = false;
             m.aim = false;
         }
-        // stood there (after a blast's knock-down it's left alone)
-        if let Some((p, face)) = goal.filter(|_| m.knock.is_none() && !m.dead) {
+        // stood there
+        if let Some((p, face)) = goal.filter(|_| !m.dead) {
             m.position.x = p.x;
             m.position.z = p.z;
             m.position.y = floor_y(p.x, p.z, p.y + 2.0, world::Body::Character) - GROUND;

@@ -64,8 +64,9 @@
     which FUN_00048270 hands on at a walk only, and the demo's walk moves by its clip's root).
 
   Around the follow, as before: squadmates step out of the lane you aim or fire down
-  (EVT_SHOT_BLOCKED_BY_FRIEND: sideways, the demo's), sidestep now and then when you shoot them
-  (EVT_DAMAGED_BY_PC -> GOAL_DODGE) and dive away from a grenade that lands near them
+  (EVT_SHOT_BLOCKED_BY_FRIEND: sideways, the demo's), sidestep when you shoot them
+  (EVT_DAMAGED_BY_PC -> GOAL_DODGE: every time in Cover Me, by their mode's table in the others, never
+  knocked down, #471: [hits-and-deaths.md](hits-and-deaths.md)) and dive away from a grenade that lands near them
   (EVT_GRENADE_NEAR -> GOAL_DIVE, the motion scripts' dive clip); standing a while, Flint, Hawk and
   Tex kneel (stand2crouch -> rp_crouch_idle, crouch2stand to move on), Brutus stays on his feet.
   Stand Ground and Move To hold or go elsewhere (**Squad commands**, below, #318). **The routes**

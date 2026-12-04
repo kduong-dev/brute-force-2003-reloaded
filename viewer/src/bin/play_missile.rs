@@ -22,7 +22,7 @@
 //!    the range and 30 degrees, else 200 m along the parent's velocity. A child is NEUTRAL (team
 //!    2): its own searches find nobody, and without the split's target it has no fuse.
 //!  - **Hitting something** (the collision callback FUN_002278e0 -> 0x22d0b0): the world, a
-//!    body (standing, or lying knocked down), a breakable object or a Sentry. The body or
+//!    body, a breakable object or a Sentry. The body or
 //!    object struck takes a roll of Damage min..max (FUN_0022c4d0; a character's x its type's
 //!    damage-multiplier x the struck hit part's bone's Damage, FUN_00125940, then the victim's
 //!    difficulty step: play_damage.rs), a blast object goes off at the missile's centre
@@ -37,7 +37,7 @@
 //!    difficulty step and damage-type factor (play_damage.rs); the scenery's share is the same,
 //!    flat, with no step. Its pass lays the scorch (bullet h_06a27365) under the blast point,
 //!    and every blast shakes the player's view (FUN_00228c70, play_shake.rs). No hit or blast
-//!    knocks its victim down (`hurt_still`).
+//!    moves a living victim (the squad's AI sidesteps by its personality: play_squad_hit.rs).
 //!
 //! Every mesh projectile flies here (`flies`). Those steered at a steady speed (h_0b03ece5) are
 //! the Therm Sweeper and the Sweeper V, the only two bullet-type 2 weapons with it in every
@@ -202,8 +202,8 @@ const SOUND_VOLUME: f32 = 0.8;
 const SOUND_REACH: f32 = 35.0;
 /// The least share of SOUND_VOLUME a missile's sounds keep however far (play_sounds' rule).
 const SOUND_FLOOR: f32 = 0.15;
-/// The push handed to `hurt_still` for a missile's direct hit (m/s): along the missile's way, and
-/// up. With no knockdown from a missile it only sets which way the blood sprays and, for a kill,
+/// The push handed to `hurt` for a missile's direct hit (m/s): along the missile's way, and
+/// up. A missile moves no living victim: it only sets which way the blood sprays and, for a kill,
 /// the death push that throws the body (as play.rs's shots push). The demo's numbers: the
 /// game's push (h_e39b994b, 2, copied to the damage record +0x54) isn't in m/s.
 const HIT_PUSH: (f32, f32) = (4.0, 1.5);
@@ -222,9 +222,6 @@ const SHAKE_HOLD: f32 = 0.5;
 const SHAKE_FALL: f32 = 0.75;
 /// ... and past half the reach, not at all if the falloff is this or less.
 const SHAKE_LEAST: f32 = 0.1;
-/// A body lying knocked down is struck where a missile passes within this (m) of one of its
-/// ragdoll's bones (`ray_lying`). The demo's: about a limb's or the torso's half thickness.
-const LYING_RADIUS: f32 = 0.2;
 /// The effects' user parameter (`AleEffect::sp`, the game's +0xbc that FUN_0021c380 sets): a hit's
 /// explosion is started at 1 (FUN_0022cbe0's factor 1.0); a timeout's isn't set (FUN_0022cea0),
 /// taken as 1 too (a guess). Every curve of exp-rocket-* has one variant, so it changes nothing
@@ -632,17 +629,11 @@ fn feet(u: &Player) -> Vec3 {
 /// `root-height` of the clip last started (animations-*.xml; FUN_0023d240 sets it as a clip
 /// starts): the hips, not the feet (Brutus's Sc_w1_rp_idle 0.98 m, the Shrikes' idles 1.014 and
 /// 1.121; their height-offset is 0). A clip without one (-100000) takes the model's own
-/// (model+0x40, not read: the demo's GROUND, 1.05). Knocked down, the root node follows the
-/// ragdoll (not traced): the demo takes the ragdoll's root bone. The crosshair's aim capsule
-/// hangs from it too (0x121d00, play_reticle.rs).
+/// (model+0x40, not read: the demo's GROUND, 1.05). The crosshair's aim capsule hangs from it too
+/// (0x121d00, play_reticle.rs).
 pub(super) fn root_point(u: &Player) -> Vec3 {
     let f = feet(u);
     let Some(l) = u.loaded.as_ref() else { return f - Vec3::Y * GROUND };
-    if let Some(k) = &u.knock {
-        if let Some(p) = l.model.parent.iter().position(|p| p.is_none()).and_then(|i| k.ragdoll.bone_world(i)) {
-            return p;
-        }
-    }
     let height = u.layers.last().and_then(|x| l.model.anims.get(x.clip)).and_then(|a| a.root_height).unwrap_or(-GROUND);
     f + Vec3::Y * height
 }
@@ -715,7 +706,7 @@ fn tick(m: &mut Missile, b: &MeshBullet, range: f32, radius: f32, units: &[&Play
         m.vel = fall(m.vel, dt);
     }
     // the move, and what it meets on the way (FUN_002278e0): the world (a breakable object's
-    // collision among it), a body but its shooter's, standing or lying knocked down, a Sentry
+    // collision among it), a body but its shooter's, a Sentry
     let step = m.vel * dt;
     let len = step.length();
     if len > 1e-6 {
@@ -724,8 +715,7 @@ fn tick(m: &mut Missile, b: &MeshBullet, range: f32, radius: f32, units: &[&Play
         let mut first: Option<(f32, Option<Who>, Option<Vec3>, Option<Entity>, Option<usize>)> = super::shots::hit_normal(m.pos, dir, len)
             .map(|(t, n)| (t, None, Some(n), None, piece.filter(|p| (p.0 - t).abs() < 1e-3).map(|p| p.1)));
         for u in units.iter().filter(|u| !u.dead && u.who() != m.owner) {
-            let t = if knocked_down(u) { ray_lying(m.pos, dir, u, len) } else { ray_body(m.pos, dir, u, len) };
-            if let Some(t) = t.filter(|&t| first.is_none_or(|f| t < f.0)) {
+            if let Some(t) = ray_body(m.pos, dir, u, len).filter(|&t| first.is_none_or(|f| t < f.0)) {
                 first = Some((t, Some(u.who()), None, None, None));
             }
         }
@@ -845,30 +835,6 @@ fn tick(m: &mut Missile, b: &MeshBullet, range: f32, radius: f32, units: &[&Play
 fn blow(m: &Missile, struck: Option<Who>, surface: Option<Vec3>, mine: Option<Entity>, collision: bool, cause: &'static str) -> Blow {
     Blow { id: m.id, weapon: m.weapon, owner: m.owner, team: m.team, human: m.human, at: m.pos, dir: m.vel.normalize_or(m.heading), struck, surface, mine,
            breakable: None, collision, cause, from: m.from, age: m.age }
-}
-
-/// A body lying knocked down as a blast's ball meets it: its ragdoll's bones as balls of
-/// LYING_RADIUS (as `ray_lying` strikes them), each one's distance from `at` and its place,
-/// nearest first (the game's ball meets the ragdoll's own bodies; the shape is the demo's).
-fn lying_parts(u: &Player, at: Vec3) -> Vec<(f32, Vec3)> {
-    let Some(k) = &u.knock else { return vec![] };
-    let mut out: Vec<(f32, Vec3)> = k.ragdoll.bones_world().map(|bone| ((bone.distance(at) - LYING_RADIUS).max(0.0), bone)).collect();
-    out.sort_by(|a, b| a.0.total_cmp(&b.0));
-    out
-}
-
-/// Where along a ray (within `max`) it meets a body lying knocked down: its ragdoll's bones,
-/// each taken as a ball of LYING_RADIUS (the game's missile strikes the ragdoll's own bodies,
-/// FUN_002278e0; the shape is the demo's).
-pub(super) fn ray_lying(origin: Vec3, dir: Vec3, u: &Player, max: f32) -> Option<f32> {
-    let r = &u.knock.as_ref()?.ragdoll;
-    r.bones_world().filter_map(|p| {
-        let off = origin - p;
-        let b = off.dot(dir);
-        let disc = b * b - (off.length_squared() - LYING_RADIUS * LYING_RADIUS);
-        let t = -b - disc.max(0.0).sqrt();
-        (disc >= 0.0 && t > 0.0 && t < max).then_some(t)
-    }).min_by(|a, b| a.total_cmp(b))
 }
 
 /// FUN_00226b80: every SEEK_EVERY s (its timer +0x1d0 runs down on each call, 0 from the
@@ -1254,7 +1220,7 @@ fn go_off(commands: &mut Commands, game: &mut Game, ale: Option<&mut bf_viewer::
         let amount = if instant && bl.human && !controlled { enemies::lethal(u).max(amount) } else { amount };
         let push = Vec3::new(bl.dir.x, 0.0, bl.dir.z).normalize_or(Vec3::Z) * HIT_PUSH.0 + Vec3::Y * HIT_PUSH.1;
         let before = u.health;
-        hurt_still(u, game, amount, &hit, push, bl.at);
+        hurt(u, game, amount, chatter::Cause::hit(&hit), push, bl.at, -1);
         // (a kill's own shoves on the body: the record's push is the weapon's, FUN_0022c4d0, the
         // point where the missile struck it, the way it was going, play_ragdoll.rs `death_shoves`)
         if u.dead && before > 0.0 {
@@ -1310,19 +1276,6 @@ fn go_off(commands: &mut Commands, game: &mut Game, ale: Option<&mut bf_viewer::
     }
 }
 
-/// `hurt` without the knockdown it may start (play.rs's rule for a hit of KNOCKDOWN_DAMAGE or
-/// more): no missile hit or blast in the takes moved its victim (Tex hurt by his own blasts,
-/// takes 10-16; frozen enemies hit directly and by blasts, takes 06, 18, 19, 23). The game's
-/// knockdown rule isn't traced. A kill still throws the body (the death push). `hit` says whose it
-/// is for the hurt line (play_chatter.rs: Tex's own blast, ff44e83f).
-fn hurt_still(u: &mut Player, game: &Game, amount: f32, hit: &damage::Hit, push: Vec3, at: Vec3) {
-    let asked = u.knock_request.is_some();
-    hurt(u, game, amount, chatter::Cause::hit(hit), push, at, -1);
-    if !asked && !u.dead && u.knock_request.take().is_some() && std::env::var("BF_COMBAT_LOG").is_ok() {
-        println!("  (not knocked down after all: a missile's hit, play_missile.rs)");
-    }
-}
-
 /// FUN_00228c70, every blast of a missile (its only callers, 0x227867 and 0x227b1d, are the
 /// missile's two explosion paths: a grenade's blast doesn't shake the view through it): the player's
 /// view shakes if the blast is within SHAKE_REACH x the Damage radius of the camera (31.5 m for
@@ -1370,7 +1323,7 @@ fn blast_share(def: &WeaponDef, b: &PendingBlast, radius: f32, root: Vec3) -> f3
 /// 0.5))^2 of it, d to its root), with no hit part (FUN_00224a90 passes 0), x 0.7 on the shooter's
 /// own side (the shooter too), x the victim's step and damage-type factor (play_damage.rs); the
 /// player's view goes red. No living body is moved (FUN_00224a90 pushes only loose objects and a
-/// corpse's root body, `ragdoll::blast_corpse`; the push given to `hurt_still` only aims the blood
+/// corpse's root body, `ragdoll::blast_corpse`; the push given to `hurt` only aims the blood
 /// and throws the guns of a body it kills); a body it kills is thrown by the death's own shoves
 /// (`ragdoll::death_shoves`, #307), and a corpse by the damage handler's (`blast_corpse`). Then the
 /// scorches and sounds due.
@@ -1416,13 +1369,12 @@ fn deal_blasts(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Sq
             }
             // what of the body the blast's ball meets (FUN_00224a90: one of its collision-bone
             // bodies overlapping the ball): its hit parts' surfaces as drawn
-            // (`damage::part_distances`; lying knocked down, its ragdoll's bones, `lying_parts`),
-            // each within the radius and BLAST_PART_REACH more; a body without them (no model or
+            // (`damage::part_distances`), each within the radius and BLAST_PART_REACH more; a body without them (no model or
             // hit-part list) by its standing cylinder, BLAST_BODY_REACH round and BODY_HEIGHT tall
             // from the feet
             let f = feet(u);
             let middle = f + Vec3::Y * BODY_MIDDLE;
-            let parts = if knocked_down(u) { lying_parts(u, b.at) } else { damage::part_distances(u, &game.0, b.at) };
+            let parts = damage::part_distances(u, &game.0, b.at);
             let reach: Vec<(f32, Vec3)> = if parts.is_empty() {
                 let across = (Vec2::new(b.at.x - f.x, b.at.z - f.z).length() - BLAST_BODY_REACH).max(0.0);
                 let up = b.at.y - b.at.y.clamp(f.y, f.y + BODY_HEIGHT);
@@ -1463,7 +1415,7 @@ fn deal_blasts(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Sq
             let amount = if instant && human && k != 0 { enemies::lethal(u).max(amount) } else { amount };
             let away = Vec3::new(f.x - b.at.x, 0.0, f.z - b.at.z).normalize_or(Vec3::X);
             let before = u.health;
-            hurt_still(u, &game.0, amount, &hit, away * BLAST_PUSH.0 + Vec3::Y * BLAST_PUSH.1, middle);
+            hurt(u, &game.0, amount, chatter::Cause::hit(&hit), away * BLAST_PUSH.0 + Vec3::Y * BLAST_PUSH.1, middle, -1);
             // (a kill's own shoves on the body, play_ragdoll.rs `death_shoves`: the blast's record
             // has no part, FUN_00224a90 gives it the character's root as the body struck and its
             // place as the point, the way from the blast's centre to it, and a push of 2 when its

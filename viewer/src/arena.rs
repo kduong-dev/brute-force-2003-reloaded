@@ -256,9 +256,10 @@ pub enum Body {
     /// a character the AI moves: its sweep (`move_body`, `Mover::Ai`) and the floors that stand
     /// it, the blockers' and the hinters' among them (181 of the data's 184 hinters are upright
     /// bands with no floor, #292; the other three, m02_b's body 89 and m09_a's 39 and m09_x's 49,
-    /// have faces that look up or are steep, which count as any blocker's, #338); and the demo's
-    /// ragdoll of one knocked down, which it stands up where the pelvis lies (play_ragdoll.rs
-    /// `Ragdoll::as_body`, `faces_near`) and a character's place before it's in the world
+    /// have faces that look up or are steep, which count as any blocker's, #338); and a
+    /// character's place before it's in the world. (The demo's ragdoll of a character knocked down
+    /// was this kind too, so that it stood up where its pelvis lay; the knock-down is gone, #471:
+    /// a ragdoll is a dead body, `Thing`.)
     Character,
     /// a character a player controls (`Mover::Player`): the blockers' floors and walls as a
     /// `Character`'s, but never a hinter's. The game's sweep filter for the player leaves PID kind
@@ -2155,8 +2156,8 @@ impl Arena {
 
     /// The solid faces whose box meets `lo`..`hi` that `body` meets: what a ragdoll's bodies rest
     /// on and lean against (#259, play_ragdoll.rs). The terrain and the placed objects' parts;
-    /// the level's blockers (a hinter among them) only for a knocked-down character's ragdoll
-    /// (`Body::Character`, which it stands up from), not a corpse's (`Body::Thing`: its bodies are
+    /// the level's blockers (a hinter among them) only for a character's body (`Body::Character`),
+    /// not a corpse's (`Body::Thing`: its bodies are
     /// PID_BONE, which Ipion's pair table at 0x3c01e8 keeps off them, #298); never a liquid, an
     /// open door's leaf, a broken object's (`solid`), nor a face of a rock that faces into it
     /// (`Tri::inner`). Each by its front (`Tri::front`); a drawn triangle of a level without
@@ -2636,9 +2637,9 @@ mod tests {
     }
 
     /// #259 with #298: the faces a ragdoll's bodies meet (`faces_near`): a corpse's (`Body::Thing`)
-    /// leaves a blocker's and a hinter's out, so its pieces pass through them, a knocked-down
-    /// character's (`Body::Character`, which stands up where it lies) keeps them; an object's box
-    /// (no blocker) is met by both.
+    /// leaves a blocker's and a hinter's out, so its pieces pass through them, a character's
+    /// (`Body::Character`: the demo's old knock-down ragdoll, which stood up where it lay, was one) keeps
+    /// them; an object's box (no blocker) is met by both.
     #[test]
     fn ragdoll_faces_leave_blockers_to_characters() {
         for (blocker, hinter) in [(true, false), (true, true), (false, false)] {

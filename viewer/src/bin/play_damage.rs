@@ -255,16 +255,14 @@ pub fn vulnerability(game: &Game, u: &Player, damage_type: i64) -> f32 {
 
 /// Which hit part a shot struck on `u` (its bone), for FUN_00125940. The shot left `from` along
 /// `dir` (a unit vector) and met the demo's body `met` m along: play.rs's standing cylinder
-/// (`ray_body`) or, knocked down, the ragdoll's bones (play_missile.rs's `ray_lying`).
-///  - Standing: the first of its hit parts' collision surfaces (`Character::part_collision`,
+/// (`ray_body`).
+///  - The first of its hit parts' collision surfaces (`Character::part_collision`,
 ///    posed as drawn) the shot meets, up to THROUGH m past the cylinder. The game's shots strike
 ///    those bodies themselves (FUN_00230040's ray, FUN_002278e0's contact), and FUN_00115000
 ///    gives the struck body's bone.
 ///  - A shot through the cylinder that meets none of them (between the legs, past an arm): the
 ///    part whose bone (from its joint to its first child's) comes nearest the shot's way through
 ///    the body. The demo's: the game's shot would pass; here the cylinder decides what's hit.
-///  - Knocked down: the part whose bone is nearest the contact on the ragdoll (#73's rule, from
-///    before the ragdoll had the game's bodies, play_ragdoll.rs; kept).
 ///
 /// None without a model or a hit-part list: FUN_00125940 then takes the damage-multiplier alone,
 /// as for a body that isn't one of the parts (FUN_00115000's -1).
@@ -272,10 +270,6 @@ pub fn struck_bone(u: &Player, game: &Game, from: Vec3, dir: Vec3, met: f32) -> 
     let bones = hit_bones(game, u);
     let l = u.loaded.as_ref()?;
     let contact = from + dir * met;
-    if let Some(k) = &u.knock {
-        let place = |i: usize| k.ragdoll.bone_world(i);
-        return nearest_part(bones, &l.model, &place, &[contact]).map(|bone| Struck { bone, found: Found::Lying });
-    }
     let first = posed_parts(u, game).into_iter().filter_map(|(bone, _, frame, surface)| {
         let back = frame.inverse();
         Some((ray_triangles(surface, back.transform_point3(from), back.transform_vector3(dir), met + THROUGH)?, bone))
@@ -290,14 +284,12 @@ pub fn struck_bone(u: &Player, game: &Game, from: Vec3, dir: Vec3, met: f32) -> 
 }
 
 /// How `struck_bone` found the part struck, for the log (BF_COMBAT_LOG tags the demo's own
-/// two rules, so they can be counted): the first surface the shot met (the game's rule), the
-/// part nearest a shot that passed between the surfaces (`(nearest)`), or the part nearest the
-/// contact on a body knocked down (`(nearest, lying)`).
+/// rule, so it can be counted): the first surface the shot met (the game's rule), or the part
+/// nearest a shot that passed between the surfaces (`(nearest)`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Found {
     Surface,
     Nearest,
-    Lying,
 }
 
 /// A hit part struck (`struck_bone`): its bone and how it was found.
@@ -347,12 +339,8 @@ fn posed_parts<'a>(u: &'a Player, game: &'a Game) -> Vec<(u32, f32, Mat4, &'a [[
 /// (`posed_parts`, the surfaces `struck_bone`'s first rule tests), how far along it and the part's
 /// bone. FUN_00123850's casts (FUN_000ddd10, the filter 0x39dbdc) meet a character's bone bodies,
 /// and FUN_00123430 takes the bone of the body met (FUN_001259b0 -> FUN_00115000), so the part is the
-/// one the cast met, never `struck_bone`'s nearest. None knocked down (the ragdoll's bones aren't
-/// tested: the demo's) or without a model or hit parts.
+/// one the cast met, never `struck_bone`'s nearest. None without a model or hit parts.
 pub fn ray_parts(u: &Player, game: &Game, from: Vec3, dir: Vec3, max: f32) -> Option<(f32, u32)> {
-    if u.knock.is_some() {
-        return None;
-    }
     posed_parts(u, game).into_iter().filter_map(|(bone, _, frame, surface)| {
         let back = frame.inverse();
         Some((ray_triangles(surface, back.transform_point3(from), back.transform_vector3(dir), max)?, bone))
@@ -408,12 +396,8 @@ pub fn part_bodies(u: &Player, game: &Game) -> Vec<PartBody> {
 /// `posed_parts`), nearest first, each with its bone's place (its frame's origin): what a
 /// weapon blast's physics ball meets of a character (FUN_00224a90 takes the character when one
 /// of its collision-bone bodies overlaps the ball, the ray from the centre to that bone body's
-/// position; play_missile.rs `deal_blasts`). Empty without a model or hit parts, or knocked down
-/// (play_missile.rs takes the ragdoll's bones then, `lying_parts`).
+/// position; play_missile.rs `deal_blasts`). Empty without a model or hit parts.
 pub fn part_distances(u: &Player, game: &Game, p: Vec3) -> Vec<(f32, Vec3)> {
-    if u.knock.is_some() {
-        return vec![];
-    }
     let mut out: Vec<(f32, Vec3)> = posed_parts(u, game).into_iter().filter_map(|(_, _, frame, surface)| {
         let local = frame.inverse().transform_point3(p);
         let near = surface.iter().map(|&[a, b, c]| closest_on_triangle(local, a, b, c))
@@ -469,7 +453,7 @@ fn draw_hit_parts(player: Res<Player>, squad: Res<Squad>, game: Res<GameData>, m
     if std::env::var("BF_HIT_PARTS").is_err() {
         return;
     }
-    for u in std::iter::once(&*player).chain(squad.0.iter()).filter(|u| !u.dead && u.knock.is_none()) {
+    for u in std::iter::once(&*player).chain(squad.0.iter()).filter(|u| !u.dead) {
         for (_, damage, frame, surface) in posed_parts(u, &game.0) {
             let colour = PART_COLOURS.iter().find(|c| damage >= c.0).map_or(Color::WHITE, |c| c.1);
             for t in surface {
@@ -694,7 +678,6 @@ impl Hit {
                 Some((st, damage)) => format!(" x {} {damage}{}", bone_name(st.bone), match st.found {
                     Found::Surface => "",
                     Found::Nearest => " (nearest)",
-                    Found::Lying => " (nearest, lying)",
                 }),
                 None => " x no hit part 1".into(),
             };

@@ -55,8 +55,8 @@
 //! ATTACK_MOLOTOV or ATTACK_SM_GROUNDSHAKE). `BF_TEST_NPC="0.5,molotov mutant@e23,enemy,fight,0,-25"` is
 //! the Molotov Mutant's run at the player; `BF_TEST_NPC="0.5,h_f6a80c0e,enemy,fight,0,-3"` the pounding
 //! Supermutant of e23 (its placement's personality h_08cf55a2); `BF_TEST_NPC_SKILL=<n|all>,<s>[,<s>...]`
-//! sends the toggle without a goal, and `BF_TEST_NPC_KNOCK=<n|all>,<s>[,<s>...]` throws the NPC down (the cut
-//! clip's check).
+//! sends the toggle without a goal (the retired BF_TEST_NPC_KNOCK threw the NPC down as a ragdoll to cut the clip
+//! short; a hit reaction's clip does it now).
 
 use bf_viewer::bf::nav::{self, Graph};
 
@@ -144,12 +144,11 @@ pub fn molotov(m: &mut Player, g: Option<&mut Graph>, foe: Foe, leash: &Leash, l
     let log = std::env::var("BF_BRAIN_LOG").is_ok();
     m.goals.note_foe(foe.who, foe.at.distance(m.position));
     if lunge_cut(m) {
-        // The lunge's clip was cut short (a knock-down or a hit reaction, `SkillKind::cut`): the skill went off with the
+        // The lunge's clip was cut short (a hit reaction, `SkillKind::cut`): the skill went off with the
         // lit bottle still in the hand, which a lunge that ran its course never leaves (the burst lets it go and kills the
         // mutant). The demo's guess: the goal starts again (0x37070 resets the step, which the goal machine's draw of
         // EVT_ENEMY_SEEN after the goal that preempted this one would run), so it dashes on if it is over 5 m off and
-        // sends the toggle once it is within and able; the game's step 2 would hang for good. A knocked-down character
-        // isn't run by the AI at all until its limp is over (play.rs `update_player` skips it), so this is read once it is up.
+        // sends the toggle once it is within and able; the game's step 2 would hang for good.
         if log {
             println!("t={:.2} brain {label}: GOAL_ATTACK_MOLOTOV: its lunge was cut short, the skill is off, the bottle still in its hand: the goal starts again", m.sim_time);
         }
@@ -283,7 +282,7 @@ mod tests {
         assert!(!pound_start(&mut u, "test"));
     }
 
-    /// A lunge cut short (a knock-down or a hit reaction before the burst) leaves the skill off with the lit bottle in
+    /// A lunge cut short (a hit reaction before the burst) leaves the skill off with the lit bottle in
     /// the hand, which the goal reads at step 2 only: before the toggle (step 1) the skill is off and the bottle in the
     /// hand too, and after the burst the bottle is gone. The goal then starts again (`molotov`).
     #[test]

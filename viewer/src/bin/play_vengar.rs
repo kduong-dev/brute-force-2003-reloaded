@@ -234,9 +234,9 @@ fn unit<'a>(player: &'a mut Player, squad: &'a mut Squad, k: usize) -> &'a mut P
 }
 
 /// Whether `u` dashes: motion state 8 (MT_DASH), the demo's sprint on the ground (as
-/// play_skills.rs's refill reads it), not knocked down.
+/// play_skills.rs's refill reads it).
 fn dashing(u: &Player) -> bool {
-    !knocked_down(u) && matches!(u.action, Action::None) && matches!(u.gait, Gait::Sprint)
+    matches!(u.action, Action::None) && matches!(u.gait, Gait::Sprint)
 }
 
 /// Where a character's body is (its physics body's place, char vtable +0x40): its position, raised
@@ -284,7 +284,7 @@ fn charge(mut commands: Commands, mut player: ResMut<Player>, mut squad: ResMut<
             let v = unit(&mut player, &mut squad, j);
             // characters (alive, not on the ground: a body flagged for the ragdoll, +0x7d8 & 3, is
             // left out), not in his squad (FUN_0005beb0: the demo's sides stand for the squads)
-            if v.dead || knocked_down(v) || v.team == team || v.loaded.is_none() {
+            if v.dead || v.team == team || v.loaded.is_none() {
                 continue;
             }
             let d = body(v) - from;

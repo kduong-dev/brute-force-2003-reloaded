@@ -80,4 +80,6 @@
       and the walls, not the hand-over.
   - With `BF_DEATHMATCH=1` there is no death camera.
 * `BF_COMBAT_LOG=1` prints hits (each with its factors: the hit part struck, the own side's
-  x0.7, the difficulty step; play.md **Damage**), knockdowns and dives.
+  x0.7, the difficulty step; play.md **Damage**), an AI squad member's reaction to each hit (the
+  events it posts, the draw, the dodge or why none: [hits-and-deaths.md](hits-and-deaths.md), #471;
+  the "knocked down" lines are gone with the knock-down) and dives.

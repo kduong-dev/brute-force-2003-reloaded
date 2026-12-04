@@ -1,6 +1,7 @@
 //! The enemy species' own behaviour (#129: the Shrike Soldier and Shrike Heavy, the first of
 //! them), for a character of a type other than the squad's (`OTHER`: a test map NPC of any
-//! type). The squad keeps its own rules (its root-motion locomotion and its ragdoll knock-down).
+//! type). The squad keeps its own rules (its root-motion locomotion; a hit on an AI member is
+//! play_squad_hit.rs's, which never knocks it down: #471).
 //! Sources: the spec and footage in `todo/129-shrikes/` (spec.md, notes.md), the leads in
 //! `todo/110-enemy-species/leads.md` and `todo/128-enemy-types/leads.md`, and the functions cited
 //! (viewer/docs/code-map/README.md).
@@ -441,7 +442,7 @@ pub fn hold(u: &mut Player) {
 
 /// Whether a hit reaction's clip (a stun or a knock-down: `reaction`) is playing now, not merely due
 /// (`reacting`'s `pending`): it replaces the MOTION the character was in, so a skill's whole-body motion
-/// is cut by it as it is by a ragdoll knock-down (play_skills.rs `step`, `SkillKind::cut`, #374). It is
+/// is cut by it (play_skills.rs `step`, `SkillKind::cut`, #374). It is
 /// also the reaction goal (GOAL_STUN or GOAL_KNOCKDOWN, drawn from a damage event) the goal machine
 /// pushed over the running one (FUN_0003b580), which it starts again when this is over
 /// (play_restart.rs, #385); not while the event is only due (its draw may come to NOOP, which pushes
@@ -802,7 +803,7 @@ fn start_once(u: &mut Player, l: &Loaded, mt: i64, log: bool) {
     u.enemy.velocity = Vec3::ZERO;
     if reaction(mt) {
         u.enemy.drive = None;
-        // (the gun lowered, a throw or reload cut short as the knock-down's ragdoll cut them)
+        // (the gun lowered, a throw or reload cut short by the reaction's clip)
         u.reloading = None;
         u.cancel_switch();
         u.cancel_throw();

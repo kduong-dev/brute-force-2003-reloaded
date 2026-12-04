@@ -30,10 +30,10 @@ h_fb24bcb7; its trail grenade_trail with f6dbdb17. Measured from the recording
   The tint quad keeps the picture's alpha (`KeepAlpha`, play_grenade.rs), which carries the
   glare's key (#289, levels.md § The glare). The game lays the tint over the finished picture,
   after the glare; the demo multiplies it in before, so while it's on the glare dims with it.
-* **Nobody is knocked down by it** (the recording's Tex and an enemy ~1 m away stayed up; a
-  hit of 15 HP or more floors a body two times in three otherwise). The ring's hit holds the
-  body's knock-down cooldown for the call, so a knock-down already pending from another hit
-  that frame is kept and the log doesn't claim one.
+* **Nobody is knocked down by it** (the recording's Tex and an enemy ~1 m away stayed up). Before #471
+  a hit of 15 HP or more floored a body two times in three and the ring's hit held the body's
+  knock-down cooldown to keep it up; the game moves no living body with a blast, so none is knocked
+  down by any now and the cooldown trick is gone.
 * **The dome** (`src/ale_fx.rs`, Sonic only, by node name):
   * sonic_grenade.emt has no rate and no initial count; its emit count (e7221f95, keyed
     27.6 -> 38.3 over 0.007-0.297 s) is read as the opening burst (28 particles, the rule

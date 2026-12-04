@@ -384,9 +384,13 @@ its first 20 s.
   `brutus` the bottom), whatever type holds them. `BF_TEST_FACE_CAM=<s>,me,1.1,-0.4` puts the free camera at the
   controlled character's face for the mouth ([faces.md](faces.md)).
 * `BF_CHATTER_CHANCE=<percent>`: every line's chance (100: each passes the roll).
-* `BF_TEST_HURT=<character>,<amount>[:fall],<s>[,<s>...][;...]`: hits that squad member (name
+* `BF_TEST_HURT=<character>,<amount>[:fall][:by=<who>],<s>[,<s>...][;...]`: hits that squad member (name
   or 0-3, the controlled one too) for `amount` at those times, a bare hit with no attacker as the
-  trainer's `hit` (`:fall`: a landing's record, ef32191d and the death cry ed35ffae).
+  trainer's `hit` (`:fall`: a landing's record, ef32191d and the death cry ed35ffae). `:by=` names an
+  attacker (#471): a squad character (name or 0-3: a friendly hit, which an AI member answers by its command
+  mode's EVT_DAMAGED_BY_PC entry), the victim itself (its own grenade: nothing), `foe` (the first living test
+  map NPC) or `npc<n>`: [squad/hits-and-deaths.md](squad/hits-and-deaths.md) says what the member does,
+  and `BF_COMBAT_LOG=1` prints it.
 * `BF_TEST_SPEAK=<s>,<who>,<sound>[;...]`: at `s` seconds (the controlled character's clock) `who`
   (`me`, a squad name or 0-3, `all`) says the sound (its hex id, `h_` or not) on its voice at priority
   10, as a line's sound starts (`voice_start`: the voice, the speech icon, the mouth) but with no gate

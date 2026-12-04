@@ -225,9 +225,6 @@ pub struct GunUse {
     pub grabbed: bool,
     release_due: bool,
     grab_due: bool,
-    /// cut short (knocked down: play.rs `update_player`): `swap` ends it. (Control handed over
-    /// doesn't: the character finishes it under the AI, as the game's use update runs for anyone)
-    pub cancelled: bool,
 }
 
 impl GunUse {
@@ -677,7 +674,7 @@ fn start_use(p: &mut Player, game: &Game, target: Entity, class: i64, log: bool)
         println!("t {:.2}: {} starts the pickup: class {class} to slot {slot} (slot {} in hand, mode {mode})", p.sim_time, unit_name(p), p.weapon + 1);
     }
     p.gun_use = Some(GunUse { target, slot: slot - 1, class, timeout: USE_TIMEOUT, clip: None, time: 0.0, released: false, grabbed: false,
-                              release_due: false, grab_due: false, cancelled: false });
+                              release_due: false, grab_due: false });
 }
 
 /// The use's frame, from play.rs `step_player` (FUN_00120290 and the clip): the slot it goes to
@@ -686,10 +683,6 @@ fn start_use(p: &mut Player, game: &Game, target: Entity, class: i64, log: bool)
 /// (acted on by `swap`). Gives up at USE_TIMEOUT if the clip hasn't started.
 pub(super) fn step(p: &mut Player, l: &Loaded, game: &Game, dt: f32) {
     let Some(mut u) = p.gun_use.take() else { return };
-    if u.cancelled {
-        p.gun_use = Some(u);
-        return;
-    }
     if let Some(c) = &u.clip {
         u.time += dt * c.speed;
         if !u.released && u.time >= c.release {
@@ -756,10 +749,6 @@ fn swap(mut commands: Commands, mut player: ResMut<Player>, mut squad: ResMut<Sq
             p.gun_use = Some(u);
             continue;
         };
-        if u.cancelled && u.released && !u.grabbed {
-            u.grabbed = true;
-            u.grab_due = true;
-        }
         if std::mem::take(&mut u.release_due) {
             release(&mut commands, p, &mut l, &game.0, &mut reserve, &globals, guns.mission, guns.log);
         }
@@ -771,12 +760,12 @@ fn swap(mut commands: Commands, mut player: ResMut<Player>, mut squad: ResMut<Sq
                 held_name.0 = ammo::NAME_TIME;
             }
         }
-        let done = u.cancelled || u.clip.as_ref().is_some_and(|c| u.time >= c.overlay.duration);
+        let done = u.clip.as_ref().is_some_and(|c| u.time >= c.overlay.duration);
         p.loaded = Some(l);
         if !done {
             p.gun_use = Some(u);
         } else if guns.log {
-            println!("t {:.2}: {}'s pickup ends{}", p.sim_time, unit_name(p), if u.cancelled { " (cut short)" } else { "" });
+            println!("t {:.2}: {}'s pickup ends", p.sim_time, unit_name(p));
         }
     }
 }
@@ -1093,7 +1082,7 @@ mod tests {
         let clip = |holds| PickupClip { overlay: OverlayClip { clip: 0, duration: 1.0, events: vec![], mask: vec![], upper: vec![], whole: vec![] },
                                         name: String::new(), speed: 1.0, release: 0.2, grab: 0.6, holds };
         let mut u = GunUse { target: Entity::PLACEHOLDER, slot: 0, class: 1, timeout: USE_TIMEOUT, clip: None, time: 0.0, released: false,
-                             grabbed: false, release_due: false, grab_due: false, cancelled: false };
+                             grabbed: false, release_due: false, grab_due: false };
         assert!(!u.holds_still());
         u.clip = Some(clip(true));
         assert!(u.holds_still());

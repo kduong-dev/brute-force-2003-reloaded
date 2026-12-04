@@ -113,5 +113,5 @@
 * **Tab** (the game's B) steps to the next item carried, every category in the store's order,
   and drops a charge in progress, G then dead until it's let go (#196: [play.md](../play/item-box-and-item-list.md), **The
   item box and the item list**; the T key that stepped the grenade types is gone, the game has
-  no such button). A throw cut short (knocked down, or control handed over, before the grenade
+  no such button). A throw cut short (an enemy's hit reaction, or control handed over, before the grenade
   leaves the hand) puts the grenade back.

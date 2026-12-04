@@ -1549,6 +1549,8 @@ mod fallback;
 mod vary;
 #[path = "play_restart.rs"]
 mod restart;
+#[path = "play_squad_hit.rs"]
+mod squad_hit;
 #[path = "play_throw.rs"]
 mod throw;
 #[path = "play_alarm.rs"]
@@ -2458,14 +2460,6 @@ pub const METER_TIME: f32 = 1.0;
 /// recordings agree: "BRUTUS" shows at 22.867 s and the cut is at 23.367 s in `Friendly Fire 2
 /// + Death Cam.mp4`, "HAWK" at 31.847 s and 32.333 s. (It was 0.6, unmeasured.)
 const SELECT_TIME: f32 = 0.5;
-/// a single hit this hard can knock a character down (the L-Shot's 23-27 and Bower's 16-20 can,
-/// the rifles' 2-13 can't; capture: L-Shot hits floor a squadmate for ~0.6 s before they get up)
-const KNOCKDOWN_DAMAGE: f32 = 15.0;
-/// How long a knocked-down squad member lies limp (s), then how long the get-up's blend from
-/// the lying pose into the animation takes: the demo's (the capture's L-Shot hits floor a
-/// squadmate for ~0.6 s before they get up; the game's knock-down is a clip, #129).
-const KNOCK_DOWN_TIME: f32 = 0.7;
-const GET_UP_TIME: f32 = 0.45;
 /// grenade landing this close makes a squadmate dive away (EVT_GRENADE_NEAR -> GOAL_DIVE)
 pub const DIVE_RADIUS: f32 = 6.0;
 /// characters' height for shots (m above the ground)
@@ -3075,12 +3069,9 @@ struct Player {
     /// character in e34 read 1 live in #141). The crosshair turns yellow on a 2 or a 4
     /// (play_reticle.rs): only a test hook sets one (BF_TEST_NPC_RADAR, play_testtools.rs)
     radar_contact: u8,
-    /// knocked down: limp, then getting up (requested with the hit's push)
-    knock: Option<Knock>,
-    knock_request: Option<Vec3>,
-    knock_cooldown: f32,
     /// AI stance and reactions: kneel wanted, seconds standing still (+ this member's extra
-    /// delay), heading to face when idle, dodge (left?) / dive away from a point
+    /// delay), heading to face when idle, dodge (left?: a hit's, play_squad_hit.rs, or a near
+    /// miss's) / dive away from a point
     crouch_wanted: bool,
     still_time: f32,
     kneel_jitter: f32,
@@ -3436,7 +3427,7 @@ impl Player {
             height: 0.0, vy: 0.0, air_velocity: Vec3::ZERO, last_velocity: Vec3::ZERO, facial: Default::default(), sim_time: 0.0,
             move_input: Vec2::ZERO, sprint: false, walk: false, aim: false, jump_pressed: false, jump_buffer: 0.0, dodge_pressed: false,
             next_surface: false, fire: false, switch_pressed: false, twist: 0.0,
-            weapon: 0, weapon_dirty: true, holding: true, switching: None, stow: StowPlaces::default(), second: None, ammo: vec![], regen: vec![], reloading: None, grenades: vec![], medkits: 0, others: vec![], stocked: false, item: None, item_use: false, using: None, item_in_hand: false, item_used: false, item_let_go: false, use_face: false, vision_assist: false, medkit_kind: 0, use_stack: Item::Medkit, test_medkit_used: false, throw_held: false, charge: 0.0, meter_after: (0.0, 0.0), place_latch: false, throwing: None, ai_throw: false, pending_release: None, thrown: vec![], select: None, asks: vec![], replay: HashMap::new(), voice: None, voice_priority: 0, speaking: 0.0, health: 100.0, max_health: 100.0, bio: 0.0, stamina: 100.0, max_stamina: 100.0, skill: Default::default(), powers: Default::default(), dead: false, vaporised: false, vaporise: None, ragdoll: None, shoves: vec![], death_push: Vec3::ZERO, last_world: vec![], radar_contact: 1, knock: None, knock_request: None, knock_cooldown: 0.0, crouch_wanted: false, still_time: 0.0, kneel_jitter: 0.0, face_yaw: None, dodge_request: None, dive_from: None, idle_pause: 0, idle_left: 0.0, blood: vec![], thud: false, body_at: None, dead_for: 0.0, dna_done: false, prev_xz: Vec2::ZERO, sliding: 0.0, slide_amount: 0.0, slide_active: false, slide_vel: Vec3::ZERO, slide_yaw: 0.0, fall_from: 0.0, was_air: false, face: None, face_drop: 0.0, slide_on: false, slide_fx: None, pool_done: false, ai_delay: 0.0, ai_burst: false, ai_phase: 0.0, reload_pressed: false, use_held: false, reload_wanted: false, hud_list: 0.0, show_help: false, switch_sound_in: -1.0, cooldown: 0.0, aim_hold: 0.0, muzzle_off: 0.0, aim_weight: 0.0, mirror: 0.0, hand: 0.0, reach: Default::default(), aim_residual: 0.0, recoil: 0.0, flash: 0.0, lift_now: 0.0,
+            weapon: 0, weapon_dirty: true, holding: true, switching: None, stow: StowPlaces::default(), second: None, ammo: vec![], regen: vec![], reloading: None, grenades: vec![], medkits: 0, others: vec![], stocked: false, item: None, item_use: false, using: None, item_in_hand: false, item_used: false, item_let_go: false, use_face: false, vision_assist: false, medkit_kind: 0, use_stack: Item::Medkit, test_medkit_used: false, throw_held: false, charge: 0.0, meter_after: (0.0, 0.0), place_latch: false, throwing: None, ai_throw: false, pending_release: None, thrown: vec![], select: None, asks: vec![], replay: HashMap::new(), voice: None, voice_priority: 0, speaking: 0.0, health: 100.0, max_health: 100.0, bio: 0.0, stamina: 100.0, max_stamina: 100.0, skill: Default::default(), powers: Default::default(), dead: false, vaporised: false, vaporise: None, ragdoll: None, shoves: vec![], death_push: Vec3::ZERO, last_world: vec![], radar_contact: 1, crouch_wanted: false, still_time: 0.0, kneel_jitter: 0.0, face_yaw: None, dodge_request: None, dive_from: None, idle_pause: 0, idle_left: 0.0, blood: vec![], thud: false, body_at: None, dead_for: 0.0, dna_done: false, prev_xz: Vec2::ZERO, sliding: 0.0, slide_amount: 0.0, slide_active: false, slide_vel: Vec3::ZERO, slide_yaw: 0.0, fall_from: 0.0, was_air: false, face: None, face_drop: 0.0, slide_on: false, slide_fx: None, pool_done: false, ai_delay: 0.0, ai_burst: false, ai_phase: 0.0, reload_pressed: false, use_held: false, reload_wanted: false, hud_list: 0.0, show_help: false, switch_sound_in: -1.0, cooldown: 0.0, aim_hold: 0.0, muzzle_off: 0.0, aim_weight: 0.0, mirror: 0.0, hand: 0.0, reach: Default::default(), aim_residual: 0.0, recoil: 0.0, flash: 0.0, lift_now: 0.0,
             spin: 0.0, spin_angle: 0.0, shots: vec![], launches: vec![], pending_hits: vec![], shots_fired: 0, fire_state: Default::default(),
             surface: usize::MAX, foot_prev: [1.0; 2], sound_queue: vec![], rng: 0x1234_5678, step_mute: 0.0,
             cam_yaw: 0.0, cam_pitch: 0.0, rig: Default::default(), head_height: 2.0,
@@ -3496,7 +3487,7 @@ impl Player {
         p
     }
 
-    /// A weapon switch cut short - knocked down, or by a hit reaction (play_enemies.rs): between its
+    /// A weapon switch cut short - by a hit reaction (play_enemies.rs), or control handed over: between its
     /// `drop_weapon` and its grab the gun in hand had been let go (`holding` false) and the other not
     /// yet taken, and the grab that would have taken it never comes, which left both guns stowed
     /// for good (found in #409's review: the squad's own switch clips had the hole, and Kingman's
@@ -3509,7 +3500,7 @@ impl Player {
         }
     }
 
-    /// A grenade throw (or set-down) cut short - knocked down, or control handed over - before
+    /// A grenade throw (or set-down) cut short - by a hit reaction, or control handed over - before
     /// the grenade left the hand: it goes back into the inventory (the count dropped at the
     /// button).
     fn cancel_throw(&mut self) {
@@ -3915,20 +3906,20 @@ struct Seen {
     /// where its feet stand (the foot of the cylinder `ray_body` uses): a third character in an
     /// AI's muzzle corridor is this cylinder (play_brain.rs `corridor`)
     feet: Vec3,
-    /// a body in the world for a corridor to meet: alive, in the world and on its feet (a
-    /// character knocked down lies as a ragdoll, which the demo's corridor doesn't meet). Unlike
-    /// `target` it holds for a test map dummy, which is a character all the same
+    /// a body in the world for a corridor to meet: alive and in the world (a living character is
+    /// always on its feet or in a clip: nothing knocks one down, #471). Unlike `target` it holds
+    /// for a test map dummy, which is a character all the same
     solid: bool,
     /// its brain is in a goal that shortens FUN_0002e330's T for whoever has it as a target
     /// (FUN_0002e2e0: ATTACK_COVER, DEBUG1's cover half, a stun, a knock-down, a dodge:
     /// `brain::quick`)
     quick: bool,
-    /// a target for the AI at all: alive, on its feet, not held by a test hook, in the world (a
+    /// a target for the AI at all: alive, not held by a test hook, in the world (a
     /// squad member waiting for its spawn-trigger isn't: `Player::absent`), and not a test map
     /// dummy (play_testtools.rs: a dummy is the player's target; one set to fight is everyone's)
     target: bool,
-    /// alive and in the world: a brain keeps it as a contact while it is, knocked down or not
-    /// (the scan drops a contact only when it's dead, FUN_00044140; play_brain.rs)
+    /// alive and in the world: a brain keeps it as a contact while it is (the scan drops a contact
+    /// only when it's dead, FUN_00044140; play_brain.rs)
     alive: bool,
     /// how visible it is (the skill's +0xe4, which the stamina update pushes into its combat
     /// target each frame, 0x11a934-0x11a94a: `skills::visibility`): 1, or a stealthed Hawk's
@@ -3948,9 +3939,9 @@ fn sight_list<'a>(units: impl Iterator<Item = &'a Player>) -> Vec<Seen> {
         hips: missile::root_point(u),
         head: brain::ray_point(u),
         feet: u.position + Vec3::Y * (GROUND + u.height),
-        solid: !u.dead && !u.absent && !knocked_down(u),
+        solid: !u.dead && !u.absent,
         quick: brain::quick(u),
-        target: !u.dead && !knocked_down(u) && !u.test_hold && !u.absent && u.npc.is_none_or(|n| n.fight),
+        target: !u.dead && !u.test_hold && !u.absent && u.npc.is_none_or(|n| n.fight),
         alive: !u.dead && !u.absent,
         visibility: skills::visibility(u),
         stealth: brain::stealth(u),
@@ -5658,8 +5649,9 @@ fn land_ai_shot(u: &mut Player, h: &PendingHit, game: &Game, difficulty: &damage
 /// A shot of the controlled character's landing on squad member (or NPC) `m`
 /// (`Player::pending_hits`, and a bolt's hit, play_bolts.rs): as `land_ai_shot` (a squadmate's
 /// hurt line the friendly fire one, e2d9fb13, by FUN_00125ad0's table: play_chatter.rs); the test
-/// map's instant kill makes one hit enough (a stamina shield's share too); and shot by the player
-/// they sidestep one time in three (EVT_DAMAGED_BY_PC -> GOAL_DODGE).
+/// map's instant kill makes one hit enough (a stamina shield's share too). A member that survives
+/// it sidesteps by its command mode's personality (EVT_DAMAGED_BY_PC -> GOAL_DODGE: `hurt`'s
+/// play_squad_hit.rs).
 fn land_player_shot(m: &mut Player, h: &PendingHit, game: &Game, difficulty: &damage::Difficulty, now: f32, instant_kill: bool) {
     let at = m.position + h.local;
     let mut hit = h.hit;
@@ -5677,9 +5669,6 @@ fn land_player_shot(m: &mut Player, h: &PendingHit, game: &Game, difficulty: &da
     }
     if let Some(by) = h.hit.by.filter(|_| h.hit.friendly >= 1.0) {
         brain::attacked(m, by, true);
-    }
-    if !m.dead && m.knock_request.is_none() && m.random(3) == 0 {
-        m.dodge_request = Some(m.random(2) == 0);
     }
 }
 
@@ -5724,19 +5713,15 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     // take the loaded character out so the step can borrow it and mutate the player freely (one
     // out of the world yet, `Player::absent`, steps too: its step runs the game's clock, and no
     // input reaches it, play_script.rs `blocks_input`)
-    if !player.dead && !knocked_down(&player) {
+    if !player.dead {
         if let Some(l) = player.loaded.take() {
-            step_player(&mut player, &l, &game.0, kits, dt, true, &mut transforms);
+            step_player(&mut player, &l, &game.0, kits, dt, &mut transforms);
             move_log(&player, &l, dt);
             player.loaded = Some(l);
             // (#387) its movement noise: the brain's off-update for the character a player drives
             // (0x1a30a -> FUN_0001aeb0), by the motion this step gave it (play_hearing.rs)
             hearing::movement(&mut player, dt);
         }
-    } else if !player.dead {
-        // knocked down: no step, the ragdoll has the body (below), but its face controller ticks
-        // as every living character's does (play_faces.rs `tick`)
-        faces::tick(&mut player, dt);
     }
     // who can see whom (the squad AI and the test map's NPCs fire only at a hostile in sight)
     let sight = sight_list(std::iter::once(&*player).chain(squad.0.iter()));
@@ -5777,14 +5762,9 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         // what the last frame left in char+0x720 is the feelers', #344)
         m.router.avoid.factor = m.speed_boost;
         m.speed_boost = 1.0;
-        if m.dead || knocked_down(m) {
-            // (knocked down, alive: its face controller ticks all the same, play_faces.rs `tick`)
-            if !m.dead {
-                faces::tick(m, dt);
-            } else {
-                // (#384: a brain stopped by death lets its cover point go, play_cover.rs `dead`)
-                cover::dead(m, nav.graph.as_mut());
-            }
+        if m.dead {
+            // (#384: a brain stopped by death lets its cover point go, play_cover.rs `dead`)
+            cover::dead(m, nav.graph.as_mut());
             continue;
         }
         // one out of the world yet, waiting for its spawn-trigger (#222): no AI and no step, its
@@ -5823,6 +5803,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         // holds fire
         if m.in_squad() && m.brain.is_none() {
             orders::update(m, &game.0, dt, clock);
+            // (#471) its DODGE cooldown, as the brain's timer list ticks it (play_squad_hit.rs)
+            squad_hit::tick(m, dt);
         }
         let (target, toward) = orders::gate(m, target, toward);
         // (BF_TEST_TARGET's squadmate stands still in the line of fire; play_sentry.rs's test
@@ -5910,7 +5892,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             orders::toggle_goal(m);
         }
         let Some(l) = m.loaded.take() else { continue };
-        step_player(m, &l, &game.0, kits, dt, true, &mut transforms);
+        step_player(m, &l, &game.0, kits, dt, &mut transforms);
         gait_log(m);
         // (only the player's grenades and an AI thrower's are launched: play_grenade.rs `launch_grenades`)
         m.thrown.retain(|t| t.team.is_some());
@@ -5992,7 +5974,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             if m.team != team {
                 brain::attacked(m, shooter, false);
             }
-            if m.knock.is_some() || m.dodge_request.is_some() {
+            if m.dodge_request.is_some() {
                 continue;
             }
             if m.random(SHOT_AT_DODGE_ODDS) == 0 {
@@ -6084,18 +6066,14 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         let Some(m) = squad.0.get_mut(h.member) else { continue };
         land_player_shot(m, &h, &game.0, &difficulty, now, instant_kill);
     }
-    // shots hitting a body on the ground push it (anyone's: the dead, and the knocked down; a
-    // bolt's on its sweep, play_bolts.rs): the demo's placeholder (play_ragdoll.rs `Ragdoll::shot`)
+    // shots hitting a body on the ground push it (anyone's: the dead; a bolt's on its sweep,
+    // play_bolts.rs): the demo's placeholder (play_ragdoll.rs `Ragdoll::shot`)
     let shots: Vec<(Vec3, Vec3, f32)> = std::iter::once(&*player).chain(squad.0.iter())
         .flat_map(|u| u.shots.iter().filter(|s| !s.swept()).map(|s| (s.origin, s.dir, s.dist))).collect();
     for u in std::iter::once(&mut *player).chain(squad.0.iter_mut()) {
         // (its name for the log, taken before its body is borrowed)
         let name = if std::env::var("BF_RAGDOLL_LOG").is_ok() { unit_name(u) } else { String::new() };
-        let body = match (u.ragdoll.as_mut(), u.knock.as_mut()) {
-            (Some(r), _) => r,
-            (None, Some(k)) => &mut k.ragdoll,
-            _ => continue,
-        };
+        let Some(body) = u.ragdoll.as_mut() else { continue };
         for &(origin, dir, dist) in &shots {
             if let Some(at) = body.shot(origin, dir, dist) {
                 // it bleeds where it's hit, as the living do (a bullet's hit: ammo type 1)
@@ -6106,57 +6084,20 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             }
         }
     }
-    // bodies: the dead fall limp (the game's ragdoll, play_ragdoll.rs); the knocked down go limp,
-    // then get back up
+    // bodies: the dead fall limp (the game's ragdoll, play_ragdoll.rs). Nothing living does: the game
+    // never knocks one of the squad down (#471, play_squad_hit.rs)
     for u in std::iter::once(&mut *player).chain(squad.0.iter_mut()) {
-        u.knock_cooldown -= dt;
         let Some(l) = u.loaded.take() else { continue };
         let surface_land = game.0.surfaces.get(u.surface).map(|s| s.jump_land.clone()).unwrap_or_default();
         // (the model is drawn raised by its sole lift: the ragdoll starts where it's drawn; where
         // the level has no collision, its floor is the feet's)
         let frame = Mat4::from_rotation_translation(Quat::from_rotation_y(u.yaw), u.position + Vec3::Y * (u.height + u.lift_now));
         let floor = u.position.y + GROUND;
-        if let (Some(push), false) = (u.knock_request.take(), u.dead) {
-            if !u.last_world.is_empty() {
-                let start = ragdoll::Start::Knock { push: push + u.last_velocity };
-                // (one knocked down stands up where its pelvis lies: its body meets the level's
-                // blockers as a living character's does, a player's character's not the hinters:
-                // `Mover::body`, #298, #341; kept up as control passes, below)
-                let ragdoll = ragdoll::Ragdoll::new(&l.model, &u.last_world, frame, &ragdoll::parts(&game.0, u), start, floor)
-                    .as_body(world::Mover::of(u.controlled).body());
-                u.knock = Some(Knock { ragdoll, time: 0.0, lying: None });
-                u.thud = false;
-                u.action = Action::None;
-                u.crouch_wanted = false;
-                u.cancel_switch();
-                u.cancel_throw();
-                // (a weapon pickup ends: FUN_000c4f10; play_weapon_pickups.rs `swap`)
-                if let Some(g) = u.gun_use.as_mut() {
-                    g.cancelled = true;
-                }
-                // (and a special use, with no event: #145, play_special_use.rs `knocked`; and a Power
-                // Blade swing, its overlay cut: play_power_blade.rs `knocked`)
-                special_use::knocked(u);
-                power_blade::knocked(u);
-            }
-        }
         if u.dead {
             // (a vaporised body is never built: `Player::vaporised`)
             if u.ragdoll.is_none() && !u.vaporised && !u.last_world.is_empty() {
-                // the knocked down die where they lie
-                u.ragdoll = Some(match u.knock.take() {
-                    // (one that dies knocked down is a corpse now: no blocker holds it, #298)
-                    Some(k) => {
-                        if std::env::var("BF_RAGDOLL_LOG").is_ok() {
-                            println!("ragdoll {}: died knocked down, its body a thing's now (the level's blockers let it through)", unit_name(u));
-                        }
-                        k.ragdoll.as_body(world::Body::Thing)
-                    }
-                    None => {
-                        let start = ragdoll::Start::Death { velocity: death_velocity(u) };
-                        ragdoll::Ragdoll::new(&l.model, &u.last_world, frame, &ragdoll::parts(&game.0, u), start, floor)
-                    }
-                });
+                let start = ragdoll::Start::Death { velocity: death_velocity(u) };
+                u.ragdoll = Some(ragdoll::Ragdoll::new(&l.model, &u.last_world, frame, &ragdoll::parts(&game.0, u), start, floor));
             }
             // (its name for the log, taken before its ragdoll is borrowed)
             let name = if std::env::var("BF_RAGDOLL_LOG").is_ok() { unit_name(u) } else { String::new() };
@@ -6172,60 +6113,12 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                 apply_pose(&l, &r.local_pose(), &mut transforms);
                 body_thud(r, &mut u.thud, &mut u.body_at, &surface_land, &mut u.sound_queue, &mut u.rng);
             }
-        } else if let Some(mut k) = u.knock.take() {
-            k.time += dt;
-            if k.time < KNOCK_DOWN_TIME {
-                // (control may have passed to or from it since it fell: #341)
-                k.ragdoll.set_body(world::Mover::of(u.controlled).body());
-                k.ragdoll.step(dt);
-                apply_pose(&l, &k.ragdoll.local_pose(), &mut transforms);
-                body_thud(&k.ragdoll, &mut u.thud, &mut u.body_at, &surface_land, &mut u.sound_queue, &mut u.rng);
-                u.knock = Some(k);
-            } else {
-                // getting up: stand where the body lies, blend the lying pose into the animation
-                if k.lying.is_none() {
-                    let mut lying = k.ragdoll.local_pose();
-                    let r = k.ragdoll.root_model();
-                    let root = l.model.parent.iter().position(|p| p.is_none()).unwrap_or(0);
-                    u.position += Quat::from_rotation_y(u.yaw) * Vec3::new(r.x, 0.0, r.z);
-                    if let Some(b) = lying.get_mut(root) {
-                        b.1.x -= r.x;
-                        b.1.z -= r.z;
-                    }
-                    k.lying = Some(lying);
-                    u.layers.clear();
-                    u.gait = Gait::Idle;
-                }
-                let w = ((k.time - KNOCK_DOWN_TIME) / GET_UP_TIME).clamp(0.0, 1.0);
-                let w = w * w * (3.0 - 2.0 * w);
-                let still = std::mem::replace(&mut u.move_input, Vec2::ZERO);
-                // (a second step in the frame: its face has ticked already, in the first step or,
-                // the frame the get-up starts, as one knocked down; here it's only drawn)
-                step_player(u, &l, &game.0, &[], dt, false, &mut transforms);
-                u.move_input = still;
-                if let Some(lying) = &k.lying {
-                    for (e, (q0, t0)) in l.joints.iter().zip(lying) {
-                        if let Ok(mut tr) = transforms.get_mut(*e) {
-                            let q1 = if q0.dot(tr.rotation) < 0.0 { -tr.rotation } else { tr.rotation };
-                            tr.rotation = q0.slerp(q1, w);
-                            tr.translation = t0.lerp(tr.translation, w);
-                        }
-                    }
-                }
-                if k.time < KNOCK_DOWN_TIME + GET_UP_TIME {
-                    u.knock = Some(k);
-                } else {
-                    u.knock_cooldown = 2.0;
-                    u.thud = false;
-                    u.body_at = None;
-                }
-            }
         }
         u.loaded = Some(l);
     }
-    let player_first = !player.dead && !knocked_down(&player);
+    let player_first = !player.dead;
     let mut units: Vec<&mut Player> = std::iter::once(&mut *player).chain(squad.0.iter_mut())
-        .filter(|u| !u.dead && !knocked_down(u)).collect();
+        .filter(|u| !u.dead).collect();
     collide(&mut units, player_first);
     // on the map: stand on the floor under the feet (terrain, or an object's floor within a
     // step; the game's collision surfaces, floors up to 65 degrees), fall off ledges, slide down
@@ -6237,8 +6130,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             let y0 = u.position.y;
             let feet = u.position.y + GROUND + u.height.max(0.0);
             u.sliding -= dt;
-            // a character the AI steers (a follower, an enemy, a cutscene's walk; not one a fall, a
-            // slide or a knock is carrying) keeps to ground with a floor under its middle, as before
+            // a character the AI steers (a follower, an enemy, a cutscene's walk; not one a fall or a
+            // slide is carrying) keeps to ground with a floor under its middle, as before
             // #264 (a steep face is as the edge of the map), and stops at a drop ahead
             // (`ledge_ahead`), where the game's routes keep its AI off a drop (#264: m09_a's
             // followers walked off the start's platform down a 72-degree face, ~30 m into the
@@ -6247,7 +6140,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             // which the game's slide should take down it (e40's Shrikes at (-12.9, 56.7))
             let who = world::Mover::of(u.controlled);
             let here = a.floor_at(u.position.x, u.position.z, feet + STEP_UP, who);
-            let steered = !(player_first && i == 0) && !air && !u.slide_active && u.knock.is_none();
+            let steered = !(player_first && i == 0) && !air && !u.slide_active;
             let probe = steered && u.slide_amount <= 0.0 && !here.is_some_and(|f| world::Arena::slides(f.2));
             let moved = Vec2::new(u.position.x, u.position.z) - u.prev_xz;
             let off = steered && here.is_none();
@@ -6263,7 +6156,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             // on the ground, followed along the way they came in steps of at most GROUND_STEP, so
             // where they leave it doesn't hang on the frame rate (`ground_walk`)
             // (not one the AI steers: it keeps to the frame's own test, as before #264)
-            let feet = if air || u.knock.is_some() { if u.face.is_some() { face_walk(&a, u, feet) } else { feet } }
+            let feet = if air { if u.face.is_some() { face_walk(&a, u, feet) } else { feet } }
                 else if steered { feet } else { ground_walk(&a, u, feet) };
             // the floor under the feet; else one under the body's middle part (a rim it's half
             // over, a sliver of steep ground beside a floor: FUN_0012b950's ledge grace, LEDGE_GRACE,
@@ -6291,7 +6184,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             // going up) isn't taken: back where they were (#285, `Arena::clear`). The game's sweep
             // moves the body up the slope with its move, and the overhang stops it (FUN_0012cd10,
             // FUN_00153810); here the move is swept level and the feet raised after
-            if !steep && !air && u.knock.is_none() && g > feet + 1e-3
+            if !steep && !air && g > feet + 1e-3
                 && !a.clear(Vec2::new(u.position.x, u.position.z), BODY_RADIUS, g, g + BODY_HEIGHT, STEP_UP, world::Mover::of(u.controlled)) {
                 held_log(u, &format!("a step up {:.2} m into a wall (Arena::clear)", g - feet));
                 u.position.x = u.prev_xz.x;
@@ -6302,11 +6195,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             if !steep && !air && u.face.take().is_some() && std::env::var("BF_SLIDE_LOG").is_ok() {
                 println!("t {:.2}: {} off the face on its feet at {:.2}", u.sim_time, unit_name(u), u.position);
             }
-            if steep && (air || u.knock.is_none()) {
+            if steep {
                 slide_on_face(u, g, n, feet, air);
-            } else if steep {
-                // getting up on it: kept on it until they move
-                u.position.y = g - GROUND;
             } else if air {
                 // in the air: keep the height above the world, over whatever floor is below (off
                 // a face onto a floor: falling the rest, the free fall's `vy` going on)
@@ -6316,7 +6206,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                 u.height = feet - g;
                 u.position.y = g - GROUND;
                 u.was_air = true;
-            } else if feet - g > STEP_UP && u.knock.is_none() {
+            } else if feet - g > STEP_UP {
                 // walked off a ledge: fall from here
                 u.action = Action::JumpFall;
                 u.vy = 0.0;
@@ -6358,7 +6248,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             // the step within the move; the game's sweep moves the body up the floor and the rock
             // holds it, FUN_00153810) goes back where it stood
             let feet = u.position.y + GROUND + u.height.max(0.0);
-            if !u.action.airborne() && u.knock.is_none()
+            if !u.action.airborne()
                 && a.inside_span(Vec2::new(u.position.x, u.position.z), feet + STEP_UP, feet + BODY_HEIGHT).is_some()
                 && a.inside_span(u.prev_xz, y0 + GROUND + STEP_UP, y0 + GROUND + BODY_HEIGHT).is_none() {
                 held_log(u, "the floor carried it into a rock's solid");
@@ -6721,8 +6611,8 @@ fn slide(u: &mut Player, a: &world::Arena, g: f32, start: f32, n: Vec3, material
 }
 
 /// Whether `u` stands with no ground move of its own this step, for the slide's amount (`slide`):
-/// idle on its feet or kneeling, not sliding, not knocked (MT_KNOCKDOWN moves by its root,
-/// FUN_0012cb40), no motion of an enemy's own playing. The game's slide update counts the step's
+/// idle on its feet or kneeling, not sliding, no motion of an enemy's own playing (an MT_KNOCKDOWN
+/// or a dodge moves by its root, FUN_0012cb40). The game's slide update counts the step's
 /// ground move (FUN_0012cd10 hands FUN_0012c020 what FUN_0012c6c0 or FUN_0012cb40 moved the body
 /// by), and a standing character has none: MT_IDLE has no ground speed (FUN_0012c6c0) and isn't
 /// moved by its clip's root (FUN_0012cb40). So neither the idle clip's root sway, which the
@@ -6730,13 +6620,8 @@ fn slide(u: &mut Player, a: &world::Arena, g: f32, start: f32, n: Vec3, material
 /// under a character standing on slide-flagged ground: one did, and slid off turned downhill
 /// with no input (#294: on sdm_e34's 36-degree face at (23, 10), Flint after 42 s, Tex after 83 s).
 fn stands_still(u: &Player) -> bool {
-    !u.slide_active && u.knock.is_none() && u.gait == Gait::Idle && matches!(u.action, Action::None | Action::Crouched)
+    !u.slide_active && u.gait == Gait::Idle && matches!(u.action, Action::None | Action::Crouched)
         && u.enemy.motion.is_none() && u.enemy.drive.is_none()
-}
-
-/// Lying limp (knocked down, before getting up).
-fn knocked_down(u: &Player) -> bool {
-    u.knock.as_ref().is_some_and(|k| k.time < KNOCK_DOWN_TIME)
 }
 
 /// The character's velocity as it dies, which its ragdoll starts with (FUN_00127290: in the air
@@ -6774,7 +6659,9 @@ fn body_thud(r: &ragdoll::Ragdoll, thud: &mut bool, body_at: &mut Option<Vec3>, 
 /// Damage `u` (hit at `at`, world, by `ammo`, -1 for a blast; `cause` what its record says of
 /// whom and how, play_chatter.rs `Cause`): blood; its hurt line through the chatter gate (by
 /// FUN_00125ad0's table); at 0 they die (the death cry and the killer's line, the body goes limp
-/// with `push`); a hard hit can knock them down.
+/// with `push`); a squad member that lives sidesteps by its command mode's personality
+/// (play_squad_hit.rs). Nothing knocks a living one down: the game has no such reaction for the
+/// squad (#471).
 fn hurt(u: &mut Player, game: &Game, amount: f32, cause: chatter::Cause, push: Vec3, at: Vec3, ammo: i64) {
     take_hit(u, game, amount, cause, push, at, ammo, false);
 }
@@ -6832,8 +6719,8 @@ fn take_hit(u: &mut Player, game: &Game, amount: f32, cause: chatter::Cause, pus
     let a = amount / damage::damage_multiplier(game, u).max(1e-3);
     u.blood.push(Bleed { at, dir, ammo, a, hp_left: u.health, shielded: false, record: None, burn: liquid });
     if std::env::var("BF_COMBAT_LOG").is_ok() {
-        println!("hit {}{} for {amount:.1} -> {:.1} hp at {at:.2} by ammo type {ammo} (knock cooldown {:.2})", unit_name(u),
-                 u.npc.map_or(String::new(), |n| format!(" (NPC {})", n.id)), u.health, u.knock_cooldown);
+        println!("hit {}{} for {amount:.1} -> {:.1} hp at {at:.2} by ammo type {ammo}", unit_name(u),
+                 u.npc.map_or(String::new(), |n| format!(" (NPC {})", n.id)), u.health);
     }
     if u.health <= 0.0 {
         u.dead = true;
@@ -6841,16 +6728,10 @@ fn take_hit(u: &mut Player, game: &Game, amount: f32, cause: chatter::Cause, pus
         u.fire = false;
         u.aim = false;
         // (a type-3 kill is vaporised, not ragdolled: the damage handler clears the ragdoll-deaths
-        // byte around the record, 0x1257a7, and FUN_001252b0 takes the body out; #366's take02.
-        // One lying limp from a knock-down goes with it)
+        // byte around the record, 0x1257a7, and FUN_001252b0 takes the body out; #366's take02)
         u.vaporised = vaporising;
         if u.vaporised {
             u.vaporise = Some((u.position, cause.by, u.max_health));
-        }
-        // (one lying limp from a knock-down dies where it lies: its ragdoll goes on as the corpse's,
-        // a thing's body now, update_player; one already getting up starts a ragdoll from its pose)
-        if !knocked_down(u) || u.vaporised {
-            u.knock = None;
         }
         // the death's lines (FUN_00125f40): its cry, an enemy's from its type's chatter library
         // too, and its killer's line; a teammate's reply is the cry's response (play_chatter.rs).
@@ -6867,21 +6748,16 @@ fn take_hit(u: &mut Player, game: &Game, amount: f32, cause: chatter::Cause, pus
         }
         return;
     }
-    // a hard hit floors them now and then (not right after getting up); an enemy reacts by its
-    // personality instead (#129: a stun or a knock-down clip, play_enemies.rs). A liquid's hit
-    // does neither (take03 of #146: thirteen entry hits of 30 left Brutus walking; an enemy's
-    // reaction to one isn't filmed). Nor one during a special use (#145's take14: a hit of 30 in
-    // Hawk's countdown left her at the console with no reaction, where this rule floors two in
-    // three; the demo's reading, the game's rule for the squad's falls isn't traced)
+    // what the brain makes of a hit that didn't kill: an enemy by its personality (#129: a stun or a
+    // knock-down clip, play_enemies.rs), an AI squad member by its command mode's (a dodge or nothing:
+    // play_squad_hit.rs, #471; the controlled character's brain is off, so it does nothing). A
+    // liquid's hit has no attacker and draws nothing for either (take03 of #146: thirteen entry hits
+    // of 30 left Brutus walking; an enemy's reaction to one isn't filmed)
     if !liquid {
         if enemies::enemy(u) {
             enemies::damaged(u, game, amount, dir);
-        } else if amount >= KNOCKDOWN_DAMAGE && u.knock.is_none() && u.knock_cooldown <= 0.0 && !u.action.airborne() && u.special.is_none()
-            && u.random(3) != 0 {
-            u.knock_request = Some(push);
-            if std::env::var("BF_COMBAT_LOG").is_ok() {
-                println!("  knocked down: {}", unit_name(u));
-            }
+        } else {
+            squad_hit::hit(u, game, &cause);
         }
     }
 }
@@ -6910,15 +6786,6 @@ fn ray_cylinder(origin: Vec3, dir: Vec3, feet: Vec3, max: f32) -> Option<f32> {
     let t = if t < 0.0 { (-b + disc.sqrt()) / a } else { t };
     let y = origin.y + dir.y * t - feet.y;
     (t > 0.05 && t < max && (0.0..BODY_HEIGHT).contains(&y)).then_some(t)
-}
-
-/// Knocked down: limp (the ragdoll) for KNOCK_DOWN_TIME, then back up: the pose blends from where
-/// the body lay into the animation over GET_UP_TIME.
-struct Knock {
-    ragdoll: ragdoll::Ragdoll,
-    time: f32,
-    /// the lying pose the get-up starts from (local, root moved under the character)
-    lying: Option<Vec<(Quat, Vec3)>>,
 }
 
 /// Collision: characters are circles (BODY_RADIUS) on the ground: pushed out of the pillars and
@@ -6974,7 +6841,7 @@ fn collide(units: &mut [&mut Player], player_first: bool) {
 
 /// Each of `units` moved from `from` (its own) to where it is now, swept against the walls
 /// (`Arena::move_body`, #285: the game's sweep, FUN_00153810, stops a move before it passes
-/// through a face, so a sprint, a dodge, a dive or a knock can't carry a body into a rock). Not
+/// through a face, so a sprint, a dodge or a dive can't carry a body into a rock). Not
 /// off the steep face they're on or stepping onto, which they slide down (#264, `slide_on_face`;
 /// for the player or one in the air: one the AI steers keeps to floors, and the face stays a wall
 /// that turns it along the slope). One in the air whose move across would end in a rock's solid
@@ -7103,11 +6970,9 @@ fn toggle_weapon(p: &mut Player) -> bool {
 }
 
 /// One character's step of the frame: its clock, input, motion, clips and pose, the face over the
-/// body (`faces::step`), written to its joints. `tick_face`: whether its face controller ticks in
-/// it too; false for a second step in the same frame (a knock-down's get-up, `update_player`),
-/// whose face has ticked once already: the game ticks each living character's controller once an
-/// update (FUN_0011caa0 at 0x11dc87).
-fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::GrenadeKit], dt: f32, tick_face: bool, transforms: &mut Query<&mut Transform>) {
+/// body (`faces::step`), written to its joints. Its face controller ticks in it: the game ticks each
+/// living character's controller once an update (FUN_0011caa0 at 0x11dc87).
+fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::GrenadeKit], dt: f32, transforms: &mut Query<&mut Transform>) {
     p.sim_time += dt;
     // (the heading the step starts from, for BF_HEADING_LOG)
     let yaw_was = p.yaw;
@@ -7215,6 +7080,8 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             p.yaw = (-away.x).atan2(-away.z);
             p.action = Action::Dive;
             p.action_left = dur(stance.dive);
+            // (GOAL_DIVE's start sets the DODGE cooldown to 7 s: its blast draws no dodge, #471)
+            squad_hit::dived(p);
             if std::env::var("BF_COMBAT_LOG").is_ok() {
                 println!("  dive: {} away from {from:.1}", unit_name(p));
             }
@@ -7775,7 +7642,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     let Some(want) = action_clip.or(gait_clip) else { return };
 
     // ---- crossfade stack ----
-    // (a reaction played again from its start: a second knock-down on the same clip)
+    // (a reaction played again from its start: a second stun or knock-down on the same clip)
     let restart = std::mem::take(&mut p.enemy.restart);
     // (a script's clip, a 104: it begins at its own time 0, faded in over the block's transition time
     // and smoothstep-eased, and moves nothing by its root: play_script_body.rs)
@@ -8074,7 +7941,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // ---- the face: the controller's pose on the face bones, the blink's on the lids, after the
     // body's layers, overlays and aim (play_faces.rs, #255): the game's body clips never move
     // them ----
-    faces::step(p, l, game, if tick_face { dt } else { 0.0 }, &mut pose);
+    faces::step(p, l, game, dt, &mut pose);
 
     // ---- move: root motion on the ground, ballistic in the air ----
     let facing = Quat::from_rotation_y(p.yaw);
@@ -9803,7 +9670,7 @@ mod tests {
         assert!(!stands_still(&p));
     }
 
-    /// #409's review: a switch cut short (a knock-down, a hit reaction) between its drop and its
+    /// #409's review: a switch cut short (a hit reaction) between its drop and its
     /// grab gives the gun let go back to the hand, where it had left both stowed for good; before
     /// the drop, or after the grab, there is nothing to give back.
     #[test]

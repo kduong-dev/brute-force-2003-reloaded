@@ -56,8 +56,8 @@
       leaves them out: play.md, "Bolts and their hits"). So the demo's other queries pass through
       every blocker and hinter (`arena::Body::Thing`): a grenade's flight and its bounces off the
       walls, a corpse's ragdoll bodies (the faces they meet and the floor under them, ragdoll.md;
-      a living character knocked down keeps a character's, as the demo stands it up where its
-      ragdoll's pelvis lies and the game's knockdown moves the character itself), the floors that pickups, lying guns,
+      a ragdoll is always a corpse's now: the demo's knock-down ragdoll of a living character, which
+      kept a character's body because the demo stood it up where its pelvis lay, is gone, #471), the floors that pickups, lying guns,
       casings and memory chips settle and land on, a missile's and an instant shot's hit
       (`Arena::ray_normal`, `ray_material`, `ray_breakable`: a breakable object's own blocker no
       longer takes the shots meant for it, its collision does), the decals' surfaces and the

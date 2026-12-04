@@ -11,7 +11,7 @@ and 26 (spec Part 2).
 * **The press** (his toggle, 0x13d490), either way, needs a berserk transition from the motion
   he's in (the current MOTION's transition for motion type 45, char+0x1fc's +0x534): in
   `ms_tex.xml` the stand, walk, run, side and back steps and the dash have one, so not crouched
-  or getting up or down, in a jump, a dodge, a dive or a slide, nor knocked down. Switching on is
+  or getting up or down, in a jump, a dodge, a dive or a slide (nor in a knock-down clip, which the demo's squad is never in, #471). Switching on is
   also refused with a gun already in the second hand, scoped (char+0x7a8), when he isn't free
   (FUN_00117210), under 10%, within his 1.0 s timer, with no gun in the other slot, or when that
   gun's clip is still 0 after its top-up (take25 10.0 s: both guns and the reserve emptied,

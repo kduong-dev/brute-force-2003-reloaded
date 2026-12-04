@@ -7,15 +7,18 @@
   maps events to goals, with priorities and weights. Its events and goals are numbers. The
   names come from default.xbe's name tables: events at 0x3bdc14 (`EVT_DEAD` = 10, … 96), goals
   at 0x3bce78 (`GOAL_DODGE` = 59, … 134). Without enemies, these are the wingman personality's
-  entries, which the demo's dodges use in every mode (FOLLOW's own have `GOAL_DODGE` 1 :
-  `GOAL_NOOP` 3 for EVT_SHOT_AT and always `GOAL_DODGE` for EVT_DAMAGED_BY_PC; GUARD's take no
-  dodge: not done):
+  entries. The demo's dive and its near-miss dodge use them in every mode (FOLLOW's own have
+  `GOAL_DODGE` 1 : `GOAL_NOOP` 3 for EVT_SHOT_AT; GUARD's take no dodge: not done); a hit's dodge,
+  EVT_DAMAGED_BY_PC or EVT_DAMAGED, is by the member's own mode (#471, the rows below;
+  [hits-and-deaths.md](hits-and-deaths.md)). The squad's personalities have no knock-down or stun
+  for a hit: `default`'s are never reached (the brain starts in FOLLOW and is never in FREEWILL):
 
   | Event | Goals (weight) | Here |
   |---|---|---|
   | `EVT_GRENADE_NEAR` (pri 28) | `GOAL_DIVE` | dive away from a grenade that lands near |
   | `EVT_SHOT_AT` (20.15) | `GOAL_DODGE` 1, `GOAL_NOOP` 7 | a shot of yours passing within 1.5 m (the distance is a guess): sidestep one time in eight |
-  | `EVT_DAMAGED_BY_PC` (15) | `GOAL_DODGE` 1, `GOAL_NOOP` 2 | shot by you: sidestep one time in three |
+  | `EVT_DAMAGED_BY_PC` (15) | FOLLOW `GOAL_DODGE` alone; WINGMAN `GOAL_DODGE` 1, `GOAL_NOOP` 2; GUARD -15 (off); MOVE_OUT none | shot by a squad character, yours or another's (#471): sidestep every time in Cover Me, one time in three in Fire At Will, never in Stand Ground or Move To |
+  | `EVT_DAMAGED` (20.2; MOVE_OUT 20) | FOLLOW `GOAL_NOOP` 2, `GOAL_DODGE` 1; WINGMAN `GOAL_DODGE` 1, `GOAL_NOOP` 4; GUARD, MOVE_OUT `GOAL_NOOP` | hit by a hostile it can see, an enemy known (#471): sidestep one time in three in Cover Me, one in five in Fire At Will, never in Stand Ground or Move To |
   | `EVT_BASE` (1) | `GOAL_WINGMAN_FOLLOW` | the follow (#331) |
   | `EVT_IDLE_VARY_DATA` | `IDLE_VARY_DATA_PAUSE_CROUCH` 15, `…_PAUSE_CAUTIOUS` 12 (equal weights) | holding position, the wingman's (Fire At Will) draw: the first pause kneels (as in the captures), then kneeling and cautious pauses (standing, weapon ready, looking left and right) are drawn, lasting 15 and 12 s |
 
