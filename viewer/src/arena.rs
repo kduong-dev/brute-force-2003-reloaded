@@ -29,7 +29,9 @@
 //! find them (`ray_breakable`), their own triangles and their level blocker (`<blocker
 //! object-instance>`) block until they're broken (`set_broken`), and the game objects they leave
 //! behind (the missile rack's stand) are put in from the start, blocking only once they're
-//! broken. One without a debris list dies (`set_dead`) and stays as it is.
+//! broken. One without a debris list dies (`set_dead`) and stays as it is. The turrets
+//! (`turret-object`, #475) are numbered with them, and their parts are placed through their whole
+//! joint chains (`WeaponModel::chained`: one level deep, the human turret's barrels stood 1 m low).
 //!
 //! A spawn-trigger's template (its h_1299668b) isn't in the world: the trigger takes it out as it
 //! links (FUN_000dfe90), so it adds nothing here. (The tutorial's Tex template put a surface
@@ -61,6 +63,7 @@ use crate::bf::character::{Game, LiquidType, H_LIQUID_OBJECT, OBJECT_GAME};
 use crate::bf::collision::{MATERIAL_ID, MATERIAL_SLIDE};
 use crate::bf::hash::h;
 use crate::bf::level::{Level, HINTER_PID};
+use crate::bf::turret::H_TURRET_OBJECT;
 use crate::bf::weapon::WeaponModel;
 use crate::level_scene::{visible, CUTOUT_TYPES};
 
@@ -994,7 +997,9 @@ impl Arena {
             if is_pickup(o.tag) || templates.contains(&o.name) || o.tag == h("character-object") {
                 continue;
             }
-            let tris = solid.entry(arch).or_insert_with(|| if physics { physics_tris(game, arch) } else { model_tris(game, arch) });
+            // (a turret's parts through their joint chains, at rest: `object_tris`)
+            let turret = o.tag == H_TURRET_OBJECT;
+            let tris = solid.entry(arch).or_insert_with(|| object_tris(game, arch, physics, turret));
             // doors in level_scene's order: any object with a sliding leaf part, or with parts
             // its clips move that an anim-trigger plays once (`spawn_level`'s test)
             let has_leaf = WeaponModel::load(game, arch).is_ok_and(|m| m.parts.iter().any(|p| p.slide_axis.is_some()));
@@ -2279,11 +2284,25 @@ fn ray_triangle(v: &[Vec3; 3], origin: Vec3, dir: Vec3) -> Option<f32> {
     Some(e2.dot(qv) / det)
 }
 
+/// A placed object's triangles in its own frame (`physics_tris`, or `model_tris` on a level
+/// without collision data), its parts placed one level deep as `WeaponModel::load` places them,
+/// or with `chained` through their whole joint chains at rest (`WeaponModel::chained`: a
+/// turret's, #475).
+fn object_tris(game: &Game, arch: u32, physics: bool, chained: bool) -> Vec<([Vec3; 3], bool, u8)> {
+    let Ok(m) = WeaponModel::load(game, arch) else { return vec![] };
+    let m = if chained { m.chained() } else { m };
+    if physics { model_physics(game, arch, &m) } else { model_drawn(game, arch, &m) }
+}
+
 /// An archetype's collision triangles in its own frame (each part's surface, placed as the
 /// part), flagged if they belong to a part that moves as a door leaf (`leaf_part`), with their
 /// material.
 pub fn physics_tris(game: &Game, arch: u32) -> Vec<([Vec3; 3], bool, u8)> {
-    let Ok(m) = WeaponModel::load(game, arch) else { return vec![] };
+    WeaponModel::load(game, arch).map_or(vec![], |m| model_physics(game, arch, &m))
+}
+
+/// `physics_tris` of archetype `arch`'s model `m`, its parts placed as `m` has them.
+fn model_physics(game: &Game, arch: u32, m: &WeaponModel) -> Vec<([Vec3; 3], bool, u8)> {
     let moving = crate::level_scene::animated_parts(game, arch);
     let mut out = vec![];
     for p in &m.parts {
@@ -2300,7 +2319,11 @@ pub fn physics_tris(game: &Game, arch: u32) -> Vec<([Vec3; 3], bool, u8)> {
 /// for levels without collision data, flagged if they belong to a part that moves as a door leaf
 /// (`leaf_part`).
 fn model_tris(game: &Game, arch: u32) -> Vec<([Vec3; 3], bool, u8)> {
-    let Ok(m) = WeaponModel::load(game, arch) else { return vec![] };
+    WeaponModel::load(game, arch).map_or(vec![], |m| model_drawn(game, arch, &m))
+}
+
+/// `model_tris` of archetype `arch`'s model `m`, its parts placed as `m` has them.
+fn model_drawn(game: &Game, arch: u32, m: &WeaponModel) -> Vec<([Vec3; 3], bool, u8)> {
     let moving = crate::level_scene::animated_parts(game, arch);
     let mut out = vec![];
     for p in &m.parts {

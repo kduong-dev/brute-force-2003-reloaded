@@ -19,6 +19,7 @@ use crate::bf::hash::h;
 use crate::bf::level::{Level, LevelLight, SkySpin, LU_GEOSET, LU_INDOOR};
 use crate::bf::texture::Mips;
 use crate::bf::triggers::{act, Class, AC_PLAY, AC_RESUME, AM_BACKWARD, AM_FORWARD};
+use crate::bf::turret::H_TURRET_OBJECT;
 use crate::bf::weapon::{PartJoint, WeaponModel, HINGE_JOINT, TRANSFORM_JOINT};
 use crate::scene::mip_image;
 
@@ -992,6 +993,13 @@ pub struct Placed {
     pub name: u32,
 }
 
+/// A drawn part of a placed turret (#475): the name of the model part it belongs to (`WeaponPart::
+/// name`), the part a joint of the turret's poses. The turret's parts are placed through their
+/// joint chains at rest (`WeaponModel::chained`); bf_play's play_turrets.rs sets each one's
+/// Transform from its turret's two hinges (`WeaponModel::chain_pose`).
+#[derive(Component, Clone, Copy, Debug)]
+pub struct ModelPart(pub u32);
+
 /// A spawn-trigger's pickup template (an inventory-object or weapon-object its h_1299668b names,
 /// #278): out of the world (FUN_000dfe90 takes it out as its trigger links), so hidden; its
 /// entity is kept as the model the trigger's copies are made from (bf_play's
@@ -1636,8 +1644,15 @@ fn indoor_material(materials: &mut Assets<LevelMaterial>, cache: &mut HashMap<As
 /// glow-decal variants), across archetypes of one `game`.
 pub fn object_parts(game: &mut Game, arch: u32, meshes: &mut Assets<Mesh>, materials: &mut Assets<LevelMaterial>, images: &mut Assets<Image>,
                     lamps: &Lamps, cache: &mut HashMap<u32, Handle<LevelMaterial>>) -> Vec<ObjectPart> {
+    let Ok(m) = WeaponModel::load(game, arch) else { return vec![] };
+    model_parts(game, &m, meshes, materials, images, lamps, cache)
+}
+
+/// `object_parts` of a model already loaded, its parts placed as `m` has them (a turret's
+/// through their joint chains, `WeaponModel::chained`: `spawn_level`).
+fn model_parts(game: &mut Game, m: &WeaponModel, meshes: &mut Assets<Mesh>, materials: &mut Assets<LevelMaterial>, images: &mut Assets<Image>,
+               lamps: &Lamps, cache: &mut HashMap<u32, Handle<LevelMaterial>>) -> Vec<ObjectPart> {
     let mut parts = vec![];
-    let Ok(m) = WeaponModel::load(game, arch) else { return parts };
     for p in &m.parts {
         // a sliding leaf travels its own length along its axis (fully clear)
         let slide = p.slide_axis.map(|axis| {
@@ -1818,8 +1833,15 @@ pub fn spawn_level(commands: &mut Commands, game: &mut Game, level: &Level, mesh
         if template && !pickup(o.tag) {
             continue;
         }
+        // (a turret's parts through their joint chains, at rest: its barrels and gun hang from
+        // parts that hang from its base, #475; `WeaponModel::chained`)
+        let turret = o.tag == H_TURRET_OBJECT;
         if !models.contains_key(&arch) {
-            let parts = object_parts(game, arch, meshes, materials, images, &lamps, &mut cache);
+            let parts = if turret {
+                WeaponModel::load(game, arch).map_or(vec![], |m| model_parts(game, &m.chained(), meshes, materials, images, &lamps, &mut cache))
+            } else {
+                object_parts(game, arch, meshes, materials, images, &lamps, &mut cache)
+            };
             models.insert(arch, parts);
             animated.insert(arch, animated_parts(game, arch));
         }
@@ -1893,6 +1915,9 @@ pub fn spawn_level(commands: &mut Commands, game: &mut Game, level: &Level, mesh
             // (the scenery casts no shadow: see `spawn_object_parts`)
             let mesh = surface.as_ref().map_or_else(|| p.mesh.clone(), |(m, _)| m.clone());
             let part = commands.spawn((Mesh3d(mesh.clone()), at, NotShadowCaster, ChildOf(e))).id();
+            if turret {
+                commands.entity(part).insert(ModelPart(p.name));
+            }
             match surface {
                 Some((_, passes)) => {
                     commands.entity(part).insert(MeshMaterial3d(passes[0].clone()));

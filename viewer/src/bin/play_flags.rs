@@ -591,3 +591,23 @@ fn award(c: &mut Campaign, game: &Game, u: &Player, t: f32) {
         c.add_cash(key, amount, &format!("FUN_00157070: {what}, to its own squad"), t);
     }
 }
+
+/// FUN_00157070 at an object's death, in a campaign (a turret's, from its handler 0x22a450, #475:
+/// play_turrets.rs): its type's award (`ObjectType::award`, `kill-reward`) x 1 + 0.1 x the
+/// difficulty, keyed by the type's display name (h_1e0e7531 "Turret"), to the campaign squad
+/// (h_f61ecbaf: whoever destroyed it). The second share (h_199ff965) is for a dead character on
+/// the squad's side; an object isn't one. The human turret's 1000, the Shrike ones' 1500, m03_b's
+/// 0 (todo/233 leads2 §4.1). `what` names the object for the log.
+pub(crate) fn object_award(c: &mut Campaign, game: &Game, kind: u32, what: &str, t: f32) {
+    if !c.in_mission {
+        return;
+    }
+    let Some(ty) = game.object_types.get(&kind) else { return };
+    let a = ty.award;
+    if a.amount == 0.0 || !a.to_squad {
+        return;
+    }
+    let amount = a.amount * c.cash_scale();
+    let key = if ty.display != 0 { ty.display } else { NO_NICE_NAME };
+    c.add_cash(key, amount, &format!("FUN_00157070: {what} destroyed: {} x {:.2}, to the squad", a.amount, c.cash_scale()), t);
+}

@@ -265,10 +265,11 @@ reads are `weapon::ShotData` (each with its data offset and the function that re
   Every hand-held gun names one, MUZZLE (h_ecc0aa78), so its index never moves and the demo's
   guns fire from it as before (`WeaponDef::muzzle`); the four turrets (object-type 29: e05, e16,
   m03_b, m08_b, m09_b/c/x, m14_a-d) name two, h_f9eed613 and h_e2e787a9, of which the reader
-  kept only the first; 14 definitions without a model name none. The demo has no turrets yet,
-  so the turn is read from the code and not seen. `BF_DUMP_WEAPONS=1` lists each gun's muzzles
-  and then the map's definitions with more than one, each found on its model or not (e05:
-  `h_13e090b2 ... muzzles [f9eed613 ok, e2e787a9 ok]`).
+  kept only the first; 14 definitions without a model name none. The demo's turrets stand at
+  rest (#475, [turrets.md](turrets.md): their barrels end at those two muzzles) and don't fire
+  yet (#477), so the turn is read from the code and not seen. `BF_DUMP_WEAPONS=1` lists each
+  gun's muzzles and then the map's definitions with more than one, each found on its model or
+  not (e05: `h_13e090b2 ... muzzles [f9eed613 ok, e2e787a9 ok]`).
 * **Tracers and beams** (FUN_002317e0 -> FUN_002312e0, #237; play.rs `projectiles`, `beam_line`;
   ale_fx.rs `load_beam`). An instant ray carries its flight effect only when its counter is 0,
   which then restarts at h_eeb9e75a: the MK and the Kman every 3rd shot (the first among them),

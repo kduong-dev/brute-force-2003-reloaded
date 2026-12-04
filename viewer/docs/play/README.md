@@ -57,3 +57,4 @@
 * [The mouse across a lost focus (product owner's report, 2026-11-01)](mouse-across-a-lost-focus.md)
 * [Running in the background (#163)](running-in-the-background.md)
 * [The first-person view (#268, #465, #468): P, the whole body with its arms holding the gun up, the eyes, the head's cut, the IK, the heavy guns' handle, the gait, the gun carried and raised, the shots, the rules](first-person.md)
+* [Turrets 1: the turret objects in the level (#475): the 49 placements, the model through its joint chains and its two hinges, the team, the damage and the break, the crosshair's lock, no radar blip](turrets.md)

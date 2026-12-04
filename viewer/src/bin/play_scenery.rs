@@ -33,6 +33,20 @@
 //! first capture: ~0.17 s). A barrel: its pieces on the first frame, its effect on the next, the
 //! model gone on the third. Its collision and level blocker go at once (a blast from where it stood
 //! sees past it), what it leaves behind blocks from then on (`Arena::set_broken`).
+//! (The game's countdown is another: FUN_0015af20's loop has no break, so every due entry spawns
+//! in one call, and the break ends in that call once the countdown is out; and nothing counts
+//! while the dead object waits on the world's dead-object queue, which lets max(1, n / 4) go a
+//! frame before the objects' ticks, FUN_000d9a20: the frame after the death. The scenery keeps
+//! the one entry a frame from the death frame on, as #85 fitted it; the turrets break the game's
+//! way, `Breakable::at_once`.)
+//!
+//! The turrets (object-type 29, `turret-object`, #475; play_turrets.rs) are breakable objects
+//! too: the turret's message handler 0x22a450 hands its damage to the same take-damage and its
+//! death to the same set dead (FUN_00157260) and cash (FUN_00157070) as a game object's. Each of
+//! the four types has three debris entries at delay 0: its pieces (a compound), what stays (a game
+//! object) and its death effect, whose damage area is 80 EXPLOSION within 3 m for 0.5 s (the human
+//! turret's h_fbb764a6, the Shrike's h_0e2865cd). So the frame after its death the three spawn at
+//! once and the turret leaves the world (`at_once`).
 //! What each entry spawns, by its type's object-type:
 //!  - 0, a compound (archetype-type 9): its parts fly apart as loose tumbling bodies
 //!    (play_pickups.rs' rigid bodies) and are gone after DEBRIS_LIFE;
@@ -58,6 +72,7 @@
 
 use super::*;
 use bf_viewer::bf::character::{AreaDamage, Debris, OBJECT_COMPOUND, OBJECT_EFFECT, OBJECT_GAME};
+use bf_viewer::bf::turret::OBJECT_TURRET;
 use bf_viewer::level_scene::Placed;
 
 /// How long a broken object's loose pieces stay (s), and the last part of that over which they
@@ -142,6 +157,10 @@ enum State {
     Dead,
     /// broken: the countdown (s) and the debris entries not spawned yet
     Breaking { countdown: f32, queue: Vec<Debris> },
+    /// broken, waiting on the world's dead-object queue (`Scenery::dead`): its countdown and
+    /// debris as `Breaking`'s, neither counted nor spawned until it's let go (FUN_0015af20 skips
+    /// an object whose +0x70 bit 7 is still set). Only an `at_once` breakable (a turret) waits so.
+    Queued { countdown: f32, queue: Vec<Debris> },
     Gone,
 }
 
@@ -171,6 +190,13 @@ struct Breakable {
     /// put down by the test map's object tool (`LateBreakable`). None: the arena's, at the same
     /// index (`Arena::ray_breakable`, `Arena::set_broken`).
     bounds: Option<(Vec3, Vec3)>,
+    /// it breaks the game's way (a turret's, #475): dead, it waits on the world's dead-object
+    /// queue (`State::Queued`, FUN_000dff10) until FUN_000d9a20 lets it go (`release_dead`), the
+    /// frame after its death; then its countdown spawns every entry due in one call and ends the
+    /// break in that same call (FUN_0015af20, `break_scenery`). With every delay 0 (all four
+    /// turret types) its debris comes and it leaves the world together, the frame after it died.
+    /// The scenery's own break keeps #85's one entry a frame from the death frame on.
+    at_once: bool,
 }
 
 /// A breakable object put down after the map started (the test map's object tool,
@@ -213,6 +239,9 @@ pub(super) struct Scenery {
     /// this frame's grenade blasts landing and areas at work: (where, how far, damage-type), for
     /// `set_off_mines`
     reach: Vec<(Vec3, f32, i64)>,
+    /// the world's dead-object queue (world+0x10, FUN_000dff10 adds to it at a death): the
+    /// `at_once` breakables that died and wait to break (`State::Queued`), oldest first
+    dead: Vec<usize>,
 }
 
 impl Scenery {
@@ -345,7 +374,7 @@ fn find_scenery(mut commands: Commands, mut scenery: ResMut<Scenery>, mut game: 
         // four h_0247aefb props, play_triggers.rs)
         let state = if arena.is_broken(b) { State::Gone } else { State::Intact };
         list.push(Breakable { name: o.name, kind: o.kind, place, centre, entity, hp: t.hitpoints, state, breaks: !t.debris.is_empty(),
-                              push: Push { at: centre, dir: Vec3::ZERO }, explosive, bounds: None });
+                              push: Push { at: centre, dir: Vec3::ZERO }, explosive, bounds: None, at_once: t.object_type == OBJECT_TURRET });
         let mut assets = ModelAssets { meshes: &mut meshes, materials: &mut materials, images: &mut images, bindposes: &mut bindposes };
         prepare_debris(&mut commands, &mut scenery, &mut game.0, &mut assets, ale.as_deref_mut(), &t.debris);
     }
@@ -411,7 +440,7 @@ fn late_scenery(mut commands: Commands, mut scenery: ResMut<Scenery>, mut game: 
             PLACED_BOXES.lock().unwrap().push((scenery.list.len(), place, bx));
         }
         scenery.list.push(Breakable { name: kind, kind, place, centre, entity: Some(e), hp: t.hitpoints, state: State::Intact, breaks: true,
-                                      push: Push { at: centre, dir: Vec3::ZERO }, explosive, bounds });
+                                      push: Push { at: centre, dir: Vec3::ZERO }, explosive, bounds, at_once: false });
         let mut assets = ModelAssets { meshes: &mut meshes, materials: &mut materials, images: &mut images, bindposes: &mut bindposes };
         prepare_debris(&mut commands, &mut scenery, &mut game.0, &mut assets, ale.as_deref_mut(), &t.debris);
     }
@@ -531,6 +560,9 @@ fn hit_scenery(time: Res<Time>, mut scenery: ResMut<Scenery>, mut player: ResMut
     }
     let log = std::env::var("BF_SCENERY_LOG").is_ok();
     let now = player.sim_time;
+    // the dead-object queue lets its oldest go before this frame's damage, as the world update
+    // does before the objects' ticks (`release_dead`): one that dies this frame waits for the next
+    release_dead(s, log, now);
     // the test hook's hits
     if let Some(times) = std::env::var("BF_TEST_HIT").ok().map(|v| v.split(',').filter_map(|x| x.trim().parse::<f32>().ok()).collect::<Vec<_>>()) {
         if s.test_hits < times.len() && now >= times[s.test_hits] {
@@ -655,25 +687,52 @@ fn damage(s: &mut Scenery, game: &Game, i: usize, amount: f32, damage_type: i64,
         }
         return;
     }
-    // broken: its debris queued, the countdown from the longest delay (FUN_00157260)
+    // broken: its debris queued, the countdown from the longest delay (FUN_00157260); a turret
+    // waits on the world's dead-object queue first (FUN_000dff10, `at_once`)
     let queue = game.object_types.get(&b.kind).map(|t| t.debris.clone()).unwrap_or_default();
     let countdown = queue.iter().map(|d| d.delay).fold(0.0, f32::max);
-    b.state = State::Breaking { countdown, queue };
+    b.state = if b.at_once { State::Queued { countdown, queue } } else { State::Breaking { countdown, queue } };
     b.push = push;
+    if b.at_once {
+        s.dead.push(i);
+    }
+    let b = &s.list[i];
     // (one put down by the test map's tools has no collision to drop)
     if let (Some(a), None) = (world::arena(), b.bounds) {
         a.set_broken(i, true);
     }
     PLACED_BOXES.lock().unwrap().retain(|p| p.0 != i);
     if std::env::var("BF_SCENERY_LOG").is_ok() {
-        println!("t {now:.2}: breakable {i} (h_{:08x}) breaks; debris over {countdown:.2} s", b.name);
+        println!("t {now:.2}: breakable {i} (h_{:08x}) breaks; debris over {countdown:.2} s{}", b.name,
+                 if b.at_once { ", on the dead-object queue" } else { "" });
+    }
+}
+
+/// FUN_000d9a20's dead-object queue step, before the objects' ticks: the first max(1, n / 4) of
+/// the n objects on the world's dead-object queue (world+0x10; 0x40d5fc = 4) are let go (their
+/// +0x70 bit 7 cleared, 0xd9c28-0xd9cb6), and from then on their countdown runs (`State::Queued`
+/// to `State::Breaking`). Only the `at_once` breakables (the turrets) wait on it here.
+fn release_dead(s: &mut Scenery, log: bool, now: f32) {
+    if s.dead.is_empty() {
+        return;
+    }
+    let n = (s.dead.len() / 4).max(1);
+    for i in s.dead.drain(..n).collect::<Vec<_>>() {
+        let Some(b) = s.list.get_mut(i) else { continue };
+        if let State::Queued { countdown, queue } = std::mem::replace(&mut b.state, State::Gone) {
+            b.state = State::Breaking { countdown, queue };
+            if log {
+                println!("t {now:.2}: breakable {i} (h_{:08x}) let go by the dead-object queue", b.name);
+            }
+        }
     }
 }
 
 /// Breaking objects: the countdown, spawning a debris entry a frame when it's due (the longest
-/// delay first), and the object gone once it's done (see the module notes). An effect entry is
-/// handed to play_effects.rs (`EffectSpawn`), which starts it later this frame, before the
-/// damage areas are at work.
+/// delay first), and the object gone once it's done (see the module notes); an `at_once` one (a
+/// turret) spawns every entry due in the one call and goes in it once the countdown is out
+/// (FUN_0015af20). An effect entry is handed to play_effects.rs (`EffectSpawn`), which starts it
+/// later this frame, before the damage areas are at work.
 pub(super) fn break_scenery(mut commands: Commands, time: Res<Time>, mut scenery: ResMut<Scenery>, player: Res<Player>, game: Res<GameData>,
                             mut spawns: ResMut<super::effects::EffectSpawns>) {
     let dt = frame_dt(&time);
@@ -681,13 +740,23 @@ pub(super) fn break_scenery(mut commands: Commands, time: Res<Time>, mut scenery
     let log = std::env::var("BF_SCENERY_LOG").is_ok();
     let now = player.sim_time;
     for i in 0..s.list.len() {
+        let at_once = s.list[i].at_once;
         let State::Breaking { countdown, queue } = &mut s.list[i].state else { continue };
         *countdown -= dt;
         let left = *countdown;
-        // the first entry due spawns (one a frame, FUN_0015af20); none due and the countdown
-        // run out: the object goes
-        let due: Vec<Debris> = queue.iter().position(|d| d.delay >= left).map(|k| queue.remove(k)).into_iter().collect();
-        let done = due.is_empty() && left <= 0.0;
+        let (due, done): (Vec<Debris>, bool) = if at_once {
+            // every entry due spawns in the one call, in the list's order, and the countdown
+            // out, the object goes in that call too (FUN_0015af20, `Breakable::at_once`)
+            let (due, rest) = std::mem::take(queue).into_iter().partition(|d| d.delay >= left);
+            *queue = rest;
+            (due, left <= 0.0 && queue.is_empty())
+        } else {
+            // the scenery's: the first entry due spawns (one a frame); none due and the
+            // countdown run out, the object goes
+            let due: Vec<Debris> = queue.iter().position(|d| d.delay >= left).map(|k| queue.remove(k)).into_iter().collect();
+            let done = due.is_empty() && left <= 0.0;
+            (due, done)
+        };
         let (place, centre, push, explosive, name) = (s.list[i].place, s.list[i].centre, s.list[i].push, s.list[i].explosive, s.list[i].name);
         for d in due {
             let kind = game.0.object_types.get(&d.kind).map_or(-1, |k| k.object_type);
@@ -821,7 +890,8 @@ mod tests {
     #[test]
     fn a_damage_area_reaches_the_objects_in_range_but_its_source() {
         let at = |x: f32, state| Breakable { name: 0, kind: 0, place: Transform::from_xyz(x, 0.0, 0.0), centre: Vec3::new(x, 0.0, 0.0), entity: None, hp: 100.0,
-                                             state, breaks: true, push: Push { at: Vec3::ZERO, dir: Vec3::ZERO }, explosive: false, bounds: None };
+                                             state, breaks: true, push: Push { at: Vec3::ZERO, dir: Vec3::ZERO }, explosive: false, bounds: None,
+                                             at_once: false };
         let mut s = Scenery {
             list: vec![at(1.0, State::Intact), at(3.5, State::Intact), at(9.0, State::Intact), at(0.5, State::Intact), at(2.0, State::Gone)],
             ..default()
@@ -847,7 +917,8 @@ mod tests {
     fn a_breaking_object_holds_its_decals_until_it_goes() {
         let model = Entity::from_raw(7);
         let breakable = |state, entity| Breakable { name: 0, kind: 0, place: Transform::IDENTITY, centre: Vec3::ZERO, entity, hp: 0.0, state,
-                                                    breaks: true, push: Push { at: Vec3::ZERO, dir: Vec3::ZERO }, explosive: false, bounds: None };
+                                                    breaks: true, push: Push { at: Vec3::ZERO, dir: Vec3::ZERO }, explosive: false, bounds: None,
+                                                    at_once: false };
         let s = Scenery {
             list: vec![breakable(State::Intact, Some(model)), breakable(State::Dead, Some(model)),
                        breakable(State::Breaking { countdown: 0.1, queue: vec![] }, Some(model)),
@@ -866,5 +937,26 @@ mod tests {
         }
         assert_eq!(s.model(9), None);
         assert!(!s.gone(9));
+    }
+
+    /// FUN_000d9a20 lets max(1, n / 4) of the n dead objects on its queue go a frame, oldest
+    /// first, and only those start breaking (#475's turrets): one dead alone goes the next frame;
+    /// of five, one a frame (5 / 4 and less round down to 1), in the order they died.
+    #[test]
+    fn the_dead_object_queue_lets_a_quarter_go_a_frame() {
+        let queued = || Breakable { name: 0, kind: 0, place: Transform::IDENTITY, centre: Vec3::ZERO, entity: None, hp: 0.0,
+                                    state: State::Queued { countdown: 0.0, queue: vec![] }, breaks: true, push: Push { at: Vec3::ZERO, dir: Vec3::ZERO },
+                                    explosive: true, bounds: None, at_once: true };
+        let mut s = Scenery { list: (0..5).map(|_| queued()).collect(), dead: vec![3, 0, 1, 2, 4], ..default() };
+        let breaking = |s: &Scenery| s.list.iter().enumerate().filter(|(_, b)| matches!(b.state, State::Breaking { .. })).map(|(i, _)| i).collect::<Vec<_>>();
+        release_dead(&mut s, false, 0.0);
+        assert_eq!(breaking(&s), vec![3]);
+        release_dead(&mut s, false, 0.0);
+        assert_eq!(breaking(&s), vec![0, 3]);
+        release_dead(&mut s, false, 0.0);
+        release_dead(&mut s, false, 0.0);
+        release_dead(&mut s, false, 0.0);
+        assert_eq!(breaking(&s), vec![0, 1, 2, 3, 4]);
+        assert!(s.dead.is_empty());
     }
 }

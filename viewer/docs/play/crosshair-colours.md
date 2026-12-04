@@ -87,6 +87,12 @@ up (take01, take08); the item box's widget takes the same share (0xabdb5: `play_
 * **Hawk's stealth** (#123, skills.md): a character less visible than 0.1 (its skill's +0xe4,
   `skills::visibility`; FUN_000bf6d0, `LOCK_VISIBILITY`) is neither a lock candidate nor locked
   under the centre (FUN_000bf550): a stealthed Hawk on another side leaves the crosshair blue.
+* **Turrets** (#475, [turrets.md](turrets.md)): a living turret on a team hostile to the
+  player's is a candidate after the characters and is locked under the centre as a hostile is
+  (FUN_000bf6d0's class-0x1d branch: its team, no visibility test); all 49 start on the enemies'
+  team. Its aim capsule is a ball 0.75 of its model's sphere round the sphere's centre
+  (0x15a280), so up close it locks as the crosshair passes near the ball's edge. It shows red
+  like a character; Flint's marker and the effect skills take a character's lock only.
 * **Not in:** the line-of-fire ray (0xc54d0: an obstacle between the gun and a locked target
   would show its own colour after two frames; never filmed); the alpha's blink; the
   scoped lock box (0x11cfb5: once the scope-in's 0.85 s timer, char+0x7c8, has run out, the box

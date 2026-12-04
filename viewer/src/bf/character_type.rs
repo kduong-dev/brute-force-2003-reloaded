@@ -874,15 +874,23 @@ pub fn parse_type(e: &Element, archive: &str, library: &str) -> Option<Character
         footprint_force: e.child(H_FOOTPRINT).and_then(|f| num(f, H_FOOTPRINT_FORCE)).unwrap_or(0.0),
         name_tag: name(e, H_NAME_TAG),
         skill: skill_data(e),
-        award: part.child(H_AWARD).map(|a| Award {
+        award: Award::of(part),
+    })
+}
+
+impl Award {
+    /// The award of the type record `e` holds (its `<h_1edc28b5>` child: a character type's
+    /// `<base>`, an object type's mesh-name record, `ObjectType::award`); all 0 without one.
+    pub fn of(e: &Element) -> Award {
+        e.child(H_AWARD).map(|a| Award {
             amount: num(a, h("amount")).unwrap_or(0.0),
             per_damage: int(a, H_AWARD_PER_DAMAGE).unwrap_or(0) != 0,
             on_hit: int(a, H_AWARD_ON_HIT).unwrap_or(0) != 0,
             to_squad: int(a, H_AWARD_TO_SQUAD).unwrap_or(0) != 0,
             to_own: int(a, H_AWARD_TO_OWN).unwrap_or(0) != 0,
             kind: int(a, H_AWARD_KIND).unwrap_or(0),
-        }).unwrap_or_default(),
-    })
+        }).unwrap_or_default()
+    }
 }
 
 /// A motion set from its file's root (`<motion-sequence>`), `file` its stem ("ms_lf").

@@ -60,6 +60,15 @@
     are still drawn, then the model goes; take13 has 0.067 s between them, the first capture
     ~0.17 s). A barrel's pieces come on the first frame, its effect on the next.
 
+    **The game's countdown is another** (the code map's FUN_0015af20 correction, #233): its loop
+    has no break, so every entry due spawns in one call and the object goes in that call once
+    the countdown is out; and nothing counts while the dead object waits on the world's
+    dead-object queue (FUN_000dff10), which lets max(1, n / 4) go a frame before the objects'
+    ticks (FUN_000d9a20), so the frame after the death. The turrets break that way (#475,
+    [play/turrets.md](play/turrets.md): their three entries and the turret gone together, the
+    frame after; `Breakable::at_once`). The scenery above keeps the reading #85 fitted to its
+    takes for now: moving it to the code's is a ticket of its own.
+
     The object's collision and blocker stop blocking at once. What it leaves behind blocks from
     then on (`Arena::set_broken`; its triangles are in the arena from the start, switched off).
     A named one that a level trigger listens to sends DESTROYED as it breaks; one a

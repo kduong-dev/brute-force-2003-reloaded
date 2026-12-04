@@ -524,6 +524,9 @@ pub struct Game {
     /// object types (objecttypes `<h_e275fb80><base name object-type ..>`): type name -> its
     /// object-type, combat target and what it breaks into (see `ObjectType`)
     pub object_types: HashMap<u32, ObjectType>,
+    /// turret types (objecttypes `<turret>`, #475): type name -> the turret's own block (its
+    /// team, its two hinges' parts and rates: `turret::TurretType`); the first loaded of a name
+    pub turret_types: HashMap<u32, super::turret::TurretType>,
     /// character types (#128): every objecttypes `<character>` entry by its `<base name>` hash,
     /// the first loaded archive's (see `character_type::CharacterType`)
     pub character_types: HashMap<u32, CharacterType>,
@@ -556,6 +559,15 @@ pub struct Game {
 pub const OBJECT_COMPOUND: i64 = 0;
 pub const OBJECT_GAME: i64 = 2;
 pub const OBJECT_EFFECT: i64 = 17;
+
+/// Whether placed objects of object-type `kind` take damage and break as the scenery does: a game
+/// object (OBJECT_GAME), and a turret (`turret::OBJECT_TURRET`, #475): the turret's message
+/// handler 0x22a450 hands MSG_DAMAGE to the same take-damage (FUN_00223050 -> FUN_002232d0) and
+/// at CBT_DEAD runs the game object's set dead (FUN_00157260: DESTROYED to its listeners, its
+/// debris list queued) and the cash (FUN_00157070), as the game object's FUN_00156e50 does.
+pub fn breaks_as_object(kind: i64) -> bool {
+    kind == OBJECT_GAME || kind == super::turret::OBJECT_TURRET
+}
 
 /// A light type's `light-type` (h_f4825987, kept at the type's +0x10 by its attribute parser
 /// 0x192970): the LT_ names at 0x3be720 (read through FUN_00185ca0) are LT_POINTLIGHT 1,
@@ -599,6 +611,12 @@ pub struct ObjectType {
     /// m09's and m14's, h_148ec154 "panel" on the wall panels, h_ebc5a40c "control pod",
     /// h_eb71b1aa "Meteor Control Center"
     pub display: u32,
+    /// `kill-reward` (h_1edc28b5 on the same record, `character_type::Award`): the cash
+    /// FUN_00157070 pays at its death (from the game object's handler FUN_00156e50 and the
+    /// turret's 0x22a450). The turrets' 1000 (h_13e090b2) and 1500 (the Shrike ones) to the squad,
+    /// m03_b's h_fb6e2a46 0; 0 on most game objects. The demo pays the turrets' (#475,
+    /// play_turrets.rs); a game object's isn't paid yet
+    pub award: super::character_type::Award,
 }
 
 /// A type's display name (h_1dd3a49d on its record, as the weapons' and items' have it: a string
@@ -2032,6 +2050,7 @@ impl Game {
             menus: Default::default(),
             idle_effects: HashMap::new(),
             object_types: HashMap::new(),
+            turret_types: HashMap::new(),
             character_types: HashMap::new(),
             character_type_order: vec![],
             motion_sets: HashMap::new(),
@@ -2545,7 +2564,12 @@ impl Game {
                     radar_contact: t.attr(H_RADAR_CONTACT).and_then(|v| v.as_i64()).map_or(0, |v| v.clamp(0, 255) as u8),
                     collision: t.attr(h("collision-type")).and_then(|v| v.as_i64()).unwrap_or(CT_NONE),
                     display: hash_of(t.attr(H_DISPLAY_NAME)).ne(&h("")).then(|| hash_of(t.attr(H_DISPLAY_NAME))).unwrap_or(0),
+                    award: super::character_type::Award::of(t),
                 });
+            }
+            // turret types: <turret><h_e275fb80 alignment-type ..> (see `turret::TurretType`)
+            for t in super::turret::parse_turret_types(&root) {
+                self.turret_types.entry(t.name).or_insert(t);
             }
             // idle effects: a type's <events><event state="1" h_ed0c9fac=EFFECT_TYPE/>
             for e in root.walk().into_iter().filter(|e| e.child(h("events")).is_some()) {
@@ -3067,14 +3091,16 @@ impl Game {
         self.character_damage_factors.get(name).and_then(|l| l.iter().find(|f| f.0 == damage_type)).map_or(1.0, |f| f.1)
     }
 
-    /// The type of a placed object that breaks: a game object (object-type 2) whose debris list
-    /// (h_197caf14) isn't empty. 467 game types have one; most of them 40 hp.
+    /// The type of a placed object that breaks: a game object (object-type 2) or a turret (29,
+    /// `breaks_as_object`) whose debris list (h_197caf14) isn't empty. 467 game types have one;
+    /// most of them 40 hp. The four turret types have three entries each, all at delay 0.
     pub fn breakable(&self, kind: u32) -> Option<&ObjectType> {
-        self.object_types.get(&kind).filter(|t| t.object_type == OBJECT_GAME && !t.debris.is_empty())
+        self.object_types.get(&kind).filter(|t| breaks_as_object(t.object_type) && !t.debris.is_empty())
     }
 
     /// The type of a placed object that shots and blasts can damage (#263): a game object
-    /// (object-type 2) whose combat-target has hit points, debris list or not. The game object's
+    /// (object-type 2) or a turret (29, #475: `breaks_as_object`) whose combat-target has hit
+    /// points, debris list or not. The game object's
     /// message handler (FUN_00156e50) hands every MSG_DAMAGE to its combat target, whose
     /// take-damage (FUN_002232d0) takes it off while the hit points are above 0 and at 0 sends
     /// CBT_DEAD, the object's set dead (FUN_00157260: DESTROYED to its listeners); nothing in
@@ -3083,7 +3109,7 @@ impl Game {
     /// (`breakable`) stay as they are when they die: FUN_00157260 hides nothing and queues no
     /// debris when the type has none (type+0x14c 0).
     pub fn shootable(&self, kind: u32) -> Option<&ObjectType> {
-        self.object_types.get(&kind).filter(|t| t.object_type == OBJECT_GAME && t.hitpoints > 0.0)
+        self.object_types.get(&kind).filter(|t| breaks_as_object(t.object_type) && t.hitpoints > 0.0)
     }
 
     /// An archetype's own bounding sphere (`bounding_sphere`), if its element has a radius: a
