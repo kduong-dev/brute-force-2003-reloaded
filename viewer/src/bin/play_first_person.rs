@@ -303,9 +303,10 @@ const OFF_GAP: f32 = 0.15;
 /// picture with its gun, where it filled half of it; a hand held out ahead isn't moved (Tex's, Flint's and Hawk's at
 /// their holds are under it). The demo's choice.
 const HAND_LOW: f32 = 0.3;
-/// `HAND_LOW` for the gun carried lowered (m), blended to `HAND_LOW` as the gun goes up (`Raise::lift`). The raised line
-/// keeps a hand the reach brings back beside the eyes out of the picture; a carried gun is meant to sit low in the picture,
-/// and under that line Brutus's Minigun (his eyes 0.6 m ahead of his shoulders) was pinned 0.35 m under the eyes and out of the
+/// `HAND_LOW` for the gun carried lowered (m), blended to `HAND_LOW` as the gun goes up (`Raise::lift`; not on the way
+/// down to the crouch, where the gun goes up with this line kept, `line_share`). The raised line keeps a hand the reach
+/// brings back beside the eyes out of the picture; a carried gun is meant to sit low in the picture, and under that
+/// line Brutus's Minigun (his eyes 0.6 m ahead of his shoulders) was pinned 0.35 m under the eyes and out of the
 /// picture's bottom edge, standing and walking (#468, the product owner: it should sit higher). The demo's choice, by
 /// eye (BF_FIRST_PERSON_LOWLINE=<m> sets it).
 const HAND_LOW_CARRIED: f32 = 0.2;
@@ -598,9 +599,25 @@ pub fn turn_yaw(p: &Player) -> f32 {
 /// crouch idle motion) and its walks and side steps carried and aimed alike (their ready scripts their own), which hold the
 /// gun up at the chest in both hands: carried in the view, Tex's pistol hung under an open palm and his rifle's butt came
 /// at the camera, #468's tester); 0 otherwise, the gun carried, and coming down as the character gets up (crouch2stand).
+/// On the way down the line under the eyes stays the carried one (`line_share`).
 fn lift_goal(p: &Player, l: &Loaded) -> f32 {
     let knelt = matches!(p.action, Action::Crouching | Action::Crouched);
     if p.ready_pose || p.second.is_some() || (p.skill.special_motions && l.clips.special.is_some()) || knelt { 1.0 } else { 0.0 }
+}
+
+/// How far the gun hand's line under the eyes is the raised one (`HAND_LOW`) and not the carried one
+/// (`HAND_LOW_CARRIED`), `lift` the lift's smoothstep and `action` the character's: the lift's, but none on the way
+/// down to the crouch (`Action::Crouching`, stand2crouch), where the gun is raised (`lift_goal`). The kneel takes the
+/// shoulders down and back, behind the eyes, which follow the drop late (`BODY_EYE_TIME`), and the raised line pinned
+/// the hand the reach brings back there 0.09 m lower than the carried one, the shoulders the same: Brutus's Minigun
+/// 9.8-20.5 degrees under the view's middle and half out of the picture's bottom for half a second (#468's tester),
+/// 8.6-13 under the carried line. Carried through the kneel instead, his Bower 20's barrel, tipped down, sank under his
+/// claw at the picture's bottom (11.9-15.9), where raised it stays in the picture (1.0-3.5 under the carried line,
+/// 3.3-10 under the raised). The line goes down to the raised one as the crouch idle comes in, eased by the reach
+/// (`REACH_TIME`); Tex's crouch is the same under either. The demo's choice (BF_FIRST_PERSON_LOG's muzzle and wrists,
+/// `BF_TEST_CROUCH`).
+fn line_share(action: Action, lift: f32) -> f32 {
+    if matches!(action, Action::Crouching) { 0.0 } else { lift }
 }
 
 /// The ready set's counterpart of clip `clip` in the stance `set` (`ready_yaw`): a carry clip's (the idle's, the walk's,
@@ -635,35 +652,53 @@ fn is_pose(set: &SlotClips, special: Option<&SpecialClips>, clip: usize) -> bool
 /// 0 ahead along -z, positive to the left, in the model's space): each of the locomotion's layers (`Player::layers`) that
 /// is one of the stance's poses (`is_pose`) its ready counterpart (`ready_of`) posed at the same share of its loop,
 /// Kingman's arms swapped for his left-side gun as the step swaps them (play_mirror_arm.rs `MirrorArm::swap`), the yaws'
-/// mean by the layers' weights; with none of them playing (a jump, kneeling, getting up), the view's turn as this body
-/// has it, kept (all the layers' for a body without one yet). The view's turn of the body (`turn_yaw`). None without a
-/// gun in hand or a clip.
+/// mean by the layers' weights. With none of them playing (a jump, kneeling, getting up, a dodge), the view's turn as this
+/// body has it, kept; for a body without one yet (the view put up, or a hand-over made, in one of them), the stance's
+/// ready idle at its start (`stand_in`), not the one-shot's: Brutus's view put up as he knelt took the kneel's gun yaw and
+/// slid his eyes 0.48 m as the crouch idle came in (#468's review). The view's turn of the body (`turn_yaw`). None without
+/// a gun in hand or a clip.
 fn ready_yaw(p: &Player, l: &Loaded, game: &Game) -> Option<f32> {
     let w = l.weapons.get(p.weapon)?;
     let (bone, r, _) = w.in_hand?;
     let set = l.clips.slots.get(stance_of(l, p.weapon))?;
     let mirror = l.mirror_arm.as_ref().filter(|_| l.reach.is_some() && p.hand > 0.0);
-    let of_stance = |x: &Layer| x.weight > 0.0 && is_pose(set, l.clips.special.as_ref(), x.clip);
-    let posed = p.layers.iter().any(of_stance);
-    if !posed {
+    // (the clips to pose, their times and weights: the poses' ready counterparts at the same share of their loops)
+    let mut posed: Vec<(usize, f32, f32)> = p.layers.iter()
+        .filter(|x| x.weight > 0.0 && is_pose(set, l.clips.special.as_ref(), x.clip))
+        .filter_map(|x| {
+            let clip = ready_of(set, x.clip);
+            let (from, to) = (l.model.anims.get(x.clip)?, l.model.anims.get(clip)?);
+            Some((clip, x.time / from.duration.max(1e-3) * to.duration, x.weight))
+        })
+        .collect();
+    if posed.is_empty() {
         if let Some(kept) = p.fp_body.as_ref().filter(|b| b.root == Some(l.root)).and_then(|b| b.turn) {
             return Some(kept);
         }
+        posed.push((stand_in(p, l, set)?, 0.0, 1.0));
     }
     let (mut sin, mut cos) = (0.0f32, 0.0f32);
-    for layer in p.layers.iter().filter(|x| !posed || of_stance(*x)) {
-        let clip = ready_of(set, layer.clip);
-        let (Some(from), Some(to)) = (l.model.anims.get(layer.clip), l.model.anims.get(clip)) else { continue };
-        let mut pose = l.model.pose(game, clip, layer.time / from.duration.max(1e-3) * to.duration, None, 0.0);
+    for (clip, time, weight) in posed {
+        let mut pose = l.model.pose(game, clip, time, None, 0.0);
         if let Some(arms) = mirror {
             let normal = arms.torso(&l.model, &pose);
             arms.swap(&l.model, &mut pose, normal, reach::ease(p.hand));
         }
         let d = l.model.world(&pose)[bone].transform_vector3(r * w.fire_dir);
         let yaw = (-d.x).atan2(-d.z);
-        (sin, cos) = (sin + yaw.sin() * layer.weight, cos + yaw.cos() * layer.weight);
+        (sin, cos) = (sin + yaw.sin() * weight, cos + yaw.cos() * weight);
     }
     (sin.abs() + cos.abs() > 1e-6).then(|| sin.atan2(cos))
+}
+
+/// The pose a body without a view's turn stands by while none of the stance's poses plays (`ready_yaw`): the special set's
+/// idle while one is in play (play.rs `special`: Flint's targeting, Tex's berserk), the crouch idle kneeling or knelt
+/// (`Action::Crouching`, `Action::Crouched`), the stance's ready idle otherwise (getting up, a jump, a dodge, a dive), the
+/// carry idle for a stance without one. None for a stance without an idle.
+fn stand_in(p: &Player, l: &Loaded, set: &SlotClips) -> Option<usize> {
+    let special = l.clips.special.as_ref().filter(|_| p.skill.special_motions).and_then(|s| s.loco.idle);
+    let knelt = set.crouch_idle.filter(|_| matches!(p.action, Action::Crouching | Action::Crouched));
+    special.or(knelt).or(set.rp.idle).or(set.carry.idle)
 }
 
 /// play.rs `step_player`, where it follows the gun's yaw in the stance's pose (`Player::muzzle_off`, `gun` this frame's
@@ -694,9 +729,14 @@ fn first_turn(p: &Player, l: &Loaded, game: &Game) -> f32 {
 /// which holds the round that long and latches the press, as its own raise from the ready timer, `raise`). The ready
 /// timer's raise doesn't come within its 4 s, but the view lowers the gun after the shot's 0.7 s hold, and a second shot
 /// inside the 4 s left the lowered gun's muzzle (#468's review). None outside the view, before the view's first step (its
-/// lift starts at its goal), at a gun already up, and for a gun that doesn't go up (no ready set: the lift's goal stays 0),
-/// whose shot doesn't wait.
+/// lift starts at its goal), at a gun already up, for a gun that doesn't go up (no ready set: the lift's goal stays 0),
+/// whose shot doesn't wait, and in the scope (`Player::zoom` over 1, where the body isn't drawn, `hides_body`) or going
+/// into it (`Player::scope_level` up, its zoom not yet climbing: the ramp runs after the step): Flint's snap shot as the
+/// scope came in waited 0.13 s for a gun not in the picture (#468's review), and a shot in the scope is the game's at once.
 pub fn shot_wait(p: &Player, l: &Loaded) -> Option<f32> {
+    if p.zoom > 1.0 || p.scope_level > 0 {
+        return None;
+    }
     let r = p.fp_body.as_ref().filter(|r| r.root == Some(l.root))?;
     let up = p.second.is_some() || (p.skill.special_motions && l.clips.special.is_some())
         || l.clips.slots.get(stance_of(l, p.weapon)).is_some_and(|s| s.rp.idle.is_some() && s.rp.run.is_some());
@@ -1072,8 +1112,7 @@ pub struct Raise {
     /// each gun's move into the arms' reach (`within_reach`, in the camera's space), eased (`REACH_TIME`), then as far as
     /// it must at once for both wrists to be within their arms' whole length
     moved: [Option<Vec3>; 2],
-    /// the raised holds (`HOLDS`, BF_FIRST_PERSON_HOLD), the eyes' time constant (BF_FIRST_PERSON_EYE_TIME), the aim's
-    /// distance (BF_FIRST_PERSON_AIM) and whether the arms are posed (BF_FIRST_PERSON_IK=0: not), read as it is made
+    /// the raised holds (`HOLDS`, BF_FIRST_PERSON_HOLD), read as it is made, as the settings below
     holds: [Hold; 3],
     /// the lowered holds (`LOWERED`, BF_FIRST_PERSON_LOWER)
     lowered: [Hold; 3],
@@ -1083,8 +1122,11 @@ pub struct Raise {
     swing: f32,
     /// `HANDLE_INWARD`, or BF_FIRST_PERSON_HANDLE's value
     handle: f32,
+    /// the eyes' time constant (s): `BODY_EYE_TIME`, or BF_FIRST_PERSON_EYE_TIME's value
     eye_time: f32,
+    /// how far ahead along the crosshair's ray the guns are aimed (m): `aim_at_from_env`, BF_FIRST_PERSON_AIM
     aim_at: f32,
+    /// whether the arms are posed (BF_FIRST_PERSON_IK=0: not, the clips' arms as they are)
     ik: bool,
     /// the clips' offset over which a raised hand is handed to its clip and the share of it laid on the hold (`OVER_NEAR`,
     /// `OVER_FAR`, `OVER_SHARE`; BF_FIRST_PERSON_OVER=<near>,<far>[,<share>])
@@ -1417,7 +1459,7 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
         });
         // (the line under the eyes, in the model's space: `n . w <= c` with n the camera's (0, 1, HAND_LOW_SLOPE))
         let n = into.transform_vector3(Vec3::new(0.0, 1.0, HAND_LOW_SLOPE));
-        let hand_low = r.low_line + (HAND_LOW - r.low_line) * lift;
+        let hand_low = r.low_line + (HAND_LOW - r.low_line) * line_share(p.action, lift);
         let low = (n, n.dot(place_of(&into)) - hand_low);
         let shift = into.inverse().transform_vector3(within_reach(place_of(&held), (shoulder(h), GUN_REACH * length(h)), low, off));
         let eased = match r.moved[h] {
@@ -2152,6 +2194,16 @@ mod tests {
         }
         assert!(is_pose(&set, Some(&special), 20) && is_pose(&set, Some(&special), 22), "a special set's");
         assert!(!is_pose(&set, None, 20), "without the special set");
+    }
+
+    /// The line under the eyes is the lift's, but the carried one on the way down to the crouch (`line_share`), and the
+    /// lift's again once knelt or up.
+    #[test]
+    fn the_kneel_keeps_the_carried_line() {
+        assert_eq!(line_share(Action::Crouching, 1.0), 0.0, "kneeling: the carried line");
+        assert_eq!(line_share(Action::Crouched, 1.0), 1.0, "knelt: the raised line");
+        assert_eq!(line_share(Action::None, 0.5), 0.5, "standing: the lift's share");
+        assert_eq!(line_share(Action::Rising, 0.25), 0.25, "getting up: the lift's share");
     }
 
     /// A free hand above the line under the eyes and ahead of them (`keep_low`) comes down onto the line, its elbow bent
