@@ -2496,6 +2496,14 @@ const FIRE_LANE: f32 = 1.8;
 /// one stepping out of the leader's lane goes on until within this of its side (m): the demo's
 /// (`squad_ai`'s 0.3 before #335)
 const LANE_STOP: f32 = 0.3;
+
+/// Test hook: BF_TEST_NO_LANE=1 keeps the squad in the leader's line of fire (no step out of the lane), as
+/// Friendly Fire.mp4's Hawk stays under Tex's automatic fire for 15 s, so a real burst keeps hitting or passing a
+/// member (#471: the dodge's cadence under real shots).
+fn no_lane() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("BF_TEST_NO_LANE").is_ok_and(|v| v != "0"))
+}
 /// The move the follow asks while it walks (FUN_0004d970's mode 4, the dash, from the follow's
 /// states 0 and 5: FUN_00022130 at 0x22377, FUN_00022790), held to the pace level
 /// (play_routes.rs `pace`).
@@ -2514,8 +2522,9 @@ const IDLE_CAUTIOUS_TIME: f32 = 12.0;
 const CAUTIOUS_LOOK: f32 = 0.6;
 const CAUTIOUS_SWEEP: f32 = 0.35;
 /// Shot at (EVT_SHOT_AT, pri 20.15): a squadmate the player's shot passes within this distance of
-/// (without hitting) sidesteps with the table's odds, GOAL_DODGE x1 against GOAL_NOOP x7. (The
-/// distance is not in the data; a near miss is taken as 1.5 m.)
+/// (without hitting) sidesteps with the table's odds, GOAL_DODGE x1 against GOAL_NOOP x7, under the
+/// DODGE cooldown (play_squad_hit.rs `shot_at`). (The distance is not in the data; a near miss is taken
+/// as 1.5 m.)
 const SHOT_AT_RADIUS: f32 = 1.5;
 const SHOT_AT_DODGE_ODDS: usize = 8;
 
@@ -3096,6 +3105,11 @@ struct Player {
     kneel_jitter: f32,
     face_yaw: Option<f32>,
     dodge_request: Option<bool>,
+    /// the side of the dodge `squad_ai` sends this frame (`dodge_request`'s, left?), for `step_player` to play as
+    /// asked: the side its brain chose is the body's, as the feelers probed it (play_squad_hit.rs `start`), not
+    /// the stick's push in the leader's camera frame, which flips it when the member's body faces away from where
+    /// that camera looks (#471's review)
+    dodge_side: Option<bool>,
     dive_from: Option<Vec3>,
     /// the idle pause going on while holding position (its GOAL_ number: IDLE_VARY_DATA_PAUSE 97,
     /// _PAUSE_CAUTIOUS 98, _PAUSE_CROUCH 99; 0 none yet) and how long it has left (see
@@ -3251,6 +3265,10 @@ struct Player {
     /// held where a test hook puts it, without the squad AI (play_sentry.rs's BF_TEST_HOSTILE
     /// and BF_TEST_MINE_FRIEND)
     test_hold: bool,
+    /// set by the squad loop each frame: no goal of the demo's AI runs on this member (a cutscene's hold or walk,
+    /// a test hook's hold in place: `test_hold`, BF_TEST_TARGET's first squadmate), so a dodge asked of it would
+    /// never be played, or played late (play_squad_hit.rs `hit`, the near miss's draw)
+    held_in_place: bool,
     /// a character spawned by the test map's NPC tool (play_testtools.rs): not one of the squad
     /// (no formation, can't be taken control of), run by `testtools::npc_ai`
     npc: Option<testtools::Npc>,
@@ -3447,12 +3465,12 @@ impl Player {
             height: 0.0, vy: 0.0, air_velocity: Vec3::ZERO, last_velocity: Vec3::ZERO, facial: Default::default(), sim_time: 0.0,
             move_input: Vec2::ZERO, sprint: false, walk: false, aim: false, jump_pressed: false, jump_buffer: 0.0, dodge_pressed: false,
             next_surface: false, fire: false, switch_pressed: false, twist: 0.0,
-            weapon: 0, weapon_dirty: true, holding: true, switching: None, stow: StowPlaces::default(), second: None, ammo: vec![], regen: vec![], reloading: None, grenades: vec![], medkits: 0, others: vec![], stocked: false, item: None, item_use: false, using: None, item_in_hand: false, item_used: false, item_let_go: false, use_face: false, vision_assist: false, medkit_kind: 0, use_stack: Item::Medkit, test_medkit_used: false, throw_held: false, charge: 0.0, meter_after: (0.0, 0.0), place_latch: false, throwing: None, ai_throw: false, pending_release: None, thrown: vec![], select: None, asks: vec![], replay: HashMap::new(), voice: None, voice_priority: 0, speaking: 0.0, health: 100.0, max_health: 100.0, bio: 0.0, stamina: 100.0, max_stamina: 100.0, skill: Default::default(), powers: Default::default(), dead: false, vaporised: false, vaporise: None, ragdoll: None, shoves: vec![], death_push: Vec3::ZERO, last_world: vec![], radar_contact: 1, crouch_wanted: false, still_time: 0.0, kneel_jitter: 0.0, face_yaw: None, dodge_request: None, dive_from: None, idle_pause: 0, idle_left: 0.0, blood: vec![], thud: false, body_at: None, dead_for: 0.0, dna_done: false, prev_xz: Vec2::ZERO, sliding: 0.0, slide_amount: 0.0, slide_active: false, slide_vel: Vec3::ZERO, slide_yaw: 0.0, fall_from: 0.0, was_air: false, face: None, face_drop: 0.0, slide_on: false, slide_fx: None, pool_done: false, ai_delay: 0.0, ai_burst: false, ai_phase: 0.0, reload_pressed: false, use_held: false, reload_wanted: false, hud_list: 0.0, show_help: false, switch_sound_in: -1.0, cooldown: 0.0, aim_hold: 0.0, muzzle_off: 0.0, aim_weight: 0.0, mirror: 0.0, hand: 0.0, reach: Default::default(), aim_residual: 0.0, recoil: 0.0, flash: 0.0, lift_now: 0.0,
+            weapon: 0, weapon_dirty: true, holding: true, switching: None, stow: StowPlaces::default(), second: None, ammo: vec![], regen: vec![], reloading: None, grenades: vec![], medkits: 0, others: vec![], stocked: false, item: None, item_use: false, using: None, item_in_hand: false, item_used: false, item_let_go: false, use_face: false, vision_assist: false, medkit_kind: 0, use_stack: Item::Medkit, test_medkit_used: false, throw_held: false, charge: 0.0, meter_after: (0.0, 0.0), place_latch: false, throwing: None, ai_throw: false, pending_release: None, thrown: vec![], select: None, asks: vec![], replay: HashMap::new(), voice: None, voice_priority: 0, speaking: 0.0, health: 100.0, max_health: 100.0, bio: 0.0, stamina: 100.0, max_stamina: 100.0, skill: Default::default(), powers: Default::default(), dead: false, vaporised: false, vaporise: None, ragdoll: None, shoves: vec![], death_push: Vec3::ZERO, last_world: vec![], radar_contact: 1, crouch_wanted: false, still_time: 0.0, kneel_jitter: 0.0, face_yaw: None, dodge_request: None, dodge_side: None, dive_from: None, idle_pause: 0, idle_left: 0.0, blood: vec![], thud: false, body_at: None, dead_for: 0.0, dna_done: false, prev_xz: Vec2::ZERO, sliding: 0.0, slide_amount: 0.0, slide_active: false, slide_vel: Vec3::ZERO, slide_yaw: 0.0, fall_from: 0.0, was_air: false, face: None, face_drop: 0.0, slide_on: false, slide_fx: None, pool_done: false, ai_delay: 0.0, ai_burst: false, ai_phase: 0.0, reload_pressed: false, use_held: false, reload_wanted: false, hud_list: 0.0, show_help: false, switch_sound_in: -1.0, cooldown: 0.0, aim_hold: 0.0, muzzle_off: 0.0, aim_weight: 0.0, mirror: 0.0, hand: 0.0, reach: Default::default(), aim_residual: 0.0, recoil: 0.0, flash: 0.0, lift_now: 0.0,
             spin: 0.0, spin_angle: 0.0, shots: vec![], launches: vec![], pending_hits: vec![], shots_fired: 0, fire_state: Default::default(),
             surface: usize::MAX, foot_prev: [1.0; 2], sound_queue: vec![], rng: 0x1234_5678, step_mute: 0.0,
             cam_yaw: 0.0, cam_pitch: 0.0, rig: Default::default(), head_height: 2.0,
             scope: 0.0, zoom: 1.0, snipe_sound: None, breath_in: 0.0, scope_sounds: (0, 0), scope_heard: 0, scope_level: 0, scope_lock: 0.0, test_scope_presses: 0, test_selected: false, sway: Vec2::ZERO,
-            splashes: vec![], world_sounds: vec![], wading: Default::default(), team: 0, test_hold: false, npc: None, ai_target: None, ai_hips: None,
+            splashes: vec![], world_sounds: vec![], wading: Default::default(), team: 0, test_hold: false, held_in_place: false, npc: None, ai_target: None, ai_hips: None,
             lock_aim: None,
             view_near: None,
             fp_ready: false,
@@ -3660,7 +3678,7 @@ fn squad_ai(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[follo
     // FIRE_LANE + 1.2 off the line (the demo's GOAL_REPOSITION on EVT_SHOT_BLOCKED_BY_FRIEND),
     // and goes on until within LANE_STOP of that
     let mut lane_to = None;
-    if leader.aim || leader.aim_hold > 0.0 {
+    if (leader.aim || leader.aim_hold > 0.0) && !no_lane() {
         let lf = Vec3::new(-leader.cam_yaw.sin(), 0.0, -leader.cam_yaw.cos());
         let lr = Vec3::new(leader.cam_yaw.cos(), 0.0, -leader.cam_yaw.sin());
         let r = m.position - leader.position;
@@ -3680,9 +3698,12 @@ fn squad_ai(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[follo
     m.cam_pitch = leader.cam_pitch;
     m.jump_pressed = false;
     m.dodge_pressed = false;
-    // shot by the player: sidestep (EVT_DAMAGED_BY_PC -> GOAL_DODGE)
+    m.dodge_side = None;
+    // a dodge asked of it (a hit's: EVT_DAMAGED_BY_PC or EVT_DAMAGED -> GOAL_DODGE, play_squad_hit.rs; or a near
+    // miss's): played to the side asked, the body's (`dodge_side`); the stick's push alongside it only moves it
     if let Some(left) = m.dodge_request.take() {
         m.dodge_pressed = true;
+        m.dodge_side = Some(left);
         m.move_input = Vec2::new(if left { -1.0 } else { 1.0 }, 0.0);
         m.crouch_wanted = false;
         return;
@@ -4064,6 +4085,8 @@ fn squad_control(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     orders::released(&mut squad.0[i]);
     // (a script's walk was its brain's goal: under the player's control it has none)
     player.script_walk.clear();
+    // (nor a dodge its AI had asked just before: nothing plays it under a player, and it would come late, #471)
+    (player.dodge_request, player.dodge_side) = (None, None);
     // the switch sound, at the cut (a capture: the same sound at every hand-over)
     player.sound_queue.push((SQUAD_SWITCH_SOUND, 0.8));
     squad.0[i].select = None;
@@ -5778,6 +5801,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     for (slot, m) in squad.0.iter_mut().enumerate() {
         // (the crosshair's lock is the controlled character's alone: one handed over drops it)
         m.lock_aim = None;
+        // (#471) set below where no goal of the demo's AI runs on it: a hit's dodge isn't asked of it then
+        m.held_in_place = false;
         // (its brain's speed record: the follow sets it again below, any other goal leaves it 1.0;
         // what the last frame left in char+0x720 is the feelers', #344)
         m.router.avoid.factor = m.speed_boost;
@@ -5854,6 +5879,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         let lead = m.follow.leader.and_then(|w| leads.iter().find(|l| l.who == w)).unwrap_or(&leads[0]);
         if m.held || !m.script_walk.is_empty() {
             // (a script moves it, not its steering: no view of its own, #363)
+            (m.held_in_place, m.dodge_request) = (true, None);
             m.router.avoid.stand();
             brain::held(m);
             script::held_step(m, dt);
@@ -5908,6 +5934,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         } else {
             // (held where it is by a test hook: a Toggle Ability goal's command still goes, as
             // BF_TEST_HOSTILE's stealthed Hawk needs, #333; no view of its own, #363)
+            (m.held_in_place, m.dodge_request) = (true, None);
             m.router.avoid.stand();
             orders::toggle_goal(m);
         }
@@ -5994,13 +6021,10 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             if m.team != team {
                 brain::attacked(m, shooter, false);
             }
-            if m.dodge_request.is_some() {
-                continue;
-            }
-            if m.random(SHOT_AT_DODGE_ODDS) == 0 {
-                m.dodge_request = Some(m.random(2) == 0);
+            // (under the game's one DODGE cooldown, play_squad_hit.rs `shot_at`, #471's review)
+            if squad_hit::shot_at(m, SHOT_AT_DODGE_ODDS).is_some() {
                 if std::env::var("BF_AI_LOG").is_ok() {
-                    println!("{} shot at: dodges", unit_name(m));
+                    println!("t={:.2} {} shot at: dodges", m.sim_time, unit_name(m));
                 }
             }
         }
@@ -7064,6 +7088,8 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // and no jump from it)
     let posing = skills::holds_still(p);
     let dodge_pressed = p.dodge_pressed && special.is_none() && !posing;
+    // (an AI member's dodge side, `squad_ai`'s: taken every frame, so none is left over for a key's)
+    let dodge_side = p.dodge_side.take();
 
     // ---- actions: dodge and the jump chain (crouch -> launch -> fall -> land) ----
     p.action_left -= dt;
@@ -7133,7 +7159,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             p.action_left = dur(stance.stand2crouch);
         } else if dodge_pressed {
             let side = if moving { wrap_angle(dir_yaw - p.yaw).sin() } else { -input.x };
-            let left = side > 0.0;
+            let left = dodge_side.unwrap_or(side > 0.0);
             if let Some(clip) = if left { c.loco.dodge_left } else { c.loco.dodge_right } {
                 p.action = Action::Dodge { left };
                 p.action_left = l.model.anims[clip].duration;

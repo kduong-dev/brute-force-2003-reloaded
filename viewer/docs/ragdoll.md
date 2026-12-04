@@ -176,11 +176,12 @@ squad.md's death paragraph and skills.md's Vengar charge point here.
   surface starts 3 cm under the floor). Friction 4 and restitution 0.04 everywhere. Bodies of
   one ragdoll don't meet each other, nor the living, the loose objects or the dropped guns (spec
   S2.5); the balls meet nothing, shots included.
-* **Blockers and hinters** (#298, `Ragdoll::as_body`, `arena::Body`): a corpse's ragdoll is a
+* **Blockers and hinters** (#298, `arena::Body`): a corpse's ragdoll is a
   thing's body, which `faces_near` and the floor under it (`floor_below`) take without the
   level's blockers and hinters, so it falls and rolls through them. (Until #471 a knocked-down
   character's ragdoll was a character's, which kept them, because the demo stood the character up where
-  its pelvis lay; the knock-down is gone, so a ragdoll is always a corpse's.)
+  its pelvis lay, and `Ragdoll::as_body` chose between the two; the knock-down is gone and that function
+  with it: a ragdoll is always a corpse's.)
 * **No hold** (#366). A body that stood still (under 5 cm/s) is simulated from the build, as the
   game's is (FUN_00114b80 puts each ball into the simulation at once). #259 held it 0.2 s
   (the old `REST_WAKE`, no longer in the code), a fit to the four takes' marks of a 0.35-0.45 s stand; #307 read that as the hit
@@ -224,7 +225,18 @@ squad.md's death paragraph and skills.md's Vengar charge point here.
   this body with the hit's push x 1.6 and 2.5 m/s down by height, `Start::Knock`, and stood it up from
   where its root lay after 0.7 s) is gone: the game moves no living character with a hit or a blast, and
   has no knock-down for the four ([squad/hits-and-deaths.md](squad/hits-and-deaths.md)). A ragdoll
-  starts only with a death (`Start::Death`).
+  starts only with a death (`Start::Death`). **Two of #471's changes reach enemies and test map NPCs too**,
+  not only the squad, so a capture of a scene with one differs from a build of main's (the review's list):
+  the Energy grenade's bolt no longer throws a living enemy or NPC it strikes (the demo's `knock_request` on
+  any living non-thrower) nor flings the ragdoll of one already down (`Ragdoll::fling`), which a blast does
+  not do in the game: they take the damage and their own hit reaction; and `land_player_shot` no longer makes
+  the `random(3)` and then `random(2)` draws on every unit its shot hits and leaves standing (the one-in-three
+  sidestep request and its side, which only the squad's and the following brain units' AI played), so the
+  victim's random stream (`Player::random`, the one its own AI draws from) isn't shifted by the shot:
+  a capture of the player shooting an enemy twice can differ from main's from the second hit on (the review's
+  reading: the stream shifts as soon as the victim draws again. e34's start valley fight, 23 of its 29 hits leaving
+  the target standing, a Shrike Soldier hit more than twice among them, is frame for frame main's all the
+  same, `BF_TEST_GOTO=-83.39,-82.79,-43,-80,27 BF_SCRIPT=off BF_TEST_GO_AT=4`, so the shift didn't show there).
 * **Shots and the Energy grenade.** A shot through a body on the ground (a corpse)
   brings the hit part it meets first up to 3 m/s along the shot at that point, no faster, and it
   bleeds there (spec S6.5: the demo's, no such code was found; #129 take14's lying Heavy shifts

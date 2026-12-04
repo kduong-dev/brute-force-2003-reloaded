@@ -30,12 +30,16 @@ EXPLOSION, 11 POWERBLADE; the Gas's 4, the Sonic's 7 and the Frag's 10 fit).
   thrower stays standing, as Brutus did. Either is multiplied by the character's difficulty step
   (the thrower's measured share with STANDARD's x0.6 divided out, as the Frag's: **Damage**) and
   factor for damage-type 6 (**Damage types** above: Flint x2, the others 1); anyone else takes Damage max falling to
-  nothing at the radius (the other grenades' rule; instant kill on the test map) and, if alive
-  and not in the air, is thrown down back and up (3 m/s back, 4 m/s up: the demo's amounts;
-  the recording's squadmate went up and back at +0.6 s, was down ~1 s and got up). A body
-  already down is thrown up and out: every body of its ragdoll brought up to 3 m/s along the
-  throw (`Ragdoll::fling`, #259, [ragdoll.md](../ragdoll.md); the recording threw a corpse into the
-  air). **A corpse** is the damage handler's request (#366's take06, read live), as a Frag's on
+  nothing at the radius (the other grenades' rule; instant kill on the test map) and, if alive,
+  nothing more: **a living character isn't thrown** (#471: the game's blast moves none, the damage
+  handler's shove is for a body dead before and after the hit,
+  [squad/hits-and-deaths.md](../squad/hits-and-deaths.md)). Until then the demo threw a living one that
+  wasn't in the air down, back and up (3 m/s back, 4 m/s up: the demo's amounts; #74's reading of the
+  recording's squadmate, which went up and back at +0.6 s, was down ~1 s and got up: that recording is
+  no longer in `todo/`, so what that squadmate did isn't re-checked), enemies and test map NPCs too, and
+  flung the ragdoll of one already down (`Ragdoll::fling`, #259); both are gone, and an enemy's own
+  reaction to the hit is play_enemies.rs's, as for any hit. **A corpse** (the recording threw one into the
+  air) is the damage handler's request (#366's take06, read live), as a Frag's on
   one but with the Energy's type 6: factor 0 stays 0, so no all-body share, only the root
   takes its hit-point share (and the blast's own push of it): the root moves ~3 m/s along the
   blast and the corpse slides ~0.3-0.6 m and lies still (take06: 0.34 m, the demo's 0.3-0.6 m by the blast's distance) (`grenade::blast_on_corpse`;
@@ -50,8 +54,8 @@ EXPLOSION, 11 POWERBLADE; the Gas's 4, the Sonic's 7 and the Frag's 10 fit).
   demo keeps #74's bolts (not changed: #366's shoves only).
 * `BF_GRENADE_LOG` prints each bolt (to whom, how far, alive or dead), each strike (how long
   after the blast) and whether a corpse has a ragdoll for the blast's request to go to (a
-  vaporised body or one not built yet has none); `BF_COMBAT_LOG` the damage and whether
-  they were thrown down. `BF_RAGDOLL_LOG` prints the request and its push ("ragdoll shove",
+  vaporised body or one not built yet has none); `BF_COMBAT_LOG` the damage (before #471 also whether
+  they were thrown down). `BF_RAGDOLL_LOG` prints the request and its push ("ragdoll shove",
   "ragdoll blast").
 
 Verified (test map, 15 fps; scratchpad `en74/`):
@@ -68,3 +72,11 @@ godray shafts show from ~+0.07 s to ~+0.33 s, the recording's from +0.27 s to +0
 wash is whiter and the strands thinner and crisper than the recording's (its halo is wider);
 some of the master effect's random bolts climb a few metres into the air (its emitter tumbles
 them; the recording has a few such).
+
+(The run above is from before #471, with the demo's knock-down.) #471, the same hooks on the build that removed it (150 frames): the
+squad dives when the grenade lands (3.13 s, each member's DODGE cooldown 7 s), the blast at 4.87 s sends bolts
+to Flint (8.9 m) and Hawk (8.4 m), which strike at +0.73 and +0.87 s for 4.2 (Hawk, 65 to 60.8) and 1.2
+(Flint, 90 to 88.8; her type 6 factor is 2); both stay on their feet and nothing is thrown (`BF_COMBAT_LOG`
+logs no knock-down). Tex's bolt names him the attacker, so it posts EVT_DAMAGED_BY_PC to each, which the dive and
+the cooldown (4.6 s left) refuse ([squad/hits-and-deaths.md](../squad/hits-and-deaths.md)). A bolt thrown by no one
+(an AI thrower's, a Sentry's) names none and posts nothing.

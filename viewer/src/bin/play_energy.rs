@@ -222,8 +222,9 @@ pub(super) fn strike(mut commands: Commands, time: Res<Time>, mut player: ResMut
         let damage = hit.land(u, &game.0, &difficulty, p_time(b));
         let damage = if instant && !leader && u.who() != Who::Squad(b.thrower) { enemies::lethal(u).max(damage) } else { damage };
         // (the thrower stays up, as Brutus did in the recording, and so does everyone else alive: the game
-        // pushes no living character with a blast. Its own bolt names the thrower, a squad-type attacker: the
-        // others' EVT_DAMAGED_BY_PC is play_squad_hit.rs's)
+        // pushes no living character with a blast. The bolt names its thrower, a squad member, as the attacker,
+        // which is what a squadmate's EVT_DAMAGED_BY_PC is made of, play_squad_hit.rs; one thrown by no squad
+        // member, OTHER, names no one)
         hurt(u, &game.0, damage, chatter::Cause::hit(&hit), throw, body_place(u) + Vec3::Y, -1);
         // a kill by it is an ordinary blast kill (#366's take03 / take05: type 6, push 2, a bone
         // body named, the way from the blast's centre to the root, two requests, mean 15.1-15.4

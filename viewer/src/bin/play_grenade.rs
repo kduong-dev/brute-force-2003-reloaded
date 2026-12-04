@@ -530,14 +530,16 @@ fn launch_grenades(mut commands: Commands, mut player: ResMut<Player>, mut squad
     // keeps only the grenades its release gave a side, `Thrown::team`)
     throws.extend(squad.0.iter_mut().flat_map(|m| std::mem::take(&mut m.thrown)));
     // test hook: BF_TEST_EXPLOSION=1 drops the selected type 6 m ahead every 1.5 s, going off at
-    // once
+    // once; =enemy (#471) makes it an enemy's (an AI thrower's, side 1): thrown by no one, `OTHER`, so a
+    // squad member it hurts names no attacker (play_squad_hit.rs `character_behind`)
     let test = std::env::var("BF_TEST_EXPLOSION").is_ok();
+    let by_enemy = std::env::var("BF_TEST_EXPLOSION").is_ok_and(|v| v.eq_ignore_ascii_case("enemy"));
     let selected = match player.item { Some(Item::Grenade(k)) => k, _ => 0 };
     if test && player.sim_time >= *next_test && !kits.0.is_empty() {
         *next_test = player.sim_time + 1.5;
         let (x, z) = (player.position.x, player.position.z - 6.0);
         throws.push(Thrown { pos: Vec3::new(x, floor_y(x, z, player.position.y + GROUND + 1.0, world::Body::Thing) + GRENADE_RADIUS, z), velocity: Vec3::ZERO,
-                             kind: selected.min(kits.0.len() - 1), landed: true, team: None, by: None });
+                             kind: selected.min(kits.0.len() - 1), landed: true, team: by_enemy.then_some(1), by: None });
     }
     for t in throws {
         let Some(kit) = kits.0.get(t.kind) else { continue };

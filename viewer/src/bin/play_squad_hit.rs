@@ -22,11 +22,16 @@
 //! (`TypeAi::personalities`, play_orders.rs `personality_of`). A hit that doesn't kill posts, by the
 //! EVT_DAMAGED case 0x3e756:
 //!
-//!  - the attacker is the victim itself (its own grenade): nothing (0x3e844);
+//!  - the attacker is the victim itself (its own grenade): nothing (0x3e844). No attacker (a fall, a liquid,
+//!    the trainer's `hit`): nothing, and so for the demo's grenades, gas clouds, bolts and sonic rings thrown
+//!    by an enemy, a level or no one, which carry no thrower (`character_behind`; the game's blast names its
+//!    thrower, so an enemy's grenade would post EVT_DAMAGED: not done);
 //!  - the attacker a character of a player-flag type (type+0x1a8 bit 0: the four, a deathmatch class, a
 //!    marine; controlled or under AI): EVT_DAMAGED_BY_PC (35, 0x3e891-0x3e8df);
-//!  - no enemy known: EVT_DAMAGED_NO_ENEMIES (30, GOAL_INVESTIGATE_GUARD: no dodge; not modelled here, an
-//!    own-squad attacker posts none) and out;
+//!  - no enemy known: EVT_DAMAGED_NO_ENEMIES (30, GOAL_INVESTIGATE_GUARD: no dodge; not modelled here) and
+//!    out; an attacker of the member's own squad, or none, posts it nothing (0x3e8e4-0x3e95c). A hostile
+//!    of a player-flag type (an SDM bot) with no enemy known posts it too, FOLLOW's priority 16 over
+//!    EVT_DAMAGED_BY_PC's 15: the game's member investigates where the demo's dodges (the bot's first hit);
 //!  - an enemy known: EVT_DAMAGE_HEAVY / _LIGHT (the squad modes' entries for them are GUARD's NOOPs), then
 //!    EVT_DAMAGED (13) itself only for a hostile attacker who is visible (visibility over 0.1 or
 //!    FUN_0004d140's yes; 0x3e9cf-0x3ea33). The heavy damage as such draws nothing in any squad mode.
@@ -64,7 +69,9 @@
 //!
 //! Test hooks: BF_COMBAT_LOG=1 prints each hit, then this module's line for it (the events, the entry's
 //! draw, the dodge or why none); `BF_TEST_HURT=<character>,<amount>[:by=<character>][:fall],<s>...`
-//! (play_chatter.rs) hits a member with a named attacker.
+//! (play_chatter.rs) hits a member with a named attacker; `BF_TEST_EXPLOSION=enemy` (play_grenade.rs) sets the
+//! test blast off as an enemy's grenade (no thrower: no attacker); `BF_TEST_NO_LANE=1` (play.rs) keeps the squad
+//! in the leader's line of fire, so real shots keep hitting or passing a member (the dodge's cadence).
 
 use bf_viewer::bf::character::Game;
 use bf_viewer::bf::personality::{EventEntry, EVT_DAMAGED, EVT_DAMAGED_BY_PC, GOAL_DODGE, GOAL_NOOP};
@@ -126,7 +133,7 @@ pub fn draw(entry: &EventEntry, u: f32, out: &[i64]) -> Option<i64> {
     entry.draw(u, out)
 }
 
-/// An event's name for the log (the EVT_ name table 0x3bdb98).
+/// An event's name for the log (the EVT_ name table 0x3bdb9c).
 fn event_name(ev: i64) -> &'static str {
     if ev == EVT_DAMAGED_BY_PC { "EVT_DAMAGED_BY_PC" } else { "EVT_DAMAGED" }
 }
@@ -138,16 +145,40 @@ fn fighting(u: &Player) -> bool {
     u.sensor.seen_now()
 }
 
+/// The character behind a hit, if one: a hit's `Who::Squad(OTHER)` is a grenade, gas cloud or bolt thrown by no squad
+/// member (play_grenade.rs: an AI thrower's, a Sentry's, a level's, which keep no character), so no attacker
+/// at all, not the squad's fourth member.
+pub fn character_behind(by: Option<Who>) -> Option<Who> {
+    match by {
+        Some(Who::Squad(c)) if c >= OTHER => None,
+        by => by,
+    }
+}
+
 /// A hit that left AI squad member `u` alive: the events it posts and what its mode's personality makes of
 /// them, `cause` saying who dealt it. A dodge goes to `Player::dodge_request`, which `squad_ai` plays
 /// (`Action::Dodge`); the DODGE cooldown starts with it. The controlled character, a test map NPC, an
 /// enemy and one with a brain take no part (the first has no brain on, the enemies' hits are
-/// play_enemies.rs `damaged`).
+/// play_enemies.rs `damaged`); nor does a member the demo's AI isn't stepping (`Player::held_in_place`: a
+/// cutscene's hold, a test hook's), whose dodge nothing would play; a hit with no attacker (a fall, a
+/// liquid, a grenade thrown by no one: `character_behind`) posts none of these events.
 pub fn hit(u: &mut Player, game: &Game, cause: &chatter::Cause) {
     if u.dead || u.controlled || !u.in_squad() || u.brain.is_some() {
         return;
     }
-    let Some(by) = cause.by else { return };
+    let log = std::env::var("BF_COMBAT_LOG").is_ok();
+    if u.held_in_place {
+        if log {
+            println!("t={:.2} hit reaction {}: held in place (a script's or a test hook's): no goal runs, nothing", u.sim_time, unit_name(u));
+        }
+        return;
+    }
+    let Some(by) = character_behind(cause.by) else {
+        if log {
+            println!("t={:.2} hit reaction {}: no attacker (a fall, a liquid, a grenade thrown by no one): nothing", u.sim_time, unit_name(u));
+        }
+        return;
+    };
     let attacker = Attacker {
         itself: by == u.who(),
         squad_type: match by {
@@ -159,7 +190,6 @@ pub fn hit(u: &mut Player, game: &Game, cause: &chatter::Cause) {
         known: u.sensor.knows(by),
     };
     let events = events(Some(attacker), u.sensor.known() > 0);
-    let log = std::env::var("BF_COMBAT_LOG").is_ok();
     if events.is_empty() {
         if log {
             println!("t={:.2} hit reaction {}: no event from {attacker:?} ({} enemies known): nothing", u.sim_time, unit_name(u), u.sensor.known());
@@ -253,19 +283,51 @@ fn dodge(u: &mut Player, game: &Game, entry: &EventEntry, name: &str, personalit
     None
 }
 
-/// GOAL_DODGE's start for `u` (0x40420: `vary::dodge_start`, the type's dodges, the cooldown, the coin and the
-/// feelers), refused too when the member isn't standing or already has a dodge or a dive going (class 0x30:
-/// nothing interrupts it; the demo plays a dodge from a stand only) or is in a special use. The dodge's
-/// motion; the send sets the cooldowns (`vary::dodge_sent`).
+/// GOAL_DODGE's start for `u` (0x40420: `vary::dodge_start_facing`, the type's dodges, the cooldown, the coin and the
+/// feelers, which probe the sides of the member's body: the clip is the body's left or right), refused too when
+/// the member isn't standing or already has a dodge or a dive going (class 0x30: nothing interrupts it; the
+/// demo plays a dodge from a stand only) or is in a special use. The dodge's motion; the send sets the
+/// cooldowns (`vary::dodge_sent`).
 fn start(u: &mut Player, dodges: bool) -> Result<i64, String> {
     if u.dodge_request.is_some() || !matches!(u.action, Action::None) || u.special.is_some() {
         return Err(format!("busy: action {:?}, a dodge asked {}, a special use {}", u.action, u.dodge_request.is_some(), u.special.is_some()));
     }
-    let (mt, _) = vary::dodge_start(u, dodges, false, false)?;
+    // (the member's own cam_yaw is the leader's one frame and its walking view the next: the body's is the clip's frame)
+    let (mt, _) = vary::dodge_start_facing(u, u.yaw, dodges, false, false)?;
     vary::dodge_sent(u);
     // (FUN_0003f0e0(0): stood up)
     u.goals.vary.crouch = false;
     Ok(mt)
+}
+
+/// A shot passing close to `m` without hitting it (play.rs: within `SHOT_AT_RADIUS`), EVT_SHOT_AT's near miss: the
+/// demo's own draw, one in `odds` asks a dodge to a coin's side (the table's GOAL_DODGE x1 against NOOP x7, in every
+/// mode: not the personalities' own, which differ), as before #471, but under the game's one DODGE cooldown
+/// (brain+0x104, the same object the hit's reaction and ATTACK_VARY's dodges run): none while it runs, and the
+/// ask starts it (`vary::dodge_sent`), so a burst of fire past a member gives a cartwheel each 3 s at most,
+/// not one round in `odds` of every round (Friendly Fire.mp4's cartwheels are 3.0-4.7 s apart; #471's review).
+/// The cooldown is the one the AI squad members' and the following brain units' timers tick (`tick`,
+/// `vary::Vary::ai_step`), the units whose asked dodge `squad_ai` plays; any other unit (an enemy's brain, a test map
+/// NPC) keeps the old draw, as before #471, with no cooldown: its request is one nothing plays, and an enemy's own
+/// dodges are ATTACK_VARY's and the brain's, which a near miss must not hold off. None too when one is already asked
+/// or the member is held in place (no AI runs on it to play it). Some(left) when it asks.
+pub fn shot_at(m: &mut Player, odds: usize) -> Option<bool> {
+    let ticked = match &m.brain {
+        Some(b) => b.follows(),
+        None => m.in_squad(),
+    };
+    if m.dodge_request.is_some() || m.held_in_place || (ticked && m.goals.vary.dodge_cool > 0.0) {
+        return None;
+    }
+    if m.random(odds) != 0 {
+        return None;
+    }
+    let left = m.random(2) == 0;
+    m.dodge_request = Some(left);
+    if ticked {
+        vary::dodge_sent(m);
+    }
+    Some(left)
 }
 
 /// One frame (`dt` s) of an AI squad member's DODGE cooldown (brain+0x104, on the brain's timer list: the
@@ -343,6 +405,69 @@ mod tests {
         assert_eq!(share(&alone), 1000);
         assert_eq!(draw(&follow, 0.1, &[GOAL_DODGE]), Some(GOAL_NOOP));
         assert_eq!(draw(&alone, 0.1, &[GOAL_DODGE]), None);
+    }
+
+    /// A grenade, gas cloud or bolt thrown by no squad member (`Who::Squad(OTHER)`: an AI thrower's, a Sentry's,
+    /// a level's) has no character behind it; the squad's, and a test map NPC's, are who dealt the hit.
+    #[test]
+    fn the_character_behind_a_hit() {
+        assert_eq!(character_behind(None), None);
+        assert_eq!(character_behind(Some(Who::Squad(OTHER))), None);
+        for c in 0..SQUAD {
+            assert_eq!(character_behind(Some(Who::Squad(c))), Some(Who::Squad(c)));
+        }
+        assert_eq!(character_behind(Some(Who::Npc(3, 7))), Some(Who::Npc(3, 7)));
+    }
+
+    /// The near miss's draw is under the one DODGE cooldown: sixty seconds of a shot passing every 0.05 s asks a
+    /// dodge (the clip taken at once) each 3 s at most, where the old draw, one in eight of every shot, asked one
+    /// about each 0.4 s; a member held in place, or with one asked already, asks none.
+    #[test]
+    fn the_near_miss_keeps_the_cooldown() {
+        let mut m = Player::new(0);
+        let (mut now, mut asked) = (0.0_f32, vec![]);
+        while now < 60.0 {
+            tick(&mut m, 0.05);
+            if shot_at(&mut m, 8).is_some() {
+                asked.push(now);
+                m.dodge_request = None;
+            }
+            now += 0.05;
+        }
+        assert!(asked.len() >= 10, "asked {} times in 60 s", asked.len());
+        assert!(asked.windows(2).all(|w| w[1] - w[0] >= vary::DODGE_COOL - 0.06), "gaps under 3 s: {asked:?}");
+        // (held in place: none; one asked already: none)
+        let mut h = Player::new(1);
+        h.held_in_place = true;
+        assert!((0..400).all(|_| shot_at(&mut h, 1).is_none()));
+        let mut a = Player::new(2);
+        a.dodge_request = Some(true);
+        assert!((0..400).all(|_| shot_at(&mut a, 1).is_none()));
+        // (one in `odds` with the cooldown off: odds 1 always asks, and starts it)
+        let mut f = Player::new(3);
+        assert!(shot_at(&mut f, 1).is_some());
+        assert_eq!(f.goals.vary.dodge_cool, vary::DODGE_COOL);
+        // (a test map NPC: the old draw, its request one nothing plays, and no cooldown to hold its own dodges off)
+        let mut n = Player::new(0);
+        n.npc = Some(testtools::Npc { id: 0, fight: true, face: 0.0, follow: false });
+        assert!(shot_at(&mut n, 1).is_some());
+        assert_eq!(n.goals.vary.dodge_cool, 0.0);
+    }
+
+    /// The dodge's side is the body's: with the camera looking the other way (`cam_yaw` half a turn off, as for a
+    /// member whose leader faces it), the place `dodge_start_facing` gives lies along the body's right or left and
+    /// the motion names that same side (#471's review: the clip was picked in the leader's frame and flipped).
+    #[test]
+    fn the_side_is_the_bodys() {
+        for yaw in [0.0_f32, 1.0, 2.5, -2.0] {
+            let mut m = Player::new(0);
+            m.cam_yaw = yaw + std::f32::consts::PI;
+            let (mt, at) = vary::dodge_start_facing(&mut m, yaw, true, false, false).expect("a dodge starts");
+            let across = (at - missile::root_point(&m)).normalize();
+            let right = Vec3::new(yaw.cos(), 0.0, -yaw.sin());
+            let want = if mt == cover::MT_DODGE_RIGHT { right } else { -right };
+            assert!(across.distance(want) < 1e-4, "yaw {yaw}: {across} against {want} for {}", enemies::mt_name(mt));
+        }
     }
 
     /// The start: refused inside the DODGE cooldown, which the send sets (3 s) and the tick runs down; the dive

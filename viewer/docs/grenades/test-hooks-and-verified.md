@@ -11,7 +11,9 @@ Test hooks (with `BF_TEST_GOTO`, on the test map or a map):
 * `BF_TEST_DETONATE=<s>` sets off every grenade out at that time (through the fuse: a cutscene
   holds it). (The Sentry's own hooks: see **Sentry**; the Roller's `BF_ROLLER_LOG` and
   `BF_ROLLER_RAYS`: see **Roller**.)
-* `BF_TEST_EXPLOSION=1` sets off the selected type 6 m ahead every 1.5 s.
+* `BF_TEST_EXPLOSION=1` sets off the selected type 6 m ahead every 1.5 s. `=enemy` (#471) sets it off as an
+  enemy's grenade would be: thrown by no one (an AI thrower's grenade keeps no character, `OTHER`), so the
+  squad's members it hurts have no attacker (`squad_hit::character_behind`) and no hit reaction.
 * `BF_TEST_DROP=<s>[,<s>...]` sets off the selected type at the controlled character's feet at
   each time (to stand in a Gas cloud). `BF_GRENADE_LOG` prints each cloud, when it's over and,
   per character it reached, when it poisoned them, how much and at what rate.
