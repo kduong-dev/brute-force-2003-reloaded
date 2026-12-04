@@ -1,12 +1,13 @@
 *Part of [play/](README.md).*
 
-# The first-person view (#268, #465, demo-own)
+# The first-person view (#268, #465, #468, demo-own)
 
 **Not the original's.** Brute Force is a third-person game and has no first-person camera (below), so nothing here
 is matched to footage and no take exists for it. It is the product owner's option: P turns it on, the follow
 camera ([camera.md](../camera.md)) stays the default and the faithful view, and with the view off the game is the
 one before it (0 differing frames against main, "Checked"). The view is **the character's whole body seen from its
-eyes** (#465): its head cut out, its gun raised into the picture by its own arms. #268's two earlier forms, the gun
+eyes** (#465): its head cut out, its gun held into the picture by its own arms, carried lowered until it aims, fires,
+steps sideways or crouches and raised then (#468, "Carried and raised"). #268's two earlier forms, the gun
 alone in front of the camera and the arms cut at the elbow, are gone (#465, the product owner's call; "History"). The
 code is `src/bin/play_first_person.rs`, with the camera's side in `src/bin/play_camera.rs` (`Eye`, `pivot_with`,
 `hides_body_within`, `pitch_limits`, `ease_pitch`) and the body's pass in the character's step (play.rs `step_player`,
@@ -25,9 +26,12 @@ number is the demo's choice and is called one, the ones fitted by eye a guess.
 | `BF_FIRST_PERSON_HOLD="<class>=<x>,<y>,<z>[,<toe>];..."` | the holds (`HOLDS`, below): each class 0-2 the gun hand's trigger grip in the camera's space (right, up, ahead as -z, m) and the barrel's toe-in (degrees) |
 | `BF_FIRST_PERSON_EYE_TIME=<s>` | the eyes' two low-passes' time constant (default 0.08; 0 takes the head's place unsmoothed) |
 | `BF_FIRST_PERSON_OVER=<near>,<far>[,<share>]` | the upper-body clips' offset (m) from which a raised hand is handed to its clip, and by which it is wholly (default 0.4, 0.6), and the share of the offset laid on the hold (default 0.5) |
-| `BF_FIRST_PERSON_IK=0` | the arms as the clips have them (no IK); `BF_FIRST_PERSON_READY=0` leaves the character's stance as it carries its gun (the arms are still raised) |
+| `BF_FIRST_PERSON_IK=0` | the arms as the clips have them (no IK; the gun's lift and the view's turn still move); `BF_FIRST_PERSON_READY=1` keeps the character in its aimed stance and the gun raised all the time, as #465 had it (#468: the default is now the game's ready logic, "Carried and raised" below) |
+| `BF_FIRST_PERSON_LOWER="<class>=<x>,<y>,<z>[,<toe>[,<pitch>]];..."` | the lowered holds (`LOWERED`), as `BF_FIRST_PERSON_HOLD` with the barrel's pitch down (degrees) as a fifth value (#468) |
+| `BF_FIRST_PERSON_LOWLINE=<m>`, `BF_FIRST_PERSON_SWING=<share>` | the carried gun's line under the eyes (default 0.2) and the carry clips' swing share (default 0.4; 0 no swing; each loop's still at most `SWING_MAX` at its peak), #468 |
+| `BF_FIRST_PERSON_HANDLE=<m>` | how far inward along a heavy gun's side handle from its FOREGRIP the off hand grips (default 0.2; 0 is the game's FOREGRIP, #468) |
 | `BF_FIRST_PERSON_HEADLESS=1` | the controlled character's head cut out in the third person too, to look at the cut from outside; `BF_FIRST_PERSON_OUT=<right>,<up>,<back>` moves the view's camera that far off the eyes in its own frame (m), the arms still raised to the eyes |
-| `BF_FIRST_PERSON_LOG=1` | each change of state, the head cut's triangles and caps, and twice a second the eyes, the bob they took out and each arm's weights, clips' offset, move into reach, wrist (and the clip's), elbow and shoulder in the camera's space, how far short of its goal the wrist is, and the off hand's distances from the gun's line and its FOREGRIP in the clips' pose and as drawn. `BF_FIRST_PERSON_LOG=<s>`, a time under 0.5, logs that often |
+| `BF_FIRST_PERSON_LOG=1` | each change of state, the head cut's triangles and caps, and twice a second the eyes, the bob they took out, the gun's lift (0 carried, 1 raised), the view's turn of the body (rad), the swing (m and rad), the gun's muzzle in the picture (degrees under the view's middle, the bottom edge at 27.7, and right of it) and each arm's weights, clips' offset, move into reach, wrist (and the clip's), elbow and shoulder in the camera's space, how far short of its goal the wrist is, and the off hand's distances from the gun's line and its FOREGRIP in the clips' pose and as drawn. `BF_FIRST_PERSON_LOG=<s>`, a time under 0.5, logs that often |
 | `BF_TEST_KEYS="<s>,p"` | P through the keyboard path in a test session (`backslash` is a named key too) |
 
 The mouse look, WASD, the aim (right mouse), the shots (left mouse), reload, switch, the grenades (G), the scope
@@ -164,11 +168,11 @@ head). Everything here is the demo's; the clips, the meshes, the hardpoints and 
 body shows looking down is the product owner's call, kept as it is: the feet from about 80 degrees down, -1.4 to -1.48 rad,
 the torso never, behind the arms and the gun, and Brutus's legs not at all, "Not done".)
 
-* **The stance.** `Player::fp_ready`, set on the controlled character while the view is up, joins the conditions of
+* **The stance.** #465 had `Player::fp_ready`, set on the controlled character while the view is up, join the conditions of
   `upper_aim` in play.rs `step_player` (the right mouse, the post-shot hold, a skill holding the gun up): the ready pose of
-  the aimed stance, the one the game draws the arms in when shooting, whatever the character does (the carried poses hang
-  the hands by the hip, out of reach of a hold in the picture). The demo's rule (`BF_FIRST_PERSON_READY=0` leaves it off); it
-  is false with the view off or suspended, on the character handed over from, and **while a cutscene holds or walks the
+  the aimed stance, the one the game draws the arms in when shooting, whatever the character did. **#468 takes that out by
+  default** (`BF_FIRST_PERSON_READY=1` brings it back): the character carries its gun until it aims or fires, "Carried and
+  raised" below. The flag stays false with the view off or suspended, on the character handed over from, and **while a cutscene holds or walks the
   character** (`Player::held`, the script's walk: a script's start holds it some seconds before its camera is the view,
   #268's tester's A4). **The aim pose's pitch is left out** (play.rs, the aim pose's `dpitch`): in the third person it bends
   the spine toward the crosshair, which from the eyes moved them 0.22-0.37 m into the chest as the aim looked down; the IK
@@ -176,7 +180,10 @@ the torso never, behind the arms and the gun, and Brutus's legs not at all, "Not
   clips'** (play.rs, `muzzle_off` taken from the pose before the upper-body clips, `fp_base`, with Kingman's arms swapped as
   drawn): the raised stance turns the standing body to put the gun on the crosshair (`stand_aim_yaw`, by the barrel's yaw in
   the pose), the side steps turn it to the aim less that yaw, and the eyes are carried by the same heading (`eye_heading`).
-  Taken from the drawn pose, a switch's reach to the back swung Tex's body half a turn round under the camera. #465's second
+  **In the view the turn is its own since #468** (`Raise::turn`, `turn_yaw`, `follow_turn`): the gun's yaw in the ready pose
+  of what the clips play (`ready_yaw`: each layer's ready counterpart, `ready_of`, posed at the same share of its loop,
+  Kingman's arms swapped), low-passed as `muzzle_off` is (8/s, `TURN_FOLLOW`), the gun raised or carried, so the body stands
+  and steps as #465's raised stance had it and the gun going up or down turns nothing ("Carried and raised"). Taken from the drawn pose, a switch's reach to the back swung Tex's body half a turn round under the camera. #465's second
   form held the yaw while a switch, a reload, a throw, an item's use, a skill's toggle or the alert played instead, and it
   went stale: a side step begun under a reload or a switch ran along the stance's heading of the moment before (Flint with A
   held ran 11 m straight ahead after a reload: the reviewer's repro, round 3). From the stance's pose it runs left
@@ -186,8 +193,11 @@ the torso never, behind the arms and the gun, and Brutus's legs not at all, "Not
   camera, its vest filling the picture, and a strafe turned it side-on: #465's review). In the view the body keeps turned to the
   aim as the aimed gait keeps it, at the free run's pace: **within 30 degrees of the aim** (`SIDE_FROM`) it runs forward (the
   walk with the walk; **the sprint's dash** too, which faces its move, there only); **across it** (`side_step`'s range, to 150
-  degrees) the set's running side steps (`rp_side_run`, `side_run`; its side walks with the walk, or where it has no running
-  ones), the body to the aim; **past that** the run back (the walk back with the walk), the body facing away from the move.
+  degrees) the set's running side steps (`rp_side_run`; its side walks with the walk, or where it has no running ones), the
+  body to the aim, **in the ready pose** (#468, play.rs `fp_side`: the game steps sideways aimed, its side walks are the ready
+  set's, and its carried side runs keep the chest square to the root, the head alone turned to the view, so the view's arms
+  held Brutus's carried Minigun across the middle of the picture running right and out of it at its lower right running
+  left); **past that** the run back (the walk back with the walk), the body facing away from the move.
   The right mouse's aimed gait is as before. A cutscene's hold or walk is its own.
 * **The head's cut** (`headless`). The skin meshes are split by material, not by body part (#268's leads §3.1: Tex's and
   Flint's heads are geosets of their own, Flint's hair a rigid one on the head, Hawk's suit carries a tenth of her head, and
@@ -214,6 +224,14 @@ the torso never, behind the arms and the gun, and Brutus's legs not at all, "Not
 | 1, rifles (LZR-23, Feral Cutter, Bower 20, L-Shot-50) | 0.15, 0.21, 0.34 | 3 |
 | 2, the heavy guns (the Minigun, the Sweepers and the cannons: the Saryl-99, the LZR-50, the Jax-iC ...) | 0.19, 0.26, 0.36 (moved in for the handle, below) | 3 |
 
+These are the **raised** holds, the gun aimed. The **lowered** holds (`LOWERED`, `BF_FIRST_PERSON_LOWER`, "Carried and raised"):
+
+| Class | its grip | toe-in | barrel tipped down |
+|---|---|---|---|
+| 0 | 0.15, 0.22, 0.38 | 5 degrees | 12 degrees |
+| 1 | 0.15, 0.22, 0.34 | 3 | 12 |
+| 2 | 0.19, 0.26, 0.36 (its raised hold) | 3 | 0 |
+
 * **Into the arms' reach** (`within_reach`). A hold is a place in the camera's space and the arms hang from the shoulders, which
   aren't where the eyes are: the `los` eyes are 0.1-0.2 m ahead of Tex's, Flint's and Hawk's shoulders and **0.6 m ahead of
   Brutus's** (his head is carried far forward of his hips), and a rifle's fore end is 0.2-0.3 m past its grip. So each frame
@@ -224,7 +242,11 @@ the torso never, behind the arms and the gun, and Brutus's legs not at all, "Not
   along the barrel toward the receiver as far as `OFF_SLIDE` 0.2 m (never nearer than `OFF_GAP` 0.15 m to the gun hand; a
   heavy gun's handle doesn't slide), in the share the off hand holds the gun (below). The move is eased (`REACH_TIME` 0.3 s):
   the shoulders swing and twist with a run's stride (Tex's left 0.1 m to and fro), which carried the gun across the picture;
-  eased, the gun keeps the stride's mean place. Before it, Brutus's gun hand was 0.29 m short of its hold and the rifles' off
+  eased, the gun keeps the stride's mean place. **Not past an arm's whole length** (#468): after the ease the gun is moved in
+  at once as far as it must for both wrists, with the bob the hands keep (below), to be within their arms' whole length (no line
+  under the eyes there); the ease alone let Tex's left arm fall 0.07-0.09 m short of his Minigun's handle for a quarter of a
+  second at a run's start, now 0.022 m at most. The carried gun's line under the eyes is higher, `HAND_LOW_CARRIED` 0.2 m
+  ("Carried and raised"). Before the reach, Brutus's gun hand was 0.29 m short of its hold and the rifles' off
   hands 0.1-0.2 m short of their fore ends (`BF_FIRST_PERSON_LOG`'s `short`).
 * **The IK** (play_reach.rs `two_bone`, `set_world_rot`, #410's): after the clips, the overlays and the aim pose and before the
   joints are written (play.rs `step_player`, `raise`), so the shots, the throws and the camera see what is drawn. The upper
@@ -238,15 +260,24 @@ the torso never, behind the arms and the gun, and Brutus's legs not at all, "Not
   gun relative to the gun hand, as the clip has it (the fore end, a pistol's second hand), carried onto the gun hand as it is
   drawn, slid back along the barrel as far as it must to be in reach. **A heavy gun's** (`holds_handle`: weapon-type 2 with a
   FOREGRIP) is **on its side handle** (`on_handle`): the hand placed so its SUPPORT_HAND frame is the gun's FOREGRIP frame, as the
-  item-in-hand holder (0x13da00) mounts an item by its `off_hand_attach` on that hand, the fingers round the handle. The stances'
+  item-in-hand holder (0x13da00) mounts an item by its `off_hand_attach` on that hand, the fingers round the handle, **slid
+  0.2 m inward along the bar toward the barrel** (`HANDLE_INWARD`, `handle_grip`: the demo's choice, #468; the FOREGRIP is the
+  bar's outer end, 0.42-0.43 m off the barrel's line, which put the fist and forearm out to the left of the picture). The stances'
   clips leave the support hand 0.18 m short of the Minigun's handle (Tex's fist in the air beside the gun: it read as
   one-handed, the product owner's report) and Flint's and Hawk's along the barrel, 0.4-0.7 m from it. The handle is 0.6-0.7 m
-  ahead of the trigger grip and doesn't slide, so the reach **moves the gun in 0.5-0.6 m for it** (Tex 0.46-0.50, Flint 0.50,
-  Hawk 0.57, Brutus 0.62: `BF_FIRST_PERSON_LOG`'s `moved in`), its trigger grip by the eyes' plane, and the gun is held low in
+  ahead of the trigger grip and doesn't slide, so the reach **moves the gun in 0.5-0.8 m for it** (standing, #468's build:
+  Tex 0.52 raised and 0.53-0.56 carried, Brutus 0.69 and 0.77; #465's, on the handle's end: Tex 0.46-0.50, Flint 0.50, Hawk
+  0.57, Brutus 0.62: `BF_FIRST_PERSON_LOG`'s `moved in`), its trigger grip by the eyes' plane, and the gun is held low in
   the lower right, the barrels toward the crosshair and the left hand on the handle left of the middle: a hip-fired minigun
   seen from above. The handle's share is read from the pose as the clips have it now, not the stance's alone: a reload's hand at
   the magazine lets go, and the gun goes back out toward its hold over `REACH_TIME`, so its tilt keeps it in the picture (from
-  the eyes' plane the Minigun's reload tilt took it out of the picture for a second). **Let go in a reload, the off hand is kept
+  the eyes' plane the Minigun's reload tilt took it out of the picture for a second). **Carried, the handle is held whatever the
+  locomotion's clip does with the hand** (#468: the clips' offset alone lets go, `hold_share`): Brutus's dash on all fours puts
+  his claw on the ground and his carry clips swing it off the handle, and the gun was held by nothing in the middle of the
+  picture; raised it is as the ready clips have it, as above, blended by the lift. **A carried pistol is in the gun hand
+  alone** (`PISTOL_CLASS`), the off hand joining it as the gun goes up: Tex's carry clips leave his left hand 0.18 m from the
+  Foley's line, and the view held it there, an open palm over a pistol drawn in and down to the picture's bottom edge (#468's
+  tester). **Let go in a reload, the off hand is kept
   under the line beneath the eyes** that the gun hand keeps under (`keep_low`, `HAND_LOW`): its wrist, where the clip takes it
   above the line ahead of the eyes, is moved square onto the line by the arm's IK in the plane the arm bends in, the hand's turn
   kept; the move grows from nothing as the wrist crosses the line, so it has no ease. Brutus's reload takes his left claw to his
@@ -281,6 +312,76 @@ ready pose the trigger hand is 0.4-0.6 m under the head and the muzzle 27-40 deg
 bottom edge (27.7 degrees), and in the carry poses nobody's hand is in view (#268's leads §4.3). #268's arms view therefore put
 the camera on the gun hand and cut the arms at the elbow; with the camera at the head the hands have to come up to it, and an IK
 over the clips keeps the clips' own motion (the walk in the shoulders, the reload, the fire) on the raised arms.
+
+## Carried and raised (#468)
+
+With the view up the character follows the demo's ready logic, the third person's (play.rs `upper_aim`): the aimed stance and the
+ready pose's clips on the right mouse's aim, within `aim_hold` (0.7 s) of a shot, while a skill holds the gun up, and **while it
+steps or runs sideways** (play.rs `fp_side`, the gait above); the carry clips otherwise, **standing, walking, running and
+sprinting** (the dash on all fours stays carried: `can_aim`). `BF_FIRST_PERSON_READY=1` keeps #465's raised stance all the time.
+Everything here is the demo's own, the product owner's request; the clips and the ready times are the game's.
+
+* **The lift** (`Raise::lift`, 0 carried, 1 raised) follows the ready pose over the same times as the clips' blend (`ready_times`,
+  the motion set's in-time going up and out-time coming down, play.rs `fade`), and is 1 too in a special set (Flint's targeting,
+  Tex's berserk: their clips are carried and aimed alike, the set's own ready script, so the step never takes the ready pose in
+  them and Flint's rifle stayed lowered through her targeting, #468's review), with the berserk's pair, and **kneeling and knelt**
+  (`lift_goal`; `Action::Crouching`, `Action::Crouched`): the crouch's clips are the ready pose's, the demo's crouch idle the
+  motion script's ready script `rp_crouch_idle` (ms_tex.xml's and ms_brutus.xml's crouch idle motion: `crouch_idle` carried, the
+  ready script raised; play.rs `slot` takes the ready one) and its walks and side steps carried and aimed alike, and they hold the
+  gun up at the chest in both hands (the third person). Carried there, Tex's pistol hung under an open palm and his rifle's butt
+  came at the camera (#468's tester); raised, the crouch is main's. **On the way down the line under the eyes stays the carried
+  one** (`line_share`, the holds below): the kneel takes the shoulders down and back behind the eyes, which follow the drop late,
+  and the raised line pinned Brutus's hand 0.09 m lower, his Minigun 9.8-20.5 degrees under the view's middle and half out of the
+  picture's bottom for half a second (#468's tester), 8.6-13 now; carried through the kneel instead, his Bower 20's barrel, tipped
+  down, sank under his claw at the picture's bottom (11.9-15.9 degrees), where raised it stays in the picture (1.0-3.5 now). The
+  line goes down to the raised one as the crouch idle comes in, eased by the reach. Tex's crouch is frame for frame the same
+  either way. The lift comes down as the character gets up (crouch2stand). It moves first in the step's pass (`raise`), before the
+  eyes, the holds and the swing read it, with or without the arms' IK.
+* **The holds**: the gun hand's is `LOWERED` blended to `HOLDS` by the lift's smoothstep (the grip, the toe and the barrel's
+  pitch, the tables above): carried, a pistol's and a rifle's barrel tipped 12 degrees down; a heavy gun's lowered hold is its
+  raised one (not tipped: Brutus's went out of the picture's bottom edge at 3 degrees; and a grip 0.05 m over the raised one
+  lifted Tex's Minigun 4 cm as it came down after an aim, the reach's ease letting it sag back over a second, #468's tester).
+  **The wrist's line under the eyes is higher while the gun is carried** (`HAND_LOW_CARRIED` 0.2 m against `HAND_LOW` 0.3, blended
+  by the lift, and kept on the way down to the crouch, `line_share`; `BF_FIRST_PERSON_LOWLINE`): under the raised line Brutus's
+  carried Minigun sat 0.35 m under his eyes and out of the picture's bottom edge (the product owner: it should sit higher).
+* **The off hand**: a carried pistol is in the gun hand alone, the off hand joining it as the gun goes up (`PISTOL_CLASS`); a
+  carried heavy gun's handle is held whatever the locomotion does with the hand, raised as the ready clips have it (the off hand
+  above).
+* **The carry clips' swing** (`SwingTable`, `SWING_SHARE` 0.4, `BF_FIRST_PERSON_SWING`): each looping clip's hands, their place
+  and turn in the torso's frame, read 32 times over its cycle (`SWING_SAMPLES`), less their mean over the cycle; laid on the
+  carried gun by the clips' weights in the blend and the lift (none raised), before the gun is moved into the arms' reach, so the
+  reach counts it: the walk's and the run's arm swing and bob. **Each loop's is scaled down to at most `SWING_MAX`, 0.03 m and
+  0.06 rad, at its peak**, its shape kept: Tex's and Flint's runs swing their guns 0.021-0.026 m and 0.05 rad, under it;
+  Brutus's 0.064 m and 0.11 rad and Hawk's one-handed pistol 0.072 m and 0.15 rad took the front of Brutus's Minigun 15 degrees
+  up and down the picture's lower edge at a run (`BF_FIRST_PERSON_LOG`'s muzzle; #468's tester), 8-9 now. One-shots (a crouch's
+  or a jump's transition, a landing) add none, so a change of stance is no swing: taken from a running mean of the pose, the
+  crouch turned Tex's lowered LZR-23 across the picture, its stock at the camera, until the mean caught up, and the mean set to
+  the pose as the gun went up dropped a stride's swing in one frame (#468's tester and review). None on all fours (the dash).
+* **The turn of the body** (`Raise::turn`, the stance above): the gun's yaw in the ready pose of what the clips play, low-passed,
+  raised or carried. The carried gun's own yaw is no yaw to turn the body to (the carry clips hold it across the body, Brutus's
+  Minigun 0.6-1.2 rad off, which turned the shoulders away from the camera); nor none (the side clips run along the root with the
+  upper body turned to the view, so a carried strafe ran forward); nor the gun's yaw by the lift (Brutus's eyes, 0.77 m ahead of
+  his root, slid 0.22 m sideways at every raise and shot from carried, #468's review); nor the chest's carried (his carried side
+  run's chest is square to his root, so he still ran forward, and the raise still slid the eyes 0.15-0.25 m). **Only the stance's
+  poses count** (`is_pose`: the locomotion's clips carried or ready, the crouch's loops, a special set's); a jump's clips, the
+  crouch's way down and up (stand2crouch, crouch2stand), a dodge, a dive and a slide swing the gun across the body, and while none
+  of the poses plays the turn is kept as it was. Followed, kneeling and getting up turned the body 0.7-1.05 rad under the view
+  (Tex 0.71 and 0.86, Brutus 0.98 and 1.05, against the crouch idle's 0.02-0.08), the shoulders swung away under the eyes, and the
+  gun was drawn 0.6-0.76 m in toward them and out of the picture's left through each kneel and each getting up (0.6-1.2 s; #468's
+  tester's crouch, whose jump from the crouch gets the character up; main's raised gun went to the picture's lower left edge the
+  same way). **A body made in one of them** (the view put up as the character kneels, a hand-over to a squadmate kneeling or
+  dodging) has no turn to keep, and takes the stance's ready idle's at its start (`stand_in`: the crouch idle kneeling, a special
+  set's idle in one), not the one-shot's: Brutus's view put up as he knelt took the kneel's gun yaw, and his eyes slid 0.48 m as
+  the crouch idle came in (#468's review). The eyes are carried by the same heading (`eye_heading`), and `begin`'s frame before
+  the step has run takes the same (`first_turn`).
+* **A shot waits for the view's gun to come up** (`first_person::shot_wait`, play.rs `view_raise`, play_shots.rs
+  `FireState::latch_for`): the game raises the gun as its ready timer starts (play.rs `raise`, the in-time), and the view lowers its
+  gun after the shot's 0.7 s hold, inside the timer's 4 s, where the game raises nothing, so a second shot there left the lowered
+  gun's muzzle (#468's review). In the view the round is held, as the game's own raise holds it, until the lift is 1 ((1 - lift)
+  x the in-time and a game frame), the press latched as long. Outside the view nothing calls it, so the third person's timing is
+  the game's ("Checked": 0 differing frames). **Nor in the scope** (`Player::zoom` over 1, the body not drawn) or going into it
+  (`Player::scope_level` up, before its zoom climbs: the zoom's ramp runs after the step): Flint's snap shot as the scope came in
+  waited 0.13 s for a gun that isn't in the picture (#468's review); a shot in the scope is the game's, at once.
 
 ## The shots
 
@@ -317,6 +418,88 @@ tracer 0.2-0.3 m long, rising at 48-71 degrees; #268's A7).
 | **The vision modes** (Vengar's and the OrgSen's heat figures, play_vengar.rs) | as in the third person: the body's guns are in the figures' look with the rest of it |
 
 ## Checked
+
+### Carried and raised: the last round (#468's third round)
+
+Every run `BF_MUTE=1 BF_BACKGROUND=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=<n>` with `BF_MAP=flat BF_NO_SQUAD=1` and
+`BF_FIRST_PERSON_LOG=0.01` (below); the sheets are in the developer's scratchpad `t468dev2/r6/` (`kneel.png`, `b_repro.png`,
+`c_repro.png`, `back_run.png`, the build before or main under each), the numbers from the log.
+
+* **With the view off the game is main's**: against main at #145's merge (`bf_main/bf_play_cfe8334.exe`), `tools/capture_diff.py
+  frames`, **0 of the pictures differ** in each of six scenes: e34's fight (240), Flint's scope in, level 2 and out with a shot
+  (120), Brutus sprinting, crouching and jumping (120), Brutus strafing left with a shot (90), Tex's three taps (90), and
+  Flint's snap shot as the scope comes in (`BF_CHARACTER=1 BF_TEST_GOTO=0,0,0,0 BF_TEST_SCOPE_PRESS=1.0
+  BF_TEST_TRIGGER=1.0-1.1`, 30).
+* **The view put up as Brutus kneels** (the reviewer's repro: `BF_CHARACTER=0 "BF_TEST_WEAPON=RVG50 Minigun"
+  BF_TEST_GOTO=0,0,0,0 BF_TEST_CROUCH=0.6 BF_TEST_FIRST_PERSON=0.65 BF_CAMERA_LOG=1`, 45): the view's turn is 0.014 rad from its
+  first frame on, where the build before took the kneel's 1.045 and came down to 0.014 by 2.3 s; once the camera is at the eyes
+  (0.93 s) it moves at most 0.109 m a frame (0.356 before; 0.112 with the view up from the start, `BF_FIRST_PERSON=1`).
+* **Flint's snap shot as the scope comes in** (the reviewer's repro: `BF_CHARACTER=1 BF_FIRST_PERSON=1 BF_TEST_GOTO=0,0,0,0
+  BF_TEST_SCOPE_PRESS=1.0 BF_TEST_TRIGGER=1.0-1.1 BF_SHOT_LOG=1`, 30): the round leaves at 1.07 s, as with the view off; the
+  build before held it for the view's raise ("raises its gun: the round in 0.100 s") and it left at 1.20.
+* **Brutus kneeling** (the tester's recipe: `BF_CHARACTER=0 "BF_TEST_WEAPON=RVG50 Minigun" BF_TEST_GOTO=0,0,0,0
+  BF_TEST_CROUCH=1.0 BF_TEST_JUMP=3.0`, 100, and the same with the Bower 20): through the kneel (1.07-1.67 s) the Minigun's
+  muzzle is 8.6-13.0 degrees under the view's middle (9.8-20.5 before), 9.0-11.7 as the crouch idle comes in and 8.4-9.3 knelt;
+  the Bower 20's 1.0-3.5 through the kneel (3.3-10.0 before) and 8.1-8.7 knelt; both guns and the claw are in the picture's
+  lower half all through, where the build before showed the tips of their barrels at the bottom edge (`kneel.png`, the build
+  before under each). Carried through the kneel (a form tried and dropped), the Minigun's was 7.2-13.0 and the Bower's
+  11.9-15.9, its barrel under the claw. The lift goes to 1 at 1.13 s, to 0 as the character gets up (3.27 s) and to 1 again
+  (3.93 s; Tex 3.73). Tex's crouch with the LZR-23 and with the Foley is frame for frame the build before's (0 of 100 differ).
+* **Running backwards** (the tester's recipe: `BF_TEST_GOTO=0,0,0,-60 BF_TEST_STRAFE=0,-1 BF_CAMERA_PITCH=-0.35`, 60, Tex and
+  Flint): the carried LZR-23 and L-Shot-50 read as lying on their sides; the drawn gun isn't rolled ("Not done").
+
+### Carried and raised: the review's and the tester's findings (#468's second round)
+
+Every run `BF_MUTE=1 BF_BACKGROUND=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=<n>` with `BF_MAP=flat BF_NO_SQUAD=1 BF_FIRST_PERSON=1`
+(below) and `BF_FIRST_PERSON_LOG=0.01`; the sheets are in the developer's scratchpad `t468dev2/final2/`, the numbers from the log
+(the muzzle's place is its new line: degrees under the view's middle, the picture's bottom edge at 27.7). Every scene below but the
+crouch's and the jump's is frame for frame the build before the crouch's raise and the turn's poses (`capture_diff.py frames`).
+
+* **With the view off the game is main's**: against main at #145's merge (`bf_main/bf_play_cfe8334.exe`), `tools/capture_diff.py
+  frames`, **0 of the pictures differ** in each of fifteen scenes: e34's fight (`BF_SCRIPT=off BF_TEST_GOTO=-83.39,-82.79,-43,-80,27
+  BF_TEST_GO_AT=1 BF_TEST_AIM_HOSTILE=1.5`, 240), Tex's Minigun fired, reloaded and switched (150), Brutus's Minigun fired,
+  reloaded and switched on the run (150), Tex's and Hawk's throws (100 each), a death in e34 and one alone (120 each), Tex
+  walking with an aim then sprinting (120), Brutus aiming and firing standing (90), Tex's berserk (120), Kingman's reach with a
+  shot and a reload (120), Flint's scope in, level 2 and out with a shot (120), Brutus strafing left with a shot (90), Brutus
+  sprinting, crouching and jumping (120), and Tex's three taps (90).
+* **Flint's targeting** (`BF_CHARACTER=1 BF_TEST_GOTO=0,0,0,0 BF_TEST_SKILL=1.0 BF_TEST_TRIGGER=2.0-2.1 BF_SHOT_LOG=1`, 45): the lift
+  is 1 from 1.20 s, the skill's first frame after its toggle (1.07 s), through the targeting; the 2.07 s shot leaves the raised
+  rifle, level as main's (its muzzle 0.1 degrees under the view's middle before the shot's kick) (`flint.png`).
+* **No slide at a raise** (`BF_CHARACTER=0 "BF_TEST_WEAPON=RVG50 Minigun" BF_TEST_GOTO=0,0,0,0 BF_TEST_AIM_FOR=1.0,2.6`, 60): the
+  view's turn stays at -0.017 rad through the aim's raise and its lowering (Tex's -0.011), the camera moving only as the head
+  does in the clips (2-4 cm a frame), where the build before slid Brutus's eyes 0.22 m.
+* **A shot from carried waits for the gun** (`BF_CHARACTER=3 BF_TEST_GOTO=0,0,0,0 BF_TEST_TRIGGER=1.0-1.1,2.6-2.7 BF_SHOT_LOG=1`,
+  48): the second tap, 1.6 s after the first and inside the ready timer, logs "the first-person view raises its gun: the round
+  in 0.100 s" at 2.67 s and the round leaves at 2.80 s with the lift at 1, its muzzle 0.1 degrees under the view's middle
+  (main's, whose gun is always up, at 2.67). The first tap's round leaves at 1.13 s as main's.
+* **Brutus's sprint** (`BF_TEST_GOTO=0,0,0,-30 BF_TEST_SPRINT=1.0`, 50): the left claw on the Minigun's handle through the dash
+  (its follow 1.00, at most 0.004 m short), the gun low in the lower right (`br_sprint.png`, main's beside it).
+* **The crouch** (`BF_TEST_GOTO=0,0,0,0 BF_TEST_CROUCH=1.0 BF_TEST_JUMP=3.0`, 100, whose jump gets the kneeling character up and the
+  crouch hook kneels it again; Tex's LZR-23, Tex's Foley, Brutus's Bower 20 and Feral Cutter): the lift goes to 1 as the character
+  kneels (1.20 s), to 0 as it gets up (3.20-3.40 s) and to 1 again (3.80 s); knelt, the guns are held as main's are (`crouch.png`,
+  main's rows under each), the muzzle 1.3 degrees under the view's middle for the LZR-23, 4.7 for the Foley and 8 for the Bower.
+  The view's turn stays at the stance's through it (Tex -0.011 to -0.049 rad, Brutus 0.151 to 0.020), where the build before
+  turned the body 0.7-1.05 rad through each kneel and getting up and drew the Cutter in 0.6-0.76 m, its muzzle 23-41 degrees to the
+  left; main's raised Bower went to the picture's lower left edge then. The Foley's left hand knelt is open beside the pistol, as
+  on main (the ready crouch idle's place for it).
+* **Brutus's jump** (`"BF_TEST_WEAPON=RVG50 Minigun" BF_TEST_GOTO=0,0,0,0 BF_TEST_JUMP=1.0`, 85): the carried Minigun stays in the
+  lower left through the jump and the landing (`br_jump.png`), where main's raised one swung across the picture, its barrel to the
+  left.
+* **The view's first frames** (Brutus's Minigun standing, `BF_CAMERA_LOG=1`, 12): the camera moves 1-3 mm a frame from the first
+  frame on; #468's first form gave the frame before the step had run the raised stance's lift, 0.3 m off the next (#468's review).
+* **Tex's carried Foley** (`"BF_TEST_WEAPON=Foley 356 Tact" BF_TEST_GOTO=0,0,0,-30 BF_TEST_GO_AT=2.0 BF_TEST_AIM_FOR=3.0,3.6`, 60):
+  the pistol held in his right hand alone, its barrel tipped down, standing and walking; his left hand joins it as it comes up to
+  the aim (`tex_pistol.png`).
+* **Brutus's walk and run** (`BF_TEST_GOTO=0,0,0,-30`, 45, `BF_TEST_WALK=1` for the walk): the Minigun's muzzle 4.4-13.2 degrees
+  under the view's middle at a run and 5.1-11.6 at a walk, where the build before took it 1.6-16.7 (the front of the gun down
+  to the picture's lower edge on 3 frames of 13 a stride: #468's tester); Hawk's pistol 9.9-17.4 at a run (7.8-21.7 before);
+  Tex's rifle (10.8-15.8), his Foley (9.6-14.6), his Minigun (5.5-11.2) and Flint's rifle (7.2-12.9) (`br_loco.png`).
+* **The strafes** (`BF_TEST_GOTO=0,0,0,-60 BF_TEST_STRAFE=-1,0` and `1,0`, 60): Brutus steps and runs sideways with the Minigun
+  raised, as main's view has it (`br_strafe.png`, main's below); he ends 4 s on at x -31.3 and +31.0 m (main's -30.8 and
+  +30.9), Tex at -31.1.
+* **Tex's Minigun** (`BF_START_WEAPON=1`): after the aim's release (`BF_TEST_AIM_FOR=1.0,2.6`) its muzzle goes from 6.7 to 5.8
+  degrees and back to 7.0 over a second, no bounce (the build before lifted the wrist 4 cm and let it sag back); at the run's
+  start (`BF_TEST_GOTO=0,0,0,-30`) the left arm is at most 0.022 m short of the handle (0.086 before) (`tex_mg.png`).
 
 ### The review's and the tester's findings (#465's fourth round)
 
@@ -495,14 +678,18 @@ unless named):
   * *The autopilot's line* (`BF_TEST_GOTO=0,0,0,-30`, `BF_MOVE_LOG=1`; #268's A6): off the line by at most 0.05 m in 18 m in the body
     view, 0.03 m in the third person.
 
-Unit tests (`cargo test`, the bf_play binary's and the library's pass): the eleven `first_person` tests: the head's cut across a tube
+Unit tests (`cargo test`, the bf_play binary's and the library's pass): the fourteen `first_person` tests: the head's cut across a tube
 (nothing left past the half-weight line, the body closed, one cap on the line facing out toward the head, the new points skinned half
 to the head), a neck in two meshes closed by one cap, a triangle wholly the head's gone and one wholly the body's kept (a mesh's own
 open border uncapped), two skins mixed by bone, a held gun at its hold and aimed at the crosshair with its kick, a hold out of reach
 brought in the least way (the gun hand's reach, the off hand's and its share of the hold), the off hand's slide along the gun to its
-reach, a heavy gun's off hand on its handle (the support point on the FOREGRIP, the frames matched; a rifle's the clip's), a free
-hand over the line under the eyes brought down onto it (its elbow's bend and its hand's turn kept; one under the line or behind the
-eyes not moved, one just over it moved as little), a gun's turn onto its aim without roll, and the hooks' times.
+reach, a heavy gun's off hand on its handle 0.2 m in from its FOREGRIP (`HANDLE_INWARD` given, so `BF_FIRST_PERSON_HANDLE` in the
+shell changes nothing; the support point on the bar, the frames matched; a rifle's the clip's), a loop's swing (its hands off their
+mean over the cycle, between samples and round the loop, a still hand none, and its peak), a free hand over the line under the eyes
+brought down onto it (its elbow's bend and its hand's turn kept; one under the line or behind the eyes not moved, one just over it
+moved as little), a gun's turn onto its aim without roll, the view's turn following the stance's poses alone (the locomotion's
+carried and ready, the crouch's loops, a special set's; not the crouch's way down and up, a dodge, a dive or a jump's), the
+carried line under the eyes kept on the way down to the crouch, and the hooks' times.
 
 ## Not done, guessed, or looks off
 
@@ -531,7 +718,8 @@ eyes not moved, one just over it moved as little), a gun's turn onto its aim wit
 * **The off hand leaves the gun in some gaits' clips**: the run back's (`rp_back_run`) and the running side steps' clips hold the
   left wrist 0.6-0.7 m from the gun, past `OFF_FAR`, so backing off or strafing at a run the left hand is its clip's, low, and the
   gun is one-handed for as long; the forward run keeps it on (0.11 m off the line, 0.15 m off the foregrip). It is the game's
-  clips.
+  clips. (A carried heavy gun's handle is held whatever the clip does with the hand, and a carried pistol is one-handed:
+  "Carried and raised".)
 * **The switch and the throw's wind-up are their clips'**: the arm goes out of the picture with the gun and comes back up with
   the new one, so the picture is empty for about a second of a switch; the throwing arm's swing is mostly out of the picture,
   and the grenade isn't seen leaving the hand. The reload's and the throw's moves are halved on the gun (`OVER_SHARE`).
@@ -567,6 +755,34 @@ eyes not moved, one just over it moved as little), a gun's turn onto its aim wit
   in the lower left (0.000 m off its FOREGRIP as drawn), the bar from the handle along the picture's bottom edge, the gun low in
   the lower right with its prongs toward the crosshair and the flash at its front, moved in 0.50-0.51 m (`t465dev/r5/jax_crop.png`,
   "Checked"). #268's gun view drew it with its side tube lying across the picture; the hold, the class's guess, is what is left.
+* **The off hand's grip inward** (#468; sheets in the developer's scratchpad `t468dev/grip/grip_*.png`, before = main c7a0d58, after =
+  this build with `BF_FIRST_PERSON_READY=1` so the raised stance is the same in both; rows stand, run, fire, reload): on Tex's
+  Minigun and Sweeper V, Brutus's Minigun and the Jax-iC the left fist is on the bar 0.2 m nearer the gun, the forearm crosses the
+  lower left of the picture toward the gun's body instead of ending at its far left, and the gun comes 0.1-0.2 m nearer the
+  middle with it (the reach moves it in less); the fist stays on the bar in every frame. `BF_FIRST_PERSON_LOG`'s "as drawn" foregrip
+  distance now reads 0.200 m (the game's FOREGRIP is 0.2 m past the grip), not 0.000.
+* **Carried and raised** (#468, "Carried and raised" above): the lowered holds, the swing's share and its limit, the carried line
+  under the eyes, the side steps' raise and the crouch's are the demo's choices, tuned by eye. **Kingman's carried state was not
+  looked at.** Brutus's carried Minigun still moves 8-9 degrees up and down the picture at a run (its muzzle 4-13 degrees under
+  the view's middle, the bottom edge at 27.7), where Tex's and Flint's guns move 5-6: his gun is held out of his arms' reach, so
+  it moves with his shoulders, which his waddle swings 0.15 m about his smoothed eyes. **Brutus's carried idle moves his head up
+  to 0.25 m sideways** (standing after a landing, for two seconds; the log's eye), and the eyes and the lowered gun go with it,
+  the gun 8-10 degrees toward the picture's left; the raised idle's head stays. **Knelt, a pistol's off hand** is open beside the
+  gun, the ready crouch idle's place for it, as on main, and **Brutus's Minigun** mostly under the picture's bottom edge (its
+  muzzle 12-21 degrees under the view's middle at a crouch walk, as on main). **Brutus's first frames in the view**, main's too:
+  his gun comes in from behind the camera over the first half second (moved in 1.6 m in the first frame), from the clips' first
+  pose.
+* **Running backwards, a carried rifle reads as lying on its side** (#468's tester: Tex's LZR-23 and Flint's L-Shot-50 "rolled
+  about 50 degrees" in the back run, `BF_TEST_GOTO=0,0,0,-60 BF_TEST_STRAFE=0,-1 BF_CAMERA_PITCH=-0.35`; main's raised gun stays
+  upright there). The gun isn't rolled: its turn in the drawn camera's space, read from the drawn transforms after they are
+  propagated (a probe, not kept), is within 2.4 degrees of upright through Tex's back run, its barrel straight ahead and 4-6
+  degrees down. It is the lowered hold's perspective: the barrel tipped 12 degrees down puts the muzzle low, so the gun's length
+  runs from the picture's lower right toward its middle and its top (the LZR-23's rail, the L-Shot's scope) shows on that line's
+  upper left, as it does standing (Flint's looks the same standing and running back). Tex's back run makes it plainer: his
+  back-run clips carry his left shoulder 0.08 m further forward and his off hand 0.03 m nearer the grip, so the reach doesn't pull
+  the gun in for the off hand (moved in 0.002-0.006 m, 0.1 standing) and the gun sits 0.1 m further out, its grip and stock in the
+  picture's lower right. A fix is a look call on the lowered rifle hold (its place, its pitch, or a cant toward the eye), not made
+  here.
 * **The product owner's calls, kept as they are** (#465's tester, round 3):
   * **Looking down** shows the feet only near the view's limit (-1.4 to -1.48 rad), never the torso (the raised arms and the gun
     are between it and the eyes), and **Brutus no legs** at all (his eyes are 0.76 m ahead of his hips).
