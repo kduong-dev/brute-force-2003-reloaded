@@ -41,9 +41,19 @@
 //!     (FUN_000bfe40): the most central, the nearer at a tie. They're tried in the squad's order:
 //!     the demo's choice. The game walks the world's target list (0xba1c0), whose order isn't
 //!     traced, and with the running best scores that order decides between close candidates.
+//!
+//!     **A turret** (#475, play_turrets.rs) is a candidate too, after the characters (the demo's
+//!     order), while it's alive, when the team table's row of the player's team, the column of
+//!     the turret's (turret+0x1c0), is set (FUN_000bf6d0's class-0x1d branch, 0xbf6e2-0xbf71f;
+//!     a team of -1 never), with no visibility test. Its aim capsule (its vtable +0x134,
+//!     0x15a280) is a point, its model's bounding sphere's centre, AIM_RADIUS x 0.75 of the
+//!     sphere's radius thick (`TurretTarget`), and its sight ray must meet the turret's own
+//!     object first, or nothing: the OrgSen's shortcut is a character's only (FUN_000bfeb0 asks
+//!     for class 3). All 49 placements start on team 1, so the squad locks every one: red.
 //!  2. **The centre ray** (0xc5720), with no lock: the first body or object on the ray through
 //!     the crosshair's centre, within the gun's range (256 m with no gun in hand), decides:
-//!     - a hostile (FUN_000bf550): locked at once (red) with no gun in hand, in the scope, or when
+//!     - a hostile (FUN_000bf550; a living turret on a team the player's is hostile to, #475):
+//!       locked at once (red) with no gun in hand, in the scope, or when
 //!       the gun's lock reach outruns its range (FUN_00232590 > FUN_002324c0: a mesh
 //!       projectile's, the Therm Sweeper's 133 m against its 20 m); otherwise blue, whatever its
 //!       radar-contact (the radar test is skipped, 0xc5943 -> 0xc5a3e);
@@ -59,7 +69,8 @@
 //!     returns before its world ray: `orgsen` in `update_reticle`); else, with a lock, the point the controlled
 //!     character's guns aim at (`Reticle::aim`, play.rs `Player::lock_aim`; FUN_0011aa20 gives it
 //!     to each gun, FUN_0022e5b0 aims the muzzle at it): the centre ray's point when the ray meets
-//!     the locked body (0xc59fe), else the lock's aim point (0xc5330 -> 0xc5170: the selection's).
+//!     the locked body or turret (0xc59fe), else the lock's aim point (0xc5330 -> 0xc5170: the
+//!     selection's).
 //!     So a shot near a hostile in the lock box goes to it; Flint's targeting box is what makes
 //!     hers hit: #35 take28, the reticle on the frozen Shrike's body, had 1 hit in 8 off and 7 in
 //!     8 on. The demo's check aims 7 degrees off the body instead (0 in 8 off, 8 in 8 on): its
@@ -93,6 +104,7 @@
 //!    BF_TEST_NPC_RADAR.
 
 use super::*;
+use super::turrets::{TurretQuery, TurretTarget, Turrets};
 use bf_viewer::bf::character::ReticuleOptions;
 use bf_viewer::bf::hash::h;
 
@@ -204,6 +216,14 @@ impl Tint {
     }
 }
 
+/// What the reticle can lock (the selector's +8, the controller's +0x9c): a character, or a
+/// turret (#475: its `Level::objects` index).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Target {
+    Character(Who),
+    Turret(usize),
+}
+
 /// The reticle this frame: its tint and lock (the controller's +0x9c, copied from the
 /// selection's by 0xc52c0 or taken under the centre ray), the aim point it gives the controlled
 /// character's guns with the lock (step 4), and the selection's lock of last frame (FUN_000beae0
@@ -211,7 +231,12 @@ impl Tint {
 #[derive(Resource)]
 pub struct Reticle {
     pub tint: Tint,
+    /// the lock on a character
     pub lock: Option<Who>,
+    /// the lock on a turret (#475: its `Level::objects` index), as `lock` is on a character. The
+    /// tint and the guns' aim follow it; Flint's targeting marker and the effect skills read the
+    /// lock on a character only
+    pub turret: Option<usize>,
     pub aim: Option<Vec3>,
     /// the crosshair's alpha (FUN_000c6280: ALPHA through the skill's +0xfc; Flint's targeting
     /// fades it as its marker fills, play_targeting.rs)
@@ -233,15 +258,15 @@ pub struct Reticle {
     /// the camera as this frame drew it (`View`), for what's projected onto the HUD: the cursor's
     /// "inside the screen" test (0xbdef0)
     pub(super) view: Option<View>,
-    kept: Option<Who>,
+    kept: Option<Target>,
     /// the tint, lock and what's under the centre that BF_RETICLE_LOG printed last
     logged: String,
 }
 
 impl Default for Reticle {
     fn default() -> Self {
-        Reticle { tint: Tint::Blue, lock: None, aim: None, alpha: ALPHA, depth: 0.0, point: Vec3::ZERO, eye: Vec3::ZERO, view: None, kept: None,
-                  logged: String::new() }
+        Reticle { tint: Tint::Blue, lock: None, turret: None, aim: None, alpha: ALPHA, depth: 0.0, point: Vec3::ZERO, eye: Vec3::ZERO, view: None,
+                  kept: None, logged: String::new() }
     }
 }
 
@@ -319,6 +344,12 @@ impl AimCapsule {
         let Some(head) = head_point(u) else { return AimCapsule { top: root, bottom: root, radius: 0.0 } };
         let d = root - head;
         AimCapsule { top: head + d * CAPSULE_TOP, bottom: root + d * CAPSULE_BELOW, radius: d.length() * CAPSULE_THICK }
+    }
+
+    /// A turret's (0x15a280 with no h_10f81d34 hardpoint on its model): a point at its model's
+    /// sphere's centre, `TurretTarget::radius` thick.
+    fn of_turret(t: &TurretTarget) -> AimCapsule {
+        AimCapsule { top: t.centre, bottom: t.centre, radius: t.radius }
     }
 
     fn middle(&self) -> Vec3 {
@@ -445,6 +476,27 @@ fn in_sight(from: Vec3, point: Vec3, target: Who, squad: &Squad) -> bool {
     }
 }
 
+/// FUN_000becf0 from FUN_000bf7a0 for a turret: whether the ray from the camera through `point`
+/// (SIGHT_RANGE m) meets the level object `object` (the turret's collision) before anything
+/// else, or meets nothing.
+fn object_in_sight(from: Vec3, point: Vec3, object: usize, squad: &Squad) -> bool {
+    let dir = (point - from).normalize_or_zero();
+    let Some(arena) = world::arena() else { return false };
+    let hit = arena.ray_object(from, dir, SIGHT_RANGE);
+    let body = squad.0.iter().filter(|u| !u.dead).filter_map(|u| ray_body(from, dir, u, SIGHT_RANGE)).min_by(|a, b| a.total_cmp(b));
+    match hit {
+        Some((t, o)) => o == Some(object) && body.is_none_or(|b| b > t),
+        None => body.is_none(),
+    }
+}
+
+/// Whether the player's team `team` locks a turret on team `other` (FUN_000bf6d0's class-0x1d
+/// branch, 0xbf6e2-0xbf71f): the team table's row `team`, column `other`, set
+/// (`damage::hostile`); either team -1, never.
+fn hostile_turret(team: u8, other: i64) -> bool {
+    u8::try_from(other).is_ok_and(|o| damage::hostile(team, o))
+}
+
 /// What the crosshair's centre ray meets first (0xc5720's FUN_000becf0): a living character (a
 /// `Squad` index) or a level's placed object (its `Level::objects` index; None for the terrain,
 /// the flat floor and anything that isn't one).
@@ -475,20 +527,89 @@ fn name(u: &Player) -> String {
     format!("{}{}", unit_name(u), u.npc.map_or(String::new(), |n| format!(" (NPC {})", n.id)))
 }
 
-/// The selection's lock this frame and its aim point (see the module's notes, step 1); with
-/// `notes` (BF_RETICLE_LOG) a note on each hostile for the log, made only then.
+/// What FUN_000bf7a0 measures each candidate against: the camera, the crosshair's centre and the
+/// direction through it, the lock box's half-size, and the gun's reach and muzzle (`LockGun`).
+struct Pick<'a> {
+    view: &'a View,
+    centre: Vec2,
+    along: Vec3,
+    half: Vec2,
+    reach: f32,
+    muzzle: Vec3,
+}
+
+/// FUN_000bf7a0's running best over the candidates (the selector's): the outer score, the score
+/// and the cost (from COST_MAX, FUN_000beae0), and the lock so far with its aim point.
+struct Best {
+    wide: f32,
+    score: f32,
+    cost: f32,
+    lock: Option<(Target, Vec3)>,
+}
+
+/// FUN_000bf7a0's tests on one candidate whose aim capsule is `capsule` (see the module's notes,
+/// step 1): its aim point within the gun's reach, in front and not too deep, inside the box
+/// (KEEP_BOX bigger for last frame's lock: `kept`), in sight (`sight` on the aim point), then
+/// better than the best so far. With `notes` (BF_RETICLE_LOG) a note on it under `label`, made
+/// only then.
 #[allow(clippy::too_many_arguments)]
-fn select(player: &Player, squad: &Squad, view: &View, centre: Vec2, gun: Option<LockGun>, see_through: bool, options: &ReticuleOptions,
-          kept: Option<Who>, mut notes: Option<&mut Vec<String>>) -> Option<(Who, Vec3)> {
+fn consider(best: &mut Best, pick: &Pick, target: Target, capsule: &AimCapsule, kept: bool, sight: &dyn Fn(Vec3) -> bool, label: &dyn Fn() -> String,
+            mut notes: Option<&mut Vec<String>>) {
+    let Pick { view, centre, along, half, reach, muzzle } = *pick;
+    // the crosshair's ray at the depth of the capsule's middle (FUN_000a0c60)
+    let aim = capsule.nearest(view.at + along * view.depth(capsule.middle()));
+    let f = if kept { KEEP_BOX } else { 1.0 };
+    // (the log's note, its text made only when the log is on)
+    let mut note = |why: &dyn Fn() -> String| if let Some(n) = notes.as_deref_mut() { n.push(format!("{} {}", label(), why())) };
+    if muzzle.distance(aim) > reach {
+        note(&|| format!("out of reach: {:.1} m from the muzzle, reach {reach:.1}", muzzle.distance(aim)));
+        return;
+    }
+    let Some((at, depth)) = view.project(aim).filter(|&(_, d)| d <= DEPTH_MAX) else {
+        note(&|| "behind the camera or too deep".into());
+        return;
+    };
+    let (score, wide) = box_score(at, centre, half * f);
+    let place = || {
+        let off = at - centre;
+        format!("at ({:+.1}, {:+.1}) units, box {:.1}{}", off.x, off.y, half.x * f, if f > 1.0 { " (kept)" } else { "" })
+    };
+    if wide <= best.wide {
+        note(&|| format!("{}: outside, or not first", place()));
+        return;
+    }
+    if !sight(aim) {
+        note(&|| format!("{}: hidden", place()));
+        return;
+    }
+    best.wide = wide;
+    if score <= best.score {
+        note(&|| format!("{}: outside the box", place()));
+        return;
+    }
+    best.score = score;
+    let cost = depth * (COST_BASE + COST_OFF * (1.0 - score));
+    if cost < best.cost {
+        best.cost = cost;
+        best.lock = Some((target, aim));
+        note(&|| format!("{}: locks (score {score:.2}, {depth:.1} m deep)", place()));
+    }
+}
+
+/// The selection's lock this frame and its aim point (see the module's notes, step 1): the
+/// characters, then the living turrets (`turrets`, #475); with `notes` (BF_RETICLE_LOG) a note on
+/// each hostile for the log, made only then.
+#[allow(clippy::too_many_arguments)]
+fn select(player: &Player, squad: &Squad, turrets: &[TurretTarget], view: &View, centre: Vec2, gun: Option<LockGun>, see_through: bool,
+          options: &ReticuleOptions, kept: Option<Target>, mut notes: Option<&mut Vec<String>>) -> Option<(Target, Vec3)> {
     // (FUN_000bf7a0 needs a gun in hand)
     let LockGun { lock_box, reach, muzzle } = gun?;
     // the box's shares of the screen: the reticle's own (0xc50b0), or the skill's while it puts
     // its own in the selection (Flint's targeting's +0xc4, 0x13cd30)
     let shares = skills::lock_shares(player).unwrap_or([options.box_share * BOX_ASPECT, options.box_share]);
     let half = Vec2::new(SCREEN.x * shares[0], SCREEN.y * shares[1]) * 0.5 * lock_box;
-    let (mut best_wide, mut best_score, mut best_cost) = (0.0, 0.0, COST_MAX);
-    let mut lock = None;
-    let along = view.through(centre);
+    let pick = Pick { view, centre, along: view.through(centre), half, reach, muzzle };
+    let mut best = Best { wide: 0.0, score: 0.0, cost: COST_MAX, lock: None };
     for u in squad.0.iter().filter(|u| !u.dead && damage::hostile(player.team, u.team)) {
         if skills::visibility(u) < LOCK_VISIBILITY {
             if let Some(n) = notes.as_deref_mut() {
@@ -496,56 +617,28 @@ fn select(player: &Player, squad: &Squad, view: &View, centre: Vec2, gun: Option
             }
             continue;
         }
-        let capsule = AimCapsule::of(u);
-        // the crosshair's ray at the depth of the capsule's middle (FUN_000a0c60)
-        let aim = capsule.nearest(view.at + along * view.depth(capsule.middle()));
-        let f = if kept == Some(u.who()) { KEEP_BOX } else { 1.0 };
-        // (the log's note, its text made only when the log is on)
-        let mut note = |why: &dyn Fn() -> String| if let Some(n) = notes.as_deref_mut() { n.push(format!("{} {}", name(u), why())) };
-        if muzzle.distance(aim) > reach {
-            note(&|| format!("out of reach: {:.1} m from the muzzle, reach {reach:.1}", muzzle.distance(aim)));
-            continue;
-        }
-        let Some((at, depth)) = view.project(aim).filter(|&(_, d)| d <= DEPTH_MAX) else {
-            note(&|| "behind the camera or too deep".into());
-            continue;
-        };
-        let (score, wide) = box_score(at, centre, half * f);
-        let place = || {
-            let off = at - centre;
-            format!("at ({:+.1}, {:+.1}) units, box {:.1}{}", off.x, off.y, half.x * f, if f > 1.0 { " (kept)" } else { "" })
-        };
-        if wide <= best_wide {
-            note(&|| format!("{}: outside, or not first", place()));
-            continue;
-        }
+        let target = Target::Character(u.who());
         // (FUN_000bfeb0: with the OrgSen on and a pass-through gun, a character within SEE_THROUGH m
         // of the controlled one is seen whatever stands between)
-        if !sees_through(see_through, player.position.distance(u.position)) && !in_sight(view.at, aim, u.who(), squad) {
-            note(&|| format!("{}: hidden", place()));
-            continue;
-        }
-        best_wide = wide;
-        if score <= best_score {
-            note(&|| format!("{}: outside the box", place()));
-            continue;
-        }
-        best_score = score;
-        let cost = depth * (COST_BASE + COST_OFF * (1.0 - score));
-        if cost < best_cost {
-            best_cost = cost;
-            lock = Some((u.who(), aim));
-            note(&|| format!("{}: locks (score {score:.2}, {depth:.1} m deep)", place()));
-        }
+        let sight = |aim: Vec3| sees_through(see_through, player.position.distance(u.position)) || in_sight(view.at, aim, u.who(), squad);
+        consider(&mut best, &pick, target, &AimCapsule::of(u), kept == Some(target), &sight, &|| name(u), notes.as_deref_mut());
     }
-    lock
+    // the living turrets on a team the player's is hostile to (FUN_000bf6d0's class-0x1d branch:
+    // no visibility test; FUN_000bfeb0's shortcut is a character's only)
+    for t in turrets.iter().filter(|t| hostile_turret(player.team, t.team)) {
+        let target = Target::Turret(t.object);
+        let sight = |aim: Vec3| object_in_sight(view.at, aim, t.object, squad);
+        let label = || format!("turret {}", t.object);
+        consider(&mut best, &pick, target, &AimCapsule::of_turret(t), kept == Some(target), &sight, &label, notes.as_deref_mut());
+    }
+    best.lock
 }
 
 /// The reticle each frame (see the module's notes).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn update_reticle(player: Res<Player>, squad: Res<Squad>, game: Res<GameData>, map: Res<MapLevel>,
                   camera: Query<(&Transform, &Projection), With<MainCamera>>, mut reticle: ResMut<Reticle>, marker: Res<targeting::Marker>,
-                  menu: Res<super::squad_menu::SquadMenu>) {
+                  menu: Res<super::squad_menu::SquadMenu>, turrets: Res<Turrets>, turret_list: TurretQuery) {
     // the alpha (FUN_000c6280): 0.9 through the skill's +0xfc, here the share it leaves of the
     // marker's last fill (Flint's targeting: 1 - the fill), times FUN_000c17c0's share under the
     // Squad Command menu (gone as it fades in, none while the Move To cursor is up: #319), raised
@@ -556,6 +649,7 @@ pub(super) fn update_reticle(player: Res<Player>, squad: Res<Squad>, game: Res<G
     if player.dead || player.loaded.is_none() {
         reticle.tint = Tint::Blue;
         reticle.lock = None;
+        reticle.turret = None;
         reticle.aim = None;
         reticle.kept = None;
         return;
@@ -580,7 +674,9 @@ pub(super) fn update_reticle(player: Res<Player>, squad: Res<Squad>, game: Res<G
     // FUN_000bf5a0: the OrgSen on (vision mode 1) and the gun in hand's bullet passing through
     let orgsen = vision::mode(&player) == 1;
     let see_through = orgsen && held.is_some_and(|w| w.def.shots.pass_through);
-    let selected = select(&player, &squad, &view, centre, gun, see_through, &options, reticle.kept, notes.as_mut());
+    // the living turrets as lock targets (#475), read each frame
+    let turret_targets = turrets.targets(&turret_list);
+    let selected = select(&player, &squad, &turret_targets, &view, centre, gun, see_through, &options, reticle.kept, notes.as_mut());
     let chosen = selected.map(|s| s.0);
     // the centre ray (0xc5720), cut at the gun's range in her hands (FUN_002324c0) or 256 m with
     // none
@@ -596,17 +692,17 @@ pub(super) fn update_reticle(player: Res<Player>, squad: Res<Squad>, game: Res<G
     let mut state = Tint::Blue;
     let mut direct = None;
     if chosen.is_none() {
+        // a hostile under the centre (FUN_000bf550) is locked with no gun, in the scope (char+0x7a8)
+        // or when the lock's reach is past the gun's range (FUN_00232590 > FUN_002324c0)
+        let takes = || held.is_none_or(|w| player.scope > 0.5 || options.lock_share * reach(&player, &w.def) > skills::weapon_range(&player, &w.def));
         match under {
             Some((_, Under::Body(i))) => {
                 let u = &squad.0[i];
                 if damage::hostile(player.team, u.team) {
-                    // FUN_000bf550 holds (visible enough: it asks FUN_000bf6d0): with no gun, in the
-                    // scope (char+0x7a8) or when the lock's reach is past the gun's range
-                    // (FUN_00232590 > FUN_002324c0), it's locked
-                    let scoped = player.scope > 0.5;
+                    // (FUN_000bf550 holds: visible enough, it asks FUN_000bf6d0)
                     let seen = skills::visibility(u) >= LOCK_VISIBILITY;
-                    if seen && held.is_none_or(|w| scoped || options.lock_share * reach(&player, &w.def) > skills::weapon_range(&player, &w.def)) {
-                        direct = Some(u.who());
+                    if seen && takes() {
+                        direct = Some(Target::Character(u.who()));
                     }
                 } else {
                     // FUN_0004b960: the same team, not one hostile to itself; then 0xc59d7
@@ -619,7 +715,14 @@ pub(super) fn update_reticle(player: Res<Player>, squad: Res<Squad>, game: Res<G
                 }
             }
             Some((_, Under::Object(Some(i)))) => {
-                if level.and_then(|l| l.objects.get(i)).is_some_and(|o| YELLOW_CONTACTS.contains(&o.radar_contact)) {
+                // a living turret on a team hostile to the player's (FUN_000bf550 through
+                // FUN_000bf6d0's class-0x1d branch: no visibility test), #475; as a hostile
+                // character, blue when it isn't locked, whatever its radar-contact
+                if turret_targets.iter().find(|t| t.object == i).is_some_and(|t| hostile_turret(player.team, t.team)) {
+                    if takes() {
+                        direct = Some(Target::Turret(i));
+                    }
+                } else if level.and_then(|l| l.objects.get(i)).is_some_and(|o| YELLOW_CONTACTS.contains(&o.radar_contact)) {
                     state = Tint::Yellow;
                 }
             }
@@ -627,12 +730,21 @@ pub(super) fn update_reticle(player: Res<Player>, squad: Res<Squad>, game: Res<G
         }
     }
     reticle.kept = chosen;
-    reticle.lock = chosen.or(direct);
-    reticle.tint = if reticle.lock.is_some() { Tint::Red } else { state };
+    let lock = chosen.or(direct);
+    reticle.lock = match lock {
+        Some(Target::Character(who)) => Some(who),
+        _ => None,
+    };
+    reticle.turret = match lock {
+        Some(Target::Turret(i)) => Some(i),
+        _ => None,
+    };
+    reticle.tint = if lock.is_some() { Tint::Red } else { state };
     // the aim point the guns take with a lock (0xc5b90): the centre ray's point when it meets the
-    // locked body (0xc59fe; a lock under the centre always), else the selection's
+    // locked body or turret (0xc59fe; a lock under the centre always), else the selection's
     let on_lock = match under {
-        Some((t, Under::Body(i))) if reticle.lock == Some(squad.0[i].who()) => Some(view.at + ray * t),
+        Some((t, Under::Body(i))) if lock == Some(Target::Character(squad.0[i].who())) => Some(view.at + ray * t),
+        Some((t, Under::Object(Some(i)))) if lock == Some(Target::Turret(i)) => Some(view.at + ray * t),
         _ => None,
     };
     // (0xc5720 in vision mode 1 with a target: the selection's point, no world ray)
@@ -645,14 +757,19 @@ pub(super) fn update_reticle(player: Res<Player>, squad: Res<Squad>, game: Res<G
         Some((_, Under::Object(o))) => format!("{o:?}"),
         None => String::new(),
     };
-    let key = format!("{:?} {:?} {on}", reticle.tint, reticle.lock);
+    let key = format!("{:?} {:?} {on}", reticle.tint, lock);
     if log != "2" && key == reticle.logged {
         return;
     }
     reticle.logged = key;
-    let locked = reticle.lock.and_then(|who| squad.0.iter().find(|u| u.who() == who)).map_or("none".to_string(), |u| {
-        format!("{}{}", name(u), if direct.is_some() { " (under the centre)" } else { "" })
-    });
+    let how = if direct.is_some() { " (under the centre)" } else { "" };
+    let locked = match lock {
+        Some(Target::Character(who)) => squad.0.iter().find(|u| u.who() == who).map_or("none".to_string(), |u| format!("{}{how}", name(u))),
+        Some(Target::Turret(i)) => level.and_then(|l| l.objects.get(i)).map_or(format!("turret {i}{how}"), |o| {
+            format!("turret {i} h_{:08x} (type h_{:08x}){how}", o.name, o.kind)
+        }),
+        None => "none".to_string(),
+    };
     let what = match under {
         Some((t, Under::Body(i))) => {
             let u = &squad.0[i];

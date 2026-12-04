@@ -1349,6 +1349,7 @@ fn main() {
         .add_plugins(demo_music::plugin)
         .add_plugins(determinism::plugin)
         .add_plugins(first_person::plugin)
+        .add_plugins(turrets::plugin)
         .init_resource::<UsePanel>()
         .init_resource::<AiHits>()
         .init_resource::<GameRandom>()
@@ -1586,6 +1587,8 @@ mod demo_music;
 mod determinism;
 #[path = "play_first_person.rs"]
 mod first_person;
+#[path = "play_turrets.rs"]
+mod turrets;
 use bf_viewer::arena as world;
 
 /// The map's level (drawn at startup), if playing on one.

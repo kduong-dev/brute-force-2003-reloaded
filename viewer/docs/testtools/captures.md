@@ -183,7 +183,10 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
   and every hit reaction came a frame later than main's (the tester's e34 fight). They now run in a
   schedule of their own after `Update` (play_special_use.rs `SpecialUpdate`), and the fight's
   frames are main's again. A new feature's systems that don't need to be in `Update`'s order can go
-  there as well.
+  there as well, but they move its own the same way: #475's three turret systems there, unordered
+  or chained after its last, `blade_look`, put `load_blade` and its sync point after `send` and
+  `ring_hud`. They run in a schedule of their own after it (play_turrets.rs `TurretUpdate`), where
+  every other schedule's order is main's to the system.
 * **Verified** (this machine, `BF_MUTE=1 BF_BACKGROUND=1`, 1280 x 720, three runs of each, the
   second and third against the first; the numbers are the frames, or menu pictures, that differ
   in each comparison, and the largest mean difference of a frame, 0-255; "before" is the build

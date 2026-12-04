@@ -591,3 +591,31 @@ fn award(c: &mut Campaign, game: &Game, u: &Player, t: f32) {
         c.add_cash(key, amount, &format!("FUN_00157070: {what}, to its own squad"), t);
     }
 }
+
+/// FUN_00157070 at an object's death, in a campaign (a turret's, from its handler 0x22a450, #475:
+/// play_turrets.rs): its type's award (`ObjectType::award`, `kill-reward`) x 1 + 0.1 x the
+/// difficulty, keyed by the type's display name (h_1e0e7531 "Turret"), to the campaign squad
+/// (h_f61ecbaf). The demo pays it whoever or whatever killed the object: it keeps no attacker
+/// for one. FUN_00157070 reads the hit's attacker (the message's +0x14, when a character) but in
+/// a campaign pays the mode's squad record (mode+0x1c, 0x1570b1-0x1570bf) whoever it is, even
+/// none; an attacker only picks whose cash display shows it and has them remark on it
+/// (FUN_0005c730, FUN_00140a60). Outside a campaign, where the demo pays nothing, it pays the
+/// attacker's squad record (the message's +0x1c's +0x28, else the attacking character's +0x59c)
+/// and nothing when there is none. With h_ffc62853 (type+0x128) the amount is x the dead object's
+/// +0x50, its full hit points: no turret type sets it, so it isn't applied here. The second share
+/// (h_199ff965) is for a dead character on the squad's side; an object isn't one. The human
+/// turret's 1000, the Shrike ones' 1500, m03_b's 0 (todo/233 leads2 §4.1). `what` names the
+/// object for the log.
+pub(crate) fn object_award(c: &mut Campaign, game: &Game, kind: u32, what: &str, t: f32) {
+    if !c.in_mission {
+        return;
+    }
+    let Some(ty) = game.object_types.get(&kind) else { return };
+    let a = ty.award;
+    if a.amount == 0.0 || !a.to_squad {
+        return;
+    }
+    let amount = a.amount * c.cash_scale();
+    let key = if ty.display != 0 { ty.display } else { NO_NICE_NAME };
+    c.add_cash(key, amount, &format!("FUN_00157070: {what} destroyed: {} x {:.2}, to the squad", a.amount, c.cash_scale()), t);
+}

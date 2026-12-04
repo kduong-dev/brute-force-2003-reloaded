@@ -605,6 +605,10 @@ pub struct WeaponPart {
     /// its joint to the part it hangs from, as the archetype gives it (None for the root part and
     /// a model of one part)
     pub joint: Option<PartJoint>,
+    /// its archetype's own bounding sphere in the part's frame (centre, radius: `Game::
+    /// archetype_sphere`, the h_e99750a9 point and the h_1ab09530 radius), None without a radius:
+    /// the mesh bound FUN_00236670 starts the part's scene node from (`WeaponModel::sphere`)
+    pub sphere: Option<(Vec3, f32)>,
 }
 
 /// A part's joint: `<h_151ace78 parent-part child-part><h_002cbac5 Type>` with its
@@ -636,8 +640,13 @@ pub const SLIDING_JOINT: u32 = 0xFD8F_670C;
 pub const TRANSFORM_JOINT: u32 = 0xF35D_5B3C;
 /// Joint type of a hinge: a clip's angle channel (character.rs `DT_ANGLE`, radians) turns the
 /// part about the joint's axis at its parent-point (FUN_00234f90's 0xe94eb66a). e10's door
-/// h_1e50b5e0, the fans of e05 and e40.
+/// h_1e50b5e0, the fans of e05 and e40; the turrets' turning top and gun (#475).
 pub const HINGE_JOINT: u32 = 0xE94E_B66A;
+/// Joint type of a fixed joint (FUN_00234f90's 0x0fb850ce): the part sits at its child-point in
+/// its parent part's frame, turned by the joint's ORIENTATION after the parent's turn; the
+/// parent-point isn't read (0x235302-0x235392: the ORIENTATION's matrix after the parent's, then
+/// FUN_00234cd0 on the child-point at +0x10). A turret's barrels on its gun.
+pub const FIXED_JOINT: u32 = 0x0FB8_50CE;
 
 pub struct WeaponModel {
     pub parts: Vec<WeaponPart>,
@@ -652,7 +661,7 @@ impl WeaponModel {
         let part_list = part_list(arch);
         if part_list.is_empty() {
             parts.push(WeaponPart { name: 0, physics: game.archetype_physics(archetype), geosets: meshes(game, arch)?, offset: Vec3::ZERO, rotation: Quat::IDENTITY, spin_axis: None,
-                                    slide_axis: None, joint: None });
+                                    slide_axis: None, joint: None, sphere: game.archetype_sphere(archetype) });
         } else {
             for (part, part_arch) in part_list {
                 let Some((pa, _)) = game.archetype(part_arch) else { continue };
@@ -679,10 +688,97 @@ impl WeaponModel {
                     }
                     None => (Vec3::ZERO, Quat::IDENTITY, None, None),
                 };
-                parts.push(WeaponPart { name: part, physics: game.archetype_physics(part_arch), geosets: meshes(game, pa)?, offset, rotation, spin_axis, slide_axis, joint });
+                parts.push(WeaponPart { name: part, physics: game.archetype_physics(part_arch), geosets: meshes(game, pa)?, offset, rotation, spin_axis, slide_axis, joint,
+                                        sphere: game.archetype_sphere(part_arch) });
             }
         }
         Ok(WeaponModel { parts, hardpoints })
+    }
+
+    /// The model with each part placed through its whole chain of joints at rest (`chain_pose`
+    /// with every joint's value 0: FUN_00235c00 gives a new joint a zero value), not one level
+    /// deep as `load` places it. A turret's model needs it (#475): the human turret h_ee8ee849
+    /// hangs its twin barrels h_087442f6 from its gun h_1975f964 (a fixed joint, child-point
+    /// 0 -1 0) and the gun from its turning top (a hinge, parent-point 0 1 0), so `load` put the
+    /// barrels 1 m low, inside the base; the Shrike turret h_0d80116a's barrels h_137d134c
+    /// 0.86 m low and 0.26 m back. Chained, their tips are at the gun's two muzzle hardpoints.
+    /// Only the turrets are placed so (level_scene.rs `spawn_level`, arena.rs): `load`'s reading
+    /// stays for every other model, as the levels' nested props (m09_b's AA gun h_0849d1d8,
+    /// m08_b's h_0f478d1c) are drawn as they were.
+    pub fn chained(mut self) -> Self {
+        let pose = self.chain_pose(|_| 0.0);
+        for (p, (offset, rotation)) in self.parts.iter_mut().zip(pose) {
+            p.offset = offset;
+            p.rotation = rotation;
+        }
+        self
+    }
+
+    /// Each part's place in the model's frame (in `parts`' order) with its joint set to `value`
+    /// of its part's name, as FUN_00234f90 places a part in its parent's frame by the joint's
+    /// type (the parent's place, the record's [+0x64]+0x14, first), up the chain to the root
+    /// part:
+    /// - a hinge (`HINGE_JOINT`): turned by the value (radians, clamped to the joint's limits as
+    ///   FUN_00234dc0 keeps it) about its axis after its ORIENTATION, its child-point on its
+    ///   parent-point (as level_scene.rs `Animated::pose` turns e10's door);
+    /// - a fixed joint (`FIXED_JOINT`): at its child-point, turned by its ORIENTATION;
+    /// - a transform joint at rest: at its child-point, turned by its ORIENTATION (a clip's
+    ///   channel adds to both: `Animated::pose`);
+    /// - any other (a sliding joint): where `load` puts it, parent-point + child-point.
+    ///
+    /// The root part (no joint), and a part whose parent isn't in the model, hang from the
+    /// model's frame.
+    pub fn chain_pose(&self, value: impl Fn(u32) -> f32) -> Vec<(Vec3, Quat)> {
+        let local: Vec<(Vec3, Quat)> = self.parts.iter().map(|p| match &p.joint {
+            Some(j) => joint_place(j, value(p.name)),
+            None => (Vec3::ZERO, Quat::IDENTITY),
+        }).collect();
+        let parent: Vec<Option<usize>> = self.parts.iter().map(|p| p.joint.and_then(|j| self.parts.iter().position(|q| q.name == j.parent))).collect();
+        (0..self.parts.len()).map(|i| {
+            // (up the chain, a part's own place first; a chain longer than the model is a loop)
+            let (mut t, mut r) = local[i];
+            let mut at = parent[i];
+            for _ in 0..self.parts.len() {
+                let Some(k) = at.filter(|&k| k != i) else { break };
+                let (pt, pr) = local[k];
+                t = pt + pr * t;
+                r = pr * r;
+                at = parent[k];
+            }
+            (t, r)
+        }).collect()
+    }
+
+    /// The model's bounding sphere (centre in the model's frame, radius) with its parts at
+    /// `pose` (`chain_pose`): FUN_00236670 over the model's scene nodes, each node's sphere its
+    /// part's own (`WeaponPart::sphere`) grown by FUN_002364a0 (character.rs `sphere_union`) round
+    /// each of its child parts' spheres in turn. Children are taken in the parts' order (the
+    /// node's child list +0x4c..+0x50 is in the order they were attached, not traced; the
+    /// turrets' trees come out the same in the joints' order). A part without a sphere adds none
+    /// of its own. None when no part has one. The turret's lock aim point is its centre
+    /// (0x15a280, play_reticle.rs).
+    pub fn sphere(&self, pose: &[(Vec3, Quat)]) -> Option<(Vec3, f32)> {
+        let root = self.parts.iter().position(|p| p.joint.is_none())?;
+        self.node_sphere(root, pose, 0)
+    }
+
+    /// Part `i`'s scene node's sphere in the model's frame (see `sphere`); `depth` stops a loop.
+    fn node_sphere(&self, i: usize, pose: &[(Vec3, Quat)], depth: usize) -> Option<(Vec3, f32)> {
+        let p = &self.parts[i];
+        let &(t, r) = pose.get(i)?;
+        let mut acc = p.sphere.map(|(c, radius)| (t + r * c, radius));
+        if depth > self.parts.len() {
+            return acc;
+        }
+        for (k, child) in self.parts.iter().enumerate() {
+            if k == i || child.joint.is_none_or(|j| j.parent != p.name) {
+                continue;
+            }
+            if let Some(s) = self.node_sphere(k, pose, depth + 1) {
+                acc = Some(acc.map_or(s, |a| super::character::sphere_union(a, s)));
+            }
+        }
+        acc
     }
 
     /// A compound archetype's parts as `load` lists them, each with its joint, without reading
@@ -691,6 +787,23 @@ impl WeaponModel {
     pub fn joints(game: &Game, archetype: u32) -> Vec<(u32, Option<PartJoint>)> {
         let Some((arch, _)) = game.archetype(archetype) else { return vec![] };
         part_list(arch).into_iter().filter(|&(_, pa)| game.archetype(pa).is_some()).map(|(part, _)| (part, part_joint(arch, part))).collect()
+    }
+}
+
+/// Where joint `j` puts its part in its parent part's frame with the joint's value `v`
+/// (`WeaponModel::chain_pose`, FUN_00234f90 by the joint's type).
+fn joint_place(j: &PartJoint, v: f32) -> (Vec3, Quat) {
+    match j.kind {
+        HINGE_JOINT => {
+            // (up to the min, then down to the max, as FUN_00234dc0 takes them; FUN_0001fc70
+            // divides by the axis' length: a hinge without one doesn't turn)
+            let angle = v.max(j.limits.0).min(j.limits.1);
+            let turn = j.axis.try_normalize().map_or(Quat::IDENTITY, |axis| Quat::from_axis_angle(axis, angle));
+            let rotation = turn * j.orientation;
+            (j.parent_point - rotation * j.child_point, rotation)
+        }
+        FIXED_JOINT | TRANSFORM_JOINT => (j.child_point, j.orientation),
+        _ => (j.parent_point + j.child_point, j.orientation),
     }
 }
 
@@ -829,5 +942,67 @@ mod tests {
         assert!(of(3).muzzles.is_empty());
         assert_eq!(of(3).muzzle(), 0);
         assert_eq!(of(4).muzzles, vec![MUZZLE]);
+    }
+
+    /// The human turret h_ee8ee849's joints as objects-e05 has them (#475): its turning top
+    /// h_e9f6788d on a hinge about y on the root, its gun h_1975f964 on a hinge about x at 0 1 0
+    /// on the top (limits -0.34558..0.40718), its barrels h_087442f6 on a fixed joint at 0 -1 0 on
+    /// the gun; each part's own sphere as its archetype gives it.
+    fn human_turret() -> WeaponModel {
+        let joint = |kind, parent, parent_point: Vec3, child_point: Vec3, axis: Vec3, limits| PartJoint {
+            kind, parent, parent_point, child_point, orientation: Quat::IDENTITY, axis, limits,
+        };
+        let part = |name, joint, sphere| WeaponPart { name, physics: None, geosets: vec![], offset: Vec3::ZERO, rotation: Quat::IDENTITY,
+                                                     spin_axis: None, slide_axis: None, joint, sphere: Some(sphere) };
+        let tau = std::f32::consts::TAU;
+        WeaponModel { parts: vec![
+            part(h("root"), None, (Vec3::new(0.0, 0.097609, 0.0), 0.678247)),
+            part(0xE9F6_788D, Some(joint(HINGE_JOINT, h("root"), Vec3::ZERO, Vec3::ZERO, Vec3::Y, (-tau, tau))),
+                 (Vec3::new(0.00609, 0.922423, -0.065968), 0.738179)),
+            part(0x1975_F964, Some(joint(HINGE_JOINT, 0xE9F6_788D, Vec3::Y, Vec3::ZERO, Vec3::X, (-0.34558, 0.40718))),
+                 (Vec3::new(-0.002014, 0.151006, 0.069774), 0.677356)),
+            part(0x0874_42F6, Some(joint(FIXED_JOINT, 0x1975_F964, Vec3::ZERO, Vec3::new(0.0, -1.0, 0.0), Vec3::ZERO, (f32::MIN, f32::MAX))),
+                 (Vec3::new(0.001295, 1.032925, 0.751089), 1.226611)),
+        ], hardpoints: HashMap::new() }
+    }
+
+    /// FUN_00234f90 down the chain: at rest the barrels sit at the model's origin (where their
+    /// mesh, made in the model's frame, belongs: one level deep it hung 1 m low), the gun at its
+    /// pivot 1 m up; the gun's pitch turns the barrels about that pivot, the top's yaw both about
+    /// y, and a pitch past the hinge's limit stops at it (FUN_00234dc0).
+    #[test]
+    fn a_turret_hangs_its_barrels_from_its_gun() {
+        let m = human_turret().chained();
+        let at = |i: usize| m.parts[i].offset;
+        assert!(at(3).length() < 1e-6, "{:?}", at(3));
+        assert!(at(2).distance(Vec3::Y) < 1e-6, "{:?}", at(2));
+        let (yaw, pitch) = (std::f32::consts::FRAC_PI_2, 0.3f32);
+        let pose = m.chain_pose(|n| match n { 0xE9F6_788D => yaw, 0x1975_F964 => pitch, _ => 0.0 });
+        // the barrels' origin, turned 0.3 about x round the pivot and then a quarter turn about y
+        let want = Quat::from_rotation_y(yaw) * (Vec3::Y + Quat::from_rotation_x(pitch) * Vec3::NEG_Y);
+        assert!(pose[3].0.distance(want) < 1e-5, "{:?} {want:?}", pose[3].0);
+        // (the same turn: f32's acos near 1 is too coarse for `angle_between` at this tolerance)
+        let same = |a: Quat, b: Quat| a.dot(b).abs() > 1.0 - 1e-6;
+        assert!(same(pose[3].1, Quat::from_rotation_y(yaw) * Quat::from_rotation_x(pitch)), "{:?}", pose[3].1);
+        let stopped = m.chain_pose(|n| if n == 0x1975_F964 { 1.0 } else { 0.0 });
+        assert!(same(stopped[2].1, Quat::from_rotation_x(0.40718)), "{:?}", stopped[2].1);
+    }
+
+    /// FUN_00236670's sphere is grown up the tree, a node's own sphere round its children's in
+    /// turn (FUN_002364a0): at rest the barrels' (1.23 m round a point 0.75 m in front) holds the
+    /// gun's, and the top's and the base's spheres grow it.
+    #[test]
+    fn a_turret_sphere_is_the_union_up_its_tree() {
+        let m = human_turret().chained();
+        let pose: Vec<(Vec3, Quat)> = m.parts.iter().map(|p| (p.offset, p.rotation)).collect();
+        let (c, r) = m.sphere(&pose).unwrap();
+        let s = |i: usize| { let p = &m.parts[i]; let (c, r) = p.sphere.unwrap(); (p.offset + p.rotation * c, r) };
+        use crate::bf::character::sphere_union;
+        let want = sphere_union(s(0), sphere_union(s(1), sphere_union(s(2), s(3))));
+        assert!(c.distance(want.0) < 1e-5 && (r - want.1).abs() < 1e-5, "{c:?} {r} {want:?}");
+        // it holds every part's sphere
+        for i in 0..4 {
+            assert!(c.distance(s(i).0) + s(i).1 <= r + 1e-4, "part {i}");
+        }
     }
 }
