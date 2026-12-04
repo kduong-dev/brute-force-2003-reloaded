@@ -3286,13 +3286,13 @@ struct Player {
     /// the first-person view keeps this character in its aimed stance, the ready pose's
     /// whatever it does (play_first_person.rs, #268, #465, **demo-own**; only with BF_FIRST_PERSON_READY=1 since #468:
     /// the view's character otherwise carries its gun until it aims, fires or steps sideways, `fp_side`): standing, the body turns to the
-    /// aim (`stand_aim_yaw`), and the arms the view raises start from the ready pose's hold (the carried
+    /// aim (`stand_aim_yaw`), and the arms the view moves into the picture are the ready pose's (the carried
     /// poses hang the hands by the hip). Set only on the controlled character while that view is up and
     /// no cutscene holds or walks it (`step_player`'s `upper_aim`)
     fp_ready: bool,
-    /// the first-person view's state on this character (play_first_person.rs `Raise`, #465,
-    /// **demo-own**): while that view draws its body, its step raises the gun in its arms to the view's
-    /// hold by a two-bone IK and places the eyes at its head's `los`, smoothed (`first_person::raise`).
+    /// the first-person view's state on this character (play_first_person.rs `Raise`, #465, #482,
+    /// **demo-own**): while that view draws its body, its step moves the clips' arms and gun up into the
+    /// picture as one piece and places the eyes at its head's `los`, smoothed (`first_person::raise`).
     /// None in the third person and for every other character
     fp_body: Option<first_person::Raise>,
     /// an enemy's own state (#129, play_enemies.rs: its personality, reactions, the test hook's
@@ -7871,8 +7871,8 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         poses.push((pose, weight));
     }
     let mut pose = locomotion::blend(&poses);
-    // (the first-person body view, #465, play_first_person.rs `raise`: the stance's pose before the overlays, which the
-    // raised hands take the overlays' offsets from)
+    // (the first-person body view, #465, play_first_person.rs `raise`: the stance's pose before the overlays, where its eyes
+    // take the head's place from)
     let mut fp_base = p.fp_body.is_some().then(|| pose.clone());
     // the lift for what's playing: the crouch clips' own, the stance's otherwise
     let (mut lift, mut weight) = (0.0, 0.0);
@@ -7989,22 +7989,18 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     if let (Some(arms), true) = (l.mirror_arm.as_ref().filter(|_| l.reach.is_some()), p.hand > 0.0) {
         let normal = arms.torso(&l.model, &pose);
         arms.swap(&l.model, &mut pose, normal, reach::ease(p.hand));
-        // (and the first-person body view's stance pose the same, #465: its raised hands' offsets are the overlays' on
-        // the arm that carries the gun, the drawn pose's)
+        // (and the first-person body view's stance pose the same, #465: the gun's yaw in it, below, is the drawn arm's)
         if let Some(base) = fp_base.as_mut() {
             let normal = arms.torso(&l.model, base);
             arms.swap(&l.model, base, normal, reach::ease(p.hand));
         }
     }
-    // (the first-person body view's pose with the overlays on it and the arms as drawn, #465: the raised hands' offsets
-    // are this less `fp_base`)
-    let fp_over = fp_base.is_some().then(|| pose.clone());
     // (in the first-person body view, #465, the gun's yaw in the stance's pose before the upper-body clips, `fp_base`,
     // its arms swapped as drawn for Kingman's left-side gun: the view turns the standing body and the side steps' root
     // by it, and a clip's swing of the gun isn't theirs to follow there (a switch's reach to the back swung Tex's body
-    // round half a turn under the camera, his collar and the neck's cap into the picture); its arms raise the gun to
-    // the crosshair themselves. Held through such a clip instead, the yaw went stale: a side step begun under a reload
-    // ran along the stance's heading, Flint 11 m straight ahead with A held, #465 review)
+    // round half a turn under the camera, his collar and the neck's cap into the picture); the clip's swing is drawn as
+    // the clip has it, moved into the picture (#482). Held through such a clip instead, the yaw went stale: a side step
+    // begun under a reload ran along the stance's heading, Flint 11 m straight ahead with A held, #465 review)
     let gun_pose: &[(Quat, Vec3)] = fp_base.as_deref().unwrap_or(&pose);
     if let Some(w) = l.weapons.get(p.weapon) {
         if let Some((hb, r, _)) = w.in_hand {
@@ -8054,9 +8050,9 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
                 locomotion::turn(&l.model, &mut pose, &l.arm_chain, Vec3::Y, dyaw);
                 let heading = yaw_of(barrel) + dyaw;
                 let right = Vec3::new(heading.cos(), 0.0, -heading.sin());
-                // (none in the first-person body view, #465: its arms raise the gun to the crosshair themselves, and the
-                // spine bent over the pitch took the eyes, which ride it, 0.2-0.4 m forward and down looking down,
-                // away from the legs)
+                // (none in the first-person body view, #465: the spine bent over the pitch took the eyes, which ride it,
+                // 0.2-0.4 m forward and down looking down, away from the legs; the view turns its arms and gun about the
+                // eyes to the pitch instead, play_first_person.rs `raise`, #482)
                 let dpitch = if p.fp_body.is_some() { 0.0 } else { (pitch_of(want) - pitch_of(barrel)).clamp(-0.8, 0.8) * weight };
                 locomotion::turn(&l.model, &mut pose, &l.arm_chain, right, dpitch);
             }
@@ -8154,11 +8150,11 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             p.last_velocity = step / dt;
         }
     }
-    // ---- the first-person body view (#465, play_first_person.rs `raise`): the eyes at the head's `los`, smoothed, and
-    // the gun raised by the arms' IK, on the pose as the clips, the overlays and the aim made it and where the root now
-    // is, before the joints are written: the shots, the throws and the camera see what is drawn ----
-    if let (Some(base), Some(over)) = (&fp_base, &fp_over) {
-        first_person::raise(p, l, game, &mut pose, base, over, dt);
+    // ---- the first-person body view (#465, #482, play_first_person.rs `raise`): the eyes at the head's `los`, smoothed,
+    // and the arms and the gun as the clips, the overlays and the aim made them, shifted up into the picture as one piece,
+    // where the root now is, before the joints are written: the shots, the throws and the camera see what is drawn ----
+    if let Some(base) = &fp_base {
+        first_person::raise(p, l, game, &mut pose, base, dt);
     }
     if let Ok(mut tr) = transforms.get_mut(l.root) {
         tr.translation = p.position + Vec3::Y * (p.height + p.lift_now);
