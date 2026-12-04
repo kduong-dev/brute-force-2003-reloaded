@@ -4,7 +4,8 @@ What a character of a type other than the squad's does by its own type's data: a
 of slot `OTHER` ([character-types.md](character-types.md), "In play"). The Shrike Soldier and
 Shrike Heavy are the first species (#129); the machinery runs for every such type, the other
 species' tickets (#130-#134) check theirs. The squad keeps its own rules: root-motion
-locomotion ([play.md](play.md)), its ragdoll knock-down and its decals ([squad.md](squad.md)).
+locomotion ([play.md](play.md)) and its decals ([squad.md](squad.md)); a hit on a squad member is a
+dodge by its command mode or nothing, never a knock-down ([squad/hits-and-deaths.md](squad/hits-and-deaths.md), #471).
 
 Sources: the spec, footage and the analyst's answers in `todo/129-shrikes/` (`spec.md`,
 `notes.md`, `answers.md`), the leads in `todo/110-enemy-species/` and `todo/128-enemy-types/`,
@@ -349,7 +350,7 @@ L-Shot at an NPC 5 m off, at the takes' place and light.
   and the same sounds, so the test map's new streamed banks change none of the squad's lines).
   Before the merge, against 8b5f701: the NPC fight of testtools.md's "Verified" (202 of 225, the
   same combat log) and the player's death on sdm_e34 (91 of 100, the loading frames). The squad's
-  ragdoll, decals, knock-down and chatter are untouched.
+  ragdoll, decals, knock-down and chatter are untouched (the squad's knock-down went in #471).
 
 ## Not done
 

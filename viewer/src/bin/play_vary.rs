@@ -827,6 +827,13 @@ fn start(m: &mut Player, g: Option<&mut Graph>, cx: &Ctx, foe: &Foe, goal: i64) 
 /// caller sends it (`dodge_sent`): ATTACK_VARY's set-up after its clear-line test from the place, and
 /// EVT_SHOT_AT's GOAL_DODGE as it is (play_restart.rs).
 pub fn dodge_start(m: &mut Player, dodges: bool, short_dodges: bool, short: bool) -> Result<(i64, Vec3), String> {
+    dodge_start_facing(m, m.cam_yaw, dodges, short_dodges, short)
+}
+
+/// `dodge_start` with the frame its sides are read in given: `yaw`, the view frame's facing (the enemies' is their
+/// `cam_yaw`, which is their facing; an AI squad member's `cam_yaw` is its leader's camera or its walking view,
+/// so play_squad_hit.rs gives its body's `yaw`, the frame its clip's left and right are in; #471's review).
+pub fn dodge_start_facing(m: &mut Player, yaw: f32, dodges: bool, short_dodges: bool, short: bool) -> Result<(i64, Vec3), String> {
     if !(if short { short_dodges } else { dodges }) {
         return Err(format!("the type has no {} motion", if short { "MT_DODGE_SHORT" } else { "MT_DODGE" }));
     }
@@ -837,7 +844,7 @@ pub fn dodge_start(m: &mut Player, dodges: bool, short_dodges: bool, short: bool
         return Err("crouched".into());
     }
     let mut side = if m.unit() > COIN { 1.0 } else { -1.0 };
-    let right = right_of(m.cam_yaw);
+    let right = right_of(yaw);
     let mut tries = 0;
     while tries < 2 && blocked(m, right * side) {
         side = -side;

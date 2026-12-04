@@ -168,13 +168,13 @@ pub fn kind(settings: &CombatSkills) -> Box<dyn SkillKind> {
 /// crouch idle (MT 6) and the dashes (MT 8) have one; the stand-to-crouch and back (MT 46), the
 /// throw (MT 42), the dodges (MT 15-18), the dive, the stun, the knock-down and the jumps (MT 20,
 /// 21, 24; MT 22's landing has one, MT 23's none) don't. The demo's states: standing, walking,
-/// running, dashing and kneeling, not sliding or knocked down, and with no grenade in the hand
+/// running, dashing and kneeling, not sliding, and with no grenade in the hand
 /// (charging, thrown or set down, its release pending: the demo's reading of the throw). The Supermutant's
 /// pound gate is this one too (`pub(super)`, play_ground_pound.rs): ms_mutant's list (e23 `ms_mutant.xml`,
 /// todo/132-mutants answers-374 §2.3) has the same shape, with the crouch transitions (stand2crouch and
 /// crouch2stand, MT 46) refusing.
 pub(super) fn has_transition(u: &Player) -> bool {
-    matches!(u.action, Action::None | Action::Crouched) && !u.slide_on && !knocked_down(u)
+    matches!(u.action, Action::None | Action::Crouched) && !u.slide_on
         && u.throwing.is_none() && u.charge <= 0.0 && u.pending_release.is_none() && !enemies::reacting(u)
 }
 

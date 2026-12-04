@@ -29,8 +29,7 @@
 //!    seen from its eyes, heading its own way) and a level switch.
 //!  - **Suspended**, the game's own cameras showing, while a cutscene's camera is the view, the test
 //!    tools' free camera is on, the character is dead (the death camera, or the follow camera on the
-//!    body) or knocked down, or it isn't in the world. It resumes by itself after them, the camera
-//!    easing back in.
+//!    body), or it isn't in the world. It resumes by itself after them, the camera easing back in.
 //!  - The scope is the scope: scoping in takes the follow camera's scope view as it does (the body and
 //!    the guns out of the picture, the field of view narrowed) and scoping out returns to the eyes.
 //!  - The low-health blur (play_dof.rs) focuses on the crosshair's point in the view: its game focus,
@@ -472,7 +471,7 @@ fn toggle(keys: Res<ButtonInput<KeyCode>>, mut fp: ResMut<FirstPerson>, player: 
 }
 
 /// Why the view can't be the character's eyes this frame, if it can't: the controlled character is
-/// dead (the death camera, or the follow camera on the body), knocked down, not in the world or has no
+/// dead (the death camera, or the follow camera on the body), not in the world or has no
 /// body, a cutscene's camera or the test tools' free camera is the view (`blocked`).
 fn suspended(p: &Player, blocked: bool) -> Option<&'static str> {
     if blocked {
@@ -481,8 +480,6 @@ fn suspended(p: &Player, blocked: bool) -> Option<&'static str> {
         Some("no body in the world")
     } else if p.dead {
         Some("dead")
-    } else if p.knock.is_some() {
-        Some("knocked down")
     } else {
         None
     }

@@ -60,7 +60,7 @@ red drip at the hand).
   ends it too: the press is refused on one (there is nothing to feed for) and a feed that fills the bar stands him
   up at once, with nothing healing on the way out. **Moving off the body** (0.02 m from where he knelt) does the
   same, and so does **the body's own going** — thrown out of the reach by a blast, taken out of the world by a
-  trigger: the body is what the feed is about, and the scan finds none — and a **knock-down**, the **death**, or
+  trigger: the body is what the feed is about, and the scan finds none — and the **death**, or
   the **stamina's 0** (the base's command, which fizzles the feed as it puts the bottle away).
 * **The HUD says "Feast" while he feeds** (`NAME`, the demo's own caption put in `Game::strings` as the demo's
   class names are): the class names nothing (its +0x4c returns 0) and the English table has no corpse- or eating-word

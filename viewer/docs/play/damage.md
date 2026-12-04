@@ -94,8 +94,8 @@ it, and the first part surface it meets, posed as drawn, is the part struck: the
 missile strikes those bodies themselves and FUN_00115000 gives the body's bone. A shot through
 the cylinder that meets none of them (between the legs, past an arm) takes the part whose bone
 comes nearest its way through the body: the demo's (the cylinder still decides what's hit; in
-the game that shot would pass). Knocked down, the part whose bone is nearest the contact on the
-ragdoll (#73's rule). The surfaces sit on the drawn models (`BF_HIT_PARTS`): a character
+the game that shot would pass). (The part nearest the contact on a knocked-down body's ragdoll,
+#73's rule, went with the demo's knock-down, #471.) The surfaces sit on the drawn models (`BF_HIT_PARTS`): a character
 holding its gun in front takes a frontal shot at the hips on a forearm (x0.5), and Brutus's
 head (x3) hangs low in front of his chest.
 
@@ -119,8 +119,8 @@ STANDARD (n -4): enemies take x1.40, the squad x0.60`), then each hit with every
 `hurt`'s line with the hit points left:
 `t 3.60: tex -> tex (NPC 1): roll 93.62 x damage-multiplier 1.00 x Bip01 1 x STANDARD (n -4) enemy 1.40 x type 10 1.00 = 131.07`.
 A part found by the demo's own rules is tagged after its `Damage`: `(nearest)` for a shot that
-passed the cylinder between the part surfaces, `(nearest, lying)` on a body knocked down; an
-untagged part is the first surface the shot met. Damage dealt every frame (the Gas, a damage
+passed the cylinder between the part surfaces (`(nearest, lying)`, on a body knocked down, is gone,
+#471); an untagged part is the first surface the shot met. Damage dealt every frame (the Gas, a damage
 area) gets no hit line; the areas' own line shows the step. `BF_HIT_PARTS=1` draws every standing character's hit-part surfaces as lines (the
 head red, upper arms yellow, forearms and calves cyan, the x1 parts white).
 

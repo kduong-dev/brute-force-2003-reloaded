@@ -34,10 +34,7 @@
   but at the walk); the feelers' rise on a slope for the dodges' 5 m test (FUN_00115b00); the gate's
   tick of the fire timer only when the demo has a target to fire at (the game's ticks it whenever the
   attack check gets past its reason 5, the target seen or not); the view's turn onto the look before a
-  walk's first round (FUN_0004dc10: the demo's aim is on the target at once); the AI update's timers
-  through a knock-down (the game's update runs while the character lies, so its pause and its DODGE
-  cooldown count down; the demo runs no AI for a knocked-down character, so they wait: a guess that it
-  matters little, the limp being a few seconds); the take's muzzle-blocked stand at e23's ledge (the
+  walk's first round (FUN_0004dc10: the demo's aim is on the target at once); the take's muzzle-blocked stand at e23's ledge (the
   demo's corridor to Tex below the ledge's edge isn't blocked there, so its ledge Ugly fires where the
   game's holds, take01 11.6-15.2 s, and posts no EVT_SHOT_BLOCKAGE: #244's corridor, not this goal's).
   **The test map's floor:** an NPC's strafes (3 m straight, no points) can take it where a pillar blocks

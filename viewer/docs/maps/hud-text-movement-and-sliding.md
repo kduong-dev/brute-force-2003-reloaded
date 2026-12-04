@@ -73,7 +73,7 @@
       off, turned downhill, with no input: on sdm_e34's 36° face at (23, 10) Flint after 42 s and
       Tex after 83 s in real time (some 190 frames a second), Flint at 1.3 s at the capture's 15
       fps, where a frame's sway is longer (the same at 62b6cd9, before #285). Now a character
-      standing on its feet or kneeling, not sliding nor knocked, has no move (play.rs
+      standing on its feet or kneeling, not sliding, has no move (play.rs
       `stands_still`).
   * Sliding: it carries on until the ground eases under 45°.
   * Speed: the slide velocity starts at (1 − normal y) × 8 downhill plus 5 m/s down, then

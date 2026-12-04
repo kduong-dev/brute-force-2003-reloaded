@@ -36,7 +36,7 @@ And for every character nobody controls, the NPC skills (#374, `src/bin/play_spe
 [below](npc-skills.md)): their skills are stepped, a toggle clip's events reach the skill through the character's
 event handler, and the Molotov Mutant's GOAL_ATTACK_MOLOTOV and the Supermutant's GOAL_ATTACK_SM_GROUNDSHAKE send the
 toggle: the level's and the test map's mutants run at the squad and burst, and the Supermutant pounds a target within 3 m;
-a knock-down that cuts such a pose short switches the skill off, and the Molotov Mutant's goal starts again.
+a hit reaction's clip that cuts such a pose short switches the skill off, and the Molotov Mutant's goal starts again.
 
 Everything here comes from default.xbe (the functions are in [code-map.md](../code-map/skills-and-stamina.md), "Skills
 and stamina", "HUD", "AI" and, for Brutus's view, "Effects / ALE") and the data, checked against the 32 takes in

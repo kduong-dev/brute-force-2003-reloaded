@@ -266,7 +266,8 @@ gave 1).
   so combine them with `BF_DOF`, `BF_TEST_HEALTH` or the scope.
 - Low health: `BF_TEST_HEALTH=<hp>` starts the character at that many hit points (Tex has 115: 54.74
   is 47.6%); `BF_TEST_HURT=<character>,<amount>,<s>` takes them down in play (play_chatter.rs; a hit
-  of 15 or more knocks him down for a few seconds, which moves the camera). The scope: the scope's
+  of 15 or more knocked him down for a few seconds before #471, which moved the camera: the game never
+  knocks a squad member down, so it doesn't now). The scope: the scope's
   own hooks (`play/scope.md`: `BF_TEST_SCOPE`, `BF_TEST_SCOPE_PRESS`, `BF_SCOPE_LOG`) and
   `BF_CAMERA_AIM_AT=x,y,z` (play_camera.rs) to put the crosshair's ray on a point.
 - A recipe of the floor's stripes: `--test BF_CHARACTER=hawk BF_TEST_SCOPE=1,1.0 BF_NO_HUD=1
@@ -289,5 +290,5 @@ gave 1).
   clamp) would settle it, best on a Hawk or Brutus view, where the unclamped values were highest.
 - **The strength against the original** at low health below half (the shot list's C1) and the scope
   with a near object against a far wall are not filmed.
-- **A hit's knock-down, crouching and a squad switch** change the hips' place and the camera: the
+- **Crouching and a squad switch** (and, before #471, a hit's knock-down) change the hips' place and the camera: the
   focus follows them each frame as the code says, but no take compares it.

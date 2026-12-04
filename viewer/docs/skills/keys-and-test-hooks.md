@@ -66,11 +66,12 @@
   clock), through `skills::send`: the command path an AI goal's toggle takes, without the goal. The NPC's skill answers
   as the game's does (the gates, the pose, the clip's events, the spawner): `BF_TEST_NPC="0.5,molotov mutant@e23,enemy,dummy,0,3"
   BF_TEST_NPC_SKILL=1,2.0 BF_SKILL_LOG=1` lunges and bursts 0.70 s later ([NPC skills](npc-skills.md)).
-* `BF_TEST_NPC_KNOCK=<n|all>,<s>[,<s>...]` (#374): throws the n-th test map NPC (or every NPC and level character that lives
-  and isn't down) down at those times, as `BF_TEST_KNOCK` does the player and the Energy bolt does any character: the
-  ragdoll's knock-down, which cuts a toggle's pose short (the skill goes off at the cut, `SkillKind::cut`). `BF_SKILL_LOG=1`
-  prints "thrown down" and the cut's line. With `BF_TEST_NPC_SKILL=1,2.0 BF_TEST_NPC_KNOCK=1,2.4` a pounding Supermutant is
-  thrown down 0.4 s into its clip, before the burst ([NPC skills](npc-skills.md), "A pose cut short"). The times are the player's
+* `BF_TEST_NPC_KNOCK=<n|all>,<s>[,<s>...]` (#374) is **retired** (#471): it threw the n-th test map NPC (or every NPC and level
+  character that lived and wasn't down) down with the ragdoll's knock-down, as `BF_TEST_KNOCK` did the player, to cut a toggle's pose
+  short; the game never knocks a squad member down and the demo's knock-down is gone, so the hook prints that and does nothing. The same
+  cut, the skill going off at it (`SkillKind::cut`), is made by an enemy's hit reaction clip (a stun or its own knock-down), which the
+  "A hit reaction's cut" recipe of [NPC skills](npc-skills.md) ("A pose cut short") draws by shooting the NPC. (`BF_TEST_NPC_MOTION=<s>,<n>,knockdown`
+  is no stand-in: tried on a pounding Supermutant, #471, the pose went on.) The times are the player's
   clock; an NPC's own, which its log lines print, starts at its spawn.
   **Staging trap**: a Molotov Mutant stands still when the player is at the world's origin, (0, 0), exactly (`avoid::steer`'s
   NO_TARGET guard): keep the recipes' player off it.

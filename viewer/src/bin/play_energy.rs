@@ -19,13 +19,16 @@
 //!  - The bolts strike bodies in reach, living and dead: strands end on a standing squadmate
 //!    and on corpses; a corpse is thrown into the air; Hawk at the grenade died at +0.13 s;
 //!    Brutus (the thrower, at 0 m) lost 31.5% of his bar in one step at +0.2 s; a squadmate
-//!    further off was thrown up and back at +0.6 s, down ~1 s, then up again, not killed.
+//!    further off was thrown up and back at +0.6 s, down ~1 s, then up again, not killed. (That
+//!    recording is gone from `todo/`, and the code has no push for a living character: a blast
+//!    never moves one, so what the squadmate did was a clip, the AI's dive or a dodge; the demo
+//!    gives a living body the damage and nothing else, #471.)
 //!
 //! Whether the game's bolts seek bodies, or are random bolts drawn to bodies near them, the
 //! recording doesn't settle. Here (an inference): the master effect's own random bolts run as
 //! the data has them, and every body within the radius draws a bolt of its own (`Bolt`) from
-//! the middle toward it, which strikes it when its reach gets there; the damage, the knock-down
-//! and the shove come with the strike.
+//! the middle toward it, which strikes it when its reach gets there; the damage comes with the
+//! strike, and a kill's shoves on the body.
 
 use super::*;
 use bf_viewer::bf::hash::h;
@@ -55,16 +58,12 @@ const BOLT_LIFE: f32 = 0.9;
 /// 7.8-19.5 here, which the recording's 33 doesn't fit). Measured on the campaign's Brutus, so it
 /// holds STANDARD's step for the squad already (divided out before the step, play_damage.rs).
 const SELF_BOLT: f32 = 0.34;
-/// A struck body (living or dead) is thrown back and up (m/s, world): the recording's squadmate
-/// went up and back and was down ~1 s; a corpse was thrown into the air. The amounts are the
-/// demo's (the data has none).
+/// The push the strike hands `hurt` (m/s, world: back and up), which becomes the death push a
+/// dying character's dropped gun takes (play.rs `death_push`). The amounts are the demo's (the
+/// data has none). Nothing living is moved by it (#471), and a corpse is shoved by the damage
+/// handler's request (#366).
 const THROW_BACK: f32 = 3.0;
 const THROW_UP: f32 = 4.0;
-/// A character knocked down struck (a living squad member lying limp): thrown up and out at this
-/// speed (m/s) along the strike's throw, every part of it brought up to that (play_ragdoll.rs
-/// `Ragdoll::fling`). The demo's: the 3 m/s its shot on a body gives (#259 keeps the old shove's
-/// speed). A corpse isn't flung any more: the damage handler's request shoves it (#366).
-const CORPSE_THROW: f32 = 3.0;
 /// The push a blast's hit record carries when its weapon type's is 0: 2 (FUN_0022c4d0 at
 /// 0x22c878-0x22c89d, `play_grenade.rs`' blast kills do the same). The Energy's own is 2
 /// (`<bullet h_e39b994b="2">`, #366's take03 / take05: push 2.0), so this is the same.
@@ -128,8 +127,8 @@ fn body_place(u: &Player) -> Vec3 {
 /// New blasts draw a bolt to every body in their radius; bolts crawl out, and strike: the
 /// damage (the thrower SELF_BOLT of Damage max, the others Damage max falling to nothing at the
 /// radius, as play_grenade.rs's blasts; both times the character's factor for damage-type 6,
-/// play_damage.rs `vulnerability`: Flint's x2), the red tint for the player, a knock-down for a living
-/// squadmate, the damage handler's shove for a corpse (`grenade::blast_on_corpse`, #366) and the
+/// play_damage.rs `vulnerability`: Flint's x2), the red tint for the player, the damage handler's
+/// shove for a corpse (`grenade::blast_on_corpse`, #366) and the
 /// death's own shoves for a kill (`ragdoll::death_shoves`, a Frag's: type 6, push 2).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn strike(mut commands: Commands, time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut game: ResMut<GameData>,
@@ -212,10 +211,6 @@ pub(super) fn strike(mut commands: Commands, time: Res<Time>, mut player: ResMut
             }
             continue;
         }
-        // one knocked down already: their body is thrown again
-        if let Some(k) = u.knock.as_mut() {
-            k.ragdoll.fling(throw, CORPSE_THROW);
-        }
         let k = 1.0 - b.dist / radius;
         // (times the character's step and factor for the explosion's damage-type, 6: Flint's
         // x2, play_damage.rs; the thrower's share holds STANDARD's step already, divided out)
@@ -226,16 +221,11 @@ pub(super) fn strike(mut commands: Commands, time: Res<Time>, mut player: ResMut
         }.source(Who::Squad(b.thrower));
         let damage = hit.land(u, &game.0, &difficulty, p_time(b));
         let damage = if instant && !leader && u.who() != Who::Squad(b.thrower) { enemies::lethal(u).max(damage) } else { damage };
-        // the thrower stays up (Brutus did in the recording): `hurt`'s own chance of a
-        // knock-down is held off for them by its knock-down cooldown, put back after
-        // (the thrower is the squad's: a test map NPC of their character isn't them)
-        let thrower = u.who() == Who::Squad(b.thrower);
-        let cooldown = u.knock_cooldown;
-        if thrower {
-            u.knock_cooldown = cooldown.max(1.0);
-        }
+        // (the thrower stays up, as Brutus did in the recording, and so does everyone else alive: the game
+        // pushes no living character with a blast. The bolt names its thrower, a squad member, as the attacker,
+        // which is what a squadmate's EVT_DAMAGED_BY_PC is made of, play_squad_hit.rs; one thrown by no squad
+        // member, OTHER, names no one)
         hurt(u, &game.0, damage, chatter::Cause::hit(&hit), throw, body_place(u) + Vec3::Y, -1);
-        u.knock_cooldown = if thrower { cooldown } else { u.knock_cooldown };
         // a kill by it is an ordinary blast kill (#366's take03 / take05: type 6, push 2, a bone
         // body named, the way from the blast's centre to the root, two requests, mean 15.1-15.4
         // m/s, as a Frag's): the Frag's stand-in, the root body struck at the root's place
@@ -248,14 +238,8 @@ pub(super) fn strike(mut commands: Commands, time: Res<Time>, mut player: ResMut
         if leader {
             tint.0 = 0.0;
         }
-        // a squadmate who lives is thrown down
-        let knocked = !u.dead && !thrower && u.knock.is_none() && !u.action.airborne();
-        if knocked {
-            u.knock_request = Some(throw);
-        }
         if std::env::var("BF_COMBAT_LOG").is_ok() {
-            println!("{} bolt at {:.1} m: {} takes {damage:.1} -> {:.1} / {:.0}{}", kit.def.label, b.dist, unit_name(u), u.health, u.max_health,
-                     if knocked { ", thrown down" } else if u.knock.is_some() { ", down already" } else if u.action.airborne() { ", in the air" } else { "" });
+            println!("{} bolt at {:.1} m: {} takes {damage:.1} -> {:.1} / {:.0}", kit.def.label, b.dist, unit_name(u), u.health, u.max_health);
         }
     }
     bolts.0.retain(|b| b.age < BOLT_DELAY + BOLT_LIFE + b.dist / BOLT_SPEED);

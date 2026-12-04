@@ -33,7 +33,7 @@ Each frame, for every squad member with a skill, the controlled one and the AI a
   character is doing (the motion state): ×0.25 dashing, the demo's sprint (Shift, and the AI's
   sprint to catch up); ×2 crouched still (kneeling, `Action::Crouched` not moving); ×1 otherwise,
   the crouch walk, the kneel's way down and up (MT_TRANSITION, measured ×1) and a knock-down
-  (MT_KNOCKDOWN, a sprint's too) included. A ×4
+  (MT_KNOCKDOWN, a sprint's too; the demo's squad is never in it, #471) included. A ×4
   while a byte at char+0x5c is set is left out: nothing in the takes set it.
 * Clamped to 0..max on every write. Full at spawn (and a respawn). The dead don't change (take30:
   Brutus's 94.11 stays for the 9.4 s after his death).

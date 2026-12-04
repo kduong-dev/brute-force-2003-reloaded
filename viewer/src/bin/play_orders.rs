@@ -117,7 +117,7 @@ fn log_level() -> u8 {
 
 /// The personality `u`'s brain runs: its type's `<ai>` one for its mode (`TypeAi::personalities`,
 /// in the PCMD_ order), 0 for a type with none.
-fn personality_of(u: &Player, game: &Game) -> u32 {
+pub fn personality_of(u: &Player, game: &Game) -> u32 {
     game.character_type(u.kind).map_or(0, |t| t.ai.personalities[u.command.mode.index()])
 }
 

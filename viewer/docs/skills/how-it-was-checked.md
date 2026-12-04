@@ -26,7 +26,7 @@ and 10.0 on (the poke and the press in one frame; take03's 9.2 / 11.2). The AI's
 hand-over: his stop clip, off 0.53 s later, no sound, its line heard (`BF_SKILL_CHATTER=100`).
 Death with Vengar on: off in the frame of death, the end sound, the stamina frozen. V while a
 grenade charges (`BF_TEST_THROW=1.0,1.0 BF_TEST_SKILL=1.5`): refused, the grenade thrown. A
-knock-down mid-sprint (`BF_TEST_SPRINT`, `BF_TEST_KNOCK`): x1 while down.
+knock-down mid-sprint (`BF_TEST_SPRINT`, `BF_TEST_KNOCK`): x1 while down (the demo's knock-down and the hook are gone, #471).
 
 **In a cutscene** (#256): the tutorial's opening (`BF_MAP=tutorial BF_SKILL_LOG=1
 BF_SCRIPT_LOG=1`) with V tapped once a second from its start, by WM_KEYDOWN / WM_KEYUP posted to
@@ -208,7 +208,7 @@ down when it comes fires at all is open. After an off with a reload following (t
 game's weapon list goes 1.6 s after the off, the demo's holds its 2.5 s (`HUD_LIST_TIME`): the
 weapon box's timer isn't traced. Whether the game's camera pulls in when berserk fires (the
 demo's does, as for every gun; take04's doesn't) is play.md's question. A toggle overlay cut
-short by a knock-down (the demo's choice) leaves the motions as the skill is.
+short by a hit reaction (the demo's choice) leaves the motions as the skill is.
 
 ### Brutus's Spirit of Vengar (#122)
 

@@ -150,7 +150,8 @@
     orange dots, Move To's (MOVE_OUT) blue arrow, each new one with a growing flash.
   * **Not done.** The follow's route-point states (**The follow**): WINGMAN's members going on
     ahead of Tex and drifting 16-30 m off at rest (take05). The cover points that put a member of
-    mode 4 or 5 in GUARD (FUN_00043860), the dodge odds by mode, Medkit's heal (#329), the
+    mode 4 or 5 in GUARD (FUN_00043860), the near miss's dodge odds by mode (a hit's are by mode,
+    #471: [hits-and-deaths.md](hits-and-deaths.md)), Medkit's heal (#329), the
     prisms that open FUN_00041870's route round a friend in the way and its wait (#335: not
     read), the GUARD fight's own goal (ATTACK_GUARD_AND_COVER: the demo's fire from the spot), an event's goal
     pushed over Toggle Ability's while it waits (the demo's member stands its whole time).
@@ -221,7 +222,8 @@
     `BF_TEST_GOTO=-60,-79,-60,-79,30 BF_TEST_ORDER=all,guard@0.3 BF_BRAIN_LOG=1
     BF_COMBAT_LOG=1`, Tex 33 m off the squad): the Shrike Hound spawned beside them takes Hawk
     (on Stand Ground, a0) as its target at 0.67 s, and EVT_SQUAD_IMA_TARGET grants her combat
-    at 0.80 s, before its first bite (1.07 s, which knocks her down); she fires from 2.67 s, her
+    at 0.80 s, before its first bite (1.07 s, which knocked her down: the demo's knock-down is gone, #471,
+    so her first shot is no longer delayed by it); she fires from 2.67 s, her
     shots grant Brutus and Flint (EVT_SQUAD_MATE_FIRING, 2.60 s), and they kill it at 3.6 s.
     After #155's merge the same up to the bite, then her first shot and the others' grant at
     2.47 s and its death at 3.1 s: her hurt line no longer takes a draw from her random state

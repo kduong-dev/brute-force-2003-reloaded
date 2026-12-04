@@ -184,12 +184,12 @@ pub fn gun(m: &mut Player, def: &WeaponDef) {
 
 /// FUN_0001aeb0's gait for `u`'s motion state this frame (char+0x1f8): the factor and the motion (MT_) for the
 /// log, None for a state that makes no noise (standing, crouched still, a jump, a dodge, a dive, a hit reaction,
-/// a knock-down, dead). The motion is the demo's stand-in for the state: a crouched move is MT_CROUCH_WALK; a
+/// dead). The motion is the demo's stand-in for the state: a crouched move is MT_CROUCH_WALK; a
 /// brain's walk the motion its drive asks (play_goals.rs `go`: MT_WALK, MT_RUN, MT_DASH, the backing-off and
 /// side motions of the fallback's pick); anyone else's its gait (`Gait`: the walk and the aimed side steps walk,
 /// the run, the run back and an AI member's side runs run, the sprint is the dash).
 fn gait(u: &Player) -> Option<(f32, i64)> {
-    if u.dead || u.knock.is_some() || enemies::reacting(u) || u.enemy.motion.is_some_and(|p| p.once) {
+    if u.dead || enemies::reacting(u) || u.enemy.motion.is_some_and(|p| p.once) {
         return None;
     }
     let moving = u.enemy.drive.is_some_and(|d| d.goal.is_some()) || u.gait != Gait::Idle;

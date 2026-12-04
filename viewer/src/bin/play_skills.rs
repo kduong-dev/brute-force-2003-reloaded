@@ -81,8 +81,9 @@
 //!    play_special_goals.rs, and `BF_TEST_NPC_SKILL`'s), and the events of the motion a toggle's return 2
 //!    asked for reach the skill through the character's event handler (`Skill::events`, `deliver`: the skill's
 //!    +0x18 first, which the boss base uses for 04592c53, then the generic toggle event ead033a3). A clip
-//!    cut short by a knock-down or a hit reaction drops its events with the skill on: the class says
-//!    whether it goes off then (`SkillKind::cut`), for the stamina flag's holders and for the others.
+//!    cut short by a hit reaction (an enemy's stun or knock-down clip) drops its events with the skill on:
+//!    the class says whether it goes off then (`SkillKind::cut`), for the stamina flag's holders and for
+//!    the others.
 //!
 //! Squad deathmatch maps (`sdm_*`) take the deathmatch squad's rates (play.rs `load_map`,
 //! `Game::load_squad_library`): take21 drains Tex at 6.55/s on sdm_e34.
@@ -92,8 +93,9 @@
 //! Toggle Ability at those times without the menu (its goal, #333);
 //! `BF_TEST_NPC_SKILL=<n|all>,<s>[,<s>...]` sends the toggle command to the n-th test map NPC (or all)
 //! at those times (#374);
-//! `BF_TEST_NPC_KNOCK=<n|all>,<s>[,<s>...]` throws the n-th test map NPC (or all) down at those times,
-//! as BF_TEST_KNOCK does the player (the knock that cuts a pose's clip short);
+//! `BF_TEST_NPC_KNOCK`, which threw the n-th test map NPC down with the ragdoll's knock, is retired (#471: the demo's
+//! ragdoll knock-down is gone); a pose is cut short by a hit reaction's clip now (`step`: npc-skills.md's "A hit
+//! reaction's cut" recipe shoots the NPC to draw one);
 //! `BF_TEST_STAMINA=<n>[@<s>][,...]` sets the controlled character's stamina (at those times, at
 //! the start without one);
 //! `BF_SKILL_CHATTER=<percent>` sets the skill lines' chance (100: every time);
@@ -600,13 +602,13 @@ pub trait SkillKind: Send + Sync {
     /// skill on is `off`'s, as before (the death handler's deactivate, 0x115df5, comes first).
     fn died(&mut self, _u: &mut Player) {}
 
-    /// The motion a toggle's return 2 asked for was **cut short** while the skill is on: a knock-down (the
-    /// ragdoll takes the pose) or a hit reaction's clip (it replaces the MOTION) ends it, so it never reaches
+    /// The motion a toggle's return 2 asked for was **cut short** while the skill is on: a hit reaction's clip
+    /// (an enemy's stun or knock-down, which replaces the MOTION) ends it, so it never reaches
     /// its events and the generic ead033a3 that would switch the skill off never comes (`step` drops the
     /// events). Whether the skill goes off now; `step` then switches it off as the event would (its end sound
     /// and line). **The demo's guess, the default (yes):** the game's skill would keep its on bit for good, its
     /// toggle refusing while on and the AI goals that wait on it (0x374b0 returns 1 while it is on) busy
-    /// for ever, which nothing in the data supports; what a knock-down does to the skill isn't traced.
+    /// for ever, which nothing in the data supports; what a hit reaction does to the skill isn't traced.
     /// A class that keeps it on says so by returning false (the Molotov Mutant's player design, cut before the
     /// burst, is holding the bottle again).
     fn cut(&mut self, _u: &mut Player) -> bool {
@@ -702,7 +704,7 @@ pub struct Skill {
     /// the events of the motion a toggle's return 2 asked for (`start_pose`), delivered as the clip's
     /// time passes them (`step`, `deliver`: FUN_00117660 hands each to the skill's +0x18 and then to
     /// its own cases). Kept apart from `toggling`, whose overlay a short stand-in clip ends before the
-    /// class's own events are due; dropped with a knock-down, which cuts the clip, and with the death
+    /// class's own events are due; dropped with a hit reaction, which cuts the clip, and with the death
     pub events: Option<PoseEvents>,
     /// the skill's item holder has been filled (`SkillKind::made`): done once, the first frame a
     /// character that is not a squad member is stepped
@@ -1057,7 +1059,7 @@ pub fn holds_still(u: &Player) -> bool {
 
 /// Whether `u` is free to start a toggle (FUN_00117210: no action in the slot char+0x214 or a
 /// finished one, +0x225 clear, alive, no item held in +0x1fc / +0x200 of kind 0x2e or flagged
-/// +0x252 bit 1, then the skill's +0x14, `lets_act`). In the demo: alive, not knocked down, no
+/// +0x252 bit 1, then the skill's +0x14, `lets_act`). In the demo: alive, no
 /// grenade held (charging, `charge`), no reload, throw, medkit, weapon switch, weapon pickup (#17)
 /// or toggle under way, and the skill's word. Only Tex's toggle (switching on, 0x13d5c4) and Hawk's
 /// (0x13cfd2) ask it; Brutus's (0x13bfe0) and Flint's (0x13cad0) don't. Nor a special use under way
@@ -1066,7 +1068,7 @@ pub fn holds_still(u: &Player) -> bool {
 /// taken out of the character, so it doesn't refuse itself). Nor through a Power Blade swing (#145,
 /// play_power_blade.rs: its overlay is the one that plays, one overlay at a time as for the rest).
 pub fn free_to_act(u: &Player) -> bool {
-    !u.dead && !knocked_down(u) && u.charge <= 0.0 && u.reloading.is_none() && u.throwing.is_none() && u.using.is_none()
+    !u.dead && u.charge <= 0.0 && u.reloading.is_none() && u.throwing.is_none() && u.using.is_none()
         && u.switching.is_none() && u.gun_use.is_none() && u.skill.toggling.is_none() && u.special.is_none() && u.blade.is_none() && lets_act(u)
 }
 
@@ -1407,9 +1409,9 @@ fn top_up(u: &mut Player, w: usize, reserve: &mut ammo::Reserve) -> i64 {
 /// either way (the motion record at char+0x1fc, its +0x534: the transition for motion type 45,
 /// 0x13d4b8-0x13d4ce): in ms_tex.xml only the stand, walk, run, side and back steps and the
 /// dash have one, and their berserk versions one back. So not crouched or getting there, in a
-/// jump, a dodge, a dive or a slide, nor knocked down.
+/// jump, a dodge, a dive or a slide.
 fn special_transition(u: &Player) -> bool {
-    matches!(u.action, Action::None) && !u.slide_on && !knocked_down(u)
+    matches!(u.action, Action::None) && !u.slide_on
 }
 
 /// Tex's Berserker (CSKILL_TEX; skill vtable 0x39d058, constructor FUN_0013d440): he fires the
@@ -1538,7 +1540,7 @@ impl SkillKind for Berserker {
             self.timer = (self.timer - dt).max(0.0);
             return false;
         }
-        // (a toggle's overlay cut short by a knock-down, the demo's choice in `step`, leaves the
+        // (a toggle's overlay cut short by a hit reaction, the demo's choice in `step`, leaves the
         // motions as the skill is)
         if u.skill.toggling.is_none() {
             u.skill.special_motions = u.skill.on;
@@ -1825,11 +1827,11 @@ impl SkillKind for Stealth {
 /// her idles, walk, run, side and back steps, dash, crouch idle and crouch walks have one, and the
 /// sniper motions one back; the stand-to-crouch and back (MT 46), the jumps, dodges, dive, slide
 /// and the throw (`throw_grenade`, MT 42) have none. So not getting down or up, in a jump, a
-/// dodge, a dive or a slide, knocked down, nor with a grenade in the hand: charging, thrown or set
+/// dodge, a dive or a slide, nor with a grenade in the hand: charging, thrown or set
 /// down, or its release pending (the demo's charge runs in her own motion, so counting it is the
 /// demo's reading of the game's throw).
 fn sniper_transition(u: &Player) -> bool {
-    matches!(u.action, Action::None | Action::Crouched) && !u.slide_on && !knocked_down(u)
+    matches!(u.action, Action::None | Action::Crouched) && !u.slide_on
         && u.throwing.is_none() && u.charge <= 0.0 && u.pending_release.is_none()
 }
 
@@ -2046,21 +2048,21 @@ impl SkillKind for Targeting {
 }
 
 /// The test hooks' progress on this map: the last BF_TEST_SKILL press, BF_TEST_STAMINA poke,
-/// BF_TEST_SQUAD_SKILL press, BF_TEST_NPC_SKILL press, BF_TEST_NPC_KNOCK throw and
-/// BF_TEST_STEALTH_FLASH flash carried out (their times, s).
+/// BF_TEST_SQUAD_SKILL press, BF_TEST_NPC_SKILL press and BF_TEST_STEALTH_FLASH flash carried out
+/// (their times, s), and whether the retired BF_TEST_NPC_KNOCK has been told of (#471).
 #[derive(Resource)]
 struct SkillHooks {
     last_press: f32,
     last_poke: f32,
     last_squad_press: f32,
     last_npc_press: f32,
-    last_npc_knock: f32,
+    told_npc_knock: bool,
     last_flash: f32,
 }
 
 impl Default for SkillHooks {
     fn default() -> Self {
-        SkillHooks { last_press: -1.0, last_poke: -1.0, last_squad_press: -1.0, last_npc_press: -1.0, last_npc_knock: -1.0, last_flash: -1.0 }
+        SkillHooks { last_press: -1.0, last_poke: -1.0, last_squad_press: -1.0, last_npc_press: -1.0, told_npc_knock: false, last_flash: -1.0 }
     }
 }
 
@@ -2154,28 +2156,12 @@ fn skill_input(keys: Res<ButtonInput<KeyCode>>, mut player: ResMut<Player>, mut 
             }
         }
     }
-    // test hook: BF_TEST_NPC_KNOCK=<n|all>,<s>[,<s>...] throws the n-th test map NPC (or every NPC and level character) down
-    // at those times, as BF_TEST_KNOCK does the player (the ragdoll's knock, pushed back 4 m/s and up 1.5): the knock-down
-    // that cuts a pose's clip short (`step`), without a weapon to cause it (#374). The times are the player's clock, as
-    // BF_TEST_NPC_SKILL's; a character's own clock, which its log lines print, starts when it is made (a BF_TEST_NPC's 0.5 s
-    // later), so the line a hook's time gives reads that much less, and it stands still while the character lies limp (the
-    // AI loop skips a knocked-down one: play.rs `update_player`)
-    if let Ok(v) = std::env::var("BF_TEST_NPC_KNOCK") {
-        let mut it = v.split(',').map(str::trim);
-        let who = it.next().map(str::to_string);
-        let due = it.filter_map(|x| x.parse::<f32>().ok()).filter(|&s| t >= s && hooks.last_npc_knock < s)
-            .fold(None, |a: Option<f32>, s| Some(a.map_or(s, |a| a.max(s))));
-        if let (Some(who), Some(s)) = (who, due) {
-            hooks.last_npc_knock = s;
-            for m in squad.0.iter_mut().filter(|m| !m.dead && m.loaded.is_some() && m.knock.is_none()
-                                                    && m.npc.is_some_and(|n| who == "all" || who.parse::<u32>().is_ok_and(|id| id == n.id))) {
-                if std::env::var("BF_SKILL_LOG").is_ok() {
-                    println!("t={:.2} {}: thrown down (BF_TEST_NPC_KNOCK)", m.sim_time, unit_name(m));
-                }
-                let back = Quat::from_rotation_y(m.yaw) * Vec3::Z;
-                m.knock_request = Some(back * 4.0 + Vec3::Y * 1.5);
-            }
-        }
+    // BF_TEST_NPC_KNOCK threw the n-th test map NPC down with the ragdoll's knock (#374's cut pose clip); the game has no such
+    // knock-down (#471), so the hook is retired: it says so once. A hit reaction's clip (a stun or the enemy's own knock-down) cuts a
+    // pose's clip short the same way (`step`, `enemies::reaction_playing`)
+    if !hooks.told_npc_knock && std::env::var("BF_TEST_NPC_KNOCK").is_ok() {
+        hooks.told_npc_knock = true;
+        println!("BF_TEST_NPC_KNOCK is retired (#471: no ragdoll knock-down); a hit reaction's clip cuts a pose short (docs/skills/npc-skills.md, \"A pose cut short\")");
     }
     // test hook: BF_TEST_STEALTH_FLASH=<s>[,<s>...] gives every stealthed Hawk (or cloaked Gunthar Ghent) a round's flash at
     // those times: her skill's +0xb0 with a gun of no damage, so her factor drops to 0 as a
@@ -2318,12 +2304,9 @@ fn follow_cloak(u: &mut Player, dt: f32) {
 /// The refill's factor for what `u` is doing (FUN_0011a840, by the motion state char+0x1f8):
 /// dashing, MT_DASH (the demo's sprint, the player's and the AI's catching up) x0.25; crouched
 /// still, MT_CROUCH (kneeling, not the crouch walk) x2; anything else x1, the kneel's way down
-/// and up (MT_TRANSITION, measured x1: take02, take11), walking and knocked down (MT_KNOCKDOWN;
-/// the knock-down leaves the gait as it was, a sprint included) included.
+/// and up (MT_TRANSITION, measured x1: take02, take11), walking and an enemy's knock-down clip
+/// (MT_KNOCKDOWN) included.
 fn refill_factor(u: &Player) -> f32 {
-    if knocked_down(u) {
-        return 1.0;
-    }
     match (u.action, u.gait) {
         (Action::None, Gait::Sprint) => DASH_REFILL,
         (Action::Crouched, Gait::Idle) => CROUCH_REFILL,
@@ -2377,15 +2360,14 @@ fn step(u: &mut Player, env: &mut Env, dt: f32) {
         u.skill.made = true;
         k.made(u);
     }
-    // knocked down, the toggle's overlay is cut short, and the switch it carried with it: the
-    // demo's choice (the knock-down's ragdoll replaces the pose; what the game does with an
-    // overlay at a knock-down isn't traced). So is a hit reaction's clip, which an enemy's brain plays
-    // in place of its MOTION (play_enemies.rs). The pose clip it cut never reaches its events, among
+    // a hit reaction's clip, which an enemy's brain plays in place of its MOTION (play_enemies.rs), cuts the toggle's
+    // overlay short, and the switch it carried with it: the demo's choice (what the game does with an
+    // overlay at a reaction isn't traced). The pose clip it cut never reaches its events, among
     // them the generic one that switches the skill off: for a skill that is on, the class says whether
     // it goes off (`SkillKind::cut`), and the switch is made below outside the stamina flag's gate, which an
     // NPC's type (the campaign's AI-only skills) never passes
     let mut cut = false;
-    if knocked_down(u) || enemies::reaction_playing(u) {
+    if enemies::reaction_playing(u) {
         u.skill.toggling = None;
         cut = u.skill.events.take().is_some() && u.skill.on && k.cut(u);
     }
@@ -2443,11 +2425,11 @@ fn step(u: &mut Player, env: &mut Env, dt: f32) {
         }
     }
     // the clip cut short (above): the skill goes off here, after the frame's drain, where the squad's pound used to
-    // ask for its own off at a knock-down (the stamina is charged for the frame as it was; a command the key or the
+    // ask for its own off at a hit reaction (the stamina is charged for the frame as it was; a command the key or the
     // stamina at 0 sent meanwhile may have switched it off already)
     if cut && u.skill.on {
         if env.log {
-            println!("t={:.2} {}: the pose's clip is cut short by a knock-down or a hit reaction: the skill goes off, its events never reached", u.sim_time, unit_name(u));
+            println!("t={:.2} {}: the pose's clip is cut short by a hit reaction: the skill goes off, its events never reached", u.sim_time, unit_name(u));
         }
         deactivate(u, k, env);
     }
@@ -2832,8 +2814,7 @@ mod tests {
         u.enemy.motion = Some(enemies::Playing { mt: enemies::MT_KNOCKDOWN, clip: 0, once: true, time: 0.0, hold: 1.5, by_root: true, rate: 1.0 });
     }
 
-    /// #374, the review's blocking finding: a pose's clip cut short (by a hit reaction here; a ragdoll knock-down is the same
-    /// branch of `step`) never reaches its events, among them the generic one that switches the skill off. The cut is handled
+    /// #374, the review's blocking finding: a pose's clip cut short (by a hit reaction here) never reaches its events, among them the generic one that switches the skill off. The cut is handled
     /// outside the stamina flag's gate, which an NPC of the campaign's types never passes, so an NPC Supermutant mid-pound is
     /// switched off at the cut with its events dropped (no late burst, nothing left holding the goal busy), and an NPC Molotov
     /// Mutant mid-lunge, before the burst, is off with the lit bottle still in its hand, no burst and no damage.

@@ -47,6 +47,14 @@ pub const EVT_DAMAGE_HEAVY: i64 = 15;
 pub const GOAL_STUN: i64 = 63;
 pub const GOAL_KNOCKDOWN: i64 = 65;
 pub const GOAL_NOOP: i64 = 86;
+/// GOAL_DODGE (59, the GOAL_ name table 0x3bcbb4): the goal the squad modes' EVT_DAMAGED, EVT_DAMAGED_BY_PC
+/// and EVT_SHOT_AT entries draw, started by 0x40420 (MT_DODGE_LEFT / _RIGHT, a 3 s cooldown).
+pub const GOAL_DODGE: i64 = 59;
+/// EVT_DAMAGED_BY_PC (35, the EVT_ name table 0x3bdb9c): what a hit by a character of a player-flag type
+/// (type+0x1a8 bit 0: the four, a deathmatch class, a marine) posts to the one it hits (the brain's damage
+/// handler, 0x3e891-0x3e8df). FOLLOW's entry (priority 15) is a lone GOAL_DODGE, WINGMAN's DODGE 1 : NOOP 2,
+/// GUARD's is off (-15), MOVE_OUT has none (todo/471-squad-knockdown/leads.md 2.2).
+pub const EVT_DAMAGED_BY_PC: i64 = 35;
 
 /// The parent attribute (h_f38c9694: every personality has one but the root's), an event entry
 /// (h_143df498), its priority (h_e146dc86) and the priority's decay a second (h_f167afaa:

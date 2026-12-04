@@ -49,15 +49,15 @@ after and are what [NPC skills](npc-skills.md) (#374) is checked against.
 * **The end**: the clip's **ead033a3** at 1.97 s switches the skill off, as the game's event handler
   does; nothing in the class otherwise ends it. Since #374 the demo delivers that event as the game's
   handler does (`skills::deliver`: the skill's +0x18 first, then the generic toggle case), where it had
-  the class's `update` count the clip's time and ask for the command at 1.97 s. A knock-down (or a hit
-  reaction's clip) cuts the clip short: `play_skills.rs` `step` drops the pose and the events it hadn't
+  the class's `update` count the clip's time and ask for the command at 1.97 s. A hit reaction's clip
+  (an enemy's stun or knock-down; the demo's ragdoll knock-down is gone, #471) cuts the clip short: `play_skills.rs` `step` drops the pose and the events it hadn't
   reached, as for every pose, and the skill goes off at the cut (`SkillKind::cut`, the default, which the
   pound keeps: the demo's guess; the game's skill would stay on for good, its toggle refusing while on)
   rather than waiting for an event that will never come. That is made **outside the stamina flag's
   gate**, so it holds for a Supermutant the AI plays too (the campaign type's flag is false: its skill
   `update` never runs): its goal (0x374b0: busy while the skill is on) is over at the cut, no late burst
   comes, and the next EVT_TGT_TOO_CLOSE draws a new pound once it is up ([NPC skills](npc-skills.md),
-  "A pose cut short"; `BF_TEST_NPC_KNOCK` throws an NPC down).
+  "A pose cut short"; `BF_TEST_NPC_KNOCK`, which threw an NPC down as a ragdoll, is retired, #471).
 
 ### The burst
 
@@ -113,7 +113,7 @@ The personality h_08cf55a2 maps EVT_TGT_TOO_CLOSE (85, priority 20.17) to GOAL_A
 `play_fallback.rs` `post`): the draw gives 116, whose start (0x37440, `special_goals::pound_start`) **refuses while the skill is on**,
 else sends CT_TOGGLE_SPECIAL (`skills::send`) and succeeds if the skill is then on; a refusal is struck out and the draw comes to the
 fallback, which backs it off the target. Its run (0x374b0) is busy while the skill is on (the character stands and fires nothing,
-`fallback::Out::Special`) and done once the clip's end event switched it off (or the cut of a clip a knock-down interrupted), when the attack goal is drawn again. A character the AI
+`fallback::Out::Special`) and done once the clip's end event switched it off (or the cut of a clip a hit reaction interrupted), when the attack goal is drawn again. A character the AI
 plays runs the stamina update by its **type's** flag (`Skill::type_update`): the campaign Supermutant's is false, so its stamina stays
 100 and the gate never bites, where the demo class's 6 a second (the squad slot's, played with V) drains and refills as before. On the
 test map the pounding Supermutant is `BF_TEST_NPC="...,supermutant@e23,enemy,fight,..."` (its type's personality is h_08cf55a2). The goal,
@@ -137,7 +137,7 @@ over at 8.0 m, 61.87 s). Take04's 2.0 to 2.2 s back-to-back pounds are not this 
 **The clip's events** are the character's event path since #374 ([NPC skills](npc-skills.md)): `GroundPound::event` takes 04592c53 (the
 spawner asked for, once) and the generic ead033a3 at 1.97 s switches the skill off (`skills::deliver`), replacing the clip's clock the
 class counted in its `update`. The burst therefore comes **0.97 s after the toggle's frame**, the clip's own event time, one 15 fps frame
-later than the clock had it (it counted the toggle's own frame, 0.93 s). The class has no `update` any more: a clip a knock-down never lets
+later than the clock had it (it counted the toggle's own frame, 0.93 s). The class has no `update` any more: a clip a hit reaction never lets
 reach its end is `step`'s cut (the skill is off at once, in the same frame and after the same drain as when `update` asked for it).
 
 ### What's not built
@@ -172,7 +172,8 @@ reach its end is `step`'s cut (the skill is off at once, in the same frame and a
   every 3.07 s (posts at 5.07, 8.13, 11.20, 14.27 s ...), `BF_BRAIN_LOG=1` showing the post skipped at T0 + 1.53 s with the timer restarted; on e23 (the
   spawn-trigger's Supermutant, the player warped 2.4 m off) the pound at 56.00 s is followed by ATTACK_FALLBACK from 58.00 s, the link walk found, over at
   8.0 m (61.87 s). [NPC skills](npc-skills.md), "Verified", has the lines.
-* **A knock-down mid-pound** (#374; `BF_TEST_NPC_KNOCK`, the details in [NPC skills](npc-skills.md), "Verified"): a Supermutant NPC pounding at a
+* **A knock-down mid-pound** (#374, with the ragdoll's `BF_TEST_NPC_KNOCK` and `BF_TEST_KNOCK`, both retired in #471; the cut is now a hit
+  reaction's; the details in [NPC skills](npc-skills.md), "Verified"): a Supermutant NPC pounding at a
   player walking in, thrown down 0.40 s into the clip: the skill is off the next frame, the goal over a frame after, no burst, the next pound
   after the limp and the re-arm at the usual cadence; the squad slot's pound (`BF_TEST_SQUAD_SLOT="0.3,me,mp_supermutant" BF_TEST_SKILL=1.5
   BF_TEST_KNOCK=1.9`) is frame for frame main's (off at 2.00 s, 120 of 120 pictures identical).

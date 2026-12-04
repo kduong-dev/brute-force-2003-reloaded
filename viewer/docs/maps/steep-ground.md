@@ -45,7 +45,7 @@
       too, by the drop to its bed (FUN_0012b740 has no liquid check, #152).
     * **Splashes** going into a liquid off a face are as any other entry's: by each part's
       bounding radius, not the speed (#5, levels.md "What a liquid plays").
-    * **The AI** (followers, enemies, a cutscene's walk; not one a fall, a slide or a knock is
+    * **The AI** (followers, enemies, a cutscene's walk; not one a fall or a slide is
       carrying) keeps to ground with a floor under its middle and to the frame's own test, as
       before #264, and stops at a drop ahead: the ground within 5 m under points 0.4, 0.8 and
       1.2 m ahead, none at the first or a change of more than 2.75 m at both the others

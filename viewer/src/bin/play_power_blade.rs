@@ -379,20 +379,11 @@ pub fn posed<'a>(p: &Player, l: &'a Loaded) -> Option<(&'a OverlayClip, f32, (f3
     Some((c, s.t, (l.blade_clips.blend, FADE)))
 }
 
-/// A knock-down cuts the swing (play.rs `update_player`): the overlay, the blade and its sweeps gone
-/// at once, the glow stopped and the ribbons taken (`blade_look`). The demo's: the game's knock-down
-/// during a melee overlay isn't traced nor filmed.
-pub fn knocked(u: &mut Player) {
-    if u.blade.take().is_some() && log_on() {
-        println!("t {:.3}: {}: knocked down: the swing is cut", u.sim_time, unit_name(u));
-    }
-}
-
 /// The swing on an LT press with the blade selected (play_itembox.rs `item_controls` raises
 /// `Player::item_use` on the press, the item box's lock keeps a held LT to one: take18). FUN_00121170's
 /// IOU_SKILL_MELEE_ATTACK case -> FUN_00123340: the stance's clip, with no test of a target, a facing
 /// or a distance. Not while another use or overlay is under way (FUN_001210c0's "no use or other action
-/// under way"; one overlay at a time is the demo's, as for the medkit), knocked down, dead, nor while
+/// under way"; one overlay at a time is the demo's, as for the medkit), dead, nor while
 /// the skill says the character isn't free (FUN_00117210, `skills::lets_act`) or its filter refuses
 /// the overlay. The item's use skill call (FUN_00121170 -> +0x104): Hawk's takes nothing for it
 /// (0x13d340). The swing's clip starts on the next frame's step, as the medkit's does (the game's
@@ -412,7 +403,7 @@ fn use_blade(mut player: ResMut<Player>) {
         return;
     };
     let busy = p.dead || p.blade.is_some() || p.using.is_some() || p.throwing.is_some() || p.reloading.is_some() || p.switching.is_some()
-        || p.gun_use.is_some() || p.skill.toggling.is_some() || p.special.is_some() || knocked_down(p) || skills::overlays_blocked(p)
+        || p.gun_use.is_some() || p.skill.toggling.is_some() || p.special.is_some() || skills::overlays_blocked(p)
         || !skills::lets_act(p);
     if busy {
         if log {

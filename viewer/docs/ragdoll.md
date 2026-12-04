@@ -1,7 +1,8 @@
 # The ragdoll (`src/bin/play_ragdoll.rs`, #259)
 
-Every character's body at death, the squad's and the enemies' alike, and the squad's
-knock-down, is the game's ragdoll: its bodies, joints, masses, damping, physics step, sleep and
+Every character's body at death, the squad's and the enemies' alike, is the game's ragdoll
+(only the dead's: the demo's squad knock-down, a living member thrown limp by a hit, is gone, #471,
+because the game never does it: [squad/hits-and-deaths.md](squad/hits-and-deaths.md)): its bodies, joints, masses, damping, physics step, sleep and
 pushes as #280's study and #259 read them from default.xbe (`todo/280-ragdoll/answer.md`,
 `spec.md`; the rows in [code-map.md](code-map.md)), simulated by a small rigid-body solver of the
 demo's own. It replaced the verlet point masses (#94) and #129's enemy branch of them. #307 gave
@@ -9,7 +10,7 @@ a death by a hit the game's shoves (a live read of the game's dying bodies,
 `todo/307-ragdoll-death/notes.md`); #366 gave each kind of kill its own (a scenery area's,
 a damage plate's, an Energy blast's; none for a Gas kill, a fall or a liquid's; a type-3 kill
 vaporised, not ragdolled: the damage records read live, `todo/366-death-shoves/notes.md`). play.md's death paragraph, [enemies.md](enemies.md) "Death",
-squad.md's knock-down and skills.md's Vengar charge point here.
+squad.md's death paragraph and skills.md's Vengar charge point here.
 
 ## What the game does
 
@@ -104,7 +105,8 @@ squad.md's knock-down and skills.md's Vengar charge point here.
     victim's feet, take06, away for one 2.5 m off, take07; the demo takes the root for the body).
     **The up-kick**: magnitude 1, type 0, factor 36, straight up on no body, 18 L N s a body
     (+3.2 m/s for the whole of it: take08's mean jump in the frame after it), not when the
-    character is in the air (movement mode 2 or 3) or knocked down (motion type 25). A strong hit
+    character is in the air (movement mode 2 or 3) or in the knock-down clip (motion type 25; the
+    demo tests the air only: no living character of the squad is ever knocked down, #471). A strong hit
     reaches both caps whatever the weapon or the victim (a rifle's, a shotgun shell's and a blast's
     all throw the 18 bodies to a mean of 16 m/s along the shot; a Heavy and a Soldier took the
     same, take01 against take02), and the root is then over 10 m/s, so the up-kick behind it is
@@ -174,14 +176,12 @@ squad.md's knock-down and skills.md's Vengar charge point here.
   surface starts 3 cm under the floor). Friction 4 and restitution 0.04 everywhere. Bodies of
   one ragdoll don't meet each other, nor the living, the loose objects or the dropped guns (spec
   S2.5); the balls meet nothing, shots included.
-* **Blockers and hinters** (#298, `Ragdoll::as_body`, `arena::Body`): a corpse's ragdoll is a
+* **Blockers and hinters** (#298, `arena::Body`): a corpse's ragdoll is a
   thing's body, which `faces_near` and the floor under it (`floor_below`) take without the
-  level's blockers and hinters, so it falls and rolls through them; a knocked-down character's is
-  a character's, which keeps them (the demo stands the character up where its pelvis lies, so it
-  mustn't end the far side of a wall the living can't cross; the game's knock-down is a clip
-  that moves the character itself). One that dies while still limp from a knock-down dies where
-  it lies: its ragdoll goes on as the corpse's (the hit's `hurt` keeps the knock for it) and
-  becomes a thing's body; one already getting up starts a new ragdoll from its pose.
+  level's blockers and hinters, so it falls and rolls through them. (Until #471 a knocked-down
+  character's ragdoll was a character's, which kept them, because the demo stood the character up where
+  its pelvis lay, and `Ragdoll::as_body` chose between the two; the knock-down is gone and that function
+  with it: a ragdoll is always a corpse's.)
 * **No hold** (#366). A body that stood still (under 5 cm/s) is simulated from the build, as the
   game's is (FUN_00114b80 puts each ball into the simulation at once). #259 held it 0.2 s
   (the old `REST_WAKE`, no longer in the code), a fit to the four takes' marks of a 0.35-0.45 s stand; #307 read that as the hit
@@ -201,7 +201,8 @@ squad.md's knock-down and skills.md's Vengar charge point here.
   `Hit::damage_type`, the weapon's `WeaponDef::push` (bullet h_e39b994b) as the factor, the point and
   way the shot struck by, and the part struck (`Hit::bone`; a weapon hit the demo found no part
   for stands in with the root, `Target::from`: the game's weapon records always name their body; the
-  up-kick is on no body); the up-kick unless the character is in the air or knocked down. The
+  up-kick is on no body); the up-kick unless the character is in the air (or in the knock-down clip,
+  which the demo doesn't test). The
   ragdoll's `walk` takes the queue a game frame (1/30 s) at a time from the second after it's built,
   as FUN_000d9a20 does, each entry applied (`shove`: FUN_00127c60's caps, the explosion factor,
   the gate on the root's speed squared) and dropped. The world's load L is a constant
@@ -220,16 +221,33 @@ squad.md's knock-down and skills.md's Vengar charge point here.
   `BF_TEST_DIE`'s death has no record, so none either.
 * **The movement check** runs every 17 steps (the game's 15-19 at random) with the game's
   thresholds (`movement_check`), and its calm state adds the game's 0.1 to both dampings.
-* **The knock-down** (the squad's own: the game's is a clip, #129) starts the same body with the
-  demo's old throw, the hit's push x 1.6 and 2.5 m/s down, both by height (`Start::Knock`); the
-  character gets up from where its root lies after 0.7 s.
-* **Shots and the Energy grenade.** A shot through a body on the ground (dead or knocked down)
+* **No knock-down** (#471). The squad's own (#129's reading: a hit of 15 or more threw the member into
+  this body with the hit's push x 1.6 and 2.5 m/s down by height, `Start::Knock`, and stood it up from
+  where its root lay after 0.7 s) is gone: the game moves no living character with a hit or a blast, and
+  has no knock-down for the four ([squad/hits-and-deaths.md](squad/hits-and-deaths.md)). A ragdoll
+  starts only with a death (`Start::Death`). **Two of #471's changes reach enemies and test map NPCs too**,
+  not only the squad, so a capture of a scene with one differs from a build of main's (the review's list):
+  the Energy grenade's bolt no longer throws a living enemy or NPC it strikes (the demo's `knock_request` on
+  any living non-thrower) nor flings the ragdoll of one already down (`Ragdoll::fling`), which a blast does
+  not do in the game: they take the damage and their own hit reaction; and `land_player_shot` no longer makes
+  the `random(3)` and then `random(2)` draws on every unit its shot hits and leaves standing (the one-in-three
+  sidestep request and its side, which only the squad's and the following brain units' AI played), so the
+  victim's random stream (`Player::random`, the one its own AI draws from) isn't shifted by the shot. A capture
+  of the player shooting an enemy shows it: Tex's hip fire on a standing Shrike Soldier dummy (`-- --test
+  BF_TEST_INSTANT_KILL=0 BF_TEST_GOTO=0,8,0,7.3 BF_TEST_NPC="0.3,shrike soldier@m09_a,enemy,dummy,0,3"
+  BF_TEST_FIRE=hip BF_CAMERA_PITCH=-0.12`, 300 frames) differs from a build of main's from frame 24 (1.6 s), 276
+  of the 300: the first hit (0.93 s) draws EVT_DAMAGED_NO_ENEMIES -> EVT_USER2 -> KNOCKDOWN at 1.27 s in both
+  builds, main's pick the Soldier's second knock-down variant (clip 24, 2.0 s) and this build's the first (clip 23,
+  2.3 s), and the later hits land where each body lies. A fighting Soldier that strafes out of Tex's line takes none
+  of his shots there, and that capture is main's. (e34's start valley fight, frame for frame main's, is no check of
+  the draws: its hits on enemies are the squad AI's shots, `land_ai_shot`, which never made them.)
+* **Shots and the Energy grenade.** A shot through a body on the ground (a corpse)
   brings the hit part it meets first up to 3 m/s along the shot at that point, no faster, and it
   bleeds there (spec S6.5: the demo's, no such code was found; #129 take14's lying Heavy shifts
   as it's killed). The Energy grenade's bolt on a corpse is the blast's own request, not a throw
   of the demo's (#366: `grenade::blast_on_corpse`, type 6 and factor 0: take06's root 3.3 m/s, no
-  all-body share); on a living squad member lying knocked down it still throws the body up and out
-  at 3 m/s, every body brought up to it (`Ragdoll::fling`, the demo's). A blast on a corpse (`blast_corpse`)
+  all-body share); a living member struck by it takes the damage and nothing else (#471; the demo threw
+  a knocked-down one up and out at 3 m/s, `Ragdoll::fling`, gone with the knock-down). A blast on a corpse (`blast_corpse`)
   asks the damage handler's shove, magnitude the damage a living body would take at the root's
   distance (a grenade's rule is the demo's until #112, a missile's the game's share), factor 0
   (so an explosion's 3: every body thrown), the root struck, away from the blast; and, when the
@@ -276,7 +294,7 @@ takes the game's inertias, damping and sleep rule as they are, and reads the are
   fastest body and spin, the trunk's lowest point over the floor and the floor under the root, the
   worst joint gap, the contacts, how many bodies are calm and still, asleep; each death's shoves
   asked, each shove (and each one the root's speed refused) and blast, each shot into a body,
-  and "died knocked down" when a knocked-down body becomes a corpse (play.rs).
+  (#471 removed the "died knocked down" line: a living body is no ragdoll).
 * `BF_RAGDOLL_CORES=1` (with `BF_RAGDOLL_LOG`): each log line is preceded by every one of the game's
   bodies' place and velocity, the takes' per-body reads.
 * `BF_RAGDOLL_DRAW=1`: every ragdoll's bodies (green surfaces, yellow balls, the root's piece red)
@@ -288,8 +306,8 @@ takes the game's inertias, damping and sleep rule as they are, and reads the are
   and the pound's POWERBLADE one: [effects.md](effects.md), #373,
   `BF_TEST_GRENADE_TYPE` with `BF_TEST_THROW` or `BF_TEST_DROP`, `BF_TEST_NPC` with its `y` to stand
   it on the ground, `BF_TEST_NPC_HP`, `BF_TEST_HEALTH` for the controlled character).
-* Deaths and knocks to watch: `BF_TEST_DIE=<s>` ([play.md](play.md)), `BF_TEST_KNOCK=<s>`
-  (with `BF_TEST_FULL_SQUAD=1` for a member other than Tex on the test map), a frozen enemy shot
+* Deaths to watch: `BF_TEST_DIE=<s>` ([play.md](play.md); `BF_TEST_KNOCK`, which threw the
+  player down as the old knock-down did, is retired, #471), a frozen enemy shot
   (`BF_TEST_NPC=...,frozen,...` with `BF_TEST_TRIGGER`, [enemies.md](enemies.md)),
   `BF_TEST_FREECAM` to look ([testtools.md](testtools.md); it holds the player still while it's
   on, so for a running death start it after the death).
@@ -495,8 +513,8 @@ along the shot and their breakpoints stopped the game at the hit. The player's r
   bolts throw both corpses ("body thrown": Hawk's at 2.4 m/s, 1.7 up, landing 0.6 m off; before
   #366, which made a corpse's strike the damage handler's request: the root nudged ~3 m/s, the
   Energy kill rows under "The kill types against #366's reads").
-* **The knock-down** (`--test BF_MAP=flat BF_CHARACTER=0 BF_TEST_FULL_SQUAD=1 BF_TEST_GOTO=0,8,0,8
-  BF_TEST_KNOCK=1.5`): Brutus is thrown back, down within 0.6 s and back up by 1.4 s.
+* **The knock-down** (#259's check, with the hook `BF_TEST_KNOCK=1.5`: Brutus thrown back, down within 0.6 s
+  and back up by 1.4 s): gone with the knock-down itself and its hook, #471.
 * **The player's death, the death camera and the hand-over** (`BF_MAP=sdm_e34
   BF_TEST_GOTO=15.3,37,15.0,29 BF_TEST_DIE=1`): the guns drop at once, the body holds, falls
   against the rock and 2 m down the slope; the death camera circles it, the memory chip lies
@@ -509,10 +527,8 @@ along the shot and their breakpoints stopped the game at the hit. The player's r
   band: her root at (103.74, -96.26) at +4.5 s and on into the lava. With her corpse's body made
   a character's (a test edit), the same fall stops against the band at (101.68, -94.56), where
   the #298 run's Roller was pushed out by the old rule.
-* **Died knocked down** (`--test BF_MAP=flat BF_TEST_GOTO=0,8,0,8 BF_TEST_KNOCK=1.5
-  BF_TEST_DIE=1.55`): "ragdoll tex: died knocked down, its body a thing's now", the knock's
-  ragdoll going on as the corpse's, no new build. Before (main's rule too) the hit's `hurt`
-  dropped the knock, so the corpse's ragdoll was built anew from the pose before the knock.
+* **Died knocked down** (#298's check, `BF_TEST_KNOCK=1.5 BF_TEST_DIE=1.55`: the knock's ragdoll going on
+  as the corpse's, no new build): gone with the knock-down, #471.
 * `cargo test --bin bf_play ragdoll` (18): the joint table's names, the angles' round trip, a body
   resting, sliding and spinning to a stop, a bar resting at its stop (frozen within 1.5 s), a body
   sliding along two stops (its energy falling every step, then frozen), the pendulum's period,
@@ -527,8 +543,8 @@ along the shot and their breakpoints stopped the game at the hit. The player's r
   into one body-less request (take01's rack kill: 16.7, 37.75, the way (-0.027, 0.360, 0.890)), which
   throws every body alike at the cap, a plate's zero way going straight up, and a vaporised body asks for nothing.
   `cargo test --lib arena` (`ragdoll_faces_leave_blockers_to_characters`):
-  a blocker's and a hinter's walls are among a knocked-down character's ragdoll faces and not a
-  corpse's; an object's box is among both.
+  a blocker's and a hinter's walls are among a character's (`Body::Character`) faces and not a
+  corpse's (`Body::Thing`); an object's box is among both.
 
 ## Not done, fits and guesses
 
@@ -556,7 +572,7 @@ along the shot and their breakpoints stopped the game at the hit. The player's r
   nothing, but whether they struck it isn't known).
 * Fits and readings: `SHOVE_LOAD` (0.9);
   `FIRST_WALK` (the first shove two updates after the build: the takes' samples, Tex's a frame
-  later); the twist-and-swing split of a joint's turn; the knock-down's start; friction 4
+  later); the twist-and-swing split of a joint's turn; friction 4
   everywhere (not 6 on the "3" grounds: e34's only material 20 is one); the movement check's
   radius (core+4, read as the body's reach) and its fixed 17 steps; `MAX_STOP_TURN`.
 * The dropped guns and the loose objects don't touch the ragdoll, nor the living; the bodies of

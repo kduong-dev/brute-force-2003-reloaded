@@ -212,7 +212,7 @@ each side instead, each hand reaching only its own.)
   pose back exactly, so the arm doesn't pop either. What remains of round 1's cross reach: the clavicle's shrug where the arm alone
   falls short (`CLAVICLE_REACH`) is kept, but no reach to its own hip asks for it (at most 0.1 degrees in every run,
   `BF_REACH_LOG`); the spine's turn toward the far hip, the 0.05 s hold at the hip and the gun's turn in the palm are gone (the
-  wrist now turns all the way, at most 60 degrees from straight, the idle's own). A switch cut short (a knock-down) between the
+  wrist now turns all the way, at most 60 degrees from straight, the idle's own). A switch cut short (an enemy's hit reaction; a knock-down until #471) between the
   drop and the grab gives the gun back to the hand (`Player::cancel_switch`): one still on its way down with it turns back with it,
   and one that has just let go at the hip takes it back there on its next step and eases back.
 
@@ -279,7 +279,8 @@ below are #409's, which #410 replaced: see "Checked (#410)" after):
   switch key ends Tex's, and makes no swap.
 * **A switch cut short** (the review's point 4: `BF_CHARACTER=flint` alone, `BF_TEST_SWITCH=0.4 BF_TEST_KNOCK=1.0 BF_WEAPON_LOG=1`: the squad's
   own clip, which Kingman's timed switch inherits): main lets the L-Shot-50 go at 0.80 and never takes a gun again, both stowed to the end
-  of the run; now at 1.07, the frame after the knock, "slot 1 L-Shot-50: in the hand" (`Player::cancel_switch`).
+  of the run; now at 1.07, the frame after the knock, "slot 1 L-Shot-50: in the hand" (`Player::cancel_switch`; run with
+  the demo's `BF_TEST_KNOCK`, retired in #471: an enemy's hit reaction cuts a switch the same way, `enemies::reaction_playing`).
 * **Unchanged**: Tex (`BF_CHARACTER=tex`, berserk on at 0.5 s, off at 3.0 s, a switch at 4.2 s): 80 of 80 frames identical to main's;
   Tex running with the berserk on and a switch: 60 of 60; Brutus, Flint and Hawk (a switch, then a run): 60 of 60 each, and the
   `BF_WEAPON_LOG` placements of all four identical (8, 6, 6 and 6 lines). Tex firing in berserk (1.5 - 2.5 s): 72 of 90 identical,
@@ -331,7 +332,7 @@ checks, of one holster at the front of his waist, are replaced):
   4.20 with slot 2, waits through the berserk and the right hand's stow (6.80), plays at 7.20 and replaces slot 2 at 8.00. (The first
   build put the grabbed gun on its holster for the grab's frame, as the hand took it only on the next step: `grab` now gives it to
   the hand at once.)
-* **A knock-down in a swap** (`BF_TEST_SWITCH=1.0 BF_TEST_KNOCK=0.95`): the knock cuts the swap after the drop; he gets up with the
+* **A knock-down in a swap** (`BF_TEST_SWITCH=1.0 BF_TEST_KNOCK=0.95`; the demo's knock-down and the hook are gone, #471): the knock cut the swap after the drop; he got up with the
   first gun in his right hand and the other on its hip, no hand left at a hip.
 * **Unchanged**: Tex, Brutus, Flint and Hawk (`BF_CHARACTER=...`, a switch at 1.5 s and `BF_TEST_GUN="L-Shot-50,3.0,0.0"
   BF_TEST_SWAP=5`, 120 frames at 15 fps each, against main's exe c665902): 120 of 120 frames identical for each, and the
@@ -455,9 +456,9 @@ looked at and laid side by side with the takes:
   take12's point (the floor 1.2 m before the teammate, off a downward-facing part) is on his body in
   the demo. The rule is in and unit-tested.
 * **A squad type's knock-down by a hard hit** (play.rs `KNOCKDOWN_DAMAGE`, the demo's rule, 15 HP a
-  hit): a 300 a second area's tick at the 15 fps capture is 20 HP, over it, which at 30 fps (the
-  game's) it isn't, so a squad member as the owner can be floored by his own beam in a 15 fps
-  capture.
+  hit; gone in #471, the game never knocks a squad member down): a 300 a second area's tick at the
+  15 fps capture was 20 HP, over it, which at 30 fps (the game's) it isn't, so a squad member as the
+  owner was floored by his own beam in a 15 fps capture; no more.
 * The allies: the skill is in their types (cost 99, recovery 0); nothing fires it (no personality
   posts goal 127, and the demo's goal refuses an attack skill). O5 (a live ally) wasn't filmed.
 * The rumbles (no pad vibration), the effect sound's 3D law (its volume is the effects' blast

@@ -52,8 +52,8 @@
 //!    hit (FUN_00115f90: `death_shoves`, #307), a blast's on a corpse (the damage handler's,
 //!    0x125853: `blast_corpse`) and the Vengar's charge (play_vengar.rs); a blast's own push on a
 //!    corpse's root body (FUN_00224a90: `Ragdoll::blast`); a shot into a body on the ground, the
-//!    demo's placeholder (`Ragdoll::shot`, spec S6.5); the Energy grenade's bolt
-//!    (`Ragdoll::fling`, play_energy.rs).
+//!    demo's placeholder (`Ragdoll::shot`, spec S6.5). The Energy grenade's bolt on a corpse is a
+//!    blast's own request (`grenade::blast_on_corpse`, #366); nothing living is pushed (#471).
 //!
 //! The solver (the demo's, not the game's: Ipion solves a ragdoll's joints together as one linear
 //! system each step, FUN_002db0a0 / FUN_002db5a0): extended position-based dynamics (Müller et
@@ -198,7 +198,8 @@ const EXPLOSION_FACTOR: f32 = 3.0;
 /// The CBT_DEAD handler's up-kick (FUN_00115f90 -> FUN_000e00b0 at 0x116124): magnitude 1, type 0,
 /// factor 36 (0x39dfa0), straight up (DAT_004a8cd0) on no body, so min(0.5 x 1 x 36, 75) = 18 N s
 /// a body, about 3.2 m/s up for the whole of it (take08: +3.2 m/s mean in the frame after it).
-/// Not in the air (movement mode 2 or 3) nor knocked down (motion type 25).
+/// Not in the air (movement mode 2 or 3) nor in the knock-down clip (motion type 25: the demo's
+/// enemies in theirs aren't tested; the demo tests the air only).
 const UP_KICK: f32 = 36.0;
 /// The world update (FUN_000d9a20) that first walks a ragdoll's queue, counted from the one that
 /// built it: the built bodies first show at the second sample of the takes' per-frame reads and
@@ -217,11 +218,6 @@ const BLAST_REACH: f32 = 1.2;
 /// (m) still meets it.
 const SHOT_SHOVE: f32 = 3.0;
 const SHOT_REACH: f32 = 0.2;
-/// The knock-down's start (the squad's own: the game's knock-down is a clip, #129): the demo's
-/// old rule for it, each body moving with the hit's push x KNOCK_PUSH and sagging KNOCK_SAG m/s,
-/// both by how high it is over the floor (so the body topples rather than slides).
-const KNOCK_PUSH: f32 = 1.6;
-const KNOCK_SAG: f32 = 2.5;
 /// The thud: the body's landing sound plays once, when its root comes this near (m) to the floor
 /// under it (the demo's, as before).
 const THUD_HEIGHT: f32 = 0.25;
@@ -372,12 +368,11 @@ pub fn request(queue: &mut Vec<Shove>, s: Shove) {
     queue.push(s);
 }
 
-/// How a ragdoll starts: a death (the game's: the character's velocity, `START_IMPULSE`) or the
-/// squad's knock-down (the demo's: thrown by the hit's push, KNOCK_PUSH and KNOCK_SAG).
+/// How a ragdoll starts: a death (the game's: the character's velocity, `START_IMPULSE`). The only
+/// way: nothing alive becomes a ragdoll (#471; the demo's old knock-down is gone).
 #[derive(Clone, Copy, Debug)]
 pub enum Start {
     Death { velocity: Vec3 },
-    Knock { push: Vec3 },
 }
 
 /// One of the game's ragdoll bodies (FUN_00127290's: a hit part or a ball), as the solver body
@@ -525,9 +520,7 @@ pub struct Ragdoll {
     floor: f32,
     /// whose body the level's queries are for (#298): a corpse's is a thing's, which the level's
     /// blockers and hinters don't hold (its bodies are PID_BONE, which Ipion's pair table at
-    /// 0x3c01e8 keeps off them); a knocked-down character's a character's, which they do (but for
-    /// the hinters, a player's character's, #341), as it stands up where its pelvis lies
-    /// (`as_body`, `set_body`)
+    /// 0x3c01e8 keeps off them)
     body: world::Body,
     contacts: Vec<Contact>,
     /// the steps run (s), the movement check's clock, and the steps to its next check
@@ -710,14 +703,6 @@ impl Ragdoll {
                     }
                 }
             }
-            Start::Knock { push } => {
-                let low = bodies.iter().map(|b| b.x.y).fold(f32::MAX, f32::min).min(floor);
-                let top = bodies.iter().map(|b| b.x.y).fold(low + 0.5, f32::max);
-                for b in bodies.iter_mut() {
-                    let k = ((b.x.y - low) / (top - low)).clamp(0.1, 1.0);
-                    b.v = (push * KNOCK_PUSH + Vec3::NEG_Y * KNOCK_SAG) * k;
-                }
-            }
         }
         let local = (0..n).map(|i| match parent[i] {
             Some(p) => world[p].inverse() * world[i],
@@ -732,21 +717,6 @@ impl Ragdoll {
             r.log_build(start);
         }
         r
-    }
-
-    /// The same ragdoll, its body of kind `body` for the level's queries (#298): a corpse's is
-    /// `Body::Thing` (as `new` makes it), a knocked-down character's `Body::Character` (the AI's)
-    /// or `Body::Player` (a character a player controls: no hinter holds it, #341), and one that
-    /// dies knocked down goes back to `Body::Thing` (play.rs).
-    pub fn as_body(mut self, body: world::Body) -> Self {
-        self.body = body;
-        self
-    }
-
-    /// Change its body kind in place (`as_body`): a knocked-down character's follows who
-    /// controls it, which changes when the squad's control passes (#341).
-    pub fn set_body(&mut self, body: world::Body) {
-        self.body = body;
     }
 
     /// Run it on by `dt` s of game time: as many 66 Hz steps as are owed, then the bones posed.
@@ -789,24 +759,12 @@ impl Ragdoll {
         self.posed.get(i).map(|m| m.w_axis.truncate())
     }
 
-    /// Where every bone is now (world), in the skeleton's order.
-    pub fn bones_world(&self) -> impl Iterator<Item = Vec3> + '_ {
-        self.posed.iter().map(|m| m.w_axis.truncate())
-    }
-
     /// The root body's place now (the character node's, char+0x500): where the corpse is
     /// (0x1271a0 writes it into the character's node each step), which the death camera, the
     /// blood pool and the memory chip go by.
     pub fn root(&self) -> Vec3 {
         let b = &self.bodies[0];
         b.at(b.parts[0].centre)
-    }
-
-    /// The model's first root bone's place now in the model's frame at death (the knock-down's
-    /// get-up stands the character under it).
-    pub fn root_model(&self) -> Vec3 {
-        let i = self.parent.iter().position(|p| p.is_none()).unwrap_or(0);
-        self.frame.inverse().transform_point3(self.posed.get(i).map_or(Vec3::ZERO, |m| m.w_axis.truncate()))
     }
 
     /// Whether the root has come down to the floor under it (the thud: THUD_HEIGHT).
@@ -949,20 +907,6 @@ impl Ragdoll {
             let (o, d) = (back * (origin - b.x), back * dir);
             ray_tris(&b.tris, o, d, max).filter(|&t| t > 0.0 && t <= max).map(|t| (t, i))
         }).min_by(|a, b| a.0.total_cmp(&b.0))
-    }
-
-    /// Throw the whole body along `dir` at `speed` m/s: each body brought up to it along that way
-    /// (no faster where it goes so already). The Energy grenade's bolt on a body on the ground
-    /// (play_energy.rs: the demo's).
-    pub fn fling(&mut self, dir: Vec3, speed: f32) {
-        let d = dir.normalize_or_zero();
-        for b in self.bodies.iter_mut() {
-            let add = speed - b.v.dot(d);
-            if add > 0.0 {
-                b.v += d * add;
-            }
-        }
-        self.wake();
     }
 
     /// Simulated again (a push): as Ipion revives a frozen unit (FUN_002bb1e0: every core moving)
@@ -1381,7 +1325,7 @@ fn draw_ragdolls(player: Res<Player>, squad: Res<Squad>, mut gizmos: Gizmos) {
         return;
     }
     for u in std::iter::once(&*player).chain(squad.0.iter()) {
-        if let Some(r) = u.ragdoll.as_ref().or(u.knock.as_ref().map(|k| &k.ragdoll)) {
+        if let Some(r) = u.ragdoll.as_ref() {
             r.draw(&mut gizmos);
         }
     }
@@ -1399,7 +1343,7 @@ fn draw_ragdolls(player: Res<Player>, squad: Res<Squad>, mut gizmos: Gizmos) {
 ///    damage plate's, a bare deal's) keeps it: the request is body-less and the up-kick merges
 ///    into it (`request`), so the throw is the all-body share alone (see `Target`);
 ///  * the up-kick: magnitude 1, type 0, factor `UP_KICK`, up, on no body; not when `u` is in the
-///    air nor knocked down.
+///    air (nor in the knock-down clip, which the demo doesn't test).
 /// The handler asks for them only when the damage record's bit 3 (+0x5c & 8) is set. The record's
 /// constructor sets it (FUN_00222f60) and the builders keep it but three: a fall's (FUN_0012b740,
 /// 0x12b7f8) and a liquid's (0x2216f1) clear it, and a weapon blast's FUN_0022c4d0 gives each hit
@@ -1416,7 +1360,7 @@ pub fn death_shoves(u: &mut Player, target: Target, at: Vec3, dir: Vec3, damage:
     }
     let hit = Shove { target, point: at, dir, magnitude: 2.0 * damage, kind, factor: push };
     request(&mut u.shoves, hit);
-    let up = !u.action.airborne() && u.knock.is_none();
+    let up = !u.action.airborne();
     if up {
         request(&mut u.shoves, Shove { target: Target::None, point: u.position, dir: Vec3::Y, magnitude: 1.0, kind: 0, factor: UP_KICK });
     }

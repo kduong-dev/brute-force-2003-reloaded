@@ -37,7 +37,7 @@ The toggle FUN_0013f240 (`Wrath::toggle`):
   fired at 100. In the feral set (ms_feral_colonist.xml) the idles, the walk, run and dash, the back
   and side steps, the crouch idle and walks and the stand-to-crouch and back have the type 45
   transition; the jumps, dodges, the dive, the slide, the throw, the stun and the knock-down have
-  none (`has_transition`: standing, kneeling down or up or kneeling, not sliding or knocked down,
+  none (`has_transition`: standing, kneeling down or up or kneeling, not sliding,
   no grenade in the hand).
 * **Accepted**, in this order: the spawner FUN_0013e410(0) (the blast starts in the press's own
   frame: `Skill::fire`), the activate FUN_0010e470 (the 10% check, on, the start sound, the line),

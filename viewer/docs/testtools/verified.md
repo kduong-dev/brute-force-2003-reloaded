@@ -429,7 +429,7 @@ with its types and keys in the order of the places):
   channels' pixels counted before and after, 328 to 207 (63%) at Tex's, 344 to 268 (78%) at
   Flint's, 328 to 176 (54%) at Brutus's, 317 to 84 (27%) at Hawk's. The player's own bar is at 124
   of its panel's 199 px (the Militia's panel is shorter than Tex's 286 px one, which the new type
-  changes: its health fills it, 62%); the members knocked down by the hits.
+  changes: its health fills it, 62%); the members knocked down by the hits (then: the demo's knock-down is gone, #471).
 * They are a squad: `BF_TEST_GOTO=0,8,0,-30` after Seer Coven (100 frames): the Shadoon runs on,
   the Follower, Priest and Fire Hound follow it through the pickup grid and take what they pass
   ("2x Medkit" over the Shadoon). With `BF_CHARACTER=0` Brutus leads: "slot 1 (Brutus's place): Shrike

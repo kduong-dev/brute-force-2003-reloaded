@@ -62,8 +62,8 @@
 //!    (FUN_0012b740 has no liquid check), and the landing's sound is left out while a part is in
 //!    one (0x12d842).
 //!
-//! Not done: the ragdoll's parts (the demo's ragdoll has no part bodies: a body knocked down or
-//! dead splashes nothing, where take01's corpse splashed as its parts met the surface); the wet
+//! Not done: the ragdoll's parts (the demo's ragdoll has no part bodies: a dead body splashes
+//! nothing, where take01's corpse splashed as its parts met the surface); the wet
 //! footprints (char+0x418); the idle animation's foot events (take03's step every ~2.1 s standing
 //! waist-deep: the demo's steps come from feet planting on the move, play.rs `step_player`);
 //! debris, pickups and bodies going in; the sound manager's queue and its budget of 16 positional
@@ -240,18 +240,13 @@ fn run_liquids(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Sq
             u.wading = Wading { surface, ..Default::default() };
             continue;
         }
-        // its parts' bodies now (a body knocked down keeps where its parts were: the demo's
-        // ragdoll has no part bodies to test); without parts, one at its feet, with no sphere
-        let bodies = if u.knock.is_some() {
-            u.wading.bodies.clone()
+        // its parts' bodies now; without parts, one at its feet, with no sphere
+        let bodies = damage::part_bodies(u, &game.0);
+        let bodies = if bodies.is_empty() {
+            let feet = u.position + Vec3::Y * (GROUND + u.height.max(0.0));
+            vec![PartBody { bone: 0, low: feet, node: feet, centre: feet, radius: -1.0 }]
         } else {
-            let bodies = damage::part_bodies(u, &game.0);
-            if bodies.is_empty() {
-                let feet = u.position + Vec3::Y * (GROUND + u.height.max(0.0));
-                vec![PartBody { bone: 0, low: feet, node: feet, centre: feet, radius: -1.0 }]
-            } else {
-                bodies
-            }
+            bodies
         };
         let was = std::mem::take(&mut u.wading.bodies);
         u.wading.since += dt;
@@ -442,7 +437,7 @@ fn wade(u: &mut Player, a: &world::Arena, bodies: &[PartBody], at: f32, log: boo
 /// after FUN_0012af30). The demo spends **one** draw of the character's own random state on both
 /// (`Player::random`, as `Player::unit` takes it: the pick is its low bits, U its value): it
 /// spent one draw on the pick alone before #324 and one on a wading step's pitch alone (#5), and
-/// that state also rolls the character's damage, dodges, knock-downs and its AI's delays and
+/// that state also rolls the character's damage, dodges and its AI's delays and
 /// choices, which a second draw every step would move. No draw for a step that makes no sound.
 ///
 /// So the first step after coming out still plays the wading step the last frame in left, at the

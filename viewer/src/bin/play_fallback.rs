@@ -335,7 +335,7 @@ pub fn run(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: 
         take(m, g.as_deref_mut(), game, personality, foe, label, held.as_mut(), vec![]);
     }
     // GOAL_ATTACK_SM_GROUNDSHAKE's run (0x374b0): busy while the skill is on, done once the clip's end
-    // switched it off (or a knock-down cut the clip, play_skills.rs `SkillKind::cut`)
+    // switched it off (or a hit reaction cut the clip, play_skills.rs `SkillKind::cut`)
     if m.goals.fallback.pound {
         if special_goals::pound_busy(m) {
             return Out::Special;
