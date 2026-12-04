@@ -239,7 +239,7 @@ pub(super) struct Scenery {
     /// this frame's grenade blasts landing and areas at work: (where, how far, damage-type), for
     /// `set_off_mines`
     reach: Vec<(Vec3, f32, i64)>,
-    /// the world's dead-object queue (world+0x10, FUN_000dff10 adds to it at a death): the
+    /// the world's dead-object queue (the list at world+0xc, FUN_000dff10 adds to it at a death): the
     /// `at_once` breakables that died and wait to break (`State::Queued`), oldest first
     dead: Vec<usize>,
 }

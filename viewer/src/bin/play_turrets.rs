@@ -1,7 +1,8 @@
 //! Turrets 1 (#475): the levels' turret objects, from the game's data and code
-//! (todo/233-campaign-turrets/leads2.md; the code map's weapons-and-projectiles.md rows from
-//! `0x394548` on) and checked against #233's take03 (e05's turret seen from its platform) and
-//! take01-m14 (an m14_a turret by Tex). docs/play/turrets.md has the checks.
+//! (todo/233-campaign-turrets/leads2.md and rest_pose.md; the code map's
+//! weapons-and-projectiles.md rows from `0x394548` on) and checked against #233's take01-m14 (an
+//! m14_a turret by Tex) and take03 (e05's turret seen from its platform, already destroyed: the
+//! reference for its wreck, not the live turret). docs/play/turrets.md has the checks.
 //!
 //! A level places them as `turret-object`s of the four turret types (object-type 29,
 //! `bf/turret.rs`): e05 1, e16 1, m03_b 2, m08_b 4, m09_x 3, m09_b 5, m09_c 2, m14_a 13, m14_b 4,
@@ -14,8 +15,11 @@
 //!    One level deep, as every other compound is placed, the barrels hung 1 m below the gun
 //!    (0.86 m below and 0.26 m behind on the Shrike turret), inside the base; chained, their tips
 //!    are where the gun's two muzzle hardpoints are (h_f9eed613, h_e2e787a9: (+-0.41, 0.97, 1.85)
-//!    in the human turret's frame, (+-0.36, 0.97, 2.19) in the Shrike's), as take03 shows them
-//!    either side of the gun.
+//!    in the human turret's frame, (+-0.36, 0.97, 2.19) in the Shrike's), either side of the gun.
+//!    The game's wreck h_fe4ae5f9, one mesh made from the assembled turret, has the pieces its
+//!    blast didn't move (the base, the stalk, the barrels' axle) where the chain puts them, and
+//!    #145's take01, from the live turret's own camera, has its dome's top where the rest pose
+//!    puts it (todo/233-campaign-turrets/rest_pose.md §5).
 //!  - **Its two hinges** (`TurretHinges`): the type's `rotation-object-name` and
 //!    `elevation-object-name` parts (h_e9f6788d, h_1975f964), both at 0 (the constructor
 //!    FUN_00229720 zeroes the wanted angles, FUN_00235c00 a new joint's value); `pose_turrets` puts
@@ -42,11 +46,12 @@
 //!    contact of type 1 for its sensor (vtable +0xec), and a turret's is the stub 0x2bf0a0; the
 //!    demo's radar draws placed objects only for 2, 3 and 7 (play_radar.rs), so it shows none.
 //!
-//! The systems run in play_special_use.rs `SpecialUpdate`, after `Update`, and none in `OnEnter`:
-//! added to `Update` they reordered its other systems (bevy orders a schedule from its whole
-//! graph), and the maps without turrets no longer captured as main did (the tutorial's first
-//! frame without its three placed grenades; testtools/captures.md). The crosshair reads the
-//! targets itself (`Turrets::targets`, from its own update).
+//! The systems run in a schedule of their own, `TurretUpdate`, after play_special_use.rs
+//! `SpecialUpdate`, and none in `OnEnter`: added to `Update` or to `SpecialUpdate` they reordered
+//! those schedules' other systems (bevy orders a schedule from its whole graph), and the maps
+//! without turrets no longer captured as main did (the tutorial's first frame without its three
+//! placed grenades; testtools/captures.md). The crosshair reads the targets itself
+//! (`Turrets::targets`, from its own update).
 //!
 //! Not here: the take-over (#476), aim and fire (#477), the HUD (#478), reprogram and
 //! self-destruct (#479), the turret's AI (#480).
@@ -58,6 +63,8 @@
 
 use std::collections::HashSet;
 
+use bevy::app::MainScheduleOrder;
+use bevy::ecs::schedule::ScheduleLabel;
 use bf_viewer::bf::turret::{TurretType, H_TURRET_OBJECT};
 use bf_viewer::level_scene::{ModelPart, Placed};
 
@@ -182,11 +189,25 @@ impl Turrets {
     }
 }
 
+/// The schedule the turrets' systems run in: right after play_special_use.rs `SpecialUpdate` and
+/// before `PostUpdate` (bevy's `MainScheduleOrder`), so after the characters' and the scenery's
+/// step. Bevy sorts a schedule from its whole graph, and new systems change the order it walks it
+/// in (`BF_SCHEDULE_DUMP`, play_determinism.rs): in `Update` they reordered its other systems and
+/// the maps without turrets no longer captured as main did (the tutorial's three placed grenades
+/// a frame late; testtools/captures.md); in `SpecialUpdate`, unordered or chained after the Power
+/// Blade's `blade_look`, they moved its `load_blade` and its sync point from before
+/// `special_use::send` and `ring_hud` to after them. In a schedule of their own every other
+/// schedule's order is main's to the system.
+#[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct TurretUpdate;
+
+/// The turrets' schedule (`TurretUpdate`) and its systems, chained: the new turrets found, then
+/// posed (a sync point between, so a turret is posed in the frame it's found), then the dead paid.
 pub fn plugin(app: &mut App) {
-    // (after the characters' and the scenery's step, in a schedule that keeps `Update`'s order:
-    // the module's notes)
+    app.init_schedule(TurretUpdate);
+    app.world_mut().resource_mut::<MainScheduleOrder>().insert_after(special_use::SpecialUpdate, TurretUpdate);
     app.init_resource::<Turrets>()
-        .add_systems(special_use::SpecialUpdate, (find_turrets, pose_turrets, pay_rewards).run_if(in_state(AppState::Playing)));
+        .add_systems(TurretUpdate, (find_turrets, pose_turrets, pay_rewards).chain().run_if(in_state(AppState::Playing)));
 }
 
 /// The map's turrets as their models are spawned (a map's start, a restart): each `turret-object`
