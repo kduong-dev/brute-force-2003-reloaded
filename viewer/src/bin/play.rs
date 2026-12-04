@@ -3093,7 +3093,11 @@ struct Player {
     /// the push of what killed it (world, m/s): the demo's throw of its dropped guns (the
     /// ragdoll itself starts from the character's velocity, play_ragdoll.rs)
     death_push: Vec3,
-    /// the last animated pose's bone matrices (model space): where the ragdoll starts
+    /// the last animated pose's bone matrices (model space): where the ragdoll starts, and what the
+    /// hit parts are posed by (play_damage.rs). The game's pose: in the first-person view the arms
+    /// are drawn moved up into the picture (play_first_person.rs `raise`), which this never has
+    /// (#484: a death in the view left the corpse's arms beside its head); what is placed on the
+    /// drawn body reads `first_person::drawn_world`
     last_world: Vec<Mat4>,
     /// its radar-contact (the character's +0x7a, `character::H_RADAR_CONTACT`): 1,
     /// RCONTACT_ALIGNMENT, for everyone (the squad's set-up, FUN_0008b300 at 0x8b3ef; every
@@ -8053,7 +8057,9 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     }
     // ---- the first-person body view (#465, #482, play_first_person.rs `raise`): the eyes at the head's `los`, smoothed,
     // and the arms and the gun as the clips, the overlays and the aim made them, shifted up into the picture as one piece,
-    // where the root now is, before the joints are written: the shots, the throws and the camera see what is drawn ----
+    // where the root now is, before the joints are written: the shots, the throws and the camera see what is drawn. The
+    // game's pose, before it, is the body's for the rest (`Player::last_world`: the corpse, the hit parts, #484) ----
+    let game_pose = fp_base.as_ref().map(|_| pose.clone());
     if let Some(base) = &fp_base {
         first_person::raise(p, l, game, &mut pose, base, dt);
     }
@@ -8069,7 +8075,13 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     }
 
     let world = l.model.world(&pose);
-    p.last_world.clone_from(&world);
+    match &game_pose {
+        Some(unmoved) => {
+            p.last_world = l.model.world(unmoved);
+            first_person::keep_drawn(p, &world);
+        }
+        None => p.last_world.clone_from(&world),
+    }
     // test hook: BF_MIRROR_LOG=1 (#407, play_mirror_arm.rs) prints, while a second gun is drawn, both
     // guns' muzzles and barrels in the world (yaw and pitch of each barrel, degrees) and the left
     // muzzle's place from the right's: across the right barrel's heading, up, along it; and (#409)

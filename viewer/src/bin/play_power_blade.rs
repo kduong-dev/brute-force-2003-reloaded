@@ -857,7 +857,8 @@ fn blade_look(mut commands: Commands, look: Option<Res<BladeLook>>, mut player: 
     for u in std::iter::once(&mut *player).chain(squad.0.iter_mut()) {
         let lit = u.blade.as_mut().is_some_and(|s| std::mem::take(&mut s.lit));
         let held = (in_hand(u) && !u.dead).then(|| mount(u, &look)).flatten();
-        let frame = held.and_then(|(_, bone, q, p)| Some(damage::model_root(u) * *u.last_world.get(bone)? * Mat4::from_rotation_translation(q, p)));
+        // (on the hand as drawn: the first-person view's arms are moved up into the picture, #484)
+        let frame = held.and_then(|(_, bone, q, p)| Some(damage::model_root(u) * *first_person::drawn_world(u).get(bone)? * Mat4::from_rotation_translation(q, p)));
         let s = u.blade.as_ref();
         states.push(State { who: u.who(), held: held.map(|(e, _, q, p)| (e, q, p)), frame, clip: s.and_then(|s| s.extended.map(|e| (s.t - e).max(0.0))).unwrap_or(0.0),
                             lit, out: s.is_some_and(|s| s.place == 2) && held.is_some(), now: u.sim_time, swinging: s.is_some() && !u.dead,
