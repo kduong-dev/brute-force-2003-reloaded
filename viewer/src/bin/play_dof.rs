@@ -19,6 +19,9 @@
 //!    follow the hit points and the camera frame by frame.
 //!  - **A cutscene or script state**: mode 3, a different soft-contrast effect (shader 0x11), not
 //!    this.
+//!  - **A camera whose target isn't a character** (the turret's view while the player runs one,
+//!    play_turret_control.rs, #476): no block at all (0x71335 jumps past it), so no pass, whatever
+//!    the body's health.
 //!
 //! **The pass** (`dof.wgsl`): the picture downsampled twice by 2 x 2 box steps — the half-size
 //! copy and the quarter-size one — then one full-screen quad over the frame,
@@ -344,7 +347,14 @@ pub fn update(time: Res<Time>, player: Res<Player>, reticle: Res<reticle::Reticl
     let eye = cams.iter().next().map(|(_, _, _, tr)| (tr.translation, tr.rotation * Vec3::NEG_Z));
     let view_depth = |p: Vec3| eye.map(|(at, forward)| (p - at).dot(forward));
     let mut metres = 0.0;
-    let bytes = if scoped {
+    // the player on a turret (#476): the view is the turret's camera, whose target isn't a
+    // character, and FUN_000702a0 skips the whole block for such a camera (0x71335: [esp+0x28]
+    // holds the target only when it's a character, 0x702d9-0x702f4; je 0x71839), so neither the
+    // scope's nor the body's low health blurs it
+    let turret = super::turret_control::connected();
+    let bytes = if turret {
+        None
+    } else if scoped {
         // the focus: the centre ray's point's depth (`Reticle::depth` for the unshaken view) within
         // the clip planes, taken at once and then followed
         let target = view_depth(reticle.point).unwrap_or(reticle.depth).clamp(near, far);
@@ -371,7 +381,7 @@ pub fn update(time: Res<Time>, player: Res<Player>, reticle: Res<reticle::Reticl
             if focus.logged != "off" {
                 focus.logged = "off".into();
                 if log {
-                    println!("t={:.2} depth of field off (health {:.0}%)", player.sim_time, hp * 100.0);
+                    println!("t={:.2} depth of field off (health {:.0}%{})", player.sim_time, hp * 100.0, if turret { ", the view a turret's" } else { "" });
                 }
             }
         }

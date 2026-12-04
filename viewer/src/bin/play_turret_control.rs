@@ -22,9 +22,10 @@
 //!    skill or squad pick reaches it: the d-pad hands nothing over, take36) and its brain off (the
 //!    demo runs none on the controlled character); it plays its use's end clip out and stands
 //!    (#145 take01: SPECIAL_USE_END, idle from 12.487 s, not a step). Its follow camera is cut
-//!    every frame meanwhile, as an uncontrolled
-//!    character's is (FUN_000702a0 at 0x70548). The turret's team is kept to give back
-//!    (controller+0x34), its countdown set to 3.0 and its view's zoom to 1.0.
+//!    every frame meanwhile, as an uncontrolled character's is (FUN_000702a0 at 0x70548), and the
+//!    demo's first-person view is suspended as under another camera (play.rs `follow_camera`'s
+//!    `blocked`). The turret's team is kept to give back (controller+0x34), its countdown set to
+//!    3.0 and its view's zoom to 1.0.
 //!  - **The view** (`place_view`): a new follow camera on the turret (`camera::follow_object`, with
 //!    0x22a610's five values), so its first frame is a cut: no fade, no flash, no sound (spec2 §2).
 //!    The pivot 1.0 m over the turret's root, the boom (0, 0.5, 0.86) x 2.0 m in the frame of
@@ -38,18 +39,21 @@
 //!  - **The HUD**: the character's goes with the controlled character (spec2 §3: the bars, the
 //!    radar, the item and weapon boxes, the prompt and the reticles, from the cut's frame to the
 //!    frame back): every `HudRoot` hidden (`hud::HudHidden::turret`), and back whole on the first
-//!    frame back. A hit on the body shows nothing meanwhile (take11: no bar, no shake).
+//!    frame back. A hit on the body shows nothing meanwhile (take11: no bar, no shake), nor does
+//!    its low health blur the view: the turret's camera runs no screen-effect block, its target
+//!    not being a character (0x71335; play_dof.rs).
 //!  - **The end** (`control`, in the controller's order): the turret gone from the world (0x144fc0:
 //!    its controller finds no item and is deleted, and its destructor 0x144f20 gives the body back,
 //!    FUN_0008a560(slot, 0) at 0x144f32): a destroyed turret breaks the frame after its death
-//!    (play_scenery.rs) and the session ends with it, the controller's 3.0 s countdown for a dead
-//!    turret (0x22a89c) running out never (unfilmed); the body dead (0x22aa42, at once: take12's
-//!    hooks have it and FUN_0008a560(slot, 0) at the death's own clock); A, VB_JUMP 36, on the
-//!    press (0x22ac91; #145 take14's hook 0x8a560(0) from 0x22ac96 before the release): an A held
-//!    since before the take-over does nothing (take16), a tap 0.34 s after the cut ends it at once
-//!    (take17). The turret is left with its team back (+0x1c0 = controller+0x34). The body's
+//!    (play_scenery.rs) and the session ends with it, as it would for a destroyer-trigger's taking
+//!    it away (`Arena::is_gone`; none names a turret on e05), the controller's 3.0 s countdown for
+//!    a dead turret (0x22a89c) running out never (unfilmed); the body dead (0x22aa42, at once:
+//!    take12's hooks have it and FUN_0008a560(slot, 0) at the death's own clock); A, VB_JUMP 36, on
+//!    the press (0x22ac91; #145 take14's hook 0x8a560(0) from 0x22ac96 before the release): an A
+//!    held since before the take-over does nothing (take16), a tap 0.34 s after the cut ends it at
+//!    once (take17). The turret is left with its team back (+0x1c0 = controller+0x34). The body's
 //!    camera, cut every frame while it was left, starts from its boom's full length and eases in
-//!    (spec2 §6: "snaps, then eases").
+//!    (spec2 §6: "snaps, then eases"). Leaving the map ends the session with it (`leave_map`).
 //!
 //! Under the pause the session stands as the rest does (the gunner update takes dt as 0, and no
 //! press is read under a menu): the A that closes the pause menu leaves the player on the turret,
@@ -59,14 +63,26 @@
 //! Not here: the aim and the fire, the auto zoom and the turret going to the player's team on its
 //! first shot (#477), the turret's HUD (#478), Y's reprogram and self-destruct (#479), the turret's
 //! own AI, which the take-over turns off and the end back on (#480), the squad's doings meanwhile.
+//! Nor, for #477, what still keys to the body (docs/play/turrets.md, "Readers that key to the
+//! body"): the sound listener, which FUN_00178c10 gives a camera's own transform when its target
+//! isn't a character, stays at the body's feet (play.rs, play_sound_triggers.rs `listener`; the
+//! turret's shot, its muzzle effect h_fa4e6419's sound h_f06a5d1b, has a max distance of 80 m in
+//! sounds-e05.xml); the blasts' and effects' shakes measure from
+//! the body's camera and the body; the systems in Update after `follow_camera` see the body's
+//! camera, which `place_view` replaces later in the frame (`TurretControl::slot_view` is the view
+//! they are to read). A body the cover rule had faded keeps that alpha while it's left, its
+//! camera's forced cut skipping `step_alpha` (play_camera.rs `update`): e05's Hawk isn't faded at
+//! the console; m09's consoles are untested.
 //!
 //! Test hooks: BF_TURRET_LOG=1 logs each take-over (the turret, the eye, the look and the field of
 //! view of its first frame) and each end (why, after how long), =2 the view every frame;
 //! BF_TRIGGER_LOG=1 shows the turret-trigger's OPERATE and whom it gives the turret. The session's
-//! ends come from the hooks there are: BF_TEST_VB=36,<s> presses A at that time (play_hints.rs),
-//! BF_TEST_DIE=<s> kills the body (play.rs), BF_TEST_HIT=<s>,<s> with BF_TEST_HIT_NEAR=<x>,<z> at
-//! the turret destroys it (play_scenery.rs: each hit 50 BALLISTIC x 0.5, two take e05's 50 hit
-//! points).
+//! ends come from the hooks there are: BF_TEST_VB=36,<s>[,<hold s>] presses A at that time
+//! (play_hints.rs; held, a press button counts its first frame only, as the pad's mode 1 does, so
+//! a hold across the cut is take16's A held), BF_TEST_DIE=<s> kills the body (play.rs),
+//! BF_TEST_HIT=<s>,<s> with BF_TEST_HIT_NEAR=<x>,<z> at the turret destroys it (play_scenery.rs:
+//! each hit 50 BALLISTIC x 0.5, two take e05's 50 hit points). BF_TEST_HURT with BF_DOF_LOG=1
+//! shows the body's low health leaving the view unblurred.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -114,9 +130,17 @@ pub fn connected() -> bool {
     CONNECTED.load(Ordering::Relaxed)
 }
 
-/// Leaving the map (play.rs `end_play`): no session goes on into the next one (the slot's
-/// teardown 0x8a1b0 releases the controller and gives the body back, 0x8a1f1).
-pub fn leave_map() {
+/// Leaving the map (play.rs `end_play`: a level's end, a restart, a quit): the session ends with
+/// it, so none goes on into the next map, and the HUD's turret flag is cleared for that map's
+/// first frame (the slot's teardown 0x8a1b0 releases the controller and gives the body back,
+/// 0x8a1f1). No team is given back: the turret goes with the map.
+pub fn leave_map(ctl: &mut TurretControl, hidden: &mut hud::HudHidden) {
+    if let Some(s) = ctl.session.take() {
+        if std::env::var("BF_TURRET_LOG").is_ok() {
+            println!("turret h_{:08x} left with the map", s.name);
+        }
+    }
+    hidden.turret = false;
     CONNECTED.store(false, Ordering::Relaxed);
 }
 
@@ -130,8 +154,8 @@ pub(super) struct Session {
     pub object: usize,
     /// its object's name (the log)
     pub name: u32,
-    /// the body the player comes back to (slot+0x18), by its root: a restart's or a hand-over's new
-    /// controlled character isn't it
+    /// the body the player comes back to (slot+0x18), by its root: a hand-over's new controlled
+    /// character isn't it (`End::Body`)
     body: Option<Entity>,
     /// controller+0x34: the team the turret is left on (its team at the take-over, 0x22acf0; #479's
     /// reprogram changes it)
@@ -150,10 +174,31 @@ pub(super) struct Session {
     placed: bool,
 }
 
+impl Session {
+    /// The turret's view as `place_view` last placed it: its eye and its turn (-z ahead), before
+    /// the PostUpdate shake. What the picture is drawn from while the session runs, and what #477's
+    /// aim and shots are to come from (`TurretControl::slot_view`).
+    pub fn view(&self) -> (Vec3, Quat) {
+        (self.view.at, self.view.turn)
+    }
+}
+
 /// The player slot's turret controller (`Session`): None while the player is on a character.
 #[derive(Resource, Default)]
 pub(super) struct TurretControl {
     pub session: Option<Session>,
+}
+
+impl TurretControl {
+    /// The player slot's view (FUN_0008b790): the turret's while a session runs and its view has
+    /// been placed (the third case, the view whose target is the slot's item), else the follow
+    /// camera's on the controlled character (`camera::view`). Nothing reads it yet: it is for #477's
+    /// aim ray and for the readers that still key to the body (docs/play/turrets.md, "Readers that
+    /// key to the body").
+    #[allow(dead_code)]
+    pub fn slot_view(&self, p: &Player) -> (Vec3, Quat) {
+        self.session.as_ref().filter(|s| s.placed).map_or_else(|| camera::view(p), Session::view)
+    }
 }
 
 /// The take-over: the turret controller's update and the take-overs the triggers asked for, then
@@ -169,11 +214,14 @@ pub fn plugin(app: &mut App) {
 /// FUN_0022a7c0), for the log.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum End {
-    /// the controlled character isn't the body any more: a restart, or a hand-over by something
-    /// else (FUN_0008a720 leaves the item first, 0x8a745)
+    /// the controlled character isn't the body any more: a hand-over by something else
+    /// (FUN_0008a720 leaves the item first, 0x8a745; the squad's picks are blocked meanwhile, so
+    /// none is known to come here: a guard). A restart ends the session in `leave_map`
     Body,
-    /// the turret has left the world (its break, a destroyer, the map's end): 0x144fc0 finds no
-    /// item, 0x144f20 at 0x144f32
+    /// the turret has left the world: 0x144fc0 finds no item, 0x144f20 at 0x144f32. Its break
+    /// despawns it (play_scenery.rs); a destroyer-trigger only hides it, alive, and marks its
+    /// breakable gone (`Arena::is_gone`, play_triggers.rs), which is read as `Turrets::targets`
+    /// reads it (no destroyer names a turret on e05: code only)
     Gone,
     /// the controller's countdown ran out on a dead or reprogramming turret (0x22a89c)
     Countdown,
@@ -202,6 +250,7 @@ fn control(mut ctl: ResMut<TurretControl>, tr: Option<ResMut<triggers::Triggers>
         } else {
             match list.get(s.turret) {
                 Err(_) => Some(End::Gone),
+                Ok((_, t)) if gone(t) => Some(End::Gone),
                 Ok((_, t)) => {
                     // (a dead or reprogramming turret: its countdown; the body; then the controls,
                     // for a living turret not reprogramming)
@@ -265,12 +314,15 @@ fn control(mut ctl: ResMut<TurretControl>, tr: Option<ResMut<triggers::Triggers>
 }
 
 /// A turret-trigger's take-over (`TurretTake`): FUN_0008a560(slot, turret) and 0x22acf0. Refused
-/// for a turret that isn't in the world (0x200ff1: the trigger's object handle null), one already
-/// dead, and while the player runs one (the trigger's controller test; the subject is then no
-/// player's anyway).
+/// for a turret that isn't in the world (0x200ff1: the trigger's object handle null; here no
+/// entity, or `gone`) and while the player runs one (the trigger's controller test; the subject is
+/// then no player's anyway). One already dead is refused too, **the demo's choice**: no check for
+/// it is known in 0x200f50 or FUN_0008a560; the game's dead turret is out of the world by the next
+/// tick (0x22a450's row), where 0x200ff1 refuses it, while the demo keeps a dead turret's entity
+/// until its break.
 fn take(ctl: &mut TurretControl, r: &triggers::TurretTake, list: &mut Query<(Entity, &mut Turret)>, player: &Player, body: Option<Entity>, log: bool) {
     let now = player.sim_time;
-    let Some((e, t)) = list.iter().find(|(_, t)| t.name == r.turret) else {
+    let Some((e, t)) = list.iter().find(|(_, t)| t.name == r.turret && !gone(t)) else {
         if log {
             println!("t {now:.2}: turret-trigger h_{:08x}: no turret h_{:08x} in the world, nothing", r.trigger, r.turret);
         }
@@ -289,6 +341,15 @@ fn take(ctl: &mut TurretControl, r: &triggers::TurretTake, list: &mut Query<(Ent
         println!("t {now:.2}: the player takes turret h_{:08x} over (turret-trigger h_{:08x}, subject h_{:08x}); its team {} kept",
                  t.name, r.trigger, r.subject, t.team);
     }
+}
+
+/// Whether turret `t` has been taken out of the world while its entity stays: a destroyer-trigger
+/// hides the object, alive, and marks its breakable gone (`Arena::is_gone`, play_triggers.rs), as
+/// `Turrets::targets` reads it. The game's object is gone then, its handle null: the controller's
+/// update finds no item (0x144fc0) and a turret-trigger finds no object (0x200ff1). A broken
+/// turret's entity is despawned instead (play_scenery.rs).
+fn gone(t: &Turret) -> bool {
+    t.breakable.zip(world::arena()).is_some_and(|(b, a)| a.is_gone(b))
 }
 
 /// Every HUD root (and the help line) shown or hidden, each written only when it changes.
@@ -333,8 +394,9 @@ fn place_view(mut ctl: ResMut<TurretControl>, time: Res<Time>, turrets: Res<Turr
     let pivot = tr.translation + Vec3::Y * PIVOT_UP;
     let d = turrets.aim(t, *hinges, tr).unwrap_or(tr.rotation * Vec3::Z);
     let first = !s.placed;
-    let (at, turn) = camera::follow_object(&mut s.view, pivot, aim_frame(d), BOOM_DIR * BOOM_DISTANCE, dt, Some(s.object));
+    camera::follow_object(&mut s.view, pivot, aim_frame(d), BOOM_DIR * BOOM_DISTANCE, dt, Some(s.object));
     s.placed = true;
+    let (at, turn) = s.view();
     let across = game.0.follow_camera_fovs.get(&TURRET_CAMERA).copied().unwrap_or(TURRET_FOV).to_radians();
     let fov = 2.0 * (ACROSS_TO_DOWN * (across * 0.5).tan() / s.zoom.max(1.0)).atan();
     let log = std::env::var("BF_TURRET_LOG").ok();
