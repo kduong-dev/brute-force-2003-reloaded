@@ -57,7 +57,11 @@
 //!  * anim-trigger (0x204d00, FUN_00204bb0): OPERATE plays its entry's clip on its first object,
 //!    forward or backward (wwit-debugging) at its time-scale, ANIM_START / ANIM_BACK_START to its
 //!    targets when the way it plays changes. The doors (play.rs `doors`) are what it moves, each
-//!    clip on a clock of its own (#262).
+//!    clip on a clock of its own (#262). An entry whose mode loops the clip (AM_FORWARD_LOOP,
+//!    AM_BACKWARD_LOOP: the blade doors of m09, the fans and other props, #486) turns its object
+//!    on without end, and plays on from where it is when it is played again; the object is never
+//!    a door that opens. The oscillating modes (2, 5; no level uses them) are still read as a
+//!    plain forward or backward play, and a command but AC_PLAY and AC_RESUME isn't run.
 //!  * sound-trigger and dialog-trigger (#223, play_sound_triggers.rs; 0x206450 / 0x206690,
 //!    0x206d20 / 0x206ee0): PLAY_SOUND plays a sound library entry (alike everywhere, or at its
 //!    place with its distances; only near a player with h_15bc1769), PLAY_DIALOG queues it on
@@ -1075,14 +1079,17 @@ pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Trigge
                     // ANIM_BACK_START reaches: play_sound_triggers.rs)
                     // (the clip's own clock, `DoorState::play`)
                     let opening = !backward;
-                    d.play(clip, opening, rate, looped);
+                    let carried = d.play(clip, opening, rate, looped);
                     if tr.log || std::env::var("BF_DOOR_LOG").is_ok() {
                         let by = tr.label(tr.live[trigger].t.name);
-                        match d.period(clip, rate).filter(|_| looped) {
-                            // (a loop: its clip's length over the time-scale is one lap of the clock)
-                            Some(period) => println!("t {now:.2}: door {} loops {} (clip h_{clip:08x} x{rate}: one loop every {period:.4} s) by {by}", tr.label(object),
-                                                     if opening { "forward" } else { "backward" }),
-                            None => println!("t {now:.2}: door {} {} (clip h_{clip:08x} x{rate}) by {by}", tr.label(object), if opening { "opens" } else { "closes" }),
+                        if looped {
+                            // (a loop: its clip's length over the time-scale is one lap of the clock;
+                            // one that was running isn't started over, `DoorState::play`)
+                            let period = d.period(clip, rate).map_or(String::new(), |p| format!(": one loop every {p:.4} s"));
+                            println!("t {now:.2}: door {} {} {} (clip h_{clip:08x} x{rate}{period}) by {by}", tr.label(object),
+                                     if carried { "goes on looping" } else { "starts looping" }, if opening { "forward" } else { "backward" });
+                        } else {
+                            println!("t {now:.2}: door {} {} (clip h_{clip:08x} x{rate}) by {by}", tr.label(object), if opening { "opens" } else { "closes" });
                         }
                     }
                 }

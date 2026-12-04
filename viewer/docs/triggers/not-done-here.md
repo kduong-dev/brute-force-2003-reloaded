@@ -41,13 +41,13 @@
 * Animated objects the level only loops (the tutorial's pumpjack h_0cbffd71 and wind turbine
   h_e5b1f2c8, the props of e01, e16, e23, m03_a, m03_c, e05, e40 and m08_b, m09's blade doors)
   turn without end since #486: an anim-trigger's AC_PLAY or AC_RESUME with AM_FORWARD_LOOP or
-  AM_BACKWARD_LOOP starts the clip's clock, which wraps at the clip's length, and the object is
-  never a door that opens ([maps.md](../maps/doors-and-gates.md), "Doors and gates", "Looping
-  props"). An object on transform joints or hinges is otherwise moved, as a door, only when an
-  anim-trigger plays it once (#261). Still not done: an anim-trigger's AC_PAUSE / STOP /
-  RESET_TIME, and the oscillating modes (2 and 5: no level uses them),
-  read as forward or backward; a door's clips each run on a clock of its own since #262
-  (m01_a's gate plays its two leaves at x5.5 and x1).
+  AM_BACKWARD_LOOP starts the clip's clock, which wraps at the clip's length; an entry played
+  again carries on from where the clip is (FUN_000cde60); and the object is never a door that
+  opens ([doors-and-gates.md](../maps/doors-and-gates.md), "Looping props"). An object on
+  transform joints or hinges is otherwise moved, as a door, only when an anim-trigger plays it
+  once (#261). Still not done: an anim-trigger's AC_PAUSE / STOP / RESET_TIME, and the
+  oscillating modes (2 and 5: no level uses them), read as forward or backward; a door's clips
+  each run on a clock of its own since #262 (m01_a's gate plays its two leaves at x5.5 and x1).
 * The start points' facing (+z, arena.rs) hasn't been checked against footage; spawn-triggers
   face -z (above).
 * Sound-triggers (#223):

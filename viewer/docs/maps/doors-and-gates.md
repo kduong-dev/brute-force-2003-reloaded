@@ -69,18 +69,28 @@
       past the clip's end, restarts at the overshoot modulo the clip's length (FUN_00233d40: the
       overshoot less whole lengths, so there is no pause at the wrap; play.rs `loop_time`). A
       backward loop is sampled at the length less the time (the same function's backward flag),
-      so its clock counts down from the clip's end. The clock starts at the clip's first frame
-      (a backward loop's last) as the entry plays: FUN_00234190 starts the game's player with a
-      play record that starts at 0, and an entry played again restarts it (FUN_000cde60, case 0).
-      So one loop takes the clip's length over the time-scale. The pose is the doors' (the keys
-      blended as `Animated::pose`), which gives the game's uneven speed by itself: a rotation
-      clip with keys a quarter-turn apart, blended by the normalised lerp (FUN_00233b10), turns
-      slowest at its keys and fastest half way between them.
+      so its clock counts down from the clip's end. A new entry starts at the clip's first frame
+      (a backward loop's last): FUN_000cdd10 fills the play record with FUN_000ce0e0's defaults,
+      start 0, and FUN_00234190 sets the player's time from the record's start. **An entry played
+      again carries on from where the clip is.** The queue shows an entry for a clip it already
+      holds again (FUN_000cdcb0 finds it by object and clip; FUN_000cde60, case 0): the new
+      record's start is the player's current time (asm 0xcdea1-0xcdea4), mirrored to the length
+      less the time when the direction changes (0xcdeb2-0xcdece), and then the player is unbound
+      and bound again. A loop's entry is never dropped (FUN_000cdf90), so e23's props, whose
+      anim-triggers loop them on each ENTER_DETECTOR with no limit, run on when a second
+      character steps in (`DoorState::play` keeps the clock; the clock's `t` is the sampled clip
+      time, which the mirror keeps). A clip played once leaves the queue as it ends, so a loop played after that
+      starts over; one still running carries on (no object in the data has both a once and a
+      loop entry). So one loop takes the clip's length over the time-scale. The pose is the
+      doors' (the keys blended as `Animated::pose`), which gives the game's uneven speed by
+      itself: a rotation clip with keys a quarter-turn apart, blended by the normalised lerp
+      (FUN_00233b10), turns slowest at its keys and fastest half way between them.
       * **Never a door that opens.** A looping clip is left out of `DoorState::open` and
         `opening`, and `Arena::new` gives the object's triangles no door flag (the object keeps a
         slot in the arena's flags, so the two door lists line up): its collision is as placed and
         never changes, whatever the clock says. An entry that plays the clip once ends the loop
-        (the clock goes on from where it is); `BF_TEST_DOOR_SHUT` doesn't hold a loop.
+        (the same replay, FUN_000cde60: the clock goes on from where it is, the wrap now once);
+        `BF_TEST_DOOR_SHUT` doesn't hold a loop.
       * **m09's blade doors** (the "green axe doors": a 12 m ring with a double axe turning in it,
         each head ending in a glowing green band; 3 types, 7 objects, `todo/m09-axe-doors/leads.md`):
         one clip of 23.9667 s, four keys on the axe part's transform joint (a full turn about the
@@ -95,10 +105,14 @@
         todo/drafts/m09-axe-doors-damage.md), the green bands' material (type h_15b68988:
         alpha-blended, glowing; drawn opaque and lit) and the green haze (a `particle-fog-object`,
         not read), so the demo's doors turn but look duller than the game's.
-      * **The other looping props** (43 objects in 9 levels; the door survey counted 42, with no
-        channel found for m08_b's dish). `BF_DOOR_LOG` lists each as `object h_<name> loops by
-        <trigger> on signal <n>: clip ... one loop every ... s`. By type, with the clip and its
-        length at the entry's time-scale:
+      * **The other looping props** (43 objects in 9 levels; the door survey counted 42: it left
+        m08_b's dish h_e975ce4f, which has a transform channel, out of its looping-only objects
+        because its trigger h_11f226af has a second entry, on USE_OBJECT, action STOP, limit 1.
+        That entry plays nothing: the anim-trigger's handler at 0x204d00 plays only OPERATE and
+        passes the other actions to the base's FUN_001ff0f0, which has no case for STOP (4), so
+        the dish turns for good and `Played::of` reads only OPERATE entries). `BF_DOOR_LOG` lists
+        each as `object h_<name> loops by <trigger> on signal <n>: clip ... one loop every ... s`.
+        By type, with the clip and its length at the entry's time-scale:
         * h_edab60c4, clip h_00f01b8e 4.917 s: a pumpjack (the tutorial's h_0cbffd71, e01 5, e16 10,
           e23 4, m03_a 1, m03_c 2): x1 for 18 of them, x0.5 for 2, x0.7 and x1.4 for one each (e16),
           and e23's one backward loop at x1;
@@ -203,6 +217,12 @@
       formula: -9.61): the clock doesn't drift over its sixty wraps.
     * `BF_DOOR_LOG`'s period per door: m09_x's X0 1.9972 s, m09_b's B0 0.9986, B1 0.9986, B2
       1.9972, m09_c's C0 0.7989, C1 0.9986, C2 0.9986; one "loop n" line per wrap.
+    * A replayed loop goes on (e23's prop h_016812ad, a 2.417 s clip at x1 that its anim-trigger
+      h_143528a8 loops on every ENTER_DETECTOR; `BF_MAP=e23 BF_NO_SQUAD=1 BF_SCRIPT=off
+      BF_DOOR_LOG=1 BF_TRIGGER_FIRE="h_143528a8,0,1;h_143528a8,0,2.5;h_143528a8,0,4.2"`): the
+      first wrap is at 3.40 s and the next at 5.80 s, as with the one fire at 1 s (the fires at
+      2.5 and 4.2 s log "goes on looping"); before the fix the replays threw the clock back to
+      the first frame and the first wrap came at 6.67 s.
     * Against the game: #82's take01, the still camera on B1 (v 14-40 s, the bands' orientation
       in each of 1560 pictures at 60 fps): counter-clockwise on screen, one turn per 1.0100
       video seconds, 0.9931 game seconds by that take's clock (0.9833 game seconds per video

@@ -1646,7 +1646,8 @@ struct Clock {
     /// the playing entry loops the clip (the mode's wrap 0xef2532de, FUN_000cdc40): `t` wraps
     /// instead of stopping at the clip's ends
     looping: bool,
-    /// how many times a looping clock has wrapped since its entry played (for BF_DOOR_LOG)
+    /// how many times a looping clock has wrapped since its loop began (for BF_DOOR_LOG; an entry
+    /// that plays the loop again doesn't start it over, `DoorState::play`)
     laps: u32,
 }
 
@@ -1659,24 +1660,41 @@ impl DoorState {
 
     /// An anim entry plays `clip` forward or backward at `rate` (play_triggers.rs `Act::Anim`):
     /// that clip's clock, and the one for the leaves no clip names. An entry whose clip names none
-    /// of the door's leaves plays them all, as the demo did before the clocks.
+    /// of the door's leaves plays them all, as the demo did before the clocks. Returns whether it
+    /// carried a loop on that was already running (the door log says so).
     ///
-    /// An entry that loops the clip (`looped`, #486) starts the clock over: at the clip's first
-    /// frame, or for a backward loop at its last (the game's player starts at time 0 and samples a
-    /// backward clip at its length less the time, FUN_00233f80), whether the entry is new
-    /// (FUN_000cdd10) or one already playing is shown again (FUN_000cde60 -> FUN_00234190 with a
-    /// play record that starts at 0: AC_PLAY; the data has no AC_RESUME loop). An entry that
-    /// doesn't loop it ends a loop and takes the clock on from where it is.
-    fn play(&mut self, clip: u32, opening: bool, rate: f32, looped: bool) {
+    /// A clock goes on from where it is, as the game's player does (#486). The world's animation
+    /// queue shows an entry for a clip it already holds again (FUN_000cdcb0 finds it by object and
+    /// clip; FUN_000cde60, case 0, for AC_PLAY): the new play record's start is the player's
+    /// current time (asm 0xcdea1-0xcdea4; the record's defaults, FUN_000ce0e0, start at 0), turned
+    /// into the length less the time when the direction changes (0xcdeb2-0xcdece), then the player
+    /// is unbound and bound again with it (FUN_00234190 sets the player's time from that start).
+    /// `t` is the sampled clip time, which the mirror keeps, so a replay changes the rate, the
+    /// direction and the loop flag and leaves `t` alone. Only an entry for a clip the queue
+    /// doesn't hold (FUN_000cdd10) starts at the clip's first frame, or for a backward one at its
+    /// last (the player's time starts at 0 and a backward clip is sampled at its length less it,
+    /// FUN_00233f80). A loop's entry is never dropped (FUN_000cdf90), so a replayed loop, as e23's
+    /// props on each ENTER_DETECTOR, runs on; a clip played once leaves the queue as it ends (the
+    /// clock at the end of its direction), so a loop after that starts over. A once-played clip
+    /// still running when a loop entry for it comes carries on from where it is, the game's rule
+    /// too; no object in the data has both a once and a loop entry. An entry that doesn't loop the
+    /// clip ends a loop and takes the clock on from where it is (the same replay).
+    fn play(&mut self, clip: u32, opening: bool, rate: f32, looped: bool) -> bool {
         let named = self.clocks.iter().any(|c| c.clip == clip && clip != 0);
+        let mut carried = false;
         for c in &mut self.clocks {
             if c.clip == 0 || c.clip == clip || !named {
+                // (still on the queue: a loop's entry always; a once-played one until its time
+                // reaches the end of its direction, FUN_000cdf90)
+                let queued = c.looping || if c.opening { c.t < c.duration } else { c.t > 0.0 };
+                carried |= c.looping && looped;
                 (c.opening, c.rate, c.looping) = (opening, rate, looped);
-                if looped {
+                if looped && !queued {
                     (c.t, c.laps) = (if opening { 0.0 } else { c.duration }, 0);
                 }
             }
         }
+        carried
     }
 
     /// How long one loop of `clip` takes at `rate` (s): the clip's length over the time-scale, as
@@ -1722,7 +1740,7 @@ fn loop_time(t: f32, step: f32, forward: bool, length: f32) -> (f32, u32) {
     let over = next - length;
     let whole = (over / length).trunc();
     let wrapped = over - whole * length;
-    (if forward { wrapped } else { length - wrapped }, 1 + whole as u32)
+    (if forward { wrapped } else { length - wrapped }, (whole as u32).saturating_add(1))
 }
 
 /// The use key (E) and what it would act on now (see play_usables.rs for a wall panel or a
@@ -1812,10 +1830,16 @@ fn shut_door(name: u32) -> bool {
 /// ANIM_BACK_START to (play_sound_triggers.rs, #223). The wall panels and consoles that send the
 /// signals are play_usables.rs's (#262).
 ///
+/// An object whose clip an entry loops (AM_FORWARD_LOOP, AM_BACKWARD_LOOP, #486: m09's blade
+/// doors, the fans, pumpjacks and other props) is on the list too but turns on without end: its
+/// clock wraps at the clip's length (`loop_time`) and its leaves follow it, and it is never open,
+/// so its collision is as placed whatever the clock says (`DoorState::open`).
+///
 /// Each frame: the use prompt cleared (what's in reach is set after, by play_usables.rs and
 /// play_weapon_pickups.rs); then each door's leaves where its anim-triggers send them, each clip on
-/// its own clock (a door BF_TEST_DOOR_SHUT names held shut), its collision open once some clip is
-/// past 0.6 of its length (`DoorState::open`).
+/// its own clock (a door BF_TEST_DOOR_SHUT names held shut; a loop's wraps, BF_DOOR_LOG counts its
+/// laps), its collision open once some clip that doesn't loop is past 0.6 of its length
+/// (`DoorState::open`).
 fn doors(time: Res<Time>, player: Res<Player>, doors: Option<ResMut<Doors>>, mut use_panel: ResMut<UsePanel>, mut transforms: Query<&mut Transform>) {
     let dt = frame_dt(&time);
     // (the status message runs out on any map: the flat test floor has no doors)
@@ -1861,7 +1885,7 @@ fn doors(time: Res<Time>, player: Res<Player>, doors: Option<ResMut<Doors>>, mut
             // BF_DOOR_LOG: a loop's laps (one line each time its clock wraps: the time and the
             // clip's second it restarts at; the period is the time between two of them, #486)
             if laps > 0 {
-                c.laps += laps;
+                c.laps = c.laps.saturating_add(laps);
                 if std::env::var("BF_DOOR_LOG").is_ok() {
                     println!("t {:.2}: door h_{:08x} clip h_{:08x} loop {} (x{}: t {:.3}/{:.3})", player.sim_time, door.name, c.clip, c.laps, c.rate, c.t, c.duration);
                 }
@@ -9833,28 +9857,72 @@ mod tests {
         assert_eq!(loop_time(0.0, 1.0, true, 0.0), (0.0, 0));
     }
 
-    /// #486: an entry that loops a clip starts its clock over (a backward loop from the clip's
-    /// end), such a door is never open however far the clock is, and isn't "opening" for a panel's
-    /// prompt; an entry that plays the clip once ends the loop and goes on from where the clock is.
-    #[test]
-    fn a_looping_clip_never_opens_its_door() {
+    /// A door with the one clip 5 (the blade doors' 23.96667 s) on a sliding leaf, for the loop tests.
+    fn loop_door() -> DoorState {
         use bf_viewer::level_scene::{Door, DoorClip, Leaf, LeafMotion};
         let leaf = Leaf { entity: Entity::PLACEHOLDER, closed: Transform::IDENTITY, clip: 5,
                           motion: LeafMotion::Slide { axis: Vec3::Y, travel: 1.0, curve: vec![], interval: 1.0 } };
-        let mut d = DoorState::new(Door { name: 1, centre: Vec3::ZERO, leaves: vec![leaf], duration: 23.96667, clips: vec![DoorClip { name: 5, duration: 23.96667 }] });
-        d.clocks[0].t = 9.0;
+        DoorState::new(Door { name: 1, centre: Vec3::ZERO, leaves: vec![leaf], duration: 23.96667, clips: vec![DoorClip { name: 5, duration: 23.96667 }] })
+    }
+
+    /// #486: a door whose clip an entry loops is never open however far the clock is, and isn't
+    /// "opening" for a panel's prompt; its period is the clip's length over the time-scale; an
+    /// entry that plays the clip once ends the loop and goes on from where the clock is.
+    #[test]
+    fn a_looping_clip_never_opens_its_door() {
+        let mut d = loop_door();
         d.play(5, true, 24.0, true);
         assert!(d.clocks[0].looping && d.clocks[0].t == 0.0 && d.clocks[0].rate == 24.0);
         assert!((d.period(5, 24.0).unwrap() - 0.998_611).abs() < 1e-5);
         d.clocks[0].t = 20.0;
         assert!(!d.open() && !d.opening(), "a loop opens nothing, wherever its clock is");
-        // a backward loop starts at the clip's end
-        d.play(5, false, 24.0, true);
-        assert_eq!(d.clocks[0].t, 23.96667);
-        // played once again: an ordinary door from where it is
-        d.clocks[0].t = 20.0;
+        // played once: the loop ends, an ordinary door from where it is (FUN_000cde60 shows the
+        // entry again with the player's time as its start)
         d.play(5, true, 1.0, false);
         assert!(!d.clocks[0].looping && d.clocks[0].t == 20.0 && d.open() && d.opening());
+    }
+
+    /// #486: an entry for a loop that is running goes on from where the clock is, as the game's
+    /// does (FUN_000cde60, case 0: the new record's start is the player's current time, mirrored
+    /// to the length less the time when the direction changes, which keeps the sampled time `t`):
+    /// e23's props play again on every ENTER_DETECTOR and are not thrown back to frame 0. Only an
+    /// entry for a clip the queue doesn't hold starts at the first frame (a backward loop's last):
+    /// the first play, or one after a once-played clip ended (FUN_000cdf90 drops it then).
+    #[test]
+    fn a_replayed_loop_goes_on_from_where_it_is() {
+        let length = 23.96667;
+        let mut d = loop_door();
+        // the first play: a new entry, at the clip's first frame; nothing was running
+        assert!(!d.play(5, true, 1.0, true));
+        assert!(d.clocks[0].looping && d.clocks[0].t == 0.0 && d.clocks[0].laps == 0);
+        // it runs: 9 s into the clip, 3 wraps counted
+        (d.clocks[0].t, d.clocks[0].laps) = (9.0, 3);
+        // played again forward, even at another time-scale: the same place and the same count
+        assert!(d.play(5, true, 2.0, true), "a loop was running");
+        assert!(d.clocks[0].t == 9.0 && d.clocks[0].laps == 3 && d.clocks[0].rate == 2.0 && d.clocks[0].opening);
+        // and played again backward (e23's one AM_BACKWARD_LOOP entry): the direction changes at
+        // the same place in the clip
+        assert!(d.play(5, false, 1.0, true));
+        assert!(d.clocks[0].t == 9.0 && d.clocks[0].laps == 3 && !d.clocks[0].opening && d.clocks[0].looping);
+        // the clock goes on the other way from there
+        let (t, _) = loop_time(d.clocks[0].t, 1.0, d.clocks[0].opening, length);
+        assert!((t - 8.0).abs() < 1e-4, "{t}");
+        // a new backward loop starts at the clip's last frame
+        let mut b = loop_door();
+        assert!(!b.play(5, false, 1.0, true));
+        assert_eq!(b.clocks[0].t, length);
+        // a once-played clip that ended (the door open) left the queue: a loop starts over
+        let mut o = loop_door();
+        o.play(5, true, 1.0, false);
+        o.clocks[0].t = length;
+        assert!(!o.play(5, true, 1.0, true));
+        assert!(o.clocks[0].looping && o.clocks[0].t == 0.0);
+        // one still running is on the queue: the loop goes on from where it is
+        let mut r = loop_door();
+        r.play(5, true, 1.0, false);
+        r.clocks[0].t = 4.0;
+        assert!(!r.play(5, true, 1.0, true));
+        assert!(r.clocks[0].looping && r.clocks[0].t == 4.0);
     }
 
     /// #294: the controlled character settles to no heading of its own (a `face_yaw` a warp or a
