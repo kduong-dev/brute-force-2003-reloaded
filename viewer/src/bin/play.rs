@@ -1090,10 +1090,13 @@ fn snapshot_entities(mut commands: Commands, all: Query<Entity>) {
 fn end_play(mut commands: Commands, before: Option<Res<Before>>,
             all: Query<(Entity, Option<&ChildOf>), (Without<Window>, Without<bevy::render::view::screenshot::Screenshot>,
                                                     Without<bevy::ecs::observer::Observer>)>,
-            mut cursor: Query<&mut Window, With<PrimaryWindow>>, mut saved: ResMut<focus::Saved>) {
+            mut cursor: Query<&mut Window, With<PrimaryWindow>>, mut saved: ResMut<focus::Saved>,
+            mut turret: ResMut<turret_control::TurretControl>, mut hidden: ResMut<hud::HudHidden>) {
     let before = before.map(|b| b.0.clone()).unwrap_or_default();
     // (a grab saved across a lost focus belongs to this map: play_focus.rs)
     saved.0 = None;
+    // (a turret the player runs is left with the map: play_turret_control.rs)
+    turret_control::leave_map(&mut turret, &mut hidden);
     for (e, parent) in &all {
         let new = |e: Entity| !before.contains(&e);
         if new(e) && parent.is_none_or(|p| !new(p.parent())) {
@@ -1350,6 +1353,7 @@ fn main() {
         .add_plugins(determinism::plugin)
         .add_plugins(first_person::plugin)
         .add_plugins(turrets::plugin)
+        .add_plugins(turret_control::plugin)
         .init_resource::<UsePanel>()
         .init_resource::<AiHits>()
         .init_resource::<GameRandom>()
@@ -1591,6 +1595,8 @@ mod determinism;
 mod first_person;
 #[path = "play_turrets.rs"]
 mod turrets;
+#[path = "play_turret_control.rs"]
+mod turret_control;
 use bf_viewer::arena as world;
 
 /// The map's level (drawn at startup), if playing on one.
@@ -8649,8 +8655,8 @@ fn follow_camera(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     // takes without a target has a camera to come from, and a hand-over finds the camera in place
     // (the first-person view, #268: the eyes the camera sits at while the character is seen from
     // them, unless a cutscene's camera or the test tools' free camera is the view, play_first_person.rs)
-    // (or the map editor's camera flies back to play)
-    let blocked = cutscenes.camera_shown(player.sim_time) || tools.freecam.is_some() || editor.flying();
+    // (or the map editor's camera flies back to play, or a turret's is the view: play_turret_control.rs)
+    let blocked = cutscenes.camera_shown(player.sim_time) || tools.freecam.is_some() || editor.flying() || turret_control::connected();
     // (a pitch the view left under the game's limit eases back up to it, #465)
     camera::ease_pitch(&mut player, dt);
     let was_seen = view.is_seen();

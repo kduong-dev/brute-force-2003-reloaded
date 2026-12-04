@@ -47,7 +47,8 @@
 //! controlled character (BF_CHARACTER, BF_TEST_GOTO); BF_SPECIAL_LOG=1 logs the use's phases, its
 //! events, the countdown, the cancel and the order's goal (=2 also each frame of the walk and the turn:
 //! the aim, how far off its point, the body and its request); BF_TRIGGER_LOG=1 shows the events reach
-//! the level's triggers (e05's turret trigger: logged only, #233).
+//! the level's triggers (e05's turret trigger: a controlled Hawk's USE_OBJECT gives the player the
+//! turret, play_turret_control.rs, #476; an ordered Hawk's gives nobody anything).
 
 use super::fonts::{record_text, Across, RecordText, BODY12};
 use bevy::app::MainScheduleOrder;

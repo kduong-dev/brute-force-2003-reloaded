@@ -2123,6 +2123,21 @@ impl Arena {
     /// 0.4) and the fence's at the range spot; which class keeps them out isn't traced (one of the
     /// mask's types 15 / 19 / 24, or no collidable flag: a guess).
     pub fn hull_triangles(&self, points: &[Vec3]) -> Vec<[Vec3; 3]> {
+        self.hull_triangles_except(points, None)
+    }
+
+    /// `hull_triangles` without the triangles of placed object `own` (its index in
+    /// `Level::objects`): the camera's own target's. FUN_000718f0 hands the query the camera's
+    /// target (cam+0x148, at 0x71af6) and FUN_0006ef40 keeps its scene node (+0x118); the filter
+    /// 0x6efb0 drops every object of that node. A character's camera never meets its character
+    /// (characters aren't met at all); a turret's view (play_turret_control.rs, #476) would meet
+    /// the turret's own dome round its pivot without it. What a breakable `own` leaves behind is
+    /// left out too: the collision here has it from the death on (`set_broken`), where the game's
+    /// wreck is a new object the frame after (the break, FUN_0015af20), when the turret and its
+    /// view are gone; met in the death's frame it pulled the view in to 1.25 m for that frame.
+    pub fn hull_triangles_except(&self, points: &[Vec3], own: Option<usize>) -> Vec<[Vec3; 3]> {
+        let remains = own.and_then(|o| self.breakable_of.get(&o).map(|&b| (b, true)));
+        let own = own.map(|o| o as u32);
         let Some(&first) = points.first() else { return vec![] };
         let (lo, hi) = points.iter().fold((first, first), |(lo, hi), &p| (lo.min(p), hi.max(p)));
         let mut out = vec![];
@@ -2143,7 +2158,7 @@ impl Arena {
                         continue;
                     }
                     let t = &self.tris[i as usize];
-                    if !self.solid(t) || t.blocker {
+                    if !self.solid(t) || t.blocker || (own.is_some() && t.object == own) || (remains.is_some() && t.piece == remains) {
                         continue;
                     }
                     let (tlo, thi) = (t.v[0].min(t.v[1]).min(t.v[2]), t.v[0].max(t.v[1]).max(t.v[2]));

@@ -454,6 +454,11 @@ pub struct Game {
     /// which the follow camera clamps the scope's focus to (FUN_000702a0) and Flint's scope overlay
     /// sizes by the focus's share of (play_scope_view.rs).
     pub follow_cameras: HashMap<u32, f32>,
+    /// The follow cameras' fields of view (degrees across the 4:3 picture) by archetype name: the
+    /// same `<follow-camera>` entries' `fov`, the first archive's. Every level's `follow_camera` 70
+    /// (play.rs `FOV_Y`); common's `turret_camera` (h_e5cadbd0, the view FUN_00145060 makes for a
+    /// turret's controller) 60, which play_turret_control.rs draws the turret's view with (#476)
+    pub follow_camera_fovs: HashMap<u32, f32>,
     /// game-options' characters (h_f5a42d61): the names the DNA is found by (see `GameCharacter`)
     pub option_characters: Vec<GameCharacter>,
     /// game-options' squad deathmatch squads (h_f5a42d61's `<squad>` entries, in the file's
@@ -2042,6 +2047,7 @@ impl Game {
             radar: RadarOptions::default(),
             scope: ScopeOptions::default(),
             follow_cameras: HashMap::new(),
+            follow_camera_fovs: HashMap::new(),
             option_characters: vec![],
             option_squads: vec![],
             combat_skills: CombatSkills::default(),
@@ -2513,6 +2519,11 @@ impl Game {
                 let far = b.attr(h("clip-plane-far")).and_then(|v| v.as_f32().or(v.as_i64().map(|i| i as f32)));
                 if let (true, Some(far)) = (name != 0 && name != h(""), far) {
                     self.follow_cameras.entry(name).or_insert(far);
+                }
+                // (`follow_camera_fovs`: the archetype's `fov`)
+                let fov = b.attr(h("fov")).and_then(|v| v.as_f32().or(v.as_i64().map(|i| i as f32)));
+                if let (true, Some(fov)) = (name != 0 && name != h(""), fov) {
+                    self.follow_camera_fovs.entry(name).or_insert(fov);
                 }
             }
             // liquid types: <h_fa2f5452><.. liquid-type=K h_06f6a40d=D..><base ..><base name=T/>

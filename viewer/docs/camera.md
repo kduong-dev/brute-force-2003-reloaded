@@ -1,9 +1,10 @@
 # The follow camera and the field of view (#126, #269)
 
-`src/bin/play_camera.rs` (the rig: `Rig`, `update`, the wall test `wall_test`, the body's fade
-`step_alpha` / `body_alpha`, the scope's re-aim `reaim`, the hooks), `src/bin/play.rs` (`FOV_Y`,
-`fov_at`, `aim_ray`, `follow_camera`, `can_aim`, `clear_follow_yaw`), `src/arena.rs`
-(`hull_triangles`, `convex_meet`) and `src/bin/play_stealth.rs` (the fade drawn). Sources:
+`src/bin/play_camera.rs` (the rig: `Rig`, `update`, an object's `follow_object`, the wall test
+`wall_test`, the body's fade `step_alpha` / `body_alpha`, the scope's re-aim `reaim`, the hooks),
+`src/bin/play.rs` (`FOV_Y`, `fov_at`, `aim_ray`, `follow_camera`, `can_aim`, `clear_follow_yaw`),
+`src/arena.rs` (`hull_triangles`, `hull_triangles_except`, `convex_meet`) and
+`src/bin/play_stealth.rs` (the fade drawn). Sources:
 `todo/126-follow-camera/` (`spec.md`, `leads.md`, the analyst's `answers.md` Q1-Q11, `notes.md`
 and takes 01-21, each with the game's own memory of the follow camera logged at 20 Hz) and the
 functions in [code-map.md](code-map.md) ("Camera"). Where the takes and the code agree the page
@@ -109,6 +110,16 @@ it looks along the character's aim from behind a leashed pivot at the head.
   controls), so a hand-over is instant (take21). The hand-over still turns the new character's
   heading to one the wall test leaves clear (`clear_follow_yaw`, the demo's choice: the game's
   hand-over with a wall behind isn't filmed).
+
+### An object's view: a turret's (#476)
+
+`follow_object` runs the same rig for a view on an object instead of a character: the cut, the
+leash and the height on the pivot, the boom's turn, the wall test and the distance's ease. The
+object gives the pivot, the frame and the boom: a turret's answer to the follow camera, 0x22a610
+([play/turrets.md](play/turrets.md) "Turrets 2"). The wall test leaves the target's own
+collision out (`hull_triangles_except`): FUN_000718f0 hands the query the camera's target
+(cam+0x148, at 0x71af6), FUN_0006ef40 keeps its scene node (+0x118), and the filter 0x6efb0 drops
+every object of that node. A character's camera never needed it, since no character is met.
 
 ### The scope
 

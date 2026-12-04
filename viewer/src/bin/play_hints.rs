@@ -274,6 +274,14 @@ impl HintWorld {
     pub(crate) fn pending(&self) -> bool {
         !self.held.is_empty() || !self.ai_events.is_empty() || self.panels.has_closed()
     }
+
+    /// Whether virtual button `vb` is on this frame (`held`, the `buttons` system's): a mode 1 one
+    /// only the frame it goes down, as FUN_001e7b30 counts it, so a press, not a hold. The turret's
+    /// A reads VB_JUMP so (FUN_0022a7c0, play_turret_control.rs): a tap disconnects, and an A held
+    /// since before the take-over doesn't.
+    pub(crate) fn on(&self, vb: i64) -> bool {
+        self.held.contains(&vb)
+    }
 }
 
 /// Which hint lines are up (shown, blinking or not), for the skill's name under the bars, which

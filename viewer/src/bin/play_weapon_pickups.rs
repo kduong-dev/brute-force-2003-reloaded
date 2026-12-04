@@ -621,7 +621,14 @@ pub(super) fn use_target(mut commands: Commands, time: Res<Time>, mut guns: ResM
         // (a panel's or console's ring keeps the colour play_usables.rs gave it: a special use's is
         // red where nobody can or a member is on it, #145)
     }
-    ring(&mut use_panel, dt);
+    // (while the player runs a turret the ring stays as it was, play_turret_control.rs: #145's
+    // take01 and take14 have it whole, at its size, on the frame the view comes back to the body,
+    // where a ring closed meanwhile would zoom in again over 0.42 s. Whether the game's use
+    // controller 0xa9510 runs on the left body meanwhile, or not at all, isn't traced: either keeps
+    // it open on the console the body stands at)
+    if !super::turret_control::connected() {
+        ring(&mut use_panel, dt);
+    }
 }
 
 /// The ring's zoom (`Ring`, the widget's update 0xa9bf0 with the controller's 0xa9510): toward

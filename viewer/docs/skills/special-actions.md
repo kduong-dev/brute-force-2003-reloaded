@@ -90,8 +90,11 @@ skills-and-stamina, effects-ale) and the data, checked against the 18 takes in
 * **The events** are queued on the character (`Player::special_events`) where the use posts them and
   sent to the object's listeners after the characters' step (`send`): one posted on a frame the use
   is given up still goes out.
-* **What the events do**: e05's turret trigger only logs them (#233): the view doesn't cut to the
-  turret (take01's player Hawk gets it; an ordered one doesn't, take13).
+* **What the events do**: on e05 the USE_OBJECT reaches the turret-trigger h_fceb51ee, whose
+  OPERATE gives the player the turret when the use's character is the one the player controls
+  (take01: the view cuts to the turret's the frame after the countdown's end;
+  [play/turrets.md](../play/turrets.md) "Turrets 2", #476). An ordered Hawk's gives nobody
+  anything (take13): Tex's view stays.
 * **The schedule.** The use's sender and ring and the blade's systems run in `SpecialUpdate`
   (play_special_use.rs), a schedule of their own right after `Update`: added to `Update`, any new
   system reorders the others there (bevy sorts the graph anew), which moved main's chatter hit
