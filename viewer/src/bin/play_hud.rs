@@ -11,6 +11,7 @@
 //! upside down, so they are drawn flipped. Text uses Bevy's font, not the game's bitmap font.
 
 use super::*;
+use bevy::render::camera::CameraProjection;
 use super::fonts::{record_text, Across, RecordText, BODY12, BODY14, HEADING24};
 use super::portrait_parts::{self as portrait, FaceTint, Flashes};
 use super::text::{game_text, Align, GameText, AMMO_ORANGE, MESSAGE_BLUE};
@@ -1788,7 +1789,7 @@ fn update_hud_widgets(
     mut game: ResMut<GameData>,
     mut images: ResMut<Assets<Image>>,
     mut cache: ResMut<HudImages>,
-    camera: Query<(&Camera, &Transform), With<MainCamera>>,
+    camera: Query<(&Camera, &Transform, &Projection), With<MainCamera>>,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut parts: Query<(&Part, &mut Visibility, Option<&mut ImageNode>, Option<&mut GameText>, Option<&mut Node>)>,
     stamina: Res<StaminaBar>,
@@ -1813,11 +1814,26 @@ fn update_hud_widgets(
     // this frame draws: the camera's Transform as the cameras have just set it (it's a root, so
     // that's its place in the world), not its GlobalTransform, which is the last frame's until
     // PostUpdate propagates it and left the ring a frame behind its target while the view moves
-    // (#17's review; the shake, play_shake.rs, is added after and isn't followed)
+    // (#17's review; the shake, play_shake.rs, is added after and isn't followed). Its lens is
+    // likewise the Projection as they've just set it, not the Camera's matrix, which Bevy's
+    // camera_system rebuilds from it in PostUpdate: on the first frame back from a turret at zoom
+    // 2 or 3 that matrix was still the turret's narrow one, and the ring sat off its console for a
+    // frame (#477's check). The steps are `Camera::world_to_viewport`'s (bevy_render 0.16.1), so a
+    // frame whose lens didn't change places it to the bit as before
     let on_screen = |p: Vec3| -> Option<Vec2> {
-        let (cam, at) = camera.single().ok()?;
+        let (cam, at, lens) = camera.single().ok()?;
         let win = windows.single().ok()?;
-        let px = cam.world_to_viewport(&GlobalTransform::from(*at), p).ok()?;
+        let rect = cam.logical_viewport_rect()?;
+        let clip_from_view = match &cam.sub_camera_view {
+            Some(sub) => lens.get_clip_from_view_for_sub(sub),
+            None => lens.get_clip_from_view(),
+        };
+        let ndc = (clip_from_view * GlobalTransform::from(*at).compute_matrix().inverse()).project_point3(p);
+        // (behind the near plane or past the far one: not on the screen)
+        if ndc.is_nan() || ndc.z < 0.0 || ndc.z > 1.0 {
+            return None;
+        }
+        let px = (Vec2::new(ndc.x, -ndc.y) + Vec2::ONE) / 2.0 * rect.size() + rect.min;
         let unit = win.height() / 480.0;
         // (a window with no height, minimised, has no screen to place it on: dividing by its unit
         // would be NaN or infinite, and a ring's place from it a NaN `left`, #349)

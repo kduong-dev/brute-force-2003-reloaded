@@ -5,6 +5,9 @@
 //!     <base ... stringtable-name=LABEL> <base mesh-name=ARCHETYPE> <base name=WEAPON object-type=20/>
 //!     <bullet h_113d3e3c=SPEED range=.. effect-name=FLIGHT h_08d28037=HIT> ...
 //!     <h_f738f302 h_e41cb542="MUZZLE HARDPOINTS"/>   (a list: a turret names two)
+//! A turret's entry (objecttypes `<turret>`, turret.rs) is the same element with the turret's own
+//! attributes (alignment-type, the hinges), and its weapon's are on its first `<base>` instead
+//! (`<h_e275fb80 alignment-type ..><base weapon-type=2 h_e93a46d6=4 ..>`), the rest as above.
 //! SPEED is m/s (1: instant hit); FLIGHT and HIT are effect types (objecttypes <effect>): the
 //! shot's tracer or bolt (laser_bolt_s, cuttertrail_ribbon, tracer...) and what it does where it
 //! lands (laserhit_s, sminigun_hit...).
@@ -468,6 +471,10 @@ pub fn hashes(e: &Element, name: u32) -> Vec<u32> {
 pub fn parse_weapons(root: &Element, strings: &HashMap<u32, String>) -> Vec<WeaponDef> {
     let mut out = vec![];
     for w in root.walk().into_iter().filter(|e| e.name == H_WEAPON) {
+        // (the element with the weapon's own attributes: the entry, or a turret's first `<base>`,
+        // the one with a weapon-type: #477, the turret's rates and muzzle effect; only the eleven
+        // `<turret>` entries in the data are so)
+        let w = std::iter::once(w).chain(w.children.iter()).find(|e| e.attr(h("weapon-type")).is_some()).unwrap_or(w);
         let all = w.walk();
         let find = |attr: u32| all.iter().find_map(|e| e.attr(attr));
         let Some(name) = all.iter().find(|e| e.attr(h("object-type")).is_some()).and_then(|e| e.attr(h("name"))).and_then(|v| v.as_hash())
@@ -956,6 +963,29 @@ mod tests {
         assert!(of(3).muzzles.is_empty());
         assert_eq!(of(3).muzzle(), 0);
         assert_eq!(of(4).muzzles, vec![MUZZLE]);
+    }
+
+    /// A turret's entry (e05's h_13e090b2, objecttypes `<turret>`) has its weapon's own attributes
+    /// on its first `<base>`: the rate 4, the scoped rate 12, the effect rate 4 and the muzzle
+    /// effect h_fa4e6419 come from there (#477; read off the entry they fell to the defaults, 2 a
+    /// second and no effect), the accuracy and the bullet from below it as for any weapon.
+    #[test]
+    fn a_turret_weapon_reads_its_own_base() {
+        let el = |name: u32, attrs: Vec<(u32, Value)>, children: Vec<Element>| Element { name, attrs, children, text: None };
+        let named = el(h("base"), vec![(h("name"), Value::Hash(0x13E0_90B2)), (h("object-type"), Value::Int(29))], vec![]);
+        let accuracy = el(0xFB32_7295, vec![(h("min"), Value::Int(0)), (h("max"), Value::Int(90)), (0x01AF_2634, Value::Int(100))], vec![]);
+        let bullet = el(h("bullet"), vec![(H_BULLET_SPEED, Value::Int(100)), (h("range"), Value::Int(100))], vec![]);
+        let own = el(h("base"), vec![(h("weapon-type"), Value::Int(2)), (H_RATE, Value::Int(4)), (0x019C_314A, Value::Int(12)),
+                                     (0xE60E_2074, Value::Int(4)), (h("ammo-count"), Value::Int(-1)), (0xFD88_830D, Value::Hash(0xFA4E_6419))],
+                     vec![el(h("base"), vec![], vec![named]), accuracy, bullet]);
+        let entry = el(H_WEAPON, vec![(h("alignment-type"), Value::Int(1))], vec![own]);
+        let root = el(0, vec![], vec![el(h("turret"), vec![], vec![entry])]);
+        let defs = parse_weapons(&root, &HashMap::new());
+        assert_eq!(defs.len(), 1);
+        let d = &defs[0];
+        assert_eq!((d.name, d.weapon_type, d.ammo, d.rate), (0x13E0_90B2, 2, -1, 4.0));
+        assert_eq!((d.shots.scoped_rate, d.shots.effect_rate, d.shots.muzzle_effect), (12.0, 4.0, 0xFA4E_6419));
+        assert_eq!((d.shots.accuracy[1], d.shots.accuracy[2], d.bullet_speed, d.range), (90.0, 100.0, 100.0, 100.0));
     }
 
     /// The human turret h_ee8ee849's joints as objects-e05 has them (#475): its turning top

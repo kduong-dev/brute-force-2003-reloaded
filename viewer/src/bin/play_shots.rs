@@ -359,9 +359,17 @@ impl FireState {
         self.ready > READY_HOLD
     }
 
-    /// The current accuracy of weapon `i` (for logs and tests).
+    /// The current accuracy of weapon `i` (for logs and tests; a turret's session gives it back to
+    /// the turret's weapon at its end, play_turret_control.rs).
     pub fn accuracy(&self, i: usize) -> Option<f32> {
         self.weapons.get(i).and_then(|w| w.accuracy)
+    }
+
+    /// Weapon `i`'s accuracy set (weapon+0x1dc), for a weapon object that had one before this fire
+    /// state took it on: a turret's, whose accuracy runs from its creation (play_turrets.rs
+    /// `TurretWeapon`), where a character's gun starts at its cap.
+    pub fn set_accuracy(&mut self, i: usize, a: f32) {
+        self.weapon(i).accuracy = Some(a);
     }
 
     /// Runs the guns' fire loops over `dt` in whole game frames, the gun in hand first: each

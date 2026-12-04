@@ -29,8 +29,9 @@
 //!  - The view is the demo's, not a character's: it stays through a squad hand-over (the new character is
 //!    seen from its eyes, heading its own way) and a level switch.
 //!  - **Suspended**, the game's own cameras showing, while a cutscene's camera is the view, the test
-//!    tools' free camera is on, the character is dead (the death camera, or the follow camera on the
-//!    body), or it isn't in the world. It resumes by itself after them, the camera easing back in.
+//!    tools' free camera is on, the player runs a turret (its view, play_turret_control.rs, #476), the
+//!    character is dead (the death camera, or the follow camera on the body), or it isn't in the
+//!    world. It resumes by itself after them, the camera easing back in.
 //!  - The scope is the scope: scoping in takes the follow camera's scope view as it does (the body and
 //!    the guns out of the picture, the field of view narrowed) and scoping out returns to the eyes.
 //!  - The low-health blur (play_dof.rs) focuses on the crosshair's point in the view: its game focus,
