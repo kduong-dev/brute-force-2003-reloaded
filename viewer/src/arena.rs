@@ -981,9 +981,10 @@ impl Arena {
         }
         let mut solid: HashMap<u32, Vec<([Vec3; 3], bool, u8)>> = HashMap::new();
         // (per archetype: its parts on transform joints and hinges that its clips move; an
-        // object of it is a door when an anim-trigger plays it once: level_scene `animates`)
+        // object of it is a door when an anim-trigger plays it once, and one that turns when it
+        // loops it: level_scene `animates`)
         let mut animated: HashMap<u32, HashMap<u32, crate::level_scene::Animated>> = HashMap::new();
-        let played = crate::level_scene::played_once(level);
+        let played = crate::level_scene::Played::of(level);
         // (the spawn-triggers' templates: out of the world until spawned, FUN_000dfe90)
         let templates = level.spawn_templates();
         for (i, o) in level.objects.iter().enumerate() {
@@ -1002,13 +1003,18 @@ impl Arena {
             let turret = o.tag == H_TURRET_OBJECT;
             let tris = solid.entry(arch).or_insert_with(|| object_tris(game, arch, physics, turret));
             // doors in level_scene's order: any object with a sliding leaf part, or with parts
-            // its clips move that an anim-trigger plays once (`spawn_level`'s test)
+            // its clips move that an anim-trigger plays, once or looped (`spawn_level`'s test)
             let has_leaf = WeaponModel::load(game, arch).is_ok_and(|m| m.parts.iter().any(|p| p.slide_axis.is_some()));
             let moving = animated.entry(arch).or_insert_with(|| crate::level_scene::animated_parts(game, arch));
             let door = (has_leaf || crate::level_scene::animates(moving, &played, o.name)).then(|| {
                 a.doors.push(AtomicBool::new(false));
                 a.doors.len() as u32 - 1
             });
+            // (#486: a prop that only loops (m09's blade doors' axes, the fans) is in the list so
+            // that the numbers line up, but it never opens and none of its triangles takes the
+            // flag: its moving part's shape (the blade door's hub plate) stays as placed, solid
+            // at every angle, and its body stays a solid shell as it was, `new_body`)
+            let loops_only = !has_leaf && played.only_loops(o.name);
             let liquid = (o.tag == H_LIQUID_OBJECT).then(|| {
                 a.liquids.push(game.liquids.get(&o.kind).copied().unwrap_or_default());
                 a.liquids.len() as u32 - 1
@@ -1016,7 +1022,7 @@ impl Arena {
             let first = a.tris.len();
             for (t, leaf, m) in tris.iter() {
                 let w = t.map(|v| o.transform.transform_point3(v));
-                a.add(w, false, door.filter(|_| *leaf), *m);
+                a.add(w, false, door.filter(|_| *leaf && !loops_only), *m);
             }
             let piece = a.breakable_of.get(&i).copied();
             for t in &mut a.tris[first..] {

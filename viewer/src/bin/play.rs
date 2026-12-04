@@ -1630,6 +1630,11 @@ struct DoorState {
 /// whether it's playing forward (opening) or backward (closing), and how fast (the playing anim
 /// entry's time-scale: the tutorial gate's 2.5 plays its 4.96 s clip in 2.0 s). It moves the
 /// leaves that clip names (`Leaf::clip`).
+///
+/// A clip the entry loops (AM_FORWARD_LOOP, AM_BACKWARD_LOOP: m09's blade doors, the fans and
+/// other props of e01, e16, e23, m03_a and the tutorial, #486) runs on without end instead: `t`
+/// is where the clip is sampled, as for a door (`loop_time`), and the object is a prop that turns
+/// and not a door, whose collision never opens (`DoorState::open`).
 struct Clock {
     /// the clip (`DoorClip::name`; 0 for the leaves no clip names)
     clip: u32,
@@ -1638,40 +1643,86 @@ struct Clock {
     t: f32,
     opening: bool,
     rate: f32,
+    /// the playing entry loops the clip (the mode's wrap 0xef2532de, FUN_000cdc40): `t` wraps
+    /// instead of stopping at the clip's ends
+    looping: bool,
+    /// how many times a looping clock has wrapped since its entry played (for BF_DOOR_LOG)
+    laps: u32,
 }
 
 impl DoorState {
     /// A shut door: every clock at the start of its clip.
     fn new(door: bf_viewer::level_scene::Door) -> DoorState {
-        let clocks = door.clips.iter().map(|c| Clock { clip: c.name, duration: c.duration, t: 0.0, opening: false, rate: 1.0 }).collect();
+        let clocks = door.clips.iter().map(|c| Clock { clip: c.name, duration: c.duration, t: 0.0, opening: false, rate: 1.0, looping: false, laps: 0 }).collect();
         DoorState { door, clocks }
     }
 
     /// An anim entry plays `clip` forward or backward at `rate` (play_triggers.rs `Act::Anim`):
     /// that clip's clock, and the one for the leaves no clip names. An entry whose clip names none
     /// of the door's leaves plays them all, as the demo did before the clocks.
-    fn play(&mut self, clip: u32, opening: bool, rate: f32) {
+    ///
+    /// An entry that loops the clip (`looped`, #486) starts the clock over: at the clip's first
+    /// frame, or for a backward loop at its last (the game's player starts at time 0 and samples a
+    /// backward clip at its length less the time, FUN_00233f80), whether the entry is new
+    /// (FUN_000cdd10) or one already playing is shown again (FUN_000cde60 -> FUN_00234190 with a
+    /// play record that starts at 0: AC_PLAY; the data has no AC_RESUME loop). An entry that
+    /// doesn't loop it ends a loop and takes the clock on from where it is.
+    fn play(&mut self, clip: u32, opening: bool, rate: f32, looped: bool) {
         let named = self.clocks.iter().any(|c| c.clip == clip && clip != 0);
         for c in &mut self.clocks {
             if c.clip == 0 || c.clip == clip || !named {
-                (c.opening, c.rate) = (opening, rate);
+                (c.opening, c.rate, c.looping) = (opening, rate, looped);
+                if looped {
+                    (c.t, c.laps) = (if opening { 0.0 } else { c.duration }, 0);
+                }
             }
         }
     }
 
-    /// Whether any of its clips is playing forward now.
+    /// How long one loop of `clip` takes at `rate` (s): the clip's length over the time-scale, as
+    /// the clock laps it. None when none of the door's clocks has the clip.
+    fn period(&self, clip: u32, rate: f32) -> Option<f32> {
+        self.clocks.iter().find(|c| c.clip == clip && clip != 0).map(|c| c.duration / rate)
+    }
+
+    /// Whether any of its clips is playing forward now. A looping clip isn't opening anything.
     fn opening(&self) -> bool {
-        self.clocks.iter().any(|c| c.opening)
+        self.clocks.iter().any(|c| c.opening && !c.looping)
     }
 
     /// Whether its leaves have stopped blocking: some clip past 0.6 of its length. The door's
     /// collision is one flag (`Arena::set_door_open`: its triangles aren't told apart by leaf), so
     /// a gate stops blocking as its first leaf is up, the other still down for a while (e34's, 5 s),
     /// or for good (e16's h_e203f1ba opens the leaf of the panel that was used, and the panels go
-    /// dead): a doorway that shows an open half stays passable.
+    /// dead): a doorway that shows an open half stays passable. A looping clip never opens
+    /// anything (#486): m09's blade doors turn at every angle with their ring and hub plate solid
+    /// (`Arena::new` doesn't give those triangles the flag in any case).
     fn open(&self) -> bool {
-        self.clocks.iter().any(|c| c.t > 0.6 * c.duration)
+        self.clocks.iter().any(|c| !c.looping && c.t > 0.6 * c.duration)
     }
+}
+
+/// A looping clip's time after `step` s of its clock (the entry's time-scale already in): the
+/// time and how many times it wrapped. The player's time runs on by dt x the rate and past the
+/// clip's end restarts at the overshoot modulo the clip's length (FUN_00233d40, the wrap
+/// 0xef2532de: the overshoot less whole lengths, so there's no pause at the wrap). A backward
+/// loop runs the same clock and is sampled at the length less the time (FUN_00233f80, the
+/// request's backward flag), so here its time counts down and goes from 0 round to the length.
+/// A clip of no length stays at 0.
+fn loop_time(t: f32, step: f32, forward: bool, length: f32) -> (f32, u32) {
+    if length <= 0.0 {
+        return (0.0, 0);
+    }
+    // (the clip's own time, from its start: the played-back one counts down from the end)
+    let time = if forward { t } else { length - t };
+    let next = time + step;
+    if next < length {
+        return (if forward { next } else { length - next }, 0);
+    }
+    let over = next - length;
+    let whole = (over / length).trunc();
+    let wrapped = over - whole * length;
+    (if forward { wrapped } else { length - wrapped }, 1 + whole as u32)
 }
 
 /// The use key (E) and what it would act on now (see play_usables.rs for a wall panel or a
@@ -1783,12 +1834,21 @@ fn doors(time: Res<Time>, player: Res<Player>, doors: Option<ResMut<Doors>>, mut
         let DoorState { door, clocks } = d;
         let several = clocks.len() > 1;
         for c in clocks.iter_mut() {
-            // (BF_TEST_DOOR_SHUT: held shut whatever its triggers say, #346)
-            if c.opening && shut_door(door.name) {
+            // (BF_TEST_DOOR_SHUT: held shut whatever its triggers say, #346; a looping prop isn't
+            // a door that can be shut)
+            if c.opening && !c.looping && shut_door(door.name) {
                 c.opening = false;
             }
             let was = c.t;
-            c.t = if c.opening { (c.t + dt * c.rate).min(c.duration) } else { (c.t - dt * c.rate).max(0.0) };
+            // (a loop's clock wraps and runs on, `loop_time`; a door's stops at the clip's ends)
+            let laps = if c.looping {
+                let (t, laps) = loop_time(c.t, dt * c.rate, c.opening, c.duration);
+                c.t = t;
+                laps
+            } else {
+                c.t = if c.opening { (c.t + dt * c.rate).min(c.duration) } else { (c.t - dt * c.rate).max(0.0) };
+                0
+            };
             if c.t == was {
                 continue;
             }
@@ -1797,6 +1857,18 @@ fn doors(time: Res<Time>, player: Res<Player>, doors: Option<ResMut<Doors>>, mut
                 if let Ok(mut tr) = transforms.get_mut(leaf.entity) {
                     *tr = leaf.pose(c.t, c.duration);
                 }
+            }
+            // BF_DOOR_LOG: a loop's laps (one line each time its clock wraps: the time and the
+            // clip's second it restarts at; the period is the time between two of them, #486)
+            if laps > 0 {
+                c.laps += laps;
+                if std::env::var("BF_DOOR_LOG").is_ok() {
+                    println!("t {:.2}: door h_{:08x} clip h_{:08x} loop {} (x{}: t {:.3}/{:.3})", player.sim_time, door.name, c.clip, c.laps, c.rate, c.t, c.duration);
+                }
+                continue;
+            }
+            if c.looping {
+                continue;
             }
             // BF_DOOR_LOG: a door's leaves, each second of its clip (how far each sliding one has
             // slid; how far each other one has moved and turned); a door with several clips says
@@ -9703,26 +9775,86 @@ mod tests {
         let mut d = DoorState::new(Door { name: 1, centre: Vec3::ZERO, leaves: vec![leaf(10), leaf(20)], duration: 4.96, clips });
         assert!(!d.opening() && !d.open());
         // the first clip at the use: only its clock plays
-        d.play(10, true, 1.0);
+        d.play(10, true, 1.0, false);
         assert!(d.clocks[0].opening && !d.clocks[1].opening && d.opening());
         d.clocks[0].t = 0.6 * 4.96 - 0.01;
         assert!(!d.open());
         d.clocks[0].t = 0.6 * 4.96 + 0.01;
         assert!(d.open(), "one leaf up: the doorway is open (one collision flag for the door)");
         // the second 5 s later
-        d.play(20, true, 1.0);
+        d.play(20, true, 1.0, false);
         assert!(d.clocks[1].opening);
         // closing one clip leaves the other
-        d.play(10, false, 2.0);
+        d.play(10, false, 2.0, false);
         assert!(!d.clocks[0].opening && d.clocks[1].opening && d.clocks[0].rate == 2.0 && d.clocks[1].rate == 1.0);
         // a clip no leaf names plays every clock
-        d.play(99, true, 1.5);
+        d.play(99, true, 1.5, false);
         assert!(d.clocks.iter().all(|c| c.opening && c.rate == 1.5));
         // a door whose leaves no clip names has the one clock, which any clip plays
         let one = Door { name: 2, centre: Vec3::ZERO, leaves: vec![leaf(0)], duration: 1.2, clips: vec![DoorClip { name: 0, duration: 1.2 }] };
         let mut d = DoorState::new(one);
-        d.play(7, true, 1.0);
+        d.play(7, true, 1.0, false);
         assert!(d.clocks.len() == 1 && d.opening());
+    }
+
+    /// #486: a looping clip's clock wraps at the clip's end by the overshoot modulo its length (the
+    /// game's player, FUN_00233d40: no pause at the wrap), however many lengths a step covers; a
+    /// backward loop counts down and goes from 0 round to the length; a step that ends inside the
+    /// clip doesn't wrap.
+    #[test]
+    fn a_looping_clock_wraps_by_the_overshoot() {
+        let length = 23.966_67;
+        // (the blade doors: x24, one 15 fps capture frame is 1.6 clip seconds)
+        let step = 24.0 / 15.0;
+        assert_eq!(loop_time(0.0, step, true, length), (step, 0));
+        let (t, laps) = loop_time(length - 0.5, step, true, length);
+        assert_eq!(laps, 1);
+        assert!((t - (step - 0.5)).abs() < 1e-4, "{t}");
+        // a step of more than a length: the whole lengths are dropped, and counted
+        let (t, laps) = loop_time(1.0, 2.5 * length, true, length);
+        assert_eq!(laps, 2);
+        assert!((t - (1.0 + 0.5 * length)).abs() < 1e-3, "{t}");
+        // a long run agrees with the formula: 60 s at x24 and 1/15 s a step
+        let (mut t, mut laps) = (0.0f32, 0u32);
+        for _ in 0..900 {
+            let (n, l) = loop_time(t, 24.0 / 15.0, true, length);
+            (t, laps) = (n, laps + l);
+        }
+        let expected = (60.0f64 * 24.0) % length as f64;
+        assert!((t as f64 - expected).abs() < 0.01, "{t} against {expected}");
+        assert_eq!(laps, (60.0f64 * 24.0 / length as f64).floor() as u32);
+        // backward: from the clip's end the time counts down and comes round from 0 to the length
+        let (t, laps) = loop_time(length, step, false, length);
+        assert!((t - (length - step)).abs() < 1e-4 && laps == 0, "{t} {laps}");
+        let (t, laps) = loop_time(0.5, step, false, length);
+        assert_eq!(laps, 1);
+        assert!((t - (length - (step - 0.5))).abs() < 1e-4, "{t}");
+        // a clip of no length stays put
+        assert_eq!(loop_time(0.0, 1.0, true, 0.0), (0.0, 0));
+    }
+
+    /// #486: an entry that loops a clip starts its clock over (a backward loop from the clip's
+    /// end), such a door is never open however far the clock is, and isn't "opening" for a panel's
+    /// prompt; an entry that plays the clip once ends the loop and goes on from where the clock is.
+    #[test]
+    fn a_looping_clip_never_opens_its_door() {
+        use bf_viewer::level_scene::{Door, DoorClip, Leaf, LeafMotion};
+        let leaf = Leaf { entity: Entity::PLACEHOLDER, closed: Transform::IDENTITY, clip: 5,
+                          motion: LeafMotion::Slide { axis: Vec3::Y, travel: 1.0, curve: vec![], interval: 1.0 } };
+        let mut d = DoorState::new(Door { name: 1, centre: Vec3::ZERO, leaves: vec![leaf], duration: 23.96667, clips: vec![DoorClip { name: 5, duration: 23.96667 }] });
+        d.clocks[0].t = 9.0;
+        d.play(5, true, 24.0, true);
+        assert!(d.clocks[0].looping && d.clocks[0].t == 0.0 && d.clocks[0].rate == 24.0);
+        assert!((d.period(5, 24.0).unwrap() - 0.998_611).abs() < 1e-5);
+        d.clocks[0].t = 20.0;
+        assert!(!d.open() && !d.opening(), "a loop opens nothing, wherever its clock is");
+        // a backward loop starts at the clip's end
+        d.play(5, false, 24.0, true);
+        assert_eq!(d.clocks[0].t, 23.96667);
+        // played once again: an ordinary door from where it is
+        d.clocks[0].t = 20.0;
+        d.play(5, true, 1.0, false);
+        assert!(!d.clocks[0].looping && d.clocks[0].t == 20.0 && d.open() && d.opening());
     }
 
     /// #294: the controlled character settles to no heading of its own (a `face_yaw` a warp or a

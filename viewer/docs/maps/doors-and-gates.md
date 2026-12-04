@@ -8,7 +8,9 @@
   only when one of the level's anim-triggers that lists it plays its clip (#220, #125:
   [triggers.md](../triggers/README.md)): forward opens it, backward closes it (the opening played back), at
   the entry's time-scale; an open door stops blocking. There's no door flag: a door nothing
-  signals stays shut. What signals them, from the data:
+  signals stays shut. An object whose clip an entry *loops* (m09's blade doors, the fans and
+  other props: "Looping props" below) turns without end instead and is never a door that
+  opens. What signals them, from the data:
   * sdm_e34's eight doors: their plate (a box, `size` its half-extents: e.g. h_f214c88d, +-4 x 2
     x 2 round the doorway) admits any character; its ENTER_DETECTOR_FIRST, through a router,
     opens the door, its EMPTIED_DETECTOR closes it once the last one has been off it 0.2 s. The
@@ -54,13 +56,64 @@
     * Which objects are doors: one with a sliding part, as before. One whose parts on transform
       joints or hinges have channels of their kind is a door when an anim-trigger of its level
       plays it once (AM_FORWARD or AM_BACKWARD, with AC_PLAY or AC_RESUME:
-      `level_scene::played_once`). Those the level only loops (FORWARD_LOOP: the fans and other
-      props of e01, e16, e23, m03_a and the tutorial, m08_b's dish), which the runtime would play
-      once (triggers.md "Not done"), stay as placed, as they did. So does m09_b's AA gun
-      (h_0849d1d8): its gun hangs from its turning mount, and the demo places a compound's parts
-      one level deep. The other objects played once move as doors do and stop blocking past 0.6
-      of their clip: m07_c's dome, e16's prop h_e1dc5844, m08_b's special-use panel (never
-      played: #145).
+      `level_scene::Played`), and a looping prop when one loops it (below). m09_b's AA gun
+      (h_0849d1d8) stays as placed: its gun hangs from its turning mount, and the demo places a
+      compound's parts one level deep. The other objects played once move as doors do and stop
+      blocking past 0.6 of their clip: m07_c's dome, e16's prop h_e1dc5844, m08_b's special-use
+      panel (never played: #145).
+    * **Looping props** (#486). An object with parts its clips move that an anim-trigger's OPERATE
+      entry plays in a loop mode (AC_PLAY or AC_RESUME with AM_FORWARD_LOOP, 1, or
+      AM_BACKWARD_LOOP, 4: the mode table FUN_000cdc40 gives both the wrap 0xef2532de; 228
+      entries and 1 in the data) is in the door list too (`Played::loops`, `animates`), and its
+      clip runs without end. The clock steps by dt x the entry's time-scale (FUN_00233f80) and,
+      past the clip's end, restarts at the overshoot modulo the clip's length (FUN_00233d40: the
+      overshoot less whole lengths, so there is no pause at the wrap; play.rs `loop_time`). A
+      backward loop is sampled at the length less the time (the same function's backward flag),
+      so its clock counts down from the clip's end. The clock starts at the clip's first frame
+      (a backward loop's last) as the entry plays: FUN_00234190 starts the game's player with a
+      play record that starts at 0, and an entry played again restarts it (FUN_000cde60, case 0).
+      So one loop takes the clip's length over the time-scale. The pose is the doors' (the keys
+      blended as `Animated::pose`), which gives the game's uneven speed by itself: a rotation
+      clip with keys a quarter-turn apart, blended by the normalised lerp (FUN_00233b10), turns
+      slowest at its keys and fastest half way between them.
+      * **Never a door that opens.** A looping clip is left out of `DoorState::open` and
+        `opening`, and `Arena::new` gives the object's triangles no door flag (the object keeps a
+        slot in the arena's flags, so the two door lists line up): its collision is as placed and
+        never changes, whatever the clock says. An entry that plays the clip once ends the loop
+        (the clock goes on from where it is); `BF_TEST_DOOR_SHUT` doesn't hold a loop.
+      * **m09's blade doors** (the "green axe doors": a 12 m ring with a double axe turning in it,
+        each head ending in a glowing green band; 3 types, 7 objects, `todo/m09-axe-doors/leads.md`):
+        one clip of 23.9667 s, four keys on the axe part's transform joint (a full turn about the
+        ring's axis, positive about its local +X: counter-clockwise seen from the side the squad
+        stands on), from FIRST_UPDATE at the entry's time-scale: x24 for m09_b's B0 and B1 and
+        m09_c's C1 and C2 (one turn every 0.9986 s), x12 for m09_b's B2 and m09_x's X0 (1.997 s),
+        x30 for m09_c's C0 (0.799 s). The axe passes upright (its rest pose) and its opposite at
+        0.64 of its mean speed and level at 1.27 of it: 2 x atan2(f, 1 - f) degrees for the share
+        f of each half-turn (36.9 degrees a quarter of the way in, not 45). Its collision is the
+        ring and a flat hub plate about 1.7 m in radius round the axis (the blades and bands have
+        none), both solid at every angle. Not done: the kill (the damage spheres behind each door:
+        todo/drafts/m09-axe-doors-damage.md), the green bands' material (type h_15b68988:
+        alpha-blended, glowing; drawn opaque and lit) and the green haze (a `particle-fog-object`,
+        not read), so the demo's doors turn but look duller than the game's.
+      * **The other looping props** (43 objects in 9 levels; the door survey counted 42, with no
+        channel found for m08_b's dish). `BF_DOOR_LOG` lists each as `object h_<name> loops by
+        <trigger> on signal <n>: clip ... one loop every ... s`. By type, with the clip and its
+        length at the entry's time-scale:
+        * h_edab60c4, clip h_00f01b8e 4.917 s: a pumpjack (the tutorial's h_0cbffd71, e01 5, e16 10,
+          e23 4, m03_a 1, m03_c 2): x1 for 18 of them, x0.5 for 2, x0.7 and x1.4 for one each (e16),
+          and e23's one backward loop at x1;
+        * h_166c721a and h_f7ec638c, 2.417 s (e16 4 and e23 5; e01 1 and e23 1), x1: small turning
+          props, not looked at in play;
+        * h_ead1c899, 0.792 s: a wind turbine (the tutorial's h_e5b1f2c8 at x1; m03_a's five at x0.3,
+          2.64 s a turn);
+        * e05's radar dish h_f906a8a6 (seven hinge parts, 7.967 s at x0.5, 15.93 s a turn), e40's
+          h_0fc030ba (one hinge part, 11.967 s at x1) and m08_b's dish h_0f478d1c (four transform
+          parts, 59.958 s at x1).
+
+        34 of the 50 loopers (these and the blade doors) start on FIRST_UPDATE (signal 13), 14 on
+        ENTER_DETECTOR (e01 5, e16 2, e23 7: they start when their detector fires) and 2 (m03_a's)
+        on a TIMER_PULSE (8). Their look and rates are the data's: no take was looked up for them.
+      * The oscillating modes (2, 5) are still read as once (no level uses them).
     * Each clip of a door runs on a clock of its own (#262, play.rs `DoorState` and `Clock`): an
       anim entry plays one clip forward or backward at its time-scale, and the leaves that clip
       names (`Leaf::clip`) follow that clock alone, as the game plays each clip on its own. A gate
@@ -105,7 +158,8 @@
     each door's anim-trigger fired at 2 s with `BF_TRIGGER_FIRE=<trigger>,<signal>,2`, 15 fps):
     * `BF_DOOR_LOG` on m09_b, m09_c, m08_a, m01_a, m05_a, m05_y, e06 and e10 lists every door of
       the survey's tables for them, with "n on transform joints, m on hinges"; m09_b's AA gun
-      and the looping props aren't doors.
+      isn't a door, and the looping props weren't until #486 (they are listed as loops, never
+      opening).
     * m09_c's Shrike door h_1ced0204 (`BF_MAP=m09_c BF_TEST_GOTO=2,-271.6,2,-271.6
       BF_TEST_FREECAM=0.3,0,12,-271.6,-90,-3 BF_TRIGGER_FIRE=h_faf72c55,0,2`): open from 2.00 to
       5.27 s (its 3.29 s clip); frames 29-52 show the iris opening from its centre, its segments
@@ -135,3 +189,37 @@
       m08_b's panel; sdm_e10 gains e10's two 8-part doors and mp8 its eight (opened at its start:
       FIRST_UPDATE, x1 and x100). m07_c's dome moves by the log (2.13 m over 6.17 s), but no
       camera spot tried showed it.
+  * Verified (#486; `--test` for the free camera, `BF_NO_SQUAD=1 BF_NO_HUD=1 BF_SCRIPT=off BF_DOOR_LOG=1`,
+    15 fps, the unit tests `a_looping_clock_wraps_by_the_overshoot` and
+    `a_looping_clip_never_opens_its_door` in play.rs):
+    * B1 with the camera on the ring's axis (`BF_MAP=m09_b BF_TEST_FREECAM=0.3,-412.51,-4.44,130.40,-60,0`):
+      it turns counter-clockwise on screen, 16.0 to 30.5 degrees a frame (the formula: 16.0 to
+      30.4, against 24 for an even turn); registering each frame on the next over an annulus
+      round the axis gives turns within 0.26 degrees of the formula, 0.16 rms over 20 frame pairs.
+      B2 (x12, `BF_TEST_FREECAM=0.3,-11.77,10.59,-341.23,-135.2,0`): 8.0 to 15.5 degrees against
+      7.8 to 15.3 (0.17 rms over 49 pairs; slowest near upright, fastest level).
+    * 60 s in (`BF_CAPTURE_FRAMES=902 BF_CAPTURE_EVERY=450`): B1's picture at frame 900 is turned
+      +6.00 degrees from frame 16's of the short run (the formula: +5.93), frame 450's -9.50 (the
+      formula: -9.61): the clock doesn't drift over its sixty wraps.
+    * `BF_DOOR_LOG`'s period per door: m09_x's X0 1.9972 s, m09_b's B0 0.9986, B1 0.9986, B2
+      1.9972, m09_c's C0 0.7989, C1 0.9986, C2 0.9986; one "loop n" line per wrap.
+    * Against the game: #82's take01, the still camera on B1 (v 14-40 s, the bands' orientation
+      in each of 1560 pictures at 60 fps): counter-clockwise on screen, one turn per 1.0100
+      video seconds, 0.9931 game seconds by that take's clock (0.9833 game seconds per video
+      second), against 0.9986 s from the data: 0.55% apart. The keyed turn fits the band angles
+      with 8.4 degrees rms, an even turn with 10.9, and the period is sharp (33 degrees rms at
+      0.9986 video seconds). take03's startup shot (#232, from its cut at v 65.57): the same
+      ring, hourglass axe and green bands as the demo's cutscene at the same shot times
+      (the bands translucent there, opaque in the demo).
+    * Collision unchanged: the arena's statistics on m09_b, m09_c and m09_x are the same as
+      before the change (m09_b: 144952 triangles, 740 door leaves), and walks into B1's ring, on
+      the axis and from the side, give the same positions frame by frame (`BF_MOVE_LOG`).
+    * Regression (frames compared with `tools/capture_diff.py frames` against main's exe): sdm_e34's
+      door walk (150 frames), the tutorial's gate (150) and m09_c's Shrike door (100) have 0
+      pictures different, and their door lines are the same but for the new loop lines. Two runs
+      of the new build with the same hooks: 0 of 60 pictures differ.
+    * The tutorial's pumpjack and wind turbine move, and e05's radar dish turns about its mast
+      (free-camera captures). Not looked at in play: m08_b's dish, e40's prop and
+      the two small types in e01, e16 and e23 (h_166c721a, h_f7ec638c), listed with their periods
+      only; and the loopers that start on ENTER_DETECTOR or a TIMER_PULSE, whose triggers weren't
+      fired.
