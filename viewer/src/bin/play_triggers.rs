@@ -57,7 +57,11 @@
 //!  * anim-trigger (0x204d00, FUN_00204bb0): OPERATE plays its entry's clip on its first object,
 //!    forward or backward (wwit-debugging) at its time-scale, ANIM_START / ANIM_BACK_START to its
 //!    targets when the way it plays changes. The doors (play.rs `doors`) are what it moves, each
-//!    clip on a clock of its own (#262).
+//!    clip on a clock of its own (#262). An entry whose mode loops the clip (AM_FORWARD_LOOP,
+//!    AM_BACKWARD_LOOP: the blade doors of m09, the fans and other props, #486) turns its object
+//!    on without end, and plays on from where it is when it is played again; the object is never
+//!    a door that opens. The oscillating modes (2, 5; no level uses them) are still read as a
+//!    plain forward or backward play, and a command but AC_PLAY and AC_RESUME isn't run.
 //!  * sound-trigger and dialog-trigger (#223, play_sound_triggers.rs; 0x206450 / 0x206690,
 //!    0x206d20 / 0x206ee0): PLAY_SOUND plays a sound library entry (alike everywhere, or at its
 //!    place with its distances; only near a player with h_15bc1769), PLAY_DIALOG queues it on
@@ -472,8 +476,9 @@ struct Live {
 /// What the triggers ask of the world this frame (`run` does it after their updates).
 enum Act {
     /// an anim-trigger's clip on its object (FUN_00204bb0's request to world+0x1f4): which way,
-    /// how fast, its AC_ command
-    Anim { trigger: usize, object: u32, clip: u32, backward: bool, rate: f32, command: i64 },
+    /// how fast, its AC_ command, and whether its mode loops it (AM_FORWARD_LOOP, AM_BACKWARD_LOOP:
+    /// the mode table FUN_000cdc40 gives them the wrap 0xef2532de, #486)
+    Anim { trigger: usize, object: u32, clip: u32, backward: bool, rate: f32, command: i64, looped: bool },
     /// a spawn-trigger's copy of its template at its transform, named `copy`; characters fade
     /// in over `fade` s (char+0x73c = h_eeae96e7, FUN_00209620 -> FUN_0011bd00)
     Spawn { trigger: usize, template: u32, copy: u32, at: Mat4, fade: f32 },
@@ -1057,7 +1062,7 @@ pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Trigge
         let acts = std::mem::take(&mut tr.acts);
         for a in acts {
             match a {
-                Act::Anim { trigger, object, clip, backward, rate, command } => {
+                Act::Anim { trigger, object, clip, backward, rate, command, looped } => {
                     let Some(d) = doors.as_deref_mut().and_then(|d| d.list.iter_mut().find(|d| d.door.name == object)) else {
                         if tr.log {
                             println!("t {now:.2}: {}: clip h_{clip:08x} on {}: not an object the demo animates", tr.label(tr.live[trigger].t.name), tr.label(object));
@@ -1074,10 +1079,18 @@ pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Trigge
                     // ANIM_BACK_START reaches: play_sound_triggers.rs)
                     // (the clip's own clock, `DoorState::play`)
                     let opening = !backward;
-                    d.play(clip, opening, rate);
+                    let carried = d.play(clip, opening, rate, looped);
                     if tr.log || std::env::var("BF_DOOR_LOG").is_ok() {
-                        println!("t {now:.2}: door {} {} (clip h_{clip:08x} x{rate}) by {}", tr.label(object), if opening { "opens" } else { "closes" },
-                                 tr.label(tr.live[trigger].t.name));
+                        let by = tr.label(tr.live[trigger].t.name);
+                        if looped {
+                            // (a loop: its clip's length over the time-scale is one lap of the clock;
+                            // one that was running isn't started over, `DoorState::play`)
+                            let period = d.period(clip, rate).map_or(String::new(), |p| format!(": one loop every {p:.4} s"));
+                            println!("t {now:.2}: door {} {} {} (clip h_{clip:08x} x{rate}{period}) by {by}", tr.label(object),
+                                     if carried { "goes on looping" } else { "starts looping" }, if opening { "forward" } else { "backward" });
+                        } else {
+                            println!("t {now:.2}: door {} {} (clip h_{clip:08x} x{rate}) by {by}", tr.label(object), if opening { "opens" } else { "closes" });
+                        }
                     }
                 }
                 Act::Spawn { trigger, template, copy, at, fade } => {
@@ -1883,7 +1896,7 @@ impl Triggers {
         }
         let Some(&object) = self.live[i].t.objects.first() else { return };
         let e = &self.live[i].t.entries[j];
-        let (command, mode, clip, rate) = (e.anim_command(), e.anim_mode(), e.anim_clip(), e.time_scale());
+        let (command, mode, clip, rate, looped) = (e.anim_command(), e.anim_mode(), e.anim_clip(), e.time_scale(), e.anim_loops());
         let backward = mode >= data::AM_BACKWARD;
         if command == data::AC_PLAY || command == data::AC_RESUME {
             let ClassState::Anim { backward: last } = &mut self.live[i].state else { return };
@@ -1898,7 +1911,7 @@ impl Triggers {
                 self.send(i, Ev::new(s, 0));
             }
         }
-        self.acts.push(Act::Anim { trigger: i, object, clip, backward, rate, command });
+        self.acts.push(Act::Anim { trigger: i, object, clip, backward, rate, command, looped });
     }
 
     /// 0x200d70: a destroyer (its handler goes on to its entries once its base actions have
