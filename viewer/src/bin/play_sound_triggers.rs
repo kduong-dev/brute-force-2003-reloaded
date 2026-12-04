@@ -578,14 +578,15 @@ fn speakers(mut tr: ResMut<Triggers>, mut player: ResMut<Player>, mut squad: Res
 /// (the player's, its feet) and indoors when it stands indoors (`indoors`). So the indoor and
 /// outdoor sound-triggers' first update finds it as the game's does: a character's ground record
 /// is filled as it's placed (FUN_001154b0 -> FUN_0012dc00). For any other camera, a cutscene's
-/// (play_script.rs, #222), FUN_00178c10 gives the listener the camera's own transform and leaves
-/// its indoors as it was: the cutscene's 3D sounds are heard from its camera (the opening's lava
-/// pit from its lava shot). BF_TRIGGER_LOG or BF_SOUND_LOG: each change indoors or out.
+/// (play_script.rs, #222) or a turret's the player runs (play_turret_control.rs `listener`,
+/// #477), FUN_00178c10 gives the listener the camera's own transform and leaves its indoors as it
+/// was: the cutscene's 3D sounds are heard from its camera (the opening's lava pit from its lava
+/// shot), the turret's from its view. BF_TRIGGER_LOG or BF_SOUND_LOG: each change indoors or out.
 fn listener(mut tr: ResMut<Triggers>, map: Res<MapLevel>, game: Res<GameData>, player: Res<Player>, cutscenes: Res<script::Cutscenes>) {
     if tr.live.is_empty() {
         return;
     }
-    if let Some(at) = cutscenes.camera_at() {
+    if let Some(at) = cutscenes.camera_at().or_else(turret_control::listener) {
         tr.sound.listener = Some(at);
         return;
     }

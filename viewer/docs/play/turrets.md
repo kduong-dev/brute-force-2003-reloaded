@@ -47,7 +47,8 @@ to 1-3 cm. Nothing else in the levels is drawn otherwise.
 **The hinges** (`TurretHinges`): the type's `rotation-object-name` and `elevation-object-name`
 parts, both at 0 (the constructor FUN_00229720 zeroes the wanted angles, FUN_00235c00 a new
 joint's value). `pose_turrets` puts the drawn parts where the hinges say whenever they change;
-nothing turns them yet (#477, #480). The collision stays where the parts rest.
+`slew_turrets` turns them toward the wanted angles (#477, Turrets 3; a turret's own targets are
+#480's). The collision stays where the parts rest.
 
 **The team** (turret+0x1c0): the placement's `item-alignment` (0x14a0a0), else the type's
 `alignment-type` (the create, 0x229610). All 49 give 1, the enemies'.
@@ -115,7 +116,8 @@ gun h_0849d1d8, m08_b's h_0f478d1c) are still placed one level deep.
 
 **Order.** The systems run in a schedule of their own, `TurretUpdate` (play_turrets.rs), right
 after play_special_use.rs `SpecialUpdate` and before `PostUpdate`, chained: `find_turrets`, a
-sync point, `pose_turrets`, `pay_rewards`; none in `OnEnter`. Bevy sorts a schedule from its
+sync point, `pose_turrets`, `pay_rewards` (since #477 `pay_rewards`, `slew_turrets`, `pose_turrets`:
+Turrets 3 has the whole order); none in `OnEnter`. Bevy sorts a schedule from its
 whole graph, and new systems change the order it walks it in
 ([captures.md](../testtools/captures.md), `BF_SCHEDULE_DUMP`): in `Update` they reordered its
 other systems and the maps without turrets didn't capture as main did (the tutorial's three
@@ -223,14 +225,15 @@ The demo's first-person view (P) is suspended as it is under a cutscene's camera
 The controller keeps the turret's team to give back (controller+0x34) and sets its countdown to 3.0
 and its zoom to 1.0. These and the rest of its fields are `Session`'s, which #477-#479 build on;
 `Session::view` gives the view's eye and turn, and `TurretControl::slot_view` the player slot's view
-(the turret's, else `camera::view` on the body) for #477's aim.
+(the turret's, else `camera::view` on the body), for the readers below that come to need it.
 
 **The view** (`place_view`). It is a new follow camera (`camera::follow_object`) on 0x22a610's five
 values:
 * the pivot: 1.0 m over the turret's root, the pitch hinge itself on the human turret;
 * the frame: built (FUN_0001d0c0) from muzzle 0's aim, turret+0x274: the negated z column of its
   hardpoint's world frame (FUN_0022e780, `Turrets::aim`), unless the weapon is given an aim point,
-  which turns it to that point (FUN_0022e5b0: none yet, #477);
+  which turns it to that point (FUN_0022e5b0: a turret a player runs has none, 0x22a242 and
+  0x22a2e8, Turrets 3);
 * the boom: (0, 0.5, 0.86) x 2.0 m in that frame, 1.0 m above the hinge and 1.72 m behind it, so the
   view turns with the barrels;
 * the field: `turret_camera`'s 60 degrees across the 4:3 picture (`Game::follow_camera_fovs`),
@@ -288,27 +291,20 @@ Y in the menu do nothing to it, and the clock stands (take14, take15). BACK open
 over the turret with the clock stopped (take33), as anywhere.
 
 **Not here:**
-* the aim and the fire, the auto zoom, and the turret going to the player's team on its first shot
-  (#477); a second take-over starts at rest (take18), which the demo's turret, never turned yet,
-  always is;
+* the aim and the fire, the auto zoom, and the turret going to the player's team on its first shot:
+  Turrets 3 below (#477), with the turn back to rest after a session (take18);
 * the turret's HUD: the prompts, the rings and the banner (#478);
 * Y's reprogram and the self-destruct (#479);
 * the turret's own AI, which the take-over turns off and the end back on (#480);
 * what the squad does meanwhile;
-* the sound listener on the turret's view (for #477): FUN_00178c10 gives the listener a camera's
-  own transform when its target isn't a character, so the game hears the world from the turret's
-  view, the turret's own shots among it (its muzzle effect h_fa4e6419's sound h_f06a5d1b: falloff
-  20, max distance 80 m, sounds-e05.xml). The demo's listener stays at the body's feet (play.rs's
-  world sounds, play_sound_triggers.rs `listener`);
 * a body the follow camera had faded (the cover rule, `step_alpha`) when the player takes the
   turret keeps that alpha while it is left: the forced cut skips `step_alpha` (play_camera.rs
   `update`). e05's Hawk isn't faded at the console (the demo's camera doesn't meet that wall), so
   this is for m09's consoles, untested.
 
 **Readers that key to the body.** While a session runs these still work from the body or its
-follow camera, and #477 is to move the ones that matter to the slot's view
-(`TurretControl::slot_view`):
-* the sound listener (above);
+follow camera (the sound listener moved to the turret's view with #477, Turrets 3 below); the
+ones that come to matter are to read the slot's view (`TurretControl::slot_view`):
 * a blast's shake, measured from the follow camera's eye (play_missile.rs `shake` from
   `camera::view`), and the effects' shakes, measured from the controlled character
   (play_effects.rs `shake_view`, `reach_point`). Whether the game's turret view shakes at all isn't
@@ -317,10 +313,15 @@ follow camera, and #477 is to move the ones that matter to the slot's view
   autopilot's aim), and the systems in `Update` after play.rs `follow_camera` that read the main camera
   (play_reticle.rs `update_reticle`, play_targeting.rs `update_marker`), which see the body's camera
   that frame: `place_view` replaces it later, in `TurretUpdate`. Their output is the HUD's, hidden
-  meanwhile, and the body's shots, blocked.
+  meanwhile, and the body's shots, blocked;
+* the depth fade of the characters between the camera and the one it follows (play_camera.rs
+  `body_alpha`, FUN_00116340; play_stealth.rs draws them by it): it measures from the body's
+  camera, cut every frame at the body. Whether the game's turret view fades anyone (its target
+  isn't a character) isn't traced.
 
 **Order.** `control` (the end, then the triggers' take-overs, then the HUD and the body's camera)
-and `place_view` run chained in play_turrets.rs's `TurretUpdate`, after `pay_rewards`. The other
+and `place_view` run in play_turrets.rs's `TurretUpdate`, after `pay_rewards` (since #477 with the
+gunner, the slew and the pose between them: Turrets 3). The other
 changes are in existing systems' bodies, reading `turret_control::connected` (a static), so every
 other schedule runs main's systems in main's order. play.rs `end_play` (OnExit) takes the session's
 and the HUD flag's resources for `leave_map`.
@@ -432,3 +433,199 @@ BF_TEST_GO_AT=99 BF_TEST_USE=2.0,0.6 BF_TURRET_LOG=1`.
 * `cargo test` runs two checks:
   * `aim_frame_looks_along_the_direction`: FUN_0001d0c0's frame is bevy's `looking_to`'s;
   * `e05_rest_view`: 0x22a610's pose at rest is within 5 mm of rest_pose.md's eye.
+
+### Turrets 3: aiming and firing a taken turret (#477)
+
+`src/bin/play_turret_gun.rs`, with the slew in `play_turrets.rs` (`slew_turrets`, `TurretAim`,
+`TurretWeapon`), the bolts' launch in `play_bolts.rs` (`launch`, `Launcher`), the turret's weapon in
+`bf/weapon.rs` (read from its own `<base weapon-type>`), the auto zoom's flag in `bf/turret.rs` and
+the sound listener in `play_turret_control.rs` (`listener`). Read from `default.xbe` (each function
+cited in the code has a row in the [code map](../code-map/README.md): weapons-and-projectiles.md's
+`FUN_0022a7c0`, `FUN_0022a530`, `FUN_0022a5c0`, `FUN_00229fe0`, `0x22a1f0`, `0x22a700`,
+`0x22acf0`, `FUN_0022b6d0`, `FUN_0022d330`, `FUN_0022ec90`, `FUN_0022f2a0`, `FUN_0022f0e0`,
+`FUN_0022f5e0`, `FUN_0022f170` and `FUN_0022bac0`; other.md's `FUN_001f3250`, `FUN_001f29c0`,
+`FUN_001f3400`, `FUN_001f2cf0`, `FUN_0006c6f0` and `FUN_0001fb30`; levels-and-triggers.md's
+`FUN_00234dc0`; sound.md's `FUN_00178c10`) and from `todo/233-campaign-turrets/leads2.md` §2-§4,
+checked against #233's takes 25-37 (made with the sticks pushed to all four ends first) and #145's
+take01 (sticks never moved). Below, a take named alone is #233's.
+
+**The sticks** (`Pad`, `Tracker`). As the pad device reads them (FUN_001f3250): a stick's word as
+(word + 0.5) / 32767.5, up negative; a dead zone of 0.24, grown by 0.2 for each of the four
+directions the stick hasn't yet been pushed half way in since the pad was opened (FUN_001f29c0:
+0.432 on a stick never moved), taken off the stick's length with the rest rescaled (FUN_001f3400).
+The trigger is its byte / 255, with no dead zone (FUN_001f2cf0). The demo's sticks start pushed all
+four ways, as the takes' were; `BF_TEST_STICK_FRESH=1` starts them never moved, as #145's take01's.
+
+**The aim** (`gunner`, FUN_0022a7c0). Both sticks aim: x is the right stick's x plus the left's, y
+likewise, each held to +-1 and cubed. The wanted yaw loses x^3 x dt / zoom and wraps through +-180
+degrees, with no stop (FUN_0022a5c0); the wanted pitch gains y^3 x the aim-invert sign x dt / zoom,
+held to the pitch hinge's range, 19.8 degrees up and 23.33 down on the human turret (FUN_0022a530).
+So a full push asks 57.3 degrees a second and a 0.5 push 2.3. The rest of the pad does nothing to
+the turret (take33, take36): A ends the session and BACK opens the objectives (Turrets 2), and the
+body's controls are off. The mouse turns the wanted angles as it turns the aim in play.
+
+**The slew** (`slew_turrets`, FUN_00229fe0: every living turret, every frame, taken or not). Each
+hinge turns toward its wanted angle by the wrapped error held to its type's rate x dt (45 degrees a
+second on the human turret's yaw, 90 on its pitch and on both of the Shrike turret's), past a dead
+zone of 0.1 degree with a player and 1 degree with its own AI, and kept in its joint's limits
+(FUN_00234dc0). So the barrels trail a full push (57.3 asked, 45 given) and catch up after it, and a
+wanted yaw more than half a turn ahead is reached the short way round: with the stick held, the
+barrels turn back. The take-over starts the wanted angles at the hinges (0x22acf0), so a turret
+starts where it points. A turret on its own wants 0 and 0 (its targets are #480's), so one the
+player has left turns back to rest at its rates (take18: -4.3 degrees to 0 in 0.1 s). The drawn
+parts follow (`pose_turrets`), and the view with the barrels (`place_view`, Turrets 2). The
+collision stays at rest.
+
+**The auto zoom** (the type's `enable-auto-zoom`, on all four types). The trigger t takes the zoom
+toward 2 t^2 + 1, up at t^3 a second and held at the target; above it, down at 1 a second with t at
+most 0.1 and at 0.5 with it held over that, never under 1.0. A full pull zooms from 1.0 to 3.0 in
+2 s, the view's 60 degrees across to 21.79 (FUN_0006c720), and back in 2 s after the release; a
+pull of 0.3 zooms a little (toward 1.18 at 0.027 a second) and fires nothing. The aim is divided by
+the zoom the view was drawn at (FUN_0006c6f0): 19.1 degrees a second at 3.0.
+
+**The fire.** A trigger over 0.4 (FUN_0022a7c0: a byte of 102 is, 92 isn't) sets the turret's fire
+request and puts the turret on the player's team (`Turret::team`, +0x1c0), where it stays until the
+player leaves it (0x22acf0 gives back the team it had when taken: Turrets 2). The turret's update
+makes the request its weapon's fire flag after the weapon has run (0x22a1f0), so a shot leaves a
+game frame after the pull. The weapon's fire loop is the hand guns' (play_shots.rs `FireState`, in
+30 Hz game frames), with the turret "scoped" while a player runs it (0x22a700): the cooldown is
+1 / 12 s (the scoped rate, h_019c314a), which the 30 Hz frames make a shot every third frame,
+0.1 s. A held trigger fires a frame after the pull and every 0.1 s after that; a tap of a frame
+fires one. The clip never empties (ammo-count -1, FUN_0022fe00). The accuracy starts at 80 on a
+turret never taken (FUN_0022d330); while the player runs it its cap is the scoped 100, it climbs 1
+a second while the gun rests and holds while it fires, and leaving puts the cap back to the
+record's 90 (0x22acf0). The spread is the hand guns' (0.03 degrees a point under 100).
+
+**The muzzles and the flash.** The shots leave from the two barrels in turn: the weapon's muzzle
+index moves on after each (FUN_0022f5e0). A turret never fired starts at 0 (FUN_0022d330): hp_fire1,
+on the right as the view sees it. The takes' turret had fired on its own before their snapshot and
+starts on the left. The muzzle effect (the weapon's h_fd88830d: laser_muz_turret_green and the light
+light_muz_laser on the human turret) plays at the barrel the index moved to, the one the next shot
+leaves from, opposite the bolt's, on every shot: FUN_0022f170 starts it each time because the
+weapon's rate and effect rate are both 4 (FUN_0022b6d0's bit 0x40), at the scoped 12 a second too.
+Its sound h_f06a5d1b plays at the muzzle with it.
+
+**The shots** (FUN_0022bac0, play_bolts.rs `launch`). A bolt from the muzzle along the barrel,
+turned by the spread (a player's turret has no aim point: 0x22a242 drops its target, 0x22a2e8 its
+aimed bit), at the bullet's 100 m/s for its 100 m, rolling the Damage's 5 to 10 LASER with no
+holder's factors (FUN_0022c940). It hits as every bolt does (play_bolts.rs). **The hits follow the
+code and aren't confirmed: no take films one** (spec2's S4 isn't staged). The game's shooter is the
+turret's weapon, with no holder; the demo's bolts need a character, so the body stands in: a bolt
+never meets the body, and a character it hits takes it as the player's shot.
+
+**The sound listener** (FUN_00178c10). While a session runs the listener is the turret view's eye
+(`turret_control::listener`, set by `place_view`): the view's camera has no character for a target,
+so the game hears from the camera's own place, as under a cutscene's camera. play.rs `play_sounds`,
+play_sound_triggers.rs `listener` and play_effects.rs `start_effects` take it over the body's place.
+On e05 the body stands 86 m from the turret, past the muzzle sound's 80 m: heard from the body, the
+shots would be silent.
+
+**When nothing runs.** The aim, the zoom and the fire are FUN_0022a7c0's case 3: not for a dead
+turret, nor for one being reprogrammed (#479), nor under a menu or a stopped clock (the session
+stands, Turrets 2).
+
+**Order.** In `TurretUpdate`: `find_turrets`, `pay_rewards`, `control` (play_turret_control.rs),
+`gunner` (play_turret_gun.rs), `slew_turrets`, `pose_turrets`, `place_view`. The gunner runs the
+weapon's frames before the slew, as the turret's update runs its weapon first, so a shot leaves
+where the barrels pointed before the frame's turn. `pay_rewards` moved ahead of `pose_turrets`
+(they share nothing). No system is added outside `TurretUpdate`: the listener is read from a static.
+
+Test hooks (the times are the controlled character's sim time, s):
+* `BF_TEST_RSTICK=<s>,<x>,<y>[,<hold s>][;...]` pushes the right stick to (x, y) (right and up
+  positive, -1..1) from each time for its hold (1 s without one); `BF_TEST_LSTICK` the left;
+  `BF_TEST_RT=<s>,<pull>[,<hold s>][;...]` pulls the right trigger (0..1).
+* `BF_TEST_STICK_FRESH=1` starts the sticks never moved (the dead zone 0.432 until pushed).
+* `BF_TURRET_LOG=1` adds the take-over's muzzle, accuracy and hinges, the team change and each shot
+  (its muzzle, the cooldown, the accuracy, the next muzzle); `=2` the gunner every frame (the
+  controls as pushed and as read, the trigger, the wanted angles, the hinges, the zoom).
+  `BF_SHOT_LOG=1` logs each bolt.
+* In play: the mouse turns the wanted angles (0.004 rad a pixel over the zoom), WASD is the left
+  stick at a full push, the left button a full pull, and a game pad's sticks and right trigger are
+  read as they are.
+
+Verified (`BF_MUTE=1 BF_BACKGROUND=1`, fixed-step captures; the own-bypass recipe of Turrets 2 with
+the hooks below, the take-over at 10.80 s, a take's inputs at its own times + 10 s):
+* **The stick curve** (take25's pushes, right stick x, 1.2 s each: `BF_TEST_RSTICK="12.0,0.25,0,1.2;
+  14.7,-0.25,0,1.2;..."` up to 1.0, `BF_TURRET_LOG=2`). The wanted yaw moved 0, 0.208, 0.642, 2.753,
+  7.307, 20.776 and 68.755 degrees for 0.25, 0.35, 0.40, 0.50, 0.60, 0.75 and 1.0, the formula's to
+  0.005. Take25 measured 0, 0.201, 0.636, 2.64-2.70, 7.20-7.21, 19.97-20.65 and 65.5-67.5, 3-5 %
+  under as its pushes ramp in over 0.2 s. At a full push the barrels are 14.8 degrees behind at the
+  release and reach the wanted yaw 0.33 s after it (take34: up to 12 degrees behind, up to 0.5 s).
+* **The limits and the wrap** (take37's: `BF_TEST_RSTICK="12.0,0,1,8;22.0,0,-1,8;32.0,1,0,20;
+  54.0,-1,0,20"`). The wanted pitch stops at -19.800 and +23.330, the take's values. The yaw runs on
+  through +-180, and with the stick held the barrels turn back once the wanted yaw is half a turn
+  ahead: 14.6 s into the push (46.6 s; 180 degrees over the 12.3 a second it gains), the take's
+  15 to 16 s into its own (between 37 and 38 s; its full push asked about 56 a second).
+* **Both sticks, the diagonal and the zoomed turn** (`BF_TEST_RSTICK="12.0,0.7,0.7,1.2;16.0,1,0,1.2;
+  36.0,1,0,1.0" BF_TEST_LSTICK="20.0,1,0,1.2;23.0,-1,0,1.2;26.0,0,-1,1.2;29.0,0,1,1.2"
+  BF_TEST_RT="33.0,1.0,6.0"`).
+  * The diagonal turns the yaw 19.5 degrees a second (take34: 19) and takes the pitch to its upper
+    stop.
+  * The left stick turns as the right, 68.755 degrees a push, and takes the pitch to both stops
+    (take35).
+  * The zoom rises 1.0 a second to 3.0 at 35.0 s; after the release at 39.0 s it is 1.933 at 40.0 s
+    and 1.0 at 41.0 s (take31: 1.0 a second up and down).
+  * The turn at zoom 3.0 is 19.1 degrees a second (take31: 18.7).
+* **The fire** (take28's input: `BF_TEST_RT="12.0,1.0,8.0" BF_TURRET_LOG=1 BF_SHOT_LOG=1`).
+  * 80 shots from 12.07 s to 20.00 s, one every 0.1 s, the muzzles in turn from 0, the team 1 to 0
+    at the first. Each is a bolt at 100 m/s that ends at its life's end, 96.7 m out (nothing to hit:
+    no hostiles).
+  * Take28: one every 0.1 s of game time, 42 over its 8 s hold (the game ran at about half speed
+    under the hooks), the team 1 to 0 at the first, the muzzle index changing each shot.
+  * On screen (frames 180-183 against take28's first shots at 2.47-2.60 s): the green bolt leaves
+    one barrel and the flash glows at the other. At zoom 3 (frame 240 against take28 at 7.0 s) the
+    view frames the same ridge, the bolts flying toward it.
+* **The threshold and the taps** (`BF_TEST_RT="12.0,0.3,1.0;14.0,0.36,1.0;16.0,0.40,1.0;
+  18.0,1.0,0.0667;20.0,1.0,0.1333;22.0,1.0,0.2;24.0,1.0,0.4"`).
+  * 0.3 and 0.36 fire nothing; 0.40 (byte 102) fires from 16.00 s and changes the team there
+    (take30, take32).
+  * Taps of 1, 2, 3 and 6 frames fire 1, 2, 2 and 4 shots (take29: a tap always fires at least one).
+  * The accuracy is 85.23 at the first shot (80 at the take-over, up 1 a second), the same through
+    the hold, then up 1 a second between taps (take28: 90.63 from its first shot to its last).
+* **The muzzle sound** (`BF_TEST_RT="12.0,1.0,0.3" BF_SOUND_LOG=1`, muted): h_f06a5d1b at each
+  shot's flash, at the muzzle, 3.7 m from the listener, the view's eye. Heard from the body it would
+  be 86 m off, past the entry's 80 m.
+* **Leaving and taking it again** (`BF_TEST_RSTICK="12.0,1,0,1.0;12.0,0,1,1.0" BF_TEST_RT="13.5,1.0,0.3"
+  BF_TEST_VB=36,15.0 BF_TEST_USE="2.0,0.6;16.0,0.6"`: a turn right and up, three shots, A, a
+  second bypass). The turret turns back to rest on its own: the second take-over, at 24.20 s, reads
+  its hinges at -0.296 and 0 degrees (the yaw stopped inside its AI's 1 degree dead zone, take18's
+  rule), its team the 1 it had when first taken (0x22acf0), its next muzzle 1 after the three
+  shots, and its accuracy 90, the record's cap again.
+* **#145's take01** (sticks never moved: `BF_TEST_STICK_FRESH=1 BF_TEST_RSTICK="14.0,0.5,0,1.2;
+  16.5,0,0.5,1.2" BF_TEST_RT="19.0,1,0.5"`, frames paired by the cut). The two slow turns are
+  small, 0.46 and 1.04 degrees through the fresh dead zone (0.384, then 0.336; the take's 6.25 and
+  13.6 px), and the frames after them frame the courtyard as the take's do. The zoom goes to 1.5 and
+  back, and the 0.5 s pull fires six shots, as the take's. The demo's first shot comes in the frame
+  of the pull; the take's is heard 0.155 s after its pad command and seen at 19.27 s (xemu's
+  input and audio delay, not measured apart).
+* **No turret taken: the same as main** (against main's 385c630, `tools/capture_diff.py frames` and
+  `state`, 150 frames each).
+  * e34 (`BF_TEST_GOTO=-53.56,30.81,-50.69,36.29 BF_TEST_FIRE=1`), e01 (`BF_TEST_FIRE=1`), the
+    tutorial (`BF_TEST_GOTO=-15.6,-87.4,-60,-75`), e05 (`BF_TEST_FIRE=1`) and Hawk's walk to e05's
+    console without the use: 0 frames differ, the state only by entity ids and, on e05, the turret's
+    two new components.
+  * The own bypass with no stick or trigger: 240 frames, 0 differ.
+  * Turrets 1's e05 kill (60 frames, and its 158 timed log lines) and Turrets 2's turret destroyed
+    during a session (200 frames): 0 differ.
+  * `BF_SCHEDULE_DUMP=1`: every other schedule is main's, system for system.
+* `cargo test`: the sticks' reading (pushed all four ways, and never moved), the trigger's
+  threshold, the hooks' parsing, the slew back to rest (take18's -4.316 degrees: -2.816, -1.316, 0),
+  the short way round and the pitch's clamp, and the turret weapon's own `<base>` (rates 4 and 12,
+  effect rate 4, the muzzle effect, accuracy 90 and 100, the bullet's 100 m/s and 100 m).
+
+What the demo draws differently (the effects' renderer's, not this ticket's): take28's flashes are
+brighter and larger and last long enough that both barrels glow while it fires, where the demo's
+show at one barrel at a time; and its bolts are thick green capsules where the demo's are a thin
+green line with a blue head (a blue dot, end on, at zoom 3).
+
+**Not here:**
+* the turret's HUD: its reticle rings, the stick values they move by, the prompts (#478);
+* Y's reprogram and the self-destruct (#479);
+* the turret's own AI, its targets and its fire (#480), and the AI's reactions to the turret's shots
+  passing them (play.rs reads only the characters' shots);
+* the weapon's own fire sounds (h_e33f08b8: e05's h_01f4cb8d is in no sound library; m03_b's, m09's
+  and m14's are): the routine that plays them isn't found (the code map's FUN_002326e0, read as the
+  fire sound, looks like the pad's rumble);
+* the shot's view kick (FUN_0006bdd0 with `recoil-per-shot`, which is 0 on every turret);
+* the enemies woken while the turret isn't on the player's team yet (FUN_002299b0);
+* the collision following the hinges.

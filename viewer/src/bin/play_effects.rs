@@ -585,7 +585,9 @@ fn start_effects(mut commands: Commands, time: Res<Time>, mut spawns: ResMut<Eff
     work.sounds.retain_mut(|(left, id, at)| {
         *left -= dt;
         if *left <= 0.0 {
-            p.sound_queue.push((*id, blast_volume(*at, p.position)));
+            // heard from the turret's view while the player runs one (play_turret_control.rs
+            // `listener`, #477), else from the player
+            p.sound_queue.push((*id, blast_volume(*at, turret_control::listener().unwrap_or(p.position))));
         }
         *left > 0.0
     });

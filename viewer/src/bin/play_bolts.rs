@@ -227,7 +227,7 @@ impl Bolt {
 
 /// The bolts' shared state: the next number.
 #[derive(Resource, Default)]
-struct BoltState {
+pub(super) struct BoltState {
     next: u32,
 }
 
@@ -641,9 +641,7 @@ pub(super) fn deal(commands: &mut Commands, game: &mut Game, ale: Option<&mut bf
 }
 
 /// This frame's bolts launched (FUN_0022bac0): each shooter's new shots of a bolt gun become bolts
-/// at the muzzle with their flight effect riding on them (play.rs `start_flight`), their damage
-/// roll made now (GameRandom, FUN_0022c940's draw) with the shooter's skill's and power-ups'
-/// factors, and their bullet's hit counts and pass flag (#238).
+/// (`launch`), with the shooter's skill's and power-ups' factors on their rolls.
 #[allow(clippy::too_many_arguments)]
 fn launch_bolts(mut commands: Commands, mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut game: ResMut<GameData>,
                 mut ale: Option<ResMut<bf_viewer::ale_fx::AleAssets>>, mut images: ResMut<Assets<Image>>,
@@ -653,29 +651,53 @@ fn launch_bolts(mut commands: Commands, mut player: ResMut<Player>, mut squad: R
     for (k, u) in std::iter::once(&mut *player).chain(squad.0.iter_mut()).enumerate() {
         let new: Vec<Shot> = u.shots.iter().filter(|s| s.bolt).copied().collect();
         for s in new {
-            let (lo, hi) = shot_rolls(&s);
-            let roll = lo + (hi - lo) * chance.unit();
-            let skill = skills::roll_factor(u);
-            let power = super::powerups::roll_factor(u);
-            let speed = s.speed.max(1.0);
-            let life = s.range / speed;
-            // (FUN_0022bac0 copies the ints' low bytes: pbVar2[1] = type+0x23c, [2] = +0x240)
-            let data = game.0.weapons.get(&s.weapon).map(|d| d.shots.clone()).unwrap_or_default();
-            let (n1, n2) = (data.object_hits as u8, data.character_hits as u8);
-            state.next += 1;
-            let b = Bolt { shot: s, id: state.next, owner: u.who(), team: u.team, human: k == 0, pos: s.origin, dir: s.dir, speed, life,
-                           counter: SWEEP_TICKS, last: s.origin, roll, skill, power, n1, n2, pass: data.pass_through, skip: None, clock: 0.0, ticks: 0 };
-            if log {
-                println!("t={now:.2} bolt {} launched by {} from {:.2} along {:.3} at {speed} m/s: roll {roll:.2} x skill {skill:.2} x power-up {power:.2}, life {life:.3} s (range {:.1} m), n1 {n1} n2 {n2}{}",
-                         b.id, name(u), s.origin, s.dir, s.range, if b.pass { " passing through" } else { "" });
-            }
-            let e = commands.spawn((Transform::from_translation(s.origin).looking_to(s.dir, Vec3::Y), Visibility::default(), b, Name::new("bolt"))).id();
-            // (its flight effect's seed: a draw of the shots' random state)
-            let seed = chance.stirred();
-            if let Some(ale) = ale.as_deref_mut() {
-                start_flight(&mut commands, &mut game.0, ale, &mut images, &mut materials, s.flight, e, seed);
-            }
+            let by = Launcher { owner: u.who(), team: u.team, human: k == 0, skill: skills::roll_factor(u), power: super::powerups::roll_factor(u) };
+            launch(&mut commands, &mut game.0, ale.as_deref_mut(), &mut images, &mut materials, &mut chance, &mut state, s, by, &name(u), now, log);
         }
+    }
+}
+
+/// Who a bolt is launched by, as FUN_0022bac0 fills it: the shooter (+0x48) and its team (+0x6c, as
+/// the demo reads it), whether that's the player (its hits land as the player's shots do: play.rs
+/// `land_player_shot`), and the shooter's skill's and power-ups' factors on the roll
+/// (`skills::roll_factor`, `powerups::roll_factor`: FUN_0022c940). A turret the player runs fires
+/// as the player (play_turret_gun.rs).
+pub(super) struct Launcher {
+    pub owner: Who,
+    pub team: u8,
+    pub human: bool,
+    pub skill: f32,
+    pub power: f32,
+}
+
+/// One bolt launched (FUN_0022bac0) from shot `s` by `by` (`who` names it in the log): at the
+/// muzzle with its flight effect riding on it (play.rs `start_flight`), its damage roll made now
+/// (GameRandom, FUN_0022c940's draw), and its bullet's hit counts and pass flag (#238). It flies
+/// from the next frame (`fly_bolts`).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn launch(commands: &mut Commands, game: &mut Game, ale: Option<&mut bf_viewer::ale_fx::AleAssets>, images: &mut Assets<Image>,
+                     materials: &mut Assets<StandardMaterial>, chance: &mut GameRandom, state: &mut BoltState, s: Shot, by: Launcher, who: &str,
+                     now: f32, log: bool) {
+    let (lo, hi) = shot_rolls(&s);
+    let roll = lo + (hi - lo) * chance.unit();
+    let speed = s.speed.max(1.0);
+    let life = s.range / speed;
+    // (FUN_0022bac0 copies the ints' low bytes: pbVar2[1] = type+0x23c, [2] = +0x240)
+    let data = game.weapons.get(&s.weapon).map(|d| d.shots.clone()).unwrap_or_default();
+    let (n1, n2) = (data.object_hits as u8, data.character_hits as u8);
+    state.next += 1;
+    let (skill, power) = (by.skill, by.power);
+    let b = Bolt { shot: s, id: state.next, owner: by.owner, team: by.team, human: by.human, pos: s.origin, dir: s.dir, speed, life,
+                   counter: SWEEP_TICKS, last: s.origin, roll, skill, power, n1, n2, pass: data.pass_through, skip: None, clock: 0.0, ticks: 0 };
+    if log {
+        println!("t={now:.2} bolt {} launched by {who} from {:.2} along {:.3} at {speed} m/s: roll {roll:.2} x skill {skill:.2} x power-up {power:.2}, life {life:.3} s (range {:.1} m), n1 {n1} n2 {n2}{}",
+                 b.id, s.origin, s.dir, s.range, if b.pass { " passing through" } else { "" });
+    }
+    let e = commands.spawn((Transform::from_translation(s.origin).looking_to(s.dir, Vec3::Y), Visibility::default(), b, Name::new("bolt"))).id();
+    // (its flight effect's seed: a draw of the shots' random state)
+    let seed = chance.stirred();
+    if let Some(ale) = ale {
+        start_flight(commands, game, ale, images, materials, s.flight, e, seed);
     }
 }
 

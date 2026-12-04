@@ -1,0 +1,536 @@
+//! Turrets 3 (#477): aiming and firing a turret the player has taken over (play_turret_control.rs).
+//! From the gunner update FUN_0022a7c0, the pad's stick reading (FUN_001f3250, FUN_001f29c0,
+//! FUN_001f3400, FUN_001f2cf0), the turret's update 0x22a1f0 and its weapon's fire loop
+//! (FUN_0022ee30, FUN_0022f2a0, FUN_0022f0e0 through 0x22a700, FUN_0022f5e0, FUN_0022f170,
+//! FUN_0022bac0). Sources: todo/233-campaign-turrets/leads2.md §2-§4 and §11, spec2.md §4-§5, #233's
+//! takes 25-38 (made with calibrated sticks) and #145's take01 (fresh ones), and the code map's rows
+//! cited; docs/play/turrets.md has the checks.
+//!
+//!  - **The sticks** (`Pad`): each read as the pad device reads it (FUN_001f3250): its word (the
+//!    push x 32767) as (word + 0.5) / 32767.5, y negated (up is negative from there on); its
+//!    extremes kept since the pad was opened and its dead zone sized by them (FUN_001f29c0: 0.24,
+//!    x 1.2, 1.4, 1.6 or 1.8 with one to four directions not yet pushed half way), and applied
+//!    radially with the rest rescaled (FUN_001f3400): a 0.25 push reads 0.013, a 0.5 one 0.342.
+//!    The trigger is its byte / 255 (FUN_001f2cf0), no dead zone. The game's pad has kept its
+//!    extremes since it was opened; the demo's starts calibrated (BF_TEST_STICK_FRESH for one never
+//!    moved, as #145's take01 was).
+//!  - **The aim** (`gunner`, FUN_0022a7c0): x = the right stick's x + the left's, y = the right's y
+//!    + the left's, each held to +-1 and cubed; the wanted yaw loses x^3 x dt / zoom (FUN_0022a5c0:
+//!    wrapped to +-pi, no stop) and the wanted pitch gains y^3 x the aim-invert sign x dt / zoom
+//!    (FUN_0022a530: wrapped, then held to the pitch hinge's range, 19.8 degrees up and 23.33 down
+//!    on the human turret). So a full push asks 1 rad (57.3 degrees) a second over the zoom, and
+//!    the hinges follow at their slew caps (play_turrets.rs `slew_turrets`: 45 degrees a second on
+//!    the human turret's yaw, 90 on its pitch), lagging a full push and catching up after it.
+//!  - **The zoom** (the type's `enable-auto-zoom`, all four): the trigger t pulls the view's zoom
+//!    toward 2 t^2 + 1, rising t^3 a second (1 a second to 3.0 at a full pull: 60 degrees across
+//!    to 21.79), falling 1 a second with t at most 0.1, 0.5 with it held, never under 1.0. The aim
+//!    is divided by it (18.7 degrees a second at 3.0, take31).
+//!  - **The fire**: t over 0.4 sets the turret's fire request and puts the turret on the player's
+//!    team (+0x1c0); the turret's update makes the request the weapon's fire flag after its weapon
+//!    has run (0x22a30e), so the shot comes a frame after the pull (take28). The weapon's fire loop
+//!    is the hand guns' (play_shots.rs `FireState`, in 30 Hz game frames): the cooldown set to 1 /
+//!    the scoped rate, the turret being "scoped" while a player runs it (0x22a700): 12 a second,
+//!    taken to whole frames a shot every 0.1 s (take28: 42 shots over the held trigger, one at the
+//!    pull). The accuracy (start 80, FUN_0022d330; the scoped cap 100 while a player runs it,
+//!    regained 1 a second while the gun rests, frozen while it fires: take28's 90.63) turns the
+//!    shots by its spread (0.03 degrees a point under 100, the bonus 0 with no holder).
+//!  - **The muzzles**: each shot leaves from the weapon's muzzle index (+0x1fc), which then moves on
+//!    (FUN_0022f5e0), so the two barrels alternate. A new turret's index is 0 (FUN_0022d330): its
+//!    first shot leaves from h_f9eed613, on the right as the view sees it; the takes' snapshots
+//!    had the AI's shots before them leave it at 1, so theirs start on the left. The muzzle effect
+//!    (the weapon's h_fd88830d,
+//!    laser_muz_turret_green and light_muz_laser on the human turret) plays at the muzzle the index
+//!    moved to (FUN_0022f170: every shot, its rate and its effect rate being equal, FUN_0022b6d0's
+//!    +0x224 bit 0x40), riding the gun, with the effect type's sound there (h_f06a5d1b, heard by
+//!    its library distances from the turret's view, play_turret_control.rs `listener`).
+//!  - **The shots**: a bolt each (FUN_0022bac0, play_bolts.rs `launch`): from the muzzle along the
+//!    barrel turned by the spread (the turret gives a player's weapon no aim point, 0x22a2e8), at
+//!    the bullet's speed for its range (100 m/s, 100 m), its roll the Damage's min to max (5 to 10,
+//!    LASER) with no holder's factors (FUN_0022c940), hitting as every bolt does. **Hits are the
+//!    code's, unconfirmed: no take films one.** The game's shooter is the turret itself (+0x48 the
+//!    weapon object, no holder) with the player's slot (+0x6c, through the controller); the demo's
+//!    shooters are characters, so the body stands in: its bolts never meet the body (a bolt skips
+//!    its shooter), and a character it hits takes it as the player's shot and turns on the body.
+//!
+//! The shots, the zoom and the aim run only while the turret lives and isn't being reprogrammed
+//! (FUN_0022a7c0's case 3), and not under a menu or a stopped clock (the session stands then:
+//! play_turret_control.rs).
+//!
+//! Not here: the weapon's own fire sounds (h_e33f08b8: e05's h_01f4cb8d is in no sound library,
+//! m03_b's, m09's and m14's are; the routine that plays them isn't traced: the code map's
+//! FUN_002326e0, read as the fire sound, hands the weapon type's +0x3d4 to the holder's pad through
+//! FUN_001e8e70, a rumble by its look), the view kick of a shot (FUN_0006bdd0 with
+//! `recoil-per-shot` x 0.16: 0 on every turret),
+//! the enemies woken while the turret isn't on the player's team (FUN_002299b0), the turret's HUD
+//! and its stick values (#478), Y (#479), the turret's own AI and its fire (#480), and the AI's
+//! reactions to the shots that pass them (play.rs reads the characters' shots: these aren't any).
+//!
+//! Test hooks (times are the controlled character's sim time, s): BF_TEST_RSTICK=<s>,<x>,<y>[,<hold
+//! s>][;...] pushes the right stick to (x, y) (right and up positive, -1..1, as the rig's `rstick`)
+//! from each time for its hold (1 s without one), BF_TEST_LSTICK the left; BF_TEST_RT=<s>,<pull>[,<hold
+//! s>][;...] pulls the right trigger (0..1); BF_TEST_STICK_FRESH=1 starts the sticks never moved (the
+//! dead zone 0.432 until pushed). BF_TURRET_LOG=1 logs the team change and each shot (its muzzle, the
+//! cooldown, the accuracy); =2 the gunner every frame (the controls as read, the wanted angles, the
+//! zoom). In play: the mouse turns the wanted angles as it turns the aim (0.004 rad a pixel over
+//! the zoom), WASD is the left stick at a full push, the left button the trigger at a full pull, and
+//! a game pad's sticks and right trigger are read as they are.
+
+use bf_viewer::level_scene::ModelPart;
+
+use super::bolts::{self, BoltState, Launcher};
+use super::shots::{self, FireState};
+use super::turret_control::TurretControl;
+use super::turrets::{self, Turret, TurretAim, TurretHinges, TurretUpdate, TurretWeapon, Turrets};
+use super::*;
+
+/// FUN_001f3250's scale of a stick's word to the device's float: (word + 0.5) / 32767.5.
+const STICK_WORD: f32 = 32767.5;
+/// A stick's word at a full push (an i16's 32767): the push x this, as the rig's virtual pad sends
+/// `rstick` values.
+const STICK_MAX: f32 = 32767.0;
+/// A stick's base dead zone (0x4071b8, FUN_001f3250's argument to FUN_001f29c0).
+const DEAD_ZONE: f32 = 0.24;
+/// FUN_001f29c0: the dead zone's factor grows by this for each direction the stick hasn't reached
+/// REACHED in yet (1.2 with one, up to 1.8 with all four).
+const DEAD_ZONE_GROWTH: f32 = 0.2;
+/// FUN_001f29c0: how far along a direction counts as reached (its extremes against 0.5).
+const REACHED: f32 = 0.5;
+/// FUN_001f2cf0: an analogue button's or a trigger's byte times this (1/255) is its value.
+const TRIGGER_BYTE: f32 = 0.003_921_569;
+/// FUN_0022a7c0: a trigger past this (0x3a51fc, 0.4) fires. #233's take32: 92 of 255 didn't, 102 did.
+const FIRE_PAST: f32 = 0.4;
+/// FUN_0022a7c0: with the trigger at most this (0x3a4ff0) a zoom over its target falls by dt, else
+/// by ZOOM_FALL_HELD x dt.
+const ZOOM_LET_GO: f32 = 0.1;
+/// FUN_0022a7c0: the share of dt a zoom over its target falls by with the trigger past ZOOM_LET_GO.
+const ZOOM_FALL_HELD: f32 = 0.5;
+/// The demo's mouse turn: radians a pixel, over the zoom (play.rs `read_input`'s look).
+const MOUSE_TURN: f32 = 0.004;
+/// The kind an effect object's sound is asked for with (FUN_00179250's third argument: 0x21ad26
+/// pushes 5); for BF_SOUND_LOG.
+const KIND_EFFECT: u8 = 5;
+/// The clip a turret's fire loop sees: its weapon's `ammo-count` is -1, a clip FUN_0022fe00 never
+/// takes a round from (play_shots.rs `Trigger::clip` counts down from this).
+const ENDLESS_CLIP: i64 = i64::MAX / 2;
+
+/// One stick's extremes since the pad was opened (FUN_001f29c0's tracker: the device's +0xc4 for the
+/// left stick, +0xd4 for the right): the largest and smallest x and y of its device floats (y up
+/// negative).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Tracker {
+    max_x: f32,
+    min_x: f32,
+    max_y: f32,
+    min_y: f32,
+}
+
+impl Tracker {
+    /// A stick never moved: its extremes 0 (the opened pad's; not read live, todo/233 shotlist2 A3),
+    /// the dead zone 0.432.
+    const FRESH: Tracker = Tracker { max_x: 0.0, min_x: 0.0, max_y: 0.0, min_y: 0.0 };
+    /// A stick pushed to its four ends, the dead zone 0.24: #233's takes 25-38 were made so (their
+    /// notes: "calibrated sticks").
+    const CALIBRATED: Tracker = Tracker { max_x: 1.0, min_x: -1.0, max_y: 1.0, min_y: -1.0 };
+
+    /// The stick at the device's floats `v`, read: its extremes kept, its dead zone sized by the
+    /// directions not yet reached (FUN_001f29c0), and applied (FUN_001f3400, `dead_zone`).
+    fn read(&mut self, v: Vec2) -> Vec2 {
+        self.max_x = self.max_x.max(v.x);
+        self.min_x = self.min_x.min(v.x);
+        self.max_y = self.max_y.max(v.y);
+        self.min_y = self.min_y.min(v.y);
+        let short = [self.max_x < REACHED, self.min_x > -REACHED, self.max_y < REACHED, self.min_y > -REACHED];
+        let d = DEAD_ZONE * (1.0 + DEAD_ZONE_GROWTH * short.iter().filter(|&&s| s).count() as f32);
+        dead_zone(v, d)
+    }
+}
+
+/// A stick pushed to `v` (right and up positive, -1..1) as the pad device's floats (FUN_001f3250):
+/// its words (`STICK_MAX` x the push, an i16) as (word + 0.5) / 32767.5, y negated.
+fn device(v: Vec2) -> Vec2 {
+    let word = |a: f32| (a.clamp(-1.0, 1.0) * STICK_MAX).round();
+    Vec2::new((word(v.x) + 0.5) / STICK_WORD, -(word(v.y) + 0.5) / STICK_WORD)
+}
+
+/// FUN_001f3400: a radial dead zone `d` with the rest rescaled: a stick at most `d` from the middle
+/// reads (0, 0), else its length L becomes (L - d) / (1 - d), its direction kept.
+fn dead_zone(v: Vec2, d: f32) -> Vec2 {
+    let l2 = v.length_squared();
+    if l2 <= d * d {
+        return Vec2::ZERO;
+    }
+    let l = l2.sqrt();
+    v * ((l - d) / (1.0 - d) / l)
+}
+
+/// A trigger pulled `t` (0..1) as VB_FIRE reads it: its byte (t x 255) x TRIGGER_BYTE (FUN_001f2cf0).
+fn trigger_value(t: f32) -> f32 {
+    (t.clamp(0.0, 1.0) * 255.0).round() * TRIGGER_BYTE
+}
+
+/// One push of a test hook (BF_TEST_LSTICK, BF_TEST_RSTICK, BF_TEST_RT): from `at` (the controlled
+/// character's sim time, s) for `hold` s, the stick at `v` (the trigger's pull in x).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Push {
+    at: f32,
+    hold: f32,
+    v: Vec2,
+}
+
+/// The pushes of hook `var`: `<s>,<x>[,<y>][,<hold s>]` entries split by `;`, `values` numbers to a
+/// push (2 for a stick, 1 for the trigger), the hold 1 s without one.
+fn pushes(var: &str, values: usize) -> Vec<Push> {
+    let Ok(v) = std::env::var(var) else { return vec![] };
+    v.split(';').filter_map(|e| {
+        let n: Vec<f32> = e.split(',').map(|x| x.trim().parse::<f32>().ok()).collect::<Option<Vec<f32>>>()?;
+        let at = *n.first()?;
+        let x = *n.get(1)?;
+        let y = if values > 1 { *n.get(2)? } else { 0.0 };
+        let hold = n.get(1 + values).copied().unwrap_or(1.0);
+        Some(Push { at, hold, v: Vec2::new(x, y) })
+    }).collect()
+}
+
+/// How far apart two sim times may be and still be the same frame's: the sim clock adds 1/15 s a
+/// frame in f32, so 44.4 + 1.2 s can come out as 45.59998 (a 1.2 s hold then ran 19 frames, not 18).
+const HOOK_SLACK: f32 = 1e-3;
+
+/// What the pushes of `list` hold at sim time `now` (their sum).
+fn held(list: &[Push], now: f32) -> Vec2 {
+    list.iter().filter(|p| now >= p.at - HOOK_SLACK && now - p.at < p.hold - HOOK_SLACK).map(|p| p.v).sum()
+}
+
+/// The player's pad as the turret reads it: the two sticks' trackers (FUN_001f29c0), kept for the
+/// run as the game keeps them from the pad's opening, and the test hooks' pushes.
+#[derive(Resource)]
+pub(super) struct Pad {
+    left: Tracker,
+    right: Tracker,
+    /// BF_TEST_LSTICK's, BF_TEST_RSTICK's and BF_TEST_RT's pushes
+    hooks: [Vec<Push>; 3],
+}
+
+impl Default for Pad {
+    /// Calibrated sticks (`Tracker::CALIBRATED`), or fresh ones with BF_TEST_STICK_FRESH; the hooks
+    /// read once.
+    fn default() -> Self {
+        let t = if std::env::var("BF_TEST_STICK_FRESH").is_ok() { Tracker::FRESH } else { Tracker::CALIBRATED };
+        Pad { left: t, right: t, hooks: [pushes("BF_TEST_LSTICK", 2), pushes("BF_TEST_RSTICK", 2), pushes("BF_TEST_RT", 1)] }
+    }
+}
+
+/// What the player's controls push this frame, before the pad reads them: the sticks (right and up
+/// positive, -1..1), the trigger (0..1), and the mouse's move (px, the demo's own control).
+#[derive(Clone, Copy, Debug, Default)]
+struct Controls {
+    left: Vec2,
+    right: Vec2,
+    trigger: f32,
+    mouse: Vec2,
+}
+
+/// The weapon object's state through a session (the turret's weapon: play_shots.rs's fire loop on
+/// it), made at the take-over from what the turret kept (`TurretWeapon`) and given back at the end.
+pub(super) struct GunState {
+    /// the fire loop's state: its accuracy (+0x1dc) and its random numbers
+    fire: FireState,
+    /// the cooldown (+0x218)
+    cooldown: f32,
+    /// the muzzle effect's timer (+0x21c): FUN_0022ec90 counts it down, FUN_0022f170 adds 1 / the
+    /// rate for each effect it starts (it gates nothing with the rates equal, as on all four types)
+    effect_timer: f32,
+    /// the weapon's fire flag (+0x224 bit 2): the turret's request, set after its weapon has run
+    /// (0x22a30e), for the next frame's fire loop
+    flag: bool,
+    /// the turret's fire request (+0x37c bit 2) this frame
+    request: bool,
+    /// the muzzle the next shot leaves from (+0x1fc)
+    muzzle: usize,
+    /// game time not yet run in 30 Hz frames (shots::TICK)
+    clock: f32,
+    /// the effects' seeds (the demo's)
+    seed: u32,
+    /// the shots fired this session (the log)
+    shots: u32,
+}
+
+impl GunState {
+    /// The session's weapon state at the take-over, at sim time `now`: the turret's muzzle index and
+    /// its accuracy as it stands (`TurretWeapon::accuracy_at`), from which the scoped cap lets it
+    /// rise (0x22acf0: the cap 100). The cooldown is out: the demo's turrets never fire on their own
+    /// yet (#480).
+    pub fn take(w: &TurretWeapon, def: Option<&WeaponDef>, object: usize, now: f32) -> GunState {
+        let mut fire = FireState::default();
+        if let Some(d) = def {
+            fire.set_accuracy(0, w.accuracy_at(now, d.shots.accuracy[4]));
+        }
+        GunState { fire, cooldown: 0.0, effect_timer: 0.0, flag: false, request: false, muzzle: w.muzzle, clock: 0.0,
+                   seed: (object as u32).wrapping_mul(0x9E37_79B9) | 1, shots: 0 }
+    }
+
+    /// The weapon state given back to the turret at the end, at sim time `now` (0x22acf0): its muzzle
+    /// index, and its accuracy held to the record's min..max with the cap back at the max (90).
+    pub fn leave(&self, w: &mut TurretWeapon, def: Option<&WeaponDef>, now: f32) {
+        w.muzzle = self.muzzle;
+        if let Some(d) = def {
+            let [min, max, ..] = d.shots.accuracy;
+            let a = self.fire.accuracy(0).unwrap_or(w.accuracy);
+            w.accuracy = a.max(min).min(max);
+            w.cap = max;
+        }
+        w.at = now;
+    }
+}
+
+/// The gunner, in the turrets' schedule after the take-over (play_turret_control.rs `control`) and
+/// before the slew (play_turrets.rs).
+pub fn plugin(app: &mut App) {
+    app.init_resource::<Pad>()
+        .add_systems(TurretUpdate, gunner.after(super::turret_control::control).before(turrets::slew_turrets).run_if(in_state(AppState::Playing)));
+}
+
+/// The player's controls this frame (see `Controls`): the hooks', the keys' (WASD the left stick at a
+/// full push), a game pad's sticks and right trigger, and the mouse's move and left button while
+/// it's captured (`was` too the frame before: the click that captures it doesn't fire, as in play).
+fn controls(pad: &Pad, now: f32, keys: &ButtonInput<KeyCode>, mouse: &ButtonInput<MouseButton>, motion: &AccumulatedMouseMotion,
+            captured: bool, was: bool, pads: &Query<&Gamepad>) -> Controls {
+    let mut left = held(&pad.hooks[0], now);
+    let mut right = held(&pad.hooks[1], now);
+    let mut trigger = held(&pad.hooks[2], now).x;
+    for (key, d) in [(KeyCode::KeyD, Vec2::X), (KeyCode::KeyA, Vec2::NEG_X), (KeyCode::KeyW, Vec2::Y), (KeyCode::KeyS, Vec2::NEG_Y)] {
+        if keys.pressed(key) {
+            left += d;
+        }
+    }
+    if let Some(g) = pads.iter().next() {
+        left += g.left_stick();
+        right += g.right_stick();
+        trigger = trigger.max(g.get(GamepadButton::RightTrigger2).unwrap_or(0.0));
+    }
+    if captured && was && mouse.pressed(MouseButton::Left) {
+        trigger = 1.0;
+    }
+    let mouse = if captured { motion.delta } else { Vec2::ZERO };
+    Controls { left: left.clamp(Vec2::NEG_ONE, Vec2::ONE), right: right.clamp(Vec2::NEG_ONE, Vec2::ONE), trigger: trigger.clamp(0.0, 1.0), mouse }
+}
+
+/// The gunner update (FUN_0022a7c0's case 3) and the turret's weapon (0x22a1f0's FUN_0022ee30 and
+/// its fire flag), for the turret the player runs: the controls read, the wanted angles moved, the
+/// zoom, the fire request and the team, then the weapon's 30 Hz frames (`fire_frame`). The slew
+/// that follows the wanted angles is play_turrets.rs's, after this.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn gunner(mut commands: Commands, mut ctl: ResMut<TurretControl>, mut pad: ResMut<Pad>, time: Res<Time>,
+          (keys, mouse, motion, windows, pads): (Res<ButtonInput<KeyCode>>, Res<ButtonInput<MouseButton>>, Res<AccumulatedMouseMotion>,
+                                                 Query<&Window, With<PrimaryWindow>>, Query<&Gamepad>),
+          aim_setting: Res<pause_menu::AimInvert>, turrets: Res<Turrets>, mut game: ResMut<GameData>,
+          mut ale: Option<ResMut<bf_viewer::ale_fx::AleAssets>>, (mut images, mut materials): (ResMut<Assets<Image>>, ResMut<Assets<StandardMaterial>>),
+          (mut chance, mut bolt_state): (ResMut<GameRandom>, ResMut<BoltState>), mut player: ResMut<Player>,
+          mut list: Query<(&mut Turret, &TurretHinges, &Transform, &mut TurretAim, &Children)>, parts: Query<&ModelPart>,
+          mut was_captured: Local<bool>) {
+    let captured = windows.single().is_ok_and(|w| w.cursor_options.grab_mode != CursorGrabMode::None);
+    let was = std::mem::replace(&mut *was_captured, captured);
+    let Some(s) = ctl.session.as_mut() else { return };
+    // (under a menu or a stopped clock the session stands: no control is read, nothing runs)
+    let dt = frame_dt(&time);
+    if paused() || dt <= 0.0 {
+        return;
+    }
+    let Ok((mut t, hinges, tr, mut aim, children)) = list.get_mut(s.turret) else { return };
+    // (case 3 only for a living turret not being reprogrammed: 0x22a8c4)
+    if !t.alive || s.reprogramming {
+        return;
+    }
+    let (Some(ty), Some(def)) = (game.0.turret_types.get(&t.kind).cloned(), game.0.weapons.get(&t.kind).cloned()) else { return };
+    let now = player.sim_time;
+    let log = std::env::var("BF_TURRET_LOG").ok();
+    let c = controls(&pad, now, &keys, &mouse, &motion, captured, was, &pads);
+    // the pad's virtual buttons: VB_STRAFE_AXIS 2 and VB_MOVE_AXIS 1 the left stick, VB_TURN_AXIS 3
+    // and VB_LOOK_AXIS 4 the right (up negative), VB_FIRE 5 the trigger
+    let left = pad.left.read(device(c.left));
+    let right = pad.right.read(device(c.right));
+    let pull = trigger_value(c.trigger);
+    // the aim, over the view's zoom as it was drawn (FUN_0006c6f0)
+    let zoom = s.zoom.max(1.0);
+    let x = (right.x + left.x).clamp(-1.0, 1.0).powi(3);
+    let y = (right.y + left.y).clamp(-1.0, 1.0).powi(3);
+    let sign = aim_setting.sign();
+    let (lo, hi) = turrets.pitch_range(&t).unwrap_or((-std::f32::consts::PI, std::f32::consts::PI));
+    let pitch_to = |p: f32| turrets::wrap(p).max(lo).min(hi);
+    aim.yaw = turrets::wrap(aim.yaw - x * dt / zoom);
+    aim.pitch = pitch_to(aim.pitch + y * sign * dt / zoom);
+    // (the mouse, the demo's: its x turns the wanted yaw as play's aim turns, its y the wanted pitch,
+    // down looking down, INVERTED the other way)
+    if c.mouse != Vec2::ZERO {
+        aim.yaw = turrets::wrap(aim.yaw - c.mouse.x * MOUSE_TURN / zoom);
+        aim.pitch = pitch_to(aim.pitch + c.mouse.y * MOUSE_TURN * sign / zoom);
+    }
+    // the auto zoom: toward 2 t^2 + 1, up at t^3 a second (held at the target), down at 1 a second
+    // let go or 0.5 held, never under 1.0
+    if ty.auto_zoom {
+        let target = 2.0 * pull * pull + 1.0;
+        if s.zoom < target {
+            s.zoom = (s.zoom + pull * pull * pull * dt).min(target);
+        } else if s.zoom > target {
+            s.zoom = (s.zoom - if pull <= ZOOM_LET_GO { dt } else { ZOOM_FALL_HELD * dt }).max(1.0);
+        }
+    }
+    // the fire request, and the turret on the player's team (+0x1c0; its pairs rebuilt)
+    s.gun.request = pull > FIRE_PAST;
+    if s.gun.request && t.team != player.team as i64 {
+        if log.is_some() {
+            println!("t {now:.2}: turret h_{:08x} goes to the player's team {} (it was {})", t.name, player.team, t.team);
+        }
+        t.team = player.team as i64;
+    }
+    if log.as_deref() == Some("2") {
+        println!("t {now:.2}: turret h_{:08x} gunner: sticks {:.3} {:.3} read {:.3} {:.3}, trigger {pull:.3}{}, wanted yaw {:.3} pitch {:.3} (hinges {:.3} {:.3}), zoom {:.3}",
+                 t.name, c.left, c.right, left, right, if s.gun.request { " (fire)" } else { "" }, aim.yaw.to_degrees(), aim.pitch.to_degrees(),
+                 hinges.yaw.to_degrees(), hinges.pitch.to_degrees(), s.zoom);
+    }
+    // the weapon, a 30 Hz game frame at a time (the turret's update after the gunner's: its muzzles
+    // where the hinges are before this frame's slew)
+    let root = s.turret;
+    let part = |name: Option<u32>| name.and_then(|n| children.iter().find(|&e| parts.get(e).is_ok_and(|p| p.0 == n))).unwrap_or(root);
+    s.gun.clock += dt;
+    while s.gun.clock >= shots::TICK {
+        s.gun.clock -= shots::TICK;
+        let g = &mut s.gun;
+        // FUN_0022ec90: the effect timer (the cooldown is the fire loop's)
+        if g.effect_timer > 0.0 {
+            g.effect_timer -= shots::TICK;
+        }
+        let trigger = shots::Trigger { held: g.flag, dry: false, clip: ENDLESS_CLIP, scoped: true, crouched: false, bonus: 0.0 };
+        let mut guns = [shots::Gun { hand: 0, weapon: 0, def: &def, trigger, cooldown: g.cooldown, rounds: 0 }];
+        g.fire.run(&mut guns, g.seed, shots::TICK);
+        g.cooldown = guns[0].cooldown;
+        g.fire.flashes[0] = 0;
+        g.fire.shells[0] = 0;
+        // each shot: from the muzzle at the index, which then moves on, the effect at the next
+        for pellet in std::mem::take(&mut g.fire.pellets) {
+            let k = g.muzzle;
+            let Some((origin, base, _)) = turrets.muzzle(&t, *hinges, tr, k) else { break };
+            g.fire.pellets.push(pellet);
+            let dir = g.fire.directions(0, base, 0.0).first().map_or(base, |p| p.1);
+            g.muzzle = def.next_muzzle(k);
+            g.shots += 1;
+            if matches!(def.shots.bullet_type, 0 | 3) {
+                let shot = Shot { weapon: def.name, origin, dir, dist: def.range, hit: false, speed: def.bullet_speed, flight: def.flight_effect,
+                                  hit_fx: def.hit_effect, damage: [def.damage_min, def.damage], damage_type: def.damage_type, ammo: def.ammo_type,
+                                  decal: def.decal, normal: -dir, breakable: None, falloff: def.shots.falloff, range: def.range, bolt: true,
+                                  body: false, pass: false, scoped: false };
+                let by = Launcher { owner: player.who(), team: t.team as u8, human: true, skill: 1.0, power: 1.0 };
+                let who = format!("turret h_{:08x} (muzzle {k})", t.name);
+                bolts::launch(&mut commands, &mut game.0, ale.as_deref_mut(), &mut images, &mut materials, &mut chance, &mut bolt_state, shot, by,
+                              &who, now, std::env::var("BF_SHOT_LOG").is_ok());
+            } else if log.is_some() {
+                println!("t {now:.2}: turret h_{:08x}: bullet-type {} isn't a bolt, no shot (no turret a player can take has one)", t.name, def.shots.bullet_type);
+            }
+            if log.is_some() {
+                println!("t {now:.2}: turret h_{:08x} shot {} from muzzle {k} at {origin:.2} along {dir:.3}; cooldown {:.3}, accuracy {:.2}, next muzzle {}",
+                         t.name, g.shots, g.cooldown, g.fire.accuracy(0).unwrap_or(0.0), g.muzzle);
+            }
+            // FUN_0022f170: the muzzle effect at the muzzle the index moved to, every shot with the
+            // rates equal (+0x224 bit 0x40, FUN_0022b6d0), else once its timer is out
+            if def.rate == def.shots.effect_rate || g.effect_timer <= 0.0 {
+                g.effect_timer += 1.0 / def.rate.max(0.1);
+                if let (Some(ale), Some(mount), Some((at, _, on_next))) =
+                    (ale.as_deref_mut(), turrets.muzzle_mount(&t, g.muzzle), turrets.muzzle(&t, *hinges, tr, g.muzzle)) {
+                    muzzle_effect(&mut commands, &mut game.0, ale, &mut images, &mut materials, def.shots.muzzle_effect, part(on_next), mount,
+                                  &mut g.seed);
+                    // its sound where it plays, heard from the listener by its library distances
+                    if let Some(kind) = game.0.effect_type_defs.get(&def.shots.muzzle_effect) {
+                        for &(id, ..) in &kind.sounds {
+                            player.world_sounds.push(WorldSound { id, at: Some(at), volume: None, pitch: 0.0, kind: KIND_EFFECT, gait: 0.0 });
+                        }
+                    }
+                }
+            }
+        }
+        // 0x22a30e: the request becomes the weapon's fire flag for the next frame
+        g.flag = g.request;
+    }
+}
+
+/// The muzzle effect type `kind`'s ALE effects and light started once on `on` (the gun part the
+/// muzzle is on) at its hardpoint `mount` (FUN_00232060's effect object there, FUN_0022f170 starting
+/// it), turned by their facing types as a hand gun's are (play_shots.rs `shot_fx`), each for its own
+/// length (`AleExpire`).
+#[allow(clippy::too_many_arguments)]
+fn muzzle_effect(commands: &mut Commands, game: &mut Game, ale: &mut bf_viewer::ale_fx::AleAssets, images: &mut Assets<Image>,
+                 materials: &mut Assets<StandardMaterial>, kind: u32, on: Entity, mount: Hardpoint, seed: &mut u32) {
+    let Some(k) = game.effect_type_defs.get(&kind).cloned() else { return };
+    let at = Transform::from_translation(mount.point).with_rotation(mount.rot);
+    let mut fxs: Vec<_> = k.effects.iter().filter_map(|&e| ale.load_facing(game, images, materials, e)).collect();
+    if k.light != 0 {
+        fxs.extend(ale.load(game, images, materials, k.light));
+    }
+    for fx in fxs {
+        let life = fx.duration();
+        shots::random(seed);
+        let run = bf_viewer::ale_fx::AleEffect::once(fx, 0.0, *seed).with_lod_sphere(k.bounds);
+        commands.spawn((at, Visibility::default(), run, AleExpire(life), ChildOf(on)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// FUN_001f3250 and FUN_001f3400 on calibrated sticks (dead zone 0.24): the takes' pushes read
+    /// as #233's take25 measured the turn (57.3 degrees a second x the cube): 0.25 nothing past the
+    /// dead zone but its 0.0132, 0.5 0.342, 0.75 0.671, a full push 1.0.
+    #[test]
+    fn calibrated_pushes_read_past_the_dead_zone() {
+        let mut t = Tracker::CALIBRATED;
+        let read = |t: &mut Tracker, x: f32| t.read(device(Vec2::new(x, 0.0))).x;
+        assert!((read(&mut t, 0.25) - 0.0132).abs() < 2e-4, "{}", read(&mut t, 0.25));
+        assert!((read(&mut t, 0.5) - 0.3421).abs() < 2e-4);
+        assert!((read(&mut t, 0.75) - 0.6711).abs() < 2e-4);
+        assert!((read(&mut t, 1.0) - 1.0).abs() < 1e-4);
+        assert_eq!(read(&mut t, 0.2), 0.0);
+        // (at rest: the half word's 1.5e-5 is inside)
+        assert_eq!(t.read(device(Vec2::ZERO)), Vec2::ZERO);
+        // (y up reads negative)
+        assert!(t.read(device(Vec2::new(0.0, 1.0))).y < -0.99);
+    }
+
+    /// FUN_001f29c0 on a stick never moved: 0.432, then 0.384 once pushed right half way, 0.336 once
+    /// up half way too (#145's take01: `rstick 0.5 0` then `rstick 0 0.5`, turning the view 6.25 and
+    /// 13.6 px). A push of -0.5 doesn't reach its end: its word -16384 reads -0.49998.
+    #[test]
+    fn a_fresh_stick_shrinks_its_dead_zone_as_it_is_pushed() {
+        let mut t = Tracker::FRESH;
+        // (0.432: a 0.43 push reads nothing)
+        assert_eq!(t.read(device(Vec2::new(0.43, 0.0))), Vec2::ZERO);
+        let first = t.read(device(Vec2::new(0.5, 0.0))).x;
+        assert!((first - (0.5 - 0.384) / (1.0 - 0.384)).abs() < 1e-3, "{first}");
+        let second = t.read(device(Vec2::new(0.0, 0.5))).y;
+        assert!((second + (0.5 - 0.336) / (1.0 - 0.336)).abs() < 1e-3, "{second}");
+        let mut t = Tracker::FRESH;
+        t.read(device(Vec2::new(-0.5, 0.0)));
+        assert!(t.min_x > -REACHED);
+    }
+
+    /// The trigger's byte: #233's take32, 92 of 255 under the fire threshold and 102 past it.
+    #[test]
+    fn the_trigger_fires_past_0_4() {
+        assert!(trigger_value(92.0 / 255.0) <= FIRE_PAST);
+        assert!(trigger_value(102.0 / 255.0) > FIRE_PAST);
+        assert!((trigger_value(1.0) - 1.0).abs() < 1e-6);
+    }
+
+    /// The hooks' entries: a stick's two values and its hold, a trigger's one, the hold 1 s by default.
+    #[test]
+    fn hook_pushes_parse() {
+        std::env::set_var("BF_TEST_T477_PUSH", "2,0.25,0,1.2; 4.7,-0.5,0.1");
+        let p = pushes("BF_TEST_T477_PUSH", 2);
+        assert_eq!(p, vec![Push { at: 2.0, hold: 1.2, v: Vec2::new(0.25, 0.0) }, Push { at: 4.7, hold: 1.0, v: Vec2::new(-0.5, 0.1) }]);
+        assert_eq!(held(&p, 3.1), Vec2::new(0.25, 0.0));
+        assert_eq!(held(&p, 3.3), Vec2::ZERO);
+        // (the f32 sim clock's 3.19998 is the frame at 3.2, past the hold; its 1.99998 the one at 2.0)
+        assert_eq!(held(&p, 3.199_98), Vec2::ZERO);
+        assert_eq!(held(&p, 1.999_98), Vec2::new(0.25, 0.0));
+        std::env::set_var("BF_TEST_T477_PUSH", "2,1,8");
+        assert_eq!(pushes("BF_TEST_T477_PUSH", 1), vec![Push { at: 2.0, hold: 8.0, v: Vec2::new(1.0, 0.0) }]);
+    }
+}

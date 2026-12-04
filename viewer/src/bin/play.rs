@@ -1354,6 +1354,7 @@ fn main() {
         .add_plugins(first_person::plugin)
         .add_plugins(turrets::plugin)
         .add_plugins(turret_control::plugin)
+        .add_plugins(turret_gun::plugin)
         .init_resource::<UsePanel>()
         .init_resource::<AiHits>()
         .init_resource::<GameRandom>()
@@ -1597,6 +1598,8 @@ mod first_person;
 mod turrets;
 #[path = "play_turret_control.rs"]
 mod turret_control;
+#[path = "play_turret_gun.rs"]
+mod turret_gun;
 use bf_viewer::arena as world;
 
 /// The map's level (drawn at startup), if playing on one.
@@ -8386,11 +8389,12 @@ fn play_sounds(mut commands: Commands, mut player: ResMut<Player>, mut squad: Re
         }
     }
     // the world's sounds (FUN_00179250): a positional one is heard from the listener (FUN_00178c10:
-    // the followed character's feet, or the cutscene's camera while one is shown, as the
-    // sound-triggers hear theirs, play_sound_triggers.rs `listener`) by its library entry's
-    // distances (`distance_gain`), and dropped where that's at or beyond the entry's max distance
-    // or the library hasn't the id; a 2D one plays at its volume
-    let listener = cutscenes.camera_at().unwrap_or(player.position + Vec3::Y * (GROUND + player.height.max(0.0)));
+    // the followed character's feet, or the cutscene's camera while one is shown, or the turret's
+    // view while the player runs one, play_turret_control.rs `listener`, as the sound-triggers hear
+    // theirs, play_sound_triggers.rs `listener`) by its library entry's distances
+    // (`distance_gain`), and dropped where that's at or beyond the entry's max distance or the
+    // library hasn't the id; a 2D one plays at its volume
+    let listener = cutscenes.camera_at().or_else(turret_control::listener).unwrap_or(player.position + Vec3::Y * (GROUND + player.height.max(0.0)));
     let mut queue: Vec<(u32, f32, f32)> = player.sound_queue.drain(..).map(|(id, v)| (id, v, 1.0)).collect();
     for s in world {
         let heard = s.heard(game.0.sounds.params(s.id), listener);

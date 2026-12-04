@@ -39,6 +39,12 @@ const H_PITCH_RATE: u32 = 0xEE39_C970;
 /// `elevation-offset-degrees` (h_fcd2c0e2): added to the AI's wanted pitch (type +0x400). 0
 /// everywhere.
 const H_ELEVATION_OFFSET: u32 = 0xFCD2_C0E2;
+/// `ui-data` (h_0f6c37d4): the block's child FUN_0018dd90 reads the turret HUD's values from
+/// (type +0x404..+0x40d), `enable-auto-zoom` among them.
+const H_UI_DATA: u32 = 0x0F6C_37D4;
+/// `enable-auto-zoom` (h_00d71ab8, on `ui-data`): the gunner update zooms the view with the
+/// trigger (type +0x40c, FUN_0022a7c0). true on all four types.
+const H_AUTO_ZOOM: u32 = 0x00D7_1AB8;
 
 /// A turret type's own block (FUN_00229530's values): what its object needs beyond the object
 /// type (`ObjectType`: hit points, damage factors, debris, kill reward) and the weapon
@@ -62,6 +68,10 @@ pub struct TurretType {
     pub pitch_rate: f32,
     /// the AI's pitch offset (radians: `H_ELEVATION_OFFSET` x pi / 180)
     pub elevation_offset: f32,
+    /// the view zooms with the trigger (`H_AUTO_ZOOM` on `H_UI_DATA`, type +0x40c): read by the
+    /// gunner update (FUN_0022a7c0, play_turret_gun.rs). false without the block (the loader's
+    /// default isn't traced: every turret type has one)
+    pub auto_zoom: bool,
 }
 
 /// The turret types of an objecttypes document: each entry of its `<turret>` lists, by the
@@ -80,6 +90,7 @@ pub fn parse_turret_types(root: &Element) -> Vec<TurretType> {
             yaw_rate: num(t, H_YAW_RATE).unwrap_or(0.0).to_radians(),
             pitch_rate: num(t, H_PITCH_RATE).unwrap_or(0.0).to_radians(),
             elevation_offset: num(t, H_ELEVATION_OFFSET).unwrap_or(0.0).to_radians(),
+            auto_zoom: t.children_named(H_UI_DATA).next().and_then(|u| u.attr(H_AUTO_ZOOM)).and_then(|v| v.as_i64()).is_some_and(|v| v != 0),
         })
     }).collect()
 }
@@ -90,20 +101,22 @@ mod tests {
     use crate::bf::bxml::Value;
 
     /// e05's `<turret>` entry, as its objecttypes has it (the attributes the block's loader reads;
-    /// the type's name on the innermost `<base>`).
+    /// the type's name on the innermost `<base>`; its `ui-data` after the weapon's `<base>`).
     #[test]
     fn the_turret_block_gives_its_hinges_and_team() {
         let el = |name: u32, attrs: Vec<(u32, Value)>, children: Vec<Element>| Element { name, attrs, children, text: None };
         let inner = el(h("base"), vec![(h("name"), Value::Hash(0x13E0_90B2)), (h("object-type"), Value::Int(29))], vec![]);
         let mesh = el(h("base"), vec![(h("mesh-name"), Value::Hash(0xEE8E_E849))], vec![inner]);
+        let ui = el(H_UI_DATA, vec![(0x0E6F_D478, Value::Int(3)), (0xF0FC_BAF3, Value::Int(0)), (H_AUTO_ZOOM, Value::Bool(true)), (0xF27B_13B7, Value::Bool(true))], vec![]);
         let entry = el(0xE275_FB80, vec![(h("alignment-type"), Value::Int(1)), (H_YAW_RATE, Value::Int(45)), (H_PITCH_RATE, Value::Float(89.99989)),
                                          (H_YAW_PART, Value::Hash(0xE9F6_788D)), (H_PITCH_PART, Value::Hash(0x1975_F964)), (H_ELEVATION_OFFSET, Value::Int(0))],
-                       vec![el(h("base"), vec![], vec![el(h("base"), vec![], vec![mesh])])]);
+                       vec![el(h("base"), vec![], vec![el(h("base"), vec![], vec![mesh])]), ui]);
         let root = el(0, vec![], vec![el(h("turret"), vec![], vec![entry])]);
         let t = parse_turret_types(&root);
         assert_eq!(t.len(), 1);
         assert_eq!((t[0].name, t[0].alignment, t[0].yaw_part, t[0].pitch_part), (0x13E0_90B2, 1, 0xE9F6_788D, 0x1975_F964));
         assert!((t[0].yaw_rate - 45f32.to_radians()).abs() < 1e-6 && (t[0].pitch_rate - 89.99989f32.to_radians()).abs() < 1e-6);
         assert_eq!(t[0].elevation_offset, 0.0);
+        assert!(t[0].auto_zoom);
     }
 }

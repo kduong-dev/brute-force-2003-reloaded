@@ -23,8 +23,11 @@
 //!  - **Its two hinges** (`TurretHinges`): the type's `rotation-object-name` and
 //!    `elevation-object-name` parts (h_e9f6788d, h_1975f964), both at 0 (the constructor
 //!    FUN_00229720 zeroes the wanted angles, FUN_00235c00 a new joint's value); `pose_turrets` puts
-//!    the drawn parts where the hinges say. Nothing turns them yet: the player's aim (#477) and the
-//!    turret's own AI (#480) will. The collision stays at rest.
+//!    the drawn parts where the hinges say. `slew_turrets` turns them toward the wanted angles
+//!    (`TurretAim`) at the type's rates (#477): the player's from play_turret_gun.rs, 0 and 0 on its
+//!    own (its AI's targets are #480's). The collision stays at rest.
+//!  - **Its weapon's state** (`TurretWeapon`): the muzzle its next shot leaves from and its
+//!    accuracy, which a session of the player's takes over and gives back (#477).
 //!  - **Its team** (`Turret::team`, turret+0x1c0): the placement's `item-alignment` (0x14a0a0),
 //!    else the type's `alignment-type` (the create 0x229610). All 49 placements give 1: every
 //!    turret starts on the enemies' side.
@@ -54,13 +57,16 @@
 //! (`Turrets::targets`, from its own update).
 //!
 //! The take-over (#476) is play_turret_control.rs's, in the same schedule after these: it reads
-//! muzzle 0's aim (`Turrets::aim`) for the turret's view and gives the turret its team back.
+//! muzzle 0's aim (`Turrets::aim`) for the turret's view and gives the turret its team back. The
+//! player's aim and fire (#477) are play_turret_gun.rs's, between the take-over and the slew:
+//! `find_turrets`, `pay_rewards`, `control`, `gunner`, `slew_turrets`, `pose_turrets`,
+//! `place_view`.
 //!
-//! Not here: aim and fire (#477), the HUD (#478), reprogram and self-destruct (#479), the turret's
-//! AI (#480).
+//! Not here: the HUD (#478), reprogram and self-destruct (#479), the turret's AI (#480).
 //!
 //! Test hook: BF_TURRET_LOG=1 lists the map's turrets as they're found (type, team, hit points,
-//! the hinges' parts and limits, the parts' places at rest, the aim sphere) and logs each death
+//! the hinges' parts and limits, the parts' places at rest, the aim sphere, the muzzles, the
+//! weapon's rates, bullet, damage, accuracy and effects, the wanted pitch's range) and logs each death
 //! (BF_CASH_LOG shows its reward). BF_TEST_HIT (play_scenery.rs) hits the nearest breakable, a
 //! turret among them (BF_TEST_HIT_NEAR=<x>,<z> at the turret).
 
@@ -112,8 +118,8 @@ pub struct TurretHinges {
 }
 
 /// What posing a turret's model needs: the model with its parts' joints and spheres (the meshes
-/// dropped: spawn_level drew them), the names of the parts its type's hinges turn, and its first
-/// muzzle.
+/// dropped: spawn_level drew them), the names of the parts its type's hinges turn, the hinges'
+/// limits, and its muzzles.
 struct Rig {
     /// the model's parts, their joints and spheres (`WeaponModel::load`, no meshes)
     model: WeaponModel,
@@ -121,11 +127,18 @@ struct Rig {
     yaw: u32,
     /// the pitch hinge's part (`TurretType::pitch_part`)
     pitch: u32,
-    /// muzzle 0, the first name of the type's weapon's muzzle list (`WeaponDef::muzzle`: h_f9eed613
-    /// on all four types): the part it's on (its index in `model.parts`, by
+    /// the range FUN_00234dc0 holds each hinge to (yaw, pitch: its joint's `PartJoint::limits`; the
+    /// whole float range without a joint). The human turret's pitch -0.34558..+0.40718 (19.8
+    /// degrees up, 23.33 down: up is negative), its yaw +-6.283, which the wrap never reaches
+    limits: [(f32, f32); 2],
+    /// the range the gunner's wanted pitch is held to (turret+0x3a4 min, +0x3a0 max): the create
+    /// 0x229610 takes the pitch part's joint's limits, -pi..+pi without one (FUN_0022a530)
+    pitch_range: (f32, f32),
+    /// the muzzles, by the type's weapon's muzzle list (`WeaponDef::muzzles`: h_f9eed613 hp_fire1 and
+    /// h_e2e787a9 hp_fire2 on all four types), each the part it's on (its index in `model.parts`, by
     /// `weapon::hardpoint_part`; None: the model's own frame) and the hardpoint in that part's
-    /// frame. None when the type has no weapon or the model lacks it
-    muzzle: Option<(Option<usize>, Hardpoint)>,
+    /// frame; one the model lacks is left out. Empty when the type has no weapon
+    muzzles: Vec<(Option<usize>, Hardpoint)>,
 }
 
 impl Rig {
@@ -135,18 +148,84 @@ impl Rig {
         for p in &mut model.parts {
             p.geosets = vec![];
         }
-        let muzzle = game.weapons.get(&ty.name).map(|d| d.muzzle()).filter(|&m| m != 0).and_then(|m| {
+        let muzzles = game.weapons.get(&ty.name).map_or(vec![], |d| d.muzzles.iter().filter(|&&m| m != 0).filter_map(|&m| {
             let hp = *model.hardpoints.get(&m)?;
             let part = weapon::hardpoint_part(game, arch, m).and_then(|p| model.parts.iter().position(|q| q.name == p));
             Some((part, hp))
-        });
-        Some(Rig { model, yaw: ty.yaw_part, pitch: ty.pitch_part, muzzle })
+        }).collect());
+        let joint = |name: u32| model.parts.iter().find(|p| p.name == name).and_then(|p| p.joint).map(|j| j.limits);
+        let whole = (f32::MIN, f32::MAX);
+        let limits = [joint(ty.yaw_part).unwrap_or(whole), joint(ty.pitch_part).unwrap_or(whole)];
+        let pitch_range = joint(ty.pitch_part).unwrap_or((-std::f32::consts::PI, std::f32::consts::PI));
+        Some(Rig { model, yaw: ty.yaw_part, pitch: ty.pitch_part, limits, pitch_range, muzzles })
     }
 
     /// Each part's place in the model's frame with the hinges at `h` (`WeaponModel::chain_pose`;
     /// every other joint at 0).
     fn pose(&self, h: TurretHinges) -> Vec<(Vec3, Quat)> {
         self.model.chain_pose(|n| if n == self.yaw { h.yaw } else if n == self.pitch { h.pitch } else { 0.0 })
+    }
+}
+
+/// A turret's wanted angles and who sets them (turret+0x394 the wanted yaw, +0x39c the wanted
+/// pitch, +0x37c bit 1 its own AI), which its slew follows (`slew_turrets`, FUN_00229fe0). The
+/// constructor FUN_00229720 starts both at 0 with the AI on; the take-over (0x22acf0) turns the AI
+/// off and reads the wanted angles from the hinges, so the turret starts where it points; the
+/// gunner update (FUN_0022a7c0, play_turret_gun.rs) moves them; leaving the turret turns the AI
+/// back on (0x22acf0).
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub(super) struct TurretAim {
+    /// the wanted yaw (+0x394, radians, wrapped to +-pi; FUN_0022a5c0)
+    pub yaw: f32,
+    /// the wanted pitch (+0x39c, radians, held to the pitch's range; FUN_0022a530): up is negative
+    pub pitch: f32,
+    /// its own AI (+0x37c bit 1): the slew's dead zone is 1 degree with it, 0.1 with a player
+    pub ai: bool,
+}
+
+impl Default for TurretAim {
+    /// FUN_00229720's: both wanted angles 0, the AI on.
+    fn default() -> Self {
+        TurretAim { yaw: 0.0, pitch: 0.0, ai: true }
+    }
+}
+
+/// The accuracy a new weapon object starts with (FUN_0022d330: +0x1dc and its cap +0x1e0 both
+/// 0x42a00000 = 80.0). A turret has no holder to set its cap (FUN_00222ac0 is called from the
+/// character code only, 0x12422a-0x12428b), so it keeps 80 until a player takes it.
+pub(super) const ACCURACY_START: f32 = 80.0;
+
+/// What a turret's weapon object keeps between a player's sessions on it: its muzzle index (+0x1fc)
+/// and its accuracy (+0x1dc) with the cap it's held to (+0x1e0). Read and written by the take-over
+/// and the end (play_turret_control.rs); the session's own fire loop runs it meanwhile
+/// (play_turret_gun.rs).
+#[derive(Component, Clone, Copy, Debug)]
+pub(super) struct TurretWeapon {
+    /// the muzzle the next shot leaves from (+0x1fc, an index into the weapon's muzzle list):
+    /// FUN_0022d330 starts it at 0 (0x22d501) and only FUN_0022f5e0 moves it, one on per shot. So
+    /// a turret that has never fired shoots from hp_fire1 (the gun's right) first; #233's takes
+    /// had 1 (their turret's own AI had fired before the snapshot)
+    pub muzzle: usize,
+    /// the accuracy (+0x1dc) at `at`
+    pub accuracy: f32,
+    /// the cap it's held to while no player runs the turret (+0x1e0): ACCURACY_START until the first
+    /// take-over, then the accuracy record's max (data+8: 90), which leaving puts back (0x22acf0)
+    pub cap: f32,
+    /// the sim time `accuracy` was taken at
+    pub at: f32,
+}
+
+impl TurretWeapon {
+    /// A new turret's (FUN_0022d330), made at sim time `now`.
+    fn new(now: f32) -> Self {
+        TurretWeapon { muzzle: 0, accuracy: ACCURACY_START, cap: ACCURACY_START, at: now }
+    }
+
+    /// The accuracy at sim time `now`: regained at `recovery` a second toward the cap since `at`
+    /// (FUN_00222b30 every frame of the weapon's update while its cooldown is out: a turret on its
+    /// own never fires in the demo yet, #480).
+    pub fn accuracy_at(&self, now: f32, recovery: f32) -> f32 {
+        (self.accuracy + recovery * (now - self.at).max(0.0)).min(self.cap.max(self.accuracy))
     }
 }
 
@@ -210,16 +289,36 @@ impl Turrets {
     /// -z, as a hand gun's (play.rs `build_weapon`). Through the chain: the pitch hinge turns it,
     /// the yaw hinge with it. The turret's view is built on it (0x22a610, play_turret_control.rs).
     /// A weapon given an aim point (+0x224 bit 0, FUN_0022dc60) has +0x274 itself turned to that
-    /// point first (FUN_0022e5b0 from FUN_0022e4c0): none is given yet (#477). None without a rig
-    /// or a muzzle.
+    /// point first (FUN_0022e5b0 from FUN_0022e4c0): the turret's update gives one only to its own
+    /// AI with a target (0x22a1f0; #480), and clears it with a player (0x22a2e8): a player's shots
+    /// leave along the barrels. None without a rig or a muzzle.
     pub(super) fn aim(&self, t: &Turret, hinges: TurretHinges, tr: &Transform) -> Option<Vec3> {
+        self.muzzle(t, hinges, tr, 0).map(|m| m.1)
+    }
+
+    /// Muzzle `k`'s place and clean aim in the world, turret `t` standing at `tr` with its hinges at
+    /// `hinges` (FUN_0022e780's per muzzle, as `aim` takes muzzle 0's), and the part it's on (its
+    /// name, for the muzzle effect that rides it). None without a rig or a muzzle `k`.
+    pub(super) fn muzzle(&self, t: &Turret, hinges: TurretHinges, tr: &Transform, k: usize) -> Option<(Vec3, Vec3, Option<u32>)> {
         let rig = self.rigs.get(&(t.kind, t.model))?;
-        let (part, hp) = rig.muzzle?;
-        let turn = match part {
-            Some(k) => rig.pose(hinges).get(k)?.1,
-            None => Quat::IDENTITY,
+        let &(part, hp) = rig.muzzles.get(k)?;
+        let (at, turn) = match part {
+            Some(i) => *rig.pose(hinges).get(i)?,
+            None => (Vec3::ZERO, Quat::IDENTITY),
         };
-        (tr.rotation * turn * hp.rot * Vec3::NEG_Z).try_normalize()
+        let dir = (tr.rotation * turn * hp.rot * Vec3::NEG_Z).try_normalize()?;
+        Some((tr.transform_point(at + turn * hp.point), dir, part.map(|i| rig.model.parts[i].name)))
+    }
+
+    /// Muzzle `k`'s hardpoint in the frame of the part it's on (`muzzle`'s part): where its effect
+    /// is attached (FUN_00232060, the effect object at the hardpoint).
+    pub(super) fn muzzle_mount(&self, t: &Turret, k: usize) -> Option<Hardpoint> {
+        self.rigs.get(&(t.kind, t.model)).and_then(|r| r.muzzles.get(k)).map(|m| m.1)
+    }
+
+    /// The range turret `t`'s gunner holds its wanted pitch to (`Rig::pitch_range`, FUN_0022a530).
+    pub(super) fn pitch_range(&self, t: &Turret) -> Option<(f32, f32)> {
+        self.rigs.get(&(t.kind, t.model)).map(|r| r.pitch_range)
     }
 }
 
@@ -235,13 +334,16 @@ impl Turrets {
 #[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct TurretUpdate;
 
-/// The turrets' schedule (`TurretUpdate`) and its systems, chained: the new turrets found, then
-/// posed (a sync point between, so a turret is posed in the frame it's found), then the dead paid.
+/// The turrets' schedule (`TurretUpdate`) and its systems, chained: the new turrets found, the dead
+/// paid, the hinges slewed, then posed (a sync point after the find, so a turret is posed in the
+/// frame it's found). play_turret_control.rs's take-over and play_turret_gun.rs's gunner run
+/// between the pay and the slew (the gunner update before the turret's own, as #233's take28 has
+/// the shot a frame after the trigger), and the view after the pose.
 pub fn plugin(app: &mut App) {
     app.init_schedule(TurretUpdate);
     app.world_mut().resource_mut::<MainScheduleOrder>().insert_after(special_use::SpecialUpdate, TurretUpdate);
     app.init_resource::<Turrets>()
-        .add_systems(TurretUpdate, (find_turrets, pose_turrets, pay_rewards).chain().run_if(in_state(AppState::Playing)));
+        .add_systems(TurretUpdate, (find_turrets, pay_rewards, slew_turrets, pose_turrets).chain().run_if(in_state(AppState::Playing)));
 }
 
 /// The map's turrets as their models are spawned (a map's start, a restart): each `turret-object`
@@ -249,8 +351,9 @@ pub fn plugin(app: &mut App) {
 /// rest, and each turret type's model its rig. They're found at the end of the map's first frame,
 /// so the crosshair can take one from the second.
 fn find_turrets(mut commands: Commands, mut turrets: ResMut<Turrets>, game: Res<GameData>, map: Res<MapLevel>, current: Option<Res<CurrentMap>>,
-                placed: Query<(Entity, &Placed, &Transform), Without<Turret>>) {
+                placed: Query<(Entity, &Placed, &Transform), Without<Turret>>, player: Res<Player>) {
     let Some(level) = map.0.as_ref() else { return };
+    let now = player.sim_time;
     if let Some(m) = current.as_ref().filter(|m| m.0 != turrets.map) {
         *turrets = Turrets { map: m.0.clone(), ..default() };
     }
@@ -291,7 +394,8 @@ fn find_turrets(mut commands: Commands, mut turrets: ResMut<Turrets>, game: Res<
         // (a placement without `item-alignment` reads -1: the type's then, as the create gave it)
         let team = if o.alignment >= 0 { o.alignment } else { ty.alignment };
         let breakable = arena.as_ref().and_then(|a| a.breakable(i));
-        commands.entity(e).insert((Turret { object: i, breakable, kind: o.kind, model: arch, name: o.name, team, alive: true }, TurretHinges::default()));
+        commands.entity(e).insert((Turret { object: i, breakable, kind: o.kind, model: arch, name: o.name, team, alive: true }, TurretHinges::default(),
+                                   TurretAim::default(), TurretWeapon::new(now)));
         n += 1;
         if log {
             let hp = game.0.object_types.get(&o.kind).map_or(0.0, |t| t.hitpoints);
@@ -306,14 +410,21 @@ fn find_turrets(mut commands: Commands, mut turrets: ResMut<Turrets>, game: Res<
                 if let Some((c, r)) = rig.model.sphere(&pose) {
                     println!("  sphere {c:.3} r {r:.3}; aim point {:.2}, radius {:.3}", o.transform.transform_point3(c), r * AIM_RADIUS);
                 }
-                // (muzzle 0, the turret's view's aim: `Turrets::aim`)
-                match rig.muzzle {
-                    Some((part, hp)) => {
-                        let (at, turn) = part.and_then(|k| pose.get(k).copied()).unwrap_or((Vec3::ZERO, Quat::IDENTITY));
-                        let name = part.map_or("the model".to_string(), |k| format!("part h_{:08x}", rig.model.parts[k].name));
-                        println!("  muzzle 0 on {name}: at {:.3}, aim {:.3} in the turret's frame", at + turn * hp.point, turn * hp.rot * Vec3::NEG_Z);
-                    }
-                    None => println!("  no muzzle 0 (its view looks along the turret's +z)"),
+                // (its muzzles: 0 is the turret's view's aim, `Turrets::aim`)
+                for (k, &(part, hp)) in rig.muzzles.iter().enumerate() {
+                    let (at, turn) = part.and_then(|k| pose.get(k).copied()).unwrap_or((Vec3::ZERO, Quat::IDENTITY));
+                    let name = part.map_or("the model".to_string(), |k| format!("part h_{:08x}", rig.model.parts[k].name));
+                    println!("  muzzle {k} on {name}: at {:.3}, aim {:.3} in the turret's frame", at + turn * hp.point, turn * hp.rot * Vec3::NEG_Z);
+                }
+                if rig.muzzles.is_empty() {
+                    println!("  no muzzle (its view looks along the turret's +z)");
+                }
+                if let Some(d) = game.0.weapons.get(&o.kind) {
+                    let a = d.shots.accuracy;
+                    println!("  weapon: rate {} (scoped {}, effect {}), bullet {} m/s over {} m, damage {}..{} type {}, accuracy {}..{} (scoped cap {}) -{} a shot +{} a second, \
+                              muzzle effect h_{:08x}, flight h_{:08x}, hit h_{:08x}; wanted pitch {:.5}..{:.5}, auto zoom {}",
+                             d.rate, d.shots.scoped_rate, d.shots.effect_rate, d.bullet_speed, d.range, d.damage_min, d.damage, d.damage_type, a[0], a[1], a[2], a[3], a[4],
+                             d.shots.muzzle_effect, d.flight_effect, d.hit_effect, rig.pitch_range.0, rig.pitch_range.1, ty.auto_zoom);
                 }
             }
         }
@@ -323,9 +434,69 @@ fn find_turrets(mut commands: Commands, mut turrets: ResMut<Turrets>, game: Res<
     }
 }
 
+/// The slew's dead zone with the turret's own AI on (FUN_00229fe0: 1.0 degree, x 0.017453292).
+const AI_DEAD_ZONE: f32 = 1.0 * 0.017_453_292;
+/// The slew's dead zone with a player on it (FUN_00229fe0: 0.1 degree with +0x37c bit 1 clear).
+const PLAYER_DEAD_ZONE: f32 = 0.1 * 0.017_453_292;
+
+/// An angle brought back into +-pi by one turn (FUN_0001fb30: a turn off above pi, a turn on below
+/// -pi; one step, as the game's).
+pub(super) fn wrap(a: f32) -> f32 {
+    if a > std::f32::consts::PI {
+        a - std::f32::consts::TAU
+    } else if a < -std::f32::consts::PI {
+        a + std::f32::consts::TAU
+    } else {
+        a
+    }
+}
+
+/// One hinge's slew over `dt` (FUN_00229fe0, for the yaw and then the pitch): the error, the
+/// wanted angle less the hinge's (unwrapped), past the dead zone `dead` moves the hinge by the
+/// wrapped error held to +-`rate` x `dt`, the result wrapped and held to the joint's `limits`
+/// (FUN_00234dc0). Within the dead zone it stays.
+pub(super) fn slew(angle: f32, wanted: f32, rate: f32, dt: f32, dead: f32, limits: (f32, f32)) -> f32 {
+    let err = wanted - angle;
+    if err.abs() <= dead {
+        return angle;
+    }
+    let cap = rate * dt;
+    let step = wrap(err).clamp(-cap, cap);
+    wrap(step + angle).clamp(limits.0, limits.1)
+}
+
+/// Each living turret's hinges after the frame's slew (the turret's update 0x22a1f0 runs
+/// FUN_00229fe0 every frame, manned or not; a dead one runs its weapon's update only): toward its
+/// wanted angles (`TurretAim`) at its type's rates, past the dead zone of whoever aims it
+/// (PLAYER_DEAD_ZONE with a player, AI_DEAD_ZONE with its own AI). A turret on its own wants 0 and
+/// 0: FUN_00229ae0 with no target (its targets are #480's), so a turret the player has left turns
+/// back to rest (#233's take18: -4.3 degrees to 0 in 0.1 s), short of it by up to a degree. The
+/// hinges are written only when they move.
+pub(super) fn slew_turrets(turrets: Res<Turrets>, game: Res<GameData>, time: Res<Time>, mut list: Query<(&Turret, &mut TurretAim, &mut TurretHinges)>) {
+    let dt = frame_dt(&time);
+    for (t, mut aim, mut hinges) in &mut list {
+        if !t.alive {
+            continue;
+        }
+        let (Some(rig), Some(ty)) = (turrets.rigs.get(&(t.kind, t.model)), game.0.turret_types.get(&t.kind)) else { continue };
+        if aim.ai && (aim.yaw != 0.0 || aim.pitch != 0.0) {
+            aim.yaw = 0.0;
+            aim.pitch = 0.0;
+        }
+        let dead = if aim.ai { AI_DEAD_ZONE } else { PLAYER_DEAD_ZONE };
+        let next = TurretHinges {
+            yaw: slew(hinges.yaw, aim.yaw, ty.yaw_rate, dt, dead, rig.limits[0]),
+            pitch: slew(hinges.pitch, aim.pitch, ty.pitch_rate, dt, dead, rig.limits[1]),
+        };
+        if next != *hinges {
+            *hinges = next;
+        }
+    }
+}
+
 /// The drawn parts of each turret whose hinges have changed, put where the hinges say
 /// (`Rig::pose`; spawn_level placed them at rest).
-fn pose_turrets(turrets: Res<Turrets>, moved: Query<(&Turret, &TurretHinges, &Children), Changed<TurretHinges>>,
+pub(super) fn pose_turrets(turrets: Res<Turrets>, moved: Query<(&Turret, &TurretHinges, &Children), Changed<TurretHinges>>,
                 mut parts: Query<(&ModelPart, &mut Transform)>) {
     for (t, hinges, children) in &moved {
         let Some(rig) = turrets.rigs.get(&(t.kind, t.model)) else { continue };
@@ -356,5 +527,45 @@ pub(super) fn pay_rewards(mut list: Query<&mut Turret>, mut campaign: ResMut<fla
             println!("t {:.2}: turret h_{:08x} (type h_{:08x}) destroyed", player.sim_time, t.name, t.kind);
         }
         flags::object_award(&mut campaign, &game.0, t.kind, &format!("turret h_{:08x}", t.name), player.sim_time);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The human turret's yaw cap (45 degrees a second, `rotation-rate-degrees`) at the game's 30 Hz:
+    /// #233's take18, a turret left at -4.316 degrees, is back at 0 in three frames (0.1 s), the last
+    /// step the rest of the error; within AI_DEAD_ZONE of 0 it would stay.
+    #[test]
+    fn a_left_turret_slews_back_to_rest() {
+        let (rate, dt, open) = (45f32.to_radians(), 1.0 / 30.0, (-10.0, 10.0));
+        let mut a = (-4.316f32).to_radians();
+        let mut steps = vec![];
+        for _ in 0..4 {
+            a = slew(a, 0.0, rate, dt, AI_DEAD_ZONE, open);
+            steps.push(a.to_degrees());
+        }
+        assert!((steps[0] + 2.816).abs() < 1e-3 && (steps[1] + 1.316).abs() < 1e-3, "{steps:?}");
+        assert_eq!((steps[2], steps[3]), (0.0, 0.0));
+        let near = (-0.9f32).to_radians();
+        assert_eq!(slew(near, 0.0, rate, dt, AI_DEAD_ZONE, open), near);
+        // (a player's dead zone is a tenth of a degree: the same 0.9 moves)
+        assert_eq!(slew(near, 0.0, rate, dt, PLAYER_DEAD_ZONE, open), 0.0);
+    }
+
+    /// The yaw goes the short way round (#233's take37: the wanted yaw across the back): from 170 to
+    /// -170 degrees is 20 degrees on, through 180, not 340 back; the result is wrapped into +-180.
+    #[test]
+    fn the_yaw_slews_the_short_way_round() {
+        let (rate, dt, open) = (45f32.to_radians(), 1.0 / 30.0, (-10.0, 10.0));
+        let a = slew(170f32.to_radians(), (-170f32).to_radians(), rate, dt, PLAYER_DEAD_ZONE, open);
+        assert!((a.to_degrees() - 171.5).abs() < 1e-3, "{}", a.to_degrees());
+        let b = slew(179f32.to_radians(), (-170f32).to_radians(), rate, dt, PLAYER_DEAD_ZONE, open);
+        assert!((b.to_degrees() + 179.5).abs() < 1e-3, "{}", b.to_degrees());
+        // (a joint's limits hold it: the pitch's)
+        let up = slew(0.0, 1.0, 90f32.to_radians(), 1.0, PLAYER_DEAD_ZONE, (-0.35, 0.4));
+        assert_eq!(up, 0.4);
+        assert_eq!(wrap(3.5), 3.5 - std::f32::consts::TAU);
     }
 }
