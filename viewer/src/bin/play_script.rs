@@ -191,10 +191,13 @@ pub fn set_cutscene(on: bool) {
 
 /// Whether the player's controls don't reach `p` this frame: during a cutscene, while a script
 /// holds it (char+0x834 bit 0, FUN_00129530 turns its player's control off; a 105's walk holds
-/// it too, bits 0 and 1), before it's in the world (`Player::absent`). A walk left over once the
-/// script has let it go doesn't: its release clears both bits (FUN_00174e70, FUN_001294c0).
+/// it too, bits 0 and 1), before it's in the world (`Player::absent`), while the player runs a
+/// turret (FUN_0008a560 cuts the pad's controller from the body and sets char+0x834 bit 4,
+/// which FUN_00129530 applies as its player's control and its brain off: play_turret_control.rs,
+/// #476). A walk left over once the script has let it go doesn't: its release clears both bits
+/// (FUN_00174e70, FUN_001294c0).
 pub fn blocks_input(p: &Player) -> bool {
-    in_cutscene() || p.held || p.absent
+    in_cutscene() || p.held || p.absent || super::turret_control::connected()
 }
 
 /// Whether the level's start has run (play_triggers.rs `run`'s first frame: `level_started`);
@@ -701,7 +704,8 @@ pub(super) fn step(cs: &mut Cutscenes, tr: &mut Triggers, player: &mut Player, s
             // BF_SCRIPT_LOG: the player's controls going off or coming back (last frame's)
             let off = blocks_input(player);
             if cs.log && cs.controls_off != Some(off) {
-                let why = [(in_cutscene(), "the cutscene bit"), (player.held, "held"), (player.absent, "not in the world")]
+                let why = [(in_cutscene(), "the cutscene bit"), (player.held, "held"), (player.absent, "not in the world"),
+                           (super::turret_control::connected(), "on a turret")]
                     .iter().filter(|w| w.0).map(|w| w.1).collect::<Vec<_>>().join(", ");
                 println!("t {:.2}: the player's controls {}", cs.clock, if off { format!("off ({why})") } else { "back".to_string() });
             }

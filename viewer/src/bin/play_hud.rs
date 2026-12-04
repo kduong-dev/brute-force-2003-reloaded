@@ -1178,12 +1178,16 @@ pub(super) struct HudRoot;
 pub(crate) struct HudHidden {
     /// the editor's edit mode, or its camera's flight to play, hides it
     pub editor: bool,
+    /// the player runs a turret (play_turret_control.rs, #476): the slot has no controlled
+    /// character, and the HUD that is a character's goes with it (spec2 section 3: bars, radar,
+    /// item box, weapon box, prompt and reticles, all of it from the cut's frame to the frame back)
+    pub turret: bool,
 }
 
 impl HudHidden {
-    /// Whether the editor has the HUD hidden.
+    /// Whether the HUD is hidden: the editor's, or a turret's.
     pub fn any(&self) -> bool {
-        self.editor
+        self.editor || self.turret
     }
 }
 

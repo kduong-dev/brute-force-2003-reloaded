@@ -27,6 +27,11 @@ x 255 and rounds them back into the combiner's constant bytes):
   bytes follow the hit points and the camera frame by frame, and the effect goes off the frame
   health reaches half, with no fade (the block runs while `k` is above 0).
 - A cutscene or script state sets mode 3, a different soft-contrast effect (shader 0x11): not this.
+- **A camera whose target isn't a character runs no block at all.** FUN_000702a0 keeps its target
+  as a character at [esp+0x28] only when its object type is 3 (0x702d9-0x702f4), and at 0x71335
+  (`cmp [esp+0x28], 0; je 0x71839`) jumps past the scope's and the low-health branches without one.
+  The turret's view while the player runs one is such a camera (#476), so a body under half health
+  doesn't blur it.
 - The follow camera's own archetype has the effect off (h_fa21933f false on every follow camera),
   so there is nothing to blend from.
 
@@ -155,6 +160,15 @@ stage 8 runs before its HUD (the scope's frame and the bars stay sharp over the 
   their 2x2 average (the half-size copy), and four such taps a second apart the 4x4 box (the
   quarter-size copy): the same two 2x2 downsample steps without separate targets.
 - **Off** is S byte 0: the node draws nothing, so nothing is added to or removed from the camera.
+- **On a turret** (#476): while the player runs one (`turret_control::connected`, read in `update`:
+  no new parameter, no schedule change) there are no bytes, whatever the body's health or scope,
+  and `BF_DOF_LOG` says "the view a turret's" when that turns the pass off. The pass is back on the
+  frame the view comes back to the body. Checked on e05 with the own-bypass recipe of
+  [turrets.md](turrets.md) "Turrets 2" and `BF_TEST_HURT="hawk,55,12.0" BF_TEST_VB=36,15.0
+  BF_DOF_LOG=1`: Hawk at 15% from 12.07 s, the turret's view the same as without the hit, and the
+  low-health pass from the frame back. With the hit at 1.0 s instead the pass is on until the cut,
+  off over frames 161 (the cut's) to 225, and on again from the frame back, 226 (see turrets.md's
+  Verified list).
 - **The picture's values**: read and written as sRGB, the console's frame-buffer values, as the
   scope view's pass does.
 
