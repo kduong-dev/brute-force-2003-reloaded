@@ -752,8 +752,9 @@ fn edit_view(time: Res<Time>, mut editor: ResMut<Editor>, tools: Res<Tools>, mut
     if hidden.editor == show {
         hidden.editor = !show;
     }
+    // (a turret the player runs keeps it hidden in play: play_turret_control.rs)
     for mut v in &mut hud {
-        let want = if show { Visibility::Inherited } else { Visibility::Hidden };
+        let want = if show && !hidden.turret { Visibility::Inherited } else { Visibility::Hidden };
         if *v != want {
             *v = want;
         }

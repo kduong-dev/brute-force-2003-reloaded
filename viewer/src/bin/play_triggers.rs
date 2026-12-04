@@ -609,6 +609,14 @@ pub struct Triggers {
     /// the controlled character's type (the player slots' check in 0x83ee0: a member a player
     /// controls is kept whatever its slot says)
     player_kind: u32,
+    /// the trigger name of the character the player controls (`Player::trigger_name`), which a
+    /// turret-trigger's OPERATE asks its subject to be (0x200f50: the subject's player slot,
+    /// 0x8cf60); 0 while the player runs a turret (the slot's +0x10 is 0 then:
+    /// play_turret_control.rs) and for a character no trigger spawned
+    player_name: u32,
+    /// the turret-triggers' take-overs since last taken (`take_turrets`: play_turret_control.rs
+    /// runs them, FUN_0008a560)
+    turret_takes: Vec<TurretTake>,
     /// the campaign's state (play_flags.rs: the game flags, the squad slots, the cash), held here
     /// while `run` runs a mission's triggers (the gamevar and score triggers and the member check
     /// use it) and handed back after; an empty one between frames, and all along on a
@@ -637,6 +645,18 @@ pub struct Triggers {
     /// play_script.rs, #392) by name: where each is now. A sound-trigger whose first object is one
     /// plays at it and its voice follows it (FUN_00205fb0: e40's dropship engines on `shrikedrop`)
     moved: HashMap<u32, Vec3>,
+}
+
+/// A turret-trigger's OPERATE for the character the player controls (0x200f50, #476): the player
+/// takes its first object, a turret, over (FUN_0008a560 at 0x20108b). play_turret_control.rs takes
+/// them from `Triggers::take_turrets`.
+pub struct TurretTake {
+    /// the trigger
+    pub trigger: u32,
+    /// the first object of its list (h_0b6b92ba, resolved by FUN_001fb020), by name: the turret
+    pub turret: u32,
+    /// the event's subject, the character the player controls
+    pub subject: u32,
 }
 
 /// A property trigger's OPERATE (0x20b730): the reticule-action it gave its first object. The
@@ -953,6 +973,7 @@ pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Trigge
     // other readers of `tr.clock` see what they saw before the pause held `run`)
     tr.clock = player.sim_time;
     tr.player_kind = player.kind;
+    tr.player_name = if super::turret_control::connected() { 0 } else { player.trigger_name };
     let pending = tr.hints.pending();
     if stands(modal_pause(), &mut tr.stood, pending) {
         return;
@@ -2100,10 +2121,10 @@ impl Triggers {
     }
 
     /// A class not run: its base actions as every handler has them; its own actions counted as
-    /// used, as its handler counts them. A turret trigger's OPERATE (e05's h_fceb51ee and
-    /// h_1a873115, on a special use's BEFORE_USE_OBJECT and USE_OBJECT through their routers:
-    /// #145) is logged as not built: the turret's hand-over is #233's (todo/145 spec 2.10 point 2:
-    /// logged only, nothing on screen, the player kept on the character).
+    /// used, as its handler counts them. A turret-trigger's OPERATE is its own (`operate_turret`,
+    /// 0x200f50), its other actions the base's: e05's h_fceb51ee and h_1a873115, on a special
+    /// use's USE_OBJECT through their routers (#145; their entries answer 14 only, so the use's
+    /// start, BEFORE_USE_OBJECT, reaches none).
     fn other(&mut self, i: usize, ev: Ev) {
         if !self.live[i].enabled {
             return self.base_and_after(i, &ev);
@@ -2116,12 +2137,49 @@ impl Triggers {
                 self.base_and_after(i, &ev);
                 continue;
             }
-            if self.log && action == act::OPERATE && self.live[i].t.tag == h("turret-trigger") {
-                println!("t {:.2}: {} OPERATE on {} from {}: handler not built (#233)", self.clock, self.who(i), sig::name(ev.signal),
-                         self.label(ev.subject));
+            if action == act::OPERATE && self.live[i].t.tag == h("turret-trigger") {
+                self.operate_turret(i, &ev);
             }
             self.entry_used(i, j, &ev);
         }
+    }
+
+    /// A turret-trigger's OPERATE (0x200f50, #476; leads2 section 1.1): its subject must be a
+    /// character a player controls (a class 3 subject with a player slot, 0x8cf60: the demo's one
+    /// player, `player_name`); an AI's use gives nobody anything (#145 take13: an ordered Hawk's
+    /// bypass runs this and FUN_0008a560 never does). Then its first object (h_0b6b92ba,
+    /// FUN_001fb020) is taken over (`TurretTake`, FUN_0008a560 at 0x20108b), unless another player
+    /// already runs it (its controller's +0x1c: play_turret_control.rs refuses one it runs).
+    /// Nothing here asks whether the object is a turret; every turret-trigger in the data names
+    /// one. The entry is counted either way (`other`, FUN_001feac0).
+    fn operate_turret(&mut self, i: usize, ev: &Ev) {
+        let object = self.live[i].t.objects.first().copied();
+        let player = ev.subject != 0 && ev.subject == self.player_name;
+        match object.filter(|_| player) {
+            Some(turret) => {
+                self.turret_takes.push(TurretTake { trigger: self.live[i].t.name, turret, subject: ev.subject });
+                if self.log {
+                    println!("t {:.2}: {} OPERATE on {} from {}: the player takes {} over", self.clock, self.who(i), sig::name(ev.signal),
+                             self.label(ev.subject), self.label(turret));
+                }
+            }
+            None if self.log => {
+                let why = if player { "it names no object" } else { "no player controls its subject" };
+                println!("t {:.2}: {} OPERATE on {} from {}: {why}, nothing", self.clock, self.who(i), sig::name(ev.signal), self.label(ev.subject));
+            }
+            None => {}
+        }
+    }
+
+    /// The turret-triggers' take-overs since last taken (play_turret_control.rs runs them).
+    pub(super) fn take_turrets(&mut self) -> Vec<TurretTake> {
+        std::mem::take(&mut self.turret_takes)
+    }
+
+    /// Whether virtual button `vb` is on this frame on the pad (play_hints.rs `HintWorld::on`: a
+    /// press button the frame it goes down): the turret controller's buttons (play_turret_control.rs).
+    pub(super) fn button(&self, vb: i64) -> bool {
+        self.hints.on(vb)
     }
 
     /// 0x204a30: an ai-trigger (#428). Disabled, its base actions; enabled, each entry that answers: OPERATE

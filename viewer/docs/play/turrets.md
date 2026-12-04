@@ -174,3 +174,186 @@ Verified (`BF_MUTE=1 BF_BACKGROUND=1`, against main's 24ea32a):
   tutorial's state only by entity ids; e05's state that of the build with the systems in
   `SpecialUpdate` but for entity ids. The e05 kill above: its 60 frames and its 169 timed log
   lines those of that build. The counts on m14_a (13) and m09_b (5) the same.
+
+### Turrets 2: the player takes a turret (#476)
+
+`src/bin/play_turret_control.rs`, with the trigger's side in `play_triggers.rs` (`operate_turret`,
+`take_turrets`), the view's camera in `play_camera.rs` (`follow_object`), muzzle 0's aim in
+`play_turrets.rs` (`Turrets::aim`) and the wall test's exclusion in `arena.rs`
+(`hull_triangles_except`). Read from `default.xbe` (each function cited in the code has a row in the
+[code map](../code-map/README.md): characters-and-motion.md's `FUN_0008a560`, `0x144fc0` and
+`FUN_00145060`, weapons-and-projectiles.md's `FUN_0022a7c0`, `0x22acf0` and `FUN_0022e780`,
+levels-and-triggers.md's `0x200f50`, camera.md's `0x22a610`, `FUN_000702a0`, `FUN_000718f0` and
+`FUN_0006ef40`, effects-ale.md's `FUN_0001d0c0`) and from `todo/233-campaign-turrets/leads2.md`,
+`spec2.md` and `rest_pose.md`, checked against #145's take01 and take14 (`todo/145-hawk-actions`,
+Hawk's own bypass on e05 and the A that gives her back) and #233's takes 10-18, 33 and 36 (the
+live read of the view, a hit and a death on the body, the pause, the A held and tapped, the other
+buttons). Below, a take named alone is #233's (`todo/233-campaign-turrets`).
+
+There is no seat and no gunner. The turret-trigger's OPERATE runs FUN_0008a560(slot, turret): the
+player slot keeps the body, its pad is cut from it, and the slot gets a turret controller (vtable
+0x3944f4) with a view of its own. Its update runs every frame until one of three things ends it,
+and FUN_0008a560(slot, 0) gives the body back.
+
+**Who.** The trigger's OPERATE (0x200f50) acts only for a subject a player slot controls
+(0x8cf60): `operate_turret` asks for the take-over when the event's subject is the player's
+character, and `control` makes it the same frame. On e05 that is the end of a controlled Hawk's
+System Bypass at the console h_e2b59f15: its USE_OBJECT goes through trigger_router415 to the
+turret-trigger h_fceb51ee. An ordered Hawk's use reaches the trigger too and gives nobody the
+turret (#145 take13), and a cancel or a death in the countdown sends no USE_OBJECT. A turret that
+isn't in the world, one already dead and one the player already runs are refused. The m09
+consoles' chains reach their turret-triggers the same way, for any controlled character (the code
+map's 0x200f50 row): untested here.
+
+**When.** The frame after the countdown's end, as the triggers take the use's event: the use ends
+at 10.73 s and the view cuts at 10.80 s in the own-bypass recipe below, against #145 take01's 10.78
+and 10.867 (the demo's use runs 0.05 s early, #145).
+
+**The take-over** (FUN_0008a560, 0x22acf0). The body stays where it stands and plays its use's end
+clip out. Its controls are off (`turret_control::connected`, read by play_script.rs
+`blocks_input`): no press, prompt, item, skill or squad pick reaches it, so the d-pad and 1-4 hand
+nothing over (take36; play_squad_menu.rs asks `blocks_input`). The demo runs no brain on the
+controlled character, so the game's brain switch (char+0x834 bit 4) has nothing to do here. The
+body's follow camera is cut every frame meanwhile, as an uncontrolled character's is (0x70548).
+The controller keeps the turret's team to give back (controller+0x34) and sets its countdown to 3.0
+and its zoom to 1.0. These and the rest of its fields are `Session`'s, which #477-#479 build on.
+
+**The view** (`place_view`). It is a new follow camera (`camera::follow_object`) on 0x22a610's five
+values:
+* the pivot: 1.0 m over the turret's root, the pitch hinge itself on the human turret;
+* the frame: built (FUN_0001d0c0) from muzzle 0's aim, turret+0x274: the negated z column of its
+  hardpoint's world frame (FUN_0022e780, `Turrets::aim`), unless the weapon is given an aim point,
+  which turns it to that point (FUN_0022e5b0: none yet, #477);
+* the boom: (0, 0.5, 0.86) x 2.0 m in that frame, 1.0 m above the hinge and 1.72 m behind it, so the
+  view turns with the barrels;
+* the field: `turret_camera`'s 60 degrees across the 4:3 picture (`Game::follow_camera_fovs`),
+  divided by the zoom (FUN_0006c720), and its near plane 0.1 m.
+
+The wall test leaves the turret's own collision out (FUN_000718f0 hands the query the camera's
+target, and 0x6efb0 drops that object's node), and the camera's first frame is a cut: no fade, no
+flash, no sound (spec2 §2). On e05 at rest the eye is at (43.830, 52.760, -59.471), looking along
+(-0.943, 0, 0.332), level, 46.83 degrees down on the 4:3 picture (rest_pose.md §9; take10's live
+read was (43.821, 52.761, -59.496), with the yaw joint 0.89 degrees off rest). The view is drawn
+unless a cutscene's camera, the free camera or the editor's flight has the picture.
+
+**The HUD.** The character's HUD goes with the controlled character (spec2 §3): every `HudRoot` is
+hidden (`HudHidden::turret`) from the cut's frame to the frame back. The use ring keeps its state
+while the player runs the turret (play_weapon_pickups.rs): #145's take01 and take14 have it whole on
+the console on the frame back, where a ring that had closed would zoom in again for 0.42 s. The
+mission's title card isn't a HUD root and stays (whether the game's does over a turret is
+unfilmed: the takes are later in the level). A hit on the body shows nothing meanwhile: no bar,
+no shake (take11).
+
+**The end** (`control`, in the controller's order):
+* **The turret gone**: 0x144fc0 finds no item, deletes the controller, and its destructor gives
+  the body back (0x144f20, FUN_0008a560(slot, 0) at 0x144f32). A destroyed turret breaks the frame
+  after its death (play_scenery.rs), and the session ends with it. The controller's own 3.0 s
+  countdown for a dead turret (0x22a89c) never runs out first.
+* **The body dead** (0x22aa42): at once, in the death's frame. take12's hooks have 0x22aa42 and
+  FUN_0008a560(slot, 0) at the death's own clock, 423023 ms. The death's hand-over to the next
+  member comes 1.94 s of game clock later there (FUN_0008a720 at 424967 ms), where the demo's
+  death camera holds 4.0 s (play_deathcam.rs): not this ticket's.
+* **A** (VB_JUMP 36, 0x22ac91): on the press, a tap. An A held since before the take-over does
+  nothing (take16; the press edge is play_hints.rs `HintWorld::on`), and a tap 0.34 s after the cut
+  ends it at once (take17).
+
+The turret is left on its team again (+0x1c0 = controller+0x34). The body's camera, cut every frame
+while it was left, starts from its boom's full length and eases in (spec2 §6). The HUD comes back
+whole on the first frame back.
+
+**Under the pause** the session stands: the controller's update takes dt as 0, and no press is
+read under a menu. The A that resumes from the pause menu doesn't reach the turret (take13: the
+menu reads its input after the hint buttons, which return under the pause, and clears it); RT and
+Y in the menu do nothing to it, and the clock stands (take14, take15). BACK opens the objectives
+over the turret with the clock stopped (take33), as anywhere.
+
+**Not here:**
+* the aim and the fire, the auto zoom, and the turret going to the player's team on its first shot
+  (#477); a second take-over starts at rest (take18), which the demo's turret, never turned yet,
+  always is;
+* the turret's HUD: the prompts, the rings and the banner (#478);
+* Y's reprogram and the self-destruct (#479);
+* the turret's own AI, which the take-over turns off and the end back on (#480);
+* what the squad does meanwhile.
+
+**Order.** `control` (the end, then the triggers' take-overs, then the HUD and the body's camera)
+and `place_view` run chained in play_turrets.rs's `TurretUpdate`, after `pay_rewards`. The other
+changes are in existing systems' bodies with no new parameters, so every other schedule runs
+main's systems in main's order.
+
+Test hooks:
+* `BF_TURRET_LOG=1` logs each take-over (the turret, the trigger, the subject, the team kept), the
+  view's first frame (the eye, the look, the pivot, the boom and its wall, the field) and each end
+  (why, after how long); `=2` logs the view every frame.
+* `BF_TRIGGER_LOG=1` shows the turret-trigger's OPERATE and whom it gives the turret.
+* The ends come from existing hooks: `BF_TEST_VB=36,<s>[,<hold s>]` presses A (play_hints.rs),
+  `BF_TEST_DIE=<s>` kills the body (play.rs), and `BF_TEST_HIT=<s>,<s>` with
+  `BF_TEST_HIT_NEAR=42.21,-58.90` destroys e05's turret (each hit 50 BALLISTIC x 0.5: two take its
+  50 hit points, play_scenery.rs). `BF_TEST_HURT`, `BF_TEST_PAUSE`, `BF_TEST_OBJECTIVES` and
+  `BF_SCRIPT_LOG` (the controls off and back) show the rest.
+
+Verified (`BF_MUTE=1 BF_BACKGROUND=1`, fixed-step captures, against main's 134c661; frame N is at
+0.067 + N/15 s). The own-bypass recipe is #145's: `BF_MAP=e05 BF_CHARACTER=hawk
+BF_TEST_NO_HOSTILES=1 BF_TEST_SWITCH=0.2 BF_TEST_GOTO=-43.40,-63.30,-41.748,-61.391,30.5
+BF_TEST_GO_AT=99 BF_TEST_USE=2.0,0.6 BF_TURRET_LOG=1`.
+* **The take-over.** At 10.73 s the use's USE_OBJECT; at 10.80 s (frame 161) the take-over and the cut.
+  The view's first frame: eye (43.830, 52.760, -59.471), look (-0.943, 0, 0.332), pivot (42.208,
+  51.760, -58.899), boom 1.990 m with no wall, 60 degrees across, 46.83 down. It is the same every
+  frame after (`BF_TURRET_LOG=2`).
+  * Against #145's take01 (its cut at 10.867) and take14 (11.467), aligned on the cut: the same
+    picture.
+    The dome's top and its hatch sit where the takes have them, to a few pixels, and so do the
+    courtyard and the hills.
+  * The HUD is gone from the cut's frame on.
+  * What differs isn't this ticket's: the demo's dome is lighter and has none of the takes' dark
+    panel lines (#475's material), the haze is bluer, and the mission's title card shows (the
+    recipe starts the level at the console, inside the card's 16 s).
+* **A** (`BF_TEST_VB=36,15.0`). "left after 4.33 s: A" at 15.13 s; the hook's press lands two frames
+  on. The view cuts back to Hawk at the console on that frame (226).
+  * The HUD and the use ring come back whole, as on #145 take01's and take14's frames back.
+  * The prompt "Hold [X] to bypass (Moderate)." comes a frame after theirs (227): the demo finds the
+    use target before the turret's update in the frame.
+  * Hawk's camera starts at its full boom. The takes' eases in within two frames, to where she fades
+    out, as the game's camera does in that room before the take-over too. The demo's camera there
+    doesn't meet that wall, before the take-over as after it: not this ticket's.
+* **A held across the cut** (`BF_TEST_VB="36,10.4,2.0;36,11.14"`): nothing at the take-over; the tap
+  at 11.14 ends it at 11.27 (take16, take17).
+* **The body dead** (`BF_TEST_DIE=12.0`). "left after 1.27 s: the body is dead" comes in the death's
+  frame (the demo's clock stands at 12.07 s for that frame), with the cut to the death camera
+  (frame 181) and the HUD back.
+  * take12 (zoomed in, RT held) draws one more frame of the turret's view after the death, at zoom 1
+    (held on screen while the hooks pause the game), and then the dead body's: the game's view
+    outlives its controller by a frame, which isn't traced. The demo cuts in the death's frame, one
+    frame sooner.
+  * Its red chevrons and tint are the death HUD, which play_deathcam.rs doesn't draw.
+  * From frame 181 on the death looks as main's does with the same hooks, where Hawk dies at the
+    console with no turret taken (a mean difference under 1 of 255 a frame).
+* **The turret destroyed** (`BF_TEST_HIT=12.0,12.2 BF_TEST_HIT_NEAR=42.21,-58.90 BF_SCENERY_LOG=1`).
+  * Its hit points go 50, 25, 0, and it is destroyed at 12.27 s (DESTROYED, 600 cash). The view
+    holds for that frame: the wreck's collision, which the demo has from the death on, is left out
+    of the view's wall test (`hull_triangles_except`); met, it pulled the view in to 1.25 m.
+  * At 12.33 s comes the break, "left after 1.53 s: the turret is gone", and the cut back to Hawk
+    (frame 184).
+  * This case is unfilmed (S11): it is the code's reading, leads2 §6.1.
+* **An ordered Hawk** (`BF_CHARACTER=tex`, the same goto, `BF_TEST_WARP="2,hawk,-44.4,-55.3,,30.5"
+  BF_TEST_USE="3.0,0.6;11.4,0.6" BF_TRIGGER_LOG=1`).
+  * At 13.00 s the log reads "h_fceb51ee (turret) OPERATE on USE_OBJECT from hawk_1: no player
+    controls its subject, nothing".
+  * Tex's view holds all along, 210 frames the same as main's.
+* **A hit on the body** (`BF_TEST_HURT="hawk,30,12.0"`): Hawk goes from 65 to 35 at 12.07 s. Frames
+  0-225 are the same as without the hit (take11: nothing on screen), and the bar shows 35/65 from
+  the frame back.
+* **The pause** (`BF_TEST_PAUSE="esc@13;key:space@14"`): the menu opens over the turret's view, and
+  Space (A) on RESUME GAME closes it; the session goes on (take13).
+* **The objectives** (`BF_TEST_OBJECTIVES=12.0,1.0,space`): the menu opens over the view and Space
+  closes it; the session goes on.
+* **No turret taken: the same as main** (`tools/capture_diff.py frames` and `state`, 150 frames each).
+  * e34 (`BF_TEST_GOTO=-53.56,30.81,-50.69,36.29 BF_TEST_FIRE=1`), e01 (`BF_TEST_FIRE=1`), the
+    tutorial (`BF_TEST_GOTO=-15.6,-87.4,-60,-75`), e05 (`BF_TEST_FIRE=1`) and Hawk's walk to e05's
+    console without the use: 0 frames differ, and the state only by entity ids.
+  * The own bypass: frames 0-160 the same, and from 161 on the turret's (the state from 10.80 s).
+  * `BF_SCHEDULE_DUMP=1`: every schedule is main's, and `TurretUpdate` has `control` and
+    `place_view` after main's three.
+* `cargo test` runs two checks:
+  * `aim_frame_looks_along_the_direction`: FUN_0001d0c0's frame is bevy's `looking_to`'s;
+  * `e05_rest_view`: 0x22a610's pose at rest is within 5 mm of rest_pose.md's eye.

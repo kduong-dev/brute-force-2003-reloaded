@@ -1094,6 +1094,8 @@ fn end_play(mut commands: Commands, before: Option<Res<Before>>,
     let before = before.map(|b| b.0.clone()).unwrap_or_default();
     // (a grab saved across a lost focus belongs to this map: play_focus.rs)
     saved.0 = None;
+    // (a turret the player runs is left with the map: play_turret_control.rs)
+    turret_control::leave_map();
     for (e, parent) in &all {
         let new = |e: Entity| !before.contains(&e);
         if new(e) && parent.is_none_or(|p| !new(p.parent())) {
@@ -1350,6 +1352,7 @@ fn main() {
         .add_plugins(determinism::plugin)
         .add_plugins(first_person::plugin)
         .add_plugins(turrets::plugin)
+        .add_plugins(turret_control::plugin)
         .init_resource::<UsePanel>()
         .init_resource::<AiHits>()
         .init_resource::<GameRandom>()
@@ -1591,6 +1594,8 @@ mod determinism;
 mod first_person;
 #[path = "play_turrets.rs"]
 mod turrets;
+#[path = "play_turret_control.rs"]
+mod turret_control;
 use bf_viewer::arena as world;
 
 /// The map's level (drawn at startup), if playing on one.

@@ -53,8 +53,11 @@
 //! placed grenades; testtools/captures.md). The crosshair reads the targets itself
 //! (`Turrets::targets`, from its own update).
 //!
-//! Not here: the take-over (#476), aim and fire (#477), the HUD (#478), reprogram and
-//! self-destruct (#479), the turret's AI (#480).
+//! The take-over (#476) is play_turret_control.rs's, in the same schedule after these: it reads
+//! muzzle 0's aim (`Turrets::aim`) for the turret's view and gives the turret its team back.
+//!
+//! Not here: aim and fire (#477), the HUD (#478), reprogram and self-destruct (#479), the turret's
+//! AI (#480).
 //!
 //! Test hook: BF_TURRET_LOG=1 lists the map's turrets as they're found (type, team, hit points,
 //! the hinges' parts and limits, the parts' places at rest, the aim sphere) and logs each death
@@ -109,7 +112,8 @@ pub struct TurretHinges {
 }
 
 /// What posing a turret's model needs: the model with its parts' joints and spheres (the meshes
-/// dropped: spawn_level drew them) and the names of the parts its type's hinges turn.
+/// dropped: spawn_level drew them), the names of the parts its type's hinges turn, and its first
+/// muzzle.
 struct Rig {
     /// the model's parts, their joints and spheres (`WeaponModel::load`, no meshes)
     model: WeaponModel,
@@ -117,6 +121,11 @@ struct Rig {
     yaw: u32,
     /// the pitch hinge's part (`TurretType::pitch_part`)
     pitch: u32,
+    /// muzzle 0, the first name of the type's weapon's muzzle list (`WeaponDef::muzzle`: h_f9eed613
+    /// on all four types): the part it's on (its index in `model.parts`, by
+    /// `weapon::hardpoint_part`; None: the model's own frame) and the hardpoint in that part's
+    /// frame. None when the type has no weapon or the model lacks it
+    muzzle: Option<(Option<usize>, Hardpoint)>,
 }
 
 impl Rig {
@@ -126,7 +135,12 @@ impl Rig {
         for p in &mut model.parts {
             p.geosets = vec![];
         }
-        Some(Rig { model, yaw: ty.yaw_part, pitch: ty.pitch_part })
+        let muzzle = game.weapons.get(&ty.name).map(|d| d.muzzle()).filter(|&m| m != 0).and_then(|m| {
+            let hp = *model.hardpoints.get(&m)?;
+            let part = weapon::hardpoint_part(game, arch, m).and_then(|p| model.parts.iter().position(|q| q.name == p));
+            Some((part, hp))
+        });
+        Some(Rig { model, yaw: ty.yaw_part, pitch: ty.pitch_part, muzzle })
     }
 
     /// Each part's place in the model's frame with the hinges at `h` (`WeaponModel::chain_pose`;
@@ -186,6 +200,26 @@ impl Turrets {
         }
         targets.sort_by_key(|t| t.object);
         targets
+    }
+
+    /// Muzzle 0's clean aim in the world (unit), turret `t` standing at `tr` with its hinges at
+    /// `hinges`: turret+0x274, which the weapon's update (FUN_0022ee30) has FUN_0022e780 take every
+    /// frame from the muzzle's hardpoint's world frame, its z column negated (0x22e8a7-0x22e8fb, the
+    /// matrix FUN_002338c0 and FUN_0003d6c0 make of the part's node and the hardpoint), before the
+    /// accuracy's spread turns the copy at +0x25c (FUN_0022e4c0, ESI at 0x22e542): the hardpoint's
+    /// -z, as a hand gun's (play.rs `build_weapon`). Through the chain: the pitch hinge turns it,
+    /// the yaw hinge with it. The turret's view is built on it (0x22a610, play_turret_control.rs).
+    /// A weapon given an aim point (+0x224 bit 0, FUN_0022dc60) has +0x274 itself turned to that
+    /// point first (FUN_0022e5b0 from FUN_0022e4c0): none is given yet (#477). None without a rig
+    /// or a muzzle.
+    pub(super) fn aim(&self, t: &Turret, hinges: TurretHinges, tr: &Transform) -> Option<Vec3> {
+        let rig = self.rigs.get(&(t.kind, t.model))?;
+        let (part, hp) = rig.muzzle?;
+        let turn = match part {
+            Some(k) => rig.pose(hinges).get(k)?.1,
+            None => Quat::IDENTITY,
+        };
+        (tr.rotation * turn * hp.rot * Vec3::NEG_Z).try_normalize()
     }
 }
 
@@ -272,6 +306,15 @@ fn find_turrets(mut commands: Commands, mut turrets: ResMut<Turrets>, game: Res<
                 if let Some((c, r)) = rig.model.sphere(&pose) {
                     println!("  sphere {c:.3} r {r:.3}; aim point {:.2}, radius {:.3}", o.transform.transform_point3(c), r * AIM_RADIUS);
                 }
+                // (muzzle 0, the turret's view's aim: `Turrets::aim`)
+                match rig.muzzle {
+                    Some((part, hp)) => {
+                        let (at, turn) = part.and_then(|k| pose.get(k).copied()).unwrap_or((Vec3::ZERO, Quat::IDENTITY));
+                        let name = part.map_or("the model".to_string(), |k| format!("part h_{:08x}", rig.model.parts[k].name));
+                        println!("  muzzle 0 on {name}: at {:.3}, aim {:.3} in the turret's frame", at + turn * hp.point, turn * hp.rot * Vec3::NEG_Z);
+                    }
+                    None => println!("  no muzzle 0 (its view looks along the turret's +z)"),
+                }
             }
         }
     }
@@ -302,7 +345,7 @@ fn pose_turrets(turrets: Res<Turrets>, moved: Query<(&Turret, &TurretHinges, &Ch
 /// 0x22a450 clears its alive bit (+0x37c bit 0) and pays its kill reward (FUN_00157070, play_flags.rs
 /// `object_award`). Its DESTROYED goes to the level's triggers (play_triggers.rs) and its break to
 /// play_scenery.rs; this runs after both, in the frame of the death.
-fn pay_rewards(mut list: Query<&mut Turret>, mut campaign: ResMut<flags::Campaign>, game: Res<GameData>, player: Res<Player>) {
+pub(super) fn pay_rewards(mut list: Query<&mut Turret>, mut campaign: ResMut<flags::Campaign>, game: Res<GameData>, player: Res<Player>) {
     let Some(arena) = world::arena() else { return };
     for mut t in &mut list {
         if !t.alive || !t.breakable.is_some_and(|b| arena.is_dead(b)) {

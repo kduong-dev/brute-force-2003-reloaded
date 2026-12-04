@@ -822,6 +822,20 @@ pub fn hardpoint_names(game: &Game, archetype: u32) -> Option<std::collections::
     Some(names)
 }
 
+/// The part of compound `archetype` whose own archetype has the hardpoint `name` (its part name):
+/// `WeaponModel::load` keeps a part's hardpoints in that part's frame, the compound's own first
+/// and then the parts' in order, and this finds the same one. None for a hardpoint of the
+/// compound's own archetype (the model's frame), or one the model hasn't got. A turret's muzzles
+/// are its gun's (the human turret's h_f9eed613 and h_e2e787a9 on part h_1975f964, archetype
+/// h_063d3f59: `objects-e05.xml`), which turns on the pitch hinge (#476, play_turrets.rs).
+pub fn hardpoint_part(game: &Game, archetype: u32, name: u32) -> Option<u32> {
+    let (arch, _) = game.archetype(archetype)?;
+    if parse_hardpoints(arch).contains_key(&name) {
+        return None;
+    }
+    part_list(arch).into_iter().find(|&(_, pa)| game.archetype(pa).is_some_and(|(e, _)| parse_hardpoints(e).contains_key(&name))).map(|(part, _)| part)
+}
+
 /// A compound archetype's parts (`<h_e487418a><PART part-name archetype-name>`): (part name,
 /// its archetype). Empty for a model of one part.
 fn part_list(arch: &Element) -> Vec<(u32, u32)> {

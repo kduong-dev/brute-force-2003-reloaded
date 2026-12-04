@@ -525,15 +525,18 @@ fn wedge(pivot: Vec3, back: Vec3, d: f32) -> [Vec3; 7] {
 /// The world's triangles that meet the wedge at `d` (`Arena::hull_triangles`; none: `d`); then the
 /// wedge at 0.75 and 0.5 of it against those, the first clear one's; none clear, WEDGE_FLOOR. On
 /// the flat test floor without an arena, its ground at GROUND. take04 / take19: steps begin with
-/// the gate panel at d, 0.75 d and 0.5 d behind the pivot, within a 20 Hz row.
-fn wall_test(pivot: Vec3, back: Vec3, d: f32) -> (f32, Wall) {
+/// the gate panel at d, 0.75 d and 0.5 d behind the pivot, within a 20 Hz row. `own`: the camera's
+/// target's own placed object (`Level::objects`' index), whose triangles it never meets
+/// (`Arena::hull_triangles_except`, the filter 0x6efb0): a turret's (`follow_object`); None for a
+/// character's, which the world's triangles don't include anyway.
+fn wall_test(pivot: Vec3, back: Vec3, d: f32, own: Option<usize>) -> (f32, Wall) {
     if d <= 0.0 {
         return (d, Wall::Clear);
     }
     let points = wedge(pivot, back, d);
     let tris = match world::arena() {
-        Some(a) => a.hull_triangles(&points),
-        None => world::Arena::flat(GROUND).hull_triangles(&points),
+        Some(a) => a.hull_triangles_except(&points, own),
+        None => world::Arena::flat(GROUND).hull_triangles_except(&points, own),
     };
     if tris.is_empty() {
         return (d, Wall::Clear);
@@ -559,7 +562,7 @@ pub fn room_at(p: &Player, game: &Game, yaw: f32) -> (f32, f32) {
     let (d, dir) = boom_of(game, p);
     let full = d * (1.0 + DOLLY_PER_PITCH * p.cam_pitch);
     let turn = Quat::from_euler(EulerRot::YXZ, yaw, p.cam_pitch, 0.0);
-    (wall_test(wanted_pivot(p), turn * dir, full).0, full)
+    (wall_test(wanted_pivot(p), turn * dir, full, None).0, full)
 }
 
 /// FUN_0006d240: how much of the game's 4:3 screen a sphere (centre, radius) covers seen from `at`
@@ -830,7 +833,7 @@ pub fn update(p: &mut Player, game: &Game, dt: f32, eye: Option<Eye>) -> (Vec3, 
             rig.cut = false;
             if std::mem::take(&mut rig.wall_cut) {
                 // (a view that was the eyes put back at the follow camera's place: not through a wall behind the character)
-                let (room, wall) = wall_test(rig.pivot, turn * rig.dir, wanted);
+                let (room, wall) = wall_test(rig.pivot, turn * rig.dir, wanted, None);
                 let target = room.min(wanted).max(0.0);
                 (rig.distance, rig.target, rig.wall) = (target, target, wall);
                 (rig.at, rig.turn) = (rig.pivot + turn * rig.dir * target, turn);
@@ -866,7 +869,7 @@ pub fn update(p: &mut Player, game: &Game, dt: f32, eye: Option<Eye>) -> (Vec3, 
         rig.dir = turn_toward(rig.dir, dir, dt);
     }
     let back = turn * rig.dir;
-    let (room, wall) = wall_test(rig.pivot, back, wanted);
+    let (room, wall) = wall_test(rig.pivot, back, wanted, None);
     let target = room.min(wanted).max(0.0);
     let t = if target < rig.distance { EASE_OUT * EASE_IN } else { EASE_OUT };
     (rig.distance, rig.speed) = if dt <= t { ease(rig.distance, rig.speed, target, t, dt) } else { (target, 0.0) };
@@ -874,6 +877,59 @@ pub fn update(p: &mut Player, game: &Game, dt: f32, eye: Option<Eye>) -> (Vec3, 
     (rig.at, rig.turn) = (rig.pivot + back * rig.distance, turn);
     log(p);
     drawn(p)
+}
+
+/// The follow camera on a target that isn't a character (#476: a turret's `turret_camera`,
+/// play_turret_control.rs): FUN_000702a0 with the five values the target's vtable +0x12c gives it
+/// (a turret's 0x22a610, at 0x7047c) and none of a character's (no aim shift, scope, re-aim or body
+/// to fade): the pivot `want`, the aim frame `turn` (its -z ahead) and the boom `boom` in it (+z
+/// back; the direction times the distance, its length the distance before the wall test). The
+/// cut (a new camera's flag: placed at once, no wall test that frame), the leash and the dead
+/// zone, the boom's turn, the wall test and the ease are `update`'s, step for step. The wall test
+/// leaves out the target's own object `own` (`wall_test`). The frame's own turn toward the aim's
+/// is held to pi rad/s against half the turn's angle for such a target (0x7084b, 0x3a5250), which a
+/// turret's 45 and 90 degrees a second never reach: it isn't modelled, as the character's isn't.
+pub fn follow_object(rig: &mut Rig, want: Vec3, turn: Quat, boom: Vec3, dt: f32, own: Option<usize>) -> (Vec3, Quat) {
+    let wanted = boom.length();
+    let dir = if wanted > 1e-6 { boom / wanted } else { Vec3::Z };
+    let place = want + turn * boom;
+    let far = rig.at.distance_squared(place) > CUT_DISTANCE * CUT_DISTANCE;
+    rig.wanted = wanted;
+    if rig.cut || far {
+        // the cut (0x70668), and on the cut flag's frame nothing more (0x70339-0x70345)
+        rig.leash.reset(want);
+        rig.height.reset(want.y);
+        rig.pivot = want;
+        rig.dir = dir;
+        (rig.distance, rig.speed, rig.target, rig.wall) = (wanted, 0.0, wanted, Wall::Clear);
+        if rig.cut {
+            rig.cut = false;
+            (rig.at, rig.turn) = (place, turn);
+            return (rig.at, rig.turn);
+        }
+    }
+    let inner = rig.leash.step(want, dt);
+    let y = rig.height.step(inner.y, dt);
+    rig.pivot = Vec3::new(inner.x, y, inner.z);
+    if dt > 0.0 {
+        rig.dir = turn_toward(rig.dir, dir, dt);
+    }
+    let back = turn * rig.dir;
+    let (room, wall) = wall_test(rig.pivot, back, wanted, own);
+    let target = room.min(wanted).max(0.0);
+    let t = if target < rig.distance { EASE_OUT * EASE_IN } else { EASE_OUT };
+    (rig.distance, rig.speed) = if dt <= t { ease(rig.distance, rig.speed, target, t, dt) } else { (target, 0.0) };
+    (rig.target, rig.wall) = (target, wall);
+    (rig.at, rig.turn) = (rig.pivot + back * rig.distance, turn);
+    (rig.at, rig.turn)
+}
+
+impl Rig {
+    /// The eased distance (cam+0x190) and the wall test's result this frame, for a log (a turret's
+    /// view: play_turret_control.rs; a character's prints its own, `log`).
+    pub fn boom(&self) -> (f32, Wall) {
+        (self.distance, self.wall)
+    }
 }
 
 /// Cut the camera to the follow camera's place this frame, as a hand-over's cut does (the leash and the dead zone on

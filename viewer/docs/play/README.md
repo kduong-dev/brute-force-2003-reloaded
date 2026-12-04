@@ -58,3 +58,4 @@
 * [Running in the background (#163)](running-in-the-background.md)
 * [The first-person view (#268, #465, #468, #482): P, the whole body on its clips, the eyes, the head's cut, the clips' arms and gun moved up into the picture, the heavy guns' handle, the gait, the gun carried and raised, the shots, the rules](first-person.md)
 * [Turrets 1: the turret objects in the level (#475): the 49 placements, the model through its joint chains and its two hinges, the team, the damage and the break, the crosshair's lock, no radar blip](turrets.md)
+* [Turrets 2: the player takes a turret (#476): the turret-trigger's OPERATE for the controlled character, the body left with its controls off, the turret's view (its pivot, boom and field, cut in), the HUD hidden, and the three ends (A, the body's death, the turret's)](turrets.md#turrets-2-the-player-takes-a-turret-476)
