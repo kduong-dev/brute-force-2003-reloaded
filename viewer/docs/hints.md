@@ -180,7 +180,11 @@ shows skips it: the plate disables timer464, starts timer391 and clears the co-o
   usable (#262), or a lying gun's line while play_weapon_pickups.rs has one targeted ("Hold [X] to swap L-Shot-50.", "Tex cannot pick up Jax-iP.": play.rs `Prompt`);
   not while scoped, lowered as above, steady. The ring round the target is play_hud.rs's: 48
   units once in, zooming in and out, blue, red on a gun the character can't take (pickups.md
-  "Weapon pickups", the ring widget 0xa9bf0).
+  "Weapon pickups", the ring widget 0xa9bf0). It's placed through the view this frame draws: the
+  main camera's Transform and Projection as the cameras have just set them, not the Camera's
+  matrix, which Bevy rebuilds from them only in PostUpdate (#477: on the first frame back from a
+  turret at zoom 2 or 3 that matrix was still the turret's narrow one, and the ring sat off its
+  console for a frame).
 * **The virtual buttons** stand for the pad's: the demo's keys for the same actions, and a
   pad's buttons (none read under `BF_BACKGROUND`):
 
