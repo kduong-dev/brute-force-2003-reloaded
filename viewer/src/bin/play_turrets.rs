@@ -203,8 +203,11 @@ pub(super) const ACCURACY_START: f32 = 80.0;
 pub(super) struct TurretWeapon {
     /// the muzzle the next shot leaves from (+0x1fc, an index into the weapon's muzzle list):
     /// FUN_0022d330 starts it at 0 (0x22d501) and only FUN_0022f5e0 moves it, one on per shot. So
-    /// a turret that has never fired shoots from hp_fire1 (the gun's right) first; #233's takes
-    /// had 1 (their turret's own AI had fired before the snapshot)
+    /// a turret that has never fired shoots from hp_fire1 (the gun's right) first. #233's takes had
+    /// 1: their memory snapshots read `muz 1 cd -0.002 acc 80` on the turret before anyone took it,
+    /// where the constructor zeroes the cooldown too (0x22d407) and only a shot sets one that
+    /// FUN_0022ec90 can count below 0. That its own AI had fired once before them is an inference
+    /// from that pair; no take shows the shot
     pub muzzle: usize,
     /// the accuracy (+0x1dc) at `at`
     pub accuracy: f32,
@@ -454,15 +457,17 @@ pub(super) fn wrap(a: f32) -> f32 {
 /// One hinge's slew over `dt` (FUN_00229fe0, for the yaw and then the pitch): the error, the
 /// wanted angle less the hinge's (unwrapped), past the dead zone `dead` moves the hinge by the
 /// wrapped error held to +-`rate` x `dt`, the result wrapped and held to the joint's `limits`
-/// (FUN_00234dc0). Within the dead zone it stays.
+/// (FUN_00234dc0: up to the min, then down to the max, as `WeaponModel::chain_pose` takes them).
+/// Within the dead zone it stays. (Held with max then min, not `f32::clamp`, which panics on a
+/// min over the max: a joint's limits and a type's rate are the data's.)
 pub(super) fn slew(angle: f32, wanted: f32, rate: f32, dt: f32, dead: f32, limits: (f32, f32)) -> f32 {
     let err = wanted - angle;
     if err.abs() <= dead {
         return angle;
     }
     let cap = rate * dt;
-    let step = wrap(err).clamp(-cap, cap);
-    wrap(step + angle).clamp(limits.0, limits.1)
+    let step = wrap(err).max(-cap).min(cap);
+    wrap(step + angle).max(limits.0).min(limits.1)
 }
 
 /// Each living turret's hinges after the frame's slew (the turret's update 0x22a1f0 runs

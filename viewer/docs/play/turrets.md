@@ -497,9 +497,13 @@ a second while the gun rests and holds while it fires, and leaving puts the cap 
 record's 90 (0x22acf0). The spread is the hand guns' (0.03 degrees a point under 100).
 
 **The muzzles and the flash.** The shots leave from the two barrels in turn: the weapon's muzzle
-index moves on after each (FUN_0022f5e0). A turret never fired starts at 0 (FUN_0022d330): hp_fire1,
-on the right as the view sees it. The takes' turret had fired on its own before their snapshot and
-starts on the left. The muzzle effect (the weapon's h_fd88830d: laser_muz_turret_green and the light
+index moves on after each (FUN_0022f5e0). A turret never fired starts at 0 (FUN_0022d330,
+0x22d501): hp_fire1, on the right as the view sees it. The takes' turret starts at 1, on the left.
+Why is an inference: #233's memory snapshots (its notes.md) read `muz 1 cd -0.002 acc 80` on it
+before anyone took it, where the constructor zeroes the index and the cooldown both (0x22d501,
+0x22d407), and only a shot sets a cooldown that FUN_0022ec90 can count below 0. So its own AI had
+most likely fired once before them; no take shows that shot. The demo keeps the code's 0. The muzzle
+effect (the weapon's h_fd88830d: laser_muz_turret_green and the light
 light_muz_laser on the human turret) plays at the barrel the index moved to, the one the next shot
 leaves from, opposite the bolt's, on every shot: FUN_0022f170 starts it each time because the
 weapon's rate and effect rate are both 4 (FUN_0022b6d0's bit 0x40), at the scoped 12 a second too.
@@ -534,14 +538,20 @@ Test hooks (the times are the controlled character's sim time, s):
 * `BF_TEST_RSTICK=<s>,<x>,<y>[,<hold s>][;...]` pushes the right stick to (x, y) (right and up
   positive, -1..1) from each time for its hold (1 s without one); `BF_TEST_LSTICK` the left;
   `BF_TEST_RT=<s>,<pull>[,<hold s>][;...]` pulls the right trigger (0..1).
-* `BF_TEST_STICK_FRESH=1` starts the sticks never moved (the dead zone 0.432 until pushed).
+* `BF_TEST_STICK_FRESH=1` starts the sticks never moved (the dead zone 0.432 until pushed); `=0` is
+  as without it.
+* An entry of these hooks that doesn't read (a word, a number short or over) is skipped with a
+  warning in the log.
 * `BF_TURRET_LOG=1` adds the take-over's muzzle, accuracy and hinges, the team change and each shot
   (its muzzle, the cooldown, the accuracy, the next muzzle); `=2` the gunner every frame (the
   controls as pushed and as read, the trigger, the wanted angles, the hinges, the zoom).
   `BF_SHOT_LOG=1` logs each bolt.
 * In play: the mouse turns the wanted angles (0.004 rad a pixel over the zoom), WASD is the left
   stick at a full push, the left button a full pull, and a game pad's sticks and right trigger are
-  read as they are.
+  read raw (`Gamepad::get_unclamped`). bevy_input 0.16.1 keeps the raw value of each axis and
+  button and puts its own 0.05 dead zone and rescale only on the change events it sends, so no dead
+  zone of Bevy's sits under the game's 0.24. Its 0.01 change threshold stays: a value moves once the
+  pad's has moved that far from it.
 
 Verified (`BF_MUTE=1 BF_BACKGROUND=1`, fixed-step captures; the own-bypass recipe of Turrets 2 with
 the hooks below, the take-over at 10.80 s, a take's inputs at its own times + 10 s):
@@ -591,13 +601,20 @@ the hooks below, the take-over at 10.80 s, a take's inputs at its own times + 10
   its hinges at -0.296 and 0 degrees (the yaw stopped inside its AI's 1 degree dead zone, take18's
   rule), its team the 1 it had when first taken (0x22acf0), its next muzzle 1 after the three
   shots, and its accuracy 90, the record's cap again.
+* **Leaving at zoom 3** (`BF_TEST_RT="12.0,1.0,8" BF_TEST_RSTICK="13.0,0.75,0,1.2"
+  BF_TEST_VB=36,15.0`). A ends the session at 15.13 s after 31 shots. On the first frame back
+  (frame 226) the use ring is on the console's button, where the frames after it have it; before
+  the ring was placed through the camera's current Projection (hints.md, "In the demo") it sat
+  low and left of it for that frame, the turret's narrow lens still in the Camera's matrix.
 * **#145's take01** (sticks never moved: `BF_TEST_STICK_FRESH=1 BF_TEST_RSTICK="14.0,0.5,0,1.2;
   16.5,0,0.5,1.2" BF_TEST_RT="19.0,1,0.5"`, frames paired by the cut). The two slow turns are
   small, 0.46 and 1.04 degrees through the fresh dead zone (0.384, then 0.336; the take's 6.25 and
   13.6 px), and the frames after them frame the courtyard as the take's do. The zoom goes to 1.5 and
   back, and the 0.5 s pull fires six shots, as the take's. The demo's first shot comes in the frame
   of the pull; the take's is heard 0.155 s after its pad command and seen at 19.27 s (xemu's
-  input and audio delay, not measured apart).
+  input and audio delay, not measured apart). The demo's first bolt leaves the other barrel from
+  the take's, on purpose: its turret has never fired, so it starts at the code's index 0 (the
+  muzzles, above).
 * **No turret taken: the same as main** (against main's 385c630, `tools/capture_diff.py frames` and
   `state`, 150 frames each).
   * e34 (`BF_TEST_GOTO=-53.56,30.81,-50.69,36.29 BF_TEST_FIRE=1`), e01 (`BF_TEST_FIRE=1`), the
@@ -608,8 +625,10 @@ the hooks below, the take-over at 10.80 s, a take's inputs at its own times + 10
   * Turrets 1's e05 kill (60 frames, and its 158 timed log lines) and Turrets 2's turret destroyed
     during a session (200 frames): 0 differ.
   * `BF_SCHEDULE_DUMP=1`: every other schedule is main's, system for system.
+  * After the review's fixes (the ring's placement, the slew held with max and min, the raw pad
+    reads): e34 and e05 again, 0 frames differ, the state as above; the schedules unchanged.
 * `cargo test`: the sticks' reading (pushed all four ways, and never moved), the trigger's
-  threshold, the hooks' parsing, the slew back to rest (take18's -4.316 degrees: -2.816, -1.316, 0),
+  threshold, the hooks' parsing (a malformed entry skipped), the slew back to rest (take18's -4.316 degrees: -2.816, -1.316, 0),
   the short way round and the pitch's clamp, and the turret weapon's own `<base>` (rates 4 and 12,
   effect rate 4, the muzzle effect, accuracy 90 and 100, the bullet's 100 m/s and 100 m).
 

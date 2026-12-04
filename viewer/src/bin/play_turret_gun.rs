@@ -35,10 +35,13 @@
 //!    regained 1 a second while the gun rests, frozen while it fires: take28's 90.63) turns the
 //!    shots by its spread (0.03 degrees a point under 100, the bonus 0 with no holder).
 //!  - **The muzzles**: each shot leaves from the weapon's muzzle index (+0x1fc), which then moves on
-//!    (FUN_0022f5e0), so the two barrels alternate. A new turret's index is 0 (FUN_0022d330): its
-//!    first shot leaves from h_f9eed613, on the right as the view sees it; the takes' snapshots
-//!    had the AI's shots before them leave it at 1, so theirs start on the left. The muzzle effect
-//!    (the weapon's h_fd88830d,
+//!    (FUN_0022f5e0), so the two barrels alternate. A new turret's index is 0 (FUN_0022d330,
+//!    0x22d501): its first shot leaves from h_f9eed613, on the right as the view sees it. The takes'
+//!    turret starts on the left, at 1. Why is an inference: #233's memory snapshots read `muz 1 cd
+//!    -0.002 acc 80` on it before anyone took it, where the constructor zeroes the index and the
+//!    cooldown both (0x22d501, 0x22d407), and only a shot sets a cooldown that FUN_0022ec90 can
+//!    count below 0; so its own AI had most likely fired once before them (no take shows it). The
+//!    demo keeps the code's 0. The muzzle effect (the weapon's h_fd88830d,
 //!    laser_muz_turret_green and light_muz_laser on the human turret) plays at the muzzle the index
 //!    moved to (FUN_0022f170: every shot, its rate and its effect rate being equal, FUN_0022b6d0's
 //!    +0x224 bit 0x40), riding the gun, with the effect type's sound there (h_f06a5d1b, heard by
@@ -68,12 +71,14 @@
 //! Test hooks (times are the controlled character's sim time, s): BF_TEST_RSTICK=<s>,<x>,<y>[,<hold
 //! s>][;...] pushes the right stick to (x, y) (right and up positive, -1..1, as the rig's `rstick`)
 //! from each time for its hold (1 s without one), BF_TEST_LSTICK the left; BF_TEST_RT=<s>,<pull>[,<hold
-//! s>][;...] pulls the right trigger (0..1); BF_TEST_STICK_FRESH=1 starts the sticks never moved (the
-//! dead zone 0.432 until pushed). BF_TURRET_LOG=1 logs the team change and each shot (its muzzle, the
-//! cooldown, the accuracy); =2 the gunner every frame (the controls as read, the wanted angles, the
-//! zoom). In play: the mouse turns the wanted angles as it turns the aim (0.004 rad a pixel over
-//! the zoom), WASD is the left stick at a full push, the left button the trigger at a full pull, and
-//! a game pad's sticks and right trigger are read as they are.
+//! s>][;...] pulls the right trigger (0..1), an entry that doesn't read skipped with a warning;
+//! BF_TEST_STICK_FRESH=1 starts the sticks never moved (the dead zone 0.432 until pushed), =0 as
+//! without it. BF_TURRET_LOG=1 logs the team change and each shot (its muzzle, the cooldown, the
+//! accuracy); =2 the gunner every frame (the controls as read, the wanted angles, the zoom). In
+//! play: the mouse turns the wanted angles as it turns the aim (0.004 rad a pixel over the zoom),
+//! WASD is the left stick at a full push, the left button the trigger at a full pull, and a game
+//! pad's sticks and right trigger are read raw, as Bevy keeps them (no dead zone of Bevy's under
+//! the game's; a value moves once the pad's has moved 0.01, Bevy's change threshold).
 
 use bf_viewer::level_scene::ModelPart;
 
@@ -106,8 +111,9 @@ const ZOOM_LET_GO: f32 = 0.1;
 const ZOOM_FALL_HELD: f32 = 0.5;
 /// The demo's mouse turn: radians a pixel, over the zoom (play.rs `read_input`'s look).
 const MOUSE_TURN: f32 = 0.004;
-/// The kind an effect object's sound is asked for with (FUN_00179250's third argument: 0x21ad26
-/// pushes 5); for BF_SOUND_LOG.
+/// The kind an effect object's sound is asked for with (FUN_00179250's third argument: FUN_0021abe0
+/// pushes 5 at 0x21ad26); for BF_SOUND_LOG. The same number as play.rs's KIND_SPLASH, on purpose:
+/// FUN_00221af0 pushes 5 for a splash too.
 const KIND_EFFECT: u8 = 5;
 /// The clip a turret's fire loop sees: its weapon's `ammo-count` is -1, a clip FUN_0022fe00 never
 /// takes a round from (play_shots.rs `Trigger::clip` counts down from this).
@@ -178,16 +184,24 @@ struct Push {
 }
 
 /// The pushes of hook `var`: `<s>,<x>[,<y>][,<hold s>]` entries split by `;`, `values` numbers to a
-/// push (2 for a stick, 1 for the trigger), the hold 1 s without one.
+/// push (2 for a stick, 1 for the trigger), the hold 1 s without one. An entry that doesn't read
+/// (a word, too few numbers or too many) is skipped with a warning; an empty one (a `;` at the
+/// end) quietly.
 fn pushes(var: &str, values: usize) -> Vec<Push> {
     let Ok(v) = std::env::var(var) else { return vec![] };
-    v.split(';').filter_map(|e| {
-        let n: Vec<f32> = e.split(',').map(|x| x.trim().parse::<f32>().ok()).collect::<Option<Vec<f32>>>()?;
-        let at = *n.first()?;
-        let x = *n.get(1)?;
-        let y = if values > 1 { *n.get(2)? } else { 0.0 };
-        let hold = n.get(1 + values).copied().unwrap_or(1.0);
-        Some(Push { at, hold, v: Vec2::new(x, y) })
+    v.split(';').filter(|e| !e.trim().is_empty()).filter_map(|e| {
+        let push = (|| {
+            let n: Vec<f32> = e.split(',').map(|x| x.trim().parse::<f32>().ok()).collect::<Option<Vec<f32>>>()?;
+            if n.len() < 1 + values || n.len() > 2 + values {
+                return None;
+            }
+            let y = if values > 1 { n[2] } else { 0.0 };
+            Some(Push { at: n[0], hold: n.get(1 + values).copied().unwrap_or(1.0), v: Vec2::new(n[1], y) })
+        })();
+        if push.is_none() {
+            warn!("{var}: {e:?} isn't <s>,{}[,<hold s>]; skipped", if values > 1 { "<x>,<y>" } else { "<pull>" });
+        }
+        push
     }).collect()
 }
 
@@ -211,10 +225,11 @@ pub(super) struct Pad {
 }
 
 impl Default for Pad {
-    /// Calibrated sticks (`Tracker::CALIBRATED`), or fresh ones with BF_TEST_STICK_FRESH; the hooks
-    /// read once.
+    /// Calibrated sticks (`Tracker::CALIBRATED`), or fresh ones with BF_TEST_STICK_FRESH set to
+    /// anything but 0; the hooks read once.
     fn default() -> Self {
-        let t = if std::env::var("BF_TEST_STICK_FRESH").is_ok() { Tracker::FRESH } else { Tracker::CALIBRATED };
+        let fresh = std::env::var("BF_TEST_STICK_FRESH").is_ok_and(|v| v.trim() != "0");
+        let t = if fresh { Tracker::FRESH } else { Tracker::CALIBRATED };
         Pad { left: t, right: t, hooks: [pushes("BF_TEST_LSTICK", 2), pushes("BF_TEST_RSTICK", 2), pushes("BF_TEST_RT", 1)] }
     }
 }
@@ -302,10 +317,16 @@ fn controls(pad: &Pad, now: f32, keys: &ButtonInput<KeyCode>, mouse: &ButtonInpu
             left += d;
         }
     }
+    // (a pad's values as Bevy keeps them, the raw ones, unclamped: bevy_input 0.16.1 stores each
+    // axis's and button's raw value, gamepad.rs:1618 and :1640, and its 0.05 dead zone and rescale
+    // shape only the change events it sends, so they don't stack under the game's 0.24. What it
+    // still does is its 0.01 change threshold, gamepad.rs:1279: a stored value moves when the
+    // pad's has moved that far from it)
     if let Some(g) = pads.iter().next() {
-        left += g.left_stick();
-        right += g.right_stick();
-        trigger = trigger.max(g.get(GamepadButton::RightTrigger2).unwrap_or(0.0));
+        let raw = |a: GamepadAxis| g.get_unclamped(a).unwrap_or(0.0);
+        left += Vec2::new(raw(GamepadAxis::LeftStickX), raw(GamepadAxis::LeftStickY));
+        right += Vec2::new(raw(GamepadAxis::RightStickX), raw(GamepadAxis::RightStickY));
+        trigger = trigger.max(g.get_unclamped(GamepadButton::RightTrigger2).unwrap_or(0.0));
     }
     if captured && was && mouse.pressed(MouseButton::Left) {
         trigger = 1.0;
@@ -316,8 +337,10 @@ fn controls(pad: &Pad, now: f32, keys: &ButtonInput<KeyCode>, mouse: &ButtonInpu
 
 /// The gunner update (FUN_0022a7c0's case 3) and the turret's weapon (0x22a1f0's FUN_0022ee30 and
 /// its fire flag), for the turret the player runs: the controls read, the wanted angles moved, the
-/// zoom, the fire request and the team, then the weapon's 30 Hz frames (`fire_frame`). The slew
-/// that follows the wanted angles is play_turrets.rs's, after this.
+/// zoom, the fire request and the team, then the weapon's 30 Hz frames (the loop over
+/// `shots::TICK` at the end: the effect timer, play_shots.rs's fire loop, a bolt from the muzzle
+/// for each shot and the effect at the next). The slew that follows the wanted angles is
+/// play_turrets.rs's, after this.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn gunner(mut commands: Commands, mut ctl: ResMut<TurretControl>, mut pad: ResMut<Pad>, time: Res<Time>,
           (keys, mouse, motion, windows, pads): (Res<ButtonInput<KeyCode>>, Res<ButtonInput<MouseButton>>, Res<AccumulatedMouseMotion>,
@@ -401,6 +424,10 @@ fn gunner(mut commands: Commands, mut ctl: ResMut<TurretControl>, mut pad: ResMu
         }
         let trigger = shots::Trigger { held: g.flag, dry: false, clip: ENDLESS_CLIP, scoped: true, crouched: false, bonus: 0.0 };
         let mut guns = [shots::Gun { hand: 0, weapon: 0, def: &def, trigger, cooldown: g.cooldown, rounds: 0 }];
+        // (two frame clocks in series: this loop's, then `FireState::run`'s own. Its clock is 0
+        // from `FireState::default` at the take-over and is only ever run with exactly TICK here,
+        // so each call takes it 0, TICK, one frame, 0 again, with no f32 remainder. Running it with
+        // any other time would let it keep a remainder and skip or double a frame)
         g.fire.run(&mut guns, g.seed, shots::TICK);
         g.cooldown = guns[0].cooldown;
         g.fire.flashes[0] = 0;
@@ -532,5 +559,8 @@ mod tests {
         assert_eq!(held(&p, 1.999_98), Vec2::new(0.25, 0.0));
         std::env::set_var("BF_TEST_T477_PUSH", "2,1,8");
         assert_eq!(pushes("BF_TEST_T477_PUSH", 1), vec![Push { at: 2.0, hold: 8.0, v: Vec2::new(1.0, 0.0) }]);
+        // (an entry with a word, one short or one over is skipped, the rest kept; a trailing `;` too)
+        std::env::set_var("BF_TEST_T477_PUSH", "2,x,0;3,0.5;4,0.5,0,1,9;5,0,1;");
+        assert_eq!(pushes("BF_TEST_T477_PUSH", 2), vec![Push { at: 5.0, hold: 1.0, v: Vec2::new(0.0, 1.0) }]);
     }
 }

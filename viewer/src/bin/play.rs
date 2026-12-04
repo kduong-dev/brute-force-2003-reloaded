@@ -8325,8 +8325,9 @@ struct WorldSound {
     /// its pitch (+0x40 with +0x44) in octaves (FUN_0017f580: DirectSound's 1/4096-octave units):
     /// played at 2^pitch the speed
     pitch: f32,
-    /// the request's kind, FUN_00179250's third argument (KIND_STEP, KIND_SPLASH, KIND_RAY; for
-    /// BF_SOUND_LOG)
+    /// the request's kind, FUN_00179250's third argument (KIND_STEP, KIND_SPLASH, KIND_RAY, and
+    /// play_turret_gun.rs's KIND_EFFECT, the same 5 as a splash's: the game pushes 5 for both; for
+    /// BF_SOUND_LOG, where the id tells those two apart)
     kind: u8,
     /// a footstep's gait factor, the share of its volume FUN_00119020's gait branch gives it
     /// (0x119059-0x1190a4: 1.0 dashing or running, 0.35 crouch-walking, 0.5 otherwise); 0 for the
@@ -8356,8 +8357,10 @@ impl WorldSound {
 
 /// The kinds of sound request FUN_00179250 is given (its third argument, pushed by its callers): a
 /// footstep (FUN_00119020, 0x1192a2), a splash (FUN_00221af0, before 0x221dc2) and an instant ray
-/// through a liquid's surface (FUN_0022feb0, 0x22ffb9), kept at the request record's +0x74. What
-/// the manager does by a kind isn't traced; here they label the log.
+/// through a liquid's surface (FUN_0022feb0, 0x22ffb9), kept at the request record's +0x74. An
+/// effect object's sound (FUN_0021abe0, 0x21ad26; play_turret_gun.rs's KIND_EFFECT) is asked for
+/// with 5 too, so a kind isn't one source. What the manager does by a kind isn't traced; here they
+/// label the log.
 const KIND_STEP: u8 = 4;
 const KIND_SPLASH: u8 = 5;
 const KIND_RAY: u8 = 7;
