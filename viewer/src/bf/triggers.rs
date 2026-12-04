@@ -232,6 +232,14 @@ pub const SH_ANIM: i64 = 1;
 pub const AM_BACKWARD: i64 = 3;
 /// AM_FORWARD (0): forward once; 1 and 2 are its loop and oscillate.
 pub const AM_FORWARD: i64 = 0;
+/// AM_FORWARD_LOOP (1): the clip plays forward and starts again at its end. The mode table
+/// FUN_000cdc40 gives it the wrap 0xef2532de, which the clip player's end handling
+/// (FUN_00233d40) restarts at the overshoot modulo the clip's length. 228 entries of the data
+/// (the blade doors of m09, the fans and other props of e01, e16, e23, m03 and the tutorial).
+pub const AM_FORWARD_LOOP: i64 = 1;
+/// AM_BACKWARD_LOOP (4): the same wrap with the backward flag (FUN_000cdc40; 3-5 play backward,
+/// FUN_00233f80 samples the clip at its length less the time). One entry in the data (e23's).
+pub const AM_BACKWARD_LOOP: i64 = 4;
 /// An `<anim>` entry's command AC_PLAY (the AC_ table 0x3bd3c4), one of the two FUN_00204bb0
 /// sends ANIM_START / ANIM_BACK_START for.
 pub const AC_PLAY: i64 = 0;
@@ -433,6 +441,13 @@ impl Entry {
     /// An `<anim>` entry's play mode (wwit-debugging, AM_, +0x28).
     pub fn anim_mode(&self) -> i64 {
         self.extra_i64(h("wwit-debugging")).unwrap_or(0)
+    }
+
+    /// Whether an `<anim>` entry's play mode loops its clip (AM_FORWARD_LOOP, AM_BACKWARD_LOOP:
+    /// the modes whose wrap is 0xef2532de, FUN_000cdc40). The oscillating modes (2, 5) aren't
+    /// run and no level uses them.
+    pub fn anim_loops(&self) -> bool {
+        [AM_FORWARD_LOOP, AM_BACKWARD_LOOP].contains(&self.anim_mode())
     }
 
     /// An `<anim>` entry's time-scale (+0x2c): how fast the clip plays (the tutorial gate's 2.5).

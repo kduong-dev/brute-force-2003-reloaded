@@ -18,7 +18,7 @@ use crate::bf::character::{Address, Game, Geoset, H_WRAP_ALPHA};
 use crate::bf::hash::h;
 use crate::bf::level::{Level, LevelLight, SkySpin, LU_GEOSET, LU_INDOOR};
 use crate::bf::texture::Mips;
-use crate::bf::triggers::{act, Class, AC_PLAY, AC_RESUME, AM_BACKWARD, AM_FORWARD};
+use crate::bf::triggers::{act, Class, AC_PLAY, AC_RESUME, AM_BACKWARD, AM_BACKWARD_LOOP, AM_FORWARD};
 use crate::bf::turret::H_TURRET_OBJECT;
 use crate::bf::weapon::{PartJoint, WeaponModel, HINGE_JOINT, TRANSFORM_JOINT};
 use crate::scene::mip_image;
@@ -1195,26 +1195,83 @@ pub fn animated_parts(game: &Game, arch: u32) -> HashMap<u32, Animated> {
     out
 }
 
-/// The placed objects an anim-trigger of the level plays once (the trigger's first object,
-/// FUN_00204bb0; an OPERATE entry with AC_PLAY or AC_RESUME, AM_FORWARD or AM_BACKWARD): the
-/// doors among the objects with parts on transform joints or hinges (`animated_parts`). The
-/// others only loop (AM_FORWARD_LOOP: the fans and other props of e01, e16, e23, m03_a and the
-/// tutorial, m08_b's dish; the door survey's 217 looping props), which the demo's runtime doesn't
-/// run yet (it plays a loop once: triggers/not-done-here.md "Not done"), so they stay as placed, as
-/// they did.
-pub fn played_once(level: &Level) -> HashSet<u32> {
-    level.triggers.iter().filter(|t| matches!(t.class, Class::Anim))
-        .filter(|t| t.entries.iter().any(|e| e.action == act::OPERATE && [AC_PLAY, AC_RESUME].contains(&e.anim_command())
-            && [AM_FORWARD, AM_BACKWARD].contains(&e.anim_mode())))
-        .filter_map(|t| t.objects.first().copied()).collect()
+/// How the level's anim-triggers play its placed objects (FUN_00204bb0: an OPERATE entry with
+/// AC_PLAY or AC_RESUME plays its clip on the trigger's first object): the objects played once
+/// (AM_FORWARD or AM_BACKWARD: the doors, which open and close) and those looped
+/// (AM_FORWARD_LOOP or AM_BACKWARD_LOOP: m09's blade doors, the fans and other props of e01, e16,
+/// e23, m03_a and the tutorial; the door survey's 217 looping-only objects). Of those with parts on
+/// transform joints or hinges that their clips move (`animated_parts`) the demo plays the clips:
+/// the played-once ones as doors, the looped ones as props that turn (#486). The oscillating
+/// modes (2, 5) aren't run, and no level uses them.
+#[derive(Default)]
+pub struct Played {
+    /// the objects some anim-trigger plays once
+    once: HashSet<u32>,
+    /// the objects some anim-trigger loops, with each entry that does
+    looped: HashMap<u32, Vec<LoopEntry>>,
 }
 
-/// Whether a placed object named `name` is a door by its transform and hinge parts (`moving`:
-/// its archetype's `animated_parts`): it has some, and an anim-trigger plays it once
-/// (`played`: `played_once`). `spawn_level` and `Arena::new` both number the doors by this and
-/// by the sliding parts, so their lists line up.
-pub fn animates(moving: &HashMap<u32, Animated>, played: &HashSet<u32>, name: u32) -> bool {
-    !moving.is_empty() && played.contains(&name)
+/// An anim entry that loops an object's clip (`Played::loops`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LoopEntry {
+    /// the anim-trigger's name
+    pub trigger: u32,
+    /// the clip it plays (its animation-archetype)
+    pub clip: u32,
+    /// the entry's time-scale (+0x2c): how fast the clip's clock runs
+    pub time_scale: f32,
+    /// AM_BACKWARD_LOOP: the clip is sampled from its end to its start
+    pub backward: bool,
+    /// the signal the entry answers: 13 (FIRST_UPDATE) for 34 of the 50 loopers in the data, 0
+    /// (ENTER_DETECTOR: e01's five, two of e16's, e23's seven) for 14 and 8 (TIMER_PULSE: two of
+    /// m03_a's) for 2; BF_DOOR_LOG prints it
+    pub signal: i64,
+}
+
+impl Played {
+    /// What the level's anim-triggers play: each trigger's OPERATE entries with AC_PLAY or
+    /// AC_RESUME (the two commands FUN_00204bb0 plays a clip for here), on its first object.
+    pub fn of(level: &Level) -> Played {
+        let mut played = Played::default();
+        for t in level.triggers.iter().filter(|t| matches!(t.class, Class::Anim)) {
+            let Some(&object) = t.objects.first() else { continue };
+            for e in t.entries.iter().filter(|e| e.action == act::OPERATE && [AC_PLAY, AC_RESUME].contains(&e.anim_command())) {
+                if [AM_FORWARD, AM_BACKWARD].contains(&e.anim_mode()) {
+                    played.once.insert(object);
+                } else if e.anim_loops() {
+                    let entry = LoopEntry { trigger: t.name, clip: e.anim_clip(), time_scale: e.time_scale(), backward: e.anim_mode() == AM_BACKWARD_LOOP, signal: e.signal };
+                    played.looped.entry(object).or_default().push(entry);
+                }
+            }
+        }
+        played
+    }
+
+    /// The entries that loop object `name`'s clips, in the level's order.
+    pub fn loops(&self, name: u32) -> &[LoopEntry] {
+        self.looped.get(&name).map_or(&[], |v| v.as_slice())
+    }
+
+    /// Whether an anim-trigger plays object `name` once (it opens and closes: a door).
+    pub fn is_played_once(&self, name: u32) -> bool {
+        self.once.contains(&name)
+    }
+
+    /// Whether object `name`'s clips are only looped, never played once: a prop that turns, not a
+    /// door. Its parts keep the collision they have as placed (its moving part's solid shape
+    /// isn't one that opens: `Arena::new`).
+    pub fn only_loops(&self, name: u32) -> bool {
+        !self.is_played_once(name) && !self.loops(name).is_empty()
+    }
+}
+
+/// Whether a placed object named `name` is a door, or a looping prop, by its transform and hinge
+/// parts (`moving`: its archetype's `animated_parts`): it has some, and an anim-trigger plays it,
+/// once or looped (`played`). `spawn_level` and `Arena::new` both number the doors by this and by
+/// the sliding parts, so their lists line up (a looping prop is in both lists: the arena's flag
+/// for it is never read, `Played::only_loops`).
+pub fn animates(moving: &HashMap<u32, Animated>, played: &Played, name: u32) -> bool {
+    !moving.is_empty() && (played.is_played_once(name) || !played.loops(name).is_empty())
 }
 
 /// A sky layer: where the sky sits with the camera at the map's centre (its `<position>`), how
@@ -1816,9 +1873,9 @@ pub fn spawn_level(commands: &mut Commands, game: &mut Game, level: &Level, mesh
     // and its parts on transform joints and hinges that its clips move
     let mut models: HashMap<u32, Vec<ObjectPart>> = HashMap::new();
     let mut animated: HashMap<u32, HashMap<u32, Animated>> = HashMap::new();
-    // (the objects the level's anim-triggers play once: those of them with animated parts are
-    // doors, see `played_once`)
-    let played = played_once(level);
+    // (the objects the level's anim-triggers play, once or looped: those of them with animated
+    // parts are doors or props that turn, see `Played`)
+    let played = Played::of(level);
     // (the spawn-triggers' templates aren't in the world: FUN_000dfe90 takes each out as the
     // level links, and a trigger's copy is made at the trigger (FUN_000dfd90), so they aren't
     // drawn where they're placed, as `Arena::new` leaves out their collision: #230, the
@@ -1892,8 +1949,8 @@ pub fn spawn_level(commands: &mut Commands, game: &mut Game, level: &Level, mesh
         }).collect();
         // (the gate's set has a clip per leaf: h_10d3fde3 moves one, h_0a48ec76 the other)
         let clips = game.anim_sets.get(&arch).map(|a| a.as_slice()).unwrap_or_default();
-        // its transform and hinge parts are leaves when an anim-trigger plays it once (the same
-        // test `Arena::new` numbers the doors by: `animates`)
+        // its transform and hinge parts are leaves when an anim-trigger plays it, once or looped
+        // (the same test `Arena::new` numbers the doors by: `animates`)
         let moving = &animated[&arch];
         let animate = animates(moving, &played, o.name);
         let mut leaves = vec![];
@@ -1951,7 +2008,15 @@ pub fn spawn_level(commands: &mut Commands, game: &mut Game, level: &Level, mesh
                 // (an animated door's leaves: how many on transform joints, how many on hinges)
                 let count = |hinge: bool| leaves.iter().filter(|l| matches!(&l.motion, LeafMotion::Animated(a) if matches!(a.keys, AnimKeys::Angle(_)) == hinge)).count();
                 let kinds = if animate { format!(" ({} on transform joints, {} on hinges)", count(false), count(true)) } else { String::new() };
-                println!("door {} type h_{:08x} arch h_{arch:08x} at {:.1} leaves {}{kinds}", doors.len(), o.kind, centre, leaves.len());
+                // (a looped object, #486: its name, each entry that loops it with its clip's length
+                // and the period they make, the length over the time-scale, as the door clock runs it)
+                let loops: String = played.loops(o.name).iter().map(|l| {
+                    let length = clips.iter().find(|c| c.name == l.clip).map(|c| c.duration);
+                    format!("; object h_{:08x} loops by h_{:08x} on signal {}: clip h_{:08x}{} x{}{}, {}", o.name, l.trigger, l.signal, l.clip,
+                            length.map_or(String::new(), |d| format!(" ({d:.3} s)")), l.time_scale,
+                            length.map_or(String::new(), |d| format!(", one loop every {:.4} s", d / l.time_scale)), if l.backward { "backward" } else { "forward" })
+                }).collect();
+                println!("door {} type h_{:08x} arch h_{arch:08x} at {:.1} leaves {}{kinds}{loops}", doors.len(), o.kind, centre, leaves.len());
             }
             let duration = clips.iter().map(|c| c.duration).reduce(f32::max).unwrap_or(DOOR_TIME);
             // (a clip a leaf takes its channel from, each once, in the leaves' order; clip 0 for

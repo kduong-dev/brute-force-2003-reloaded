@@ -37,7 +37,7 @@ them):
 * [Blockers and hinters (#292, #341)](blockers-and-hinters.md)
 * [Holes (#292, #296): the game's rule found, not applied](holes.md)
 * [Collision: test hooks (#292), what was checked, what isn't solid, the fallback](collision-test-hooks-and-checks.md)
-* [Doors and gates (#261, #262)](doors-and-gates.md)
+* [Doors and gates (#261, #262, #486)](doors-and-gates.md)
 * [Gates, their wall panels and consoles (#262)](gates-wall-panels-and-consoles.md)
 * [HUD text, the movement constants from default.xbe, sliding](hud-text-movement-and-sliding.md)
 * [Music](music.md)
