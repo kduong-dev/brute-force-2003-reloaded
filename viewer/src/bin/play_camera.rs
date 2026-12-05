@@ -39,6 +39,13 @@
 //!    on is kept, and while the button's lockout runs the aim's pitch keeps the crosshair's ray on
 //!    it as the view moves (FUN_00122fa0, FUN_0011caa0 at 0x11d0e6; take15 / take16: the pitch
 //!    -0.019 to +0.206 / +0.123 over the move in).
+//!  - **The death camera** (#249, `update_dead`): the same camera with its target dead
+//!    (FUN_000702a0 at 0x70411), which takes its five values from a block of its own
+//!    (FUN_0006fb00) instead of the character's: a pivot fixed where the scene node stood on the
+//!    death frame (FUN_0006f330), a 3.0 m boom tilted 5 degrees up behind the flat aim, turning
+//!    about the vertical at 1.25 rad/s to the camera's right (FUN_0006f780), no pad read. It runs
+//!    through the rig below (`follow_object`), so the distance eases in from the living boom and
+//!    nothing cuts; whether anyone is left to take over makes no difference to it.
 //!
 //! Test hooks: `BF_CAMERA_LOG=1` prints the camera every 0.05 s (`log`; `=2` also the triangles the
 //! wedge meets), `BF_CAMERA_AIM_AT=x,y,z` turns the aim so the crosshair's ray passes through that
@@ -156,6 +163,24 @@ const WEDGE_FLOOR: f32 = 0.4;
 /// A wanted camera place this far (m) from where the camera is cuts to it (100, squared, at
 /// 0x3a4fec).
 const CUT_DISTANCE: f32 = 10.0;
+/// The death camera's boom (m): FUN_0006f330 stores 3.0 (0x40400000) in the camera's +0x24c
+/// (0x6f636) and FUN_0006fb00 hands it to the rig as the distance. It is not the type's `offset-dead`
+/// (3.5 m): once the character is dead the camera never asks it for its offsets (0x70411). take05 /
+/// take10 (#28, 15 Hz logs of the camera): its horizontal distance from the orbit's centre is 2.987 /
+/// 2.988 m (rms 0.003), where 3.0 x cos 5 degrees is 2.989 (todo/249 leads §3.1).
+const DEAD_BOOM: f32 = 3.0;
+/// The boom's tilt (rad): FUN_00072010 turns the death camera's frame about its own x by -0.0872665
+/// (0xbdb2b8c2 at 0x6f75b), 5 degrees, which lifts the boom (the frame's +z) 5 degrees above level
+/// and has the view look 5 degrees down through the pivot. The takes' radius above gives 5.2 +- 0.6
+/// degrees, and take05's memory chip, 0.50 m over the pivot whichever side of the orbit it is seen
+/// from, fits the view looking that far down.
+const DEAD_TILT: f32 = 0.087_266_46;
+/// The orbit's rate (rad/s): FUN_0006f780 turns the frame about the world's vertical by [0x3a5260] =
+/// 1.25 x dt a frame (FUN_00039380 builds the turn, FUN_002334b0 multiplies it on the world side),
+/// which carries the camera round to its own right (counter-clockwise from above: the bearing
+/// atan2(dz, dx) falls) at 71.6 degrees a second. No pad is read, so it can't be steered. take05 /
+/// take10: 71.9 / 71.0 degrees a second of game time (the countdown's clock).
+const DEAD_TURN: f32 = 1.25;
 /// The scope's camera (0x128899-0x128d6a, with a gun in hand while the scope's progress char+0x7cc
 /// is above 0): a pivot SCOPE_PIVOT m above the root node (0x3a4f74) and the camera SCOPE_BOOM m
 /// straight behind it on the aim's axis (0x3f000000 at 0x12894c), both blended in by the progress.
@@ -352,14 +377,30 @@ pub struct Rig {
     /// boom's full length as the game's cut puts it, but kept off a wall that frame (the game's own cuts, a
     /// hand-over's, skip the wall test, 0x70339-0x70345)
     wall_cut: bool,
+    /// the death camera's block (cam+0x210..+0x250), made on the frame the character is first seen
+    /// dead and kept while it is; None while it lives (the update tests the dead bit every frame,
+    /// 0x70411, so a reclone or a respawn takes the living path at once)
+    dead: Option<Dead>,
 }
 
 impl Default for Rig {
     fn default() -> Self {
         Rig { cut: true, leash: Leash::default(), height: DeadZone::default(), pivot: Vec3::ZERO, dir: Vec3::Z, distance: 0.0, speed: 0.0,
               wanted: 0.0, wall: Wall::Clear, target: 0.0, at: Vec3::ZERO, turn: Quat::IDENTITY, shift: 0.0, alpha: 1.0,
-              alpha_timer: RISE_TIME, cover: 0.0, reaim: None, hook_turn: Vec2::ZERO, eased: 0.0, scoped: false, log_at: 0.0, wall_cut: false }
+              alpha_timer: RISE_TIME, cover: 0.0, reaim: None, hook_turn: Vec2::ZERO, eased: 0.0, scoped: false, log_at: 0.0, wall_cut: false,
+              dead: None }
     }
+}
+
+/// The death camera's block (the follow camera's +0x210..+0x250), what FUN_0006f330 makes as the
+/// character dies and FUN_0006f780 turns each frame after: the pivot, where the scene node stood on
+/// the death frame (`missile::root_point`, the hips: take05's decal sits 1.11 +- 0.08 m under it) and
+/// never moved again (the body, thrown or lying, is not followed), and the frame the boom hangs in
+/// (cam+0x228: its -z ahead, so the view looks along it and the boom is +z).
+#[derive(Clone, Copy, Debug)]
+struct Dead {
+    pivot: Vec3,
+    frame: Quat,
 }
 
 /// The first-person view's eyes (**demo-own**, #268, play_first_person.rs): where the camera sits
@@ -407,10 +448,24 @@ pub fn crosshair_local(p: &Player) -> Vec3 {
     Vec3::new(0.0, crosshair_tan(p), -1.0).normalize()
 }
 
+/// Whether `p`'s camera is the death camera: its dead bit is set (the update tests it at 0x70411). The
+/// map editor's stand-in counts as dead (`Player::stand_in`) but has no body or camera of its own, so it
+/// keeps the living path, as it did before the death camera: no orbit is made for it, and a stale
+/// one from where the editing began can't feed `view` and the blast shake measured from the camera.
+fn on_death_camera(p: &Player) -> bool {
+    p.dead && !p.stand_in
+}
+
 /// The camera as `p`'s rig placed it, turned to `p`'s aim now (the aim moves before the camera is
 /// placed again: the character's step reads it): its place and its turn. Its view and the
-/// crosshair's ray (play.rs `aim_ray`).
+/// crosshair's ray (play.rs `aim_ray`). A dead character has no aim to turn it to (the death camera's
+/// frame is its own, `update_dead`): the camera as placed. Only while it is dead: a respawn on the test
+/// map (play_testsquad.rs `fresh`) hands the living character the dead one's rig, block and all, and
+/// the camera's update has not cleared it yet.
 pub fn view(p: &Player) -> (Vec3, Quat) {
+    if on_death_camera(p) && p.rig.dead.is_some() {
+        return (p.rig.at, p.rig.turn);
+    }
     let turn = aim_turn(p);
     (p.rig.pivot + turn * (p.rig.dir * p.rig.distance), turn)
 }
@@ -808,6 +863,13 @@ pub fn update(p: &mut Player, game: &Game, dt: f32, eye: Option<Eye>) -> (Vec3, 
         }
     }
     reaim(p, dt);
+    // (the update tests the target's dead bit here, 0x70411: a dead character's values are the death
+    // camera's, and a living one's block is cleared, so the next death starts it afresh; the map
+    // editor's stand-in is not one, `on_death_camera`)
+    if on_death_camera(p) {
+        return update_dead(p, dt);
+    }
+    p.rig.dead = None;
     let (want, boom) = params(p, game, eye.as_ref());
     let turn = aim_turn(p);
     let wanted = boom.length();
@@ -879,6 +941,57 @@ pub fn update(p: &mut Player, game: &Game, dt: f32, eye: Option<Eye>) -> (Vec3, 
     drawn(p)
 }
 
+/// The follow camera of a dead character (#249): FUN_000702a0 at 0x70411 with the death camera's
+/// five values (FUN_0006fb00) in place of the character's (0x128280), then the rig's own steps
+/// (`follow_object`). The block is made the first frame the character is seen dead (FUN_0006f330,
+/// which the game calls from the character's set-dead function FUN_00112830 for every death, whether
+/// or not a squad member is left to take over): the pivot is the scene node's place now, and the frame
+/// looks along the aim's flat forward (0x10fbf0: the aim's yaw, the scope's wander in it, no pitch)
+/// turned `DEAD_TILT` about its own x. Each frame the frame is turned about the world's vertical by
+/// `DEAD_TURN` x dt (FUN_0006f780), and the rig is given the pivot, the frame and a boom of
+/// `DEAD_BOOM` straight back in it. The type's `offset-dead` is never read, nor the pad, nor the body.
+///
+/// It is not a cut: the game sets the cut flag only while no player controls the character
+/// (0x70524-0x70548, which `Rig::cut` is: a squad member's every frame), so the leash and the dead
+/// zone bring the pivot down from the head to the hips, the boom's direction turns to straight back
+/// and the distance eases in from the living boom (take05 / take10: 4.16 m to 3.0 m in about 0.25 s),
+/// while the frame's heading and pitch are the dead frame's from the first frame (the turn limit
+/// isn't applied to the dead, 0x70838). A first-person view that the death suspends (#268) is the demo's
+/// own cut, `cut_walled`, which keeps its wall test on that frame (the game's cuts have none). A
+/// character alive again takes the living path next frame (`update`).
+fn update_dead(p: &mut Player, dt: f32) -> (Vec3, Quat) {
+    if p.rig.dead.is_none() {
+        let heading = p.cam_yaw + p.sway.x;
+        p.rig.dead = Some(Dead { pivot: missile::root_point(p), frame: Quat::from_euler(EulerRot::YXZ, heading, -DEAD_TILT, 0.0) });
+    }
+    let Some(dead) = p.rig.dead.as_mut() else { return drawn(p) };
+    dead.frame = (Quat::from_rotation_y(DEAD_TURN * dt) * dead.frame).normalize();
+    let (pivot, frame) = (dead.pivot, dead.frame);
+    // (nothing of the living camera's is left to do: no aim shift (`step_shift` gave 0), and the body
+    // whole, `body_alpha`)
+    (p.rig.alpha, p.rig.alpha_timer) = (1.0, RISE_TIME);
+    // the first-person view's suspension cuts with the wall test (`cut_walled`: the camera put out on
+    // its boom where the character may stand with its back to a wall), so that frame's boom is the room
+    // the test leaves, as the living path's `wall_cut` frame does; the game's own cut has none
+    // (0x70339-0x70345), and nothing else sets it for a dead character
+    let walled = p.rig.cut && p.rig.wall_cut;
+    p.rig.wall_cut = false;
+    let mut boom = DEAD_BOOM;
+    let mut step = None;
+    if walled {
+        let (room, wall) = wall_test(pivot, frame * Vec3::Z, DEAD_BOOM, None);
+        boom = room.clamp(0.0, DEAD_BOOM);
+        step = Some(wall);
+    }
+    follow_object(&mut p.rig, pivot, frame, Vec3::Z * boom, dt, None);
+    // (that cut frame's wall test is the step the log shows: `follow_object`'s cut path records a clear one,
+    // as the living path's walled cut puts its own back)
+    if let Some(wall) = step {
+        p.rig.wall = wall;
+    }
+    drawn(p)
+}
+
 /// The follow camera on a target that isn't a character (#476: a turret's `turret_camera`,
 /// play_turret_control.rs): FUN_000702a0 with the five values the target's vtable +0x12c gives it
 /// (a turret's 0x22a610, at 0x7047c) and none of a character's (no aim shift, scope, re-aim or body
@@ -929,6 +1042,12 @@ impl Rig {
     /// view: play_turret_control.rs; a character's prints its own, `log`).
     pub fn boom(&self) -> (f32, Wall) {
         (self.distance, self.wall)
+    }
+
+    /// The death camera's fixed pivot and the smoothed pivot the camera hangs from, for its log
+    /// (play_deathcam.rs): None while the character lives.
+    pub fn dead_pivots(&self) -> Option<(Vec3, Vec3)> {
+        self.dead.map(|d| (d.pivot, self.pivot))
     }
 }
 
@@ -1084,5 +1203,101 @@ mod tests {
     #[test]
     fn field_of_view() {
         assert!(((FOV_Y * 0.5).tan() / 0.75 - targeting::GAME_TAN_ACROSS).abs() < 1e-6);
+    }
+
+    /// A dead character standing at `at`, aiming along `yaw` with a pitch the death camera must not take.
+    fn dead_at(at: Vec3, yaw: f32) -> Player {
+        let mut p = Player::new(3);
+        (p.position, p.dead, p.cam_yaw, p.cam_pitch) = (at, true, yaw, -0.3);
+        p
+    }
+
+    /// The death camera (#249, FUN_0006f330 / FUN_0006f780 / FUN_0006fb00): placed at once (the cut flag),
+    /// it hangs 3.0 m out on a boom tilted 5 degrees above level straight behind the flat aim (2.989 m
+    /// across, 0.262 m up: the takes' radius), looks 5 degrees down through its pivot, and turns to its
+    /// own right at 1.25 rad/s about a pivot that stays where the node was, whatever the aim does after.
+    #[test]
+    fn death_camera_orbits_a_fixed_pivot() {
+        let (at, yaw) = (Vec3::new(5.0, 10.0, -3.0), 0.4_f32);
+        let mut p = dead_at(at, yaw);
+        update_dead(&mut p, 0.0);
+        let pivot = p.rig.dead_pivots().map(|v| v.0).expect("the block is made");
+        assert!((pivot - at).length() < 1e-5, "the pivot is the node's place: {pivot}");
+        let rel = p.rig.at - pivot;
+        let behind = Vec3::new(yaw.sin(), 0.0, yaw.cos());
+        assert!((rel.with_y(0.0).length() - DEAD_BOOM * DEAD_TILT.cos()).abs() < 1e-4, "across {}", rel.with_y(0.0).length());
+        assert!(rel.with_y(0.0).normalize().dot(behind) > 0.99999, "straight behind the flat aim: {rel}");
+        assert!((rel.y - DEAD_BOOM * DEAD_TILT.sin()).abs() < 1e-4, "up {}", rel.y);
+        let ahead = p.rig.turn * Vec3::NEG_Z;
+        assert!((ahead.y + DEAD_TILT.sin()).abs() < 1e-5, "looking {} up", ahead.y);
+        assert!(ahead.dot((pivot - p.rig.at).normalize()) > 0.99999, "through the pivot");
+        // (view: the camera as placed, not the aim's frame)
+        assert_eq!(view(&p), (p.rig.at, p.rig.turn));
+        // a second at the game's 30 a second, the aim swinging about meanwhile
+        let bearing = |v: Vec3| v.z.atan2(v.x);
+        let b0 = bearing(rel);
+        for k in 0..30 {
+            p.cam_yaw += 0.7 + k as f32;
+            update_dead(&mut p, 1.0 / 30.0);
+            assert_eq!(p.rig.dead_pivots().map(|v| v.0), Some(pivot), "the pivot doesn't move");
+        }
+        let turned = wrap_angle(bearing(p.rig.at - pivot) - b0);
+        assert!((turned + DEAD_TURN).abs() < 1e-3, "turned {turned} rad in a second: to the right is the bearing falling");
+        assert!((turned.to_degrees() + 71.62).abs() < 0.05, "{} degrees a second", turned.to_degrees());
+        let rel = p.rig.at - pivot;
+        assert!((rel.with_y(0.0).length() - 2.989).abs() < 2e-3 && (rel.y - 0.2618).abs() < 2e-3, "{rel}");
+    }
+
+    /// Not a cut: a character that dies under a living camera (4.2 m out, the pivot at the head) has the
+    /// view's heading and tilt at once (the turn limit isn't applied to the dead), the distance easing in
+    /// to 3.0 m (take05 / take10: 4.16 to 3.0 m in about 0.25 s) and the pivot down to the node over the
+    /// leash's half second.
+    #[test]
+    fn death_camera_eases_in_from_the_living_boom() {
+        let mut p = dead_at(Vec3::new(0.0, 10.0, 0.0), 0.0);
+        p.rig.cut = false;
+        p.rig.distance = 4.2;
+        p.rig.pivot = Vec3::new(0.0, 10.9, 0.0);
+        p.rig.leash.reset(p.rig.pivot);
+        p.rig.height.reset(p.rig.pivot.y);
+        p.rig.at = p.rig.pivot + Vec3::Z * 4.2;
+        let mut distance = vec![];
+        for _ in 0..30 {
+            update_dead(&mut p, 1.0 / 30.0);
+            distance.push(p.rig.distance);
+        }
+        assert!(distance[0] > 3.5, "no cut: {}", distance[0]);
+        assert!(distance[8] < 3.1 && distance[8] > 2.9, "in by about a quarter of a second: {}", distance[8]);
+        assert!(distance.iter().all(|&d| d > 2.9), "no overshoot to speak of: {distance:?}");
+        assert!((distance[29] - DEAD_BOOM).abs() < 1e-3, "{}", distance[29]);
+        assert!((p.rig.pivot.y - 10.0).abs() < 1e-3, "the pivot is at the node: {}", p.rig.pivot.y);
+        let ahead = p.rig.turn * Vec3::NEG_Z;
+        assert!((ahead.y + DEAD_TILT.sin()).abs() < 1e-4, "{ahead}");
+    }
+
+    /// The death camera is a dead character's, not the map editor's stand-in's (which counts as dead and
+    /// has no camera: no orbit for it), and `view` gives the orbit only while its character is dead: a test-map
+    /// respawn (play_testsquad.rs `fresh`) hands the living character the dead one's rig, block and all,
+    /// for a frame before the camera's update clears it, and that frame is viewed by its aim.
+    #[test]
+    fn the_orbit_is_a_dead_characters_and_only_while_it_is_dead() {
+        let stand_in = Player::stand_in(3, 0.0, Vec3::new(4.0, 2.0, 1.0));
+        assert!(stand_in.dead && !on_death_camera(&stand_in), "the stand-in counts as dead and takes no orbit");
+        let mut p = dead_at(Vec3::new(5.0, 10.0, -3.0), 0.4);
+        assert!(on_death_camera(&p));
+        update_dead(&mut p, 0.0);
+        assert_eq!(view(&p), (p.rig.at, p.rig.turn), "dead: the camera as placed");
+        // the respawn's frame: a fresh living character with the dead one's rig, the block still there
+        // (`fresh`: `p.rig = old.rig.clone()`)
+        let mut respawned = Player::new(3);
+        respawned.rig = p.rig.clone();
+        assert!(!respawned.dead && respawned.rig.dead.is_some());
+        let turn = aim_turn(&respawned);
+        assert_eq!(view(&respawned).1, turn, "alive: turned to the aim, whatever the block");
+        assert_ne!(view(&respawned).0, respawned.rig.at, "alive: placed from the boom, not the orbit's place");
+        // and a stand-in handed a block (it can't make one) is not on the orbit either
+        let mut held = Player::stand_in(3, 0.0, Vec3::new(4.0, 2.0, 1.0));
+        held.rig = p.rig.clone();
+        assert_eq!(view(&held).1, aim_turn(&held));
     }
 }

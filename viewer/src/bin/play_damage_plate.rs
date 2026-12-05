@@ -1,29 +1,34 @@
 //! The damage plate (#228, the tutorial's step 9 of #28; viewer/docs/triggers/the-damage-plate.md,
-//! "The damage plate"): a proximity detector that hurts what's in it while it's enabled. A child of
+//! "The damage plate"): a plate detector (a box of its `size`) that hurts what's in it while it's
+//! enabled. A child of
 //! play_triggers.rs: its class is the runtime's detector (`ClassState::Detector` with its
 //! `damage`), and its system deals the hits to the characters. Written from default.xbe's code;
 //! take15 (B2) measures it.
 //!
-//! The class h_130818c0 (vtable 0x396530; its parser 0x1fa740 reads `damage-type` +0x128,
-//! h_e022d922 +0x124 and h_18499bb9 +0x120 after the proximity detector's 0x1fa520, `radius`
-//! +0x118; its constructor 0x1fa680: radius 5, amount 0, falloff 0, damage-type 1): a proximity
-//! detector (its sphere of `radius`, its occupants and their ENTER / EXIT as any detector's), whose
-//! update (0x1fa7e0) runs the detector's (0x1f9680) and then, while it's enabled, FUN_001f8510: for
-//! every occupant in its list (+0xdc: from its first frame in the volume, until 0.2 s after it
-//! leaves) that's in the world and not dead, the amount x the falloff (FUN_001f8420: by the
-//! distance from the trigger to the occupant against the radius) x dt, as a damage record
+//! The class h_130818c0 (`trigger_damage_plate`, 0xf7cee13f, made by the factory FUN_0020a620: a
+//! 0x134-byte object, FUN_001fa890, vtable 0x3967c8; its parser FUN_001fa8f0 runs the plate
+//! detector's, FUN_001f9d40, which reads `size`, then `damage-type` +0x130, h_e022d922 +0x12c and
+//! h_18499bb9 +0x128; its constructor: amount 0, falloff 0, damage-type 1): a plate detector (its
+//! box of half-extents `size` in the trigger's frame, its occupants (the bodies touching it:
+//! play_triggers.rs `touches`, a guess for the game's bone bodies) and their ENTER / EXIT as any
+//! detector's), whose update (0x1fa990) runs the detector's (FUN_001f9680) and then, while it's
+//! enabled, FUN_001f8510: for every occupant in its list (+0xdc: from its first frame in the
+//! volume, until 0.2 s after it leaves) that's in the world and not dead, the amount x the falloff
+//! (FUN_001f8420: by the distance from the trigger to the occupant against the falloff radius,
+//! the larger of the box's x and z half-extents, vtable +0x64 0x1f8830) x dt, as a damage record
 //! (FUN_00222f60) of `damage-type` from the trigger's place to the character's handler (0x125600:
 //! its difficulty step and its factor for the type, play_damage.rs), with no attacker. A negative
 //! amount heals instead: the hit points raised by it x dt, at most to the most, with no falloff and
-//! no test of the occupant (FUN_001f8510's other branch).
+//! no test of the occupant (FUN_001f8510's other branch). (#228 read the class as the damage
+//! sphere's, vtable 0x396530, a 5 m ball; #487 corrected it: the damage sphere, h_0adb4e81, is a
+//! different class, #488.)
 //!
 //! The tutorial's one, trigger_damage_plate524 at (27.9, 17.4, 67.6): BALLISTIC 20 a second, flat,
-//! a 5 m sphere (its data's `size` 4 2 4 isn't read: a proximity detector's parser takes `radius`
-//! alone), squad types. The show_patrol_2 script's 103s at 0.108 s start timer528 (1 s) and enable
-//! the plate (USER1 -> ENABLE); the timer's pulse disables it. Tex, warped to direction_point2 at
-//! 0.09 s, 2.6 m from its middle, takes 20 x 0.6 (STANDARD's step on the squad) = 12 a second for
-//! the second: take15 measured 115 -> 102.7 over clk 182803-183813 (12.2 a second). The script has
-//! no 122, so the world's cutscene bit is off and the handler deals it.
+//! a box of half-extents 4 2 4, squad types. The show_patrol_2 script's 103s at 0.108 s start
+//! timer528 (1 s) and enable the plate (USER1 -> ENABLE); the timer's pulse disables it. Tex,
+//! warped to direction_point2 at 0.09 s, 2.6 m from its middle, takes 20 x 0.6 (STANDARD's step on
+//! the squad) = 12 a second for the second: take15 measured 115 -> 102.7 over clk 182803-183813
+//! (12.2 a second). The script has no 122, so the world's cutscene bit is off and the handler deals it.
 //!
 //! The hit isn't a weapon's: no hit part, no damage-multiplier (FUN_00125940 is the weapons' record
 //! builder's), no push of its own (the constructor's 1.0); the death it causes is thrown straight up
@@ -71,8 +76,8 @@ pub fn plugin(app: &mut App) {
             .run_if(in_state(AppState::Playing).and(not(in_state(super::super::editor::EditorMode::Edit)))));
 }
 
-/// FUN_001f8420: the share of a damage plate's amount at distance `d` from its middle, its radius
-/// `r` (vtable +0x64, 0x1f8890: +0x118), by its falloff h_e022d922: 0 all of it; 1 (1 - d / r) and
+/// FUN_001f8420: the share of a damage plate's amount at distance `d` from its middle, its falloff
+/// radius `r` (vtable +0x64, 0x1f8830: `Volume::falloff_radius`), by its falloff h_e022d922: 0 all of it; 1 (1 - d / r) and
 /// 2 (1 - d / r)^2 within r; 3 all of it to r / 2, then 1 - 2 (d / r - 0.5) to r; none beyond r for
 /// 1-3, and none for any other mode.
 fn falloff(mode: i64, d: f32, r: f32) -> f32 {
@@ -88,7 +93,7 @@ fn falloff(mode: i64, d: f32, r: f32) -> f32 {
 }
 
 impl Triggers {
-    /// FUN_001f8510, from the update of damage plate `i` while it's enabled (0x1fa7e0): each
+    /// FUN_001f8510, from the update of damage plate `i` while it's enabled (0x1fa990): each
     /// occupant that's a living character in the world (`actors`) takes this frame's share, its
     /// amount x the falloff at its distance x dt, as a hit for `deal`. A plain detector has no
     /// damage and does nothing here.
@@ -96,8 +101,8 @@ impl Triggers {
         let ClassState::Detector { volume, occupants, damage: Some(d), .. } = &self.live[i].state else { return };
         let Some(at) = self.live[i].t.transform else { return };
         let middle = at.w_axis.truncate();
-        // (+0x64: the proximity detector's radius; a plate's box has none, its half diagonal)
-        let radius = match volume { Volume::Sphere(r) => *r, Volume::Plate(s) => s.length() };
+        // (vtable +0x64, 0x1f8830: the larger of the box's x and z half-extents)
+        let radius = volume.falloff_radius();
         // (enabled since its last frame: its victims' list starts again, `PlateVictims`)
         let fresh = !self.plates_on.contains(&i);
         let mut hits = vec![];
@@ -182,5 +187,57 @@ fn deal(mut tr: ResMut<Triggers>, mut player: ResMut<Player>, mut squad: ResMut<
             println!("t {now:.2}: {} hurts {} by {:.2} this frame ({:.2} so far, from {:.1}): {:.1} / {:.0}", h.by, unit_name(u), amount, entry.0, h.from,
                      u.health, u.max_health);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// e16's h_eb804541 (half-extents 2 2 2, FLAME 20, falloff 1: data): its falloff radius is
+    /// the larger of x and z (0x1f8830), 2 m, so 1 m from its middle it deals half its amount;
+    /// a box wider in z takes z (m14_c's kill floor 88 5 8: 88 would be x).
+    #[test]
+    fn falloff_radius_is_the_larger_of_x_and_z() {
+        let r = Volume::Plate(Vec3::new(2.0, 2.0, 2.0)).falloff_radius();
+        assert_eq!(r, 2.0);
+        assert!((falloff(1, 1.0, r) - 0.5).abs() < 1e-6);
+        assert_eq!(Volume::Plate(Vec3::new(4.0, 9.0, 3.0)).falloff_radius(), 4.0);
+        assert_eq!(Volume::Plate(Vec3::new(1.0, 9.0, 6.0)).falloff_radius(), 6.0);
+        assert_eq!(Volume::Sphere(5.0).falloff_radius(), 5.0);
+    }
+
+    /// A character standing at `feet`, as `actors` makes one (the demo's cylinder).
+    fn actor_at(feet: Vec3) -> Actor {
+        Actor { name: 1, kind: 0, squad_type: true, human: true, team: 0, feet, height: BODY_HEIGHT, radius: BODY_RADIUS }
+    }
+
+    /// The tutorial's plate (4 2 4 at (27.88, 17.43, 67.59): data): 4.7 m along x is outside its
+    /// box (the demo's #228 5 m sphere had it inside), 3 m inside; and m14_c's kill floor 284
+    /// (88 5 12, its x axis turned to +z: the data's transform) reaches 50 m along its long side,
+    /// not along the short one.
+    #[test]
+    fn the_box_is_the_plate_in_its_own_frame() {
+        let at = Mat4::from_translation(Vec3::new(27.88, 17.43, 67.59));
+        let (volume, inv) = (Volume::Plate(Vec3::new(4.0, 2.0, 4.0)), at.inverse());
+        assert!(!inside(volume, &at, &inv, &actor_at(Vec3::new(27.88 + 4.7, 17.43, 67.59))));
+        assert!(inside(volume, &at, &inv, &actor_at(Vec3::new(27.88 + 3.0, 17.43, 67.59))));
+        let at = Mat4::from_translation(Vec3::new(-96.4, 29.6, -1.1)) * Mat4::from_rotation_y(-std::f32::consts::FRAC_PI_2);
+        let (volume, inv) = (Volume::Plate(Vec3::new(88.0, 5.0, 12.0)), at.inverse());
+        assert!(inside(volume, &at, &inv, &actor_at(Vec3::new(-96.4, 29.6, -1.1 + 50.0))));
+        assert!(!inside(volume, &at, &inv, &actor_at(Vec3::new(-96.4 + 50.0, 29.6, -1.1))));
+    }
+
+    /// sdm_m07's lava strip (10 1 3 at (-141.3, 49.17, 50.38), x axis (0.90, 0, -0.43): data): a
+    /// character standing 1 cm above its top face (feet 50.182, top 50.1715) is in it (`touches`),
+    /// one 10 cm above is not, and 8 m across is not.
+    #[test]
+    fn a_body_resting_on_the_top_face_touches_the_box() {
+        let at = Mat4::from_cols(Vec3::new(0.90, 0.0, -0.43).normalize().extend(0.0), Vec4::Y, Vec3::new(0.43, 0.0, 0.90).normalize().extend(0.0),
+                                 Vec3::new(-141.3, 49.17, 50.38).extend(1.0));
+        let (volume, inv) = (Volume::Plate(Vec3::new(10.0, 1.0, 3.0)), at.inverse());
+        assert!(touches(volume, &inv, &actor_at(Vec3::new(-141.3, 50.182, 50.38))));
+        assert!(!touches(volume, &inv, &actor_at(Vec3::new(-141.3, 50.27, 50.38))));
+        assert!(!touches(volume, &inv, &actor_at(Vec3::new(-141.3 + 0.43 * 8.0, 50.182, 50.38 + 0.90 * 8.0))));
     }
 }

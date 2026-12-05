@@ -240,7 +240,11 @@ out of black.
   screen at 358.37 s (the game saving the results as the screen opens, FUN_00106d10: the last
   frame drawn stays up), then the screen's world fades in from black over 1 s. The demo holds its
   fade at 0.92 for 0.47 s after a successful mission (a fit: the stall isn't in the code); after
-  SQUAD KILLED nothing is saved and the screen opens with the fade.
+  SQUAD KILLED nothing is saved and the screen opens with the fade. Under the countdown and the fade
+  the view is still the dead character's death camera ([squad/death-camera-and-combat-log.md](squad/death-camera-and-combat-log.md),
+  #249): nothing touches its orbit until the end screen's opening (FUN_001092e0) cuts the view to the
+  level's end camera, 0.58 s after the mode is over in take05 and take10 (the orbit is turning in every
+  sample before it).
 
 ## The end screen (h_e8e14fcf)
 

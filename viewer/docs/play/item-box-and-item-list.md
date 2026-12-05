@@ -67,7 +67,10 @@ widget (FUN_000ab8d0, its update 0xabc60 / FUN_000ac220) and the inventory front
   levels: 5 a frame at the game's 30, so out in 1.7 s) and stays out through the death camera;
   the next member's box is at full at once (take18: the icon gone 1.66-1.73 s of the game's
   clock after the death, the picture frozen twice just after it as the game hitched; Flint's
-  box at full at 6.9 s).
+  box at full at 6.9 s). The health bars' panel and the weapon panel fade by the same rule and rate,
+  and the box shares its rate constant with them (`DEATH_FADE_RATE`) and draws its level on the same
+  blend (`hud_fade::drawn_level`, the level to 1.4 as theirs); #86, **The HUD when the controlled
+  character dies** in [health-and-hud.md](health-and-hud.md).
 * **The list** (FUN_000ac500, FUN_000ac5e0, FUN_000ac7f0): its open level rises 2 a second while
   it's open and falls 3 after, on the HUD's clock (out in 0.5 s, gone 0.33 s after the release);
   up the next item and the one after, left the previous and the one before, at int(open × 70)
@@ -107,9 +110,9 @@ widget (FUN_000ab8d0, its update 0xabc60 / FUN_000ac220) and the inventory front
   OrgSen's and the Hat's uses (#21); "Can't use this item." (FUN_001301e0's use types per
   character, not traced: only Brutus's refusals are in, his skill's "Cannot use"); "Not ready"
   for a character that isn't free (FUN_000abbb0 asks FUN_00117210 too: G pressed during a throw's
-  motion, a Medkit's use, a reload or Flint's targeting; only the pair's part is in); the rest of
-  the HUD's death fade (the health bars, the weapon panel); whether the HUD's other timers (the
-  message line, the throw meter) run under the list's pause (they stop in the demo); the sound
+  motion, a Medkit's use, a reload or Flint's targeting; only the pair's part is in);
+  whether the HUD's other timers (the message line, the throw meter) run under the list's pause
+  (they stop in the demo); the sound
   groups paused under it (FUN_0007a360); the two silent LT presses
   of take13 / take15 (the code's alternating ctrl+0x68 explains them, code-map's 0x1332a0 row;
   not copied, as the spec asks).

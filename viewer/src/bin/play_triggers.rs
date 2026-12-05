@@ -85,8 +85,8 @@
 //!    the mission (h_18f66101) or the zone, and names the zone to go to; the mission flow
 //!    (play_mission.rs) does the rest.
 //!  * radar-trigger and damage plate (#228, play_radar.rs and play_damage_plate.rs; 0x207230,
-//!    0x1fa7e0): OPERATE gives its objects a radar-contact and a blink time (the route's
-//!    waypoint blips); a proximity detector that hurts its occupants while it's enabled.
+//!    0x1fa990): OPERATE gives its objects a radar-contact and a blink time (the route's
+//!    waypoint blips); a plate detector that hurts its occupants while it's enabled.
 //!  * waypoint-trigger (#334, 0x202c50 -> FUN_00202ba0): OPERATE sets its `world-point`'s valid
 //!    bit to its `set-valid` (and +0x28 bit 0 to its h_06d92de9), -1 leaving it; play_nav.rs
 //!    applies it to the route graph (`take_waypoints`).
@@ -386,7 +386,7 @@ enum ClassState {
     /// (h_e78efbb2, type+0x1a8 bit 0) other than the demo's squad members' (whose spawns move the
     /// member, `spawn_copy`), what FUN_00209900 checks; `check` its h_0fa4f510 (+0xe4 bit 5)
     Spawn { armed: bool, rearm: bool, pending: f32, delay: f32, template: u32, copy_name: u32, fade: f32, copy: u32, member: Option<u32>, check: bool },
-    /// `damage`: a damage plate's amount, falloff and damage-type (+0x120-+0x128;
+    /// `damage`: a damage plate's amount, falloff and damage-type (+0x128-+0x130;
     /// play_damage_plate.rs)
     Detector { volume: Volume, filter: Filter, keep: bool, occupants: Vec<Occupant>, damage: Option<data::PlateDamage> },
     /// radar-trigger (#228): +0x40 the contact, +0x44 its time, +0x48 the cue (play_radar.rs)
@@ -794,7 +794,7 @@ fn start(mut commands: Commands, map: Res<MapLevel>, game: Res<GameData>, spawns
         for l in &tr.live {
             if let (ClassState::Detector { volume, filter, .. }, Some(m)) = (&l.state, l.t.transform) {
                 let what = match volume { Volume::Plate(s) => format!("plate +-{:.1} x {:.1} x {:.1}", s.x, s.y, s.z), Volume::Sphere(r) => format!("sphere r {r}") };
-                println!("detector {} at {:.1}: {what}, filter {}{}", tr.label(l.t.name), m.w_axis.truncate(), filter_text(filter, &tr),
+                println!("detector {} at {:.1} x axis {:.2}: {what}, filter {}{}", tr.label(l.t.name), m.w_axis.truncate(), m.x_axis.truncate(), filter_text(filter, &tr),
                          if l.enabled { "" } else { " (disabled)" });
             }
         }
@@ -925,6 +925,48 @@ fn inside(volume: Volume, at: &Mat4, inv: &Mat4, a: &Actor) -> bool {
             Vec3::new(a.feet.x, y, a.feet.z).distance(c) <= r + a.radius
         }
     }
+}
+
+/// How far (m) a damage plate's box may be from a character's body and still count it: the
+/// contact margin of Ipion's pair test (FUN_002c0fc0, which calls the phantom's listener 0x1f9b60
+/// when the bodies' distance is <= 0) that the demo's cylinder lacks. A GUESS, not measured: the
+/// demo stands feet 1 cm above a box's top face on sdm_m07's lava strip (feet 50.182, top
+/// 50.1715), and the game's bodies are assumed to rest in contact there (no footage shows it);
+/// 5 cm covers the demo's gap and is far under any box's thickness. Applied on the box's vertical
+/// axis only.
+const PLATE_TOUCH: f32 = 0.05;
+
+/// Whether a character's body meets a damage plate's box (the plate detector's phantom, whose
+/// listener 0x1f9b60 counts a character when one of its object or bone bodies is paired with it
+/// by Ipion's FUN_002c0fc0, PID_OBJECT / PID_BONE, mindist <= 0: so a body resting on the box's
+/// top face is in it). The
+/// demo has no bone bodies: its stand-in is the character's cylinder, the axis from its feet to
+/// `height` against the box (half-extents `size`, in its frame by `inv`) grown by the body's
+/// radius sideways, as `inside` has it, and by `PLATE_TOUCH` up and down, the edges inclusive.
+/// A guess standing in for the bone bodies (#487 review, B1). Returns false for a sphere: #488
+/// must not route the damage sphere through this.
+fn touches(volume: Volume, inv: &Mat4, a: &Actor) -> bool {
+    let Volume::Plate(size) = volume else { return false };
+    let half = Vec3::new(size.x + a.radius, size.y + PLATE_TOUCH, size.z + a.radius);
+    let (p, q) = (inv.transform_point3(a.feet), inv.transform_point3(a.feet + Vec3::Y * a.height));
+    // (the slab test of the segment p-q against the grown box)
+    let (mut t0, mut t1) = (0.0_f32, 1.0_f32);
+    for k in 0..3 {
+        let (d, lo, hi) = (q[k] - p[k], -half[k], half[k]);
+        if d.abs() < 1e-9 {
+            if p[k] < lo || p[k] > hi {
+                return false;
+            }
+        } else {
+            let (a0, a1) = ((lo - p[k]) / d, (hi - p[k]) / d);
+            t0 = t0.max(a0.min(a1));
+            t1 = t1.min(a0.max(a1));
+            if t0 > t1 {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 /// Whether `run` stands this frame. `modal`: a modal menu holds the game's clock (`modal_pause`);
@@ -2365,11 +2407,14 @@ impl Triggers {
             }
         };
         let Some(at) = self.live[i].t.transform else { return };
-        let ClassState::Detector { volume, filter, .. } = &self.live[i].state else { return };
+        let ClassState::Detector { volume, filter, damage, .. } = &self.live[i].state else { return };
         let inv = at.inverse();
-        let now: Vec<u32> = actors.iter().filter(|a| passes(filter, a) && inside(*volume, &at, &inv, a)).map(|a| a.name).collect();
+        // (a damage plate's occupants are the bodies that touch its box, `touches`; a plain
+        // detector's keep the sampled test, `inside`)
+        let hit = |a: &Actor| if damage.is_some() { touches(*volume, &inv, a) } else { inside(*volume, &at, &inv, a) };
+        let now: Vec<u32> = actors.iter().filter(|a| passes(filter, a) && hit(a)).map(|a| a.name).collect();
         self.occupancy(i, dt, &now, silent);
-        // a damage plate, enabled: its occupants hurt (0x1fa7e0 -> FUN_001f8510)
+        // a damage plate, enabled: its occupants hurt (0x1fa990 -> FUN_001f8510)
         if self.live[i].enabled {
             self.plate_damage(i, dt, actors);
         }
