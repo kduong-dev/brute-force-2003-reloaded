@@ -53,7 +53,12 @@ nothing; the left stick isn't read as an axis (the d-pad is), and a held d-pad d
   section cleared the held button under any other holder's pause, and the throw read that as the
   release): the throw leaves at the same time, 4.67 s on e34 with `BF_TEST_ITEM_INPUT="1.0:lt:3.0"`,
   with the menu up from 1.5 to 3.5 s or not (`item_controls`, play_itembox.rs). The item list and the
-  Squad Command menu aren't modal menus (the controller runs under them, and so does that section).
+  Squad Command menu aren't modal menus (the controller runs under them, and so does that section),
+  but only the item list keeps the player's game input on: it takes the second input lock as well as
+  the first (FUN_001e7850). The Squad Command menu takes the first alone (FUN_000c11f0 ->
+  FUN_001e7820), so under it every game button reads 0, and **a charge held as it opens is thrown**:
+  LT reads as released (#440, which found it the game's own behaviour; the FUN_001e7820 row of
+  [code-map/hud.md](../code-map/hud.md)).
   The triggers' update (`play_triggers.rs` `run`) stands too, **from the second frame of the pause
   on**: the events they queue (a tutorial's sound triggers, a USE chain) wait and fire after the
   close, not through the pause. **Its first frame runs, at dt 0** (`stands`; #40's re-review): the
