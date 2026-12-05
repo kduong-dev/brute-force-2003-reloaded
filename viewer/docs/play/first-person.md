@@ -1,12 +1,12 @@
 *Part of [play/](README.md).*
 
-# The first-person view (#268, #465, #468, #482, #484, demo-own)
+# The first-person view (#268, #465, #468, #482, #484, #497, demo-own)
 
 **Not the original's.** Brute Force is a third-person game and has no first-person camera (below), so nothing here
 is matched to footage and no take exists for it. It is the product owner's option: P turns it on, the follow
 camera ([camera.md](../camera.md)) stays the default and the faithful view, and with the view off the game is the
 one before it (0 differing frames against main, "Checked"). The view is **the character's whole body seen from its
-eyes** (#465): its head cut out, **its arms and its gun as its own clips move them** (#482), carried lowered until it
+eyes** (#465): its head cut out (its shadow keeps it, #497), **its arms and its gun as its own clips move them** (#482), carried lowered until it
 aims, fires, steps sideways or crouches and raised then (#468), and moved up into the picture as one piece, in the view's
 frame ("The whole body", #484). #468's hand-placed holds and the arms' reach to them are gone (#482, the product owner's "clip
 motion, shifted up"). The move is only drawn: the corpse, the hit parts and the other cameras take the body as the game poses
@@ -30,8 +30,8 @@ number is the demo's choice and is called one, the ones fitted by eye a guess.
 | `BF_FIRST_PERSON_SHIFT=<carried>,<ready>[,<behind>[,<ahead>[,<reach>[,<turn>[,<low>[,<side>[,<steep>[,<steep turn>[,<side min>[,<muzzle>]]]]]]]]]]` | the arms' move into the picture (`Shift`, #482 and #484, below): how far under the eyes the gun hand's wrist is brought, carried and raised (m; default 0.25, 0.2), how far behind the eyes' plane the shoulders stay (0.05) and the most the arms go ahead (0.5), how far ahead of the eyes the carried wrist is turned out (0.3), the most the carried arms are turned for it (degrees, 34.4) and the least the carried barrel stays under level (degrees, 2.9), how far out to its own side the gun hand's wrist may be (0.25), how far under level the carried barrel may point (degrees, 20) and the most the arms are turned for that (degrees, 68.8), how far out the raised wrist is brought at the eyes' plane (0.15) and how far ahead of it the muzzle is brought (0.4). **Each field is read by its place**: one left out, empty, not a finite number or under 0 is the default's (#484: a bad field moved the later ones down a place, and a negative `<ahead>` panicked). `BF_FIRST_PERSON_SHIFT=0`: no move, the arms where the clips have them (nothing of the gun is in the picture then) |
 | `BF_FIRST_PERSON_READY=1` | keeps the character in its aimed stance and the gun raised all the time, as #465 had it (#468: the default is the game's ready logic, "Carried and raised" below) |
 | `BF_FIRST_PERSON_HANDLE=<m>` | how far inward along a heavy gun's side handle from its FOREGRIP the off hand grips (default 0.2; 0 is the game's FOREGRIP, #468) |
-| `BF_FIRST_PERSON_HEADLESS=1` | the controlled character's head cut out in the third person too, to look at the cut from outside; `BF_FIRST_PERSON_OUT=<right>,<up>,<back>` moves the view's camera that far off the eyes in its own frame (m), the arms still posed for the eyes |
-| `BF_FIRST_PERSON_LOG=1` | each change of state, the head cut's triangles and caps, and twice a second the eyes, the bob they took out, the gun's lift (0 carried, 1 raised), the view's turn of the body (rad), the arms' move (its turn in degrees and its shift in the view's frame, m, right, up and back: now, and the playing clips' carried and ready), how far the arms are carried round the root's column and turned about the eyes' to the clips' heading (degrees), the pickup's hold and the crouch's (0-1; and how far the crouch's is at the raised place, `held_up`, and has let the joints go to an upper-body clip, `Raise::free`), the stance idle's barrel pitch, the aim's turn across and its pitch (degrees) with the spine's turn it took back and the whole of it (`Player::aim_turned`, `aim_taken`) and the raised arms' own while the hold has them there, the wall's draw back, each arm's guard (right, left), the gun's muzzle in the picture (degrees under the view's middle, the bottom edge at 27.7, and right of it) and its barrel's way off the crosshair's ray (degrees right of it and over it) and off the line from the muzzle to where it is aimed (the ray `AIM_AT` m out: the ray's less the barrel's toe-in, a degree or so with the muzzle far right), each arm's share, handle hold, wrist, elbow and shoulder in the camera's space, and the off hand's distances from the gun's line and its FOREGRIP in the clips' pose and as drawn. `BF_FIRST_PERSON_LOG=<s>`, a time under 0.5, logs that often |
+| `BF_FIRST_PERSON_HEADLESS=1` | the controlled character's head cut out in the third person too, to look at the cut from outside (its shadow whole, as in the view: #497); `BF_FIRST_PERSON_OUT=<right>,<up>,<back>` moves the view's camera that far off the eyes in its own frame (m), the arms still posed for the eyes |
+| `BF_FIRST_PERSON_LOG=1` | each change of state, the head cut's triangles and caps (and how many meshes it changed and the whole copies that cast their shadow, #497), and twice a second the eyes, the bob they took out, the gun's lift (0 carried, 1 raised), the view's turn of the body (rad), the arms' move (its turn in degrees and its shift in the view's frame, m, right, up and back: now, and the playing clips' carried and ready), how far the arms are carried round the root's column and turned about the eyes' to the clips' heading (degrees), the pickup's hold and the crouch's (0-1; and how far the crouch's is at the raised place, `held_up`, and has let the joints go to an upper-body clip, `Raise::free`), the stance idle's barrel pitch, the aim's turn across and its pitch (degrees) with the spine's turn it took back and the whole of it (`Player::aim_turned`, `aim_taken`) and the raised arms' own while the hold has them there, the wall's draw back, each arm's guard (right, left), the gun's muzzle in the picture (degrees under the view's middle, the bottom edge at 27.7, and right of it) and its barrel's way off the crosshair's ray (degrees right of it and over it) and off the line from the muzzle to where it is aimed (the ray `AIM_AT` m out: the ray's less the barrel's toe-in, a degree or so with the muzzle far right), each arm's share, handle hold, wrist, elbow and shoulder in the camera's space, and the off hand's distances from the gun's line and its FOREGRIP in the clips' pose and as drawn. `BF_FIRST_PERSON_LOG=<s>`, a time under 0.5, logs that often |
 | `BF_TEST_KEYS="<s>,p"` | P through the keyboard path in a test session (`backslash` is a named key too) |
 
 The mouse look, WASD, the aim (right mouse), the shots (left mouse), reload, switch, the grenades (G), the scope
@@ -164,7 +164,7 @@ to their third-person places every frame as before; only the controlled one is f
 The character's **whole body on its own clips** (the stand, the walk, the run, the crouch, the jump, the fire, the reload,
 the switch, the throw, an item's use), **its head and neck cut out of its meshes**, **its arms and its gun as the clips move
 them, moved up into the picture as one piece** (#482): looking far down shows the feet as they walk below the arms, and the
-body casts its shadow (without the head). Everything here is the demo's; the clips, the meshes, the hardpoints and the skeleton
+body casts its shadow, **with the head** (#497: the whole body's, "The shadow keeps the head" below). Everything here is the demo's; the clips, the meshes, the hardpoints and the skeleton
 are the game's. (How much of the body shows looking down is the product owner's call, kept as it is: the feet from about 80
 degrees down, -1.4 to -1.48 rad, the torso never, behind the arms and the gun, and Brutus's legs not at all, "Not done".)
 
@@ -211,6 +211,30 @@ degrees down, -1.4 to -1.48 rad, the torso never, behind the arms and the gun, a
   of play_stealth.rs share them) and put back whole when the view is left, control passes or the body is new. The cut is made
   once, by the skin's weights, so it holds in every pose: Brutus's belly and legs carry no weight on the head's bones and keep
   every triangle.
+* **The shadow keeps the head** (#497; `headless::apply`, `ShadowCopy`, `SHADOW_LAYER`). Before it the cut body cast its own
+  shadow, headless. While the cut holds, each part whose mesh the cut changes (`touches`: a vertex of one of its triangles is the
+  head's; for Tex 1 of his 4 meshes, his head's, Brutus 3 of 4, Flint 3 of 6, Hawk 4 of 6) casts none (`NotShadowCaster`), and a
+  **whole copy of it casts the part's**: the mesh as it was before the cut, a child of the part (so hidden with it: the scope, the
+  camera's way through the body), on the part's `SkinnedMesh` (the same joints, so the shadow is posed as the drawn body is, in
+  the same frame) and with its material (a cloak's fade, which play_stealth.rs makes on the material, fades the shadow with the
+  part), on render layer 2, which no camera draws (the follow camera's is 0, the Vengar heat camera's 1). The directional lights
+  are given that layer beside their own while copies exist (`light_copies`; once, and left on: a light lights the views it shares
+  a layer with, which are the ones it lit). The parts the cut leaves as they were cast their own, as before. So the shadow is the
+  third person's, the whole body's. The copies and the parts' flags are commands made at `Update`'s next sync point, before the
+  frame is drawn: the frame the head is cut casts the copies' shadow, the frame it comes back the whole parts' (their `Mesh3d` is
+  given again: bevy 0.16.1 takes a mesh's shadow flag again only when one of a list of its components changes, which
+  `NotShadowCaster`'s removal isn't, and the mesh put back marks it a frame late). **Why a copy**: render layers alone can't do
+  it (the camera and the light take the same mesh, and the camera must draw the cut one); a material that discards the head in
+  the picture but not in the shadow pass would need a material of its own on the body, where the cloak's fade, the heat figures
+  and the power-up shells all work on its standard ones, a mark of the head on every vertex, and its depth prepass would cut the
+  shadow too (the shadow pass is that prepass, from the light), with the neck left open. **The cost**: each mesh is still
+  skinned once in each pass it is in (the copy in the shadow pass, the cut part in the picture, where the cut part was in both);
+  what is doubled is bevy's joint palette, kept for each skinned entity (`extract_skins`), for the parts the cut changes only.
+  The systems that copy or restyle a body's parts pass over the copies (play_stealth.rs's depth and warm-up copies, its fade and
+  its refraction twins, play_powerups.rs's shells, play_vengar.rs's heat figures); play.rs's `lamp_characters` sets the copy's
+  material's light, which is the part's. **What it shows from the eyes**: the head's shadow on the floor ahead between the raised
+  arms with the sun behind, and, being the drawn body's, on the drawn hands, arms and gun too where the sun puts it there (Hawk's
+  forearms, Brutus's stock: "Checked", and "Not done, guessed, or looks off").
 * **The arms and the gun are the clips'** (#482, the product owner's "clip motion, shifted up"): nothing of them is placed by
   hand. The carry clips play while the character stands, walks, runs and sprints, the ready clips while it aims, fires, steps
   sideways or crouches ("Carried and raised"), and every upper-body clip (a reload, a switch, a throw, an item's use, the pickup,
@@ -513,6 +537,67 @@ tracer 0.2-0.3 m long, rising at 48-71 degrees; #268's A7).
 | **The vision modes** (Vengar's and the OrgSen's heat figures, play_vengar.rs) | as in the third person: the body's guns are in the figures' look with the rest of it |
 
 ## Checked
+
+### The shadow's head (#497)
+
+Every run `BF_MUTE=1 BF_BACKGROUND=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=<n>`, on the test map's flat floor (`--test BF_MAP=flat
+BF_NO_SQUAD=1`) unless said, against main at #492's merge (`bf_main/bf_play_b918e84.exe`) with the same hooks. The sheets are in
+the developer's scratchpad `t497dev/sheets/`; where they have three rows, the third is the difference (green: this build darker
+by more than 8 of 255, magenta: brighter).
+
+* **The head in the shadow, from the eyes** (`fp_shadow_three.png`, `BF_FIRST_PERSON=1`, the sun behind): Tex (`BF_CHARACTER=3
+  BF_CAMERA_YAW=2.6 BF_CAMERA_PITCH=-0.8`, frame 29), Hawk and Flint (`BF_CHARACTER=2` and `1`, `BF_CAMERA_YAW=1.9
+  BF_CAMERA_PITCH=-1.0`, frame 19). Main's shadow has a gap between the raised arms where the head was; this build's has the
+  head, and the head's shadow on the hand (Tex) or the forearm (Hawk, Flint) too. Brutus's head, low between his shoulder plates,
+  is inside their shadow from behind (`BF_CHARACTER=0 BF_CAMERA_YAW=2.6 BF_CAMERA_PITCH=-0.8`, 30; `fp_brutus.png`): his floor
+  shadow is main's, and his gun's stock and rails, which the view brings up under his head, are in its shadow.
+* **Posed as the drawn body** (`walk_pose_union.png`): Brutus walking with his head cut in the third person (`BF_CHARACTER=0
+  BF_CAMERA_PITCH=-0.9 BF_TEST_GOTO=0,0,0,-30 BF_FIRST_PERSON_HEADLESS=1`, 60) against main's whole Brutus without the hook: the
+  union of the 60 frames' differences is where his head is drawn, nothing else, so the copies' shadow is main's whole body's to the
+  pixel in every frame of the walk. With the hook on both (the same line, 60; `headless_hook.png`, frames 21 and 32), every
+  difference is darker (49 frames, none brighter): the head added to the shadow on the floor (main's has a gap there), and the
+  neck's cap, seen from outside, in the shadow of the head that isn't drawn.
+* **The head not seen from the eyes**, looking down at 85 degrees (`BF_FIRST_PERSON=1 BF_CAMERA_YAW=2.6 BF_CAMERA_PITCH=-1.48`,
+  30, the four characters; `look_down_85_tex.png`, `look_down_85_brutus.png`): every difference from main is darker, the head's
+  shadow on the hands, the gun and the floor (28, 29, 29 and 30 frames of 30 differ for Tex, Brutus, Hawk and Flint), but for
+  Brutus's: 118-1489 pixels a frame brighter in 7 frames, slivers along his gun's rails (`brutus_rail_sliver.png`); Tex's P runs
+  below have 3-38 in 9 frames. They are the cut body's own shadow reaching past the whole body's (its cap and its clipped rim, whose
+  new vertices are skinned by a mix of the two sides' bones), which main cast: with a test build where the cut parts cast as well as
+  the copies, neither run is brighter than main anywhere, and both are darker than with the copies alone (Brutus's in 7 frames,
+  Tex's in 30). The copies are on a layer no camera has, so nothing of them is drawn in any view.
+* **The third person is main's** (`tools/capture_diff.py frames`, 0 of the pictures differ): e34's fight (`BF_MAP=e34
+  BF_TEST_GOTO=-83.39,-82.79,-60,-79,27 BF_TEST_FIRE=1`, 90), sdm_e34's fight (`BF_MAP=sdm_e34 BF_TEST_GOTO=0,0,10,10
+  BF_TEST_FIRE=1`, 90), the tutorial (`BF_MAP=tutorial BF_TEST_GOTO=44,91,34.4,94.3`, 200) and a hand-over on sdm_e34
+  (`BF_TEST_SELECT=1,2.0`, 60).
+* **P off and on** (`BF_CAMERA_YAW=2.6 BF_CAMERA_PITCH=-0.8 BF_TEST_FIRST_PERSON=1.5,3.5,5.5 BF_FIRST_PERSON_LOG=1`, 110, Tex and
+  Brutus; `transitions_tex.png`, `transitions_brutus.png`): frames 0-24 are main's, 25-52 differ (the cut at 1.67 s, frame 25, casts
+  the copies' shadow in its own frame), 53-84 are main's (the head back, the body whole and casting its own: no frame without its
+  shadow), 85-109 differ again (Brutus's frame 26 is main's: his head's shadow is under the gun there). Every difference is darker
+  but Tex's few pixels above. The frames that draw no body, the camera on its way in and out, are main's.
+* **The suspensions**: Flint's scope (`BF_CHARACTER=1 BF_FIRST_PERSON=1 BF_CAMERA_YAW=1.9 BF_CAMERA_PITCH=-1.0
+  BF_TEST_SCOPE_PRESS=1.5,2.5,3.8`, 75; `scope_flint.png`): the cut holds through the scope, the body and its copies hidden with it,
+  frames 23-59 main's, the shadow with its head back from frame 60. A death (`BF_CHARACTER=3 BF_FIRST_PERSON=1 BF_CAMERA_YAW=2.6
+  BF_CAMERA_PITCH=-0.8 BF_TEST_DIE=2`, 75; `death_tex.png`): the head put back at 2.00 s, frames 30-74 main's (the death camera, the
+  body whole with its shadow). A cutscene's camera (`BF_CHARACTER=3 BF_FIRST_PERSON=1 BF_CAMERA_YAW=2.6 BF_CAMERA_PITCH=-0.8
+  "BF_SCRIPT_CAM=3.0,0,5,5,0,-45"`, 75; `script_cam.png`): the head put back at 3.07 s, frames 45-74 main's, the body whole and its
+  shadow with it. e34's opening (`BF_MAP=e34 BF_FIRST_PERSON=1`, 380): all main's; its cutscene comes before the view's first cut
+  (23.07 s), and after it no shadow of the body is in the picture. The turret (the own-bypass recipe in [turrets.md](turrets.md) with
+  `BF_TEST_FIRST_PERSON=3.0 BF_FIRST_PERSON_LOG=1 BF_TEST_VB=36,15.0`, 240): all main's, the head put back at 10.87 s and cut again
+  at 15.27 s; Hawk stands in the bunker's shade, so this shows only that nothing else changed. A hand-over in the view
+  (`BF_MAP=sdm_e34 BF_FIRST_PERSON=1 BF_FIRST_PERSON_LOG=1 BF_TEST_SELECT=1,2.0`, 60): all main's, Tex's head put back and
+  Flint's cut, with her 3 copies, in the same frame (2.53 s). No run's log has a warning but the effects' known ones.
+* **The cloak and the Vengar view** (`BF_FIRST_PERSON=1`, `BF_TEST_SKILL=1.0`, 90): Hawk's cloak (`BF_CHARACTER=2
+  BF_CAMERA_YAW=1.9 BF_CAMERA_PITCH=-1.0`; `cloak_hawk.png`) fades the shadow with its head as main's fades the headless one, and
+  from frame 43, the body gone, the frames are main's. Brutus's Vengar view (`BF_CHARACTER=0 BF_CAMERA_YAW=2.6
+  BF_CAMERA_PITCH=-0.8`): from frame 15 on main's (the view turns the shadows off), so the heat camera draws no copy.
+* **It repeats** (#240): this build's Tex P run and Brutus's 85-degree run, each twice: 0 of 110 and 0 of 30 pictures differ.
+  `BF_SCHEDULE_DUMP=1`'s lines, sorted, are main's: no system and no sync point added (`headless::apply` makes its commands at
+  the one after it, Update's).
+* **The mesh given again** on the head's return isn't seen in these runs: a test build without it gave the same pictures (the two
+  P runs and the cutscene camera's, 0 of 110, 110 and 75 differ), so something else on that frame has bevy take the parts again
+  there (not traced: the body hidden on the camera's way out after P, and its turn back from the view's after a cut, are
+  candidates). It is kept for a part nothing else changes on that frame (bevy's own mark of the mesh comes a frame late, "The
+  whole body").
 
 ### The follow-up (#484)
 
@@ -886,7 +971,7 @@ scratchpad `t465dev/r5/`.
   the camera 0.323 m out (frame 54, no body drawn), the arms up from frame 55. The head isn't cut at frame 53: it is under his
   shoulder plates from behind, as in the third person's frames before it. Against the same run with his head cut out in the third
   person too (`BF_FIRST_PERSON_HEADLESS=1`; `headless_diff.png`), frames 52 and 53 differ only in a sliver at his shoulder and in
-  the head's shadow on the floor. With the overshoot taken as a distance (`ARRIVED`, above), frame 56 had no arms (the camera
+  the head's shadow on the floor (the hook's cut body cast its shadow without the head until #497). With the overshoot taken as a distance (`ARRIVED`, above), frame 56 had no arms (the camera
   0.055 m past the eyes), nor did Tex's (`BF_CHARACTER=3 BF_CAMERA_PITCH=-0.1 BF_TEST_FIRST_PERSON=1.5,3.5`, 0.063 m); now
   each draws the arms from frame 55 on (`ptog6_52_59.png`, `ptog_tex_r5_r6.png`, the build before above this one).
 * **The hooks' pitch after P off and on** (`BF_TEST_GOTO=0,0,0,-30 BF_CAMERA_PITCH=-1.4 BF_TEST_FIRST_PERSON=1.0,2.5
@@ -1013,7 +1098,8 @@ unless named):
   with 2, Hawk 2904 of 4330 with 1, Brutus 3364 of 4468 with 1. Each neck is closed by its cap, the collar, the shoulders and
   (Brutus's) the belly and the legs whole. **The shadow** (the flat floor without the autopilot, the sun behind: `BF_CHARACTER=3
   BF_CAMERA_YAW=3.1416 BF_CAMERA_PITCH=-1.0`): the body casts its own on the floor ahead, the raised arms and the gun in it and no
-  head. A death camera, a cutscene and the third person after P show the head again.
+  head (the head is in it since #497: "The shadow's head (#497)"). A death camera, a cutscene and the third person after P show the
+  head again.
 * **#268's rules again, in the body view** (`t465dev/re/`):
   * *A pillar and a wall* (the repros in "The shots", `BF_SHOT_LOG=1`): at the pillar the raised muzzle is about as far along the
     ray as the pillar, so the shots alternate between the eye's (on the ray, 0.1 m to the pillar) and the muzzle's (0.2-0.3 m,
@@ -1121,7 +1207,15 @@ with them.
   (#484, "The whole body"), so the carried gun stays where the body holds it as the view looks down, across the middle of the
   picture at -1.3 rad (Tex's LZR-23), the feet under it; the raised gun follows the view's pitch, and the aim's (`AIM_PITCH`).
 * **The neck's cap** is a flat disc of one colour from the rim's skin: it isn't seen from the eyes, but it is from outside
-  (`BF_FIRST_PERSON_OUT`, `BF_FIRST_PERSON_HEADLESS`), and the body's shadow has no head.
+  (`BF_FIRST_PERSON_OUT`, `BF_FIRST_PERSON_HEADLESS`), and from outside it is dark with the sun behind, in the shadow of the
+  head that isn't drawn (#497). It casts no shadow since #497 (its part casts none; the whole copy does), so the slivers the cut
+  body's cap and rim cast past the whole body's shadow (on Brutus's gun's rails looking down) are gone.
+* **The head's shadow falls on the drawn arms and gun** (#497): the shadow is the whole body's, so with the sun behind and high
+  enough the head's lands on the hands, the forearms and the gun before the eyes (Hawk's forearms a shade darker over most of their
+  length at `BF_CAMERA_YAW=1.9 BF_CAMERA_PITCH=-1.0`; Brutus's stock and rails, which the view brings up under his head, at
+  `BF_CAMERA_YAW=2.6 BF_CAMERA_PITCH=-0.8` and looking down). It is the drawn pose's shadow, and the view moves the arms and the gun
+  up into the picture, nearer the head than the game's pose holds them. Left as it is: the shadow is the drawn body's, as the
+  ticket asks; whether the view should spare the arms is the product owner's call.
 * **The eyes follow the body's own moves**, smoothed: a weapon pickup's bend takes them 0.72 m down and 0.52 m ahead and back
   over a second (Tex), and **a slide down ground too steep to climb** turns the body side-on and low (e34 after a hand-over to Flint,
   `BF_TEST_GOTO=-91.39,-86.83,-91.39,-130 BF_TEST_SELECT=1,2.0`, the hill ahead of the start at 4.4-5.1 s): the slope fills the

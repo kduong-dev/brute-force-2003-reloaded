@@ -41,7 +41,8 @@
 //! body's fade by its cover of the screen, which flips between 1 and 0.5 with the pitch from inside it, is
 //! held off. The body is out of the picture while the camera passes through it, from `BODY_OUT` m of the
 //! eyes on the way in and out, and drawn again once the camera is at the eyes and the step has posed the arms, the
-//! head cut out of the meshes. It casts its own shadow, without the head.
+//! head cut out of the meshes. **Its shadow keeps the head** (#497): the parts the cut changed cast none, and a whole
+//! copy of each, on the same joints, is drawn in the shadow pass alone (`ShadowCopy`, `SHADOW_LAYER`).
 //!
 //! **The shots** leave the muzzle of the gun in the hand as it is drawn, toward what the crosshair is on, as always,
 //! so the tracer starts where the flash is; they leave the eye instead, at most 0.3 m along the crosshair's
@@ -60,14 +61,15 @@
 //! [,<muzzle>]]]]]]]]]]`, twelve fields, the angles in degrees, `Shift`), `BF_FIRST_PERSON_READY=1` keeps the gun raised all
 //! the time (the default carries it until the aim or a shot), `BF_FIRST_PERSON_HANDLE` how far in along a heavy gun's
 //! side handle the off hand grips; `BF_FIRST_PERSON_HEADLESS=1` cuts the head out of the controlled character's
-//! body in the third person too and `BF_FIRST_PERSON_OUT=<right>,<up>,<back>` moves the camera off the eyes (to
-//! look at the cut and the arms from outside); `BF_FIRST_PERSON_LOG=1` prints each change of state, the
-//! cut's triangles and twice a second the eyes, the gun's lift, the view's turn, the arms' move, the muzzle's place in
-//! the picture and the arms (`BF_FIRST_PERSON_LOG=<s>`, a time under 0.5, logs them that often).
+//! body in the third person too (its shadow whole, as in the view) and `BF_FIRST_PERSON_OUT=<right>,<up>,<back>` moves
+//! the camera off the eyes (to look at the cut and the arms from outside); `BF_FIRST_PERSON_LOG=1` prints each change of
+//! state, the cut's triangles and its shadow copies, and twice a second the eyes, the gun's lift, the view's turn, the arms'
+//! move, the muzzle's place in the picture and the arms (`BF_FIRST_PERSON_LOG=<s>`, a time under 0.5, logs them that often).
 
 use std::collections::HashMap;
 
 use bevy::render::mesh::{skinning::SkinnedMesh, Indices, VertexAttributeValues};
+use bevy::render::view::{NoFrustumCulling, RenderLayers};
 use bf_viewer::bf::hash::h;
 
 use super::*;
@@ -395,6 +397,24 @@ fn log_every() -> f32 {
 /// takes its look from (0x3d300). The squad's four have one.
 const LOS: u32 = 0x0B51_DEB8;
 
+/// The render layer of the body view's shadow copies (`ShadowCopy`, #497): one no camera has (the follow camera
+/// draws layer 0, every entity's without a `RenderLayers`; the Vengar view's heat camera play_vengar.rs's HEAT_LAYER,
+/// 1), and the directional lights are given it beside their own while the copies exist (`headless::light_copies`).
+/// Bevy 0.16.1 casts into a directional light's shadow what shares a layer with it (bevy_pbr
+/// `check_dir_light_mesh_visibility`) and lights with it the views that share one (`prepare_lights`), so the
+/// lights light what they did and cast the copies too, and no view draws them. The demo's.
+const SHADOW_LAYER: usize = 2;
+
+/// Marks a whole copy of a part of the body view's body (#497): the part's mesh as it was before the head's cut, on
+/// the part's skin (its `SkinnedMesh`: the body's own joints, so the copy is posed with the drawn body in the same
+/// frame) and with its material (a cloak's fade, which play_stealth.rs makes on the material, fades its shadow as
+/// it would the part's), under the part (so hidden with it: the scope, the camera's way through the body) and on
+/// `SHADOW_LAYER` alone, so it is drawn in the shadow pass and in no view. The systems that copy or restyle a body's
+/// parts pass over it (play_stealth.rs's depth and warm-up copies, its fade and its refraction twins, play_powerups.rs's
+/// shells, play_vengar.rs's heat figures, the cut itself); play.rs's `lamp_characters` lights its material, the part's.
+#[derive(Component)]
+pub struct ShadowCopy;
+
 /// The first-person view's state: whether it is asked for (the key, the hooks) and seen this frame, and the
 /// body's head cut. The view's own state on the character is the character's (`Player::fp_body`, `Raise`): its
 /// step poses it.
@@ -443,12 +463,19 @@ impl Default for FirstPerson {
 /// character's next step, after the guns have been placed (`update_weapons`) and before the shots' effects
 /// (`shot_fx`) are spawned on them (`headless::apply`); and the hook's count started again with each map
 /// (`start_map`). The arms and the eyes are posed in the character's own step (play.rs `step_player`, `raise`).
+/// `headless::apply`'s commands (its shadow copies, #497) are made at a sync point `Update` has already (the next
+/// one after it runs; bevy_ecs 0.16.1 applies at each every command of the systems that ran before it), not one of
+/// their own before `move_tracers` (`before_ignore_deferred`): bevy places sync points by how many lie before a
+/// system (`AutoInsertApplyDeferredPass`), and one more there would move `move_tracers` and the systems after it in
+/// `Update`'s order, and the frames with them (#240, viewer/docs/testtools/captures.md). `BF_SCHEDULE_DUMP=1` gives
+/// every schedule's order as main's.
 pub fn plugin(app: &mut App) {
     let playing = in_state(AppState::Playing);
     app.init_resource::<FirstPerson>()
         .add_systems(OnEnter(AppState::Playing), start_map)
         .add_systems(Update, toggle.after(read_input).before(follow_camera).run_if(playing.clone()).run_if(not(in_state(editor::EditorMode::Edit))))
-        .add_systems(Update, headless::apply.after(update_weapons).before(move_tracers).run_if(playing.clone()).run_if(not(in_state(editor::EditorMode::Edit))));
+        .add_systems(Update, headless::apply.after(update_weapons).before_ignore_deferred(move_tracers).run_if(playing.clone())
+            .run_if(not(in_state(editor::EditorMode::Edit))));
 }
 
 /// A map starts (a level, a switch, a restart: `OnEnter(AppState::Playing)`): the characters' clocks start again
@@ -2038,7 +2065,7 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
 }
 
 /// The body view's mesh cut: the head and the neck out of the controlled character's skinned meshes, the rest of the
-/// body drawn (and casting its shadow) on its own clips. A triangle is the head's by its vertices' skin weights on the
+/// body drawn on its own clips. A triangle is the head's by its vertices' skin weights on the
 /// head's bones (`head_bones`: Bip01 Head and every bone under it, the face's, the hair's and the helmet's, and Bip01
 /// Neck and Neck1): the skin meshes are split by material, not by body part (todo/268 leads 3.1: Tex's and Flint's heads
 /// are geosets of their own, Hawk's suit carries a tenth of her head, Brutus's head is three quarters of a geoset that is
@@ -2047,6 +2074,23 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
 /// seams copy vertices, and the rim of Brutus's and Hawk's necks runs through two meshes), is closed with a flat cap. The meshes are the character's own (`spawn_model` makes
 /// each geoset's), cut in place, so the see-through copies and the refraction twins of play_stealth.rs, which share
 /// their handles, are cut too, and put back whole when the view is left (or control passes).
+///
+/// **The shadow keeps the head** (#497; before it the cut body cast its own, headless). While the cut holds, each part
+/// whose mesh it changed (`touches`) casts none (`NotShadowCaster`) and a whole copy of it casts the part's (`ShadowCopy`:
+/// the mesh as it was, the part's skin and material, on `SHADOW_LAYER`, which the directional lights are given and no
+/// camera has, `light_copies`); a part the cut left as it was casts its own. So the shadow is the third person's, the
+/// whole body's, posed as the drawn body is: the copy's skin is the part's, the same joints, written by the same step.
+/// Of bevy 0.16.1's ways to put a mesh in the shadow and not in the picture, this one, as:
+///  - render layers alone don't do it: what the camera draws and what the light casts are the same mesh, and the camera
+///    must draw the cut one;
+///  - a material that discards the head in the picture but not in the shadow pass would need a material of its own on
+///    the body, where play_stealth.rs's fades, play_vengar.rs's heat figures and play_powerups.rs's shells all work on
+///    the parts' standard ones, a mark of the head on every vertex, and its prepass would cut the shadow too (the shadow
+///    pass is a depth prepass from the light, with no flag of its own in the shader); and the neck would be left open;
+///  - the copy is drawn in the shadow pass alone and the cut part in the picture alone, so each mesh is skinned once in
+///    each pass it is in, as the cut part alone was in both before. What is done twice is bevy's joint palette: it keeps one
+///    for each skinned entity (bevy_pbr 0.16.1 `extract_skins`), so a copy adds the skeleton's matrices again each frame,
+///    for the parts the cut changes only.
 mod headless {
     use std::collections::HashSet;
 
@@ -2129,6 +2173,14 @@ mod headless {
     /// How much of vertex `v`'s skin weight is on the bones `region` marks.
     fn share(a: &Arrays, v: usize, region: &[bool]) -> f32 {
         a.joints[v].iter().zip(a.weights[v]).filter(|(&j, _)| region.get(j as usize).copied().unwrap_or(false)).map(|(_, w)| w).sum()
+    }
+
+    /// Whether the head's cut changes mesh `a`: a vertex of one of its triangles is the head's (`HEAD_SHARE` or more of its
+    /// weight on `region`, the test `cut` makes). `cut` drops or clips every triangle with such a vertex and keeps every
+    /// other as it was, so a mesh without one comes out of it the same shape (its vertices in another order) and casts
+    /// the shadow it cast (#497: no copy for it).
+    pub fn touches(a: &Arrays, region: &[bool]) -> bool {
+        a.indices.iter().any(|&v| share(a, v as usize, region) - HEAD_SHARE >= 0.0)
     }
 
     /// The linear mix of two attribute arrays' values.
@@ -2322,12 +2374,17 @@ mod headless {
         (out, loops.len())
     }
 
-    /// The meshes cut and the meshes as they were, for putting them back.
+    /// The meshes cut and the meshes as they were, for putting them back; the parts that cast no shadow meanwhile and
+    /// their whole copies that cast it (#497).
     pub struct Filter {
         /// the body whose meshes are cut (its root entity)
         root: Option<Entity>,
         /// per cut mesh: its handle and the mesh before
         cut: Vec<(Handle<Mesh>, Mesh)>,
+        /// the parts whose meshes the cut changed (`touches`), given `NotShadowCaster` while it holds
+        no_shadow: Vec<Entity>,
+        /// their whole copies (`ShadowCopy`), which cast the shadow in their place
+        copies: Vec<Entity>,
         /// BF_FIRST_PERSON_HEADLESS=1 (a test hook): the controlled character's head is cut out in the third person too,
         /// to look at the cut from outside
         always: bool,
@@ -2336,7 +2393,22 @@ mod headless {
     impl Default for Filter {
         /// Nothing cut; the hook read.
         fn default() -> Self {
-            Filter { root: None, cut: vec![], always: std::env::var("BF_FIRST_PERSON_HEADLESS").is_ok_and(|v| v.trim() == "1") }
+            Filter { root: None, cut: vec![], no_shadow: vec![], copies: vec![], always: std::env::var("BF_FIRST_PERSON_HEADLESS").is_ok_and(|v| v.trim() == "1") }
+        }
+    }
+
+    /// While the shadow's copies exist: every directional light sees their layer (`SHADOW_LAYER`) beside its own, so the
+    /// one that casts the characters' shadows (level_scene.rs `spawn_lighting`, play.rs `test_floor`; the Vengar view
+    /// turns its shadows off and on again, play_vengar.rs `vision_lights`, and leaves its layers alone) casts the copies.
+    /// Given once to each light and left on it: no view has the layer, so the light lights the views it lit, and casts
+    /// nothing more once the copies are gone.
+    fn light_copies(commands: &mut Commands, lights: &Query<(Entity, Option<&RenderLayers>), With<DirectionalLight>>) {
+        let copies = RenderLayers::layer(SHADOW_LAYER);
+        for (e, layers) in lights {
+            let layers = layers.cloned().unwrap_or_default();
+            if !layers.intersects(&copies) {
+                commands.entity(e).try_insert(layers.with(SHADOW_LAYER));
+            }
         }
     }
 
@@ -2345,13 +2417,20 @@ mod headless {
     /// `at` cleared, for its next step to set), its aimed stance (`Player::fp_ready`; not while a cutscene holds or walks
     /// it: its script's start holds it some seconds before the cutscene's camera is the view, and the raised stance would
     /// show through them), the shots' rule for a body in the way (`Player::view_near`, `body_ahead`), and its meshes
-    /// cut (`cut`); at any other time (the view off or suspended, control passed to another character, or a new body)
-    /// none of them, the meshes put back whole, and the arms the step moved for the eyes put back as the game posed them
-    /// (`Raise::restore`; not on a body its ragdoll poses), so a cut to another camera, which shows the body from outside
-    /// at once, has no frame of them (#484).
+    /// cut (`cut`) with its shadow whole (the parts the cut changed cast none, their whole copies cast it: `ShadowCopy`,
+    /// #497); at any other time (the view off or suspended, control passed to another character, or a new body)
+    /// none of them, the meshes put back whole and casting their own shadow, the copies gone, and the arms the step moved
+    /// for the eyes put back as the game posed them (`Raise::restore`; not on a body its ragdoll poses), so a cut to
+    /// another camera, which shows the body from outside at once, has no frame of them (#484). The copies and the parts'
+    /// flags are commands, made at `Update`'s next sync point (`plugin`), before the frame is drawn: the frame the cut is
+    /// made in draws the cut meshes with the copies' shadow, and the frame it ends in the whole ones with theirs.
     #[allow(clippy::too_many_arguments)]
-    pub fn apply(mut fp: ResMut<FirstPerson>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, children: Query<&Children>,
-                 skins: Query<&Mesh3d, With<SkinnedMesh>>, mut meshes: ResMut<Assets<Mesh>>, mut joints: Query<&mut Transform>) {
+    pub fn apply(mut commands: Commands, mut fp: ResMut<FirstPerson>, mut player: ResMut<Player>, mut squad: ResMut<Squad>,
+                 children: Query<&Children>, skins: Query<&Mesh3d, (With<SkinnedMesh>, Without<ShadowCopy>)>,
+                 parts: Query<(&Mesh3d, &SkinnedMesh, Option<&MeshMaterial3d<StandardMaterial>>, Option<&vengar::Heated>),
+                              (Without<NotShadowCaster>, Without<ShadowCopy>)>,
+                 lights: Query<(Entity, Option<&RenderLayers>), With<DirectionalLight>>, mut meshes: ResMut<Assets<Mesh>>,
+                 mut joints: Query<&mut Transform>) {
         let root = player.loaded.as_ref().map(|l| l.root);
         let body = fp.seen && near_eyes(&player);
         let wanted = if body || (fp.headless.always && !player.dead) { root } else { None };
@@ -2376,6 +2455,9 @@ mod headless {
             body_ahead(&player, &squad, eye, turn * camera::crosshair_local(&player), BODY_LOOK).unwrap_or(f32::INFINITY)
         });
         if fp.headless.root == wanted {
+            if !fp.headless.copies.is_empty() {
+                light_copies(&mut commands, &lights);
+            }
             return;
         }
         // (the body that was cut is whole again; a body that's gone leaves nothing to restore)
@@ -2385,6 +2467,21 @@ mod headless {
         for (handle, original) in fp.headless.cut.drain(..) {
             if let Some(mesh) = meshes.get_mut(&handle) {
                 *mesh = original;
+            }
+        }
+        // (and its shadow its own again: the copies gone, the parts casting. The part's mesh is given it again as well:
+        // bevy_pbr 0.16.1's `extract_meshes_for_gpu_building` takes a mesh's flags again only when one of its listed
+        // components changes, which NotShadowCaster's removal isn't, and the mesh put back marks its `Mesh3d` changed a
+        // frame late (bevy_render's `mark_3d_meshes_as_changed_if_their_assets_changed` reads the asset events before
+        // they are sent that frame), so a part that hadn't moved would cast nothing for the frame the head comes back)
+        for e in fp.headless.copies.drain(..) {
+            commands.entity(e).try_despawn();
+        }
+        for e in fp.headless.no_shadow.drain(..) {
+            let mut part = commands.entity(e);
+            part.try_remove::<NotShadowCaster>();
+            if let Ok(mesh) = skins.get(e) {
+                part.try_insert(mesh.clone());
             }
         }
         fp.headless.root = None;
@@ -2406,18 +2503,40 @@ mod headless {
             src.push(a);
             kept.push((handle, mesh.clone()));
         }
-        let (now, caps) = cut(&src, &head_bones(&l.model));
+        let region = head_bones(&l.model);
+        let (now, caps) = cut(&src, &region);
         let triangles = (now.iter().map(|a| a.indices.len() / 3).sum::<usize>(), src.iter().map(|a| a.indices.len() / 3).sum::<usize>());
         for ((handle, _), a) in kept.iter().zip(now) {
             if let Some(mesh) = meshes.get_mut(handle) {
                 a.write(mesh);
             }
         }
-        if std::env::var("BF_FIRST_PERSON_LOG").is_ok() {
-            println!("t={:.2} first person body: {} triangles of {} after the head's cut and its {caps} caps, {} meshes, the camera {:.3} m out from \
-                      the eyes", player.sim_time, triangles.0, triangles.1, kept.len(), camera::boom_now(&player));
+        // the shadow (#497): each part the cut changed casts none, and its whole copy casts its shadow. The parts are the
+        // body's skinned meshes that cast (play_stealth.rs's depth copies and refraction twins and play_powerups.rs's
+        // shells share their meshes but cast none), each copy under its part with the part's own material (play_vengar.rs's
+        // heat figures keep it aside meanwhile, `Heated`) and one mesh as it was for all the parts that share one
+        let touched: Vec<bool> = src.iter().map(|a| touches(a, &region)).collect();
+        let mut whole: Vec<Option<Handle<Mesh>>> = vec![None; kept.len()];
+        let (mut no_shadow, mut copies) = (vec![], vec![]);
+        for e in children.iter_descendants(root) {
+            let Ok((mesh, skin, own, heated)) = parts.get(e) else { continue };
+            let Some(i) = kept.iter().position(|(h, _)| *h == mesh.0).filter(|&i| touched[i]) else { continue };
+            let Some(material) = own.map(|m| m.0.clone()).or_else(|| heated.map(|h| h.0.clone())) else { continue };
+            let full = whole[i].get_or_insert_with(|| meshes.add(kept[i].1.clone())).clone();
+            copies.push(commands.spawn((ShadowCopy, Mesh3d(full), MeshMaterial3d(material), skin.clone(), NoFrustumCulling, RenderLayers::layer(SHADOW_LAYER),
+                                        Transform::IDENTITY, Visibility::Inherited, ChildOf(e))).id());
+            commands.entity(e).try_insert(NotShadowCaster);
+            no_shadow.push(e);
         }
-        fp.headless = Filter { root: Some(root), cut: kept, always: fp.headless.always };
+        if !copies.is_empty() {
+            light_copies(&mut commands, &lights);
+        }
+        if std::env::var("BF_FIRST_PERSON_LOG").is_ok() {
+            println!("t={:.2} first person body: {} triangles of {} after the head's cut and its {caps} caps, {} meshes, {} of them changed and cast by \
+                      {} whole copies, the camera {:.3} m out from the eyes", player.sim_time, triangles.0, triangles.1, kept.len(),
+                     touched.iter().filter(|&&t| t).count(), copies.len(), camera::boom_now(&player));
+        }
+        fp.headless = Filter { root: Some(root), cut: kept, no_shadow, copies, always: fp.headless.always };
     }
 }
 
@@ -3015,6 +3134,48 @@ mod tests {
         assert_eq!(out[0].indices, vec![0, 1, 2], "only the body's triangle, as it was");
         assert_eq!(out[0].positions.len(), 3);
         assert_eq!(caps, 0);
+    }
+
+    /// The meshes the cut changes are the ones `touches` finds (#497: each part of one casts its shadow by a whole copy):
+    /// the neck's, and both of its meshes when it is split; a mesh with no vertex of the head's in a triangle (one of the
+    /// head's that no triangle uses doesn't count) comes out of the cut as the same triangles, uncapped, and isn't one; a
+    /// vertex at exactly half its weight on the head is the head's, as the cut takes it.
+    #[test]
+    fn the_meshes_the_cut_changes_are_touched() {
+        let region = [false, true];
+        // (a mesh's triangles by their places, each from its least corner, its winding kept, in order)
+        let triangles = |a: &headless::Arrays| -> Vec<[[i32; 3]; 3]> {
+            let key = |v: u32| a.positions[v as usize].map(|x| (x * 1e4).round() as i32);
+            let mut all: Vec<[[i32; 3]; 3]> = a.indices.chunks_exact(3).map(|t| {
+                let mut c = [key(t[0]), key(t[1]), key(t[2])];
+                let least = (0..3).min_by_key(|&i| c[i]).unwrap_or(0);
+                c.rotate_left(least);
+                c
+            }).collect();
+            all.sort();
+            all
+        };
+        for meshes in [neck(false), neck(true)] {
+            let (out, _) = headless::cut(&meshes, &region);
+            for (a, o) in meshes.iter().zip(&out) {
+                assert!(headless::touches(a, &region));
+                assert_ne!(triangles(a), triangles(o));
+            }
+        }
+        // (two triangles of the body's bone, a corner 0.4 the head's, and a vertex wholly the head's in no triangle)
+        let mut body = headless::Arrays::default();
+        for (x, y, head) in [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (1.0, 1.0, 0.4), (5.0, 5.0, 1.0)] {
+            body.push([x, y, 0.0], [0.0, 0.0, 1.0], [0.0, 0.0], [0, 1, 0, 0], [1.0 - head, head, 0.0, 0.0]);
+        }
+        body.indices = vec![0, 1, 2, 2, 1, 3];
+        assert!(!headless::touches(&body, &region));
+        let (out, caps) = headless::cut(std::slice::from_ref(&body), &region);
+        assert_eq!(caps, 0);
+        assert_eq!(triangles(&out[0]), triangles(&body), "the same triangles");
+        body.weights[3] = [0.5, 0.5, 0.0, 0.0];
+        assert!(headless::touches(&body, &region), "half is the head's");
+        let (out, _) = headless::cut(std::slice::from_ref(&body), &region);
+        assert_ne!(triangles(&out[0]), triangles(&body));
     }
 
     /// Two vertices' skins mixed: by bone, the four heaviest, heavier first, scaled to 1.
