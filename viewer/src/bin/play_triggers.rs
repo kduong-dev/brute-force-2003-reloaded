@@ -2168,6 +2168,9 @@ impl Triggers {
                     println!("t {:.2}: {why}: {:+.0} to the squad's cash", self.clock, amount * scale);
                 }
                 self.campaign.add_cash(if keyed { key } else { 0 }, amount * scale, &why, self.clock);
+                // (FUN_0005c5e0 then takes a popup on each player's cash display, always the
+                // player's own: green "+ 3000", whoever the objective was done by)
+                self.campaign.show(amount * scale, true, self.clock);
             } else if self.log {
                 println!("t {:.2}: {} on {}: no campaign, no cash", self.clock, self.who(i), sig::name(ev.signal));
             }

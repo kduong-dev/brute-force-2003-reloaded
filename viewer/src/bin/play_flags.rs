@@ -45,7 +45,9 @@
 //!    and before the triggers' first update. The path: names or h_xxxxxxxx joined by `/`
 //!    (`h_f48ed65e/h_03761692`, `missions/m00/h_eaf792f4/state`); the value a number or
 //!    true / false.
-//!  * BF_CASH_LOG=1: every change to the cash (who, the amount and its scaling, the total).
+//!  * BF_CASH_LOG=1: every change to the cash (who, the amount and its scaling, the total), and
+//!    each amount handed to the cash display (`Campaign::show`: `cash display: +780, the
+//!    player's own`); play_cash_display.rs adds a line for each popup taken or merged into.
 
 use std::collections::HashMap;
 
@@ -171,6 +173,19 @@ impl Cash {
     }
 }
 
+/// One amount for the player's cash display (play_cash_display.rs): what FUN_0005c730 and
+/// FUN_0005c5e0 hand the cash widget of a human player's HUD (FUN_000b1bb0 takes a popup, then
+/// FUN_000b1d70 sets its value and colour) beside each amount they add to the cash record.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shown {
+    /// the amount, signed (a gain "+", a loss "-")
+    pub amount: f32,
+    /// the widget's own flag (FUN_000b1d70's second argument): the amount is this player's own
+    /// (FUN_0005c730: the killing hit's attacker is the player's character; FUN_0005c5e0: always),
+    /// shown green or bright red, not the pale blue or dark red of another's
+    pub own: bool,
+}
+
 /// The campaign's state (see the module notes).
 #[derive(Resource, Default)]
 pub struct Campaign {
@@ -189,6 +204,12 @@ pub struct Campaign {
     pub objectives: Vec<Objective>,
     /// the campaign squad's cash on this level
     pub cash: Cash,
+    /// the amounts the cash display has yet to take (`show`; play_cash_display.rs drains them
+    /// each frame, in the order they were added)
+    pub shown: Vec<Shown>,
+    /// how many levels have begun (`begin_level`): the cash display's popups belong to one
+    /// level, and start again when this changes
+    pub serial: u32,
     /// the difficulty, n (`damage::Difficulty`): the cash's scaling
     pub difficulty: i64,
     /// the controlled character's type (the session's player slots, +0x130: a member a player
@@ -313,6 +334,16 @@ impl Campaign {
         }
     }
 
+    /// Hands `amount` to the player's cash display (play_cash_display.rs), `own` or another's
+    /// (`Shown::own`), at time `t`: the call FUN_0005c730 and FUN_0005c5e0 make on each human
+    /// player's widget after they add to the record. Logged with BF_CASH_LOG.
+    pub fn show(&mut self, amount: f32, own: bool, t: f32) {
+        self.shown.push(Shown { amount, own });
+        if self.cash_log {
+            println!("t {t:.2}: cash display: {amount:+.0}, {}", if own { "the player's own" } else { "another's" });
+        }
+    }
+
     /// The cash record for the logs: its totals and entries.
     fn cash_text(&self) -> String {
         let mut parts = vec![format!("awards {:.0}", self.cash.awards), format!("penalties {:.0}", self.cash.penalties)];
@@ -389,7 +420,8 @@ impl Campaign {
 ///  * each spawn-trigger with h_0fa4f510 and a squad-type character template linked
 ///    (FUN_00209890): the type's member flag set to whether the session counts it in the squad;
 ///  * BF_FLAG_SET;
-///  * the cash record new (the campaign mode is made with the level, FUN_000d6490).
+///  * the cash record new (the campaign mode is made with the level, FUN_000d6490), and the cash
+///    display's queue emptied (its widget is made with the HUD, play_cash_display.rs).
 #[allow(clippy::too_many_arguments)]
 pub fn begin_level(mut campaign: ResMut<Campaign>, game: Res<GameData>, map: Res<MapLevel>, current: Res<CurrentMap>, player: Res<Player>,
                    squad: Res<Squad>, mut difficulty: ResMut<damage::Difficulty>) {
@@ -423,6 +455,8 @@ pub fn begin_level(mut campaign: ResMut<Campaign>, game: Res<GameData>, map: Res
         }
     }
     c.cash = Cash::default();
+    c.shown.clear();
+    c.serial = c.serial.wrapping_add(1);
     c.seen.clear();
     c.difficulty = difficulty.n;
     c.player_kind = player.kind;
@@ -565,7 +599,7 @@ pub(crate) fn deaths(mut campaign: ResMut<Campaign>, game: Res<GameData>, player
             c.set_member(u.kind, !u.dead, &why, t);
         }
         if u.dead {
-            award(c, &game.0, u, t);
+            award(c, &game.0, u, player.who(), t);
         }
     }
 }
@@ -574,7 +608,17 @@ pub(crate) fn deaths(mut campaign: ResMut<Campaign>, game: Res<GameData>, player
 /// hit points with h_ffc62853) x 1 + 0.1 x the difficulty, keyed by the type's display name, to
 /// the campaign squad (h_f61ecbaf: whoever killed it) and, for one on the squad's side, to its
 /// own squad (h_199ff965). Both are the same record here.
-fn award(c: &mut Campaign, game: &Game, u: &Player, t: f32) {
+///
+/// Each share also goes to the player's cash display (`Campaign::show`), as FUN_0005c730 does it:
+/// the first with the hit's attacker (0x157233 passes the character that dealt the killing hit,
+/// `Player::killer`, or none), so it is the player's own when that character is the one
+/// `controlled` and another's when it is anyone else (an AI squad member, an enemy, nobody); the
+/// second with no attacker (0x157243 pushes 0), so always another's: a squad member's death
+/// penalty shows in the dark red of another's loss, the controlled character's own death too.
+/// That rule is the code's. The footage agrees where it shows a penalty: the Friendly Fire 2 and
+/// Sonic Grenade videos' "3000", and #145's take15, which is a staged `!hit hawk 9999` on the
+/// controlled Hawk, with no attacker, so it can't tell the second share's rule from the first's.
+fn award(c: &mut Campaign, game: &Game, u: &Player, controlled: Who, t: f32) {
     let Some(ty) = game.character_type(u.kind) else { return };
     let a = ty.award;
     if a.amount == 0.0 || !(a.to_squad || a.to_own) {
@@ -586,9 +630,11 @@ fn award(c: &mut Campaign, game: &Game, u: &Player, t: f32) {
     let what = format!("{} died: {} x {:.2}", unit_name(u), a.amount, c.cash_scale());
     if a.to_squad {
         c.add_cash(key, amount, &format!("FUN_00157070: {what}, to the squad"), t);
+        c.show(amount, u.killer == Some(controlled), t);
     }
     if a.to_own && u.team == SQUAD_SIDE && !damage::hostile(u.team, u.team) {
         c.add_cash(key, amount, &format!("FUN_00157070: {what}, to its own squad"), t);
+        c.show(amount, false, t);
     }
 }
 
@@ -618,4 +664,8 @@ pub(crate) fn object_award(c: &mut Campaign, game: &Game, kind: u32, what: &str,
     let amount = a.amount * c.cash_scale();
     let key = if ty.display != 0 { ty.display } else { NO_NICE_NAME };
     c.add_cash(key, amount, &format!("FUN_00157070: {what} destroyed: {} x {:.2}, to the squad", a.amount, c.cash_scale()), t);
+    // (the cash display too, with the hit's attacker, FUN_0005c730: the player's own when its
+    // character shot the object. The demo keeps no attacker for an object (the module notes), so
+    // this is a GUESS: the player's own, the usual killer of a turret on the takes)
+    c.show(amount, true, t);
 }

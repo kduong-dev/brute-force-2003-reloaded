@@ -135,5 +135,5 @@ panel draws goes with it and nothing else does.
   back whole. The scenes with no death (e34 and sdm_e34, 75 frames) are the same frames as before to the
   pixel.
 * **Not done:** the red (the health frame blinking red through the fade, the hit's chevrons and the red
-  wash over the picture: #142, #153, #176), and the pickup's empty-hand and empty-slot placeholders.
+  wash over the picture: #142, #153), and the pickup's empty-hand and empty-slot placeholders.
   `BF_HUD_FADE_LOG=1` prints the death fade's level (and the share it is drawn at) each frame it changes.

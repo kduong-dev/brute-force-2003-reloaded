@@ -376,7 +376,7 @@ BF_TEST_GO_AT=99 BF_TEST_USE=2.0,0.6 BF_TURRET_LOG=1`.
     (held on screen while the hooks pause the game), and then the dead body's: the game's view
     outlives its controller by a frame, which isn't traced. The demo cuts in the death's frame, one
     frame sooner.
-  * Its red chevrons and tint are the death HUD's red (#142, #153, #176), which isn't drawn; the
+  * Its red chevrons and tint are the death HUD's red (#142, #153), which isn't drawn; the
     panels' fade out is (#86, [health-and-hud.md](health-and-hud.md)).
   * From frame 181 on it is the death camera of #249, and a cut: while the turret has the player's
     slot nobody controls the body, so its follow camera is cut every frame (0x70524), and the orbit

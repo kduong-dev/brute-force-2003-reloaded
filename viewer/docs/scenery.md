@@ -247,7 +247,14 @@
       m05_y), and no lamp or effect has a hardpoint missing from its parent's model;
     * loose pickups resting on a broken object stay where they were (its decals go with it since
       #301, above);
-    * no score popup ("+1200") and no objective signals;
+    * a broken object's own award isn't paid, except a turret's (`object_award`, #475): the Seer
+      Pylon's 800 and the three class-game types' 200, 400 and 250000 (in m09_a, m09_b, m09_c, m09_x
+      and m14_c) would be popups (#176, [play/cash-display.md](play/cash-display.md)). The
+      objective's score is paid and shown: a named object's break sends its DESTROYED to its
+      listeners (#220), and e34's rack objective pays its "+ 1200" when its calculator has counted
+      five (take27's popup, #85). Checked with the five signals sent by
+      `BF_TRIGGER_FIRE=h_0ec7329b,6,<s>`, not by breaking five racks: the popup comes 1.74 s after
+      the fifth, where take27 has 2.2 s (not looked into);
     * no damage markers on the HUD (the HUD has none yet).
   * **Doesn't match yet**:
     * The barrel's burst peaks later than take26's (+0.4-0.7 s against +0.13-0.33 s) and lasts

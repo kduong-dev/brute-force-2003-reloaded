@@ -182,7 +182,8 @@ The game's rule, as the analyst read the brain (`answers.md` Q1, Q2):
 * **The gun** leaves the hand and drops at the feet (the takes' guns lie at the standing spot;
   the squad's are thrown by the hit). The placement's `inventory-drop` isn't dropped: the takes
   didn't show one (h_1c5780f8's Sonic Ammo; a shot for it is in the spec's shot list).
-* The kill reward text ("+     300") is #176.
+* The kill reward text ("+ 300", green for the player's kill, pale blue for a squadmate's) is
+  done: the cash display's popup (#176, [play/cash-display.md](play/cash-display.md)).
 
 ## Blood
 
@@ -358,7 +359,8 @@ L-Shot at an NPC 5 m off, at the takes' place and light.
   patrol and its fight where it stands are #227's ([brain.md](brain.md)).
 * The glow of their skins and their own capsules (#173): the hit cylinder is the squad's, also
   through a knock-down (a body lying on the ground is hit through the standing cylinder).
-* The kill reward text (#176); the placements' `inventory-drop`.
+* The placements' `inventory-drop`. (The kill reward text is done: the cash display's popup, #176,
+  [play/cash-display.md](play/cash-display.md).)
 * The other characters' decals by the game's rule and blend (#150).
 * The stamina shield's shimmer (`pshield`: its emitters aren't run by the ALE player; possibly
   stale since #397, which shows its cone emitter rendering on the test map's body effect: see

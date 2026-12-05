@@ -87,7 +87,9 @@
   "The HUD when the controlled character dies").
 
   Not done: the red (the health frame's blink through the fade, the hit's chevrons and the red wash:
-  #142, #153, #176), the red score popup, steering with the right stick (the game has none).
+  #142, #153), steering with the right stick (the game has none). (The red score popup, the death's
+  "- 3000", is done: #176, [../play/cash-display.md](../play/cash-display.md); it is another's dark red
+  and does not fade with the death's fade, as the HUD page says of the popups.)
   `BF_DEATHCAM_LOG=1` prints a line a frame while the controlled
   character is dead: `deathcam <name> t <s since the death> cam x y z node x y z pivot x y z d190 <eased
   distance> wall <the wall test's step> feet x y z select <a switch under way>` (the node is the fixed
