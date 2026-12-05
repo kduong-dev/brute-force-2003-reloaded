@@ -604,6 +604,23 @@ pub(crate) fn deaths(mut campaign: ResMut<Campaign>, game: Res<GameData>, player
     }
 }
 
+/// The cash key of a death's award (FUN_00157070 0x1571f7: `mov eax, [esi+8]`, `xor edi, edi`,
+/// `cmp eax, 2` at 0x1571fc): with the award's kind (h_e925f48b) 2 the dead is handed to
+/// FUN_0005c730, which keys the record by its type's display name (`name`, h_1ac9db24 "NO NICE
+/// NAME" when it has none, FUN_00154a20); any other kind hands it none, and FUN_0005c730 adds the
+/// amount to the unnamed totals by its sign (the null key, `Cash::add`: it counts in the cash all
+/// and the end screen's awards and penalties, but has no line of its own). The cash display's
+/// popup is the same either way (FUN_0005c730 shows it after both branches).
+fn award_key(kind: i64, name: u32) -> u32 {
+    if kind != 2 {
+        0
+    } else if name != 0 {
+        name
+    } else {
+        NO_NICE_NAME
+    }
+}
+
 /// FUN_00157070 at a character's death, in a campaign: its type's award (`Award`) x (its max
 /// hit points with h_ffc62853) x 1 + 0.1 x the difficulty, keyed by the type's display name, to
 /// the campaign squad (h_f61ecbaf: whoever killed it) and, for one on the squad's side, to its
@@ -626,7 +643,7 @@ fn award(c: &mut Campaign, game: &Game, u: &Player, controlled: Who, t: f32) {
     }
     let base = if a.per_damage { a.amount * u.max_health } else { a.amount };
     let amount = base * c.cash_scale();
-    let key = if ty.label != 0 { ty.label } else { NO_NICE_NAME };
+    let key = award_key(a.kind, ty.label);
     let what = format!("{} died: {} x {:.2}", unit_name(u), a.amount, c.cash_scale());
     if a.to_squad {
         c.add_cash(key, amount, &format!("FUN_00157070: {what}, to the squad"), t);
@@ -640,8 +657,8 @@ fn award(c: &mut Campaign, game: &Game, u: &Player, controlled: Who, t: f32) {
 
 /// FUN_00157070 at an object's death, in a campaign (a turret's, from its handler 0x22a450, #475:
 /// play_turrets.rs): its type's award (`ObjectType::award`, `kill-reward`) x 1 + 0.1 x the
-/// difficulty, keyed by the type's display name (h_1e0e7531 "Turret"), to the campaign squad
-/// (h_f61ecbaf). The demo pays it whoever or whatever killed the object: it keeps no attacker
+/// difficulty, to the campaign squad (h_f61ecbaf), unnamed (`award_key`: a turret's kind is 1, so
+/// it has no "Turret" line on the end screen, #491). The demo pays it whoever or whatever killed the object: it keeps no attacker
 /// for one. FUN_00157070 reads the hit's attacker (the message's +0x14, when a character) but in
 /// a campaign pays the mode's squad record (mode+0x1c, 0x1570b1-0x1570bf) whoever it is, even
 /// none; an attacker only picks whose cash display shows it and has them remark on it
@@ -662,10 +679,36 @@ pub(crate) fn object_award(c: &mut Campaign, game: &Game, kind: u32, what: &str,
         return;
     }
     let amount = a.amount * c.cash_scale();
-    let key = if ty.display != 0 { ty.display } else { NO_NICE_NAME };
+    let key = award_key(a.kind, ty.display);
     c.add_cash(key, amount, &format!("FUN_00157070: {what} destroyed: {} x {:.2}, to the squad", a.amount, c.cash_scale()), t);
     // (the cash display too, with the hit's attacker, FUN_0005c730: the player's own when its
     // character shot the object. The demo keeps no attacker for an object (the module notes), so
     // this is a GUESS: the player's own, the usual killer of a turret on the takes)
     c.show(amount, true, t);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Only kind 2 keys the record by the type's name (FUN_00157070 at 0x1571fc); kind 1 (the
+    /// turret records) and the rest go to the unnamed totals, the null key.
+    #[test]
+    fn only_award_kind_2_is_keyed() {
+        assert_eq!(award_key(2, 0x1E0E_7531), 0x1E0E_7531);
+        assert_eq!(award_key(2, 0), NO_NICE_NAME);
+        assert_eq!(award_key(1, 0x1E0E_7531), 0);
+        assert_eq!(award_key(0, 0x1E0E_7531), 0);
+    }
+
+    /// An unnamed amount counts in the record's totals and the cash in all, with no entry.
+    #[test]
+    fn an_unnamed_award_has_no_entry_but_counts() {
+        let mut cash = Cash::default();
+        cash.add(award_key(1, 0x1E0E_7531), 600.0);
+        cash.add(award_key(2, 0x1E0E_7531), 300.0);
+        assert_eq!(cash.awards, 600.0);
+        assert_eq!(cash.entries.len(), 1);
+        assert_eq!(cash.total(), 900.0);
+    }
 }

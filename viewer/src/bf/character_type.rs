@@ -344,10 +344,10 @@ pub struct Award {
     /// m09_b, m09_c, m09_x and m14_a to m14_d), the m07_c Shadoon (5000), three object types of
     /// class game (h_f29aa5e9: 200, 400 and 250000, in m09_a, m09_b, m09_c, m09_x and m14_c) and
     /// about twenty character types that pay nothing. 2 is on the characters that do pay and on
-    /// the Seer Pylon (class game, 800). The demo does not apply the rule: `award` and
-    /// `object_award` (play_flags.rs) always key by the type's name, so a kind-1 payment (a
-    /// turret's) is keyed here and goes to the null totals in the game. A follow-up (#176
-    /// found it)
+    /// the Seer Pylon (class game, 800). The demo applies the rule (#491): `award_key`
+    /// (play_flags.rs), for `award` and `object_award`, keys the record by the type's name only
+    /// for 2, so a turret's payment (kind 1) goes to the unnamed totals, with no line on the
+    /// end screen. The game objects with kind 1 aren't paid by the demo yet
     pub kind: i64,
 }
 
