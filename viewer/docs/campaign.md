@@ -88,7 +88,8 @@ mission's cash (`flags::Cash`): its own totals, what went in under the null name
   +$3000", "Secondary Objectives +$600").
 * **A death** (FUN_00157070, on the character's CBT_DEAD): its type's award (`<base><h_1edc28b5
   amount ...>`, `character_type::Award`) x (1 + 0.1 x n), keyed by the type's display name
-  (type+0x120), to the campaign squad when h_f61ecbaf is set (whoever killed it: the marines'
+  (type+0x120) when its award kind (h_e925f48b, `show-on-debrief`) is 2 (every character that pays),
+  else unnamed (`award_key`, below), to the campaign squad when h_f61ecbaf is set (whoever killed it: the marines'
   kills count) and to its own squad when h_199ff965 is and it's on the squad's side
   (FUN_0005c730). The Red Hand 100: +$60 each (take12: "24 x Red Hand +$1440"); the four squad
   types -5000: -$3000 (take12: "1 x Tex -$3000"); the three marine types -1000: -$600. Every other
@@ -205,6 +206,18 @@ the frames looked at:
 * **Deaths** (`-- --test`, three Red Hand dummies in front of Tex, `BF_TEST_FIRE=hip`, then
   `BF_TEST_DIE=6`): +60 each, "3 x Red Hand +180" (take12's "+ 180" in its cash display); Tex's
   death: his flag 1 -> 0 and -3000, "1 x Tex -3000".
+* **The award kind** (#491; e05, `BF_TEST_HIT=1.0,1.5 BF_TEST_HIT_NEAR=42.21,-58.90` as play/turrets.md's shot-to-death, then the
+  level-over trigger `BF_TRIGGER_FIRE="h_f5182ad9,TIMER_PULSE,4"` and `BF_END_PRESS="y@9;y@11"`):
+  the turret's 600 is "cash +600 (...)" with no key in `BF_CASH_LOG` (awards 600), the end screen
+  says "Cash $600" and the cash page "Cash Awards + $600" with no "1 x Turret" line (main's has
+  it); the popup "+ 600" is the same. A kind-2 kill (the tutorial's frozen Shrike Heavy "+ 780",
+  Tex's death "1 x Tex -3000" and the squad-killed pages) and the no-payment scenes (e34, the
+  objective's "+ 3000") are 0 frames different from main's `capture_diff.py frames`.
+* **The kind on m07_c and m14_a** (#491, the tester's checks): m07_c's two Shadoons
+  (`-- --test`, `BF_MAP=m07_c BF_TEST_GOTO=-58.0,0.0,-58.0,-1.0,53 BF_TEST_NPC="0.3,h_<placement>,enemy,
+  frozen,-58.0,-5.0,53" BF_TEST_NPC_HP=0.6,all,1 BF_TEST_FIRE=hip BF_CASH_LOG=1`): h_f56b2c00 (type
+  h_e904cfa4, kind 1) gives an unnamed +3000, h_14dd1e54 (type h_1eabe1bd, kind 2) gives "1 x
+  Shadoon"; m14_a's turret +900 is unnamed.
 * **The popups** (#176, `BF_CASH_LOG=1`, captures at 30 fps against #129's takes 17 and 21, the
   tutorial's take12, the Friendly Fire 2 and Sonic Grenade videos, #145's take15 and #233's
   take24): a Shrike Heavy kill "+ 780" green, the objective "+ 3000" green, an AI squad member's
@@ -252,10 +265,13 @@ the frames looked at:
   FUN_0005c730 keys the record by its type's name; any other value none, so the amount goes to the
   null totals. Not every payer has 2: 1 is on all ten paying turret records ("Turret", 1000 and
   1500), the m07_c Shadoon (5000), three object types of class game (200, 400 and 250000) and about
-  twenty character types that pay nothing; the Seer Pylon (class game, 800) has 2. **The demo does
-  not apply the rule**: `award` and `object_award` always key by the type's name, so a turret's
-  payment is keyed "Turret" here and in the game is in the null totals only (a follow-up ticket).
-  `per_damage` and `on_hit` (h_ffc62853, h_06961311) are set by no type, and the demo pays deaths
-  only.
+  twenty character types that pay nothing; the Seer Pylon (class game, 800) has 2. **The demo
+  applies the rule** (#491): `award_key` (play_flags.rs), used by `award` and `object_award`, keys
+  by the type's name for 2 only, so a turret's payment goes to the unnamed totals (the end screen's
+  Cash Awards and the cash earned count it, no "1 x Turret" line) and the popup is the same.
+  Not done: the class-game object types' own awards (200, 400, 250000, 800, and the m07_c
+  Shadoons' 5000 as game objects) aren't paid by the demo; `per_damage` and `on_hit`
+  (`award-per-hitpoint` h_ffc62853, `award-on-damage` h_06961311) are set by no type, and the demo
+  pays deaths only.
 * Under the menu the pad's presses aren't taken from the game's other systems as the keys' and
   the mouse's are (the demo reads the pad in few places).
