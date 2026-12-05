@@ -74,8 +74,7 @@ use super::super::damage::{Difficulty, Hit};
 /// its detector name (`actor_name`), the amount this frame (negative: healing) and the trigger's
 /// amount a second it comes of (for the log), its damage-type, where it came from (the trigger's
 /// place), which trigger (for the log) and what kind it is ("a damage plate", "a damage sphere":
-/// the hit's name in the combat log), and whether the trigger was enabled since its last frame
-/// (`fresh`: its victims start again).
+/// the hit's name in the combat log).
 pub(crate) struct PlateHit {
     victim: u32,
     amount: f32,
@@ -84,13 +83,14 @@ pub(crate) struct PlateHit {
     from: Vec3,
     by: String,
     kind: &'static str,
-    fresh: bool,
 }
 
 /// The characters a damage plate or sphere has hurt since it was enabled (by detector name and
 /// trigger), for the first-hit rule and the log: the amount dealt so far and when the last hit was.
-/// A trigger enabled again starts its list again (`PlateHit::fresh`); all of it is reset as each map
-/// starts.
+/// A trigger enabled again starts its list again, on the frame it is enabled and whether or not anyone
+/// is in it yet (`Triggers::plate_restarts`, which `plate_damage` fills and `deal` takes first: a
+/// victim that comes in later, as at B0 and B1, whose spheres are enabled while empty, starts afresh);
+/// all of it is reset as each map starts.
 #[derive(Resource, Default)]
 struct PlateVictims(HashMap<(u32, String), (f32, f32)>);
 
@@ -134,8 +134,12 @@ impl Triggers {
         // sphere's 0x1f8890, its radius)
         let radius = volume.falloff_radius();
         let kind = if self.live[i].t.tag == data::H_DAMAGE_SPHERE { "a damage sphere" } else { "a damage plate" };
-        // (enabled since its last frame: its victims' list starts again, `PlateVictims`)
-        let fresh = !self.plates_on.contains(&i);
+        let by = self.label(self.live[i].t.name);
+        // (enabled since its last frame: its victims' list starts again, `PlateVictims`; asked
+        // whether or not anyone is in it yet)
+        if self.plates_on.insert(i) {
+            self.plate_restarts.push(by.clone());
+        }
         let mut hits = vec![];
         for o in occupants {
             let Some(a) = actors.iter().find(|a| a.name == o.name) else { continue };
@@ -145,10 +149,9 @@ impl Triggers {
             // feet here) x dt
             let amount = if d.amount < 0.0 { d.amount * dt } else { d.amount * falloff(d.falloff, a.feet.distance(middle), radius) * dt };
             if amount != 0.0 {
-                hits.push(PlateHit { victim: o.name, amount, rate: d.amount, damage_type: d.damage_type, from: middle, by: self.label(self.live[i].t.name), kind, fresh });
+                hits.push(PlateHit { victim: o.name, amount, rate: d.amount, damage_type: d.damage_type, from: middle, by: by.clone(), kind });
             }
         }
-        self.plates_on.insert(i);
         self.plate_hits.extend(hits);
     }
 }
@@ -163,16 +166,16 @@ impl Triggers {
 #[allow(clippy::too_many_arguments)]
 fn deal(mut tr: ResMut<Triggers>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>, difficulty: Res<Difficulty>,
         mut victims: ResMut<PlateVictims>) {
+    // (a plate or sphere enabled this frame: its victims' list starts again, hits or none)
+    for by in std::mem::take(&mut tr.plate_restarts) {
+        victims.0.retain(|(_, b), _| b != &by);
+    }
     let hits = std::mem::take(&mut tr.plate_hits);
     if hits.is_empty() {
         return;
     }
     let now = player.sim_time;
     let log = std::env::var("BF_COMBAT_LOG").is_ok();
-    // (a plate enabled again: its victims' list starts again)
-    for h in hits.iter().filter(|h| h.fresh) {
-        victims.0.retain(|(_, by), _| by != &h.by);
-    }
     for h in hits {
         let Some(u) = std::iter::once(&mut *player).chain(squad.0.iter_mut()).find(|u| actor_name(u) == h.victim && !u.dead && !u.absent) else { continue };
         if h.amount < 0.0 {

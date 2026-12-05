@@ -57,7 +57,9 @@ h_f7cee13f, a `<size>` and a phantom surface, no `radius`; all 41 `<h_0adb4e81>`
   the rest come off its hit points directly, unless one would kill it. Each asks its hurt line
   of the chatter gate (a bare record: the line by the hit points; [chatter.md](../chatter.md)). Enabled
   again, it starts again (`BF_TRIGGER_FIRE=trigger_damage_plate524,USER1,2` after its second:
-  the first hit through `hurt` once more).
+  the first hit through `hurt` once more), from the frame it is enabled and whether or not anyone is
+  in it yet (#488: B0's and B1's damage spheres are enabled while empty and their victim comes in
+  later: [the damage sphere](the-damage-sphere.md)).
 * **The tutorial's** trigger_damage_plate524 at (27.9, 17.4, 67.6): BALLISTIC 20 a second,
   falloff 0, squad types. The show_patrol_2 script's 103s at 0.108 s start timer528 (1 s) and
   enable it; the timer's pulse disables it. Tex, warped to direction_point2 2.6 m from its middle,
