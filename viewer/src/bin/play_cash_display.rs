@@ -120,9 +120,10 @@ const LIFE: f32 = 1.6;
 /// 67 ms at any frame rate.
 const GAME_FRAME: f32 = 1.0 / 30.0;
 /// The slack (s) `Pool::advance` gives a game frame: a demo frame that is one to within rounding
-/// (the capture's 1/30 s as an f32, or a live 33.33 ms) completes it, and doesn't leave it for
-/// the next demo frame. 10 microseconds: far above the f32's error at these sizes, far under any
-/// real frame.
+/// (an f32 step an ulp short of 1/30 s, or a live 33.33 ms) completes it, and doesn't leave it
+/// for the next demo frame. The capture's own step at 30 fps needs none: `capture_step` is
+/// `1.0 / 30.0` in f32, exactly `GAME_FRAME`. 10 microseconds: far above the f32's error at these
+/// sizes, far under any real frame.
 const TICK_SLACK: f32 = 1e-5;
 /// How far a popup rises over its life (units): the widget's +0x50 = 0x42c00000 = 96.0
 /// (FUN_000b1c70), as t squared of the life (FUN_000b1fd0).
@@ -551,7 +552,8 @@ mod tests {
         assert_eq!(alpha_at(1.6), 0);
     }
 
-    /// A frame as `step` runs it: the widgets' update, then the payment of the frame.
+    /// One game frame as `Pool::advance` runs it: the widgets' update, then the payment of the
+    /// frame (written out, so a test can pay with a flavour of its own).
     fn frame(p: &mut Pool, pay: Option<(f32, bool)>) {
         p.update(DT);
         if let Some((amount, own)) = pay {
@@ -711,9 +713,10 @@ mod tests {
                    [None, Some(0), Some(0), Some(0), Some(0), Some(-20), Some(-20), Some(-20)]);
     }
 
-    /// A frame a hair under the game frame (the capture's 1/30 s rounded to the nanosecond, as an
-    /// f32) still completes it, and the clock keeps what frames that aren't multiples of it leave:
-    /// 30 frames of 50 ms are 45 game frames, the first of which sets the popup.
+    /// A frame an f32 ulp short of the game frame (0.033333333 s; the capture's own step is
+    /// exactly `GAME_FRAME`, but a live or Duration-derived one can come out a hair short) still
+    /// completes it, and the clock keeps what frames that aren't multiples of it leave: 30 frames
+    /// of 50 ms are 45 game frames, the first of which sets the popup.
     #[test]
     fn frame_times_that_are_not_the_game_frame() {
         let mut p = Pool::default();

@@ -200,7 +200,7 @@ USER_EVENT goes to the controller of the entity it names. Each controller runs i
     each frame, so the alpha is applied to what the UI hands the renderer: an ExtractSchedule
     system multiplies the alpha of the extracted quads and glyph runs (`ExtractedUiNodes`) of
     every node under a `HudRoot` (the HUD, the item box, the Squad Command menu, the hint lines,
-    the cash display's popups)
+    the special-use ring, the cash display's popups)
     by `HudFade::drawn`. That is the game's multiply too, widget draw by draw. The scope's frame
     and Flint's overlay (their own pass, in the console's stored values) take the alpha as it is.
     The mission title card isn't a `HudRoot` and is untouched (FUN_000bb170 exempts it).

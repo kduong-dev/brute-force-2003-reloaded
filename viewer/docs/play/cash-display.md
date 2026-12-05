@@ -194,6 +194,8 @@ the VM's minus its gdb pauses: the popup's first frame is held 19 video frames):
   gives the bolt it fires the player as its owner (its `Launcher`), so `Player::killer` is the
   player and the popup is green. Whether the game's bolt names the operator or the turret (an
   object, not a character: FUN_0005be70 finds no member, so another's, pale) is not traced.
+  And `HudHidden::turret` hides every HUD root while the player runs a turret, the cash display's
+  too, so a kill from the turret shows its popup only if the player leaves within its 1.6 s.
 * **The split-screen sizes**: the rise halved in a view under 600 x 400, the container's +33 /
   +65 (and the match's +64) aren't made: the demo has the one full screen.
 * **A sum of exactly 0** (an amount merged with its opposite, which nothing makes): FUN_000b1d70
