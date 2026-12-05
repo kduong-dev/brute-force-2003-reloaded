@@ -1463,10 +1463,15 @@ fn turned_at(eyes: Vec3, across: Vec3, yaw: f32, pitch: f32) -> Mat4 {
 /// the clips' gun within AIM_YAW of the crosshair (the stance's poses, as #484's third round had it), and where it doesn't
 /// (a jump, a dodge, the crouch's way down and up, the view swung quicker than the body turns) the spine keeps the gun on
 /// the crosshair, as the third person's does. Taken back whole there, Tex's rifle was 14 degrees off the crosshair's ray in
-/// a jump and 32 after a dodge (#484's third review, which proposed the bound).
+/// a jump and 32 after a dodge (#484's third review, which proposed the bound). Never more than the spine turned, nor the
+/// other way, but for what the view turns the arms itself (`view`), which the spine's keep undoes where the view's own aim
+/// is at its bound: none with neither turn made (a need far past the view's turn, a lock close by aimed at from the muzzle
+/// beside it, took 106 degrees back of the spine's 0.4, #484's fourth review; held to the spine's turn alone, the view's
+/// carry of 7.7-9.6 degrees left the barrel 2.8-4.2 degrees off the crosshair's ray in Tex's fired dodge and as Tex, Brutus
+/// and Flint rose from a kneel firing, where the take-back went 2.9-5.2 degrees past it, #484's fifth round).
 fn aim_taken(turned: f32, need: f32, weight: f32, view: f32) -> f32 {
     let past = need - need.clamp(view - AIM_YAW, view + AIM_YAW);
-    turned - past * weight
+    (turned - past * weight).clamp(turned.min(0.0) - view.abs(), turned.max(0.0) + view.abs())
 }
 
 /// A hold's next share (0-1: `Raise::hold`, `Raise::keep`; `raise`, #484) once what holds the arms is over: let go as the eyes
@@ -1515,16 +1520,17 @@ pub fn drawn_world(p: &Player) -> &[Mat4] {
 ///  - **The arms and the gun as the clips have them, moved up into the picture as one piece** (#482): both clavicles
 ///    turned and moved by the playing clips' move, in the view's frame (`offset_of`: each clip's sized in its places seen
 ///    from its eyes, `Places::seen`, by their weights, carried to ready by the lift's smoothstep, `Raise::pair`; the turn
-///    about the shoulders' middle as the pose has them; #484), so the arms keep the clips' pose, the hands their hold on
-///    the gun and the gun its place in the hand, and every clip's motion (the walk's and the run's sway, the lowering and
-///    the raising, a reload, a switch, a throw) plays as the third person plays it. The aim's turn of the spine
+///    about the shoulders' middle as the pose has them; #484; a dodge's or a dive's roll not across the view), so the arms
+///    keep the clips' pose, the hands their hold on the gun and the gun its place in the hand, and every clip's motion
+///    (the walk's and the run's sway, the lowering and the raising, a reload, a switch, a throw) plays as the third person
+///    plays it. The aim's turn of the spine
 ///    (`Player::aim_turned`) taken back off them as far as the view turns them itself (`aim_taken`, the barrel's need
 ///    measured again from the arms it places, `aim_yaw`); carried round the root's column with the eyes (`CARRY_MAX`,
 ///    `CARRY_RATE`, `Raise::carry`) and turned about the eyes' column to the clips' heading (`clips_heading`, `LAG_MAX`,
 ///    `Raise::lag`), so the body turning under the view doesn't swing them across the picture (#484). Turned about the
-///    eyes until the barrel points at the crosshair's ray (or the crosshair's lock, `Player::lock_aim`) as the aim pose
-///    is on, across the view and then up and down (`aim_turn`, `AIM_AT`, `AIM_YAW`, `Player::aim_weight`), as the third
-///    person turns its spine, and by the view's own pitch outside it (the raised gun up and down, the carried gun up only), at most `AIM_PITCH`. None of it through a
+///    eyes until the barrel points at the crosshair's ray (with a lock too) as the aim pose is on, across the view and then
+///    up and down (`aim_turn`, `AIM_AT`, `AIM_YAW`, `Player::aim_weight`), as the third person turns its spine, and by the
+///    view's own pitch outside it (the raised gun up and down, the carried gun up only), at most `AIM_PITCH`. None of it through a
 ///    special use's whole-body clips, whose hands take hold of the world (`Raise::on`), nor for an arm on its way to or
 ///    from Kingman's hip holster (his reach's, `Raise::arms`). Drawn back along the camera's forward ray by a wall nearer
 ///    than the muzzle (`WALL_MARGIN`).
@@ -1700,10 +1706,18 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
         let total: f32 = p.layers.iter().map(|x| x.weight).sum();
         // (the view's heading in the clips' space, the arms carried and turned to the clips' heading)
         let seen_yaw = wrap_angle(view_yaw - carry - lag);
+        // (a dodge's or a dive's roll, play.rs `Action::Dodge` and `Action::Dive`: not moved across the view, as main's move,
+        // #482's, moves no clip. Sized at the roll's own time, its gun hand swung out to the side took the arms 0.10-0.20 m
+        // in across, Brutus's right shoulder up beside his eyes behind their plane, where the arm guard leaves it, and his
+        // shoulder plate filled half the picture to all of it for ten frames of his dodge, fired or not; #484's fourth review)
+        let roll = |clip: usize| [l.clips.loco.dodge_left, l.clips.loco.dodge_right, stance.and_then(|set| set.dive)].contains(&Some(clip));
         for layer in p.layers.iter().filter(|_| total > 0.0) {
             let at = places(layer.clip, layer.once.then_some(layer.time)).seen(seen_yaw);
             for (i, x) in pair.iter_mut().enumerate() {
-                let of = offset_of(&at, i, turn, hand, &s).part(layer.weight / total);
+                let mut of = offset_of(&at, i, turn, hand, &s).part(layer.weight / total);
+                if roll(layer.clip) {
+                    of.by.x = 0.0;
+                }
                 *x = Offset { turn: x.turn + of.turn, by: x.by + of.by };
             }
         }
@@ -1763,8 +1777,14 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
     // eyes filled the picture's top with Brutus's shoulder plates as he ran looking 1 rad up (#484), and looking down the
     // carried gun stays where the body holds it, the feet under it (the product owner's look, #465))
     let across = model.inverse().transform_vector3(turn * Vec3::X);
-    // (at the crosshair's lock while it holds one, as the third person's guns and the shots, `Player::lock_aim`)
-    let aim_at = model.inverse().transform_point3(p.ai_target.or(p.lock_aim).unwrap_or(at + turn * camera::crosshair_local(p) * AIM_AT));
+    // (the crosshair's ray with a lock too, as #468's and #484's third round: aimed at the lock's own point (`Player::lock_aim`,
+    // where the third person's guns and the shots aim; #484's fourth round), an enemy 0.9-1.3 m off put it nearer than the
+    // muzzle and the gun swung 50-95 degrees across the picture, its side filling it, 8 degrees at 2 m (#484's fourth
+    // review). Along the line from the eyes through the lock, AIM_AT m out, it is the ray's with the crosshair on the enemy,
+    // but the lock is the point the last frame's ray met (play.rs `update_player`): as the lock came the barrel was 7.3
+    // degrees off the ray with the enemy 1.1 m off and 2.2 at 1.3, against the ray's 0.7 and 0.6, and the muzzle stepped
+    // twice as far; #484's fifth round)
+    let aim_at = model.inverse().transform_point3(at + turn * camera::crosshair_local(p) * AIM_AT);
     // (how far the clips' gun has to turn to point at the crosshair: the aim's two passes turned the spine by `aim_turned`,
     // at the aim's weight, of the first pass's whole turn `aim_residual` (at most 1.9 rad; past it, a dodge's roll, the
     // second pass turns the rest), so about `aim_turned` with the aim whole and `aim_residual` with none. Then measured by
@@ -1991,7 +2011,7 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
         // (and where the gun in hand's muzzle is in the picture: degrees under the view's middle and right of it; the
         // picture's bottom edge is `FOV_Y`'s half, 27.7 degrees, under it; and its barrel's way off the crosshair's ray,
         // degrees right of it and over it, and off the line from the muzzle to where the aim points it (`aim_at`: the ray
-        // AIM_AT m out or the lock), which leaves out its toe-in to that point, a degree or so with the muzzle far right)
+        // AIM_AT m out), which leaves out its toe-in to that point, a degree or so with the muzzle far right)
         let muzzle = held.map_or(String::new(), |(w, (bone, mr, mt))| {
             let g = gun(&done, bone, mr, mt);
             let (at, d, ray) = (seen.transform_point3(g.transform_point3(w.muzzle.point)), seen.transform_vector3(g.transform_vector3(w.fire_dir)),
@@ -2716,7 +2736,8 @@ mod tests {
     /// The aim's turn of the spine is taken back off the drawn arms only as far as the view turns them itself (`aim_taken`):
     /// all of it where the barrel's need is within AIM_YAW of the view's own turn (the stance's poses), and the rest kept in
     /// the spine where it isn't (a jump's or a dodge's gun swung far off the view's heading: #484's third review), so the
-    /// view's own aim is at its bound and the barrel on the crosshair; at the aim's weight.
+    /// view's own aim is at its bound and the barrel on the crosshair; at the aim's weight. Never more than the spine turned,
+    /// nor the other way, past what the view turns the arms itself (#484's fourth and fifth reviews).
     #[test]
     fn the_spine_keeps_what_the_view_cannot_turn() {
         // (a stance pose: the spine turned 0.3 rad, the view carries the arms 0.27: all of it taken back)
@@ -2731,6 +2752,17 @@ mod tests {
         // (half aimed: the spine turned half the need, and keeps half of what is past the bound)
         let taken = aim_taken(0.2, 0.4, 0.5, 0.0);
         assert!((taken - (0.2 - 0.5 * (0.4 - AIM_YAW))).abs() < 1e-6, "{taken}");
+        // (never more than the spine turned, nor the other way, past what the view turns the arms itself: none with
+        // neither turn made, none of a turn the other way with no view turn, the view's turn at most past the spine's)
+        assert_eq!(aim_taken(0.0, 1.8, 1.0, 0.0), 0.0);
+        assert_eq!(aim_taken(-0.007, -1.85, 1.0, 0.0), 0.0);
+        let taken = aim_taken(0.05, -0.3, 1.0, 0.1);
+        assert!((taken - 0.15).abs() < 1e-6, "{taken}");
+        // (Flint rising from a kneel firing, #484's fifth round: her spine turned 0.1 degrees, the view carries her arms 9.6
+        // and its own aim, at its bound, turns 5.2 back; the spine keeps the rest, its own 0.1 and 5.1 taken the other way)
+        let (turned, view) = ((-0.1f32).to_radians(), 9.6f32.to_radians());
+        let taken = aim_taken(turned, view - 2.0 * AIM_YAW, 1.0, view);
+        assert!((taken - (turned + AIM_YAW)).abs() < 1e-6 && taken > 0.08, "{taken}");
     }
 
     /// The gun is asked up by the ready pose, a second gun or a special set in play, and the lift goes up kneeling too
