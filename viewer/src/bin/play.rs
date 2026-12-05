@@ -3304,8 +3304,8 @@ struct Player {
     aim_residual: f32,
     /// the yaw the aim turned the spine bones that carry the trigger arm by in this step (rad, both
     /// passes, `step_player`'s aim; 0 without it): the first-person body view takes it back off the
-    /// arms it draws, which it carries with the eyes and aims itself (play_first_person.rs `raise`,
-    /// #484's review), and leaves it in the game's pose
+    /// arms it draws as far as it carries them with the eyes and aims them itself
+    /// (play_first_person.rs `raise`, `aim_taken`, #484's review), and leaves it in the game's pose
     aim_turned: f32,
     recoil: f32,
     flash: f32,

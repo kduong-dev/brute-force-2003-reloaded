@@ -1420,10 +1420,11 @@ fn aim_pitch(eyes: Vec3, across: Vec3, muzzle: Vec3, dir: Vec3, target: Vec3) ->
 }
 
 /// The turn about the vertical through `eyes` that points a barrel (its muzzle at `muzzle`, pointing `dir`) at `target`
-/// across the view (rad, + to the left, as play.rs reads a yaw), at most `AIM_YAW` either way: as `aim_pitch`, the muzzle
-/// moves with the turn, so it is found again from where the last one left it, three times. 0 for a barrel pointing
+/// across the view (rad, + to the left, as play.rs reads a yaw), at most `most` either way (`AIM_YAW` for the view's own
+/// turn, `aim_turn`; half a turn for what the barrel needs, `raise`'s take-back of the spine's turn): as `aim_pitch`, the
+/// muzzle moves with the turn, so it is found again from where the last one left it, three times. 0 for a barrel pointing
 /// straight up or down.
-fn aim_yaw(eyes: Vec3, muzzle: Vec3, dir: Vec3, target: Vec3) -> f32 {
+fn aim_yaw(eyes: Vec3, muzzle: Vec3, dir: Vec3, target: Vec3, most: f32) -> f32 {
     let yaw = |v: Vec3| (-v.x).atan2(-v.z);
     if dir.x * dir.x + dir.z * dir.z < 1e-12 {
         return 0.0;
@@ -1432,7 +1433,7 @@ fn aim_yaw(eyes: Vec3, muzzle: Vec3, dir: Vec3, target: Vec3) -> f32 {
     for _ in 0..3 {
         let q = Quat::from_rotation_y(a);
         let at = eyes + q * (muzzle - eyes);
-        a = wrap_angle(a + yaw(target - at) - yaw(q * dir)).clamp(-AIM_YAW, AIM_YAW);
+        a = wrap_angle(a + yaw(target - at) - yaw(q * dir)).clamp(-most, most);
     }
     a
 }
@@ -1443,7 +1444,7 @@ fn aim_yaw(eyes: Vec3, muzzle: Vec3, dir: Vec3, target: Vec3) -> f32 {
 /// that turn back off the arms it draws (`Player::aim_turned`) and turns them so instead, which keeps the gun where the
 /// clips hold it in the picture (#484's review).
 fn aim_turn(eyes: Vec3, across: Vec3, muzzle: Vec3, dir: Vec3, target: Vec3) -> (f32, f32) {
-    let yaw = aim_yaw(eyes, muzzle, dir, target);
+    let yaw = aim_yaw(eyes, muzzle, dir, target, AIM_YAW);
     let q = Quat::from_rotation_y(yaw);
     (yaw, aim_pitch(eyes, across, eyes + q * (muzzle - eyes), q * dir, target))
 }
@@ -1452,6 +1453,20 @@ fn aim_turn(eyes: Vec3, across: Vec3, muzzle: Vec3, dir: Vec3, target: Vec3) -> 
 /// then about `across` through them by `pitch`.
 fn turned_at(eyes: Vec3, across: Vec3, yaw: f32, pitch: f32) -> Mat4 {
     Mat4::from_translation(eyes) * Mat4::from_axis_angle(across, pitch) * Mat4::from_rotation_y(yaw) * Mat4::from_translation(-eyes)
+}
+
+/// How much of the aim's turn of the spine `raise` takes back off the arms it draws (rad, about +y): the spine was turned by
+/// `turned` (play.rs `step_player`'s aim, `Player::aim_turned`, at the aim's `weight`) of the `need` the clips' gun has to
+/// turn by to point at the crosshair; the view turns the arms by `view` itself (the carry round the root's column and the
+/// turn to the clips' heading, `carry` + `lag`) and aims them by at most `AIM_YAW` more (`aim_yaw`). So what the barrel
+/// needs past that, at the aim's weight, stays in the spine and the rest is taken back: all of it where the view's turn has
+/// the clips' gun within AIM_YAW of the crosshair (the stance's poses, as #484's third round had it), and where it doesn't
+/// (a jump, a dodge, the crouch's way down and up, the view swung quicker than the body turns) the spine keeps the gun on
+/// the crosshair, as the third person's does. Taken back whole there, Tex's rifle was 14 degrees off the crosshair's ray in
+/// a jump and 32 after a dodge (#484's third review, which proposed the bound).
+fn aim_taken(turned: f32, need: f32, weight: f32, view: f32) -> f32 {
+    let past = need - need.clamp(view - AIM_YAW, view + AIM_YAW);
+    turned - past * weight
 }
 
 /// A hold's next share (0-1: `Raise::hold`, `Raise::keep`; `raise`, #484) once what holds the arms is over: let go as the eyes
@@ -1503,12 +1518,13 @@ pub fn drawn_world(p: &Player) -> &[Mat4] {
 ///    about the shoulders' middle as the pose has them; #484), so the arms keep the clips' pose, the hands their hold on
 ///    the gun and the gun its place in the hand, and every clip's motion (the walk's and the run's sway, the lowering and
 ///    the raising, a reload, a switch, a throw) plays as the third person plays it. The aim's turn of the spine
-///    (`Player::aim_turned`) taken back off them; carried round the root's column with the eyes (`CARRY_MAX`,
+///    (`Player::aim_turned`) taken back off them as far as the view turns them itself (`aim_taken`, the barrel's need
+///    measured again from the arms it places, `aim_yaw`); carried round the root's column with the eyes (`CARRY_MAX`,
 ///    `CARRY_RATE`, `Raise::carry`) and turned about the eyes' column to the clips' heading (`clips_heading`, `LAG_MAX`,
 ///    `Raise::lag`), so the body turning under the view doesn't swing them across the picture (#484). Turned about the
-///    eyes until the barrel points at the crosshair's ray as the aim pose is on, across the view and then up and down
-///    (`aim_turn`, `AIM_AT`, `AIM_YAW`, `Player::aim_weight`), as the third person turns its spine, and by the view's own
-///    pitch outside it (the raised gun up and down, the carried gun up only), at most `AIM_PITCH`. None of it through a
+///    eyes until the barrel points at the crosshair's ray (or the crosshair's lock, `Player::lock_aim`) as the aim pose
+///    is on, across the view and then up and down (`aim_turn`, `AIM_AT`, `AIM_YAW`, `Player::aim_weight`), as the third
+///    person turns its spine, and by the view's own pitch outside it (the raised gun up and down, the carried gun up only), at most `AIM_PITCH`. None of it through a
 ///    special use's whole-body clips, whose hands take hold of the world (`Raise::on`), nor for an arm on its way to or
 ///    from Kingman's hip holster (his reach's, `Raise::arms`). Drawn back along the camera's forward ray by a wall nearer
 ///    than the muzzle (`WALL_MARGIN`).
@@ -1637,21 +1653,6 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
     } else {
         world
     };
-    // ---- the aim's turn of the spine (play.rs `step_player`'s aim, `Player::aim_turned`) taken back off the arms, as it
-    // moved the torso the clavicles hang from (`unaim`): the view carries them with the eyes and turns them to the clips'
-    // heading itself, and aims them about the eyes (`aim_turn`). Turned by both, the barrel was off the crosshair's ray by
-    // the carry, 6-10 degrees either way, and the gun slid 12 degrees across the picture as a knelt burst began or the hold
-    // let go (#484's review). The game's pose keeps the turn (`Player::last_world`); the arms the pickup's hold puts back
-    // are the locomotion's, which never had it ----
-    let unaim = if p.aim_turned.abs() > 1e-5 {
-        let mut unturned = pose.to_vec();
-        locomotion::turn(&l.model, &mut unturned, &l.arm_chain, Vec3::Y, -p.aim_turned);
-        l.model.world(&unturned)[limbs.torso] * world[limbs.torso].inverse()
-    } else {
-        Mat4::IDENTITY
-    };
-    let (_, unaim_turn, unaim_by) = unaim.to_scale_rotation_translation();
-    let unaimed = |share: f32| Mat4::from_rotation_translation(Quat::IDENTITY.slerp(unaim_turn, share), unaim_by * share);
     // ---- the move, in the view's frame: each playing clip's (sized in its places seen from its eyes, `offset_of`; carried,
     // turned by the stance's turn, sized in its carried idle, `stance_turn`; a special set's in its own idle), by its weight in
     // the crossfade, eased; by the lift's smoothstep from the carried to the ready ----
@@ -1716,15 +1717,37 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
         r.arms[h] += (if busy(h) { 0.0 } else { 1.0 } - r.arms[h]) * ks;
     }
     let offset = pair[0].lerp(pair[1], smooth(r.lift)).part(r.on);
-    // (each arm by its share of the move: the aim's turn taken back (as far as the arms are the pose's and not the pickup's
-    // hold), carried about the root's column with the eyes and then about the eyes' column to the clips' heading, and moved:
-    // about the shoulders' middle as the pose has them, carried)
+    // ---- the aim's turn of the spine (play.rs `step_player`'s aim, `Player::aim_turned`) taken back off the arms, as it
+    // moved the torso the clavicles hang from (`unaim_of`), as far as the view turns them itself (`aim_taken`): it carries
+    // them with the eyes and turns them to the clips' heading (`carry`, `lag`) and aims them about the eyes (`aim_turn`, at
+    // most AIM_YAW). Turned by both, the barrel was off the crosshair's ray by the carry, 6-10 degrees either way, and the
+    // gun slid 12 degrees across the picture as a knelt burst began or the hold let go (#484's review); taken back whole,
+    // it was off by what the clips' gun is off the view's heading past AIM_YAW where the carry and the turn don't follow the
+    // clips (a jump, a dodge, the crouch's way down and up: Tex's rifle 14 degrees off in a jump, 32 after a dodge, side-on
+    // across the picture; #484's third review). The game's pose keeps the turn (`Player::last_world`); the arms the
+    // pickup's hold puts back are the locomotion's, which never had it ----
+    // (the torso's move as the spine's turn by `by` is taken back: its turn and its shift)
+    let unaim_of = |by: f32| {
+        if by.abs() <= 1e-5 {
+            return (Quat::IDENTITY, Vec3::ZERO);
+        }
+        let mut unturned = pose.to_vec();
+        locomotion::turn(&l.model, &mut unturned, &l.arm_chain, Vec3::Y, -by);
+        let (_, q, t) = (l.model.world(&unturned)[limbs.torso] * world[limbs.torso].inverse()).to_scale_rotation_translation();
+        (q, t)
+    };
+    // (each arm by its share of the move: the aim's turn taken back by `unaim` (as far as the arms are the pose's and not the
+    // pickup's hold), carried about the root's column with the eyes and then about the eyes' column to the clips' heading,
+    // and moved: about the shoulders' middle as the pose has them, carried)
     let to_heading = |share: f32| Mat4::from_translation(eye_m) * Mat4::from_rotation_y(lag * share) * Mat4::from_translation(-eye_m);
     let posed = 1.0 - r.hold;
-    let carried = |h: usize| to_heading(r.on * r.arms[h]) * Mat4::from_rotation_y(carry * r.on * r.arms[h]) * unaimed(r.on * r.arms[h] * posed);
-    let pivot = (to_heading(r.on) * Mat4::from_rotation_y(carry * r.on) * unaimed(r.on * posed))
-        .transform_point3((place_of(&world[limbs.arms[0].upper]) + place_of(&world[limbs.arms[1].upper])) / 2.0);
-    let placed = |h: usize| offset.part(r.arms[h]).matrix(pivot, frame) * carried(h);
+    let shoulders = (place_of(&world[limbs.arms[0].upper]) + place_of(&world[limbs.arms[1].upper])) / 2.0;
+    let placed_by = |(q, t): (Quat, Vec3), h: usize| {
+        let unaimed = |share: f32| Mat4::from_rotation_translation(Quat::IDENTITY.slerp(q, share), t * share);
+        let carried = to_heading(r.on * r.arms[h]) * Mat4::from_rotation_y(carry * r.on * r.arms[h]) * unaimed(r.on * r.arms[h] * posed);
+        let pivot = (to_heading(r.on) * Mat4::from_rotation_y(carry * r.on) * unaimed(r.on * posed)).transform_point3(shoulders);
+        offset.part(r.arms[h]).matrix(pivot, frame) * carried
+    };
     let turn = camera::aim_turn(p);
     let forward = turn * Vec3::NEG_Z;
     let gun = |w: &[Mat4], bone: usize, mr: Quat, mt: Vec3| w[bone] * Mat4::from_rotation_translation(mr, mt);
@@ -1740,7 +1763,31 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
     // eyes filled the picture's top with Brutus's shoulder plates as he ran looking 1 rad up (#484), and looking down the
     // carried gun stays where the body holds it, the feet under it (the product owner's look, #465))
     let across = model.inverse().transform_vector3(turn * Vec3::X);
-    let aim_at = model.inverse().transform_point3(at + turn * camera::crosshair_local(p) * AIM_AT);
+    // (at the crosshair's lock while it holds one, as the third person's guns and the shots, `Player::lock_aim`)
+    let aim_at = model.inverse().transform_point3(p.ai_target.or(p.lock_aim).unwrap_or(at + turn * camera::crosshair_local(p) * AIM_AT));
+    // (how far the clips' gun has to turn to point at the crosshair: the aim's two passes turned the spine by `aim_turned`,
+    // at the aim's weight, of the first pass's whole turn `aim_residual` (at most 1.9 rad; past it, a dodge's roll, the
+    // second pass turns the rest), so about `aim_turned` with the aim whole and `aim_residual` with none. Then measured by
+    // the view itself, the arms placed with what that leaves of the spine's turn (`aim_yaw`, unbounded): the third person
+    // aims from its pose at where the crosshair's ray meets the world, the view from the arms it moves at the ray AIM_AT m
+    // out, and the two were 1-2 degrees apart where the view's own turn is at its bound (Tex's and Flint's jumps, Brutus's
+    // dodge, the crouch's way down: #484's fourth round). The arms are placed again where that moves what the spine keeps)
+    let view_turn = carry + lag;
+    let guess = aim_taken(p.aim_turned, p.aim_turned + (1.0 - p.aim_weight) * p.aim_residual, p.aim_weight, view_turn);
+    let (mut taken, mut unaim) = (guess, unaim_of(guess));
+    if let Some((w, (bone, mr, mt))) = held.filter(|_| p.aim_weight > 0.01) {
+        let g = placed_by(unaim, hand) * gun(&world, bone, mr, mt);
+        let short = aim_yaw(eye_m, g.transform_point3(w.muzzle.point), g.transform_vector3(w.fire_dir), aim_at, std::f32::consts::PI);
+        // (what the arm in hand was turned by: the spine's turn less its share of what was taken back, and its share of the
+        // view's turn)
+        let share = r.on * r.arms[hand];
+        let need = short + p.aim_turned - guess * share * posed + view_turn * share;
+        let fixed = aim_taken(p.aim_turned, need, p.aim_weight, view_turn);
+        if (fixed - guess).abs() > 1e-5 {
+            (taken, unaim) = (fixed, unaim_of(fixed));
+        }
+    }
+    let placed = |h: usize| placed_by(unaim, h);
     let (across_aim, aim) = held.filter(|_| p.aim_weight > 0.01).map_or((0.0, 0.0), |(w, (bone, mr, mt))| {
         let g = placed(hand) * gun(&world, bone, mr, mt);
         aim_turn(eye_m, across, g.transform_point3(w.muzzle.point), g.transform_vector3(w.fire_dir), aim_at)
@@ -1919,10 +1966,11 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
     // degrees and the shift in the view's frame, right, up and back), how far the arms are carried round the root's column
     // and turned about the eyes' to the clips' heading, the pickup's hold and the crouch's (and how far the crouch's is at
     // the raised place, `held_up`, and has let the joints go to an upper-body clip, `Raise::free`), the aim's turn across
-    // and its pitch with the spine's turn taken back (`Player::aim_turned`) and the raised arms' own while they are held
-    // there (`Raise::raised`), the wall's draw back and each arm's guard (right, left), the muzzle's place in the picture
-    // and how far its barrel is off the crosshair's ray, each arm's wrist and shoulder in the camera's space (right, up,
-    // ahead as -z), and the off hand's distances from holding a heavy gun's handle, in the clips' pose and as drawn
+    // and its pitch with the spine's turn taken back and the whole of it (`aim_taken`) and the raised arms' own while they
+    // are held there (`Raise::raised`), the wall's draw back and each arm's guard (right, left), the muzzle's place in the
+    // picture and how far its barrel is off the crosshair's ray and off the line to where it is aimed, each arm's wrist and
+    // shoulder in the camera's space (right, up, ahead as -z), and the off hand's distances from holding a heavy gun's
+    // handle, in the clips' pose and as drawn
     if log {
         r.log_at = p.sim_time + log_every();
         let done = l.model.world(pose);
@@ -1942,23 +1990,28 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
         });
         // (and where the gun in hand's muzzle is in the picture: degrees under the view's middle and right of it; the
         // picture's bottom edge is `FOV_Y`'s half, 27.7 degrees, under it; and its barrel's way off the crosshair's ray,
-        // degrees right of it and over it)
+        // degrees right of it and over it, and off the line from the muzzle to where the aim points it (`aim_at`: the ray
+        // AIM_AT m out or the lock), which leaves out its toe-in to that point, a degree or so with the muzzle far right)
         let muzzle = held.map_or(String::new(), |(w, (bone, mr, mt))| {
             let g = gun(&done, bone, mr, mt);
             let (at, d, ray) = (seen.transform_point3(g.transform_point3(w.muzzle.point)), seen.transform_vector3(g.transform_vector3(w.fire_dir)),
                                 camera::crosshair_local(p));
+            let line = seen.transform_point3(aim_at) - at;
             let (right, over) = (|v: Vec3| v.x.atan2(-v.z).to_degrees(), |v: Vec3| v.y.atan2(Vec2::new(v.x, v.z).length()).to_degrees());
-            format!(", the muzzle {:.1} degrees under the view's middle and {:.1} right of it, its barrel {:.1} right of the crosshair's ray and {:.1} over it",
-                    (-at.y).atan2(-at.z).to_degrees(), at.x.atan2(-at.z).to_degrees(), right(d) - right(ray), over(d) - over(ray))
+            format!(", the muzzle {:.1} degrees under the view's middle and {:.1} right of it, its barrel {:.1} right of the crosshair's ray and {:.1} over it \
+                     ({:.1} and {:.1} off the line to where it is aimed)",
+                    (-at.y).atan2(-at.z).to_degrees(), at.x.atan2(-at.z).to_degrees(), right(d) - right(ray), over(d) - over(ray),
+                    wrap_angle((right(d) - right(line)).to_radians()).to_degrees(), over(d) - over(line))
         });
         let shown = |o: Offset| format!("{:.1} deg {:.3}", o.turn.to_degrees(), o.by);
         println!("t={:.2} first person body: eye {at:.3}, its bob smoothed {:.3} m, lift {:.2}, turn {:.3} rad, move {} (carried {}, ready {}, on {:.2}), \
                   carried {:.1} deg and {:.1} to the clips' heading, hold {:.2} and {:.2} ({:.2} at the raised place, {:.2} let go to the clips), the stance idle's \
-                  barrel {:.1} deg over level, aim {:.1} deg across and {:.1} pitch (the spine's {:.1} taken back; the raised arms' {:.1} and {:.1}), retract {:.3}, \
+                  barrel {:.1} deg over level, aim {:.1} deg across and {:.1} pitch (the spine's {:.1} taken back of {:.1}; the raised arms' {:.1} and {:.1}), \
+                  retract {:.3}, \
                   the arms' guard {:.2} {:.2}{muzzle}{arms}{grip}",
                  p.sim_time, bob.length(), r.lift, r.turn.unwrap_or(p.muzzle_off), shown(offset), shown(pair[0]), shown(pair[1]), r.on,
                  (carry * r.on).to_degrees(), (lag * r.on).to_degrees(), r.hold, r.keep, if r.raised.is_some() { up } else { 0.0 }, r.free,
-                 idle_barrel.unwrap_or(0.0).to_degrees(), yaw.to_degrees(), pitch.to_degrees(), p.aim_turned.to_degrees(), held_aim.0.to_degrees(),
+                 idle_barrel.unwrap_or(0.0).to_degrees(), yaw.to_degrees(), pitch.to_degrees(), taken.to_degrees(), p.aim_turned.to_degrees(), held_aim.0.to_degrees(),
                  held_aim.1.to_degrees(), r.retract, r.ik[0], r.ik[1]);
     }
     p.fp_body = Some(r);
@@ -2650,7 +2703,34 @@ mod tests {
         assert!(across(d) > 0.0 && across(d) < 1f32.to_radians(), "toed in to the left, a little: {}", across(d).to_degrees());
         // (a gun swung far off across: at most AIM_YAW)
         let swung = Quat::from_rotation_y(-0.75) * Vec3::NEG_Z;
-        assert!((aim_yaw(eyes, muzzle, swung, target) - AIM_YAW).abs() < 1e-6);
+        assert!((aim_yaw(eyes, muzzle, swung, target, AIM_YAW) - AIM_YAW).abs() < 1e-6);
+        // (and what it needs, unbounded: about the 0.75 rad it was swung by, and then on the target from where the turn
+        // takes the muzzle)
+        let need = aim_yaw(eyes, muzzle, swung, target, std::f32::consts::PI);
+        let q = Quat::from_rotation_y(need);
+        let (at, d) = (eyes + q * (muzzle - eyes), q * swung);
+        assert!((need - 0.75).abs() < 2f32.to_radians(), "about the swing: {}", need.to_degrees());
+        assert!((across(d) - across(target - at)).abs() < 1e-3, "on the target: {} against {}", across(d).to_degrees(), across(target - at).to_degrees());
+    }
+
+    /// The aim's turn of the spine is taken back off the drawn arms only as far as the view turns them itself (`aim_taken`):
+    /// all of it where the barrel's need is within AIM_YAW of the view's own turn (the stance's poses), and the rest kept in
+    /// the spine where it isn't (a jump's or a dodge's gun swung far off the view's heading: #484's third review), so the
+    /// view's own aim is at its bound and the barrel on the crosshair; at the aim's weight.
+    #[test]
+    fn the_spine_keeps_what_the_view_cannot_turn() {
+        // (a stance pose: the spine turned 0.3 rad, the view carries the arms 0.27: all of it taken back)
+        assert_eq!(aim_taken(0.3, 0.3, 1.0, 0.27), 0.3);
+        // (a jump: the clips' gun 0.4 rad off, the view turns by none of it: the spine keeps all but AIM_YAW)
+        let taken = aim_taken(0.4, 0.4, 1.0, 0.0);
+        assert!((taken - AIM_YAW).abs() < 1e-6, "{taken}");
+        assert!(((0.4 - taken) + AIM_YAW - 0.4).abs() < 1e-6, "kept, and the view's own aim: the whole need");
+        // (the other way, past the carry: the view's turn and its aim's bound left to the view)
+        let taken = aim_taken(-2.5, -2.5, 1.0, -0.1);
+        assert!((taken - (-0.1 - AIM_YAW)).abs() < 1e-6, "{taken}");
+        // (half aimed: the spine turned half the need, and keeps half of what is past the bound)
+        let taken = aim_taken(0.2, 0.4, 0.5, 0.0);
+        assert!((taken - (0.2 - 0.5 * (0.4 - AIM_YAW))).abs() < 1e-6, "{taken}");
     }
 
     /// The gun is asked up by the ready pose, a second gun or a special set in play, and the lift goes up kneeling too
