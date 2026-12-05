@@ -129,7 +129,8 @@ pub struct CashEntry {
 
 /// The campaign squad's cash (the mode's squad, mode+0x1c; FUN_0005c5e0, FUN_0005c730): its own
 /// totals, what went in under the null name (the score-triggers', above and below 0), and its
-/// entries by key (the deaths', by type). The end screen reads it (take12: Cash Awards +$5040 =
+/// entries by key (the deaths' of a type whose award kind is 2, by type; any other kind's is
+/// unnamed, in the own totals: `award_key`). The end screen reads it (take12: Cash Awards +$5040 =
 /// the objectives' 3000 + 600 and "24 x Red Hand +$1440"; Cash Penalties "1 x Tex -$3000").
 #[derive(Clone, Debug, Default)]
 pub struct Cash {
@@ -608,7 +609,7 @@ pub(crate) fn deaths(mut campaign: ResMut<Campaign>, game: Res<GameData>, player
 /// `cmp eax, 2` at 0x1571fc): with the award's kind (h_e925f48b) 2 the dead is handed to
 /// FUN_0005c730, which keys the record by its type's display name (`name`, h_1ac9db24 "NO NICE
 /// NAME" when it has none, FUN_00154a20); any other kind hands it none, and FUN_0005c730 adds the
-/// amount to the unnamed totals by its sign (the null key, `Cash::add`: it counts in the cash all
+/// amount to the unnamed totals by its sign (the null key, `Cash::add`: it counts in the cash in all
 /// and the end screen's awards and penalties, but has no line of its own). The cash display's
 /// popup is the same either way (FUN_0005c730 shows it after both branches).
 fn award_key(kind: i64, name: u32) -> u32 {
@@ -622,8 +623,8 @@ fn award_key(kind: i64, name: u32) -> u32 {
 }
 
 /// FUN_00157070 at a character's death, in a campaign: its type's award (`Award`) x (its max
-/// hit points with h_ffc62853) x 1 + 0.1 x the difficulty, keyed by the type's display name, to
-/// the campaign squad (h_f61ecbaf: whoever killed it) and, for one on the squad's side, to its
+/// hit points with h_ffc62853) x 1 + 0.1 x the difficulty, keyed by the type's display name when
+/// its award kind is 2, else unnamed (`award_key`), to the campaign squad (h_f61ecbaf: whoever killed it) and, for one on the squad's side, to its
 /// own squad (h_199ff965). Both are the same record here.
 ///
 /// Each share also goes to the player's cash display (`Campaign::show`), as FUN_0005c730 does it:
@@ -657,9 +658,10 @@ fn award(c: &mut Campaign, game: &Game, u: &Player, controlled: Who, t: f32) {
 
 /// FUN_00157070 at an object's death, in a campaign (a turret's, from its handler 0x22a450, #475:
 /// play_turrets.rs): its type's award (`ObjectType::award`, `kill-reward`) x 1 + 0.1 x the
-/// difficulty, to the campaign squad (h_f61ecbaf), unnamed (`award_key`: a turret's kind is 1, so
-/// it has no "Turret" line on the end screen, #491). The demo pays it whoever or whatever killed the object: it keeps no attacker
-/// for one. FUN_00157070 reads the hit's attacker (the message's +0x14, when a character) but in
+/// difficulty, to the campaign squad (h_f61ecbaf). It is keyed by the type's display name only
+/// for award kind 2 (`award_key`); a turret's is 1, so it is unnamed and has no "Turret" line on
+/// the end screen (#491). The demo pays it whoever or whatever killed the object: it keeps no
+/// attacker for one. FUN_00157070 reads the hit's attacker (the message's +0x14, when a character) but in
 /// a campaign pays the mode's squad record (mode+0x1c, 0x1570b1-0x1570bf) whoever it is, even
 /// none; an attacker only picks whose cash display shows it and has them remark on it
 /// (FUN_0005c730, FUN_00140a60). Outside a campaign, where the demo pays nothing, it pays the
@@ -710,5 +712,8 @@ mod tests {
         assert_eq!(cash.awards, 600.0);
         assert_eq!(cash.entries.len(), 1);
         assert_eq!(cash.total(), 900.0);
+        cash.add(0, -200.0);
+        assert_eq!(cash.penalties, -200.0);
+        assert_eq!(cash.entries.len(), 1);
     }
 }

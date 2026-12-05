@@ -318,7 +318,10 @@ pub struct CharacterType {
 /// FUN_00154a20 copies it to type+0x124..+0x12c). FUN_00157070 pays it on the character's
 /// CBT_DEAD (and on CBT_DAMAGED with `on_hit`), in a campaign: `amount` x (1 + 0.1 x the
 /// difficulty), keyed in the cash record by the type's display name (type+0x120: its
-/// h_1dd3a49d, "NO NICE NAME" h_1ac9db24 without one). The tutorial's: the Red Hand 100 to the
+/// h_1dd3a49d, "NO NICE NAME" h_1ac9db24 without one) only when `kind` is 2, else unnamed (#491).
+/// The attributes' names, recovered from the game's name table: h_ffc62853 `award-per-hitpoint`,
+/// h_06961311 `award-on-damage`, h_f61ecbaf `apply-to-attacker`, h_199ff965 `apply-to-own-squad`,
+/// h_e925f48b `show-on-debrief` (KRDT_SHOW_COALLATED 1 / KRDT_SHOW_BROKEN_DOWN 2). The tutorial's: the Red Hand 100 to the
 /// squad ($60 on STANDARD: take12's end screen "24 x Red Hand +$1440"), the four squad types
 /// -5000 to their own squad ("1 x Tex -$3000"), the three Confed marine types -1000; every other
 /// type 0.
