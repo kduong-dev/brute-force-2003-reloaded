@@ -94,6 +94,15 @@ mission's cash (`flags::Cash`): its own totals, what went in under the null name
   types -5000: -$3000 (take12: "1 x Tex -$3000"); the three marine types -1000: -$600. Every other
   type's award is 0.
 
+* **The cash display** (#176): each amount above also takes a popup on the player's HUD, the
+  text that rises above the radar (FUN_000b1bb0, FUN_000b1d70; [play/cash-display.md](play/cash-display.md)):
+  "+ 780" in green for the player's own kill, "+ 3000" for an objective, the pale blue "+ 300" of
+  a squadmate's kill, the dark red "- 3000" of a squad member's death. `Campaign::show` queues
+  each amount (`play_flags.rs`: `award`, `object_award`; `play_triggers.rs`: `score`) and
+  `play_cash_display.rs` draws them. A death's first share passes the killing hit's attacker
+  (`Player::killer`), the second (a squad member's penalty) none; a score-trigger's amount is
+  always the player's own.
+
 take12's end screen, from those: Cash Awards +$5040 (3000 + 600 + 1440), Cash Penalties -$3000,
 Cash $2040. The record also counts the squad's members who die on the level (+0x20: FUN_00115d50
 at 0x115e10, unless a cutscene has the world), the end screen's "Operatives Lost". The end screen
@@ -160,7 +169,8 @@ wider than its box wraps (the tutorial's primary does with " (completed)"): no t
   tutorial skips the V-squad); the value a number or true / false. (The objectives' `state`
   is set back to 0 by the tutorial's own first update.)
 * `BF_CASH_LOG=1`: every change to the cash: who, the amount and its scaling, the total and the
-  record.
+  record; and each amount handed to the cash display (`cash display: +780, the player's own`) and
+  each popup taken or merged (play/cash-display.md).
 * `BF_TEST_OBJECTIVES=<s>[,<open s>[,<key>]]`: opens the objectives menu at that time (the game's
   clock), for that long (2 s by default, in real time, or the capture's steps under `BF_CAPTURE`:
   the game's clock stands still meanwhile). With a key (`space`, `enter` or `i`), that key's press
@@ -195,6 +205,12 @@ the frames looked at:
 * **Deaths** (`-- --test`, three Red Hand dummies in front of Tex, `BF_TEST_FIRE=hip`, then
   `BF_TEST_DIE=6`): +60 each, "3 x Red Hand +180" (take12's "+ 180" in its cash display); Tex's
   death: his flag 1 -> 0 and -3000, "1 x Tex -3000".
+* **The popups** (#176, `BF_CASH_LOG=1`, captures at 30 fps against #129's takes 17 and 21, the
+  tutorial's take12, the Friendly Fire 2 and Sonic Grenade videos, #145's take15 and #233's
+  take24): a Shrike Heavy kill "+ 780" green, the objective "+ 3000" green, an AI squad member's
+  kill "+ 300" pale blue, Tex's death "- 3000" dark red, three pulses within 0.4 s one popup
+  "+ 9000", at the takes' place, size, colour and rise; the details and the numbers are in
+  [play/cash-display.md](play/cash-display.md).
 * **The farcast and the V-squad** (`BF_TRIGGER_FIRE=trigger_router_confed_one_fx,USER1,1;...two...;
   ...three...;trigger_spawn64,USER1,2;trigger_spawn76,USER1,2.2`): each start marine's clone sets
   its flag, is taken away (the save-game slot not alive), its flag back to 0; spawn64 and spawn76
@@ -217,10 +233,10 @@ the frames looked at:
 
 ## Not done here, or not known
 
-* **The cash display**: the game shows each change on the HUD (FUN_000b1d70, "+%8.0f" /
-  "-%8.0f", accumulating while one is up; take12: "+ 180" in pale blue as three kills land, then
-  "+ 3000" in green as the primary pays, rising above the radar). Not drawn yet: its widget's
-  place, motion and colours aren't traced.
+* **The cash display** (#176) is done ([play/cash-display.md](play/cash-display.md)); not done there: the
+  deathmatch's kill message (the victim's name through the same container), a turret's or an
+  object's kill shown as another's when an AI squad member destroyed it (the demo keeps no
+  attacker for an object: #233's take24's pale "+ 600"), and the split-screen sizes.
 * **Carrying the flags to the next mission**: take12 shows Cogburn's and Stout's flags back to 0
   once Rescue Brutus (M01_a, no marines) has started (`1|0|1|1` -> `1|0|0|0`); what clears them
   isn't traced (the squad's save at a level's end, FUN_00082920, resets only Stout's, through
@@ -231,8 +247,10 @@ the frames looked at:
 * A wrapped objective line isn't in any take; nor are more lines than one per list.
 * The random operands' seed (FUN_00233b90's) is the demo's own; the data's random operands (13
   gamevars, A kind 4) aren't in the tutorial.
-* A score-trigger's h_1747360f (bit 0) isn't read by its handler; an award's h_e925f48b isn't read
-  by FUN_00157070; `per_damage` and `on_hit` (h_ffc62853, h_06961311) are set by no type, and the
+* A score-trigger's h_1747360f (bit 0) isn't read by its handler; an award's h_e925f48b (type+0x12c) is
+  read by FUN_00157070 (0x1571fa: 2 passes the dead character, so FUN_0005c730 keys the record by its
+  type's name; any other value none, so the null totals; every character type has 2, so the demo
+  always keys); `per_damage` and `on_hit` (h_ffc62853, h_06961311) are set by no type, and the
   demo pays deaths only.
 * Under the menu the pad's presses aren't taken from the game's other systems as the keys' and
   the mouse's are (the demo reads the pad in few places).

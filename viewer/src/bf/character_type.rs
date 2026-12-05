@@ -336,8 +336,10 @@ pub struct Award {
     /// h_199ff965 (type+0x12b): paid to its own squad when it's on the squad's side (the squad's
     /// and the marines' death penalties)
     pub to_own: bool,
-    /// h_e925f48b (type+0x12c, an enum: 2 on the characters, 1 on the rest): not read by
-    /// FUN_00157070
+    /// h_e925f48b (type+0x12c, an enum: 2 on the characters, 1 on the rest): FUN_00157070 reads it
+    /// (0x1571fa, `cmp 2`): 2 passes the dead character to FUN_0005c730, which then keys the
+    /// record by its type's display name; any other value passes none, so the amount goes to the
+    /// null totals. Every character type has 2, so the demo always keys (#176 found it)
     pub kind: i64,
 }
 

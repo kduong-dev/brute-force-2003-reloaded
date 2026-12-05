@@ -37,6 +37,7 @@
 * [Weapons: the starting inventory, how a gun is held and stowed, the stance sets, switching (#297)](weapons.md)
 * [The in-game pause menu: Esc, its rows, the pulse, AIMING, the boxes, what stands still (#40)](pause-menu.md)
 * [Radar (#228)](radar.md)
+* [The cash display (#176): the popups that rise above the radar (a kill's green "+ 780", an objective's "+ 3000", another's pale blue, a squad member's dark red "- 3000"): the ring of 15, the merge, the rise and the fade, the two low first frames](cash-display.md)
 * [Keeping non-finite numbers out of the UI (#349)](ui-guard.md)
 * [Ammo, reload and the crosshair (#114)](ammo-reload-and-the-crosshair.md)
 * [Items: the squad's starting inventory (#281)](items.md)
