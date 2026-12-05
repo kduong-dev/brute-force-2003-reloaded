@@ -273,7 +273,7 @@ the frames looked at:
   by the type's name for 2 only, so a turret's payment goes to the unnamed totals (the end screen's
   Cash Awards and the cash earned count it, no "1 x Turret" line) and the popup is the same.
   Not done: the class-game object types' own awards (200, 400, 250000, 800, and the m07_c
-  Shadoons' 5000 as game objects) aren't paid by the demo; `per_damage` and `on_hit`
+  Shadoons' 5000 as game objects) aren't paid by the demo (the first four are ticket #493); `per_damage` and `on_hit`
   (`award-per-hitpoint` h_ffc62853, `award-on-damage` h_06961311) are set by no type, and the demo
   pays deaths only.
 * Under the menu the pad's presses aren't taken from the game's other systems as the keys' and

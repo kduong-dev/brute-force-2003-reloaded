@@ -62,11 +62,27 @@
       (FUN_00156300, from FUN_0015ac90 at 0x15acf2-0x15acff: an effect object's owner, +0xcc /
       +0xd4), and their damage areas name that owner in every record: so an explosion chain keeps
       its first attacker, through any number of barrels, to the characters it kills and their
-      cash popups ([play/cash-display.md](play/cash-display.md)), and to the characters it hurts:
-      the player caught in the blast of what he broke says his own-blast line (Tex's ff44e83f,
-      where before #492 it was a pain grunt with no attacker: the e05 turret's death effect at
-      2.6 m), an AI squad member it hurts the friend's line and its reaction to a hit by the player
-      (play_squad_hit.rs). `BF_TEST_HIT` deals with no
+      cash popups ([play/cash-display.md](play/cash-display.md)). It reaches the characters it
+      hurts too, which is **from the code, not on a take** (#366's takes set their chains off with
+      the trainer's `hit`, which names nobody):
+      * the player caught in the blast of what he broke says his own-blast line (Tex's
+        ff44e83f, where before #492 it was a pain grunt with no attacker; seen in the demo only,
+        the e05 turret's death effect at 2.6 m);
+      * an AI squad member it hurts says the friend's line and reacts as to a hit by the
+        player (EVT_DAMAGED_BY_PC, play_squad_hit.rs:
+        [squad/hits-and-deaths.md](squad/hits-and-deaths.md));
+      * a body a radiation barrel's cloud vaporises leaves a carrier owned by the cloud's
+        attacker (FUN_001252b0 arms it with the record's +0x14; play_bio.rs), so the carrier's
+        blast is the barrel's killer's: x0.7 on his own side (FUN_0004b9c0), his own-blast or
+        friend's line for those it hurts, and its kills, and their carriers, his down the chain.
+        Before #492 the carrier was nobody's. **A side effect of the test map, not the game's:** a
+        test session's instant kill (`--test`'s default, play_testmap.rs `TestMap::for_session`;
+        `BF_TEST_INSTANT_KILL=0` or K turns it off) makes a blast the controlled character owns
+        lethal to every other unit it reaches (play_missile.rs `deal_blasts`), so there a radiation
+        barrel the player shot, whose cloud vaporises one body, has that body's carrier kill every
+        unit round it, where main's dealt its share.
+
+      `BF_TEST_HIT` deals with no
       attacker, as the trainer's `hit` does (its record's +0x14 and +0x1c are 0), unless
       `BF_TEST_HIT_BY` names one. A turret's bolt names the turret, an object
       (FUN_0022bac0, 0x22bb84-0x22bb96): its hits carry no character (`ObjectHit::by` None).
@@ -251,7 +267,7 @@
       12.7 m/s mean at 20 degrees up for the rack's Soldier 3.6 m off (play_effects.rs `area_damage`:
       `ragdoll::death_shoves` with `Target::None`, `ragdoll::area_push`; [ragdoll.md](ragdoll.md)).
       A **Type-3 kill (the radiation barrels' cloud) is vaporised**: no ragdoll, nothing thrown,
-      the body gone (`Player::vaporised`, the model hidden). `play_bio.rs` (#147) plays the burst (h_eecb39f9) at the body and leaves the carrier's blast 0.25 s later (h_1f4a5a0a: 1.1-1.5 x the body's max HP, 7 m, type 3), which takes its share of the squad and the enemies round it and chains through any body it kills; the bio build-up and the corpse rule aren't in yet.
+      the body gone (`Player::vaporised`, the model hidden). `play_bio.rs` (#147) plays the burst (h_eecb39f9) at the body and leaves the carrier's blast 0.25 s later (h_1f4a5a0a: 1.1-1.5 x the body's max HP, 7 m, type 3), which takes its share of the squad and the enemies round it and chains through any body it kills; the bio build-up and the corpse rule aren't in yet. The carrier is the cloud's attacker's, so since #492 the barrel's killer's ("Who did it" above, with what a test session's instant kill makes of it).
     * The campaign's squad took ~0.58 of a blast, against SDM's 1: the difficulty step (#127,
       play.md **Damage**). An area reaches a character through its own handler (FUN_0021ade0
       calls the target's vtable slot 0, 0x125600), which takes x (1 + 0.1n) for the squad:
@@ -278,7 +294,7 @@
     * a broken object's own award isn't paid, except a turret's (`object_award`, #475; with its
       killer since #492, so the popup is the player's own only when he killed it): the Seer
       Pylon's 800 and the three class-game types' 200, 400 and 250000 (in m09_a, m09_b, m09_c, m09_x
-      and m14_c) would be popups (#176, [play/cash-display.md](play/cash-display.md)). The
+      and m14_c) would be popups (#176, [play/cash-display.md](play/cash-display.md); ticket #493). The
       objective's score is paid and shown: a named object's break sends its DESTROYED to its
       listeners (#220), and e34's rack objective pays its "+ 1200" when its calculator has counted
       five (take27's popup, #85). Checked with the five signals sent by

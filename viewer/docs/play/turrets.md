@@ -541,8 +541,12 @@ the body), marked as a turret's (`Launcher::turret`, #492): what reads the recor
 character gets none (`Hit::attacker`). So a character it kills has no killer (`Player::killer`
 None; FUN_00157070 drops a non-character attacker, 0x15707d-0x15709f): the cash popup is another's
 (pale), no killer's line, no friend's death noise; the hurt line is the hp one, not friendly fire;
-a squad member it hits doesn't dodge (EVT_DAMAGED_BY_PC needs a character, the code map's 0x3dce0
-row). Two things stay the operator's for now: the victim's brain still learns the body as the one
+a squad member it hits posts nothing and doesn't dodge. The game's brain handler goes on past the
+character tests (no EVT_DAMAGED_BY_PC, no EVT_DAMAGED: the turret's weapon has no character
+interface) and, when the member knows no enemy, posts EVT_DAMAGED_NO_ENEMIES (0x3e8ee-0x3e909: an
+object isn't null and isn't of its squad), which the demo doesn't make and whose goal is no dodge
+either ([squad/hits-and-deaths.md](../squad/hits-and-deaths.md), "What isn't the game's yet"). Two
+things stay the operator's for now: the victim's brain still learns the body as the one
 who hurt it (its turret targets are #480's), and the friendly x0.7 still applies on the player's
 side, where the game's FUN_0004b9c0 skips it for an object (#494). Checked in the demo, not on a
 take (#492; the recipe is [cash-display.md](cash-display.md)'s): Hawk's bolts from the e05 turret

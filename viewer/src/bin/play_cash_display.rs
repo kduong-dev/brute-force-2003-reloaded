@@ -86,7 +86,7 @@
 //!    a weight in the same container through the non-merging FUN_000b1b80 and FUN_000b1cc0) isn't
 //!    made: the match (play_match.rs) keeps no killer for a kill, only the player's side's count.
 //!  * The awards of the objects that pay but aren't turrets (the Seer Pylon's 800, three class-game
-//!    types' 200, 400 and 250000) aren't paid, so they show no popup (todo/492 leads §7).
+//!    types' 200, 400 and 250000) aren't paid, so they show no popup (#493).
 //!  * Not filmed (#492): a kill by a barrel the player set off (green by the code), a kill by a
 //!    turret the player runs (pale by the code), the player's own turret kill (green).
 //!  * The split-screen sizes (the halved rise, the +33 and +65, the deathmatch's +64) aren't made:

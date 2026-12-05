@@ -1011,6 +1011,37 @@ mod tests {
         assert_eq!((s.killer(0), s.killer(1), s.killer(9)), (Some(Who::Squad(3)), None, None));
     }
 
+    /// #492: `damage` keeps the killing hit's attacker as the object dies (FUN_00156e50 on CBT_DEAD,
+    /// 0x157005-0x157041: object+0xdc), and a later hit on the dead object, by another or by nobody,
+    /// doesn't take its place: a hit that leaves it standing names no killer, and once it is dead,
+    /// breaking or on the dead-object queue it is no longer `State::Intact`, so it takes no damage.
+    /// The three ways an object dies: with a debris list (breaking), without (it stays), and a
+    /// turret's (queued, `at_once`).
+    #[test]
+    fn a_dead_object_keeps_the_hit_that_killed_it() {
+        let game = Game::empty(bf_viewer::bf::bxml::SchemaSet::default());
+        let push = Push { at: Vec3::ZERO, dir: Vec3::X };
+        let object = |breaks, at_once| Breakable { name: 0, kind: 0, place: Transform::IDENTITY, centre: Vec3::ZERO, entity: None, hp: 10.0,
+                                                   state: State::Intact, breaks, push, explosive: false, bounds: None, at_once, killer: None };
+        let mut s = Scenery { list: vec![object(true, false), object(false, false), object(true, true)], ..default() };
+        for i in 0..3 {
+            // (no type for kind 0: the factor is 1 for every damage type)
+            damage(&mut s, &game, i, 4.0, 1, push, Some(Who::Squad(1)), 0.0);
+            assert_eq!(s.killer(i), None, "breakable {i} still stands");
+            damage(&mut s, &game, i, 8.0, 1, push, Some(Who::Squad(3)), 0.1);
+            assert_eq!(s.killer(i), Some(Who::Squad(3)), "breakable {i}'s killing hit");
+            let hp = s.list[i].hp;
+            damage(&mut s, &game, i, 50.0, 1, push, Some(Who::Squad(0)), 0.2);
+            damage(&mut s, &game, i, 50.0, 1, push, None, 0.3);
+            assert_eq!(s.killer(i), Some(Who::Squad(3)), "breakable {i} hit when dead");
+            assert_eq!(s.list[i].hp, hp, "breakable {i} takes nothing when dead");
+        }
+        assert!(matches!(s.list[0].state, State::Breaking { .. }));
+        assert!(matches!(s.list[1].state, State::Dead));
+        assert!(matches!(s.list[2].state, State::Queued { .. }));
+        assert_eq!(s.dead, vec![2]);
+    }
+
     /// A breakable keeps its model for the decals laid on it (play_fx.rs `tie_decals`) until it's
     /// gone: whole, dead without a debris list, and breaking, as the shot that breaks it lays its
     /// hole after the break (#301). Gone, it has none, and a hole laid on it then goes at once.

@@ -875,7 +875,8 @@ fn area_damage(time: Res<Time>, mut work: ResMut<EffectsAtWork>, mut scenery: Re
                 continue;
             }
             // the record FUN_0021ade0 builds (FUN_00222f60's, no flags): its attacker (+0x14) the
-            // effect's owner (+0xcc), a skill's character, else none
+            // effect's owner (+0xcc), a skill's character or a breaking object's killer (#492),
+            // else none
             let cause = chatter::Cause { by: a.owner, ..chatter::Cause::bare(a.damage.damage_type) };
             let first = !a.victims.iter().any(|v| v.0 == u.who());
             if first || amount >= u.health {

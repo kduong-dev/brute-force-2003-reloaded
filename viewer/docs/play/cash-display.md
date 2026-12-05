@@ -258,7 +258,7 @@ the VM's minus its gdb pauses: the popup's first frame is held 19 video frames):
   FUN_000b1cc0 (#129's take39: "PLAYER 1" from the same spot). The match (play_match.rs) keeps
   no killer for a kill, so it isn't made.
 * **The objects that pay but aren't turrets** (the Seer Pylon's 800, three class-game types' 200,
-  400 and 250000: todo/492 leads §7) aren't paid, so they show no popup.
+  400 and 250000) aren't paid, so they show no popup: ticket #493.
 * **Not filmed (#492)**, the code's reading only: a kill by a barrel the player set off (green), a
   kill by a turret the player runs (pale, no killer) and the player's own turret kill (green).
   Take24 (an AI squad member's turret kill, pale) and #366's take01 / take02 (chains with no
