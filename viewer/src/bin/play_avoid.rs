@@ -792,11 +792,18 @@ fn free_turn() -> bool {
 /// FUN_000255d0 for `m` steering for `target` (the route's steering target, brain+0x478; the stage
 /// mask 0, as every route walker passes it): the stages in order, the first that steers giving the
 /// direction (unit, xz; zero for none, or a target at the origin), and which it was. The feelers
-/// (off at the pace level 1 and while `Avoid::feelers_off` runs; the jump's brain+0x3c4 bit 12 is
-/// never set, the demo takes no jumps) cast through the arena (`Arena::ray_kind_normal`) and their
-/// drops go on the pace record (`Router::set_pace`) and `Avoid::boost_off`; the push looks through
-/// `Avoid::near` (brain+0x3c4 bit 1, which skips it, has no writer found); the side-step has no
-/// obstacles (`obstacles`).
+/// (off at the pace level 1 and while `Avoid::feelers_off` runs; the jump's brain+0x3c4 bit 12,
+/// which FUN_000267b0 sets at a 0x1b point whose next is a 0x1c one, is never set: the demo takes no
+/// jumps) cast through the arena (`Arena::ray_kind_normal`) and their drops go on the pace record
+/// (`Router::set_pace`) and `Avoid::boost_off`; the push looks through `Avoid::near` (the game's
+/// stage is skipped while brain+0x3c4 bit 1 is set: a 105's v2 of 0 leaves the list empty,
+/// play_script_walk.rs). The bit's writers: the brain's constructor (FUN_00016ff0, `and
+/// 0xfffff7c2; or 0x82`) sets it with a 0.3 s timer (brain+0x138-0x140, flags +0x13c), the AI
+/// update (FUN_0001afe0 at 0x1b122-0x1b15f) clears it when the timer runs out unless bit 2 is set,
+/// and FUN_001716e0 (the only writer of bit 2) sets bit 2 and puts bit 1 at (v2 == 0), so a v2 of 0
+/// keeps it. A fresh brain skips the push for its first 0.3 s only; the demo's AI pushes from its
+/// first frame (not modelled, nothing in the data rests on it). The side-step has no obstacles
+/// (`obstacles`).
 pub fn steer(m: &mut Player, target: Vec3) -> (Vec2, Stage) {
     if target.length_squared() < NO_TARGET {
         return (Vec2::ZERO, Stage::Plain);

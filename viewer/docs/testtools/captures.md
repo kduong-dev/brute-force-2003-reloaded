@@ -13,7 +13,9 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
   `BF_CAPTURE_FRAMES=<n>` how many (200), `BF_CAPTURE_FPS=<n>` the step (15 a second),
   `BF_CAPTURE_EVERY=<n>` only every n-th (the simulation steps each frame, the numbers are kept),
   `BF_CAPTURE_EARLY=1` from the map's first frame, with no warm-up and no wait for the LOADING
-  cover ([menu.md](../menu.md)). The run's first 60 frames are its warm-up, uncaptured; the
+  cover ([menu.md](../menu.md)); **its frames 0-7 are all at sim time 0 and frame n is at (n - 7) / 15 s from
+  then on** at the default step (#337, measured on m09_x and m09_b: the `t=` column of `BF_GAIT_LOG`, or `BF_MOVE_LOG=frame`, gives a
+  frame's time; a script's time is not n / 15). The run's first 60 frames are its warm-up, uncaptured; the
   frames start with the 1 s fade from black the game's level start makes (#266: `BF_NO_FADE=1`
   leaves it out). **New:** `BF_CAPTURE_FREEZE=<n>` stops the simulation from captured frame n on
   (the clock is held, as under a menu), so the frames after it are drawn from one state that
