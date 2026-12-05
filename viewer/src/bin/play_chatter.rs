@@ -336,9 +336,10 @@ pub struct Cause {
 
 impl Cause {
     /// A weapon's, a grenade's, a gas cloud's or a skill's hit: its shooter and damage type
-    /// (`damage::Hit::by`, `source`).
+    /// (`damage::Hit::by`, `source`). A turret's bolt has none: its record names the turret, which
+    /// isn't a character (`damage::Hit::attacker`, #492).
     pub fn hit(hit: &damage::Hit) -> Cause {
-        Cause { by: hit.by, damage_type: hit.damage_type, friendly: hit.friendly < 1.0, ..Default::default() }
+        Cause { by: hit.attacker(), damage_type: hit.damage_type, friendly: hit.friendly < 1.0, ..Default::default() }
     }
 
     /// A landing's (FUN_0012b740): no attacker, +0x5c bit 2, DTYPE_NORMAL.

@@ -88,7 +88,8 @@ mission's cash (`flags::Cash`): its own totals, what went in under the null name
   +$3000", "Secondary Objectives +$600").
 * **A death** (FUN_00157070, on the character's CBT_DEAD): its type's award (`<base><h_1edc28b5
   amount ...>`, `character_type::Award`) x (1 + 0.1 x n), keyed by the type's display name
-  (type+0x120), to the campaign squad when h_f61ecbaf is set (whoever killed it: the marines'
+  (type+0x120) when its award kind (h_e925f48b, `show-on-debrief`) is 2 (every character that pays),
+  else unnamed (`award_key`, below), to the campaign squad when h_f61ecbaf is set (whoever killed it: the marines'
   kills count) and to its own squad when h_199ff965 is and it's on the squad's side
   (FUN_0005c730). The Red Hand 100: +$60 each (take12: "24 x Red Hand +$1440"); the four squad
   types -5000: -$3000 (take12: "1 x Tex -$3000"); the three marine types -1000: -$600. Every other
@@ -101,7 +102,10 @@ mission's cash (`flags::Cash`): its own totals, what went in under the null name
   each amount (`play_flags.rs`: `award`, `object_award`; `play_triggers.rs`: `score`) and
   `play_cash_display.rs` draws them. A death's first share passes the killing hit's attacker
   (`Player::killer`), the second (a squad member's penalty) none; a score-trigger's amount is
-  always the player's own.
+  always the player's own. An object's award passes the character the object kept as its killer
+  (#492: `Scenery::killer`, FUN_00156e50 / 0x22a450 at CBT_DEAD), and an explosion chain's kills
+  the character that set off its first object (FUN_00156300); a turret's bolt has none (its record
+  names the turret).
 
 take12's end screen, from those: Cash Awards +$5040 (3000 + 600 + 1440), Cash Penalties -$3000,
 Cash $2040. The record also counts the squad's members who die on the level (+0x20: FUN_00115d50
@@ -126,10 +130,12 @@ console's use; each mission's own ticket checks the rest of its objectives.
 
 The game's BACK (VB 62, OPEN_OBJECTIVES_MENU) opens it over the game in a mission, but not
 during a cutscene (FUN_0008c8c0 opens no menu while the world's cutscene bit is set, #222:
-[cutscenes.md](cutscenes.md)), nor under another menu that holds the game's clock (the item list
-and the Squad Command menu lock the player's game input, BACK's binding with it: FUN_000ac080,
-FUN_000c11f0; #319: the pad's BACK closing the Squad Command menu opens nothing); the demo's I
-key (or the pad's Back). I again, Enter, Space, or the pad's A or B close it. The game's clock
+[cutscenes.md](cutscenes.md)), nor under another menu that holds the game's clock (its opener,
+FUN_0008c8c0, is a step of the world update, which stands under their pause; the Squad Command
+menu also turns the player's game input off, BACK's binding with it, FUN_000c11f0, where the item
+list's second input lock keeps it on, FUN_000ac080: #440; #319: the pad's BACK closing the Squad
+Command menu opens nothing); the demo's I key (or the pad's Back). I again, Enter, Space, or the
+pad's A or B close it. The game's clock
 stops under it (take04: the clock held at 60275 from the press at 62.6 s to the B at 74.5 s), so
 the demo's does: `frame_dt` is 0 (nothing in the world moves: characters, triggers' timers,
 effects). The menu takes the controls: the keys and mouse buttons pressed in a frame it's up
@@ -205,6 +211,18 @@ the frames looked at:
 * **Deaths** (`-- --test`, three Red Hand dummies in front of Tex, `BF_TEST_FIRE=hip`, then
   `BF_TEST_DIE=6`): +60 each, "3 x Red Hand +180" (take12's "+ 180" in its cash display); Tex's
   death: his flag 1 -> 0 and -3000, "1 x Tex -3000".
+* **The award kind** (#491; e05, `BF_TEST_HIT=1.0,1.5 BF_TEST_HIT_NEAR=42.21,-58.90` as play/turrets.md's shot-to-death, then the
+  level-over trigger `BF_TRIGGER_FIRE="h_f5182ad9,TIMER_PULSE,4"` and `BF_END_PRESS="y@9;y@11"`):
+  the turret's 600 is "cash +600 (...)" with no key in `BF_CASH_LOG` (awards 600), the end screen
+  says "Cash $600" and the cash page "Cash Awards + $600" with no "1 x Turret" line (main's has
+  it); the popup "+ 600" is the same. A kind-2 kill (the tutorial's frozen Shrike Heavy "+ 780",
+  Tex's death "1 x Tex -3000" and the squad-killed pages) and the no-payment scenes (e34, the
+  objective's "+ 3000") are 0 frames different from main's `capture_diff.py frames`.
+* **The kind on m07_c and m14_a** (#491, the tester's checks): m07_c's two Shadoons
+  (`-- --test`, `BF_MAP=m07_c BF_TEST_GOTO=-58.0,0.0,-58.0,-1.0,53 BF_TEST_NPC="0.3,h_<placement>,enemy,
+  frozen,-58.0,-5.0,53" BF_TEST_NPC_HP=0.6,all,1 BF_TEST_FIRE=hip BF_CASH_LOG=1`): h_f56b2c00 (type
+  h_e904cfa4, kind 1) gives an unnamed +3000, h_14dd1e54 (type h_1eabe1bd, kind 2) gives "1 x
+  Shadoon"; m14_a's turret +900 is unnamed.
 * **The popups** (#176, `BF_CASH_LOG=1`, captures at 30 fps against #129's takes 17 and 21, the
   tutorial's take12, the Friendly Fire 2 and Sonic Grenade videos, #145's take15 and #233's
   take24): a Shrike Heavy kill "+ 780" green, the objective "+ 3000" green, an AI squad member's
@@ -234,9 +252,9 @@ the frames looked at:
 ## Not done here, or not known
 
 * **The cash display** (#176) is done ([play/cash-display.md](play/cash-display.md)); not done there: the
-  deathmatch's kill message (the victim's name through the same container), a turret's or an
-  object's kill shown as another's when an AI squad member destroyed it (the demo keeps no
-  attacker for an object: #233's take24's pale "+ 600"), and the split-screen sizes.
+  deathmatch's kill message (the victim's name through the same container) and the split-screen
+  sizes. (Done in #492: a turret killed by an AI squad member shows as another's, #233's take24's
+  pale "+ 600", and so do kills by a turret's bolt; a chain the player set off is his.)
 * **Carrying the flags to the next mission**: take12 shows Cogburn's and Stout's flags back to 0
   once Rescue Brutus (M01_a, no marines) has started (`1|0|1|1` -> `1|0|0|0`); what clears them
   isn't traced (the squad's save at a level's end, FUN_00082920, resets only Stout's, through
@@ -252,10 +270,13 @@ the frames looked at:
   FUN_0005c730 keys the record by its type's name; any other value none, so the amount goes to the
   null totals. Not every payer has 2: 1 is on all ten paying turret records ("Turret", 1000 and
   1500), the m07_c Shadoon (5000), three object types of class game (200, 400 and 250000) and about
-  twenty character types that pay nothing; the Seer Pylon (class game, 800) has 2. **The demo does
-  not apply the rule**: `award` and `object_award` always key by the type's name, so a turret's
-  payment is keyed "Turret" here and in the game is in the null totals only (a follow-up ticket).
-  `per_damage` and `on_hit` (h_ffc62853, h_06961311) are set by no type, and the demo pays deaths
-  only.
+  twenty character types that pay nothing; the Seer Pylon (class game, 800) has 2. **The demo
+  applies the rule** (#491): `award_key` (play_flags.rs), used by `award` and `object_award`, keys
+  by the type's name for 2 only, so a turret's payment goes to the unnamed totals (the end screen's
+  Cash Awards and the cash earned count it, no "1 x Turret" line) and the popup is the same.
+  Not done: the class-game object types' own awards (200, 400, 250000, 800, and the m07_c
+  Shadoons' 5000 as game objects) aren't paid by the demo (the first four are ticket #493); `per_damage` and `on_hit`
+  (`award-per-hitpoint` h_ffc62853, `award-on-damage` h_06961311) are set by no type, and the demo
+  pays deaths only.
 * Under the menu the pad's presses aren't taken from the game's other systems as the keys' and
   the mouse's are (the demo reads the pad in few places).

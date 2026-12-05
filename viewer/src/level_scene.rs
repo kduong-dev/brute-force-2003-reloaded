@@ -1302,8 +1302,17 @@ impl SkyLayer {
 /// sky's origin (FUN_00177ba0 sets the instance's frame, FUN_00177d50 draws it at its position):
 /// every layer's mesh is in the model's frame at that origin, so the layers stay together as the
 /// sky tumbles (m09, m14, mp3).
-pub fn follow_sky(camera: Query<&GlobalTransform, With<Camera3d>>, mut sky: Query<(&SkyLayer, &mut Transform)>) {
-    let Some(eye) = camera.iter().next().map(|c| c.translation()) else { return };
+///
+/// The sky is centred on this frame's camera (#485): the camera's `Transform`, which the cameras
+/// set in Update or, the turret's view, in `TurretUpdate` (both before PostUpdate), is its place now;
+/// its `GlobalTransform` is the frame before's until the propagation after this system, so the frame after a cut drew the sky around the old camera
+/// (86 m away on #476's turret cut; no take shows the clouds jumping). The play app has a second
+/// `Camera3d`, a child of the main one at the same place (the order the two come in varies), so a
+/// camera without a parent is the one read, by its local place; a camera with a parent has no usable
+/// local place, so one alone is read by its global.
+pub fn follow_sky(camera: Query<(&Transform, &GlobalTransform, Option<&ChildOf>), With<Camera3d>>, mut sky: Query<(&SkyLayer, &mut Transform), Without<Camera3d>>) {
+    let root = camera.iter().find(|c| c.2.is_none()).map(|c| c.0.translation);
+    let Some(eye) = root.or_else(|| camera.iter().next().map(|c| c.1.translation())) else { return };
     for (s, mut tr) in &mut sky {
         tr.translation = s.at + Vec3::new(eye.x, 0.0, eye.z);
         tr.rotation = s.spin.rotation(s.time);
@@ -2149,6 +2158,32 @@ pub fn spawn_sky(commands: &mut Commands, sky: &SkyLayers) -> Vec<Entity> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The sky follows the camera's place of this frame, not of the frame before (#485): a camera
+    /// moved after the last propagation (its `GlobalTransform` still at the old place) puts the
+    /// sky around the new place.
+    #[test]
+    fn the_sky_follows_this_frames_camera() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        let layer = world.spawn((Transform::default(), SkyLayer { at: Vec3::new(1.0, -2.0, 3.0), spin: SkySpin { start: Vec3::ZERO, speed: Vec3::ZERO }, time: 0.0 })).id();
+        // the play app's second camera, a child of the main one, with the frame before's global place:
+        // spawned first, so it comes first in the query. Alone, its global place is the one read
+        let parent = world.spawn_empty().id();
+        let child = world.spawn((Camera3d::default(), Transform::default(), GlobalTransform::from(Transform::from_xyz(-86.0, 5.0, 2.0)), ChildOf(parent))).id();
+        world.run_system_once(follow_sky).unwrap();
+        assert_eq!(world.get::<Transform>(layer).unwrap().translation, Vec3::new(-85.0, -2.0, 5.0));
+        // the root camera, moved after the last propagation (its global place is the old one): its
+        // local place is the one read, though the child comes first
+        world.spawn((Camera3d::default(), Transform::from_xyz(100.0, 5.0, -40.0), GlobalTransform::from(Transform::from_xyz(-86.0, 5.0, 2.0))));
+        assert_eq!(world.query_filtered::<Entity, With<Camera3d>>().iter(&world).next(), Some(child), "the child is first in the query");
+        world.run_system_once(follow_sky).unwrap();
+        assert_eq!(world.get::<Transform>(layer).unwrap().translation, Vec3::new(101.0, -2.0, -37.0));
+        // the root alone: the same
+        world.despawn(child);
+        world.run_system_once(follow_sky).unwrap();
+        assert_eq!(world.get::<Transform>(layer).unwrap().translation, Vec3::new(101.0, -2.0, -37.0));
+    }
 
     /// A terrain vertex's tangent comes back to the world as its frame's x axis: a frame that
     /// turns the world's +y (the flat ground's normal) to +z and keeps +x gives +x, the way the

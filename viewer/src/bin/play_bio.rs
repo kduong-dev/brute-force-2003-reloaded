@@ -22,6 +22,14 @@
 //! is only placed when the level loads the explosion's type: m03_a has the barrels and the effect
 //! and no carrier, and vaporises with the effect alone (shotlist.md E1).
 //!
+//! **Whose carrier** (#492). It is the killing record's attacker's, and a radiation barrel's cloud
+//! names whoever broke the barrel (its break's effects are his, FUN_00156300; play_scenery.rs), so
+//! a body the cloud vaporises leaves the barrel's killer's carrier: x0.7 on his own side, his
+//! own-blast or friend's line for those it hurts, its kills his. From the code, not on a take. In a
+//! test session with instant kill on (`--test`'s default) a blast the controlled character owns
+//! kills every other unit it reaches (play_missile.rs `deal_blasts`), so there the carrier of a
+//! barrel he shot does too: a side effect of the test map (docs/scenery.md, "Who did it").
+//!
 //! **Not here** (#147's next slice): the bio build-up at char+0x554 and its decay, and with it the
 //! rule for a body already dead (a type-3 hit on a corpse vaporises it once the build-up passes
 //! half its max HP), which needs hits on corpses the demo doesn't deal; and the effect's user
@@ -151,7 +159,8 @@ fn take_vaporise(
     let blaster = game.0.weapons.get(&BLAST);
     for (at, killer, max_hp, own_team) in bodies {
         // the killer's side, for FUN_0004b9c0's x0.7 on its own bodies (`Hit::by`); the body's
-        // when the killer isn't in the world, the blast's when a barrel's cloud has none
+        // own when the killer isn't in the world or there is none (the cloud of a radiation barrel
+        // nobody broke: a cloud is the barrel's killer's, #492, play_scenery.rs)
         let team = killer
             .and_then(|w| {
                 std::iter::once(&*player)

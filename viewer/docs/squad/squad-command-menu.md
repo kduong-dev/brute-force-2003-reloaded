@@ -111,10 +111,14 @@
     the console's sRGB blend (drawn in linear light, a 0.3 s difference; the backdrop's is fitted
     for it, `backdrop_colour`: take01's picture under it is 0.29-0.30 of what it was at every
     level from a stored 24 to 128 against the code's 0.3137, the demo's now 0.30-0.31 from 48 to
-    160 where black at 1 - grey^2.2 gave 0.17 at 40, 0.23 at 73 and 0.25 at 108); what the cursor's
-    input lock (FUN_000be240's FUN_001e7850) and the player state +0xa0 bits 0 and 2 stop while
-    it's up: the demo takes the cursor's own keys only (E, Escape, the mouse buttons), WASD and
-    the mouse look still move Tex.
+    160 where black at 1 - grey^2.2 gave 0.17 at 40, 0.23 at 73 and 0.25 at 108); what the player
+    state +0xa0 bits 0 and 2, which FUN_000be240 clears, stop while it's up (with bit 2 clear the
+    controller jumps past its later sections, the items, fire and the rest, 0x1340ec; bit 0 is
+    tested in its look part, 0x133f70, not read further): the demo takes the cursor's own keys
+    only (E, Escape, the mouse buttons), WASD and the mouse look still move Tex. The cursor's
+    input lock (FUN_000be240's FUN_001e7850) is the second one and takes nothing away: it keeps
+    the game input on while the menu, fading out, still holds its first (#440; this list had it
+    among what the cursor stops).
 
   Test hooks: `BF_TEST_COMMAND="<s>:<what>[:<hold s>];..."` presses at each time, on the hooks'
   clock (the sim time plus the time the menu's pause held it): `<what>` a member (brutus /
