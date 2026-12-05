@@ -428,7 +428,7 @@ BF_TEST_GO_AT=99 BF_TEST_USE=2.0,0.6 BF_TURRET_LOG=1`.
   without first person, the frame back Hawk whole on her full boom.
   * Frame 161, the cut's, differed faintly in the clouds only (at most 27 of 255): the sky followed
     the camera of the frame before (`follow_sky` read its propagated global place). Fixed in #485:
-    it reads this frame's local one (docs/levels/sky.md).
+    it reads this frame's local one ([sky.md](../levels/sky.md)).
   * Frame 227 draws her head close on the camera's way back in, and her head is cut again at 15.27
     s (frame 228): first person's own return from another camera (play_first_person.rs
     `suspended`), not this ticket's.
