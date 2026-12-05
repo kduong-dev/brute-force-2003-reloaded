@@ -559,8 +559,11 @@ by more than 8 of 255, magenta: brighter).
   pixel in every frame of the walk. With the hook on both (the same line, 60; `headless_hook.png`, frames 21 and 32), every
   difference is darker (49 frames, none brighter): the head added to the shadow on the floor (main's has a gap there), and the
   neck's cap, seen from outside, in the shadow of the head that isn't drawn.
-* **The head not seen from the eyes**, looking down at 85 degrees (`BF_FIRST_PERSON=1 BF_CAMERA_YAW=2.6 BF_CAMERA_PITCH=-1.48`,
-  30, the four characters; `look_down_85_tex.png`, `look_down_85_brutus.png`): every difference from main is darker, the head's
+* **The head not seen from the eyes**, looking down (`BF_FIRST_PERSON=1 BF_CAMERA_YAW=2.6 BF_CAMERA_PITCH=-1.48`,
+  30, the four characters; `look_down_85_tex.png`, `look_down_85_brutus.png`; the start clamps that pitch to 60 degrees,
+  play.rs's start pitch, so these frames are at 60: the tester's check at a real 85 degrees uses the goto form,
+  `BF_TEST_GOTO=0,0,<gx>,<gz> BF_TEST_GO_AT=999 BF_CAMERA_PITCH=-1.48`, the feet in the picture, no head drawn, every
+  difference darker but Brutus's rail slivers, the same on sdm_e34 and the tutorial): every difference from main is darker, the head's
   shadow on the hands, the gun and the floor (28, 29, 29 and 30 frames of 30 differ for Tex, Brutus, Hawk and Flint), but for
   Brutus's: 118-1489 pixels a frame brighter in 7 frames, slivers along his gun's rails (`brutus_rail_sliver.png`); Tex's P runs
   below have 3-38 in 9 frames. They are the cut body's own shadow reaching past the whole body's (its cap and its clipped rim, whose
