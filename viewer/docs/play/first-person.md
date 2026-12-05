@@ -714,15 +714,19 @@ What they show:
   frames 40-50 is 3-27 per cent fired and 7-15 not, main's 3-17 and 9-13, the fourth round's 7-78 and 10-74; a slab of his
   shoulder plate is at the picture's top right for frames 40-42 fired (main's 40-41). Tex's roll fills the picture for frames
   44-48 without a shot (main's 42-48) and 46-48 fired (main's too), and his fired dodge keeps the barrel within 0.1 degrees
-  across of the line to where it is aimed, as the fourth round's; Flint's and Hawk's are main's within an arm's edge at the picture's left for a frame (48), and fired
-  their aim zooms with no gun, as main's. **The take-back's guard** (`aim_taken`): held to the spine's own turn, as the
-  reviewer proposed it, the view's carry left the barrel off the ray where the take-back went past the spine's turn to undo it,
-  2.8 degrees across for seven frames of Tex's fired dodge (2.80-3.20 s) and 3.2-4.2 for two to four frames as Tex, Brutus and
-  Flint rose from a kneel firing (3.60-3.67 s; the fourth round's under 1); past it by the view's own turn at most, the five
-  B2 scenes, both jumps, the kneel and rise and both sweeps log as the fourth round's, line for line on the four (36 scenes),
-  and no take-back is made with no turn of the spine. **With the view off the game is main's**: `tools/capture_diff.py frames`,
-  0 of the pictures differ on e34's fight, Tex's knelt shots and jump and Brutus's knelt shots and reload against main at
-  #486's merge.
+  across of the line to where it is aimed, as the fourth round's; Flint's and Hawk's are main's within an arm's edge at the
+  picture's left for a frame (48), and fired their aim zooms with no gun, as main's. A dive (`BF_TEST_DIVE=2.5` for the
+  dodge, 75; `dv0.png`, `dv3.png`, rows this build, main and the fourth round's): the body fills the picture from frame 43
+  (Brutus) or 48 (Tex) on, on all three. Over frames 40-66 the share of dark pixels is within 7 points of main's for Tex
+  (and 2 of the fourth round's), 16 for Flint and 12 for Hawk; Brutus's arms are elsewhere than main's (28 points under it to
+  49 over, his claw and forearm where main's has his plates; up to 21 over the fourth round's).
+  **The take-back's guard** (`aim_taken`): held to the spine's own turn, as the reviewer proposed it, the view's carry left
+  the barrel off the ray where the take-back went past the spine's turn to undo it, 2.8 degrees across for seven frames of
+  Tex's fired dodge (2.80-3.20 s) and 3.2-4.2 for two to four frames as Tex, Brutus and Flint rose from a kneel firing
+  (3.60-3.67 s; the fourth round's under 1); past it by the view's own turn at most, the five B2 scenes, both jumps, the kneel
+  and rise and both sweeps log as the fourth round's, line for line on the four (36 scenes), and no take-back is made with no
+  turn of the spine. **With the view off the game is main's**: `tools/capture_diff.py frames`, 0 of the pictures differ on
+  e34's fight, Tex's knelt shots and jump and Brutus's knelt shots and reload against main at #486's merge.
 
 ### The clips' arms, shifted up (#482)
 
