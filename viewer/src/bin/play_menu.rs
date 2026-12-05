@@ -1136,19 +1136,22 @@ fn leave_boot(mut commands: Commands, time: Res<Time>, done: Option<ResMut<BootD
         super::briefing::start(&mut commands, &mut next, r.mission, r.zone, r.list, r.then);
         return;
     }
-    let playing = next_movie(&mut commands, &mut opening, &mut images, &mut sources, &ui);
+    let playing = next_movie(&mut commands, &mut opening, &mut images, &mut sources, &ui, "opening movie sound");
     next.set(if playing { super::AppState::Intro } else { super::AppState::Menu });
 }
 
 /// Play the next opening movie with its sound (the last one's sound stops); false if none is left.
-fn next_movie(commands: &mut Commands, opening: &mut Opening, images: &mut Assets<Image>, sources: &mut Assets<AudioSource>, ui: &Ui) -> bool {
+/// `what` names the sound in `BF_SOUND_LOG` ("opening movie sound", or the credits').
+fn next_movie(commands: &mut Commands, opening: &mut Opening, images: &mut Assets<Image>, sources: &mut Assets<AudioSource>, ui: &Ui, what: &str) -> bool {
     let Some(clip) = opening.0.pop_front() else { return false };
     let Some(first) = clip.frames.image(0) else { return false };
     let image = images.add(first);
     commands.entity(ui.movie).insert((ImageNode::new(image.clone()), Visibility::Inherited));
     if let Some(a) = clip.audio {
         let sound = sources.add(AudioSource { bytes: Arc::from(a.into_boxed_slice()) });
-        commands.spawn((AudioPlayer::new(sound), PlaybackSettings::DESPAWN, BootPart, OpeningSound));
+        if sound_started(what) {
+            commands.spawn((AudioPlayer::new(sound), PlaybackSettings::DESPAWN, BootPart, OpeningSound));
+        }
     }
     commands.insert_resource(Movie { frames: Arc::new(clip.frames), clock: 0.0, shown: 0, image, fps: OPENING_FPS, looping: false });
     true
@@ -1171,7 +1174,7 @@ fn end_intro(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mouse: Res
     for e in &sounds {
         commands.entity(e).despawn();
     }
-    if !next_movie(&mut commands, &mut opening, &mut images, &mut sources, &ui) {
+    if !next_movie(&mut commands, &mut opening, &mut images, &mut sources, &ui, "opening movie sound") {
         next.set(super::AppState::Menu);
     }
 }
@@ -1220,7 +1223,7 @@ fn finish_credits(mut commands: Commands, asked: Option<Res<CreditsAsked>>, part
     match clip {
         Some(clip) => {
             opening.0.push_back(clip);
-            next_movie(&mut commands, &mut opening, &mut images, &mut sources, &ui);
+            next_movie(&mut commands, &mut opening, &mut images, &mut sources, &ui, "credits movie sound");
         }
         // (none: the menu opens again straight away)
         None => eprintln!("menu: no frames in ../decompiled/movies/{CREDITS} (see docs/menu.md)"),
@@ -1271,8 +1274,10 @@ fn open_menu(mut commands: Commands, mut images: ResMut<Assets<Image>>, media: R
              ret: Option<Res<Return>>, credits: Option<Res<FromCredits>>, load: Option<Res<LoadNext>>, mut next: ResMut<NextState<super::AppState>>) {
     commands.insert_resource(ClearColor(Color::BLACK));
     if let (Some(m), None) = (&media.music, &load) {
-        commands.spawn((AudioPlayer::new(m.clone()), PlaybackSettings { volume: Volume::Linear(MUSIC_VOLUME), ..PlaybackSettings::LOOP },
-                        Music, MenuPart));
+        if sound_started("menu music") {
+            commands.spawn((AudioPlayer::new(m.clone()), PlaybackSettings { volume: Volume::Linear(MUSIC_VOLUME), ..PlaybackSettings::LOOP },
+                            Music, MenuPart));
+        }
     }
     let first = media.frames.image(0).unwrap_or_default();
     let movie_image = images.add(first);
@@ -1340,9 +1345,23 @@ fn close_menu(mut commands: Commands, parts: Query<Entity, With<MenuPart>>, mut 
     scale.0 = 1.0;
 }
 
+/// Whether a front-end sound starts: false under `BF_MUTE` (#447: the front end didn't read it, so a
+/// muted agent run that reached the menus played the menu music on the PC). `BF_SOUND_LOG=1`
+/// prints each one, as the in-game sound's log does (play.rs `play_sounds`), and whether it played.
+fn sound_started(what: &str) -> bool {
+    let muted = std::env::var("BF_MUTE").is_ok();
+    if std::env::var("BF_SOUND_LOG").is_ok() {
+        println!("menu sound: {what}{}", if muted { " (BF_MUTE: not played)" } else { "" });
+    }
+    !muted
+}
+
+/// Play a menu sound (`sound` an id in the menu's `Sfx` table); none under `BF_MUTE`.
 fn play(commands: &mut Commands, sfx: &Sfx, sound: u32) {
     if let Some(s) = sfx.0.get(&sound) {
-        commands.spawn((AudioPlayer::new(s.clone()), PlaybackSettings::DESPAWN));
+        if sound_started(&format!("{sound:08x}")) {
+            commands.spawn((AudioPlayer::new(s.clone()), PlaybackSettings::DESPAWN));
+        }
     }
 }
 
