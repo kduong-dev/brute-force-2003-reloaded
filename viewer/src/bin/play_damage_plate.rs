@@ -1,5 +1,6 @@
 //! The damage plate (#228, the tutorial's step 9 of #28; viewer/docs/triggers/the-damage-plate.md,
-//! "The damage plate"): a proximity detector that hurts what's in it while it's enabled. A child of
+//! "The damage plate"): a plate detector (a box of its `size`) that hurts what's in it while it's
+//! enabled. A child of
 //! play_triggers.rs: its class is the runtime's detector (`ClassState::Detector` with its
 //! `damage`), and its system deals the hits to the characters. Written from default.xbe's code;
 //! take15 (B2) measures it.
@@ -8,7 +9,8 @@
 //! 0x134-byte object, FUN_001fa890, vtable 0x3967c8; its parser FUN_001fa8f0 runs the plate
 //! detector's, FUN_001f9d40, which reads `size`, then `damage-type` +0x130, h_e022d922 +0x12c and
 //! h_18499bb9 +0x128; its constructor: amount 0, falloff 0, damage-type 1): a plate detector (its
-//! box of half-extents `size` in the trigger's frame, its occupants and their ENTER / EXIT as any
+//! box of half-extents `size` in the trigger's frame, its occupants (the bodies touching it:
+//! play_triggers.rs `touches`, a guess for the game's bone bodies) and their ENTER / EXIT as any
 //! detector's), whose update (0x1fa990) runs the detector's (FUN_001f9680) and then, while it's
 //! enabled, FUN_001f8510: for every occupant in its list (+0xdc: from its first frame in the
 //! volume, until 0.2 s after it leaves) that's in the world and not dead, the amount x the falloff
@@ -224,5 +226,18 @@ mod tests {
         let (volume, inv) = (Volume::Plate(Vec3::new(88.0, 5.0, 12.0)), at.inverse());
         assert!(inside(volume, &at, &inv, &actor_at(Vec3::new(-96.4, 29.6, -1.1 + 50.0))));
         assert!(!inside(volume, &at, &inv, &actor_at(Vec3::new(-96.4 + 50.0, 29.6, -1.1))));
+    }
+
+    /// sdm_m07's lava strip (10 1 3 at (-141.3, 49.17, 50.38), x axis (0.90, 0, -0.43): data): a
+    /// character standing 1 cm above its top face (feet 50.182, top 50.1715) is in it (`touches`),
+    /// one 10 cm above is not, and 8 m across is not.
+    #[test]
+    fn a_body_resting_on_the_top_face_touches_the_box() {
+        let at = Mat4::from_cols(Vec3::new(0.90, 0.0, -0.43).normalize().extend(0.0), Vec4::Y, Vec3::new(0.43, 0.0, 0.90).normalize().extend(0.0),
+                                 Vec3::new(-141.3, 49.17, 50.38).extend(1.0));
+        let (volume, inv) = (Volume::Plate(Vec3::new(10.0, 1.0, 3.0)), at.inverse());
+        assert!(touches(volume, &inv, &actor_at(Vec3::new(-141.3, 50.182, 50.38))));
+        assert!(!touches(volume, &inv, &actor_at(Vec3::new(-141.3, 50.27, 50.38))));
+        assert!(!touches(volume, &inv, &actor_at(Vec3::new(-141.3 + 0.43 * 8.0, 50.182, 50.38 + 0.90 * 8.0))));
     }
 }

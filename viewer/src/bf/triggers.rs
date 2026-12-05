@@ -536,12 +536,13 @@ impl Volume {
 /// the box's shape #487; see `PlateDamage`).
 pub const H_DAMAGE_PLATE: u32 = 0x1308_18C0;
 /// A plate's `size` without one (half-extents, m): the plate detector's constructor FUN_001f9950
-/// sets +0x118..+0x120 to 2 2 2 before the parser (todo/m09-axe-doors leads §10). All 19 of the
-/// data's damage plates carry a `size`, so this only stands for the game's default.
+/// sets +0x118..+0x120 to 2 2 2 before the parser (the plain plate's FUN_001f98f0 does the same;
+/// todo/m09-axe-doors leads §10). Every plate in the data carries a `size`, so this only stands
+/// for the game's default.
 const PLATE_DEFAULT_SIZE: f32 = 2.0;
-/// The damage plate's h_18499bb9 (+0x120, 0x1fa7a8): `PlateDamage::amount`.
+/// The damage plate's h_18499bb9 (+0x128, parsed at 0x1fa958 in FUN_001fa8f0): `PlateDamage::amount`.
 const H_PLATE_AMOUNT: u32 = 0x1849_9BB9;
-/// The damage plate's h_e022d922 (+0x124, 0x1fa783): `PlateDamage::falloff`.
+/// The damage plate's h_e022d922 (+0x12c, parsed at 0x1fa933 in FUN_001fa8f0): `PlateDamage::falloff`.
 const H_PLATE_FALLOFF: u32 = 0xE022_D922;
 /// A radar-trigger's h_e2145a6c (+0x44, its parser 0x2071dd): the time (s) its objects' contact
 /// blinks for (FUN_0015b310 keeps the larger at the object's +0x10c).
@@ -994,7 +995,8 @@ fn class(e: &Element) -> Class {
     } else if tag == h("plate-detector") || tag == h("proximity-detector") || tag == H_DAMAGE_PLATE {
         let volume = if tag == h("plate-detector") {
             let s = floats(e.child(h("size")));
-            Volume::Plate(if s.len() >= 3 { Vec3::new(s[0], s[1], s[2]) } else { Vec3::ONE })
+            // (the constructor FUN_001f98f0 sets 2 2 2 before the parser; every plate in the data has a size)
+            Volume::Plate(if s.len() >= 3 { Vec3::new(s[0], s[1], s[2]) } else { Vec3::splat(PLATE_DEFAULT_SIZE) })
         } else if tag == H_DAMAGE_PLATE {
             // (a plate detector underneath, FUN_001fa8f0 -> FUN_001f9d40: its `size` is the box's
             // half-extents, no `radius` anywhere in the 19 plates)

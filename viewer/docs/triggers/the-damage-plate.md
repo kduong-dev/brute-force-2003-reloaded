@@ -22,11 +22,25 @@ h_f7cee13f, a `<size>` and a phantom surface, no `radius`; all 41 `<h_0adb4e81>`
   constructor's 2 2 2 when it gives none; all 19 give one). The tutorial's plate is 4 2 4: a
   character 3 m from its middle along x is in it, one 4.7 m out is not (#228's 5 m sphere had
   both).
+* **Who is in the box** (`touches` in play_triggers.rs, damage plates only; the plain plate
+  detectors keep `inside`'s sampled test): the game's phantom counts a character when one of its
+  object or bone bodies touches the box (listener 0x1f9b60, PID_OBJECT / PID_BONE, Ipion
+  mindist <= 0), so a body resting on the box's top face is in it. The demo has no bone bodies;
+  its stand-in is the character's cylinder axis (feet to `height`) against the box grown by the
+  body's radius (0.4) sideways and by `PLATE_TOUCH` (5 cm) up and down, the edges inclusive.
+  **A guess, pending footage.** The 5 cm is what sdm_m07's lava strip needs: its
+  trigger_damage_plate443 (h_fa1dd1ff, 10 1 3, FLAME 200, enabled at the start, turned: x axis
+  (0.90, 0, -0.43), at (-141.3, 49.17, 50.38)) has its box top at 50.1715 and the demo stands
+  feet at 50.182, 1 cm above, where the sampled test missed it (the strip hurt nothing; on main
+  the 5 m sphere killed in 0.6 s). Nothing else moved: `touches` differs from `inside` only
+  within those 5 cm.
 * **Its falloff radius** (vtable +0x64, 0x1f8830) is the larger of `size`'s x and z
-  (`Volume::falloff_radius`): e16's h_eb804541 (2 2 2, FLAME 20, falloff 1) deals half its
-  amount 1 m from its middle. The 19 plates are in 10 levels, among them m14_c's kill floors
+  (`Volume::falloff_radius`): e16's h_eb804541 (2 2 2, FLAME 20, falloff 1) has a radius of 2 m,
+  so it deals half its amount 1 m from its middle. (The distance is 3D to the occupant's feet, and
+  that plate's middle is 1.75 m above its floor: a standing character gets 0.125 of the amount
+  at most and nothing farther than about 0.97 m sideways.) The 19 plates are in 10 levels, among them m14_c's kill floors
   (88 5 8, BALLISTIC 100000) and mp6's 64 4 64 (BIOREACTIVE 40).
-* **While it's enabled** each occupant (from its first frame in the sphere until 0.2 s after it
+* **While it's enabled** each occupant (from its first frame in the box until 0.2 s after it
   leaves) that's a living character in the world takes `amount` (h_18499bb9, +0x128) x the
   falloff (h_e022d922, +0x12c, FUN_001f8420: 0 all of it; 1 (1 - d / r) and 2 (1 - d / r)^2;
   3 all of it to r / 2, then 1 - 2 (d / r - 0.5); none beyond r) x dt each frame, of its
@@ -66,6 +80,22 @@ first frame (4000 of BALLISTIC 100000 after the squad's factor, "hurts tex by 40
 build does nothing there. Unit tests in play_damage_plate.rs: the falloff radius (x or z,
 whichever is larger; half the amount at 1 m for a 2 m radius, falloff 1) and the box in its
 frame (the tutorial's 3 / 4.7 m, a turned 88 5 12 box reaching 50 m along its long side).
+**More live results (the #487 tester's probes, `BF_COMBAT_LOG` from a character put at a point by
+`BF_TEST_GOTO` with a height, new build against main's).** The tutorial's plate is edged at 4.4 m
+(the half-extent 4 plus the body's 0.4) on both axes: hits at 3.0, 4.0, 4.3 m, none at 4.5 and
+4.7, each way. m14_c's 281 (88 5 8) hurts at 74 to 87.4 m along x and not at 89.4, and not where
+the floor is under its bottom (y 18.5 to 20.1 against 22.2); the turned 284 and 285 hurt along
+their long side (z: 78.9, 38.9, 21 m; 57.6 m) and not past their short sides or under their
+bottoms (floor 18.75 and 20.75). e40's h_fae4392a (7 5 17, turned) hurts on its x axis to 6.4 m
+and not at 8.5, and on its long axis to 15 m and not from 17.5 (the body included); mp6's
+64 4 64 hurts at its corner regions and nowhere outside; e16's h_eb804541 deals 0.10 a frame
+at most (0.125 of its amount); e23's h_199bf3e2 (disabled) has its box under the floor now, where
+the old sphere reached up through it. #487's review round: sdm_m07's strip (`BF_NO_SQUAD=1
+BF_MAP=sdm_m07 BF_TEST_GOTO=<x>,<z>,<x>,<z>,53.2`, plate 443) hurts at its middle, 2 m across
+either way and 5 m along it either way (13.33 a frame, FLAME 200 a second, from 0.00 s), and
+nothing 9 m along it (the floor climbs to 50.25 and 50.71, above the box top 50.17 plus 5 cm),
+3.2 m or 8 m across (the strip's edges are 0.2 and 0.36 m higher than its floor). Every other
+probe above is the same as the build before `touches` (only the sdm_m07 ones moved).
 e34 and sdm_e34 (no plates) match the old build frame for frame. Not tried live: a plate
 with a falloff, mp6's, the other levels' (e40's h_fae4392a takes any character: NPC victims are
 #488's).

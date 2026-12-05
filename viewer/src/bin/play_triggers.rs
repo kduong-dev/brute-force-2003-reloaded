@@ -927,6 +927,45 @@ fn inside(volume: Volume, at: &Mat4, inv: &Mat4, a: &Actor) -> bool {
     }
 }
 
+/// How far (m) a damage plate's box may be from a character's body and still count it (the
+/// sphere-rest of Ipion's contact, 0x1f9b60 `mindist <= 0`, that the demo's cylinder lacks). A GUESS,
+/// not measured: the demo stands feet 1 cm above a box's top face on sdm_m07's lava strip
+/// (feet 50.182, top 50.1715), where the game's bodies rest in contact; 5 cm covers that and is far
+/// under any box's thickness. Applied on the box's vertical axis only.
+const PLATE_TOUCH: f32 = 0.05;
+
+/// Whether a character's body meets a damage plate's box (the plate detector's phantom, whose
+/// listener 0x1f9b60 counts a character when one of its object or bone bodies touches it,
+/// PID_OBJECT / PID_BONE, mindist <= 0: so a body resting on the box's top face is in it). The
+/// demo has no bone bodies: its stand-in is the character's cylinder, the axis from its feet to
+/// `height` against the box (half-extents `size`, in its frame by `inv`) grown by the body's
+/// radius sideways, as `inside` has it, and by `PLATE_TOUCH` up and down, the edges inclusive.
+/// A guess standing in for the bone bodies (#487 review, B1). A sphere has none: a damage sphere
+/// isn't run.
+fn touches(volume: Volume, inv: &Mat4, a: &Actor) -> bool {
+    let Volume::Plate(size) = volume else { return false };
+    let half = Vec3::new(size.x + a.radius, size.y + PLATE_TOUCH, size.z + a.radius);
+    let (p, q) = (inv.transform_point3(a.feet), inv.transform_point3(a.feet + Vec3::Y * a.height));
+    // (the slab test of the segment p-q against the grown box)
+    let (mut t0, mut t1) = (0.0_f32, 1.0_f32);
+    for k in 0..3 {
+        let (d, lo, hi) = (q[k] - p[k], -half[k], half[k]);
+        if d.abs() < 1e-9 {
+            if p[k] < lo || p[k] > hi {
+                return false;
+            }
+        } else {
+            let (a0, a1) = ((lo - p[k]) / d, (hi - p[k]) / d);
+            t0 = t0.max(a0.min(a1));
+            t1 = t1.min(a0.max(a1));
+            if t0 > t1 {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 /// Whether `run` stands this frame. `modal`: a modal menu holds the game's clock (`modal_pause`);
 /// `pending`: the frame brought input only `run` reads (`HintWorld::pending`). The first frame of a
 /// modal pause runs and sets `stood`, the frames after it stand unless they are `pending`, and a
@@ -2362,9 +2401,12 @@ impl Triggers {
             }
         };
         let Some(at) = self.live[i].t.transform else { return };
-        let ClassState::Detector { volume, filter, .. } = &self.live[i].state else { return };
+        let ClassState::Detector { volume, filter, damage, .. } = &self.live[i].state else { return };
         let inv = at.inverse();
-        let now: Vec<u32> = actors.iter().filter(|a| passes(filter, a) && inside(*volume, &at, &inv, a)).map(|a| a.name).collect();
+        // (a damage plate's occupants are the bodies that touch its box, `touches`; a plain
+        // detector's keep the sampled test, `inside`)
+        let hit = |a: &Actor| if damage.is_some() { touches(*volume, &inv, a) } else { inside(*volume, &at, &inv, a) };
+        let now: Vec<u32> = actors.iter().filter(|a| passes(filter, a) && hit(a)).map(|a| a.name).collect();
         self.occupancy(i, dt, &now, silent);
         // a damage plate, enabled: its occupants hurt (0x1fa990 -> FUN_001f8510)
         if self.live[i].enabled {
