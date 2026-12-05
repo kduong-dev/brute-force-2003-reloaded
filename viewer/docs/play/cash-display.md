@@ -5,8 +5,9 @@
 `play_cash_display.rs`: the green "+ 780" that rises above the radar when a kill pays, the green
 "+ 3000" of an objective, the pale "+ 300" of a squadmate's kill and the dark red "- 3000" of a
 squad member's death, from the game's cash display widget (FUN_000b1a00 and its fifteen text
-widgets; [code-map](../code-map/hud.md), "The cash display"). The campaign's cash
-([campaign.md](../campaign.md), "The cash") hands it every amount it adds.
+widgets; their rows are in the HUD's [code map](../code-map/hud.md): FUN_000b1a00, FUN_000b1bb0,
+FUN_000b1d70, 0xb1e70 ...). The campaign's cash ([campaign.md](../campaign.md), "The cash") hands
+it every amount it adds.
 
 * **What it is.** A container widget of the player's HUD (class h_f0bc0b1b, vtable 0x3a0004:
   FUN_000b1a00; update 0xb1ac0) holding a ring of 15 text widgets (FUN_000b1a40 makes them,
@@ -40,9 +41,12 @@ widgets; [code-map](../code-map/hud.md), "The cash display"). The campaign's cas
   player's own when that is the human-controlled character (`Player::killer`, set in `take_hit`
   from `Cause::by`), and with any other attacker (an AI squad member, an enemy, nobody) every
   human display shows it as another's. (With a human's character as the attacker only that
-  human's display takes it: FUN_0005c730 skips the others. The demo has the one player.) The second share (to-own, h_199ff965: a squad member's
-  penalty) passes attacker 0 (0x157243): always another's, dark red, **also for the controlled
-  character's own death** (#145's take15: Hawk, controlled, dies and the "- 3000" is dark red).
+  human's display takes it: FUN_0005c730 skips the others. The demo has the one player.) The
+  second share (to-own, h_199ff965: a squad member's penalty) passes attacker 0 (0x157243):
+  always another's, dark red, **also for the controlled character's own death**. That rule is the
+  code's: the footage agrees where it shows a penalty (the Friendly Fire 2 and Sonic Grenade
+  videos), but #145's take15, where the controlled Hawk dies to a staged `!hit hawk 9999`, has no
+  attacker, so it can't tell the second share's rule from the first's.
   A score-trigger's amount is always the player's own. Checked on the takes: the pale "+ 600" of
   #233's take24 (its notes: the squad's blue tracers damaged the turret, Tex, the controlled
   character, was its target), the pale "+ 180" of the tutorial's take12, the green "+ 780" /
@@ -51,9 +55,10 @@ widgets; [code-map](../code-map/hud.md), "The cash display"). The campaign's cas
   * The container is at the safe area's left + 5.0 and bottom - 148.0, each truncated: (56, 291)
     with the shipped margins (`container_at`; FUN_000b2870 / FUN_000b2770), plus 33 or 65 in a
     view under 600 x 400 and 64 in the deathmatch's mode (not made: one full screen).
-  * A shown popup (age over 0) ages by the frame's time and ends past its life: age, value and
-    own flag go back to 0 and the widget is hidden. The clock stands still while the game is
-    paused: take12's "+ 180" stood still 2.5 s of video through a pause and went on.
+  * A shown popup (age over 0) ages by the game frame's time (the demo's 1/30 s, "Game frames"
+    below) and ends past its life: age, value and own flag go back to 0 and the widget is hidden.
+    The clock stands still while the game is paused: take12's "+ 180" stood still 2.5 s of video
+    through a pause and went on.
   * Its alpha is trunc(255 x clamp((1 - age / 1.6) x 6, 0, 1)) (FUN_000b1f80): whole for the
     first 1.33 s, out over the last 0.27 s.
   * Its y under the container's is -(trunc(96 x (age / 1.6)^2) + its height) (FUN_000b1fd0): 96
@@ -74,7 +79,23 @@ widgets; [code-map](../code-map/hud.md), "The cash display"). The campaign's cas
   0, 1, 2, 3, 4, 5); the demo's frames give the same list (below). The tutorial's take12 "+ 3000"
   is a widget already used: its first 10 video frames, 5 game frames at the take's 2.1, are at the
   first height (the ages 0.01, 0.043, 0.077, 0.11, 0.143; the first with a rise of 1 is 0.177),
-  where an update before the draw would give 4.
+  where an update before the draw would give 4. Those frames rest on the widget being made with
+  the empty string (FUN_000b1a40 gives FUN_000bb9d0 the string id 0x0c07b477, which the string
+  table's line 147 in string-table-en.xml, `value=""`, defines): its measured height is 0 until
+  FUN_000b1d70 gives it a text. Inferred from the code and confirmed by the two low frames.
+* **Game frames (not in the code: the demo's own step).** The game's HUD updates once a game
+  frame, 30 a second, so the two low frames last 67 ms. The demo's frames are not game frames: a
+  capture steps 1/15 s by default (`BF_CAPTURE_FPS`), a live run about 1/60. Counted in demo frames
+  the low start would be 133 ms at 15 fps and 33 ms at 60 Hz. So `Pool::advance` runs the pool in
+  game frames of 1/30 s: a demo frame completes none, one or several (every other frame at 60
+  Hz, two at 15 fps), each updates the widgets and then takes the amounts waiting, and the
+  frame draws the last one's state (`GAME_FRAME`, `TICK_SLACK`; an amount waits at most one game
+  frame, 33 ms). The low start is four demo frames at 60 fps (the console videos' four), two at
+  30 and one at 15 (the frame holds the set and the first update, and shows the second's state).
+  The 1/30 s is measured (the 60 Hz videos hold each state two video frames), not read from the
+  code, and the game's own frame time varies a little (take12's was 35 ms). The popup moves in
+  30 Hz steps at any display rate, as the console's does. Nothing owed while no popup shows: a
+  scene with none runs as before.
 * **The look.** The body font at 12 points, left-aligned at the container's x, with the one-unit
   0a0a0a shadow at half the alpha every record text has, as a node of the HUD (`HudRoot`), so the
   HUD's letterbox fade and the editor's hide take it. The glyphs' extent: 56.0-112.0 for
@@ -88,7 +109,8 @@ widgets; [code-map](../code-map/hud.md), "The cash display"). The campaign's cas
 No hook of its own: a kill, a squad member's death or an objective in a mission makes the popup.
 `BF_CASH_LOG=1` (campaign.md) also prints each amount handed over (`cash display: +780, the
 player's own`) and each popup taken or merged. All with `BF_MUTE=1 BF_BACKGROUND=1`,
-`BF_CAPTURE=<dir> BF_CAPTURE_FPS=30` (the game's step) and `-- --test` after `bf_play`:
+`BF_CAPTURE=<dir> BF_CAPTURE_FPS=30` (the game's step; 60 lines the frames up with the console
+videos' 60 Hz, the default 15 holds two game frames in each) and `-- --test` after `bf_play`:
 
 ```sh
 # the player's own kill, green "+ 780" at 1.13 s (a frozen Shrike Heavy; the Shrike types are named
@@ -124,8 +146,13 @@ the VM's minus its gdb pauses: the popup's first frame is held 19 video frames):
 * **A squad member's death, "- 3000"** (the Friendly Fire 2 + Death Cam video at 28.33 s and the
   Sonic Grenade video at 11.72 s, against `BF_TEST_DIE=1`): the two low frames, the three at
   the first height and the same rise; the colour (90, 10, 10) over the picture, the "-" short at
-  the left, the digits' shadow; the popup's x 56-112. #145's take15 (the controlled Hawk's death)
-  is the same dark red.
+  the left, the digits' shadow; the popup's x 56-112. #145's take15 (the controlled Hawk's death,
+  a staged hit with no attacker) is the same dark red.
+* **The low start at three frame rates** (the game-frame stepping; `BF_TEST_DIE=1` captured at
+  `BF_CAPTURE_FPS` 60, 30 and 15, against the Sonic Grenade video's popup at 11.72 s): the video
+  holds the popup low for 4 video frames and then up; the demo at 60 fps is low for 4 frames then
+  up, at 30 fps for 2 and at the default 15 fps for 1, the same 67 ms. At 30 fps the frames are
+  the ones the earlier sheets showed.
 * **Another's gain** (the tutorial's take12 "+ 180", three Red Hand kills of 60 in one frame:
   the end screen counts 24 of them) against the e40 recipe's "+ 300": the same pale blue
   (192, 215, 255), size and place; #233's take24's "+ 600" for the AI squad's turret kill too.
@@ -153,8 +180,16 @@ the VM's minus its gdb pauses: the popup's first frame is held 19 video frames):
   for an object (play_scenery.rs `damage`: the sweeps, the blasts and the missiles' `ObjectHits`
   don't say who), so `object_award` gives the player's own, a GUESS. #233's take24 shows the AI
   squad's kill pale; the player's would be green.
+* **A kill by a turret the player operates** shows as the player's own too: play_turret_gun.rs
+  gives the bolt it fires the player as its owner (its `Launcher`), so `Player::killer` is the
+  player and the popup is green. Whether the game's bolt names the operator or the turret (an
+  object, not a character: FUN_0005be70 finds no member, so another's, pale) is not traced.
 * **The split-screen sizes**: the rise halved in a view under 600 x 400, the container's +33 /
   +65 (and the match's +64) aren't made: the demo has the one full screen.
+* **A sum of exactly 0** (an amount merged with its opposite, which nothing makes): FUN_000b1d70
+  negates the value before it formats it for a sum of 0 or less (`fchs` at 0xb1deb), so the
+  game likely prints "-0" in the eight places for 0, where `text_of` prints a "-" and a 0. Not
+  checked.
 * **`BLEND_POWER` 1.4** is a fit (the HUD fade's), checked on take12's last 0.27 s only.
 * The first-frame alpha of a widget used before is the last update's (255), as the code says,
   not seen on a take (a reused widget's first frame is at its normal place in take12).

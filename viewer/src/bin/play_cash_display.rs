@@ -1,7 +1,8 @@
 //! The cash display (#176; viewer/docs/play/cash-display.md): the "+ 300" that rises above the
 //! radar when a kill pays, the "+ 3000" of an objective, and the red "- 3000" of a squad member's
-//! death. Written from the code (the addresses are in viewer/docs/code-map/hud.md, "The cash
-//! display"); the takes and the Friendly Fire 2 video measured the look.
+//! death. Written from the code (the rows of its functions are in viewer/docs/code-map/hud.md,
+//! the HUD's file: FUN_000b1a00, FUN_000b1bb0, FUN_000b1d70, 0xb1e70 ...); the takes and the
+//! Friendly Fire 2 video measured the look.
 //!
 //! **What it is.** A container widget of the player's HUD (class h_f0bc0b1b, vtable 0x3a0004:
 //! FUN_000b1a00, its update 0xb1ac0) holding a pool of 15 text widgets (FUN_000b1a40, FUN_000b1c70
@@ -58,6 +59,16 @@
 //! two game frames (ink top 294.7 and 295.0 for 4 video frames: 2 + 2 in the Sonic Grenade's
 //! pairs), then the 275.0 of three, as the ages 0.077, 0.11 and 0.143 give, then 274.0.
 //!
+//! **Game frames.** The game's HUD updates once a game frame, 30 a second, so those two low frames
+//! last 67 ms. Counted in the demo's frames they would be 133 ms at the capture's default 15 fps
+//! and 33 ms live at 60 Hz. So the pool is stepped in game frames of 1/30 s (`GAME_FRAME`,
+//! `Pool::advance`): a demo frame completes none, one or several of them (every other frame at
+//! 60 Hz, two at 15 fps), each runs the widgets' update and then takes the amounts that are
+//! waiting, and the frame draws what the last one left. An amount waits for the next game frame,
+//! at most 33 ms. The low start is then four frames at a capture's 60 fps (the console videos'
+//! four), two at 30 fps and one at 15 (that frame holds both game frames and shows the state of
+//! the second, the first update).
+//!
 //! **The look.** The body font h_0c626fd5 at 12 points (the widget is made at 16, FUN_000bb4d0,
 //! and FUN_000bb600 sets 12: `BODY12`), left-aligned at the container's x, with the one-unit
 //! 0a0a0a shadow at half the alpha every record text has. It is a node of the HUD, so the HUD's
@@ -67,14 +78,23 @@
 //!  * The deathmatch's kill message (FUN_00125f40 in a mode that isn't the campaign: a name and
 //!    a weight in the same container through the non-merging FUN_000b1b80 and FUN_000b1cc0) isn't
 //!    made: the match (play_match.rs) keeps no killer for a kill, only the player's side's count.
-//!  * A turret's kill shows as the player's own: the demo keeps no attacker for an object
-//!    (play_flags.rs `object_award`), a guess.
+//!  * A turret's or other object's kill shows as the player's own: the demo keeps no attacker for
+//!    an object (play_flags.rs `object_award`), a guess. #233's take24 shows an AI squad member's
+//!    turret kill pale.
+//!  * A kill by a turret the player operates shows as the player's own too: play_turret_gun.rs
+//!    makes the player the bolt's owner (its `Launcher`), so `Player::killer` is the player.
+//!    Whether the game's bolt names the operator or the turret (an object, which isn't a
+//!    character, so another's) is not traced.
 //!  * The split-screen sizes (the halved rise, the +33 and +65, the deathmatch's +64) aren't made:
 //!    the demo has the one full screen.
+//!  * A sum of exactly 0 (a merge of an amount and its opposite, which nothing makes): the game
+//!    negates the value before it formats it (`fchs` at 0xb1deb), so it likely prints "-0" in the
+//!    eight places, where `text_of` prints a "-" and a 0. Not checked.
 //!
 //! Test hooks: none of its own: a kill (`BF_TEST_FIRE` at a test map's enemy), a squad member's
 //! death (`BF_TEST_DIE`, `BF_TEST_KILL`) and an objective (`BF_TRIGGER_FIRE`) in a mission make
-//! the popups. BF_CASH_LOG=1 also prints each popup taken, merged or finished.
+//! the popups. BF_CASH_LOG=1 also prints each amount handed over and each widget it is taken
+//! into or merged into.
 
 use bevy::app::MainScheduleOrder;
 use bevy::ecs::schedule::ScheduleLabel;
@@ -92,6 +112,18 @@ const WINDOW: f32 = 0.4;
 const FIRST_AGE: f32 = 0.01;
 /// A popup's life (s): the widget's +0x54 = 0x3fcccccd = 1.6 (FUN_000b1c70).
 const LIFE: f32 = 1.6;
+/// The game's frame (s): the console runs 30 frames a second, and the HUD's update takes each
+/// frame's time. Measured, not read from the code: the Friendly Fire 2 and Sonic Grenade videos
+/// (60 Hz captures) hold each state of the popup for two video frames, and the tutorial's take12
+/// (a capture that runs a little slow) has 2.1 video frames, 35 ms, to a game frame.
+/// `Pool::advance` steps the pool in these, so the popup's two low first frames last the same
+/// 67 ms at any frame rate.
+const GAME_FRAME: f32 = 1.0 / 30.0;
+/// The slack (s) `Pool::advance` gives a game frame: a demo frame that is one to within rounding
+/// (the capture's 1/30 s as an f32, or a live 33.33 ms) completes it, and doesn't leave it for
+/// the next demo frame. 10 microseconds: far above the f32's error at these sizes, far under any
+/// real frame.
+const TICK_SLACK: f32 = 1e-5;
 /// How far a popup rises over its life (units): the widget's +0x50 = 0x42c00000 = 96.0
 /// (FUN_000b1c70), as t squared of the life (FUN_000b1fd0).
 const RISE: f32 = 96.0;
@@ -100,8 +132,8 @@ const RISE: f32 = 96.0;
 const FADE_SLOPE: f32 = 6.0;
 /// The container's place from the safe area's left, across (units): 5.0 ([0x3a4fd4], 0xb1ad2).
 const LEFT_IN: f32 = 5.0;
-/// The container's place from the safe area's bottom, up (units): 148.0 ([0x3a524c], 0xb1af1):
-/// the radar's 128 and the 20 it is lifted off the corner by.
+/// The container's place from the safe area's bottom, up (units): 148.0 ([0x3a524c], 0xb1af1).
+/// Why 148 (what it sits above) is not traced.
 const BOTTOM_UP: f32 = 148.0;
 /// How far inside the HUD's margins the safe area is (units): the + 3.0 of FUN_000b2870 and
 /// FUN_000b2770 (0x39a848), so with the shipped margins its left edge is at x 51 and its bottom
@@ -115,9 +147,11 @@ const SCREEN_H: f32 = 480.0;
 /// The amount's colour, the player's own gain: bytes 1e 1e be at the widget's +0x38 (FUN_000b1d70),
 /// stored red, blue, green: (30, 190, 30).
 const OWN_GAIN: [u8; 3] = [30, 190, 30];
-/// Another's gain: the HUD's text colour 0xffffd7c0 (0x4a5ca0, FUN_000b87a0): (192, 215, 255).
+/// Another's gain: the HUD's text colour, the dword 0xffffd7c0 at 0x4a5ca0, bytes c0 d7 ff ff
+/// (FUN_000b87a0 sets them): red c0, green d7, blue ff: (192, 215, 255).
 const OTHER_GAIN: [u8; 3] = [192, 215, 255];
-/// The player's own loss: 0xffa02020 (0x4a5c88, FUN_000b8820): (160, 32, 32).
+/// The player's own loss: the dword 0xff2020a0 at 0x4a5c88, bytes a0 20 20 ff (FUN_000b8820 sets
+/// them): red a0, then 20 and 20: (160, 32, 32).
 const OWN_LOSS: [u8; 3] = [160, 32, 32];
 /// Another's loss: 5a 0a 0a stored red, blue, green (FUN_000b1d70): (90, 10, 10).
 const OTHER_LOSS: [u8; 3] = [90, 10, 10];
@@ -194,13 +228,29 @@ struct Pool {
     nodes: Vec<Entity>,
     /// BF_CASH_LOG is set
     log: bool,
+    /// the amounts that have come in and wait for the next game frame (`advance`)
+    waiting: Vec<flags::Shown>,
+    /// the time (s) the demo's frames have given that no game frame has used yet (`advance`)
+    clock: f32,
 }
 
 impl Default for Pool {
     fn default() -> Self {
         Self { entries: vec![Entry::new(); SLOTS], next: 0, last: 0, order: (0..SLOTS).collect(), serial: 0, nodes: vec![],
-               log: std::env::var("BF_CASH_LOG").is_ok() }
+               log: std::env::var("BF_CASH_LOG").is_ok(), waiting: vec![], clock: 0.0 }
     }
+}
+
+/// What an amount did when its game frame took it, for the log.
+struct Applied {
+    /// the widget it went to
+    widget: usize,
+    /// whether it started the widget or was merged into it
+    how: Taken,
+    /// the widget's text once set
+    text: String,
+    /// the amount's own flag
+    own: bool,
 }
 
 /// What a taken popup did, for the log.
@@ -285,6 +335,33 @@ impl Pool {
             e.y = -(rise_at(e.age) + e.height as i32);
             e.height = if e.text.is_empty() { 0.0 } else { BODY12.height() };
         }
+    }
+
+    /// Whether no widget shows a popup (every age is 0 and every widget hidden) and none waits.
+    fn is_idle(&self) -> bool {
+        self.waiting.is_empty() && self.entries.iter().all(|e| e.age <= 0.0 && e.hidden)
+    }
+
+    /// One demo frame of `dt` seconds, with the amounts `pay` that came in it. The pool runs in
+    /// game frames of `GAME_FRAME` (the module notes, "Game frames"): the frame completes none,
+    /// one or several of them, and each updates the widgets and then takes the amounts that are
+    /// waiting, as the game's frame does (the order in a frame). Returns what each amount did,
+    /// for the log.
+    fn advance(&mut self, dt: f32, pay: Vec<flags::Shown>) -> Vec<Applied> {
+        self.waiting.extend(pay);
+        self.clock += dt;
+        let mut done = vec![];
+        while self.clock + TICK_SLACK >= GAME_FRAME {
+            self.clock = (self.clock - GAME_FRAME).max(0.0);
+            self.update(GAME_FRAME);
+            for s in std::mem::take(&mut self.waiting) {
+                let (i, how) = self.take(s.own);
+                self.set(i, s.amount, s.own);
+                self.raise(i);
+                done.push(Applied { widget: i, how, text: self.entries[i].text.clone(), own: s.own });
+            }
+        }
+        done
     }
 }
 
@@ -371,25 +448,25 @@ fn make_nodes(mut commands: Commands, campaign: Res<flags::Campaign>, mut pool: 
     }).collect();
 }
 
-/// The frame: every widget updated by the game's frame time (the clock stood still while paused),
-/// then each amount handed over taken and set, in the order it came (FUN_000b1bb0, then
-/// FUN_000b1d70, then FUN_000b2610), then each node given its text, place, colour and alpha. A
-/// popup just set is drawn as its last update left it (the order in a frame, in the module notes).
+/// The frame: the pool run through the game frames this frame's time completes (the clock stood
+/// still while paused), each updating every widget and then taking and setting each amount handed
+/// over, in the order it came (FUN_000b1bb0, then FUN_000b1d70, then FUN_000b2610; `Pool::advance`),
+/// then each node given its text, place, colour and alpha. A popup just set is drawn as its last
+/// update left it (the order in a frame, in the module notes). With no popup showing and no
+/// amount in, it does nothing.
 fn step(time: Res<Time>, mut campaign: ResMut<flags::Campaign>, game: Res<GameData>, mut pool: ResMut<Pool>,
         mut nodes: Query<(&mut RecordText, &mut ZIndex)>) {
     let queued: Vec<flags::Shown> = campaign.shown.drain(..).collect();
-    let idle = queued.is_empty() && pool.entries.iter().all(|e| e.age <= 0.0 && e.hidden);
-    if idle {
+    if queued.is_empty() && pool.is_idle() {
+        // (no time is owed while nothing shows: the next amount starts the game frames from 0)
+        pool.clock = 0.0;
         return;
     }
-    pool.update(frame_dt(&time));
-    for s in queued {
-        let (i, how) = pool.take(s.own);
-        pool.set(i, s.amount, s.own);
-        pool.raise(i);
-        if pool.log {
-            println!("cash display: widget {i} {}: {:?}, {}", if how == Taken::Merged { "merged into" } else { "taken" }, pool.entries[i].text,
-                     if s.own { "own" } else { "another's" });
+    let done = pool.advance(frame_dt(&time), queued);
+    if pool.log {
+        for a in done {
+            println!("cash display: widget {} {}: {:?}, {}", a.widget, if a.how == Taken::Merged { "merged into" } else { "taken" }, a.text,
+                     if a.own { "own" } else { "another's" });
         }
     }
     let (x, y) = container_at(game.0.hud_safe);
@@ -605,6 +682,57 @@ mod tests {
         assert_eq!((p.entries[0].y, p.entries[0].hidden), (-20, false));
         p.update(DT);
         assert_eq!(p.entries[0].y, -20);
+    }
+
+    /// An amount of 300, the player's own.
+    const PAY: flags::Shown = flags::Shown { amount: 300.0, own: true };
+
+    /// Runs `frames` demo frames of `dt` seconds through `Pool::advance`, `PAY` coming in the
+    /// first, and lists where widget 0 shows after each: its y (the rise and the height), or None
+    /// while it isn't shown.
+    fn shown_after(p: &mut Pool, dt: f32, frames: usize) -> Vec<Option<i32>> {
+        (0..frames).map(|f| {
+            p.advance(dt, if f == 0 { vec![PAY] } else { vec![] });
+            let e = &p.entries[0];
+            if e.hidden { None } else { Some(e.y) }
+        }).collect()
+    }
+
+    /// The popup's two low first frames are two game frames, 67 ms, at any frame rate: two demo
+    /// frames at 30 fps, four at 60 (the Friendly Fire 2 and Sonic Grenade videos' four video
+    /// frames), and at the capture's default 15 fps one, whose two game frames are the set and
+    /// the first update (the next frame is up). At 60 the amount waits one frame for its game
+    /// frame to complete.
+    #[test]
+    fn the_low_start_lasts_two_game_frames_at_any_rate() {
+        assert_eq!(shown_after(&mut Pool::default(), 1.0 / 30.0, 4), [Some(0), Some(0), Some(-20), Some(-20)]);
+        assert_eq!(shown_after(&mut Pool::default(), 1.0 / 15.0, 2), [Some(0), Some(-20)]);
+        assert_eq!(shown_after(&mut Pool::default(), 1.0 / 60.0, 8),
+                   [None, Some(0), Some(0), Some(0), Some(0), Some(-20), Some(-20), Some(-20)]);
+    }
+
+    /// A frame a hair under the game frame (the capture's 1/30 s rounded to the nanosecond, as an
+    /// f32) still completes it, and the clock keeps what frames that aren't multiples of it leave:
+    /// 30 frames of 50 ms are 45 game frames, the first of which sets the popup.
+    #[test]
+    fn frame_times_that_are_not_the_game_frame() {
+        let mut p = Pool::default();
+        assert_eq!(shown_after(&mut p, 0.033_333_333, 2), [Some(0), Some(0)]);
+        let mut p = Pool::default();
+        shown_after(&mut p, 0.05, 30);
+        assert!((p.entries[0].age - (FIRST_AGE + 44.0 * GAME_FRAME)).abs() < 1e-3, "age {}", p.entries[0].age);
+    }
+
+    /// Amounts that come in one frame take the same game frame: the second merges into the first.
+    /// None showing and none coming in, the pool does nothing (`is_idle`).
+    #[test]
+    fn amounts_in_one_frame_merge() {
+        let mut p = Pool::default();
+        assert!(p.is_idle());
+        let done = p.advance(GAME_FRAME, vec![PAY, flags::Shown { amount: 780.0, own: true }]);
+        assert_eq!(done.iter().map(|a| a.how).collect::<Vec<_>>(), [Taken::New, Taken::Merged]);
+        assert_eq!(done[1].text, "+    1080");
+        assert!(!p.is_idle());
     }
 
     /// The newest popup swaps places with the one drawn last (FUN_000b2610).

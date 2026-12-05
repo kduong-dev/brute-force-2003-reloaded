@@ -336,10 +336,18 @@ pub struct Award {
     /// h_199ff965 (type+0x12b): paid to its own squad when it's on the squad's side (the squad's
     /// and the marines' death penalties)
     pub to_own: bool,
-    /// h_e925f48b (type+0x12c, an enum: 2 on the characters, 1 on the rest): FUN_00157070 reads it
-    /// (0x1571fa, `cmp 2`): 2 passes the dead character to FUN_0005c730, which then keys the
-    /// record by its type's display name; any other value passes none, so the amount goes to the
-    /// null totals. Every character type has 2, so the demo always keys (#176 found it)
+    /// h_e925f48b (type+0x12c, an enum, 1 or 2 in the data): FUN_00157070 reads it (0x1571f7;
+    /// `xor edi, edi` then `cmp eax, 2` at 0x1571fc): 2 passes the dead character to FUN_0005c730,
+    /// which then keys the record by its type's display name; any other value passes none, so
+    /// the amount goes to the null totals. It is not "2 on characters, 1 on the rest". 1 is on
+    /// the ten paying turret records ("Turret" h_1e0e7531: 1000 in e05, e16 and m08_b, 1500 in
+    /// m09_b, m09_c, m09_x and m14_a to m14_d), the m07_c Shadoon (5000), three object types of
+    /// class game (h_f29aa5e9: 200, 400 and 250000, in m09_a, m09_b, m09_c, m09_x and m14_c) and
+    /// about twenty character types that pay nothing. 2 is on the characters that do pay and on
+    /// the Seer Pylon (class game, 800). The demo does not apply the rule: `award` and
+    /// `object_award` (play_flags.rs) always key by the type's name, so a kind-1 payment (a
+    /// turret's) is keyed here and goes to the null totals in the game. A follow-up (#176
+    /// found it)
     pub kind: i64,
 }
 

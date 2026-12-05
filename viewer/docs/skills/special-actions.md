@@ -386,5 +386,8 @@ within ~10 ms) and their hits exactly, which confirms the timer: take08 and take
   stops ~0.3 m past. The aim's turn from there is the code's.
 * The glare on the blade's plane (its wrapper's h_e59d69a0) and the bloom of the flare specks.
 * Later sweeps on a body already dead (take12, take17: the game's casts hit the corpse).
-* The "+300" score popup after a kill (no score system).
+* (The "+300" score popup after a kill is the cash display's, done in #176:
+  [../play/cash-display.md](../play/cash-display.md). A kill's popup is green when the hit that
+  killed names the controlled character as its attacker, as take17's blade kill does; the blade's
+  own kills haven't been checked for it.)
 * The AI swinging the blade (no goal uses it), and a breakable object struck by a cast.

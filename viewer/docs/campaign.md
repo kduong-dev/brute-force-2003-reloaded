@@ -248,9 +248,14 @@ the frames looked at:
 * The random operands' seed (FUN_00233b90's) is the demo's own; the data's random operands (13
   gamevars, A kind 4) aren't in the tutorial.
 * A score-trigger's h_1747360f (bit 0) isn't read by its handler; an award's h_e925f48b (type+0x12c) is
-  read by FUN_00157070 (0x1571fa: 2 passes the dead character, so FUN_0005c730 keys the record by its
-  type's name; any other value none, so the null totals; every character type has 2, so the demo
-  always keys); `per_damage` and `on_hit` (h_ffc62853, h_06961311) are set by no type, and the
-  demo pays deaths only.
+  read by FUN_00157070 (0x1571f7, `cmp eax, 2` at 0x1571fc): 2 passes the dead character, so
+  FUN_0005c730 keys the record by its type's name; any other value none, so the amount goes to the
+  null totals. Not every payer has 2: 1 is on all ten paying turret records ("Turret", 1000 and
+  1500), the m07_c Shadoon (5000), three object types of class game (200, 400 and 250000) and about
+  twenty character types that pay nothing; the Seer Pylon (class game, 800) has 2. **The demo does
+  not apply the rule**: `award` and `object_award` always key by the type's name, so a turret's
+  payment is keyed "Turret" here and in the game is in the null totals only (a follow-up ticket).
+  `per_damage` and `on_hit` (h_ffc62853, h_06961311) are set by no type, and the demo pays deaths
+  only.
 * Under the menu the pad's presses aren't taken from the game's other systems as the keys' and
   the mouse's are (the demo reads the pad in few places).

@@ -45,7 +45,9 @@
 //!    and before the triggers' first update. The path: names or h_xxxxxxxx joined by `/`
 //!    (`h_f48ed65e/h_03761692`, `missions/m00/h_eaf792f4/state`); the value a number or
 //!    true / false.
-//!  * BF_CASH_LOG=1: every change to the cash (who, the amount and its scaling, the total).
+//!  * BF_CASH_LOG=1: every change to the cash (who, the amount and its scaling, the total), and
+//!    each amount handed to the cash display (`Campaign::show`: `cash display: +780, the
+//!    player's own`); play_cash_display.rs adds a line for each popup taken or merged into.
 
 use std::collections::HashMap;
 
@@ -612,8 +614,10 @@ pub(crate) fn deaths(mut campaign: ResMut<Campaign>, game: Res<GameData>, player
 /// `Player::killer`, or none), so it is the player's own when that character is the one
 /// `controlled` and another's when it is anyone else (an AI squad member, an enemy, nobody); the
 /// second with no attacker (0x157243 pushes 0), so always another's: a squad member's death
-/// penalty shows in the dark red of another's loss (the Friendly Fire 2 video's "3000", #145's and
-/// #233's take15 for the controlled Hawk's).
+/// penalty shows in the dark red of another's loss, the controlled character's own death too.
+/// That rule is the code's. The footage agrees where it shows a penalty: the Friendly Fire 2 and
+/// Sonic Grenade videos' "3000", and #145's take15, which is a staged `!hit hawk 9999` on the
+/// controlled Hawk, with no attacker, so it can't tell the second share's rule from the first's.
 fn award(c: &mut Campaign, game: &Game, u: &Player, controlled: Who, t: f32) {
     let Some(ty) = game.character_type(u.kind) else { return };
     let a = ty.award;
