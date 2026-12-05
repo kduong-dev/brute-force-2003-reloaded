@@ -10,6 +10,18 @@
   sides while the plate hurts Tex: FUN_000b3010 / FUN_000b2ef0) and the health bar's flash aren't
   drawn. The 0.2 s an occupant stays in its list after leaving is the detector's (not checked
   for the plate on its own).
+* The damage sphere (#488; [the damage sphere](the-damage-sphere.md), "Not done"): where its zones begin
+  against the game's own body (the shot M2 of todo/m09-axe-doors: the demo's are its cylinder's, 0.4 x 1.9;
+  the marine's type has 0.5 x 2, which `BF_TRIGGER_BODY=type` runs), and the death at a door, its look, sound
+  and what the game does next (M3), are unfilmed; who is hurt (the squad and not the enemies, B1's any
+  character) is read from the filter, not seen; the squad AI knows no hazard (Tex followed Brutus into B1's
+  zone and died); m09_b's opening marine at B1 (since #337's walk the demo's stops 1.7 m short in the weak
+  ball like the game's, stands through its hits (a damage trigger's record has no attacker) and is 4.88 m
+  from the strong ball against its 4.76 m reach, so he dies at 16.7 s; the game's dies about 12.6 s into the
+  script: what moves him into the strong ball is open); only a run's first hit goes through an NPC's damage
+  handler, so one that knows an enemy never gets EVT_DAMAGE_HEAVY from a sphere; that a death empties a
+  detector (the demo's rule, a guess); the HUD's damage indicator and the health bar's flash are the plate's
+  list above.
 * The lava bursts (#228) are a brighter yellow than take08's orange column, which is also
   wider near the camera, and take08's orange embers scattered round them are missing. Their
   effect type h_e8918da4 lists one ALE effect, h_011bcd96 (slava-erupt-jet: its cube emitter, its

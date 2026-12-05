@@ -84,9 +84,10 @@
 //!  * level-over and zone triggers (#226, play_level_over.rs; 0x207fe0, 0x207de0): OPERATE ends
 //!    the mission (h_18f66101) or the zone, and names the zone to go to; the mission flow
 //!    (play_mission.rs) does the rest.
-//!  * radar-trigger and damage plate (#228, play_radar.rs and play_damage_plate.rs; 0x207230,
-//!    0x1fa990): OPERATE gives its objects a radar-contact and a blink time (the route's
-//!    waypoint blips); a plate detector that hurts its occupants while it's enabled.
+//!  * radar-trigger, damage plate and damage sphere (#228, #488, play_radar.rs and
+//!    play_damage_plate.rs; 0x207230, 0x1fa990, 0x1fa7e0): OPERATE gives its objects a
+//!    radar-contact and a blink time (the route's waypoint blips); a plate detector (the plate)
+//!    or a proximity detector (the sphere) that hurts its occupants while it's enabled.
 //!  * waypoint-trigger (#334, 0x202c50 -> FUN_00202ba0): OPERATE sets its `world-point`'s valid
 //!    bit to its `set-valid` (and +0x28 bit 0 to its h_06d92de9), -1 leaving it; play_nav.rs
 //!    applies it to the route graph (`take_waypoints`).
@@ -111,6 +112,10 @@
 //!    name: USER_SIGNAL1, USER1, ENTER_DETECTOR ...) to that trigger at that time (default 0),
 //!    as if a sender with iD 0 had; `@<object>,<signal>` sends it from an object to its
 //!    listeners (a copy's DESTROYED). A trigger is named by its name (hashed) or h_xxxxxxxx.
+//!  * BF_TRIGGER_BODY=type | <radius>,<height> (#488's review): the body the detectors test a
+//!    character by, in place of the demo's one cylinder (BODY_RADIUS x BODY_HEIGHT, 0.4 x 1.9):
+//!    `type` each character's own `<cylinder-extents>` (`CharacterType::capsule`, the Confed
+//!    Marine's 0.5 x 2.0), or one radius and height for all. Unset: the demo's.
 
 use std::collections::{HashMap, HashSet};
 
@@ -138,7 +143,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, run.after(squad_control).before(doors)
             .run_if(in_state(AppState::Playing).and(not(in_state(super::editor::EditorMode::Edit)))))
         // (the hint lines, button gates, AI events and panels: #224; the radar's contacts and the
-        // damage plate's hits: #228)
+        // damage plates' and spheres' hits: #228, #488)
         .add_plugins((hints::plugin, panels::plugin, radar::plugin, damage_plate::plugin));
 }
 
@@ -309,7 +314,7 @@ pub(crate) mod level_over;
 #[path = "play_radar.rs"]
 pub(crate) mod radar;
 
-/// The damage plate and the hits it deals (#228).
+/// The damage plate and the damage sphere and the hits they deal (#228, #488).
 #[path = "play_damage_plate.rs"]
 pub(crate) mod damage_plate;
 
@@ -386,8 +391,8 @@ enum ClassState {
     /// (h_e78efbb2, type+0x1a8 bit 0) other than the demo's squad members' (whose spawns move the
     /// member, `spawn_copy`), what FUN_00209900 checks; `check` its h_0fa4f510 (+0xe4 bit 5)
     Spawn { armed: bool, rearm: bool, pending: f32, delay: f32, template: u32, copy_name: u32, fade: f32, copy: u32, member: Option<u32>, check: bool },
-    /// `damage`: a damage plate's amount, falloff and damage-type (+0x128-+0x130;
-    /// play_damage_plate.rs)
+    /// `damage`: a damage plate's or sphere's amount, falloff and damage-type (the plate's
+    /// +0x128-+0x130, the sphere's +0x120-+0x128; play_damage_plate.rs)
     Detector { volume: Volume, filter: Filter, keep: bool, occupants: Vec<Occupant>, damage: Option<data::PlateDamage> },
     /// radar-trigger (#228): +0x40 the contact, +0x44 its time, +0x48 the cue (play_radar.rs)
     Radar { contact: u8, time: f32, cue: bool },
@@ -536,9 +541,11 @@ const RANDOM_SEED: u32 = 0x2210_0221;
 /// 104729 in a u32, under 41000).
 const NPC_IDS: u32 = 20_000;
 /// The editor's names for level objects (the families the analyst's dump hashed: leads §0),
-/// for the log: trigger_spawn8, wpoint194 ...
-const NAME_FAMILIES: [&str; 31] = ["trigger_spawn", "trigger_router", "trigger_timer", "trigger_letterbox", "trigger_level_over",
-    "trigger_damage_plate", "trigger_menu", "trigger_warp", "trigger_sound", "trigger_gamevar", "trigger_calculator", "trigger_radar",
+/// for the log: trigger_spawn8, wpoint194 ... `trigger_damage` (the damage spheres: trigger_damage622,
+/// h_09c72dc7), `detector_plate` and `detector_prox` (m09_b's door switches detector_plate840,
+/// h_1aec04b1, and detector_prox814, h_0127f68e) were found by hashing for #488.
+const NAME_FAMILIES: [&str; 34] = ["trigger_spawn", "trigger_router", "trigger_timer", "trigger_letterbox", "trigger_level_over",
+    "trigger_damage_plate", "trigger_damage", "detector_plate", "detector_prox", "trigger_menu", "trigger_warp", "trigger_sound", "trigger_gamevar", "trigger_calculator", "trigger_radar",
     "trigger_plate", "trigger_proximity", "trigger_anim", "trigger_script", "trigger_dialog", "trigger_event", "trigger_evaluate",
     "trigger_score", "trigger_destroyer", "wpoint", "cover_point", "patrol_point", "door_point", "save_point", "direction_point",
     "progress_point", "path", "camera", "TUTORIAL_terrorist_"];
@@ -569,11 +576,15 @@ pub struct Triggers {
     hints: hints::HintWorld,
     /// the radar-triggers' side (play_radar.rs): the contacts they set, waiting for the world
     radar: radar::RadarWorld,
-    /// the damage plates' side (play_damage_plate.rs): this frame's hits, waiting for the world
+    /// the damage plates' and spheres' side (play_damage_plate.rs): this frame's hits, waiting for
+    /// the world
     plate_hits: Vec<damage_plate::PlateHit>,
-    /// the damage plates enabled at their last update (a plate enabled again starts its victims'
-    /// list again: play_damage_plate.rs)
+    /// the damage plates and spheres enabled at their last update (one enabled again starts its
+    /// victims' list again: play_damage_plate.rs)
     plates_on: HashSet<usize>,
+    /// the damage plates and spheres enabled this frame, by their label: `deal` starts their victims'
+    /// lists again before it deals the frame's hits, whether anyone is in them yet or not
+    plate_restarts: Vec<String>,
     /// the sim time (s), for the log and BF_TRIGGER_FIRE
     clock: f32,
     /// `run` has taken the first frame of the modal pause that holds the game's clock and stands
@@ -769,8 +780,9 @@ fn start(mut commands: Commands, map: Res<MapLevel>, game: Res<GameData>, spawns
             .filter(|(i, o)| o.name != 0 && tr.listeners.contains_key(&o.name) && a.breakable(*i).is_some()).map(|(i, o)| (i, o.name)).collect();
     }
     tr.fires = read_fires();
-    // (the brains' log names the copies too, play_brain.rs)
-    if log || std::env::var("BF_BRAIN_LOG").is_ok() {
+    // (the brains' log names the copies too, play_brain.rs; so does the combat log the damage triggers
+    // that hurt, play_damage_plate.rs)
+    if log || std::env::var("BF_BRAIN_LOG").is_ok() || std::env::var("BF_COMBAT_LOG").is_ok() {
         tr.names = names(&game.0);
     }
     if log {
@@ -792,10 +804,12 @@ fn start(mut commands: Commands, map: Res<MapLevel>, game: Res<GameData>, spawns
             println!("squad member check: none (a multiplayer map)");
         }
         for l in &tr.live {
-            if let (ClassState::Detector { volume, filter, .. }, Some(m)) = (&l.state, l.t.transform) {
+            if let (ClassState::Detector { volume, filter, damage, .. }, Some(m)) = (&l.state, l.t.transform) {
                 let what = match volume { Volume::Plate(s) => format!("plate +-{:.1} x {:.1} x {:.1}", s.x, s.y, s.z), Volume::Sphere(r) => format!("sphere r {r}") };
-                println!("detector {} at {:.1} x axis {:.2}: {what}, filter {}{}", tr.label(l.t.name), m.w_axis.truncate(), m.x_axis.truncate(), filter_text(filter, &tr),
-                         if l.enabled { "" } else { " (disabled)" });
+                // (a damage plate's or sphere's block: what it deals a second, its falloff and its type)
+                let deals = damage.map_or(String::new(), |d| format!(", deals {} a second of damage type {} (falloff {})", d.amount, d.damage_type, d.falloff));
+                println!("detector {} ({}) at {:.1} x axis {:.2}: {what}{deals}, filter {}{}", tr.label(l.t.name), data::class_name(l.t.tag), m.w_axis.truncate(),
+                         m.x_axis.truncate(), filter_text(filter, &tr), if l.enabled { "" } else { " (disabled)" });
             }
         }
         for f in &tr.fires {
@@ -868,14 +882,57 @@ fn read_fires() -> Vec<Fire> {
     }).collect()
 }
 
+/// The body the detectors test a character by (`BF_TRIGGER_BODY`, see the module notes).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Body {
+    /// the demo's one cylinder for everyone (BODY_RADIUS, BODY_HEIGHT)
+    Demo,
+    /// each character's own type's `<cylinder-extents>` (`CharacterType::capsule`: type+0x1d4 radius, +0x1d8
+    /// height), the demo's cylinder where the type has none
+    Type,
+    /// one radius and height for everyone
+    Fixed(f32, f32),
+}
+
+/// `BF_TRIGGER_BODY`'s value: "type", or "<radius>,<height>" (both over 0); anything else, or unset, the demo's.
+fn parse_body(v: Option<&str>) -> Body {
+    let Some(v) = v.map(str::trim) else { return Body::Demo };
+    if v.eq_ignore_ascii_case("type") {
+        return Body::Type;
+    }
+    match v.split_once(',').map(|(r, t)| (r.trim().parse::<f32>(), t.trim().parse::<f32>())) {
+        Some((Ok(radius), Ok(height))) if radius > 0.0 && height > 0.0 => Body::Fixed(radius, height),
+        _ => Body::Demo,
+    }
+}
+
+/// A character's body for the detectors, (radius, height): `BF_TRIGGER_BODY`'s, read once.
+fn body_of(u: &Player, game: &Game) -> (f32, f32) {
+    static BODY: std::sync::OnceLock<Body> = std::sync::OnceLock::new();
+    match *BODY.get_or_init(|| parse_body(std::env::var("BF_TRIGGER_BODY").ok().as_deref())) {
+        Body::Demo => (BODY_RADIUS, BODY_HEIGHT),
+        Body::Fixed(r, h) => (r, h),
+        Body::Type => game.character_type(u.kind).map(|t| t.capsule).filter(|c| c.radius > 0.0 && c.height > 0.0)
+            .map_or((BODY_RADIUS, BODY_HEIGHT), |c| (c.radius, c.height)),
+    }
+}
+
 /// The characters the detectors can see: the living player and squad (the test map's NPCs and
 /// the ones the triggers spawned among them) in the world (a squad member waiting for its
 /// spawn-trigger isn't yet: `Player::absent`, #222). One no trigger named gets a name of its own
 /// for the detectors' occupant lists (MADE_UP_UNIT + its squad slot, or + 100 + its NPC number).
+///
+/// That the dead are left out is the demo's rule, **a guess**: a character that dies in a detector
+/// leaves its occupants' list 0.2 s later, and the last one gone sends EMPTIED_DETECTOR (so m09_b's B0
+/// and B1 damage spheres, which that detector switches, go off). The game's filter (FUN_001fb980), its
+/// phantom's listener (0x1f9b60) and its occupancy (FUN_001f8db0) have no test for a dead character,
+/// and the damage update FUN_001f8510 tests the dead itself, which suggests the game's list may keep a
+/// body that died in the volume (#488).
 fn actors(player: &Player, squad: &Squad, game: &Game) -> Vec<Actor> {
     std::iter::once((player, true)).chain(squad.0.iter().map(|m| (m, false))).filter(|(u, _)| !u.dead && !u.stand_in && !u.absent).map(|(u, human)| {
+        let (radius, height) = body_of(u, game);
         Actor { name: actor_name(u), kind: u.kind, squad_type: game.character_type(u.kind).is_some_and(|t| t.player_type), human, team: i64::from(u.team),
-                feet: u.position + Vec3::Y * GROUND, height: BODY_HEIGHT, radius: BODY_RADIUS }
+                feet: u.position + Vec3::Y * GROUND, height, radius }
     }).collect()
 }
 
@@ -943,8 +1000,8 @@ const PLATE_TOUCH: f32 = 0.05;
 /// demo has no bone bodies: its stand-in is the character's cylinder, the axis from its feet to
 /// `height` against the box (half-extents `size`, in its frame by `inv`) grown by the body's
 /// radius sideways, as `inside` has it, and by `PLATE_TOUCH` up and down, the edges inclusive.
-/// A guess standing in for the bone bodies (#487 review, B1). Returns false for a sphere: #488
-/// must not route the damage sphere through this.
+/// A guess standing in for the bone bodies (#487 review, B1). Returns false for a sphere: the damage
+/// sphere (#488) is a proximity detector underneath and keeps `inside`'s ball test (`detector_update`).
 fn touches(volume: Volume, inv: &Mat4, a: &Actor) -> bool {
     let Volume::Plate(size) = volume else { return false };
     let half = Vec3::new(size.x + a.radius, size.y + PLATE_TOUCH, size.z + a.radius);
@@ -2393,7 +2450,7 @@ impl Triggers {
     /// (FUN_001f94e0: the actors its filter admits in its volume) and its occupancy
     /// (FUN_001f8db0). Disabled with h_e25d95e3: the occupancy alone, silent. Else nothing.
     fn detector_update(&mut self, i: usize, dt: f32, actors: &[Actor]) {
-        // (a damage plate off: enabled again, its victims start again, play_damage_plate.rs)
+        // (a damage plate or sphere off: enabled again, its victims start again, play_damage_plate.rs)
         if !self.live[i].enabled {
             self.plates_on.remove(&i);
         }
@@ -2409,12 +2466,16 @@ impl Triggers {
         let Some(at) = self.live[i].t.transform else { return };
         let ClassState::Detector { volume, filter, damage, .. } = &self.live[i].state else { return };
         let inv = at.inverse();
-        // (a damage plate's occupants are the bodies that touch its box, `touches`; a plain
-        // detector's keep the sampled test, `inside`)
-        let hit = |a: &Actor| if damage.is_some() { touches(*volume, &inv, a) } else { inside(*volume, &at, &inv, a) };
+        // (a damage plate's occupants are the bodies that touch its box, `touches`; every other
+        // detector's, a plain plate detector's box and a proximity detector's or a damage sphere's
+        // ball, keep `inside`: the body's axis against the volume. `touches` is for the damage
+        // plates' boxes alone)
+        let touching = damage.is_some() && matches!(volume, Volume::Plate(_));
+        let hit = |a: &Actor| if touching { touches(*volume, &inv, a) } else { inside(*volume, &at, &inv, a) };
         let now: Vec<u32> = actors.iter().filter(|a| passes(filter, a) && hit(a)).map(|a| a.name).collect();
         self.occupancy(i, dt, &now, silent);
-        // a damage plate, enabled: its occupants hurt (0x1fa990 -> FUN_001f8510)
+        // a damage plate or sphere, enabled: its occupants hurt (the plate's update 0x1fa990, the
+        // sphere's 0x1fa7e0: both run FUN_001f8510 after the detector's)
         if self.live[i].enabled {
             self.plate_damage(i, dt, actors);
         }
@@ -2787,6 +2848,20 @@ mod tests {
         Live { t, enabled: true, dead: false, die_once: false, disable_once: false, first_done: false, state }
     }
 
+    /// `BF_TRIGGER_BODY` (#488's review): unset the demo's cylinder, `type` the characters' own, two numbers
+    /// over 0 one body for all, anything else the demo's.
+    #[test]
+    fn the_body_hook_reads_type_or_two_numbers() {
+        assert_eq!(parse_body(None), Body::Demo);
+        assert_eq!(parse_body(Some("type")), Body::Type);
+        assert_eq!(parse_body(Some(" Type ")), Body::Type);
+        assert_eq!(parse_body(Some("0.5,2")), Body::Fixed(0.5, 2.0));
+        assert_eq!(parse_body(Some("0.5, 2.0")), Body::Fixed(0.5, 2.0));
+        for bad in ["", "0.5", "0,2", "0.5,-1", "a,b", "0.5,2,3"] {
+            assert_eq!(parse_body(Some(bad)), Body::Demo, "{bad:?}");
+        }
+    }
+
     /// A modal pause's first frame runs the triggers (the buttons and AI events of the frame are read
     /// only there: #40's re-review), the following ones stand unless they bring input only `run`
     /// reads (`pending`), and the first frame after it runs again, as does the first of the next
@@ -2909,5 +2984,41 @@ mod tests {
         assert!(matches!(&tr.acts[..], [Act::Warp { trigger: 1, objects }] if *objects == vec![7]));
         assert!(tr.live[1].t.objects.is_empty());
         assert!(tr.listeners.get(&7).is_none_or(|l| l.is_empty()));
+    }
+
+    /// #488's review: a damage sphere enabled while nobody is in it (B0's and B1's, whose victim comes
+    /// in later) asks for its victims' list to start again on the frame it is enabled, not on its
+    /// first hit; once an enabling, not every frame; and again after it has been off.
+    #[test]
+    fn a_damage_sphere_enabled_while_empty_restarts_its_victims_list() {
+        let name = 0x0000_0521;
+        let filter = Filter { characters: true, alignment: -1, ..Default::default() };
+        let damage = Some(data::PlateDamage { amount: 20.0, falloff: 0, damage_type: 10 });
+        let class = Class::Detector { volume: Volume::Sphere(5.0), filter: filter.clone(), keep_when_disabled: false, phantom: 0, damage: damage.clone() };
+        let state = ClassState::Detector { volume: Volume::Sphere(5.0), filter, keep: false, occupants: vec![], damage };
+        let mut sphere = live(data::H_DAMAGE_SPHERE, name, class, state, &[], &[]);
+        sphere.t.transform = Some(Mat4::IDENTITY);
+        let mut tr = Triggers::default();
+        tr.live.push(sphere);
+        tr.by_name.insert(name, 0);
+        let actor = |feet: Vec3| Actor { name: 7, kind: 0, squad_type: true, human: true, team: 0, feet, height: BODY_HEIGHT, radius: BODY_RADIUS };
+        let (far, near) = (Vec3::new(30.0, -1.0, 0.0), Vec3::new(1.0, -1.0, 0.0));
+        let dt = 1.0 / 15.0;
+        // (enabled, nobody in it: the restart is asked at once, with no hit to carry it)
+        tr.detector_update(0, dt, &[actor(far)]);
+        assert_eq!(std::mem::take(&mut tr.plate_restarts).len(), 1);
+        assert!(tr.plate_hits.is_empty());
+        // (still enabled: not asked again, the victim stepping in or not)
+        tr.detector_update(0, dt, &[actor(far)]);
+        tr.detector_update(0, dt, &[actor(near)]);
+        assert!(tr.plate_restarts.is_empty());
+        assert_eq!(tr.plate_hits.len(), 1, "the victim in the ball is hit on its first frame in");
+        // (off, then on again with the victim out of it: asked again)
+        tr.live[0].enabled = false;
+        tr.detector_update(0, dt, &[actor(far)]);
+        assert!(tr.plate_restarts.is_empty());
+        tr.live[0].enabled = true;
+        tr.detector_update(0, dt, &[actor(far)]);
+        assert_eq!(tr.plate_restarts.len(), 1);
     }
 }

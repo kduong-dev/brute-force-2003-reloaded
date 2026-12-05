@@ -592,7 +592,8 @@ checked against take02 (m01_a), take03 (m09_b) and take05 / take06 (e40) of the 
   (h_f63d4957's, named h_0621746f) of the effect object h_027f38be (type h_113fb55f), which the game
   binds to the script's entity (FUN_000deac0's case 0x11 -> FUN_00172840) and the demo plays once at
   its spawn-trigger and can't move; `trigger_damage614` is a damage trigger of the class h_1e966ec0,
-  which the demo doesn't run (main didn't either), so the plate circles the chamber unseen for 30 s.
+  the damage sphere, which the demo runs since #488: it hurts the squad it passes over, 6 a second on
+  STANDARD ([triggers/the-damage-sphere.md](triggers/the-damage-sphere.md)).
 * **e40_shrike_dropship** (55.715 s): the eight spawn-triggers attached to `shrikedrop` at 0.1 s
   (PARENT_CHILD), the engine loop on (`trigger_sound_dropship_engines`, Type 1, on `shrikedrop`), and
   the ship along path2 over 55 s by a share of its length: from its placement (214.8, 67.1, -34.1) to
@@ -1085,8 +1086,8 @@ frames were compared side by side.
   dropship 1, m09_c's M09_B_Ship_Takeoff 1, m14_a-d 19), unchecked against footage but e40's; the 15
   of m09_a, m09_b, m09_c and m09_x don't: their grav riders and outriders and m09_c's
   ev_shrikeDropship_0 / _1 are spawn copies of game-object templates that `spawn_copy` doesn't make,
-  and m09_b's Bugs_0 is an effect object's copy (above). The demo doesn't run the damage triggers
-  of the class h_1e966ec0 at all (m09_b's `trigger_damage614`). **The moment a PARENT_CHILD
+  and m09_b's Bugs_0 is an effect object's copy (above). The damage triggers of the class h_1e966ec0
+  (m09_b's `trigger_damage614`) run since #488 and follow their path. **The moment a PARENT_CHILD
   attachment takes its transform**: an event begun in a frame is updated again in that frame's
   typed pass, as the game's tick begins its due events and then updates every running one
   (FUN_0024e860, FUN_0024ec10); but the demo's attachment takes its kept transform at the frame's

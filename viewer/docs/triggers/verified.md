@@ -249,3 +249,12 @@ the log read and the frames looked at:
   only the tracks' names and places in the log lines are new.
 * **AI triggers** (#428): e23's GUTTERBALL plates firing their ai-triggers on the Supermutant's walk home, and the
   opening's `trigger_ai275`: [ai-triggers.md](ai-triggers.md), "Verified".
+* **The damage sphere** (#488): the blade doors' pairs (a second, on the squad: B2 12 then 257.4, B0 and C0 6 then
+  251.4, C2 6 then 66, B1 12 then 612; an enemy-team character at B1 28 then 1428, a squad-side NPC 12 then 612),
+  the difficulty steps, an AI squad mate hurt as the player is and a frozen enemy not, B1's router switching, the
+  cutscene bit, m02_a's 18 a second, the bug swarm's 6 and the victims' list restarting when a sphere is enabled,
+  against main's build at bfd30c5 and again, after merging main, at 830b171 and at 7531864 (#337's), and on the
+  final build against 7531864 (e34, sdm_e34, the tutorial, its plate and m09_b's first 8 s: 0 frames differ
+  each time); m09_b's marine hurt by the weak ball alone from 10.6 s, standing through its hits (a damage
+  trigger's record has no attacker, so a brain that knows no enemy posts nothing): [the-damage-sphere.md](the-damage-sphere.md),
+  "Verified (#488)".

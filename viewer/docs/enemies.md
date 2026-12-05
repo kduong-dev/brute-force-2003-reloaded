@@ -107,7 +107,14 @@ The game's rule, as the analyst read the brain (`answers.md` Q1, Q2):
   holds the aim and fire off while the character still has its enemy in contact: the Supermutant's
   pound (`fallback::Out::Special`: `ai_fire` is given no target), whose own 4 HP of POWERBLADE then posts
   EVT_DAMAGE_LIGHT (the `default` entry never acts in a fight) rather than the dummy's stun or knock-down.
-  A dummy (not set to fight) keeps no enemy, as before.
+  A dummy (not set to fight) keeps no enemy, as before. **No attacker on the record** (#488): the handler
+  (0x3dce0) leaves a brain that knows no enemy alone when the record names no attacker at all, and a damage
+  trigger's record (FUN_001f8510's: the plate's, the sphere's) has none, so a dummy in a damage sphere or on a
+  plate posts nothing and isn't knocked down (`Cause::null_attacker`, `posted_event`; the log: "no enemy known
+  and no attacker on the record: nothing posted (0x3dce0)"). A grenade's record names its thrower and a turret's
+  bolt its weapon (#492), so they keep EVT_DAMAGED_NO_ENEMIES (whether a blast nobody caused has a null
+  attacker hasn't been read; the demo keeps its reaction); with an enemy known the trigger's hit posts
+  EVT_DAMAGE_LIGHT or HEAVY as any ([the damage sphere](triggers/the-damage-sphere.md), "What the demo does").
 * **A character a player controls reacts to none** (#200): passing a player's control to it
   (FUN_0008a720) sets char+0x834 bit 3 (0x129430), and FUN_00129530 then switches its brain off
   (brain+0x14 bit 1 cleared), which the brain's CBT_DAMAGED case tests first (0x3e528). So a test

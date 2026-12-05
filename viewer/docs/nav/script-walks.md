@@ -145,7 +145,8 @@ numbers are from `todo/232-campaign-cutscenes`)
   4.73 m/s (the clip's root) to 9.0 s, then 5.5 (the type's run), as the analysis has the game's. Against the
   take he still stops about 0.3-0.5 s early (the red fade from 11.0 s hides the end in both, so it isn't
   tighter than that). The four squad members' walks (7 m each, run) end at 3.07-3.27 s, 0.9-1.0 m from
-  their points (main: 1.4-1.8 s).
+  their points (main: 1.4-1.8 s). Since #488 B1's damage spheres hurt him from 10.6 s (the weak ball alone, and
+  he stands through it): [the damage sphere](../triggers/the-damage-sphere.md), "Verified (#488)".
 * **m09_a's opening** (acceptance 2; the level's start, no hooks, `BF_SCRIPT_LOG=1`): **no walk stalls in
   either build**. Main's four are done at 17.33 (Tex), 18.47 (Hawk), 18.73 (Brutus) and 20.00 s (Flint);
   the branch's at 18.20, 19.60 and 19.60 s, Tex, Brutus and Hawk within 2.0 m of their points, and Flint,

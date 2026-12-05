@@ -101,10 +101,11 @@
         0.64 of its mean speed and level at 1.27 of it: 2 x atan2(f, 1 - f) degrees for the share
         f of each half-turn (36.9 degrees a quarter of the way in, not 45). Its collision is the
         ring and a flat hub plate about 1.7 m in radius round the axis (the blades and bands have
-        none), both solid at every angle. Not done: the kill (the damage spheres behind each door:
-        todo/drafts/m09-axe-doors-damage.md), the green bands' material (type h_15b68988:
-        alpha-blended, glowing; drawn opaque and lit) and the green haze (a `particle-fog-object`,
-        not read), so the demo's doors turn but look duller than the game's.
+        none), both solid at every angle. The kill is the damage spheres' at each door (#488: they stand still and
+        don't read the clip; [triggers/the-damage-sphere.md](../triggers/the-damage-sphere.md)). Not done: the
+        death's look and sound at a door and where the zones really begin (no footage yet), the green bands'
+        material (type h_15b68988: alpha-blended, glowing; drawn opaque and lit) and the green haze (a
+        `particle-fog-object`, not read), so the demo's doors turn but look duller than the game's.
       * **The other looping props** (43 objects in 9 levels; the door survey counted 42: it left
         m08_b's dish h_e975ce4f, which has a transform channel, out of its looping-only objects
         because its trigger h_11f226af has a second entry, on USE_OBJECT, action STOP, limit 1.
