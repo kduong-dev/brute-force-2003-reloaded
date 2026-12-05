@@ -532,11 +532,14 @@ fn shell_material(game: &mut Game, images: &mut Assets<Image>, materials: &mut A
 /// The shells each frame (see the module notes): the materials' clock on, each character with a
 /// look gets a shell copy of each of its body's skinned parts with the look's material (its guns
 /// are drawn as they are: take28's are), and copies whose look has ended go. Each body also wears
-/// an invisible one for WARM_UP s as its model first shows (`warm_material`).
+/// an invisible one for WARM_UP s as its model first shows (`warm_material`). Not over the
+/// first-person body's shadow copies (play_first_person.rs `ShadowCopy`): their whole meshes have
+/// the head the view's body is drawn without.
 #[allow(clippy::too_many_arguments)]
 fn draw_shells(mut commands: Commands, time: Res<Time>, player: Res<Player>, squad: Res<Squad>, mut game: ResMut<GameData>, mut shells: ResMut<Shells>,
                mut materials: ResMut<Assets<ShellMaterial>>, mut images: ResMut<Assets<Image>>, children: Query<&Children>,
-               parts: Query<(&Mesh3d, &SkinnedMesh), (With<MeshMaterial3d<StandardMaterial>>, Without<Shell>)>, copies: Query<(Entity, &Shell)>) {
+               parts: Query<(&Mesh3d, &SkinnedMesh), (With<MeshMaterial3d<StandardMaterial>>, Without<Shell>, Without<first_person::ShadowCopy>)>,
+               copies: Query<(Entity, &Shell)>) {
     let dt = frame_dt(&time);
     shells.clock += dt;
     let clock = shells.clock;

@@ -326,10 +326,13 @@ fn fades(u: &Player) -> bool {
 /// depth-only copy of each (`DepthCopy`, hidden but in the warm-up and the fades) and a blended
 /// warm-up copy (`WarmCopy`, alpha 0), each beside its part with the same mesh and skin. The
 /// warm-up copies go when their time is out. (Its refraction twins come from `refract_bodies`,
-/// drawn at alpha 0 for the same warm-up.)
+/// drawn at alpha 0 for the same warm-up.) A part is the body's own: not one of these copies, nor
+/// the first-person body's shadow copies (play_first_person.rs `ShadowCopy`), which only the
+/// shadow draws, as in `fade_bodies` and `refract_bodies`.
 #[allow(clippy::too_many_arguments)]
 fn prepare_bodies(mut commands: Commands, time: Res<Time>, player: Res<Player>, squad: Res<Squad>, children: Query<&Children>,
-                  parts: Query<(&MeshMaterial3d<StandardMaterial>, &Mesh3d, &Transform, &ChildOf, Option<&SkinnedMesh>), (Without<WarmCopy>, Without<DepthCopy>)>,
+                  parts: Query<(&MeshMaterial3d<StandardMaterial>, &Mesh3d, &Transform, &ChildOf, Option<&SkinnedMesh>),
+                               (Without<WarmCopy>, Without<DepthCopy>, Without<first_person::ShadowCopy>)>,
                   mut warm: Query<(Entity, &mut WarmCopy)>, mut materials: ResMut<Assets<StandardMaterial>>, mut depths: ResMut<Assets<DepthMaterial>>,
                   mut images: ResMut<Assets<Image>>, mut faded: ResMut<Faded>) {
     let dt = frame_dt(&time);
@@ -399,10 +402,11 @@ fn prepare_bodies(mut commands: Commands, time: Res<Time>, player: Res<Player>, 
 /// every own part made see-through on it is put back (by its material, so a part the Vengar view
 /// has swapped meanwhile comes back as it was too), and every foreign part gets its own material
 /// back, as does one that has left the body. Its depth copies are drawn while it's partly there,
-/// and in its warm-up.
+/// and in its warm-up. (A first-person shadow copy, play_first_person.rs `ShadowCopy`, has its
+/// part's material, so it fades with the part.)
 #[allow(clippy::too_many_arguments)]
 fn fade_bodies(mut commands: Commands, player: Res<Player>, squad: Res<Squad>, children: Query<&Children>, parents: Query<&ChildOf>,
-               parts: Query<&MeshMaterial3d<StandardMaterial>, (Without<WarmCopy>, Without<DepthCopy>)>,
+               parts: Query<&MeshMaterial3d<StandardMaterial>, (Without<WarmCopy>, Without<DepthCopy>, Without<first_person::ShadowCopy>)>,
                mut copies: Query<(&DepthCopy, &mut Visibility)>, mut materials: ResMut<Assets<StandardMaterial>>,
                mut images: ResMut<Assets<Image>>, mut faded: ResMut<Faded>) {
     let log = std::env::var("BF_SKILL_LOG").is_ok();
@@ -532,10 +536,13 @@ fn fade_bodies(mut commands: Commands, player: Res<Player>, squad: Res<Squad>, c
 /// frame (`skills::refraction`); its twins shown while the cloak is active, and in the warm-up at
 /// alpha 0, but not in the Vengar view (the controlled character's vision mode 2), whose heat pass
 /// draws her instead; a twin for each of its parts that hasn't one (those it takes up later too:
-/// a grenade in her hand), and none for a part that has left it (the grenade thrown).
+/// a grenade in her hand), and none for a part that has left it (the grenade thrown). None for a
+/// first-person shadow copy (play_first_person.rs `ShadowCopy`): its whole mesh has the head the
+/// view's body is drawn without.
 #[allow(clippy::too_many_arguments)]
 fn refract_bodies(mut commands: Commands, player: Res<Player>, squad: Res<Squad>, children: Query<&Children>, parents: Query<&ChildOf>,
-                  parts: Query<(&Mesh3d, &MeshMaterial3d<StandardMaterial>, Option<&SkinnedMesh>), (Without<WarmCopy>, Without<DepthCopy>)>,
+                  parts: Query<(&Mesh3d, &MeshMaterial3d<StandardMaterial>, Option<&SkinnedMesh>),
+                               (Without<WarmCopy>, Without<DepthCopy>, Without<first_person::ShadowCopy>)>,
                   mut twins: Query<(Entity, &Twin, &ChildOf, &mut Visibility)>, standard: Res<Assets<StandardMaterial>>,
                   mut invis: ResMut<Assets<InvisMaterial>>, mut faded: ResMut<Faded>) {
     let log = std::env::var("BF_SKILL_LOG").is_ok();

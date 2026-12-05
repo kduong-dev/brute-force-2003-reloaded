@@ -372,9 +372,10 @@ struct VengarView {
 #[derive(Component)]
 struct HeatCamera;
 
-/// A character's mesh drawn as a heat figure, and its own material meanwhile.
+/// A character's mesh drawn as a heat figure, and its own material meanwhile (which play_first_person.rs's shadow copy of
+/// the mesh takes, #497).
 #[derive(Component)]
-struct Heated(Handle<StandardMaterial>);
+pub(super) struct Heated(pub(super) Handle<StandardMaterial>);
 
 /// The heat figures' material (heat.wgsl).
 #[derive(Asset, TypePath, AsBindGroup, Clone, Debug)]
@@ -646,10 +647,12 @@ fn vision_terrain(mut commands: Commands, view: Res<VengarView>, map: Res<MapLev
 /// 0xe735d). In the OrgSen's (1, #21) every character's, the dead too (0xe7acd is mode 2's branch
 /// alone: FUN_000e7850 hands a character to the vision lists in mode 1 whatever its +0x70 bit 0),
 /// in the one `THERMAL` look, the guns in their hands in `CARRIED` (FUN_000e7320: mode 1's +8 for the
-/// body, +0xc for what it carries). Everyone as they were once the view is off.
+/// body, +0xc for what it carries). Everyone as they were once the view is off. (Not the first-person
+/// body's shadow copies, play_first_person.rs `ShadowCopy`: in no view, and their layer is their own.)
 #[allow(clippy::too_many_arguments)]
 fn heat_figures(mut commands: Commands, view: Res<VengarView>, player: Res<Player>, squad: Res<Squad>, children: Query<&Children>,
-                plain: Query<&MeshMaterial3d<StandardMaterial>, Without<Heated>>, heated: Query<(&Heated, &MeshMaterial3d<HeatMaterial>)>,
+                plain: Query<&MeshMaterial3d<StandardMaterial>, (Without<Heated>, Without<first_person::ShadowCopy>)>,
+                heated: Query<(&Heated, &MeshMaterial3d<HeatMaterial>)>,
                 standard: Res<Assets<StandardMaterial>>, mut assets: ResMut<Assets<HeatMaterial>>,
                 mut looks: Local<Option<[Handle<HeatMaterial>; 4]>>) {
     let [bright, dim, thermal, carried] =
