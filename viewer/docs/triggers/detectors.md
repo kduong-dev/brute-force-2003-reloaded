@@ -8,7 +8,8 @@
   h_eefcb023 (`size` 30 10 4) is a surface spanning +-30, +-10, +-4; the building plates' (1.5 2 2)
   +-1.5, +-2, +-2 (measured from objects-tutorial.ipn). Its fallback test without a phantom
   (0x1f9e00) also takes `size` as half-extents. A proximity detector is a sphere of `radius`
-  (its phantom FUN_001fa330). The character is the demo's upright cylinder (BODY_RADIUS 0.4,
+  (its phantom FUN_001fa330; the damage sphere is one underneath, with its own damage block: [the
+  damage sphere](the-damage-sphere.md)). The character is the demo's upright cylinder (BODY_RADIUS 0.4,
   BODY_HEIGHT 1.9), not its Ipion body: a plate counts it when a point along its axis is within
   the box grown by its radius, a sphere when its axis comes within radius + 0.4.
 * **Filter** (`<filter>`, FUN_001fb980; every part must pass, `h_ebfd2b20` turns each over):

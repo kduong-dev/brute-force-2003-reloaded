@@ -13,7 +13,7 @@ the cash they work on: [campaign.md](../campaign.md); script, letterbox and warp
 step 5, #224, with the hint lines, button gates and panels they show: [hints.md](../hints.md);
 level-over and zone since step 7, #226, with the mission's end: [mission.md](../mission.md);
 radar-triggers and the damage plate since step 9, #228, with the radar's objective dots they
-set: [play.md](../play/radar.md), "Radar").
+set: [play.md](../play/radar.md), "Radar"; the damage sphere, the blade doors' kill, #488).
 Everything here is read from default.xbe's trigger code (the addresses are in the code's
 comments and in [code-map.md](../code-map/levels-and-triggers.md), "Levels and triggers"); nothing is fitted.
 
@@ -36,6 +36,7 @@ kept whole for the classes later steps run. `Level::triggers` holds them in the 
 * [Hints, button gates and panels](hints-button-gates-and-panels.md)
 * [Radar-triggers](radar-triggers.md)
 * [The damage plate](the-damage-plate.md)
+* [The damage sphere (#488)](the-damage-sphere.md)
 * [AI triggers: a level's goal lists for its characters (#428)](ai-triggers.md)
 * [Edit mode](edit-mode.md)
 * [Test hooks](test-hooks.md)

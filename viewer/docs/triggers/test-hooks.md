@@ -25,8 +25,12 @@
 * The ai-triggers (#428): `BF_TRIGGER_FIRE=h_0fdbd8ac,ENTER_DETECTOR,<s>` fires e23's first GUTTERBALL trigger as its
   plate would; `BF_TEST_AI_GOALS` pushes a list of one's own on a level character ([ai-triggers.md](ai-triggers.md),
   [brain/test-hooks.md](../brain/test-hooks.md)).
-* `BF_RADAR_LOG=1`: the radar-triggers' contacts (above). The damage plate's hits:
-  `BF_COMBAT_LOG=1`. The level's mines: `BF_SENTRY_LOG=1` ([grenades.md](../grenades/sentry.md),
+* `BF_RADAR_LOG=1`: the radar-triggers' contacts (above). The damage plate's and sphere's hits:
+  `BF_COMBAT_LOG=1` (each hit with its trigger's name as the level's editor had it, its rate and type; the
+  start of each detector, with what a damage trigger deals: `BF_TRIGGER_LOG=1`; #488: [the damage
+  sphere](the-damage-sphere.md) lists the runs). A character put in a zone of a level: `BF_TEST_GOTO` with a
+  height (the floor is looked for under it: indoors, under a roof), `BF_TEST_WARP=<s>,<who>,<x>,<z>,<heading>,<height>`
+  for a squad mate; `BF_TEST_NPC` needs `--test` (the test tools' session). The level's mines: `BF_SENTRY_LOG=1` ([grenades.md](../grenades/sentry.md),
   "Sentry"); the DNA canister: `BF_PICKUP_LOG=1` ([pickups.md](../pickups/README.md)).
 
 ```sh
@@ -38,6 +42,10 @@ BF_MAP=tutorial BF_TRIGGER_LOG=1 BF_RADAR_LOG=1 BF_TEST_GOTO=10.64,44.15,22.28,3
 # the damage plate: on plate h_e8c8e32a (the start's height 32 puts Tex on its slab) the
 # show_patrol_2 script starts, warps Tex beside the damage plate and enables it for its second
 BF_MAP=tutorial BF_TRIGGER_LOG=1 BF_COMBAT_LOG=1 BF_TEST_GOTO=37,67.5,37,67.5,32 "BF_TEST_PANEL=a,1;a,1;a,1;a,1" BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# the damage sphere (#488): Brutus walks into m09_b's door B2: 12 a second, then 257.4 once he is in its strong ball, dead in 2.1 s
+BF_MAP=m09_b BF_CHARACTER=brutus BF_COMBAT_LOG=1 BF_TEST_GOTO=-1.89,-331.28,2.33,-327.03,9.5 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# B1 (any character; its spheres are switched by an 8 m detector through a router): a frozen enemy put in the strong ball dies on the first frame
+BF_MAP=m09_b BF_COMBAT_LOG=1 BF_TRIGGER_LOG=1 BF_TOOLS_LOG=1 BF_TEST_GOTO=-405.6,126.4,-405.6,126.4,-3.0 "BF_TEST_NPC=0.2,shrike soldier,enemy,frozen,-396.06,120.90,-3.0" BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play -- --test
 # the east pit's lava bursts, turned on as the opening script does at 7.2 s, from take08's place
 BF_MAP=tutorial BF_TRIGGER_LOG=1 BF_TEST_GOTO=43.69,-21.63,46.26,-25.92 "BF_TRIGGER_FIRE=trigger_router_turn_on_lava,USER1,0.5" "BF_TEST_PANEL=a,1;a,1;a,1;a,1" BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # the farcast: the opening script's router spawns Tex at 17.09 s (#222)

@@ -386,8 +386,8 @@ enum ClassState {
     /// (h_e78efbb2, type+0x1a8 bit 0) other than the demo's squad members' (whose spawns move the
     /// member, `spawn_copy`), what FUN_00209900 checks; `check` its h_0fa4f510 (+0xe4 bit 5)
     Spawn { armed: bool, rearm: bool, pending: f32, delay: f32, template: u32, copy_name: u32, fade: f32, copy: u32, member: Option<u32>, check: bool },
-    /// `damage`: a damage plate's amount, falloff and damage-type (+0x128-+0x130;
-    /// play_damage_plate.rs)
+    /// `damage`: a damage plate's or sphere's amount, falloff and damage-type (the plate's
+    /// +0x128-+0x130, the sphere's +0x120-+0x128; play_damage_plate.rs)
     Detector { volume: Volume, filter: Filter, keep: bool, occupants: Vec<Occupant>, damage: Option<data::PlateDamage> },
     /// radar-trigger (#228): +0x40 the contact, +0x44 its time, +0x48 the cue (play_radar.rs)
     Radar { contact: u8, time: f32, cue: bool },
@@ -536,9 +536,11 @@ const RANDOM_SEED: u32 = 0x2210_0221;
 /// 104729 in a u32, under 41000).
 const NPC_IDS: u32 = 20_000;
 /// The editor's names for level objects (the families the analyst's dump hashed: leads §0),
-/// for the log: trigger_spawn8, wpoint194 ...
-const NAME_FAMILIES: [&str; 31] = ["trigger_spawn", "trigger_router", "trigger_timer", "trigger_letterbox", "trigger_level_over",
-    "trigger_damage_plate", "trigger_menu", "trigger_warp", "trigger_sound", "trigger_gamevar", "trigger_calculator", "trigger_radar",
+/// for the log: trigger_spawn8, wpoint194 ... `trigger_damage` (the damage spheres: trigger_damage622,
+/// h_09c72dc7), `detector_plate` and `detector_prox` (m09_b's door switches detector_plate840,
+/// h_1aec04b1, and detector_prox814, h_0127f68e) were found by hashing for #488.
+const NAME_FAMILIES: [&str; 34] = ["trigger_spawn", "trigger_router", "trigger_timer", "trigger_letterbox", "trigger_level_over",
+    "trigger_damage_plate", "trigger_damage", "detector_plate", "detector_prox", "trigger_menu", "trigger_warp", "trigger_sound", "trigger_gamevar", "trigger_calculator", "trigger_radar",
     "trigger_plate", "trigger_proximity", "trigger_anim", "trigger_script", "trigger_dialog", "trigger_event", "trigger_evaluate",
     "trigger_score", "trigger_destroyer", "wpoint", "cover_point", "patrol_point", "door_point", "save_point", "direction_point",
     "progress_point", "path", "camera", "TUTORIAL_terrorist_"];
@@ -769,8 +771,9 @@ fn start(mut commands: Commands, map: Res<MapLevel>, game: Res<GameData>, spawns
             .filter(|(i, o)| o.name != 0 && tr.listeners.contains_key(&o.name) && a.breakable(*i).is_some()).map(|(i, o)| (i, o.name)).collect();
     }
     tr.fires = read_fires();
-    // (the brains' log names the copies too, play_brain.rs)
-    if log || std::env::var("BF_BRAIN_LOG").is_ok() {
+    // (the brains' log names the copies too, play_brain.rs; so does the combat log the damage triggers
+    // that hurt, play_damage_plate.rs)
+    if log || std::env::var("BF_BRAIN_LOG").is_ok() || std::env::var("BF_COMBAT_LOG").is_ok() {
         tr.names = names(&game.0);
     }
     if log {
@@ -792,10 +795,12 @@ fn start(mut commands: Commands, map: Res<MapLevel>, game: Res<GameData>, spawns
             println!("squad member check: none (a multiplayer map)");
         }
         for l in &tr.live {
-            if let (ClassState::Detector { volume, filter, .. }, Some(m)) = (&l.state, l.t.transform) {
+            if let (ClassState::Detector { volume, filter, damage, .. }, Some(m)) = (&l.state, l.t.transform) {
                 let what = match volume { Volume::Plate(s) => format!("plate +-{:.1} x {:.1} x {:.1}", s.x, s.y, s.z), Volume::Sphere(r) => format!("sphere r {r}") };
-                println!("detector {} at {:.1} x axis {:.2}: {what}, filter {}{}", tr.label(l.t.name), m.w_axis.truncate(), m.x_axis.truncate(), filter_text(filter, &tr),
-                         if l.enabled { "" } else { " (disabled)" });
+                // (a damage plate's or sphere's block: what it deals a second, its falloff and its type)
+                let deals = damage.map_or(String::new(), |d| format!(", deals {} a second of damage type {} (falloff {})", d.amount, d.damage_type, d.falloff));
+                println!("detector {} ({}) at {:.1} x axis {:.2}: {what}{deals}, filter {}{}", tr.label(l.t.name), data::class_name(l.t.tag), m.w_axis.truncate(),
+                         m.x_axis.truncate(), filter_text(filter, &tr), if l.enabled { "" } else { " (disabled)" });
             }
         }
         for f in &tr.fires {
@@ -943,8 +948,8 @@ const PLATE_TOUCH: f32 = 0.05;
 /// demo has no bone bodies: its stand-in is the character's cylinder, the axis from its feet to
 /// `height` against the box (half-extents `size`, in its frame by `inv`) grown by the body's
 /// radius sideways, as `inside` has it, and by `PLATE_TOUCH` up and down, the edges inclusive.
-/// A guess standing in for the bone bodies (#487 review, B1). Returns false for a sphere: #488
-/// must not route the damage sphere through this.
+/// A guess standing in for the bone bodies (#487 review, B1). Returns false for a sphere: the damage
+/// sphere (#488) is a proximity detector underneath and keeps `inside`'s ball test (`detector_update`).
 fn touches(volume: Volume, inv: &Mat4, a: &Actor) -> bool {
     let Volume::Plate(size) = volume else { return false };
     let half = Vec3::new(size.x + a.radius, size.y + PLATE_TOUCH, size.z + a.radius);
@@ -2410,8 +2415,10 @@ impl Triggers {
         let ClassState::Detector { volume, filter, damage, .. } = &self.live[i].state else { return };
         let inv = at.inverse();
         // (a damage plate's occupants are the bodies that touch its box, `touches`; a plain
-        // detector's keep the sampled test, `inside`)
-        let hit = |a: &Actor| if damage.is_some() { touches(*volume, &inv, a) } else { inside(*volume, &at, &inv, a) };
+        // detector's, and a damage sphere's, keep the proximity detector's test, `inside`: the body's
+        // axis against the ball. `touches` is for boxes alone)
+        let touching = damage.is_some() && matches!(volume, Volume::Plate(_));
+        let hit = |a: &Actor| if touching { touches(*volume, &inv, a) } else { inside(*volume, &at, &inv, a) };
         let now: Vec<u32> = actors.iter().filter(|a| passes(filter, a) && hit(a)).map(|a| a.name).collect();
         self.occupancy(i, dt, &now, silent);
         // a damage plate, enabled: its occupants hurt (0x1fa990 -> FUN_001f8510)

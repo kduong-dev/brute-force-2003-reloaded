@@ -487,30 +487,41 @@ pub struct Filter {
     pub object_types: Vec<u32>,
 }
 
-/// The damage plate's own fields (class h_130818c0, `trigger_damage_plate` 0xf7cee13f made by the
-/// factory FUN_0020a620 at 0x20acea: a 0x134-byte object, FUN_001fa890, vtable 0x3967c8; its
-/// parser FUN_001fa8f0 runs the plate detector's FUN_001f9d40, which reads `size`, and then these
-/// three): a plate detector that hurts what's in its box. While it's enabled, its update (0x1fa990)
-/// hands every occupant to FUN_001f8510, which deals `amount` x the falloff (FUN_001f8420) x dt of
-/// `damage_type` a second, from the trigger's place. The tutorial's trigger_damage_plate524:
-/// BALLISTIC 20, flat (take15: Tex 115 -> 102.7 in its second). (#228 read it as a 5 m sphere,
-/// the other class's, 0x396530; the damage *sphere*, h_0adb4e81, isn't run: #488.)
+/// What a damage trigger deals, the damage block FUN_001f8510 is handed ({owner, amount, falloff,
+/// damage-type}), for both damage classes. The damage plate (class h_130818c0, `trigger_damage_plate`
+/// 0xf7cee13f made by the factory FUN_0020a620 at 0x20acea: a 0x134-byte object, FUN_001fa890,
+/// vtable 0x3967c8; its parser FUN_001fa8f0 runs the plate detector's FUN_001f9d40, which reads
+/// `size`, and then these three: the block is at this+0x124) is a plate detector that hurts what's
+/// in its box. The damage sphere (class h_0adb4e81, `trigger_damage` 0x1e966ec0, 0x20a82f: a
+/// 0x12c-byte object, FUN_001fa680, vtable 0x396530; its parser FUN_001fa740 runs the proximity
+/// detector's FUN_001fa520, which reads `radius`, and then the same three: the block is at
+/// this+0x11c, #488) is a proximity detector that hurts what's in its ball. While one is enabled,
+/// its update (the plate's 0x1fa990, the sphere's 0x1fa7e0) hands every occupant to FUN_001f8510,
+/// which deals `amount` x the falloff (FUN_001f8420) x dt of `damage_type` a second, from the
+/// trigger's place. The tutorial's trigger_damage_plate524: BALLISTIC 20, flat (take15: Tex 115
+/// -> 102.7 in its second); m09_b's `trigger_damage614`: BALLISTIC 10, flat (the bug swarm's, #82
+/// take01: Brutus 105 -> 92.34, 6 a second). (#228 read the plate as a 5 m sphere, the sphere's
+/// shape; #487 corrected it.) The name is the plate's, which came first.
 #[derive(Clone, Copy, Debug)]
 pub struct PlateDamage {
-    /// h_18499bb9 (+0x128; 0 by the constructor FUN_001fa890): the damage a second; a negative one heals
-    /// instead (+0x54 raised, at most to +0x50, FUN_001f8510)
+    /// h_18499bb9 (the plate's +0x128, the sphere's +0x120; 0 by the constructors FUN_001fa890 and
+    /// FUN_001fa680): the damage a second; a negative one heals instead (+0x54 raised, at most to
+    /// +0x50, FUN_001f8510)
     pub amount: f32,
-    /// h_e022d922 (+0x12c; 0): the falloff over the distance d from the trigger to the occupant,
-    /// against its radius r (vtable +0x64, 0x1f8830: the larger of size.x and size.z, see
+    /// h_e022d922 (the plate's +0x12c, the sphere's +0x124; 0): the falloff over the distance d
+    /// from the trigger to the occupant, against its radius r (vtable +0x64: the plate's 0x1f8830,
+    /// the larger of size.x and size.z, the sphere's 0x1f8890, its `radius`; see
     /// `Volume::falloff_radius`), FUN_001f8420's jump table: 0 flat,
     /// 1 (1 - d / r), 2 (1 - d / r)^2, 3 flat to r / 2 then 1 - 2 (d / r - 0.5); 0 beyond r
     pub falloff: i64,
-    /// `damage-type` (+0x130; 1, DTYPE_BALLISTIC, by the constructor)
+    /// `damage-type` (the plate's +0x130, the sphere's +0x128; 1, DTYPE_BALLISTIC, by the
+    /// constructors)
     pub damage_type: i64,
 }
 
 /// What a detector watches: a plate's box or a proximity detector's sphere. The damage plate
-/// (`H_DAMAGE_PLATE`) watches a box too: it is a plate detector underneath.
+/// (`H_DAMAGE_PLATE`) watches a box too: it is a plate detector underneath; the damage sphere
+/// (`H_DAMAGE_SPHERE`) a sphere, as the proximity detector it is underneath.
 #[derive(Clone, Copy, Debug)]
 pub enum Volume {
     /// plate-detector: its `size` is the box's half-extents in the trigger's frame (the phantom
@@ -535,14 +546,23 @@ impl Volume {
 /// The damage plate's element, h_130818c0 (class `trigger_damage_plate`, vtable 0x3967c8, #228,
 /// the box's shape #487; see `PlateDamage`).
 pub const H_DAMAGE_PLATE: u32 = 0x1308_18C0;
+/// The damage sphere's element, h_0adb4e81 (`damage-proximity-detector`: the name recovered by
+/// hashing, todo/m09-axe-doors leads §9; class `trigger_damage` 0x1e966ec0, vtable 0x396530, #488;
+/// see `PlateDamage`): 41 in 11 levels (the blade doors of m09_b and m09_c, m02_a's fire pits ...).
+pub const H_DAMAGE_SPHERE: u32 = 0x0ADB_4E81;
+/// A damage sphere's `radius` without one (m): its constructor FUN_001fa680 stores 5.0
+/// (0x40a00000) at +0x118 (0x1fa68d) before the parser runs. All 41 in the data carry one (3 to 18).
+const SPHERE_DEFAULT_RADIUS: f32 = 5.0;
 /// A plate's `size` without one (half-extents, m): the plate detector's constructor FUN_001f9950
 /// sets +0x118..+0x120 to 2 2 2 before the parser (the plain plate's FUN_001f98f0 does the same;
 /// todo/m09-axe-doors leads §10). Every plate in the data carries a `size`, so this only stands
 /// for the game's default.
 const PLATE_DEFAULT_SIZE: f32 = 2.0;
-/// The damage plate's h_18499bb9 (+0x128, parsed at 0x1fa958 in FUN_001fa8f0): `PlateDamage::amount`.
+/// The damage trigger's h_18499bb9 (the plate's +0x128, parsed at 0x1fa958 in FUN_001fa8f0; the
+/// sphere's +0x120, 0x1fa7a8 in FUN_001fa740): `PlateDamage::amount`.
 const H_PLATE_AMOUNT: u32 = 0x1849_9BB9;
-/// The damage plate's h_e022d922 (+0x12c, parsed at 0x1fa933 in FUN_001fa8f0): `PlateDamage::falloff`.
+/// The damage trigger's h_e022d922 (the plate's +0x12c, parsed at 0x1fa933 in FUN_001fa8f0; the
+/// sphere's +0x124, 0x1fa783 in FUN_001fa740): `PlateDamage::falloff`.
 const H_PLATE_FALLOFF: u32 = 0xE022_D922;
 /// A radar-trigger's h_e2145a6c (+0x44, its parser 0x2071dd): the time (s) its objects' contact
 /// blinks for (FUN_0015b310 keeps the larger at the object's +0x10c).
@@ -662,8 +682,9 @@ pub enum Class {
     Calculator { counter: i64, target: i64, test: i64 },
     /// spawn-trigger (0x209250): see the H_ constants
     Spawn { template: u32, copy_name: u32, ai_point: u32, fade: f32, delay: f32, rearm: bool, member_check: bool },
-    /// plate-detector, proximity-detector (FUN_001f8c90 and their own parsers); and the damage
-    /// plate h_130818c0 (a plate detector, FUN_001fa8f0: its box, and `damage`)
+    /// plate-detector, proximity-detector (FUN_001f8c90 and their own parsers); the damage
+    /// plate h_130818c0 (a plate detector, FUN_001fa8f0: its box, and `damage`); and the damage
+    /// sphere h_0adb4e81 (a proximity detector, FUN_001fa740: its ball, and `damage`, #488)
     Detector { volume: Volume, filter: Filter, keep_when_disabled: bool, phantom: u32, damage: Option<PlateDamage> },
     /// radar-trigger (vtable 0x395168, parser 0x2071a0, handler 0x207230, #228): OPERATE gives its
     /// objects `radar-contact` (+0x40) with its time h_e2145a6c (+0x44, s) through FUN_0015b310;
@@ -992,7 +1013,7 @@ fn class(e: &Element) -> Class {
         Class::Spawn { template: name_of(e, H_TEMPLATE), copy_name: name_of(e, H_COPY_NAME), ai_point: name_of(e, H_AI_POINT),
                        fade: float(e, H_SPAWN_FADE, 2.0), delay: float(e, H_SPAWN_DELAY, 0.0), rearm: flag(e, H_REARM),
                        member_check: e.attr(H_MEMBER_CHECK).and_then(|v| v.as_i64()).is_none_or(|v| v != 0) }
-    } else if tag == h("plate-detector") || tag == h("proximity-detector") || tag == H_DAMAGE_PLATE {
+    } else if tag == h("plate-detector") || tag == h("proximity-detector") || tag == H_DAMAGE_PLATE || tag == H_DAMAGE_SPHERE {
         let volume = if tag == h("plate-detector") {
             let s = floats(e.child(h("size")));
             // (the constructor FUN_001f98f0 sets 2 2 2 before the parser; every plate in the data has a size)
@@ -1002,10 +1023,16 @@ fn class(e: &Element) -> Class {
             // half-extents, no `radius` anywhere in the 19 plates)
             let s = floats(e.child(h("size")));
             Volume::Plate(if s.len() >= 3 { Vec3::new(s[0], s[1], s[2]) } else { Vec3::splat(PLATE_DEFAULT_SIZE) })
+        } else if tag == H_DAMAGE_SPHERE {
+            // (a proximity detector underneath, FUN_001fa740 -> FUN_001fa520: its `radius` (h_1d05c4b2),
+            // the constructor FUN_001fa680's 5 when the data gives none; no `size` anywhere in the 41)
+            Volume::Sphere(float(e, h("radius"), SPHERE_DEFAULT_RADIUS))
         } else {
             Volume::Sphere(float(e, h("radius"), 1.0))
         };
-        let damage = (tag == H_DAMAGE_PLATE).then(|| PlateDamage {
+        // (the two damage classes read the same three attributes into their damage block: the
+        // plate's FUN_001fa8f0, the sphere's FUN_001fa740; their constructors give 0, 0 and 1)
+        let damage = (tag == H_DAMAGE_PLATE || tag == H_DAMAGE_SPHERE).then(|| PlateDamage {
             amount: float(e, H_PLATE_AMOUNT, 0.0),
             falloff: int(e, H_PLATE_FALLOFF, 0),
             damage_type: int(e, h("damage-type"), 1),
@@ -1120,7 +1147,8 @@ pub fn class_name(tag: u32) -> String {
         0xE2B9_C3A2 => "input".into(),
         0x10EC_B459 => "waypoint".into(),
         H_PROPERTY => "property".into(),
-        0x1308_18C0 => "damage-plate".into(),
+        H_DAMAGE_PLATE => "damage-plate".into(),
+        H_DAMAGE_SPHERE => "damage-sphere".into(),
         H_RELAY => "relay".into(),
         t => format!("h_{t:08x}"),
     }
@@ -1133,6 +1161,56 @@ mod tests {
     /// An element named `name` with `attrs` and `children`.
     fn el(name: u32, attrs: Vec<(u32, Value)>, children: Vec<Element>) -> Element {
         Element { name, attrs, children, text: None }
+    }
+
+    /// The names the damage classes are told by hash to the game's own: the element names recovered
+    /// by hashing (todo/m09-axe-doors leads §9) and the attribute hashes FUN_001fa520 / FUN_001fa740
+    /// compare in default.xbe (`radius` 0x1d05c4b2, `damage-type` 0x147dc0d0, h_e022d922,
+    /// h_18499bb9), and the factory's two type hashes (0x1e966ec0 `trigger_damage`, 0xf7cee13f
+    /// `trigger_damage_plate`).
+    #[test]
+    fn the_damage_classes_are_told_by_their_hashes() {
+        assert_eq!(h("damage-proximity-detector"), H_DAMAGE_SPHERE);
+        assert_eq!(h("damage-plate-detector"), H_DAMAGE_PLATE);
+        assert_eq!(h("radius"), 0x1d05_c4b2);
+        assert_eq!(h("damage-type"), 0x147d_c0d0);
+        assert_eq!(h("damage-falloff"), H_PLATE_FALLOFF);
+        assert_eq!(h("damage-per-second"), H_PLATE_AMOUNT);
+        assert_eq!(h("trigger_damage"), 0x1e96_6ec0);
+        assert_eq!(h("trigger_damage_plate"), 0xf7ce_e13f);
+    }
+
+    /// m09_b's B2 damage spheres as the level file has them (`trigger_damage622`, h_09c72dc7: radius 5,
+    /// BLADED 20, flat, squad types, at (3.70, 10.68, -326.41)): read as the proximity detector's ball
+    /// with the damage block, the filter kept; and a sphere with no `radius` or damage attributes
+    /// takes its constructor's values (FUN_001fa680: radius 5, amount 0, falloff 0, BALLISTIC).
+    #[test]
+    fn a_damage_sphere_is_a_ball_that_hurts() {
+        let sphere = |attrs: Vec<(u32, Value)>| {
+            let mut a = vec![(h("name"), Value::Hash(0x09C7_2DC7)), (h("enabled"), Value::Bool(true)), (H_DISABLE_AFTER_ENTRY, Value::Bool(false))];
+            a.extend(attrs);
+            el(H_DAMAGE_SPHERE, a, vec![el(h("filter"), vec![(H_SQUAD_TYPES, Value::Bool(true)), (h("alignment"), Value::Int(-1))], vec![])])
+        };
+        let e = sphere(vec![(h("radius"), Value::Int(5)), (h("damage-type"), Value::Int(2)), (H_PLATE_FALLOFF, Value::Int(0)), (H_PLATE_AMOUNT, Value::Int(20))]);
+        let t = &read(&[&e])[0];
+        let Class::Detector { volume, filter, damage, .. } = &t.class else { panic!("not read as a detector: {:?}", t.class) };
+        assert!(matches!(volume, Volume::Sphere(r) if *r == 5.0), "{volume:?}");
+        assert_eq!(volume.falloff_radius(), 5.0);
+        assert!(filter.squad_types && !filter.characters);
+        let d = damage.expect("a damage sphere has its damage block");
+        assert_eq!((d.amount, d.falloff, d.damage_type), (20.0, 0, 2));
+        assert_eq!(class_name(t.tag), "damage-sphere");
+        // (nothing given: the constructor's values)
+        let bare = sphere(vec![]);
+        let t = &read(&[&bare])[0];
+        let Class::Detector { volume, damage, .. } = &t.class else { panic!("not read as a detector: {:?}", t.class) };
+        assert!(matches!(volume, Volume::Sphere(r) if *r == SPHERE_DEFAULT_RADIUS));
+        let d = damage.expect("a damage sphere has its damage block");
+        assert_eq!((d.amount, d.falloff, d.damage_type), (0.0, 0, 1));
+        // (a plain proximity detector hurts nobody)
+        let plain = el(h("proximity-detector"), vec![(h("enabled"), Value::Bool(true)), (H_DISABLE_AFTER_ENTRY, Value::Bool(false)), (h("radius"), Value::Int(8))], vec![]);
+        let Class::Detector { volume, damage, .. } = &read(&[&plain])[0].class else { panic!("not a detector") };
+        assert!(matches!(volume, Volume::Sphere(r) if *r == 8.0) && damage.is_none());
     }
 
     /// e23's first GUTTERBALL ai-trigger as the level file has it (h_0fdbd8ac): its flags, its settings

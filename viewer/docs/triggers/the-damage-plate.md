@@ -13,7 +13,7 @@ h_0adb4e81 `damage-proximity-detector`: FUN_001fa680 / FUN_001fa740 / 0x1fa7e0 /
 proximity detector with a 5 m `radius`: the two classes read the same three attributes, so
 only the factory tells them apart. The data does too: all 19 `<h_130818c0>` carry h_ff8051ee =
 h_f7cee13f, a `<size>` and a phantom surface, no `radius`; all 41 `<h_0adb4e81>` carry a
-`radius` and no size. The sphere isn't run ("The other damage trigger", #488).
+`radius` and no size. The sphere is run since #488, on the same machinery: [the damage sphere](the-damage-sphere.md).
 
 * **A plate detector**: its box of half-extents `size`, in the trigger's frame (turned with the
   trigger: m14_c's kill floors 284 and 285 are turned a quarter round), its occupants and their
@@ -64,9 +64,11 @@ h_f7cee13f, a `<size>` and a phantom surface, no `radius`; all 41 `<h_0adb4e81>`
   takes 20 x 0.6 (STANDARD's step on the squad) = 12 a second for that second: take15's 115 ->
   102.7.
 
-`BF_COMBAT_LOG=1` prints each hit from a plate (this frame's, the total so far and the hit
-points left), the first with its factors. `BF_TRIGGER_LOG=1` lists each detector with its middle,
-its x axis (the box's turn) and its half-extents.
+`BF_COMBAT_LOG=1` prints each hit from a plate or a sphere (the trigger as the level's editor named it,
+its rate and type, this frame's share, the total so far, the distance from its middle and the hit
+points left), the first with its factors. `BF_TRIGGER_LOG=1` lists each detector with its class, its
+middle, its x axis (the box's turn), its half-extents or radius and, for a damage trigger, what it
+deals.
 
 **Verified (#487).** The tutorial, `BF_NO_SQUAD=1 BF_SCRIPT=off BF_MAP=tutorial
 BF_TEST_GOTO=<x>,67.59,<x>,67.59 BF_TRIGGER_FIRE=trigger_damage_plate524,USER1,2 BF_COMBAT_LOG=1`:
@@ -99,8 +101,11 @@ middle, from (-147.62, 50.182, 53.38) to (-133.17, 50.192, 46.52) along the stri
 (-149.43, 50.471, 54.24), (-142.67, 50.622, 47.49) or (-139.93, 50.449, 53.27): the floor there
 is more than the box top 50.1715 plus 5 cm. Every other probe above is the same as the build
 before `touches` (only the sdm_m07 ones moved). e34 and sdm_e34 (no plates) match the old build
-frame for frame. (e40's h_fae4392a takes any character: NPC victims are #488's.)
+frame for frame. (e40's h_fae4392a takes any character: its NPC and enemy victims are looked up as the
+sphere's are, [the damage sphere](the-damage-sphere.md), "Who is hurt".)
 
-The other damage trigger, the damage sphere (`trigger_damage` h_1e966ec0, element h_0adb4e81; 41 in the data, a `radius` of 3 to 18; m09_b's `trigger_damage614`, which the level's
+The other damage trigger, the damage sphere (`trigger_damage` h_1e966ec0, element h_0adb4e81; 41 in the data, a
+`radius` of 3 to 18: m09's blade doors, m02_a's fire pits, m09_b's `trigger_damage614`, which the level's
 `m09_b_bug_path` script carries round the chamber with its bug swarm for 30 s: [cutscenes.md](../cutscenes.md),
-"Attachments and objects on paths", #392), isn't run: the demo moves its transform and nothing hurts.
+"Attachments and objects on paths", #392), is run since #488: [the damage sphere](the-damage-sphere.md). The
+plate's shape (its box, `touches`) is this page's; the sphere keeps the proximity detector's ball.

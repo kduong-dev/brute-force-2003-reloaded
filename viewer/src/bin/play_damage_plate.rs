@@ -1,13 +1,13 @@
-//! The damage plate (#228, the tutorial's step 9 of #28; viewer/docs/triggers/the-damage-plate.md,
-//! "The damage plate"): a plate detector (a box of its `size`) that hurts what's in it while it's
-//! enabled. A child of
-//! play_triggers.rs: its class is the runtime's detector (`ClassState::Detector` with its
+//! The damage triggers: the damage plate (#228, the tutorial's step 9 of #28; its box #487;
+//! viewer/docs/triggers/the-damage-plate.md) and the damage sphere (#488; viewer/docs/triggers/
+//! the-damage-sphere.md): detectors that hurt what's in them while they're enabled. A child of
+//! play_triggers.rs: their class is the runtime's detector (`ClassState::Detector` with its
 //! `damage`), and its system deals the hits to the characters. Written from default.xbe's code;
-//! take15 (B2) measures it.
+//! take15 (B2) measures the plate and #82's take01 the sphere.
 //!
-//! The class h_130818c0 (`trigger_damage_plate`, 0xf7cee13f, made by the factory FUN_0020a620: a
-//! 0x134-byte object, FUN_001fa890, vtable 0x3967c8; its parser FUN_001fa8f0 runs the plate
-//! detector's, FUN_001f9d40, which reads `size`, then `damage-type` +0x130, h_e022d922 +0x12c and
+//! The damage plate, the class h_130818c0 (`trigger_damage_plate`, 0xf7cee13f, made by the factory
+//! FUN_0020a620: a 0x134-byte object, FUN_001fa890, vtable 0x3967c8; its parser FUN_001fa8f0 runs the
+//! plate detector's, FUN_001f9d40, which reads `size`, then `damage-type` +0x130, h_e022d922 +0x12c and
 //! h_18499bb9 +0x128; its constructor: amount 0, falloff 0, damage-type 1): a plate detector (its
 //! box of half-extents `size` in the trigger's frame, its occupants (the bodies touching it:
 //! play_triggers.rs `touches`, a guess for the game's bone bodies) and their ENTER / EXIT as any
@@ -20,15 +20,36 @@
 //! its difficulty step and its factor for the type, play_damage.rs), with no attacker. A negative
 //! amount heals instead: the hit points raised by it x dt, at most to the most, with no falloff and
 //! no test of the occupant (FUN_001f8510's other branch). (#228 read the class as the damage
-//! sphere's, vtable 0x396530, a 5 m ball; #487 corrected it: the damage sphere, h_0adb4e81, is a
-//! different class, #488.)
+//! sphere's, vtable 0x396530, a 5 m ball; #487 corrected it.)
 //!
-//! The tutorial's one, trigger_damage_plate524 at (27.9, 17.4, 67.6): BALLISTIC 20 a second, flat,
+//! The damage sphere, the class h_0adb4e81 (`damage-proximity-detector`, `trigger_damage`
+//! 0x1e966ec0, the same factory: a 0x12c-byte object, FUN_001fa680, vtable 0x396530; its parser
+//! FUN_001fa740 runs the proximity detector's, FUN_001fa520, which reads `radius`, then the same three
+//! attributes into a damage block at +0x11c; its constructor: radius 5, amount 0, falloff 0, damage-type
+//! 1) is the same thing on a proximity detector: a ball of `radius` at the trigger's place (its
+//! phantom, always made by its link 0x1fa2c0: an Ipion sphere, FUN_001fa330; the demo's stand-in
+//! for the bodies in it is the proximity detector's `inside`, the body's axis against the ball),
+//! the same occupant list and, from its update 0x1fa7e0, the same FUN_001f8510 on its block; its
+//! falloff radius (0x1f8890) is its `radius`. Everything below holds for both. The 41 in the data
+//! (BALLISTIC, BLADED, FLAME and EXPLOSION, 0 to 1000 a second, radius 3 to 18): m09_b's seven
+//! and m09_c's six (the blade doors' pairs, a weak and a strong one, and m09_b's bug swarm's),
+//! m02_a's ten, m04_a's four, m04_c's, m07_b's and m07_c's three each, e05's two, m01_b's, m02_c's
+//! and m05_y's one each.
+//!
+//! Who is hurt is the trigger's filter (FUN_001fb980, `Filter`): squad types (the player and the
+//! AI squad mates alike, whatever their team; an enemy or an NPC of another type takes nothing:
+//! the blade doors', the fire pits') or any character (m09_b's B1, e40's h_fae4392a: the enemies
+//! and NPCs of `Squad` too, with their own side's step, `Hit::on`).
+//!
+//! The tutorial's plate, trigger_damage_plate524 at (27.9, 17.4, 67.6): BALLISTIC 20 a second, flat,
 //! a box of half-extents 4 2 4, squad types. The show_patrol_2 script's 103s at 0.108 s start
 //! timer528 (1 s) and enable the plate (USER1 -> ENABLE); the timer's pulse disables it. Tex,
 //! warped to direction_point2 at 0.09 s, 2.6 m from its middle, takes 20 x 0.6 (STANDARD's step on
 //! the squad) = 12 a second for the second: take15 measured 115 -> 102.7 over clk 182803-183813
 //! (12.2 a second). The script has no 122, so the world's cutscene bit is off and the handler deals it.
+//! m09_b's `trigger_damage614` (BALLISTIC 10 a second, radius 5, squad types), which the level's
+//! m09_b_bug_path script carries over the squad for 30 s, takes 10 x 0.6 = 6 a second off Brutus
+//! standing at the start: #82's take01 watched 105 -> 92.34 over 2.17 s (5.5-6.6 a second).
 //!
 //! The hit isn't a weapon's: no hit part, no damage-multiplier (FUN_00125940 is the weapons' record
 //! builder's), no push of its own (the constructor's 1.0); the death it causes is thrown straight up
@@ -41,32 +62,39 @@
 //! damage direction indicator (FUN_000b2ef0, FUN_000b3010), which take15 shows on all four sides,
 //! and the health bar's flash (viewer/docs/triggers/not-done-here.md, "Not done").
 //!
-//! Test hook: BF_COMBAT_LOG=1 prints each hit from a plate (this frame's, the total so far and the
-//! hit points left), the first with its factors (`Hit::report`).
+//! Test hook: BF_COMBAT_LOG=1 prints each hit from a plate or a sphere (this frame's, the total so
+//! far and the hit points left), the first with its factors (`Hit::report`); the triggers are named
+//! as the level's editor did (trigger_damage622) when it is set, and BF_TRIGGER_LOG=1 lists each
+//! detector with what it deals.
 
 use super::*;
 use super::super::damage::{Difficulty, Hit};
 
-/// One frame's hit from a damage plate, waiting for the world (`deal`): the character by its
-/// detector name (`actor_name`), the amount this frame (negative: healing), its damage-type,
-/// where it came from (the trigger's place), which trigger (for the log), and whether the plate
-/// was enabled since its last frame (`fresh`: its victims start again).
+/// One frame's hit from a damage plate or sphere, waiting for the world (`deal`): the character by
+/// its detector name (`actor_name`), the amount this frame (negative: healing) and the trigger's
+/// amount a second it comes of (for the log), its damage-type, where it came from (the trigger's
+/// place), which trigger (for the log) and what kind it is ("a damage plate", "a damage sphere":
+/// the hit's name in the combat log), and whether the trigger was enabled since its last frame
+/// (`fresh`: its victims start again).
 pub(crate) struct PlateHit {
     victim: u32,
     amount: f32,
+    rate: f32,
     damage_type: i64,
     from: Vec3,
     by: String,
+    kind: &'static str,
     fresh: bool,
 }
 
-/// The characters a damage plate has hurt since it was enabled (by detector name and trigger),
-/// for the first-hit rule and the log: the amount dealt so far and when the last hit was. A plate
-/// enabled again starts its list again (`PlateHit::fresh`); all of it is reset as each map starts.
+/// The characters a damage plate or sphere has hurt since it was enabled (by detector name and
+/// trigger), for the first-hit rule and the log: the amount dealt so far and when the last hit was.
+/// A trigger enabled again starts its list again (`PlateHit::fresh`); all of it is reset as each map
+/// starts.
 #[derive(Resource, Default)]
 struct PlateVictims(HashMap<(u32, String), (f32, f32)>);
 
-/// The plates' frame: after the triggers' (`super::run`), which collected the hits.
+/// The plates' and spheres' frame: after the triggers' (`super::run`), which collected the hits.
 pub fn plugin(app: &mut App) {
     app.init_resource::<PlateVictims>()
         .add_systems(OnEnter(AppState::Playing), |mut commands: Commands| commands.insert_resource(PlateVictims::default()))
@@ -76,8 +104,9 @@ pub fn plugin(app: &mut App) {
             .run_if(in_state(AppState::Playing).and(not(in_state(super::super::editor::EditorMode::Edit)))));
 }
 
-/// FUN_001f8420: the share of a damage plate's amount at distance `d` from its middle, its falloff
-/// radius `r` (vtable +0x64, 0x1f8830: `Volume::falloff_radius`), by its falloff h_e022d922: 0 all of it; 1 (1 - d / r) and
+/// FUN_001f8420: the share of a damage plate's or sphere's amount at distance `d` from its middle, its
+/// falloff radius `r` (vtable +0x64, the plate's 0x1f8830, the sphere's 0x1f8890:
+/// `Volume::falloff_radius`), by its falloff h_e022d922: 0 all of it; 1 (1 - d / r) and
 /// 2 (1 - d / r)^2 within r; 3 all of it to r / 2, then 1 - 2 (d / r - 0.5) to r; none beyond r for
 /// 1-3, and none for any other mode.
 fn falloff(mode: i64, d: f32, r: f32) -> f32 {
@@ -93,16 +122,18 @@ fn falloff(mode: i64, d: f32, r: f32) -> f32 {
 }
 
 impl Triggers {
-    /// FUN_001f8510, from the update of damage plate `i` while it's enabled (0x1fa990): each
-    /// occupant that's a living character in the world (`actors`) takes this frame's share, its
-    /// amount x the falloff at its distance x dt, as a hit for `deal`. A plain detector has no
-    /// damage and does nothing here.
+    /// FUN_001f8510, from the update of damage plate or sphere `i` while it's enabled (the plate's
+    /// 0x1fa990, the sphere's 0x1fa7e0): each occupant that's a living character in the world
+    /// (`actors`) takes this frame's share, its amount x the falloff at its distance x dt, as a hit
+    /// for `deal`. A plain detector has no damage and does nothing here.
     pub(super) fn plate_damage(&mut self, i: usize, dt: f32, actors: &[Actor]) {
         let ClassState::Detector { volume, occupants, damage: Some(d), .. } = &self.live[i].state else { return };
         let Some(at) = self.live[i].t.transform else { return };
         let middle = at.w_axis.truncate();
-        // (vtable +0x64, 0x1f8830: the larger of the box's x and z half-extents)
+        // (vtable +0x64: the plate's 0x1f8830, the larger of the box's x and z half-extents; the
+        // sphere's 0x1f8890, its radius)
         let radius = volume.falloff_radius();
+        let kind = if self.live[i].t.tag == data::H_DAMAGE_SPHERE { "a damage sphere" } else { "a damage plate" };
         // (enabled since its last frame: its victims' list starts again, `PlateVictims`)
         let fresh = !self.plates_on.contains(&i);
         let mut hits = vec![];
@@ -114,7 +145,7 @@ impl Triggers {
             // feet here) x dt
             let amount = if d.amount < 0.0 { d.amount * dt } else { d.amount * falloff(d.falloff, a.feet.distance(middle), radius) * dt };
             if amount != 0.0 {
-                hits.push(PlateHit { victim: o.name, amount, damage_type: d.damage_type, from: middle, by: self.label(self.live[i].t.name), fresh });
+                hits.push(PlateHit { victim: o.name, amount, rate: d.amount, damage_type: d.damage_type, from: middle, by: self.label(self.live[i].t.name), kind, fresh });
             }
         }
         self.plates_on.insert(i);
@@ -122,10 +153,13 @@ impl Triggers {
     }
 }
 
-/// The plates' hits this frame on the characters (see the module notes): healing raises the hit
-/// points (at most to the most); damage goes through the character's handler (`Hit::on`: the
+/// The plates' and spheres' hits this frame on the characters (see the module notes): healing raises
+/// the hit points (at most to the most); damage goes through the character's handler (`Hit::on`: the
 /// difficulty step and the factor for its type; none during a cutscene), the first hit from a
-/// plate through play.rs `hurt`, the rest straight off the hit points unless it would kill.
+/// trigger through play.rs `hurt`, the rest straight off the hit points unless it would kill.
+/// The victims are looked up among the controlled character and `Squad`, which holds the AI squad
+/// mates and every NPC and enemy the test tools and the spawn-triggers made: a trigger whose filter
+/// takes any character (m09_b's B1) hurts them all.
 #[allow(clippy::too_many_arguments)]
 fn deal(mut tr: ResMut<Triggers>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>, difficulty: Res<Difficulty>,
         mut victims: ResMut<PlateVictims>) {
@@ -149,7 +183,7 @@ fn deal(mut tr: ResMut<Triggers>, mut player: ResMut<Player>, mut squad: ResMut<
         if super::super::script::in_cutscene() {
             continue;
         }
-        let mut hit = Hit::new(h.amount, "a damage plate", h.damage_type);
+        let mut hit = Hit::new(h.amount, h.kind, h.damage_type);
         let amount = hit.on(u, &game.0, &difficulty);
         if amount <= 0.0 {
             continue;
@@ -184,8 +218,10 @@ fn deal(mut tr: ResMut<Triggers>, mut player: ResMut<Player>, mut squad: ResMut<
         entry.0 += amount;
         entry.1 = now;
         if log {
-            println!("t {now:.2}: {} hurts {} by {:.2} this frame ({:.2} so far, from {:.1}): {:.1} / {:.0}", h.by, unit_name(u), amount, entry.0, h.from,
-                     u.health, u.max_health);
+            // (its distance to the trigger's middle, feet to place: the falloff's d)
+            let d = (u.position + Vec3::Y * GROUND).distance(h.from);
+            println!("t {now:.2}: {} ({} a second, type {}) hurts {} by {:.2} this frame ({:.2} so far, {d:.2} m from {:.1}): {:.1} / {:.0}", h.by, h.rate, h.damage_type,
+                     unit_name(u), amount, entry.0, h.from, u.health, u.max_health);
         }
     }
 }
@@ -226,6 +262,42 @@ mod tests {
         let (volume, inv) = (Volume::Plate(Vec3::new(88.0, 5.0, 12.0)), at.inverse());
         assert!(inside(volume, &at, &inv, &actor_at(Vec3::new(-96.4, 29.6, -1.1 + 50.0))));
         assert!(!inside(volume, &at, &inv, &actor_at(Vec3::new(-96.4 + 50.0, 29.6, -1.1))));
+    }
+
+    /// m09_b's door B2 and its two damage spheres, radius 5 (the door at (2.33, 10.59, -327.03), its x
+    /// axis (-0.705, 0, -0.710), the open side along it; trigger_damage622 at (3.70, 10.68, -326.41),
+    /// trigger_damage591 at (4.80, 10.58, -325.51): data), for a character walking the door's axis on
+    /// the floor the demo has under it (y 6.39: the ground a test NPC finds there): the demo's body
+    /// (`inside`: its axis against the ball grown by its 0.4 radius) is in the weak ball from 3.0 m in
+    /// front of the door's plane and not at 3.3 m, in the strong one from 1.7 m and not at 2.1 m. The
+    /// edges stand for the game's own, which no footage has measured yet (#488's M2): this pins the
+    /// demo's, so a change to the body test shows here.
+    #[test]
+    fn the_blade_doors_balls_reach_so_far_in_front_of_the_plane() {
+        let (door, axis) = (Vec3::new(2.33, 10.59, -327.03), Vec3::new(-0.705, 0.0, -0.710));
+        let at_s = |s: f32| actor_at(Vec3::new(door.x + axis.x * s, 6.39, door.z + axis.z * s));
+        let in_ball = |centre: Vec3, s: f32| {
+            let at = Mat4::from_translation(centre);
+            inside(Volume::Sphere(5.0), &at, &at.inverse(), &at_s(s))
+        };
+        let (weak, strong) = (Vec3::new(3.70, 10.68, -326.41), Vec3::new(4.80, 10.58, -325.51));
+        assert!(in_ball(weak, 3.0) && !in_ball(weak, 3.3));
+        assert!(in_ball(strong, 1.7) && !in_ball(strong, 2.1));
+        // (a character 1 m in front of the plane is in both: B2's kill zone)
+        assert!(in_ball(weak, 1.0) && in_ball(strong, 1.0));
+        // (and 6 m out, in neither)
+        assert!(!in_ball(weak, 6.0) && !in_ball(strong, 6.0));
+    }
+
+    /// The damage sphere's falloff radius is its `radius` and the three modes cut at it as the
+    /// plate's do (FUN_001f8420 is the one function): a ball of radius 5 with falloff 1 deals half
+    /// its amount 2.5 m from its middle, none beyond 5 m; falloff 0 deals all of it anywhere.
+    #[test]
+    fn the_ball_falls_off_to_its_radius() {
+        let r = Volume::Sphere(5.0).falloff_radius();
+        assert!((falloff(1, 2.5, r) - 0.5).abs() < 1e-6);
+        assert_eq!(falloff(1, 5.1, r), 0.0);
+        assert_eq!(falloff(0, 99.0, r), 1.0);
     }
 
     /// sdm_m07's lava strip (10 1 3 at (-141.3, 49.17, 50.38), x axis (0.90, 0, -0.43): data): a
