@@ -3198,7 +3198,11 @@ struct Player {
     /// the push of what killed it (world, m/s): the demo's throw of its dropped guns (the
     /// ragdoll itself starts from the character's velocity, play_ragdoll.rs)
     death_push: Vec3,
-    /// the last animated pose's bone matrices (model space): where the ragdoll starts
+    /// the last animated pose's bone matrices (model space): where the ragdoll starts, and what the
+    /// hit parts are posed by (play_damage.rs). The game's pose: in the first-person view the arms
+    /// are drawn moved up into the picture (play_first_person.rs `raise`), which this never has
+    /// (#484: a death in the view left the corpse's arms beside its head); what is placed on the
+    /// drawn body reads `first_person::drawn_world`
     last_world: Vec<Mat4>,
     /// its radar-contact (the character's +0x7a, `character::H_RADAR_CONTACT`): 1,
     /// RCONTACT_ALIGNMENT, for everyone (the squad's set-up, FUN_0008b300 at 0x8b3ef; every
@@ -3298,6 +3302,11 @@ struct Player {
     /// yaw the spine still has to turn to put the gun on the crosshair (last frame); standing,
     /// the feet take all but a little of it so the body doesn't stay twisted
     aim_residual: f32,
+    /// the yaw the aim turned the spine bones that carry the trigger arm by in this step (rad, both
+    /// passes, `step_player`'s aim; 0 without it): the first-person body view takes it back off the
+    /// arms it draws as far as it carries them with the eyes and aims them itself
+    /// (play_first_person.rs `raise`, `aim_taken`, #484's review), and leaves it in the game's pose
+    aim_turned: f32,
     recoil: f32,
     flash: f32,
     spin: f32,
@@ -3575,7 +3584,7 @@ impl Player {
             height: 0.0, vy: 0.0, air_velocity: Vec3::ZERO, last_velocity: Vec3::ZERO, facial: Default::default(), sim_time: 0.0,
             move_input: Vec2::ZERO, sprint: false, walk: false, aim: false, jump_pressed: false, jump_buffer: 0.0, dodge_pressed: false,
             next_surface: false, fire: false, switch_pressed: false, twist: 0.0,
-            weapon: 0, weapon_dirty: true, holding: true, switching: None, stow: StowPlaces::default(), second: None, ammo: vec![], regen: vec![], reloading: None, grenades: vec![], medkits: 0, others: vec![], stocked: false, item: None, item_use: false, using: None, item_in_hand: false, item_used: false, item_let_go: false, use_face: false, vision_assist: false, medkit_kind: 0, use_stack: Item::Medkit, test_medkit_used: false, throw_held: false, charge: 0.0, meter_after: (0.0, 0.0), place_latch: false, throwing: None, ai_throw: false, pending_release: None, thrown: vec![], select: None, asks: vec![], replay: HashMap::new(), voice: None, voice_priority: 0, speaking: 0.0, health: 100.0, max_health: 100.0, bio: 0.0, stamina: 100.0, max_stamina: 100.0, skill: Default::default(), powers: Default::default(), dead: false, vaporised: false, vaporise: None, ragdoll: None, shoves: vec![], death_push: Vec3::ZERO, last_world: vec![], radar_contact: 1, crouch_wanted: false, still_time: 0.0, kneel_jitter: 0.0, face_yaw: None, dodge_request: None, dodge_side: None, dive_from: None, idle_pause: 0, idle_left: 0.0, blood: vec![], thud: false, body_at: None, dead_for: 0.0, dna_done: false, prev_xz: Vec2::ZERO, sliding: 0.0, slide_amount: 0.0, slide_active: false, slide_vel: Vec3::ZERO, slide_yaw: 0.0, fall_from: 0.0, was_air: false, face: None, face_drop: 0.0, slide_on: false, slide_fx: None, pool_done: false, ai_delay: 0.0, ai_burst: false, ai_phase: 0.0, reload_pressed: false, use_held: false, reload_wanted: false, hud_list: 0.0, show_help: false, switch_sound_in: -1.0, cooldown: 0.0, aim_hold: 0.0, muzzle_off: 0.0, aim_weight: 0.0, mirror: 0.0, hand: 0.0, reach: Default::default(), aim_residual: 0.0, recoil: 0.0, flash: 0.0, lift_now: 0.0,
+            weapon: 0, weapon_dirty: true, holding: true, switching: None, stow: StowPlaces::default(), second: None, ammo: vec![], regen: vec![], reloading: None, grenades: vec![], medkits: 0, others: vec![], stocked: false, item: None, item_use: false, using: None, item_in_hand: false, item_used: false, item_let_go: false, use_face: false, vision_assist: false, medkit_kind: 0, use_stack: Item::Medkit, test_medkit_used: false, throw_held: false, charge: 0.0, meter_after: (0.0, 0.0), place_latch: false, throwing: None, ai_throw: false, pending_release: None, thrown: vec![], select: None, asks: vec![], replay: HashMap::new(), voice: None, voice_priority: 0, speaking: 0.0, health: 100.0, max_health: 100.0, bio: 0.0, stamina: 100.0, max_stamina: 100.0, skill: Default::default(), powers: Default::default(), dead: false, vaporised: false, vaporise: None, ragdoll: None, shoves: vec![], death_push: Vec3::ZERO, last_world: vec![], radar_contact: 1, crouch_wanted: false, still_time: 0.0, kneel_jitter: 0.0, face_yaw: None, dodge_request: None, dodge_side: None, dive_from: None, idle_pause: 0, idle_left: 0.0, blood: vec![], thud: false, body_at: None, dead_for: 0.0, dna_done: false, prev_xz: Vec2::ZERO, sliding: 0.0, slide_amount: 0.0, slide_active: false, slide_vel: Vec3::ZERO, slide_yaw: 0.0, fall_from: 0.0, was_air: false, face: None, face_drop: 0.0, slide_on: false, slide_fx: None, pool_done: false, ai_delay: 0.0, ai_burst: false, ai_phase: 0.0, reload_pressed: false, use_held: false, reload_wanted: false, hud_list: 0.0, show_help: false, switch_sound_in: -1.0, cooldown: 0.0, aim_hold: 0.0, muzzle_off: 0.0, aim_weight: 0.0, mirror: 0.0, hand: 0.0, reach: Default::default(), aim_residual: 0.0, aim_turned: 0.0, recoil: 0.0, flash: 0.0, lift_now: 0.0,
             spin: 0.0, spin_angle: 0.0, shots: vec![], launches: vec![], pending_hits: vec![], shots_fired: 0, fire_state: Default::default(),
             surface: usize::MAX, foot_prev: [1.0; 2], sound_queue: vec![], rng: 0x1234_5678, step_mute: 0.0,
             cam_yaw: 0.0, cam_pitch: 0.0, rig: Default::default(), head_height: 2.0,
@@ -8042,6 +8051,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             let yaw_of = |d: Vec3| (-d.x).atan2(-d.z);
             let pitch_of = |d: Vec3| d.y.clamp(-1.0, 1.0).asin();
             // turning the spine also moves the muzzle, so correct twice (the second pass is small)
+            p.aim_turned = 0.0;
             for pass in 0..2 {
                 let world = l.model.world(&pose);
                 let muzzle = world[hb].transform_point3(r * w.muzzle.point + t);
@@ -8054,6 +8064,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
                 }
                 let dyaw = full * weight;
                 locomotion::turn(&l.model, &mut pose, &l.arm_chain, Vec3::Y, dyaw);
+                p.aim_turned += dyaw;
                 let heading = yaw_of(barrel) + dyaw;
                 let right = Vec3::new(heading.cos(), 0.0, -heading.sin());
                 // (none in the first-person body view, #465: the spine bent over the pitch took the eyes, which ride it,
@@ -8064,7 +8075,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             }
         }
         _ => {
-            p.aim_residual = 0.0;
+            (p.aim_residual, p.aim_turned) = (0.0, 0.0);
             locomotion::twist(&l.model, &mut pose, &l.aim_chain, p.twist)
         }
     }
@@ -8158,7 +8169,9 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     }
     // ---- the first-person body view (#465, #482, play_first_person.rs `raise`): the eyes at the head's `los`, smoothed,
     // and the arms and the gun as the clips, the overlays and the aim made them, shifted up into the picture as one piece,
-    // where the root now is, before the joints are written: the shots, the throws and the camera see what is drawn ----
+    // where the root now is, before the joints are written: the shots, the throws and the camera see what is drawn. The
+    // game's pose, before it, is the body's for the rest (`Player::last_world`: the corpse, the hit parts, #484) ----
+    let game_pose = fp_base.as_ref().map(|_| pose.clone());
     if let Some(base) = &fp_base {
         first_person::raise(p, l, game, &mut pose, base, dt);
     }
@@ -8174,7 +8187,13 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     }
 
     let world = l.model.world(&pose);
-    p.last_world.clone_from(&world);
+    match &game_pose {
+        Some(unmoved) => {
+            p.last_world = l.model.world(unmoved);
+            first_person::keep_drawn(p, &world);
+        }
+        None => p.last_world.clone_from(&world),
+    }
     // test hook: BF_MIRROR_LOG=1 (#407, play_mirror_arm.rs) prints, while a second gun is drawn, both
     // guns' muzzles and barrels in the world (yaw and pitch of each barrel, degrees) and the left
     // muzzle's place from the right's: across the right barrel's heading, up, along it; and (#409)
