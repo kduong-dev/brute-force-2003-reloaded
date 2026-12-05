@@ -62,10 +62,15 @@ missiles, grenade blasts and damage areas reach it by the scenery's paths.
 **Its death** (0x22a450 on CBT_DEAD, in the frame of the hit):
 * DESTROYED to its listeners (FUN_00157260; play_triggers.rs): on e05 a router passes it to the
   property trigger h_0e9d32b3, which takes the console h_0a86839d's reticule-action away;
-* alive no more (+0x37c bit 0: `Turret::alive`), and the kill reward (FUN_00157070, play_flags.rs
+* alive no more (+0x37c bit 0: `Turret::alive`), the killing hit's attacker and his player slot
+  kept (the handles at +0xd8 and +0xe0 from the record's +0x14 and +0x1c, 0x22a4a5-0x22a4e0:
+  `Scenery::killer`, #492), and the kill reward (FUN_00157070 at 0x22a4e9, play_flags.rs
   `object_award`): the type's `kill-reward` x the difficulty's share, to the squad (e05 on
   STANDARD: 1000 x 0.6 = 600), whoever or whatever killed it, as FUN_00157070 pays in a campaign
-  (the mode's squad record, the attacker or none; outside one it pays the attacker's squad);
+  (the mode's squad record, the attacker or none; outside one it pays the attacker's squad). The
+  attacker picks the popup's colour: the player's own (green) when the controlled character killed
+  it, another's (pale) for an AI squad member's kill (#233's take24) or none's
+  ([cash-display.md](cash-display.md));
 * its break, the game's way (`Breakable::at_once`): it waits on the world's dead-object queue
   (FUN_000dff10), which the world update lets go a quarter at a time, at least one a frame, before
   the objects' ticks (FUN_000d9a20, `release_dead`); in its next tick the countdown FUN_0015af20,
@@ -246,8 +251,16 @@ flash, no sound (spec2 §2). On e05 at rest the eye is at (43.830, 52.760, -59.4
 read was (43.821, 52.761, -59.496), with the yaw joint 0.89 degrees off rest). The view is drawn
 unless a cutscene's camera, the free camera or the editor's flight has the picture.
 
-**The HUD.** The character's HUD goes with the controlled character (spec2 §3): every `HudRoot` is
-hidden (`HudHidden::turret`) from the cut's frame to the frame back. The use ring keeps its state
+**The HUD.** The player's HUD is gone while he runs the turret (spec2 §3): every `HudRoot` is
+hidden (`HudHidden::turret`) from the cut's frame to the frame back. The game's reason (#492, todo/492
+leads §1.5): the HUD draw's visitor FUN_000b88e0 draws a root only when its view is one of the
+screen's slots (FUN_00072b60); the player's root keeps the body's view (FUN_000bd390 sets it only at
+a take-over of a character, from FUN_0008a720), and the screen's slot has the turret's camera (the
+player manager's refresh 0x8d130), so the whole root is skipped. No hidden bit is set and the
+controlled character isn't asked (the code map's FUN_000ca410 row gave that as the reason before).
+The root's widgets still update (FUN_000b9040 runs every player root): a cash popup set while he
+runs the turret ages unseen, and one younger than its 1.6 s shows the rest of its rise when he
+leaves ([cash-display.md](cash-display.md)). The use ring keeps its state
 while the player runs the turret (play_weapon_pickups.rs): #145's take01 and take14 have it whole on
 the console on the frame back, where a ring that had closed would zoom in again for 0.42 s. The
 mission's title card isn't a HUD root and stays (whether the game's does over a turret is
@@ -521,8 +534,21 @@ turned by the spread (a player's turret has no aim point: 0x22a242 drops its tar
 aimed bit), at the bullet's 100 m/s for its 100 m, rolling the Damage's 5 to 10 LASER with no
 holder's factors (FUN_0022c940). It hits as every bolt does (play_bolts.rs). **The hits follow the
 code and aren't confirmed: no take films one** (spec2's S4 isn't staged). The game's shooter is the
-turret's weapon, with no holder; the demo's bolts need a character, so the body stands in: a bolt
-never meets the body, and a character it hits takes it as the player's shot.
+turret's weapon, with no holder: FUN_0022bac0 makes the weapon object itself the bolt's attacker
+(bolt+0x48, 0x22bb84-0x22bb96) and puts the operator's player slot in +0x6c (0x22bbf6-0x22bc13).
+The demo's bolts need a character, so the body stands in (`Launcher::owner`; a bolt never meets
+the body), marked as a turret's (`Launcher::turret`, #492): what reads the record's attacker as a
+character gets none (`Hit::attacker`). So a character it kills has no killer (`Player::killer`
+None; FUN_00157070 drops a non-character attacker, 0x15707d-0x15709f): the cash popup is another's
+(pale), no killer's line, no friend's death noise; the hurt line is the hp one, not friendly fire;
+a squad member it hits doesn't dodge (EVT_DAMAGED_BY_PC needs a character, the code map's 0x3dce0
+row). Two things stay the operator's for now: the victim's brain still learns the body as the one
+who hurt it (its turret targets are #480's), and the friendly x0.7 still applies on the player's
+side, where the game's FUN_0004b9c0 skips it for an object (#494). Checked in the demo, not on a
+take (#492; the recipe is [cash-display.md](cash-display.md)'s): Hawk's bolts from the e05 turret
+kill a frozen Soldier on take24's roof at 15.80 s, logged "the turret hawk runs -> Shrike
+Soldier", "killed by nobody", "+300, another's"; after A at 15.9 s the pale "+ 300" is on screen
+half way up, where main's 7663ca2 showed it green.
 
 **The sound listener** (FUN_00178c10). While a session runs the listener is the turret view's eye
 (`turret_control::listener`, set by `place_view`): the view's camera has no character for a target,

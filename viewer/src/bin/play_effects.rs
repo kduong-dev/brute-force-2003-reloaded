@@ -25,8 +25,9 @@
 //! factor for the record's Type is above 0 and whose hit points are above 0 takes amount x dt,
 //! x (1 - d / range) for falloff 1 (DFALL_LINEAR), (1 - d / range)^2 x (amount x dt)^2 for 2
 //! (DFALL_EXPONENTIAL: squared value and all), in full for 0 (NONE) and 3 (HALF_LIFE). It goes
-//! to the target's damage handler (vtable slot 0, 0x125600) as a record with no attacker and no
-//! body, so the target's difficulty step, skill and modifiers and its factor for the damage type
+//! to the target's damage handler (vtable slot 0, 0x125600) as a record with no body and the
+//! effect's owner for its attacker (none but a skill's and a breaking object's: below), so the
+//! target's difficulty step, skill and modifiers and its factor for the damage type
 //! all apply (play_damage.rs `Hit`), and the objects (breakables) in range take it as the same
 //! (`Scenery::area_at_work`: the rack's explosion sets off the barrels around it). The record
 //! carries h_ed582b3c, the area's push, scaled by ((1 - w) x 0.4 + 0.6) (w the world's load,
@@ -67,7 +68,9 @@
 //! the code measures to its root node (`reach_point`). Every other spawn (a skill's, a grenade's
 //! blast's, the test hooks') is the game's effect object (`Rules::Game`). A
 //! skill's effect has an owner (`EffectSpawn::owner`), and its areas' hits are his (the damage
-//! record's attacker, FUN_0021ade0's +0x14 = the effect's +0xcc).
+//! record's attacker, FUN_0021ade0's +0x14 = the effect's +0xcc); so has a breaking object's, the
+//! character that killed the object (FUN_00156300, #492), so an explosion chain's kills, and the
+//! objects it breaks, are the first attacker's.
 //!
 //! **An effect on a body** (#397). An effect object can be given a parent, and then follows it: a
 //! level's `<parent Type="1">` link makes the effect object's tick place it at its parent's
@@ -213,10 +216,12 @@ pub struct EffectSpawn {
     /// itself (a grenade's blast, whose volume, ground and push it has worked out)
     pub look: bool,
     /// the character whose skill started it (FUN_0013e600 sets the effect object's +0xcc and +0xd4
-    /// to its owner and the owner's player record, #200): FUN_0021ade0 puts the two into every
-    /// damage record its areas deal (+0x14, the attacker, and +0x1c), so their hits are that
-    /// character's (play_chatter.rs `Cause::by`: its kill line). None: a barrel's, a grenade's, a
-    /// hook's
+    /// to its owner and the owner's player record, #200), or for a breaking object's effect the
+    /// character that killed the object (FUN_00156300 sets the same two from the object's +0xdc and
+    /// +0xe4, #492: play_scenery.rs `break_scenery`): FUN_0021ade0 puts the two into every damage
+    /// record its areas deal (+0x14, the attacker, and +0x1c), so their hits are that character's
+    /// (play_chatter.rs `Cause::by`: its kill line; the kill's award, play_flags.rs; the objects it
+    /// breaks, `Scenery::area_at_work`). None: a grenade's, a hook's, an object's killed by nobody
     pub owner: Option<Who>,
     /// whether its damage areas leave its owner alone (the demo's, not the game's, whose areas spare
     /// nobody: FUN_0021ade0 has no owner or team test): the demo class's ground pound, #212, a squad
@@ -916,8 +921,9 @@ fn area_damage(time: Res<Time>, mut work: ResMut<EffectsAtWork>, mut scenery: Re
                 None => a.victims.push((u.who(), to, to, amount)),
             }
         }
-        // the breakable objects in range (to their centres)
-        scenery.area_at_work(&a.damage, a.at, value, a.source, &mut hits);
+        // the breakable objects in range (to their centres), dealt by the effect's owner as the
+        // characters are (FUN_0021ade0's record +0x14: a chain keeps its first attacker, #492)
+        scenery.area_at_work(&a.damage, a.at, value, a.source, a.owner, &mut hits);
     }
     scenery.deal_area_hits(&game.0, hits, now);
     // areas done

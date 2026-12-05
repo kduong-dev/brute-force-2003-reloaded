@@ -12,7 +12,9 @@
 //!    (FUN_002324c0) over the speed; the damage roll made now (+0x20, FUN_0022c940: Damage
 //!    min..max, then the shooter's skill's factor, `skills::roll_factor`, and its power-ups',
 //!    `powerups::roll_factor`), with the shooter
-//!    (+0x48) and its team (+0x6c). Its last checked point (+0x70) is the muzzle and its sweep
+//!    (+0x48: a holder's character, or for a turret the weapon object itself, #492) and the
+//!    shooter's player slot (+0x6c: 0 for an AI; the demo keeps the shooter's team instead, for
+//!    the own side's share). Its last checked point (+0x70) is the muzzle and its sweep
 //!    counter (byte +3) the pool's reset's 3 (FUN_00225000). The bullet's h_1835f15e,
 //!    h_fe4f3035 and h_11caf57b become its bytes +1 and +2 and its flag 0x20 (#238, below).
 //!  - **Each game frame** (a 30 Hz tick, shots::TICK; FUN_00225220): its life runs down by the
@@ -99,11 +101,14 @@ pub(super) struct Bolt {
     shot: Shot,
     /// its number (BF_SHOT_LOG)
     id: u32,
-    /// who fired it (+0x48), their team (+0x6c), and whether that was the controlled character
-    /// (its hits land as the player's shots do: play.rs `land_player_shot`)
+    /// who fired it (+0x48), their team (the demo's, for the own side's share: the game's +0x6c is
+    /// the shooter's player slot), and whether that was the controlled character (its hits land as
+    /// the player's shots do: play.rs `land_player_shot`)
     owner: Who,
     team: u8,
     human: bool,
+    /// fired by a turret, `owner` the body of the player running it (`Launcher::turret`)
+    turret: bool,
     /// where it is (+4), its way (+0x10, a unit vector) and speed (+0x1c)
     pos: Vec3,
     dir: Vec3,
@@ -517,7 +522,8 @@ fn fly_bolts(mut commands: Commands, time: Res<Time>, mut player: ResMut<Player>
             b.pos = at - (at - from) * HIT_BACK;
             b.last = b.pos;
             let now = player.sim_time;
-            let strike = Strike { shot: &b.shot, owner: b.owner, team: b.team, human: b.human, roll: b.roll, skill: b.skill, power: b.power, falloff: 1.0 };
+            let strike = Strike { shot: &b.shot, owner: b.owner, team: b.team, human: b.human, turret: b.turret, roll: b.roll, skill: b.skill,
+                                  power: b.power, falloff: 1.0 };
             let what = deal(&mut commands, &mut game.0, ale.as_deref_mut(), &mut images, &mut materials, &strike, met, from, dir,
                             &mut player, &mut squad, &mut chance, &mut holes, &mut mines, &mut objects, &difficulty, listener, instant_kill);
             let outcome = b.after_hit(met.what.kind(), met.id, met.normal);
@@ -554,18 +560,29 @@ fn fly_bolts(mut commands: Commands, time: Res<Time>, mut player: ResMut<Player>
 }
 
 /// One hit to deal through the damage handler 0x22d0b0 (`deal`): the shot that made it, who fired
-/// it (their team, and whether the controlled character), the hit record's roll and the shooter's
-/// skill's and power-ups' factors on it, and an instant ray's falloff over its range (1 for a
-/// bolt).
+/// it (their team, whether the controlled character, and whether through a turret: `Launcher`),
+/// the hit record's roll and the shooter's skill's and power-ups' factors on it, and an instant
+/// ray's falloff over its range (1 for a bolt).
 pub(super) struct Strike<'a> {
     pub shot: &'a Shot,
     pub owner: Who,
     pub team: u8,
     pub human: bool,
+    pub turret: bool,
     pub roll: f32,
     pub skill: f32,
     pub power: f32,
     pub falloff: f32,
+}
+
+impl Strike<'_> {
+    /// The hit's attacker as a character (FUN_00224510 copies bolt+0x48 into the hit's +0x34,
+    /// 0x2245b2-0x2245cb, and FUN_0022c4d0 that into the record's +0x14): the owner, or none for a
+    /// turret's bolt, whose +0x48 is the turret object (`Launcher::turret`, #492). What an object
+    /// it breaks keeps as its killer (play_scenery.rs `ObjectHit::by`).
+    fn attacker(&self) -> Option<Who> {
+        (!self.turret).then_some(self.owner)
+    }
 }
 
 /// A hit `met` on a line from `from` along `dir` dealt (the damage handler 0x22d0b0, see the
@@ -604,17 +621,19 @@ pub(super) fn deal(commands: &mut Commands, game: &mut Game, ale: Option<&mut bf
                 world_hit(commands, game, ale, images, materials, &hit, at, chance, listener, player, Some((record, material)));
             }
             if let Some(target) = breakable {
-                objects.0.push(super::scenery::ObjectHit { target, amount: record, damage_type: s.damage_type, at, dir });
+                objects.0.push(super::scenery::ObjectHit { target, amount: record, damage_type: s.damage_type, at, dir, by: k.attacker() });
             }
             format!("hits the world ({}{}, material {material})", if terrain { "the terrain" } else { "an object" },
                     breakable.map_or(String::new(), |b| format!(", breakable {b}")))
         }
         What::Body(who) => {
             let Some((u, controlled)) = unit_mut(player, squad, who) else { return "hits a body that's gone".into() };
-            // the struck part (FUN_00224320 asks FUN_00125940), x0.7 on the shooter's own side
+            // the struck part (FUN_00224320 asks FUN_00125940), x0.7 on the shooter's own side (a
+            // turret's bolt too, the body standing in for it: the game's isn't, #494); a turret's
+            // bolt has no character for its record's attacker (`Hit::attacker`, #492)
             let bone = damage::struck_bone(u, game, from, dir, met.t);
-            let hit = damage::Hit::new(k.roll, "roll", s.damage_type).skill(k.skill).power(k.power).by(k.owner, k.team, u).falloff(k.falloff)
-                .struck(u, game, bone).push(game.weapons.get(&s.weapon).map_or(0.0, |w| w.push));
+            let hit = damage::Hit::new(k.roll, "roll", s.damage_type).skill(k.skill).power(k.power).by(k.owner, k.team, u).from_turret(k.turret)
+                .falloff(k.falloff).struck(u, game, bone).push(game.weapons.get(&s.weapon).map_or(0.0, |w| w.push));
             let landing = PendingHit { delay: 0.0, member: 0, hit, dir, local: at - u.position, ammo: s.ammo };
             // (the player's shot's rules on anyone but the controlled character: control may have
             // passed while it flew)
@@ -651,21 +670,31 @@ fn launch_bolts(mut commands: Commands, mut player: ResMut<Player>, mut squad: R
     for (k, u) in std::iter::once(&mut *player).chain(squad.0.iter_mut()).enumerate() {
         let new: Vec<Shot> = u.shots.iter().filter(|s| s.bolt).copied().collect();
         for s in new {
-            let by = Launcher { owner: u.who(), team: u.team, human: k == 0, skill: skills::roll_factor(u), power: super::powerups::roll_factor(u) };
+            let by = Launcher { owner: u.who(), team: u.team, human: k == 0, turret: false, skill: skills::roll_factor(u),
+                                power: super::powerups::roll_factor(u) };
             launch(&mut commands, &mut game.0, ale.as_deref_mut(), &mut images, &mut materials, &mut chance, &mut state, s, by, &name(u), now, log);
         }
     }
 }
 
-/// Who a bolt is launched by, as FUN_0022bac0 fills it: the shooter (+0x48) and its team (+0x6c, as
-/// the demo reads it), whether that's the player (its hits land as the player's shots do: play.rs
-/// `land_player_shot`), and the shooter's skill's and power-ups' factors on the roll
-/// (`skills::roll_factor`, `powerups::roll_factor`: FUN_0022c940). A turret the player runs fires
-/// as the player (play_turret_gun.rs).
+/// Who a bolt is launched by, as FUN_0022bac0 fills it: the shooter (+0x48) and its team (the
+/// demo's, for the own side's share: the game's +0x6c is the shooter's player slot, the pointer of
+/// the handle at +0x68, 0 for an AI), whether that's the player (its hits land as the player's
+/// shots do: play.rs `land_player_shot`), whether a turret fired it, and the shooter's skill's and
+/// power-ups' factors on the roll (`skills::roll_factor`, `powerups::roll_factor`: FUN_0022c940).
 pub(super) struct Launcher {
     pub owner: Who,
     pub team: u8,
     pub human: bool,
+    /// a turret fired it (play_turret_gun.rs, #492): a weapon with no holder (weapon+0x1b0 0), so
+    /// FUN_0022bac0 makes the weapon object itself the bolt's shooter (+0x48, 0x22bb84-0x22bb96)
+    /// and leaves the player running it only his slot (+0x6c, through its item controller,
+    /// 0x22bbf6-0x22bc13). The demo's bolts need a character, so `owner` is the operator's body,
+    /// standing in for the turret where one is needed (the sweep's skip, the victim's brain, the
+    /// own side's share), and nothing a character dies of or an object keeps names it
+    /// (`Strike::attacker`, `damage::Hit::attacker`): the game's readers of the attacker drop a
+    /// turret for not being a character (FUN_00157070, 0x15707d-0x15709f)
+    pub turret: bool,
     pub skill: f32,
     pub power: f32,
 }
@@ -687,8 +716,8 @@ pub(super) fn launch(commands: &mut Commands, game: &mut Game, ale: Option<&mut 
     let (n1, n2) = (data.object_hits as u8, data.character_hits as u8);
     state.next += 1;
     let (skill, power) = (by.skill, by.power);
-    let b = Bolt { shot: s, id: state.next, owner: by.owner, team: by.team, human: by.human, pos: s.origin, dir: s.dir, speed, life,
-                   counter: SWEEP_TICKS, last: s.origin, roll, skill, power, n1, n2, pass: data.pass_through, skip: None, clock: 0.0, ticks: 0 };
+    let b = Bolt { shot: s, id: state.next, owner: by.owner, team: by.team, human: by.human, turret: by.turret, pos: s.origin, dir: s.dir, speed,
+                   life, counter: SWEEP_TICKS, last: s.origin, roll, skill, power, n1, n2, pass: data.pass_through, skip: None, clock: 0.0, ticks: 0 };
     if log {
         println!("t={now:.2} bolt {} launched by {who} from {:.2} along {:.3} at {speed} m/s: roll {roll:.2} x skill {skill:.2} x power-up {power:.2}, life {life:.3} s (range {:.1} m), n1 {n1} n2 {n2}{}",
                  b.id, s.origin, s.dir, s.range, if b.pass { " passing through" } else { "" });
@@ -710,7 +739,7 @@ mod tests {
     fn bolt(speed: f32, range: f32, n1: u8, n2: u8, pass: bool) -> Bolt {
         let shot = Shot { weapon: 0, origin: Vec3::ZERO, dir: Vec3::NEG_Z, dist: range, hit: false, speed, flight: 0, hit_fx: 0, damage: [1.0, 2.0],
                           damage_type: 0, ammo: 0, decal: 0, normal: Vec3::Z, breakable: None, falloff: 0, range, bolt: true, body: false, pass: false, scoped: false };
-        Bolt { shot, id: 1, owner: Who::Squad(3), team: 0, human: true, pos: Vec3::ZERO, dir: Vec3::NEG_Z, speed, life: range / speed,
+        Bolt { shot, id: 1, owner: Who::Squad(3), team: 0, human: true, turret: false, pos: Vec3::ZERO, dir: Vec3::NEG_Z, speed, life: range / speed,
                counter: SWEEP_TICKS, last: Vec3::ZERO, roll: 1.0, skill: 1.0, power: 1.0, n1, n2, pass, skip: None, clock: 0.0, ticks: 0 }
     }
 

@@ -518,20 +518,26 @@ pub(super) fn pose_turrets(turrets: Res<Turrets>, moved: Query<(&Turret, &Turret
 }
 
 /// A turret whose hit points have run out (play_scenery.rs `damage`: `Arena::is_dead`) is dead:
-/// 0x22a450 clears its alive bit (+0x37c bit 0) and pays its kill reward (FUN_00157070, play_flags.rs
-/// `object_award`). Its DESTROYED goes to the level's triggers (play_triggers.rs) and its break to
-/// play_scenery.rs; this runs after both, in the frame of the death.
-pub(super) fn pay_rewards(mut list: Query<&mut Turret>, mut campaign: ResMut<flags::Campaign>, game: Res<GameData>, player: Res<Player>) {
+/// 0x22a450 clears its alive bit (+0x37c bit 0), keeps the killing hit's attacker (the handles at
+/// +0xd8 and +0xe0, 0x22a4a5-0x22a4e0: play_scenery.rs `Scenery::killer`, #492) and pays its kill
+/// reward with that record (FUN_00157070 at 0x22a4e9, play_flags.rs `object_award`: the player's
+/// own when his character killed it). Its DESTROYED goes to the level's triggers
+/// (play_triggers.rs) and its break to play_scenery.rs; this runs after both, in the frame of the
+/// death.
+pub(super) fn pay_rewards(mut list: Query<&mut Turret>, mut campaign: ResMut<flags::Campaign>, game: Res<GameData>, player: Res<Player>,
+                          scenery: Res<super::scenery::Scenery>) {
     let Some(arena) = world::arena() else { return };
     for mut t in &mut list {
         if !t.alive || !t.breakable.is_some_and(|b| arena.is_dead(b)) {
             continue;
         }
         t.alive = false;
+        let killer = t.breakable.and_then(|b| scenery.killer(b));
         if std::env::var("BF_TURRET_LOG").is_ok() {
-            println!("t {:.2}: turret h_{:08x} (type h_{:08x}) destroyed", player.sim_time, t.name, t.kind);
+            println!("t {:.2}: turret h_{:08x} (type h_{:08x}) destroyed by {}", player.sim_time, t.name, t.kind,
+                     killer.map_or_else(|| "nobody".to_string(), |w| who_name(w, &game.0)));
         }
-        flags::object_award(&mut campaign, &game.0, t.kind, &format!("turret h_{:08x}", t.name), player.sim_time);
+        flags::object_award(&mut campaign, &game.0, t.kind, killer, player.who(), &format!("turret h_{:08x}", t.name), player.sim_time);
     }
 }
 

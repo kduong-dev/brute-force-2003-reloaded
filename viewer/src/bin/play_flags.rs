@@ -645,7 +645,9 @@ fn award(c: &mut Campaign, game: &Game, u: &Player, controlled: Who, t: f32) {
     let base = if a.per_damage { a.amount * u.max_health } else { a.amount };
     let amount = base * c.cash_scale();
     let key = award_key(a.kind, ty.label);
-    let what = format!("{} died: {} x {:.2}", unit_name(u), a.amount, c.cash_scale());
+    // (the killer for the log: an explosion chain's is whoever set off its first object, #492)
+    let by = u.killer.map_or_else(|| "nobody".to_string(), |w| who_name(w, game));
+    let what = format!("{} died, killed by {by}: {} x {:.2}", unit_name(u), a.amount, c.cash_scale());
     if a.to_squad {
         c.add_cash(key, amount, &format!("FUN_00157070: {what}, to the squad"), t);
         c.show(amount, u.killer == Some(controlled), t);
@@ -660,18 +662,22 @@ fn award(c: &mut Campaign, game: &Game, u: &Player, controlled: Who, t: f32) {
 /// play_turrets.rs): its type's award (`ObjectType::award`, `kill-reward`) x 1 + 0.1 x the
 /// difficulty, to the campaign squad (h_f61ecbaf). It is keyed by the type's display name only
 /// for award kind 2 (`award_key`); a turret's is 1, so it is unnamed and has no "Turret" line on
-/// the end screen (#491). The demo pays it whoever or whatever killed the object: it keeps no
-/// attacker for one. FUN_00157070 reads the hit's attacker (the message's +0x14, when a character) but in
-/// a campaign pays the mode's squad record (mode+0x1c, 0x1570b1-0x1570bf) whoever it is, even
-/// none; an attacker only picks whose cash display shows it and has them remark on it
-/// (FUN_0005c730, FUN_00140a60). Outside a campaign, where the demo pays nothing, it pays the
-/// attacker's squad record (the message's +0x1c's +0x28, else the attacking character's +0x59c)
-/// and nothing when there is none. With h_ffc62853 (type+0x128) the amount is x the dead object's
-/// +0x50, its full hit points: no turret type sets it, so it isn't applied here. The second share
-/// (h_199ff965) is for a dead character on the squad's side; an object isn't one. The human
-/// turret's 1000, the Shrike ones' 1500, m03_b's 0 (todo/233 leads2 §4.1). `what` names the
-/// object for the log.
-pub(crate) fn object_award(c: &mut Campaign, game: &Game, kind: u32, what: &str, t: f32) {
+/// the end screen (#491). FUN_00157070 reads the hit's attacker (the damage record's +0x14, kept
+/// only when its object type is 3, a character: 0x15707d-0x15709f) but in a campaign pays the
+/// mode's squad record (mode+0x1c, 0x1570b1-0x1570bf) whoever it is, even none; the attacker only
+/// picks whose cash display shows it and has them remark on it (FUN_0005c730, FUN_00140a60).
+/// So the first share's popup (0x157233) is the player's own when `killer`, the character the
+/// object kept as its killer (play_scenery.rs `Scenery::killer`, #492), is the one `controlled`,
+/// and another's (pale) for an AI squad member's kill, an enemy's, a turret's bolt's (its record
+/// names the turret, dropped as no character) and a kill by nobody: #233's take24, the AI squad's
+/// turret kill, is a pale "+ 600". Outside a campaign, where the demo pays nothing, it pays the
+/// attacker's squad record (the record's +0x1c's +0x28, the attacking player's slot's squad, else
+/// the attacking character's +0x59c) and nothing when there is none. With h_ffc62853
+/// (type+0x128) the amount is x the dead object's +0x50, its full hit points: no turret type sets
+/// it, so it isn't applied here. The second share (h_199ff965) is for a dead character on the
+/// squad's side; an object isn't one. The human turret's 1000, the Shrike ones' 1500, m03_b's 0
+/// (todo/233 leads2 §4.1). `what` names the object for the log.
+pub(crate) fn object_award(c: &mut Campaign, game: &Game, kind: u32, killer: Option<Who>, controlled: Who, what: &str, t: f32) {
     if !c.in_mission {
         return;
     }
@@ -682,11 +688,11 @@ pub(crate) fn object_award(c: &mut Campaign, game: &Game, kind: u32, what: &str,
     }
     let amount = a.amount * c.cash_scale();
     let key = award_key(a.kind, ty.display);
-    c.add_cash(key, amount, &format!("FUN_00157070: {what} destroyed: {} x {:.2}, to the squad", a.amount, c.cash_scale()), t);
-    // (the cash display too, with the hit's attacker, FUN_0005c730: the player's own when its
-    // character shot the object. The demo keeps no attacker for an object (the module notes), so
-    // this is a GUESS: the player's own, the usual killer of a turret on the takes)
-    c.show(amount, true, t);
+    let by = killer.map_or_else(|| "nobody".to_string(), |w| who_name(w, game));
+    c.add_cash(key, amount, &format!("FUN_00157070: {what} destroyed by {by}: {} x {:.2}, to the squad", a.amount, c.cash_scale()), t);
+    // (the cash display too, with the hit's attacker, FUN_0005c730: the player's own when his
+    // character killed the object)
+    c.show(amount, killer == Some(controlled), t);
 }
 
 #[cfg(test)]

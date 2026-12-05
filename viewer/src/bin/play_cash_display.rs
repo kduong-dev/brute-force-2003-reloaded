@@ -32,6 +32,13 @@
 //! its own, and with any other attacker (an AI squad member, an enemy, none) every human player's
 //! widget shows it as another's. A score-trigger's amount is always the player's own, and the
 //! second share of a death (the squad member's penalty) is paid with no attacker: another's.
+//! An object's award (a turret's) passes the character the object kept as its killer (#492,
+//! play_scenery.rs `Scenery::killer`), and a kill by an explosion chain the character that set off
+//! its first object: an AI squad member's turret kill is pale (#233's take24), the player's green.
+//! A kill by a turret's bolt is another's even when the player runs the turret: the bolt names the
+//! turret (FUN_0022bac0), which FUN_00157070 drops for not being a character. While the player runs
+//! a turret a popup is set and ages but isn't drawn (`hud::HudHidden::turret`): one younger than
+//! its 1.6 s shows the rest of its rise when he leaves.
 //!
 //! **Each frame (the update 0xb1e70, with the container's 0xb1ac0).**
 //!  * the container's place: the HUD's safe area's left (51) + 5.0 across and its bottom (439) -
@@ -78,13 +85,10 @@
 //!  * The deathmatch's kill message (FUN_00125f40 in a mode that isn't the campaign: a name and
 //!    a weight in the same container through the non-merging FUN_000b1b80 and FUN_000b1cc0) isn't
 //!    made: the match (play_match.rs) keeps no killer for a kill, only the player's side's count.
-//!  * A turret's or other object's kill shows as the player's own: the demo keeps no attacker for
-//!    an object (play_flags.rs `object_award`), a guess. #233's take24 shows an AI squad member's
-//!    turret kill pale.
-//!  * A kill by a turret the player operates shows as the player's own too: play_turret_gun.rs
-//!    makes the player the bolt's owner (its `Launcher`), so `Player::killer` is the player.
-//!    Whether the game's bolt names the operator or the turret (an object, which isn't a
-//!    character, so another's) is not traced.
+//!  * The awards of the objects that pay but aren't turrets (the Seer Pylon's 800, three class-game
+//!    types' 200, 400 and 250000) aren't paid, so they show no popup (todo/492 leads §7).
+//!  * Not filmed (#492): a kill by a barrel the player set off (green by the code), a kill by a
+//!    turret the player runs (pale by the code), the player's own turret kill (green).
 //!  * The split-screen sizes (the halved rise, the +33 and +65, the deathmatch's +64) aren't made:
 //!    the demo has the one full screen.
 //!  * A sum of exactly 0 (a merge of an amount and its opposite, which nothing makes): the game

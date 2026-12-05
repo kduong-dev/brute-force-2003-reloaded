@@ -151,7 +151,8 @@ fn take_vaporise(
     let blaster = game.0.weapons.get(&BLAST);
     for (at, killer, max_hp, own_team) in bodies {
         // the killer's side, for FUN_0004b9c0's x0.7 on its own bodies (`Hit::by`); the body's
-        // when the killer isn't in the world, the blast's when a barrel's cloud has none
+        // when the killer isn't in the world, the blast's when it has none (a barrel's cloud with
+        // no killer of its own: a barrel's is whoever broke it, #492, play_scenery.rs)
         let team = killer
             .and_then(|w| {
                 std::iter::once(&*player)

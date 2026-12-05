@@ -66,6 +66,24 @@
 //! effect object's damage code does (FUN_0021ade0), the push h_ed582b3c and the character's
 //! difficulty step are in play_effects.rs's notes. The objects aren't stepped.
 //!
+//! Who did it (#492; todo/492-object-attacker leads §2). Every hit on an object carries its
+//! attacker as a character's hit does: the damage record's +0x14 (the attacker object) and +0x1c
+//! (his player slot), which the weapon code fills (FUN_0022c4d0 from the hit's +0x34 / +0x38,
+//! 0x22c7bb-0x22c7d0). An object that dies keeps both (FUN_00156e50 on CBT_DEAD, the handles at
+//! object+0xd8 / +0xe0, 0x157005-0x157041; a turret's 0x22a450 the same, 0x22a4a5-0x22a4e0), pays
+//! its award with the record (FUN_00157070: the popup is the player's own when the attacker is his
+//! character, `Scenery::killer`, play_turrets.rs `pay_rewards`), and hands them to each effect
+//! object its break spawns (FUN_00156300, from FUN_0015ac90 at 0x15acf2-0x15acff: the effect's
+//! owner, +0xcc / +0xd4), whose damage areas put them in every record they send (FUN_0021ade0). So
+//! an explosion chain keeps its first attacker: a barrel the player's shot breaks kills as the
+//! player, through any number of barrels (`break_scenery`: `EffectSpawn::owner`). The demo keeps
+//! the attacker as a character (`Breakable::killer`, `Who`): the shooter of a shot, a bolt or a ray,
+//! the missile's, the grenade's thrower, the effect's owner; none for a turret's bolt (its record
+//! names the turret object, which every reader the demo has drops for not being a character:
+//! play_bolts.rs `Launcher::turret`) and for a hit by nobody (`BF_TEST_HIT`, as the trainer's
+//! `hit`). The slot isn't kept: FUN_00157070 reads it only outside a campaign, where the demo pays
+//! nothing.
+//!
 //! The test map's object tool (play_testtools.rs) puts these down on the flat floor too
 //! (`LateBreakable`): they join the list after the map's, and with no arena their model's box
 //! stands in for their collision (`ray_placed`, which play.rs's `ray_hit` stops at).
@@ -119,6 +137,10 @@ pub struct ObjectBlast {
     /// `damage` anywhere inside the radius, without the falloff: a missile's blast object, whose
     /// share is flat (play_missile.rs, FUN_0022c4d0 with Damage h_011cb154 false)
     pub flat: bool,
+    /// who set it off, the record's attacker (#492): a grenade's thrower (grenade+0x1e4, the hit's
+    /// +0x34 at 0x14954d-0x149569), a missile blast's shooter (FUN_0022bfc0 copies the hit's +0x34
+    /// into the blast's +0x48); None for a grenade thrown by no one (`OTHER`)
+    pub by: Option<Who>,
 }
 
 /// Grenade blasts on their way to the scenery.
@@ -129,13 +151,17 @@ pub struct ObjectBlasts(pub Vec<ObjectBlast>);
 /// `Shot`s find their own): a missile that strikes it (play_missile.rs, FUN_0022c4d0's roll on the
 /// object struck), a bolt's sweep that meets it (play_bolts.rs: the roll made at its launch). Its
 /// object (`Arena::breakable`'s number), the amount before the object's damage-type factor, the
-/// damage type, where it struck and which way.
+/// damage type, where it struck and which way, and who dealt it.
 pub struct ObjectHit {
     pub target: usize,
     pub amount: f32,
     pub damage_type: i64,
     pub at: Vec3,
     pub dir: Vec3,
+    /// the record's attacker as a character (#492): the missile's shooter (projectile+0x1b4,
+    /// FUN_002278e0 into the hit's +0x34), a bolt's or a pass-through ray's (bolt+0x48 through
+    /// FUN_00224510, the hit's +0x34); None for a turret's bolt (play_bolts.rs `Strike::attacker`)
+    pub by: Option<Who>,
 }
 
 /// This frame's direct hits on breakable objects (`ObjectHit`).
@@ -197,6 +223,12 @@ struct Breakable {
     /// turret types) its debris comes and it leaves the world together, the frame after it died.
     /// The scenery's own break keeps #85's one entry a frame from the death frame on.
     at_once: bool,
+    /// who dealt the hit that killed it (#492): the record's attacker, which FUN_00156e50 keeps
+    /// at CBT_DEAD in the handle at object+0xd8 (pointer +0xdc; 0x157005-0x157041), whatever dealt
+    /// the earlier hits. A character, or None for a death by nobody or by a turret's bolt (see the
+    /// module notes). Its break's effects are its (FUN_00156300: `break_scenery`), and so is its
+    /// award (`Scenery::killer`). None while it lives
+    killer: Option<Who>,
 }
 
 /// A breakable object put down after the map started (the test map's object tool,
@@ -206,13 +238,14 @@ struct Breakable {
 #[derive(Component)]
 pub struct LateBreakable(pub u32);
 
-/// A shot on its way to a breakable object: lands after `delay` s.
+/// A shot on its way to a breakable object: lands after `delay` s, dealt by `by` (`ObjectHit::by`).
 struct PendingHit {
     delay: f32,
     target: usize,
     amount: f32,
     damage_type: i64,
     push: Push,
+    by: Option<Who>,
 }
 
 /// One part of a debris model: its placement in the model, the middle of its meshes (part
@@ -261,38 +294,48 @@ impl Scenery {
         self.list.get(b).is_some_and(|x| matches!(x.state, State::Gone))
     }
 
+    /// The character that killed breakable `b`, if one did (`Breakable::killer`: the record's
+    /// attacker FUN_00156e50 keeps at its death, #492). None while it lives. What its award's
+    /// popup is told (play_turrets.rs `pay_rewards`: FUN_00157070 passes it on).
+    pub(super) fn killer(&self, b: usize) -> Option<Who> {
+        self.list.get(b).and_then(|x| x.killer)
+    }
+
     /// A damage area at work this frame (play_effects.rs `area_damage`, #373), for what the
     /// scenery holds: its reach is noted for the Sentries that are down (`set_off_mines`), and
     /// every intact breakable object but `source` (the one the effect came from) within
     /// `area.range` of `at`, measured to the object's centre, is noted in `hits` to take `value`
     /// (the area's amount x the part of the frame it was at work) by the area's falloff
-    /// (`effects::falloff`): FUN_0021ade0 deals to every target in range, objects included. It's
-    /// what sets off the barrels around a missile rack. `deal_area_hits` deals them, once every
-    /// area at work this frame has been looked at (the objects' states are the frame's start's).
-    pub(super) fn area_at_work(&mut self, area: &AreaDamage, at: Vec3, value: f32, source: Option<usize>, hits: &mut AreaHits) {
+    /// (`effects::falloff`), dealt by `by`, the effect's owner (FUN_0021ade0 puts effect+0xcc in
+    /// each record's +0x14: a skill's caster, a breaking object's killer, #492): FUN_0021ade0 deals
+    /// to every target in range, objects included. It's what sets off the barrels around a
+    /// missile rack. `deal_area_hits` deals them, once every area at work this frame has been
+    /// looked at (the objects' states are the frame's start's).
+    pub(super) fn area_at_work(&mut self, area: &AreaDamage, at: Vec3, value: f32, source: Option<usize>, by: Option<Who>, hits: &mut AreaHits) {
         self.reach.push((at, area.range, area.damage_type));
         for (i, b) in self.list.iter().enumerate() {
             let d = b.centre.distance(at);
             if Some(i) != source && d < area.range && matches!(b.state, State::Intact) {
-                hits.0.push((i, super::effects::falloff(area, value, d), area.damage_type, Push { at, dir: (b.centre - at).normalize_or(Vec3::Y) }));
+                hits.0.push((i, super::effects::falloff(area, value, d), area.damage_type, Push { at, dir: (b.centre - at).normalize_or(Vec3::Y) }, by));
             }
         }
     }
 
     /// The breakable objects' share of this frame's damage areas (`AreaHits`), dealt: each takes
-    /// its value times its factor for the damage type (`damage`), and breaks at 0 hit points.
+    /// its value times its factor for the damage type (`damage`), and breaks at 0 hit points,
+    /// killed by the area's owner.
     pub(super) fn deal_area_hits(&mut self, game: &Game, hits: AreaHits, now: f32) {
-        for (i, value, kind, push) in hits.0 {
-            damage(self, game, i, value, kind, push, now);
+        for (i, value, kind, push, by) in hits.0 {
+            damage(self, game, i, value, kind, push, by, now);
         }
     }
 }
 
 /// What the damage areas at work in a frame do to the breakable objects (`Scenery::area_at_work`
 /// notes it, `Scenery::deal_area_hits` deals it): per object, its list index, the amount, the
-/// damage type and the push.
+/// damage type, the push and who dealt it (the effect's owner).
 #[derive(Default)]
-pub(super) struct AreaHits(Vec<(usize, f32, i64, Push)>);
+pub(super) struct AreaHits(Vec<(usize, f32, i64, Push, Option<Who>)>);
 
 /// A loose piece of a broken object: seconds left, and its own scale (it shrinks away at the end).
 #[derive(Component)]
@@ -374,7 +417,8 @@ fn find_scenery(mut commands: Commands, mut scenery: ResMut<Scenery>, mut game: 
         // four h_0247aefb props, play_triggers.rs)
         let state = if arena.is_broken(b) { State::Gone } else { State::Intact };
         list.push(Breakable { name: o.name, kind: o.kind, place, centre, entity, hp: t.hitpoints, state, breaks: !t.debris.is_empty(),
-                              push: Push { at: centre, dir: Vec3::ZERO }, explosive, bounds: None, at_once: t.object_type == OBJECT_TURRET });
+                              push: Push { at: centre, dir: Vec3::ZERO }, explosive, bounds: None, at_once: t.object_type == OBJECT_TURRET,
+                              killer: None });
         let mut assets = ModelAssets { meshes: &mut meshes, materials: &mut materials, images: &mut images, bindposes: &mut bindposes };
         prepare_debris(&mut commands, &mut scenery, &mut game.0, &mut assets, ale.as_deref_mut(), &t.debris);
     }
@@ -440,7 +484,7 @@ fn late_scenery(mut commands: Commands, mut scenery: ResMut<Scenery>, mut game: 
             PLACED_BOXES.lock().unwrap().push((scenery.list.len(), place, bx));
         }
         scenery.list.push(Breakable { name: kind, kind, place, centre, entity: Some(e), hp: t.hitpoints, state: State::Intact, breaks: true,
-                                      push: Push { at: centre, dir: Vec3::ZERO }, explosive, bounds, at_once: false });
+                                      push: Push { at: centre, dir: Vec3::ZERO }, explosive, bounds, at_once: false, killer: None });
         let mut assets = ModelAssets { meshes: &mut meshes, materials: &mut materials, images: &mut images, bindposes: &mut bindposes };
         prepare_debris(&mut commands, &mut scenery, &mut game.0, &mut assets, ale.as_deref_mut(), &t.debris);
     }
@@ -526,13 +570,28 @@ fn debris_model(game: &mut Game, assets: &mut ModelAssets, kind: u32) -> Vec<Pie
     }).filter(|p| !p.meshes.is_empty()).collect()
 }
 
+/// Who BF_TEST_HIT's hits are dealt by: nobody, as the trainer's `hit` (its record's +0x14 and
+/// +0x1c are 0), unless BF_TEST_HIT_BY=<character> names a squad member (brutus, flint, hawk or
+/// tex, or its number 0-3, as BF_CHARACTER takes it), as #492's shot list stages a kill by one
+/// with that `hit` and an attacker (todo/492-object-attacker shotlist A2): the controlled one's
+/// kill is the player's own, another's an AI squad member's. A value that is neither is warned of
+/// and deals as nobody.
+fn test_hit_by() -> Option<Who> {
+    let v = std::env::var("BF_TEST_HIT_BY").ok()?.trim().to_lowercase();
+    let c = CHARACTERS[..SQUAD].iter().position(|c| *c == v).or_else(|| v.parse::<usize>().ok().filter(|&n| n < SQUAD));
+    if c.is_none() {
+        eprintln!("BF_TEST_HIT_BY={v:?} is neither a squad name nor a number 0-3: the hits are dealt by nobody");
+    }
+    c.map(Who::Squad)
+}
+
 /// Damage reaching the scenery this frame: the test hook's hits, shots (when they get there)
-/// and grenade blasts.
+/// and grenade blasts, each with who dealt it (#492: the object keeps its killer, `damage`).
 ///
 /// Test hook: BF_TEST_HIT=<s>[,<s>...] hits the intact breakable object nearest the controlled
 /// character (or BF_TEST_HIT_NEAR=<x>,<z>) at those times with TEST_HIT_DAMAGE ballistic, as the
 /// takes' gdb call did: one with a debris list, or with BF_TEST_HIT_ANY=1 any with hit points
-/// (#263: e23's door).
+/// (#263: e23's door). Dealt by nobody, or by BF_TEST_HIT_BY's squad member (`test_hit_by`).
 fn hit_scenery(time: Res<Time>, mut scenery: ResMut<Scenery>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>,
                mut blasts: ResMut<ObjectBlasts>, mut direct: ResMut<ObjectHits>) {
     let dt = frame_dt(&time);
@@ -546,13 +605,13 @@ fn hit_scenery(time: Res<Time>, mut scenery: ResMut<Scenery>, mut player: ResMut
     s.blasts.retain_mut(|b| {
         b.left -= dt;
         if b.left <= 0.0 {
-            landed.push((b.at, b.radius, b.damage, b.damage_type, b.label.clone(), b.flat));
+            landed.push((b.at, b.radius, b.damage, b.damage_type, b.label.clone(), b.flat, b.by));
         }
         b.left > 0.0
     });
     s.blasts.append(&mut blasts.0);
     // (on every map: they reach the Sentries too, `set_off_mines`)
-    for &(at, radius, _, kind, _, _) in &landed {
+    for &(at, radius, _, kind, _, _, _) in &landed {
         s.reach.push((at, radius, kind));
     }
     if !s.ready || s.list.is_empty() {
@@ -580,12 +639,13 @@ fn hit_scenery(time: Res<Time>, mut scenery: ResMut<Scenery>, mut player: ResMut
                 if log {
                     println!("t {now:.2}: test hit on breakable {i} (h_{:08x}), {:.1} m away", s.list[i].name, at.xz().distance(player.position.xz()));
                 }
-                damage(s, &game.0, i, TEST_HIT_DAMAGE, TEST_HIT_TYPE, Push { at: at + Vec3::Y * 0.5, dir }, now);
+                damage(s, &game.0, i, TEST_HIT_DAMAGE, TEST_HIT_TYPE, Push { at: at + Vec3::Y * 0.5, dir }, test_hit_by(), now);
             }
         }
     }
     // shots: each stops on the first breakable object's collision in its way (a bolt strikes one
-    // on its sweep, play_bolts.rs, `ObjectHits`)
+    // on its sweep, play_bolts.rs, `ObjectHits`), dealt by its shooter (the holder's character:
+    // FUN_00230040's hit+0x34, 0x2300fa-0x2301ba)
     if let Some(arena) = world::arena() {
         for u in std::iter::once(&mut *player).chain(squad.0.iter_mut()) {
             let shots: Vec<Shot> = u.shots.iter().filter(|s| !s.swept()).copied().collect();
@@ -601,14 +661,15 @@ fn hit_scenery(time: Res<Time>, mut scenery: ResMut<Scenery>, mut player: ResMut
                 let amount = (lo + (hi - lo) * u.random(1000) as f32 / 1000.0) * super::skills::roll_factor(u) * super::powerups::roll_factor(u)
                     * shot.falloff_at(t);
                 let push = Push { at: shot.origin + shot.dir * t, dir: shot.dir };
-                s.hits.push(PendingHit { delay: shot.delay(t), target: b, amount, damage_type: shot.damage_type, push });
+                s.hits.push(PendingHit { delay: shot.delay(t), target: b, amount, damage_type: shot.damage_type, push, by: Some(u.who()) });
             }
         }
     }
     // missiles that struck one (`ObjectHits`), at once
     for h in direct {
         if matches!(s.list.get(h.target).map(|b| &b.state), Some(State::Intact)) {
-            s.hits.push(PendingHit { delay: 0.0, target: h.target, amount: h.amount, damage_type: h.damage_type, push: Push { at: h.at, dir: h.dir } });
+            s.hits.push(PendingHit { delay: 0.0, target: h.target, amount: h.amount, damage_type: h.damage_type, push: Push { at: h.at, dir: h.dir },
+                                     by: h.by });
         }
     }
     // ... or on the box of one put down without collision (`LateBreakable`)
@@ -623,22 +684,22 @@ fn hit_scenery(time: Res<Time>, mut scenery: ResMut<Scenery>, mut player: ResMut
             let amount = (lo + (hi - lo) * u.random(1000) as f32 / 1000.0) * super::skills::roll_factor(u) * super::powerups::roll_factor(u)
                 * shot.falloff_at(t);
             let push = Push { at: shot.origin + shot.dir * t, dir: shot.dir };
-            s.hits.push(PendingHit { delay: shot.delay(t), target: b, amount, damage_type: shot.damage_type, push });
+            s.hits.push(PendingHit { delay: shot.delay(t), target: b, amount, damage_type: shot.damage_type, push, by: Some(u.who()) });
         }
     }
     let mut due = vec![];
     s.hits.retain_mut(|h| {
         h.delay -= dt;
         if h.delay <= 0.0 {
-            due.push((h.target, h.amount, h.damage_type, h.push));
+            due.push((h.target, h.amount, h.damage_type, h.push, h.by));
         }
         h.delay > 0.0
     });
-    for (b, amount, kind, push) in due {
-        damage(s, &game.0, b, amount, kind, push, now);
+    for (b, amount, kind, push, by) in due {
+        damage(s, &game.0, b, amount, kind, push, by, now);
     }
     // ... to the objects' centres
-    for (at, radius, max, kind, label, flat) in landed {
+    for (at, radius, max, kind, label, flat, by) in landed {
         for i in 0..s.list.len() {
             let o = s.list[i].centre;
             let d = o.distance(at);
@@ -651,14 +712,21 @@ fn hit_scenery(time: Res<Time>, mut scenery: ResMut<Scenery>, mut player: ResMut
             let dir = (o - at).normalize_or(Vec3::Y);
             // (a missile's blast object deals its share flat, play_missile.rs)
             let amount = if flat { max } else { max * (1.0 - d / radius) };
-            damage(s, &game.0, i, amount, kind, Push { at, dir }, now);
+            damage(s, &game.0, i, amount, kind, Push { at, dir }, by, now);
         }
     }
 }
 
-/// Damage `amount` of `damage_type` to breakable `i` (times its type's factor): it breaks at 0
-/// hitpoints, hit as `push` says.
-fn damage(s: &mut Scenery, game: &Game, i: usize, amount: f32, damage_type: i64, push: Push, now: f32) {
+/// Who `by` is, for the scenery's log: a character's name, or "nobody".
+fn by_name(by: Option<Who>, game: &Game) -> String {
+    by.map_or_else(|| "nobody".to_string(), |w| who_name(w, game))
+}
+
+/// Damage `amount` of `damage_type` to breakable `i` (times its type's factor), dealt by `by` (the
+/// record's attacker as a character): it breaks at 0 hitpoints, hit as `push` says, and keeps `by`
+/// as its killer (`Breakable::killer`).
+#[allow(clippy::too_many_arguments)]
+fn damage(s: &mut Scenery, game: &Game, i: usize, amount: f32, damage_type: i64, push: Push, by: Option<Who>, now: f32) {
     let Some(b) = s.list.get_mut(i) else { return };
     if !matches!(b.state, State::Intact) {
         return;
@@ -669,13 +737,20 @@ fn damage(s: &mut Scenery, game: &Game, i: usize, amount: f32, damage_type: i64,
         return;
     }
     b.hp -= value;
-    if std::env::var("BF_SCENERY_LOG").is_ok() {
-        println!("t {now:.2}: breakable {i} (h_{:08x}) takes {amount:.2} x {factor} (type {damage_type}) -> {:.2} hp", b.name, b.hp.max(0.0));
+    let log = std::env::var("BF_SCENERY_LOG").is_ok();
+    if log {
+        println!("t {now:.2}: breakable {i} (h_{:08x}) takes {amount:.2} x {factor} (type {damage_type}) from {} -> {:.2} hp", b.name,
+                 by_name(by, game), b.hp.max(0.0));
     }
     if b.hp > 0.0 {
         return;
     }
-    // dead: its DESTROYED (FUN_00157260, the trigger runtime's from `Arena::is_dead`)
+    // dead: it keeps the killing hit's attacker (FUN_00156e50 at CBT_DEAD, 0x157005-0x157041:
+    // object+0xdc), then its DESTROYED (FUN_00157260, the trigger runtime's from `Arena::is_dead`)
+    b.killer = by;
+    if log {
+        println!("t {now:.2}: breakable {i} (h_{:08x}) killed by {}", b.name, by_name(by, game));
+    }
     if let Some(a) = world::arena().filter(|_| b.bounds.is_none()) {
         a.set_dead(i);
     }
@@ -758,6 +833,7 @@ pub(super) fn break_scenery(mut commands: Commands, time: Res<Time>, mut scenery
             (due, done)
         };
         let (place, centre, push, explosive, name) = (s.list[i].place, s.list[i].centre, s.list[i].push, s.list[i].explosive, s.list[i].name);
+        let killer = s.list[i].killer;
         for d in due {
             let kind = game.0.object_types.get(&d.kind).map_or(-1, |k| k.object_type);
             if log {
@@ -770,8 +846,13 @@ pub(super) fn break_scenery(mut commands: Commands, time: Res<Time>, mut scenery
                 // spawn's, play_effects.rs)
                 // (by the checked rules: its debris list's chain before the effect, play_effects.rs
                 // `Rules::Checked`)
+                // (the effect is its killer's: FUN_0015ac90 hands each entry to FUN_00156300 with the
+                // object's +0xdc and +0xe4, 0x15acf2-0x15acff, which makes them an effect object's
+                // owner, +0xcc and +0xd4, with no character test; its areas' records carry it, so a
+                // chain keeps its first attacker, #492)
                 OBJECT_EFFECT => spawns.0.push(super::effects::EffectSpawn {
-                    origin: place.translation, rotation: place.rotation, source: Some(i), ..super::effects::EffectSpawn::new(d.kind, centre).checked()
+                    origin: place.translation, rotation: place.rotation, source: Some(i), owner: killer,
+                    ..super::effects::EffectSpawn::new(d.kind, centre).checked()
                 }),
                 OBJECT_COMPOUND => {
                     let Some(model) = s.models.get(&d.kind) else { continue };
@@ -891,7 +972,7 @@ mod tests {
     fn a_damage_area_reaches_the_objects_in_range_but_its_source() {
         let at = |x: f32, state| Breakable { name: 0, kind: 0, place: Transform::from_xyz(x, 0.0, 0.0), centre: Vec3::new(x, 0.0, 0.0), entity: None, hp: 100.0,
                                              state, breaks: true, push: Push { at: Vec3::ZERO, dir: Vec3::ZERO }, explosive: false, bounds: None,
-                                             at_once: false };
+                                             at_once: false, killer: None };
         let mut s = Scenery {
             list: vec![at(1.0, State::Intact), at(3.5, State::Intact), at(9.0, State::Intact), at(0.5, State::Intact), at(2.0, State::Gone)],
             ..default()
@@ -900,7 +981,7 @@ mod tests {
         // share 10
         let area = AreaDamage { amount: 78.0, damage_type: 5, push: 1.0, delay: 0.0, duration: 1.0, range: 7.0, falloff: 1 };
         let mut hits = AreaHits::default();
-        s.area_at_work(&area, Vec3::ZERO, 10.0, Some(3), &mut hits);
+        s.area_at_work(&area, Vec3::ZERO, 10.0, Some(3), None, &mut hits);
         let got: Vec<(usize, f32, i64)> = hits.0.iter().map(|h| (h.0, h.1, h.2)).collect();
         assert_eq!(got.len(), 2, "{got:?}");
         assert_eq!((got[0].0, got[0].2), (0, 5));
@@ -908,6 +989,26 @@ mod tests {
         assert_eq!(got[1].0, 1);
         assert!((got[1].1 - 5.0).abs() < 1e-4);
         assert_eq!(s.reach, vec![(Vec3::ZERO, 7.0, 5)]);
+        assert!(hits.0.iter().all(|h| h.4.is_none()), "an area with no owner deals as nobody");
+    }
+
+    /// #492: an area's hits on the objects carry the effect's owner (FUN_0021ade0 puts effect+0xcc
+    /// in each record's +0x14), so a barrel that the player's shot broke sets off the next one as
+    /// the player; and a dead object answers with the killer it kept (FUN_00156e50's object+0xdc),
+    /// a living one with none.
+    #[test]
+    fn an_areas_hits_are_its_owners_and_a_dead_object_keeps_its_killer() {
+        let at = |x: f32, killer| Breakable { name: 0, kind: 0, place: Transform::from_xyz(x, 0.0, 0.0), centre: Vec3::new(x, 0.0, 0.0), entity: None,
+                                              hp: 1.0, state: State::Intact, breaks: true, push: Push { at: Vec3::ZERO, dir: Vec3::ZERO },
+                                              explosive: true, bounds: None, at_once: false, killer };
+        let mut s = Scenery { list: vec![at(0.0, Some(Who::Squad(3))), at(4.4, None)], ..default() };
+        s.list[0].state = State::Breaking { countdown: 0.2, queue: vec![] };
+        // the rack's explosion: 200 EXPLOSION a second for 0.5 s within 7 m, falloff 3 (in full)
+        let area = AreaDamage { amount: 200.0, damage_type: 10, push: 2.0, delay: 0.0, duration: 0.5, range: 7.0, falloff: 3 };
+        let mut hits = AreaHits::default();
+        s.area_at_work(&area, Vec3::ZERO, 200.0 / 30.0, Some(0), s.killer(0), &mut hits);
+        assert_eq!(hits.0.iter().map(|h| (h.0, h.4)).collect::<Vec<_>>(), vec![(1, Some(Who::Squad(3)))]);
+        assert_eq!((s.killer(0), s.killer(1), s.killer(9)), (Some(Who::Squad(3)), None, None));
     }
 
     /// A breakable keeps its model for the decals laid on it (play_fx.rs `tie_decals`) until it's
@@ -918,7 +1019,7 @@ mod tests {
         let model = Entity::from_raw(7);
         let breakable = |state, entity| Breakable { name: 0, kind: 0, place: Transform::IDENTITY, centre: Vec3::ZERO, entity, hp: 0.0, state,
                                                     breaks: true, push: Push { at: Vec3::ZERO, dir: Vec3::ZERO }, explosive: false, bounds: None,
-                                                    at_once: false };
+                                                    at_once: false, killer: None };
         let s = Scenery {
             list: vec![breakable(State::Intact, Some(model)), breakable(State::Dead, Some(model)),
                        breakable(State::Breaking { countdown: 0.1, queue: vec![] }, Some(model)),
@@ -946,7 +1047,7 @@ mod tests {
     fn the_dead_object_queue_lets_a_quarter_go_a_frame() {
         let queued = || Breakable { name: 0, kind: 0, place: Transform::IDENTITY, centre: Vec3::ZERO, entity: None, hp: 0.0,
                                     state: State::Queued { countdown: 0.0, queue: vec![] }, breaks: true, push: Push { at: Vec3::ZERO, dir: Vec3::ZERO },
-                                    explosive: true, bounds: None, at_once: true };
+                                    explosive: true, bounds: None, at_once: true, killer: None };
         let mut s = Scenery { list: (0..5).map(|_| queued()).collect(), dead: vec![3, 0, 1, 2, 4], ..default() };
         let breaking = |s: &Scenery| s.list.iter().enumerate().filter(|(_, b)| matches!(b.state, State::Breaking { .. })).map(|(i, _)| i).collect::<Vec<_>>();
         release_dead(&mut s, false, 0.0);

@@ -786,8 +786,11 @@ fn fly_grenades(
             // damage DAMAGE_DELAY later (play_scenery.rs; the Energy's and the Sonic's too, as a
             // plain blast: a simplification)
             blasts.0.push((at, radius));
+            // (dealt by the thrower, grenade+0x1e4: 0x149520's hit +0x34; none for one thrown by
+            // no one, `OTHER`: what an object it kills keeps, #492)
             objects.0.push(super::scenery::ObjectBlast { left: DAMAGE_DELAY, at, radius, damage: max, damage_type: kit.blast.damage_type,
-                                                        label: kit.def.label.clone(), flat: false });
+                                                        label: kit.def.label.clone(), flat: false,
+                                                        by: (g.thrower < OTHER).then_some(Who::Squad(g.thrower)) });
             // the Energy's damage comes with its bolts (play_energy.rs)
             if super::energy::releases_bolts(kit) {
                 bolts.0.push((g.kind, Vec3::new(at.x, floor_y(at.x, at.z, at.y + 0.5, world::Body::Thing), at.z), g.thrower));

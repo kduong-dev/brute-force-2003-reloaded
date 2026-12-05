@@ -102,7 +102,10 @@ mission's cash (`flags::Cash`): its own totals, what went in under the null name
   each amount (`play_flags.rs`: `award`, `object_award`; `play_triggers.rs`: `score`) and
   `play_cash_display.rs` draws them. A death's first share passes the killing hit's attacker
   (`Player::killer`), the second (a squad member's penalty) none; a score-trigger's amount is
-  always the player's own.
+  always the player's own. An object's award passes the character the object kept as its killer
+  (#492: `Scenery::killer`, FUN_00156e50 / 0x22a450 at CBT_DEAD), and an explosion chain's kills
+  the character that set off its first object (FUN_00156300); a turret's bolt has none (its record
+  names the turret).
 
 take12's end screen, from those: Cash Awards +$5040 (3000 + 600 + 1440), Cash Penalties -$3000,
 Cash $2040. The record also counts the squad's members who die on the level (+0x20: FUN_00115d50
@@ -247,9 +250,9 @@ the frames looked at:
 ## Not done here, or not known
 
 * **The cash display** (#176) is done ([play/cash-display.md](play/cash-display.md)); not done there: the
-  deathmatch's kill message (the victim's name through the same container), a turret's or an
-  object's kill shown as another's when an AI squad member destroyed it (the demo keeps no
-  attacker for an object: #233's take24's pale "+ 600"), and the split-screen sizes.
+  deathmatch's kill message (the victim's name through the same container) and the split-screen
+  sizes. (Done in #492: a turret killed by an AI squad member shows as another's, #233's take24's
+  pale "+ 600", and so do kills by a turret's bolt; a chain the player set off is his.)
 * **Carrying the flags to the next mission**: take12 shows Cogburn's and Stout's flags back to 0
   once Rescue Brutus (M01_a, no marines) has started (`1|0|1|1` -> `1|0|0|0`); what clears them
   isn't traced (the squad's save at a level's end, FUN_00082920, resets only Stout's, through

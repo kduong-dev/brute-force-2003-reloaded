@@ -49,6 +49,33 @@
       reach takes it, flat: the blast's entry for an object is its own centre (FUN_00224a90),
       so it's half the roll anywhere inside the radius for the Therm Sweeper (Damage
       h_011cb154 false), the whole roll when true (`ObjectBlast::flat`).
+    * **Who did it** (#492). A damage record names its attacker (+0x14) and the attacker's
+      player slot (+0x1c), which the weapon code fills from the hit (FUN_0022c4d0, 0x22c7bb-0x22c7d0):
+      an instant shot's the holder's character (FUN_00230040, 0x2300fa-0x2301ba), a bolt's or a
+      missile's its shooter (FUN_00224510, FUN_002278e0), a blast's its hit's (FUN_0022bfc0), a
+      grenade's its thrower (0x149520), a damage area's its effect's owner (FUN_0021ade0). Each of
+      the demo's paths carries it as a character (`ObjectHit::by`, `ObjectBlast::by`, the shots'
+      `Player::who`, `area_at_work`'s `by`). An object that dies keeps the killing hit's attacker
+      and slot (FUN_00156e50 on CBT_DEAD, the handles at object+0xd8 / +0xe0, 0x157005-0x157041;
+      a turret's 0x22a450 the same): `Breakable::killer`, which its award is paid with
+      (FUN_00157070: play_turrets.rs `pay_rewards`). The effects its break spawns are its killer's
+      (FUN_00156300, from FUN_0015ac90 at 0x15acf2-0x15acff: an effect object's owner, +0xcc /
+      +0xd4), and their damage areas name that owner in every record: so an explosion chain keeps
+      its first attacker, through any number of barrels, to the characters it kills and their
+      cash popups ([play/cash-display.md](play/cash-display.md)), and to the characters it hurts:
+      the player caught in the blast of what he broke says his own-blast line (Tex's ff44e83f,
+      where before #492 it was a pain grunt with no attacker: the e05 turret's death effect at
+      2.6 m), an AI squad member it hurts the friend's line and its reaction to a hit by the player
+      (play_squad_hit.rs). `BF_TEST_HIT` deals with no
+      attacker, as the trainer's `hit` does (its record's +0x14 and +0x1c are 0), unless
+      `BF_TEST_HIT_BY` names one. A turret's bolt names the turret, an object
+      (FUN_0022bac0, 0x22bb84-0x22bb96): its hits carry no character (`ObjectHit::by` None).
+      The slot isn't kept: FUN_00157070 reads it outside a campaign only, where the demo pays
+      nothing for objects. Checked with `BF_SCENERY_LOG` (play/cash-display.md, **Verified**): e34's
+      rack shot by Flint, hit by a Frag of his and by his Therm Sweeper, each time the rack, the two
+      barrels and the three static objects of its blast "killed by flint"; with `BF_TEST_HIT` all
+      "killed by nobody"; the e05 turret by `BF_TEST_HIT_BY=hawk` and the base under it "killed by
+      hawk".
   * **Breaking** (FUN_00157260 on message 0x4e, then the countdown FUN_0015af20 each frame):
     * a countdown starts at the list's longest `h_1b6a0ede`;
     * each frame the first queued entry whose delay is at least what's left spawns, one a
@@ -204,7 +231,8 @@
     * The player hurt by an area gets the red tint.
     * The breakable objects in range take it too, times their factor: the rack (Type 10, x10)
       sets off the barrels 4.4 m and 5.3 m from it on its first tick (take13, campaign e34). The
-      barrel's (Type 3, x0) does nothing to barrels or crates.
+      barrel's (Type 3, x0) does nothing to barrels or crates. Each hit is dealt by the effect's
+      owner, for a break's effect the object's killer (**Who did it**, above).
     * A Sentry that's down goes off inside a grenade blast landing, on any map, or inside a
       damage area at work, if its own combat-target takes that damage-type (h_e5f1f063: 1 hp;
       Type 3 / 4 x0, so not in the barrel's cloud). This is the demo's choice; no take shows a
@@ -247,7 +275,8 @@
       m05_y), and no lamp or effect has a hardpoint missing from its parent's model;
     * loose pickups resting on a broken object stay where they were (its decals go with it since
       #301, above);
-    * a broken object's own award isn't paid, except a turret's (`object_award`, #475): the Seer
+    * a broken object's own award isn't paid, except a turret's (`object_award`, #475; with its
+      killer since #492, so the popup is the player's own only when he killed it): the Seer
       Pylon's 800 and the three class-game types' 200, 400 and 250000 (in m09_a, m09_b, m09_c, m09_x
       and m14_c) would be popups (#176, [play/cash-display.md](play/cash-display.md)). The
       objective's score is paid and shown: a named object's break sends its DESTROYED to its
@@ -265,8 +294,14 @@
   * **Test hooks**:
     * `BF_TEST_HIT=<s>[,<s>...]` hits the intact breakable object nearest the controlled character
       (or `BF_TEST_HIT_NEAR=<x>,<z>`) with 50 ballistic at those times, as the takes' gdb call
-      did: one with a debris list, or with `BF_TEST_HIT_ANY=1` any with hit points (#263);
-    * `BF_SCENERY_LOG=1` lists the breakable objects and logs each hit, break, spawn and area;
+      did: one with a debris list, or with `BF_TEST_HIT_ANY=1` any with hit points (#263). They
+      are dealt by nobody, as the trainer's `hit`, unless `BF_TEST_HIT_BY=<character>` names a
+      squad member (brutus, flint, hawk or tex, or 0-3 as `BF_CHARACTER` takes them; #492, the
+      shot list's `hit` with an attacker): the controlled one's kill is the player's own, another's
+      an AI squad member's. A value that is neither is warned of and deals as nobody;
+    * `BF_SCENERY_LOG=1` lists the breakable objects and logs each hit, break, spawn and area,
+      with who dealt each hit ("from tex", "from nobody") and who killed the object ("killed by
+      tex");
     * `BF_LINK_LOG=1` logs what hangs on an object as it goes (#308): each placed effect taken
       away or stopped, each lamp put out (and the level materials bound to the light buffer
       again), and ten times a second the point lights lit and their summed strength (each
