@@ -62,6 +62,23 @@
   55.4-degree view shares), the same at 15 fps and at `BF_CAPTURE_FPS=5`; the rock holds within
   1-2 px (the idle's sway). sdm_e34 over 20 s: the sky still (0.04 px). m09_a's sky over the test
   map (`BF_TEST_SKY="1,m09_a"`, `BF_SKY_TIME=0` and `60`): its planet and nebula turned together.
+  **The sky is centred on this frame's camera** (#485): `follow_sky` runs before the transforms
+  propagate, and it used to read the camera's `GlobalTransform`, the frame before's, so the first
+  frame after any camera cut (a turret's, a squad hand-over, a cutscene's) had the sky around the
+  old camera (86 m away on #476's turret cut: the clouds shifted by a mean of 10.5/255 against the
+  next frame). It reads the root camera's `Transform` instead (the cameras set it in Update and the
+  turrets' schedule; the shake only turns it). The play app has a second `Camera3d`, a child of the
+  main one, and the query's order between the two varies, so the root is picked by having no
+  parent. Verified (`BF_MUTE=1 BF_BACKGROUND=1`, fixed-step captures against main's b918e84): #145's
+  own-bypass recipe (turrets.md) frame 161 against 162, mean change of the top 300 rows 8.0 before,
+  0.17 after (the steady frames' 0.17); against main only frames 161 (the sky, mean 3.5, max 169) and
+  173 (25 pixels by one level) differ. Away from a cut the change is nil: sdm_e34, e34 and the
+  tutorial, standing and running (`BF_TEST_GOTO`), 90 frames each, are 0 frames different from a
+  build of main without it (the camera's step in a frame is far under a sky pixel). Not main's
+  b918e84 exe itself: its default-start captures of e34, sdm_e34 and the tutorial differ in the sky
+  rows from a fresh build of the same source with or without this change, for a reason not found.
+  Unit test
+  `the_sky_follows_this_frames_camera`.
   Not checked against the game: the starting angle (no take is known to be at a level's start:
   e23's start would show it) and the tumbling skies (none filmed).
 * **sdm_m07's background.** It has no sky (`h_ee630063="false"`, a cavern), and its terrain
