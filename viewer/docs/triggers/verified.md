@@ -253,5 +253,8 @@ the log read and the frames looked at:
   251.4, C2 6 then 66, B1 12 then 612; an enemy-team character at B1 28 then 1428, a squad-side NPC 12 then 612),
   the difficulty steps, an AI squad mate hurt as the player is and a frozen enemy not, B1's router switching, the
   cutscene bit, m02_a's 18 a second, the bug swarm's 6 and the victims' list restarting when a sphere is enabled,
-  against main's build at bfd30c5 and again, after merging main, at 830b171 (e34, sdm_e34, the tutorial, its
-  plate and m09_b's first 8 s: 0 frames differ): [the-damage-sphere.md](the-damage-sphere.md), "Verified (#488)".
+  against main's build at bfd30c5 and again, after merging main, at 830b171 and at 7531864 (#337's), and on the
+  final build against 7531864 (e34, sdm_e34, the tutorial, its plate and m09_b's first 8 s: 0 frames differ
+  each time); m09_b's marine hurt by the weak ball alone from 10.6 s, standing through its hits (a damage
+  trigger's record has no attacker, so a brain that knows no enemy posts nothing): [the-damage-sphere.md](the-damage-sphere.md),
+  "Verified (#488)".

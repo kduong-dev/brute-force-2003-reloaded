@@ -160,6 +160,11 @@ impl Triggers {
 /// the hit points (at most to the most); damage goes through the character's handler (`Hit::on`: the
 /// difficulty step and the factor for its type; none during a cutscene), the first hit from a
 /// trigger through play.rs `hurt`, the rest straight off the hit points unless it would kill.
+/// The record has no attacker (`Cause::trigger`: FUN_001f8510's +0x14 is 0), so a brain that knows
+/// no enemy draws no stun or knock-down from the first hit (play_enemies.rs `posted_event`, #488).
+/// Not done: the game sends every frame's share through the handler, so a brain that knows an
+/// enemy would see the run of hits fill its damage record and draw EVT_DAMAGE_HEAVY, which the
+/// demo's one hit doesn't.
 /// The victims are looked up among the controlled character and `Squad`, which holds the AI squad
 /// mates and every NPC and enemy the test tools and the spawn-triggers made: a trigger whose filter
 /// takes any character (m09_b's B1) hurts them all.
@@ -187,6 +192,8 @@ fn deal(mut tr: ResMut<Triggers>, mut player: ResMut<Player>, mut squad: ResMut<
             continue;
         }
         let mut hit = Hit::new(h.amount, h.kind, h.damage_type);
+        // (FUN_001f8510's record: no attacker at all, so a brain that knows no enemy draws no reaction from it)
+        let cause = chatter::Cause::trigger(h.damage_type);
         let amount = hit.on(u, &game.0, &difficulty);
         if amount <= 0.0 {
             continue;
@@ -201,7 +208,7 @@ fn deal(mut tr: ResMut<Triggers>, mut player: ResMut<Player>, mut squad: ResMut<
             // (no push: the record's is 0, FUN_00222f60's; and no blood: take15 shows none on Tex
             // through the plate's second, 7.25-8.3 s, as the demo's burning liquids draw none)
             let bled = u.blood.len();
-            hurt(u, &game.0, amount, chatter::Cause::bare(h.damage_type), Vec3::ZERO, middle, -1);
+            hurt(u, &game.0, amount, cause, Vec3::ZERO, middle, -1);
             u.blood.truncate(bled);
             // (a kill's own shoves, #366: FUN_001f8510's record has no body and a zero way, its push
             // the constructor's 1.0 and the gate open, so the hit request is body-less with no way
@@ -214,7 +221,7 @@ fn deal(mut tr: ResMut<Triggers>, mut player: ResMut<Player>, mut squad: ResMut<
             }
         } else {
             // (a hit through the handler all the same: its hurt line, FUN_00125ad0)
-            chatter::hurt_line(u, chatter::Cause::bare(h.damage_type), amount);
+            chatter::hurt_line(u, cause, amount);
             u.health -= amount;
         }
         let entry = victims.0.entry(key).or_insert((0.0, now));

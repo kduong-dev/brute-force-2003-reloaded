@@ -55,7 +55,11 @@ h_f7cee13f, a `<size>` and a phantom surface, no `radius`; all 41 `<h_0adb4e81>`
   37 N s a body, at most 75: the tutorial's 20 HP/s plate on Tex, 0.4 HP a frame, is a hop of
   ~6 m/s and 1.4 m; ragdoll.md, play_damage_plate.rs). The first hit on a character since the plate was enabled goes through the demo's `hurt`;
   the rest come off its hit points directly, unless one would kill it. Each asks its hurt line
-  of the chatter gate (a bare record: the line by the hit points; [chatter.md](../chatter.md)). Enabled
+  of the chatter gate (a record with no attacker, `Cause::trigger`: the line by the hit points;
+  [chatter.md](../chatter.md)). The record has **no attacker** (+0x14 = 0), which the brain's damage handler
+  reads (0x3dce0): an NPC that knows no enemy posts nothing for it, so it isn't knocked down; one that knows an
+  enemy gets LIGHT or HEAVY from the first hit ([the damage sphere](the-damage-sphere.md), "What the demo
+  does"). Enabled
   again, it starts again (`BF_TRIGGER_FIRE=trigger_damage_plate524,USER1,2` after its second:
   the first hit through `hurt` once more), from the frame it is enabled and whether or not anyone is
   in it yet (#488: B0's and B1's damage spheres are enabled while empty and their victim comes in

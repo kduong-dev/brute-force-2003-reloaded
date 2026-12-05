@@ -23,7 +23,9 @@
 //!    record emptied), any other EVT_DAMAGE_LIGHT. Its personality's entry draws a goal by weight
 //!    (`default`'s heavy entry: KNOCKDOWN 1 : STUN 1 : NOOP 3; an entry under priority 18 never
 //!    acts in a fight). A brain that knows no enemy (the demo's dummies) gets
-//!    EVT_DAMAGED_NO_ENEMIES instead, whose entry posts EVT_USER2: KNOCKDOWN 1 : STUN 1. The two
+//!    EVT_DAMAGED_NO_ENEMIES instead, whose entry posts EVT_USER2: KNOCKDOWN 1 : STUN 1, unless the
+//!    hit's record has no attacker at all, a damage plate's or sphere's (`posted_event`, #488: the
+//!    handler leaves at once, 0x3dce0), which draws nothing from such a brain. The two
 //!    goals refuse to start in their cooldowns (a refused one struck out and the draw repeated).
 //!    GOAL_STUN plays MT_DIZZY (stunned / stunned2 at random), GOAL_KNOCKDOWN MT_KNOCKDOWN
 //!    (knockdown / knockdown2), once, at rate 1, by their clip's root, the state lasting the clip.
@@ -510,7 +512,11 @@ pub fn drive(u: &mut Player, mt: i64, goal: Option<Vec2>, ready: bool) {
 ///     EVT_DAMAGE_HEAVY when the record's total is over HEAVY_SHARE of the max hit points (the
 ///     record emptied), else EVT_DAMAGE_LIGHT; an entry under FIGHT_PRIORITY never acts;
 ///  3. one that knows none (brain+0x3c4 bit 7; the demo's dummies) posts EVT_DAMAGED_NO_ENEMIES,
-///     whose entry posts EVT_USER2 ("Involuntary response", KNOCKDOWN 1 : STUN 1 at 100);
+///     whose entry posts EVT_USER2 ("Involuntary response", KNOCKDOWN 1 : STUN 1 at 100), unless the
+///     record has a null attacker (`null_attacker`: a damage plate's or sphere's, FUN_001f8510's, #488), when
+///     the handler leaves at once and nothing is posted (`posted_event`; ai.md's 0x3dce0 (#471) row: "with
+///     no enemy known, a null attacker ... out"). A thrower-less grenade's or a turret's bolt isn't null:
+///     its attacker is an object (#492), so it keeps EVT_DAMAGED_NO_ENEMIES;
 ///  4. REACTION_DELAY s later the brain takes the event (`step`): the entry's draw
 ///     (`take_event`); STUN or KNOCKDOWN starts then, NOOP does nothing.
 /// A frozen brain gets nothing (mode 6), nor does the character a player controls (#200): passing a
@@ -532,7 +538,7 @@ pub fn drive(u: &mut Player, mt: i64, goal: Option<Vec2>, ready: bool) {
 /// queued while it plays (FUN_0003abe0's row) and the reaction's pop takes the front event of its id
 /// (FUN_000230d0 at 0x379ae), so in the game a hit of that id during the reaction merges into it and
 /// goes with it; the demo keeps no event for a reaction playing and queues it.
-pub fn damaged(u: &mut Player, game: &Game, amount: f32, way: Vec3) {
+pub fn damaged(u: &mut Player, game: &Game, amount: f32, way: Vec3, null_attacker: bool) {
     // (the controlled character's brain is off: see above)
     if !enemy(u) || u.dead || u.enemy.frozen || u.controlled || amount <= 0.0 {
         return;
@@ -551,9 +557,14 @@ pub fn damaged(u: &mut Player, game: &Game, amount: f32, way: Vec3) {
     // never acts in a fight, not EVT_DAMAGED_NO_ENEMIES's stun or knock-down. A dummy (not set to
     // fight) keeps no enemy, #374)
     let knows = u.ai_target.is_some() || brain::knows_enemy(u) || (u.npc.is_some_and(|n| n.fight) && u.sensor.known() > 0);
+    let sum: f32 = u.enemy.record.iter().map(|r| r.1).sum();
+    let Some(event) = posted_event(knows, null_attacker, sum, u.max_health) else {
+        if log {
+            println!("t={now:.2} {}: {amount:.1} damage, no enemy known and no attacker on the record: nothing posted (0x3dce0)", unit_name(u));
+        }
+        return;
+    };
     let (event, entry) = if knows {
-        let sum: f32 = u.enemy.record.iter().map(|r| r.1).sum();
-        let event = if sum > HEAVY_SHARE * u.max_health { EVT_DAMAGE_HEAVY } else { EVT_DAMAGE_LIGHT };
         if event == EVT_DAMAGE_HEAVY {
             u.enemy.record.clear();
         }
@@ -587,6 +598,20 @@ pub fn damaged(u: &mut Player, game: &Game, amount: f32, way: Vec3) {
         return;
     }
     u.enemy.pending = Some((REACTION_DELAY, event, face));
+}
+
+/// What the brain's damage handler posts for a hit that didn't kill (the EVT_DAMAGED case of 0x3dce0, the two
+/// rows of ai.md): with no enemy known (`knows` false) EVT_DAMAGED_NO_ENEMIES, unless the hit's record has no
+/// attacker at all (`null_attacker`: +0x14 = 0, a damage trigger's, #488), when the handler leaves at once
+/// with nothing posted (a null attacker or one of the brain's own squad is out: ai.md's 0x3dce0 (#471) row); with one
+/// known EVT_DAMAGE_HEAVY when the damage record's total `sum` (this hit in it) is strictly over HEAVY_SHARE of
+/// the max hit points, else EVT_DAMAGE_LIGHT, null attacker or not (the trainer's `hit`, which has none, posts
+/// 15 / 14 only, and only with an enemy known). None: nothing posted. The demo's own-squad case isn't modelled.
+fn posted_event(knows: bool, null_attacker: bool, sum: f32, max_health: f32) -> Option<i64> {
+    if !knows {
+        return (!null_attacker).then_some(EVT_DAMAGED_NO_ENEMIES);
+    }
+    Some(if sum > HEAVY_SHARE * max_health { EVT_DAMAGE_HEAVY } else { EVT_DAMAGE_LIGHT })
 }
 
 /// The brain takes damage event `event` (its personality's entry) and draws its goal
@@ -1009,6 +1034,23 @@ const STAMINA_SHIELD: i64 = 2;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #488's review: a damage plate's or sphere's record has no attacker (FUN_001f8510's +0x14 = 0), and the
+    /// brain's damage handler (0x3dce0, ai.md's #471 row) leaves at once on one when it knows no enemy, however hard
+    /// it hit; an attacker that is an object (a grenade thrown by no one, a turret's bolt) posts
+    /// EVT_DAMAGED_NO_ENEMIES as before (the stun or knock-down of #129); a brain that knows an enemy gets
+    /// EVT_DAMAGE_LIGHT or _HEAVY whoever the attacker is, HEAVY strictly over half the max hit points in the record.
+    #[test]
+    fn a_hit_with_no_attacker_posts_nothing_to_a_brain_that_knows_no_enemy() {
+        assert_eq!(posted_event(false, true, 0.8, 73.0), None);
+        assert_eq!(posted_event(false, true, 500.0, 73.0), None, "however hard it hit");
+        assert_eq!(posted_event(false, false, 0.8, 73.0), Some(EVT_DAMAGED_NO_ENEMIES));
+        assert_eq!(posted_event(true, true, 0.8, 73.0), Some(EVT_DAMAGE_LIGHT));
+        assert_eq!(posted_event(true, false, 0.8, 73.0), Some(EVT_DAMAGE_LIGHT));
+        assert_eq!(posted_event(true, true, 36.5, 73.0), Some(EVT_DAMAGE_LIGHT), "the half itself is light");
+        assert_eq!(posted_event(true, true, 36.6, 73.0), Some(EVT_DAMAGE_HEAVY));
+        assert_eq!(posted_event(true, false, 36.6, 73.0), Some(EVT_DAMAGE_HEAVY));
+    }
 
     /// #389's review: an unaware alerter (h_e399930f) hit by two pellets of one shot, each an EVT_USER2 (100), with its
     /// EVT_FIRST_ENEMY_KNOWN (26) queued. The second merges into the one due (FUN_000161b0): one reaction. A USER2

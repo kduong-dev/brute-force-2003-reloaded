@@ -332,6 +332,11 @@ pub struct Cause {
     /// the attacker is of the victim's own side (FUN_0004b9c0: `damage::Hit::friendly` under 1, the
     /// weapons' own-side share): not hostile to it, for the squad brain's EVT_DAMAGED (play_squad_hit.rs)
     pub friendly: bool,
+    /// the record has no attacker at all (+0x14 = 0), not even an object: a damage trigger's (FUN_001f8510,
+    /// `Cause::trigger`, #488). A brain that knows no enemy leaves its damage handler (0x3dce0, the EVT_DAMAGED
+    /// case) at once on such a record, where an attacker that is an object, which `by` leaves None too (a grenade
+    /// thrown by no one, a turret's bolt), makes it post EVT_DAMAGED_NO_ENEMIES (play_enemies.rs `posted_event`)
+    pub null_attacker: bool,
 }
 
 impl Cause {
@@ -353,10 +358,19 @@ impl Cause {
         Cause { environment: true, damage_type, ..Default::default() }
     }
 
-    /// A bare record with no attacker and none of its flags (the trainer's `hit`, a damage plate's,
-    /// FUN_00222f60), of `damage_type`.
+    /// A bare record with no attacker and none of its flags (the trainer's `hit`, FUN_00222f60), of
+    /// `damage_type`: the demo's stand-in for a weapon's hit with no shooter, which an enemy that knows no
+    /// enemy answers as it does a shot (#129); a damage trigger's is `trigger`.
     pub fn bare(damage_type: i64) -> Cause {
         Cause { damage_type, ..Default::default() }
+    }
+
+    /// A damage plate's or sphere's record (FUN_001f8510's, built by FUN_00222f60: no attacker, none of the
+    /// flags, #488): as `bare`, and its attacker (+0x14) really is 0, which the brain's damage handler treats
+    /// as no event at all for a brain that knows no enemy (todo/471's reading, ai.md's 0x3dce0 (#471) row:
+    /// "with no enemy known, a null attacker ... out"), so it draws no stun or knock-down.
+    pub fn trigger(damage_type: i64) -> Cause {
+        Cause { damage_type, null_attacker: true, ..Default::default() }
     }
 }
 
@@ -1829,6 +1843,19 @@ fn test_hurt(mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<Gam
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #488's review: only a damage trigger's record (FUN_001f8510's) has a null attacker, the rest of the
+    /// no-character causes (a fall, a liquid, the demo's bare record) keep what the enemies' reaction drew
+    /// for them, and none of them names a character.
+    #[test]
+    fn only_a_damage_triggers_record_has_a_null_attacker() {
+        let trigger = Cause::trigger(10);
+        assert!(trigger.null_attacker && trigger.by.is_none() && !trigger.environment);
+        assert_eq!(trigger.damage_type, 10);
+        for other in [Cause::bare(10), Cause::fall(0), Cause::liquid(DTYPE_GAS), Cause::default()] {
+            assert!(!other.null_attacker, "{other:?}");
+        }
+    }
 
     /// FUN_00125ad0's table: the attacker first, then gas, then the hit points' quarter and half
     /// crossed, then the 15% hit.

@@ -112,6 +112,10 @@
 //!    name: USER_SIGNAL1, USER1, ENTER_DETECTOR ...) to that trigger at that time (default 0),
 //!    as if a sender with iD 0 had; `@<object>,<signal>` sends it from an object to its
 //!    listeners (a copy's DESTROYED). A trigger is named by its name (hashed) or h_xxxxxxxx.
+//!  * BF_TRIGGER_BODY=type | <radius>,<height> (#488's review): the body the detectors test a
+//!    character by, in place of the demo's one cylinder (BODY_RADIUS x BODY_HEIGHT, 0.4 x 1.9):
+//!    `type` each character's own `<cylinder-extents>` (`CharacterType::capsule`, the Confed
+//!    Marine's 0.5 x 2.0), or one radius and height for all. Unset: the demo's.
 
 use std::collections::{HashMap, HashSet};
 
@@ -878,6 +882,41 @@ fn read_fires() -> Vec<Fire> {
     }).collect()
 }
 
+/// The body the detectors test a character by (`BF_TRIGGER_BODY`, see the module notes).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Body {
+    /// the demo's one cylinder for everyone (BODY_RADIUS, BODY_HEIGHT)
+    Demo,
+    /// each character's own type's `<cylinder-extents>` (`CharacterType::capsule`: type+0x1d4 radius, +0x1d8
+    /// height), the demo's cylinder where the type has none
+    Type,
+    /// one radius and height for everyone
+    Fixed(f32, f32),
+}
+
+/// `BF_TRIGGER_BODY`'s value: "type", or "<radius>,<height>" (both over 0); anything else, or unset, the demo's.
+fn parse_body(v: Option<&str>) -> Body {
+    let Some(v) = v.map(str::trim) else { return Body::Demo };
+    if v.eq_ignore_ascii_case("type") {
+        return Body::Type;
+    }
+    match v.split_once(',').map(|(r, t)| (r.trim().parse::<f32>(), t.trim().parse::<f32>())) {
+        Some((Ok(radius), Ok(height))) if radius > 0.0 && height > 0.0 => Body::Fixed(radius, height),
+        _ => Body::Demo,
+    }
+}
+
+/// A character's body for the detectors, (radius, height): `BF_TRIGGER_BODY`'s, read once.
+fn body_of(u: &Player, game: &Game) -> (f32, f32) {
+    static BODY: std::sync::OnceLock<Body> = std::sync::OnceLock::new();
+    match *BODY.get_or_init(|| parse_body(std::env::var("BF_TRIGGER_BODY").ok().as_deref())) {
+        Body::Demo => (BODY_RADIUS, BODY_HEIGHT),
+        Body::Fixed(r, h) => (r, h),
+        Body::Type => game.character_type(u.kind).map(|t| t.capsule).filter(|c| c.radius > 0.0 && c.height > 0.0)
+            .map_or((BODY_RADIUS, BODY_HEIGHT), |c| (c.radius, c.height)),
+    }
+}
+
 /// The characters the detectors can see: the living player and squad (the test map's NPCs and
 /// the ones the triggers spawned among them) in the world (a squad member waiting for its
 /// spawn-trigger isn't yet: `Player::absent`, #222). One no trigger named gets a name of its own
@@ -891,8 +930,9 @@ fn read_fires() -> Vec<Fire> {
 /// body that died in the volume (#488).
 fn actors(player: &Player, squad: &Squad, game: &Game) -> Vec<Actor> {
     std::iter::once((player, true)).chain(squad.0.iter().map(|m| (m, false))).filter(|(u, _)| !u.dead && !u.stand_in && !u.absent).map(|(u, human)| {
+        let (radius, height) = body_of(u, game);
         Actor { name: actor_name(u), kind: u.kind, squad_type: game.character_type(u.kind).is_some_and(|t| t.player_type), human, team: i64::from(u.team),
-                feet: u.position + Vec3::Y * GROUND, height: BODY_HEIGHT, radius: BODY_RADIUS }
+                feet: u.position + Vec3::Y * GROUND, height, radius }
     }).collect()
 }
 
@@ -2806,6 +2846,20 @@ mod tests {
         let t = Trigger { tag, name, enabled: true, disable_after_entry: false, disable_after_event: false, die_after_event: false, dead: false, id: 0,
                           entries, targets: targets.to_vec(), objects: vec![], transform: None, class, element: Default::default() };
         Live { t, enabled: true, dead: false, die_once: false, disable_once: false, first_done: false, state }
+    }
+
+    /// `BF_TRIGGER_BODY` (#488's review): unset the demo's cylinder, `type` the characters' own, two numbers
+    /// over 0 one body for all, anything else the demo's.
+    #[test]
+    fn the_body_hook_reads_type_or_two_numbers() {
+        assert_eq!(parse_body(None), Body::Demo);
+        assert_eq!(parse_body(Some("type")), Body::Type);
+        assert_eq!(parse_body(Some(" Type ")), Body::Type);
+        assert_eq!(parse_body(Some("0.5,2")), Body::Fixed(0.5, 2.0));
+        assert_eq!(parse_body(Some("0.5, 2.0")), Body::Fixed(0.5, 2.0));
+        for bad in ["", "0.5", "0,2", "0.5,-1", "a,b", "0.5,2,3"] {
+            assert_eq!(parse_body(Some(bad)), Body::Demo, "{bad:?}");
+        }
     }
 
     /// A modal pause's first frame runs the triggers (the buttons and AI events of the frame are read

@@ -30,6 +30,23 @@ within the ball's radius + 0.4 of its middle). One change in `detector_update` k
 plate's test is for boxes alone); the hits' log line names the trigger's kind ("a damage sphere") and
 its rate.
 
+**What a hit does to an NPC's brain** (the review of #488's fourth round). FUN_001f8510's record has **no
+attacker** (+0x14 = 0), and the brain's damage handler (0x3dce0, [code-map/ai.md](../code-map/ai.md))
+asks for one: after it pushes the amount on the 2.7 s damage record, a brain that knows no enemy (brain+0x3c4
+bit 7) leaves a null attacker (or one of its own squad) with nothing posted, where any other attacker posts
+EVT_DAMAGED_NO_ENEMIES (the demo's knockdown or stun, [enemies.md](../enemies.md)); a brain that knows an enemy
+posts EVT_DAMAGE_HEAVY (the record's total over half its hit points) or EVT_DAMAGE_LIGHT, whoever hit it. The
+demo has it as `Cause::null_attacker` (play_chatter.rs), set only by `Cause::trigger`, a damage trigger's
+record (`deal`): `take_hit` hands it to `enemies::damaged`, and `posted_event` (play_enemies.rs) says what is
+posted. A grenade's or a blast's record names an object even when no one threw it, so it keeps its reaction
+(`--test BF_MAP=e34 BF_TEST_EXPLOSION=enemy` on a Shrike Heavy dummy that knows no enemy: EVT_DAMAGED_NO_ENEMIES
+-> EVT_USER2 at 1.27 s and a knockdown drawn at 1.60 s, the same lines and the same 60 frames as main's
+7531864). So m09_b's
+marine, who knows no enemy, takes the spheres' hits standing (the log: "no enemy known and no attacker on the
+record: nothing posted (0x3dce0)", as does a Shrike dummy put in B1's weak ball), and a Shrike Soldier set to
+fight put there gets EVT_DAMAGE_LIGHT from the first hit ("record 1.9 of max 73: light"). Only that first hit
+reaches the handler: "Not done".
+
 **The 41 in the data** (`<h_0adb4e81>`, 11 levels; the filter `enable-any-squad` is h_19656b35, `enable-any-character`
 h_115c7b01; the types are the game's DTYPE_ numbers: 1 BALLISTIC, 2 BLADED, 5 FLAME, 10 EXPLOSION):
 
@@ -94,10 +111,11 @@ the rate is steady (the "blade" is for show; `trigger_damage` never reads the cl
   weak ball and 612 in the strong, on his 73 hit points. **The game's marine** stops just inside the weak ball
   and dies about 0.6 s after the script ends (about 12.6 s of script time: todo/m09-axe-doors/marine-answer.md,
   #40 take05, #82 take01); what moves him into the strong ball is open (an xemu take is planned). **The demo's,
-  since #337's walk, stops where the game's does but outlives it**: he stops 1.7-1.8 m short of the point, in
-  the weak ball alone, is hurt from 10.6 s of the player's clock (12 a second), is alive on 55 of his 73 hit
-  points when the script ends at 12.035 s, and dies at 16.7 s, some 4 s after the game's. "Verified" has his
-  numbers, "Not done" the difference.
+  since #337's walk, stops where the game's does but outlives it**: he stops 1.7 m short of the point, in
+  the weak ball alone, is hurt from 10.6 s of the player's clock (12 a second) and stands through it (the
+  spheres' record has no attacker and he knows no enemy: nothing is posted, so no knockdown), is alive on 55
+  of his 73 hit points when the script ends at 12.035 s, and dies at 16.7 s, some 4 s after the game's.
+  "Verified" has his numbers, "Not done" the difference.
 
 ### m09_b's bug swarm
 
@@ -106,10 +124,13 @@ the level's `m09_b_bug_path` script ([cutscenes.md](../cutscenes.md), "Attachmen
 `Triggers::set_transform` moves a detector's volume with it). It takes 10 x 0.6 = **6 a second** off each
 squad member it passes, the one live measurement of the class: #82's take01 logged Brutus standing at
 m09_b's start going 105.00 -> 92.34 over 2.17 s, 5.5-6.6 a second (mean 6.0). The demo's, from m09_b's start
-on STANDARD: 0.40 a frame at 15 frames a second, Brutus 30 frames (12.0 hit points, 24.07-26.0 s of the
-demo's clock), Flint 25, Tex 19, Hawk 14, as it passes over each. (The take's clock puts Brutus's 2.17 s at
-22.2-24.4 s, the demo's at 24.07-26.0 s: about 1.9 s apart. What the two clocks count from isn't settled,
-and the swarm's timeline is the path script's, not this class's.)
+on STANDARD: 0.40 a frame at 15 frames a second, Brutus 30 frames (12.0 hit points, 24.13-26.07 s of the
+demo's clock), Flint 23 (24.27-25.73 s), Tex 18 (25.00-26.13 s), Hawk 12 (25.20-25.93 s), as it passes over
+each (measured again on the fourth round's build: the squad's rest positions moved about 0.5 m when #337's
+walks went in, so the first rounds' 25, 19 and 14 for Flint, Tex and Hawk no longer hold; the rate is
+unchanged). (The take's clock puts Brutus's 2.17 s at 22.2-24.4 s, the demo's at 24.13-26.07 s: about 1.9 s
+apart. What the two clocks count from isn't settled, and the swarm's timeline is the path script's, not this
+class's.)
 
 Its own entry is DESTROYED (signal 6) -> DISABLE (action 3), with `<h_0b6b92ba objects="h_e6ff180c">`
 (levels-m09_b.xml 12866-12872): it listens to the game-object h_e6ff180c (levels 1814, at (-421.64, 11.04,
@@ -127,7 +148,8 @@ distance and the hit points left; the first of each trigger on a character with 
 `BF_DIFFICULTY=standard` unless said. The first round ran on main's bfd30c5; after merging main (830b171) the
 B2, B0, C2 and B1 runs below were repeated with the same hooks and give the same numbers, and again after
 merging #337 (7531864: the trigger lines and the hits of B2, B0, C2, B1 and the swarm's switch-off are
-identical to the second round's, run for run):
+identical to the second round's, run for run), and once more after the fourth round's change (the null
+attacker, above: the damage lines of the same five runs hash the same as the third round's):
 
 * **B2** (`BF_MAP=m09_b BF_TEST_GOTO=-1.89,-331.28,2.33,-327.03,9.5`): nothing for the first 1.5 s; from 1.53 s
   `trigger_damage622` 0.80 a frame (12 a second), from 1.73 s `trigger_damage591` 16.36 more: 17.16 a
@@ -172,7 +194,8 @@ identical to the second round's, run for run):
   the detector and outside both balls at 5.0 s (both on again at 5.20 s, empty), and into the weak ball at 6.5 s.
   Before: the hits at 6.53 s carried on the first enabling's total ("25.60 so far") with no factors line and no
   `hurt`; now they start afresh ("0.80 so far", the line and `hurt` again). The hit points are the same on
-  all 75 frames of the two runs, and so are the 120 captured frames. A unit test pins it
+  all 75 hit lines of the two runs (120 frames each: the 6.5 s warp's hits need about 105 frames to be
+  reached, so a shorter run can't show the restart), and so are the 120 captured frames. A unit test pins it
   (`a_damage_sphere_enabled_while_empty_restarts_its_victims_list`).
 * **m02_a** (`BF_MAP=m02_a BF_TEST_GOTO=-244.8,-7.4,-244.8,-7.4`): `trigger_damage935` (h_11044418,
   BALLISTIC 30) hurts Brutus 1.20 a frame = 18 a second (30 x0.6), from the first frame.
@@ -181,38 +204,63 @@ identical to the second round's, run for run):
   middle takes 1.72 a frame = 100 x (1 - 10.25 / 18) x 0.6 / 15. The other 39 are flat. The other levels' spheres
   (m01_b, m04_a, m04_c, m05_y, m07_b, m07_c, m02_c) load and list as the data has them (BF_TRIGGER_LOG), nobody
   in them.
-* **The bug swarm**: m09_b's start for 32 s, as above: 6 a second.
+* **The bug swarm**: m09_b's start for 32 s, as above: 6 a second (0.40 a frame; Brutus 30 hits, Flint 23, Tex 18,
+  Hawk 12, on the fourth round's build).
 * **Nothing moved elsewhere**: against main's build (bfd30c5 in the first round; 830b171, after the merge, in
-  the second; 7531864, after #337's, in the third), the same hooks, 0 frames differ in e34 (60), sdm_e34
-  (60), the tutorial (90), the tutorial's damage plate (60: 0.80 a frame as before, the same times, totals and
-  hit points; only the log line differs: the trigger's name, rate and type and the distance, which main's
-  hash-only line lacks) and m09_b's first 8 s (120, the spheres in the data and nobody in them).
+  the second; 7531864, after #337's, in the third and the fourth), the same hooks, 0 frames differ in e34 (60),
+  sdm_e34 (60), the tutorial (90), the tutorial's damage plate (60: 0.80 a frame as before, the same times,
+  totals and hit points; only the log line differs: the trigger's name, rate and type and the distance, which
+  main's hash-only line lacks) and m09_b's first 8 s (120, the spheres in the data and nobody in them). A
+  thrower-less blast on an enemy dummy (`--test BF_MAP=e34 BF_CHARACTER=1 BF_TEST_GOTO=-54.5,30.0,-54.5,30.0
+  BF_TEST_NPC=0.3,h_16c345fc,enemy,dummy,-54.5,24.0 BF_TEST_EXPLOSION=enemy BF_TEST_INSTANT_KILL=0
+  BF_COMBAT_LOG=1 BF_ENEMY_LOG=1`, 60 frames) gives main's frames and the same reaction lines: the null attacker
+  is the damage triggers' alone.
 * **m09_b's natural start, the marine, with #337's walk** (main 7531864 merged; `BF_MAP=m09_b
-  BF_COMBAT_LOG=1 BF_TRIGGER_LOG=1 BF_SCRIPT_LOG=1 BF_ROUTE_LOG=1 BF_GAIT_LOG=1`, 330 frames; the times are
-  the player's clock `t`, the script's own is t + 0.07 s, so the script's 12.035 s end is logged at 12.00;
-  his lines are the same whichever squad member is controlled). He runs the route at 5.5 m/s and slows to a
-  walk near its last point (#337's pace ramp). `detector_prox814` sends ENTER_DETECTOR at 10.00 s and both
-  spheres switch on. He is first hurt at 10.60 s by `trigger_damage521`, the weak ball (0.80 a frame = 12 a
-  second, 72.2 of 73; 4.64 m from its middle in x and z, inside its 4.7 m reach for his body). The walk
-  arrives (within 2.0 m of `alert_point1`: 1.9 m) at 10.73 s at (-397.08, 120.98), and he settles 1.7 m from
-  the point. The hit reaction (clip 36, 11.07-14.33 s) the demo draws for him 0.3 s after the first hit
-  (play_enemies.rs, #129; whether the game's marine flinches at a sphere's hits is unknown) shifts him
-  0.6-0.9 m sideways, to rest at (-396.56, 121.58) from 13.7 s. From the arrival to his death he is 1.6-1.9 m
-  from the point, 3.9-4.2 m from the weak ball's middle (in) and 4.8-5.1 m from the strong one's: out of its
-  4.72 m reach by 0.2 m where he rests and by 0.06 m at the nearest he drifts (4.78 m at 12.33 s), a margin
-  that is the cylinder stand-in's, **a guess**. `trigger_damage520` never hurts him: 0 hits to the weak
-  ball's 92. The cutscene bit has been clear since 8.93 s. His hit points: 73 until 10.6, 70.6 at 10.73 (the
-  arrival), 67.4 at 11.0, 56.2 at 11.93 (the script's 12.000), 55.4 at 12.00 (the script's end), 48.2 at 12.6
-  (about where the game's marine is dead) and 0 at 16.67 s (his DESTROYED logs at 16.73; the detector's EXIT
-  and EMPTIED and the spheres' DISABLE follow at 16.87). So he survives the cutscene. At its end the brain
-  sends him home (GOAL_RETURN_HOME to `alert_point1`, BF_ROUTE_LOG): he is within its 2.0 m already
-  ("reached ... within 2.0 m"), so it moves him nowhere.
+  BF_COMBAT_LOG=1 BF_TRIGGER_LOG=1 BF_SCRIPT_LOG=1 BF_ROUTE_LOG=1 BF_GAIT_LOG=1 BF_ENEMY_LOG=1`, 330 frames;
+  the times are the player's clock `t`, the script's own is t + 0.07 s, so the script's 12.035 s end is logged
+  at 12.00; his lines are the same whichever squad member is controlled). He runs the route at 5.5 m/s and
+  slows to a walk near its last point (#337's pace ramp). `detector_prox814` sends ENTER_DETECTOR at 10.00 s
+  and both spheres switch on. He is first hurt at 10.60 s by `trigger_damage521`, the weak ball (0.80 a frame
+  = 12 a second, 72.2 of 73), at (-397.47, 121.14): 4.64 m from its middle in x and z, inside its 4.76 m reach
+  for the demo's body (0.07 s before, 4.87 m: outside). The hit posts nothing to his brain (the log: "no enemy
+  known and no attacker on the record: nothing posted (0x3dce0)", see "What the demo does"), so there is no
+  knockdown. The walk arrives (within 2.0 m of `alert_point1`: 1.9 m) at 10.73 s at (-397.08, 120.98), he is
+  idle (clip 30) from 10.93 s and **rests at (-396.86, 120.89)** from about 11.1 s, never to move again
+  (before #488's fourth round the demo drew him a knockdown, clip 36, from that first hit, which threw him
+  0.6-0.9 m sideways). There he is **1.67 m from `alert_point1`, 3.98 m from the weak ball's middle (in) and
+  4.88 m from the strong ball's** (x and z; 5.12 m at the arrival). `trigger_damage520` never hurts him: 0 hits
+  to the weak ball's 92. The cutscene bit has been clear since 8.93 s. His hit points: 73 until 10.6, 70.6 at
+  10.73 (the arrival), 67.4 at 11.0, 56.2 at 11.93 (the script's 12.000), 55.4 at 12.00 (the script's end),
+  48.2 at 12.6 (about where the game's marine is dead) and 0 at 16.67 s (his DESTROYED logs at 16.73; the
+  detector's EXIT and EMPTIED and the spheres' DISABLE follow at 16.87). So he survives the cutscene. At its
+  end the brain sends him home (GOAL_RETURN_HOME to `alert_point1`, BF_ROUTE_LOG): he is within its 2.0 m
+  already ("reached ... within 2.0 m"), so it moves him nowhere.
+
+  **His margin to the strong ball, with the two bodies.** The ball's middle (y -4.7) is 2.55 m above the top of
+  his body's axis (his feet at -8.75; both bodies' axes end 1.5 m above the feet), so a body of radius b
+  reaches sqrt((5 + b)^2 - 2.55^2) in x and z.
+  **The demo's body** (`BODY_RADIUS` 0.4 x `BODY_HEIGHT` 1.9, one upright cylinder for every character, **a
+  guess** for the game's Ipion bodies) reaches 4.76 m: he rests 0.12 m outside it (0.36 m at the arrival).
+  **His type's own body** (h_1dd33e02's `<h_0f7a74c1 radius="0.5" height="2" crouch-height="1.5">`,
+  objecttypes-m09_b.xml:198, the viewer's `CharacterType::capsule`) reaches 4.873 m: he rests **0.007 m
+  outside it**, less than the log's rounding (places to 0.01 m, heights to 0.1 m), so the run says it, not
+  the numbers: `BF_TRIGGER_BODY=type` gives the strong ball no hit on him (0 hits, the weak ball's same 92,
+  dead at 16.73 s as with the demo's body). **The demo uses the fixed 0.4 x 1.9.** A body a hair wider puts
+  him in it: with `BF_TRIGGER_BODY=<radius>,<height>` a radius of 0.51 (height 2) is still outside, 0.52 is in
+  (the strong ball from 11.33 s, dead at 11.47 s), 0.53 from 11.13 s (11.27), 0.55 from 11.07 (11.20), 0.6
+  from 10.93 (11.07) and 0.7 from 10.87 (11.00). So whether he stands outside the strong ball is the
+  stand-in's call within a centimetre of his type's body, **a guess**; a body that reached it would kill him
+  between 10.9 and 11.5 s, a second or more before the game's marine dies (about 12.6 s of script time,
+  upright at 12.1-12.6 s in #40 take05).
 
 Unit tests: `bf/triggers.rs` reads a sphere as a ball with its damage block and the constructor's
 values (`a_damage_sphere_is_a_ball_that_hurts`) and the hashes (`the_damage_classes_are_told_by_their_hashes`);
 `play_damage_plate.rs` pins the demo's edges at B2 (`the_blade_doors_balls_reach_so_far_in_front_of_the_plane`)
 and the falloff radius (`the_ball_falls_off_to_its_radius`); `play_triggers.rs` the restart of a sphere's
-victims when it is enabled while empty (`a_damage_sphere_enabled_while_empty_restarts_its_victims_list`).
+victims when it is enabled while empty (`a_damage_sphere_enabled_while_empty_restarts_its_victims_list`) and the
+body hook's value (`the_body_hook_reads_type_or_two_numbers`); `play_chatter.rs` that only a damage trigger's
+record has no attacker (`only_a_damage_triggers_record_has_a_null_attacker`); `play_enemies.rs` what the
+handler posts for a hit with none (`a_hit_with_no_attacker_posts_nothing_to_a_brain_that_knows_no_enemy`).
 
 ### Not done, and what footage would settle
 
@@ -223,7 +271,11 @@ victims when it is enabled while empty (`a_damage_sphere_enabled_while_empty_res
   6-14 m away, so the demo's weak ball takes a body walking the door's axis from about 3.2 m in front of
   the plane and the strong one from about 1.8 m (the leads' table: 3.91 and 2.50 at 7.99; the same test
   at 7.99 gives 3.83 and 2.42); at B1 (floor -8.83) about 2.5 and 1.6 m (the leads' 2.61 and 1.69). The
-  rates and the switching don't depend on this.
+  rates and the switching don't depend on this. The body's size is one input: the Confed Marine's type
+  (h_1dd33e02) has a body of radius 0.5 and height 2 (`<h_0f7a74c1 radius="0.5" height="2"
+  crouch-height="1.5">`, objecttypes-m09_b.xml:198; the viewer's `CharacterType::capsule`) where the detectors
+  use 0.4 x 1.9 for every character; `BF_TRIGGER_BODY=type` runs them with each character's own, and the
+  natural-start bullet under "Verified" has what that does to the marine at B1.
 * **The death at a door**: its look, sound and what the game does next (the shot M3). The demo's kill
   is #366's: a bare record, no direction, so the body is thrown straight up by the up-kick alone (the
   shove's size is the plate's formula, [the damage plate](the-damage-plate.md): at a strong zone's rates it is
@@ -239,13 +291,23 @@ victims when it is enabled while empty (`a_damage_sphere_enabled_while_empty_res
   candidate is his EVT_RETURN_HOME to `alert_point1`, whose timing doesn't come out, and an xemu take is
   planned (a watch of his position, hit points and mode and of the spheres' flags from 9.0 to 14.0 s,
   marine-answer.md §5). **The demo's, since #337** (play_script_walk.rs: the squad's route walker on the
-  105's points, the 2.0 m arrival, the pace ramp; the numbers are under "Verified"): he stops 1.7-1.8 m short
-  in the weak ball alone, 0.2 m outside the strong one by the demo's stand-in, is on 55 of 73 hit points when
-  the script ends and dies at 16.7 s of the player's clock, 4 s after the game's, which is the 6.1 s that 73
-  hit points last at 12 a second (the forecast made before #337 went in). The demo's brain sends him home
-  (GOAL_RETURN_HOME to `alert_point1`) at the script's end, and that walk ends at once, as he is within its
-  2.0 m already, so nothing in the demo puts him into the strong ball: its death time is the weak ball's, not
-  the game's, until that take says what moves him.
+  105's points, the 2.0 m arrival, the pace ramp; the numbers are under "Verified"): he stops 1.7 m short in
+  the weak ball alone, 4.88 m (x and z) from the strong ball's middle against the stand-in's 4.76 m reach
+  (0.12 m outside), stands through the spheres' hits (no attacker on the record and no enemy known: no
+  knockdown, no drift), is on 55 of 73 hit points when the script ends and dies at 16.7 s of the player's
+  clock, 4 s after the game's, which is the 6.1 s that 73 hit points last at 12 a second (the forecast made
+  before #337 went in). The demo's brain sends him home (GOAL_RETURN_HOME to `alert_point1`) at the script's
+  end, and that walk ends at once, as he is within its 2.0 m already, so nothing in the demo puts him into the
+  strong ball: its death time is the weak ball's, not the game's, until that take says what moves him.
+* **Only the first hit goes through the handler.** `deal` sends a damage trigger's first hit (and a lethal one)
+  through `hurt`, and the rest of a run come straight off the hit points (the plate's rule, #366), where the
+  game's FUN_001f8510 hands the handler (0x125600) **every frame's share**: the NPC's brain gets an EVT_DAMAGED
+  per frame and its 2.7 s damage record fills. So **an NPC that knows an enemy never gets the game's
+  EVT_DAMAGE_HEAVY from a sphere's run of hits**: the demo's first hit is LIGHT (a fighting Shrike Soldier in
+  B1's weak ball: "record 1.9 of max 73: light") and nothing follows, where the game's record passes half the
+  hit points after a while and posts HEAVY (0x3e95f; a `default`-personality Shrike would then draw KNOCKDOWN 1 :
+  STUN 1 : NOOP 3, [enemies.md](../enemies.md)). An NPC that knows no enemy is not affected (nothing is posted
+  either way: "What the demo does").
 * **A death empties the detector (the demo's rule, a guess).** `actors` (play_triggers.rs) leaves the dead out
   of the detectors' view, so a character that dies in a detector leaves its occupants' list 0.2 s later and
   the last one gone sends EMPTIED_DETECTOR: B0's and B1's pairs, switched by the detector, go off. The

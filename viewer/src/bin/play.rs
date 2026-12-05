@@ -6943,10 +6943,11 @@ fn take_hit(u: &mut Player, game: &Game, amount: f32, cause: chatter::Cause, pus
     // knock-down clip, play_enemies.rs), an AI squad member by its command mode's (a dodge or nothing:
     // play_squad_hit.rs, #471; the controlled character's brain is off, so it does nothing). A
     // liquid's hit has no attacker and draws nothing for either (take03 of #146: thirteen entry hits
-    // of 30 left Brutus walking; an enemy's reaction to one isn't filmed)
+    // of 30 left Brutus walking; an enemy's reaction to one isn't filmed). A damage trigger's record
+    // has a null attacker (`Cause::null_attacker`): an enemy that knows no enemy draws nothing from it
     if !liquid {
         if enemies::enemy(u) {
-            enemies::damaged(u, game, amount, dir);
+            enemies::damaged(u, game, amount, dir, cause.null_attacker);
         } else {
             squad_hit::hit(u, game, &cause);
         }
