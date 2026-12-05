@@ -1231,9 +1231,11 @@ fn fire_111(cs: &Cutscenes, name: u32, u: &UserEvent, player: &mut Player, squad
 /// brain's mode 7 does (#337, play_script_walk.rs): the points are its route (no search), walked by
 /// the AI's route walk (FUN_00036010) at the move mode of the second value (brain+0x460: 1 creep, 2
 /// walk, 3 run, 4 dash) with the character stage of the steering on for a third value of 1
-/// (FUN_001716e0). A second 105 on a character whose walk is still under way doesn't replace it
-/// (FUN_000182c0 leaves a brain already in mode 7 alone, after the hold has been marked again). One not in
-/// the world gets nothing (`unit`).
+/// (FUN_001716e0). A second 105 on a character whose walk is still under way keeps the first
+/// (the demo's choice, see play_script_walk.rs: the game's 0x171f7a runs everything again except
+/// FUN_000182c0's copy of the route, which it leaves alone on a brain already in mode 7, so its v1, v2
+/// and v3 and a new callback triple (FUN_00171710) would take effect; no script of the data sends one,
+/// the hold is marked again). One not in the world gets nothing (`unit`).
 #[allow(clippy::too_many_arguments)]
 fn walk_105(cs: &mut Cutscenes, k: usize, name: u32, u: &UserEvent, player: &mut Player, squad: &mut Squad,
             say: &dyn Fn(&Cutscenes, String)) {
@@ -1259,7 +1261,7 @@ fn walk_105(cs: &mut Cutscenes, k: usize, name: u32, u: &UserEvent, player: &mut
             hold_list(&mut cs.players[k], name);
             say(cs, format!("105: {} to {} from ({:.1}, {:.1}, {:.1}), {:.1} m from its last point{}", match mode { 1 | 2 => "walks", 3 => "runs", _ => "dashes" },
                             list.trim(), from.x, from.y, from.z, Vec2::new(last.x - from.x, last.z - from.z).length(),
-                            if under_way { ": a walk is under way, which a second 105 doesn't replace (FUN_000182c0)" } else { "" }));
+                            if under_way { ": a walk is under way, which the demo's second 105 leaves as it is (FUN_000182c0 skips only the route's copy)" } else { "" }));
         }
         None => say(cs, format!("105 to {}: not in the world (its entity isn't bound): nothing", list.trim())),
     }

@@ -1103,7 +1103,8 @@ frames were compared side by side.
   left of it: the pause field (v0, 0 in all 60 events) isn't read, nor the brain's mode back at the
   arrival, nor the look at a point's object (a direction point has an orientation: the demo's walker faces
   its last step; m01_a's Tex has the same either way); a 119's hold doesn't cut a walk under way, as the
-  game's does; jump points aren't taken (m03_a_end); the squad types' cutscene run speed is slower than
+  game's does; jump points aren't taken (m03_a_end's four walks, which a stopgap of the demo's, not the game's, walks in straight lines until the
+  ledge pass exists, nav/script-walks.md); the squad types' cutscene run speed is slower than
   take03's. No tutorial character it names is in the world at the time.
 * **#391's guesses** ("Clips, looks and the end of a script"). 104: the feral's half speed is
   unfilmed (shot 1b of the shot list); the modes 2-5 (ping-pong, backwards) are read from the code

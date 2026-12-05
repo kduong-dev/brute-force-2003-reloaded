@@ -32,9 +32,23 @@
 //!    when it has one) ends the walk (the script player's callback 0x1724f0, FUN_00018330: the
 //!    character stands, held until the script lets go of it).
 //!
-//! A second 105 on a character that still walks one doesn't replace it (FUN_000182c0 leaves a brain
-//! already in mode 7 alone). The mode back at the end, and v0 (the script paused until the walk's end:
-//! 0 in all 60), aren't modelled.
+//! **The demo's stopgap, not the game's** (`Lines`, `begin`, `straight`): a route with a jump's point
+//! in it (kind 0x1a, 0x1b or 0x1c: m03_a_end's four) is walked in straight lines, as the demo walked
+//! every 105 before #337 (a point reached within 0.6 m, or given up after 1 s without coming 0.1 m
+//! closer), and so is the rest of a walk whose stuck handling finds no route round what stops it. The
+//! game's walk goes off the edge at a 0x1b point whose next is a 0x1c one (FUN_000267b0 sets
+//! brain+0x3c4 bit 12, the hinters let through); the demo has no such pass and holds an AI-steered
+//! walker at a ledge (play.rs `ledge_ahead`), so the route walk left m03_a_end's Tex standing 2 m under
+//! a landing point it never came within 0.6 m of, and he never reached his last one. Gone when the
+//! ledge pass is (a follow-up ticket).
+//!
+//! A second 105 on a character that still walks one: the game's 0x171f7a runs all of it again except
+//! FUN_000182c0's copy of the route (a brain already in mode 7 is left alone): v3 (FUN_000120d0), v2
+//! (FUN_001716e0), v1's store at brain+0x460, FUN_001294a0 and FUN_00174dc0 and a new callback triple
+//! (FUN_00171710) all happen again. The demo keeps the first walk with its mode and v2 (play_script.rs
+//! `walk_105`): its own choice, which no script of the data tests (none sends a 105 to a character
+//! whose walk is under way). The mode back at the end, and v0 (the script paused until the walk's
+//! end: 0 in all 60), aren't modelled.
 //!
 //! Test hook: BF_SCRIPT_LOG=1 (play_script.rs) also says where each walk begins (its entries), where
 //! it ends and how far from its last point; BF_ROUTE_LOG=1 (play_routes.rs) logs the route's points
@@ -50,8 +64,10 @@ fn log_on() -> bool {
     *ON.get_or_init(|| std::env::var("BF_SCRIPT_LOG").is_ok())
 }
 
-/// The move mode of a 105 whose second value says none: FUN_0004d970's mode 2, a walk (the data's 60
-/// events all have 1-4).
+/// The move mode of a 105 whose second value says none (0, or a value out of 1-4): a walk,
+/// FUN_0004d970's mode 2. The demo's choice: the game stores v1 at brain+0x460 as it is, and
+/// brain init (FUN_00016ff0) sets that field to 3, so a v1 of 0 would leave the walk at whatever
+/// the brain had. The data's 60 events all have 1-4, so nothing reaches it.
 const WALK_MODE: i64 = 2;
 
 /// A 105's walk (play.rs `Player::script_walk`): what the event asked, until the route is copied
@@ -72,11 +88,45 @@ pub struct Walk {
     avoid: bool,
     /// the route has been copied into the router
     started: bool,
+    /// the demo's stopgap (not the game's): the points walked in straight lines instead of the route,
+    /// from the start for a route with a jump's point (`begin`), or the rest of the walk once the stuck
+    /// handling's detour found no route (`straight`); None while the route walk goes on
+    lines: Option<Lines>,
 }
+
+/// The demo's stopgap walk (see the module notes): the points left, in turn, and for the first the
+/// closest the walker has come and how long since it last came LINE_PROGRESS closer. The straight
+/// walk the demo gave every 105 before #337 (play_script.rs `held_step` on main, b918e84), kept for
+/// the walks the route handling can't carry on. Not the game's.
+#[derive(Clone, Debug)]
+struct Lines {
+    /// the points left, the first the one it walks to
+    points: Vec<Vec3>,
+    /// the closest (m, in the plane) it has come to the first
+    best: f32,
+    /// how long (s) since it last came LINE_PROGRESS closer
+    stalled: f32,
+}
+
+impl Lines {
+    /// A straight walk to these points, none reached yet.
+    fn to(points: Vec<Vec3>) -> Lines {
+        Lines { points, best: f32::INFINITY, stalled: 0.0 }
+    }
+}
+
+/// A stopgap walker has reached its point within this (m, in the plane): the straight walk's number
+/// before #337 (main's WALK_ARRIVE, a guess: the game's arrival is the route's 2.0 m).
+const LINE_ARRIVE: f32 = 0.6;
+/// A stopgap walker that hasn't come LINE_PROGRESS m closer to its point for LINE_STALL s is taken as
+/// blocked and gives that point up (on to the next, or it stands): main's WALK_PROGRESS and WALK_STALL,
+/// guesses of the straight walk (m09_a's startup sent Brutus to cover_point413 through a wall).
+const LINE_PROGRESS: f32 = 0.1;
+const LINE_STALL: f32 = 1.0;
 
 impl Default for Walk {
     fn default() -> Walk {
-        Walk { points: vec![], mode: WALK_MODE, avoid: true, started: false }
+        Walk { points: vec![], mode: WALK_MODE, avoid: true, started: false, lines: None }
     }
 }
 
@@ -84,7 +134,7 @@ impl Walk {
     /// A walk to these points (name hash, position) in this move mode, with the character stage of
     /// the avoidance on or off.
     pub fn to(points: Vec<(u32, Vec3)>, mode: i64, avoid: bool) -> Walk {
-        Walk { points, mode, avoid, started: false }
+        Walk { points, mode, avoid, started: false, lines: None }
     }
 
     /// Whether it has no point left (no walk).
@@ -111,6 +161,12 @@ impl Walk {
 /// `m`'s walk ends where it stands (the script's end callback, the character let go, a hand-over):
 /// the walk and the route it made are gone, its motion stopped. Without a walk it leaves the
 /// character alone, so the route a walk never made (the follow's) stays.
+///
+/// The route's walker is dropped without `Walker::reset` (the graph isn't at hand here, as at the
+/// hand-over that calls this): the `AVOID` bits on its entries' points are the friend-in-the-way
+/// search's, which `routes::blocker` puts back when it is done, and a route a stuck re-plan made
+/// has marked its last point `DESTINATION`, which stays set; the demo never reads that bit
+/// (bf/nav.rs only sets and clears it), so nothing shows.
 pub fn stop(m: &mut Player) {
     if m.script_walk.is_empty() {
         return;
@@ -127,13 +183,43 @@ pub fn stop(m: &mut Player) {
 /// The route of `m`'s walk, copied into its router (FUN_000182c0 at 0x17205b: the event's points
 /// into the brain's route, FUN_00012680 -> FUN_00058c50, index 0): a point is the graph's of that
 /// name (its place the graph's), else a bare position (the script's object).
+///
+/// A goal reset still pending on the router (`Router::stale`: a mode change or a hand-over, see
+/// `orders::taken`) is carried out first, the old route dropped: `routes::ai_update` is what reads
+/// it, and it runs in `step` after this, so the walk's own new route would be the one dropped (the
+/// controlled character's walk ended at its first frame: #337's review, switch to a member then
+/// m09_x_level_over). The router's own stop position (`Router::stop`, brain+0x1b4) goes too: the
+/// AI update zeroes it every step of the game's brain (FUN_0001afe0 at 0x1b2c5-0x1b2d1, before
+/// the goal runs), and nothing sets it in mode 7.
+///
+/// A route with a jump's point in it isn't copied at all: the demo's stopgap walks it in straight
+/// lines (`Lines`, the module notes), as it did before #337.
 fn begin(m: &mut Player, g: &mut Graph) {
+    if std::mem::take(&mut m.router.stale) {
+        m.router.drop_route(g);
+    }
+    m.router.stop = None;
+    m.script_walk.started = true;
     let entries: Vec<Entry> = m.script_walk.points.iter().map(|&(name, at)| match g.find(name) {
         Some(i) => Entry { at: g.nodes[i as usize].at, point: Some(i) },
         None => Entry { at, point: None },
     }).collect();
+    if let Some(p) = entries.iter().filter_map(|e| e.point).find(|&p| jumps(g.nodes[p as usize].kind)) {
+        if log_on() {
+            println!("t {:.2}: {}: its route has a jump's point, {} (kind 0x{:x}), which the demo has no pass for: the demo's stopgap, not the game's: its {} points in straight lines",
+                     m.sim_time, unit_name(m), routes::label(g, Some(p)), g.nodes[p as usize].kind, entries.len());
+        }
+        m.script_walk.lines = Some(Lines::to(m.script_walk.points.iter().map(|p| p.1).collect()));
+        return;
+    }
     routes::copy(m, g, entries, "a 105's points");
-    m.script_walk.started = true;
+}
+
+/// Whether a point of kind `kind` is a jump's (`nav::kind::JUMP`, `LANDING`, `LANDING_2`: FUN_00026520
+/// and FUN_000267b0 take a walker off a ledge over them, which the demo's route walk can't do, see the
+/// module notes).
+fn jumps(kind: u8) -> bool {
+    (nav::kind::JUMP..=nav::kind::LANDING_2).contains(&kind)
 }
 
 /// One frame of `m`'s 105 walk (the AI update's frame of a brain in mode 7: FUN_0001afe0's ramp,
@@ -156,6 +242,11 @@ pub fn step(m: &mut Player, graph: Option<&mut Graph>, mates: &[routes::Mate], d
     if !m.script_walk.started {
         begin(m, g);
     }
+    // (the demo's stopgap, not the game's: the route given up, the points left in straight lines)
+    if m.script_walk.lines.is_some() {
+        line_step(m, dt);
+        return;
+    }
     // the AI update's steps before the goal: the pace record's ramp (FUN_00058670 at 0x1b119), the
     // avoidance's timers and the characters near it for the push (v2), the catch-up and the stuck
     // handling on the route
@@ -163,6 +254,11 @@ pub fn step(m: &mut Player, graph: Option<&mut Graph>, mates: &[routes::Mate], d
     m.router.avoid.tick(dt);
     m.router.avoid.near = if m.script_walk.avoid { routes::near(m, mates) } else { vec![] };
     routes::ai_update(m, mates, g, dt);
+    // (the stuck handling gave the route up for the stopgap: its straight walk goes on from here)
+    if m.script_walk.lines.is_some() {
+        line_step(m, dt);
+        return;
+    }
     // the goal's walk (FUN_00036010: FUN_00026d80 at 2.0 m, over at the route's end)
     let s = routes::step(m, g, nav::ARRIVE, nav::ARRIVE);
     if !s.walking {
@@ -181,6 +277,66 @@ pub fn step(m: &mut Player, graph: Option<&mut Graph>, mates: &[routes::Mate], d
     m.face_yaw = Some(m.yaw);
 }
 
+/// The demo's stopgap, not the game's: the stuck handling's detour (play_routes.rs `stuck`, FUN_00042280)
+/// found no route for `m`'s 105 walk, so the route is given up and the points it had left (its current
+/// entry on) are walked in straight lines (`line_step`), as the demo walked every 105 before #337.
+/// What it stands in for: the game's walk goes over the jump and the drop of its route on the
+/// 0x1a / 0x1b / 0x1c points (FUN_00026520, FUN_000267b0: at a 0x1b point whose next is a 0x1c one
+/// it sets brain+0x3c4 bit 12, which lets the walker off the edge); the demo has no such pass, and its
+/// AI-steered walkers are held at a ledge (play.rs `ledge_ahead`), so m03_a_end's Tex came down
+/// beside the landing point (2 m under it, out of its 2.0 m), found nothing for the detour to search,
+/// and stood there until the script's end (#337, the tester's check). A follow-up ticket gives the
+/// walk its ledge pass; this goes with it. True when it took over (the stuck handling returns).
+pub(super) fn straight(m: &mut Player, g: &mut Graph) -> bool {
+    let Some(w) = m.router.walker.as_ref() else { return false };
+    let rest: Vec<Vec3> = (w.index.max(0)..w.entries.len() as i32).filter_map(|i| w.entry_at(g, i)).collect();
+    if rest.is_empty() {
+        return false;
+    }
+    if log_on() {
+        println!("t {:.2}: {}: no route round what stops its walk (the detour found none): the demo's stopgap, not the game's: its {} points left in straight lines",
+                 m.sim_time, unit_name(m), rest.len());
+    }
+    m.script_walk.lines = Some(Lines { points: rest, best: f32::INFINITY, stalled: 0.0 });
+    m.router.drop_route(g);
+    true
+}
+
+/// One frame of the stopgap walk (`straight`): main's straight walk (play_script.rs `held_step` before #337).
+/// The character faces its first point left and walks at it at the event's move mode (1 and 2 a walk, 3 a
+/// run, 4 a dash), the stick straight ahead; a point reached (within LINE_ARRIVE in the plane) or given up
+/// (LINE_STALL s without coming LINE_PROGRESS closer) is dropped for the next, and after the last the walk
+/// is over (`arrived`: the character stands, as at the route's end). Its steering state and its brain's
+/// walk are the held character's: none (`Avoid::stand`, `brain::held`, as main's squad loop did).
+fn line_step(m: &mut Player, dt: f32) {
+    let (mode, who, now) = (m.script_walk.mode, unit_name(m), m.sim_time);
+    m.router.avoid.stand();
+    brain::held(m);
+    while let Some(lines) = m.script_walk.lines.as_mut() {
+        let Some(&goal) = lines.points.first() else { break };
+        let to = Vec2::new(goal.x - m.position.x, goal.z - m.position.z);
+        let d = to.length();
+        if d < lines.best - LINE_PROGRESS {
+            (lines.best, lines.stalled) = (d, 0.0);
+        } else {
+            lines.stalled += dt;
+        }
+        if d > LINE_ARRIVE && lines.stalled < LINE_STALL {
+            m.cam_yaw = (-to.x).atan2(-to.y);
+            m.face_yaw = Some(m.cam_yaw);
+            m.move_input = Vec2::new(0.0, 1.0);
+            (m.walk, m.sprint) = (mode < 3, mode >= 4);
+            return;
+        }
+        if d > LINE_ARRIVE && log_on() {
+            println!("t {now:.2}: {who}: the stopgap's walk is stuck {d:.1} m short of its point: given up");
+        }
+        lines.points.remove(0);
+        (lines.best, lines.stalled) = (f32::INFINITY, 0.0);
+    }
+    arrived(m);
+}
+
 /// FUN_000255d0 then FUN_0004d970 for a squad-type character (or the controlled one) walking toward
 /// `target` at move mode `mode` with its fifth argument set, as the squad's walks do it (play.rs
 /// `squad_ai`): the direction through the AI's avoidance, the mode asked into the pace record and
@@ -197,6 +353,8 @@ fn stick(m: &mut Player, g: &Graph, target: Vec3, mode: i32, dt: f32) {
     avoid::view_turn(m, dir, size, dt);
     let way = avoid::move_turn(m, dir, size, dt);
     let on = routes::pace(m, asked) && !routes::shore(m, way, dt);
+    // (the view's yaw is the AI's; its pitch 0 is a guess carried over from the squad's walk, play.rs
+    // `squad_ai`: no footage of a 105 walker checks where its aim points)
     if let Some(v) = m.router.avoid.view {
         (m.cam_yaw, m.cam_pitch) = (v.yaw, 0.0);
     }
@@ -337,18 +495,142 @@ mod tests {
         assert_eq!(m.position, Vec3::new(-20.0, 0.0, 0.0), "no move, no snap to the point");
     }
 
-    /// v2 = 0 takes the characters near it out of the steering (FUN_001716e0: brain+0x3c4 bit 1 set).
+    /// v2 (FUN_001716e0: brain+0x3c4 bit 1 = v2 is 0) decides whether a character near the walker
+    /// pushes it: with 1 a mate 1 m ahead of it is in the steering's push stage (it is the stage that
+    /// makes the direction), with 0 it isn't (the plain direction to the route's point). The check
+    /// is on the walker's own frame, with the mate in reach (the first version of this test gave it
+    /// none, so it proved nothing).
     #[test]
-    fn v2_zero_leaves_the_push_out() {
+    fn v2_decides_whether_a_mate_pushes_the_walker() {
         let mut g = row(2);
-        let mut a = walker(Vec3::new(-20.0, 0.0, 0.0));
-        a.script_walk = Walk::to(vec![(101, Vec3::new(10.0, 0.0, 0.0))], 3, false);
-        step(&mut a, Some(&mut g), &[], 1.0 / 60.0);
-        assert!(a.router.avoid.near.is_empty());
+        let mut seen = vec![];
+        for v2 in [true, false] {
+            let mut a = walker(Vec3::new(-20.0, 0.0, 0.0));
+            a.script_walk = Walk::to(vec![(101, Vec3::new(10.0, 0.0, 0.0))], 3, v2);
+            // (the mate 1 m ahead of where the walker faces: yaw 0 faces -z, so 1 m toward -z)
+            let mut b = Player::new(1);
+            b.position = a.position + Vec3::new(0.2, 0.0, -1.0);
+            let mates = routes::mates(&a, &[b]);
+            step(&mut a, Some(&mut g), &mates, 1.0 / 60.0);
+            let (_, stage) = avoid::steer(&mut a, Vec3::new(10.0, 0.0, 0.0));
+            seen.push((a.router.avoid.near.len(), stage));
+        }
+        assert_eq!(seen, [(1, avoid::Stage::Push), (0, avoid::Stage::Plain)], "v2 = 1 then v2 = 0");
     }
 
-    /// FUN_000182c0 leaves a brain already in mode 7 alone: a second 105 doesn't replace the walk
-    /// under way (play_script.rs `walk_105` asks `is_empty`).
+    /// A goal reset still pending on the router (`Router::stale`: what `orders::taken` sets when
+    /// control passes to a character) is carried out before the walk's route is copied, not after it:
+    /// the walk is under way after its first step. Before the fix `routes::ai_update` took the flag
+    /// after `begin` and dropped the route the walk had just made, so the controlled character's
+    /// walk ended at its first frame (#337's review: switch to a member, then m09_x_level_over).
+    #[test]
+    fn a_pending_goal_reset_doesnt_end_the_walk() {
+        let mut g = row(3);
+        let mut m = walker(Vec3::new(-20.0, 0.0, 0.0));
+        m.router.stale = true;
+        m.script_walk = Walk::to(vec![(102, Vec3::new(20.0, 0.0, 0.0))], 3, true);
+        step(&mut m, Some(&mut g), &[], 1.0 / 60.0);
+        assert!(!m.script_walk.is_empty() && m.router.walking(), "the walk is under way after its first step");
+        assert!(!m.router.stale, "and the reset has been carried out");
+    }
+
+    /// The router's own stop position (brain+0x1b4) is cleared as the walk begins: the game's AI
+    /// update zeroes it every step (FUN_0001afe0 at 0x1b2c5-0x1b2d1), so a goal's stop point from before
+    /// the cutscene doesn't hold the walk's pace.
+    #[test]
+    fn a_walk_begins_with_no_stop_position() {
+        let mut g = row(2);
+        let mut m = walker(Vec3::new(-20.0, 0.0, 0.0));
+        m.router.stop = Some(Vec3::new(-19.0, 0.0, 0.0));
+        m.script_walk = Walk::to(vec![(101, Vec3::new(10.0, 0.0, 0.0))], 3, true);
+        step(&mut m, Some(&mut g), &[], 1.0 / 60.0);
+        assert!(m.router.stop.is_none());
+    }
+
+    /// A graph of plain world points in a row (as `row`) whose point `jump` is of the type `ty`.
+    fn row_with(n: usize, jump: usize, ty: u32) -> Graph {
+        let pts: Vec<WorldPoint> = (0..n).map(|i| WorldPoint {
+            name: 100 + i as u32, kind: if i == jump { ty } else { 0xF95A_FB93 }, at: Vec3::new(10.0 * i as f32, 0.0, 0.0), flags: 0xffff_4000, radius: -1.0,
+            links: [i.checked_sub(1), (i + 1 < n).then_some(i + 1)].into_iter().flatten().map(|j| 100 + j as u32).collect(), state: nav::VALID, cover: None,
+        }).collect();
+        Graph::new(&pts)
+    }
+
+    /// The demo's stopgap (not the game's), by the route: a jump's point on the event's points (a
+    /// 0x1c landing here, as m03_a_end's four walks have) gives no route and the points in straight
+    /// lines (`Lines`: arrival 0.6 m, as the demo's straight walk was before #337); the others get the route.
+    #[test]
+    fn a_route_with_a_jumps_point_goes_in_straight_lines() {
+        let mut g = row_with(3, 1, 0x085B_36D2);
+        let mut m = walker(Vec3::new(-20.0, 0.0, 0.0));
+        m.script_walk = Walk::to(vec![(101, Vec3::new(10.0, 0.0, 0.0)), (102, Vec3::new(20.0, 0.0, 0.0))], 3, true);
+        run(&mut m, &mut g, 0.1);
+        assert!(m.script_walk.lines.is_some() && m.router.walker.is_none(), "straight lines, no route");
+        run(&mut m, &mut g, 12.0);
+        assert!(m.script_walk.is_empty(), "the walk is over");
+        let off = (20.0 - m.position.x).abs();
+        assert!(off < 0.8, "it came within the straight walk's 0.6 m of its last point (its stride's step on): {off:.2} m short");
+        let mut g = row(3);
+        let mut other = walker(Vec3::new(-20.0, 0.0, 0.0));
+        other.script_walk = Walk::to(vec![(101, Vec3::new(10.0, 0.0, 0.0)), (102, Vec3::new(20.0, 0.0, 0.0))], 3, true);
+        run(&mut other, &mut g, 0.1);
+        assert!(other.script_walk.lines.is_none() && other.router.walker.is_some(), "no jump's point: the route walk");
+    }
+
+    /// The stopgap's stall rule (the demo's straight walk before #337): a point it can't come
+    /// 0.1 m closer to for a second is given up for the next, and after the last the walk is over.
+    #[test]
+    fn a_straight_walk_gives_up_a_point_it_cannot_close_on() {
+        let mut g = row_with(3, 1, 0x085B_36D2);
+        let mut m = walker(Vec3::new(-20.0, 0.0, 0.0));
+        m.script_walk = Walk::to(vec![(101, Vec3::new(10.0, 0.0, 0.0)), (102, Vec3::new(20.0, 0.0, 0.0))], 3, true);
+        let dt = 1.0 / 60.0;
+        // (a wall: it never moves)
+        for _ in 0..(0.5 / dt) as usize {
+            step(&mut m, Some(&mut g), &[], dt);
+        }
+        assert_eq!(m.script_walk.lines.as_ref().map(|l| l.points.len()), Some(2), "both points left after half a second");
+        for _ in 0..(0.7 / dt) as usize {
+            step(&mut m, Some(&mut g), &[], dt);
+        }
+        assert_eq!(m.script_walk.lines.as_ref().map(|l| l.points.len()), Some(1), "the first given up after a second stalled");
+        for _ in 0..(1.2 / dt) as usize {
+            step(&mut m, Some(&mut g), &[], dt);
+        }
+        assert!(m.script_walk.is_empty(), "the second too: the walk is over, where it stands");
+    }
+
+    /// The stopgap by the stuck handling (the module notes): where the detour finds no route round what
+    /// stops a walk (here the walker's own point, the current entry and the next are taken out of one
+    /// search and the row has no other way), the rest of the points are walked in straight lines
+    /// instead of the game's re-route, and the walk ends at the last of them.
+    #[test]
+    fn a_detour_with_no_route_goes_on_in_straight_lines() {
+        let mut g = row(3);
+        let mut m = walker(Vec3::new(-20.0, 0.0, 0.0));
+        m.router.own.point = Some(0);
+        m.script_walk = Walk::to(vec![(100, Vec3::new(0.0, 0.0, 0.0)), (101, Vec3::new(10.0, 0.0, 0.0)), (102, Vec3::new(20.0, 0.0, 0.0))], 3, true);
+        let dt = 1.0 / 60.0;
+        // (a wall for the stuck rule's 2 s, after the pace record's 0.3 s stand: the character never moves)
+        for _ in 0..(6.0 / dt) as usize {
+            step(&mut m, Some(&mut g), &[], dt);
+            m.sim_time += dt;
+            if m.script_walk.lines.is_some() {
+                break;
+            }
+        }
+        assert!(m.script_walk.lines.is_some() && m.router.walker.is_none(), "the route given up for straight lines");
+        assert!((2.0..3.0).contains(&m.sim_time), "after the stuck rule's 2 s: {:.2}", m.sim_time);
+        assert_eq!(m.script_walk.lines.as_ref().map(|l| l.points.len()), Some(3), "all three points left");
+        m.router.own.point = None;
+        run(&mut m, &mut g, 14.0);
+        assert!(m.script_walk.is_empty(), "the walk is over at the last of them");
+        assert!((20.0 - m.position.x).abs() < 0.8, "at the last point: {}", m.position.x);
+    }
+
+    /// A second 105 on a character that walks one leaves the first walk as it is (the demo's choice,
+    /// see the module notes: the game runs v1, v2 and v3 again and only FUN_000182c0's copy of the
+    /// route is skipped; no script of the data sends one); play_script.rs `walk_105` asks `is_empty`.
     #[test]
     fn a_walk_under_way_is_not_empty() {
         let w = Walk::to(vec![(101, Vec3::ZERO)], 3, true);

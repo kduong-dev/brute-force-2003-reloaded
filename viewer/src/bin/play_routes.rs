@@ -962,7 +962,10 @@ fn blocker(m: &mut Player, mates: &[Mate], g: &mut Graph, dt: f32) {
 ///    of the squad (brain+0x3c4 bit 8 clear: the level's enemies, #336) whose target was seen in
 ///    the last second, GOAL_ATTACK_GUARD pushed for 6 s (FUN_00042620, play_goals.rs
 ///    `stuck_guard`: its goal done, the route with it), else the re-route (`reroute`,
-///    FUN_00042490).
+///    FUN_00042490). A character walking a cutscene's 105 (brain mode 7, `Player::script_walk`)
+///    never takes the guard: the push is a goal, and mode 7's goal goes on (#337); the game's re-route
+///    follows. Where the detour finds nothing for one, the demo's stopgap (play_script_walk.rs
+///    `straight`, not the game's) walks the rest of its points in straight lines instead.
 fn stuck(m: &mut Player, g: &mut Graph, dt: f32) {
     let me = m.position;
     let (cap, pushing) = (m.router.cap, m.router.asked >= 2);
@@ -1024,7 +1027,14 @@ fn stuck(m: &mut Player, g: &mut Graph, dt: f32) {
     if detour(m, g) {
         return;
     }
-    if goals::stuck_guard(m) {
+    // (a 105's walker: the push FUN_00042620 makes is a goal, which a brain in mode 7 doesn't run, so
+    // its walk goes on; the game's re-route follows. The demo's stopgap takes its place where the
+    // search found nothing round what stops it, the ledge the demo has no pass over: `straight`)
+    if !m.script_walk.is_empty() {
+        if script_walk::straight(m, g) {
+            return;
+        }
+    } else if goals::stuck_guard(m) {
         m.router.drop_route(g);
         return;
     }

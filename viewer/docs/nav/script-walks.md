@@ -52,11 +52,16 @@ this page says what the demo does with it and what was checked.
   FUN_00018330: the brain's earlier mode back and the idle motion asked). That is the callback take01
   hit at e34's three arrivals. The script's end calls it for every walk still going, which then **stops
   where the character stands**.
-* **A second 105 on a brain already in mode 7 changes nothing**: FUN_000182c0 leaves it alone (the hold
-  is marked again, the route and the pace stay).
+* **A second 105 on a brain already in mode 7**: 0x171f7a still runs everything except FUN_000182c0's
+  copy of the route (which leaves a brain already in mode 7 alone): FUN_000120d0 (v3), FUN_001716e0 (v2),
+  v1's store at brain+0x460, FUN_001294a0 / FUN_00174dc0 and a new callback triple (FUN_00171710) all happen
+  again; the route and the pace record stay. No script of the data sends one (every character of every run
+  below gets one 105 per script run), so what the demo does with it (below) is unreached.
 * **A 119's hold under a walk cuts it** (FUN_00129470 clears bit 1, FUN_00129530 switches the brain off).
   m09_x_intro's 119s (`119, 3, 1, 0, ..., 1, 0, 1`: v0 set, v1 clear) are such holds, 6.5, 8.0, 9.5 and
-  10.0 s into the script, while its four 105 walks are still going.
+  10.0 s into the script, while its four 105 walks are still going; m09_x_level_over's four
+  (5.008-5.038 s) and m09_b_zone_out's four (5.0 s) come after their 105s too, so **12 of the 60 walks,
+  in three scripts**, are behind such a hold.
 
 **What the demo does**
 
@@ -86,11 +91,37 @@ this page says what the demo does with it and what was checked.
   (the log says how far it is from its last point), its walk and route cleared, its motion stopped, held
   until the script lets go of it. `end_pass` (the 105 case) and `let_go` and the hand-over to the player
   call `script_walk::stop`: the walk ends where the character stands, as before #337.
-* **A second 105** on a character that still walks doesn't replace the walk (`Walk::is_empty` in
-  `walk_105`); the log says so.
+* **A second 105** on a character that still walks leaves the first walk as it is, route, mode and v2
+  (`Walk::is_empty` in `walk_105`; the log says so): the demo's choice, not the game's (above), and
+  unreachable in the data.
+* **The stopgap for jump points: the demo's own, not the game's** (`Lines`, `begin`, `straight`). A route
+  with a point of kind 0x1a, 0x1b or 0x1c in it (m03_a_end's four: jump_down_point2 and the jump_dest
+  points) is not copied into the router: the points are walked in straight lines as the demo walked every
+  105 before #337 (a point reached within 0.6 m in the plane, given up after 1 s without coming 0.1 m
+  closer, the last one ends the walk). Where it comes from: the game walks off the ledge at a 0x1b point
+  whose next is a 0x1c one (FUN_000267b0 sets brain+0x3c4 bit 12, the hinters let through) and the demo has
+  no such pass, and holds an AI-steered walker at a ledge (play.rs `ledge_ahead`); the route walk left
+  m03_a_end's Tex standing 1.6 m from jump_dest_point1, which hangs 2 m over where he came down, never
+  within the corner rule's 0.6 m of it, cut 12.7 m short at the script's end (the stuck rule's detour found
+  nothing: the next entry is the destination itself, the point named twice, so it was taken out of its own
+  search), and the other three stalled at the edge. With the stopgap m03_a_end's four are main's walks (the
+  same stalls at 5.4, 6.4, 6.6, 7.6, 8.13 and 9.13 s, Tex done at (-111.5, 35.1, 130.6) at 11.07 s,
+  0.5 m from his last point; main 11.13 s). The same stopgap takes over a 105 walk whose stuck handling's
+  detour finds no route (`straight`, from `routes::stuck`): the rest of its points in straight lines
+  instead of the re-route. **It goes when the ledge pass does** (a follow-up ticket: the 0x1b -> 0x1c
+  pass, FUN_00026520 / FUN_000267b0, and `ledge_ahead`).
 * **Not modelled**: v0's pause and the brain's mode back at the arrival (no 105 has v0; the demo's hold
   already stands the character), FUN_00036010's look at a point's object (FUN_0001fdd0), a 119's hold
-  cutting a walk (below), jump points (below), mode 1 against footage.
+  cutting a walk (below), the ledge pass (below), mode 1 against footage; a fresh brain's first 0.3 s
+  without the push (FUN_00016ff0 sets brain+0x3c4 bit 1 with a timer the AI update clears at 0x1b15c
+  unless bit 2, only FUN_001716e0's, is set), which no script of the data rests on.
+* **Small choices**: v1 outside 1-4 is a walk (the game keeps brain+0x460, which init sets to 3; no event
+  has one). A pending goal reset (`Router::stale`, set at every hand-over) is carried out as the walk
+  begins, and the router's stop position (brain+0x1b4) is cleared then: the game zeroes it every AI step
+  (0x1b2c5-0x1b2d1). The stuck rule's guard push (FUN_00042620) is skipped for a 105 walker: it is a
+  goal, which a brain in mode 7 doesn't run. The walker's view pitch is 0 as the squad's walk's (not
+  checked against footage). `stop` drops the walker without `Walker::reset`, which only leaves a
+  `DESTINATION` bit nothing reads.
 
 **Hooks.** `BF_SCRIPT_LOG=1` (play_script.rs) prints each 105 (its pace, from where, how far its last
 point is) and, from `script_walk`, "<name>'s walk is done at (x, y, z), d m from its last point"; the end
@@ -153,12 +184,31 @@ numbers are from `todo/232-campaign-cutscenes`)
   are cut by its end at 11.0 s while running. **m09_A_levelover, run from the level's start** (the squad
   isn't where the game's script finds it): the four stop at the door step of door_point8 -> door_point9
   ("the corridor between them blocked": the door is shut in that run) until the script's end; main gave
-  them up at the same door.
+  them up at the same door. **The fix round's check** (13 scripts, the same hooks, the walks' lines
+  of the log: routes, reached, stuck, done and cut, the search's microseconds aside): all of them are
+  line for line the first build of the branch's, but m03_a_end's, which is the stopgap's below.
+* **m03_a_end** (`BF_MAP=m03_a BF_SCRIPT=m03_a_end,1 BF_CAPTURE_EARLY=1`, 330 frames, against main): the
+  stopgap logs the four routes' jump points at 1.13 s; the walks end as main's (Hawk 6.40, Flint 7.60,
+  Brutus 9.13 s, 10.6 / 13.1 / 7.8 m short; Tex done at 11.07 s against main's 11.13, 0.5 m from his last
+  point), and the lower shot at 11.1 s shows him arriving as main's does. The controlled character's walk
+  now starts in the event's own frame (it is stepped in `update_player`, after the script's update, where
+  `read_input` stepped it before), one frame (0.067 s) earlier than main's, which is the 0.06 s; 223 of the
+  330 frames differ from main's, by 0.13 mean at most (the LOADING cover's frames 208-213, 0.18, apart),
+  Tex's start a frame ahead.
+* **A pending goal reset** (the review's blocker: control handed to Flint at 1 s, then the script at 3 s:
+  `BF_MAP=m09_x BF_TEST_SELECT=1,1 BF_SCRIPT=m09_x_level_over,3 BF_SCRIPT_LOG=1 BF_ROUTE_LOG=1
+  BF_CAPTURE_EARLY=1`, 240 frames). The first build of the branch has "flint: route (a 105's points) ...
+  7 entries" and, in the same frame at 3.40 s, "flint's walk is done at (-296.6, 20.0, 263.2), 31.0 m
+  from its last point": the controlled character's walk dropped at its first step, so he stands the whole
+  cutscene. Now the same frame has "flint: reached h_ed6e2463 ... within 1.0 m", no done line, and the
+  script's restart at 3.93 s finds the walk under way ("its walk is cut where it stands, 30.4 m short of its
+  last point"); the second run of the script, where the flag was long consumed, is the same in both. The
+  unit test `a_pending_goal_reset_doesnt_end_the_walk` fails without the fix.
 * **Regression against main, 90 frames each, 0 frames different** (`python tools/capture_diff.py frames`):
   `BF_MAP=tutorial` (the default start); `BF_MAP=sdm_e34 BF_TEST_GOTO=0,0,0,-20 BF_TEST_FIRE=1`;
   `BF_MAP=e34 BF_TEST_GOTO=-53.56,30.81,-40,20` (e34 after its opening). Unit tests: `cargo test` (the
-  walk's seven in play_script_walk.rs and play_script.rs's two walk tests, changed to the new walk: 124 lib
-  and 615 bf_play tests pass).
+  walk's twelve in play_script_walk.rs and play_script.rs's two walk tests, changed to the new walk: 124
+  lib and 620 bf_play tests pass).
 
 **Not done, and what is only a reading**
 
@@ -168,20 +218,32 @@ numbers are from `todo/232-campaign-cutscenes`)
   squad member whose brain has run before may start the walk from the level its pace record has kept; the
   demo's members start from the record's own state at the 105 (a stand, for the held ones of the
   openings).
-* **A 119 hold cuts a walk, which the demo doesn't do.** Adding it to `flags_119` is one call
-  (`script_walk::stop`), but the demo's runners are slower than the game's (below), so cutting m09_x_intro's
-  walks at the game's times would leave Hawk and Flint much farther short than the take's 3.6 m.
-* **The cutscene run speed.** take03 has the four squad members running at 6.2-6.9 m/s (one stretch near
-  8) where the demo's clip root is 4.8; the marine, who isn't a squad type, matches the root. The numbers
-  fit the squad type's speeds x 0.8 (a run 6.24, a dash 6.8), or the root x the follow record's 1.25
-  (FUN_00048270's factor into char+0x720, FUN_0012cb40's cutscene branch), or the dash clip. Which is
-  open: a question for the code (FUN_0012cb40, FUN_0012cd10's caller, whether the cutscene bit really
-  switches the move to the root for a squad member) and a shot.
-* **Jump points.** The jump steps (FUN_00026520 / FUN_000267b0) aren't in the demo's routes
-  ([not-done.md](not-done.md)), and m03_a_end's four walks (mode 4) run through jump_down_point2 and
-  jump_dest_point1: three stall at the ledge and end where they stand after the stuck rule's 2 s (10.6, 12.9
-  and 7.7 m from their last points, as main's did), and Tex's detour finds no route over it, so he is cut
-  12.7 m short at the script's end, where main's straight walk had carried him on to his last point (by
-  giving the ledge up and walking over it).
+* **A 119 hold cuts a walk, which the demo doesn't do** (12 of the 60 walks, in m09_x_intro,
+  m09_x_level_over and m09_b_zone_out, above). A follow-up ticket with the run speed below: adding the cut
+  is one call (`script_walk::stop`), but the demo's runners are slower than the game's, so cutting
+  m09_x_intro's walks at the game's times would leave Hawk and Flint much farther short than the take's
+  3.6 m. Lead for the code: FUN_0012cb40's scripted branch (0x12cc47-0x12cc94) takes the clip's root times
+  char+0x720 and has a zero move when brain+0x14 bit 1 is clear (0x12ccbe), which would be what the hold
+  does.
+* **The cutscene run speed** (a follow-up ticket). take03 has the four squad members running at 6.2-6.9
+  m/s (one stretch near 8; the tester's measure of Tex alone: about 6.0) where the demo's clip root is 4.8;
+  the marine, who isn't a squad type, matches the root. So m09_x_intro's arrivals are later than the take's
+  by 1.16 s (Tex) and 1.25 s (Flint) where main's were 0.23 and 0.38 s late (against the game's own
+  arrival callbacks, the script logs of the takes: Tex 5.771 s, Flint 8.624 s). The numbers fit the squad
+  type's speeds x 0.8 (a run 6.24, a dash 6.8), or the root x the follow record's 1.25 (FUN_00048270's
+  factor into char+0x720, FUN_0012cb40's cutscene branch), or the dash clip. The reviewer's lead:
+  FUN_0012cb40's scripted branch (0x12cc47-0x12cc94) multiplies the root by char+0x720, which
+  FUN_00048270 writes at 0x1b3cd while brain+0x440 is over 0. Don't shorten the 0.3 s stand to make
+  Flint arrive: m09_a's Flint, who sets off 20.6 m away, is cut 4.0 m short at the script's end for the
+  same reason (a follow-up ticket with the speed).
+* **The ledge pass** (a follow-up ticket). Not the missing jump steps: no m03_a_end route has a 0x1a
+  take-off point. What m03_a_end's four walks (mode 4) lack is the game's 0x1b -> 0x1c pass (FUN_000267b0
+  sets brain+0x3c4 bit 12 at the 0x1b point, the hinters let the walker through and it walks off the
+  edge), and what holds them at the edge is the demo's `ledge_ahead` (play.rs). The stopgap above stands
+  in for both until the pass exists. The tutorial's lava yard (h_0656d0f4 -> h_03090779, [not-done.md](not-done.md))
+  is the same pass.
+* **A latent camera issue** (e23_startup, the tester's check): one frame of dark bark at frame 174
+  (11.13 s). Tex's stop is 1.46 m further back than main's (direction_point1 has no radius, so the 2.0 m rule
+  applies), which exposes the follow camera's wall pull-in for a frame. Not for this ticket.
 * Mode 1 (creep) as a stand is the reading of FUN_0004d970 (the stick at 0.01); its two events name
   marines that aren't in the world, so no footage or run shows it.

@@ -34,7 +34,7 @@
   until then); FUN_00019ed0's other branch, for a brain with FOLLOW_HOLD_BACK's route at
   brain+0x684 (the move straight along the facing; the demo has no such goal); FUN_00019af0's
   bit 14 of brain+0x3c4 (its setter not traced); FUN_00052120's height extents; brain+0x3c4
-  bit 1 (skips the push: cleared at 0x1b15c when a brain timer runs out; a 105's v2 sets it from FUN_001716e0, #337, the demo's `Walk::avoid`; the constructor's `or 0x82` (FUN_00016ff0) leaves it set in a fresh brain, so the game's default AI would skip the push stage where the demo applies it: unverified, not followed up);
+  bit 1 (skips the push: the constructor's `or 0x82` (FUN_00016ff0) sets it in a fresh brain and arms a 0.3 s timer, the AI update clears it at 0x1b15c when the timer runs out unless bit 2 is set, and only FUN_001716e0 (a 105's v2, #337, the demo's `Walk::avoid`) sets bit 2; so a fresh brain skips the push stage for its first 0.3 s only, and the demo's default AI, which pushes from the start, is right after that: the first 0.3 s are not modelled, nothing in the data rests on them);
   FUN_00018c40's other callers (0x2a61c, 0x2a66e with a forced 3.0 m; 0x2addb, 0x2aec5). The walk's
   speed (the clip's 1.6-1.9 m/s where the game's follows the stick, #350) makes the feelers' and
   the hard turn's walks slower than the game's. The level's prisms (FUN_0004cb60's records, the
