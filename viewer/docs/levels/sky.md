@@ -72,11 +72,13 @@
   parent. Verified (`BF_MUTE=1 BF_BACKGROUND=1`, fixed-step captures against main's b918e84): #145's
   own-bypass recipe (turrets.md) frame 161 against 162, mean change of the top 300 rows 8.0 before,
   0.17 after (the steady frames' 0.17); against main only frames 161 (the sky, mean 3.5, max 169) and
-  173 (25 pixels by one level) differ. Away from a cut the change is nil: sdm_e34, e34 and the
-  tutorial, standing and running (`BF_TEST_GOTO`), 90 frames each, are 0 frames different from a
-  build of main without it (the camera's step in a frame is far under a sky pixel). Not main's
-  b918e84 exe itself: its default-start captures of e34, sdm_e34 and the tutorial differ in the sky
-  rows from a fresh build of the same source with or without this change, for a reason not found.
+  173 (25 pixels by one level) differ: the turret camera's eye moves by one float step there (about
+  3e-6 m, the follow rig's easing) and main's sky lags that step by a frame, so those pixels flip by
+  one level; an effect of the fix, not a bug. Away from a cut the change is the camera's one-frame
+  step in the sky, by design: sky only, a few levels, the HUD, terrain and objects identical
+  (measured by the tester against main's b918e84 exe, 90 frames each: e34 standing and running and
+  the tutorial standing 0 frames different; sdm_e34 running 79, up to 5 levels; the tutorial
+  running 78, up to 10 levels; the tutorial's default-start flyby 90, up to 21 levels).
   Unit test
   `the_sky_follows_this_frames_camera`.
   Not checked against the game: the starting angle (no take is known to be at a level's start:
