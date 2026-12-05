@@ -14,10 +14,10 @@
   against the game's own body (the shot M2 of todo/m09-axe-doors: the demo's are its cylinder's), and the
   death at a door, its look, sound and what the game does next (M3), are unfilmed; who is hurt (the squad
   and not the enemies, B1's any character) is read from the filter, not seen; the squad AI knows no
-  hazard (Tex followed Brutus into B1's zone and died); m09_b's opening marine at B1 (the demo's dies at
-  10.2 s, the game's stops in the weak ball and dies about 12.6 s into the script: #337 fixes the walk, what
-  moves him into the strong ball is open); that a death empties a detector (the demo's rule, a guess); the
-  HUD's damage indicator and the health bar's flash are the plate's list above.
+  hazard (Tex followed Brutus into B1's zone and died); m09_b's opening marine at B1 (since #337's walk the
+  demo's stops 1.7-1.8 m short in the weak ball like the game's and dies at 16.7 s; the game's dies about
+  12.6 s into the script: what moves him into the strong ball is open); that a death empties a detector (the
+  demo's rule, a guess); the HUD's damage indicator and the health bar's flash are the plate's list above.
 * The lava bursts (#228) are a brighter yellow than take08's orange column, which is also
   wider near the camera, and take08's orange embers scattered round them are missing. Their
   effect type h_e8918da4 lists one ALE effect, h_011bcd96 (slava-erupt-jet: its cube emitter, its
