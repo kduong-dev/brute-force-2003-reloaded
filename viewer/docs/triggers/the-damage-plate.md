@@ -91,14 +91,15 @@ and not at 8.5, and on its long axis to 15 m and not from 17.5 (the body include
 64 4 64 hurts at its corner regions and nowhere outside; e16's h_eb804541 deals 0.10 a frame
 at most (0.125 of its amount); e23's h_199bf3e2 (disabled) has its box under the floor now, where
 the old sphere reached up through it. #487's review round: sdm_m07's strip (`BF_NO_SQUAD=1
-BF_MAP=sdm_m07 BF_TEST_GOTO=<x>,<z>,<x>,<z>,53.2`, plate 443) hurts at its middle, 2 m across
-either way and 5 m along it either way (13.33 a frame, FLAME 200 a second, from 0.00 s), and
-nothing 9 m along it (the floor climbs to 50.25 and 50.71, above the box top 50.17 plus 5 cm),
-3.2 m or 8 m across (the strip's edges are 0.2 and 0.36 m higher than its floor). Every other
-probe above is the same as the build before `touches` (only the sdm_m07 ones moved).
-e34 and sdm_e34 (no plates) match the old build frame for frame. Not tried live: a plate
-with a falloff, mp6's, the other levels' (e40's h_fae4392a takes any character: NPC victims are
-#488's).
+BF_MAP=sdm_m07 BF_TEST_GOTO=<x>,<z>,<x>,<z>,53.2`, plate 443, the reviewer's runs; feet at x,
+y, z) burns (13.33 a frame, FLAME 200 a second, from 0.00 s) at (-141.30, 50.182, 50.38) the
+middle, from (-147.62, 50.182, 53.38) to (-133.17, 50.192, 46.52) along the strip, and at
+(-142.16, 50.182, 48.57) and (-140.44, 50.182, 52.19) across it; and does nothing at
+(-132.27, 50.262, 46.09), (-131.82, 50.299, 45.88), (-148.53, 50.245, 53.81),
+(-149.43, 50.471, 54.24), (-142.67, 50.622, 47.49) or (-139.93, 50.449, 53.27): the floor there
+is more than the box top 50.1715 plus 5 cm. Every other probe above is the same as the build
+before `touches` (only the sdm_m07 ones moved). e34 and sdm_e34 (no plates) match the old build
+frame for frame. (e40's h_fae4392a takes any character: NPC victims are #488's.)
 
 The other damage trigger, the damage sphere (`trigger_damage` h_1e966ec0, element h_0adb4e81; 41 in the data, a `radius` of 3 to 18; m09_b's `trigger_damage614`, which the level's
 `m09_b_bug_path` script carries round the chamber with its bug swarm for 30 s: [cutscenes.md](../cutscenes.md),

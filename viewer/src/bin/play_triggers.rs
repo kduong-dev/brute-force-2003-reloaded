@@ -927,21 +927,24 @@ fn inside(volume: Volume, at: &Mat4, inv: &Mat4, a: &Actor) -> bool {
     }
 }
 
-/// How far (m) a damage plate's box may be from a character's body and still count it (the
-/// sphere-rest of Ipion's contact, 0x1f9b60 `mindist <= 0`, that the demo's cylinder lacks). A GUESS,
-/// not measured: the demo stands feet 1 cm above a box's top face on sdm_m07's lava strip
-/// (feet 50.182, top 50.1715), where the game's bodies rest in contact; 5 cm covers that and is far
-/// under any box's thickness. Applied on the box's vertical axis only.
+/// How far (m) a damage plate's box may be from a character's body and still count it: the
+/// contact margin of Ipion's pair test (FUN_002c0fc0, which calls the phantom's listener 0x1f9b60
+/// when the bodies' distance is <= 0) that the demo's cylinder lacks. A GUESS, not measured: the
+/// demo stands feet 1 cm above a box's top face on sdm_m07's lava strip (feet 50.182, top
+/// 50.1715), and the game's bodies are assumed to rest in contact there (no footage shows it);
+/// 5 cm covers the demo's gap and is far under any box's thickness. Applied on the box's vertical
+/// axis only.
 const PLATE_TOUCH: f32 = 0.05;
 
 /// Whether a character's body meets a damage plate's box (the plate detector's phantom, whose
-/// listener 0x1f9b60 counts a character when one of its object or bone bodies touches it,
-/// PID_OBJECT / PID_BONE, mindist <= 0: so a body resting on the box's top face is in it). The
+/// listener 0x1f9b60 counts a character when one of its object or bone bodies is paired with it
+/// by Ipion's FUN_002c0fc0, PID_OBJECT / PID_BONE, mindist <= 0: so a body resting on the box's
+/// top face is in it). The
 /// demo has no bone bodies: its stand-in is the character's cylinder, the axis from its feet to
 /// `height` against the box (half-extents `size`, in its frame by `inv`) grown by the body's
 /// radius sideways, as `inside` has it, and by `PLATE_TOUCH` up and down, the edges inclusive.
-/// A guess standing in for the bone bodies (#487 review, B1). A sphere has none: a damage sphere
-/// isn't run.
+/// A guess standing in for the bone bodies (#487 review, B1). Returns false for a sphere: #488
+/// must not route the damage sphere through this.
 fn touches(volume: Volume, inv: &Mat4, a: &Actor) -> bool {
     let Volume::Plate(size) = volume else { return false };
     let half = Vec3::new(size.x + a.radius, size.y + PLATE_TOUCH, size.z + a.radius);
