@@ -399,7 +399,8 @@ const LOS: u32 = 0x0B51_DEB8;
 
 /// The render layer of the body view's shadow copies (`ShadowCopy`, #497): one no camera has (the follow camera
 /// draws layer 0, every entity's without a `RenderLayers`; the Vengar view's heat camera play_vengar.rs's HEAT_LAYER,
-/// 1), and the directional lights are given it beside their own while the copies exist (`headless::light_copies`).
+/// 1), and the directional lights are given it beside their own the first time copies are made, and keep it
+/// (`headless::light_copies`).
 /// Bevy 0.16.1 casts into a directional light's shadow what shares a layer with it (bevy_pbr
 /// `check_dir_light_mesh_visibility`) and lights with it the views that share one (`prepare_lights`), so the
 /// lights light what they did and cast the copies too, and no view draws them. The demo's.
@@ -464,11 +465,13 @@ impl Default for FirstPerson {
 /// (`shot_fx`) are spawned on them (`headless::apply`); and the hook's count started again with each map
 /// (`start_map`). The arms and the eyes are posed in the character's own step (play.rs `step_player`, `raise`).
 /// `headless::apply`'s commands (its shadow copies, #497) are made at a sync point `Update` has already (the next
-/// one after it runs; bevy_ecs 0.16.1 applies at each every command of the systems that ran before it), not one of
-/// their own before `move_tracers` (`before_ignore_deferred`): bevy places sync points by how many lie before a
+/// one after it runs; at each sync point bevy_ecs 0.16.1 applies the commands of every system that ran before it), not
+/// one of their own before `move_tracers` (`before_ignore_deferred`): bevy places sync points by how many lie before a
 /// system (`AutoInsertApplyDeferredPass`), and one more there would move `move_tracers` and the systems after it in
-/// `Update`'s order, and the frames with them (#240, viewer/docs/testtools/captures.md). `BF_SCHEDULE_DUMP=1` gives
-/// every schedule's order as main's.
+/// `Update`'s order, and the frames with them (#240, viewer/docs/testtools/captures.md). The ignored edge doesn't drop
+/// that sync point, though: bevy_ecs 0.16.1 passes it on to the edge's target, to be made after it
+/// (auto_insert_apply_deferred.rs), and the order is unchanged only because `move_tracers` makes commands of its own
+/// (play.rs), so it had one after it already. `BF_SCHEDULE_DUMP=1` gives every schedule's order as main's.
 pub fn plugin(app: &mut App) {
     let playing = in_state(AppState::Playing);
     app.init_resource::<FirstPerson>()
@@ -2078,8 +2081,9 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
 /// **The shadow keeps the head** (#497; before it the cut body cast its own, headless). While the cut holds, each part
 /// whose mesh it changed (`touches`) casts none (`NotShadowCaster`) and a whole copy of it casts the part's (`ShadowCopy`:
 /// the mesh as it was, the part's skin and material, on `SHADOW_LAYER`, which the directional lights are given and no
-/// camera has, `light_copies`); a part the cut left as it was casts its own. So the shadow is the third person's, the
-/// whole body's, posed as the drawn body is: the copy's skin is the part's, the same joints, written by the same step.
+/// camera has, `light_copies`); a part the cut left as it was casts its own. So the shadow is the drawn pose's, the
+/// whole body's (with the view's move of the arms and the gun, not the third person's pose): the copy's skin is the
+/// part's, the same joints, written by the same step.
 /// Of bevy 0.16.1's ways to put a mesh in the shadow and not in the picture, this one, as:
 ///  - render layers alone don't do it: what the camera draws and what the light casts are the same mesh, and the camera
 ///    must draw the cut one;
@@ -2397,11 +2401,14 @@ mod headless {
         }
     }
 
-    /// While the shadow's copies exist: every directional light sees their layer (`SHADOW_LAYER`) beside its own, so the
-    /// one that casts the characters' shadows (level_scene.rs `spawn_lighting`, play.rs `test_floor`; the Vengar view
-    /// turns its shadows off and on again, play_vengar.rs `vision_lights`, and leaves its layers alone) casts the copies.
-    /// Given once to each light and left on it: no view has the layer, so the light lights the views it lit, and casts
-    /// nothing more once the copies are gone.
+    /// Every directional light that hasn't it is given the copies' layer (`SHADOW_LAYER`) beside its own (called as the
+    /// copies are made, and each frame they exist for a light made since), so the one that casts the characters' shadows
+    /// (level_scene.rs `spawn_lighting`, play.rs `test_floor`; the Vengar view turns its shadows off and on again,
+    /// play_vengar.rs `vision_lights`, and leaves its layers alone) casts the copies. Given once to each light and left on
+    /// it: no view has the layer, so the light lights the views it lit, and casts nothing more once the copies are gone.
+    /// Directional lights only, as no point or spot light casts shadows today
+    /// (level_scene.rs `lamp_light`, play.rs's and the effects' lights: `shadows_enabled` off); one that did would get no
+    /// shadow of the cut parts at all (they cast none, and the copies aren't on its layer).
     fn light_copies(commands: &mut Commands, lights: &Query<(Entity, Option<&RenderLayers>), With<DirectionalLight>>) {
         let copies = RenderLayers::layer(SHADOW_LAYER);
         for (e, layers) in lights {

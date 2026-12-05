@@ -218,9 +218,11 @@ degrees down, -1.4 to -1.48 rad, the torso never, behind the arms and the gun, a
   camera's way through the body), on the part's `SkinnedMesh` (the same joints, so the shadow is posed as the drawn body is, in
   the same frame) and with its material (a cloak's fade, which play_stealth.rs makes on the material, fades the shadow with the
   part), on render layer 2, which no camera draws (the follow camera's is 0, the Vengar heat camera's 1). The directional lights
-  are given that layer beside their own while copies exist (`light_copies`; once, and left on: a light lights the views it shares
-  a layer with, which are the ones it lit). The parts the cut leaves as they were cast their own, as before. So the shadow is the
-  third person's, the whole body's. The copies and the parts' flags are commands made at `Update`'s next sync point, before the
+  are given that layer beside their own the first time copies are made, and keep it (`light_copies`: a light lights the views it
+  shares a layer with, which are the ones it lit). Directional lights only: no point or spot light casts shadows today, and one
+  that did would get no shadow of the cut parts at all. The parts the cut leaves as they were cast their own, as before. So the
+  shadow is the drawn pose's, the whole body's (with the view's move of the arms and the gun, not the third person's pose). The
+  copies and the parts' flags are commands made at `Update`'s next sync point, before the
   frame is drawn: the frame the head is cut casts the copies' shadow, the frame it comes back the whole parts' (their `Mesh3d` is
   given again: bevy 0.16.1 takes a mesh's shadow flag again only when one of a list of its components changes, which
   `NotShadowCaster`'s removal isn't, and the mesh put back marks it a frame late). **Why a copy**: render layers alone can't do
@@ -592,7 +594,8 @@ by more than 8 of 255, magenta: brighter).
   BF_CAMERA_PITCH=-0.8`): from frame 15 on main's (the view turns the shadows off), so the heat camera draws no copy.
 * **It repeats** (#240): this build's Tex P run and Brutus's 85-degree run, each twice: 0 of 110 and 0 of 30 pictures differ.
   `BF_SCHEDULE_DUMP=1`'s lines, sorted, are main's: no system and no sync point added (`headless::apply` makes its commands at
-  the one after it, Update's).
+  the one after it, Update's; its edge to `move_tracers` ignores the sync point, which bevy passes on to `move_tracers`, and that
+  makes commands of its own, so it had one after it already: the plugin's note).
 * **The mesh given again** on the head's return isn't seen in these runs: a test build without it gave the same pictures (the two
   P runs and the cutscene camera's, 0 of 110, 110 and 75 differ), so something else on that frame has bevy take the parts again
   there (not traced: the body hidden on the camera's way out after P, and its turn back from the view's after a cut, are
