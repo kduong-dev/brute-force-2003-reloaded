@@ -376,7 +376,8 @@ BF_TEST_GO_AT=99 BF_TEST_USE=2.0,0.6 BF_TURRET_LOG=1`.
     (held on screen while the hooks pause the game), and then the dead body's: the game's view
     outlives its controller by a frame, which isn't traced. The demo cuts in the death's frame, one
     frame sooner.
-  * Its red chevrons and tint are the death HUD, which play_deathcam.rs doesn't draw.
+  * Its red chevrons and tint are the death HUD's red (#142, #153, #176), which isn't drawn; the
+    panels' fade out is (#86, [health-and-hud.md](health-and-hud.md)).
   * From frame 181 on the death looks as main's does with the same hooks, where Hawk dies at the
     console with no turret taken (a mean difference under 1 of 255 a frame).
 * **The turret destroyed** (`BF_TEST_HIT=12.0,12.2 BF_TEST_HIT_NEAR=42.21,-58.90 BF_SCENERY_LOG=1`).

@@ -70,8 +70,15 @@
   circle behind the rock, then comes back out: the demo's own old rule (never closer than 2.5 m, skipping the
   circle's blocked part with a cut) was invented and is gone.
 
-  Not done: the red score popup, steering with the right stick (the game has none). The HUD's fade is
-  [#86](../play/health-and-hud.md). `BF_DEATHCAM_LOG=1` prints a line a frame while the controlled
+  **The HUD through the death** (#86): the health bars' panel, the weapon panel and the item box fade
+  out in 1.70 s from the death's frame and stay out for as long as the character is dead, the weapon
+  panel showing its slot's no-gun icon and no count; the radar, the labels and the popups don't fade.
+  The next member's HUD is whole on the hand-over's frame ([health-and-hud.md](../play/health-and-hud.md),
+  "The HUD when the controlled character dies").
+
+  Not done: the red (the health frame's blink through the fade, the hit's chevrons and the red wash:
+  #142, #153, #176), the red score popup, steering with the right stick (the game has none).
+  `BF_DEATHCAM_LOG=1` prints a line a frame while the controlled
   character is dead: `deathcam <name> t <s since the death> cam x y z node x y z pivot x y z d190 <eased
   distance> wall <the wall test's step> feet x y z select <a switch under way>` (the node is the fixed
   pivot, `pivot` the smoothed one the camera hangs from). `BF_TEST_DIE=<s>` kills the player once per level.

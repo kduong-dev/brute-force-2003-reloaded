@@ -78,3 +78,55 @@ flipped). The HUD is drawn by the main camera's child, the Vengar view's heat ca
 (play_vengar.rs, marked `IsDefaultUiCamera`), over the world and the heat figures, whatever the
 cameras' order. `BF_NO_HUD=1` hides it. Ammo, the switch hint and the crosshair's
 size and hiding: see **Ammo, reload and the crosshair** below.
+
+**The HUD when the controlled character dies** (#86; `play_hud_fade.rs`, `play_hud.rs`). Three of the
+game's HUD widgets fade out when their character is dead, by one rule: the bars panel (the health and
+stamina box, widget 0xb83c0), the weapon panel (0xcc710) and the item box (0xabc60, **The item box and
+the item list**) each write a fade rate of 127 a second while the character's dead bit is set, and a
+fade level of 255 with no rate while it isn't, every frame. FUN_000ba730 takes rate x dt off the level,
+truncated to a whole level (5 a frame at the game's 30, a straight line from 255 to 0 in 51 frames,
+**1.70 s from the death's frame**), and every widget's draw takes its level (FUN_000bb170), so what a
+panel draws goes with it and nothing else does.
+
+* **What fades:** the bars panel (its frame, the + and bolt icons, the health and stamina fills and the
+  stamina's trail), the weapon panel (its sprite, its icon, its name and its count) and the item box.
+  **What doesn't:** the radar with its portraits, health channels and tabs, the name labels, the
+  message line, the hint lines, the popups and the crosshair have no such test.
+* **Nothing fades back in by itself.** Each squad member's HUD entry has panels of its own, held at 255
+  while he lives, so the next member's HUD is whole on the hand-over's first frame (the controlled
+  player is alive again: `HudFade::death` is 1 at once, as it is after a test-map respawn), and with
+  nobody left the panels stay out through the squad-dead countdown and the end fade.
+* **The weapon panel from the death frame:** the dead character's guns are dropped, so every row finds
+  no gun (0xcb970, FUN_000cbec0's state 0): the count and the name are gone from the death's frame, the
+  panel sprite is white (never red), and the icon is the slot holder's placeholder (0x14bb00:
+  h_fcb4089a when the holder's class byte +0x36 is set, h_e04f3602 for +0x35, else h_124a376e; 64 wide
+  for a holder that takes pistols, else 128, 64 tall, in (0x44, 0x5a, 0x8a) at 150 / 255 alpha through
+  the tint program as the red panel is). Only the held slot's row shows (Friendly Fire 2 frame 1700: a
+  dark navy rifle shape in the panel, no count). The placeholder is drawn for the death only: the
+  game's other no-gun looks (a weapon pickup's empty hand, an empty slot) are not done.
+* **How it is drawn:** `HudFade::death` is stepped once a frame by `play_hud_fade.rs` `collect` (after
+  the frame's deaths and hand-overs) from the same rate as the item box's (`DEATH_FADE_RATE`,
+  `itembox::DEATH_FADE_RATE`, 150 levels a second; the demo's steps are continuous, the game's whole
+  levels, the same line at 30 a second). The panels' nodes are marked `hud::DeathFade`; while the level
+  is under 1 they and what hangs from them are collected, and `apply` multiplies their extracted alpha
+  by the level to the HUD fade's blend power (1.4: the console blends the stored values, Bevy blends in
+  linear light, [cutscenes.md](../cutscenes.md) "The HUD fades with the bars"). The item box fades
+  itself (`b.fade`), without the power.
+* **Checked against the recording** (`Friendly Fire 2 + Death Cam.mp4`, Brutus dying at frame 1700): the
+  stamina fill's strength over the picture behind it is 0.93 / 0.83 / 0.69 / 0.55 / 0.41 / 0.25 / 0.11 /
+  0.03 / 0 at 0.117 / 0.267 / 0.517 / 0.767 / 1.017 / 1.267 / 1.517 / 1.667 / 1.717 s, a straight line
+  within 0.02 of 1 - t / 1.70; the frame, both icons, the weapon panel and the item box go with it, gone
+  by frame 1803. The demo on `BF_MAP=sdm_e34 BF_CHARACTER=0 BF_TEST_GOTO=15.3,37,15.0,29 BF_TEST_DIE=1
+  BF_CAPTURE_FPS=30`, the stamina fill against the same scene with `BF_NO_HUD=1`: 0.90 / 0.86 / 0.74 /
+  0.61 / 0.45 / 0.29 / 0.10 / 0 / 0 at the same times, so within 0.03 at the ends and up to 0.06 over
+  in the middle: the blend power is the letterbox fade's fit (1.4), a compromise between the HUD's
+  parts and what is behind them (`BLEND_POWER`'s doc), and this part over this rock wants a little
+  more. The hand-over on sdm_e34 shows the next member's panels whole on the cut's first
+  frame; the tutorial's take05 repro (`BF_SCRIPT=off BF_MAP=tutorial
+  BF_TEST_GOTO=32.67,93.70,12.74,92.06 BF_TEST_GO_AT=99 BF_TEST_DIE=1`) keeps them out to the "SQUAD
+  KILLED" card; the test map's respawn (`bf_play --test` with `BF_NO_SQUAD=1 BF_TEST_DIE=1`) brings them
+  back whole. The scenes with no death (e34 and sdm_e34, 75 frames) are the same frames as before to the
+  pixel.
+* **Not done:** the red (the health frame blinking red through the fade, the hit's chevrons and the red
+  wash over the picture: #142, #153, #176), and the pickup's empty-hand and empty-slot placeholders.
+  `BF_HUD_FADE_LOG=1` prints the death fade's level (and the share it is drawn at) each frame it changes.

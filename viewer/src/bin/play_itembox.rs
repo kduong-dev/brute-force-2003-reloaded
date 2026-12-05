@@ -153,7 +153,9 @@ const SOUND_CLOSE: u32 = 0xEF4B_D74D;
 /// (the watch log's clk: 673615 ms at the death) after the death; the picture froze twice just
 /// after it (the game hitched 0.15 and 0.18 s, the fade taking a bigger step after each), then
 /// fell about 5 levels a frame (0.52-0.55 of full a second of video, the game at 0.9 speed).
-const DEATH_FADE_RATE: f32 = 150.0 / 255.0;
+/// The bars panel's and the weapon panel's widgets write the same rate (0xb83f9, 0xcc90e), and `hud_fade`
+/// fades them by it (#86).
+pub(super) const DEATH_FADE_RATE: f32 = 150.0 / 255.0;
 
 // ---- the messages (the HUD entry's message line, its widget +0x114) ----
 

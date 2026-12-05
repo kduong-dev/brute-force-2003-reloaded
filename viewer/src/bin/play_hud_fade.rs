@@ -8,6 +8,24 @@
 //! s with the bars at 0.37 of full, a faint one at 26.4 s (0.17) and all of it at 26.6 s; take09 at
 //! 39.95 s has it half there at 0.14. Before #380 the demo cut it at 0.25 of full, a fit.
 //!
+//! **The death's fade** (#86) is a second use of the same machinery. The controlled character's
+//! bars panel (the health and stamina box, widget 0xb83c0) and weapon panel (0xcc710) each test their
+//! character's dead bit in their update: dead, the widget's fade rate is 127; alive, its fade level is
+//! 255 and the rate 0, every frame. FUN_000ba730 takes rate x dt off the level, truncated to a whole
+//! level: 5 a frame at the game's 30, a straight line from 255 to 0 in 51 frames, 1.70 s from the death
+//! frame (the item box's, play_itembox.rs, is the same widget rule: its `DEATH_FADE_RATE` is the one
+//! used here). Every widget's draw takes its level (FUN_000bb170), so everything the two panels draw
+//! fades with it, and nothing else does: the radar and its portraits, the labels, the popups and the
+//! hint lines have no such test. Nothing fades back in: each squad member's HUD entry has panels of its
+//! own that are held at 255 while it lives, so the next member's HUD is whole on the hand-over's first
+//! frame (here: the controlled player is alive again, so the level is 1 at once), and with nobody left
+//! the panels stay out. Recording `Friendly Fire 2 + Death Cam.mp4` (todo/86-death-hud): the stamina
+//! fill's strength against the picture behind it is 0.93 / 0.83 / 0.69 / 0.55 / 0.41 / 0.25 / 0.11 /
+//! 0.03 / 0 at 0.117 / 0.267 / 0.517 / 0.767 / 1.017 / 1.267 / 1.517 / 1.667 / 1.717 s after the death,
+//! 1 - t / 1.70 within 0.02; the bars' frame, both icons, the weapon panel and the item box go with it,
+//! gone by frame 1803 for a death at 1700. The nodes are marked `hud::DeathFade`, and `apply` multiplies
+//! the level, on the demo's blend (`HudFade::drawn_death`), into theirs.
+//!
 //! The mission title card (play_title.rs) is a widget FUN_000bb170 doesn't give the alpha
 //! ([hud+0x135c], the credits' parent), so it isn't touched: it is not a `HudRoot`.
 //!
@@ -37,7 +55,7 @@
 //! console's blend, so that pass takes the HUD's alpha itself (`HudFade::alpha`), not `drawn`.
 //!
 //! Test hook: BF_HUD_FADE_LOG=1 prints the HUD's alpha at each frame it changes (with the bars'
-//! amount), to compare with the takes' brightness.
+//! amount), to compare with the takes' brightness, and the death fade's level at each frame it changes.
 
 use std::collections::HashSet;
 
@@ -62,6 +80,13 @@ const FADE_PER_BAR: f32 = 2.0;
 /// depends on the backdrop (a stored 0.9 over 0.45 at the game's alpha 0.33: effective 0.13 with
 /// 2.2, 0.29 with 1.4, 0.43 with 1.0), so the parts differ (the module notes).
 const BLEND_POWER: f32 = 1.4;
+/// The death's fade rate, levels of whole a second: the bars panel's and the weapon panel's update
+/// write the fade rate 127 (0x42ff0000, 0xb83f9 / 0xcc90e: these and the item widget's 0xabc79 are
+/// its only uses) while their character is dead, and FUN_000ba730 takes rate x dt off the level,
+/// truncated to a whole one (0x2ebf10): 5 a frame at the game's 30 a second, 150 a second, 255 to 0
+/// in 1.70 s. It is the item box's (`itembox::DEATH_FADE_RATE`, #196, measured on its take18), the
+/// same rule in the third widget.
+const DEATH_FADE_RATE: f32 = super::itembox::DEATH_FADE_RATE;
 
 /// The HUD's alpha under the letterbox, and the nodes it applies to.
 #[derive(Resource)]
@@ -71,13 +96,20 @@ pub(crate) struct HudFade {
     pub alpha: f32,
     /// every node under a `HudRoot`, collected only while the alpha is under 1 (empty otherwise)
     nodes: HashSet<Entity>,
-    /// the alpha last logged (BF_HUD_FADE_LOG)
-    logged: f32,
+    /// the bars panel's and the weapon panel's fade level (+0x12 / 255 of their widgets, FUN_000ba730):
+    /// 1 while the controlled character lives, down `DEATH_FADE_RATE` a second from its death's frame
+    /// to 0, and 1 again at once when it is alive (a hand-over, a respawn)
+    pub death: f32,
+    /// every node of those two panels (the `hud::DeathFade` nodes and what hangs from them), collected
+    /// only while the level is under 1 (empty otherwise)
+    panels: HashSet<Entity>,
+    /// the alpha and the death level last logged (BF_HUD_FADE_LOG)
+    logged: (f32, f32),
 }
 
 impl Default for HudFade {
     fn default() -> Self {
-        Self { alpha: 1.0, nodes: HashSet::new(), logged: 1.0 }
+        Self { alpha: 1.0, nodes: HashSet::new(), death: 1.0, panels: HashSet::new(), logged: (1.0, 1.0) }
     }
 }
 
@@ -87,6 +119,20 @@ impl HudFade {
     pub fn drawn(&self) -> f32 {
         self.alpha.powf(BLEND_POWER)
     }
+
+    /// The multiplier the death's fade gives the two panels' nodes on the demo's blend: the level to
+    /// `BLEND_POWER`, as `drawn` does the letterbox's alpha.
+    pub fn drawn_death(&self) -> f32 {
+        self.death.powf(BLEND_POWER)
+    }
+}
+
+/// The death's fade level after a frame of `dt` s: `level` down by `DEATH_FADE_RATE` x `dt`, to 0, while
+/// the controlled character is `dead`; 1 at once while it lives (the widgets' alive branch sets 255
+/// every frame, 0xb8410 / 0xcc92d). The game keeps whole levels, 5 a frame at 30 a second, which this
+/// follows to within a level at that rate (150 a second).
+pub(crate) fn death_level(level: f32, dead: bool, dt: f32) -> f32 {
+    if dead { (level - DEATH_FADE_RATE * dt).max(0.0) } else { 1.0 }
 }
 
 /// The alpha the HUD's update gives for bars `bars` of full (FUN_000b8e30): clamp(1 - 2 bars, 0, 1).
@@ -117,10 +163,30 @@ pub fn plugin(app: &mut App) {
 
 /// The HUD's alpha for this frame (`view` in play_script.rs has stepped the bars), and while it is
 /// under 1 the nodes under the HUD's roots that it applies to.
-fn collect(cutscenes: Res<script::Cutscenes>, mode: Option<Res<State<super::editor::EditorMode>>>, mut fade: ResMut<HudFade>,
-           roots: Query<Entity, With<hud::HudRoot>>, children: Query<&Children>) {
+#[allow(clippy::too_many_arguments)]
+fn collect(time: Res<Time>, player: Res<Player>, cutscenes: Res<script::Cutscenes>, mode: Option<Res<State<super::editor::EditorMode>>>,
+           mut fade: ResMut<HudFade>, roots: Query<Entity, With<hud::HudRoot>>, marked: Query<Entity, With<hud::DeathFade>>,
+           children: Query<&Children>) {
     // (in the map editor's edit mode the bars aren't drawn and the HUD is the editor's)
     let editing = mode.is_some_and(|m| *m.get() == super::editor::EditorMode::Edit);
+    // the death's fade, stepped here (once a frame, after the frame's deaths and hand-overs): the
+    // editor's stand-in counts as dead but has no HUD to fade
+    let level = death_level(fade.death, player.dead && !player.stand_in && !editing, frame_dt(&time));
+    if fade.death != level {
+        fade.death = level;
+    }
+    if level >= 1.0 {
+        if !fade.panels.is_empty() {
+            fade.panels.clear();
+        }
+    } else {
+        let mut panels = HashSet::new();
+        for node in &marked {
+            panels.insert(node);
+            panels.extend(children.iter_descendants(node));
+        }
+        fade.panels = panels;
+    }
     let alpha = if editing { 1.0 } else { alpha_for(cutscenes.bars()) };
     if fade.alpha != alpha {
         fade.alpha = alpha;
@@ -137,22 +203,33 @@ fn collect(cutscenes: Res<script::Cutscenes>, mode: Option<Res<State<super::edit
         }
         fade.nodes = nodes;
     }
-    if std::env::var("BF_HUD_FADE_LOG").is_ok() && fade.logged != alpha {
-        println!("hud fade: bars {:.3}, alpha {alpha:.3} (drawn {:.3}), {} nodes", cutscenes.bars(), fade.drawn(), fade.nodes.len());
-        fade.logged = alpha;
+    if std::env::var("BF_HUD_FADE_LOG").is_ok() {
+        if fade.logged.0 != alpha {
+            println!("hud fade: bars {:.3}, alpha {alpha:.3} (drawn {:.3}), {} nodes", cutscenes.bars(), fade.drawn(), fade.nodes.len());
+            fade.logged.0 = alpha;
+        }
+        if fade.logged.1 != level {
+            println!("hud death fade: level {level:.3} (drawn {:.3}), {} nodes", fade.drawn_death(), fade.panels.len());
+            fade.logged.1 = level;
+        }
     }
 }
 
 /// The render world's half (ExtractSchedule): the extracted quads and glyph runs of the HUD's
-/// nodes take the alpha, as FUN_000bb170's multiply gives each draw of a widget.
+/// nodes take the alpha, and those of the two panels the death's level too, as FUN_000bb170's
+/// multiply gives each draw of a widget (the letterbox's alpha and its own level, one on the other).
 fn apply(fade: Extract<Res<HudFade>>, mut extracted: ResMut<ExtractedUiNodes>) {
-    if fade.nodes.is_empty() {
+    if fade.nodes.is_empty() && fade.panels.is_empty() {
         return;
     }
-    let k = fade.drawn();
+    let (k, dead) = (fade.drawn(), fade.drawn_death());
     for node in &mut extracted.uinodes {
-        if fade.nodes.contains(&node.main_entity.id()) {
+        let id = node.main_entity.id();
+        if fade.nodes.contains(&id) {
             node.color.alpha *= k;
+        }
+        if fade.panels.contains(&id) {
+            node.color.alpha *= dead;
         }
     }
 }
@@ -170,6 +247,33 @@ mod tests {
         assert_eq!(alpha_for(0.5), 0.0);
         assert!((alpha_for(0.37) - 0.26).abs() < 1e-5);
         assert_eq!(alpha_for(1.0), 0.0);
+    }
+
+    /// The death's fade runs 255 to 0 in 1.70 s whatever the step, is whole at once for a living
+    /// character (a hand-over, a respawn) and stays out for a dead one (nobody left).
+    #[test]
+    fn the_death_fades_in_one_point_seven_seconds() {
+        for dt in [1.0 / 30.0, 1.0 / 15.0, 1.0 / 60.0] {
+            let (mut level, mut t) = (1.0, 0.0);
+            let mut at_half = 0.0;
+            while level > 0.0 {
+                level = death_level(level, true, dt);
+                t += dt;
+                if level > 0.5 {
+                    at_half = t;
+                }
+            }
+            assert!((t - 1.7).abs() <= dt + 1e-3, "out after {t} s at a step of {dt}");
+            assert!((at_half - 0.85).abs() <= dt + 1e-3, "half at {at_half} s");
+        }
+        // (a straight line: 1 - t / 1.70, the recording's strength within 0.02 at its samples)
+        let mut level = 1.0;
+        for _ in 0..8 {
+            level = death_level(level, true, 1.0 / 30.0);
+        }
+        assert!((level - (1.0 - 8.0 / 30.0 / 1.7)).abs() < 1e-3, "{level}");
+        assert_eq!(death_level(0.3, false, 1.0 / 30.0), 1.0);
+        assert_eq!(death_level(0.0, true, 1.0 / 30.0), 0.0);
     }
 
     /// The blend's power leaves a whole HUD whole and a gone one gone.

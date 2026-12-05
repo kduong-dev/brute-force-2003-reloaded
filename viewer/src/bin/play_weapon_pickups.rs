@@ -400,6 +400,14 @@ fn limits(game: &Game, kind: u32) -> ([[i64; 2]; 2], i64) {
     game.character_types.get(&kind).map_or(([[-1; 2]; 2], 0), |t| (t.slot_classes, t.pickup_mode))
 }
 
+/// The class bytes of the holder of slot `slot` (0 or 1) of `p`'s type, as (pistols +0x34, rifles +0x35,
+/// cannons +0x36: the table `slot_takes` reads): the weapon panel's no-gun icon picks by them
+/// (0x14bb00 and 0xcbbd0, play_hud.rs `PLACEHOLDER_ICONS`, #86).
+pub(super) fn holder_takes(game: &Game, p: &Player, slot: usize) -> [bool; 3] {
+    let (classes, _) = limits(game, p.kind);
+    [0, 1, 2].map(|class| slot_takes(classes, slot.min(1), class))
+}
+
 /// Whether slot `slot`'s holder takes a gun of `class` (0x14baa0: the byte at the holder's
 /// +0x34 + the class): one of the slot's `limit-weapon` classes (not WTYPE_NONE), or any of the
 /// nine the table holds (0-8, every byte set by the front's constructor 0x14c5d0) when the type
