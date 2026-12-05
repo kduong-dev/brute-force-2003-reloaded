@@ -52,8 +52,13 @@
 //!    LASER) with no holder's factors (FUN_0022c940), hitting as every bolt does. **Hits are the
 //!    code's, unconfirmed: no take films one.** The game's shooter is the turret itself (+0x48 the
 //!    weapon object, no holder) with the player's slot (+0x6c, through the controller); the demo's
-//!    shooters are characters, so the body stands in: its bolts never meet the body (a bolt skips
-//!    its shooter), and a character it hits takes it as the player's shot and turns on the body.
+//!    shooters are characters, so the body stands in (`Launcher::turret`): its bolts never meet the
+//!    body (a bolt skips its shooter), and a character it hits takes the x0.7 of the player's side
+//!    (the game's FUN_0004b9c0 skips it for an object: #494) and turns on the body
+//!    (`brain::attacked`: #480 decides). Nothing else names the body as the attacker (#492): a
+//!    character it kills has no killer (`Player::killer` None: no killer's line, no death noise,
+//!    its award another's, pale) and an object it breaks keeps none (play_scenery.rs), as
+//!    FUN_00157070 drops an attacker that isn't a character (0x15707d-0x15709f).
 //!
 //! The shots, the zoom and the aim run only while the turret lives and isn't being reprogrammed
 //! (FUN_0022a7c0's case 3), and not under a menu or a stopped clock (the session stands then:
@@ -445,7 +450,8 @@ fn gunner(mut commands: Commands, mut ctl: ResMut<TurretControl>, mut pad: ResMu
                                   hit_fx: def.hit_effect, damage: [def.damage_min, def.damage], damage_type: def.damage_type, ammo: def.ammo_type,
                                   decal: def.decal, normal: -dir, breakable: None, falloff: def.shots.falloff, range: def.range, bolt: true,
                                   body: false, pass: false, scoped: false };
-                let by = Launcher { owner: player.who(), team: t.team as u8, human: true, skill: 1.0, power: 1.0 };
+                // (the turret's bolt: its shooter the turret, the body standing in for it, #492)
+                let by = Launcher { owner: player.who(), team: t.team as u8, human: true, turret: true, skill: 1.0, power: 1.0 };
                 let who = format!("turret h_{:08x} (muzzle {k})", t.name);
                 bolts::launch(&mut commands, &mut game.0, ale.as_deref_mut(), &mut images, &mut materials, &mut chance, &mut bolt_state, shot, by,
                               &who, now, std::env::var("BF_SHOT_LOG").is_ok());

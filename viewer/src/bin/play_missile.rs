@@ -370,8 +370,8 @@ pub(super) struct MissileState {
 impl MissileState {
     /// A blast object for the bioreactive death's carrier (#147, play_bio.rs): the blast
     /// FUN_0022bfc0 makes at `at`, with the carrier's explosion weapon and roll, its attacker
-    /// (None: a barrel's cloud killed it) and their team, dealt `left` s later by `deal_blasts`.
-    /// Returns its number, for the log.
+    /// (None: no character killed the body, as a barrel's cloud with no killer of its own: #492)
+    /// and their team, dealt `left` s later by `deal_blasts`. Returns its number, for the log.
     pub(super) fn carrier(&mut self, left: f32, at: Vec3, weapon: u32, roll: f32, owner: Option<Who>, team: u8) -> u32 {
         self.next = self.next.wrapping_add(1);
         self.blasts.push(PendingBlast { left, at, eye: at + Vec3::Y * COVER_LIFT, weapon, roll, owner, team, id: self.next });
@@ -1193,10 +1193,12 @@ fn go_off(commands: &mut Commands, game: &mut Game, ale: Option<&mut bf_viewer::
         player.sound_queue.push((def.impact_sound, volume));
     }
     // a breakable object struck: a roll of Damage min..max (FUN_0022c4d0 on the object struck;
-    // the scenery applies its damage-type factor), then the blast's share too
+    // the scenery applies its damage-type factor), then the blast's share too; dealt by the
+    // shooter (projectile+0x1b4, the hit's +0x34 by FUN_002278e0: what the object keeps if it
+    // dies, #492)
     if let Some(target) = bl.breakable {
         let roll = damage_roll(&def, state.random()) * shooter_skill(player, squad, bl.owner) * shooter_power(player, squad, bl.owner);
-        hits.0.push(super::scenery::ObjectHit { target, amount: roll, damage_type: def.damage_type, at: bl.at, dir: bl.dir });
+        hits.0.push(super::scenery::ObjectHit { target, amount: roll, damage_type: def.damage_type, at: bl.at, dir: bl.dir, by: Some(bl.owner) });
         if log {
             println!("t {now:.2}: missile {} direct hit: breakable {target} takes a roll of {roll:.1}", bl.id);
         }
@@ -1253,9 +1255,11 @@ fn go_off(commands: &mut Commands, game: &mut Game, ale: Option<&mut bf_viewer::
     // objects other than characters: the blast object's entry for them is its own centre
     // (FUN_00224a90), so FUN_0022c4d0 sees them at distance 0: the whole roll with Damage
     // h_011cb154 true, half without, and no falloff (the grenades' scenery keeps its falloff:
-    // play_grenade.rs, not checked against this path)
+    // play_grenade.rs, not checked against this path); the shooter's (FUN_0022bfc0 copies the
+    // hit's attacker into the blast's +0x48, #492)
     let share = if def.blast_core { roll } else { roll * BLAST_SHARE };
-    objects.0.push(super::scenery::ObjectBlast { left, at, radius, damage: share, damage_type: def.damage_type, label: def.label.clone(), flat: true });
+    objects.0.push(super::scenery::ObjectBlast { left, at, radius, damage: share, damage_type: def.damage_type, label: def.label.clone(), flat: true,
+                                                by: Some(bl.owner) });
     // the scorch: every blast, a timeout's and the fuse's too (FUN_00227760 makes a blast object
     // as well). A blast weapon's direct hit lays none (the handler 0x22d0b0 calls FUN_0022ca20 on
     // a hit only for a Damage radius of 0.05 m or less: bullet holes); the blast's pass over what

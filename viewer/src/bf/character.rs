@@ -1992,8 +1992,9 @@ impl Game {
 
     /// A Game with nothing loaded but `schemas` (common's, to parse the documents with) and no
     /// archives to search for textures: what `Game::load` starts from, and the test map's
-    /// scenery (#185, bf/pieces.rs) loads one level archive's pieces into.
-    pub(crate) fn empty(schemas: SchemaSet) -> Game {
+    /// scenery (#185, bf/pieces.rs) loads one level archive's pieces into. Public for the demo's
+    /// unit tests of what takes a `&Game` (play_scenery.rs, #492), which have no data to load.
+    pub fn empty(schemas: SchemaSet) -> Game {
         Game {
             schemas,
             objects: vec![],

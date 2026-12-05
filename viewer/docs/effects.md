@@ -39,7 +39,9 @@ for:
 effects are and its range is measured from), `origin` (where a kill's shove goes from: the
 effect object's place; the barrel's origin where `at` is its centre), `rotation`, `source` (the
 breakable object it came from, which its own areas leave alone), `look`, and since #200 `owner`
-(the character whose skill started it), `user` (its ALE effects' user parameter) and `rules`
+(the character whose skill started it; since #492 also the character that killed the breaking
+object it came from, FUN_00156300: play_scenery.rs `break_scenery`), `user` (its ALE effects' user
+parameter) and `rules`
 (below). `EffectSpawn::new(kind, at)` is the simple one; `.without_look()` starts only the damage
 areas and the shakes, for a caller that plays the effect, its sounds and its push on the loose bodies
 itself; `.checked()` takes the checked rules; `EffectSpawn::of_skill(kind, at, rotation, owner,
@@ -123,9 +125,12 @@ areas, a teammate took what an enemy takes). What the demo does with it:
   rules, or a point `CENTRE_UP` (1.45 m) above its feet by the checked ones (a fit,
   [scenery.md](scenery.md)); the centre of a breakable object's archetype; the effect's is `at`;
 * the record FUN_0021ade0 builds carries the effect's owner (+0xcc) as its attacker (+0x14) and the
-  owner's player record (+0x1c): a skill's effect's hits are its character's (`Cause::by`: the kill
+  owner's player slot (+0x1c): a skill's effect's hits are its character's (`Cause::by`: the kill
   line, the hurt line's attacker), with no FRIENDLY share (the record isn't a weapon's,
-  FUN_0022c4d0); the others' have none;
+  FUN_0022c4d0); so are a breaking object's effect's, its killer's (FUN_00156300 hands the object's
+  +0xdc / +0xe4 to the effect's +0xcc / +0xd4, #492), to the characters and to the objects
+  (`Scenery::area_at_work`'s `by`), so an explosion chain keeps the attacker who started it; the
+  others' (a grenade's, a test hook's, an object killed by nobody) have none;
 * a character takes it through its own damage handler (0x125600, `damage::Hit`): its **difficulty
   step** (STANDARD: the squad x0.6, enemies x1.4; none on the multiplayer maps), its skill's and its
   modifiers' factors, and its **factor for the damage type** (`CharacterType::vulnerability`, the

@@ -51,6 +51,28 @@ it every amount it adds.
   #233's take24 (its notes: the squad's blue tracers damaged the turret, Tex, the controlled
   character, was its target), the pale "+ 180" of the tutorial's take12, the green "+ 780" /
   "+ 300" of the player's kills (#145's take17: a blade kill).
+* **An object's kill and an explosion chain (#492).** A damage record names its attacker (+0x14)
+  and the attacker's player slot (+0x1c, FUN_0022c4d0 at 0x22c7bb-0x22c7d0); an object that dies
+  keeps both (FUN_00156e50 on CBT_DEAD, the handles at object+0xd8 / +0xe0, 0x157005-0x157041; a
+  turret's handler 0x22a450 the same, 0x22a4a5-0x22a4e0) and pays its award with that record
+  (FUN_00157070, which keeps the attacker only when it is a character: 0x15707d-0x15709f). So a
+  turret's "+ 600" is the player's own (green) when the controlled character killed it, another's
+  (pale) when an AI squad member did or nothing named did (the trainer's `hit`), as take24's. The
+  demo: `Breakable::killer` (play_scenery.rs `damage`), `Scenery::killer`, passed by
+  play_turrets.rs `pay_rewards` to play_flags.rs `object_award`. The effects a break spawns are
+  its killer's (FUN_00156300 from FUN_0015ac90, 0x15acf2-0x15acff: the effect object's owner), and
+  their damage areas name that owner in every record (FUN_0021ade0): a barrel the player's shot,
+  grenade or missile set off kills as the player through any number of barrels (green), one an AI
+  squad member set off as that member, one set off with no attacker as nobody (pale, #366's take01
+  and take02). The demo: play_scenery.rs `break_scenery` gives the effect `EffectSpawn::owner`.
+* **A turret's bolt names the turret.** FUN_0022bac0 makes the shooter of a bolt fired by a weapon
+  with no holder the weapon object itself (bolt+0x48, 0x22bb84-0x22bb96), also when a player runs
+  the turret (his slot goes in +0x6c only). FUN_00157070 drops that attacker, so a kill by a turret
+  the player runs is another's (pale), with no killer (play_bolts.rs `Launcher::turret`,
+  play_damage.rs `Hit::attacker`). While the player runs a turret his HUD root isn't drawn
+  (play_hud.rs `HudHidden::turret`: its view, the body's, is off screen) but its widgets still
+  update, so a popup set meanwhile ages unseen: one under 1.6 s old shows the rest of its rise when
+  he leaves.
 * **Each frame (the update 0xb1e70, the container's 0xb1ac0).**
   * The container is at the safe area's left + 5.0 and bottom - 148.0, each truncated: (56, 291)
     with the shipped margins (`container_at`; FUN_000b2870 / FUN_000b2770), plus 33 or 65 in a
@@ -128,6 +150,35 @@ BF_MAP=e40 BF_TEST_GOTO=-18.95,168.85,-18.95,168.85 \
   BF_TEST_NPC="1,shrike soldier@e34,enemy,fight,-5,158" BF_CASH_LOG=1
 ```
 
+#492's (no `--test` for the first two): the e05 turret killed by `BF_TEST_HIT` as an AI squad
+member (scenery.md's `BF_TEST_HIT_BY`; `=tex`, the controlled one, for the player's own, none for
+nobody), Tex's own shots at it, the e34 rack and barrel chains, a turret's bolt's kill:
+
+```sh
+# pale "+ 600" at 1.53 s (green with BF_TEST_HIT_BY=tex, pale without)
+BF_MAP=e05 BF_TEST_GOTO=43.96,-59.89,43.70,-59.74,48.5 BF_CAMERA_PITCH=0.30 \
+  BF_TEST_HIT=1.0,1.5 BF_TEST_HIT_NEAR=42.21,-58.90 BF_TEST_HIT_BY=hawk BF_SCENERY_LOG=1 BF_CASH_LOG=1
+# Tex's minigun from take24's roof spot: green "+ 600" at 6.93 s
+BF_MAP=e05 BF_TEST_GOTO=42.21,-66.90,42.21,-66.90,47.78 BF_CAMERA_AIM_AT=41.75,51.63,-58.74 \
+  BF_TEST_TRIGGER=1.0-9.0 BF_SCENERY_LOG=1 BF_CASH_LOG=1
+# (with --test) Flint shoots the rack, its blast kills the Soldier: green "+ 300" at 1.80 s; the rack
+# hit by nobody (BF_TEST_HIT=2.0 BF_TEST_HIT_NEAR=-31.86,21.87 in place of the aim and the trigger):
+# pale, as #366's take01. The barrel: the Soldier at -31.03,15.83, the aim -31.05,29.3,17.52
+# (BF_TEST_HIT_NEAR=-31.05,17.52 for nobody's, take02's)
+BF_MAP=e34 BF_NO_SQUAD=1 BF_TEST_INSTANT_KILL=0 BF_TEST_GO_AT=100 BF_CHARACTER=1 \
+  BF_TEST_GOTO=-39,22.5,-39,22.5 BF_TRIGGER_FIRE=trigger_letterbox204,12,0.05 \
+  BF_TEST_NPC=0.3,h_e9a41520,enemy,frozen,-31.97,25.44,30.5 BF_TEST_NPC_HP=1.0,1,5 \
+  BF_CAMERA_AIM_AT=-31.86,28.94,21.87 BF_TEST_TRIGGER=1.5-1.7 BF_SCENERY_LOG=1 BF_CASH_LOG=1
+# (with --test) Hawk runs the e05 turret (take-over 10.80 s), turns it onto a frozen Soldier on
+# take24's roof and kills him at 15.80 s: "killed by nobody", another's; A at 15.9 s leaves, and
+# the pale "+ 300" is seen from 16.0 s, half way up
+BF_MAP=e05 BF_CHARACTER=hawk BF_TEST_NO_HOSTILES=1 BF_TEST_SWITCH=0.2 \
+  BF_TEST_GOTO=-43.40,-63.30,-41.748,-61.391,30.5 BF_TEST_GO_AT=99 BF_TEST_USE=2.0,0.6 \
+  BF_TEST_NPC="0.3,shrike soldier@e34,enemy,frozen,42.21,-66.90,47.78" BF_TEST_NPC_HP=1.0,1,1 \
+  BF_TEST_RSTICK="12.0,1,0,1.909;14.5,0,-1,0.33" BF_TEST_RT=15.5,1.0,0.35 BF_TEST_VB=36,15.9,0.2 \
+  BF_CASH_LOG=1 BF_COMBAT_LOG=1
+```
+
 #### Verified
 
 Frames of the demo against the takes, the same crop (game units x 40-170, y 170-340) and
@@ -179,6 +230,26 @@ the VM's minus its gdb pauses: the popup's first frame is held 19 video frames):
   low start at 60, 30 and 15 fps, frame times that are not the game frame, amounts in one
   frame merging, merging, another's flavour, a penalty crossing zero, the ring's wrap, the
   newest on top).
+* **Who killed an object** (#492, the recipes above, 15 fps, against main's 7663ca2):
+  * The e05 turret by `BF_TEST_HIT`: as Hawk "killed by hawk", "+600, another's", pale (its
+    brightest pixels 192, 215, 254 at 0.7 s; take24's "+ 600" at 16.3 s, 0.7 s after it came,
+    200, 212, 250); as Tex green (50, 169, 60); by nobody pale. Main's build made all three green.
+    The static base under the turret, which the wreck's blast kills, is logged killed by the same
+    one. As Tex, Tex says his own-blast line when the turret's death effect reaches him at 2.6 m
+    (ff44e83f; main's a pain grunt): a few pixels of his head differ, nothing else.
+  * Tex's minigun on the turret: "killed by tex", green; 0 frames differ from main's (green too).
+  * e34's rack shot by Flint: the rack, both barrels near it and the three static objects its blast
+    kills "killed by flint", the Soldier's "+ 300" green (main's pale); the barrel shot by Flint
+    the same. By `BF_TEST_HIT` (nobody): pale, as #366's take01 and take02, and 0 frames differ from
+    main's for both. A Frag thrown at the rack and a Therm Sweeper missile into it log their
+    objects "killed by flint".
+  * The turret Hawk runs: "the turret hawk runs -> Shrike Soldier", "killed by nobody", "+300,
+    another's"; nothing on screen while he is on the turret, then the pale "+ 300" from his
+    leaving (frames 242-250) where main's was green.
+  * The regressions: e34 (`BF_TEST_GOTO=-53.56,30.81,-50.69,36.29 BF_TEST_FIRE=1`), sdm_e34 (the
+    same), the tutorial (`BF_TEST_GOTO=-15.6,-87.4,-60,-75`) and e05 from the platform with
+    `BF_TEST_FIRE=1`, 150 frames each: 0 differ from main's. `BF_SCHEDULE_DUMP=1`: the same systems
+    in the same order.
 
 #### Not done, or guessed
 
@@ -186,16 +257,12 @@ the VM's minus its gdb pauses: the popup's first frame is held 19 video frames):
   victim's name (a weight with it) in the same container through the non-merging FUN_000b1b80 and
   FUN_000b1cc0 (#129's take39: "PLAYER 1" from the same spot). The match (play_match.rs) keeps
   no killer for a kill, so it isn't made.
-* **A turret's or other object's kill** shows as the player's own: the demo keeps no attacker
-  for an object (play_scenery.rs `damage`: the sweeps, the blasts and the missiles' `ObjectHits`
-  don't say who), so `object_award` gives the player's own, a GUESS. #233's take24 shows the AI
-  squad's kill pale; the player's would be green.
-* **A kill by a turret the player operates** shows as the player's own too: play_turret_gun.rs
-  gives the bolt it fires the player as its owner (its `Launcher`), so `Player::killer` is the
-  player and the popup is green. Whether the game's bolt names the operator or the turret (an
-  object, not a character: FUN_0005be70 finds no member, so another's, pale) is not traced.
-  And `HudHidden::turret` hides every HUD root while the player runs a turret, the cash display's
-  too, so a kill from the turret shows its popup only if the player leaves within its 1.6 s.
+* **The objects that pay but aren't turrets** (the Seer Pylon's 800, three class-game types' 200,
+  400 and 250000) aren't paid, so they show no popup: ticket #493.
+* **Not filmed (#492)**, the code's reading only: a kill by a barrel the player set off (green), a
+  kill by a turret the player runs (pale, no killer) and the player's own turret kill (green).
+  Take24 (an AI squad member's turret kill, pale) and #366's take01 / take02 (chains with no
+  attacker, pale) are the footage the rule is checked on.
 * **The split-screen sizes**: the rise halved in a view under 600 x 400, the container's +33 /
   +65 (and the match's +64) aren't made: the demo has the one full screen.
 * **A sum of exactly 0** (an amount merged with its opposite, which nothing makes): FUN_000b1d70

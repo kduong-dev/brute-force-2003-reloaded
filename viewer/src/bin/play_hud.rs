@@ -1203,9 +1203,15 @@ const PLACEHOLDER_ALPHA: f32 = 150.0 / 255.0;
 pub(crate) struct HudHidden {
     /// the editor's edit mode, or its camera's flight to play, hides it
     pub editor: bool,
-    /// the player runs a turret (play_turret_control.rs, #476): the slot has no controlled
-    /// character, and the HUD that is a character's goes with it (spec2 section 3: bars, radar,
-    /// item box, weapon box, prompt and reticles, all of it from the cut's frame to the frame back)
+    /// the player runs a turret (play_turret_control.rs, #476): his HUD root is drawn only while its
+    /// view is on screen (the HUD draw's visitor FUN_000b88e0, through FUN_00072b60), and the root
+    /// keeps the body's view (FUN_000bd390 sets it at a take-over of a character only, from
+    /// FUN_0008a720) while the screen's slot now has the turret's camera (the player manager's
+    /// refresh 0x8d130), so the whole root is skipped: bars, radar, item box, weapon box, prompt,
+    /// reticles and the cash display (spec2 section 3: all of it from the cut's frame to the frame
+    /// back). No hidden bit is set and the controlled character isn't asked (todo/492 leads §1.5).
+    /// The root's widgets still update (FUN_000b9040 runs every player root): the cash display's
+    /// popups are set and age unseen (play_cash_display.rs `step` doesn't read this)
     pub turret: bool,
 }
 

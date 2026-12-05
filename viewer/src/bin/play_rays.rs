@@ -114,7 +114,7 @@ fn pass_rays(mut commands: Commands, mut player: ResMut<Player>, mut squad: ResM
             let roll = lo + (hi - lo) * chance.unit();
             let (skill, power) = unit_mut(&mut player, &mut squad, owner)
                 .map_or((1.0, 1.0), |(u, _)| (skills::roll_factor(u), super::powerups::roll_factor(u)));
-            let strike = Strike { shot: &s, owner, team, human, roll, skill, power, falloff: s.falloff_at(m.t) };
+            let strike = Strike { shot: &s, owner, team, human, turret: false, roll, skill, power, falloff: s.falloff_at(m.t) };
             let what = deal(&mut commands, &mut game.0, ale.as_deref_mut(), &mut images, &mut materials, &strike, m, s.origin, s.dir,
                             &mut player, &mut squad, &mut chance, &mut holes, &mut mines, &mut objects, &difficulty, listener, instant_kill);
             let stops = walls < 0 || characters < 0;

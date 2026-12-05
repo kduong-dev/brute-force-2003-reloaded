@@ -49,11 +49,21 @@
     itself (its own grenade, 0x3e844) or there is none (a fall, a liquid, the trainer's `hit`; in the demo
     also a grenade, a gas cloud, an Energy bolt or a sonic ring thrown by an enemy, a level (a placed mine) or
     no one: they carry no thrower, the hit's `Who::Squad(OTHER)`, which is "no one" and not the squad's fourth
-    member, `squad_hit::character_behind`);
+    member, `squad_hit::character_behind`; and a turret's bolt, below);
     EVT_DAMAGED_BY_PC (35) when the attacker is a character of a squad-flag type (type+0x1a8 bit 0: the
     four, a deathmatch class, a marine; the player's or the AI's); EVT_DAMAGED (13) when the brain knows an
     enemy and the attacker is a hostile it can see (with no enemy known, EVT_DAMAGED_NO_ENEMIES, 30, whose
-    goal is no dodge; an attacker of the member's own squad, or none, posts it nothing).
+    goal is no dodge; an attacker of the member's own squad, or none, posts it nothing). Two kinds of hit
+    come through an object (#492, [scenery.md](../scenery.md), "Who did it"):
+    * **An object's blast names whoever broke it.** The effects its break spawns are its killer's
+      (FUN_00156300) and their damage areas name that owner as the attacker (FUN_0021ade0), so the blast
+      posts what a hit of the killer's own would. A barrel the player shot posts EVT_DAMAGED_BY_PC on each
+      member it hurts (a dodge by the mode's odds, below); one the member broke itself posts nothing (the
+      member is the attacker, 0x3e844), nor does one hit by nobody (`BF_TEST_HIT`, the trainer's `hit`).
+    * **A turret's bolt names nobody.** Its shooter is the turret's weapon, an object (FUN_0022bac0,
+      0x22bb84-0x22bb96), so the hit carries no character (`damage::Hit::attacker`) and posts nothing,
+      whoever runs the turret. The game's brain does post one event for it (under "What isn't the game's
+      yet" below); neither dodges.
 
   What each command mode's personality makes of the two (`common/ai/personality.xml`; the goal is drawn by
   weight, FUN_00054c40):
@@ -96,7 +106,8 @@
   played: a cutscene's hold or walk, `test_hold`, `BF_TEST_TARGET`'s first squadmate) takes no part: its hit posts
   nothing and its near miss asks nothing; a control switch clears a dodge asked of the member just taken over.
 
-  **What isn't the game's yet, and what went with the knock-down** (the review's list; the first two are not done):
+  **What isn't the game's yet, and what went with the knock-down** (the review's list; the first three are not
+  done):
   * A thrown grenade, gas cloud or bolt of an enemy, a level or no one names no attacker (above). In the game
     the blast's attacker is its thrower (the leads' reading: a member's own grenade draws nothing, 0x3e844): an
     enemy's would post EVT_DAMAGED (an enemy known), so the member would dodge by its mode's odds; here it takes
@@ -105,6 +116,14 @@
     here, so a Cover Me member dodges. The game also posts EVT_DAMAGED_NO_ENEMIES for it (0x3e8e4-0x3e95c: it
     posts none only for a thrower of the member's own squad), FOLLOW's priority 16 over EVT_DAMAGED_BY_PC's 15,
     whose goal is GOAL_INVESTIGATE_GUARD: the member investigates before it dodges, an SDM bot's first hit.
+  * A turret's bolt posts nothing here (#492: it names no character, above). In the game its attacker is the
+    turret's weapon (FUN_0022bac0), an object: not the member (0x3e844), and with no character interface
+    (vtable +0xec is 0 for an object that isn't a character, the code map's 0x112a10; 0x3e857-0x3e863), so
+    neither EVT_DAMAGED_BY_PC (0x3e891-0x3e8df) nor EVT_DAMAGED (0x3e9e4-0x3e9fc) comes. But it isn't null and
+    FUN_0004b9c0 says no for an object, so with no enemy known the handler goes on to post
+    EVT_DAMAGED_NO_ENEMIES (0x3e8ee-0x3e909), whose goal (FOLLOW's GOAL_INVESTIGATE_GUARD) the demo doesn't
+    make, as for the SDM bot above. Neither dodges. With an enemy known it posts the heavy / light events only,
+    which draw nothing in any squad mode.
   * Brain units that follow (play_brain.rs `follows`, the marines) and test map NPCs that follow
     (`follow::npc_follows`) used to sidestep a hit one time in three (`land_player_shot`'s draw, which `squad_ai`
     played); that is gone with it. What is left of their dodges is the near miss's (a following brain unit's under

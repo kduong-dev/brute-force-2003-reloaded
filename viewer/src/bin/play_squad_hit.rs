@@ -25,7 +25,13 @@
 //!  - the attacker is the victim itself (its own grenade): nothing (0x3e844). No attacker (a fall, a liquid,
 //!    the trainer's `hit`): nothing, and so for the demo's grenades, gas clouds, bolts and sonic rings thrown
 //!    by an enemy, a level or no one, which carry no thrower (`character_behind`; the game's blast names its
-//!    thrower, so an enemy's grenade would post EVT_DAMAGED: not done);
+//!    thrower, so an enemy's grenade would post EVT_DAMAGED: not done). Nor for a turret's bolt, whose
+//!    shooter is the turret's weapon, no character (FUN_0022bac0, 0x22bb84-0x22bb96: `Hit::attacker`,
+//!    #492): the game's handler goes on past the character tests, the weapon having no character interface,
+//!    and with no enemy known posts EVT_DAMAGED_NO_ENEMIES for it (0x3e8ee-0x3e909: it isn't null and
+//!    FUN_0004b9c0 says no for an object), which isn't modelled (below); neither dodges. An object's blast
+//!    names whoever broke it (its break's effects are his, FUN_00156300), so it posts what his own hit would
+//!    (#492: a barrel the player shot, EVT_DAMAGED_BY_PC; one the member broke itself, nothing);
 //!  - the attacker a character of a player-flag type (type+0x1a8 bit 0: the four, a deathmatch class, a
 //!    marine; controlled or under AI): EVT_DAMAGED_BY_PC (35, 0x3e891-0x3e8df);
 //!  - no enemy known: EVT_DAMAGED_NO_ENEMIES (30, GOAL_INVESTIGATE_GUARD: no dodge; not modelled here) and
@@ -161,7 +167,8 @@ pub fn character_behind(by: Option<Who>) -> Option<Who> {
 /// enemy and one with a brain take no part (the first has no brain on, the enemies' hits are
 /// play_enemies.rs `damaged`); nor does a member the demo's AI isn't stepping (`Player::held_in_place`: a
 /// cutscene's hold, a test hook's), whose dodge nothing would play; a hit with no attacker (a fall, a
-/// liquid, a grenade thrown by no one: `character_behind`) posts none of these events.
+/// liquid, a grenade thrown by no one: `character_behind`; a turret's bolt, `Hit::attacker`) posts none of
+/// these events.
 pub fn hit(u: &mut Player, game: &Game, cause: &chatter::Cause) {
     if u.dead || u.controlled || !u.in_squad() || u.brain.is_some() {
         return;

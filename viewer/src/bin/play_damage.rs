@@ -524,6 +524,13 @@ pub struct Hit {
     pub power: f32,
     /// who dealt it (None: a fall, a damage area)
     pub by: Option<Who>,
+    /// fired by a turret (#492): FUN_0022bac0 names a holder-less weapon's bolt after the weapon
+    /// object itself (bolt+0x48 = the turret, 0x22bb84-0x22bb96), so the record's attacker (+0x14,
+    /// which FUN_00224510 and FUN_0022c4d0 copy on) is an object, not a character. `by` is then the
+    /// body of the player running it, standing in where the demo needs a character (the victim's
+    /// brain, `brain::attacked`; the own side's share, which the game doesn't take for an object,
+    /// #494); the readers of the record's character attacker get none (`attacker`)
+    pub turret: bool,
     /// an instant ray's range falloff (FUN_00230040 -> FUN_00223780); 1 for anything else
     pub falloff: f32,
     /// a direct hit's FUN_00125940 (`Part`); None for a hit with no hit part (a blast's share and
@@ -557,8 +564,22 @@ pub struct Hit {
 impl Hit {
     /// A hit of `base` (`kind`, for the log) of damage type `damage_type`, with no other factor yet.
     pub fn new(base: f32, kind: &'static str, damage_type: i64) -> Self {
-        Hit { base, kind, skill: 1.0, power: 1.0, by: None, falloff: 1.0, part: None, friendly: 1.0, step: 1.0, difficulty: None, victim_skill: 1.0,
-              victim_power: 1.0, damage_type, vulnerability: 1.0, push: 0.0, melee: 1.0 }
+        Hit { base, kind, skill: 1.0, power: 1.0, by: None, turret: false, falloff: 1.0, part: None, friendly: 1.0, step: 1.0, difficulty: None,
+              victim_skill: 1.0, victim_power: 1.0, damage_type, vulnerability: 1.0, push: 0.0, melee: 1.0 }
+    }
+
+    /// Fired by a turret, when `turret` (`Hit::turret`, play_bolts.rs `Strike::turret`).
+    pub fn from_turret(mut self, turret: bool) -> Self {
+        self.turret = turret;
+        self
+    }
+
+    /// The record's attacker as the readers that take only a character see it (FUN_00157070's
+    /// cash, 0x15707d-0x15709f; FUN_00125ad0's hurt line; FUN_00125f40's killer; the brain's
+    /// EVT_DAMAGED_BY_PC and EVT_FRIEND_DEATH_NOISE, each testing the attacker's object type for 3):
+    /// `by`, or none for a turret's bolt, whose attacker is the turret object (`turret`).
+    pub fn attacker(&self) -> Option<Who> {
+        self.by.filter(|_| !self.turret)
     }
 
     /// A melee hit's factor (FUN_00123430's, but the hit part's: `struck`).
@@ -662,7 +683,9 @@ impl Hit {
             return;
         }
         let victim = format!("{}{}", unit_name(u), u.npc.map_or(String::new(), |n| format!(" (NPC {})", n.id)));
-        let mut s = format!("t {now:.2}: {} -> {victim}: {} {:.2}", self.by.map_or("-".into(), |w| who_name(w, game)), self.kind, self.base);
+        // (a turret's bolt: the turret, which the player whose body `by` is runs)
+        let by = self.by.map_or("-".into(), |w| if self.turret { format!("the turret {} runs", who_name(w, game)) } else { who_name(w, game) });
+        let mut s = format!("t {now:.2}: {by} -> {victim}: {} {:.2}", self.kind, self.base);
         if self.skill != 1.0 {
             s += &format!(" x the shooter's skill {:.2}", self.skill);
         }
