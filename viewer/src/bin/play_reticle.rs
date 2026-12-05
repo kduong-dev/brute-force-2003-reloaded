@@ -389,11 +389,12 @@ pub(super) fn head_point(u: &Player) -> Option<Vec3> {
 
 /// A held gun's muzzle (FUN_00232180): its hardpoint on the hand as posed, as play.rs's shots
 /// leave from it, the gun held at `mount` (its `in_hand`, or its `second_hand` in Tex's berserk);
-/// None while it isn't held there.
+/// None while it isn't held there. The hand as drawn: in the first-person view the arms are moved
+/// up into the picture, where the shots leave the muzzle (`first_person::drawn_world`, #484).
 fn muzzle(p: &Player, w: &HeldWeapon, mount: Option<(usize, Quat, Vec3)>) -> Option<Vec3> {
     let (hb, r, t) = mount?;
     let root = Mat4::from_rotation_translation(Quat::from_rotation_y(p.yaw), p.position + Vec3::Y * p.height);
-    Some((root * *p.last_world.get(hb)?).transform_point3(r * w.muzzle.point + t))
+    Some((root * *first_person::drawn_world(p).get(hb)?).transform_point3(r * w.muzzle.point + t))
 }
 
 /// The muzzle of the gun `p` holds in its hand: where an AI's muzzle corridor starts (FUN_00057360
