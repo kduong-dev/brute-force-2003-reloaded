@@ -258,9 +258,11 @@ pub fn pace(m: &mut Player, asked: i32) -> bool {
 /// it has an identified enemy contact, `Sensor::alerted`; #434): the ramp's PACE_STEP_SQUAD and the distances
 /// PACE_WALK_SQUAD and PACE_RUN_SQUAD. A test map NPC set to follow has them as a squad member's (#364: it runs
 /// the squad's follow in FOLLOW, so it should climb to the dash as the squad does), one set to fight by its alert
-/// state as a brain's; the squad's AI keeps its state at 0 (play_brain.rs `glance`).
+/// state as a brain's; the squad's AI keeps its state at 0 (play_brain.rs `glance`). **A 105's walk puts
+/// the brain in mode 7** (FUN_000182c0, play_script_walk.rs), so a squad member walking one has the
+/// plain record (the 1.0 s step, 3.2 m / 6.0 m; #337) whatever command mode the demo keeps for it.
 fn fast_pace(m: &Player) -> bool {
-    ((m.in_squad() || m.follow_set()) && matches!(m.command.mode, brain::Mode::Follow | brain::Mode::Wingman)) || m.sensor.alerted()
+    (((m.in_squad() || m.follow_set()) && matches!(m.command.mode, brain::Mode::Follow | brain::Mode::Wingman)) && m.script_walk.is_empty()) || m.sensor.alerted()
 }
 
 /// FUN_0004d840, the pace near the route's points, which FUN_0004d970 runs after it writes the
@@ -463,10 +465,11 @@ pub fn keep_point(u: &mut Player, g: &Graph, dt: f32) {
 /// #336 every other one: its walks home, its patrol's first leg, its pursuit and its attack's
 /// approach, play_goals.rs) or a test map NPC set to follow (`follow::npc_follows`, #364: its route
 /// code runs whichever side it's on; it only has a route while it follows) or to fight (#336: its
-/// attack's approach, a straight walk on the test map's floor, play_goals.rs `npc_fight`). The
+/// attack's approach, a straight walk on the test map's floor, play_goals.rs `npc_fight`) or a
+/// script's 105 walk (#337: the route is the event's, play_script_walk.rs, whoever walks it). The
 /// test map's dummies don't.
 pub fn walks_routes(u: &Player) -> bool {
-    (u.in_squad() && u.brain.is_none()) || u.brain.is_some() || u.follow_set() || u.npc.is_some_and(|n| n.fight)
+    (u.in_squad() && u.brain.is_none()) || u.brain.is_some() || u.follow_set() || u.npc.is_some_and(|n| n.fight) || !u.script_walk.is_empty()
 }
 
 /// A friend as FUN_00041870 looks at it: who, its side, its position, its own point, whether its
@@ -732,6 +735,31 @@ pub(super) fn start(m: &mut Player, g: &mut Graph, entries: Vec<Entry>, why: &st
     m.router.last = Some(me);
 }
 
+/// A 105's route (#337, play_script_walk.rs): the event's points copied into the brain's route as
+/// they are (0x17205b -> FUN_000182c0 -> FUN_00012680 -> FUN_00058c50: the list, its index 0, the
+/// brain's mode 7), logged with `why`. No search runs, the first entry isn't dropped (FUN_00041320
+/// belongs to the search's plan) and FUN_00025730's marks aren't made (the last point's
+/// `DESTINATION`, the jump's take-off put first); the route it replaces is reset, its corner point
+/// kept (brain+0x9dc), as `plan` and `start` do. The stuck handling's re-plan goes to the last
+/// entry's point (`dest`), as FUN_00042280 and FUN_00042490 read it off the route.
+pub(super) fn copy(m: &mut Player, g: &mut Graph, entries: Vec<Entry>, why: &str) {
+    let (me, own) = (m.position, m.router.own.point);
+    let corner = m.router.walker.take().and_then(|mut w| {
+        let c = w.corner;
+        w.reset(g);
+        c
+    });
+    let target = entries.first().map_or(Vec3::ZERO, |e| e.point.map_or(e.at, |p| g.nodes[p as usize].at));
+    m.router.dest = entries.last().and_then(|e| e.point).map(Dest::Point);
+    m.router.last = Some(me);
+    if log_level() > 0 {
+        println!("t {:.2}: {}: route ({why}) from ({:.1}, {:.1}, {:.1}), own point {}: {} entries, {:.1} m between its points: {}", m.sim_time, unit_name(m),
+                 me.x, me.y, me.z, label(g, own), entries.len(), g.route_length(&entries), list_entries(g, &entries));
+    }
+    let index = if entries.is_empty() { -1 } else { 0 };
+    m.router.walker = Some(Walker { entries, index, keep: true, best: f32::MAX, target, corner, ..Default::default() });
+}
+
 /// How the follow or Move To goes this frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Way {
@@ -934,7 +962,10 @@ fn blocker(m: &mut Player, mates: &[Mate], g: &mut Graph, dt: f32) {
 ///    of the squad (brain+0x3c4 bit 8 clear: the level's enemies, #336) whose target was seen in
 ///    the last second, GOAL_ATTACK_GUARD pushed for 6 s (FUN_00042620, play_goals.rs
 ///    `stuck_guard`: its goal done, the route with it), else the re-route (`reroute`,
-///    FUN_00042490).
+///    FUN_00042490). A character walking a cutscene's 105 (brain mode 7, `Player::script_walk`)
+///    never takes the guard: the push is a goal, and mode 7's goal goes on (#337); the game's re-route
+///    follows. Where the detour finds nothing for one, the demo's stopgap (play_script_walk.rs
+///    `straight`, not the game's) walks the rest of its points in straight lines instead.
 fn stuck(m: &mut Player, g: &mut Graph, dt: f32) {
     let me = m.position;
     let (cap, pushing) = (m.router.cap, m.router.asked >= 2);
@@ -996,7 +1027,14 @@ fn stuck(m: &mut Player, g: &mut Graph, dt: f32) {
     if detour(m, g) {
         return;
     }
-    if goals::stuck_guard(m) {
+    // (a 105's walker: the push FUN_00042620 makes is a goal, which a brain in mode 7 doesn't run, so
+    // its walk goes on; the game's re-route follows. The demo's stopgap takes its place where the
+    // search found nothing round what stops it, the ledge the demo has no pass over: `straight`)
+    if !m.script_walk.is_empty() {
+        if script_walk::straight(m, g) {
+            return;
+        }
+    } else if goals::stuck_guard(m) {
         m.router.drop_route(g);
         return;
     }

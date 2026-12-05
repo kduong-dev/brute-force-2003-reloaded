@@ -9,7 +9,8 @@ To walk routes ("The squad on routes" below, `src/bin/play_routes.rs`), steered 
 avoidance since #344 ("The steering", `src/bin/play_avoid.rs`); since the third (#336) the level
 characters' goals walk them too ("The enemies on routes", `src/bin/play_goals.rs`); since #383 their
 fallback from a target too close walks a route of another kind, the link walk ("The link walk",
-`Graph::away`, `src/bin/play_fallback.rs`). The script walks are #337; the Move To cursor's filter takes a point's valid bit from the graph
+`Graph::away`, `src/bin/play_fallback.rs`); since the fourth (#337) a cutscene's 105 walk is the brain's route walk on the
+event's points ("The script walks", `src/bin/play_script_walk.rs`). The Move To cursor's filter takes a point's valid bit from the graph
 ([squad.md](../squad/README.md)).
 
 Everything is read from default.xbe (static, not run): the route request FUN_000416a0, the search
@@ -30,6 +31,7 @@ waypoint trigger 0x202c50; every function is in [code-map.md](../code-map/ai.md)
 * [The door step and the corner hold (#346)](door-step-and-corner-hold.md)
 * [The enemies on routes (#336)](enemies-on-routes.md)
 * [The link walk: away from a target (#383)](link-walk.md)
+* [The script walks: a cutscene's 105 (#337)](script-walks.md)
 * [Lava](lava.md)
 * [Test hooks](test-hooks.md)
 * [Verified](verified.md)
