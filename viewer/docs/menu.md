@@ -330,12 +330,14 @@ deathmatch arenas / the squad deathmatch maps (as before #310), the pick being t
 catch the animations); `BF_MENU_GO=1` plays the picked map (on `multiplayer`: the picked mode's
 first map), or on EDITOR opens the map editor (the screenshot hook runs on into it);
 `BF_MUTE=1` keeps the front end silent (#447: the menu music, the menu sounds and the opening
-movies' sound start nothing; it was read only by the map's sound, so a muted run that reached the
-menus played the music on the PC), and `BF_SOUND_LOG=1` prints each front-end sound as
-`menu sound: menu music (BF_MUTE: not played)`. Checked on a bounded run
+and credits movies' sound start nothing; it was read only by the map's sound, so a muted run that
+reached the menus played the music on the PC), and `BF_SOUND_LOG=1` prints each front-end sound as
+`menu sound: menu music (BF_MUTE: not played)` (the movies' as `opening movie sound` and `credits
+movie sound`). Checked on a bounded run
 (`BF_MENU_PRESS="a@0.5;a@2.0" BF_MENU_FRAMES=80 BF_SOUND_LOG=1 BF_MUTE=1 BF_BACKGROUND=1`): the
 same binary with the mute check forced off logged the music and the sounds as spawned, with it
-none is.
+none is. That run skips the opening movies (`BF_MENU_PRESS` starts at the menu), so the movies'
+path, the opening's and the credits', is checked by reading the code only, not run.
 `BF_TEST_BACK=<n>` goes back to the menu after n frames of a map
 (of the map editor too; under `BF_CAPTURE` the first 60 frames of a run are its warm-up, uncaptured).
 `BF_MENU_PRESS=<key>@<s>[;...]` presses keys (`a`, `b`, `x`, `y`, `up`, `down`, `left`, `right`,

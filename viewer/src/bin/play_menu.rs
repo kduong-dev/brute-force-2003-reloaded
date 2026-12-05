@@ -1136,19 +1136,20 @@ fn leave_boot(mut commands: Commands, time: Res<Time>, done: Option<ResMut<BootD
         super::briefing::start(&mut commands, &mut next, r.mission, r.zone, r.list, r.then);
         return;
     }
-    let playing = next_movie(&mut commands, &mut opening, &mut images, &mut sources, &ui);
+    let playing = next_movie(&mut commands, &mut opening, &mut images, &mut sources, &ui, "opening movie sound");
     next.set(if playing { super::AppState::Intro } else { super::AppState::Menu });
 }
 
 /// Play the next opening movie with its sound (the last one's sound stops); false if none is left.
-fn next_movie(commands: &mut Commands, opening: &mut Opening, images: &mut Assets<Image>, sources: &mut Assets<AudioSource>, ui: &Ui) -> bool {
+/// `what` names the sound in `BF_SOUND_LOG` ("opening movie sound", or the credits').
+fn next_movie(commands: &mut Commands, opening: &mut Opening, images: &mut Assets<Image>, sources: &mut Assets<AudioSource>, ui: &Ui, what: &str) -> bool {
     let Some(clip) = opening.0.pop_front() else { return false };
     let Some(first) = clip.frames.image(0) else { return false };
     let image = images.add(first);
     commands.entity(ui.movie).insert((ImageNode::new(image.clone()), Visibility::Inherited));
     if let Some(a) = clip.audio {
         let sound = sources.add(AudioSource { bytes: Arc::from(a.into_boxed_slice()) });
-        if sound_started("opening movie sound") {
+        if sound_started(what) {
             commands.spawn((AudioPlayer::new(sound), PlaybackSettings::DESPAWN, BootPart, OpeningSound));
         }
     }
@@ -1173,7 +1174,7 @@ fn end_intro(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mouse: Res
     for e in &sounds {
         commands.entity(e).despawn();
     }
-    if !next_movie(&mut commands, &mut opening, &mut images, &mut sources, &ui) {
+    if !next_movie(&mut commands, &mut opening, &mut images, &mut sources, &ui, "opening movie sound") {
         next.set(super::AppState::Menu);
     }
 }
@@ -1222,7 +1223,7 @@ fn finish_credits(mut commands: Commands, asked: Option<Res<CreditsAsked>>, part
     match clip {
         Some(clip) => {
             opening.0.push_back(clip);
-            next_movie(&mut commands, &mut opening, &mut images, &mut sources, &ui);
+            next_movie(&mut commands, &mut opening, &mut images, &mut sources, &ui, "credits movie sound");
         }
         // (none: the menu opens again straight away)
         None => eprintln!("menu: no frames in ../decompiled/movies/{CREDITS} (see docs/menu.md)"),
