@@ -34,8 +34,9 @@
 //! and alphas each frame (the pings' fades, the portraits' flashes, the messages), so the alpha is
 //! not written into them. It is applied to what the UI hands the renderer: after Bevy's extract
 //! systems have made each node's quad or glyph run (`ExtractedUiNodes`), the ones that belong to a
-//! `HudRoot` (the HUD, the item box, the Squad Command menu and the hint lines: the four roots the
-//! cutscene's bars used to hide) have their alpha multiplied by the share the HUD's alpha comes to
+//! `HudRoot` (the HUD, the item box, the Squad Command menu, the hint lines and the cash display's
+//! popups, play_cash_display.rs: the five roots, the first four the ones the cutscene's bars used
+//! to hide) have their alpha multiplied by the share the HUD's alpha comes to
 //! on the demo's blend (`HudFade::drawn`). That is the game's own multiply too: each of a widget's
 //! draws takes the alpha, layer by layer, not the widget as a group.
 //!

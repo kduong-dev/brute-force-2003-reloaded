@@ -160,14 +160,24 @@ the VM's minus its gdb pauses: the popup's first frame is held 19 video frames):
   one popup that keeps its age, and the pulse at 1.93 s a popup of its own with the first still
   rising (the newest on top). The takes show no merge forming (take12's "+ 180" is whole in its
   first frame), so the rule is the code's (FUN_000b1bb0) and the unit tests'.
+* **The death camera and the HUD fade** (#249 and #86, the merged head, `BF_TEST_DIE=1` on the
+  tutorial at 30 fps): the dark red "- 3000" is there from the death's frame (low for two, then
+  up), rises over the orbiting camera and is out at 1.6 s, while the death's fade takes the
+  bars, the weapon panel and the item box over 1.70 s and leaves the radar and the popup whole,
+  as play_hud_fade.rs says of the popups (`HudRoot` nodes with no `DeathFade` mark).
+* **e34's rack objective** (the calculator's five DESTROYED signals sent by `BF_MAP=e34
+  BF_TRIGGER_FIRE="trigger_letterbox204,12,0.05;h_0ec7329b,6,1.0;...,6,2.2"`): the score
+  trigger pays 2000 x 0.6 and the green "+ 1200" rises above the radar, as take27 of #85 shows
+  (the popup there comes 2.2 s after the fifth rack, the demo's 1.74 s after the fifth signal).
 * **Regressions**: the captures of the tutorial (60 frames), sdm_e34 (45), e34's range spot (60)
-  and e40's fight before the kill (85) are identical frame by frame to main's build 234d1a7
+  and e40's fight before the kill (85) are identical frame by frame to main's build ad7042d
   (`python tools/capture_diff.py frames`: 0 differ); with the kill the only difference is the
-  popup's box (e40 at 15 fps, 90 frames: 2 differ, the capture's last two, the popup's two low
-  frames, in x 55-109, y 295-310: the "+ 300" and its shadow). `cargo
-  test` passes (594 in `bf_play`, 11 of them this module's: the place, the text and its width,
-  the colours, the rise and fade, a popup's life (the two low frames, 48 updates), the first
-  frames of the rise, merging, another's flavour, a penalty crossing zero, the ring's wrap, the
+  popup's box (e40 at 15 fps, 90 frames: 2 differ, the capture's last two, in x 55-109: the
+  "+ 300" low at y 295-310, then up at 275-290). `cargo test` passes (124 in the library, 604 in
+  `bf_play`, 14 of them this module's: the place, the text and its width, the colours, the rise
+  and fade, a popup's life (the two low frames, 48 updates), the first frames of the rise, the
+  low start at 60, 30 and 15 fps, frame times that are not the game frame, amounts in one
+  frame merging, merging, another's flavour, a penalty crossing zero, the ring's wrap, the
   newest on top).
 
 #### Not done, or guessed
