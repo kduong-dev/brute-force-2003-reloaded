@@ -41,7 +41,7 @@
     skill then refills, not the enemies' refill, and says its
     type's chatter lines (#357: as a member of the squad every line it's asked, the order line,
     the hand-over's, the hurt, kill and death lines, from its type's `chatter-library`; as an NPC
-    its hurt lines and death cry only), and its follow camera and death camera framing are its type's
+    its hurt lines and death cry only), and its follow camera's boom is its type's
     camera block (`CharacterType::camera`, FUN_0012eca0: sdm_shrike's Shrike Heavy 3.2 m at 1
     degree, its Hunter Lord 4 m at 5, the campaign's Shrikes 1.55 m at 10, so close that the
     body turns see-through with the camera's fade). Its portrait is its type's
@@ -61,7 +61,7 @@
     taken away, its view, the hooks' clock and the squad's inventory kept; the guns, blood and
     memory chip it left stay), and "Respawned" shows. The dead character's own clock stops, so
     the wait counts the hooks' clock on: hooks due during it or after run on time. Only on the
-    test map's floor (a level a test session loads keeps the main game's rule: the camera stays on
+    test map's floor (a level a test session loads keeps the main game's rule: the camera goes on circling
     the body), never for the editor's stand-in. `BF_TOOLS_LOG` prints "t 5.13: tex died alone:
     respawned after 4 s at [-0.00, -1.05, 8.00], its heading -0 deg". Respawned beside the memory
     chip it dropped (0.5 m ahead), it takes it at once.
