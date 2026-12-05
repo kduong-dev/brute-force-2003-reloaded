@@ -487,26 +487,30 @@ pub struct Filter {
     pub object_types: Vec<u32>,
 }
 
-/// The damage plate's own fields (class h_130818c0, vtable 0x396530: a proximity detector that
-/// hurts what's in it; its parser 0x1fa740 after the proximity detector's 0x1fa520, its
-/// constructor 0x1fa680 the defaults): while it's enabled, its update (0x1fa7e0) hands every
-/// occupant to FUN_001f8510, which deals `amount` x the falloff (FUN_001f8420) x dt of
+/// The damage plate's own fields (class h_130818c0, `trigger_damage_plate` 0xf7cee13f made by the
+/// factory FUN_0020a620 at 0x20acea: a 0x134-byte object, FUN_001fa890, vtable 0x3967c8; its
+/// parser FUN_001fa8f0 runs the plate detector's FUN_001f9d40, which reads `size`, and then these
+/// three): a plate detector that hurts what's in its box. While it's enabled, its update (0x1fa990)
+/// hands every occupant to FUN_001f8510, which deals `amount` x the falloff (FUN_001f8420) x dt of
 /// `damage_type` a second, from the trigger's place. The tutorial's trigger_damage_plate524:
-/// BALLISTIC 20, flat (take15: Tex 115 -> 102.7 in its second).
+/// BALLISTIC 20, flat (take15: Tex 115 -> 102.7 in its second). (#228 read it as a 5 m sphere,
+/// the other class's, 0x396530; the damage *sphere*, h_0adb4e81, isn't run: #488.)
 #[derive(Clone, Copy, Debug)]
 pub struct PlateDamage {
-    /// h_18499bb9 (+0x120; 0 by the constructor): the damage a second; a negative one heals
+    /// h_18499bb9 (+0x128; 0 by the constructor FUN_001fa890): the damage a second; a negative one heals
     /// instead (+0x54 raised, at most to +0x50, FUN_001f8510)
     pub amount: f32,
-    /// h_e022d922 (+0x124; 0): the falloff over the distance d from the trigger to the occupant,
-    /// against its radius r (vtable +0x64, 0x1f8890: +0x118), FUN_001f8420's jump table: 0 flat,
+    /// h_e022d922 (+0x12c; 0): the falloff over the distance d from the trigger to the occupant,
+    /// against its radius r (vtable +0x64, 0x1f8830: the larger of size.x and size.z, see
+    /// `Volume::falloff_radius`), FUN_001f8420's jump table: 0 flat,
     /// 1 (1 - d / r), 2 (1 - d / r)^2, 3 flat to r / 2 then 1 - 2 (d / r - 0.5); 0 beyond r
     pub falloff: i64,
-    /// `damage-type` (+0x128; 1, DTYPE_BALLISTIC, by the constructor)
+    /// `damage-type` (+0x130; 1, DTYPE_BALLISTIC, by the constructor)
     pub damage_type: i64,
 }
 
-/// What a detector watches: a plate's box or a proximity detector's sphere.
+/// What a detector watches: a plate's box or a proximity detector's sphere. The damage plate
+/// (`H_DAMAGE_PLATE`) watches a box too: it is a plate detector underneath.
 #[derive(Clone, Copy, Debug)]
 pub enum Volume {
     /// plate-detector: its `size` is the box's half-extents in the trigger's frame (the phantom
@@ -516,11 +520,25 @@ pub enum Volume {
     Sphere(f32),
 }
 
-/// The damage plate's element, h_130818c0 (vtable 0x396530, #228; see `PlateDamage`).
+impl Volume {
+    /// The radius the damage plate's falloff measures against (vtable +0x64): the damage plate's
+    /// 0x1f8830 returns the larger of its `size`'s x (+0x118) and z (+0x120), a proximity
+    /// detector's (0x1f8890, the damage sphere's too) its +0x118 radius.
+    pub fn falloff_radius(&self) -> f32 {
+        match self {
+            Volume::Plate(s) => s.x.max(s.z),
+            Volume::Sphere(r) => *r,
+        }
+    }
+}
+
+/// The damage plate's element, h_130818c0 (class `trigger_damage_plate`, vtable 0x3967c8, #228,
+/// the box's shape #487; see `PlateDamage`).
 pub const H_DAMAGE_PLATE: u32 = 0x1308_18C0;
-/// The damage plate's radius without a `radius` (m): its constructor's +0x118, 5.0 (0x1fa68d).
-/// The tutorial's gives none: its sphere is 5 m round (27.9, 17.4, 67.6), its `size` 4 2 4 unread.
-const DAMAGE_PLATE_RADIUS: f32 = 5.0;
+/// A plate's `size` without one (half-extents, m): the plate detector's constructor FUN_001f9950
+/// sets +0x118..+0x120 to 2 2 2 before the parser (todo/m09-axe-doors leads §10). All 19 of the
+/// data's damage plates carry a `size`, so this only stands for the game's default.
+const PLATE_DEFAULT_SIZE: f32 = 2.0;
 /// The damage plate's h_18499bb9 (+0x120, 0x1fa7a8): `PlateDamage::amount`.
 const H_PLATE_AMOUNT: u32 = 0x1849_9BB9;
 /// The damage plate's h_e022d922 (+0x124, 0x1fa783): `PlateDamage::falloff`.
@@ -644,7 +662,7 @@ pub enum Class {
     /// spawn-trigger (0x209250): see the H_ constants
     Spawn { template: u32, copy_name: u32, ai_point: u32, fade: f32, delay: f32, rearm: bool, member_check: bool },
     /// plate-detector, proximity-detector (FUN_001f8c90 and their own parsers); and the damage
-    /// plate h_130818c0 (a proximity detector, 0x1fa740: its sphere, and `damage`)
+    /// plate h_130818c0 (a plate detector, FUN_001fa8f0: its box, and `damage`)
     Detector { volume: Volume, filter: Filter, keep_when_disabled: bool, phantom: u32, damage: Option<PlateDamage> },
     /// radar-trigger (vtable 0x395168, parser 0x2071a0, handler 0x207230, #228): OPERATE gives its
     /// objects `radar-contact` (+0x40) with its time h_e2145a6c (+0x44, s) through FUN_0015b310;
@@ -978,9 +996,10 @@ fn class(e: &Element) -> Class {
             let s = floats(e.child(h("size")));
             Volume::Plate(if s.len() >= 3 { Vec3::new(s[0], s[1], s[2]) } else { Vec3::ONE })
         } else if tag == H_DAMAGE_PLATE {
-            // (a proximity detector: its parser reads `radius` alone, the data's `size` unread;
-            // the constructor's +0x118 is 5 m)
-            Volume::Sphere(float(e, h("radius"), DAMAGE_PLATE_RADIUS))
+            // (a plate detector underneath, FUN_001fa8f0 -> FUN_001f9d40: its `size` is the box's
+            // half-extents, no `radius` anywhere in the 19 plates)
+            let s = floats(e.child(h("size")));
+            Volume::Plate(if s.len() >= 3 { Vec3::new(s[0], s[1], s[2]) } else { Vec3::splat(PLATE_DEFAULT_SIZE) })
         } else {
             Volume::Sphere(float(e, h("radius"), 1.0))
         };

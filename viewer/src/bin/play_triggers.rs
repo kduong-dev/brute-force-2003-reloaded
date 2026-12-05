@@ -85,8 +85,8 @@
 //!    the mission (h_18f66101) or the zone, and names the zone to go to; the mission flow
 //!    (play_mission.rs) does the rest.
 //!  * radar-trigger and damage plate (#228, play_radar.rs and play_damage_plate.rs; 0x207230,
-//!    0x1fa7e0): OPERATE gives its objects a radar-contact and a blink time (the route's
-//!    waypoint blips); a proximity detector that hurts its occupants while it's enabled.
+//!    0x1fa990): OPERATE gives its objects a radar-contact and a blink time (the route's
+//!    waypoint blips); a plate detector that hurts its occupants while it's enabled.
 //!  * waypoint-trigger (#334, 0x202c50 -> FUN_00202ba0): OPERATE sets its `world-point`'s valid
 //!    bit to its `set-valid` (and +0x28 bit 0 to its h_06d92de9), -1 leaving it; play_nav.rs
 //!    applies it to the route graph (`take_waypoints`).
@@ -386,7 +386,7 @@ enum ClassState {
     /// (h_e78efbb2, type+0x1a8 bit 0) other than the demo's squad members' (whose spawns move the
     /// member, `spawn_copy`), what FUN_00209900 checks; `check` its h_0fa4f510 (+0xe4 bit 5)
     Spawn { armed: bool, rearm: bool, pending: f32, delay: f32, template: u32, copy_name: u32, fade: f32, copy: u32, member: Option<u32>, check: bool },
-    /// `damage`: a damage plate's amount, falloff and damage-type (+0x120-+0x128;
+    /// `damage`: a damage plate's amount, falloff and damage-type (+0x128-+0x130;
     /// play_damage_plate.rs)
     Detector { volume: Volume, filter: Filter, keep: bool, occupants: Vec<Occupant>, damage: Option<data::PlateDamage> },
     /// radar-trigger (#228): +0x40 the contact, +0x44 its time, +0x48 the cue (play_radar.rs)
@@ -794,7 +794,7 @@ fn start(mut commands: Commands, map: Res<MapLevel>, game: Res<GameData>, spawns
         for l in &tr.live {
             if let (ClassState::Detector { volume, filter, .. }, Some(m)) = (&l.state, l.t.transform) {
                 let what = match volume { Volume::Plate(s) => format!("plate +-{:.1} x {:.1} x {:.1}", s.x, s.y, s.z), Volume::Sphere(r) => format!("sphere r {r}") };
-                println!("detector {} at {:.1}: {what}, filter {}{}", tr.label(l.t.name), m.w_axis.truncate(), filter_text(filter, &tr),
+                println!("detector {} at {:.1} x axis {:.2}: {what}, filter {}{}", tr.label(l.t.name), m.w_axis.truncate(), m.x_axis.truncate(), filter_text(filter, &tr),
                          if l.enabled { "" } else { " (disabled)" });
             }
         }
@@ -2366,7 +2366,7 @@ impl Triggers {
         let inv = at.inverse();
         let now: Vec<u32> = actors.iter().filter(|a| passes(filter, a) && inside(*volume, &at, &inv, a)).map(|a| a.name).collect();
         self.occupancy(i, dt, &now, silent);
-        // a damage plate, enabled: its occupants hurt (0x1fa7e0 -> FUN_001f8510)
+        // a damage plate, enabled: its occupants hurt (0x1fa990 -> FUN_001f8510)
         if self.live[i].enabled {
             self.plate_damage(i, dt, actors);
         }

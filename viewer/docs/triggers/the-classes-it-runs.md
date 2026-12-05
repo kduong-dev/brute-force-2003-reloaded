@@ -28,7 +28,7 @@
 | level-over h_1f07be84 (1) | OPERATE with h_18f66101 (true by default) ends the mission (the game mode's "over" bit); without it ends the zone: a 0.5 s fade, the checkpoint save ("Saving Campaign..."), then the zone the last zone-trigger named (#226: `play_level_over.rs`, [mission.md](../mission.md)). The tutorial's fires at 8.93 s of its ending script | 0x207fe0, 0x207f70 |
 | zone-trigger (0) | OPERATE names the zone (its h_14b0089f, an archive) the next zone's end goes to (#226) | 0x207de0 |
 | radar (18) | OPERATE gives its objects their `radar-contact` and a blink time (#228: see "Radar-triggers") | 0x207230 |
-| damage plate h_130818c0 (1) | A proximity detector that hurts what's in it while it's enabled (#228: see "The damage plate") | 0x1fa7e0, FUN_001f8510 |
+| damage plate h_130818c0 (1) | A plate detector (a box of `size`) that hurts what's in it while it's enabled (#228, the box #487: see "The damage plate") | FUN_0020a620, FUN_001fa890, 0x1fa990, FUN_001f8510 |
 | subject relay h_0cb602d0 (0; 39-77 per multiplayer map) | Binds each event's subject to its targets, which then listen to it, and passes the event on (#278: see "Subject relays") | 0x201310, FUN_001fe6c0, FUN_001fea10 |
 | ai-trigger h_e035e1e6 (0; 591 in the campaign) | OPERATE hands its goal list to its objects' brains (a spawn-trigger's copy for a spawn-trigger), over what they do: e23's Supermutant bowls its Rollers (#428: see [AI triggers](ai-triggers.md)) | 0x204a30, FUN_00203830, 0x204ae0 |
 
