@@ -15,7 +15,7 @@ fire: your shots hit squadmates in the way (the weapon's damage, x0.7 on your ow
 / "Stop shooting at me!", 10% with a 30 s replay delay), and the crosshair turns green while its centre is on one (see **The crosshair's colours**). At 0 health a
 character dies: death cry (chatter e1213623: the game's CBT_DEAD handler FUN_00115f90 says it through FUN_00125f40 (0x125fb4) and the chatter gate (FUN_00140a60, 0x125fc9), or ed35ffae when the dying character's movement state +0x1f0 is 4, the state a landing leaves, FUN_0012b740: a death from a fall, inferred, the demo's for a fall's death; then the killer's kill line: [chatter.md](../chatter.md)), the body goes limp as the game's ragdoll ([ragdoll.md](../ragdoll.md), #259: a rigid body for each hit part and a small ball for each of their ancestors, joined with the game's joint limits, its masses, damping and 66 Hz step, every other bone, the face's among them, carried as it was at death; the level's invisible blockers and hinters don't hold a corpse: only a character's body meets them (until #471 a knocked-down living character's ragdoll kept them, #298; the demo's knock-down is gone); a body that stood still with no hit to kill it (a fall, a liquid, a Gas cloud's tick, `BF_TEST_DIE`) falls from the first frame, as the game's does (#366's take04, a Gas kill: mean speed 0.34, 0.47, 0.75, 0.97 m/s a frame apart; #259's 0.2 s hold is gone), and one that moved keeps its speed; a scenery area's kill, an Energy blast's and a damage plate's are thrown by their own records (a rack's blast 12.7 m/s, a plate's straight up) and a radiation barrel's cloud vaporises the body instead, no ragdoll ([ragdoll.md](../ragdoll.md), #366); a kill by a shot or a blast throws the body along it, 5-11 m at ~16 m/s the game's way (#307: two shoves the death asks for, and an up-kick a weak hit's body takes); a shot or a blast on a body moves it (a blast's shove throws a corpse's every body), and it bleeds where it's hit; `BF_TEST_DIE=<s>` drops the player dead at that time, once; `BF_TEST_DIE=1` at 1 s). Both their guns drop, the one in hand and the one on their back (the ragdoll's start drops whatever both slots hold, FUN_0014dfd0): each falls from where it was, thrown by half of what killed them plus a 1.5 m/s hop, and tumbles as a loose object (see "Pickups are loose"), then lies as a weapon pickup with the rounds it had (pickups.md "Weapon pickups", #17). Then the portrait greys out and the blip leaves
 the radar; if you die, the death camera circles your body and control passes to the next
-living member after 4 s (see **Death camera** below; `BF_TEST_KILL=<character>` makes the
+living member after 4 s (with nobody left it circles on; see **Death camera** below; `BF_TEST_KILL=<character>` makes the
 player shoot that member). The inventory is shared: the
 grenades go with control. Every portrait's tab shows its member's order (the follow arrows
 until one is given: see **Radar**, "The command tabs"); a speech icon appears inside the
@@ -78,3 +78,62 @@ flipped). The HUD is drawn by the main camera's child, the Vengar view's heat ca
 (play_vengar.rs, marked `IsDefaultUiCamera`), over the world and the heat figures, whatever the
 cameras' order. `BF_NO_HUD=1` hides it. Ammo, the switch hint and the crosshair's
 size and hiding: see **Ammo, reload and the crosshair** below.
+
+**The HUD when the controlled character dies** (#86; `play_hud_fade.rs`, `play_hud.rs`). Three of the
+game's HUD widgets fade out when their character is dead, by one rule: the bars panel (the health and
+stamina box, widget 0xb83c0), the weapon panel (0xcc710) and the item box (0xabc60, **The item box and
+the item list**) each write a fade rate of 127 a second while the character's dead bit is set, and a
+fade level of 255 with no rate while it isn't, every frame. FUN_000ba730 takes rate x dt off the level,
+truncated to a whole level (5 a frame at the game's 30, a straight line from 255 to 0 in 51 frames,
+**1.70 s from the death's frame**), and every widget's draw takes its level (FUN_000bb170), so what a
+panel draws goes with it and nothing else does.
+
+* **What fades:** the bars panel (its frame, the + and bolt icons, the health and stamina fills and the
+  stamina's trail), the weapon panel (its sprite, its icon, its name and its count) and the item box.
+  **What doesn't:** the radar with its portraits, health channels and tabs, the name labels, the
+  message line, the hint lines, the popups and the crosshair have no such test.
+* **Nothing fades back in by itself.** Each squad member's HUD entry has panels of its own, held at 255
+  while he lives, so the next member's HUD is whole on the hand-over's first frame (the controlled
+  player is alive again: `HudFade::death` is 1 at once, as it is after a test-map respawn), and with
+  nobody left the panels stay out through the squad-dead countdown and the end fade.
+* **The weapon panel from the death frame:** the dead character's guns are dropped, so every row finds
+  no gun (0xcb970, FUN_000cbec0's state 0): the count and the name are gone from the death's frame, the
+  panel sprite is white (never red), and the icon is the slot holder's placeholder (0x14bb00:
+  h_fcb4089a when the holder's class byte +0x36 is set, h_e04f3602 for +0x35, else h_124a376e; 64 wide
+  for a holder that takes pistols, else 128, 64 tall, in (0x44, 0x5a, 0x8a) at 150 / 255 alpha through
+  the tint program as the red panel is). Only the held slot's row shows (Friendly Fire 2 frame 1700: a
+  dark navy rifle shape in the panel, no count). The placeholder is drawn for the death only: the
+  game's other no-gun looks (a weapon pickup's empty hand, an empty slot) are not done.
+* **How it is drawn:** `HudFade::death` is stepped once a frame by `play_hud_fade.rs` `collect` (after
+  the frame's deaths and hand-overs) from the same rate as the item box's (`DEATH_FADE_RATE`,
+  `itembox::DEATH_FADE_RATE`, 150 levels a second; the demo's steps are continuous, the game's whole
+  levels, the same line at 30 a second). The panels' nodes are marked `hud::DeathFade`; while the level
+  is under 1 they and what hangs from them are collected, and `apply` multiplies their extracted alpha
+  by the level to the HUD fade's blend power (1.4: the console blends the stored values, Bevy blends in
+  linear light, [cutscenes.md](../cutscenes.md) "The HUD fades with the bars"). The item box fades
+  itself (`b.fade`, not through `apply`) and takes the same blend for its death factor
+  (`hud_fade::drawn_level`, the one place the power is taken), so the three widgets the game fades by one
+  rule read alike (the box drawn at the plain level, as the first round had it, read 0.63 to the bars
+  panel's 0.50 a second after the death in the tester's check).
+* **Checked against the recording** (`Friendly Fire 2 + Death Cam.mp4`, Brutus dying at frame 1700): the
+  stamina fill's strength over the picture behind it is 0.93 / 0.83 / 0.69 / 0.55 / 0.41 / 0.25 / 0.11 /
+  0.03 / 0 at 0.117 / 0.267 / 0.517 / 0.767 / 1.017 / 1.267 / 1.517 / 1.667 / 1.717 s, a straight line
+  within 0.02 of 1 - t / 1.70; the frame, both icons, the weapon panel and the item box go with it, gone
+  by frame 1803. The demo on `BF_MAP=sdm_e34 BF_CHARACTER=0 BF_TEST_GOTO=15.3,37,15.0,29 BF_TEST_DIE=1
+  BF_CAPTURE_FPS=30`, the stamina fill against the same scene with `BF_NO_HUD=1`: 0.90 / 0.86 / 0.74 /
+  0.61 / 0.45 / 0.29 / 0.10 / 0 / 0 at the same times, so within 0.03 at the ends and up to 0.06 over
+  in the middle: the blend power is the letterbox fade's fit (1.4), a compromise between the HUD's
+  parts and what is behind them (`BLEND_POWER`'s doc), and this part over this rock wants a little
+  more. The item box's orange icon on the same run, measured the same way: 0.91 / 0.85 / 0.69 / 0.53 /
+  0.47 / 0.33 / 0.13 / 0 / 0, within -0.03 and +0.08 of the recording's curve (at the plain level it was
+  0.93 / 0.87 / 0.75 / 0.65 / 0.50 / 0.34 / 0.15 / 0 / 0, up to 0.10 over); against the stamina fill it
+  is up to 0.08 either way, which the two parts' own colours and backdrops account for (the same drawn
+  alpha reads a different strength over a different colour). The hand-over on sdm_e34 shows the next member's panels whole on the cut's first
+  frame; the tutorial's take05 repro (`BF_SCRIPT=off BF_MAP=tutorial
+  BF_TEST_GOTO=32.67,93.70,12.74,92.06 BF_TEST_GO_AT=99 BF_TEST_DIE=1`) keeps them out to the "SQUAD
+  KILLED" card; the test map's respawn (`bf_play --test` with `BF_NO_SQUAD=1 BF_TEST_DIE=1`) brings them
+  back whole. The scenes with no death (e34 and sdm_e34, 75 frames) are the same frames as before to the
+  pixel.
+* **Not done:** the red (the health frame blinking red through the fade, the hit's chevrons and the red
+  wash over the picture: #142, #153, #176), and the pickup's empty-hand and empty-slot placeholders.
+  `BF_HUD_FADE_LOG=1` prints the death fade's level (and the share it is drawn at) each frame it changes.

@@ -153,7 +153,9 @@ const SOUND_CLOSE: u32 = 0xEF4B_D74D;
 /// (the watch log's clk: 673615 ms at the death) after the death; the picture froze twice just
 /// after it (the game hitched 0.15 and 0.18 s, the fade taking a bigger step after each), then
 /// fell about 5 levels a frame (0.52-0.55 of full a second of video, the game at 0.9 speed).
-const DEATH_FADE_RATE: f32 = 150.0 / 255.0;
+/// The bars panel's and the weapon panel's widgets write the same rate (0xb83f9, 0xcc90e), and `hud_fade`
+/// fades them by it (#86).
+pub(super) const DEATH_FADE_RATE: f32 = 150.0 / 255.0;
 
 // ---- the messages (the HUD entry's message line, its widget +0x114) ----
 
@@ -1120,10 +1122,10 @@ fn slot_at(s: usize, open: f32) -> Vec2 {
 
 /// The widget drawn: each slot's frame at its place and shown or hidden, its alpha (the box at
 /// full; a list slot open^3, FUN_000ac500; both times the widget's fade level, FUN_000bb170's
-/// parent's share: the death fade), its stack's icon (its type's h_e5ec3f1f; grey while
-/// the character can't use it now, FUN_000ace10's flag), name (the type's stringtable-name) and
-/// count (from 2 up: 0xacbd0's `cmp word [item+0x1a], 1; jle`) in the blue or the red, and NEW
-/// (0xad0c0's blink and fade).
+/// parent's share: the death fade, on the HUD fade's blend like the two panels', `drawn_level`), its
+/// stack's icon (its type's h_e5ec3f1f; grey while the character can't use it now, FUN_000ace10's
+/// flag), name (the type's stringtable-name) and count (from 2 up: 0xacbd0's `cmp word [item+0x1a], 1;
+/// jle`) in the blue or the red, and NEW (0xad0c0's blink and fade).
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn draw(boxed: Res<ItemBox>, player: Res<Player>, mut game: ResMut<GameData>, kits: Option<Res<GrenadeKits>>, mut images: ResMut<Assets<Image>>,
         mut cache: ResMut<HudImages>, menu: Res<super::squad_menu::SquadMenu>,
@@ -1137,7 +1139,8 @@ fn draw(boxed: Res<ItemBox>, player: Res<Player>, mut game: ResMut<GameData>, ki
     // (the widget's alpha under the Squad Command menu, FUN_000c17c0 at 0xabdb5: gone as the menu
     // fades in, none while the Move To cursor is up, #319)
     let share = menu.hud_share();
-    let alpha = |s: usize| b.fade * share * if s == 0 { 1.0 } else { b.open * b.open * b.open };
+    let fade = super::hud_fade::drawn_level(b.fade);
+    let alpha = |s: usize| fade * share * if s == 0 { 1.0 } else { b.open * b.open * b.open };
     for (part, mut vis, node, img, text) in &mut parts {
         let set_vis = |v: &mut Visibility, on: bool| { let want = if on { Visibility::Inherited } else { Visibility::Hidden }; if *v != want { *v = want; } };
         match *part {

@@ -1528,9 +1528,10 @@ pub const H_LIQUID_OBJECT: u32 = 0x0436_6A6A;
 /// The squad's walk .. `h_e42d50a5` differ per character (Brutus `3.4 7 0`, Flint `3.2 1 0`),
 /// dead is `3.5 5 0` for all four and snipe `0.001 0 0`. The type loader (0x12f129-0x12f1c5,
 /// FUN_0012eca0) reads each as (distance m, elevation degrees, yaw degrees): a direction (sin yaw
-/// cos el, sin el, cos yaw cos el) and a distance; only walk is read alive, dead dead (0x12834f,
-/// 0x12838b: the follow camera's boom, play_camera.rs `boom_of`). The demo's death camera reads
-/// `dead` its own way, as (height, distance back, unused).
+/// cos el, sin el, cos yaw cos el) and a distance; only walk is read alive (0x12834f: the follow
+/// camera's boom, play_camera.rs `boom_of`). `dead` is never read: the follow camera asks a
+/// character for its offsets only while it lives (FUN_000702a0 at 0x70411), and the death camera
+/// is 3.0 m at 5 degrees on constants of its own (play_camera.rs `update_dead`, #249).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CameraOffsets {
     pub walk: [f32; 3],
@@ -1539,7 +1540,7 @@ pub struct CameraOffsets {
     pub ready: [f32; 3],
     /// h_e42d50a5: the fifth mode (name not recovered; the same as walk for the squad)
     pub h_e42d50a5: [f32; 3],
-    /// offset-dead (hash f13fb0c4): the death camera's framing of the body
+    /// offset-dead (hash f13fb0c4): parsed, and read by nothing in the game (see above)
     pub dead: [f32; 3],
     pub snipe: [f32; 3],
 }

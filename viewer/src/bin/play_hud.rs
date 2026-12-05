@@ -663,6 +663,9 @@ struct HudGen {
     /// through the tint program in `PANEL_RED`; `update_hud_widgets` swaps them by each slot's
     /// blink (`AmmoBlink`)
     panel: Option<[Handle<Image>; 2]>,
+    /// the three no-gun icons (`PLACEHOLDER_ICONS`) in `PLACEHOLDER_RGB` through the tint program; None
+    /// where the texture isn't found
+    placeholders: [Option<Handle<Image>>; 3],
 }
 
 /// An image from a texture's RGBA texels, in the library's order (bottom row first, so a node
@@ -1168,6 +1171,27 @@ pub struct HudSetup;
 #[derive(Component)]
 pub(super) struct HudRoot;
 
+/// A node of the bars panel (the health and stamina box, widget 0xb83c0) or of the weapon panel (0xcc710):
+/// what the controlled character's death fades out, 255 to 0 in 1.70 s from the death's frame, and
+/// the next member's HUD has whole (play_hud_fade.rs, #86). Everything that hangs from it fades with it.
+/// The radar, the portraits, the labels, the messages and the crosshair aren't marked: they don't.
+#[derive(Component)]
+pub(super) struct DeathFade;
+
+/// The weapon panel row's "no gun" icons (0x14bb00, the slot holder's placeholder, bound by FUN_000cbec0
+/// for a row with no gun; all in textures-common): h_fcb4089a when the holder's class byte +0x36 (cannons)
+/// is set, h_e04f3602 for +0x35 (rifles), else h_124a376e (what the type's `limit-weapon` leaves of the
+/// holder's table, `weapon_pickups::holder_takes`). The death drops the character's guns, so its rows
+/// show these, dark, for the 1.70 s they take to fade (Friendly Fire 2 frame 1700: a dark navy rifle
+/// shape in the panel, no count).
+const PLACEHOLDER_ICONS: [u32; 3] = [0xFCB4_089A, 0xE04F_3602, 0x124A_376E];
+/// The no-gun icon's colour (FUN_000b8860's bytes 44 5a 8a, 0xcbbd0), through the sprite tint program
+/// as the panel's red is (`tinted`).
+const PLACEHOLDER_RGB: [u8; 3] = [0x44, 0x5A, 0x8A];
+/// The no-gun icon's alpha: the row's alpha x 150 / 255 (0xcbbd0, [0x3a522c] = 150; the gun's own icon
+/// is drawn at 255).
+const PLACEHOLDER_ALPHA: f32 = 150.0 / 255.0;
+
 /// Whether the map editor has the HUD hidden, kept by play_editor.rs `edit_view` (its edit mode,
 /// and its camera's flight back to play). What draws only with the HUD that the game draws it
 /// over (the scope's frame and Flint's overlay, play_scope_view.rs) reads this, not each
@@ -1288,6 +1312,7 @@ fn setup_hud(mut commands: Commands, mut game: ResMut<GameData>, mut images: Res
         gen.fills[c] = fills.entry(ch.fill).or_insert_with(|| fill_images(game, &mut images, ch.fill)).clone();
     }
     gen.icons = portrait::ICON_TEXTURES.map(|id| tinted(game, &mut images, id, portrait::ICON_RGB).unwrap_or_default());
+    gen.placeholders = PLACEHOLDER_ICONS.map(|id| tinted(game, &mut images, id, PLACEHOLDER_RGB));
     game.load_textures_for(&super::data_dir(), "tutorial", TUTORIAL_BAR);
     let tutorial = game.texture_rgba(TUTORIAL_BAR).map(|(w, h, px)| {
         let mut piece = |cols: (u32, u32), red: bool| images.add(tutorial_piece(w, h, &px, cols, red));
@@ -1344,10 +1369,10 @@ fn setup_hud(mut commands: Commands, mut game: ResMut<GameData>, mut images: Res
         let (top, high) = (TB_AT.1, (TB_ROWS.1 - TB_ROWS.0) as f32);
         let left_x = TB_AT.0 + piece(TB_ICONS);
         let mid_x = left_x + piece(TB_LEFT);
-        commands.spawn((ChildOf(screen), at(TB_AT.0, top, piece(TB_ICONS), high), ImageNode::new(t.icons)));
+        commands.spawn((ChildOf(screen), at(TB_AT.0, top, piece(TB_ICONS), high), ImageNode::new(t.icons), DeathFade));
         for (k, (cols, x)) in [(TB_LEFT, left_x), (TB_MIDDLE, mid_x), (TB_RIGHT, mid_x + piece(TB_MIDDLE))].into_iter().enumerate() {
             let node = commands.spawn((ChildOf(screen), at(x, top, piece(cols), high), ImageNode::new(t.pieces[k].clone()).with_color(glass),
-                                       FrameBlink(t.pieces[k].clone(), t.red[k].clone()))).id();
+                                       FrameBlink(t.pieces[k].clone(), t.red[k].clone()), DeathFade)).id();
             if let Some(p) = [None, Some(SquadPart::FrameMiddle), Some(SquadPart::FrameRight)][k] {
                 commands.entity(node).insert(p);
             }
@@ -1355,40 +1380,40 @@ fn setup_hud(mut commands: Commands, mut game: ResMut<GameData>, mut images: Res
         let row = |i: usize| (TB_AT.1 + (TB_BAR_ROWS[i].0 - TB_ROWS.0) as f32, (TB_BAR_ROWS[i].1 - TB_BAR_ROWS[i].0) as f32);
         let ((hy, hh), (sy, sh)) = (row(0), row(1));
         let full = piece(TB_BAR_COLS);
-        commands.spawn((ChildOf(screen), at(BAR_X, hy, full, hh), fill(&red), SquadPart::PlayerHealth));
+        commands.spawn((ChildOf(screen), at(BAR_X, hy, full, hh), fill(&red), SquadPart::PlayerHealth, DeathFade));
         // the stamina bar's trail (the lost part, in the plain texture) under its fill
-        commands.spawn((ChildOf(screen), at(BAR_X, sy, 0.0, sh), fill(&blue), SquadPart::StaminaTrail, Visibility::Hidden));
-        commands.spawn((ChildOf(screen), at(BAR_X, sy, full, sh), fill(&Some(stamina_fill.clone())), SquadPart::PlayerStamina));
+        commands.spawn((ChildOf(screen), at(BAR_X, sy, 0.0, sh), fill(&blue), SquadPart::StaminaTrail, Visibility::Hidden, DeathFade));
+        commands.spawn((ChildOf(screen), at(BAR_X, sy, full, sh), fill(&Some(stamina_fill.clone())), SquadPart::PlayerStamina, DeathFade));
     } else {
     match bar_frame {
         Some(f) => {
             // see-through glass, as in the capture: a faint blue tint inside, the frame over it
-            commands.spawn((ChildOf(screen), at(67.0, 42.0, 202.0, 33.0), BackgroundColor(Color::srgba(0.15, 0.3, 0.7, 0.18))));
+            commands.spawn((ChildOf(screen), at(67.0, 42.0, 202.0, 33.0), BackgroundColor(Color::srgba(0.15, 0.3, 0.7, 0.18)), DeathFade));
             commands.spawn((ChildOf(screen), at(BAR_FRAME_AT.0, BAR_FRAME_AT.1, BAR_FRAME_SIZE.0, BAR_FRAME_SIZE.1),
-                            ImageNode::new(f).with_color(Color::srgba(1.0, 1.0, 1.0, BAR_FRAME_ALPHA))));
+                            ImageNode::new(f).with_color(Color::srgba(1.0, 1.0, 1.0, BAR_FRAME_ALPHA)), DeathFade));
         }
         None => {
             commands.spawn((ChildOf(screen), BackgroundColor(Color::srgba(0.08, 0.18, 0.45, 0.45)), BorderColor(HUD_BLUE),
-                            Node { border: UiRect::all(Val::Px(1.5)), ..at(64.0, 40.0, 208.0, 37.0) }));
+                            Node { border: UiRect::all(Val::Px(1.5)), ..at(64.0, 40.0, 208.0, 37.0) }, DeathFade));
         }
     }
     // (without the tutorial's picture: the frame built from its corner, a fixed length)
     // each bar fills its channel's open interior, its icon level with it
     let ((health_y, health_h), (stamina_y, stamina_h)) = (bar_channel(0), bar_channel(1));
     let (bar_x, bar_w) = bar_span();
-    commands.spawn((ChildOf(screen), at(bar_x, health_y, bar_w, health_h), fill(&red), SquadPart::PlayerHealth));
-    commands.spawn((ChildOf(screen), at(bar_x, stamina_y, bar_w, stamina_h), fill(&blue)));
-    commands.spawn((ChildOf(screen), at(49.0, health_y + health_h * 0.5 - 6.5, 13.0, 13.0), image(&plus, Color::WHITE)));
-    commands.spawn((ChildOf(screen), at(50.0, stamina_y + stamina_h * 0.5 - 8.0, 12.0, 16.0), image(&bolt, PALE)));
+    commands.spawn((ChildOf(screen), at(bar_x, health_y, bar_w, health_h), fill(&red), SquadPart::PlayerHealth, DeathFade));
+    commands.spawn((ChildOf(screen), at(bar_x, stamina_y, bar_w, stamina_h), fill(&blue), DeathFade));
+    commands.spawn((ChildOf(screen), at(49.0, health_y + health_h * 0.5 - 6.5, 13.0, 13.0), image(&plus, Color::WHITE), DeathFade));
+    commands.spawn((ChildOf(screen), at(50.0, stamina_y + stamina_h * 0.5 - 8.0, 12.0, 16.0), image(&bolt, PALE), DeathFade));
     }
 
     // ---- weapons, top right ----
     for row in 0..WEAPON_ROWS {
         let y = 43.0 + 45.0 * row as f32;
-        commands.spawn((ChildOf(screen), at(463.0, y, 128.0, 32.0), image(&panel, Color::WHITE), Part::Panel(row), Visibility::Hidden));
-        commands.spawn((ChildOf(screen), at(463.0, y - 25.0, WEAPON_ICON[0], WEAPON_ICON[1]), flipped(Handle::default()), Part::Icon(row), Visibility::Hidden));
-        commands.spawn((ChildOf(screen), game_text("", WEAPON_NAME_X, y - WEAPON_NAME_UP, WEAPON_NAME_CAP, AMMO_ORANGE, Align::Left), Part::Name(row), Visibility::Hidden));
-        commands.spawn((ChildOf(screen), game_text("", 475.0, y + 9.0, 14.0, AMMO_ORANGE, Align::Left), Part::Ammo(row), Visibility::Hidden));
+        commands.spawn((ChildOf(screen), at(463.0, y, 128.0, 32.0), image(&panel, Color::WHITE), Part::Panel(row), Visibility::Hidden, DeathFade));
+        commands.spawn((ChildOf(screen), at(463.0, y - 25.0, WEAPON_ICON[0], WEAPON_ICON[1]), flipped(Handle::default()), Part::Icon(row), Visibility::Hidden, DeathFade));
+        commands.spawn((ChildOf(screen), game_text("", WEAPON_NAME_X, y - WEAPON_NAME_UP, WEAPON_NAME_CAP, AMMO_ORANGE, Align::Left), Part::Name(row), Visibility::Hidden, DeathFade));
+        commands.spawn((ChildOf(screen), game_text("", 475.0, y + 9.0, 14.0, AMMO_ORANGE, Align::Left), Part::Ammo(row), Visibility::Hidden, DeathFade));
     }
 
     // ---- radar, bottom left (centre 121, 368): disc, view cone, frame, player, portrait; in
@@ -1844,6 +1869,20 @@ fn update_hud_widgets(
         place.is_finite().then_some(place)
     };
     let regen_word = game.0.strings.get(&S_REGEN).cloned().unwrap_or("Regen".into());
+    // the controlled character's death (the editor's stand-in counts as dead and has no panel to
+    // change): its guns are dropped, so every row finds no gun (0xcb970, FUN_000cbec0's state 0): the
+    // panel sprite stays, white, the name and the count are hidden and the icon is the holder's
+    // placeholder, 64 wide for a holder that takes pistols (+0x34) and 128 else, 64 tall (0xcbbd0).
+    // Only the held slot's row is drawn: the demo's choice. Friendly Fire 2's panel, with no weapon list
+    // up, has the one row; where the list is up at the death (the e05 turret recipe lists both guns when
+    // the turret's view ends) the game's second row would show its placeholder too, which isn't drawn (#86)
+    let dead = player.dead && !player.stand_in;
+    let no_gun = if dead {
+        let [pistol, rifle, cannon] = super::weapon_pickups::holder_takes(&game.0, &player, player.weapon);
+        (if cannon { 0 } else if rifle { 1 } else { 2 }, if pistol { 64.0 } else { 128.0 })
+    } else {
+        (2, 128.0)
+    };
     // the switch hint (play_ammo.rs's SwitchHint) names the other weapon
     let other = (l.weapons.len() > 1).then(|| &l.weapons[(player.weapon + 1) % l.weapons.len()].def.label).filter(|_| switch_hint.0);
     let switch_to = game.0.strings.get(&S_SWITCH_TO).cloned().unwrap_or("switch to %s.".into());
@@ -1861,6 +1900,39 @@ fn update_hud_widgets(
             }
         };
         match *part {
+            Part::Panel(r) | Part::Icon(r) | Part::Name(r) | Part::Ammo(r) if dead => {
+                match *part {
+                    Part::Panel(_) => {
+                        show(&mut vis, r == 0);
+                        if let (Some(mut img), Some([white, _])) = (img, gen.panel.as_ref()) {
+                            if img.image != *white {
+                                img.image = white.clone();
+                            }
+                        }
+                    }
+                    Part::Icon(_) => {
+                        let h = gen.placeholders[no_gun.0].clone();
+                        show(&mut vis, r == 0 && h.is_some());
+                        if let Some(mut n) = node {
+                            let (width, height) = (Val::Percent(no_gun.1 / 6.4), Val::Percent(64.0 / 4.8));
+                            if n.width != width || n.height != height {
+                                n.width = width;
+                                n.height = height;
+                            }
+                        }
+                        if let (Some(mut img), Some(h)) = (img, h) {
+                            if img.image != h {
+                                img.image = h;
+                            }
+                            let c = Color::srgba(1.0, 1.0, 1.0, PLACEHOLDER_ALPHA);
+                            if img.color != c {
+                                img.color = c;
+                            }
+                        }
+                    }
+                    _ => show(&mut vis, false),
+                }
+            }
             Part::Panel(r) | Part::Icon(r) | Part::Name(r) | Part::Ammo(r) => {
                 let Some(&w) = order.get(r) else { show(&mut vis, false); continue };
                 // (a weapon pickup's release to its grab: nothing in the hand, the held row's panel

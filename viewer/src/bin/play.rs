@@ -3541,8 +3541,7 @@ fn kind_name(kind: u32, game: &Game) -> String {
     }
 }
 
-/// `p`'s camera block (`CameraOffsets`: its follow camera's boom, play_camera.rs `boom_of`, and
-/// the death camera's framing, play_deathcam.rs): a squad type's by its name
+/// `p`'s camera block (`CameraOffsets`: its follow camera's boom, play_camera.rs `boom_of`): a squad type's by its name
 /// (`Game::character_camera`, which a squad deathmatch map's library sets), a type of its own's
 /// its type's (`CharacterType::camera`: FUN_0012eca0 reads the type's; #302, a test map squad
 /// member may be any type). None without one.

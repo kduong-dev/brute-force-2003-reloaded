@@ -794,7 +794,8 @@ names.
 * With `BF_TRIGGER_LOG=1` the trigger runtime logs the script-, letterbox- and warp-triggers'
   actions, the 103s' signals and the warps.
 * `BF_HUD_FADE_LOG=1`: the HUD's alpha, its blended share and the node count each time it
-  changes (the bars going in or out).
+  changes (the bars going in or out), and the death fade's level (#86, [play/health-and-hud.md](play/health-and-hud.md))
+  the same way.
 * `BF_TITLE_LOG=1` and `BF_TITLE_AT=<s>`: the mission title card's log and a start of its clock
   at s ("The mission title card" above).
 * `BF_NO_FADE=1` (play_mission.rs, #266): no fade from black at a level's start; since #390 none
