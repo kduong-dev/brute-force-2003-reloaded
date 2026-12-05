@@ -1873,7 +1873,9 @@ fn update_hud_widgets(
     // change): its guns are dropped, so every row finds no gun (0xcb970, FUN_000cbec0's state 0): the
     // panel sprite stays, white, the name and the count are hidden and the icon is the holder's
     // placeholder, 64 wide for a holder that takes pistols (+0x34) and 128 else, 64 tall (0xcbbd0).
-    // Only the held slot's row shows (the list isn't up), as the recording's panel does (#86)
+    // Only the held slot's row is drawn: the demo's choice. Friendly Fire 2's panel, with no weapon list
+    // up, has the one row; where the list is up at the death (the e05 turret recipe lists both guns when
+    // the turret's view ends) the game's second row would show its placeholder too, which isn't drawn (#86)
     let dead = player.dead && !player.stand_in;
     let no_gun = if dead {
         let [pistol, rifle, cannon] = super::weapon_pickups::holder_takes(&game.0, &player, player.weapon);

@@ -111,7 +111,10 @@ panel draws goes with it and nothing else does.
   is under 1 they and what hangs from them are collected, and `apply` multiplies their extracted alpha
   by the level to the HUD fade's blend power (1.4: the console blends the stored values, Bevy blends in
   linear light, [cutscenes.md](../cutscenes.md) "The HUD fades with the bars"). The item box fades
-  itself (`b.fade`), without the power.
+  itself (`b.fade`, not through `apply`) and takes the same blend for its death factor
+  (`hud_fade::drawn_level`, the one place the power is taken), so the three widgets the game fades by one
+  rule read alike (the box drawn at the plain level, as the first round had it, read 0.63 to the bars
+  panel's 0.50 a second after the death in the tester's check).
 * **Checked against the recording** (`Friendly Fire 2 + Death Cam.mp4`, Brutus dying at frame 1700): the
   stamina fill's strength over the picture behind it is 0.93 / 0.83 / 0.69 / 0.55 / 0.41 / 0.25 / 0.11 /
   0.03 / 0 at 0.117 / 0.267 / 0.517 / 0.767 / 1.017 / 1.267 / 1.517 / 1.667 / 1.717 s, a straight line
@@ -121,7 +124,11 @@ panel draws goes with it and nothing else does.
   0.61 / 0.45 / 0.29 / 0.10 / 0 / 0 at the same times, so within 0.03 at the ends and up to 0.06 over
   in the middle: the blend power is the letterbox fade's fit (1.4), a compromise between the HUD's
   parts and what is behind them (`BLEND_POWER`'s doc), and this part over this rock wants a little
-  more. The hand-over on sdm_e34 shows the next member's panels whole on the cut's first
+  more. The item box's orange icon on the same run, measured the same way: 0.91 / 0.85 / 0.69 / 0.53 /
+  0.47 / 0.33 / 0.13 / 0 / 0, within -0.03 and +0.08 of the recording's curve (at the plain level it was
+  0.93 / 0.87 / 0.75 / 0.65 / 0.50 / 0.34 / 0.15 / 0 / 0, up to 0.10 over); against the stamina fill it
+  is up to 0.08 either way, which the two parts' own colours and backdrops account for (the same drawn
+  alpha reads a different strength over a different colour). The hand-over on sdm_e34 shows the next member's panels whole on the cut's first
   frame; the tutorial's take05 repro (`BF_SCRIPT=off BF_MAP=tutorial
   BF_TEST_GOTO=32.67,93.70,12.74,92.06 BF_TEST_GO_AT=99 BF_TEST_DIE=1`) keeps them out to the "SQUAD
   KILLED" card; the test map's respawn (`bf_play --test` with `BF_NO_SQUAD=1 BF_TEST_DIE=1`) brings them

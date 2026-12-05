@@ -448,12 +448,22 @@ pub fn crosshair_local(p: &Player) -> Vec3 {
     Vec3::new(0.0, crosshair_tan(p), -1.0).normalize()
 }
 
+/// Whether `p`'s camera is the death camera: its dead bit is set (the update tests it at 0x70411). The
+/// map editor's stand-in counts as dead (`Player::stand_in`) but has no body or camera of its own, so it
+/// keeps the living path, as it did before the death camera: no orbit is made for it, and a stale
+/// one from where the editing began can't feed `view` and the blast shake measured from the camera.
+fn on_death_camera(p: &Player) -> bool {
+    p.dead && !p.stand_in
+}
+
 /// The camera as `p`'s rig placed it, turned to `p`'s aim now (the aim moves before the camera is
 /// placed again: the character's step reads it): its place and its turn. Its view and the
 /// crosshair's ray (play.rs `aim_ray`). A dead character has no aim to turn it to (the death camera's
-/// frame is its own, `update_dead`): the camera as placed.
+/// frame is its own, `update_dead`): the camera as placed. Only while it is dead: a respawn on the test
+/// map (play_testsquad.rs `fresh`) hands the living character the dead one's rig, block and all, and
+/// the camera's update has not cleared it yet.
 pub fn view(p: &Player) -> (Vec3, Quat) {
-    if p.rig.dead.is_some() {
+    if on_death_camera(p) && p.rig.dead.is_some() {
         return (p.rig.at, p.rig.turn);
     }
     let turn = aim_turn(p);
@@ -854,8 +864,9 @@ pub fn update(p: &mut Player, game: &Game, dt: f32, eye: Option<Eye>) -> (Vec3, 
     }
     reaim(p, dt);
     // (the update tests the target's dead bit here, 0x70411: a dead character's values are the death
-    // camera's, and a living one's block is cleared, so the next death starts it afresh)
-    if p.dead {
+    // camera's, and a living one's block is cleared, so the next death starts it afresh; the map
+    // editor's stand-in is not one, `on_death_camera`)
+    if on_death_camera(p) {
         return update_dead(p, dt);
     }
     p.rig.dead = None;
@@ -966,10 +977,18 @@ fn update_dead(p: &mut Player, dt: f32) -> (Vec3, Quat) {
     let walled = p.rig.cut && p.rig.wall_cut;
     p.rig.wall_cut = false;
     let mut boom = DEAD_BOOM;
+    let mut step = None;
     if walled {
-        boom = wall_test(pivot, frame * Vec3::Z, DEAD_BOOM, None).0.clamp(0.0, DEAD_BOOM);
+        let (room, wall) = wall_test(pivot, frame * Vec3::Z, DEAD_BOOM, None);
+        boom = room.clamp(0.0, DEAD_BOOM);
+        step = Some(wall);
     }
     follow_object(&mut p.rig, pivot, frame, Vec3::Z * boom, dt, None);
+    // (that cut frame's wall test is the step the log shows: `follow_object`'s cut path records a clear one,
+    // as the living path's walled cut puts its own back)
+    if let Some(wall) = step {
+        p.rig.wall = wall;
+    }
     drawn(p)
 }
 
@@ -1254,5 +1273,31 @@ mod tests {
         assert!((p.rig.pivot.y - 10.0).abs() < 1e-3, "the pivot is at the node: {}", p.rig.pivot.y);
         let ahead = p.rig.turn * Vec3::NEG_Z;
         assert!((ahead.y + DEAD_TILT.sin()).abs() < 1e-4, "{ahead}");
+    }
+
+    /// The death camera is a dead character's, not the map editor's stand-in's (which counts as dead and
+    /// has no camera: no orbit for it), and `view` gives the orbit only while its character is dead: a test-map
+    /// respawn (play_testsquad.rs `fresh`) hands the living character the dead one's rig, block and all,
+    /// for a frame before the camera's update clears it, and that frame is viewed by its aim.
+    #[test]
+    fn the_orbit_is_a_dead_characters_and_only_while_it_is_dead() {
+        let stand_in = Player::stand_in(3, 0.0, Vec3::new(4.0, 2.0, 1.0));
+        assert!(stand_in.dead && !on_death_camera(&stand_in), "the stand-in counts as dead and takes no orbit");
+        let mut p = dead_at(Vec3::new(5.0, 10.0, -3.0), 0.4);
+        assert!(on_death_camera(&p));
+        update_dead(&mut p, 0.0);
+        assert_eq!(view(&p), (p.rig.at, p.rig.turn), "dead: the camera as placed");
+        // the respawn's frame: a fresh living character with the dead one's rig, the block still there
+        // (`fresh`: `p.rig = old.rig.clone()`)
+        let mut respawned = Player::new(3);
+        respawned.rig = p.rig.clone();
+        assert!(!respawned.dead && respawned.rig.dead.is_some());
+        let turn = aim_turn(&respawned);
+        assert_eq!(view(&respawned).1, turn, "alive: turned to the aim, whatever the block");
+        assert_ne!(view(&respawned).0, respawned.rig.at, "alive: placed from the boom, not the orbit's place");
+        // and a stand-in handed a block (it can't make one) is not on the orbit either
+        let mut held = Player::stand_in(3, 0.0, Vec3::new(4.0, 2.0, 1.0));
+        held.rig = p.rig.clone();
+        assert_eq!(view(&held).1, aim_turn(&held));
     }
 }

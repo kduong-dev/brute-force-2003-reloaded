@@ -68,8 +68,9 @@ widget (FUN_000ab8d0, its update 0xabc60 / FUN_000ac220) and the inventory front
   the next member's box is at full at once (take18: the icon gone 1.66-1.73 s of the game's
   clock after the death, the picture frozen twice just after it as the game hitched; Flint's
   box at full at 6.9 s). The health bars' panel and the weapon panel fade by the same rule and rate,
-  and the box shares its rate constant with them (`DEATH_FADE_RATE`; #86, **The HUD when the
-  controlled character dies** in [health-and-hud.md](health-and-hud.md)).
+  and the box shares its rate constant with them (`DEATH_FADE_RATE`) and draws its level on the same
+  blend (`hud_fade::drawn_level`, the level to 1.4 as theirs); #86, **The HUD when the controlled
+  character dies** in [health-and-hud.md](health-and-hud.md).
 * **The list** (FUN_000ac500, FUN_000ac5e0, FUN_000ac7f0): its open level rises 2 a second while
   it's open and falls 3 after, on the HUD's clock (out in 0.5 s, gone 0.33 s after the release);
   up the next item and the one after, left the previous and the one before, at int(open × 70)

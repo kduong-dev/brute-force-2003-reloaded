@@ -30,6 +30,16 @@
     as take05's did against its HUD).
   * **A first-person view** (#268) is suspended by the death and cut to the camera with its wall test on
     that frame (`camera::cut_walled`, the demo's own: the game has no first-person camera).
+  * **A death in the turret's view** (#476) is a cut, unlike one in the open: while the turret has the
+    player's slot nobody controls the body, so its follow camera has the cut flag every frame (0x70524),
+    and the orbit is placed at once at the full 3.0 m with no ease from a living boom. The turret's view ends
+    in the death's frame ("left after 1.27 s: the body is dead") and the camera cuts to the orbit in the
+    next, the HUD back and its panels fading from the death ([turrets.md](../play/turrets.md), "The body
+    dead").
+  * **Not for the map editor's stand-in**, which counts as dead but has no body or camera
+    (`on_death_camera`): it keeps the living path, so no orbit is made for it. And `camera::view` gives the
+    orbit only while the character is dead: the test map's respawn hands the living one the dead one's rig,
+    block and all, for a frame.
 
   **How it ends.** With a squad member left, control passes to the first living one at exactly 4.0 s (3.5
   s and the select widget's 0.5 s: reference recording `Friendly Fire 2 + Death Cam.mp4`, Brutus dies at
@@ -121,7 +131,12 @@
     goes on past 9 s with nobody to take over.
   - **A first-person death against the cliff** (`BF_FIRST_PERSON=1 BF_MAP=sdm_e34
     BF_TEST_GOTO=15.3,37,19.4,46.1 BF_TEST_GO_AT=99 BF_TEST_DIE=1`): the cut frame's boom is 2.25 m, the
-    wall test's 0.75 step.
+    wall test's 0.75 step (the log's `wall` column shows `Step(0.75)` on that frame, the cut's real one).
+  - **A death in the turret's view** (#476's own-bypass recipe with `BF_TEST_DIE=12.0 BF_DEATHCAM_LOG=1`:
+    `BF_MAP=e05 BF_CHARACTER=hawk BF_TEST_NO_HOSTILES=1 BF_TEST_SWITCH=0.2
+    BF_TEST_GOTO=-43.40,-63.30,-41.748,-61.391,30.5 BF_TEST_GO_AT=99 BF_TEST_USE=2.0,0.6`, 250 frames):
+    the view's end at 12.07 s, the orbit's first row at the full boom (`d190 3.000`, 2.989 m across, 0.261
+    m up, `wall Clear`), the cut to it on frame 181, the hand-over after 60 rows (4.0 s).
   - Scenes without a death are untouched: `BF_MAP=sdm_e34` and `BF_MAP=e34` with
     `BF_TEST_GOTO=15.3,37,15.0,29`, 75 frames each, are 0 frames different from main's build before the
     change (`tools/capture_diff.py frames`).

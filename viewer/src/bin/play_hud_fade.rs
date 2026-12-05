@@ -14,9 +14,10 @@
 //! 255 and the rate 0, every frame. FUN_000ba730 takes rate x dt off the level, truncated to a whole
 //! level: 5 a frame at the game's 30, a straight line from 255 to 0 in 51 frames, 1.70 s from the death
 //! frame (the item box's, play_itembox.rs, is the same widget rule: its `DEATH_FADE_RATE` is the one
-//! used here). Every widget's draw takes its level (FUN_000bb170), so everything the two panels draw
-//! fades with it, and nothing else does: the radar and its portraits, the labels, the popups and the
-//! hint lines have no such test. Nothing fades back in: each squad member's HUD entry has panels of its
+//! used here, and its draw takes its level on the same blend, `drawn_level`). Every widget's draw takes
+//! its level (FUN_000bb170), so everything the two panels draw fades with it, and nothing else does:
+//! the radar and its portraits, the labels, the popups and the hint lines have no such test. Nothing
+//! fades back in: each squad member's HUD entry has panels of its
 //! own that are held at 255 while it lives, so the next member's HUD is whole on the hand-over's first
 //! frame (here: the controlled player is alive again, so the level is 1 at once), and with nobody left
 //! the panels stay out. Recording `Friendly Fire 2 + Death Cam.mp4` (todo/86-death-hud): the stamina
@@ -117,14 +118,24 @@ impl HudFade {
     /// The multiplier the UI's nodes take on the demo's blend: the alpha to `BLEND_POWER` (1.4, a
     /// fit, not 2.2: see the module notes).
     pub fn drawn(&self) -> f32 {
-        self.alpha.powf(BLEND_POWER)
+        drawn_level(self.alpha)
     }
 
     /// The multiplier the death's fade gives the two panels' nodes on the demo's blend: the level to
     /// `BLEND_POWER`, as `drawn` does the letterbox's alpha.
     pub fn drawn_death(&self) -> f32 {
-        self.death.powf(BLEND_POWER)
+        drawn_level(self.death)
     }
+}
+
+/// A fade level (0..1, the game's +0x12 / 255 or a HUD alpha) on the demo's blend: the level to
+/// `BLEND_POWER`, whole at 1 and gone at 0. The one place the power is taken: the two panels' nodes
+/// (`apply`) and the item box's own death factor (play_itembox.rs `draw`, which fades itself, not
+/// through `apply`) both come through it, so the three widgets the game fades by one rule
+/// (FUN_000ba730, the same level from the same frame) are drawn at the same strength (#86's review:
+/// the box at the plain level read 0.63 where the bars panel read 0.50, 1.0 s after the death).
+pub(crate) fn drawn_level(level: f32) -> f32 {
+    level.powf(BLEND_POWER)
 }
 
 /// The death's fade level after a frame of `dt` s: `level` down by `DEATH_FADE_RATE` x `dt`, to 0, while

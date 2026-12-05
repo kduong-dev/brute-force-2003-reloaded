@@ -378,8 +378,14 @@ BF_TEST_GO_AT=99 BF_TEST_USE=2.0,0.6 BF_TURRET_LOG=1`.
     frame sooner.
   * Its red chevrons and tint are the death HUD's red (#142, #153, #176), which isn't drawn; the
     panels' fade out is (#86, [health-and-hud.md](health-and-hud.md)).
-  * From frame 181 on the death looks as main's does with the same hooks, where Hawk dies at the
-    console with no turret taken (a mean difference under 1 of 255 a frame).
+  * From frame 181 on it is the death camera of #249, and a cut: while the turret has the player's
+    slot nobody controls the body, so its follow camera is cut every frame (0x70524), and the orbit
+    is placed at its full 3.0 m on its first frame, with no ease from a living boom
+    (`BF_DEATHCAM_LOG=1`: `d190 3.000` on the first row, 2.989 m across and 0.26 m above the
+    body's node), then turns at 1.25 rad/s ([death-camera-and-combat-log.md](../squad/death-camera-and-combat-log.md)).
+    It is no longer main's old death camera, which #249 replaced; the panels fade out as in
+    [health-and-hud.md](health-and-hud.md) (the weapon panel, with main's two-row list up at the
+    death, draws the one row).
 * **The turret destroyed** (`BF_TEST_HIT=12.0,12.2 BF_TEST_HIT_NEAR=42.21,-58.90 BF_SCENERY_LOG=1`).
   * Its hit points go 50, 25, 0, and it is destroyed at 12.27 s (DESTROYED, 600 cash). The view
     holds for that frame: the wreck's collision, which the demo has from the death on, is left out
