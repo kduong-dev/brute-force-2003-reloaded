@@ -1518,6 +1518,8 @@ mod objectives;
 mod script;
 #[path = "play_script_body.rs"]
 mod script_body;
+#[path = "play_script_walk.rs"]
+mod script_walk;
 #[path = "play_brain.rs"]
 mod brain;
 #[path = "play_orders.rs"]
@@ -3447,9 +3449,10 @@ struct Player {
     /// play_script.rs): its AI and its player's controls are off until the script releases it
     held: bool,
     /// a cutscene's walk order (code 105, play_script.rs): the world points it walks to in turn,
-    /// the script moving it (char+0x834 bits 0 and 1); the controlled one's ends as the script
-    /// lets it go, another's when it's there or stuck
-    script_walk: script::Walk,
+    /// the script moving it (char+0x834 bits 0 and 1) on the brain's route walk (#337,
+    /// play_script_walk.rs); the controlled one's ends as the script lets it go, another's when it's
+    /// there or stuck
+    script_walk: script_walk::Walk,
     /// not in the world yet: a squad member whose spawn-trigger hasn't spawned it (the game takes
     /// the template out of the world as the trigger links, FUN_000dfe90, and the tutorial's Tex
     /// comes with the opening's farcast at 17.1 s). Not drawn, not seen, no controls; a member
@@ -4211,7 +4214,7 @@ fn squad_control(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     orders::taken(&mut player);
     orders::released(&mut squad.0[i]);
     // (a script's walk was its brain's goal: under the player's control it has none)
-    player.script_walk.clear();
+    script_walk::stop(&mut player);
     // (nor a dodge its AI had asked just before: nothing plays it under a player, and it would come late, #471)
     (player.dodge_request, player.dodge_side) = (None, None);
     // the switch sound, at the cut (a capture: the same sound at every hand-over)
@@ -5449,7 +5452,6 @@ fn read_input(
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
     motion: Res<AccumulatedMouseMotion>,
-    time: Res<Time>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
     mut player: ResMut<Player>,
     tools: Res<testtools::Tools>,
@@ -5477,7 +5479,7 @@ fn read_input(
         // takes it again by the same rule as in play; no pause menu opens here, the cutscene bit
         // is set, #40)
         mouse_capture(&mut windows, &keys, &mouse, player.sim_time);
-        script::held_step(&mut player, frame_dt(&time));
+        script::held_step(&mut player);
         return;
     }
     // (1-4, the d-pad, are play_squad_menu.rs's: a tap hands control to that squad member, after
@@ -5873,8 +5875,11 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     player.controlled = true;
     // (its brain's steering doesn't run under a player: when the AI takes it back it starts afresh,
     // from a stand, its view its facing; play_avoid.rs, #363. The demo's: the game's AI would find
-    // the player's last stick in char+0x5e8)
-    player.router.avoid = avoid::Avoid::default();
+    // the player's last stick in char+0x5e8; a script's 105 walk is the exception: its brain is on for the
+    // script, so its steering runs and keeps its state across frames, #337)
+    if player.script_walk.is_empty() {
+        player.router.avoid = avoid::Avoid::default();
+    }
     for m in squad.0.iter_mut() {
         m.controlled = false;
     }
@@ -5885,6 +5890,12 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     // input reaches it, play_script.rs `blocks_input`)
     if !player.dead {
         if let Some(l) = player.loaded.take() {
+            // (#337) a script's 105 walk: the route walk the AI update gives a brain in mode 7, its move set
+            // before the step (`read_input` zeroed the controls: play_script.rs `held_step`)
+            if !player.script_walk.is_empty() {
+                let walkers = routes::mates(&player, &squad.0);
+                script_walk::step(&mut player, nav.graph.as_mut(), &walkers, dt);
+            }
             step_player(&mut player, &l, &game.0, kits, dt, &mut transforms);
             move_log(&player, &l, dt);
             player.loaded = Some(l);
@@ -6010,9 +6021,14 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             if squad_hit::plays_dodge(m) {
                 (m.held_in_place, m.dodge_request) = (true, None);
             }
-            m.router.avoid.stand();
-            brain::held(m);
-            script::held_step(m, dt);
+            // (#337: a 105's walk is the AI update's route walk, whose steering and drive go on from frame to
+            // frame, play_script_walk.rs; a hold with no walk stands)
+            if m.script_walk.is_empty() {
+                m.router.avoid.stand();
+                brain::held(m);
+            }
+            script::held_step(m);
+            script_walk::step(m, nav.graph.as_mut(), &mates, dt);
         } else if m.brain.is_some() {
             brain::think(m, &player, lead, &follow_mates, place, heading, dt, target, patrols, &game.0, difficulty.n, nav.graph.as_mut(), &leads, &profiles, kits);
         } else if follow::npc_follows(m, &player) {

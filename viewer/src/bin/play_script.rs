@@ -31,8 +31,9 @@
 //!    (char+0x834 bit 0: its AI and its player's controls off, FUN_00129470), the scripted
 //!    movement (bits 0 and 1, FUN_001294a0) or the release (FUN_001294c0); a held character is
 //!    released when the script stops. The tutorial's 119s all hold;
-//!  * 105 on a character: it walks to the listed world points, held (0x171f7a; a straight walk
-//!    here, the ticket's stub);
+//!  * 105 on a character: it walks the listed world points as its brain's route, held (0x171f7a:
+//!    the points copied into the route, no search, the brain's mode 7, FUN_00036010's goal; the
+//!    squad's route walk on them, #337, play_script_walk.rs);
 //!  * 100 on a character: a command to its command handler (0x1722cc: vtable +0x15c), the weapon
 //!    switch or the reload (#281: the openings' guns in hand, `command_100`; the crouch's toggle
 //!    is logged);
@@ -103,6 +104,7 @@ use bf_viewer::bf::hash::h;
 use bf_viewer::bf::triggers::sig;
 use bf_viewer::level_scene::Placed;
 
+use super::script_walk::{self, Walk};
 use super::triggers::Triggers;
 use super::*;
 
@@ -250,65 +252,6 @@ const CURVE_SAMPLES: usize = 16;
 /// (FUN_0028c430: FUN_0028b860 with 0x3dcccccd / 0x3f666666): 0.064 of the end segment out.
 const CURVE_END_IN: f32 = 0.1;
 const CURVE_END_OUT: f32 = 0.9;
-/// A scripted walker has reached its world point within this (m): a guess (the walk is the
-/// ticket's stub, a straight line).
-const WALK_ARRIVE: f32 = 0.6;
-/// A scripted walker that hasn't come WALK_PROGRESS m closer to its point for WALK_STALL s is
-/// taken as blocked and gives that point up (on to the next, or it stands): a guess, the straight
-/// walk's stand-in for the brain's route round what's in its way (FUN_00171710). m09_a's startup
-/// sends Brutus to cover_point413 through a wall.
-const WALK_PROGRESS: f32 = 0.1;
-const WALK_STALL: f32 = 1.0;
-
-/// A 105's walk (play.rs `Player::script_walk`): the world points left, in turn, and for the
-/// first the closest the walker has come and how long since it last came WALK_PROGRESS closer.
-/// `mode` is the move mode the event's second value gives (FUN_000182c0 keeps it at brain+0x460,
-/// which the AI's move FUN_0004d970 takes as its mode 0: 1 creeps, 2 walks, 3 runs, 4 dashes): 2 in
-/// e34's, 3 in 41 of the game's 60 (m01_a's feral, the e-missions' squads), 4 in m03_a_end's.
-#[derive(Clone, Debug)]
-pub struct Walk {
-    points: Vec<Vec3>,
-    best: f32,
-    stalled: f32,
-    mode: i64,
-}
-
-impl Default for Walk {
-    fn default() -> Walk {
-        Walk { points: vec![], best: f32::INFINITY, stalled: 0.0, mode: WALK_MODE }
-    }
-}
-
-/// The move mode of a 105 whose value says none (FUN_0004d970's mode 2: a walk).
-const WALK_MODE: i64 = 2;
-
-impl Walk {
-    /// A walk to these points in this move mode.
-    fn to(points: Vec<Vec3>, mode: i64) -> Walk {
-        Walk { points, mode, ..Default::default() }
-    }
-
-    /// Whether it has no point left.
-    pub fn is_empty(&self) -> bool {
-        self.points.is_empty()
-    }
-
-    /// The point it is walking to now, None once it has none left.
-    pub fn goal(&self) -> Option<Vec3> {
-        self.points.first().copied()
-    }
-
-    /// The first point given up or reached: on to the next.
-    fn next(&mut self) {
-        self.points.remove(0);
-        (self.best, self.stalled) = (f32::INFINITY, 0.0);
-    }
-
-    /// No walk.
-    pub fn clear(&mut self) {
-        *self = Walk::default();
-    }
-}
 
 /// The cutscenes' state (see the module notes).
 #[derive(Resource, Default)]
@@ -913,7 +856,7 @@ fn update(cs: &mut Cutscenes, k: usize, tr: &mut Triggers, player: &mut Player, 
 /// no snap to the walk's last point; **113** and **115** release their targets (FUN_0008f6a0 on
 /// char+0x64c / +0x684); a 111, 100, 104, 119 and the other codes nothing. Nothing is run again. (The
 /// walk's arrival ends it the same way mid-script, the tap's MARKER hits at 21.8, 22.5 and 23.1
-/// s: `held_step` ends a walk there.) Only the events that have begun: `ran` is how many.
+/// s: play_script_walk.rs `step` ends a walk there.) Only the events that have begun: `ran` is how many.
 fn end_pass(cs: &Cutscenes, script: u32, ran: usize, player: &mut Player, squad: &mut Squad) {
     let Some(s) = cs.scripts.get(&script) else { return };
     for ev in &s.events[..ran.min(s.events.len())] {
@@ -928,11 +871,11 @@ fn end_pass(cs: &Cutscenes, script: u32, ran: usize, player: &mut Player, squad:
                 let short = c.script_walk.goal().map(|g| Vec2::new(g.x - c.position.x, g.z - c.position.z).length());
                 if cs.log {
                     println!("t {:.2}: {} ends: {first}'s 105 ends{}", cs.clock, s.name, match short {
-                        Some(d) => format!(": its walk is cut where it stands, {d:.1} m short of its point at {:.1} {:.1}", c.position.x, c.position.z),
+                        Some(d) => format!(": its walk is cut where it stands, {d:.1} m short of its last point at {:.1} {:.1}", c.position.x, c.position.z),
                         None => ": its walk was done".to_string(),
                     });
                 }
-                c.script_walk.clear();
+                script_walk::stop(c);
             }
             113 => {
                 if cs.log && c.body.look.is_some() {
@@ -990,13 +933,13 @@ fn release(held: &[u32], player: &mut Player, squad: &mut Squad) {
 }
 
 /// One character let go (bits 0 and 1 cleared, FUN_00129530): the controlled one's walk ends
-/// with it, its player's controls back; another's goes on, the brain's goal (FUN_00171710) that
-/// the release lets it pursue (until there or blocked, `held_step`).
+/// with it, its player's controls back; another's goes on, the brain's mode 7 (FUN_000182c0) that
+/// the release lets it pursue (until there or stuck, play_script_walk.rs `step`).
 fn let_go(u: &mut Player, controlled: bool) {
     u.held = false;
     if controlled {
         // (and its walk's stride: the controls set it again from the next frame)
-        u.script_walk.clear();
+        script_walk::stop(u);
         (u.move_input, u.walk) = (Vec2::ZERO, false);
     }
 }
@@ -1283,31 +1226,40 @@ fn fire_111(cs: &Cutscenes, name: u32, u: &UserEvent, player: &mut Player, squad
     }
 }
 
-/// 105 on a character (0x171f7a): it's handed to the script's movement and walks to the world
-/// points listed after the ':' ("105, 4, 0, 1, 1, 0, 1:wpoint1380": one point), in turn: a
-/// straight walk (`held_step`), the ticket's stub for the brain's goal (FUN_00171710). One not in
+/// 105 on a character (0x171f7a): it's handed to the script's movement and walks the world
+/// points listed after the ':' ("105, 4, 0, 1, 1, 0, 1:wpoint1380": one point), in turn, as the
+/// brain's mode 7 does (#337, play_script_walk.rs): the points are its route (no search), walked by
+/// the AI's route walk (FUN_00036010) at the move mode of the second value (brain+0x460: 1 creep, 2
+/// walk, 3 run, 4 dash) with the character stage of the steering on for a third value of 1
+/// (FUN_001716e0). A second 105 on a character whose walk is still under way doesn't replace it
+/// (FUN_000182c0 leaves a brain already in mode 7 alone, after the hold has been marked again). One not in
 /// the world gets nothing (`unit`).
 #[allow(clippy::too_many_arguments)]
 fn walk_105(cs: &mut Cutscenes, k: usize, name: u32, u: &UserEvent, player: &mut Player, squad: &mut Squad,
             say: &dyn Fn(&Cutscenes, String)) {
     let list = u.raw.split(':').nth(1).unwrap_or("");
-    let points: Vec<Vec3> = list.split_whitespace().filter_map(|p| cs.points.get(&h(p)).map(|q| q.0)).collect();
+    let points: Vec<(u32, Vec3)> = list.split_whitespace().filter_map(|p| cs.points.get(&h(p)).map(|q| (h(p), q.0))).collect();
     if points.is_empty() {
         say(cs, format!("105: no world point in '{list}'"));
         return;
     }
-    // (the event's second value: the move mode the brain's scripted walk goes in, brain+0x460)
-    let mode = u.int(1);
+    // (the event's second value: the move mode the brain's scripted walk goes in, brain+0x460; its
+    // third FUN_001716e0's: the avoidance's character stage on)
+    let (mode, avoid) = (u.int(1), u.int(2) != 0);
     match unit(player, squad, name) {
         Some((u, _)) => {
             // (BF_SCRIPT_LOG: from where, and how far the last point is: the walk's length the end
             // pass cuts short or finds done)
-            let (from, last) = (u.position, *points.last().unwrap_or(&u.position));
-            u.script_walk = Walk::to(points, mode);
+            let (from, last) = (u.position, points.last().map_or(u.position, |p| p.1));
+            let under_way = !u.script_walk.is_empty();
+            if !under_way {
+                u.script_walk = Walk::to(points, mode, avoid);
+            }
             u.held = true;
             hold_list(&mut cs.players[k], name);
-            say(cs, format!("105: {} to {} from ({:.1}, {:.1}, {:.1}), {:.1} m from its last point", match mode { 1 | 2 => "walks", 3 => "runs", _ => "dashes" },
-                            list.trim(), from.x, from.y, from.z, Vec2::new(last.x - from.x, last.z - from.z).length()));
+            say(cs, format!("105: {} to {} from ({:.1}, {:.1}, {:.1}), {:.1} m from its last point{}", match mode { 1 | 2 => "walks", 3 => "runs", _ => "dashes" },
+                            list.trim(), from.x, from.y, from.z, Vec2::new(last.x - from.x, last.z - from.z).length(),
+                            if under_way { ": a walk is under way, which a second 105 doesn't replace (FUN_000182c0)" } else { "" }));
         }
         None => say(cs, format!("105 to {}: not in the world (its entity isn't bound): nothing", list.trim())),
     }
@@ -1759,10 +1711,11 @@ impl PathCurve {
 }
 
 /// A held or walking character's frame (from play.rs: `read_input` for the player, `update_player`
-/// for the others, in place of their controls or AI; dt the frame's): nothing reaches it but a
-/// script's walk (105), which takes it to each of its points in turn at a walk, facing the way,
-/// giving a point up once it's stuck (WALK_STALL); at the last it stands.
-pub fn held_step(m: &mut Player, dt: f32) {
+/// for the others, in place of their controls or AI; dt the frame's): nothing reaches it but what
+/// the script gives its guns (a 115's aim, a 111's fire) and a 105's walk, which play_script_walk.rs
+/// `step` makes after this (the route walk needs the level's graph, which `read_input` hasn't):
+/// this zeroes the controls the walk's step then sets.
+pub fn held_step(m: &mut Player) {
     (m.jump_pressed, m.dodge_pressed, m.switch_pressed, m.reload_pressed) = (false, false, false, false);
     (m.item_use, m.next_surface, m.fire, m.aim, m.throw_held, m.sprint) = (false, false, false, false, false, false);
     m.ai_target = None;
@@ -1775,35 +1728,6 @@ pub fn held_step(m: &mut Player, dt: f32) {
         (m.ai_target, m.aim) = (Some(at), true);
     }
     m.fire = m.body.fire && !in_cutscene();
-    while let Some(&goal) = m.script_walk.points.first() {
-        let to = Vec2::new(goal.x - m.position.x, goal.z - m.position.z);
-        let d = to.length();
-        let w = &mut m.script_walk;
-        if d < w.best - WALK_PROGRESS {
-            (w.best, w.stalled) = (d, 0.0);
-        } else {
-            w.stalled += dt;
-        }
-        if d > WALK_ARRIVE && w.stalled < WALK_STALL {
-            let mode = w.mode;
-            m.cam_yaw = (-to.x).atan2(-to.y);
-            m.face_yaw = Some(m.cam_yaw);
-            m.move_input = Vec2::new(0.0, 1.0);
-            // (the move mode, FUN_0004d970: 1 and 2 on the stick at a walk, 3 a run, 4 a dash)
-            (m.walk, m.sprint) = (mode < 3, mode >= 4);
-            return;
-        }
-        let log = std::env::var("BF_SCRIPT_LOG").is_ok();
-        if d > WALK_ARRIVE && log {
-            println!("t {:.2}: a script's walk is stuck {d:.1} m short of its point: given up", m.sim_time);
-        }
-        w.next();
-        // (the walk's arrival: the game ends the 105 here, its end callback, 0x1724f0: the tap's
-        // MARKER hits at 21.8, 22.5 and 23.1 s of e34_startup)
-        if m.script_walk.is_empty() && log {
-            println!("t {:.2}: {}'s walk is done at ({:.1}, {:.1}, {:.1})", m.sim_time, unit_name(m), m.position.x, m.position.y, m.position.z);
-        }
-    }
     m.move_input = Vec2::ZERO;
     m.walk = false;
 }
@@ -1949,7 +1873,7 @@ mod body_tests {
             {{1.0, USER_EVENT, {{"walker"}}, {{user_event_data = "111, 4, 1, 15000"}}}},
             {{2.0, USER_EVENT, {{"walker"}}, {{user_event_data = "{clip}"}}}}"#));
         let mut p = walker(Vec3::new(3.0, 0.0, 4.0));
-        p.script_walk = Walk::to(vec![Vec3::new(30.0, 0.0, 40.0)], 2);
+        p.script_walk = Walk::to(vec![(h("wpoint1"), Vec3::new(30.0, 0.0, 40.0))], 2, true);
         let seen = Some(script_body::Seen { target: script_body::Target::At(Vec3::ONE), point: None });
         (p.body.look, p.body.aim, p.body.fire) = (seen, seen, true);
         p.body.clip = Some(script_body::Clip::new(UserEvent::parse(clip).clip().unwrap()));
@@ -1976,19 +1900,27 @@ mod body_tests {
         assert!(p.body.aim.is_some(), "the 115 that hadn't begun isn't");
     }
 
-    /// A 105's second value is its move mode (brain+0x460): 2 a walk, 3 a run, 4 a dash. `held_step`
-    /// sets the stride from it.
+    /// A 105's second value is its move mode (brain+0x460): 1 creeps (the stick at 0.01: a stand), 2 a
+    /// walk, 3 a run, 4 a dash. The route walk (play_script_walk.rs `step`) puts its move at the lower
+    /// of the mode and the pace record's level, which climbs from a stand: after the ramp's 0.3 s and
+    /// its 1.0 s steps (a walk, a run) the flags are the mode's.
     #[test]
     fn a_105_walks_at_the_pace_its_move_mode_gives() {
-        let step = |mode: i64| {
-            let mut p = walker(Vec3::ZERO);
-            p.script_walk = Walk::to(vec![Vec3::new(0.0, 0.0, -20.0)], mode);
-            held_step(&mut p, 1.0 / 60.0);
-            (p.walk, p.sprint, p.move_input.y > 0.5)
+        let flags = |mode: i64| {
+            let mut p = walker(Vec3::new(0.0, 0.0, 0.0));
+            p.script_walk = Walk::to(vec![(h("far"), Vec3::new(0.0, 0.0, -200.0))], mode, true);
+            let mut g = bf_viewer::bf::nav::Graph::new(&[]);
+            for _ in 0..(5.0f32 * 60.0) as usize {
+                held_step(&mut p);
+                script_walk::step(&mut p, Some(&mut g), &[], 1.0 / 60.0);
+                p.sim_time += 1.0 / 60.0;
+            }
+            (p.walk, p.sprint, p.move_input.length() > 0.1)
         };
-        assert_eq!(step(2), (true, false, true), "a walk");
-        assert_eq!(step(3), (false, false, true), "a run");
-        assert_eq!(step(4), (false, true, true), "a dash");
+        assert_eq!(flags(1), (false, false, false), "a creep: the stick's 0.01 is a stand");
+        assert_eq!(flags(2), (true, false, true), "a walk");
+        assert_eq!(flags(3), (false, false, true), "a run");
+        assert_eq!(flags(4), (false, true, true), "a dash");
     }
 
     /// A held character's gun is aimed at a 115's point and its trigger held by a 111.
@@ -1998,10 +1930,10 @@ mod body_tests {
         let at = Vec3::new(5.0, 1.0, -9.0);
         p.body.aim = Some(script_body::Seen { target: script_body::Target::At(at), point: Some(at) });
         p.body.fire = true;
-        held_step(&mut p, 1.0 / 60.0);
+        held_step(&mut p);
         assert_eq!((p.ai_target, p.aim, p.fire), (Some(at), true, true));
         p.body = Default::default();
-        held_step(&mut p, 1.0 / 60.0);
+        held_step(&mut p);
         assert_eq!((p.ai_target, p.aim, p.fire), (None, false, false));
     }
 }

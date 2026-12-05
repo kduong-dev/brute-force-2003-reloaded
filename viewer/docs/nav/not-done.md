@@ -2,7 +2,9 @@
 
 ## Not done
 
-* The script 105 walks (#337, an open code question). Of #336: the goals the demo's brain has no
+* The script 105 walks are done since #337 ("The script walks", [script-walks.md](script-walks.md); what they still
+  lack is listed there: a 119's hold cutting a walk, jump points, v0's pause, the cutscene run speed of the squad
+  types). Of #336: the goals the demo's brain has no
   draw for (INVESTIGATE, GOTO, HIDE, SNIPE, SCOUT; GOAL_IDLE's route to an event's point, as no
   event posts one), ATTACK_VARY's state 2 (strafes, dodges, #26), the
   approach 3 to an event's point (+0x88 bit 13), the
@@ -32,7 +34,7 @@
   until then); FUN_00019ed0's other branch, for a brain with FOLLOW_HOLD_BACK's route at
   brain+0x684 (the move straight along the facing; the demo has no such goal); FUN_00019af0's
   bit 14 of brain+0x3c4 (its setter not traced); FUN_00052120's height extents; brain+0x3c4
-  bit 1 (skips the push: cleared at 0x1b15c when a brain timer runs out, its setter not found);
+  bit 1 (skips the push: cleared at 0x1b15c when a brain timer runs out; a 105's v2 sets it from FUN_001716e0, #337, the demo's `Walk::avoid`; the constructor's `or 0x82` (FUN_00016ff0) leaves it set in a fresh brain, so the game's default AI would skip the push stage where the demo applies it: unverified, not followed up);
   FUN_00018c40's other callers (0x2a61c, 0x2a66e with a forced 3.0 m; 0x2addb, 0x2aec5). The walk's
   speed (the clip's 1.6-1.9 m/s where the game's follows the stick, #350) makes the feelers' and
   the hard turn's walks slower than the game's. The level's prisms (FUN_0004cb60's records, the

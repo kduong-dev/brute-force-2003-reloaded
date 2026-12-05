@@ -7,7 +7,9 @@
   where, the own point, the destination, each entry with its kind, no-skip and own radius, the
   dropped first entry, the search's cost), the own point's changes and how, and each step of the
   walk that does something (a corner held and what its two rays meet, a point reached and within
-  what radius, a point skipped, the end).
+  what radius, a point skipped, the end). A cutscene's 105 walk is logged the same way (#337: "route (a 105's
+  points)", the points reached, the stuck handling), with `BF_SCRIPT_LOG=1`'s "walk is done" line
+  ([script-walks.md](script-walks.md)).
 * `BF_TEST_ROUTE=<x>,<z>[,<s>]` or `<h_xxxxxxxx>[,<s>]` (bf_play): the controlled character
   walks a route at 2 m to the valid point nearest (x, the floor there, z), or to the named point,
   from time s (BF_TEST_GO_AT's, 1 s by default). Use it with a `BF_TEST_GOTO` that stands still
