@@ -515,8 +515,9 @@ pub fn drive(u: &mut Player, mt: i64, goal: Option<Vec2>, ready: bool) {
 ///     whose entry posts EVT_USER2 ("Involuntary response", KNOCKDOWN 1 : STUN 1 at 100), unless the
 ///     record has a null attacker (`null_attacker`: a damage plate's or sphere's, FUN_001f8510's, #488), when
 ///     the handler leaves at once and nothing is posted (`posted_event`; ai.md's 0x3dce0 (#471) row: "with
-///     no enemy known, a null attacker ... out"). A thrower-less grenade's or a turret's bolt isn't null:
-///     its attacker is an object (#492), so it keeps EVT_DAMAGED_NO_ENEMIES;
+///     no enemy known, a null attacker ... out"). A grenade's record names its thrower and a turret's bolt its
+///     weapon (#492), so they keep EVT_DAMAGED_NO_ENEMIES; whether a blast nobody caused (FUN_0021ade0's
+///     +0x14) has a null attacker hasn't been read, so the demo keeps its reaction, as before;
 ///  4. REACTION_DELAY s later the brain takes the event (`step`): the entry's draw
 ///     (`take_event`); STUN or KNOCKDOWN starts then, NOOP does nothing.
 /// A frozen brain gets nothing (mode 6), nor does the character a player controls (#200): passing a

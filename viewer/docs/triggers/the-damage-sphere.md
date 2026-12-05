@@ -30,7 +30,7 @@ within the ball's radius + 0.4 of its middle). One change in `detector_update` k
 plate's test is for boxes alone); the hits' log line names the trigger's kind ("a damage sphere") and
 its rate.
 
-**What a hit does to an NPC's brain** (the review of #488's fourth round). FUN_001f8510's record has **no
+**What a hit does to an NPC's brain** (found by the review of #488's third round, fixed in the fourth). FUN_001f8510's record has **no
 attacker** (+0x14 = 0), and the brain's damage handler (0x3dce0, [code-map/ai.md](../code-map/ai.md))
 asks for one: after it pushes the amount on the 2.7 s damage record, a brain that knows no enemy (brain+0x3c4
 bit 7) leaves a null attacker (or one of its own squad) with nothing posted, where any other attacker posts
@@ -38,7 +38,8 @@ EVT_DAMAGED_NO_ENEMIES (the demo's knockdown or stun, [enemies.md](../enemies.md
 posts EVT_DAMAGE_HEAVY (the record's total over half its hit points) or EVT_DAMAGE_LIGHT, whoever hit it. The
 demo has it as `Cause::null_attacker` (play_chatter.rs), set only by `Cause::trigger`, a damage trigger's
 record (`deal`): `take_hit` hands it to `enemies::damaged`, and `posted_event` (play_enemies.rs) says what is
-posted. A grenade's or a blast's record names an object even when no one threw it, so it keeps its reaction
+posted. A grenade's record names its thrower and a turret's bolt its weapon (#492), so they keep their reaction;
+whether a blast nobody caused (FUN_0021ade0's +0x14) has a null attacker hasn't been read, and the demo keeps it too
 (`--test BF_MAP=e34 BF_TEST_EXPLOSION=enemy` on a Shrike Heavy dummy that knows no enemy: EVT_DAMAGED_NO_ENEMIES
 -> EVT_USER2 at 1.27 s and a knockdown drawn at 1.60 s, the same lines and the same 60 frames as main's
 7531864). So m09_b's
@@ -300,7 +301,7 @@ handler posts for a hit with none (`a_hit_with_no_attacker_posts_nothing_to_a_br
   end, and that walk ends at once, as he is within its 2.0 m already, so nothing in the demo puts him into the
   strong ball: its death time is the weak ball's, not the game's, until that take says what moves him.
 * **Only the first hit goes through the handler.** `deal` sends a damage trigger's first hit (and a lethal one)
-  through `hurt`, and the rest of a run come straight off the hit points (the plate's rule, #366), where the
+  through `hurt`, and the rest of a run come straight off the hit points (the plate's rule, #228), where the
   game's FUN_001f8510 hands the handler (0x125600) **every frame's share**: the NPC's brain gets an EVT_DAMAGED
   per frame and its 2.7 s damage record fills. So **an NPC that knows an enemy never gets the game's
   EVT_DAMAGE_HEAVY from a sphere's run of hits**: the demo's first hit is LIGHT (a fighting Shrike Soldier in
