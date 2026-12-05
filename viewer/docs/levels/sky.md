@@ -62,6 +62,25 @@
   55.4-degree view shares), the same at 15 fps and at `BF_CAPTURE_FPS=5`; the rock holds within
   1-2 px (the idle's sway). sdm_e34 over 20 s: the sky still (0.04 px). m09_a's sky over the test
   map (`BF_TEST_SKY="1,m09_a"`, `BF_SKY_TIME=0` and `60`): its planet and nebula turned together.
+  **The sky is centred on this frame's camera** (#485): `follow_sky` runs before the transforms
+  propagate, and it used to read the camera's `GlobalTransform`, the frame before's, so the first
+  frame after any camera cut (a turret's, a squad hand-over, a cutscene's) had the sky around the
+  old camera (86 m away on #476's turret cut: the clouds shifted by a mean of 10.5/255 against the
+  next frame). It reads the root camera's `Transform` instead (the cameras set it in Update and the
+  turrets' schedule; the shake only turns it). The play app has a second `Camera3d`, a child of the
+  main one, and the query's order between the two varies, so the root is picked by having no
+  parent. Verified (`BF_MUTE=1 BF_BACKGROUND=1`, fixed-step captures against main's b918e84): #145's
+  own-bypass recipe (turrets.md) frame 161 against 162, mean change of the top 300 rows 8.0 before,
+  0.17 after (the steady frames' 0.17); against main only frames 161 (the sky, mean 3.5, max 169) and
+  173 (25 pixels by one level) differ: the turret camera's eye moves by one float step there (about
+  3e-6 m, the follow rig's easing) and main's sky lags that step by a frame, so those pixels flip by
+  one level; an effect of the fix, not a bug. Away from a cut the change is the camera's one-frame
+  step in the sky, by design: sky only, a few levels, the HUD, terrain and objects identical
+  (measured by the tester against main's b918e84 exe, 90 frames each: e34 standing and running and
+  the tutorial standing 0 frames different; sdm_e34 running 79, up to 5 levels; the tutorial
+  running 78, up to 10 levels; the tutorial's default-start flyby 90, up to 21 levels).
+  Unit test
+  `the_sky_follows_this_frames_camera`.
   Not checked against the game: the starting angle (no take is known to be at a level's start:
   e23's start would show it) and the tumbling skies (none filmed).
 * **sdm_m07's background.** It has no sky (`h_ee630063="false"`, a cavern), and its terrain
