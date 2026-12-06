@@ -112,6 +112,6 @@ sphere's are, [the damage sphere](the-damage-sphere.md), "Who is hurt".)
 
 The other damage trigger, the damage sphere (`trigger_damage` h_1e966ec0, element h_0adb4e81; 41 in the data, a
 `radius` of 3 to 18: m09's blade doors, m02_a's fire pits, m09_b's `trigger_damage614`, which the level's
-`m09_b_bug_path` script carries round the chamber with its bug swarm for 30 s: [cutscenes.md](../cutscenes.md),
-"Attachments and objects on paths", #392), is run since #488: [the damage sphere](the-damage-sphere.md). The
+`m09_b_bug_path` script carries round the chamber with its bug swarm in 30 s, and again every 30.07 s, the script
+being played looped: [cutscenes.md](../cutscenes.md), "Attachments and objects on paths", #392, "Looped scripts", #443), is run since #488: [the damage sphere](the-damage-sphere.md). The
 plate's shape (its box, `touches`) is this page's; the sphere keeps the proximity detector's ball.

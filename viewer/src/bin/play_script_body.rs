@@ -20,7 +20,11 @@
 //!    (`clip_step`, play.rs `step_player`), in place (the body isn't moved by its root), and drops
 //!    it when the character's motion changes (a walk, a jump, a crouch: the motion system's next
 //!    request replaces what the nodes play, the demo's reading; one that lands on a character
-//!    already moving never starts), or when the clip ends, to the gait's clip again.
+//!    already moving never starts), or when the clip ends, to the gait's clip again. The same clip
+//!    begun again while it plays (a looped script's lap, #443) goes back to its first frame at once,
+//!    with no fade: the pose pops. The game's does from the second lap on (the takes show none at
+//!    the first), by a bigger jump than the demo's (the arms in, and a drift back over about a
+//!    second: not explained, `clip_step`).
 //!  - **113, a look** (0x171e2d, FUN_001200d0): the character's look target (char+0x64c) is the
 //!    event's second entity, with a point offset (+0x654..: the target's head point less its
 //!    position for a character, zero for any other object). Each update FUN_0011fd90 turns it into
@@ -245,9 +249,19 @@ pub fn clip_step(p: &mut Player, l: &Loaded, game: &Game, dt: f32) -> Option<Scr
         if log {
             println!("t {now:.2}: {name}: plays {} ({length:.3} s, rate {rate}, eased in over {ease} s{})", c.play.name, if looping { ", looping" } else { "" });
         }
-        // (a clip begun again while it is the one playing starts afresh)
-        if p.layers.last().is_some_and(|x| x.clip == index) {
-            p.enemy.restart = true;
+        // (a clip begun again while it is the one playing starts afresh. A script's own layer of it goes
+        // back to its first frame in place, with no fade: #443's takes of m01_brutus_idle, looped, show
+        // the pose popping at every lap from the second (23 of 23 over take01 and take02; none at the
+        // first), no blend over the ease. The demo's pop is the milder one: the game's is a big jump of
+        // the arms in with a drift back over about a second, which going back to the first frame doesn't
+        // give (the tester's measure; not explained). Why the game doesn't fade isn't traced: a guess is
+        // that the attach, 0x1721ca -> FUN_00234190, resets the animation record the model already has for
+        // that clip (found by its hash, FUN_0023c4e0) and has no second animation to fade from. Any other
+        // layer of that clip, the gait's own, gets a new one that fades in as before)
+        match p.layers.last_mut() {
+            Some(top) if top.clip == index && top.script => top.time = 0.0,
+            Some(top) if top.clip == index => p.enemy.restart = true,
+            _ => {}
         }
         if std::env::var("BF_BODY_LOG").is_ok() {
             log_head_heights(p, l, game, index);

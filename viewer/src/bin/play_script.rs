@@ -6,14 +6,18 @@
 //!
 //! The player. Every script of the level has its own player (FUN_00174180 registers one per
 //! scripts/*.gscr at load, FUN_00174460). A script-trigger's OPERATE asks it to start
-//! (FUN_00204ec0: its entry's `<script command>` 0 or 1 plays it from the start, 2 pauses, 3
-//! resumes, 4 stops); the start itself happens in the player's next update (FUN_00174930 ->
+//! (FUN_00204ec0: its entry's `<script command>` 0 plays it from the start, 1 plays it looped, 2
+//! pauses, 3 resumes, 4 stops); the start itself happens in the player's next update (FUN_00174930 ->
 //! FUN_00174b30), so two OPERATEs in one frame (the opening's two FIRST_UPDATEs, play_triggers.rs)
-//! start it once. The start holds every character the script names (FUN_00174e10). Each update
+//! start it once. The start holds every character the script names that is in the world (FUN_00174e10:
+//! the demo's rule until #517; the game's holds only the character a player drives, todo/443-looped-
+//! scripts hold-answer.md, viewer/docs/cutscenes.md "The player"). Each update
 //! advances its clock by the frame's milliseconds (FUN_00174270) and runs the events that are due,
 //! in order; the running paths and attachments follow (the engine's running events, by type:
-//! FUN_0024ec10 over engine+0x88..+0x8c); at `duration` it stops
-//! (FUN_00174bd0), releasing the characters it held (FUN_00174e70). An event whose signal asks
+//! FUN_0024ec10 over engine+0x88..+0x8c); once its time is strictly past `duration` (0x24dec8) it
+//! stops (FUN_00174bd0), releasing the characters it held (FUN_00174e70). A script played looped
+//! (the engine's flag +0x56, #443) isn't stopped there: its engine stops and plays again from 0 in
+//! that same tick (`lap`), until a command 4. An event whose signal asks
 //! something of the world (a 103 to a spawn- or warp-trigger) has it done before the next event
 //! (`step`'s passes), as the game's signals act at once.
 //!
@@ -344,9 +348,11 @@ fn test_cams() -> Vec<TestCam> {
 }
 
 /// A script's player (the 0x130-byte object FUN_00174620 makes): the script, whether it's
-/// playing, a start asked (+0xa4), paused (+0x7c), its clock (ms, +0x88), the next event, its
-/// engine's events under way (the paths and the attachments: the engine's running vector,
-/// engine+0x88..+0x8c, FUN_0024ec10) and the characters it holds (its list at +0xc4).
+/// playing, a start asked (+0xa4), paused (+0x7c), its time (`ms`: the engine's, +0x14, which a
+/// lap sets back to 0; the player's own clock, +0x88, runs on across laps and the demo keeps none),
+/// the next event, its engine's events under way (the paths and the attachments: the engine's
+/// running vector, engine+0x88..+0x8c, FUN_0024ec10), the characters it holds (its list at +0xc4)
+/// and its engine's loop flag.
 struct Playing {
     script: u32,
     playing: bool,
@@ -358,6 +364,17 @@ struct Playing {
     next: usize,
     running: Vec<Running>,
     held: Vec<u32>,
+    /// the engine's loop flag (engine+0x56, #443): a script-trigger's command 1 sets it, its command 0
+    /// clears it (FUN_00204ec0 -> the engine's vtable +0x50, 0x24dc60: the byte argument is the whole
+    /// setter), and the script marker's code 110 (0x1761b0) also writes it (not run here; no script
+    /// of the data has one). While it is set, a script whose time goes past its length
+    /// is not ended: `lap` stops the engine and plays it again from 0 in the same tick (0x24ded4),
+    /// until a command 4 stops it (`stop`). A stop leaves the flag as it was (nothing reads it then);
+    /// each play request sets it anew
+    looped: bool,
+    /// the laps done since the last play request: the log's count, and `ends`'s test of whether a stop
+    /// finds the earlier laps' 111 timed entries alive (the engine keeps no count)
+    laps: u32,
 }
 
 /// An event of the script engine under way: a START_PATH_ANIMATION (vtable 0x392520, its update
@@ -431,8 +448,8 @@ enum Bound {
 /// What the triggers ask of the cutscenes (play_triggers.rs pushes them; `step` does them).
 pub enum Request {
     /// a script-trigger's OPERATE (FUN_00204ec0): its script (`script-name`), its entry's
-    /// `<script command>` (0 / 1 play from the start, 2 pause, 3 resume, 4 stop), and the signal
-    /// it came on (the level's start, FIRST_UPDATE, is skipped under BF_TEST_GOTO / BF_SCRIPT)
+    /// `<script command>` (0 plays from the start, 1 plays it looped, 2 pause, 3 resume, 4 stop), and
+    /// the signal it came on (the level's start, FIRST_UPDATE, is skipped under BF_TEST_GOTO / BF_SCRIPT)
     Script { trigger: u32, script: u32, command: i64, signal: i64 },
     /// a letterbox-trigger's OPERATE (show) or STOP (hide), over that many seconds
     Letterbox { trigger: u32, show: bool, secs: f32 },
@@ -715,14 +732,16 @@ fn take_requests(cs: &mut Cutscenes, tr: &mut Triggers, player: &mut Player, squ
                 let k = match cs.players.iter().position(|p| p.script == script) {
                     Some(k) => k,
                     None => {
-                        cs.players.push(Playing { script, playing: false, restart: false, paused: false, ms: 0, secs: 0.0, next: 0, running: vec![], held: vec![] });
+                        cs.players.push(Playing { script, playing: false, restart: false, paused: false, ms: 0, secs: 0.0, next: 0, running: vec![], held: vec![],
+                                                  looped: false, laps: 0 });
                         cs.players.len() - 1
                     }
                 };
                 let p = &mut cs.players[k];
                 match command {
-                    // play from the start: +0xa4, done by the update (FUN_00174930)
-                    0 | 1 => p.restart = true,
+                    // play from the start: +0xa4, done by the update (FUN_00174930); the engine's loop
+                    // flag set at once by the OPERATE (0x24dc60): 1 plays the script looped (#443), 0 once
+                    0 | 1 => (p.restart, p.looped) = (true, command == 1),
                     2 => p.paused = true,
                     3 => p.paused = false,
                     _ => {
@@ -731,7 +750,7 @@ fn take_requests(cs: &mut Cutscenes, tr: &mut Triggers, player: &mut Player, squ
                     }
                 }
                 if cs.log {
-                    let what = match command { 0 | 1 => "plays", 2 => "pauses", _ => "resumes" };
+                    let what = match command { 0 => "plays", 1 => "plays looped", 2 => "pauses", _ => "resumes" };
                     println!("t {:.2}: {by} {what} {}", cs.clock, cs.label(script));
                 }
             }
@@ -741,8 +760,10 @@ fn take_requests(cs: &mut Cutscenes, tr: &mut Triggers, player: &mut Player, squ
 
 /// Script `k`'s update (FUN_00174930): its start if asked (FUN_00174b30: the characters it names
 /// held, FUN_00174e10), its clock on by the frame (not while paused), the events now due, its
-/// paths, and its end at `duration` (FUN_00174bd0). True when it stopped after an event that asked
-/// something of the world (`step`); `resumed`, it goes on from there (its start and clock done).
+/// paths, and its end once the clock is past `duration` (FUN_00174bd0; a looped script's lap
+/// instead, `lap`, whose events at 0 follow at once). True when it stopped after an event that
+/// asked something of the world (`step`); `resumed`, it goes on from there (its start and clock
+/// done).
 fn update(cs: &mut Cutscenes, k: usize, tr: &mut Triggers, player: &mut Player, squad: &mut Squad, dt: f32, resumed: bool) -> bool {
     let script = cs.players[k].script;
     if !resumed && !cs.players[k].restart && (!cs.players[k].playing || cs.players[k].paused) {
@@ -758,11 +779,12 @@ fn update(cs: &mut Cutscenes, k: usize, tr: &mut Triggers, player: &mut Player, 
         let held = std::mem::take(&mut cs.players[k].held);
         release(&held, player, squad);
         let p = &mut cs.players[k];
-        (p.restart, p.playing, p.paused, p.ms, p.secs, p.next) = (false, true, false, 0, 0.0, 0);
+        (p.restart, p.playing, p.paused, p.ms, p.secs, p.next, p.laps) = (false, true, false, 0, 0.0, 0, 0);
         p.running.clear();
         cs.tracked.remove(&script);
-        // every character it names that's in the world, held (FUN_00174e10 -> FUN_00174cd0; one
-        // not in the world yet isn't bound to it)
+        // every character it names that's in the world, held: the demo's rule until #517. The game's
+        // (FUN_00174e10 -> FUN_00174cd0) holds only the one a player drives (todo/443-looped-scripts
+        // hold-answer.md); one not in the world yet isn't bound to the script)
         let mut held: Vec<u32> = vec![];
         for e in s.entities.iter().filter(|e| e.kind == EntityKind::Compound) {
             if let Some((u, _)) = unit(player, squad, e.hash) {
@@ -839,10 +861,56 @@ fn update(cs: &mut Cutscenes, k: usize, tr: &mut Triggers, player: &mut Player, 
     keep.append(&mut p.running);
     p.running = keep;
     track(cs, k, player, squad, tr, now);
-    if now >= (s.duration as f64 * 1000.0).round() as i64 {
+    // the engine's end test (0x24dec8: `cmp ebp, [esi+0x10]` / `jbe`, the time must be strictly more than
+    // the length, #443; the demo's was `>=`)
+    // (the length is unsigned in the game; a negative one is taken as 0 here, so the lap's recursion below
+    // can't run away: the time after a lap is 0, which isn't past a length of 0 or more)
+    let length = ((s.duration as f64 * 1000.0).round() as i64).max(0);
+    if now > length {
+        if cs.players[k].looped {
+            // (the loop flag set, 0x24decd: the engine stops and plays again from 0 in this same call,
+            // and the player isn't told: its update goes on from the new time, `lap`)
+            lap(cs, k, now, &s, player, squad);
+            return update(cs, k, tr, player, squad, dt, true);
+        }
         stop(cs, k, player, squad);
     }
     false
+}
+
+/// A looped script's lap (#443; the loop branch of the engine's advance, 0x24ded4-0x24dee4, taken when
+/// its time `over` (ms) is strictly past the length with the loop flag set): **the engine's stop**
+/// (vtable +0x5c, 0x24dd40) **and its play from 0** (+0x58, 0x24dc80, whose advance by 0 begins the
+/// events at time 0 and updates the running ones at 0: the caller's `update` goes on at the new time,
+/// in the same tick), and nothing of the player's:
+///  * the stop calls every running USER_EVENT's end callback in the event list's order (FUN_0024ec90:
+///    `ends`: a 105's walk cut where the character stands, a 113 and a 115 releasing their targets,
+///    the new lap's events setting them again) and drops the running paths and attachments where they
+///    are, nothing put back; the events pending are the whole list again (`next` 0), the time 0, so the
+///    **overshoot is lost**: a lap lasts the length plus under one tick (todo/443 take01-take05: the
+///    time at the loop was 5639-5677 ms for m01_brutus_idle's 5638 ms length, 5617-5710 for m05_a's
+///    5613, 30059-30079 for m09_b's 30051; the laps by the app clock 5.64-5.68, 5.62-5.69 and 30.06-30.07
+///    s apart, every lap with its 104 begun in the same tick);
+///  * what a restart (FUN_00174b30) or a stop (FUN_00174bd0) does to the player isn't done: nobody is
+///    held again or released (`held` and the characters' holds stay as they are: m01_a's Brutus stays
+///    held at every lap, take01's +0x834), the rate and the pause stay, the timed entries (the 111's
+///    fire, the 113 / 115's own lengths: #441, not done here) run on, and the player's clock keeps
+///    counting (take01's `player_clock`). So a 111's fire request, which only its timed entry ends
+///    in the game, isn't let go here, where the demo's `ends` does at a stop.
+/// Only a script-trigger's command 4 ends a loop (`stop`); a command 0 plays it once more without the
+/// flag, and a DISABLE of its script-trigger stops nothing.
+fn lap(cs: &mut Cutscenes, k: usize, over: i64, s: &Script, player: &mut Player, squad: &mut Squad) {
+    let script = cs.players[k].script;
+    ends(cs, script, cs.players[k].next, player, squad, true);
+    let p = &mut cs.players[k];
+    (p.ms, p.secs, p.next) = (0, 0.0, 0);
+    p.running.clear();
+    p.laps += 1;
+    cs.tracked.remove(&script);
+    if cs.log {
+        println!("t {:.2}: {} loops (lap {}: its time {over} ms is past its {:.0} ms length): it stops and plays again from 0", cs.clock, s.name,
+                 cs.players[k].laps, s.duration as f64 * 1000.0);
+    }
 }
 
 /// The end-of-script pass (#391): the engine's stop (FUN_00174bd0 -> its vtable +0x5c) calls the end
@@ -859,10 +927,30 @@ fn update(cs: &mut Cutscenes, k: usize, tr: &mut Triggers, player: &mut Player, 
 /// char+0x64c / +0x684); a 111, 100, 104, 119 and the other codes nothing. Nothing is run again. (The
 /// walk's arrival ends it the same way mid-script, the tap's MARKER hits at 21.8, 22.5 and 23.1
 /// s: play_script_walk.rs `step` ends a walk there.) Only the events that have begun: `ran` is how many.
+/// At a script's stop or restart; a loop's lap is `ends` with `lapping`.
 fn end_pass(cs: &Cutscenes, script: u32, ran: usize, player: &mut Player, squad: &mut Squad) {
+    ends(cs, script, ran, player, squad, false);
+}
+
+/// The running events' end callbacks (`end_pass`): the engine's stop (0x24dd40 -> FUN_0024ec90), which
+/// the script's stop, its restart and a loop's lap all do. `lapping`, at a lap (`lap`): a 111's fire
+/// isn't let go. The game's callback does nothing for a 111: its fire request is set each tick by the
+/// timed entry on the script's *player* (0x172490, until the event's `ms`), which only the player's
+/// stop or restart frees (FUN_00174bd0, FUN_00174b30: the whole vector) and a lap leaves alone, so
+/// m05_a's fire goes on across its laps (take03 / take04's outcasts). The demo, with no timed entries
+/// yet (#441), holds the fire from the 111 until the stop, and a stop of a script that has lapped lets
+/// go of the fire of **every** 111 of the script, not only of those begun in the lap it finds: the
+/// entries of the laps before are alive too (a command 4 in the first 0.25 s of an m05_a lap, before
+/// its 111s begin, still ends their fire).
+fn ends(cs: &Cutscenes, script: u32, ran: usize, player: &mut Player, squad: &mut Squad, lapping: bool) {
     let Some(s) = cs.scripts.get(&script) else { return };
-    for ev in &s.events[..ran.min(s.events.len())] {
+    let lapped = !lapping && cs.players.iter().any(|p| p.script == script && p.laps > 0);
+    for (i, ev) in s.events.iter().enumerate() {
         let EventKind::User(u) = &ev.kind else { continue };
+        // (only the events begun in this lap have an end to call, but a 111 of an earlier lap has its timed entry)
+        if i >= ran && !(lapped && u.code == 111) {
+            continue;
+        }
         let first = ev.entities.first().map(String::as_str).unwrap_or("");
         if s.entity(first).is_none_or(|e| e.kind != EntityKind::Compound) || !matches!(u.code, 105 | 111 | 113 | 115) {
             continue;
@@ -892,7 +980,9 @@ fn end_pass(cs: &Cutscenes, script: u32, ran: usize, player: &mut Player, squad:
                 c.body.aim = None;
             }
             // (111: the game's callback does nothing: the request lives one weapon update, so the fire
-            // stops as the per-tick method that sets it again, 0x172494, stops being called)
+            // stops as the per-tick method that sets it again, 0x172494, stops being called; a lap
+            // doesn't stop that, see `ends`)
+            _ if lapping => {}
             _ => {
                 if cs.log && c.body.fire {
                     println!("t {:.2}: {} ends: {first}'s 111 lets go of the triggers", cs.clock, s.name);
@@ -1121,8 +1211,11 @@ fn flags_119(cs: &mut Cutscenes, k: usize, name: u32, u: &UserEvent, player: &mu
 /// send (twenty uses: e34_startup, e40_start, E01_Startup, e05_start, e13_intro, e16_startup,
 /// m09_c_intro). The third, CT_TOGGLE_CROUCH (15, 0x12247b: e34's Hawk at 16.39 and 20.69 s,
 /// e13's), isn't run: the demo's squad AI sets the crouch every frame for a member the script
-/// doesn't hold (e34's Hawk isn't held at 16.39 s: her copy comes after the script's start), so
-/// the first toggle was lost and the second crouched her for the opening's last seconds.
+/// doesn't hold. The demo doesn't hold e34's Hawk at 16.39 s (her copy comes after the script's
+/// start), where the game holds her from her spawn: her spawn-trigger h_ec509b25 has h_04d58c14,
+/// which holds the copy as it's made (FUN_002096e0, 0x209804-0x209827; todo/443-looped-scripts
+/// hold-answer.md). So the first toggle was lost and the second crouched her for the opening's
+/// last seconds; the spawn's hold, once the demo reads it (#517), lets the two toggles run.
 const CT_TOGGLE_WEAPON: i64 = 9;
 const CT_RELOAD_WEAPON: i64 = 17;
 
@@ -1917,7 +2010,7 @@ mod body_tests {
         for (data, cuts) in cases {
             let mut cs = Cutscenes::default();
             cs.players.push(Playing { script: h("test_script"), playing: true, restart: false, paused: false, ms: 0, secs: 0.0, next: 0,
-                                      running: vec![], held: vec![] });
+                                      running: vec![], held: vec![], looped: false, laps: 0 });
             let mut m = walker(Vec3::new(3.0, 0.0, 4.0));
             m.script_walk = Walk::to(vec![(h("wpoint1"), Vec3::new(3.0, 0.0, 44.0))], 3, true);
             m.layers.push(Layer { clip: 1, time: 0.0, weight: 1.0, once: false, rate: 1.0, fade: 0.2, script: false, in_place: false });
@@ -1987,6 +2080,175 @@ mod body_tests {
 }
 
 #[cfg(test)]
+mod loop_tests {
+    use super::*;
+
+    /// A 0.5 s script `loop_test`: a character `walker` aiming (115) at a `barrel` at 0.0, firing (111) at
+    /// 0.1 and looking (113) at 0.2 s, a camera `cam` sent along a path `path_x` (10 m over 0.4 s) at 0.0.
+    /// The shapes of m05_a's outcasts (115, 111, a 15000 ms fire) and m09_b's bug path (a 30.000 s path
+    /// in a 30.051 s script), the lengths made small. The 111 comes after the lap's start, as m05_a's
+    /// (0.25-0.5 s): a lap that let go of the fire would show, the new lap's 111 not being due yet.
+    const SRC: &str = r#"duration = 0.5;
+entities = { { entity_name = "walker", type = COMPOUND, template_name = "NULL", template_id = 0 },
+             { entity_name = "barrel", type = COMPOUND, template_name = "NULL", template_id = 0 },
+             { entity_name = "cam", type = CAMERA, template_name = "NULL", template_id = 0 },
+             { entity_name = "path_x", type = MOTION_PATH, template_name = "NULL", template_id = 0 } };
+events = { {0.000000, USER_EVENT, {"walker", "barrel"}, {user_event_data = "115, 2, 3000, <null>, <null>"}},
+           {0.000000, START_PATH_ANIMATION, {"cam", "path_x"}, {duration = 0.400000, start_percent = 0.000000, stop_percent = 1.000000, offset = {0.000000,0.000000,0.000000}, up = Y_AXIS, front = NEG_Z_AXIS, flags = POSITION}},
+           {0.100000, USER_EVENT, {"walker"}, {user_event_data = "111, 4, 1, 15000"}},
+           {0.200000, USER_EVENT, {"walker", "barrel"}, {user_event_data = "113, 2, 3000, <null>, <null>"}} };"#;
+
+    /// The level of `SRC`: the script, the character in the world, the barrel's point, the camera and the path.
+    fn level() -> (Cutscenes, Player) {
+        let s = Script::parse("loop_test", SRC).expect("the test script reads");
+        let mut cs = Cutscenes::default();
+        cs.scripts.insert(h("loop_test"), Arc::new(s));
+        cs.points.insert(h("barrel"), (Vec3::new(20.0, 1.0, 0.0), None));
+        cs.cameras.insert(h("cam"), (Mat4::IDENTITY, 90.0));
+        let keys = vec![(0.0, Mat4::IDENTITY), (1.0, Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0)))];
+        cs.paths.insert(h("path_x"), PathCurve::new(&bf_viewer::bf::level::LevelPath { name: h("path_x"), transform: Mat4::IDENTITY, keys }));
+        let mut walker = Player::new(0);
+        walker.trigger_name = h("walker");
+        (cs, walker)
+    }
+
+    /// A script-trigger's OPERATE on `loop_test` with this command, for the next frame.
+    fn ask(cs: &mut Cutscenes, command: i64) {
+        cs.requests.push(Request::Script { trigger: 0, script: h("loop_test"), command, signal: -1 });
+    }
+
+    /// One frame of the cutscenes (`step`, as play_triggers.rs `run` calls it) of 0.1 s: the clock of
+    /// a script that began in an earlier frame is then on whole hundreds of ms (0.1 as an f32 summed as
+    /// the player's clock does is never under the exact count).
+    fn tick(cs: &mut Cutscenes, tr: &mut Triggers, player: &mut Player, squad: &mut Squad) {
+        assert!(step(cs, tr, player, squad, 0.1, Pass::First) == Pass::Done, "nothing here asks something of the world");
+    }
+
+    /// Where the camera is along x.
+    fn cam_x(cs: &Cutscenes) -> f32 {
+        cs.cameras[&h("cam")].0.w_axis.x
+    }
+
+    /// Command 1 plays a script looped (the engine's flag, FUN_00204ec0 -> 0x24dc60) and its time must be
+    /// strictly more than its length (0x24dec8) to end a lap: at 500 ms of 500 it goes on; at 600 the
+    /// engine stops (the look target of the 113 released, the path dropped where it ended) and plays
+    /// again from 0 in the same call: the camera is put at the path's start, the 115 sets its target
+    /// again, the 111's fire and the hold are not let go, the overshoot (100 ms) is dropped (the next
+    /// frame is 100 ms into the lap, not 200). Only a command 4 ends it: all let go.
+    #[test]
+    fn a_looped_script_laps_at_its_length_and_only_a_command_4_ends_it() {
+        let (mut cs, mut walker) = level();
+        let (mut tr, mut squad) = (Triggers::default(), Squad::default());
+        ask(&mut cs, 1);
+        for _ in 0..5 {
+            tick(&mut cs, &mut tr, &mut walker, &mut squad);
+        }
+        let p = &cs.players[0];
+        assert!(p.looped && p.playing, "played looped");
+        assert_eq!((p.ms, p.laps), (500, 0), "500 ms of a 500 ms script is not past its length");
+        assert!(walker.held && walker.body.aim.is_some() && walker.body.fire && walker.body.look.is_some(), "held, aiming, firing, looking");
+        assert!((cam_x(&cs) - 10.0).abs() < 1e-3, "the path ended at its end at 400 ms: {}", cam_x(&cs));
+        // 600 ms: the lap
+        tick(&mut cs, &mut tr, &mut walker, &mut squad);
+        let p = &cs.players[0];
+        assert!(p.playing && p.looped, "still playing, still looped");
+        assert_eq!((p.laps, p.ms, p.next), (1, 0, 2), "lap 1, back at 0 with the events at 0 begun (the 115, the path)");
+        assert_eq!(p.running.len(), 1, "the path begun again");
+        assert!(cam_x(&cs).abs() < 1e-3, "the target is at the path's start in the lap's own call: {}", cam_x(&cs));
+        assert!(walker.body.look.is_none(), "the 113's end at the engine's stop released its look target; its next lap's 113 isn't due");
+        assert!(walker.body.aim.is_some(), "the 115 begun again at 0");
+        assert!(walker.body.fire, "a lap doesn't let go of the 111's fire (the new lap's 111 isn't due for 100 ms)");
+        assert!(walker.held && cs.players[0].held == vec![h("walker")], "nobody is released or held again");
+        // the next frame: 100 ms into the lap (the overshoot of the last one is gone)
+        tick(&mut cs, &mut tr, &mut walker, &mut squad);
+        assert_eq!(cs.players[0].ms, 100);
+        assert!((cam_x(&cs) - 2.5).abs() < 0.05, "a quarter of the way: {}", cam_x(&cs));
+        // 300 ms: the 113 of the lap
+        tick(&mut cs, &mut tr, &mut walker, &mut squad);
+        tick(&mut cs, &mut tr, &mut walker, &mut squad);
+        assert!(walker.body.look.is_some(), "the lap's 113 at 200 ms");
+        // a second lap: 600 ms after the first
+        for _ in 0..3 {
+            tick(&mut cs, &mut tr, &mut walker, &mut squad);
+        }
+        assert_eq!((cs.players[0].laps, cs.players[0].ms), (2, 0), "lap 2 at 600 ms, as the first");
+        assert!(walker.body.fire && cs.players[0].next == 2, "the fire of the laps before is on, this lap's 111 (at 100 ms) not begun");
+        // a command 4 in that window: the stop frees the 111's timed entry of the earlier laps too, so the fire
+        // ends though this lap's 111 hasn't begun; the characters let go, the events' targets released
+        ask(&mut cs, 4);
+        tick(&mut cs, &mut tr, &mut walker, &mut squad);
+        let p = &cs.players[0];
+        assert!(!p.playing && p.running.is_empty() && p.held.is_empty(), "stopped");
+        assert!(!walker.held && walker.body.aim.is_none() && walker.body.look.is_none() && !walker.body.fire, "let go");
+        for _ in 0..8 {
+            tick(&mut cs, &mut tr, &mut walker, &mut squad);
+        }
+        assert_eq!(cs.players[0].laps, 2, "no more laps once stopped");
+    }
+
+    /// A looped script whose length is 0 or negative (the game compares the time to the length unsigned,
+    /// so a negative one never ends; the demo reads it as 0, `update`) laps once a tick and no more: the
+    /// time after a lap is 0, which isn't past a length of 0, so the lap's recursion can't run away.
+    #[test]
+    fn a_looped_script_of_no_length_laps_once_a_tick_and_cannot_run_away() {
+        for duration in ["0.0", "-2.5"] {
+            let src = format!("duration = {duration};
+entities = {{ {{ entity_name = \"walker\", type = COMPOUND, template_name = \"NULL\", template_id = 0 }} }};
+events = {{ }};");
+            let mut cs = Cutscenes::default();
+            cs.scripts.insert(h("loop_test"), Arc::new(Script::parse("loop_test", &src).expect("the test script reads")));
+            let (mut tr, mut squad, mut walker) = (Triggers::default(), Squad::default(), Player::new(0));
+            walker.trigger_name = h("walker");
+            ask(&mut cs, 1);
+            for _ in 0..3 {
+                tick(&mut cs, &mut tr, &mut walker, &mut squad);
+            }
+            let p = &cs.players[0];
+            assert!(p.playing && p.looped, "{duration}: still looping");
+            assert_eq!((p.laps, p.ms), (3, 0), "{duration}: a lap a tick, back at 0 each time");
+        }
+    }
+
+    /// A script played with command 0 ends at its length as it always did: the stop (the fire and the
+    /// hold let go) at the first frame whose time is *past* it, 600 ms (`>=` stopped it at 500). Command 0
+    /// on a looped script that plays clears the flag: it plays once more and ends.
+    #[test]
+    fn a_script_played_once_ends_past_its_length_and_command_0_clears_the_loop() {
+        let (mut cs, mut walker) = level();
+        let (mut tr, mut squad) = (Triggers::default(), Squad::default());
+        ask(&mut cs, 0);
+        for _ in 0..5 {
+            tick(&mut cs, &mut tr, &mut walker, &mut squad);
+        }
+        assert!(cs.players[0].playing && !cs.players[0].looped && walker.held, "500 ms: still playing");
+        tick(&mut cs, &mut tr, &mut walker, &mut squad);
+        assert!(!cs.players[0].playing && !walker.held && !walker.body.fire && walker.body.aim.is_none(), "600 ms: ended, let go");
+        assert_eq!(cs.players[0].laps, 0);
+        // looped, then asked again with command 0 two frames in: the restart at the start of the next frame
+        // (FUN_00174b30), the flag cleared by the OPERATE itself (0x24dc60 with 0): one more play, no lap
+        ask(&mut cs, 1);
+        tick(&mut cs, &mut tr, &mut walker, &mut squad);
+        tick(&mut cs, &mut tr, &mut walker, &mut squad);
+        assert!(cs.players[0].looped && cs.players[0].playing);
+        ask(&mut cs, 0);
+        tick(&mut cs, &mut tr, &mut walker, &mut squad);
+        assert!(!cs.players[0].looped && cs.players[0].playing && cs.players[0].ms == 100, "restarted from 0, not looped");
+        for _ in 0..5 {
+            tick(&mut cs, &mut tr, &mut walker, &mut squad);
+        }
+        assert!(!cs.players[0].playing && cs.players[0].laps == 0, "it ended, it didn't lap");
+        // commands 2 and 3 leave the flag as it is
+        ask(&mut cs, 1);
+        tick(&mut cs, &mut tr, &mut walker, &mut squad);
+        ask(&mut cs, 2);
+        tick(&mut cs, &mut tr, &mut walker, &mut squad);
+        ask(&mut cs, 3);
+        tick(&mut cs, &mut tr, &mut walker, &mut squad);
+        assert!(cs.players[0].looped);
+    }
+}
+
+#[cfg(test)]
 mod attach_tests {
     use super::*;
 
@@ -2001,7 +2263,7 @@ mod attach_tests {
         let mut cs = Cutscenes::default();
         cs.scripts.insert(h("attach_test"), s.clone());
         cs.players.push(Playing { script: h("attach_test"), playing: true, restart: false, paused: false, ms: 100, secs: 0.1, next: 1, running: vec![],
-                                  held: vec![] });
+                                  held: vec![], looped: false, laps: 0 });
         (cs, s)
     }
 
@@ -2145,7 +2407,7 @@ events = { {0.000000, START_PATH_ANIMATION, {"late_cam", "path_x"}, {duration = 
         let s = Script::parse("path_test", src).expect("the test script reads");
         let mut cs = Cutscenes::default();
         cs.players.push(Playing { script: h("path_test"), playing: true, restart: false, paused: false, ms: 0, secs: 0.0, next: 1, running: vec![],
-                                  held: vec![] });
+                                  held: vec![], looped: false, laps: 0 });
         let keys = vec![(0.0, Mat4::IDENTITY), (1.0, Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0)))];
         cs.paths.insert(h("path_x"), PathCurve::new(&bf_viewer::bf::level::LevelPath { name: h("path_x"), transform: Mat4::IDENTITY, keys }));
         let (mut tr, mut player, mut squad) = (Triggers::default(), Player::new(0), Squad::default());

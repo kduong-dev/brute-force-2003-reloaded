@@ -61,25 +61,95 @@ looks and the end of a script" below).
   (FUN_002096e0 -> FUN_00174fe0).
 * **The script-trigger** (vtable 0x395ab8, handler 0x205000): OPERATE asks its script's player
   (FUN_00204ec0, looked up by `script-name` with FUN_001744f0). The entry's `<script command>`
-  says what: 0 or 1 plays it from the start (the restart flag +0xa4, rate 1.0), 2 pauses, 3
-  resumes (FUN_00174c10), 4 stops (FUN_00174bd0). The tutorial's are all 0.
+  says what: 0 plays it from the start once (the restart flag +0xa4, rate 1.0), **1 plays it from
+  the start looped** (the same, with the engine's loop flag set: "Looped scripts", #443), 2 pauses,
+  3 resumes (FUN_00174c10), 4 stops (FUN_00174bd0). The tutorial's are all 0.
 * **One start.** The restart happens in the player's next update (FUN_00174930 ->
   FUN_00174b30), so two OPERATEs in a frame start it once. The level's start sends FIRST_UPDATE
   to every script-trigger and then runs its update (FUN_001fe260): the opening's trigger gets it
   twice and logs two "plays", and the opening starts once.
-* **The start** holds every character the script binds (FUN_00174e10 -> FUN_00174cd0: char+0x834
-  bit 0, its AI and its player's controls off, FUN_00129530). Each update moves the player's
+* **The start** holds a character the script binds **only when a player is driving it** (FUN_00174e10 ->
+  FUN_00174cd0; todo/443-looped-scripts hold-answer.md): FUN_00174e10 takes each of the engine's
+  entities, and FUN_00174cd0 holds a bound character (its type's +4 is 3) only when FUN_000de3f0 finds an
+  **on controller of kind 0**, a player's pad controller, for it, which is on only for the character a
+  player slot drives that nothing holds (char+0x834 bit 3 set, bit 0 clear: FUN_00129530's one branch).
+  In single player that is at most the one character the human controls, when the script names it and he
+  isn't on a turret. The hold is char+0x834 bit 0 (its AI and its player's controls off, FUN_00129530),
+  and the character goes on the script's list. **A character a brain drives** (an AI squad member, an
+  NPC, an enemy) **is never held by the start**: a script holds those with its own 119s and 105s (which
+  list them too), and a spawn-trigger's `h_04d58c14` holds its copy as it is made (FUN_002096e0, 0x209804;
+  36 spawn-triggers of the data, with `h_187139c7` on four to keep its brain off), on no script's list.
+  Take04's m05_a outcasts read a hold bit of 0 all through, take01's m01_a Brutus gets his from his spawn.
+  **The demo has no such rule yet: it holds every character the script binds that is in the world, at
+  the start (`update`'s restart), until #517.** Each update moves the player's
   clock on by the frame's whole milliseconds (the manager's FUN_00174270 carries the fraction
   over). It runs the events now due, in order (the file's order for equal times), then the paths
   and attachments under way (the engine's running events, by type: 0x24ddc0, FUN_0024ec10; #392's
-  "Attachments and objects on paths"). At `duration` it stops (FUN_00174bd0) and releases the
-  characters it held (FUN_00174e70).
+  "Attachments and objects on paths"). Once its time is **past** `duration` (strictly: 0x24dec8's
+  `jbe`) it stops (FUN_00174bd0) and releases the characters it held (FUN_00174e70); a script played
+  looped (command 1) laps instead ("Looped scripts" below).
 * **In the demo's frame** (play_triggers.rs `run`): the triggers' updates, what they asked of
   the world (spawns, warps, doors), then the cutscenes (`script::step`). An event whose signal
   asks something of the world (a 103 to a spawn- or warp-trigger) ends the pass. `run` does
   what it asked, then the script goes on from its next event, because the game's signals act at
   once. The opening's 119 on tex_1 at 17.106 s holds the Tex its 103 at 17.091 s spawned, in the
   same frame.
+
+## Looped scripts (a script-trigger's command 1: `play_script.rs` `lap`, #443)
+
+* **Who uses it.** 19 of the game's 268 script-trigger entries have `<script command>` 1, on 14 scripts
+  in 6 levels: m01_a's `m01_brutus_idle` (5.638 s: Brutus's idle clip, started by the plate that spawns
+  him), m05_a's `m05_a_outcast_fire_at_barrel` (5.613 s: the five outcasts aim at the barrels and fire;
+  a barrel's DESTROYED sends the data's only command 4, which stops it), and m09's grav-rider, flyer and
+  bug paths (`m09_b_bug_path`, 30.051 s: the damage swarm's path, started by FIRST_UPDATE and never
+  stopped). The tutorial's are all 0.
+* **What the game does** (read from default.xbe, then each step confirmed by take01-take05 of
+  `todo/443-looped-scripts`, a tap on the retail game). FUN_00204ec0 sets the engine's loop flag
+  (engine+0x56, its vtable +0x50 = 0x24dc60, which is the setter and nothing else) to 1 for command 1 and
+  0 for command 0, and asks the player to start. The engine's play (0x24dc80) then goes to state 7
+  (looping) instead of 6. Its advance (0x24ddc0) ends a script when its time is **strictly past** its
+  length (0x24dec8: `cmp`, `jbe`). With the flag it **stops the engine** (0x24dd40: time 0, the pending
+  events rebuilt from the whole list, every running event's end callback, FUN_0024ec90) **and plays it
+  again from 0** (0x24dc80) in the same call (0x24ded4); the overshoot is dropped, so **a lap is the
+  length plus under one tick** (the takes' `new_time` at the lap: 5639-5677 ms for the 5638 ms script,
+  5617-5710 for the 5613, 30059-30079 for the 30051; the laps by the app clock 5.64-5.68, 5.62-5.69 and
+  30.06-30.07 s apart). Not looped, the engine ends in state 4 and the player's next update stops it
+  (FUN_00174bd0, which releases the holds). **The player never sees a lap**: the restart (command 0 or 1,
+  FUN_00174b30) does the start's holds again ("The player", the start: the controlled character, if the
+  script names it) and frees the timed list, and the stop (command 4) releases what the script listed; a
+  lap does neither, so nobody is held or released and the timed entries (#441: the 111's, 113's and
+  115's `ms`) and the player's own clock run on (take01: Brutus's hold bits stay as they were at every
+  lap; they came with his spawn, and none of the 14 looped scripts binds a character a player drives, so
+  none holds anyone at its start). Only a command 4 ends a loop; a command 0 on a looped script plays it
+  once more with the flag clear, and a DISABLE of the trigger stops nothing.
+* **What a lap does to the events** (through the end callbacks, 0x1724f0, and the begin handlers): a
+  105's walk is cut where the character stands and begins again with the script's; a 113's and a 115's
+  target is released and set again by the new lap's events (m05_a's outcasts have no aim target for
+  8-68 ms of each lap: the take's watch shows the five at 0 for one poll and back at a barrel); a 104's
+  clip begins again at frame 0 (take01 and take02, Brutus: from the second lap on, the pose jumps in one
+  frame, the arms in, and drifts back over about a second; none at the first lap); a 111's fire request
+  is not let go (m05_a's outcasts shoot through every lap); a path begins again at its start (m09_b's
+  swarm: `Bugs_0` and the damage sphere `trigger_damage614` go back to the path's first key) and an
+  attachment is taken again.
+* **The demo** (`Playing::looped`, set by a command 1 and cleared by a command 0; 2 and 3 leave it):
+  `update` tests the end strictly (`now > length`; it was `>=`, which differs only for a time exactly at
+  the length: none came in the regressions below) and with the flag calls `lap`, the engine's
+  stop and play without the player's: `ends` (the end callbacks, with the 111's fire left alone), the
+  time 0, the events begun again from the first, the running paths and attachments dropped where they
+  are (and begun again by their events), **no release and no re-hold**. The same call then goes on at
+  time 0 (`update(.., resumed)`), so the events at 0 run in the tick of the lap. A command 4 stops it as
+  any script's stop does, and, the script having lapped, lets go of the fire of **every** 111, begun in that lap
+  or not (the game's stop frees the player's whole timed vector, which holds the earlier laps' entries too:
+  m05_a's command 4 130 ms into a lap, before its 111s at 0.25-0.5 s, ends all five outcasts' fire; the
+  unit test and the log below). `Playing::laps` counts the laps for the log: `BF_SCRIPT_LOG=1` says "plays
+  looped" for a command 1 and "loops (lap N: its time X ms is past its Y ms length)" at each lap.
+  `play_script_body.rs` `clip_step` begins a clip that is already the top layer again by **setting its
+  time to 0** where it used to fade a second layer in over a second: a pop, but a milder one than the
+  takes' ("Not done"). The demo's start holds every bound character, not the game's one (#517, "The
+  player"), so a looped script holds all its characters from its start to a command 4, m05_a's outcasts
+  among them.
+* **Hook.** `BF_SCENERY_HP=<hp>[,<object>...]` ([scenery.md](scenery.md)) sets the hit points of the
+  map's breakable objects (all of them, or those named) as take04's memory write did.
 
 ## The events
 
@@ -1072,6 +1142,61 @@ frames were compared side by side.
     mean: the camera's place in that shot changes their distance LOD, so their particles run differently
     after); m09_b (50 of 300) differs in its camera_startup_02 shot (3.0-7.0 s) alone, the damage plate on
     `path_bugs` changing nothing in sight.
+* **Looped scripts (#443)**, against `todo/443-looped-scripts/` (take01-take05: the retail game under a
+  tap, laps by the app clock) and the leads' reading of default.xbe. The demo ran with `BF_MUTE=1
+  BF_BACKGROUND=1`, 15 frames a second, so a lap is 85 ticks (5.667 s for the 5.638 and 5.613 s scripts)
+  or 451 (30.067 s):
+  * **m09_b's swarm** (`BF_MAP=m09_b BF_COMBAT_LOG=1 BF_SCRIPT_LOG=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=2300
+    BF_CAPTURE_EVERY=2300`, 153 s): `m09_b_bug_path` "plays looped" at 0.00 s and laps at 30.00, 60.07, 90.13,
+    120.20 and 150.27 s, each at 30066 ms of its 30051 ms; the swarm's sphere passes the squad five times,
+    Brutus's 30 hits (12.0 hp) at 24.13, 54.20, 84.27, 114.33 and 144.40 s, 30.06-30.07 s apart (take05's
+    laps: 30.06-30.07 s by the clock; its hp drops once a pass, 30.0-30.3 s apart); every pass is the
+    first's (Flint 23-25 hits, Tex 18, Hawk 12-13: the same path, the same sphere).
+  * **m01_a's Brutus** (`BF_MAP=m01_a BF_TEST_GOTO=18.34,-11.83,18.34,-11.83,96.0`: the plate that spawns him,
+    100 s): `m01_brutus_idle` plays looped at 0.07 s with him held and laps 17 times in 96 s, 5.667 s apart (take01
+    / take02: 5.64-5.68 s), a 104 beginning the idle each time; he stays held and in his cage as the game's
+    does (his spawn point is inside a solid cage, take01's note). The look at the restart: with a test
+    camera inside the cage (`BF_SCRIPT_CAM=0.07,-4.3,86.4,-13.5,90,0,100 BF_NO_FADE=1 BF_CAPTURE_EARLY=1
+    BF_CAPTURE_EVERY=1`, 215 frames) the difference from one frame to the next is 0.26-0.4 of 255 on
+    the mean through the idle and **0.70 at lap 1's frame 94 and a step from 0.26 to 0.52 at lap 2's frame
+    179** (two frames after the log's lap: the capture's latency), the whole creature changing a little
+    and then moving at about 0.5 for a dozen frames. The tester's reading of the same: the pop is **mild**,
+    lap 1 at 1.3-2.4 times the idle's own motion and laps 2 and later with no distinct pop, where the
+    game's is a large jump of the arms in with a drift back over about a second, from lap 2 on ("Not
+    done"). Before the change the restart was a smooth ramp over ten frames.
+  * **m05_a's outcasts** (`BF_MAP=m05_a BF_SCRIPT_LOG=1 BF_TRIGGER_LOG=1 BF_TEST_HEALTH=99999
+    BF_TRIGGER_FIRE="h_016e040c,10,0.5;h_f16b8b59,ENTER_DETECTOR,2"`: the router's CALCULATOR signal
+    spawns meancast_5, outcast_3 and meancast_6, the plate's ENTER_DETECTOR sent by hand (take03's own
+    staging: the plate faces a tree) the shaman and meancast_4, whose OPERATED plays the script looped at
+    2.00 s). With the level's own barrels (1 hp) the outcasts' fire breaks `fo_barrel_burnt_1` at 2.60 s,
+    the router's DESTROYED is a command 4 at once ("ends: ... 115 releases its aim target", the four
+    111s let go, the five released) and there is no lap: take03's early cases (0.90, 1.37 and 2.75 s).
+    With `BF_SCENERY_HP=100000` and `BF_TRIGGER_FIRE=...;@fo_barrel_burnt_0,DESTROYED,31` added (take04's
+    staging) it laps at 7.60, 13.27, 18.93, 24.60 and 30.27 s, each lap 5.667 s apart and each with the five
+    115s' targets released at the lap and set again 0.008-0.068 s later (the 111s' fire not let go); the
+    barrel's DESTROYED at 31.00 s ends it as take04's (all the aim targets released, the fire let go, the
+    holds released) and no lap follows in the 17 s that were run on. With the DESTROYED at 30.40 s, 130 ms
+    into lap 6 and before its 111s begin, all five outcasts' fire is let go all the same (the earlier laps'
+    entries).
+  * **The unit tests** (`play_script.rs` `loop_tests`): a 0.5 s script of a 115, a 111, a path and a 113 at
+    0.2 s laps at 600 ms, not at 500 (strict end); the lap drops the 100 ms overshoot (the next frame
+    is at 100 ms), puts the path's target back at its start in the lap's own call, releases the 113's
+    look and sets the 115 again, and lets go of neither the fire nor the hold; a command 4 lets go of
+    everything and the laps stop; a command 0 ends at 600 ms and clears the flag of a looped script.
+  * **Regressions** against `bf_play_9a8efbd.exe` (main's), the same hooks (`BF_SCRIPT_LOG=1` only), every
+    frame captured: the tutorial's opening (90 frames), e34's (150 frames, and 380, which holds the
+    startup script's end at 23.07 s), sdm_e34 (90), m09_b's first 8 s (120, with the swarm's script playing
+    looped) and m01_a (240, the intro) are 0 frames different. (The strict end test differs from the old
+    `>=` only for a time exactly at the length: none came in these runs.) Again after merging main's 494f291
+    (#499's run speed) against `bf_play_494f291.exe`: the same five, 0 frames different; m09_b's swarm for
+    67 s passes the squad at 24.13 and 54.20 s (Brutus's 30 hits each time) with the script lapping at 30.00
+    and 60.07 s, where main's has the one pass and ends at 30.00 s. And after merging main's 99cd2b9 (#500's
+    119 hold) against `bf_play_99cd2b9.exe`, with this round's review changes: the tutorial (90 frames),
+    e34 (380), sdm_e34 (90), m09_b (120), m01_a (240) and m09_x (200) are 0 frames different; m09_b's swarm
+    for 67 s laps at 30.00 and 60.07 s and passes the squad at 24.13 and 54.20 s (Brutus 30 hits, Flint 23,
+    Tex 18, Hawk 12, each pass the first's) where main's has the one pass; and m05_a's chain
+    (`BF_SCENERY_HP=100000`) laps at 7.60, 13.27, 18.93, 24.60 and 30.27 s, a command 4 at 31.00 s ends it
+    with no lap after, and one at 30.40 s lets go of all five 111s.
 
 ## Not done, or not known
 
@@ -1151,8 +1276,37 @@ frames were compared side by side.
   camera is closer: both are the demo's own, not the cutscenes'.
 * Take01's last two cuts come 0.18 and 0.30 s after the script's times while the first two are
   within 0.05 s. The demo cuts at the script's times.
-* What a script-trigger's command 1 does differently from 0 (the engine's +0x50 gets 0 or 1)
-  isn't traced. The tutorial uses 0.
+* **Looped scripts (#443)** are done as the engine's lap ("Looped scripts"); what is left of them:
+  * the player's **timed entries** (#441: a 111's per-tick fire request and the `ms` of a 113 and a 115, which
+    the game ends at their own times, across laps) aren't made. What that costs in m05_a: from the third lap
+    on (the script's 15 s) the game's earlier laps' 115s end at their own 15000 ms and release the target
+    the lap in progress set, so each lap's last ~1.7 s has no aim target while the shooting goes on (take04's
+    watch); the demo's outcasts keep theirs through the whole lap, and hold the fire from the 111 to the
+    stop;
+  * the demo's **hold rule** isn't the game's (#517): the game's start holds only the character a player
+    drives ("The player", the start), so m05_a's five outcasts aren't held (take04: char+0x834 bit 0 at 0
+    all along, they walk about with their brains on while the script aims and fires them) and m01_a's Brutus
+    is held for good by his spawn's h_04d58c14 (take01), where the demo holds every bound character from the
+    script's start to its stop: its outcasts stand still for the whole loop. The edge case: with the
+    barrels broken before the plate (take03's barrelC was shot before the script began, and its command 4
+    then did nothing), nothing sends a later DESTROYED, so the loop never stops, and the demo's held
+    outcasts stand firing at nothing; the game's go on with their own brains. #517 fixes it (the hold
+    rule, the spawn-triggers' hold flags, the script's aim and fire on a character no one holds);
+  * the lap's **pop** of a 104's clip is mild in the demo (lap 1 at 1.3-2.4 times the idle's own motion in the
+    tester's reading, laps 2 and later with no distinct pop), where the game's is a large jump of the arms in
+    with a drift back over about a second, from the second lap on and none at the first (23 of 23 laps
+    over take01 and take02). Going back to the clip's first frame doesn't give the game's; what does isn't
+    read, nor why lap 1 shows none (the xemu notes guess that the clip's first begin hides it);
+  * m09's grav riders, flyers, lights and the swarm's `Bugs_0` effect object (a spawn's copy the demo
+    doesn't make, so its path idles, the damage sphere's moves): their scripts lap as any, but nothing in
+    the world shows it, and the takes have none (shot lists D and E weren't staged);
+  * a command 0 or 1 on a script that is **playing** releases its characters and holds them again
+    (`update`'s restart), where the game's restart holds without releasing first (FUN_00174b30): m09's
+    flyers and riders ask for it (their respawn and 30 s timers) while the script may still run;
+    unchecked, no take has it;
+  * the game's engine ends a script in the tick its time passes the length (state 4) and the player stops it
+    on its **next** update (FUN_00174930 -> FUN_00174bd0, which releases the holds): the demo does both in the
+    one tick.
 * The patrols in the patrol shots walk their routes since #227 ([brain.md](brain.md)), by their
   walk clip's root in scripted play (FUN_0012cb40): the first patrol's leader passes its third
   point ~0.8 s later than in take07.

@@ -372,6 +372,45 @@ pub fn plugin(app: &mut App) {
             .run_if(in_state(AppState::Playing)));
 }
 
+/// Test hook BF_SCENERY_HP=<hp>[,<object>...] (#443), read: the hit points the map's breakable objects
+/// start with in place of their type's, and which objects (`only`: the placed objects named, a name,
+/// hashed, or h_xxxxxxxx; `None`, none named: all of them).
+struct HpHook {
+    hp: f32,
+    only: Option<Vec<u32>>,
+}
+
+/// BF_SCENERY_HP=<hp>[,<object>...] (#443): it stages what todo/443-looped-scripts take04 did with a
+/// memory write: m05_a's three barrels (1 hp) set to 100000, so the outcasts' fire at them can't end
+/// the looped script before its lap. `None` when unset, or when the hit points aren't a number (said).
+/// A name that isn't one (an `h_` that isn't hex) is said and left out; objects were named, so the
+/// ones left decide: if none is valid no object is changed, not every one.
+fn hp_hook() -> Option<HpHook> {
+    parse_hp_hook(&std::env::var("BF_SCENERY_HP").ok()?)
+}
+
+/// `hp_hook` on a value (the hook's text, so a test can read it without the environment).
+fn parse_hp_hook(v: &str) -> Option<HpHook> {
+    let mut parts = v.split(',').map(str::trim);
+    let hp = parts.next().and_then(|x| x.parse::<f32>().ok());
+    let Some(hp) = hp else {
+        eprintln!("BF_SCENERY_HP={v:?}: the first value is the hit points, a number: no hit points changed");
+        return None;
+    };
+    let named: Vec<&str> = parts.filter(|s| !s.is_empty()).collect();
+    let only = (!named.is_empty()).then(|| named.iter().filter_map(|&s| {
+        let name = match s.strip_prefix("h_") {
+            Some(x) => u32::from_str_radix(x, 16).ok(),
+            None => Some(bf_viewer::bf::hash::h(s)),
+        };
+        if name.is_none() {
+            eprintln!("BF_SCENERY_HP: {s:?} isn't a name or h_ and eight hex digits: left out");
+        }
+        name
+    }).collect());
+    Some(HpHook { hp, only })
+}
+
 /// The map's breakable objects, once its objects are spawned: their placed models, hitpoints,
 /// and their debris models and effects made ready (the effects' render pipelines built ahead,
 /// as the grenades' are).
@@ -392,6 +431,7 @@ fn find_scenery(mut commands: Commands, mut scenery: ResMut<Scenery>, mut game: 
         return;
     }
     let log = std::env::var("BF_SCENERY_LOG").is_ok();
+    let hp_hook = hp_hook();
     let mut list = vec![];
     // (the placed models by type: thousands of objects have hit points, #263)
     let mut models: HashMap<u32, Vec<(Entity, Vec3)>> = HashMap::new();
@@ -405,8 +445,9 @@ fn find_scenery(mut commands: Commands, mut scenery: ResMut<Scenery>, mut game: 
         let entity = models.get(&o.kind).and_then(|m| m.iter().find(|(_, at)| at.distance(place.translation) < 0.01)).map(|(e, _)| *e);
         let explosive = t.debris.iter().any(|d| game.0.object_types.get(&d.kind).is_some_and(|k| k.object_type == OBJECT_EFFECT)
             && game.0.effect_type_defs.get(&d.kind).is_some_and(|e| !e.damage.is_empty()));
+        let hp = match &hp_hook { Some(HpHook { hp, only }) if only.as_ref().is_none_or(|n| n.contains(&o.name)) => *hp, _ => t.hitpoints };
         if log {
-            println!("breakable {b}: h_{:08x} type h_{:08x} at {:.2}, {} hp, factors {:?}, debris {:?}{}", o.name, o.kind, place.translation, t.hitpoints,
+            println!("breakable {b}: h_{:08x} type h_{:08x} at {:.2}, {} hp, factors {:?}, debris {:?}{}", o.name, o.kind, place.translation, hp,
                      t.factors, t.debris.iter().map(|d| format!("h_{:08x} ({}{}, delay {})", d.kind,
                          game.0.object_types.get(&d.kind).map_or(-1, |k| k.object_type), if d.main { ", main" } else { "" }, d.delay)).collect::<Vec<_>>(),
                      if entity.is_none() { ", no model" } else { "" });
@@ -416,7 +457,7 @@ fn find_scenery(mut commands: Commands, mut scenery: ResMut<Scenery>, mut game: 
         // (one a destroyer-trigger removed as the level started is gone already: the tutorial's
         // four h_0247aefb props, play_triggers.rs)
         let state = if arena.is_broken(b) { State::Gone } else { State::Intact };
-        list.push(Breakable { name: o.name, kind: o.kind, place, centre, entity, hp: t.hitpoints, state, breaks: !t.debris.is_empty(),
+        list.push(Breakable { name: o.name, kind: o.kind, place, centre, entity, hp, state, breaks: !t.debris.is_empty(),
                               push: Push { at: centre, dir: Vec3::ZERO }, explosive, bounds: None, at_once: t.object_type == OBJECT_TURRET,
                               killer: None });
         let mut assets = ModelAssets { meshes: &mut meshes, materials: &mut materials, images: &mut images, bindposes: &mut bindposes };
@@ -963,6 +1004,22 @@ fn debris_life(mut commands: Commands, time: Res<Time>, mut pieces: Query<(Entit
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// BF_SCENERY_HP's value (#443): the hit points alone are for every object; names after them
+    /// (a name, hashed, or h_xxxxxxxx) are for those only; a name that isn't one is left out and
+    /// never widens the hook to every object; hit points that aren't a number are no hook.
+    #[test]
+    fn the_hit_point_hook_reads_its_names_and_never_widens_on_a_bad_one() {
+        let hook = parse_hp_hook("100000").expect("a number is a hook");
+        assert_eq!((hook.hp, hook.only), (100000.0, None));
+        let hook = parse_hp_hook(" 5 , fo_barrel_burnt_0, h_e5cd9b29 ,").expect("named objects");
+        assert_eq!((hook.hp, hook.only), (5.0, Some(vec![bf_viewer::bf::hash::h("fo_barrel_burnt_0"), 0xe5cd9b29])));
+        let hook = parse_hp_hook("5,h_zz,h_eccaabbf").expect("one bad name");
+        assert_eq!(hook.only, Some(vec![0xeccaabbf]), "the bad one is left out, the good one stays");
+        let hook = parse_hp_hook("5,h_zz").expect("only a bad name");
+        assert_eq!(hook.only, Some(vec![]), "objects were named and none is valid: no object, not every one");
+        assert!(parse_hp_hook("lots").is_none() && parse_hp_hook("").is_none(), "no number, no hook");
+    }
 
     /// A damage area at work (play_effects.rs, #373) reaches the intact breakable objects within
     /// its range by its falloff, but not the one it came from nor the ones out of range or
