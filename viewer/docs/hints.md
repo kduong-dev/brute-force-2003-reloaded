@@ -417,10 +417,29 @@ cap fade, the pad glyphs keep their own colours), and the filled cap's dark name
 filled cap is the one that keeps its name on every background. The outlined cap's stroke is
 1.25 units, a pixel at 640 x 480.
 
-**The product owner's choice:** *to be filled in* (candidate, and decision 4: the game's ovals
-and START / BACK, or LB / RB / Menu / View in the cap; the mouse as names or drawn; the arrows
-drawn or the icon font's). Its numbers (the cap's height, padding, outline, colours) then go here
-and in the prompts' code (ticket 5).
+**The product owner's choice (2026-12-07): the filled cap**, with these picks beside it:
+
+* **Keys and mouse buttons**: a filled cap. The fill is the line's own colour (c0 d7 ff in a hint
+  line, 153 209 251 in a legend), the name in the shadow's dark (0a 0a 0a in a hint line, black in
+  a legend) with no shadow on the name, the cap itself over the game's shadow one unit down and
+  right (half alpha at 0a 0a 0a in hint lines, opaque black in legends).
+* **Numbers** (`play_prompt_sheet.rs` `Look`): the cap is 20 units tall in a hint line (14 point
+  body font) and 17 in a legend (12 point); corner radius 4.5 and 4; 6 and 5 units of padding each
+  side of the name's ink; at least square; the name's capitals centred in the cap; the cap's top 4
+  units below the line's text cell at the hint size and 1 at the legend's (so its middle is the
+  pad glyph's); 4 units between the cap and the words after it, in legends too. A fill has no
+  outline (the 1.25 unit outline belongs to the outlined candidate).
+* **Arrows**: the game's icon-font arrows (K left, M down, O right, Q up) tinted the shadow's dark
+  in a filled cap, scaled to the cap's height less 6 units (cells in `ARROWS16` / `ARROWS12`), a
+  square cap.
+* **Mouse**: names in a cap, "LMB", "RMB" and "Wheel" (not the drawn mouse).
+* **Decision 4**: a modern pad's names in the same filled cap, LB and RB for White and Black, Menu
+  and View for START and BACK, LT and RT for the triggers; the original A, B, X and Y glyphs stay.
+* **Why the filled cap**: it stays readable on a bright background, where the game's pale blue
+  words, the outlined cap's stroke and the bracketed text all fade; the dark name on the filled cap
+  keeps its contrast on every background the sheet shows.
+
+Ticket 5 builds these in the game.
 
 **Verified**: the sheet at scale 2 and 1, looked at over its crops (the lines, the keys, the
 arrows, the mouse, the pad table, both backgrounds); `cargo test` (the key list, the arrow
