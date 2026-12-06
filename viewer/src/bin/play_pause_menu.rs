@@ -759,8 +759,9 @@ fn end(mut menu: ResMut<PauseMenu>) {
 
 /// A frame's time for the menu's own clocks and the hook's: the real frame time, the capture's
 /// step while capturing, nothing during the LOADING cover or a capture's warm-up (their number of
-/// frames varies from run to run, #240; only a level counts the warm-up down, so in a front-end
-/// capture this is 0 for the whole run). Also the run's clock of `BF_TEST_SETTINGS`
+/// frames varies from run to run, #240; only a level counts the warm-up down, so this is 0 while a
+/// capture is in the front end, and runs once a level has warmed up: a front-end capture that goes
+/// through a briefing into a level has it running there). Also the run's clock of `BF_TEST_SETTINGS`
 /// (play_settings.rs `RunClock`, #506), so the two hooks' times and logs line up.
 pub fn real_dt(time: &Time<Real>) -> f32 {
     if loading_cover() {

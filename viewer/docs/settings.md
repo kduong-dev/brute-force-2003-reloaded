@@ -48,9 +48,15 @@ the next run. A key a hook holds and the screen then changes is written with the
   decoded, and the demo says it was UTF-16 (it is written as UTF-8 when a value next changes: reading
   alone never rewrites the file); anything else is read as UTF-8, a bad byte reading as U+FFFD, so the
   line it is on is a bad line and the others count. A file that is there but **can't be read** (a folder
-  in its place, no permission, a sharing violation) gives the defaults, and says so as the log's first
-  line (`couldn't read it: <what the system said>; the defaults are used, and the demo tries to write
-  it when a value changes`, instead of "not there yet") and as the first warning on the console.
+  in its place, no permission, another program holding it open with no sharing: os error 32) gives the
+  defaults, and **that run never writes the file**: it knows nothing of what the file holds, so its first
+  change would replace the player's file with only that key (a lock that is gone by then is the likely
+  way). Its place becomes "no file" (`Place::unreadable`): the log's first line says `no file (the
+  player's file <file> is there but couldn't be read: <what the system said>; it is left as it is): the
+  defaults, and nothing is written` (instead of "not there yet"), and the first warning on the console
+  says `couldn't read <file>: <what the system said>; the defaults are used, and the file is left as it
+  is (nothing is written this run)`. This run's changes are not kept; the next start reads the file as it
+  was.
 * **Format**: the part of TOML the settings need, read by the module (not by a TOML crate, whose parser
   stops at its first bad line). One `key = value` a line; `[section]` lines are the settings screen's
   tabs and only for the reader; `#` starts a comment (outside quotes); numbers (written with a decimal
@@ -228,7 +234,7 @@ line, once there is one, wins.
 |---|---|
 | `BF_SETTINGS=<file>` | read and write that file instead of the player's, in any run (a test run too); copy a test's file fresh before each run, as a run writes it when a value changes. `none`: no file, nothing written, the test run's English defaults. **An agent's run with none of the test-run markers must set `BF_SETTINGS=none`** (the table above) |
 | `BF_SETTINGS_LOG=1` | print each key's value and its source (`default`, `file line n`, `hook BF_...`) as the demo starts, then each change and each write with the run's time (the clock below) |
-| `BF_TEST_SETTINGS=<key>=<value>@<s>[;...]` | set those values that many seconds into the run, through `ResMut<Settings>` as a screen would: `music=0.3@2;aim_invert=true@5`. The way to try a key's change, the notification and the saving before a screen exists. A test hook: a run with it is a test run (no player's file). The seconds are **`BF_TEST_PAUSE`'s clock** (`RunClock` is `pause_menu::real_dt`, the clock of `BF_TEST_PAUSE` and `BF_PAUSE_LOG`): real time, the capture's steps under `BF_CAPTURE`, and nothing while the LOADING cover is up or a capture warms up. **That clock runs in a level (a `BF_MAP` run, or a capture of one) and stands at 0 in a front-end capture** (`BF_MENU_PRESS` with `BF_CAPTURE` and no `BF_MAP`): the capture's warm-up (`WARMUP` in play.rs, 60 frames) is only counted down by a level, so there `BF_TEST_SETTINGS` changes timed past 0 never happen (checked: `master=0.5@0;speech=0.2@1;music=0.3@2` with `BF_MENU_FRAMES=80` makes only the first, at `t 0.00`). In a level a change lands in the same captured frame every run and the logs' times line up (the AIMING flip that `BF_TEST_PAUSE="...;a@8"` makes is `t 8.07` in both). A change is made in the first frame whose clock has reached its time. **#507 (the OPTIONS screen, whose captures are front-end ones) needs a clock that runs there** |
+| `BF_TEST_SETTINGS=<key>=<value>@<s>[;...]` | set those values that many seconds into the run, through `ResMut<Settings>` as a screen would: `music=0.3@2;aim_invert=true@5`. The way to try a key's change, the notification and the saving before a screen exists. A test hook: a run with it is a test run (no player's file). The seconds are **`BF_TEST_PAUSE`'s clock** (`RunClock` is `pause_menu::real_dt`, the clock of `BF_TEST_PAUSE` and `BF_PAUSE_LOG`): real time, the capture's steps under `BF_CAPTURE`, and nothing while the LOADING cover is up or a capture warms up. **That clock runs in a level (a `BF_MAP` run, or a capture of one) and stands at 0 while a capture is in the front end** (`BF_MENU_PRESS` with `BF_CAPTURE` and no `BF_MAP`): the capture's warm-up (`WARMUP` in play.rs, 60 frames) is only counted down by a level, so in the front end `BF_TEST_SETTINGS` changes timed past 0 don't happen until a level has warmed up (checked: `master=0.5@0;speech=0.2@1;music=0.3@2` with `BF_MENU_FRAMES=80` makes only the first, at `t 0.00`; a front-end capture that goes through the campaign menus and a briefing into the tutorial has the clock running from the level on, below). In a level a change lands in the same captured frame every run and the logs' times line up (the AIMING flip that `BF_TEST_PAUSE="...;a@8"` makes is `t 8.07` in both). A change is made in the first frame whose clock has reached its time. **#507 (the OPTIONS screen, whose captures stay in the front end) needs a clock that runs there** |
 | `BF_MUSIC_VOLUME=<0-1>` | the `music` setting (as before) |
 | `BF_WINDOW_MONITOR=<n>` | the `monitor` setting (as before) |
 | `BF_AIM_INVERT=<0/1>` | the `aim_invert` setting (new): the pause menu's AIMING starts as that says |
@@ -240,7 +246,7 @@ The commands set `BF_DATA_DIR`, and `APPDATA` to a folder of the test's own (nev
 `[gameplay] aim_invert = true` and `frobnicate = 7`, `[video] monitor = 1`.
 
 * **Build and tests**: `cargo build --bins` has no errors or warnings. `cargo test`: 127 tests pass in the
-  library and 655 in the demo (22 of them new, `settings::tests`: every default writes and reads back
+  library and 657 in the demo (24 of them new, `settings::tests`: every default writes and reads back
   and no name is twice; the defaults are the ones this page lists; a file written from changed values
   reads back as them, and one written from the defaults is all comments; only a key that differs from
   the run's defaults is a line (a German system's first save pins no language); a key this build
@@ -256,9 +262,10 @@ The commands set `BF_DATA_DIR`, and `APPDATA` to a folder of the test's own (nev
   leaves the old file whole and no temporary file; the test hook parses; a change is seen by a reader's
   `is_changed` and saved while the demo runs, through a real `App`; the demo's end writes what waits; a
   run with no file adds no system; what the start finds on the disk: no file, a UTF-16 file that isn't
-  rewritten until a value changes, a bad byte, a big file, a folder in the file's place; the stale
-  temporary files go and no other file does; a test's scratch folder goes when the test panics, which
-  a failed test left behind before).
+  rewritten until a value changes, a bad byte, a big file, a folder in the file's place; a file that
+  couldn't be read is never written by that run (a folder in its place, and on Windows a lock held while
+  the demo starts and gone by the first change); the stale temporary files go and no other file does; a
+  test's scratch folder goes when the test panics, which a failed test left behind before).
 * **A player's run reads the file and says what is wrong with it** (`APPDATA=<fake> BF_MAP=sdm_e34
   BF_DUMP_HITPOINTS=1 BF_SETTINGS_LOG=1`, which stops after the load: no window, so no test hook is
   set):
@@ -279,23 +286,44 @@ The commands set `BF_DATA_DIR`, and `APPDATA` to a folder of the test's own (nev
   `BF_SETTINGS=none`, `no file (BF_SETTINGS=none)`.
 * **What the start finds** (the same run, with a fake `APPDATA` of its own for each): **a folder where
   `settings.toml` should be** says first `couldn't read <file>: Access is denied. (os error 5); the
-  defaults are used` and the log's first line `the player's file <file> (couldn't read it: Access is
-  denied. (os error 5); the defaults are used, and the demo tries to write it when a value changes)`, not
-  "not there yet". **A UTF-16 file** (FF FE, `[audio] music = 0.25 [language] text_language = "fr"`)
+  defaults are used, and the file is left as it is (nothing is written this run)` and the log's first line
+  `no file (the player's file <file> is there but couldn't be read: Access is denied. (os error 5); it is
+  left as it is): the defaults, and nothing is written`, not "not there yet". **A UTF-16 file** (FF FE, `[audio] music = 0.25 [language] text_language = "fr"`)
   says `saved as UTF-16 (little endian); read as such, and written as UTF-8 when a value changes`, is
   read (`audio.music = 0.25 (file line 2)`) and is not rewritten (still starts FF FE). **60 junk lines
   then `music = 0.4`**: warnings for lines 1 to 20, then `and 40 more`, and `audio.music = 0.4 (file
   line 61)`. **Stale temporary files**: `settings.toml.4242.tmp` (an hour old) is gone after the start,
   while `settings.toml.4243.tmp` (5 s old) and `other.toml.4242.tmp` stay.
+* **A file that couldn't be read is never written** (the review's data loss: another program has the file
+  open with no sharing while the demo starts, os error 32, and has let go when the first change is made;
+  the run knew only the defaults and wrote the changed key over what the player had). A copy of `<fake>`'s
+  file is held by a PowerShell process (`FileShare.None`, 5 s) while `BF_MAP=sdm_e34 BF_CAPTURE_FRAMES=30
+  BF_SETTINGS=<copy> BF_SETTINGS_LOG=1 BF_TEST_SETTINGS="master=0.5@1"` starts: the console says
+  `couldn't read <copy>: The process cannot access the file because it is being used by another process.
+  (os error 32); the defaults are used, and the file is left as it is (nothing is written this run)`, the
+  log's first line is `no file (the file BF_SETTINGS names, <copy>, is there but couldn't be read: ...; it
+  is left as it is): the defaults, and nothing is written`, `t 1.00: audio.master 1.0 -> 0.5` is made and
+  not written, and the copy's SHA-256 and size (137 bytes) are the same after as before, with no temporary
+  file beside it. The two unit tests that stand for it fail with the fix taken out (`a_file_held_open_...`
+  tries the same lock and release on Windows; `a_file_that_couldnt_be_read_is_never_written` a folder in
+  the file's place, on any system, as the player's run, a `BF_SETTINGS` run with the test hook and a run
+  that only logs).
 * **A newer build's keys are kept** (a copy of `<fake>`'s file as `BF_SETTINGS`, `BF_MAP=sdm_e34
   BF_CAPTURE_FRAMES=30 BF_TEST_SETTINGS="master=0.5@1;speech=0.2@1.5"`): writes at `t 1.00` and `t 2.00`,
   and the file after has `master = 0.5`, `music = 0.3`, `speech = 0.2`, `monitor = 1`, `aim_invert =
   true` as lines, every other key as a comment (`# sound_effects = 1.0`, ...), and `frobnicate = 7`
   where it was, in `[gameplay]` after `# subtitles = false`.
-* **The clock in a front-end capture** (`BF_MENU_PRESS="a@0.5" BF_MENU_FRAMES=80 BF_CAPTURE=<dir>`, no
-  `BF_MAP`, `BF_TEST_SETTINGS="master=0.5@0;speech=0.2@1;music=0.3@2"`): only `t 0.00: audio.master 1.0
-  -> 0.5` happens; the changes at 1 and 2 s never do. The same hook in a level capture (`BF_CAPTURE` with no
-  `BF_MENU_PRESS` runs the default map) makes all three, at `t 0.00`, `1.00` and `2.00`.
+* **The clock while a capture is in the front end** (`BF_MENU_PRESS="a@0.5" BF_MENU_FRAMES=80
+  BF_CAPTURE=<dir>`, no `BF_MAP`, `BF_TEST_SETTINGS="master=0.5@0;speech=0.2@1;music=0.3@2"`): only `t
+  0.00: audio.master 1.0 -> 0.5` happens; the changes at 1 and 2 s never do. The same hook in a level
+  capture (`BF_CAPTURE` with no `BF_MENU_PRESS` runs the default map) makes all three, at `t 0.00`,
+  `1.00` and `2.00`. **A front-end capture that goes on into a level has the clock running there**: the
+  campaign path of [mission.md](mission.md) (`BF_MENU_PRESS="a@0.5;a@2.0;a@4.7;a@7.3;a@12.5;a@15.7;a@18.3;
+  a@27.8;start@30.5" BF_MOVIES_SKIP=4,7,10 BF_CAPTURE_FRAMES=45`, 526 menu frames, 150 briefing frames and
+  45 of the tutorial) with `BF_TEST_SETTINGS="master=0.5@0;speech=0.2@0.5;music=0.3@1.5;vsync=false@100"`
+  logs `t 0.00` (the master, at the start) and then, after `map tutorial: ...` was loaded, `t 0.53`
+  (speech) and `t 1.53` (music), with the writes at `t 0.00`, `1.00` and `2.00`; `vsync` at 100 s never
+  comes.
 * **The player's file is untouched by a test run**: with `<fake>` in place, `BF_MUTE=1 BF_BACKGROUND=1
   BF_CAPTURE=<dir> BF_MAP=sdm_e34 BF_SETTINGS_LOG=1 BF_PAUSE_LOG=1
   BF_TEST_PAUSE="esc@4;down@5;down@6;right@7;a@8" BF_TEST_SETTINGS="music=0.3@2;aim_invert=false@9"`

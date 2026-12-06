@@ -19,9 +19,11 @@
 //! doesn't have** (a newer build's) is warned about once, and its line is **kept**: it is written back
 //! as it was, after the known keys of its section (`Extra`), so an older build doesn't wipe a newer
 //! build's keys from the player's file. At most `MAX_FILE` (1 MiB) of a file is read; a UTF-16 file
-//! (Notepad's "Unicode", marked FF FE or FE FF) is decoded and written back as UTF-8 (`decode`); a file
-//! that can't be read (a folder in its place, no permission) is said, in the first line of the log and
-//! as a warning, and the defaults are used.
+//! (Notepad's "Unicode", marked FF FE or FE FF) is decoded and written back as UTF-8 (`decode`). **A
+//! file that is there but can't be read** (a folder in its place, no permission, another program
+//! holding it open: os error 32) is said, in the first line of the log and as a warning, and the
+//! defaults are used; **and that run never writes the file** (`Place::unreadable`): it knows nothing of
+//! what the file holds, so its first change would replace the player's file with only that key.
 //!
 //! **No file** gives the defaults and writes nothing until a value changes. **What is written** is only
 //! the keys that differ from their defaults; the rest are comments (`# music = 1.0`), so a default that
@@ -31,14 +33,14 @@
 //!
 //! **Test runs never touch the player's file** (#240: a capture must repeat, and an agent's run
 //! mustn't read, or change, what the product owner plays with). A run is a test run when it sets
-//! `BF_CAPTURE`, `BF_BACKGROUND` or `BF_DETERMINISTIC` (anything but `0`: their own rules),
-//! `BF_AUTOPILOT`, `BF_SCREENSHOT` or `BF_STATE_LOG` (set at all), or any `BF_TEST_*`, `BF_MENU_*` or
-//! `BF_END_*` variable (the hooks that press buttons and steer the player: `test_run`). A test run has
-//! no file, and its defaults are the same on every machine (`Env::current` asks the system for its
-//! language, a test run ignores the answer), unless **`BF_SETTINGS=<file>`** names one (read, and
-//! written when a value changes); **`BF_SETTINGS=none`** gives the same plain defaults and writes
-//! nothing in any run. A BF_SETTINGS file is how a test sets any key (a fresh copy of it for each run:
-//! a run writes it when a value changes). **An agent's run with none of the markers must set
+//! `BF_CAPTURE`, `BF_AUTOPILOT`, `BF_SCREENSHOT` or `BF_STATE_LOG` (set at all, to anything),
+//! `BF_BACKGROUND` or `BF_DETERMINISTIC` (anything but `0`: their own rules), or any `BF_TEST_*`,
+//! `BF_MENU_*` or `BF_END_*` variable (the hooks that press buttons and steer the player: `test_run`).
+//! A test run has no file, and its defaults are the same on every machine (`Env::current` asks the
+//! system for its language, a test run ignores the answer), unless **`BF_SETTINGS=<file>`** names one
+//! (read, and written when a value changes); **`BF_SETTINGS=none`** gives the same plain defaults and
+//! writes nothing in any run. A BF_SETTINGS file is how a test sets any key (a fresh copy of it for
+//! each run: a run writes it when a value changes). **An agent's run with none of the markers must set
 //! `BF_SETTINGS=none`**, or it reads the player's file.
 //!
 //! **Saving** (`SettingsFile`): a change is noticed in the frame it is made (`Res<Settings>` changes
@@ -63,8 +65,9 @@
 //!    `hook BF_...`) as the demo starts, then each change and each write with the run's time.
 //!  * `BF_TEST_SETTINGS=<key>=<value>@<s>[;...]`: those values set that many seconds into the run
 //!    (`RunClock`: `BF_TEST_PAUSE`'s clock, which runs in a level, a `BF_MAP` run or a capture of one,
-//!    and **stands at 0 in a front-end capture**, where only a level counts down the capture's
-//!    warm-up), through `ResMut<Settings>` as a screen would: the way to try a key's change, the
+//!    and **stands at 0 while a capture is in the front end**: only a level counts down the capture's
+//!    warm-up, so a front-end capture that goes on through a briefing into a level has it running
+//!    from there), through `ResMut<Settings>` as a screen would: the way to try a key's change, the
 //!    notification and the saving before a screen exists. A test hook, so a run with it is a test
 //!    run. (The OPTIONS screen, #507, will have front-end captures: it needs a clock that runs there.)
 //!  * the keys' own hooks: `BF_MUSIC_VOLUME`, `BF_WINDOW_MONITOR`, `BF_AIM_INVERT` (`Key::hook`).
@@ -91,10 +94,12 @@ pub const WRITE_EVERY: f64 = 1.0;
 /// a wrong file, or a binary one, mustn't be read whole).
 pub const MAX_FILE: usize = 1 << 20;
 /// The most warnings one file's reading says; the rest are counted ("and 7 more"), so a file of bad
-/// lines doesn't fill the console.
+/// lines doesn't fill the console. 20 is the review's choice (#506's second round: "about 20"), not a
+/// number from the game.
 pub const MAX_WARNINGS: usize = 20;
-/// How old a temporary file an earlier run left must be for the start to remove it: a write takes
-/// milliseconds, so a younger one could be another demo's write in progress (`remove_stale_temps`).
+/// How old a temporary file an earlier run left must be for the start to remove it (`remove_stale_temps`).
+/// The demo's own margin, **a guess**: a write takes milliseconds, so a file a minute old is a crashed
+/// write's and a younger one could be another demo's write in progress.
 const STALE_TEMP: std::time::Duration = std::time::Duration::from_secs(60);
 /// The variables, besides every `BF_TEST_*`, `BF_MENU_*` and `BF_END_*`, that make a run a test run
 /// (`test_run`) when they are set at all: a screenshot, the autopilot that steers the player, and the
@@ -615,14 +620,16 @@ impl Place {
         }
     }
 
-    /// What `BF_SETTINGS_LOG` says of it when something is there that couldn't be read (a folder in its
-    /// place, no permission, a sharing violation): what the system said, and what the demo does about it.
-    fn describe_unreadable(&self, why: &str) -> String {
-        let state = format!("couldn't read it: {why}; the defaults are used, and the demo tries to write it when a value changes");
+    /// What a run has instead of its file when something is there that couldn't be read (a folder in its
+    /// place, no permission, another program holding it open: os error 32): **no file**, so the run
+    /// writes nothing. It knows none of what the file holds, and writing only what it changed would
+    /// replace the player's file with those keys (the review's data loss: a lock that is gone by the
+    /// first change). `why` is what the system said; the log's first line gives it.
+    fn unreadable(&self, why: &str) -> Place {
         match self {
-            Place::User(p) => format!("the player's file {} ({state})", p.display()),
-            Place::Named(p) => format!("the file BF_SETTINGS names, {} ({state})", p.display()),
-            Place::Nothing(_) => self.describe(false),
+            Place::User(p) => Place::Nothing(format!("the player's file {} is there but couldn't be read: {why}; it is left as it is", p.display())),
+            Place::Named(p) => Place::Nothing(format!("the file BF_SETTINGS names, {}, is there but couldn't be read: {why}; it is left as it is", p.display())),
+            Place::Nothing(_) => self.clone(),
         }
     }
 }
@@ -631,6 +638,7 @@ impl Place {
 /// run, a run made to repeat or one that logs its state, a screenshot, the autopilot, or any hook that
 /// presses buttons, steers the player or drives a menu. The variable's name, as the log says it.
 pub fn test_run(env: &Env) -> Option<String> {
+    // (set at all, to anything: every reader of BF_CAPTURE asks `is_ok`, not for a value)
     if env.get("BF_CAPTURE").is_some() {
         return Some("BF_CAPTURE".into());
     }
@@ -1118,25 +1126,29 @@ pub fn build(place: Place, test: Option<String>, text: Option<&str>, env: &Env) 
 
 /// Finds, reads and builds the settings of a run in this environment (`load` without the printing):
 /// the stale temporary files beside the file go (`remove_stale_temps`), the file is read (`read_file`:
-/// UTF-16 and a big file are dealt with, `decode`), and a file that is there but can't be read is the
-/// first line of the table and the first warning, instead of "not there yet".
+/// UTF-16 and a big file are dealt with, `decode`), and a file that is there but can't be read is said
+/// first (the first warning, and the table's first line, instead of "not there yet") and **is never
+/// written by this run**: its place becomes "no file" (`Place::unreadable`), so the first change can't
+/// replace what the file holds with only that key.
 fn load_from(env: &Env) -> Loaded {
-    let (place, test) = place(env);
-    let (mut text, mut notes, mut unreadable) = (None, vec![], None);
+    let (mut place, test) = place(env);
+    let (mut text, mut notes) = (None, vec![]);
+    let mut unreadable = None;
     if let Some(path) = place.path() {
         remove_stale_temps(path);
         match read_file(path) {
             OnDisk::Missing => {}
-            OnDisk::Unreadable(why) => unreadable = Some(why),
+            OnDisk::Unreadable(why) => {
+                notes.push(format!("settings: couldn't read {}: {why}; the defaults are used, and the file is left as it is (nothing is written this run)", path.display()));
+                unreadable = Some(place.unreadable(&why));
+            }
             OnDisk::Text(read, said) => (text, notes) = (Some(read), said),
         }
     }
-    let shown = place.clone();
-    let mut loaded = build(place, test, text.as_deref(), env);
-    if let (Some(why), Some(path)) = (&unreadable, shown.path()) {
-        loaded.table[0] = format!("settings: {}", shown.describe_unreadable(why));
-        notes.push(format!("settings: couldn't read {}: {why}; the defaults are used", path.display()));
+    if let Some(instead) = unreadable {
+        place = instead;
     }
+    let mut loaded = build(place, test, text.as_deref(), env);
     loaded.warnings.splice(0..0, notes);
     loaded
 }
@@ -1162,11 +1174,13 @@ pub fn load() -> Loaded {
 /// LOADING cover is up or a capture warms up (the warm-up's number of frames varies from run to run,
 /// #240; only a level counts it down: play.rs `WARMUP`). So in a level (a `BF_MAP` run, or a capture of
 /// one) a change a hook makes lands in the same captured frame every run and the logs' times line up
-/// with the pause menu's. **In a front-end capture it stands at 0** (`BF_MENU_PRESS` with `BF_CAPTURE`
-/// and no `BF_MAP`: the warm-up is never counted down there; checked with `BF_MENU_FRAMES=80`, where
-/// `BF_TEST_SETTINGS=master=0.5@0;speech=0.2@1;music=0.3@2` made only the first change): changes timed
-/// after 0 never happen. The OPTIONS screen (#507) has front-end captures: it needs a clock that runs
-/// there (the hook's, or this one's, changed for it).
+/// with the pause menu's. **While a capture is in the front end it stands at 0** (`BF_MENU_PRESS` with
+/// `BF_CAPTURE` and no `BF_MAP`: the warm-up isn't counted down until a level does it; checked with
+/// `BF_MENU_FRAMES=80`, where `BF_TEST_SETTINGS=master=0.5@0;speech=0.2@1;music=0.3@2` made only the
+/// first change): changes timed after 0 don't happen there. A front-end capture that goes on through a
+/// briefing into a level has the clock running from the level's warm-up on. The OPTIONS screen (#507)
+/// has front-end captures that stay in the front end: it needs a clock that runs there (the hook's, or
+/// this one's, changed for it).
 #[derive(Resource)]
 struct RunClock {
     /// seconds of the run so far
@@ -1859,9 +1873,85 @@ mod tests {
         std::fs::create_dir(&path).unwrap();
         let loaded = load_file(&path, &[], None);
         assert_eq!(loaded.settings, Settings::default());
-        assert!(loaded.table[0].contains("couldn't read it") && !loaded.table[0].contains("not there yet"), "{}", loaded.table[0]);
-        assert!(loaded.warnings.len() == 1 && loaded.warnings[0].contains("couldn't read") && loaded.warnings[0].contains("the defaults are used"), "{:?}", loaded.warnings);
+        assert!(loaded.table[0].starts_with("settings: no file (the file BF_SETTINGS names, ") && loaded.table[0].contains("is there but couldn't be read: "), "{}", loaded.table[0]);
+        assert!(loaded.table[0].contains("it is left as it is") && !loaded.table[0].contains("not there yet"), "{}", loaded.table[0]);
+        assert!(loaded.warnings.len() == 1 && loaded.warnings[0].contains("couldn't read") && loaded.warnings[0].contains("nothing is written this run"), "{:?}", loaded.warnings);
         assert_eq!(loaded.table.len(), 1 + KEYS.len());
+    }
+
+    /// A file that is there but can't be read is never written by the run that couldn't read it: that
+    /// run knows only the defaults, so its first change would replace what the player had with only the
+    /// changed key (#506's review). A folder in the file's place stands for it on every system; on
+    /// Windows another program holding the file open with no sharing (os error 32) is tried as it
+    /// happens, held while the demo starts and gone by the first change.
+    #[test]
+    fn a_file_that_couldnt_be_read_is_never_written() {
+        let dir = scratch("unreadable");
+        // the player's file, as the player's run would call it
+        let loaded = load_from(&env(&[], dir.to_str(), None));
+        assert!(loaded.warnings.is_empty() && loaded.file.place == Place::User(dir.join(FILE)), "no file yet: writable");
+        // a folder in its place
+        std::fs::create_dir(dir.join(FILE)).unwrap();
+        let loaded = load_from(&env(&[], dir.to_str(), None));
+        assert!(loaded.file.place.path().is_none(), "{:?}", loaded.file.place);
+        assert!(loaded.table[0].starts_with("settings: no file (the player's file ") && loaded.table[0].contains("is there but couldn't be read: "), "{}", loaded.table[0]);
+        assert!(loaded.warnings.len() == 1 && loaded.warnings[0].contains("nothing is written this run"), "{:?}", loaded.warnings);
+        let (mut now, mut file) = (loaded.settings, loaded.file);
+        now.music = 0.5;
+        file.watch(&now, 1.0);
+        file.flush(1.0, true);
+        assert!(file.failed.is_none() && file.wrote.is_none(), "no write was tried");
+        assert!(dir.join(FILE).is_dir(), "what was there is as it was");
+        assert_eq!(std::fs::read_dir(&*dir).unwrap().count(), 1, "and nothing else was made beside it");
+        // through an app, as a test run with `BF_SETTINGS` names the file: no settings file's system at all,
+        // the change is made and not kept
+        let loaded = load_file(&dir.join(FILE), &[("BF_TEST_SETTINGS", "music=0.25@0")], None);
+        assert!(loaded.file.place.path().is_none(), "{:?}", loaded.file.place);
+        let mut app = App::new();
+        app.insert_resource(Time::<Real>::default());
+        install(&mut app, loaded);
+        app.world_mut().resource_mut::<RunClock>().step = |time| time.delta_secs();
+        app.update();
+        assert!(app.world().get_resource::<SettingsFile>().is_none());
+        assert_eq!(app.world().resource::<Settings>().music, 0.25);
+        assert!(dir.join(FILE).is_dir());
+        // the same with a log (which adds the file's side): `flush` has no file to write
+        let loaded = load_from(&env(&[("BF_SETTINGS_LOG", "1")], dir.to_str(), None));
+        let (mut now, mut file) = (loaded.settings, loaded.file);
+        now.music = 0.5;
+        file.watch(&now, 1.0);
+        file.flush(1.0, true);
+        assert!(!file.dirty && file.failed.is_none() && dir.join(FILE).is_dir());
+    }
+
+    /// The same data loss as above, as it happens: another program has the player's file open with no
+    /// sharing while the demo starts (os error 32), and has let go by the time a value changes. The file
+    /// is as the player had it after the run (Windows).
+    #[cfg(windows)]
+    #[test]
+    fn a_file_held_open_while_the_demo_starts_is_not_overwritten() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = scratch("held");
+        let path = dir.join(FILE);
+        let held = "[audio]\nmusic = 0.3\n[gameplay]\nfrobnicate = 7\n";
+        std::fs::write(&path, held).unwrap();
+        let lock = std::fs::OpenOptions::new().read(true).write(true).share_mode(0).open(&path).unwrap();
+        let loaded = load_file(&path, &[], None);
+        drop(lock);
+        assert!(loaded.warnings.len() == 1 && loaded.warnings[0].contains("os error 32"), "{:?}", loaded.warnings);
+        assert!(loaded.table[0].contains("is there but couldn't be read: ") && loaded.table[0].contains("os error 32"), "{}", loaded.table[0]);
+        assert_eq!(loaded.settings, Settings::default(), "the defaults, not what the file holds");
+        let (mut now, mut file) = (loaded.settings, loaded.file);
+        now.master = 0.5;
+        file.watch(&now, 1.0);
+        file.flush(1.0, true);
+        file.flush(2.0, true);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), held, "the player's file is as it was");
+        assert_eq!(std::fs::read_dir(&*dir).unwrap().count(), 1, "and no temporary file beside it");
+        // the next start, with the file free, reads it as it was
+        let again = load_file(&path, &[], None);
+        assert!(again.warnings.iter().all(|w| !w.contains("couldn't read")), "{:?}", again.warnings);
+        assert_eq!(again.settings.music, 0.3);
     }
 
     /// A test's scratch folder goes when the test ends in a panic too (a failed test left
