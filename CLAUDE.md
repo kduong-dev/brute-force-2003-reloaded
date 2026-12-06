@@ -57,6 +57,10 @@ BF_MAP=sdm_e34 BF_TEST_GOTO=x,z,x2,z2[,height] BF_CAPTURE=<dir> BF_CAPTURE_FRAME
 - **The user may be at the PC.** Agents run the demo with `BF_MUTE=1` and `BF_BACKGROUND=1`
   (no gamepad, the window opens without focus; from #163), unless the check is about sound or
   input. Drive it with the `BF_TEST_*` hooks, not live play.
+- **Leave the PO's settings file alone.** A run with `BF_CAPTURE`, `BF_BACKGROUND` or a
+  `BF_TEST_*` hook already skips the settings file (#506). An agent's run with none of them
+  (a sound or input check, say) sets `BF_SETTINGS=none`, so the PO's
+  `%APPDATA%\BruteForceReloaded\settings.toml` is never read or written.
 - Feature hooks: `BF_TEST_USE`, `BF_TEST_MEDKIT=<s>`, `BF_TEST_HEALTH=<hp>`,
   `BF_TEST_FIRE`, `BF_TEST_KILL`, `BF_MENU_GO`.
 - Logging: `BF_PICKUP_LOG`, `BF_DOOR_LOG`, `BF_SOUND_LOG`, `BF_MAT_LOG`, `BF_LEVEL_DUMP`
