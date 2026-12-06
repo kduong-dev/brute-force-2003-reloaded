@@ -137,12 +137,17 @@ const STEP: f32 = 0.05;
 const LIT: [[u8; 4]; 2] = [[140, 140, 180, 255], [200, 200, 220, 100]];
 const UNLIT: [[u8; 4]; 2] = [[60, 60, 80, 255], [90, 90, 110, 160]];
 /// The panel under the slider as the game's segments are blended over it: take02's gaps between
-/// Sound FX's segments, 14.0-18.0 s, 21 68 114 on average (measured; about 10 levels brighter at the
-/// bar's left end, and the movie behind the panel moves it a few levels). The Xbox blends the stored
-/// (sRGB) values, so a block's colour at its alpha is mixed with this in those values and drawn
-/// whole (`segment_colour`): the lit trough comes to 91 120 156 (take02 16.53: 95 119 153) and the
-/// unlit one to 64 82 112 (17.6, near its trough: 64 81 111). Bevy's own blend, in linear light,
-/// put the lit trough at 134 147 184, hardly below the peak (#507's review).
+/// Sound FX's segments (the first row), 14.0-18.0 s, 21 68 114 on average (measured). The Xbox
+/// blends the stored (sRGB) values, so a block's colour at its alpha is mixed with this in those
+/// values and drawn whole (`segment_colour`): the lit trough comes to 91 120 156 (take02 16.53:
+/// 95 119 153) and the unlit one to 64 82 111 (17.6, near its trough: 64 81 111). Bevy's own blend,
+/// in linear light, put the lit trough at 134 147 184, hardly below the peak (#507's review).
+/// The limits of one fixed colour (#507's third review): the movie behind the panel moves it ±5-15
+/// levels under the bar (and the panel is about 10 levels brighter at the bar's left end), which
+/// the game's segments show through at their alpha; these are opaque, so they don't shimmer with
+/// it. And a second row's panel is darker, 15 57 107, so #508's second slider, mixed over this,
+/// will be about 5 levels bright at its trough. Blending the segments over the panel in the stored
+/// values as they are drawn (a material of their own) would settle both: a possible follow-up.
 const PANEL: [u8; 3] = [21, 68, 114];
 /// The value beside a slider (the demo's own, D3: the game shows no number): left-aligned at x 488,
 /// on the row, in the control's style and the row's colours.
@@ -1180,7 +1185,8 @@ mod tests {
         assert_eq!(over_panel(UNLIT, true, &Pulse::START), [60, 60, 80]);
         assert_eq!(over_panel(LIT, true, &trough), [91, 120, 156]);
         assert!(near(over_panel(LIT, true, &trough), [95, 119, 153]));
-        assert!(near(over_panel(UNLIT, true, &trough), [64, 81, 111]), "{:?}", over_panel(UNLIT, true, &trough));
+        assert_eq!(over_panel(UNLIT, true, &trough), [64, 82, 111]);
+        assert!(near(over_panel(UNLIT, true, &trough), [64, 81, 111]));
         assert_eq!(over_panel(LIT, false, &trough), [140, 140, 180]);
     }
 

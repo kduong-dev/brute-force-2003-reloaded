@@ -181,10 +181,16 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       when the row is selected: 0x109ec0). The Xbox blends those alphas in the stored (sRGB)
       values, so the segments are drawn whole in the colour that blend gives over the panel
       (21 68 114, measured between take02's segments, 14.0-18.0 s): the lit bar dims to 91 120 156
-      at the trough (take02 16.53: 95 119 153) and the unlit to 64 82 112 (17.6, near its trough:
+      at the trough (take02 16.53: 95 119 153) and the unlit to 64 82 111 (17.6, near its trough:
       64 81 111). Bevy's own blend, in linear light, had the lit trough at 134 147 184, hardly
-      below the peak (#507's review). The panel's own shading under the bar (about 10 levels
-      brighter at its left end in take02) isn't drawn through. Left / Right step 0.05 within 0-1,
+      below the peak (#507's review). The limits of one fixed panel colour (#507's third review):
+      the movie behind the panel moves it ±5-15 levels under the bar (and it is about 10 levels
+      brighter at the bar's left end), which the game's segments show through at their alpha;
+      the demo's are opaque, so they don't shimmer with it. A second row's panel is darker
+      (15 57 107), so #508's second slider, mixed over the first row's 21 68 114, will be about 5
+      levels bright at its trough. Blending the segments over the panel in the stored (sRGB)
+      values as they are drawn (a material of their own) would settle both: a possible follow-up.
+      Left / Right step 0.05 within 0-1,
       the change sound `h_1dffc5a1` each step; at an end nothing happens and nothing plays
       (0x109e20 doesn't take the press). take02: 20 lit at 1.0, 10 at 0.5, 1 at 0.05, none at 0.
     * **The text-spinner** (0x10c410): the value centred in the box, on the selected row the
@@ -578,8 +584,10 @@ what tells.
   setters; the strip within the panel; the first tab with rows; a tab's timer and echo anew),
   `menu::campaign` (the typing's letters and clicks by the frame, none again for a screen made
   again and none on a step back, the fade's colour, the echo carried across a rebuild),
-  `menu::tests::a_screen_on_the_trail_is_a_step_back` and `menu::tests::menu_presses_read_and_hold`
-  (the hook's holds).
+  `menu::tests::b_up_the_menu_tree_is_a_step_back`,
+  `menu::tests::a_front_end_entered_part_way_down_steps_as_from_the_title` (the review's failing
+  path: SELECT MISSION entered from a map, B, B, then MULTIPLAYER a step forward) and
+  `menu::tests::menu_presses_read_and_hold` (the hook's holds).
 * **The mouse** can't be captured (`BF_BACKGROUND` drops its events), so its path was run with a
   temporary probe (removed again) that put the cursor at screen points and pressed the buttons
   from `mouse` on: hovering GAMEPLAY lit it in the selected colour and a click opened it (the move
@@ -601,10 +609,15 @@ letter clicks where one open sound played (`type_on`, the letters clicked kept i
 screen made again part-way through its title neither repeats a click nor drops one). **A step
 back shows a typed title whole** from its first frame, with no typing and no clicks, while the
 rest of the screen slides and fades in again (the spec's finding 4: B back to OPTIONS in take02
-91.4 and take01b 16.5); a step back is opening a screen already on the way there (`play_menu.rs`
-`stepped_back`: B along the campaign path, SELECT MISSION back to the MULTIPLAYER submenu, a
-submenu back to the main menu). Against main's build (c221ce6) with the same presses: the
-campaign path to JOIN CAMPAIGN (the recipe above, 470 frames) differs in 143 frames, all in the
+91.4 and take01b 16.5). A step back is B up the menu tree: the screen opened is an ancestor of the
+one shown before through the screens' B targets (`play_menu.rs` `b_target` and `stepped_back`: B
+along the campaign path, SELECT MISSION back to the MULTIPLAYER submenu, a submenu back to the
+main menu); any other open is a step forward. It is decided from the tree, not from the screens
+opened so far, so a front end entered part-way down (a run started in a map and backed out to
+SELECT MISSION, or `BF_MENU_SCREEN`'s jump) steps as one entered at the title does (#507's third
+review: the trail of opened screens this replaced had A on MULTIPLAYER, after B and B from SELECT
+MISSION, a step back for the rest of the run). Against main's build (c221ce6) with the same
+presses: the campaign path to JOIN CAMPAIGN (the recipe above, 470 frames) differs in 143 frames, all in the
 first second or two after CAMPAIGN TYPE, SELECT PROFILE, SELECT CAMPAIGN, ENTER NAME, SELECT
 DIFFICULTY and JOIN CAMPAIGN open (the fading texts darker in their first 0.5 s, the title a
 letter behind while it types; at most 1.73 mean); a run through MULTIPLAYER to MATCH SETUP and
@@ -615,7 +628,13 @@ TYPE" whole in the back step's first frame (main typed it again), the sound log 
 opened, 14 for SELECT PROFILE and none on the way back. The title, the main menu, SELECT MISSION
 and the match's screens are as they were (their own fades and typing: `play_menu.rs`, not this
 helper; SELECT MISSION's title still types again when MATCH SETUP's B comes back to it), and so
-are the tutorial and sdm_e34 (90 frames each: 0 differ).
+are the tutorial and sdm_e34 (90 frames each: 0 differ). The third review's path, a run started
+in a map and backed out to SELECT MISSION (`BF_MAP=mp1 BF_TEST_BACK=30
+BF_MENU_PRESS="b@1.0;b@2.5;a@4.0" BF_MENU_FRAMES=100 BF_SOUND_LOG=1`): "MULTIPLAYER" whole in the
+first frame after B (menu_005) and no click; then, after B to the main menu, A on MULTIPLAYER
+types it letter by letter (menu_051 on), its 11 clicks after the select sound. With the menu tree
+the campaign recipe above repeats the trail's frames exactly (170 frames, 0 differ, the same
+sound log).
 
 Record texts (the campaign path's, the end screen's, the status line) are made before the UI's
 frame starts (`play_fonts.rs` runs before bevy_ui's Prepare and Stack sets and the visibility

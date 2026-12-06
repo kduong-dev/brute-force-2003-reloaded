@@ -1479,7 +1479,7 @@ fn play(commands: &mut Commands, sfx: &Sfx, sound: u32) {
 /// settings do: its rows show them).
 #[allow(clippy::too_many_arguments)]
 fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Assets2>>, ui: Option<Res<Ui>>, sfx: Option<Res<Sfx>>,
-         time: Res<Time>, mut clock: ResMut<Clock>, mut last: Local<Option<(Screen, usize)>>, mut trail: Local<Vec<Screen>>,
+         time: Res<Time>, mut clock: ResMut<Clock>, mut last: Local<Option<(Screen, usize)>>,
          music: Query<Entity, With<Music>>, cm: Option<Res<campaign::CampaignMenus>>, settings: Option<Res<super::Settings>>,
          clocks: Res<options::Clocks>) {
     let (Some(menu), Some(assets), Some(ui), Some(sfx)) = (menu, assets, ui, sfx) else { return };
@@ -1494,7 +1494,7 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
     clock.now = menu_clock(&time);
     if opened {
         clock.opened = clock.now;
-        clock.back = stepped_back(&mut trail, menu.screen);
+        clock.back = stepped_back(came_from, menu.screen);
     }
     commands.entity(ui.screen).despawn_related::<Children>();
     let s = |id: u32| assets.strings.get(&id).cloned().unwrap_or_default();
@@ -1864,28 +1864,52 @@ impl Look {
 struct Clock {
     now: f32,
     opened: f32,
-    /// the shown screen is one the player came back to (`stepped_back`): its typed title shows whole
-    /// from its first frame, with no typing and no clicks (#507 spec finding 4: B back to OPTIONS has
-    /// "OPTIONS" complete in its first frame, take02 91.4 and take01b 16.5, while its buttons slide
-    /// and fade in again; the title types only on a step forward). play_campaign_menus.rs `animate`
+    /// the shown screen opened by a step back (`stepped_back`: B up the menu tree): its typed title
+    /// shows whole from its first frame, with no typing and no clicks (#507 spec finding 4: B back to
+    /// OPTIONS has "OPTIONS" complete in its first frame, take02 91.4 and take01b 16.5, while its
+    /// buttons slide and fade in again; the title types only on a step forward).
+    /// play_campaign_menus.rs `animate`
     back: bool,
 }
 
-/// Whether opening `screen` is a step back: it is on `trail`, the screens opened on the way here,
-/// which is then cut back to it; else it goes on the trail's end (a step forward). So B on the
-/// campaign path, from SELECT MISSION to the MULTIPLAYER submenu or from a submenu to the main menu
-/// is a step back, wherever the screen's own input sends it.
-fn stepped_back(trail: &mut Vec<Screen>, screen: Screen) -> bool {
-    match trail.iter().position(|&s| s == screen) {
-        Some(i) => {
-            trail.truncate(i + 1);
-            true
+/// The screen B goes back to from `screen`, the menu tree's parent: each screen's own B (`input`,
+/// play_campaign_menus.rs `input` and `name_input`, play_multiplayer_menu.rs, play_settings_menu.rs).
+/// None for the title (its B quits) and LOADING (no input). JOIN SQUAD DEATHMATCH's B goes to
+/// SELECT SQUAD in a squad deathmatch and straight to MATCH SETUP in a deathmatch (it has no squad
+/// page); its parent here is SELECT SQUAD, whose own is MATCH SETUP, so MATCH SETUP is an ancestor
+/// either way.
+fn b_target(screen: Screen) -> Option<Screen> {
+    use campaign::Step;
+    Some(match screen {
+        Screen::Title | Screen::Loading => return None,
+        Screen::Main => Screen::Title,
+        Screen::Multiplayer | Screen::Options | Screen::Campaign(Step::Type) => Screen::Main,
+        Screen::Campaign(Step::Profile) => Screen::Campaign(Step::Type),
+        Screen::Campaign(Step::Slot) => Screen::Campaign(Step::Profile),
+        Screen::Campaign(Step::Name | Step::Difficulty) => Screen::Campaign(Step::Slot),
+        Screen::Campaign(Step::Join) => Screen::Campaign(Step::Difficulty),
+        Screen::Missions => Screen::Multiplayer,
+        Screen::Setup => Screen::Missions,
+        Screen::Teams => Screen::Setup,
+        Screen::Members => Screen::Teams,
+    })
+}
+
+/// Whether opening `to` from `from` (the screen shown before, none at the menu's first) is a step
+/// back: `to` is an ancestor of `from` through the B targets (`b_target`). It is decided from the
+/// menu tree, not from the screens opened so far, so a front end entered part-way down (a run
+/// started in a map and backed out to SELECT MISSION, or BF_MENU_SCREEN's jump) steps back and
+/// forward as one entered at the title does: B there is a step back, and A on the main menu
+/// afterwards a step forward.
+fn stepped_back(from: Option<Screen>, to: Screen) -> bool {
+    let mut at = from;
+    while let Some(up) = at.and_then(b_target) {
+        if up == to {
+            return true;
         }
-        None => {
-            trail.push(screen);
-            false
-        }
+        at = Some(up);
     }
+    false
 }
 
 /// The app's time for the menus' animations (s): `time.elapsed_secs()`, or under `BF_CAPTURE` the
@@ -2191,20 +2215,48 @@ mod options;
 mod tests {
     use super::*;
 
-    /// The steps back (#507 finding 4): along the campaign path and back, a screen the trail has is a
-    /// step back (the trail cut to it), a new one a step forward; SELECT MISSION back to the
-    /// MULTIPLAYER submenu is one, and the submenu after the main menu again is a step forward.
+    /// Walks `steps` from `start` (the screen shown before the first, none at the menu's first),
+    /// asserting each open's step back (true) or forward (false).
+    fn walk(start: Option<Screen>, steps: &[(Screen, bool)]) {
+        let mut from = start;
+        for &(to, back) in steps {
+            assert_eq!(stepped_back(from, to), back, "{from:?} to {to:?}");
+            from = Some(to);
+        }
+    }
+
+    /// The steps back (#507 finding 4, the review's round 3): B up the menu tree is a step back,
+    /// any other open a step forward. Along the campaign path and back; the deathmatch pages, whose
+    /// JOIN goes back to MATCH SETUP past the squad page; SELECT MISSION back to the MULTIPLAYER
+    /// submenu and the main menu, then the submenu again forward.
     #[test]
-    fn a_screen_on_the_trail_is_a_step_back() {
+    fn b_up_the_menu_tree_is_a_step_back() {
         use campaign::Step;
-        let mut trail = vec![];
-        let steps = [(Screen::Title, false), (Screen::Main, false), (Screen::Campaign(Step::Type), false), (Screen::Campaign(Step::Profile), false),
-                     (Screen::Campaign(Step::Slot), false), (Screen::Campaign(Step::Profile), true), (Screen::Campaign(Step::Type), true),
-                     (Screen::Campaign(Step::Profile), false), (Screen::Main, true), (Screen::Multiplayer, false), (Screen::Missions, false),
-                     (Screen::Multiplayer, true), (Screen::Main, true), (Screen::Multiplayer, false)];
-        let backs: Vec<bool> = steps.iter().map(|&(s, _)| stepped_back(&mut trail, s)).collect();
-        assert_eq!(backs, steps.map(|(_, b)| b));
-        assert_eq!(trail, [Screen::Title, Screen::Main, Screen::Multiplayer]);
+        walk(None, &[(Screen::Title, false), (Screen::Main, false), (Screen::Campaign(Step::Type), false), (Screen::Campaign(Step::Profile), false),
+                     (Screen::Campaign(Step::Slot), false), (Screen::Campaign(Step::Name), false), (Screen::Campaign(Step::Slot), true),
+                     (Screen::Campaign(Step::Difficulty), false), (Screen::Campaign(Step::Join), false), (Screen::Campaign(Step::Difficulty), true),
+                     (Screen::Campaign(Step::Slot), true), (Screen::Campaign(Step::Profile), true), (Screen::Campaign(Step::Type), true),
+                     (Screen::Campaign(Step::Profile), false), (Screen::Campaign(Step::Type), true), (Screen::Main, true),
+                     (Screen::Multiplayer, false), (Screen::Missions, false), (Screen::Setup, false), (Screen::Teams, false), (Screen::Members, false),
+                     (Screen::Teams, true), (Screen::Members, false), (Screen::Setup, true), (Screen::Missions, true), (Screen::Multiplayer, true),
+                     (Screen::Main, true), (Screen::Options, false), (Screen::Main, true), (Screen::Multiplayer, false)]);
+    }
+
+    /// The review's round 3 failing path: a front end entered part-way down. A run started in a map
+    /// (BF_MAP, Backspace to SELECT MISSION; the menu had shown nothing, or LOADING) then B, B and A
+    /// on MULTIPLAYER: two steps back, then Main to MULTIPLAYER a step forward (the trail of
+    /// screens opened so far had it a step back for the rest of the run). And BF_MENU_SCREEN's jump
+    /// from the title part-way down the campaign path: B there is a step back.
+    #[test]
+    fn a_front_end_entered_part_way_down_steps_as_from_the_title() {
+        use campaign::Step;
+        for start in [None, Some(Screen::Loading)] {
+            walk(start, &[(Screen::Missions, false), (Screen::Multiplayer, true), (Screen::Main, true), (Screen::Multiplayer, false),
+                          (Screen::Missions, false), (Screen::Multiplayer, true)]);
+        }
+        walk(Some(Screen::Title), &[(Screen::Campaign(Step::Slot), false), (Screen::Campaign(Step::Profile), true),
+                                    (Screen::Campaign(Step::Slot), false), (Screen::Campaign(Step::Profile), true)]);
+        walk(Some(Screen::Title), &[(Screen::Options, false), (Screen::Main, true), (Screen::Options, false)]);
     }
 
     /// The main menu's entries (#193, #310): CAMPAIGN first (the menu opens on it), then the demo's
