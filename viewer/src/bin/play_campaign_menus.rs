@@ -274,6 +274,15 @@ pub(super) struct FadeFill(Color);
 /// A title typing out (style h_189b1ae9): its whole text.
 #[derive(Component)]
 pub(super) struct Typed(String);
+/// The typing clicks the shown screen has given (`animate`): when it opened (play_menu.rs
+/// `Clock::opened`) and how many letters of each typed title on it have clicked. Kept, not worked
+/// out from the frame's time, so a screen made again part-way through its title (the OPTIONS
+/// screen, as its rows change) neither repeats a click nor drops one, whatever the frames' lengths.
+#[derive(Resource, Default)]
+pub(super) struct Clicked {
+    opened: f32,
+    letters: HashMap<String, usize>,
+}
 /// The selected item's echo (select-anim h_e150ead3): its centre, when the echo began and whether
 /// it's past its first (pulsing).
 #[derive(Component)]
@@ -332,30 +341,37 @@ pub(super) fn line_in(commands: &mut Commands, screen: Entity, text: &str, corne
 
 /// An echo of a line (select-anim h_e150ead3): a copy of it growing from its centre and fading.
 fn echo(commands: &mut Commands, screen: Entity, text: &str, record: &'static Record, centre: Vec2, now: f32) {
-    echo_since(commands, screen, text, record, centre, now, now);
+    echo_at(commands, screen, text, record, centre, (now, false));
 }
 
-/// The echo of a line selected since `since` (s, the menu's clock), made at `now`: where its first
-/// echo (ECHO_TIME) and the pulses after it (ECHO_PULSE each, back to back) have got to, so a
-/// screen made again while the line stays selected carries its echo on rather than starting it
-/// again (the OPTIONS screen's open tab, rebuilt as its rows change: play_settings_menu.rs).
-pub(super) fn echo_since(commands: &mut Commands, screen: Entity, text: &str, record: &'static Record, centre: Vec2, since: f32, now: f32) {
+/// The echo of a line at a phase (`Echo::phase`: its start and whether it's past its first), so a
+/// screen made again while the line stays selected carries its echo on from where it was rather
+/// than starting it again (the OPTIONS screen's open tab, rebuilt as its rows change:
+/// play_settings_menu.rs `Clocks::echo`). The node.
+pub(super) fn echo_at(commands: &mut Commands, screen: Entity, text: &str, record: &'static Record, centre: Vec2, (born, pulsing): (f32, bool))
+                      -> Entity {
     let [r, g, b, a] = ECHO_COLOR;
-    let (born, pulsing) = echo_phase(since, now);
     commands.spawn((record_text(text, centre.x, centre.y - record.height() * 0.5, record, vec![Color::srgba_u8(r, g, b, a)], None, Across::Centre),
-                    Echo { centre, born, pulsing }, ChildOf(screen)));
+                    Echo { centre, born, pulsing }, ChildOf(screen))).id()
 }
 
-/// An echo's start and whether it's past its first (`Echo`'s `born` and `pulsing`) at `now`, for a
-/// line selected since `since`: the first runs ECHO_TIME from then, the pulses ECHO_PULSE each after
-/// it.
-fn echo_phase(since: f32, now: f32) -> (f32, bool) {
-    let t = now - since;
-    if t < ECHO_TIME {
-        return (since, false);
+impl Echo {
+    /// Its start and whether it's past its first: all a copy needs to run on as it does (`echo_at`).
+    pub(super) fn phase(&self) -> (f32, bool) {
+        (self.born, self.pulsing)
     }
-    let pulses = ((t - ECHO_TIME) / ECHO_PULSE).floor();
-    (since + ECHO_TIME + pulses * ECHO_PULSE, true)
+
+    /// The echo at `now` (as play_menu.rs's: the select-anim's ECHO_TIME, then a pulse every
+    /// ECHO_PULSE, each starting again at the first frame past the last's end): how far through its
+    /// growth and fading it is, 0 to 1.
+    fn step(&mut self, now: f32) -> f32 {
+        let length = if self.pulsing { ECHO_PULSE } else { ECHO_TIME };
+        if now - self.born >= length {
+            self.born = now;
+            self.pulsing = true;
+        }
+        ((now - self.born) / if self.pulsing { ECHO_PULSE } else { ECHO_TIME }).clamp(0.0, 1.0)
+    }
 }
 
 /// A color-anim's level `t` s after its item appeared (h_17494bb2: 0.5 s, FADE_TIME): 0 to 1. The
@@ -363,9 +379,8 @@ fn echo_phase(since: f32, now: f32) -> (f32, bool) {
 /// red, green, blue and alpha are all times this (RecordText's `bright` and `alpha`): over the
 /// screen behind it, it brightens about as the level squared in the game (todo/settings-epic
 /// take01's description and buttons, take02's description: 0.2 at 0.25 s, 0.6 at 0.40 s, whole by
-/// 0.5 s), not as the level, as an alpha ramp alone would. Bevy blends in linear light where the
-/// Xbox blends the stored values, so here the same ramp reads a little brighter mid-fade (#507's
-/// capture of the OPTIONS description: 0.33 at 0.27 s, 0.50 at 0.33 s, 0.70 at 0.40 s).
+/// 0.5 s), not as the level, as an alpha ramp alone would. The OPTIONS screen's description fades
+/// within 0.04 of the game's at each frame (the tester's measurement in #507's review).
 pub(super) fn fade_level(t: f32) -> f32 {
     (t / FADE_TIME).clamp(0.0, 1.0)
 }
@@ -387,6 +402,22 @@ pub(super) fn faded(c: Color, level: f32) -> Color {
 /// step that lands on a capture frame's time (8 x 0.125 = 15 frames of 1/15 s) from rounding down.
 pub(super) fn typed_letters(t: f32, letters: usize) -> usize {
     (((t + 1e-4) / TYPE_TIME).floor().max(0.0) as usize).min(letters)
+}
+
+/// A typed title of `letters` letters `t` s after its screen opened: the letters shown and the
+/// clicks to give now, `done` being the letters clicked so far (`Clicked`'s, moved on here). Each
+/// letter clicks as it comes (FUN_0010a880, a typing text's next character, sends h_f97ceaf0: the
+/// sound h_f3a5b12b; todo/settings-epic/507-code-answers.md). On a step back (`back`, play_menu.rs
+/// `Clock::back`) the title is whole at once and gives none (#507 spec finding 4).
+fn type_on(t: f32, letters: usize, back: bool, done: &mut usize) -> (usize, usize) {
+    if back {
+        *done = letters;
+        return (letters, 0);
+    }
+    let shown = typed_letters(t, letters);
+    let clicks = shown.saturating_sub(*done);
+    *done = (*done).max(shown);
+    (shown, clicks)
 }
 
 /// A picture on `screen` at a place and size, flipped as the game's pictures are stored (bottom
@@ -984,16 +1015,18 @@ fn begin(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx, cm: &CampaignMenus
 
 /// The path's animations (see the module notes), on the menu's clock: the texts sliding, fading
 /// (`fade_level`: their colour and alpha both) and typing in (`typed_letters`, a click a letter) as
-/// their screen opens, the echoes growing and fading (then pulsing), the selected key's word
-/// pulsing.
-#[allow(clippy::type_complexity)]
-pub fn animate(mut commands: Commands, time: Res<Time>, clock: Res<Clock>, sfx: Option<Res<Sfx>>,
+/// their screen opens, a title whole at once on a step back (`Clock::back`), the echoes growing and
+/// fading (then pulsing), the selected key's word pulsing.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+pub fn animate(mut commands: Commands, time: Res<Time>, clock: Res<Clock>, sfx: Option<Res<Sfx>>, mut clicked: ResMut<Clicked>,
                mut texts: Query<(&mut RecordText, Option<&SlideIn>, Option<&FadeIn>, Option<&Typed>, Option<&mut Echo>, Option<&Pulse>)>,
                mut fills: Query<(&FadeFill, &mut BackgroundColor)>, cm: Option<Res<CampaignMenus>>) {
     let now = super::menu_clock(&time);
     let t = now - clock.opened;
-    let dt = time.delta_secs();
     let fade = fade_level(t);
+    if clicked.opened != clock.opened {
+        *clicked = Clicked { opened: clock.opened, letters: HashMap::new() };
+    }
     let k = (t / SLIDE_TIME).clamp(0.0, 1.0);
     let ease = 1.0 - (1.0 - k) * (1.0 - k);
     for (mut r, slide, fade_in, typed, echo, pulse) in &mut texts {
@@ -1008,14 +1041,10 @@ pub fn animate(mut commands: Commands, time: Res<Time>, clock: Res<Clock>, sfx: 
             r.bright = fade;
         }
         if let Some(Typed(full)) = typed {
-            let letters = full.chars().count();
-            let shown = typed_letters(t, letters);
-            // each letter as it comes clicks (FUN_0010a880, a typing text's next character, sends
-            // h_f97ceaf0: the sound h_f3a5b12b; todo/settings-epic/507-code-answers.md), counted on
-            // the clock, so a screen made again part-way through its title neither repeats a click
-            // nor drops one
+            let done = clicked.letters.entry(full.clone()).or_insert(0);
+            let (shown, clicks) = type_on(t, full.chars().count(), clock.back, done);
             if let Some(sfx) = sfx.as_deref() {
-                for _ in typed_letters(t - dt, letters)..shown {
+                for _ in 0..clicks {
                     play(&mut commands, sfx, SND_OPEN);
                 }
             }
@@ -1025,13 +1054,7 @@ pub fn animate(mut commands: Commands, time: Res<Time>, clock: Res<Clock>, sfx: 
             }
         }
         if let Some(mut e) = echo {
-            // as play_menu.rs's echo: the select-anim's 0.5 s, then a pulse every ECHO_PULSE
-            let length = if e.pulsing { ECHO_PULSE } else { ECHO_TIME };
-            if now - e.born >= length {
-                e.born = now;
-                e.pulsing = true;
-            }
-            let k = ((now - e.born) / if e.pulsing { ECHO_PULSE } else { ECHO_TIME }).clamp(0.0, 1.0);
+            let k = e.step(now);
             let scale = 1.0 + (ECHO_SCALE - 1.0) * k;
             let [cr, cg, cb, ca] = ECHO_COLOR;
             let colour = Color::srgba_u8(cr, cg, cb, ca).with_alpha(ca as f32 / 255.0 * (1.0 - k));
@@ -1085,8 +1108,9 @@ mod tests {
 
     /// A typed title (#507 finding 2, D7): no letter as its screen opens, the first at 0.125 s, one
     /// more every 0.125 s; at the capture's 15 frames a second "OPTIONS" (7 letters) is whole on
-    /// frame 14 (0.933 s), and counting the clicks frame by frame (as `animate` does) gives one a
-    /// letter, at the frame its letter shows.
+    /// frame 14 (0.933 s), and the clicks (`type_on`, as `animate` gives them) come one a letter, at
+    /// the frame its letter shows, with none again for a screen made again part-way (the letters
+    /// clicked are kept). On a step back the title is whole at once, without a click (finding 4).
     #[test]
     fn a_title_types_a_letter_a_step_and_clicks_once_a_letter() {
         assert_eq!(typed_letters(0.0, 7), 0);
@@ -1097,14 +1121,19 @@ mod tests {
         let dt = 1.0 / 15.0;
         let shown: Vec<usize> = (0..16).map(|f| typed_letters(f as f32 * dt, 7)).collect();
         assert_eq!(shown, [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7]);
-        let mut clicks = vec![];
+        let (mut done, mut clicks) = (0, vec![]);
         for f in 0..30 {
-            let t = f as f32 * dt;
-            for _ in typed_letters(t - dt, 7)..typed_letters(t, 7) {
-                clicks.push(f);
+            let (_, n) = type_on(f as f32 * dt, 7, false, &mut done);
+            clicks.extend((0..n).map(|_| f));
+            if f == 5 {
+                // the same frame again (a screen made again): nothing more
+                assert_eq!(type_on(f as f32 * dt, 7, false, &mut done), (2, 0));
             }
         }
         assert_eq!(clicks, [2, 4, 6, 8, 10, 12, 14]);
+        let mut done = 0;
+        assert_eq!(type_on(0.0, 7, true, &mut done), (7, 0));
+        assert_eq!(type_on(0.5, 7, true, &mut done), (7, 0));
     }
 
     /// The color-anim's level (D7): 0 to 1 over 0.5 s, and the colour with it, all four of red, green,
@@ -1120,13 +1149,29 @@ mod tests {
         assert_eq!(faded(c, 1.0), c);
     }
 
-    /// An echo made again while its line stays selected carries on (#507: the OPTIONS screen's tab):
-    /// its first growth from `since`, then a pulse every ECHO_PULSE back to back.
+    /// An echo made again from a running one's phase (#507: the OPTIONS screen's tab, as its rows
+    /// change) runs on frame for frame as the first would have. A start worked out from when the line
+    /// was selected wouldn't: each pulse starts at the first frame past the last's end, so at the
+    /// capture's 15 frames a second a 0.3 s pulse takes 5 frames (0.333 s), and by 5.9 s the running
+    /// echo's start is 5.867 s where the worked-out one's is 5.9.
     #[test]
     fn an_echo_carries_on_across_a_rebuild() {
-        assert_eq!(echo_phase(2.0, 2.0), (2.0, false));
-        assert_eq!(echo_phase(2.0, 2.0 + ECHO_TIME * 0.5), (2.0, false));
-        let (born, pulsing) = echo_phase(2.0, 2.0 + ECHO_TIME + ECHO_PULSE * 2.5);
-        assert!(pulsing && (born - (2.0 + ECHO_TIME + ECHO_PULSE * 2.0)).abs() < 1e-5, "{born}");
+        let dt = 1.0 / 15.0;
+        let mut first = Echo { centre: Vec2::ZERO, born: 0.0, pulsing: false };
+        let mut copy = None;
+        for f in 1..90 {
+            let now = f as f32 * dt;
+            if f == 40 {
+                copy = Some(Echo { centre: Vec2::ZERO, born: first.born, pulsing: first.pulsing });
+                assert_eq!(copy.as_ref().map(Echo::phase), Some(first.phase()));
+            }
+            let k = first.step(now);
+            if let Some(c) = copy.as_mut() {
+                assert_eq!(c.step(now), k, "frame {f}");
+            }
+        }
+        let (born, pulsing) = first.phase();
+        let worked_out = ECHO_TIME + ((89.0 * dt - ECHO_TIME) / ECHO_PULSE).floor() * ECHO_PULSE;
+        assert!(pulsing && born == 88.0 * dt && (worked_out - 5.9).abs() < 1e-4, "{born} {worked_out}");
     }
 }

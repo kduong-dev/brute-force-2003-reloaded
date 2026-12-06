@@ -159,7 +159,7 @@ themselves. "Read now" is what the demo does with it today; the others are read 
 | **audio** | | | | |
 | `master` | 0 to 1 | 1.0 | the demo's own: the game has no master volume (its sound classes' volumes are set straight, FUN_0007b710) | #508 |
 | `sound_effects` | 0 to 1 | 1.0 | the game's Sound FX Volume, `soundfx-volume` of the console's global data (default-global-bfdata.xmb h_f1bc02da, FUN_001a48e0); in the game it also sets speech and the ambience, here speech has its own | #508 |
-| `music` | 0 to 1 | 1.0 | the game's Music Volume, `music-volume` (h_05376a1b, FUN_001a48e0); the demo plays a music track at the sound's own volume times this. **It also scales the level's ambience beds** (tracks of the level's music bank too: `play.rs` `music_mix`, `AMBIENCE_VOLUME` a share of it, and the sound-triggers' music-bank voices, `play_sound_triggers.rs` `voices`), which the game ties to Sound FX: #508 moves them (decision 3) | **now**: the level's music and the front end's music, when they start; hook `BF_MUSIC_VOLUME`; live changes #508 |
+| `music` | 0 to 1 | 1.0 | the game's Music Volume, `music-volume` (h_05376a1b, FUN_001a48e0); the demo plays a music track at the sound's own volume times this. **It also scales the level's ambience beds** (tracks of the level's music bank too: `play.rs` `music_mix`, `AMBIENCE_VOLUME` a share of it, and the sound-triggers' music-bank voices, `play_sound_triggers.rs` `voices`), which the game ties to Sound FX: #508 moves them (decision 3) | **now**: the level's music and the front end's music, when they start; written by the OPTIONS screen's Music Volume (#507, `play_settings_menu.rs`); hook `BF_MUSIC_VOLUME`; live changes #508 |
 | `speech` | 0 to 1 | 1.0 | the demo's own (taken out of Sound FX, decision 3) | #508 |
 | **video** | | | | |
 | `window_mode` | `"windowed"`, `"borderless"`, `"fullscreen"` | `"windowed"` | the demo's own; the game drew on a TV | #509 |
@@ -169,7 +169,7 @@ themselves. "Read now" is what the demo does with it today; the others are read 
 | `frame_cap` | whole number | 0 (none) | the demo's own: today's is none | #509 |
 | `brightness` | 0 to 2 | 1.0 | the demo's own: the game's gamma ramp is the identity (FUN_00068340 calls FUN_00067d90 with 1.0), no option changes it | #509 (settles the range) |
 | **gameplay** | | | | |
-| `aim_invert` | true / false | false | the game's `aim-invert-enabled` of the profile (profile-default.xmb h_e33245af, FUN_001a3030; true in profile-inverted.xmb) | **now**: the mouse's look (`play.rs` `read_input`) and the turret gun's; written by the pause menu's AIMING; hook `BF_AIM_INVERT` |
+| `aim_invert` | true / false | false | the game's `aim-invert-enabled` of the profile (profile-default.xmb h_e33245af, FUN_001a3030; true in profile-inverted.xmb) | **now**: the mouse's look (`play.rs` `read_input`) and the turret gun's; written by the pause menu's AIMING and the OPTIONS screen's (#507, `play_settings_menu.rs`); hook `BF_AIM_INVERT` |
 | `look_sensitivity` | 0 to 1 | 0.5 | the game's Look Sensitivity, the profile's `aim-sensitivity` (h_097a1c2e); the pad's look factor is this plus 0.5 (FUN_001e7a40) | #510, the pad's play #154 |
 | `mouse_sensitivity` | 0.05 to 10 | 1.0 | the demo's own (decision 4): a factor on the mouse look's 0.004 radians a pixel | #510 |
 | `first_person` | true / false | false | the demo's own (#268: P toggles the view, which starts off) | #510 |

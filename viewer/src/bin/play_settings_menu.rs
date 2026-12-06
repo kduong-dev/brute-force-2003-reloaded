@@ -32,7 +32,8 @@
 //!    second (FUN_000b2070 / FUN_000b2110: play_pause_menu.rs `Pulse`), the others stand in
 //!    color-normal; a row's pulse carries on when it's selected again (0x10071e); the spinner's
 //!    arrows and the slider's blocks start again whenever their row is selected (0x10c600,
-//!    0x109ec0);
+//!    0x109ec0), the blocks' alpha mixed with the panel in the stored values as the Xbox blends
+//!    (`PANEL`), so the lit bar dims at the trough;
 //!  * Up / Down move round the rows, the ends wrapping with the move sound (0x100250 through
 //!    FUN_000ffca0 / FUN_000ffc40, every menu's; take01 18.4, 20.4); Left / Right step a value: a
 //!    slider 0.05 within 0-1 (silent at its ends: 0x109e20 doesn't take the press, and nothing
@@ -53,7 +54,8 @@
 //! own: a spinner steps on, a slider gives the error sound; the game's A is Accept, keeping and
 //! closing the page with the select sound, and its options pages never play the error sound), Q / E
 //! and the pad's LB / RB change tab
-//! (round, the move sound; a tab opens on its first row and its description fades in again: D6), R
+//! (round, the move sound; a tab opens on its first row and its description fades in again: D6;
+//! its repeat timer starts again, as each of the game's pages is a menu of its own), R
 //! (D5) and the pad's X reset the tab, Esc / Backspace / B and the right mouse button go back to the
 //! main menu on OPTIONS. The mouse (none under BF_BACKGROUND, play_background.rs): pointing at a row
 //! selects it, a click on a spinner's arrow steps it (on its value: on), a click or a drag on a
@@ -134,6 +136,14 @@ const STEP: f32 = 0.05;
 /// the lit trough at alpha 0.39-0.42 over the panel.
 const LIT: [[u8; 4]; 2] = [[140, 140, 180, 255], [200, 200, 220, 100]];
 const UNLIT: [[u8; 4]; 2] = [[60, 60, 80, 255], [90, 90, 110, 160]];
+/// The panel under the slider as the game's segments are blended over it: take02's gaps between
+/// Sound FX's segments, 14.0-18.0 s, 21 68 114 on average (measured; about 10 levels brighter at the
+/// bar's left end, and the movie behind the panel moves it a few levels). The Xbox blends the stored
+/// (sRGB) values, so a block's colour at its alpha is mixed with this in those values and drawn
+/// whole (`segment_colour`): the lit trough comes to 91 120 156 (take02 16.53: 95 119 153) and the
+/// unlit one to 64 82 112 (17.6, near its trough: 64 81 111). Bevy's own blend, in linear light,
+/// put the lit trough at 134 147 184, hardly below the peak (#507's review).
+const PANEL: [u8; 3] = [21, 68, 114];
 /// The value beside a slider (the demo's own, D3: the game shows no number): left-aligned at x 488,
 /// on the row, in the control's style and the row's colours.
 const VALUE_AT: Vec2 = Vec2::new(488.0, 0.0);
@@ -259,6 +269,11 @@ pub struct Clocks {
     since: f32,
     /// the directions' repeat timer (one for all four, as the menu's)
     timer: StepTimer,
+    /// the open tab's echo as it ran last frame (`campaign::Echo`'s start and whether it's pulsing:
+    /// `animate` keeps it), so the screen made again carries it on from there rather than from a
+    /// start worked out anew, which a frame's rounding at each pulse put up to a frame away; none
+    /// before the tab's first frame
+    echo: Option<(f32, bool)>,
     /// the slider row a drag of the mouse sets (its left button held since it was pressed there)
     drag: Option<usize>,
     /// the tab under the mouse (drawn in the selected colour)
@@ -267,16 +282,18 @@ pub struct Clocks {
 
 impl Default for Clocks {
     fn default() -> Self {
-        Clocks { pulses: vec![], arrows: Pulse::START, bar: Pulse::START, since: 0.0, timer: StepTimer::default(), drag: None, hover: None }
+        Clocks { pulses: vec![], arrows: Pulse::START, bar: Pulse::START, since: 0.0, timer: StepTimer::default(), echo: None, drag: None, hover: None }
     }
 }
 
 impl Clocks {
     /// A tab opens at `now`: its rows' pulses, the arrows' and the bar's blocks all at their start
-    /// (a page's open, 0x100d10), no drag; the repeat timer runs on (a direction held through the
-    /// change keeps its pace, as the menu's one timer does).
+    /// (a page's open, 0x100d10), its echo anew, no drag, and the repeat timer set back (each tab is
+    /// a page of its own, as each of the game's settings pages is a menu, and a menu's constructor
+    /// FUN_000ff7b0 zeroes its timer, +0x84 and +0x88: a direction held through the change steps at
+    /// once on the new tab).
     fn restart(&mut self, tab: usize, now: f32) {
-        *self = Clocks { pulses: vec![Pulse::START; TABS[tab].rows.len()], since: now, timer: self.timer, ..Clocks::default() };
+        *self = Clocks { pulses: vec![Pulse::START; TABS[tab].rows.len()], since: now, ..Clocks::default() };
     }
 }
 
@@ -339,7 +356,6 @@ pub(super) fn open(menu: &mut Menu, clocks: &mut Clocks, now: f32, tab: Option<u
     let tab = tab.filter(|&t| TABS.get(t).is_some_and(|t| !t.rows.is_empty())).unwrap_or(first);
     menu.options = Page { tab, row: 0, top: 0 };
     clocks.restart(tab, now);
-    clocks.timer = StepTimer::default();
 }
 
 /// The selection a step up or down a tab's `n` rows, round at the ends (0x100250 through
@@ -616,7 +632,10 @@ fn next_tab(commands: &mut Commands, sfx: &Sfx, menu: &mut ResMut<Menu>, clocks:
 /// X / R (the game's X on PROFILE OPTIONS, 0x1063b0: every row of the page back to its default at
 /// once, no question, the selection where it was, nothing sliding again, and silent, no step of it
 /// sending a sound event; take03 93.7-94.1): every row of the open tab at `Settings::default()`'s
-/// value (not a hook's).
+/// value (not a hook's). Those are the demo's built-in defaults, right for every row so far; the
+/// language rows (#512) need the run's own (the system's language: play_settings.rs `SettingsFile`'s
+/// `defaults`), which have to come from somewhere every run has, as `SettingsFile` is a resource
+/// only while there is a file to write or a log to keep.
 fn reset(settings: &mut ResMut<Settings>, tab: usize) {
     let defaults = Settings::default();
     let mut next = (**settings).clone();
@@ -729,7 +748,11 @@ fn mouse(commands: &mut Commands, menu: &mut ResMut<Menu>, sfx: &Sfx, p: &mut Op
     }
     if p.mouse.just_pressed(left) {
         match on {
-            Some(Hit::Tab(t)) => open_tab(commands, sfx, menu, &mut p.clocks, t, now),
+            Some(Hit::Tab(t)) => {
+                // (another tab's rows from here: what was read of this one is done with)
+                open_tab(commands, sfx, menu, &mut p.clocks, t, now);
+                return;
+            }
             Some(Hit::Row(row, part)) => {
                 select(commands, sfx, menu, &mut p.clocks, row);
                 let Some(r) = rows.get(row) else { return };
@@ -802,6 +825,9 @@ pub(super) struct Segment {
 /// One of the selected spinner's arrows.
 #[derive(Component)]
 pub(super) struct SpinArrow;
+/// The open tab's echo (its phase is kept in `Clocks::echo` for the screen made again).
+#[derive(Component)]
+pub(super) struct TabEcho;
 
 /// A box of the screen as a menu item (for play_endmenu.rs `text_item`).
 fn boxed(at: Vec2, size: Vec2) -> MenuItem {
@@ -809,10 +835,19 @@ fn boxed(at: Vec2, size: Vec2) -> MenuItem {
 }
 
 /// A segment's colour now: lit or unlit's first colour, or (its row selected) the bar's blocks'
-/// colour (FUN_000b2110, both colours and alpha).
+/// colour (FUN_000b2110, both colours and alpha), over the panel as the Xbox blends it (see PANEL).
 fn segment_colour(lit: bool, on: bool, bar: &Pulse) -> Color {
-    let [a, b] = if lit { LIT } else { UNLIT };
-    rgba(if on { bar.mix(a, b) } else { a })
+    let [r, g, b] = over_panel(if lit { LIT } else { UNLIT }, on, bar);
+    Color::srgb_u8(r, g, b)
+}
+
+/// A segment's colour over the panel in the stored (sRGB) values (see PANEL): the block's colour at
+/// its alpha, the panel's at the rest; a block at its first colour (alpha 255) is that colour.
+fn over_panel([a, b]: [[u8; 4]; 2], on: bool, bar: &Pulse) -> [u8; 3] {
+    let c = if on { bar.mix(a, b) } else { a };
+    let k = c[3] as f32 / 255.0;
+    let mix = |i: usize| (c[i] as f32 * k + PANEL[i] as f32 * (1.0 - k)).round() as u8;
+    [mix(0), mix(1), mix(2)]
 }
 
 /// The spinner's arrows' tint now: white at the block's start, half of it at the far end (the pause
@@ -826,9 +861,8 @@ fn arrow_tint(arrows: &Pulse) -> Color {
 /// and typed title, the tab strip, the open tab's rows shown with their controls, the marks of more
 /// rows, the selected row's description, the legends. The colours are the clocks' now (`animate`
 /// keeps them so).
-#[allow(clippy::too_many_arguments)]
 pub(super) fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, page: &Page, settings: &Settings,
-                    clocks: &Clocks, now: f32) {
+                    clocks: &Clocks) {
     let (Some(options), Some(profile)) = (cm.menus.menus.get(&M_OPTIONS), cm.menus.menus.get(&M_PROFILE_OPTIONS)) else {
         eprintln!("menu: game-options has no OPTIONS (h_{M_OPTIONS:08x}) or PROFILE OPTIONS (h_{M_PROFILE_OPTIONS:08x}) menu");
         return;
@@ -838,7 +872,7 @@ pub(super) fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus,
     campaign::pictures(commands, screen, cm, options, options.at, &none, None);
     // the title alone of OPTIONS' texts (its buttons' descriptions are the game's page's)
     campaign::texts(commands, screen, cm, strings, options, options.at, &[], &|name| if name == I_TITLE { None } else { Some(None) });
-    tab_strip(commands, screen, &style(STYLE_TAB), page, clocks, now);
+    tab_strip(commands, screen, &style(STYLE_TAB), page, clocks);
     row_nodes(commands, screen, cm, strings, page, settings, clocks, &style(STYLE_LABEL), &style(STYLE_CONTROL));
     // the description of the selected row (and value): it fades in from when the tab opened
     let rows = TABS[page.tab].rows;
@@ -866,9 +900,10 @@ pub(super) fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus,
 }
 
 /// The tab strip (D2, D8): each shown tab's word in OPTIONS' button style, the open one in its
-/// selected colour with the select-anim's echo (carried on from when it opened), fading in with the
-/// screen (no slide: a slide from y 240 would cross the rows).
-fn tab_strip(commands: &mut Commands, screen: Entity, style: &MenuStyle, page: &Page, clocks: &Clocks, now: f32) {
+/// selected colour with the select-anim's echo (from when the tab opened, or carried on from where
+/// it was: `Clocks::echo`), fading in with the screen (no slide: a slide from y 240 would cross the
+/// rows).
+fn tab_strip(commands: &mut Commands, screen: Entity, style: &MenuStyle, page: &Page, clocks: &Clocks) {
     let record = tab_record();
     let (normal, selected) = (style.color.unwrap_or([255; 4]), style.selected.or(style.color).unwrap_or([255; 4]));
     for (t, x, w) in tab_boxes() {
@@ -878,7 +913,8 @@ fn tab_strip(commands: &mut Commands, screen: Entity, style: &MenuStyle, page: &
                                             style.edge.map(rgba), (0, 2));
         commands.entity(e).insert((FadeIn, TabLabel { tab: t, normal, selected }));
         if open {
-            campaign::echo_since(commands, screen, TABS[t].name, record, centre, clocks.since, now);
+            let echo = campaign::echo_at(commands, screen, TABS[t].name, record, centre, clocks.echo.unwrap_or((clocks.since, false)));
+            commands.entity(echo).insert(TabEcho);
         }
     }
 }
@@ -966,11 +1002,13 @@ fn row_nodes(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
 /// segments in their blocks' colours, the arrows in theirs, the tabs (the open one and the one under
 /// the mouse in the selected colour), the description fading in from when the tab opened
 /// (`fade_level`); then the clocks step by the frame's time: the selected row's pulse, and its
-/// arrows' or its bar's blocks (the other at its start).
+/// arrows' or its bar's blocks (the other at its start); and the tab's echo, as play_campaign_menus.rs
+/// `animate` (before this) left it, is kept for the screen made again (`Clocks::echo`).
 #[allow(clippy::type_complexity)]
 pub(super) fn animate(time: Res<Time>, menu: Option<Res<Menu>>, mut clocks: ResMut<Clocks>,
                       mut texts: Query<(&mut RecordText, Option<&RowText>, Option<&TabLabel>, Option<&Described>)>,
-                      mut segments: Query<(&Segment, &mut BackgroundColor)>, mut arrows: Query<&mut ImageNode, With<SpinArrow>>) {
+                      mut segments: Query<(&Segment, &mut BackgroundColor)>, mut arrows: Query<&mut ImageNode, With<SpinArrow>>,
+                      echo: Query<&campaign::Echo, With<TabEcho>>) {
     let Some(menu) = menu else { return };
     if menu.screen != Screen::Options {
         return;
@@ -1028,6 +1066,7 @@ pub(super) fn animate(time: Res<Time>, menu: Option<Res<Menu>>, mut clocks: ResM
         }
         None => {}
     }
+    clocks.echo = echo.iter().next().map(campaign::Echo::phase);
 }
 
 #[cfg(test)]
@@ -1128,6 +1167,23 @@ mod tests {
         assert!((last - 480.0).abs() < 1e-3, "{last}");
     }
 
+    /// The slider's blocks over the panel as the Xbox blends them (PANEL): the peak is the first
+    /// colours, the troughs (half a second on) come to take02's within a few levels (the lit at
+    /// 16.53 s: 95 119 153; the unlit near its trough at 17.6: 64 81 111), and a row not selected
+    /// stands in the first colours whatever the bar's clock.
+    #[test]
+    fn the_slider_dims_at_its_trough_as_take02() {
+        let mut trough = Pulse::START;
+        trough.step(0.5);
+        let near = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).all(|(&x, y)| (x as i32 - y as i32).abs() <= 4);
+        assert_eq!(over_panel(LIT, true, &Pulse::START), [140, 140, 180]);
+        assert_eq!(over_panel(UNLIT, true, &Pulse::START), [60, 60, 80]);
+        assert_eq!(over_panel(LIT, true, &trough), [91, 120, 156]);
+        assert!(near(over_panel(LIT, true, &trough), [95, 119, 153]));
+        assert!(near(over_panel(UNLIT, true, &trough), [64, 81, 111]), "{:?}", over_panel(UNLIT, true, &trough));
+        assert_eq!(over_panel(LIT, false, &trough), [140, 140, 180]);
+    }
+
     /// The mouse on a slider (the spec's rule): the segment under the cursor and the ones before it.
     #[test]
     fn a_click_lights_the_segment_under_the_cursor() {
@@ -1210,5 +1266,15 @@ mod tests {
         assert_eq!(menu.options.tab, 2);
         open(&mut menu, &mut clocks, 3.0, Some(1));
         assert_eq!(menu.options.tab, 0, "VIDEO has no rows yet");
+    }
+
+    /// A tab opens as a page of its own (FUN_000ff7b0): its repeat timer set back, so a direction
+    /// held through the change steps at once on the new tab, and its echo anew.
+    #[test]
+    fn a_tab_opens_with_its_timer_and_echo_anew() {
+        let mut clocks = Clocks { timer: StepTimer { left: 0.2, steps: 3 }, echo: Some((1.0, true)), ..Clocks::default() };
+        clocks.restart(2, 4.0);
+        assert_eq!((clocks.timer, clocks.echo, clocks.since, clocks.pulses.len()), (StepTimer::default(), None, 4.0, 1));
+        assert_eq!(step_timer(&mut clocks.timer, -1, 0, 1.0 / 15.0), Some(Dir::Left));
     }
 }

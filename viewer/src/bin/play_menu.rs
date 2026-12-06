@@ -231,8 +231,9 @@ const FONT_ROWS: [(&str, usize); 7] = [("./0123456789:;", 2), ("<=>?@ABCDEF", 5)
 const SND_MOVE: u32 = 0xED2B_5E99;
 const SND_SELECT: u32 = 0xE6B8_BF54;
 const SND_ERROR: u32 = 0xE476_68BC;
-/// the carousel scrolling (not confirmed); the options pages' slider and spinner changes
-/// (h_ebf26601, 0x109e20 and FUN_0010c7d0)
+/// the carousel scrolling (not confirmed); the options pages' slider and spinner changes: a
+/// slider's step sends h_19a23a18 (0x109e20, at 0x109e99) and a spinner's h_ebf26601 (0x10c410, at
+/// 0x10c460), both this sound (FUN_0010c7d0, which sets the spinner's value, sends nothing)
 const SND_CHANGE: u32 = 0x1DFF_C5A1;
 /// The typing click (h_f97ceaf0's sound): play_campaign_menus.rs `animate` plays it for each
 /// letter of a typed title; this module's own screens still play it once as they open (the
@@ -355,8 +356,9 @@ pub(crate) struct Assets2 {
     ring: Vec<Handle<Image>>,
 }
 
+/// The menu sounds (`play`): each id's wave and its library entry's volume (`gather`).
 #[derive(Resource, Default)]
-struct Sfx(HashMap<u32, Handle<AudioSource>>);
+struct Sfx(HashMap<u32, (Handle<AudioSource>, f32)>);
 
 /// A movie's frames (JPEG): held, or read from their files as they're shown (the credits: 163 MB,
 /// so they start at once).
@@ -425,7 +427,8 @@ pub struct MenuData {
     panel: Vec<(Rgba, Vec2, Option<(f32, f32)>)>,
     body: Option<Rgba>,
     buttons: Option<Rgba>,
-    waves: HashMap<u32, Vec<u8>>,
+    /// the menu sounds' waves, each with its library entry's volume (see `gather`)
+    waves: HashMap<u32, (Vec<u8>, f32)>,
     music: Option<Vec<u8>>,
     frames: Vec<Vec<u8>>,
     /// the squad page's squads (#420: the campaign's first, then game-options' `<squad>` list),
@@ -460,8 +463,11 @@ pub fn gather(game: &mut Game, data_dir: &Path) -> MenuData {
     let (body, buttons) = (rgba(game, BODY_FONT), rgba(game, BUTTONS));
     let strings = game.strings.clone();
     let _ = game.load_extra_sounds(data_dir, "splash_screen");
-    let waves: HashMap<u32, Vec<u8>> = [SND_MOVE, SND_SELECT, SND_ERROR, SND_CHANGE, SND_OPEN, SND_SLIDE, SND_LOGO].into_iter()
-        .filter_map(|id| game.sounds.wav(id).map(|w| (id, w))).collect();
+    // each with its library entry's volume (h_eff0deab: the move 0.75, the change 0.85, the select
+    // 0.65, the error 1, the typing click 0.55, the item slide 0.75, the logo slide 0.8), which the
+    // event player plays it at (the session's 0x81200, as play_pause_menu.rs `play`)
+    let waves: HashMap<u32, (Vec<u8>, f32)> = [SND_MOVE, SND_SELECT, SND_ERROR, SND_CHANGE, SND_OPEN, SND_SLIDE, SND_LOGO].into_iter()
+        .filter_map(|id| game.sounds.wav(id).map(|w| (id, (w, game.sounds.params(id).map_or(1.0, |p| p.volume))))).collect();
     if waves.len() < 7 {
         eprintln!("menu: {} of the 7 menu sounds found", waves.len());
     }
@@ -574,7 +580,7 @@ pub fn install(world: &mut World, data: MenuData) {
         ring: ring.into_iter().map(|p| image(&mut images, p)).collect(),
     };
     let mut sources = world.resource_mut::<Assets<AudioSource>>();
-    let sfx = Sfx(waves.drain().map(|(id, w)| (id, sources.add(AudioSource { bytes: Arc::from(w.into_boxed_slice()) }))).collect());
+    let sfx = Sfx(waves.drain().map(|(id, (w, volume))| (id, (sources.add(AudioSource { bytes: Arc::from(w.into_boxed_slice()) }), volume))).collect());
     let music = music.take().map(|m| sources.add(AudioSource { bytes: Arc::from(m.into_boxed_slice()) }));
     world.insert_resource(assets);
     world.insert_resource(sfx);
@@ -606,6 +612,7 @@ pub fn plugin(app: &mut App) {
         // (a briefing's movies take the screen: what the boot or the menu put up goes)
         .add_systems(OnEnter(super::AppState::Briefing), (close_boot, close_menu))
         .init_resource::<options::Clocks>()
+        .init_resource::<campaign::Clicked>()
         .add_systems(Update, (fit, play_movie, input, build, animate, campaign::animate, options::animate, finish_loading, finish_credits).chain()
             .run_if(in_menu.clone()))
         // (the screenshot hook runs on into a map, to see it)
@@ -1458,11 +1465,12 @@ fn sound_started(what: &str) -> bool {
     !muted
 }
 
-/// Play a menu sound (`sound` an id in the menu's `Sfx` table); none under `BF_MUTE`.
+/// Play a menu sound (`sound` an id in the menu's `Sfx` table) at its library entry's volume; none
+/// under `BF_MUTE`.
 fn play(commands: &mut Commands, sfx: &Sfx, sound: u32) {
-    if let Some(s) = sfx.0.get(&sound) {
-        if sound_started(&format!("{sound:08x}")) {
-            commands.spawn((AudioPlayer::new(s.clone()), PlaybackSettings::DESPAWN));
+    if let Some((s, volume)) = sfx.0.get(&sound) {
+        if sound_started(&format!("{sound:08x} vol {volume:.2}")) {
+            commands.spawn((AudioPlayer::new(s.clone()), PlaybackSettings { volume: Volume::Linear(*volume), ..PlaybackSettings::DESPAWN }));
         }
     }
 }
@@ -1471,8 +1479,9 @@ fn play(commands: &mut Commands, sfx: &Sfx, sound: u32) {
 /// settings do: its rows show them).
 #[allow(clippy::too_many_arguments)]
 fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Assets2>>, ui: Option<Res<Ui>>, sfx: Option<Res<Sfx>>,
-         time: Res<Time>, mut clock: ResMut<Clock>, mut last: Local<Option<(Screen, usize)>>, music: Query<Entity, With<Music>>,
-         cm: Option<Res<campaign::CampaignMenus>>, settings: Option<Res<super::Settings>>, clocks: Res<options::Clocks>) {
+         time: Res<Time>, mut clock: ResMut<Clock>, mut last: Local<Option<(Screen, usize)>>, mut trail: Local<Vec<Screen>>,
+         music: Query<Entity, With<Music>>, cm: Option<Res<campaign::CampaignMenus>>, settings: Option<Res<super::Settings>>,
+         clocks: Res<options::Clocks>) {
     let (Some(menu), Some(assets), Some(ui), Some(sfx)) = (menu, assets, ui, sfx) else { return };
     let settings_changed = settings.as_ref().is_some_and(|s| s.is_changed());
     if !menu.is_changed() && !(menu.screen == Screen::Options && settings_changed) {
@@ -1485,6 +1494,7 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
     clock.now = menu_clock(&time);
     if opened {
         clock.opened = clock.now;
+        clock.back = stepped_back(&mut trail, menu.screen);
     }
     commands.entity(ui.screen).despawn_related::<Children>();
     let s = |id: u32| assets.strings.get(&id).cloned().unwrap_or_default();
@@ -1507,7 +1517,7 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
                                                    menu.kind != LEVEL_DEATHMATCH, &sfx, opened),
         Screen::Options => {
             if let (Some(cm), Some(settings)) = (cm.as_deref(), settings.as_deref()) {
-                options::build(&mut commands, screen, cm, &assets.strings, &menu.options, settings, &clocks, clock.now);
+                options::build(&mut commands, screen, cm, &assets.strings, &menu.options, settings, &clocks);
             }
         }
         Screen::Title | Screen::Main => {
@@ -1849,11 +1859,33 @@ impl Look {
     }
 }
 
-/// The animation clock: now, and when the shown screen opened.
+/// The animation clock: now, when the shown screen opened, and whether it opened by a step back.
 #[derive(Resource, Default)]
 struct Clock {
     now: f32,
     opened: f32,
+    /// the shown screen is one the player came back to (`stepped_back`): its typed title shows whole
+    /// from its first frame, with no typing and no clicks (#507 spec finding 4: B back to OPTIONS has
+    /// "OPTIONS" complete in its first frame, take02 91.4 and take01b 16.5, while its buttons slide
+    /// and fade in again; the title types only on a step forward). play_campaign_menus.rs `animate`
+    back: bool,
+}
+
+/// Whether opening `screen` is a step back: it is on `trail`, the screens opened on the way here,
+/// which is then cut back to it; else it goes on the trail's end (a step forward). So B on the
+/// campaign path, from SELECT MISSION to the MULTIPLAYER submenu or from a submenu to the main menu
+/// is a step back, wherever the screen's own input sends it.
+fn stepped_back(trail: &mut Vec<Screen>, screen: Screen) -> bool {
+    match trail.iter().position(|&s| s == screen) {
+        Some(i) => {
+            trail.truncate(i + 1);
+            true
+        }
+        None => {
+            trail.push(screen);
+            false
+        }
+    }
 }
 
 /// The app's time for the menus' animations (s): `time.elapsed_secs()`, or under `BF_CAPTURE` the
@@ -2158,6 +2190,22 @@ mod options;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The steps back (#507 finding 4): along the campaign path and back, a screen the trail has is a
+    /// step back (the trail cut to it), a new one a step forward; SELECT MISSION back to the
+    /// MULTIPLAYER submenu is one, and the submenu after the main menu again is a step forward.
+    #[test]
+    fn a_screen_on_the_trail_is_a_step_back() {
+        use campaign::Step;
+        let mut trail = vec![];
+        let steps = [(Screen::Title, false), (Screen::Main, false), (Screen::Campaign(Step::Type), false), (Screen::Campaign(Step::Profile), false),
+                     (Screen::Campaign(Step::Slot), false), (Screen::Campaign(Step::Profile), true), (Screen::Campaign(Step::Type), true),
+                     (Screen::Campaign(Step::Profile), false), (Screen::Main, true), (Screen::Multiplayer, false), (Screen::Missions, false),
+                     (Screen::Multiplayer, true), (Screen::Main, true), (Screen::Multiplayer, false)];
+        let backs: Vec<bool> = steps.iter().map(|&(s, _)| stepped_back(&mut trail, s)).collect();
+        assert_eq!(backs, steps.map(|(_, b)| b));
+        assert_eq!(trail, [Screen::Title, Screen::Main, Screen::Multiplayer]);
+    }
 
     /// The main menu's entries (#193, #310): CAMPAIGN first (the menu opens on it), then the demo's
     /// MULTIPLAYER and EDITOR, then the game's OPTIONS and CREDITS.
