@@ -50,7 +50,8 @@
 //! Test hooks: `BF_CAMERA_LOG=1` prints the camera every 0.05 s (`log`; `=2` also the triangles the
 //! wedge meets), `BF_CAMERA_AIM_AT=x,y,z` turns the aim so the crosshair's ray passes through that
 //! point (`aim_at`); play.rs's `BF_CAMERA_PITCH`, `BF_CAMERA_YAW`, `BF_CAMERA_DISTANCE` (the
-//! boom's distance for every character) and `BF_VIEW_YAW` (the drawn view only).
+//! boom's distance for every character), `BF_VIEW_YAW` (the drawn view only) and `BF_VIEW_AT=<x>,<y>,<z>,<yaw>,<pitch>` (the
+//! drawn view from a world pose, degrees; #498).
 
 use super::*;
 
@@ -1060,14 +1061,30 @@ pub fn cut_walled(p: &mut Player) {
 }
 
 /// The view to draw: the camera's, turned BF_VIEW_YAW about the pivot (a test hook: the aim and the
-/// controls keep the camera's).
+/// controls keep the camera's), or from BF_VIEW_AT's pose.
 fn drawn(p: &Player) -> (Vec3, Quat) {
+    if let Some(at) = view_at() {
+        return at;
+    }
     let view = std::env::var("BF_VIEW_YAW").ok().and_then(|s| s.parse::<f32>().ok()).unwrap_or(0.0);
     if view == 0.0 {
         return (p.rig.at, p.rig.turn);
     }
     let r = Quat::from_rotation_y(view);
     (p.rig.pivot + r * (p.rig.at - p.rig.pivot), r * p.rig.turn)
+}
+
+/// BF_VIEW_AT=<x>,<y>,<z>,<yaw>,<pitch> (test hook, #498, as BF_TEST_FREECAM's pose: the world place, the yaw and the pitch
+/// in degrees, + to the left and + up): the view drawn from there, whatever the camera and the aim do. The drawn view only,
+/// as BF_VIEW_YAW: the aim, the controls, the body's hiding and the first-person view's eyes keep the camera's, so the
+/// first-person body (its arms and shoulders posed for the eyes, its shadow) and the third person's can be looked at
+/// from one fixed place at any pitch of the aim (the follow camera swings with the pitch, and from 60 degrees up it is
+/// under the character). None unless all five numbers are given.
+fn view_at() -> Option<(Vec3, Quat)> {
+    let v = std::env::var("BF_VIEW_AT").ok()?;
+    let n: Vec<f32> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+    let [x, y, z, yaw, pitch] = n[..] else { return None };
+    Some((Vec3::new(x, y, z), Quat::from_euler(EulerRot::YXZ, yaw.to_radians(), pitch.to_radians(), 0.0)))
 }
 
 /// BF_CAMERA_LOG=1: the camera every LOG_EVERY s, in the watch logs' order and names (todo/126's
