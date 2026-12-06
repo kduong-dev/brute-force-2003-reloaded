@@ -151,8 +151,11 @@ tools' panels at the right are as before: the screen is edit mode's.
   h_ed2b5e99 (0.75) when the keys move the pick or a tool opens by its key. Closing is silent (a
   click on the open tool's entry, Help folding the help: a game menu's Back has none, 0x100250).
   A click marks the frame (`EditorScreen::acted`), so the tool it opened or the pick it moved adds
-  no move sound, and each sound plays once a frame. `BF_MUTE` plays none; `BF_SOUND_LOG` prints
-  them ("sound ed2b5e99 vol 0.75 (the editor screen's)").
+  no move sound, and each sound plays once a frame. Each is a voice of the menus' class
+  (`SoundClass::Menu`, #508, [play/sounds-and-test-hooks.md](play/sounds-and-test-hooks.md)): the
+  Master slider alone reaches it, as no class volume reaches the game's menu sounds. `BF_MUTE`
+  plays none; `BF_SOUND_LOG` prints them with how the gain was made ("sound ed2b5e99 vol 0.75 (the
+  editor screen's) [class menu: own 0.75 x master 1.00 = gain 0.75]").
 * **The seam** (`editor_screen::ToolLists`): each tool publishes its rows (`ListRow`: the label,
   the category, a detail at the right, more words to search by), its pick, its buttons and a note
   while it's open in edit mode, and takes the screen's requests at the top of its system

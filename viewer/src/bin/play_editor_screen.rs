@@ -61,8 +61,9 @@
 //!    that opens a tool, plays or shows the help; the change sound h_1dffc5a1 (0.85) for an option;
 //!    the error sound h_e47668bc (1.0) for a click that can't act), else the move sound h_ed2b5e99
 //!    (0.75) when the pick moves (the keys) or a tool opens by its key. Closing is silent (a click on
-//!    the open tool's entry, Help folding the help: a game menu's Back has none, 0x100250). BF_MUTE
-//!    plays none; BF_SOUND_LOG prints them.
+//!    the open tool's entry, Help folding the help: a game menu's Back has none, 0x100250). Each is a
+//!    voice of the menus' class (play_sound_classes.rs `SoundClass::Menu`): the Master slider alone
+//!    reaches it. BF_MUTE plays none; BF_SOUND_LOG prints them, with how each one's gain was made.
 //!
 //! Test hooks (play_testtools.rs `read_hooks`, timed as the tools' are; edit mode only), each as the
 //! click it stands for, sounds and all: BF_EDITOR_TOOL=<s>,<tool> (a click on that tool's entry if it
@@ -1548,11 +1549,14 @@ fn write(texts: &mut Query<&mut RecordText>, e: Entity, s: &str, x: f32, y: f32,
 }
 
 /// A menu sound at its entry's volume (see the module notes), as the pause menu plays its own
-/// (play_pause_menu.rs `play`).
+/// (play_pause_menu.rs `play`): a voice of the menus' class (play_sound_classes.rs
+/// `SoundClass::Menu`, #508), which the Master slider alone reaches, as no class volume reaches the
+/// game's menu sounds (0x81200's play block 0x46d170). BF_SOUND_LOG says how its gain was made.
 fn play(commands: &mut Commands, s: &mut Sounds, id: u32, t: f32) {
+    use super::sound_classes::{describe_now, SoundClass, Voice};
     let volume = s.game.0.sounds.params(id).map_or(1.0, |p| p.volume);
     if std::env::var("BF_SOUND_LOG").is_ok() {
-        println!("t={t:6.2} sound {id:08x} vol {volume:.2} (the editor screen's)");
+        println!("t={t:6.2} sound {id:08x} vol {volume:.2} (the editor screen's) [{}]", describe_now(SoundClass::Menu, volume));
     }
     if std::env::var("BF_MUTE").is_ok() {
         return;
@@ -1560,7 +1564,7 @@ fn play(commands: &mut Commands, s: &mut Sounds, id: u32, t: f32) {
     let Sounds { game, cache, sources } = s;
     let handle = cache.0.entry(id).or_insert_with(|| game.0.sounds.wav(id).map(|w| sources.add(AudioSource { bytes: std::sync::Arc::from(w.into_boxed_slice()) }))).clone();
     if let Some(h) = handle {
-        commands.spawn((AudioPlayer::new(h), PlaybackSettings { volume: bevy::audio::Volume::Linear(volume), ..PlaybackSettings::DESPAWN }));
+        commands.spawn((AudioPlayer::new(h), PlaybackSettings::DESPAWN, Voice::new(SoundClass::Menu, volume)));
     }
 }
 
