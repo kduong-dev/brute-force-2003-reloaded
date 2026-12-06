@@ -313,9 +313,10 @@ struct Gallery {
     root: Option<(Entity, usize)>,
 }
 
-/// The picture panel's root node.
+/// The picture panel's root node (in edit mode the editor's screen takes the clicks over it:
+/// play_editor_screen.rs `Hit::Pictures`).
 #[derive(Component)]
-struct GalleryRoot;
+pub(super) struct GalleryRoot;
 
 /// The tools' panel's text while the gallery is open (play_testtools.rs `show_panel`): the page's
 /// title, its place and the keys.

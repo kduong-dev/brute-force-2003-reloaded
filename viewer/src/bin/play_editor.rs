@@ -332,8 +332,9 @@ impl Placements {
         self.list.retain(|p| !matches!(p.thing, Thing::Npc { id, .. } if id == npc));
     }
 
-    /// "4 placed: 2 scenery, 1 object, 1 NPC (1 gone, 1 dead)".
-    fn summary(&self) -> String {
+    /// "4 placed: 2 scenery, 1 object, 1 NPC (1 gone, 1 dead)": the logs', and the editor's screen's
+    /// toolbar's (play_editor_screen.rs), always in sight in edit mode.
+    pub(super) fn summary(&self) -> String {
         let n = |f: &dyn Fn(&Placement) -> bool| self.list.iter().filter(|p| f(p)).count();
         let scenery = n(&|p| matches!(p.thing, Thing::Scenery { .. }));
         let objects = n(&|p| matches!(p.thing, Thing::Object { .. }));
@@ -704,9 +705,10 @@ fn track(mut placements: ResMut<Placements>, squad: Res<Squad>, roots: Query<&Pl
 const HELP_TOOLS_A_LINE: usize = 3;
 
 /// The edit mode's help (see `EditText`), short lines for the editor's screen's browser (its rows
-/// are cut to its width): the camera's keys, the registry's tools by key, the NPC keys, F5, the
-/// search, and what's placed. Empty with the help hidden (H) or out of edit mode.
-fn help_text(tools: Res<Tools>, editor: Res<Editor>, placements: Res<Placements>, mut text: ResMut<EditText>) {
+/// are cut to its width): the camera's keys, the registry's tools by key, the NPC keys, F5 and the
+/// search. What's placed is on the screen's toolbar, with or without the help. Empty with the help
+/// hidden (H) or out of edit mode.
+fn help_text(tools: Res<Tools>, editor: Res<Editor>, mut text: ResMut<EditText>) {
     let mut s = String::new();
     if tools.edit && editor.help {
         s += "look: hold the right mouse button\n";
@@ -726,9 +728,7 @@ fn help_text(tools: Res<Tools>, editor: Res<Editor>, placements: Res<Placements>
         s += "Shift+F5: play from the map's start\n";
         s += "/: search the open tool's list\n";
         s += "Esc: close a tool   H: hide this help\n";
-        s += "Backspace twice: leave\n";
-        s += "\n";
-        s += &placements.summary();
+        s += "Backspace twice: leave";
     }
     if text.0 != s {
         text.0 = s;

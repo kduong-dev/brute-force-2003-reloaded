@@ -956,6 +956,7 @@ fn publish(seam: &mut super::editor_screen::ToolLists, panel: Panel, world: &Wor
             tool.rows_of("sky", n, || [plain("none".into()), plain(format!("this map's own ({map})"))].into_iter()
                 .chain(lists.skies.iter().map(|&i| level(i))).collect());
             tool.pick = Some(world.sky_pick.min(n - 1));
+            tool.partial = !lists.scanned;
             let loading = world.sky_loading.as_ref().map_or(String::new(), |l| format!("   (loading {})", l.0));
             let listing = if lists.scanned { "" } else { "\n(listing the levels' skies...)" };
             tool.show(vec![], format!("now: {}{loading}{listing}", world.sky));
@@ -974,6 +975,7 @@ fn publish(seam: &mut super::editor_screen::ToolLists, panel: Panel, world: &Wor
                         ..default()
                     }).collect()));
                     tool.pick = (n > 0).then_some(*pick);
+                    tool.partial = rows.is_none();
                     tool.show(vec![button("Back to the banks (Esc)".into())], format!("{zone}.xwb's tracks: a row plays it alone\nnow: {}{loading}", world.music));
                 }
                 None => {
@@ -985,6 +987,7 @@ fn publish(seam: &mut super::editor_screen::ToolLists, panel: Panel, world: &Wor
                                                                    keys: format!("{} h_{:08x}", t.banks.join(" "), t.sound) }))
                         .collect());
                     tool.pick = Some(world.music_pick.min(n - 1));
+                    tool.partial = !lists.scanned;
                     let listing = if lists.scanned { "" } else { "\n(listing the music banks...)" };
                     tool.show(vec![button("Its tracks (Shift+Enter)".into()), button("Previous (Left)".into()), button("Next (Right)".into())],
                               format!("now: {}{loading}{listing}", world.music));

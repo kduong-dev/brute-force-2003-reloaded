@@ -51,16 +51,16 @@ command line needed:
 
 | Key / mouse | Does |
 |---|---|
-| right mouse button (hold) | look: the cursor hides and the mouse turns the view; let go, the cursor is back where it was. Over the screen (toolbar, browser, status bar) it does nothing: the look starts only over the world |
+| right mouse button (hold) | look: the cursor hides and the mouse turns the view; let go, the cursor is back where it was. Over the screen (toolbar, browser, status bar) or the gallery's picture panel it does nothing: the look starts only over the world |
 | WASD | fly along the view |
 | E or Space / Q or Ctrl | up / down |
 | Shift | four times faster |
 | wheel over the world (no menu open) | the camera's speed: x1.25 a notch, 1.5-96 m/s (6 at first), shown in the help. With a menu open, the menu's own wheel as before (the object and scenery copies' turn, Shift: their distance; the other lists' pick) |
-| wheel over the browser's list or its scroll bar | scrolls the list, 3 lines a notch; over the rest of the screen, nothing |
+| wheel over the browser's list or its scroll bar | scrolls the list, 3 lines a notch (a touchpad: a line for each 20 px it scrolls); over the rest of the screen, nothing; over the gallery's picture panel, its pages |
 | the mouse pointer | where the tools act: the ray through it places, spawns and picks, and the menus' see-through copies follow it. With no pointer (the cursor off the window, or `BF_BACKGROUND`) the crosshair's place, marked with a small white cross; while looking, the cross stands where the pointer was; while it's over the screen the world's pointer holds where it last was |
 | left click in the world | the open menu's click at the pointer (place, spawn, pick). With the squad, sky, music or level menu open, nothing (#520: their rows are clicked in the browser) |
-| left click on the screen | a toolbar entry opens its tool (the open one again closes it), Play is F5, Help is H; a row picks it; a category's heading folds or opens it; the scroll bar scrolls (click or drag); a button is its option; the search box takes the keyboard. Never a click in the world |
-| `/` | the open tool's search box takes the keyboard (as a click on it): every other key reader sees nothing until Enter (picks the first match), Esc (leaves the box) or a click elsewhere |
+| left click on the screen | a toolbar entry opens its tool (the open one again closes it), Play is F5, Help is H; a row picks it; a category's heading folds or opens it; the scroll bar scrolls (click or drag); a button is its option; the search box takes the keyboard. On the gallery's picture panel, nothing. Never a click in the world |
+| `/` | the open tool's search box takes the keyboard (as a click on it): every other key reader sees nothing until Enter (picks the first match; with nothing typed it only leaves the box), Esc (leaves the box) or a click elsewhere |
 | Up / Down, Page Up / Down | the open tool's pick, in the browser's order (Page: the next or previous category's first row; a folded category opens as the pick comes into it) |
 | P O N T Y U L [ | the tools (the registry, below): scenery, objects, NPCs, squad (#302: its slots, or a whole predefined squad (#339), which the next play makes), sky, music, level, gallery. The key again or Esc closes the menu. In play (the test map's play mode) P is the first-person view's instead ([first-person.md](play/first-person.md), #268) and the scenery menu opens on `\` there |
 | J / ; / ' / Delete | on the NPC under the pointer: team, fight or dummy, follow the leader or stay (#364: the apostrophe; a follower stands in edit mode, whose stand-in leads nobody, and follows again once play starts), remove (Shift+Delete: all) |
@@ -89,26 +89,40 @@ tools' panels at the right are as before: the screen is edit mode's.
 
 * **The toolbar** across the top: the registry's tools (Scenery, Objects, NPCs, Squad, Sky, Music,
   Level, Gallery), then Play (F5) and Help at the right. A click opens a tool as its key does, the
-  open one is lit, and the pointer over an entry shows its key and what it's for.
+  open one is lit. Between the tools and Play: what's placed on the map ("1 placed: 0 scenery, 1
+  object, 0 NPCs", `Placements::summary`), in sight with or without the help; with the pointer over
+  an entry, its key and what it's for in that place instead (a tool's after the tools, Play's and
+  Help's against Play), so the tip never covers the browser. Under it a thin line: the footer bar
+  h_f6eb1bbb's inked texels (its columns 0-448, rows 4-12) stretched across the window.
 * **The browser** on the left, for the open tool: its name, a search box, how many rows match,
   the list, a note of the tool's state, and its options as buttons. The rows are under their
   categories' headings (scenery by level, objects by group, NPC and squad types by where the type
   is defined, levels, skies and music banks by the level list's group, the gallery's pages by
   group), each heading with its count; a click on one folds or opens it. A list of more than 300
-  rows (the scenery's 2,412) starts folded but for the pick's category. With no tool open it shows
-  the editor's help (shorter lines than before: the toolbar's tips say what each tool is for); H
-  or Help folds it away. The gallery's picture panel sits right of it, under the toolbar.
+  rows (the scenery's 2,412) starts folded but for the pick's category. Each list keeps its own
+  search, folds and scroll (`Views`, by the tool and the list: the music menu's banks and a bank's
+  tracks are two, so `e13` typed over the banks doesn't empty sdm_e13's tracks). The count line
+  says "1 row", "54 rows", "1 of 54 rows matches", "19 of 149 rows match". With no tool open it
+  shows the editor's help (shorter lines than before: the toolbar's tips say what each tool is
+  for); H or Help folds it away. The gallery's picture panel sits right of it, under the toolbar.
+  The frame's title bar and footer are drawn as the game blends them: their colour alpha 180 made
+  over as `gamma_blend` makes a texel of that alpha over (`over`: alpha 1 - (1 - a)^2.2, the
+  colour scaled by a / a'^(1 / 2.2)), since Bevy blends in linear light and the game its stored
+  sRGB values.
 * **Hover and pick** (the product owner's choice): the pointer over a row only marks it, with a
   faint band (h_1a2ccbdc's colour at 40); a click picks it, its band h_1a2ccbdc's own, steady as
-  the game's listboxes keep their selection (their styles turn the pulse off). Picked, the object
+  the game's listboxes keep their selection (their styles turn the pulse off). The picked row's
+  detail is bright too (the grey read at a contrast of about 1.3 on the band, the bright at 2.95),
+  and the headings' counts are in the text's blue (4.36 on their box). Picked, the object
   and scenery copies follow the pointer in the world, where a click places; an NPC type is spawned
   by a click in the world. The squad's, sky's and music's rows act at the click (the slot filled,
   the sky shown, the music played); the level's row is picked and its button loads it. With
   those four open a click in the world does nothing.
 * **The search** (`/` or a click on the box): the rows every typed word is in stay, by name,
   hash, category or detail (`e34`, `h_0baf`, `shrike 50 hp`), every category they're in open.
-  Backspace takes a character off, Enter picks the first match, Esc leaves the box (the text
-  stays; its x clears it), and so does a click anywhere else. While the box has the keyboard no
+  Backspace takes a character off, and every change to the text puts the list back at its top.
+  Enter picks the first match (with nothing typed it only leaves the box), Esc leaves the box (the
+  text stays; its x clears it), and so does a click anywhere else. While the box has the keyboard no
   other reader sees a key (`hide_keys` holds the frame's keys aside once bevy_input has read them,
   and gives them back at the frame's end): WASD, the tools' letters, Backspace twice, F5 and the
   menus' Esc stay still, and a key held through the typing is still held after it. Silent (the
@@ -124,15 +138,21 @@ tools' panels at the right are as before: the screen is edit mode's.
   the ground, and the tool's mouse and keys, or a tool's message while it shows.
 * **The mouse on the screen is the screen's**: a click, the right button and the wheel over a
   panel are taken off the input before the editor and the tools read it, so a click on a panel
-  never places in the world and the look starts only over the world. Under `BF_BACKGROUND` the
+  never places in the world and the look starts only over the world. The gallery's picture panel
+  is the screen's for the buttons too (its box as Bevy laid it out, `ComputedNode`), but its wheel
+  is still the gallery's, which turns its pages. The mode is read from `EditorMode`'s state, so a
+  hook on a map's first frame in edit mode is taken there. Under `BF_BACKGROUND` the
   screen reads no cursor at all (bevy keeps the window's last cursor position there), so nothing
   hovered shows in a capture: the hooks below drive it.
 * **Sounds** (sounds-common.xml, at their entries' volumes, as the game's event player plays a
-  menu's): the move sound h_ed2b5e99 (0.75) when the pick moves or a tool opens, the select sound
-  h_e6b8bf54 (0.65) for a click on a row or an entry, the change sound h_1dffc5a1 (0.85) for an
-  option, the error sound h_e47668bc (1.0) for a click that can't act. Closing is silent (a game
-  menu's Back has none, 0x100250). `BF_MUTE` plays none; `BF_SOUND_LOG` prints them ("sound
-  ed2b5e99 vol 0.75 (the editor screen's)").
+  menu's), one an action: a click's own, the select sound h_e6b8bf54 (0.65) for a row and for an
+  entry that opens a tool, plays or shows the help, the change sound h_1dffc5a1 (0.85) for an
+  option, the error sound h_e47668bc (1.0) for a click that can't act; else the move sound
+  h_ed2b5e99 (0.75) when the keys move the pick or a tool opens by its key. Closing is silent (a
+  click on the open tool's entry, Help folding the help: a game menu's Back has none, 0x100250).
+  A click marks the frame (`EditorScreen::acted`), so the tool it opened or the pick it moved adds
+  no move sound, and each sound plays once a frame. `BF_MUTE` plays none; `BF_SOUND_LOG` prints
+  them ("sound ed2b5e99 vol 0.75 (the editor screen's)").
 * **The seam** (`editor_screen::ToolLists`): each tool publishes its rows (`ListRow`: the label,
   the category, a detail at the right, more words to search by), its pick, its buttons and a note
   while it's open in edit mode, and takes the screen's requests at the top of its system
@@ -272,14 +292,14 @@ hooks (`BF_TEST_ON_MAP`, [testtools.md](testtools.md)).
 | `BF_TEST_POINTER=<s>,<x>,<y>` | the edit mode's pointer at that place of the window (0..1 across and down from the top left), as if the mouse were there |
 | `BF_TEST_FREECAM=<s>,<x>,<y>,<z>,<yaw>,<pitch>` | in edit mode: the edit camera put there (without a pose: nothing) |
 | `BF_TEST_FLY=...`, `BF_TEST_HELP`, `BF_TEST_TOOL_CLOSE` | fly the edit camera; H (the editor's help); Esc (a menu closes) |
-| `BF_EDITOR_TOOL=<s>,<tool>[;...]` | the screen's toolbar (#520): that tool opened (`scenery`, `objects`, `npcs`, `squad`, `sky`, `music`, `level`, `gallery`, any case, a plural's s optional) or `none` (closed) |
+| `BF_EDITOR_TOOL=<s>,<tool>[;...]` | the screen's toolbar (#520): a click on that tool's entry if it isn't open (`scenery`, `objects`, `npcs`, `squad`, `sky`, `music`, `level`, `gallery`, any case, a plural's s optional; open already: a line says so), sound and all; `none`: on the open tool's entry, which closes it |
 | `BF_EDITOR_SEARCH=<s>,<text>` | the open tool's search box holds that text (no keys needed; nothing after the comma clears it) |
-| `BF_EDITOR_ROW=<s>,<n>` | a click on the n-th row (from 0) of the open tool's list as the search leaves it, in the browser's order, once the list is in |
+| `BF_EDITOR_ROW=<s>,<n>` | a click on the n-th row (from 0) of the open tool's list as the search leaves it, in the browser's order, once the list is in: all of it (`ToolList::partial`: the sky's and the music's lists wait for the levels' scan) |
 | `BF_EDITOR_OPTION=<s>,<n>` | a click on the open tool's n-th button (from 0; one it hasn't is the error sound and a line) |
 | `BF_EDITOR_SCROLL=<s>,<lines>` | the list scrolled that many lines (down for more than 0) |
 | `BF_EDITOR_HOVER=<s>,<x>,<y>` (`<s>,off`) | the screen's pointer at that pixel of the window (from its top left), as if the mouse were there, until another or `off`: the hover's marks and tips in a capture |
 | `BF_EDITOR_CLICK=<s>,<x>,<y>` | a left click at that pixel, on whatever of the screen is there (an entry, a heading, a row, the scroll bar, a button, the search box), the pointer left there. On the world it does nothing but say so (`BF_TEST_PLACE` and the tools' hooks are the world's clicks) |
-| `BF_TOOLS_LOG=1` | each switch (who leaves and comes, where, the edit camera) with every placement and where it is now, each placement as it's added and as it changes; each `BF_EDITOR_*` step and what it did ("t 2.53: editor screen: row 5 of 140 shown: Confed Marine (m01_a)", "button 0 (Team: enemy (J)) pressed", "pickups folded") |
+| `BF_TOOLS_LOG=1` | each switch (who leaves and comes, where, the edit camera) with every placement and where it is now, each placement as it's added and as it changes; each `BF_EDITOR_*` step and what it did ("t 2.53: editor screen: row 5 of 140 shown: Confed Marine (m01_a)", "button 0 (Team: enemy (J)) pressed", "pickups folded", "a click on the gallery's pictures: nothing there") |
 
 The `BF_EDITOR_*` hooks are edit mode's: in play each is ignored with a line. `BF_TEST_KEYS`
 ([testtools/test-hooks.md](testtools/test-hooks.md)) presses the keys the screen reads after the
@@ -392,29 +412,50 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     `BF_EDITOR_SCROLL=6.5,30` then scrolls without moving the pick;
   * `BF_EDITOR_HOVER`: a hovered row's band fainter than the pick's (the first build pulsed the
     pick's band as the pause menu's row, which at its trough read as the hover's: now steady);
-    over a toolbar entry its tip ("O   pickups, weapons, grenades, breakables") over the browser's
-    title;
-  * `BF_SOUND_LOG=1`: the move sound (0.75) as NPCs opened and at a Down, select (0.65) at a row,
-    change (0.85) at a button, error (1.0) at a button it hasn't (`BF_EDITOR_OPTION=2.5,9`),
-    nothing as it closed;
-  * play unchanged, against main's build (c221ce6): `BF_MAP=tutorial` and `BF_MAP=sdm_e34`, 90
+    over a toolbar entry its tip in the toolbar ("O   pickups, weapons, grenades, breakables" after
+    the tools, "H   the editor's keys" against Play), what's placed there otherwise ("1 placed: 0
+    scenery, 1 object, 0 NPCs" after `BF_TEST_PLACE` put a medkit down). The first build put the
+    tip in a black box under the entry, over the browser's title;
+  * `BF_SOUND_LOG=1`, one sound an action (the review's round 2: a toolbar click played the
+    select and the move sound, Back to the banks the change and the move): `BF_EDITOR_TOOL` npcs,
+    select (0.65) alone; npcs again, nothing ("open already"); a row, select alone; `none`,
+    nothing; O (`BF_TEST_KEYS`), the move sound (0.75) alone; a click on the open Objects entry,
+    nothing; on Help with the help up (it folds), nothing; on Help again, select; the music's "Its
+    tracks" and "Back to the banks", the change sound (0.85) alone each;
+  * round 2's fixes: on the music, `e13` typed over the banks, sdm_e13's row clicked (the row
+    asked for at 1.2 s waited for the levels' scan, in at 2.0 s: "1 of 7 rows matches" while it
+    ran, then "row 0 of 3 shown"), "Its tracks" lists both of its tracks under an empty search
+    ("2 rows"; it showed "0 of 2"), and back on the banks the search is still `e13` ("3 of 57 rows
+    match") with sdm_e13 picked; the picked row's detail bright ("23 hp" on Confed Marine's band);
+    `BF_EDITOR_CLICK` on the gallery's pictures, "nothing there", and right of them, "not on the
+    screen"; the line under the toolbar to the window's right edge; from the front end's EDITOR
+    (`BF_MENU_PRESS="a@0.5;down@1.0;down@1.5;a@2.5"`) `BF_EDITOR_TOOL=0,objects BF_EDITOR_ROW=0,3`
+    taken on the map's first frame (t 0.00: Objects, row 3 h_0ec68173 picked);
+  * play unchanged, against main's build (round 2: 08cef6d): `BF_MAP=tutorial` and `BF_MAP=sdm_e34`, 90
     frames each, and `--test` on the flat floor with the tools' panels opened by `BF_TEST_KEYS`
     (`1,o;1.5,down;2.5,y;3.5,t;4.2,down;5,n;5.5,down`, 90 frames): 0 frames differ
     (`tools/capture_diff.py frames`). The gallery in play (`1,bracketleft;2,down;3,u;3.5,down`, 60
-    frames) matched main's second and third runs; main's first differed from those at frames 17-20
-    (the gallery's pictures are read on a thread, and the page showed up to four frames sooner);
-  * unit tests (`cargo test --bin bf_play editor_screen`, 11): the hit boxes at 1280 x 720 (the
-    entries, the search box and its x, the slots, the scroll bar, the buttons, the title bar; right
-    of the body and between the bars the world), the search by every word, the categories and the
-    folds, the keys' order and the list's window, wide buttons, the notes' wrap and the cut, the
-    hook's tool names, a list published once, and the key gate twice: by hand, and with bevy_input
-    reading real keyboard events where the plugin puts it (W and P hidden while typing, W let go
-    while typing let go after it, P pressed while typing no fresh press after).
+    frames; round 1, against c221ce6) matched main's second and third runs; main's first differed
+    from those at frames 17-20 (the gallery's pictures are read on a thread, and the page showed up
+    to four frames sooner);
+  * unit tests (`cargo test --bin bf_play editor_screen`, 15): the hit boxes at 1280 x 720 (the
+    entries, the search box and its x, the slots, the scroll bar, the buttons, the title bar, the
+    gallery's pictures, the toolbar's middle; right of the body and between the bars the world),
+    the search by every word, the categories and the folds, the keys' order and the list's window,
+    wide buttons, the notes' wrap and the cut, the hook's tool names, a list published once, a view
+    a list (the banks' search and scroll not the tracks'; a search typed before the list came in
+    kept), typing back to the top (each change to the text, not a Backspace in an empty box), the
+    count line's plurals, the wheel by the notch (and a touchpad's pixels, the rest carried), and
+    the key gate twice: by hand, and with bevy_input reading real keyboard events where the plugin
+    puts it (W and P hidden while typing, W let go while typing let go after it, P pressed while
+    typing no fresh press after). The whole `cargo test`: 127 (the library) and 699 (bf_play) passed.
 * Not tested in a capture: the keys and the mouse themselves (F5, Shift+F5, the right button's
   look and the cursor put back, the wheel's speed, H, Esc, Backspace's second press, a click on the
   panel): agents run with `BF_BACKGROUND`, whose mouse events are dropped and whose window has no
   keyboard focus. The hooks drive the same code from the switch on (`edit_input`'s request). For
   the screen (#520) that's the real cursor's hover and clicks, the scroll bar's drag, the wheel
-  over the list and over the world, the right button over a panel, and typing in the search box
-  (its text, Backspace, Enter, Esc, the keys held from the other readers): the hooks drive the same
-  code from the hit test on, and the key gate is unit-tested, but they need a check by hand.
+  over the list, over the gallery's pictures and over the world, the right button over a panel,
+  and typing in the search box (its text, Backspace, Enter with and without text, Esc, the keys
+  held from the other readers): the hooks drive the same code from the hit test on, and the key
+  gate, a key's effect on the text and the scroll (`type_key`) and the wheel's lines a notch
+  (`wheel_lines`) are unit-tested, but they need a check by hand.

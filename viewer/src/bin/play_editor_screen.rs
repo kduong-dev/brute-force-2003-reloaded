@@ -9,16 +9,19 @@
 //!
 //!  - **The toolbar** across the top: the tool registry's tools (play_editor.rs `TOOLS`: Scenery,
 //!    Objects, NPCs, Squad, Sky, Music, Level, Gallery), then Play (F5) and Help at the right. A click
-//!    opens a tool as its key does (the open one again closes it), the open one is marked, and the
-//!    pointer over an entry shows its key and what it's for.
+//!    opens a tool as its key does (the open one again closes it), the open one is marked. Between
+//!    the tools and Play: what's placed on the map (play_editor.rs `Placements::summary`), or, while
+//!    the pointer is over an entry, its key and what it's for.
 //!  - **The browser** on the left, for the open tool: its name, a search box, how many rows match, the
 //!    list and the tool's options. The rows are grouped under their categories' headings (scenery by
 //!    level, objects by group, NPCs and the squad's types by where the type is defined, the levels,
 //!    skies and banks by the level list's group, the gallery's pages by group); a click on a heading
 //!    folds or opens it (a list of more than OPEN_UP_TO rows starts folded but for the pick's
 //!    category). Typing in the search box keeps the rows every word typed is in (the name, a hash, the
-//!    category, the detail). The wheel over the list scrolls it, WHEEL_ROWS a frame; so does the scroll
-//!    bar beside it (a click or a drag). Hovering a row only marks it (the product owner's choice); a
+//!    category, the detail). Each list has its own search, folds and scroll (`View`, by the tool and
+//!    the list: the music menu's banks and a bank's tracks are two). The wheel over the list scrolls
+//!    it, WHEEL_ROWS lines a notch; so does the scroll bar beside it (a click or a drag). Hovering a
+//!    row only marks it (the product owner's choice); a
 //!    click picks it: the object and scenery copies follow the pointer in the world, where a click
 //!    places, and an NPC is spawned by a click in the world. For the squad, sky and music a click on a
 //!    row takes it (the type into the slot, the sky shown, the music played), and with those menus or
@@ -39,37 +42,43 @@
 //!    the input before the editor and the tools read it (`ButtonInput::clear_just_pressed`, the wheel's
 //!    `AccumulatedMouseScroll` zeroed), so a click on a panel never places in the world, the look
 //!    starts only over the world, and the wheel over the world still turns the copy or sets the
-//!    camera's speed. The world's pointer holds where it last was while the cursor is over a panel
-//!    (play_editor.rs `edit_input`), so the copy stays there and F5 plays from there. Under
-//!    BF_BACKGROUND the screen reads no cursor at all (the window's cursor position isn't cleared
-//!    there, play_background.rs), so nothing hovered leaks into a capture; the hooks below drive it.
+//!    camera's speed. The gallery's picture panel (play_testgallery.rs) is a panel for the buttons
+//!    too; the wheel over it is the gallery's, which turns its pages. The world's pointer holds where
+//!    it last was while the cursor is over a panel (play_editor.rs `edit_input`), so the copy stays
+//!    there and F5 plays from there. Under BF_BACKGROUND the screen reads no cursor at all (the
+//!    window's cursor position isn't cleared there, play_background.rs), so nothing hovered leaks into
+//!    a capture; the hooks below drive it.
 //!  - **Typing**: a click on the search box, or `/`, gives it the keyboard: its text comes from the
-//!    keyboard's events (`KeyboardInput::text`), Backspace takes a character off, Enter picks the
-//!    first row that matches and Esc leaves the box (the text stays; its x cell clears it). Meanwhile
+//!    keyboard's events (`KeyboardInput::text`), Backspace takes a character off (the list goes back
+//!    to its top as the text changes), Enter picks the first row that matches (with nothing typed it
+//!    only leaves the box) and Esc leaves the box (the text stays; its x cell clears it). Meanwhile
 //!    every other reader of the keys is kept from them (`hide_keys`: the frame's keys are held aside
 //!    after bevy_input has read them and given back at the frame's end, so WASD, the tools' letters,
 //!    Backspace twice and the rest see nothing and a held key is still held after). A click anywhere
 //!    else leaves the box. Silent (the product owner's choice).
 //!  - **Sounds** (sounds-common.xml, at their entries' volumes, 2D, as the game's event player plays a
-//!    menu's): the move sound h_ed2b5e99 (0.75) when the pick moves or a tool opens, the select sound
-//!    h_e6b8bf54 (0.65) for a click on a row or an entry, the change sound h_1dffc5a1 (0.85) for an
-//!    option, the error sound h_e47668bc (1.0) for a click that can't act. Closing is silent (a game
-//!    menu's Back has none, 0x100250). BF_MUTE plays none; BF_SOUND_LOG prints them.
+//!    menu's), one an action: a click's own (the select sound h_e6b8bf54 (0.65) for a row, or an entry
+//!    that opens a tool, plays or shows the help; the change sound h_1dffc5a1 (0.85) for an option;
+//!    the error sound h_e47668bc (1.0) for a click that can't act), else the move sound h_ed2b5e99
+//!    (0.75) when the pick moves (the keys) or a tool opens by its key. Closing is silent (a click on
+//!    the open tool's entry, Help folding the help: a game menu's Back has none, 0x100250). BF_MUTE
+//!    plays none; BF_SOUND_LOG prints them.
 //!
-//! Test hooks (play_testtools.rs `read_hooks`, timed as the tools' are; edit mode only):
-//! BF_EDITOR_TOOL=<s>,<tool> (a toolbar click: `scenery`, `objects`, `npcs`, `squad`, `sky`, `music`,
-//! `level`, `gallery`, `none`), BF_EDITOR_SEARCH=<s>,<text> (the search box's text, no keys needed),
-//! BF_EDITOR_ROW=<s>,<n> (a click on the n-th row of the filtered list from 0, once the list is in),
-//! BF_EDITOR_OPTION=<s>,<n> (the n-th button), BF_EDITOR_SCROLL=<s>,<rows>, BF_EDITOR_HOVER=<s>,<x>,<y>
-//! (the screen's pointer at that place of the window, in pixels from its top left; `off`: none) and
-//! BF_EDITOR_CLICK=<s>,<x>,<y> (a left click there, on whatever of the screen is there). BF_TOOLS_LOG
-//! prints what each does.
+//! Test hooks (play_testtools.rs `read_hooks`, timed as the tools' are; edit mode only), each as the
+//! click it stands for, sounds and all: BF_EDITOR_TOOL=<s>,<tool> (a click on that tool's entry if it
+//! isn't open: `scenery`, `objects`, `npcs`, `squad`, `sky`, `music`, `level`, `gallery`; `none`: on
+//! the open one's, which closes it), BF_EDITOR_SEARCH=<s>,<text> (the search box's text, no keys
+//! needed), BF_EDITOR_ROW=<s>,<n> (a click on the n-th row of the filtered list from 0, once the list
+//! is in: a list still coming in, `ToolList::partial`, is waited for), BF_EDITOR_OPTION=<s>,<n> (the
+//! n-th button), BF_EDITOR_SCROLL=<s>,<rows>, BF_EDITOR_HOVER=<s>,<x>,<y> (the screen's pointer at
+//! that place of the window, in pixels from its top left; `off`: none) and BF_EDITOR_CLICK=<s>,<x>,<y>
+//! (a left click there, on whatever of the screen is there). BF_TOOLS_LOG prints what each does.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use bevy::input::keyboard::{keyboard_input_system, Key, KeyboardInput};
-use bevy::input::mouse::AccumulatedMouseScroll;
+use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::input::{ButtonState, InputSystem};
 use bevy::math::Rect;
 
@@ -135,6 +144,9 @@ pub(super) struct ToolList {
     pub(super) buttons: Vec<ToolButton>,
     /// a line or two about the tool's state ("now: sdm_e10", "loading e34...")
     pub(super) note: String,
+    /// the rows are still coming in (the sky's and the music's lists grow as the levels' skies and
+    /// banks are listed): a row a hook asks for waits for the rest (BF_EDITOR_ROW)
+    pub(super) partial: bool,
     /// the row asked for, and the button pressed: the tool takes them (`take`)
     want: Option<Ask>,
     press: Option<usize>,
@@ -198,6 +210,11 @@ const TOOLBAR_H: f32 = 30.0;
 const ENTRY_PAD: f32 = 10.0;
 /// The bright line under the toolbar (px): the frame's footer bar h_f6eb1bbb drawn thin (the demo's).
 const LINE_H: f32 = 4.0;
+/// The footer bar's texels the line is drawn from, stretched across the window: its columns 0-448
+/// and rows 4-12, every one of them inked (its rows 0-1 are the footer's tab, whose ink ends at
+/// texel 268, and its right end slants from texel 458 to 469: decompiled/textures/common's
+/// h_f6eb1bbb read row by row), so the line's ink reaches the window's right edge.
+const LINE_TEXELS: Rect = Rect { min: Vec2::new(0.0, 4.0), max: Vec2::new(448.0, 12.0) };
 /// The status bar's height (px): a BODY12 row and 4 (the demo's).
 const STATUS_H: f32 = 24.0;
 /// The browser's body width (px): 300, so the BODY12 rows of about 280 units the analyst measured (a
@@ -236,8 +253,8 @@ const MAX_BUTTONS: usize = 8;
 const BAR_W: f32 = 6.0;
 /// The shortest the scroll bar's thumb gets (px; the demo's).
 const THUMB_MIN: f32 = 12.0;
-/// How many lines a frame of the wheel scrolls the list (whatever the frame's turns add up to, as
-/// #507's OPTIONS screen steps one a frame; the demo's, for lists of thousands).
+/// How many lines a notch of the wheel scrolls the list (a touchpad's pixels: a line a ROW_H; see
+/// `wheel_lines`). The demo's, for lists of thousands.
 const WHEEL_ROWS: usize = 3;
 /// A list of at most this many rows starts with every category open; a longer one (the scenery's
 /// 2,412) with only the pick's (the demo's).
@@ -262,12 +279,13 @@ const BAND: [u8; 4] = [153, 209, 251, 100];
 /// The hovered row's band: h_1a2ccbdc's colour at two fifths of its alpha, so a hovered row never
 /// reads as the picked one (the demo's own: the game has no hover).
 const HOVER: [u8; 4] = [153, 209, 251, 40];
-/// The toolbar's tip's box: the game's listboxes' fill (h_e9ca5a60: 0 0 0 at 255), opaque over the
-/// browser's title it overlaps.
-const TIP: [u8; 4] = [0, 0, 0, 255];
 /// h_e8b4c2d6's fill (the CAMPAIGN screen's group headings' box): 100 100 160 at 160, the
 /// categories' headings and the option buttons.
 const HEADING: [u8; 4] = [100, 100, 160, 160];
+/// A heading's and an option button's fill under the pointer: HEADING's 100 100 160 lightened to
+/// 130 130 200 and made more opaque (the demo's: the game's menus have no hover).
+const HEADING_HOVER: [u8; 4] = [130, 130, 200, 200];
+const BUTTON_HOVER: [u8; 4] = [130, 130, 200, 220];
 /// The search box's fill: play_campaign_menus.rs FIELD_BOX (the ENTER NAME field's box, 199 199 254
 /// at 118) darkened for black-on-blue text to read white (the demo's: 0 0 0 at 150).
 const FIELD: [u8; 4] = [0, 0, 0, 150];
@@ -277,13 +295,14 @@ const THUMB: [u8; 4] = [153, 209, 251, 180];
 /// The shadow the styles draw text over (h_ed70ff4f: black, one unit down and right).
 const SHADOW: Color = Color::BLACK;
 /// The frame's pieces (common's textures, h_e78d23b5): the title bar, the body, the footer bar; the
-/// bars' colour alpha 180, the body's 255.
+/// bars' colour alpha 180 in the set, the body's 255 (drawn as the game blends them: `over`).
 const BAR_TEXTURE: u32 = 0xF539_2B60;
 const BODY_TEXTURE: u32 = 0xEE1E_FD50;
 const FOOTER_TEXTURE: u32 = 0xF6EB_1BBB;
 const BAR_ALPHA: u8 = 180;
-/// The toolbar's and the status bar's strip: the frame's body texture, at this alpha (the demo's:
-/// the words read over the world).
+/// The toolbar's and the status bar's strip: the frame's body texture, at this alpha as Bevy blends
+/// it, in linear light (the demo's: the words read over the world, which shows through a little;
+/// not made over by `over`, which would make it near opaque).
 const STRIP_ALPHA: u8 = 220;
 
 /// The menu sounds (sounds-common.xml; the entries' volumes are read from the data): the move,
@@ -297,6 +316,26 @@ const SND_ERROR: u32 = 0xE476_68BC;
 /// A colour as the styles give it.
 fn rgba(c: [u8; 4]) -> Color {
     Color::srgba_u8(c[0], c[1], c[2], c[3])
+}
+
+/// The tint that draws a picture's opaque texels at colour alpha `alpha` as the game's blend draws
+/// them (it blends the stored sRGB values, Bevy's UI blends in linear light): such a texel made over
+/// as play_panels.rs `gamma_blend` makes a texel of that alpha over, its alpha to
+/// a' = 1 - (1 - a)^2.2 (what the game's blend lets through of what's under it; play_panels.rs
+/// `dark_alpha`) and its colour scaled by a / a'^(1 / 2.2) (what it adds over black). The frame's
+/// bars are opaque but for their edges (h_f5392b60: 9,516 of its inked texels at 255), whose own
+/// alpha `load_picture` has made over already.
+fn over(alpha: u8) -> Color {
+    let a = alpha as f32 / 255.0;
+    if a >= 1.0 {
+        return Color::WHITE;
+    }
+    if a <= 0.0 {
+        return Color::NONE;
+    }
+    let a2 = 1.0 - (1.0 - a).powf(2.2);
+    let k = a / a2.powf(1.0 / 2.2);
+    Color::srgba(k, k, k, a2)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -322,6 +361,11 @@ fn entry_word(e: Entry) -> String {
         Entry::Play => "Play (F5)".into(),
         Entry::Help => "Help".into(),
     }
+}
+
+/// The toolbar entry (`entries()`'s order) of the tool that has menu `panel`.
+fn entry_of(panel: Panel) -> Option<usize> {
+    super::editor::TOOLS.iter().position(|t| t.panel == panel)
 }
 
 /// An entry's key and what it's for: the hover's tip.
@@ -379,14 +423,18 @@ struct Browser {
 }
 
 /// The screen's boxes for a window `window` px (see the constants): the toolbar and its entries, the
-/// status bar, and the browser when it shows (with its option buttons: see `layout`).
+/// room on it between the tools and Play (`middle`: what's placed, or the hovered entry's tip), the
+/// status bar, and the browser when it shows (with its option buttons: see `layout`); and the
+/// gallery's picture panel while it's up (its node's box as Bevy laid it out, set by `screen_view`).
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Layout {
     window: Vec2,
     toolbar: Rect,
     entries: Vec<Rect>,
+    middle: Rect,
     status: Rect,
     browser: Option<Browser>,
+    pictures: Option<Rect>,
 }
 
 /// An option button's width (px) when it shares a row: the browser's inner width in BUTTONS_A_ROW,
@@ -431,12 +479,15 @@ fn layout(window: Vec2, shown: Shown, wide: &[bool]) -> Layout {
         boxes.push(rect(x, 0.0, width(*e), TOOLBAR_H));
         x += width(*e);
     }
+    let tools_end = x;
     let right: Vec<Entry> = all.iter().copied().filter(|e| !matches!(e, Entry::Tool(_))).collect();
     let mut x = window.x - MARGIN - right.iter().map(|e| width(*e)).sum::<f32>();
+    let play_at = x;
     for e in right {
         boxes.push(rect(x, 0.0, width(e), TOOLBAR_H));
         x += width(e);
     }
+    let middle = Rect::new(tools_end + ENTRY_PAD, 0.0, (play_at - ENTRY_PAD).max(tools_end + ENTRY_PAD), TOOLBAR_H);
     let status = rect(0.0, window.y - STATUS_H, window.x, STATUS_H);
     let browser = (shown != Shown::Nothing).then(|| {
         let (x, top, bottom) = (MARGIN, UNDER_TOOLBAR, status.min.y - MARGIN);
@@ -465,7 +516,7 @@ fn layout(window: Vec2, shown: Shown, wide: &[bool]) -> Layout {
         Browser { title, body, footer, frame: Rect::new(x, title.min.y, body.max.x, footer.max.y), search, clear, count_y, list, slots, bar, notes_y,
                   buttons: boxes }
     });
-    Layout { window, toolbar: rect(0.0, 0.0, window.x, TOOLBAR_H + LINE_H), entries: boxes, status, browser }
+    Layout { window, toolbar: rect(0.0, 0.0, window.x, TOOLBAR_H + LINE_H), entries: boxes, middle, status, browser, pictures: None }
 }
 
 /// What a point of the window is on.
@@ -484,10 +535,13 @@ enum Hit {
     Button(usize),
     /// elsewhere on a panel: nothing to do there, but not the world
     Panel,
+    /// the gallery's picture panel: nothing to click there and not the world, but its wheel is the
+    /// gallery's (its pages)
+    Pictures,
 }
 
-/// What `at` (window px) is on: an entry, a part of the browser, else a panel, else nothing (the
-/// world).
+/// What `at` (window px) is on: an entry, a part of the browser, else a panel, else the gallery's
+/// picture panel, else nothing (the world).
 fn hit(at: Vec2, l: &Layout) -> Option<Hit> {
     if inside(l.toolbar, at) {
         return Some(l.entries.iter().position(|r| inside(*r, at)).map_or(Hit::Panel, Hit::Entry));
@@ -495,26 +549,54 @@ fn hit(at: Vec2, l: &Layout) -> Option<Hit> {
     if inside(l.status, at) {
         return Some(Hit::Panel);
     }
-    let b = l.browser.as_ref()?;
-    if !inside(b.frame, at) {
-        return None;
+    if let Some(b) = l.browser.as_ref().filter(|b| inside(b.frame, at)) {
+        return Some(hit_browser(at, b));
     }
+    l.pictures.filter(|r| inside(*r, at)).map(|_| Hit::Pictures)
+}
+
+/// What `at`, in the browser's frame, is on.
+fn hit_browser(at: Vec2, b: &Browser) -> Hit {
     if b.clear.is_some_and(|r| inside(r, at)) {
-        return Some(Hit::Clear);
+        return Hit::Clear;
     }
     if b.search.is_some_and(|r| inside(r, at)) {
-        return Some(Hit::Search);
+        return Hit::Search;
     }
     if let Some(k) = b.buttons.iter().position(|r| inside(*r, at)) {
-        return Some(Hit::Button(k));
+        return Hit::Button(k);
     }
     if inside(b.bar, at) {
-        return Some(Hit::Bar(at.y));
+        return Hit::Bar(at.y);
     }
     if inside(b.list, at) {
-        return Some(Hit::Slot(((at.y - b.list.min.y) / ROW_H) as usize));
+        return Hit::Slot(((at.y - b.list.min.y) / ROW_H) as usize);
     }
-    Some(Hit::Panel)
+    Hit::Panel
+}
+
+/// The list's lines the wheel scrolls this frame (`AccumulatedMouseScroll`'s `dy`, up more than 0):
+/// WHEEL_ROWS a notch (a mouse wheel's line units), a line a ROW_H of a touchpad's pixels; what's
+/// left of a line is kept in `rest` for the next frame. Down the list for more than 0.
+fn wheel_lines(unit: MouseScrollUnit, dy: f32, rest: &mut f32) -> i32 {
+    let lines = *rest - match unit {
+        MouseScrollUnit::Line => dy * WHEEL_ROWS as f32,
+        MouseScrollUnit::Pixel => dy / ROW_H,
+    };
+    let whole = lines.trunc();
+    *rest = lines - whole;
+    whole as i32
+}
+
+/// The count line: how many rows the list has, or, with a search under way, how many of them it
+/// keeps.
+fn count_line(found: usize, all: usize, searching: bool) -> String {
+    let rows = if all == 1 { "row" } else { "rows" };
+    if searching {
+        format!("{found} of {all} {rows} {}", if found == 1 { "matches" } else { "match" })
+    } else {
+        format!("{all} {rows}")
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -696,9 +778,9 @@ fn wrap(text: &str, record: &Record, width: f32, most: usize) -> Vec<String> {
 // ---------------------------------------------------------------------------------------------
 // The screen's state
 
-/// The browser's state for one tool: its search, the categories folded against the default, the first
-/// line shown, and what it worked out from the tool's last rows (refreshed when they, the search or
-/// a fold change).
+/// The browser's state for one of a tool's lists: its search, the categories folded against the
+/// default, the first line shown, and what it worked out from the tool's last rows (refreshed when
+/// they, the search or a fold change).
 #[derive(Default)]
 struct View {
     search: String,
@@ -754,6 +836,28 @@ impl View {
     }
 }
 
+/// The views, by the tool and the list (`ToolList::source`): each list its own search, folds and
+/// scroll, so the music menu's banks and a bank's tracks don't share a search (`e13` typed over the
+/// banks would find none of sdm_e13's tracks).
+type Views = HashMap<(Panel, String), View>;
+
+/// The view of `panel`'s list `source`, made if it's new. A view made before the tool's list was in
+/// (its source "": a search a hook typed first) is that list's.
+fn view_of<'a>(views: &'a mut Views, panel: Panel, source: &str) -> &'a mut View {
+    let key = (panel, source.to_string());
+    if !source.is_empty() && !views.contains_key(&key) {
+        if let Some(early) = views.remove(&(panel, String::new())) {
+            views.insert(key.clone(), early);
+        }
+    }
+    views.entry(key).or_default()
+}
+
+/// The list `panel` shows now (`ToolList::source`; "" before its tool has published).
+fn source_of(lists: &ToolLists, panel: Panel) -> String {
+    lists.0.get(&panel).map_or(String::new(), |l| l.source.clone())
+}
+
 /// The search box has the keyboard (`hide_keys`): set by the screen, read by the key gate.
 #[derive(Resource, Default)]
 pub(super) struct Typing(pub(super) bool);
@@ -765,8 +869,8 @@ struct HeldKeys(Option<ButtonInput<KeyCode>>);
 /// The screen's state (a map's: `start_map`).
 #[derive(Resource, Default)]
 pub(super) struct EditorScreen {
-    /// each tool's browser
-    views: HashMap<Panel, View>,
+    /// each list's browser (`Views`)
+    views: Views,
     /// the layout as last drawn, and the lines it showed from the top (what a click finds)
     layout: Layout,
     shown: Vec<Option<Line>>,
@@ -779,12 +883,15 @@ pub(super) struct EditorScreen {
     hook_pointer: Option<Vec2>,
     /// the scroll bar is being dragged (the left button held since a press on it)
     dragging: bool,
+    /// what's left of a line of the wheel's scrolling (`wheel_lines`)
+    wheel_rest: f32,
     /// a row the hooks asked for, waiting for the open tool's list (BF_EDITOR_ROW)
     row_wanted: Option<usize>,
-    /// the panel open last frame (a tool opening plays the move sound)
+    /// the panel open last frame (a tool opening by its key plays the move sound)
     last_panel: Panel,
-    /// a click picked a row this frame (its sound is the select sound, not the move sound)
-    clicked: bool,
+    /// the screen acted on a click (or a hook standing for one) this frame: that action's sound is
+    /// its own, so the view adds no move sound for the tool it opened or the pick it moved
+    acted: bool,
     /// the sounds to play this frame
     sounds: Vec<u32>,
     /// the clock the search box's caret blinks by
@@ -852,19 +959,23 @@ struct Input<'w, 's> {
     scroll: ResMut<'w, AccumulatedMouseScroll>,
     typed: EventReader<'w, 's, KeyboardInput>,
     windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
+    /// the editor's mode as of this frame (`Tools::edit` follows it later in the frame, set by
+    /// play_editor.rs `edit_input`, which runs after this)
+    mode: Res<'w, State<super::editor::EditorMode>>,
 }
 
 /// The screen's input, each frame in edit mode (see the module notes): the hooks, the pointer and what
 /// it's on, the clicks, the wheel and the right button over the panels (taken off the input), the
 /// search box's typing, and the list's keys (taken from the tools: the pick moves in the browser's
-/// order). Out of edit mode it drops what was typed and does nothing else.
+/// order). Out of edit mode it drops what was typed and does nothing else. The mode is the state's
+/// (`EditorMode`), so the hooks of a map's first frame in edit mode are taken on it.
 #[allow(clippy::too_many_arguments)]
 fn screen_input(mut screen: ResMut<EditorScreen>, mut lists: ResMut<ToolLists>, mut tools: ResMut<Tools>, mut script: ResMut<Script>,
                 mut typing: ResMut<Typing>, editor: Res<super::editor::Editor>, player: Res<Player>, mut input: Input) {
     let log = std::env::var("BF_TOOLS_LOG").is_ok();
-    let edit = tools.edit;
+    let edit = *input.mode.get() == super::editor::EditorMode::Edit;
     let screen = &mut *screen;
-    screen.clicked = false;
+    screen.acted = false;
     if !edit {
         input.typed.clear();
         typing.0 = false;
@@ -877,8 +988,7 @@ fn screen_input(mut screen: ResMut<EditorScreen>, mut lists: ResMut<ToolLists>, 
         }
         return;
     }
-    let panel = tools.panel;
-    // the hooks
+    // the hooks: the pointer's now, the others after the clicks
     let mut hook_click = None;
     let mut hooks: Vec<Hook> = vec![];
     for hook in &script.now {
@@ -936,55 +1046,79 @@ fn screen_input(mut screen: ResMut<EditorScreen>, mut lists: ResMut<ToolLists>, 
         }
         typing.0 = false;
     }
-    // the wheel over a panel: the list scrolls if it's over the list; nothing else sees it
-    let wheel = input.scroll.delta.y;
-    if screen.over && (wheel != 0.0 || input.scroll.delta.x != 0.0) {
-        if matches!(screen.hover, Some(Hit::Slot(_) | Hit::Bar(_))) && wheel != 0.0 {
-            scroll(screen, panel, if wheel > 0.0 { -(WHEEL_ROWS as i32) } else { WHEEL_ROWS as i32 });
+    // the wheel: over the list it scrolls it, WHEEL_ROWS lines a notch; over a panel nothing else sees
+    // it, but over the gallery's picture panel, whose wheel turns its pages
+    let wheel = input.scroll.delta;
+    if matches!(screen.hover, Some(Hit::Slot(_) | Hit::Bar(_))) {
+        if wheel.y != 0.0 {
+            let lines = wheel_lines(input.scroll.unit, wheel.y, &mut screen.wheel_rest);
+            let source = source_of(&lists, tools.panel);
+            scroll(screen, tools.panel, &source, lines);
         }
+    } else {
+        screen.wheel_rest = 0.0;
+    }
+    if screen.over && screen.hover != Some(Hit::Pictures) && wheel != Vec2::ZERO {
         input.scroll.delta = Vec2::ZERO;
     }
-    // the hooks' acts
+    // the clicks
+    for h in acts {
+        act(screen, &mut lists, &mut tools, &mut script, &mut typing, &editor, &input.keys, h, log, player.sim_time);
+    }
+    // the other hooks, in their order, each as the click it stands for
     for hook in hooks {
         if log {
             println!("t {:.2}: editor screen: {hook:?}", player.sim_time);
         }
         match hook {
             Hook::EditorTool(name) => match tool_named(&name) {
+                // (a click on the tool's entry if it isn't open; `none`: on the open one's, closing it)
                 Some(p) => {
-                    tools.panel = p;
-                    if p != panel {
-                        typing.0 = false;
+                    let entry = match p {
+                        Panel::None => entry_of(tools.panel),
+                        p if p != tools.panel => entry_of(p),
+                        _ => None,
+                    };
+                    match entry {
+                        Some(k) => act(screen, &mut lists, &mut tools, &mut script, &mut typing, &editor, &input.keys, Hit::Entry(k), log, player.sim_time),
+                        None if p == Panel::None => println!("test tools: BF_EDITOR_TOOL={name}: no tool open"),
+                        None => println!("test tools: BF_EDITOR_TOOL={name}: open already"),
                     }
                 }
                 None => println!("test tools: BF_EDITOR_TOOL: no tool {name} (scenery, objects, npcs, squad, sky, music, level, gallery, none)"),
             },
             Hook::EditorSearch(text) => match tools.panel {
                 Panel::None => println!("test tools: BF_EDITOR_SEARCH: no tool open"),
-                p => set_search(screen, p, text),
+                p => {
+                    let source = source_of(&lists, p);
+                    set_search(screen, p, &source, text);
+                }
             },
             Hook::EditorRow(n) => screen.row_wanted = Some(n),
-            Hook::EditorOption(k) => acts.push(Hit::Button(k)),
-            Hook::EditorScroll(rows) => scroll(screen, tools.panel, rows),
+            Hook::EditorOption(k) => act(screen, &mut lists, &mut tools, &mut script, &mut typing, &editor, &input.keys, Hit::Button(k), log, player.sim_time),
+            Hook::EditorScroll(rows) => {
+                let source = source_of(&lists, tools.panel);
+                scroll(screen, tools.panel, &source, rows);
+            }
             _ => {}
         }
     }
-    // a row the hooks asked for, once the open tool's list is in
+    // a row the hooks asked for, once the open tool's list is in (all of it: `ToolList::partial`)
     if let Some(n) = screen.row_wanted {
         let p = tools.panel;
-        let ready = lists.0.get(&p).is_some_and(|l| !l.rows.is_empty());
+        let ready = lists.0.get(&p).is_some_and(|l| !l.rows.is_empty() && !l.partial);
         if p == Panel::None {
             screen.row_wanted = None;
             println!("test tools: BF_EDITOR_ROW: no tool open");
         } else if ready {
             screen.row_wanted = None;
             let list = lists.of(p);
-            let view = screen.views.entry(p).or_default();
+            let view = view_of(&mut screen.views, p, &list.source);
             view.refresh(list);
             match view.order.get(n).copied() {
                 Some(i) => {
                     list.want = Some(Ask::Click(i));
-                    screen.clicked = true;
+                    screen.acted = true;
                     screen.sounds.push(SND_SELECT);
                     if log {
                         println!("t {:.2}: editor screen: row {n} of {} shown: {} ({})", player.sim_time, view.order.len(), list.rows[i].label, list.rows[i].category);
@@ -994,43 +1128,37 @@ fn screen_input(mut screen: ResMut<EditorScreen>, mut lists: ResMut<ToolLists>, 
             }
         }
     }
-    // the clicks
-    for h in acts {
-        act(screen, &mut lists, &mut tools, &mut script, &mut typing, &editor, &input.keys, h, log, player.sim_time);
-    }
-    // the search box's typing (its keys are hidden from everything else: `hide_keys`)
+    // the search box's typing (its keys are hidden from everything else: `hide_keys`); a change to the
+    // text puts the list back at its top
     let mut typed: Vec<KeyboardInput> = input.typed.read().cloned().collect();
     if typing.0 && tools.panel != Panel::None {
         let p = tools.panel;
+        let source = source_of(&lists, p);
         for k in typed.drain(..).filter(|k| k.state == ButtonState::Pressed) {
-            let view = screen.views.entry(p).or_default();
-            match &k.logical_key {
-                Key::Backspace => {
-                    view.search.pop();
-                }
-                Key::Enter => {
+            let view = view_of(&mut screen.views, p, &source);
+            match type_key(view, &k) {
+                // (the first row that matches, as a click on it; with nothing typed, only out of the box)
+                Typed::Enter => {
                     typing.0 = false;
-                    let list = lists.of(p);
-                    view.refresh(list);
-                    match view.order.first().copied() {
-                        Some(i) => {
-                            list.want = Some(Ask::Click(i));
-                            screen.clicked = true;
-                            screen.sounds.push(SND_SELECT);
+                    if searching(view) {
+                        let list = lists.of(p);
+                        view.refresh(list);
+                        screen.acted = true;
+                        match view.order.first().copied() {
+                            Some(i) => {
+                                list.want = Some(Ask::Click(i));
+                                screen.sounds.push(SND_SELECT);
+                            }
+                            None => screen.sounds.push(SND_ERROR),
                         }
-                        None => screen.sounds.push(SND_ERROR),
                     }
                     break;
                 }
-                Key::Escape => {
+                Typed::Escape => {
                     typing.0 = false;
                     break;
                 }
-                _ => {
-                    if let Some(t) = &k.text {
-                        view.search.extend(t.chars().filter(|c| !c.is_control()));
-                    }
-                }
+                Typed::Text | Typed::Nothing => {}
             }
         }
     } else if typing.0 {
@@ -1049,7 +1177,7 @@ fn screen_input(mut screen: ResMut<EditorScreen>, mut lists: ResMut<ToolLists>, 
                 .filter(|&k| input.keys.clear_just_pressed(k)).collect();
             if !taken.is_empty() {
                 let list = lists.of(p);
-                let view = screen.views.entry(p).or_default();
+                let view = view_of(&mut screen.views, p, &list.source);
                 view.refresh(list);
                 let mut pick = list.pick;
                 for k in taken {
@@ -1066,6 +1194,41 @@ fn screen_input(mut screen: ResMut<EditorScreen>, mut lists: ResMut<ToolLists>, 
             }
         }
     }
+}
+
+/// What a key pressed in the search box did (`type_key`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Typed {
+    /// the text changed
+    Text,
+    Enter,
+    Escape,
+    /// nothing (Backspace in an empty box, a key with no text)
+    Nothing,
+}
+
+/// A key pressed in a list's search box: Backspace takes a character off, a key's text goes on (but
+/// control characters), and a change to the text puts the list back at its top, as `set_search`
+/// does; Enter and Esc are the caller's.
+fn type_key(view: &mut View, k: &KeyboardInput) -> Typed {
+    let before = view.search.clone();
+    match &k.logical_key {
+        Key::Enter => return Typed::Enter,
+        Key::Escape => return Typed::Escape,
+        Key::Backspace => {
+            view.search.pop();
+        }
+        _ => {
+            if let Some(t) = &k.text {
+                view.search.extend(t.chars().filter(|c| !c.is_control()));
+            }
+        }
+    }
+    if view.search == before {
+        return Typed::Nothing;
+    }
+    view.top = 0;
+    Typed::Text
 }
 
 /// Whether a hook is the screen's (BF_EDITOR_*).
@@ -1085,48 +1248,68 @@ fn tool_named(name: &str) -> Option<Panel> {
     super::editor::TOOLS.iter().find(|t| bare(t.name) == bare(&n)).map(|t| t.panel)
 }
 
-/// Puts `text` in a tool's search box; the list goes back to its top.
-fn set_search(screen: &mut EditorScreen, panel: Panel, text: String) {
-    let view = screen.views.entry(panel).or_default();
+/// Puts `text` in the search box of `panel`'s list `source`; the list goes back to its top.
+fn set_search(screen: &mut EditorScreen, panel: Panel, source: &str, text: String) {
+    let view = view_of(&mut screen.views, panel, source);
     if view.search != text {
         view.search = text;
         view.top = 0;
     }
 }
 
-/// Scrolls the open tool's list by `rows` lines (down for more than 0), within its lines.
-fn scroll(screen: &mut EditorScreen, panel: Panel, rows: i32) {
+/// Scrolls `panel`'s list `source` by `rows` lines (down for more than 0), within its lines.
+fn scroll(screen: &mut EditorScreen, panel: Panel, source: &str, rows: i32) {
     let slots = screen.layout.browser.as_ref().map_or(0, |b| b.slots);
-    let Some(view) = screen.views.get_mut(&panel) else { return };
+    let Some(view) = screen.views.get_mut(&(panel, source.to_string())) else { return };
     let max = view.lines.len().saturating_sub(slots) as i32;
     view.top = (view.top as i32 + rows).clamp(0, max.max(0)) as usize;
 }
 
-/// What a click on `h` does (see the module notes).
+/// What a click on `h` does (see the module notes), and its one sound: the select sound for an entry
+/// that opens a tool, plays or shows the help, and for a row; none for one that closes (the open
+/// tool's entry, Help folding the help); the move sound for a heading; the change or error sound for
+/// a button. Anything but a click on a panel's bare part marks the frame `acted`.
 #[allow(clippy::too_many_arguments)]
 fn act(screen: &mut EditorScreen, lists: &mut ToolLists, tools: &mut Tools, script: &mut Script, typing: &mut Typing,
        editor: &super::editor::Editor, keys: &ButtonInput<KeyCode>, h: Hit, log: bool, t: f32) {
     let panel = tools.panel;
+    let source = source_of(lists, panel);
+    if !matches!(h, Hit::Panel | Hit::Pictures) {
+        screen.acted = true;
+    }
     match h {
         Hit::Entry(k) => {
             let Some(e) = entries().get(k).copied() else { return };
-            screen.sounds.push(SND_SELECT);
             match e {
+                // (the open tool's entry closes it, silently; another's opens that tool)
                 Entry::Tool(i) => {
                     let p = super::editor::TOOLS[i].panel;
-                    tools.panel = if panel == p { Panel::None } else { p };
+                    if panel == p {
+                        tools.panel = Panel::None;
+                    } else {
+                        tools.panel = p;
+                        screen.sounds.push(SND_SELECT);
+                    }
                     typing.0 = false;
                 }
                 // (as F5 does: the editor's switch, through its hook; Shift: from the map's start)
-                Entry::Play => script.now.push(Hook::Play { start: keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) }),
-                // (the help shows with no tool open: a tool closes for it, else it folds or opens)
+                Entry::Play => {
+                    script.now.push(Hook::Play { start: keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) });
+                    screen.sounds.push(SND_SELECT);
+                }
+                // (the help shows with no tool open: a tool closes for it, else it opens, or folds
+                // away silently)
                 Entry::Help => {
                     if panel != Panel::None {
                         tools.panel = Panel::None;
                         if !editor.help_on() {
                             script.now.push(Hook::Help);
                         }
+                        screen.sounds.push(SND_SELECT);
                     } else {
+                        if !editor.help_on() {
+                            screen.sounds.push(SND_SELECT);
+                        }
                         script.now.push(Hook::Help);
                     }
                 }
@@ -1137,13 +1320,13 @@ fn act(screen: &mut EditorScreen, lists: &mut ToolLists, tools: &mut Tools, scri
         }
         Hit::Search => typing.0 = true,
         Hit::Clear => {
-            set_search(screen, panel, String::new());
+            set_search(screen, panel, &source, String::new());
             typing.0 = false;
         }
         Hit::Slot(k) => {
             let Some(line) = screen.shown.get(k).copied().flatten() else { return };
             let list = lists.of(panel);
-            let view = screen.views.entry(panel).or_default();
+            let view = view_of(&mut screen.views, panel, &source);
             match line {
                 Line::Heading(c) => {
                     let n = list.rows.len();
@@ -1156,7 +1339,6 @@ fn act(screen: &mut EditorScreen, lists: &mut ToolLists, tools: &mut Tools, scri
                 }
                 Line::Row(i) => {
                     list.want = Some(Ask::Click(i));
-                    screen.clicked = true;
                     screen.sounds.push(SND_SELECT);
                     if log {
                         println!("t {t:.2}: editor screen: row {} clicked ({})", list.rows.get(i).map_or("", |r| r.label.as_str()), i);
@@ -1166,7 +1348,7 @@ fn act(screen: &mut EditorScreen, lists: &mut ToolLists, tools: &mut Tools, scri
         }
         Hit::Bar(y) => {
             let Some(b) = screen.layout.browser.clone() else { return };
-            let Some(view) = screen.views.get_mut(&panel) else { return };
+            let Some(view) = screen.views.get_mut(&(panel, source)) else { return };
             let n = view.lines.len();
             if n > b.slots && b.bar.height() > 0.0 {
                 let k = ((y - b.bar.min.y) / b.bar.height()).clamp(0.0, 1.0);
@@ -1186,7 +1368,11 @@ fn act(screen: &mut EditorScreen, lists: &mut ToolLists, tools: &mut Tools, scri
                 println!("test tools: no button {k} on the {panel:?} panel");
             }
         }
-        Hit::Panel => {}
+        Hit::Panel | Hit::Pictures => {
+            if log {
+                println!("t {t:.2}: editor screen: a click on {}: nothing there", if h == Hit::Pictures { "the gallery's pictures" } else { "a panel" });
+            }
+        }
     }
 }
 
@@ -1201,8 +1387,8 @@ struct Nodes {
     line: Entity,
     entry_bands: Vec<Entity>,
     entry_words: Vec<Entity>,
-    tip_box: Entity,
-    tip_text: Entity,
+    /// the toolbar's middle: what's placed, or the hovered entry's tip
+    middle: Entity,
     title_bar: Entity,
     body: Entity,
     footer: Entity,
@@ -1236,6 +1422,8 @@ struct Ui<'w, 's> {
     roots: Query<'w, 's, &'static mut Visibility, With<ScreenRoot>>,
     windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
     images: ResMut<'w, Assets<Image>>,
+    /// the gallery's picture panel as Bevy laid it out (its box is the screen's for the clicks)
+    gallery: Query<'w, 's, (&'static ComputedNode, &'static GlobalTransform), With<super::testgallery::GalleryRoot>>,
 }
 
 /// What the view system plays the sounds with.
@@ -1251,12 +1439,13 @@ fn boxed(commands: &mut Commands, parent: Entity) -> Entity {
     commands.spawn((Node { position_type: PositionType::Absolute, display: Display::None, ..default() }, BackgroundColor(Color::NONE), ChildOf(parent))).id()
 }
 
-/// A picture node: `image` stretched to its box, flipped (the game's textures are stored bottom row
-/// first), in `tint`.
-fn picture_node(commands: &mut Commands, parent: Entity, image: Option<Handle<Image>>, tint: Color) -> Entity {
+/// A picture node: `image` (its `texels`, else all of it) stretched to its box, flipped (the game's
+/// textures are stored bottom row first), in `tint`.
+fn picture_node(commands: &mut Commands, parent: Entity, image: Option<Handle<Image>>, texels: Option<Rect>, tint: Color) -> Entity {
     let node = Node { position_type: PositionType::Absolute, display: Display::None, ..default() };
     match image {
-        Some(i) => commands.spawn((node, ImageNode { flip_y: true, image_mode: NodeImageMode::Stretch, ..ImageNode::new(i) }.with_color(tint), ChildOf(parent))).id(),
+        Some(i) => commands.spawn((node, ImageNode { flip_y: true, image_mode: NodeImageMode::Stretch, rect: texels, ..ImageNode::new(i) }.with_color(tint),
+                                   ChildOf(parent))).id(),
         // (no texture: a fill in its colour)
         None => commands.spawn((node, BackgroundColor(tint), ChildOf(parent))).id(),
     }
@@ -1283,13 +1472,14 @@ fn load_picture(game: &mut Game, images: &mut Assets<Image>, name: u32) -> Optio
 fn build(commands: &mut Commands, size: Vec2, pictures: &[Option<Handle<Image>>; 3]) -> Nodes {
     let root = commands.spawn((ScreenRoot, Name::new("editor screen"), GlobalZIndex(SCREEN_Z), Visibility::Hidden,
                                Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() })).id();
-    let bars = |a: u8| Color::srgba_u8(255, 255, 255, a);
-    let strip = picture_node(commands, root, pictures[1].clone(), bars(STRIP_ALPHA));
-    let line = picture_node(commands, root, pictures[2].clone(), bars(BAR_ALPHA));
-    let status_strip = picture_node(commands, root, pictures[1].clone(), bars(STRIP_ALPHA));
-    let body = picture_node(commands, root, pictures[1].clone(), bars(255));
-    let title_bar = picture_node(commands, root, pictures[0].clone(), bars(BAR_ALPHA));
-    let footer = picture_node(commands, root, pictures[2].clone(), bars(BAR_ALPHA));
+    // (the strips at the demo's alpha as Bevy blends it; the frame's pieces as the game blends theirs)
+    let strip_tint = Color::srgba_u8(255, 255, 255, STRIP_ALPHA);
+    let strip = picture_node(commands, root, pictures[1].clone(), None, strip_tint);
+    let line = picture_node(commands, root, pictures[2].clone(), Some(LINE_TEXELS), over(BAR_ALPHA));
+    let status_strip = picture_node(commands, root, pictures[1].clone(), None, strip_tint);
+    let body = picture_node(commands, root, pictures[1].clone(), None, over(255));
+    let title_bar = picture_node(commands, root, pictures[0].clone(), None, over(BAR_ALPHA));
+    let footer = picture_node(commands, root, pictures[2].clone(), None, over(BAR_ALPHA));
     let n = entries().len();
     let entry_bands = (0..n).map(|_| boxed(commands, root)).collect();
     let field = boxed(commands, root);
@@ -1298,7 +1488,6 @@ fn build(commands: &mut Commands, size: Vec2, pictures: &[Option<Handle<Image>>;
     let track = boxed(commands, root);
     let thumb = boxed(commands, root);
     let button_boxes = (0..MAX_BUTTONS).map(|_| boxed(commands, root)).collect();
-    let tip_box = boxed(commands, root);
     // the texts, over the boxes
     let canvas = commands.spawn((Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px(0.0), width: Val::Px(640.0),
                                         height: Val::Px(480.0), ..default() }, ChildOf(root))).id();
@@ -1314,12 +1503,8 @@ fn build(commands: &mut Commands, size: Vec2, pictures: &[Option<Handle<Image>>;
     let notes = (0..NOTE_LINES).map(|_| text_node(commands, canvas, small)).collect();
     let button_words = (0..MAX_BUTTONS).map(|_| text_node(commands, canvas, body12)).collect();
     let status = [text_node(commands, canvas, body12), text_node(commands, canvas, body12), text_node(commands, canvas, body12)];
-    // (the tip over everything: its own box and text last)
-    let tip_canvas = commands.spawn((Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px(0.0), width: Val::Px(640.0),
-                                            height: Val::Px(480.0), ..default() }, ChildOf(root))).id();
-    commands.entity(tip_box).insert(ChildOf(tip_canvas));
-    let tip_text = text_node(commands, tip_canvas, body12);
-    Nodes { size, root, strip, line, entry_bands, entry_words, tip_box, tip_text, title_bar, body, footer, title, field, search, clear, count, bands,
+    let middle = text_node(commands, canvas, body12);
+    Nodes { size, root, strip, line, entry_bands, entry_words, middle, title_bar, body, footer, title, field, search, clear, count, bands,
             labels, details, track, thumb, notes, button_boxes, button_words, status_strip, status }
 }
 
@@ -1393,13 +1578,13 @@ fn hints(panel: Panel) -> &'static str {
     }
 }
 
-/// The screen each frame in edit mode (hidden otherwise): the browser's view of the open tool (its
-/// lines refreshed, the pick kept in view and its category opened when it moves, the sounds), then
-/// every node placed and written; and the layout and lines kept for the next frame's clicks.
+/// The screen each frame in edit mode (hidden otherwise): the browser's view of the open tool's list
+/// (its lines refreshed, the pick kept in view and its category opened when it moves, the sounds),
+/// then every node placed and written; and the layout and lines kept for the next frame's clicks.
 #[allow(clippy::too_many_arguments)]
 fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, editor: Res<super::editor::Editor>, help: Res<super::editor::EditText>,
-               mut lists: ResMut<ToolLists>, mut screen: ResMut<EditorScreen>, status: Res<UsePanel>, player: Res<Player>, typing: Res<Typing>,
-               mut ui: Ui, mut sounds: Sounds) {
+               placements: Res<super::editor::Placements>, mut lists: ResMut<ToolLists>, mut screen: ResMut<EditorScreen>, status: Res<UsePanel>,
+               player: Res<Player>, typing: Res<Typing>, mut ui: Ui, mut sounds: Sounds) {
     let screen = &mut *screen;
     if !tools.edit {
         for mut v in &mut ui.roots {
@@ -1408,6 +1593,7 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
             }
         }
         screen.last_panel = tools.panel;
+        screen.sounds.clear();
         for l in lists.0.values_mut() {
             (l.want, l.press) = (None, None);
         }
@@ -1431,23 +1617,25 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
         return;
     }
     let panel = tools.panel;
-    // the sounds: a tool opening moves (closing is silent); a pick moved by anything but a click moves
-    if panel != screen.last_panel && panel != Panel::None {
+    // the sounds: a tool opened by its key moves (closing is silent; a click's sound is its own,
+    // `act`), and so does a pick the keys moved
+    if panel != screen.last_panel && panel != Panel::None && !screen.acted {
         screen.sounds.push(SND_MOVE);
     }
     screen.last_panel = panel;
     let shown = if panel != Panel::None { Shown::Tool } else if editor.help_on() { Shown::Help } else { Shown::Nothing };
     let empty = ToolList::default();
     let list = if panel != Panel::None { lists.of(panel) } else { &empty };
-    let l = layout(size, shown, &list.buttons.iter().map(|b| wide(&b.text)).collect::<Vec<_>>());
+    let source = list.source.clone();
+    let mut l = layout(size, shown, &list.buttons.iter().map(|b| wide(&b.text)).collect::<Vec<_>>());
     let slots = l.browser.as_ref().map_or(0, |b| b.slots);
     // the open tool's lines, the pick kept in view
     let mut lines_shown: Vec<Option<Line>> = vec![None; slots];
     if panel != Panel::None {
-        let view = screen.views.entry(panel).or_default();
+        let view = view_of(&mut screen.views, panel, &source);
         view.refresh(list);
         if list.pick != view.seen_pick {
-            if view.seen_pick.is_some() && list.pick.is_some() && !screen.clicked {
+            if view.seen_pick.is_some() && list.pick.is_some() && !screen.acted {
                 screen.sounds.push(SND_MOVE);
             }
             view.seen_pick = list.pick;
@@ -1473,7 +1661,8 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
             *v = Visibility::Inherited;
         }
     }
-    // the toolbar: its strip and line, each entry's word, the open one's band, the hovered one's tip
+    // the toolbar: its strip and line (the footer bar's inked texels across the window: LINE_TEXELS),
+    // each entry's word, the open one's band, the hovered one's tip
     place(&mut ui.nodes, n.strip, Some(rect(0.0, 0.0, size.x, TOOLBAR_H)));
     place(&mut ui.nodes, n.line, Some(rect(0.0, TOOLBAR_H, size.x, LINE_H)));
     let all = entries();
@@ -1492,23 +1681,18 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
         let colour = if open || hovered { rgba(BRIGHT) } else { rgba(TEXT) };
         write(&mut ui.texts, n.entry_words[k], &entry_word(*e), r.min.x + ENTRY_PAD, (TOOLBAR_H - ROW_H) * 0.5, colour, Across::Left);
         if hovered {
-            tip = Some((r, entry_tip(*e)));
+            tip = Some((*e, entry_tip(*e)));
         }
     }
-    match tip {
-        Some((r, s)) => {
-            let w = fonts::BODY12.measure(&s) + 2.0 * PAD;
-            let x = r.min.x.min(size.x - MARGIN - w).max(0.0);
-            let b = rect(x, TOOLBAR_H + LINE_H + 2.0, w, ROW_H + 4.0);
-            place(&mut ui.nodes, n.tip_box, Some(b));
-            fill(&mut ui.fills, n.tip_box, rgba(TIP));
-            write(&mut ui.texts, n.tip_text, &s, b.min.x + PAD, b.min.y + 2.0, rgba(BRIGHT), Across::Left);
-        }
-        None => {
-            place(&mut ui.nodes, n.tip_box, None);
-            write(&mut ui.texts, n.tip_text, "", 0.0, 0.0, rgba(BRIGHT), Across::Left);
-        }
-    }
+    // the toolbar's middle: the hovered entry's tip beside its own (a tool's after the tools, Play's
+    // and Help's before them), else what's placed on the map, against Play
+    let m = l.middle;
+    let (s, x, across, colour) = match tip {
+        Some((Entry::Tool(_), s)) => (s, m.min.x, Across::Left, rgba(BRIGHT)),
+        Some((_, s)) => (s, m.max.x, Across::Right, rgba(BRIGHT)),
+        None => (placements.summary(), m.max.x, Across::Right, rgba(GREY)),
+    };
+    write(&mut ui.texts, n.middle, &fit(&s, &fonts::BODY12, m.width()), x, (TOOLBAR_H - ROW_H) * 0.5, colour, across);
     // the browser
     let b = l.browser.clone();
     place(&mut ui.nodes, n.title_bar, b.as_ref().map(|b| b.title));
@@ -1525,7 +1709,7 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
     let (tx, ty) = b.as_ref().map_or((0.0, 0.0), |b| (b.title.min.x + PAD + 2.0, b.title.min.y + (TITLE_H - ROW_H) * 0.5));
     write(&mut ui.texts, n.title, &title, tx, ty, rgba(BRIGHT), Across::Left);
     // the search box
-    let view = screen.views.get(&panel);
+    let view = screen.views.get(&(panel, source));
     match b.as_ref().and_then(|b| b.search.zip(b.clear)) {
         Some((s, c)) => {
             place(&mut ui.nodes, n.field, Some(s));
@@ -1548,13 +1732,7 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
     }
     // the count line
     let count = match (shown, view) {
-        (Shown::Tool, Some(v)) if !list.rows.is_empty() => {
-            if v.search.trim().is_empty() {
-                format!("{} rows", list.rows.len())
-            } else {
-                format!("{} of {} rows match", v.order.len(), list.rows.len())
-            }
-        }
+        (Shown::Tool, Some(v)) if !list.rows.is_empty() => count_line(v.order.len(), list.rows.len(), searching(v)),
         (Shown::Tool, _) => "(the list isn't in yet)".into(),
         _ => String::new(),
     };
@@ -1571,31 +1749,34 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
             continue;
         };
         let hovered = screen.hover == Some(Hit::Slot(k));
-        let (label, detail, colour, band) = match (shown, lines_shown.get(k).copied().flatten()) {
-            (Shown::Help, _) => (help_lines.get(k).map_or(String::new(), |s| s.to_string()), String::new(), rgba(TEXT), None),
+        // (the detail grey, but bright on the picked row's band and in the text's blue on a heading's
+        // box, where the grey hardly reads)
+        let (label, detail, colour, detail_colour, band) = match (shown, lines_shown.get(k).copied().flatten()) {
+            (Shown::Help, _) => (help_lines.get(k).map_or(String::new(), |s| s.to_string()), String::new(), rgba(TEXT), rgba(GREY), None),
             (_, Some(Line::Heading(c))) => {
                 let v = view.expect("view");
                 let open = searching(v) || v.open(c, list.rows.len());
                 let count = v.order.iter().filter(|&&i| v.of[i] == c).count();
                 let name = v.names.get(c).cloned().unwrap_or_default();
-                (format!("{} {name}", if open { "-" } else { "+" }), format!("{count}"), rgba(TEXT),
-                 Some(if hovered { rgba([130, 130, 200, 200]) } else { rgba(HEADING) }))
+                (format!("{} {name}", if open { "-" } else { "+" }), format!("{count}"), rgba(TEXT), rgba(TEXT),
+                 Some(if hovered { rgba(HEADING_HOVER) } else { rgba(HEADING) }))
             }
             (_, Some(Line::Row(i))) => {
                 let row = &list.rows[i];
                 let picked = list.pick == Some(i);
                 let band = if picked { Some(rgba(BAND)) } else if hovered { Some(rgba(HOVER)) } else { None };
                 let indent = if view.is_some_and(|v| v.names.get(v.of[i]).is_some_and(|c| !c.is_empty())) { "  " } else { "" };
-                (format!("{indent}{}", row.label), row.detail.clone(), if picked { rgba(BRIGHT) } else { rgba(TEXT) }, band)
+                let (colour, detail_colour) = if picked { (rgba(BRIGHT), rgba(BRIGHT)) } else { (rgba(TEXT), rgba(GREY)) };
+                (format!("{indent}{}", row.label), row.detail.clone(), colour, detail_colour, band)
             }
-            _ => (String::new(), String::new(), rgba(TEXT), None),
+            _ => (String::new(), String::new(), rgba(TEXT), rgba(GREY), None),
         };
         place(&mut ui.nodes, n.bands[k], band.map(|_| r));
         fill(&mut ui.fills, n.bands[k], band.unwrap_or(Color::NONE));
         let detail_w = if detail.is_empty() { 0.0 } else { fonts::BODY10.measure(&detail) + PAD };
         let room = if shown == Shown::Help { bb.body.width() - 2.0 * PAD } else { r.width() - 4.0 - detail_w };
         write(&mut ui.texts, n.labels[k], &fit(&label, &fonts::BODY12, room), r.min.x + 2.0, r.min.y, colour, Across::Left);
-        write(&mut ui.texts, n.details[k], &detail, r.max.x - 4.0, r.min.y + (ROW_H - SMALL_H) * 0.5, rgba(GREY), Across::Right);
+        write(&mut ui.texts, n.details[k], &detail, r.max.x - 4.0, r.min.y + (ROW_H - SMALL_H) * 0.5, detail_colour, Across::Right);
     }
     // the scroll bar: its thumb's share and place are the window's of the lines
     let total = view.map_or(0, |v| v.lines.len());
@@ -1634,7 +1815,7 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
         let hovered = screen.hover == Some(Hit::Button(k));
         place(&mut ui.nodes, n.button_boxes[k], Some(r));
         let c = match (button.on, hovered) {
-            (_, true) => rgba([130, 130, 200, 220]),
+            (_, true) => rgba(BUTTON_HOVER),
             (true, false) => rgba(BAND),
             (false, false) => rgba(HEADING),
         };
@@ -1671,16 +1852,26 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
         None => (hints(panel).to_string(), rgba(GREY)),
     };
     write(&mut ui.texts, n.status[2], &fit(&right, &fonts::BODY12, size.x - (third * 2.0 - 80.0) - MARGIN), size.x - MARGIN, y, colour, Across::Right);
-    // kept for the next frame's clicks
+    // kept for the next frame's clicks, with the gallery's picture panel where Bevy laid it out (its
+    // node's centre and size are in physical pixels: bevy_ui's focus system tests a cursor so)
+    l.pictures = ui.gallery.iter().next().map(|(node, at)| {
+        let k = node.inverse_scale_factor();
+        Rect::from_center_size(at.translation().truncate() * k, node.size() * k)
+    }).filter(|r| r.width() > 0.0 && r.height() > 0.0);
     screen.layout = l;
     screen.shown = lines_shown;
     // the requests not taken this frame are dropped (a tool that couldn't take them)
     for list in lists.0.values_mut() {
         (list.want, list.press) = (None, None);
     }
+    // each sound once a frame
     let t = player.sim_time;
+    let mut played: Vec<u32> = vec![];
     for id in std::mem::take(&mut screen.sounds) {
-        play(&mut commands, &mut sounds, id, t);
+        if !played.contains(&id) {
+            played.push(id);
+            play(&mut commands, &mut sounds, id, t);
+        }
     }
 }
 
@@ -1739,6 +1930,14 @@ mod tests {
         // with nothing shown, where the browser was is the world
         let none = layout(Vec2::new(1280.0, 720.0), Shown::Nothing, &[]);
         assert_eq!(hit(mid(b.list), &none), None);
+        // the gallery's picture panel: the screen's (but the browser over it wins), the world round it
+        let mut gallery = l.clone();
+        gallery.pictures = Some(Rect::new(BROWSER_RIGHT, UNDER_TOOLBAR, 1272.0, 500.0));
+        assert_eq!(hit(Vec2::new(800.0, 300.0), &gallery), Some(Hit::Pictures));
+        assert_eq!(hit(Vec2::new(800.0, 600.0), &gallery), None);
+        assert_eq!(hit(mid(b.list), &gallery), Some(Hit::Slot(((mid(b.list).y - b.list.min.y) / ROW_H) as usize)));
+        // the toolbar's middle: between the tools and Play
+        assert!(l.middle.min.x > l.entries[7].max.x && l.middle.max.x < l.entries[8].min.x && l.middle.width() > 400.0, "{:?}", l.middle);
         // the help: no search box, no buttons, more rows
         let help = layout(Vec2::new(1280.0, 720.0), Shown::Help, &[]);
         let h = help.browser.as_ref().expect("help");
@@ -1853,6 +2052,70 @@ mod tests {
         assert_eq!(keep_in_view(0, 5, 5, 20), 1);
         assert_eq!(keep_in_view(10, 4, 5, 20), 4);
         assert_eq!(keep_in_view(0, 19, 5, 20), 15);
+    }
+
+    /// Typing in the search box: each change to the text (a character on, Backspace) puts the list
+    /// back at its top; a key that changes nothing (Backspace in an empty box) leaves the scroll;
+    /// Enter and Esc are the caller's, the text as it was.
+    #[test]
+    fn typing_goes_back_to_the_top() {
+        let key = |logical_key: Key, text: Option<&str>| KeyboardInput { key_code: KeyCode::KeyA, logical_key, state: ButtonState::Pressed,
+                                                                          text: text.map(Into::into), repeat: false, window: Entity::PLACEHOLDER };
+        let mut v = View { top: 7, ..default() };
+        assert_eq!(type_key(&mut v, &key(Key::Character("e".into()), Some("e"))), Typed::Text);
+        assert_eq!((v.search.as_str(), v.top), ("e", 0));
+        v.top = 5;
+        assert_eq!(type_key(&mut v, &key(Key::Character("1".into()), Some("1"))), Typed::Text);
+        assert_eq!((v.search.as_str(), v.top), ("e1", 0));
+        v.top = 5;
+        assert_eq!(type_key(&mut v, &key(Key::Backspace, None)), Typed::Text);
+        assert_eq!((v.search.as_str(), v.top), ("e", 0));
+        assert_eq!(type_key(&mut v, &key(Key::Backspace, None)), Typed::Text);
+        v.top = 3;
+        assert_eq!(type_key(&mut v, &key(Key::Backspace, None)), Typed::Nothing);
+        assert_eq!(v.top, 3, "nothing changed: the scroll stays");
+        assert_eq!(type_key(&mut v, &key(Key::Enter, Some("\r"))), Typed::Enter);
+        assert_eq!(type_key(&mut v, &key(Key::Escape, None)), Typed::Escape);
+        assert_eq!(type_key(&mut v, &key(Key::Tab, Some("\t"))), Typed::Nothing, "control characters stay out");
+    }
+
+    /// The count line says "row" for one and "matches" for one found.
+    #[test]
+    fn the_count_line() {
+        assert_eq!(count_line(1, 1, false), "1 row");
+        assert_eq!(count_line(54, 54, false), "54 rows");
+        assert_eq!(count_line(1, 54, true), "1 of 54 rows matches");
+        assert_eq!(count_line(19, 149, true), "19 of 149 rows match");
+        assert_eq!(count_line(0, 2412, true), "0 of 2412 rows match");
+    }
+
+    /// The wheel: WHEEL_ROWS lines a notch (up scrolls back), a touchpad's pixels a line a ROW_H with
+    /// the rest kept for the next frame.
+    #[test]
+    fn the_wheel_by_the_notch() {
+        let mut rest = 0.0;
+        assert_eq!(wheel_lines(MouseScrollUnit::Line, -1.0, &mut rest), WHEEL_ROWS as i32);
+        assert_eq!(wheel_lines(MouseScrollUnit::Line, 2.0, &mut rest), -2 * WHEEL_ROWS as i32);
+        assert_eq!(rest, 0.0);
+        assert_eq!(wheel_lines(MouseScrollUnit::Pixel, -30.0, &mut rest), 1);
+        assert_eq!(wheel_lines(MouseScrollUnit::Pixel, -10.0, &mut rest), 1, "the half line left and this one");
+        assert!(rest.abs() < 1e-5);
+    }
+
+    /// Each list has its own view: the music menu's banks and a bank's tracks don't share a search
+    /// or a scroll; a search typed before a tool's list was in is that list's.
+    #[test]
+    fn a_view_a_list() {
+        let mut views = Views::new();
+        view_of(&mut views, Panel::Music, "music").search = "e13".into();
+        view_of(&mut views, Panel::Music, "music").top = 4;
+        assert_eq!(view_of(&mut views, Panel::Music, "tracks:sdm_e13").search, "");
+        assert_eq!(view_of(&mut views, Panel::Music, "tracks:sdm_e13").top, 0);
+        let banks = view_of(&mut views, Panel::Music, "music");
+        assert_eq!((banks.search.as_str(), banks.top), ("e13", 4));
+        view_of(&mut views, Panel::Sky, "").search = "pit".into();
+        assert_eq!(view_of(&mut views, Panel::Sky, "sky").search, "pit");
+        assert!(!views.contains_key(&(Panel::Sky, String::new())));
     }
 
     /// A long text is cut to the room it has with "..."; a short one stays whole.
