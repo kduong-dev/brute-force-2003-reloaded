@@ -133,6 +133,13 @@ unchanged). (The take's clock puts Brutus's 2.17 s at 22.2-24.4 s, the demo's at
 apart. What the two clocks count from isn't settled, and the swarm's timeline is the path script's, not this
 class's.)
 
+The script is played **looped** (its script-trigger's command 1, started by FIRST_UPDATE and never stopped), so the
+path and the sphere on it come round again every 30.067 s (the script's 30.051 s and under one tick) and the squad
+is passed again: since #443 the demo does it, Brutus's 30 hits (12.0 hit points) at 24.13, 54.20, 84.27, 114.33 and
+144.40 s, 30.06-30.07 s apart, the other three the same each pass (Flint 23-25 hits, Tex 18, Hawk 12-13;
+[cutscenes.md](../cutscenes.md) "Looped scripts"). The take of #443 (take05) has the squad's hit points dropping
+once a pass, 30.0-30.3 s apart, on the retail game. Before #443 the swarm passed once.
+
 Its own entry is DESTROYED (signal 6) -> DISABLE (action 3), with `<h_0b6b92ba objects="h_e6ff180c">`
 (levels-m09_b.xml 12866-12872): it listens to the game-object h_e6ff180c (levels 1814, at (-421.64, 11.04,
 135.67), which also carries `trigger_radar655`'s radar contact), and when that object is destroyed the swarm's
@@ -206,7 +213,7 @@ attacker, above: the damage lines of the same five runs hash the same as the thi
   (m01_b, m04_a, m04_c, m05_y, m07_b, m07_c, m02_c) load and list as the data has them (BF_TRIGGER_LOG), nobody
   in them.
 * **The bug swarm**: m09_b's start for 32 s, as above: 6 a second (0.40 a frame; Brutus 30 hits, Flint 23, Tex 18,
-  Hawk 12, on the fourth round's build).
+  Hawk 12, on the fourth round's build). #443's loop: 153 s, five passes, the same numbers each (above).
 * **Nothing moved elsewhere**: against main's build (bfd30c5 in the first round; 830b171, after the merge, in
   the second; 7531864, after #337's, in the third and the fourth), the same hooks, 0 frames differ in e34 (60),
   sdm_e34 (60), the tutorial (90), the tutorial's damage plate (60: 0.80 a frame as before, the same times,

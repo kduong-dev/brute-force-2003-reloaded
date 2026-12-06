@@ -372,6 +372,22 @@ pub fn plugin(app: &mut App) {
             .run_if(in_state(AppState::Playing)));
 }
 
+/// Test hook BF_SCENERY_HP=<hp>[,<object>...] (#443): the hit points the map's breakable objects
+/// start with, in place of their type's, for all of them or for the placed objects named (a name,
+/// hashed, or h_xxxxxxxx). It stages what todo/443-looped-scripts take04 did with a memory write:
+/// m05_a's three barrels (1 hp) set to 100000, so the outcasts' fire at them can't end the looped
+/// script before its lap. `None` when unset or unreadable.
+fn hp_hook() -> Option<(f32, Vec<u32>)> {
+    let v = std::env::var("BF_SCENERY_HP").ok()?;
+    let mut parts = v.split(',').map(str::trim);
+    let hp = parts.next()?.parse::<f32>().ok()?;
+    let names = parts.filter(|s| !s.is_empty()).filter_map(|s| match s.strip_prefix("h_") {
+        Some(x) => u32::from_str_radix(x, 16).ok(),
+        None => Some(bf_viewer::bf::hash::h(s)),
+    }).collect();
+    Some((hp, names))
+}
+
 /// The map's breakable objects, once its objects are spawned: their placed models, hitpoints,
 /// and their debris models and effects made ready (the effects' render pipelines built ahead,
 /// as the grenades' are).
@@ -392,6 +408,7 @@ fn find_scenery(mut commands: Commands, mut scenery: ResMut<Scenery>, mut game: 
         return;
     }
     let log = std::env::var("BF_SCENERY_LOG").is_ok();
+    let hp_hook = hp_hook();
     let mut list = vec![];
     // (the placed models by type: thousands of objects have hit points, #263)
     let mut models: HashMap<u32, Vec<(Entity, Vec3)>> = HashMap::new();
@@ -405,8 +422,9 @@ fn find_scenery(mut commands: Commands, mut scenery: ResMut<Scenery>, mut game: 
         let entity = models.get(&o.kind).and_then(|m| m.iter().find(|(_, at)| at.distance(place.translation) < 0.01)).map(|(e, _)| *e);
         let explosive = t.debris.iter().any(|d| game.0.object_types.get(&d.kind).is_some_and(|k| k.object_type == OBJECT_EFFECT)
             && game.0.effect_type_defs.get(&d.kind).is_some_and(|e| !e.damage.is_empty()));
+        let hp = match &hp_hook { Some((hp, names)) if names.is_empty() || names.contains(&o.name) => *hp, _ => t.hitpoints };
         if log {
-            println!("breakable {b}: h_{:08x} type h_{:08x} at {:.2}, {} hp, factors {:?}, debris {:?}{}", o.name, o.kind, place.translation, t.hitpoints,
+            println!("breakable {b}: h_{:08x} type h_{:08x} at {:.2}, {} hp, factors {:?}, debris {:?}{}", o.name, o.kind, place.translation, hp,
                      t.factors, t.debris.iter().map(|d| format!("h_{:08x} ({}{}, delay {})", d.kind,
                          game.0.object_types.get(&d.kind).map_or(-1, |k| k.object_type), if d.main { ", main" } else { "" }, d.delay)).collect::<Vec<_>>(),
                      if entity.is_none() { ", no model" } else { "" });
@@ -416,7 +434,7 @@ fn find_scenery(mut commands: Commands, mut scenery: ResMut<Scenery>, mut game: 
         // (one a destroyer-trigger removed as the level started is gone already: the tutorial's
         // four h_0247aefb props, play_triggers.rs)
         let state = if arena.is_broken(b) { State::Gone } else { State::Intact };
-        list.push(Breakable { name: o.name, kind: o.kind, place, centre, entity, hp: t.hitpoints, state, breaks: !t.debris.is_empty(),
+        list.push(Breakable { name: o.name, kind: o.kind, place, centre, entity, hp, state, breaks: !t.debris.is_empty(),
                               push: Push { at: centre, dir: Vec3::ZERO }, explosive, bounds: None, at_once: t.object_type == OBJECT_TURRET,
                               killer: None });
         let mut assets = ModelAssets { meshes: &mut meshes, materials: &mut materials, images: &mut images, bindposes: &mut bindposes };

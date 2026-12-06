@@ -318,6 +318,13 @@
     * `BF_SCENERY_LOG=1` lists the breakable objects and logs each hit, break, spawn and area,
       with who dealt each hit ("from tex", "from nobody") and who killed the object ("killed by
       tex");
+    * `BF_SCENERY_HP=<hp>[,<object>...]` (#443) starts the map's breakable objects with that many
+      hit points in place of their type's: all of them, or the placed objects named (a name or
+      h_xxxxxxxx). It stages what todo/443-looped-scripts take04 did with a memory write: m05_a's
+      three barrels (`fo_barrel_burnt_0` to `_2`, 1 hp, which the outcasts' own fire breaks within
+      0.6 s of the script's start) at 100000, so the looped script's lap and its command 4 can be
+      watched ([cutscenes.md](cutscenes.md) "Looped scripts"). The `BF_SCENERY_LOG` list shows the
+      value;
     * `BF_LINK_LOG=1` logs what hangs on an object as it goes (#308): each placed effect taken
       away or stopped, each lamp put out (and the level materials bound to the light buffer
       again), and ten times a second the point lights lit and their summed strength (each
