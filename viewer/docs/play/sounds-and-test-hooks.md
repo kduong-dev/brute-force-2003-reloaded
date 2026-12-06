@@ -29,9 +29,9 @@ class's slider x Master**, heard to change in the voices already playing as a sl
 [menu.md](../menu.md) "OPTIONS").
 * **The game's classes** (FUN_0017aa00, in the library loader at 0x17bbe9): a sound's class is its
   entry's `Type` (`SoundBank::sound_type`): `speech` (h_012ed199) 3, `ambient` (h_e34c5f66) 2,
-  `music` (h_f92fb2b9) 1, anything else (`sfx` h_04933234, the Type of 11,038 of the libraries'
-  25,333 entries; 13,966 are speech, 190 ambient, 139 music) 0. No code path has a class of its own:
-  a footstep, a chatter line, a trigger's voice and a music track are told apart by their entries
+  `music` (h_f92fb2b9) 1, anything else (`sfx` h_04933234, the Type of 11,053 of the 25,349 entries
+  of all 61 libraries, splash_screen's included; 13,966 are speech, 190 ambient, 140 music) 0. No
+  code path has a class of its own: a footstep, a chatter line, a trigger's voice and a music track are told apart by their entries
   (`voice_class(sounds, id)`), where the demo's sites used to know their own (the music setting
   scaled everything of the level's music bank, beds included). The game keeps one volume per class
   (the sound system's +0x88 sets, +0x8c reads, +0x90 re-volumes every voice) and a voice plays at
@@ -51,15 +51,16 @@ class's slider x Master**, heard to change in the voices already playing as a sl
   plays at its own volume, as before the sliders.
 * **The menus' sounds and the movies** (`SoundClass::Menu`, `Movie`) follow **Master alone**. The
   game's menu sounds (the session's `<global-sounds>` player 0x81200, which plays the front end's
-  and the pause menu's move, select, spinner and error sounds, and the menu animations' sounds at
-  0xfb06b, 0x10750b, 0x107852 ...) are played with the block 0x46d170 (FUN_0017e060), which sets
+  and the pause menu's move, select, spinner and error sounds), the menu code that plays h_0bb21169
+  directly (0xfb06b, 0x10750b, 0x107852) and the menu animations' sounds (played at 0x10d151,
+  inferred) are played with the block 0x46d170 (FUN_0017e060), which sets
   the voice's bit 5 (+0x1c): no class volume reaches them (take02: the selection blip peaks at
   0.125-0.127 with Sound FX at 0.5 and at 1.0). The front end's music player plays the default
   block (0x46d100, FUN_00103250), so the menu music is class 1, under Music (take02 47-57 s: it
   comes in and grows with each Music step). A movie's sound (the opening movies, the briefing
   reels; Bink's own mixing, FUN_003590f0) reads no class volume (inferred; Master alone is the
-  demo's call). The front end's own sounds play at their library entries' volumes (0.55 to 0.85,
-  #507) and under Master.
+  demo's call). The front end's own sounds play at their library entries' volumes (0.55 to 1.0, #507:
+  the error sound has no volume of its own, so it plays at 1.0) and under Master.
 * **How** (play_sound_classes.rs): a spawn site puts `Voice::new(class, own)` in the voice's bundle
   and leaves the playback volume alone; an observer sets the volume the sink is made with, and
   `revolume` in `PostUpdate` sets every sink to `own x share` whenever they differ, so a slider moved
@@ -90,8 +91,10 @@ class's slider x Master**, heard to change in the voices already playing as a sl
 * **Test hooks.** `BF_SOUND_LOG=1` ends each voice's line, where a site prints one, with how its gain
   was made: "[class ambient (2): own 0.85 x sound_effects 0.80 x master 0.50 = gain 0.34]" (the
   world's sounds, the chatter, the trigger voices, the Minigun's loop, the pause menu's, the front
-  end's sounds, its music and its movies: with `BF_MUTE`, which plays none, the line is the
-  evidence), and prints each change of the four sliders ("sound classes: master 0.50, ...") with the
+  end's sounds, its music and its movies, the briefing reels' sounds ("briefing sound: ...") and the
+  tracks of `setup`'s fallback mix ("music: ...", "ambience: ..."), which run under `BF_MUTE` too
+  when this is set: with `BF_MUTE`, which plays none, the line is the evidence), and prints each
+  change of the four sliders ("sound classes: master 0.50, ...") with the
   voices it moved ("trigger voice 3 h_f5862d3f: music 0.0016 -> 0.0008"). `BF_SOUND_PROBE=1`
   starts one silent looping voice of each class (own volume 1) when the app starts and prints each
   one's real sink volume, rodio's, when it first appears and each time it changes

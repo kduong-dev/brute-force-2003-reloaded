@@ -18,9 +18,10 @@
 //!    session applies the saved values as it starts (FUN_0007b710). It has no master volume.
 //!  * The menus' own sounds opt out of the class volumes (a voice's bit 5, +0x1c, from the play
 //!    block 0x46d170, made by FUN_0017e060: the session's `<global-sounds>` player 0x81200, which
-//!    plays the front end's and the pause menu's move, select, spinner and error sounds, and the menu
-//!    animations' sounds at 0xfb06b, 0x10750b ...), and the front end's music player plays the
-//!    default block (0x46d100: FUN_00103250), so the menu music is under Music (take02 47-57 s).
+//!    plays the front end's and the pause menu's move, select, spinner and error sounds; the menu code
+//!    that plays h_0bb21169 directly, at 0xfb06b, 0x10750b and 0x107852; and the menu animations'
+//!    sounds, played at 0x10d151, inferred), and the front end's music player plays the default block
+//!    (0x46d100: FUN_00103250), so the menu music is under Music (take02 47-57 s).
 //!    Movies (FUN_001781c0 into Bink's own mixing, FUN_003590f0) read no class volume (inferred).
 //!
 //! **What the demo does** (the product owner's decisions of 2026-12-06, #508's leads §3):

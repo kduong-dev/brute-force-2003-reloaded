@@ -221,8 +221,10 @@ line, once there is one, wins.
   playing within the frame (`revolume`, `PostUpdate`); a voice that starts after it starts at the new
   volume. **At the defaults (all 1.0) a voice plays at its own volume.** **The level's ambience beds
   are Sound FX now** (they scaled with `music` until #508): the 48 music-bank entries of Type
-  `ambient` move to `sound_effects`, deathmatch keeps them, and `BF_NO_MUSIC` and the test map's "no
-  music" mute the music class only (the product owner's decisions, 2026-12-06). `BF_MUSIC_VOLUME` is
+  `ambient` move to `sound_effects`, deathmatch keeps them, and `BF_NO_MUSIC` mutes the music class
+  only (the product owner's decisions, 2026-12-06): on the test map it leaves m04_a's mix without its
+  music track and the bed plays (the music picker's own "off" is a switch of the picker's and stops
+  the whole mix, the bed too). `BF_MUSIC_VOLUME` is
   the `music` setting's hook as before. `play.rs`'s `AMBIENCE_VOLUME` (0.8, a bed's own volume under
   the music in the picker's and the fallback's mix: the demo's own) is a bed's `own`, no slider
   among it.
@@ -419,6 +421,22 @@ The commands set `BF_DATA_DIR`, and `APPDATA` to a folder of the test's own (nev
     (`BF_TEST_GOTO=44,91,34.4,94.3`), sdm_e34 (`BF_TEST_GOTO=-44.4,15.5,-44.4,16.3`) and a front-end
     run (`BF_MENU_PRESS="a@0.5;down@1.0;down@1.5;a@2.0;b@3.0" BF_MENU_FRAMES=90`): **0 of 90 frames
     differ in each**.
+  * **The review's fixes** (log lines, and the test map's bed). The test map (`--test`, `BF_MUTE=1
+    BF_SOUND_LOG=1`) logs `test tools: music of m04_a: music test_casp1_amb01 x1.00 [...],
+    ambience amb_shad_04 x0.80 [class ambient (2): ...]`; with `BF_NO_MUSIC=1` the same line has the
+    bed alone (30 frames the same as without). The campaign path to a briefing (the recipe of the
+    clock bullet above, muted, `BF_SOUND_LOG=1 BF_MOVIES_LOG=1`) logs `briefing sound: Campaign_Intro
+    [class movie: own 1.00 x master 0.50 = gain 0.50] (BF_MUTE: not played)` before each reel's
+    `briefing: t ... starts`. `setup`'s fallback mix (a level whose sound-triggers play none of its
+    bank) is reached with tracks by no level tried (the arenas, the squad deathmatch maps, e01, e05,
+    e06, e10, e13, e16, e23, e40 and the first m-levels: their triggers play the bank, and mp2, mp3
+    and mp6 have no tracks), so it was run with a temporary switch that forced it (taken out again):
+    sdm_e40 logs `music: creepy_estuary_mutant_01 [class music (1): own 1.00 x music 1.00 x master
+    1.00 = gain 1.00] (not played: BF_MUTE)` and `ambience: light_bird_bed_1 [class ambient (2): own
+    0.80 x sound_effects 1.00 x master 1.00 = gain 0.80] (not played: BF_MUTE)`, and with
+    `BF_DEATHMATCH=1` the music line ends `(not played: no music here)`; unmuted, the same lines
+    without the ending (the sliders shown are those at the level's start, before a
+    `BF_TEST_SETTINGS` change lands).
 * **The monitor** (`BF_MAP=sdm_e34 BF_MUTE=1 BF_BACKGROUND=1 BF_CAPTURE_FRAMES=400`, the window's
   rectangle read with `FindWindow` / `GetWindowRect` on this PC, whose main monitor is 0 and left
   monitor 1; the window is 1296 x 759 with its frame): no setting (26, 26); `BF_WINDOW_MONITOR=1`

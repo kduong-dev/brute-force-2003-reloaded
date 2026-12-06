@@ -435,7 +435,7 @@ settings! {
         /// The game's Sound FX Volume, `soundfx-volume` of the console's global data
         /// (default-global-bfdata.xmb h_f1bc02da, FUN_001a48e0): 1. In the game it sets the sfx,
         /// speech and ambient classes together; here speech has its own (below, decision 3), so
-        /// this one sets the sound-effect class (0) and the ambient one (2, the sounds-triggers'
+        /// this one sets the sound-effect class (0) and the ambient one (2, the sound-triggers'
         /// ambience and the levels' ambience beds): a voice plays at its own volume times it,
         /// live (#508).
         sound_effects: f32 = 1.0, range 0.0..=1.0;

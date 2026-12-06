@@ -115,6 +115,10 @@ worktree), beside the `Brute Force` folder.
 * `BF_MOVIES_SKIP=<s>[,<s>..]`: presses skip at those times on the list's clock.
 * `BF_MOVIES_LOG=1`: prints each movie's start, end or skip and each subtitle's showing and going,
   with the list's and the movie's clocks.
+* `BF_SOUND_LOG=1` (#508): prints each movie's sound as it starts, with its class and gain: "briefing
+  sound: <movie> [class movie: own 1.00 x master 0.50 = gain 0.50]" (a movie's sound plays under
+  Master alone, [play/sounds-and-test-hooks.md](play/sounds-and-test-hooks.md) "The sound classes"),
+  "(BF_MUTE: not played)" under `BF_MUTE`.
 * `BF_CAPTURE=<dir>` (`BF_CAPTURE_FRAMES`, `BF_CAPTURE_FPS`): after a short warm-up, the clock
   steps a fixed 1/15 s a frame and every frame is saved as `frame_NNN.png`; a list the mission
   flow plays saves `brief_NNN.png` and goes on to what follows it. `BF_MUTE=1`: no sound.

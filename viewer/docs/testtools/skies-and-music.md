@@ -27,7 +27,9 @@
     rule took for a bed and is a music track, the cue m04_a's trigger h_f4d6ed63 plays), loaded so
     as the flat floor starts and playing from about a second in, without a message; "this map's own"
     plays it again there, and Left / Right step from it. A pick while it's still loading takes its
-    place. `BF_NO_MUSIC` leaves it off. `BF_TOOLS_LOG` or `BF_SOUND_LOG` print "test map: its music,
+    place. `BF_NO_MUSIC` leaves the music track off and the bed playing (#508: that hook mutes
+    the music only; the menu's "off" is the picker's own and stops the whole mix, the bed too).
+    `BF_TOOLS_LOG` or `BF_SOUND_LOG` print "test map: its music,
     m04_a's bank, loading" and then "test tools: music of m04_a: music test_casp1_amb01 x1.00 [class
     music (1): own 1.00 x music 1.00 x master 1.00 = gain 1.00], ambience amb_shad_04 x0.80 [class
     ambient (2): own 0.80 x sound_effects 1.00 x master 1.00 = gain 0.80], looping" ("(BF_MUTE: not

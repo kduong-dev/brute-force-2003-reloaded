@@ -36,7 +36,7 @@ use bevy::{
 use bf_viewer::bf::character::{CampaignLevel, Game, Subtitle};
 use bf_viewer::bf::hash::h;
 
-use super::sound_classes::{SoundClass, Voice};
+use super::sound_classes::{self, SoundClass, Voice};
 use super::AppState;
 
 /// The game's menus are laid out on a 640 x 480 screen; the movie fills it and it's scaled to fit
@@ -372,14 +372,20 @@ fn movie_name(file: &str) -> String {
 }
 
 /// The next movie of the list starts `at` seconds in (its first frame shown, its sound playing:
-/// none under BF_MUTE); false if none is left.
+/// none under BF_MUTE); false if none is left. BF_SOUND_LOG prints the sound's line with its class and
+/// how its gain is made (a movie's: Master alone, #508), under BF_MUTE too.
 fn next_reel(commands: &mut Commands, p: &mut Playing, images: &mut Assets<Image>, sources: &mut Assets<AudioSource>, at: f32) -> bool {
     let Some(reel) = p.queue.pop_front() else { return false };
     p.clock = at;
     p.shown = usize::MAX;
     p.serial += 1;
     show_frame(p, &reel, images);
-    if std::env::var("BF_MUTE").is_err() {
+    let muted = std::env::var("BF_MUTE").is_ok();
+    if reel.audio.is_some() && std::env::var("BF_SOUND_LOG").is_ok() {
+        println!("briefing sound: {}{} [{}]{}", reel.name, if at > 0.0 { format!(" from {at:.2} s") } else { String::new() },
+                 sound_classes::describe_now(SoundClass::Movie, 1.0), if muted { " (BF_MUTE: not played)" } else { "" });
+    }
+    if !muted {
         if let Some(bytes) = reel.audio.as_ref().and_then(|a| std::fs::read(a).ok()) {
             let bytes = if at > 0.0 { wav_from(&bytes, at) } else { bytes };
             let sound = sources.add(AudioSource { bytes: Arc::from(bytes.into_boxed_slice()) });

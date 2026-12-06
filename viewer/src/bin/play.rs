@@ -4621,7 +4621,7 @@ pub fn spawn_music(commands: &mut Commands, sources: &mut Assets<AudioSource>, c
 
 fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>,
          mut images: ResMut<Assets<Image>>, mut game: ResMut<GameData>, map: Res<MapLevel>,
-         mut sources: ResMut<Assets<AudioSource>>, mode: Res<Mode>, current: Res<CurrentMap>,
+         mut sources: ResMut<Assets<AudioSource>>, mode: Res<Mode>, current: Res<CurrentMap>, settings: Res<Settings>,
          mut level_materials: ResMut<Assets<bf_viewer::level_scene::LevelMaterial>>,
          mut liquids: ResMut<Assets<bf_viewer::level_scene::LiquidMaterial>>,
          mut buffers: ResMut<Assets<bevy::render::storage::ShaderStorageBuffer>>) {
@@ -4690,23 +4690,31 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
     // plays without music (but for sdm_e40's and sdm_m07's own tracks, the product owner's choice,
     // play_demo_music.rs). A level whose sound-triggers play its music bank's tracks (every level with a
     // bank does) has them play it, cue by cue, and its ambience beds, as the player stands outdoors or in
-    // (play_sound_triggers.rs, #223)
+    // (play_sound_triggers.rs, #223). BF_SOUND_LOG: each track's line has its class and how its gain is
+    // made, and the fallback runs under BF_MUTE to print them (nothing plays)
     let by_triggers = map.0.as_ref().is_some_and(|l| triggers::sounds::plays_music(l, &game.0.sounds));
     if by_triggers {
         println!("music: the level's sound-triggers play it");
     }
-    if map.0.is_some() && !by_triggers && std::env::var("BF_MUTE").is_err() {
+    let (mute, sound_log) = (std::env::var("BF_MUTE").is_ok(), std::env::var("BF_SOUND_LOG").is_ok());
+    if map.0.is_some() && !by_triggers && (!mute || sound_log) {
         let name = current.0.clone();
         let no_music = mode.deathmatch || std::env::var("BF_NO_MUSIC").is_ok();
+        let sliders = sound_classes::Mix::from_settings(&settings);
         match Game::load_music_mix(&data_dir(), &name, &game.0.sounds) {
             Ok(tracks) => {
                 for (track, wav, label, k) in music_mix(tracks) {
                     let class = mix_class(label);
+                    let how = if sound_log { format!(" [{}]", sound_classes::describe(sliders, class, k)) } else { String::new() };
                     if no_music && class == sound_classes::SoundClass::Music {
-                        println!("{label}: {track} (not played: no music here)");
+                        println!("{label}: {track}{how} (not played: no music here)");
                         continue;
                     }
-                    println!("{label}: {track}");
+                    if mute {
+                        println!("{label}: {track}{how} (not played: BF_MUTE)");
+                        continue;
+                    }
+                    println!("{label}: {track}{how}");
                     spawn_music(&mut commands, &mut sources, class, wav, label, k);
                 }
             }
