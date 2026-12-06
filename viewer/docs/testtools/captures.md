@@ -31,10 +31,12 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
   The front end's captures (`BF_MENU_PRESS` with `BF_CAPTURE`: `menu_NNN.png`, `brief_NNN.png`) are
   made to repeat the same way.
 * **The capture's folder and map** (#506's find): `BF_CAPTURE=<dir>` makes `<dir>` (and the folders above it)
-  when the run starts saving (`make_capture_dir`, play.rs); before, a missing folder left the run exiting 0 with 0 frames
-  and no message, and a folder that can't be made is an error on stderr now. **A capture with no `BF_MAP` and no
-  `BF_MENU_PRESS` plays the default map, `sdm_e34`, not the front end** (`wanted`, play_menu.rs: any `BF_CAPTURE` is one of
-  the hooks that turn the menu off); only `BF_MENU_PRESS` captures the front end.
+  when the run starts saving (`make_capture_dir`, play.rs); a relative `<dir>` is made in the folder the run starts in (the
+  recipes' `BF_CAPTURE=cap` from `viewer/` makes `viewer/cap/`, git-ignored). Before, a missing folder saved no frames, the run
+  exited 0 and the only sign was Bevy's "Cannot save screenshot" error once a frame; a folder that can't be made is one error
+  on stderr now. **A capture with no `BF_MAP` and no `BF_MENU_PRESS` plays the default map, `sdm_e34`, not the front end**
+  (`wanted`, play_menu.rs: any `BF_CAPTURE` is one of the hooks that turn the menu off); only `BF_MENU_PRESS` captures the front
+  end. Two hooks change what "the default" is: `--test` starts on the flat test map, and `BF_MOVIES` plays a briefing after the boot.
 * **A capture never touches the player's settings** (#506, `play_settings.rs`): a run with `BF_CAPTURE` (or `BF_BACKGROUND`,
   `BF_DETERMINISTIC`, `BF_STATE_LOG`, or any `BF_TEST_*` / `BF_MENU_*` / `BF_END_*` hook) reads and writes no settings file and
   runs on the defaults, the same on every machine (the system is asked for its language, and a test run ignores the answer),

@@ -401,9 +401,10 @@ impl Radio {
     /// FUN_00179ec0 over `dt`: the playing line's time goes down (its voice let go once it has
     /// ended), and with none playing the next waiting one starts, hushing the chatter for its
     /// length when it has the flag (0x17a046-0x17a064: FUN_00141100 keyed by its sound, into
-    /// `hushes`). `voices_made` hands out voice handles; `log` names what it plays.
+    /// `hushes`). `voices_made` hands out voice handles; `log` names what it plays. `now` times the line, `shown`
+    /// is the clock its log line prints (`Triggers::log_clock`, #503).
     #[allow(clippy::too_many_arguments)]
-    fn update(&mut self, dt: f32, now: f32, acts: &mut Vec<VoiceAct>, hushes: &mut Vec<(u32, Option<f32>)>, voices_made: &mut u32, sounds: &SoundBank,
+    fn update(&mut self, dt: f32, now: f32, shown: f32, acts: &mut Vec<VoiceAct>, hushes: &mut Vec<(u32, Option<f32>)>, voices_made: &mut u32, sounds: &SoundBank,
               log: bool) {
         if self.playing {
             let left = match &mut self.current {
@@ -443,7 +444,7 @@ impl Radio {
         self.voice_end = now + line.left;
         self.playing = true;
         if log {
-            println!("t {now:.2}: the dialog queue plays {} (ticket {}, {:.2} s){}", sound_name(sounds, line.sound), line.ticket, line.left,
+            println!("t {shown:.2}: the dialog queue plays {} (ticket {}, {:.2} s){}", sound_name(sounds, line.sound), line.ticket, line.left,
                      if line.hush { "; it hushes the squad's chatter (FUN_00141100)" } else { "" });
         }
         acts.push(VoiceAct::Start { voice: self.voice, sound: line.sound, looping: false, volume: None, from: Heard::Everywhere, fade_in: 0.0, fade_out: 0.0,
@@ -1375,9 +1376,11 @@ fn voices(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Triggers>, gam
     let dt = frame_dt(&time);
     let tr = &mut *tr;
     let now = tr.clock;
+    // (what the logs print: the clock that runs on through a death, #503; `now` times the voices)
+    let shown = tr.log_clock;
     // the dialog queue
     let world = &mut tr.sound;
-    world.radio.update(dt, now, &mut world.acts, &mut world.hushes, &mut world.voices_made, &game.0.sounds, tr.log);
+    world.radio.update(dt, now, shown, &mut world.acts, &mut world.hushes, &mut world.voices_made, &game.0.sounds, tr.log);
     // the chatter mutes
     for (key, length) in world.hushes.drain(..) {
         chatter.hush(key, length);
@@ -1400,7 +1403,7 @@ fn voices(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Triggers>, gam
         // a handle 0x17eff0 took away finds no voice (0x17ee90): the act does nothing
         if let Some(voice) = a.handle().filter(|v| tr.sound.music.orphans.contains(v)) {
             if music_log {
-                println!("t={now:6.2} trigger voice {voice}: {} dropped: its handle was erased as it replaced the music voice (0x17eff0)", a.what());
+                println!("t={shown:6.2} trigger voice {voice}: {} dropped: its handle was erased as it replaced the music voice (0x17eff0)", a.what());
             }
             continue;
         }
@@ -1413,7 +1416,7 @@ fn voices(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Triggers>, gam
                     let slot = &mut tr.sound.music;
                     if let Some(old) = slot.current.filter(|c| now < c.until) {
                         if music_log {
-                            println!("t={now:6.2} trigger voice {voice}: {} for {by} replaces the music voice {}{}; its own handle is erased (0x17eff0): \
+                            println!("t={shown:6.2} trigger voice {voice}: {} for {by} replaces the music voice {}{}; its own handle is erased (0x17eff0): \
                                       its trigger can no longer stop, set or move it", sound_name(&game.0.sounds, sound), old.voice,
                                      if old.fade_out > 0.0 { format!(", which fades out over {} s", old.fade_out) } else { ", which stops".to_string() });
                         }
@@ -1442,7 +1445,7 @@ fn voices(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Triggers>, gam
                         Heard::Speaker(name) => format!(" said by {}", tr.label(name)),
                         Heard::Everywhere => String::new(),
                     };
-                    format!("t={now:6.2} trigger voice {voice}: {} for {by}: vol {:.2} (now {start:.2}){place}{}{} [{}]{}", sound_name(&game.0.sounds, sound), v.volume,
+                    format!("t={shown:6.2} trigger voice {voice}: {} for {by}: vol {:.2} (now {start:.2}){place}{}{} [{}]{}", sound_name(&game.0.sounds, sound), v.volume,
                             if looping { ", looping" } else { "" }, if fade_in > 0.0 { format!(", fading in over {fade_in} s") } else { String::new() },
                             sound_classes::describe(sound_classes::Mix::from_settings(&settings), class, start),
                             located.as_ref().map_or(String::new(), |l| format!(", music ({})", MusicBank::describe(l))))
@@ -1506,7 +1509,7 @@ fn voices(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Triggers>, gam
                 if let Some(e) = started.remove(&voice) {
                     commands.entity(e).try_despawn();
                     if log {
-                        println!("t={now:6.2} trigger voice {voice} stops as it starts");
+                        println!("t={shown:6.2} trigger voice {voice} stops as it starts");
                     }
                     continue;
                 }
@@ -1520,7 +1523,7 @@ fn voices(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Triggers>, gam
                         v.stopping = Some(v.fade_out);
                     }
                     if log {
-                        println!("t={now:6.2} trigger voice {voice} stops{}", if at_once || v.fade_out <= 0.0 { String::new() } else { format!(", fading out over {} s", v.fade_out) });
+                        println!("t={shown:6.2} trigger voice {voice} stops{}", if at_once || v.fade_out <= 0.0 { String::new() } else { format!(", fading out over {} s", v.fade_out) });
                     }
                 }
             }

@@ -8,8 +8,11 @@
   copies made, what's left to later steps. Names come from the level's cutscene scripts
   (`Game::script_names`: `entity_name = "trigger_spawn8"`), else the editor's
   `trigger_spawn<n>`-style ones that hash to them, else `h_xxxxxxxx`.
+  The `t` of every line is the simulation's clock, which runs on through the controlled character's
+  death (#503, [test-hooks](../testtools/test-hooks.md)); `BF_SOUND_LOG`'s trigger-voice lines print it too.
 * `BF_TRIGGER_FIRE=<trigger>,<signal>[,<s>][;...]`: sends the signal to that trigger at that
-  time (default 0) as a sender with iD 0 would. The signal: a number or its name (`USER1`,
+  time (default 0) as a sender with iD 0 would. (The `<s>` is on the triggers' own clock, `player.sim_time`, which stops
+  while the controlled character is dead: a fire timed after his death never comes, though the log's `t` goes on.) The signal: a number or its name (`USER1`,
   `USER_SIGNAL1`, `ENTER_DETECTOR`, `TRIG_SIG_TIMER_PULSE`). The trigger: its name
   (`trigger_router_spawn_tex`) or `h_xxxxxxxx`. `@<object>,<signal>` sends it from an object to
   its listeners instead (`@TUTORIAL_terrorist_5,DESTROYED`).

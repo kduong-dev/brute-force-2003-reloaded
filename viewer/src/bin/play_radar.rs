@@ -178,7 +178,7 @@ fn apply(time: Res<Time>, mut tr: ResMut<Triggers>, mut map: ResMut<MapLevel>, m
          mut blinks: ResMut<BlinkTimes>, mut contacts: ResMut<RadarContacts>) {
     let dt = frame_dt(&time);
     let log = std::env::var("BF_RADAR_LOG").is_ok();
-    let now = player.sim_time;
+    let now = tr.log_clock;
     let sets = std::mem::take(&mut tr.radar.sets);
     let cues = std::mem::take(&mut tr.radar.cues);
     // the objects' updates first (this frame's dt), then the new times on top: FUN_0015b310 keeps

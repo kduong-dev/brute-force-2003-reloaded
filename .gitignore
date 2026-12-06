@@ -11,6 +11,8 @@
 # Build output (and each machine's own build settings)
 target/
 viewer/.cargo/
+# a relative BF_CAPTURE=cap (the docs' recipes) is made in the folder it runs from
+viewer/cap/
 **/*.rs.bk
 
 # Python

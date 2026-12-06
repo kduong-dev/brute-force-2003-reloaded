@@ -8648,8 +8648,9 @@ fn capture_step() -> f32 {
 pub(crate) static CAPTURE_END: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Makes the folder BF_CAPTURE names (and the folders above it), once per run: the screenshot's
-/// save doesn't, so a missing folder left the run exiting 0 with no frames and no message (found in
-/// #506). A folder it can't make is an error on stderr, not a silent run.
+/// save doesn't, so a missing folder left the run exiting 0 with no frames, and Bevy's "Cannot save
+/// screenshot" error once a frame as the only sign (found in #506). A relative folder is made in the
+/// folder the run starts in. A folder it can't make is an error on stderr once, not one a frame.
 pub(crate) fn make_capture_dir(dir: &str) {
     static MADE: std::sync::Once = std::sync::Once::new();
     MADE.call_once(|| {
