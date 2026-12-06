@@ -364,3 +364,67 @@ set beside the takes' (todo/28-tutorial):
   take04 63.0 s), the gate chain (`BF_TEST_GOTO=-45.7,-11.2,-43.9,-11.2 BF_TEST_GO_AT=100
   BF_TEST_USE=0.5`: the panel's use, its sound, the gate opening, the prompt where it was),
   sdm_e34 and the test map run as before.
+
+## The key and mouse prompt sheet (#459)
+
+The original has no picture or name for a key or a mouse button (Xbox only), so the demo needs a
+style of its own before #455's prompts are built on it. The product owner chose **drawn key caps**
+(2026-12-03); this sheet is where the look of the cap is picked. Demo tooling: nothing on it is
+the game's but the pad glyphs, the fonts and the colours it sits beside.
+
+```sh
+BF_PROMPT_SHEET=sheet.png [BF_PROMPT_SHEET_SCALE=2] bf_play    # reads the game data, draws, exits
+```
+
+`BF_PROMPT_SHEET=<file.png>` is read first thing in `main` (`play_prompt_sheet.rs`): no window, no
+settings file, no map; `BF_PROMPT_SHEET_SCALE` is the pixels a screen unit gets (2 by default: a
+3100 x 3700 picture; 1 gives the 640 x 480 screen's own size). The sheet is drawn in code on a
+CPU canvas with the game's own cells (the body font's records `BODY14` and `BODY12` on h_e4e4d2f4,
+the icon font's on h_0b630034 and h_0e233fad), placed as the hint lines (`triggers::hints`) and
+the legends (`mission::endmenu::legend`) place them, and blended on the stored sRGB values as the
+console does. It shows, on a dark and on a bright background side by side:
+
+* **The ticket's three lines** ("Press [Esc] for game options." and "Hold [E] to activate panel."
+  as hint lines, 14 points, c0 d7 ff over 0a 0a 0a at half; "[Enter] Accept" as a legend, 12
+  points, 153 209 251 over black) in each candidate and with the game's own glyph where the key is
+  (START, X, A).
+* **A table of every key the demo binds** (E Q R G V Z B I C M H, Tab, Space, Esc, Enter,
+  Backspace, Shift, Ctrl, 1-4, the four arrows, the two mouse buttons, the wheel), in each
+  candidate at both sizes. The arrows twice (a triangle drawn in code, and the icon font's own
+  arrows K M O Q tinted: cells read from the records 0x3c6920 and 0x3c5fe8) and the mouse buttons
+  twice (their names "LMB" "RMB" "Wheel" in a cap, and a small mouse with the button marked:
+  both are the note's 3.4 options).
+* **The game's pad glyphs** at both sizes, and **decision 4** of the note (White and Black on a
+  modern pad's LB and RB, START and BACK as Menu and View, and the triggers as LT and RT) drawn
+  as each candidate under the game's art.
+
+The candidates (the note's 3.4):
+
+* **outlined cap**: a rounded box drawn from its distance field (a 1.25 unit outline, corner
+  radius 4.5 at the hint size and 4 at the legend's), the outline and the name in the line's own
+  colour, over the game's shadow (one unit down and right: half alpha at the hints, opaque black
+  at the legends). 20 units tall at the hint size (the line pitch), 17 at the legend's (the
+  12-point disc's cell); as wide as the name's ink plus 6 (5) each side, at least square. The cap
+  stands where the pad glyph does (3 units down at the hint size, 1 at the legend's), the words 4
+  units after it as after a glyph (the legends too: the game's disc has its own margin).
+* **filled cap**: the same, filled in the line's colour, the name in the shadow's dark (0a 0a 0a
+  and black), no shadow on the name.
+* **bracketed**: "[Esc]" in the line's own words, with their shadow, no box.
+
+What the sheet shows (the developer's reading, for the choice): over the dark background all three
+read; over the bright one the game's own pale blue is thin (the bracketed text and the outlined
+cap fade, the pad glyphs keep their own colours), and the filled cap's dark name stays legible: the
+filled cap is the one that keeps its name on every background. The outlined cap's stroke is
+1.25 units, a pixel at 640 x 480.
+
+**The product owner's choice:** *to be filled in* (candidate, and decision 4: the game's ovals
+and START / BACK, or LB / RB / Menu / View in the cap; the mouse as names or drawn; the arrows
+drawn or the icon font's). Its numbers (the cap's height, padding, outline, colours) then go here
+and in the prompts' code (ticket 5).
+
+**Verified**: the sheet at scale 2 and 1, looked at over its crops (the lines, the keys, the
+arrows, the mouse, the pad table, both backgrounds); `cargo test` (the key list, the arrow
+mapping, the distance field); the demo's captures unchanged (tutorial and sdm_e34 at 90 frames,
+0 frames differing from main's build). **Not verified**: the caps in the game itself (ticket 5
+draws them: a nine-sliced image made at start-up, whose outline at 640 x 480 is one pixel), a
+pad's own look beside them, or any footage (the original has none).

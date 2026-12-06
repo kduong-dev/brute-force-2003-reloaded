@@ -72,9 +72,9 @@ const SAFE_IN: f32 = 3.0;
 /// The second line is this much lower full screen (0xcb37b: its +0x74 is 2).
 const LINE_STEP: f32 = 20.0;
 /// The gap between the glyph and the text: +0x70, 4.0 (FUN_000c9b10), added by FUN_000ca000.
-const GLYPH_GAP: f32 = 4.0;
+pub(crate) const GLYPH_GAP: f32 = 4.0;
 /// The glyph stands this much lower than the words (FUN_000ca000 sets its +6 to 3).
-const GLYPH_DROP: f32 = 3.0;
+pub(crate) const GLYPH_DROP: f32 = 3.0;
 /// A line just shown blinks this long (s): the handler sets +0x78 to at least 3.0 (0x207b3f).
 const BLINK_TIME: f32 = 3.0;
 /// The blink: shown while the fraction of BLINK_RATE x 0.5 x the timer is under a half
@@ -82,11 +82,11 @@ const BLINK_TIME: f32 = 3.0;
 const BLINK_RATE: f32 = 4.0;
 /// The words' colour: bytes c0 d7 ff (0x4a5ca0, set by 0xc9c0a; the draw's ARGB puts +0x38 red,
 /// +0x3a green, +0x39 blue). take04 measures 200-212, 215-228, 251-255.
-const TEXT_COLOUR: [u8; 3] = [0xC0, 0xD7, 0xFF];
+pub(crate) const TEXT_COLOUR: [u8; 3] = [0xC0, 0xD7, 0xFF];
 /// The words' shadow: 1 unit down and right in 0a 0a 0a at half the line's alpha (FUN_000c99d0:
 /// alpha x 128). The console blends in stored sRGB values, Bevy's UI in linear light: a dark
 /// shadow at a share p is drawn at 1 - (1 - p)^2.2 (as play_stealth.rs `srgb_alpha`).
-const SHADOW_COLOUR: [u8; 3] = [10, 10, 10];
+pub(crate) const SHADOW_COLOUR: [u8; 3] = [10, 10, 10];
 const SHADOW_SHARE: f32 = 0.5;
 /// "Press " and "Hold " (string ids h_ff43bc83 and h_1cc51f04: FUN_000ca000 for kinds 1 and 2).
 const S_PRESS: u32 = 0xFF43_BC83;
@@ -115,9 +115,9 @@ const S_CANNOT_PICK_UP: u32 = 0x0FF8_5D29;
 const PROMPT_STEP: f32 = 20.0;
 /// The button icon font's atlas, h_0b630034 (256 x 512; FUN_000cd5d0 registers its 16-point
 /// record with v x 0.5 + 0.684).
-const ICON_ATLAS: u32 = 0x0B63_0034;
+pub(crate) const ICON_ATLAS: u32 = 0x0B63_0034;
 /// The icon font's 16-point line height (the record 0x3c6920's +4): a glyph's cell is one more.
-const ICON_LINE: f32 = 21.0;
+pub(crate) const ICON_LINE: f32 = 21.0;
 /// The icon font's 16-point glyphs the hint lines use, 'A' to 'J' (the record 0x3c6920 from its
 /// +0x1c, 0x18 bytes each, read from default.xbe): the cell's corners on the atlas in pixels (u x
 /// 256, (v x 0.5 + 0.68359375) x 512 - 1), then the offset, width and advance. A, B, C, D are the
@@ -129,7 +129,7 @@ const ICON_LINE: f32 = 21.0;
 /// tall on a 512 atlas; so these are a row higher than the record's. take03 / take04 show it: the
 /// top row of START's and BACK's letters drawn, no stray texel of the row below, the discs' top
 /// three rows cut (take04's B disc 30 px, 20 rows).
-const ICON_GLYPHS: [(char, f32, f32, f32, f32, i8, u8, u8); 10] = [
+pub(crate) const ICON_GLYPHS: [(char, f32, f32, f32, f32, i8, u8, u8); 10] = [
     ('A', 40.16, 371.09, 63.25, 393.17, 1, 22, 22),
     ('B', 64.25, 371.09, 87.34, 393.17, 1, 22, 22),
     ('C', 88.35, 371.09, 111.44, 393.17, 1, 22, 22),
