@@ -17,9 +17,14 @@
 //!    four times faster, the wheel (no menu open) the speed. The tools act at the mouse pointer
 //!    (the ray through it, `Tools::pointer`), where their see-through copies follow it; with no
 //!    pointer (the cursor off the window, BF_BACKGROUND) at the crosshair's place, marked with a
-//!    small cross. A click on the tools' panel isn't one in the world. The panel lists the keys
-//!    (H hides it). Esc closes a menu and does nothing else: no key but F5 leaves edit mode, and
+//!    small cross. Esc closes a menu and does nothing else: no key but F5 leaves edit mode, and
 //!    Backspace (leaving for the front end) wants a second press (play.rs `back_to_menu`).
+//!  - **The screen** (play_editor_screen.rs, #520): the toolbar, the tools' browser (each tool's
+//!    list, search and options) and the status bar, mouse first; the keys stay as shortcuts. A
+//!    click, the right button or the wheel over it is the screen's, never the world's, and the
+//!    world's pointer holds where it was while the cursor is over it (`edit_input`), the cross
+//!    marking it there. With no tool open the browser shows the help below (`help_text`; H or the
+//!    toolbar's Help hides it).
 //!  - **The tools** (`TOOLS`, the registry): a key and the menu it opens (P scenery, O objects,
 //!    N NPCs, T squad, Y sky, U music, L the level to build on, [ the gallery of unused pictures);
 //!    `open_tools` opens and closes them, in both modes, and the edit mode's help lists them. One key
@@ -223,10 +228,16 @@ impl Editor {
     pub(super) fn flying(&self) -> bool {
         self.flight.is_some()
     }
+
+    /// Whether the help shows (H switches it): the editor's screen shows it in its browser with no
+    /// tool open (play_editor_screen.rs).
+    pub(super) fn help_on(&self) -> bool {
+        self.help
+    }
 }
 
-/// The edit mode's help, shown in the tools' panel with no menu open (play_testtools.rs
-/// `show_panel`).
+/// The edit mode's help, shown in the editor's screen's browser with no tool open
+/// (play_editor_screen.rs), a line to a row.
 #[derive(Resource, Default)]
 pub(super) struct EditText(pub(super) String);
 
@@ -370,13 +381,10 @@ fn log_placements(placements: &Placements) {
 #[derive(Component)]
 pub(super) struct PlacedId(pub(super) u32);
 
-/// The edit mode's status line (the tools' messages; the HUD's message line is hidden there).
+/// The pointer's cross, where the cursor doesn't show (pub(super): `edit_view`, which draws it, is
+/// the editor's screen's to order after).
 #[derive(Component)]
-struct EditStatus;
-
-/// The pointer's cross, where the cursor doesn't show.
-#[derive(Component)]
-struct PointerMark;
+pub(super) struct PointerMark;
 
 /// The editor: its state (EditorMode::Edit at the start with `--edit`), the switches, its input,
 /// the registry's keys, the placements' life, its help and its view. In a test session only.
@@ -470,24 +478,15 @@ fn set_capture(windows: &mut Query<&mut Window, With<PrimaryWindow>>, capture: b
 }
 
 /// A map starts: nothing placed, no switch or flight under way, the edit camera from before
-/// dropped (it was another map's); the edit mode's status line and pointer cross made. Starting
-/// in edit mode (`--edit`, or a level switch while editing): the squad leaves at once, the edit
-/// camera behind and above the start.
+/// dropped (it was another map's); the pointer cross made (the tools' messages show on the editor's
+/// screen's status bar, play_editor_screen.rs). Starting in edit mode (`--edit`, or a level switch
+/// while editing): the squad leaves at once, the edit camera behind and above the start.
 #[allow(clippy::too_many_arguments)]
 fn start_map(mut commands: Commands, mode: Res<State<EditorMode>>, mut editor: ResMut<Editor>, mut placements: ResMut<Placements>,
              mut tools: ResMut<Tools>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut hits: ResMut<AiHits>,
              mut windows: Query<&mut Window, With<PrimaryWindow>>) {
     *placements = Placements::default();
     *editor = Editor { help: editor.help, ..default() };
-    commands.spawn((
-        EditStatus,
-        Text::new(""),
-        TextFont { font_size: 15.0, ..default() },
-        TextColor(Color::srgba(1.0, 1.0, 1.0, 0.92)),
-        TextLayout::new_with_justify(JustifyText::Center),
-        Node { position_type: PositionType::Absolute, bottom: Val::Px(10.0), left: Val::Px(0.0), right: Val::Px(0.0), display: Display::None,
-               ..default() },
-    ));
     let mark = commands.spawn((PointerMark, Visibility::Hidden,
                                Node { position_type: PositionType::Absolute, width: Val::Px(0.0), height: Val::Px(0.0), ..default() })).id();
     for (left, top, width, height) in [(-MARK_HALF, -MARK_THICK * 0.5, MARK_HALF * 2.0, MARK_THICK), (-MARK_THICK * 0.5, -MARK_HALF, MARK_THICK, MARK_HALF * 2.0)] {
@@ -594,12 +593,15 @@ fn to_play(mut commands: Commands, mut editor: ResMut<Editor>, mut tools: ResMut
 
 /// The editor's input, before the tools read theirs: the mode's switch (F5, Shift+F5, the
 /// hooks); in edit mode the mouse (the right button held looks, the cursor hidden and put back
-/// on release), the pointer (`Tools::pointer`: the cursor's place, held while looking or off the
-/// window; the hook's), the wheel's speed with no menu open, and H (the help).
+/// on release), the pointer (`Tools::pointer`: the cursor's place, held while looking, off the
+/// window or over the editor's screen, whose `screen_input` runs before this and takes the
+/// clicks, the right button and the wheel over it; the hook's), the wheel's speed with no menu
+/// open, and H (the help).
 #[allow(clippy::too_many_arguments)]
-fn edit_input(keys: Res<ButtonInput<KeyCode>>, mouse: Res<ButtonInput<MouseButton>>, scroll: Res<bevy::input::mouse::AccumulatedMouseScroll>,
-              mode: Res<State<EditorMode>>, mut next: ResMut<NextState<EditorMode>>, mut editor: ResMut<Editor>, mut tools: ResMut<Tools>,
-              script: Res<Script>, player: Res<Player>, mut windows: Query<&mut Window, With<PrimaryWindow>>) {
+pub(super) fn edit_input(keys: Res<ButtonInput<KeyCode>>, mouse: Res<ButtonInput<MouseButton>>, scroll: Res<bevy::input::mouse::AccumulatedMouseScroll>,
+                         mode: Res<State<EditorMode>>, mut next: ResMut<NextState<EditorMode>>, mut editor: ResMut<Editor>, mut tools: ResMut<Tools>,
+                         script: Res<Script>, player: Res<Player>, mut windows: Query<&mut Window, With<PrimaryWindow>>,
+                         screen: Res<super::editor_screen::EditorScreen>) {
     let edit = *mode.get() == EditorMode::Edit;
     tools.edit = edit;
     for hook in &script.now {
@@ -630,6 +632,9 @@ fn edit_input(keys: Res<ButtonInput<KeyCode>>, mouse: Res<ButtonInput<MouseButto
             let cursor = if super::background::on() || looking { None } else { w.cursor_position() };
             if let Some(p) = editor.test_pointer {
                 tools.pointer = Some(Vec2::new(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0));
+            } else if screen.over {
+                // (over the editor's screen: the world's pointer stays where it last was, so the
+                // copy waits there and F5 plays from there)
             } else if let Some(c) = cursor.or(editor.look_from.filter(|_| looking)) {
                 tools.pointer = Some(ndc(c));
             }
@@ -694,27 +699,35 @@ fn track(mut placements: ResMut<Placements>, squad: Res<Squad>, roots: Query<&Pl
     }
 }
 
-/// The edit mode's help (see `EditText`): the camera's keys, the registry's tools, the NPC keys,
-/// F5, and what's placed; with H, one line.
+/// How many of the registry's tools the help names on a line (the editor's screen's browser is
+/// 300 px wide: three keys and names fit; the demo's).
+const HELP_TOOLS_A_LINE: usize = 3;
+
+/// The edit mode's help (see `EditText`), short lines for the editor's screen's browser (its rows
+/// are cut to its width): the camera's keys, the registry's tools by key, the NPC keys, F5, the
+/// search, and what's placed. Empty with the help hidden (H) or out of edit mode.
 fn help_text(tools: Res<Tools>, editor: Res<Editor>, placements: Res<Placements>, mut text: ResMut<EditText>) {
     let mut s = String::new();
-    if tools.edit {
-        s += "EDIT MODE   (F5: play from here)\n";
-        if editor.help {
-            s += "look: hold the right mouse button\n";
-            s += "fly: WASD   up / down: E / Q (or Space / Ctrl)\n";
-            s += &format!("Shift: faster   wheel: speed ({:.1} m/s)\n", tools.speed);
-            for t in &TOOLS {
-                s += &format!("{}  {}: {}\n", t.key_name, t.name, t.about);
-            }
-            let at = aim_word(&tools);
-            s += &format!("J / ; / ' / Delete: the NPC under {at}: team / fight / follow the leader / remove\n");
-            s += "Home: put back the pickups taken (the grid's, and the placed ones)\n";
-            s += &format!("F5: play from {at} (Shift+F5: from the map's start)\n");
-            s += "Esc: close a menu   H: hide this help   Backspace twice: leave\n";
-        } else {
-            s += "H: help\n";
+    if tools.edit && editor.help {
+        s += "look: hold the right mouse button\n";
+        s += "fly: WASD   up / down: E / Q\n";
+        s += "   (or Space / Ctrl)\n";
+        s += &format!("Shift: faster   wheel: speed ({:.1} m/s)\n", tools.speed);
+        s += "tools: the bar above, or their keys:\n";
+        for line in TOOLS.chunks(HELP_TOOLS_A_LINE) {
+            let words: Vec<String> = line.iter().map(|t| format!("{}  {}", t.key_name, t.name)).collect();
+            s += &format!("   {}\n", words.join("     "));
         }
+        let at = aim_word(&tools);
+        s += &format!("J ; ' Delete: the NPC under {at}\n");
+        s += "   (team, fight, follow the leader, remove)\n";
+        s += "Home: put back the pickups taken\n";
+        s += &format!("F5: play from {at}\n");
+        s += "Shift+F5: play from the map's start\n";
+        s += "/: search the open tool's list\n";
+        s += "Esc: close a tool   H: hide this help\n";
+        s += "Backspace twice: leave\n";
+        s += "\n";
         s += &placements.summary();
     }
     if text.0 != s {
@@ -724,15 +737,16 @@ fn help_text(tools: Res<Tools>, editor: Res<Editor>, placements: Res<Placements>
 
 /// The editor's view each frame: the camera's flight between the modes; the HUD and the controls
 /// panel hidden in edit mode (and while the camera flies down to play); in edit mode the stand-in
-/// at the edit camera with the hooks' clock running on, the status line, the pointer's cross
-/// where the cursor doesn't show, and the mark of where F5 puts the squad (no menu open).
+/// at the edit camera with the hooks' clock running on, the pointer's cross where the cursor doesn't
+/// show (and where the world's pointer waits while the cursor is over the editor's screen), and the
+/// mark of where F5 puts the squad (no menu open). The tools' messages are the screen's status
+/// bar's (play_editor_screen.rs).
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-fn edit_view(time: Res<Time>, mut editor: ResMut<Editor>, tools: Res<Tools>, mut player: ResMut<Player>, status: Res<UsePanel>,
-             mut hidden: ResMut<super::hud::HudHidden>,
-             mut cam: Query<&mut Transform, With<MainCamera>>, windows: Query<&Window, With<PrimaryWindow>>,
-             mut hud: Query<&mut Visibility, (Or<(With<super::hud::HudRoot>, With<Hud>)>, Without<PointerMark>)>,
-             mut line: Query<(&mut Text, &mut Node), (With<EditStatus>, Without<PointerMark>)>,
-             mut mark: Query<(&mut Node, &mut Visibility), (With<PointerMark>, Without<EditStatus>)>, mut gizmos: Gizmos) {
+pub(super) fn edit_view(time: Res<Time>, mut editor: ResMut<Editor>, tools: Res<Tools>, mut player: ResMut<Player>,
+                        mut hidden: ResMut<super::hud::HudHidden>, screen: Res<super::editor_screen::EditorScreen>,
+                        mut cam: Query<&mut Transform, With<MainCamera>>, windows: Query<&Window, With<PrimaryWindow>>,
+                        mut hud: Query<&mut Visibility, (Or<(With<super::hud::HudRoot>, With<Hud>)>, Without<PointerMark>)>,
+                        mut mark: Query<(&mut Node, &mut Visibility), With<PointerMark>>, mut gizmos: Gizmos) {
     let dt = frame_dt(&time);
     // the flight: from where the view set off to the mode's own camera, eased in and out
     if let Some(f) = editor.flight.as_mut() {
@@ -759,18 +773,10 @@ fn edit_view(time: Res<Time>, mut editor: ResMut<Editor>, tools: Res<Tools>, mut
             *v = want;
         }
     }
-    if let Ok((mut text, mut node)) = line.single_mut() {
-        let s = status.message.as_ref().filter(|_| tools.edit).map_or(String::new(), |m| m.0.clone());
-        let display = if s.is_empty() { Display::None } else { Display::Flex };
-        if node.display != display {
-            node.display = display;
-        }
-        if text.0 != s {
-            text.0 = s;
-        }
-    }
-    // the cross: in edit mode where the cursor doesn't show (looking, or none)
-    let cursor = windows.single().is_ok_and(|w| w.cursor_options.visible && w.cursor_position().is_some()) && !super::background::on();
+    // the cross: in edit mode where the cursor doesn't show (looking, or none), or isn't the world's
+    // pointer (over the editor's screen)
+    let cursor = windows.single().is_ok_and(|w| w.cursor_options.visible && w.cursor_position().is_some()) && !super::background::on()
+        && !screen.over;
     if let Ok((mut node, mut v)) = mark.single_mut() {
         let want = if tools.edit && !cursor { Visibility::Inherited } else { Visibility::Hidden };
         if *v != want {

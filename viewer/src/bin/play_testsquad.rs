@@ -622,12 +622,15 @@ fn fill_presets(list: &mut Presets, game: &Game) {
 /// why not; BF_TOOLS_LOG prints it. A press of V by a character with no skill says so (a type of
 /// its own). A predefined squad (a hook, Enter or a click on one of its rows) is its four slots
 /// put one after the other through the same steps as a single slot (#339), the message and the
-/// log then saying the squad.
+/// log then saying the squad. In edit mode its list, pick and slots are the editor's screen's too
+/// (play_editor_screen.rs `ToolLists`): a row clicked there is taken as Enter takes it (the type
+/// into the slot, or the squad into all four), a slot's button picks the slot, the last empties
+/// it; a click in the world does nothing (the product owner's choice, #520).
 #[allow(clippy::too_many_arguments)]
 fn squad_menu(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, scroll: Res<AccumulatedMouseScroll>, mut tools: ResMut<Tools>,
               script: Res<Script>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut roster: ResMut<Roster>, mut menu: ResMut<Menu>,
-              (mut hits, mut status, mode): (ResMut<AiHits>, ResMut<UsePanel>, Res<Mode>), game: Res<GameData>, mut npcs: ResMut<NpcList>,
-              mut presets: ResMut<Presets>, mut text: ResMut<SquadText>) {
+              (mut hits, mut status, mode, mut seam): (ResMut<AiHits>, ResMut<UsePanel>, Res<Mode>, ResMut<super::editor_screen::ToolLists>),
+              game: Res<GameData>, mut npcs: ResMut<NpcList>, mut presets: ResMut<Presets>, mut text: ResMut<SquadText>) {
     fill_npc_list(&mut npcs, &game.0);
     fill_presets(&mut presets, &game.0);
     let (types, squads) = (&npcs.0, &presets.0);
@@ -678,6 +681,23 @@ fn squad_menu(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, scroll: R
     }
     let open = tools.panel == Panel::Squad;
     let rows = squads.len() + types.len();
+    // the editor's screen's requests: a row is the pick, and a click on it takes it as Enter does; a
+    // slot's button picks the slot, the last empties it as Delete does
+    let (want, press) = seam.of(Panel::Squad).take();
+    if let Some(ask) = want.filter(|a| a.row() < rows) {
+        menu.pick = row(ask.row(), squads.len());
+        if matches!(ask, super::editor_screen::Ask::Click(_)) {
+            asks.push(match menu.pick {
+                Row::Squad(i) => Ask::Squad(i),
+                Row::Type(i) => Ask::Slot(menu.slot, Some(types[i].1)),
+            });
+        }
+    }
+    match press {
+        Some(k) if k < SQUAD => menu.slot = k,
+        Some(SQUAD) => asks.push(Ask::Slot(menu.slot, None)),
+        _ => {}
+    }
     if open && rows > 0 {
         let step = |k: KeyCode| keys.just_pressed(k) as i32;
         let wheel = if scroll.delta.y < 0.0 { 1 } else if scroll.delta.y > 0.0 { -1 } else { 0 };
@@ -685,7 +705,8 @@ fn squad_menu(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, scroll: R
         let at = (position(menu.pick, squads.len()).min(rows - 1) as i32 + d).rem_euclid(rows as i32) as usize;
         menu.pick = row(at, squads.len());
         menu.slot = (menu.slot as i32 + step(KeyCode::ArrowRight) - step(KeyCode::ArrowLeft)).rem_euclid(SQUAD as i32) as usize;
-        if keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter) || tools.click {
+        // (in edit mode a click in the world takes nothing: the rows are clicked on the editor's screen)
+        if keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter) || (tools.click && !tools.edit) {
             asks.push(match menu.pick {
                 Row::Squad(i) => Ask::Squad(i),
                 Row::Type(i) => Ask::Slot(menu.slot, Some(types[i].1)),
@@ -805,6 +826,24 @@ fn squad_menu(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, scroll: R
     // (V with no skill: a type of its own has none, the menu's doing)
     if keys.just_pressed(KeyCode::KeyV) && player.skill.data.is_none() && !player.dead && !player.stand_in {
         status.message = Some((format!("{} has no special skill", display_name(&player, &game.0)), MESSAGE_TIME));
+    }
+    // the editor's screen: the squad's types, the predefined squads (their members to search by),
+    // the other types under where they're defined; the pick; a button a slot, the slot picked lit
+    if tools.edit && open {
+        let tool = seam.of(Panel::Squad);
+        tool.rows_of("squad", rows, || squads.iter().map(|p| {
+            let members: Vec<String> = p.slots.iter().flatten().map(|&k| short_name(k, &game.0)).collect();
+            super::editor_screen::ListRow { label: p.name.clone(), category: "predefined squads".into(), detail: String::new(),
+                                            keys: format!("{} {} {} {}", p.place, p.library, p.aliases.join(" "), members.join(" ")) }
+        }).chain(super::testtools::type_rows(&game.0, types)).collect());
+        tool.pick = (rows > 0).then(|| position(menu.pick, squads.len()).min(rows - 1));
+        let button = |text: String, on: bool| super::editor_screen::ToolButton { text, on };
+        let buttons = (0..SQUAD).map(|c| button(format!("{} {}", c + 1, title(CHARACTERS[c])), c == menu.slot))
+            .chain([button("Empty it (Delete)".into(), false)]).collect();
+        let who = roster.0[menu.slot].map_or("(empty)".to_string(), |k| short_name(k, &game.0));
+        let lead = if menu.slot == player.character { ", leads at F5" } else { "" };
+        tool.show(buttons, format!("slot {} ({}'s place): {who}{lead}\na row: into the slot (a squad: all four)", menu.slot + 1,
+                                   title(CHARACTERS[menu.slot])));
     }
     let label_of = |k: u32| label(k, types, &game.0);
     let short_of = |k: u32| short_name(k, &game.0);

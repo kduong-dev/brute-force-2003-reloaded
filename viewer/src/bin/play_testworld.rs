@@ -28,7 +28,9 @@
 //!    so.
 //!
 //! Up / Down or the wheel picks in each menu, a click or Enter takes the pick; the key again or
-//! Esc closes it.
+//! Esc closes it. In the map editor's edit mode the menus are on its screen (play_editor_screen.rs,
+//! #520): a row clicked there takes it (the level menu's is picked, and its button loads it), and a
+//! click in the world takes nothing.
 
 use std::sync::{mpsc::Receiver, Mutex};
 
@@ -526,13 +528,17 @@ enum Pick {
 }
 
 /// The menus (Y, U, L: their keys are the tool registry's, `editor::open_tools`) and their
-/// hooks: picking, and asking for a sky, a bank or a switch.
+/// hooks: picking, and asking for a sky, a bank or a switch. In edit mode their lists, picks and
+/// buttons are the editor's screen's too (play_editor_screen.rs `ToolLists`, `publish`): a row
+/// clicked there is taken as Enter takes it (the sky shown, the music played), but in the level
+/// menu, where it's the pick and the menu's button loads it; a click in the world takes nothing
+/// (the product owner's choice, #520).
 #[allow(clippy::too_many_arguments)]
 fn world_menus(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
                scroll: Res<AccumulatedMouseScroll>, mut tools: ResMut<Tools>, mut world: ResMut<World>, mut lists: ResMut<Lists>,
                script: Res<Script>, current: Res<CurrentMap>, game: Res<GameData>, mut status: ResMut<UsePanel>,
                mut next: ResMut<NextState<AppState>>, mut clear: ResMut<ClearColor>, skies: Query<Entity, With<SkyLayer>>,
-               music: Query<Entity, With<super::LevelMusic>>) {
+               music: Query<Entity, With<super::LevelMusic>>, mut seam: ResMut<super::editor_screen::ToolLists>) {
     // (a plain reference, so the track lists and the picks can be borrowed side by side)
     let world = &mut *world;
     // the scan's lists, once in
@@ -636,11 +642,12 @@ fn world_menus(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
     if tools.panel != Panel::Music {
         world.tracks = None;
     }
-    // the open menu's keys
+    // the open menu's keys (in edit mode a click in the world takes nothing: the rows are clicked on
+    // the editor's screen)
     let step = |k: KeyCode| keys.just_pressed(k) as i32;
     let wheel = if scroll.delta.y < 0.0 { 1 } else if scroll.delta.y > 0.0 { -1 } else { 0 };
     let d = step(KeyCode::ArrowDown) - step(KeyCode::ArrowUp) + wheel;
-    let take = keys.just_pressed(KeyCode::Enter) || tools.click;
+    let take = keys.just_pressed(KeyCode::Enter) || (tools.click && !tools.edit);
     // (Shift with the pick opens a bank's tracks instead of playing its mix)
     let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
     let back = keys.just_pressed(KeyCode::Escape) || std::mem::take(&mut world.back);
@@ -649,25 +656,38 @@ fn world_menus(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         1 => Pick::Own,
         k => Pick::Level(list[k - 2]),
     };
+    // the editor's screen's requests (`publish` lists the rows and buttons): a row asked for is the
+    // pick (`row`, for the open menu's list of `n`), and one clicked is taken as Enter takes it
+    // (`clicked`), but in the level menu; a button pressed
+    let (want, press) = match tools.panel {
+        p @ (Panel::Sky | Panel::Music | Panel::Levels) => seam.of(p).take(),
+        _ => (None, None),
+    };
+    let row = |n: usize| want.map(|a| a.row()).filter(|&i| i < n);
+    let clicked = |n: usize| matches!(want, Some(super::editor_screen::Ask::Click(i)) if i < n);
     match tools.panel {
         Panel::Sky => {
             let n = lists.skies.len() + 2;
+            if let Some(i) = row(n) {
+                world.sky_pick = i;
+            }
             world.sky_pick = (world.sky_pick as i32 + d).rem_euclid(n as i32) as usize;
-            if take {
+            if take || clicked(n) {
                 sky = Some(pick_of(world.sky_pick, &lists.skies));
             }
         }
         // a bank's track list: Up / Down pick, Enter or a click plays the track alone, Esc or Backspace
-        // goes back to the banks (Left / Right and the banks' picks wait)
+        // goes back to the banks (Left / Right and the banks' picks wait); the screen's button goes back too
         Panel::Music if world.tracks.is_some() => {
             let (zone, pick) = world.tracks.clone().unwrap_or_default();
             let rows = world.track_lists.get(&zone);
             let n = rows.map_or(0, |r| r.len());
+            let pick = row(n).unwrap_or(pick);
             let pick = if n == 0 { 0 } else { (pick as i32 + d).rem_euclid(n as i32) as usize };
             world.tracks = Some((zone, pick));
-            if back {
+            if back || press == Some(0) {
                 world.tracks = None;
-            } else if take {
+            } else if take || clicked(n) {
                 bank = rows.and_then(|r| r.get(pick)).map(|t| Pick::Track(Box::new(t.clone())));
             }
         }
@@ -675,8 +695,19 @@ fn world_menus(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             let banks: Vec<usize> = lists.banks.iter().map(|b| b.0).collect();
             // (off, the map's own, the banks, then the bank tracks)
             let n = banks.len() + 2 + BANK_TRACKS.len();
+            if let Some(i) = row(n) {
+                world.music_pick = i;
+            }
             world.music_pick = (world.music_pick as i32 + d).rem_euclid(n as i32) as usize;
-            if take && shift {
+            // (the screen's first button is Shift+Enter, its others Left and Right; Shift with a row
+            // clicked is Shift+click)
+            let take = take || clicked(n);
+            step_bank += match press {
+                Some(1) => -1,
+                Some(2) => 1,
+                _ => 0,
+            };
+            if (take && shift) || press == Some(0) {
                 // (a bank's tracks: the picked bank's, else the map's own; not "off" or a bank track)
                 let zone = match world.music_pick {
                     0 => None,
@@ -698,10 +729,14 @@ fn world_menus(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             }
             step_bank += step(KeyCode::ArrowRight) - step(KeyCode::ArrowLeft);
         }
+        // (a row clicked on the screen is only the pick: the screen's button loads it, as Enter does)
         Panel::Levels => {
             let n = lists.levels.len().max(1);
+            if let Some(i) = row(lists.levels.len()) {
+                world.level_pick = i;
+            }
             world.level_pick = (world.level_pick as i32 + d).rem_euclid(n as i32) as usize;
-            if take {
+            if take || press == Some(0) {
                 switch = Some(world.level_pick);
             }
         }
@@ -884,6 +919,9 @@ fn world_menus(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
     }
     // (Esc closes the menu unless a track list is open: it only goes back, `camera_tool`)
     tools.submenu = tools.panel == Panel::Music && world.tracks.is_some();
+    if tools.edit {
+        publish(&mut seam, tools.panel, world, &lists, &current.0);
+    }
     // a switch: the map goes (end_play), the next loads (start_switch)
     if let Some(i) = switch {
         let to = lists.levels[i].clone();
@@ -893,6 +931,75 @@ fn world_menus(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         tools.panel = Panel::None;
         commands.insert_resource(Switch { to, from: current.0.clone(), rx: None, failed: vec![] });
         next.set(AppState::Switching);
+    }
+}
+
+/// The open world menu as the editor's screen shows it (play_editor_screen.rs `ToolLists`), each
+/// frame in edit mode: its rows (the levels under the level list's groups, the test map and the
+/// menus' own rows first under no heading; a bank with its tracks' names to search by; a bank's track
+/// list by place, with each track's role and length), its pick, its buttons (the music menu's
+/// Shift+Enter, Left and Right, its track list's back; the level menu's load) and what's shown or
+/// playing now.
+fn publish(seam: &mut super::editor_screen::ToolLists, panel: Panel, world: &World, lists: &Lists, map: &str) {
+    use super::editor_screen::{ListRow, ToolButton};
+    let level = |i: usize| {
+        let e = &lists.levels[i];
+        let label = if e.zone == "flat" { e.title.clone() } else { format!("{}  {}", e.zone, e.title) };
+        ListRow { label, category: if e.group == "test" { String::new() } else { e.group.to_string() }, ..default() }
+    };
+    let plain = |label: String| ListRow { label, ..default() };
+    let button = |text: String| ToolButton { text, on: false };
+    match panel {
+        Panel::Sky => {
+            let tool = seam.of(Panel::Sky);
+            let n = lists.skies.len() + 2;
+            tool.rows_of("sky", n, || [plain("none".into()), plain(format!("this map's own ({map})"))].into_iter()
+                .chain(lists.skies.iter().map(|&i| level(i))).collect());
+            tool.pick = Some(world.sky_pick.min(n - 1));
+            let loading = world.sky_loading.as_ref().map_or(String::new(), |l| format!("   (loading {})", l.0));
+            let listing = if lists.scanned { "" } else { "\n(listing the levels' skies...)" };
+            tool.show(vec![], format!("now: {}{loading}{listing}", world.sky));
+        }
+        Panel::Music => {
+            let tool = seam.of(Panel::Music);
+            let loading = world.music_loading.as_ref().map_or(String::new(), |l| format!("   (loading {})", l.0));
+            match &world.tracks {
+                Some((zone, pick)) => {
+                    let rows = world.track_lists.get(zone);
+                    let n = rows.map_or(0, |r| r.len());
+                    tool.rows_of(&format!("tracks:{zone}"), n, || rows.map_or(vec![], |r| r.iter().enumerate().map(|(k, t)| ListRow {
+                        label: format!("{k:>2}  {}", t.name),
+                        detail: format!("{} {:.0} s", kind_word(t.kind), t.file.secs()),
+                        keys: t.sounds.iter().map(|id| format!("h_{id:08x}")).collect::<Vec<_>>().join(" "),
+                        ..default()
+                    }).collect()));
+                    tool.pick = (n > 0).then_some(*pick);
+                    tool.show(vec![button("Back to the banks (Esc)".into())], format!("{zone}.xwb's tracks: a row plays it alone\nnow: {}{loading}", world.music));
+                }
+                None => {
+                    let n = lists.banks.len() + 2 + BANK_TRACKS.len();
+                    let own = if map == "flat" { format!("this map's own (the test map's: {TEST_MUSIC})") } else { format!("this map's own ({map})") };
+                    tool.rows_of("music", n, || [plain("off".into()), plain(own)].into_iter()
+                        .chain(lists.banks.iter().map(|(i, names)| ListRow { keys: names.join(" "), ..level(*i) }))
+                        .chain(BANK_TRACKS.iter().map(|t| ListRow { label: t.name.into(), category: "bank tracks".into(), detail: format!("{:.0} s", t.secs),
+                                                                   keys: format!("{} h_{:08x}", t.banks.join(" "), t.sound) }))
+                        .collect());
+                    tool.pick = Some(world.music_pick.min(n - 1));
+                    let listing = if lists.scanned { "" } else { "\n(listing the music banks...)" };
+                    tool.show(vec![button("Its tracks (Shift+Enter)".into()), button("Previous (Left)".into()), button("Next (Right)".into())],
+                              format!("now: {}{loading}{listing}", world.music));
+                }
+            }
+        }
+        Panel::Levels => {
+            let tool = seam.of(Panel::Levels);
+            let n = lists.levels.len();
+            tool.rows_of("levels", n, || (0..n).map(level).collect());
+            tool.pick = (n > 0).then(|| world.level_pick.min(n - 1));
+            let to = lists.levels.get(world.level_pick).map_or(String::new(), |e| e.zone.clone());
+            tool.show(vec![button(format!("Load {to} (Enter)"))], format!("now: {map}\na row picks it; the button loads it (what's placed goes)"));
+        }
+        _ => {}
     }
 }
 

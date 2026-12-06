@@ -220,13 +220,22 @@ fn see_through(materials: &mut Assets<LevelMaterial>, m: &Handle<LevelMaterial>)
     materials.add(x)
 }
 
+/// A piece's size for the editor's screen's row: a tenth of a metre under 10 m, whole metres above
+/// (as `label`).
+fn size_word(p: &Piece) -> String {
+    if p.size < 10.0 { format!("{:.1} m", p.size) } else { format!("{:.0} m", p.size) }
+}
+
 /// The scenery menu (P, the tool registry's key) and its hooks: the list, picking, the
 /// see-through copy, loading and building the pieces wanted, placing them (each listed in the
-/// editor's `Placements`).
+/// editor's `Placements`). In edit mode its list, pick and the copy's options are the editor's
+/// screen's too (play_editor_screen.rs `ToolLists`): the pieces under their levels, a row clicked
+/// there the pick, whose copy follows the pointer, and a click in the world places it.
 #[allow(clippy::too_many_arguments)]
 fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut placements: ResMut<super::editor::Placements>,
                 scroll: Res<AccumulatedMouseScroll>, mut tools: ResMut<Tools>, player: Res<Player>, game: Res<GameData>, map: Res<MapLevel>,
-                script: Res<Script>, mut status: ResMut<UsePanel>, (mut lists, mut menu, mut text): (ResMut<Lists>, ResMut<Menu>, ResMut<SceneryText>),
+                script: Res<Script>, mut status: ResMut<UsePanel>,
+                (mut lists, mut menu, mut text, mut seam): (ResMut<Lists>, ResMut<Menu>, ResMut<SceneryText>, ResMut<super::editor_screen::ToolLists>),
                 (mut ghosts, mut gizmos): (Query<(&mut Transform, &mut Visibility), With<SceneryGhost>>, Gizmos),
                 placed: Query<&PlacedScenery>, mut assets: SceneAssets) {
     let log = std::env::var("BF_TOOLS_LOG").is_ok();
@@ -288,9 +297,17 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
         });
         lists.scan = Some(Mutex::new(rx));
     }
+    let n = lists.entries.len();
+    // the editor's screen's requests: a row is the pick, a button turns or moves the copy
+    let (want, press) = seam.of(Panel::Scenery).take();
+    if let Some(i) = want.map(|a| a.row()).filter(|&i| i < n) {
+        menu.pick = i;
+    }
+    if let Some(k) = press {
+        super::testtools::copy_button(k, &mut menu.yaw, &mut tools.air);
+    }
     let (origin, dir) = crosshair(&player, &tools);
     let spot = spot_at(origin, dir, tools.freecam.is_some(), tools.air);
-    let n = lists.entries.len();
     // the hooks' picks and placements, once the list is in
     if lists.scanned {
         if let Some((p, yaw)) = menu.want_pick.take() {
@@ -520,6 +537,33 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
     let s = if open { panel_text(&lists, menu, &tools, &placed) } else { String::new() };
     if text.0 != s {
         text.0 = s;
+    }
+    // the editor's screen: the pieces under their levels (the type, its size; its archetype and
+    // whether it has collision to search by), the pick, the copy's options and what's under way
+    if tools.edit && open {
+        let tool = seam.of(Panel::Scenery);
+        tool.rows_of("scenery", n, || lists.entries.iter().map(|&(l, p)| {
+            let (level, piece) = (&lists.levels[l], &lists.levels[l].pieces[p]);
+            super::editor_screen::ListRow {
+                label: format!("h_{:08x}", piece.kind),
+                category: format!("{}  {}", level.zone, level.title),
+                detail: size_word(piece),
+                keys: format!("h_{:08x} x{}{}", piece.archetype, piece.placed, if piece.solid { "" } else { " no collision" }),
+            }
+        }).collect());
+        tool.pick = (n > 0).then_some(menu.pick);
+        let at = super::testtools::aim_word(&tools);
+        let first = format!("turned {:.0} deg   {} placed on this map", menu.yaw.to_degrees(), menu.placed);
+        let second = if !lists.scanned {
+            "listing every level's scenery...".to_string()
+        } else if let Some((a, _)) = &menu.loading {
+            format!("loading {a}...")
+        } else if n > 0 && !menu.built.iter().any(|b| b.entry == menu.pick) {
+            format!("building ({})...", source(&lists, menu.pick).0)
+        } else {
+            format!("a click: placed {:.1} m along {at}, where it hangs", tools.air)
+        };
+        tool.show(super::testtools::copy_buttons(), format!("{first}\n{second}"));
     }
 }
 

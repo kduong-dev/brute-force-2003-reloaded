@@ -216,6 +216,7 @@ pub fn plugin(app: &mut App) {
     super::testpickups::plugin(app);
     super::testgallery::plugin(app);
     super::editor::plugin(app);
+    super::editor_screen::plugin(app);
     app.init_resource::<Rack>()
         .add_systems(OnEnter(AppState::Playing), spawn_test_map.after(setup).run_if(resource_exists::<TestMap>))
         .add_systems(Update, (toggle_instant_kill, suicide, restock, spin_rack).chain().after(update_player)

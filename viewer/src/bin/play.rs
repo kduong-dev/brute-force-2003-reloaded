@@ -1437,6 +1437,8 @@ mod testgallery;
 mod testfx;
 #[path = "play_editor.rs"]
 mod editor;
+#[path = "play_editor_screen.rs"]
+mod editor_screen;
 #[path = "play_menu.rs"]
 mod menu;
 #[path = "play_briefing.rs"]

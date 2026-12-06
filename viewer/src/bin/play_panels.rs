@@ -357,8 +357,9 @@ fn texture(cache: &mut PanelImages, game: &mut Game, images: &mut Assets<Image>,
 /// through what the game's blend does of what's under it (exactly, by the 2.2 power law), and its
 /// colour to a x c / a'^(1 / 2.2), what it adds over black. Over a bright background the sum
 /// comes out darker than the game's (the cross term is lost): an approximation. Opaque and clear
-/// texels are as they were.
-fn gamma_blend(px: &mut [u8]) {
+/// texels are as they were. The map editor's screen makes its frame pictures over the same way
+/// (play_editor_screen.rs `load_picture`).
+pub(crate) fn gamma_blend(px: &mut [u8]) {
     for t in px.chunks_exact_mut(4) {
         let a = t[3] as f32 / 255.0;
         if a <= 0.0 || a >= 1.0 {

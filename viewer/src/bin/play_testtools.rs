@@ -91,7 +91,10 @@
 //!  - F5: the map editor's edit mode (play_editor.rs, #191): the squad leaves the world and the
 //!    camera flies free (the right mouse button held looks), the tools acting at the mouse
 //!    pointer; F5 again plays from where the pointer is. The menus' keys are the editor's tool
-//!    registry's (`editor::TOOLS`), and what they put down is listed in its `Placements`.
+//!    registry's (`editor::TOOLS`), and what they put down is listed in its `Placements`. There
+//!    the menus show on the editor's screen (play_editor_screen.rs, #520) in place of this panel:
+//!    each publishes its list, pick and options to it (`editor_screen::ToolLists`) and takes the
+//!    rows and buttons clicked there; their keys work as before.
 //!  - Home: puts back every pickup taken on the map (play_testpickups.rs): the test map's grid
 //!    and the ones the object tool put down, each where it was. Taken pickups are gone for good,
 //!    as on a level; this is the test map's way to try them again.
@@ -233,8 +236,9 @@ impl FreeCam {
 }
 
 /// Which menu is open (Sky, Music, Levels: play_testworld.rs; Scenery: play_testscenery.rs;
-/// Squad: play_testsquad.rs; Gallery: play_testgallery.rs).
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+/// Squad: play_testsquad.rs; Gallery: play_testgallery.rs). The editor's screen keeps each one's
+/// list by it (play_editor_screen.rs `ToolLists`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Default, Debug)]
 pub(super) enum Panel {
     #[default]
     None,
@@ -460,6 +464,24 @@ pub(super) enum Hook {
     /// [: the gallery of unused pictures opens (play_testgallery.rs, #397), at a page if one is named
     /// (its number from 1, or a group's name: `testgallery::page_named`)
     Gallery(Option<String>),
+    /// the editor's screen (play_editor_screen.rs, #520; edit mode): a click on the toolbar's entry
+    /// of the tool named (`none`: the one open closes)
+    EditorTool(String),
+    /// the open tool's search box given this text
+    EditorSearch(String),
+    /// a click on the n-th row (from 0) of the open tool's list as the search leaves it, once the
+    /// list is in
+    EditorRow(usize),
+    /// a click on the open tool's n-th option button (from 0)
+    EditorOption(usize),
+    /// the open tool's list scrolled by this many lines (down for more than 0)
+    EditorScroll(i32),
+    /// the screen's pointer at this place of the window (px from its top left; None: no pointer):
+    /// what it hovers is marked
+    EditorHover(Option<Vec2>),
+    /// a left click at this place of the window (px from its top left), on whatever of the screen
+    /// is there
+    EditorClick(Vec2),
 }
 
 impl std::fmt::Debug for FreeCam {
@@ -570,6 +592,17 @@ impl std::fmt::Debug for FreeCam {
 ///  - BF_TEST_GALLERY=<s>[,<page>][;...]: [ (the gallery of unused pictures opens, play_testgallery.rs,
 ///    #397), at that page when one is named: its number from 1, or a group's name (`faces`).
 ///    Entries at later times page through it.
+///  - The editor's screen (play_editor_screen.rs, #520; edit mode only, else ignored with a line
+///    saying so): BF_EDITOR_TOOL=<s>,<tool> (a click on the toolbar's entry: `scenery`, `objects`,
+///    `npcs`, `squad`, `sky`, `music`, `level`, `gallery`, any case, a plural's s optional; `none`
+///    closes the one open), BF_EDITOR_SEARCH=<s>,<text> (the open tool's search box given the text;
+///    empty clears it), BF_EDITOR_ROW=<s>,<n> (a click on the n-th row from 0 of the list as the search
+///    leaves it, once the list is in: the pick, or for the squad, sky and music the row taken),
+///    BF_EDITOR_OPTION=<s>,<n> (a click on the n-th option button from 0), BF_EDITOR_SCROLL=<s>,<lines>
+///    (the list scrolled, down for more than 0), BF_EDITOR_HOVER=<s>,<x>,<y> (the screen's pointer at
+///    that place of the window, in pixels from its top left, as if the mouse were there; `off`: none)
+///    and BF_EDITOR_CLICK=<s>,<x>,<y> (a left click there, on the toolbar, a heading, a row, the search
+///    box or a button).
 ///
 /// Every hook but BF_TEST_LEVEL acts on one map of the session only (a switch would otherwise
 /// replay them on each map): the first, or the n-th with BF_TEST_ON_MAP=<n> (the tools on a map
@@ -830,6 +863,29 @@ fn read_hooks(map: usize) -> Vec<(f32, Hook)> {
     for e in entries("BF_TEST_GALLERY") {
         add(num(&e, 0), Some(Hook::Gallery(e.get(1).cloned())));
     }
+    // the editor's screen (play_editor_screen.rs): a search's text may hold commas (put back)
+    for e in entries("BF_EDITOR_TOOL") {
+        add(num(&e, 0), e.get(1).map(|t| Hook::EditorTool(t.clone())));
+    }
+    for e in entries("BF_EDITOR_SEARCH") {
+        add(num(&e, 0), Some(Hook::EditorSearch(e.get(1..).map_or(String::new(), |w| w.join(",")))));
+    }
+    for e in entries("BF_EDITOR_ROW") {
+        add(num(&e, 0), e.get(1).and_then(|n| n.parse().ok()).map(Hook::EditorRow));
+    }
+    for e in entries("BF_EDITOR_OPTION") {
+        add(num(&e, 0), e.get(1).and_then(|n| n.parse().ok()).map(Hook::EditorOption));
+    }
+    for e in entries("BF_EDITOR_SCROLL") {
+        add(num(&e, 0), e.get(1).and_then(|n| n.parse().ok()).map(Hook::EditorScroll));
+    }
+    for e in entries("BF_EDITOR_HOVER") {
+        let off = e.get(1).is_some_and(|x| x.eq_ignore_ascii_case("off"));
+        add(num(&e, 0), if off { Some(Hook::EditorHover(None)) } else { num(&e, 1).zip(num(&e, 2)).map(|(x, y)| Hook::EditorHover(Some(Vec2::new(x, y)))) });
+    }
+    for e in entries("BF_EDITOR_CLICK") {
+        add(num(&e, 0), num(&e, 1).zip(num(&e, 2)).map(|(x, y)| Hook::EditorClick(Vec2::new(x, y))));
+    }
     out.sort_by(|a, b| a.0.total_cmp(&b.0));
     out
 }
@@ -889,8 +945,9 @@ fn key_named(s: &str) -> Option<KeyCode> {
 /// needs no focus, which BF_BACKGROUND takes away from the real keyboard). The systems that read
 /// them in `PreUpdate` (the Squad Command menu's `menu_input`, the objectives menu, the panels)
 /// run after bevy_input has cleared the frame's presses, so they never see one: BF_TEST_COMMAND
-/// drives the squad menu (play_squad_menu.rs).
-fn press_keys(script: Res<Script>, mut keys: ResMut<ButtonInput<KeyCode>>, mut held: Local<Vec<KeyCode>>) {
+/// drives the squad menu (play_squad_menu.rs). The editor's screen reads the keys after it
+/// (play_editor_screen.rs `screen_input`), so a hook's Up / Down move its list as the keyboard's do.
+pub(super) fn press_keys(script: Res<Script>, mut keys: ResMut<ButtonInput<KeyCode>>, mut held: Local<Vec<KeyCode>>) {
     for k in held.drain(..) {
         keys.release(k);
     }
@@ -907,7 +964,9 @@ fn press_keys(script: Res<Script>, mut keys: ResMut<ButtonInput<KeyCode>>, mut h
 
 /// Keeps the player's camera, crouch and the mouse's capture as they are before `read_input`,
 /// and whether the left button clicked in the world (`Tools::click`): in play, not the click
-/// that captures the mouse; in edit mode (the mouse free), not one on the tools' panel.
+/// that captures the mouse; in edit mode (the mouse free), not one on the editor's screen
+/// (play_editor_screen.rs `screen_input` runs first and takes those off the input) or the tools'
+/// panel.
 pub(super) fn before_input(mut tools: ResMut<Tools>, player: Res<Player>, mouse: Res<ButtonInput<MouseButton>>,
                            windows: Query<&Window, With<PrimaryWindow>>, panel: Query<&bevy::ui::RelativeCursorPosition, With<ToolPanel>>) {
     let captured = windows.single().is_ok_and(|w| w.cursor_options.grab_mode != CursorGrabMode::None);
@@ -1256,16 +1315,48 @@ struct Spawn {
     placed: Option<bf_viewer::bf::character_type::Placement>,
 }
 
+/// The NPC menu's list as the editor's screen's rows (play_editor_screen.rs `ListRow`): a squad type
+/// by its name and with no category (first, under no heading), any other by its display name under
+/// where it's defined (`CharacterType::place`), with its HP at the right and its key to search by;
+/// two of a name in one place told apart by their keys, as the menu's labels are (`npc_list`). The
+/// squad menu's types too (play_testsquad.rs).
+pub(super) fn type_rows(game: &Game, types: &[(String, u32)]) -> Vec<super::editor_screen::ListRow> {
+    types.iter().map(|(label, k)| {
+        let key = format!("h_{k:08x}");
+        let t = game.character_type(*k);
+        let hp = t.map_or(String::new(), |t| format!("{} hp", t.hitpoints));
+        match (squad_of(*k), t) {
+            (OTHER, Some(t)) => {
+                let name = if label.ends_with(&key) { format!("{} {key}", game.type_label(*k)) } else { game.type_label(*k) };
+                super::editor_screen::ListRow { label: name, category: t.place(), detail: hp, keys: key }
+            }
+            _ => super::editor_screen::ListRow { label: label.clone(), category: String::new(), detail: hp, keys: key },
+        }
+    }).collect()
+}
+
+/// The NPC menu's settings as the editor's screen's buttons (play_editor_screen.rs `ToolButton`),
+/// each naming its key: the team (J), fight or dummy (;) and follow or stay (').
+fn npc_buttons(tools: &Tools) -> Vec<super::editor_screen::ToolButton> {
+    let button = |text: String, on: bool| super::editor_screen::ToolButton { text, on };
+    vec![button(format!("Team: {} (J)", side(tools.npc_team)), false),
+         button(if tools.npc_fight { "Fight (;)" } else { "Dummy (;)" }.into(), tools.npc_fight),
+         button(if tools.npc_follow { "Follow (')" } else { "Stay (')" }.into(), tools.npc_follow)]
+}
+
 /// The NPC menu (N: its key is the tool registry's, `editor::open_tools`) and the NPC keys (J,
 /// ; (B before: B is the Black button's Medkit shortcut everywhere now), ' (#364), Delete) and
 /// hooks: spawn, switch team, behaviour or follow, remove. Each NPC spawned is listed in the
 /// editor's `Placements` (its team, behaviour and follow kept up to date there), and one removed
-/// is struck off.
+/// is struck off. In edit mode its list, pick and settings are the editor's screen's too
+/// (play_editor_screen.rs `ToolLists`): a row clicked there is the pick (a click in the world
+/// spawns it), a button the setting's key.
 #[allow(clippy::too_many_arguments)]
 fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             scroll: Res<AccumulatedMouseScroll>, mut tools: ResMut<Tools>, mut player: ResMut<Player>, mut squad: ResMut<Squad>,
             mut hits: ResMut<AiHits>, script: Res<Script>, mut status: ResMut<UsePanel>, game: Res<GameData>, mut npcs: ResMut<NpcList>,
-            mut placements: ResMut<super::editor::Placements>, mut nav: ResMut<super::nav::Nav>) {
+            mut placements: ResMut<super::editor::Placements>, mut nav: ResMut<super::nav::Nav>,
+            mut seam: ResMut<super::editor_screen::ToolLists>) {
     fill_npc_list(&mut npcs, &game.0);
     let types = &npcs.0;
     let open = tools.panel == Panel::Npcs;
@@ -1273,6 +1364,17 @@ fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
     let mut acts: Vec<Hook> = vec![];
     if script.now.iter().any(|h| matches!(h, Hook::NpcMenu)) {
         tools.panel = if open { Panel::None } else { Panel::Npcs };
+    }
+    // the editor's screen's requests: a row is the pick, a button its setting's key
+    let (want, press) = seam.of(Panel::Npcs).take();
+    if let Some(i) = want.map(|a| a.row()).filter(|&i| i < types.len()) {
+        tools.npc_type = i;
+    }
+    match press {
+        Some(0) => tools.npc_team = if tools.npc_team == 0 { ENEMY_TEAM } else { 0 },
+        Some(1) => tools.npc_fight = !tools.npc_fight,
+        Some(2) => tools.npc_follow = !tools.npc_follow,
+        _ => {}
     }
     let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
     if open {
@@ -1442,6 +1544,15 @@ fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             _ => {}
         }
     }
+    // the editor's screen: the list, the pick, the settings and how many are out
+    if tools.edit && tools.panel == Panel::Npcs {
+        let tool = seam.of(Panel::Npcs);
+        tool.rows_of("npcs", types.len(), || type_rows(&game.0, types));
+        tool.pick = Some(tools.npc_type).filter(|&i| i < types.len());
+        let out = squad.0.iter().filter(|m| m.npc.is_some()).count();
+        let at = aim_word(&tools);
+        tool.show(npc_buttons(&tools), format!("{out} spawned: a click in the world spawns one\nJ ; ' Delete: the NPC under {at}"));
+    }
 }
 
 /// The test map's NPC "AI" (see the module's notes), in place of the squad AI: it stands where
@@ -1523,8 +1634,7 @@ fn catalogue(game: &Game, kits: &grenade::GrenadeKits) -> Vec<Entry> {
     let labels: Vec<String> = out.iter().map(|e| e.label.clone()).collect();
     for e in out.iter_mut() {
         if labels.iter().filter(|l| **l == e.label).count() > 1 {
-            let key = match e.kind { Kind::Pickup(k) | Kind::Weapon(k) | Kind::Breakable(k) | Kind::Body(k) | Kind::Ale(k) => k, Kind::Grenade(k) => k as u32 };
-            e.label = format!("{} h_{key:08x}", e.label);
+            e.label = format!("{} h_{:08x}", e.label, kind_key(e.kind));
         }
         if !e.lift.is_finite() || e.lift.abs() > 5.0 {
             e.lift = 0.0;
@@ -1664,8 +1774,41 @@ fn place(commands: &mut Commands, game: &mut Game, assets: &mut ModelAssets, pla
     spawn_parts(commands, game, assets, e, root, false);
 }
 
+/// An object entry's key: its type's, weapon's, effect's or ALE effect's hash, or a grenade's
+/// place in `GrenadeKits`.
+fn kind_key(k: Kind) -> u32 {
+    match k {
+        Kind::Pickup(k) | Kind::Weapon(k) | Kind::Breakable(k) | Kind::Body(k) | Kind::Ale(k) => k,
+        Kind::Grenade(k) => k as u32,
+    }
+}
+
+/// The copy's options as the editor's screen's buttons (play_editor_screen.rs `ToolButton`): its
+/// turn a wheel's notch either way (TURN_STEP) and its distance along the pointer a Shift + wheel's
+/// notch nearer or further (AIR_STEP). The scenery menu's too (play_testscenery.rs).
+pub(super) fn copy_buttons() -> Vec<super::editor_screen::ToolButton> {
+    let deg = TURN_STEP.to_degrees();
+    ["Turn -", "Turn +"].iter().map(|t| format!("{t}{deg:.0} (wheel)")).chain(["Nearer".to_string(), "Further".to_string()])
+        .map(|text| super::editor_screen::ToolButton { text, on: false }).collect()
+}
+
+/// A press of one of `copy_buttons` (0 and 1 turn it, 2 and 3 move it along the pointer) on a copy
+/// turned `yaw`, `air` m along the pointer.
+pub(super) fn copy_button(press: usize, yaw: &mut f32, air: &mut f32) {
+    match press {
+        0 => *yaw = wrap_angle(*yaw - TURN_STEP),
+        1 => *yaw = wrap_angle(*yaw + TURN_STEP),
+        2 => *air = (*air - AIR_STEP).clamp(AIR_RANGE.0, AIR_RANGE.1),
+        3 => *air = (*air + AIR_STEP).clamp(AIR_RANGE.0, AIR_RANGE.1),
+        _ => {}
+    }
+}
+
 /// The object menu (O: its key is the tool registry's, `editor::open_tools`): picking, the
 /// see-through copy at the crosshair, the wheel's turn, a click placing; and the placing hooks.
+/// In edit mode its list, pick and the copy's options are the editor's screen's too
+/// (play_editor_screen.rs `ToolLists`): a row clicked there is the pick, whose copy follows the
+/// pointer, and a click in the world places it.
 #[allow(clippy::too_many_arguments)]
 fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
                scroll: Res<AccumulatedMouseScroll>, mut tools: ResMut<Tools>, player: Res<Player>, mut game: ResMut<GameData>,
@@ -1673,14 +1816,25 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
                (mut ghosts, mut gizmos): (Query<(&mut Transform, &mut Visibility), With<Ghost>>, Gizmos),
                mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>,
                mut bindposes: ResMut<Assets<SkinnedMeshInverseBindposes>>,
-               (mut placements, mut shelf, mut bodies, mut effects): (ResMut<super::editor::Placements>, ResMut<super::testpickups::Shelf>,
-                                                                       ResMut<super::effects::BodyRequests>, ResMut<super::effects::EffectSpawns>)) {
+               (mut placements, mut shelf, mut bodies, mut effects, mut seam): (ResMut<super::editor::Placements>, ResMut<super::testpickups::Shelf>,
+                                                                                 ResMut<super::effects::BodyRequests>, ResMut<super::effects::EffectSpawns>,
+                                                                                 ResMut<super::editor_screen::ToolLists>)) {
     if list.0.is_empty() {
         let Some(kits) = kits else { return };
         list.0 = catalogue(&game.0, &kits);
         println!("test tools: {} objects to place", list.0.len());
     }
     let n = list.0.len();
+    // the editor's screen's requests: a row is the pick, a button turns or moves the copy
+    let (want, press) = seam.of(Panel::Objects).take();
+    if let Some(i) = want.map(|a| a.row()).filter(|&i| i < n) {
+        tools.object = i;
+    }
+    if let Some(k) = press {
+        let (mut yaw, mut air) = (tools.yaw, tools.air);
+        copy_button(k, &mut yaw, &mut air);
+        (tools.yaw, tools.air) = (yaw, air);
+    }
     let mut assets = ModelAssets { meshes: &mut meshes, materials: &mut materials, images: &mut images, bindposes: &mut bindposes };
     let log = std::env::var("BF_TOOLS_LOG").is_ok();
     let mut click = false;
@@ -1817,6 +1971,23 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             gizmos.circle(Isometry3d::new(p + Vec3::Y * 0.02, flat), MARK_RING, DROP_MARK);
         }
     }
+    // the editor's screen: the list by group, the pick, the copy's options and where it goes
+    if tools.edit && open && n > 0 {
+        let tool = seam.of(Panel::Objects);
+        // (a pickup with no name is labelled by its hash after a space: `catalogue`)
+        tool.rows_of("objects", n, || list.0.iter().map(|e| super::editor_screen::ListRow {
+            label: e.label.trim().to_string(), category: e.group.to_string(), detail: String::new(), keys: format!("h_{:08x}", kind_key(e.kind)),
+        }).collect());
+        tool.pick = Some(tools.object);
+        let at = aim_word(&tools);
+        let how = match list.0[tools.object].kind {
+            Kind::Body(_) => "a click: on the controlled character, again off".to_string(),
+            Kind::Ale(_) => format!("a click: played once at {at}"),
+            k if tools.freecam.is_some() => format!("a click: placed {:.1} m along {at} ({})", tools.air, if drops(k) { "drops" } else { "hangs" }),
+            _ => format!("a click: placed on the ground at {at}"),
+        };
+        tool.show(copy_buttons(), format!("turned {:.0} deg\n{how}", tools.yaw.to_degrees()));
+    }
 }
 
 /// Walking over a grenade put on the ground takes it: one more of its type, up to the type's
@@ -1905,22 +2076,22 @@ fn spawn_panel(mut commands: Commands) {
     ));
 }
 
-/// What the panel shows: the free camera's keys, or the open menu (the sky, music and level
+/// What the panel shows in play: the free camera's keys, or the open menu (the sky, music and level
 /// menus' text from play_testworld.rs, the scenery menu's from play_testscenery.rs, the squad
-/// menu's from play_testsquad.rs, the gallery's from play_testgallery.rs); in edit mode with no
-/// menu open, the editor's help (play_editor.rs).
+/// menu's from play_testsquad.rs, the gallery's from play_testgallery.rs). Hidden in edit mode, where
+/// the editor's screen shows the tools and the help (play_editor_screen.rs).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn show_panel(tools: Res<Tools>, list: Res<Catalogue>, npcs: Res<NpcList>, squad: Res<Squad>, world: Res<super::testworld::WorldText>,
-              scenery: Res<super::testscenery::SceneryText>, help: Res<super::editor::EditText>, slots: Res<super::testsquad::SquadText>,
+              scenery: Res<super::testscenery::SceneryText>, slots: Res<super::testsquad::SquadText>,
               pictures: Res<super::testgallery::GalleryText>, mut panel: Query<(&mut Text, &mut Node), With<ToolPanel>>) {
     let Ok((mut text, mut node)) = panel.single_mut() else { return };
     let mut s = String::new();
-    if tools.edit && tools.panel == Panel::None {
-        s += &help.0;
-    } else if tools.freecam.is_some() && !tools.edit {
+    if tools.freecam.is_some() && !tools.edit {
         s += "FREE CAMERA   (F: back)\nmouse: look   WASD: fly\nSpace / Ctrl (E / Q): up / down   Shift: faster\nleft click: teleport to the crosshair\nright click: teleport under the camera\n";
     }
-    match tools.panel {
+    // (edit mode's: the editor's screen)
+    let shown = if tools.edit { Panel::None } else { tools.panel };
+    match shown {
         Panel::Npcs => {
             if !s.is_empty() {
                 s += "\n";
