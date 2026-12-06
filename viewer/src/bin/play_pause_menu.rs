@@ -320,6 +320,15 @@ impl Pulse {
         }
     }
 
+    /// FUN_000b2110 with both of its colours: each channel, alpha too, `a + (int)((b - a) x time /
+    /// period)`. The slider's two blocks are such (FUN_00109bd0: 140 140 180 255 to 200 200 220 100
+    /// lit, 60 60 80 255 to 90 90 110 160 unlit; the OPTIONS screen, play_settings_menu.rs).
+    pub fn mix(&self, a: [u8; 4], b: [u8; 4]) -> [u8; 4] {
+        let k = self.time / PULSE_PERIOD;
+        let channel = |from: u8, to: u8| (from as i32 + ((to as i32 - from as i32) as f32 * k) as i32) as u8;
+        [channel(a[0], b[0]), channel(a[1], b[1]), channel(a[2], b[2]), channel(a[3], b[3])]
+    }
+
     /// FUN_000b2110: the colour now, each channel `a + (int)((b - a) x time / period)` with b a
     /// channel of `a` halved and truncated (FUN_000ee5c0); alpha stays.
     pub fn colour(&self, a: [u8; 4]) -> [u8; 4] {
@@ -981,7 +990,7 @@ fn spinner_entry(entries: &[u32], inverted: bool) -> u32 {
 /// A row's text colour now (FUN_000ef3a0): `color-normal` when it isn't selected; selected, its
 /// pulse block's colour (the item's +0x28 bit 4, on unless the style says
 /// `enable-selection-pulse="false"`, `pulses`) else `color-selected` as it is.
-fn row_colour(on: bool, pulses: bool, pulse: &Pulse, normal: [u8; 4], selected: [u8; 4]) -> [u8; 4] {
+pub(crate) fn row_colour(on: bool, pulses: bool, pulse: &Pulse, normal: [u8; 4], selected: [u8; 4]) -> [u8; 4] {
     match (on, pulses) {
         (false, _) => normal,
         (true, true) => pulse.colour(selected),

@@ -169,9 +169,9 @@ pub fn install(world: &mut World, data: FontData) {
 
 /// A line of text in a record, placed on the 640 x 480 screen of its parent (a node the size of
 /// the screen): its text (`^cN` picks colour N of `colours`), where (x by `across`; y its top),
-/// its shadow's colour (drawn one unit down and right first), its glyphs' alpha and its scale
-/// (FUN_000ccd20's: every offset, cell and advance times it). Rebuilt when any of it but the
-/// alpha changes, which its glyphs take as they are (`draw`).
+/// its shadow's colour (drawn one unit down and right first), its glyphs' alpha and brightness
+/// and its scale (FUN_000ccd20's: every offset, cell and advance times it). Rebuilt when any of it
+/// but the alpha and the brightness changes, which its glyphs take as they are (`draw`).
 #[derive(Component, Clone)]
 pub struct RecordText {
     pub text: String,
@@ -181,11 +181,16 @@ pub struct RecordText {
     pub colours: Vec<Color>,
     pub shadow: Option<Color>,
     pub across: Across,
-    /// what's drawn: (text, x, y, scale bits) and the alpha, to tell when to rebuild
+    /// what's drawn: (text, x, y, scale bits), the alpha and the brightness, to tell when to rebuild
     drawn: Option<(String, u32, u32, u32)>,
     drawn_alpha: f32,
+    drawn_bright: f32,
     /// the alpha all its glyphs are drawn at (a fade)
     pub alpha: f32,
+    /// what its glyphs' red, green and blue are multiplied by (1: their own colours). A menu's
+    /// color-anim h_17494bb2 runs the colour itself from 0 0 0 0 up to the item's, so a text fading
+    /// in by it darkens as well as clears (play_campaign_menus.rs `animate`, #507's decision D7)
+    pub bright: f32,
     /// the scale (1: the record's own size)
     pub scale: f32,
 }
@@ -202,9 +207,24 @@ impl RecordText {
 #[derive(Component)]
 struct Glyph(Color);
 
+/// A glyph's colour as drawn: its own (`Glyph`) with its red, green and blue times `bright` (in the
+/// sRGB values a menu's colours are given in, as the game's colour blocks step their bytes:
+/// FUN_000b2110) and its alpha times `alpha`. At a brightness of 1 the colour is the plain one,
+/// untouched, so the texts that don't fade by it draw as they did.
+fn shade(colour: Color, alpha: f32, bright: f32) -> Color {
+    let c = if bright == 1.0 {
+        colour
+    } else {
+        let s = colour.to_srgba();
+        Color::srgba(s.red * bright, s.green * bright, s.blue * bright, s.alpha)
+    };
+    c.with_alpha(c.alpha() * alpha)
+}
+
 /// A record text's node (see RecordText): absolute, the whole screen, its glyphs inside it.
 pub fn record_text(text: &str, x: f32, y: f32, record: &'static Record, colours: Vec<Color>, shadow: Option<Color>, across: Across) -> impl Bundle {
-    (RecordText { text: text.to_string(), x, y, record, colours, shadow, across, drawn: None, drawn_alpha: 1.0, alpha: 1.0, scale: 1.0 },
+    (RecordText { text: text.to_string(), x, y, record, colours, shadow, across, drawn: None, drawn_alpha: 1.0, drawn_bright: 1.0, alpha: 1.0, bright: 1.0,
+                  scale: 1.0 },
      Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px(0.0), width: Val::Percent(100.0), height: Val::Percent(100.0),
             ..default() })
 }
@@ -225,15 +245,15 @@ pub fn plugin(app: &mut App) {
             .before(bevy::render::view::VisibilitySystems::VisibilityPropagate));
 }
 
-/// Rebuild the glyphs of each record text that changed, or give them its new alpha (see
-/// RecordText).
+/// Rebuild the glyphs of each record text that changed, or give them its new alpha and brightness
+/// (see RecordText).
 fn draw(mut commands: Commands, images: Res<FontImages>, mut texts: Query<(Entity, &mut RecordText, Option<&Children>)>,
         mut glyphs: Query<(&Glyph, &mut ImageNode)>) {
     for (e, mut t, children) in &mut texts {
         // (a number the placing code computed that isn't finite is 0 and logged once, #349)
         let what = |t: &RecordText, field: &str| format!("record text {:?}'s {field}", t.text);
-        if !(t.x.is_finite() && t.y.is_finite() && t.scale.is_finite() && t.alpha.is_finite()) {
-            // (x and y to 0, the scale and the alpha to 1)
+        if !(t.x.is_finite() && t.y.is_finite() && t.scale.is_finite() && t.alpha.is_finite() && t.bright.is_finite()) {
+            // (x and y to 0, the scale, the alpha and the brightness to 1)
             if !t.x.is_finite() {
                 t.x = super::ui_guard::finite_with(|| what(&t, "x"), t.x);
             }
@@ -248,14 +268,19 @@ fn draw(mut commands: Commands, images: Res<FontImages>, mut texts: Query<(Entit
                 super::ui_guard::finite_with(|| what(&t, "alpha"), t.alpha);
                 t.alpha = 1.0;
             }
+            if !t.bright.is_finite() {
+                super::ui_guard::finite_with(|| what(&t, "bright"), t.bright);
+                t.bright = 1.0;
+            }
         }
         let want = (t.text.clone(), t.x.to_bits(), t.y.to_bits(), t.scale.to_bits());
         if t.drawn.as_ref() == Some(&want) {
-            if t.drawn_alpha != t.alpha {
+            if t.drawn_alpha != t.alpha || t.drawn_bright != t.bright {
                 t.drawn_alpha = t.alpha;
+                t.drawn_bright = t.bright;
                 for &c in children.into_iter().flatten() {
                     if let Ok((g, mut node)) = glyphs.get_mut(c) {
-                        node.color = g.0.with_alpha(g.0.alpha() * t.alpha);
+                        node.color = shade(g.0, t.alpha, t.bright);
                     }
                 }
             }
@@ -264,6 +289,7 @@ fn draw(mut commands: Commands, images: Res<FontImages>, mut texts: Query<(Entit
         let Some(image) = images.of(t.record) else { continue };
         t.drawn = Some(want);
         t.drawn_alpha = t.alpha;
+        t.drawn_bright = t.bright;
         commands.entity(e).despawn_related::<Children>();
         let width = t.record.measure(&t.text) * t.scale;
         // (FUN_000ccd20: right-aligned or centred lines start on a whole unit)
@@ -272,7 +298,7 @@ fn draw(mut commands: Commands, images: Res<FontImages>, mut texts: Query<(Entit
             Across::Right => (t.x - width).floor(),
             Across::Centre => (t.x - width * 0.5).floor(),
         };
-        let look = Look { image: &image, rec: t.record, alpha: t.alpha, scale: t.scale };
+        let look = Look { image: &image, rec: t.record, alpha: t.alpha, bright: t.bright, scale: t.scale };
         if let Some(s) = t.shadow {
             spawn_glyphs(&mut commands, e, &look, &t.text, left + 1.0, t.y + 1.0, &[s]);
         }
@@ -280,11 +306,12 @@ fn draw(mut commands: Commands, images: Res<FontImages>, mut texts: Query<(Entit
     }
 }
 
-/// How a line's glyphs are drawn: the atlas, the record, the alpha and the scale.
+/// How a line's glyphs are drawn: the atlas, the record, the alpha, the brightness and the scale.
 struct Look<'a> {
     image: &'a Handle<Image>,
     rec: &'a Record,
     alpha: f32,
+    bright: f32,
     scale: f32,
 }
 
@@ -293,7 +320,7 @@ struct Look<'a> {
 /// offset, less half a unit. `colours[0]` is the text's colour, `^cN` picks colour N (a single
 /// colour, a shadow's, stays).
 fn spawn_glyphs(commands: &mut Commands, parent: Entity, look: &Look, text: &str, x: f32, y: f32, colours: &[Color]) {
-    let (image, rec, alpha, k) = (look.image, look.rec, look.alpha, look.scale);
+    let (image, rec, alpha, bright, k) = (look.image, look.rec, look.alpha, look.bright, look.scale);
     let chars: Vec<char> = text.chars().collect();
     let mut pen = x;
     let mut colour = colours.first().copied().unwrap_or(Color::WHITE);
@@ -331,7 +358,7 @@ fn spawn_glyphs(commands: &mut Commands, parent: Entity, look: &Look, text: &str
                     let (left, top) = (pen - 0.5, y - 0.5);
                     let (cw, ch) = ((w as f32 + 1.0) * k, (rec.line + 1.0) * k);
                     commands.spawn((ImageNode { rect: Some(Rect::new(u0.max(0.0), v0.max(0.0), u1, v1)),
-                                                color: colour.with_alpha(colour.alpha() * alpha), ..ImageNode::new(image.clone()) },
+                                                color: shade(colour, alpha, bright), ..ImageNode::new(image.clone()) },
                                     Glyph(colour),
                                     Node { position_type: PositionType::Absolute, left: Val::Percent(left / 6.4), top: Val::Percent(top / 4.8),
                                            width: Val::Percent(cw / 6.4), height: Val::Percent(ch / 4.8), ..default() },

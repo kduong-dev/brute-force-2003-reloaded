@@ -69,7 +69,8 @@
 //!    warm-up, so a front-end capture that goes on through a briefing into a level has it running
 //!    from there), through `ResMut<Settings>` as a screen would: the way to try a key's change, the
 //!    notification and the saving before a screen exists. A test hook, so a run with it is a test
-//!    run. (The OPTIONS screen, #507, will have front-end captures: it needs a clock that runs there.)
+//!    run. (The OPTIONS screen, #507, didn't need one that runs there: its front-end captures drive it
+//!    with play_menu.rs's `BF_MENU_PRESS`, and the log gives its changes at t 0.00.)
 //!  * the keys' own hooks: `BF_MUSIC_VOLUME`, `BF_WINDOW_MONITOR`, `BF_AIM_INVERT` (`Key::hook`).
 
 use std::io::{Read, Write};
@@ -1179,8 +1180,8 @@ pub fn load() -> Loaded {
 /// `BF_MENU_FRAMES=80`, where `BF_TEST_SETTINGS=master=0.5@0;speech=0.2@1;music=0.3@2` made only the
 /// first change): changes timed after 0 don't happen there. A front-end capture that goes on through a
 /// briefing into a level has the clock running from the level's warm-up on. The OPTIONS screen (#507)
-/// has front-end captures that stay in the front end: it needs a clock that runs there (the hook's, or
-/// this one's, changed for it).
+/// didn't need it to run there: its front-end captures drive it with play_menu.rs's `BF_MENU_PRESS`,
+/// on the menu's own clock, and the log gives its changes at t 0.00.
 #[derive(Resource)]
 struct RunClock {
     /// seconds of the run so far

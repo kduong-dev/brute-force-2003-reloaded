@@ -7,8 +7,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
 * **Main menu.** CAMPAIGN, MULTIPLAYER, EDITOR, OPTIONS, CREDITS, opening on CAMPAIGN (take01 at
   2 s), with the selected word white over a faint, larger echo, and its description beside the
   logo. CAMPAIGN leads to the campaign path, MULTIPLAYER to a submenu of DEATHMATCH and SQUAD
-  DEATHMATCH (below), EDITOR to the map editor, CREDITS to the credits; OPTIONS isn't in the demo
-  (the error sound). **This is not the game's list.** The game's main menu is CAMPAIGN,
+  DEATHMATCH (below), EDITOR to the map editor, OPTIONS to the settings (#507, below), CREDITS to
+  the credits. **This is not the game's list.** The game's main menu is CAMPAIGN,
   DEATHMATCH, SQUAD DEATHMATCH, OPTIONS, CREDITS (game-options `h_f228042f`, take01), with
   DEATHMATCH and SQUAD DEATHMATCH leading to its mode panels. The demo departs from it twice, both
   the product owner's choices: it groups the two deathmatch modes under MULTIPLAYER (#310), and it
@@ -161,6 +161,110 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   in the game's font records with their own animations; START on JOIN CAMPAIGN starts a new
   campaign on the tutorial at the difficulty chosen (its movies, LOADING, the zone). Each screen,
   what it draws and what's stubbed (profiles and saves are #27): [mission.md](mission.md).
+* **OPTIONS** (#507, Settings 2 of the settings epic #8: `play_settings_menu.rs`). The main
+  menu's OPTIONS (the game's word, `h_1eb07ca1`) opens the demo's settings screen, with the select
+  sound alone. Its rows read and write `Settings` ([settings.md](settings.md)): a change applies
+  and is saved at once, and Back only leaves, to the main menu on OPTIONS. The research and the
+  measurements are `todo/settings-epic/507-spec.md` (takes 01-03 of the game's OPTIONS, AUDIO
+  PREFERENCES and PROFILE OPTIONS pages) and the code's rules the analyst's `507-code-answers.md`,
+  which wins where the two differ.
+  * **The game's**: OPTIONS' (`h_fdbbd519`) panel `h_e462c760`, its typed title "OPTIONS"
+    (`h_08e79db2` at (90, 50), style `h_189b1ae9`) and its legends A Select (86, 410) and B Back
+    (242, 410); PROFILE OPTIONS' (`h_edfe1721`) row grid: a label right-aligned in (80, y) 200 × 20
+    (style `h_f0430e46`, body 14), its control in (300, y) 180 × 20 (style `h_f6c52bd1`),
+    y = 130 + 30 k, six rows above the description line (74, 308) 456 × 64 (style `h_15405823`, body
+    12, 153 209 251), and the X legend "Reset to defaults" (400, 410).
+    * **The slider** (FUN_00109bd0): twenty segments (180 − 76) × 0.05 = 5.2 wide, 4 apart, the
+      box's height; segment i lit while i × 0.05 is under the value by more than 1e-6 (0x109d68,
+      0x3a4fb8). Lit 140 140 180 255, unlit 60 60 80 255; on the selected row both run to 200 200
+      220 100 and 90 90 110 160 and back, 0.5 s a way (FUN_000b2070's colour blocks, restarted
+      when the row is selected: 0x109ec0). The Xbox blends those alphas in the stored (sRGB)
+      values, so the segments are drawn whole in the colour that blend gives over the panel
+      (21 68 114, measured between take02's segments, 14.0-18.0 s): the lit bar dims to 91 120 156
+      at the trough (take02 16.53: 95 119 153) and the unlit to 64 82 111 (17.6, near its trough:
+      64 81 111). Bevy's own blend, in linear light, had the lit trough at 134 147 184, hardly
+      below the peak (#507's review). The limits of one fixed panel colour (#507's third review):
+      the movie behind the panel moves it ±5-15 levels under the bar (and it is about 10 levels
+      brighter at the bar's left end), which the game's segments show through at their alpha;
+      the demo's are opaque, so they don't shimmer with it. A second row's panel is darker
+      (15 57 107), so #508's second slider, mixed over the first row's 21 68 114, will be about 5
+      levels bright at its trough. Blending the segments over the panel in the stored (sRGB)
+      values as they are drawn (a material of their own) would settle both: a possible follow-up.
+      Left / Right step 0.05 within 0-1,
+      the change sound `h_1dffc5a1` each step; at an end nothing happens and nothing plays
+      (0x109e20 doesn't take the press). take02: 20 lit at 1.0, 10 at 0.5, 1 at 0.05, none at 0.
+    * **The text-spinner** (0x10c410): the value centred in the box, on the selected row the
+      style's arrow `h_158f87c1` at its own 32 × 32 at the box's left end and mirrored at its right
+      (their colour block restarted on selection: 0x10c600). Left / Right step round the values
+      both ways (FUN_0010c7d0), the change sound when the value changed. A toggle is an ON / OFF
+      spinner (the game has no checkbox).
+    * **The rows' colours**: the selected row's label and value pulse between color-selected and
+      half of it, a cycle a second (FUN_000b2110), the others stand in color-normal (FUN_000ef3a0);
+      a row's pulse carries on when it's selected again (0x10071e). The screen opens with every
+      pulse at its peak and the first row selected (0x100d10).
+    * **Up / Down** wrap round the rows with the move sound `h_ed2b5e99` (0x100250 through
+      FUN_000ffca0 / FUN_000ffc40: every menu's list wraps). **A held direction repeats** on the
+      menu's one timer (FUN_000ffeb0 from the input 0x100510): a step in the press's frame, then
+      waits of 0.25, 0.225, 0.2 … 0.075 and 0.05 s from then on (0.25 − 0.025 n, at least 0.05),
+      the timer set to the wait, not added to; nothing held resets it, and a direction changing
+      keeps the pace. A tab's opening resets it too, as each of the game's pages is a menu of its
+      own whose constructor (FUN_000ff7b0) zeroes the timer. A full sweep of the slider takes
+      2.135 s in the game, 2.27 s at a capture's 15 frames a second (each wait ends on a whole
+      frame).
+    * **X** resets every row of the tab at once, with no question and no sound, the selection
+      kept and nothing sliding (0x1063b0; take03 93.7-94.1).
+    * **The description line** follows the selected row (and a spinner's value: FUN_00104fd0) and
+      swaps at once; it fades in only as the screen (or a tab) opens, its colour run up from black
+      with its alpha over 0.5 s (the color-anim `h_17494bb2`, below).
+    * **The title** types at 0.125 s a letter, its first at +0.125 s, and each letter clicks
+      (FUN_0010a880 sends `h_f97ceaf0`: the sound `h_f3a5b12b`; seven clicks for "OPTIONS").
+    * **B** has no sound of its own: the main menu's opening sounds play as it comes back
+      (take02 91.4).
+  * **The demo's own** (the product owner's decisions D1-D8 in the spec, 2026-12-06):
+    * **The tabs** (D2, D6, D8). The game goes a page deeper (its OPTIONS page lists PROFILE
+      OPTIONS, AUDIO PREFERENCES ...); the demo has one screen with a strip of tabs at (80, 100),
+      20 units apart, in OPTIONS' button style `h_ea5acf71` (body 14, normal 30 110 150, selected
+      215 236 251, a black shadow), the open tab selected with the select-anim's echo, the strip
+      fading in with the screen; the echo carries on from where it was when the screen is made
+      again for a change of row or value. The words are the demo's: AUDIO, VIDEO, GAMEPLAY, CONTROLS,
+      LANGUAGE. A tab without rows isn't shown, nor the strip with fewer than two: today AUDIO
+      (Music Volume) and GAMEPLAY (AIMING). Q / E (the pad's LB / RB) open the tab before or after,
+      round, with the move sound: the rows swap at once, the first row selected with its pulse at
+      the peak, the description fading in again, the title not typing again.
+    * **The value beside a slider** (D3): "50%", left-aligned at x 488 on the row, in the control's
+      style and the row's colours (the game shows no number).
+    * **A** (D1): on a spinner it steps on (round, the change sound), on a slider it gives the
+      error sound `h_e47668bc`. The game has neither: its A is Accept on every row (the label
+      button's FUN_00109660, the controller's FUN_00106020: the page's changes kept and the page
+      closed, the select sound `h_e6b8bf54` once), and its options pages never play the error sound.
+    * **One Back** (the PO's rule): every change is kept and saved at once. The game's A keeps a
+      page's changes ("Saving..."), its B throws them away (0x1060d0; take02 91.38).
+    * **R** for X on the keys (D5), and the right mouse button for Back.
+    * **AIMING's descriptions** (D4): "Move the mouse up to look up." / "Move the mouse up to look
+      down.", while AIMING turns the mouse's look; the game's, `h_145ef4b6` / `h_f6d84412`, speak of
+      the right thumbstick (#154).
+    * **The main menu's OPTIONS line**: "Change audio, video, gameplay and control settings." The
+      game's, `h_fb1175b6` "Create and edit profiles, view profile stats, or download new
+      content.", is about its profile pages.
+    * **A tab of more than six rows** scrolls a row at a time past an edge (the other end at once
+      after a wrap), marked by the game's listbox arrow `h_1cc0d333` at half its size at the rows'
+      left edge (not centred above and below as the listbox has it: the tab strip and the
+      description are in the way). No tab has seven rows before #510.
+    * **The mouse** (none under `BF_BACKGROUND`): pointing at a row selects it (in a frame the
+      cursor moved, so a still cursor doesn't fight the keys), a click on a spinner's arrow steps it
+      back or on (on its value: on), a click or a drag on a slider sets it (the segment under the
+      cursor, or the gap after it, lit with those before it: `slider_at`), hovering a tab shows it in
+      the selected colour and a click opens it, a click on a legend does its button's action, the
+      right button goes back, the wheel scrolls a tab with more rows than fit. The hit boxes are the
+      data's (a row x 80-480, the legends their items' boxes).
+  * **The rows** are `TABS` in `play_settings_menu.rs`: a `Row` is a label (`Say`, the game's
+    string or the demo's words), a control (`Control::Slider { get, set, show }` or
+    `Control::Spinner { choices, get, set }`, the getter and setter on `Settings`) and its
+    descriptions (one, or one per spinner value). Settings 3-8 (#508-#513) add their rows there.
+    Today: **Music Volume** (AUDIO PREFERENCES' row: label `h_1c102f8f`, description `h_1dab957f`;
+    `Settings::music`) and **AIMING** (PROFILE OPTIONS' first row: label `h_046fc94b`, STANDARD
+    `h_19b09350` / INVERTED `h_fb3623f4`; `Settings::aim_invert`). The menu's music doesn't follow
+    the slider while it plays (it reads the setting as a track starts; the live change is #508's).
 * **SELECT MISSION.** A carousel of the mode's maps (previous, current outlined, next) with the
   map's name, planet and description. The level list (`common/campaign-bf.xmb`) gives each map
   its kind (`Type`): `h_120785ef` deathmatch (the 7 arenas, mp*), `h_efb18d28` squad deathmatch
@@ -192,8 +296,9 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   the cover differs by 0.00 mean luma in all 14 frames; with the input stopped it was 10.9, 9.9, 7.1,
   1.7 ... down to 0 by frame 7: the character's first turn happening after the capture began).
   `BF_TEST_BACK=<n>` doesn't count the cover's frames (its number varies with the load): the docs'
-  DM recipe (`BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;b@12;b@13;b@14" BF_TEST_BACK=70
-  BF_MENU_FRAMES=260 BF_CAPTURE_FRAMES=100`) captures 11 map frames (main: 10), `BF_TEST_BACK=130`
+  DM recipe of the time (`BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;b@12;b@13;b@14" BF_TEST_BACK=70
+  BF_MENU_FRAMES=260 BF_CAPTURE_FRAMES=100`, before #420 put MATCH SETUP and JOIN between SELECT
+  MISSION and the map: today's is below) captured 11 map frames (main: 10), `BF_TEST_BACK=130`
   71 (main: 70), the same on every run: the one frame over is the frame main spends waiting for the
   character to load, which now falls behind the cover.
   The cover is UI, and bevy_ui's own pipeline (`ui_pipeline`) compiles on the first UI node drawn:
@@ -231,17 +336,21 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   is dim under it.
 * **Controls.** Arrows / WASD / d-pad move, Enter / Space / A select, Esc / Backspace / B back
   (Esc at the title quits); the pad's START selects too, but on JOIN CAMPAIGN, where it begins
-  (Enter or Space a second time does on the keyboard). The mouse points and clicks (on the main
-  menu, the MULTIPLAYER submenu and SELECT MISSION's carousel; not on the campaign path's screens).
+  (Enter or Space a second time does on the keyboard). On OPTIONS also R / the pad's X (reset the
+  tab) and Q / E / LB / RB (the tabs), a held direction repeating there. The mouse points and
+  clicks (on the main menu, the MULTIPLAYER submenu, SELECT MISSION's carousel and OPTIONS; not on
+  the campaign path's screens). No menu reads the left stick (the game's do: found in #507).
 
-All of it is the game's but the demo's own entries (MULTIPLAYER, EDITOR) and their words. The
+All of it is the game's but the demo's own entries (MULTIPLAYER, EDITOR), their words and OPTIONS'
+own parts (above). The
 front end itself is defined by `common/game-options-en.xmb`: its
 menus, item positions, menu-style colours and fonts, music player and `global-sounds` (menu
 event -> sound). The menu code in default.xbe sends the events: 0x1038e0, a control
 stepping its own value by one (the map carousel scrolling), sends `h_ebf26601` (-> `h_1dffc5a1`),
 `h_f06bc0ab` (A selected) or `menu_error`; 0x100250, the focus moving to the previous / next item
-(through 0xffb60's neighbours), sends `h_e29fd995` (-> `h_ed2b5e99`); a menu opening sends
-`h_f97ceaf0`. (`media/Sound.xsb` +
+(through 0xffb60's neighbours), sends `h_e29fd995` (-> `h_ed2b5e99`); a typing text sends
+`h_f97ceaf0` with each letter (FUN_0010a880: the typing click; read as "a menu opening" before
+#507). (`media/Sound.xsb` +
 `Wave.xwb`, with cues like DownloadComplete and CardPut, belong to the content-download UI.)
 
 | What | From |
@@ -255,12 +364,13 @@ stepping its own value by one (the map carousel scrolling), sends `h_ebf26601` (
 | SELECT MISSION | the panel h_e462c760 (7 splash_screen textures at alpha 180, at (66, 50)); the carousel's arrow h_158f87c1 stretched to 20 × 128 (the right one mirrored); title 153 209 251 in the heading font, no outline, typed; map name 153 209 251 (body font 16 pt); recommended players (dm-data `h_0398b8bf` min/max, `Recommended for %d - %d players.`; none on the squad deathmatch maps), planet and description 148 198 149 (14 pt) |
 | Loading screen | game-options' LOADING menu (`h_f6551df5`): a 256 × 256 ring at (192, 112) on black, four mirrored quarters of `h_06477be9` or `h_1ec0f086` (the ring with its big blocks on the diagonals / on the axes), shown in turn every 0.1 s (a capture), "LOADING" (`h_0f28682d`) in the heading font, no movie or music. Shown while the map loads, and (#311) on past it as the cover until the level's render pipelines have compiled |
 | Layout | game-options' item positions: words right-aligned in boxes ending at x 279 (main menu tops 100, 160, 220 (80 tall), then 320, 380 in the game; the demo's five one-line entries at 100, 160, 220, 280, 340: see Layout above); logo at its own 512 × 256 (title (194, 106), main (194, 18)); description box (312, 240) |
+| OPTIONS | OPTIONS (`h_fdbbd519`: panel, typed title, A / B legends, its buttons' style `h_ea5acf71` for the tabs) and PROFILE OPTIONS (`h_edfe1721`: the rows' grid and styles `h_f0430e46` / `h_f6c52bd1`, the description line `h_ff94ee41`, the X legend `h_e60f5016`); the slider's and the spinner's look from the code (FUN_00109bd0, 0x10c410: above); the rows' words from the string table (`h_1c102f8f` Music Volume:, `h_1dab957f`, `h_046fc94b` AIMING:, `h_19b09350`, `h_fb3623f4`) |
 | MULTIPLAYER submenu | CAMPAIGN TYPE's items (game-options `h_f9728897`: panel `h_ff6b96da`, typed title, the first two buttons and their descriptions, A / B legends; not its two heading bands), their places, styles, animations and sounds; the demo's own words for the title and the main menu's entry (`Say::Demo`), the game's for DEATHMATCH (`h_f4475e09`), SQUAD DEATHMATCH (`h_0e51acdd`) and their descriptions (`h_163f7c9d`, `h_1e9ff6eb`) |
-| Animations | translation-anim: items slide in from y 240 (0.25 s); color-anim: fade in (0.5 s); select-anim: the selected word's echo grows (from the word's middle) to 1.7× and fades from alpha 150 in 50 185 250 (0.5 s), then pulsing every 0.3 s while the word stays selected or hovered; the logo slides up from the title's place into the main menu; panel titles type out (0.125 s a letter); their sounds `h_e8ace091` / `h_e1abd007` (splash_screen) |
+| Animations | translation-anim: items slide in from y 240 (0.25 s); color-anim `h_17494bb2`: fade in (0.5 s), its colour run from 0 0 0 0 up to the item's, red, green, blue and alpha together (so a text darkens as well as clears: #507's D7, `fade_level`); select-anim: the selected word's echo grows (from the word's middle) to 1.7× and fades from alpha 150 in 50 185 250 (0.5 s), then pulsing every 0.3 s while the word stays selected or hovered; the logo slides up from the title's place into the main menu; panel titles type out (0.125 s a letter, the first at +0.125 s, each letter clicking: #507); their sounds `h_e8ace091` / `h_e1abd007` (splash_screen) |
 | Logo, title bar | splash_screen textures h_f1e0ac39, h_190a4ea7 |
 | Previews | the level list's `texture-name` (splash_screen) |
 | Music | `menu_dub1` in `ml-sounds/en/splash_screen-en.tgz` (the music player's sound `h_fa71a2f8`; `sounds/splash_screen.xwb` is an empty stub), looping at the sound entry's own `volume` 0.5 (`MUSIC_OWN_VOLUME`) times the `music` setting (default 1.0; #506, [settings.md](settings.md)): 0.5 at the default, as before |
-| Menu sounds | game-options' `global-sounds` (sounds-common): moving between words `h_ed2b5e99` (heard at both moves in a capture), carousel scrolling `h_1dffc5a1` (the code's value-stepping event, above), select `h_e6b8bf54`, can't `h_e47668bc`, menu opens `h_f3a5b12b`. Going back has no sound of its own: as in a capture, the menu it returns to plays its opening sounds (item slide `h_e8ace091`; the main menu also its logo slide `h_e1abd007`, the logo sliding down from the title's place each time) |
+| Menu sounds | game-options' `global-sounds` (sounds-common): moving between words `h_ed2b5e99` (heard at both moves in a capture), carousel scrolling `h_1dffc5a1` (the code's value-stepping event, above), select `h_e6b8bf54`, can't `h_e47668bc`, the typing click `h_f3a5b12b` (each letter of a typed title on the campaign path, the MULTIPLAYER submenu and OPTIONS, `play_campaign_menus.rs` `animate`; the title, main menu, SELECT MISSION and match screens still play it once as they open, their titles' typing not done). Going back has no sound of its own: as in a capture, the menu it returns to plays its opening sounds (item slide `h_e8ace091`; the main menu also its logo slide `h_e1abd007`, the logo sliding down from the title's place each time). Each plays at its library entry's volume (`h_eff0deab`, as the game's event player and the pause menu play them): the move 0.75, the change 0.85, the select 0.65, the error 1, the typing click 0.55, the item slide 0.75, the logo slide 0.8 (#507's review; every one played at 1 before) |
 | Background | `data/movies/menuBack.bik` |
 
 Bink can't be decoded here, so the background plays from JPEG frames made once with ffmpeg:
@@ -316,7 +426,7 @@ the menu screenshot hooks skip them too and count frames from the menu, unless `
 When the menu is skipped: whenever `BF_MAP` or a test hook (`BF_CAPTURE`, `BF_TEST_GOTO`, …) is
 set, or with `BF_NO_MENU=1` (`BF_MENU_PRESS` without `BF_MAP` shows it, with `BF_CAPTURE` too).
 Test hooks: `BF_MENU_SHOT=<file.png>` saves the menu and quits;
-`BF_MENU_SCREEN=title|main|multiplayer|setup|teams|members|dm|sdm|loading|editor` (or the
+`BF_MENU_SCREEN=title|main|multiplayer|setup|teams|members|dm|sdm|loading|editor|options` (or the
 campaign path's `campaign|profile|slot|name|difficulty|join`) with `BF_MENU_PICK=<n>` picks the
 screen and entry:
 `main`, the main menu: 0 CAMPAIGN, 1 MULTIPLAYER, 2 EDITOR, 3 OPTIONS, 4 CREDITS (**#310 moved
@@ -325,14 +435,16 @@ the MULTIPLAYER submenu: 0 DEATHMATCH, 1 SQUAD DEATHMATCH; `setup`, `teams` and 
 match's screens (#420: its two limits, its two teams' squads, its member; `BF_MENU_SQUAD=<n>`
 picks TEAM 1's squad); `dm` and `sdm`, SELECT MISSION of the
 deathmatch arenas / the squad deathmatch maps (as before #310), the pick being the map;
-`editor` is the main menu on EDITOR;
+`editor` is the main menu on EDITOR; `options`, the OPTIONS screen (#507) on the tab n (0 AUDIO
+.. 4 LANGUAGE; a tab without rows gives the first with);
 `BF_MENU_SHOT_FRAME=<n>` takes the shot at frame n (screenshots step a fixed 1/60 s a frame, to
 catch the animations); `BF_MENU_GO=1` plays the picked map (on `multiplayer`: the picked mode's
 first map), or on EDITOR opens the map editor (the screenshot hook runs on into it);
 `BF_MUTE=1` keeps the front end silent (#447: the menu music, the menu sounds and the opening
 and credits movies' sound start nothing; it was read only by the map's sound, so a muted run that
 reached the menus played the music on the PC), and `BF_SOUND_LOG=1` prints each front-end sound as
-`menu sound: menu music (BF_MUTE: not played)` (the movies' as `opening movie sound` and `credits
+`menu sound: menu music (BF_MUTE: not played)` (a menu sound as its id and volume,
+`menu sound: f3a5b12b vol 0.55`; the movies' as `opening movie sound` and `credits
 movie sound`). Checked on a bounded run
 (`BF_MENU_PRESS="a@0.5;a@2.0" BF_MENU_FRAMES=80 BF_SOUND_LOG=1 BF_MUTE=1 BF_BACKGROUND=1`): the
 same binary with the mute check forced off logged the music and the sounds as spawned, with it
@@ -340,9 +452,11 @@ none is. That run skips the opening movies (`BF_MENU_PRESS` starts at the menu),
 path, the opening's and the credits', is checked by reading the code only, not run.
 `BF_TEST_BACK=<n>` goes back to the menu after n frames of a map
 (of the map editor too; under `BF_CAPTURE` the first 60 frames of a run are its warm-up, uncaptured).
-`BF_MENU_PRESS=<key>@<s>[;...]` presses keys (`a`, `b`, `x`, `y`, `up`, `down`, `left`, `right`,
-`start`) that many seconds after the menu first opens, one a frame (the opening movies are
-skipped); with `BF_CAPTURE=<dir>` each menu frame is saved as `menu_NNN.png`, a fixed 1/15 s a
+`BF_MENU_PRESS=<key>@<s>[:<held s>][;...]` presses keys (`a`, `b`, `x`, `up`, `down`, `left`,
+`right`, `start`, and since #507 `tab_prev`, `tab_next`; `y` was listed before but never read)
+that many seconds after the menu first opens, one a frame (the opening movies are skipped); a
+direction given a held time stays down that long, which OPTIONS repeats on its timer
+(`right@9.0:3.0`); with `BF_CAPTURE=<dir>` each menu frame is saved as `menu_NNN.png`, a fixed 1/15 s a
 frame, and the run goes on through a briefing (`brief_NNN.png`) into the map (`frame_NNN.png`,
 `BF_CAPTURE_FRAMES` of them, then it quits); `BF_MENU_FRAMES=<n>` quits after n menu frames.
 
@@ -357,13 +471,15 @@ BF_MENU_PRESS="a@0.5;down@1.0;down@1.5;a@2.5;up@22;a@23;a@24;a@25.5" BF_TEST_BAC
   BF_CAPTURE=cap BF_CAPTURE_FRAMES=140 BF_MENU_FRAMES=700 BF_TOOLS_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # a screenshot in the editor, opened from the menu's EDITOR
 BF_MENU_SCREEN=editor BF_MENU_GO=1 BF_MENU_SHOT=editor.png BF_MENU_SHOT_FRAME=900 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
-# MULTIPLAYER > DEATHMATCH > the first arena (mp1), Backspace out of it after 70 frames, then B
-# back through SELECT MISSION, the submenu and the main menu to the title
-BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;b@12;b@13;b@14" BF_TEST_BACK=70 BF_MENU_FRAMES=260 \
+# MULTIPLAYER > DEATHMATCH > the first arena (mp1) through MATCH SETUP and JOIN (#420), back to
+# its SELECT MISSION after 70 map frames (10 captured, after the warm-up), then B back through the
+# submenu and the main menu to the title (up by menu frame 240)
+BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;a@6.5;b@14;b@15;b@16" BF_TEST_BACK=70 BF_MENU_FRAMES=280 \
   BF_CAPTURE=cap BF_CAPTURE_FRAMES=100 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
-# the same through SQUAD DEATHMATCH (one more down in the submenu; its first map is sdm_e40)
-BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;down@3.5;a@4.5;a@5.5;b@13;b@14;b@15" BF_TEST_BACK=70 BF_MENU_FRAMES=300 \
-  BF_CAPTURE=cap BF_CAPTURE_FRAMES=100 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# the same through SQUAD DEATHMATCH (one more down in the submenu, and SELECT SQUAD after MATCH
+# SETUP; its first map is sdm_e40; the title up by menu frame 270)
+BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;down@3.5;a@4.5;a@5.5;a@6.5;a@7.5;a@8.5;b@16;b@17;b@18" BF_TEST_BACK=70 \
+  BF_MENU_FRAMES=300 BF_CAPTURE=cap BF_CAPTURE_FRAMES=100 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # screenshots: the submenu on SQUAD DEATHMATCH; its first map straight away (BF_MENU_GO)
 BF_MENU_SCREEN=multiplayer BF_MENU_PICK=1 BF_MENU_SHOT=sub.png BF_MENU_SHOT_FRAME=120 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 BF_MENU_SCREEN=multiplayer BF_MENU_PICK=1 BF_MENU_GO=1 BF_MENU_SHOT=map.png BF_MENU_SHOT_FRAME=700 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
@@ -421,6 +537,104 @@ selection to it and a simulated click on it opened its SELECT MISSION. Not tried
 pad and mouse input (`BF_BACKGROUND` takes the pad and the mouse out; `BF_MENU_PRESS` fills the
 same `Asked` the keys and the pad do, which the submenu reads as the other screens do), and not
 heard: the sounds (`BF_MUTE`); they're the calls CAMPAIGN's path makes.
+
+OPTIONS was checked that way (#507), with `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none
+BF_SETTINGS_LOG=1 BF_SOUND_LOG=1` (1280 × 720 frames, the 640 × 480 screen cut out and set beside
+the spec's stills of takes 02 and 03). The settings log's times stand at 0.00 in a front-end
+capture (its clock is `BF_TEST_PAUSE`'s: [settings.md](settings.md)); the order of the lines is
+what tells.
+* **The opening** (`BF_MENU_PRESS="a@0.5;down@1.0;down@1.5;down@2.0;a@2.5" BF_MENU_FRAMES=90`): the
+  panel, the row, the legends and the tab strip in the screen's first frame, the title empty, "O"
+  two frames in (+0.133 s), then a letter every two frames, whole at +0.93 s; the select sound,
+  then seven clicks. The description's brightness against its last (its glyphs over the panel):
+  the game's ramp, within 0.04 of it at each frame (the tester's measurement in #507's review).
+  Music Volume at 1.0, selected, at the pulse's peak (+1.0 s) and its trough (+1.47 s), beside
+  take02's Sound FX at 16.1 and 16.6 s: the same places and colours, and (since the review's fix,
+  below) the same dimming of the lit segments at the trough.
+* **The slider** (the same, then ten `left` taps 0.2 s apart from 3.5 s, `left@6.0:2.5`,
+  `right@9.0:3.0`, `b@13.0`; 215 frames): 50% after the taps (10 lit, beside take02 at 32.2 s); the
+  held LEFT from 0.5 stepping at frames 0, 4, 8, 11, 14, 17, 19, 21, 23 and 24 of the hold (waits
+  of 4, 4, 3, 3, 3, 2, 2, 2 and 1 frames: the timer's 0.25 ... 0.05 s at 15 frames a second), then
+  silent at 0; the held RIGHT from 0 to 1 in 34 frames, then silent at 1. The log has every value
+  on the twentieths (0.65, not 0.65000004) and 40 change sounds for the 40 steps; B went back to
+  the main menu on OPTIONS, with its line.
+* **The tabs, the spinner, A and X** (the opening, then `tab_next@3.5;right@4.5;a@5.5;right@6.5;
+  x@7.5;tab_prev@8.5;left@9.0;x@9.5;a@10.0;down@10.5;tab_next@11.0;tab_next@11.5;b@12.5`; 195
+  frames): GAMEPLAY's AIMING beside take03 at 23.17 s (the label, the arrows at the box's ends,
+  the value centred); RIGHT to INVERTED with its description; A stepping it back (D1); X putting
+  it back, silent; A on the slider the error sound; Down on a tab of one row nothing; Q / E round
+  the two tabs with the move sound. A second run gave the same 195 frames
+  (`tools/capture_diff.py frames`).
+* `BF_MENU_SCREEN=options BF_MENU_PICK=2 BF_MENU_SHOT=<png> BF_MENU_SHOT_FRAME=90`: the GAMEPLAY
+  tab.
+* **The review's round** (the same recipes on the fixed build, against the first round's frames):
+  the opening differs only in the slider's segments, which now run from 140 140 180 at the peak
+  to 97 124 159 in the frames either side of the trough (the exact trough falls between two
+  capture frames; take02's still at 16.6 s: 101 125 159, its trough at 16.53: 95 119 153), where
+  they read 136 148 186 before; set beside the stills `t02_audio_sfx_selected_peak` and `_trough`
+  the bar dims as the game's. The tabs and slider runs differ besides in the tab's echo: its
+  pulses now come every 5 frames through every change of row or value, where the screen made
+  again had moved them up to a frame. The sound log gives each menu sound with its volume (the
+  40 slider steps `1dffc5a1 vol 0.85`).
+* Unit tests (`cargo test --bin bf_play`): `menu::options` (six rows above the description; the
+  repeat's waits and, at 30 frames a second, its steps 8, 7, 6, 6, 5, 4, 3, 3, 2 frames apart, as
+  take02b's log has them; the wrap and the scrolling; the slider's twentieths, its silent ends and
+  its lit test; the slider's colours over the panel at the peak and the troughs; the segment a
+  click lights; the spinner's wrap both ways; the mouse's hit boxes; the rows' getters and
+  setters; the strip within the panel; the first tab with rows; a tab's timer and echo anew),
+  `menu::campaign` (the typing's letters and clicks by the frame, none again for a screen made
+  again and none on a step back, the fade's colour, the echo carried across a rebuild),
+  `menu::tests::b_up_the_menu_tree_is_a_step_back`,
+  `menu::tests::a_front_end_entered_part_way_down_steps_as_from_the_title` (the review's failing
+  path: SELECT MISSION entered from a map, B, B, then MULTIPLAYER a step forward) and
+  `menu::tests::menu_presses_read_and_hold` (the hook's holds).
+* **The mouse** can't be captured (`BF_BACKGROUND` drops its events), so its path was run with a
+  temporary probe (removed again) that put the cursor at screen points and pressed the buttons
+  from `mouse` on: hovering GAMEPLAY lit it in the selected colour and a click opened it (the move
+  sound); clicks on AIMING's right arrow, left arrow and value stepped it on, back and on (the
+  change sound each); the X legend reset it (silent) and the A legend stepped it (D1); a click on
+  the slider at x 350 set 0.3, a drag to 380 0.45, to (420, 200) off the row 0.7, past the right
+  end 1.0, past the left 0, and letting go ended the drag; the right button went back to the main
+  menu on OPTIONS. The window-to-screen step (the cursor's position less the screen's margin,
+  over the UI scale `fit` sets) was not in that run: it is the formula `fit` lays the screen out
+  by.
+* **Not checked**: real mouse, keys and pad (the product owner tries them by hand; the hook fills
+  the same `Asked` and `Held` the keys and pad do); the sounds heard (`BF_MUTE`: the log lists
+  them).
+
+**#507 changed the shared helper's screens too** (`play_campaign_menus.rs`, the product owner's
+D7): its texts and fills fade in by their colour as well as their alpha (`fade_level`, the record
+texts' `bright`), its titles show their first letter at +0.125 s (`typed_letters`), and each
+letter clicks where one open sound played (`type_on`, the letters clicked kept in `Clicked`, so a
+screen made again part-way through its title neither repeats a click nor drops one). **A step
+back shows a typed title whole** from its first frame, with no typing and no clicks, while the
+rest of the screen slides and fades in again (the spec's finding 4: B back to OPTIONS in take02
+91.4 and take01b 16.5). A step back is B up the menu tree: the screen opened is an ancestor of the
+one shown before through the screens' B targets (`play_menu.rs` `b_target` and `stepped_back`: B
+along the campaign path, SELECT MISSION back to the MULTIPLAYER submenu, a submenu back to the
+main menu); any other open is a step forward. It is decided from the tree, not from the screens
+opened so far, so a front end entered part-way down (a run started in a map and backed out to
+SELECT MISSION, or `BF_MENU_SCREEN`'s jump) steps as one entered at the title does (#507's third
+review: the trail of opened screens this replaced had A on MULTIPLAYER, after B and B from SELECT
+MISSION, a step back for the rest of the run). Against main's build (c221ce6) with the same
+presses: the campaign path to JOIN CAMPAIGN (the recipe above, 470 frames) differs in 143 frames, all in the
+first second or two after CAMPAIGN TYPE, SELECT PROFILE, SELECT CAMPAIGN, ENTER NAME, SELECT
+DIFFICULTY and JOIN CAMPAIGN open (the fading texts darker in their first 0.5 s, the title a
+letter behind while it types; at most 1.73 mean); a run through MULTIPLAYER to MATCH SETUP and
+back (`a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;b@6;b@7;b@8`, 150 frames) in 30, the submenu's first second
+each time it opened (1.07 at most: the second time "MULTIPLAYER" whole where main retyped it).
+CAMPAIGN TYPE to SELECT PROFILE and back (`a@0.5;a@2.0;a@4.7;b@7.3;b@9.5`, 170 frames): "CAMPAIGN
+TYPE" whole in the back step's first frame (main typed it again), the sound log 13 clicks as it
+opened, 14 for SELECT PROFILE and none on the way back. The title, the main menu, SELECT MISSION
+and the match's screens are as they were (their own fades and typing: `play_menu.rs`, not this
+helper; SELECT MISSION's title still types again when MATCH SETUP's B comes back to it), and so
+are the tutorial and sdm_e34 (90 frames each: 0 differ). The third review's path, a run started
+in a map and backed out to SELECT MISSION (`BF_MAP=mp1 BF_TEST_BACK=30
+BF_MENU_PRESS="b@1.0;b@2.5;a@4.0" BF_MENU_FRAMES=100 BF_SOUND_LOG=1`): "MULTIPLAYER" whole in the
+first frame after B (menu_005) and no click; then, after B to the main menu, A on MULTIPLAYER
+types it letter by letter (menu_051 on), its 11 clicks after the select sound. With the menu tree
+the campaign recipe above repeats the trail's frames exactly (170 frames, 0 differ, the same
+sound log).
 
 Record texts (the campaign path's, the end screen's, the status line) are made before the UI's
 frame starts (`play_fonts.rs` runs before bevy_ui's Prepare and Stack sets and the visibility
