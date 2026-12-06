@@ -38,14 +38,18 @@
 //! Profile and the delete buttons (the error sound), no saved campaigns listed; QUICK CAMPAIGN,
 //! RESUME LAST and the System Link entries give the error sound. The game's animations: the
 //! buttons slide in from y 240 (translation-anims h_e2027fa6, h_f87fb560: 0.25 s), the texts fade
-//! in (color-anim h_17494bb2: 0.5 s), the titles type out (style h_189b1ae9: 0.125 s a letter), the
-//! selected button or row echoes (select-anim h_e150ead3), as play_menu.rs's.
+//! in (color-anim h_17494bb2: 0.5 s, the colour itself run up from 0 0 0 0, `fade_level`), the
+//! titles type out (style h_189b1ae9: 0.125 s a letter, the first at 0.125 s, `typed_letters`), the
+//! selected button or row echoes (select-anim h_e150ead3), as play_menu.rs's. The fade's and the
+//! typing's rules are #507's measurements (todo/settings-epic/507-spec.md findings 2 and 3, the
+//! product owner's decision D7): every screen these helpers draw follows them, the OPTIONS screen
+//! too (play_settings_menu.rs).
 //!
 //! Test hook: play_menu.rs's BF_MENU_PRESS drives it (with BF_CAPTURE: menu_NNN.png).
 //!
 //! The helpers that draw a game-options menu (`pictures`, `buttons`, `texts`, `legend`,
 //! `step_pick`) also draw the MULTIPLAYER submenu, CAMPAIGN TYPE's twin (play_multiplayer_menu.rs,
-//! #310).
+//! #310), and the OPTIONS screen's panel, title and legends (play_settings_menu.rs, #507).
 
 use std::collections::HashMap;
 
@@ -187,7 +191,8 @@ pub struct CampaignData {
     menus: GameMenus,
     /// the textures the screens draw, by name: the panels' pieces, the list arrows (h_1cc0d333),
     /// the spinner's (h_158f87c1), the keys (h_e8d2f863, h_f942b4b2, h_e38f7784), the pad
-    /// (h_e8047c6d), Tex's picture and the legends' icon font (ICON12_ATLAS)
+    /// (h_e8047c6d), Tex's picture and the legends' icon font (ICON12_ATLAS); the OPTIONS
+    /// screen's panel (h_e462c760's pieces)
     textures: Vec<(u32, Rgba)>,
     /// see CampaignMenus
     difficulties: [i64; 3],
@@ -201,7 +206,7 @@ pub struct CampaignMenus {
     /// TYPE's too: play_multiplayer_menu.rs)
     pub(super) menus: GameMenus,
     /// each texture's image and its own size
-    images: HashMap<u32, (Handle<Image>, Vec2)>,
+    pub(super) images: HashMap<u32, (Handle<Image>, Vec2)>,
     /// game-options' `<difficulty-settings>`: STANDARD, HARD, BRUTAL's n (-4, 0, 4)
     difficulties: [i64; 3],
     /// the first mission: its level's id and its first zone's archive (m00, the tutorial)
@@ -212,7 +217,9 @@ pub struct CampaignMenus {
 pub fn gather(game: &mut Game) -> CampaignData {
     let menus = game.menus.clone();
     let mut wanted: Vec<u32> = vec![TEX_PICTURE, ICON12_ATLAS];
-    for m in [M_TYPE, M_PROFILE, M_SLOT, M_NAME, M_DIFFICULTY, M_JOIN, M_CHARACTER, M_READY, M_FREE] {
+    // (and the OPTIONS screen's menus: its panel, the spinner's arrows; play_settings_menu.rs)
+    let path = [M_TYPE, M_PROFILE, M_SLOT, M_NAME, M_DIFFICULTY, M_JOIN, M_CHARACTER, M_READY, M_FREE];
+    for m in path.into_iter().chain(super::options::MENUS) {
         let Some(menu) = menus.menus.get(&m) else { continue };
         for item in &menu.items {
             if let ItemKind::Picture { set, piece } = &item.kind {
@@ -280,7 +287,7 @@ pub(super) struct Echo {
 pub(super) struct Pulse;
 
 /// A colour from a style's RGBA.
-fn rgba(c: [u8; 4]) -> Color {
+pub(super) fn rgba(c: [u8; 4]) -> Color {
     Color::srgba_u8(c[0], c[1], c[2], c[3])
 }
 
@@ -305,7 +312,7 @@ fn key_word(strings: &HashMap<u32, String>, label: u32, extra: bool) -> String {
 /// 0 left, 1 right, 2 centred; down 0 top, 1 bottom, 2 centred, as play_endmenu.rs `text_item`):
 /// the node and the line's centre.
 #[allow(clippy::too_many_arguments)]
-fn line_in(commands: &mut Commands, screen: Entity, text: &str, corner: Vec2, size: Vec2, record: &'static Record, colour: Color, shadow: Option<Color>,
+pub(super) fn line_in(commands: &mut Commands, screen: Entity, text: &str, corner: Vec2, size: Vec2, record: &'static Record, colour: Color, shadow: Option<Color>,
            align: (i64, i64)) -> (Entity, Vec2) {
     let pitch = record.height();
     let top = match align.1 {
@@ -325,9 +332,61 @@ fn line_in(commands: &mut Commands, screen: Entity, text: &str, corner: Vec2, si
 
 /// An echo of a line (select-anim h_e150ead3): a copy of it growing from its centre and fading.
 fn echo(commands: &mut Commands, screen: Entity, text: &str, record: &'static Record, centre: Vec2, now: f32) {
+    echo_since(commands, screen, text, record, centre, now, now);
+}
+
+/// The echo of a line selected since `since` (s, the menu's clock), made at `now`: where its first
+/// echo (ECHO_TIME) and the pulses after it (ECHO_PULSE each, back to back) have got to, so a
+/// screen made again while the line stays selected carries its echo on rather than starting it
+/// again (the OPTIONS screen's open tab, rebuilt as its rows change: play_settings_menu.rs).
+pub(super) fn echo_since(commands: &mut Commands, screen: Entity, text: &str, record: &'static Record, centre: Vec2, since: f32, now: f32) {
     let [r, g, b, a] = ECHO_COLOR;
+    let (born, pulsing) = echo_phase(since, now);
     commands.spawn((record_text(text, centre.x, centre.y - record.height() * 0.5, record, vec![Color::srgba_u8(r, g, b, a)], None, Across::Centre),
-                    Echo { centre, born: now, pulsing: false }, ChildOf(screen)));
+                    Echo { centre, born, pulsing }, ChildOf(screen)));
+}
+
+/// An echo's start and whether it's past its first (`Echo`'s `born` and `pulsing`) at `now`, for a
+/// line selected since `since`: the first runs ECHO_TIME from then, the pulses ECHO_PULSE each after
+/// it.
+fn echo_phase(since: f32, now: f32) -> (f32, bool) {
+    let t = now - since;
+    if t < ECHO_TIME {
+        return (since, false);
+    }
+    let pulses = ((t - ECHO_TIME) / ECHO_PULSE).floor();
+    (since + ECHO_TIME + pulses * ECHO_PULSE, true)
+}
+
+/// A color-anim's level `t` s after its item appeared (h_17494bb2: 0.5 s, FADE_TIME): 0 to 1. The
+/// anim runs the item's colour from 0 0 0 0 to its own (#507 finding 3, from the data), so a text's
+/// red, green, blue and alpha are all times this (RecordText's `bright` and `alpha`): over the
+/// screen behind it, it brightens about as the level squared in the game (todo/settings-epic
+/// take01's description and buttons, take02's description: 0.2 at 0.25 s, 0.6 at 0.40 s, whole by
+/// 0.5 s), not as the level, as an alpha ramp alone would. Bevy blends in linear light where the
+/// Xbox blends the stored values, so here the same ramp reads a little brighter mid-fade (#507's
+/// capture of the OPTIONS description: 0.33 at 0.27 s, 0.50 at 0.33 s, 0.70 at 0.40 s).
+pub(super) fn fade_level(t: f32) -> f32 {
+    (t / FADE_TIME).clamp(0.0, 1.0)
+}
+
+/// A colour as a color-anim at `level` draws it (see `fade_level`): its red, green, blue and alpha
+/// all times the level, in the sRGB values the styles give.
+pub(super) fn faded(c: Color, level: f32) -> Color {
+    if level >= 1.0 {
+        return c;
+    }
+    let s = c.to_srgba();
+    Color::srgba(s.red * level, s.green * level, s.blue * level, s.alpha * level)
+}
+
+/// How many letters of a typed title (style h_189b1ae9, its h_f78a2264: 0.125 s a letter,
+/// TYPE_TIME) show `t` s after its menu opened: letter k (from 1) from k x 0.125 s, so none at
+/// first (#507 finding 2: take01's "OPTIONS" O at +0.117, P +0.283, T +0.383 ...; take02's A at
+/// +0.134: the first letter a step in, not at once). A ten-thousandth of a second's slack keeps a
+/// step that lands on a capture frame's time (8 x 0.125 = 15 frames of 1/15 s) from rounding down.
+pub(super) fn typed_letters(t: f32, letters: usize) -> usize {
+    (((t + 1e-4) / TYPE_TIME).floor().max(0.0) as usize).min(letters)
 }
 
 /// A picture on `screen` at a place and size, flipped as the game's pictures are stored (bottom
@@ -720,11 +779,12 @@ pub(super) fn step_pick(commands: &mut Commands, sfx: &Sfx, pick: &mut usize, n:
     true
 }
 
-/// Open the next screen with the select and open sounds.
+/// Open the next screen with the select sound. Its title's letters click as they type in
+/// (`animate`): the game's "open" sound is that click (FUN_0010a880, #507), so there is no
+/// separate one here.
 fn go_to(commands: &mut Commands, sfx: &Sfx, menu: &mut Menu, step: Step) {
     menu.screen = Screen::Campaign(step);
     play(commands, sfx, SND_SELECT);
-    play(commands, sfx, SND_OPEN);
 }
 
 /// A screen of the path takes the frame's presses (see the module notes).
@@ -923,13 +983,17 @@ fn begin(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx, cm: &CampaignMenus
 }
 
 /// The path's animations (see the module notes), on the menu's clock: the texts sliding, fading
-/// and typing in as their screen opens, the echoes growing and fading (then pulsing), the selected
-/// key's word pulsing.
-pub fn animate(time: Res<Time>, clock: Res<Clock>, mut texts: Query<(&mut RecordText, Option<&SlideIn>, Option<&FadeIn>, Option<&Typed>, Option<&mut Echo>,
-               Option<&Pulse>)>, mut fills: Query<(&FadeFill, &mut BackgroundColor)>, cm: Option<Res<CampaignMenus>>) {
+/// (`fade_level`: their colour and alpha both) and typing in (`typed_letters`, a click a letter) as
+/// their screen opens, the echoes growing and fading (then pulsing), the selected key's word
+/// pulsing.
+#[allow(clippy::type_complexity)]
+pub fn animate(mut commands: Commands, time: Res<Time>, clock: Res<Clock>, sfx: Option<Res<Sfx>>,
+               mut texts: Query<(&mut RecordText, Option<&SlideIn>, Option<&FadeIn>, Option<&Typed>, Option<&mut Echo>, Option<&Pulse>)>,
+               mut fills: Query<(&FadeFill, &mut BackgroundColor)>, cm: Option<Res<CampaignMenus>>) {
     let now = super::menu_clock(&time);
     let t = now - clock.opened;
-    let fade = (t / FADE_TIME).clamp(0.0, 1.0);
+    let dt = time.delta_secs();
+    let fade = fade_level(t);
     let k = (t / SLIDE_TIME).clamp(0.0, 1.0);
     let ease = 1.0 - (1.0 - k) * (1.0 - k);
     for (mut r, slide, fade_in, typed, echo, pulse) in &mut texts {
@@ -939,11 +1003,22 @@ pub fn animate(time: Res<Time>, clock: Res<Clock>, mut texts: Query<(&mut Record
                 r.y = y;
             }
         }
-        if fade_in.is_some() && r.alpha != fade {
+        if fade_in.is_some() && (r.alpha != fade || r.bright != fade) {
             r.alpha = fade;
+            r.bright = fade;
         }
         if let Some(Typed(full)) = typed {
-            let shown = ((t / TYPE_TIME) as usize + 1).min(full.chars().count());
+            let letters = full.chars().count();
+            let shown = typed_letters(t, letters);
+            // each letter as it comes clicks (FUN_0010a880, a typing text's next character, sends
+            // h_f97ceaf0: the sound h_f3a5b12b; todo/settings-epic/507-code-answers.md), counted on
+            // the clock, so a screen made again part-way through its title neither repeats a click
+            // nor drops one
+            if let Some(sfx) = sfx.as_deref() {
+                for _ in typed_letters(t - dt, letters)..shown {
+                    play(&mut commands, sfx, SND_OPEN);
+                }
+            }
             let text: String = full.chars().take(shown).collect();
             if r.text != text {
                 r.text = text;
@@ -982,7 +1057,7 @@ pub fn animate(time: Res<Time>, clock: Res<Clock>, mut texts: Query<(&mut Record
         }
     }
     for (f, mut c) in &mut fills {
-        let want = f.0.with_alpha(f.0.alpha() * fade);
+        let want = faded(f.0, fade);
         if c.0 != want {
             c.0 = want;
         }
@@ -1006,5 +1081,52 @@ mod tests {
         assert_eq!(boxes[0].1, Vec2::new(36.0, 36.0));
         // DONE: 3 slots from the eighth of the last row (take01: 385-502 across)
         assert!((boxes[1].0.x - 385.3).abs() < 1.5 && (boxes[1].1.x - 116.0).abs() < 1.5, "{:?}", boxes[1]);
+    }
+
+    /// A typed title (#507 finding 2, D7): no letter as its screen opens, the first at 0.125 s, one
+    /// more every 0.125 s; at the capture's 15 frames a second "OPTIONS" (7 letters) is whole on
+    /// frame 14 (0.933 s), and counting the clicks frame by frame (as `animate` does) gives one a
+    /// letter, at the frame its letter shows.
+    #[test]
+    fn a_title_types_a_letter_a_step_and_clicks_once_a_letter() {
+        assert_eq!(typed_letters(0.0, 7), 0);
+        assert_eq!(typed_letters(0.124, 7), 0);
+        assert_eq!(typed_letters(0.125, 7), 1);
+        assert_eq!(typed_letters(0.25, 7), 2);
+        assert_eq!(typed_letters(10.0, 7), 7);
+        let dt = 1.0 / 15.0;
+        let shown: Vec<usize> = (0..16).map(|f| typed_letters(f as f32 * dt, 7)).collect();
+        assert_eq!(shown, [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7]);
+        let mut clicks = vec![];
+        for f in 0..30 {
+            let t = f as f32 * dt;
+            for _ in typed_letters(t - dt, 7)..typed_letters(t, 7) {
+                clicks.push(f);
+            }
+        }
+        assert_eq!(clicks, [2, 4, 6, 8, 10, 12, 14]);
+    }
+
+    /// The color-anim's level (D7): 0 to 1 over 0.5 s, and the colour with it, all four of red, green,
+    /// blue and alpha (from 0 0 0 0), whole at the end.
+    #[test]
+    fn a_fade_runs_the_colour_up_from_black() {
+        assert_eq!(fade_level(-0.1), 0.0);
+        assert_eq!(fade_level(0.25), 0.5);
+        assert_eq!(fade_level(0.6), 1.0);
+        let c = Color::srgba(0.6, 0.8, 1.0, 0.5);
+        let half = faded(c, 0.5).to_srgba();
+        assert!((half.red - 0.3).abs() < 1e-6 && (half.green - 0.4).abs() < 1e-6 && (half.blue - 0.5).abs() < 1e-6 && (half.alpha - 0.25).abs() < 1e-6);
+        assert_eq!(faded(c, 1.0), c);
+    }
+
+    /// An echo made again while its line stays selected carries on (#507: the OPTIONS screen's tab):
+    /// its first growth from `since`, then a pulse every ECHO_PULSE back to back.
+    #[test]
+    fn an_echo_carries_on_across_a_rebuild() {
+        assert_eq!(echo_phase(2.0, 2.0), (2.0, false));
+        assert_eq!(echo_phase(2.0, 2.0 + ECHO_TIME * 0.5), (2.0, false));
+        let (born, pulsing) = echo_phase(2.0, 2.0 + ECHO_TIME + ECHO_PULSE * 2.5);
+        assert!(pulsing && (born - (2.0 + ECHO_TIME + ECHO_PULSE * 2.0)).abs() < 1e-5, "{born}");
     }
 }

@@ -1,0 +1,1214 @@
+//! The OPTIONS screen (#507, Settings 2 of the settings epic #8; viewer/docs/menu.md § OPTIONS):
+//! OPTIONS on the main menu opens it. It is the demo's own screen of settings, drawn with the
+//! pieces of the game's OPTIONS pages (todo/settings-epic/507-spec.md; leads.md §2-§3):
+//!  * OPTIONS' own (game-options h_fdbbd519): the panel h_e462c760, the title "OPTIONS" typing out
+//!    (style h_189b1ae9), the legends A "Select" and B "Back";
+//!  * the rows of PROFILE OPTIONS (h_edfe1721) and AUDIO PREFERENCES (h_03046cea): a label (style
+//!    h_f0430e46, right-aligned in (80, y) 200 x 20) and its control (style h_f6c52bd1 in (300, y)
+//!    180 x 20), y = 130 + 30 k; the description line of the selected row and value at (74, 308)
+//!    456 x 64; the legend X "Reset to defaults";
+//!  * the controls: the game's slider (FUN_00109bd0: 20 segments in two pulsing colour blocks) and
+//!    its text-spinner (h_fbe6d17c, 0x10c410: the value centred, the arrows on the selected row). A
+//!    toggle is an ON / OFF spinner: the game has no checkbox.
+//!
+//! The demo's own (the product owner's decisions D1-D8 in the spec, 2026-12-06): the tabs (the
+//! game goes a page deeper instead: a strip in OPTIONS' button style at y 100; a tab without rows
+//! isn't shown, nor the strip with fewer than two), the value beside a slider ("50%" at x 488), the
+//! mouse, one Back (every change is kept and saved at once, play_settings.rs; the game's A keeps a
+//! page and its B throws the page's changes away, 0x1060d0), the keys for the tabs and for X, the
+//! tabs' words, AIMING's descriptions (the game's speak of the right thumbstick; the demo's AIMING
+//! turns the mouse's look: D4) and the main menu's OPTIONS line (play_menu.rs `OPTIONS_ABOUT`).
+//!
+//! The rows are `TABS`' (`Row`: a label, a control with its getter and setter on `Settings`, its
+//! descriptions): Music Volume (Audio) and AIMING (Gameplay) now; Settings 3-8 (#508-#513) add
+//! theirs there.
+//!
+//! What the takes show the game's settings pages do (507-spec.md), and so the screen does:
+//!  * it opens at once, no slide and no fade but the title's typing (its first letter at +0.125 s)
+//!    and the description's fade (0.5 s, its colour run up from black with its alpha:
+//!    play_campaign_menus.rs `fade_level`), on its first row with every pulse at its peak; the tabs
+//!    fade in with it (D8);
+//!  * the selected row's label and value pulse between color-selected and half of it, a cycle a
+//!    second (FUN_000b2070 / FUN_000b2110: play_pause_menu.rs `Pulse`), the others stand in
+//!    color-normal; a row's pulse carries on when it's selected again (0x10071e); the spinner's
+//!    arrows and the slider's blocks start again whenever their row is selected (0x10c600,
+//!    0x109ec0);
+//!  * Up / Down move round the rows, the ends wrapping with the move sound (0x100250 through
+//!    FUN_000ffca0 / FUN_000ffc40, every menu's; take01 18.4, 20.4); Left / Right step a value: a
+//!    slider 0.05 within 0-1 (silent at its ends: 0x109e20 doesn't take the press, and nothing
+//!    else does), a spinner round its choices both ways (FUN_0010c7d0), the change sound with each
+//!    change; a held direction repeats on the menu's timer (`step_timer`: 0.25 s, then 0.025 s less
+//!    each step down to 0.05);
+//!  * the description swaps at once when the selection or the value changes (no new fade);
+//!  * X resets every row of the tab at once, silent, no question, the selection kept (0x1063b0:
+//!    take03 93.7-94.1);
+//!  * B has no sound of its own (the main menu's opening sounds play as it comes back: take02 91.4);
+//!  * the title clicks once a letter as it types (FUN_0010a880 sends h_f97ceaf0, the sound
+//!    h_f3a5b12b: play_campaign_menus.rs `animate`); A on OPTIONS plays the select sound alone.
+//!
+//! The code's answers to the spec's questions are todo/settings-epic/507-code-answers.md (the
+//! analyst's, read from default.xbe), which this follows where they and the spec differ.
+//!
+//! Keys: Up / Down (W / S, the d-pad), Left / Right (A / D), Enter / Space / A act (D1, the demo's
+//! own: a spinner steps on, a slider gives the error sound; the game's A is Accept, keeping and
+//! closing the page with the select sound, and its options pages never play the error sound), Q / E
+//! and the pad's LB / RB change tab
+//! (round, the move sound; a tab opens on its first row and its description fades in again: D6), R
+//! (D5) and the pad's X reset the tab, Esc / Backspace / B and the right mouse button go back to the
+//! main menu on OPTIONS. The mouse (none under BF_BACKGROUND, play_background.rs): pointing at a row
+//! selects it, a click on a spinner's arrow steps it (on its value: on), a click or a drag on a
+//! slider sets it (`slider_at`), a click on a tab opens it, on a legend does what its button does;
+//! the wheel scrolls a tab with more rows than fit.
+//!
+//! Test hooks: play_menu.rs's BF_MENU_PRESS (with `x`, `tab_next`, `tab_prev` and holds,
+//! `right@2.0:1.5`) and BF_MENU_SCREEN=options with BF_MENU_PICK=<tab> (TABS' order: 0 AUDIO ..
+//! 4 LANGUAGE); play_settings.rs's BF_SETTINGS_LOG prints each change the screen makes.
+
+use std::collections::HashMap;
+
+use bevy::ecs::system::SystemParam;
+use bevy::input::mouse::MouseWheel;
+use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
+use bf_viewer::bf::menus::{GameMenu, ItemKind, MenuItem, MenuStyle};
+
+use super::super::fonts::{self, Record, RecordText, BODY14};
+use super::super::mission::endmenu;
+use super::super::pause_menu::{row_colour, Pulse};
+use super::super::Settings;
+use super::campaign::{self, rgba, CampaignMenus, FadeIn};
+use super::{menu_clock, play, Asked, Held, Menu, Say, Screen, Sfx, MAIN, OPTIONS, SCREEN, SND_CHANGE, SND_ERROR, SND_MOVE};
+
+/// The game-options menus the screen is drawn from (their textures are gathered with the campaign
+/// path's, play_campaign_menus.rs `gather`): OPTIONS (h_fdbbd519: the panel, the typed title, the A
+/// and B legends, its buttons' style for the tabs) and PROFILE OPTIONS (h_edfe1721: the rows'
+/// grid and styles, the description line's box, the X legend).
+const M_OPTIONS: u32 = 0xFDBB_D519;
+const M_PROFILE_OPTIONS: u32 = 0xEDFE_1721;
+pub(super) const MENUS: [u32; 2] = [M_OPTIONS, M_PROFILE_OPTIONS];
+/// OPTIONS' items: its title (h_08e79db2: "OPTIONS" h_12cbd99c at (90, 50) 484 x 38, style
+/// h_189b1ae9, typed) and its legends A "Select" (h_0499ce0b: button "A" h_1d3f3cb3, label
+/// h_15a0733a, at (86, 410) 140 x 20) and B "Back" (h_0e8204a4: h_06366d09, h_f1e06461, at (242,
+/// 410) 140 x 20), style h_e35bb628.
+const I_TITLE: u32 = 0x08E7_9DB2;
+const I_LEGEND_A: u32 = 0x0499_CE0B;
+const I_LEGEND_B: u32 = 0x0E82_04A4;
+/// PROFILE OPTIONS' X legend (h_e60f5016: button "C" h_17549473, the pad's X in the 12-point icon
+/// font; label "Reset to defaults" h_e9ee7bf4; at (400, 410) 160 x 20) and its description line
+/// (h_ff94ee41: (74, 308) 456 x 64, style h_15405823: body 12, 153 209 251, a black shadow).
+const I_LEGEND_X: u32 = 0xE60F_5016;
+const I_ABOUT: u32 = 0xFF94_EE41;
+/// The rows' styles (PROFILE OPTIONS' and AUDIO PREFERENCES'): a label's h_f0430e46 (body 14,
+/// right-aligned and centred down; color-normal 30 110 150, color-selected 167 217 255, a black
+/// shadow) and a control's h_f6c52bd1 (body 14, the same colours, its texture-1 h_158f87c1 the
+/// spinner's arrow; its h_f679aef5 fill is the spinner's own, not drawn behind the value).
+const STYLE_LABEL: u32 = 0xF043_0E46;
+const STYLE_CONTROL: u32 = 0xF6C5_2BD1;
+/// OPTIONS' buttons' style (h_ea5acf71: body 14, there being no font given; color-normal 30 110 150,
+/// color-selected 215 236 251, no selection pulse, a black shadow) and their select-anim's echo:
+/// the tabs' (D2).
+const STYLE_TAB: u32 = 0xEA5A_CF71;
+/// The rows' grid (PROFILE OPTIONS' items): a label's box at (80, y) 200 x 20, its control's at
+/// (300, y) 180 x 20, y = 130 + 30 k (take03: the rows' text centres at 140.7, 170, 199.3, 230,
+/// 260).
+const LABEL_AT: Vec2 = Vec2::new(80.0, 130.0);
+const LABEL_SIZE: Vec2 = Vec2::new(200.0, 20.0);
+const CONTROL_X: f32 = 300.0;
+const CONTROL_SIZE: Vec2 = Vec2::new(180.0, 20.0);
+const PITCH: f32 = 30.0;
+/// The description line's top (h_ff94ee41 at y 308) and the rows whose boxes fit above it: six (the
+/// sixth's box is 280-300). A tab with more scrolls (the spec's guess, after the game's listbox).
+const ABOUT_TOP: f32 = 308.0;
+pub(super) const SHOWN: usize = ((ABOUT_TOP - LABEL_AT.y - LABEL_SIZE.y) / PITCH) as usize + 1;
+/// The slider (FUN_00109bd0, its draw 0x109ce0): twenty segments, each (the box's width - 76) x
+/// 0.05 wide (5.2 in a 180-unit box), 4 apart, the box's height; segment i lit while i x 0.05 < the
+/// value (take02: the first segment at x 300.0, the last ending at 480.0, 130-150 high).
+const SEGMENTS: usize = 20;
+const SEGMENT_INSET: f32 = 76.0;
+const SEGMENT_GAP: f32 = 4.0;
+/// A slider's step (0x109e20: 0.05 a press, through FUN_00109f10's clamp to 0-1; take02b's log).
+const STEP: f32 = 0.05;
+/// The segments' colour blocks (FUN_00109bd0's constructor): lit 140 140 180 255 to 200 200 220
+/// 100, unlit 60 60 80 255 to 90 90 110 160, each 0.5 s a way (FUN_000b2070's mode 0), running only
+/// while the row is selected (0x109ec0). take02: the first colours (139, 140, 180) and (57, 58, 80),
+/// the lit trough at alpha 0.39-0.42 over the panel.
+const LIT: [[u8; 4]; 2] = [[140, 140, 180, 255], [200, 200, 220, 100]];
+const UNLIT: [[u8; 4]; 2] = [[60, 60, 80, 255], [90, 90, 110, 160]];
+/// The value beside a slider (the demo's own, D3: the game shows no number): left-aligned at x 488,
+/// on the row, in the control's style and the row's colours.
+const VALUE_AT: Vec2 = Vec2::new(488.0, 0.0);
+const VALUE_WIDTH: f32 = 52.0;
+/// The spinner's arrows (its style's texture-1, h_158f87c1, at its own 32 x 32; 0x10c490): at the
+/// box's left edge and mirrored at its right, centred down, only on the selected row (take03: ink
+/// at 302.7-313.3 and 466.7-477.3 on the first row). play_pause_menu.rs draws AIMING's so.
+const ARROW_SIZE: f32 = 32.0;
+/// The tab strip (the demo's own, D2): the tabs' words left-aligned from x 80, 20 apart, in a
+/// 20-high box at y 100 (under the title bar, the panel's dark inside starting at about y 97; the
+/// first row at 130).
+const TAB_AT: Vec2 = Vec2::new(80.0, 100.0);
+const TAB_GAP: f32 = 20.0;
+const TAB_HEIGHT: f32 = 20.0;
+/// The marks of a tab with more rows than fit (the demo's own; no tab has seven rows before #510):
+/// the game's listbox arrow (SELECT PROFILE's style texture-1, h_1cc0d333, 64 x 32: take01b 16.43)
+/// at half its size at the rows' left edge, pointing up on the first row shown when rows are above
+/// it, down on the last when rows are below. Not centred over and under the rows as the listbox
+/// has them: there the tab strip (above) and the description (below) are in the way.
+const LIST_ARROW: u32 = 0x1CC0_D333;
+const MARK_SIZE: Vec2 = Vec2::new(32.0, 16.0);
+
+/// A row's control: the game's two (a toggle is an ON / OFF spinner: the game has no checkbox).
+#[derive(Clone, Copy)]
+pub(super) enum Control {
+    /// the game's slider (FUN_00109bd0): a setting from 0 to 1 in 0.05 steps, and the words its
+    /// value is shown in beside it (the demo's own: a percentage, or the row's own unit)
+    Slider { get: fn(&Settings) -> f32, set: fn(&mut Settings, f32), show: fn(f32) -> String },
+    /// a text-spinner (h_fbe6d17c, 0x10c410): its choices' words in order and the chosen one's place
+    Spinner { choices: &'static [Say], get: fn(&Settings) -> usize, set: fn(&mut Settings, usize) },
+}
+
+/// A row of the screen: its label, its control and its description (one for the row, or one for
+/// each of a spinner's choices, as PROFILE OPTIONS' line follows the value: FUN_00104fd0).
+pub(super) struct Row {
+    label: Say,
+    control: Control,
+    about: &'static [Say],
+}
+
+/// A tab: its word (the demo's own) and its rows, in order. A tab without rows isn't shown.
+pub(super) struct Tab {
+    name: &'static str,
+    rows: &'static [Row],
+}
+
+/// Music Volume (AUDIO PREFERENCES' second row: label h_1c102f8f "Music Volume:", its slider
+/// h_199fed29, description h_1dab957f "Increase or decrease music volume."): `Settings::music`.
+const MUSIC: Row = Row {
+    label: Say::Game(0x1C10_2F8F),
+    control: Control::Slider { get: |s| s.music, set: |s, v| s.music = v, show: percent },
+    about: &[Say::Game(0x1DAB_957F)],
+};
+/// AIMING (PROFILE OPTIONS' first row: label h_046fc94b "AIMING:", its spinner h_1463ddf4 with
+/// STANDARD h_19b09350 and INVERTED h_fb3623f4): `Settings::aim_invert`. Its descriptions are the
+/// demo's own while AIMING turns the mouse's look (D4; the game's, h_145ef4b6 "Move Right
+/// thumbstick Up to look up." and h_f6d84412 "... to look down.", are for the pad's look, #154).
+const AIMING: Row = Row {
+    label: Say::Game(0x046F_C94B),
+    control: Control::Spinner { choices: &[Say::Game(0x19B0_9350), Say::Game(0xFB36_23F4)], get: |s| s.aim_invert as usize, set: |s, i| s.aim_invert = i == 1 },
+    about: &[Say::Demo("Move the mouse up to look up."), Say::Demo("Move the mouse up to look down.")],
+};
+
+/// The tabs, in the order of the settings file's sections (play_settings.rs; the ticket's Audio,
+/// Video, Gameplay, Controls, Language), with their rows. The words are the demo's own, in
+/// capitals as OPTIONS' buttons are (the game's "Audio" h_fa62c085 and "Controls" h_f403ec07 are
+/// debug labels).
+pub(super) static TABS: [Tab; 5] = [
+    Tab { name: "AUDIO", rows: &[MUSIC] },
+    Tab { name: "VIDEO", rows: &[] },
+    Tab { name: "GAMEPLAY", rows: &[AIMING] },
+    Tab { name: "CONTROLS", rows: &[] },
+    Tab { name: "LANGUAGE", rows: &[] },
+];
+
+/// A slider's value as the demo shows it beside it (D3): a percentage, "0%" to "100%".
+fn percent(v: f32) -> String {
+    format!("{}%", (v * 100.0).round() as i32)
+}
+
+/// Where the screen is (play_menu.rs `Menu::options`): the open tab (its place in TABS), the
+/// selected row in it and the first row shown. A change makes the screen again (play_menu.rs
+/// `build`).
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+pub struct Page {
+    tab: usize,
+    row: usize,
+    top: usize,
+}
+
+/// A direction of the pad's d-pad or the keys.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Dir {
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+/// The menu's repeat timer (a menu's +0x84, its count +0x88; 0x100510, FUN_000fff00, FUN_000ffeb0):
+/// the time left before a held direction steps again (s), and the steps since nothing was held.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct StepTimer {
+    left: f32,
+    steps: u32,
+}
+
+/// The screen's clocks and what its input keeps from one frame to the next. They change every
+/// frame, so they're out of `Menu` (whose changes make the screen again).
+#[derive(Resource)]
+pub struct Clocks {
+    /// the open tab's rows' selection pulses (0x10071e: a row's runs while it is selected and
+    /// carries on when it is selected again; all at the start, the peak, as the tab opens: 0x100d10)
+    pulses: Vec<Pulse>,
+    /// the selected spinner's arrows' colour block (0x10c600: at its start while its row isn't
+    /// selected)
+    arrows: Pulse,
+    /// the selected slider's two colour blocks, which run together (0x109ec0: at their start while
+    /// its row isn't selected)
+    bar: Pulse,
+    /// when the open tab opened (the menu's clock): its description fades in and its echo runs from
+    /// then
+    since: f32,
+    /// the directions' repeat timer (one for all four, as the menu's)
+    timer: StepTimer,
+    /// the slider row a drag of the mouse sets (its left button held since it was pressed there)
+    drag: Option<usize>,
+    /// the tab under the mouse (drawn in the selected colour)
+    hover: Option<usize>,
+}
+
+impl Default for Clocks {
+    fn default() -> Self {
+        Clocks { pulses: vec![], arrows: Pulse::START, bar: Pulse::START, since: 0.0, timer: StepTimer::default(), drag: None, hover: None }
+    }
+}
+
+impl Clocks {
+    /// A tab opens at `now`: its rows' pulses, the arrows' and the bar's blocks all at their start
+    /// (a page's open, 0x100d10), no drag; the repeat timer runs on (a direction held through the
+    /// change keeps its pace, as the menu's one timer does).
+    fn restart(&mut self, tab: usize, now: f32) {
+        *self = Clocks { pulses: vec![Pulse::START; TABS[tab].rows.len()], since: now, timer: self.timer, ..Clocks::default() };
+    }
+}
+
+/// What the screen's input needs besides the front end's own: the settings it changes, its clocks,
+/// the mouse and the window (where the cursor is on the 640 x 480 screen), the campaign path's data
+/// (the legends' boxes).
+#[derive(SystemParam)]
+pub struct OptionsParams<'w, 's> {
+    settings: ResMut<'w, Settings>,
+    clocks: ResMut<'w, Clocks>,
+    mouse: Res<'w, ButtonInput<MouseButton>>,
+    window: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
+    scale: Res<'w, UiScale>,
+    wheel: EventReader<'w, 's, MouseWheel>,
+    cm: Option<Res<'w, CampaignMenus>>,
+}
+
+impl OptionsParams<'_, '_> {
+    /// Forget the wheel's turns (the input of a screen that doesn't take them), so OPTIONS doesn't
+    /// scroll by a turn made before it opened.
+    pub(super) fn skip_wheel(&mut self) {
+        self.wheel.clear();
+    }
+
+    /// The screen's clocks (for `open`, from the main menu).
+    pub(super) fn clocks(&mut self) -> &mut Clocks {
+        &mut self.clocks
+    }
+}
+
+/// The tabs shown: those with rows (TABS' places), none when fewer than two have rows.
+fn shown_tabs() -> Vec<usize> {
+    let with: Vec<usize> = (0..TABS.len()).filter(|&t| !TABS[t].rows.is_empty()).collect();
+    if with.len() < 2 { vec![] } else { with }
+}
+
+/// The tab strip's boxes: each shown tab's place in TABS, its left and its word's width (D2).
+fn tab_boxes() -> Vec<(usize, f32, f32)> {
+    let record = tab_record();
+    let mut x = TAB_AT.x;
+    shown_tabs().into_iter().map(|t| {
+        let w = record.measure(TABS[t].name);
+        let b = (t, x, w);
+        x += w + TAB_GAP;
+        b
+    }).collect()
+}
+
+/// The tabs' record: OPTIONS' buttons' style has no font, so body 14 (play_fonts.rs `record_of`).
+fn tab_record() -> &'static Record {
+    &BODY14
+}
+
+/// OPTIONS chosen on the main menu (play_menu.rs `input`): the screen on its first tab with rows,
+/// that tab's first row selected (0x100d10: a menu opens on its first selectable item), every
+/// clock at its start.
+pub(super) fn open(menu: &mut Menu, clocks: &mut Clocks, now: f32, tab: Option<usize>) {
+    menu.screen = Screen::Options;
+    let first = TABS.iter().position(|t| !t.rows.is_empty()).unwrap_or(0);
+    let tab = tab.filter(|&t| TABS.get(t).is_some_and(|t| !t.rows.is_empty())).unwrap_or(first);
+    menu.options = Page { tab, row: 0, top: 0 };
+    clocks.restart(tab, now);
+    clocks.timer = StepTimer::default();
+}
+
+/// The selection a step up or down a tab's `n` rows, round at the ends (0x100250 through
+/// FUN_000ffca0 / FUN_000ffc40, wrapping: take01 18.4 and 20.4 on OPTIONS, with the move sound).
+fn wrap(row: usize, n: usize, down: bool) -> usize {
+    match n {
+        0 => 0,
+        _ if down => (row + 1) % n,
+        _ => (row + n - 1) % n,
+    }
+}
+
+/// The first row shown so that `row` is among the SHOWN from it: one row at a time past an edge, the
+/// other end at once after a wrap; never past the last window of a tab of `n` rows.
+fn scrolled(top: usize, row: usize, n: usize) -> usize {
+    let top = if row < top {
+        row
+    } else if row >= top + SHOWN {
+        row + 1 - SHOWN
+    } else {
+        top
+    };
+    top.min(n.saturating_sub(SHOWN))
+}
+
+/// A slider's value a step to the left (`dir` -1) or the right (+1): 0.05 within 0-1 (0x109e20,
+/// FUN_00109f10's clamp), or None at that end (0x109e20 takes neither LEFT at 0 nor RIGHT at 1: no
+/// change and no sound). A value on the twentieths stays exactly on them (0.65 is 13 / 20, so the
+/// settings file says 0.65, not the 0.65000004 that adding 0.05s makes).
+fn slider_step(value: f32, dir: i32) -> Option<f32> {
+    if (dir < 0 && value <= 0.0) || (dir > 0 && value >= 1.0) {
+        return None;
+    }
+    Some(on_grid((value + STEP * dir as f32).clamp(0.0, 1.0)))
+}
+
+/// A value within a hair of a twentieth (a slider's step) as that twentieth exactly; any other as it
+/// is (a file or a hook can give 0.33: it steps to 0.38, as the game's adds).
+fn on_grid(v: f32) -> f32 {
+    let n = (v * 20.0).round();
+    if (v * 20.0 - n).abs() < 1e-3 { n / 20.0 } else { v }
+}
+
+/// The segments a value lights (0x109ce0, its test at 0x109d68-0x109d82: segment i while i x 0.05
+/// < the value by more than 1e-6, 0x3a4fb8), so a value that is a sum of steps lights the steps it
+/// is (ten 0.05s add up to a bit over 0.5: ten segments, not eleven; take02: 20 lit at 1.0, 10 at
+/// 0.5, 1 at 0.05, none at 0).
+fn lit(value: f32) -> usize {
+    (0..SEGMENTS).filter(|&i| value - (i as f32) * STEP > 1e-6).count()
+}
+
+/// A segment's width in a slider box `width` units wide (0x109ce0: (width - 76) x 0.05; 5.2 in the
+/// game's 180).
+fn segment_width(width: f32) -> f32 {
+    (width - SEGMENT_INSET) * STEP
+}
+
+/// The value a click or a drag at `x` (screen units) sets a slider to (the demo's own, 507-spec.md
+/// section 6): the segment under the cursor, or the gap after it, lit with the ones before it; left
+/// of the first segment none, right of the last all twenty.
+fn slider_at(x: f32) -> f32 {
+    let pitch = segment_width(CONTROL_SIZE.x) + SEGMENT_GAP;
+    (((x - CONTROL_X) / pitch).floor() + 1.0).clamp(0.0, SEGMENTS as f32) / SEGMENTS as f32
+}
+
+/// A spinner's choice a step to the left (-1) or the right (+1) of `at` among `n`, round at the ends
+/// (0x10c410 through FUN_0010c7d0: the text-spinner's +0x80 bit 0, set by its constructor; take03
+/// 39.7-45.1: DEFAULT, LEFTY, LEGACY, LEGACY LEFT, DEFAULT).
+fn spin(at: usize, n: usize, dir: i32) -> usize {
+    if n == 0 {
+        return 0;
+    }
+    ((at % n) as i32 + dir).rem_euclid(n as i32) as usize
+}
+
+/// The wait the menu's repeat timer is set to at a step, after `steps` steps since nothing was held
+/// (FUN_000ffeb0: 0.25 - 0.025 x the count (0x3a5028, 0x3a502c), at least 0.05 (0x3a4f94)): 0.25,
+/// 0.225, 0.2 ... 0.075, then 0.05 s for good. Take02's Music held LEFT from 20 lit to none steps at
+/// 0.283, 0.234, 0.200, 0.200, 0.167 ... s, then every two frames (the 30 fps frames' whole
+/// numbers: the analyst's check, 507-code-answers.md answer 1).
+fn repeat_wait(steps: u32) -> f32 {
+    let thousandths = 250u32.saturating_sub(25 * steps).max(50);
+    thousandths as f32 / 1000.0
+}
+
+/// The direction this frame from the directions held (`x` -1 left, 1 right; `y` -1 up, 1 down; a
+/// press is held in its frame), on the menu's repeat timer (0x100510 takes the frame's time off it,
+/// then FUN_000fff00): nothing held sets it back (no direction); else a direction goes out once the
+/// time is up, the press's own frame included (the timer stands at 0 then), and the timer is set to
+/// the next wait (`repeat_wait`; set, not added to, so a wait ends on a whole frame). One timer
+/// serves all four directions: a held Right turning into Down keeps the pace, and both at once (an
+/// exact diagonal, as keys and the d-pad always are) give none, the wait still taken.
+fn step_timer(timer: &mut StepTimer, x: i32, y: i32, dt: f32) -> Option<Dir> {
+    timer.left -= dt;
+    if x == 0 && y == 0 {
+        *timer = StepTimer::default();
+        return None;
+    }
+    if timer.left > 0.0 {
+        return None;
+    }
+    timer.left = repeat_wait(timer.steps);
+    timer.steps += 1;
+    match (x.signum(), y.signum()) {
+        (0, -1) => Some(Dir::Up),
+        (0, 1) => Some(Dir::Down),
+        (-1, 0) => Some(Dir::Left),
+        (1, 0) => Some(Dir::Right),
+        _ => None,
+    }
+}
+
+/// What a point of the screen is on: a tab, a part of a shown row (its place in the tab), a legend.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Hit {
+    Tab(usize),
+    Row(usize, Part),
+    Legend(Legend),
+}
+
+/// A part of a row: its label; a spinner's left arrow, right arrow or value; a slider's bar at x.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Part {
+    Label,
+    Back,
+    On,
+    Value,
+    Bar(f32),
+}
+
+/// The legends a click does the button of: A (act), B (back), X (reset).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Legend {
+    Select,
+    Back,
+    Reset,
+}
+
+/// What the mouse is tested against: the tab strip's boxes (`tab_boxes`), the first row shown and
+/// the tab's rows, and the legends' boxes (their data boxes).
+struct Layout<'a> {
+    tabs: Vec<(usize, f32, f32)>,
+    top: usize,
+    rows: &'a [Row],
+    legends: Vec<(Legend, Vec2, Vec2)>,
+}
+
+/// What `at` (screen units) is on (see Hit): a tab's word box; a shown row's box (x 80-480, the
+/// label's and the control's together), split by the control's parts (a spinner's arrow cells, its
+/// value between them; a slider's bar); a legend's data box.
+fn hit(at: Vec2, l: &Layout) -> Option<Hit> {
+    let inside = |corner: Vec2, size: Vec2| at.x >= corner.x && at.x < corner.x + size.x && at.y >= corner.y && at.y < corner.y + size.y;
+    if let Some(&(t, _, _)) = l.tabs.iter().find(|&&(_, x, w)| inside(Vec2::new(x, TAB_AT.y), Vec2::new(w, TAB_HEIGHT))) {
+        return Some(Hit::Tab(t));
+    }
+    for k in 0..SHOWN {
+        let row = l.top + k;
+        let Some(r) = l.rows.get(row) else { break };
+        let y = LABEL_AT.y + k as f32 * PITCH;
+        if !inside(Vec2::new(LABEL_AT.x, y), Vec2::new(CONTROL_X + CONTROL_SIZE.x - LABEL_AT.x, LABEL_SIZE.y)) {
+            continue;
+        }
+        let part = if at.x < CONTROL_X {
+            Part::Label
+        } else {
+            match r.control {
+                Control::Slider { .. } => Part::Bar(at.x),
+                Control::Spinner { .. } if at.x < CONTROL_X + ARROW_SIZE => Part::Back,
+                Control::Spinner { .. } if at.x >= CONTROL_X + CONTROL_SIZE.x - ARROW_SIZE => Part::On,
+                Control::Spinner { .. } => Part::Value,
+            }
+        };
+        return Some(Hit::Row(row, part));
+    }
+    l.legends.iter().find(|&&(_, corner, size)| inside(corner, size)).map(|&(g, _, _)| Hit::Legend(g))
+}
+
+/// The page's layout for the mouse (see Layout), the legends' boxes from game-options' items.
+fn layout(page: &Page, cm: Option<&CampaignMenus>) -> Layout<'static> {
+    let mut legends = vec![];
+    if let Some(cm) = cm {
+        for (menu, name, what) in [(M_OPTIONS, I_LEGEND_A, Legend::Select), (M_OPTIONS, I_LEGEND_B, Legend::Back), (M_PROFILE_OPTIONS, I_LEGEND_X, Legend::Reset)] {
+            if let Some((m, item)) = item_of(cm, menu, name) {
+                legends.push((what, m.at + item.at, item.size));
+            }
+        }
+    }
+    Layout { tabs: tab_boxes(), top: page.top, rows: TABS[page.tab.min(TABS.len() - 1)].rows, legends }
+}
+
+/// A menu and its item of that name, if game-options has them.
+fn item_of(cm: &CampaignMenus, menu: u32, name: u32) -> Option<(&GameMenu, &MenuItem)> {
+    let m = cm.menus.menus.get(&menu)?;
+    Some((m, m.items.iter().find(|i| i.name == name)?))
+}
+
+/// Puts `next` in the settings if it differs (a change the file saves at once: play_settings.rs;
+/// the screen is made again with it, play_menu.rs `build`): whether it did.
+fn store(settings: &mut ResMut<Settings>, next: Settings) -> bool {
+    if **settings == next {
+        return false;
+    }
+    **settings = next;
+    true
+}
+
+/// A row's value a step to the left or right (Left / Right, a spinner's arrows): the change sound
+/// if it changed (0x109e20 and 0x10c410 send h_19a23a18 / h_ebf26601: h_1dffc5a1).
+fn step_value(commands: &mut Commands, sfx: &Sfx, settings: &mut ResMut<Settings>, row: &Row, dir: i32) {
+    let mut next = (**settings).clone();
+    match row.control {
+        Control::Slider { get, set, .. } => {
+            let Some(v) = slider_step(get(&next), dir) else { return };
+            set(&mut next, v);
+        }
+        Control::Spinner { choices, get, set } => {
+            let at = spin(get(&next), choices.len(), dir);
+            set(&mut next, at);
+        }
+    }
+    if store(settings, next) {
+        play(commands, sfx, SND_CHANGE);
+    }
+}
+
+/// A slider set to `value` (the mouse): the change sound if it changed.
+fn set_slider(commands: &mut Commands, sfx: &Sfx, settings: &mut ResMut<Settings>, row: &Row, value: f32) {
+    let Control::Slider { set, .. } = row.control else { return };
+    let mut next = (**settings).clone();
+    set(&mut next, value);
+    if store(settings, next) {
+        play(commands, sfx, SND_CHANGE);
+    }
+}
+
+/// Select row `k` of the open tab (the move sound; its arrows' and bar's blocks start again:
+/// 0x10c600, 0x109ec0), scrolling it into view.
+fn select(commands: &mut Commands, sfx: &Sfx, menu: &mut ResMut<Menu>, clocks: &mut Clocks, k: usize) {
+    let page = menu.options;
+    let n = TABS[page.tab].rows.len();
+    if k == page.row || k >= n {
+        return;
+    }
+    menu.options = Page { row: k, top: scrolled(page.top, k, n), ..page };
+    clocks.arrows = Pulse::START;
+    clocks.bar = Pulse::START;
+    play(commands, sfx, SND_MOVE);
+}
+
+/// Open tab `tab` (the move sound): on its first row, its clocks at their start and its
+/// description fading in again; the title doesn't type again (D6).
+fn open_tab(commands: &mut Commands, sfx: &Sfx, menu: &mut ResMut<Menu>, clocks: &mut Clocks, tab: usize, now: f32) {
+    if tab == menu.options.tab {
+        return;
+    }
+    menu.options = Page { tab, row: 0, top: 0 };
+    clocks.restart(tab, now);
+    play(commands, sfx, SND_MOVE);
+}
+
+/// Q / E, LB / RB: the shown tab before or after the open one, round at the ends; with no other
+/// tab, the error sound (nothing to do).
+fn next_tab(commands: &mut Commands, sfx: &Sfx, menu: &mut ResMut<Menu>, clocks: &mut Clocks, forward: bool, now: f32) {
+    let tabs = shown_tabs();
+    if tabs.len() < 2 {
+        play(commands, sfx, SND_ERROR);
+        return;
+    }
+    let at = tabs.iter().position(|&t| t == menu.options.tab).unwrap_or(0);
+    let to = if forward { (at + 1) % tabs.len() } else { (at + tabs.len() - 1) % tabs.len() };
+    open_tab(commands, sfx, menu, clocks, tabs[to], now);
+}
+
+/// X / R (the game's X on PROFILE OPTIONS, 0x1063b0: every row of the page back to its default at
+/// once, no question, the selection where it was, nothing sliding again, and silent, no step of it
+/// sending a sound event; take03 93.7-94.1): every row of the open tab at `Settings::default()`'s
+/// value (not a hook's).
+fn reset(settings: &mut ResMut<Settings>, tab: usize) {
+    let defaults = Settings::default();
+    let mut next = (**settings).clone();
+    for row in TABS[tab].rows {
+        match row.control {
+            Control::Slider { get, set, .. } => set(&mut next, get(&defaults)),
+            Control::Spinner { get, set, .. } => set(&mut next, get(&defaults)),
+        }
+    }
+    store(settings, next);
+}
+
+/// A (D1, the demo's own): a spinner steps on (round), with the change sound; on a slider, the
+/// error sound (h_e47668bc). The game has nothing like either: its A is Accept on every row (the
+/// label button's FUN_00109660, the controller's FUN_00106020: the page kept and closed, the select
+/// sound h_e6b8bf54 once), and its options pages never send the error event (507-code-answers.md
+/// answer 2).
+fn act(commands: &mut Commands, sfx: &Sfx, settings: &mut ResMut<Settings>, row: &Row) {
+    match row.control {
+        Control::Spinner { .. } => step_value(commands, sfx, settings, row, 1),
+        Control::Slider { .. } => play(commands, sfx, SND_ERROR),
+    }
+}
+
+/// Back: the main menu, on OPTIONS (its opening sounds play as it opens; Back has none of its own:
+/// take02 91.4).
+fn leave(menu: &mut ResMut<Menu>, clocks: &mut Clocks) {
+    menu.screen = Screen::Main;
+    menu.main = MAIN.iter().position(|m| m.0 == OPTIONS).unwrap_or(0);
+    clocks.timer = StepTimer::default();
+    clocks.drag = None;
+    clocks.hover = None;
+}
+
+/// The screen's input this frame (play_menu.rs `input` calls it every frame the screen is up, a
+/// press or not, so a held direction repeats and a drag goes on): the directions on the repeat
+/// timer, the tabs, X, A, Back, then the mouse. `now` is the menu's clock, `dt` the frame's time.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn input(commands: &mut Commands, menu: &mut ResMut<Menu>, asked: &Asked, held: &Held, sfx: &Sfx, p: &mut OptionsParams, moved: bool, dt: f32,
+                    now: f32) {
+    let tab = menu.options.tab.min(TABS.len() - 1);
+    let rows = TABS[tab].rows;
+    let n = rows.len();
+    // (a press is held in its frame, though let go within it)
+    let x = (asked.right || held.right) as i32 - (asked.left || held.left) as i32;
+    let y = (asked.down || held.down) as i32 - (asked.up || held.up) as i32;
+    if let Some(dir) = step_timer(&mut p.clocks.timer, x, y, dt) {
+        match dir {
+            Dir::Up | Dir::Down => {
+                let to = wrap(menu.options.row, n, dir == Dir::Down);
+                select(commands, sfx, menu, &mut p.clocks, to);
+            }
+            Dir::Left | Dir::Right => {
+                if let Some(row) = rows.get(menu.options.row) {
+                    step_value(commands, sfx, &mut p.settings, row, if dir == Dir::Left { -1 } else { 1 });
+                }
+            }
+        }
+    }
+    if asked.tab_prev || asked.tab_next {
+        next_tab(commands, sfx, menu, &mut p.clocks, asked.tab_next, now);
+    }
+    let rows = TABS[menu.options.tab].rows;
+    if asked.x {
+        reset(&mut p.settings, menu.options.tab);
+    }
+    if asked.select {
+        if let Some(row) = rows.get(menu.options.row) {
+            act(commands, sfx, &mut p.settings, row);
+        }
+    }
+    if asked.back {
+        leave(menu, &mut p.clocks);
+        return;
+    }
+    if super::super::background::on() {
+        return;
+    }
+    mouse(commands, menu, sfx, p, moved, now);
+}
+
+/// The mouse on the screen (see the module notes): pointing at a row selects it (only in a frame the
+/// cursor moved, as the main menu's, so a still cursor doesn't fight the keys), a click acts on what
+/// it's on, a drag sets the slider it began on, the right button goes back, the wheel scrolls.
+fn mouse(commands: &mut Commands, menu: &mut ResMut<Menu>, sfx: &Sfx, p: &mut OptionsParams, moved: bool, now: f32) {
+    // the cursor on the 640 x 480 screen: centred in the window and scaled by the UI scale, as
+    // play_menu.rs `fit` lays it out
+    let k = p.scale.0.max(0.01);
+    let at = p.window.single().ok().and_then(|w| w.cursor_position().map(|c| (c - (w.size() - SCREEN * k) * 0.5) / k));
+    let page = menu.options;
+    let layout = layout(&page, p.cm.as_deref());
+    let on = at.and_then(|a| hit(a, &layout));
+    p.clocks.hover = match on {
+        Some(Hit::Tab(t)) => Some(t),
+        _ => None,
+    };
+    let rows = TABS[page.tab].rows;
+    let left = MouseButton::Left;
+    if let Some(row) = p.clocks.drag {
+        // a drag: the slider follows the cursor across, wherever it is up or down
+        match (p.mouse.pressed(left), at, rows.get(row)) {
+            (true, Some(a), Some(r)) => set_slider(commands, sfx, &mut p.settings, r, slider_at(a.x)),
+            (true, _, _) => {}
+            _ => p.clocks.drag = None,
+        }
+    } else if moved {
+        if let Some(Hit::Row(row, _)) = on {
+            select(commands, sfx, menu, &mut p.clocks, row);
+        }
+    }
+    if p.mouse.just_pressed(left) {
+        match on {
+            Some(Hit::Tab(t)) => open_tab(commands, sfx, menu, &mut p.clocks, t, now),
+            Some(Hit::Row(row, part)) => {
+                select(commands, sfx, menu, &mut p.clocks, row);
+                let Some(r) = rows.get(row) else { return };
+                match part {
+                    Part::Label => {}
+                    Part::Back => step_value(commands, sfx, &mut p.settings, r, -1),
+                    Part::On | Part::Value => step_value(commands, sfx, &mut p.settings, r, 1),
+                    Part::Bar(x) => {
+                        set_slider(commands, sfx, &mut p.settings, r, slider_at(x));
+                        p.clocks.drag = Some(row);
+                    }
+                }
+            }
+            Some(Hit::Legend(Legend::Select)) => {
+                if let Some(r) = rows.get(page.row) {
+                    act(commands, sfx, &mut p.settings, r);
+                }
+            }
+            Some(Hit::Legend(Legend::Back)) => {
+                leave(menu, &mut p.clocks);
+                return;
+            }
+            Some(Hit::Legend(Legend::Reset)) => reset(&mut p.settings, page.tab),
+            None => {}
+        }
+    }
+    if p.mouse.just_pressed(MouseButton::Right) {
+        leave(menu, &mut p.clocks);
+        return;
+    }
+    // the wheel: a tab with more rows than fit scrolls a row a notch (the selection kept in view)
+    let turns: f32 = p.wheel.read().map(|w| w.y).sum();
+    let n = rows.len();
+    if turns != 0.0 && n > SHOWN {
+        let page = menu.options;
+        let top = if turns > 0.0 { page.top.saturating_sub(1) } else { (page.top + 1).min(n - SHOWN) };
+        if top != page.top {
+            let row = page.row.clamp(top, top + SHOWN - 1);
+            menu.options = Page { top, ..page };
+            select(commands, sfx, menu, &mut p.clocks, row);
+        }
+    }
+}
+
+/// A row text of the screen: the label or the value of row `row` of the open tab, in its style's
+/// colours (the selected row's pulse, `pulses`).
+#[derive(Component)]
+pub(super) struct RowText {
+    row: usize,
+    normal: [u8; 4],
+    selected: [u8; 4],
+    pulses: bool,
+}
+/// A tab's word in the strip: its place in TABS and its style's colours.
+#[derive(Component)]
+pub(super) struct TabLabel {
+    tab: usize,
+    normal: [u8; 4],
+    selected: [u8; 4],
+}
+/// The description line: it fades in from when the tab opened (`Clocks::since`).
+#[derive(Component)]
+pub(super) struct Described;
+/// A segment of row `row`'s slider, lit or not.
+#[derive(Component)]
+pub(super) struct Segment {
+    row: usize,
+    lit: bool,
+}
+/// One of the selected spinner's arrows.
+#[derive(Component)]
+pub(super) struct SpinArrow;
+
+/// A box of the screen as a menu item (for play_endmenu.rs `text_item`).
+fn boxed(at: Vec2, size: Vec2) -> MenuItem {
+    MenuItem { kind: ItemKind::Text(0), name: 0, style: 0, at, size, anims: vec![], entries: vec![] }
+}
+
+/// A segment's colour now: lit or unlit's first colour, or (its row selected) the bar's blocks'
+/// colour (FUN_000b2110, both colours and alpha).
+fn segment_colour(lit: bool, on: bool, bar: &Pulse) -> Color {
+    let [a, b] = if lit { LIT } else { UNLIT };
+    rgba(if on { bar.mix(a, b) } else { a })
+}
+
+/// The spinner's arrows' tint now: white at the block's start, half of it at the far end (the pause
+/// menu's fit, play_pause_menu.rs `animate`: take03 32.57, the arrows at their peak with the label).
+fn arrow_tint(arrows: &Pulse) -> Color {
+    let [r, g, b, _] = arrows.colour([255; 4]);
+    Color::srgb_u8(r, g, b)
+}
+
+/// Lay the screen out (play_menu.rs `build`, when the menu or the settings change): OPTIONS' panel
+/// and typed title, the tab strip, the open tab's rows shown with their controls, the marks of more
+/// rows, the selected row's description, the legends. The colours are the clocks' now (`animate`
+/// keeps them so).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, page: &Page, settings: &Settings,
+                    clocks: &Clocks, now: f32) {
+    let (Some(options), Some(profile)) = (cm.menus.menus.get(&M_OPTIONS), cm.menus.menus.get(&M_PROFILE_OPTIONS)) else {
+        eprintln!("menu: game-options has no OPTIONS (h_{M_OPTIONS:08x}) or PROFILE OPTIONS (h_{M_PROFILE_OPTIONS:08x}) menu");
+        return;
+    };
+    let style = |id: u32| cm.menus.styles.get(&id).cloned().unwrap_or_default();
+    let none = |_: u32| None;
+    campaign::pictures(commands, screen, cm, options, options.at, &none, None);
+    // the title alone of OPTIONS' texts (its buttons' descriptions are the game's page's)
+    campaign::texts(commands, screen, cm, strings, options, options.at, &[], &|name| if name == I_TITLE { None } else { Some(None) });
+    tab_strip(commands, screen, &style(STYLE_TAB), page, clocks, now);
+    row_nodes(commands, screen, cm, strings, page, settings, clocks, &style(STYLE_LABEL), &style(STYLE_CONTROL));
+    // the description of the selected row (and value): it fades in from when the tab opened
+    let rows = TABS[page.tab].rows;
+    if let (Some(row), Some(item)) = (rows.get(page.row), profile.items.iter().find(|i| i.name == I_ABOUT)) {
+        let about = match row.control {
+            Control::Spinner { get, .. } => row.about.get(get(settings)).or(row.about.first()),
+            Control::Slider { .. } => row.about.first(),
+        };
+        let text = about.map(|s| s.text(strings)).unwrap_or_default();
+        let st = style(item.style);
+        let nodes = endmenu::text_item(commands, screen, profile.at, item, &st, &text, None, 0.0);
+        for (k, &e) in nodes.iter().enumerate() {
+            if !(k == 0 && st.fill.is_some()) {
+                commands.entity(e).insert(Described);
+            }
+        }
+    }
+    for (menu, name) in [(M_OPTIONS, I_LEGEND_A), (M_OPTIONS, I_LEGEND_B), (M_PROFILE_OPTIONS, I_LEGEND_X)] {
+        if let Some((m, item)) = item_of(cm, menu, name) {
+            if let ItemKind::Legend { button, label } = item.kind {
+                campaign::legend(commands, screen, cm, strings, m.at, item, button, label, true);
+            }
+        }
+    }
+}
+
+/// The tab strip (D2, D8): each shown tab's word in OPTIONS' button style, the open one in its
+/// selected colour with the select-anim's echo (carried on from when it opened), fading in with the
+/// screen (no slide: a slide from y 240 would cross the rows).
+fn tab_strip(commands: &mut Commands, screen: Entity, style: &MenuStyle, page: &Page, clocks: &Clocks, now: f32) {
+    let record = tab_record();
+    let (normal, selected) = (style.color.unwrap_or([255; 4]), style.selected.or(style.color).unwrap_or([255; 4]));
+    for (t, x, w) in tab_boxes() {
+        let open = t == page.tab;
+        let colour = rgba(if open { selected } else { normal });
+        let (e, centre) = campaign::line_in(commands, screen, TABS[t].name, Vec2::new(x, TAB_AT.y), Vec2::new(w, TAB_HEIGHT), record, colour,
+                                            style.edge.map(rgba), (0, 2));
+        commands.entity(e).insert((FadeIn, TabLabel { tab: t, normal, selected }));
+        if open {
+            campaign::echo_since(commands, screen, TABS[t].name, record, centre, clocks.since, now);
+        }
+    }
+}
+
+/// The open tab's rows shown (SHOWN from the page's top): each label, right-aligned in its box; its
+/// control (a slider's segments and value, a spinner's value and, selected, its arrows); the marks
+/// of rows above and below.
+#[allow(clippy::too_many_arguments)]
+fn row_nodes(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, page: &Page, settings: &Settings, clocks: &Clocks,
+             label_style: &MenuStyle, control_style: &MenuStyle) {
+    let rows = TABS[page.tab].rows;
+    let colours = |s: &MenuStyle| (s.color.unwrap_or([255; 4]), s.selected.or(s.color).unwrap_or([255; 4]), !s.no_pulse);
+    // (the value's style: the control's, centred, without its fill, with the label's black shadow,
+    // as the pause menu's AIMING draws its value)
+    let value_style = MenuStyle { fill: None, align: (2, 2), edge: Some([0, 0, 0, 255]), ..control_style.clone() };
+    let value_record = fonts::record_of(control_style);
+    for (k, row) in rows.iter().enumerate().skip(page.top).take(SHOWN) {
+        let y = LABEL_AT.y + (k - page.top) as f32 * PITCH;
+        let on = k == page.row;
+        let pulse = clocks.pulses.get(k).copied().unwrap_or(Pulse::START);
+        let (normal, selected, pulses) = colours(label_style);
+        let colour = rgba(row_colour(on, pulses, &pulse, normal, selected));
+        let label = row.label.text(strings);
+        if let Some(&e) = endmenu::text_item(commands, screen, Vec2::ZERO, &boxed(Vec2::new(LABEL_AT.x, y), LABEL_SIZE), label_style, &label,
+                                             Some(vec![colour]), 0.0).last() {
+            commands.entity(e).insert(RowText { row: k, normal, selected, pulses });
+        }
+        let (normal, selected, pulses) = colours(control_style);
+        let colour = rgba(row_colour(on, pulses, &pulse, normal, selected));
+        let text = RowText { row: k, normal, selected, pulses };
+        let corner = Vec2::new(CONTROL_X, y);
+        match row.control {
+            Control::Slider { get, show, .. } => {
+                let value = get(settings);
+                let n = lit(value);
+                let w = segment_width(CONTROL_SIZE.x);
+                for i in 0..SEGMENTS {
+                    let x = CONTROL_X + i as f32 * (w + SEGMENT_GAP);
+                    let lit = i < n;
+                    commands.spawn((super::super::hud::at(x, y, w, CONTROL_SIZE.y), BackgroundColor(segment_colour(lit, on, &clocks.bar)),
+                                    Segment { row: k, lit }, ChildOf(screen)));
+                }
+                let (e, _) = campaign::line_in(commands, screen, &show(value), Vec2::new(VALUE_AT.x, y), Vec2::new(VALUE_WIDTH, CONTROL_SIZE.y),
+                                               value_record, colour, Some(Color::BLACK), (0, 2));
+                commands.entity(e).insert(text);
+            }
+            Control::Spinner { choices, get, .. } => {
+                let word = choices.get(get(settings)).map(|s| s.text(strings)).unwrap_or_default();
+                if let Some(&e) = endmenu::text_item(commands, screen, Vec2::ZERO, &boxed(corner, CONTROL_SIZE), &value_style, &word,
+                                                     Some(vec![colour]), 0.0).last() {
+                    commands.entity(e).insert(text);
+                }
+                if on {
+                    // the arrows: texture-1 at its own size at the box's left edge and (mirrored) its
+                    // right, centred down (0x10c490); game pictures are stored bottom row first
+                    if let Some((image, _)) = cm.images.get(&control_style.textures[0]) {
+                        let top = y + (CONTROL_SIZE.y - ARROW_SIZE) * 0.5;
+                        for (x, flip_x) in [(CONTROL_X, false), (CONTROL_X + CONTROL_SIZE.x - ARROW_SIZE, true)] {
+                            commands.spawn((super::super::hud::at(x, top, ARROW_SIZE, ARROW_SIZE),
+                                            ImageNode { flip_x, flip_y: true, color: arrow_tint(&clocks.arrows), ..ImageNode::new(image.clone()) },
+                                            SpinArrow, ChildOf(screen)));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // more rows above or below the ones shown (see LIST_ARROW): as the listbox draws it, the
+    // texture as stored points down
+    if let Some((image, _)) = cm.images.get(&LIST_ARROW) {
+        let last = (page.top + SHOWN).min(rows.len());
+        let centre = |k: usize| LABEL_AT.y + (k - page.top) as f32 * PITCH + (LABEL_SIZE.y - MARK_SIZE.y) * 0.5;
+        if page.top > 0 {
+            commands.spawn((super::super::hud::at(LABEL_AT.x, centre(page.top), MARK_SIZE.x, MARK_SIZE.y), ImageNode::new(image.clone()), ChildOf(screen)));
+        }
+        if last < rows.len() {
+            commands.spawn((super::super::hud::at(LABEL_AT.x, centre(last - 1), MARK_SIZE.x, MARK_SIZE.y),
+                            ImageNode { flip_y: true, ..ImageNode::new(image.clone()) }, ChildOf(screen)));
+        }
+    }
+}
+
+/// The screen's frame, after its input and its making (see the module notes): every row text in
+/// its colour (FUN_000ef3a0: the selected row's pulse, the others' color-normal), the slider's
+/// segments in their blocks' colours, the arrows in theirs, the tabs (the open one and the one under
+/// the mouse in the selected colour), the description fading in from when the tab opened
+/// (`fade_level`); then the clocks step by the frame's time: the selected row's pulse, and its
+/// arrows' or its bar's blocks (the other at its start).
+#[allow(clippy::type_complexity)]
+pub(super) fn animate(time: Res<Time>, menu: Option<Res<Menu>>, mut clocks: ResMut<Clocks>,
+                      mut texts: Query<(&mut RecordText, Option<&RowText>, Option<&TabLabel>, Option<&Described>)>,
+                      mut segments: Query<(&Segment, &mut BackgroundColor)>, mut arrows: Query<&mut ImageNode, With<SpinArrow>>) {
+    let Some(menu) = menu else { return };
+    if menu.screen != Screen::Options {
+        return;
+    }
+    let page = menu.options;
+    let now = menu_clock(&time);
+    let fade = campaign::fade_level(now - clocks.since);
+    let set = |r: &mut RecordText, c: [u8; 4]| {
+        let want = rgba(c);
+        if r.colours.first() != Some(&want) {
+            r.colours = vec![want];
+            r.redraw();
+        }
+    };
+    for (mut r, row, tab, described) in &mut texts {
+        if let Some(t) = row {
+            let pulse = clocks.pulses.get(t.row).copied().unwrap_or(Pulse::START);
+            set(&mut r, row_colour(t.row == page.row, t.pulses, &pulse, t.normal, t.selected));
+        }
+        if let Some(t) = tab {
+            set(&mut r, if t.tab == page.tab || clocks.hover == Some(t.tab) { t.selected } else { t.normal });
+        }
+        if described.is_some() && (r.alpha != fade || r.bright != fade) {
+            r.alpha = fade;
+            r.bright = fade;
+        }
+    }
+    for (s, mut c) in &mut segments {
+        let want = segment_colour(s.lit, s.row == page.row, &clocks.bar);
+        if c.0 != want {
+            c.0 = want;
+        }
+    }
+    let tint = arrow_tint(&clocks.arrows);
+    for mut a in &mut arrows {
+        if a.color != tint {
+            a.color = tint;
+        }
+    }
+    // the clocks: the selected row's pulse (0x10071e), and the selected control's blocks (0x10c600,
+    // 0x109ec0: the other kind's at its start)
+    let dt = time.delta_secs();
+    let clocks = &mut *clocks;
+    if let Some(p) = clocks.pulses.get_mut(page.row) {
+        p.step(dt);
+    }
+    match TABS[page.tab].rows.get(page.row).map(|r| r.control) {
+        Some(Control::Spinner { .. }) => {
+            clocks.arrows.step(dt);
+            clocks.bar = Pulse::START;
+        }
+        Some(Control::Slider { .. }) => {
+            clocks.bar.step(dt);
+            clocks.arrows = Pulse::START;
+        }
+        None => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A tab of nine sliders (no tab has more than six rows before #510): the row window's test
+    /// model.
+    static NINE: [Row; 9] = [MUSIC, MUSIC, MUSIC, MUSIC, MUSIC, MUSIC, MUSIC, MUSIC, MUSIC];
+
+    /// Six rows fit between the first row (y 130) and the description line (y 308): the sixth's
+    /// box ends at 300, a seventh's would at 330.
+    #[test]
+    fn six_rows_fit_above_the_description() {
+        let bottom = |k: usize| LABEL_AT.y + k as f32 * PITCH + LABEL_SIZE.y;
+        assert!(bottom(SHOWN - 1) <= ABOUT_TOP && bottom(SHOWN) > ABOUT_TOP);
+    }
+
+    /// The repeat of a held direction (the menu's timer, 507-code-answers.md answer 1): at the
+    /// console's 30 frames a second, a step at the press, then 8, 7, 6, 6, 5, 4, 3, 3 frames and 2
+    /// for good, so a 0-to-1 slider sweep (20 steps) takes the press and 64 frames, 2.135 s.
+    #[test]
+    fn a_held_direction_repeats_on_the_menus_timer() {
+        let waits: Vec<f32> = (0..10).map(repeat_wait).collect();
+        assert_eq!(waits, [0.25, 0.225, 0.2, 0.175, 0.15, 0.125, 0.1, 0.075, 0.05, 0.05]);
+        let dt = 1001.0 / 30000.0;
+        let (mut timer, mut steps) = (StepTimer::default(), vec![]);
+        for f in 0..80 {
+            if step_timer(&mut timer, 1, 0, dt) == Some(Dir::Right) {
+                steps.push(f);
+            }
+        }
+        let gaps: Vec<i32> = steps.windows(2).map(|w| w[1] - w[0]).collect();
+        assert_eq!(gaps[..11], [8, 7, 6, 6, 5, 4, 3, 3, 2, 2, 2], "{steps:?}");
+        assert_eq!(steps[19] - steps[0], 64);
+        // a tap is one step, and letting go sets the timer back: the next press steps at once
+        let mut timer = StepTimer::default();
+        assert_eq!(step_timer(&mut timer, 0, -1, dt), Some(Dir::Up));
+        assert_eq!(step_timer(&mut timer, 0, 0, dt), None);
+        assert_eq!(timer, StepTimer::default());
+        assert_eq!(step_timer(&mut timer, 0, 1, dt), Some(Dir::Down));
+        // a direction changed with nothing let go between keeps the pace; both at once give none
+        assert_eq!(step_timer(&mut timer, 1, 0, dt), None);
+        assert_eq!(step_timer(&mut timer, 1, 1, 1.0), None);
+        assert_eq!(timer.steps, 2);
+    }
+
+    /// Up and Down go round the rows (take01's wraps), and a tab with more rows than fit shows the
+    /// selected one, a row at a time past an edge, the other end after a wrap.
+    #[test]
+    fn the_selection_wraps_and_the_rows_scroll() {
+        assert_eq!((wrap(0, 2, false), wrap(1, 2, true), wrap(0, 1, true)), (1, 0, 0));
+        let n = NINE.len();
+        let (mut row, mut top) = (0, 0);
+        let mut tops = vec![];
+        for _ in 0..n {
+            row = wrap(row, n, true);
+            top = scrolled(top, row, n);
+            assert!(row >= top && row < top + SHOWN, "{row} {top}");
+            tops.push(top);
+        }
+        assert_eq!(tops, [0, 0, 0, 0, 0, 1, 2, 3, 0]);
+        // up from the first: the last, and the last window
+        row = wrap(0, n, false);
+        assert_eq!((row, scrolled(0, row, n)), (8, 3));
+        // a tab that fits never scrolls
+        assert_eq!(scrolled(0, 1, 2), 0);
+    }
+
+    /// The slider's steps (0x109e20): 0.05 within 0-1, nothing at the ends, and on the twentieths
+    /// exactly (what the settings file writes).
+    #[test]
+    fn the_slider_steps_by_twentieths_and_stops_at_its_ends() {
+        assert_eq!(slider_step(1.0, 1), None);
+        assert_eq!(slider_step(0.0, -1), None);
+        assert_eq!(slider_step(1.0, -1), Some(0.95));
+        assert_eq!(slider_step(0.6, 1), Some(13.0 / 20.0));
+        assert_eq!(format!("{}", slider_step(0.6, 1).unwrap_or(0.0)), "0.65");
+        let mut v = 0.0;
+        for _ in 0..20 {
+            v = slider_step(v, 1).unwrap_or(v);
+        }
+        assert_eq!(v, 1.0);
+        // off the grid it steps as the game's adds do
+        assert!((slider_step(0.33, 1).unwrap_or(0.0) - 0.38).abs() < 1e-6);
+    }
+
+    /// The lit segments (0x109ce0, take02's counts): none at 0, one at 0.05, ten at 0.5 (a sum of
+    /// ten steps too), twenty at 1.
+    #[test]
+    fn segments_light_as_take02_counts() {
+        assert_eq!((lit(0.0), lit(0.05), lit(0.5), lit(1.0)), (0, 1, 10, 20));
+        assert_eq!(lit((0..10).map(|_| STEP).sum()), 10);
+        assert_eq!(lit(0.31), 7);
+        // the game's 180-unit box: 5.2-unit segments 9.2 apart, the last ending at 480
+        assert!((segment_width(180.0) - 5.2).abs() < 1e-5);
+        let last = CONTROL_X + (SEGMENTS - 1) as f32 * (segment_width(180.0) + SEGMENT_GAP) + segment_width(180.0);
+        assert!((last - 480.0).abs() < 1e-3, "{last}");
+    }
+
+    /// The mouse on a slider (the spec's rule): the segment under the cursor and the ones before it.
+    #[test]
+    fn a_click_lights_the_segment_under_the_cursor() {
+        assert_eq!(slider_at(299.0), 0.0);
+        assert_eq!(slider_at(300.0), 0.05);
+        assert_eq!(slider_at(307.0), 0.05);
+        assert_eq!(slider_at(309.5), 0.1);
+        assert_eq!(slider_at(479.9), 1.0);
+        assert_eq!(slider_at(600.0), 1.0);
+    }
+
+    /// A spinner goes round its choices both ways (take03: four RIGHTs from DEFAULT come back to
+    /// it; LEFT from the first is the last).
+    #[test]
+    fn spinners_wrap_both_ways() {
+        assert_eq!((spin(0, 2, -1), spin(1, 2, 1), spin(3, 4, 1), spin(0, 4, -1), spin(0, 0, 1)), (1, 0, 0, 3, 0));
+    }
+
+    /// What the mouse is on: the rows' parts at the data's boxes, the tabs, the legends.
+    #[test]
+    fn the_mouse_hits_the_data_boxes() {
+        static TAB: [Row; 2] = [AIMING, MUSIC];
+        let l = Layout { tabs: vec![(0, 80.0, 50.0), (2, 150.0, 80.0)], top: 0, rows: &TAB,
+                         legends: vec![(Legend::Select, Vec2::new(86.0, 410.0), Vec2::new(140.0, 20.0)), (Legend::Reset, Vec2::new(400.0, 410.0), Vec2::new(160.0, 20.0))] };
+        let at = |x: f32, y: f32| hit(Vec2::new(x, y), &l);
+        assert_eq!(at(100.0, 110.0), Some(Hit::Tab(0)));
+        assert_eq!(at(160.0, 101.0), Some(Hit::Tab(2)));
+        assert_eq!(at(140.0, 110.0), None);
+        assert_eq!(at(200.0, 140.0), Some(Hit::Row(0, Part::Label)));
+        assert_eq!(at(310.0, 140.0), Some(Hit::Row(0, Part::Back)));
+        assert_eq!(at(390.0, 140.0), Some(Hit::Row(0, Part::Value)));
+        assert_eq!(at(470.0, 149.0), Some(Hit::Row(0, Part::On)));
+        assert_eq!(at(350.0, 170.0), Some(Hit::Row(1, Part::Bar(350.0))));
+        assert_eq!(at(350.0, 155.0), None);
+        assert_eq!(at(350.0, 200.0), None);
+        assert_eq!(at(100.0, 415.0), Some(Hit::Legend(Legend::Select)));
+        assert_eq!(at(500.0, 429.0), Some(Hit::Legend(Legend::Reset)));
+    }
+
+    /// The rows read and write their settings; X puts the open tab's back to their defaults and
+    /// leaves the others.
+    #[test]
+    fn rows_read_and_write_their_settings() {
+        let mut s = Settings::default();
+        let (Control::Slider { get, set, show }, Control::Spinner { get: aim, set: set_aim, choices }) = (MUSIC.control, AIMING.control) else {
+            panic!("Music Volume is a slider and AIMING a spinner");
+        };
+        set(&mut s, 0.55);
+        set_aim(&mut s, 1);
+        assert_eq!((s.music, s.aim_invert, get(&s), aim(&s), show(get(&s)), choices.len()), (0.55, true, 0.55, 1, "55%".to_string(), 2));
+        let defaults = Settings::default();
+        let mut next = s.clone();
+        for row in TABS[0].rows {
+            if let Control::Slider { get, set, .. } = row.control {
+                set(&mut next, get(&defaults));
+            }
+        }
+        assert_eq!((next.music, next.aim_invert), (1.0, true));
+    }
+
+    /// The tabs: AUDIO and GAMEPLAY have rows today, so they show, in TABS' order; all five's words
+    /// fit across the panel's inside (to the description box's right edge, 530) with their gaps.
+    #[test]
+    fn the_tab_strip_fits_five() {
+        assert_eq!(shown_tabs(), [0, 2]);
+        let words: f32 = TABS.iter().map(|t| tab_record().measure(t.name)).sum();
+        let right = TAB_AT.x + words + TAB_GAP * (TABS.len() - 1) as f32;
+        assert!(right <= 530.0, "{right}");
+    }
+
+    /// The screen opens on the first tab with rows, its first row, every clock at its start; a tab
+    /// asked for by its place opens if it has rows.
+    #[test]
+    fn it_opens_on_the_first_tab_with_rows() {
+        let (mut menu, mut clocks) = (Menu::default(), Clocks::default());
+        open(&mut menu, &mut clocks, 2.0, None);
+        assert_eq!((menu.screen, menu.options), (Screen::Options, Page { tab: 0, row: 0, top: 0 }));
+        assert_eq!((clocks.pulses.len(), clocks.since, clocks.arrows), (1, 2.0, Pulse::START));
+        open(&mut menu, &mut clocks, 3.0, Some(2));
+        assert_eq!(menu.options.tab, 2);
+        open(&mut menu, &mut clocks, 3.0, Some(1));
+        assert_eq!(menu.options.tab, 0, "VIDEO has no rows yet");
+    }
+}
