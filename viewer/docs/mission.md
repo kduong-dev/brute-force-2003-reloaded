@@ -39,8 +39,10 @@ the background movie showing through on the right), its texts, buttons, list or 
 legends, in the game's font records (a style with no font draws the body font at 14 points:
 take01's "CAMPAIGN" 81 units of ink, the record's 83). The animations are the items' own
 (`animation-id`): the buttons slide in from y 240 (translation-anims h_e2027fa6, h_f87fb560,
-0.25 s; the first one's sound h_e8ace091), the texts fade in (color-anim h_17494bb2, 0.5 s), the
-titles type out (style h_189b1ae9: 0.125 s a letter), the selected button or row echoes
+0.25 s; the first one's sound h_e8ace091), the texts fade in (color-anim h_17494bb2, 0.5 s: their
+colour run up from 0 0 0 0 with their alpha, so they darken as well as clear; #507's D7), the
+titles type out (style h_189b1ae9: 0.125 s a letter, the first at +0.125 s, each letter clicking,
+h_f3a5b12b from FUN_0010a880, where one open sound played before #507), the selected button or row echoes
 (select-anim h_e150ead3: 1.7 x, 50 185 250 at 150 fading, then pulsing as the main menu's).
 
 | Screen | What | A |
