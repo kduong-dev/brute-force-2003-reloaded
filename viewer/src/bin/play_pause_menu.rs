@@ -59,8 +59,9 @@
 //!    profile..." on the status line for 1 s), B and BACK drop it. Inverted turns the vertical
 //!    look the other way (`FUN_001e7a40`: the control set's +8 is -1.0, the player controller's
 //!    look is -VB_LOOK_AXIS x that): `AimInvert`, which `read_input` applies to the mouse's up and
-//!    down; the turn isn't touched. The demo has no profiles (#27): the choice is kept for the
-//!    run, not written anywhere;
+//!    down; the turn isn't touched. The demo has no profiles (#27): the choice is the settings'
+//!    (`Settings::aim_invert`, play_settings.rs, #506), which the settings file keeps from one
+//!    run to the next;
 //!  * QUIT asks "Are you sure you want to quit and lose your progess in this chapter?" (sic,
 //!    h_1e86e447) in a one-player campaign, "Are you sure you want to quit?" (h_fa796b36) in any
 //!    other mode, then FUN_00085090 -> FUN_00084f50: in a campaign the front end's main menu with
@@ -465,8 +466,9 @@ pub(crate) fn may_open(paused: bool, cutscene: bool, editing: bool, test_session
 // ---------------------------------------------------------------------------------------------
 
 /// The AIMING choice (the player's profile's `aim-invert-enabled`, FUN_000f7960, applied to the
-/// control set by FUN_001e7a40): the demo has no profiles (#27), so it is kept for the run.
-#[derive(Resource, Default, Clone, Copy, PartialEq, Debug)]
+/// control set by FUN_001e7a40) as the look reads it. The demo has no profiles (#27): the choice is
+/// `Settings::aim_invert`, kept in the settings file (#506); the readers make this from it.
+#[derive(Default, Clone, Copy, PartialEq, Debug)]
 pub struct AimInvert(pub bool);
 
 impl AimInvert {
@@ -710,7 +712,6 @@ pub(crate) fn pressed(keys: &ButtonInput<KeyCode>, pads: &[&Gamepad], start: boo
 /// The plugin: the open menu's input, its pulses, the game's pause and sound pause, the hook.
 pub fn plugin(app: &mut App) {
     app.init_resource::<PauseMenu>()
-        .init_resource::<AimInvert>()
         .init_resource::<TestLook>()
         .add_systems(OnEnter(AppState::Playing), begin)
         .add_systems(OnExit(AppState::Playing), end)
@@ -758,8 +759,9 @@ fn end(mut menu: ResMut<PauseMenu>) {
 
 /// A frame's time for the menu's own clocks and the hook's: the real frame time, the capture's
 /// step while capturing, nothing during the LOADING cover or a capture's warm-up (their number of
-/// frames varies from run to run, #240).
-fn real_dt(time: &Time<Real>) -> f32 {
+/// frames varies from run to run, #240). Also the run's clock of `BF_TEST_SETTINGS`
+/// (play_settings.rs `RunClock`, #506), so the two hooks' times and logs line up.
+pub fn real_dt(time: &Time<Real>) -> f32 {
     if loading_cover() {
         return 0.0;
     }
@@ -1085,7 +1087,7 @@ struct Env<'w, 's> {
     cache: ResMut<'w, SoundCache>,
     sources: ResMut<'w, Assets<AudioSource>>,
     player: ResMut<'w, Player>,
-    aim: ResMut<'w, AimInvert>,
+    settings: ResMut<'w, Settings>,
     console: ResMut<'w, Console>,
     mission: Res<'w, MissionMode>,
     current: Res<'w, CurrentMap>,
@@ -1103,7 +1105,7 @@ fn open(menu: &mut PauseMenu, env: &mut Env) {
         return;
     };
     let chapter = !first_zone(&env.game.0.campaign, &env.current.0);
-    let state = Menu::new(chapter, env.aim.0);
+    let state = Menu::new(chapter, env.settings.aim_invert);
     let (root, nodes, arrows) = build(&mut env.commands, &mut env.game.0, &mut env.images, &data, &state);
     if menu.log {
         println!("t {:.2}: pause menu: opened on {:?} ({} rows: {:?}), AIMING {}", menu.clock, state.row(), state.rows.len(), state.rows,
@@ -1135,12 +1137,13 @@ fn close(menu: &mut PauseMenu, env: &mut Env, apply: bool) {
     }
 }
 
-/// FUN_000f7960: the AIMING choice into the profile when the menu didn't close by B and it changed.
+/// FUN_000f7960: the AIMING choice into the profile (the settings, which save it: #506) when the menu
+/// didn't close by B and it changed.
 fn apply_aim(menu: &Menu, env: &mut Env, apply: bool, log: bool, clock: f32) {
-    if !apply || menu.inverted == env.aim.0 {
+    if !apply || menu.inverted == env.settings.aim_invert {
         return;
     }
-    env.aim.0 = menu.inverted;
+    env.settings.aim_invert = menu.inverted;
     let line = string(&env.game.0, S_UPDATING);
     env.console.say(&line, 1.0);
     if log {

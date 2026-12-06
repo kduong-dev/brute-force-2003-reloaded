@@ -223,7 +223,11 @@ const SND_CHANGE: u32 = 0x1DFF_C5A1;
 const SND_OPEN: u32 = 0xF3A5_B12B;
 /// The music player's track (splash_screen sound h_fa71a2f8, streamed from the language bank).
 const MUSIC: &str = "menu_dub1";
-const MUSIC_VOLUME: f32 = 0.5;
+/// The track's own volume: its sound entry's `volume` (h_eff0deab, sounds-splash_screen.xml: 0.5 for
+/// h_fa71a2f8). The music setting (`Settings::music`, the game's music class volume, 1 by default) is
+/// multiplied by it, as the game's voice volume is its own times its class's (FUN_001827b0), so the
+/// default is the 0.5 the menu played at before the settings (#506).
+const MUSIC_OWN_VOLUME: f32 = 0.5;
 
 /// Body text's capital height and the button icons' height (screen units).
 const BODY_CAP: f32 = 9.0;
@@ -1270,12 +1274,12 @@ fn finish_loading(mut commands: Commands, pending: Option<Res<Pending>>, mut nex
 /// title, or (back from a map) that map's SELECT MISSION, or the main menu; or, a zone to load
 /// (`LoadNext`), the LOADING screen at once, with no music.
 #[allow(clippy::too_many_arguments)]
-fn open_menu(mut commands: Commands, mut images: ResMut<Assets<Image>>, media: Res<MenuMedia>, assets: Res<Assets2>,
+fn open_menu(mut commands: Commands, mut images: ResMut<Assets<Image>>, media: Res<MenuMedia>, assets: Res<Assets2>, settings: Res<super::Settings>,
              ret: Option<Res<Return>>, credits: Option<Res<FromCredits>>, load: Option<Res<LoadNext>>, mut next: ResMut<NextState<super::AppState>>) {
     commands.insert_resource(ClearColor(Color::BLACK));
     if let (Some(m), None) = (&media.music, &load) {
         if sound_started("menu music") {
-            commands.spawn((AudioPlayer::new(m.clone()), PlaybackSettings { volume: Volume::Linear(MUSIC_VOLUME), ..PlaybackSettings::LOOP },
+            commands.spawn((AudioPlayer::new(m.clone()), PlaybackSettings { volume: Volume::Linear(MUSIC_OWN_VOLUME * settings.music), ..PlaybackSettings::LOOP },
                             Music, MenuPart));
         }
     }
@@ -2069,6 +2073,8 @@ mod tests {
         let mut world = World::new();
         world.insert_resource(Assets::<Image>::default());
         world.insert_resource(NextState::<super::super::AppState>::default());
+        // (open_menu reads the music volume, #506)
+        world.insert_resource(super::super::Settings::default());
         world.insert_resource(MenuMedia { music: None, frames: Arc::new(Frames::Held(vec![])) });
         world.insert_resource(Assets2 { maps: HashMap::new(), strings: HashMap::new(), font: font(), body: font(), buttons: Handle::default(),
                                         squads: vec![], button_rects: vec![], logo: None, panel: vec![], arrow: None, ring: vec![] });

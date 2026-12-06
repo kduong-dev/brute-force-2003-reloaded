@@ -119,15 +119,22 @@ centre, FUN_000f7420 and 0x1012e0), 25 units apart:
 * **AIMING** is a spinner (the choices STANDARD and INVERTED, which wrap): LEFT or RIGHT flips the
   shown one at once, with the spinner's sound, and **nothing is applied until the menu closes by
   anything but B**: A, a second START, RESUME GAME or an accepted box keep it, B and BACK drop it
-  (FUN_000f7960). Kept, it is the player's `aim-invert-enabled` (`AimInvert`), "Updating player
+  (FUN_000f7960). Kept, it is the player's `aim-invert-enabled`, the `aim_invert` setting (`Settings`,
+  [settings.md](../settings.md); `AimInvert` is only the value type `pitched` reads), "Updating player
   profile..." (h_1c077b30) shows on the status line for 1 s (take01 53.567-54.567 s) and the vertical
   look turns the other way (`pitched`: the same mouse push pitches the view up, take01 44.0 and 55.5
   s); the turn isn't touched. Reopening shows the kept choice. **The value's text follows the flip at
   once** (take01 shows INVERTED within 0.1 s of the RIGHT at 51.0 s): `animate` sets it again from
   `menu.inverted` when it differs from the text shown (`ValueNode`; #40's review found the demo
   re-coloured it and never rewrote it; the unit tests `the_spinners_text_follows_its_choice` and
-  `animate_redraws_the_value_after_a_flip`). The demo has no profiles (#27): the
-  choice lives for the run and isn't written anywhere.
+  `animate_redraws_the_value_after_a_flip`). The demo has no profiles (#27), but **the choice is kept
+  between runs since #506**: it is the settings' `aim_invert`, which the settings file holds
+  (`%APPDATA%\BruteForceReloaded\settings.toml`, [settings.md](../settings.md)), written within a
+  second of the flip and read when the demo starts, so the next run opens the menu at the kept
+  choice and looks that way. The `BF_AIM_INVERT=<0/1>` hook starts it as that says over the file,
+  and a hook's value isn't saved. A test run (a capture, `BF_BACKGROUND`, any `BF_TEST_*` hook) has
+  no file: it starts STANDARD and the flip is kept for the run only, unless `BF_SETTINGS=<file>`
+  names one.
 * **QUIT in a match.** The game ends the match and shows its results scoreboard first (take07:
   "TIE GAME", the teams' scores, a table of each player's kills, deaths and accuracy, and the buttons
   Replay, Change Map/Rules, Change Characters and Quit; the picture fades to black over 0.25 s from
@@ -347,7 +354,9 @@ the hook's parse, the mouse, a voice started under the pause) and `the_chevrons_
   and of `="false"` is the same), so no level trigger is flagged: the demo's `run`, which stands under a
   modal menu from the pause's second frame on, loses none of the game's. The join prompts have no part
   in the one-player demo.
-* **A choice kept for the run only**: AIMING isn't saved (no profiles, #27).
+* **AIMING is kept in the settings file, not in a profile** (#506): the game kept it in the player's
+  profile (`aim-invert-enabled`, by switching to the other built-in profile) and the demo has no
+  profiles (#27); whether the controller options move into profiles is decided with #27.
 * **Not the pad's B quirk** (the product owner's default): on the pad the B that closes the menu also
   steps the item box one item (take01 41.0 s, "Sonic 4" to "Energy 5": B is the item box's button, held,
   and the menu unpauses with it still down). The keyboard's Esc can't do it, and the demo doesn't copy it.

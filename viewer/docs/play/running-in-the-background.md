@@ -23,10 +23,14 @@ behaviour):
   * The keyboard and raw mouse motion are left to the focus: winit only delivers them to a
     focused window. Clicking the window (or its taskbar button) brings it forward as usual.
 
+  The settings file isn't read or written under it (#506: a test run has no file, so the player's settings never
+  move an agent's run; `BF_SETTINGS=<file>` names one, [settings.md](../settings.md)).
+
   Use it with `BF_MUTE=1` and hook-driven runs (`BF_TEST_GOTO`, `BF_CAPTURE`, ...).
 * `BF_WINDOW_MONITOR=<n>`: opens the window centred on monitor n (0-based, in the order Windows
   lists them; on this PC 0 is the main monitor and 1 the left one), with or without
-  `BF_BACKGROUND`. Unset: where it opened before. Past the last monitor bevy logs "Couldn't get
+  `BF_BACKGROUND`. It is the hook of the `monitor` setting (#506): unset, the settings file's `monitor` opens it (in a
+  player's run; not under `BF_BACKGROUND`, which reads no file), and with none, where it opened before. Past the last monitor bevy logs "Couldn't get
   monitor selected with: Index(n)" and opens it at the default position.
 
 Without either variable nothing changes. Checked (`BF_MAP=sdm_e34 BF_TEST_GOTO=0,0,0,-20

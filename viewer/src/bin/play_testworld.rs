@@ -923,7 +923,7 @@ fn finish_loads(mut commands: Commands, mut world: ResMut<World>, mut lists: Res
                 mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<bf_viewer::level_scene::LevelMaterial>>,
                 mut buffers: ResMut<Assets<bevy::render::storage::ShaderStorageBuffer>>, mut images: ResMut<Assets<Image>>,
                 mut sources: ResMut<Assets<AudioSource>>, mut clear: ResMut<ClearColor>, skies: Query<Entity, With<SkyLayer>>,
-                music: Query<Entity, With<super::LevelMusic>>, mut cam: Query<&mut Projection, With<MainCamera>>) {
+                music: Query<Entity, With<super::LevelMusic>>, mut cam: Query<&mut Projection, With<MainCamera>>, settings: Res<Settings>) {
     let log = std::env::var("BF_TOOLS_LOG").is_ok();
     let got = world.sky_loading.as_ref().and_then(|(z, r)| poll(r).map(|x| (z.clone(), x)));
     if let Some((z, load)) = got {
@@ -977,7 +977,7 @@ fn finish_loads(mut commands: Commands, mut world: ResMut<World>, mut lists: Res
                 }
                 if std::env::var("BF_MUTE").is_err() {
                     for (_, wav, label, k) in tracks {
-                        super::spawn_music(&mut commands, &mut sources, wav, label, k);
+                        super::spawn_music(&mut commands, &mut sources, settings.music, wav, label, k);
                     }
                 }
                 world.music = format!("{z}: {}", names.join(", "));

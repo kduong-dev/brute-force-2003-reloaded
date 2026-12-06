@@ -90,7 +90,7 @@
     of its name". Picking one (Enter, a click) reads that wave out of its first bank on a thread
     (the wave's bytes at its file record's place, the record's Type from that bank's sound bank:
     `load_track`), stops the map's music as the track comes in (as a level's bank does) and plays it
-    **alone**, looping, at the music volume (`BF_MUSIC_VOLUME`) times its share by the Type of its
+    **alone**, looping, at the music volume (the `music` setting, hook `BF_MUSIC_VOLUME`, [settings.md](../settings.md)) times its share by the Type of its
     sound entry: the four music tracks at x1.00, the bed `amb_singe_02` at the bed's x0.80. (The name rule
     of #396 took `ambience19-2ch` and `ambiencehellish-2ch` for beds and played them at x0.80: their
     entries are Type music.) Left / Right step through the banks only, from the bank the track was
