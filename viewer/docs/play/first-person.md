@@ -31,7 +31,7 @@ number is the demo's choice and is called one, the ones fitted by eye a guess.
 | `BF_FIRST_PERSON_READY=1` | keeps the character in its aimed stance and the gun raised all the time, as #465 had it (#468: the default is the game's ready logic, "Carried and raised" below) |
 | `BF_FIRST_PERSON_HANDLE=<m>` | how far inward along a heavy gun's side handle from its FOREGRIP the off hand grips (default 0.2; 0 is the game's FOREGRIP, #468) |
 | `BF_FIRST_PERSON_HEADLESS=1` | the controlled character's head cut out in the third person too, to look at the cut from outside (its shadow whole, as in the view: #497); `BF_FIRST_PERSON_OUT=<right>,<up>,<back>` moves the view's camera that far off the eyes in its own frame (m), the arms still posed for the eyes |
-| `BF_VIEW_AT=<x>,<y>,<z>,<yaw>,<pitch>` | the camera's hook ([camera.md](../camera.md), #498): the drawn view from a fixed world pose (degrees), the aim, the controls and the view's eyes unchanged, so the body, its arms and its shadow can be looked at from one place while the aim pitches (`BF_FIRST_PERSON_OUT` rides the eyes and the aim's pitch, and the third person's follow camera swings with it) |
+| `BF_VIEW_AT=<x>,<y>,<z>,<yaw>,<pitch>` | the camera's hook ([camera.md](../camera.md), #498): the drawn view from a fixed world pose (degrees), the aim's ray, the controls and the view's eyes unchanged (the crosshair's lock is picked in the drawn view: use it with no target in view), so the body, its arms and its shadow can be looked at from one place while the aim pitches (`BF_FIRST_PERSON_OUT` rides the eyes and the aim's pitch, and the third person's follow camera swings with it) |
 | `BF_FIRST_PERSON_LOG=1` | each change of state, the head cut's triangles and caps (and how many meshes it changed and the whole copies that cast their shadow, #497), and twice a second the eyes, the bob they took out, the gun's lift (0 carried, 1 raised), the view's turn of the body (rad), the arms' move (its turn in degrees and its shift in the view's frame, m, right, up and back: now, and the playing clips' carried and ready), how far the arms are carried round the root's column and turned about the eyes' to the clips' heading (degrees), the pickup's hold and the crouch's (0-1; and how far the crouch's is at the raised place, `held_up`, and has let the joints go to an upper-body clip, `Raise::free`), the stance idle's barrel pitch, the aim's turn across and its pitch (degrees) with the spine's turn it took back and the whole of it (`Player::aim_turned`, `aim_taken`) and the raised arms' own while the hold has them there, the wall's draw back, each arm's guard (right, left), the gun's muzzle in the picture (degrees under the view's middle, the bottom edge at 27.7, and right of it) and its barrel's way off the crosshair's ray (degrees right of it and over it) and off the line from the muzzle to where it is aimed (the ray `AIM_AT` m out: the ray's less the barrel's toe-in, a degree or so with the muzzle far right), each arm's share, handle hold, wrist, elbow and shoulder in the camera's space, and the off hand's distances from the gun's line and its FOREGRIP in the clips' pose and as drawn. `BF_FIRST_PERSON_LOG=<s>`, a time under 0.5, logs that often |
 | `BF_TEST_KEYS="<s>,p"` | P through the keyboard path in a test session (`backslash` is a named key too) |
 
@@ -541,9 +541,11 @@ tracer 0.2-0.3 m long, rising at 48-71 degrees; #268's A7).
 
 ## Checked
 
-### The sprint's arms and the aim's shadow (#498, phase 1: what differs and why; no behaviour changed)
+### The sprint's arms and the aim's shadow (#498: what differs and why; kept by the product owner's choice, no behaviour changed)
 
-Phase 1's change is the hook `BF_VIEW_AT` ([camera.md](../camera.md)) and these notes. Every run `BF_MUTE=1 BF_BACKGROUND=1 BF_MAP=flat
+#498's change is the hook `BF_VIEW_AT` ([camera.md](../camera.md)) and these notes: the sprint is kept as it is, by the product owner's
+choice (the move stays on in the dash; no smaller move, no IK of the arms); the shadow's shoulders are #505's. Every run
+`BF_MUTE=1 BF_BACKGROUND=1 BF_MAP=flat
 BF_NO_SQUAD=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=<n>` on the test map's flat floor (the sun at (4, 8, -5) looking at the origin: with
 `BF_CAMERA_YAW=2.47` the body's shadow falls along the aim). The sheets are in the developer's scratchpad `t498dev/`, not the repo's.
 Throw-away diagnostics (a print of the shoulder joints before and after the move, and switches for the aim's pitch turn, the shadow's
@@ -560,8 +562,9 @@ head copies and an IK of both arms) were built for the measures below and are no
   ahead; Flint 0 and 0.15 in, 0.269 up, 0.134 ahead; and for Tex alone the carry, -9.8 degrees about the root's column (the gun's yaw in
   his clip, `eye_heading`), which `SHIFT=0` keeps. Seen from outside (`BF_FIRST_PERSON_OUT`, the camera where the third person's is)
   the move lifts both clavicles, so the shoulders hump round the cut neck (Tex, Hawk, Flint) and the arms and the gun are higher and
-  further ahead than the clip has them; with `SHIFT=0` the body is the third person's. **In the picture** (the muzzle's place in the
-  log over 3.3-4.6 s, min / mean / max; the picture's bottom edge is 27.7 degrees under the middle and its sides about 43 to either side):
+  further ahead than the clip has them; with `SHIFT=0` the body is the third person's, but for Tex's carry. **In the picture** (the muzzle's place in the
+  log over 3.3-4.6 s, min / mean / max (the runs' logs go on to 5.9 s, past the last of the 66 pictures, at 4.3 s); the picture's bottom edge is
+  27.7 degrees under the middle and its sides about 43 to either side):
   with the move Tex's rifle is in the lower right (muzzle -3 / 2 / 7 degrees under the middle), Hawk's pistol swings in and out with the
   0.73 s stride (-22 / 16 / 49), Flint's L-Shot-50 fills the lower picture across (muzzle -10 / -3 / 4 under, 47-62 left), and
   Brutus's dash on all fours shows nothing but a claw at the bottom edge and a gun's corner at the top right in alternate frames of the stride
@@ -570,8 +573,8 @@ head copies and an IK of both arms) were built for the measures below and are no
   smaller move (`BF_FIRST_PERSON_SHIFT=0.40` and `0.55`, the carried wrist's `under` instead of 0.25 m) shows the gun at the bottom edge
   only: at 0.40 Tex's rifle swings in at the bottom in each of the four frames sampled, Hawk's hand and pistol in three and Flint's gun is an
   edge in two; at 0.55 Tex's is a sliver, Hawk's hand and pistol show in two and Flint's is gone.
-* **The shadow's taller shoulders while the aim is held and the view pitches** (the product owner's report; `BF_CHARACTER=<c>
-  BF_FIRST_PERSON=1 BF_CAMERA_YAW=2.47 BF_CAMERA_PITCH=<-1.0472, 0, 1.0472> BF_TEST_AIM=1 BF_NO_HUD=1`, 30 frames, the picture from
+* **The shadow's taller shoulders while the aim is held and the view pitches** (the product owner's report; `BF_CHARACTER=3`, Tex, or `0`, Brutus, the two whose aim hold isn't the scope:
+  `BF_FIRST_PERSON=1 BF_CAMERA_YAW=2.47 BF_CAMERA_PITCH=<-1.0472, 0, 1.0472> BF_TEST_AIM=1 BF_NO_HUD=1`, 30 frames, the picture from
   straight above with `BF_VIEW_AT=-0.436,2.0,0.548,141.4,-90`, the shadow falling up the picture; the eyes' own picture at -60 degrees
   shows it too, the shadow lying ahead of the hands). **It is the drawn body's, and the cause is the clavicles' move**, not the spine, the head's
   copy or the shadow pass. The joints the shadow is skinned on are the drawn pose's, in which both clavicles were lifted rigidly
@@ -581,24 +584,25 @@ head copies and an IK of both arms) were built for the measures below and are no
   the third person bends it, so its shoulders stay on the torso) and the arm guard draws the off arm from its own shoulder
   (`Raise::ik` near 1, Tex's left), so **the two shoulders part**. The right shoulder joint's height over the game's pose (m, from a
   throw-away print before and after the move; the eyes are 0.87 for Tex, 0.63 Brutus, 0.66 Hawk, 0.70 Flint above the hips' height in
-  the same space), at the aim's view pitch -60 / 0 / +60 degrees: Tex +0.57 / +0.34 / +0.18 (with `SHIFT=0`, the pitch turn alone,
-  +0.37 / -0.05 / -0.14: Tex's right shoulder reaches 1.23 at -60, 0.36 m over his eyes, with the neck at 0.67), Brutus +0.51 / +0.09 /
-  -0.24 (SHIFT=0 +0.55 / -0.09 / -0.49); the left, Tex +0.07 / 0 / 0, Brutus +0.27 / +0.15 / 0 (Flint's and Hawk's aim hold is their
-  scope, the view's and not the eyes', the body out of the picture, so theirs are seen from outside only: Flint +0.62 / +0.43 / +0.19,
-  SHIFT=0 +0.34 / +0.02 / -0.09, Hawk +0.22 / 0 / 0, no move for her raised pistol). So the shoulders
+  the same space), at the aim's view pitch -60 / 0 / +60 degrees: Tex +0.57 / +0.34 / +0.18 (at -60 the joint is at 1.23, 0.36 m over
+  his eyes, the neck bone at 0.67; with `SHIFT=0`, the pitch turn alone, +0.37 / -0.05 / -0.14), Brutus +0.51 / +0.09 /
+  -0.24 (SHIFT=0 +0.55 / -0.09 / -0.49); the left, Tex +0.07 / 0 / 0, Brutus +0.27 / +0.15 / 0. Flint's and Hawk's aim hold is their
+  scope (`BF_TEST_AIM=1` zooms: `FirstPerson::hides_body`'s `p.zoom > 1.0`, in play_first_person.rs, leaves the body's root hidden, and its
+  shadow copies with it, to every camera), so **their numbers are the print's alone: nothing of them was seen**, from the eyes or from
+  outside: Flint +0.62 / +0.43 / +0.19, SHIFT=0 +0.34 / +0.02 / -0.09, Hawk +0.22 / 0 / 0, no move for her raised pistol. So the shoulders
   are lifted at any pitch the move is on and **swing up the more the view looks down** (and sink looking up). Taking each part away
   (the sheet `shadow_top_tex.png`): without the aim's pitch turn (a switch) the shadow keeps the lifted right shoulder and is the same
   at the three pitches; with `SHIFT=0` the shoulders are level at 0 and +60 and the right one is up at -60 (the pitch turn alone),
   the gun arm not up in the picture; **#497's head isn't the cause** (a switch that leaves the shadow to the cut body, as before it,
   has the same shoulders without the head's blob). From the eyes only the shadow shows it (the shoulders are never in the picture; the
-  body seen from outside with `BF_VIEW_AT` has them, `s3_side.png`).
+  body seen from outside with `BF_VIEW_AT` has them: Tex's, `s3_side.png`).
 * **An experiment: both arms drawn from their own shoulders** (a throw-away switch that gives the arm guard's IK, `Raise::ik`, to both arms
   whenever the move is on: the clavicles stay as the game poses them and `reach::two_bone` puts each hand where the move puts it, the
   elbow bent the moved arm's way). **The shoulders stay on the torso and the shadow is the third person's shape at every pitch**
   (`shadow_top_tex.png`, last-but-one row: level shoulders, the arms reaching up to the gun in front of the face at -60), the body seen
   from outside is natural (`ik_out_a.png`, `ik_out_b.png`), and the picture from the eyes is **close but not the same**: in the sprint
-  (the four characters), the carried idle, and Tex's, Brutus's and Hawk's aim at -60, 0 and +60 the guns and hands are where they were
-  (`ik_eyes.png`, `aim_<name>.png`), but **the other states' arms change shape**. Measured as the share of the picture's pixels that
+  (the four characters), the carried idle, and Tex's and Brutus's aim at -60, 0 and +60 the guns and hands are where they were
+  (`ik_eyes.png`, `aim_<name>.png`; Hawk's and Flint's aim is the scope's picture, with no arm in it), but **the other states' arms change shape**. Measured as the share of the picture's pixels that
   differ by more than 24 of 255 in a channel, mean over the run / the worst frame (the four characters, Tex, Brutus, Hawk, Flint;
   Flint's walk, side and back runs and her fire show no arm in either): the actions (`BF_TEST_GOTO=4.5,0,4.5,0 BF_TEST_CLIP=5
   BF_TEST_RELOAD=0.6 BF_TEST_SWITCH=3.0 BF_TEST_THROW=5.0`, 90 frames) 2.3 / 25 %, 1.5 / 18 %, 0.1 / 3 %, 0.5 / 9 %; the kneel and a
@@ -608,7 +612,14 @@ head copies and an IK of both arms) were built for the measures below and are no
   **7.1 / 20 %**, 0.2 / 4 %, 0; a standing burst (`BF_TEST_FIRE=1`, 45) 0.1 / 1.4 %, **5.4 / 15 %**, 0.01 / 0.2 %, 0. The hands and
   guns are where they were, a little shifted (`matrix_worst_a.png`, `_b.png`); a shoulder sliver the move leaves at Flint's kneel's
   picture edge is gone, and one appears at the right edge of Tex's side run (his off upper arm) and of Brutus's. It is a change to
-  every state's arms, so not made in phase 1.
+  every state's arms, so not made here: #505 takes it for the shadow's joints alone.
+* **The hook, off, changes nothing** (`BF_VIEW_AT` unset): this branch's build against main cf6a157's (`bf_main/bf_play_cf6a157.exe`), the
+  sprint recipe above for **Tex only** (`BF_CHARACTER=3`), once in the first person (`BF_FIRST_PERSON=1`, the eyes) and once in the third
+  person (the follow camera), 66 frames each: `python tools/capture_diff.py frames <main's> <the branch's>` says 66 pictures compared, 0
+  differ, in both (the largest mean difference 0.0000). The other three characters, the other states and `BF_VIEW_YAW` (the hook beside
+  it in `drawn`) were **not run against main**: unset, `view_at` returns `None` before anything of the character is read, so they aren't on
+  its path (a reading of the code, not a run). Tex's sheet runs, made with the build that still had the throw-away diagnostics (their
+  switches off), give this build's pictures too: 0 of 66 differ in each of the first and the third person.
 
 ### The shadow's head (#497)
 

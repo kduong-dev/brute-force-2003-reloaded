@@ -206,8 +206,9 @@ rig with its boom run in to nothing and its pivot at the eyes (`camera::Eye`, ha
 * `BF_CAMERA_PITCH` / `BF_CAMERA_YAW` (the start; with `BF_TEST_GOTO` the pitch is held), held to
   +-60 degrees (with `BF_TEST_GOTO` in the first-person view, down to 85: `camera::pitch_limits`); `BF_CAMERA_DISTANCE` (the boom's distance, every character); `BF_VIEW_YAW` (the
   drawn view turned about the pivot, the aim and controls unchanged); `BF_VIEW_AT=<x>,<y>,<z>,<yaw>,<pitch>` (#498: the
-  drawn view from that world pose, the angles in degrees, + to the left and + up, the aim, the controls and the first-person
-  view's eyes unchanged: the body can be looked at from one fixed place while the aim pitches, which the follow camera can't, as it
+  drawn view from that world pose, the angles in degrees, + to the left and + up, the aim's ray, the controls and the first-person
+  view's eyes unchanged (the crosshair's lock is picked in the drawn view, `update_reticle` reads `MainCamera`: use it with no target
+  in view): the body can be looked at from one fixed place while the aim pitches, which the follow camera can't, as it
   swings with the pitch and from 60 degrees up is under the character. The shadow from straight above is
   `BF_VIEW_AT=<x>,<ground y + 3>,<z>,<the aim's yaw>,-90`: the picture's top is the aim's way).
 * **The recipes in these pages from before #126** aimed with `BF_CAMERA_PITCH` on the old orbit

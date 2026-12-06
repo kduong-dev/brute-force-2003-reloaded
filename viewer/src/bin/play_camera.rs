@@ -349,7 +349,7 @@ pub struct Rig {
     wanted: f32,
     wall: Wall,
     target: f32,
-    /// the camera as placed (the view: its place and turn, BF_VIEW_YAW aside)
+    /// the camera as placed (the view: its place and turn, BF_VIEW_YAW and BF_VIEW_AT aside)
     pub at: Vec3,
     pub turn: Quat,
     /// char+0x430: the aim shift timer (s, see SHIFT_HOLD)
@@ -841,7 +841,7 @@ fn reaim(p: &mut Player, dt: f32) {
 /// The follow camera's frame (FUN_000702a0), after the character's step: the shift timer, the
 /// body's alpha from last frame's view, the scope's re-aim; the parameters; a cut, or the leash,
 /// the dead zone and the boom's turn; the wall test and the ease; the camera's place. Returns the
-/// view to draw (its place and turn), BF_VIEW_YAW turning it about the pivot.
+/// view to draw (its place and turn), BF_VIEW_YAW turning it about the pivot or BF_VIEW_AT placing it.
 ///
 /// `eye` (**demo-own**, #268): the first-person view's eyes while the character is seen from them
 /// (`Eye`). The boom is then nothing, so the distance eases in to 0 by the game's own ease and the
@@ -1076,8 +1076,9 @@ fn drawn(p: &Player) -> (Vec3, Quat) {
 
 /// BF_VIEW_AT=<x>,<y>,<z>,<yaw>,<pitch> (test hook, #498, as BF_TEST_FREECAM's pose: the world place, the yaw and the pitch
 /// in degrees, + to the left and + up): the view drawn from there, whatever the camera and the aim do. The drawn view only,
-/// as BF_VIEW_YAW: the aim, the controls, the body's hiding and the first-person view's eyes keep the camera's, so the
-/// first-person body (its arms and shoulders posed for the eyes, its shadow) and the third person's can be looked at
+/// as BF_VIEW_YAW: the aim's ray, the controls, the body's hiding and the first-person view's eyes keep the camera's (the
+/// crosshair's lock is picked in the drawn view, `update_reticle` reads `MainCamera`: use the hook with no target in view),
+/// so the first-person body (its arms and shoulders posed for the eyes, its shadow) and the third person's can be looked at
 /// from one fixed place at any pitch of the aim (the follow camera swings with the pitch, and from 60 degrees up it is
 /// under the character). None unless all five numbers are given.
 fn view_at() -> Option<(Vec3, Quat)> {
