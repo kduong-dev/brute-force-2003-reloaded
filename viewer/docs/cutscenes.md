@@ -92,7 +92,7 @@ USER_EVENT goes to the controller of the entity it names. Each controller runs i
 | 101 | the script, arguments 1-3 | back to the game's camera (FUN_00072f00: +0x8c cleared, the follow camera cut to its place) | 0x1761b0 (table 0x1764b4 / 0x176498) |
 | 122 / 123 | the script | the world's cutscene bit on / off (world+0xc50 bit 4, "The cutscene bit") | 0x176227 / 0x176258 |
 | 120 | the script | a screen fade (#390, "The screen fade"): `dur=<ms>, type=<n>, color=<0\|1>, r=, g=, b=`; `dur` ms as seconds (0 is one second), `type` 0 from the colour and else to it, `color` 0 black and else the r g b ints. It replaces the app's one fade at once, with no blend, and is drawn over the HUD, the title card and the letterbox's bars | 0x1761e5 (calls FUN_00069780; the draw is FUN_000694f0) |
-| 119 | a character | the cutscene flags: with v0 or v9 set it joins the script's list (FUN_00174dc0), released at the end; then v0 without v1, or v9 without v10, hold it (FUN_00129470), else v0 with v1 hand it to the script's movement (FUN_001294a0); and apart from those, v9 with v10 release it (FUN_001294c0), last (0x17214b-0x17218e). All of the tutorial's 119s are `1,0,0,0,0,0,1,0,0,1,0,0`: hold | 0x17206d (fields FUN_001753f0 case 0x77) |
+| 119 | a character | the cutscene flags: with v0 or v9 set it joins the script's list (FUN_00174dc0), released at the end; then v0 without v1, or v9 without v10, hold it (FUN_00129470), else v0 with v1 hand it to the script's movement (FUN_001294a0); and apart from those, v9 with v10 release it (FUN_001294c0), last (0x17214b-0x17218e). All of the tutorial's 119s are `1,0,0,0,0,0,1,0,0,1,0,0`: hold. A hold on a character whose 105 walk is under way **cuts the walk where it stands** (FUN_00129530 switches the brain off, which moves nothing; #500, `script_walk::cut`), a hand-over (v0 with v1) doesn't | 0x17206d (fields FUN_001753f0 case 0x77) |
 | 105 | a character | hand it to the script's movement (FUN_001294a0) and send it to the world points listed after the `:`, which FUN_000182c0 copies into its brain's route (no search; the brain's mode 7, FUN_00036010 walks it; FUN_00171710 keeps the arrival's callback), **in the move mode its second value gives** (FUN_000182c0 keeps it at brain+0x460, which the AI's move FUN_0004d970 takes as its mode 0: 2 a walk, 3 a run, 4 a dash; 41 of the game's 60 105s are a 3, #391: "Clips, looks and the end of a script"). Since #337 the demo walks it as the game does (`play_script_walk.rs`, [nav/script-walks.md](nav/script-walks.md)): the squad's and the enemies' route walk on the event's points at that pace, from the pace record's stand (0.3 s, then a 1.0 s walk), the avoidance's character stage on for a third value of 1, a walk's last 3.2 m slowed to a walk, the arrival within 2.0 m of the last point (a point's own radius when it has one) and the AI update's stuck rule (2 s without coming closer: FUN_000426b0) in place of the old guesses. A walk ends when it arrives, or where the character stands when the script stops (the end pass) | 0x171f7a |
 | 104 | a character | a clip by name on its model, once or looped, eased in over the first real, at the second real's rate ("Clips, looks and the end of a script", `script_body::clip_step`, #391) | 0x1721ca |
 | 113 / 115 | a character | its look target (113) or aim target (115) is the event's second entity, until the script stops or another event replaces it: the head turns toward the look point, the held gun is aimed at the aim point (#391) | 0x171e2d / 0x171eeb |
@@ -466,11 +466,13 @@ character a state (`Player::body`, `script_body::Body`); the character's own ste
   walk now, from the pace record's stand, and the four arrive at 6.93 / 8.87 / 9.87 / 11.80 s: the
   agreement with the holds was the straight walk's early pace, not the game's. The game's holds
   **cut** a walk still going (a 119 with v0 and no v1 switches the brain off, FUN_00129470 ->
-  FUN_00129530), which the demo doesn't do ([nav/script-walks.md](nav/script-walks.md)).
+  FUN_00129530), which the demo does since #500: Brutus's walk at 8.0 s and Hawk's at 10.0 s, 5.1 and 4.3 m
+  short of their last points where take03's tap has them 5.05 and 4.32 m ([nav/script-walks.md](nav/script-walks.md)).
 
 Hooks: `BF_SCRIPT_LOG=1` prints each clip (starts, rate, ease; missing from the set; ends;
 dropped), look and aim (what, where, released), 111, each 105 (its pace, from where, how far the
-last point is; "done at ..." on arrival, with how far from its last point, #337) and the end pass (each walk done or cut, with how far
+last point is; "done at ..." on arrival, with how far from its last point, #337), a 119 whose hold cuts a walk ("its 105 walk is cut
+where it stands at (x, y, z), d m short of its last point", #500) and the end pass (each walk done or cut, with how far
 short of its last point). A 105 walk is a route walk since #337, so `BF_ROUTE_LOG=1` logs its route ("route (a 105's points)"),
 the points reached, the stuck handling and the detours, and `BF_GAIT_LOG=1` its motion every frame (the marine's and the ferals'
 too); with `BF_CAPTURE_EARLY=1` the frames 0-7 are all at sim time 0 (frame n at (n - 7) / 15 s from then on). `BF_BODY_LOG=1` prints, each half second while a character looks, the head's place, its
@@ -1103,8 +1105,8 @@ frames were compared side by side.
   route, FUN_00036010 walks it at 2.0 m; `play_script_walk.rs`, [nav/script-walks.md](nav/script-walks.md)). What is
   left of it: the pause field (v0, 0 in all 60 events) isn't read, nor the brain's mode back at the
   arrival, nor the look at a point's object (a direction point has an orientation: the demo's walker faces
-  its last step; m01_a's Tex has the same either way); a 119's hold doesn't cut a walk under way, as the
-  game's does; jump points aren't taken (m03_a_end's four walks, which a stopgap of the demo's, not the game's, walks in straight lines until the
+  its last step; m01_a's Tex has the same either way); a 119's hold cuts a walk under way since #500, but the
+  later 119s' brain-on (m09_x_intro's 12.0 s) doesn't resume it; jump points aren't taken (m03_a_end's four walks, which a stopgap of the demo's, not the game's, walks in straight lines until the
   ledge pass exists, nav/script-walks.md). The squad types' cutscene run speed is the game's since #499
   (nav/script-walks.md). No tutorial character it names is in the world at the time.
 * **#391's guesses** ("Clips, looks and the end of a script"). 104: the feral's half speed is

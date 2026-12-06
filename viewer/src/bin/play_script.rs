@@ -30,7 +30,9 @@
 //!  * 119 on a character: the cutscene flags (0x17206d, the fields FUN_001753f0 reads): the hold
 //!    (char+0x834 bit 0: its AI and its player's controls off, FUN_00129470), the scripted
 //!    movement (bits 0 and 1, FUN_001294a0) or the release (FUN_001294c0); a held character is
-//!    released when the script stops. The tutorial's 119s all hold;
+//!    released when the script stops. The tutorial's 119s all hold. A hold switches the brain
+//!    off, which **cuts a 105 walk still going** where the character stands (#500,
+//!    play_script_walk.rs `cut`); the scripted movement and the release don't;
 //!  * 105 on a character: it walks the listed world points as its brain's route, held (0x171f7a:
 //!    the points copied into the route, no search, the brain's mode 7, FUN_00036010's goal; the
 //!    squad's route walk on them, #337, play_script_walk.rs);
@@ -1072,9 +1074,11 @@ fn event(cs: &mut Cutscenes, k: usize, s: &Script, ev: &gscr::Event, tr: &mut Tr
 /// data's order). With v0 or v9 set (0x172121) it joins the script's list, released at its end
 /// (FUN_00174dc0), then (0x17214b-0x17218e) v0 without v1, or v9 without v10, hold it
 /// (FUN_00129470), else v0 with v1 hands it to the script's movement (FUN_001294a0); and apart
-/// from those, v9 with v10 release it (FUN_001294c0), last. The others (v6 an entity flag, v2 /
-/// v7 the character's FUN_001268b0, v8, v11 its brain reset) are logged. One not in the world
-/// gets nothing (`unit`).
+/// from those, v9 with v10 release it (FUN_001294c0), last. The hold (FUN_00129470) switches the
+/// brain off, which **cuts a 105 walk under way** where the character stands (#500,
+/// play_script_walk.rs `cut`); the hand-over doesn't, nor does a 119 that releases as well. The
+/// others (v6 an entity flag, v2 / v7 the character's FUN_001268b0, v8, v11 its brain reset) are
+/// logged. One not in the world gets nothing (`unit`).
 #[allow(clippy::too_many_arguments)]
 fn flags_119(cs: &mut Cutscenes, k: usize, name: u32, u: &UserEvent, player: &mut Player, squad: &mut Squad,
              say: &dyn Fn(&Cutscenes, String)) {
@@ -1083,6 +1087,10 @@ fn flags_119(cs: &mut Cutscenes, k: usize, name: u32, u: &UserEvent, player: &mu
     // nothing moves here but a 105)
     let hold = (v[0] && !v[1]) || (v[9] && !v[10]) || (v[0] && v[1]);
     let free = v[9] && v[10];
+    // (FUN_00129470's own test, 0x17214b-0x172168: the brain off; v0 with v1 turns it on. Not when the
+    // same 119 releases it, which comes last: FUN_001294c0 puts the brain back on in its mode 7 and the
+    // walk goes on. No 119 of the data holds and releases at once)
+    let cuts = ((v[0] && !v[1]) || (v[9] && !v[10])) && !free;
     let others: Vec<usize> = [2, 6, 7, 8, 11].into_iter().filter(|&i| v[i]).collect();
     let rest = if others.is_empty() { String::new() } else { format!("; v{others:?} not run") };
     if !(v[0] || v[9]) {
@@ -1095,11 +1103,14 @@ fn flags_119(cs: &mut Cutscenes, k: usize, name: u32, u: &UserEvent, player: &mu
             if hold {
                 u.held = true;
             }
+            // (a 105 walk under way is cut where the character stands; how far short of its last point
+            // that leaves it is for the log, the tester's check)
+            let cut = if cuts { script_walk::cut(u).map(|d| format!("; its 105 walk is cut where it stands at ({:.1}, {:.1}, {:.1}), {d:.1} m short of its last point", u.position.x, u.position.y, u.position.z)) } else { None };
             if free {
                 let_go(u, controlled);
             }
             let what = match (hold, free) { (true, true) => "held, then released", (true, false) => "held", (false, true) => "released", _ => "on the list" };
-            say(cs, format!("119: {what}{rest}"));
+            say(cs, format!("119: {what}{}{rest}", cut.unwrap_or_default()));
         }
         None => say(cs, "119: not in the world (its entity isn't bound): nothing".into()),
     }
@@ -1885,6 +1896,41 @@ mod body_tests {
         assert_eq!(p.position, Vec3::new(3.0, 0.0, 4.0), "cut where it stands: no snap to the point");
         assert!(p.body.look.is_none() && p.body.aim.is_none() && !p.body.fire);
         assert!(p.body.clip.is_some(), "the 104's clip runs its own length");
+    }
+
+    /// A 119 on a squad member whose 105 walk is under way (#500; the data are the game's, m09_x_intro's and
+    /// m09_x_level_over's): the hold, v0 without v1 (the intro's 8.0 and 10.0 s, which also have v9 without v10)
+    /// or v9 without v10 alone (the level-over's 5.0 s), cuts the walk where the character stands and says how
+    /// far short of its last point that is; the hand-over to the script's movement (v0 with v1, the intro's
+    /// 12.0 s), a v9 with v10 release, a hold that releases in the same 119 (FUN_001294c0, last: the brain
+    /// back on in its mode 7; no 119 of the data) and a 119 with neither v0 nor v9 leave the walk going.
+    #[test]
+    fn a_119_hold_cuts_a_walk_and_a_hand_over_does_not() {
+        let cases = [
+            ("119, 3, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1", true),
+            ("119, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0", true),
+            ("119, 3, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1", false),
+            ("119, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0", false),
+            ("119, 3, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0", false),
+            ("119, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1", false),
+        ];
+        for (data, cuts) in cases {
+            let mut cs = Cutscenes::default();
+            cs.players.push(Playing { script: h("test_script"), playing: true, restart: false, paused: false, ms: 0, secs: 0.0, next: 0,
+                                      running: vec![], held: vec![] });
+            let mut m = walker(Vec3::new(3.0, 0.0, 4.0));
+            m.script_walk = Walk::to(vec![(h("wpoint1"), Vec3::new(3.0, 0.0, 44.0))], 3, true);
+            m.layers.push(Layer { clip: 1, time: 0.0, weight: 1.0, once: false, rate: 1.0, fade: 0.2, script: false, in_place: false });
+            let mut squad = Squad(vec![m]);
+            let mut player = Player::new(0);
+            let said = std::cell::RefCell::new(String::new());
+            flags_119(&mut cs, 0, h("walker"), &UserEvent::parse(data), &mut player, &mut squad, &|_, what| *said.borrow_mut() = what);
+            let m = &squad.0[0];
+            assert_eq!(m.script_walk.is_empty(), cuts, "{data}: the walk is cut or not");
+            assert_eq!(m.layers[0].in_place, cuts, "{data}: the clip goes in place when the walk is cut");
+            assert!(!m.layers[0].script, "{data}: and is no 104's clip");
+            assert_eq!(said.borrow().contains("its 105 walk is cut where it stands at (3.0, 0.0, 4.0), 40.0 m short"), cuts, "{data}: {}", said.borrow());
+        }
     }
 
     /// Only the events that have run get their end callback (the engine ends the ones running): a
