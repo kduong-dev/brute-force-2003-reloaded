@@ -38,8 +38,10 @@
 //!    character stands, held until the script lets go of it);
 //!  - **the cut** (`cut`, #500): a 119's hold (v0 without v1, or v9 without v10: FUN_00129470 at
 //!    0x17206d) on a character whose walk is still going switches its brain off (FUN_00129530), and
-//!    nothing moves it any more: the walk ends where the character stands, with no arrival (12 of the
-//!    60 walks are behind such a hold, in m09_x_intro, m09_x_level_over and m09_b_zone_out).
+//!    nothing moves it any more: the walk ends where the character stands, with no arrival. 13 of the
+//!    60 walks are behind such a hold, in four scripts: m09_x_intro, m09_x_level_over and
+//!    m09_b_zone_out (four each) and m01_a_intro's feral (105 at 18.839 s, hold at 28.354 s, his
+//!    walk done by then).
 //!
 //! **The demo's stopgap, not the game's** (`Lines`, `begin`, `straight`): a route with a jump's point
 //! in it (kind 0x1a, 0x1b or 0x1c: m03_a_end's four) is walked in straight lines, as the demo walked
@@ -475,20 +477,23 @@ fn stand(m: &mut Player) {
 /// brain loop then runs the brain's off update (0x1a220) in place of the AI update, so nothing steps
 /// the route any more, and FUN_0012cb40 moves a character whose brain is off by **zero**: 0x12ccbe in
 /// scripted play (the velocity char+0x470 / +0x478 zeroed too), 0x12cb74 outside it, which is
-/// m09_x_level_over's case (no 122). It doesn't glide: the legs' clips crossfade to the idle's, the body
-/// stays where it was. The brain keeps its mode 7 and its route, which the same scripts' later 119s
-/// with v0 and v1 (FUN_001294a0: the brain back on) would walk on from, and the 105's end callback
-/// isn't run by the hold: it comes with the script's end (0x1724f0 -> FUN_00018330). A 119 with v0 and
-/// v1 alone doesn't cut.
+/// m09_x_level_over's case (no 122; the velocity is left there, and whether any of it shows is
+/// unread). It doesn't glide: the legs' clips crossfade to the idle's, the body stays where it was.
+/// The brain keeps its mode 7 and its route, which the same scripts' later 119s with v0 and v1
+/// (FUN_001294a0: the brain back on) would walk on from, and the 105's end callback isn't run by the
+/// hold: it comes with the script's end (0x1724f0 -> FUN_00018330). A 119 with v0 and v1 alone doesn't
+/// cut, and one that releases as well (v9 with v10, last: FUN_001294c0, the brain back on) doesn't
+/// either (`flags_119`).
 ///
 /// **What the demo does**: `stop` (the walk, the route's walker and destination, the avoidance, the
 /// brain's walk), the stick and the gait to idle as at an arrival (`stand`), no arrival (the walk's
 /// end callback is the script's end pass: play_script.rs `end_pass`), and the clips the character is
 /// playing played in place from now on: the demo moves a character by its clips' root motion, and
 /// the run it was in fades out over FADE = 0.2 s with its weight, which would carry the body on
-/// another 0.1 s of its speed (0.45-0.6 m), where the game moves it not at all (the layers' `script`
-/// flag, a 104's clip's: root moving nothing, play.rs `step_player`). Not modelled: the later 119s'
-/// resume of the walk (m09_x_intro's at 12.0 s, 0.04 s before the script's end: the tap has the
+/// another 0.1 s of its speed (0.45-0.6 m), where the game moves it not at all (the layers' `in_place`
+/// flag, which a 104's clip has too: root moving nothing, play.rs `step_player`; not `script`, the
+/// 104's own clip's easing, so a cut leaves a character's clips no 104's). Not modelled: the later
+/// 119s' resume of the walk (m09_x_intro's at 12.0 s, 0.04 s before the script's end: the tap has the
 /// characters 0.3 m on at the end burst); the brain's mode 7 and route are gone with the walk.
 ///
 /// Checked against take03's tap (todo/232-campaign-cutscenes `take03-m09x-intro-and-m09b-startup.script.log`:
@@ -502,7 +507,7 @@ pub fn cut(m: &mut Player) -> Option<f32> {
     stop(m);
     stand(m);
     for layer in &mut m.layers {
-        layer.script = true;
+        layer.in_place = true;
     }
     Some(short)
 }
@@ -832,13 +837,14 @@ mod tests {
     /// One crossfade layer of a gait clip, as the character stack has it while it runs (play.rs
     /// `step_player`: root motion on, `script` off).
     fn gait_layer(clip: usize, weight: f32) -> Layer {
-        Layer { clip, time: 0.3, weight, once: false, rate: 1.0, fade: 0.2, script: false }
+        Layer { clip, time: 0.3, weight, once: false, rate: 1.0, fade: 0.2, script: false, in_place: false }
     }
 
     /// A 119's hold on a runner (#500, FUN_00129470 -> FUN_00129530: the brain off, nothing moves it):
     /// the walk, its route and its stick are gone where the character stands, `cut` says how far short
-    /// of its last point that is, and every clip it plays goes in place from now on (the layers' `script`
-    /// flag, so the run fading out over 0.2 s doesn't carry the body on). Nothing steps it afterwards.
+    /// of its last point that is, and every clip it plays goes in place from now on (the layers' `in_place`
+    /// flag, so the run fading out over 0.2 s doesn't carry the body on; `script`, a 104's own clip, is left
+    /// alone). Nothing steps it afterwards.
     #[test]
     fn a_hold_cuts_a_running_walk_where_it_stands() {
         let mut g = row(3);
@@ -853,9 +859,26 @@ mod tests {
         assert!(m.script_walk.is_empty() && m.router.walker.is_none() && m.router.dest.is_none(), "no walk, route or destination");
         assert_eq!((m.move_input, m.walk, m.sprint), (Vec2::ZERO, false, false), "the stick and the gait at idle");
         assert_eq!(m.face_yaw, Some(m.yaw), "facing as it is");
-        assert!(m.layers.iter().all(|l| l.script), "its clips played in place from now on");
+        assert!(m.layers.iter().all(|l| l.in_place && !l.script), "its clips played in place from now on, none of them a 104's");
         run(&mut m, &mut g, 2.0);
         assert_eq!(m.position, at, "nothing moves it again");
+    }
+
+    /// A clip a cut played in place that is asked for again as the top layer (a walk cut and let go in the same
+    /// frame, its run wanted on: play.rs `step_player` makes no new layer for it) has its root back, so the body
+    /// moves again; a 104's clip stays in place.
+    #[test]
+    fn a_cut_clip_wanted_again_moves_the_body_again() {
+        let mut m = walker(Vec3::ZERO);
+        m.script_walk = Walk::to(vec![(101, Vec3::new(10.0, 0.0, 0.0))], 3, true);
+        m.layers = vec![gait_layer(7, 1.0)];
+        cut(&mut m).expect("a walk under way is cut");
+        assert!(m.layers[0].in_place);
+        m.layers[0].wanted_again();
+        assert!(!m.layers[0].in_place, "the run asked for again has its root back");
+        let mut a_104s = Layer { script: true, in_place: true, ..gait_layer(9, 1.0) };
+        a_104s.wanted_again();
+        assert!(a_104s.in_place, "a 104's clip stays in place");
     }
 
     /// A hold on a character with no walk (one that arrived, one still standing in its 0.0 hold, a walk the
@@ -866,7 +889,7 @@ mod tests {
         m.layers = vec![gait_layer(7, 1.0)];
         m.move_input = Vec2::new(0.0, 1.0);
         assert!(cut(&mut m).is_none(), "no walk: nothing to cut");
-        assert!(!m.layers[0].script, "its clip keeps its root motion");
+        assert!(!m.layers[0].in_place, "its clip keeps its root motion");
         assert_eq!(m.move_input, Vec2::new(0.0, 1.0), "the stick is not the walk's to put down");
     }
 }
