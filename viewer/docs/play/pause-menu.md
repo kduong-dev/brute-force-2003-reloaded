@@ -192,6 +192,9 @@ centre, FUN_000f7420 and 0x1012e0), 25 units apart:
 * **Sounds** (game-options' `<global-sounds>`, 2D at the library's volume, through the world's sound
   queue): a move h_ed2b5e99 (0.75), the AIMING flip h_1dffc5a1 (0.85), A on a row that takes it
   h_e6b8bf54 (0.65): a box, RESUME GAME, AIMING. The open, B, a box's answer and the close make none.
+  They are the game's menu sounds, which take no class volume (the play block 0x46d170,
+  `sound.md` of the code map): here the `Menu` class, at its entry's volume times Master alone
+  (#508, [sounds-and-test-hooks.md](sounds-and-test-hooks.md) "The sound classes").
 
 #### Test hooks
 

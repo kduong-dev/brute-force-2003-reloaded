@@ -51,7 +51,7 @@
 * [The scope: levels, zoom, ramp and lockouts (#62, #61, #7)](scope.md)
 * [Missiles: the Therm Sweeper (#73), the Sweeper V (#72) and the lobbed ones (#239): how they work](missiles.md)
 * [Missiles: test hooks, what was verified, what doesn't match or isn't done](missiles-checks.md)
-* [Sounds (the banks, footstep and liquid requests) and the general test hooks (`BF_AUTOPILOT`, `BF_CAPTURE`, `BF_MUTE`, the dump hooks, the camera hooks)](sounds-and-test-hooks.md)
+* [Sounds (the banks, the sound classes and the four volumes, footstep and liquid requests) and the general test hooks (`BF_AUTOPILOT`, `BF_CAPTURE`, `BF_MUTE`, the dump hooks, the camera hooks)](sounds-and-test-hooks.md)
 * [Footsteps: the gait's volume, the controlled character's 2D step and the pitch (#324)](footsteps.md)
 * [Damage: the difficulty step and the hit parts (#127)](damage.md)
 * [Ground speed: the run and the dash (#345)](ground-speed.md)

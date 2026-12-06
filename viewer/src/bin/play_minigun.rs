@@ -16,10 +16,11 @@
 //!  - Holstered or dropped (FUN_00148030) the loop and the effect stop and the state clears.
 //!
 //! The barrel's turn (play.rs `update_weapons`, the model's spinning parts) is BARREL_TURN x the
-//! level. `BF_SOUND_LOG` prints the loop's start and end.
+//! level. `BF_SOUND_LOG` prints the loop's start and end. The loop is a voice of its sound's class
+//! (a sound effect), its own volume what the code below makes of it, and the sliders' share is
+//! `Voice`'s (play_sound_classes.rs, #508).
 
 use super::*;
-use bevy::audio::Volume as AudioVolume;
 
 /// IFSET_MINIGUN: function-type 16 (the IFSET_ name table at 0x409f18-0x40a140, numbered from
 /// IFSET_NONE 0 at the bottom: plan §4.6, the factory 0x146920's order).
@@ -86,13 +87,15 @@ pub fn plugin(app: &mut App) {
 #[allow(clippy::too_many_arguments)]
 fn spin_miniguns(mut commands: Commands, time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>,
                  mut state: ResMut<Spins>, mut cache: ResMut<SoundCache>, mut sources: ResMut<Assets<AudioSource>>,
-                 mut sinks: Query<&mut AudioSink, With<SpinVoice>>) {
+                 mut voices: Query<&mut sound_classes::Voice, With<SpinVoice>>, settings: Res<Settings>) {
     let dt = frame_dt(&time);
     let listener = player.position;
     let now = player.sim_time;
     let mute = std::env::var("BF_MUTE").is_ok();
     let log = std::env::var("BF_SOUND_LOG").is_ok();
     let loop_volume = game.0.sounds.params(SPIN_LOOP).map_or(1.0, |p| p.volume);
+    // (the loop's class is its sound entry's, as every voice's: the Sound Effects slider's)
+    let loop_class = sound_classes::voice_class(&game.0.sounds, SPIN_LOOP);
     let down_volume = game.0.sounds.params(SPIN_DOWN).map_or(1.0, |p| p.volume);
     let mut held = vec![];
     for (k, u) in std::iter::once(&mut *player).chain(squad.0.iter_mut()).enumerate() {
@@ -129,11 +132,13 @@ fn spin_miniguns(mut commands: Commands, time: Res<Time>, mut player: ResMut<Pla
                 let handle = cache.0.entry(SPIN_LOOP).or_insert_with(|| game.0.sounds.wav(SPIN_LOOP)
                     .map(|w| sources.add(AudioSource { bytes: std::sync::Arc::from(w.into_boxed_slice()) }))).clone();
                 if log {
-                    println!("t={now:6.2} sound {SPIN_LOOP:08x} looping (the Minigun's spin, {}){}", unit_name(u),
-                             if mute { ": BF_MUTE" } else if handle.is_none() { ": no sample data" } else { "" });
+                    println!("t={now:6.2} sound {SPIN_LOOP:08x} looping (the Minigun's spin, {}){} [{}]", unit_name(u),
+                             if mute { ": BF_MUTE" } else if handle.is_none() { ": no sample data" } else { "" },
+                             sound_classes::describe(sound_classes::Mix::from_settings(&settings), loop_class, loop_volume * heard));
                 }
                 if let Some(h) = handle.filter(|_| !mute) {
-                    st.voice = Some(commands.spawn((AudioPlayer::new(h), PlaybackSettings { volume: AudioVolume::Linear(0.0), ..PlaybackSettings::LOOP },
+                    // (silent as it starts: its own volume rises over SPIN_FADE below)
+                    st.voice = Some(commands.spawn((AudioPlayer::new(h), PlaybackSettings::LOOP, sound_classes::Voice::new(loop_class, 0.0),
                                                     SpinVoice, Name::new("minigun spin"))).id());
                 }
             } else if st.level < 1.0 && st.looping {
@@ -146,9 +151,9 @@ fn spin_miniguns(mut commands: Commands, time: Res<Time>, mut player: ResMut<Pla
                 st.down_left = game.0.sounds.pcm(SPIN_DOWN).map_or(0.0, |(rate, s)| s.len() as f32 / rate as f32);
             }
             st.down_left = (st.down_left - dt).max(0.0);
-            if let Some(mut sink) = st.voice.and_then(|v| sinks.get_mut(v).ok()) {
+            if let Some(mut voice) = st.voice.and_then(|v| voices.get_mut(v).ok()) {
                 st.age += dt;
-                sink.set_volume(AudioVolume::Linear(loop_volume * heard * (st.age / SPIN_FADE).min(1.0)));
+                voice.own = loop_volume * heard * (st.age / SPIN_FADE).min(1.0);
             }
             turn = turn.max(st.level);
         }

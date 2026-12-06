@@ -22,6 +22,87 @@ ambience, the music cues; 3D ones by DirectSound's distance law from the camera)
 [triggers.md](../triggers/sound-and-dialog-triggers.md), "Sound- and dialog-triggers", and their `BF_SOUND_LOG` lines
 ("trigger voice ...").
 
+**The sound classes (#508).** Every voice the demo plays is a `sound_classes::Voice`
+(`play_sound_classes.rs`): a class and its own volume, and it plays at **its own volume x its
+class's slider x Master**, heard to change in the voices already playing as a slider moves
+([settings.md](../settings.md), "What reads the settings now"; the OPTIONS screen's Audio tab,
+[menu.md](../menu.md) "OPTIONS").
+* **The game's classes** (FUN_0017aa00, in the library loader at 0x17bbe9): a sound's class is its
+  entry's `Type` (`SoundBank::sound_type`): `speech` (h_012ed199) 3, `ambient` (h_e34c5f66) 2,
+  `music` (h_f92fb2b9) 1, anything else (`sfx` h_04933234, the Type of 11,053 of the 25,349 entries
+  of all 61 libraries, splash_screen's included; 13,966 are speech, 190 ambient, 140 music) 0. No
+  code path has a class of its own: a footstep, a chatter line, a trigger's voice and a music track are told apart by their entries
+  (`voice_class(sounds, id)`), where the demo's sites used to know their own (the music setting
+  scaled everything of the level's music bank, beds included). The game keeps one volume per class
+  (the sound system's +0x88 sets, +0x8c reads, +0x90 re-volumes every voice) and a voice plays at
+  its own x its class's, clamped to 0-1 and cut to whole percents, through a table that is
+  20 log10 v dB (0x41f640: a linear amplitude, like bevy's `Volume::Linear`); AUDIO PREFERENCES'
+  Sound FX slider sets classes 0, 3 and 2 together, Music class 1, as it moves
+  ([code-map/sound.md](../code-map/sound.md), "Sound").
+* **The demo's mapping** (the product owner's decisions of 2026-12-06, #508): sfx and ambient play
+  under **Sound Effects**, speech under **Speech** (the game's Sound FX covers it; here it has a
+  slider of its own, #506's decision 3), music under **Music**, all under **Master** (the demo's
+  own: the game has none). **The ambience beds** (the 48 music-bank entries of Type `ambient`, one
+  or two in each level's bank) were under Music, as the sound-triggers scaled every track of the
+  bank by it and `music_mix` scaled its bed (`AMBIENCE_VOLUME`, the demo's 0.8 share, no game
+  source): now they are ambient, class 2, under Sound Effects. **Deathmatch keeps them, and
+  `BF_NO_MUSIC` silences the music only** (a sound of Type music, class 1; play_demo_music.rs has
+  the two maps' music cues that deathmatch lets through). Defaults are 1 for all four: a voice
+  plays at its own volume, as before the sliders.
+* **The menus' sounds and the movies** (`SoundClass::Menu`, `Movie`) follow **Master alone**. The
+  game's menu sounds (the session's `<global-sounds>` player 0x81200, which plays the front end's
+  and the pause menu's move, select, spinner and error sounds), the menu code that plays h_0bb21169
+  directly (0xfb06b, 0x10750b, 0x107852) and the menu animations' sounds (played at 0x10d151,
+  inferred) are played with the block 0x46d170 (FUN_0017e060), which sets
+  the voice's bit 5 (+0x1c): no class volume reaches them (take02: the selection blip peaks at
+  0.125-0.127 with Sound FX at 0.5 and at 1.0). The front end's music player plays the default
+  block (0x46d100, FUN_00103250), so the menu music is class 1, under Music (take02 47-57 s: it
+  comes in and grows with each Music step). A movie's sound (the opening movies, the briefing
+  reels; Bink's own mixing, FUN_003590f0) reads no class volume (inferred; Master alone is the
+  demo's call). The front end's own sounds play at their library entries' volumes (0.55 to 1.0, #507:
+  the error sound has no volume of its own, so it plays at 1.0) and under Master.
+* **How** (play_sound_classes.rs): a spawn site puts `Voice::new(class, own)` in the voice's bundle
+  and leaves the playback volume alone; an observer sets the volume the sink is made with, and
+  `revolume` in `PostUpdate` sets every sink to `own x share` whenever they differ, so a slider moved
+  in this frame is in the sinks by its end. A site that fades or moves a voice (the sound-triggers:
+  distance and fades; the Minigun's loop) writes `Voice::own` instead of the sink. Master is part of
+  that product, not bevy's `GlobalVolume`, which is read when a sink is made and which
+  `AudioSink::set_volume` replaces. A voice with no `Voice` is a missed site: `untagged` warns,
+  once for each. The sites: `play.rs` `play_sounds` (the world's sounds by their entries' classes) and
+  `spawn_music` (the picker's and `setup`'s fallback tracks: music or ambient), `play_chatter.rs`,
+  `play_minigun.rs`, `play_sound_triggers.rs` `voices`, `play_menu.rs` (the menu music class 1, the
+  sounds `Menu`, the opening movies `Movie`), `play_pause_menu.rs` and `play_briefing.rs`.
+* **Not clamped**: the game clamps the product to 0-1; the demo leaves a voice's own volume as it was
+  (no library entry has one over 0.98, all 61 libraries; the demo's made-up ones are as before), so
+  the product can't exceed it. The game cuts the product to whole percents; the demo doesn't.
+* **The law is linear** in the class volume, as the table says (take02's music steps, measured for
+  #508): the music's 0.05 steps (take02b's log: 0.05 at 48.03 s to 0.45 at 56.03 s, a step a second)
+  heard against the same stretch of the track one loop later (48.409 s: the correlation's peak, at the
+  saved class 0.6 from 91.4 s), as the median over the time-frequency bins of the amplitude ratio (2048
+  samples at 22050 Hz, so the slider ticks and the movie behind don't count). The nine windows' ratios
+  are 0.07, 0.20, 0.28, 0.40, 0.48, 0.60, 0.67, 0.80 and 0.87 for the classes 0.05 to 0.45: a
+  straight line through the origin (ratio = 1.96 x class, residuals within 0.02 from the second
+  window; the first window holds the first step), a log-log slope of 1.00 (a square, a square root or
+  a dB-linear law is out). The line is steeper than 1 / 0.6: the saved pass reads as class 0.51
+  where the log says 0.6, which is unexplained (the same ratio at every step says it isn't the
+  steps); the shape is the finding, not the scale. The recipe is a script of the scratchpad's, not
+  kept in the repo: take02's audio at 22050 Hz, an STFT of both stretches, the median of
+  |A| / |B| over the bins above the stretch's median, 100 Hz to 6 kHz.
+* **Test hooks.** `BF_SOUND_LOG=1` ends each voice's line, where a site prints one, with how its gain
+  was made: "[class ambient (2): own 0.85 x sound_effects 0.80 x master 0.50 = gain 0.34]" (the
+  world's sounds, the chatter, the trigger voices, the Minigun's loop, the pause menu's, the front
+  end's sounds, its music and its movies, the briefing reels' sounds ("briefing sound: ...") and the
+  tracks of `setup`'s fallback mix ("music: ...", "ambience: ..."), which run under `BF_MUTE` too
+  when this is set: with `BF_MUTE`, which plays none, the line is the evidence), and prints each
+  change of the four sliders ("sound classes: master 0.50, ...") with the
+  voices it moved ("trigger voice 3 h_f5862d3f: music 0.0016 -> 0.0008"). `BF_SOUND_PROBE=1`
+  starts one silent looping voice of each class (own volume 1) when the app starts and prints each
+  one's real sink volume, rodio's, when it first appears and each time it changes
+  ("sound probe music: sink volume 0.250"): the live change is checked without hearing anything,
+  under `BF_TEST_SETTINGS="sound_effects=0.5@2;music=0.25@3;master=0.5@5"` (a level's clock, or a
+  non-capture run in the front end: a front-end capture's clock stands at 0). The settings come
+  from `BF_TEST_SETTINGS` or a `BF_SETTINGS` file, never the player's own.
+
 **The Xbox ADPCM decode (#399).** A block is 36 bytes a channel: a 4-byte header (an i16 sample, a
 u8 step index, a 0 byte) and 32 bytes of 4-bit codes, low nibble first; with two channels both
 headers come first, then 4-byte runs of codes taking turns. **It gives 64 samples: the header's

@@ -55,18 +55,25 @@
 //! keeps one music voice (class 1, a sound of Type h_f92fb2b9; 0x17eff0, `MusicSlot`): a music
 //! track that starts while another still plays fades that one out over its fade-out, and its own
 //! trigger loses its handle (its later stop does nothing). The beds (Type "ambient") aren't
-//! music and play under it.
+//! music and play under it, in the ambient class (#508).
+//!
+//! Every voice here is a `sound_classes::Voice` of its sound's class (`voice_class`, from its
+//! entry's Type, FUN_0017aa00) and plays at its own volume (`TriggerVoice::level`: the trigger's
+//! volume, its distance, its fades) times its class's slider times Master (play_sound_classes.rs,
+//! #508): a music cue under Music, a bed or an ambient loop under Sound Effects, a line of speech
+//! under Speech, any other sound under Sound Effects. The sliders move voices already playing.
 //!
 //! Test hooks: BF_TRIGGER_LOG=1 (play_triggers.rs) logs what each sound- and dialog-trigger does,
 //! the queue's lines and, at the start, every one's sound, length and how it plays (a music-bank
 //! track with where its bytes are); BF_SOUND_LOG=1 the voices as they start and stop (volume,
-//! where, distances, a track's bank and place); either, the listener going indoors or out.
+//! where, distances, its class and how its gain is made, a track's bank and place); either, the
+//! listener going indoors or out.
 //! BF_MUTE=1: the triggers run, no voice plays (BF_SOUND_LOG still reads and decodes each
-//! music-bank track and says whether it would play). BF_NO_MUSIC=1: no music-bank track.
+//! music-bank track and says whether it would play). BF_NO_MUSIC=1: no music (a sound of Type
+//! music); the ambience beds still play (#508's decision).
 
 use std::collections::VecDeque;
 
-use bevy::audio::Volume as AudioVolume;
 use bf_viewer::bf::audio::{self, SoundBank, SoundParams};
 use bf_viewer::bf::character::OBJECT_GAME;
 use bf_viewer::bf::collision::MATERIAL_INDOOR;
@@ -107,24 +114,6 @@ const FADE_OUT_DB: f32 = 60.0;
 /// OT_PLATFORM (the OT_ name table at 0x3be878; OT_STATIC_GEOMETRY is `OBJECT_GAME`, 2): the
 /// other kind of object whose floor sets a character's indoor bit (FUN_0012dab0).
 const OT_PLATFORM: i64 = 26;
-
-/// The class of a music voice (FUN_0017aa00's 1): the one class the sound system keeps a single
-/// voice of (0x17eff0, see `MusicSlot`).
-const CLASS_MUSIC: u32 = 1;
-
-/// A sound's class, as the library loader works it out from its `Type` (0x17bbe9: FUN_0017aa00
-/// into the runtime entry's +0x18, which FUN_0017c170 hands the new voice through the sound
-/// system's +0x4c, 0x17f300, into its +0x2c): h_f92fb2b9 (`MUSIC_TYPE`) 1, h_e34c5f66 2,
-/// h_012ed199 3, any other 0 (the ambience beds' "ambient" among them). None for a sound the
-/// loaded banks don't define.
-fn voice_class(sounds: &SoundBank, id: u32) -> u32 {
-    match sounds.sound_type(id) {
-        Some(audio::MUSIC_TYPE) => CLASS_MUSIC,
-        Some(0xE34C_5F66) => 2,
-        Some(0x012E_D199) => 3,
-        _ => 0,
-    }
-}
 
 /// Types 2-5, the indoor and outdoor ones: their level follows whether the listener is indoors
 /// (FUN_00206880), and they send no FINISHED (FUN_001fcf00).
@@ -493,7 +482,7 @@ pub(crate) struct SoundWorld {
 }
 
 /// The sound system's music voice (DAT_00469940 +0x1a4, 0 as FUN_0017e7c0 makes it): the last
-/// class-1 voice (`CLASS_MUSIC`) played. As a voice plays (the system's +0x28, 0x17f070),
+/// class-1 voice (`SoundClass::Music`) played. As a voice plays (the system's +0x28, 0x17f070),
 /// 0x17eff0 runs before the voice's own Play: for a class-1 one, when the current music voice
 /// is still sounding (0x17efb0: there's one, its +0x38 set, its status playing, its class 1),
 /// that one is stopped with StopEx(0) (a stream's 0x182f30: IDirectSoundStream_FlushEx with
@@ -1205,11 +1194,10 @@ impl Triggers {
 struct TriggerVoice {
     /// the triggers' handle for it
     id: u32,
-    /// its volume before distance and fades (x `scale`)
+    /// its volume before distance and fades: the trigger's, else its library entry's, and again
+    /// the trigger's level when it's set (`VoiceAct::Volume`). The sliders' share is not in it:
+    /// the voice's `sound_classes::Voice` has it
     volume: f32,
-    /// the music volume (`Settings::music`) for a music-bank track, else 1: what its volume is
-    /// scaled by, also when it's set again (`VoiceAct::Volume`)
-    scale: f32,
     /// where it plays from
     from: Heard,
     /// its fades (s): in as it starts, out as a stop with them ends it
@@ -1246,10 +1234,11 @@ pub(crate) fn distance_gain(d: f32, min: f32, max: f32) -> f32 {
 }
 
 impl TriggerVoice {
-    /// Its volume now: its own, x its distance gain from the listener (`distance_gain`) or for a
-    /// line its speaker's share (SPEAKER_HEARD: 1 for the player's character), x its fades: in
-    /// over `fade_in` from its start, linearly; out over `fade_out` once stopped, linearly in dB
-    /// down FADE_OUT_DB (the envelope's attack and release, see FADE_OUT_DB).
+    /// Its own volume now (`sound_classes::Voice::own`; the sliders' share comes after): the
+    /// trigger's, x its distance gain from the listener (`distance_gain`) or for a line its
+    /// speaker's share (SPEAKER_HEARD: 1 for the player's character), x its fades: in over
+    /// `fade_in` from its start, linearly; out over `fade_out` once stopped, linearly in dB down
+    /// FADE_OUT_DB (the envelope's attack and release, see FADE_OUT_DB).
     fn level(&self, listener: Vec3, player: Vec3, seen: &[Seen]) -> f32 {
         let place = match self.from {
             Heard::Everywhere => 1.0,
@@ -1355,20 +1344,23 @@ impl MusicBank {
 
 /// Each frame after the triggers' (play_triggers.rs `run`): the world's dialog queue (FUN_00179ec0,
 /// the world update's last step), then what the triggers asked of the sound system: voices
-/// started (the sound banks' sounds, the music bank's tracks through the music volume, marked
-/// LevelMusic), stopped, their volume set, paused, moved; then each voice's volume (its distance
-/// from the listener, as `listener` found it; its fades). Where the characters are
-/// is kept for the triggers' next frame. The chatter mutes the lines asked for go to the chatter
-/// manager (play_chatter.rs). BF_MUTE: nothing plays; BF_NO_MUSIC and deathmatch (which plays
-/// without music, play.rs `setup`): no music-bank track, but for the four sounds of sdm_e40 and
-/// sdm_m07 the demo lets through (play_demo_music.rs `trigger_plays`, #403). BF_SOUND_LOG: each
-/// voice as it starts and stops; for a music-bank track where its bytes are (its file record's
-/// bank, size and offset, #398), and under BF_MUTE whether it would play: the track is read and
-/// decoded all the same, "it would play, 102.6 s decoded".
+/// started (the sound banks' sounds and the music bank's tracks, each a `Voice` of its sound's
+/// class, a music-bank track also marked LevelMusic), stopped, their volume set, paused, moved;
+/// then each voice's own volume (its distance from the listener, as `listener` found it; its
+/// fades), which `sound_classes::revolume` takes to its sink with the class's slider and Master.
+/// Where the characters are is kept for the triggers' next frame. The chatter mutes the lines
+/// asked for go to the chatter manager (play_chatter.rs). BF_MUTE: nothing plays; BF_NO_MUSIC and
+/// deathmatch (which plays without music, play.rs `setup`): no music (a sound of Type music, class
+/// 1), but for the sound of sdm_e40 and sdm_m07 the demo lets through (play_demo_music.rs
+/// `trigger_plays`, #403); the ambience beds, class 2, play there and under BF_NO_MUSIC (#508).
+/// BF_SOUND_LOG: each voice as it starts and stops, with its class and its gain; for a music-bank
+/// track where its bytes are (its file record's bank, size and offset, #398), and under BF_MUTE
+/// whether it would play: the track is read and decoded all the same, "it would play, 102.6 s
+/// decoded".
 #[allow(clippy::too_many_arguments)]
 fn voices(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Triggers>, game: Res<GameData>, current: Res<CurrentMap>, mode: Res<Mode>, settings: Res<Settings>,
           player: Res<Player>, squad: Res<Squad>, mut cache: ResMut<SoundCache>, mut sources: ResMut<Assets<AudioSource>>, mut bank: Local<MusicBank>,
-          mut chatter: ResMut<chatter::Chatter>, mut playing: Query<(Entity, &mut TriggerVoice, Option<&mut AudioSink>)>) {
+          mut chatter: ResMut<chatter::Chatter>, mut playing: Query<(Entity, &mut TriggerVoice, &mut sound_classes::Voice, Option<&mut AudioSink>)>) {
     // (before the early return: a level with no triggers still ends the last level's tracks)
     bank.for_level(&current.0);
     if tr.live.is_empty() {
@@ -1408,8 +1400,10 @@ fn voices(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Triggers>, gam
         }
         match a {
             VoiceAct::Start { voice, sound, looping, volume, from, fade_in, fade_out, music, by } => {
+                // the voice's class, its sound entry's (FUN_0017aa00): which sliders it plays under
+                let class = sound_classes::voice_class(&game.0.sounds, sound);
                 // the one music voice (0x17eff0, `MusicSlot`), before the voice plays
-                if voice_class(&game.0.sounds, sound) == CLASS_MUSIC {
+                if class == sound_classes::SoundClass::Music {
                     let slot = &mut tr.sound.music;
                     if let Some(old) = slot.current.filter(|c| now < c.until) {
                         if music_log {
@@ -1432,8 +1426,7 @@ fn voices(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Triggers>, gam
                     tr.sound.music.current = Some(MusicVoice { voice, until: if looping { f32::INFINITY } else { now + length }, fade_out });
                 }
                 let own = volume.unwrap_or_else(|| game.0.sounds.params(sound).map_or(1.0, |p| p.volume));
-                let scale = if music { settings.music } else { 1.0 };
-                let v = TriggerVoice { id: voice, volume: own * scale, scale, from, fade_in, fade_out, age: 0.0, stopping: None, paused: false };
+                let v = TriggerVoice { id: voice, volume: own, from, fade_in, fade_out, age: 0.0, stopping: None, paused: false };
                 let start = v.level(listener, here, &seen);
                 // a music-bank track: where its bytes are (its file's record, whatever its wave is called)
                 let located = music.then(|| MusicBank::locate(&game.0.sounds, &current.0, sound));
@@ -1443,20 +1436,22 @@ fn voices(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Triggers>, gam
                         Heard::Speaker(name) => format!(" said by {}", tr.label(name)),
                         Heard::Everywhere => String::new(),
                     };
-                    format!("t={now:6.2} trigger voice {voice}: {} for {by}: vol {:.2} (now {start:.2}){place}{}{}{}", sound_name(&game.0.sounds, sound), v.volume,
+                    format!("t={now:6.2} trigger voice {voice}: {} for {by}: vol {:.2} (now {start:.2}){place}{}{} [{}]{}", sound_name(&game.0.sounds, sound), v.volume,
                             if looping { ", looping" } else { "" }, if fade_in > 0.0 { format!(", fading in over {fade_in} s") } else { String::new() },
+                            sound_classes::describe(sound_classes::Mix::from_settings(&settings), class, start),
                             located.as_ref().map_or(String::new(), |l| format!(", music ({})", MusicBank::describe(l))))
                 } else {
                     String::new()
                 };
-                // (deathmatch plays no music-bank track but the two maps' own, play_demo_music.rs's
-                // table, #403)
-                let no_music = no_music_env || (mode.deathmatch && !demo_music::trigger_plays(&current.0, sound));
-                if mute || (music && no_music) {
+                // (deathmatch plays no music but the two maps' own, play_demo_music.rs's table, #403;
+                // only music: the ambience beds, class 2, are Sound Effects and play there, and under
+                // BF_NO_MUSIC, #508's decision)
+                let silenced = class == sound_classes::SoundClass::Music && (no_music_env || (mode.deathmatch && !demo_music::trigger_plays(&current.0, sound)));
+                if mute || silenced {
                     if log {
                         // (under BF_MUTE it says what would have played, the track read and decoded
                         // all the same)
-                        let outcome = match (mute, music && no_music, &located) {
+                        let outcome = match (mute, silenced, &located) {
                             (true, true, _) => "BF_MUTE; and silenced here: no music here".to_string(),
                             (true, false, Some(l)) => format!("BF_MUTE; {}", bank.would_play(l)),
                             (true, false, None) => "BF_MUTE; it would play".to_string(),
@@ -1485,7 +1480,7 @@ fn voices(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Triggers>, gam
                     println!("{what}");
                 }
                 let playback = if looping { PlaybackSettings::LOOP } else { PlaybackSettings::DESPAWN };
-                let mut e = commands.spawn((AudioPlayer::new(handle), PlaybackSettings { volume: AudioVolume::Linear(start), ..playback }, v,
+                let mut e = commands.spawn((AudioPlayer::new(handle), playback, sound_classes::Voice::new(class, start), v,
                                             Name::new(format!("trigger voice {voice} h_{sound:08x}"))));
                 if music {
                     e.insert(LevelMusic);
@@ -1509,7 +1504,7 @@ fn voices(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Triggers>, gam
                     }
                     continue;
                 }
-                for (e, mut v, _) in &mut playing {
+                for (e, mut v, _, _) in &mut playing {
                     if v.id != voice {
                         continue;
                     }
@@ -1525,14 +1520,14 @@ fn voices(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Triggers>, gam
             }
             VoiceAct::Volume { voice, volume } => {
                 // (a voice started in this batch has it already)
-                for (_, mut v, _) in &mut playing {
+                for (_, mut v, _, _) in &mut playing {
                     if v.id == voice {
-                        v.volume = volume * v.scale;
+                        v.volume = volume;
                     }
                 }
             }
             VoiceAct::Pause { voice, on } => {
-                for (_, mut v, sink) in &mut playing {
+                for (_, mut v, _, sink) in &mut playing {
                     if v.id == voice {
                         v.paused = on;
                         if let Some(s) = sink {
@@ -1542,7 +1537,7 @@ fn voices(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Triggers>, gam
                 }
             }
             VoiceAct::Move { voice, at } => {
-                for (_, mut v, _) in &mut playing {
+                for (_, mut v, _, _) in &mut playing {
                     if let (true, Heard::At { at: place, .. }) = (v.id == voice, &mut v.from) {
                         *place = at;
                     }
@@ -1550,8 +1545,8 @@ fn voices(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Triggers>, gam
             }
         }
     }
-    // each voice's volume now
-    for (e, mut v, sink) in &mut playing {
+    // each voice's own volume now (the sliders' share is `sound_classes::revolume`'s, in the sink)
+    for (e, mut v, mut voice, _) in &mut playing {
         if !v.paused {
             v.age += dt;
         }
@@ -1563,10 +1558,7 @@ fn voices(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Triggers>, gam
             }
             v.stopping = Some(left);
         }
-        let level = v.level(listener, here, &seen);
-        if let Some(mut s) = sink {
-            s.set_volume(AudioVolume::Linear(level));
-        }
+        voice.own = v.level(listener, here, &seen);
     }
 }
 
