@@ -42,7 +42,15 @@ the next run. A key a hook holds and the screen then changes is written with the
   that a clean build doesn't lose it (the product owner's decision 12). A base that isn't an absolute
   path gives no file at all: it never lands in whatever folder the demo started in.
 * **Read** once, before the window is made (`settings::load` at the top of `main`). **No file** gives
-  the defaults and writes nothing until a value changes (the folder and the file are made then).
+  the defaults and writes nothing until a value changes (the folder and the file are made then). At most
+  1 MiB of a file is read (`MAX_FILE`: past it the rest is ignored, the cut line goes, and the demo says
+  so; a settings file is a few hundred bytes). **UTF-16** (Notepad's "Unicode", marked FF FE or FE FF) is
+  decoded, and the demo says it was UTF-16 (it is written as UTF-8 when a value next changes: reading
+  alone never rewrites the file); anything else is read as UTF-8, a bad byte reading as U+FFFD, so the
+  line it is on is a bad line and the others count. A file that is there but **can't be read** (a folder
+  in its place, no permission, a sharing violation) gives the defaults, and says so as the log's first
+  line (`couldn't read it: <what the system said>; the defaults are used, and the demo tries to write
+  it when a value changes`, instead of "not there yet") and as the first warning on the console.
 * **Format**: the part of TOML the settings need, read by the module (not by a TOML crate, whose parser
   stops at its first bad line). One `key = value` a line; `[section]` lines are the settings screen's
   tabs and only for the reader; `#` starts a comment (outside quotes); numbers (written with a decimal
@@ -50,61 +58,84 @@ the next run. A key a hook holds and the screen then changes is written with the
   (`"fullscreen"`, `"1280x720"`, `"auto"`). A BOM, CRLF line ends, spaces, quotes round a number and `-`
   for `_` are all fine. **A key is found by its name wherever it stands**, so a later build can move one
   to another tab without losing the player's value.
+* **Only a key that differs from its default is written as a line; the rest are comments** (`# music
+  = 1.0`: take the `#` off to set it). "Its default" is the run's own (`SettingsFile::defaults`): the
+  system's language for the two language keys in a player's run, English in a test run. So the first
+  save, made by changing the music volume, doesn't pin `text_language = "en"` on a player whose system
+  is German, and a default that a later build changes (or a changed system language) still reaches a
+  player who never changed that key. A value the file gives that is the default is a comment at the
+  next save, and is still that value.
 
   ```toml
-  # Brute Force Reloaded settings. The demo writes this file when a setting changes, and reads it
-  # when it starts; edit it while the demo is closed. ...
+  # Brute Force Reloaded settings. The demo reads this file when it starts and writes it when a
+  # setting changes (all of it: a comment of your own doesn't stay); edit it while the demo is closed.
+  # One `key = value` a line. A setting at its default is a comment (`# music = 1.0`): take the # off to
+  # set it. ... Delete the file to go back to the defaults.
 
   [audio]
-  master = 1.0
-  sound_effects = 1.0
-  music = 1.0
-  speech = 1.0
+  # master = 1.0
+  # sound_effects = 1.0
+  music = 0.3
+  # speech = 1.0
 
   [video]
-  window_mode = "windowed"
-  resolution = "1280x720"
-  monitor = "auto"
+  # window_mode = "windowed"
+  # resolution = "1280x720"
+  monitor = 1
   ...
   ```
 * **A bad line costs its key only and never stops the demo.** Each line that can't be used gives one
-  warning on the console naming the file, the line number and the line (`settings: <file>, line 3:
-  `music = loud`: not a number; the default stays`), and its key keeps its default, or the value an
-  earlier line gave it. That covers a value that isn't one, a line that isn't `key = value`, a
-  `[section` with no `]`, and a key this build doesn't have (dropped when the demo next saves). A
-  number outside its range is kept inside it, with a warning (`mouse_sensitivity = 50` is read as 10).
-  Empty files, binary text and a 100,000-character line are tested as well.
+  warning on the console naming the file, the line number and the line (cut at 80 characters:
+  `settings: <file>, line 3: `music = loud`: not a number; the default stays`), and its key keeps its
+  default, or the value an earlier line gave it. That covers a value that isn't one, a line that isn't
+  `key = value`, a `[section` with no `]` (or with no name), and a key this build doesn't have (below).
+  A number outside its range is kept inside it, with a warning (`mouse_sensitivity = 50` is read as 10).
+  **At most 20 warnings are said for a file, then "and N more"** (`MAX_WARNINGS`), so a file of junk
+  doesn't fill the console; the good lines after them count. Empty files, binary text and a
+  100,000-character line are tested as well.
+* **A key this build doesn't have is kept**: it is warned about once (`no setting named `x` in this
+  build (a newer build's?): its line is kept as it is`), its line is held with its section (`Extra`) and
+  **written back as it was** at the next save, after the known keys of that section (from before any
+  section: at the top; a section only a newer build has: at the end, under its own line). So running an
+  older build doesn't wipe a newer build's keys from the player's file. A value that goes over several
+  lines isn't kept whole (no setting has one). The comments a player wrote and the order of the sections
+  don't survive a save (the header says so).
 * **Written** on a change, in the frame it is made (`Res<Settings>::is_changed`, then the values that
   differ from the last frame's are found): at once if the last write was a second or more ago,
-  otherwise when that second is up, so **at most once a second and the last change is never lost**
-  (`WRITE_EVERY`); and once more as the demo ends (`AppExit`, in `Last`). The text goes to a temporary
-  file in the same folder (`settings.toml.<pid>.tmp`), is flushed to the disk (`sync_all`) and
-  renamed over the old one, so a crash in the middle leaves the old file whole; the temporary file
-  doesn't stay if anything fails. A write that fails (a read-only folder, a full disk) is said once on
-  the console and tried again a second later; the demo goes on.
-* The whole file is written from the settings, so a line a player added (a comment, a section
-  order) doesn't survive a save: the header says so.
+  otherwise when that second is up, so **at most once a second, and the last change is never lost on a
+  normal exit** (`WRITE_EVERY`); a crash or a kill loses what waited, a second's worth at most. The demo
+  writes once more as it ends (`AppExit`, in `Last`). The text goes to a temporary file in the same
+  folder (`settings.toml.<pid>.tmp`), is flushed to the disk (`sync_all`) and renamed over the old one,
+  so a crash in the middle leaves the old file whole; the temporary file doesn't stay if anything
+  fails, and **the next start removes the ones a crash left** (`remove_stale_temps`: `<name>.<number>.tmp`
+  of another process, a minute old or more). A write that fails (a read-only folder, a full disk) is
+  said once on the console and tried again a second later; the demo goes on.
 
 ## Test runs never touch the player's file (#240)
 
 A capture has to repeat, and an agent's run must not read or change what the product owner plays with.
 So **a test run has no settings file**: it runs on the defaults (which are the same on every machine:
-English, the system's language isn't asked) and writes nothing. A run is a test run when any of these is
-set:
+English; `Env::current` asks the system for its language, and a test run ignores the answer) and writes
+nothing. A run is a test run when any of these is set:
 
 | Variable | Why |
 |---|---|
 | `BF_CAPTURE` (any value, even empty) | frames saved |
 | `BF_BACKGROUND` (anything but `0`) | the run beside someone at the PC ([play/running-in-the-background.md](play/running-in-the-background.md)) |
+| `BF_DETERMINISTIC` (anything but `0`: play_determinism.rs `wanted`) | a run made to repeat |
+| `BF_STATE_LOG` (set at all: `digest::enabled`) | the determinism checks' state log |
 | `BF_AUTOPILOT`, `BF_SCREENSHOT` | the autopilot steers the player; a screenshot is a capture |
 | `BF_TEST_*`, `BF_MENU_*`, `BF_END_*` | the hooks that press buttons, steer the player or drive a menu (`BF_TEST_GOTO`, `BF_TEST_PAUSE`, `BF_MENU_PRESS`, `BF_END_PRESS`, ...) |
 
 `BF_MAP`, `BF_MUTE`, `BF_NO_HUD`, `BF_MUSIC_VOLUME` and `BF_WINDOW_MONITOR` are not test hooks: a run with
-only those is the player's (and keeps its file), as a player running with a map set is. **`BF_SETTINGS=<file>`
+only those is the player's (and keeps its file), as a player running with a map set is. **An agent's run
+with none of the markers above must set `BF_SETTINGS=none`**: nothing marks it a test run, so it would
+read (and, if a value changed, write) the player's file. **`BF_SETTINGS=<file>`
 names a file to read and write instead, in any run, test runs included** (a test that needs a setting
-puts its file there); **`BF_SETTINGS=none`** gives the defaults and writes nothing in any run. The log's
-first line says which it is (`no file (a test run: BF_CAPTURE is set, so the player's file is left alone):
-the defaults, and nothing is written`).
+puts its file there, **a fresh copy of it for each run**: a run writes it when a value changes);
+**`BF_SETTINGS=none`** writes nothing in any run and gives the same plain defaults as a test run:
+English, not the system's language. The log's first line says which it is (`no file (a test run:
+BF_CAPTURE is set, so the player's file is left alone): the defaults, and nothing is written`).
 
 A test run with no file and no log adds no system to the app at all (`install`), so its schedules are the
 ones it had before settings existed: the capture of a build with this module is the capture of the build
@@ -121,7 +152,7 @@ themselves. "Read now" is what the demo does with it today; the others are read 
 | **audio** | | | | |
 | `master` | 0 to 1 | 1.0 | the demo's own: the game has no master volume (its sound classes' volumes are set straight, FUN_0007b710) | #508 |
 | `sound_effects` | 0 to 1 | 1.0 | the game's Sound FX Volume, `soundfx-volume` of the console's global data (default-global-bfdata.xmb h_f1bc02da, FUN_001a48e0); in the game it also sets speech and the ambience, here speech has its own | #508 |
-| `music` | 0 to 1 | 1.0 | the game's Music Volume, `music-volume` (0x05376a1b, FUN_001a48e0); the demo plays a music track at the sound's own volume times this | **now**: the level's music and the front end's music, when they start; hook `BF_MUSIC_VOLUME`; live changes #508 |
+| `music` | 0 to 1 | 1.0 | the game's Music Volume, `music-volume` (h_05376a1b, FUN_001a48e0); the demo plays a music track at the sound's own volume times this. **It also scales the level's ambience beds** (tracks of the level's music bank too: `play.rs` `music_mix`, `AMBIENCE_VOLUME` a share of it, and the sound-triggers' music-bank voices, `play_sound_triggers.rs` `voices`), which the game ties to Sound FX: #508 moves them (decision 3) | **now**: the level's music and the front end's music, when they start; hook `BF_MUSIC_VOLUME`; live changes #508 |
 | `speech` | 0 to 1 | 1.0 | the demo's own (taken out of Sound FX, decision 3) | #508 |
 | **video** | | | | |
 | `window_mode` | `"windowed"`, `"borderless"`, `"fullscreen"` | `"windowed"` | the demo's own; the game drew on a TV | #509 |
@@ -180,6 +211,9 @@ line, once there is one, wins.
   a level's music plays at twice the volume it did** (the old 0.5 was the demo's, from its first
   version; the game's Music Volume is 1 and the sound's own volume applies on top, decision 3), and
   the menu's music is as loud as before (0.5 x 1.0). Read when a track starts: the live change is #508's.
+  **The level's ambience beds scale with it too** (`music_mix`'s beds, `AMBIENCE_VOLUME` a share of the
+  music's volume, and the sound-triggers' music-bank voices, which include them): in the game they are
+  Sound FX; #508 moves them (decision 3).
 * **AIMING** (`aim_invert`): the pause menu's spinner (`play_pause_menu.rs`) starts from it and, when the
   menu closes on A, writes it (`apply_aim`); the mouse look and the turret gun read it. **It survives
   a restart** (it was kept for the run only: `AimInvert` was a resource of its own, and is now a
@@ -192,9 +226,9 @@ line, once there is one, wins.
 
 | Hook | Does |
 |---|---|
-| `BF_SETTINGS=<file>` | read and write that file instead of the player's, in any run (a test run too); `none`: no file, nothing written |
+| `BF_SETTINGS=<file>` | read and write that file instead of the player's, in any run (a test run too); copy a test's file fresh before each run, as a run writes it when a value changes. `none`: no file, nothing written, the test run's English defaults. **An agent's run with none of the test-run markers must set `BF_SETTINGS=none`** (the table above) |
 | `BF_SETTINGS_LOG=1` | print each key's value and its source (`default`, `file line n`, `hook BF_...`) as the demo starts, then each change and each write with the run's time (the clock below) |
-| `BF_TEST_SETTINGS=<key>=<value>@<s>[;...]` | set those values that many seconds into the run, through `ResMut<Settings>` as a screen would: `music=0.3@2;aim_invert=true@5`. The way to try a key's change, the notification and the saving before a screen exists. A test hook: a run with it is a test run (no player's file). The seconds are **the run's clock since the LOADING cover went** (`RunClock`: real time, the capture's steps under `BF_CAPTURE`, nothing while the cover is up or a capture warms up): the clock of `BF_TEST_PAUSE` and `BF_PAUSE_LOG` (`pause_menu::real_dt`), so a change lands in the same captured frame every run and the logs' times line up (the AIMING flip that `BF_TEST_PAUSE="...;a@8"` makes is `t 8.07` in both). A change is made in the first frame whose clock has reached its time |
+| `BF_TEST_SETTINGS=<key>=<value>@<s>[;...]` | set those values that many seconds into the run, through `ResMut<Settings>` as a screen would: `music=0.3@2;aim_invert=true@5`. The way to try a key's change, the notification and the saving before a screen exists. A test hook: a run with it is a test run (no player's file). The seconds are **`BF_TEST_PAUSE`'s clock** (`RunClock` is `pause_menu::real_dt`, the clock of `BF_TEST_PAUSE` and `BF_PAUSE_LOG`): real time, the capture's steps under `BF_CAPTURE`, and nothing while the LOADING cover is up or a capture warms up. **That clock runs in a level (a `BF_MAP` run, or a capture of one) and stands at 0 in a front-end capture** (`BF_MENU_PRESS` with `BF_CAPTURE` and no `BF_MAP`): the capture's warm-up (`WARMUP` in play.rs, 60 frames) is only counted down by a level, so there `BF_TEST_SETTINGS` changes timed past 0 never happen (checked: `master=0.5@0;speech=0.2@1;music=0.3@2` with `BF_MENU_FRAMES=80` makes only the first, at `t 0.00`). In a level a change lands in the same captured frame every run and the logs' times line up (the AIMING flip that `BF_TEST_PAUSE="...;a@8"` makes is `t 8.07` in both). A change is made in the first frame whose clock has reached its time. **#507 (the OPTIONS screen, whose captures are front-end ones) needs a clock that runs there** |
 | `BF_MUSIC_VOLUME=<0-1>` | the `music` setting (as before) |
 | `BF_WINDOW_MONITOR=<n>` | the `monitor` setting (as before) |
 | `BF_AIM_INVERT=<0/1>` | the `aim_invert` setting (new): the pause menu's AIMING starts as that says |
@@ -206,22 +240,31 @@ The commands set `BF_DATA_DIR`, and `APPDATA` to a folder of the test's own (nev
 `[gameplay] aim_invert = true` and `frobnicate = 7`, `[video] monitor = 1`.
 
 * **Build and tests**: `cargo build --bins` has no errors or warnings. `cargo test`: 127 tests pass in the
-  library and 648 in the demo (15 of them new, `settings::tests`: every default writes and reads back
+  library and 655 in the demo (22 of them new, `settings::tests`: every default writes and reads back
   and no name is twice; the defaults are the ones this page lists; a file written from changed values
-  reads back as them; a bad line costs its key only, with one warning naming the line, and the lines
-  round it count; nothing in a file crashes, empty to binary to 100,000 characters; a hook beats the
-  file and the file the default, and the source says which; the file is the player's only in a player's
-  run, in each way there is to be a test run, and `BF_SETTINGS` and `none` in any; the language default
-  is the system's but not in a test run; a hook's value is not saved; writes are once a second, whole,
-  and the last wins; a write that fails leaves the old file whole and no temporary file; the test hook
-  parses; a change is seen by a reader's `is_changed` and saved while the demo runs, through a real
-  `App`; the demo's end writes what waits; a run with no file adds no system).
+  reads back as them, and one written from the defaults is all comments; only a key that differs from
+  the run's defaults is a line (a German system's first save pins no language); a key this build
+  doesn't have is warned about and written back in its section, from before any section at the top and
+  a section of its own last, and what was written reads and writes back the same; a bad line costs its
+  key only, with one warning naming the line, and the lines round it count; at most 20 warnings and
+  "and N more", a long line cut; UTF-16 either way round, a bad UTF-8 byte and a file past 1 MiB;
+  nothing in a file crashes, empty to binary to 100,000 characters; a hook beats the file and the file
+  the default, and the source says which; the file is the player's only in a player's run, in each way
+  there is to be a test run (`BF_DETERMINISTIC` and `BF_STATE_LOG` too), and `BF_SETTINGS` and `none`
+  in any; the language default is the system's but not in a test run or under `BF_SETTINGS=none`; a
+  hook's value is not saved; writes are once a second, whole, and the last wins; a write that fails
+  leaves the old file whole and no temporary file; the test hook parses; a change is seen by a reader's
+  `is_changed` and saved while the demo runs, through a real `App`; the demo's end writes what waits; a
+  run with no file adds no system; what the start finds on the disk: no file, a UTF-16 file that isn't
+  rewritten until a value changes, a bad byte, a big file, a folder in the file's place; the stale
+  temporary files go and no other file does; a test's scratch folder goes when the test panics, which
+  a failed test left behind before).
 * **A player's run reads the file and says what is wrong with it** (`APPDATA=<fake> BF_MAP=sdm_e34
   BF_DUMP_HITPOINTS=1 BF_SETTINGS_LOG=1`, which stops after the load: no window, so no test hook is
   set):
   ```
   settings: <fake>\BruteForceReloaded\settings.toml, line 4: `master = loud`: not a number; the default stays
-  settings: <fake>\BruteForceReloaded\settings.toml, line 8: `frobnicate = 7`: no setting named `frobnicate`; ignored
+  settings: <fake>\BruteForceReloaded\settings.toml, line 8: `frobnicate = 7`: no setting named `frobnicate` in this build (a newer build's?): its line is kept as it is
   settings: the player's file <fake>\BruteForceReloaded\settings.toml (found)
   settings: audio.master = 1.0 (default)
   settings: audio.music = 0.3 (file line 3)
@@ -231,8 +274,28 @@ The commands set `BF_DATA_DIR`, and `APPDATA` to a folder of the test's own (nev
   The same run with `BF_MUSIC_VOLUME=0.1 BF_AIM_INVERT=0` says `audio.music = 0.1 (hook BF_MUSIC_VOLUME)` and
   `gameplay.aim_invert = false (hook BF_AIM_INVERT)`, the monitor still from the file. With
   `BF_BACKGROUND=1` it says `no file (a test run: BF_BACKGROUND is set, so the player's file is left
-  alone): the defaults, and nothing is written` and every value is `(default)`; with
+  alone): the defaults, and nothing is written` and every value is `(default)`; so with `BF_STATE_LOG=1`
+  or `BF_DETERMINISTIC=1` on their own (`BF_DETERMINISTIC=0` is not a marker: it reads the file); with
   `BF_SETTINGS=none`, `no file (BF_SETTINGS=none)`.
+* **What the start finds** (the same run, with a fake `APPDATA` of its own for each): **a folder where
+  `settings.toml` should be** says first `couldn't read <file>: Access is denied. (os error 5); the
+  defaults are used` and the log's first line `the player's file <file> (couldn't read it: Access is
+  denied. (os error 5); the defaults are used, and the demo tries to write it when a value changes)`, not
+  "not there yet". **A UTF-16 file** (FF FE, `[audio] music = 0.25 [language] text_language = "fr"`)
+  says `saved as UTF-16 (little endian); read as such, and written as UTF-8 when a value changes`, is
+  read (`audio.music = 0.25 (file line 2)`) and is not rewritten (still starts FF FE). **60 junk lines
+  then `music = 0.4`**: warnings for lines 1 to 20, then `and 40 more`, and `audio.music = 0.4 (file
+  line 61)`. **Stale temporary files**: `settings.toml.4242.tmp` (an hour old) is gone after the start,
+  while `settings.toml.4243.tmp` (5 s old) and `other.toml.4242.tmp` stay.
+* **A newer build's keys are kept** (a copy of `<fake>`'s file as `BF_SETTINGS`, `BF_MAP=sdm_e34
+  BF_CAPTURE_FRAMES=30 BF_TEST_SETTINGS="master=0.5@1;speech=0.2@1.5"`): writes at `t 1.00` and `t 2.00`,
+  and the file after has `master = 0.5`, `music = 0.3`, `speech = 0.2`, `monitor = 1`, `aim_invert =
+  true` as lines, every other key as a comment (`# sound_effects = 1.0`, ...), and `frobnicate = 7`
+  where it was, in `[gameplay]` after `# subtitles = false`.
+* **The clock in a front-end capture** (`BF_MENU_PRESS="a@0.5" BF_MENU_FRAMES=80 BF_CAPTURE=<dir>`, no
+  `BF_MAP`, `BF_TEST_SETTINGS="master=0.5@0;speech=0.2@1;music=0.3@2"`): only `t 0.00: audio.master 1.0
+  -> 0.5` happens; the changes at 1 and 2 s never do. The same hook in a level capture (`BF_CAPTURE` with no
+  `BF_MENU_PRESS` runs the default map) makes all three, at `t 0.00`, `1.00` and `2.00`.
 * **The player's file is untouched by a test run**: with `<fake>` in place, `BF_MUTE=1 BF_BACKGROUND=1
   BF_CAPTURE=<dir> BF_MAP=sdm_e34 BF_SETTINGS_LOG=1 BF_PAUSE_LOG=1
   BF_TEST_PAUSE="esc@4;down@5;down@6;right@7;a@8" BF_TEST_SETTINGS="music=0.3@2;aim_invert=false@9"`
