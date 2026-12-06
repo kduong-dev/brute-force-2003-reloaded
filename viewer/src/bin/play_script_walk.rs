@@ -22,9 +22,14 @@
 //!    and the last 3.2 m before the route's end a walk (FUN_0004d840);
 //!  - **the move** (`stick`, or play_goals.rs `go` for a character of a type of its own): steered,
 //!    the facing turned toward the move at the demo's body rate, the character's speed its clip's
-//!    root speed while the world's cutscene bit is set (play_speed.rs `speeds_of`; play_enemies.rs
-//!    `steer`), the type's once it clears (m09_b's script clears it at 9.0 s, the marine's walk
-//!    goes on);
+//!    root speed times char+0x720 while the world's cutscene bit is set (play_speed.rs
+//!    `cutscene_factor`; play_enemies.rs `steer`), the type's once it clears (m09_b's script clears
+//!    it at 9.0 s, the marine's walk goes on);
+//!  - **char+0x720** (`speed_factor`, #499): FUN_00048270, which the AI update runs after the goal
+//!    in every brain mode (0x1b3cd), mode 7 included: for a squad brain the follow's speed record as
+//!    the 105 found it (the 105 doesn't end the follow), 1.25 at the run or the dash the event asks
+//!    and 1.0 at the walk and the stand of the pace record's ramp and in the last 3.2 m; 1.0 for the
+//!    character a player controls (its record is off) and for a brain that isn't a squad's;
 //!  - **v2** (FUN_001716e0): the steering's character stage (the push from characters near it) on
 //!    for 1, off for 0 (brain+0x3c4 bit 1 = v2 is 0): 56 of the 60 events have 1, m09_x_level_over's
 //!    four 0;
@@ -178,6 +183,60 @@ pub fn stop(m: &mut Player) {
     m.script_walk.clear();
     m.router.avoid.stand();
     brain::stop_walk(m);
+    // (no walk, no AI update's factor: the next AI frame sets its own, `squad_ai`)
+    m.speed_boost = 1.0;
+}
+
+/// FUN_00048270's char+0x720 for `m` walking a 105 (the AI update's call after the goal, 0x1b3cd,
+/// which mode 7 reaches too): the follow's speed record as it stands (`Follow::record`: the 105
+/// changes the brain's mode, FUN_000182c0 sets brain+0x58 = 7, and not its goal, so the follow isn't
+/// ended and its record stays as its last update left it, 1.25 and on unless its state 0 or 5 turned
+/// it off) handed on at the pace level the walk's record is at now (`Router::cap`, after the AI
+/// update's ramp and the goal's slow-down near the route's end: a run or a dash takes the factor, a
+/// walk or a stand 1.0, `speed::record_boost`). 1.0 for the character a player controls (FUN_00018150
+/// put its record off when the player took it, 0x181d3, and the brain's off update keeps char+0x720
+/// at 1.0, 0x1a2a5) and for a type of its own (`enemies::enemy`: the demo's stand-in for a brain that
+/// isn't a squad's). The game's test is the squad-brain bit, brain+0x3c4 bit 8, which FUN_00016ff0 sets
+/// for a type with h_e78efbb2: the record's enable byte is set only in FUN_00017b60's squad branch,
+/// 0x17d41, and FUN_00048270 returns at once without it, so the ferals and the colonists keep the
+/// movement reset's 1.0, 0x12b61a. The confed marines of e01, e05, m01_a and the tutorial have
+/// h_e78efbb2 true: they are squad brains in the game, and the stand-in gives them 1.0 whatever their
+/// record holds.
+///
+/// Checked against m09_a's squad in the game (todo/m09-axe-doors log04 / log05: runs of 5.9, 5.4 and
+/// 6.1 m/s for Tex, Flint and Hawk, 4.5 for Brutus, the player's; the clips' roots 4.81, 4.35, 5.03
+/// and 4.55 m/s) and m09_x_intro (take03's callbacks, Tex 5.771 s and Flint 8.624 s).
+fn speed_factor(m: &Player) -> f32 {
+    if m.controlled || enemies::enemy(m) {
+        return 1.0;
+    }
+    speed::record_boost(m.router.cap, m.follow.record, m.router.avoid.boost_off)
+}
+
+/// A squad member a script takes before its follow's first update has run in the demo has the speed
+/// record that update leaves: 1.25 and on (FUN_00020b10, 0x20ece-0x20edb: every update, before the
+/// state machine, whatever the state, and only state 0 within d1 and state 5 take it off, which a
+/// member standing in formation with its leader near doesn't reach). In the game the brain loop runs
+/// before the script manager in each world update (FUN_000d9770 at 0xd9b4f, FUN_00174270 at
+/// 0xd9d18), so a squad member's first AI update is made before the first script event that reaches
+/// it (m09_a's placed squad, held by the 119s of the script's first tick; m09_x's spawn copies, bound
+/// a tick after the 119s at 0.0 miss them, then followed until their 105s). The demo's frame runs the
+/// triggers and the script first and the AI after (`update_player`), and in m09_a and m09_x_intro
+/// its 119s at 0.0 hold the members before the follow has ever run, so its record would be none and
+/// the walk's factor 1.0 where the game's is 1.25 (take03's callbacks, m09_a's runs). Only for a
+/// member in the follow's modes (FOLLOW and WINGMAN have the follow as their base goal; the
+/// others' record, GUARD's and MOVE_OUT's, isn't the follow's to set), and never for a character a
+/// player controls.
+fn follow_ran(m: &mut Player) {
+    let follows = matches!(m.command.mode, brain::Mode::Follow | brain::Mode::Wingman);
+    if m.follow.has_run() || m.controlled || enemies::enemy(m) || !m.in_squad() || !follows {
+        return;
+    }
+    if log_on() {
+        println!("t {:.2}: {}: its follow hasn't run before the script took it (the demo's frame runs the script first): its speed record as the game's first AI update leaves it, {} and on",
+                 m.sim_time, unit_name(m), speed::FOLLOW_BOOST);
+    }
+    m.follow.record = Some(speed::FOLLOW_BOOST);
 }
 
 /// The route of `m`'s walk, copied into its router (FUN_000182c0 at 0x17205b: the event's points
@@ -200,6 +259,8 @@ fn begin(m: &mut Player, g: &mut Graph) {
     }
     m.router.stop = None;
     m.script_walk.started = true;
+    // (the speed record the game's first AI update would have left, `follow_ran`)
+    follow_ran(m);
     let entries: Vec<Entry> = m.script_walk.points.iter().map(|&(name, at)| match g.find(name) {
         Some(i) => Entry { at: g.nodes[i as usize].at, point: Some(i) },
         None => Entry { at, point: None },
@@ -273,6 +334,9 @@ pub fn step(m: &mut Player, graph: Option<&mut Graph>, mates: &[routes::Mate], d
     } else {
         stick(m, g, s.target, mode, dt);
     }
+    // char+0x720, after the goal (FUN_00048270 at 0x1b3cd): the cutscene's move by the clip's root
+    // takes it (play.rs `step_player`), and so does the type's run outside one (`speeds_of`)
+    m.speed_boost = speed_factor(m);
     // (it stands facing where its walk leaves it: no turn back to a heading it had before)
     m.face_yaw = Some(m.yaw);
 }
@@ -312,6 +376,8 @@ fn line_step(m: &mut Player, dt: f32) {
     let (mode, who, now) = (m.script_walk.mode, unit_name(m), m.sim_time);
     m.router.avoid.stand();
     brain::held(m);
+    // (the speed record's factor isn't the stopgap's: it keeps main's walks, whose speed is the clip's root)
+    m.speed_boost = 1.0;
     while let Some(lines) = m.script_walk.lines.as_mut() {
         let Some(&goal) = lines.points.first() else { break };
         let to = Vec2::new(goal.x - m.position.x, goal.z - m.position.z);
@@ -626,6 +692,71 @@ mod tests {
         run(&mut m, &mut g, 14.0);
         assert!(m.script_walk.is_empty(), "the walk is over at the last of them");
         assert!((20.0 - m.position.x).abs() < 0.8, "at the last point: {}", m.position.x);
+    }
+
+    /// char+0x720 of a squad member's 105 walk (#499, FUN_00048270 at 0x1b3cd): the follow's record, 1.25 and on,
+    /// as the 105 found it, taken at the run the event asks, not at the stand and the walk of the pace record's
+    /// ramp (0.3 s, then 1.0 s) nor in the last 3.2 m, where the walk drops back to one; and given back by `stop`.
+    #[test]
+    fn a_squad_walker_runs_at_the_follows_record() {
+        let mut g = row(2);
+        let mut m = walker(Vec3::new(-60.0, 0.0, 0.0));
+        m.follow.record = Some(speed::FOLLOW_BOOST);
+        m.script_walk = Walk::to(vec![(101, Vec3::new(10.0, 0.0, 0.0))], 3, true);
+        run(&mut m, &mut g, 0.2);
+        assert_eq!((m.router.cap, m.speed_boost), (1, 1.0), "the stand takes no factor");
+        run(&mut m, &mut g, 0.5);
+        assert_eq!((m.router.cap, m.speed_boost), (2, 1.0), "nor the walk");
+        run(&mut m, &mut g, 1.2);
+        assert_eq!((m.router.cap, m.speed_boost), (3, speed::FOLLOW_BOOST), "the run takes the record");
+        m.position.x = 7.0;
+        run(&mut m, &mut g, 0.1);
+        assert_eq!(m.speed_boost, 1.0, "within 3.2 m of the last point it walks, and the factor goes");
+        m.speed_boost = speed::FOLLOW_BOOST;
+        stop(&mut m);
+        assert_eq!(m.speed_boost, 1.0, "no walk, no AI update's factor");
+    }
+
+    /// Who has no factor (#499): the character a player controls (FUN_00018150 put its record off,
+    /// 0x181d3), a brain that isn't a squad's (the record's enable byte, FUN_00017b60 at 0x17d41), a record
+    /// the follow turned off (state 0 within d1, state 5) and one the feelers' timer holds off (FUN_00018c40).
+    #[test]
+    fn the_controlled_the_types_of_their_own_and_a_record_off_have_no_factor() {
+        let at_a_run = |edit: fn(&mut Player)| {
+            let mut m = walker(Vec3::ZERO);
+            m.follow.record = Some(speed::FOLLOW_BOOST);
+            m.router.cap = 3;
+            edit(&mut m);
+            speed_factor(&m)
+        };
+        assert_eq!(at_a_run(|_| {}), speed::FOLLOW_BOOST, "an AI squad member at a run");
+        assert_eq!(at_a_run(|m| m.controlled = true), 1.0, "the one a player controls");
+        assert_eq!(at_a_run(|m| m.kind = 0x0120_8936), 1.0, "a feral colonist, a type of its own");
+        assert_eq!(at_a_run(|m| m.follow.record = None), 1.0, "its follow took the record off");
+        assert_eq!(at_a_run(|m| m.router.avoid.boost_off = 1.0), 1.0, "a feeler's hit holds it off");
+    }
+
+    /// A squad member in the follow's modes whose follow hasn't run before its script took it has the record
+    /// that first update leaves (`follow_ran`, #499); a member in another mode, the character a player
+    /// controls and a type of its own don't.
+    #[test]
+    fn a_member_taken_before_its_follow_ran_has_the_first_updates_record() {
+        let mut m = walker(Vec3::ZERO);
+        assert_eq!(m.command.mode, brain::Mode::Follow, "the squad's start mode");
+        follow_ran(&mut m);
+        assert_eq!(m.follow.record, Some(speed::FOLLOW_BOOST));
+        let mut wing = walker(Vec3::ZERO);
+        wing.command.mode = brain::Mode::Wingman;
+        follow_ran(&mut wing);
+        assert_eq!(wing.follow.record, Some(speed::FOLLOW_BOOST), "WINGMAN's base goal is the follow too");
+        let others: [fn(&mut Player); 4] = [|m| m.command.mode = brain::Mode::Guard, |m| m.command.mode = brain::Mode::MoveOut,
+                                            |m| m.controlled = true, |m| m.kind = 0x0120_8936];
+        for edit in others {
+            let mut m = walker(Vec3::ZERO);
+            edit(&mut m);
+            follow_ran(&mut m);
+            assert_eq!(m.follow.record, None);
+        }
     }
 
     /// A second 105 on a character that walks one leaves the first walk as it is (the demo's choice,

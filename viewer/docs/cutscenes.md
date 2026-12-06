@@ -1073,7 +1073,7 @@ frames were compared side by side.
     nav/script-walks.md "Verified"): the four arrive at 6.93 / 8.87 / 9.87 / 11.80 s, and Tex's
     track (the take's blob unprojected through camera_intro_01 against the demo's feet log) is 0.5-0.8 s
     behind the take's at the same places where main's came in about 1.5 s ahead: the take's squad
-    runs at 6.2-6.9 m/s, the demo's clip root is 4.8, a gap of the cutscene's speed (nav/script-walks.md "The cutscene run speed"), not of the route.
+    runs at 6.2-6.9 m/s, the demo's clip root is 4.8, a gap of the cutscene's speed, not of the route; closed by #499 (the root x char+0x720, 1.25 for an AI squad member: nav/script-walks.md "Verified (#499)").
   * **The tutorial** (the 105 pace, the layer stack, the end pass and `held_step` all touch it):
     `BF_MAP=tutorial`, 420 frames saved every sixth, 70 against main's: the worst frame's mean
     absolute difference is 0.046 of 255 and no frame has a pixel differing by more than 24
@@ -1164,7 +1164,10 @@ frames were compared side by side.
     frame captured: the tutorial's opening (90 frames), e34's (150 frames, and 380, which holds the
     startup script's end at 23.07 s), sdm_e34 (90), m09_b's first 8 s (120, with the swarm's script playing
     looped) and m01_a (240, the intro) are 0 frames different. (The strict end test differs from the old
-    `>=` only for a time exactly at the length: none came in these runs.)
+    `>=` only for a time exactly at the length: none came in these runs.) Again after merging main's 494f291
+    (#499's run speed) against `bf_play_494f291.exe`: the same five, 0 frames different; m09_b's swarm for
+    67 s passes the squad at 24.13 and 54.20 s (Brutus's 30 hits each time) with the script lapping at 30.00
+    and 60.07 s, where main's has the one pass and ends at 30.00 s.
 
 ## Not done, or not known
 
@@ -1200,8 +1203,8 @@ frames were compared side by side.
   arrival, nor the look at a point's object (a direction point has an orientation: the demo's walker faces
   its last step; m01_a's Tex has the same either way); a 119's hold doesn't cut a walk under way, as the
   game's does; jump points aren't taken (m03_a_end's four walks, which a stopgap of the demo's, not the game's, walks in straight lines until the
-  ledge pass exists, nav/script-walks.md); the squad types' cutscene run speed is slower than
-  take03's. No tutorial character it names is in the world at the time.
+  ledge pass exists, nav/script-walks.md). The squad types' cutscene run speed is the game's since #499
+  (nav/script-walks.md). No tutorial character it names is in the world at the time.
 * **#391's guesses** ("Clips, looks and the end of a script"). 104: the feral's half speed is
   unfilmed (shot 1b of the shot list); the modes 2-5 (ping-pong, backwards) are read from the code
   (FUN_00233d40, FUN_00233f80) and not played, the data having 0 and 1; what ends a clip: the demo

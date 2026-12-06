@@ -31,9 +31,16 @@
 //!    inside it at 0.8 x: #242 take01 (Flint, Brutus and Hawk right after the release, the game's
 //!    clock) 8.3-8.7 m/s on the first straight (types 8.6, 8.7, 8.5; the leader 48-50 m away);
 //!    #33 take04 (the followers of Tex's dash) Brutus and Hawk hold 13.7-14.5 m behind him at 8-9
-//!    m/s while farther and slow to 6.3-7.1 inside it. Move To (GOAL_MOVE_OUT) writes nothing to
-//!    the record, and the follow goal's end puts it back to 1.0 and off (FUN_00020a10, 0x20a5c and
-//!    0x20a62): the 0.8.
+//!    m/s while farther and slow to 6.3-7.1 inside it. The follow goal's end puts the record back
+//!    to 1.0 and off (FUN_00020a10, 0x20a5c and 0x20a62), but a mode change doesn't run it for the
+//!    base goal, which is what the follow is in a squad's mode: FUN_00018040 pops the goals above
+//!    it (FUN_00039f00 at 0x180cd, their ends run) and then destroys the base goal itself with no
+//!    call to its end (FUN_00055b50 on the stack's deque, brain+0x41c, at 0x180d2-0x180d8), so the
+//!    follow's 1.25 survives a mode change; a 105's mode 7 (FUN_000182c0) writes the mode only and
+//!    touches no goal (#499). A Move To's 0.8 comes from a write of its own to the record,
+//!    FUN_000464a0 (0x464b0: the value 1.0, 0x464ba: the flag off), which #499's review reads as
+//!    MOVE_OUT's; it is the end slot of goal 77 in the goal table, so which goal a Move To runs it
+//!    through isn't traced here.
 //!
 //! **What isn't here.** The pace level is the routes' (play_routes.rs `Router::cap`, `pace_ramp`):
 //! it starts at a stand and steps a notch toward the move asked, up or down, each time its timer
@@ -62,9 +69,12 @@
 //! untouched (rate 1, as the game's). Only those two gaits, forward, and only the four squad types
 //! (`enemies::enemy` ones keep the test hooks' drive, and the level characters their own
 //! walks): the walk, the crouch walk, the back and side steps keep their clip's root (the game's
-//! walking speed follows the stick; not done here), and so does a cutscene (scripted play moves
-//! everyone by the root, FUN_0012cb40's other branch). The ease and the slide to a stop (4.5 and
-//! 7 a second) aren't added: the crossfade's 0.2 s ramp stands for them, as before.
+//! walking speed follows the stick; not done here). **A cutscene moves everyone by the clip's
+//! root times char+0x720** (FUN_0012cb40's other branch: `cutscene_factor`, #499), not by the
+//! type's speeds: 1.25 at a run or a dash for an AI squad member whose follow left its speed
+//! record on, 1.0 for the character a player controls and for the types of their own. The ease
+//! and the slide to a stop (4.5 and 7 a second) aren't added: the crossfade's 0.2 s ramp stands
+//! for them, as before.
 //!
 //! **The AI's side and back runs** (#363): an AI squad member's motion is FUN_001195c0's against
 //! its own view (play_avoid.rs `pick`), which at a run or a dash steps sideways or backs off with
@@ -103,15 +113,50 @@ pub const FOLLOW_BOOST: f32 = 1.25;
 /// sets 1.25 each update and its chase state takes it back to 1.0 and off while the leader is
 /// within d1, 14 m in FOLLOW and 10 in WINGMAN, 0x221b6; state 5 does too) and the record's timer
 /// `timer` s left (brain+0x8a4, the feelers' `Avoid::boost_off`): the value at a run or a dash with
-/// the timer run out, when it's 1 or more, else 1.0 (a walk takes only a value under 1.0: the
-/// arrival's slow-down, not done); a feeler hit at a dash with the factor over 1 starts the timer
-/// at 1.5 s (FUN_00018c40, play_avoid.rs). #33 take04: Brutus and Hawk dash after Tex's dash at
-/// 13.7-14.5 m, 8-9 m/s while farther than d1 and 6.3-7.1 m/s inside it (0.8 x 8.7 = 6.96).
+/// the timer run out, when it's 1 or more (0x4830c-0x4831f), and at a walk when it's 1 or less
+/// (0x48324-0x48334: the arrival's slow-down, which the follow's state 5 asks and the demo doesn't
+/// make, so no record of the demo's is under 1), else 1.0; a feeler hit at a dash with the factor
+/// over 1 starts the timer at 1.5 s (FUN_00018c40, play_avoid.rs). #33 take04: Brutus and Hawk
+/// dash after Tex's dash at 13.7-14.5 m, 8-9 m/s while farther than d1 and 6.3-7.1 m/s inside it
+/// (0.8 x 8.7 = 6.96). (Not here: the crouch test, brain+0x3cc set gives 1.0, 0x482fa; the AI's run
+/// stands the brain up, FUN_0004d970 at 0x4db45.)
 pub fn record_boost(level: i32, record: Option<f32>, timer: f32) -> f32 {
     match record {
         Some(v) if level > 2 && timer <= 0.0 && v >= 1.0 => v,
+        Some(v) if level == 2 && timer <= 0.0 && v <= 1.0 => v,
         _ => 1.0,
     }
+}
+
+/// What a cutscene's move is multiplied by: char+0x720, the speed factor FUN_00048270 leaves in the
+/// character (`Player::speed_boost`, `record_boost`), taken on the clip's root step, x and z
+/// alike (#499). FUN_0012cb40's scripted branch (world+0xc50 bit 4, 0x12cb4e; the branch's body
+/// 0x12cc47-0x12cc94) moves a character with its brain on by `root x char+0x720` and calls neither
+/// FUN_0012c6c0 nor reads the type's speeds or the squad's 0.8 (`speeds_of`). The AI update
+/// FUN_0001afe0 runs FUN_00048270 in every brain mode (0x1b3cd), so a 105 walker in mode 7 has the
+/// factor its speed record gives it: for a squad brain the follow's record, left as it was at the
+/// 105 (the 105 changes the brain's mode, not its goal, so the follow isn't ended), 1.25 at a run
+/// or a dash and 1.0 at a stand, a walk and within 3.2 m of the walk's last point; for a brain that
+/// isn't a squad's (the ferals, the colonists) the record's enable byte is 0 and char+0x720 stays at
+/// the movement reset's 1.0 (0x12b61a). The game's test is the squad-brain bit (brain+0x3c4 bit 8,
+/// set by FUN_00016ff0 for a type with h_e78efbb2); the demo's stand-in is a type of its own
+/// (`enemies::enemy`, play_script_walk.rs `speed_factor`), which is wrong for the confed marines of
+/// e01, e05, m01_a and the tutorial (h_e78efbb2 true: squad brains in the game). The character a
+/// player controls has the record off (FUN_00018150 at 0x181d3 when the player took it, and the
+/// brain's off update keeps 1.0, 0x1a2a5), so 1.0.
+///
+/// m09_x_intro (take03's callbacks, Tex 5.771 s and Flint 8.624 s) and m09_a (the squad's runs at
+/// 5.9, 5.4 and 6.1 m/s, Brutus's at 4.5: the clips' roots 4.81, 4.35, 5.03 and 4.55 times 1.25 for
+/// the three the AI plays and 1.0 for the one the player does): viewer/docs/nav/script-walks.md.
+/// 1.0 outside a cutscene (the type's speeds, `speeds_of`).
+pub fn cutscene_factor(p: &Player) -> f32 {
+    scripted_factor(script::in_cutscene(), p)
+}
+
+/// `cutscene_factor` for a given state of the world's cutscene bit (world+0xc50 bit 4,
+/// `script::in_cutscene`), apart from the global bit so that a test can ask both.
+fn scripted_factor(in_cutscene: bool, p: &Player) -> f32 {
+    if in_cutscene && !p.controlled { p.speed_boost } else { 1.0 }
 }
 
 /// A locomotion clip's gait for the ground speed: the type's `speeds[2]` or `speeds[3]`
@@ -170,7 +215,7 @@ fn root_speed() -> bool {
 
 /// The run and dash speeds of `p` now, None for a character they don't move (a type of its own,
 /// whose gait the test hooks' drive and the level's brains set, play_enemies.rs; a cutscene, which
-/// moves everyone by the clip's root; BF_ROOT_SPEED).
+/// moves everyone by the clip's root times char+0x720, `cutscene_factor`; BF_ROOT_SPEED).
 pub fn targets(p: &Player, game: &Game) -> Option<Targets> {
     if root_speed() {
         return None;
@@ -186,7 +231,14 @@ fn speeds_of(p: &Player, game: &Game) -> Option<Targets> {
         return None;
     }
     let t = game.character_type(p.kind)?;
-    let human = p.controlled;
+    // (a human's character is moved by FUN_0012c6c0 from the stick only while its player's controller record
+    // has +0x14 bit 1 set, FUN_0012cd10's test; a script that holds the character clears it: the script's
+    // start binds every character it names, FUN_00174cd0 sets char+0x834 bit 0 and FUN_00129530 clears the
+    // bit at 0x129557, as a 119's hold does (FUN_00129470). FUN_0012cd10 then takes the character through
+    // FUN_0012cb40 like any other: x0.8 for a squad type and char+0x720, which a controlled character
+    // keeps at 1.0 (`Player::held`). #499, read from the code, unfilmed: it shows only outside scripted
+    // play, m09_x_level_over's four walks, since a cutscene returns above)
+    let human = p.controlled && !p.held;
     let back = if !human && p.router.avoid.view.is_some_and(|v| v.turned && v.backing) { AI_BACK_FACTOR } else { 1.0 };
     let run = ground_speed(t, Kind::Run, human, p.speed_boost) * back;
     Some(Targets { run, dash: ground_speed(t, Kind::Dash, human, p.speed_boost) * back, back: (!human).then_some(run) })
@@ -361,6 +413,31 @@ mod tests {
         assert!((ground_speed(&tex(), Kind::Run, false, record_boost(3, Some(FOLLOW_BOOST), 0.0)) - 7.8).abs() < 1e-4);
         // while the record's timer runs (a feeler's hit at a dash, #344) the boost is off
         assert_eq!(record_boost(4, Some(FOLLOW_BOOST), 1.2), 1.0);
+    }
+
+    /// FUN_00048270's walk level (0x48324-0x48334): a walk takes a record of 1.0 or under (the arrival's
+    /// slow-down the follow's state 5 asks), not the follow's 1.25 (#499).
+    #[test]
+    fn a_walk_takes_only_a_record_of_one_or_less() {
+        assert_eq!(record_boost(2, Some(0.8), 0.0), 0.8);
+        assert_eq!(record_boost(2, Some(1.0), 0.0), 1.0);
+        assert_eq!(record_boost(2, Some(FOLLOW_BOOST), 0.0), 1.0);
+        // (a run takes only 1 or more, and the feelers' timer holds either off)
+        assert_eq!(record_boost(3, Some(0.8), 0.0), 1.0);
+        assert_eq!(record_boost(2, Some(0.8), 1.0), 1.0);
+        assert_eq!(record_boost(2, None, 0.0), 1.0);
+    }
+
+    /// A cutscene's move is multiplied by the AI character's char+0x720 (FUN_0012cb40's scripted branch),
+    /// by 1.0 for the one a player controls, and by 1.0 outside a cutscene (#499).
+    #[test]
+    fn a_cutscene_moves_an_ai_character_by_its_factor() {
+        let mut ai = Player::new(0);
+        ai.speed_boost = FOLLOW_BOOST;
+        assert_eq!(scripted_factor(true, &ai), FOLLOW_BOOST);
+        assert_eq!(scripted_factor(false, &ai), 1.0, "outside a cutscene the type's speeds move it");
+        ai.controlled = true;
+        assert_eq!(scripted_factor(true, &ai), 1.0, "the controlled character's record is off");
     }
 
     #[test]
