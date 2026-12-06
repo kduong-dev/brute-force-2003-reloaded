@@ -111,5 +111,6 @@ something; held to +-60 degrees), `BF_CAMERA_DISTANCE` sets every character's bo
 `BF_CAMERA_AIM_AT=x,y,z` turns the aim so the crosshair's ray passes through a point (the recipes
 here from before #126 aimed with `BF_CAMERA_PITCH` on the old camera: the same pitch now puts the
 crosshair elsewhere), `BF_CAMERA_LOG=1` prints the camera, `BF_VIEW_YAW` turns only the rendered
-view about the pivot (aim unchanged), `BF_START_WEAPON=1` starts with
+view about the pivot (aim unchanged), `BF_VIEW_AT=<x>,<y>,<z>,<yaw>,<pitch>` draws it from a fixed world pose
+(degrees; #498), `BF_START_WEAPON=1` starts with
 the second weapon. Captures wait 60 frames for shaders to compile before the clock starts.
