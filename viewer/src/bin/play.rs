@@ -1113,6 +1113,19 @@ fn end_play(mut commands: Commands, before: Option<Res<Before>>,
 }
 
 fn main() {
+    // BF_PROMPT_SHEET=<file.png>  draw the key and mouse prompt sheet (#459, play_prompt_sheet.rs) and
+    // exit: no window, no settings file, no map
+    if let Some(out) = prompt_sheet::requested() {
+        let mut game = load_game().unwrap_or_else(|e| {
+            eprintln!("failed to load game data from {}: {e}", data_dir().display());
+            std::process::exit(1)
+        });
+        if let Err(e) = prompt_sheet::run(&mut game, &out) {
+            eprintln!("prompt sheet: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     // the settings file, first: the window is made from it below (its monitor), and its warnings
     // and BF_SETTINGS_LOG's table come before anything else the demo says (play_settings.rs)
     let config = settings::load();
@@ -1446,6 +1459,8 @@ mod menu;
 mod briefing;
 #[path = "play_fonts.rs"]
 mod fonts;
+#[path = "play_prompt_sheet.rs"]
+mod prompt_sheet;
 #[path = "play_mission.rs"]
 mod mission;
 #[path = "play_scenery.rs"]
