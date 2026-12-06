@@ -237,7 +237,7 @@ fn title(game: &Game, menu: u32) -> String {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn input(mut commands: Commands, mut tr: ResMut<Triggers>, mut keys: ResMut<ButtonInput<KeyCode>>,
                     mut mouse: ResMut<ButtonInput<MouseButton>>, mut pads: Query<&mut Gamepad>, time: Res<Time>, game: Res<GameData>) {
-    let clock = tr.clock;
+    let clock = tr.log_clock;
     let log = tr.hints.log;
     let p = &mut tr.hints.panels;
     if p.tests.is_none() {
@@ -310,7 +310,7 @@ fn show(mut commands: Commands, mut tr: ResMut<Triggers>, mut game: ResMut<GameD
     if !tr.hints.panels.stack.iter().any(|p| p.root.is_none()) || paused_by_other(PAUSE_PANELS) {
         return;
     }
-    let (clock, log) = (tr.clock, tr.hints.log);
+    let (clock, log) = (tr.log_clock, tr.hints.log);
     let p = &mut tr.hints.panels;
     for k in 0..p.stack.len() {
         if p.stack[k].root.is_some() {
@@ -506,13 +506,13 @@ impl Triggers {
         };
         if let Some(why) = why {
             if self.log || self.hints.log {
-                println!("t {:.2}: {} OPERATE: {why}", self.clock, self.who(i));
+                println!("t {:.2}: {} OPERATE: {why}", self.log_clock, self.who(i));
             }
             return;
         }
         self.hints.panels.stack.push(Panel { trigger: i, menu, root: None, nth: 0, up: 0.0 });
         if self.log {
-            println!("t {:.2}: {} opens the panel h_{menu:08x}", self.clock, self.who(i));
+            println!("t {:.2}: {} opens the panel h_{menu:08x}", self.log_clock, self.who(i));
         }
     }
 

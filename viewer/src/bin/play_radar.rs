@@ -154,7 +154,7 @@ impl Triggers {
                 }
             }
             if self.log {
-                println!("t {:.2}: {} OPERATE on {}: radar-contact {contact}, time {time} to {}", self.clock, self.who(i), sig::name(ev.signal),
+                println!("t {:.2}: {} OPERATE on {}: radar-contact {contact}, time {time} to {}", self.log_clock, self.who(i), sig::name(ev.signal),
                          self.live[i].t.objects.iter().map(|&o| self.label(o)).collect::<Vec<_>>().join(", "));
             }
             // the radar's sound on the dialog queue (0x207343-0x20736a; the flag 0: no hush), once
@@ -178,7 +178,7 @@ fn apply(time: Res<Time>, mut tr: ResMut<Triggers>, mut map: ResMut<MapLevel>, m
          mut blinks: ResMut<BlinkTimes>, mut contacts: ResMut<RadarContacts>) {
     let dt = frame_dt(&time);
     let log = std::env::var("BF_RADAR_LOG").is_ok();
-    let now = player.sim_time;
+    let now = tr.log_clock;
     let sets = std::mem::take(&mut tr.radar.sets);
     let cues = std::mem::take(&mut tr.radar.cues);
     // the objects' updates first (this frame's dt), then the new times on top: FUN_0015b310 keeps

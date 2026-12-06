@@ -620,7 +620,8 @@ pub fn plugin(app: &mut App) {
             .run_if(in_menu.clone()))
         // (the screenshot hook runs on into a map, to see it)
         .add_systems(Update, shot.after(finish_loading))
-        .add_systems(Update, capture.after(options::animate).run_if(in_menu));
+        .add_systems(Update, capture.after(options::animate).run_if(in_menu))
+        .add_systems(Update, end_capture.run_if(resource_exists::<CaptureEnd>));
 }
 
 /// BF_MENU_PRESS's presses (see the module notes): each key, when (s from the menu's first
@@ -701,6 +702,27 @@ fn menu_capture() -> bool {
     std::env::var("BF_CAPTURE").is_ok() && std::env::var("BF_MENU_PRESS").is_ok()
 }
 
+/// The front end opened under a capture that doesn't capture it (BF_CAPTURE without BF_MENU_PRESS), to
+/// stay: the frames it has stood through. A capture saves nothing in the front end, so leaving the
+/// map for it (BF_TEST_BACK, the end screen's QUIT, a pause menu's QUIT, the last mission's
+/// post-movies: all end in `open_menu` with no `LoadNext`) would idle there for ever (#448); the run
+/// ends after `CAPTURE_IDLE_FRAMES` instead, as `capture` (play.rs) does after its last frame.
+#[derive(Resource)]
+struct CaptureEnd(u32);
+
+/// The idle frames a capture runs on for before it quits: `capture`'s (play.rs) `frames + 20`, the
+/// frame after it being the quit's, 21 in all.
+const CAPTURE_IDLE_FRAMES: u32 = 21;
+
+/// `CaptureEnd` counts its frames and quits the app at the last.
+fn end_capture(mut end: ResMut<CaptureEnd>, mut exit: EventWriter<AppExit>) {
+    end.0 += 1;
+    if end.0 == CAPTURE_IDLE_FRAMES {
+        println!("capture: back in the front end, which a capture without BF_MENU_PRESS doesn't save: the run ends here");
+        exit.write(AppExit::Success);
+    }
+}
+
 /// BF_CAPTURE with BF_MENU_PRESS: each menu frame saved as menu_NNN.png (numbered on through the
 /// menu's later visits: the LOADING screen after a briefing), after a few frames' warm-up; with
 /// BF_MENU_FRAMES=<n> the app quits after n of them.
@@ -709,6 +731,7 @@ fn capture(mut commands: Commands, mut frame: Local<usize>, mut warm: Local<usiz
         return;
     }
     let Ok(dir) = std::env::var("BF_CAPTURE") else { return };
+    super::make_capture_dir(&dir);
     if *warm < 10 {
         *warm += 1;
         return;
@@ -1386,6 +1409,10 @@ fn finish_loading(mut commands: Commands, pending: Option<Res<Pending>>, mut nex
 fn open_menu(mut commands: Commands, mut images: ResMut<Assets<Image>>, media: Res<MenuMedia>, assets: Res<Assets2>,
              ret: Option<Res<Return>>, credits: Option<Res<FromCredits>>, load: Option<Res<LoadNext>>, mut next: ResMut<NextState<super::AppState>>) {
     commands.insert_resource(ClearColor(Color::BLACK));
+    // (a front end that is the way to a zone, `LoadNext`, goes straight on into LOADING and the map)
+    if load.is_none() && std::env::var("BF_CAPTURE").is_ok() && std::env::var("BF_MENU_PRESS").is_err() {
+        commands.insert_resource(CaptureEnd(0));
+    }
     if let (Some(m), None) = (&media.music, &load) {
         if sound_started(&format!("menu music [{}]", sound_classes::describe_now(SoundClass::Music, MUSIC_OWN_VOLUME))) {
             // (the music player plays the default block: the voice is class 1, under Music, FUN_00103250)

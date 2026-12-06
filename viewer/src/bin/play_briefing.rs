@@ -777,6 +777,7 @@ fn draw_line(commands: &mut Commands, layer: Entity, atlas: &Handle<Image>, line
 /// list to list, and doesn't quit: the run goes on into the zone.
 fn capture(mut commands: Commands, playing: Option<ResMut<Playing>>, mut frame: Local<usize>, mut exit: EventWriter<AppExit>) {
     let Ok(dir) = std::env::var("BF_CAPTURE") else { return };
+    super::make_capture_dir(&dir);
     let Some(mut p) = playing else { return };
     if p.warm > 0 {
         p.warm -= 1;

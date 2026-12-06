@@ -30,6 +30,13 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
   effects and the lights have stopped at the freeze. What keeps them moving wasn't traced.
   The front end's captures (`BF_MENU_PRESS` with `BF_CAPTURE`: `menu_NNN.png`, `brief_NNN.png`) are
   made to repeat the same way.
+* **The capture's folder and map** (#506's find): `BF_CAPTURE=<dir>` makes `<dir>` (and the folders above it)
+  when the run starts saving (`make_capture_dir`, play.rs); a relative `<dir>` is made in the folder the run starts in (the
+  recipes' `BF_CAPTURE=cap` from `viewer/` makes `viewer/cap/`, git-ignored). Before, a missing folder saved no frames, the run
+  exited 0 and the only sign was Bevy's "Cannot save screenshot" error once a frame; a folder that can't be made is one error
+  on stderr now. **A capture with no `BF_MAP` and no `BF_MENU_PRESS` plays the default map, `sdm_e34`, not the front end**
+  (`wanted`, play_menu.rs: any `BF_CAPTURE` is one of the hooks that turn the menu off); only `BF_MENU_PRESS` captures the front
+  end. Two hooks change what "the default" is: `--test` starts on the flat test map, and `BF_MOVIES` plays a briefing after the boot.
 * **A capture never touches the player's settings** (#506, `play_settings.rs`): a run with `BF_CAPTURE` (or `BF_BACKGROUND`,
   `BF_DETERMINISTIC`, `BF_STATE_LOG`, or any `BF_TEST_*` / `BF_MENU_*` / `BF_END_*` hook) reads and writes no settings file and
   runs on the defaults, the same on every machine (the system is asked for its language, and a test run ignores the answer),
@@ -101,10 +108,20 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
      `BF_CAPTURE_FRAMES`: `CAPTURE_END` in play.rs makes `capture` save no more and quit after its
      usual idle frames), so the `frame_090` the menu path saves isn't there: `BF_MATCH="0.1,-"` with
      `BF_CAPTURE_FRAMES=200` leaves exactly 90 frames (`frame_000`-`frame_089`, the same in two
-     runs), every one written, and no process is left open (#432). Other ways back to the front
-     end under a capture (`BF_TEST_BACK`, the end screen's QUIT via `BF_END_PRESS`, the last
-     mission's post-movies) still idle there. With `BF_MENU_PRESS` the run goes back
-     to the front end as in live play, which that capture saves.
+     runs), every one written, and no process is left open (#432). **Every other way back to the front end under a
+     capture without `BF_MENU_PRESS` ends the run too (#448)**: `BF_TEST_BACK` on its own, the end screen's QUIT
+     (`BF_END_PRESS`), the last mission's post-movies and a pause menu's QUIT all end in the front end's `open_menu`
+     with no zone to load (`LoadNext`), which, under such a capture, starts `CaptureEnd` (play_menu.rs): 21 idle frames,
+     the same as `capture`'s after its last frame, one line ("capture: back in the front end ... the run ends here")
+     and the quit. The front end's trips on the way to a zone (a briefing's hand-over to the zone, the pause
+     menu's RESTART, a Clone Squad) carry a `LoadNext` and go on into LOADING and the map as before. Checked (sdm_e34 and
+     the tutorial, `BF_MUTE=1 BF_BACKGROUND=1`, each exits 0 by itself with no `bf_play` left): `BF_TEST_BACK=100`
+     (40 frames saved); the tutorial's squad death with `BF_END_PRESS="b@3;a@5"` (QUIT, its box's accept); sdm_e34 with
+     `BF_TEST_PAUSE="esc@2;down@3;down@4;down@5;a@6;a@8"` (the pause menu's QUIT); m14_d, the last mission, with its
+     three primary objectives' states set (`BF_FLAG_SET="missions/m14/h_f17888a3/state=1;missions/m14/h_f2162083/state=1;missions/m14/h_ef3981bf/state=1"`),
+     `BF_TRIGGER_FIRE="trigger_level_over109,USER1,1"`, `BF_END_PRESS="a@2;a@4"` (Continue) and `BF_MOVIES_SKIP=1` (the
+     credits' 150 s skipped; without it the briefing's own capture ends the run at `BF_CAPTURE_FRAMES` + 20, as before).
+     With `BF_MENU_PRESS` the run goes back to the front end as in live play, which that capture saves.
   6. **Counters that the warm-up frames move**: the number of frames before the first captured one
      changes from run to run (the pipelines compile on other threads, the LOADING cover waits for
      them), so anything that changes each frame, not each step of the simulation, is another value

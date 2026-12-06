@@ -8662,6 +8662,19 @@ fn capture_step() -> f32 {
 /// its idle frames, since the front end the match would go back to saves nothing without BF_MENU_PRESS.
 pub(crate) static CAPTURE_END: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Makes the folder BF_CAPTURE names (and the folders above it), once per run: the screenshot's
+/// save doesn't, so a missing folder left the run exiting 0 with no frames, and Bevy's "Cannot save
+/// screenshot" error once a frame as the only sign (found in #506). A relative folder is made in the
+/// folder the run starts in. A folder it can't make is an error on stderr once, not one a frame.
+pub(crate) fn make_capture_dir(dir: &str) {
+    static MADE: std::sync::Once = std::sync::Once::new();
+    MADE.call_once(|| {
+        if let Err(e) = std::fs::create_dir_all(dir) {
+            eprintln!("BF_CAPTURE: couldn't make the folder {dir}: {e}: no frames will be saved");
+        }
+    });
+}
+
 /// The frames `capture` has gone through since it started saving (its first saved frame is 0), for
 /// `app_clock`.
 static CAPTURED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -9711,6 +9724,7 @@ fn move_tracers(mut commands: Commands, time: Res<Time>, fx: Res<Fx>,
 fn capture(mut commands: Commands, player: Res<Player>, mut frame: Local<usize>, mut ended: Local<Option<usize>>,
            mut exit: EventWriter<AppExit>) {
     let Ok(dir) = std::env::var("BF_CAPTURE") else { return };
+    make_capture_dir(&dir);
     // BF_CAPTURE_EARLY=1 (#311): from the level's first frame, with no wait for the character and
     // no warm-up, to see what a level's start shows before everything is ready
     let early = std::env::var("BF_CAPTURE_EARLY").is_ok();

@@ -401,9 +401,10 @@ impl Radio {
     /// FUN_00179ec0 over `dt`: the playing line's time goes down (its voice let go once it has
     /// ended), and with none playing the next waiting one starts, hushing the chatter for its
     /// length when it has the flag (0x17a046-0x17a064: FUN_00141100 keyed by its sound, into
-    /// `hushes`). `voices_made` hands out voice handles; `log` names what it plays.
+    /// `hushes`). `voices_made` hands out voice handles; `log` names what it plays. `now` times the line, `shown`
+    /// is the clock its log line prints (`Triggers::log_clock`, #503).
     #[allow(clippy::too_many_arguments)]
-    fn update(&mut self, dt: f32, now: f32, acts: &mut Vec<VoiceAct>, hushes: &mut Vec<(u32, Option<f32>)>, voices_made: &mut u32, sounds: &SoundBank,
+    fn update(&mut self, dt: f32, now: f32, shown: f32, acts: &mut Vec<VoiceAct>, hushes: &mut Vec<(u32, Option<f32>)>, voices_made: &mut u32, sounds: &SoundBank,
               log: bool) {
         if self.playing {
             let left = match &mut self.current {
@@ -443,7 +444,7 @@ impl Radio {
         self.voice_end = now + line.left;
         self.playing = true;
         if log {
-            println!("t {now:.2}: the dialog queue plays {} (ticket {}, {:.2} s){}", sound_name(sounds, line.sound), line.ticket, line.left,
+            println!("t {shown:.2}: the dialog queue plays {} (ticket {}, {:.2} s){}", sound_name(sounds, line.sound), line.ticket, line.left,
                      if line.hush { "; it hushes the squad's chatter (FUN_00141100)" } else { "" });
         }
         acts.push(VoiceAct::Start { voice: self.voice, sound: line.sound, looping: false, volume: None, from: Heard::Everywhere, fade_in: 0.0, fade_out: 0.0,
@@ -585,7 +586,7 @@ fn listener(mut tr: ResMut<Triggers>, map: Res<MapLevel>, game: Res<GameData>, p
     let was = tr.sound.indoors;
     let now = indoors(&a, level, &game.0, feet, was.unwrap_or(false));
     if was != Some(now) && (tr.log || std::env::var("BF_SOUND_LOG").is_ok()) {
-        println!("t {:.2}: the listener's character is {} (its feet at {feet:.1})", tr.clock, if now { "indoors" } else { "outdoors" });
+        println!("t {:.2}: the listener's character is {} (its feet at {feet:.1})", tr.log_clock, if now { "indoors" } else { "outdoors" });
     }
     tr.sound.indoors = Some(now);
 }
@@ -680,14 +681,15 @@ impl Triggers {
         while let Some(j) = self.next_entry(i, &ev, k) {
             k = j + 1;
             let action = self.live[i].t.entries[j].action;
-            let (clock, log, who) = (self.clock, self.log, self.who(i));
+            let (log, who) = (self.log, self.who(i));
+            let shown = self.log_clock;
             let Some(s) = self.sound_of(i) else { return };
             match action {
                 act::OPERATE | act::PLAY_SOUND => {
                     s.on = true;
                     if s.data.near {
                         if log {
-                            println!("t {clock:.2}: {who} {} on {}: on, {} plays while a player is within {} m", act::name(action), sig::name(ev.signal), s.name,
+                            println!("t {shown:.2}: {who} {} on {}: on, {} plays while a player is within {} m", act::name(action), sig::name(ev.signal), s.name,
                                      s.max_distance());
                         }
                     } else {
@@ -704,14 +706,14 @@ impl Triggers {
                             } else {
                                 String::new()
                             };
-                            println!("t {clock:.2}: {who} {} on {}{at}", act::name(action), sig::name(ev.signal));
+                            println!("t {shown:.2}: {who} {} on {}{at}", act::name(action), sig::name(ev.signal));
                         }
                         self.sound_start(i, true);
                     }
                 }
                 act::STOP | act::STOP_SOUND | act::STOP_DIALOG => {
                     if log {
-                        println!("t {clock:.2}: {who} {} on {}: {} stops{}", act::name(action), sig::name(ev.signal), s.name,
+                        println!("t {shown:.2}: {who} {} on {}: {} stops{}", act::name(action), sig::name(ev.signal), s.name,
                                  if s.voice != 0 && s.data.fade_out > 0.0 { format!(" (fading out over {} s)", s.data.fade_out) } else { String::new() });
                     }
                     self.sound_stop(i, false);
@@ -738,7 +740,7 @@ impl Triggers {
                             s.ticket = ticket;
                             s.state = RUNNING;
                             if log {
-                                println!("t {clock:.2}: {who} PLAY_DIALOG on {}: queues {} (ticket {ticket}, {:.2} s)", sig::name(ev.signal), s.name, s.length);
+                                println!("t {shown:.2}: {who} PLAY_DIALOG on {}: queues {} (ticket {ticket}, {:.2} s)", sig::name(ev.signal), s.name, s.length);
                             }
                         }
                     }
@@ -758,7 +760,7 @@ impl Triggers {
     pub(super) fn queue_line(&mut self, sound: u32, length: f32, by: &str) {
         let ticket = self.sound.radio.queue(sound, length, false);
         if self.log {
-            println!("t {:.2}: {by} queues h_{sound:08x} on the dialog queue (ticket {ticket}, {length:.2} s)", self.clock);
+            println!("t {:.2}: {by} queues h_{sound:08x} on the dialog queue (ticket {ticket}, {length:.2} s)", self.log_clock);
         }
     }
 
@@ -803,11 +805,12 @@ impl Triggers {
     /// squad's chatter hushed for that time when it has h_e725a1a5 (0x206343-0x206360:
     /// FUN_00141100 keyed by the trigger's +4, an object's name); at 0 a one-shot is off.
     fn sound_start(&mut self, i: usize, voice: bool) {
-        let (clock, log, who) = (self.clock, self.log, self.who(i));
+        let (log, who) = (self.log, self.who(i));
+        let shown = self.log_clock;
         let Some(s) = self.sound_of(i) else { return };
         if s.playing && (s.data.looping || s.left > 0.0) {
             if log {
-                println!("t {clock:.2}: {who}: {} is still playing ({:.2} s left): not restarted", s.name, s.left);
+                println!("t {shown:.2}: {who}: {} is still playing ({:.2} s left): not restarted", s.name, s.left);
             }
             return;
         }
@@ -843,11 +846,12 @@ impl Triggers {
     fn sound_voice(&mut self, i: usize, vol: f32) {
         let place = self.sound_place(i);
         let (clock, log, who) = (self.clock, self.log, self.who(i));
+        let shown = self.log_clock;
         let ClassState::Sound(s) = &mut self.live[i].state else { return };
         let Some(lib) = s.library else {
             s.voice = 0;
             if log {
-                println!("t {clock:.2}: {who}: {} isn't in the loaded banks: no voice", s.name);
+                println!("t {shown:.2}: {who}: {} isn't in the loaded banks: no voice", s.name);
             }
             return;
         };
@@ -863,7 +867,7 @@ impl Triggers {
         };
         if log {
             let place = match from { Heard::At { at, min, max } => format!(" at {at:.1}, {min} to {max} m"), _ => " alike everywhere".to_string() };
-            println!("t {clock:.2}: {who}: plays {} ({:.2} s){place}{}", s.name, s.length, if d.looping { ", looping" } else { "" });
+            println!("t {shown:.2}: {who}: plays {} ({:.2} s){place}{}", s.name, s.length, if d.looping { ", looping" } else { "" });
         }
         self.sound.acts.push(VoiceAct::Start { voice: s.voice, sound: d.sound, looping: d.looping, volume: (vol <= 1.0).then_some(vol), from,
                                                fade_in: d.fade_in, fade_out: d.fade_out, music: s.music, by: who });
@@ -919,6 +923,7 @@ impl Triggers {
         // (0x2066a4: FUN_001fe660 again, so it gets its FIRST_UPDATE disabled too)
         self.first_update(i);
         let (clock, log, id) = (self.clock, self.log, self.live[i].t.id);
+        let shown = self.log_clock;
         // (its name for the log, made only when logging: this runs every frame)
         let who = if log { self.who(i) } else { String::new() };
         let Some(s) = self.sound_of(i) else { return };
@@ -943,7 +948,7 @@ impl Triggers {
                     s.ticket = 0;
                     let send = !zone(s.data.kind);
                     if log {
-                        println!("t {clock:.2}: {who}: its line {} has played", s.name);
+                        println!("t {shown:.2}: {who}: its line {} has played", s.name);
                     }
                     if send {
                         self.send(i, finished);
@@ -957,7 +962,7 @@ impl Triggers {
                 s.left -= dt;
                 if !s.data.looping && s.left <= 0.0 {
                     if log {
-                        println!("t {clock:.2}: {who}: {} has played ({:.2} s)", s.name, s.length);
+                        println!("t {shown:.2}: {who}: {} has played ({:.2} s)", s.name, s.length);
                     }
                     if !zone(s.data.kind) {
                         self.send(i, finished);
@@ -1006,14 +1011,15 @@ impl Triggers {
     /// voice's volume follows (the sound system's +0x34).
     fn zone_ramp(&mut self, i: usize, dt: f32) {
         let target = self.zone_level(i);
-        let (clock, log) = (self.clock, self.log);
+        let log = self.log;
+        let shown = self.log_clock;
         let who = if log { self.who(i) } else { String::new() };
         let Some(s) = self.sound_of(i) else { return };
         if target == s.level {
             return;
         }
         if log && target != s.heading {
-            println!("t {clock:.2}: {who}: {} heads to level {target:.2} (from {:.2})", s.name, s.level);
+            println!("t {shown:.2}: {who}: {} heads to level {target:.2} (from {:.2})", s.name, s.level);
         }
         s.heading = target;
         s.level = if target > s.level { (s.level + dt * ZONE_RAMP).min(target) } else { (s.level - dt * ZONE_RAMP).max(target) };
@@ -1052,7 +1058,7 @@ impl Triggers {
         if playing && (looping || left > 0.0) {
             if d > max {
                 if self.log {
-                    println!("t {:.2}: {}: no player within {max} m ({d:.1} m): it stops", self.clock, self.who(i));
+                    println!("t {:.2}: {}: no player within {max} m ({d:.1} m): it stops", self.log_clock, self.who(i));
                 }
                 self.sound_stop(i, false);
                 return;
@@ -1081,7 +1087,7 @@ impl Triggers {
             }
         }
         if self.log {
-            println!("t {:.2}: {}: a player within {max} m ({d:.1} m)", self.clock, self.who(i));
+            println!("t {:.2}: {}: a player within {max} m ({d:.1} m)", self.log_clock, self.who(i));
         }
         let vol = self.sound_volume(i);
         self.sound_voice(i, vol);
@@ -1110,12 +1116,13 @@ impl Triggers {
             let Some((speaker, dead)) = self.dialog_speaker(i) else { continue };
             let action = self.live[i].t.entries[j].action;
             let (clock, log, who, id) = (self.clock, self.log, self.who(i), self.live[i].t.id);
+            let shown = self.log_clock;
             let speaker_name = self.label(speaker);
             match action {
                 act::OPERATE | act::PLAY_DIALOG => {
                     if dead {
                         if log {
-                            println!("t {clock:.2}: {who} {} on {}: {speaker_name} is dead: FINISHED at once", act::name(action), sig::name(ev.signal));
+                            println!("t {shown:.2}: {who} {} on {}: {speaker_name} is dead: FINISHED at once", act::name(action), sig::name(ev.signal));
                         }
                         self.send(i, Ev { signal: sig::FINISHED, id, subject: 0, data: -1 });
                         if let ClassState::Dialog(d) = &mut self.live[i].state {
@@ -1127,7 +1134,7 @@ impl Triggers {
                         self.sound.voices_made += 1;
                         d.voice = self.sound.voices_made;
                         if log {
-                            println!("t {clock:.2}: {who} {} on {}: {speaker_name} says {} ({:.2} s)", act::name(action), sig::name(ev.signal), d.name, d.length);
+                            println!("t {shown:.2}: {who} {} on {}: {speaker_name} says {} ({:.2} s)", act::name(action), sig::name(ev.signal), d.name, d.length);
                         }
                         self.sound.acts.push(VoiceAct::Start { voice: d.voice, sound: d.dialog, looping: false, volume: None, from: Heard::Speaker(speaker),
                                                                fade_in: 0.0, fade_out: 0.0, music: false, by: who });
@@ -1177,7 +1184,7 @@ impl Triggers {
             return;
         }
         if self.log {
-            println!("t {:.2}: {}: its line {} has been said", self.clock, self.who(i), d.name);
+            println!("t {:.2}: {}: its line {} has been said", self.log_clock, self.who(i), d.name);
         }
         let id = self.live[i].t.id;
         self.send(i, Ev { signal: sig::FINISHED, id, subject: 0, data: -1 });
@@ -1369,9 +1376,11 @@ fn voices(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Triggers>, gam
     let dt = frame_dt(&time);
     let tr = &mut *tr;
     let now = tr.clock;
+    // (what the logs print: the clock that runs on through a death, #503; `now` times the voices)
+    let shown = tr.log_clock;
     // the dialog queue
     let world = &mut tr.sound;
-    world.radio.update(dt, now, &mut world.acts, &mut world.hushes, &mut world.voices_made, &game.0.sounds, tr.log);
+    world.radio.update(dt, now, shown, &mut world.acts, &mut world.hushes, &mut world.voices_made, &game.0.sounds, tr.log);
     // the chatter mutes
     for (key, length) in world.hushes.drain(..) {
         chatter.hush(key, length);
@@ -1394,7 +1403,7 @@ fn voices(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Triggers>, gam
         // a handle 0x17eff0 took away finds no voice (0x17ee90): the act does nothing
         if let Some(voice) = a.handle().filter(|v| tr.sound.music.orphans.contains(v)) {
             if music_log {
-                println!("t={now:6.2} trigger voice {voice}: {} dropped: its handle was erased as it replaced the music voice (0x17eff0)", a.what());
+                println!("t={shown:6.2} trigger voice {voice}: {} dropped: its handle was erased as it replaced the music voice (0x17eff0)", a.what());
             }
             continue;
         }
@@ -1407,7 +1416,7 @@ fn voices(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Triggers>, gam
                     let slot = &mut tr.sound.music;
                     if let Some(old) = slot.current.filter(|c| now < c.until) {
                         if music_log {
-                            println!("t={now:6.2} trigger voice {voice}: {} for {by} replaces the music voice {}{}; its own handle is erased (0x17eff0): \
+                            println!("t={shown:6.2} trigger voice {voice}: {} for {by} replaces the music voice {}{}; its own handle is erased (0x17eff0): \
                                       its trigger can no longer stop, set or move it", sound_name(&game.0.sounds, sound), old.voice,
                                      if old.fade_out > 0.0 { format!(", which fades out over {} s", old.fade_out) } else { ", which stops".to_string() });
                         }
@@ -1436,7 +1445,7 @@ fn voices(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Triggers>, gam
                         Heard::Speaker(name) => format!(" said by {}", tr.label(name)),
                         Heard::Everywhere => String::new(),
                     };
-                    format!("t={now:6.2} trigger voice {voice}: {} for {by}: vol {:.2} (now {start:.2}){place}{}{} [{}]{}", sound_name(&game.0.sounds, sound), v.volume,
+                    format!("t={shown:6.2} trigger voice {voice}: {} for {by}: vol {:.2} (now {start:.2}){place}{}{} [{}]{}", sound_name(&game.0.sounds, sound), v.volume,
                             if looping { ", looping" } else { "" }, if fade_in > 0.0 { format!(", fading in over {fade_in} s") } else { String::new() },
                             sound_classes::describe(sound_classes::Mix::from_settings(&settings), class, start),
                             located.as_ref().map_or(String::new(), |l| format!(", music ({})", MusicBank::describe(l))))
@@ -1500,7 +1509,7 @@ fn voices(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Triggers>, gam
                 if let Some(e) = started.remove(&voice) {
                     commands.entity(e).try_despawn();
                     if log {
-                        println!("t={now:6.2} trigger voice {voice} stops as it starts");
+                        println!("t={shown:6.2} trigger voice {voice} stops as it starts");
                     }
                     continue;
                 }
@@ -1514,7 +1523,7 @@ fn voices(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Triggers>, gam
                         v.stopping = Some(v.fade_out);
                     }
                     if log {
-                        println!("t={now:6.2} trigger voice {voice} stops{}", if at_once || v.fade_out <= 0.0 { String::new() } else { format!(", fading out over {} s", v.fade_out) });
+                        println!("t={shown:6.2} trigger voice {voice} stops{}", if at_once || v.fade_out <= 0.0 { String::new() } else { format!(", fading out over {} s", v.fade_out) });
                     }
                 }
             }

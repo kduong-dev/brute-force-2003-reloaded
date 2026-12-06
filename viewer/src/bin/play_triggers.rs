@@ -108,6 +108,11 @@
 //!    the squad's spawns and the detectors. Names are the level's cutscene scripts' where they
 //!    name them (Game::script_names), else the editor's `trigger_spawn<n>`-style ones that hash
 //!    to them, else h_xxxxxxxx.
+//!    Every line's `t` is the simulation's clock, kept running through the controlled character's
+//!    death (#503): `player.sim_time` stops with him, so it stood at his death's time for every
+//!    later event; `Triggers::log_clock` counts on from that time by the simulation's steps (and is
+//!    `player.sim_time` while he lives, so the old logs read the same). The triggers' own timing
+//!    (`clock`) is unchanged: only what is printed.
 //!  * BF_TRIGGER_FIRE=<trigger>,<signal>[,<s>][;...]: sends the signal (a number or a TRIG_SIG_
 //!    name: USER_SIGNAL1, USER1, ENTER_DETECTOR ...) to that trigger at that time (default 0),
 //!    as if a sender with iD 0 had; `@<object>,<signal>` sends it from an object to its
@@ -587,6 +592,14 @@ pub struct Triggers {
     plate_restarts: Vec<String>,
     /// the sim time (s), for the log and BF_TRIGGER_FIRE
     clock: f32,
+    /// the clock the trigger logs print (#503): `clock` while the controlled character lives, and from
+    /// his death on (`log_dead`) that time plus the simulation's steps since, since `clock` is
+    /// `player.sim_time`, which stops with him (a dead character's `step_player` is skipped) and
+    /// printed every later event at the death's time. Only printed: the triggers' own timing
+    /// (`clock`) is unchanged.
+    log_clock: f32,
+    /// the controlled character was dead at the last `run` (`log_clock` is counting on its own)
+    log_dead: bool,
     /// `run` has taken the first frame of the modal pause that holds the game's clock and stands
     /// from the next one on (`stands`); false in a frame no modal menu holds it. A hand-over between
     /// two modal pauses shows no such frame (the pause menu lets go and the objectives menu takes
@@ -1083,6 +1096,12 @@ pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Trigge
         return;
     }
     let dt = frame_dt(&time);
+    // the log's clock (#503): the sim time, kept running through the controlled character's death
+    tr.log_clock = match (player.dead, tr.log_dead) {
+        (true, true) => tr.log_clock + dt,
+        _ => tr.clock,
+    };
+    tr.log_dead = player.dead;
     // the campaign's state, held while the triggers run (handed back at the end of `run`: no
     // return in between). Only in a mission: a multiplayer map's triggers keep their own empty
     // one, no flags (their gamevars read 0 and write nothing, as on a flag the tree lacks) and no
@@ -1131,13 +1150,14 @@ pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Trigge
     }
     // test hook: BF_TRIGGER_FIRE
     let now = tr.clock;
+    let shown = tr.log_clock;
     let due: Vec<(bool, u32, i64)> = tr.fires.iter_mut().filter(|f| !f.done && now >= f.at).map(|f| { f.done = true; (f.object, f.name, f.signal) }).collect();
     for (object, name, signal) in due {
         if object {
             tr.object_event(name, Ev::new(signal, 0));
         } else if let Some(&i) = tr.by_name.get(&name) {
             if tr.log {
-                println!("t {now:.2}: BF_TRIGGER_FIRE {} to {} ({})", sig::name(signal), tr.label(name), data::class_name(tr.live[i].t.tag));
+                println!("t {shown:.2}: BF_TRIGGER_FIRE {} to {} ({})", sig::name(signal), tr.label(name), data::class_name(tr.live[i].t.tag));
             }
             tr.deliver(i, Ev::new(signal, 0));
         } else {
@@ -1164,13 +1184,13 @@ pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Trigge
                 Act::Anim { trigger, object, clip, backward, rate, command, looped } => {
                     let Some(d) = doors.as_deref_mut().and_then(|d| d.list.iter_mut().find(|d| d.door.name == object)) else {
                         if tr.log {
-                            println!("t {now:.2}: {}: clip h_{clip:08x} on {}: not an object the demo animates", tr.label(tr.live[trigger].t.name), tr.label(object));
+                            println!("t {shown:.2}: {}: clip h_{clip:08x} on {}: not an object the demo animates", tr.label(tr.live[trigger].t.name), tr.label(object));
                         }
                         continue;
                     };
                     if command != data::AC_PLAY && command != data::AC_RESUME {
                         if tr.log {
-                            println!("t {now:.2}: {}: anim command {command} on {}: not run (AC_PLAY and AC_RESUME only)", tr.label(tr.live[trigger].t.name), tr.label(object));
+                            println!("t {shown:.2}: {}: anim command {command} on {}: not run (AC_PLAY and AC_RESUME only)", tr.label(tr.live[trigger].t.name), tr.label(object));
                         }
                         continue;
                     }
@@ -1185,10 +1205,10 @@ pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Trigge
                             // (a loop: its clip's length over the time-scale is one lap of the clock;
                             // one that was running isn't started over, `DoorState::play`)
                             let period = d.period(clip, rate).map_or(String::new(), |p| format!(": one loop every {p:.4} s"));
-                            println!("t {now:.2}: door {} {} {} (clip h_{clip:08x} x{rate}{period}) by {by}", tr.label(object),
+                            println!("t {shown:.2}: door {} {} {} (clip h_{clip:08x} x{rate}{period}) by {by}", tr.label(object),
                                      if carried { "goes on looping" } else { "starts looping" }, if opening { "forward" } else { "backward" });
                         } else {
-                            println!("t {now:.2}: door {} {} (clip h_{clip:08x} x{rate}) by {by}", tr.label(object), if opening { "opens" } else { "closes" });
+                            println!("t {shown:.2}: door {} {} (clip h_{clip:08x} x{rate}) by {by}", tr.label(object), if opening { "opens" } else { "closes" });
                         }
                     }
                 }
@@ -1213,7 +1233,7 @@ pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Trigge
                         hits.0.clear();
                         player.pending_hits.clear();
                         if tr.log {
-                            println!("t {now:.2}: {by} removes {}", tr.label(object));
+                            println!("t {shown:.2}: {by} removes {}", tr.label(object));
                         }
                     } else if let Some(list) = tr.effects.remove(&object) {
                         // (an effect object taken out of the world is destroyed, its particles
@@ -1222,11 +1242,11 @@ pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Trigge
                             commands.entity(e).try_insert(bf_viewer::ale_fx::TakenAway);
                         }
                         if tr.log {
-                            println!("t {now:.2}: {by} removes the effect {}", tr.label(object));
+                            println!("t {shown:.2}: {by} removes the effect {}", tr.label(object));
                         }
                     } else if std::iter::once(&*player).chain(squad.0.iter()).any(|m| m.trigger_name == object) {
                         if tr.log {
-                            println!("t {now:.2}: {by}: {} is a squad member: not removed", tr.label(object));
+                            println!("t {shown:.2}: {by}: {} is a squad member: not removed", tr.label(object));
                         }
                     } else if let Some(i) = level.lamps.iter().position(|l| l.name == object) {
                         // a lamp (a point light-object: 1019 over 25 levels are named by a
@@ -1234,7 +1254,7 @@ pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Trigge
                         // world at once, FUN_00200b70 -> FUN_000db3e0 (play_lamps.rs, #308)
                         lamps.put_out(i);
                         if tr.log {
-                            println!("t {now:.2}: {by} removes the lamp {}", tr.label(object));
+                            println!("t {shown:.2}: {by} removes the lamp {}", tr.label(object));
                         }
                     } else if let Some(i) = level.objects.iter().position(|o| o.name == object) {
                         // a placed object: no longer drawn; a breakable's collision goes with it
@@ -1255,10 +1275,10 @@ pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Trigge
                             b.0.set_gone(b.1);
                         }
                         if tr.log {
-                            println!("t {now:.2}: {by} removes the placed {} (h_{:08x})", tr.label(object), level.objects[i].kind);
+                            println!("t {shown:.2}: {by} removes the placed {} (h_{:08x})", tr.label(object), level.objects[i].kind);
                         }
                     } else if tr.log {
-                        println!("t {now:.2}: {by}: nothing called {} to remove", tr.label(object));
+                        println!("t {shown:.2}: {by}: nothing called {} to remove", tr.label(object));
                     }
                 }
                 Act::Warp { trigger, objects } => warp(&mut tr, trigger, &objects, level, spawns, &mut player, &mut squad),
@@ -1299,6 +1319,7 @@ fn spawn_copy(commands: &mut Commands, tr: &mut Triggers, player: &mut Player, s
               fx: &mut (Option<ResMut<bf_viewer::ale_fx::AleAssets>>, ResMut<Assets<Image>>, ResMut<Assets<StandardMaterial>>),
               copies: &mut pickup_spawns::PickupCopies, trigger: usize, template: u32, copy: u32, at: Mat4, fade: f32) {
     let now = tr.clock;
+    let shown = tr.log_clock;
     let by = tr.label(tr.live[trigger].t.name);
     let point = at.w_axis.truncate();
     let yaw = yaw_of(&at);
@@ -1310,7 +1331,7 @@ fn spawn_copy(commands: &mut Commands, tr: &mut Triggers, player: &mut Player, s
         };
         let Some(u) = unit else {
             if tr.log {
-                println!("t {now:.2}: {by} spawns {} ({}): that squad member isn't in the world to move: nothing made", tr.label(copy), CHARACTERS[s.slot]);
+                println!("t {shown:.2}: {by} spawns {} ({}): that squad member isn't in the world to move: nothing made", tr.label(copy), CHARACTERS[s.slot]);
             }
             return;
         };
@@ -1323,7 +1344,7 @@ fn spawn_copy(commands: &mut Commands, tr: &mut Triggers, player: &mut Player, s
             u.trigger_name = copy;
             let came = std::mem::take(&mut u.absent);
             if tr.log {
-                println!("t {now:.2}: {by} spawns {} ({}) where BF_TEST_GOTO started it ({})", tr.label(copy), CHARACTERS[s.slot],
+                println!("t {shown:.2}: {by} spawns {} ({}) where BF_TEST_GOTO started it ({})", tr.label(copy), CHARACTERS[s.slot],
                          if came { "comes into the world" } else { "left there" });
             }
             return;
@@ -1342,7 +1363,7 @@ fn spawn_copy(commands: &mut Commands, tr: &mut Triggers, player: &mut Player, s
         // (in the world now, if it was waiting for this: play.rs `player_at_start`, #222)
         let came = std::mem::take(&mut u.absent);
         if tr.log {
-            println!("t {now:.2}: {by} spawns {} ({}) at {feet:.2} (the trigger's {:.2} up) facing {:.0} deg (the squad member {}; its {fade} s \
+            println!("t {shown:.2}: {by} spawns {} ({}) at {feet:.2} (the trigger's {:.2} up) facing {:.0} deg (the squad member {}; its {fade} s \
                       fade-in not drawn)", tr.label(copy), CHARACTERS[s.slot], point.y - feet.y, yaw.to_degrees(),
                      if came { "comes into the world there" } else { "moved there" });
         }
@@ -1350,7 +1371,7 @@ fn spawn_copy(commands: &mut Commands, tr: &mut Triggers, player: &mut Player, s
     }
     let Some(o) = level.objects.iter().find(|o| o.name == template) else {
         if tr.log {
-            println!("t {now:.2}: {by}: its template {} isn't on this level", tr.label(template));
+            println!("t {shown:.2}: {by}: its template {} isn't on this level", tr.label(template));
         }
         return;
     };
@@ -1358,7 +1379,7 @@ fn spawn_copy(commands: &mut Commands, tr: &mut Triggers, player: &mut Player, s
         let kind = o.kind;
         let Some(t) = game.character_type(kind).cloned() else {
             if tr.log {
-                println!("t {now:.2}: {by}: no character type h_{kind:08x} loaded for {}", tr.label(template));
+                println!("t {shown:.2}: {by}: no character type h_{kind:08x} loaded for {}", tr.label(template));
             }
             return;
         };
@@ -1378,7 +1399,7 @@ fn spawn_copy(commands: &mut Commands, tr: &mut Triggers, player: &mut Player, s
         // spawn-trigger disarmed, every enemy killed), to stage the squad alone on a campaign level
         if std::env::var("BF_TEST_NO_HOSTILES").is_ok() && m.team != player.team {
             if tr.log {
-                println!("t {now:.2}: {by} would spawn {} ({}, team {}): BF_TEST_NO_HOSTILES, none made", tr.label(copy), game.type_label(kind), m.team);
+                println!("t {shown:.2}: {by} would spawn {} ({}, team {}): BF_TEST_NO_HOSTILES, none made", tr.label(copy), game.type_label(kind), m.team);
             }
             return;
         }
@@ -1393,7 +1414,7 @@ fn spawn_copy(commands: &mut Commands, tr: &mut Triggers, player: &mut Player, s
         m.surface = usize::MAX;
         m.trigger_name = copy;
         if tr.log {
-            println!("t {now:.2}: {by} spawns {} ({}, team {}) at {feet:.2} (the trigger's {:.2} up) facing {:.0} deg{}", tr.label(copy), game.type_label(kind),
+            println!("t {shown:.2}: {by} spawns {} ({}, team {}) at {feet:.2} (the trigger's {:.2} up) facing {:.0} deg{}", tr.label(copy), game.type_label(kind),
                      m.team, point.y - feet.y, yaw.to_degrees(), if fade > 0.0 { format!(" (its {fade} s fade-in not drawn)") } else { String::new() });
         }
         // its brain: home, base goal, sight, aim (#227, play_brain.rs; FUN_002096e0)
@@ -1405,7 +1426,7 @@ fn spawn_copy(commands: &mut Commands, tr: &mut Triggers, player: &mut Player, s
     // a pickup: its copy at the transform (#278, play_pickup_spawns.rs)
     if o.tag == h("inventory-object") || o.tag == h("weapon-object") {
         if tr.log {
-            println!("t {now:.2}: {by} spawns {} (a copy of {}, {} h_{:08x}) at {point:.2}", tr.label(copy), tr.label(template), tr.label(o.tag), o.kind);
+            println!("t {shown:.2}: {by} spawns {} (a copy of {}, {} h_{:08x}) at {point:.2}", tr.label(copy), tr.label(template), tr.label(o.tag), o.kind);
         }
         copies.0.push(pickup_spawns::PickupCopy { template, copy, tag: o.tag, kind: o.kind, at, by });
         return;
@@ -1442,12 +1463,12 @@ fn spawn_copy(commands: &mut Commands, tr: &mut Triggers, player: &mut Player, s
                 }
             }
             if tr.log {
-                println!("t {now:.2}: {by} spawns {} (effect h_{:08x}: {} ALE effects) at {point:.2}", tr.label(copy), o.kind, made.len());
+                println!("t {shown:.2}: {by} spawns {} (effect h_{:08x}: {} ALE effects) at {point:.2}", tr.label(copy), o.kind, made.len());
             }
             tr.effects.entry(copy).or_default().extend(made);
         }
         _ => if tr.log {
-            println!("t {now:.2}: {by}: its template {} ({}, h_{:08x}) isn't a character or an effect: not made", tr.label(template), tr.label(o.tag), o.kind);
+            println!("t {shown:.2}: {by}: its template {} ({}, h_{:08x}) isn't a character or an effect: not made", tr.label(template), tr.label(o.tag), o.kind);
         },
     }
 }
@@ -1577,7 +1598,7 @@ impl Triggers {
         let targets = self.live[i].t.targets.clone();
         if self.log {
             let to: Vec<String> = targets.iter().map(|&t| self.label(t)).collect();
-            println!("t {:.2}: {} sends {}{} to {}", self.clock, self.who(i), sig::name(ev.signal), self.about(&ev),
+            println!("t {:.2}: {} sends {}{} to {}", self.log_clock, self.who(i), sig::name(ev.signal), self.about(&ev),
                      if to.is_empty() { "no one".to_string() } else { to.join(", ") });
         }
         for t in targets {
@@ -1600,14 +1621,14 @@ impl Triggers {
             self.live[i].dead = true;
             self.disable(i);
             if self.log {
-                println!("t {:.2}: {} is spent (h_f657f799)", self.clock, self.who(i));
+                println!("t {:.2}: {} is spent (h_f657f799)", self.log_clock, self.who(i));
             }
         }
         if self.live[i].disable_once {
             self.live[i].disable_once = false;
             self.disable(i);
             if self.log {
-                println!("t {:.2}: {} disables itself (h_1eec0e75)", self.clock, self.who(i));
+                println!("t {:.2}: {} disables itself (h_1eec0e75)", self.log_clock, self.who(i));
             }
         }
     }
@@ -1623,7 +1644,7 @@ impl Triggers {
             self.send(i, ev.with(sig::DISABLED, id));
             self.disable(i);
             if self.log {
-                println!("t {:.2}: {} disables itself ({})", self.clock, self.who(i), if spent { "its entry spent" } else { "h_137926ff" });
+                println!("t {:.2}: {} disables itself ({})", self.log_clock, self.who(i), if spent { "its entry spent" } else { "h_137926ff" });
             }
         }
     }
@@ -1672,7 +1693,7 @@ impl Triggers {
                 _ => continue,
             };
             if self.log && !what.is_empty() {
-                println!("t {:.2}: {} {what} on {}", self.clock, self.who(i), sig::name(ev.signal));
+                println!("t {:.2}: {} {what} on {}", self.log_clock, self.who(i), sig::name(ev.signal));
             }
             self.entry_used(i, j, ev);
         }
@@ -1733,7 +1754,7 @@ impl Triggers {
         }
         if self.log {
             let list: Vec<String> = to.iter().map(|&k| self.label(self.live[k].t.name)).collect();
-            println!("t {:.2}: object {} sends {}{} to {}", self.clock, self.label(from), sig::name(ev.signal), self.about(&ev),
+            println!("t {:.2}: object {} sends {}{} to {}", self.log_clock, self.label(from), sig::name(ev.signal), self.about(&ev),
                      if list.is_empty() { "no one".to_string() } else { list.join(", ") });
         }
         for k in to {
@@ -1799,7 +1820,7 @@ impl Triggers {
                 }
             };
             if self.log && !what.is_empty() {
-                println!("t {:.2}: {} {what} on {}", self.clock, self.who(i), sig::name(ev.signal));
+                println!("t {:.2}: {} {what} on {}", self.log_clock, self.who(i), sig::name(ev.signal));
             }
             self.entry_used(i, j, &ev);
         }
@@ -1835,7 +1856,7 @@ impl Triggers {
             let (c, t) = (counter as u32, target as u32);
             let pass = match test { 0 => c == t, 1 => c < t, 2 => c > t, 3 => c <= t, 4 => c >= t, _ => false };
             if self.log {
-                println!("t {:.2}: {} {} on {}: {counter} (target {target}, test {test}): {}", self.clock, self.who(i), act::name(action),
+                println!("t {:.2}: {} {} on {}: {counter} (target {target}, test {test}): {}", self.log_clock, self.who(i), act::name(action),
                          sig::name(ev.signal), if pass { "true" } else { "false" });
             }
             let out = Ev { signal: sig::CALCULATOR, id, subject: ev.subject, data: counter };
@@ -1865,12 +1886,12 @@ impl Triggers {
                             *pending = delay;
                         }
                         if self.log {
-                            println!("t {:.2}: {} spawns in {delay:.2} s", self.clock, self.who(i));
+                            println!("t {:.2}: {} spawns in {delay:.2} s", self.log_clock, self.who(i));
                         }
                     } else if armed {
                         self.spawn(i);
                     } else if self.log {
-                        println!("t {:.2}: {} on {}: not armed (spawned already)", self.clock, self.who(i), sig::name(ev.signal));
+                        println!("t {:.2}: {} on {}: not armed (spawned already)", self.log_clock, self.who(i), sig::name(ev.signal));
                     }
                 }
                 act::SPAWN_RESET => {
@@ -1944,7 +1965,7 @@ impl Triggers {
         };
         if template == 0 || !self.known.contains(&template) {
             if self.log {
-                println!("t {:.2}: {}: its template {} isn't on this level: no copy", self.clock, self.who(i), self.label(template));
+                println!("t {:.2}: {}: its template {} isn't on this level: no copy", self.log_clock, self.who(i), self.label(template));
             }
             return;
         }
@@ -1964,7 +1985,7 @@ impl Triggers {
             self.object_event(copy, Ev::new(sig::SPAWNED, 0));
         } else if self.log {
             println!("t {:.2}: {}: its copy {} ({}) is taken away at once: the session doesn't count it in the squad (FUN_00209900, 0x83ee0)",
-                     self.clock, self.who(i), self.label(copy), self.campaign.path_name(&[member.unwrap_or(0)]));
+                     self.log_clock, self.who(i), self.label(copy), self.campaign.path_name(&[member.unwrap_or(0)]));
         }
         self.send(i, Ev { signal: sig::OPERATED, id: 0, subject: copy, data: -1 });
     }
@@ -2059,7 +2080,7 @@ impl Triggers {
             self.bind(k, ev.subject);
         }
         if self.log {
-            println!("t {:.2}: {} binds {} to {}{}", self.clock, self.who(i), self.label(ev.subject),
+            println!("t {:.2}: {} binds {} to {}{}", self.log_clock, self.who(i), self.label(ev.subject),
                      targets.iter().map(|&k| self.label(self.live[k].t.name)).collect::<Vec<_>>().join(", "), if keep { "" } else { " (for this event)" });
         }
         self.send(i, ev);
@@ -2192,7 +2213,7 @@ impl Triggers {
                 _ => true,
             };
             if self.log {
-                println!("t {:.2}: {why}: {result}{}", self.clock, if changed { " (changed)" } else { "" });
+                println!("t {:.2}: {why}: {result}{}", self.log_clock, if changed { " (changed)" } else { "" });
             }
             let ev_out = Ev { signal: sig::VALUE_CHANGED, id, subject: ev.subject, data: i64::from(result.to_bits() as i32) };
             if changed {
@@ -2222,14 +2243,14 @@ impl Triggers {
                 let scale = if scaled { self.campaign.cash_scale() } else { 1.0 };
                 let why = format!("{} on {}: {amount} x {scale:.2}", self.who(i), sig::name(ev.signal));
                 if self.log {
-                    println!("t {:.2}: {why}: {:+.0} to the squad's cash", self.clock, amount * scale);
+                    println!("t {:.2}: {why}: {:+.0} to the squad's cash", self.log_clock, amount * scale);
                 }
                 self.campaign.add_cash(if keyed { key } else { 0 }, amount * scale, &why, self.clock);
                 // (FUN_0005c5e0 then takes a popup on each player's cash display, always the
                 // player's own: green "+ 3000", whoever the objective was done by)
                 self.campaign.show(amount * scale, true, self.clock);
             } else if self.log {
-                println!("t {:.2}: {} on {}: no campaign, no cash", self.clock, self.who(i), sig::name(ev.signal));
+                println!("t {:.2}: {} on {}: no campaign, no cash", self.log_clock, self.who(i), sig::name(ev.signal));
             }
             self.entry_used(i, j, &ev);
         }
@@ -2274,13 +2295,13 @@ impl Triggers {
             Some(turret) => {
                 self.turret_takes.push(TurretTake { trigger: self.live[i].t.name, turret, subject: ev.subject });
                 if self.log {
-                    println!("t {:.2}: {} OPERATE on {} from {}: the player takes {} over", self.clock, self.who(i), sig::name(ev.signal),
+                    println!("t {:.2}: {} OPERATE on {} from {}: the player takes {} over", self.log_clock, self.who(i), sig::name(ev.signal),
                              self.label(ev.subject), self.label(turret));
                 }
             }
             None if self.log => {
                 let why = if player { "it names no object" } else { "no player controls its subject" };
-                println!("t {:.2}: {} OPERATE on {} from {}: {why}, nothing", self.clock, self.who(i), sig::name(ev.signal), self.label(ev.subject));
+                println!("t {:.2}: {} OPERATE on {} from {}: {why}, nothing", self.log_clock, self.who(i), sig::name(ev.signal), self.label(ev.subject));
             }
             None => {}
         }
@@ -2315,7 +2336,7 @@ impl Triggers {
             let objects = self.live[i].t.objects.clone();
             if self.log {
                 let to: Vec<String> = objects.iter().map(|&o| self.label(o)).collect();
-                println!("t {:.2}: {} OPERATE on {}: its goal list to {}", self.clock, self.who(i), sig::name(ev.signal),
+                println!("t {:.2}: {} OPERATE on {}: its goal list to {}", self.log_clock, self.who(i), sig::name(ev.signal),
                          if to.is_empty() { "no object".to_string() } else { to.join(", ") });
             }
             self.acts.push(Act::AiGoals { trigger: i, objects });
@@ -2339,7 +2360,7 @@ impl Triggers {
                 }
             }
             if self.log {
-                println!("t {:.2}: {} empties its objects list (h_074c8d0d)", self.clock, self.who(i));
+                println!("t {:.2}: {} empties its objects list (h_074c8d0d)", self.log_clock, self.who(i));
             }
         }
         self.base_update(i);
@@ -2528,7 +2549,7 @@ impl Triggers {
             if silent {
                 self.enable(i);
                 if self.log {
-                    println!("t {:.2}: {} enables itself: {} left it (h_e25d95e3)", self.clock, self.who(i), self.label(n));
+                    println!("t {:.2}: {} enables itself: {} left it (h_e25d95e3)", self.log_clock, self.who(i), self.label(n));
                 }
             } else {
                 exits.push(n);
@@ -2591,7 +2612,7 @@ impl Triggers {
                 }
             }
             if self.log {
-                println!("t {:.2}: {} {} on {}", self.clock, self.who(i), act::name(action), sig::name(ev.signal));
+                println!("t {:.2}: {} {} on {}", self.log_clock, self.who(i), act::name(action), sig::name(ev.signal));
             }
             self.entry_used(i, j, &ev);
         }
@@ -2602,7 +2623,7 @@ impl Triggers {
     pub(super) fn script_signal(&mut self, name: u32, signal: i64) -> bool {
         let Some(&i) = self.by_name.get(&name) else { return false };
         if self.log {
-            println!("t {:.2}: a script sends {} to {}", self.clock, sig::name(signal), self.who(i));
+            println!("t {:.2}: a script sends {} to {}", self.log_clock, sig::name(signal), self.who(i));
         }
         self.deliver(i, Ev::new(signal, 0));
         true
@@ -2632,7 +2653,7 @@ impl Triggers {
             }
             self.waypoints.push(super::nav::WaypointSet { trigger: name, point, valid, claim, at: self.clock });
             if self.log {
-                println!("t {:.2}: {} OPERATE on {}: its point {} set-valid {valid} h_06d92de9 {claim}", self.clock, self.who(i), sig::name(ev.signal),
+                println!("t {:.2}: {} OPERATE on {}: its point {} set-valid {valid} h_06d92de9 {claim}", self.log_clock, self.who(i), sig::name(ev.signal),
                          self.label(point));
             }
             self.entry_used(i, j, &ev);
@@ -2667,7 +2688,7 @@ impl Triggers {
             if let Some(&object) = self.live[i].t.objects.first() {
                 self.reticules.push(ReticuleSet { trigger: name, object, action: reticule });
                 if self.log {
-                    println!("t {:.2}: {} OPERATE on {}: the reticule-action of {} to {reticule}", self.clock, self.who(i), sig::name(ev.signal),
+                    println!("t {:.2}: {} OPERATE on {}: the reticule-action of {} to {reticule}", self.log_clock, self.who(i), sig::name(ev.signal),
                              self.label(object));
                 }
             }
@@ -2747,12 +2768,12 @@ const LETTERBOX_TIME: f32 = 0.5;
 /// trigger's as its OPERATE found them (`Act::Warp`).
 #[allow(clippy::too_many_arguments)]
 fn warp(tr: &mut Triggers, i: usize, objects: &[u32], level: &Level, spawns: &SquadSpawns, player: &mut Player, squad: &mut Squad) {
-    let now = tr.clock;
+    let shown = tr.log_clock;
     let by = tr.label(tr.live[i].t.name);
     let ClassState::Warp { point, fade } = tr.live[i].state else { return };
     let Some(p) = level.objects.iter().find(|o| o.name == point && point != 0) else {
         if tr.log {
-            println!("t {now:.2}: {by}: no world point {} on the level", tr.label(point));
+            println!("t {shown:.2}: {by}: no world point {} on the level", tr.label(point));
         }
         return;
     };
@@ -2768,7 +2789,7 @@ fn warp(tr: &mut Triggers, i: usize, objects: &[u32], level: &Level, spawns: &Sq
         };
         let Some((u, controlled)) = unit else {
             if tr.log {
-                println!("t {now:.2}: {by}: {} isn't in the world to warp", tr.label(if name != 0 { name } else { o }));
+                println!("t {shown:.2}: {by}: {} isn't in the world to warp", tr.label(if name != 0 { name } else { o }));
             }
             continue;
         };
@@ -2793,7 +2814,7 @@ fn warp(tr: &mut Triggers, i: usize, objects: &[u32], level: &Level, spawns: &Sq
             u.rig.cut = true;
         }
         if tr.log {
-            println!("t {now:.2}: {by} warps {} to {} at {feet:.2}{}{}", tr.label(name), tr.label(point),
+            println!("t {shown:.2}: {by} warps {} to {} at {feet:.2}{}{}", tr.label(name), tr.label(point),
                      yaw.map_or(" (keeping its facing)".to_string(), |y| format!(" facing {:.0} deg", y.to_degrees())),
                      if fade > 0.0 { format!(" (its {fade} s fade-in not drawn)") } else { String::new() });
         }
@@ -2808,7 +2829,7 @@ fn warp(tr: &mut Triggers, i: usize, objects: &[u32], level: &Level, spawns: &Sq
 /// brain (vtable +0xf4) is none (0x203928).
 #[allow(clippy::too_many_arguments)]
 fn ai_goals(tr: &Triggers, i: usize, objects: &[u32], level: &Level, spawns: &SquadSpawns, player: &mut Player, squad: &mut Squad, game: &Game) {
-    let now = tr.clock;
+    let shown = tr.log_clock;
     let by = tr.label(tr.live[i].t.name);
     let ClassState::Ai(ai) = &tr.live[i].state else { return };
     for &o in objects {
@@ -2822,12 +2843,12 @@ fn ai_goals(tr: &Triggers, i: usize, objects: &[u32], level: &Level, spawns: &Sq
             Some(u) if u.brain.is_some() && !u.dead => ai_triggers::push(u, ai, &by, level, game),
             Some(_) => {
                 if tr.log {
-                    println!("t {now:.2}: {by}: {} has no brain or is dead: no goals", tr.label(name));
+                    println!("t {shown:.2}: {by}: {} has no brain or is dead: no goals", tr.label(name));
                 }
             }
             None => {
                 if tr.log {
-                    println!("t {now:.2}: {by}: {} isn't in the world: no goals", tr.label(if name != 0 { name } else { o }));
+                    println!("t {shown:.2}: {by}: {} isn't in the world: no goals", tr.label(if name != 0 { name } else { o }));
                 }
             }
         }
