@@ -56,7 +56,7 @@ impl Triggers {
                 self.flow.zone_end = true;
             }
             if self.log {
-                println!("t {:.2}: {} OPERATE on {}: {}", self.clock, self.who(i), sig::name(ev.signal),
+                println!("t {:.2}: {} OPERATE on {}: {}", self.log_clock, self.who(i), sig::name(ev.signal),
                          if ends_mission { "the mission is over (the game mode's +0x14)".to_string() } else {
                              format!("the zone is over: a 0.5 s fade, the checkpoint save, then {}",
                                      self.flow.next_zone.as_deref().unwrap_or("no zone (no zone-trigger has named one)"))
@@ -81,7 +81,7 @@ impl Triggers {
                 continue;
             }
             if self.log {
-                println!("t {:.2}: {} OPERATE on {}: the next zone is {next}", self.clock, self.who(i), sig::name(ev.signal));
+                println!("t {:.2}: {} OPERATE on {}: the next zone is {next}", self.log_clock, self.who(i), sig::name(ev.signal));
             }
             self.flow.next_zone = Some(next.clone());
             self.entry_used(i, j, &ev);

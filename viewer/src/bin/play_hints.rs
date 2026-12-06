@@ -435,7 +435,7 @@ fn ai_events(mut tr: ResMut<Triggers>, player: Res<Player>, squad: Res<Squad>) {
     }
     if tr.hints.log {
         for (name, event, why) in &events {
-            println!("t {:.2}: AI event {} about {} ({why})", tr.clock, evt_name(*event), tr.label(*name));
+            println!("t {:.2}: AI event {} about {} ({why})", tr.log_clock, evt_name(*event), tr.label(*name));
         }
     }
     let events = events.into_iter().map(|(name, event, _)| (name, event)).collect();
@@ -663,7 +663,7 @@ impl Triggers {
         state.by = by;
         if self.hints.log && (line.show || was.shown) {
             let what = if line.show { format!("kind {} VB {} h_{:08x}", line.kind, line.vb, line.text) } else { "cleared".into() };
-            println!("t {:.2}: hint line {} {what} by {}", self.clock, n + 1, self.label(by));
+            println!("t {:.2}: hint line {} {what} by {}", self.log_clock, n + 1, self.label(by));
         }
     }
 
@@ -694,7 +694,7 @@ impl Triggers {
             return;
         }
         if self.hints.log && !self.hints.logged.contains(&vb) {
-            println!("t {:.2}: VB {vb} held: {} sends TRUE", self.clock, self.who(i));
+            println!("t {:.2}: VB {vb} held: {} sends TRUE", self.log_clock, self.who(i));
         }
         self.send(i, Ev { signal: sig::TRUE, id: 0, subject: 0, data: -1 });
     }
@@ -729,7 +729,7 @@ impl Triggers {
             }
             if self.log || self.hints.log {
                 let note = if filter == data::EVENT_FILTER_NONE { String::new() } else { format!(" (its filter h_{filter:08x} taken as passing)") };
-                println!("t {:.2}: {} hears {} about {}{note}", self.clock, self.who(i), evt_name(number), self.label(object));
+                println!("t {:.2}: {} hears {} about {}{note}", self.log_clock, self.who(i), evt_name(number), self.label(object));
             }
             self.send(i, Ev { signal: sig::EVENT_MATCH, ..ev });
             self.disable(i);

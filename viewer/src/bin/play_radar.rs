@@ -154,7 +154,7 @@ impl Triggers {
                 }
             }
             if self.log {
-                println!("t {:.2}: {} OPERATE on {}: radar-contact {contact}, time {time} to {}", self.clock, self.who(i), sig::name(ev.signal),
+                println!("t {:.2}: {} OPERATE on {}: radar-contact {contact}, time {time} to {}", self.log_clock, self.who(i), sig::name(ev.signal),
                          self.live[i].t.objects.iter().map(|&o| self.label(o)).collect::<Vec<_>>().join(", "));
             }
             // the radar's sound on the dialog queue (0x207343-0x20736a; the flag 0: no hush), once
