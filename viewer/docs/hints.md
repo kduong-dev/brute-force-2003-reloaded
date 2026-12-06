@@ -391,7 +391,7 @@ console does. It shows, on a dark and on a bright background side by side:
 * **A table of every key the demo binds** (E Q R G V Z B I C M H, Tab, Space, Esc, Enter,
   Backspace, Shift, Ctrl, 1-4, the four arrows, the two mouse buttons, the wheel), in each
   candidate at both sizes. The arrows twice (a triangle drawn in code, and the icon font's own
-  arrows K M O Q tinted: cells read from the records 0x3c6920 and 0x3c5fe8) and the mouse buttons
+  arrows K M O Q tinted: cells read from the records 0x3c6920 and 0x3c5fe8, drawn a texel in from each edge because a cell's corners take in a stray texel of its neighbour, and scaled to the cap's height less 6 units) and the mouse buttons
   twice (their names "LMB" "RMB" "Wheel" in a cap, and a small mouse with the button marked:
   both are the note's 3.4 options).
 * **The game's pad glyphs** at both sizes, and **decision 4** of the note (White and Black on a
@@ -404,9 +404,11 @@ The candidates (the note's 3.4):
   radius 4.5 at the hint size and 4 at the legend's), the outline and the name in the line's own
   colour, over the game's shadow (one unit down and right: half alpha at the hints, opaque black
   at the legends). 20 units tall at the hint size (the line pitch), 17 at the legend's (the
-  12-point disc's cell); as wide as the name's ink plus 6 (5) each side, at least square. The cap
-  stands where the pad glyph does (3 units down at the hint size, 1 at the legend's), the words 4
-  units after it as after a glyph (the legends too: the game's disc has its own margin).
+  12-point disc's cell); as wide as the name's ink plus 6 (5) each side, at least square. The cap's
+  top is 4 units below the line's text cell at the hint size and 1 at the legend's, so its middle
+  meets the pad glyph's (the glyph's cell is 3 down and 22 tall, or 1 down and 17), and the words
+  follow it 4 units on, as after a glyph (the legends too: the game's disc has its own margin, so a
+  legend's words after a *pad glyph* start 18 units from the line's start, as the game's do).
 * **filled cap**: the same, filled in the line's colour, the name in the shadow's dark (0a 0a 0a
   and black), no shadow on the name.
 * **bracketed**: "[Esc]" in the line's own words, with their shadow, no box.
@@ -439,11 +441,11 @@ filled cap is the one that keeps its name on every background. The outlined cap'
   words, the outlined cap's stroke and the bracketed text all fade; the dark name on the filled cap
   keeps its contrast on every background the sheet shows.
 
-Ticket 5 builds these in the game.
+#460 builds these in the game.
 
 **Verified**: the sheet at scale 2 and 1, looked at over its crops (the lines, the keys, the
 arrows, the mouse, the pad table, both backgrounds); `cargo test` (the key list, the arrow
 mapping, the distance field); the demo's captures unchanged (tutorial and sdm_e34 at 90 frames,
-0 frames differing from main's build). **Not verified**: the caps in the game itself (ticket 5
+0 frames differing from main's build). **Not verified**: the caps in the game itself (#460
 draws them: a nine-sliced image made at start-up, whose outline at 640 x 480 is one pixel), a
 pad's own look beside them, or any footage (the original has none).

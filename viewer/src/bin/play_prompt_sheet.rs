@@ -1,7 +1,7 @@
 //! The key and mouse prompt sheet (#459, part of #455): a PNG that lays the demo's candidate
 //! styles for a key or a mouse button beside the game's pad glyphs, for the product owner to
 //! choose from. The original has no key or mouse prompt (Xbox only), so the demo needs a style of
-//! its own; the choice is made here, before the prompts are built on it (#455's tickets 5-8).
+//! its own; the choice is made here, before the prompts are built on it (#455's prompt tickets #460-#463).
 //! Demo tooling, not the game: nothing on the sheet is the game's own but the pad glyphs, the
 //! fonts and the colours it is set beside.
 //!
@@ -65,10 +65,11 @@ const HINT_SHADOW_SHARE: f32 = 0.5;
 /// A legend's icon pen from the item's corner (`panels::ICON_PEN`, a fit to take04: a half unit
 /// left, one down).
 const LEGEND_ICON_PEN: (f32, f32) = (-0.5, 1.0);
-/// The gap a cap leaves before the words after it: the hint lines' glyph gap (`hints::GLYPH_GAP`,
-/// 4 units, FUN_000c9b10's +0x70), used for the legends' too (the game's legend has no gap: its
-/// disc carries its own margin, so a drawn box needs one).
-const CAP_GAP: f32 = 4.0;
+/// A legend's words start this far from its corner after a pad glyph: the 12-point icon's offset and
+/// advance (1 + 17), as `mission::endmenu::legend` does (`LEGEND_WORD_IN`, 18). A cap gets the hint
+/// lines' glyph gap (`hints::GLYPH_GAP`, 4) instead, in legends too: the game's disc carries its own
+/// margin, so a drawn box needs one.
+const LEGEND_WORD_IN: f32 = 18.0;
 /// A cap's outline, in units: a unit and a quarter, as thick as the body font's strokes are at
 /// 14 points (a guess, judged on the sheet).
 const OUTLINE: f32 = 1.25;
@@ -166,6 +167,7 @@ fn sd_box(x: f32, y: f32, x0: f32, y0: f32, x1: f32, y1: f32) -> f32 {
 }
 
 impl Canvas {
+    /// A blank canvas `w_units` x `h_units` of the screen's units, `s` pixels to a unit.
     fn new(w_units: f32, h_units: f32, s: f32) -> Self {
         let (w, h) = ((w_units * s).ceil() as usize, (h_units * s).ceil() as usize);
         Canvas { w, h, s, px: vec![[0.0; 3]; w * h] }
@@ -233,21 +235,25 @@ struct Fonts {
 }
 
 impl Fonts {
-    fn new(game: &mut Game) -> Self {
+    /// The four atlases the sheet draws from (the body font's two, the icon font's two), read
+    /// from the game data; an error if one isn't in it.
+    fn new(game: &mut Game) -> Result<Self, String> {
         let mut atlases = HashMap::new();
         for id in [fonts::BODY12.atlas, fonts::BODY16.atlas, hints::ICON_ATLAS, panels::ICON12_ATLAS] {
             match game.texture_rgba(id) {
                 Some((w, h, px)) => {
                     atlases.insert(id, Atlas { w: w as i32, h: h as i32, px });
                 }
-                None => eprintln!("prompt sheet: texture h_{id:08x} isn't in the game data"),
+                None => return Err(format!("texture h_{id:08x} isn't in the game data")),
             }
         }
-        Fonts { atlases }
+        Ok(Fonts { atlases })
     }
 
+    /// An atlas by its texture name: `new` has checked every one the records and icon tables name
+    /// (the body records are on h_e4e4d2f4 and h_f09bc36b, the icons on h_0b630034 and h_0e233fad).
     fn atlas(&self, id: u32) -> &Atlas {
-        self.atlases.get(&id).unwrap_or_else(|| panic!("the texture h_{id:08x} is needed for the sheet"))
+        &self.atlases[&id]
     }
 
     /// A character's cell in a record (None out of its range).
@@ -434,6 +440,7 @@ enum Style {
     Bracketed,
 }
 
+/// The candidates in the sheet's column order, with their names on it.
 const STYLES: [(Style, &str); 3] = [(Style::Outlined, "outlined cap"), (Style::Filled, "filled cap"), (Style::Bracketed, "bracketed")];
 
 /// The two sizes a prompt has: a hint line's and a legend's.
@@ -460,18 +467,23 @@ struct Look {
     /// the cap's top below the line's text cell's top: so its middle is the pad glyph's middle
     /// (the hint disc: cell 3 down, 22 tall; the legend disc: 1 down, 17 tall)
     cap_top: f32,
-    /// the room left and right of a name inside a cap
+    /// the room left and right of a name inside a cap (the demo's own, a guess judged on the sheet)
     pad_x: f32,
-    /// the corner radius
+    /// the corner radius (the demo's own, a guess judged on the sheet)
     radius: f32,
 }
 
 impl Look {
+    /// A hint line's numbers: the body font at 14 points, c0 d7 ff over 0a 0a 0a at half alpha
+    /// (`hints::TEXT_COLOUR`, `SHADOW_COLOUR`), a cap 20 tall (the line pitch), 4 down. `pad_x` and
+    /// `radius` are the demo's own choices (the game has no cap), judged on the sheet.
     fn hint() -> Self {
         Look { size: Size::Hint, rec: &fonts::BODY14, text: rgb(hints::TEXT_COLOUR), dark: rgb(hints::SHADOW_COLOUR),
                shadow: (rgb(hints::SHADOW_COLOUR), HINT_SHADOW_SHARE), cap_h: 20.0, cap_top: 4.0, pad_x: 6.0, radius: 4.5 }
     }
 
+    /// A legend's numbers: the body font at 12 points, 153 209 251 over opaque black, a cap 17 tall
+    /// (the 12-point disc's cell), 1 down. `pad_x` and `radius` are the demo's own choices.
     fn legend() -> Self {
         Look { size: Size::Legend, rec: &fonts::BODY12, text: rgb(LEGEND_COLOUR), dark: rgb(LEGEND_SHADOW), shadow: (rgb(LEGEND_SHADOW), 1.0),
                cap_h: 17.0, cap_top: 1.0, pad_x: 5.0, radius: 4.0 }
@@ -487,6 +499,7 @@ impl Look {
         table.iter().chain(arrows.iter()).find(|g| g.0 == c).map(|&(_, a, b, c, d, e, f, g)| (a, b, c, d, e, f, g))
     }
 
+    /// The icon font's atlas at this size: h_0b630034 (16 points) or h_0e233fad (12).
     fn icon_atlas(&self) -> u32 {
         if self.size == Size::Hint { hints::ICON_ATLAS } else { panels::ICON12_ATLAS }
     }
@@ -621,10 +634,9 @@ impl Fonts {
                 c.shape(x, cap_y, bw, bh, &|u, v| (f(u, v), 0.0), ink, blank, 1.0);
             }
             Face::FontArrow(d) => {
-                if let Some((u0, v0, u1, v1, offset, gw, _)) = look.icon(d.letter()) {
+                if let Some((u0, v0, u1, v1, ..)) = look.icon(d.letter()) {
                     // the arrow at its own size (the game's glyph), its ink centred in the cap
                     let a = self.atlas(look.icon_atlas());
-                    let _ = (offset, gw);
                     // (scaled to sit inside the cap: its own cell is as tall as the cap)
                     let k = (look.cap_h - 6.0) / (v1 - v0);
                     let (aw, ah) = ((u1 - u0) * k, (v1 - v0) * k);
@@ -643,17 +655,20 @@ impl Fonts {
     }
 
     /// A whole line: `parts` from `x`, its text cell's top at `y`, in a style. The game's own
-    /// layout (`hints::layout`): the words, the item, the gap of 4, the words. Bracketed names
+    /// layout (`hints::layout`): the words, the item, the gap (`hints::GLYPH_GAP`), the words; after a pad glyph in a legend the words start `LEGEND_WORD_IN` from the line's start. Bracketed names
     /// are part of the words. Returns the line's width.
     #[allow(clippy::too_many_arguments)]
     fn line(&self, c: &mut Canvas, look: &Look, style: Style, parts: &[Part], x: f32, y: f32) -> f32 {
         let mut pen = x;
         let mut gap = false;
+        let mut after_legend_glyph = None;
         for p in parts {
             match p {
                 Part::Words(w) => {
-                    if gap && !matches!(style, Style::Bracketed) {
-                        pen += CAP_GAP;
+                    if let Some(start) = after_legend_glyph.take() {
+                        pen = start + LEGEND_WORD_IN;
+                    } else if gap && !matches!(style, Style::Bracketed) {
+                        pen += hints::GLYPH_GAP;
                     }
                     gap = false;
                     let text = w.trim_start();
@@ -662,6 +677,9 @@ impl Fonts {
                     pen += self.text(c, look.rec, text, pen, y, look.text, Some(look.shadow));
                 }
                 Part::Key(face, bracket) => {
+                    if matches!(face, Face::Pad(_)) && look.size == Size::Legend {
+                        after_legend_glyph = Some(pen);
+                    }
                     pen += self.item(c, look, style, *face, *bracket, pen, y);
                     gap = true;
                 }
@@ -687,11 +705,10 @@ struct Panel {
 /// The three whole lines of the ticket: two hint lines and a legend, with the game's glyph
 /// letters for the pad version ("Press [START] for game options.", "Hold [X] to activate
 /// panel.", "[A] Accept") and the demo's keys for the others.
-fn lines(pad: bool, style: Style) -> [(Size, Vec<Part>); 3] {
+fn lines(pad: bool) -> [(Size, Vec<Part>); 3] {
     let key = |face: Face, bracket: &'static str, pad_letter: char| {
         if pad { Part::Key(Face::Pad(pad_letter), None) } else { Part::Key(face, Some(bracket)) }
     };
-    let _ = style;
     [
         (Size::Hint, vec![Part::Words("Press "), key(Face::Label("Esc"), "[Esc]", 'G'), Part::Words(" for game options.")]),
         (Size::Hint, vec![Part::Words("Hold "), key(Face::Label("E"), "[E]", 'C'), Part::Words(" to activate panel.")]),
@@ -701,8 +718,14 @@ fn lines(pad: bool, style: Style) -> [(Size, Vec<Part>); 3] {
 
 /// Draw the whole sheet and save it. Returns the picture's size in pixels.
 pub fn run(game: &mut Game, out: &std::path::Path) -> Result<(usize, usize), String> {
-    let scale: f32 = std::env::var("BF_PROMPT_SHEET_SCALE").ok().and_then(|s| s.parse().ok()).filter(|s: &f32| *s >= 1.0).unwrap_or(2.0);
-    let f = Fonts::new(game);
+    // (a scale that isn't a number from 1 to 8 is an error, not a quiet default: a huge one would ask
+    // for a canvas of gigabytes)
+    let scale = match std::env::var("BF_PROMPT_SHEET_SCALE") {
+        Ok(v) => v.parse::<f32>().ok().filter(|s| s.is_finite() && (1.0..=8.0).contains(s))
+            .ok_or_else(|| format!("BF_PROMPT_SHEET_SCALE={v} isn't a number from 1 to 8"))?,
+        Err(_) => 2.0,
+    };
+    let f = Fonts::new(game)?;
     let (hint, legend) = (Look::hint(), Look::legend());
     let keys = keys();
 
@@ -737,8 +760,8 @@ pub fn run(game: &mut Game, out: &std::path::Path) -> Result<(usize, usize), Str
     let panel_h = MARGIN + title_h + lines_h + key_h + 16.0 + pad_h + MARGIN;
     let mut c = Canvas::new(panel_w * 2.0, panel_h, scale);
 
-    for (n, panel) in [Panel { x: 0.0, bg: rgb(DARK_BG), label: rgb(LABEL_ON_DARK), title: "on a dark background" },
-                       Panel { x: panel_w, bg: rgb(BRIGHT_BG), label: rgb(LABEL_ON_BRIGHT), title: "on a bright background" }].iter().enumerate() {
+    for panel in [Panel { x: 0.0, bg: rgb(DARK_BG), label: rgb(LABEL_ON_DARK), title: "on a dark background" },
+                       Panel { x: panel_w, bg: rgb(BRIGHT_BG), label: rgb(LABEL_ON_BRIGHT), title: "on a bright background" }].iter() {
         c.fill(panel.x, 0.0, panel_w, panel_h, panel.bg, 1.0);
         let label = |c: &mut Canvas, rec: &'static Record, t: &str, x: f32, y: f32| f.text(c, rec, t, x, y, panel.label, None);
         let x0 = panel.x + MARGIN;
@@ -759,7 +782,7 @@ pub fn run(game: &mut Game, out: &std::path::Path) -> Result<(usize, usize), Str
             let gy = y + gi as f32 * (22.0 + 3.0 * ROW + 10.0);
             label(&mut c, &fonts::BODY12, name, x0, gy);
             let mut ly = gy + 22.0;
-            for (size, parts) in lines(pad, style) {
+            for (size, parts) in lines(pad) {
                 let look = if size == Size::Hint { &hint } else { &legend };
                 f.line(&mut c, look, style, &parts, x0 + 8.0, ly + if size == Size::Legend { 2.0 } else { 0.0 });
                 ly += ROW;
@@ -789,7 +812,7 @@ pub fn run(game: &mut Game, out: &std::path::Path) -> Result<(usize, usize), Str
             for (st, sz, w) in &cols {
                 if *st != Style::Bracketed || k.bracket.is_some() {
                     let look = if *sz == Size::Hint { &hint } else { &legend };
-                    f.item(&mut c, look, *st, k.face, k.bracket, cx, ry + if *sz == Size::Legend { 3.5f32.floor() } else { 0.0 });
+                    f.item(&mut c, look, *st, k.face, k.bracket, cx, ry + if *sz == Size::Legend { 3.0 } else { 0.0 });
                 }
                 cx += w;
             }
@@ -832,7 +855,6 @@ pub fn run(game: &mut Game, out: &std::path::Path) -> Result<(usize, usize), Str
                 ri += 1;
             }
         }
-        let _ = n;
     }
 
     // the picture, through Bevy's image type, which writes PNGs
