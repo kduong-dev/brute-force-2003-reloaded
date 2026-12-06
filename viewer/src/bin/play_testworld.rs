@@ -11,10 +11,13 @@
 //!    with tracks), mixed as the game mixes a level's (play.rs `music_mix`: the music, its
 //!    ambience bed under it, by the Types of the sound entries that play them). Left / Right: the
 //!    previous / next bank at once. The test map's own is m04_a's (TEST_MUSIC, #302), playing from
-//!    its start. **Shift+Enter (or Shift+click) opens a bank's tracks** (#398): every wave of the
-//!    bank with the Type of the sound entry that plays it (found by the wave's place in the bank
-//!    file, through the sound library's file records, as the game finds a sound's wave) and its
-//!    length; Up / Down pick, Enter plays one alone, looping, at its share of the music volume;
+//!    its start (under BF_NO_MUSIC its bed alone: that hook mutes the music only, #508; "off" here
+//!    is this menu's own switch and stops the whole mix, the bed too). **Shift+Enter (or
+//!    Shift+click) opens a bank's tracks** (#398): every wave of the bank with the Type of the
+//!    sound entry that plays it (found by the wave's place in the bank file, through the sound
+//!    library's file records, as the game finds a sound's wave) and its
+//!    length; Up / Down pick, Enter plays one alone, looping, at its share of its class's volume
+//!    (music under Music, a bed under Sound Effects, #508);
 //!    Esc or Backspace goes back to the banks. After the banks comes a group of five "bank tracks",
 //!    waves whose sound entries are named otherwise than the wave (`BANK_TRACKS`, #396): each
 //!    plays alone from its first bank, looping, the map's own music stopped first.
@@ -149,8 +152,9 @@ fn kind_word(kind: Option<u32>) -> &'static str {
     }
 }
 
-/// What a track picked alone plays as and at what share of the music volume (`music_mix`'s):
-/// "music x1.00", or "ambience x0.80" for a bed (`is_bed`).
+/// What a track picked alone plays as and at what share of its own class's volume (`music_mix`'s):
+/// "music x1.00" (the music class, under Music), or "ambience x0.80" for a bed (`is_bed`; the ambient class,
+/// under Sound Effects, #508).
 fn share_word(t: &BankTrack) -> String {
     if super::is_bed(t.kind, &t.name) { format!("ambience x{:.2}", super::AMBIENCE_VOLUME) } else { "music x1.00".to_string() }
 }
@@ -295,7 +299,7 @@ struct World {
     /// whether the map's start has been logged (BF_TOOLS_LOG)
     audited: bool,
     /// the music loading is the test map's own at its start (TEST_MUSIC): it comes in without a
-    /// message (nobody picked it)
+    /// message (nobody picked it), and under BF_NO_MUSIC without its music track (the bed plays)
     music_quiet: bool,
     /// the music menu's list of one bank's tracks, open on this bank with this pick (Shift+Enter
     /// on a bank, `BF_TEST_MUSIC=<s>,tracks:<level>`, #398); None while the list of banks shows
@@ -478,8 +482,9 @@ fn scan(schemas: SchemaSet, levels: Vec<String>) -> Scan {
 
 /// A map starts: the menus' state anew (nothing loading carries over), the level list (once a
 /// session) and the scan started; the level menu on this map. The test map's music (TEST_MUSIC)
-/// starts loading as the music menu loads a bank, and plays once it's in (`finish_loads`; not
-/// under BF_NO_MUSIC, and BF_MUTE loads and logs it but plays nothing, as with the menu).
+/// starts loading as the music menu loads a bank, and plays once it's in (`finish_loads`; under
+/// BF_NO_MUSIC its bed alone, as that hook mutes the music only, #508; BF_MUTE loads and logs it but
+/// plays nothing, as with the menu).
 fn start_map(mut world: ResMut<World>, mut lists: ResMut<Lists>, game: Res<GameData>, current: Res<CurrentMap>, mut text: ResMut<WorldText>) {
     *world = World::default();
     text.0.clear();
@@ -497,7 +502,7 @@ fn start_map(mut world: ResMut<World>, mut lists: ResMut<Lists>, game: Res<GameD
     world.level_pick = lists.levels.iter().position(|e| e.zone == current.0).unwrap_or(0);
     world.sky = if current.0 == "flat" { "none".into() } else { format!("{}'s own", current.0) };
     world.music = world.sky.clone();
-    if current.0 == "flat" && std::env::var("BF_NO_MUSIC").is_err() {
+    if current.0 == "flat" {
         world.music_loading = Some((TEST_MUSIC.into(), music_thread(TEST_MUSIC, game.0.schemas.clone())));
         world.bank = Some(TEST_MUSIC.into());
         world.music_quiet = true;
@@ -963,21 +968,27 @@ fn finish_loads(mut commands: Commands, mut world: ResMut<World>, mut lists: Res
         // (the test map's own at its start says nothing on screen: nobody picked it)
         let quiet = std::mem::take(&mut world.music_quiet);
         match load {
-            Ok(tracks) => {
+            Ok(mut tracks) => {
+                // (BF_NO_MUSIC mutes the music only, #508: the test map's own mix at its start comes in
+                // without its music track and its bed plays; a mix somebody picked plays whole)
+                if quiet && std::env::var("BF_NO_MUSIC").is_ok() {
+                    tracks.retain(|t| super::mix_class(t.2) != super::sound_classes::SoundClass::Music);
+                }
                 for e in &music {
                     commands.entity(e).despawn();
                 }
                 let names: Vec<String> = tracks.iter().map(|t| format!("{} {}", t.2, t.0)).collect();
-                // (BF_SOUND_LOG too: what plays, each track's share of the music volume, and
-                // whether BF_MUTE keeps it silent)
+                // (BF_SOUND_LOG too: what plays, each track's own share of its class's volume and how
+                // its gain is made, and whether BF_MUTE keeps it silent)
                 if log || std::env::var("BF_SOUND_LOG").is_ok() {
-                    let mix: Vec<String> = tracks.iter().map(|t| format!("{} {} x{:.2}", t.2, t.0, t.3)).collect();
+                    let sliders = super::sound_classes::Mix::from_settings(&settings);
+                    let mix: Vec<String> = tracks.iter().map(|t| format!("{} {} x{:.2} [{}]", t.2, t.0, t.3, super::sound_classes::describe(sliders, super::mix_class(t.2), t.3))).collect();
                     println!("test tools: music of {z}: {}{}", mix.join(", "),
                              if std::env::var("BF_MUTE").is_ok() { " (BF_MUTE: not played)" } else { ", looping" });
                 }
                 if std::env::var("BF_MUTE").is_err() {
                     for (_, wav, label, k) in tracks {
-                        super::spawn_music(&mut commands, &mut sources, settings.music, wav, label, k);
+                        super::spawn_music(&mut commands, &mut sources, super::mix_class(label), wav, label, k);
                     }
                 }
                 world.music = format!("{z}: {}", names.join(", "));

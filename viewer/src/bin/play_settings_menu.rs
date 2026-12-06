@@ -20,8 +20,9 @@
 //! turns the mouse's look: D4) and the main menu's OPTIONS line (play_menu.rs `OPTIONS_ABOUT`).
 //!
 //! The rows are `TABS`' (`Row`: a label, a control with its getter and setter on `Settings`, its
-//! descriptions): Music Volume (Audio) and AIMING (Gameplay) now; Settings 3-8 (#508-#513) add
-//! theirs there.
+//! descriptions): Master, Sound FX, Music and Speech Volume (Audio, #508: AUDIO PREFERENCES' two
+//! and the demo's own two, each heard as it moves, play_sound_classes.rs) and AIMING (Gameplay)
+//! now; Settings 4-8 (#509-#513) add theirs there.
 //!
 //! What the takes show the game's settings pages do (507-spec.md), and so the screen does:
 //!  * it opens at once, no slide and no fade but the title's typing (its first letter at +0.125 s)
@@ -136,19 +137,29 @@ const STEP: f32 = 0.05;
 /// the lit trough at alpha 0.39-0.42 over the panel.
 const LIT: [[u8; 4]; 2] = [[140, 140, 180, 255], [200, 200, 220, 100]];
 const UNLIT: [[u8; 4]; 2] = [[60, 60, 80, 255], [90, 90, 110, 160]];
-/// The panel under the slider as the game's segments are blended over it: take02's gaps between
-/// Sound FX's segments (the first row), 14.0-18.0 s, 21 68 114 on average (measured). The Xbox
+/// The panel under a slider as the game's segments are blended over it, by the row's place on the
+/// screen (its slot: 0 the first row shown): take02's gaps between Sound FX's segments (the first
+/// row), 14.0-18.0 s, 21 68 114 on average (measured), and between Music's (the second), 15 57 107
+/// (21.2 68.0 113.8 and 14.6 56.9 106.7 over 32 frames: the mean of the gap boxes, 306.4-308.0 of
+/// each 9.2 along the bar, 133-147 down the row). The Xbox
 /// blends the stored (sRGB) values, so a block's colour at its alpha is mixed with this in those
 /// values and drawn whole (`segment_colour`): the lit trough comes to 91 120 156 (take02 16.53:
 /// 95 119 153) and the unlit one to 64 82 111 (17.6, near its trough: 64 81 111). Bevy's own blend,
 /// in linear light, put the lit trough at 134 147 184, hardly below the peak (#507's review).
-/// The limits of one fixed colour (#507's third review): the movie behind the panel moves it ±5-15
+/// The panel darkens down the page (the game's page has two sliders, so its panel under the others
+/// isn't in a take): **the other slots are a fit**, the second slot's take-measured colour less the
+/// steps between this demo's own panel under each slot (the same texture over the same movie: 125
+/// capture frames of the OPTIONS screen, the same boxes in every slot; its first step, 0 to 1, comes to
+/// -4.8 -11.1 -2.4 against the take's -6.6 -11.1 -7.1): -3.3 -11.8 -7.9, +1.8 -8.4 -3.0, +4.1 -2.9
+/// +0.2 and -0.2 -4.9 -6.5 for the slots 2 to 5. With one colour for all, a fourth slider's lit
+/// trough would be 19 levels too bright in green (#508's four rows were what showed it: #507's note
+/// said the second row's would be 5 levels bright).
+/// The limits of fixed colours (#507's third review): the movie behind the panel moves them ±5-15
 /// levels under the bar (and the panel is about 10 levels brighter at the bar's left end), which
 /// the game's segments show through at their alpha; these are opaque, so they don't shimmer with
-/// it. And a second row's panel is darker, 15 57 107, so #508's second slider, mixed over this,
-/// will be about 5 levels bright at its trough. Blending the segments over the panel in the stored
-/// values as they are drawn (a material of their own) would settle both: a possible follow-up.
-const PANEL: [u8; 3] = [21, 68, 114];
+/// it. Blending the segments over the panel in the stored values as they are drawn (a material of
+/// their own) would settle that: a possible follow-up.
+const PANEL: [[u8; 3]; SHOWN] = [[21, 68, 114], [15, 57, 107], [11, 45, 99], [13, 37, 96], [17, 34, 96], [17, 29, 90]];
 /// The value beside a slider (the demo's own, D3: the game shows no number): left-aligned at x 488,
 /// on the row, in the control's style and the row's colours.
 const VALUE_AT: Vec2 = Vec2::new(488.0, 0.0);
@@ -195,12 +206,36 @@ pub(super) struct Tab {
     rows: &'static [Row],
 }
 
+/// Master Volume (the demo's own row, #508: the game has no master volume): `Settings::master`, every
+/// voice's multiplier, the menus' sounds and the movies' included (play_sound_classes.rs). The words are
+/// the demo's, in the game's style ("Sound FX Volume:", "Increase or decrease ...").
+const MASTER: Row = Row {
+    label: Say::Demo("Master Volume:"),
+    control: Control::Slider { get: |s| s.master, set: |s, v| s.master = v, show: percent },
+    about: &[Say::Demo("Increase or decrease the volume of everything.")],
+};
+/// Sound FX Volume (AUDIO PREFERENCES' first row: label h_f8ae19b4 "Sound FX Volume:", its slider
+/// h_f023ddf1, description h_18af5380 "Increase or decrease sound effect volume."):
+/// `Settings::sound_effects`, the sound-effect and ambient classes (the game's slider also sets
+/// speech, which has a row of its own here, #506's decision 3).
+const SOUND_EFFECTS: Row = Row {
+    label: Say::Game(0xF8AE_19B4),
+    control: Control::Slider { get: |s| s.sound_effects, set: |s, v| s.sound_effects = v, show: percent },
+    about: &[Say::Game(0x18AF_5380)],
+};
 /// Music Volume (AUDIO PREFERENCES' second row: label h_1c102f8f "Music Volume:", its slider
 /// h_199fed29, description h_1dab957f "Increase or decrease music volume."): `Settings::music`.
 const MUSIC: Row = Row {
     label: Say::Game(0x1C10_2F8F),
     control: Control::Slider { get: |s| s.music, set: |s, v| s.music = v, show: percent },
     about: &[Say::Game(0x1DAB_957F)],
+};
+/// Speech Volume (the demo's own row, #508: the game ties speech to Sound FX): `Settings::speech`,
+/// the speech class (the squad's chatter, the dialog lines). The words are the demo's, in the game's style.
+const SPEECH: Row = Row {
+    label: Say::Demo("Speech Volume:"),
+    control: Control::Slider { get: |s| s.speech, set: |s, v| s.speech = v, show: percent },
+    about: &[Say::Demo("Increase or decrease the volume of voices.")],
 };
 /// AIMING (PROFILE OPTIONS' first row: label h_046fc94b "AIMING:", its spinner h_1463ddf4 with
 /// STANDARD h_19b09350 and INVERTED h_fb3623f4): `Settings::aim_invert`. Its descriptions are the
@@ -217,7 +252,7 @@ const AIMING: Row = Row {
 /// capitals as OPTIONS' buttons are (the game's "Audio" h_fa62c085 and "Controls" h_f403ec07 are
 /// debug labels).
 pub(super) static TABS: [Tab; 5] = [
-    Tab { name: "AUDIO", rows: &[MUSIC] },
+    Tab { name: "AUDIO", rows: &[MASTER, SOUND_EFFECTS, MUSIC, SPEECH] },
     Tab { name: "VIDEO", rows: &[] },
     Tab { name: "GAMEPLAY", rows: &[AIMING] },
     Tab { name: "CONTROLS", rows: &[] },
@@ -826,6 +861,8 @@ pub(super) struct Described;
 pub(super) struct Segment {
     row: usize,
     lit: bool,
+    /// the row's place on the screen (0 the first shown): the panel under it (`PANEL`)
+    slot: usize,
 }
 /// One of the selected spinner's arrows.
 #[derive(Component)]
@@ -841,17 +878,19 @@ fn boxed(at: Vec2, size: Vec2) -> MenuItem {
 
 /// A segment's colour now: lit or unlit's first colour, or (its row selected) the bar's blocks'
 /// colour (FUN_000b2110, both colours and alpha), over the panel as the Xbox blends it (see PANEL).
-fn segment_colour(lit: bool, on: bool, bar: &Pulse) -> Color {
-    let [r, g, b] = over_panel(if lit { LIT } else { UNLIT }, on, bar);
+fn segment_colour(lit: bool, on: bool, bar: &Pulse, slot: usize) -> Color {
+    let [r, g, b] = over_panel(if lit { LIT } else { UNLIT }, on, bar, slot);
     Color::srgb_u8(r, g, b)
 }
 
-/// A segment's colour over the panel in the stored (sRGB) values (see PANEL): the block's colour at
-/// its alpha, the panel's at the rest; a block at its first colour (alpha 255) is that colour.
-fn over_panel([a, b]: [[u8; 4]; 2], on: bool, bar: &Pulse) -> [u8; 3] {
+/// A segment's colour over the panel in the stored (sRGB) values (see PANEL), in the row's slot: the
+/// block's colour at its alpha, the panel's at the rest; a block at its first colour (alpha 255) is
+/// that colour.
+fn over_panel([a, b]: [[u8; 4]; 2], on: bool, bar: &Pulse, slot: usize) -> [u8; 3] {
     let c = if on { bar.mix(a, b) } else { a };
     let k = c[3] as f32 / 255.0;
-    let mix = |i: usize| (c[i] as f32 * k + PANEL[i] as f32 * (1.0 - k)).round() as u8;
+    let panel = PANEL[slot.min(SHOWN - 1)];
+    let mix = |i: usize| (c[i] as f32 * k + panel[i] as f32 * (1.0 - k)).round() as u8;
     [mix(0), mix(1), mix(2)]
 }
 
@@ -959,8 +998,8 @@ fn row_nodes(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
                 for i in 0..SEGMENTS {
                     let x = CONTROL_X + i as f32 * (w + SEGMENT_GAP);
                     let lit = i < n;
-                    commands.spawn((super::super::hud::at(x, y, w, CONTROL_SIZE.y), BackgroundColor(segment_colour(lit, on, &clocks.bar)),
-                                    Segment { row: k, lit }, ChildOf(screen)));
+                    commands.spawn((super::super::hud::at(x, y, w, CONTROL_SIZE.y), BackgroundColor(segment_colour(lit, on, &clocks.bar, k - page.top)),
+                                    Segment { row: k, lit, slot: k - page.top }, ChildOf(screen)));
                 }
                 let (e, _) = campaign::line_in(commands, screen, &show(value), Vec2::new(VALUE_AT.x, y), Vec2::new(VALUE_WIDTH, CONTROL_SIZE.y),
                                                value_record, colour, Some(Color::BLACK), (0, 2));
@@ -1042,7 +1081,7 @@ pub(super) fn animate(time: Res<Time>, menu: Option<Res<Menu>>, mut clocks: ResM
         }
     }
     for (s, mut c) in &mut segments {
-        let want = segment_colour(s.lit, s.row == page.row, &clocks.bar);
+        let want = segment_colour(s.lit, s.row == page.row, &clocks.bar, s.slot);
         if c.0 != want {
             c.0 = want;
         }
@@ -1181,13 +1220,33 @@ mod tests {
         let mut trough = Pulse::START;
         trough.step(0.5);
         let near = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).all(|(&x, y)| (x as i32 - y as i32).abs() <= 4);
-        assert_eq!(over_panel(LIT, true, &Pulse::START), [140, 140, 180]);
-        assert_eq!(over_panel(UNLIT, true, &Pulse::START), [60, 60, 80]);
-        assert_eq!(over_panel(LIT, true, &trough), [91, 120, 156]);
-        assert!(near(over_panel(LIT, true, &trough), [95, 119, 153]));
-        assert_eq!(over_panel(UNLIT, true, &trough), [64, 82, 111]);
-        assert!(near(over_panel(UNLIT, true, &trough), [64, 81, 111]));
-        assert_eq!(over_panel(LIT, false, &trough), [140, 140, 180]);
+        assert_eq!(over_panel(LIT, true, &Pulse::START, 0), [140, 140, 180]);
+        assert_eq!(over_panel(UNLIT, true, &Pulse::START, 0), [60, 60, 80]);
+        assert_eq!(over_panel(LIT, true, &trough, 0), [91, 120, 156]);
+        assert!(near(over_panel(LIT, true, &trough, 0), [95, 119, 153]));
+        assert_eq!(over_panel(UNLIT, true, &trough, 0), [64, 82, 111]);
+        assert!(near(over_panel(UNLIT, true, &trough, 0), [64, 81, 111]));
+        assert_eq!(over_panel(LIT, false, &trough, 0), [140, 140, 180]);
+    }
+
+    /// The panel under a slider is by its place on the screen (`PANEL`, #508): the first two slots are
+    /// take02's two rows (21 68 114 and 15 57 107), the panel is darker in green with each slot down
+    /// the page, so a lit segment at its trough comes out darker down the page too (the same blend
+    /// over each slot's panel: 91 120 156 on the first, 88 113 151 on the second, 86 101 145 on the
+    /// fourth, where one colour would have given the fourth the first's 120), and a slot past the
+    /// last shown takes the last.
+    #[test]
+    fn the_panel_under_a_slider_is_by_its_slot() {
+        assert_eq!((PANEL[0], PANEL[1]), ([21, 68, 114], [15, 57, 107]));
+        assert!(PANEL.windows(2).all(|w| w[1][1] < w[0][1]), "{PANEL:?}");
+        let mut trough = Pulse::START;
+        trough.step(0.5);
+        assert_eq!(over_panel(LIT, true, &trough, 0), [91, 120, 156]);
+        assert_eq!(over_panel(LIT, true, &trough, 1), [88, 113, 151]);
+        assert_eq!(over_panel(LIT, true, &trough, 3), [86, 101, 145]);
+        assert_eq!(over_panel(LIT, true, &trough, SHOWN + 3), over_panel(LIT, true, &trough, SHOWN - 1));
+        // the first colours are opaque: the panel doesn't show in a row that isn't selected
+        assert_eq!(over_panel(LIT, false, &trough, 3), [140, 140, 180]);
     }
 
     /// The mouse on a slider (the spec's rule): the segment under the cursor and the ones before it.
@@ -1250,6 +1309,25 @@ mod tests {
         assert_eq!((next.music, next.aim_invert), (1.0, true));
     }
 
+    /// The Audio tab's four rows are Master, Sound FX, Music and Speech Volume, each a slider on its
+    /// own setting and no other (#508): moving one leaves the other three where they were, and each
+    /// shows as a percentage.
+    #[test]
+    fn the_audio_tab_has_a_slider_for_each_volume() {
+        let rows = TABS[0].rows;
+        assert_eq!(rows.len(), 4);
+        for (i, row) in rows.iter().enumerate() {
+            let Control::Slider { get, set, show } = row.control else { panic!("row {i} of Audio isn't a slider") };
+            let mut s = Settings::default();
+            set(&mut s, 0.35);
+            let mut moved = [s.master, s.sound_effects, s.music, s.speech].map(|v| v == 0.35);
+            assert_eq!(moved.iter().filter(|m| **m).count(), 1, "row {i} moves one setting");
+            assert_eq!((get(&s), show(get(&s))), (0.35, "35%".to_string()));
+            moved.rotate_left(i);
+            assert!(moved[0], "row {i} is the {i}th of master, sound_effects, music, speech");
+        }
+    }
+
     /// The tabs: AUDIO and GAMEPLAY have rows today, so they show, in TABS' order; all five's words
     /// fit across the panel's inside (to the description box's right edge, 530) with their gaps.
     #[test]
@@ -1267,7 +1345,7 @@ mod tests {
         let (mut menu, mut clocks) = (Menu::default(), Clocks::default());
         open(&mut menu, &mut clocks, 2.0, None);
         assert_eq!((menu.screen, menu.options), (Screen::Options, Page { tab: 0, row: 0, top: 0 }));
-        assert_eq!((clocks.pulses.len(), clocks.since, clocks.arrows), (1, 2.0, Pulse::START));
+        assert_eq!((clocks.pulses.len(), clocks.since, clocks.arrows), (TABS[0].rows.len(), 2.0, Pulse::START));
         open(&mut menu, &mut clocks, 3.0, Some(2));
         assert_eq!(menu.options.tab, 2);
         open(&mut menu, &mut clocks, 3.0, Some(1));

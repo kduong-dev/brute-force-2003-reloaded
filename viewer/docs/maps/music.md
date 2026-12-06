@@ -9,7 +9,12 @@
   `ambiencehellish-2ch` are music, `caspian_amb_mux_temp` too. The music loops at half volume with
   the bed under it at 80% of that; a bank without music plays all its beds. (**"Half volume" was the demo's constant 0.5; since #506 the
   volume is the `music` setting, default 1.0, the game's Music Volume: a track plays at the sound's own volume times it, so
-  at the default every level's music is twice as loud as it was.**) (The `amb` name rule
+  at the default every level's music is twice as loud as it was.**) **Since #508 a bed is Sound FX,
+  not music**, as in the game (its sound entry's Type `ambient`, class 2; the music banks hold 48 of
+  them): a bed plays at its own volume under the Sound Effects slider, a music track (Type `music`,
+  class 1) under Music, both under Master, all live ([sounds-and-test-hooks.md](../play/sounds-and-test-hooks.md)
+  "The sound classes"). The picker's and the fallback's mix puts the bed at `AMBIENCE_VOLUME` (0.8,
+  the demo's own) of its own volume, class 2. (The `amb` name rule
   survives only as the test tools' fallback for a wave no sound entry plays, `play.rs` `is_bed`; the
   game's 38 banks have none.) The pairs the test tools' music picker mixes:
 
@@ -23,7 +28,8 @@
   | sdm_m03 | caspian_action5 | amb_casp_04 |
   | sdm_m07 | ambiencehellish-2ch | amb_shad_int2 |
 
-  `BF_NO_MUSIC=1` turns it off, `BF_MUSIC_VOLUME=<0-1>` sets the level (the hook of the `music` setting, which the
+  `BF_NO_MUSIC=1` turns the music off (the tracks of Type `music`; the beds are Sound FX and keep
+  playing, the product owner's decision for #508), `BF_MUSIC_VOLUME=<0-1>` sets the level (the hook of the `music` setting, which the
   settings file holds: [settings.md](../settings.md)), and
   `BF_DUMP_MUSIC=<file.wav>` writes the track and exits.
 
@@ -33,8 +39,9 @@
   (the tutorial's: tutorial_01 from the start, stopped by a 168 s timer with a 3 s fade-out;
   caspian_tut_mellow1 in the mine field for 72 s; tutorial_02 when the gate has opened, for 238
   s; caspian_victory1 when the base is cleared). For such a level (`play_sound_triggers.rs`
-  `plays_music`) `setup` plays nothing itself: the triggers do, at the music volume times the
-  sound's own (the trigger's `volume`, else its library entry's: 0.8 for tutorial_01), with the
+  `plays_music`) `setup` plays nothing itself: the triggers do, at the sound's own volume (the
+  trigger's `volume`, else its library entry's: 0.8 for tutorial_01) times its class's slider and
+  Master (Music for a track, Sound Effects for a bed), with the
   trigger's fades ([triggers.md](../triggers/sound-and-dialog-triggers.md), "Sound- and dialog-triggers"). **One music
   track at a time** (#254, the game's 0x17eff0): a track (Type h_f92fb2b9) that starts while
   another still plays fades that one out over its fade-out as it fades in, and its own trigger
@@ -42,9 +49,10 @@
   before 168 s) mellow plays on past its 72 s until tutorial_02 replaces it at the gate, and
   tutorial_02 then past its 238 s until the victory sting replaces it. That is the game's own
   behaviour as its code reads; no take shows it (triggers.md, "One music voice"). The table above
-  is the bank's mix the test tools' music picker plays. Deathmatch plays no music-bank
-  track of the sound-triggers (play.rs `setup`, a demo choice from the first version), but for the
-  four sounds of the two maps below (#403). The ambience beds are the levels' outdoor and indoor sound-triggers (Types 2
+  is the bank's mix the test tools' music picker plays. Deathmatch plays no music track of the
+  sound-triggers (play.rs `setup`, a demo choice from the first version), but for the two maps'
+  music below (#403); **the ambience beds play there since #508** (Sound FX: the product owner's
+  decision). The ambience beds are the levels' outdoor and indoor sound-triggers (Types 2
   and 3): an outdoor bed (sdm_e40's light_bird_bed_1, sdm_e34's wind, m01_a's amb_ferix_06) is
   full while the player stands outdoors and down at its `volume` (15-35%) indoors, an indoor one
   (m09_c's amb_shrike_int_01) the other way (triggers.md, "Types 2-5").
@@ -86,26 +94,33 @@
   ("five tracks no level can play") took a sound's id for the hash of its wave's name, which is why
   it was wrong.
 
-* **Deathmatch music: sdm_e40 and sdm_m07 (#403, #398).** Deathmatch plays no music-bank track:
-  play.rs `setup` plays no mix and play_sound_triggers.rs `voices` silences the sound-triggers'
-  (the beds among them), the demo's own choice from its first version. The product owner asked for
-  Estuary Showdown and Cavern of Fire to keep their music, and `play_demo_music.rs` (`CHOICES`) is
-  the one named place that exempts four sounds, by sound id. **The tracks are the game's own**
-  (#403 first took them for the demo's: the shipped game plays both, as the previous bullet shows),
-  so what remains the product owner's choice is the exemption, not the tracks:
+* **Deathmatch music: sdm_e40 and sdm_m07 (#403, #398, #508).** Deathmatch plays no music: play.rs
+  `setup` plays no mix and play_sound_triggers.rs `voices` silences the sound-triggers' sounds of
+  the class music (Type `music`, class 1), the demo's own choice from its first version. The product
+  owner asked for Estuary Showdown and Cavern of Fire to keep their music, and `play_demo_music.rs`
+  (`CHOICES`) is the one named place that exempts two sounds, by sound id. **The tracks are the
+  game's own** (#403 first took them for the demo's: the shipped game plays both, as the previous
+  bullet shows), so what remains the product owner's choice is the exemption, not the tracks.
+  **The beds are not exempted any more**: since #508 a bed is Sound FX (class 2, Type `ambient`), and
+  only the class music is silenced, so every map's beds play in deathmatch and under `BF_NO_MUSIC`
+  (before #508 `CHOICES` named two beds as well, sdm_e40's light_bird_bed_1 and sdm_m07's
+  amb_shad_int2, because the silence took every sound of the music bank):
 
-  | Map | Sound | Track | Role |
+  | Map | Sound | Track | Class |
   |---|---|---|---|
   | sdm_e40 | h_10fb2011 | `creepy_estuary_mutant_01` | music (Type music, 102.6 s) |
-  | sdm_e40 | h_e59d5087 | `light_bird_bed_1` | bed (Type 2 trigger h_fa8c83e7: full outdoors, 15-35% indoors) |
   | sdm_m07 | h_e70fb918 | `ambiencehellish-2ch` | music (Type music, 155.0 s; takes the one music voice's slot, #254, not a bed's share) |
-  | sdm_m07 | h_0544355e | `amb_shad_int2` | bed (Type 0 trigger h_fa8c83e7 at vol 0.25) |
+
+  Their beds, which play with them: sdm_e40's `light_bird_bed_1` (h_e59d5087: Type 2 trigger
+  h_fa8c83e7, full outdoors, 15-35% indoors), sdm_m07's `amb_shad_int2` (h_0544355e: Type 0 trigger
+  h_fa8c83e7 at vol 0.5), both entries of Type `ambient`.
 
   * **Deathmatch** (a session, `BF_DEATHMATCH=1`, or an arena played alone): every other map's
-    music-bank tracks stay silent as before (sdm_e34's caspian_action20 "no music here"); on these
-    two maps `trigger_plays` lets the four sounds through and the map's own triggers play them at
-    their own volume and level. `BF_NO_MUSIC` silences everything, these too. Outside a deathmatch
-    session (a plain `BF_MAP=sdm_e40` run) nothing is silenced, so the triggers play the same.
+    music tracks stay silent as before (sdm_e34's caspian_action20 "no music here"); on these
+    two maps `trigger_plays` lets the two tracks through and the map's own triggers play them at
+    their own volume and level. `BF_NO_MUSIC` silences the music, these too, but not the beds.
+    Outside a deathmatch session (a plain `BF_MAP=sdm_e40` run) nothing is silenced, so the
+    triggers play the same.
   * **One music voice (#254).** Each map has one music trigger, so nothing is replaced; no
     deathmatch map has a match-end music.
   * **Logs.** A deathmatch session on these maps prints one line a row: `deathmatch music (#403, the
@@ -148,6 +163,17 @@
       deathmatch (the wind bed "would play", caspian_action20 "no music here"), the tutorial (the
       same 12 voices at the same times and volumes, tutorial_01 at 0.40) and m01_a (ferix_mellow1,
       amb_ferix_06 at 0), the logs differing only in the track names and places they now carry.
+    * **#508** (the same recipe with `BF_DEATHMATCH=1 BF_SETTINGS=none BF_CAPTURE_EVERY=1000
+      BF_CAPTURE_FRAMES=60`; the log's `vol` is the trigger's own volume now, where it was times the
+      demo's 0.5 before: the old 0.47 and 0.25 are 0.95 and 0.50): sdm_e40: voice 1 `light_bird_bed_1`
+      `[class ambient (2): ...]` "it would play, 99.7 s decoded" and voice 2
+      `creepy_estuary_mutant_01 (h_10fb2011)` vol 0.95 `[class music (1): ...]` "it would play,
+      102.5 s decoded"; sdm_m07: `amb_shad_int2` vol 0.50 (class ambient) "it would play, 88.4 s"
+      and `ambiencehellish-2ch (h_e70fb918)` vol 0.95 (class music) "it would play, 154.8 s"; sdm_e34:
+      the wind bed (class ambient) "it would play" and `caspian_action20` (class music) "BF_MUTE; and
+      silenced here: no music here", as before; sdm_e40 with `BF_NO_MUSIC=1` as well: the bed "it
+      would play", creepy "silenced here", and the `deathmatch music` line says `BF_NO_MUSIC, none
+      (the ambience beds still play)`.
     * `cargo test`: `audio::tests` (a music sound finds its bytes by its file record on a fixture
       bank whose entry is named otherwise than its wave; the bytes read at the record's offset and
       decoded by its format; and on the real data, five banks' every wave lands on one record with

@@ -186,10 +186,14 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       below the peak (#507's review). The limits of one fixed panel colour (#507's third review):
       the movie behind the panel moves it ±5-15 levels under the bar (and it is about 10 levels
       brighter at the bar's left end), which the game's segments show through at their alpha;
-      the demo's are opaque, so they don't shimmer with it. A second row's panel is darker
-      (15 57 107), so #508's second slider, mixed over the first row's 21 68 114, will be about 5
-      levels bright at its trough. Blending the segments over the panel in the stored (sRGB)
-      values as they are drawn (a material of their own) would settle both: a possible follow-up.
+      the demo's are opaque, so they don't shimmer with it. **The panel darkens down the page**:
+      take02's second slider (Music) has 15 57 107 under it, the first (Sound FX) 21 68 114, so
+      with one colour for the four AUDIO rows of #508 the fourth's lit trough was 19 levels too
+      bright in green. The colour is by the row's slot on the screen now (`PANEL`, one for each of
+      the six rows a tab shows: the slots 0 and 1 are take02's, 2 to 5 a fit from the steps
+      between the slots of the demo's own panel, the same texture over the same movie, labelled so
+      in its comment). Blending the segments over the panel in the stored (sRGB) values as they are
+      drawn (a material of their own) would settle the rest: a possible follow-up.
       Left / Right step 0.05 within 0-1,
       the change sound `h_1dffc5a1` each step; at an end nothing happens and nothing plays
       (0x109e20 doesn't take the press). take02: 20 lit at 1.0, 10 at 0.5, 1 at 0.05, none at 0.
@@ -228,7 +232,7 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       fading in with the screen; the echo carries on from where it was when the screen is made
       again for a change of row or value. The words are the demo's: AUDIO, VIDEO, GAMEPLAY, CONTROLS,
       LANGUAGE. A tab without rows isn't shown, nor the strip with fewer than two: today AUDIO
-      (Music Volume) and GAMEPLAY (AIMING). Q / E (the pad's LB / RB) open the tab before or after,
+      (four volumes) and GAMEPLAY (AIMING). Q / E (the pad's LB / RB) open the tab before or after,
       round, with the move sound: the rows swap at once, the first row selected with its pulse at
       the peak, the description fading in again, the title not typing again.
     * **The value beside a slider** (D3): "50%", left-aligned at x 488 on the row, in the control's
@@ -260,11 +264,18 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   * **The rows** are `TABS` in `play_settings_menu.rs`: a `Row` is a label (`Say`, the game's
     string or the demo's words), a control (`Control::Slider { get, set, show }` or
     `Control::Spinner { choices, get, set }`, the getter and setter on `Settings`) and its
-    descriptions (one, or one per spinner value). Settings 3-8 (#508-#513) add their rows there.
-    Today: **Music Volume** (AUDIO PREFERENCES' row: label `h_1c102f8f`, description `h_1dab957f`;
-    `Settings::music`) and **AIMING** (PROFILE OPTIONS' first row: label `h_046fc94b`, STANDARD
-    `h_19b09350` / INVERTED `h_fb3623f4`; `Settings::aim_invert`). The menu's music doesn't follow
-    the slider while it plays (it reads the setting as a track starts; the live change is #508's).
+    descriptions (one, or one per spinner value). Settings 4-8 (#509-#513) add their rows there.
+    Today, AUDIO (#508: the volumes are live, [settings.md](settings.md)): **Master Volume** (the
+    demo's own: "Master Volume:" / "Increase or decrease the volume of everything."; the game has
+    no master), **Sound FX Volume** (AUDIO PREFERENCES' first row: label `h_f8ae19b4`, description
+    `h_18af5380` "Increase or decrease sound effect volume."; `Settings::sound_effects`), **Music
+    Volume** (label `h_1c102f8f`, description `h_1dab957f`; `Settings::music`) and **Speech
+    Volume** (the demo's own: "Speech Volume:" / "Increase or decrease the volume of voices."; the
+    game's Sound FX slider sets speech too); and GAMEPLAY: **AIMING** (PROFILE OPTIONS' first row:
+    label `h_046fc94b`, STANDARD `h_19b09350` / INVERTED `h_fb3623f4`; `Settings::aim_invert`). A
+    slider moved changes the voices that are playing within the frame, the menu's own music (the
+    Music class) and its sounds and movies (Master only) included
+    ([play/sounds-and-test-hooks.md](play/sounds-and-test-hooks.md) "The sound classes").
 * **SELECT MISSION.** A carousel of the mode's maps (previous, current outlined, next) with the
   map's name, planet and description. The level list (`common/campaign-bf.xmb`) gives each map
   its kind (`Type`): `h_120785ef` deathmatch (the 7 arenas, mp*), `h_efb18d28` squad deathmatch
@@ -364,7 +375,7 @@ stepping its own value by one (the map carousel scrolling), sends `h_ebf26601` (
 | SELECT MISSION | the panel h_e462c760 (7 splash_screen textures at alpha 180, at (66, 50)); the carousel's arrow h_158f87c1 stretched to 20 × 128 (the right one mirrored); title 153 209 251 in the heading font, no outline, typed; map name 153 209 251 (body font 16 pt); recommended players (dm-data `h_0398b8bf` min/max, `Recommended for %d - %d players.`; none on the squad deathmatch maps), planet and description 148 198 149 (14 pt) |
 | Loading screen | game-options' LOADING menu (`h_f6551df5`): a 256 × 256 ring at (192, 112) on black, four mirrored quarters of `h_06477be9` or `h_1ec0f086` (the ring with its big blocks on the diagonals / on the axes), shown in turn every 0.1 s (a capture), "LOADING" (`h_0f28682d`) in the heading font, no movie or music. Shown while the map loads, and (#311) on past it as the cover until the level's render pipelines have compiled |
 | Layout | game-options' item positions: words right-aligned in boxes ending at x 279 (main menu tops 100, 160, 220 (80 tall), then 320, 380 in the game; the demo's five one-line entries at 100, 160, 220, 280, 340: see Layout above); logo at its own 512 × 256 (title (194, 106), main (194, 18)); description box (312, 240) |
-| OPTIONS | OPTIONS (`h_fdbbd519`: panel, typed title, A / B legends, its buttons' style `h_ea5acf71` for the tabs) and PROFILE OPTIONS (`h_edfe1721`: the rows' grid and styles `h_f0430e46` / `h_f6c52bd1`, the description line `h_ff94ee41`, the X legend `h_e60f5016`); the slider's and the spinner's look from the code (FUN_00109bd0, 0x10c410: above); the rows' words from the string table (`h_1c102f8f` Music Volume:, `h_1dab957f`, `h_046fc94b` AIMING:, `h_19b09350`, `h_fb3623f4`) |
+| OPTIONS | OPTIONS (`h_fdbbd519`: panel, typed title, A / B legends, its buttons' style `h_ea5acf71` for the tabs) and PROFILE OPTIONS (`h_edfe1721`: the rows' grid and styles `h_f0430e46` / `h_f6c52bd1`, the description line `h_ff94ee41`, the X legend `h_e60f5016`); the slider's and the spinner's look from the code (FUN_00109bd0, 0x10c410: above); the rows' words from the string table (`h_f8ae19b4` Sound FX Volume:, `h_18af5380`, `h_1c102f8f` Music Volume:, `h_1dab957f`, `h_046fc94b` AIMING:, `h_19b09350`, `h_fb3623f4`; Master's and Speech's are the demo's) |
 | MULTIPLAYER submenu | CAMPAIGN TYPE's items (game-options `h_f9728897`: panel `h_ff6b96da`, typed title, the first two buttons and their descriptions, A / B legends; not its two heading bands), their places, styles, animations and sounds; the demo's own words for the title and the main menu's entry (`Say::Demo`), the game's for DEATHMATCH (`h_f4475e09`), SQUAD DEATHMATCH (`h_0e51acdd`) and their descriptions (`h_163f7c9d`, `h_1e9ff6eb`) |
 | Animations | translation-anim: items slide in from y 240 (0.25 s); color-anim `h_17494bb2`: fade in (0.5 s), its colour run from 0 0 0 0 up to the item's, red, green, blue and alpha together (so a text darkens as well as clears: #507's D7, `fade_level`); select-anim: the selected word's echo grows (from the word's middle) to 1.7× and fades from alpha 150 in 50 185 250 (0.5 s), then pulsing every 0.3 s while the word stays selected or hovered; the logo slides up from the title's place into the main menu; panel titles type out (0.125 s a letter, the first at +0.125 s, each letter clicking: #507); their sounds `h_e8ace091` / `h_e1abd007` (splash_screen) |
 | Logo, title bar | splash_screen textures h_f1e0ac39, h_190a4ea7 |
@@ -576,12 +587,27 @@ what tells.
   pulses now come every 5 frames through every change of row or value, where the screen made
   again had moved them up to a frame. The sound log gives each menu sound with its volume (the
   40 slider steps `1dffc5a1 vol 0.85`).
+* **The four volume rows** (#508; `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=<a file with the four
+  volumes at 0.35> BF_MENU_PRESS="a@0.5;down@1.0;down@1.5;down@2.0;a@2.5;down@5.0;down@7.0;down@9.0"
+  BF_MENU_FRAMES=215 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=215`): the AUDIO tab with Master, Sound FX,
+  Music and Speech Volume, each with its slider (7 of 20 segments lit) and "35%", the selected one
+  bright and the others dim, its description beneath: frames 45, 75, 110 and 140 select the four
+  in turn ("Increase or decrease the volume of everything.", "... sound effect volume.", "...
+  music volume.", "... the volume of voices."). **The panel under the bars by slot**: the gaps
+  between take02's segments, measured again for #508 (the Sound FX row's 21.2 68.0 113.8 and the
+  Music row's 14.6 56.9 106.7) are the first two colours of `PANEL`; the demo's third and fourth
+  rows take the slots 2 and 3's, a fit that no take shows (its comment says how it was made). The
+  demo's second row (Sound FX, at slot 1) at its trough, cropped beside take02's Music row at its
+  trough at the same scale: the bar dims over a panel of the same darkness as the take's, as the
+  first row does against take02's Sound FX. The order is the demo's choice: Master first, the
+  game's two rows in the game's order (Sound FX, Music), the demo's Speech last.
 * Unit tests (`cargo test --bin bf_play`): `menu::options` (six rows above the description; the
   repeat's waits and, at 30 frames a second, its steps 8, 7, 6, 6, 5, 4, 3, 3, 2 frames apart, as
   take02b's log has them; the wrap and the scrolling; the slider's twentieths, its silent ends and
   its lit test; the slider's colours over the panel at the peak and the troughs; the segment a
   click lights; the spinner's wrap both ways; the mouse's hit boxes; the rows' getters and
-  setters; the strip within the panel; the first tab with rows; a tab's timer and echo anew),
+  setters; the strip within the panel; the first tab with rows; a tab's timer and echo anew; the
+  AUDIO tab's four sliders by their keys; the panel by the row's slot),
   `menu::campaign` (the typing's letters and clicks by the frame, none again for a screen made
   again and none on a step back, the fade's colour, the echo carried across a rebuild),
   `menu::tests::b_up_the_menu_tree_is_a_step_back`,

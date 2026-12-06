@@ -104,7 +104,10 @@ dialog-trigger's 0x3952a0 (FUN_00206cb0, 0x206d20, 0x206ee0), the world's dialog
   [faces.md](../faces.md), "Lip-sync"). The world's dialog queue has no speaker and moves no face.
   With no such character in the world an entry does nothing, not even counted.
 * **Music**: a level's music bank's tracks are its sound-triggers' sounds (resource-type 2), played
-  through the music volume and marked as the level's music ([maps.md](../maps/music.md), "Music").
+  at the trigger's own volume times the Music slider and Master (a bed of the bank, Type
+  "ambient", under Sound Effects instead: every voice of a sound-trigger takes its sound's class,
+  [sounds-and-test-hooks.md](../play/sounds-and-test-hooks.md) "The sound classes", #508) and
+  marked as the level's music ([maps.md](../maps/music.md), "Music").
   A track is found as the game finds it (#398): the sound id leads to its file's record, whose
   offset and size are the track's bytes in `data/sounds/<level>.xwb` (FUN_0017bf40, FUN_00183710),
   whatever the wave is called (the sound id is the hash of the sound *entry's* name: sdm_e40's music
@@ -124,7 +127,7 @@ dialog-trigger's 0x3952a0 (FUN_00206cb0, 0x206d20, 0x206ee0), the world's dialog
   new one's fade-in), and **its own trigger loses it**: its later STOP, volume, pause and move
   find no voice and do nothing. The tracks don't share a stream (the pool has 8, FUN_00182120 at
   0x17f999; FUN_001822d0 takes a free one): this is the only rule that keeps two from playing.
-  The beds (Type "ambient", class 0) play under the music untouched. This is the game's own
+  The beds (Type "ambient", class 2) play under the music untouched. This is the game's own
   behaviour read from the code; no take has a track starting while another plays. In the
   tutorial:
   * the mine field's circle before timer525's 168 s: tutorial_01 fades out over its 3 s as
@@ -160,7 +163,8 @@ dialog-trigger's 0x3952a0 (FUN_00206cb0, 0x206d20, 0x206ee0), the world's dialog
 Test hooks: `BF_TRIGGER_LOG=1` lists every sound- and dialog-trigger at the start (its sound and
 length, how it plays) and logs what each does (plays, stops, queues, has played, says, the level
 a Type 2-5 one heads to); `BF_SOUND_LOG=1` logs each of their voices as it starts and stops (its
-volume now and in full, where, its distances, also under `BF_MUTE`); either logs the listener
+volume now and in full, where, its distances, its class and how its gain is made (`[class ambient
+(2): own 1.00 x sound_effects 0.80 x master 0.50 = gain 0.40]`, #508), also under `BF_MUTE`); either logs the listener
 going indoors or out, a music voice replacing another ("replaces the music voice N") and each
 act on a handle the replace erased ("stop dropped"); `BF_MUTE=1` runs them without a voice; `BF_TRIGGER_FIRE` fires them.
 
