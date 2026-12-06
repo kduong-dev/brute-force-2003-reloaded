@@ -57,14 +57,22 @@ the dash on a straight is **8.5**, and the demo's was too slow.
   the run's speed as the run is, and x0.8 more while it backs off (FUN_0012cb40's second 0.8, while
   char+0x800 is 0: `speed::AI_BACK_FACTOR`), 0.64 x the type's run without the follow's boost. A
   player's back run keeps its clip's root.
+* **A cutscene** (#499, `speed::cutscene_factor`; [nav/script-walks.md](../nav/script-walks.md) "Verified (#499)"):
+  while the world's cutscene bit is set, FUN_0012cb40's scripted branch moves every character with its brain
+  on by **its clip's root x char+0x720** (x and z), not by the type's speeds, the squad's 0.8 or FUN_0012c6c0
+  (the clips play at rate 1). char+0x720 is FUN_00048270's: the follow's 1.25 for an AI squad member at a run
+  or a dash, 1.0 at a stand, a walk and within 3.2 m of a 105's last point, and 1.0 for the character a player
+  controls and for the types of their own. So the AI squad runs a cutscene at 1.25 x its clips' root (Tex 6.0 m/s,
+  Flint 5.4, Hawk 6.1; the player's Brutus 4.5: m09_a's runs in the game, and take03's m09_x_intro callbacks
+  within 0.18 s). Outside a cutscene a script's walk of a held, controlled character is moved like an AI's
+  (0.8 x the type's run: a held character's controller is off), read from the code and unfilmed.
 * **Not done** (the walk and the ease are #350's): the walk, the crouch walk, the back steps and
   the side steps keep their clips' root (the game's walk follows the stick: #126 take07's "run" at a
   stick of 0.7 was the game's WALK, mot 47, at 3.5 m/s, Tex's type walk 3.6, where the demo's walk
   is the clip's 1.6); the velocity ease (4.5 a second, 7 slowing down: the demo's 0.2 s crossfade
   stands for it, so a run starts a little snappier and stops dead); the follow's states 5 and 6
   (the arrival's slow-down factor, the 1.5); Tex's berserk and Flint's sniper sets' run (their
-  own clips); a character of a type of its own (`enemies::enemy`: the test hooks' drive) and
-  cutscenes (scripted play moves everyone by the root, FUN_0012cb40's other branch). A jump keeps the ground speed
+  own clips); a character of a type of its own (`enemies::enemy`: the test hooks' drive). A jump keeps the ground speed
   (`last_velocity`), so a running jump is longer, and a grenade thrown on the run carries the
   thrower's speed (#161, play_grenade.rs `carry`: not checked against the game).
 * **Test hooks**: `BF_SPEED_LOG=1` prints, every 0.25 s, each running or dashing character: who

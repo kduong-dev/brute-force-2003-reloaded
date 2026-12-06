@@ -40,9 +40,19 @@ this page says what the demo does with it and what was checked.
   brain stands 0.3 s, walks 1.0 s and then moves at the event's mode**. m09_b's marine is one (spawned in
   the tick of his 105).
 * **The speed**: while the world's cutscene bit is set (a script's 122, cleared by its 123) a character with
-  an active brain moves by the clip's root displacement (FUN_0012cb40); once it clears, by its type's speeds
-  (FUN_0012c6c0). m09_b's marine goes at the clip's 4.73 m/s to the 123 at 9.0 s and at the type's 5.5 m/s
-  after it (marine-answer.md §1.4).
+  an active brain moves by **the clip's root displacement times char+0x720** (FUN_0012cb40's scripted branch,
+  0x12cc47-0x12cc94: x and z, no type speeds, no squad 0.8, no FUN_0012c6c0, so the clip plays at rate 1
+  and its feet slide a quarter faster at 1.25); once the bit clears, by its type's speeds (FUN_0012c6c0).
+  m09_b's marine goes at the clip's 4.73 m/s to the 123 at 9.0 s and at the type's 5.5 m/s after it
+  (marine-answer.md §1.4). **char+0x720** is FUN_00048270's, which the AI update runs after the goal in every
+  brain mode, mode 7 included (0x1b3cd): for a squad brain the follow's speed record, 1.25 and on (the
+  follow, FUN_00020b10, sets it every update; the 105 changes the brain's mode, not its goal, so the record
+  stays as the follow left it) at a pace level above a walk, 1.0 at a stand, a walk and within 3.2 m of the
+  route's end; 1.0 for the character a player controls (FUN_00018150 puts its record off) and for a brain that
+  isn't a squad's (the record's enable byte is set only in FUN_00017b60's squad branch: the marine, the
+  ferals, the colonists keep the movement reset's 1.0). So an AI squad member runs a 105 at 1.25 x its clip's
+  root (Tex 6.0 m/s of a 4.81 root) and the player's character at 1.0 (take03's m09_x_intro; m09_a's squad,
+  "Verified (#499)").
 * **v2** is FUN_000255d0's character stage: it runs (the characters within 1.5 m and 90 degrees ahead push
   the direction) when v2 is 1 and is skipped when v2 is 0: FUN_001716e0 stores `v2 == 0` into bit 1 of
   brain+0x3c4, which FUN_000255d0 tests clear before that stage. (The code map's first reading had it the
@@ -85,8 +95,19 @@ this page says what the demo does with it and what was checked.
   fresh spawn, the held members of an opening) starts with 0.3 s of standing and 1.0 s at a walk; one still
   up from the follow (e34's Flint, warped 19 m away at 19.9 s) goes at once. Mode 1 (creep) puts the stick
   at nothing: a stand (the game's 0.01).
-* **The speed**: unchanged machinery: `speeds_of` returns none in a cutscene (the clip's root speed:
-  play_speed.rs), the type's once the 123 has cleared the bit (play_enemies.rs `steer`).
+* **The speed** (#499): `speeds_of` returns none in a cutscene, so the character moves by its clip's root, and
+  `step_player`'s root step multiplies it by `speed::cutscene_factor`, `Player::speed_boost` (char+0x720) for
+  every character but the controlled one; the type's speeds once the 123 has cleared the bit
+  (play_enemies.rs `steer`; a squad type at 0.8 x its speed x the factor, as the AI's run). The walk sets
+  the factor each frame after its move (`speed_factor`: `speed::record_boost` of the pace level, `Follow::record`
+  and the feelers' timer, 1.0 for the controlled character and for a type of its own), `stop` and a hand-over
+  (`orders::taken`: the record off, as FUN_00018150) put it back to 1.0. **Where the demo's order differs**
+  from the game's (`follow_ran`): the game's brain loop runs before its script manager in a world update
+  (FUN_000d9770 at 0xd9b4f, FUN_00174270 at 0xd9d18), so a squad member's follow has had an update, and set
+  its record, before the first script event that reaches it, where the demo's frame runs the script first and
+  its 0.0 119s of m09_a and m09_x_intro hold the members before the follow ever ran. A squad member (in FOLLOW
+  or WINGMAN) whose follow hasn't run when its walk begins is given the record that first update leaves, 1.25
+  and on (the log says so: "its follow hasn't run before the script took it").
 * **The arrival** (`arrived`): the route done ends the walk where the character stands within the radius
   (the log says how far it is from its last point), its walk and route cleared, its motion stopped, held
   until the script lets go of it. `end_pass` (the 105 case) and `let_go` and the hand-over to the player
@@ -128,7 +149,8 @@ point is) and, from `script_walk`, "<name>'s walk is done at (x, y, z), d m from
 pass says "its walk is cut where it stands, d m short of its last point". `BF_ROUTE_LOG=1` logs the route
 ("route (a 105's points) from ... : n entries"), the points reached, the stuck handling and the detours
 as for the squad's walks. `BF_GAIT_LOG=1` prints each walker's motion, speed and place every frame,
-**the marine and the ferals included** (a 105 walker is a route walker: `walks_routes`). With
+**the marine and the ferals included** (a 105 walker is a route walker: `walks_routes`), and since #499 its
+speed factor char+0x720 at the end of the line ("char+0x720 1.25"). With
 `BF_CAPTURE_EARLY=1` the frames 0-7 are all at sim time 0 and frame n is at (n - 7) / 15 s from then on
 (find the frame of a script time from `BF_MOVE_LOG=frame` or `BF_GAIT_LOG`, not as n / 15).
 
@@ -151,7 +173,7 @@ numbers are from `todo/232-campaign-cutscenes`)
   either build**. Main's four are done at 17.33 (Tex), 18.47 (Hawk), 18.73 (Brutus) and 20.00 s (Flint);
   the branch's at 18.20, 19.60 and 19.60 s, Tex, Brutus and Hawk within 2.0 m of their points, and Flint,
   who sets off at 15.33 s 20.6 m away, cut by the script's end at 20.07 s 4.0 m short (the stand and the
-  walk's start cost him about two seconds). The old note in
+  walk's start cost him about two seconds; #499's speed brings him to 2.2 m short, below). The old note in
   cutscenes.md ("two of its four 105 walks are given up stuck, 13.4 and 16.1 m short") no longer holds on
   main either, whose log has no stuck line for it.
 * **e34's opening against take01's arrivals** (`BF_MAP=e34`, the opening's own start): the branch's
@@ -168,7 +190,7 @@ numbers are from `todo/232-campaign-cutscenes`)
   6.5 / 8.0 / 9.5 / 10.0 s cut its four walks (take03 shows Brutus about 4.9 m and Hawk about 3.6 m
   short of their last points when they stand), which the demo doesn't do. On the way, Tex's blob in the take
   and the demo's feet log put the branch's Tex 0.5-0.8 s behind the take's at the same places (main's came
-  in about 1.5 s ahead of it, cutscenes.md); the gap is the run speed below.
+  in about 1.5 s ahead of it, cutscenes.md); the gap was the run speed (closed by #499, below).
 * **The other scripts** (acceptance 3; each with `BF_SCRIPT=<name>,1 BF_MAP=<map> BF_SCRIPT_LOG=1
   BF_ROUTE_LOG=1 BF_CAPTURE_EARLY=1`, 420 frames, against main): m09_c_startup's four runners (4 m)
   stand 0.9-1.0 m from their points at 28.2-28.7 s (main 27.0-27.7); e06_to_e10_briefing's two ferals
@@ -211,6 +233,64 @@ numbers are from `todo/232-campaign-cutscenes`)
   walk's twelve in play_script_walk.rs and play_script.rs's two walk tests, changed to the new walk: 124
   lib and 620 bf_play tests pass).
 
+**Verified (#499: the squad's cutscene run speed)** (2026-12-06, the branch against main cf6a157 built to
+`bf_main/bf_play_cf6a157.exe`; the logs at 60 fps, `BF_CAPTURE_FPS=60 BF_CAPTURE_EVERY=10000
+BF_CAPTURE_EARLY=1 BF_SCRIPT_LOG=1 BF_GAIT_LOG=1`, **`BF_CHARACTER=brutus` where the take's player is Brutus**:
+with Tex controlled, Tex runs at 1.0 and Brutus at 1.25, the game's rule and not take03; the script's time is
+the sim time plus about 0.03 s)
+
+* **m09_x_intro against take03's callbacks** (`BF_MAP=m09_x BF_CHARACTER=brutus`, the game's script log:
+  Tex's 105 at 0.1 s and its callback at 5.771 s, Flint's at 2.0 s and 8.624 s): the demo's walks are done
+  5.85 s (Tex) and 6.80 s (Flint) after their 105s, the game's 5.671 and 6.618 s: **0.18 s late each** (at 15 fps
+  0.13 and 0.12 s); main's were 1.13 and 1.31 s late (6.80 and 7.93 s). The run speeds are the clips' roots
+  x 1.25: Tex 5.99 m/s (root 4.81), Flint 5.42 (4.35), Hawk 6.14 (5.03), the factor 1.0 and the root for
+  Brutus, the player. Brutus and Hawk are cut by the game's 119 holds at 8.0 and 10.0 s, which the demo
+  doesn't do yet (#500), so no callback of theirs to compare. **The 0.0 119s hold Tex, Flint and Hawk in the
+  demo** (the spawns' acts run before the script in the demo's frame; the game's miss them, "no hit" in
+  take03's events), so their follow never ran and their record was none: the log's "its follow hasn't run
+  before the script took it" is `follow_ran` giving them the first update's record, 1.25 and on; without it
+  the factor stayed at 1.0. Frames at script seconds 3.5-7.5 against take03's (video v = 15.71 + 1.0403 x
+  script second): at 4.3, 4.6 and 4.9 s the branch's Tex comes toward the camera as the take's does (a stride
+  or less behind it at 4.3 s, the 0.18 s), where main's is still at mid distance at 4.9 s.
+* **m09_a's opening against the game's runs** (`todo/m09-axe-doors` take03 / log04 / log05, the level's own
+  start, `BF_CHARACTER=brutus`): the game's squad runs at Tex 5.9, Flint 5.4, Hawk 6.1 m/s and Brutus, the
+  player, 4.5, and its walks end about 2.0 m short, at 17.67 (Tex), 19.24 (Hawk), 19.59 (Brutus) and 20.09 s
+  (Flint). The demo: 6.04, 5.44, 6.30 and 4.55 m/s, within 2.1 m of the points at 17.63, 19.13, 19.50 and
+  20.15 s (done at 17.70, 19.20 and 19.55 s; main 18.22, 19.53 and 19.55). **Flint's gap**: main cut him 4.4
+  m short at the script's end (20.07 s); now he is 2.2 m short at it, the game's arrival being 2.0-2.08 m
+  from the point at 20.09 s, so he reaches his point: the missing quarter of his speed was the gap. The
+  demo's walks begin to move 0.29-0.33 s after the event and reach the run 1.37-1.39 s after it (the game's
+  first move 0.41-0.55 s, not changed here).
+* **m09_b startup** (`BF_MAP=m09_b BF_CHARACTER=brutus`): the four squad walks (one point, 6.5-7.8 m) are done
+  at 3.03 (Flint), 3.05 (Hawk), 3.20 (Tex) and 3.23 s (Brutus), main's 3.13, 3.13, 3.27 and 3.23: the three the AI
+  runs 0.07-0.10 s sooner, Brutus unchanged. The game's callbacks are 3.098 (Flint), 3.198 (Tex), 3.298
+  (Brutus) and 3.398 s (Hawk), spaced exactly 0.1 s, which no arrival times would be; the demo's four are
+  within 0.1 s of them but Hawk's, 0.3 s earlier (0.25 in main). The marine is the same (done at 10.70 s).
+* **e34, m01_a, m03_a_end: as #337 left them.** e34's opening (`BF_MAP=e34 BF_CHARACTER=brutus`, 28 s) and
+  m01_a's (`BF_MAP=m01_a`, 45 s): every line of the script, route and gait logs, every character's, is
+  identical to main's (the search's microseconds and the new column aside). m03_a_end (`BF_MAP=m03_a
+  BF_SCRIPT=m03_a_end,1`, 330 frames): the walks' lines are identical, and 326 of the 330 frames; the four
+  that differ (208, 209, 210, 212 / 213) are the LOADING cover's spinner, which differs the same way between two
+  runs of main.
+* **The other scripts** (`BF_SCRIPT=<name>,1`, against main): m09_c_startup, e16_startup, e05_start, e23_startup,
+  e06_to_e10_briefing and E01_Startup have the same lines as main (their runs are short, or the ferals': no
+  factor). m09_b_zone_out (the second run, Tex controlled): Hawk is done at 7.07 s (main 7.72), Flint at 7.58 (8.35),
+  Tex is cut 1.2 m short as in main, Brutus 4.7 m short (4.0). m09_x_level_over (outside a cutscene: below).
+  m09_A_levelover from the level's start (the squad isn't where its script finds it): the same stall at the
+  shut door in both, in another order. No take of these.
+* **m09_x_level_over, outside a cutscene** (`BF_MAP=m09_x BF_SCRIPT=m09_x_level_over,3`, Tex controlled; no
+  122, so the type's speeds move them): Brutus is done at 8.12 s (main 8.82), Hawk 8.23 (8.68), Flint is cut
+  16.2 m short as in main, and **Tex, the controlled character the script holds, 8.92 s (main 8.10)**: a held
+  character is moved through FUN_0012cb40 like the AI's, 0.8 x the type's run, FUN_0012cd10 using the stick's
+  speed (FUN_0012c6c0) only while the player's controller is on, which a script's hold switches off
+  (FUN_00174cd0, FUN_00129530). Read from the code, unfilmed.
+* **Regression against main, 90 frames each, 0 frames different**: `BF_MAP=tutorial` (the default start);
+  `BF_MAP=sdm_e34 BF_TEST_GOTO=0,0,0,-20 BF_TEST_FIRE=1`; `BF_MAP=e34 BF_TEST_GOTO=-53.56,30.81,-40,20`.
+  `cargo test`: 127 lib and 633 bf_play tests pass, six new (`a_squad_walker_runs_at_the_follows_record`,
+  `the_controlled_the_types_of_their_own_and_a_record_off_have_no_factor`,
+  `a_member_taken_before_its_follow_ran_has_the_first_updates_record`, `a_walk_takes_only_a_record_of_one_or_less`,
+  `a_cutscene_moves_an_ai_character_by_its_factor`, `the_follow_has_run_once_started_and_not_after_a_restart`).
+
 **Not done, and what is only a reading**
 
 * **The 0.3 s stand is a reading** (FUN_00058530's timer, the brain being new at the 105), checked
@@ -220,23 +300,24 @@ numbers are from `todo/232-campaign-cutscenes`)
   demo's members start from the record's own state at the 105 (a stand, for the held ones of the
   openings).
 * **A 119 hold cuts a walk, which the demo doesn't do** (12 of the 60 walks, in m09_x_intro,
-  m09_x_level_over and m09_b_zone_out, above). A follow-up ticket with the run speed below: adding the cut
-  is one call (`script_walk::stop`), but the demo's runners are slower than the game's, so cutting
-  m09_x_intro's walks at the game's times would leave Hawk and Flint much farther short than the take's
-  3.6 m. Lead for the code: FUN_0012cb40's scripted branch (0x12cc47-0x12cc94) takes the clip's root times
-  char+0x720 and has a zero move when brain+0x14 bit 1 is clear (0x12ccbe), which would be what the hold
-  does.
-* **The cutscene run speed** (a follow-up ticket). take03 has the four squad members running at 6.2-6.9
-  m/s (one stretch near 8; the tester's measure of Tex alone: about 6.0) where the demo's clip root is 4.8;
-  the marine, who isn't a squad type, matches the root. So m09_x_intro's arrivals are later than the take's
-  by 1.16 s (Tex) and 1.25 s (Flint) where main's were 0.23 and 0.38 s late (against the game's own
-  arrival callbacks, the script logs of the takes: Tex 5.771 s, Flint 8.624 s). The numbers fit the squad
-  type's speeds x 0.8 (a run 6.24, a dash 6.8), or the root x the follow record's 1.25 (FUN_00048270's
-  factor into char+0x720, FUN_0012cb40's cutscene branch), or the dash clip. The reviewer's lead:
-  FUN_0012cb40's scripted branch (0x12cc47-0x12cc94) multiplies the root by char+0x720, which
-  FUN_00048270 writes at 0x1b3cd while brain+0x440 is over 0. Don't shorten the 0.3 s stand to make
-  Flint arrive: m09_a's Flint, who sets off 20.6 m away, is cut 4.0 m short at the script's end for the
-  same reason (a follow-up ticket with the speed).
+  m09_x_level_over and m09_b_zone_out, above): #500. Adding the cut is one call (`script_walk::stop`), and
+  with the run speed (#499) the demo's runners are at the game's pace, so cutting m09_x_intro's at the game's
+  times should leave Hawk and Brutus short as the take shows (3.6 and 4.9 m). The code: FUN_0012cb40's scripted
+  branch (0x12cc47-0x12cc94) takes the clip's root times char+0x720 and has a zero move when brain+0x14 bit 1
+  is clear (0x12ccbe), which is what the hold does.
+* **The cutscene run speed is done (#499); what it still guesses.** (1) The demo's walks end **0.18 s after the
+  game's** in m09_x_intro (Tex and Flint), and m09_a's four come within 0.1 s either way: the start's phases
+  (the stand and the walk before the run) are the demo's reading, `Router::cap`'s ramp, and the first move
+  comes 0.1-0.2 s sooner than m09_a's game logs have it. (2) `follow_ran` stands in for the game's frame order
+  (above): the demo's script still holds Tex, Flint and Hawk at 0.0 in m09_x_intro where the game's 119s miss
+  them, so what they do before their 105s (idle in formation) is not the game's, and no frame of take03 before
+  3.0 s shows them. Moving the script after the AI would remove the stand-in and move every script by a
+  frame, which the first frames of the other openings would show. (3) A squad member that isn't walking a 105
+  but moves in a cutscene (a follower the script doesn't hold) gets its follow's factor too, as the game's
+  (`cutscene_factor` takes `speed_boost` of every character but the controlled one); no script of the data has
+  one. (4) The demo's stopgap walks (`Lines`, m03_a_end's four) keep main's speed, the clip's root. (5) A held,
+  controlled character moves by the AI's rule outside a cutscene (0.8 x the type's run, above): read from the
+  code, unfilmed (m09_x_level_over's four walks).
 * **The ledge pass** (a follow-up ticket). Not the missing jump steps: no m03_a_end route has a 0x1a
   take-off point. What m03_a_end's four walks (mode 4) lack is the game's 0x1b -> 0x1c pass (FUN_000267b0
   sets brain+0x3c4 bit 12 at the 0x1b point, the hinters let the walker through and it walks off the

@@ -3,8 +3,7 @@
 ## Not done
 
 * The script 105 walks are done since #337 ("The script walks", [script-walks.md](script-walks.md); what they still
-  lack is listed there: a 119's hold cutting a walk, jump points, v0's pause, the cutscene run speed of the squad
-  types). Of #336: the goals the demo's brain has no
+  lack is listed there: a 119's hold cutting a walk, jump points, v0's pause; the squad's cutscene run speed is done, #499). Of #336: the goals the demo's brain has no
   draw for (INVESTIGATE, GOTO, HIDE, SNIPE, SCOUT; GOAL_IDLE's route to an event's point, as no
   event posts one), ATTACK_VARY's state 2 (strafes, dodges, #26), the
   approach 3 to an event's point (+0x88 bit 13), the

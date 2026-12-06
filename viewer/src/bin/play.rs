@@ -2181,8 +2181,9 @@ fn move_log(p: &Player, l: &Loaded, dt: f32) {
 /// after its step: the gait and the action, whether it aims and fires, its view (the yaw its
 /// motion is picked against, play_avoid.rs `View`; "-" with none: a stand, a hold), its body and
 /// its commanded move (degrees, the demo's yaw: 0 down -z, positive to the left; "-" for no move),
-/// the case (`back`: FUN_001195c0's backward one), the speed its step made, where it is, and its
-/// clip layers (clip:weight), to count its gait changes and see its layers stack.
+/// the case (`back`: FUN_001195c0's backward one), the speed its step made, where it is, its
+/// clip layers (clip:weight), to count its gait changes and see its layers stack, and its speed
+/// factor char+0x720 (`Player::speed_boost`, #499) at the end of the line.
 fn gait_log(u: &Player) {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if u.controlled || !routes::walks_routes(u) || !*ON.get_or_init(|| std::env::var("BF_GAIT_LOG").is_ok_and(|v| v != "0")) {
@@ -2192,10 +2193,10 @@ fn gait_log(u: &Player) {
     let view = u.router.avoid.view.filter(|v| v.turned);
     let moved = u.router.avoid.moved;
     let layers: Vec<String> = u.layers.iter().map(|x| format!("{}:{:.2}", x.clip, x.weight)).collect();
-    println!("t={:.3} gait {}: {:?} {:?} aim {} fire {} view {} body {:.0} move {}{} step {:.2} m/s at ({:.2}, {:.2}) layers {} [{}]", u.sim_time, unit_name(u),
+    println!("t={:.3} gait {}: {:?} {:?} aim {} fire {} view {} body {:.0} move {}{} step {:.2} m/s at ({:.2}, {:.2}) layers {} [{}] char+0x720 {:.2}", u.sim_time, unit_name(u),
              u.gait, u.action, u.aim, u.fire, deg(view.map(|v| v.yaw)), u.yaw.to_degrees(), deg((moved != Vec2::ZERO).then(|| avoid::yaw_of(moved))),
              if view.is_some_and(|v| v.backing) { " back" } else { "" }, Vec2::new(u.last_velocity.x, u.last_velocity.z).length(), u.position.x, u.position.z,
-             u.layers.len(), layers.join(" "));
+             u.layers.len(), layers.join(" "), u.speed_boost);
 }
 
 /// BF_MOVE_LOG=frame (#270): the controlled character every frame once the ground loop has put
@@ -3480,10 +3481,13 @@ struct Player {
     /// char+0x640 and the use's state): the switch to the slot it goes to, then the drop-and-pickup
     /// clip
     gun_use: Option<weapon_pickups::GunUse>,
-    /// the value of its brain's speed record (brain+0x8a0 while its flag +0x89d is set), which
-    /// multiplies the AI's run and dash (FUN_00048270 into char+0x720; play_speed.rs): 1.0, and
-    /// `speed::FOLLOW_BOOST` while the squad's follow chases its leader at a run or a dash. Set by
-    /// the AI (`squad_ai`) and cleared before it each frame (`update_player`)
+    /// char+0x720, the value of its brain's speed record (brain+0x8a0 while its flag +0x89d is set)
+    /// as FUN_00048270 hands it on at its pace level: it multiplies the AI's run and dash
+    /// (play_speed.rs `ground_speed`) and, in a cutscene, the clip's root step (`cutscene_factor`):
+    /// 1.0, and `speed::FOLLOW_BOOST` while the squad's follow chases its leader at a run or a
+    /// dash, or a 105's walk (mode 7, which leaves the follow's record as it was) runs. Set by the
+    /// AI (`squad_ai`) and by a 105's walk (play_script_walk.rs `step`), and cleared before them
+    /// each frame (`update_player`); 1.0 for the controlled character (FUN_00018150)
     speed_boost: f32,
     /// its own world point and its brain's route (#335, play_routes.rs `Router`: char+0x24c and
     /// brain+0x930 with the fields the route code reads): kept for the controlled character and
@@ -8186,8 +8190,10 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         }
     } else {
         // (an enemy driven by the test hook, or sliding to a stop after, moves by its type's
-        // speeds, not its clip's root: play_enemies.rs)
-        let step = enemies::glide(p, scripted.as_ref(), dt).unwrap_or(facing * Vec3::new(delta.x, 0.0, delta.z));
+        // speeds, not its clip's root: play_enemies.rs. A cutscene moves everyone by the root times
+        // char+0x720, x and z alike, FUN_0012cb40's scripted branch: `speed::cutscene_factor`, #499)
+        let root_k = speed::cutscene_factor(p);
+        let step = enemies::glide(p, scripted.as_ref(), dt).unwrap_or(facing * Vec3::new(delta.x * root_k, 0.0, delta.z * root_k));
         p.position += step;
         if dt > 0.0 {
             p.last_velocity = step / dt;
