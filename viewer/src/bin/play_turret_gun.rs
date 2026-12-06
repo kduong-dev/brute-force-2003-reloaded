@@ -350,7 +350,7 @@ fn controls(pad: &Pad, now: f32, keys: &ButtonInput<KeyCode>, mouse: &ButtonInpu
 fn gunner(mut commands: Commands, mut ctl: ResMut<TurretControl>, mut pad: ResMut<Pad>, time: Res<Time>,
           (keys, mouse, motion, windows, pads): (Res<ButtonInput<KeyCode>>, Res<ButtonInput<MouseButton>>, Res<AccumulatedMouseMotion>,
                                                  Query<&Window, With<PrimaryWindow>>, Query<&Gamepad>),
-          aim_setting: Res<pause_menu::AimInvert>, turrets: Res<Turrets>, mut game: ResMut<GameData>,
+          settings: Res<Settings>, turrets: Res<Turrets>, mut game: ResMut<GameData>,
           mut ale: Option<ResMut<bf_viewer::ale_fx::AleAssets>>, (mut images, mut materials): (ResMut<Assets<Image>>, ResMut<Assets<StandardMaterial>>),
           (mut chance, mut bolt_state): (ResMut<GameRandom>, ResMut<BoltState>), mut player: ResMut<Player>,
           mut list: Query<(&mut Turret, &TurretHinges, &Transform, &mut TurretAim, &Children)>, parts: Query<&ModelPart>,
@@ -381,7 +381,7 @@ fn gunner(mut commands: Commands, mut ctl: ResMut<TurretControl>, mut pad: ResMu
     let zoom = s.zoom.max(1.0);
     let x = (right.x + left.x).clamp(-1.0, 1.0).powi(3);
     let y = (right.y + left.y).clamp(-1.0, 1.0).powi(3);
-    let sign = aim_setting.sign();
+    let sign = pause_menu::AimInvert(settings.aim_invert).sign();
     let (lo, hi) = turrets.pitch_range(&t).unwrap_or((-std::f32::consts::PI, std::f32::consts::PI));
     let pitch_to = |p: f32| turrets::wrap(p).max(lo).min(hi);
     aim.yaw = turrets::wrap(aim.yaw - x * dt / zoom);

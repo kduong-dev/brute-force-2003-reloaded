@@ -30,6 +30,12 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
   effects and the lights have stopped at the freeze. What keeps them moving wasn't traced.
   The front end's captures (`BF_MENU_PRESS` with `BF_CAPTURE`: `menu_NNN.png`, `brief_NNN.png`) are
   made to repeat the same way.
+* **A capture never touches the player's settings** (#506, `play_settings.rs`): a run with `BF_CAPTURE` (or `BF_BACKGROUND`,
+  `BF_DETERMINISTIC`, `BF_STATE_LOG`, or any `BF_TEST_*` / `BF_MENU_*` / `BF_END_*` hook) reads and writes no settings file and
+  runs on the defaults, the same on every machine (the system is asked for its language, and a test run ignores the answer),
+  unless `BF_SETTINGS=<file>` names one. **An agent's run with none of those markers must set `BF_SETTINGS=none`**, or it reads
+  the player's file. Checked: main's build against this one on the tutorial, e34 and sdm_e34, 90 frames each, with an empty
+  `APPDATA` and with a player's file in it: 0 frames differ ([settings.md](../settings.md)).
 * **What makes a run repeat** (`play_determinism.rs`): under `BF_CAPTURE` a run is made to repeat,
   with no switch to set. `BF_DETERMINISTIC=0` turns it off, to see how it was (1-4 and the app's
   clock below; the fixes of 6-8 stay, and the front end's and the match's clocks), and

@@ -13,7 +13,9 @@
 //!    saves them) whether the window is covered or not.
 //!  - `BF_WINDOW_MONITOR=<n>`: opens the window centred on monitor n (0-based, in the order the
 //!    system lists them), with or without `BF_BACKGROUND`. Unset, or past the last monitor
-//!    (bevy logs "Couldn't get monitor selected with: Index(n)"): the default position.
+//!    (bevy logs "Couldn't get monitor selected with: Index(n)"): the default position. It is the
+//!    hook of the `monitor` setting (play_settings.rs, #506): the settings file's `monitor` opens the
+//!    window there when the hook isn't set (not under `BF_BACKGROUND`, which reads no file).
 //!
 //! Without either variable nothing changes.
 
@@ -32,20 +34,17 @@ pub fn on() -> bool {
     *ON.get_or_init(|| std::env::var("BF_BACKGROUND").is_ok_and(|v| v.trim() != "0"))
 }
 
-/// `BF_WINDOW_MONITOR=<n>`: the monitor to open the window on (0-based), if set.
-fn monitor() -> Option<usize> {
-    std::env::var("BF_WINDOW_MONITOR").ok().and_then(|v| v.trim().parse().ok())
-}
-
-/// The demo's primary window. Under `BF_BACKGROUND` it's created unfocused, and on Windows
+/// The demo's primary window, on the monitor the settings name (`Settings::monitor`, whose hook is
+/// `BF_WINDOW_MONITOR`: 0-based, in the order the system lists them; none leaves it where the system
+/// puts it). Under `BF_BACKGROUND` it's created unfocused, and on Windows
 /// hidden, for `show_window` to show without activating it: bevy 0.16 creates every window with
 /// winit's default `active: true` (`Window::focused` isn't passed on at creation), and winit's
 /// first show of such a window is a `ShowWindow(SW_SHOW)`, which brings it to the front with
 /// focus.
-pub fn window() -> Window {
+pub fn window(monitor: Option<u32>) -> Window {
     let mut w = Window { title: "Brute Force".into(), ..default() };
-    if let Some(n) = monitor() {
-        w.position = WindowPosition::Centered(MonitorSelection::Index(n));
+    if let Some(n) = monitor {
+        w.position = WindowPosition::Centered(MonitorSelection::Index(n as usize));
     }
     if on() {
         // (hidden only where show_window can show it again)

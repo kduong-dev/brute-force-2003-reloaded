@@ -7,7 +7,9 @@
   `ambient` a bed), found by the wave's place in the bank file through the sound library's file
   records (see the next bullet), not by its name. The names mislead: `ambience19-2ch` and
   `ambiencehellish-2ch` are music, `caspian_amb_mux_temp` too. The music loops at half volume with
-  the bed under it at 80% of that; a bank without music plays all its beds. (The `amb` name rule
+  the bed under it at 80% of that; a bank without music plays all its beds. (**"Half volume" was the demo's constant 0.5; since #506 the
+  volume is the `music` setting, default 1.0, the game's Music Volume: a track plays at the sound's own volume times it, so
+  at the default every level's music is twice as loud as it was.**) (The `amb` name rule
   survives only as the test tools' fallback for a wave no sound entry plays, `play.rs` `is_bed`; the
   game's 38 banks have none.) The pairs the test tools' music picker mixes:
 
@@ -21,7 +23,8 @@
   | sdm_m03 | caspian_action5 | amb_casp_04 |
   | sdm_m07 | ambiencehellish-2ch | amb_shad_int2 |
 
-  `BF_NO_MUSIC=1` turns it off, `BF_MUSIC_VOLUME=<0-1>` sets the level, and
+  `BF_NO_MUSIC=1` turns it off, `BF_MUSIC_VOLUME=<0-1>` sets the level (the hook of the `music` setting, which the
+  settings file holds: [settings.md](../settings.md)), and
   `BF_DUMP_MUSIC=<file.wav>` writes the track and exits.
 
   **Since #223 the level's sound-triggers play it.** The bank's tracks are sounds of the level's
@@ -78,7 +81,8 @@
 
   e05's creepy trigger has `volume` 100 (h_eff0deab), against the -1 of sdm_e40's: it plays at 1.0
   (`volume / 100`, FUN_00206250), not the entry's 0.95: the log's "vol 0.50" is that 1.0 times the
-  music volume 0.5, sdm_e40's "vol 0.47" the entry's 0.95 times it. The cut-content catalogue's 3.3
+  music volume 0.5 (the old constant; the default is 1.0 since #506, which the log now shows as "vol 1.00"), sdm_e40's "vol 0.47" the
+  entry's 0.95 times it (0.95 now). The cut-content catalogue's 3.3
   ("five tracks no level can play") took a sound's id for the hash of its wave's name, which is why
   it was wrong.
 

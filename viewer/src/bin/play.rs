@@ -65,6 +65,7 @@ use bf_viewer::bf::personality;
 use bf_viewer::bf::weapon::{self, Hardpoint, WeaponDef, WeaponModel};
 use bf_viewer::scene::{spawn_model, spawn_static, ModelAssets};
 use bf_viewer::bf::level::Level;
+use settings::Settings;
 
 /// The squad's four by squad slot (`Player::character`): the names their motion sets, their
 /// types (common's objecttypes) and the name-keyed `Game::character_*` tables go by; then OTHER's.
@@ -1112,6 +1113,9 @@ fn end_play(mut commands: Commands, before: Option<Res<Before>>,
 }
 
 fn main() {
+    // the settings file, first: the window is made from it below (its monitor), and its warnings
+    // and BF_SETTINGS_LOG's table come before anything else the demo says (play_settings.rs)
+    let config = settings::load();
     // the menu first: the window opens at once and the game data is read behind its loading
     // screen (AppState::Boot); a map straight away (BF_MAP, test hooks): read here first
     let test_map = testmap::requested();
@@ -1241,9 +1245,9 @@ fn main() {
         loaded = Some(LoadedMap { game, level, deathmatch, map: map.clone(), test: test_map });
     }
     let mut app = App::new();
-    // (BF_BACKGROUND / BF_WINDOW_MONITOR shape the window, and the first leaves the gamepads
-    // out: play_background.rs)
-    let mut plugins = DefaultPlugins.set(WindowPlugin { primary_window: Some(background::window()), ..default() });
+    // (BF_BACKGROUND and the monitor setting, whose hook is BF_WINDOW_MONITOR, shape the window, and
+    // the first leaves the gamepads out: play_background.rs, play_settings.rs)
+    let mut plugins = DefaultPlugins.set(WindowPlugin { primary_window: Some(background::window(config.settings.monitor)), ..default() });
     if background::on() {
         plugins = plugins.disable::<bevy::gilrs::GilrsPlugin>();
     }
@@ -1255,6 +1259,9 @@ fn main() {
         .insert_resource(ClearColor(Color::BLACK))
         .insert_resource(AmbientLight { brightness: 220.0, ..default() })
         .init_state::<AppState>();
+    // (the settings as the file, the environment and the defaults made them; the saving system when
+    // there is a file to write)
+    settings::install(&mut app, config);
     background::plugin(&mut app);
     focus::plugin(&mut app);
     bf_viewer::level_scene::plugin(&mut app);
@@ -1482,6 +1489,8 @@ mod corpse_eater;
 mod bio;
 #[path = "play_background.rs"]
 mod background;
+#[path = "play_settings.rs"]
+mod settings;
 #[path = "play_focus.rs"]
 mod focus;
 #[path = "play_damage.rs"]
@@ -1811,8 +1820,6 @@ pub enum RingColour {
     InUse,
 }
 
-/// Music volume (linear) under the game's sounds.
-const MUSIC_VOLUME: f32 = 0.5;
 /// A level's ambience bed, under its music (of the music's volume).
 const AMBIENCE_VOLUME: f32 = 0.8;
 
@@ -4592,23 +4599,19 @@ pub fn is_bed(kind: Option<u32>, name: &str) -> bool {
     }
 }
 
-/// The music's volume, linear: BF_MUSIC_VOLUME, default MUSIC_VOLUME. A level's tracks play at it
-/// times their own share (`music_mix`'s, or the sound's volume when a sound-trigger plays it:
-/// play_sound_triggers.rs).
-pub fn music_volume() -> f32 {
-    std::env::var("BF_MUSIC_VOLUME").ok().and_then(|v| v.parse().ok()).unwrap_or(MUSIC_VOLUME)
-}
-
-/// Plays a level's track (`music_mix`) looping, at `k` of the music volume (`music_volume`).
-pub fn spawn_music(commands: &mut Commands, sources: &mut Assets<AudioSource>, wav: Vec<u8>, label: &'static str, k: f32) -> Entity {
+/// Plays a level's track (`music_mix`) looping, at `k` of the music volume, which is the music
+/// setting's (`Settings::music`, hook BF_MUSIC_VOLUME, #506): a level's tracks play at it times their own
+/// share (`music_mix`'s, or the sound's volume when a sound-trigger plays it:
+/// play_sound_triggers.rs). Set as the track starts; Settings 3 (#508) makes it follow a change.
+pub fn spawn_music(commands: &mut Commands, sources: &mut Assets<AudioSource>, music: f32, wav: Vec<u8>, label: &'static str, k: f32) -> Entity {
     let source = sources.add(AudioSource { bytes: Arc::from(wav.into_boxed_slice()) });
-    commands.spawn((AudioPlayer::new(source), PlaybackSettings { volume: Volume::Linear(music_volume() * k), ..PlaybackSettings::LOOP },
+    commands.spawn((AudioPlayer::new(source), PlaybackSettings { volume: Volume::Linear(music * k), ..PlaybackSettings::LOOP },
                     Name::new(label), LevelMusic)).id()
 }
 
 fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>,
          mut images: ResMut<Assets<Image>>, mut game: ResMut<GameData>, map: Res<MapLevel>,
-         mut sources: ResMut<Assets<AudioSource>>, mode: Res<Mode>, current: Res<CurrentMap>,
+         mut sources: ResMut<Assets<AudioSource>>, mode: Res<Mode>, current: Res<CurrentMap>, settings: Res<Settings>,
          mut level_materials: ResMut<Assets<bf_viewer::level_scene::LevelMaterial>>,
          mut liquids: ResMut<Assets<bf_viewer::level_scene::LiquidMaterial>>,
          mut buffers: ResMut<Assets<bevy::render::storage::ShaderStorageBuffer>>) {
@@ -4672,7 +4675,7 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
         commands.insert_resource(placed_fx::PlacedEffects::default());
     }
     commands.insert_resource(ale);
-    // the level's music, looping (BF_MUTE / BF_NO_MUSIC: none; BF_MUSIC_VOLUME, default 0.5);
+    // the level's music, looping (BF_MUTE / BF_NO_MUSIC: none; the music setting's volume, hook BF_MUSIC_VOLUME);
     // deathmatch plays without music (but for sdm_e40's and sdm_m07's own tracks, the product
     // owner's choice, play_demo_music.rs). A level whose sound-triggers play its music bank's
     // tracks (every level with a bank does) has them play it, cue by cue, and its ambience beds,
@@ -4687,7 +4690,7 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
             Ok(tracks) => {
                 for (track, wav, label, k) in music_mix(tracks) {
                     println!("{label}: {track}");
-                    spawn_music(&mut commands, &mut sources, wav, label, k);
+                    spawn_music(&mut commands, &mut sources, settings.music, wav, label, k);
                 }
             }
             Err(e) => eprintln!("no music for {name}: {e}"),
@@ -5472,7 +5475,7 @@ fn read_input(
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
     mut player: ResMut<Player>,
     tools: Res<testtools::Tools>,
-    aim_setting: Res<pause_menu::AimInvert>,
+    settings: Res<Settings>,
     mut test_look: ResMut<pause_menu::TestLook>,
 ) {
     // under a menu (the game's clock stopped, `paused`; the menu takes the frame's presses,
@@ -5598,12 +5601,14 @@ fn read_input(
     // the mouse turns the aim, which the follow camera's view is (the game's right stick; no
     // zoom wheel: the boom is each character's own, play_camera.rs), the pitch held to +-60 degrees
     // (FUN_0011e7c0; further down in the first-person body view, `camera::pitch_limits`, #465)
-    // (AIMING: INVERTED turns the vertical look the other way, the pause menu's choice, #40)
+    // (AIMING: INVERTED turns the vertical look the other way, the pause menu's choice, #40, kept in the
+    // settings, #506)
     player.cam_yaw -= look.x;
     let (down, up) = camera::pitch_limits(&player);
-    player.cam_pitch = pause_menu::pitched(player.cam_pitch, look.y, *aim_setting).clamp(down, up);
+    let aim = pause_menu::AimInvert(settings.aim_invert);
+    player.cam_pitch = pause_menu::pitched(player.cam_pitch, look.y, aim).clamp(down, up);
     if test_px != 0.0 && std::env::var("BF_PAUSE_LOG").is_ok() {
-        println!("t {:.2}: look {test_px} px down: pitch {:.3}, AIMING {}", player.sim_time, player.cam_pitch, if aim_setting.0 { "INVERTED" } else { "STANDARD" });
+        println!("t {:.2}: look {test_px} px down: pitch {:.3}, AIMING {}", player.sim_time, player.cam_pitch, if aim.0 { "INVERTED" } else { "STANDARD" });
     }
 }
 

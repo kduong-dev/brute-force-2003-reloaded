@@ -1207,7 +1207,7 @@ struct TriggerVoice {
     id: u32,
     /// its volume before distance and fades (x `scale`)
     volume: f32,
-    /// the music volume for a music-bank track (`music_volume`), else 1: what its volume is
+    /// the music volume (`Settings::music`) for a music-bank track, else 1: what its volume is
     /// scaled by, also when it's set again (`VoiceAct::Volume`)
     scale: f32,
     /// where it plays from
@@ -1366,7 +1366,7 @@ impl MusicBank {
 /// bank, size and offset, #398), and under BF_MUTE whether it would play: the track is read and
 /// decoded all the same, "it would play, 102.6 s decoded".
 #[allow(clippy::too_many_arguments)]
-fn voices(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Triggers>, game: Res<GameData>, current: Res<CurrentMap>, mode: Res<Mode>,
+fn voices(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Triggers>, game: Res<GameData>, current: Res<CurrentMap>, mode: Res<Mode>, settings: Res<Settings>,
           player: Res<Player>, squad: Res<Squad>, mut cache: ResMut<SoundCache>, mut sources: ResMut<Assets<AudioSource>>, mut bank: Local<MusicBank>,
           mut chatter: ResMut<chatter::Chatter>, mut playing: Query<(Entity, &mut TriggerVoice, Option<&mut AudioSink>)>) {
     // (before the early return: a level with no triggers still ends the last level's tracks)
@@ -1432,7 +1432,7 @@ fn voices(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Triggers>, gam
                     tr.sound.music.current = Some(MusicVoice { voice, until: if looping { f32::INFINITY } else { now + length }, fade_out });
                 }
                 let own = volume.unwrap_or_else(|| game.0.sounds.params(sound).map_or(1.0, |p| p.volume));
-                let scale = if music { music_volume() } else { 1.0 };
+                let scale = if music { settings.music } else { 1.0 };
                 let v = TriggerVoice { id: voice, volume: own * scale, scale, from, fade_in, fade_out, age: 0.0, stopping: None, paused: false };
                 let start = v.level(listener, here, &seen);
                 // a music-bank track: where its bytes are (its file's record, whatever its wave is called)
@@ -1484,8 +1484,8 @@ fn voices(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Triggers>, gam
                 if log {
                     println!("{what}");
                 }
-                let settings = if looping { PlaybackSettings::LOOP } else { PlaybackSettings::DESPAWN };
-                let mut e = commands.spawn((AudioPlayer::new(handle), PlaybackSettings { volume: AudioVolume::Linear(start), ..settings }, v,
+                let playback = if looping { PlaybackSettings::LOOP } else { PlaybackSettings::DESPAWN };
+                let mut e = commands.spawn((AudioPlayer::new(handle), PlaybackSettings { volume: AudioVolume::Linear(start), ..playback }, v,
                                             Name::new(format!("trigger voice {voice} h_{sound:08x}"))));
                 if music {
                     e.insert(LevelMusic);
