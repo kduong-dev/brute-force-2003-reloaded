@@ -2098,8 +2098,21 @@ struct Layer {
     /// going up or down (#140, `ready_times`)
     fade: f32,
     /// a script's clip (a 104, play_script_body.rs): the fade-in is smoothstep-eased
-    /// (`script_body::smoothstep`) and the clip is played in place, its root moving nothing
+    /// (`script_body::smoothstep`) and the clip is played in place (`in_place`)
     script: bool,
+    /// played in place: the clip's root moves the body not at all. A 104's clip always is, and so are
+    /// the clips a character is playing when a 119's hold cuts its 105 walk (play_script_walk.rs `cut`,
+    /// #500): the game moves a brain-off character by zero (FUN_0012cb40), where the run fading out
+    /// over FADE would carry the body on. It is not `script`'s easing, nor a 104's own clip.
+    in_place: bool,
+}
+
+impl Layer {
+    /// The clip is asked for again as the top layer (`step_player` makes no new layer for it): a walk
+    /// cut and let go in the same frame runs on with its root back, so only a 104's clip stays in place.
+    fn wanted_again(&mut self) {
+        self.in_place = self.script;
+    }
 }
 
 #[derive(Default, Clone, Copy, PartialEq, Debug)]
@@ -7865,7 +7878,10 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         let phase = p.layers.last().map(|x| x.time / l.model.anims[x.clip].duration.max(1e-3)).unwrap_or(0.0);
         let first = p.layers.is_empty();
         let time = if once || script.is_some() { 0.0 } else { phase * l.model.anims[want].duration };
-        p.layers.push(Layer { clip: want, time, weight: if first { 1.0 } else { 0.0 }, once, rate: 1.0, fade: script.unwrap_or(fade), script: script.is_some() });
+        p.layers.push(Layer { clip: want, time, weight: if first { 1.0 } else { 0.0 }, once, rate: 1.0, fade: script.unwrap_or(fade), script: script.is_some(),
+                              in_place: script.is_some() });
+    } else if let Some(top) = p.layers.last_mut() {
+        top.wanted_again();
     }
     if let (Some(s), Some(top)) = (&scripted, p.layers.last_mut()) {
         top.rate = s.rate;
@@ -7894,13 +7910,13 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         let dt = dt * layer.rate;
         if layer.once {
             let step = (d - layer.time).clamp(0.0, dt);
-            if !layer.script {
+            if !layer.in_place {
                 delta += locomotion::root_delta(&l.model, game, layer.clip, layer.time, step) * layer.weight;
             }
             layer.time = (layer.time + dt).min(d - 1e-3);
         } else {
             let k = ground.map_or(1.0, |t| speed::scale(&c.ground, t, layer.clip, top.0.filter(|_| i == top.1)));
-            if !layer.script {
+            if !layer.in_place {
                 delta += clip_root_delta(&l.model, game, c, layer.clip, layer.time, dt) * (layer.weight * k);
             }
             layer.time = (layer.time + dt) % d;
