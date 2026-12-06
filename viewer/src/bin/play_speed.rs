@@ -31,9 +31,16 @@
 //!    inside it at 0.8 x: #242 take01 (Flint, Brutus and Hawk right after the release, the game's
 //!    clock) 8.3-8.7 m/s on the first straight (types 8.6, 8.7, 8.5; the leader 48-50 m away);
 //!    #33 take04 (the followers of Tex's dash) Brutus and Hawk hold 13.7-14.5 m behind him at 8-9
-//!    m/s while farther and slow to 6.3-7.1 inside it. Move To (GOAL_MOVE_OUT) writes nothing to
-//!    the record, and the follow goal's end puts it back to 1.0 and off (FUN_00020a10, 0x20a5c and
-//!    0x20a62): the 0.8.
+//!    m/s while farther and slow to 6.3-7.1 inside it. The follow goal's end puts the record back
+//!    to 1.0 and off (FUN_00020a10, 0x20a5c and 0x20a62), but a mode change doesn't run it for the
+//!    base goal, which is what the follow is in a squad's mode: FUN_00018040 pops the goals above
+//!    it (FUN_00039f00 at 0x180cd, their ends run) and then destroys the base goal itself with no
+//!    call to its end (FUN_00055b50 on the stack's deque, brain+0x41c, at 0x180d2-0x180d8), so the
+//!    follow's 1.25 survives a mode change; a 105's mode 7 (FUN_000182c0) writes the mode only and
+//!    touches no goal (#499). A Move To's 0.8 comes from a write of its own to the record,
+//!    FUN_000464a0 (0x464b0: the value 1.0, 0x464ba: the flag off), which #499's review reads as
+//!    MOVE_OUT's; it is the end slot of goal 77 in the goal table, so which goal a Move To runs it
+//!    through isn't traced here.
 //!
 //! **What isn't here.** The pace level is the routes' (play_routes.rs `Router::cap`, `pace_ramp`):
 //! it starts at a stand and steps a notch toward the move asked, up or down, each time its timer
@@ -130,10 +137,13 @@ pub fn record_boost(level: i32, record: Option<f32>, timer: f32) -> f32 {
 /// factor its speed record gives it: for a squad brain the follow's record, left as it was at the
 /// 105 (the 105 changes the brain's mode, not its goal, so the follow isn't ended), 1.25 at a run
 /// or a dash and 1.0 at a stand, a walk and within 3.2 m of the walk's last point; for a brain that
-/// isn't a squad's (the marine, the ferals) the record's enable byte is 0 and char+0x720 stays at
-/// the movement reset's 1.0 (0x12b61a). The character a player controls has the record off
-/// (FUN_00018150 at 0x181d3 when the player took it, and the brain's off update keeps 1.0, 0x1a2a5),
-/// so 1.0.
+/// isn't a squad's (the ferals, the colonists) the record's enable byte is 0 and char+0x720 stays at
+/// the movement reset's 1.0 (0x12b61a). The game's test is the squad-brain bit (brain+0x3c4 bit 8,
+/// set by FUN_00016ff0 for a type with h_e78efbb2); the demo's stand-in is a type of its own
+/// (`enemies::enemy`, play_script_walk.rs `speed_factor`), which is wrong for the confed marines of
+/// e01, e05, m01_a and the tutorial (h_e78efbb2 true: squad brains in the game). The character a
+/// player controls has the record off (FUN_00018150 at 0x181d3 when the player took it, and the
+/// brain's off update keeps 1.0, 0x1a2a5), so 1.0.
 ///
 /// m09_x_intro (take03's callbacks, Tex 5.771 s and Flint 8.624 s) and m09_a (the squad's runs at
 /// 5.9, 5.4 and 6.1 m/s, Brutus's at 4.5: the clips' roots 4.81, 4.35, 5.03 and 4.55 times 1.25 for
@@ -205,7 +215,7 @@ fn root_speed() -> bool {
 
 /// The run and dash speeds of `p` now, None for a character they don't move (a type of its own,
 /// whose gait the test hooks' drive and the level's brains set, play_enemies.rs; a cutscene, which
-/// moves everyone by the clip's root; BF_ROOT_SPEED).
+/// moves everyone by the clip's root times char+0x720, `cutscene_factor`; BF_ROOT_SPEED).
 pub fn targets(p: &Player, game: &Game) -> Option<Targets> {
     if root_speed() {
         return None;

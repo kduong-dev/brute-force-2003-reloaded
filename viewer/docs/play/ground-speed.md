@@ -40,8 +40,11 @@ the dash on a straight is **8.5**, and the demo's was too slow.
   and down since #344) with the leader beyond d1 and the speed record's timer run out (brain+0x8a4,
   `Avoid::boost_off`: a feeler's hit at a dash starts it at 1.5 s, #344); `update_player` keeps
   what the last frame left (char+0x720, the feelers' factor) and clears it before every member's
-  goal. Move To writes nothing to the record and the follow goal's end resets it (FUN_00020a10), so
-  it moves at 0.8 x.
+  goal. A Move To after it moves at 0.8 x (#33 take08: Hawk 6.84 of 8.5). That isn't the follow goal's end
+  resetting the record (FUN_00020a10): a mode change frees the base goal without calling its end (FUN_00018040), so the follow's 1.25
+  survives it, and the 0.8 comes from a write of its own to the record, FUN_000464a0 (1.0 and off, 0x464b0 and
+  0x464ba), which #499's review reads as MOVE_OUT's; which goal runs it isn't traced (the FUN_00020a10 row of
+  [code-map/ai.md](../code-map/ai.md)).
 * **Take01's "6.5-6.9"** is a mean of that kind: over their moving time the three covered 6.1
   (Flint), 6.6 (Brutus) and 5.9 (Hawk) m/s, 12-35% of it at the boosted dash (8.4-8.9), 20-29% at the
   run with the boost off (6.2-6.3: the feelers' level drop, FUN_00018c40 / the pace record, #344),

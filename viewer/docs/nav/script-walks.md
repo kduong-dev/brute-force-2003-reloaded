@@ -49,8 +49,11 @@ this page says what the demo does with it and what was checked.
   follow, FUN_00020b10, sets it every update; the 105 changes the brain's mode, not its goal, so the record
   stays as the follow left it) at a pace level above a walk, 1.0 at a stand, a walk and within 3.2 m of the
   route's end; 1.0 for the character a player controls (FUN_00018150 puts its record off) and for a brain that
-  isn't a squad's (the record's enable byte is set only in FUN_00017b60's squad branch: the marine, the
-  ferals, the colonists keep the movement reset's 1.0). So an AI squad member runs a 105 at 1.25 x its clip's
+  isn't a squad's. The game's test for that is the squad-brain bit, brain+0x3c4 bit 8, which FUN_00016ff0 sets
+  for a type with h_e78efbb2: the record's enable byte is set only in FUN_00017b60's squad branch, so the
+  ferals and the colonists keep the movement reset's 1.0, while the confed marines of e01, e05, m01_a and the
+  tutorial (h_e78efbb2 true) are squad brains. The demo's stand-in is a type of its own (`enemies::enemy`),
+  which gives those marines 1.0. So an AI squad member runs a 105 at 1.25 x its clip's
   root (Tex 6.0 m/s of a 4.81 root) and the player's character at 1.0 (take03's m09_x_intro; m09_a's squad,
   "Verified (#499)").
 * **v2** is FUN_000255d0's character stage: it runs (the characters within 1.5 m and 90 degrees ahead push
@@ -100,7 +103,8 @@ this page says what the demo does with it and what was checked.
   every character but the controlled one; the type's speeds once the 123 has cleared the bit
   (play_enemies.rs `steer`; a squad type at 0.8 x its speed x the factor, as the AI's run). The walk sets
   the factor each frame after its move (`speed_factor`: `speed::record_boost` of the pace level, `Follow::record`
-  and the feelers' timer, 1.0 for the controlled character and for a type of its own), `stop` and a hand-over
+  and the feelers' timer, 1.0 for the controlled character and for a type of its own: the stand-in for a brain that
+  isn't a squad's, above), `stop` and a hand-over
   (`orders::taken`: the record off, as FUN_00018150) put it back to 1.0. **Where the demo's order differs**
   from the game's (`follow_ran`): the game's brain loop runs before its script manager in a world update
   (FUN_000d9770 at 0xd9b4f, FUN_00174270 at 0xd9d18), so a squad member's follow has had an update, and set
@@ -314,8 +318,11 @@ the sim time plus about 0.03 s)
   3.0 s shows them. Moving the script after the AI would remove the stand-in and move every script by a
   frame, which the first frames of the other openings would show. (3) A squad member that isn't walking a 105
   but moves in a cutscene (a follower the script doesn't hold) gets its follow's factor too, as the game's
-  (`cutscene_factor` takes `speed_boost` of every character but the controlled one); no script of the data has
-  one. (4) The demo's stopgap walks (`Lines`, m03_a_end's four) keep main's speed, the clip's root. (5) A held,
+  (`cutscene_factor` takes `speed_boost` of every character but the controlled one). e34's opening has such
+  members: Hawk follows, unheld, inside the cutscene until her 105 at 19.05 s (she stands, the gait log shows no
+  step of hers before 19.13 s), and Tex and Flint move before theirs, at most 2.5 m/s; the char+0x720 column
+  reads 1.00 for all three over the whole opening, so their logs are identical to main's, and what a follower
+  does at a run inside a cutscene isn't filmed. (4) The demo's stopgap walks (`Lines`, m03_a_end's four) keep main's speed, the clip's root. (5) A held,
   controlled character moves by the AI's rule outside a cutscene (0.8 x the type's run, above): read from the
   code, unfilmed (m09_x_level_over's four walks).
 * **The ledge pass** (a follow-up ticket). Not the missing jump steps: no m03_a_end route has a 0x1a

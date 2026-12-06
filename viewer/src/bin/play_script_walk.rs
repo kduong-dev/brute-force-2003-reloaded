@@ -195,9 +195,13 @@ pub fn stop(m: &mut Player) {
 /// update's ramp and the goal's slow-down near the route's end: a run or a dash takes the factor, a
 /// walk or a stand 1.0, `speed::record_boost`). 1.0 for the character a player controls (FUN_00018150
 /// put its record off when the player took it, 0x181d3, and the brain's off update keeps char+0x720
-/// at 1.0, 0x1a2a5) and for a brain that isn't a squad's (the record's enable byte is set only in
-/// FUN_00017b60's squad branch, 0x17d41, and FUN_00048270 returns at once without it: the marine, the
-/// ferals and the colonists keep the movement reset's 1.0, 0x12b61a).
+/// at 1.0, 0x1a2a5) and for a type of its own (`enemies::enemy`: the demo's stand-in for a brain that
+/// isn't a squad's). The game's test is the squad-brain bit, brain+0x3c4 bit 8, which FUN_00016ff0 sets
+/// for a type with h_e78efbb2: the record's enable byte is set only in FUN_00017b60's squad branch,
+/// 0x17d41, and FUN_00048270 returns at once without it, so the ferals and the colonists keep the
+/// movement reset's 1.0, 0x12b61a. The confed marines of e01, e05, m01_a and the tutorial have
+/// h_e78efbb2 true: they are squad brains in the game, and the stand-in gives them 1.0 whatever their
+/// record holds.
 ///
 /// Checked against m09_a's squad in the game (todo/m09-axe-doors log04 / log05: runs of 5.9, 5.4 and
 /// 6.1 m/s for Tex, Flint and Hawk, 4.5 for Brutus, the player's; the clips' roots 4.81, 4.35, 5.03

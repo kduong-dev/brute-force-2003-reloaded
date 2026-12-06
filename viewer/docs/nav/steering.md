@@ -165,4 +165,7 @@ facing's 9 rad/s, as before #344's fix round. `BF_ROUTE_LOG=1` also says each ha
 `=2` each step of the pace level. `BF_GAIT_LOG=1` (#363) prints every frame each AI member's
 motion after its step: its gait and action, whether it aims and fires, its view, body and
 commanded move (degrees, the demo's yaw; `-` for none), `back` in the backward case, the speed its
-step made, where it is and its clip layers (clip:weight): to count gait changes and layers.
+step made, where it is, its clip layers (clip:weight) and, since #499, its speed factor char+0x720 at the end
+of the line (`char+0x720 1.25`: FUN_00048270's, the follow's boost at a run or a dash, else 1.00, which
+a cutscene's root step is multiplied by, [script-walks.md](script-walks.md)): to count gait changes and layers and to see
+the factor.
