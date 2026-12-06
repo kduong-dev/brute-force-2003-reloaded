@@ -617,6 +617,12 @@ pub fn taken(u: &mut Player) {
     // (its goals popped: the route goes too, play_routes.rs, and the follow's claim)
     u.router.stale = true;
     u.follow.restart();
+    // (its speed record put back to 1.0 and off, the factor with it: FUN_00018150 at 0x181d3 /
+    // 0x181d9 and again for a squad brain at 0x18213 / 0x18219, and the brain's off update keeps
+    // char+0x720 at 1.0, 0x1a2a5. The follow's 1.25 it carried as an AI member doesn't go with it
+    // into a cutscene walk: #499, play_speed.rs `cutscene_factor`)
+    u.follow.record = None;
+    u.speed_boost = 1.0;
     if u.command.mode == Mode::MoveOut {
         let now = u.sim_time;
         order(u, Mode::Guard, None, now);

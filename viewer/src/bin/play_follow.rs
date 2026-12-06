@@ -192,6 +192,12 @@ pub struct Follow {
 }
 
 impl Follow {
+    /// Whether the goal's update has run since it (re)started (FUN_000208e0 done: `update`'s first
+    /// step), so that its state and its speed record are its own and not the default's.
+    pub fn has_run(&self) -> bool {
+        self.started
+    }
+
     /// The goal starts again (a mode change's new base goal, the brain released by the player, the
     /// player taking it): state 2 and its start to come, its claim given up (the goal's end,
     /// FUN_00020a10, as read: the claimed point is the goal's).
@@ -941,6 +947,18 @@ mod tests {
     /// The leader standing at `at` on point `point`.
     fn leader(at: Vec3, point: Option<u32>) -> Lead {
         Lead { who: Who::Squad(3), at, point, class: 1, head: at, hips: at, raising: false, quick: false, human: false, team: 0, alive: true }
+    }
+
+    /// `has_run` (play_script_walk.rs `follow_ran` asks, #499): false until the goal's update has started
+    /// it, false again once the goal restarts (a mode change's new goal, the player's hand-over).
+    #[test]
+    fn the_follow_has_run_once_started_and_not_after_a_restart() {
+        let mut f = Follow::default();
+        assert!(!f.has_run());
+        f.started = true;
+        assert!(f.has_run());
+        f.restart();
+        assert!(!f.has_run());
     }
 
     /// The five distances: WINGMAN's 8, 10, 7, 7, 4 and FOLLOW's 1.4 times them.
