@@ -20,7 +20,13 @@ it as on `--edit` (its first map), driven from the menu with `BF_MENU_PRESS` or
 in play it is `\` (#268: P is the first-person view's there, [first-person.md](../play/first-person.md));
 what the menus put down is listed in its `Placements`.
 In edit mode "the crosshair" below is the mouse pointer (the crosshair's place with no pointer),
-a click is any left click off the panel, and F and its teleports do nothing.
+a click is any left click in the world (not on the editor's screen or the gallery's picture
+panel), and F and its teleports do nothing. There the open menu's list, pick and options are on the editor's screen (#520,
+[editor.md](../editor.md) "The screen"): a toolbar of the tools across the top, a browser on the
+left in place of the panel on the right (the rows under their categories, a search box, the
+options as buttons), and a status bar; the keys below stay as shortcuts, Up / Down and Page Up /
+Down moving the pick in the browser's order. With the squad, sky, music or level menu open a
+click in the world does nothing there: their rows are clicked in the browser.
 
 | Key | Tool |
 |---|---|

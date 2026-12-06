@@ -71,7 +71,8 @@ class's slider x Master**, heard to change in the voices already playing as a sl
   once for each. The sites: `play.rs` `play_sounds` (the world's sounds by their entries' classes) and
   `spawn_music` (the picker's and `setup`'s fallback tracks: music or ambient), `play_chatter.rs`,
   `play_minigun.rs`, `play_sound_triggers.rs` `voices`, `play_menu.rs` (the menu music class 1, the
-  sounds `Menu`, the opening movies `Movie`), `play_pause_menu.rs` and `play_briefing.rs`.
+  sounds `Menu`, the opening movies `Movie`), `play_pause_menu.rs`, `play_briefing.rs` and
+  `play_editor_screen.rs` (the map editor's screen's menu sounds, `Menu`, #520).
 * **Not clamped**: the game clamps the product to 0-1; the demo leaves a voice's own volume as it was
   (no library entry has one over 0.98, all 61 libraries; the demo's made-up ones are as before), so
   the product can't exceed it. The game cuts the product to whole percents; the demo doesn't.

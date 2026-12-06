@@ -18,7 +18,10 @@
 * Not done: moving NPCs, moving and removing placed objects and scenery (#187), saving a layout
   (#188), the breakable types of the other levels (the scenery menu leaves them out; the object
   menu has sdm_e34's three), the enemy species' own behaviour (#110's sub-issues).
-* The clicks (#191): `Tools::click`, made once a frame in `before_input`, is the menus' click: in
-  play, a left click with the mouse already captured (not the one that captures it), as before;
-  in edit mode any left click off the tools' panel (the panel knows the mouse over it,
-  `RelativeCursorPosition`).
+* The clicks (#191, #520): `Tools::click`, made once a frame in `before_input`, is the menus' click:
+  in play, a left click with the mouse already captured (not the one that captures it), as before;
+  in edit mode a left click in the world. One on the editor's screen (its toolbar, browser and
+  status bar) or on the gallery's picture panel is the screen's: `screen_input`
+  (play_editor_screen.rs) runs before and takes it off the input. With the squad, sky, music or
+  level menu open the menus take no click in the world (their rows are clicked in the browser;
+  the product owner's choice). The tools' panel on the right isn't shown in edit mode.

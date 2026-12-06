@@ -313,9 +313,10 @@ struct Gallery {
     root: Option<(Entity, usize)>,
 }
 
-/// The picture panel's root node.
+/// The picture panel's root node (in edit mode the editor's screen takes the clicks over it:
+/// play_editor_screen.rs `Hit::Pictures`).
 #[derive(Component)]
-struct GalleryRoot;
+pub(super) struct GalleryRoot;
 
 /// The tools' panel's text while the gallery is open (play_testtools.rs `show_panel`): the page's
 /// title, its place and the keys.
@@ -339,11 +340,12 @@ fn forget_panel(mut gallery: ResMut<Gallery>, mut text: ResMut<GalleryText>) {
 
 /// The gallery: the hooks that open it or turn its page, its keys while it's open, the pictures
 /// read on a thread the first time and made into images, the page's panel made when it changes and
-/// taken down when the gallery closes, and the tools' panel's text.
+/// taken down when the gallery closes, and the tools' panel's text. In edit mode the pages are the
+/// editor's screen's list too (play_editor_screen.rs `ToolLists`): a row clicked there is that page.
 #[allow(clippy::too_many_arguments)]
 fn gallery(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, scroll: Res<AccumulatedMouseScroll>, mut tools: ResMut<Tools>,
            script: Res<Script>, mut gallery: ResMut<Gallery>, game: Res<GameData>, mut images: ResMut<Assets<Image>>,
-           mut status: ResMut<UsePanel>, mut text: ResMut<GalleryText>) {
+           mut status: ResMut<UsePanel>, mut text: ResMut<GalleryText>, mut seam: ResMut<super::editor_screen::ToolLists>) {
     let log = std::env::var("BF_TOOLS_LOG").is_ok();
     for hook in &script.now {
         if let Hook::Gallery(page) = hook {
@@ -404,6 +406,11 @@ fn gallery(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, scroll: Res<
             }
         }
     }
+    // the editor's screen's requests: a row is that page
+    let (want, _) = seam.of(Panel::Gallery).take();
+    if let Some(i) = want.map(|a| a.row()).filter(|&i| i < PAGES.len()) {
+        gallery.page = i;
+    }
     // the keys: Up / Down (or the wheel) a page, Page Up / Down a group
     let step = |k: KeyCode| keys.just_pressed(k) as i32;
     let wheel = if scroll.delta.y < 0.0 { 1 } else if scroll.delta.y > 0.0 { -1 } else { 0 };
@@ -424,7 +431,7 @@ fn gallery(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, scroll: Res<
         }
     }
     if want && gallery.root.is_none() {
-        let root = build_page(&mut commands, &gallery, page);
+        let root = build_page(&mut commands, &gallery, page, tools.edit);
         gallery.root = Some((root, page));
         if log {
             let names: Vec<String> = PICTURES.iter().filter(|p| p.page == page)
@@ -444,6 +451,17 @@ fn gallery(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, scroll: Res<
     if text.0 != s {
         text.0 = s;
     }
+    // the editor's screen: the pages under their groups (their pictures' names to search by)
+    if tools.edit {
+        let tool = seam.of(Panel::Gallery);
+        tool.rows_of("gallery", PAGES.len(), || PAGES.iter().enumerate().map(|(k, p)| {
+            let names: Vec<&str> = PICTURES.iter().filter(|q| q.page == k && !q.name.is_empty()).map(|q| q.name).collect();
+            super::editor_screen::ListRow { label: format!("{}  {}", k + 1, p.title), category: p.group.into(), detail: String::new(), keys: names.join(" ") }
+        }).collect());
+        tool.pick = Some(page);
+        let reading = if gallery.loading.is_some() { "   (reading the libraries...)" } else { "" };
+        tool.show(vec![], format!("page {} / {}: {}{reading}\nthe game's own textures: nothing in it uses them", page + 1, PAGES.len(), PAGES[page].group));
+    }
 }
 
 /// A picture's node: `w` x `h` pixels (its own size, or magnified), grey behind it, and the image
@@ -456,12 +474,19 @@ fn picture_node(image: &Handle<Image>, w: u32, h: u32) -> (Node, ImageNode, Back
 
 /// Makes page `page`'s panel: its header and a wrapping grid of its pictures, each in a cell of a
 /// fixed height with the picture at its own size (and magnified beside itself if it's small or a
-/// thin strip, `zoom_of`) and its caption below. Returns its root.
-fn build_page(commands: &mut Commands, gallery: &Gallery, page: usize) -> Entity {
+/// thin strip, `zoom_of`) and its caption below. Returns its root. In the map editor's edit mode
+/// (`edit`) it sits right of the editor's screen's browser and under its toolbar, to the window's
+/// right margin (play_editor_screen.rs BROWSER_RIGHT, UNDER_TOOLBAR), the browser listing the pages.
+fn build_page(commands: &mut Commands, gallery: &Gallery, page: usize, edit: bool) -> Entity {
     let font = |size: f32| TextFont { font_size: size, ..default() };
+    let (left, top, width, right) = if edit {
+        (super::editor_screen::BROWSER_RIGHT, super::editor_screen::UNDER_TOOLBAR, Val::Auto, Val::Px(PANEL_MARGIN))
+    } else {
+        (PANEL_MARGIN, PANEL_MARGIN, Val::Percent(PANEL_WIDTH), Val::Auto)
+    };
     let root = commands.spawn((GalleryRoot, Name::new("gallery"), GlobalZIndex(GALLERY_Z), BackgroundColor(PANEL_COLOUR),
-                               Node { position_type: PositionType::Absolute, left: Val::Px(PANEL_MARGIN), top: Val::Px(PANEL_MARGIN),
-                                      width: Val::Percent(PANEL_WIDTH), flex_direction: FlexDirection::Column, row_gap: Val::Px(10.0),
+                               Node { position_type: PositionType::Absolute, left: Val::Px(left), top: Val::Px(top), right,
+                                      width, flex_direction: FlexDirection::Column, row_gap: Val::Px(10.0),
                                       padding: UiRect::all(Val::Px(10.0)), ..default() })).id();
     commands.spawn((ChildOf(root), Text::new(format!("page {} / {}: {}", page + 1, PAGES.len(), PAGES[page].title)),
                     font(14.0), TextColor(Color::srgb(1.0, 0.85, 0.3))));
