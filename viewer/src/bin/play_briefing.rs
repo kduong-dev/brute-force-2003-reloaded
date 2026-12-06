@@ -36,6 +36,7 @@ use bevy::{
 use bf_viewer::bf::character::{CampaignLevel, Game, Subtitle};
 use bf_viewer::bf::hash::h;
 
+use super::sound_classes::{SoundClass, Voice};
 use super::AppState;
 
 /// The game's menus are laid out on a 640 x 480 screen; the movie fills it and it's scaled to fit
@@ -382,7 +383,8 @@ fn next_reel(commands: &mut Commands, p: &mut Playing, images: &mut Assets<Image
         if let Some(bytes) = reel.audio.as_ref().and_then(|a| std::fs::read(a).ok()) {
             let bytes = if at > 0.0 { wav_from(&bytes, at) } else { bytes };
             let sound = sources.add(AudioSource { bytes: Arc::from(bytes.into_boxed_slice()) });
-            commands.spawn((AudioPlayer::new(sound), PlaybackSettings::DESPAWN, ReelSound, BriefingPart));
+            // (a movie's sound: under Master alone, as the game's movies read no class volume, #508)
+            commands.spawn((AudioPlayer::new(sound), PlaybackSettings::DESPAWN, Voice::new(SoundClass::Movie, 1.0), ReelSound, BriefingPart));
         }
     }
     if p.log {

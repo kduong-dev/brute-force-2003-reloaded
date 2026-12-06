@@ -427,23 +427,26 @@ macro_rules! settings {
 settings! {
     "audio" {
         /// The demo's own master volume: the game has none (its sound classes' volumes are set
-        /// straight, FUN_0007b710). Default 1 (#506's decision 3). Read by Settings 3 (#508).
+        /// straight, FUN_0007b710). Default 1 (#506's decision 3). Every voice plays at it times
+        /// its own volume and its class's slider, and a change is heard in the voices already
+        /// playing (Settings 3, #508: play_sound_classes.rs `revolume`); the menus' sounds and the
+        /// movies' follow it alone. Not bevy's `GlobalVolume`, which a sink's volume setter wipes.
         master: f32 = 1.0, range 0.0..=1.0;
         /// The game's Sound FX Volume, `soundfx-volume` of the console's global data
         /// (default-global-bfdata.xmb h_f1bc02da, FUN_001a48e0): 1. In the game it sets the sfx,
-        /// speech and ambient classes together; here speech has its own (below, decision 3). Read by
-        /// Settings 3 (#508).
+        /// speech and ambient classes together; here speech has its own (below, decision 3), so
+        /// this one sets the sound-effect class (0) and the ambient one (2, the sounds-triggers'
+        /// ambience and the levels' ambience beds): a voice plays at its own volume times it,
+        /// live (#508).
         sound_effects: f32 = 1.0, range 0.0..=1.0;
         /// The game's Music Volume, `music-volume` of the global data (h_05376a1b): 1, the music
-        /// class's volume; the demo plays a music track at the sound's own volume times this. Read
-        /// now: the level's music (play.rs `spawn_music`, the sound-triggers' music voices) and the
-        /// menu's, when they start; live changes are Settings 3's. **It also scales the level's
-        /// ambience beds** (they are tracks of the level's music bank too, `SoundBank::is_music`, and
-        /// `AMBIENCE_VOLUME` is a share of it in `music_mix`), which the game ties to Sound FX instead:
-        /// Settings 3 (#508) moves them (decision 3). Hook `BF_MUSIC_VOLUME`.
+        /// class's volume (class 1): a music track, the level's or the front end's, plays at its
+        /// own volume times it, live (#508). The levels' ambience beds are not under it any more:
+        /// they are ambience (a `Type` of h_e34c5f66, class 2), under Sound Effects, as in the game
+        /// (#508's decision). Hook `BF_MUSIC_VOLUME`.
         music: f32 = 1.0, range 0.0..=1.0, hook "BF_MUSIC_VOLUME";
         /// Speech's own volume, the demo's (taken out of the game's Sound FX, #506's decision 3):
-        /// 1. Read by Settings 3 (#508).
+        /// 1. The speech class (3): the chatter and the dialog lines, live (#508).
         speech: f32 = 1.0, range 0.0..=1.0;
     }
     "video" {

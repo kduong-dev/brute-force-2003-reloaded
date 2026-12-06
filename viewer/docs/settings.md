@@ -3,10 +3,11 @@
 `src/bin/play_settings.rs`. One resource, `Settings`, holds every value the player can change; a file
 keeps them from one run to the next; the `BF_*` hooks that existed before it still win. This ticket is
 the store, the file, the hooks and the change notification. **The OPTIONS screen (#507, [menu.md](menu.md)
-"OPTIONS", `play_settings_menu.rs`) changes `music` and `aim_invert` now**, a change saved at once; live
-audio (#508), video (#509), gameplay (#510), controls (#511), the languages (#512, #513) and the pause
-menu's SETTINGS row (#514) are the epic's next tickets: each reads and writes its keys through what is
-here, and adds its rows to the OPTIONS screen's `TABS`. The research behind the epic is in the git-ignored
+"OPTIONS", `play_settings_menu.rs`) changes the four audio volumes and `aim_invert` now**, a change
+saved at once, and **the volumes are live (#508, [play/sounds-and-test-hooks.md](play/sounds-and-test-hooks.md)
+"The sound classes")**; video (#509), gameplay (#510), controls (#511), the languages (#512, #513) and
+the pause menu's SETTINGS row (#514) are the epic's next tickets: each reads and writes its keys
+through what is here, and adds its rows to the OPTIONS screen's `TABS`. The research behind the epic is in the git-ignored
 `todo/settings-epic/` (`leads.md`, `notes.md`); the product owner's decisions (2026-12-06) are in #8
 and #506.
 
@@ -157,10 +158,10 @@ themselves. "Read now" is what the demo does with it today; the others are read 
 | Key | Type, range | Default | Where the default comes from | Read by |
 |---|---|---|---|---|
 | **audio** | | | | |
-| `master` | 0 to 1 | 1.0 | the demo's own: the game has no master volume (its sound classes' volumes are set straight, FUN_0007b710) | #508 |
-| `sound_effects` | 0 to 1 | 1.0 | the game's Sound FX Volume, `soundfx-volume` of the console's global data (default-global-bfdata.xmb h_f1bc02da, FUN_001a48e0); in the game it also sets speech and the ambience, here speech has its own | #508 |
-| `music` | 0 to 1 | 1.0 | the game's Music Volume, `music-volume` (h_05376a1b, FUN_001a48e0); the demo plays a music track at the sound's own volume times this. **It also scales the level's ambience beds** (tracks of the level's music bank too: `play.rs` `music_mix`, `AMBIENCE_VOLUME` a share of it, and the sound-triggers' music-bank voices, `play_sound_triggers.rs` `voices`), which the game ties to Sound FX: #508 moves them (decision 3) | **now**: the level's music and the front end's music, when they start; written by the OPTIONS screen's Music Volume (#507, `play_settings_menu.rs`); hook `BF_MUSIC_VOLUME`; live changes #508 |
-| `speech` | 0 to 1 | 1.0 | the demo's own (taken out of Sound FX, decision 3) | #508 |
+| `master` | 0 to 1 | 1.0 | the demo's own: the game has no master volume (its sound classes' volumes are set straight, FUN_0007b710). Every voice plays at its own volume times its class's slider times this; **the menus' sounds and the movies take this one only** | **now**: every voice (`play_sound_classes.rs` `Mix::gain`), live; written by the OPTIONS screen's Master Volume (`play_settings_menu.rs`, a row the demo adds: its text is the demo's) |
+| `sound_effects` | 0 to 1 | 1.0 | the game's Sound FX Volume, `soundfx-volume` of the console's global data (default-global-bfdata.xmb h_f1bc02da, FUN_001a48e0); in the game it also sets speech and the ambience (the classes 0, 3 and 2: FUN_00104d10), here speech has its own. **The ambience beds are in this class** (decision 3, below) | **now**: the sound classes `sfx` (0) and `ambient` (2), live; written by the OPTIONS screen's Sound Effects Volume |
+| `music` | 0 to 1 | 1.0 | the game's Music Volume, `music-volume` (h_05376a1b, FUN_001a48e0): the class 1, the music-bank tracks of Type `music` and the front end's music | **now**: the sound class `music` (1), live; written by the OPTIONS screen's Music Volume (#507); hook `BF_MUSIC_VOLUME` |
+| `speech` | 0 to 1 | 1.0 | the demo's own (taken out of Sound FX, decision 3): the game's class 3, which its Sound FX slider also sets | **now**: the sound class `speech` (3), live; written by the OPTIONS screen's Speech Volume (a row the demo adds) |
 | **video** | | | | |
 | `window_mode` | `"windowed"`, `"borderless"`, `"fullscreen"` | `"windowed"` | the demo's own; the game drew on a TV | #509 |
 | `resolution` | `"1280x720"` | `"1280x720"` | the demo's own: bevy's default window, which the demo opens at today | #509 |
@@ -210,17 +211,21 @@ line, once there is one, wins.
 
 ## What reads the settings now
 
-* **The music volume** (`music`, hook `BF_MUSIC_VOLUME`; it was a constant 0.5 with that hook in
-  `play.rs`): the level's music (`play.rs` `spawn_music`, which the test map's music picker also
-  uses), the sound-triggers' music voices (`play_sound_triggers.rs` `voices`: `scale`, then the
-  trigger's own volume) and the front end's music (`play_menu.rs` `open_menu`: its sound entry's
-  own volume 0.5, `MUSIC_OWN_VOLUME`, h_fa71a2f8's `volume`, times the setting). **At the default 1.0
-  a level's music plays at twice the volume it did** (the old 0.5 was the demo's, from its first
-  version; the game's Music Volume is 1 and the sound's own volume applies on top, decision 3), and
-  the menu's music is as loud as before (0.5 x 1.0). Read when a track starts: the live change is #508's.
-  **The level's ambience beds scale with it too** (`music_mix`'s beds, `AMBIENCE_VOLUME` a share of the
-  music's volume, and the sound-triggers' music-bank voices, which include them): in the game they are
-  Sound FX; #508 moves them (decision 3).
+* **The four volumes** (`master`, `sound_effects`, `music`, `speech`; #508, `play_sound_classes.rs`).
+  Every voice the demo starts carries a `Voice { class, own }`, the class from its sound entry's
+  `Type` (speech 3, ambient 2, music 1, anything else sound effect 0: FUN_0017aa00) and `own` its own
+  volume, and **plays at `own x its class's slider x master`**: sound effects and ambience under
+  `sound_effects`, music under `music`, speech under `speech`; the menus' sounds (the front end's, the
+  pause menu's) and the movies under `master` alone, the front end's music under `music`. A slider
+  moved on the OPTIONS screen (or by `BF_TEST_SETTINGS`) changes the sinks of the voices already
+  playing within the frame (`revolume`, `PostUpdate`); a voice that starts after it starts at the new
+  volume. **At the defaults (all 1.0) a voice plays at its own volume.** **The level's ambience beds
+  are Sound FX now** (they scaled with `music` until #508): the 48 music-bank entries of Type
+  `ambient` move to `sound_effects`, deathmatch keeps them, and `BF_NO_MUSIC` and the test map's "no
+  music" mute the music class only (the product owner's decisions, 2026-12-06). `BF_MUSIC_VOLUME` is
+  the `music` setting's hook as before. `play.rs`'s `AMBIENCE_VOLUME` (0.8, a bed's own volume under
+  the music in the picker's and the fallback's mix: the demo's own) is a bed's `own`, no slider
+  among it.
 * **AIMING** (`aim_invert`): the pause menu's spinner (`play_pause_menu.rs`) starts from it and, when the
   menu closes on A, writes it (`apply_aim`); the mouse look and the turret gun read it. **It survives
   a restart** (it was kept for the run only: `AimInvert` was a resource of its own, and is now a
@@ -237,6 +242,7 @@ line, once there is one, wins.
 | `BF_SETTINGS_LOG=1` | print each key's value and its source (`default`, `file line n`, `hook BF_...`) as the demo starts, then each change and each write with the run's time (the clock below) |
 | `BF_TEST_SETTINGS=<key>=<value>@<s>[;...]` | set those values that many seconds into the run, through `ResMut<Settings>` as a screen would: `music=0.3@2;aim_invert=true@5`. The way to try a key's change, the notification and the saving before a screen exists. A test hook: a run with it is a test run (no player's file). The seconds are **`BF_TEST_PAUSE`'s clock** (`RunClock` is `pause_menu::real_dt`, the clock of `BF_TEST_PAUSE` and `BF_PAUSE_LOG`): real time, the capture's steps under `BF_CAPTURE`, and nothing while the LOADING cover is up or a capture warms up. **That clock runs in a level (a `BF_MAP` run, or a capture of one) and stands at 0 while a capture is in the front end** (`BF_MENU_PRESS` with `BF_CAPTURE` and no `BF_MAP`): the capture's warm-up (`WARMUP` in play.rs, 60 frames) is only counted down by a level, so in the front end `BF_TEST_SETTINGS` changes timed past 0 don't happen until a level has warmed up (checked: `master=0.5@0;speech=0.2@1;music=0.3@2` with `BF_MENU_FRAMES=80` makes only the first, at `t 0.00`; a front-end capture that goes through the campaign menus and a briefing into the tutorial has the clock running from the level on, below). In a level a change lands in the same captured frame every run and the logs' times line up (the AIMING flip that `BF_TEST_PAUSE="...;a@8"` makes is `t 8.07` in both). A change is made in the first frame whose clock has reached its time. The OPTIONS screen (#507) didn't need one: its captures drive it with `BF_MENU_PRESS` (holds too: `right@9.0:3.0`) and read the values back with `BF_SETTINGS_LOG`, whose times then stand at `t 0.00`, the lines' order telling |
 | `BF_MUSIC_VOLUME=<0-1>` | the `music` setting (as before) |
+| `BF_SOUND_LOG=1`, `BF_SOUND_PROBE=1` | #508: each voice's line says how its gain was made (`[class ambient (2): own 0.80 x sound_effects 0.50 x master 1.00 = gain 0.40]`), a change of the sliders prints the voices it moved, and the probe starts one silent voice of each class and prints the sink volumes ([play/sounds-and-test-hooks.md](play/sounds-and-test-hooks.md) "The sound classes") |
 | `BF_WINDOW_MONITOR=<n>` | the `monitor` setting (as before) |
 | `BF_AIM_INVERT=<0/1>` | the `aim_invert` setting (new): the pause menu's AIMING starts as that says |
 
@@ -359,6 +365,60 @@ The commands set `BF_DATA_DIR`, and `APPDATA` to a folder of the test's own (nev
   `0.28` with a `BF_SETTINGS` file's `music = 0.3`, and `0.09` with that file and `BF_MUSIC_VOLUME=0.1`
   (the hook wins). Not heard: the demo's sound is muted in agents' runs, and the front end's music
   (`0.5 x music`, the same as before at the default) has no log.
+* **The volumes, live (#508)**. Nothing is heard in an agent's run (`BF_MUTE`), so the checks are the log's
+  lines, rodio's own sink volumes and one run on the speakers at a whisper.
+  * **Build and tests**: `cargo build --bins` has no errors or warnings; `cargo test`: 127 tests pass
+    in the library and 695 in the demo, 13 of them new or renamed: `sound_classes::tests` (9: the
+    two type hashes are the game's, a type gives the game's class, a voice takes its entry's class,
+    `own x slider x master`, the defaults leave a voice at `own`, the log's words, a sink is set only
+    when it differs, a new voice starts at its gain, the probe's voices are silent), `menu::options`
+    (2: a slider for each volume, the panel by the row's slot) and `demo_music` (2, renamed).
+  * **Each voice's class and gain** (`BF_MAP=tutorial BF_MUTE=1 BF_BACKGROUND=1 BF_SOUND_LOG=1
+    BF_SETTINGS=none BF_TEST_SETTINGS="master=0.5@0;sound_effects=0.8@0;music=0.6@0;speech=0.4@0"
+    BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=240`; then with `BF_TEST_GOTO=44,91,34.4,94.3
+    BF_TEST_FIRE=1`, and with `BF_TEST_GOTO=44,91,44,91 BF_TEST_SPEAK="1.0,me,05410be5"`, 90
+    frames): the sound-trigger voices say `amb_estu_01 ... music (tutorial.xwb ...) [class ambient
+    (2): own 1.00 x sound_effects 0.80 x master 0.50 = gain 0.40]` (**a bed of the music bank is
+    Sound FX**), `tutorial_01 ... [class music (1): own 0.80 x music 0.60 x master 0.50 = gain
+    0.24]` and `dxmi_bratton_m00038 ... [class speech (3): own 1.00 x speech 0.40 x master 0.50 =
+    gain 0.20]`; the world's sounds `sound 06606610 vol 1.00 ... [class sfx (0): own 1.00 x
+    sound_effects 0.80 x master 0.50 = gain 0.40]` (and the entries at 0.55: gain 0.22); the
+    chatter `sound 05410be5 vol 1.00 (the voice of tex: chatter) [class speech (3): ... gain
+    0.20]`. No voice was left without a class (`untagged`'s warning never printed).
+  * **Live, in rodio's volumes** (`BF_MAP=tutorial BF_TEST_GOTO=44,91,44,91 BF_SOUND_PROBE=1
+    BF_MUTE=1 BF_BACKGROUND=1 BF_SOUND_LOG=1 BF_SETTINGS=none BF_TEST_SETTINGS="sound_effects=0.5@2;
+    music=0.25@3;speech=0.5@4;master=0.5@5;sound_effects=1@6;master=1@7" BF_CAPTURE_FRAMES=150`):
+    the probe's six silent voices start at sink volume 1.000; a change of a slider is in its
+    classes' sinks by the end of its own frame (`revolume` runs in `PostUpdate`; the probe reads in
+    `Update`, so the line after the change shows it) and in no other (`sound_effects 0.5`: sfx and ambient 0.500;
+    `music 0.25`: music 0.250; `speech 0.5`: speech 0.500); `master 0.5` moves all six (sfx 0.250,
+    music 0.125, ambient 0.250, speech 0.250, menu and movie 0.500: the product of the sliders,
+    the menu's and the movie's by master alone); `sound_effects 1` puts sfx and ambient to 0.500,
+    `master 1` all six to 1.000, 0.250, 1.000, 0.500, 1.000, 1.000.
+  * **Live, on the speakers** (the same without `BF_MUTE`, with `BF_TEST_SETTINGS="master=0.002@0;
+    music=0.5@2;sound_effects=0.25@3;speech=0.5@4"`, `BF_TEST_SPEAK`, 200 frames; master 0.002 so
+    that nothing is loud): the trigger voices that were playing are moved: `trigger voice 3
+    h_f5862d3f: music 0.0016 -> 0.0008` (the music's 0.8 own times 0.002, then times 0.5), the beds
+    `ambient 0.0020 -> 0.0005` at `sound_effects 0.25`, and the voices that start later start at
+    the new gain (`volcano_erupt_2 ... [class ambient (2): ... x sound_effects 0.25 x master 0.00
+    ...]`, the dialog's `dxmi_bratton_m00003 [class speech (3): own 1.00 x speech 0.50 ...]`). The
+    sink volume itself is read by the probe above; this run is that real trigger voices take it
+    too. Not heard.
+  * **The front end and the pause menu** (`BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=<a copy of a file
+    with master 0.5, sound_effects 0.8, music 0.6, speech 0.4> BF_SETTINGS_LOG=1 BF_SOUND_LOG=1
+    BF_MENU_PRESS="a@0.5;down@1.0;down@1.5;down@2.0;a@2.5;down@4.0;down@5.0;down@6.0;right@7.0;
+    up@8.0;left@8.5" BF_MENU_FRAMES=170`): the music `menu music [class music (1): own 0.50 x music
+    0.60 x master 0.50 = gain 0.15]`, every menu sound `menu sound: e8ace091 vol 0.75 [class menu:
+    own 0.75 x master 0.50 = gain 0.38]` (the change sound `1dffc5a1` 0.85 gives 0.43); the
+    OPTIONS screen's own `right` on Speech Volume then logs `sound classes: master 0.50,
+    sound_effects 0.80, music 0.60, speech 0.45` and its `left` on Music `... music 0.55 ...`, and the
+    file ends with those values. The pause menu (`BF_TEST_PAUSE="esc@3;down@4;b@5"`) says `sound
+    ed2b5e99 vol 0.75 (the pause menu's own) [class menu: own 0.75 x master 0.50 = gain 0.38]`.
+  * **No regression** (`BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none BF_CAPTURE_FRAMES=90`, main's build
+    `bf_play_08cef6d.exe` against this one, `python tools/capture_diff.py frames`): the tutorial
+    (`BF_TEST_GOTO=44,91,34.4,94.3`), sdm_e34 (`BF_TEST_GOTO=-44.4,15.5,-44.4,16.3`) and a front-end
+    run (`BF_MENU_PRESS="a@0.5;down@1.0;down@1.5;a@2.0;b@3.0" BF_MENU_FRAMES=90`): **0 of 90 frames
+    differ in each**.
 * **The monitor** (`BF_MAP=sdm_e34 BF_MUTE=1 BF_BACKGROUND=1 BF_CAPTURE_FRAMES=400`, the window's
   rectangle read with `FindWindow` / `GetWindowRect` on this PC, whose main monitor is 0 and left
   monitor 1; the window is 1296 x 759 with its frame): no setting (26, 26); `BF_WINDOW_MONITOR=1`

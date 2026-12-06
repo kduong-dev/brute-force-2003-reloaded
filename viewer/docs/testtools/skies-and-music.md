@@ -14,7 +14,8 @@
   tracks (its first 16 KB read for the names; mp2, mp3, mp6 and splash_screen are empty
   stubs). A pick decodes the bank and reads that level's sound bank for the tracks' Types on a
   thread, then mixes it as `setup` mixes a level's (play.rs `music_mix`: the music, the first
-  ambience bed under it at 80%, all beds if it has no music), looping at the music volume. **A track's
+  ambience bed under it at 80%, all beds if it has no music), looping: the music under the Music
+  slider (class 1), a bed under Sound Effects (class 2, #508), both under Master. **A track's
   role is the Type of the sound entry that plays it** (#398), found by the wave's place in the bank
   file through the sound library's file records, as the game finds a sound's wave
   ([maps/music.md](../maps/music.md), "How a sound reaches its wave"); the `amb` name rule is only
@@ -27,8 +28,10 @@
     as the flat floor starts and playing from about a second in, without a message; "this map's own"
     plays it again there, and Left / Right step from it. A pick while it's still loading takes its
     place. `BF_NO_MUSIC` leaves it off. `BF_TOOLS_LOG` or `BF_SOUND_LOG` print "test map: its music,
-    m04_a's bank, loading" and then "test tools: music of m04_a: music test_casp1_amb01 x1.00,
-    ambience amb_shad_04 x0.80, looping" ("(BF_MUTE: not played)" under `BF_MUTE`).
+    m04_a's bank, loading" and then "test tools: music of m04_a: music test_casp1_amb01 x1.00 [class
+    music (1): own 1.00 x music 1.00 x master 1.00 = gain 1.00], ambience amb_shad_04 x0.80 [class
+    ambient (2): own 0.80 x sound_effects 1.00 x master 1.00 = gain 0.80], looping" ("(BF_MUTE: not
+    played)" under `BF_MUTE`).
   * **The tracks of a bank (#398, the product owner's request).** The highlighted bank's "tracks:"
     line names its waves, but none could be played on its own. **Shift+Enter (or Shift+click) on a
     bank, or on "this map's own", opens its track list**; the music menu's footer says so. (Not Tab,
@@ -45,7 +48,8 @@
     `SoundBank::bank_tracks`: each wave is matched to its file record by its offset, and the entries
     that name that record give its Type), and kept for the session.
     * **Keys.** In the list: Up / Down (or the wheel) pick a track, **Enter or a click plays it
-      alone, looping**, at its share of the music volume (music x1.00, a bed x0.80), the map's music
+      alone, looping**, at its share of its class's volume (music x1.00 under Music, a bed x0.80 under
+      Sound Effects, #508), the map's music
       stopped as a bank's mix stops it; the list stays open to try the next one. **Esc or Backspace
       goes back to the banks** (Esc no longer closes the whole menu while a list is open, and
       Backspace, which leaves the session, is taken off the demo's own handling while it is: the
@@ -90,8 +94,9 @@
     of its name". Picking one (Enter, a click) reads that wave out of its first bank on a thread
     (the wave's bytes at its file record's place, the record's Type from that bank's sound bank:
     `load_track`), stops the map's music as the track comes in (as a level's bank does) and plays it
-    **alone**, looping, at the music volume (the `music` setting, hook `BF_MUSIC_VOLUME`, [settings.md](../settings.md)) times its share by the Type of its
-    sound entry: the four music tracks at x1.00, the bed `amb_singe_02` at the bed's x0.80. (The name rule
+    **alone**, looping, at its share by the Type of its sound entry: the four music tracks at x1.00
+    under the Music slider (the `music` setting, hook `BF_MUSIC_VOLUME`, [settings.md](../settings.md)), the bed `amb_singe_02`
+    at the bed's x0.80 under Sound Effects (#508: a bed is class 2), both under Master. (The name rule
     of #396 took `ambience19-2ch` and `ambiencehellish-2ch` for beds and played them at x0.80: their
     entries are Type music.) Left / Right step through the banks only, from the bank the track was
     read from; the banks' list, the "this map's own" entry and every bank's mix are as before. The

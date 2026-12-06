@@ -640,7 +640,7 @@ pub fn plugin(app: &mut App) {
 #[allow(clippy::too_many_arguments)]
 fn update(mut commands: Commands, time: Res<Time>, mut chatter: ResMut<Chatter>, mut player: ResMut<Player>, mut squad: ResMut<Squad>,
           game: Res<GameData>, reserve: Res<ammo::Reserve>, mut cache: ResMut<SoundCache>, mut sources: ResMut<Assets<AudioSource>>,
-          voices: Query<(Entity, &ChatterVoice)>, mut speaks: Local<Option<Vec<TestSpeak>>>) {
+          voices: Query<(Entity, &ChatterVoice)>, mut speaks: Local<Option<Vec<TestSpeak>>>, settings: Res<Settings>) {
     let dt = frame_dt(&time);
     chatter.clock += dt;
     let sight = sight_list(std::iter::once(&*player).chain(squad.0.iter()));
@@ -700,8 +700,12 @@ fn update(mut commands: Commands, time: Res<Time>, mut chatter: ResMut<Chatter>,
         }
         started.retain(|(w, _)| *w != who);
         let VoiceAct::Start { id, volume, .. } = act else { continue };
+        // (a line's class is its sound entry's, speech for the squad's lines: it plays under the Speech
+        // slider, #508)
+        let class = sound_classes::voice_class(&game.0.sounds, id);
         if log {
-            println!("t={:6.2} sound {id:08x} vol {volume:.2} (the voice of {}: chatter)", ctx.now, names.get(&who).map_or("?", String::as_str));
+            println!("t={:6.2} sound {id:08x} vol {volume:.2} (the voice of {}: chatter) [{}]", ctx.now, names.get(&who).map_or("?", String::as_str),
+                     sound_classes::describe(sound_classes::Mix::from_settings(&settings), class, volume));
         }
         if mute {
             // (BF_MUTE plays nothing; the log still says whether the loaded banks hold the sample,
@@ -716,7 +720,7 @@ fn update(mut commands: Commands, time: Res<Time>, mut chatter: ResMut<Chatter>,
         });
         match handle.clone() {
             Some(h) => {
-                let e = commands.spawn((AudioPlayer::new(h), PlaybackSettings { volume: Volume::Linear(volume), ..PlaybackSettings::DESPAWN }, ChatterVoice(who))).id();
+                let e = commands.spawn((AudioPlayer::new(h), PlaybackSettings::DESPAWN, sound_classes::Voice::new(class, volume), ChatterVoice(who))).id();
                 started.push((who, e));
             }
             None => if log {

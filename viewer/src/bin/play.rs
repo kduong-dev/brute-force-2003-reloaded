@@ -51,7 +51,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bevy::{
-    audio::{AudioPlayer, AudioSource, PlaybackSettings, Volume},
+    audio::{AudioPlayer, AudioSource, PlaybackSettings},
     input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll},
     math::Affine2,
     prelude::*,
@@ -1357,6 +1357,7 @@ fn main() {
         .add_plugins(throw::plugin)
         .add_plugins(ai_triggers::plugin)
         .add_plugins(demo_music::plugin)
+        .add_plugins(sound_classes::plugin)
         .add_plugins(determinism::plugin)
         .add_plugins(first_person::plugin)
         .add_plugins(turrets::plugin)
@@ -1603,6 +1604,8 @@ mod special_goals;
 mod ai_triggers;
 #[path = "play_demo_music.rs"]
 mod demo_music;
+#[path = "play_sound_classes.rs"]
+mod sound_classes;
 #[path = "play_determinism.rs"]
 mod determinism;
 #[path = "play_first_person.rs"]
@@ -1820,7 +1823,10 @@ pub enum RingColour {
     InUse,
 }
 
-/// A level's ambience bed, under its music (of the music's volume).
+/// A level's ambience bed, under its music, in the mix `music_mix` makes for the test tools' picker and
+/// `setup`'s fallback: the bed's own volume (the demo's, from the first version: no source in the game,
+/// whose beds are sound entries' tracks at the entry's volume, 1, under the ambient class's volume,
+/// which is Sound Effects here, #508).
 const AMBIENCE_VOLUME: f32 = 0.8;
 
 /// BF_TEST_DOOR_SHUT=<h_xxxxxxxx>[,...] (test hook, #346): the doors of those names (BF_DOOR_LOG
@@ -4599,19 +4605,23 @@ pub fn is_bed(kind: Option<u32>, name: &str) -> bool {
     }
 }
 
-/// Plays a level's track (`music_mix`) looping, at `k` of the music volume, which is the music
-/// setting's (`Settings::music`, hook BF_MUSIC_VOLUME, #506): a level's tracks play at it times their own
-/// share (`music_mix`'s, or the sound's volume when a sound-trigger plays it:
-/// play_sound_triggers.rs). Set as the track starts; Settings 3 (#508) makes it follow a change.
-pub fn spawn_music(commands: &mut Commands, sources: &mut Assets<AudioSource>, music: f32, wav: Vec<u8>, label: &'static str, k: f32) -> Entity {
+/// The class a `music_mix` track plays in (#508): its label says it, "music" the music class (class 1,
+/// under Music) and "ambience" a bed, which is ambience, the ambient class (2, under Sound Effects:
+/// the sound entries of the beds have the `ambient` Type, the level's music the `music` one).
+pub fn mix_class(label: &str) -> sound_classes::SoundClass {
+    if label == "ambience" { sound_classes::SoundClass::Ambient } else { sound_classes::SoundClass::Music }
+}
+
+/// Plays a level's track (`music_mix`) looping, in its class (`mix_class`) at `k` times its own: its
+/// volume is that times the class's slider times Master (play_sound_classes.rs, live, #508).
+pub fn spawn_music(commands: &mut Commands, sources: &mut Assets<AudioSource>, class: sound_classes::SoundClass, wav: Vec<u8>, label: &'static str, k: f32) -> Entity {
     let source = sources.add(AudioSource { bytes: Arc::from(wav.into_boxed_slice()) });
-    commands.spawn((AudioPlayer::new(source), PlaybackSettings { volume: Volume::Linear(music * k), ..PlaybackSettings::LOOP },
-                    Name::new(label), LevelMusic)).id()
+    commands.spawn((AudioPlayer::new(source), PlaybackSettings::LOOP, sound_classes::Voice::new(class, k), Name::new(label), LevelMusic)).id()
 }
 
 fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>,
          mut images: ResMut<Assets<Image>>, mut game: ResMut<GameData>, map: Res<MapLevel>,
-         mut sources: ResMut<Assets<AudioSource>>, mode: Res<Mode>, current: Res<CurrentMap>, settings: Res<Settings>,
+         mut sources: ResMut<Assets<AudioSource>>, mode: Res<Mode>, current: Res<CurrentMap>,
          mut level_materials: ResMut<Assets<bf_viewer::level_scene::LevelMaterial>>,
          mut liquids: ResMut<Assets<bf_viewer::level_scene::LiquidMaterial>>,
          mut buffers: ResMut<Assets<bevy::render::storage::ShaderStorageBuffer>>) {
@@ -4675,22 +4685,29 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
         commands.insert_resource(placed_fx::PlacedEffects::default());
     }
     commands.insert_resource(ale);
-    // the level's music, looping (BF_MUTE / BF_NO_MUSIC: none; the music setting's volume, hook BF_MUSIC_VOLUME);
-    // deathmatch plays without music (but for sdm_e40's and sdm_m07's own tracks, the product
-    // owner's choice, play_demo_music.rs). A level whose sound-triggers play its music bank's
-    // tracks (every level with a bank does) has them play it, cue by cue, and its ambience beds,
-    // as the player stands outdoors or in (play_sound_triggers.rs, #223)
+    // the level's music, looping (BF_MUTE: none; BF_NO_MUSIC and deathmatch: no music, the beds still play,
+    // #508's decision; the music and Sound Effects settings' volumes, live: play_sound_classes.rs); deathmatch
+    // plays without music (but for sdm_e40's and sdm_m07's own tracks, the product owner's choice,
+    // play_demo_music.rs). A level whose sound-triggers play its music bank's tracks (every level with a
+    // bank does) has them play it, cue by cue, and its ambience beds, as the player stands outdoors or in
+    // (play_sound_triggers.rs, #223)
     let by_triggers = map.0.as_ref().is_some_and(|l| triggers::sounds::plays_music(l, &game.0.sounds));
     if by_triggers {
         println!("music: the level's sound-triggers play it");
     }
-    if map.0.is_some() && !by_triggers && !mode.deathmatch && std::env::var("BF_MUTE").is_err() && std::env::var("BF_NO_MUSIC").is_err() {
+    if map.0.is_some() && !by_triggers && std::env::var("BF_MUTE").is_err() {
         let name = current.0.clone();
+        let no_music = mode.deathmatch || std::env::var("BF_NO_MUSIC").is_ok();
         match Game::load_music_mix(&data_dir(), &name, &game.0.sounds) {
             Ok(tracks) => {
                 for (track, wav, label, k) in music_mix(tracks) {
+                    let class = mix_class(label);
+                    if no_music && class == sound_classes::SoundClass::Music {
+                        println!("{label}: {track} (not played: no music here)");
+                        continue;
+                    }
                     println!("{label}: {track}");
-                    spawn_music(&mut commands, &mut sources, settings.music, wav, label, k);
+                    spawn_music(&mut commands, &mut sources, class, wav, label, k);
                 }
             }
             Err(e) => eprintln!("no music for {name}: {e}"),
@@ -8536,7 +8553,7 @@ const KIND_RAY: u8 = 7;
 /// Decode queued sound ids (cached as in-memory WAVs) and play them: the plain queue
 /// (`Player::sound_queue`) as it is, the world's sounds (`WorldSound`) as the game requests them.
 fn play_sounds(mut commands: Commands, mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>,
-               mut cache: ResMut<SoundCache>, mut sources: ResMut<Assets<AudioSource>>, cutscenes: Res<script::Cutscenes>) {
+               mut cache: ResMut<SoundCache>, mut sources: ResMut<Assets<AudioSource>>, cutscenes: Res<script::Cutscenes>, settings: Res<Settings>) {
     // squad members' sounds join the player's, quieter with distance (none from one not in the
     // world yet, play_script.rs: its queue is dropped; the player's own queue carries the world's
     // sounds to the listener too, so an absent leader's stays, its body making none: no step)
@@ -8554,9 +8571,12 @@ fn play_sounds(mut commands: Commands, mut player: ResMut<Player>, mut squad: Re
         world.append(&mut m.world_sounds);
     }
     let log = std::env::var("BF_SOUND_LOG").is_ok();
+    // (each voice's class is its sound entry's: a footstep and a line of speech go to their own sliders, #508)
+    let mix = sound_classes::Mix::from_settings(&settings);
+    let how = |id: u32, volume: f32| sound_classes::describe(mix, sound_classes::voice_class(&game.0.sounds, id), volume);
     if log {
         for (id, volume) in &player.sound_queue {
-            println!("t={:6.2} sound {id:08x} vol {volume:.2} action {:?} height {:.2}", player.sim_time, player.action, player.height);
+            println!("t={:6.2} sound {id:08x} vol {volume:.2} action {:?} height {:.2} [{}]", player.sim_time, player.action, player.height, how(*id, *volume));
         }
     }
     // the world's sounds (FUN_00179250): a positional one is heard from the listener (FUN_00178c10:
@@ -8577,8 +8597,9 @@ fn play_sounds(mut commands: Commands, mut player: ResMut<Player>, mut squad: Re
             };
             // (a footstep's gait factor, the share of its asked volume the gait gave it)
             let gait = if s.kind == KIND_STEP { format!(" gait {:.2}", s.gait) } else { String::new() };
-            println!("t={:6.2} sound {:08x} kind {} vol {:.2} (asked {}){gait} pitch {:+.3} oct {place}", player.sim_time, s.id, s.kind,
-                     heard.map_or(0.0, |h| h.0), s.volume.map_or("the entry's".to_string(), |v| format!("{v:.2}")), s.pitch);
+            println!("t={:6.2} sound {:08x} kind {} vol {:.2} (asked {}){gait} pitch {:+.3} oct {place} [{}]", player.sim_time, s.id, s.kind,
+                     heard.map_or(0.0, |h| h.0), s.volume.map_or("the entry's".to_string(), |v| format!("{v:.2}")), s.pitch,
+                     how(s.id, heard.map_or(0.0, |h| h.0)));
         }
         if let Some((volume, _)) = heard.filter(|h| h.0 > 0.0) {
             queue.push((s.id, volume, 2f32.powf(s.pitch)));
@@ -8593,7 +8614,8 @@ fn play_sounds(mut commands: Commands, mut player: ResMut<Player>, mut squad: Re
         });
         match handle.clone() {
             Some(h) => {
-                commands.spawn((AudioPlayer::new(h), PlaybackSettings { volume: Volume::Linear(volume), speed, ..PlaybackSettings::DESPAWN }));
+                commands.spawn((AudioPlayer::new(h), PlaybackSettings { speed, ..PlaybackSettings::DESPAWN },
+                                sound_classes::Voice::new(sound_classes::voice_class(&game.0.sounds, id), volume)));
             }
             None => if log {
                 println!("  sound {id:08x}: no sample data in the loaded banks");

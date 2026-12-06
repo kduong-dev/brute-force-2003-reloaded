@@ -837,12 +837,13 @@ fn probe(mut commands: Commands, mut menu: ResMut<PauseMenu>, game: Res<GameData
         menu.probes[n] = None;
         if let Some(wav) = game.0.sounds.wav(SND_SELECT) {
             let source = sources.add(AudioSource { bytes: std::sync::Arc::from(wav.into_boxed_slice()) });
-            // (the menu's own kind carries its marker in the spawn: `quiet` runs as the voice is added)
-            let silent = PlaybackSettings { volume: Volume::Linear(0.0), ..PlaybackSettings::LOOP };
+            // (the menu's own kind carries its marker in the spawn: `quiet` runs as the voice is added;
+            // silent: its own volume is 0 whatever the sliders say, play_sound_classes.rs)
+            let silent = sound_classes::Voice::new(if own { sound_classes::SoundClass::Menu } else { sound_classes::SoundClass::Sfx }, 0.0);
             if own {
-                commands.spawn((AudioPlayer::new(source), silent, Probe(n), MenuVoice));
+                commands.spawn((AudioPlayer::new(source), PlaybackSettings::LOOP, silent, Probe(n), MenuVoice));
             } else {
-                commands.spawn((AudioPlayer::new(source), silent, Probe(n)));
+                commands.spawn((AudioPlayer::new(source), PlaybackSettings::LOOP, silent, Probe(n)));
             }
             let all = menu.probes.len();
             menu.probed.resize(all, None);
@@ -964,20 +965,22 @@ fn set_mouse(win: &mut Window, capture: bool, background: bool) -> &'static str 
 
 /// A menu sound: the library's own volume (the session's event player 0x81200 plays the event's
 /// sound 2D, `FUN_0017c020`), a voice of its own (`MenuVoice`: the pause lets it play) from the
-/// world's decoded waves (`SoundCache`). BF_MUTE starts none; BF_SOUND_LOG prints it as the
-/// world's queue does.
+/// world's decoded waves (`SoundCache`). It takes no class volume (the menus' play block 0x46d170,
+/// FUN_0017e060: a voice with bit 5): the menu class, under Master alone (#508). BF_MUTE starts none;
+/// BF_SOUND_LOG prints it as the world's queue does.
 fn play(env: &mut Env, sfx: Sfx) {
     let id = sfx.id();
     let volume = env.game.0.sounds.params(id).map_or(1.0, |p| p.volume);
     if std::env::var("BF_SOUND_LOG").is_ok() {
-        println!("t={:6.2} sound {id:08x} vol {volume:.2} (the pause menu's own)", env.player.sim_time);
+        println!("t={:6.2} sound {id:08x} vol {volume:.2} (the pause menu's own) [{}]", env.player.sim_time,
+                 sound_classes::describe(sound_classes::Mix::from_settings(&env.settings), sound_classes::SoundClass::Menu, volume));
     }
     if std::env::var("BF_MUTE").is_ok() {
         return;
     }
     let handle = env.cache.0.entry(id).or_insert_with(|| env.game.0.sounds.wav(id).map(|w| env.sources.add(AudioSource { bytes: std::sync::Arc::from(w.into_boxed_slice()) }))).clone();
     if let Some(h) = handle {
-        env.commands.spawn((AudioPlayer::new(h), PlaybackSettings { volume: Volume::Linear(volume), ..PlaybackSettings::DESPAWN }, MenuVoice));
+        env.commands.spawn((AudioPlayer::new(h), PlaybackSettings::DESPAWN, sound_classes::Voice::new(sound_classes::SoundClass::Menu, volume), MenuVoice));
     }
 }
 

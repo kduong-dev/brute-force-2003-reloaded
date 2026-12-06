@@ -149,8 +149,9 @@ fn kind_word(kind: Option<u32>) -> &'static str {
     }
 }
 
-/// What a track picked alone plays as and at what share of the music volume (`music_mix`'s):
-/// "music x1.00", or "ambience x0.80" for a bed (`is_bed`).
+/// What a track picked alone plays as and at what share of its own class's volume (`music_mix`'s):
+/// "music x1.00" (the music class, under Music), or "ambience x0.80" for a bed (`is_bed`; the ambient class,
+/// under Sound Effects, #508).
 fn share_word(t: &BankTrack) -> String {
     if super::is_bed(t.kind, &t.name) { format!("ambience x{:.2}", super::AMBIENCE_VOLUME) } else { "music x1.00".to_string() }
 }
@@ -968,16 +969,17 @@ fn finish_loads(mut commands: Commands, mut world: ResMut<World>, mut lists: Res
                     commands.entity(e).despawn();
                 }
                 let names: Vec<String> = tracks.iter().map(|t| format!("{} {}", t.2, t.0)).collect();
-                // (BF_SOUND_LOG too: what plays, each track's share of the music volume, and
-                // whether BF_MUTE keeps it silent)
+                // (BF_SOUND_LOG too: what plays, each track's own share of its class's volume and how
+                // its gain is made, and whether BF_MUTE keeps it silent)
                 if log || std::env::var("BF_SOUND_LOG").is_ok() {
-                    let mix: Vec<String> = tracks.iter().map(|t| format!("{} {} x{:.2}", t.2, t.0, t.3)).collect();
+                    let sliders = super::sound_classes::Mix::from_settings(&settings);
+                    let mix: Vec<String> = tracks.iter().map(|t| format!("{} {} x{:.2} [{}]", t.2, t.0, t.3, super::sound_classes::describe(sliders, super::mix_class(t.2), t.3))).collect();
                     println!("test tools: music of {z}: {}{}", mix.join(", "),
                              if std::env::var("BF_MUTE").is_ok() { " (BF_MUTE: not played)" } else { ", looping" });
                 }
                 if std::env::var("BF_MUTE").is_err() {
                     for (_, wav, label, k) in tracks {
-                        super::spawn_music(&mut commands, &mut sources, settings.music, wav, label, k);
+                        super::spawn_music(&mut commands, &mut sources, super::mix_class(label), wav, label, k);
                     }
                 }
                 world.music = format!("{z}: {}", names.join(", "));
