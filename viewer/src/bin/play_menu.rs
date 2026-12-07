@@ -1512,9 +1512,10 @@ fn play(commands: &mut Commands, sfx: &Sfx, sound: u32) {
 fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Assets2>>, ui: Option<Res<Ui>>, sfx: Option<Res<Sfx>>,
          time: Res<Time>, mut clock: ResMut<Clock>, mut last: Local<Option<(Screen, usize)>>,
          music: Query<Entity, With<Music>>, cm: Option<Res<campaign::CampaignMenus>>, settings: Option<Res<super::Settings>>,
-         clocks: Res<options::Clocks>) {
+         video: Option<Res<super::video::Video>>, clocks: Res<options::Clocks>) {
     let (Some(menu), Some(assets), Some(ui), Some(sfx)) = (menu, assets, ui, sfx) else { return };
-    let settings_changed = settings.as_ref().is_some_and(|s| s.is_changed());
+    // (the Video tab's rows and its box also show what `Video` holds: the staged choices, the countdown's seconds)
+    let settings_changed = settings.as_ref().is_some_and(|s| s.is_changed()) || video.as_ref().is_some_and(|v| v.is_changed());
     if !menu.is_changed() && !(menu.screen == Screen::Options && settings_changed) {
         return;
     }
@@ -1547,8 +1548,8 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
         Screen::Members => multiplayer::build_join(&mut commands, screen, &assets, &assets.strings, &menu.teams,
                                                    menu.kind != LEVEL_DEATHMATCH, &sfx, opened),
         Screen::Options => {
-            if let (Some(cm), Some(settings)) = (cm.as_deref(), settings.as_deref()) {
-                options::build(&mut commands, screen, cm, &assets.strings, &menu.options, settings, &clocks);
+            if let (Some(cm), Some(settings), Some(video)) = (cm.as_deref(), settings.as_deref(), video.as_deref()) {
+                options::build(&mut commands, screen, cm, &assets.strings, &menu.options, settings, video, &clocks);
             }
         }
         Screen::Title | Screen::Main => {

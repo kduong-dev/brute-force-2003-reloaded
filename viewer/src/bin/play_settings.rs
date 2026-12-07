@@ -55,8 +55,8 @@
 //! next run.
 //!
 //! **Adding a setting** (the epic's later tickets): one entry in the `settings!` list below, in its
-//! section, with its doc comment: the field, its type, its default, its range if it is a number and
-//! its hook if the demo has one. The file, the defaults, the log, the hooks and the saving come
+//! section, with its doc comment: the field, its type, its default, its range if it is a number, its
+//! own check if a value can be wrong in a way a range doesn't say (`valid`) and its hook if the demo has one. The file, the defaults, the log, the hooks and the saving come
 //! from that line. A new kind of value is a `Value` (how the file shows it and reads it back).
 //!
 //! **Test hooks** (environment variables; viewer/docs/settings.md):
@@ -71,7 +71,8 @@
 //!    notification and the saving before a screen exists. A test hook, so a run with it is a test
 //!    run. (The OPTIONS screen, #507, didn't need one that runs there: its front-end captures drive it
 //!    with play_menu.rs's `BF_MENU_PRESS`, and the log gives its changes at t 0.00.)
-//!  * the keys' own hooks: `BF_MUSIC_VOLUME`, `BF_WINDOW_MONITOR`, `BF_AIM_INVERT` (`Key::hook`).
+//!  * the keys' own hooks: `BF_MUSIC_VOLUME`, `BF_WINDOW_MONITOR`, `BF_AIM_INVERT`, and the Video tab's
+//!    `BF_WINDOW_SIZE`, `BF_FRAME_CAP` and `BF_BRIGHTNESS` (#509) (`Key::hook`).
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -187,6 +188,27 @@ impl Value for Option<u32> {
     }
 }
 
+/// A place on the desktop, `"2700,100"` (the top left of the window, physical pixels, which a monitor to the
+/// left of or above the main one makes negative), or `"auto"` for none (the system puts the window).
+impl Value for Option<(i32, i32)> {
+    fn show(&self) -> String {
+        self.map_or_else(|| "\"auto\"".into(), |(x, y)| format!("\"{x},{y}\""))
+    }
+
+    fn parse(text: &str) -> Result<Self, String> {
+        let text = unquote(text);
+        if text.eq_ignore_ascii_case("auto") {
+            return Ok(None);
+        }
+        let wrong = || "not \"auto\" or a place like \"2700,100\"".to_string();
+        let (x, y) = text.split_once(',').ok_or_else(wrong)?;
+        match (x.trim().parse::<i32>(), y.trim().parse::<i32>()) {
+            (Ok(x), Ok(y)) => Ok(Some((x, y))),
+            _ => Err(wrong()),
+        }
+    }
+}
+
 /// A size in pixels, `"1280x720"`: both 1 or more.
 impl Value for (u32, u32) {
     fn show(&self) -> String {
@@ -214,6 +236,58 @@ fn bound(value: &mut f32, lo: f32, hi: f32) -> Option<String> {
     let note = format!("outside {} to {}, kept at {}", lo.show(), hi.show(), kept.show());
     *value = kept;
     Some(note)
+}
+
+/// The smallest frame cap the Video tab offers (play_video.rs `CAPS`' first, the console's own 30 frames
+/// a second: the frame rate FUN_00068340 sets, [0x3ffc10]); a file's or a hook's cap between 0 (none) and
+/// this is refused (`frame_cap_ok`). The demo's own rule: at 2 a second the menus can't be used to put
+/// it back. **The game's PAL 25** (FUN_00068340 sets [0x3ffc10] to 25 on a PAL console without the 60 Hz
+/// flag, code map: front-end-movies-and-text.md) **is deliberately not offered**: it is a refresh rate
+/// the console's television asked for, not a pace a player on a monitor picks, so the floor is the NTSC
+/// 30 (the product owner's decision of 2026-12-07).
+pub const MIN_FRAME_CAP: u32 = 30;
+
+/// The smallest size a window or a video mode has: the console's own 640 x 480 (the present parameters
+/// of the device it makes, FUN_0006a750, which FUN_00068340 calls); a file's or a hook's smaller size is
+/// raised to it (`window_ok`). The demo's own floor: a hand-edited `100x50` is a window the player can't
+/// use.
+pub const MIN_WINDOW: (u32, u32) = (640, 480);
+
+/// `frame_cap`'s check: 0 (no cap) or `MIN_FRAME_CAP` and up; a smaller number is refused, so the key
+/// keeps its earlier value (the default, none), with the reason for the warning.
+fn frame_cap_ok(cap: &mut u32) -> Result<Option<String>, String> {
+    if *cap != 0 && *cap < MIN_FRAME_CAP {
+        return Err(format!("{cap} frames a second is below {MIN_FRAME_CAP}, the lowest cap the Video tab offers (the demo's choice: the menus would crawl)"));
+    }
+    Ok(None)
+}
+
+/// The farthest a remembered window place (`window_position`) may be from the desktop's origin, in pixels each way:
+/// no desktop is a tenth of this wide, so a place beyond it is a typo in a hand-edited file or hook (`2147483647,0`), and
+/// the sums made with a place (a title bar's point, the window's centre) stay far from the end of an `i32`. The demo's own
+/// bound (#509's re-review).
+pub const MAX_PLACE: i32 = 1_000_000;
+
+/// `window_position`'s check: each side inside `MAX_PLACE`; a place beyond it is refused, so the key keeps its earlier
+/// value (the default, none), with the reason for the warning.
+fn place_ok(place: &mut Option<(i32, i32)>) -> Result<Option<String>, String> {
+    match *place {
+        Some((x, y)) if x.unsigned_abs() > MAX_PLACE as u32 || y.unsigned_abs() > MAX_PLACE as u32 => {
+            Err(format!("{x},{y} is more than {MAX_PLACE} pixels from the desktop's origin: no desktop is that big (the demo's choice)"))
+        }
+        _ => Ok(None),
+    }
+}
+
+/// `resolution`'s check: each side at least `MIN_WINDOW`'s; a smaller one is raised, with what it did.
+fn window_ok(size: &mut (u32, u32)) -> Result<Option<String>, String> {
+    let kept = (size.0.max(MIN_WINDOW.0), size.1.max(MIN_WINDOW.1));
+    if kept == *size {
+        return Ok(None);
+    }
+    let note = format!("{}x{} is below {}x{}, the game's own size (FUN_0006a750), kept at {}x{}", size.0, size.1, MIN_WINDOW.0, MIN_WINDOW.1, kept.0, kept.1);
+    *size = kept;
+    Ok(Some(note))
 }
 
 /// Makes an enum of words that is a `Value`: each variant is written as its quoted word (`"fullscreen"`)
@@ -382,11 +456,20 @@ macro_rules! key_bound {
     ($value:ident $lo:literal $hi:literal) => { bound(&mut $value, $lo, $hi) };
 }
 
+/// Runs the entry's own check on the value (a local variable) if the `settings!` entry has one: a
+/// function of `&mut` the value that changes it and says what it did, or refuses it (the error is
+/// the reason, and nothing is set).
+macro_rules! key_valid {
+    ($value:ident) => { Ok::<Option<String>, String>(None) };
+    ($value:ident $check:path) => { $check(&mut $value) };
+}
+
 /// Makes `Settings` and `KEYS` from the list of settings: each entry is
 /// `name: Type = default` (the default's source in its doc comment), then optionally
-/// `, range LO..=HI` (a number, kept inside it) and `, hook "BF_NAME"`, and ends in `;`.
+/// `, range LO..=HI` (a number, kept inside it), `, valid CHECK` (a function: `frame_cap_ok`) and
+/// `, hook "BF_NAME"`, and ends in `;`.
 macro_rules! settings {
-    ($($section:literal { $($(#[$doc:meta])* $field:ident: $ty:ty = $default:expr $(, range $lo:literal ..= $hi:literal)? $(, hook $hook:literal)?;)* })*) => {
+    ($($section:literal { $($(#[$doc:meta])* $field:ident: $ty:ty = $default:expr $(, range $lo:literal ..= $hi:literal)? $(, valid $check:path)? $(, hook $hook:literal)?;)* })*) => {
         /// Every value the player can change, in one resource: the demo's systems read it
         /// (`Res<Settings>`, `is_changed` for a change made while it runs) and the settings screens
         /// write it. Each field's doc says where its default comes from (the game's data, cited, or
@@ -415,7 +498,12 @@ macro_rules! settings {
                 set: |s, text| {
                     #[allow(unused_mut)]
                     let mut value = <$ty as Value>::parse(text)?;
-                    let note: Option<String> = key_bound!(value $($lo $hi)?);
+                    let bounded: Option<String> = key_bound!(value $($lo $hi)?);
+                    let checked: Option<String> = key_valid!(value $($check)?)?;
+                    let note = match (bounded, checked) {
+                        (Some(a), Some(b)) => Some(format!("{a}; {b}")),
+                        (a, b) => a.or(b),
+                    };
                     s.$field = value;
                     Ok(note)
                 },
@@ -450,24 +538,61 @@ settings! {
         speech: f32 = 1.0, range 0.0..=1.0;
     }
     "video" {
-        /// How the window is shown: the demo's own; today's is a window. Read by Settings 4 (#509).
+        /// How the window is shown: the demo's own; today's is a window. Read by the Video tab (#509):
+        /// the window's creation (play_video.rs `window`: a saved fullscreen is made borderless, then
+        /// switched to once the monitors are known) and, when the player keeps a change from the Video
+        /// tab's A (`Video::keep`), written back. Not applied under `BF_BACKGROUND` or `BF_CAPTURE`.
         window_mode: WindowMode = WindowMode::Windowed;
         /// The window's size in pixels: the demo's own; bevy's default window, which the demo opens
-        /// at today. Read by Settings 4 (#509).
-        resolution: (u32, u32) = (1280, 720);
-        /// The monitor the window opens on (0 is the first the system lists), `"auto"` for where the
-        /// system puts it: the demo's own; today's default. Read now by the window's creation
-        /// (play_background.rs `window`, before the app runs). Hook `BF_WINDOW_MONITOR`.
+        /// at today. A window's logical size, or the video mode's size in fullscreen (the monitor's
+        /// own in borderless, which keeps the last size picked for the window). Read and written by
+        /// the Video tab as `window_mode` is. Each side is at least 640 x 480, the game's own size
+        /// (`MIN_WINDOW`: a smaller size of a file or a hook is raised, with a warning). Hook
+        /// `BF_WINDOW_SIZE` (`1280x720`): the window's size at its creation in any run,
+        /// `BF_BACKGROUND` and `BF_CAPTURE` too (#509).
+        resolution: (u32, u32) = (1280, 720), valid window_ok, hook "BF_WINDOW_SIZE";
+        /// The monitor the window opens on (0 is the first the system lists), `"auto"` for the monitor the
+        /// window is on, which at the next start is where it was last (`window_position` says where, and the
+        /// system's own choice before there is one): the demo's own; today's default. The Video tab's Monitor
+        /// row (#509) shows it first, as AUTO, and a monitor picked on it is saved by number (the row counts
+        /// from 1). Read by the window's creation (play_background.rs `window`, before the app runs: a
+        /// monitor given here is where a window with no remembered place is centred) and by the start
+        /// (play_video.rs `Video::start`). Hook `BF_WINDOW_MONITOR`.
         monitor: Option<u32> = None, hook "BF_WINDOW_MONITOR";
+        /// Where the window's top left is on the desktop, physical pixels (negative on a monitor left of or
+        /// above the main one), `"auto"` for where the system puts it: the demo's own; today's is the
+        /// system's. **Remembered by the demo, not a row** (the product owner's decision of 2026-12-07): a
+        /// window the player moves or pulls by hand is saved quietly, once it has been still for a second
+        /// or as the demo ends (play_video.rs `remember`; never in a run that is a test run, and only
+        /// while the window is windowed); a borderless or fullscreen window on `monitor = "auto"` keeps
+        /// here a place on the monitor it was confirmed on. Read at the window's creation, which puts a
+        /// windowed window there before it shows (play_video.rs `window`: not a later change, which the
+        /// background mode's window mustn't have), and at the first frame, which checks that it is on a
+        /// monitor (else the window is centred on the first, with a warning: the file is left as it is) and,
+        /// for a borderless or fullscreen window with `monitor` on `"auto"`, opens it on the monitor that
+        /// place is on. Not read in a run that never changes its window (`BF_BACKGROUND`, `BF_CAPTURE`)
+        /// nor with `BF_WINDOW_MONITOR` set. A place more than `MAX_PLACE` (1,000,000) pixels from the
+        /// origin either way is refused with a warning (a typo: no desktop is that big).
+        window_position: Option<(i32, i32)> = None, valid place_ok;
         /// Whether a frame waits for the screen's refresh: the demo's own; bevy's default
-        /// (`PresentMode::AutoVsync`). Read by Settings 4 (#509).
+        /// (`PresentMode::Fifo`, `Window::default`'s, so a run with VSync on presents as it did before
+        /// the Video tab; the ticket's "AutoVsync" is not the same: it takes `FifoRelaxed` where the
+        /// graphics card has it, which tears when a frame is late). Read by the Video tab (#509): at
+        /// the window's creation and at once when the row changes (play_video.rs `present`); never in
+        /// a capture.
         vsync: bool = true;
-        /// The most frames a second, 0 for no limit: the demo's own; today's is none. Read by
-        /// Settings 4 (#509).
-        frame_cap: u32 = 0;
+        /// The most frames a second, 0 for no limit: the demo's own; today's is none. Read by the Video
+        /// tab (#509): the frame limiter waits at the end of each frame (play_video.rs `limit`), at
+        /// once when the row changes; never in a capture. A cap between 1 and 29 is refused with a
+        /// warning (`MIN_FRAME_CAP`, the lowest the row offers: the demo's own choice). Hook
+        /// `BF_FRAME_CAP`.
+        frame_cap: u32 = 0, valid frame_cap_ok, hook "BF_FRAME_CAP";
         /// How bright the 3D view is, 1 for as drawn: the demo's own (the game's gamma ramp is the
-        /// identity, FUN_00067d90 with 1.0). Settings 4 (#509) reads it and settles the range.
-        brightness: f32 = 1.0, range 0.0..=2.0;
+        /// identity, FUN_00067d90 with 1.0). 0 to 2: the view's gamma is 1.7 to the power (this - 1)
+        /// (play_brightness.rs), so 0 is darker than as drawn, 2 brighter, black and white stay
+        /// where they are. The Video tab's slider (#509) shows it as 0% to 200%, in steps of 10%, at
+        /// once; the HUD and the menus aren't changed. Hook `BF_BRIGHTNESS`.
+        brightness: f32 = 1.0, range 0.0..=2.0, hook "BF_BRIGHTNESS";
     }
     "gameplay" {
         /// AIMING: INVERTED turns the vertical look the other way: the game's `aim-invert-enabled`
@@ -950,9 +1075,14 @@ fn read_changes(text: &str, warnings: &mut Vec<String>) -> Vec<Change> {
             warnings.push(format!("settings: {CHANGE_HOOK} `{part}`: no setting by that name, or no time; ignored"));
             continue;
         };
-        if let Err(why) = (KEYS[key].set)(&mut Settings::default(), value.trim()) {
-            warnings.push(format!("settings: {CHANGE_HOOK} `{part}`: {why}; ignored"));
-            continue;
+        match (KEYS[key].set)(&mut Settings::default(), value.trim()) {
+            Err(why) => {
+                warnings.push(format!("settings: {CHANGE_HOOK} `{part}`: {why}; ignored"));
+                continue;
+            }
+            // (a number outside its range, a size below the floor: made inside, as the file's would be, and said)
+            Ok(Some(note)) => warnings.push(format!("settings: {CHANGE_HOOK} `{part}`: {note}")),
+            Ok(None) => {}
         }
         changes.push(Change { at, key, text: value.trim().to_string() });
     }
@@ -1267,12 +1397,17 @@ pub fn install(app: &mut App, loaded: Loaded) {
         app.insert_resource(RunClock { now: 0.0, step: super::pause_menu::real_dt }).add_systems(First, tick.after(bevy::time::TimeSystem));
     }
     if writes {
-        app.insert_resource(file).add_systems(Last, save);
+        app.insert_resource(file).add_systems(Last, save.in_set(SaveSet));
     }
     if !changes.is_empty() {
         app.insert_resource(TestChanges(changes)).add_systems(PreUpdate, test_changes);
     }
 }
+
+/// The set `save` is in (`Last`, only in a run that has a file to write): a system that changes the settings as the demo
+/// ends, so that the file has it, runs `.before(SaveSet)` (play_video.rs `flush_on_exit`: what the player did to the window).
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct SaveSet;
 
 /// The frame's last step: notes a change of the settings, writes the file when it is due, and once
 /// more as the demo ends (an `AppExit` this frame). (`Res<Settings>::is_changed` is the notification
@@ -1376,7 +1511,7 @@ mod tests {
             assert!(key.name.chars().all(|c| c.is_ascii_lowercase() || c == '_'), "{}", key.name);
             assert!(key.hook.is_none_or(|h| h.starts_with("BF_")), "{}", key.name);
         }
-        assert_eq!(KEYS.len(), 22, "a key added or taken away: the docs' table and this count say so");
+        assert_eq!(KEYS.len(), 23, "a key added or taken away: the docs' table and this count say so");
     }
 
     /// The defaults are the ones the docs and the doc comments say (the game's data, or the demo's own).
@@ -1419,6 +1554,7 @@ mod tests {
     fn the_file_round_trips() {
         let changed = Settings {
             master: 0.25, sound_effects: 0.5, music: 0.05, speech: 0.0, window_mode: WindowMode::Fullscreen, resolution: (1920, 1080), monitor: Some(1),
+            window_position: Some((2700, -40)),
             vsync: false, frame_cap: 144, brightness: 1.25, aim_invert: true, look_sensitivity: 0.8, mouse_sensitivity: 2.5, first_person: true, hud: false,
             help_line: true, subtitles: true, trigger_setup: TriggerSetup::Lefty, thumbstick_setup: ThumbstickSetup::LegacyLeft, vibration: false,
             text_language: Language::German, voice_language: Language::Italian,
@@ -1429,7 +1565,7 @@ mod tests {
         assert_eq!(loaded.settings, changed);
         assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
         assert!(text.starts_with("# Brute Force Reloaded settings."));
-        assert!(text.contains("\n[audio]\nmaster = 0.25\n") && text.contains("\n[video]\nwindow_mode = \"fullscreen\"\nresolution = \"1920x1080\"\nmonitor = 1\n"), "{text}");
+        assert!(text.contains("\n[audio]\nmaster = 0.25\n") && text.contains("\n[video]\nwindow_mode = \"fullscreen\"\nresolution = \"1920x1080\"\nmonitor = 1\nwindow_position = \"2700,-40\"\n"), "{text}");
         assert_eq!(set_lines(&text).len(), KEYS.len(), "every key differs here, so every key is a line");
         // the defaults: comments only (written with a point, so TOML reads the floats as floats)
         let plain = render(&defaults, &defaults, &[]);
@@ -1623,6 +1759,104 @@ mod tests {
         assert!(loaded.warnings[0].contains("outside 0.0 to 1.0"));
     }
 
+    /// The Video keys' own checks (#509's review): a frame cap between 1 and 29 is refused (the key keeps its
+    /// default or the earlier line's value) with the reason, 0 and 30 up are taken; a window smaller than the
+    /// game's 640 x 480 is raised to it, a side at a time, with a note; the hooks go through the same checks.
+    #[test]
+    fn a_frame_cap_below_the_rows_lowest_is_refused_and_a_tiny_window_is_raised() {
+        let loaded = load_text("[video]
+frame_cap = 2
+resolution = \"100x50\"
+", &[]);
+        let s = &loaded.settings;
+        assert_eq!((s.frame_cap, s.resolution), (0, (640, 480)));
+        let says = |line: usize, part: &str| loaded.warnings.iter().any(|w| w.contains(&format!("line {line}:")) && w.contains(part));
+        assert!(says(2, "frame_cap = 2") && says(2, "below 30") && says(2, "the default stays"), "{:?}", loaded.warnings);
+        assert!(says(3, "100x50 is below 640x480") && says(3, "kept at 640x480"), "{:?}", loaded.warnings);
+        assert_eq!(loaded.warnings.len(), 2, "{:?}", loaded.warnings);
+        // each side on its own; the cap's edges and none
+        let loaded = load_text("frame_cap = 29
+resolution = \"2000x50\"
+", &[]);
+        assert_eq!((loaded.settings.frame_cap, loaded.settings.resolution), (0, (2000, 480)));
+        for (text, cap) in [("0", 0), ("30", 30), ("31", 31), ("144", 144)] {
+            let loaded = load_text(&format!("frame_cap = {text}"), &[]);
+            assert_eq!((loaded.settings.frame_cap, loaded.warnings.len()), (cap, 0), "{text}");
+        }
+        assert_eq!(load_text("resolution = \"640x480\"", &[]).warnings.len(), 0, "the game's own size is no note");
+        // a refused second line leaves the first line's value, as a bad line does
+        let loaded = load_text("frame_cap = 60
+frame_cap = 5
+", &[]);
+        assert!(loaded.settings.frame_cap == 60 && loaded.warnings.iter().any(|w| w.contains("earlier line's value")), "{:?}", loaded.warnings);
+        // the hooks: the same checks, the same words
+        let loaded = load_text("frame_cap = 60", &[("BF_FRAME_CAP", "2"), ("BF_WINDOW_SIZE", "100x50")]);
+        assert_eq!((loaded.settings.frame_cap, loaded.settings.resolution), (60, (640, 480)));
+        assert!(loaded.warnings.iter().any(|w| w.contains("BF_FRAME_CAP=2") && w.contains("below 30") && w.contains("ignored")), "{:?}", loaded.warnings);
+        assert!(loaded.warnings.iter().any(|w| w.contains("BF_WINDOW_SIZE=100x50") && w.contains("kept at 640x480")), "{:?}", loaded.warnings);
+        // the test hook's changes are read through them too: a refused one is dropped with its warning
+        let mut said = vec![];
+        let got = read_changes("frame_cap=2@1;frame_cap=60@2;resolution=100x50@3", &mut said);
+        assert_eq!(got.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(), ["60", "100x50"], "the size is taken (and raised when it is made)");
+        assert!(said.len() == 2 && said[0].contains("frame_cap=2@1") && said[0].contains("below 30"), "{said:?}");
+        // (the size that is raised says so too, as a file's does: the hook's note was dropped before the round 2 of #509)
+        assert!(said[1].contains("resolution=100x50@3") && said[1].contains("kept at 640x480") && !said[1].contains("ignored"), "{said:?}");
+    }
+
+    /// The remembered window place (#509's round 2): a quoted pair "x,y" (negative on a monitor left of or above the main one),
+    /// "auto" for none, which is the default and a comment in the file; what isn't a place is refused with the reason, and so
+    /// is one more than `MAX_PLACE` from the origin (#509's re-review); a value the check changed (a number outside its range,
+    /// a size below the floor) is said by the test hook as a file's is.
+    #[test]
+    fn the_remembered_window_place_is_a_quoted_pair_or_auto() {
+        type Place = Option<(i32, i32)>;
+        for (text, place) in [("\"2700,100\"", Some((2700, 100))), ("\"-1920,-40\"", Some((-1920, -40))), ("\" 5 , 6 \"", Some((5, 6))), ("2700,100", Some((2700, 100))),
+                              ("auto", None), ("\"AUTO\"", None)] {
+            assert_eq!(<Place as Value>::parse(text), Ok(place), "{text}");
+        }
+        for bad in ["\"12\"", "\"1,2,3\"", "\"a,b\"", "\"1;2\"", "\"\"", "7", "\"1,\"", "\"99999999999,0\""] {
+            assert!(<Place as Value>::parse(bad).is_err(), "{bad}");
+        }
+        assert_eq!((Some((2700, 100)).show(), (Some((-1920, 5)) as Place).show(), (None as Place).show()), ("\"2700,100\"".to_string(), "\"-1920,5\"".to_string(), "\"auto\"".to_string()));
+        // the file: read, kept in a bad value's place by the default with the reason, and written as a line of its own when it is a place
+        let loaded = load_text("[video]
+window_position = \"2700,100\"
+", &[]);
+        assert_eq!((loaded.settings.window_position, loaded.warnings.len()), (Some((2700, 100)), 0));
+        let loaded = load_text("[video]
+window_position = \"left\"
+", &[]);
+        assert!(loaded.settings.window_position.is_none() && loaded.warnings.iter().any(|w| w.contains("not \"auto\" or a place")), "{:?}", loaded.warnings);
+        let placed = Settings { window_position: Some((-1920, 40)), ..Settings::default() };
+        let text = render(&placed, &Settings::default(), &[]);
+        assert!(text.contains("
+window_position = \"-1920,40\"
+"), "{text}");
+        assert!(render(&Settings::default(), &Settings::default(), &[]).contains("
+# window_position = \"auto\"
+"));
+        // the hook's changes: a place goes through, a number outside its range is said (and made inside, as a file's would be)
+        let mut said = vec![];
+        let got = read_changes("window_position=\"3,4\"@1;music=7@2", &mut said);
+        assert_eq!(got.iter().map(|c| (KEYS[c.key].name, c.text.as_str())).collect::<Vec<_>>(), [("window_position", "\"3,4\""), ("music", "7")]);
+        assert!(said.len() == 1 && said[0].contains("music=7@2") && said[0].contains("outside 0.0 to 1.0") && !said[0].contains("ignored"), "{said:?}");
+        // a place more than `MAX_PLACE` from the origin is refused (a typo: no desktop is that big, and a sum with `2147483647` overflows an `i32`):
+        // the edge itself is a place, the default stays for the rest, with the reason, in the file and in the hook's changes
+        for (text, kept) in [("1000000,-1000000", Some((1_000_000, -1_000_000))), ("-1000000,1000000", Some((-1_000_000, 1_000_000))), ("1000001,0", None), ("0,-1000001", None),
+                             ("2147483647,0", None), ("-2147483648,-2147483648", None)] {
+            let loaded = load_text(&format!("window_position = \"{text}\""), &[]);
+            assert_eq!(loaded.settings.window_position, kept, "{text}");
+            assert_eq!(loaded.warnings.len(), usize::from(kept.is_none()), "{text}: {:?}", loaded.warnings);
+            if kept.is_none() {
+                assert!(loaded.warnings[0].contains(text) && loaded.warnings[0].contains("1000000 pixels") && loaded.warnings[0].contains("the default stays"), "{:?}", loaded.warnings);
+            }
+        }
+        let mut said = vec![];
+        let got = read_changes("window_position=\"2147483647,0\"@1;window_position=\"5,6\"@2", &mut said);
+        assert_eq!(got.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(), ["\"5,6\""]);
+        assert!(said.len() == 1 && said[0].contains("2147483647,0") && said[0].contains("1000000 pixels") && said[0].contains("ignored"), "{said:?}");
+    }
+
     /// The `place` rule: the player's file only in a player's run; any run's `BF_SETTINGS` file;
     /// `none` no file; a test run (each way there is to be one) no file.
     #[test]
@@ -1797,15 +2031,17 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "[audio]\nmusic = 0.3\n");
     }
 
-    /// `BF_TEST_SETTINGS`' entries: by time, a bad one a warning and left out.
+    /// `BF_TEST_SETTINGS`' entries: by time, a bad one a warning and left out, one that is made inside its range a warning too (`master=2`).
     #[test]
     fn the_test_hook_parses() {
         let mut warnings = vec![];
         let got = read_changes("music=0.3@2; aim_invert=on@1.5;nonsense;master=2@3;frobnicate=1@1;speech=quiet@2; vsync = false", &mut warnings);
         let got: Vec<(f64, &str, &str)> = got.iter().map(|c| (c.at, KEYS[c.key].name, c.text.as_str())).collect();
         assert_eq!(got, [(0.0, "vsync", "false"), (1.5, "aim_invert", "on"), (2.0, "music", "0.3"), (3.0, "master", "2")]);
-        assert_eq!(warnings.len(), 3, "{warnings:?}");
-        assert!(warnings[0].contains("`nonsense`") && warnings[1].contains("`frobnicate=1@1`") && warnings[2].contains("`speech=quiet@2`") && warnings[2].contains("not a number"));
+        assert_eq!(warnings.len(), 4, "{warnings:?}");
+        assert!(warnings[0].contains("`nonsense`") && warnings[2].contains("`frobnicate=1@1`") && warnings[3].contains("`speech=quiet@2`") && warnings[3].contains("not a number"));
+        // (the change that is made inside its range is kept, with its note: the key's own check says what it does when the hook's time comes)
+        assert!(warnings[1].contains("`master=2@3`") && warnings[1].contains("outside 0.0 to 1.0") && !warnings[1].contains("ignored"), "{warnings:?}");
     }
 
     /// A change made by one system while the demo runs is seen by the systems that read the

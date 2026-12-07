@@ -1258,9 +1258,10 @@ fn main() {
         loaded = Some(LoadedMap { game, level, deathmatch, map: map.clone(), test: test_map });
     }
     let mut app = App::new();
-    // (BF_BACKGROUND and the monitor setting, whose hook is BF_WINDOW_MONITOR, shape the window, and
-    // the first leaves the gamepads out: play_background.rs, play_settings.rs)
-    let mut plugins = DefaultPlugins.set(WindowPlugin { primary_window: Some(background::window(config.settings.monitor)), ..default() });
+    // (the window is made from the video settings before it shows, play_video.rs `window`: its mode, size, monitor
+    // and VSync, none of them under BF_BACKGROUND or BF_CAPTURE (whose own rules shape it, play_background.rs, and the
+    // first of which leaves the gamepads out); BF_WINDOW_MONITOR is the monitor's hook)
+    let mut plugins = DefaultPlugins.set(WindowPlugin { primary_window: Some(video::window(&config.settings)), ..default() });
     if background::on() {
         plugins = plugins.disable::<bevy::gilrs::GilrsPlugin>();
     }
@@ -1328,6 +1329,9 @@ fn main() {
         .add_plugins(vengar::plugin)
         // (after the Vengar view's: its pass follows that one's in the render graph)
         .add_plugins(scope_view::plugin)
+        // (the Video tab's window, frame cap and brightness pass: after the glare's, the Vengar view's and the scope's passes,
+        // whose labels the brightness pass is ordered between, play_brightness.rs)
+        .add_plugins(video::plugin)
         .add_plugins(dof::plugin)
         .add_plugins(radar_disc::plugin)
         .add_plugins(warmup::plugin)
@@ -1511,6 +1515,10 @@ mod corpse_eater;
 mod bio;
 #[path = "play_background.rs"]
 mod background;
+#[path = "play_video.rs"]
+mod video;
+#[path = "play_brightness.rs"]
+mod brightness;
 #[path = "play_settings.rs"]
 mod settings;
 #[path = "play_focus.rs"]

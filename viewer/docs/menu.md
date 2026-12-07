@@ -232,7 +232,7 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       fading in with the screen; the echo carries on from where it was when the screen is made
       again for a change of row or value. The words are the demo's: AUDIO, VIDEO, GAMEPLAY, CONTROLS,
       LANGUAGE. A tab without rows isn't shown, nor the strip with fewer than two: today AUDIO
-      (four volumes) and GAMEPLAY (six rows, #510). Q / E (the pad's LB / RB) open the tab before or after,
+      (four volumes), VIDEO (six rows, #509) and GAMEPLAY (six rows, #510). Q / E (the pad's LB / RB) open the tab before or after,
       round, with the move sound: the rows swap at once, the first row selected with its pulse at
       the peak, the description fading in again, the title not typing again.
     * **The value beside a slider** (D3): "50%", left-aligned at x 488 on the row, in the control's
@@ -253,7 +253,15 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       button's FUN_00109660, the controller's FUN_00106020: the page's changes kept and the page
       closed, the select sound `h_e6b8bf54` once), and its options pages never play the error sound.
     * **One Back** (the PO's rule): every change is kept and saved at once. The game's A keeps a
-      page's changes ("Saving..."), its B throws them away (0x1060d0; take02 91.38).
+      page's changes ("Saving..."), its B throws them away (0x1060d0; take02 91.38). **The one question is
+      the Video tab's** (#509): Window Mode, Resolution and Monitor only stage their choice on Left and Right
+      (the window doesn't move, nothing is saved), and A on any of them applies the three and asks "Keep these
+      settings?" in the message box `h_0ec41ef2` (the pause menu's confirm box, `play_endmenu.rs` `confirm_box`:
+      frame, "Attention" title, legends A Accept / B Back, redrawn by `keep_box` in this screen) with a 15 s
+      countdown shown by the second: A keeps (the three go into `Settings`, saved), B or the countdown's end
+      puts the old window back. While the box is up it takes the input and draws alone. VSync, Frame Cap and
+      Brightness apply and are saved at once, with no box. Details and what the window does: [settings.md](settings.md)
+      "The Video tab".
     * **R** for X on the keys (D5), and the right mouse button for Back.
     * **AIMING's descriptions** (D4): "Move the mouse up to look up." / "Move the mouse up to look
       down.", while AIMING turns the mouse's look; the game's, `h_145ef4b6` / `h_f6d84412`, speak of
@@ -284,7 +292,23 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     `h_18af5380` "Increase or decrease sound effect volume."; `Settings::sound_effects`), **Music
     Volume** (label `h_1c102f8f`, description `h_1dab957f`; `Settings::music`) and **Speech
     Volume** (the demo's own: "Speech Volume:" / "Increase or decrease the volume of voices."; the
-    game's Sound FX slider sets speech too); and GAMEPLAY (#510, six rows; [settings.md](settings.md)):
+    game's Sound FX slider sets speech too); VIDEO (#509, six rows, all the demo's own words; the game
+    has no video option: its picture was a TV's), a row's `Control::Video(Field)` for the three that
+    come from the window and the monitors and a plain spinner or slider for the others: **Window Mode:**
+    (WINDOWED, BORDERLESS, FULLSCREEN), **Resolution:** (a window's sizes that fit its monitor, the
+    monitor's video modes in fullscreen, the monitor's own size in borderless: "1280 x 720"), **Monitor:**
+    (AUTO, the default, then "1: DISPLAY2" and so on, cut with "..." to stay between the arrows; AUTO can be picked
+    again after a monitor), **VSync:** (the ON / OFF spinner with a
+    description for each word; `Settings::vsync`), **Frame Cap:** (OFF, "30 FPS" ... "240 FPS";
+    `Settings::frame_cap`, stepped through `video::cap_step`, which also lists a file's odd number) and
+    **Brightness:** (a slider of twenty steps shown as 0% to 200%, 100% in the middle with ten segments
+    lit, `Settings::brightness` 0 to 2; the 3D view only). The first three's description has a second
+    line that says what A does (try the choices; or keep the one choice that moves nothing, AUTO for the monitor the
+    window is on, with no box). X puts VSync, Frame Cap and Brightness back and stages the window's three
+    at the defaults, asking as A does if they differ from the window; Back drops a choice that was staged and
+    never tried (`Video::forget_staged`), so the rows show the window when the screen opens again, and the rows
+    follow a window the player drags to another monitor or pulls to another size while nothing is staged
+    ([settings.md](settings.md) "The Video tab"); and GAMEPLAY (#510, six rows; [settings.md](settings.md)):
     **AIMING** (PROFILE OPTIONS' first row: label `h_046fc94b`, STANDARD `h_19b09350` / INVERTED
     `h_fb3623f4`; `Settings::aim_invert`, the one value the pause menu's AIMING uses too, written here at
     once and there when the menu closes), **Look Sensitivity** (PROFILE OPTIONS' fourth row: label
@@ -679,6 +703,20 @@ what tells.
   sliders in other slots take their slot's panel colours (`PANEL`) as the slots change. The mouse
   wheel is #507's path (`scrolled` and the wheel's turns, unit-tested), not captured (`BF_BACKGROUND`
   drops it).
+* **The six Video rows and the "Keep these settings?" box** (#509; `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none BF_VIDEO_LOG=1
+  BF_MENU_PRESS="a@0.5;down@1.5;down@2.0;down@2.5;a@3.0;tab_next@4.0;right@5.0;a@5.5;b@9.0;right@10.0;a@10.5;a@13.0"
+  BF_CAPTURE=<dir> BF_MENU_FRAMES=240`; **`BF_MENU_SCREEN=options` doesn't open the screen in a `BF_MENU_PRESS` run**, which starts at the
+  title, so the keys go through it): the VIDEO tab with WINDOWED, "1280 x 720", "1: DISPLAY2", VSync ON, Frame Cap OFF and the
+  Brightness bar at 100% (ten lit) with the first row's two-line description; Right on Window Mode shows BORDERLESS, Resolution
+  "2560 x 1440" (the monitor's) and the description "Play in a window the size of the monitor, without its frame." with "Press A to
+  try the choices made on Window Mode, Resolution and Monitor." under it; A puts the box up alone (the OPTIONS panel isn't
+  drawn under it), "Attention", "Keep these settings?" and "The old ones come back in 15 s." counting 15, 14, 13, 12 ...,
+  the legends A Accept and B Back; B brings the screen back with WINDOWED and 1280 x 720; A keeps (BORDERLESS stays, the
+  description's second line back to "A tries the choices made on these three rows, then asks whether to keep them."). The
+  rows at once: VSync OFF, "60 FPS" and 130% with the file written, and X putting the tab back. The same screen at 1280x720,
+  1920x1080, 1280x960 and 1024x768 (`BF_WINDOW_SIZE`). The log and the numbers: [settings.md](settings.md) "How it was
+  checked"; no mouse (dropped under `BF_BACKGROUND`: the click on the box's legends is `box_legend_at`'s unit test and the
+  legends' boxes in the log, (218, 313) and (332, 313), 110 x 20).
 * Unit tests (`cargo test --bin bf_play`): `menu::options` (six rows above the description; the
   repeat's waits and, at 30 frames a second, its steps 8, 7, 6, 6, 5, 4, 3, 3, 2 frames apart, as
   take02b's log has them; the wrap and the scrolling; the slider's twentieths, its silent ends and

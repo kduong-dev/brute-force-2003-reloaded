@@ -24,7 +24,12 @@
 //! and the demo's own two, each heard as it moves, play_sound_classes.rs) and, on Gameplay (#510),
 //! the game's AIMING and Look Sensitivity, the demo's Mouse Sensitivity (a slider of
 //! twenty-one steps, x0.1 to x10, `MOUSE_STEPS`) and its First-Person View, HUD and Help Line
-//! (ON / OFF spinners) now; Settings 4-8 (#509-#513) add theirs there. Gameplay's Subtitles
+//! (ON / OFF spinners); and, on Video (#509, play_video.rs, the demo's own words: the game has no
+//! video option), Window Mode, Resolution and Monitor (`Control::Video`: Left and Right only stage the
+//! choice, A applies the three and asks "Keep these settings?" in the message box h_0ec41ef2, `keep_box`,
+//! with a 15 s countdown: A keeps, B or the end puts the old window back), VSync (an ON / OFF
+//! spinner), Frame Cap and Brightness (a slider of twenty steps, 0% to 200%), which apply at once;
+//! Settings 5-8 (#511-#513) add theirs there. Gameplay's Subtitles
 //! (`Settings::subtitles`) has no row yet: it waits until #382 has subtitles to show.
 //!
 //! What the takes show the game's settings pages do (507-spec.md), and so the screen does:
@@ -68,7 +73,8 @@
 //!
 //! Test hooks: play_menu.rs's BF_MENU_PRESS (with `x`, `tab_next`, `tab_prev` and holds,
 //! `right@2.0:1.5`) and BF_MENU_SCREEN=options with BF_MENU_PICK=<tab> (TABS' order: 0 AUDIO ..
-//! 4 LANGUAGE); play_settings.rs's BF_SETTINGS_LOG prints each change the screen makes.
+//! 4 LANGUAGE); play_settings.rs's BF_SETTINGS_LOG prints each change the screen makes, and
+//! BF_VIDEO_LOG (play_video.rs) what the Video tab applies, asks and answers.
 
 use std::collections::HashMap;
 
@@ -76,15 +82,17 @@ use bevy::ecs::system::SystemParam;
 use bevy::input::mouse::MouseWheel;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use bf_viewer::bf::menus::{GameMenu, ItemKind, MenuItem, MenuStyle};
+use bf_viewer::bf::hash::h;
+use bf_viewer::bf::menus::{GameMenu, GameMenus, ItemKind, MenuItem, MenuStyle};
 
 use super::super::fonts::{self, Record, RecordText, BODY14};
 use super::super::mission::endmenu;
 use super::super::pause_menu::{row_colour, Pulse};
-use super::super::settings::pad_look_factor;
+use super::super::settings::{pad_look_factor, WindowMode};
+use super::super::video::{self, Field, Requested, Shown, Video, MODES};
 use super::super::Settings;
 use super::campaign::{self, rgba, CampaignMenus, FadeIn};
-use super::{menu_clock, play, Asked, Held, Menu, Say, Screen, Sfx, MAIN, OPTIONS, SCREEN, SND_CHANGE, SND_ERROR, SND_MOVE};
+use super::{menu_clock, play, Asked, Held, Menu, Say, Screen, Sfx, MAIN, OPTIONS, SCREEN, SND_CHANGE, SND_ERROR, SND_MOVE, SND_SELECT};
 
 /// The game-options menus the screen is drawn from (their textures are gathered with the campaign
 /// path's, play_campaign_menus.rs `gather`): OPTIONS (h_fdbbd519: the panel, the typed title, the A
@@ -92,7 +100,12 @@ use super::{menu_clock, play, Asked, Held, Menu, Say, Screen, Sfx, MAIN, OPTIONS
 /// grid and styles, the description line's box, the X legend).
 const M_OPTIONS: u32 = 0xFDBB_D519;
 const M_PROFILE_OPTIONS: u32 = 0xEDFE_1721;
-pub(super) const MENUS: [u32; 2] = [M_OPTIONS, M_PROFILE_OPTIONS];
+/// The message box (h_0ec41ef2, play_endmenu.rs `confirm_box`), which the Video tab's "Keep these
+/// settings?" is drawn from (#509): its frame, "Attention" and the A and B legends.
+const M_MESSAGE_BOX: u32 = 0x0EC4_1EF2;
+pub(super) const MENUS: [u32; 3] = [M_OPTIONS, M_PROFILE_OPTIONS, M_MESSAGE_BOX];
+/// The box's title, "Attention" (h_0cc05846: play_endmenu.rs `S_ATTENTION`).
+const S_ATTENTION: u32 = 0x0CC0_5846;
 /// OPTIONS' items: its title (h_08e79db2: "OPTIONS" h_12cbd99c at (90, 50) 484 x 38, style
 /// h_189b1ae9, typed) and its legends A "Select" (h_0499ce0b: button "A" h_1d3f3cb3, label
 /// h_15a0733a, at (86, 410) 140 x 20) and B "Back" (h_0e8204a4: h_06366d09, h_f1e06461, at (242,
@@ -195,6 +208,10 @@ pub(super) enum Control {
     Slider { get: fn(&Settings) -> f32, set: fn(&mut Settings, f32), show: fn(f32) -> String },
     /// a text-spinner (h_fbe6d17c, 0x10c410): its choices' words in order and the chosen one's place
     Spinner { choices: &'static [Say], get: fn(&Settings) -> usize, set: fn(&mut Settings, usize) },
+    /// a spinner of the Video tab (#509) whose choices come from the window and the monitors, so they
+    /// aren't one setting's: Window Mode, Resolution and Monitor stage a choice that A applies (play_video.rs
+    /// `Video`), Frame Cap's own list acts at once. Drawn and stepped as a spinner is.
+    Video(Field),
 }
 
 /// A row of the screen: its label, its control and its description (one for the row, or one for
@@ -309,15 +326,52 @@ const HELP_LINE: Row = Row {
              Say::Demo("Start with the controls panel hidden. H switches it in play. Only the test map (--test) has one.")],
 };
 
+/// Window Mode (the Video tab's first row, the demo's own, #509): `Video::staged`'s `mode`, WINDOWED,
+/// BORDERLESS or FULLSCREEN. Left and Right pick; A tries it with the other two rows' choices and asks
+/// to keep it (`act`). Its description is made in `video_about`.
+const WINDOW_MODE: Row = Row { label: Say::Demo("Window Mode:"), control: Control::Video(Field::Mode), about: &[] };
+/// Resolution (#509): `Video::staged`'s `resolution`, a window's sizes or the monitor's video modes in
+/// fullscreen (`Video::size_choices`); the monitor's own size, unchangeable, in borderless.
+const RESOLUTION: Row = Row { label: Say::Demo("Resolution:"), control: Control::Video(Field::Size), about: &[] };
+/// Monitor (#509): `Video::staged`'s `monitor`: AUTO first (the default: the monitor the window is on), then the monitors by
+/// number and the system's name (`MonitorInfo::label`).
+const MONITOR: Row = Row { label: Say::Demo("Monitor:"), control: Control::Video(Field::Monitor), about: &[] };
+/// VSync (#509): `Settings::vsync`, applied at once (play_video.rs `present`).
+const VSYNC: Row = Row {
+    label: Say::Demo("VSync:"),
+    control: Control::Spinner { choices: ON_OFF, get: |s| on_off(s.vsync), set: |s, i| s.vsync = i == 0 },
+    about: &[Say::Demo("Wait for the screen's refresh before a frame is shown: no tearing. A change comes at once."),
+             Say::Demo("Show each frame as soon as it is drawn: the picture may tear. A change comes at once.")],
+};
+/// Frame Cap (#509): `Settings::frame_cap`, OFF or 30 to 240 frames a second (play_video.rs `cap_choices`),
+/// at once (the limiter, `limit`).
+const FRAME_CAP: Row = Row {
+    label: Say::Demo("Frame Cap:"),
+    control: Control::Video(Field::Cap),
+    about: &[Say::Demo("The most frames drawn a second; OFF has no limit. The console drew 30. A change comes at once.")],
+};
+/// The slider's whole length in `Settings::brightness` (0 to 2, 1 as drawn): the middle of the bar is the
+/// picture as drawn, and its number beside it is the setting as a percentage (`percent`).
+const BRIGHTNESS_SPAN: f32 = 2.0;
+/// Brightness (#509): `Settings::brightness` on a slider of twenty steps, 0% to 200% in tens (the
+/// setting's 0 to 2, `BRIGHTNESS_SPAN`), 100% in the middle, ten segments lit, as Mouse Sensitivity
+/// has its x1; applied at once to the 3D view only (play_brightness.rs).
+const BRIGHTNESS: Row = Row {
+    label: Say::Demo("Brightness:"),
+    control: Control::Slider { get: |s| s.brightness / BRIGHTNESS_SPAN, set: |s, v| s.brightness = v * BRIGHTNESS_SPAN, show: |v| percent(v * BRIGHTNESS_SPAN) },
+    about: &[Say::Demo("Lighten or darken the 3D view; the HUD and the menus stay as they are. A change comes at once.")],
+};
+
 /// The tabs, in the order of the settings file's sections (play_settings.rs; the ticket's Audio,
 /// Video, Gameplay, Controls, Language), with their rows. The words are the demo's own, in
 /// capitals as OPTIONS' buttons are (the game's "Audio" h_fa62c085 and "Controls" h_f403ec07 are
-/// debug labels). Gameplay's rows are the six the product owner picked (#506's decisions 4 and 5,
+/// debug labels). Video's rows are the ticket's six (#509): Window Mode, Resolution, Monitor, VSync,
+/// Frame Cap and Brightness. Gameplay's rows are the six the product owner picked (#506's decisions 4 and 5,
 /// #510): the game's AIMING and Look Sensitivity, the demo's Mouse Sensitivity and its three toggles
 /// (Subtitles waits for #382). Six is all the screen shows without scrolling (`SHOWN`).
 pub(super) static TABS: [Tab; 5] = [
     Tab { name: "AUDIO", rows: &[MASTER, SOUND_EFFECTS, MUSIC, SPEECH] },
-    Tab { name: "VIDEO", rows: &[] },
+    Tab { name: "VIDEO", rows: &[WINDOW_MODE, RESOLUTION, MONITOR, VSYNC, FRAME_CAP, BRIGHTNESS] },
     Tab { name: "GAMEPLAY", rows: &[AIMING, LOOK_SENSITIVITY, MOUSE_SENSITIVITY, FIRST_PERSON, HUD, HELP_LINE] },
     Tab { name: "CONTROLS", rows: &[] },
     Tab { name: "LANGUAGE", rows: &[] },
@@ -460,6 +514,7 @@ impl Clocks {
 #[derive(SystemParam)]
 pub struct OptionsParams<'w, 's> {
     settings: ResMut<'w, Settings>,
+    video: ResMut<'w, Video>,
     clocks: ResMut<'w, Clocks>,
     mouse: Res<'w, ButtonInput<MouseButton>>,
     window: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
@@ -685,9 +740,9 @@ fn hit(at: Vec2, l: &Layout) -> Option<Hit> {
         } else {
             match r.control {
                 Control::Slider { .. } => Part::Bar(at.x),
-                Control::Spinner { .. } if at.x < CONTROL_X + ARROW_SIZE => Part::Back,
-                Control::Spinner { .. } if at.x >= CONTROL_X + CONTROL_SIZE.x - ARROW_SIZE => Part::On,
-                Control::Spinner { .. } => Part::Value,
+                Control::Spinner { .. } | Control::Video(_) if at.x < CONTROL_X + ARROW_SIZE => Part::Back,
+                Control::Spinner { .. } | Control::Video(_) if at.x >= CONTROL_X + CONTROL_SIZE.x - ARROW_SIZE => Part::On,
+                Control::Spinner { .. } | Control::Video(_) => Part::Value,
             }
         };
         return Some(Hit::Row(row, part));
@@ -700,7 +755,7 @@ fn layout(page: &Page, cm: Option<&CampaignMenus>) -> Layout<'static> {
     let mut legends = vec![];
     if let Some(cm) = cm {
         for (menu, name, what) in [(M_OPTIONS, I_LEGEND_A, Legend::Select), (M_OPTIONS, I_LEGEND_B, Legend::Back), (M_PROFILE_OPTIONS, I_LEGEND_X, Legend::Reset)] {
-            if let Some((m, item)) = item_of(cm, menu, name) {
+            if let Some((m, item)) = item_of(&cm.menus, menu, name) {
                 legends.push((what, m.at + item.at, item.size));
             }
         }
@@ -709,8 +764,8 @@ fn layout(page: &Page, cm: Option<&CampaignMenus>) -> Layout<'static> {
 }
 
 /// A menu and its item of that name, if game-options has them.
-fn item_of(cm: &CampaignMenus, menu: u32, name: u32) -> Option<(&GameMenu, &MenuItem)> {
-    let m = cm.menus.menus.get(&menu)?;
+fn item_of(menus: &GameMenus, menu: u32, name: u32) -> Option<(&GameMenu, &MenuItem)> {
+    let m = menus.menus.get(&menu)?;
     Some((m, m.items.iter().find(|i| i.name == name)?))
 }
 
@@ -724,9 +779,22 @@ fn store(settings: &mut ResMut<Settings>, next: Settings) -> bool {
     true
 }
 
+/// A on Window Mode, Resolution or Monitor (`act`), and the reset's staging of the defaults (`reset`): applies the staged choice
+/// (`Video::request`: the box asks to keep what moves the window), and puts a choice the window shows already (AUTO for the
+/// monitor it is on, or that monitor by number: `Requested::Saved`) into `settings` at once, with no box. What `request` said.
+fn confirm(video: &mut Video, settings: &mut Settings) -> Requested {
+    let answer = video.request();
+    if answer == Requested::Saved {
+        video.write_to(settings);
+    }
+    answer
+}
+
 /// A row's value a step to the left or right (Left / Right, a spinner's arrows): the change sound
-/// if it changed (0x109e20 and 0x10c410 send h_19a23a18 / h_ebf26601: h_1dffc5a1).
-fn step_value(commands: &mut Commands, sfx: &Sfx, settings: &mut ResMut<Settings>, row: &Row, dir: i32) {
+/// if it changed (0x109e20 and 0x10c410 send h_19a23a18 / h_ebf26601: h_1dffc5a1). The Video tab's
+/// Window Mode, Resolution and Monitor only stage the choice (`Video::staged`: A applies it, `act`);
+/// its Frame Cap changes the setting as the other rows do.
+fn step_value(commands: &mut Commands, sfx: &Sfx, settings: &mut ResMut<Settings>, video: &mut ResMut<Video>, row: &Row, dir: i32) {
     let mut next = (**settings).clone();
     match row.control {
         Control::Slider { get, set, .. } => {
@@ -737,6 +805,14 @@ fn step_value(commands: &mut Commands, sfx: &Sfx, settings: &mut ResMut<Settings
             let at = spin(get(&next), choices.len(), dir);
             set(&mut next, at);
         }
+        Control::Video(field) if field.is_tried() => {
+            if let Some(staged) = video.staged_after(field, dir) {
+                video.stage(staged);
+                play(commands, sfx, SND_CHANGE);
+            }
+            return;
+        }
+        Control::Video(_) => next.frame_cap = video::cap_step(next.frame_cap, dir),
     }
     if store(settings, next) {
         play(commands, sfx, SND_CHANGE);
@@ -798,9 +874,21 @@ fn next_tab(commands: &mut Commands, sfx: &Sfx, menu: &mut ResMut<Menu>, clocks:
 /// language rows (#512) need the run's own (the system's language: play_settings.rs `SettingsFile`'s
 /// `defaults`), which have to come from somewhere every run has, as `SettingsFile` is a resource
 /// only while there is a file to write or a log to keep.
-fn reset(settings: &mut ResMut<Settings>, tab: usize) {
+fn reset(settings: &mut ResMut<Settings>, video: &mut ResMut<Video>, tab: usize) {
     let next = reset_tab(settings, tab);
     store(settings, next);
+    // (the Video tab's window rows are tried like any change: the defaults are staged and applied, and the
+    // box asks to keep them; with nothing different from what the window shows, nothing happens, and a default
+    // the window shows already, AUTO for the monitor it is on, is kept at once)
+    if TABS[tab].rows.iter().any(|r| matches!(r.control, Control::Video(f) if f.is_tried())) {
+        let defaults = Shown::of(&Settings::default());
+        if video.staged != defaults {
+            video.stage(defaults);
+        }
+        let mut next = (**settings).clone();
+        confirm(video, &mut next);
+        store(settings, next);
+    }
 }
 
 /// `settings` with every row of tab `tab` at `Settings::default()`'s value and the rest as they are
@@ -813,6 +901,9 @@ fn reset_tab(settings: &Settings, tab: usize) -> Settings {
         match row.control {
             Control::Slider { get, set, .. } => set(&mut next, get(&defaults)),
             Control::Spinner { get, set, .. } => set(&mut next, get(&defaults)),
+            Control::Video(Field::Cap) => next.frame_cap = defaults.frame_cap,
+            // (the window's three are staged, not settings: `reset` stages them)
+            Control::Video(_) => {}
         }
     }
     next
@@ -823,16 +914,71 @@ fn reset_tab(settings: &Settings, tab: usize) -> Settings {
 /// label button's FUN_00109660, the controller's FUN_00106020: the page kept and closed, the select
 /// sound h_e6b8bf54 once), and its options pages never send the error event (507-code-answers.md
 /// answer 2).
-fn act(commands: &mut Commands, sfx: &Sfx, settings: &mut ResMut<Settings>, row: &Row) {
+fn act(commands: &mut Commands, sfx: &Sfx, settings: &mut ResMut<Settings>, video: &mut ResMut<Video>, row: &Row) {
     match row.control {
-        Control::Spinner { .. } => step_value(commands, sfx, settings, row, 1),
+        Control::Spinner { .. } => step_value(commands, sfx, settings, video, row, 1),
+        // (Window Mode, Resolution and Monitor: A applies the three rows' choices and asks to keep them; a choice the
+        // window shows already, AUTO for the monitor it is on, is kept at once, with no box; with nothing to do, the
+        // error sound. Frame Cap steps on, as a spinner)
+        Control::Video(field) if field.is_tried() => {
+            let mut next = (**settings).clone();
+            let answer = confirm(video, &mut next);
+            store(settings, next);
+            play(commands, sfx, if answer == Requested::Nothing { SND_ERROR } else { SND_SELECT });
+        }
+        Control::Video(_) => step_value(commands, sfx, settings, video, row, 1),
         Control::Slider { .. } => play(commands, sfx, SND_ERROR),
     }
 }
 
+/// The "Keep these settings?" box's input (#509): A keeps the change (it goes into the settings, which
+/// the file saves, and the select sound), B puts the old window back (no sound, as Back has none in the
+/// OPTIONS screen); anything else waits. The countdown's end is play_video.rs `countdown`.
+fn box_input(commands: &mut Commands, sfx: &Sfx, select: bool, back: bool, p: &mut OptionsParams) {
+    if select {
+        let mut next = (*p.settings).clone();
+        p.video.keep(&mut next);
+        store(&mut p.settings, next);
+        play(commands, sfx, SND_SELECT);
+    } else if back {
+        p.video.revert("the player pressed B");
+    }
+}
+
+/// The cursor on the 640 x 480 screen: centred in the window and scaled by the UI scale, as play_menu.rs `fit`
+/// lays it out (none if the window has no cursor position).
+fn cursor_on_screen(p: &OptionsParams) -> Option<Vec2> {
+    let k = p.scale.0.max(0.01);
+    p.window.single().ok().and_then(|w| w.cursor_position().map(|c| (c - (w.size() - SCREEN * k) * 0.5) / k))
+}
+
+/// The "Keep these settings?" box's two legends' boxes on the screen, from game-options' message box (h_0ec41ef2
+/// at `endmenu::BOX_AT`): the item whose button is the one OPTIONS' own A legend carries is the box's A
+/// Accept, and the one with B's is B Back. Empty without the data.
+fn box_legends(menus: &GameMenus) -> Vec<(Legend, Vec2, Vec2)> {
+    let Some(menu) = menus.menus.get(&M_MESSAGE_BOX) else { return vec![] };
+    let button = |name: u32| match item_of(menus, M_OPTIONS, name)?.1.kind {
+        ItemKind::Legend { button, .. } => Some(button),
+        _ => None,
+    };
+    let (a, b) = (button(I_LEGEND_A), button(I_LEGEND_B));
+    menu.items.iter().filter_map(|item| match item.kind {
+        ItemKind::Legend { button, .. } if Some(button) == a => Some((Legend::Select, endmenu::BOX_AT + item.at, item.size)),
+        ItemKind::Legend { button, .. } if Some(button) == b => Some((Legend::Back, endmenu::BOX_AT + item.at, item.size)),
+        _ => None,
+    }).collect()
+}
+
+/// The legend of the box `at` (screen units) is on, if any.
+fn box_legend_at(legends: &[(Legend, Vec2, Vec2)], at: Vec2) -> Option<Legend> {
+    legends.iter().find(|&&(_, corner, size)| at.x >= corner.x && at.x < corner.x + size.x && at.y >= corner.y && at.y < corner.y + size.y).map(|&(g, _, _)| g)
+}
+
 /// Back: the main menu, on OPTIONS (its opening sounds play as it opens; Back has none of its own:
 /// take02 91.4).
-fn leave(menu: &mut ResMut<Menu>, clocks: &mut Clocks) {
+fn leave(menu: &mut ResMut<Menu>, clocks: &mut Clocks, video: &mut ResMut<Video>) {
+    // (what the Video tab's rows staged and A never tried is dropped: the rows show the window again when the screen reopens)
+    video.forget_staged();
     menu.screen = Screen::Main;
     menu.main = MAIN.iter().position(|m| m.0 == OPTIONS).unwrap_or(0);
     clocks.timer = StepTimer::default();
@@ -846,6 +992,25 @@ fn leave(menu: &mut ResMut<Menu>, clocks: &mut Clocks) {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn input(commands: &mut Commands, menu: &mut ResMut<Menu>, asked: &Asked, held: &Held, sfx: &Sfx, p: &mut OptionsParams, moved: bool, dt: f32,
                     now: f32) {
+    // (the "Keep these settings?" box takes the screen: only A and B count, and a direction held through
+    // it steps from the start after)
+    if p.video.asking() {
+        p.clocks.timer = StepTimer::default();
+        let (mut select, mut back) = (asked.select, asked.back);
+        if !super::super::background::on() {
+            // (the mouse: a click on the box's A Accept or B Back legend does that button's, the right button is B)
+            if p.mouse.just_pressed(MouseButton::Left) {
+                match cursor_on_screen(p).zip(p.cm.as_deref()).and_then(|(at, cm)| box_legend_at(&box_legends(&cm.menus), at)) {
+                    Some(Legend::Select) => select = true,
+                    Some(Legend::Back) => back = true,
+                    _ => {}
+                }
+            }
+            back |= p.mouse.just_pressed(MouseButton::Right);
+        }
+        box_input(commands, sfx, select, back, p);
+        return;
+    }
     let tab = menu.options.tab.min(TABS.len() - 1);
     let rows = TABS[tab].rows;
     let n = rows.len();
@@ -860,7 +1025,7 @@ pub(super) fn input(commands: &mut Commands, menu: &mut ResMut<Menu>, asked: &As
             }
             Dir::Left | Dir::Right => {
                 if let Some(row) = rows.get(menu.options.row) {
-                    step_value(commands, sfx, &mut p.settings, row, if dir == Dir::Left { -1 } else { 1 });
+                    step_value(commands, sfx, &mut p.settings, &mut p.video, row, if dir == Dir::Left { -1 } else { 1 });
                 }
             }
         }
@@ -870,15 +1035,15 @@ pub(super) fn input(commands: &mut Commands, menu: &mut ResMut<Menu>, asked: &As
     }
     let rows = TABS[menu.options.tab].rows;
     if asked.x {
-        reset(&mut p.settings, menu.options.tab);
+        reset(&mut p.settings, &mut p.video, menu.options.tab);
     }
     if asked.select {
         if let Some(row) = rows.get(menu.options.row) {
-            act(commands, sfx, &mut p.settings, row);
+            act(commands, sfx, &mut p.settings, &mut p.video, row);
         }
     }
     if asked.back {
-        leave(menu, &mut p.clocks);
+        leave(menu, &mut p.clocks, &mut p.video);
         return;
     }
     if super::super::background::on() {
@@ -893,8 +1058,7 @@ pub(super) fn input(commands: &mut Commands, menu: &mut ResMut<Menu>, asked: &As
 fn mouse(commands: &mut Commands, menu: &mut ResMut<Menu>, sfx: &Sfx, p: &mut OptionsParams, moved: bool, now: f32) {
     // the cursor on the 640 x 480 screen: centred in the window and scaled by the UI scale, as
     // play_menu.rs `fit` lays it out
-    let k = p.scale.0.max(0.01);
-    let at = p.window.single().ok().and_then(|w| w.cursor_position().map(|c| (c - (w.size() - SCREEN * k) * 0.5) / k));
+    let at = cursor_on_screen(p);
     let page = menu.options;
     let layout = layout(&page, p.cm.as_deref());
     let on = at.and_then(|a| hit(a, &layout));
@@ -928,8 +1092,8 @@ fn mouse(commands: &mut Commands, menu: &mut ResMut<Menu>, sfx: &Sfx, p: &mut Op
                 let Some(r) = rows.get(row) else { return };
                 match part {
                     Part::Label => {}
-                    Part::Back => step_value(commands, sfx, &mut p.settings, r, -1),
-                    Part::On | Part::Value => step_value(commands, sfx, &mut p.settings, r, 1),
+                    Part::Back => step_value(commands, sfx, &mut p.settings, &mut p.video, r, -1),
+                    Part::On | Part::Value => step_value(commands, sfx, &mut p.settings, &mut p.video, r, 1),
                     Part::Bar(x) => {
                         set_slider(commands, sfx, &mut p.settings, r, slider_at(x));
                         p.clocks.drag = Some(row);
@@ -938,19 +1102,19 @@ fn mouse(commands: &mut Commands, menu: &mut ResMut<Menu>, sfx: &Sfx, p: &mut Op
             }
             Some(Hit::Legend(Legend::Select)) => {
                 if let Some(r) = rows.get(page.row) {
-                    act(commands, sfx, &mut p.settings, r);
+                    act(commands, sfx, &mut p.settings, &mut p.video, r);
                 }
             }
             Some(Hit::Legend(Legend::Back)) => {
-                leave(menu, &mut p.clocks);
+                leave(menu, &mut p.clocks, &mut p.video);
                 return;
             }
-            Some(Hit::Legend(Legend::Reset)) => reset(&mut p.settings, page.tab),
+            Some(Hit::Legend(Legend::Reset)) => reset(&mut p.settings, &mut p.video, page.tab),
             None => {}
         }
     }
     if p.mouse.just_pressed(MouseButton::Right) {
-        leave(menu, &mut p.clocks);
+        leave(menu, &mut p.clocks, &mut p.video);
         return;
     }
     // the wheel: a tab with more rows than fit scrolls a row a notch (the selection kept in view)
@@ -1006,6 +1170,112 @@ fn boxed(at: Vec2, size: Vec2) -> MenuItem {
     MenuItem { kind: ItemKind::Text(0), name: 0, style: 0, at, size, anims: vec![], entries: vec![] }
 }
 
+/// `word` cut short, with "..." in place of the rest, until it is no wider than `width` in `record`: a
+/// monitor's name on a system that makes long ones must stay between the spinner's arrows.
+fn fit_word(word: &str, width: f32, record: &Record) -> String {
+    if record.measure(word) <= width {
+        return word.to_string();
+    }
+    let mut chars: Vec<char> = word.chars().collect();
+    while chars.pop().is_some() {
+        let cut: String = chars.iter().collect::<String>() + "...";
+        if record.measure(&cut) <= width {
+            return cut;
+        }
+    }
+    "...".to_string()
+}
+
+/// The word a Video row shows for its value (`row_nodes`): Window Mode's, the staged resolution as "1280 x 720"
+/// (the monitor's own in borderless), the staged monitor by number and name or AUTO, Frame Cap's "60 FPS" or OFF.
+/// Kept between the spinner's arrows (`fit_word`).
+fn video_word(field: Field, video: &Video, settings: &Settings, record: &Record) -> String {
+    let word = match field {
+        Field::Mode => MODES.iter().find(|m| m.0 == video.staged.mode).map_or("?", |m| m.1).to_string(),
+        Field::Size => {
+            let (w, h) = if video.staged.mode == WindowMode::Borderless { video.size_choices().first().copied().unwrap_or(video.staged.resolution) } else { video.staged.resolution };
+            format!("{w} x {h}")
+        }
+        Field::Monitor if video.staged.monitor.is_none() => "AUTO".to_string(),
+        Field::Monitor => {
+            let at = video.staged_monitor();
+            video.monitors().get(at).map_or("-".to_string(), |m| m.label(at))
+        }
+        Field::Cap => if settings.frame_cap == 0 { "OFF".to_string() } else { format!("{} FPS", settings.frame_cap) },
+    };
+    fit_word(&word, CONTROL_SIZE.x - 2.0 * ARROW_SIZE, record)
+}
+
+/// The description of Window Mode, Resolution and Monitor (the demo's own words): what the choice is, and
+/// a second line that says what A does with the three (or that there is a choice to try).
+fn video_about(field: Field, video: &Video) -> String {
+    let base = match field {
+        Field::Mode => match video.staged.mode {
+            WindowMode::Windowed => "Play in a window of the size set below.".to_string(),
+            WindowMode::Borderless => "Play in a window the size of the monitor, without its frame.".to_string(),
+            WindowMode::Fullscreen => "Take the whole monitor at the resolution set below.".to_string(),
+        },
+        Field::Size => match video.staged.mode {
+            WindowMode::Windowed => "The size of the window.".to_string(),
+            WindowMode::Borderless => "A borderless window is as big as its monitor.".to_string(),
+            WindowMode::Fullscreen => "One of the video modes the monitor has.".to_string(),
+        },
+        Field::Monitor => match (video.monitors().get(video.staged_monitor()), video.staged.monitor) {
+            (Some(m), None) => format!("AUTO: the monitor the window is on ({}, {} x {}).", m.name.trim_start_matches(r"\\.\"), m.size.x, m.size.y),
+            (Some(m), Some(_)) => format!("The monitor the game is shown on: {}, {} x {}.", m.name.trim_start_matches(r"\\.\"), m.size.x, m.size.y),
+            (None, None) => "AUTO: the monitor the window is on.".to_string(),
+            (None, Some(_)) => "The monitor the game is shown on.".to_string(),
+        },
+        Field::Cap => String::new(),
+    };
+    let then = if video.moves() {
+        "Press A to try the choices made on Window Mode, Resolution and Monitor."
+    } else if video.differs() {
+        "Press A to keep the choice made here: the window stays as it is."
+    } else {
+        "A tries the choices made on these three rows, then asks whether to keep them."
+    };
+    format!("{base}\n{then}")
+}
+
+/// The seconds the "Keep these settings?" box shows are `video.seconds_left()`: its message (the demo's own).
+fn keep_message(seconds: u32) -> String {
+    format!("Keep these settings?\n\nThe old ones come back in {seconds} s.")
+}
+
+/// The "Keep these settings?" box (#509): the message box h_0ec41ef2 as play_endmenu.rs `confirm_box` draws it (its frame, the
+/// title "Attention", the legends A "Accept" and B "Back") with the demo's own message and its countdown, in the front
+/// end's screen. The title keeps the item constructor's colours, as `confirm_box` has it, and the message the style's
+/// normal colour.
+fn keep_box(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, seconds: u32) {
+    let Some(menu) = cm.menus.menus.get(&M_MESSAGE_BOX) else {
+        eprintln!("menu: game-options has no message box (h_{M_MESSAGE_BOX:08x}) for the Video tab's question");
+        return;
+    };
+    // (`BF_VIDEO_LOG`: where the clickable legends are, once as the box opens)
+    if seconds == video::KEEP_SECONDS.ceil() as u32 && video::log_on() {
+        println!("video: the box's legends (screen units, corner and size): {:?}", box_legends(&cm.menus));
+    }
+    let none = |_: u32| None;
+    campaign::pictures(commands, screen, cm, menu, endmenu::BOX_AT, &none, None);
+    for item in &menu.items {
+        let style = cm.menus.styles.get(&item.style).cloned().unwrap_or_default();
+        match &item.kind {
+            ItemKind::Text(_) => {
+                let (text, style, colours) = if item.name == h("Title") {
+                    (campaign::string(strings, S_ATTENTION), MenuStyle { font: Some((0, 16.0)), color: Some([180, 180, 230, 255]), edge: None, ..default() }, None)
+                } else {
+                    let normal = style.color.map(|c| vec![rgba(c)]);
+                    (keep_message(seconds), style, normal)
+                };
+                endmenu::text_item(commands, screen, endmenu::BOX_AT, item, &style, &text, colours, 0.0);
+            }
+            ItemKind::Legend { button, label } => campaign::legend(commands, screen, cm, strings, endmenu::BOX_AT, item, *button, *label, true),
+            _ => {}
+        }
+    }
+}
+
 /// A segment's colour now: lit or unlit's first colour, or (its row selected) the bar's blocks'
 /// colour (FUN_000b2110, both colours and alpha), over the panel as the Xbox blends it (see PANEL).
 fn segment_colour(lit: bool, on: bool, bar: &Pulse, slot: usize) -> Color {
@@ -1035,8 +1305,15 @@ fn arrow_tint(arrows: &Pulse) -> Color {
 /// and typed title, the tab strip, the open tab's rows shown with their controls, the marks of more
 /// rows, the selected row's description, the legends. The colours are the clocks' now (`animate`
 /// keeps them so).
+#[allow(clippy::too_many_arguments)]
 pub(super) fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, page: &Page, settings: &Settings,
-                    clocks: &Clocks) {
+                    video: &Video, clocks: &Clocks) {
+    // (the "Keep these settings?" box takes the whole screen, as the pause menu's boxes do: the page is
+    // not drawn behind it, #509)
+    if video.asking() {
+        keep_box(commands, screen, cm, strings, video.seconds_left());
+        return;
+    }
     let (Some(options), Some(profile)) = (cm.menus.menus.get(&M_OPTIONS), cm.menus.menus.get(&M_PROFILE_OPTIONS)) else {
         eprintln!("menu: game-options has no OPTIONS (h_{M_OPTIONS:08x}) or PROFILE OPTIONS (h_{M_PROFILE_OPTIONS:08x}) menu");
         return;
@@ -1047,15 +1324,18 @@ pub(super) fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus,
     // the title alone of OPTIONS' texts (its buttons' descriptions are the game's page's)
     campaign::texts(commands, screen, cm, strings, options, options.at, &[], &|name| if name == I_TITLE { None } else { Some(None) });
     tab_strip(commands, screen, &style(STYLE_TAB), page, clocks);
-    row_nodes(commands, screen, cm, strings, page, settings, clocks, &style(STYLE_LABEL), &style(STYLE_CONTROL));
+    row_nodes(commands, screen, cm, strings, page, settings, video, clocks, &style(STYLE_LABEL), &style(STYLE_CONTROL));
     // the description of the selected row (and value): it fades in from when the tab opened
     let rows = TABS[page.tab].rows;
     if let (Some(row), Some(item)) = (rows.get(page.row), profile.items.iter().find(|i| i.name == I_ABOUT)) {
         let about = match row.control {
             Control::Spinner { get, .. } => row.about.get(get(settings)).or(row.about.first()),
-            Control::Slider { .. } => row.about.first(),
+            Control::Slider { .. } | Control::Video(_) => row.about.first(),
         };
-        let text = about.map(|s| s.text(strings)).unwrap_or_default();
+        let text = match row.control {
+            Control::Video(field) if field.is_tried() => video_about(field, video),
+            _ => about.map(|s| s.text(strings)).unwrap_or_default(),
+        };
         let st = style(item.style);
         let nodes = endmenu::text_item(commands, screen, profile.at, item, &st, &text, None, 0.0);
         for (k, &e) in nodes.iter().enumerate() {
@@ -1065,7 +1345,7 @@ pub(super) fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus,
         }
     }
     for (menu, name) in [(M_OPTIONS, I_LEGEND_A), (M_OPTIONS, I_LEGEND_B), (M_PROFILE_OPTIONS, I_LEGEND_X)] {
-        if let Some((m, item)) = item_of(cm, menu, name) {
+        if let Some((m, item)) = item_of(&cm.menus, menu, name) {
             if let ItemKind::Legend { button, label } = item.kind {
                 campaign::legend(commands, screen, cm, strings, m.at, item, button, label, true);
             }
@@ -1097,8 +1377,8 @@ fn tab_strip(commands: &mut Commands, screen: Entity, style: &MenuStyle, page: &
 /// control (a slider's segments and value, a spinner's value and, selected, its arrows); the marks
 /// of rows above and below.
 #[allow(clippy::too_many_arguments)]
-fn row_nodes(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, page: &Page, settings: &Settings, clocks: &Clocks,
-             label_style: &MenuStyle, control_style: &MenuStyle) {
+fn row_nodes(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, page: &Page, settings: &Settings, video: &Video,
+             clocks: &Clocks, label_style: &MenuStyle, control_style: &MenuStyle) {
     let rows = TABS[page.tab].rows;
     let colours = |s: &MenuStyle| (s.color.unwrap_or([255; 4]), s.selected.or(s.color).unwrap_or([255; 4]), !s.no_pulse);
     // (the value's style: the control's, centred, without its fill, with the label's black shadow,
@@ -1135,8 +1415,12 @@ fn row_nodes(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
                                                value_record, colour, Some(Color::BLACK), (0, 2));
                 commands.entity(e).insert(text);
             }
-            Control::Spinner { choices, get, .. } => {
-                let word = choices.get(get(settings)).map(|s| s.text(strings)).unwrap_or_default();
+            Control::Spinner { .. } | Control::Video(_) => {
+                let word = match row.control {
+                    Control::Spinner { choices, get, .. } => choices.get(get(settings)).map(|s| s.text(strings)).unwrap_or_default(),
+                    Control::Video(field) => video_word(field, video, settings, value_record),
+                    Control::Slider { .. } => String::new(),
+                };
                 if let Some(&e) = endmenu::text_item(commands, screen, Vec2::ZERO, &boxed(corner, CONTROL_SIZE), &value_style, &word,
                                                      Some(vec![colour]), 0.0).last() {
                     commands.entity(e).insert(text);
@@ -1230,7 +1514,7 @@ pub(super) fn animate(time: Res<Time>, menu: Option<Res<Menu>>, mut clocks: ResM
         p.step(dt);
     }
     match TABS[page.tab].rows.get(page.row).map(|r| r.control) {
-        Some(Control::Spinner { .. }) => {
+        Some(Control::Spinner { .. } | Control::Video(_)) => {
             clocks.arrows.step(dt);
             clocks.bar = Pulse::START;
         }
@@ -1492,6 +1776,7 @@ mod tests {
             match row.control {
                 Control::Slider { set, .. } => set(&mut s, 0.25),
                 Control::Spinner { get, set, choices } => set(&mut s, spin(get(&base), choices.len(), 1)),
+                Control::Video(_) => panic!("the Gameplay tab has no Video row"),
             }
             let mut want = [false; 7];
             want[i] = true;
@@ -1625,11 +1910,202 @@ mod tests {
         assert_eq!(reset_tab(&moved, 0), Settings { music: 1.0, ..moved.clone() });
     }
 
-    /// The tabs: AUDIO and GAMEPLAY have rows today, so they show, in TABS' order; all five's words
+    /// The Video tab's six rows (#509), in the ticket's order: Window Mode, Resolution and Monitor stage the
+    /// window's choices (A tries them), VSync is an ON / OFF spinner with a description for each word, Frame Cap
+    /// steps its own list at once and Brightness is a slider; six fill the screen as Gameplay's do. The three
+    /// that are settings each move their own and no other.
+    #[test]
+    fn the_video_tab_has_its_six_rows_each_on_its_setting() {
+        let rows = TABS[1].rows;
+        assert_eq!((TABS[1].name, rows.len()), ("VIDEO", SHOWN));
+        let fields = rows.iter().map(|r| if let Control::Video(f) = r.control { Some(f) } else { None }).collect::<Vec<_>>();
+        assert_eq!(fields, [Some(Field::Mode), Some(Field::Size), Some(Field::Monitor), None, Some(Field::Cap), None]);
+        assert_eq!(rows.iter().map(|r| r.label).collect::<Vec<_>>(), ["Window Mode:", "Resolution:", "Monitor:", "VSync:", "Frame Cap:", "Brightness:"].map(Say::Demo));
+        let base = Settings::default();
+        let changed = |s: &Settings| [s.vsync != base.vsync, s.frame_cap != base.frame_cap, s.brightness != base.brightness];
+        // VSync: ON first as the game's toggles list it, a step turns it off
+        let Control::Spinner { choices, get, set } = VSYNC.control else { panic!("VSync is a spinner") };
+        assert_eq!((choices, get(&base), VSYNC.about.len()), (ON_OFF, 0, 2));
+        let mut s = base.clone();
+        let next = spin(get(&s), choices.len(), 1);
+        set(&mut s, next);
+        assert_eq!((changed(&s), s.vsync), ([true, false, false], false));
+        // Frame Cap steps by `cap_step` (a change of the setting, at once), not a spinner's list
+        assert!(matches!(FRAME_CAP.control, Control::Video(Field::Cap)));
+        assert!(!Field::Cap.is_tried() && Field::Mode.is_tried() && Field::Size.is_tried() && Field::Monitor.is_tried());
+        let mut s = base.clone();
+        s.frame_cap = video::cap_step(s.frame_cap, 1);
+        assert_eq!((changed(&s), s.frame_cap), ([false, true, false], 30));
+        // Brightness: a slider on its own setting
+        let Control::Slider { set, .. } = BRIGHTNESS.control else { panic!("Brightness is a slider") };
+        let mut s = base.clone();
+        set(&mut s, 0.25);
+        assert_eq!((changed(&s), s.brightness), ([false, false, true], 0.5));
+    }
+
+    /// Brightness is a slider of twenty steps from 0% to 200%, with the picture as drawn, 100%, in the middle,
+    /// ten segments lit as Mouse Sensitivity's x1 is; a step is ten points; the ends hold.
+    #[test]
+    fn brightness_has_its_default_in_the_middle_of_a_bar_of_twenty_steps() {
+        let Control::Slider { get, set, show } = BRIGHTNESS.control else { panic!("Brightness is a slider") };
+        let base = Settings::default();
+        assert_eq!((base.brightness, get(&base), lit(get(&base)), show(get(&base))), (1.0, 0.5, 10, "100%".to_string()));
+        let mut s = base.clone();
+        let mut shown = vec![];
+        for _ in 0..3 {
+            let v = slider_step(get(&s), 1).expect("room to the right");
+            set(&mut s, v);
+            shown.push(show(get(&s)));
+        }
+        assert_eq!(shown, ["110%", "120%", "130%"]);
+        for (v, word, setting) in [(0.0, "0%", 0.0), (1.0, "200%", 2.0)] {
+            set(&mut s, v);
+            assert_eq!((show(get(&s)), s.brightness), (word.to_string(), setting));
+        }
+        assert_eq!((slider_step(0.0, -1), slider_step(1.0, 1)), (None, None), "the ends hold");
+        // every step of the bar is a multiple of ten percent
+        for k in 0..=20 {
+            set(&mut s, k as f32 / 20.0);
+            assert_eq!(show(get(&s)), format!("{}%", k * 10), "step {k}");
+        }
+    }
+
+    /// X on the Video tab puts the three settings that change at once back (VSync on, Frame Cap OFF, Brightness
+    /// 100%) and leaves every other, the window's three included: those are staged rows, which `reset` puts
+    /// back and asks about as any change of the window.
+    #[test]
+    fn reset_puts_the_video_tabs_settings_back_and_no_other() {
+        let moved = Settings { vsync: false, frame_cap: 90, brightness: 1.4, window_mode: WindowMode::Fullscreen, resolution: (1920, 1080), monitor: Some(1),
+                               music: 0.3, hud: false, ..Settings::default() };
+        let next = reset_tab(&moved, 1);
+        assert_eq!(next, Settings { vsync: true, frame_cap: 0, brightness: 1.0, ..moved.clone() });
+        assert_eq!(next.brightness.to_bits(), 1.0f32.to_bits());
+        // the other tabs' resets leave the Video ones
+        assert_eq!(reset_tab(&moved, 0), Settings { music: 1.0, ..moved.clone() });
+        assert_eq!(reset_tab(&moved, 2), Settings { hud: true, ..moved.clone() });
+    }
+
+    /// A on the window rows: a choice that moves the window asks (the box) and leaves the settings, one the window shows already (AUTO for
+    /// the monitor it is on, or that monitor by number) is kept at once and written into the settings with no box, nothing staged does
+    /// nothing; and AUTO is a choice that can be made again after a monitor (the product owner's decision of 2026-12-07).
+    #[test]
+    fn a_on_a_choice_the_window_shows_already_saves_it_without_a_box() {
+        let mut video = Video::new(&Settings::default(), None, false);
+        video.set_monitors(vec![screen(r"\\.\DISPLAY1", (1920, 1080), 0), screen(r"\\.\DISPLAY2", (2560, 1440), 1920)]);
+        let mut settings = Settings::default();
+        assert_eq!(confirm(&mut video, &mut settings), Requested::Nothing, "nothing staged");
+        // the Monitor row: AUTO, then the first monitor, which the window is on
+        let next = video.staged_after(Field::Monitor, 1).expect("a step");
+        video.stage(next);
+        assert_eq!((next.monitor, video.moves(), video.differs()), (Some(0), false, true));
+        assert_eq!(confirm(&mut video, &mut settings), Requested::Saved);
+        assert_eq!((settings.monitor, video.asking(), video.differs()), (Some(0), false, false));
+        assert_eq!(confirm(&mut video, &mut settings), Requested::Nothing, "a second A");
+        // AUTO again (a step back from the first monitor): kept the same way
+        let back = video.staged_after(Field::Monitor, -1).expect("a step back");
+        video.stage(back);
+        assert_eq!((back.monitor, video.moves(), video.differs()), (None, false, true));
+        assert_eq!(confirm(&mut video, &mut settings), Requested::Saved);
+        assert_eq!(settings.monitor, None);
+        // the second monitor, two steps on: the window moves, the box asks, the settings wait for the answer
+        for _ in 0..2 {
+            let next = video.staged_after(Field::Monitor, 1).expect("a step on");
+            video.stage(next);
+        }
+        assert_eq!((video.staged.monitor, video.moves()), (Some(1), true));
+        assert_eq!(confirm(&mut video, &mut settings), Requested::Asking);
+        assert_eq!((settings.monitor, video.asking()), (None, true));
+        video.keep(&mut settings);
+        assert_eq!(settings.monitor, Some(1));
+    }
+
+    /// A monitor for the rows' words: `name`, `w` x `h`, at 100%, two video modes.
+    fn screen(name: &str, (w, h): (u32, u32), x: i32) -> video::MonitorInfo {
+        let mode = |s: (u32, u32)| bevy::window::VideoMode { physical_size: UVec2::new(s.0, s.1), bit_depth: 32, refresh_rate_millihertz: 60_000 };
+        video::MonitorInfo { entity: Entity::from_raw(x as u32 + 1), name: name.into(), position: IVec2::new(x, 0), size: UVec2::new(w, h), refresh: Some(60_000),
+                             scale: 1.0, modes: vec![mode((1280, 720)), mode((w, h))], primary: x == 0 }
+    }
+
+    /// The words of the Video rows (`video_word`): the mode's, the size as "1280 x 720" (a borderless window's is
+    /// its monitor's), the monitor by number and name without Windows' prefix, a name too long for the
+    /// spinner cut with "..." so it stays between the arrows, Frame Cap's "OFF" or "60 FPS".
+    #[test]
+    fn the_video_rows_show_their_words_between_the_arrows() {
+        let record = tab_record();
+        let mut video = Video::new(&Settings::default(), None, false);
+        let mut settings = Settings::default();
+        video.set_monitors(vec![screen(r"\\.\DISPLAY1", (1920, 1080), 0), screen("An Unreasonably Long Monitor Name From Some Vendor", (2560, 1440), 1920)]);
+        let word = |f: Field, v: &Video, s: &Settings| video_word(f, v, s, record);
+        assert_eq!((word(Field::Mode, &video, &settings), word(Field::Size, &video, &settings)), ("WINDOWED".to_string(), "1280 x 720".to_string()));
+        assert_eq!(word(Field::Monitor, &video, &settings), "AUTO", "the default: the monitor the window is on, not a monitor's name");
+        video.staged.monitor = Some(0);
+        assert_eq!(word(Field::Monitor, &video, &settings), "1: DISPLAY1");
+        video.staged.monitor = None;
+        assert_eq!(word(Field::Cap, &video, &settings), "OFF");
+        settings.frame_cap = 144;
+        assert_eq!(word(Field::Cap, &video, &settings), "144 FPS");
+        video.staged = Shown { mode: WindowMode::Borderless, resolution: (1280, 720), monitor: Some(1) };
+        assert_eq!((word(Field::Mode, &video, &settings), word(Field::Size, &video, &settings)), ("BORDERLESS".to_string(), "2560 x 1440".to_string()));
+        let long = word(Field::Monitor, &video, &settings);
+        assert!(long.ends_with("...") && long.starts_with("2: An Unre"), "{long}");
+        assert!(record.measure(&long) <= CONTROL_SIZE.x - 2.0 * ARROW_SIZE, "{long} is {}", record.measure(&long));
+        // a monitor the system no longer has (a file's 5): the window's own is shown, never a blank
+        video.staged.monitor = Some(5);
+        assert_eq!(word(Field::Monitor, &video, &settings), "1: DISPLAY1");
+        assert_eq!(fit_word("short", 100.0, record), "short");
+        assert_eq!(fit_word("anything at all", 0.0, record), "...");
+    }
+
+    /// The descriptions of the three window rows say what the staged choice is and, in a second line, what A
+    /// does; the second line changes once the rows hold something the window doesn't show.
+    #[test]
+    fn the_window_rows_describe_their_choice_and_what_a_does() {
+        let mut video = Video::new(&Settings::default(), None, false);
+        video.set_monitors(vec![screen(r"\\.\DISPLAY2", (1920, 1080), 0)]);
+        assert_eq!(video_about(Field::Mode, &video), "Play in a window of the size set below.\nA tries the choices made on these three rows, then asks whether to keep them.");
+        assert!(video_about(Field::Monitor, &video).starts_with("AUTO: the monitor the window is on (DISPLAY2, 1920 x 1080)."));
+        // a monitor picked, the window on it already: a choice to keep, not one to try
+        video.staged.monitor = Some(0);
+        assert!(video_about(Field::Monitor, &video).starts_with("The monitor the game is shown on: DISPLAY2, 1920 x 1080."));
+        assert_eq!(video_about(Field::Monitor, &video).lines().nth(1), Some("Press A to keep the choice made here: the window stays as it is."));
+        video.staged.monitor = None;
+        video.staged.mode = WindowMode::Fullscreen;
+        assert_eq!(video_about(Field::Size, &video).lines().next(), Some("One of the video modes the monitor has."));
+        assert_eq!(video_about(Field::Size, &video).lines().nth(1), Some("Press A to try the choices made on Window Mode, Resolution and Monitor."));
+        video.staged.mode = WindowMode::Borderless;
+        assert_eq!(video_about(Field::Size, &video).lines().next(), Some("A borderless window is as big as its monitor."));
+        assert_eq!(keep_message(15), "Keep these settings?\n\nThe old ones come back in 15 s.");
+    }
+
+    /// The "Keep these settings?" box's legends are clickable (#509): they are found among the message box's items
+    /// by the button the OPTIONS screen's own A and B legends carry (the order of the items doesn't matter), at
+    /// the box's place on the screen; a click inside one is that button's, a click beside them is nothing, and
+    /// with no data there are none.
+    #[test]
+    fn the_keep_boxs_legends_are_found_by_their_buttons_and_clicked() {
+        let item = |name: u32, kind: ItemKind, (x, y): (f32, f32)| MenuItem { kind, name, style: 0, at: Vec2::new(x, y), size: Vec2::new(60.0, 14.0), anims: vec![], entries: vec![] };
+        let legend = |name: u32, button: u32, at: (f32, f32)| item(name, ItemKind::Legend { button, label: 7 }, at);
+        let (a, b) = (0xAAAA_0001, 0xBBBB_0002);
+        let mut menus = GameMenus::default();
+        menus.menus.insert(M_OPTIONS, GameMenu { name: M_OPTIONS, at: Vec2::ZERO, size: Vec2::ZERO,
+                                                items: vec![legend(I_LEGEND_A, a, (10.0, 10.0)), legend(I_LEGEND_B, b, (80.0, 10.0))] });
+        // (the box lists B before A, with a text between: the buttons say which is which)
+        menus.menus.insert(M_MESSAGE_BOX, GameMenu { name: M_MESSAGE_BOX, at: Vec2::new(184.0, 138.0), size: Vec2::ZERO,
+                                                    items: vec![legend(1, b, (70.0, 100.0)), item(2, ItemKind::Text(3), (0.0, 0.0)), legend(3, a, (10.0, 100.0))] });
+        let legends = box_legends(&menus);
+        assert_eq!(legends.len(), 2);
+        let at = |x: f32, y: f32| box_legend_at(&legends, endmenu::BOX_AT + Vec2::new(x, y));
+        assert_eq!((at(20.0, 105.0), at(75.0, 105.0)), (Some(Legend::Select), Some(Legend::Back)));
+        assert_eq!((at(70.0, 105.0), at(69.9, 105.0)), (Some(Legend::Back), Some(Legend::Select)), "A's box ends where B's begins");
+        assert_eq!((at(20.0, 90.0), at(9.9, 105.0), at(130.0, 105.0), at(20.0, 114.0)), (None, None, None, None), "beside them and past their far edges");
+        assert!(box_legends(&GameMenus::default()).is_empty());
+    }
+
+    /// The tabs: AUDIO, VIDEO and GAMEPLAY have rows today, so they show, in TABS' order; all five's words
     /// fit across the panel's inside (to the description box's right edge, 530) with their gaps.
     #[test]
     fn the_tab_strip_fits_five() {
-        assert_eq!(shown_tabs(), [0, 2]);
+        assert_eq!(shown_tabs(), [0, 1, 2]);
         let words: f32 = TABS.iter().map(|t| tab_record().measure(t.name)).sum();
         let right = TAB_AT.x + words + TAB_GAP * (TABS.len() - 1) as f32;
         assert!(right <= 530.0, "{right}");
@@ -1646,7 +2122,9 @@ mod tests {
         open(&mut menu, &mut clocks, 3.0, Some(2));
         assert_eq!(menu.options.tab, 2);
         open(&mut menu, &mut clocks, 3.0, Some(1));
-        assert_eq!(menu.options.tab, 0, "VIDEO has no rows yet");
+        assert_eq!(menu.options.tab, 1, "VIDEO has its six rows");
+        open(&mut menu, &mut clocks, 3.0, Some(3));
+        assert_eq!(menu.options.tab, 0, "CONTROLS has no rows yet");
     }
 
     /// A tab opens as a page of its own (FUN_000ff7b0): its repeat timer set back, so a direction
