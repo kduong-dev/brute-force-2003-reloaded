@@ -24,7 +24,9 @@ issues on `kduong-dev/brute-force-2003-reloaded`.
   `C:/Users/Kevin/.cargo/target/bf_slot1` or `bf_slot2`, one per heavy slot (the lead says
   which). They're kept between tickets, so a new ticket's first build only catches up on what
   changed (a minute or two) instead of a fresh folder's ~15 minutes. Never give two agents the
-  same slot at once.
+  same slot at once. A slot last used by another tree can hand back that tree's build products
+  as fresh (cargo saw 135 library tests where the tree had 127): before a worktree's first
+  build in a slot, `touch viewer/src/lib.rs` (or `cargo clean -p bf_viewer`).
 - Game data is found at `../Brute Force/data` from `viewer/`. A worktree has no copy of it:
   set `BF_DATA_DIR="C:/Users/Kevin/projects/github/XBE Mod/Brute Force/data"`.
 - `cd viewer && cargo build --bins` must finish with **no errors and no warnings**.
