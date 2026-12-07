@@ -43,13 +43,17 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
   unless `BF_SETTINGS=<file>` names one. **An agent's run with none of those markers must set `BF_SETTINGS=none`**, or it reads
   the player's file. Checked: main's build against this one on the tutorial, e34 and sdm_e34, 90 frames each, with an empty
   `APPDATA` and with a player's file in it: 0 frames differ ([settings.md](../settings.md)).
-* **Nor the editor's thumbnail cache** (#521, `play_thumbs.rs`): the same markers, and any `BF_EDITOR_*` hook, keep the
-  browser's pictures out of the player's disk cache (`%LOCALAPPDATA%\BruteForceReloaded\thumbs`): a test run renders every
-  picture it shows afresh, so two captures of the editor repeat whatever ran before them. `BF_THUMB_DIR=<folder>` gives a run a
-  cache there (a cache test; a picture loaded from it shows a few frames sooner than one rendered, so compare such runs with the
-  folder in the same state), `BF_THUMB_DIR=none` turns it off in any run. Under a capture the thumbnails' work counts frames,
-  not the machine's time: 2 models built a frame, a picture taken after 3 frames, a scenery archive read and the icons drawn in
-  the frame that needs them, not on a thread ([editor.md](../editor.md) "Thumbnails and the grid").
+* **Nor the editor's thumbnail cache** (#521, `play_thumbs.rs`): the same markers, `BF_SETTINGS` set (so an agent's sound or
+  input check with `BF_SETTINGS=none` leaves it alone too) and any `BF_EDITOR_*` hook keep the browser's pictures out of the
+  player's disk cache (`%LOCALAPPDATA%\BruteForceReloaded\thumbs`): a test run renders every picture it shows afresh, so two
+  captures of the editor repeat whatever ran before them. `BF_THUMB_DIR=<folder>` gives a run a cache there (a cache test; a
+  picture loaded from it shows a few frames sooner than one rendered, so compare such runs with the folder in the same state),
+  `BF_THUMB_DIR=none` turns it off in any run. Under a capture the thumbnails' work counts frames, not the machine's time: 2
+  models built a frame, a picture taken after 3 frames and shown then (not when its readback comes in, whose frame may vary), a
+  picture read back blank turned to the cross 10 frames after that (the readbacks came in 3 to 5), a scenery archive read and
+  the icons drawn in the frame that needs them, not on a thread ([editor.md](../editor.md) "Thumbnails and the grid"). **The
+  scenery tool's own list and archive are threads a capture doesn't wait for** (`play_testscenery.rs`): two captures that open
+  it can differ by a frame where they come in, so start what is compared after they're in (its list in about 0.6 s).
 * **What makes a run repeat** (`play_determinism.rs`): under `BF_CAPTURE` a run is made to repeat,
   with no switch to set. `BF_DETERMINISTIC=0` turns it off, to see how it was (1-4 and the app's
   clock below; the fixes of 6-8 stay, and the front end's and the match's clocks), and

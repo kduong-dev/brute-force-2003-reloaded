@@ -26,22 +26,33 @@
 //!    happens on the main thread, within BUILD_BUDGET a frame (one at least), a scenery archive on a
 //!    thread (in a repeating run, at once). The icons are drawn all at once on a thread the first time
 //!    one is needed (`icons_ready`; in a repeating run, at once).
+//!  - **Nothing to draw**: a job's big picture is read back from the GPU and looked at before it's shown
+//!    (`blank`): one with next to nothing on the background (under one texel in BLANK_SHARE inked: a
+//!    piece whose meshes are all out of sight or a speck at that size) shows the missing mark instead,
+//!    as does a model with no vertices. A repeating run shows a picture as its job ends (the frame a
+//!    readback comes in varies) and swaps a blank one DET_CHECK frames later.
 //!  - **On demand**: the screen asks for the pictures of the rows it shows each frame, then those of
 //!    the rows just past them (`picture`, `prefetch`); what nobody asks for isn't made. At most RESIDENT
-//!    pictures are kept, the least recently shown let go first.
-//!  - **The disk cache**: a picture rendered is saved as a PNG (a GPU readback of its image, written on
-//!    a thread) in the user's cache folder, `%LOCALAPPDATA%\BruteForceReloaded\thumbs` (XDG_CACHE_HOME
-//!    or ~/.cache elsewhere), under a folder named for VERSION and the data files (`data_stamp`: their
-//!    names, sizes and times), by the data's file and the piece: `scenery/<archive>/<archetype>.png`,
-//!    `objects/<group>/<key>.png`, `characters/<archive>/<type>.png`. The next start loads them
-//!    (DISK_LOADS a frame) instead of rendering. A test run (play_settings.rs `test_run`'s markers, or
-//!    any BF_EDITOR_ hook) uses none, so captures repeat and the player's cache is left alone, unless
-//!    BF_THUMB_DIR names a folder; BF_THUMB_DIR=none turns it off in any run.
+//!    pictures are kept, the least recently shown let go first (of those shown in the same frame, the
+//!    first kept). Only edit mode starts new work (jobs, archive reads, a dump's items): in play the
+//!    jobs and readbacks under way finish.
+//!  - **The disk cache**: a picture rendered is saved as a PNG (written on a thread) in the user's cache
+//!    folder, `%LOCALAPPDATA%\BruteForceReloaded\thumbs` (XDG_CACHE_HOME or ~/.cache elsewhere), under a
+//!    folder named for VERSION and the data files (`data_stamp`: their names, sizes and times), by the
+//!    data's file and the piece: `scenery/<archive>/<archetype>.png`, `objects/<group>/<key>.png`,
+//!    `characters/<archive>/<type>.png`; one with nothing to draw is an empty `<key>.none` there
+//!    (`none_mark`). The next start loads them (DISK_LOADS a frame) instead of rendering. A test run
+//!    (play_settings.rs `test_run`'s markers, BF_SETTINGS, or any BF_EDITOR_ hook: `test_run`) uses none,
+//!    so captures repeat and the player's cache is left alone, unless BF_THUMB_DIR names a folder;
+//!    BF_THUMB_DIR=none turns it off in any run. The folder's name doesn't follow the code: a change to
+//!    how the pictures look (the materials, the textures, the pose, the lights, the view) needs VERSION
+//!    raised, or the old pictures stay.
 //!
 //! Test hooks: BF_THUMB_DIR=<folder>|none (above); BF_THUMB_LOG=1 prints each picture made (rendered,
-//! with its build time and frames, or loaded from the cache), each archive read and the cache folder;
-//! BF_EDITOR_THUMBS (play_editor_screen.rs) renders a tool's rows into a folder (`dump`) and prints how
-//! long it took and how big the cache is.
+//! with its build time and frames, read back, or loaded from the cache), each archive read and the
+//! cache folder; BF_THUMB_FAIL=<archive>[,...] makes those scenery archives' reads fail (a piece of one
+//! gets the missing mark); BF_EDITOR_THUMBS (play_editor_screen.rs) renders a tool's rows into a
+//! folder (`dump`) and prints how long it took and how big the cache is.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -62,8 +73,8 @@ use super::*;
 use bf_viewer::level_scene::{Lamps, LevelMaterial};
 
 /// A thumbnail's size (px, square): the grid's tiles show it a little smaller (play_editor_screen.rs
-/// TILE). 128, so a row of its RGBA texels is 512 bytes, a whole number of the 256 a GPU readback pads
-/// each row to (`unpad`). The demo's.
+/// TILE_PIC). 128, so a row of its RGBA texels is 512 bytes, a whole number of the 256 a GPU readback
+/// pads each row to (`unpad`). The demo's.
 pub(super) const THUMB_PX: u32 = 128;
 /// A list row's picture (px): the row's height less 2 (play_editor_screen.rs ROW_H, 20), rendered at
 /// that size by a camera of its own, as the big picture drawn 7 times smaller aliases. The demo's.
@@ -74,24 +85,46 @@ const SLOTS: usize = 6;
 /// The first slot's render layer: past the demo's own (play_vengar.rs HEAT_LAYER 1, play_first_person.rs
 /// SHADOW_LAYER 2), a slot `k` at FIRST_LAYER + k.
 const FIRST_LAYER: usize = 8;
-/// A job's frames before it may be done (the main world runs a frame ahead of the render world: by
-/// then the probe has seen the frames its model was first drawn and its pipelines queued in), how many
-/// frames in a row the render world must have had nothing to compile (play_warmup.rs `Probe`), and
-/// the most a job waits for that. In a repeating run (pipelines compiled as they're queued, so its
-/// first frame is drawn whole) a job takes DET_FRAMES. The demo's.
+/// A job's frames before it may be done: the main world runs a frame ahead of the render world, so by
+/// then the probe has seen the frames its model was first drawn and its pipelines queued in. The
+/// demo's.
 const MIN_FRAMES: u32 = 3;
+/// How many frames in a row the render world must have had nothing to compile (play_warmup.rs
+/// `Probe`) for a job past MIN_FRAMES to be done. The demo's.
 const SETTLE: u32 = 3;
+/// The most frames a job waits for SETTLE. The demo's.
 const MAX_FRAMES: u32 = 90;
+/// A job's frames in a repeating run, where pipelines are compiled as they're queued, so its first
+/// frame is drawn whole. The demo's.
 const DET_FRAMES: u32 = 3;
+/// A picture with nothing to draw (`blank`): fewer than one texel in BLANK_SHARE differs from
+/// BACKGROUND by more than BLANK_LEVELS in a channel (1%: under 164 of THUMB_PX's 16,384). Measured on
+/// the scenery's 2,412 pictures (#521's review): the 35 that came out empty or a speck (h_f73266de,
+/// h_f29724a8, h_ff297df3 none; h_fda9208e 12, h_e1455889 49, h_0521cd2a 62, h_1e289c90 90, h_0834c24b
+/// 106) are all under it, the thinnest real piece over it (h_0c318d44, a railing: 226). The demo's.
+const BLANK_SHARE: usize = 100;
+/// How far from BACKGROUND (levels of 255, in any channel) a texel must be to count as inked for
+/// `blank`: well past the rounding of the slate's clear colour (a level or two). The demo's.
+const BLANK_LEVELS: u8 = 8;
+/// In a repeating run a picture shows as soon as its job is done, as before it's read back (the frame
+/// a readback comes in may vary), and one read back blank is swapped for the missing mark DET_CHECK
+/// frames after its job was done, a frame that doesn't vary as long as the readback is in by then (one
+/// later is swapped as it comes in). Measured with BF_THUMB_LOG's "read back": 3 frames after, every
+/// one of m01_a's 51 in a repeating run and in a live one; up to 5 in the frames after a map change
+/// (the same dump across a switch: 62 in 3, 8 in 4, 6 in 5). So 10, twice the most seen. The demo's.
+const DET_CHECK: u64 = 10;
 /// The most pictures kept (each about 64 KB of GPU memory), the least recently shown let go first: a
 /// few pages of every tool. The demo's.
 const RESIDENT: usize = 600;
 /// How long building the frame's jobs may take (s) before the rest wait for the next frame (one is
-/// always built), so a page of new rows never makes a frame much longer: a character takes 1.5 to 6
-/// ms (its first from an archive up to 20; BF_THUMB_LOG), an object or a piece mostly under 1, a big
-/// piece (26-172 meshes) 6 to 13, alone in its frame. In a repeating run the frame builds DET_STARTS
-/// instead (a count, not the machine's time). The demo's.
+/// always built), so a page of new rows doesn't make a frame much longer. The time is looked at before
+/// each build, so the frame's last build can run past it by its own length: a character takes 1.5 to
+/// 6 ms (its first from an archive up to 20; BF_THUMB_LOG), an object or a piece mostly under 1, a big
+/// piece (26-172 meshes) 6 to 13, so a frame's thumbnail work reached 14 to 16 ms in a dump of the
+/// scenery (#522 takes the builds off the main thread). The demo's.
 const BUILD_BUDGET: f32 = 0.004;
+/// How many jobs a frame builds in a repeating run, in place of BUILD_BUDGET (a count, not the
+/// machine's time). The demo's.
 const DET_STARTS: usize = 2;
 /// How many pictures a frame loads from the disk cache (about 0.3 ms each). The demo's.
 const DISK_LOADS: usize = 12;
@@ -99,15 +132,18 @@ const DISK_LOADS: usize = 12;
 /// (its data is tens of MB). The demo's.
 const HOLD_FRAMES: u32 = 900;
 /// The cache's version: part of its folder's name, so a change to how the pictures look (the view, the
-/// lights, the size) starts a new cache. 1: #521's.
+/// lights, the size, the materials, the textures, the pose, the blank check) starts a new cache; the
+/// folder's stamp follows only the data files, so such a change must raise it. 1: #521's.
 const VERSION: u32 = 1;
 /// The background (sRGB): a dark neutral slate, under the screen's blue text; also the browser's
 /// place-holder while a picture is made (play_editor_screen.rs `slot_picture`). The demo's.
 pub(super) const BACKGROUND: [u8; 3] = [50, 55, 64];
-/// The icons' ink: the menu styles' text blue (play_editor_screen.rs TEXT, 153 209 251), a darker
-/// shade of it for a second tone, and the selected white-blue (BRIGHT, 215 236 251).
+/// The icons' ink: the menu styles' text blue (play_editor_screen.rs TEXT, 153 209 251).
 const INK: [u8; 3] = [153, 209, 251];
+/// The icons' second tone: a darker shade of INK (the demo's: about 0.6 of it).
 const INK_DARK: [u8; 3] = [92, 128, 160];
+/// The icons' bright tone: the menu styles' selected white-blue (play_editor_screen.rs BRIGHT, 215
+/// 236 251).
 const INK_BRIGHT: [u8; 3] = [215, 236, 251];
 /// The camera's vertical field of view (rad): narrow, for little perspective. The demo's: 30 degrees.
 const FOV: f32 = 0.5236;
@@ -116,16 +152,24 @@ const FOV: f32 = 0.5236;
 const VIEW: Vec3 = Vec3::new(0.47, 0.42, -0.77);
 /// The share of the picture's half-width left clear round the model. The demo's.
 const FILL_MARGIN: f32 = 0.08;
-/// Where the slots' models stand: far under any level (their render layers keep them out of every
-/// other view anyway), STAGE_STEP apart.
+/// Where the first slot's model stands: far under any level (their render layers keep them out of
+/// every other view anyway). The demo's.
 const STAGE: Vec3 = Vec3::new(0.0, -5000.0, 0.0);
+/// How far apart along X the slots' models stand. The demo's.
 const STAGE_STEP: f32 = 1000.0;
-/// The key light (from above, in front and to the right, toward the model), the fill (from the left
-/// and behind) and the ambient: the test floor's (play.rs `test_floor`: PI lux, key 0.85 0.82 0.76,
-/// fill 0.2 0.24 0.3, ambient 0.2 0.22 0.26), turned to the camera and a little brighter, so a dark
-/// texture still reads on the dark background. The demo's.
+/// The key light, from above, in front and to the right, toward the model: where it comes from and its
+/// colour in linear light (`Color::linear_rgb`), at PI lux as the test floor's (play.rs `test_floor`),
+/// whose colours are sRGB (key 0.85 0.82 0.76, fill 0.2 0.24 0.3, ambient 0.2 0.22 0.26: linear 0.69
+/// 0.64 0.54, 0.033 0.047 0.073 and 0.033 0.040 0.055). So these are much brighter than the floor's:
+/// the key 1.4 to 1.6 times, the fill and the ambient 6.5 to 10 times, so a dark texture still reads
+/// on the dark background and the side away from the key isn't black. The demo's (the pictures checked
+/// by eye in #521); a change to them needs a VERSION bump.
 const KEY: (Vec3, [f32; 3]) = (Vec3::new(0.35, 0.8, -0.55), [0.95, 0.92, 0.86]);
+/// The fill light, from the left and behind: where it comes from and its colour in linear light (6.5
+/// to 9.7 times the test floor's fill: see KEY). The demo's.
 const FILL: (Vec3, [f32; 3]) = (Vec3::new(-0.75, 0.25, 0.45), [0.32, 0.38, 0.48]);
+/// The slots' cameras' ambient light, in linear light (6.5 to 9.1 times the test floor's: see KEY).
+/// The demo's.
 const AMBIENT: [f32; 3] = [0.3, 0.32, 0.36];
 
 // ---------------------------------------------------------------------------------------------
@@ -195,11 +239,14 @@ impl Thumb {
 // ---------------------------------------------------------------------------------------------
 // The state
 
-/// A picture made: its two sizes and the frame it was last asked for.
+/// A picture made: its two sizes, the frame it was last asked for, and its number in the order the
+/// pictures were kept (`keep`), which settles which of two asked for in the same frame is let go first
+/// past RESIDENT, the same in every run (the pictures' map has another order in every process).
 struct Pic {
     big: Handle<Image>,
     small: Handle<Image>,
     used: u64,
+    made: u64,
 }
 
 /// A render job: what it draws, its two images, its model's root, how many frames it has run, and
@@ -226,10 +273,16 @@ struct Slot {
     lit: bool,
 }
 
-/// A GPU readback under way: the picture's size and the files it's written to.
+/// A job's big picture being read back from the GPU, to be looked at (`blank`) and written: the
+/// picture, its two images, its file in the disk cache, a dump's files waiting for it, and the frame its
+/// job was done.
 struct Read {
-    size: u32,
-    to: Vec<PathBuf>,
+    thumb: Thumb,
+    big: Handle<Image>,
+    small: Handle<Image>,
+    cache: Option<PathBuf>,
+    dump: Vec<PathBuf>,
+    done: u64,
 }
 
 /// The scenery archive held to build pieces from: its name, its data, and the materials made from it
@@ -243,10 +296,12 @@ struct Held {
 /// Every icon's texels (RGBA) at both sizes, by the icon and whether it's the small one (`draw_icons`).
 type IconTexels = HashMap<(Icon, bool), Vec<u8>>;
 
-/// What the writer thread does: a picture's texels written as a PNG to each file, or a file copied.
+/// What the writer thread does: a picture's texels written as a PNG to each file, a file copied, or the
+/// disk cache's mark of a picture with nothing to draw made (`none_mark`).
 enum Write {
     Png { rgba: Vec<u8>, size: u32, to: Vec<PathBuf> },
     Copy { from: PathBuf, to: PathBuf },
+    Mark { to: PathBuf },
 }
 
 /// The writer thread's end of things: where to send, how many were sent, how many it has done.
@@ -289,11 +344,16 @@ pub(super) struct Thumbs {
     /// this frame's asks, in order: the rows shown, then the rows past them
     wants: Vec<Thumb>,
     later: Vec<Thumb>,
-    /// pictures whose model couldn't be made (not tried again this session)
+    /// the next picture's number (`Pic::made`)
+    made: u64,
+    /// pictures whose model couldn't be made, or came out blank (not tried again this session)
     failed: HashSet<Thumb>,
     slots: Vec<Slot>,
     lights: Vec<Entity>,
     reads: HashMap<Entity, Read>,
+    /// in a repeating run, the pictures read back blank, shown as rendered until the frame they're
+    /// swapped for the missing mark (`DET_CHECK`)
+    blank_at: Vec<(u64, Thumb)>,
     /// the disk cache's folder (None: no disk cache), once worked out, and the pictures known not to
     /// be in it
     disk: Option<Option<PathBuf>>,
@@ -320,7 +380,7 @@ struct ThumbCamera;
 impl Thumbs {
     /// The picture of `thumb` for the browser, its SMALL_PX one for a list row (`small`), if it's in;
     /// else it's asked for (this frame's asks, in the order they come: the rows shown first). None for
-    /// a row with no picture; the missing icon for a model that couldn't be made.
+    /// a row with no picture; the missing icon for a model that couldn't be made or has nothing to draw.
     pub(super) fn picture(&mut self, thumb: &Thumb, small: bool) -> Option<Handle<Image>> {
         match thumb {
             Thumb::None => None,
@@ -420,12 +480,26 @@ pub fn plugin(app: &mut App) {
 }
 
 /// A map starts: its slots, lights and readbacks went with the last map's entities (play.rs
-/// `end_play`), and so did the jobs' models; the pictures, the held archive and the dump stay (the
-/// dump's pictures still to come are asked for again).
+/// `end_play`), and so did the jobs' models. The pictures, the held archive and the dump stay. A
+/// picture whose job was under way is made again when it's next asked for (a dump still waits for it,
+/// so it asks); so is one whose readback was under way: it's taken out of the pictures shown (a
+/// repeating run shows it before it's read back) and given back to a dump waiting for it. One read
+/// back blank and still waiting for its swap (a repeating run) is swapped now.
 fn start_map(mut thumbs: ResMut<Thumbs>) {
-    thumbs.slots.clear();
-    thumbs.lights.clear();
-    thumbs.reads.clear();
+    let t = &mut *thumbs;
+    t.slots.clear();
+    t.lights.clear();
+    for (_, r) in std::mem::take(&mut t.reads) {
+        t.pics.remove(&r.thumb);
+        if let (Some(d), false) = (t.dump.as_mut(), r.dump.is_empty()) {
+            // (still in the dump's order: it's asked for again while it waits)
+            d.waiting.entry(r.thumb).or_default().extend(r.dump);
+        }
+    }
+    for (_, thumb) in std::mem::take(&mut t.blank_at) {
+        t.pics.remove(&thumb);
+        fail(t, thumb);
+    }
 }
 
 /// A readback in (any entity's: `run` keeps those it asked for).
@@ -433,16 +507,19 @@ fn read_back(trigger: Trigger<ReadbackComplete>, mut inbox: ResMut<Inbox>) {
     inbox.0.push((trigger.target(), trigger.event().0.clone()));
 }
 
-/// The frame's work (see the module notes): the readbacks written, the icons asked for drawn, the
-/// jobs done let go (their pictures kept, saved and dumped), the asks answered from the disk cache
-/// or queued, the scenery archive they need loaded, new jobs started in the free slots, the pictures
-/// past RESIDENT let go, and the dump moved on.
-fn run(mut commands: Commands, mut thumbs: ResMut<Thumbs>, mut make: Makers, probe: Res<super::warmup::Probe>, mut inbox: ResMut<Inbox>) {
+/// The frame's work (see the module notes): the readbacks looked at, kept and written, the icons asked
+/// for drawn, the jobs done let go (their pictures read back), the asks answered from the disk cache or
+/// queued, the scenery archive they need loaded, new jobs started in the free slots, the pictures past
+/// RESIDENT let go, and the dump moved on. Only edit mode, where the browser is, starts new work (jobs,
+/// archive reads, the dump's items): in play the jobs and readbacks under way finish.
+fn run(mut commands: Commands, mut thumbs: ResMut<Thumbs>, mut make: Makers, probe: Res<super::warmup::Probe>, mut inbox: ResMut<Inbox>,
+       tools: Res<super::testtools::Tools>) {
     let frame_began = Instant::now();
     let t = &mut *thumbs;
     t.clock += 1;
     let det = super::determinism::on();
     let log = std::env::var("BF_THUMB_LOG").is_ok();
+    let edit = tools.edit;
     if t.disk.is_none() {
         let disk = disk_folder();
         if log {
@@ -450,12 +527,56 @@ fn run(mut commands: Commands, mut thumbs: ResMut<Thumbs>, mut make: Makers, pro
         }
         t.disk = Some(disk);
     }
-    // the readbacks in: written where they go
+    // the readbacks in: each picture looked at (`blank`), written where it goes and shown (a repeating
+    // run showed it when its job was done, and swaps a blank one DET_CHECK frames after that)
     for (e, bytes) in inbox.0.drain(..) {
-        if let Some(r) = t.reads.remove(&e) {
-            commands.entity(e).try_despawn();
-            let rgba = unpad(&bytes, r.size, r.size);
-            t.write(Write::Png { rgba, size: r.size, to: r.to });
+        let Some(r) = t.reads.remove(&e) else { continue };
+        commands.entity(e).try_despawn();
+        let rgba = unpad(&bytes, THUMB_PX, THUMB_PX);
+        let empty = blank(&rgba);
+        if log {
+            println!("thumbs: {} read back {} frames after its job was done{}", r.thumb, t.clock - r.done,
+                     if empty { ": blank, the missing mark in its place" } else { "" });
+        }
+        // (the dump's files for it: those it had when the job was done, and any it has asked for since)
+        let mut dump = r.dump;
+        if let Some(more) = t.dump.as_mut().and_then(|d| d.waiting.remove(&r.thumb)) {
+            dump.extend(more);
+        }
+        if let Some(d) = t.dump.as_mut().filter(|_| !dump.is_empty()) {
+            d.counts[if empty { 3 } else { 0 }] += 1;
+        }
+        if empty {
+            if let Some(f) = &r.cache {
+                t.write(Write::Mark { to: none_mark(f) });
+            }
+            if !dump.is_empty() {
+                let rgba = icon_texels(t, Icon::Missing, false);
+                t.write(Write::Png { rgba, size: THUMB_PX, to: dump });
+            }
+            if det {
+                t.blank_at.push((r.done + DET_CHECK, r.thumb));
+            } else {
+                fail(t, r.thumb);
+            }
+        } else {
+            let to: Vec<PathBuf> = r.cache.into_iter().chain(dump).collect();
+            if !to.is_empty() {
+                t.write(Write::Png { rgba, size: THUMB_PX, to });
+            }
+            if !det {
+                keep(t, r.thumb, r.big, r.small);
+            }
+        }
+    }
+    // (a repeating run: the blank pictures due swapped for the missing mark)
+    if !t.blank_at.is_empty() {
+        let clock = t.clock;
+        let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut t.blank_at).into_iter().partition(|(at, _)| *at <= clock);
+        t.blank_at = later;
+        for (_, thumb) in due {
+            t.pics.remove(&thumb);
+            fail(t, thumb);
         }
     }
     // the icons asked for, once their texels are in (`icons_ready`)
@@ -486,10 +607,12 @@ fn run(mut commands: Commands, mut thumbs: ResMut<Thumbs>, mut make: Makers, pro
         for (c, cam) in t.slots[k].cameras.into_iter().enumerate() {
             commands.entity(cam).try_insert(camera(k, c == 1, if c == 1 { job.small.clone() } else { job.big.clone() }, false));
         }
-        finish(t, &mut commands, &make.game.0, job, log, settled);
+        finish(t, &mut commands, &make.game.0, job, log, settled, det);
     }
     // the dump: its next items (an icon drawn, a picture in the disk cache copied, the rest rendered)
-    dump_items(t, &make.game.0, det, log);
+    if edit {
+        dump_items(t, &make.game.0, det, log);
+    }
     // the asks, in order: the rows shown, the rows past them, the dump's still to render (again, if
     // they're only in memory)
     let forced: Vec<Thumb> = t.dump.as_ref().map_or(vec![], |d| d.order.iter().filter(|x| d.waiting.contains_key(*x)).cloned().collect());
@@ -498,7 +621,9 @@ fn run(mut commands: Commands, mut thumbs: ResMut<Thumbs>, mut make: Makers, pro
     let mut seen: HashSet<Thumb> = HashSet::new();
     let mut queue: Vec<Thumb> = vec![];
     let mut loads = 0;
-    let busy: HashSet<Thumb> = t.slots.iter().filter_map(|s| s.job.as_ref().map(|j| j.thumb.clone())).collect();
+    // (rendering, or read back and not yet shown)
+    let busy: HashSet<Thumb> = t.slots.iter().filter_map(|s| s.job.as_ref().map(|j| j.thumb.clone())).chain(t.reads.values().map(|r| r.thumb.clone()))
+        .collect();
     for (thumb, forced) in asks {
         if !thumb.rendered() || !seen.insert(thumb.clone()) || busy.contains(&thumb) || t.failed.contains(&thumb) {
             continue;
@@ -506,7 +631,8 @@ fn run(mut commands: Commands, mut thumbs: ResMut<Thumbs>, mut make: Makers, pro
         if !forced && t.pics.contains_key(&thumb) {
             continue;
         }
-        // (the disk cache: a picture there is loaded, a few a frame)
+        // (the disk cache: a picture there is loaded, a few a frame; its mark of one with nothing to
+        // draw gives the missing mark again)
         let file = if forced || t.missing.contains(&thumb) { None } else { disk_file(t, &make.game.0, &thumb) };
         if let Some(f) = file {
             if loads >= DISK_LOADS {
@@ -515,11 +641,18 @@ fn run(mut commands: Commands, mut thumbs: ResMut<Thumbs>, mut make: Makers, pro
             loads += 1;
             match load_picture(&f) {
                 Some((big, small)) => {
-                    let pic = Pic { big: make.images.add(big), small: make.images.add(small), used: t.clock };
-                    t.pics.insert(thumb.clone(), pic);
+                    let (big, small) = (make.images.add(big), make.images.add(small));
+                    keep(t, thumb, big, small);
                     if log {
                         println!("thumbs: {} from the cache", f.display());
                     }
+                    continue;
+                }
+                None if none_mark(&f).exists() => {
+                    if log {
+                        println!("thumbs: {} from the cache: nothing to draw", none_mark(&f).display());
+                    }
+                    fail(t, thumb);
                     continue;
                 }
                 None => {
@@ -527,7 +660,17 @@ fn run(mut commands: Commands, mut thumbs: ResMut<Thumbs>, mut make: Makers, pro
                 }
             }
         }
+        // (a piece of an archive that couldn't be read gets the missing mark, and a dump waiting for it
+        // the missing icon, so it still ends)
+        if matches!(&thumb, Thumb::Scenery { archive, .. } if t.bad_archives.contains(archive)) {
+            fail(t, thumb);
+            continue;
+        }
         queue.push(thumb);
+    }
+    // (out of edit mode nothing new is built or read)
+    if !edit {
+        queue.clear();
     }
     // the scenery archive: one read at a time, held till its pieces are done
     let wants_scenery = queue.iter().any(|q| matches!(q, Thumb::Scenery { .. }));
@@ -573,7 +716,13 @@ fn run(mut commands: Commands, mut thumbs: ResMut<Thumbs>, mut make: Makers, pro
     let held_wanted = queue.iter().any(|q| matches!(q, Thumb::Scenery { archive, .. } if t.held.as_ref().is_some_and(|h| h.name == *archive)));
     if let (Some(archive), None, false) = (first_other, t.loading.as_ref(), held_wanted) {
         let base = make.game.0.scenery_base();
+        // (BF_THUMB_FAIL=<archive>[,...]: those archives' reads fail, to try a piece whose archive
+        // can't be read)
+        let fails = std::env::var("BF_THUMB_FAIL").unwrap_or_default();
         let read = move |name: &str| {
+            if fails.split(',').any(|a| a.trim().eq_ignore_ascii_case(name)) {
+                return Err("BF_THUMB_FAIL names it".to_string());
+            }
             let mut g = base;
             g.load_scenery(&data_dir(), name).map(|_| g)
         };
@@ -593,21 +742,30 @@ fn run(mut commands: Commands, mut thumbs: ResMut<Thumbs>, mut make: Makers, pro
             t.loading = Some((archive, Mutex::new(rx)));
         }
     }
-    // the pictures past RESIDENT, the least recently asked for first (not this frame's)
-    if t.pics.len() > RESIDENT {
-        let mut by_use: Vec<(u64, Thumb)> = t.pics.iter().filter(|(_, p)| p.used < t.clock).map(|(k, p)| (p.used, k.clone())).collect();
-        by_use.sort_by_key(|x| x.0);
-        let over = t.pics.len() - RESIDENT;
-        for (_, k) in by_use.into_iter().take(over) {
-            t.pics.remove(&k);
-        }
-    }
+    evict(t);
     finish_dump(t);
     // (the frame's work: the longest kept, a long one logged)
     let ms = frame_began.elapsed().as_secs_f32() * 1000.0;
     t.worst_ms = t.worst_ms.max(ms);
     if log && ms > 8.0 {
         println!("thumbs: a frame's work took {ms:.1} ms ({started} started)");
+    }
+}
+
+/// The pictures past RESIDENT let go: the least recently asked for first, and of those asked for in
+/// the same frame the first kept (`Pic::made`), so the same go in every run. None the screen asked for
+/// this frame (it asks before `run` moves the clock on, so theirs is the clock less 1) or kept this
+/// frame (the clock's).
+fn evict(t: &mut Thumbs) {
+    if t.pics.len() <= RESIDENT {
+        return;
+    }
+    let clock = t.clock;
+    let mut by_use: Vec<(u64, u64, Thumb)> = t.pics.iter().filter(|(_, p)| p.used + 1 < clock).map(|(k, p)| (p.used, p.made, k.clone())).collect();
+    by_use.sort_by_key(|x| (x.0, x.1));
+    let over = t.pics.len() - RESIDENT;
+    for (_, _, k) in by_use.into_iter().take(over) {
+        t.pics.remove(&k);
     }
 }
 
@@ -646,27 +804,46 @@ fn fail(t: &mut Thumbs, thumb: Thumb) {
     t.failed.insert(thumb);
 }
 
-/// A job done: its model gone, its pictures kept, and its big picture read back to be written to the
-/// disk cache and to a dump waiting for it.
-fn finish(t: &mut Thumbs, commands: &mut Commands, game: &Game, job: Job, log: bool, settled: u32) {
+/// A job done: its model gone, and its big picture read back (`Read`), to be looked at (`blank`),
+/// written to the disk cache and to a dump waiting for it, and shown (`run`); a repeating run shows it
+/// now, as the frame a readback comes in varies.
+fn finish(t: &mut Thumbs, commands: &mut Commands, game: &Game, job: Job, log: bool, settled: u32, det: bool) {
     commands.entity(job.root).try_despawn();
-    let mut to: Vec<PathBuf> = disk_file(t, game, &job.thumb).into_iter().collect();
-    if let Some(d) = t.dump.as_mut() {
-        if let Some(files) = d.waiting.remove(&job.thumb) {
-            d.counts[0] += 1;
-            to.extend(files);
-        }
-    }
-    if !to.is_empty() {
-        let e = commands.spawn((Readback::texture(job.big.clone()), Name::new("thumbnail readback"))).id();
-        t.reads.insert(e, Read { size: THUMB_PX, to });
-    }
+    let cache = disk_file(t, game, &job.thumb);
+    let dump = t.dump.as_mut().and_then(|d| d.waiting.remove(&job.thumb)).unwrap_or_default();
     if log {
         println!("thumbs: rendered {} in {} frames, {:.0} ms (built in {:.1} ms; the render world settled {settled} frames)", job.thumb, job.frames,
                  job.started.elapsed().as_secs_f32() * 1000.0, job.build_ms);
     }
     t.missing.remove(&job.thumb);
-    t.pics.insert(job.thumb, Pic { big: job.big, small: job.small, used: t.clock });
+    if det {
+        keep(t, job.thumb.clone(), job.big.clone(), job.small.clone());
+    }
+    let e = commands.spawn((Readback::texture(job.big.clone()), Name::new("thumbnail readback"))).id();
+    t.reads.insert(e, Read { thumb: job.thumb, big: job.big, small: job.small, cache, dump, done: t.clock });
+}
+
+/// A picture made (rendered, or loaded from the disk cache) kept to be shown: asked for this frame,
+/// and numbered in the order kept (`Pic::made`).
+fn keep(t: &mut Thumbs, thumb: Thumb, big: Handle<Image>, small: Handle<Image>) {
+    t.pics.insert(thumb, Pic { big, small, used: t.clock, made: t.made });
+    t.made += 1;
+}
+
+/// Whether a picture's texels (RGBA, sRGB) have (almost) nothing drawn on the background: fewer than
+/// one texel in BLANK_SHARE differs from BACKGROUND by more than BLANK_LEVELS in a channel. Such a
+/// picture shows the missing mark instead, as a bare slate or a speck tells nothing.
+fn blank(rgba: &[u8]) -> bool {
+    let texels = rgba.len() / 4;
+    let inked = rgba.chunks_exact(4).filter(|p| p.iter().zip(BACKGROUND).any(|(a, b)| a.abs_diff(b) > BLANK_LEVELS)).count();
+    inked * BLANK_SHARE < texels
+}
+
+/// The disk cache's mark of a picture with nothing to draw (one read back blank, or a model with no
+/// vertices): an empty file beside where its PNG would be (`<key>.none`), so the next start shows the
+/// missing mark without rendering it again.
+fn none_mark(png: &Path) -> PathBuf {
+    png.with_extension("none")
 }
 
 /// The dump's next items, as many as are waiting for nothing: an icon drawn, a picture in the disk
@@ -697,12 +874,19 @@ fn dump_items(t: &mut Thumbs, game: &Game, det: bool, log: bool) {
                 let rgba = icon_texels(t, i, false);
                 t.write(Write::Png { rgba, size: THUMB_PX, to: vec![file] });
             }
-            (x, None) => match disk_file(t, game, x).filter(|f| f.exists()) {
-                Some(from) => {
+            (x, None) => match disk_file(t, game, x) {
+                Some(from) if from.exists() => {
                     d.counts[1] += 1;
                     t.write(Write::Copy { from, to: file });
                 }
-                None => {
+                // (marked in the disk cache as having nothing to draw: the missing icon)
+                Some(png) if none_mark(&png).exists() => {
+                    d.counts[3] += 1;
+                    t.failed.insert(thumb.clone());
+                    let rgba = icon_texels(t, Icon::Missing, false);
+                    t.write(Write::Png { rgba, size: THUMB_PX, to: vec![file] });
+                }
+                _ => {
                     let files = d.waiting.entry(thumb.clone()).or_default();
                     if files.is_empty() {
                         d.order.push(thumb.clone());
@@ -756,6 +940,10 @@ fn start(t: &mut Thumbs, commands: &mut Commands, make: &mut Makers, k: usize, t
         Ok(b) if !b.points.is_empty() => b,
         Ok(_) => {
             println!("thumbs: {thumb} has nothing to draw");
+            // (marked so in the disk cache, as a picture read back blank is)
+            if let Some(f) = disk_file(t, &make.game.0, &thumb) {
+                t.write(Write::Mark { to: none_mark(&f) });
+            }
             fail(t, thumb);
             return;
         }
@@ -964,10 +1152,20 @@ fn disk_folder() -> Option<PathBuf> {
 }
 
 /// Whether this is a test run, whose disk cache is off unless BF_THUMB_DIR names one: the settings'
-/// markers (play_settings.rs `test_run`: BF_CAPTURE, BF_BACKGROUND, the BF_TEST_ hooks ...) or a
-/// BF_EDITOR_ hook.
+/// markers (play_settings.rs `test_run`: BF_CAPTURE, BF_BACKGROUND, the BF_TEST_ hooks ...), or this
+/// module's own (`own_markers`).
 fn test_run() -> bool {
-    super::settings::test_run(&super::settings::Env::current()).is_some() || std::env::vars_os().any(|(k, _)| k.to_string_lossy().to_ascii_uppercase().starts_with("BF_EDITOR_"))
+    let vars: Vec<(String, String)> = std::env::vars_os().map(|(k, v)| (k.to_string_lossy().to_ascii_uppercase(), v.to_string_lossy().into_owned()))
+        .collect();
+    super::settings::test_run(&super::settings::Env::current()).is_some() || own_markers(&vars)
+}
+
+/// The thumbnails' own test-run markers among a run's variables (names in capitals): any BF_EDITOR_
+/// hook, or BF_SETTINGS set (play_settings.rs FILE_HOOK; empty is unset there too). An agent's run
+/// with none of the settings' markers (a sound or an input check) sets BF_SETTINGS=none to leave the
+/// player's settings alone, and so leaves their cache alone too.
+fn own_markers(vars: &[(String, String)]) -> bool {
+    vars.iter().any(|(k, v)| (k == super::settings::FILE_HOOK && !v.trim().is_empty()) || k.starts_with("BF_EDITOR_"))
 }
 
 /// The user's folder for a program's cache, the demo's in it: %LOCALAPPDATA% on Windows,
@@ -1082,7 +1280,8 @@ fn unpad(bytes: &[u8], width: u32, height: u32) -> Vec<u8> {
 
 /// Does a `Write` (the writer thread's): a picture's texels as a PNG (fully opaque: a material's alpha
 /// in the picture isn't coverage) to each of its files, each written whole under another name first and
-/// then renamed, so a run stopped meanwhile leaves no half file; or a file copied.
+/// then renamed, so a run stopped meanwhile leaves no half file; a file copied; or a mark (an empty
+/// file) made.
 fn write_now(w: Write) {
     match w {
         Write::Png { mut rgba, size, to } => {
@@ -1109,10 +1308,19 @@ fn write_now(w: Write) {
                 println!("thumbs: couldn't copy {} to {}: {e}", from.display(), to.display());
             }
         }
+        Write::Mark { to } => {
+            if let Some(dir) = to.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            if let Err(e) = std::fs::write(&to, []) {
+                println!("thumbs: couldn't write {}: {e}", to.display());
+            }
+        }
     }
 }
 
-/// How many files a folder holds, all its folders down, and their bytes.
+/// How many pictures (PNG files) a folder holds, all its folders down, and the bytes of every file
+/// (the marks of pictures with nothing to draw are empty).
 fn folder_size(dir: &Path) -> (usize, u64) {
     let Ok(entries) = std::fs::read_dir(dir) else { return (0, 0) };
     entries.flatten().fold((0, 0), |(n, b), e| match e.metadata() {
@@ -1120,7 +1328,7 @@ fn folder_size(dir: &Path) -> (usize, u64) {
             let (n2, b2) = folder_size(&e.path());
             (n + n2, b + b2)
         }
-        Ok(m) => (n + 1, b + m.len()),
+        Ok(m) => (n + e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("png")) as usize, b + m.len()),
         Err(_) => (n, b),
     })
 }
@@ -1128,23 +1336,29 @@ fn folder_size(dir: &Path) -> (usize, u64) {
 // ---------------------------------------------------------------------------------------------
 // The icons
 
-/// Signed distances in the icon's square (0 to 1 across and down; less than 0 inside): a circle,
-/// a segment's (a capsule less its radius), a box's (centre, half size), a polygon's.
+/// The signed distance from `p` to a circle (centre `c`, radius `r`) in the icon's square (0 to 1
+/// across and down; less than 0 inside, as for every shape here).
 fn circle(p: Vec2, c: Vec2, r: f32) -> f32 {
     p.distance(c) - r
 }
 
+/// The distance from `p` to the segment from `a` to `b` (never below 0: less a radius `r`, it's the
+/// signed distance to a capsule, a stroke 2r wide, as the icons draw their lines).
 fn segment(p: Vec2, a: Vec2, b: Vec2) -> f32 {
     let (pa, ba) = (p - a, b - a);
     let h = (pa.dot(ba) / ba.dot(ba).max(1e-9)).clamp(0.0, 1.0);
     (pa - ba * h).length()
 }
 
+/// The signed distance from `p` to a box square to the picture: its centre `c` and half its size
+/// `half` (its outline, as `.abs()` less a width).
 fn boxed(p: Vec2, c: Vec2, half: Vec2) -> f32 {
     let d = (p - c).abs() - half;
     d.max(Vec2::ZERO).length() + d.x.max(d.y).min(0.0)
 }
 
+/// The signed distance from `p` to a polygon of corners `v` in order (either way round): the nearest
+/// edge's distance, less than 0 inside (by the crossings of a line from `p`).
 fn polygon(p: Vec2, v: &[Vec2]) -> f32 {
     let mut d = (p - v[0]).length_squared();
     let mut s = 1.0;
@@ -1413,6 +1627,79 @@ mod tests {
         assert_eq!(small[((SMALL_PX - 1) * 4) as usize], 255);
         let middle = small[8 * 4];
         assert!(middle > 0 && middle < 255, "{middle}");
+    }
+
+    /// A picture is blank under one inked texel in BLANK_SHARE: the bare background, a speck (163
+    /// texels, h_0834c24b's 106 among them) and a near-background shade (BLANK_LEVELS off) are blank;
+    /// 164 inked texels (h_0c318d44's railing has 226) and an icon are not. The blank mark is cached
+    /// beside the picture's file.
+    #[test]
+    fn blank_pictures() {
+        let texels = (THUMB_PX * THUMB_PX) as usize;
+        let [r, g, b] = BACKGROUND;
+        let slate: Vec<u8> = [r, g, b, 255].repeat(texels);
+        assert!(blank(&slate));
+        let inked = |n: usize, ink: [u8; 3]| -> Vec<u8> {
+            let mut px = slate.clone();
+            for p in px.chunks_exact_mut(4).take(n) {
+                p[..3].copy_from_slice(&ink);
+            }
+            px
+        };
+        assert!(blank(&inked(163, [200, 180, 150])));
+        assert!(!blank(&inked(164, [200, 180, 150])));
+        assert!(blank(&inked(texels, [r + BLANK_LEVELS, g, b - BLANK_LEVELS])));
+        assert!(!blank(&inked(texels, [r, g + BLANK_LEVELS + 1, b])));
+        assert!(!blank(&draw_icon(Icon::Missing, THUMB_PX)));
+        assert_eq!(none_mark(Path::new("thumbs/v1-0/scenery/m01_a/f73266de.png")), Path::new("thumbs/v1-0/scenery/m01_a/f73266de.none"));
+    }
+
+    /// Past RESIDENT the least recently asked for go first, of those asked for in the same frame the
+    /// first kept, and never one asked for this frame (the clock less 1) or kept this frame (the clock).
+    #[test]
+    fn eviction_is_ordered() {
+        let mut t = Thumbs { clock: 100, ..default() };
+        let piece = |k: u32| Thumb::Scenery { archive: "m01_a".into(), archetype: k };
+        // (RESIDENT - 4 asked for this frame, 2 kept this frame, and 5 older ones kept in another order
+        // than their keys: 3 past RESIDENT)
+        for k in 0..RESIDENT as u32 - 4 {
+            t.pics.insert(piece(k), Pic { big: default(), small: default(), used: 99, made: k as u64 });
+        }
+        for k in 0..2u32 {
+            t.pics.insert(piece(5000 + k), Pic { big: default(), small: default(), used: 100, made: 900 + k as u64 });
+        }
+        for (k, used, made) in [(9000u32, 50u64, 7u64), (9001, 50, 3), (9002, 50, 5), (9003, 40, 9), (9004, 60, 1)] {
+            t.pics.insert(piece(k), Pic { big: default(), small: default(), used, made });
+        }
+        evict(&mut t);
+        assert_eq!(t.pics.len(), RESIDENT);
+        // (40 first, then the two of 50 kept first: made 3 and 5)
+        for gone in [9003, 9001, 9002] {
+            assert!(!t.pics.contains_key(&piece(gone)), "h_{gone:08x} stays");
+        }
+        for kept in [9000, 9004, 5000, 5001, 0] {
+            assert!(t.pics.contains_key(&piece(kept)), "h_{kept:08x} went");
+        }
+        // (with nothing old enough to go, nothing goes)
+        let mut t = Thumbs { clock: 100, ..default() };
+        for k in 0..RESIDENT as u32 + 5 {
+            t.pics.insert(piece(k), Pic { big: default(), small: default(), used: 99, made: k as u64 });
+        }
+        evict(&mut t);
+        assert_eq!(t.pics.len(), RESIDENT + 5);
+    }
+
+    /// A run with BF_SETTINGS set (none or a file) or a BF_EDITOR_ hook is a test run (no disk cache
+    /// unless BF_THUMB_DIR names one); BF_SETTINGS empty, and a run with only the plain switches
+    /// (BF_MAP, BF_MUTE, BF_THUMB_LOG), are not.
+    #[test]
+    fn the_cache_markers() {
+        let vars = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<Vec<_>>();
+        assert!(own_markers(&vars(&[("BF_MAP", "flat"), ("BF_SETTINGS", "none")])));
+        assert!(own_markers(&vars(&[("BF_SETTINGS", "C:/tests/settings.toml")])));
+        assert!(own_markers(&vars(&[("BF_EDITOR_TOOL", "0.3,scenery")])));
+        assert!(!own_markers(&vars(&[("BF_SETTINGS", "  ")])));
+        assert!(!own_markers(&vars(&[("BF_MAP", "flat"), ("BF_MUTE", "1"), ("BF_THUMB_LOG", "1")])));
     }
 
     /// The data stamp is a hash of the archives' names, sizes and times: the same folder the same

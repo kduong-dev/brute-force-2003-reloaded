@@ -39,7 +39,9 @@
 //!    folds and the keys work as in the list. The pictures of the lines shown are asked for each
 //!    frame, then those of the lines just past them; nothing else is made.
 //!  - **The status bar** along the bottom: the open tool and its pick, where the pointer's ray meets
-//!    the ground, and the tool's mouse and keys, or a tool's message while it shows.
+//!    the ground, and the tool's mouse and keys, or a tool's message while it shows. While the pointer
+//!    is on a grid's tile, the first two give way to that row's whole name (the tile cuts it), its
+//!    category and its detail (#521).
 //!  - **The seam** (`ToolLists`): each tool publishes its rows, its pick, its buttons and a note while
 //!    it's open in edit mode, and takes the screen's requests (a row asked for, `Ask`; a button pressed)
 //!    at the top of its system, so the screen drives the tools themselves, not copies of them. Every
@@ -2064,6 +2066,8 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
     // the list's lines: a row's picture at its left (#521); in a grid, each cell a heading or a tile
     let help_lines: Vec<&str> = if shown == Shown::Help { help.0.lines().collect() } else { vec![] };
     let indent_w = fonts::BODY12.measure("  ");
+    // (the row of the grid's tile the pointer is on, whose whole name the status bar shows)
+    let mut tile_hover: Option<usize> = None;
     for k in 0..n.bands.len() {
         let slot = b.as_ref().and_then(|b| match b.grid {
             true => b.cells.get(k).copied(),
@@ -2082,6 +2086,9 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
         if let (true, Some(Line::Row(i))) = (bb.grid, line) {
             let row = &list.rows[i];
             let picked = list.pick == Some(i);
+            if hovered {
+                tile_hover = Some(i);
+            }
             let band = if picked { Some(rgba(BAND)) } else if hovered { Some(rgba(HOVER)) } else { None };
             place(&mut ui.nodes, n.bands[k], band.map(|_| r));
             fill(&mut ui.fills, n.bands[k], band.unwrap_or(Color::NONE));
@@ -2187,11 +2194,20 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
         let s = fit(&button.text, &fonts::BODY12, r.width() - 8.0);
         write(&mut ui.texts, n.button_words[k], &s, r.min.x + r.width() * 0.5, r.min.y, if button.on || hovered { rgba(BRIGHT) } else { rgba(TEXT) }, Across::Centre);
     }
-    // the status bar: the tool and its pick, the pointer's ground, the hints or the tools' message
+    // the status bar: the tool and its pick, the pointer's ground, the hints or the tools' message;
+    // while the pointer is on a grid's tile, that row's whole name (the tile cuts it to fit, and many
+    // cut names look alike: the effects', the levels'), its category and its detail, in the normal blue
+    // and with the ground's room too (#521)
     place(&mut ui.nodes, n.status_strip, Some(l.status));
-    let what = match panel {
-        Panel::None => "Edit mode".to_string(),
-        p => {
+    let tile = tile_hover.and_then(|i| list.rows.get(i));
+    let what = match (tile, panel) {
+        (Some(r), _) => {
+            let category = if r.category.is_empty() { String::new() } else { format!(" ({})", r.category) };
+            let detail = if r.detail.is_empty() { String::new() } else { format!(", {}", r.detail) };
+            format!("{}{category}{detail}", r.label)
+        }
+        (None, Panel::None) => "Edit mode".to_string(),
+        (None, p) => {
             let name = super::editor::TOOLS.iter().find(|t| t.panel == p).map_or(String::new(), |t| super::testtools::title(t.name));
             match list.pick.and_then(|i| list.rows.get(i)) {
                 Some(r) if r.category.is_empty() => format!("{name}: {}", r.label),
@@ -2200,16 +2216,20 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
             }
         }
     };
-    let ground = {
-        let (o, d) = super::testtools::crosshair(&player, &tools);
-        match super::testtools::ground_point(o, d) {
-            Some(g) => format!("pointer {:.1}, {:.1}, {:.1}", g.x, g.y, g.z),
-            None => "pointer: no ground".to_string(),
+    let ground = match tile {
+        Some(_) => String::new(),
+        None => {
+            let (o, d) = super::testtools::crosshair(&player, &tools);
+            match super::testtools::ground_point(o, d) {
+                Some(g) => format!("pointer {:.1}, {:.1}, {:.1}", g.x, g.y, g.z),
+                None => "pointer: no ground".to_string(),
+            }
         }
     };
     let y = l.status.min.y + (STATUS_H - ROW_H) * 0.5;
     let third = size.x / 3.0;
-    write(&mut ui.texts, n.status[0], &fit(&what, &fonts::BODY12, third + 40.0), MARGIN, y, rgba(TEXT_ON), Across::Left);
+    let (what_w, what_colour) = if tile.is_some() { (third * 2.0 - 100.0, rgba(TEXT)) } else { (third + 40.0, rgba(TEXT_ON)) };
+    write(&mut ui.texts, n.status[0], &fit(&what, &fonts::BODY12, what_w), MARGIN, y, what_colour, Across::Left);
     write(&mut ui.texts, n.status[1], &ground, third + 60.0, y, rgba(TEXT), Across::Left);
     let (right, colour) = match &status.message {
         Some((m, _)) => (m.clone(), rgba(BRIGHT)),

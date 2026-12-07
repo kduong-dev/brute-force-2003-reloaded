@@ -190,8 +190,11 @@ demo's.
   the view, the camera backed off until the farthest is inside the picture less an 8% margin), from a
   fixed three-quarter view (in front, 35 degrees round to the model's right and 25 above, through a
   30-degree lens), on a flat dark slate (sRGB 50 55 64), lit by a key light, a fill and an ambient of
-  its own (the test floor's, turned to the camera and a little brighter) with the console's look (no
-  tone mapping: `console_look`). A list row's picture is 18 px (`SMALL_PX`, the row's height less 2),
+  its own (the test floor's manner, turned to the camera) with the console's look (no tone mapping:
+  `console_look`). Their colours are set in linear light (`KEY`, `FILL`, `AMBIENT`), where the test
+  floor's are sRGB, so they're much brighter than the floor's: the key 1.4-1.6 times, the fill and
+  the ambient 6.5-10 times, so a dark texture still reads on the slate and the side away from the key
+  isn't black (checked by eye). A list row's picture is 18 px (`SMALL_PX`, the row's height less 2),
   rendered at that size by a camera of its own: the big one drawn that small aliased.
 * **How.** Six render slots, each two cameras (128 and 18 px) on a render layer of its own (8 to 13)
   that only its model and the two lights are on: the world never sees them and they never see the
@@ -204,36 +207,60 @@ demo's.
   while its pieces are wanted) and the icons are drawn on a thread, all of them the first time one
   is needed (about 33 ms). In a capture the archive and the icons come at once instead, so its
   frames repeat.
+* **Nothing to draw.** A job's big picture is read back from the GPU (3 frames after it's done, 4-5 in
+  the frames after a map change) and looked at before it shows (`blank`): one with next to nothing
+  on the slate, fewer than 1 texel in 100 (164 of the 16,384) off the slate's colour by more than 8
+  levels in a channel, shows the missing mark (the cross) instead, as a model with no vertices does.
+  Of the scenery's 2,412 rows, 35 came out so (8 pieces, all their meshes out of sight or a speck at
+  that size: h_f73266de (9 rows), h_f29724a8, h_ff297df3 and h_fda9208e (4 each) bare; h_0834c24b,
+  h_1e289c90, h_e1455889 (4 each) and h_0521cd2a (2) a speck of 12-106 texels); the thinnest real
+  piece has 226 (m08_a's h_0c318d44, a railing), the next 240. Live, a picture shows once it's read
+  back and looked at, so a blank one goes from the slate to the cross; in a capture a picture shows
+  as its job ends, as before (the frame a readback comes in may vary), and a blank one turns to the
+  cross 10 frames later (`DET_CHECK`: twice the slowest readback seen).
 * **On demand.** The screen asks for the pictures of the rows it shows each frame, then for the rows
   just past the window (`Thumbs::prefetch`: a page of the list, four lines of the grid); nothing else
   is made. A picture still being made shows the slate. At most 600 are kept (about 64 KB each on the
-  GPU), the least recently shown let go first.
+  GPU), the least recently shown let go first, and of those shown in the same frame the first made
+  (`evict`), so the same go in every run. Only edit mode starts new work (a model built, an archive
+  read, a dump's next items): in play the jobs and readbacks under way finish, and the rest waits for
+  edit mode. A piece of an archive that couldn't be read gets the mark (`BF_THUMB_FAIL` tries it).
 * **The disk cache.** Each picture rendered is read back from the GPU and saved as a PNG on a thread,
   in `%LOCALAPPDATA%\BruteForceReloaded\thumbs\v1-<stamp>\` (`$XDG_CACHE_HOME` or `~/.cache`
   elsewhere), by the data's file and the piece: `scenery/<archive>/<archetype>.png`,
   `objects/<group>/<key>.png`, `characters/<archive>/<type>.png`, each key in 8 hex digits
   (`scenery/sdm_e40/0513f18c.png`). The folder's name changes with the data files (the stamp: an
   FNV-1a hash of the data folder's archives' names, sizes and times) and with the look (`VERSION`,
-  1), so an old picture is never shown. The next start loads them, 12 a frame, instead of rendering.
+  1). A piece with nothing to draw is an empty `<key>.none` there instead (`none_mark`), so the next
+  start shows its mark without rendering it. The next start loads them, 12 a frame, instead of
+  rendering. **A change to how the pictures look needs `VERSION` raised** (the materials, the
+  textures, the pose, the lights, the view, the blank check): the stamp follows the data files, not
+  the code, so without it the old pictures stay (until the stamp covers the code too).
   **A test run uses none** (the settings file's test markers: `BF_CAPTURE`, `BF_BACKGROUND`, a
-  `BF_TEST_*` hook ...; or any `BF_EDITOR_*` hook), so captures repeat and the player's cache is left
-  alone: `BF_THUMB_DIR=<folder>` gives one a cache there, and `BF_THUMB_DIR=none` turns it off in any
-  run.
+  `BF_TEST_*` hook ...; `BF_SETTINGS` set, as an agent's sound or input check sets it to `none`; or
+  any `BF_EDITOR_*` hook: `test_run`, `own_markers`), so captures repeat and the player's cache is
+  left alone: `BF_THUMB_DIR=<folder>` gives one a cache there, and `BF_THUMB_DIR=none` turns it off
+  in any run.
 * **The grid.** The count line's List and Grid (at its right) show the open tool's rows as the list
   or as a grid of the big pictures, three to a line, each with its name under it (cut to fit), under
   the same headings (a click folds them); a click that changes the view plays the change sound. Each
   tool keeps its own choice, from map to map too. The wheel scrolls the grid a line a notch, and the
   scroll bar by its lines; a picture is hovered and picked as a row is (the faint band, the pick's
   band), and Up / Down and Page Up / Down move the pick in the same order, the grid scrolling to keep it
-  in view. Only whole lines show: the room under the last is left empty.
+  in view. Only whole lines show: the room under the last is left empty. A tile's name is cut to fit
+  and many cut names look alike (the effects', the levels'), so while the pointer is on a tile the
+  status bar's left gives its whole name, its category and its detail (`bio_bullet_shrap (ALE effects
+  (unused in the game))`), in the normal blue and with the pointer's ground's room too.
 * **What it costs** (measured on this machine, an RTX 3080, at 1280 x 720, `BF_THUMB_LOG=1`): with an
-  empty cache, the scenery's 2,412 rows take 11.5-12.5 s (three runs) from when its list is in, if
-  every one is asked for (the `BF_EDITOR_THUMBS` dump: 2,389 pictures rendered, 3 pieces with nothing
-  to draw, 20 rows showing the same piece as another, 54 archives read), and the cache then holds
-  2,389 pictures, 27.3 MB. Browsing renders only what's shown: a page of the list in a few frames.
-  The longest frame's thumbnail work in those dumps was 13.6-14.1 ms (sdm_e40's h_0513f18c, 67
-  meshes, its archive's first piece), and 10-12 frames went over 8 ms (big pieces of 26-172 meshes,
-  one build each). The objects' 223 rows: 0.5 s (82 rendered, 141 icons, the longest frame's work 5.2
+  empty cache, the scenery's 2,412 rows take 11.5-12.5 s (four runs) from when its list is in, if
+  every one is asked for (the `BF_EDITOR_THUMBS` dump: 2,354 pictures rendered, 38 with nothing to
+  draw (35 blank, 3 with no vertices), 20 rows showing the same piece as another, 54 archives read),
+  and the cache then holds 2,354 pictures, 27.3 MB, and 38 marks. Browsing renders only what's shown:
+  a page of the list in a few frames.
+  The longest frame's thumbnail work in those dumps was 13.6-16.4 ms (sdm_e40's h_0513f18c, 67
+  meshes, its archive's first piece: its build alone 8.9 ms in the last run), and 10-17 frames went over 8 ms
+  (big pieces of 26-172 meshes, one build each; #522 takes the builds off the main thread). The
+  objects' 223 rows: 0.5 s (82 rendered, 141 icons, the longest frame's work 5.2
   ms); the squad's 149: 1.6 s (140 rendered, 9 icons). From the cache, the scenery grid's first page:
   21 pictures loaded, none rendered, no archive read.
 
@@ -392,12 +419,13 @@ hooks (`BF_TEST_ON_MAP`, [testtools.md](testtools.md)).
 | `BF_EDITOR_ROW=<s>,<n>` | a click on the n-th row (from 0) of the open tool's list as the search leaves it, in the browser's order, once the list is in: all of it (`ToolList::partial`: the sky's and the music's lists wait for the levels' scan) |
 | `BF_EDITOR_OPTION=<s>,<n>` | a click on the open tool's n-th button (from 0; one it hasn't is the error sound and a line) |
 | `BF_EDITOR_SCROLL=<s>,<lines>` | the list scrolled that many lines (down for more than 0) |
-| `BF_EDITOR_HOVER=<s>,<x>,<y>` (`<s>,off`) | the screen's pointer at that pixel of the window (from its top left), as if the mouse were there, until another or `off`: the hover's marks and tips in a capture |
+| `BF_EDITOR_HOVER=<s>,<x>,<y>` (`<s>,off`) | the screen's pointer at that pixel of the window (from its top left), as if the mouse were there, until another or `off`: the hover's marks and tips in a capture (on a grid's tile, the status bar's whole name) |
 | `BF_EDITOR_CLICK=<s>,<x>,<y>` | a left click at that pixel, on whatever of the screen is there (an entry, a heading, a row, the scroll bar, a button, the search box), the pointer left there. On the world it does nothing but say so (`BF_TEST_PLACE` and the tools' hooks are the world's clicks) |
 | `BF_EDITOR_GRID=<s>[,on\|off]` | a click on the count line's Grid (`on`, or `grid`) or List (`off`, or `list`) of the open tool (#521); with nothing after the time, on the one not shown. The change sound when it changes the view |
-| `BF_EDITOR_THUMBS=<s>,<folder>[,<category>]` | the open tool's rows as the search leaves them (only the categories whose name has `<category>` in it, any case), once its list is in, rendered into the folder (#521): `<nnnn>_<label>.png` each, 128 px, and `index.txt` naming what each shows ("0000_h_0513f18c.png  scenery sdm_e40 h_0513f18c", "0082_Vengar_aura__unused_effect_vengar_.png  icon Aura"). A line when the last is written: how long it took, how many were rendered, came from the disk cache, were icons or couldn't be made, the cache's size and the longest frame's thumbnail work |
-| `BF_THUMB_DIR=<folder>` (`none`) | the thumbnails' disk cache in that folder (its `v1-<stamp>` folder made in it), in any run; `none`: no disk cache. Unset, a test run has none and any other run the user's (`%LOCALAPPDATA%\BruteForceReloaded\thumbs`) |
-| `BF_THUMB_LOG=1` | the thumbnails' work: the cache's folder, each model built (how long, how many meshes), each picture rendered (in how many frames) or loaded from the cache, each scenery archive read, held and let go, the icons drawn, and any frame whose thumbnail work took over 8 ms |
+| `BF_EDITOR_THUMBS=<s>,<folder>[,<category>]` | the open tool's rows as the search leaves them (only the categories whose name has `<category>` in it, any case), once its list is in, rendered into the folder (#521): `<nnnn>_<label>.png` each, 128 px, and `index.txt` naming what each shows ("0000_h_0513f18c.png  scenery sdm_e40 h_0513f18c", "0082_Vengar_aura__unused_effect_vengar_.png  icon Aura"). A line when the last is written: how long it took, how many were rendered, came from the disk cache, were icons or couldn't be made or had nothing to draw (`missing`: the cross's picture in their place), the cache's size (its PNGs) and the longest frame's thumbnail work. Edit mode's: in play it waits |
+| `BF_THUMB_DIR=<folder>` (`none`) | the thumbnails' disk cache in that folder (its `v1-<stamp>` folder made in it), in any run; `none`: no disk cache. Unset, a test run (`BF_SETTINGS` set counts) has none and any other run the user's (`%LOCALAPPDATA%\BruteForceReloaded\thumbs`) |
+| `BF_THUMB_LOG=1` | the thumbnails' work: the cache's folder, each model built (how long, how many meshes), each picture rendered (in how many frames), read back (how many frames after, and whether blank) or loaded from the cache (or its mark of nothing to draw), each scenery archive read, held and let go, the icons drawn, and any frame whose thumbnail work took over 8 ms |
+| `BF_THUMB_FAIL=<archive>[,<archive>...]` | those scenery archives' reads fail (any case), to try a piece whose archive can't be read: its rows show the cross, and a `BF_EDITOR_THUMBS` dump still ends |
 | `BF_TOOLS_LOG=1` | each switch (who leaves and comes, where, the edit camera) with every placement and where it is now, each placement as it's added and as it changes; each `BF_EDITOR_*` step and what it did ("t 2.53: editor screen: row 5 of 140 shown: Confed Marine (m01_a)", "button 0 (Team: enemy (J)) pressed", "pickups folded", "a click on the gallery's pictures: nothing there") |
 
 The `BF_EDITOR_*` hooks are edit mode's: in play each is ignored with a line. `BF_TEST_KEYS`
@@ -568,7 +596,7 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     moves on to the pointer's next place. With Hawk picked and `BF_EDITOR_HOVER="1.0,150,300;1.6,off"`
     the copy hides over the browser (frame 20) and comes back (28); `BF_EDITOR_TOOL=2.2,none` closes
     the tool and it's gone (40). The tool's note says "turned 15 deg" after one Turn +15;
-  * the disk cache: the scenery's 2,412 rows dumped by `BF_EDITOR_THUMBS` (three runs: 11.5-12.5 s,
+  * the disk cache (the first build, before the blank check): the scenery's 2,412 rows dumped by `BF_EDITOR_THUMBS` (three runs: 11.5-12.5 s,
     the longest frame's work 13.6-14.1 ms, 10-12 frames over 8 ms; "What it costs", above), every
     picture rendered in the cache (2,389 files, 27.3 MB; the first build's summary counted the files
     before the last readbacks were in, and said 2,388), and the same pictures before and after the
@@ -589,6 +617,50 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     both sizes, the small picture as the big one's average, the data stamp, the grid's lines
     (headings, three to a line, how many fit, the last top, keeping a line in view) and its cells.
     The whole `cargo test`: 127 (the library) and 720 (bf_play) passed.
+* **#521's review round** (the same runs' settings; m01_a's 51 scenery rows, 6 of them blank, by
+  `BF_EDITOR_TOOL=0.3,scenery BF_EDITOR_SEARCH=<s>,m01_a BF_EDITOR_GRID=<s>,on
+  BF_EDITOR_THUMBS=<s>,<folder>,m01_a`):
+  * nothing to draw: in a capture the dump made 45 pictures and 6 crosses (h_0834c24b, h_fda9208e,
+    h_f29724a8, h_1e289c90, h_e1455889, h_ff297df3: the cross's picture, the same file each), every
+    readback 3 frames after its job; the grid scrolled to them (`BF_EDITOR_SCROLL="6.0,4;8.0,5"`,
+    frames 85, 115 and 145) shows h_0834c24b and h_f29724a8 as the cross. The whole scenery in a live
+    run into a scratch cache (25 s): 2,354 rendered, 38 missing (35 blank: the review's 8 pieces,
+    35 rows; 3 with no vertices), 2,354 PNGs (27.3 MB) and 38 marks; 2,377 readbacks in 3 frames,
+    12 in 4; the longest frame's work 16.4 ms (sdm_e40's h_0513f18c), 17 frames over 8 ms;
+  * the marks: m01_a's dump in a live run into a scratch cache wrote 45 PNGs and 6 `.none`; a capture
+    on that cache rendered none (45 from it, 6 missing, m01_a never read), its grid showing the 6 as
+    the cross (frames 100, 140: h_0834c24b, h_1e289c90, h_e1455889, h_ff297df3), and its dump the
+    same 51 pictures as the rendered one;
+  * an archive that can't be read (`BF_THUMB_FAIL=m01_a`): the dump ends, live and in a capture
+    (51 missing, each the cross); with the grid's asks failing the archive first and the dump started
+    2 s later (the case that waited for ever before), the dump ends too, and the grid is all crosses
+    (frame 110);
+  * edit mode only: a capture switched to play during the dump (`BF_TEST_PLAY=4.4 BF_TEST_EDIT=7.0`):
+    no model built from "t 4.53: play from" to "t 7.13: edit mode", the jobs under way rendered and
+    read back; the rest after, and the dump ended (45 rendered, 6 missing);
+  * a map change during the dump (`BF_TEST_LEVEL=4.3,flat`): the two pictures under way are made
+    again on the new map and the dump ends with the same 51 pictures as without the switch (each file
+    the same); the readbacks in the new map's first frames took 4 or 5 frames (`DET_CHECK` 10);
+  * the grid's hover: the objects' effects (`BF_EDITOR_SEARCH=0.4,effect BF_EDITOR_GRID=0.5,on
+    BF_EDITOR_HOVER="1.5,150,300;3.0,60,190;4.0,off"`, 75 frames): the status bar reads
+    "bio_bullet_shrap (ALE effects (unused in the game))" (frame 40), "Vengar aura (unused effect
+    vengar) (effects (unspawned types))" (55), then the pick and the pointer's ground again (70);
+    two runs: 0 of 75 frames differ;
+  * a blank picture in sight in a capture (`BF_EDITOR_SEARCH=4.0,0834c24b`: its 4 rows, a speck
+    each): the speck shows as its job ends (frame 70) and the cross 10 frames later (from frame 77 on
+    the first tile; frame 80 all of them). The same with `BF_DETERMINISTIC=0`, as live use runs: the
+    first tile is the bare slate from frame 62 and the cross from frame 75, the speck never shown;
+  * captures repeat: two captures of m01_a's grid and dump started at 4.0 s (scrolled at 7 and 9 s,
+    165 frames) on the last build: 0 frames differ. On the build before, frames 27-57 differed (and
+    so did 27-56 of the speck's two runs): the scenery tool's own list and archive (its threads, which
+    a capture doesn't wait for) came in a frame apart, before any of the thumbnails' work; from frame
+    58 on, the same. Main's two runs of the tool alone (60 frames) matched;
+  * play and edit mode unchanged, against main's build (98553ee), the same four runs as above: 0
+    frames differ;
+  * unit tests: `blank` (the slate, 163 and 164 inked texels, 8 and 9 levels off, an icon),
+    `evict`'s order (the least recently asked for, then the first made, never this frame's), and
+    the cache's markers (`own_markers`: `BF_SETTINGS` none or a file, a `BF_EDITOR_*` hook). The
+    whole `cargo test`: 127 (the library) and 723 (bf_play) passed.
 * Not tested in a capture: the keys and the mouse themselves (F5, Shift+F5, the right button's
   look and the cursor put back, the wheel's speed, H, Esc, Backspace's second press, a click on the
   panel): agents run with `BF_BACKGROUND`, whose mouse events are dropped and whose window has no
@@ -603,4 +675,6 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
   world turning the NPC copy (the hooks and the Turn buttons drive the same code); the user's own
   cache folder (`%LOCALAPPDATA%`), which no test run wrote (only scratch folders); a window of another
   size or a display scale other than 1 (the grid is laid out in screen pixels); and how the first
-  browse of the scenery feels by hand, where a big piece's build makes a frame 8-14 ms longer.
+  browse of the scenery feels by hand, where a big piece's build makes a frame 8-16 ms longer
+  (#522). Nor a capture whose readback came later than `DET_CHECK`'s 10 frames (none seen: at most
+  5), where the cross would come in a frame that varies.
