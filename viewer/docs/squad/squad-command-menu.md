@@ -212,3 +212,12 @@
   * The rest of the HUD: the scope's pass (Flint's L-Shot-75 on e40's cliff, play.md's recipe
     without `--test`, `BF_SCOPE_VIEW_LOG=1`) fades its overlay in to 1.0, as on main; with the
     menu's root hidden while the menu is closed, as #319's first commit had it, it stayed at 0.
+  * **The HUD setting off** (OPTIONS' Gameplay tab, `Settings::hud`, #510's review): the menu is made and
+    works, because it is a menu that pauses the game and is used, not a readout; `spawn_menu` stops only for
+    `BF_NO_HUD`, so the setting's off takes the radar, bars and boxes away and leaves this (`BF_NO_HUD=1`
+    is as before: no menu, the frames as main's). Checked on e34 staged as the takes (`BF_TEST_GOTO=-83.39,
+    -82.79,-70.8,-79.5,27 BF_TEST_GO_AT=999 BF_TEST_NO_HOSTILES=1 BF_TRIGGER_FIRE=trigger_letterbox204,12,0.05
+    BF_TEST_COMMAND="2:hawk:0.4;6:back" BF_SQUAD_MENU_LOG=1`, 105 frames, a file with `hud = false`): the hold
+    of Hawk's key opens it (`t=2.20 squad menu: sel 00001 open true`), the dim, the ring of orders, their
+    names and the legend draw as with the HUD on (without the radar and the bars behind them), BACK at
+    6.13 s closes it; `BF_NO_HUD=1` in main's build and this one: 0 of 105 frames differ.

@@ -32,8 +32,9 @@
 //! added colour over a lit scene comes out much fainter and the same alpha darkens less; so both
 //! are drawn as a pass over the main camera's picture (src/scope_view.wgsl) in those values,
 //! after the Vengar view's pass and before the HUD, which the game draws over them (the takes'
-//! radar and bars are as bright scoped as not). The pass goes with the HUD: not when it is off (BF_NO_HUD
-//! or the HUD setting, `hud::no_hud`), nor while the HUD is hidden, which is `hud::HudHidden`: the map editor's edit mode sets it where
+//! radar and bars are as bright scoped as not). The pass goes with the HUD: not when it is off for the
+//! level (BF_NO_HUD or the HUD setting as the level started, `hud::HudOff`, #510), nor while the HUD is
+//! hidden, which is `hud::HudHidden`: the map editor's edit mode sets it where
 //! it hides the HUD's roots (play_editor.rs `edit_view`); and the cutscene's letterbox fades both
 //! with the rest of the HUD (`hud_fade::alpha_for`, #380: the pass blends the console's
 //! stored values, so the game's alpha as it is). It used to be every `HudRoot` being visible, which broke when one
@@ -264,14 +265,14 @@ fn update(time: Res<Time>, player: Res<Player>, mut view: ResMut<ScopeView>) {
 /// `dof::update`, which keeps the focus (FUN_000702a0) once the camera has shaken.
 #[allow(clippy::too_many_arguments)]
 fn settle(mut commands: Commands, player: Res<Player>, focus: Res<dof::Focus>, mut view: ResMut<ScopeView>, hidden: Res<hud::HudHidden>,
-          cutscenes: Res<script::Cutscenes>, mut cameras: Query<(Entity, Option<&mut ScopePass>), With<MainCamera>>, options: Res<Settings>) {
+          cutscenes: Res<script::Cutscenes>, mut cameras: Query<(Entity, Option<&mut ScopePass>), With<MainCamera>>, off: Res<hud::HudOff>) {
     let framed = skills::scope_frame(&player);
     let t = focus.share();
     view.ring = RING_SCALE[0] * (1.0 - t) + RING_SCALE[1] * t;
     view.smear = SMEAR_SCALE[0] * (1.0 - t) + SMEAR_SCALE[1] * t;
     // what the pass draws: with the HUD; the overlay for her view only and not in a vision mode
     // (FUN_000b3970: the camera's +0xd8)
-    let shown = !hud::no_hud(&options) && !hidden.any();
+    let shown = !off.0 && !hidden.any();
     // (the letterbox's alpha of this frame, worked out here, not read from `hud_fade::collect`,
     // which isn't ordered against this system. The bars are this frame's: `script::view` steps
     // them in Update after `update_hud`, and this runs in PostUpdate; before #429 it ran in

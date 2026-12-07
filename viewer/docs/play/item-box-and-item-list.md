@@ -189,3 +189,12 @@ it says, `BF_ITEM_LOG=1`; frames tiled beside the takes'):
   out through the death camera, the next member's box at full at the hand-over.
 * The wheel (`<s>:wheel:2` 0.1 s after the list opened): both notches stepped once the scroll ran,
   a frame apart; one back later.
+* **The HUD setting off** (OPTIONS' Gameplay tab, `Settings::hud`, #510's review): the list is made and
+  opens, because it pauses the game and is used; `spawn_widget` stops only for `BF_NO_HUD`. The item box
+  is slot 0 of the same widget, a readout, so with the HUD off for the level (`hud::HudOff`) it is only
+  the list's middle: `box_level` gives it the list's opening level (0 while the list is closed, so it
+  isn't drawn, and the list's own after), where with the HUD on it is 1. Checked on e34 staged as the
+  squad menu's takes (`BF_TEST_ITEM_INPUT=2.0:tab:2.5 BF_ITEM_LOG=1`, 90 frames, a file with `hud =
+  false`): the list opens at 2.2 s ("the list opens (B held 0.267 s), the game paused"), the box and the
+  list come up together with the radar and bars away; `BF_NO_HUD=1` in main's build and this one: 0 of 90
+  frames differ, and the setting off against it differs from frame 33, where the list opens (39 of 90).

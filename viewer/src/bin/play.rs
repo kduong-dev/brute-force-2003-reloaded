@@ -8940,7 +8940,7 @@ fn follow_camera(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
 }
 
 fn update_hud(player: Res<Player>, game: Res<GameData>, mut hud: Query<(&mut Text, &mut Node, &mut TextLayout), With<Hud>>, test: Option<Res<testmap::TestMap>>,
-              settings: Res<Settings>) {
+              off: Res<hud::HudOff>) {
     let Ok((mut text, mut node, mut layout)) = hud.single_mut() else { return };
     // the "H: help" hint, bottom centre between the radar and the item box; the panel, top left
     // under the health bars, clear of the radar, the item box and the tools' panel (right)
@@ -8958,8 +8958,8 @@ fn update_hud(player: Res<Player>, game: Res<GameData>, mut hud: Query<(&mut Tex
         text.0.clear();
         return;
     };
-    // (the panel is part of the HUD: BF_NO_HUD or the HUD setting off takes it away too)
-    if hud::no_hud(&settings) {
+    // (the panel is part of the HUD: it goes with it, as the level began it, `hud::HudOff`)
+    if off.0 {
         text.0.clear();
         return;
     }

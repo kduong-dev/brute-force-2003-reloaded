@@ -499,14 +499,17 @@ settings! {
         /// it.
         first_person: bool = false;
         /// Whether the HUD is drawn: the demo's own; it is, unless `BF_NO_HUD`, which wins (#510).
-        /// Read where `BF_NO_HUD` is, at each level's start (`hud::no_hud`): the HUD's widgets
-        /// aren't made when it is off, so a change comes with the next level.
+        /// Read where `BF_NO_HUD` is, once for a level as it starts (`hud::no_hud`; `hud::HudOff` keeps
+        /// the answer for what is made or drawn later in the level): the HUD's widgets aren't made
+        /// when it is off, so **a change comes with the next level**, not the one in play. The Squad
+        /// Command menu and the item list, which pause the game, are still made and drawn (the item
+        /// box shows with the list); only `BF_NO_HUD` takes them away.
         hud: bool = true;
         /// Whether the help line (the controls panel) shows at the start: the demo's own (H
-        /// toggles it, hidden at the start: `Player::show_help`). Read at each map's start
-        /// (play.rs `begin_play`) and **at once when it changes** (`read_input`). The panel is the
-        /// test map's (`--test`): the main game no longer shows one, so this changes something
-        /// there only.
+        /// toggles it, hidden at the start: `Player::show_help`). Read at each test map's start
+        /// (play_testmap.rs `spawn_test_map`) and **at once when it changes** (`read_input`). The
+        /// panel is the test map's (`--test`): the main game no longer shows one, so this changes
+        /// something there only.
         help_line: bool = false;
         /// Whether the in-game subtitles show: the demo's own, off (#382's acceptance; the movies'
         /// subtitles are always on, the game's). **Nothing reads it yet and it has no row:** #382

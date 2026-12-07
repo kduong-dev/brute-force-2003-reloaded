@@ -431,14 +431,16 @@ pub fn plugin(app: &mut App) {
 /// The widgets' nodes, made when the level's first amount comes (so a level that pays nothing
 /// has none, and nothing else in it changes): a window and the 4:3 screen as the HUD's other
 /// roots have, a `HudRoot` (the HUD's fade, hide and turret hide take it), and in it one empty
-/// record text per widget in the BODY12 record, with the shadow, in the ring's order.
+/// record text per widget in the BODY12 record, with the shadow, in the ring's order. None when the
+/// HUD is off for the level (`hud::HudOff`, which `setup_hud` took as the level started, not the
+/// setting as it is at the first amount: #510).
 fn make_nodes(mut commands: Commands, campaign: Res<flags::Campaign>, mut pool: ResMut<Pool>, game: Res<GameData>, hidden: Res<hud::HudHidden>,
-              settings: Res<Settings>) {
+              off: Res<hud::HudOff>) {
     if pool.serial != campaign.serial {
         // (a level's start: what the last level had is gone with its entities, `end_play`)
         *pool = Pool { serial: campaign.serial, ..default() };
     }
-    if !pool.nodes.is_empty() || campaign.shown.is_empty() || hud::no_hud(&settings) {
+    if !pool.nodes.is_empty() || campaign.shown.is_empty() || off.0 {
         return;
     }
     let window = commands.spawn((hud::HudRoot, Name::new("cash display"), GlobalZIndex(CASH_Z),

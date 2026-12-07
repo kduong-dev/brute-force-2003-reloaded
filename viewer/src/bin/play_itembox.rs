@@ -31,7 +31,10 @@
 //!    scrolls with the stick (`ItemInput::stick`) past 0.5, a step at once and then every 0.25 s,
 //!    and with the wheel (the demo's: a step a notch, none lost). Its character dead, the box
 //!    fades out (0xabc79, FUN_000ba730: out 1.7 s after the death, take18) and stays out through
-//!    the death camera.
+//!    the death camera. **With the HUD setting off** (#510) the box is gone but the list isn't: the
+//!    list pauses the game, so it is a menu to be seen, not a readout. The widget is made (only
+//!    BF_NO_HUD takes it away) and the box shows with the list, fading in and out with its opening
+//!    (`box_level`), the four slots as ever.
 //!  - **NEW** (0xad0c0): a stack's NEW flag is set from its making and cleared the first time any
 //!    slot has it, which starts that slot's 2 s label: on while fract(2 x time left) >= 0.3, its
 //!    alpha 255 x min(1, 2 x time left). A hidden slot counts too (its label unseen). The stack
@@ -55,7 +58,7 @@ use std::collections::HashSet;
 
 use super::fonts::{record_text, Across, RecordText, BODY12};
 use super::grenade::GrenadeKits;
-use super::hud::{flipped, texture, texture_grey, HudImages, HudRoot};
+use super::hud::{flipped, texture, texture_grey, HudImages, HudOff, HudRoot};
 use super::*;
 
 // ---- the controls (the player controller 0x1332a0's item section) ----
@@ -1074,13 +1077,15 @@ enum Part {
     New(usize),
 }
 
-/// The widget's nodes as a map starts (with the HUD, none when it is off: `hud::no_hud`): for each slot a frame the
+/// The widget's nodes as a map starts (none under BF_NO_HUD; **made with the HUD setting off too**,
+/// #510: the list is a menu that pauses the game, and `draw` keeps the box hidden but for the
+/// list's opening): for each slot a frame the
 /// size of the HUD's 640 x 480 screen moved to the slot's place, with the panel and the icon
 /// (64 x 64 at its corner: FUN_000ab7c0), the name, the count and NEW in the 12-point body font
 /// (h_0c626fd5, FUN_000cd9c0(0xc626fd5, 12): play_fonts.rs BODY12), drawn in that order
 /// (FUN_000ab460's children). The list slots first, so the box draws over them.
-fn spawn_widget(mut commands: Commands, mut game: ResMut<GameData>, mut images: ResMut<Assets<Image>>, mut cache: ResMut<HudImages>, settings: Res<Settings>) {
-    if super::hud::no_hud(&settings) {
+fn spawn_widget(mut commands: Commands, mut game: ResMut<GameData>, mut images: ResMut<Assets<Image>>, mut cache: ResMut<HudImages>) {
+    if std::env::var("BF_NO_HUD").is_ok() {
         return;
     }
     let panel = texture(&mut game.0, &mut images, &mut cache, PANEL).unwrap_or_default();
@@ -1109,6 +1114,14 @@ fn spawn_widget(mut commands: Commands, mut game: ResMut<GameData>, mut images: 
     }
 }
 
+/// How much of the box shows, before the widget's fade: all of it, but with the HUD off for the
+/// level (`hud::HudOff`, the setting: #510) the box is the middle of the open list and nothing
+/// else, so it comes with the list's opening (`open`, 0 to 1) and goes with its closing. The demo's
+/// own: the game has no switch for its HUD. BF_NO_HUD has no widget at all (`spawn_widget`).
+fn box_level(hud_off: bool, open: f32) -> f32 {
+    if hud_off { open } else { 1.0 }
+}
+
 /// The slot's place on the HUD's screen (FUN_000ac500): the box at BOX_AT; up slot k (0, 1) at
 /// -(k + 1) x int(open x 70) units above it, left slot k as far left.
 fn slot_at(s: usize, open: f32) -> Vec2 {
@@ -1125,22 +1138,25 @@ fn slot_at(s: usize, open: f32) -> Vec2 {
 /// parent's share: the death fade, on the HUD fade's blend like the two panels', `drawn_level`), its
 /// stack's icon (its type's h_e5ec3f1f; grey while the character can't use it now, FUN_000ace10's
 /// flag), name (the type's stringtable-name) and count (from 2 up: 0xacbd0's `cmp word [item+0x1a], 1;
-/// jle`) in the blue or the red, and NEW (0xad0c0's blink and fade).
+/// jle`) in the blue or the red, and NEW (0xad0c0's blink and fade). With the HUD off for the level
+/// the box shows only with the open list (`box_level`).
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn draw(boxed: Res<ItemBox>, player: Res<Player>, mut game: ResMut<GameData>, kits: Option<Res<GrenadeKits>>, mut images: ResMut<Assets<Image>>,
-        mut cache: ResMut<HudImages>, menu: Res<super::squad_menu::SquadMenu>,
+        mut cache: ResMut<HudImages>, menu: Res<super::squad_menu::SquadMenu>, off: Res<HudOff>,
         mut parts: Query<(&Part, &mut Visibility, Option<&mut Node>, Option<&mut ImageNode>, Option<&mut RecordText>)>) {
     let (b, p) = (&*boxed, &*player);
     let kits = kits.as_deref();
     let none = GrenadeKits(vec![]);
     let rgb = |c: [u8; 3]| Color::srgb_u8(c[0], c[1], c[2]);
-    // (no box without a character: the editor's stand-in)
-    let shown = |s: usize| p.loaded.is_some() && !p.stand_in && b.slots[s].pair.is_some() && !b.slots[s].hidden && (s == 0 || b.open > 0.0);
+    // (no box without a character: the editor's stand-in. The box's own level, `box_level`: with the
+    // HUD off it shows with the list only)
+    let level = |s: usize| if s == 0 { box_level(off.0, b.open) } else { b.open };
+    let shown = |s: usize| p.loaded.is_some() && !p.stand_in && b.slots[s].pair.is_some() && !b.slots[s].hidden && level(s) > 0.0;
     // (the widget's alpha under the Squad Command menu, FUN_000c17c0 at 0xabdb5: gone as the menu
     // fades in, none while the Move To cursor is up, #319)
     let share = menu.hud_share();
     let fade = super::hud_fade::drawn_level(b.fade);
-    let alpha = |s: usize| fade * share * if s == 0 { 1.0 } else { b.open * b.open * b.open };
+    let alpha = |s: usize| fade * share * if s == 0 { box_level(off.0, b.open) } else { b.open * b.open * b.open };
     for (part, mut vis, node, img, text) in &mut parts {
         let set_vis = |v: &mut Visibility, on: bool| { let want = if on { Visibility::Inherited } else { Visibility::Hidden }; if *v != want { *v = want; } };
         match *part {
@@ -1260,6 +1276,19 @@ mod tests {
         assert_eq!(prev(&p, Some(Item::Grenade(0))), Some(Item::Other(0x1143_3446)));
         assert_eq!(prev(&p, Some(Item::Grenade(5))), Some(Item::Grenade(3)));
         assert_eq!(first(&p), Some(Item::Grenade(0)));
+    }
+
+    /// The box with the HUD on is all there whatever the list does; with the HUD off for the level (#510)
+    /// it is the list's middle: nothing while the list is shut, and then as much as it is open, so it
+    /// fades in and out with it and is full when the list is.
+    #[test]
+    fn the_box_with_the_hud_off_comes_with_the_list() {
+        for open in [0.0, 0.3, 1.0] {
+            assert_eq!(box_level(false, open), 1.0, "HUD on, list at {open}");
+        }
+        assert_eq!(box_level(true, 0.0), 0.0, "HUD off, list shut: no box");
+        assert_eq!(box_level(true, 0.4), 0.4);
+        assert_eq!(box_level(true, 1.0), 1.0, "HUD off, list open: the box in full");
     }
 
     /// One stack: next and previous are itself (a tap changes nothing, no sound); none: none.

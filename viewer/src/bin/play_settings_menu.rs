@@ -256,7 +256,8 @@ const AIMING: Row = Row {
 /// `Settings::look_sensitivity`, the profile's `aim-sensitivity` (h_097a1c2e), 0 to 1, the game's
 /// default 0.5. The pad's look factor is the value plus 0.5 (FUN_001e7a40), which the number beside
 /// the slider shows (x0.5 to x1.5). It is the pad's (#506's decision 4): **nothing turns the view
-/// by it yet**, the pad's play being #154's; the mouse has the next row.
+/// by it until the pad's play lands (#154), so moving it changes nothing in play today**; the
+/// mouse has the next row.
 const LOOK_SENSITIVITY: Row = Row {
     label: Say::Game(0xF4CA_164E),
     control: Control::Slider { get: |s| s.look_sensitivity, set: |s, v| s.look_sensitivity = v, show: |v| factor_text(pad_look_factor(v)) },
@@ -286,12 +287,17 @@ const FIRST_PERSON: Row = Row {
              Say::Demo("Look from behind the character, as the game does. P switches the view in play.")],
 };
 /// HUD (the demo's own, #510): `Settings::hud`, what `BF_NO_HUD` turns off (which still wins):
-/// the widgets are made, or not, as a level starts (`hud::no_hud`), so a change comes with the next level.
+/// the HUD is on or off for a level as it starts (`hud::no_hud`, kept in `hud::HudOff`), so a change
+/// comes with the next level. Off hides what the description names, the widgets `no_hud` covers: the
+/// radar, the health and stamina bars, the weapon and item boxes, the messages, the cash popups, the
+/// special-use countdown ring, the targeting marker and the mission's title card (and the scope's
+/// frame). It leaves the two menus that pause the game, the Squad Command menu and the item list
+/// (the box with it), which the OFF description says.
 const HUD: Row = Row {
     label: Say::Demo("HUD:"),
     control: Control::Spinner { choices: ON_OFF, get: |s| on_off(s.hud), set: |s, i| s.hud = i == 0 },
-    about: &[Say::Demo("Show the health bars, radar and item boxes. A change comes with the next level."),
-             Say::Demo("Hide the health bars, radar and item boxes. A change comes with the next level.")],
+    about: &[Say::Demo("Show the HUD: radar, bars, weapon and item boxes, messages, cash and title card. A change comes with the next level."),
+             Say::Demo("Hide the HUD: radar, bars, weapon and item boxes, messages, cash and title card. The Squad Command menu and the item list still show. A change comes with the next level.")],
 };
 /// Help Line (the demo's own, #510): `Settings::help_line`, the controls panel's start state, which
 /// H toggles (`Player::show_help`). The panel is the test map's (`--test`): the main game doesn't
@@ -342,18 +348,32 @@ fn factor_text(factor: f32) -> String {
 const MOUSE_STEPS: [f32; SEGMENTS + 1] = [0.1, 0.12, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.2, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0];
 
 /// The factor Mouse Sensitivity's slider has at `position` (0 to 1, a step of 0.05 between them):
-/// that step's in `MOUSE_STEPS`.
+/// that step's in `MOUSE_STEPS`, exactly, at a place that is one (within a hair: a click's or a
+/// step's); between two steps the geometric mean by how far along (the ratio between steps is what a
+/// sensitivity is felt by), and below the first the first pair's ratio carries on: the inverse of
+/// `mouse_position`, which gives a file's factor that is no step (x1.05, x0.05) its place, so the
+/// number beside the slider is the factor it has and a step from it is to the step next that way.
 fn mouse_factor(position: f32) -> f32 {
-    MOUSE_STEPS[((position * SEGMENTS as f32).round() as usize).min(SEGMENTS)]
+    let place = position * SEGMENTS as f32;
+    let near = place.round();
+    if (0.0..=SEGMENTS as f32).contains(&near) && (place - near).abs() < 1e-3 {
+        return MOUSE_STEPS[near as usize];
+    }
+    let below = (place.floor().max(0.0) as usize).min(SEGMENTS - 1);
+    let (a, b) = (MOUSE_STEPS[below], MOUSE_STEPS[below + 1]);
+    a * (b / a).powf(place - below as f32)
 }
 
-/// Where Mouse Sensitivity's slider stands for `factor`: the step of `MOUSE_STEPS` nearest to it by
-/// ratio. A factor of a settings file that isn't one of the steps (the file takes x0.05 to x10) is
-/// kept and used as it is, and shown as the nearest until the slider moves, which sets a step.
+/// Where Mouse Sensitivity's slider stands for `factor`: a step's own place (its index / 20) for a
+/// factor that is one of `MOUSE_STEPS`, and between its neighbours' places, by ratio, for one that
+/// isn't (the settings file takes x0.05 to x10: x1.05 stands a fifth of the way from x1 to x1.2, and
+/// x0.05, under the first step, a little below the slider's left end, a negative place the bar
+/// shows as none lit). So the slider steps from such a factor to the next step that way, as the
+/// others step to the next twentieth (`slider_step`), and `mouse_factor` gives the factor back.
 fn mouse_position(factor: f32) -> f32 {
-    let off = |step: f32| (factor / step).ln().abs();
-    let nearest = (0..MOUSE_STEPS.len()).min_by(|&a, &b| off(MOUSE_STEPS[a]).total_cmp(&off(MOUSE_STEPS[b]))).unwrap_or(0);
-    nearest as f32 / SEGMENTS as f32
+    let below = MOUSE_STEPS.iter().rposition(|&s| s <= factor).unwrap_or(0).min(SEGMENTS - 1);
+    let (a, b) = (MOUSE_STEPS[below], MOUSE_STEPS[below + 1]);
+    (below as f32 + (factor / a).ln() / (b / a).ln()) / SEGMENTS as f32
 }
 
 /// An ON / OFF spinner's place for a switch: ON is the first word (`ON_OFF`).
@@ -520,20 +540,25 @@ fn scrolled(top: usize, row: usize, n: usize) -> usize {
 
 /// A slider's value a step to the left (`dir` -1) or the right (+1): 0.05 within 0-1 (0x109e20,
 /// FUN_00109f10's clamp), or None at that end (0x109e20 takes neither LEFT at 0 nor RIGHT at 1: no
-/// change and no sound). A value on the twentieths stays exactly on them (0.65 is 13 / 20, so the
-/// settings file says 0.65, not the 0.65000004 that adding 0.05s makes).
+/// change and no sound). **Always onto the twentieths**: from a value on one (within a hair: 0.65
+/// summed from 0.05s is 0.65000004) the next one, 13 / 20 and not the sum, so the settings file
+/// says 0.65; from a value between two (a file or a hook can give 0.33) the next one that way,
+/// 0.35 or 0.30. The game adds 0.05 to the float as it is (0.33 would go to 0.38, which this demo's
+/// file would write as 0.38000003): the snap is the demo's own (#510's tester).
 fn slider_step(value: f32, dir: i32) -> Option<f32> {
     if (dir < 0 && value <= 0.0) || (dir > 0 && value >= 1.0) {
         return None;
     }
-    Some(on_grid((value + STEP * dir as f32).clamp(0.0, 1.0)))
-}
-
-/// A value within a hair of a twentieth (a slider's step) as that twentieth exactly; any other as it
-/// is (a file or a hook can give 0.33: it steps to 0.38, as the game's adds).
-fn on_grid(v: f32) -> f32 {
-    let n = (v * 20.0).round();
-    if (v * 20.0 - n).abs() < 1e-3 { n / 20.0 } else { v }
+    let place = value * SEGMENTS as f32;
+    let near = place.round();
+    let to = if (place - near).abs() < 1e-3 {
+        near + dir as f32
+    } else if dir > 0 {
+        place.ceil()
+    } else {
+        place.floor()
+    };
+    Some(to.clamp(0.0, SEGMENTS as f32) / SEGMENTS as f32)
 }
 
 /// The segments a value lights (0x109ce0, its test at 0x109d68-0x109d82: segment i while i x 0.05
@@ -1286,7 +1311,8 @@ mod tests {
     }
 
     /// The slider's steps (0x109e20): 0.05 within 0-1, nothing at the ends, and on the twentieths
-    /// exactly (what the settings file writes).
+    /// exactly (what the settings file writes), also from a value that is between two of them (a
+    /// hand-edited file's 0.33 steps to 0.35 or 0.30, not to 0.38000003: #510's tester).
     #[test]
     fn the_slider_steps_by_twentieths_and_stops_at_its_ends() {
         assert_eq!(slider_step(1.0, 1), None);
@@ -1299,8 +1325,23 @@ mod tests {
             v = slider_step(v, 1).unwrap_or(v);
         }
         assert_eq!(v, 1.0);
-        // off the grid it steps as the game's adds do
-        assert!((slider_step(0.33, 1).unwrap_or(0.0) - 0.38).abs() < 1e-6);
+        // between two twentieths it goes to the next one that way, onto the grid exactly
+        assert_eq!((slider_step(0.33, 1), slider_step(0.33, -1)), (Some(0.35), Some(0.3)));
+        assert_eq!(format!("{} {}", slider_step(0.33, 1).unwrap_or(0.0), slider_step(0.33, -1).unwrap_or(0.0)), "0.35 0.3");
+        assert_eq!((slider_step(0.0004, 1), slider_step(0.0004, -1), slider_step(0.9996, 1), slider_step(0.9996, -1)),
+                   (Some(0.05), Some(0.0), Some(1.0), Some(0.95)));
+        // a value a hair off a twentieth (a sum of 0.05s, a file's 0.6500001) is on it
+        assert_eq!((slider_step(0.650_000_1, 1), slider_step(0.650_000_1, -1)), (Some(0.7), Some(0.6)));
+        // every step lands on a twentieth, whatever it starts from
+        for k in 0..=100 {
+            let v = k as f32 / 100.0;
+            for dir in [-1, 1] {
+                if let Some(to) = slider_step(v, dir) {
+                    assert_eq!(to, (to * 20.0).round() / 20.0, "{v} {dir}");
+                    assert!(if dir > 0 { to > v } else { to < v }, "{v} {dir} -> {to}");
+                }
+            }
+        }
     }
 
     /// The lit segments (0x109ce0, take02's counts): none at 0, one at 0.05, ten at 0.5 (a sum of
@@ -1460,9 +1501,10 @@ mod tests {
 
     /// Mouse Sensitivity's slider goes through `MOUSE_STEPS`: x0.1 at its left end, x1 (today's feel,
     /// the setting's default) in the middle with ten segments lit, x10 at its right; every step a fifth
-    /// to a third more than the one before; a value from a settings file that is no step stands at
-    /// the nearest by ratio and is kept until the slider moves; a step either way goes to the
-    /// neighbour and the ends hold.
+    /// to a third more than the one before; a value from a settings file that is no step stands
+    /// between its neighbours by ratio, shows as itself, is kept until the slider moves and steps to
+    /// the step next that way (x1.05 to x1.2 or to x1, x0.05 up to x0.1); a step either way goes to
+    /// the neighbour and the ends hold.
     #[test]
     fn the_mouse_slider_goes_through_the_steps_by_ratio() {
         assert_eq!((mouse_factor(0.0), mouse_factor(0.5), mouse_factor(1.0)), (0.1, 1.0, 10.0));
@@ -1475,8 +1517,19 @@ mod tests {
                 assert!((1.19..1.34).contains(&ratio), "step {i}: {ratio}");
             }
         }
-        // the file's range (0.05 to 10) stands at the nearest step by ratio: 1.05 is nearer 1 than 1.2, 1.15 the other way
-        assert_eq!([0.05, 0.1, 1.05, 1.15, 10.0].map(mouse_position), [0.0, 0.0, 0.5, 0.55, 1.0]);
+        // the file's range (0.05 to 10): a factor that is a step has its place, one between two steps
+        // a place between theirs (a fifth of the way from x1 to x1.2 for x1.05, three quarters for
+        // x1.15), x0.05 a little off the left end
+        let places = [0.05, 0.1, 1.05, 1.15, 10.0].map(mouse_position);
+        assert_eq!((places[1], places[4]), (0.0, 1.0));
+        assert!(places[0] < 0.0 && (places[0] + 0.19).abs() < 0.005, "{}", places[0]);
+        assert!((places[2] - (10.0 + 0.2676) / 20.0).abs() < 1e-3 && (places[3] - (10.0 + 0.7666) / 20.0).abs() < 1e-3, "{places:?}");
+        // and the factor comes back from the place (the number beside the slider)
+        for f in [0.05, 0.07, 0.11, 0.9, 1.05, 1.15, 3.3, 9.9] {
+            assert!((mouse_factor(mouse_position(f)) / f - 1.0).abs() < 1e-4, "x{f}");
+        }
+        // a place a hair off a step is the step (a click's, a step's)
+        assert_eq!((mouse_factor(0.550_000_1), mouse_factor(0.499_999_9), mouse_factor(1.0), mouse_factor(0.0)), (1.2, 1.0, 10.0, 0.1));
         let Control::Slider { get, set, show } = MOUSE_SENSITIVITY.control else { panic!("Mouse Sensitivity is a slider") };
         let mut s = Settings::default();
         assert_eq!(show(get(&s)), "x1");
@@ -1490,13 +1543,20 @@ mod tests {
             set(&mut s, v);
         }
         assert_eq!((s.mouse_sensitivity, show(get(&s))), (0.1, "x0.1".to_string()));
-        // a file's x1.05 steps to x1.2 and to x0.8, the neighbours of the nearest step x1
-        for (dir, want) in [(1, 1.2), (-1, 0.8)] {
-            let mut s = Settings { mouse_sensitivity: 1.05, ..Settings::default() };
-            let v = slider_step(get(&s), dir).unwrap_or(0.0);
-            set(&mut s, v);
-            assert_eq!(s.mouse_sensitivity, want, "a step {dir} from x1.05");
-        }
+        // a file's x1.05 shows as x1.05 and steps to the table's step next that way, x1.2 or x1; x1.15 to
+        // x1.2 or x1; x0.05 (under the table) up to x0.1 and not down; each lands on the table exactly
+        let from = |factor: f32, dir: i32| {
+            let mut s = Settings { mouse_sensitivity: factor, ..Settings::default() };
+            let shown = show(get(&s));
+            let to = slider_step(get(&s), dir).map(|v| { set(&mut s, v); s.mouse_sensitivity });
+            (shown, to)
+        };
+        assert_eq!((from(1.05, 1), from(1.05, -1)), (("x1.05".to_string(), Some(1.2)), ("x1.05".to_string(), Some(1.0))));
+        assert_eq!((from(1.15, 1).1, from(1.15, -1).1), (Some(1.2), Some(1.0)));
+        assert_eq!((from(0.05, 1), from(0.05, -1)), (("x0.05".to_string(), Some(0.1)), ("x0.05".to_string(), None)));
+        assert_eq!((from(10.0, 1).1, from(10.0, -1).1, from(1.2, 1).1, from(1.2, -1).1), (None, Some(8.0), Some(1.5), Some(1.0)));
+        // the bar for a factor between two steps lights up to the one above it, as any value between two twentieths does
+        assert_eq!((lit(get(&Settings { mouse_sensitivity: 1.05, ..Settings::default() })), lit(mouse_position(1.0)), lit(mouse_position(1.2))), (11, 10, 11));
     }
 
     /// Look Sensitivity's number is the pad's look factor (value + 0.5, FUN_001e7a40): x0.5 at the left

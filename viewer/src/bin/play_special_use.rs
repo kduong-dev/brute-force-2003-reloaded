@@ -936,12 +936,14 @@ struct RingFill {
 /// Made when a countdown first runs (none in a game without one), hidden with none running. Kept on the
 /// frame the countdown ends (`SpecialUse::ringed`), its fill as the last frame left it: the game's HUD
 /// takes the characters' state before their update, so its ring goes a frame after the end (take01's
-/// label 0.05 s past it; the demo's went a frame before it).
+/// label 0.05 s past it; the demo's went a frame before it). None when the HUD is off for the level
+/// (`hud::HudOff`, taken as the level started, #510): the setting changing later in the level
+/// neither makes the ring at its first countdown nor stops one that was made.
 #[allow(clippy::too_many_arguments)]
 fn ring_hud(mut commands: Commands, player: Res<Player>, squad: Res<Squad>, mut game: ResMut<GameData>, mut images: ResMut<Assets<Image>>,
             mut cache: ResMut<HudImages>, mut fill: Local<RingFill>, mut parts: Query<(Entity, &RingPart, &mut Visibility)>,
-            mut nodes: Query<&mut ImageNode>, mut texts: Query<&mut RecordText>, settings: Res<Settings>) {
-    if super::hud::no_hud(&settings) {
+            mut nodes: Query<&mut ImageNode>, mut texts: Query<&mut RecordText>, off: Res<super::hud::HudOff>) {
+    if off.0 {
         return;
     }
     let counting: Vec<&SpecialUse> = std::iter::once(&*player).chain(squad.0.iter())
