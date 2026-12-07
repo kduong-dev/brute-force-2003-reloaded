@@ -1130,7 +1130,8 @@ pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, pursue:
         // (the standing goals' start posts the call for help first of all, ATTACK_GUARD and GUARD_CROUCH at 0x31943: once
         // each time the goal starts, the approaching goals' being `Approach::Start` below; play_alarm.rs)
         if matches!(goal, GOAL_ATTACK_GUARD | GOAL_ATTACK_GUARD_CROUCH) {
-            let beyond = vx.hides && vx.apart >= vx.reach;
+            // (a squad brain, brain+0x3c4 bit 8 (a type with h_e78efbb2, `vary::Ctx::squad`), tests neither: 0x319b3, 0x31c05)
+            let beyond = vary::guard_posts(vx.hides, vx.squad, vx.apart, vx.reach);
             if !m.goals.called {
                 m.goals.called = true;
                 alarm::call(m, foe.who, "GOAL_ATTACK_GUARD's start", label);
@@ -1191,7 +1192,7 @@ pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, pursue:
         // (0x2e72f-0x2e755, 0x2ccc0-0x2ccf2: after the route attempt, the target beyond the held gun's reach and not
         // approachable (FUN_00023ee0: the mark just set, or the one still running): EVT_DEBUG1 (93) is posted, `default`'s
         // CANT_ATTACK, answered with GOAL_HIDE (play_hide.rs, #453); the start goes on)
-        if vx.hides && m.goals.approach == Approach::Standing && m.goals.unreachable > 0.0 && vx.apart >= vx.reach {
+        if vx.hides && m.goals.approach == Approach::Standing && m.goals.unreachable > 0.0 && vx.apart > vx.reach {
             hide::post(m, foe.who, foe.hips, if clamp { "GOAL_ATTACK's start (0x2e755)" } else { "ATTACK_VARY's start (0x2ccf2)" }, label);
         }
     }
@@ -1245,7 +1246,7 @@ pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, pursue:
         // GOAL_ATTACK's update at its top (0x2eafb-0x2edc0), in every state but the approach (1) and an event point's route
         // (3): the target beyond the held gun's reach and not approachable posts EVT_DEBUG1 (93) and fails; the goal is
         // drawn again (play_hide.rs, #453). Approachable, the approach starts again (below)
-        if vx.hides && m.goals.unreachable > 0.0 && vx.apart >= vx.reach {
+        if vx.hides && m.goals.unreachable > 0.0 && vx.apart > vx.reach {
             hide::post(m, foe.who, foe.hips, "GOAL_ATTACK's update (0x2edc0)", label);
             return Act::Failed;
         }

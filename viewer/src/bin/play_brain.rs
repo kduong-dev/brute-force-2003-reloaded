@@ -1982,8 +1982,11 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     // GOAL_HIDE and GOAL_HIDE_SLOPPY (#453, play_hide.rs): EVT_DEBUG1 (93) at 27, which the attack goals post for a target out of
     // the gun's reach that they can't approach, and EVT_USER1's at 15.1: started by the calls' queue above (`alarm::run`), over
     // everything below (the fight's 18, GOAL_ALERT's 26): the dash to the hide point or cover point, then the wait there. A hit
-    // reaction, a dodge and a scripted goal hold the goal machine as they do ALERT's
-    match hide::run(m, graph.as_deref_mut(), b.target, target, everyone, &b.label, dt) {
+    // reaction, a dodge and a scripted goal hold the goal machine as they do ALERT's. `squad_brain` is brain+0x3c4 bit 8, set for
+    // a type with h_e78efbb2 whichever side it is on (FUN_00016ff0): ATTACK_GUARD's posts of 93 (here its update run by the hide,
+    // and the stuck handling's below) leave it out
+    let squad_brain = game.character_type(m.kind).is_some_and(|t| t.player_type);
+    match hide::run(m, graph.as_deref_mut(), b.target, target, everyone, squad_brain, &b.label, dt) {
         hide::Out::Off | hide::Out::Ended => {}
         hide::Out::Busy { face, fire, aim: up } => {
             npc.face = face.map_or(m.yaw, |f| {
@@ -2061,8 +2064,8 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
         let ctx = ctx.expect("a fight has its context");
         let foe = b.target.and_then(|w| goals::Foe::of(m, w, everyone));
         // (the stuck handling's ATTACK_GUARD, its update 0x31bff-0x31c3c: a target beyond the held gun's reach posts EVT_DEBUG1 (93, GOAL_HIDE's)
-        // and the goal fails, its time cut short: play_hide.rs, #453)
-        if guard {
+        // and the goal fails, its time cut short: play_hide.rs, #453; not for a squad brain, brain+0x3c4 bit 8: 0x31c05)
+        if guard && !squad_brain {
             if let Some(f) = foe.filter(|f| vary::beyond_reach(m, f.hips).is_some()) {
                 hide::post(m, f.who, f.hips, "ATTACK_GUARD's update (0x31c17), the stuck handling's push", &b.label);
                 goals::guard_failed(m);

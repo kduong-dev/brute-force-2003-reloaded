@@ -614,7 +614,7 @@ fn pick(cv: &mut Cover, m: &mut Player, g: &mut Graph, ctx: &Ctx, min: f32, max:
     if target.seen {
         alarm::call(m, target.who, "the cover pick", ctx.label);
     }
-    if target.seen && apart >= ctx.reach {
+    if target.seen && apart > ctx.reach {
         if log > 0 {
             println!("t={now:.2} brain {}: no cover pick: its target {apart:.1} m off is beyond its gun's reach {:.1} m (FUN_00023d00)", ctx.label, ctx.reach);
         }

@@ -24,11 +24,13 @@ An attack goal whose target is **out of the held gun's reach and can't be approa
 about it, `default`'s "place holder for EVT_CANT_ATTACK". The two tests are FUN_00023d00 (the target within the gun's
 reach: `vary::beyond_reach`, per weapon `reach(weapon, distance)` against the two node positions apart) and FUN_00023ee0
 (an approach may go: the contact's unreachable mark, the 2 s one FUN_0002e800 sets when its budgeted route fails:
-`Goals::unreachable`). FUN_00023d00 asks FUN_0001a850 about each of the character's two guns (either in reach says yes; for a type with +0x1a8 bit 0 the
-second counts only when FUN_00023cd0 agrees; the demo reads the gun in hand only), the target's distance against FUN_0001a760's
-reach: FUN_00232520's (a bullet of type 2, a mesh projectile, adds the second timer x the speed and the MIRV share to the range),
-0.0 for a gun of damage falloff mode 2 whose damage at that distance is under 1.0 (only the squad's Bower 20: not modelled) and
-50 m for a flagged call FUN_00023d00 never makes. Six sites:
+`Goals::unreachable`). FUN_00023d00 asks FUN_0001a850 about each of the character's two hand slots: **both empty is "not within"**
+(0x23d16-0x23d36); a slot is within when its reach is **at least** the distance (0x1a8f0-0x1a8ff, so beyond is a strict `>`); for a
+type with +0x1a8 bit 0 (the squad's, `player_type`, h_e78efbb2) the first slot counts, or the second when FUN_00023cd0 says it has
+ammo; any other type, either slot. The demo reads the gun in hand only (and a character with no gun reaches everywhere: the demo's
+choice, see the guesses). The reach is FUN_0001a760's: FUN_00232520's (a bullet of type 2, a mesh projectile, adds the second
+timer x the speed and the MIRV share to the range), 0.0 for a gun of damage falloff mode 2 whose damage at that distance is under
+1.0 (only the squad's Bower 20: not modelled) and 50 m for a flagged call FUN_00023d00 never makes. Six sites:
 
 | site | goal | when | then |
 |---|---|---|---|
@@ -36,8 +38,12 @@ reach: FUN_00232520's (a bullet of type 2, a mesh projectile, adds the second ti
 | 0x2edc0 | GOAL_ATTACK's update | any state but the approach and an event point's route: not in reach, not approachable | **fails**, the goal is drawn again |
 | 0x2ccf2 | ATTACK_VARY's start (FUN_0002c9d0) | as GOAL_ATTACK's | the goal goes on |
 | 0x2d94f | ATTACK_VARY's update (FUN_0002d710) | not in reach and not approachable (0x2d807-0x2d81b; approachable starts the approach again) | **fails** |
-| 0x319cc | ATTACK_GUARD's start (0x318d0; GUARD_CROUCH's calls it) | a brain out of the squad, not in reach; **no approachable test** | the goal goes on |
-| 0x31c17 | ATTACK_GUARD's update (FUN_00031b40) | a target, a brain out of the squad, not in reach | **fails** |
+| 0x319cc | ATTACK_GUARD's start (0x318d0; GUARD_CROUCH's calls it) | brain+0x3c4 bit 8 clear (0x319b3; FUN_00016ff0 sets it for the squad's types), not in reach; **no approachable test** | the goal goes on |
+| 0x31c17 | ATTACK_GUARD's update (FUN_00031b40) | a target, brain+0x3c4 bit 8 clear (0x31c05), not in reach | **fails** |
+
+Only the two ATTACK_GUARD sites test the squad bit: GOAL_ATTACK's and ATTACK_VARY's start posts call FUN_00023d00 then FUN_00023ee0 with
+no such test. A character of a squad type (`CharacterType::player_type`) that is on another team therefore posts from the first four
+sites and never from the last two (`vary::Ctx::squad`).
 
 `default` answers 93 with **GOAL_HIDE (5)**, priority **27**, the one-shot decay 86.86, weight 1: over the fight's 18, GOAL_ALERT's 26,
 PATH_TOWARD_HOME's 20.19 and everything the demo's brains hold but a scripted goal, a dodge, a stun or knock-down and
@@ -70,12 +76,15 @@ FUN_0002b5b0 with 30.0; HIDE's 0x2b840 with 0); its end and update are HIDE's th
 
 ### The demo
 
-* **The posts**: `hide::post` (EVT_DEBUG1 about the target, from the brain to itself: `alarm::hear`, so it reaches the queue at the
-  brain's next step, as a message does). `play_goals.rs` `fight` posts at GOAL_ATTACK's and ATTACK_VARY's start, GOAL_ATTACK's update
-  (which fails: `Act::Failed`, the attack goal drawn again), ATTACK_GUARD's and GUARD_CROUCH's start and update (the standing goal's
-  `Stands` frame, with the post and `Failed`); `play_vary.rs` `update` at ATTACK_VARY's update (`Out::Failed`); `play_brain.rs`
-  `think` at the stuck handling's guard (ATTACK_GUARD pushed over a walk, `Goals::guard`). Each post needs `vary::beyond_reach`
-  (the held weapon's `reticle::reach` against the two hips) and, but for the guard goals, the approach's mark.
+* **The posts**: `hide::post` (EVT_DEBUG1 about the target, from the brain to itself: `alarm::hear`). The game's post is synchronous
+  (FUN_0004dff0 calls the brain's message handler 0x3dce0, brain vtable +0x1c, which queues the event at once); the demo's `hear`
+  delivers it at the brain's next step, a frame (1/15 s in a capture) later: see the guesses. `play_goals.rs` `fight` posts at
+  GOAL_ATTACK's and ATTACK_VARY's start, GOAL_ATTACK's update (which fails: `Act::Failed`, the attack goal drawn again),
+  ATTACK_GUARD's and GUARD_CROUCH's start and update (the standing goal's `Stands` frame, with the post and `Failed`);
+  `play_vary.rs` `update` at ATTACK_VARY's update (`Out::Failed`); `play_brain.rs` `think` at the stuck handling's guard
+  (ATTACK_GUARD pushed over a walk, `Goals::guard`). Each post needs `vary::beyond_reach` (the held weapon's `reticle::reach`
+  against the two hips, strictly beyond) and, but for the guard goals, the approach's mark; the guard goals' also need the brain
+  to be out of the squad's types (`!Ctx::squad`: `play_goals.rs`, the stuck handling in `play_brain.rs`, `hide::guard_update`).
 * **The queue**: 93 joins play_alarm.rs's queue with `default`'s priority and the one-shot decay (`arrive`), and `take` starts the goal
   (`hide::start`) as it starts INVESTIGATE. A refusal drops the event; the retry timer then holds the next starts off for 10 s,
   while the attack goal's posts go on every frame and each is dropped at once (one draw each).
@@ -93,11 +102,53 @@ FUN_0002b5b0 with 30.0; HIDE's 0x2b840 with 0); its end and update are HIDE's th
   the kind-10 block's, 0x262d9). Hide points are kept by the level reader (`WorldPoint::cover` for kind `h_1038c10e`, the same
   oriented-point record as a cover point's, with no floor on its fov-angle and none of the cover bits): 100 over 16 levels (e34 15,
   e16 11, e23 7, e40 5; **e13 has none**, so its hounds go to cover points).
-* **What holds the machine**: `goals::held` is the higher of ALERT's and HIDE's priorities, which the damage events, the grenade
-  throw's events and the stuck handling's guard read (`enemies::step`, `throw::take`, `stuck_guard`): while HIDE runs they go, as they
-  do under ALERT. Above 27 the demo has USER9's INVESTIGATE_GUARD (99) and the involuntary USER2 (100): either erases it (`hide::erase`:
-  the end called, no resume; its event stays queued and draws it again from its start unless the decay pass drops it). A scripted
-  goal (play_ai_triggers.rs) ends it, a death lets its point go.
+* **What holds the machine**: `goals::held` is the priority the brain's ALERT or HIDE holds (the higher when both run): **the
+  priority of the event the goal was drawn for**, 27 for a 93 and 15.1 for EVT_USER1's draw (a hide for a 93 holds the machine as
+  ALERT's 26 does; one for the friend's death holds only 15.1). The damage events (`enemies::step`) and the grenade throw's events
+  (`throw::take`) are compared event by event: **an event at or under `held` goes, one over it is taken**. So under a hide for a
+  93 (27) both go; under one for USER1 (15.1) EVT_TGT_IN_GROUP (21.5) and EVT_TGT_ENTRENCHED (21.75) outrank it and are taken, and
+  `throw::begin` ends the hide as FUN_0003b750 ends any running goal before the new one's start (0x3b7ad): `hide::erase`, no resume
+  (its event stays queued and draws it again from its start unless the decay pass drops it). The stuck handling's guard is not pushed
+  while ALERT or HIDE runs at all (`stuck_guard`: `alert::running`, `hide::running`). Above 27 the demo has USER9's INVESTIGATE_GUARD (99) and the involuntary USER2 (100): either
+  erases it the same way. A scripted goal (play_ai_triggers.rs) ends it, a death lets its point go.
+
+### An attack goal that can't hide: the loop
+
+A target beyond the gun's reach with **no hide to be had** (the search finds no point, or the 10 s retry timer runs) leaves the character
+in a loop, and the game's code runs it too. The tester's e34 staging (#453's second round: the guard h_f40b4328, `BF_TEST_REACH`
+giving it and its three friends a 40 m gun, Tex warped to 52.4 m off at 25 s) shows the demo standing for the 15 s from 25.0 to 40.0 s with
+**449 posts of 93 (30 a second), 225 refused draws, 224 calls for help (EVT_ALARM_CLOSE_RANGE: 15 a second) and no shot fired**. By the
+asm the game does the same once per AI step (the demo's frame; 15 a second in a capture), in this order:
+
+1. **The standing goal's start.** The step's queue take draws EVT_ENEMY_SEEN (FUN_0003abe0 at the step's start, FUN_0003b580). The guards of
+   h_0bb586cf draw ATTACK_GUARD (14, weight 7) or GUARD_CROUCH (43, weight 3); the tester's guard h_f40b4328 has h_e176c6ce, which inherits
+   `default`'s entry: DEBUG1 (120) first, refused (no cover point to be had, and ATTACK_VARY refuses at the home area's edge, FUN_00024080,
+   with the target outward), then GUARD_CROUCH, `default`'s weight-0 goal that the strike-outs reach ([restarts.md](restarts.md)).
+   GUARD_CROUCH is ATTACK_GUARD under a crouch request: its start 0x31f90 jumps to ATTACK_GUARD's 0x318d0, its update 0x31fc0 asks the
+   crouch and calls ATTACK_GUARD's update 0x31b40. **ATTACK_GUARD's start broadcasts EVT_ALARM_CLOSE_RANGE every time it starts**, while the
+   target has a contact entry (the call at 0x31943: FUN_00023b20 with 0x25, the friends within 15 m), then posts 93 (0x319cc: brain+0x3c4
+   bit 8 clear, the target not within the gun's reach) and returns: the goal is running.
+2. The same step runs **its update** at once (FUN_000377b0 at 0x378b7): 0x31bff-0x31c3c repeat the test, post 93 again (0x31c17; the queue
+   merges it with the first, FUN_000161b0) and return 0, the goal failed (`xor eax, eax` at 0x31c3c), **before any fire code**.
+3. **The pop** (FUN_000377b0, 0x3790c-0x37e98). FUN_000230d0 (0x379ae) pops the queue's **front** event only when its id is the failed goal's
+   own, EVT_ENEMY_SEEN; the front is the **93** (27 over 18), so EVT_ENEMY_SEEN stays queued (and the target pick, FUN_0004a860 called at
+   0x37e3d, posts one only when none is queued). The queue's take (FUN_0003abe0 with 0, 0x37e73) takes **one** event, the front: the 93.
+   It draws GOAL_HIDE (weight 1), whose start is refused (the retry timer, or the flood's search finds no point and arms the timer, 10 s)
+   and FUN_0003b750 drops the event, the brain's snapshot restored (0x3ba61). A failed goal's pop takes at most four events a step (the
+   counter at 0x37e7f-0x37e8b). **With no 93 queued** the front is the goal's own EVT_ENEMY_SEEN: it is popped, the target pick posts it
+   again (FUN_0004dff0 at 0x4aafa: the brain's handler 0x3dce0 queues it at once) and the same take draws the goal again within the step.
+4. **The next step's** queue take (FUN_0003abe0 at the step's start) takes the EVT_ENEMY_SEEN that stayed queued, now the front: ATTACK_GUARD
+   starts again, back to 1.
+
+So a cycle is **one broadcast, two posts (one queued event), one refused draw**, and the guard stands where it was: 224 broadcasts, 449
+posts and 225 draws in the 225 steps. Of the 225 draws two ran the search (25.07 and 35.07 s: `no hide point and no cover point within 40 m of
+h_09b3e901 ... the filter takes against 1 enemy`; each armed the 10 s timer) and 223 were refused by the timer. It ends when the target comes within the gun's
+reach, the contact is forgotten (15 s unseen) or the search finds a point (every 10 s). The friends who hear the broadcast already fight,
+so their queues drop it (`dropped: a one-shot that isn't the front of its queue`). **The demo matches the game's counts per step and
+leaves it so**: the tester's three questions answered, (1) the draw again is not in the same step while a 93 is queued (the demo
+takes the post a frame later, `alarm::hear`, so its take is the next step's, the same cycle), (2) yes, the start broadcasts every
+time, (3) beyond reach with the hide refused the guard stands, fires nothing and restarts each step. What the body does in the
+gap between the pop and the next start (the base goal's one update) is unfilmed and not modelled: the demo keeps it standing.
 
 ### Test hooks
 
@@ -131,6 +182,13 @@ BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="24,m
 # ATTACK_GUARD's posts, the hide and the hop: e34's guard h_1e37961a given a 10 m gun, Tex 25 m off at 11 s, then in front of the hidden guard
 # at 18 s (for its shots from the hiding place: BF_TEST_REACH=h_1e37961a,100 BF_TEST_ALARM="12,h_1e37961a,cant" and the second warp at 31 s to -65,-78.5,270)
 BF_MAP=e34 BF_NO_SQUAD=1 BF_TEST_WARP="11,me,-6,-61,0;18,me,-67.5,-88.5,270" BF_TEST_HEALTH=5000 BF_TEST_REACH=h_1e37961a,10 BF_GOAL_WATCH=1 cargo run --bin bf_play
+# the loop (an attack goal beyond its gun's reach with no hide to be had): e34's four guards given a 40 m gun, Tex warped at 25 s to 52 m from the
+# guard h_f40b4328 (no hide or cover point within its 40 m flood): 15 s of posts, refused draws and calls for help, no shot (the log's counts
+# are in "An attack goal that can't hide")
+BF_MAP=e34 BF_NO_SQUAD=1 BF_TEST_WARP="11,me,-6,-61,0;25,me,10,-45,0" BF_TEST_REACH="h_1e37961a,40;h_1730a68c,40;h_ef021292,40;h_f40b4328,40" BF_TEST_AIM_HOSTILE=12 BF_TEST_HEALTH=5000 BF_GOAL_WATCH=1 cargo run --bin bf_play
+# the grenade throw's events under a hide for a 93 (held 27): the guard h_1e37961a with a 10 m gun hides from Tex at 11.13 s; the EVT_TGT_IN_GROUP
+# BF_TEST_AI_THROW posts to it at 14 s is dropped (`the throw's events dropped: GOAL_HIDE outranks them`)
+BF_MAP=e34 BF_NO_SQUAD=1 BF_TEST_WARP="11,me,-6,-61,0" BF_TEST_HEALTH=5000 BF_TEST_REACH=h_1e37961a,10 BF_TEST_GRENADES="h_1e37961a,frag:3" BF_TEST_AI_THROW="14,h_1e37961a" BF_THROW_LOG=1 BF_GOAL_WATCH=1 cargo run --bin bf_play
 # a hide point (kind 2) taken: the Molotov Mutant h_e2d31cac (a 100 m home area) put 9.9 m from the hide point h_09958924 (-60.5, 33.1),
 # Tex 22 m off, every e23 character blind (add BF_VIEW_AT="-65,34,38,0,-90" to see it from above)
 BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="25,me,-62,55,0" BF_TEST_PUT="24.5,h_e2d31cac,-70,36,0" BF_TEST_VISION="h_eef1a370,0.01;h_f5f8f2ca,0.01;h_e2d31cac,0.01;h_e8008de4,0.01;h_e187e355,0.01;h_14b9e823,0.01;h_e880d3c3,0.01" BF_TEST_HEALTH=5000 BF_TEST_ALARM="30,h_e2d31cac,cant" BF_GOAL_WATCH=1 cargo run --bin bf_play
@@ -146,9 +204,11 @@ BF_MAP=tutorial BF_TEST_GOTO=89,-55,89,-55 BF_TEST_PANEL=a,1 BF_TRIGGER_FIRE="tr
 
 ### Verified
 
-The branch against main's exe d08147d, the same hooks, 15 fps captures (`python tools/capture_diff.py frames`) and the demo's own log lines
-(the ones that start `t=`, `t `, `watch t=`) compared. **No footage of the game's own hide exists**, so this is the demo against the code's
-reading and against main, **not against takes**: what the dash and the wait look like is still to be checked by the shot list's E1 and E2.
+The branch against main's exe, the same hooks, 15 fps captures (`python tools/capture_diff.py frames`) and the demo's own log lines (the ones
+that start `t=`, `t `, `watch t=`) compared: the first round against d08147d, the second (the review's and the tester's findings, with main's
+c9bcf2a and its turrets merged in) against c9bcf2a: the same figures. **No footage of the game's own hide exists**, so this is the demo
+against the code's reading and against main, **not against takes**: what the dash and the wait look like is still to be checked by the shot
+list's E1 and E2.
 
 * **The ticket's repro** (the first line above, 900 frames): **0 of 60 pictures differ from main's and the 1036 log lines are the same**.
   No EVT_DEBUG1 is posted: every hound is within its breath's 90 m. (What the game's hounds do at 12-34 m with no route is E1.)
@@ -178,8 +238,10 @@ reading and against main, **not against takes**: what the dash and the wait look
   the attack goal is drawn again (its start and update post), and at **18.73 s a new GOAL_HIDE starts for another point**, h_148eebb2 12.6 m
   off, **0.28 m across at 23.2 s**: the hop. With the gun's reach 100 m instead (a staged EVT_DEBUG1 at 12 s, Tex warped in front of the
   hidden guard at 31 s) the hidden guard looks at him and **shoots from its hiding place**: 11 damage rolls against Tex in the combat log between 33.3 and 59.2 s, then
-  `its hidden time is out`, done. Not run: GUARD_CROUCH's two posts and the stuck handling's guard post (no staging reaches them), and a
-  squad brain's guard sites (not modelled: the posts need a brain out of the squad).
+  `its hidden time is out`, done. Not run in round 1: GUARD_CROUCH's two posts (the loop staging of round 2 runs them: its guard h_f40b4328
+  is drawn GUARD_CROUCH, goal 43) and the stuck handling's guard post (no staging reaches it); a squad brain's guard sites are gated off
+  (`Ctx::squad`, a unit test; the one squad type on the enemy side in the data is the deathmatch's Confed Marine, mp_common/dm team 1, and the
+  demo's sdm_e34 run has no brain lines: it runs none, so no staging reaches the gate).
 * **e23, the staged post at 30 s** (take06's Ugly h_eef1a370 at its cover point, Tex 9.9 m off): the candidates are logged: the hide points
   h_09958924 and h_13a842d5 `outside its home area`, the cover point h_e4690f7a `an enemy 73.98 deg off its facing (cone 50)`,
   **h_157fd721 (-66.6, 37.7) taken**, 3.5 m off over the attack goal (its end called), one entry; **0.38 m across at 1.2 s**, hidden for
@@ -222,13 +284,30 @@ reading and against main, **not against takes**: what the dash and the wait look
   left)`). The personalities are the data's reason the goal is rare: TUTORIAL_terrorist_1's h_f0330ad7 inherits `default`'s USER1 (HIDE 1 :
   HIDE_SLOPPY 1 : INVESTIGATE_GUARD 0, decay 86.86), the guards' h_0bb586cf gives HIDE_SLOPPY the weight 0 (HIDE 1, goal 13 at 0, decay 0), so
   e34's guards never draw it, and a SLOPPY drawn after a refused HIDE is always refused for the timer. Only a SLOPPY drawn first runs.
-* **Unchanged against main's exe** (pictures, then log lines the same): the tutorial's first patrol (900 frames: 60 pictures, 0 differ; 274
+* **Unchanged against main's exe** (pictures, then log lines the same; the second round's re-run against c9bcf2a has the same figures): the tutorial's first patrol (900 frames: 60 pictures, 0 differ; 274
   lines), the tutorial's start (600: 40, 0; 32), e23 take06 (900: 60, 0; 822), e23's ATTACK_VARY run (750: 50, 0; 1104), e23's alarm staging
   with five Uglies and the guard goals (750: 50, 0; 855), sdm_e34 with `BF_AUTOPILOT=1` (450: 30, 0) and e34 with it (450: 30, 0; 302), and
   the e13 repro above (60, 0; 1036). No EVT_DEBUG1 was posted in any. A 160 s autopilot run on e34 posts none either, with no panic.
+* **The second round** (the review's and the tester's findings), the final exe:
+  * **The loop** (the e34 recipe above, 600 frames): the guard h_f40b4328 posts 93 **449 times** in the 15 s from 25.0 to 40.0 s, is refused
+    **225 times** (223 by the retry timer, 2 by the search, at 25.07 and 35.07 s) and calls for help 224 times; **no shot**, no hide. The log
+    of the build before this round's last refactors has the same 4320 game lines.
+  * **The throw's events under a hide for a 93** (held 27): e34, the guard h_1e37961a with a 10 m gun hides from Tex at 11.13 s (the cover
+    point h_ed6e3fec, 32.8 m off); `BF_TEST_GRENADES="h_1e37961a,frag:3" BF_TEST_AI_THROW="14,h_1e37961a"` posts EVT_TGT_IN_GROUP to it at
+    14.07 s: `the throw's events dropped: GOAL_HIDE outranks them`. **The USER1 side (held 15.1) is a unit test only**
+    (`a_held_goal_drops_only_the_events_at_or_under_its_priority`: with 15.1 both events stay, with 21.5 and 21.6 one, with 21.75, 26 and 27
+    none): a hide for USER1 lasts one step when the killer is a contact (the fight's 18 erases it, 0.07 s on e34 and the tutorial) and
+    `BF_TEST_AI_THROW` posts only for a brain that has a target, which the brain gets in that same step, so no staging posts a throw event
+    inside the hide. `begin`'s erase of the hide (`hide::erase`, the one USER9 and ALERT already use) is read, not staged.
+  * **The squad gate** (`vary::guard_posts`, `Ctx::squad`): the unit test `the_guard_goals_post_only_beyond_the_reach_and_out_of_the_squad`;
+    no run reaches it.
+  * **Round 1's stagings re-run** (the e13 repro with the 20 m gun and its top view, e23's cant, death and retry stagings, e34's cant
+    staging at 750 and 450 frames, the hide point on e23, all in the recipes above): pictures and game lines the same as round 1's. The
+    differences are the route search's microsecond timing in 14 and 3 log lines, and one pixel, one level of blue, in one of the hide-point
+    run's 60 pictures (the point lights' summing order, [captures.md](../testtools/captures.md) "What still differs").
 * **Tests and build**: `cargo build --bins` with no warnings; `cargo test --lib` 135 passed, 1 ignored (the library's `#[test]` count);
-  `cargo test --bin bf_play` 822 passed, 4 of them new (the hidden timer's draw and the retry timer's 10 s in play_hide.rs; the hide
-  filter's missing band and wider cone, and the hide search's kinds and skipped set-valid in play_cover.rs).
+  `cargo test --bin bf_play` 834 passed, 6 of them the branch's (the hidden timer's draw and the retry timer's 10 s in play_hide.rs; the hide
+  filter's missing band and wider cone, and the hide search's kinds and skipped set-valid in play_cover.rs; round 2's two above).
 
 ### Not done, or a guess
 
@@ -245,6 +324,22 @@ reading and against main, **not against takes**: what the dash and the wait look
   [hearing.md](hearing.md) "The turn"), which changes every character's walk: a ticket of its own.
 * **The reach clause for falloff mode 2** (FUN_0001a760's 0.0) is not modelled: only the squad's Bower 20 has that mode in the data and
   no level character holds it.
+* **A character with no gun reaches everywhere** (the demo's choice, `vary::gun_reach`: `f32::MAX`, so nothing posts 93 for it). The
+  game's FUN_00023d00 answers "not within" when both hand slots are empty (0x23d16-0x23d36), so every target of an empty-handed
+  character would be beyond its reach. The data has no fighter like that: of its 542 placements five have no weapon of their own, Brutus's at
+  m01_a (a NEUTRAL, with no enemy to attack) and four Shadoon heads (h_115268fc, hp 2, speed 0, scenery), so the gap shows nowhere the
+  demo plays. It is also the state of a character whose model is not loaded yet.
+* **One gun or both hand slots**: FUN_00023d00 asks both slots (within when either reaches; a player type counts the second only while it
+  has ammo, FUN_00023cd0); the demo reads the one gun in hand.
+* **A refused throw start under a USER1 hide** is not modelled. FUN_0003b750 calls the running goal's end (the hide's, 0x2b850: the
+  claim let go) before the new goal's start, and a draw whose every goal refuses drops the event and restores the brain's snapshot
+  (0x3ba61): the hide goes on and only what lives outside the brain (the point's claim bit) stays undone. The demo leaves the hide as it
+  was (`throw::begin` runs only for a start that accepted). A start that accepts ends the hide and erases it (`hide::erase`).
+* **The post's latency**: the game's post of 93 is synchronous (FUN_0004dff0 calls the brain's handler 0x3dce0), the demo's reaches the
+  queue at the next step (`alarm::hear`, a frame: 1/15 s in a capture). A failed attack goal's pop therefore takes the 93 in the same step
+  in the game, in the next one in the demo; the cycle of the loop above has the same counts either way. The up-to-four pops a step
+  (0x37e7f-0x37e8b) and the redraw in the same step when no 93 is queued are not modelled either: the demo draws a failed attack goal
+  again at the next frame.
 * **No footage**, so the look is the code's: the gun held up through the dash and down while hidden (the update touches no gun
   state; the demo keeps the cover goal's dash pose, then a stand), the body turned along the dash only, no facing of the hide
   point's own (the update never reads its orientation but through the filter), no crouch.

@@ -9,9 +9,12 @@
 //!    (FUN_00023d00: `vary::beyond_reach`) and can't be approached (FUN_00023ee0: `Goals::unreachable`, the 2 s mark of
 //!    FUN_0002e800's refused route). Six sites: GOAL_ATTACK's start (0x2e755: after its route attempt, the goal goes on) and update
 //!    (0x2edc0: the goal fails, so it is drawn again), ATTACK_VARY's start (0x2ccf2) and update (0x2d94f), ATTACK_GUARD's start
-//!    (0x319cc; GUARD_CROUCH's start calls it) and update (0x31c17), the last two with no approachable test, for a brain out
-//!    of the squad only (play_goals.rs `fight`, play_vary.rs `update`, `beyond_reach`). The post is a message to the brain's own
-//!    queue (FUN_00012320 -> FUN_0004dff0): the goal machine takes it at the brain's next step (`alarm::hear`).
+//!    (0x319cc) and update (0x31c17), which GUARD_CROUCH's start 0x31f90 (a jump) and update 0x31fc0 (it asks the crouch, then calls
+//!    ATTACK_GUARD's) run too, the last two with no approachable test and only for a brain whose brain+0x3c4 bit 8 is clear (0x319b3,
+//!    0x31c05: not a squad type, h_e78efbb2; `vary::Ctx::squad`, play_goals.rs `fight`, play_brain.rs `think`, `guard_update`). The post
+//!    (FUN_00012320 -> FUN_0004dff0) calls the brain's message handler (0x3dce0, brain vtable +0x1c) at once, so the event is in its
+//!    queue as the goal posts it; the goal machine takes it at its next FUN_0003abe0 (a failed goal's pop calls it again in the same
+//!    step, 0x37e73). The demo takes it at the brain's next step (`alarm::hear`): a frame later.
 //!  - **The answer** (`default`, personality.xml: event 93, priority 27, decay 86.86 = a one-shot, one goal, GOAL_HIDE weight 1;
 //!    the Fire Hound's h_060e2458 and the Ugly's personalities have no entry of their own): the event joins the calls' queue
 //!    (play_alarm.rs `arrive`) and is taken when nothing outranks 27 (GOAL_ALERT's 26, the fight's 18, PATH_TOWARD_HOME's 20.19
@@ -371,9 +374,10 @@ pub fn start(m: &mut Player, mut g: Option<&mut Graph>, cover: &mut cover::Cover
 
 /// One frame of GOAL_HIDE for `m`'s brain (see the module notes), when its goal runs (started by play_alarm.rs `take`): a hit
 /// reaction playing erases it (inferred, as ALERT's: the stun or knock-down was drawn over it), else the update runs. `target` the
-/// brain's target, `fire` the hips it may fire at this frame (play_brain.rs `think`), `everyone` the frame's characters.
+/// brain's target, `fire` the hips it may fire at this frame (play_brain.rs `think`), `everyone` the frame's characters, `squad` whether
+/// the brain is a squad brain (brain+0x3c4 bit 8: the type's h_e78efbb2), which ATTACK_GUARD's update, run from the hidden state, tests.
 #[allow(clippy::too_many_arguments)]
-pub fn run(m: &mut Player, mut g: Option<&mut Graph>, target: Option<Who>, fire: Option<Vec3>, everyone: &[follow::Lead], label: &str, dt: f32) -> Out {
+pub fn run(m: &mut Player, mut g: Option<&mut Graph>, target: Option<Who>, fire: Option<Vec3>, everyone: &[follow::Lead], squad: bool, label: &str, dt: f32) -> Out {
     if m.goals.hide.goal.is_none() {
         return Out::Off;
     }
@@ -384,7 +388,7 @@ pub fn run(m: &mut Player, mut g: Option<&mut Graph>, target: Option<Who>, fire:
         return Out::Off;
     }
     let Some(mut goal) = m.goals.hide.goal.take() else { return Out::Off };
-    match update(m, g.as_deref_mut(), &mut goal, target, fire, everyone, label, dt) {
+    match update(m, g.as_deref_mut(), &mut goal, target, fire, everyone, squad, label, dt) {
         Some(out) => {
             m.goals.hide.goal = Some(goal);
             out
@@ -402,14 +406,15 @@ pub fn run(m: &mut Player, mut g: Option<&mut Graph>, target: Option<Who>, fire:
 /// GOAL_HIDE's update (FUN_0002b8b0): `Some` while it runs (what the frame asks of the brain), None when it is over, done (2) or
 /// failed (0), the reason logged.
 #[allow(clippy::too_many_arguments)]
-fn update(m: &mut Player, g: Option<&mut Graph>, goal: &mut Goal, target: Option<Who>, fire: Option<Vec3>, everyone: &[follow::Lead], label: &str, dt: f32) -> Option<Out> {
+fn update(m: &mut Player, g: Option<&mut Graph>, goal: &mut Goal, target: Option<Who>, fire: Option<Vec3>, everyone: &[follow::Lead], squad: bool, label: &str,
+          dt: f32) -> Option<Out> {
     goal.time += dt;
     // (the target's entry's +0x14: FUN_00054950 adds the step's time while the entry is seen, zeroes it after a step without,
     // and the goal's start zeroed it, 0x23f20)
     goal.seen = if target.and_then(|t| m.sensor.unseen(t)) == Some(0.0) { goal.seen + dt } else { 0.0 };
     match goal.state {
         0 => dash(m, g, goal, label, dt),
-        _ => hidden(m, goal, target, fire, everyone, label, dt),
+        _ => hidden(m, goal, target, fire, everyone, squad, label, dt),
     }
 }
 
@@ -472,7 +477,8 @@ enum Verdict {
 /// State 1 (0x2b8fa-0x2ba97): the hidden timer ticked. Hiding for 93: the event's contact gone is done; the target seen over SEEN_FOR
 /// of this goal runs ATTACK_GUARD's update (`guard_update`), whose result is the goal's. Then the timer: out is done, else with no
 /// guard update running GOAL_IDLE's update (a stand asked).
-fn hidden(m: &mut Player, goal: &mut Goal, target: Option<Who>, fire: Option<Vec3>, everyone: &[follow::Lead], label: &str, dt: f32) -> Option<Out> {
+#[allow(clippy::too_many_arguments)]
+fn hidden(m: &mut Player, goal: &mut Goal, target: Option<Who>, fire: Option<Vec3>, everyone: &[follow::Lead], squad: bool, label: &str, dt: f32) -> Option<Out> {
     let log = log_on();
     goal.hidden.tick(dt);
     let mut verdict = Verdict::On;
@@ -487,7 +493,7 @@ fn hidden(m: &mut Player, goal: &mut Goal, target: Option<Who>, fire: Option<Vec
             }
         } else if let Some((t, hips)) = target.and_then(|t| everyone.iter().find(|l| l.who == t).map(|l| (t, l.hips))).filter(|_| goal.seen > SEEN_FOR) {
             // (0x2b98f-0x2b9d7: the target's entry, its ray clear and its +0x14 clock over 0.7: ATTACK_GUARD's update, holder +0xb0)
-            let (v, out) = guard_update(m, t, hips, fire, label);
+            let (v, out) = guard_update(m, t, hips, fire, squad, label);
             (verdict, guard) = (v, out);
         }
     }
@@ -511,12 +517,13 @@ fn hidden(m: &mut Player, goal: &mut Goal, target: Option<Who>, fire: Option<Vec
     }
 }
 
-/// ATTACK_GUARD's update as GOAL_HIDE's calls it (0x31b40: the 0x31bff-0x31c3c test, then 0x31c3c on): for a brain out of the squad whose
-/// target `who` (its node position `hips`) is beyond the held gun's reach it posts EVT_DEBUG1 (93) again and fails (0x31c17); in
-/// reach it looks at the target, runs the attack check at GUARD_ANGLE (it fires only when its refusals pass, `fire` being the
-/// hips the brain may fire at this frame) and stands (FUN_0004d970 mode 1). The verdict and what the frame asks of the brain.
-fn guard_update(m: &mut Player, who: Who, hips: Vec3, fire: Option<Vec3>, label: &str) -> (Verdict, Option<Out>) {
-    if let Some((apart, reach)) = vary::beyond_reach(m, hips) {
+/// ATTACK_GUARD's update as GOAL_HIDE's calls it (0x31b40: the 0x31bff-0x31c3c test, then 0x31c3c on): for a brain out of the squad (`squad`
+/// false: brain+0x3c4 bit 8 clear, 0x31bff-0x31c08) whose target `who` (its node position `hips`) is beyond the held gun's reach it posts
+/// EVT_DEBUG1 (93) again and fails (0x31c17); in reach, or for a squad brain whatever the reach, it looks at the target, runs the attack
+/// check at GUARD_ANGLE (it fires only when its refusals pass, `fire` being the hips the brain may fire at this frame) and stands
+/// (FUN_0004d970 mode 1). The verdict and what the frame asks of the brain.
+fn guard_update(m: &mut Player, who: Who, hips: Vec3, fire: Option<Vec3>, squad: bool, label: &str) -> (Verdict, Option<Out>) {
+    if let Some((apart, reach)) = vary::beyond_reach(m, hips).filter(|_| !squad) {
         if log_on() {
             println!("t={:.2} brain {label}: GOAL_HIDE: seen over {SEEN_FOR} s by its target {apart:.1} m off, beyond its gun's reach {reach:.1} m: ATTACK_GUARD's update fails", m.sim_time);
         }

@@ -385,31 +385,44 @@ fn cluster(contacts: &[cover::Contact]) -> Option<(Who, Vec3, usize)> {
     nearest.map(|(c, _)| (c.who, centre, best.len()))
 }
 
+/// What the goals the brain holds leave of the posted `events`: `held` is the priority they hold (`goals::held`: GOAL_ALERT's
+/// 26, a hide's 27 when it was drawn for an event 93 and 15.1 when for EVT_USER1; None when neither runs), and the events **over**
+/// it stay (`priority` is the personality's entry for each: `default`'s and the guards' give EVT_TGT_IN_GROUP 21.5 and
+/// EVT_TGT_ENTRENCHED 21.75); those at or under it go, as FUN_0001b4b0's second pass takes an event that isn't the queue's front
+/// out at the AI step's end (the machine's front being the held goal's own event). Answers how many went. (#453's review: a
+/// hide for USER1 held 15.1, not 27, and the throw's events outrank it.)
+fn outranking(events: &mut Vec<Posted>, held: Option<f32>, priority: impl Fn(&Posted) -> f32) -> usize {
+    let Some(held) = held else { return 0 };
+    let before = events.len();
+    events.retain(|e| priority(e) > held);
+    before - events.len()
+}
+
 /// The goal machine takes the events the sense step posted (FUN_0003b580): not while a hit reaction
 /// plays or EVT_SHOT_AT's GOAL_DODGE runs over the attack goal (goals of the uninterruptible class 0x30,
 /// FUN_0003abe0 at 0x3b3bc-0x3b3e1: `restart::dodging`, #385), highest priority first; the personality's entry for it (over the
 /// fight's 18: `default`'s and the guards' have 21.5 and 21.75, with GOAL_THROW_GRENADE alone), its draw
 /// (FUN_00054c40), the goal's start, which an event it refuses is struck out of (FUN_00054bc0) and
 /// dropped. The cover goal's hook keeps EVT_TGT_ENTRENCHED out while it is in states 3, 4, 7 or 8
-/// (`cover::takes`). A goal started ends the goals it interrupts (FUN_0003b750 calls the running goal's
-/// end first: `interrupt`), which start again when it is done.
+/// (`cover::takes`). GOAL_ALERT and GOAL_HIDE hold the machine against the events at or under the priority
+/// they hold (`goals::held`: ALERT's 26, a hide's event's 27 or 15.1): those events go, the ones over it are
+/// taken. A goal started ends the goals it interrupts (FUN_0003b750 calls the running goal's end first:
+/// `begin`), which start again when it is done (a hide's is erased, with no resume).
 #[allow(clippy::too_many_arguments)]
 fn take(m: &mut Player, cover: &mut cover::Cover, mut g: Option<&mut Graph>, game: &Game, kits: &[grenade::GrenadeKit], personality: u32, foe: Option<Foe>,
         ctx: Option<&cover::Ctx>, everyone: &[follow::Lead], label: &str) {
     if m.goals.throw.posted.is_empty() || enemies::reacting(m) || restart::dodging(m) {
         return;
     }
-    // (GOAL_ALERT's 26 holds the brain, #389, and GOAL_HIDE's 27 while it runs, #453: the throw's events, 21.5 and 21.75 with the
-    // one-shot decay, aren't the queue's front at the step's end and go, FUN_0001b4b0's second pass)
-    if goals::held(m).is_some() {
-        if log_on() {
-            println!("t={:.2} brain {label}: the throw's events dropped: {} outranks them", m.sim_time, goals::held_name(m));
-        }
-        m.goals.throw.posted.clear();
-        return;
-    }
     let mut events = std::mem::take(&mut m.goals.throw.posted);
     let priority = |e: &Posted| game.personality_entry(personality, e.event).map_or(f32::MIN, |x| x.priority);
+    // (a goal the brain holds at an event's priority or over it keeps the goal machine: GOAL_ALERT's 26 (#389) and GOAL_HIDE's 27
+    // for an event 93 (#453) are over the throw's events, 21.5 and 21.75, which with the one-shot decay aren't the queue's front at
+    // the step's end and go, FUN_0001b4b0's second pass. GOAL_HIDE for EVT_USER1 holds only its 15.1, under them: they are taken,
+    // and `begin` ends the hide as any goal an event starts over it)
+    if outranking(&mut events, goals::held(m), &priority) > 0 && log_on() {
+        println!("t={:.2} brain {label}: the throw's events dropped: {} outranks them", m.sim_time, goals::held_name(m));
+    }
     events.sort_by(|a, b| priority(b).total_cmp(&priority(a)));
     for ev in events {
         let Some(entry) = game.personality_entry(personality, ev.event).filter(|e| e.priority > FIGHT_PRIORITY) else {
@@ -568,7 +581,9 @@ fn friend_near<'a>(m: &Player, at: Vec3, everyone: &'a [follow::Lead]) -> Option
 /// the impulse bit on (0x353ce), the interrupted goals ended unless the cover grenadier pushed it: the cover
 /// goal's end (0x2f900, DEBUG1's 0x36b50: the point unclaimed, the crouch let go), the attack's approach and
 /// pursuit, a walk away (ATTACK_FALLBACK, MOVE_BACK) or home (PATH_TOWARD_HOME): each starts again when it
-/// is done.
+/// is done. A running GOAL_HIDE for EVT_USER1 (15.1, under the throw's events) is ended and erased like the
+/// others (FUN_0003b750 calls the running goal's end, 0x3b7ad; no resume: `hide::erase`, #453); a hide for an
+/// event 93 (27) is never running here, `take` having dropped the events.
 fn begin(m: &mut Player, cover: &mut cover::Cover, g: Option<&mut Graph>, goal: Goal, label: &str, pushed: bool) {
     m.goals.throw.cooldown = START_COOLDOWN;
     m.goals.throw.goal = Some(goal);
@@ -578,6 +593,7 @@ fn begin(m: &mut Player, cover: &mut cover::Cover, g: Option<&mut Graph>, goal: 
         super::cover::end(cover, m, g.as_deref_mut());
         // (the fallback's walk first: `took_over` drops it without the goal's end)
         fallback::interrupted(m, g.as_deref_mut(), label, "GOAL_THROW_GRENADE");
+        hide::erase(m, g.as_deref_mut(), label, "GOAL_THROW_GRENADE's event outranks it");
         m.goals.took_over();
         if let Some(g) = g {
             routes::stop(m, g);
@@ -957,5 +973,24 @@ mod tests {
         st.cooldown = 4.0;
         st.fight_over();
         assert_eq!((st.entrenched, st.group, st.posted.len(), st.cooldown), (0.0, None, 0, 4.0), "the cooldown is the brain's timer: it stays");
+    }
+
+    /// A goal the brain holds drops the throw's events at or under the priority it holds, event by event (#453's review): GOAL_ALERT
+    /// (26) and a hide for an event 93 (27) take both (EVT_TGT_IN_GROUP 21.5, EVT_TGT_ENTRENCHED 21.75, the personality entries'
+    /// priorities); a hide for EVT_USER1 (15.1) takes neither, the throw's events outrank it; the edges are strict, an event at
+    /// the held priority goes; with nothing held nothing goes.
+    #[test]
+    fn a_held_goal_drops_only_the_events_at_or_under_its_priority() {
+        let posted = |event| Posted { event, subject: None, object: None };
+        let priority = |e: &Posted| if e.event == EVT_TGT_IN_GROUP { 21.5 } else { 21.75 };
+        // (held, how many of the two stay)
+        for (held, stay) in [(None, 2), (Some(15.1), 2), (Some(21.5), 1), (Some(21.6), 1), (Some(21.75), 0), (Some(26.0), 0), (Some(27.0), 0)] {
+            let mut events = vec![posted(EVT_TGT_IN_GROUP), posted(EVT_TGT_ENTRENCHED)];
+            let dropped = outranking(&mut events, held, priority);
+            assert_eq!((events.len(), dropped), (stay, 2 - stay), "held {held:?}");
+        }
+        let mut events = vec![posted(EVT_TGT_IN_GROUP), posted(EVT_TGT_ENTRENCHED)];
+        outranking(&mut events, Some(21.6), priority);
+        assert_eq!(events[0].event, EVT_TGT_ENTRENCHED, "the one over 21.6 stays");
     }
 }
