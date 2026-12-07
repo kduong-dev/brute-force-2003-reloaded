@@ -123,8 +123,9 @@ against take04 and the comparisons with main's exe are [brain/scripted-goals.md]
 
 ### Not done
 
-* The goals of the lists the demo doesn't run, and the fire's exit events, GOAL_FINISHED and hold mark:
-  [brain/scripted-goals.md](../brain/scripted-goals.md), "Not done".
+* The goals of the lists the demo doesn't run, and the fire's GOAL_FINISHED and hold mark:
+  [brain/scripted-goals.md](../brain/scripted-goals.md), "Not done". The exit events are tested since #450 (the filters of
+  the level's event-triggers too: [brain/event-filters.md](../brain/event-filters.md)); none of the lists the demo runs has one.
 * A detector tests the demo's upright cylinder (BODY_RADIUS) at the character's place, not its type's capsule
   (`cylinder-extents`: the Supermutant's 0.5 m) moving with its clips, so take04's re-entries at the plate's edge
   aren't made (above).

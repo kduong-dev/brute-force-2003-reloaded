@@ -42,11 +42,13 @@
 //!
 //! The event-trigger (vtable 0x395440; handler 0x202dd0): an AI event about an object it listens
 //! to (FUN_001fe440 hands the object's AI events to its event-triggers: signal 17, the object as
-//! the subject, the EVT_ number at the event's +0x14) whose number is its `event-id` (its default
-//! filter h_fe4bc988, FUN_0004c800) goes to its targets as EVENT_MATCH, and it disables itself.
-//! The AI events the demo posts (`ai_events`): a character's health falling under 75, 50 and 25
-//! percent of its most (EVT_HEALTH_PCT_75 / 50 / 25: the damage handler, 0x116180), and
-//! EVT_SOUND_ENEMY_NOISE as a stub.
+//! the subject, the EVT_ number at the event's +0x14) that passes its filter (FUN_0004c800: with
+//! the default h_fe4bc988 the number is its `event-id`, with any other it is the personality
+//! priorities of its first object's brain, play_event_filter.rs, #450) goes to its targets as
+//! EVENT_MATCH, and it disables itself. The AI events the demo posts (`ai_events`): the events its
+//! brains relay (play_alarm.rs `relay`: a heard noise, a call, the damage events, EVT_FIRST_ENEMY_KNOWN),
+//! EVT_ENEMY_SEEN the frame a character starts to see a hostile, and a character's health falling
+//! under 75, 50 and 25 percent of its most (EVT_HEALTH_PCT_75 / 50 / 25: the damage handler, 0x116180).
 //!
 //! Test hooks: BF_TEST_VB=<vb>,<s>[,<hold s>][;...] holds a virtual button from that time (the
 //! game's clock) for that long (0.1 s by default, and at least the first frame from that time),
@@ -147,10 +149,6 @@ pub(crate) const ICON_GLYPHS: [(char, f32, f32, f32, f32, i8, u8, u8); 10] = [
 /// the mark to under it (a character's damage, FUN_00115f90 at 0x116180: 0x39, 0x38, 0x37 against
 /// 75, 50, 25).
 const HEALTH_EVENTS: [(i32, i64); 3] = [(75, 57), (50, 56), (25, 55)];
-/// EVT_SOUND_ENEMY_NOISE (49): the tutorial's second building's guards hear Tex
-/// (event-trigger156). Its sources (the noise system) aren't traced: the demo posts it, **a
-/// stub**, when one of them starts to see a hostile or is hurt (the ticket's reading).
-const EVT_SOUND_ENEMY_NOISE: i64 = 49;
 /// BF_TEST_VB's default hold (s).
 const TEST_HOLD: f32 = 0.1;
 /// The hint lines over the rest of the HUD (whose root has no z-index), under the menus (20).
@@ -237,13 +235,31 @@ struct TestPress {
 }
 
 /// What a character looked like to the AI events last frame (`ai_events`): its health in whole
-/// percent of its most, its health and its most, and whether it saw a hostile.
+/// percent of its most, its most, and whether it saw a hostile.
 #[derive(Clone, Copy, Debug)]
 struct Watch {
     percent: i32,
-    health: f32,
     most: f32,
     saw: bool,
+}
+
+/// What an event-trigger's filter made of an AI event (FUN_0004c800, `ai_events`): the first object of its list,
+/// whose brain the filter reads (None: it has no object, or none made yet), what it read there (None: that object
+/// has no brain) and the answer.
+#[derive(Clone, Copy, Debug)]
+struct Verdict {
+    first: Option<u32>,
+    brain: Option<event_filter::Reading>,
+    passes: bool,
+}
+
+/// One AI event of the frame (`ai_events`): the object it is about (by name), its EVT_ number, and for each event-trigger
+/// listening to the object whose filter isn't the default, the trigger's place and what the filter made of it.
+#[derive(Clone, Debug, Default)]
+struct AiEvent {
+    object: u32,
+    number: i64,
+    verdicts: Vec<(usize, Verdict)>,
 }
 
 /// The hint side of the triggers' state (`Triggers::hints`), one per level: the HUD's two hint
@@ -253,8 +269,8 @@ struct Watch {
 pub(crate) struct HintWorld {
     pub(crate) lines: [LineState; 2],
     held: Vec<i64>,
-    /// the AI events of this frame: (the object's name, the EVT_ number)
-    ai_events: Vec<(u32, i64)>,
+    /// the AI events of this frame, each with the verdicts of the filters that read a brain
+    ai_events: Vec<AiEvent>,
     watch: HashMap<u32, Watch>,
     /// BF_TEST_VB's entries, read at the level's first frame
     tests: Option<Vec<TestPress>>,
@@ -398,60 +414,75 @@ fn buttons(mut tr: ResMut<Triggers>, keys: Res<ButtonInput<KeyCode>>, mouse: Res
     }
 }
 
-/// The AI events of this frame, from each character the triggers know by name (the player and
-/// the squad, the copies the triggers spawned among them) against last frame: its health in whole
-/// percent of its most (truncated, as the damage handler's cvttss2si) falling from at least 75,
-/// 50 or 25 to under it (`HEALTH_EVENTS`); and the EVT_SOUND_ENEMY_NOISE stub, for a character
-/// the player doesn't control, the frame it starts to see a hostile (its AI's target) or is hurt.
-/// The game posts them in its damage handler; here they're a frame later, before the triggers'
-/// frame, which hands them to the event-triggers listening (`event_update`).
-fn ai_events(mut tr: ResMut<Triggers>, player: Res<Player>, squad: Res<Squad>) {
+/// The AI events of this frame, about the characters the triggers know by name (the player and the squad, the copies the
+/// triggers spawned among them): the events their brains' handlers relayed since the last frame (play_alarm.rs `relay`:
+/// the noises they heard, the calls, a hit's EVT_DAMAGED and the damage events after it, a near miss's EVT_SHOT_AT, their
+/// spawn-events, EVT_FIRST_ENEMY_KNOWN), EVT_ENEMY_SEEN the frame one that isn't the player's starts to see a hostile (its
+/// AI's target: the stand-in for the target pick's post, FUN_0004a860 at 0x4aadd), and a character's health, in whole percent
+/// of its most (truncated, as the damage handler's cvttss2si), falling from at least 75, 50 or 25 to under it
+/// (`HEALTH_EVENTS`). The game's handler relays each as it takes the message (0x3dd57-0x3dd80); here they come a frame
+/// later, before the triggers' frame, which hands them to the event-triggers listening (`event_update`). The filters that read a brain (FUN_0004c800: any but the default) are
+/// answered here, where the brains are: the priorities of the trigger's event-id and of the event in the personality of
+/// **the trigger's first object**, and the front of that brain's queue (play_event_filter.rs, #450). The relays are taken
+/// whether the level has triggers or not.
+fn ai_events(mut tr: ResMut<Triggers>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>) {
+    let mut events: Vec<(u32, i64, String)> = vec![];
+    for u in std::iter::once(&mut *player).chain(squad.0.iter_mut()) {
+        let relayed = alarm::take_relayed(u);
+        // (a character still being set up, its body not loaded, isn't heard yet)
+        if u.trigger_name != 0 && u.loaded.is_some() {
+            events.extend(relayed.into_iter().map(|n| (u.trigger_name, n, "its brain's handler relays it".to_string())));
+        }
+    }
     if tr.live.is_empty() {
         return;
     }
-    let mut events = vec![];
     let mut seen = HashMap::new();
     for (u, controlled) in std::iter::once((&*player, true)).chain(squad.0.iter().map(|m| (m, false))) {
         let name = u.trigger_name;
-        // (a character still being set up, its body not loaded, isn't watched yet: its health is
-        // set from its type then)
         if name == 0 || u.loaded.is_none() {
             continue;
         }
         let percent = if u.max_health > 0.0 { (u.health.max(0.0) * 100.0 / u.max_health) as i32 } else { 0 };
-        let now = Watch { percent, health: u.health, most: u.max_health, saw: u.ai_target.is_some() };
+        let now = Watch { percent, most: u.max_health, saw: u.ai_target.is_some() };
         if let Some(was) = tr.hints.watch.get(&name).filter(|w| w.most == u.max_health) {
             for &(mark, event) in &HEALTH_EVENTS {
                 if was.percent >= mark && percent < mark {
                     events.push((name, event, format!("health {}% -> {percent}%", was.percent)));
                 }
             }
-            if !controlled && !u.dead && ((now.saw && !was.saw) || now.health < was.health) {
-                let why = if now.health < was.health { format!("hurt, {:.1} -> {:.1}", was.health, now.health) } else { "sees a hostile".into() };
-                events.push((name, EVT_SOUND_ENEMY_NOISE, why));
+            if !controlled && !u.dead && now.saw && !was.saw {
+                events.push((name, goals::EVT_ENEMY_SEEN, "starts to see a hostile".into()));
             }
         }
         seen.insert(name, now);
     }
-    if tr.hints.log {
-        for (name, event, why) in &events {
-            println!("t {:.2}: AI event {} about {} ({why})", tr.log_clock, evt_name(*event), tr.label(*name));
-        }
-    }
-    let events = events.into_iter().map(|(name, event, _)| (name, event)).collect();
     tr.hints.watch = seen;
-    tr.hints.ai_events = events;
-}
-
-/// An EVT_ number's name, for the log (the table 0x3bdb9c's, the few the demo posts).
-fn evt_name(e: i64) -> String {
-    match e {
-        49 => "EVT_SOUND_ENEMY_NOISE".into(),
-        55 => "EVT_HEALTH_PCT_25".into(),
-        56 => "EVT_HEALTH_PCT_50".into(),
-        57 => "EVT_HEALTH_PCT_75".into(),
-        n => format!("EVT {n}"),
+    // the brains the filters can read, by the name their character goes by: its personality and its heap
+    let brains: HashMap<u32, (u32, event_filter::Heap)> = if events.is_empty() { HashMap::new() } else {
+        std::iter::once(&*player).chain(squad.0.iter())
+            .filter(|u| u.trigger_name != 0 && !u.absent)
+            .filter_map(|u| u.brain.as_ref().map(|b| (u.trigger_name, (b.personality(), event_filter::heap(u, &game.0, b.personality())))))
+            .collect()
+    };
+    let mut posted = vec![];
+    for (object, number, why) in events {
+        let mut verdicts = vec![];
+        for i in 0..tr.live.len() {
+            let ClassState::Event { event, filter } = tr.live[i].state else { continue };
+            if filter == data::EVENT_FILTER_NONE || !tr.listens(i, object) {
+                continue;
+            }
+            let first = tr.first_object(i);
+            let brain = first.and_then(|f| brains.get(&f)).map(|(personality, heap)| event_filter::reading(&game.0, *personality, heap, event, number));
+            verdicts.push((i, Verdict { first, brain, passes: event_filter::trigger_filter(filter, event, number, brain) }));
+        }
+        if tr.hints.log {
+            println!("t {:.2}: AI event {} about {} ({why})", tr.log_clock, event_filter::name(number), tr.label(object));
+        }
+        posted.push(AiEvent { object, number, verdicts });
     }
+    tr.hints.ai_events = posted;
 }
 
 /// A piece of a hint line: a glyph's cell from one of the two atlases, where it goes (units from
@@ -724,33 +755,77 @@ impl Triggers {
             || self.copy_of.get(&object).is_some_and(|t| self.copy_listeners.get(t).is_some_and(|l| l.contains(&i)))
     }
 
-    /// An event-trigger's update (0x20a5a0: the base update), then this frame's AI events about
-    /// the objects it listens to, as its handler (0x202dd0) takes FUN_001fe440's signal 17:
-    /// disabled, the base's; enabled, an event whose number is its `event-id` goes to its targets
-    /// as EVENT_MATCH (the AI event's fields, FUN_001fdee0: iD 0, the object, data -1) and it
-    /// disables itself (its vtable +0x48, the base's 0x1feff0). The filter (FUN_0004c800): with
-    /// h_fe4bc988 (none) the numbers must match; with another (the tutorial's EVT_SOUND_ENEMY_NOISE
-    /// trigger's h_08267484) the code compares two values of the object's brain
-    /// (FUN_0003a990, not traced): taken as passing, with the numbers matching.
+    /// The first object of trigger `i`'s list (h_0b6b92ba), as the character that stands for it now: the copy a spawn-trigger
+    /// made (FUN_001fb020 resolves a spawn-trigger to its copy; its latest, or the one the squad's start made), else the
+    /// object itself; None for a list with no object or a spawn-trigger that has made none. The object FUN_0004c800 reads
+    /// the brain of (EAX at its call, 0x202dd0).
+    fn first_object(&self, i: usize) -> Option<u32> {
+        let o = *self.live[i].t.objects.first()?;
+        let Some(&k) = self.by_name.get(&o).filter(|&&k| matches!(self.live[k].state, ClassState::Spawn { .. })) else { return Some(o) };
+        match self.live[k].state {
+            ClassState::Spawn { copy, .. } if copy != 0 => Some(copy),
+            _ => self.copy_of.iter().filter(|&(_, &t)| t == k).map(|(&c, _)| c).min(),
+        }
+    }
+
+    /// An event-trigger's update (0x20a5a0: the base update), then this frame's AI events about the objects it listens to,
+    /// as its handler (0x202dd0) takes FUN_001fe440's signal 17: disabled, the base's; enabled, an event that passes its
+    /// filter (FUN_0004c800) goes to its targets as EVENT_MATCH (the AI event's fields, FUN_001fdee0: iD 0, the object,
+    /// data -1) and it disables itself (its vtable +0x48, the base's 0x1feff0). With the default filter h_fe4bc988 the
+    /// event's number must be the trigger's `event-id`; with another (the tutorial's, e23's and the campaign's
+    /// h_08267484) `ai_events` has read the brain of the trigger's first object and left the verdict
+    /// (play_event_filter.rs). BF_HINT_LOG and BF_TRIGGER_LOG print what passed and what a filter refused, with the
+    /// priorities it read.
     pub(super) fn event_update(&mut self, i: usize) {
         self.base_update(i);
         let ClassState::Event { event, filter } = self.live[i].state else { return };
-        let events: Vec<(u32, i64)> = self.hints.ai_events.iter().copied().filter(|&(o, _)| self.listens(i, o)).collect();
-        for (object, number) in events {
+        let events: Vec<(u32, i64, Option<Verdict>)> = self.hints.ai_events.iter().filter(|e| self.listens(i, e.object))
+            .map(|e| (e.object, e.number, e.verdicts.iter().find(|v| v.0 == i).map(|v| v.1))).collect();
+        for (object, number, verdict) in events {
             let ev = Ev { signal: sig::AI_EVENT, id: 0, subject: object, data: -1 };
             if !self.live[i].enabled {
                 self.base_and_after(i, &ev);
                 continue;
             }
-            if number != event {
-                continue;
-            }
+            let passes = if filter == data::EVENT_FILTER_NONE { number == event } else { verdict.is_some_and(|v| v.passes) };
             if self.log || self.hints.log {
-                let note = if filter == data::EVENT_FILTER_NONE { String::new() } else { format!(" (its filter h_{filter:08x} taken as passing)") };
-                println!("t {:.2}: {} hears {} about {}{note}", self.log_clock, self.who(i), evt_name(number), self.label(object));
+                let note = verdict.map_or(String::new(), |v| format!(" ({})", self.explain(filter, event, number, &v)));
+                if passes {
+                    println!("t {:.2}: {} hears {} about {}{note}", self.log_clock, self.who(i), event_filter::name(number), self.label(object));
+                } else if filter != data::EVENT_FILTER_NONE {
+                    println!("t {:.2}: {} doesn't take {} about {}{note}", self.log_clock, self.who(i), event_filter::name(number), self.label(object));
+                }
+            }
+            if !passes {
+                continue;
             }
             self.send(i, Ev { signal: sig::EVENT_MATCH, ..ev });
             self.disable(i);
+        }
+    }
+
+    /// What a filter read and answered, for the log: the filter, the brain it read (the trigger's first object's) and the
+    /// priorities of the trigger's event-id (P1), of the event (P2) and of the front of the queue (F), and the larger of
+    /// the last two (M).
+    fn explain(&self, filter: u32, event: i64, number: i64, v: &Verdict) -> String {
+        let op = match filter {
+            event_filter::FILTER_AT_LEAST => "M >= P1",
+            event_filter::FILTER_OVER => "M > P1",
+            event_filter::FILTER_AT_MOST => "M <= P1",
+            event_filter::FILTER_UNDER => "M < P1",
+            event_filter::FILTER_SAME => "the numbers equal",
+            _ => "a filter the game answers false",
+        };
+        let Some(first) = v.first else {
+            // FUN_0004c800 answers false for a null object: the list's first object is a spawn-trigger that has made no copy yet
+            return format!("filter h_{filter:08x}, {op}: the trigger's first object isn't in the world (its spawn-trigger has made no copy), so the filter answers false");
+        };
+        let whose = self.label(first);
+        match v.brain {
+            None => format!("filter h_{filter:08x}, {op}: {whose} has no brain"),
+            Some(r) => format!("filter h_{filter:08x}, {op}: the brain of {whose}: P1 {} of {}, P2 {} of {}, F {}{}", r.p1, event_filter::name(event), r.p2, event_filter::name(number),
+                               r.front.map_or("none: the queue is empty".to_string(), |f| f.to_string()),
+                               r.most().map_or(String::new(), |m| format!(", M {m}"))),
         }
     }
 }
@@ -786,7 +861,7 @@ mod tests {
         assert!(h.pending());
         h.held.clear();
         assert!(!h.pending());
-        h.ai_events.push((7, 56));
+        h.ai_events.push(AiEvent { object: 7, number: 56, ..Default::default() });
         assert!(h.pending());
         h.ai_events.clear();
         assert!(!h.pending());

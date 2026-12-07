@@ -49,7 +49,7 @@
 
 use super::*;
 use bf_viewer::bf::character_type::{CharacterType, MOTION_TYPES};
-use bf_viewer::bf::personality::{EVT_DAMAGED_NO_ENEMIES, EVT_DAMAGE_HEAVY, EVT_DAMAGE_LIGHT, EVT_USER2, GOAL_KNOCKDOWN, GOAL_STUN, QG_CAUTIOUS};
+use bf_viewer::bf::personality::{EVT_DAMAGED, EVT_DAMAGED_NO_ENEMIES, EVT_DAMAGE_HEAVY, EVT_DAMAGE_LIGHT, EVT_USER2, GOAL_KNOCKDOWN, GOAL_STUN, QG_CAUTIOUS};
 
 /// The motion types this module names (default.xbe's MT_ name table 0x3bfdac; `MOTION_TYPES`).
 pub const MT_BACKPEDAL: i64 = 3;
@@ -466,6 +466,14 @@ pub fn pending_over(u: &Player, game: &Game, priority: f32) -> bool {
     due_over(&u.enemy, priority, |event| game.personality_entry(u.enemy.personality, event).map(|e| e.priority))
 }
 
+/// The damage events `u`'s brain holds in its heap (`State::pending` the one due, `State::queued` the ones waiting for its
+/// reaction), each with its priority in the personality `personality` (the queued ones' own: the entry's at the time; the one
+/// due looked up, and left out without an entry): what a level script's filter reads of its queue (#450, play_event_filter.rs).
+pub fn held(u: &Player, game: &Game, personality: u32) -> Vec<(i64, f32)> {
+    let due = u.enemy.pending.and_then(|(_, event, _)| game.personality_entry(personality, event).map(|e| (event, e.priority)));
+    u.enemy.queued.iter().map(|&(priority, event, _)| (event, priority)).chain(due).collect()
+}
+
 /// `pending_over`'s test on an enemy state, with `priority_of` an event's entry's priority (None: no entry).
 fn due_over(st: &State, priority: f32, priority_of: impl Fn(i64) -> Option<f32>) -> bool {
     let over = |event: i64| priority_of(event).is_some_and(|p| p > priority);
@@ -554,6 +562,10 @@ pub fn damaged(u: &mut Player, game: &Game, amount: f32, way: Vec3, null_attacke
     u.enemy.record.push((now, amount));
     let log = std::env::var("BF_ENEMY_LOG").is_ok();
     let personality = u.enemy.personality;
+    // (CBT_DAMAGED's case sends the brain EVT_DAMAGED for a hit that didn't kill, and the handler relays that message to the
+    // event-triggers listening to the character as it does every one, before the case below posts the events that follow it:
+    // #450, play_event_filter.rs. A lethal hit, a frozen brain and a controlled character return above)
+    alarm::relay(u, EVT_DAMAGED);
     // (a level character's brain knows an enemy when it has a contact, play_brain.rs; the test
     // map's NPCs when they have a hostile in sight: it aims at one this frame, or, set to fight, its
     // sensor holds a contact. The second matters when a goal holds the character's aim and fire off,
@@ -570,6 +582,9 @@ pub fn damaged(u: &mut Player, game: &Game, amount: f32, way: Vec3, null_attacke
         }
         return;
     };
+    // (the posted event comes back to the brain's own handler, which relays it to the event-triggers listening to the
+    // character: #450, play_event_filter.rs)
+    alarm::relay(u, event);
     let (event, entry) = if knows {
         if event == EVT_DAMAGE_HEAVY {
             u.enemy.record.clear();
@@ -589,6 +604,10 @@ pub fn damaged(u: &mut Player, game: &Game, amount: f32, way: Vec3, null_attacke
         if log {
             println!("t={now:.2} {}: {amount:.1} damage, no enemy known: EVT_DAMAGED_NO_ENEMIES -> EVT_USER2 {}", unit_name(u),
                      if user2.is_some() { "" } else { "(none)" });
+        }
+        // (the entry's spawn-event reaches the handler too, at its take in the game: here with the hit, the reaction's stand-in)
+        if user2.is_some() {
+            alarm::relay(u, EVT_USER2);
         }
         (EVT_USER2, user2)
     };

@@ -27,7 +27,12 @@
 //!    record's timeout (+0x8c, when not under 0 and +0x88 bit 1, which h_f1ab4905 clears) is counted down
 //!    and the goal ended once under 0 (0x3ac9b-0x3ace8), sending GOAL_FINISHED (23, its id the record's
 //!    place + 1) from the character (0x3ad36-0x3ad77; nothing in the data listens to it); an exit event
-//!    (+0x98) asks FUN_0004c970 with its filter (+0x9c) about the brain's queue (not modelled, see below).
+//!    (+0x98) asks FUN_0004c970 with its filter (+0x9c) about the brain's queue (`exit_test`, #450,
+//!    play_event_filter.rs): reached, the goal ends as at a timeout (GOAL_FINISHED, the record popped), or with
+//!    +0x88 bit 9 (h_142eee21, `unlocks`) it sets bit 8 instead (`Record::unlocked`): the record is no longer
+//!    tested, its timeout no longer counted, and the goal machine takes events again (the queue loop's test,
+//!    0x3b3bc-0x3b3e1: `Stack::holds` is false), the goal running on until something else replaces it, and only
+//!    a timeout that falls in the same step ends it (0x3ace8-0x3ad2e).
 //!  - **GOAL_ATTACK_SM_GUTTERBALL** (115; start 0x372e0, end 0x37310, update 0x37330: the goal holder's
 //!    vtable 0x3a47b8 +0x5e8 / +0x5ec / +0x5f0; `gutter_start`, `gutter_update`): the start needs the Roller,
 //!    FUN_000356b0(brain, index 4, group 3): an item of the inventory's group 3 at index 4 with a count; the
@@ -46,8 +51,15 @@
 //!    IDLE at a point, ATTACK, HOME_POINT_SET, THROW_GRENADE at a point ...) isn't run by the demo: its start
 //!    is taken as refused, so the record is popped and the next one tried (logged).
 //!
-//! Not modelled: the exit event's test (FUN_0004c970 reads the brain's queue, which the demo keeps per
-//! module: 12 of the 803 records have one, none of the goals the demo runs); GOAL_FINISHED's send (no
+//! The exit event (#450): 83 of the campaign's 803 records have one (counted from the levels' ai-triggers: EVT 4 on
+//! 21, 20 on 19, 59 on 11, 15 on 8, 14 and 49 on 7; the filter h_08267484 on 68, h_fe4bc988 on 13, h_13cd5faa on 2),
+//! none of them a goal the demo runs (IDLE, PATROL, PURSUE, SEER_PRAY, WORK_MOTION ...: their start is taken as
+//! refused and the record popped at once), so no level's script shows it; `BF_TEST_AI_GOALS` puts one on a
+//! GUTTERBALL or GROUNDSHAKE record. The queue it reads is play_event_filter.rs `Heap`: what the demo keeps of it
+//! in pieces. An unlocked record (`unlocks`, 12 records) isn't replaced by the brain's own goals in the demo
+//! (`think` stays on it while it runs): only `Stack::holds` lets a hit's reaction start.
+//!
+//! Not modelled: GOAL_FINISHED's send (no
 //! listener); `event` (0 on all 591); h_ee4ba31f / h_f6b6639a (false on all 591); brain+0x3c4 bit 1
 //! (h_0886701d false on 2 of the 591: the steering keeps its character stage); the hold mark the fire
 //! leaves after a push (char+0x834 bits 0 and 1, FUN_00129530 at 0x2049c7-0x2049ee: the brain stays on, so
@@ -55,12 +67,16 @@
 //! goals that would ask mode 0, which none the demo runs does. The Roller isn't drawn in the hand between
 //! the overlay's reach and its let-go (play_grenade.rs `hold_grenade` draws the controlled character's only).
 //!
-//! Test hooks: BF_BRAIN_LOG=1 (the push and its settings, each start, refusal, use, timeout and pop, the
-//! goal under ended and started again), BF_TRIGGER_LOG=1 (the trigger's OPERATE and whom it reaches),
+//! Test hooks: BF_BRAIN_LOG=1 (the push and its settings, each start, refusal, use, timeout, exit test and pop,
+//! the goal under ended and started again), BF_TRIGGER_LOG=1 (the trigger's OPERATE and whom it reaches),
 //! BF_GOAL_WATCH=<s> (the goal reads ATTACK_SM_GUTTERBALL (scripted) ...), and
-//! `BF_TEST_AI_GOALS=<s>,<name>,<goal>[:<timeout>][,<goal>...][;...]`: at s seconds the level character whose
-//! brain is named `name` (contains, any case) gets that goal list pushed as an ai-trigger with no settings of
-//! its own would push it (`BF_TRIGGER_FIRE` fires a level's own ai-trigger).
+//! `BF_TEST_AI_GOALS=<s>,<name>,<goal>[:<timeout>][@<exit>[/<filter>][/unlock]][,<goal>...][;...]`: at s seconds the
+//! level character whose brain is named `name` (contains, any case) gets that goal list pushed as an ai-trigger with
+//! no settings of its own would push it (`BF_TRIGGER_FIRE` fires a level's own ai-trigger). `@<exit>` gives the goal
+//! the exit event `exit` (an EVT_ number) with the filter `filter`: `ge` (h_08267484, the default: the front's priority
+//! at least the exit event's), `gt`, `le`, `lt` (the other three compares), `same` (h_118bf2e7) or `none`
+//! (h_fe4bc988: the queue holds the id); `unlock` sets the record's +0x88 bit 9. `BF_TEST_AI_GOALS=56,h_e4a66d22,115@49`
+//! has e23's Supermutant's bowl end on a heard shot.
 
 use bf_viewer::bf::character::Game;
 use bf_viewer::bf::level::Level;
@@ -106,6 +122,12 @@ struct Record {
     left: f32,
     /// GUTTERBALL's timer (holder+0x34): None while it isn't running
     timer: Option<f32>,
+    /// its exit event unlocked it (+0x88 bit 8, set from bit 9: `ScriptedGoal::unlocks`): the goal machine takes events
+    /// again and no longer tests its timeout or exit event
+    unlocked: bool,
+    /// what the last exit test read, for the log (one line when it changes): the queue's front priority and whether it
+    /// holds the exit event's id
+    seen: Option<(Option<f32>, bool)>,
 }
 
 /// A brain's scripted goals (`Goals::script`): the records the level's ai-triggers pushed on its goal stack
@@ -127,8 +149,6 @@ pub struct Stack {
     /// (+0x1c0 / +0x1c4), which the character's tick makes current (FUN_0014db60)
     selected: Option<(i64, i64)>,
     request: Option<(i64, i64)>,
-    /// the exit events already told (the log's: one line a record)
-    told_exit: bool,
 }
 
 /// What a frame of the scripted goals came to for `think`: whether the gun is up (the pound's skill motion
@@ -143,7 +163,7 @@ impl Stack {
     /// unlocked it (+0x88 bit 13 without bit 8: the goal machine takes no event, FUN_0003abe0 at
     /// 0x3b3bc-0x3b3e1), so a hit's reaction waits (play_enemies.rs `step`).
     pub fn holds(&self) -> bool {
-        self.goals.last().is_some_and(|r| r.started)
+        self.goals.last().is_some_and(|r| r.started && !r.unlocked)
     }
 
     /// The scripted goal on top, for BF_GOAL_WATCH and the log.
@@ -267,7 +287,7 @@ pub fn push(u: &mut Player, ai: &AiTrigger, by: &str, level: &Level, game: &Game
     let mut pushed = vec![];
     for (k, r) in ai.goals.iter().enumerate().rev().filter(|(_, r)| r.goal > 0) {
         st.goals.push(Record { rec: r.clone(), by: by.to_string(), place: k as i64 + 1, point: point(r.point), started: false, left: r.timeout,
-                               timer: None });
+                               timer: None, unlocked: false, seen: None });
         pushed.push(format!("{} {}{}{}", r.goal, goal_name(r.goal), if r.timeout >= 0.0 { format!(" timeout {}{}", r.timeout,
                     if r.untimed { " (not counted)" } else { "" }) } else { String::new() },
                     if r.point != 0 { format!(" at h_{:08x}", r.point) } else { String::new() }));
@@ -306,9 +326,11 @@ fn clear_events(u: &mut Player) {
 /// next one down is tried), its timeout counted (FUN_0003abe0), its update; a record done, failed or timed
 /// out is popped and the one under it started again. `Some` while a record holds the character this
 /// frame; `None` with none left, when the brain's own goal under them has been started again (the pound's
-/// toggle sent anew: take04).
+/// toggle sent anew: take04). `game` and `personality` (the brain's) give the priorities its exit events read
+/// (`exit_test`).
 #[allow(clippy::too_many_arguments)]
-pub fn run(m: &mut Player, cover: &mut cover::Cover, mut g: Option<&mut Graph>, kits: &[grenade::GrenadeKit], label: &str, dt: f32) -> Option<Busy> {
+pub fn run(m: &mut Player, cover: &mut cover::Cover, mut g: Option<&mut Graph>, kits: &[grenade::GrenadeKit], game: &Game, personality: u32, label: &str,
+           dt: f32) -> Option<Busy> {
     let log = log_on();
     // the inventory's update in the character's tick (FUN_0011caa0 -> FUN_0014cd10 -> FUN_0014db60): the
     // request becomes the current selection unless an item use holds the inventory (+0x1c8 bit 0, set by
@@ -349,31 +371,42 @@ pub fn run(m: &mut Player, cover: &mut cover::Cover, mut g: Option<&mut Graph>, 
                 continue;
             }
         }
-        // the step's timeout (FUN_0003abe0 at 0x3ac9b-0x3ace8): counted while +0x88 bit 1 (h_f1ab4905 clears it)
-        // and not under 0; the goal ends once it is under 0
-        let timed_out = {
-            let Some(r) = m.goals.script.goals.last_mut() else { break };
-            if !r.rec.untimed && r.left >= 0.0 && dt > COUNTED_DT {
-                r.left -= dt;
-                r.left < 0.0
-            } else {
-                false
-            }
+        // the step's timeout and exit event (FUN_0003abe0 at 0x3ac9b-0x3ad2e), skipped once an exit event has unlocked the
+        // record (+0x88 bit 8): the timeout is counted while +0x88 bit 1 (h_f1ab4905 clears it) and not under 0, the goal
+        // ending once it is under 0; an exit event (+0x98) asks FUN_0004c970, which ends the goal as the timeout does or,
+        // with +0x88 bit 9, unlocks it (bit 8) and leaves its end to a timeout that falls in the same step
+        let (timed_out, exit) = if top.unlocked { (false, false) } else {
+            let timed_out = {
+                let Some(r) = m.goals.script.goals.last_mut() else { break };
+                if !r.rec.untimed && r.left >= 0.0 && dt > COUNTED_DT {
+                    r.left -= dt;
+                    r.left < 0.0
+                } else {
+                    false
+                }
+            };
+            (timed_out, top.rec.exit_event != 0 && exit_test(m, game, personality, label))
         };
-        if timed_out {
+        if exit && top.rec.unlocks {
+            if let Some(r) = m.goals.script.goals.last_mut() {
+                r.unlocked = true;
+            }
             if log {
-                println!("t={:.2} brain {label}: {} ({}) timed out after {} s: GOAL_FINISHED {} from it (no trigger listens), popped",
-                         m.sim_time, goal_name(top.rec.goal), top.by, top.rec.timeout, top.place);
+                println!("t={:.2} brain {label}: {} ({}) reached its exit event {}: it unlocks the goal (+0x88 bit 8): the goal machine takes events again, the goal runs on", m.sim_time, goal_name(top.rec.goal), top.by, event_filter::name(top.rec.exit_event));
+            }
+        }
+        if timed_out || (exit && !top.rec.unlocks) {
+            if log {
+                if timed_out {
+                    println!("t={:.2} brain {label}: {} ({}) timed out after {} s: GOAL_FINISHED {} from it (no trigger listens), popped",
+                             m.sim_time, goal_name(top.rec.goal), top.by, top.rec.timeout, top.place);
+                } else {
+                    println!("t={:.2} brain {label}: {} ({}) reached its exit event {}: GOAL_FINISHED {} from it (no trigger listens), popped",
+                             m.sim_time, goal_name(top.rec.goal), top.by, event_filter::name(top.rec.exit_event), top.place);
+                }
             }
             pop(m);
             continue;
-        }
-        if top.rec.exit_event != 0 && !m.goals.script.told_exit {
-            m.goals.script.told_exit = true;
-            if log {
-                println!("t={:.2} brain {label}: {}'s exit event {} (filter h_{:08x}) isn't tested by the demo (FUN_0004c970)", m.sim_time,
-                         goal_name(top.rec.goal), top.rec.exit_event, top.rec.filter);
-            }
         }
         match update(m, kits, label, dt) {
             goals::Status::Running => {
@@ -404,11 +437,36 @@ pub fn run(m: &mut Player, cover: &mut cover::Cover, mut g: Option<&mut Graph>, 
 fn pop(m: &mut Player) {
     let st = &mut m.goals.script;
     st.goals.pop();
-    st.told_exit = false;
     if let Some(r) = st.goals.last_mut() {
         r.started = false;
         r.timer = None;
     }
+}
+
+/// FUN_0004c970 for the record on top (the goal machine's test at 0x3ad0c): whether its exit event is reached, over the heap of
+/// the brain with personality `personality` (play_event_filter.rs `Heap`: the demo's queues and what the rest of the brain
+/// holds). BF_BRAIN_LOG prints what it read each time that changes (the front's priority, whether the heap holds the exit
+/// event's id) and the answer.
+fn exit_test(m: &mut Player, game: &Game, personality: u32, label: &str) -> bool {
+    let Some(top) = m.goals.script.goals.last().cloned() else { return false };
+    let (exit, filter) = (top.rec.exit_event, top.rec.filter);
+    let heap = event_filter::heap(m, game, personality);
+    let (front, holds) = (heap.front(), heap.holds(exit));
+    let reached = event_filter::exit_reached(game, personality, &heap, filter, exit);
+    if log_on() && top.seen != Some((front, holds)) {
+        let what = if filter == EVENT_FILTER_NONE || filter == event_filter::FILTER_SAME {
+            format!("the queue {} the exit event's id", if holds { "holds" } else { "doesn't hold" })
+        } else {
+            format!("the queue's front {}, the exit event's {}", front.map_or("is none (empty)".to_string(), |f| format!("is {f}")),
+                    game.personality_entry(personality, exit).map_or("none (no entry)".to_string(), |e| e.priority.to_string()))
+        };
+        println!("t={:.2} brain {label}: {}'s exit event {} (filter h_{filter:08x}): {what}: {}", m.sim_time, goal_name(top.rec.goal), event_filter::name(exit),
+                 if reached { "reached" } else { "not reached" });
+    }
+    if let Some(r) = m.goals.script.goals.last_mut() {
+        r.seen = Some((front, holds));
+    }
+    reached
 }
 
 /// The end of the brain's own goal a record covers or a pop ends (the goal table's +0x10): the cover goal's
@@ -581,7 +639,29 @@ fn use_roller(m: &mut Player, kit: usize, kits: &[grenade::GrenadeKit], label: &
     }
 }
 
-/// BF_TEST_AI_GOALS=<s>,<name>,<goal>[:<timeout>][,<goal>...][;...]: at s seconds (the controlled character's
+/// BF_TEST_AI_GOALS's exit part, `<event>[/<filter>][/unlock]` (after a goal's `@`): the exit event's EVT_ number and its
+/// filter, `ge` (h_08267484, the default), `gt` (h_1eab5bc9), `le` (h_13cd5faa), `lt` (h_fc443c28), `same` (h_118bf2e7) or `none`
+/// (h_fe4bc988); `unlock` sets the record's bit 9. None for a spec it can't read.
+fn exit_spec(spec: &str, rec: &mut ScriptedGoal) -> Option<()> {
+    let mut words = spec.split('/');
+    rec.exit_event = words.next()?.trim().parse().ok()?;
+    rec.filter = event_filter::FILTER_AT_LEAST;
+    for word in words {
+        match word.trim().to_ascii_lowercase().as_str() {
+            "ge" => rec.filter = event_filter::FILTER_AT_LEAST,
+            "gt" => rec.filter = event_filter::FILTER_OVER,
+            "le" => rec.filter = event_filter::FILTER_AT_MOST,
+            "lt" => rec.filter = event_filter::FILTER_UNDER,
+            "same" => rec.filter = event_filter::FILTER_SAME,
+            "none" => rec.filter = EVENT_FILTER_NONE,
+            "unlock" => rec.unlocks = true,
+            _ => return None,
+        }
+    }
+    Some(())
+}
+
+/// BF_TEST_AI_GOALS=<s>,<name>,<goal>[:<timeout>][@<exit>[/<filter>][/unlock]][,<goal>...][;...]: at s seconds (the controlled character's
 /// clock) the level character whose brain is named `name` (`Brain::label`, contains, any case) gets the goal
 /// list pushed (`push`) as an ai-trigger with no settings of its own would push it: each goal with its timeout
 /// (-1, none, when not given), no world point. Each entry once.
@@ -599,8 +679,13 @@ fn goals_hook(player: Res<Player>, mut squad: ResMut<Squad>, map: Res<MapLevel>,
         }
         done.push(k);
         let goals: Vec<ScriptedGoal> = parts[2..].iter().filter_map(|g| {
-            let (id, timeout) = g.split_once(':').map_or((*g, None), |(a, b)| (a, b.parse::<f32>().ok()));
-            Some(ScriptedGoal { goal: id.parse().ok()?, timeout: timeout.unwrap_or(-1.0), filter: EVENT_FILTER_NONE, ..Default::default() })
+            let (head, exit) = g.split_once('@').map_or((*g, None), |(a, b)| (a, Some(b)));
+            let (id, timeout) = head.split_once(':').map_or((head, None), |(a, b)| (a, b.parse::<f32>().ok()));
+            let mut rec = ScriptedGoal { goal: id.parse().ok()?, timeout: timeout.unwrap_or(-1.0), filter: EVENT_FILTER_NONE, ..Default::default() };
+            if let Some(exit) = exit {
+                exit_spec(exit, &mut rec)?;
+            }
+            Some(rec)
         }).collect();
         let ai = AiTrigger { command: -1, alignment: -1, avoid: true, goals, ..Default::default() };
         let want = name.to_ascii_lowercase();
@@ -619,7 +704,7 @@ mod tests {
     /// A level character with a brain-less goal stack: the records as `push` lays them.
     fn record(goal: i64, timeout: f32, untimed: bool, place: i64) -> Record {
         Record { rec: ScriptedGoal { goal, timeout, untimed, ..Default::default() }, by: "test".into(), place, point: None, started: false,
-                 left: timeout, timer: None }
+                 left: timeout, timer: None, unlocked: false, seen: None }
     }
 
     /// The numbers of the goal (the GOAL_ table 0x3bcbb4: 115) and its item (FUN_000356b0's 4 and 3), the
@@ -665,6 +750,31 @@ mod tests {
         pop(&mut u);
         let r = u.goals.script.goals.last().unwrap();
         assert_eq!((r.rec.goal, r.started, r.left, r.timer), (44, false, 2.5, None));
+    }
+
+    /// The hook's exit part: an EVT_ number with the data's usual filter (h_08267484) unless one is named, and the unlock word.
+    #[test]
+    fn the_hooks_exit_spec_reads() {
+        let read = |spec: &str| {
+            let mut r = ScriptedGoal::default();
+            exit_spec(spec, &mut r).map(|_| (r.exit_event, r.filter, r.unlocks))
+        };
+        assert_eq!(read("49"), Some((49, event_filter::FILTER_AT_LEAST, false)));
+        assert_eq!(read("20/gt/unlock"), Some((20, event_filter::FILTER_OVER, true)));
+        assert_eq!(read("4/none"), Some((4, EVENT_FILTER_NONE, false)));
+        assert_eq!(read("4/same"), Some((4, event_filter::FILTER_SAME, false)));
+        assert_eq!(read("x"), None);
+        assert_eq!(read("49/bogus"), None);
+    }
+
+    /// An unlocked record no longer holds the character (the goal machine takes events again), a started locked one does.
+    #[test]
+    fn an_unlocked_record_lets_events_through() {
+        let mut u = Player::new(3);
+        u.goals.script.goals.push(Record { started: true, ..record(115, -1.0, false, 1) });
+        assert!(u.goals.script.holds());
+        u.goals.script.goals.last_mut().unwrap().unlocked = true;
+        assert!(!u.goals.script.holds());
     }
 
     /// The selection the use reads: a request becomes current in the inventory's update unless an item use

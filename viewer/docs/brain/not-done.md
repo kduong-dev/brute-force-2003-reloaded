@@ -108,4 +108,7 @@
   the take's sampling, without the game's ~0.15 s reaction lag (not traced).
 * Of the scripted goals (#428, [scripted-goals.md](scripted-goals.md)): every goal of the ai-triggers' lists but
   GUTTERBALL and GROUNDSHAKE (taken as refused: PURSUE, SURPRISE, IDLE and TURN to a point, ATTACK, THROW_GRENADE
-  at a point ...), the exit events, GOAL_FINISHED's send, the hold mark, and take04's first bowl's pace.
+  at a point ...), GOAL_FINISHED's send, the hold mark, and take04's first bowl's pace. The exit events and the
+  event-triggers' filters (#450) are done but for the limits in [event-filters.md](event-filters.md) ("Not done"): the
+  throw's and the fallback's posts aren't in the queue the filters read, EVT_ENEMY_SEEN comes at a target's first frame, and an
+  unlocked scripted goal isn't replaced by the events taken over it.

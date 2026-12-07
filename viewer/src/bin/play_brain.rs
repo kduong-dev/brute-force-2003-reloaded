@@ -1533,6 +1533,12 @@ impl Brain {
     pub fn target(&self) -> Option<Who> {
         self.target
     }
+
+    /// Its personality (the placement's wingman one for a follower, else its freewill one): what the level scripts'
+    /// filters read the priorities of (play_event_filter.rs, #450).
+    pub fn personality(&self) -> u32 {
+        self.personality
+    }
 }
 
 /// Whether BF_BRAIN_LOG is set.
@@ -1661,6 +1667,12 @@ pub fn attacked(u: &mut Player, by: Who, hit: bool) {
     }
     let me = u.who();
     let knows = !u.sensor.contacts.is_empty();
+    // (a near miss is the message EVT_SHOT_AT, which the brain's handler relays to the event-triggers listening to the
+    // character first, 0x3dd57-0x3dd80: #450. A hit's EVT_DAMAGED is relayed where the damage handler runs, play_enemies.rs
+    // `damaged`)
+    if !hit && by != me {
+        alarm::relay(u, personality::EVT_SHOT_AT);
+    }
     if u.brain.is_none() {
         if by != me && u.in_squad() {
             u.command.post(if hit { personality::EVT_DAMAGED } else { personality::EVT_SHOT_AT });
@@ -1845,6 +1857,8 @@ fn first_known(m: &mut Player, b: &mut Brain, game: &Game, who: Who, how: &str) 
     if std::mem::replace(&mut b.first_known, true) {
         return;
     }
+    // (the handler relays it to the event-triggers listening to the character whatever the personality makes of it: #450)
+    alarm::relay(m, alert::EVT_FIRST_ENEMY_KNOWN);
     let entry = game.personality_entry(b.personality, alert::EVT_FIRST_ENEMY_KNOWN);
     if log_on() {
         println!("t={:.2} brain {}: EVT_FIRST_ENEMY_KNOWN (88) about {who:?}, once a life (brain+0x3c4 bit 5; {how}): {}", m.sim_time, b.label,
@@ -1886,7 +1900,7 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     // which wait under them (the goal machine takes no event meanwhile: their +0x88 bit 13) and start again
     // when the last is gone. GUTTERBALL stands and fires nothing; the scripted pound is the pound's
     let mut graph = graph;
-    if let Some(busy) = ai_triggers::run(m, &mut b.cover, graph.as_deref_mut(), kits, &b.label, dt) {
+    if let Some(busy) = ai_triggers::run(m, &mut b.cover, graph.as_deref_mut(), kits, game, b.personality, &b.label, dt) {
         let mut npc = m.npc.unwrap_or(testtools::Npc { id: 0, fight: true, face: m.yaw, follow: false });
         npc.face = m.yaw;
         m.npc = Some(npc);
@@ -1960,6 +1974,8 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     if known == 0 && !toward {
         fight_ended(m, &mut b.cover, graph.as_deref_mut());
     }
+    // (what the rest of its heap holds, kept for the scripts' filters to read: play_event_filter.rs)
+    alarm::note_rest(m, alert::holds(m), toward, known > 0, b.go_home);
     let called = alarm::run(m, graph.as_deref_mut(), game, b.personality, &b.leash, &mut b.cover, alarm::outrank(alert::holds(m), toward, known > 0, b.go_home),
                             everyone, &b.label, dt);
     b.learned.extend(called.learned);

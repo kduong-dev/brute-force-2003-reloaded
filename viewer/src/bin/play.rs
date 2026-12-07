@@ -1635,6 +1635,8 @@ mod hearing;
 mod special_goals;
 #[path = "play_ai_triggers.rs"]
 mod ai_triggers;
+#[path = "play_event_filter.rs"]
+mod event_filter;
 #[path = "play_demo_music.rs"]
 mod demo_music;
 #[path = "play_sound_classes.rs"]

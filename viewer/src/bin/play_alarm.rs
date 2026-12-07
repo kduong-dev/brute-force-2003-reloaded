@@ -307,6 +307,14 @@ pub struct State {
     out: Vec<Post>,
     inbox: Vec<Call>,
     queue: Vec<Queued>,
+    /// what the rest of the brain's event heap holds besides `queue`, as `think` last told `run` (`note_rest`): the base
+    /// goal's EVT_BASE, the fight's EVT_ENEMY_SEEN, EVT_PAST_HOME_AREA, EVT_RETURN_HOME, GOAL_ALERT's event, each with its
+    /// priority (`rest`). Empty before the brain's first step. What a level script's filter reads (#450, play_event_filter.rs)
+    rest: Vec<(i64, f32)>,
+    /// the events the brain's message handler (0x3dce0) relayed to the event-triggers listening to its character since the
+    /// frame's `ai_events` took them (#450): the number of each event it was handed, in the order it came (`relay`,
+    /// `take_relayed`)
+    relayed: Vec<i64>,
     goal: Option<Goal>,
     /// the point INVESTIGATE_GUARD's start last took (brain+0x65c), stored once the new point passed its tests and is
     /// under 80 m off (0x34161)
@@ -383,21 +391,72 @@ fn event_name(event: i64) -> String {
     }
 }
 
-/// The priority of the highest event the rest of the brain holds queued, for `run`'s `outrank`: EVT_FIRST_ENEMY_KNOWN's
-/// while GOAL_ALERT runs or waits to be taken (`alert`: h_e399930f's 26, #389, play_alert.rs `holds`), PATH_TOWARD_HOME's
-/// EVT_PAST_HOME_AREA (84, 20.19), the fight's EVT_ENEMY_SEEN (4, 18: "constantly updated to be pri 18 if sight is
-/// kept"), a walk home's EVT_RETURN_HOME (31, 1.5), else EVT_BASE's (3, 1.0): the `default` entries.
+/// EVT_BASE (3, the EVT_ name table 0x3bdb9c): the event every brain's base goal draws from, which stays in its heap while
+/// the goal runs (the base goal never pops): `default`'s entry at priority 1.
+pub const EVT_BASE: i64 = 3;
+/// EVT_PAST_HOME_AREA (84): GOAL_PATH_TOWARD_HOME's event (play_goals.rs), `default`'s entry at 20.19.
+const EVT_PAST_HOME_AREA: i64 = 84;
+
+/// The events the rest of the brain holds in its heap besides the calls' queue, each with its priority: GOAL_ALERT's
+/// EVT_FIRST_ENEMY_KNOWN while it runs or waits to be taken (`alert`: h_e399930f's 26, #389, play_alert.rs `holds`),
+/// PATH_TOWARD_HOME's EVT_PAST_HOME_AREA (84, 20.19), the fight's EVT_ENEMY_SEEN (4, 18: "constantly updated to be pri 18
+/// if sight is kept"), a walk home's EVT_RETURN_HOME (31, 1.5), and always EVT_BASE's (3, 1.0): the `default` entries. The
+/// highest is `outrank`; what a level script's filter reads of the brain (#450, play_event_filter.rs) is all of them.
+pub fn rest(alert: Option<f32>, past_home: bool, fighting: bool, go_home: bool) -> Vec<(i64, f32)> {
+    let mut held = vec![(EVT_BASE, 1.0)];
+    if go_home {
+        held.push((EVT_RETURN_HOME, 1.5));
+    }
+    if fighting {
+        held.push((goals::EVT_ENEMY_SEEN, 18.0));
+    }
+    if past_home {
+        held.push((EVT_PAST_HOME_AREA, 20.19));
+    }
+    if let Some(a) = alert {
+        held.push((alert::EVT_FIRST_ENEMY_KNOWN, a));
+    }
+    held
+}
+
+/// The priority of the highest event the rest of the brain holds queued, for `run`'s `outrank` (`rest`'s highest).
 pub fn outrank(alert: Option<f32>, past_home: bool, fighting: bool, go_home: bool) -> f32 {
-    let rest = if past_home {
-        20.19
-    } else if fighting {
-        18.0
-    } else if go_home {
-        1.5
+    rest(alert, past_home, fighting, go_home).iter().fold(0.0, |top, r| top.max(r.1))
+}
+
+/// Keeps what the rest of the brain holds as `think` sees it this step (`rest`), for a level script's filter to read
+/// (`held`).
+pub fn note_rest(m: &mut Player, alert: Option<f32>, past_home: bool, fighting: bool, go_home: bool) {
+    m.goals.alarm.rest = rest(alert, past_home, fighting, go_home);
+}
+
+/// The events `u`'s brain's heap holds as the demo keeps them, with their priorities (the personality `personality`'s
+/// entries, FUN_0003a990): the calls queued, the ones delivered and waiting to join them (the game's handler has queued
+/// them at the delivery), and the rest of the brain (`rest`: EVT_BASE alone before its first step). What FUN_0004c800 and
+/// FUN_0004c970 read of the queue (#450, play_event_filter.rs).
+pub fn held(u: &Player, game: &Game, personality: u32) -> Vec<(i64, f32)> {
+    let st = &u.goals.alarm;
+    let mut held: Vec<(i64, f32)> = st.queue.iter().map(|q| (q.event, q.priority)).collect();
+    held.extend(st.inbox.iter().filter_map(|c| game.personality_entry(personality, c.event).map(|e| (c.event, e.priority))));
+    if st.rest.is_empty() {
+        held.push((EVT_BASE, 1.0));
     } else {
-        1.0
-    };
-    alert.map_or(rest, |a| a.max(rest))
+        held.extend(st.rest.iter().copied());
+    }
+    held
+}
+
+/// The message handler relays `event` to the event-triggers listening to `u`'s character (0x3dd57-0x3dd80: FUN_001fe440,
+/// before the mode test and before the event is queued): kept here until the frame's `ai_events` (play_hints.rs) hands
+/// it to them. Called wherever the demo hands a brain an event (a call, a heard noise, an entry's spawn, the damage
+/// events, EVT_FIRST_ENEMY_KNOWN). A level without triggers drops them at once.
+pub fn relay(u: &mut Player, event: i64) {
+    u.goals.alarm.relayed.push(event);
+}
+
+/// The events relayed since the last call, in order (`relay`).
+pub fn take_relayed(u: &mut Player) -> Vec<i64> {
+    std::mem::take(&mut u.goals.alarm.relayed)
 }
 
 /// What a subject is, for the log.
@@ -530,6 +589,7 @@ pub fn long(m: &mut Player, subject: Subject, why: &'static str, label: &str) {
 /// inbox (FUN_0004b8f0), taken at its next step as a call is.
 pub fn hear(r: &mut Player, event: i64, subject: Subject, from: Who) {
     r.goals.alarm.inbox.push(Call { event, subject, from, at: r.sim_time });
+    relay(r, event);
 }
 
 /// The events waiting in `r`'s brain's inbox, in the order they came, and what each is about (the tests of
@@ -587,6 +647,7 @@ pub fn deliver(squad: &mut [Player], graph: Option<&Graph>) {
                 }
             } else {
                 r.goals.alarm.inbox.push(Call { event: post.event, subject: post.subject, from: post.from, at: r.sim_time });
+                relay(r, post.event);
                 told.push(format!("{who} {d:.1} m"));
             }
         }
@@ -904,6 +965,8 @@ fn spawn(m: &mut Player, entry: &EventEntry, ev: &Queued, out: &mut Out, label: 
         } else {
             m.goals.alarm.inbox.push(Call { event: s, subject: ev.subject, from: ev.from, at: now });
         }
+        // (the posted event reaches the brain's own handler either way: the relay to the scripts, #450)
+        relay(m, s);
         if log {
             println!("t={now:.2} brain {label}: {} spawns {}", event_name(ev.event), event_name(s));
         }
@@ -1198,6 +1261,34 @@ mod tests {
         assert!(((above - me).normalize().dot((prev - me).normalize()) - 0.51).abs() < 0.01, "the 3D cosine is 0.51");
         assert_eq!(guard_refuses(me, above, prev), Some("it is on nearly the same bearing as the last point it turned to"));
         assert!(guard_refuses(me, Vec3::new(0.0, 12.0, 0.0), prev).is_none(), "straight up has no bearing");
+    }
+
+    /// What the rest of the brain holds (the `default` entries): EVT_BASE always, and the walk home's, the fight's,
+    /// PATH_TOWARD_HOME's and GOAL_ALERT's events with their priorities; `outrank` is the highest of them (what it was before
+    /// #450 listed them: 1, 1.5, 18, 20.19, GOAL_ALERT's own).
+    #[test]
+    fn the_rest_of_the_brain_is_listed_with_its_priorities() {
+        assert_eq!(rest(None, false, false, false), vec![(EVT_BASE, 1.0)]);
+        assert_eq!(rest(None, false, false, true), vec![(EVT_BASE, 1.0), (EVT_RETURN_HOME, 1.5)]);
+        assert_eq!(rest(None, false, true, false), vec![(EVT_BASE, 1.0), (goals::EVT_ENEMY_SEEN, 18.0)]);
+        assert_eq!(rest(Some(26.0), true, true, true).len(), 5);
+        assert_eq!(outrank(None, false, false, false), 1.0);
+        assert_eq!(outrank(None, false, false, true), 1.5);
+        assert_eq!(outrank(None, false, true, true), 18.0);
+        assert_eq!(outrank(None, true, true, true), 20.19);
+        assert_eq!(outrank(Some(26.0), false, false, false), 26.0);
+    }
+
+    /// The brain's handler hands each message to the event-triggers as it takes it (0x3dd57-0x3dd80): a heard noise is
+    /// relayed as it joins the inbox, the relays are kept in the order they came and taken once.
+    #[test]
+    fn a_heard_noise_is_relayed_once() {
+        let mut u = Player::new(3);
+        hear(&mut u, 48, Subject::Contact(Who::Squad(3)), Who::Squad(3));
+        relay(&mut u, 52);
+        assert_eq!(waiting(&u).len(), 1, "the noise joined the inbox");
+        assert_eq!(take_relayed(&mut u), vec![48, 52]);
+        assert!(take_relayed(&mut u).is_empty());
     }
 
     /// An event for the queue tests: its id, priority and whether its decay is the one-shot 86.86.

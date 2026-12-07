@@ -29,7 +29,9 @@ and take04 of todo/132-mutants.
   isn't under 0, over a frame longer than FLT_EPSILON, and the goal ended once it is under 0
   (0x3ac9b-0x3ace8): the character then sends GOAL_FINISHED (23, its id the record's place + 1) to the
   triggers listening to it (0x3ad36-0x3ad77) and the record pops; an exit event ends it (or, with bit 9,
-  unlocks it: bit 8) when FUN_0004c970's test of the brain's queue with the filter passes (0x3acea-0x3ad2e).
+  unlocks it: bit 8) when FUN_0004c970's test of the brain's queue with the filter passes (0x3acea-0x3ad2e;
+  since #450 modelled: [event-filters.md](event-filters.md)). The block is skipped for a goal whose class has bit 5
+  (FUN_000560c0's table: GUTTERBALL and GROUNDSHAKE are class 2, so their exit is tested).
 * **GOAL_ATTACK_SM_GUTTERBALL** (115; the goal holder's vtable 0x3a47b8 +0x5e8 start 0x372e0, +0x5ec end
   0x37310, +0x5f0 update 0x37330): **start**, FUN_000356b0(brain, index 4, group 3): an item in the inventory's
   group 3 at index 4 (the Roller h_fba7c475: group-type 3, h_e5f51266 4) with a count, else refused.
@@ -80,10 +82,13 @@ and take04 of todo/132-mutants.
 
 ### Test hooks
 
-* `BF_TEST_AI_GOALS=<s>,<name>,<goal>[:<timeout>][,<goal>...][;...]`: at s seconds the level character whose
-  brain is named `name` (contains, any case; BF_BRAIN_LOG's names, the spawn copies' `h_xxxxxxxx`) gets that
-  goal list pushed as an ai-trigger with no settings would push it: `BF_TEST_AI_GOALS=56,h_e4a66d22,115` has
-  e23's Supermutant bowl a Roller.
+* `BF_TEST_AI_GOALS=<s>,<name>,<goal>[:<timeout>][@<exit>[/<filter>][/unlock]][,<goal>...][;...]`: at s seconds the
+  level character whose brain is named `name` (contains, any case; BF_BRAIN_LOG's names, the spawn copies'
+  `h_xxxxxxxx`) gets that goal list pushed as an ai-trigger with no settings would push it: `BF_TEST_AI_GOALS=56,h_e4a66d22,115`
+  has e23's Supermutant bowl a Roller. `@<exit>` gives the goal the exit event `exit` (an EVT_ number) with the filter
+  `ge` (h_08267484, the default: the front of the brain's queue at least as important as the exit event), `gt`, `le`, `lt`,
+  `same` or `none`, and `/unlock` the unlock bit (#450, [event-filters.md](event-filters.md): `115:30@49` ends on a heard shot,
+  not on a footstep).
 * `BF_BRAIN_LOG=1`: the push and the trigger's settings, each start (and refusal), the use (or why nothing
   is set down), the timeout, each pop, the brain's own goals ended and started again ("GOAL_ATTACK_SM_GROUNDSHAKE
   starts again from under the scripted goal"). `BF_GOAL_WATCH` reads "ATTACK_SM_GUTTERBALL (scripted)".
@@ -156,7 +161,8 @@ and take04 of todo/132-mutants.
   skill's factors are 1.0); and its first GUTTERBALL lasted 1.96 s (the use came ~0.95 s after the start, over a
   DODGE_SHORT_LEFT): the selection's wait (+0x1c8 bit 0 held by something the demo doesn't have) isn't traced. The
   demo's first lasts 1.07 s like the rest.
-* **The exit event** (FUN_0004c970 asks the brain's queue: 12 records have one, none the demo runs), **GOAL_FINISHED**
+* **The exit event** (#450, [event-filters.md](event-filters.md): FUN_0004c970 asks the brain's queue; 83 of the 803 records
+  have one, none of a goal the demo runs, so only `BF_TEST_AI_GOALS` shows it), **GOAL_FINISHED**
   (sent from the character at a timeout or exit end: nothing in the data listens), the fire's **hold mark** (char+0x834
   bits 0 and 1 after a push: an AI character's brain stays on; a player's character would lose its controller, which
   the demo's controlled character, with no brain to push to, can't show), **brain+0x3c4 bit 1** (h_0886701d false on

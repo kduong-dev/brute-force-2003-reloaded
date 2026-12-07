@@ -127,6 +127,11 @@ mutants made deaf and blind with the hooks below: the takes froze them; the reci
 | the whole CLOSE (take08) | above | above |
 | a grenade (take20) | the 9 to the Ugly alone (the blast's 50 m), its re-post from Tex at 80 m to listeners 56-67 m off, one bark at the delivery, then PURSUE 0.94 s, 1.7 m toward Tex | the 9 to the Ugly alone, 47.2 m off (the grenade rolled down the slope, 37 m out), its re-post from Tex at 80 m heard 2.4-64 m off, its 48 queued before its 9 and one bark, then GOAL_ALERT (Tex identified 2.4 m off) |
 
+**The level scripts hear it too** (#450, [event-filters.md](event-filters.md)): the brain's handler relays every event it gets to
+the event-triggers listening to its character, and an event-trigger's filter (and a scripted goal's exit event) reads the
+priorities of the events in the brain's personality: e23's hearing trigger (event 48, h_08267484) fires on the first heard shot
+(48 at 13) and not on a footstep (52 at 9), and the tutorial's event156 (49 at 10) on any event at least that important.
+
 **Not done, or a guess:** the look left and right (GUARD's states 0 and 1, never reached: take07-09's state byte reads only 0
 and 2), the cautious idle QG_RESET_CAUTIOUS_IDLE_TIMER starts (char+0x578 = 20 s of the motion set's `cautious-idle`, the idle
 pick 0x116ea0: the demo's enemies stand in their default motion, and the idle pick is the idle variations' work), a missile's

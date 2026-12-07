@@ -109,14 +109,18 @@ doesn't blink. take09 and take11 show it alone.
   the table 0x3bdb9c) and `event-filter` (+0x44; h_fe4bc988, none, by its constructor). An
   object's AI events reach the event-triggers that list it (FUN_001fe440: kind 0x1a only, as
   signal 17 with the object as the subject and the number at the event's +0x14); the handler
-  (0x202dd0) passes one whose number is its `event-id` (FUN_0004c800: with no filter the numbers
-  only) to its targets as EVENT_MATCH and disables itself.
+  (0x202dd0) passes one that FUN_0004c800 accepts to its targets as EVENT_MATCH and disables itself: with no
+  filter the event's number must be its `event-id`, with the others the priorities of the two in the first
+  listed object's brain are compared ([brain/event-filters.md](brain/event-filters.md), #450).
 * **EVT_HEALTH_PCT_75, _50, _25** (57, 56, 55): a character's damage (FUN_00115f90, at
   0x116180) posts each when its health, in whole percent of its most, falls from at least 75, 50
   or 25 to under it. The tutorial's event486 hears EVT_HEALTH_PCT_25 about Tex: EVENT_MATCH shows "[Black] to
   use Medkit.", enables the four Black gates and starts timer510 (10 s), which clears it.
-* **EVT_SOUND_ENEMY_NOISE** (49): event156 hears it about the second building's guards (filter
-  h_08267484, which compares two values of the object's brain: FUN_0003a990, not traced).
+* **EVT_SOUND_ENEMY_NOISE** (49), event 49 at 10 in `default`: event156 (filter h_08267484: the larger of the first
+  guard's queue front and the event's priority at least 10) hears **any event at least that important** about the
+  second building's guards: the first that sees Tex (EVT_ENEMY_SEEN, 18: the stub's moment, 1.13 s into the staging in
+  [brain/event-filters.md](brain/event-filters.md)), a heard shot (13) or an alarm (14.3), not a footstep (9). Since #450
+  the demo relays the brains' real events to the triggers instead of posting a 49.
 
 ### The tutorial panels (menu-triggers)
 
@@ -212,8 +216,9 @@ shows skips it: the plate disables timer464, starts timer391 and clears the co-o
   count only while the mouse is captured (the click that captures it doesn't fire).
 * **The AI events** are posted by `ai_events` each frame, before the triggers' frame, from the
   characters the triggers know by name (the player, the squad, the spawn copies): the health
-  marks against last frame's. EVT_SOUND_ENEMY_NOISE is **a stub**: posted for a character the
-  player doesn't control the frame it starts to see a hostile or is hurt.
+  marks against last frame's, EVT_ENEMY_SEEN the frame a character the player doesn't control gets a target
+  and the events their brains relayed (the noises they heard, the calls, the damage events, the near misses ...,
+  #450: [brain/event-filters.md](brain/event-filters.md)).
 * **The panels** are drawn from game-options' data (`bf/menus.rs`: menus, items, styles and
   picture sets), their texts wrapped by the body font records' own advances, so the lines break
   where the takes' do. The words are the body font's own glyphs (#241), drawn as the end screen
@@ -275,8 +280,8 @@ BF_MAP=tutorial BF_HINT_LOG=1 BF_TEST_GOTO=57.5,68.22,57.5,68.22 BF_TEST_FALL=37
 * **Black uses no Medkit** (B only clears the Medkit hint); START opens the pause menu (#40) and
   its gate on the one press. The input triggers' `controller` isn't read, as in the code: player 1's A
   opens the co-op hint's gates too (no take shows it either way).
-* **EVT_SOUND_ENEMY_NOISE** is a stub (the game's noise sources aren't traced), and event156's
-  filter h_08267484 is taken as passing.
+* **The event-triggers' queue** is the demo's pieces of it, and EVT_ENEMY_SEEN comes at the target's first frame only
+  ([brain/event-filters.md](brain/event-filters.md), "Not done").
 * **The icon cells' bottom row.** A glyph line's icon cells (`layout_width`) are the record's rects,
   which end at row 393.17 of the icon atlas (`ICON_GLYPHS`: A to G), and Bevy's bilinear filter at
   1.5 px a unit pulls about a third of the next row into the node's last pixel row: a faint 1 px dash

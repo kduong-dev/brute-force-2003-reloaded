@@ -22,5 +22,8 @@
   disarm, #145, would take them). {iD 0, the taker as the subject, data -1}, as FUN_0011c170 posts
   it (0x11c3b7-0x11c3db) and the grab_weapon event.
 * **AI events** (RESERVE_4EVT, 17): a character's EVT_ events (its health under 75, 50 and 25
-  percent of its most; EVT_SOUND_ENEMY_NOISE as a stub) to the event-triggers listening to it
-  only (FUN_001fe440), with the character as the subject (#224, play_hints.rs `ai_events`).
+  percent of its most; since #450 every event its brain's handler relays: the noises it heard, the calls, the damage
+  events, EVT_ENEMY_SEEN when it gets a target ...) to the event-triggers listening to it
+  only (FUN_001fe440), with the character as the subject (#224, play_hints.rs `ai_events`). A trigger with an
+  `event-filter` other than the default reads the priorities of the event and of its first object's brain's queue
+  (FUN_0004c800: [brain/event-filters.md](../brain/event-filters.md)).
