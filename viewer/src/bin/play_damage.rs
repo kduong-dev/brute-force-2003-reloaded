@@ -683,8 +683,10 @@ impl Hit {
             return;
         }
         let victim = format!("{}{}", unit_name(u), u.npc.map_or(String::new(), |n| format!(" (NPC {})", n.id)));
-        // (a turret's bolt: the turret, which the player whose body `by` is runs)
-        let by = self.by.map_or("-".into(), |w| if self.turret { format!("the turret {} runs", who_name(w, game)) } else { who_name(w, game) });
+        // (a turret's bolt: the turret, which the player whose body `by` is runs; a turret on its own
+        // AI has no `by`)
+        let by = self.by.map_or(if self.turret { "a turret on its own".into() } else { "-".into() },
+                                |w| if self.turret { format!("the turret {} runs", who_name(w, game)) } else { who_name(w, game) });
         let mut s = format!("t {now:.2}: {by} -> {victim}: {} {:.2}", self.kind, self.base);
         if self.skill != 1.0 {
             s += &format!(" x the shooter's skill {:.2}", self.skill);

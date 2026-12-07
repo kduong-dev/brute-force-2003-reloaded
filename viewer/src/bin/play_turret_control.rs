@@ -67,8 +67,11 @@
 //! by `place_view`: FUN_00178c10 gives a camera whose target isn't a character the camera's own
 //! transform), so the turret's shots, 86 m from e05's console, are heard.
 //!
-//! Not here: Y's reprogram and self-destruct (#479), the turret's own AI,
-//! which the take-over turns off and the end back on (#480), the squad's doings meanwhile. Nor
+//! The turret's own AI (#480, play_turret_ai.rs) is off while a session runs (the take-over clears
+//! `TurretAim::ai`; the AI drops its target and aim point) and back on at the end, with its timers at 0
+//! (0x22acf0) and its weapon taken from what the session gave back.
+//!
+//! Not here: Y's reprogram and self-destruct (#479), the squad's doings meanwhile. Nor
 //! what still keys to the body (docs/play/turrets.md, "Readers that key to the body"): the blasts'
 //! and effects' shakes measure from the body's camera and the body; the systems in Update after
 //! `follow_camera` see the body's camera, which `place_view` replaces later in the frame
@@ -408,8 +411,9 @@ fn take(ctl: &mut TurretControl, r: &triggers::TurretTake, list: &mut ControlQue
 /// hides the object, alive, and marks its breakable gone (`Arena::is_gone`, play_triggers.rs), as
 /// `Turrets::targets` reads it. The game's object is gone then, its handle null: the controller's
 /// update finds no item (0x144fc0) and a turret-trigger finds no object (0x200ff1). A broken
-/// turret's entity is despawned instead (play_scenery.rs).
-fn gone(t: &Turret) -> bool {
+/// turret's entity is despawned instead (play_scenery.rs). The turret's own AI (play_turret_ai.rs) runs
+/// nothing for such a turret either.
+pub(super) fn gone(t: &Turret) -> bool {
     t.breakable.zip(world::arena()).is_some_and(|(b, a)| a.is_gone(b))
 }
 
