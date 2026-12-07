@@ -56,33 +56,41 @@
 //! rarely. An entry is **inserted** by FUN_00056e40 (from FUN_00056fe0, when an object is added to the
 //! world, and again when a turret's pairs are rebuilt: a player leaving it, 0x22acf0, runs FUN_00057140 to
 //! remove its entries and FUN_00056fe0 to make them again, so `TurretAi::resume` clears `pairs`) with its
-//! ray bits clear (FUN_00056d50: untested) and its first time to test FUN_00057890's interval, 2.5 s for a
-//! pair with a class-0x1d object (the world's load factor taken as 1), plus rand x count x 0.0867 s
+//! ray bits clear (FUN_00056d50: untested) and its time to the next test FUN_00057890's interval, 2.5 s for
+//! a pair with a class-0x1d object (the world's load factor taken as 1), plus rand x count x 0.0867 s
 //! (0x56ea6-0x56ef7), count the table's +0x1c: raised by one for each insert and zeroed at the top of each
-//! FUN_00057a30 pass (`Pair::insert`). **A new entry isn't due at once**: its first test is 2.5 s or more
-//! on, so a turret that has just been made, or given back, can take no one for that long (and its scans come
-//! 2 s apart after an empty one). FUN_00057a30, once a world update, takes dt off each entry, tests
-//! (FUN_000577c0) up to 5 that are due, in table order from a cursor, each set to the interval plus a random
-//! fraction of n x 0.0867 s for the nth tested, **and the soonest entry when none was due**. Its test casts
-//! the ray, from the character's Bip01 Head to the turret's muzzle 0 (FUN_0004cea0: `brain::ray_point`,
-//! FUN_00232180), only when one side has the other in reach and "not refused" (FUN_00057610): the turret
-//! has no sensor and gives nothing, and the character's side forces "not refused" for a class-0x1d object
-//! (0x576df: no field of view) and keeps its reach, FUN_0004d140's: its sight distance x FUN_000481c0
-//! (1.15 once it is alerted) x the turret's visibility (1.0). **So a turret sees a character that could
-//! see it by range alone, and one that steps into a clear line waits up to about 2.5 s** (unfilmed). The
-//! ray is `brain::line_of_sight` (the standard line-of-sight filter, no blockers) with the turret's own
-//! collision left out (`sight`: the game's ray has both objects of the pair on its exclusion list, and the
-//! muzzle it ends at lies on the barrels' collision). The table's bit stays as it was while the character
-//! is out of reach (or of no test), and an entry begins with none. The turret, as it turns, moves the
-//! muzzle the ray ends at: e05's and m14_a's turrets by a wall lose and regain their target as the ray is
-//! blocked at one test and clear at the next (m14_a's h_1683dd54 in the checks of docs/play/turrets.md).
+//! FUN_00057a30 pass (`Pair::insert`). **A new entry isn't due for 2.5 s or more**, but the game can test it
+//! sooner (the fallback below). The demo has no fallback: a turret that has just been made, or given back,
+//! can take no one for that long here (and its scans come 2 s apart after an empty one), so **its first
+//! target at 4.07 s is the demo's, not the game's**. FUN_00057a30, once a world update (0xd9b37, before the
+//! objects' updates), takes dt off each entry, tests (FUN_000577c0) up to 5 that are due, in table order
+//! from a cursor, each set to the interval plus a random fraction of n x 0.0867 s for the nth tested, **and,
+//! when a pass tested nothing (0x57c81), the entry with the least time left** (0x57c90-0x57d11). Its test
+//! casts the ray, from the character's Bip01 Head to the turret's muzzle 0 (FUN_0004cea0:
+//! `brain::ray_point`, FUN_00232180), only when one side has the other in reach and "not refused"
+//! (FUN_00057610): the turret has no sensor and gives nothing, and the character's side forces "not
+//! refused" for a class-0x1d object (0x576df: no field of view) and keeps its reach, FUN_0004d140's: its
+//! sight distance x FUN_000481c0 (1.15 once it is alerted) x the turret's visibility (1.0). **So a turret
+//! sees a character that could see it by range alone, and here one that steps into a clear line waits up
+//! to about 2.5 s** (unfilmed; the game's table retests sooner while it holds fewer than about 75 entries:
+//! below). The ray is `brain::line_of_sight` (the standard line-of-sight filter, no blockers) with the
+//! turret's own collision left out (`sight`: the game's ray has both objects of the pair on its exclusion
+//! list, and the muzzle it ends at lies on the barrels' collision). The table's bit stays as it was while
+//! the character is out of reach (or of no test), and an entry begins with none. The turret, as it turns,
+//! moves the muzzle the ray ends at: e05's and m14_a's turrets by a wall lose and regain their target as
+//! the ray is blocked at one test and clear at the next (m14_a's h_1683dd54 in the checks of
+//! docs/play/turrets.md).
 //! **What is modelled and what isn't:** the demo's table is one for each turret (an entry for each hostile
 //! character, made the first frame it is seen) with up to 5 tests a game frame of its own; the game's has
-//! every pair of the world and shares its 5 tests among them, and, while none is due (a level's first
-//! 2.5 s), tests the soonest entry each frame. That rule and the cursor aren't modelled: an entry waits its
-//! time. The count in the stagger is the demo's own inserts of the frame (the turrets' together, one
-//! counter) where the game's takes in every pair inserted since its last pass (at a level's start, all
-//! that level's: not traced), so the first tests of a level come sooner here than in the game.
+//! every pair of the world and shares its 5 tests among them. Two more differences pull opposite ways on
+//! when a turret first takes a target, and **the net effect isn't known**. The game's *soonest-entry rule*
+//! tests an entry sooner than its time: a pass that tested nothing tests the one with the least time left
+//! (and the cursor a pass starts from isn't modelled either). At a level's start every entry is new, so
+//! one is tested a frame from the first pass; in steady play the rule runs on every pass while the table
+//! holds fewer than about 75 entries (30 passes a second x 2.5 s), each entry then retested about every
+//! n / 30 s. The game's *insert count* (+0x1c) takes in every pair inserted since its last pass (at a
+//! level's start, all that level's: not traced) where the demo's is the frame's inserts of the turrets
+//! together, so the game staggers most entries of a big level later. Here an entry just waits its time.
 //!
 //! **The weapon.** The turret object is the weapon: the player's session and the AI run the same loop
 //! (play_turret_gun.rs `fire_frames`), one `GunState` for the AI (`TurretAi::gun`) made from what the
@@ -150,7 +158,7 @@ const REQUEST_YAW: f32 = 0.523_598_8;
 const REQUEST_PITCH: f32 = 0.261_799_4;
 /// The signed error under which the weapon is given its aim point (0x3a5534: 0.0436332 rad, 2.5 degrees).
 const AIM_WITHIN: f32 = 0.043_633_2;
-/// A pair with a turret in it is tested again after this long (s), and a new one first tested after it:
+/// A pair with a turret in it is tested again after this long (s), and a new one isn't due before it:
 /// FUN_00057890's 2.5 for a class-0x1d object, times the world's load factor (+0xc58 of the object at the
 /// table's +0x18, x1 under 0.5, x1.3 over 0.5, x1.7 over 0.9: not traced, taken as under 0.5).
 const PAIR_INTERVAL: f32 = 2.5;
@@ -158,8 +166,8 @@ const PAIR_INTERVAL: f32 = 2.5;
 /// (FUN_00056e40: rand x count x 0.0866667) or tested in the update (FUN_00057a30: rand x n x 0.0866667).
 const PAIR_STAGGER: f32 = 0.086_666_666;
 /// The most due pairs the table tests in an update (FUN_00057a30: 5); the demo's frame covers
-/// `ticks` game frames, so it tests that many times this. (The game then tests the soonest entry if none
-/// was due: not modelled, see the module notes.)
+/// `ticks` game frames, so it tests that many times this. (The game then tests the entry with the least
+/// time left if a pass tested nothing: not modelled, see the module notes.)
 const PAIRS_PER_UPDATE: usize = 5;
 /// The watch rows' spacing (s): 10 a second.
 const WATCH_EVERY: f32 = 0.1;
@@ -177,10 +185,11 @@ struct Pair {
 }
 
 impl Pair {
-    /// A new entry (FUN_00056e40, 0x56ea6-0x56ef7): the ray bit clear and its first test PAIR_INTERVAL
-    /// plus rand x count x PAIR_STAGGER on, where count is the table's +0x1c (`inserts`: one more for
-    /// each insert, zeroed at the top of each FUN_00057a30 pass: `drive`'s frame here, for all the
-    /// turrets). **Not due at once.** `seed` is the table's random stream.
+    /// A new entry (FUN_00056e40, 0x56ea6-0x56ef7): the ray bit clear and its time to the next test
+    /// PAIR_INTERVAL plus rand x count x PAIR_STAGGER, where count is the table's +0x1c (`inserts`: one
+    /// more for each insert, zeroed at the top of each FUN_00057a30 pass: `drive`'s frame here, for all the
+    /// turrets). **Not due for that long** (the game's fallback can test it sooner, which isn't modelled).
+    /// `seed` is the table's random stream.
     fn insert(inserts: &mut u32, seed: &mut u32) -> Pair {
         *inserts += 1;
         Pair { ray: false, due: PAIR_INTERVAL + shots::random(seed) * *inserts as f32 * PAIR_STAGGER }
@@ -385,9 +394,9 @@ type Test = (Who, Option<Stop>, f32);
 /// time set to PAIR_INTERVAL plus a random fraction (`PAIR_STAGGER`) of n for the nth tested; a test casts
 /// the ray (`sight`), from the character's head to the turret's muzzle `muzzle`, only if the character has
 /// the turret at `origin` in reach, and sets the bit from it (else the bit stays). An entry whose character
-/// has left is dropped. The game's pass also tests the soonest entry when none was due, and starts its
-/// scan of the table from a cursor: neither is modelled here (an entry waits its time; the table is this
-/// turret's alone). `seed` is the random stream; the tests made are returned.
+/// has left is dropped. The game's pass also tests the entry with the least time left when it tested
+/// nothing, and starts its scan of the table from a cursor: neither is modelled here (an entry waits its
+/// time; the table is this turret's alone). `seed` is the random stream; the tests made are returned.
 #[allow(clippy::too_many_arguments)]
 fn renew_pairs(pairs: &mut HashMap<Who, Pair>, units: &[&Player], team: i64, own: usize, origin: Vec3, muzzle: Vec3, dt: f32,
                inserts: &mut u32, seed: &mut u32) -> Vec<Test> {

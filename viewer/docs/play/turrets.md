@@ -1024,33 +1024,43 @@ the turret and the character was clear when it was last cast, and the table cast
 **An entry is made** by FUN_00056e40 (from FUN_00056fe0, when an object is added to the world; and
 again when a player leaves a turret, 0x22ad3d-0x22ad4f: FUN_00057140 erases the turret's entries and
 FUN_00056fe0 makes them anew, which `TurretAi::resume` does by clearing `pairs`) with its ray bit
-clear (FUN_00056d50: untested) and its first time to test 2.5 s (FUN_00057890: a pair with a
+clear (FUN_00056d50: untested) and its time to the next test 2.5 s (FUN_00057890: a pair with a
 class-0x1d object, times the load factor, taken as 1) **plus rand x count x 0.0867 s**, count the
 table's +0x1c: raised by each insert, zeroed at the top of each pass of FUN_00057a30 (the demo's
 count is its own inserts of the frame, all turrets' together: `Pair::insert`). **A new entry is not
-due at once**: nothing can be targeted through it for 2.5 s or more, and a turret's scans come 2 s
-apart after an empty one, so a turret just made (a level's start) or given back takes its first
-target 4 s or more on (scans at 0, 2 and 4 s: the third finds the pair tested if its time was under
-4). FUN_00057a30 (every world update, before the objects') takes dt off each entry, tests up to 5
-that are due (FUN_000577c0; each again after 2.5 s plus at most n x 0.0867 s for the nth tested)
-and, **when none was due, the soonest entry**: not modelled (here an entry waits its time), nor is
-its cursor. The test casts the ray, from the character's Bip01 Head to the turret's muzzle 0
+due for 2.5 s or more**, but the game can test it sooner (the fallback below). The demo has no
+fallback: here nothing can be targeted through a new entry for that long, and a turret's scans come
+2 s apart after an empty one, so **a turret just made (a level's start) or given back takes its first
+target 4 s or more on, at 4.07 s in these recipes: the demo's, not the game's** (scans at 0, 2 and 4
+s: the third finds the pair tested if its time was under 4). FUN_00057a30 (every world update, at
+0xd9b37, before the objects') takes dt off each entry, tests up to 5 that are due (FUN_000577c0; each
+again after 2.5 s plus at most n x 0.0867 s for the nth tested) and, **when a pass tested nothing
+(0x57c81), the entry with the least time left** (0x57c90-0x57d11; again after 2.5 s plus at most
+0.0867 s): not modelled (here an entry waits its time), nor is the cursor a pass starts from. The
+test casts the ray, from the character's Bip01 Head to the turret's muzzle 0
 (FUN_0004cea0, FUN_00232180), only when one side has the other in reach: the turret has no sensor and
 gives nothing, and the character's side forces "not refused" for a class-0x1d object (0x576df: no
 field of view) and keeps its reach, FUN_0004d140's: its sight distance (its `vision-range`, else its
 gun's range) times FUN_000481c0's 1.15 once it is alerted. Out of reach the bit stays as it was and
 a new entry has none. **So a turret sees a character that could see it by range alone, and one that
-steps into a clear line waits up to about 2.5 s** (unfilmed). The ray is `brain::line_of_sight`
+steps into a clear line waits up to about 2.5 s here** (unfilmed; the game's table retests sooner
+while it holds fewer than about 75 entries: below). The ray is `brain::line_of_sight`
 with the **turret's own collision left out** (`sight`: the game's ray has both objects of the pair
 on its exclusion list; the demo's arena holds the turret's collision, which the barrel's tip, the
 end of the ray, lies on: with it the turret lost its target at the first retest, once it had turned
 to face it). **The table is the demo's, for each turret alone** (an entry for each hostile
 character, made the first frame it is seen; 5 tests a game frame of its own): the game's has every
-pair of the world, shares its 5 tests among them all and counts every pair inserted since its last
-pass (a level's start inserts them all before the first pass: not traced), so the first tests of a
-level come sooner here than there. A character's death or revival renews its entries in the game
-(FUN_00157260: erased and made again, a class-3 object only); here they keep their time and bit
-(a dead character is never taken, and a revived one has the bit it had).
+pair of the world and shares its 5 tests among them all. Two differences more pull opposite ways on
+when a turret first takes a target, and **the net effect isn't known**. The game's *soonest-entry
+rule* (above) tests an entry sooner than its time: at a level's start every entry is new, so it
+tests one a frame from its first pass, and in steady play it runs on every pass while the table holds
+fewer than about 75 entries (30 passes a second x 2.5 s), each entry then retested about every n / 30
+s. The game's *insert count* takes in every pair inserted since its last pass (a level's start inserts
+them all before the first pass: not traced) where the demo's is the frame's inserts of the turrets
+together, so the game staggers most entries of a big level later. A character's death renews its
+entries in the game (FUN_00157260 sets the dead bit of a living class-3 object and then FUN_00057140
+erases its entries and FUN_00056fe0 makes them anew, untested; its revival renews nothing); here they
+keep their time and bit (a dead character is never taken, and a revived one has the bit it had).
 
 **The weapon and the shots.** The AI's weapon is the player's (`fire_frames`): one `GunState` made from
 what the turret keeps (`TurretWeapon`: the muzzle, the cooldown, the accuracy and its cap) at the
@@ -1104,9 +1114,10 @@ Test hooks:
 
 Verified (`BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, `BF_TURRET_LOG=3`; the takes' figures are
 spec480's and the csv files'; `BF_CAPTURE_FPS=30` unless said, the game's own step: the default 15
-fps takes 3 degrees a frame where the game took 1.5). **A turret just made takes its first target at
-4.07 s**: its scans come at 0, 2.03 and 4.07 s and its pair entry's first test is at 2.5 s or more
-(the numbers below count from that; the first row of a run is its first scan):
+fps takes 3 degrees a frame where the game took 1.5). **In the demo a turret just made takes its
+first target at 4.07 s** (not the game's: above): its scans come at 0, 2.03 and 4.07 s and its pair
+entry isn't due for 2.5 s or more (the numbers below count from that; the first row of a run is its
+first scan):
 * **take20's place, 8.0 m** (`BF_MAP=e05 BF_NO_SQUAD=1 BF_TEST_HEALTH=99999
   BF_TEST_GOTO=42.21,-66.90,42.21,-66.90,47.78`, 600 frames). The turret takes Tex at 4.07 s (8.2 m
   from its origin to his node; the takes' first target came 0.6-0.85 s after the AI was switched on, a
@@ -1194,19 +1205,22 @@ fps takes 3 degrees a frame where the game took 1.5). **A turret just made takes
 
 What differs from the game, the demo's own:
 * The shot cadence is 3.75 a second where the takes' were 3.84-3.91 (above).
-* The first target of a turret just made comes 4 s or more on (scans at 0, 2 and 4 s, and the pair
-  entries, new, are untested for 2.5 s or more: above) where the takes' came 0.6-0.85 s after the AI
+* The first target of a turret just made comes 4 s or more on in the demo (scans at 0, 2 and 4 s, and
+  the pair entries, new, not due for 2.5 s or more: above) where the takes' came 0.6-0.85 s after the AI
   was switched on in a turret that had been running (a snapshot's timer phase; its pair entries were
-  tested long before). The count in the entries' stagger is the demo's own (above), smaller than the
-  game's, so on a level with many objects the first targets come sooner here than there.
+  tested long before). When the game's first comes isn't known, and the two effects pull opposite
+  ways: its insert count is larger than the demo's (above), which delays most entries of a big level,
+  and its soonest-entry rule tests one entry a frame from the first pass, and in steady play too while
+  its table holds fewer than about 75 entries. The net effect isn't known.
 * The muzzles alternate from 0 where the takes' turret began on 1 (Turrets 3).
 * One slew step per rendered frame: the yaw error at the first shot is -28.3 at 30 fps and -25.5 at 15
   where the game's 1.5-degree steps leave it in 27-28.5; and the final residual is the step's phase (0
   to 1 degree).
 * The pair table is modelled for each turret alone (5 tests a game frame for it, not for the world),
-  and the load factor of its interval is taken as 1. The game's test of the soonest entry while none
-  is due, its cursor and the renewal of a character's entries at its death or revival (FUN_00157260)
-  aren't modelled.
+  and the load factor of its interval is taken as 1. The game's test of the entry with the least time
+  left when a pass tested nothing (0x57c81: at a level's start, and every pass while its table holds
+  fewer than about 75 entries), its cursor and the renewal of a character's entries at its death
+  (FUN_00157260; its revival renews nothing) aren't modelled.
 * A dead turret's weapon step (the game's runs until the object leaves the world) isn't run here: at
   most one frame's fire is lost.
 * Per-bolt damage is 2.86 against take24's 2.17: the hit parts (above).
