@@ -30,6 +30,14 @@
 //!    fight and follow, the copy's turn and distance, the squad's slot and emptying it, the music's
 //!    banks and a bank's tracks, the level's load. With no tool open the panel shows the editor's help
 //!    (play_editor.rs `help_text`); H or Help folds it away.
+//!  - **Thumbnails** (#521, play_thumbs.rs): a row has a small picture at its left, the piece, object
+//!    or character rendered as the tool spawns it, or an icon (an effect, a sky, music, a level, a
+//!    gallery page, a predefined squad, off); a picture still being made shows its place-holder. The
+//!    count line's List and Grid switch the tool's browser to a grid of bigger pictures (COLUMNS to a
+//!    line, each with its name under it, the headings as in the list), each tool its own (kept from
+//!    map to map). The grid scrolls by its lines (a notch a line), and the pick, the clicks, the
+//!    folds and the keys work as in the list. The pictures of the lines shown are asked for each
+//!    frame, then those of the lines just past them; nothing else is made.
 //!  - **The status bar** along the bottom: the open tool and its pick, where the pointer's ray meets
 //!    the ground, and the tool's mouse and keys, or a tool's message while it shows.
 //!  - **The seam** (`ToolLists`): each tool publishes its rows, its pick, its buttons and a note while
@@ -73,7 +81,12 @@
 //! is in: a list still coming in, `ToolList::partial`, is waited for), BF_EDITOR_OPTION=<s>,<n> (the
 //! n-th button), BF_EDITOR_SCROLL=<s>,<rows>, BF_EDITOR_HOVER=<s>,<x>,<y> (the screen's pointer at
 //! that place of the window, in pixels from its top left; `off`: none) and BF_EDITOR_CLICK=<s>,<x>,<y>
-//! (a left click there, on whatever of the screen is there). BF_TOOLS_LOG prints what each does.
+//! (a left click there, on whatever of the screen is there), BF_EDITOR_GRID=<s>[,on|off] (a click on
+//! the count line's Grid (`on`) or List (`off`), or on the other of the two; #521) and
+//! BF_EDITOR_THUMBS=<s>,<folder>[,<category>] (the open tool's rows, as the search leaves them, only a
+//! category's whose name has the text if one is given, rendered into the folder once the list is in:
+//! `<n>_<label>.png` each and an index, play_thumbs.rs `Thumbs::dump`). BF_TOOLS_LOG prints what each
+//! does.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -87,6 +100,7 @@ use super::*;
 use super::fonts::{Across, Record, RecordText};
 use super::testmap::TestMap;
 use super::testtools::{Hook, Panel, Script, Tools};
+use super::thumbs::Thumb;
 
 // ---------------------------------------------------------------------------------------------
 // The seam: what the tools publish and what they're asked
@@ -122,6 +136,9 @@ pub(super) struct ListRow {
     pub(super) detail: String,
     /// more words the search finds it by (a hash, a level's title)
     pub(super) keys: String,
+    /// its picture (play_thumbs.rs, #521): the piece, object or character type rendered, an icon, or
+    /// none
+    pub(super) thumb: Thumb,
 }
 
 /// One of a tool's options as a button (its text names the key that does the same).
@@ -262,6 +279,22 @@ const WHEEL_ROWS: usize = 3;
 const OPEN_UP_TO: usize = 300;
 /// How fast the search box's caret blinks (s on, s off; the demo's).
 const CARET_BLINK: f32 = 0.5;
+/// The grid (#521): COLUMNS tiles to a line, each the list's width over them (92 px), its picture
+/// TILE_PIC px square TILE_TOP under its top (play_thumbs.rs THUMB_PX's 128 drawn smaller) and its
+/// name in BODY10 under that, TILE_H in all; a notch of the wheel scrolls GRID_WHEEL lines (a
+/// touchpad's pixels a line a TILE_H). The demo's.
+const COLUMNS: usize = 3;
+const TILE_PIC: f32 = 84.0;
+const TILE_TOP: f32 = 3.0;
+const TILE_H: f32 = 108.0;
+const GRID_WHEEL: usize = 1;
+/// A list row's picture (px): play_thumbs.rs SMALL_PX, at the row's left (after a category's indent),
+/// its name ROW_PIC_GAP right of it.
+const ROW_PIC: f32 = super::thumbs::SMALL_PX as f32;
+const ROW_PIC_GAP: f32 = 4.0;
+/// The count line's List and Grid (#521): each its word in BODY10 and MODE_PAD a side, against the
+/// body's right (the demo's).
+const MODE_PAD: f32 = 6.0;
 
 /// The menu styles' colours (game-options' `<menu-style>`s, sRGB):
 /// h_f57d9843 (the game's status line) and h_e294606c (body 12): normal 153 209 251, selected 167 217 255.
@@ -421,6 +454,12 @@ struct Browser {
     notes_y: f32,
     /// the option buttons
     buttons: Vec<Rect>,
+    /// the count line's List and Grid (a tool's only, #521)
+    mode: Option<[Rect; 2]>,
+    /// the list is a grid (#521), and the boxes of its cells shown (each a heading or a tile, in
+    /// `EditorScreen::shown`'s order): set by `screen_view` once it has laid the grid out
+    grid: bool,
+    cells: Vec<Rect>,
 }
 
 /// The screen's boxes for a window `window` px (see the constants): the toolbar and its entries, the
@@ -514,8 +553,13 @@ fn layout(window: Vec2, shown: Shown, wide: &[bool]) -> Layout {
         let slots = (list_h / ROW_H).floor() as usize;
         let list = rect(inner.0, list_top, inner.1 - inner.0 - BAR_W - 2.0, slots as f32 * ROW_H);
         let bar = rect(list.max.x + 2.0, list.min.y, BAR_W, list.height());
+        let mode = tool.then(|| {
+            let w = |s: &str| fonts::BODY10.measure(s) + 2.0 * MODE_PAD;
+            let grid = rect(inner.1 - w("Grid"), count_y, w("Grid"), SMALL_H);
+            [rect(grid.min.x - w("List"), count_y, w("List"), SMALL_H), grid]
+        });
         Browser { title, body, footer, frame: Rect::new(x, title.min.y, body.max.x, footer.max.y), search, clear, count_y, list, slots, bar, notes_y,
-                  buttons: boxes }
+                  buttons: boxes, mode, grid: false, cells: vec![] }
     });
     Layout { window, toolbar: rect(0.0, 0.0, window.x, TOOLBAR_H + LINE_H), entries: boxes, middle, status, browser, pictures: None }
 }
@@ -528,8 +572,12 @@ enum Hit {
     /// the search box, and its clear cell
     Search,
     Clear,
-    /// a slot of the list (0 the top one shown)
+    /// a slot of the list (0 the top one shown), or a cell of the grid (`Browser::cells`)
     Slot(usize),
+    /// the grid's room between its cells: the wheel scrolls the list there, a click does nothing
+    List,
+    /// the count line's List (false) or Grid (true)
+    Mode(bool),
     /// the scroll bar's track, at this height (px)
     Bar(f32),
     /// an option button
@@ -567,10 +615,16 @@ fn hit_browser(at: Vec2, b: &Browser) -> Hit {
     if let Some(k) = b.buttons.iter().position(|r| inside(*r, at)) {
         return Hit::Button(k);
     }
+    if let Some(k) = b.mode.and_then(|m| m.iter().position(|r| inside(*r, at))) {
+        return Hit::Mode(k == 1);
+    }
     if inside(b.bar, at) {
         return Hit::Bar(at.y);
     }
     if inside(b.list, at) {
+        if b.grid {
+            return b.cells.iter().position(|r| inside(*r, at)).map_or(Hit::List, Hit::Slot);
+        }
         return Hit::Slot(((at.y - b.list.min.y) / ROW_H) as usize);
     }
     Hit::Panel
@@ -580,9 +634,15 @@ fn hit_browser(at: Vec2, b: &Browser) -> Hit {
 /// WHEEL_ROWS a notch (a mouse wheel's line units), a line a ROW_H of a touchpad's pixels; what's
 /// left of a line is kept in `rest` for the next frame. Down the list for more than 0.
 fn wheel_lines(unit: MouseScrollUnit, dy: f32, rest: &mut f32) -> i32 {
+    wheel_steps(unit, dy, rest, WHEEL_ROWS, ROW_H)
+}
+
+/// The lines the wheel scrolls this frame, `per_notch` a notch and a line a `pitch` of a touchpad's
+/// pixels (`wheel_lines`; the grid's: GRID_WHEEL, TILE_H).
+fn wheel_steps(unit: MouseScrollUnit, dy: f32, rest: &mut f32, per_notch: usize, pitch: f32) -> i32 {
     let lines = *rest - match unit {
-        MouseScrollUnit::Line => dy * WHEEL_ROWS as f32,
-        MouseScrollUnit::Pixel => dy / ROW_H,
+        MouseScrollUnit::Line => dy * per_notch as f32,
+        MouseScrollUnit::Pixel => dy / pitch,
     };
     let whole = lines.trunc();
     *rest = lines - whole;
@@ -722,6 +782,114 @@ fn keep_in_view(top: usize, at: usize, slots: usize, n: usize) -> usize {
     top.max((at + 1).saturating_sub(slots)).min(at).min(n.saturating_sub(slots))
 }
 
+/// A line of the grid (#521): a category's heading (one of the list's lines, ROW_H tall), or a line
+/// of up to COLUMNS tiles (TILE_H tall): the list's lines from `first`, `n` of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct GridLine {
+    first: usize,
+    n: usize,
+    heading: bool,
+}
+
+impl GridLine {
+    /// Its height (px).
+    fn height(&self) -> f32 {
+        if self.heading { ROW_H } else { TILE_H }
+    }
+}
+
+/// The list's lines as the grid's: a heading a line of its own, a category's rows COLUMNS to a line
+/// (a heading always comes between two categories' rows: `lines`).
+fn grid_lines(lines: &[Line]) -> Vec<GridLine> {
+    let mut out: Vec<GridLine> = vec![];
+    for (k, l) in lines.iter().enumerate() {
+        match l {
+            Line::Heading(_) => out.push(GridLine { first: k, n: 1, heading: true }),
+            Line::Row(_) => match out.last_mut() {
+                Some(g) if !g.heading && g.n < COLUMNS => g.n += 1,
+                _ => out.push(GridLine { first: k, n: 1, heading: false }),
+            },
+        }
+    }
+    out
+}
+
+/// How many of the grid's lines from `top` fit whole in `height` px.
+fn grid_fit(grid: &[GridLine], top: usize, height: f32) -> usize {
+    let mut y = 0.0;
+    let mut n = 0;
+    for g in grid.iter().skip(top) {
+        y += g.height();
+        if y > height + 0.01 {
+            break;
+        }
+        n += 1;
+    }
+    n
+}
+
+/// The last the grid's first line shown can be: the first from which every line to the end fits in
+/// `height` px (0 for an empty grid).
+fn grid_last_top(grid: &[GridLine], height: f32) -> usize {
+    let mut y = 0.0;
+    let mut top = grid.len();
+    for (k, g) in grid.iter().enumerate().rev() {
+        y += g.height();
+        if y > height + 0.01 {
+            break;
+        }
+        top = k;
+    }
+    top.min(grid.len().saturating_sub(1))
+}
+
+/// The grid's line that holds the list's line `at`.
+fn grid_line_of(grid: &[GridLine], at: usize) -> usize {
+    grid.partition_point(|g| g.first + g.n <= at).min(grid.len().saturating_sub(1))
+}
+
+/// The grid's first line shown (as the list's line it starts with) that keeps the list's line `at` in
+/// view, moved as little as it takes from `top` (a list's line), in `height` px: `keep_in_view` for
+/// the grid's lines of two heights.
+fn grid_keep(grid: &[GridLine], top: usize, at: usize, height: f32) -> usize {
+    if grid.is_empty() {
+        return 0;
+    }
+    let target = grid_line_of(grid, at);
+    let mut g = grid_line_of(grid, top).min(target);
+    while g < target && target >= g + grid_fit(grid, g, height) {
+        g += 1;
+    }
+    grid[g.min(grid_last_top(grid, height))].first
+}
+
+/// The grid's cells from its line `top` down the list's box `list`, as many lines as fit whole: each
+/// heading's box across the list and each tile's (COLUMNS to the list's width), with the list's line
+/// each shows; and the list's line after the last shown.
+fn grid_cells(grid: &[GridLine], lines: &[Line], top: usize, list: Rect) -> (Vec<Option<Line>>, Vec<Rect>, usize) {
+    let (mut shown, mut cells) = (vec![], vec![]);
+    let w = list.width() / COLUMNS as f32;
+    let mut y = list.min.y;
+    let mut end = grid.get(top).map_or(0, |g| g.first);
+    for g in grid.iter().skip(top) {
+        if y + g.height() > list.max.y + 0.01 {
+            break;
+        }
+        if g.heading {
+            cells.push(rect(list.min.x, y, list.width(), ROW_H));
+            shown.push(lines.get(g.first).copied());
+        } else {
+            for j in 0..g.n {
+                cells.push(rect(list.min.x + j as f32 * w, y, w, TILE_H));
+                shown.push(lines.get(g.first + j).copied());
+            }
+        }
+        y += g.height();
+        end = g.first + g.n;
+    }
+    (shown, cells, end)
+}
+
 /// `text` cut to `width` px in `record`, with "..." where it's cut.
 fn fit(text: &str, record: &Record, width: f32) -> String {
     if record.measure(text) <= width {
@@ -798,6 +966,8 @@ struct View {
     hay: Vec<String>,
     order: Vec<usize>,
     lines: Vec<Line>,
+    /// the lines as the grid's (#521)
+    grid: Vec<GridLine>,
 }
 
 impl View {
@@ -833,6 +1003,7 @@ impl View {
         self.order = order(&self.of, self.names.len(), |i| matches(&self.hay[i], &w));
         let n = list.rows.len();
         self.lines = lines(&self.order, &self.of, &self.names, |c| self.open(c, n), !w.is_empty());
+        self.grid = grid_lines(&self.lines);
         self.made = Some(want);
     }
 }
@@ -901,10 +1072,20 @@ pub(super) struct EditorScreen {
     pictures: Option<[Option<Handle<Image>>; 3]>,
     /// the screen's nodes, for the window size they were made for
     nodes: Option<Nodes>,
+    /// the tools whose browser is a grid (#521; kept from map to map)
+    grid: HashSet<Panel>,
+    /// the thumbnails a hook asked for, waiting for the open tool's list: the folder, and the text a
+    /// category's name must have (BF_EDITOR_THUMBS)
+    thumbs_wanted: Option<(String, Option<String>)>,
 }
 
 // ---------------------------------------------------------------------------------------------
 // The plugin
+
+/// The screen's view system (`screen_view`), for what runs after it: the thumbnails it asked for are
+/// made after it (play_thumbs.rs, #521).
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub(super) struct ScreenView;
 
 /// The screen's systems: its state anew with each map; the key gate round the frame (in PreUpdate
 /// once bevy_input has read the keys, while a test session plays; back in Last, always); the input
@@ -919,16 +1100,17 @@ pub fn plugin(app: &mut App) {
         .add_systems(Last, give_back_keys)
         .add_systems(Update, screen_input.after(super::testtools::press_keys).before(super::editor::edit_input).before(super::testtools::before_input)
             .run_if(super::testtools::active))
-        .add_systems(Update, screen_view.after(squad_control).after(super::testtools::show_panel).after(super::editor::edit_view).before(update_hud)
-            .run_if(super::testtools::active));
+        .add_systems(Update, screen_view.in_set(ScreenView).after(squad_control).after(super::testtools::show_panel).after(super::editor::edit_view)
+            .before(update_hud).run_if(super::testtools::active));
 }
 
 /// A map starts: the lists, the views and the nodes anew (the map before took its nodes with it); the
-/// pictures stay; nobody types.
+/// pictures and the tools' grids stay; nobody types.
 fn start_map(mut lists: ResMut<ToolLists>, mut screen: ResMut<EditorScreen>, mut typing: ResMut<Typing>) {
     lists.0.clear();
     let pictures = screen.pictures.take();
-    *screen = EditorScreen { pictures, ..default() };
+    let grid = std::mem::take(&mut screen.grid);
+    *screen = EditorScreen { pictures, grid, ..default() };
     typing.0 = false;
 }
 
@@ -1050,9 +1232,13 @@ fn screen_input(mut screen: ResMut<EditorScreen>, mut lists: ResMut<ToolLists>, 
     // the wheel: over the list it scrolls it, WHEEL_ROWS lines a notch; over a panel nothing else sees
     // it, but over the gallery's picture panel, whose wheel turns its pages
     let wheel = input.scroll.delta;
-    if matches!(screen.hover, Some(Hit::Slot(_) | Hit::Bar(_))) {
+    if matches!(screen.hover, Some(Hit::Slot(_) | Hit::Bar(_) | Hit::List)) {
         if wheel.y != 0.0 {
-            let lines = wheel_lines(input.scroll.unit, wheel.y, &mut screen.wheel_rest);
+            // (the grid a line a notch, #521)
+            let lines = match screen.grid.contains(&tools.panel) {
+                true => wheel_steps(input.scroll.unit, wheel.y, &mut screen.wheel_rest, GRID_WHEEL, TILE_H),
+                false => wheel_lines(input.scroll.unit, wheel.y, &mut screen.wheel_rest),
+            };
             let source = source_of(&lists, tools.panel);
             scroll(screen, tools.panel, &source, lines);
         }
@@ -1101,6 +1287,15 @@ fn screen_input(mut screen: ResMut<EditorScreen>, mut lists: ResMut<ToolLists>, 
                 let source = source_of(&lists, tools.panel);
                 scroll(screen, tools.panel, &source, rows);
             }
+            // (#521: as a click on Grid or List; nothing for the other: the one not shown)
+            Hook::EditorGrid(set) => match tools.panel {
+                Panel::None => println!("test tools: BF_EDITOR_GRID: no tool open"),
+                p => {
+                    let on = set.unwrap_or(!screen.grid.contains(&p));
+                    act(screen, &mut lists, &mut tools, &mut script, &mut typing, &editor, &input.keys, Hit::Mode(on), log, player.sim_time);
+                }
+            },
+            Hook::EditorThumbs { dir, category } => screen.thumbs_wanted = Some((dir, category)),
             _ => {}
         }
     }
@@ -1235,7 +1430,7 @@ fn type_key(view: &mut View, k: &KeyboardInput) -> Typed {
 /// Whether a hook is the screen's (BF_EDITOR_*).
 fn is_screen_hook(h: &Hook) -> bool {
     matches!(h, Hook::EditorTool(_) | Hook::EditorSearch(_) | Hook::EditorRow(_) | Hook::EditorOption(_) | Hook::EditorScroll(_)
-             | Hook::EditorHover(_) | Hook::EditorClick(_))
+             | Hook::EditorHover(_) | Hook::EditorClick(_) | Hook::EditorGrid(_) | Hook::EditorThumbs { .. })
 }
 
 /// The tool a hook names: a registry tool's name (any case, a plural's `s` optional: `npc`,
@@ -1258,10 +1453,20 @@ fn set_search(screen: &mut EditorScreen, panel: Panel, source: &str, text: Strin
     }
 }
 
-/// Scrolls `panel`'s list `source` by `rows` lines (down for more than 0), within its lines.
+/// Scrolls `panel`'s list `source` by `rows` lines (down for more than 0), within its lines; a grid
+/// by its own lines (#521).
 fn scroll(screen: &mut EditorScreen, panel: Panel, source: &str, rows: i32) {
-    let slots = screen.layout.browser.as_ref().map_or(0, |b| b.slots);
+    let (slots, height) = screen.layout.browser.as_ref().map_or((0, 0.0), |b| (b.slots, b.list.height()));
+    let grid = screen.grid.contains(&panel);
     let Some(view) = screen.views.get_mut(&(panel, source.to_string())) else { return };
+    if grid {
+        if !view.grid.is_empty() {
+            let last = grid_last_top(&view.grid, height) as i32;
+            let g = (grid_line_of(&view.grid, view.top) as i32 + rows).clamp(0, last.max(0)) as usize;
+            view.top = view.grid[g].first;
+        }
+        return;
+    }
     let max = view.lines.len().saturating_sub(slots) as i32;
     view.top = (view.top as i32 + rows).clamp(0, max.max(0)) as usize;
 }
@@ -1275,7 +1480,7 @@ fn act(screen: &mut EditorScreen, lists: &mut ToolLists, tools: &mut Tools, scri
        editor: &super::editor::Editor, keys: &ButtonInput<KeyCode>, h: Hit, log: bool, t: f32) {
     let panel = tools.panel;
     let source = source_of(lists, panel);
-    if !matches!(h, Hit::Panel | Hit::Pictures) {
+    if !matches!(h, Hit::Panel | Hit::Pictures | Hit::List) {
         screen.acted = true;
     }
     match h {
@@ -1349,11 +1554,37 @@ fn act(screen: &mut EditorScreen, lists: &mut ToolLists, tools: &mut Tools, scri
         }
         Hit::Bar(y) => {
             let Some(b) = screen.layout.browser.clone() else { return };
+            let grid = screen.grid.contains(&panel);
             let Some(view) = screen.views.get_mut(&(panel, source)) else { return };
+            let k = ((y - b.bar.min.y) / b.bar.height().max(1.0)).clamp(0.0, 1.0);
+            if grid {
+                // (the grid's lines: the one at that share of them in the middle, #521)
+                let n = view.grid.len();
+                let fits = grid_fit(&view.grid, grid_line_of(&view.grid, view.top), b.list.height());
+                if n > fits {
+                    let g = ((k * n as f32) as usize).saturating_sub(fits / 2).min(grid_last_top(&view.grid, b.list.height()));
+                    view.top = view.grid[g].first;
+                }
+                return;
+            }
             let n = view.lines.len();
             if n > b.slots && b.bar.height() > 0.0 {
-                let k = ((y - b.bar.min.y) / b.bar.height()).clamp(0.0, 1.0);
                 view.top = ((k * n as f32) as usize).saturating_sub(b.slots / 2).min(n - b.slots);
+            }
+        }
+        Hit::Mode(on) => {
+            // (the change sound when it changes; on the one shown, nothing)
+            if panel == Panel::None || screen.grid.contains(&panel) == on {
+                return;
+            }
+            if on {
+                screen.grid.insert(panel);
+            } else {
+                screen.grid.remove(&panel);
+            }
+            screen.sounds.push(SND_CHANGE);
+            if log {
+                println!("t {t:.2}: editor screen: the {panel:?} browser as a {}", if on { "grid" } else { "list" });
             }
         }
         Hit::Button(k) => {
@@ -1369,9 +1600,14 @@ fn act(screen: &mut EditorScreen, lists: &mut ToolLists, tools: &mut Tools, scri
                 println!("test tools: no button {k} on the {panel:?} panel");
             }
         }
-        Hit::Panel | Hit::Pictures => {
+        Hit::Panel | Hit::Pictures | Hit::List => {
             if log {
-                println!("t {t:.2}: editor screen: a click on {}: nothing there", if h == Hit::Pictures { "the gallery's pictures" } else { "a panel" });
+                let on = match h {
+                    Hit::Pictures => "the gallery's pictures",
+                    Hit::List => "the grid between its tiles",
+                    _ => "a panel",
+                };
+                println!("t {t:.2}: editor screen: a click on {on}: nothing there");
             }
         }
     }
@@ -1399,8 +1635,13 @@ struct Nodes {
     clear: Entity,
     count: Entity,
     bands: Vec<Entity>,
+    /// each slot's picture (#521: a list row's small one, a tile's big one)
+    pics: Vec<Entity>,
     labels: Vec<Entity>,
     details: Vec<Entity>,
+    /// the count line's List and Grid: their boxes and words (#521)
+    mode_boxes: [Entity; 2],
+    mode_words: [Entity; 2],
     track: Entity,
     thumb: Entity,
     notes: Vec<Entity>,
@@ -1414,6 +1655,10 @@ struct Nodes {
 #[derive(Component)]
 struct ScreenRoot;
 
+/// Marks a slot's picture node (`Nodes::pics`).
+#[derive(Component)]
+struct SlotPicture;
+
 /// What the view system draws with.
 #[derive(bevy::ecs::system::SystemParam)]
 struct Ui<'w, 's> {
@@ -1425,6 +1670,9 @@ struct Ui<'w, 's> {
     images: ResMut<'w, Assets<Image>>,
     /// the gallery's picture panel as Bevy laid it out (its box is the screen's for the clicks)
     gallery: Query<'w, 's, (&'static ComputedNode, &'static GlobalTransform), With<super::testgallery::GalleryRoot>>,
+    /// the slots' pictures, and the thumbnails they show (#521)
+    pics: Query<'w, 's, &'static mut ImageNode, With<SlotPicture>>,
+    thumbs: ResMut<'w, super::thumbs::Thumbs>,
 }
 
 /// What the view system plays the sounds with.
@@ -1450,6 +1698,15 @@ fn picture_node(commands: &mut Commands, parent: Entity, image: Option<Handle<Im
         // (no texture: a fill in its colour)
         None => commands.spawn((node, BackgroundColor(tint), ChildOf(parent))).id(),
     }
+}
+
+/// A slot's picture node (#521): a thumbnail drawn as it is (not flipped: a render target's and an icon's
+/// top row is first), over the thumbnails' background (play_thumbs.rs BACKGROUND), which is all it
+/// shows while its picture is made.
+fn slot_picture(commands: &mut Commands, parent: Entity) -> Entity {
+    let [r, g, b] = super::thumbs::BACKGROUND;
+    commands.spawn((SlotPicture, Node { position_type: PositionType::Absolute, display: Display::None, ..default() }, BackgroundColor(Color::srgb_u8(r, g, b)),
+                    ImageNode { color: Color::NONE, image_mode: NodeImageMode::Stretch, ..default() }, ChildOf(parent))).id()
 }
 
 /// A text in a font record, on the canvas (window px).
@@ -1486,9 +1743,11 @@ fn build(commands: &mut Commands, size: Vec2, pictures: &[Option<Handle<Image>>;
     let field = boxed(commands, root);
     let most = (layout(size, Shown::Help, &[]).browser.map_or(0, |b| b.slots) + 1).max(1);
     let bands = (0..most).map(|_| boxed(commands, root)).collect();
+    let pics = (0..most).map(|_| slot_picture(commands, root)).collect();
     let track = boxed(commands, root);
     let thumb = boxed(commands, root);
     let button_boxes = (0..MAX_BUTTONS).map(|_| boxed(commands, root)).collect();
+    let mode_boxes = [boxed(commands, root), boxed(commands, root)];
     // the texts, over the boxes
     let canvas = commands.spawn((Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px(0.0), width: Val::Px(640.0),
                                         height: Val::Px(480.0), ..default() }, ChildOf(root))).id();
@@ -1502,11 +1761,12 @@ fn build(commands: &mut Commands, size: Vec2, pictures: &[Option<Handle<Image>>;
     let labels = (0..most).map(|_| text_node(commands, canvas, body12)).collect();
     let details = (0..most).map(|_| text_node(commands, canvas, small)).collect();
     let notes = (0..NOTE_LINES).map(|_| text_node(commands, canvas, small)).collect();
+    let mode_words = [text_node(commands, canvas, small), text_node(commands, canvas, small)];
     let button_words = (0..MAX_BUTTONS).map(|_| text_node(commands, canvas, body12)).collect();
     let status = [text_node(commands, canvas, body12), text_node(commands, canvas, body12), text_node(commands, canvas, body12)];
     let middle = text_node(commands, canvas, body12);
-    Nodes { size, root, strip, line, entry_bands, entry_words, middle, title_bar, body, footer, title, field, search, clear, count, bands,
-            labels, details, track, thumb, notes, button_boxes, button_words, status_strip, status }
+    Nodes { size, root, strip, line, entry_bands, entry_words, middle, title_bar, body, footer, title, field, search, clear, count, bands, pics,
+            labels, details, mode_boxes, mode_words, track, thumb, notes, button_boxes, button_words, status_strip, status }
 }
 
 /// Puts a box node at `r` (shown), or hides it (None); only what changed is written.
@@ -1520,6 +1780,24 @@ fn place(nodes: &mut Query<&mut Node, Without<RecordText>>, e: Entity, r: Option
     let (l, t, w, h) = (Val::Px(r.min.x), Val::Px(r.min.y), Val::Px(r.width()), Val::Px(r.height()));
     if n.left != l || n.top != t || n.width != w || n.height != h {
         (n.left, n.top, n.width, n.height) = (l, t, w, h);
+    }
+}
+
+/// A slot's picture node at `r` (hidden for None), showing `image`, or only its place-holder while the
+/// picture is made (None).
+fn show_picture(nodes: &mut Query<&mut Node, Without<RecordText>>, pics: &mut Query<&mut ImageNode, With<SlotPicture>>, e: Entity, r: Option<Rect>,
+                image: Option<Handle<Image>>) {
+    place(nodes, e, r);
+    let Ok(mut node) = pics.get_mut(e) else { return };
+    let (handle, colour) = match image {
+        Some(h) => (h, Color::WHITE),
+        None => (Handle::default(), Color::NONE),
+    };
+    if node.image != handle {
+        node.image = handle;
+    }
+    if node.color != colour {
+        node.color = colour;
     }
 }
 
@@ -1572,7 +1850,7 @@ fn play(commands: &mut Commands, s: &mut Sounds, id: u32, t: f32) {
 fn hints(panel: Panel) -> &'static str {
     match panel {
         Panel::Scenery | Panel::Objects => "click: place   wheel: turn   Shift+wheel: distance   Esc: close",
-        Panel::Npcs => "click: spawn   J ; ' Delete: the NPC under the pointer   Esc: close",
+        Panel::Npcs => "click: spawn   wheel: turn   J ; ' Delete: the NPC pointed at   Esc: close",
         Panel::Squad => "a row: into the slot   Delete: empty it   Esc: close",
         Panel::Sky => "a row: show that sky   Esc: close",
         Panel::Music => "a row: play it   Left / Right: banks   Esc: close",
@@ -1584,7 +1862,8 @@ fn hints(panel: Panel) -> &'static str {
 
 /// The screen each frame in edit mode (hidden otherwise): the browser's view of the open tool's list
 /// (its lines refreshed, the pick kept in view and its category opened when it moves, the sounds),
-/// then every node placed and written; and the layout and lines kept for the next frame's clicks.
+/// then every node placed and written, the pictures of the lines shown asked for (and those of the
+/// lines past them; #521); and the layout and lines kept for the next frame's clicks.
 #[allow(clippy::too_many_arguments)]
 fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, editor: Res<super::editor::Editor>, help: Res<super::editor::EditText>,
                placements: Res<super::editor::Placements>, mut lists: ResMut<ToolLists>, mut screen: ResMut<EditorScreen>, status: Res<UsePanel>,
@@ -1633,8 +1912,13 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
     let source = list.source.clone();
     let mut l = layout(size, shown, &list.buttons.iter().map(|b| wide(&b.text)).collect::<Vec<_>>());
     let slots = l.browser.as_ref().map_or(0, |b| b.slots);
-    // the open tool's lines, the pick kept in view
+    let grid_on = shown == Shown::Tool && screen.grid.contains(&panel);
+    let list_box = l.browser.as_ref().map_or(Rect::default(), |b| b.list);
+    // the open tool's lines, the pick kept in view; in a grid, its cells (#521); and the list's line
+    // after the last shown (the pictures from it are asked for next)
     let mut lines_shown: Vec<Option<Line>> = vec![None; slots];
+    let mut cells: Vec<Rect> = vec![];
+    let mut end = 0;
     if panel != Panel::None {
         let view = view_of(&mut screen.views, panel, &source);
         view.refresh(list);
@@ -1650,14 +1934,32 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
                     view.refresh(list);
                 }
                 if let Some(at) = view.lines.iter().position(|l| *l == Line::Row(p)) {
-                    view.top = keep_in_view(view.top, at, slots, view.lines.len());
+                    view.top = match grid_on {
+                        true => grid_keep(&view.grid, view.top, at, list_box.height()),
+                        false => keep_in_view(view.top, at, slots, view.lines.len()),
+                    };
                 }
             }
         }
-        view.top = view.top.min(view.lines.len().saturating_sub(slots));
-        for (k, s) in lines_shown.iter_mut().enumerate() {
-            *s = view.lines.get(view.top + k).copied();
+        if grid_on {
+            let top = grid_line_of(&view.grid, view.top).min(grid_last_top(&view.grid, list_box.height()));
+            view.top = view.grid.get(top).map_or(0, |g| g.first);
+            (lines_shown, cells, end) = grid_cells(&view.grid, &view.lines, top, list_box);
+            // (no more cells than slots: every cell is a ROW_H tall at least)
+            let most = screen.nodes.as_ref().map_or(0, |n| n.bands.len());
+            lines_shown.truncate(most);
+            cells.truncate(most);
+        } else {
+            view.top = view.top.min(view.lines.len().saturating_sub(slots));
+            for (k, s) in lines_shown.iter_mut().enumerate() {
+                *s = view.lines.get(view.top + k).copied();
+            }
+            end = view.top + slots;
         }
+    }
+    if let Some(b) = l.browser.as_mut() {
+        b.grid = grid_on;
+        b.cells = cells;
     }
     let n = screen.nodes.as_ref().expect("nodes");
     for mut v in &mut ui.roots {
@@ -1713,7 +2015,7 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
     let (tx, ty) = b.as_ref().map_or((0.0, 0.0), |b| (b.title.min.x + PAD + 2.0, b.title.min.y + (TITLE_H - ROW_H) * 0.5));
     write(&mut ui.texts, n.title, &title, tx, ty, rgba(BRIGHT), Across::Left);
     // the search box
-    let view = screen.views.get(&(panel, source));
+    let view = screen.views.get(&(panel, source.clone()));
     match b.as_ref().and_then(|b| b.search.zip(b.clear)) {
         Some((s, c)) => {
             place(&mut ui.nodes, n.field, Some(s));
@@ -1742,20 +2044,59 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
     };
     let (cx, cy) = b.as_ref().map_or((0.0, 0.0), |b| (b.body.min.x + PAD, b.count_y));
     write(&mut ui.texts, n.count, &count, cx, cy, rgba(GREY), Across::Left);
-    // the list's lines
+    // the count line's List and Grid: the one shown lit, the other lighter under the pointer (#521)
+    for (k, word) in ["List", "Grid"].into_iter().enumerate() {
+        match b.as_ref().and_then(|b| b.mode).map(|m| m[k]) {
+            Some(r) => {
+                let on = grid_on == (k == 1);
+                let hovered = screen.hover == Some(Hit::Mode(k == 1));
+                let c = if on { rgba(BAND) } else if hovered { rgba(BUTTON_HOVER) } else { rgba(HEADING) };
+                place(&mut ui.nodes, n.mode_boxes[k], Some(r));
+                fill(&mut ui.fills, n.mode_boxes[k], c);
+                write(&mut ui.texts, n.mode_words[k], word, r.min.x + r.width() * 0.5, r.min.y, if on || hovered { rgba(BRIGHT) } else { rgba(TEXT) }, Across::Centre);
+            }
+            None => {
+                place(&mut ui.nodes, n.mode_boxes[k], None);
+                write(&mut ui.texts, n.mode_words[k], "", 0.0, 0.0, rgba(TEXT), Across::Left);
+            }
+        }
+    }
+    // the list's lines: a row's picture at its left (#521); in a grid, each cell a heading or a tile
     let help_lines: Vec<&str> = if shown == Shown::Help { help.0.lines().collect() } else { vec![] };
+    let indent_w = fonts::BODY12.measure("  ");
     for k in 0..n.bands.len() {
-        let slot = b.as_ref().filter(|b| k < b.slots).map(|b| rect(b.list.min.x, b.list.min.y + k as f32 * ROW_H, b.list.width(), ROW_H));
+        let slot = b.as_ref().and_then(|b| match b.grid {
+            true => b.cells.get(k).copied(),
+            false => (k < b.slots).then(|| rect(b.list.min.x, b.list.min.y + k as f32 * ROW_H, b.list.width(), ROW_H)),
+        });
         let (Some(r), Some(bb)) = (slot, b.as_ref()) else {
             place(&mut ui.nodes, n.bands[k], None);
+            place(&mut ui.nodes, n.pics[k], None);
             write(&mut ui.texts, n.labels[k], "", 0.0, 0.0, rgba(TEXT), Across::Left);
             write(&mut ui.texts, n.details[k], "", 0.0, 0.0, rgba(GREY), Across::Left);
             continue;
         };
         let hovered = screen.hover == Some(Hit::Slot(k));
+        let line = lines_shown.get(k).copied().flatten();
+        // a tile: its band (the pick's, the pointer's), its picture and its name under it
+        if let (true, Some(Line::Row(i))) = (bb.grid, line) {
+            let row = &list.rows[i];
+            let picked = list.pick == Some(i);
+            let band = if picked { Some(rgba(BAND)) } else if hovered { Some(rgba(HOVER)) } else { None };
+            place(&mut ui.nodes, n.bands[k], band.map(|_| r));
+            fill(&mut ui.fills, n.bands[k], band.unwrap_or(Color::NONE));
+            let pic = rect(r.min.x + (r.width() - TILE_PIC) * 0.5, r.min.y + TILE_TOP, TILE_PIC, TILE_PIC);
+            let image = ui.thumbs.picture(&row.thumb, false);
+            show_picture(&mut ui.nodes, &mut ui.pics, n.pics[k], (row.thumb != Thumb::None).then_some(pic), image);
+            write(&mut ui.texts, n.labels[k], "", 0.0, 0.0, rgba(TEXT), Across::Left);
+            let colour = if picked { rgba(BRIGHT) } else { rgba(TEXT) };
+            write(&mut ui.texts, n.details[k], &fit(&row.label, &fonts::BODY10, r.width() - 6.0), r.min.x + r.width() * 0.5, pic.max.y + 1.0, colour,
+                  Across::Centre);
+            continue;
+        }
         // (the detail grey, but bright on the picked row's band and in the text's blue on a heading's
         // box, where the grey hardly reads)
-        let (label, detail, colour, detail_colour, band) = match (shown, lines_shown.get(k).copied().flatten()) {
+        let (label, detail, colour, detail_colour, band) = match (shown, line) {
             (Shown::Help, _) => (help_lines.get(k).map_or(String::new(), |s| s.to_string()), String::new(), rgba(TEXT), rgba(GREY), None),
             (_, Some(Line::Heading(c))) => {
                 let v = view.expect("view");
@@ -1769,26 +2110,45 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
                 let row = &list.rows[i];
                 let picked = list.pick == Some(i);
                 let band = if picked { Some(rgba(BAND)) } else if hovered { Some(rgba(HOVER)) } else { None };
-                let indent = if view.is_some_and(|v| v.names.get(v.of[i]).is_some_and(|c| !c.is_empty())) { "  " } else { "" };
                 let (colour, detail_colour) = if picked { (rgba(BRIGHT), rgba(BRIGHT)) } else { (rgba(TEXT), rgba(GREY)) };
-                (format!("{indent}{}", row.label), row.detail.clone(), colour, detail_colour, band)
+                (row.label.clone(), row.detail.clone(), colour, detail_colour, band)
             }
             _ => (String::new(), String::new(), rgba(TEXT), rgba(GREY), None),
         };
+        // (a row under a heading indented two spaces' width; its picture, if it has one, before its
+        // name, #521)
+        let (indent, thumb) = match (shown, line) {
+            (Shown::Tool, Some(Line::Row(i))) => {
+                let under = view.is_some_and(|v| v.names.get(v.of[i]).is_some_and(|c| !c.is_empty()));
+                (if under { indent_w } else { 0.0 }, &list.rows[i].thumb)
+            }
+            _ => (0.0, &Thumb::None),
+        };
+        let pic = (*thumb != Thumb::None).then(|| rect(r.min.x + 2.0 + indent, r.min.y + (ROW_H - ROW_PIC) * 0.5, ROW_PIC, ROW_PIC));
+        let image = pic.and_then(|_| ui.thumbs.picture(thumb, true));
+        show_picture(&mut ui.nodes, &mut ui.pics, n.pics[k], pic, image);
+        let x = pic.map_or(r.min.x + 2.0 + indent, |p| p.max.x + ROW_PIC_GAP);
         place(&mut ui.nodes, n.bands[k], band.map(|_| r));
         fill(&mut ui.fills, n.bands[k], band.unwrap_or(Color::NONE));
         let detail_w = if detail.is_empty() { 0.0 } else { fonts::BODY10.measure(&detail) + PAD };
-        let room = if shown == Shown::Help { bb.body.width() - 2.0 * PAD } else { r.width() - 4.0 - detail_w };
-        write(&mut ui.texts, n.labels[k], &fit(&label, &fonts::BODY12, room), r.min.x + 2.0, r.min.y, colour, Across::Left);
+        let room = if shown == Shown::Help { bb.body.width() - 2.0 * PAD } else { r.max.x - 2.0 - x - detail_w };
+        write(&mut ui.texts, n.labels[k], &fit(&label, &fonts::BODY12, room), x, r.min.y, colour, Across::Left);
         write(&mut ui.texts, n.details[k], &detail, r.max.x - 4.0, r.min.y + (ROW_H - SMALL_H) * 0.5, detail_colour, Across::Right);
     }
-    // the scroll bar: its thumb's share and place are the window's of the lines
-    let total = view.map_or(0, |v| v.lines.len());
-    match b.as_ref().filter(|b| shown == Shown::Tool && total > b.slots && b.slots > 0) {
+    // the scroll bar: its thumb's share and place are the window's of the lines (in a grid, of its
+    // own lines, #521)
+    let (total, window, top_at, last) = match (view, grid_on) {
+        (Some(v), true) => {
+            let top = grid_line_of(&v.grid, v.top);
+            (v.grid.len(), grid_fit(&v.grid, top, list_box.height()), top, grid_last_top(&v.grid, list_box.height()))
+        }
+        (Some(v), false) => (v.lines.len(), slots, v.top, v.lines.len().saturating_sub(slots)),
+        (None, _) => (0, 0, 0, 0),
+    };
+    match b.as_ref().filter(|b| shown == Shown::Tool && total > window && window > 0 && b.bar.height() > 0.0) {
         Some(b) => {
-            let top = view.map_or(0, |v| v.top);
-            let h = (b.bar.height() * b.slots as f32 / total as f32).max(THUMB_MIN).min(b.bar.height());
-            let y = b.bar.min.y + (b.bar.height() - h) * top as f32 / (total - b.slots) as f32;
+            let h = (b.bar.height() * window as f32 / total as f32).max(THUMB_MIN).min(b.bar.height());
+            let y = b.bar.min.y + (b.bar.height() - h) * top_at.min(last) as f32 / last.max(1) as f32;
             place(&mut ui.nodes, n.track, Some(b.bar));
             fill(&mut ui.fills, n.track, rgba(TRACK));
             place(&mut ui.nodes, n.thumb, Some(rect(b.bar.min.x, y, BAR_W, h)));
@@ -1856,6 +2216,36 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
         None => (hints(panel).to_string(), rgba(GREY)),
     };
     write(&mut ui.texts, n.status[2], &fit(&right, &fonts::BODY12, size.x - (third * 2.0 - 80.0) - MARGIN), size.x - MARGIN, y, colour, Across::Right);
+    // the pictures of the lines past the window, asked for after the shown ones' (#521): a page more
+    if let (Some(v), Shown::Tool) = (view, shown) {
+        let ahead = if grid_on { COLUMNS * 4 } else { slots };
+        for line in v.lines.iter().skip(end).take(ahead) {
+            if let Some(row) = match line { Line::Row(i) => list.rows.get(*i), Line::Heading(_) => None } {
+                ui.thumbs.prefetch(&row.thumb);
+            }
+        }
+    }
+    // the thumbnails a hook asked for (BF_EDITOR_THUMBS), once the open tool's list is in (all of it):
+    // its rows in the browser's order as the search leaves them, a category's only if one is named
+    if let Some((dir, category)) = screen.thumbs_wanted.clone() {
+        match (panel, view) {
+            (Panel::None, _) => {
+                screen.thumbs_wanted = None;
+                println!("test tools: BF_EDITOR_THUMBS: no tool open");
+            }
+            (p, Some(v)) if !list.rows.is_empty() && !list.partial => {
+                screen.thumbs_wanted = None;
+                let want = category.as_ref().map(|c| c.to_lowercase());
+                let items: Vec<(String, Thumb)> = v.order.iter().map(|&i| &list.rows[i])
+                    .filter(|r| want.as_ref().is_none_or(|c| r.category.to_lowercase().contains(c.as_str())))
+                    .enumerate().map(|(k, r)| (format!("{k:04}_{}", super::thumbs::slug(&r.label)), r.thumb.clone())).collect();
+                let tool = super::editor::TOOLS.iter().find(|t| t.panel == p).map_or("?", |t| t.name);
+                let what = format!("the {tool} tool's rows{}", category.map_or(String::new(), |c| format!(" in {c}")));
+                ui.thumbs.dump(items, std::path::PathBuf::from(dir), what);
+            }
+            _ => {}
+        }
+    }
     // kept for the next frame's clicks, with the gallery's picture panel where Bevy laid it out (its
     // node's centre and size are in physical pixels: bevy_ui's focus system tests a cursor so)
     l.pictures = ui.gallery.iter().next().map(|(node, at)| {
@@ -1992,7 +2382,7 @@ mod tests {
     fn the_search_filters_by_every_word() {
         let rows = vec![
             ListRow { label: "Medkit".into(), category: "pickups".into(), keys: "h_e3c9d2a1".into(), ..default() },
-            ListRow { label: "h_0baf091a".into(), category: "sdm_e34  The Pit".into(), detail: "12 m".into(), keys: "h_11223344".into() },
+            ListRow { label: "h_0baf091a".into(), category: "sdm_e34  The Pit".into(), detail: "12 m".into(), keys: "h_11223344".into(), ..default() },
             ListRow { label: "h_0baf0000".into(), category: "e05  Estuary".into(), detail: "3 m".into(), ..default() },
             ListRow { label: "Shrike Soldier".into(), category: "m09_a".into(), detail: "73 hp".into(), ..default() },
         ];
@@ -2104,6 +2494,88 @@ mod tests {
         assert_eq!(wheel_lines(MouseScrollUnit::Pixel, -30.0, &mut rest), 1);
         assert_eq!(wheel_lines(MouseScrollUnit::Pixel, -10.0, &mut rest), 1, "the half line left and this one");
         assert!(rest.abs() < 1e-5);
+    }
+
+    /// The grid's lines (#521): a heading alone, a category's rows COLUMNS to a line (a short last
+    /// one), each its height; how many fit from a line, the last first line, the line holding a list
+    /// line, and the window kept on the pick as the list's is (moved as little as it takes).
+    #[test]
+    fn the_grid_lines() {
+        let rows = |n: usize| (0..n).map(Line::Row).collect::<Vec<_>>();
+        // (four rows of no category, a heading and one row, a folded heading, a heading and seven rows)
+        let lines: Vec<Line> = [rows(4), vec![Line::Heading(1), Line::Row(4), Line::Heading(2), Line::Heading(3)], (5..12).map(Line::Row).collect()].concat();
+        let grid = grid_lines(&lines);
+        let short: Vec<(usize, usize, bool)> = grid.iter().map(|g| (g.first, g.n, g.heading)).collect();
+        assert_eq!(short, [(0, 3, false), (3, 1, false), (4, 1, true), (5, 1, false), (6, 1, true), (7, 1, true), (8, 3, false), (11, 3, false),
+                           (14, 1, false)]);
+        assert_eq!(grid[0].height(), TILE_H);
+        assert_eq!(grid[2].height(), ROW_H);
+        // in 3 x 108 + 20 = 344 px: from line 0 three tile lines and a heading; from line 1 two tile
+        // lines and three headings (276 px: a third tile line would make 384); from line 4 two headings
+        // and two tile lines
+        let h = 3.0 * TILE_H + ROW_H;
+        assert_eq!(grid_fit(&grid, 0, h), 4);
+        assert_eq!(grid_fit(&grid, 1, h), 5);
+        assert_eq!(grid_fit(&grid, 4, h), 4);
+        assert_eq!(grid_last_top(&grid, h), 5, "from the third heading every line to the end fits (20 + 3 x 108)");
+        assert_eq!(grid_last_top(&[], h), 0);
+        assert_eq!(grid_line_of(&grid, 0), 0);
+        assert_eq!(grid_line_of(&grid, 2), 0);
+        assert_eq!(grid_line_of(&grid, 3), 1);
+        assert_eq!(grid_line_of(&grid, 12), 7);
+        assert_eq!(grid_line_of(&grid, 14), 8);
+        // the window on the pick: still while it's in view, a line on past its foot, back to it above
+        assert_eq!(grid_keep(&grid, 0, 1, h), 0);
+        assert_eq!(grid_keep(&grid, 0, 5, h), 0, "line 3 is in view from line 0");
+        assert_eq!(grid_keep(&grid, 0, 8, h), grid[2].first, "line 6 comes in from line 2");
+        assert_eq!(grid_keep(&grid, grid[6].first, 3, h), grid[1].first, "back up to line 1");
+        assert_eq!(grid_keep(&[], 5, 3, h), 0);
+    }
+
+    /// The grid's cells (#521): its lines from a first one down the list's box while they fit whole,
+    /// a heading across the list, a tile a third of it; a point on a tile is that cell, the list below
+    /// the last whole line is the list's own room (the wheel's, no click), and the count line's List and
+    /// Grid are theirs.
+    #[test]
+    fn the_grid_cells() {
+        let mut l = layout(Vec2::new(1280.0, 720.0), Shown::Tool, &[false; 4]);
+        let lines: Vec<Line> = [vec![Line::Heading(0)], (0..20).map(Line::Row).collect()].concat();
+        let grid = grid_lines(&lines);
+        let b = l.browser.as_mut().expect("a tool's browser");
+        let (shown, cells, end) = grid_cells(&grid, &lines, 0, b.list);
+        let whole = ((b.list.height() - ROW_H) / TILE_H).floor() as usize;
+        assert!(whole >= 2, "{} px", b.list.height());
+        assert_eq!(cells.len(), 1 + whole * COLUMNS);
+        assert_eq!(shown.len(), cells.len());
+        assert_eq!(shown[0], Some(Line::Heading(0)));
+        assert_eq!(shown[1], Some(Line::Row(0)));
+        assert_eq!(end, 1 + whole * COLUMNS);
+        assert_eq!(cells[0], rect(b.list.min.x, b.list.min.y, b.list.width(), ROW_H));
+        assert!((cells[1].width() - b.list.width() / COLUMNS as f32).abs() < 1e-3 && cells[1].height() == TILE_H);
+        assert_eq!(cells[2].min.x, cells[1].max.x);
+        assert_eq!(cells[4].min.y, cells[1].max.y, "the next tile line under the first");
+        assert!(cells.iter().all(|c| c.max.y <= b.list.max.y + 1e-3), "whole lines only");
+        b.grid = true;
+        b.cells = cells.clone();
+        let mid = |r: Rect| (r.min + r.max) * 0.5;
+        for (k, c) in cells.iter().enumerate() {
+            assert_eq!(hit(mid(*c), &l), Some(Hit::Slot(k)));
+        }
+        let b = l.browser.as_ref().expect("a tool's browser");
+        let below = Vec2::new(b.list.min.x + 10.0, cells.last().expect("cells").max.y + 2.0);
+        if below.y < b.list.max.y {
+            assert_eq!(hit(below, &l), Some(Hit::List));
+        }
+        let [list, grid_box] = b.mode.expect("the count line's List and Grid");
+        assert_eq!(hit(mid(list), &l), Some(Hit::Mode(false)));
+        assert_eq!(hit(mid(grid_box), &l), Some(Hit::Mode(true)));
+        assert!(grid_box.max.x <= b.body.max.x - PAD + 1e-3 && list.max.x <= grid_box.min.x + 1e-3, "against the body's right");
+        assert!(list.min.x > b.body.min.x + PAD + fonts::BODY10.measure("19 of 149 rows match"), "clear of the count");
+        // the wheel over the grid: a line a notch, a touchpad's TILE_H pixels a line
+        let mut rest = 0.0;
+        assert_eq!(wheel_steps(MouseScrollUnit::Line, -1.0, &mut rest, GRID_WHEEL, TILE_H), 1);
+        assert_eq!(wheel_steps(MouseScrollUnit::Pixel, -TILE_H * 1.5, &mut rest, GRID_WHEEL, TILE_H), 1);
+        assert!((rest - 0.5).abs() < 1e-5, "{rest}");
     }
 
     /// Each list has its own view: the music menu's banks and a bank's tracks don't share a search

@@ -21,6 +21,12 @@ use crate::bf::texture::Mips;
 #[derive(Component)]
 pub struct RootBone;
 
+/// Marks a camera that draws off screen into an image (the demo's map editor thumbnails, #521):
+/// the systems that follow "the" 3D camera (the effects' billboards and emitters, ale_fx.rs; the
+/// sky dome, level_scene.rs `follow_sky`) skip it, so a picture's camera never takes the view's.
+#[derive(Component)]
+pub struct OffscreenView;
+
 pub struct ModelAssets<'a> {
     pub meshes: &'a mut Assets<Mesh>,
     pub materials: &'a mut Assets<StandardMaterial>,

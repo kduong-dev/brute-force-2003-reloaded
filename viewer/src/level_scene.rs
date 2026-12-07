@@ -1309,8 +1309,10 @@ impl SkyLayer {
 /// (86 m away on #476's turret cut; no take shows the clouds jumping). The play app has a second
 /// `Camera3d`, a child of the main one at the same place (the order the two come in varies), so a
 /// camera without a parent is the one read, by its local place; a camera with a parent has no usable
-/// local place, so one alone is read by its global.
-pub fn follow_sky(camera: Query<(&Transform, &GlobalTransform, Option<&ChildOf>), With<Camera3d>>, mut sky: Query<(&SkyLayer, &mut Transform), Without<Camera3d>>) {
+/// local place, so one alone is read by its global. A camera drawing off screen (the editor's
+/// thumbnails, `crate::scene::OffscreenView`, #521) is never read.
+pub fn follow_sky(camera: Query<(&Transform, &GlobalTransform, Option<&ChildOf>), (With<Camera3d>, Without<crate::scene::OffscreenView>)>,
+                  mut sky: Query<(&SkyLayer, &mut Transform), Without<Camera3d>>) {
     let root = camera.iter().find(|c| c.2.is_none()).map(|c| c.0.translation);
     let Some(eye) = root.or_else(|| camera.iter().next().map(|c| c.1.translation())) else { return };
     for (s, mut tr) in &mut sky {

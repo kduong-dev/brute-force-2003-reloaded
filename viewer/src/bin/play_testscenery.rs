@@ -539,16 +539,20 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
         text.0 = s;
     }
     // the editor's screen: the pieces under their levels (the type, its size; its archetype and
-    // whether it has collision to search by), the pick, the copy's options and what's under way
+    // whether it has collision to search by; its thumbnail by the archive it's built from, as
+    // `source` names it, #521), the pick, the copy's options and what's under way
     if tools.edit && open {
         let tool = seam.of(Panel::Scenery);
-        tool.rows_of("scenery", n, || lists.entries.iter().map(|&(l, p)| {
-            let (level, piece) = (&lists.levels[l], &lists.levels[l].pieces[p]);
+        tool.rows_of("scenery", n, || (0..lists.entries.len()).map(|e| {
+            let (l, _) = lists.entries[e];
+            let level = &lists.levels[l];
+            let (archive, piece) = source(&lists, e);
             super::editor_screen::ListRow {
                 label: format!("h_{:08x}", piece.kind),
                 category: format!("{}  {}", level.zone, level.title),
                 detail: size_word(piece),
                 keys: format!("h_{:08x} x{}{}", piece.archetype, piece.placed, if piece.solid { "" } else { " no collision" }),
+                thumb: super::thumbs::Thumb::Scenery { archive: archive.to_string(), archetype: piece.archetype },
             }
         }).collect());
         tool.pick = (n > 0).then_some(menu.pick);

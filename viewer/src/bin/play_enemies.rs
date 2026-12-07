@@ -202,18 +202,7 @@ pub fn motions(model: &Character, game: &Game, t: &CharacterType) -> Motions {
 /// MOVE_*_SLOW (the Shrike Soldier has none: its sides are run strafes, which only the hook
 /// plays). A motion the table lacks keeps `pick_clips`' choice.
 pub fn table_clips(clips: &mut Clips, m: &Motions, game: &Game, t: &CharacterType) {
-    let default = game.motion_sets.get(&t.motion_set).map_or(0, |ms| ms.default_motion);
-    let ms = game.motion_sets.get(&t.motion_set);
-    // (the default motion by its MOTION name, else MT_IDLE's first)
-    let idle = |ready: bool| -> Option<usize> {
-        let named = ms.and_then(|ms| ms.motions.iter().position(|x| x.name == default)).and_then(|i| {
-            let ms = ms?;
-            let mt = ms.motions[i].motion_type;
-            let k = ms.motions[..i].iter().filter(|x| x.motion_type == mt).count();
-            m.by_type.get(&mt)?.get(k).and_then(|c| if ready { c.clips[0][1].or(c.clips[0][0]) } else { c.clips[0][0].or(c.clips[0][1]) })
-        });
-        named.or(m.clip(MT_IDLE, 0, ready).map(|c| c.0))
-    };
+    let idle = |ready: bool| table_idle(m, game, t, ready);
     let get = |mt: i64, ready: bool| m.clip(mt, 0, ready).map(|c| c.0);
     for slot in clips.slots.iter_mut() {
         for (set, ready) in [(&mut slot.carry, false), (&mut slot.rp, true)] {
@@ -234,6 +223,22 @@ pub fn table_clips(clips: &mut Clips, m: &Motions, game: &Game, t: &CharacterTyp
     clips.loco.run = get(MT_RUN, false).or(clips.loco.run);
     clips.loco.walk_back = get(MT_BACKSTEP, false).or(clips.loco.walk_back);
     clips.loco.run_back = get(MT_BACKPEDAL, false).or(clips.loco.run_back);
+}
+
+/// The idle of a character of type `OTHER` from its MOTION table (`motions`; `table_clips`' idle):
+/// its sequence's default motion by its MOTION name, else MT_IDLE's first; the ready-script's for
+/// `ready` (the script's when that one has none). Also the editor's standing pose (play_npc_ghost.rs
+/// `idles`, #521).
+pub fn table_idle(m: &Motions, game: &Game, t: &CharacterType, ready: bool) -> Option<usize> {
+    let ms = game.motion_sets.get(&t.motion_set);
+    let default = ms.map_or(0, |ms| ms.default_motion);
+    let named = ms.and_then(|ms| ms.motions.iter().position(|x| x.name == default)).and_then(|i| {
+        let ms = ms?;
+        let mt = ms.motions[i].motion_type;
+        let k = ms.motions[..i].iter().filter(|x| x.motion_type == mt).count();
+        m.by_type.get(&mt)?.get(k).and_then(|c| if ready { c.clips[0][1].or(c.clips[0][0]) } else { c.clips[0][0].or(c.clips[0][1]) })
+    });
+    named.or(m.clip(MT_IDLE, 0, ready).map(|c| c.0))
 }
 
 /// An enemy's own state (`Player::enemy`; the squad's stays at its default, but for the weapons

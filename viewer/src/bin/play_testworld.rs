@@ -947,19 +947,22 @@ fn world_menus(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
 /// playing now.
 fn publish(seam: &mut super::editor_screen::ToolLists, panel: Panel, world: &World, lists: &Lists, map: &str) {
     use super::editor_screen::{ListRow, ToolButton};
-    let level = |i: usize| {
+    use super::thumbs::{Icon, Thumb};
+    // (each row's icon, #521: a level's the level icon, but a sky's or a bank's, the icon of what
+    // the menu gives; "none" and "off" the off icon)
+    let level = |i: usize, icon: Icon| {
         let e = &lists.levels[i];
         let label = if e.zone == "flat" { e.title.clone() } else { format!("{}  {}", e.zone, e.title) };
-        ListRow { label, category: if e.group == "test" { String::new() } else { e.group.to_string() }, ..default() }
+        ListRow { label, category: if e.group == "test" { String::new() } else { e.group.to_string() }, thumb: Thumb::Icon(icon), ..default() }
     };
-    let plain = |label: String| ListRow { label, ..default() };
+    let plain = |label: String, icon: Icon| ListRow { label, thumb: Thumb::Icon(icon), ..default() };
     let button = |text: String| ToolButton { text, on: false };
     match panel {
         Panel::Sky => {
             let tool = seam.of(Panel::Sky);
             let n = lists.skies.len() + 2;
-            tool.rows_of("sky", n, || [plain("none".into()), plain(format!("this map's own ({map})"))].into_iter()
-                .chain(lists.skies.iter().map(|&i| level(i))).collect());
+            tool.rows_of("sky", n, || [plain("none".into(), Icon::Off), plain(format!("this map's own ({map})"), Icon::Sky)].into_iter()
+                .chain(lists.skies.iter().map(|&i| level(i, Icon::Sky))).collect());
             tool.pick = Some(world.sky_pick.min(n - 1));
             tool.partial = !lists.scanned;
             let loading = world.sky_loading.as_ref().map_or(String::new(), |l| format!("   (loading {})", l.0));
@@ -977,6 +980,7 @@ fn publish(seam: &mut super::editor_screen::ToolLists, panel: Panel, world: &Wor
                         label: format!("{k:>2}  {}", t.name),
                         detail: format!("{} {:.0} s", kind_word(t.kind), t.file.secs()),
                         keys: t.sounds.iter().map(|id| format!("h_{id:08x}")).collect::<Vec<_>>().join(" "),
+                        thumb: Thumb::Icon(if kind_word(t.kind) == "ambience" { Icon::Ambience } else { Icon::Music }),
                         ..default()
                     }).collect()));
                     tool.pick = (n > 0).then_some(*pick);
@@ -986,10 +990,11 @@ fn publish(seam: &mut super::editor_screen::ToolLists, panel: Panel, world: &Wor
                 None => {
                     let n = lists.banks.len() + 2 + BANK_TRACKS.len();
                     let own = if map == "flat" { format!("this map's own (the test map's: {TEST_MUSIC})") } else { format!("this map's own ({map})") };
-                    tool.rows_of("music", n, || [plain("off".into()), plain(own)].into_iter()
-                        .chain(lists.banks.iter().map(|(i, names)| ListRow { keys: names.join(" "), ..level(*i) }))
+                    tool.rows_of("music", n, || [plain("off".into(), Icon::Off), plain(own, Icon::Music)].into_iter()
+                        .chain(lists.banks.iter().map(|(i, names)| ListRow { keys: names.join(" "), ..level(*i, Icon::Music) }))
                         .chain(BANK_TRACKS.iter().map(|t| ListRow { label: t.name.into(), category: "bank tracks".into(), detail: format!("{:.0} s", t.secs),
-                                                                   keys: format!("{} h_{:08x}", t.banks.join(" "), t.sound) }))
+                                                                   keys: format!("{} h_{:08x}", t.banks.join(" "), t.sound),
+                                                                   thumb: Thumb::Icon(Icon::Music) }))
                         .collect());
                     tool.pick = Some(world.music_pick.min(n - 1));
                     tool.partial = !lists.scanned;
@@ -1002,7 +1007,7 @@ fn publish(seam: &mut super::editor_screen::ToolLists, panel: Panel, world: &Wor
         Panel::Levels => {
             let tool = seam.of(Panel::Levels);
             let n = lists.levels.len();
-            tool.rows_of("levels", n, || (0..n).map(level).collect());
+            tool.rows_of("levels", n, || (0..n).map(|i| level(i, Icon::Level)).collect());
             tool.pick = (n > 0).then(|| world.level_pick.min(n - 1));
             let to = lists.levels.get(world.level_pick).map_or(String::new(), |e| e.zone.clone());
             tool.show(vec![button(format!("Load {to} (Enter)"))], format!("now: {map}\na row picks it; the button loads it (what's placed goes)"));
