@@ -93,9 +93,11 @@ fn drop_mouse(mut motion: ResMut<Events<MouseMotion>>, mut buttons: ResMut<Event
 /// worker could wait on the main thread while it waits on the schedule. The trap: winit still
 /// thinks the window is hidden, so any later change to `Window::mode`, `decorations`,
 /// `resizable`, `window_level`, `enabled_buttons` or `hit_test`, or a maximize / minimize, makes
-/// winit call `ShowWindow(SW_HIDE)`, and the window stays hidden for the rest of the run (the
-/// demo changes none of them). Other platforms never hide it (`window`), so this does nothing
-/// there.
+/// winit call `ShowWindow(SW_HIDE)`, and the window stays hidden for the rest of the run. The demo
+/// makes none of them under this hook: the Video tab's window changes are the one place that could
+/// (a new mode, a move to another monitor), and play_video.rs never makes them in a background run
+/// (`dry`, which `Video::go` checks: the steps are said and dropped, the `Window` component is left as it
+/// was made). Other platforms never hide it (`window`), so this does nothing there.
 fn show_window(_main_thread: NonSend<WinitWindows>, windows: Query<&RawHandleWrapper, With<PrimaryWindow>>,
                mut done: Local<bool>) {
     if *done {

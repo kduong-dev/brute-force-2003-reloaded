@@ -304,7 +304,9 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     lit, `Settings::brightness` 0 to 2; the 3D view only). The first three's description has a second
     line that says what A does. X puts VSync, Frame Cap and Brightness back and stages the window's three
     at the defaults, asking as A does if they differ from the window; Back drops a choice that was staged and
-    never tried (`Video::forget_staged`), so the rows show the window when the screen opens again; and GAMEPLAY (#510, six rows; [settings.md](settings.md)):
+    never tried (`Video::forget_staged`), so the rows show the window when the screen opens again, and the rows
+    follow a window the player drags to another monitor or pulls to another size while nothing is staged
+    ([settings.md](settings.md) "The Video tab"); and GAMEPLAY (#510, six rows; [settings.md](settings.md)):
     **AIMING** (PROFILE OPTIONS' first row: label `h_046fc94b`, STANDARD `h_19b09350` / INVERTED
     `h_fb3623f4`; `Settings::aim_invert`, the one value the pause menu's AIMING uses too, written here at
     once and there when the menu closes), **Look Sensitivity** (PROFILE OPTIONS' fourth row: label

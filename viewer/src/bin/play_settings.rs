@@ -55,8 +55,8 @@
 //! next run.
 //!
 //! **Adding a setting** (the epic's later tickets): one entry in the `settings!` list below, in its
-//! section, with its doc comment: the field, its type, its default, its range if it is a number and
-//! its hook if the demo has one. The file, the defaults, the log, the hooks and the saving come
+//! section, with its doc comment: the field, its type, its default, its range if it is a number, its
+//! own check if a value can be wrong in a way a range doesn't say (`valid`) and its hook if the demo has one. The file, the defaults, the log, the hooks and the saving come
 //! from that line. A new kind of value is a `Value` (how the file shows it and reads it back).
 //!
 //! **Test hooks** (environment variables; viewer/docs/settings.md):
@@ -215,6 +215,38 @@ fn bound(value: &mut f32, lo: f32, hi: f32) -> Option<String> {
     let note = format!("outside {} to {}, kept at {}", lo.show(), hi.show(), kept.show());
     *value = kept;
     Some(note)
+}
+
+/// The smallest frame cap the Video tab offers (play_video.rs `CAPS`' first, the console's own 30 frames
+/// a second: the frame rate FUN_00068340 sets, [0x3ffc10]); a file's or a hook's cap between 0 (none) and
+/// this is refused (`frame_cap_ok`). The demo's own rule: at 2 a second the menus can't be used to put
+/// it back.
+pub const MIN_FRAME_CAP: u32 = 30;
+
+/// The smallest size a window or a video mode has: the console's own 640 x 480 (the present parameters
+/// of the device it makes, FUN_0006a750, which FUN_00068340 calls); a file's or a hook's smaller size is
+/// raised to it (`window_ok`). The demo's own floor: a hand-edited `100x50` is a window the player can't
+/// use.
+pub const MIN_WINDOW: (u32, u32) = (640, 480);
+
+/// `frame_cap`'s check: 0 (no cap) or `MIN_FRAME_CAP` and up; a smaller number is refused, so the key
+/// keeps its earlier value (the default, none), with the reason for the warning.
+fn frame_cap_ok(cap: &mut u32) -> Result<Option<String>, String> {
+    if *cap != 0 && *cap < MIN_FRAME_CAP {
+        return Err(format!("{cap} frames a second is below {MIN_FRAME_CAP}, the lowest cap the Video tab offers (the demo's choice: the menus would crawl)"));
+    }
+    Ok(None)
+}
+
+/// `resolution`'s check: each side at least `MIN_WINDOW`'s; a smaller one is raised, with what it did.
+fn window_ok(size: &mut (u32, u32)) -> Result<Option<String>, String> {
+    let kept = (size.0.max(MIN_WINDOW.0), size.1.max(MIN_WINDOW.1));
+    if kept == *size {
+        return Ok(None);
+    }
+    let note = format!("{}x{} is below {}x{}, the game's own size (FUN_0006a750), kept at {}x{}", size.0, size.1, MIN_WINDOW.0, MIN_WINDOW.1, kept.0, kept.1);
+    *size = kept;
+    Ok(Some(note))
 }
 
 /// Makes an enum of words that is a `Value`: each variant is written as its quoted word (`"fullscreen"`)
@@ -383,11 +415,20 @@ macro_rules! key_bound {
     ($value:ident $lo:literal $hi:literal) => { bound(&mut $value, $lo, $hi) };
 }
 
+/// Runs the entry's own check on the value (a local variable) if the `settings!` entry has one: a
+/// function of `&mut` the value that changes it and says what it did, or refuses it (the error is
+/// the reason, and nothing is set).
+macro_rules! key_valid {
+    ($value:ident) => { Ok::<Option<String>, String>(None) };
+    ($value:ident $check:path) => { $check(&mut $value) };
+}
+
 /// Makes `Settings` and `KEYS` from the list of settings: each entry is
 /// `name: Type = default` (the default's source in its doc comment), then optionally
-/// `, range LO..=HI` (a number, kept inside it) and `, hook "BF_NAME"`, and ends in `;`.
+/// `, range LO..=HI` (a number, kept inside it), `, valid CHECK` (a function: `frame_cap_ok`) and
+/// `, hook "BF_NAME"`, and ends in `;`.
 macro_rules! settings {
-    ($($section:literal { $($(#[$doc:meta])* $field:ident: $ty:ty = $default:expr $(, range $lo:literal ..= $hi:literal)? $(, hook $hook:literal)?;)* })*) => {
+    ($($section:literal { $($(#[$doc:meta])* $field:ident: $ty:ty = $default:expr $(, range $lo:literal ..= $hi:literal)? $(, valid $check:path)? $(, hook $hook:literal)?;)* })*) => {
         /// Every value the player can change, in one resource: the demo's systems read it
         /// (`Res<Settings>`, `is_changed` for a change made while it runs) and the settings screens
         /// write it. Each field's doc says where its default comes from (the game's data, cited, or
@@ -416,7 +457,12 @@ macro_rules! settings {
                 set: |s, text| {
                     #[allow(unused_mut)]
                     let mut value = <$ty as Value>::parse(text)?;
-                    let note: Option<String> = key_bound!(value $($lo $hi)?);
+                    let bounded: Option<String> = key_bound!(value $($lo $hi)?);
+                    let checked: Option<String> = key_valid!(value $($check)?)?;
+                    let note = match (bounded, checked) {
+                        (Some(a), Some(b)) => Some(format!("{a}; {b}")),
+                        (a, b) => a.or(b),
+                    };
                     s.$field = value;
                     Ok(note)
                 },
@@ -459,23 +505,29 @@ settings! {
         /// The window's size in pixels: the demo's own; bevy's default window, which the demo opens
         /// at today. A window's logical size, or the video mode's size in fullscreen (the monitor's
         /// own in borderless, which keeps the last size picked for the window). Read and written by
-        /// the Video tab as `window_mode` is. Hook `BF_WINDOW_SIZE` (`1280x720`): the window's size at
-        /// its creation in any run, `BF_BACKGROUND` and `BF_CAPTURE` too (#509).
-        resolution: (u32, u32) = (1280, 720), hook "BF_WINDOW_SIZE";
+        /// the Video tab as `window_mode` is. Each side is at least 640 x 480, the game's own size
+        /// (`MIN_WINDOW`: a smaller size of a file or a hook is raised, with a warning). Hook
+        /// `BF_WINDOW_SIZE` (`1280x720`): the window's size at its creation in any run,
+        /// `BF_BACKGROUND` and `BF_CAPTURE` too (#509).
+        resolution: (u32, u32) = (1280, 720), valid window_ok, hook "BF_WINDOW_SIZE";
         /// The monitor the window opens on (0 is the first the system lists), `"auto"` for where the
         /// system puts it: the demo's own; today's default. Read by the window's creation
         /// (play_background.rs `window`, before the app runs) and by the Video tab's Monitor row
         /// (#509: its numbers count from 1 there). Hook `BF_WINDOW_MONITOR`.
         monitor: Option<u32> = None, hook "BF_WINDOW_MONITOR";
         /// Whether a frame waits for the screen's refresh: the demo's own; bevy's default
-        /// (`PresentMode::Fifo`: the window's own default, which is what the ticket's "AutoVsync" is in
-        /// bevy 0.16). Read by the Video tab (#509): at the window's creation and at once when the row
-        /// changes (play_video.rs `present`); never in a capture.
+        /// (`PresentMode::Fifo`, `Window::default`'s, so a run with VSync on presents as it did before
+        /// the Video tab; the ticket's "AutoVsync" is not the same: it takes `FifoRelaxed` where the
+        /// graphics card has it, which tears when a frame is late). Read by the Video tab (#509): at
+        /// the window's creation and at once when the row changes (play_video.rs `present`); never in
+        /// a capture.
         vsync: bool = true;
         /// The most frames a second, 0 for no limit: the demo's own; today's is none. Read by the Video
         /// tab (#509): the frame limiter waits at the end of each frame (play_video.rs `limit`), at
-        /// once when the row changes; never in a capture. Hook `BF_FRAME_CAP`.
-        frame_cap: u32 = 0, hook "BF_FRAME_CAP";
+        /// once when the row changes; never in a capture. A cap between 1 and 29 is refused with a
+        /// warning (`MIN_FRAME_CAP`, the lowest the row offers: the demo's own choice). Hook
+        /// `BF_FRAME_CAP`.
+        frame_cap: u32 = 0, valid frame_cap_ok, hook "BF_FRAME_CAP";
         /// How bright the 3D view is, 1 for as drawn: the demo's own (the game's gamma ramp is the
         /// identity, FUN_00067d90 with 1.0). 0 to 2: the view's gamma is 1.7 to the power (this - 1)
         /// (play_brightness.rs), so 0 is darker than as drawn, 2 brighter, black and white stay
@@ -1635,6 +1687,48 @@ mod tests {
         let loaded = load_text("", &[("BF_MUSIC_VOLUME", "7")]);
         assert_eq!(loaded.settings.music, 1.0);
         assert!(loaded.warnings[0].contains("outside 0.0 to 1.0"));
+    }
+
+    /// The Video keys' own checks (#509's review): a frame cap between 1 and 29 is refused (the key keeps its
+    /// default or the earlier line's value) with the reason, 0 and 30 up are taken; a window smaller than the
+    /// game's 640 x 480 is raised to it, a side at a time, with a note; the hooks go through the same checks.
+    #[test]
+    fn a_frame_cap_below_the_rows_lowest_is_refused_and_a_tiny_window_is_raised() {
+        let loaded = load_text("[video]
+frame_cap = 2
+resolution = \"100x50\"
+", &[]);
+        let s = &loaded.settings;
+        assert_eq!((s.frame_cap, s.resolution), (0, (640, 480)));
+        let says = |line: usize, part: &str| loaded.warnings.iter().any(|w| w.contains(&format!("line {line}:")) && w.contains(part));
+        assert!(says(2, "frame_cap = 2") && says(2, "below 30") && says(2, "the default stays"), "{:?}", loaded.warnings);
+        assert!(says(3, "100x50 is below 640x480") && says(3, "kept at 640x480"), "{:?}", loaded.warnings);
+        assert_eq!(loaded.warnings.len(), 2, "{:?}", loaded.warnings);
+        // each side on its own; the cap's edges and none
+        let loaded = load_text("frame_cap = 29
+resolution = \"2000x50\"
+", &[]);
+        assert_eq!((loaded.settings.frame_cap, loaded.settings.resolution), (0, (2000, 480)));
+        for (text, cap) in [("0", 0), ("30", 30), ("31", 31), ("144", 144)] {
+            let loaded = load_text(&format!("frame_cap = {text}"), &[]);
+            assert_eq!((loaded.settings.frame_cap, loaded.warnings.len()), (cap, 0), "{text}");
+        }
+        assert_eq!(load_text("resolution = \"640x480\"", &[]).warnings.len(), 0, "the game's own size is no note");
+        // a refused second line leaves the first line's value, as a bad line does
+        let loaded = load_text("frame_cap = 60
+frame_cap = 5
+", &[]);
+        assert!(loaded.settings.frame_cap == 60 && loaded.warnings.iter().any(|w| w.contains("earlier line's value")), "{:?}", loaded.warnings);
+        // the hooks: the same checks, the same words
+        let loaded = load_text("frame_cap = 60", &[("BF_FRAME_CAP", "2"), ("BF_WINDOW_SIZE", "100x50")]);
+        assert_eq!((loaded.settings.frame_cap, loaded.settings.resolution), (60, (640, 480)));
+        assert!(loaded.warnings.iter().any(|w| w.contains("BF_FRAME_CAP=2") && w.contains("below 30") && w.contains("ignored")), "{:?}", loaded.warnings);
+        assert!(loaded.warnings.iter().any(|w| w.contains("BF_WINDOW_SIZE=100x50") && w.contains("kept at 640x480")), "{:?}", loaded.warnings);
+        // the test hook's changes are read through them too: a refused one is dropped with its warning
+        let mut said = vec![];
+        let got = read_changes("frame_cap=2@1;frame_cap=60@2;resolution=100x50@3", &mut said);
+        assert_eq!(got.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(), ["60", "100x50"], "the size is taken (and raised when it is made)");
+        assert!(said.len() == 1 && said[0].contains("frame_cap=2@1") && said[0].contains("below 30"), "{said:?}");
     }
 
     /// The `place` rule: the player's file only in a player's run; any run's `BF_SETTINGS` file;

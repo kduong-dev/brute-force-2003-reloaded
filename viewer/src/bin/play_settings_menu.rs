@@ -1231,7 +1231,7 @@ fn keep_box(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings
         return;
     };
     // (`BF_VIDEO_LOG`: where the clickable legends are, once as the box opens)
-    if seconds == video::KEEP_SECONDS.ceil() as u32 && std::env::var("BF_VIDEO_LOG").is_ok() {
+    if seconds == video::KEEP_SECONDS.ceil() as u32 && video::log_on() {
         println!("video: the box's legends (screen units, corner and size): {:?}", box_legends(&cm.menus));
     }
     let none = |_: u32| None;
