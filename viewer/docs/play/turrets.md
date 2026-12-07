@@ -47,8 +47,8 @@ to 1-3 cm. Nothing else in the levels is drawn otherwise.
 **The hinges** (`TurretHinges`): the type's `rotation-object-name` and `elevation-object-name`
 parts, both at 0 (the constructor FUN_00229720 zeroes the wanted angles, FUN_00235c00 a new
 joint's value). `pose_turrets` puts the drawn parts where the hinges say whenever they change;
-`slew_turrets` turns them toward the wanted angles (#477, Turrets 3; a turret's own targets are
-#480's). The collision stays where the parts rest.
+`slew_turrets` turns them toward the wanted angles (#477, Turrets 3; a turret's own targets, #480,
+Turrets 6). The collision stays where the parts rest.
 
 **The team** (turret+0x1c0): the placement's `item-alignment` (0x14a0a0), else the type's
 `alignment-type` (the create, 0x229610). All 49 give 1, the enemies'.
@@ -152,7 +152,8 @@ Verified (`BF_MUTE=1 BF_BACKGROUND=1`, against main's 24ea32a):
   BF_TEST_GOTO=-136.67,120.73,-136.67,120.73,26.7 BF_CAMERA_AIM_AT=-120.37,29.3,117.73
   BF_TEST_NO_HOSTILES=1`): the doorway, its two lamps and the turret hung from its head as in the
   take. The take's has turned toward Tex and fires at him (its blue bolts reach him from about 2 s
-  in: its AI, #480); the demo's rests facing away, its barrels behind its head. The take's notes
+  in: its AI, Turrets 6); with the AI off (`BF_TURRET_AI=0`) the demo's rests facing away, its barrels
+  behind its head, as this ticket's build had it. The take's notes
   name the turret h_ea9b807b, the placement 2 m from Tex, out of the take's picture; the one
   filmed is h_f192d1c1. From the front (`BF_TEST_GOTO=-128.84,119.01,-129.13,119.07,26.7`) the
   Shrike turret's barrels lie either side of its head; main's had none.
@@ -308,7 +309,7 @@ over the turret with the clock stopped (take33), as anywhere.
   Turrets 3 below (#477), with the turn back to rest after a session (take18);
 * the banner of the reprogram (#479); the rest of the turret's HUD (the rings and the prompts) is Turrets 4 below (#478);
 * Y's reprogram and the self-destruct (#479);
-* the turret's own AI, which the take-over turns off and the end back on (#480);
+* the turret's own AI, which the take-over turns off and the end back on: Turrets 6 (#480);
 * what the squad does meanwhile;
 * a body the follow camera had faded (the cover rule, `step_alpha`) when the player takes the
   turret keeps that alpha while it is left: the forced cut skips `step_alpha` (play_camera.rs
@@ -491,8 +492,9 @@ zone of 0.1 degree with a player and 1 degree with its own AI, and kept in its j
 (FUN_00234dc0). So the barrels trail a full push (57.3 asked, 45 given) and catch up after it, and a
 wanted yaw more than half a turn ahead is reached the short way round: with the stick held, the
 barrels turn back. The take-over starts the wanted angles at the hinges (0x22acf0), so a turret
-starts where it points. A turret on its own wants 0 and 0 (its targets are #480's), so one the
-player has left turns back to rest at its rates (take18: -4.3 degrees to 0 in 0.1 s). The drawn
+starts where it points. A turret on its own wants its target's angles (Turrets 6, #480) or, with
+none, 0 and 0, so one the player has left turns back to rest at its rates (take18: -4.3 degrees to 0
+in 0.1 s) when nobody is in its reach. The drawn
 parts follow (`pose_turrets`), and the view with the barrels (`place_view`, Turrets 2). The
 collision stays at rest.
 
@@ -547,8 +549,10 @@ interface) and, when the member knows no enemy, posts EVT_DAMAGED_NO_ENEMIES (0x
 object isn't null and isn't of its squad), which the demo doesn't make and whose goal is no dodge
 either ([squad/hits-and-deaths.md](../squad/hits-and-deaths.md), "What isn't the game's yet"). Two
 things stay the operator's for now: the victim's brain still learns the body as the one
-who hurt it (its turret targets are #480's), and the friendly x0.7 still applies on the player's
-side, where the game's FUN_0004b9c0 skips it for an object (#494). Checked in the demo, not on a
+who hurt it, and the friendly x0.7 still applies on the player's
+side, where the game's FUN_0004b9c0 skips it for an object (#494). (**The turret's own AI's bolts
+have no operator at all** (Turrets 6, `Launcher::owner` None): nobody to learn, nobody to skip, no
+x0.7.) Checked in the demo, not on a
 take (#492; the recipe is [cash-display.md](cash-display.md)'s): Hawk's bolts from the e05 turret
 kill a frozen Soldier on take24's roof at 15.80 s, logged "the turret hawk runs -> Shrike
 Soldier", "killed by nobody", "+300, another's"; after A at 15.9 s the pale "+ 300" is on screen
@@ -685,8 +689,8 @@ green line with a blue head (a blue dot, end on, at zoom 3).
 **Not here:**
 * the turret's HUD, its reticle rings, the stick values they move by and the prompts: Turrets 4 below (#478), which reads the gunner's stick values;
 * Y's reprogram and the self-destruct (#479);
-* the turret's own AI, its targets and its fire (#480), and the AI's reactions to the turret's shots
-  passing them (play.rs reads only the characters' shots);
+* the turret's own AI, its targets and its fire (Turrets 6, #480), and the AI's reactions to the turret's
+  shots passing them (play.rs reads only the characters' shots);
 * the weapon's own fire sounds (h_e33f08b8: e05's h_01f4cb8d is in no sound library; m03_b's, m09's
   and m14's are): the routine that plays them isn't found (the code map's FUN_002326e0, read as the
   fire sound, looks like the pad's rumble);
@@ -951,3 +955,213 @@ Turrets 2); and a dead turret's fade-out lasts one frame, the break coming the f
   makes);
 * a real Shrike session: m09's consoles' chains, through their cutscene opening, aren't driven in
   the demo (Turrets 2).
+
+### Turrets 6: the turret's own AI (#480)
+
+`src/bin/play_turret_ai.rs`, with the weapon's loop shared with the player's session (`fire_frames`,
+`GunState` and `AimAt` in `play_turret_gun.rs`), the slew of Turrets 3 (`slew_turrets`) and bolts that
+may have no shooter (`Launcher::owner` and `Strike::owner` are `Option`s: `play_bolts.rs`,
+`play_rays.rs`, `play_damage.rs`). Read from `default.xbe` (each function is cited in the code and has
+a row in the [code map](../code-map/README.md): weapons-and-projectiles.md's FUN_00229720,
+FUN_00229ae0, FUN_00229fe0, 0x22a1f0, 0x22acf0, FUN_0022dc60, FUN_0022e5b0, FUN_0022e4c0 and
+FUN_0022ee30; ai.md's pair-table rows, FUN_00057a30 to FUN_000572a0, and FUN_0004cea0 to FUN_0004d140)
+and from `todo/233-campaign-turrets/leads2.md` §4, §7 and §17, `spec480.md` (the tester's numbers) and
+#233's takes 20, 21, 23 and 24 (the e05 turret on its own: the crosshair sweeps with the AI switched
+on, and the squad against it).
+
+Every turret starts as its own gunner (the constructor FUN_00229720 sets the AI bit and both scan
+timers to 100.0), and all 49 are on team 1: **on every level with turrets they now turn on whoever is
+hostile to them and in reach, and shoot**. Nothing was added to the levels; the turrets' own update
+(0x22a1f0) does it, in the demo's order:
+
+1. **The weapon** (FUN_0022ee30, `drive`): the fire loop of Turrets 3 (`fire_frames`, 30 Hz game
+   frames), with the fire flag and the aim point the last update left. Not "scoped" (no controller,
+   0x22a700): `rate-of-fire` 4 a second, not the player's 12, with the accuracy cap the weapon object
+   has with nobody holding it, 80 (`TurretWeapon::cap`), until a session has set it to the record's 90.
+2. **The target and the wanted angles** (FUN_00229ae0, `drive`, with the AI bit on; a session of a
+   player's turns it off: the target is dropped and nothing here runs). Both timers count (+0x388, the
+   time since a scan found someone, +0x38c, since one found no one; both 100.0 at the start so a fresh
+   turret scans at once; both back at 0 when a player leaves it, 0x22acf0, so it waits 2 s). The target
+   is held while it lives, its visibility is over 0.3 and +0x388 is at most 5.0; else a scan runs, but
+   only once +0x38c is over 2.0. The scan takes the **nearest living character** (the player's body,
+   the squad, the enemies: whatever the team table 0x3ffd80 makes hostile to the turret's team,
+   `damage::hostile`) with visibility over 0.3, nearer than the bullet's range less 2 m (**98 m**, from
+   the turret's origin to the character's root node, `missile::root_point`: the feet and the clip's root
+   height, 1.19 m for Tex standing), whose elevation "angle" (below) is inside the pitch limits, and
+   for which the world's pair table has a clear ray (below). A find zeroes +0x388, none zeroes +0x38c
+   and drops the target. Then the wanted angles, every frame: **no target: 0 and 0** (the turret turns
+   back to rest); a target: the yaw atan2(x, z) of its node in the turret's frame, the pitch the
+   "angle", negated for a target above, plus the type's `elevation-offset-degrees` (0 on all four); a
+   pitch outside the limits is held to them and **the target dropped**.
+3. **The slew** (FUN_00229fe0, Turrets 3's `slew_turrets`): the hinges toward the wanted angles at the
+   type's rates (the human turret's yaw 45 degrees a second, the Shrike's 90, the pitch 90) with the
+   AI's **1 degree dead zone**. It sets the fire request when the yaw error is under 30 degrees and
+   the pitch error under 15, **both measured before the step** (`drive` makes the same test with the
+   hinges as the slew will find them).
+4. **The aim** (0x22a263-0x22a2e8, `aim_fire`, after the slew): with a target, and the wanted angle
+   less the hinge, **signed**, under 0.0436332 rad (2.5 degrees) for the yaw and for the pitch, the
+   weapon is given an aim point, the target's node (FUN_0022dc60), and its shots leave each muzzle
+   straight for it, led by the target's velocity times the distance over the bullet's speed
+   (FUN_0022e5b0: `AimAt::direction`; none for a target slower than 0.01 m/s or an instant ray); else
+   they leave along the barrels. Both compares are signed, so a large **negative** error passes: a
+   turret slewing from the positive side shoots at its target from the first bolt, one slewing from
+   the negative side shoots wide until its error runs under 2.5 degrees (take20, take24 and take23).
+5. **The fire flag** (0x22a30e-0x22a338): a fire request with a target becomes the weapon's fire flag,
+   for the next frame, and is cleared. With none the request stays set and nothing fires (take21's
+   `tfl 07`).
+
+**The elevation "angle" is acos(nx^2 + nz^2)**, a quirk of the original that is copied: the square
+of the horizontal part of the unit vector to the target, not the horizontal part, so about 1.41 times
+the true elevation (Tex's node 1.8 m below the turret's origin at 8 m is 12.65 degrees below and
+reads 17.8; at 15 m, 6.84 reads 9.66: take20's and take23's wanted pitch, spec480 §2.3). The barrels
+over-pitch (the shots, aimed at the point, don't), and the reach is narrower than the hinge: the human
+turret's -19.8..+23.3 degrees take a target to about 14.1 degrees above and 16.6 below. Tex 2.0 m
+out and 1.8 m below (take21's place, 41.8 degrees true, 56.2 read) is out of reach: no target, no
+motion, `tfl 07`, for as long as he stands there.
+
+**The pair table's ray.** The scan needs the world's pair table (world+0x1f8) to say the ray between
+the turret and the character was clear when it was last cast, and the table casts it rarely: each
+entry again after 2.5 s (FUN_00057890: a pair with a class-0x1d object, times the load factor, taken
+as 1) plus a random fraction of n x 0.0867 s for the nth tested in the update, at most 5 entries an
+update, and a new entry at once (FUN_00057a30). The test (FUN_000577c0) casts the ray, from the
+character's Bip01 Head to the turret's muzzle 0 (FUN_0004cea0, FUN_00232180), only when the
+character has the turret in reach: its sight distance (FUN_0004d140's: its `vision-range`, else its
+gun's range) times FUN_000481c0's 1.15 once it is alerted; a turret has no sensor, and its side
+forces "not refused" (0x576df: no field of view). Out of reach the bit stays as it was and a new
+entry has none. **So a turret sees a character that could see it by range alone, and one that
+steps into a clear line waits up to about 2.5 s** (unfilmed: the first scan is at once only because
+the entry is new). The ray is `brain::line_of_sight` with the **turret's own collision left out**
+(`sight`: the game's ray has both objects of the pair on its exclusion list; the demo's arena holds
+the turret's collision, which the barrel's tip, the end of the ray, lies on: with it the turret lost
+its target at the first retest, once it had turned to face it). The table is modelled for each
+turret alone (5 tests a game frame for it, not for the world).
+
+**The weapon and the shots.** The AI's weapon is the player's (`fire_frames`): one `GunState` made from
+what the turret keeps (`TurretWeapon`: the muzzle, the cooldown, the accuracy and its cap) at the
+start and each time a session gives the turret back, and written back every frame, so a take-over
+finds the muzzle and the cooldown where the AI left them. The cooldown 0.25 s (1 / 4) counts in 30 Hz
+frames, so a shot comes every 8th frame, 0.267 s, 3.75 a second where the takes' were 0.256-0.261 s
+(3.84-3.91 a second, 7.7 frames of 30 Hz a shot, which whole frames can't make: why isn't known, and
+**the game's own rule is taken, not a fitted number**, as spec480 §3 asks). The muzzles alternate
+from 0 (the takes' turret had started at 1: Turrets 3). The shots are bolts as the player's session
+makes them, **but no character's**
+(`Launcher::owner` None): the game's shooter is the turret object, and FUN_0004b9c0 and the AI's
+attacker tests skip an object, so the victim's brain learns nobody (`brain::attacked` isn't called),
+the friendly x0.7 isn't applied, and a character it kills has no killer ("a turret on its own" in the
+hit log, `Hit::report`). The m03_b turrets' weapon is an **instant ray** (bullet-type 4, rate 10):
+they aim and track but fire nothing (not built: the log says so).
+
+Test hooks:
+* `BF_TURRET_AI=0` turns every turret's AI off: no target, wanted angles 0 and 0, no shot. A map's
+  turrets as they were before this ticket (the recipes of Turrets 1 to 4 that look at a resting turret
+  use it).
+* `BF_TURRET_LOG=1` also logs a target taken or lost (and why: "finds no one", "drops ... outside the
+  pitch limits"), each pair-table test (clear, or blocked by which object and how far along) and each
+  shot of the AI's (the muzzle, the direction, "(at its target)", the cooldown, the accuracy);
+  **`BF_TURRET_LOG=3`** adds a watch row for each living turret 10 times a second with the names of
+  #233's watch logs (`tfl` the flags 1 alive, 2 AI, 4 fire request; `tgt`; `jy` `jp` the hinges, `wy`
+  `wp` the wanted angles, `ayaw` `apit` the aim of muzzle 0, in degrees; `muz`; `cd`; `acc`), so the
+  demo's rows are read against the takes' csv files.
+* The takes' staging, on e05 (the turret `h_e6c32f56`, Tex on the roof): `BF_MAP=e05 BF_NO_SQUAD=1
+  BF_TEST_HEALTH=99999 BF_TEST_GOTO=42.21,-66.90,42.21,-66.90,47.78` is take20's place (8.0 m due -z
+  of the turret), `42.21,-43.90` take23's (15.0 m, due +z), `43.95,-59.88` take21's (2.0 m out, 1.8 m
+  below). The game steps in 30 Hz frames, so `BF_CAPTURE_FPS=30` reproduces its quantisation (3 degrees
+  a frame at the default 15 fps).
+
+Verified (`BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, `BF_TURRET_LOG=3`; the takes' figures are
+spec480's and the csv files'; `BF_CAPTURE_FPS=30` unless said, the game's own step: the default 15
+fps takes 3 degrees a frame where the game took 1.5):
+* **take20's place, 8.0 m** (`BF_MAP=e05 BF_NO_SQUAD=1 BF_TEST_HEALTH=99999
+  BF_TEST_GOTO=42.21,-66.90,42.21,-66.90,47.78`, 420 frames). The turret takes Tex at its first
+  update (8.2 m from its origin to his node; the takes' first target came 0.6-0.85 s after the AI was
+  switched on, a snapshot's leftover timer phase: spec480 M3, not a rule). Wanted yaw -109.41 to
+  -109.47 (take: -109.475, the rest heading -70.6 and Tex due -z) and pitch 17.79 (take: 17.82; the true
+  elevation is 12.65: the quirk). The yaw slews at **44.99 degrees a second** (take: 45.5-45.7 by the
+  game's clock, which runs 0.987 of the video's: 45) and the pitch at 90 (take: 91.8), stopping on
+  the wanted angles (the take's residual, -108.773 against -109.47, is its step's phase: the 1 degree
+  dead zone leaves up to 1). The **first bolt comes 1.80 s after the target at a yaw error of
+  -28.5 degrees** (the request set the frame before, at -29.97, under the 30: take 1.76-1.79 s, -27.6;
+  at 15 fps 1.87 s and -25.5); every bolt of the take20 run leaves **at Tex** from the first (the error is
+  negative: spec480 M14) and the muzzles alternate from 0 (the take's from 1, an offset only). A
+  shot every **0.267 s, 3.75 a second** (take: 0.256-0.261, 3.84-3.91; 3.1 % under the spec's 3.87,
+  inside its 5 %), 49 shots in 13.5 s. Muzzle 0's aim at the end: yaw -176.1 and pitch -19.30 (take:
+  -176.53, -19.34).
+* **take23's place, 15.0 m** (`BF_TEST_GOTO=42.21,-43.90,42.21,-43.90,47.78`, 330 frames). Wanted yaw
+  +70.61 and pitch 9.63 (take: 70.69, 9.64-9.66); 45 degrees a second; the first bolt 0.97 s after
+  the target at +27.1 degrees (take: 0.95-0.98 s, +26.6); **the first three bolts wide** (along the
+  barrels: the error is positive, 27.1, 13.6 and 3.1 degrees, over the 2.5), the fourth and the rest at
+  Tex (spec480 M14); the end aim yaw 1.83, pitch -10.61 (take: 1.89, -10.53).
+* **take21's place, 2.0 m out and 1.8 m below** (`BF_TEST_GOTO=43.95,-59.88,43.95,-59.88,47.78`, 14.8
+  s): **no target**, `tfl 07`, the wanted angles 0 and 0 and `jy` 0.000 throughout, no shot (take21's
+  13 s: spec480 M5).
+* **`BF_TURRET_AI=0`** on take20's place: the same rows as take21's, no shot, for 8 s.
+* **The hits** (`BF_COMBAT_LOG=1`): "a turret on its own -> tex: roll 8.82 x damage-multiplier 0.62 x
+  Bip01 1 x STANDARD (n -4) squad 0.60 x type 8 1.00 = 3.28", by the ordinary path with no shooter.
+  The mean is **2.90 HP a bolt** over 48 bolts (take24: 100 HP over 46 shots, 2.17; the roll's 5 to 10
+  x 0.62 x 0.6 is 1.86-3.72, mean 2.79). Every bolt of the take20 run struck Tex's "Bip01" (x1),
+  where the take's steps went down to 1.02: the demo's hit-part rule (damage.md, "the hit parts"),
+  not the AI's, is the difference.
+* **The death** (`BF_TEST_HIT=6.0,6.2 BF_TEST_HIT_NEAR=42.21,-58.90 BF_CASH_LOG=1`, with Tex as
+  take20's): the turret is firing at 6.07 s, destroyed at 6.23 s (two 25 hit-point hits), **+600 cash**
+  (1000 x 0.6 on STANDARD) the same frame, gone at 6.27 s, and no shot after the death.
+* **m14_a** (`BF_MAP=m14_a BF_TEST_GOTO=-128.84,119.01,-129.13,119.07,26.7 BF_TEST_HEALTH=99999`):
+  three of the eight turrets (of its 13) that have him in reach have a clear ray at the first update
+  and take him (9.3, 6.0 and 30.5 m; the other five are blocked by one wall, object 118), and the
+  doorway turret's blue-white bolts reach him from the first second as take01-m14's do (the frames:
+  the bolts, the hit sparks, the red halo round Tex). The 30.5 m one turns to face him and loses its ray at the retest after (2.53 s: the
+  muzzle moved with the turret; blocked 11.3 m along by the wall), drops him at its 5 s rescan
+  (5.03 s, "finds no one"), sees the ray clear at the retest at 7.63 s and takes him again at 9.10 s
+  (its scans are 2 s apart after an empty one), then holds him 5 s. **They shoot the squad:** with Hawk
+  warped in front of the doorway (`BF_TEST_WARP="1,hawk,-128.84,119.01,0,26.7"`, Tex far away) seven
+  turrets take him at once (11.0-36.5 m), "a turret on its own -> hawk" 31 times in 3.1 s on his
+  thighs, calves, hips, arm and head (41.4 HP of his), and when he dies at 7.53 s all seven find no
+  one.
+* **The player's own turret session is main's** (Turrets 2-4's recipe, 300 frames: `BF_MAP=e05
+  BF_CHARACTER=hawk BF_TEST_NO_HOSTILES=1 BF_TEST_SWITCH=0.2
+  BF_TEST_GOTO=-43.40,-63.30,-41.748,-61.391,30.5 BF_TEST_GO_AT=99 BF_TEST_USE=2.0,0.6
+  BF_TEST_RT=12.0,1.0,8.0`, the build against main's d08147d, `tools/capture_diff.py frames`): with
+  `BF_TURRET_AI=0` **0 of 300 frames differ**; with the AI on also 0 of 300 (the turret's ray to Hawk at
+  the console is blocked by object 126 1.2-1.9 m from him, at 88 m: no target), and the session's
+  shots are the Turrets 3 ones (cooldown 0.083, accuracy 81.23).
+* **No regressions on the maps without turrets** (the same hooks on main's d08147d and this build, 120
+  frames each, `frames` and `state`): the tutorial (`BF_TEST_GOTO=-15.6,-87.4,-60,-75`), sdm_e34 and e01
+  (`BF_TEST_FIRE=1`) and e34 (`BF_TEST_GOTO=-53.56,30.81,-50.69,36.29 BF_TEST_FIRE=1`): **0 frames
+  differ**, the state lines differ by entity ids only. e05 at its start (`BF_TEST_FIRE=1`, nobody in the
+  turret's reach): 0 of 120 frames differ; the state differs by the turret's added component
+  (`TurretAi`). Two runs of take20's staging with the same build: 0 frames and no log line differ.
+* m03_b (two instant-ray turrets), m08_b (4), m09_b (5), e16 (1) load and run 150 frames; m03_b's
+  turret takes Tex at 10.1 m and tracks him, and its weapon logs "bullet-type 4 isn't a bolt".
+* `cargo test`: the quirk on take20's and take23's numbers (17.8 and 9.66 degrees, 1.41 times the
+  true elevation, up negative, the offset added), the yaw's sign through the rest heading, the scan's
+  reach (16.5 degrees below in, 16.7 out; the wanted pitch's clamp past 14.1 above; take21's place
+  out; 98 m), the fire request's 30 and 15 degrees, the signed aim test, and `AimAt::direction` (the lead, none for
+  an instant ray or a slow target).
+
+What differs from the game, the demo's own:
+* The shot cadence is 3.75 a second where the takes' were 3.84-3.91 (above).
+* The first target comes at the first update, where the takes' came 0.6-0.85 s after the AI was
+  switched on (a snapshot's timer phase: the constructor's 100.0 makes the first scan at once).
+* The muzzles alternate from 0 where the takes' turret began on 1 (Turrets 3).
+* One slew step per rendered frame: the yaw error at the first shot is -28.5 at 30 fps and -25.5 at 15
+  where the game's 1.5-degree steps leave it in 27-28.5; and the final residual is the step's phase (0
+  to 1 degree).
+* The pair table is modelled for each turret alone (5 tests a game frame for it, not for the world),
+  and the load factor of its interval is taken as 1.
+* Per-bolt damage is 2.90 against take24's 2.17: the hit parts (above).
+* The red wedge by the health bar that points at where damage came from (take01-m14 at the m14_a
+  turret, take20 at 3.5 s) isn't in the demo, as it isn't for any other damage.
+* The squad doesn't answer the turret (#540); its brains never learn who hurt them (no shooter).
+
+**Not here:**
+* the instant-ray turrets' fire (m03_b's two: bullet-type 4, rate 10): they take Tex and track him,
+  and shoot nothing;
+* characters attacking a turret (take24: Brutus and Hawk shot it dead from 47 m; the squad AI's
+  contact for a turret object: #540) and the squad's goals against it;
+* Y's reprogram and self-destruct (#479): `TurretAi::resume` and the session's team handling are
+  where a reprogrammed turret's own AI will pick up (a turret on the player's team targets the
+  hostile characters by the same scan);
+* waking the enemies while a player runs a turret not yet on his team (FUN_002299b0);
+* the first target's delay, the return to rest after a target goes (the 2 s rescan and the 45 degree
+  slew back are in; unfilmed), the 98 m range and the elevation edges (unfilmed: the unit tests
+  only), nearest of two, a stealthed target (visibility 0.3);
+* the AI's weapon sound `h_01f4cb8d` (in no library; the muzzle effect's sound plays).

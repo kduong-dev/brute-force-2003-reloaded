@@ -24,8 +24,9 @@
 //!    `elevation-object-name` parts (h_e9f6788d, h_1975f964), both at 0 (the constructor
 //!    FUN_00229720 zeroes the wanted angles, FUN_00235c00 a new joint's value); `pose_turrets` puts
 //!    the drawn parts where the hinges say. `slew_turrets` turns them toward the wanted angles
-//!    (`TurretAim`) at the type's rates (#477): the player's from play_turret_gun.rs, 0 and 0 on its
-//!    own (its AI's targets are #480's). The collision stays at rest.
+//!    (`TurretAim`) at the type's rates (#477): the player's from play_turret_gun.rs, and with the
+//!    turret's own AI on its AI's (#480, play_turret_ai.rs: its target's, else 0 and 0). The
+//!    collision stays at rest.
 //!  - **Its weapon's state** (`TurretWeapon`): the muzzle its next shot leaves from and its
 //!    accuracy, which a session of the player's takes over and gives back (#477).
 //!  - **Its team** (`Turret::team`, turret+0x1c0): the placement's `item-alignment` (0x14a0a0),
@@ -61,15 +62,17 @@
 //! player's aim and fire (#477) are play_turret_gun.rs's, between the take-over and the slew:
 //! `find_turrets`, `pay_rewards`, `control`, `gunner`, then the HUD's `update` (#478,
 //! play_turret_hud.rs: after the gunner, which writes the stick targets it reads, and before the
-//! slew), `slew_turrets`, `pose_turrets`, `place_view`.
+//! slew), the turret's own AI's first half (#480, play_turret_ai.rs `drive`: its weapon, its target
+//! and wanted angles, the fire request), `slew_turrets`, its second half (`aim_fire`: the aim point
+//! and the fire flag), `pose_turrets`, `place_view`.
 //!
-//! Not here: reprogram and self-destruct (#479, whose banner takes the place the HUD leaves),
-//! the turret's AI (#480).
+//! Not here: reprogram and self-destruct (#479, whose banner takes the place the HUD leaves).
 //!
 //! Test hook: BF_TURRET_LOG=1 lists the map's turrets as they're found (type, team, hit points,
 //! the hinges' parts and limits, the parts' places at rest, the aim sphere, the muzzles, the
 //! weapon's rates, bullet, damage, accuracy and effects, the wanted pitch's range) and logs each death
-//! (BF_CASH_LOG shows its reward). BF_TEST_HIT (play_scenery.rs) hits the nearest breakable, a
+//! (BF_CASH_LOG shows its reward); the AI's own are play_turret_ai.rs's (BF_TURRET_AI=0, BF_TURRET_LOG=3).
+//! BF_TEST_HIT (play_scenery.rs) hits the nearest breakable, a
 //! turret among them (BF_TEST_HIT_NEAR=<x>,<z> at the turret).
 
 use std::collections::HashSet;
@@ -216,19 +219,24 @@ pub(super) struct TurretWeapon {
     /// the cap it's held to while no player runs the turret (+0x1e0): ACCURACY_START until the first
     /// take-over, then the accuracy record's max (data+8: 90), which leaving puts back (0x22acf0)
     pub cap: f32,
-    /// the sim time `accuracy` was taken at
+    /// the sim time `accuracy` and `cooldown` were taken at
     pub at: f32,
+    /// the cooldown (+0x218) at `at`: 0 for a weapon that has never fired (FUN_0022d330, 0x22d407);
+    /// a shot of the turret's own AI (play_turret_ai.rs, #480) sets it, and a player who takes the
+    /// turret over finds it running, as the weapon object is the same one
+    pub cooldown: f32,
 }
 
 impl TurretWeapon {
     /// A new turret's (FUN_0022d330), made at sim time `now`.
-    fn new(now: f32) -> Self {
-        TurretWeapon { muzzle: 0, accuracy: ACCURACY_START, cap: ACCURACY_START, at: now }
+    pub(super) fn new(now: f32) -> Self {
+        TurretWeapon { muzzle: 0, accuracy: ACCURACY_START, cap: ACCURACY_START, at: now, cooldown: 0.0 }
     }
 
     /// The accuracy at sim time `now`: regained at `recovery` a second toward the cap since `at`
-    /// (FUN_00222b30 every frame of the weapon's update while its cooldown is out: a turret on its
-    /// own never fires in the demo yet, #480).
+    /// (FUN_00222b30 every frame of the weapon's update while its cooldown is out). The turret's own
+    /// AI runs the weapon's loop each frame and keeps this record as it goes (play_turret_ai.rs
+    /// `drive`: `at` is the frame before the take-over's), so the regain here is that frame's alone.
     pub fn accuracy_at(&self, now: f32, recovery: f32) -> f32 {
         (self.accuracy + recovery * (now - self.at).max(0.0)).min(self.cap.max(self.accuracy))
     }
@@ -401,8 +409,10 @@ fn find_turrets(mut commands: Commands, mut turrets: ResMut<Turrets>, game: Res<
         // (a placement without `item-alignment` reads -1: the type's then, as the create gave it)
         let team = if o.alignment >= 0 { o.alignment } else { ty.alignment };
         let breakable = arena.as_ref().and_then(|a| a.breakable(i));
+        let weapon = TurretWeapon::new(now);
+        let ai = super::turret_ai::TurretAi::new(&weapon, game.0.weapons.get(&o.kind), i, now);
         commands.entity(e).insert((Turret { object: i, breakable, kind: o.kind, model: arch, name: o.name, team, alive: true }, TurretHinges::default(),
-                                   TurretAim::default(), TurretWeapon::new(now)));
+                                   TurretAim::default(), weapon, ai));
         n += 1;
         if log {
             let hp = game.0.object_types.get(&o.kind).map_or(0.0, |t| t.hitpoints);
@@ -477,21 +487,18 @@ pub(super) fn slew(angle: f32, wanted: f32, rate: f32, dt: f32, dead: f32, limit
 /// Each living turret's hinges after the frame's slew (the turret's update 0x22a1f0 runs
 /// FUN_00229fe0 every frame, manned or not; a dead one runs its weapon's update only): toward its
 /// wanted angles (`TurretAim`) at its type's rates, past the dead zone of whoever aims it
-/// (PLAYER_DEAD_ZONE with a player, AI_DEAD_ZONE with its own AI). A turret on its own wants 0 and
-/// 0: FUN_00229ae0 with no target (its targets are #480's), so a turret the player has left turns
-/// back to rest (#233's take18: -4.3 degrees to 0 in 0.1 s), short of it by up to a degree. The
-/// hinges are written only when they move.
-pub(super) fn slew_turrets(turrets: Res<Turrets>, game: Res<GameData>, time: Res<Time>, mut list: Query<(&Turret, &mut TurretAim, &mut TurretHinges)>) {
+/// (PLAYER_DEAD_ZONE with a player, AI_DEAD_ZONE with its own AI). The wanted angles are the player's
+/// (play_turret_gun.rs) or, with the turret's own AI on, its AI's (play_turret_ai.rs, #480: its
+/// target's, or 0 and 0 with none, so a turret the player has left turns back to rest, #233's
+/// take18: -4.3 degrees to 0 in 0.1 s, short of it by up to a degree). The hinges are written only
+/// when they move.
+pub(super) fn slew_turrets(turrets: Res<Turrets>, game: Res<GameData>, time: Res<Time>, mut list: Query<(&Turret, &TurretAim, &mut TurretHinges)>) {
     let dt = frame_dt(&time);
-    for (t, mut aim, mut hinges) in &mut list {
+    for (t, aim, mut hinges) in &mut list {
         if !t.alive {
             continue;
         }
         let (Some(rig), Some(ty)) = (turrets.rigs.get(&(t.kind, t.model)), game.0.turret_types.get(&t.kind)) else { continue };
-        if aim.ai && (aim.yaw != 0.0 || aim.pitch != 0.0) {
-            aim.yaw = 0.0;
-            aim.pitch = 0.0;
-        }
         let dead = if aim.ai { AI_DEAD_ZONE } else { PLAYER_DEAD_ZONE };
         let next = TurretHinges {
             yaw: slew(hinges.yaw, aim.yaw, ty.yaw_rate, dt, dead, rig.limits[0]),

@@ -55,7 +55,8 @@
 //!    shooters are characters, so the body stands in (`Launcher::turret`): its bolts never meet the
 //!    body (a bolt skips its shooter), and a character it hits takes the x0.7 of the player's side
 //!    (the game's FUN_0004b9c0 skips it for an object: #494) and turns on the body
-//!    (`brain::attacked`: #480 decides). Nothing else names the body as the attacker (#492): a
+//!    (`brain::attacked`; the turret's own AI's bolts name no one: play_turret_ai.rs). Nothing else
+//!    names the body as the attacker (#492): a
 //!    character it kills has no killer (`Player::killer` None: no killer's line, no death noise,
 //!    its award another's, pale) and an object it breaks keeps none (play_scenery.rs), as
 //!    FUN_00157070 drops an attacker that isn't a character (0x15707d-0x15709f).
@@ -69,9 +70,10 @@
 //! FUN_002326e0, read as the fire sound, hands the weapon type's +0x3d4 to the holder's pad through
 //! FUN_001e8e70, a rumble by its look), the view kick of a shot (FUN_0006bdd0 with
 //! `recoil-per-shot` x 0.16: 0 on every turret),
-//! the enemies woken while the turret isn't on the player's team (FUN_002299b0), Y (#479), the
-//! turret's own AI and its fire (#480), and the AI's reactions to the shots that pass them (play.rs
-//! reads the characters' shots: these aren't any). The turret's HUD (#478, play_turret_hud.rs) takes
+//! the enemies woken while the turret isn't on the player's team (FUN_002299b0), Y (#479), and the
+//! AI's reactions to the shots that pass them (play.rs reads the characters' shots: these aren't any).
+//! The turret's own AI (#480, play_turret_ai.rs) runs this weapon's loop too (`fire_frames`, with the
+//! AI's mode: unscoped, no shooter), the player's session only when it holds the turret. The turret's HUD (#478, play_turret_hud.rs) takes
 //! the aim's x^3 and y^3 as the sticks its rings follow, written here as 0x22acbd writes them, and
 //! the demo's mouse as a stick push of the same turn rate (`hud_target`), averaged over the last 50 ms
 //! of frames so a screen faster than the mouse's reports doesn't stall the rings (`MouseRate`).
@@ -292,23 +294,26 @@ pub(super) struct GunState {
 }
 
 impl GunState {
-    /// The session's weapon state at the take-over, at sim time `now`: the turret's muzzle index and
-    /// its accuracy as it stands (`TurretWeapon::accuracy_at`), from which the scoped cap lets it
-    /// rise (0x22acf0: the cap 100). The cooldown is out: the demo's turrets never fire on their own
-    /// yet (#480).
+    /// A weapon state from what the turret kept (`TurretWeapon`) at sim time `now`: the turret's
+    /// muzzle index, its cooldown and its accuracy as it stands (`TurretWeapon::accuracy_at`). The
+    /// player's session takes it at the take-over (the scoped cap, 100, lets the accuracy rise: 0x22acf0),
+    /// the turret's own AI at its start and when a session gives the turret back (play_turret_ai.rs:
+    /// the cap it holds the accuracy to is the record's, `TurretWeapon::cap`).
     pub fn take(w: &TurretWeapon, def: Option<&WeaponDef>, object: usize, now: f32) -> GunState {
         let mut fire = FireState::default();
         if let Some(d) = def {
             fire.set_accuracy(0, w.accuracy_at(now, d.shots.accuracy[4]));
         }
-        GunState { fire, cooldown: 0.0, effect_timer: 0.0, flag: false, request: false, muzzle: w.muzzle, clock: 0.0,
+        GunState { fire, cooldown: w.cooldown, effect_timer: 0.0, flag: false, request: false, muzzle: w.muzzle, clock: 0.0,
                    seed: (object as u32).wrapping_mul(0x9E37_79B9) | 1, shots: 0, mouse: MouseRate::with_window(test_window()) }
     }
 
     /// The weapon state given back to the turret at the end, at sim time `now` (0x22acf0): its muzzle
-    /// index, and its accuracy held to the record's min..max with the cap back at the max (90).
+    /// index and cooldown, and its accuracy held to the record's min..max with the cap back at the
+    /// max (90).
     pub fn leave(&self, w: &mut TurretWeapon, def: Option<&WeaponDef>, now: f32) {
         w.muzzle = self.muzzle;
+        w.cooldown = self.cooldown;
         if let Some(d) = def {
             let [min, max, ..] = d.shots.accuracy;
             let a = self.fire.accuracy(0).unwrap_or(w.accuracy);
@@ -316,6 +321,54 @@ impl GunState {
             w.cap = max;
         }
         w.at = now;
+    }
+
+    /// The weapon's state written into the turret's record after a frame of its own AI's loop
+    /// (play_turret_ai.rs): the muzzle index, the cooldown and the accuracy, as of sim time `now`.
+    /// The cap and the min are the record's own (`TurretWeapon::cap`); a take-over reads the record.
+    pub fn keep(&self, w: &mut TurretWeapon, now: f32) {
+        w.muzzle = self.muzzle;
+        w.cooldown = self.cooldown;
+        if let Some(a) = self.fire.accuracy(0) {
+            w.accuracy = a;
+        }
+        w.at = now;
+    }
+
+    /// The turret's fire request for this frame and the weapon's fire flag with it (+0x37c bit 2 and
+    /// +0x224 bit 2): what the turret's update ends on (0x22a30e-0x22a338), so the weapon's next frame
+    /// fires if its cooldown is out. The player's session sets only the request, and the loop makes
+    /// the flag of it at each frame's end; the turret's own AI sets both (its decision is made after
+    /// its weapon has run, so the flag waiting for the next frame is what the game's update leaves).
+    pub fn set_fire(&mut self, on: bool) {
+        self.request = on;
+        self.flag = on;
+    }
+
+    /// The weapon's cooldown (+0x218, s; below 0 once it has run out), for the log.
+    pub fn cooldown(&self) -> f32 {
+        self.cooldown
+    }
+
+    /// The muzzle the next shot leaves from (+0x1fc), for the log.
+    pub fn muzzle(&self) -> usize {
+        self.muzzle
+    }
+
+    /// The accuracy (+0x1dc), for the log.
+    pub fn accuracy(&self) -> f32 {
+        self.fire.accuracy(0).unwrap_or(0.0)
+    }
+
+    /// The accuracy held to at most `cap` (+0x1e0): FUN_00222b30 and FUN_00222c10 hold it to the
+    /// weapon object's own cap after each change, which for a turret nobody runs is its
+    /// constructor's 80 (`TurretWeapon::cap`), where `FireState` holds it to the data's max. The
+    /// regain only ever raises it (a shot's recoil lowers it: 0 on the four turret types), so holding
+    /// it here after each frame is the same as holding it inside the loop.
+    pub fn hold_accuracy(&mut self, cap: f32) {
+        if self.fire.accuracy(0).is_some_and(|a| a > cap) {
+            self.fire.set_accuracy(0, cap);
+        }
     }
 }
 
@@ -532,16 +585,83 @@ pub(super) fn gunner(mut commands: Commands, mut ctl: ResMut<TurretControl>, mut
     // where the hinges are before this frame's slew)
     let root = s.turret;
     let part = |name: Option<u32>| name.and_then(|n| children.iter().find(|&e| parts.get(e).is_ok_and(|p| p.0 == n))).unwrap_or(root);
-    s.gun.clock += dt;
-    while s.gun.clock >= shots::TICK {
-        s.gun.clock -= shots::TICK;
-        let g = &mut s.gun;
+    // (the bolts' shooter is the operator's body, standing in for the turret, #492)
+    let mode = Mode { scoped: true, owner: Some(player.who()), human: true };
+    fire_frames(&mut s.gun, &def, mode, None, dt, now, (&*t, *hinges, tr), &turrets, &part,
+                (&mut commands, &mut game.0, ale.as_deref_mut(), &mut images, &mut materials, &mut chance, &mut bolt_state), &mut player, log.is_some());
+}
+
+/// How a turret's weapon is run for a frame (`fire_frames`).
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Mode {
+    /// the weapon's "scoped" (the turret's vtable +0x15c, 0x22a700: it has a controller): the scoped
+    /// rate and cap, 12 a second with a player on the turret, `rate-of-fire` (4) on its own
+    pub scoped: bool,
+    /// the shooter of its bolts (`Launcher::owner`): the body of the player running the turret,
+    /// standing in for the turret where the demo needs a character (#492), or none for the turret's
+    /// own AI
+    pub owner: Option<Who>,
+    /// whether the controlled character is the shooter (`Launcher::human`)
+    pub human: bool,
+}
+
+/// The aim point a turret on its own AI has given its weapon (FUN_0022dc60 from 0x22a2db: the
+/// target's node, copied into the weapon's +0x1ec..+0x1f4 with the aim bit +0x224 bit 0 and the
+/// target's handle at +0x360) and what the weapon reads of that target when it turns its aim
+/// (FUN_0022e5b0, `AimAt::direction`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct AimAt {
+    /// the aim point: the target's node (vtable +0x40's +0x24..+0x2c; `missile::root_point`)
+    pub point: Vec3,
+    /// the target's velocity (a character's +0x710..+0x718: its displacement over the frame's time)
+    pub velocity: Vec3,
+}
+
+impl AimAt {
+    /// The way a shot leaves a muzzle at `from` (FUN_0022e5b0, run for each muzzle from FUN_0022e4c0
+    /// before the accuracy's turn): from the muzzle to the aim point, and for a bullet that isn't type
+    /// 1 or 4 (an instant ray's flight needs no lead) with a target moving faster than 0.01 m/s
+    /// (the velocity's square over 0.0001) the aim point is led by the target's velocity times the
+    /// distance over the bullet's speed (`def.bullet_speed`, type+0x38), the distance being the
+    /// muzzle's to the point as it was. Then unit length (the game leaves a vector shorter than
+    /// 0.0045 m, 2e-5 squared, alone: None here, so the shot keeps the barrel's way).
+    pub fn direction(&self, from: Vec3, def: &WeaponDef) -> Option<Vec3> {
+        let mut to = self.point - from;
+        if !matches!(def.shots.bullet_type, 1 | 4) && self.velocity.length_squared() > 0.0001 {
+            to += self.velocity * (to.length() / def.bullet_speed);
+        }
+        (to.length_squared() >= 2e-5).then(|| to.normalize())
+    }
+}
+
+/// The world handles a turret's shots and their effects are made with: the commands, the game's data,
+/// the ALE effects, the images and materials, the game's random numbers and the bolts' state.
+pub(super) type Spawn<'a, 'w, 's> = (&'a mut Commands<'w, 's>, &'a mut Game, Option<&'a mut bf_viewer::ale_fx::AleAssets>, &'a mut Assets<Image>,
+                                     &'a mut Assets<StandardMaterial>, &'a mut GameRandom, &'a mut BoltState);
+
+/// A turret's weapon over `dt`, a 30 Hz game frame at a time: the weapon update the turret's update
+/// 0x22a1f0 starts with (FUN_0022ee30), that is the effect timer, play_shots.rs's fire loop on the
+/// fire flag `g.flag`, a bolt from the muzzle for each shot and the muzzle effect at the next. The
+/// player's session and the turret's own AI run it alike (the turret object is the weapon): `mode` says
+/// whose shots they are, and `aim` is the aim point the AI has given its weapon, if any (the barrels'
+/// way without one, as a player's weapon has). `turret` is the turret, its hinges and its place as they
+/// are before this frame's slew; `part` finds the gun part a muzzle effect rides on. `log` is
+/// BF_TURRET_LOG: each shot is logged.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn fire_frames(g: &mut GunState, def: &WeaponDef, mode: Mode, aim: Option<AimAt>, dt: f32, now: f32,
+                          turret: (&Turret, TurretHinges, &Transform), turrets: &Turrets, part: &dyn Fn(Option<u32>) -> Entity, spawn: Spawn,
+                          player: &mut Player, log: bool) {
+    let (t, hinges, tr) = turret;
+    let (commands, game, mut ale, images, materials, chance, bolt_state) = spawn;
+    g.clock += dt;
+    while g.clock >= shots::TICK {
+        g.clock -= shots::TICK;
         // FUN_0022ec90: the effect timer (the cooldown is the fire loop's)
         if g.effect_timer > 0.0 {
             g.effect_timer -= shots::TICK;
         }
-        let trigger = shots::Trigger { held: g.flag, dry: false, clip: ENDLESS_CLIP, scoped: true, crouched: false, bonus: 0.0 };
-        let mut guns = [shots::Gun { hand: 0, weapon: 0, def: &def, trigger, cooldown: g.cooldown, rounds: 0 }];
+        let trigger = shots::Trigger { held: g.flag, dry: false, clip: ENDLESS_CLIP, scoped: mode.scoped, crouched: false, bonus: 0.0 };
+        let mut guns = [shots::Gun { hand: 0, weapon: 0, def, trigger, cooldown: g.cooldown, rounds: 0 }];
         // (two frame clocks in series: this loop's, then `FireState::run`'s own. Its clock is 0
         // from `FireState::default` at the take-over and is only ever run with exactly TICK here,
         // so each call takes it 0, TICK, one frame, 0 again, with no f32 remainder. Running it with
@@ -553,8 +673,11 @@ pub(super) fn gunner(mut commands: Commands, mut ctl: ResMut<TurretControl>, mut
         // each shot: from the muzzle at the index, which then moves on, the effect at the next
         for pellet in std::mem::take(&mut g.fire.pellets) {
             let k = g.muzzle;
-            let Some((origin, base, _)) = turrets.muzzle(&t, *hinges, tr, k) else { break };
+            let Some((origin, barrel, _)) = turrets.muzzle(t, hinges, tr, k) else { break };
             g.fire.pellets.push(pellet);
+            // (FUN_0022e5b0: toward the aim point when the AI has given the weapon one, else the
+            // barrel's own way; then the accuracy's turn)
+            let base = aim.and_then(|a| a.direction(origin, def)).unwrap_or(barrel);
             let dir = g.fire.directions(0, base, 0.0).first().map_or(base, |p| p.1);
             g.muzzle = def.next_muzzle(k);
             g.shots += 1;
@@ -563,28 +686,28 @@ pub(super) fn gunner(mut commands: Commands, mut ctl: ResMut<TurretControl>, mut
                                   hit_fx: def.hit_effect, damage: [def.damage_min, def.damage], damage_type: def.damage_type, ammo: def.ammo_type,
                                   decal: def.decal, normal: -dir, breakable: None, falloff: def.shots.falloff, range: def.range, bolt: true,
                                   body: false, pass: false, scoped: false };
-                // (the turret's bolt: its shooter the turret, the body standing in for it, #492)
-                let by = Launcher { owner: player.who(), team: t.team as u8, human: true, turret: true, skill: 1.0, power: 1.0 };
+                // (the turret's bolt: its shooter the turret, the body standing in for it when a player
+                // runs it, #492)
+                let by = Launcher { owner: mode.owner, team: t.team as u8, human: mode.human, turret: true, skill: 1.0, power: 1.0 };
                 let who = format!("turret h_{:08x} (muzzle {k})", t.name);
-                bolts::launch(&mut commands, &mut game.0, ale.as_deref_mut(), &mut images, &mut materials, &mut chance, &mut bolt_state, shot, by,
-                              &who, now, std::env::var("BF_SHOT_LOG").is_ok());
-            } else if log.is_some() {
-                println!("t {now:.2}: turret h_{:08x}: bullet-type {} isn't a bolt, no shot (no turret a player can take has one)", t.name, def.shots.bullet_type);
+                bolts::launch(commands, game, ale.as_deref_mut(), images, materials, chance, bolt_state, shot, by, &who, now,
+                              std::env::var("BF_SHOT_LOG").is_ok());
+            } else if log {
+                println!("t {now:.2}: turret h_{:08x}: bullet-type {} isn't a bolt, no shot (an instant ray's turret, m03_b's: not made)", t.name, def.shots.bullet_type);
             }
-            if log.is_some() {
-                println!("t {now:.2}: turret h_{:08x} shot {} from muzzle {k} at {origin:.2} along {dir:.3}; cooldown {:.3}, accuracy {:.2}, next muzzle {}",
-                         t.name, g.shots, g.cooldown, g.fire.accuracy(0).unwrap_or(0.0), g.muzzle);
+            if log {
+                println!("t {now:.2}: turret h_{:08x} shot {} from muzzle {k} at {origin:.2} along {dir:.3}{}; cooldown {:.3}, accuracy {:.2}, next muzzle {}",
+                         t.name, g.shots, if aim.is_some() { " (at its target)" } else { "" }, g.cooldown, g.fire.accuracy(0).unwrap_or(0.0), g.muzzle);
             }
             // FUN_0022f170: the muzzle effect at the muzzle the index moved to, every shot with the
             // rates equal (+0x224 bit 0x40, FUN_0022b6d0), else once its timer is out
             if def.rate == def.shots.effect_rate || g.effect_timer <= 0.0 {
                 g.effect_timer += 1.0 / def.rate.max(0.1);
                 if let (Some(ale), Some(mount), Some((at, _, on_next))) =
-                    (ale.as_deref_mut(), turrets.muzzle_mount(&t, g.muzzle), turrets.muzzle(&t, *hinges, tr, g.muzzle)) {
-                    muzzle_effect(&mut commands, &mut game.0, ale, &mut images, &mut materials, def.shots.muzzle_effect, part(on_next), mount,
-                                  &mut g.seed);
+                    (ale.as_deref_mut(), turrets.muzzle_mount(t, g.muzzle), turrets.muzzle(t, hinges, tr, g.muzzle)) {
+                    muzzle_effect(commands, game, ale, images, materials, def.shots.muzzle_effect, part(on_next), mount, &mut g.seed);
                     // its sound where it plays, heard from the listener by its library distances
-                    if let Some(kind) = game.0.effect_type_defs.get(&def.shots.muzzle_effect) {
+                    if let Some(kind) = game.effect_type_defs.get(&def.shots.muzzle_effect) {
                         for &(id, ..) in &kind.sounds {
                             player.world_sounds.push(WorldSound { id, at: Some(at), volume: None, pitch: 0.0, kind: KIND_EFFECT, gait: 0.0 });
                         }
@@ -759,5 +882,31 @@ mod tests {
         // a long frame after short ones pushes them out of the window: the newest alone
         let r = w.add(Vec2::new(2.0, 0.0), 0.1);
         assert_eq!(r, Vec2::new(20.0, 0.0));
+    }
+
+    /// FUN_0022e5b0's aim, which the turret's own AI gives its weapon (`AimAt::direction`): straight at the
+    /// aim point from the muzzle; with a target moving faster than 0.01 m/s, the point led by its velocity
+    /// times the distance over the bullet's speed (a target 10 m off moving 10 m/s across a 100 m/s bolt is
+    /// led 1 m); no lead for an instant ray (bullet-type 1 or 4); and none at all, the barrel's way, for a
+    /// point on the muzzle (the aim shorter than the game's 2e-5 squared).
+    #[test]
+    fn the_aim_goes_to_the_point_led_by_the_targets_velocity() {
+        let mut def = WeaponDef { bullet_speed: 100.0, ..Default::default() };
+        let still = AimAt { point: Vec3::new(0.0, 0.0, 10.0), velocity: Vec3::ZERO };
+        assert!((still.direction(Vec3::ZERO, &def).unwrap() - Vec3::Z).length() < 1e-6);
+        // (from a muzzle off to the side)
+        let side = still.direction(Vec3::new(-2.0, 0.0, 0.0), &def).unwrap();
+        assert!((side - Vec3::new(2.0, 0.0, 10.0).normalize()).length() < 1e-6);
+        let moving = AimAt { velocity: Vec3::new(10.0, 0.0, 0.0), ..still };
+        let led = moving.direction(Vec3::ZERO, &def).unwrap();
+        assert!((led - Vec3::new(1.0, 0.0, 10.0).normalize()).length() < 1e-6, "{led}");
+        // (a target that creeps, under 0.01 m/s, isn't led)
+        let creeping = AimAt { velocity: Vec3::new(0.009, 0.0, 0.0), ..still };
+        assert!((creeping.direction(Vec3::ZERO, &def).unwrap() - Vec3::Z).length() < 1e-6);
+        for instant in [1, 4] {
+            def.shots.bullet_type = instant;
+            assert!((moving.direction(Vec3::ZERO, &def).unwrap() - Vec3::Z).length() < 1e-6, "bullet-type {instant}");
+        }
+        assert!(still.direction(still.point, &def).is_none());
     }
 }

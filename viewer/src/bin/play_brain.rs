@@ -146,8 +146,9 @@ const GOAL_IDLE_VARY: i64 = 2;
 const GOAL_PATROL: i64 = 4;
 const GOAL_WINGMAN_FOLLOW: i64 = 75;
 /// A contact is seen this much farther (FUN_000481c0: 1.15, 0x3f933333, when the brain has it in
-/// its contact map already).
-const ENGAGED: f32 = 1.15;
+/// its contact map already, or is alerted: a turret's pair-table ray is cast on it too,
+/// play_turret_ai.rs).
+pub(super) const ENGAGED: f32 = 1.15;
 /// The target is given up after this long unseen (s): EVT_TGT_LOST_SIGHT in the attack goals
 /// (FUN_0002e330, 3.75 s with no clear ray), and its entry's unseen time over 10 s (FUN_0004a780).
 /// The demo's brain pursues it from then (GOAL_PURSUE, play_goals.rs, #336).
