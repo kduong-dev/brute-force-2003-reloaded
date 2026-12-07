@@ -64,8 +64,9 @@
       time (the script-trigger h_fa613ae7 runs it on the pulses of the looping 10 s timer
       h_06f2cc74). The clip is the gun's (h_e93910c4, a transform joint on the mount): 4.96 s of
       clip, 0.99 s of game time, the gun 5.86 m from its rest at most (`BF_DOOR_LOG`: 2.33 m
-      0.2 s in, 5.86 at 0.4 s, 4.63 at 0.67 s, 1.01 at 0.87 s) and home at the end. The mount's
-      hinge clip h_0726abec has no entry, so the mount never turns.
+      0.2 s in, 5.86 at 0.4 s, 4.63 at 0.67 s, 1.01 at 0.87 s) and home at the end. The demo
+      plays it for the first pulse only (a gap of the demo's, under "Verified (#483)" below).
+      The mount's hinge clip h_0726abec has no entry, so the mount never turns.
       Only the parts on the root are a door's leaves in the arena (`leaf_parts`, #483), so the
       AA gun's body and gun keep blocking as they rest, the recoil running or not. The other
       objects played once move as doors do and stop blocking past 0.6 of their clip: m07_c's
@@ -257,7 +258,7 @@
   * Verified (#483; there is no footage of the game's AA gun or dish, so against the data and the
     code. Still cameras, `BF_NO_HUD=1 BF_NO_SQUAD=1 BF_NO_FADE=1 BF_TEST_GOTO=0,0,0,0
     BF_VIEW_AT=x,y,z,yaw,pitch`, 4 frames each, main's exe (c9bcf2a) against the build; the unit
-    tests are in weapon.rs, level_scene.rs and arena.rs: 143 pass in `cargo test --lib`):
+    tests are in weapon.rs, level_scene.rs and arena.rs and pass in `cargo test --lib`):
     * `BF_NEST_CHECK=1 bf_level` over all levels: the placed objects whose model has a part on a
       part that is itself on a joint are `character-object` 542 (the skeletons: none of their parts
       draws), `game-object` 2 (m08_b's dish at 65.4 40.4 -202.3 and m09_b's AA gun at -221.1 27.8
@@ -265,8 +266,9 @@
       reading, #475). The other 99 compounds the levels place, every part on the root part, have no
       drawn part moved at all (0.000 m at most).
     * m08_b's dish (five views, e.g. `BF_MAP=m08_b BF_VIEW_AT=-15.50,95.41,-158.15,-65.80,-23.56`
-      and four more round it): before, the dish stood on its mast as bare ribs; after, it is whole,
-      its skin and its struts on the ribs (h_ec5d3ae0 was 17.03 m too low, inside the building).
+      and four more round it): before, the dish stood on its mast as bare ribs (h_e44f5a30); after,
+      it is whole, its skin and its struts (h_ec5d3ae0, which was 17.03 m too low, inside the
+      building) on the ribs.
       With `BF_CAPTURE_FRAMES=600 BF_CAPTURE_EVERY=100` from the first view, the dish tips and
       turns over its 60 s clip, and the skin goes with the ribs in every picture: the animated
       parent carries its child.
@@ -277,14 +279,21 @@
       anim-trigger plays the gun's clip at 2.00 s (x5): the tube slides back into the body by 0.32
       m at 2.00 s, 2.33 at 2.13, 5.86 at 2.33, 4.63 at 2.60, 1.01 at 2.80 and is home at 2.93 s;
       the mean difference between pictures is 0.02 at rest and 0.5 to 0.9 over pictures 39 to
-      53, which is the recoil. A finished once-played clip doesn't restart (`DoorState::play`),
-      so only the first scripted shot recoils.
+      53, which is the recoil. Only the first scripted shot recoils, and that is the demo's gap,
+      not the game's rule: `DoorState::play` (play.rs) doesn't restart an ended once-played clip,
+      where the game takes the clip off its animation queue at its end (FUN_000cdf90) and an
+      entry for it after that starts a new play record from frame 0 (FUN_000cdd10), so the game's
+      gun recoils on every pulse of the script's 10 s timer.
     * Collision: the arena's statistics are the same as main's on m09_b (144952 triangles, 740
       door leaves) and m08_b (87308, 1128). `BF_FIND_BODIES=1` lists every body: of m09_b's 962
-      lines the AA gun's is the only one that differs (body 148: the same 536 triangles, its box
-      moved 3.13 m in x and 4.33 in z, the 5.36 m along the model's +z), and m08_b's 717 are the
-      same. A nested part is never a door leaf (`leaf_parts`: the arena has no collision that
-      follows a clip's part), so the AA gun's body doesn't stop blocking after its recoil.
+      lines the AA gun's is the only one that differs (collision body 148: the same 536
+      triangles, its box moved 3.13 m in x and 4.33 in z, the 5.36 m along the model's +z), and
+      m08_b's 717 are the same. A nested part is never a door leaf (`leaf_parts`: the arena has no
+      collision that follows a clip's part), so the AA gun's gun h_e93910c4, the part the recoil
+      clip moves, keeps blocking where it rests. With the clip-moved rule alone it would be a leaf
+      (the clips name it and the mount, h_035d0477, which has no collision surface; the body
+      h_087442f6 is named by none) and stop blocking for good once the clip ran past 0.6 of its
+      length, the tube back at rest.
     * Regression (frames compared with `tools/capture_diff.py frames` against main's exe, 0
       pictures differ in each): e34 (60), e01 (60), e05 (60, and 45 from a fixed camera at its
       radar dish), m14_a (60, and 45 from a fixed camera at its turrets), sdm_e34 (60), the

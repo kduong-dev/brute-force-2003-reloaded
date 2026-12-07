@@ -682,7 +682,7 @@ impl WeaponModel {
     /// (FUN_0025f3b0 makes a scene node per part and FUN_00236420 joins a joint's child node to
     /// its parent's), so a part on a part that is itself on a joint sits where its parent puts it:
     /// the human turret's barrels on its gun on its turning top (#475), m09_b's AA gun's body and
-    /// its gun on its turning mount, m08_b's dish ribs on the dish (#483).
+    /// its gun on its turning mount, m08_b's dish's skin and struts on its ribs (#483).
     pub fn load(game: &Game, archetype: u32) -> Result<Self, String> {
         let (arch, _) = game.archetype(archetype).ok_or_else(|| format!("weapon archetype h_{archetype:08x} not found"))?;
         let mut hardpoints = parse_hardpoints(arch);
@@ -733,8 +733,9 @@ impl WeaponModel {
     ///   -5.36) and its gun h_e93910c4 (a transform joint at 0.006 38.36 -9.09) from its turning
     ///   mount h_035d0477 (a hinge at 0 0 5.36 on the base), so both were put 5.36 m too far along
     ///   -z: the body, whose mesh is made at the model's origin, is there chained;
-    /// - m08_b's dish h_0f478d1c (#483) hangs h_ec5d3ae0 from the dish h_e44f5a30 (a transform
-    ///   joint at 0 17.03 0; the fixed joint's child-point is 0 -17.03 0), so it was put 17 m low.
+    /// - m08_b's dish h_0f478d1c (#483) hangs its skin and struts h_ec5d3ae0 from its ribs
+    ///   h_e44f5a30 (a transform joint at 0 17.03 0 on the root; the skin's fixed joint has the
+    ///   child-point 0 -17.03 0), so the skin and struts were put 17 m low.
     pub fn chained(mut self) -> Self {
         let pose = self.chain_pose(|_| 0.0);
         for (p, (offset, rotation)) in self.parts.iter_mut().zip(pose) {
@@ -749,6 +750,11 @@ impl WeaponModel {
     /// frame.
     pub fn parents(&self) -> Vec<Option<usize>> {
         part_parents(&self.parts.iter().map(|p| (p.name, p.joint)).collect::<Vec<_>>())
+    }
+
+    /// Whether each part hangs from the model's frame (`parts_on_root`, in `parts`' order).
+    pub fn on_root(&self) -> Vec<bool> {
+        parts_on_root(&self.parts.iter().map(|p| (p.name, p.joint)).collect::<Vec<_>>())
     }
 
     /// Each part's place in its parent part's frame (in `parts`' order; in the model's frame for
@@ -847,6 +853,18 @@ pub fn part_parents(parts: &[(u32, Option<PartJoint>)]) -> Vec<Option<usize>> {
     parent
 }
 
+/// Whether each part hangs from the model's frame, in `parts`' order (name, joint: `part_parents`'
+/// input): it is the root part (the one without a joint), or its parent is, or its parent isn't
+/// among `parts`. The others hang from a part that is itself on a joint: m09_b's AA gun's body and
+/// gun on its mount, m08_b's dish's skin and struts on its ribs (#483). A clip's channel places a
+/// part in its parent's frame (`Animated::pose`, and a sliding part's axis is in it too), which is
+/// the model's frame for the first kind only: a door's leaves are among those (arena.rs
+/// `leaf_parts`, level_scene.rs `spawn_level`'s flat spawn). The AA gun's gun, whose clip
+/// m09_b's anim-trigger plays, hangs from the mount: a part a clip moves that isn't on the root.
+pub fn parts_on_root(parts: &[(u32, Option<PartJoint>)]) -> Vec<bool> {
+    part_parents(parts).iter().map(|p| p.map_or(true, |k| parts[k].1.is_none())).collect()
+}
+
 /// Where joint `j` puts its part in its parent part's frame with the joint's value `v`
 /// (`WeaponModel::local_poses`, FUN_00234f90 by the joint's type; a clip's channel sets the value,
 /// `Animated::pose`):
@@ -862,7 +880,9 @@ pub fn part_parents(parts: &[(u32, Option<PartJoint>)]) -> Vec<Option<usize>> {
 /// - a sliding joint (`SLIDING_JOINT`): its child-point on its parent-point, turned by its
 ///   ORIENTATION, at its zero value (FUN_00234f90 adds the value along the axis: nothing here
 ///   slides a joint through this, the doors slide their leaves through `Leaf`);
-/// - any other joint: parent-point + child-point, as `load` once placed every part.
+/// - any other type: the demo's fallback, parent-point + child-point (as `load` once placed every
+///   part). FUN_00234f90 doesn't place such a node: it returns 0 at 0x235626 without writing the
+///   node's place. None of the data's joints is of another type.
 pub fn joint_place(j: &PartJoint, v: f32) -> (Vec3, Quat) {
     match j.kind {
         HINGE_JOINT => {
@@ -876,6 +896,7 @@ pub fn joint_place(j: &PartJoint, v: f32) -> (Vec3, Quat) {
         FIXED_JOINT | TRANSFORM_JOINT | VECTOR_JOINT => (j.child_point, j.orientation),
         QUATERNION_JOINT => (j.parent_point, j.orientation),
         SLIDING_JOINT => (j.parent_point - j.orientation * j.child_point, j.orientation),
+        // (the demo's fallback: the game leaves the node unplaced)
         _ => (j.parent_point + j.child_point, j.orientation),
     }
 }
@@ -1144,11 +1165,12 @@ mod tests {
         assert!(pose[2].1.dot(turn).abs() > 1.0 - 1e-6, "{:?}", pose[2].1);
     }
 
-    /// m08_b's dish h_0f478d1c (#483): h_e44f5a30 on a transform joint at 0 17.03 0 on the root,
-    /// h_ec5d3ae0 fixed at 0 -17.03 0 on it, which is back at the model's origin chained (it was
-    /// 17 m low one level deep); a part on the root alone stays where its joint puts it.
+    /// m08_b's dish h_0f478d1c (#483): its ribs h_e44f5a30 on a transform joint at 0 17.03 0 on
+    /// the root, its skin and struts h_ec5d3ae0 fixed at 0 -17.03 0 on them, which are back at the
+    /// model's origin chained (they were 17 m low one level deep); a part on the root alone stays
+    /// where its joint puts it.
     #[test]
-    fn a_dish_rib_hangs_from_the_dish() {
+    fn a_dishs_skin_hangs_from_its_ribs() {
         let any = (f32::MIN, f32::MAX);
         let m = model_of(vec![
             (h("root"), None),
@@ -1160,6 +1182,18 @@ mod tests {
         assert!(m.parts[2].offset.length() < 1e-5, "{:?}", m.parts[2].offset);
         assert!(m.parts[3].offset.distance(Vec3::new(0.0, 4.48, 0.0)) < 1e-6);
         assert_eq!(m.parents(), vec![None, Some(0), Some(1), Some(0)]);
+    }
+
+    /// A part hangs from the model's frame when it is the root part or its parent is
+    /// (`parts_on_root`): the AA gun's mount is on the root part, its gun and body on the mount,
+    /// which is on a joint (#483); a part whose parent isn't in the model hangs from the frame too.
+    #[test]
+    fn only_the_parts_on_the_root_part_hang_from_the_models_frame() {
+        assert_eq!(aa_gun().on_root(), vec![true, true, false, false]);
+        let mut orphan = aa_gun();
+        orphan.parts.remove(0);
+        // (no root part: the mount's parent isn't in the model, the gun and body are on the mount)
+        assert_eq!(orphan.on_root(), vec![true, false, false]);
     }
 
     /// Where a joint hangs from the root part the chain's place is what `load` once gave it,

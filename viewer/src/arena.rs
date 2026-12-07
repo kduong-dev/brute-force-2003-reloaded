@@ -32,7 +32,7 @@
 //! broken. One without a debris list dies (`set_dead`) and stays as it is. The turrets
 //! (`turret-object`, #475) are numbered with them. Every object's parts are placed through their
 //! whole joint chains (`WeaponModel::load`, #483: one level deep, the human turret's barrels stood
-//! 1 m low, m09_b's AA gun's 5.4 m too far along -z and m08_b's dish's rib 17 m low).
+//! 1 m low, m09_b's AA gun's 5.4 m too far along -z and m08_b's dish's skin and struts 17 m low).
 //!
 //! A spawn-trigger's template (its h_1299668b) isn't in the world: the trigger takes it out as it
 //! links (FUN_000dfe90), so it adds nothing here. (The tutorial's Tex template put a surface
@@ -2357,24 +2357,20 @@ fn model_drawn(game: &Game, arch: u32, m: &WeaponModel) -> Vec<([Vec3; 3], bool,
 
 /// Whether each part of `m` moves as a door's leaf (in `parts`' order): a sliding one, or one its
 /// archetype's clips move on a transform joint or a hinge (`moving`: level_scene
-/// `animated_parts`), that hangs from the root part, as the leaves of every door in the data do.
-/// Its triangles stop blocking while its door is open (an object that isn't a door has no door
-/// to open).
+/// `animated_parts`), that hangs from the model's frame (`WeaponModel::on_root`: the root part, or
+/// a part on it). Its triangles stop blocking while its door is open (an object that isn't a door
+/// has no door to open).
 ///
-/// A part further down the tree (`WeaponModel::parents`: m09_b's AA gun's gun and body, on its
-/// mount; the dish's h_ec5d3ae0 on the dish) never is one, as when the demo didn't animate them:
-/// a door's triangles are on or off as a whole, the arena has no collision that follows a clip's
-/// part (the turrets' neither, #477), so what hangs from a part keeps blocking where it rests.
-/// Otherwise the AA gun's body would stop blocking for good once its anim-trigger had played the
-/// recoil of its gun (#483).
+/// A part further down the tree (m09_b's AA gun's gun and body, on its mount; the dish's skin and
+/// struts h_ec5d3ae0, on its ribs) never is one, as when the demo didn't animate them: a door's
+/// triangles are on or off as a whole, and the arena has no collision that follows a clip's part
+/// (the turrets' neither, #477), so what hangs from a part keeps blocking where it rests.
+/// Otherwise the AA gun's gun h_e93910c4, the part the clip its anim-trigger plays moves (the
+/// body, h_087442f6, is named by no clip, and the mount's clip is never played), would be a leaf
+/// whose triangles stop blocking for good once the recoil had run past 0.6 of the clip, the tube
+/// back at rest (#483).
 fn leaf_parts(m: &WeaponModel, moving: &HashMap<u32, crate::level_scene::Animated>) -> Vec<bool> {
-    let parent = m.parents();
-    (0..m.parts.len()).map(|i| {
-        // (on the root: its parent is the root part (the one without a joint), or isn't in the
-        // model, which hangs from the model's frame as the root does)
-        let on_root = parent[i].map_or(true, |k| m.parts[k].joint.is_none());
-        on_root && (m.parts[i].slide_axis.is_some() || moving.contains_key(&m.parts[i].name))
-    }).collect()
+    m.on_root().into_iter().zip(&m.parts).map(|(on_root, p)| on_root && (p.slide_axis.is_some() || moving.contains_key(&p.name))).collect()
 }
 
 #[cfg(test)]

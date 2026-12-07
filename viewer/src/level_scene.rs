@@ -20,7 +20,7 @@ use crate::bf::level::{Level, LevelLight, SkySpin, LU_GEOSET, LU_INDOOR};
 use crate::bf::texture::Mips;
 use crate::bf::triggers::{act, Class, AC_PLAY, AC_RESUME, AM_BACKWARD, AM_BACKWARD_LOOP, AM_FORWARD};
 use crate::bf::turret::H_TURRET_OBJECT;
-use crate::bf::weapon::{joint_place, part_parents, PartJoint, WeaponModel, HINGE_JOINT, SLIDING_JOINT, TRANSFORM_JOINT};
+use crate::bf::weapon::{joint_place, part_parents, parts_on_root, PartJoint, WeaponModel, HINGE_JOINT, SLIDING_JOINT, TRANSFORM_JOINT};
 use crate::scene::mip_image;
 
 /// A level's material: bevy's standard one, lit also by the level's point lights (light-objects
@@ -1174,8 +1174,9 @@ impl Animated {
 /// names with a channel of the joint's kind, a transform channel for a transform joint, an angle
 /// one for a hinge (FUN_002340f0 plays no other on them), the first such clip's channel. A part
 /// on a part that is moved or is itself on a joint (m09_b's AA gun h_0849d1d8: its gun on its
-/// turning mount; m08_b's dish h_0f478d1c: its h_ec5d3ae0 on the dish) goes with it: the
-/// models' parts hang in a tree, each in its parent's frame (`part_nodes`, #483).
+/// turning mount; m08_b's dish h_0f478d1c: its skin and struts h_ec5d3ae0 on the ribs h_e44f5a30
+/// that the clip moves) goes with it: the models' parts hang in a tree, each in its parent's
+/// frame (`part_nodes`, #483).
 pub fn animated_parts(game: &Game, arch: u32) -> HashMap<u32, Animated> {
     let clips = game.anim_sets.get(&arch).map(|a| a.as_slice()).unwrap_or_default();
     let mut out = HashMap::new();
@@ -1948,8 +1949,10 @@ pub fn spawn_level(commands: &mut Commands, game: &mut Game, level: &Level, mesh
     // and its parts on transform joints and hinges that its clips move
     let mut models: HashMap<u32, Vec<ObjectPart>> = HashMap::new();
     let mut animated: HashMap<u32, HashMap<u32, Animated>> = HashMap::new();
-    // and a nested model's tree of parts (`part_nodes`; empty for a flat one)
+    // and a nested model's tree of parts (`part_nodes`; empty for a flat one), and the names of
+    // its parts that hang from a part that is itself on a joint (`parts_on_root`)
     let mut trees: HashMap<u32, Vec<PartNode>> = HashMap::new();
+    let mut deep: HashMap<u32, HashSet<u32>> = HashMap::new();
     // (the objects the level's anim-triggers play, once or looped: those of them with animated
     // parts are doors or props that turn, see `Played`)
     let played = Played::of(level);
@@ -1969,12 +1972,14 @@ pub fn spawn_level(commands: &mut Commands, game: &mut Game, level: &Level, mesh
         }
         // (every model's parts are placed through their joint chains at rest: a turret's barrels
         // and gun hang from parts that hang from its base, #475, and m09_b's AA gun's from its
-        // mount, m08_b's dish's rib from the dish, #483; `WeaponModel::load`)
+        // mount, m08_b's dish's skin and struts from its ribs, #483; `WeaponModel::load`)
         let turret = o.tag == H_TURRET_OBJECT;
         if !models.contains_key(&arch) {
             let parts = object_parts(game, arch, meshes, materials, images, &lamps, &mut cache);
             let drawn: HashSet<u32> = parts.iter().map(|p| p.name).collect();
-            trees.insert(arch, part_nodes(&WeaponModel::joints(game, arch), &drawn));
+            let joints = WeaponModel::joints(game, arch);
+            trees.insert(arch, part_nodes(&joints, &drawn));
+            deep.insert(arch, joints.iter().zip(parts_on_root(&joints)).filter(|(_, on_root)| !on_root).map(|(j, _)| j.0).collect());
             models.insert(arch, parts);
             animated.insert(arch, animated_parts(game, arch));
         }
@@ -2086,6 +2091,14 @@ pub fn spawn_level(commands: &mut Commands, game: &mut Game, level: &Level, mesh
             }
             // (the leaf of a part with a node is its node, below: one for the part, not one a geoset)
             if node.is_some() {
+                continue;
+            }
+            // (this flat spawn has every geoset under the object, in the object's frame, but a
+            // clip's place and a slide's axis are in the parent part's frame: a part on a part that
+            // is itself on a joint gets no leaf here, as the arena's `leaf_parts` gives it none.
+            // None of the data reaches this: a nested model that draws one has its tree, above,
+            // and no clip names a turret's parts, which stay flat)
+            if deep[&arch].contains(&p.name) {
                 continue;
             }
             if let Some((axis, travel)) = p.slide {
