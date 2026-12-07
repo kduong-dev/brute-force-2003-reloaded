@@ -20,7 +20,7 @@ use crate::bf::level::{Level, LevelLight, SkySpin, LU_GEOSET, LU_INDOOR};
 use crate::bf::texture::Mips;
 use crate::bf::triggers::{act, Class, AC_PLAY, AC_RESUME, AM_BACKWARD, AM_BACKWARD_LOOP, AM_FORWARD};
 use crate::bf::turret::H_TURRET_OBJECT;
-use crate::bf::weapon::{PartJoint, WeaponModel, HINGE_JOINT, TRANSFORM_JOINT};
+use crate::bf::weapon::{joint_place, part_parents, PartJoint, WeaponModel, HINGE_JOINT, SLIDING_JOINT, TRANSFORM_JOINT};
 use crate::scene::mip_image;
 
 /// A level's material: bevy's standard one, lit also by the level's point lights (light-objects
@@ -995,8 +995,9 @@ pub struct Placed {
 
 /// A drawn part of a placed turret (#475): the name of the model part it belongs to (`WeaponPart::
 /// name`), the part a joint of the turret's poses. The turret's parts are placed through their
-/// joint chains at rest (`WeaponModel::chained`); bf_play's play_turrets.rs sets each one's
-/// Transform from its turret's two hinges (`WeaponModel::chain_pose`).
+/// joint chains at rest, each in the object's frame (not under the part it hangs from, as the
+/// nodes of `part_nodes` are); bf_play's play_turrets.rs sets each one's Transform from its
+/// turret's two hinges (`WeaponModel::chain_pose`).
 #[derive(Component, Clone, Copy, Debug)]
 pub struct ModelPart(pub u32);
 
@@ -1035,8 +1036,10 @@ pub struct DoorClip {
 }
 
 /// A door leaf: its entity, its place with its joint at rest (the door shut, as the level places
-/// it: the joint's parent-point + child-point and ORIENTATION, where the game's part sits until
-/// a clip sets its joint: FUN_00235c00 gives a new joint a zero value) and how its clip moves it.
+/// it: the joint's place in its parent's frame, `joint_place`, where the game's part sits until a
+/// clip sets its joint: FUN_00235c00 gives a new joint a zero value) and how its clip moves it.
+/// The entity is the leaf's geoset's, or for a part of a nested model (`part_nodes`) the part's
+/// node, which the geosets of the part and everything that hangs from it are under.
 pub struct Leaf {
     pub entity: Entity,
     pub closed: Transform,
@@ -1132,7 +1135,9 @@ fn key_span(n: usize, time: impl Fn(usize) -> f32, t: f32) -> (usize, usize, f32
 }
 
 impl Animated {
-    /// The part's place in its object `t` s into the clip (FUN_00234f90, by the joint's type):
+    /// The part's place `t` s into the clip (FUN_00234f90, by the joint's type), in its parent
+    /// part's frame: the object's frame for a part on the root part, and the node of the part
+    /// it hangs from for one on another (`part_nodes`: the parts under it move with it).
     /// - a transform joint (h_f35d5b3c): at its child-point plus the channel's translation,
     ///   turned by the channel's rotation after the joint's ORIENTATION. Between keys the
     ///   translation goes straight and the rotation by a normalised blend (0x2914d0 ->
@@ -1140,9 +1145,6 @@ impl Animated {
     /// - a hinge (h_e94eb66a): turned by the channel's angle (between keys the short way round,
     ///   0x292230; then clamped to the joint's limits, FUN_00234dc0) about its axis
     ///   (FUN_0001fc70) after the ORIENTATION, with its child-point on its parent-point.
-    ///
-    /// The object's root part is the object's frame (every part this moves hangs from it:
-    /// `animated_parts`).
     pub fn pose(&self, t: f32) -> (Vec3, Quat) {
         let j = &self.joint;
         match &self.keys {
@@ -1170,10 +1172,10 @@ impl Animated {
 /// The parts of archetype `arch` its clips move on transform joints and hinges, by part name:
 /// each part on a joint of either type that a clip of its animation set (named as the archetype)
 /// names with a channel of the joint's kind, a transform channel for a transform joint, an angle
-/// one for a hinge (FUN_002340f0 plays no other on them), the first such clip's channel. Empty
-/// when one of them hangs from another part than the root: the demo places a compound's parts
-/// one level deep (weapon.rs), so a part on a moving part (m09_b's AA gun h_0849d1d8: its gun on
-/// its turning mount) couldn't follow it, and the object stays as placed.
+/// one for a hinge (FUN_002340f0 plays no other on them), the first such clip's channel. A part
+/// on a part that is moved or is itself on a joint (m09_b's AA gun h_0849d1d8: its gun on its
+/// turning mount; m08_b's dish h_0f478d1c: its h_ec5d3ae0 on the dish) goes with it: the
+/// models' parts hang in a tree, each in its parent's frame (`part_nodes`, #483).
 pub fn animated_parts(game: &Game, arch: u32) -> HashMap<u32, Animated> {
     let clips = game.anim_sets.get(&arch).map(|a| a.as_slice()).unwrap_or_default();
     let mut out = HashMap::new();
@@ -1187,9 +1189,6 @@ pub fn animated_parts(game: &Game, arch: u32) -> HashMap<u32, Animated> {
             _ => game.channel_angle_keys(t.1).filter(|k| !k.is_empty()).map(|k| (clip, AnimKeys::Angle(k))),
         });
         let Some((clip, keys)) = keys else { continue };
-        if joint.parent != h("root") {
-            return HashMap::new();
-        }
         out.insert(name, Animated { joint, keys, clip });
     }
     out
@@ -1709,15 +1708,15 @@ fn indoor_material(materials: &mut Assets<LevelMaterial>, cache: &mut HashMap<As
 /// objects (`spawn_level`; the test tools' scenery from any level, #185): the materials no level
 /// defines left out (`visible`), cut-outs and glows by their material type, grass lit from above,
 /// flat glow decals at full strength. `cache` keeps the materials made, by id (and the grass and
-/// glow-decal variants), across archetypes of one `game`.
+/// glow-decal variants), across archetypes of one `game`. Each part is placed in the object's
+/// frame through its whole chain of joints at rest (`WeaponModel::load`, #483).
 pub fn object_parts(game: &mut Game, arch: u32, meshes: &mut Assets<Mesh>, materials: &mut Assets<LevelMaterial>, images: &mut Assets<Image>,
                     lamps: &Lamps, cache: &mut HashMap<u32, Handle<LevelMaterial>>) -> Vec<ObjectPart> {
     let Ok(m) = WeaponModel::load(game, arch) else { return vec![] };
     model_parts(game, &m, meshes, materials, images, lamps, cache)
 }
 
-/// `object_parts` of a model already loaded, its parts placed as `m` has them (a turret's
-/// through their joint chains, `WeaponModel::chained`: `spawn_level`).
+/// `object_parts` of a model already loaded, its parts placed as `m` has them.
 fn model_parts(game: &mut Game, m: &WeaponModel, meshes: &mut Assets<Mesh>, materials: &mut Assets<LevelMaterial>, images: &mut Assets<Image>,
                lamps: &Lamps, cache: &mut HashMap<u32, Handle<LevelMaterial>>) -> Vec<ObjectPart> {
     let mut parts = vec![];
@@ -1768,6 +1767,71 @@ fn model_parts(game: &mut Game, m: &WeaponModel, meshes: &mut Assets<Mesh>, mate
         }
     }
     parts
+}
+
+/// One node of a nested compound's tree of parts (`part_nodes`): the entity `spawn_level` makes
+/// for a part on a joint, with the part's geosets and the parts that hang from it under it, so
+/// that a clip that moves the part carries them (the game's scene nodes: FUN_0025f3b0 makes one
+/// per part and FUN_00236420 joins a joint's child node to its parent's, each node's transform in
+/// its parent's frame, FUN_00234f90).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PartNode {
+    /// the part's name (`ObjectPart::name`; the clips' targets)
+    pub name: u32,
+    /// the part it hangs from, None for the object's frame itself (a part without a joint)
+    pub parent: Option<u32>,
+    /// its place in its parent's frame with its joint at rest (`joint_place`; a clip's channel
+    /// replaces it, `Animated::pose`)
+    pub rest: Transform,
+}
+
+/// The tree of parts a nested compound is drawn as (#483): a node for each part on a joint that
+/// has a geoset (`drawn`, the names of the parts `object_parts` made geosets for) or has a part
+/// under it that does, parents before their children. Empty when no drawn part hangs from
+/// another part on a joint (a flat model, which `spawn_level` draws as it always did, each geoset
+/// under the object itself in the object's frame: the doors, the weapons and the turrets, which
+/// play_turrets.rs poses from the chain; the 31 skeleton compounds have no geoset at all) and
+/// for a model with a sliding part, whose axis is in the object's frame (none of the data's
+/// nested models slides: the 10 sliding joints all hang from the root). `joints` are the
+/// compound's parts with their joints (`WeaponModel::joints`).
+pub fn part_nodes(joints: &[(u32, Option<PartJoint>)], drawn: &HashSet<u32>) -> Vec<PartNode> {
+    let parent = part_parents(joints);
+    // (a part without a joint, the root part, is the object's frame: what hangs from it hangs from the object)
+    let on_joint = |i: usize| joints[i].1.is_some();
+    // how many parts on joints the part's chain has, itself included (0 for the object's frame)
+    let depth: Vec<usize> = (0..joints.len()).map(|mut i| {
+        let mut d = 0;
+        while on_joint(i) {
+            d += 1;
+            match parent[i] {
+                Some(k) => i = k,
+                None => break,
+            }
+        }
+        d
+    }).collect();
+    if !(0..joints.len()).any(|i| depth[i] > 1 && drawn.contains(&joints[i].0)) {
+        return vec![];
+    }
+    // the parts that need a node: the drawn ones on joints and what they hang from
+    let mut needed = vec![false; joints.len()];
+    for i in (0..joints.len()).filter(|&i| on_joint(i) && drawn.contains(&joints[i].0)) {
+        let mut at = Some(i);
+        while let Some(k) = at.filter(|&k| on_joint(k) && !needed[k]) {
+            needed[k] = true;
+            at = parent[k];
+        }
+    }
+    if (0..joints.len()).any(|i| needed[i] && joints[i].1.is_some_and(|j| j.kind == SLIDING_JOINT)) {
+        return vec![];
+    }
+    let mut order: Vec<usize> = (0..joints.len()).filter(|&i| needed[i]).collect();
+    order.sort_by_key(|&i| (depth[i], i));
+    order.into_iter().filter_map(|i| {
+        let joint = joints[i].1?;
+        let (t, r) = joint_place(&joint, 0.0);
+        Some(PartNode { name: joints[i].0, parent: parent[i].filter(|&k| on_joint(k)).map(|k| joints[k].0), rest: Transform::from_translation(t).with_rotation(r) })
+    }).collect()
 }
 
 /// Spawns `parts` (`object_parts`) under `root`, each with its own material or `material` in its
@@ -1884,6 +1948,8 @@ pub fn spawn_level(commands: &mut Commands, game: &mut Game, level: &Level, mesh
     // and its parts on transform joints and hinges that its clips move
     let mut models: HashMap<u32, Vec<ObjectPart>> = HashMap::new();
     let mut animated: HashMap<u32, HashMap<u32, Animated>> = HashMap::new();
+    // and a nested model's tree of parts (`part_nodes`; empty for a flat one)
+    let mut trees: HashMap<u32, Vec<PartNode>> = HashMap::new();
     // (the objects the level's anim-triggers play, once or looped: those of them with animated
     // parts are doors or props that turn, see `Played`)
     let played = Played::of(level);
@@ -1901,18 +1967,21 @@ pub fn spawn_level(commands: &mut Commands, game: &mut Game, level: &Level, mesh
         if template && !pickup(o.tag) {
             continue;
         }
-        // (a turret's parts through their joint chains, at rest: its barrels and gun hang from
-        // parts that hang from its base, #475; `WeaponModel::chained`)
+        // (every model's parts are placed through their joint chains at rest: a turret's barrels
+        // and gun hang from parts that hang from its base, #475, and m09_b's AA gun's from its
+        // mount, m08_b's dish's rib from the dish, #483; `WeaponModel::load`)
         let turret = o.tag == H_TURRET_OBJECT;
         if !models.contains_key(&arch) {
-            let parts = if turret {
-                WeaponModel::load(game, arch).map_or(vec![], |m| model_parts(game, &m.chained(), meshes, materials, images, &lamps, &mut cache))
-            } else {
-                object_parts(game, arch, meshes, materials, images, &lamps, &mut cache)
-            };
+            let parts = object_parts(game, arch, meshes, materials, images, &lamps, &mut cache);
+            let drawn: HashSet<u32> = parts.iter().map(|p| p.name).collect();
+            trees.insert(arch, part_nodes(&WeaponModel::joints(game, arch), &drawn));
             models.insert(arch, parts);
             animated.insert(arch, animated_parts(game, arch));
         }
+        // (a nested model's parts hang under their parents' nodes, so that a clip that moves a
+        // part carries the parts on it; the turrets' stay in the object's frame, each posed from
+        // the whole chain by play_turrets.rs, `ModelPart`)
+        let tree: &[PartNode] = if turret { &[] } else { &trees[&arch] };
         if std::env::var("BF_LIQUID_LOG").is_ok() && o.tag == crate::bf::character::H_LIQUID_OBJECT {
             if let Ok(m) = WeaponModel::load(game, arch) {
                 for (p, g) in m.parts.iter().flat_map(|p| p.geosets.iter().map(move |g| (p, g))) {
@@ -1973,8 +2042,22 @@ pub fn spawn_level(commands: &mut Commands, game: &mut Game, level: &Level, mesh
                           o.kind, o.light_usage, at.x, at.y, at.z, models[&arch].len());
             }
         }
+        // (a nested model's part nodes, parents first: each under the node of the part it hangs
+        // from or the object itself, at its place with its joint at rest; `part_nodes`)
+        let mut node_of: HashMap<u32, Entity> = HashMap::new();
+        for n in tree {
+            let under = n.parent.and_then(|p| node_of.get(&p)).copied().unwrap_or(e);
+            let node = commands.spawn((n.rest, Visibility::default(), Name::new(format!("part h_{:08x}", n.name)), ChildOf(under))).id();
+            node_of.insert(n.name, node);
+        }
         for (p, surface) in models[&arch].iter().zip(surfaces) {
-            let at = p.at;
+            // (a part with a node has its geosets under it, in its own frame; the others in the
+            // object's, where the chain puts them)
+            let node = node_of.get(&p.name).copied();
+            let (at, under) = match node {
+                Some(n) => (Transform::IDENTITY, n),
+                None => (p.at, e),
+            };
             // (a liquid material that has nothing to draw, no texture at all: FUN_00091fe0
             // clears its draw bit)
             if surface.as_ref().is_some_and(|(_, passes)| passes.is_empty()) {
@@ -1982,7 +2065,7 @@ pub fn spawn_level(commands: &mut Commands, game: &mut Game, level: &Level, mesh
             }
             // (the scenery casts no shadow: see `spawn_object_parts`)
             let mesh = surface.as_ref().map_or_else(|| p.mesh.clone(), |(m, _)| m.clone());
-            let part = commands.spawn((Mesh3d(mesh.clone()), at, NotShadowCaster, ChildOf(e))).id();
+            let part = commands.spawn((Mesh3d(mesh.clone()), at, NotShadowCaster, ChildOf(under))).id();
             if turret {
                 commands.entity(part).insert(ModelPart(p.name));
             }
@@ -1991,7 +2074,7 @@ pub fn spawn_level(commands: &mut Commands, game: &mut Game, level: &Level, mesh
                     commands.entity(part).insert(MeshMaterial3d(passes[0].clone()));
                     // (BF_LavaMaterial's second pass, FUN_000920a0: the same mesh again)
                     for l in &passes[1..] {
-                        commands.spawn((Mesh3d(mesh.clone()), at, NotShadowCaster, MeshMaterial3d(l.clone()), ChildOf(e)));
+                        commands.spawn((Mesh3d(mesh.clone()), at, NotShadowCaster, MeshMaterial3d(l.clone()), ChildOf(under)));
                     }
                 }
                 // (lit by the pair its light-usage picks: `indoor_lit`)
@@ -2001,6 +2084,10 @@ pub fn spawn_level(commands: &mut Commands, game: &mut Game, level: &Level, mesh
                 }
                 None => { commands.entity(part).insert(MeshMaterial3d(p.material.clone())); }
             }
+            // (the leaf of a part with a node is its node, below: one for the part, not one a geoset)
+            if node.is_some() {
+                continue;
+            }
             if let Some((axis, travel)) = p.slide {
                 // (the first clip that names the part: its channel and its clock)
                 let named = clips.iter().find_map(|c| c.targets.iter().find(|t| t.0 == p.name).map(|t| (c.name, t.1)));
@@ -2009,6 +2096,12 @@ pub fn spawn_level(commands: &mut Commands, game: &mut Game, level: &Level, mesh
                 leaves.push(Leaf { entity: part, closed: at, motion: LeafMotion::Slide { axis, travel, curve, interval }, clip: named.map_or(0, |n| n.0) });
             } else if let Some(a) = moving.get(&p.name).filter(|_| animate) {
                 leaves.push(Leaf { entity: part, closed: at, motion: LeafMotion::Animated(a.clone()), clip: a.clip });
+            }
+        }
+        // (a nested model's moving parts: each one's node, which carries the parts under it)
+        for n in tree {
+            if let Some(a) = moving.get(&n.name).filter(|_| animate) {
+                leaves.push(Leaf { entity: node_of[&n.name], closed: n.rest, motion: LeafMotion::Animated(a.clone()), clip: a.clip });
             }
         }
         // (an animated door is one even if none of its moving parts draws, so that the door
@@ -2160,6 +2253,7 @@ pub fn spawn_sky(commands: &mut Commands, sky: &SkyLayers) -> Vec<Entity> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bf::weapon::FIXED_JOINT;
 
     /// The sky follows the camera's place of this frame, not of the frame before (#485): a camera
     /// moved after the last propagation (its `GlobalTransform` still at the old place) puts the
@@ -2342,5 +2436,60 @@ mod tests {
         assert_eq!(lamp_light([1.0; 3], 0.0).range, LAMP_MIN_RANGE);
         // (a channel past 1 is held there: the game's pixel constants clamp 0-1)
         assert!((lamp_colour(&lamp_light([3.0, 0.0, 0.0], 1.0)).x - 1.0).abs() < 1e-6);
+    }
+
+    /// A part on `joint` of `parent`, its ORIENTATION the identity.
+    fn on(kind: u32, parent: u32, parent_point: Vec3, child_point: Vec3) -> Option<PartJoint> {
+        Some(PartJoint { kind, parent, parent_point, child_point, orientation: Quat::IDENTITY, axis: Vec3::Y, limits: (f32::MIN, f32::MAX) })
+    }
+
+    /// m09_b's AA gun's tree (#483): the root part is the object's frame, the mount a node on it at
+    /// 0 0 5.358569 (its hinge's parent-point), the gun and the body nodes under the mount's,
+    /// each at its fixed or transform joint's child-point in the mount's frame; the parts come
+    /// parents first however the part list orders them.
+    #[test]
+    fn an_aa_guns_parts_hang_in_a_tree() {
+        let joints = vec![
+            (0x0874_42F6, on(FIXED_JOINT, 0x035D_0477, Vec3::ZERO, Vec3::new(0.0, 0.0, -5.358569))),
+            (h("root"), None),
+            (0xE939_10C4, on(TRANSFORM_JOINT, 0x035D_0477, Vec3::ZERO, Vec3::new(0.006061, 38.35849, -9.089235))),
+            (0x035D_0477, on(HINGE_JOINT, h("root"), Vec3::new(0.0, 0.0, 5.358569), Vec3::ZERO)),
+        ];
+        let drawn: HashSet<u32> = [h("root"), 0x035D_0477, 0xE939_10C4, 0x0874_42F6].into_iter().collect();
+        let nodes = part_nodes(&joints, &drawn);
+        let names: Vec<u32> = nodes.iter().map(|n| n.name).collect();
+        assert_eq!(names, vec![0x035D_0477, 0x0874_42F6, 0xE939_10C4]);
+        assert_eq!(nodes[0].parent, None);
+        assert_eq!((nodes[1].parent, nodes[2].parent), (Some(0x035D_0477), Some(0x035D_0477)));
+        assert_eq!(nodes[0].rest.translation, Vec3::new(0.0, 0.0, 5.358569));
+        assert_eq!(nodes[1].rest.translation, Vec3::new(0.0, 0.0, -5.358569));
+        assert_eq!(nodes[2].rest.translation, Vec3::new(0.006061, 38.35849, -9.089235));
+        // (the same tree, the mount's clip's channel at the joint's rest, places the gun where the model's chain does)
+        let world = nodes[0].rest.compute_matrix() * nodes[2].rest.compute_matrix();
+        assert!(world.w_axis.truncate().distance(Vec3::new(0.006061, 38.35849, -3.730666)) < 1e-4, "{:?}", world.w_axis);
+    }
+
+    /// A part that is only drawn on the root part, or in a model none of whose drawn parts hang
+    /// from another part on a joint, needs no node: the doors, the weapons and the skeletons
+    /// (which have no geoset at all) are spawned as they always were. A part with nothing drawn on
+    /// it or under it has none either; one that carries a drawn part has one though it draws
+    /// nothing itself, and a sliding part makes the model flat.
+    #[test]
+    fn only_a_nested_model_has_nodes() {
+        let root = (h("root"), None);
+        let fixed = |name, parent| (name, on(FIXED_JOINT, parent, Vec3::ZERO, Vec3::X));
+        let flat = vec![root, fixed(1, h("root")), fixed(2, h("root"))];
+        assert!(part_nodes(&flat, &[1, 2].into_iter().collect()).is_empty());
+        let nested = vec![root, fixed(1, h("root")), fixed(2, 1), fixed(3, h("root"))];
+        // (only the root part and a part on it are drawn: flat)
+        assert!(part_nodes(&nested, &[h("root"), 1].into_iter().collect()).is_empty());
+        // (nothing drawn at all, as the skeletons: no node)
+        assert!(part_nodes(&nested, &HashSet::new()).is_empty());
+        // (a part under a part on a joint is drawn: nodes for it and what it hangs from, none for part 3)
+        let nodes = part_nodes(&nested, &[h("root"), 2].into_iter().collect());
+        assert_eq!(nodes.iter().map(|n| (n.name, n.parent)).collect::<Vec<_>>(), vec![(1, None), (2, Some(1))]);
+        // (a sliding part in the model keeps it flat)
+        let sliding = vec![root, fixed(1, h("root")), fixed(2, 1), (3, on(SLIDING_JOINT, h("root"), Vec3::ZERO, Vec3::ZERO))];
+        assert!(part_nodes(&sliding, &[1, 2, 3].into_iter().collect()).is_empty());
     }
 }

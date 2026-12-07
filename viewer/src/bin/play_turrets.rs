@@ -11,9 +11,10 @@
 //!    hang through their joints from the base: the turning top on a yaw hinge, the gun on a pitch
 //!    hinge on the top, and the gun's barrels fixed to the gun (the human turret h_ee8ee849's
 //!    h_087442f6, the Shrike turret h_0d80116a's h_137d134c). They're placed through the whole
-//!    chain (`WeaponModel::chained`, FUN_00234f90 per joint), their collision too (arena.rs).
-//!    One level deep, as every other compound is placed, the barrels hung 1 m below the gun
-//!    (0.86 m below and 0.26 m behind on the Shrike turret), inside the base; chained, their tips
+//!    chain (`WeaponModel::load`, FUN_00234f90 per joint, as it places every compound since
+//!    #483), their collision too (arena.rs). One level deep, as every other compound was placed,
+//!    the barrels hung 1 m below the gun (0.86 m below and 0.26 m behind on the Shrike turret),
+//!    inside the base; chained, their tips
 //!    are where the gun's two muzzle hardpoints are (h_f9eed613, h_e2e787a9: (+-0.41, 0.97, 1.85)
 //!    in the human turret's frame, (+-0.36, 0.97, 2.19) in the Shrike's), either side of the gun.
 //!    The game's wreck h_fe4ae5f9, one mesh made from the assembled turret, has the pieces its

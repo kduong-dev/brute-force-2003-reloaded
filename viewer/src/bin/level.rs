@@ -14,6 +14,10 @@
 //! BF_TEX_LOG=squad prints the squad's skin textures on the level (archive, bytes) and exits.
 //! BF_LINK_CHECK=1 (#327) lists, over every level, the light-objects and effect objects whose
 //! `<parent>` link finds nothing when it first ticks (`bf::level::Link`) and exits.
+//! BF_NEST_CHECK=1 (#483) lists, over every level, the placed objects whose model is a nested
+//! compound (a part on a part that is itself on a joint: the turrets, m09_b's AA gun, m08_b's dish
+//! and the character types' skeletons), how far the joint chain puts their drawn parts from the
+//! one-level reading, and the totals by element (`nest_check`), and exits.
 //! BF_ROUTE=<x>,<z>;<x2>,<z2> prints the AI's route between the world points there (bf/nav.rs,
 //! #334; BF_ROUTE_COST=1 also times the search across the level, BF_ROUTE_RAYS=1|2 shows what
 //! the legs' corner rays meet, BF_ROUTE_PROBE=ax,ay,az,bx,by,bz one ray and every triangle it
@@ -241,9 +245,79 @@ fn link_check(dir: &std::path::Path) {
     println!("lights taken away at their first tick: {lights}; effect objects with a link that finds nothing: {effects}; effect objects' links by what they find: {by_link:?}");
 }
 
+/// BF_NEST_CHECK=1 (#483): every level's placed objects whose model is a nested compound (a part
+/// on a part that is itself on a joint: `part_parents`), a line each: the level, the placement's
+/// element (its tag), its type and archetype, how many parts the model has and how many of them
+/// draw (have a geoset), and how far the chain puts a drawn part from where the one-level reading
+/// (parent-point + child-point in the model's frame) put it, the most of them (m); then the
+/// totals by element. The turrets' two models, the character types' skeletons (no part draws:
+/// the levels place them as `<character-object>`s, which the arena leaves out), m09_b's AA gun
+/// and m08_b's dish are what it finds. The last line counts the other compounds (every part on the
+/// root part: the doors, gates, building sets, weapons) the same way: how many distinct models
+/// and how far the chain puts a drawn part from the one-level reading, the most of them, which
+/// is 0 where the maps without a nested compound must come out frame for frame as before.
+fn nest_check(dir: &std::path::Path) {
+    use bf_viewer::bf::hash::h;
+    use bf_viewer::bf::turret::H_TURRET_OBJECT;
+    use bf_viewer::bf::weapon::{part_parents, WeaponModel};
+    let mut names: Vec<String> = std::fs::read_dir(dir).map(|d| d.filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "tgz")).filter_map(|p| p.file_stem().map(|s| s.to_string_lossy().to_string())).collect())
+        .unwrap_or_default();
+    names.sort();
+    // by element: (placements, of them with a part that draws)
+    let mut by_tag: std::collections::BTreeMap<String, (usize, usize)> = Default::default();
+    // the other compounds, by archetype: the most a drawn part moved
+    let mut flat: std::collections::HashMap<u32, f32> = Default::default();
+    for name in names {
+        let load = (|| {
+            let mut game = Game::load(dir)?;
+            game.load_level(dir, &name)?;
+            let level = Level::load(&game)?;
+            Ok::<_, String>((game, level))
+        })();
+        let Ok((game, level)) = load else { continue };
+        // per archetype: (parts, parts that draw, the most a drawn part moved, whether the model is nested)
+        let mut seen: std::collections::HashMap<u32, Option<(usize, usize, f32, bool)>> = Default::default();
+        for o in &level.objects {
+            let Some(arch) = o.archetype else { continue };
+            let model = *seen.entry(arch).or_insert_with(|| {
+                let joints = WeaponModel::joints(&game, arch);
+                let parent = part_parents(&joints);
+                let on_joint = |i: usize| joints[i].1.is_some();
+                if joints.is_empty() {
+                    return None;
+                }
+                let nested = (0..joints.len()).any(|i| on_joint(i) && parent[i].is_some_and(on_joint));
+                let m = WeaponModel::load(&game, arch).ok()?;
+                let drawn = || m.parts.iter().filter(|p| !p.geosets.is_empty());
+                let moved = drawn().filter_map(|p| p.joint.map(|j| (p.offset - (j.parent_point + j.child_point)).length())).fold(0.0, f32::max);
+                if !nested {
+                    flat.insert(arch, moved);
+                }
+                Some((m.parts.len(), drawn().count(), moved, nested))
+            });
+            let Some((parts, drawn, moved, true)) = model else { continue };
+            let tag = if o.tag == h("character-object") { "character-object".to_string() } else if o.tag == H_TURRET_OBJECT { "turret-object".to_string() }
+                      else if o.tag == h("game-object") { "game-object".to_string() } else { format!("h_{:08x}", o.tag) };
+            let at = o.transform.w_axis;
+            println!("{name}: {tag} h_{:08x} (arch h_{arch:08x}) at {:.1} {:.1} {:.1}: {parts} parts, {drawn} draw, a drawn part moved up to {moved:.2} m", o.kind, at.x, at.y, at.z);
+            let t = by_tag.entry(tag).or_default();
+            t.0 += 1;
+            t.1 += (drawn > 0) as usize;
+        }
+    }
+    println!("nested compounds placed, by element: {by_tag:?} (placements, of them with a part that draws)");
+    println!("compounds with every part on the root part: {} models (distinct archetypes in the levels), a drawn part moved at most {:.3} m",
+             flat.len(), flat.values().copied().fold(0.0, f32::max));
+}
+
 fn main() {
     if std::env::var("BF_LINK_CHECK").is_ok() {
         link_check(&data_dir());
+        return;
+    }
+    if std::env::var("BF_NEST_CHECK").is_ok() {
+        nest_check(&data_dir());
         return;
     }
     if std::env::var("BF_SCRIPT_CHECK").is_ok() {

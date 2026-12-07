@@ -601,7 +601,9 @@ pub struct WeaponPart {
     /// its collision surface (Game::collision), in the part's frame
     pub physics: Option<u32>,
     pub geosets: Vec<Geoset>,
-    /// position and orientation in the weapon's (or compound object's) frame
+    /// position and orientation in the weapon's (or compound object's) frame, the part placed
+    /// through its whole chain of joints with every joint at rest (`WeaponModel::chained`, which
+    /// `WeaponModel::load` applies: FUN_00234f90 per joint, parents first, FUN_002368d0)
     pub offset: Vec3,
     pub rotation: Quat,
     /// spinning parts (minigun barrel): axis in the part's frame
@@ -654,6 +656,20 @@ pub const HINGE_JOINT: u32 = 0xE94E_B66A;
 /// parent-point isn't read (0x235302-0x235392: the ORIENTATION's matrix after the parent's, then
 /// FUN_00234cd0 on the child-point at +0x10). A turret's barrels on its gun.
 pub const FIXED_JOINT: u32 = 0x0FB8_50CE;
+/// Joint type of a quaternion joint (FUN_00234f90's 0x1b0dc6c7, branch 0x2350b9): a ball joint
+/// whose value is a rotation, taken after the ORIENTATION, with the part at its parent-point in
+/// the parent's frame (the tail's point is joint+4, 0x2352fa: the child-point isn't read). The 31
+/// skeleton compounds of the levels' data hang their parts so (1529 of the 2469 joints of the 225
+/// compounds the levels' object files define, counted once each): the character types' own
+/// archetypes (brutus's h_1f1ff7c1, flint's h_160a1622, hawk's h_1d5f6584, the enemies') of 25 to
+/// 127 parts, none of which has a mesh, so nothing of them is drawn where a level places a
+/// `<character-object>` of the type.
+pub const QUATERNION_JOINT: u32 = 0x1B0D_C6C7;
+/// Joint type of a vector joint (FUN_00234f90's 0xe3be168e, branch 0x234ff3): the ORIENTATION
+/// with the part at its child-point plus the joint's value, a vector, in the parent's frame
+/// (0x23508f-0x2350b4: [+0x48..] + [+0x10..], then the tail's FUN_00234cd0). 75 joints of five of
+/// the same skeleton compounds.
+pub const VECTOR_JOINT: u32 = 0xE3BE_168E;
 
 pub struct WeaponModel {
     pub parts: Vec<WeaponPart>,
@@ -661,6 +677,12 @@ pub struct WeaponModel {
 }
 
 impl WeaponModel {
+    /// A model's parts, each placed through its whole chain of joints with every joint at rest
+    /// (`chained`). Every part hangs from the part its joint names, as the game builds a compound
+    /// (FUN_0025f3b0 makes a scene node per part and FUN_00236420 joins a joint's child node to
+    /// its parent's), so a part on a part that is itself on a joint sits where its parent puts it:
+    /// the human turret's barrels on its gun on its turning top (#475), m09_b's AA gun's body and
+    /// its gun on its turning mount, m08_b's dish ribs on the dish (#483).
     pub fn load(game: &Game, archetype: u32) -> Result<Self, String> {
         let (arch, _) = game.archetype(archetype).ok_or_else(|| format!("weapon archetype h_{archetype:08x} not found"))?;
         let mut hardpoints = parse_hardpoints(arch);
@@ -675,43 +697,44 @@ impl WeaponModel {
                 for (k, v) in parse_hardpoints(pa) {
                     hardpoints.entry(k).or_insert(v);
                 }
-                // joint to the parent (compounds here are one level deep: root + children)
+                // the joint to the parent part; the part's place is the chain's (below)
                 let joint = part_joint(arch, part);
-                let (offset, rotation, spin_axis, slide_axis) = match &joint {
-                    // the part sits at parent-point + child-point, both in the parent's frame (a
-                    // building set lays its pieces out by the child-point: a hangar's roof bays
-                    // 5 m apart, its bunks in pairs), and the joint's ORIENTATION (w x y z; e.g. a
-                    // wall set's mirrored gate leaves) turns the part about its own origin. Read
-                    // as parent-point - ORIENTATION * child-point, Bulgar's compound h_0baf091a
-                    // came out jumbled: roof bays outside the building, bunks through the walls
-                    // (issue #12). Each of its 19 pieces lies inside the building only this way.
-                    Some(j) => {
-                        let (spin, slide) = if j.axis.length_squared() > 0.5 {
-                            if j.kind == SLIDING_JOINT { (None, Some(j.orientation * j.axis.normalize())) } else { (Some(j.axis.normalize()), None) }
-                        } else {
-                            (None, None)
-                        };
-                        (j.parent_point + j.child_point, j.orientation, spin, slide)
+                let (spin_axis, slide_axis) = match &joint {
+                    Some(j) if j.axis.length_squared() > 0.5 => {
+                        if j.kind == SLIDING_JOINT { (None, Some(j.orientation * j.axis.normalize())) } else { (Some(j.axis.normalize()), None) }
                     }
-                    None => (Vec3::ZERO, Quat::IDENTITY, None, None),
+                    _ => (None, None),
                 };
-                parts.push(WeaponPart { name: part, physics: game.archetype_physics(part_arch), geosets: meshes(game, pa)?, offset, rotation, spin_axis, slide_axis, joint,
-                                        sphere: game.archetype_sphere(part_arch) });
+                parts.push(WeaponPart { name: part, physics: game.archetype_physics(part_arch), geosets: meshes(game, pa)?, offset: Vec3::ZERO, rotation: Quat::IDENTITY,
+                                        spin_axis, slide_axis, joint, sphere: game.archetype_sphere(part_arch) });
             }
         }
-        Ok(WeaponModel { parts, hardpoints })
+        Ok(WeaponModel { parts, hardpoints }.chained())
     }
 
     /// The model with each part placed through its whole chain of joints at rest (`chain_pose`
-    /// with every joint's value 0: FUN_00235c00 gives a new joint a zero value), not one level
-    /// deep as `load` places it. A turret's model needs it (#475): the human turret h_ee8ee849
-    /// hangs its twin barrels h_087442f6 from its gun h_1975f964 (a fixed joint, child-point
-    /// 0 -1 0) and the gun from its turning top (a hinge, parent-point 0 1 0), so `load` put the
-    /// barrels 1 m low, inside the base; the Shrike turret h_0d80116a's barrels h_137d134c
-    /// 0.86 m low and 0.26 m back. Chained, their tips are at the gun's two muzzle hardpoints.
-    /// Only the turrets are placed so (level_scene.rs `spawn_level`, arena.rs): `load`'s reading
-    /// stays for every other model, as the levels' nested props (m09_b's AA gun h_0849d1d8,
-    /// m08_b's h_0f478d1c) are drawn as they were.
+    /// with every joint's value 0: FUN_00235c00 gives a new joint a zero value). `load` does it
+    /// to every model it reads.
+    ///
+    /// `load` used to place each part one level deep, at its joint's parent-point + child-point
+    /// in the model's frame whatever the part it hung from. That is the chain's answer where the
+    /// joint hangs from the root part, as every joint of the 225 compounds the levels' object
+    /// files define does but those of 35 of them (a fixed or a transform joint's parent-point is
+    /// 0, a hinge's child-point is 0 and its limits take in 0, a sliding joint's child-point is
+    /// 0), so the doors, gates, building sets and weapons are placed as they were. The 35 are the
+    /// 31 skeletons (quaternion and vector joints, no meshes: nothing to see move) and four
+    /// others, which moved:
+    /// - the human turret h_ee8ee849 (#475) hangs its twin barrels h_087442f6 from its gun
+    ///   h_1975f964 (a fixed joint, child-point 0 -1 0) and the gun from its turning top (a hinge,
+    ///   parent-point 0 1 0), so they were put 1 m low, inside the base; the Shrike turret
+    ///   h_0d80116a's barrels h_137d134c 0.86 m low and 0.26 m back. Chained, their tips are at the
+    ///   gun's two muzzle hardpoints;
+    /// - m09_b's AA gun h_0849d1d8 (#483) hangs its body h_087442f6 (a fixed joint at 0 0
+    ///   -5.36) and its gun h_e93910c4 (a transform joint at 0.006 38.36 -9.09) from its turning
+    ///   mount h_035d0477 (a hinge at 0 0 5.36 on the base), so both were put 5.36 m too far along
+    ///   -z: the body, whose mesh is made at the model's origin, is there chained;
+    /// - m08_b's dish h_0f478d1c (#483) hangs h_ec5d3ae0 from the dish h_e44f5a30 (a transform
+    ///   joint at 0 17.03 0; the fixed joint's child-point is 0 -17.03 0), so it was put 17 m low.
     pub fn chained(mut self) -> Self {
         let pose = self.chain_pose(|_| 0.0);
         for (p, (offset, rotation)) in self.parts.iter_mut().zip(pose) {
@@ -721,32 +744,32 @@ impl WeaponModel {
         self
     }
 
+    /// Each part's parent part, as an index into `parts` (`part_parents`): None for the root part
+    /// (no joint) and for a part whose parent isn't in the model, which hang from the model's
+    /// frame.
+    pub fn parents(&self) -> Vec<Option<usize>> {
+        part_parents(&self.parts.iter().map(|p| (p.name, p.joint)).collect::<Vec<_>>())
+    }
+
+    /// Each part's place in its parent part's frame (in `parts`' order; in the model's frame for
+    /// a part `parents` gives none) with its joint set to `value` of its part's name: `joint_place`
+    /// of its joint, the identity for a part without one.
+    pub fn local_poses(&self, value: impl Fn(u32) -> f32) -> Vec<(Vec3, Quat)> {
+        self.parts.iter().map(|p| p.joint.map_or((Vec3::ZERO, Quat::IDENTITY), |j| joint_place(&j, value(p.name)))).collect()
+    }
+
     /// Each part's place in the model's frame (in `parts`' order) with its joint set to `value`
-    /// of its part's name, as FUN_00234f90 places a part in its parent's frame by the joint's
-    /// type (the parent's place, the record's [+0x64]+0x14, first), up the chain to the root
-    /// part:
-    /// - a hinge (`HINGE_JOINT`): turned by the value (radians, clamped to the joint's limits as
-    ///   FUN_00234dc0 keeps it) about its axis after its ORIENTATION, its child-point on its
-    ///   parent-point (as level_scene.rs `Animated::pose` turns e10's door);
-    /// - a fixed joint (`FIXED_JOINT`): at its child-point, turned by its ORIENTATION;
-    /// - a transform joint at rest: at its child-point, turned by its ORIENTATION (a clip's
-    ///   channel adds to both: `Animated::pose`);
-    /// - any other (a sliding joint): where `load` puts it, parent-point + child-point.
-    ///
-    /// The root part (no joint), and a part whose parent isn't in the model, hang from the
-    /// model's frame.
+    /// of its part's name: its place in its parent's frame (`local_poses`, FUN_00234f90 by the
+    /// joint's type) taken up the chain of parents to the root part, each parent's place before
+    /// its child's as FUN_002368d0 updates the tree (`parents`).
     pub fn chain_pose(&self, value: impl Fn(u32) -> f32) -> Vec<(Vec3, Quat)> {
-        let local: Vec<(Vec3, Quat)> = self.parts.iter().map(|p| match &p.joint {
-            Some(j) => joint_place(j, value(p.name)),
-            None => (Vec3::ZERO, Quat::IDENTITY),
-        }).collect();
-        let parent: Vec<Option<usize>> = self.parts.iter().map(|p| p.joint.and_then(|j| self.parts.iter().position(|q| q.name == j.parent))).collect();
+        let local = self.local_poses(value);
+        let parent = self.parents();
         (0..self.parts.len()).map(|i| {
-            // (up the chain, a part's own place first; a chain longer than the model is a loop)
+            // (up the chain, a part's own place first; `parents` has no loops)
             let (mut t, mut r) = local[i];
             let mut at = parent[i];
-            for _ in 0..self.parts.len() {
-                let Some(k) = at.filter(|&k| k != i) else { break };
+            while let Some(k) = at {
                 let (pt, pr) = local[k];
                 t = pt + pr * t;
                 r = pr * r;
@@ -797,9 +820,50 @@ impl WeaponModel {
     }
 }
 
+/// Each part's parent part, as an index into `parts` (name, joint: `WeaponModel::joints` lists
+/// them so): the part the part's joint names (FUN_00236420 joins the joint's child node to its
+/// parent's). None for a part without a joint (the root part), for one whose parent isn't among
+/// `parts` ("root" is the first part's own name) and for one that names itself. A loop of joints,
+/// which none of the data has, would put a part under itself: the first part of a loop in the
+/// list is cut from its parent, so the others stay under it and every chain ends.
+pub fn part_parents(parts: &[(u32, Option<PartJoint>)]) -> Vec<Option<usize>> {
+    let mut parent: Vec<Option<usize>> = parts.iter().enumerate()
+        .map(|(i, (_, j))| j.and_then(|j| parts.iter().position(|(name, _)| *name == j.parent)).filter(|&k| k != i)).collect();
+    for i in 0..parts.len() {
+        let mut at = parent[i];
+        // (a chain longer than the list that doesn't come back to `i` runs into another loop, cut
+        // when the walk gets to one of its parts)
+        for _ in 0..parts.len() {
+            match at {
+                Some(k) if k == i => {
+                    parent[i] = None;
+                    break;
+                }
+                Some(k) => at = parent[k],
+                None => break,
+            }
+        }
+    }
+    parent
+}
+
 /// Where joint `j` puts its part in its parent part's frame with the joint's value `v`
-/// (`WeaponModel::chain_pose`, FUN_00234f90 by the joint's type).
-fn joint_place(j: &PartJoint, v: f32) -> (Vec3, Quat) {
+/// (`WeaponModel::local_poses`, FUN_00234f90 by the joint's type; a clip's channel sets the value,
+/// `Animated::pose`):
+/// - a hinge (`HINGE_JOINT`): turned by the value (radians, clamped to the joint's limits as
+///   FUN_00234dc0 keeps it) about its axis after its ORIENTATION, its child-point on its
+///   parent-point;
+/// - a fixed joint (`FIXED_JOINT`): at its child-point, turned by its ORIENTATION;
+/// - a transform joint (`TRANSFORM_JOINT`) and a vector joint (`VECTOR_JOINT`) at rest, their
+///   value a zero translation: at their child-point, turned by their ORIENTATION (the channel's
+///   translation and rotation add to both);
+/// - a quaternion joint (`QUATERNION_JOINT`) at rest, its value the identity: at its parent-point,
+///   turned by its ORIENTATION;
+/// - a sliding joint (`SLIDING_JOINT`): its child-point on its parent-point, turned by its
+///   ORIENTATION, at its zero value (FUN_00234f90 adds the value along the axis: nothing here
+///   slides a joint through this, the doors slide their leaves through `Leaf`);
+/// - any other joint: parent-point + child-point, as `load` once placed every part.
+pub fn joint_place(j: &PartJoint, v: f32) -> (Vec3, Quat) {
     match j.kind {
         HINGE_JOINT => {
             // (up to the min, then down to the max, as FUN_00234dc0 takes them; FUN_0001fc70
@@ -809,7 +873,9 @@ fn joint_place(j: &PartJoint, v: f32) -> (Vec3, Quat) {
             let rotation = turn * j.orientation;
             (j.parent_point - rotation * j.child_point, rotation)
         }
-        FIXED_JOINT | TRANSFORM_JOINT => (j.child_point, j.orientation),
+        FIXED_JOINT | TRANSFORM_JOINT | VECTOR_JOINT => (j.child_point, j.orientation),
+        QUATERNION_JOINT => (j.parent_point, j.orientation),
+        SLIDING_JOINT => (j.parent_point - j.orientation * j.child_point, j.orientation),
         _ => (j.parent_point + j.child_point, j.orientation),
     }
 }
@@ -1030,6 +1096,125 @@ mod tests {
         assert!(same(pose[3].1, Quat::from_rotation_y(yaw) * Quat::from_rotation_x(pitch)), "{:?}", pose[3].1);
         let stopped = m.chain_pose(|n| if n == 0x1975_F964 { 1.0 } else { 0.0 });
         assert!(same(stopped[2].1, Quat::from_rotation_x(0.40718)), "{:?}", stopped[2].1);
+    }
+
+    /// A part on `joint` of `parent` (the test models' joints: `kind` as the data names it, the
+    /// ORIENTATION the identity unless given).
+    fn on(kind: u32, parent: u32, parent_point: Vec3, child_point: Vec3, axis: Vec3, limits: (f32, f32)) -> PartJoint {
+        PartJoint { kind, parent, parent_point, child_point, orientation: Quat::IDENTITY, axis, limits }
+    }
+
+    /// A model of parts `(name, joint)`, no meshes.
+    fn model_of(parts: Vec<(u32, Option<PartJoint>)>) -> WeaponModel {
+        let parts = parts.into_iter().map(|(name, joint)| WeaponPart { name, physics: None, geosets: vec![], offset: Vec3::ZERO, rotation: Quat::IDENTITY,
+                                                                       spin_axis: None, slide_axis: None, joint, sphere: None }).collect();
+        WeaponModel { parts, hardpoints: HashMap::new() }
+    }
+
+    /// m09_b's AA gun h_0849d1d8 as `objects-m09_b.xml` has it (#483): its turning mount
+    /// h_035d0477 on a hinge about y at 0 0 5.358569 on the base (limits +-2 pi), its body
+    /// h_087442f6 fixed at 0 0 -5.358569 on the mount and its gun h_e93910c4 on a transform joint
+    /// at 0.006061 38.35849 -9.089235 on the mount.
+    fn aa_gun() -> WeaponModel {
+        let tau = std::f32::consts::TAU;
+        model_of(vec![
+            (h("root"), None),
+            (0x035D_0477, Some(on(HINGE_JOINT, h("root"), Vec3::new(0.0, 0.0, 5.358569), Vec3::ZERO, Vec3::Y, (-tau, tau)))),
+            (0xE939_10C4, Some(on(TRANSFORM_JOINT, 0x035D_0477, Vec3::ZERO, Vec3::new(0.006061, 38.35849, -9.089235), Vec3::ZERO, (f32::MIN, f32::MAX)))),
+            (0x0874_42F6, Some(on(FIXED_JOINT, 0x035D_0477, Vec3::ZERO, Vec3::new(0.0, 0.0, -5.358569), Vec3::ZERO, (f32::MIN, f32::MAX)))),
+        ])
+    }
+
+    /// m09_b's AA gun, placed through its chain (#483): the mount where its hinge puts it, the
+    /// body back at the model's origin (where its mesh is made: the mount's child-point undoes
+    /// the hinge's parent-point) and the gun 5.36 m in front of where one level deep put it; the
+    /// mount's yaw turns the body and the gun about y round the hinge's point.
+    #[test]
+    fn an_aa_gun_hangs_its_body_and_gun_from_its_mount() {
+        let m = aa_gun().chained();
+        let at = |i: usize| m.parts[i].offset;
+        assert!(at(1).distance(Vec3::new(0.0, 0.0, 5.358569)) < 1e-6, "{:?}", at(1));
+        assert!(at(3).length() < 1e-5, "{:?}", at(3));
+        assert!(at(2).distance(Vec3::new(0.006061, 38.35849, -3.730666)) < 1e-4, "{:?}", at(2));
+        let yaw = 0.7f32;
+        let pose = m.chain_pose(|n| if n == 0x035D_0477 { yaw } else { 0.0 });
+        let turn = Quat::from_rotation_y(yaw);
+        assert!(pose[3].0.distance(Vec3::new(0.0, 0.0, 5.358569) + turn * Vec3::new(0.0, 0.0, -5.358569)) < 1e-5, "{:?}", pose[3].0);
+        assert!(pose[2].0.distance(Vec3::new(0.0, 0.0, 5.358569) + turn * Vec3::new(0.006061, 38.35849, -9.089235)) < 1e-4, "{:?}", pose[2].0);
+        assert!(pose[2].1.dot(turn).abs() > 1.0 - 1e-6, "{:?}", pose[2].1);
+    }
+
+    /// m08_b's dish h_0f478d1c (#483): h_e44f5a30 on a transform joint at 0 17.03 0 on the root,
+    /// h_ec5d3ae0 fixed at 0 -17.03 0 on it, which is back at the model's origin chained (it was
+    /// 17 m low one level deep); a part on the root alone stays where its joint puts it.
+    #[test]
+    fn a_dish_rib_hangs_from_the_dish() {
+        let any = (f32::MIN, f32::MAX);
+        let m = model_of(vec![
+            (h("root"), None),
+            (0xE44F_5A30, Some(on(TRANSFORM_JOINT, h("root"), Vec3::ZERO, Vec3::new(0.0, 17.03, 0.0), Vec3::ZERO, any))),
+            (0xEC5D_3AE0, Some(on(FIXED_JOINT, 0xE44F_5A30, Vec3::ZERO, Vec3::new(0.0, -17.03, 0.0), Vec3::ZERO, any))),
+            (0x1B32_5A20, Some(on(FIXED_JOINT, h("root"), Vec3::ZERO, Vec3::new(0.0, 4.48, 0.0), Vec3::ZERO, any))),
+        ]).chained();
+        assert!(m.parts[1].offset.distance(Vec3::new(0.0, 17.03, 0.0)) < 1e-6);
+        assert!(m.parts[2].offset.length() < 1e-5, "{:?}", m.parts[2].offset);
+        assert!(m.parts[3].offset.distance(Vec3::new(0.0, 4.48, 0.0)) < 1e-6);
+        assert_eq!(m.parents(), vec![None, Some(0), Some(1), Some(0)]);
+    }
+
+    /// Where a joint hangs from the root part the chain's place is what `load` once gave it,
+    /// parent-point + child-point turned by the ORIENTATION, for every joint of the data that does
+    /// (the scan of the 225 compounds: a fixed or transform joint's parent-point is 0, a hinge's
+    /// child-point 0 and its limits take in 0, a sliding joint's child-point 0), so the
+    /// doors, gates and weapons weren't moved when `load` took up the chain (#483).
+    #[test]
+    fn a_joint_on_the_root_is_where_it_always_was() {
+        let any = (f32::MIN, f32::MAX);
+        let orientation = Quat::from_xyzw(0.0, 0.866025, 0.0, 0.5).normalize();
+        let joints = [
+            PartJoint { kind: FIXED_JOINT, parent: h("root"), parent_point: Vec3::ZERO, child_point: Vec3::new(29.0, 0.0, 1.0), orientation, axis: Vec3::ZERO, limits: any },
+            PartJoint { kind: TRANSFORM_JOINT, parent: h("root"), parent_point: Vec3::ZERO, child_point: Vec3::new(0.0, 17.0, 0.0), orientation, axis: Vec3::ZERO, limits: any },
+            PartJoint { kind: HINGE_JOINT, parent: h("root"), parent_point: Vec3::new(0.0, 0.5, 2.0), child_point: Vec3::ZERO, orientation, axis: Vec3::Y, limits: (-1.0, 1.0) },
+            PartJoint { kind: SLIDING_JOINT, parent: h("root"), parent_point: Vec3::new(2.0, 0.0, 0.0), child_point: Vec3::ZERO, orientation, axis: Vec3::X, limits: (0.0, 4.0) },
+        ];
+        for j in joints {
+            let m = model_of(vec![(h("root"), None), (7, Some(j))]).chained();
+            let (offset, rotation) = (j.parent_point + j.child_point, j.orientation);
+            assert!(m.parts[1].offset.distance(offset) < 1e-6 && m.parts[1].rotation.dot(rotation).abs() > 1.0 - 1e-6, "kind {:08x}: {:?}", j.kind, m.parts[1].offset);
+        }
+    }
+
+    /// The quaternion joint (a skeleton's ball joint) at rest puts its part at its parent-point and
+    /// the vector joint at its child-point, each turned by its ORIENTATION and under its parent's
+    /// place (FUN_00234f90's 0x1b0dc6c7 and 0xe3be168e, #483).
+    #[test]
+    fn a_skeleton_hangs_its_parts_through_their_joints() {
+        let any = (f32::MIN, f32::MAX);
+        let m = model_of(vec![
+            (h("root"), None),
+            (1, Some(on(QUATERNION_JOINT, h("root"), Vec3::new(0.0, 1.0, 0.0), Vec3::new(9.0, 9.0, 9.0), Vec3::ZERO, any))),
+            (2, Some(on(QUATERNION_JOINT, 1, Vec3::new(0.0, 0.5, 0.0), Vec3::new(9.0, 9.0, 9.0), Vec3::ZERO, any))),
+            (3, Some(on(VECTOR_JOINT, 2, Vec3::new(9.0, 9.0, 9.0), Vec3::new(0.25, 0.0, 0.0), Vec3::ZERO, any))),
+        ]).chained();
+        assert!(m.parts[1].offset.distance(Vec3::new(0.0, 1.0, 0.0)) < 1e-6);
+        assert!(m.parts[2].offset.distance(Vec3::new(0.0, 1.5, 0.0)) < 1e-6);
+        assert!(m.parts[3].offset.distance(Vec3::new(0.25, 1.5, 0.0)) < 1e-6);
+    }
+
+    /// A loop of joints (none in the data) ends: the first part of it in the list hangs from the
+    /// model's frame and the others under it; so does a part that names itself, and a part whose
+    /// parent isn't in the model.
+    #[test]
+    fn a_loop_of_joints_is_cut() {
+        let any = (f32::MIN, f32::MAX);
+        let j = |parent| Some(on(FIXED_JOINT, parent, Vec3::ZERO, Vec3::X, Vec3::ZERO, any));
+        let parts = vec![(h("root"), None), (1, j(2)), (2, j(3)), (3, j(1)), (4, j(4)), (5, j(99)), (6, j(2))];
+        assert_eq!(part_parents(&parts), vec![None, None, Some(3), Some(1), None, None, Some(2)]);
+        // (the chain's places finish: part 1 is 1 m out along x, part 3 under it 2 m, part 2 under that 3 m, part 6 4 m)
+        let m = model_of(parts).chained();
+        for (i, x) in [(1, 1.0), (3, 2.0), (2, 3.0), (6, 4.0)] {
+            assert!(m.parts[i].offset.distance(Vec3::new(x, 0.0, 0.0)) < 1e-6, "part {i}: {:?}", m.parts[i].offset);
+        }
     }
 
     /// FUN_00236670's sphere is grown up the tree, a node's own sphere round its children's in

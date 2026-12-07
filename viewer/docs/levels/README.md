@@ -19,7 +19,10 @@ level's own flyby cameras and 0 to an overview, F toggles fog, P prints the view
 `BF_NO_PLACED_FX=1` (no placed effect objects), `BF_PART_DUMP=<hex
 archetype>` (each part's geosets: offset, bounds, normals, winding, UV direction; then exits),
 `BF_TEX_LOG=1|squad` (where each texture came from, below), `BF_SKY_CHECK=1` (every level's sky
-layers, blended or opaque, then exits: "Sky", below).
+layers, blended or opaque, then exits: "Sky", below), `BF_NEST_CHECK=1` (#483: over every level, the
+placed objects whose model is a compound with a part on a part that is itself on a joint, and how far
+the joint chain moves their drawn parts from the one-level reading, then exits;
+[objects-and-materials.md](../maps/objects-and-materials.md), "Nested compounds").
 In bf_level and bf_play: `BF_NO_DETAIL=1` (the terrain without its detail texture),
 `BF_NO_BUMP=1` (the terrain without its bump map), `BF_ANISOTROPY=<1-16>` (the world textures'
 anisotropy; the game's is none), `BF_SKY_TIME=<s>` (the sky's clock started that far into the

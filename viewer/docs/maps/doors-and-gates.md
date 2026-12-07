@@ -57,10 +57,19 @@
       joints or hinges have channels of their kind is a door when an anim-trigger of its level
       plays it once (AM_FORWARD or AM_BACKWARD, with AC_PLAY or AC_RESUME:
       `level_scene::Played`), and a looping prop when one loops it (below). m09_b's AA gun
-      (h_0849d1d8) stays as placed: its gun hangs from its turning mount, and the demo places a
-      compound's parts one level deep. The other objects played once move as doors do and stop
-      blocking past 0.6 of their clip: m07_c's dome, e16's prop h_e1dc5844, m08_b's special-use
-      panel (never played: #145).
+      (h_0849d1d8) is one since #483 (it stood as placed while the demo put a compound's parts
+      one level deep): its anim-trigger h_e78dfa7a (`trigger_anim_aa_gun`, no sender) plays its
+      clip h_f59f108c once at x5, on the signal USER_SIGNAL1 (11) that m09_b's script
+      m09_aa_gunfire_02 sends it 3.0 s in, with a sound, a spawn and a pad rumble at the same
+      time (the script-trigger h_fa613ae7 runs it on the pulses of the looping 10 s timer
+      h_06f2cc74). The clip is the gun's (h_e93910c4, a transform joint on the mount): 4.96 s of
+      clip, 0.99 s of game time, the gun 5.86 m from its rest at most (`BF_DOOR_LOG`: 2.33 m
+      0.2 s in, 5.86 at 0.4 s, 4.63 at 0.67 s, 1.01 at 0.87 s) and home at the end. The mount's
+      hinge clip h_0726abec has no entry, so the mount never turns.
+      Only the parts on the root are a door's leaves in the arena (`leaf_parts`, #483), so the
+      AA gun's body and gun keep blocking as they rest, the recoil running or not. The other
+      objects played once move as doors do and stop blocking past 0.6 of their clip: m07_c's
+      dome, e16's prop h_e1dc5844, m08_b's special-use panel (never played: #145).
     * **Looping props** (#486). An object with parts its clips move that an anim-trigger's OPERATE
       entry plays in a loop mode (AC_PLAY or AC_RESUME with AM_FORWARD_LOOP, 1, or
       AM_BACKWARD_LOOP, 4: the mode table FUN_000cdc40 gives both the wrap 0xef2532de; 228
@@ -122,8 +131,9 @@
         * h_ead1c899, 0.792 s: a wind turbine (the tutorial's h_e5b1f2c8 at x1; m03_a's five at x0.3,
           2.64 s a turn);
         * e05's radar dish h_f906a8a6 (seven hinge parts, 7.967 s at x0.5, 15.93 s a turn), e40's
-          h_0fc030ba (one hinge part, 11.967 s at x1) and m08_b's dish h_0f478d1c (four transform
-          parts, 59.958 s at x1).
+          h_0fc030ba (one hinge part, 11.967 s at x1) and m08_b's dish h_0f478d1c (one transform
+          part, h_e44f5a30, which carries h_ec5d3ae0 with it since #483: `BF_DOOR_LOG` listed
+          its four geosets as four leaves, now it lists the part's one; 59.958 s at x1).
 
         34 of the 50 loopers (these and the blade doors) start on FIRST_UPDATE (signal 13), 14 on
         ENTER_DETECTOR (e01 5, e16 2, e23 7: they start when their detector fires) and 2 (m03_a's)
@@ -173,8 +183,8 @@
     each door's anim-trigger fired at 2 s with `BF_TRIGGER_FIRE=<trigger>,<signal>,2`, 15 fps):
     * `BF_DOOR_LOG` on m09_b, m09_c, m08_a, m01_a, m05_a, m05_y, e06 and e10 lists every door of
       the survey's tables for them, with "n on transform joints, m on hinges"; m09_b's AA gun
-      isn't a door, and the looping props weren't until #486 (they are listed as loops, never
-      opening).
+      wasn't a door until #483 (it is now: leaves 2, 1 on transform joints and 1 on hinges), and
+      the looping props weren't until #486 (they are listed as loops, never opening).
     * m09_c's Shrike door h_1ced0204 (`BF_MAP=m09_c BF_TEST_GOTO=2,-271.6,2,-271.6
       BF_TEST_FREECAM=0.3,0,12,-271.6,-90,-3 BF_TRIGGER_FIRE=h_faf72c55,0,2`): open from 2.00 to
       5.27 s (its 3.29 s clip); frames 29-52 show the iris opening from its centre, its segments
@@ -244,3 +254,45 @@
       the two small types in e01, e16 and e23 (h_166c721a, h_f7ec638c), listed with their periods
       only; and the loopers that start on ENTER_DETECTOR or a TIMER_PULSE, whose triggers weren't
       fired.
+  * Verified (#483; there is no footage of the game's AA gun or dish, so against the data and the
+    code. Still cameras, `BF_NO_HUD=1 BF_NO_SQUAD=1 BF_NO_FADE=1 BF_TEST_GOTO=0,0,0,0
+    BF_VIEW_AT=x,y,z,yaw,pitch`, 4 frames each, main's exe (c9bcf2a) against the build; the unit
+    tests are in weapon.rs, level_scene.rs and arena.rs: 143 pass in `cargo test --lib`):
+    * `BF_NEST_CHECK=1 bf_level` over all levels: the placed objects whose model has a part on a
+      part that is itself on a joint are `character-object` 542 (the skeletons: none of their parts
+      draws), `game-object` 2 (m08_b's dish at 65.4 40.4 -202.3 and m09_b's AA gun at -221.1 27.8
+      -292.9) and `turret-object` 49 (the turrets' two models: 1.00 m and 0.90 m from the old
+      reading, #475). The other 99 compounds the levels place, every part on the root part, have no
+      drawn part moved at all (0.000 m at most).
+    * m08_b's dish (five views, e.g. `BF_MAP=m08_b BF_VIEW_AT=-15.50,95.41,-158.15,-65.80,-23.56`
+      and four more round it): before, the dish stood on its mast as bare ribs; after, it is whole,
+      its skin and its struts on the ribs (h_ec5d3ae0 was 17.03 m too low, inside the building).
+      With `BF_CAPTURE_FRAMES=600 BF_CAPTURE_EVERY=100` from the first view, the dish tips and
+      turns over its 60 s clip, and the skin goes with the ribs in every picture: the animated
+      parent carries its child.
+    * m09_b's AA gun (seven views 70 to 120 m from it, and four from its sides, 95 m up): the body
+      and the gun moved together, 5.36 m along the model's +z, so the silhouette is the same and
+      the housing's axle (mesh centre z 5.3) is now on the mount's hinge (z 5.36). With `BF_TRIGGER_FIRE=h_e78dfa7a,11,2 BF_CAPTURE_EARLY=1
+      BF_DOOR_LOG=1`, the camera at -311.07,79.42,-354.80,-101.52,-5.48 (75 pictures): the
+      anim-trigger plays the gun's clip at 2.00 s (x5): the tube slides back into the body by 0.32
+      m at 2.00 s, 2.33 at 2.13, 5.86 at 2.33, 4.63 at 2.60, 1.01 at 2.80 and is home at 2.93 s;
+      the mean difference between pictures is 0.02 at rest and 0.5 to 0.9 over pictures 39 to
+      53, which is the recoil. A finished once-played clip doesn't restart (`DoorState::play`),
+      so only the first scripted shot recoils.
+    * Collision: the arena's statistics are the same as main's on m09_b (144952 triangles, 740
+      door leaves) and m08_b (87308, 1128). `BF_FIND_BODIES=1` lists every body: of m09_b's 962
+      lines the AA gun's is the only one that differs (body 148: the same 536 triangles, its box
+      moved 3.13 m in x and 4.33 in z, the 5.36 m along the model's +z), and m08_b's 717 are the
+      same. A nested part is never a door leaf (`leaf_parts`: the arena has no collision that
+      follows a clip's part), so the AA gun's body doesn't stop blocking after its recoil.
+    * Regression (frames compared with `tools/capture_diff.py frames` against main's exe, 0
+      pictures differ in each): e34 (60), e01 (60), e05 (60, and 45 from a fixed camera at its
+      radar dish), m14_a (60, and 45 from a fixed camera at its turrets), sdm_e34 (60), the
+      tutorial (60), sdm_e34's door walk (150) and gate panel (150), the tutorial's gate panel (150)
+      and base door (150), m09_c's Shrike door (100) and e05's turret fight (300, `BF_TURRET_LOG=3`).
+      The door lines and the turret log rows are the same too, and the arena's statistics are the
+      same on every one of them (e34 86756 triangles, 584 door leaves; e01 126510, 112; e05 76942,
+      0; m14_a 109268, 20; sdm_e34 43444, 752; the tutorial 84036, 312; m09_c 119806, 1044).
+    * Not looked at: the AA gun and the dish in play at walking distance (no hand-driven run), and
+      their behaviour in the mission (the AA gun's gunfire script, its destruction by the level's
+      timer-driven destroyer-trigger h_0580a28b), which this ticket doesn't change.
