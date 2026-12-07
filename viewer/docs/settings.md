@@ -3,9 +3,10 @@
 `src/bin/play_settings.rs`. One resource, `Settings`, holds every value the player can change; a file
 keeps them from one run to the next; the `BF_*` hooks that existed before it still win. This ticket is
 the store, the file, the hooks and the change notification. **The OPTIONS screen (#507, [menu.md](menu.md)
-"OPTIONS", `play_settings_menu.rs`) changes the four audio volumes and `aim_invert` now**, a change
+"OPTIONS", `play_settings_menu.rs`) changes the four audio volumes and the Gameplay tab's six rows now**
+(`aim_invert`, `look_sensitivity`, `mouse_sensitivity`, `first_person`, `hud`, `help_line`: #510), a change
 saved at once, and **the volumes are live (#508, [play/sounds-and-test-hooks.md](play/sounds-and-test-hooks.md)
-"The sound classes")**; video (#509), gameplay (#510), controls (#511), the languages (#512, #513) and
+"The sound classes")**; video (#509), controls (#511), the languages (#512, #513) and
 the pause menu's SETTINGS row (#514) are the epic's next tickets: each reads and writes its keys
 through what is here, and adds its rows to the OPTIONS screen's `TABS`. The research behind the epic is in the git-ignored
 `todo/settings-epic/` (`leads.md`, `notes.md`); the product owner's decisions (2026-12-06) are in #8
@@ -171,12 +172,12 @@ themselves. "Read now" is what the demo does with it today; the others are read 
 | `brightness` | 0 to 2 | 1.0 | the demo's own: the game's gamma ramp is the identity (FUN_00068340 calls FUN_00067d90 with 1.0), no option changes it | #509 (settles the range) |
 | **gameplay** | | | | |
 | `aim_invert` | true / false | false | the game's `aim-invert-enabled` of the profile (profile-default.xmb h_e33245af, FUN_001a3030; true in profile-inverted.xmb) | **now**: the mouse's look (`play.rs` `read_input`) and the turret gun's; written by the pause menu's AIMING and the OPTIONS screen's (#507, `play_settings_menu.rs`); hook `BF_AIM_INVERT` |
-| `look_sensitivity` | 0 to 1 | 0.5 | the game's Look Sensitivity, the profile's `aim-sensitivity` (h_097a1c2e); the pad's look factor is this plus 0.5 (FUN_001e7a40) | #510, the pad's play #154 |
-| `mouse_sensitivity` | 0.05 to 10 | 1.0 | the demo's own (decision 4): a factor on the mouse look's 0.004 radians a pixel | #510 |
-| `first_person` | true / false | false | the demo's own (#268: P toggles the view, which starts off) | #510 |
-| `hud` | true / false | true | the demo's own: it is drawn, unless `BF_NO_HUD` | #510 |
-| `help_line` | true / false | false | the demo's own: H toggles it, hidden at the start | #510 |
-| `subtitles` | true / false | false | the demo's own: off (#382's acceptance; the movies' subtitles are always on, the game's) | #510 |
+| `look_sensitivity` | 0 to 1 | 0.5 | the game's Look Sensitivity, the profile's `aim-sensitivity` (h_097a1c2e); the pad's look factor is this plus 0.5 (FUN_001e7a40) | written by the OPTIONS screen's Look Sensitivity (#510, the game's words, the number beside it the pad's factor x0.5 to x1.5); **it is the pad's: nothing turns the view by it until the pad's play lands (#154)**, the mouse has `mouse_sensitivity` (`BF_PAUSE_LOG`'s look line prints the factor) |
+| `mouse_sensitivity` | 0.05 to 10 | 1.0 | the demo's own (decision 4): a factor on the mouse look's 0.004 radians a pixel | **now**: the mouse's look (`play.rs` `read_input`) and the turret gun's, every frame, so a change acts at the next mouse move; written by the OPTIONS screen's Mouse Sensitivity (#510: twenty-one steps, x0.1 to x10, x1 in the middle) |
+| `first_person` | true / false | false | the demo's own (#268: P toggles the view, which starts off) | **now**: the view the demo starts in and, when the setting changes, the view at once (`play_first_person.rs` `FirstPerson`'s creation and `toggle`); P still toggles the view in play and leaves the setting alone; `BF_FIRST_PERSON` decides the start over it; written by the OPTIONS screen's First-Person View (#510) |
+| `hud` | true / false | true | the demo's own: it is drawn, unless `BF_NO_HUD` | **now**: where `BF_NO_HUD` is read (`play_hud.rs` `no_hud`, asked once for a level as it starts and kept in `HudOff`: the HUD is all there or all away for the level, so a change comes with the next level), and `BF_NO_HUD` still wins; the Squad Command menu and the item list are made with it off (only `BF_NO_HUD` takes them away); written by the OPTIONS screen's HUD (#510) |
+| `help_line` | true / false | false | the demo's own: H toggles it, hidden at the start | **now**: the controls panel's start state (`play_testmap.rs` `spawn_test_map`) and at once when it changes (`play.rs` `read_input`); the panel is the test map's (`--test`), so this changes something there only; written by the OPTIONS screen's Help Line (#510) |
+| `subtitles` | true / false | false | the demo's own: off (#382's acceptance; the movies' subtitles are always on, the game's) | #382 reads it; **no row yet**: it waits until #382 has subtitles to show (#510, the product owner's decision 5) |
 | **controls** | | | | |
 | `trigger_setup` | `"default"`, `"lefty"` | `"default"` | PROFILE OPTIONS' Trigger Setup (h_e760c6e6): the profile's `trigger-invert-enabled` (h_0f3499e2) false | #511, the pad's play #154 |
 | `thumbstick_setup` | `"default"`, `"lefty"`, `"legacy"`, `"legacy-left"` | `"default"` | PROFILE OPTIONS' Thumbstick Setup (h_e8e32532): the profile's `stick-invert-enabled` (h_160d7ccc) and `legacy-stick-enabled` (h_e4cd4901) both false | #511, the pad's play #154 |
@@ -229,9 +230,37 @@ line, once there is one, wins.
   the music in the picker's and the fallback's mix: the demo's own) is a bed's `own`, no slider
   among it.
 * **AIMING** (`aim_invert`): the pause menu's spinner (`play_pause_menu.rs`) starts from it and, when the
-  menu closes on A, writes it (`apply_aim`); the mouse look and the turret gun read it. **It survives
-  a restart** (it was kept for the run only: `AimInvert` was a resource of its own, and is now a
-  plain value type the menu keeps its choice in).
+  menu closes on A, writes it (`apply_aim`) **if the player moved the spinner off the choice the menu opened
+  with** (`Menu::aim_to_apply`: it used to compare with the setting as it stood at the close, and wrote the
+  opening choice over a change made from outside while the menu was up, which #514's OPTIONS from the pause
+  menu would do); the OPTIONS screen's Gameplay tab has the same row, writing it at once (#510): **one value
+  for the two screens**. The mouse look and the turret gun read it every
+  frame. **It survives a restart** (it was kept for the run only: `AimInvert` was a resource of its own,
+  and is now a plain value type the menu keeps its choice in).
+* **The mouse look's sensitivity** (`mouse_sensitivity`, #510): `Settings::mouse_turn()` is the mouse look's
+  0.004 radians a pixel (`MOUSE_TURN`, which was a constant in `play.rs` `read_input` and another in
+  `play_turret_gun.rs`) times the setting, read every frame by both, over the scope's zoom as before. At the
+  default (x1) it is the same f32 to the bit, so a run on the defaults turns as it always did. The
+  pad's Look Sensitivity (`look_sensitivity`) is the game's slider: its factor is the value + 0.5
+  (`Settings::pad_look()`, FUN_001e7a40's into the input object's +0xc), which the pad's play will
+  multiply the right stick's turn by (0x133885: #154). **Look Sensitivity is for the pad: nothing reads it
+  until #154, so moving it changes nothing in play today;** the mouse's own slider is Mouse Sensitivity.
+* **The camera and HUD toggles** (#510): `first_person` is the first-person view's start and, when it
+  changes, its state at once (`FirstPerson` is made from it in `FromWorld`, and `toggle` sets the view
+  when the setting differs from the last it saw, before its pause check, so a change made under a menu
+  is in force when it closes); `BF_FIRST_PERSON=1` / `body` / any other value decides the start over
+  the setting. `hud` is read where `BF_NO_HUD` is, by `hud::no_hud(&Settings)`, **once for a level, as it
+  starts**: the radar, bars, weapon box and messages (`setup_hud`), the targeting marker and the title card
+  ask it themselves then, and `setup_hud` keeps the answer in `hud::HudOff` for what is made or drawn
+  later in the level (the cash display's nodes at the level's first popup, the special-use ring at its
+  first countdown, the scope's pass, the test map's controls panel), which read that and not the setting.
+  So **the HUD is all there or all away for a level and a change of the setting comes with the next
+  one** (`BF_TEST_SETTINGS="hud=false@3"` leaves a running level's HUD alone). **The Squad Command menu and
+  the item list are made with the setting off** (only `BF_NO_HUD` takes them away): they pause the game,
+  so a hold of a member's key or of Tab opens them as a menu to be seen, not a readout the setting
+  hides. The item box shows only with the open list then (`play_itembox.rs` `box_level`: its alpha is the
+  list's opening). `help_line` is `Player::show_help`'s start (`spawn_test_map`) and sets it at once when it
+  changes (`read_input`'s first lines); H toggles it in play and leaves the setting alone.
 * **The window's monitor** (`monitor`): `main` makes the primary window from it (`background::window`),
   where `BF_WINDOW_MONITOR` was read before. A `monitor` in the file opens the window on that monitor
   (a player's run: `BF_BACKGROUND` reads no file).
@@ -247,6 +276,9 @@ line, once there is one, wins.
 | `BF_SOUND_LOG=1`, `BF_SOUND_PROBE=1` | #508: each voice's line says how its gain was made (`[class ambient (2): own 0.80 x sound_effects 0.50 x master 1.00 = gain 0.40]`), a change of the sliders prints the voices it moved, and the probe starts one silent voice of each class and prints the sink volumes ([play/sounds-and-test-hooks.md](play/sounds-and-test-hooks.md) "The sound classes") |
 | `BF_WINDOW_MONITOR=<n>` | the `monitor` setting (as before) |
 | `BF_AIM_INVERT=<0/1>` | the `aim_invert` setting (new): the pause menu's AIMING starts as that says |
+| `BF_PAUSE_LOG=1` | with `BF_TEST_PAUSE`'s `look:<px>` (#510): `t 1.47: look 100 px down: pitch -0.400, AIMING STANDARD, mouse x1 (0.00400 rad a pixel), pad look x1.00`: the pitch the push gave, AIMING, Mouse Sensitivity and the radians a pixel it came to, and the pad's look factor (Look Sensitivity + 0.5) |
+| `BF_FIRST_PERSON=1` / `body` | the first-person view's start, over the `first_person` setting; any other value starts out of it |
+| `BF_NO_HUD=1` | no HUD, over the `hud` setting (it is either one that turns it off) |
 
 ## How it was checked
 
@@ -450,3 +482,88 @@ The commands set `BF_DATA_DIR`, and `APPDATA` to a folder of the test's own (nev
   and this build with no file against this build with the file: max mean difference 0.0000). With
   `BF_SETTINGS_LOG=1` as well (which does add the settings' system): the tutorial's 90 frames are still the
   same as main's.
+* **The Gameplay tab's rows and what reads them (#510)** (`BF_MUTE=1 BF_BACKGROUND=1`, the scratch
+  `BF_SETTINGS` files copied fresh for each run, or `BF_SETTINGS=none`; the build was slot 2's):
+  * **Build and tests**: `cargo build --bins` has no errors or warnings; `cargo test`: 127 tests pass in the
+    library and 723 in the demo, **10 of them new** (713 in the demo on main). Seven came with the rows:
+    `menu::options`'s six (the Gameplay tab's six rows each on their own setting, Mouse Sensitivity's steps by
+    ratio with x1 in the middle and the ends holding, Look Sensitivity's number the pad's factor, every
+    sensitivity word fitting the value's box, the ON / OFF spinners, X on the Gameplay tab and no other)
+    and `settings`'s one (`Settings::mouse_turn` is `MOUSE_TURN` to the bit at the default, and the pad's
+    factor is independent of the mouse's). Three came after the review:
+    `hud::tests::the_hud_is_off_by_the_hook_or_the_setting` (`BF_NO_HUD` or the setting),
+    `itembox::tests::the_box_with_the_hud_off_comes_with_the_list` (the item box's level with the HUD
+    off) and `pause_menu::tests::the_menu_writes_aiming_only_for_its_own_move` (AIMING written only for
+    the pause menu's own change, `Menu::aim_to_apply`). An old test was widened:
+    `menu::options::tests::the_slider_steps_by_twentieths_and_stops_at_its_ends` (a step from 0.33 goes to
+    0.35 or 0.30, not to 0.38000003), and the mouse slider's new test also holds a file's factor between
+    two steps (x1.05, x0.05): it stands between them, shows as itself and steps to the table's next.
+  * **The mouse look's factor** (`BF_MAP=sdm_e34 BF_SCRIPT=off BF_PAUSE_LOG=1 BF_TEST_PAUSE="look:100@1.5"
+    BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=30`, a file at each of these): the pitch moves by the push x 0.004
+    x the factor, and the other way with `aim_invert = true`: x1 `-0.400` / `+0.400`; x0.1 `-0.040` /
+    `+0.040`; x0.5 `-0.200`; x2.5 `-1.000` / `+1.000`; x10 with 20 px `-0.800` / `+0.800`. The log's line
+    says it: `look 100 px down: pitch -0.200, AIMING STANDARD, mouse x0.5 (0.00200 rad a pixel), pad
+    look x0.75` (`look_sensitivity = 0.25`; 0.0, 0.5 and 1.0 give x0.50, x1.00 and x1.50).
+  * **A change in play acts at the next move** (`BF_TEST_PAUSE="look:50@1.5;look:50@3.5;look:50@5.5"
+    BF_TEST_SETTINGS="mouse_sensitivity=2.5@2.5;aim_invert=true@4.5"`): the three pushes give `-0.200`,
+    `-0.700` (x2.5: +0.5) and `-0.200` (inverted: -0.5 the other way).
+  * **AIMING is one value** (`BF_MAP=e34 BF_SCRIPT=off`, `mouse_sensitivity = 2.0` in the file,
+    `BF_TEST_PAUSE="look:100@2;esc@4;down@5;down@6;right@7;b@8;esc@10;down@11;down@12;right@13;a@14;look:50@17"`
+    `BF_PAUSE_LOG=1`): `pitch -0.800, AIMING STANDARD, mouse x2`, the pause menu's B drops the change,
+    its A keeps it ("AIMING is now INVERTED"), the file has `aim_invert = true` after, and the next push
+    of 50 px moves the view the other way (`pitch -0.400, AIMING INVERTED`: +0.4 from -0.8).
+  * **The rows, saved** (`BF_MENU_SCREEN=options BF_MENU_PICK=2 BF_MENU_PRESS=<the keys> BF_SETTINGS=<new
+    file> BF_SETTINGS_LOG=1`: down to a row, right to change it): the file made has `first_person = true`,
+    `hud = false`, `help_line = true`, and the mouse sensitivity put back by two lefts is the default's
+    comment again.
+  * **The view, by capture** (`BF_MAP=sdm_e34 BF_TEST_GOTO=-44.4,15.5,-44.4,16.3 BF_CAPTURE_FRAMES=45`,
+    `python tools/capture_diff.py frames`): the HUD setting off gives the frames of `BF_NO_HUD=1`
+    (0 of 45 differ) and with both the same; against the default 45 differ (mean 2.35); `BF_NO_HUD=1`
+    in main's build `bf_play_98553ee.exe` and this build: 0 differ. The First-Person View setting gives
+    the frames of `BF_FIRST_PERSON=1` (0 differ; that hook in main's build and this one: 0), and with
+    `BF_FIRST_PERSON=0` over a `first_person = true` file the default's (0 differ: the hook decides the
+    start). The help line (`--test`, the same level): the default hint "H: help" at the bottom, the
+    setting `help_line = true` the controls panel from the first frame, and `BF_TEST_SETTINGS="help_line=true@1.0"`
+    from frame 14 on (the panel appearing at the change); with the HUD off neither the hint nor the
+    panel; the default in main's build and this one: 0 of 45 differ.
+  * **No regression** (`BF_SETTINGS=none`, 90 frames, main's build `bf_play_98553ee.exe` against this one):
+    the tutorial (`BF_TEST_GOTO=44,91,34.4,94.3`) and sdm_e34 (`BF_TEST_GOTO=-44.4,15.5,-44.4,16.3`), and
+    each with no hook: **0 of 90 frames differ in all four**, after the review's changes as well.
+  * **The HUD setting and the menus that pause the game (the review's round)** (`BF_MAP=e34` staged as
+    [squad/squad-command-menu.md](squad/squad-command-menu.md) has it, `BF_TEST_GOTO=-83.39,-82.79,-70.8,-79.5,27
+    BF_TEST_GO_AT=999 BF_TEST_NO_HOSTILES=1 BF_TRIGGER_FIRE=trigger_letterbox204,12,0.05`, a file with
+    `hud = false` against `BF_SETTINGS=none`):
+    * **The Squad Command menu** (`BF_TEST_COMMAND="2:hawk:0.4;6:back" BF_SQUAD_MENU_LOG=1`, 105 frames):
+      the hold of Hawk's key opens it with the setting off (`t=2.20 squad menu: sel 00001 open true`) and
+      it draws, the dim, the ring of orders and the legend, over a view with no radar, bars or weapon box;
+      closed again by BACK at 6.13 s. It used to open and pause the game with nothing drawn. With the setting
+      on, the same menu over the HUD.
+    * **The item list** (`BF_TEST_ITEM_INPUT=2.0:tab:2.5 BF_ITEM_LOG=1`, 90 frames): the list opens at 2.2 s
+      ("the list opens (B held 0.267 s), the game paused") and draws with the setting off, the item box
+      coming with it (its alpha is the list's opening: nothing before the hold, the box and the list
+      together after) and the radar and bars still away.
+    * **`BF_NO_HUD=1` is as it was**: the menus stay away, and main's build and this one give the same frames
+      (0 of 105 for the squad menu, 0 of 90 for the item list). The setting off against `BF_NO_HUD=1`:
+      the same frames until the menu opens (the list: 39 of 90 differ, from frame 33).
+    * **Decided once a level** (`BF_MAP=tutorial BF_TEST_GOTO=57.5,68.22,57.5,70
+      BF_TRIGGER_FIRE="trigger_score510,TIMER_PULSE,1" BF_CASH_LOG=1`, 60 frames, the cash display's first
+      popup at 1 s): `BF_TEST_SETTINGS="hud=false@0.5"` before the popup gives the plain run's 60 frames
+      (0 differ: the HUD stays whole and the "+3000" popup is made and shown, which a setting read at
+      the popup would have left out), and the plain run against main's build is 0 differ as well. The
+      test map's panel and hint follow the same `HudOff` (`--test BF_MAP=sdm_e34
+      BF_TEST_GOTO=-44.4,15.5,-44.4,16.3`, 45 frames: the same change at 0.5 s: 0 of 45 frames differ from
+      the plain run, and `hud = false` from the start differs in all 45). The special-use ring and the
+      scope's pass read it too: that was checked by reading the code; no countdown or scope was staged
+      under a mid-level change (**untested**).
+    * **AIMING and a change from outside** (`BF_MAP=e34 BF_SCRIPT=off BF_PAUSE_LOG=1
+      BF_TEST_PAUSE="look:100@1.5;esc@3;a@6;look:100@8" BF_TEST_SETTINGS="aim_invert=true@4.5"`): the pause
+      menu opened with AIMING STANDARD, the setting went INVERTED at 4.5 s under it, and A at 6 s
+      closed it with the setting still INVERTED (the next push of 100 px moved the view +0.4, the other way:
+      `pitch 0.000, AIMING INVERTED`; the first version compared the menu's choice with the setting as it
+      stood at the close, so by its code it wrote the opening choice back over the change). The menu's own
+      change still applies (`esc@3;down@4;down@5;right@6;a@7`: "AIMING is now INVERTED", the next push
+      the other way).
+  * **A slider off its grid, by the OPTIONS screen** ([menu.md](menu.md): `look_sensitivity = 0.33`,
+    `mouse_sensitivity = 1.05` in a scratch file, one right and one left on each): the file has `0.35` /
+    `1.2` after the rights and `0.3` / the default (a comment) after the lefts; the first build wrote
+    `0.38000003`.

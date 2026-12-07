@@ -114,8 +114,6 @@ const FIRE_PAST: f32 = 0.4;
 const ZOOM_LET_GO: f32 = 0.1;
 /// FUN_0022a7c0: the share of dt a zoom over its target falls by with the trigger past ZOOM_LET_GO.
 const ZOOM_FALL_HELD: f32 = 0.5;
-/// The demo's mouse turn: radians a pixel, over the zoom (play.rs `read_input`'s look).
-const MOUSE_TURN: f32 = 0.004;
 /// The kind an effect object's sound is asked for with (FUN_00179250's third argument: FUN_0021abe0
 /// pushes 5 at 0x21ad26); for BF_SOUND_LOG. The same number as play.rs's KIND_SPLASH, on purpose:
 /// FUN_00221af0 pushes 5 for a splash too.
@@ -387,10 +385,12 @@ fn gunner(mut commands: Commands, mut ctl: ResMut<TurretControl>, mut pad: ResMu
     aim.yaw = turrets::wrap(aim.yaw - x * dt / zoom);
     aim.pitch = pitch_to(aim.pitch + y * sign * dt / zoom);
     // (the mouse, the demo's: its x turns the wanted yaw as play's aim turns, its y the wanted pitch,
-    // down looking down, INVERTED the other way)
+    // down looking down, INVERTED the other way; the radians a pixel are play's, 0.004 times the
+    // Mouse Sensitivity setting, `Settings::mouse_turn`, #510)
     if c.mouse != Vec2::ZERO {
-        aim.yaw = turrets::wrap(aim.yaw - c.mouse.x * MOUSE_TURN / zoom);
-        aim.pitch = pitch_to(aim.pitch + c.mouse.y * MOUSE_TURN * sign / zoom);
+        let turn = settings.mouse_turn();
+        aim.yaw = turrets::wrap(aim.yaw - c.mouse.x * turn / zoom);
+        aim.pitch = pitch_to(aim.pitch + c.mouse.y * turn * sign / zoom);
     }
     // the auto zoom: toward 2 t^2 + 1, up at t^3 a second (held at the target), down at 1 a second
     // let go or 0.5 held, never under 1.0

@@ -24,7 +24,8 @@ number is the demo's choice and is called one, the ones fitted by eye a guess.
 | | |
 |---|---|
 | **P** | the view on and off, for the controlled character. In play only, and not under a menu or a stopped clock. **In the map editor's edit mode P is still the scenery tool's**; on the test map (`--test`, where P was the scenery tool's in play too) that menu opens on `\` in play now, and P in edit mode as before ([editor.md](../editor.md), [testtools/README.md](../testtools/README.md)). Bound to the key directly; **it moves to the action layer with #456** (the input epic #455), and no pad button is picked. F7, #465's first key for the body, is free again |
-| `BF_FIRST_PERSON=1` (or `body`) | starts in the view (P then turns it off) |
+| **First-Person View** (OPTIONS' Gameplay tab, #510) | the `first_person` setting ([../settings.md](../settings.md), [../menu.md](../menu.md) "OPTIONS"): the view the demo starts in, and **at once when it changes** (`toggle` sets the view to it in the first frame of play after the change, before its pause check, so a change made under a menu is in force when it closes). **P still switches the view in play and leaves the setting alone**: the setting is the start, not the state, and the view still stays through a hand-over and a level switch. Off by default |
+| `BF_FIRST_PERSON=1` (or `body`) | starts in the view (P then turns it off); decides the start over the setting (any other value, `0` too, starts out of it) |
 | `BF_TEST_FIRST_PERSON=<s>[,<s>...]` | P pressed at those times of the controlled character's clock. A press that falls due while the clock is stopped is made when it runs; each map's start (`OnEnter(AppState::Playing)`: a level, a switch, a restart) starts the times again from 0, a hand-over doesn't |
 | `BF_FIRST_PERSON_EYE_TIME=<s>` | the eyes' two low-passes' time constant (default 0.08; 0 takes the head's place unsmoothed) |
 | `BF_FIRST_PERSON_SHIFT=<carried>,<ready>[,<behind>[,<ahead>[,<reach>[,<turn>[,<low>[,<side>[,<steep>[,<steep turn>[,<side min>[,<muzzle>]]]]]]]]]]` | the arms' move into the picture (`Shift`, #482 and #484, below): how far under the eyes the gun hand's wrist is brought, carried and raised (m; default 0.25, 0.2), how far behind the eyes' plane the shoulders stay (0.05) and the most the arms go ahead (0.5), how far ahead of the eyes the carried wrist is turned out (0.3), the most the carried arms are turned for it (degrees, 34.4) and the least the carried barrel stays under level (degrees, 2.9), how far out to its own side the gun hand's wrist may be (0.25), how far under level the carried barrel may point (degrees, 20) and the most the arms are turned for that (degrees, 68.8), how far out the raised wrist is brought at the eyes' plane (0.15) and how far ahead of it the muzzle is brought (0.4). **Each field is read by its place**: one left out, empty, not a finite number or under 0 is the default's (#484: a bad field moved the later ones down a place, and a negative `<ahead>` panicked). `BF_FIRST_PERSON_SHIFT=0`: no move, the arms where the clips have them (nothing of the gun is in the picture then) |
@@ -536,10 +537,24 @@ tracer 0.2-0.3 m long, rising at 48-71 degrees; #268's A7).
 | **A turret the player runs** (#476) | suspended while the turret's view is the view (play_turret_control.rs; play.rs `follow_camera` reads `turret_control::connected` as `blocked`): the body is drawn whole where it stands, and the view comes back to the eyes on the frame back, the head cut again a frame later ([turrets.md](turrets.md), "First person") |
 | **A suspension** | cuts the follow camera to its own place that frame (`camera::cut_walled`: the game's cut, the boom at its full length, but **with the wall test** that frame, which the game's own cuts skip) instead of easing it out from the eyes through the body, which drew the head's insides for the frames the ease takes (the death camera's first frames); dying against a wall puts the camera at the wall test's room behind the body (the death camera's 3.0 m cut to the room the test leaves: `update_dead`), as the third person's does, not 3.9 m back outside the wall. Turning the view off with P is the quick dolly out |
 | **The map editor's edit mode** | its own camera and keys; the view doesn't act. F5 into play keeps the view, **suspended while the camera flies back to the character** (`Editor::flying`: the camera isn't the character's then) |
-| **A level switch** | the view stays; the hooks' times start again from the new map's start |
+| **A level switch** | the view stays; the hooks' times start again from the new map's start. The First-Person View setting is read when the demo starts and when it changes, not at a level switch (#510) |
 | **The vision modes** (Vengar's and the OrgSen's heat figures, play_vengar.rs) | as in the third person: the body's guns are in the figures' look with the rest of it |
 
 ## Checked
+
+### The First-Person View setting (#510)
+
+`BF_MAP=sdm_e34 BF_TEST_GOTO=-44.4,15.5,-44.4,16.3 BF_CAPTURE_FRAMES=45 BF_MUTE=1 BF_BACKGROUND=1`, a fresh copy of a
+`BF_SETTINGS` file with `[gameplay] first_person = true` (`python tools/capture_diff.py frames`): the frames are those of
+`BF_FIRST_PERSON=1` with no file (**0 of 45 differ**), and that hook in main's build (`bf_play_98553ee.exe`) and in this one
+(0 differ), so the hook still works as it did; with `BF_FIRST_PERSON=0` over the `true` file the frames are the default's
+(0 differ: the hook decides the start); against the default's 45 differ (the body view, mean 20). The setting is made into the
+view's start in `FirstPerson`'s `FromWorld` (the settings are in the world before the plugin) and its change is taken by
+`toggle`. **A live change** (`BF_TEST_SETTINGS="first_person=true@1.0;first_person=false@2.0" BF_FIRST_PERSON_LOG=1`,
+the same level): `t=0.93 first person: on (the setting)` and `t=1.93 ... off (the setting)`, the frames those of main's
+build with P pressed at the same times (`BF_TEST_FIRST_PERSON=0.93,1.93`: 45 of 45 the same), both 31 different from the
+default's (the pose the body keeps after the view is turned off again is main's own). The OPTIONS screen is the front
+end's, so a change there comes before a level; the live path is what the pause menu's settings row (#514) will use.
 
 ### The sprint's arms and the aim's shadow (#498: what differs and why; kept by the product owner's choice, no behaviour changed)
 

@@ -3326,6 +3326,9 @@ struct Player {
     reload_wanted: bool,
     /// seconds the HUD keeps the full weapon list open (after a switch)
     hud_list: f32,
+    /// the controls panel shows (H toggles it; the test map's, `update_hud`): the Help Line setting
+    /// is its start state (`Settings::help_line`, #510: `spawn_test_map` takes it as a map starts,
+    /// and a change of it sets this at once, `read_input`)
     show_help: bool,
     /// how far the model is raised this frame: its stance's lift (`Loaded::lift`), or the
     /// crouch clips' own, by their weights (see `clip_lift`)
@@ -5519,7 +5522,16 @@ fn read_input(
     tools: Res<testtools::Tools>,
     settings: Res<Settings>,
     mut test_look: ResMut<pause_menu::TestLook>,
+    mut help_setting: Local<Option<bool>>,
 ) {
+    // the Help Line setting (OPTIONS' Gameplay tab, #510) is H's start state: a map's start takes it
+    // (play_testmap.rs `spawn_test_map`, the panel being the test map's) and a change of it sets
+    // the panel at once, here (first, so a cutscene's or the autopilot's early return below doesn't
+    // hold it back). The first frame only notes it
+    let help = settings.help_line;
+    if help_setting.replace(help).is_some_and(|was| was != help) {
+        player.show_help = help;
+    }
     // under a menu (the game's clock stopped, `paused`; the menu takes the frame's presses,
     // play_objectives.rs) or the item list (its pause: the controller's movement, look and item
     // sections are off while it's up, 0x13417b-0x13418c) the controls go to them: no press reaches
@@ -5585,8 +5597,11 @@ fn read_input(
     if keys.pressed(KeyCode::KeyA) { mv.x -= 1.0; }
     // (finer in the scope: the turn is divided by the zoom)
     // (BF_TEST_PAUSE's `look`: mouse movement down, as the mouse's own)
+    // (the radians a pixel: 0.004 times the Mouse Sensitivity setting, which OPTIONS' Gameplay tab
+    // sets, #510: read every frame, so a change acts at the next mouse move)
     let test_px = std::mem::take(&mut test_look.0);
-    let look = if captured { motion.delta * 0.004 / player.zoom.max(1.0) } else { Vec2::ZERO } + Vec2::new(0.0, test_px * 0.004 / player.zoom.max(1.0));
+    let turn = settings.mouse_turn();
+    let look = if captured { motion.delta * turn / player.zoom.max(1.0) } else { Vec2::ZERO } + Vec2::new(0.0, test_px * turn / player.zoom.max(1.0));
     let sprint = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
     let walk = keys.pressed(KeyCode::ControlLeft);
     // right mouse: with a gun whose scope has levels it's the scope button (`press_scope`: in,
@@ -5649,8 +5664,12 @@ fn read_input(
     let (down, up) = camera::pitch_limits(&player);
     let aim = pause_menu::AimInvert(settings.aim_invert);
     player.cam_pitch = pause_menu::pitched(player.cam_pitch, look.y, aim).clamp(down, up);
+    // (BF_PAUSE_LOG's look line: the pitch, AIMING and the factors, the mouse's as the view just
+    // turned by it and the pad's look factor the Look Sensitivity slider gives, which nothing turns
+    // by until #154)
     if test_px != 0.0 && std::env::var("BF_PAUSE_LOG").is_ok() {
-        println!("t {:.2}: look {test_px} px down: pitch {:.3}, AIMING {}", player.sim_time, player.cam_pitch, if aim.0 { "INVERTED" } else { "STANDARD" });
+        println!("t {:.2}: look {test_px} px down: pitch {:.3}, AIMING {}, mouse x{} ({turn:.5} rad a pixel), pad look x{:.2}", player.sim_time, player.cam_pitch,
+                 if aim.0 { "INVERTED" } else { "STANDARD" }, settings.mouse_sensitivity, settings.pad_look());
     }
 }
 
@@ -8920,7 +8939,8 @@ fn follow_camera(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     }
 }
 
-fn update_hud(player: Res<Player>, game: Res<GameData>, mut hud: Query<(&mut Text, &mut Node, &mut TextLayout), With<Hud>>, test: Option<Res<testmap::TestMap>>) {
+fn update_hud(player: Res<Player>, game: Res<GameData>, mut hud: Query<(&mut Text, &mut Node, &mut TextLayout), With<Hud>>, test: Option<Res<testmap::TestMap>>,
+              off: Res<hud::HudOff>) {
     let Ok((mut text, mut node, mut layout)) = hud.single_mut() else { return };
     // the "H: help" hint, bottom centre between the radar and the item box; the panel, top left
     // under the health bars, clear of the radar, the item box and the tools' panel (right)
@@ -8938,7 +8958,8 @@ fn update_hud(player: Res<Player>, game: Res<GameData>, mut hud: Query<(&mut Tex
         text.0.clear();
         return;
     };
-    if std::env::var("BF_NO_HUD").is_ok() {
+    // (the panel is part of the HUD: it goes with it, as the level began it, `hud::HudOff`)
+    if off.0 {
         text.0.clear();
         return;
     }

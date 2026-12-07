@@ -28,6 +28,10 @@
 //!    `open_tools`), and not under a menu or a stopped clock.
 //!  - The view is the demo's, not a character's: it stays through a squad hand-over (the new character is
 //!    seen from its eyes, heading its own way) and a level switch.
+//!  - The First-Person View setting (OPTIONS' Gameplay tab, `Settings::first_person`, #510; off) is the view
+//!    the demo starts in, and a change of it sets the view at once (`toggle`, in the first frame of play after
+//!    it). P switches the view in play and leaves the setting alone: the setting is the start, not the state.
+//!    `BF_FIRST_PERSON` decides the start over it.
 //!  - **Suspended**, the game's own cameras showing, while a cutscene's camera is the view, the test
 //!    tools' free camera is on, the player runs a turret (its view, play_turret_control.rs, #476), the
 //!    character is dead (the death camera, or the follow camera on the body), or it isn't in the
@@ -54,7 +58,8 @@
 //! pitch the view leaves under the game's 60 is eased back up to it (`ease_pitch`). **The gait** keeps the body to
 //! the aim as it moves (play.rs `step_player`, `fp_moves`).
 //!
-//! Test hooks: `BF_FIRST_PERSON=1` (or `body`) starts in the view; `BF_TEST_FIRST_PERSON=<s>[,<s>...]` presses
+//! Test hooks: `BF_FIRST_PERSON=1` (or `body`) starts in the view (any other value starts out of it), over the
+//! setting; `BF_TEST_FIRST_PERSON=<s>[,<s>...]` presses
 //! P at those times of the controlled character's clock; `BF_FIRST_PERSON_EYE_TIME` sets the eyes' smoothing;
 //! `BF_FIRST_PERSON_SHIFT` the arms' move into the picture (`0` none: the clips' arms where they are, out of the
 //! picture; or `<carried>,<ready>[,<behind>[,<ahead>[,<reach>[,<turn>[,<low>[,<side>[,<steep>[,<steep turn>[,<side min>
@@ -421,8 +426,11 @@ pub struct ShadowCopy;
 /// step poses it.
 #[derive(Resource)]
 pub struct FirstPerson {
-    /// the view is asked for (P, BF_FIRST_PERSON)
+    /// the view is asked for (P, BF_FIRST_PERSON, the First-Person View setting)
     on: bool,
+    /// the First-Person View setting as `toggle` last saw it (OPTIONS' Gameplay tab, #510): a change of
+    /// it sets `on` to it, in the first frame of play after it
+    setting: bool,
     /// this frame: the controlled character is seen from its eyes (`begin`)
     seen: bool,
     /// the view was turned off and the camera hasn't yet come out of the body (BODY_OUT)
@@ -448,12 +456,15 @@ fn out_from_env() -> Vec3 {
     }
 }
 
-impl Default for FirstPerson {
-    /// Off; `BF_FIRST_PERSON=1` (or `body`) turns it on.
-    fn default() -> Self {
+impl FromWorld for FirstPerson {
+    /// As the First-Person View setting says (`Settings::first_person`, #510: off by default, the
+    /// demo's own); `BF_FIRST_PERSON` decides the start over it when it is set: `1` (or `body`) is on,
+    /// any other value off. The settings are put in the world before this plugin (play.rs `main`).
+    fn from_world(world: &mut World) -> Self {
+        let setting = world.get_resource::<Settings>().is_some_and(|s| s.first_person);
         let start = std::env::var("BF_FIRST_PERSON").ok().map(|v| v.trim().to_ascii_lowercase());
         FirstPerson {
-            on: matches!(start.as_deref(), Some("1" | "body")), seen: false, leaving: false,
+            on: start.as_deref().map_or(setting, |v| matches!(v, "1" | "body")), setting, seen: false, leaving: false,
             ready: std::env::var("BF_FIRST_PERSON_READY").map_or(false, |v| v.trim() == "1"),
             presses: 0, headless: headless::Filter::default(), out: out_from_env(),
         }
@@ -494,8 +505,15 @@ fn times(var: &str) -> Vec<f32> {
 
 /// The key and the hook: P turns the view on and off. Not under a menu or a stopped clock (`paused`): the keys
 /// of a menu are the menu's. Not in the map editor's edit mode (this system doesn't run there: P is the scenery
-/// tool's).
-fn toggle(keys: Res<ButtonInput<KeyCode>>, mut fp: ResMut<FirstPerson>, player: Res<Player>) {
+/// tool's). The First-Person View setting sets the view when it changes (OPTIONS' Gameplay tab, #510), first, so
+/// a change made under a menu is in force when it closes; P leaves the setting alone.
+fn toggle(keys: Res<ButtonInput<KeyCode>>, mut fp: ResMut<FirstPerson>, player: Res<Player>, settings: Res<Settings>) {
+    if settings.first_person != fp.setting {
+        (fp.setting, fp.on) = (settings.first_person, settings.first_person);
+        if std::env::var("BF_FIRST_PERSON_LOG").is_ok() {
+            println!("t={:.2} first person: {} (the setting)", player.sim_time, if fp.on { "on" } else { "off" });
+        }
+    }
     // (the hook: each time once, in the controlled character's clock, as BF_TEST_JUMP's. Not while paused: a
     // press that falls due then is made when the clock runs)
     if paused() {

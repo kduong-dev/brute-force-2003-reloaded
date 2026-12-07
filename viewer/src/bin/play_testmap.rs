@@ -277,12 +277,14 @@ pub(super) fn pickup_types(game: &bf_viewer::bf::character::Game) -> Vec<(u32, S
 }
 
 /// The rack of every weapon and the row of every pickup, on the flat floor only (the test tools
-/// can switch to a level, play_testworld.rs). The controls panel starts hidden (H).
+/// can switch to a level, play_testworld.rs). The controls panel starts as the Help Line setting says
+/// (`Settings::help_line`, #510: hidden by default; H toggles it).
 #[allow(clippy::too_many_arguments)]
 fn spawn_test_map(mut commands: Commands, mut game: ResMut<GameData>, mut player: ResMut<Player>, current: Res<CurrentMap>, mut rack: ResMut<Rack>,
                   mut shelf: ResMut<super::testpickups::Shelf>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>,
-                  mut images: ResMut<Assets<Image>>, mut bindposes: ResMut<Assets<bevy::render::mesh::skinning::SkinnedMeshInverseBindposes>>) {
-    player.show_help = false;
+                  mut images: ResMut<Assets<Image>>, mut bindposes: ResMut<Assets<bevy::render::mesh::skinning::SkinnedMeshInverseBindposes>>,
+                  settings: Res<Settings>) {
+    player.show_help = settings.help_line;
     rack.0.clear();
     // (a new map's shelf of pickups starts empty, whatever the map: the object tool fills it)
     shelf.clear();

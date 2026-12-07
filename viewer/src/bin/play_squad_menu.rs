@@ -1082,9 +1082,12 @@ fn spawn_row(commands: &mut Commands, parent: Entity, at: Vec2, glyphs: &[char],
     texts.push((e, fades));
 }
 
-/// The menu's and the cursor's nodes as a map starts (with the HUD; none under BF_NO_HUD), hidden:
+/// The menu's and the cursor's nodes as a map starts (none under BF_NO_HUD), hidden:
 /// the backdrop over the whole window, the rest on the game's 4:3 screen, placed as FUN_000c0ae0
-/// and 0xbdce0 place them on a full screen (see the constants).
+/// and 0xbdce0 place them on a full screen (see the constants). **Made with the HUD setting off
+/// too** (#510): the menu opens on a hold of a member's key and pauses the game, so it is a menu to
+/// be seen, not a readout the setting hides (`hud::no_hud`'s note); BF_NO_HUD, the test hook, still
+/// takes it away with the rest.
 fn spawn_menu(mut commands: Commands, mut game: ResMut<GameData>, mut images: ResMut<Assets<Image>>, mut cache: ResMut<HudImages>) {
     if std::env::var("BF_NO_HUD").is_ok() {
         return;

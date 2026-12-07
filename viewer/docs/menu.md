@@ -232,11 +232,22 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       fading in with the screen; the echo carries on from where it was when the screen is made
       again for a change of row or value. The words are the demo's: AUDIO, VIDEO, GAMEPLAY, CONTROLS,
       LANGUAGE. A tab without rows isn't shown, nor the strip with fewer than two: today AUDIO
-      (four volumes) and GAMEPLAY (AIMING). Q / E (the pad's LB / RB) open the tab before or after,
+      (four volumes) and GAMEPLAY (six rows, #510). Q / E (the pad's LB / RB) open the tab before or after,
       round, with the move sound: the rows swap at once, the first row selected with its pulse at
       the peak, the description fading in again, the title not typing again.
     * **The value beside a slider** (D3): "50%", left-aligned at x 488 on the row, in the control's
-      style and the row's colours (the game shows no number).
+      style and the row's colours (the game shows no number). The sensitivity sliders' (#510) is the
+      factor, "x1", "x1.2", "x0.12": two decimals at most, the longest words ending inside the panel
+      (its dark inside ends at about 537; "x0.125" ran onto the frame in a capture, which is why the
+      mouse's steps are 1, 1.2, 1.5 ... and not the preferred numbers 1.25, 3.15 ...).
+    * **A step always lands on the grid** (#510's tester; `slider_step`): from a value on a twentieth the
+      next one (13 / 20, so the file says 0.65 and not the sum 0.65000004); from a value between two,
+      which a hand-edited file can hold (`look_sensitivity = 0.33`), the next twentieth that way, 0.35
+      up and 0.30 down. The game adds 0.05 to the float as it is (0.33 would go to 0.38, written as
+      0.38000003); the snap is the demo's own. Mouse Sensitivity's slider does the same through its
+      table: a file's factor between two steps (x1.05) stands between its neighbours by ratio
+      (`mouse_position`), shows as itself, and a step goes to the table's next step that way (x1.2 up,
+      x1 down), `mouse_factor` giving the factor of a place back.
     * **A** (D1): on a spinner it steps on (round, the change sound), on a slider it gives the
       error sound `h_e47668bc`. The game has neither: its A is Accept on every row (the label
       button's FUN_00109660, the controller's FUN_00106020: the page's changes kept and the page
@@ -253,7 +264,9 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     * **A tab of more than six rows** scrolls a row at a time past an edge (the other end at once
       after a wrap), marked by the game's listbox arrow `h_1cc0d333` at half its size at the rows'
       left edge (not centred above and below as the listbox has it: the tab strip and the
-      description are in the way). No tab has seven rows before #510.
+      description are in the way). **No tab has seven rows yet**: Gameplay's are exactly six (#510;
+      its Subtitles row waits for #382), so the scrolling and the marks were checked with two rows
+      added for the capture and taken out again (the section below).
     * **The mouse** (none under `BF_BACKGROUND`): pointing at a row selects it (in a frame the
       cursor moved, so a still cursor doesn't fight the keys), a click on a spinner's arrow steps it
       back or on (on its value: on), a click or a drag on a slider sets it (the segment under the
@@ -271,8 +284,32 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     `h_18af5380` "Increase or decrease sound effect volume."; `Settings::sound_effects`), **Music
     Volume** (label `h_1c102f8f`, description `h_1dab957f`; `Settings::music`) and **Speech
     Volume** (the demo's own: "Speech Volume:" / "Increase or decrease the volume of voices."; the
-    game's Sound FX slider sets speech too); and GAMEPLAY: **AIMING** (PROFILE OPTIONS' first row:
-    label `h_046fc94b`, STANDARD `h_19b09350` / INVERTED `h_fb3623f4`; `Settings::aim_invert`). A
+    game's Sound FX slider sets speech too); and GAMEPLAY (#510, six rows; [settings.md](settings.md)):
+    **AIMING** (PROFILE OPTIONS' first row: label `h_046fc94b`, STANDARD `h_19b09350` / INVERTED
+    `h_fb3623f4`; `Settings::aim_invert`, the one value the pause menu's AIMING uses too, written here at
+    once and there when the menu closes), **Look Sensitivity** (PROFILE OPTIONS' fourth row: label
+    `h_f4ca164e`, its slider `h_ee20d49a`, description `h_127d0b7f` "Increase or decrease look
+    sensitivity."; `Settings::look_sensitivity` 0 to 1, default 0.5, the number beside it the pad's look
+    factor, the value + 0.5 (FUN_001e7a40): x0.5 to x1.5; **it is the pad's: nothing turns the view by it
+    until the pad's play lands (#154), so moving it changes nothing in play today**), **Mouse Sensitivity** (the demo's own: "Mouse Sensitivity:" / "Increase or decrease
+    mouse sensitivity."; `Settings::mouse_sensitivity`, a slider of twenty-one steps through
+    x0.1 0.12 0.15 0.2 0.25 0.3 0.4 0.5 0.6 0.8 **1** 1.2 1.5 2 2.5 3 4 5 6 8 10, x1 (today's feel, 0.004 rad
+    a pixel) in the middle with ten segments lit: a fit, each step a fifth to a third more than the one
+    before; a file's value between steps (x1.05) stands between its neighbours by ratio, shows as itself,
+    is kept until the slider moves and then steps to the table's step next that way; read every frame by
+    the mouse look and the turret gun), and three ON / OFF spinners (the game's
+    ON `h_fd00984f` and OFF `h_e064fd71`, in the order of its Controller Vibration spinner) with the
+    demo's own words and a description for each value: **First-Person View** (`Settings::first_person`:
+    the view the demo starts in, at once when it changes; P still switches it in play,
+    [play/first-person.md](play/first-person.md)), **HUD** (`Settings::hud`: the HUD is on or off for a
+    level as it starts, so a change comes with the next level; `BF_NO_HUD` still wins; its description
+    names what OFF hides, the radar, bars, weapon and item boxes, messages, cash and title card, and says
+    that **the Squad Command menu and the item list still show**: they pause the game, so they are
+    made with the setting off and the item box shows with its list) and **Help Line**
+    (`Settings::help_line`: the controls panel's start state, which H toggles; the panel is the test
+    map's, `--test`, [play/test-map.md](play/test-map.md), and the description says so). X resets the
+    tab's six to the defaults. **Subtitles** (`Settings::subtitles`) has no row: it waits until #382
+    has subtitles to show. A
     slider moved changes the voices that are playing within the frame, the menu's own music (the
     Music class) and its sounds and movies (Master only) included
     ([play/sounds-and-test-hooks.md](play/sounds-and-test-hooks.md) "The sound classes").
@@ -601,13 +638,58 @@ what tells.
   trough at the same scale: the bar dims over a panel of the same darkness as the take's, as the
   first row does against take02's Sound FX. The order is the demo's choice: Master first, the
   game's two rows in the game's order (Sound FX, Music), the demo's Speech last.
+* **The six Gameplay rows** (#510; `BF_MENU_SCREEN=options BF_MENU_PICK=2 BF_MENU_SHOT=<png>
+  BF_MENU_SHOT_FRAME=90..130 BF_MUTE=1 BF_BACKGROUND=1`, `BF_SETTINGS` a fresh copy of a scratch file,
+  `BF_MENU_PRESS="down@0.3;down@0.6;..."` to select a row): the tab with its six rows and AIMING
+  selected (STANDARD between its arrows, "Move the mouse up to look up."), Look Sensitivity at its
+  default with ten of twenty segments lit and "x1", Mouse Sensitivity "x1" with ten lit, First-Person
+  View OFF, HUD ON, Help Line OFF, each row selected in turn with its description (the game's "Increase
+  or decrease look sensitivity.", the demo's for the rest; a toggle's changes with its value, the long
+  ones wrapping onto a second line inside the box). A file with `look_sensitivity = 0.65`,
+  `mouse_sensitivity = 2.5` shows 13 lit and "x1.15", 15 lit and "x2.5"; `look_sensitivity = 0`,
+  `mouse_sensitivity = 0.12`, INVERTED, the toggles flipped: no segments and "x0.5", one lit and
+  "x0.12" (the third decimal of the first try, "x0.125", ran over the panel's edge onto the frame:
+  the steps and `factor_text` came from that capture), INVERTED with "Move the mouse up to look
+  down.", ON / OFF / ON. Pressing through the rows with a fresh file made it write `first_person =
+  true`, `hud = false`, `help_line = true`, the mouse's two lefts back to x1 a comment again
+  ([settings.md](settings.md)). **The "Help Line:" label's gap between its H and its e** (#510's tester,
+  `shots/help_label_zoom.png`) is the game's: the 14-point font's H has an advance of 11 for 9 of ink
+  (an N: 10), and the renderer (FUN_000ccd20) moves the pen by the table's offset and advance with no
+  kerning, so "He", "Hi", "Ho" and "HU" have 4 units between their inks where most pairs have 0 to 2.
+  It isn't the layout (`play_fonts.rs` says so); no take has an H before a lowercase letter at that
+  size to set it beside.
+* **The HUD row's description, the grid and the keys' steps, by capture** (#510's review round;
+  `BF_MENU_SCREEN=options BF_MENU_PICK=2 BF_MENU_PRESS="down@0.3;down@0.6;down@0.9;down@1.2"
+  BF_MENU_SHOT=<png> BF_MENU_SHOT_FRAME=130`, a copy of `hud = false` and `BF_SETTINGS=none`): with OFF
+  the description is three lines ("Hide the HUD: radar, bars, weapon and item boxes, messages, cash and
+  title card. The Squad Command menu and the item list still show. A change comes with the next
+  level.") and ends inside the box's frame; with ON two ("Show the HUD: ..."). A file with
+  `look_sensitivity = 0.33` and `mouse_sensitivity = 1.05`: one right on each writes `0.35` and `1.2`
+  (the first build wrote `0.38000003` for the first), one left `0.3` and the mouse's default x1 (a
+  comment again); the numbers beside the sliders showed "x0.83" and "x1.05" before the step.
+* **The scrolling and its marks, for the first time on a real tab** (#510): Gameplay has six rows,
+  which is what fits (`SHOWN`), so two rows were added for the capture ("Subtitles:" as an ON / OFF
+  spinner and a slider, on `TABS`' Gameplay) and taken out again, and the tab's eight rows captured
+  with `BF_MENU_PRESS` downs: with the first row selected the **down mark** (the listbox arrow at
+  half size, at the rows' left edge by the last row shown) is up and no up mark; the sixth row
+  selected: the same; the seventh: the window slid one row (the second row now first), **both marks**;
+  the eighth: the window at its last place (rows 3 to 8), the up mark alone; an Up from the first row
+  went to the eighth at once (the window the last), a Down from the eighth to the first (the window
+  the first, the down mark back). The marks read at the size and place the spec's guess gave; the
+  sliders in other slots take their slot's panel colours (`PANEL`) as the slots change. The mouse
+  wheel is #507's path (`scrolled` and the wheel's turns, unit-tested), not captured (`BF_BACKGROUND`
+  drops it).
 * Unit tests (`cargo test --bin bf_play`): `menu::options` (six rows above the description; the
   repeat's waits and, at 30 frames a second, its steps 8, 7, 6, 6, 5, 4, 3, 3, 2 frames apart, as
   take02b's log has them; the wrap and the scrolling; the slider's twentieths, its silent ends and
-  its lit test; the slider's colours over the panel at the peak and the troughs; the segment a
+  its lit test, and a step from a value between two (0.33 to 0.35 and 0.30); the slider's colours over the panel at the peak and the troughs; the segment a
   click lights; the spinner's wrap both ways; the mouse's hit boxes; the rows' getters and
   setters; the strip within the panel; the first tab with rows; a tab's timer and echo anew; the
-  AUDIO tab's four sliders by their keys; the panel by the row's slot),
+  AUDIO tab's four sliders by their keys; the panel by the row's slot; #510's: the Gameplay tab's six
+  rows each on its own setting, Mouse Sensitivity's twenty-one steps by ratio (and a file's factor
+  between two steps standing between them, shown as itself, stepping to the table's next),
+  Look Sensitivity's number the pad's factor, every sensitivity word within the value's box, the ON / OFF spinners, and
+  X on the Gameplay tab alone),
   `menu::campaign` (the typing's letters and clicks by the frame, none again for a screen made
   again and none on a step back, the fade's colour, the echo carried across a rebuild),
   `menu::tests::b_up_the_menu_tree_is_a_step_back`,

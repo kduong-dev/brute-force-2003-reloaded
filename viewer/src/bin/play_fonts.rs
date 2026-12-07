@@ -24,6 +24,14 @@
 //! floored), flag 2 centres it. FUN_000ccae0 measures a line the same way (its tabs from the
 //! line's start). A static text draws its shadow first, one unit down and right in its style's
 //! h_ed70ff4f colour (FUN_0010a420), then itself.
+//!
+//! The spacing is the table's own, which leaves some pairs looking gapped: the 14-point H has an offset
+//! of 1, a width of 9 and an advance of 11 (an N: 10), and its ink fills its cell, so "He", "Hi", "Ho"
+//! and "HU" have 4 units between their inks where most pairs have 0 to 2 (measured on the atlas
+//! h_e4e4d2f4's cells). The renderer has no kerning to take it out (it moves the pen by the glyph's
+//! offset and advance and nothing else), so the gap in the OPTIONS screen's Help Line label (#510's
+//! tester) is the table's, not the layout's. (Not compared with a take: none that was measured has an H
+//! before a lowercase letter at 14 points.)
 
 use std::collections::HashMap;
 

@@ -115,7 +115,8 @@
 //!    only (a restart would play them again). The buttons are `esc` (opens it; open, B),
 //!    `start` (opens it; open, the pad's START: A), `back` (B), `a`, `b`, `up`, `down`, `left`,
 //!    `right`, `look:<px>` (the mouse moves that many pixels down, an up-and-down turn of the view
-//!    that AIMING flips; a test run's BF_TEST_GOTO sets the view itself, so use none) and
+//!    that AIMING flips and Mouse Sensitivity scales, 0.004 rad a pixel times it, #510; a test run's
+//!    BF_TEST_GOTO sets the view itself, so use none) and
 //!    `key:<name>` (any key by its name: a letter, a digit, `tab`, `space`, `enter`, `esc`,
 //!    `backspace`, `shift`...). `esc`, `a`, `b`, `up`... and `key:` go in as keyboard events, as a
 //!    pressed key's, so every system that reads the keys sees them (the tutorial's START gate,
@@ -133,6 +134,9 @@
 //!    it holds, the voices paused and resumed) with the run's clock. BF_SOUND_LOG shows the sounds
 //!    it plays and every sound the world starts: while it is up, its own and a sound the first
 //!    paused frame starts (a USE chain's), which `quiet` holds at once; the rest wait for the close.
+//!    A `look:<px>` push logs its line (play.rs `read_input`, #510): the pitch it gave, AIMING, the
+//!    mouse's factor with the radians a pixel it came to, and the pad's look factor (Look
+//!    Sensitivity + 0.5, which nothing turns the view by until the pad's play, #154).
 //!
 //! Not done: the menu isn't placed in a split-screen viewport (the demo has one: the game's two
 //! players put it in the presser's half and leave the game running, 0x1012e0, 0x100a90), System
@@ -342,8 +346,8 @@ impl Pulse {
 }
 
 /// The menu's state while it is up (the pure part of `PauseMenu`): which rows it shows, which is
-/// selected, each row's pulse, the arrows' pulse, the AIMING choice as shown and the question a
-/// box asks while one is up.
+/// selected, each row's pulse, the arrows' pulse, the AIMING choice as shown and the one it opened
+/// with, and the question a box asks while one is up.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Menu {
     pub rows: Vec<Row>,
@@ -352,6 +356,11 @@ pub(crate) struct Menu {
     pub arrow: Pulse,
     /// the spinner's choice as shown: INVERTED (1) or STANDARD (0)
     pub inverted: bool,
+    /// the choice the menu opened with (the setting then): what a move of the spinner is measured
+    /// from (`aim_to_apply`), not the setting as it is when the menu closes, which something outside
+    /// the menu may have changed while it was up (`BF_TEST_SETTINGS`; the OPTIONS screen once the
+    /// pause menu reaches it, #514)
+    pub opened: bool,
     pub asking: Option<Ask>,
 }
 
@@ -361,7 +370,17 @@ impl Menu {
     /// `chapter`: RESTART CHAPTER shows (the zone isn't its level's first, FUN_000f7420).
     pub fn new(chapter: bool, inverted: bool) -> Menu {
         let rows: Vec<Row> = [Row::Resume, Row::Restart, Row::Chapter, Row::Aiming, Row::Quit].into_iter().filter(|r| chapter || *r != Row::Chapter).collect();
-        Menu { pulses: vec![Pulse::START; rows.len()], rows, selected: 0, arrow: Pulse::START, inverted, asking: None }
+        Menu { pulses: vec![Pulse::START; rows.len()], rows, selected: 0, arrow: Pulse::START, inverted, opened: inverted, asking: None }
+    }
+
+    /// The AIMING choice to write to the settings when the menu closes without B (FUN_000f7960,
+    /// where the setting is `now`): the spinner's, when it ends off the choice the menu opened with
+    /// and the setting isn't there already; otherwise nothing. So the menu **never undoes a change
+    /// made outside it while it was up**: it used to compare with the setting as it stood at the
+    /// close, and wrote the choice it had opened with over a newer one (#510's review; #514's
+    /// OPTIONS from the pause menu needs it fixed). A flip and a flip back moved nothing.
+    pub fn aim_to_apply(&self, now: bool) -> Option<bool> {
+        (self.inverted != self.opened && self.inverted != now).then_some(self.inverted)
     }
 
     /// The selected row.
@@ -1152,16 +1171,17 @@ fn close(menu: &mut PauseMenu, env: &mut Env, apply: bool) {
 }
 
 /// FUN_000f7960: the AIMING choice into the profile (the settings, which save it: #506) when the menu
-/// didn't close by B and it changed.
+/// didn't close by B and the player moved the spinner (`Menu::aim_to_apply`: not when the setting
+/// was changed from outside the menu and the spinner left alone).
 fn apply_aim(menu: &Menu, env: &mut Env, apply: bool, log: bool, clock: f32) {
-    if !apply || menu.inverted == env.settings.aim_invert {
+    let Some(inverted) = menu.aim_to_apply(env.settings.aim_invert).filter(|_| apply) else {
         return;
-    }
-    env.settings.aim_invert = menu.inverted;
+    };
+    env.settings.aim_invert = inverted;
     let line = string(&env.game.0, S_UPDATING);
     env.console.say(&line, 1.0);
     if log {
-        println!("t {clock:.2}: pause menu: AIMING is now {}: \"{line}\" on the status line for 1 s", if menu.inverted { "INVERTED" } else { "STANDARD" });
+        println!("t {clock:.2}: pause menu: AIMING is now {}: \"{line}\" on the status line for 1 s", if inverted { "INVERTED" } else { "STANDARD" });
     }
 }
 
@@ -1509,6 +1529,37 @@ mod tests {
         // A on AIMING closes it and applies; B closes it and drops
         assert_eq!(m.clone().press(Button::A), Step { sound: Some(Sfx::Select), act: Act::Close { apply: true } });
         assert_eq!(m.press(Button::B), Step { sound: None, act: Act::Close { apply: false } });
+    }
+
+    /// What the menu writes of AIMING when it closes without B (`aim_to_apply`, #510's review): the
+    /// spinner's choice if it moved off the one the menu opened with, and nothing otherwise, so a
+    /// change made outside the menu while it was up (the setting `now` differs from `opened`) is
+    /// never put back to the choice the menu opened with.
+    #[test]
+    fn the_menu_writes_aiming_only_for_its_own_move() {
+        // opened on STANDARD, the spinner untouched: nothing, whatever the setting became meanwhile
+        let mut m = Menu::new(false, false);
+        assert_eq!((m.opened, m.inverted), (false, false));
+        assert_eq!(m.aim_to_apply(false), None, "nothing moved, nothing changed outside");
+        assert_eq!(m.aim_to_apply(true), None, "an outside change to INVERTED stays");
+        // the player moves it to INVERTED: written while the setting still says STANDARD
+        m.press(Button::Down);
+        m.press(Button::Down);
+        m.press(Button::Right);
+        assert_eq!((m.opened, m.inverted), (false, true), "the opening choice is kept as the spinner moves");
+        assert_eq!(m.aim_to_apply(false), Some(true));
+        // and not when the setting got there on its own meanwhile (nothing to write)
+        assert_eq!(m.aim_to_apply(true), None);
+        // a flip and a flip back moved nothing: an outside change stays
+        m.press(Button::Left);
+        assert_eq!((m.inverted, m.aim_to_apply(false), m.aim_to_apply(true)), (false, None, None));
+        // opened on INVERTED the same the other way: STANDARD is the move
+        let mut n = Menu::new(false, true);
+        assert_eq!((n.aim_to_apply(true), n.aim_to_apply(false)), (None, None), "untouched");
+        n.press(Button::Down);
+        n.press(Button::Down);
+        n.press(Button::Left);
+        assert_eq!((n.opened, n.inverted, n.aim_to_apply(true), n.aim_to_apply(false)), (true, false, Some(false), None));
     }
 
     /// RESUME GAME's A closes and applies with the select sound (take01 60.99 s); the box rows ask

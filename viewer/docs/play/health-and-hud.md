@@ -76,7 +76,18 @@ through it; red, green, yellow or blue as the game tints it (**The crosshair's c
 centred 4:3 area; textures are the game's own from `common.tgz` (stored upside down, drawn
 flipped). The HUD is drawn by the main camera's child, the Vengar view's heat camera
 (play_vengar.rs, marked `IsDefaultUiCamera`), over the world and the heat figures, whatever the
-cameras' order. `BF_NO_HUD=1` hides it. Ammo, the switch hint and the crosshair's
+cameras' order. `BF_NO_HUD=1` hides it, and so does the HUD setting (OPTIONS' Gameplay tab,
+`Settings::hud`, #510: the demo's own ON / OFF; `hud::no_hud` is where `BF_NO_HUD` was read, **asked once for
+a level, as it starts**: the radar and bars, the weapon box and the messages (`setup_hud`), the targeting
+marker and the title card ask it as they are made, and `setup_hud` keeps the answer in `hud::HudOff` for
+the parts made or drawn later in the level (the cash display's nodes at its first popup, the special-use
+ring at its first countdown, the scope's frame, the test map's controls panel), which read that and not
+the setting; so the HUD is all there or all away for a level and a change of the setting comes with the
+next level). `BF_NO_HUD` still wins. **Two menus aren't HUD and stay with the setting off**: the Squad
+Command menu and the item list pause the game and are used, so they're made whatever the setting says
+(only `BF_NO_HUD` takes them away, as before), and the item box shows beside the open list then (its alpha
+is the list's opening, `play_itembox.rs` `box_level`; the HUD row's description in OPTIONS says so).
+Ammo, the switch hint and the crosshair's
 size and hiding: see **Ammo, reload and the crosshair** below.
 
 **The HUD when the controlled character dies** (#86; `play_hud_fade.rs`, `play_hud.rs`). Three of the

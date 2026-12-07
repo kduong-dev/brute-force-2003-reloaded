@@ -1130,6 +1130,7 @@ struct NameLabelText;
 pub fn plugin(app: &mut App) {
     app.init_resource::<HudImages>()
         .init_resource::<HudHidden>()
+        .init_resource::<HudOff>()
         .init_resource::<NameLabel>()
         .init_resource::<StaminaBar>()
         .init_resource::<BarFlash>()
@@ -1283,11 +1284,45 @@ pub(super) fn at(x: f32, y: f32, w: f32, h: f32) -> Node {
 }
 
 
+/// Whether the HUD is off, from the two things that turn it off: `hook`, `BF_NO_HUD` is set (the
+/// test hook, which wins), and `setting`, `Settings::hud` (OPTIONS' Gameplay tab, #510; the demo's
+/// own: the game has no switch for its HUD). Off when the hook is set or the setting is.
+fn hud_is_off(hook: bool, setting: bool) -> bool {
+    hook || !setting
+}
+
+/// Whether the HUD is off for the level that is starting (`hud_is_off` of `BF_NO_HUD` and the HUD
+/// setting). **Asked once for a level, as it starts**, so the HUD is all there or all away for the
+/// whole level and a change of the setting comes with the next one: the makers that run as the level
+/// starts ask it themselves (`setup_hud`: the radar, bars, weapon box and messages; the targeting
+/// marker; the title card), and `setup_hud` keeps the answer in `HudOff` for the parts that are
+/// made or drawn later in the level (the cash display's nodes at the first popup, the special-use
+/// ring at the first countdown, the scope's pass, the test map's controls panel), which read that
+/// and not the setting. Two makers don't ask it, they ask only `BF_NO_HUD`: the Squad Command menu
+/// and the item list, which are menus that pause the game, not readouts, so they draw with the HUD
+/// off by the setting (play_squad_menu.rs `spawn_menu`, play_itembox.rs `spawn_widget`; the item
+/// box beside the list follows `HudOff`).
+pub(super) fn no_hud(settings: &Settings) -> bool {
+    hud_is_off(std::env::var("BF_NO_HUD").is_ok(), settings.hud)
+}
+
+/// Whether the HUD is off for the level in play: `no_hud`'s answer as the level started
+/// (`setup_hud` puts it here at every `OnEnter(AppState::Playing)`, before it makes anything). What
+/// is made or drawn later in a level reads this and not the setting, so the setting changing in a
+/// level (`BF_TEST_SETTINGS` does it; a menu in the pause menu's reach could) leaves the HUD as
+/// the level began it: not the cash display and the special-use ring made, or not, by the
+/// setting of the moment they first have something to show, and none of the HUD freezing half up.
+#[derive(Resource, Default, Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) struct HudOff(pub bool);
+
 fn setup_hud(mut commands: Commands, mut game: ResMut<GameData>, mut images: ResMut<Assets<Image>>, mut cache: ResMut<HudImages>,
-             mut gen: ResMut<HudGen>, mode: Res<Mode>) {
+             mut gen: ResMut<HudGen>, mode: Res<Mode>, settings: Res<Settings>) {
     // (no radar overlay until the radar is made below)
     commands.insert_resource(RadarMarks::default());
-    if std::env::var("BF_NO_HUD").is_ok() {
+    // (the level's answer, for what is made later in it)
+    let off = no_hud(&settings);
+    commands.insert_resource(HudOff(off));
+    if off {
         return;
     }
     // the chevron texture made white (its brightness kept for the tint) and turned four ways
@@ -2812,6 +2847,18 @@ fn blend(dst: &mut [f32; 4], rgb: [f32; 3], a: f32) {
 mod tests {
     use super::*;
     use super::super::brain::Mode;
+
+    /// The HUD is off when `BF_NO_HUD` is set or the HUD setting is OFF, and the hook wins over a
+    /// setting that says on (#510); the level's answer starts as "on" (`HudOff`'s default), so
+    /// something that runs before any level has begun draws.
+    #[test]
+    fn the_hud_is_off_by_the_hook_or_the_setting() {
+        assert!(!hud_is_off(false, true), "no hook, setting ON: drawn");
+        assert!(hud_is_off(false, false), "the setting OFF");
+        assert!(hud_is_off(true, true), "the hook wins over a setting that says ON");
+        assert!(hud_is_off(true, false), "both");
+        assert_eq!(HudOff::default(), HudOff(false));
+    }
 
     /// The chevrons' clock is the app clock itself until a menu holds the HUD (#40's review: it ran on
     /// under the pause menu), then it stands where it was and carries on from there, the paused time

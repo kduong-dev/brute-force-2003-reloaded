@@ -472,27 +472,49 @@ settings! {
     "gameplay" {
         /// AIMING: INVERTED turns the vertical look the other way: the game's `aim-invert-enabled`
         /// of the profile (profile-default.xmb h_e33245af, FUN_001a3030): false (true in
-        /// profile-inverted.xmb). Read now: the mouse's look (play.rs `read_input`) and the turret
-        /// gun's; written by the pause menu's AIMING. Hook `BF_AIM_INVERT`.
+        /// profile-inverted.xmb). Read now, every frame: the mouse's look (play.rs `read_input`)
+        /// and the turret gun's, so a change acts at the next mouse move. One value for the two
+        /// screens that write it: the pause menu's AIMING (when it closes, `apply_aim`) and the
+        /// OPTIONS screen's Gameplay tab (#510, at once). Hook `BF_AIM_INVERT`.
         aim_invert: bool = false, hook "BF_AIM_INVERT";
         /// Look Sensitivity, the game's slider, 0 to 1: the profile's `aim-sensitivity`
-        /// (h_097a1c2e): 0.5. The pad's look factor is this plus 0.5 (FUN_001e7a40). Read by
-        /// Settings 5 (#510) and the pad's play (#154).
+        /// (h_097a1c2e): 0.5. The pad's look factor is this plus 0.5 (FUN_001e7a40:
+        /// `Settings::pad_look`, x0.5 to x1.5). Written by the OPTIONS screen's Gameplay tab
+        /// (#510). **Nothing moves the view by it yet**: it is the pad's (#506's decision 4: the
+        /// mouse has the next key), and the pad's play is #154's; the pause menu's log line
+        /// (`BF_PAUSE_LOG`) prints the factor it will give.
         look_sensitivity: f32 = 0.5, range 0.0..=1.0;
-        /// The mouse's own sensitivity, the demo's (#506's decision 4): a factor on the mouse look's
-        /// 0.004 radians a pixel (play.rs `read_input`), 1 for today's. Read by Settings 5 (#510).
+        /// The mouse's own sensitivity, the demo's (#506's decision 4): a factor on the mouse
+        /// look's 0.004 radians a pixel (`MOUSE_TURN`, `Settings::mouse_turn`), 1 for today's.
+        /// Read now, every frame: the mouse look of play.rs `read_input` and the turret gun's, so
+        /// a change acts at the next mouse move. Written by the OPTIONS screen's Gameplay tab
+        /// (#510): a slider of twenty-one steps from x0.1 to x10 (the range here also takes a
+        /// file's x0.05).
         mouse_sensitivity: f32 = 1.0, range 0.05..=10.0;
-        /// Whether a level starts in the first-person view: the demo's own (#268: P toggles the view,
-        /// which starts off). Read by Settings 5 (#510).
+        /// Whether the demo starts in the first-person view: the demo's own (#268: P toggles the
+        /// view, which started off). Read at the start (`FirstPerson`'s creation) and **at once
+        /// when it changes** (play_first_person.rs `toggle`: the view is set to it, in the first
+        /// frame of play after the change); P still toggles the view in play and leaves this
+        /// alone, and `BF_FIRST_PERSON` (the test hook of the view's start) decides the start over
+        /// it.
         first_person: bool = false;
-        /// Whether the HUD is drawn: the demo's own; it is, unless `BF_NO_HUD`. Read by Settings 5
-        /// (#510).
+        /// Whether the HUD is drawn: the demo's own; it is, unless `BF_NO_HUD`, which wins (#510).
+        /// Read where `BF_NO_HUD` is, once for a level as it starts (`hud::no_hud`; `hud::HudOff` keeps
+        /// the answer for what is made or drawn later in the level): the HUD's widgets aren't made
+        /// when it is off, so **a change comes with the next level**, not the one in play. The Squad
+        /// Command menu and the item list, which pause the game, are still made and drawn (the item
+        /// box shows with the list); only `BF_NO_HUD` takes them away.
         hud: bool = true;
-        /// Whether the help line shows at the start: the demo's own (H toggles it, hidden at the
-        /// start: `Player::show_help`). Read by Settings 5 (#510).
+        /// Whether the help line (the controls panel) shows at the start: the demo's own (H
+        /// toggles it, hidden at the start: `Player::show_help`). Read at each test map's start
+        /// (play_testmap.rs `spawn_test_map`) and **at once when it changes** (`read_input`). The
+        /// panel is the test map's (`--test`): the main game no longer shows one, so this changes
+        /// something there only.
         help_line: bool = false;
         /// Whether the in-game subtitles show: the demo's own, off (#382's acceptance; the movies'
-        /// subtitles are always on, the game's). Read by Settings 5 (#510).
+        /// subtitles are always on, the game's). **Nothing reads it yet and it has no row:** #382
+        /// reads it, and its row on the Gameplay tab waits until #382 has subtitles to show (#510,
+        /// the product owner's decision 5).
         subtitles: bool = false;
     }
     "controls" {
@@ -516,6 +538,39 @@ settings! {
         /// The language of the voices and the movies' voice tracks: as `text_language`, a setting of
         /// its own (decision 6). Read by Settings 8 (#513).
         voice_language: Language = Language::English;
+    }
+}
+
+/// The mouse look's turn at a sensitivity of 1, in radians a pixel (the scope's zoom divides it
+/// further): the demo's own, there being no mouse in the game. It is what play.rs `read_input` and
+/// the turret gun (play_turret_gun.rs) turned the view by before there was a Mouse Sensitivity, so
+/// the default setting (x1) is today's feel.
+pub const MOUSE_TURN: f32 = 0.004;
+
+/// What the pad's Look Sensitivity (0 to 1, default 0.5) has added to it for the pad's look
+/// factor: the game's FUN_001e7a40 puts the control set's sensitivity + 0.5 in the input object's
+/// +0xc, which the player controller multiplies the right stick's turn and look by (0x133885; the
+/// slider's range is x0.5 to x1.5, x1 at the game's default).
+const PAD_LOOK_BASE: f32 = 0.5;
+
+/// The pad's look factor for a Look Sensitivity of `sensitivity` (0 to 1): the game's, the value +
+/// 0.5 (`PAD_LOOK_BASE`). The OPTIONS screen's slider shows it beside the bar.
+pub fn pad_look_factor(sensitivity: f32) -> f32 {
+    sensitivity + PAD_LOOK_BASE
+}
+
+impl Settings {
+    /// The mouse look's radians a pixel: `MOUSE_TURN` times Mouse Sensitivity. At the default
+    /// (x1) it is `MOUSE_TURN` to the bit, so a run on the defaults turns the view as before.
+    pub fn mouse_turn(&self) -> f32 {
+        MOUSE_TURN * self.mouse_sensitivity
+    }
+
+    /// The pad's look factor (`pad_look_factor`): x0.5 to x1.5, x1 by default. The pad's play
+    /// (#154) multiplies the right stick's turn and look by it; until then only `BF_PAUSE_LOG`'s
+    /// look line uses it, to show what the slider gives.
+    pub fn pad_look(&self) -> f32 {
+        pad_look_factor(self.look_sensitivity)
     }
 }
 
@@ -1334,6 +1389,23 @@ mod tests {
         assert_eq!((s.first_person, s.hud, s.help_line, s.subtitles), (false, true, false, false));
         assert_eq!((s.trigger_setup, s.thumbstick_setup, s.vibration), (TriggerSetup::Default, ThumbstickSetup::Default, true));
         assert_eq!((s.text_language, s.voice_language), (Language::English, Language::English));
+    }
+
+    /// The looks (#510): the mouse turns the view by 0.004 rad a pixel at the default Mouse Sensitivity, to the
+    /// bit (so a run on the defaults is today's), and by that times the factor otherwise; the pad's look factor
+    /// is Look Sensitivity + 0.5 (the game's FUN_001e7a40), x1 at the game's default 0.5 and x0.5 to x1.5 over
+    /// the slider's range.
+    #[test]
+    fn the_looks_are_the_settings_factors() {
+        let s = Settings::default();
+        assert_eq!(s.mouse_turn().to_bits(), 0.004f32.to_bits());
+        assert_eq!(s.pad_look(), 1.0);
+        let fast = Settings { mouse_sensitivity: 2.5, ..Settings::default() };
+        assert!((fast.mouse_turn() - 0.01).abs() < 1e-7, "{}", fast.mouse_turn());
+        let (low, high) = (Settings { look_sensitivity: 0.0, ..Settings::default() }, Settings { look_sensitivity: 1.0, ..Settings::default() });
+        assert_eq!((low.pad_look(), high.pad_look()), (0.5, 1.5));
+        // (the mouse and the pad are separate: the one never moves the other)
+        assert_eq!((fast.pad_look(), low.mouse_turn().to_bits()), (1.0, 0.004f32.to_bits()));
     }
 
     /// The lines of a file's text that set a key (not the comments, the header's included).

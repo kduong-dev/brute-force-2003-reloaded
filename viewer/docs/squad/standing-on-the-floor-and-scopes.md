@@ -74,7 +74,8 @@
   * The console blends in the frame buffer's values (sRGB); Bevy's UI blends in linear light,
     where the added colour comes out much fainter over a lit scene. So both are one pass over
     the main camera's picture (`src/scope_view.wgsl`), after the Vengar view's world pass and
-    before the HUD, in those values. It goes with the HUD: not under `BF_NO_HUD`, nor while the
+    before the HUD, in those values. It goes with the HUD: not when the level's HUD is off (`BF_NO_HUD`
+    or the HUD setting as the level began it, `hud::HudOff`: #510), nor while the
     HUD is hidden (a cutscene's letterbox, the map editor).
   * In a window wider than the game's 4:3 the sides go on as CLAMP addressing would carry them:
     the frame's grey to the window's edge, the overlay's outer texels past its quads (the demo's

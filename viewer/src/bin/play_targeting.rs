@@ -214,9 +214,9 @@ fn marker_image(game: &mut Game, images: &mut Assets<Image>, name: u32, twice: b
 
 /// The marker's pieces, hidden, over the HUD (spawned after it: drawn on top, the scope's frame
 /// included, where take15's glyph strip shows), in the HUD's 640 x 480 screen.
-fn setup_marker(mut commands: Commands, mut game: ResMut<GameData>, mut images: ResMut<Assets<Image>>) {
+fn setup_marker(mut commands: Commands, mut game: ResMut<GameData>, mut images: ResMut<Assets<Image>>, settings: Res<Settings>) {
     commands.insert_resource(Marker::default());
-    if std::env::var("BF_NO_HUD").is_ok() {
+    if hud::no_hud(&settings) {
         return;
     }
     let (corner, glyphs, wave) = (marker_image(&mut game.0, &mut images, CORNER_TEX, false), marker_image(&mut game.0, &mut images, GLYPH_TEX, false),
