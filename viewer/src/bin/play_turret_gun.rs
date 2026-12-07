@@ -69,9 +69,10 @@
 //! FUN_002326e0, read as the fire sound, hands the weapon type's +0x3d4 to the holder's pad through
 //! FUN_001e8e70, a rumble by its look), the view kick of a shot (FUN_0006bdd0 with
 //! `recoil-per-shot` x 0.16: 0 on every turret),
-//! the enemies woken while the turret isn't on the player's team (FUN_002299b0), the turret's HUD
-//! and its stick values (#478), Y (#479), the turret's own AI and its fire (#480), and the AI's
-//! reactions to the shots that pass them (play.rs reads the characters' shots: these aren't any).
+//! the enemies woken while the turret isn't on the player's team (FUN_002299b0), Y (#479), the
+//! turret's own AI and its fire (#480), and the AI's reactions to the shots that pass them (play.rs
+//! reads the characters' shots: these aren't any). The turret's HUD (#478, play_turret_hud.rs) takes
+//! the aim's x^3 and y^3 as the sticks its rings follow, written here as 0x22acbd writes them.
 //!
 //! Test hooks (times are the controlled character's sim time, s): BF_TEST_RSTICK=<s>,<x>,<y>[,<hold
 //! s>][;...] pushes the right stick to (x, y) (right and up positive, -1..1, as the rig's `rstick`)
@@ -345,7 +346,7 @@ fn controls(pad: &Pad, now: f32, keys: &ButtonInput<KeyCode>, mouse: &ButtonInpu
 /// for each shot and the effect at the next). The slew that follows the wanted angles is
 /// play_turrets.rs's, after this.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-fn gunner(mut commands: Commands, mut ctl: ResMut<TurretControl>, mut pad: ResMut<Pad>, time: Res<Time>,
+pub(super) fn gunner(mut commands: Commands, mut ctl: ResMut<TurretControl>, mut pad: ResMut<Pad>, time: Res<Time>,
           (keys, mouse, motion, windows, pads): (Res<ButtonInput<KeyCode>>, Res<ButtonInput<MouseButton>>, Res<AccumulatedMouseMotion>,
                                                  Query<&Window, With<PrimaryWindow>>, Query<&Gamepad>),
           settings: Res<Settings>, turrets: Res<Turrets>, mut game: ResMut<GameData>,
@@ -362,8 +363,10 @@ fn gunner(mut commands: Commands, mut ctl: ResMut<TurretControl>, mut pad: ResMu
         return;
     }
     let Ok((mut t, hinges, tr, mut aim, children)) = list.get_mut(s.turret) else { return };
-    // (case 3 only for a living turret not being reprogrammed: 0x22a8c4)
+    // (case 3 only for a living turret not being reprogrammed: 0x22a8c4. The turret's HUD takes the
+    // sticks as 0 then: the targets start 0 at 0x22a8ac and only the control case sets them)
     if !t.alive || s.reprogramming {
+        s.hud.target = Vec2::ZERO;
         return;
     }
     let (Some(ty), Some(def)) = (game.0.turret_types.get(&t.kind).cloned(), game.0.weapons.get(&t.kind).cloned()) else { return };
@@ -380,6 +383,9 @@ fn gunner(mut commands: Commands, mut ctl: ResMut<TurretControl>, mut pad: ResMu
     let x = (right.x + left.x).clamp(-1.0, 1.0).powi(3);
     let y = (right.y + left.y).clamp(-1.0, 1.0).powi(3);
     let sign = pause_menu::AimInvert(settings.aim_invert).sign();
+    // the turret HUD's rings follow these (0x22acbd: x^3 and y^3 x the aim-invert sign, the values the
+    // wanted angles turn by, play_turret_hud.rs)
+    s.hud.target = Vec2::new(x, y * sign);
     let (lo, hi) = turrets.pitch_range(&t).unwrap_or((-std::f32::consts::PI, std::f32::consts::PI));
     let pitch_to = |p: f32| turrets::wrap(p).max(lo).min(hi);
     aim.yaw = turrets::wrap(aim.yaw - x * dt / zoom);

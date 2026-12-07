@@ -455,13 +455,16 @@ fn evt_name(e: i64) -> String {
 }
 
 /// A piece of a hint line: a glyph's cell from one of the two atlases, where it goes (units from
-/// the line's corner), its size, and its colour.
-struct Cell {
-    icon: bool,
-    rect: Rect,
-    at: Vec2,
-    size: Vec2,
-    colour: Color,
+/// the line's corner), its size, and its colour; `shadow` for the body font's drop shadows
+/// (`words`), whose alpha a line that fades takes as its own share of the line's (the turret's
+/// controls, play_turret_hud.rs).
+pub(crate) struct Cell {
+    pub(crate) icon: bool,
+    pub(crate) rect: Rect,
+    pub(crate) at: Vec2,
+    pub(crate) size: Vec2,
+    pub(crate) colour: Color,
+    pub(crate) shadow: bool,
 }
 
 /// A text in the body font at 14 points as FUN_000ccd20 draws it: each glyph's cell, (width + 1)
@@ -483,10 +486,10 @@ fn words(cells: &mut Vec<Cell>, text: &str, from: Vec2) -> f32 {
         width = width.max(pen);
     }
     for &(rect, at, size) in &glyphs {
-        cells.push(Cell { icon: false, rect, at: at + Vec2::ONE, size, colour: shadow });
+        cells.push(Cell { icon: false, rect, at: at + Vec2::ONE, size, colour: shadow, shadow: true });
     }
     for (rect, at, size) in glyphs {
-        cells.push(Cell { icon: false, rect, at, size, colour });
+        cells.push(Cell { icon: false, rect, at, size, colour, shadow: false });
     }
     width
 }
@@ -496,6 +499,21 @@ fn words(cells: &mut Vec<Cell>, text: &str, from: Vec2) -> f32 {
 /// or the word of a stick or a d-pad direction, then `words` 4 units after them; the words alone
 /// for a line with no button.
 fn layout(kind: i64, vb: i64, words_text: &str, strings: &HashMap<u32, String>) -> Vec<Cell> {
+    layout_width(kind, vb, words_text, strings).0
+}
+
+/// A kind 0 glyph line, the glyph of virtual button `vb` and `words_text` after it, with its
+/// width in units: how far the line reaches from its left, the widget's +0xe, which is the furthest
+/// of its children's right edges (the words', here: the glyph's cell, its offset and advance, then
+/// `GLYPH_GAP`, then the words' pen). The turret's controls (play_turret_hud.rs) are two of these
+/// side by side: the glyph line widgets of FUN_000ca4e0, set by FUN_000c9d70 and FUN_000ca000 as the
+/// hint lines are.
+pub(crate) fn glyph_line(vb: i64, words_text: &str, strings: &HashMap<u32, String>) -> (Vec<Cell>, f32) {
+    layout_width(0, vb, words_text, strings)
+}
+
+/// `layout`'s cells and the line's width (see `glyph_line`).
+fn layout_width(kind: i64, vb: i64, words_text: &str, strings: &HashMap<u32, String>) -> (Vec<Cell>, f32) {
     let text = |id: u32| strings.get(&id).cloned().unwrap_or_default();
     let mut cells = vec![];
     let mut x = 0.0;
@@ -509,7 +527,7 @@ fn layout(kind: i64, vb: i64, words_text: &str, strings: &HashMap<u32, String>) 
             let pen = if lead.is_empty() { 0.0 } else { words(&mut cells, &lead, Vec2::ZERO) };
             if let Some(&(_, x0, y0, x1, y1, offset, _, advance)) = ICON_GLYPHS.iter().find(|g| g.0 == c) {
                 cells.push(Cell { icon: true, rect: Rect::new(x0, y0, x1, y1), at: Vec2::new(pen + offset as f32, GLYPH_DROP),
-                                  size: Vec2::new(x1 - x0, ICON_LINE + 1.0), colour: Color::WHITE });
+                                  size: Vec2::new(x1 - x0, ICON_LINE + 1.0), colour: Color::WHITE, shadow: false });
                 x = pen + GLYPH_GAP + (offset as f32 + advance as f32);
             }
         }
@@ -518,8 +536,8 @@ fn layout(kind: i64, vb: i64, words_text: &str, strings: &HashMap<u32, String>) 
         }
         None => {}
     }
-    words(&mut cells, words_text, Vec2::new(x, 0.0));
-    cells
+    let reach = x + words(&mut cells, words_text, Vec2::new(x, 0.0));
+    (cells, reach)
 }
 
 /// A glyph line's cells as nodes under `parent`, from `corner` (units on the 640 x 480 screen):
