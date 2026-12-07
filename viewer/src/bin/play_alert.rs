@@ -117,9 +117,10 @@ const TIMER_SLACK: f32 = 1e-4;
 
 /// A timer of the goal holder (each {vtable, time left, flags, reload}; the tick 0x124a0, FUN_000124f0 to arm it):
 /// its time left, running (flags bit 0) and run out (bit 1). The tick does nothing to one not running or run out;
-/// else it takes the step's time off and, at 0 or under, sets both bits.
+/// else it takes the step's time off and, at 0 or under, sets both bits. GOAL_HIDE's retry timer (brain+0x194) and its
+/// hidden time (holder+0x558) are two more of the kind (play_hide.rs, #453).
 #[derive(Clone, Copy, Debug, Default)]
-struct Timer {
+pub struct Timer {
     left: f32,
     running: bool,
     out: bool,
@@ -127,12 +128,12 @@ struct Timer {
 
 impl Timer {
     /// FUN_000124f0(timer, `t`): `t` s left, running, not run out.
-    fn arm(&mut self, t: f32) {
+    pub fn arm(&mut self, t: f32) {
         (self.left, self.running, self.out) = (t, true, false);
     }
 
     /// The tick (0x124a0) by `dt` s: run out at 0 or under (TIMER_SLACK, the demo's).
-    fn tick(&mut self, dt: f32) {
+    pub fn tick(&mut self, dt: f32) {
         if self.running && !self.out && self.left > 0.0 {
             self.left -= dt;
             if self.left <= TIMER_SLACK {
@@ -142,12 +143,24 @@ impl Timer {
     }
 
     /// The update's test of a timer (0x2bff7, 0x2c0ab, 0x2c1c9): running and run out.
-    fn ran_out(&self) -> bool {
+    pub fn ran_out(&self) -> bool {
         self.running && self.out
     }
 
+    /// The time left (s): the value the tick counts down (0x2b5c2 reads it for HIDE's retry test).
+    pub fn left(&self) -> f32 {
+        self.left
+    }
+
+    /// Whether the timer still counts: running (flags bit 0) with time left over 0, the test HIDE's start makes of its
+    /// retry timer (0x2b5c2-0x2b5dc: bit 0 set and the left time over [0x3a4f88] = 0.0) and its update of the hidden
+    /// time (0x2ba4f-0x2ba69). The demo's run-out (TIMER_SLACK) ends it a hair before the f32 sum reaches 0.
+    pub fn live(&self) -> bool {
+        self.running && !self.out
+    }
+
     /// C stopped as its run-out is taken (0x2c1dd-0x2c1ee): no time left, not running, run out.
-    fn stop(&mut self) {
+    pub fn stop(&mut self) {
         (self.left, self.running, self.out) = (0.0, false, true);
     }
 }
@@ -411,13 +424,13 @@ fn take(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: u32
     }
 }
 
-/// The running goal's end as GOAL_ALERT is pushed over it (FUN_0003b750 at 0x3b7ad), and its record erased once ALERT has
-/// started (FUN_00055c00): the cover goals' end (DEBUG1's 0x36b50, ATTACK_COVER's 0x2f900: the point let go, the route
+/// The running goal's end as GOAL_ALERT is pushed over it (FUN_0003b750 at 0x3b7ad; GOAL_HIDE's start, play_hide.rs, takes
+/// it over the same goals), and its record erased once ALERT has started (FUN_00055c00): the cover goals' end (DEBUG1's 0x36b50, ATTACK_COVER's 0x2f900: the point let go, the route
 /// reset; the crouch it asked stays, the character's), the fallback's walk, a walk home and the base goal's walk given
 /// up, the attack goal and its state erased, to be drawn afresh (`Goals::attack_erased`: the stuck handling's
 /// ATTACK_GUARD and the goals pushed over it with it; the fight held for its end, `Goals::fight_held`). An INVESTIGATE
 /// was erased by the calls' own queue (play_alarm.rs `run`, ALERT's 26 outranking it). `what` names the goal for the log.
-fn end_running(m: &mut Player, mut g: Option<&mut Graph>, cover: &mut cover::Cover, label: &str) -> &'static str {
+pub fn end_running(m: &mut Player, mut g: Option<&mut Graph>, cover: &mut cover::Cover, label: &str) -> &'static str {
     let what = if m.goals.toward {
         "PATH_TOWARD_HOME"
     } else if m.goals.fallback.walk.is_some() {

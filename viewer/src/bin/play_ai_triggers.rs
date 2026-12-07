@@ -423,6 +423,8 @@ fn end_own(m: &mut Player, cover: &mut cover::Cover, mut g: Option<&mut Graph>, 
     throw::interrupted(m, label);
     alarm::interrupted(m, label);
     alert::interrupted(m, label);
+    // (GOAL_HIDE's end too: the route reset, the point let go, #453)
+    hide::interrupted(m, g.as_deref_mut(), label);
     m.goals.took_over();
     if let Some(g) = g {
         routes::stop(m, g);
