@@ -22,10 +22,9 @@
   `default`'s REPOSITION_LOS_TO_TGT are #385's: [vary.md](vary.md); the grenade throw is #386's:
   [throw.md](throw.md), what it leaves is listed there.)
 * Of ATTACK_VARY's behaviours and the restarts (#385, #405; [restarts.md](restarts.md)): the goals
-  the demo doesn't push, whose end would start the attack goal again too: DIVE (GRENADE_NEAR 28) and
-  HIDE (event 93 at 27, which ATTACK_VARY's update posts as it fails with its target beyond the held
-  gun's reach and unreachable, 0x2d94f-0x2d958: the demo stands there, as a draw again without HIDE
-  would come every frame); GOAL_DODGE_RND (61, h_0bb586cf's EVT_SHOT_AT goal; its start 0x406f0 isn't
+  the demo doesn't push, whose end would start the attack goal again too: DIVE (GRENADE_NEAR 28)
+  (HIDE, event 93 at 27, which ATTACK_VARY's update posts as it fails with its target beyond the held
+  gun's reach and unreachable, 0x2d94f-0x2d958, is #453's: [hide.md](hide.md)); GOAL_DODGE_RND (61, h_0bb586cf's EVT_SHOT_AT goal; its start 0x406f0 isn't
   read, so it's taken as refused and the entry comes to its NOOP); EVT_SHOT_AT's quick goal h_17b8a295
   (char+0x578 = 20 and a 4 s timer, not identified); ATTACK_GUARD_CROUCH's crouch (`default`'s goal at
   the home area's edge: the demo's 43 stands and fires); the goal record's 4 s (+0x84) that ends a goal
@@ -69,8 +68,7 @@
   aren't filmed, nor answers-384's peek with the grenades off or a live read of the hips (the restart
   across a throw is take06's, [throw.md](throw.md)).
 * Of the calls for help (#388): the look left and right (GOAL_INVESTIGATE_GUARD's update states 0 and 1, not
-  reached as read: the game's guard has no look-around either), GOAL_HIDE and HIDE_SLOPPY (#26 part H) that a
-  friend's death draws first, the alarm's bark (the turn's rate is the aim frame's since #387: 1.2-1.3 s for 160-175
+  reached as read: the game's guard has no look-around either), the alarm's bark (the turn's rate is the aim frame's since #387: 1.2-1.3 s for 160-175
   degrees, as the takes), the turn made standing (FUN_00033b00) and its end by the steering's character push, the shot list's
   K1 and K2 (never filmed): [calling-for-help.md](calling-for-help.md) has the list and the guesses.
 * Of the fallback (#383): the Shadoon's rocks (118) and pound (117, which needs the Shadoon's skill class; the Supermutant's

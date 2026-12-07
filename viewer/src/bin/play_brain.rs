@@ -604,7 +604,8 @@ pub struct Sensor {
     pub stealth: f32,
     /// brain+0x770, the alert state (FUN_00047730, `alert_step`; 0 from the brain's constructor, 0x16b86): 0
     /// until a contact is identified, then 1, 2 while the attack check has passed within ALERT_FIRED s, back
-    /// to 0 when the contact map empties (3 is GOAL_HIDE's, 0x2b7a6: not run by the demo). Kept here, with the
+    /// to 0 when the contact map empties (3 is GOAL_HIDE's, 0x2b7a6: set by play_hide.rs, #453, and left alone by the step
+    /// until its end sets 0). Kept here, with the
     /// contacts, for the brains and the test map's NPCs set to fight; the squad's AI and the controlled
     /// character keep 0. Its readers: the perception score (`perception_now`), the sight reach (FUN_000481c0's
     /// 1.15 for any candidate, `scan`) and the pace ramp's fast settings (FUN_00058670, play_routes.rs
@@ -766,8 +767,8 @@ impl Sensor {
         self.alert != 0
     }
 
-    /// The alert state set as a test's staging (#434's pace tests, play_routes.rs).
-    #[cfg(test)]
+    /// The alert state set (brain+0x770): GOAL_HIDE's start sets 3 (0x2b7a6) and its end 0 (0x2b850), which FUN_00047730
+    /// leaves alone in between (#453, play_hide.rs); and a test's staging (#434's pace tests, play_routes.rs).
     pub fn set_alert(&mut self, state: u8) {
         self.alert = state;
     }
@@ -1879,6 +1880,8 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     // (GOAL_ALERT's timer B on the brain's timer list, ticked at the top of every AI update whatever the goal, 0x1b0d7, and
     // its alert overlay as the character update plays it: #389, play_alert.rs)
     alert::tick(m, &b.label, dt);
+    // (GOAL_HIDE's retry timer, brain+0x194, on the same list: #453, play_hide.rs)
+    hide::tick(m, dt);
     // the goals a level's ai-trigger pushed (#428, play_ai_triggers.rs): over every goal of the brain's own,
     // which wait under them (the goal machine takes no event meanwhile: their +0x88 bit 13) and start again
     // when the last is gone. GUTTERBALL stands and fires nothing; the scripted pound is the pound's
@@ -1957,8 +1960,8 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     if known == 0 && !toward {
         fight_ended(m, &mut b.cover, graph.as_deref_mut());
     }
-    let called = alarm::run(m, graph.as_deref_mut(), game, b.personality, &b.leash, alarm::outrank(alert::holds(m), toward, known > 0, b.go_home), everyone,
-                            &b.label, dt);
+    let called = alarm::run(m, graph.as_deref_mut(), game, b.personality, &b.leash, &mut b.cover, alarm::outrank(alert::holds(m), toward, known > 0, b.go_home),
+                            everyone, &b.label, dt);
     b.learned.extend(called.learned);
     if called.go_home && b.home.is_some() {
         b.go_home = true;
@@ -1975,6 +1978,30 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
         m.aim = false;
         m.brain = Some(b);
         return;
+    }
+    // GOAL_HIDE and GOAL_HIDE_SLOPPY (#453, play_hide.rs): EVT_DEBUG1 (93) at 27, which the attack goals post for a target out of
+    // the gun's reach that they can't approach, and EVT_USER1's at 15.1: started by the calls' queue above (`alarm::run`), over
+    // everything below (the fight's 18, GOAL_ALERT's 26): the dash to the hide point or cover point, then the wait there. A hit
+    // reaction, a dodge and a scripted goal hold the goal machine as they do ALERT's. `squad_brain` is brain+0x3c4 bit 8, set for
+    // a type with h_e78efbb2 whichever side it is on (FUN_00016ff0): ATTACK_GUARD's posts of 93 (here its update run by the hide,
+    // and the stuck handling's below) leave it out
+    let squad_brain = game.character_type(m.kind).is_some_and(|t| t.player_type);
+    match hide::run(m, graph.as_deref_mut(), b.target, target, everyone, squad_brain, &b.label, dt) {
+        hide::Out::Off | hide::Out::Ended => {}
+        hide::Out::Busy { face, fire, aim: up } => {
+            npc.face = face.map_or(m.yaw, |f| {
+                let to = f - m.position;
+                (-to.x).atan2(-to.z)
+            });
+            m.npc = Some(npc);
+            testtools::npc_ai(m, fire, None, dt);
+            m.aim = up && !skills::holds_still(m);
+            if up {
+                aim(m, fire, accuracy);
+            }
+            m.brain = Some(b);
+            return;
+        }
     }
     // GOAL_ALERT (#389, play_alert.rs): EVT_FIRST_ENEMY_KNOWN at 26 for the alert personality, over everything below:
     // the fight's 18 (its attack goal ended and erased, drawn afresh when ALERT is done), PATH_TOWARD_HOME's 20.19, the
@@ -2036,6 +2063,14 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     if known > 0 {
         let ctx = ctx.expect("a fight has its context");
         let foe = b.target.and_then(|w| goals::Foe::of(m, w, everyone));
+        // (the stuck handling's ATTACK_GUARD, its update 0x31bff-0x31c3c: a target beyond the held gun's reach posts EVT_DEBUG1 (93, GOAL_HIDE's)
+        // and the goal fails, its time cut short: play_hide.rs, #453; not for a squad brain, brain+0x3c4 bit 8: 0x31c05)
+        if guard && !squad_brain {
+            if let Some(f) = foe.filter(|f| vary::beyond_reach(m, f.hips).is_some()) {
+                hide::post(m, f.who, f.hips, "ATTACK_GUARD's update (0x31c17), the stuck handling's push", &b.label);
+                goals::guard_failed(m);
+            }
+        }
         // EVT_TGT_TOO_CLOSE and its ATTACK_FALLBACK (#383, play_fallback.rs): a target within its
         // too-close radius is backed away from, facing it and firing at it (FUN_00024f80 at 25
         // degrees in the goal's update), over the attack goal, under PATH_TOWARD_HOME. The cover
@@ -2409,7 +2444,7 @@ fn cover_ctx<'a>(m: &Player, label: &'a str, leash: &'a goals::Leash, target: Op
         dodges: has(cover::MT_DODGE_LEFT) || has(cover::MT_DODGE_RIGHT),
         short_dodges: has(cover::MT_DODGE_SHORT_LEFT) || has(cover::MT_DODGE_SHORT_RIGHT),
         hp_share: if m.max_health > 0.0 { (m.health * 100.0 / m.max_health) as i32 } else { 100 },
-        reach: m.loaded.as_ref().and_then(|l| l.weapons.get(m.weapon)).map_or(ai_range(m), |w| reticle::reach(m, &w.def)),
+        reach: hide::test_reach(m).unwrap_or_else(|| m.loaded.as_ref().and_then(|l| l.weapons.get(m.weapon)).map_or(ai_range(m), |w| reticle::reach(m, &w.def))),
         outnumbered,
         numbers,
         grenadier: m.goals.throw.grenadier,

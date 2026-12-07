@@ -1627,6 +1627,8 @@ mod throw;
 mod alarm;
 #[path = "play_alert.rs"]
 mod alert;
+#[path = "play_hide.rs"]
+mod hide;
 #[path = "play_hearing.rs"]
 mod hearing;
 #[path = "play_special_goals.rs"]
@@ -5955,6 +5957,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     alarm::test_hook(&player, &mut squad.0);
     // (#387) BF_TEST_HEARING's and BF_TEST_VISION's sensor values (play_hearing.rs)
     hearing::test_hooks(&mut squad.0);
+    // (#453) BF_TEST_REACH's gun reach (play_hide.rs)
+    hide::test_hooks(&mut squad.0);
     // (#419) the bio build-up's fall (FUN_00125210, from the character update at 0x11cf11)
     let bio_log = std::env::var("BF_BIO_LOG").is_ok();
     bio::tick(&mut player, dt, bio_log);
@@ -6049,6 +6053,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         if m.dead {
             // (#384: a brain stopped by death lets its cover point go, play_cover.rs `dead`)
             cover::dead(m, nav.graph.as_mut());
+            // (#453: GOAL_HIDE's end lets its point go too)
+            hide::dead(m, nav.graph.as_mut());
             continue;
         }
         // one out of the world yet, waiting for its spawn-trigger (#222): no AI and no step, its

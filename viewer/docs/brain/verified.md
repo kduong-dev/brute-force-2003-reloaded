@@ -5,6 +5,9 @@
 GOAL_ALERT and the fast pace ramp (#389, #434) are verified on [alert.md](alert.md) ("Verified"): take01's two alerters
 and take06's against their app clocks, the take09 and take08 dashes, and the regressions against main.
 
+GOAL_HIDE, GOAL_HIDE_SLOPPY and the event 93 (#453) are verified on [hide.md](hide.md) ("Verified"): the ticket's e13 repro,
+the staged posts on e34, and the regressions against main. No footage of the game's hide exists yet.
+
 **Hearing** (#387, [hearing.md](hearing.md): its table has the takes against the demo; the recipes are [test-hooks.md](test-hooks.md)'s,
 15 fps captures with BF_HEARING_LOG and BF_ALARM_LOG, the branch against main's exe b028004). todo/387-hearing's takes, staged on e23
 with the takes' Ugly (h_eef1a370) and the other mutants made deaf and blind: **take02 / 03's rule** the same yes / no for all eight

@@ -380,14 +380,15 @@ fn deliver_one(n: &Noise, at: Vec3, source: &str, squad: &mut [Player], hips: &[
     }
 }
 
-/// One BF_TEST_HEARING / BF_TEST_VISION entry: whose brain (its name, any case) and the value.
-struct Setting {
-    name: String,
-    value: f32,
+/// One BF_TEST_HEARING / BF_TEST_VISION entry: whose brain (its name, any case) and the value. BF_TEST_REACH (play_hide.rs) reads
+/// its entries the same way.
+pub struct Setting {
+    pub name: String,
+    pub value: f32,
 }
 
 /// The entries of a `<name>,<value>[;...]` hook.
-fn settings(key: &str) -> Vec<Setting> {
+pub fn settings(key: &str) -> Vec<Setting> {
     let Ok(v) = std::env::var(key) else { return vec![] };
     v.split(';').map(str::trim).filter(|e| !e.is_empty()).filter_map(|e| {
         let (name, value) = e.split_once(',')?;

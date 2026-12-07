@@ -705,13 +705,14 @@ pub fn step(u: &mut Player, l: &Loaded, game: &Game, dt: f32) -> Option<Scripted
             }
             u.enemy.queue(priority, event, face);
         } else if let Some(priority) = game.personality_entry(u.enemy.personality, event).map(|e| e.priority)
-            .filter(|&p| alert::holds(u).is_some_and(|a| a >= p))
+            .filter(|&p| goals::held(u).is_some_and(|a| a >= p))
         {
-            // (GOAL_ALERT's 26 holds the brain, #389: the damage events, 21 and -20.2 with the one-shot decay 86.86, aren't
-            // the queue's front at the step's end and go, FUN_0001b4b0's second pass; one without it waits)
+            // (GOAL_ALERT's 26 holds the brain, #389, and so does GOAL_HIDE's 27 while it runs, #453: the damage events, 21 and -20.2
+            // with the one-shot decay 86.86, aren't the queue's front at the step's end and go, FUN_0001b4b0's second pass; one
+            // without it waits)
             let one_shot = one_shot(game, u.enemy.personality, event);
             if log {
-                println!("t={:.2} {}: event {event} ({priority}) {}: GOAL_ALERT outranks it", u.sim_time, unit_name(u), if one_shot { "dropped" } else { "waits" });
+                println!("t={:.2} {}: event {event} ({priority}) {}: {} outranks it", u.sim_time, unit_name(u), if one_shot { "dropped" } else { "waits" }, goals::held_name(u));
             }
             if !one_shot {
                 u.enemy.queue(priority, event, face);
@@ -726,13 +727,14 @@ pub fn step(u: &mut Player, l: &Loaded, game: &Game, dt: f32) -> Option<Scripted
     // one over it is taken, the involuntary EVT_USER2 that ALERT's take waits for (`pending_over`; #389's review: the
     // queue waited for ALERT's take, the take for the queue)
     if !reacting(u) && !u.enemy.queued.is_empty() && !scripted {
-        let held = alert::holds(u);
+        let held = goals::held(u);
         if let Some(a) = held {
             let personality = u.enemy.personality;
+            let by = goals::held_name(u);
             let gone = settle(&mut u.enemy.queued, a, |event| one_shot(game, personality, event));
             if log {
                 for (p, event) in gone {
-                    println!("t={:.2} {}: event {event} ({p}) dropped: GOAL_ALERT outranks it", u.sim_time, unit_name(u));
+                    println!("t={:.2} {}: event {event} ({p}) dropped: {by} outranks it", u.sim_time, unit_name(u));
                 }
             }
         }

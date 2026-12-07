@@ -258,8 +258,8 @@ pub struct Node {
     /// a cover point's +0x64 bit 5 (its constructor FUN_000ec070 sets it, `| 0x33`): what its
     /// set-valid writes (FUN_00202ba0); true for the other kinds, which have none
     pub cover: bool,
-    /// a cover point's own record (`WorldPoint::cover`: its facing, cone and bits), None for the
-    /// other kinds (#384)
+    /// a cover point's or hide point's own record (`WorldPoint::cover`: its facing, cone and, for a cover
+    /// point, its bits), None for the other kinds (#384; the hide points' since #453)
     pub cover_point: Option<CoverPoint>,
     /// a cover point's +0x64 bit 6: a short dodge was taken from it (ATTACK_COVER's state 7 sets
     /// it, 0x30bf2, and FUN_00047b40 / FUN_00047d40 take no short dodge from it after); never
@@ -405,7 +405,7 @@ impl Graph {
                 links: if kind.is_some() { p.links.iter().filter_map(|n| by_name.get(n).copied()).collect() } else { vec![] },
                 state: if kind.is_some() { p.state } else { 0 },
                 cover: true,
-                cover_point: p.cover.filter(|_| kind == Some(kind::COVER)),
+                cover_point: p.cover.filter(|_| matches!(kind, Some(kind::COVER | kind::HIDE))),
                 dodged: false,
             }
         }).collect();

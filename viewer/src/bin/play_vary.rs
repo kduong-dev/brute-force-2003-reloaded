@@ -336,11 +336,13 @@ pub struct WalkFire {
 }
 
 /// What a frame of ATTACK_VARY past its approach comes to (`update`; play_goals.rs `fight` hands it
-/// on): a walk firing as it goes, a stand as the frame says, or the approach again.
+/// on): a walk firing as it goes, a stand as the frame says, the approach again, or the goal failed
+/// (its target beyond the held gun's reach and not approachable: EVT_DEBUG1 (93) posted, #453).
 pub enum Out {
     Walk(WalkFire),
     Stand(cover::Frame),
     Approach,
+    Failed,
 }
 
 /// What ATTACK_VARY reads of the character's brain and type this frame (`update`; play_brain.rs
@@ -358,11 +360,53 @@ pub struct Ctx<'a> {
     pub reach: f32,
     /// FUN_00023d00's distance: the two node positions (the hips) apart
     pub apart: f32,
+    /// the character has a brain that answers EVT_DEBUG1 (93): a level character's (`ctx`, play_brain.rs `think`). A test map NPC
+    /// (play_goals.rs `npc_fight`, no brain, no goal machine) sets it false, and its attack goals post and fail nothing for a
+    /// target beyond its gun's reach, as before #453
+    pub hides: bool,
+    /// the brain is a squad brain (brain+0x3c4 bit 8: FUN_00016ff0 sets it for a type with h_e78efbb2, `CharacterType::player_type`,
+    /// whichever side it is on). ATTACK_GUARD's and GUARD_CROUCH's start and update post EVT_DEBUG1 (93) only without it (0x319b3,
+    /// 0x31c05: `test ah, 1` on brain+0x3c4); GOAL_ATTACK's and ATTACK_VARY's posts test no such bit
+    pub squad: bool,
     /// its type's motions (type+0x1a8 bits 8, 10, 11 from its MOTION table, FUN_00130c50): a crouch
     /// (MT 6), the dodges (MT 15 / 16), the short dodges (MT 17 / 18)
     pub crouches: bool,
     pub dodges: bool,
     pub short_dodges: bool,
+}
+
+/// The held gun's reach for FUN_00023d00 (FUN_0001a760: `reticle::reach` of the weapon in hand, or BF_TEST_REACH's value when the hook
+/// names this character: play_hide.rs `test_reach`). **The demo's choice, not the game's:** a character with no gun in the demo's hand
+/// (its model not loaded yet, or no weapon built for it) has no reach to test (`f32::MAX`: the target is always within, so nothing
+/// posts 93 for it). The game's FUN_00023d00 answers "not within" (0) when both hand slots (FUN_0001a7e0's two items) are empty
+/// (0x23d16-0x23d36), which would make every target of a character with empty hands beyond its reach. The data has no fighter in that case:
+/// of its 542 placements five have no weapon of their own, Brutus's at m01_a (a NEUTRAL, with no enemy to attack) and four Shadoon heads
+/// (h_115268fc, hp 2, speed 0, scenery), so the gap shows nowhere the demo plays. The game also reads both hand slots (within when either
+/// gun reaches the target; a player type counts the second only while it has ammo, FUN_00023cd0), where the demo reads the one gun in hand.
+/// (FUN_0001a760's other two clauses are not modelled: 50.0 for a flagged call of FUN_0001a850 that FUN_00023d00
+/// never makes, and 0.0 for a gun of damage falloff mode 2 whose damage at the distance, amount x (1 - d / reach)^2, is under 1.0: the
+/// squad's Bower 20 is the only such gun in the data, h_fb124e6c, and no level character holds it.)
+pub fn gun_reach(m: &Player) -> f32 {
+    hide::test_reach(m).unwrap_or_else(|| m.loaded.as_ref().and_then(|l| l.weapons.get(m.weapon)).map_or(f32::MAX, |w| reticle::reach(m, &w.def)))
+}
+
+/// FUN_00023d00's verdict on a target whose node position (the hips) is `hips`, for the held gun: `Some((apart, reach))`
+/// when it is beyond it (the two node positions `apart` m off, over the gun's `reach`, `gun_reach`: the test
+/// of `Ctx::apart` and `Ctx::reach`; the game's FUN_0001a850 says "within" when the reach is at least the distance,
+/// 0x1a8f0-0x1a8ff), None when it is within it. A character with no gun in the demo's hand has no reach test and the target
+/// is always within (`gun_reach`: the demo's choice). The posts of event 93 (play_hide.rs) read it.
+pub fn beyond_reach(m: &Player, hips: Vec3) -> Option<(f32, f32)> {
+    let reach = gun_reach(m);
+    let apart = hips.distance(missile::root_point(m));
+    (apart > reach).then_some((apart, reach))
+}
+
+/// Whether ATTACK_GUARD's start and update (GUARD_CROUCH's calls the start) post EVT_DEBUG1 (93) about a target `apart` m off for a gun
+/// of `reach`: the brain's +0x3c4 bit 8 clear (`squad` false: 0x319b3, 0x31c05) and the target strictly beyond the reach (FUN_00023d00:
+/// within when the reach is at least the distance, 0x1a8f0-0x1a8ff). The two goals have no approachable test. `hides` is the demo's own
+/// gate: the level characters' (`Ctx::hides`), which the test-map NPCs don't have. play_goals.rs `fight`.
+pub fn guard_posts(hides: bool, squad: bool, apart: f32, reach: f32) -> bool {
+    hides && !squad && apart > reach
 }
 
 /// `Ctx` for `m` (`label` its name for the log) against `foe` with personality `personality`:
@@ -371,7 +415,7 @@ pub struct Ctx<'a> {
 pub fn ctx<'a>(m: &Player, game: &'a Game, personality: u32, can_fire: bool, foe: &Foe, label: &'a str) -> Ctx<'a> {
     let t = game.character_type(m.kind);
     let has = |mt: i64| enemies::has_motion(game, t, mt);
-    let reach = m.loaded.as_ref().and_then(|l| l.weapons.get(m.weapon)).map_or(f32::MAX, |w| reticle::reach(m, &w.def));
+    let reach = gun_reach(m);
     Ctx {
         label,
         game,
@@ -379,6 +423,8 @@ pub fn ctx<'a>(m: &Player, game: &'a Game, personality: u32, can_fire: bool, foe
         can_fire,
         reach,
         apart: foe.hips.distance(missile::root_point(m)),
+        hides: true,
+        squad: t.is_some_and(|t| t.player_type),
         crouches: has(enemies::MT_CROUCH),
         dodges: has(MT_DODGE_LEFT) || has(MT_DODGE_RIGHT),
         short_dodges: has(MT_DODGE_SHORT_LEFT) || has(MT_DODGE_SHORT_RIGHT),
@@ -509,11 +555,17 @@ pub fn update(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, cx: &Ctx, stando
     }
     let d = foe.at.distance(m.position);
     // (0x2d807-0x2d81b: in every state but the approach, a target beyond the held gun's reach starts
-    // the approach again when it may go; else the goal fails (EVT 0x5d, whose HIDE the demo hasn't):
-    // it stands)
-    if cx.apart >= cx.reach && !unreachable {
-        stand_up(m, cx, "its target beyond its gun's reach");
-        return Out::Approach;
+    // the approach again when it may go; else the goal fails, after it posts EVT_DEBUG1 (93, 0x2d94f),
+    // which `default` answers with GOAL_HIDE: play_hide.rs, #453)
+    if cx.apart > cx.reach {
+        if !unreachable {
+            stand_up(m, cx, "its target beyond its gun's reach");
+            return Out::Approach;
+        }
+        if cx.hides {
+            hide::post(m, foe.who, foe.hips, "ATTACK_VARY's update (0x2d94f)", cx.label);
+            return Out::Failed;
+        }
     }
     let mut moved: Option<Vec3> = None;
     for _ in 0..ROUNDS {
@@ -1056,5 +1108,16 @@ mod tests {
         assert!(within(look, Vec3::ZERO, Vec3::new(3.0, 5.0, -10.0), 20.0), "across only");
         assert!(!within(look, Vec3::ZERO, Vec3::new(10.0, 0.0, -10.0), 35.0), "45 degrees off");
         assert!(within(look, Vec3::ZERO, Vec3::new(10.0, 0.0, -10.0), 46.0));
+    }
+
+    /// ATTACK_GUARD's post of event 93 (#453's review): a brain out of the squad, the target strictly beyond the gun's reach (at the reach
+    /// it is within: FUN_0001a850's "reach at least the distance"); a squad type's brain (brain+0x3c4 bit 8) never, nor a test-map NPC.
+    #[test]
+    fn the_guard_goals_post_only_beyond_the_reach_and_out_of_the_squad() {
+        assert!(guard_posts(true, false, 40.01, 40.0));
+        assert!(!guard_posts(true, false, 40.0, 40.0), "at the reach is within");
+        assert!(!guard_posts(true, false, 12.0, 40.0));
+        assert!(!guard_posts(true, true, 90.0, 40.0), "a squad type's brain tests no reach there (0x319b3, 0x31c05)");
+        assert!(!guard_posts(false, false, 90.0, 40.0), "a test-map NPC has no hide");
     }
 }

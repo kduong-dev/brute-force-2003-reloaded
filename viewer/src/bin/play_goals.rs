@@ -252,6 +252,9 @@ pub struct Goals {
     /// EVT_FIRST_ENEMY_KNOWN queued and the GOAL_ALERT it draws, its timer B and the `alert` overlay (#389,
     /// play_alert.rs)
     pub alert: alert::State,
+    /// GOAL_HIDE and GOAL_HIDE_SLOPPY while they run, and the retry timer a start that found no point sets (#453,
+    /// play_hide.rs); the event 93 that draws them joins `alarm`'s queue
+    pub hide: hide::State,
     /// GOAL_ALERT erased the attack goal of a fight that goes on (#389, `attack_erased`): set from then until the fight's
     /// end (`fight_over`), through the fresh attack goal drawn after ALERT, so that `fight_ended` (play_brain.rs) runs
     /// `fight_over` even when the fight ends with no attack goal drawn (no contact left during ALERT or on a walk home
@@ -304,6 +307,8 @@ impl Goals {
     /// ai-trigger's push covers (play_ai_triggers.rs).
     pub fn now_name(&self) -> &'static str {
         if let Some(n) = self.alert.name() {
+            n
+        } else if let Some(n) = self.hide.name() {
             n
         } else if self.throw.running() {
             "THROW_GRENADE"
@@ -1031,7 +1036,8 @@ pub enum Act {
     /// (FUN_000377b0's pop: the goal's own event popped, FUN_000230d0 at 0x379ae, the target pick run
     /// and the queue taken at once, 0x37e3d-0x37e73; the demo's draw comes the next frame). ATTACK_VARY
     /// at its home area's edge with the target outward, and the pursuit over (the target found again);
-    /// it stands this frame
+    /// the target beyond the held gun's reach and not approachable, EVT_DEBUG1 (93) posted (#453); it
+    /// stands this frame
     Failed,
 }
 
@@ -1123,9 +1129,24 @@ pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, pursue:
         m.router.stop = None;
         // (the standing goals' start posts the call for help first of all, ATTACK_GUARD and GUARD_CROUCH at 0x31943: once
         // each time the goal starts, the approaching goals' being `Approach::Start` below; play_alarm.rs)
-        if !m.goals.called && matches!(goal, GOAL_ATTACK_GUARD | GOAL_ATTACK_GUARD_CROUCH) {
-            m.goals.called = true;
-            alarm::call(m, foe.who, "GOAL_ATTACK_GUARD's start", label);
+        if matches!(goal, GOAL_ATTACK_GUARD | GOAL_ATTACK_GUARD_CROUCH) {
+            // (a squad brain, brain+0x3c4 bit 8 (a type with h_e78efbb2, `vary::Ctx::squad`), tests neither: 0x319b3, 0x31c05)
+            let beyond = vary::guard_posts(vx.hides, vx.squad, vx.apart, vx.reach);
+            if !m.goals.called {
+                m.goals.called = true;
+                alarm::call(m, foe.who, "GOAL_ATTACK_GUARD's start", label);
+                // (0x319bb-0x319cc: not a squad brain and the target beyond the held gun's reach: EVT_DEBUG1 (93, `default`'s
+                // CANT_ATTACK, answered with GOAL_HIDE: play_hide.rs, #453); the start goes on)
+                if beyond {
+                    hide::post(m, foe.who, foe.hips, "ATTACK_GUARD's start (0x319cc)", label);
+                }
+            }
+            // (its update, 0x31bff-0x31c3c: with a target, not a squad brain and the target beyond the gun's reach, it posts 93
+            // again and fails: the attack goal is drawn again)
+            if beyond {
+                hide::post(m, foe.who, foe.hips, "ATTACK_GUARD's update (0x31c17)", label);
+                return Act::Failed;
+            }
         }
         return Act::Stands;
     };
@@ -1168,6 +1189,12 @@ pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, pursue:
             }
             Approach::Standing
         };
+        // (0x2e72f-0x2e755, 0x2ccc0-0x2ccf2: after the route attempt, the target beyond the held gun's reach and not
+        // approachable (FUN_00023ee0: the mark just set, or the one still running): EVT_DEBUG1 (93) is posted, `default`'s
+        // CANT_ATTACK, answered with GOAL_HIDE (play_hide.rs, #453); the start goes on)
+        if vx.hides && m.goals.approach == Approach::Standing && m.goals.unreachable > 0.0 && vx.apart > vx.reach {
+            hide::post(m, foe.who, foe.hips, if clamp { "GOAL_ATTACK's start (0x2e755)" } else { "ATTACK_VARY's start (0x2ccf2)" }, label);
+        }
     }
     if m.goals.approach == Approach::On {
         if d >= stop {
@@ -1216,6 +1243,13 @@ pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, pursue:
     }
     m.router.stop = None;
     if clamp {
+        // GOAL_ATTACK's update at its top (0x2eafb-0x2edc0), in every state but the approach (1) and an event point's route
+        // (3): the target beyond the held gun's reach and not approachable posts EVT_DEBUG1 (93) and fails; the goal is
+        // drawn again (play_hide.rs, #453). Approachable, the approach starts again (below)
+        if vx.hides && m.goals.unreachable > 0.0 && vx.apart > vx.reach {
+            hide::post(m, foe.who, foe.hips, "GOAL_ATTACK's update (0x2edc0)", label);
+            return Act::Failed;
+        }
         // GOAL_ATTACK's approach 2: on again once the target is beyond the stand-off and reachable
         // (0x2ef63; also when it's beyond the held gun's reach, FUN_00023d00, which the stand-off
         // covers: it's at most that reach)
@@ -1230,7 +1264,7 @@ pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, pursue:
     // ATTACK_VARY's state 2 and the behaviours it draws (play_vary.rs), the approach again from
     // there (state 2 with nothing due and the target beyond the stand-off, 0x2ddfa-0x2de2d, or any
     // state with it beyond the gun's reach, 0x2d807-0x2d81b)
-    match vary::update(m, g, &foe, vx, standoff, m.goals.unreachable > 0.0, dt) {
+    match vary::update(m, g.as_deref_mut(), &foe, vx, standoff, m.goals.unreachable > 0.0, dt) {
         vary::Out::Approach => {
             if log {
                 println!("t={:.2} brain {label}: its target {d:.1} m off (its stand-off {standoff:.1} m): approaches again", m.sim_time);
@@ -1240,6 +1274,13 @@ pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, pursue:
         }
         vary::Out::Walk(w) => Act::WalksFiring(w),
         vary::Out::Stand(f) => Act::Frame(f),
+        // (beyond the held gun's reach and not approachable: 93 posted by the update, 0x2d94f, and the goal failed)
+        vary::Out::Failed => {
+            if let Some(g) = g.as_deref_mut() {
+                routes::stop(m, g);
+            }
+            Act::Failed
+        }
     }
 }
 
@@ -1392,11 +1433,11 @@ fn pursue_walk(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, leash: &Leash, 
 /// pushed at priority 2 for GUARD_TIME s (FUN_00024540) and the goal it ran is done (+0x88 bit 1):
 /// it stands and fires meanwhile (ATTACK_GUARD's update with no route, FUN_00031b40), its attack
 /// goal started again after. True when pushed (the caller drops the route with the goal). Not while
-/// GOAL_ALERT runs (#389): the game would push it over ALERT and mark ALERT done, whose aftermath (its
-/// event consumed or drawn again) isn't traced; the demo re-routes ALERT's walk (the caller's
-/// `reroute`), so no guard outlives ALERT into the fight after it.
+/// GOAL_ALERT or GOAL_HIDE runs (#389, #453): the game would push it over them and mark them done, whose aftermath (the event
+/// consumed or drawn again) isn't traced; the demo re-routes their walks (the caller's `reroute`), so no guard outlives them
+/// into the fight after.
 pub fn stuck_guard(m: &mut Player) -> bool {
-    if !m.brain.as_ref().is_some_and(|b| !b.follows()) || alert::running(m) {
+    if !m.brain.as_ref().is_some_and(|b| !b.follows()) || alert::running(m) || hide::running(m) {
         return false;
     }
     let Some(target) = brain::target(m) else { return false };
@@ -1418,6 +1459,21 @@ pub fn stuck_guard(m: &mut Player) -> bool {
     true
 }
 
+/// The priority with which a goal of `u`'s brain holds the goal machine over the events under it (the damage events', the grenade
+/// throw's, `enemies::step`, play_throw.rs `take`): GOAL_ALERT's (26, its event queued or its goal running: #389) or
+/// GOAL_HIDE's (its event's 27 or 15.1 while it runs: #453), the higher. None when neither.
+pub fn held(u: &Player) -> Option<f32> {
+    match (alert::holds(u), hide::holds(u)) {
+        (Some(a), Some(h)) => Some(a.max(h)),
+        (a, h) => a.or(h),
+    }
+}
+
+/// The goal `held` speaks of, for the log: GOAL_HIDE when it holds at least as high as ALERT does, else GOAL_ALERT.
+pub fn held_name(u: &Player) -> &'static str {
+    if hide::holds(u).is_some_and(|h| alert::holds(u).is_none_or(|a| h >= a)) { "GOAL_HIDE" } else { "GOAL_ALERT" }
+}
+
 /// ATTACK_GUARD's time for a frame of `dt` s (`stuck_guard`): true while it stands guard.
 pub fn guarding(m: &mut Player, dt: f32) -> bool {
     if m.goals.guard <= 0.0 {
@@ -1425,6 +1481,12 @@ pub fn guarding(m: &mut Player, dt: f32) -> bool {
     }
     m.goals.guard = (m.goals.guard - dt).max(0.0);
     true
+}
+
+/// The stuck handling's ATTACK_GUARD fails (its update posts EVT_DEBUG1 for a target beyond the held gun's reach and returns
+/// failed, 0x31c17: play_hide.rs, #453): its time is cut short, so the attack goal that ran under it starts again next frame.
+pub fn guard_failed(m: &mut Player) {
+    m.goals.guard = 0.0;
 }
 
 /// One frame of a test map NPC set to fight (no brain, `npc_ai` its stand and fire): its
@@ -1514,7 +1576,8 @@ pub fn npc_fight(m: &mut Player, game: &Game, everyone: &[follow::Lead], g: Opti
         restart::Out::Popped => m.goals.restart_attack(),
     }
     let (standoff, near) = (standoff(m, game), near_bound(m, game));
-    let vx = vary::ctx(m, game, personality, can_fire, &foe, &label);
+    // (no brain to answer EVT_DEBUG1: its attack goals post and fail nothing, as before #453)
+    let vx = vary::Ctx { hides: false, ..vary::ctx(m, game, personality, can_fire, &foe, &label) };
     match fight(m, g, goal, foe, false, &Leash::default(), standoff, near, &label, &vx, dt) {
         Act::Walks => {
             // (its aim the way it goes while it moves: `npc_ai` turns its "camera" to `Npc::face`)
