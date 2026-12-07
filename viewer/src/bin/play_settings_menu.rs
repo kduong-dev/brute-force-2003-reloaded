@@ -333,7 +333,8 @@ const WINDOW_MODE: Row = Row { label: Say::Demo("Window Mode:"), control: Contro
 /// Resolution (#509): `Video::staged`'s `resolution`, a window's sizes or the monitor's video modes in
 /// fullscreen (`Video::size_choices`); the monitor's own size, unchangeable, in borderless.
 const RESOLUTION: Row = Row { label: Say::Demo("Resolution:"), control: Control::Video(Field::Size), about: &[] };
-/// Monitor (#509): `Video::staged`'s `monitor`, by number and the system's name (`MonitorInfo::label`).
+/// Monitor (#509): `Video::staged`'s `monitor`: AUTO first (the default: the monitor the window is on), then the monitors by
+/// number and the system's name (`MonitorInfo::label`).
 const MONITOR: Row = Row { label: Say::Demo("Monitor:"), control: Control::Video(Field::Monitor), about: &[] };
 /// VSync (#509): `Settings::vsync`, applied at once (play_video.rs `present`).
 const VSYNC: Row = Row {
@@ -778,6 +779,17 @@ fn store(settings: &mut ResMut<Settings>, next: Settings) -> bool {
     true
 }
 
+/// A on Window Mode, Resolution or Monitor (`act`), and the reset's staging of the defaults (`reset`): applies the staged choice
+/// (`Video::request`: the box asks to keep what moves the window), and puts a choice the window shows already (AUTO for the
+/// monitor it is on, or that monitor by number: `Requested::Saved`) into `settings` at once, with no box. What `request` said.
+fn confirm(video: &mut Video, settings: &mut Settings) -> Requested {
+    let answer = video.request();
+    if answer == Requested::Saved {
+        video.write_to(settings);
+    }
+    answer
+}
+
 /// A row's value a step to the left or right (Left / Right, a spinner's arrows): the change sound
 /// if it changed (0x109e20 and 0x10c410 send h_19a23a18 / h_ebf26601: h_1dffc5a1). The Video tab's
 /// Window Mode, Resolution and Monitor only stage the choice (`Video::staged`: A applies it, `act`);
@@ -866,15 +878,16 @@ fn reset(settings: &mut ResMut<Settings>, video: &mut ResMut<Video>, tab: usize)
     let next = reset_tab(settings, tab);
     store(settings, next);
     // (the Video tab's window rows are tried like any change: the defaults are staged and applied, and the
-    // box asks to keep them; with nothing different from what the window shows, nothing happens)
+    // box asks to keep them; with nothing different from what the window shows, nothing happens, and a default
+    // the window shows already, AUTO for the monitor it is on, is kept at once)
     if TABS[tab].rows.iter().any(|r| matches!(r.control, Control::Video(f) if f.is_tried())) {
         let defaults = Shown::of(&Settings::default());
         if video.staged != defaults {
             video.stage(defaults);
         }
-        if video.differs() {
-            video.request();
-        }
+        let mut next = (**settings).clone();
+        confirm(video, &mut next);
+        store(settings, next);
     }
 }
 
@@ -904,14 +917,14 @@ fn reset_tab(settings: &Settings, tab: usize) -> Settings {
 fn act(commands: &mut Commands, sfx: &Sfx, settings: &mut ResMut<Settings>, video: &mut ResMut<Video>, row: &Row) {
     match row.control {
         Control::Spinner { .. } => step_value(commands, sfx, settings, video, row, 1),
-        // (Window Mode, Resolution and Monitor: A applies the three rows' choices and asks to keep them; with
-        // nothing to try, the error sound. Frame Cap steps on, as a spinner)
+        // (Window Mode, Resolution and Monitor: A applies the three rows' choices and asks to keep them; a choice the
+        // window shows already, AUTO for the monitor it is on, is kept at once, with no box; with nothing to do, the
+        // error sound. Frame Cap steps on, as a spinner)
         Control::Video(field) if field.is_tried() => {
-            if video.differs() && video.request() == Requested::Asking {
-                play(commands, sfx, SND_SELECT);
-            } else {
-                play(commands, sfx, SND_ERROR);
-            }
+            let mut next = (**settings).clone();
+            let answer = confirm(video, &mut next);
+            store(settings, next);
+            play(commands, sfx, if answer == Requested::Nothing { SND_ERROR } else { SND_SELECT });
         }
         Control::Video(_) => step_value(commands, sfx, settings, video, row, 1),
         Control::Slider { .. } => play(commands, sfx, SND_ERROR),
@@ -1174,7 +1187,7 @@ fn fit_word(word: &str, width: f32, record: &Record) -> String {
 }
 
 /// The word a Video row shows for its value (`row_nodes`): Window Mode's, the staged resolution as "1280 x 720"
-/// (the monitor's own in borderless), the staged monitor by number and name, Frame Cap's "60 FPS" or OFF.
+/// (the monitor's own in borderless), the staged monitor by number and name or AUTO, Frame Cap's "60 FPS" or OFF.
 /// Kept between the spinner's arrows (`fit_word`).
 fn video_word(field: Field, video: &Video, settings: &Settings, record: &Record) -> String {
     let word = match field {
@@ -1183,6 +1196,7 @@ fn video_word(field: Field, video: &Video, settings: &Settings, record: &Record)
             let (w, h) = if video.staged.mode == WindowMode::Borderless { video.size_choices().first().copied().unwrap_or(video.staged.resolution) } else { video.staged.resolution };
             format!("{w} x {h}")
         }
+        Field::Monitor if video.staged.monitor.is_none() => "AUTO".to_string(),
         Field::Monitor => {
             let at = video.staged_monitor();
             video.monitors().get(at).map_or("-".to_string(), |m| m.label(at))
@@ -1206,13 +1220,21 @@ fn video_about(field: Field, video: &Video) -> String {
             WindowMode::Borderless => "A borderless window is as big as its monitor.".to_string(),
             WindowMode::Fullscreen => "One of the video modes the monitor has.".to_string(),
         },
-        Field::Monitor => match video.monitors().get(video.staged_monitor()) {
-            Some(m) => format!("The monitor the game is shown on: {}, {} x {}.", m.name.trim_start_matches(r"\\.\"), m.size.x, m.size.y),
-            None => "The monitor the game is shown on.".to_string(),
+        Field::Monitor => match (video.monitors().get(video.staged_monitor()), video.staged.monitor) {
+            (Some(m), None) => format!("AUTO: the monitor the window is on ({}, {} x {}).", m.name.trim_start_matches(r"\\.\"), m.size.x, m.size.y),
+            (Some(m), Some(_)) => format!("The monitor the game is shown on: {}, {} x {}.", m.name.trim_start_matches(r"\\.\"), m.size.x, m.size.y),
+            (None, None) => "AUTO: the monitor the window is on.".to_string(),
+            (None, Some(_)) => "The monitor the game is shown on.".to_string(),
         },
         Field::Cap => String::new(),
     };
-    let then = if video.differs() { "Press A to try the choices made on Window Mode, Resolution and Monitor." } else { "A tries the choices made on these three rows, then asks whether to keep them." };
+    let then = if video.moves() {
+        "Press A to try the choices made on Window Mode, Resolution and Monitor."
+    } else if video.differs() {
+        "Press A to keep the choice made here: the window stays as it is."
+    } else {
+        "A tries the choices made on these three rows, then asks whether to keep them."
+    };
     format!("{base}\n{then}")
 }
 
@@ -1963,6 +1985,40 @@ mod tests {
         assert_eq!(reset_tab(&moved, 2), Settings { hud: true, ..moved.clone() });
     }
 
+    /// A on the window rows: a choice that moves the window asks (the box) and leaves the settings, one the window shows already (AUTO for
+    /// the monitor it is on, or that monitor by number) is kept at once and written into the settings with no box, nothing staged does
+    /// nothing; and AUTO is a choice that can be made again after a monitor (the product owner's decision of 2026-12-07).
+    #[test]
+    fn a_on_a_choice_the_window_shows_already_saves_it_without_a_box() {
+        let mut video = Video::new(&Settings::default(), None, false);
+        video.set_monitors(vec![screen(r"\\.\DISPLAY1", (1920, 1080), 0), screen(r"\\.\DISPLAY2", (2560, 1440), 1920)]);
+        let mut settings = Settings::default();
+        assert_eq!(confirm(&mut video, &mut settings), Requested::Nothing, "nothing staged");
+        // the Monitor row: AUTO, then the first monitor, which the window is on
+        let next = video.staged_after(Field::Monitor, 1).expect("a step");
+        video.stage(next);
+        assert_eq!((next.monitor, video.moves(), video.differs()), (Some(0), false, true));
+        assert_eq!(confirm(&mut video, &mut settings), Requested::Saved);
+        assert_eq!((settings.monitor, video.asking(), video.differs()), (Some(0), false, false));
+        assert_eq!(confirm(&mut video, &mut settings), Requested::Nothing, "a second A");
+        // AUTO again (a step back from the first monitor): kept the same way
+        let back = video.staged_after(Field::Monitor, -1).expect("a step back");
+        video.stage(back);
+        assert_eq!((back.monitor, video.moves(), video.differs()), (None, false, true));
+        assert_eq!(confirm(&mut video, &mut settings), Requested::Saved);
+        assert_eq!(settings.monitor, None);
+        // the second monitor, two steps on: the window moves, the box asks, the settings wait for the answer
+        for _ in 0..2 {
+            let next = video.staged_after(Field::Monitor, 1).expect("a step on");
+            video.stage(next);
+        }
+        assert_eq!((video.staged.monitor, video.moves()), (Some(1), true));
+        assert_eq!(confirm(&mut video, &mut settings), Requested::Asking);
+        assert_eq!((settings.monitor, video.asking()), (None, true));
+        video.keep(&mut settings);
+        assert_eq!(settings.monitor, Some(1));
+    }
+
     /// A monitor for the rows' words: `name`, `w` x `h`, at 100%, two video modes.
     fn screen(name: &str, (w, h): (u32, u32), x: i32) -> video::MonitorInfo {
         let mode = |s: (u32, u32)| bevy::window::VideoMode { physical_size: UVec2::new(s.0, s.1), bit_depth: 32, refresh_rate_millihertz: 60_000 };
@@ -1981,7 +2037,10 @@ mod tests {
         video.set_monitors(vec![screen(r"\\.\DISPLAY1", (1920, 1080), 0), screen("An Unreasonably Long Monitor Name From Some Vendor", (2560, 1440), 1920)]);
         let word = |f: Field, v: &Video, s: &Settings| video_word(f, v, s, record);
         assert_eq!((word(Field::Mode, &video, &settings), word(Field::Size, &video, &settings)), ("WINDOWED".to_string(), "1280 x 720".to_string()));
+        assert_eq!(word(Field::Monitor, &video, &settings), "AUTO", "the default: the monitor the window is on, not a monitor's name");
+        video.staged.monitor = Some(0);
         assert_eq!(word(Field::Monitor, &video, &settings), "1: DISPLAY1");
+        video.staged.monitor = None;
         assert_eq!(word(Field::Cap, &video, &settings), "OFF");
         settings.frame_cap = 144;
         assert_eq!(word(Field::Cap, &video, &settings), "144 FPS");
@@ -2004,7 +2063,12 @@ mod tests {
         let mut video = Video::new(&Settings::default(), None, false);
         video.set_monitors(vec![screen(r"\\.\DISPLAY2", (1920, 1080), 0)]);
         assert_eq!(video_about(Field::Mode, &video), "Play in a window of the size set below.\nA tries the choices made on these three rows, then asks whether to keep them.");
+        assert!(video_about(Field::Monitor, &video).starts_with("AUTO: the monitor the window is on (DISPLAY2, 1920 x 1080)."));
+        // a monitor picked, the window on it already: a choice to keep, not one to try
+        video.staged.monitor = Some(0);
         assert!(video_about(Field::Monitor, &video).starts_with("The monitor the game is shown on: DISPLAY2, 1920 x 1080."));
+        assert_eq!(video_about(Field::Monitor, &video).lines().nth(1), Some("Press A to keep the choice made here: the window stays as it is."));
+        video.staged.monitor = None;
         video.staged.mode = WindowMode::Fullscreen;
         assert_eq!(video_about(Field::Size, &video).lines().next(), Some("One of the video modes the monitor has."));
         assert_eq!(video_about(Field::Size, &video).lines().nth(1), Some("Press A to try the choices made on Window Mode, Resolution and Monitor."));

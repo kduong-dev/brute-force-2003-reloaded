@@ -33,7 +33,7 @@ behaviour):
 
   | Row | Under `BF_BACKGROUND` |
   |---|---|
-  | Window Mode, Resolution, Monitor | **never applied to the window**: they change the window's mode, size and place after it was shown, which is exactly what makes winit hide the window `show_window` showed behind its back (the "hide it for good" above). The rows, the "Keep these settings?" box and its countdown run on the state alone, the window's component is left as it was made, and `BF_VIDEO_LOG=1` says `not applied to the window: BF_BACKGROUND (the state is as if it were)`. Nor does the state follow the window if someone drags it. The same under `BF_CAPTURE`, whose frames must be the build's own |
+  | Window Mode, Resolution, Monitor | **never applied to the window**: they change the window's mode, size and place after it was shown, which is exactly what makes winit hide the window `show_window` showed behind its back (the "hide it for good" above). The rows, the "Keep these settings?" box and its countdown run on the state alone, the window's component is left as it was made, and `BF_VIDEO_LOG=1` says `not applied to the window: BF_BACKGROUND (the state is as if it were)`. Nor does the state follow the window if someone drags it, and **what the player does to the window is never remembered** (the saved `window_position` isn't read either, so the window is made where the hooks put it, and nothing is saved about its place or size). The same under `BF_CAPTURE`, whose frames must be the build's own |
   | VSync | **applied**: the window's present mode, which is not a winit window call, so nothing is hidden |
   | Frame Cap | **applied**: the demo's own sleep at the end of the frame (`BF_FRAME_CAP=30 BF_VIDEO_LOG=1` prints the frames drawn a second, which is how a cap is measured in a background run) |
   | Brightness | **applied**: a render pass on the 3D view |
@@ -42,7 +42,7 @@ behaviour):
   background run has is the defaults and what its hooks and `BF_SETTINGS` give, and nothing it does is saved
   to the player's file. A **capture** (`BF_CAPTURE`) gets neither VSync nor the frame cap (its frames and their
   pace are the capture's own, #240), but it does get brightness (`BF_BRIGHTNESS`). A saved window mode,
-  size and monitor aren't read in a run with no file; with `BF_SETTINGS=<file>` the file's are read, the
+  size, monitor and place aren't read in a run with no file; with `BF_SETTINGS=<file>` the file's are read (the place not: a window put at a place as it is made is the player's, not a hook's), the
   start's checks run and warn of a monitor or a mode that isn't there, and the window is still made as
   `play_background.rs` makes it. To see the demo at another size in a run like this,
   **`BF_WINDOW_SIZE=<w>x<h>`** gives the window that size when it is made (`BF_WINDOW_SIZE=1920x1080`,

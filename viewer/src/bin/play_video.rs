@@ -38,21 +38,44 @@
 //! frame's steps (`Video::start` plans from the size it was made at, not from the fitted one): it
 //! shows oversized for the frames before the first `Update`. A window made hidden and shown after the
 //! start would not, but that is a change of every start that can't be tried without a focused window.
+//! A windowed window is made **at its remembered place** (`Settings::window_position`, physical
+//! pixels, in `Window::position` as the window is made: a change made later is what the background
+//! mode's window must not have), and the first frame checks that the place is on a monitor, and on the
+//! pinned one if the Monitor row has one: if not, a warning and the window is centred on its monitor, the
+//! file left as it is. A borderless or fullscreen window whose monitor is AUTO is made borderless on the
+//! primary monitor (the monitors aren't known), and the first frame opens it on the monitor the
+//! remembered place is on (`Video::start`), so it shows on the primary one for the frames before.
+//!
+//! **The Monitor row** is AUTO, then the monitors by number (the product owner's decision of 2026-12-07).
+//! AUTO is the default (`"auto"` in the file): the monitor the window is on, and at the next start the
+//! one it was last on (a windowed window's place says it; a borderless or fullscreen one is saved with a
+//! place on its monitor, `Video::write_to`). A monitor picked on the row is a pin: the window opens there,
+//! and follows a drag to another monitor. A pick the window already shows (AUTO for the monitor it is on,
+//! or that monitor by number) has nothing to try: A keeps it at once, with no box (`Requested::Saved`).
 //!
 //! **A window the player moves or resizes** (`watch`, `Video::track`): while the window is windowed, no
 //! box is up and no step is queued, the state follows the window's own size and monitor (what the
 //! player dragged or pulled), and its place (`Video::at`). So the rows show the window as it is
 //! (when nothing is staged), A has nothing to try after a drag, B and the countdown bring the old
-//! window back where it was (its monitor, its place, its size: `Pending::at`), and what is kept
-//! on another monitor is saved on it (`Video::keep`).
+//! window back where it was (its monitor, its place, its size: `Pending::at`), and the Monitor row's pin
+//! follows the window to the monitor it is dragged to. The screen is made again from this at most four
+//! times a second while a window is pulled (`MARK_EVERY`), not with each frame of the pull.
+//!
+//! **What the player did to the window is remembered** (the product owner's decision of 2026-12-07;
+//! `Video::remembered`, `remember`): a window moved or pulled by hand, or put elsewhere by a kept change,
+//! goes into the settings with no box, once it has been still for a second (`REMEMBER_AFTER`; the file
+//! is written at most once a second as well) or as the demo ends (`flush_on_exit`): its size
+//! (`resolution`), its place (`window_position`) and, when the Monitor row is on a monitor, that monitor.
+//! Only while the window is windowed and the file says windowed, and never in a test run, a capture or the
+//! background mode: a run that changes nothing of its window saves nothing about it.
 //!
 //! **Never under `BF_BACKGROUND` or `BF_CAPTURE`** (`dry`): the window is made as
 //! play_background.rs makes it, a window on the hooks' monitor (`BF_WINDOW_MONITOR`) of the hook's
-//! size (`BF_WINDOW_SIZE`), and nothing is changed afterwards (winit hides a window that
-//! play_background.rs showed behind its back if its mode changes: that file's `show_window`). The
-//! rows and the box still work, on the state alone, so they can be driven and captured with
-//! `BF_MENU_PRESS`; the log says "not applied". A capture also gets neither VSync nor the frame cap,
-//! so its frames and their pace are the capture's own (#240).
+//! size (`BF_WINDOW_SIZE`), at no remembered place, and nothing is changed afterwards (winit hides a
+//! window that play_background.rs showed behind its back if its mode changes: that file's
+//! `show_window`). The rows and the box still work, on the state alone, so they can be driven and
+//! captured with `BF_MENU_PRESS`; the log says "not applied". A capture also gets neither VSync nor the
+//! frame cap, so its frames and their pace are the capture's own (#240).
 //!
 //! The frame cap is a sleep of the demo's own at the end of the frame (`Limiter`, `limit`): a sleep
 //! up to the last 1.5 ms of the wait, then a spin, so a 144 Hz cap isn't 15 ms granular; behind by a
@@ -70,10 +93,10 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::window::{Monitor, MonitorSelection, PresentMode, PrimaryMonitor, PrimaryWindow, VideoMode, VideoModeSelection, WindowMode as Mode, WindowPosition,
-                   WindowResolution};
+                   WindowResizeConstraints, WindowResolution};
 
 use super::background;
-use super::settings::{Settings, WindowMode, MIN_FRAME_CAP, MIN_WINDOW};
+use super::settings::{self, Settings, WindowMode, MIN_FRAME_CAP, MIN_WINDOW};
 
 /// How long the "Keep these settings?" box waits for an answer before the old settings come back:
 /// the ticket's 15 s (the product owner's decision of 2026-12-06; the demo's own, as the game has none).
@@ -104,10 +127,27 @@ const MIN_MODE: (u32, u32) = MIN_WINDOW;
 const WINDOW_MARGIN: u32 = 80;
 
 /// The frame caps the row goes through after OFF, frames a second (the demo's own): 30 is the console's
-/// own pace (FUN_00068340's device runs 30 frames a second, 25 on a PAL console without 60 Hz), then
-/// the usual monitors' rates. A value of the settings file that isn't among them is listed too, in
-/// its place (`cap_choices`).
+/// own pace (FUN_00068340's device runs 30 frames a second; its PAL 25 is deliberately not offered, see
+/// `MIN_FRAME_CAP`), then the usual monitors' rates. A value of the settings file that isn't among them is
+/// listed too, in its place (`cap_choices`).
 pub const CAPS: [u32; 6] = [MIN_FRAME_CAP, 60, 90, 120, 144, 240];
+
+/// How long the window must have been still (nothing moved or pulled it) before what the player did to it
+/// goes into the settings (`Video::remembered`): a second, the demo's own and a guess at "the player has let
+/// go": a drag is a stream of moves, and the file is written at most once a second anyway
+/// (`settings::WRITE_EVERY`), so a shorter wait would not save more.
+const REMEMBER_AFTER: f64 = 1.0;
+
+/// The most often `Video` is marked changed, in seconds, while the window is being pulled: four times a
+/// second, the demo's own. A pull changes the window's size every frame, and the front end makes the OPTIONS
+/// screen again each time `Video` changes (play_menu.rs `build`), so each frame of a pull remade it (#509's review).
+const MARK_EVERY: f64 = 0.25;
+
+/// How far in from a window's top left, in physical pixels, the point is that must be on a monitor for a place
+/// to count as on it (`title_point`): to the right of the corner and a little down, where the title bar is.
+/// The corner itself isn't used: a window against a monitor's edge can have its outer corner a few pixels off it.
+/// The demo's own choice.
+const TITLE_INSET: IVec2 = IVec2::new(32, 16);
 
 /// The last of a frame's wait, which the limiter spins instead of sleeping (`Limiter::pace`): a thread's
 /// sleep ends when the system's timer next ticks, which can be a millisecond or more after the time
@@ -124,7 +164,8 @@ pub struct Shown {
     /// the window's logical size (windowed), the video mode's physical size (fullscreen); borderless
     /// is the monitor's own and keeps the last size picked
     pub resolution: (u32, u32),
-    /// the monitor, 0 for the first the system lists, none for wherever the window is
+    /// the monitor, 0 for the first the system lists; none is AUTO, the Monitor row's first choice and the
+    /// default: wherever the window is, and at the next start wherever it was last
     pub monitor: Option<u32>,
 }
 
@@ -418,6 +459,10 @@ pub enum Requested {
     Nothing,
     /// they were applied, and the box asks whether to keep them
     Asking,
+    /// they differ from what the settings have only in what the window can't show (AUTO, or the monitor
+    /// the window is on by number): nothing to try, so no box; they were kept at once and the caller puts them
+    /// into the settings (`Video::write_to`)
+    Saved,
 }
 
 /// Which of the Video tab's rows has its choices from the window and the monitors rather than from
@@ -428,7 +473,7 @@ pub enum Field {
     Mode,
     /// Resolution: a window's sizes, the monitor's modes in fullscreen (staged)
     Size,
-    /// Monitor: the monitors by name (staged)
+    /// Monitor: AUTO, then the monitors by name (staged)
     Monitor,
     /// Frame Cap: OFF and `CAPS` (`Settings::frame_cap`, at once)
     Cap,
@@ -467,7 +512,8 @@ pub struct Video {
     queue: VecDeque<(u32, Vec<Step>)>,
     /// the monitors now (`watch`)
     monitors: Vec<MonitorInfo>,
-    /// the monitor the window is on, or the primary one before it has a place (`watch`)
+    /// the monitor the window is on (`watch`): the one its centre is on, the last it was on when it has no place
+    /// (a window minimised), the primary one before it has had a place
     current: usize,
     /// where the window's top left is (physical pixels) as `watch` last saw it while the window was the
     /// player's to move (windowed, no box, nothing queued), for B (`Pending::at`)
@@ -485,6 +531,31 @@ pub struct Video {
     log: bool,
     /// seconds since the start (the log's time)
     clock: f64,
+    /// the place the settings remembered at the start (`Settings::window_position`): none in a dry run, with
+    /// `BF_WINDOW_MONITOR` set (`uses_place`) or if the file has none. Where a windowed window was made, and
+    /// which monitor a borderless or fullscreen one on AUTO opens on
+    place: Option<IVec2>,
+    /// whether this run saves what the player does to the window (`remembered`): one that changes its window and
+    /// isn't a test run (`plugin`)
+    remember: bool,
+    /// something the player did to the window (moved, pulled, or a kept change that put it elsewhere) that the
+    /// settings don't have yet (`remembered` puts it there)
+    unsaved: bool,
+    /// the clock (`clock`'s seconds) at the last such change: `remembered` waits `REMEMBER_AFTER` from it, so a drag
+    /// that goes on writes nothing
+    changed_at: f64,
+    /// whether `watch` has found the window the player's to move once: the place it sees then is the window's as it
+    /// starts, not a move of the player's
+    baselined: bool,
+    /// whether the window has had a place: with none after that (a window minimised) `current` stays where it was
+    placed_once: bool,
+    /// whether `watch` found the window the player's to move (`idle`) at its last frame, for `remembered`
+    watching: bool,
+    /// the state changed (`track`) since `Video` was last marked changed, which the front end's screen is made again
+    /// for: `watch` marks it at most every `MARK_EVERY`
+    stale: bool,
+    /// the real clock (`Time<Real>`) at the last mark (negative infinity before the first)
+    marked: f64,
 }
 
 impl Video {
@@ -494,8 +565,17 @@ impl Video {
         let shown = Shown::of(settings);
         let window_size = if shown.mode == WindowMode::Fullscreen { Settings::default().resolution } else { shown.resolution };
         let full_size = (shown.mode == WindowMode::Fullscreen).then_some(shown.resolution);
+        let place = if uses_place(dry) { settings.window_position.map(|(x, y)| IVec2::new(x, y)) } else { None };
         Video { staged: shown, applied: created, rows: shown, window_size, full_size, pending: None, queue: VecDeque::new(), monitors: vec![], current: 0,
-                at: None, booted: false, created, saved: shown, dry, log, clock: 0.0 }
+                at: None, booted: false, created, saved: shown, dry, log, clock: 0.0, place, remember: false, unsaved: false, changed_at: 0.0, baselined: false,
+                placed_once: false, watching: false, stale: false, marked: f64::NEG_INFINITY }
+    }
+
+    /// Makes the run save what the player does to the window (`remembered`), if it may: `plugin` asks for it in a run
+    /// that isn't a test run, and a dry run never does (it changes nothing of its window).
+    pub fn remembering(mut self, on: bool) -> Video {
+        self.remember = on && self.dry.is_none();
+        self
     }
 
     /// Says something with `BF_VIDEO_LOG` on: "video: t 3.40: ...".
@@ -515,9 +595,15 @@ impl Video {
         self.pending.map_or(0, |p| p.shown)
     }
 
-    /// Whether the rows hold a choice the window doesn't show yet.
-    pub fn differs(&self) -> bool {
+    /// Whether the rows hold a choice that would change the window: A tries it (`request`).
+    pub fn moves(&self) -> bool {
         resolve(self.staged, &self.monitors, self.current).0 != self.applied
+    }
+
+    /// Whether the rows hold a choice A has something to do with: one that would change the window (`moves`), or one
+    /// the window shows already but the settings don't have (AUTO for the monitor it is on, or the other way round).
+    pub fn differs(&self) -> bool {
+        self.moves() || self.staged != self.rows
     }
 
     /// The monitors, for the rows' words.
@@ -553,9 +639,10 @@ impl Video {
     }
 
     /// The rows' choice of the staged display after a step on `field` (-1 or 1), none if the step
-    /// changes nothing (borderless has one size; one monitor): the rows only stage it, A applies it
-    /// (`request`). A new mode or monitor brings the resolution to one the monitor has (fullscreen:
-    /// the monitor's own size if the old one is no mode of it; a window: one that fits it).
+    /// changes nothing (borderless has one size): the rows only stage it, A applies it
+    /// (`request`). The Monitor row goes AUTO, the monitors by number, round to AUTO again. A new mode or
+    /// monitor brings the resolution to one the monitor has (fullscreen: the monitor's own size if the old
+    /// one is no mode of it; a window: one that fits it).
     pub fn staged_after(&self, field: Field, dir: i32) -> Option<Shown> {
         let mut next = self.staged;
         match field {
@@ -573,11 +660,11 @@ impl Video {
                 }
             }
             Field::Monitor => {
-                if self.monitors.len() < 2 {
-                    return None;
-                }
-                let at = self.staged_monitor() as i32;
-                next.monitor = Some((at + dir).rem_euclid(self.monitors.len() as i32) as u32);
+                // (AUTO first, then the monitors by number; a pin on a monitor the system no longer has counts as the last)
+                let all = self.monitors.len() as i32;
+                let at = next.monitor.map_or(0, |n| (n as i32 + 1).min(all));
+                let to = (at + dir).rem_euclid(all + 1);
+                next.monitor = (to > 0).then(|| to as u32 - 1);
             }
             Field::Cap => return None,
         }
@@ -606,12 +693,19 @@ impl Video {
     }
 
     /// A on one of the three rows: applies the staged choice to the window and asks whether to keep
-    /// it (`Requested::Asking`); `Nothing` when it is what the window shows already. The settings
-    /// don't change until `keep`.
+    /// it (`Requested::Asking`); `Nothing` when it is what the window and the rows have already. The settings
+    /// don't change until `keep`. A choice the window shows already but the rows don't have (AUTO for the
+    /// monitor it is on, or the other way round) has nothing to try: it is kept at once (`Requested::Saved`).
     pub fn request(&mut self) -> Requested {
         let (target, notes) = resolve(self.staged, &self.monitors, self.current);
         if target == self.applied {
-            return Requested::Nothing;
+            if self.staged == self.rows {
+                return Requested::Nothing;
+            }
+            self.say(&format!("kept without asking: the window shows {} already", describe(&self.staged, &self.monitors)));
+            self.rows = self.staged;
+            self.saved = self.staged;
+            return Requested::Saved;
         }
         for note in &notes {
             self.say(&format!("note: {note}"));
@@ -654,21 +748,40 @@ impl Video {
         }
     }
 
-    /// A in the box: the choice stays, and goes into the settings (where the file saves it). A borderless or a
-    /// fullscreen window is saved on the monitor it was confirmed on, though the Monitor row was left on "wherever
-    /// it is" (else the next start would open it on the primary one); a window the player didn't give a monitor
-    /// stays "auto" in the file, as the row had it.
+    /// A in the box: the choice stays, and goes into the settings (where the file saves it): `write_to`.
     pub fn keep(&mut self, settings: &mut Settings) {
         let Some(_) = self.pending.take() else { return };
         self.say("kept: the player pressed A");
-        let mut kept = self.staged;
-        if kept.mode != WindowMode::Windowed {
-            kept.monitor = self.applied.monitor.or(kept.monitor);
+        self.rows = self.staged;
+        self.saved = self.staged;
+        self.write_to(settings);
+    }
+
+    /// Puts the choices the rows have kept (`rows`: after `keep` or a `Requested::Saved`) into `settings`, which the
+    /// file saves. AUTO stays "auto" in the file (the product owner's decision of 2026-12-07: it is a choice, not a
+    /// monitor), and for a borderless or fullscreen window, which has no place of its own to remember, it also leaves a
+    /// place on the monitor the window is on (`home_point`): AUTO is where the window was last, and the file says
+    /// where that is by it (`start` opens the window on the monitor that place is on).
+    pub fn write_to(&self, settings: &mut Settings) {
+        self.rows.put(settings);
+        if self.rows.monitor.is_none() && self.rows.mode != WindowMode::Windowed {
+            if let Some(p) = self.home_point() {
+                settings.window_position = Some((p.x, p.y));
+            }
         }
-        self.staged = kept;
-        self.saved = kept;
-        self.rows = kept;
-        kept.put(settings);
+    }
+
+    /// A place on the monitor the window is on, for AUTO's home (`write_to`): where the window last was as a window
+    /// (`at`) if that is on this monitor, else this monitor's top left. None while there are no monitors.
+    fn home_point(&self) -> Option<IVec2> {
+        let on = self.monitors.get(self.current)?;
+        Some(self.at.filter(|&p| on.contains(title_point(p))).unwrap_or(on.position))
+    }
+
+    /// The monitor a window whose top left is at `place` is on, for a place the settings remembered: the one the
+    /// title bar's point (`title_point`) is on; none if it is on no monitor (one that was unplugged, or moved).
+    fn place_monitor(&self, place: IVec2) -> Option<usize> {
+        self.monitors.iter().position(|m| m.contains(title_point(place)))
     }
 
     /// B in the box, or the countdown's end (`why`): the window and the rows go back to what they were.
@@ -683,22 +796,54 @@ impl Video {
     /// them (`resolve`: a monitor or a mode that isn't there falls back to a window on the first
     /// monitor, warned of), and brings the window from how it was made (`created`) to it. The rows show
     /// what the window shows when it fell back (the file is left as it was), the settings' own
-    /// otherwise. No box: nothing is being tried.
+    /// otherwise. No box: nothing is being tried. It takes up the remembered place (`place`) as well: a windowed
+    /// window was made at it (`made_window`) and must be on a monitor, and on the pinned one, or it is centred on its
+    /// monitor with a warning (the file keeps the place, which comes back with the monitor); a borderless or fullscreen
+    /// window on AUTO was made on the primary monitor, not knowing the monitors, and is opened on the monitor the place
+    /// is on.
     fn start(&mut self) {
         self.booted = true;
-        let (target, notes) = resolve(self.staged, &self.monitors, self.current);
+        let primary = self.monitors.iter().position(|m| m.primary).unwrap_or(0);
         // (a monitor that wasn't there when the window was made left it where the system puts it)
         let mut made = self.created;
         if made.monitor.is_some_and(|n| n as usize >= self.monitors.len()) {
             made.monitor = None;
         }
-        self.applied = resolve(made, &self.monitors, self.current).0;
+        // (a borderless or fullscreen window on AUTO was made on the primary monitor, the monitors not being known: it opens
+        // where its remembered place is, the monitor it was last on)
+        if made.mode != WindowMode::Windowed && self.staged.monitor.is_none() {
+            if let Some(on) = self.place.and_then(|p| self.place_monitor(p)) {
+                self.current = on;
+                self.placed_once = true;
+            }
+        }
+        let (target, notes) = resolve(self.staged, &self.monitors, self.current);
+        // (a window made borderless is on the monitor it was asked for, the primary one for AUTO; a windowed one is
+        // where its place put it, the monitor `watch` took from that)
+        let made_on = if made.mode == WindowMode::Windowed { self.current } else { primary };
+        self.applied = resolve(made, &self.monitors, made_on).0;
         if made.mode == WindowMode::Windowed {
             // (a window is the size it was made at, whatever the monitor can hold: the steps below size it. Fitting it
             // here too left a window of 3840 x 2160 on a smaller monitor as it was, with the state saying it was fitted)
             self.applied.resolution = made.resolution;
         }
-        for note in &notes {
+        // (a window made at its remembered place: that must be on a monitor, and on the pinned one, or the window is
+        // centred on its monitor. The file is left as it is: the place comes back with the monitor)
+        let mut place_notes = vec![];
+        let mut centre = None;
+        if let (WindowMode::Windowed, Some(p)) = (made.mode, self.place) {
+            let on = self.place_monitor(p);
+            let pinned = self.staged.monitor.filter(|&n| (n as usize) < self.monitors.len());
+            if on.is_none() {
+                place_notes.push(format!("the remembered window place ({}, {}) isn't on any monitor: the window is centred instead", p.x, p.y));
+            } else if let Some(n) = pinned.filter(|&n| Some(n as usize) != on) {
+                place_notes.push(format!("the remembered window place ({}, {}) isn't on monitor {n}: the window is centred on it instead", p.x, p.y));
+            }
+            if !place_notes.is_empty() {
+                centre = target.monitor.and_then(|n| self.monitors.get(n as usize)).map(|m| centred(m, target.resolution));
+            }
+        }
+        for note in notes.iter().chain(&place_notes) {
             eprintln!("video: warning: {note}");
             self.say(&format!("warning: {note}"));
         }
@@ -716,6 +861,9 @@ impl Video {
         }
         self.rows = self.staged;
         self.go(target);
+        if let (Some(at), None) = (centre, self.dry) {
+            self.queue.push_back((0, vec![Step::At(at)]));
+        }
     }
 
     /// Whether the window is the player's to move: started, a window that does what it is told (not a dry run),
@@ -737,27 +885,76 @@ impl Video {
 
     /// The window moved or pulled by the player's hand: the state takes its size and its monitor, so that B, the rows
     /// and what is saved are about the window as it is and not as the demo last put it. The rows are the window's
-    /// too as long as the player staged nothing; a choice staged and not tried stays staged.
-    fn track(&mut self, size: (u32, u32), on: Option<usize>) {
+    /// too as long as the player staged nothing; a choice staged and not tried stays staged. A Monitor row on a
+    /// monitor follows the window to the one it is dragged to. The size is taken only if it is more than a pixel off the
+    /// state's (#509's review: a window moved to another monitor is not a resized one, and bevy's rounding of a logical
+    /// size to physical pixels would have been recorded as one). `now` is the clock: the change waits to be saved
+    /// (`remembered`) and to be shown (`MARK_EVERY`).
+    fn track(&mut self, size: (u32, u32), on: Option<usize>, now: f64) {
         let was = self.applied;
-        let mut now = was;
-        now.resolution = size;
-        if let Some(n) = on {
-            now.monitor = Some(n as u32);
+        let mut shown = was;
+        let resized = size.0.abs_diff(was.resolution.0) > 1 || size.1.abs_diff(was.resolution.1) > 1;
+        if resized {
+            shown.resolution = size;
         }
-        self.say(&format!("the window was moved or resized by hand: {} (the state had {})", describe(&now, &self.monitors), describe(&was, &self.monitors)));
+        if let Some(n) = on {
+            shown.monitor = Some(n as u32);
+        }
+        self.say(&format!("the window was moved or resized by hand: {} (the state had {})", describe(&shown, &self.monitors), describe(&was, &self.monitors)));
         let clean = self.staged == self.rows;
-        self.applied = now;
+        self.applied = shown;
         if self.rows.mode == WindowMode::Windowed {
-            self.rows.resolution = size;
+            if resized {
+                self.rows.resolution = size;
+            }
             if self.rows.monitor.is_some() {
-                self.rows.monitor = now.monitor;
+                self.rows.monitor = shown.monitor;
             }
         }
         if clean {
             let rows = self.rows;
             self.stage(rows);
         }
+        self.stale = true;
+        self.unsaved = true;
+        self.changed_at = now;
+    }
+
+    /// Puts what the player did to the window (`unsaved`: moved, pulled, or put elsewhere by a kept change) into `settings`
+    /// once it has been still for `REMEMBER_AFTER`, or at once when `leaving` (the demo is ending): its size, its place and,
+    /// when the Monitor row is on a monitor, that monitor; AUTO stays AUTO (the place says where the window is). Whether it
+    /// wrote, so that the caller marks `Settings` changed only then. Only in a run that remembers (`remembering`), for a window
+    /// the player has to itself (`watching`: windowed, no box up, nothing queued) and a file that says windowed: a window
+    /// the start put on the first monitor because the file's fullscreen has no monitor to open on is the demo's, and the file
+    /// keeps its answer.
+    fn remembered(&mut self, settings: &mut Settings, now: f64, leaving: bool) -> bool {
+        if !self.remember || !self.unsaved || (!leaving && now - self.changed_at < REMEMBER_AFTER) || !self.watching {
+            return false;
+        }
+        self.unsaved = false;
+        if settings.window_mode != WindowMode::Windowed {
+            return false;
+        }
+        let mut wrote = false;
+        let size = self.applied.resolution;
+        if size.0.abs_diff(settings.resolution.0) > 1 || size.1.abs_diff(settings.resolution.1) > 1 {
+            settings.resolution = size;
+            wrote = true;
+        }
+        if let Some(p) = self.at.filter(|p| settings.window_position != Some((p.x, p.y))) {
+            settings.window_position = Some((p.x, p.y));
+            wrote = true;
+        }
+        if let Some(n) = self.applied.monitor.filter(|&n| settings.monitor.is_some_and(|pin| pin != n)) {
+            settings.monitor = Some(n);
+            wrote = true;
+        }
+        if wrote {
+            self.saved = Shown::of(settings);
+            let place = self.at.map_or("no place".to_string(), |p| format!("({}, {})", p.x, p.y));
+            self.say(&format!("remembered for the next start: {}, at {place}{}", describe(&Shown::of(settings), &self.monitors), if leaving { " (the demo is ending)" } else { "" }));
+        }
+        wrote
     }
 
     /// A change of the settings from elsewhere (a test hook; a later SETTINGS row) is taken up
@@ -822,19 +1019,47 @@ pub fn created(settings: &Settings, dry: Option<&str>, size_hook: bool) -> Shown
     Shown { mode, resolution: settings.resolution, monitor: settings.monitor }
 }
 
+/// Whether a run uses the place the settings remember (`Settings::window_position`): one that changes its window
+/// (not `BF_BACKGROUND` or `BF_CAPTURE`: a window put somewhere at its creation is what play_background.rs's trap
+/// allows, but those runs' windows are the hooks', not the player's) and doesn't name its monitor by `BF_WINDOW_MONITOR`
+/// (the hook's monitor wins over a place on another).
+fn uses_place(dry: Option<&str>) -> bool {
+    dry.is_none() && std::env::var_os("BF_WINDOW_MONITOR").is_none()
+}
+
+/// The point of a window whose top left is `place` that has to be on a monitor for the place to be one the player can
+/// reach: a little in from the corner, on the title bar (`TITLE_INSET`).
+fn title_point(place: IVec2) -> IVec2 {
+    place + TITLE_INSET
+}
+
 /// The demo's primary window, from the settings and before it shows (the call in play.rs `main`):
 /// play_background.rs's window (its monitor and its background behaviour), of the size the settings
 /// hold if it is windowed, or borderless on the monitor (`created`); VSync off made as it is made, a
 /// capture never. No flash of a default window.
 pub fn window(settings: &Settings) -> Window {
-    let dry = dry();
-    let made = created(settings, dry, size_hook());
+    made_window(settings, dry(), size_hook(), std::env::var("BF_CAPTURE").is_ok())
+}
+
+/// `window` for a run that is `dry`, has the size hook (`size_hook`) and is a `capture` or not, so that a test can ask
+/// for any. A windowed window is made at its remembered place (`Settings::window_position`, `uses_place`: physical
+/// pixels, the outer corner, which bevy_winit gives the window as it makes it), and none can be pulled below the game's
+/// own 640 x 480 (`MIN_WINDOW`: `WindowResizeConstraints`, which bevy_winit gives the window's minimum inner size as it
+/// makes it; #509's review: the screens lay out and the rows offer nothing below it).
+fn made_window(settings: &Settings, dry: Option<&str>, size_hook: bool, capture: bool) -> Window {
+    let made = created(settings, dry, size_hook);
     let mut w = background::window(made.monitor);
     match made.mode {
-        WindowMode::Windowed => w.resolution = WindowResolution::new(made.resolution.0 as f32, made.resolution.1 as f32),
+        WindowMode::Windowed => {
+            w.resolution = WindowResolution::new(made.resolution.0 as f32, made.resolution.1 as f32);
+            if let (true, Some((x, y))) = (uses_place(dry), settings.window_position) {
+                w.position = WindowPosition::At(IVec2::new(x, y));
+            }
+        }
         _ => w.mode = Mode::BorderlessFullscreen(made.monitor.map_or(MonitorSelection::Primary, |n| MonitorSelection::Index(n as usize))),
     }
-    if std::env::var("BF_CAPTURE").is_err() {
+    w.resize_constraints = WindowResizeConstraints { min_width: MIN_WINDOW.0 as f32, min_height: MIN_WINDOW.1 as f32, ..default() };
+    if !capture {
         w.present_mode = present_mode(settings.vsync);
     }
     w
@@ -906,9 +1131,12 @@ fn fps_log(time: Res<Time<Real>>, settings: Res<Settings>, mut seen: Local<(f64,
 
 /// Keeps the monitor list, the window's monitor and (while it is the player's to move) the window's own size and place
 /// up to date. The list is made again only when a `Monitor` is added, changed or removed (it copies every video mode);
-/// `Video` is written only when something changes (and the place, which isn't shown, without marking it).
+/// `Video` is written only when something changes: the place, which isn't shown, without marking it, and a pull of the
+/// window, which is shown, marked at most every `MARK_EVERY` (the front end is made again at each mark).
 fn watch(monitors: Query<(Entity, &Monitor, Has<PrimaryMonitor>)>, news: Query<(), Or<(Changed<Monitor>, Added<PrimaryMonitor>)>>, mut gone: RemovedComponents<Monitor>,
          window: Query<&Window, With<PrimaryWindow>>, mut video: ResMut<Video>, time: Res<Time<Real>>) {
+    let now = time.elapsed_secs_f64();
+    video.bypass_change_detection().clock = now;
     let gone = gone.read().count() > 0;
     if gone || !news.is_empty() {
         let list = monitor_list(monitors.iter());
@@ -916,7 +1144,7 @@ fn watch(monitors: Query<(Entity, &Monitor, Has<PrimaryMonitor>)>, news: Query<(
             video.monitors = list;
         }
     }
-    // (the window's monitor: the one its centre is on, once it has a place; else the primary one)
+    // (the window's monitor: the one its centre is on, once it has a place)
     let window = window.single().ok();
     let place = window.and_then(|w| match w.position {
         WindowPosition::At(p) => Some(p),
@@ -926,24 +1154,49 @@ fn watch(monitors: Query<(Entity, &Monitor, Has<PrimaryMonitor>)>, news: Query<(
         let centre = p + IVec2::new((w.resolution.physical_width() / 2) as i32, (w.resolution.physical_height() / 2) as i32);
         video.monitors.iter().position(|m| m.contains(centre))
     });
-    let now = placed.or_else(|| video.monitors.iter().position(|m| m.primary)).unwrap_or(0);
-    if now != video.current {
-        video.current = now;
+    // (with no place, or one off every monitor, which is what a minimised window has: the monitor it was last on, and
+    // before it has had a place the primary one)
+    let fallback = if video.placed_once { video.current } else { video.monitors.iter().position(|m| m.primary).unwrap_or(0) };
+    let on = placed.unwrap_or(fallback).min(video.monitors.len().saturating_sub(1));
+    if placed.is_some() && !video.placed_once {
+        video.bypass_change_detection().placed_once = true;
+    }
+    if on != video.current {
+        video.current = on;
     }
     // (a window the player drags or pulls: its size, monitor and place are the state's: `Video::track`. Not a window
     // minimised, which has no size or a place off every monitor, nor while the demo itself is changing it)
-    if let Some(w) = window.filter(|w| video.idle(w)) {
+    let idle = window.is_some_and(|w| video.idle(w));
+    if idle != video.watching {
+        video.bypass_change_detection().watching = idle;
+    }
+    if let Some(w) = window.filter(|_| idle) {
         let size = (w.resolution.width().round() as u32, w.resolution.height().round() as u32);
         if size.0 > 0 && size.1 > 0 {
             if placed.is_some() && video.at != place {
-                video.bypass_change_detection().at = place;
+                // (the first place seen is the window's as it starts; one after it is a move, by hand or by a kept change, to remember)
+                let v = video.bypass_change_detection();
+                if v.baselined {
+                    v.unsaved = true;
+                    v.changed_at = now;
+                }
+                v.at = place;
             }
             if video.differs_from(size, placed) {
-                video.track(size, placed);
+                video.bypass_change_detection().track(size, placed, now);
+            }
+            if !video.baselined {
+                video.bypass_change_detection().baselined = true;
             }
         }
     }
-    video.bypass_change_detection().clock = time.elapsed_secs_f64();
+    // (a pull is a change every frame: the front end is told four times a second, and once more after the last)
+    if video.stale && now - video.marked >= MARK_EVERY {
+        let v = video.bypass_change_detection();
+        v.stale = false;
+        v.marked = now;
+        video.set_changed();
+    }
 }
 
 /// The first frame with monitors: `Video::start`.
@@ -962,6 +1215,31 @@ fn follow(settings: Res<Settings>, mut video: ResMut<Video>) {
     let now = Shown::of(&settings);
     if now != video.saved {
         video.adopt(now);
+    }
+}
+
+/// Saves what the player did to the window once it has been still (`Video::remembered`): the settings are marked
+/// changed only when something is written (the file is written at most once a second, `settings::save`).
+fn remember(time: Res<Time<Real>>, mut video: ResMut<Video>, mut settings: ResMut<Settings>) {
+    if !video.remember || !video.unsaved {
+        return;
+    }
+    let now = time.elapsed_secs_f64();
+    let mut next = (*settings).clone();
+    if video.bypass_change_detection().remembered(&mut next, now, false) && next != *settings {
+        *settings = next;
+    }
+}
+
+/// As the demo ends, saves what the player did to the window and hasn't been still for a second to be saved (a drag and a
+/// close within the second), before `settings::save` (`SaveSet`) writes the file for the last time (it does at an `AppExit`).
+fn flush_on_exit(mut exit: EventReader<AppExit>, time: Res<Time<Real>>, mut video: ResMut<Video>, mut settings: ResMut<Settings>) {
+    if exit.read().next().is_none() || !video.remember || !video.unsaved {
+        return;
+    }
+    let mut next = (*settings).clone();
+    if video.bypass_change_detection().remembered(&mut next, time.elapsed_secs_f64(), true) && next != *settings {
+        *settings = next;
     }
 }
 
@@ -1050,14 +1328,27 @@ fn log_changes(settings: Res<Settings>, video: Res<Video>, mut last: Local<Optio
     *last = Some(now);
 }
 
-/// Adds the Video tab's systems: the monitors, the start, the window's steps, the box's countdown, VSync,
-/// the frame cap (not in a capture) and the brightness (play_brightness.rs). After `settings::install`.
+/// The systems that work the window and what the player did to it, in the order a frame runs them: the monitors and the
+/// window's own moves (`watch`), the start, a change from outside, the window's steps, the box's countdown, what the player
+/// did saved once the window has been still, VSync and the log; and, as the demo ends, the last of what the player did
+/// (`flush_on_exit`), before `settings::save` writes the file for the last time (`settings::SaveSet`). `plugin` and the tests'
+/// apps both add them through this, so the tests run the order a demo does.
+fn add_window_systems(app: &mut App) {
+    app.add_systems(Update, (watch, boot, follow, drive, countdown, remember, present, log_changes).chain())
+        .add_systems(Last, flush_on_exit.before(settings::SaveSet));
+}
+
+/// Adds the Video tab's systems: the monitors, the start, the window's steps, the box's countdown, what the player did to the
+/// window saved (`add_window_systems`), the frame cap (not in a capture) and the brightness (play_brightness.rs). After
+/// `settings::install`. A run that changes its window and isn't a test run (`settings::test_run`) saves what the player does to it.
 pub fn plugin(app: &mut App) {
     let settings = app.world().resource::<Settings>().clone();
     let log = log_on();
+    let dry = dry();
     let capture = std::env::var("BF_CAPTURE").is_ok();
-    app.insert_resource(Video::new(&settings, dry(), log))
-        .add_systems(Update, (watch, boot, follow, drive, countdown, present, log_changes).chain());
+    let remembers = dry.is_none() && settings::test_run(&settings::Env::current()).is_none();
+    app.insert_resource(Video::new(&settings, dry, log).remembering(remembers));
+    add_window_systems(app);
     if !capture {
         app.add_systems(Last, limit);
     }
@@ -1294,18 +1585,30 @@ mod tests {
         assert_eq!(created(&full, Some("BF_BACKGROUND"), true), Shown { mode: WindowMode::Windowed, resolution: (1600, 900), monitor: Some(1) });
     }
 
-    /// A bevy app with the Video tab's systems, a primary window made as the demo makes it and `monitors` (and no
-    /// windowing system): what a run does with the `Monitor` entities and the window's component, without a window.
+    /// A bevy app with the Video tab's systems, a primary window made as the demo makes it (`made_window`) and `monitors` (and no
+    /// windowing system): what a run does with the `Monitor` entities and the window's component, without a window. It
+    /// doesn't remember what the player does to the window (`app_saving` does).
     fn app(settings: Settings, dry: Option<&'static str>, monitors: &[MonitorInfo]) -> App {
+        app_with(settings, dry, monitors, false)
+    }
+
+    /// `app` in a run that remembers what the player does to the window (`Video::remembering`: not a test run).
+    fn app_saving(settings: Settings, monitors: &[MonitorInfo]) -> App {
+        app_with(settings, None, monitors, true)
+    }
+
+    /// `app`, remembering or not: the systems are the plugin's (`add_window_systems`).
+    fn app_with(settings: Settings, dry: Option<&'static str>, monitors: &[MonitorInfo], remembers: bool) -> App {
+        let mut app = bare_app(settings, dry, monitors, remembers);
+        add_window_systems(&mut app);
+        app
+    }
+
+    /// `app_with` before it has its systems, for a test that adds one of its own ahead of them.
+    fn bare_app(settings: Settings, dry: Option<&'static str>, monitors: &[MonitorInfo], remembers: bool) -> App {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins).insert_resource(settings.clone());
-        let made = created(&settings, dry, false);
-        let mut window = Window::default();
-        window.resolution = WindowResolution::new(made.resolution.0 as f32, made.resolution.1 as f32);
-        if made.mode == WindowMode::Borderless {
-            window.mode = Mode::BorderlessFullscreen(MonitorSelection::Primary);
-        }
-        app.world_mut().spawn((window, PrimaryWindow));
+        app.world_mut().spawn((made_window(&settings, dry, false, false), PrimaryWindow));
         for m in monitors {
             // (the entities are spawned in order, as bevy_winit makes them)
             let mut e = app.world_mut().spawn(Monitor {
@@ -1321,8 +1624,7 @@ mod tests {
                 e.insert(PrimaryMonitor);
             }
         }
-        app.insert_resource(Video::new(&settings, dry, false))
-            .add_systems(Update, (watch, boot, follow, drive, countdown, present, log_changes).chain());
+        app.insert_resource(Video::new(&settings, dry, false).remembering(remembers));
         app
     }
 
@@ -1374,18 +1676,32 @@ mod tests {
         // and back to a window: the window's own size again, not the video mode's
         assert_eq!(go(&mut v, Field::Mode, 1).mode, WindowMode::Windowed);
         assert_eq!(v.staged.resolution, (1280, 720));
-        // a size step in the window: through the sizes that fit; the other monitor (150%) is 1280 x 720 logical, so the
-        // 1280 x 960 window the step made is brought to 800 x 600, the biggest with room for the frame
+        // a size step in the window: through the sizes that fit; the Monitor row goes AUTO, the first monitor, the second (150%, 1280 x 720
+        // logical), so the 1280 x 960 window the step made is brought to 800 x 600 there, the biggest with room for the frame; and round to AUTO
         assert_eq!(go(&mut v, Field::Size, 1).resolution, (1280, 960));
+        assert_eq!(go(&mut v, Field::Monitor, 1), Shown { mode: WindowMode::Windowed, resolution: (1280, 960), monitor: Some(0) }, "AUTO, then the first monitor");
         assert_eq!(go(&mut v, Field::Monitor, 1), Shown { mode: WindowMode::Windowed, resolution: (800, 600), monitor: Some(1) });
-        assert_eq!(v.staged_after(Field::Monitor, 1).map(|s| s.monitor), Some(Some(0)), "round the monitors");
+        assert_eq!(v.staged_after(Field::Monitor, 1).map(|s| s.monitor), Some(None), "round to AUTO again");
+        assert_eq!(v.staged_after(Field::Monitor, -1).map(|s| s.monitor), Some(Some(0)), "and the other way");
         // fullscreen on the second monitor: its video modes, and the mode the first one had if this has it
         assert_eq!(go(&mut v, Field::Mode, -1).mode, WindowMode::Fullscreen);
         assert_eq!(v.size_choices(), [(1280, 720), (1920, 1080)]);
         assert_eq!(v.staged.resolution, (1920, 1080), "the fullscreen size the first monitor had, the second has it too");
-        // one monitor: nothing to step on the Monitor row
+        // one monitor: the row still goes AUTO and that monitor, and back, whichever of them it is on (a pin on a monitor that is gone is
+        // the last choice: a step on goes to AUTO)
         v.monitors.truncate(1);
+        assert_eq!(v.staged_after(Field::Monitor, 1).map(|s| s.monitor), Some(None), "a pin on a monitor that is gone: on to AUTO");
+        v.staged.monitor = None;
+        assert_eq!(v.staged_after(Field::Monitor, 1).map(|s| s.monitor), Some(Some(0)));
+        assert_eq!(v.staged_after(Field::Monitor, -1).map(|s| s.monitor), Some(Some(0)));
+        v.staged.monitor = Some(0);
+        assert_eq!(v.staged_after(Field::Monitor, 1).map(|s| s.monitor), Some(None));
+        // with no monitor known yet there is only AUTO: nothing to step
+        v.monitors.clear();
+        v.staged.monitor = None;
         assert_eq!(v.staged_after(Field::Monitor, 1), None);
+        v.monitors = desk();
+        v.monitors.truncate(1);
         // none of this touched the window's state
         assert_eq!(v.applied.mode, WindowMode::Windowed);
         // leaving the screen drops what was staged and never tried: the rows are the window's again
@@ -1424,10 +1740,11 @@ mod tests {
         assert_eq!(video(&app).seconds_left(), 14);
         frames(&mut app, 25, 0.2);
         assert_eq!(video(&app).seconds_left(), 9);
-        // A: kept; the settings hold the three (a fullscreen window on the monitor it was confirmed on, the first), the rows are the window's now
+        // A: kept; the settings hold the three (AUTO stays AUTO, and a fullscreen window leaves a place on the monitor it was confirmed
+        // on, the first: its top left), the rows are the window's now
         let mut settings = app.world().resource::<Settings>().clone();
         app.world_mut().resource_mut::<Video>().keep(&mut settings);
-        assert_eq!((settings.window_mode, settings.resolution, settings.monitor), (WindowMode::Fullscreen, (1920, 1080), Some(0)));
+        assert_eq!((settings.window_mode, settings.resolution, settings.monitor, settings.window_position), (WindowMode::Fullscreen, (1920, 1080), None, Some((0, 0))));
         assert!(!video(&app).asking() && !video(&app).differs());
         frames(&mut app, 120, 0.2);
         assert!(matches!(window_of(&mut app).mode, Mode::Fullscreen(..)), "kept: it stays, past the 15 s");
@@ -1461,16 +1778,30 @@ mod tests {
         }
     }
 
-    /// A change that is only a pick of "wherever it is" for the first monitor (what the window shows already)
-    /// has nothing to try: no box, no change.
+    /// A change that is only a pick of the first monitor for AUTO (what the window shows already) has nothing to try: no box, no
+    /// change of the window; A keeps it at once (`Requested::Saved`) and the caller puts it in the settings (`write_to`: a pin); a
+    /// second A has nothing left to do; and the pick of AUTO again, after a pin, is kept the same way (the product owner's decision of
+    /// 2026-12-07: AUTO is a choice that can be made again).
     #[test]
-    fn a_choice_the_window_already_shows_asks_nothing() {
+    fn a_choice_the_window_already_shows_is_kept_without_asking() {
         let mut app = app(Settings::default(), None, &desk());
         frames(&mut app, 2, 0.01);
+        assert_eq!(app.world_mut().resource_mut::<Video>().request(), Requested::Nothing, "nothing staged: nothing to do");
         stage(&mut app, Shown { mode: WindowMode::Windowed, resolution: (1280, 720), monitor: Some(0) });
-        assert!(!video(&app).differs());
-        assert_eq!(app.world_mut().resource_mut::<Video>().request(), Requested::Nothing);
-        assert!(!video(&app).asking());
+        assert!(video(&app).differs() && !video(&app).moves(), "a choice, but not one that moves the window");
+        assert_eq!(app.world_mut().resource_mut::<Video>().request(), Requested::Saved);
+        assert!(!video(&app).asking() && !video(&app).differs());
+        let mut settings = app.world().resource::<Settings>().clone();
+        video(&app).write_to(&mut settings);
+        assert_eq!((settings.monitor, settings.window_mode, settings.resolution, settings.window_position), (Some(0), WindowMode::Windowed, (1280, 720), None));
+        assert_eq!(app.world_mut().resource_mut::<Video>().request(), Requested::Nothing, "a second A: nothing left");
+        // AUTO again, the window not moved
+        stage(&mut app, Shown { mode: WindowMode::Windowed, resolution: (1280, 720), monitor: None });
+        assert_eq!(app.world_mut().resource_mut::<Video>().request(), Requested::Saved);
+        video(&app).write_to(&mut settings);
+        assert_eq!(settings.monitor, None);
+        frames(&mut app, 10, 0.1);
+        assert_eq!((window_of(&mut app).resolution.width(), window_of(&mut app).mode), (1280.0, Mode::Windowed), "the window was not touched");
     }
 
     /// Under `BF_BACKGROUND` or `BF_CAPTURE` the state works (the box, the rows, the keep) and the window's
@@ -1499,7 +1830,7 @@ mod tests {
     fn a_saved_monitor_that_is_gone_starts_a_window_on_the_first_and_leaves_the_file() {
         let saved = Settings { window_mode: WindowMode::Fullscreen, resolution: (1920, 1080), monitor: Some(3), ..Settings::default() };
         let mut app = app(saved.clone(), None, &desk());
-        assert_eq!(window_of(&mut app).mode, Mode::BorderlessFullscreen(MonitorSelection::Primary), "made borderless");
+        assert_eq!(window_of(&mut app).mode, Mode::BorderlessFullscreen(MonitorSelection::Index(3)), "made borderless, on the monitor the file names");
         frames(&mut app, 12, 0.01);
         let w = window_of(&mut app);
         assert_eq!((w.mode, w.resolution.width(), w.resolution.height()), (Mode::Windowed, 1920.0, 1080.0));
@@ -1674,11 +2005,12 @@ mod tests {
         }
     }
 
-    /// What is kept is saved on the monitor it was confirmed on when it is a borderless or a fullscreen window (the Monitor row
-    /// was left on "wherever it is": saved as "auto" the next start would have opened it on the primary one); a window stays "auto"
-    /// unless the player chose a monitor on the row (#509's review).
+    /// What is kept keeps the Monitor row's choice: AUTO stays "auto" in the file (the product owner's decision of 2026-12-07: it is
+    /// a choice, not a monitor), and a borderless or fullscreen window leaves a place on the monitor it was confirmed on instead, so the
+    /// next start opens it there (#509's review: saved as "auto" with no place the window would have opened on the primary one); a monitor
+    /// picked on the row is saved as picked.
     #[test]
-    fn what_is_kept_on_another_monitor_is_saved_on_it() {
+    fn what_is_kept_on_auto_stays_auto_and_leaves_a_place_on_its_monitor() {
         for mode in [WindowMode::Borderless, WindowMode::Fullscreen] {
             let mut app = app(Settings::default(), None, &desk());
             frames(&mut app, 6, 0.01);
@@ -1688,13 +2020,27 @@ mod tests {
             assert_eq!(app.world_mut().resource_mut::<Video>().request(), Requested::Asking, "{mode:?}");
             let mut settings = app.world().resource::<Settings>().clone();
             app.world_mut().resource_mut::<Video>().keep(&mut settings);
-            assert_eq!((settings.window_mode, settings.monitor), (mode, Some(1)), "{mode:?}: the second monitor, where it was confirmed");
-            assert_eq!(video(&app).staged.monitor, Some(1), "{mode:?}");
+            assert_eq!((settings.window_mode, settings.monitor, settings.window_position), (mode, None, Some((2700, 100))), "{mode:?}: AUTO, the window's place on the second monitor");
+            assert_eq!(video(&app).staged.monitor, None, "{mode:?}: the row is still AUTO");
             assert!(!video(&app).differs(), "{mode:?}: the rows are the window's");
+            // the next start opens it on that monitor: made on the primary one, then taken to the second
+            let mut next = self::app(settings, None, &desk());
+            assert_eq!(window_of(&mut next).mode, Mode::BorderlessFullscreen(MonitorSelection::Primary), "{mode:?}: made on the primary monitor");
+            frames(&mut next, 3, 0.01);
+            let monitors = video(&next).monitors.clone();
+            match window_of(&mut next).mode {
+                Mode::BorderlessFullscreen(MonitorSelection::Entity(e)) => assert_eq!(e, monitors[1].entity, "{mode:?}: borderless on the second monitor"),
+                Mode::Fullscreen(MonitorSelection::Entity(e), _) => assert_eq!(e, monitors[1].entity, "{mode:?}: fullscreen on the second monitor"),
+                other => panic!("{mode:?}: {other:?}"),
+            }
+            assert_eq!(video(&next).staged.monitor, None, "{mode:?}: the rows still say AUTO");
         }
-        // a window of another size on that monitor, with the Monitor row never touched: "auto"
-        let mut app = app(Settings::default(), None, &desk());
+        // the window never moved off the primary monitor, or has no place saved: the primary monitor, nothing to change
+        let mut app = app(Settings { window_mode: WindowMode::Borderless, window_position: None, ..Settings::default() }, None, &desk());
         frames(&mut app, 6, 0.01);
+        assert_eq!(window_of(&mut app).mode, Mode::BorderlessFullscreen(MonitorSelection::Primary), "no place: it stays where it was made");
+        // a window of another size on that monitor, with the Monitor row never touched: "auto"
+        let mut app = app_on(Settings::default());
         hand(&mut app, None, Some(IVec2::new(2700, 100)));
         frames(&mut app, 1, 0.01);
         stage(&mut app, Shown { mode: WindowMode::Windowed, resolution: (800, 600), monitor: None });
@@ -1702,13 +2048,13 @@ mod tests {
         let mut settings = app.world().resource::<Settings>().clone();
         app.world_mut().resource_mut::<Video>().keep(&mut settings);
         assert_eq!((settings.window_mode, settings.resolution, settings.monitor), (WindowMode::Windowed, (800, 600), None));
-        // and one the player gave a monitor on the row: that monitor
+        // and one the player gave a monitor on the row: that monitor, as picked, and no place is written for it
         let mut app = app_on(Settings::default());
-        stage(&mut app, Shown { mode: WindowMode::Windowed, resolution: (800, 600), monitor: Some(1) });
+        stage(&mut app, Shown { mode: WindowMode::Borderless, resolution: (800, 600), monitor: Some(1) });
         assert_eq!(app.world_mut().resource_mut::<Video>().request(), Requested::Asking);
         let mut settings = app.world().resource::<Settings>().clone();
         app.world_mut().resource_mut::<Video>().keep(&mut settings);
-        assert_eq!(settings.monitor, Some(1));
+        assert_eq!((settings.monitor, settings.window_position), (Some(1), None));
     }
 
     /// A started app on the two monitors with the window as the settings made it.
@@ -1798,5 +2144,313 @@ mod tests {
         app.world_mut().resource_mut::<Seen>().0 = 0;
         frames(&mut app, 30, 0.1);
         assert_eq!(app.world().resource::<Seen>().0, 0, "kept: quiet again");
+    }
+
+    /// The settings the app holds now.
+    fn settings_of(app: &App) -> Settings {
+        app.world().resource::<Settings>().clone()
+    }
+
+    /// A on a kept change as the menu does it: the box's A (`Video::keep`) into the app's own settings.
+    fn keep(app: &mut App) {
+        let mut next = settings_of(app);
+        app.world_mut().resource_mut::<Video>().keep(&mut next);
+        *app.world_mut().resource_mut::<Settings>() = next;
+    }
+
+    /// A window the player moves is remembered for the next start (the product owner's decision of 2026-12-07): its place goes into
+    /// the settings a second after it was last moved, never while it is being dragged, with no box; AUTO stays AUTO (the place says
+    /// where the window is: here the second monitor), the size and the mode are as they were, and the rows are still the window's.
+    #[test]
+    fn a_window_the_player_moves_is_remembered_once_it_has_been_still_for_a_second() {
+        let mut app = app_saving(Settings::default(), &desk());
+        frames(&mut app, 6, 0.01);
+        assert_eq!(settings_of(&app).window_position, None);
+        // a drag to the second monitor, a move every frame for two seconds
+        for i in 0..40 {
+            hand(&mut app, None, Some(IVec2::new(2600 + i * 5, 100)));
+            frames(&mut app, 1, 0.05);
+            assert_eq!(settings_of(&app).window_position, None, "frame {i}: not while it is being dragged");
+        }
+        // let go at (2795, 100): 0.9 s later nothing, 1.1 s later saved
+        frames(&mut app, 18, 0.05);
+        assert_eq!(settings_of(&app).window_position, None, "0.9 s after the last move");
+        frames(&mut app, 4, 0.05);
+        let s = settings_of(&app);
+        assert_eq!((s.window_position, s.monitor, s.resolution, s.window_mode), (Some((2795, 100)), None, (1280, 720), WindowMode::Windowed));
+        assert!(!video(&app).asking() && !video(&app).differs(), "no box, and the rows are the window's");
+        assert_eq!(video(&app).staged, video(&app).rows);
+        frames(&mut app, 30, 0.05);
+        assert_eq!(settings_of(&app), s, "and nothing more");
+    }
+
+    /// A move that stays on one monitor is remembered as well (the test above drags to the second monitor, where `track` takes the
+    /// move up too, so it would not notice a plain move going unsaved): the place alone goes into the settings a second after the last
+    /// move, AUTO stays AUTO, the size is as it was, and a later move is remembered again.
+    #[test]
+    fn a_move_within_a_monitor_is_remembered_too() {
+        let mut app = app_saving(Settings::default(), &desk());
+        frames(&mut app, 6, 0.01);
+        hand(&mut app, None, Some(IVec2::new(300, 200)));
+        frames(&mut app, 10, 0.05);
+        assert_eq!(settings_of(&app).window_position, None, "0.5 s: not yet");
+        frames(&mut app, 12, 0.05);
+        let s = settings_of(&app);
+        assert_eq!((s.window_position, s.monitor, s.resolution), (Some((300, 200)), None, (1280, 720)));
+        hand(&mut app, None, Some(IVec2::new(340, 220)));
+        frames(&mut app, 22, 0.05);
+        assert_eq!(settings_of(&app).window_position, Some((340, 220)), "the next move too");
+    }
+
+    /// A window the player pulls to another size is remembered the same way, with its size (and no place if it never had one).
+    #[test]
+    fn a_window_the_player_pulls_is_remembered_with_its_size() {
+        let mut app = app_saving(Settings::default(), &desk());
+        frames(&mut app, 6, 0.01);
+        hand(&mut app, Some((1500, 850)), None);
+        frames(&mut app, 10, 0.05);
+        assert_eq!(settings_of(&app).resolution, (1280, 720), "0.5 s: not yet");
+        frames(&mut app, 12, 0.05);
+        let s = settings_of(&app);
+        assert_eq!((s.resolution, s.window_position, s.monitor), ((1500, 850), None, None));
+        assert_eq!(app.world_mut().resource_mut::<Video>().request(), Requested::Nothing, "the rows are the window's: A has nothing to try");
+        // a pixel's difference isn't a resize (bevy cuts a logical size to physical pixels): nothing is written for it
+        hand(&mut app, Some((1501, 849)), None);
+        frames(&mut app, 30, 0.05);
+        assert_eq!(settings_of(&app), s);
+    }
+
+    /// With the Monitor row on a monitor the pin follows the window to the monitor it is dragged to, and what is remembered says so.
+    #[test]
+    fn a_pinned_monitor_follows_the_window_the_player_drags() {
+        let mut app = app_saving(Settings { monitor: Some(0), ..Settings::default() }, &desk());
+        frames(&mut app, 6, 0.01);
+        hand(&mut app, None, Some(IVec2::new(2700, 100)));
+        frames(&mut app, 1, 0.01);
+        assert_eq!((video(&app).staged.monitor, video(&app).rows.monitor, video(&app).applied.monitor), (Some(1), Some(1), Some(1)), "the row follows at once");
+        frames(&mut app, 30, 0.05);
+        let s = settings_of(&app);
+        assert_eq!((s.monitor, s.window_position), (Some(1), Some((2700, 100))));
+        assert_eq!(video(&app).staged_monitor(), 1);
+    }
+
+    /// The demo ending saves what the player did to the window within the last second (`flush_on_exit`), as the player's file is written
+    /// at the end; not before there is anything to save, and nothing twice.
+    #[test]
+    fn the_demo_ending_saves_what_the_window_has_not_been_still_long_enough_to_save() {
+        let mut app = app_saving(Settings::default(), &desk());
+        frames(&mut app, 6, 0.01);
+        app.world_mut().send_event(AppExit::Success);
+        frames(&mut app, 1, 0.05);
+        assert_eq!(settings_of(&app), Settings::default(), "an exit with nothing to save writes nothing");
+        let mut app = app_saving(Settings::default(), &desk());
+        frames(&mut app, 6, 0.01);
+        hand(&mut app, Some((1500, 850)), Some(IVec2::new(300, 200)));
+        frames(&mut app, 2, 0.05);
+        assert_eq!(settings_of(&app), Settings::default(), "0.1 s after the move: not yet");
+        app.world_mut().send_event(AppExit::Success);
+        frames(&mut app, 1, 0.05);
+        let s = settings_of(&app);
+        assert_eq!((s.resolution, s.window_position), ((1500, 850), Some((300, 200))), "the demo ended: saved at once");
+    }
+
+    /// What the demo saves as it ends is in the settings before `settings::save` (the systems in `SaveSet`) writes the file for the last
+    /// time: a stand-in for it, added ahead of the plugin's systems, sees what the player did within the last second. (With
+    /// `flush_on_exit` not ordered before `SaveSet` the stand-in runs first and sees the settings as they were.)
+    #[test]
+    fn what_the_demo_saves_as_it_ends_is_there_before_the_file_is_written() {
+        /// The settings the stand-in for the file's last write saw.
+        #[derive(Resource, Default)]
+        struct Written(Option<Settings>);
+        let mut app = bare_app(Settings::default(), None, &desk(), true);
+        app.init_resource::<Written>().add_systems(Last, (|settings: Res<Settings>, mut exit: EventReader<AppExit>, mut written: ResMut<Written>| {
+            if exit.read().next().is_some() {
+                written.0 = Some(settings.clone());
+            }
+        }).in_set(settings::SaveSet));
+        add_window_systems(&mut app);
+        frames(&mut app, 6, 0.01);
+        hand(&mut app, Some((1500, 850)), Some(IVec2::new(300, 200)));
+        frames(&mut app, 2, 0.05);
+        app.world_mut().send_event(AppExit::Success);
+        frames(&mut app, 1, 0.05);
+        let seen = app.world().resource::<Written>().0.clone().expect("the file's last write ran");
+        assert_eq!((seen.resolution, seen.window_position), ((1500, 850), Some((300, 200))), "the file's last write sees what the demo saved as it ended");
+    }
+
+    /// Nothing is remembered in a dry run (`BF_BACKGROUND`, `BF_CAPTURE`: the window isn't the player's) nor in a run that doesn't
+    /// remember (a test run), and not while the box is up (the window then shows what is being tried); after a kept change that
+    /// put the window elsewhere (here a bigger window, centred) its new size and place are remembered once the box is gone.
+    #[test]
+    fn nothing_is_remembered_in_a_dry_run_a_test_run_or_while_the_box_is_up_and_a_kept_change_is() {
+        for (why, mut app) in [("BF_BACKGROUND", app_with(Settings::default(), Some("BF_BACKGROUND"), &desk(), true)), ("a test run", app(Settings::default(), None, &desk()))] {
+            frames(&mut app, 6, 0.01);
+            hand(&mut app, Some((1500, 850)), Some(IVec2::new(2700, 100)));
+            frames(&mut app, 40, 0.05);
+            app.world_mut().send_event(AppExit::Success);
+            frames(&mut app, 2, 0.05);
+            assert_eq!(settings_of(&app), Settings::default(), "{why}");
+        }
+        let mut app = app_saving(Settings::default(), &desk());
+        frames(&mut app, 6, 0.01);
+        stage(&mut app, Shown { mode: WindowMode::Windowed, resolution: (1600, 900), monitor: None });
+        assert_eq!(app.world_mut().resource_mut::<Video>().request(), Requested::Asking);
+        frames(&mut app, 30, 0.05);
+        assert_eq!(window_of(&mut app).position, WindowPosition::At(IVec2::new(480, 270)), "the window was sized and centred");
+        assert_eq!(settings_of(&app).window_position, None, "the box is up: nothing is saved");
+        keep(&mut app);
+        assert_eq!(settings_of(&app).resolution, (1600, 900));
+        frames(&mut app, 30, 0.05);
+        let s = settings_of(&app);
+        assert_eq!((s.resolution, s.window_position, s.monitor), ((1600, 900), Some((480, 270)), None), "after the answer: the place it was put at");
+        // and a change the player did not keep isn't remembered: B puts the window back, and the file never changed
+        let mut app = app_saving(Settings::default(), &desk());
+        frames(&mut app, 6, 0.01);
+        hand(&mut app, None, Some(IVec2::new(300, 200)));
+        frames(&mut app, 30, 0.05);
+        let before = settings_of(&app);
+        assert_eq!(before.window_position, Some((300, 200)));
+        stage(&mut app, Shown { mode: WindowMode::Windowed, resolution: (1600, 900), monitor: None });
+        assert_eq!(app.world_mut().resource_mut::<Video>().request(), Requested::Asking);
+        frames(&mut app, 10, 0.05);
+        app.world_mut().resource_mut::<Video>().revert("B");
+        frames(&mut app, 40, 0.05);
+        assert_eq!(settings_of(&app), before, "B: back where it was, and nothing to remember");
+        assert_eq!(window_of(&mut app).position, WindowPosition::At(IVec2::new(300, 200)));
+    }
+
+    /// A file that says fullscreen on a monitor that isn't there leaves the demo a window on the first monitor (the start's fallback: the file is
+    /// left as it is); a player's drag of that window changes the state, not the file's fullscreen.
+    #[test]
+    fn a_fallback_window_the_player_drags_leaves_the_file_as_it_is() {
+        let saved = Settings { window_mode: WindowMode::Fullscreen, resolution: (1920, 1080), monitor: Some(3), ..Settings::default() };
+        let mut app = app_saving(saved.clone(), &desk());
+        frames(&mut app, 12, 0.01);
+        hand(&mut app, Some((1500, 850)), Some(IVec2::new(300, 200)));
+        frames(&mut app, 40, 0.05);
+        app.world_mut().send_event(AppExit::Success);
+        frames(&mut app, 2, 0.05);
+        assert_eq!(settings_of(&app), saved);
+    }
+
+    /// The remembered place is where a windowed window is made (before it shows) and, when it is on a monitor, where it stays: the start
+    /// moves nothing, the state says which monitor it is on, the file is as it was. A borderless window is made on the monitor the file names
+    /// (a pin) or the primary one, and its place only picks the monitor (AUTO).
+    #[test]
+    fn a_remembered_place_is_where_the_window_is_made_and_left() {
+        let saved = Settings { window_position: Some((2700, 100)), ..Settings::default() };
+        let mut app = app(saved.clone(), None, &desk());
+        assert_eq!(window_of(&mut app).position, WindowPosition::At(IVec2::new(2700, 100)), "made at the place");
+        assert_eq!(made_window(&Settings { window_mode: WindowMode::Borderless, ..saved.clone() }, None, false, false).position, WindowPosition::Automatic, "a borderless window has no place to be made at");
+        assert_eq!(made_window(&saved, Some("BF_CAPTURE"), false, false).position, WindowPosition::Automatic, "a dry run's window is the hooks'");
+        frames(&mut app, 12, 0.01);
+        let w = window_of(&mut app);
+        assert_eq!((w.position, w.mode, w.resolution.width()), (WindowPosition::At(IVec2::new(2700, 100)), Mode::Windowed, 1280.0), "nothing moved it");
+        assert_eq!(video(&app).applied.monitor, Some(1), "the monitor that place is on");
+        assert!(!video(&app).asking() && !video(&app).differs());
+        assert_eq!(settings_of(&app), saved);
+        // a borderless window on a pinned monitor: made there, and nothing to do at the start
+        let pinned = Settings { window_mode: WindowMode::Borderless, monitor: Some(1), window_position: Some((100, 100)), ..Settings::default() };
+        let mut app = app_with(pinned, None, &desk(), false);
+        assert_eq!(window_of(&mut app).mode, Mode::BorderlessFullscreen(MonitorSelection::Index(1)));
+        frames(&mut app, 8, 0.01);
+        assert_eq!(window_of(&mut app).mode, Mode::BorderlessFullscreen(MonitorSelection::Index(1)), "the start has nothing to change");
+    }
+
+    /// A remembered place that is on no monitor (one that was unplugged, or moved), or on another than the pinned one, is not used: the
+    /// window is centred on its monitor with a warning, and the file keeps its place, so the place comes back with the monitor. A dry run
+    /// doesn't read it at all.
+    #[test]
+    fn a_remembered_place_off_every_monitor_is_not_used_and_not_forgotten() {
+        for (place, monitor, centre) in [((9000, 9000), None, IVec2::new(640, 360)), ((-5000, 100), None, IVec2::new(640, 360)), ((2700, 100), Some(0), IVec2::new(640, 360)),
+                                          ((100, 100), Some(1), IVec2::new(2560, 0))] {
+            let saved = Settings { window_position: Some(place), monitor, ..Settings::default() };
+            let mut app = app_saving(saved.clone(), &desk());
+            assert_eq!(window_of(&mut app).position, WindowPosition::At(IVec2::new(place.0, place.1)), "{place:?}: made at it, the monitors not being known");
+            frames(&mut app, 12, 0.01);
+            assert_eq!(window_of(&mut app).position, WindowPosition::At(centre), "{place:?} {monitor:?}: centred on its monitor");
+            frames(&mut app, 60, 0.05);
+            app.world_mut().send_event(AppExit::Success);
+            frames(&mut app, 2, 0.05);
+            assert_eq!(settings_of(&app), saved, "{place:?} {monitor:?}: the file keeps its place, nothing the demo did is remembered");
+        }
+        let saved = Settings { window_position: Some((9000, 9000)), ..Settings::default() };
+        let mut app = app(saved, Some("BF_BACKGROUND"), &desk());
+        frames(&mut app, 12, 0.01);
+        assert_eq!(window_of(&mut app).position, WindowPosition::Automatic, "a dry run reads no place, and doesn't centre a window");
+    }
+
+    /// A window moved to another monitor is not a window resized: the size the state had stays unless it is more than a pixel off (#509's
+    /// review: bevy's rounding of a logical size handed back a pixel short was recorded as the window's new size).
+    #[test]
+    fn a_move_to_another_monitor_keeps_the_size_the_state_had() {
+        let mut app = app(Settings::default(), None, &desk());
+        frames(&mut app, 6, 0.01);
+        hand(&mut app, Some((1279, 719)), Some(IVec2::new(2700, 100)));
+        frames(&mut app, 1, 0.01);
+        assert_eq!((video(&app).applied.resolution, video(&app).applied.monitor, video(&app).rows.resolution), ((1280, 720), Some(1), (1280, 720)), "the monitor, not the rounded size");
+        // two pixels is a resize
+        hand(&mut app, Some((1277, 719)), None);
+        frames(&mut app, 1, 0.01);
+        assert_eq!((video(&app).applied.resolution, video(&app).rows.resolution), ((1277, 719), (1277, 719)));
+    }
+
+    /// No window can be pulled below the game's own 640 x 480 (`WindowResizeConstraints`, which bevy_winit gives the window as it is made), a dry
+    /// run's included.
+    #[test]
+    fn a_window_cannot_be_pulled_below_the_games_size() {
+        for dry in [None, Some("BF_BACKGROUND"), Some("BF_CAPTURE")] {
+            let w = made_window(&Settings::default(), dry, false, false);
+            assert_eq!((w.resize_constraints.min_width, w.resize_constraints.min_height), (640.0, 480.0), "{dry:?}");
+            assert!(w.resize_constraints.max_width.is_infinite() && w.resize_constraints.max_height.is_infinite(), "{dry:?}: no upper limit");
+        }
+    }
+
+    /// The front end makes the OPTIONS screen again each time `Video` is marked changed, so a window pulled by its edge, which changes its
+    /// size every frame, marks it four times a second and once more when it stops, not with each frame (#509's review).
+    #[test]
+    fn a_pull_marks_the_resource_a_few_times_a_second_not_every_frame() {
+        /// How many frames the probe saw `Video` changed in.
+        #[derive(Resource, Default)]
+        struct Seen(u32);
+        let mut app = app(Settings::default(), None, &desk());
+        app.init_resource::<Seen>().add_systems(Update, (|video: Res<Video>, mut seen: ResMut<Seen>| if video.is_changed() { seen.0 += 1 }).after(log_changes));
+        frames(&mut app, 10, 0.02);
+        app.world_mut().resource_mut::<Seen>().0 = 0;
+        // an edge pulled for two seconds, a new size every frame
+        for i in 0..100 {
+            hand(&mut app, Some((1280 + i * 5, 720 + i * 3)), None);
+            frames(&mut app, 1, 0.02);
+        }
+        let marks = app.world().resource::<Seen>().0;
+        assert!((6..=11).contains(&marks), "{marks} marks in a pull of 100 frames");
+        // the state is the last size, shown once the pull has stopped, and then it is quiet
+        frames(&mut app, 20, 0.02);
+        assert_eq!((video(&app).applied.resolution, video(&app).staged.resolution), ((1775, 1017), (1775, 1017)));
+        let after = app.world().resource::<Seen>().0;
+        assert!(after > marks, "the last size is shown by a mark after the pull stops");
+        frames(&mut app, 30, 0.02);
+        assert_eq!(app.world().resource::<Seen>().0, after, "quiet again");
+    }
+
+    /// A window with no place (a window minimised is off every monitor) stays on the monitor it was last on, not the primary one (#509's
+    /// review); before it has had a place, the primary one.
+    #[test]
+    fn a_window_with_no_place_stays_on_the_last_monitor() {
+        let mut monitors = desk();
+        (monitors[0].primary, monitors[1].primary) = (false, true);
+        let mut app = app(Settings::default(), None, &monitors);
+        frames(&mut app, 6, 0.01);
+        assert_eq!(video(&app).current, 1, "no place yet: the primary monitor");
+        hand(&mut app, None, Some(IVec2::new(100, 100)));
+        frames(&mut app, 1, 0.01);
+        assert_eq!(video(&app).current, 0, "placed on the first monitor");
+        hand(&mut app, None, Some(IVec2::new(-32000, -32000)));
+        frames(&mut app, 3, 0.01);
+        assert_eq!(video(&app).current, 0, "minimised: where it was, not the primary monitor");
+        let mut window = app.world_mut().query_filtered::<&mut Window, With<PrimaryWindow>>();
+        window.single_mut(app.world_mut()).expect("one window").position = WindowPosition::Automatic;
+        frames(&mut app, 3, 0.01);
+        assert_eq!(video(&app).current, 0, "and with no position at all");
     }
 }

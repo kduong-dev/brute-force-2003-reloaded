@@ -297,12 +297,14 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     come from the window and the monitors and a plain spinner or slider for the others: **Window Mode:**
     (WINDOWED, BORDERLESS, FULLSCREEN), **Resolution:** (a window's sizes that fit its monitor, the
     monitor's video modes in fullscreen, the monitor's own size in borderless: "1280 x 720"), **Monitor:**
-    ("1: DISPLAY2", cut with "..." to stay between the arrows), **VSync:** (the ON / OFF spinner with a
+    (AUTO, the default, then "1: DISPLAY2" and so on, cut with "..." to stay between the arrows; AUTO can be picked
+    again after a monitor), **VSync:** (the ON / OFF spinner with a
     description for each word; `Settings::vsync`), **Frame Cap:** (OFF, "30 FPS" ... "240 FPS";
     `Settings::frame_cap`, stepped through `video::cap_step`, which also lists a file's odd number) and
     **Brightness:** (a slider of twenty steps shown as 0% to 200%, 100% in the middle with ten segments
     lit, `Settings::brightness` 0 to 2; the 3D view only). The first three's description has a second
-    line that says what A does. X puts VSync, Frame Cap and Brightness back and stages the window's three
+    line that says what A does (try the choices; or keep the one choice that moves nothing, AUTO for the monitor the
+    window is on, with no box). X puts VSync, Frame Cap and Brightness back and stages the window's three
     at the defaults, asking as A does if they differ from the window; Back drops a choice that was staged and
     never tried (`Video::forget_staged`), so the rows show the window when the screen opens again, and the rows
     follow a window the player drags to another monitor or pulls to another size while nothing is staged
