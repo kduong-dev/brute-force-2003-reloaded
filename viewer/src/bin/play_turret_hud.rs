@@ -342,11 +342,18 @@ fn shadow_alpha(level: f32) -> f32 {
     1.0 - (1.0 - SHADOW_SHARE * level.clamp(0.0, 1.0)).powf(SHADOW_POWER)
 }
 
+/// The session HUD's update (`update`) as a set, for the systems that must run after it: the turret's own
+/// AI (play_turret_ai.rs `drive`) writes the game's data, the images and the player as it does, so their
+/// order is pinned (#480).
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) struct HudUpdate;
+
 /// The turret HUD's systems, in the turrets' schedule right after the gunner update, which writes their
 /// sticks (the game's gunner calls the HUD's update at its end, 0x22acd7), and before the slew: the
 /// state stepped and the nodes made and placed.
 pub fn plugin(app: &mut App) {
-    app.add_systems(TurretUpdate, update.after(super::turret_gun::gunner).before(super::turrets::slew_turrets).run_if(in_state(AppState::Playing)));
+    app.add_systems(TurretUpdate, update.in_set(HudUpdate).after(super::turret_gun::gunner).before(super::turrets::slew_turrets)
+        .run_if(in_state(AppState::Playing)));
 }
 
 /// BF_TEST_TURRET_TEAM (see the module notes): the team the turret is put on as the player takes it

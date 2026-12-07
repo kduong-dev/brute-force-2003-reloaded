@@ -591,6 +591,15 @@ pub(super) fn gunner(mut commands: Commands, mut ctl: ResMut<TurretControl>, mut
                 (&mut commands, &mut game.0, ale.as_deref_mut(), &mut images, &mut materials, &mut chance, &mut bolt_state), &mut player, log.is_some());
 }
 
+/// Whether the demo makes the shots of a turret weapon `def`: a bolt, bullet-type 0 or 3 (play_bolts.rs).
+/// An instant ray's (type 1 or 4: m03_b's two turrets' weapon is 4, `rate-of-fire` 10) isn't made. The
+/// turret's own AI runs no weapon step for one (play_turret_ai.rs: nothing shown, heard or counted for a
+/// shot that isn't made); a player's session on one still runs `fire_frames` (the muzzle effect and its
+/// sound, no shot: logged), as #477 left it.
+pub(super) fn makes_bolts(def: &WeaponDef) -> bool {
+    matches!(def.shots.bullet_type, 0 | 3)
+}
+
 /// How a turret's weapon is run for a frame (`fire_frames`).
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Mode {
@@ -681,7 +690,7 @@ pub(super) fn fire_frames(g: &mut GunState, def: &WeaponDef, mode: Mode, aim: Op
             let dir = g.fire.directions(0, base, 0.0).first().map_or(base, |p| p.1);
             g.muzzle = def.next_muzzle(k);
             g.shots += 1;
-            if matches!(def.shots.bullet_type, 0 | 3) {
+            if makes_bolts(def) {
                 let shot = Shot { weapon: def.name, origin, dir, dist: def.range, hit: false, speed: def.bullet_speed, flight: def.flight_effect,
                                   hit_fx: def.hit_effect, damage: [def.damage_min, def.damage], damage_type: def.damage_type, ammo: def.ammo_type,
                                   decal: def.decal, normal: -dir, breakable: None, falloff: def.shots.falloff, range: def.range, bolt: true,
@@ -908,5 +917,16 @@ mod tests {
             assert!((moving.direction(Vec3::ZERO, &def).unwrap() - Vec3::Z).length() < 1e-6, "bullet-type {instant}");
         }
         assert!(still.direction(still.point, &def).is_none());
+    }
+
+    /// The demo makes a turret weapon's shots only as bolts: the bullet types 0 and 3 (the Shrike's and the
+    /// human turret's), not an instant ray's 1 and 4 (m03_b's two turrets: 4).
+    #[test]
+    fn only_a_bolt_weapons_shots_are_made() {
+        let mut def = WeaponDef::default();
+        for (bullet_type, made) in [(0, true), (1, false), (3, true), (4, false)] {
+            def.shots.bullet_type = bullet_type;
+            assert_eq!(makes_bolts(&def), made, "bullet-type {bullet_type}");
+        }
     }
 }

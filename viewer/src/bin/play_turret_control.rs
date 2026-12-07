@@ -411,8 +411,9 @@ fn take(ctl: &mut TurretControl, r: &triggers::TurretTake, list: &mut ControlQue
 /// hides the object, alive, and marks its breakable gone (`Arena::is_gone`, play_triggers.rs), as
 /// `Turrets::targets` reads it. The game's object is gone then, its handle null: the controller's
 /// update finds no item (0x144fc0) and a turret-trigger finds no object (0x200ff1). A broken
-/// turret's entity is despawned instead (play_scenery.rs).
-fn gone(t: &Turret) -> bool {
+/// turret's entity is despawned instead (play_scenery.rs). The turret's own AI (play_turret_ai.rs) runs
+/// nothing for such a turret either.
+pub(super) fn gone(t: &Turret) -> bool {
     t.breakable.zip(world::arena()).is_some_and(|(b, a)| a.is_gone(b))
 }
 
