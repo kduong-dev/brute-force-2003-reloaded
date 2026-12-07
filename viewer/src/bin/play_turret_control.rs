@@ -41,7 +41,8 @@
 //!    frame back): every `HudRoot` hidden (`hud::HudHidden::turret`), and back whole on the first
 //!    frame back. A hit on the body shows nothing meanwhile (take11: no bar, no shake), nor does
 //!    its low health blur the view: the turret's camera runs no screen-effect block, its target
-//!    not being a character (0x71335; play_dof.rs).
+//!    not being a character (0x71335; play_dof.rs). The turret's own HUD is play_turret_hud.rs's
+//!    (#478), kept in the session (`Session::hud`) and drawn until it ends.
 //!  - **The end** (`control`, in the controller's order): the turret gone from the world (0x144fc0:
 //!    its controller finds no item and is deleted, and its destructor 0x144f20 gives the body back,
 //!    FUN_0008a560(slot, 0) at 0x144f32): a destroyed turret breaks the frame after its death
@@ -66,7 +67,7 @@
 //! by `place_view`: FUN_00178c10 gives a camera whose target isn't a character the camera's own
 //! transform), so the turret's shots, 86 m from e05's console, are heard.
 //!
-//! Not here: the turret's HUD (#478), Y's reprogram and self-destruct (#479), the turret's own AI,
+//! Not here: Y's reprogram and self-destruct (#479), the turret's own AI,
 //! which the take-over turns off and the end back on (#480), the squad's doings meanwhile. Nor
 //! what still keys to the body (docs/play/turrets.md, "Readers that key to the body"): the blasts'
 //! and effects' shakes measure from the body's camera and the body; the systems in Update after
@@ -75,7 +76,7 @@
 //! keeps that alpha while it's left, its camera's forced cut skipping `step_alpha` (play_camera.rs
 //! `update`): e05's Hawk isn't faded at the console; m09's consoles are untested.
 //!
-//! Test hooks: BF_TURRET_LOG=1 logs each take-over (the turret, the eye, the look and the field of
+//! Test hooks (the HUD's are play_turret_hud.rs's): BF_TURRET_LOG=1 logs each take-over (the turret, the eye, the look and the field of
 //! view of its first frame) and each end (why, after how long), =2 the view every frame;
 //! BF_TRIGGER_LOG=1 shows the turret-trigger's OPERATE and whom it gives the turret. The session's
 //! ends come from the hooks there are: BF_TEST_VB=36,<s>[,<hold s>] presses A at that time
@@ -89,6 +90,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use super::turret_gun::GunState;
+use super::turret_hud;
 use super::turrets::{Turret, TurretAim, TurretHinges, TurretUpdate, TurretWeapon, Turrets};
 use super::*;
 
@@ -172,8 +174,8 @@ pub fn leave_map(ctl: &mut TurretControl, hidden: &mut hud::HudHidden) {
 }
 
 /// The player's session on a turret: the turret controller's state (0x48 bytes, vtable 0x3944f4;
-/// leads2 §1.4), its view, and the turret's weapon meanwhile (#477). #478 (the HUD) and #479 (Y)
-/// build on it.
+/// leads2 §1.4), its view, the turret's weapon meanwhile (#477) and its HUD (#478). #479 (Y) builds
+/// on it.
 pub(super) struct Session {
     /// the turret's model root (the `Turret` entity): the controller's item (+0xc / +0x10)
     pub turret: Entity,
@@ -197,6 +199,10 @@ pub(super) struct Session {
     /// the turret's weapon through the session (play_turret_gun.rs): taken from the turret at the
     /// take-over and given back at the end
     pub gun: GunState,
+    /// the turret's HUD (play_turret_hud.rs: the controls widget FUN_000ca4e0, made by the controller's
+    /// HUD root FUN_0022aec0 at the take-over): its fade, the sticks the gunner gives its rings and
+    /// the nodes
+    pub hud: turret_hud::State,
     /// the view: the `turret_camera` follow camera (a new one, cut on its first frame)
     view: camera::Rig,
     /// the sim time of the take-over (the log)
@@ -366,7 +372,7 @@ pub(super) fn control(mut ctl: ResMut<TurretControl>, tr: Option<ResMut<triggers
 /// until its break.
 fn take(ctl: &mut TurretControl, r: &triggers::TurretTake, list: &mut ControlQuery, player: &Player, game: &Game, body: Option<Entity>, log: bool) {
     let now = player.sim_time;
-    let Some((e, t, hinges, mut aim, w)) = list.iter_mut().find(|(_, t, ..)| t.name == r.turret && !gone(t)) else {
+    let Some((e, mut t, hinges, mut aim, w)) = list.iter_mut().find(|(_, t, ..)| t.name == r.turret && !gone(t)) else {
         if log {
             println!("t {now:.2}: turret-trigger h_{:08x}: no turret h_{:08x} in the world, nothing", r.trigger, r.turret);
         }
@@ -382,9 +388,15 @@ fn take(ctl: &mut TurretControl, r: &triggers::TurretTake, list: &mut ControlQue
     aim.ai = false;
     aim.yaw = hinges.yaw;
     aim.pitch = hinges.pitch;
+    // (BF_TEST_TURRET_TEAM: the turret is on that team as it's taken, to see line 2 hidden)
+    if let Some(team) = turret_hud::test_team().filter(|&team| team != t.team) {
+        println!("t {now:.2}: turret h_{:08x} put on team {team} for the test (BF_TEST_TURRET_TEAM), it was {}", t.name, t.team);
+        t.team = team;
+    }
     let gun = GunState::take(&w, game.weapons.get(&t.kind), t.object, now);
+    let hud = turret_hud::State::new(turret_hud::second_hidden(player, t.team));
     ctl.session = Some(Session { turret: e, object: t.object, name: t.name, body, kept_team: t.team, countdown: COUNTDOWN, reprogramming: false,
-                                 zoom: 1.0, gun, view: camera::Rig::default(), since: now, placed: false });
+                                 zoom: 1.0, gun, hud, view: camera::Rig::default(), since: now, placed: false });
     if log {
         let recovery = game.weapons.get(&t.kind).map_or(0.0, |d| d.shots.accuracy[4]);
         println!("t {now:.2}: the player takes turret h_{:08x} over (turret-trigger h_{:08x}, subject h_{:08x}); its team {} kept; its muzzle {}, accuracy {:.2}, hinges {:.3} {:.3}",

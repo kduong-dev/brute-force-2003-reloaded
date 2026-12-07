@@ -327,9 +327,10 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     the view the demo starts in, at once when it changes; P still switches it in play,
     [play/first-person.md](play/first-person.md)), **HUD** (`Settings::hud`: the HUD is on or off for a
     level as it starts, so a change comes with the next level; `BF_NO_HUD` still wins; its description
-    names what OFF hides, the radar, bars, weapon and item boxes, messages, cash and title card, and says
-    that **the Squad Command menu and the item list still show**: they pause the game, so they are
-    made with the setting off and the item box shows with its list) and **Help Line**
+    names what OFF hides, the radar, bars, weapon and item boxes, messages, cash, turret rings and title
+    card, and says that **the Squad Command menu, the item list and a turret's controls still show**:
+    the first two pause the game, so they are made with the setting off and the item box shows with
+    its list; the turret's "[A] to disconnect" row is a hint line, which stays, #478) and **Help Line**
     (`Settings::help_line`: the controls panel's start state, which H toggles; the panel is the test
     map's, `--test`, [play/test-map.md](play/test-map.md), and the description says so). X resets the
     tab's six to the defaults. **Subtitles** (`Settings::subtitles`) has no row: it waits until #382
@@ -687,7 +688,13 @@ what tells.
   BF_MENU_SHOT=<png> BF_MENU_SHOT_FRAME=130`, a copy of `hud = false` and `BF_SETTINGS=none`): with OFF
   the description is three lines ("Hide the HUD: radar, bars, weapon and item boxes, messages, cash and
   title card. The Squad Command menu and the item list still show. A change comes with the next
-  level.") and ends inside the box's frame; with ON two ("Show the HUD: ..."). A file with
+  level.") and ends inside the box's frame; with ON two ("Show the HUD: ..."). **#478 changed the
+  words**: both name the turret's rings among what the HUD holds ("... messages, cash, turret rings and
+  title card"), and the OFF one says what still shows is "The Squad Command menu, item list and turret
+  controls" (the turret's "[A] to disconnect" row stays with the HUD off); the OFF text is still three
+  lines and ends inside the frame (a capture of `hud = false`: the third line "turret controls still
+  show. A change comes with the next level." with the frame's bottom edge under it), the ON text two
+  ("... cash, / turret rings and title card. A change comes with the next level."). A file with
   `look_sensitivity = 0.33` and `mouse_sensitivity = 1.05`: one right on each writes `0.35` and `1.2`
   (the first build wrote `0.38000003` for the first), one left `0.3` and the mouse's default x1 (a
   comment again); the numbers beside the sliders showed "x0.83" and "x1.05" before the step.

@@ -45,6 +45,17 @@ const H_UI_DATA: u32 = 0x0F6C_37D4;
 /// `enable-auto-zoom` (h_00d71ab8, on `ui-data`): the gunner update zooms the view with the
 /// trigger (type +0x40c, FUN_0022a7c0). true on all four types.
 const H_AUTO_ZOOM: u32 = 0x00D7_1AB8;
+/// The ring count (h_0e6fd478, on `ui-data`; type +0x404): how many of the controls widget's three
+/// concentric rings the turret's HUD draws (FUN_000ca4e0 holds it to `MAX_RINGS`). 3 on the human
+/// turrets, 1 on the Shrike ones.
+const H_RINGS: u32 = 0x0E6F_D478;
+/// `enable-reticule-motion` (h_f27b13b7, on `ui-data`; type +0x40d): the rings move with the sticks
+/// (the controls widget's update 0xca980 tests the byte at 0xcad67 before it steps the ring offset
+/// multiplier by 8). true on the human turrets, false on the Shrike ones.
+const H_RETICLE_MOTION: u32 = 0xF27B_13B7;
+/// Most rings the controls widget has (the table 0x38dd38's 3, which FUN_000ca4e0 puts in place of
+/// a ring count over 2).
+pub const MAX_RINGS: usize = 3;
 
 /// A turret type's own block (FUN_00229530's values): what its object needs beyond the object
 /// type (`ObjectType`: hit points, damage factors, debris, kill reward) and the weapon
@@ -72,6 +83,12 @@ pub struct TurretType {
     /// gunner update (FUN_0022a7c0, play_turret_gun.rs). false without the block (the loader's
     /// default isn't traced: every turret type has one)
     pub auto_zoom: bool,
+    /// the rings the turret's HUD draws (`H_RINGS`, at most `MAX_RINGS`): the controls widget's
+    /// constructor FUN_000ca4e0 makes that many. 0 without the block
+    pub rings: usize,
+    /// the rings move with the sticks (`H_RETICLE_MOTION`, type +0x40d): read by the controls
+    /// widget's update (0xca980, play_turret_hud.rs). false without the block
+    pub reticle_motion: bool,
 }
 
 /// The turret types of an objecttypes document: each entry of its `<turret>` lists, by the
@@ -91,6 +108,8 @@ pub fn parse_turret_types(root: &Element) -> Vec<TurretType> {
             pitch_rate: num(t, H_PITCH_RATE).unwrap_or(0.0).to_radians(),
             elevation_offset: num(t, H_ELEVATION_OFFSET).unwrap_or(0.0).to_radians(),
             auto_zoom: t.children_named(H_UI_DATA).next().and_then(|u| u.attr(H_AUTO_ZOOM)).and_then(|v| v.as_i64()).is_some_and(|v| v != 0),
+            rings: t.children_named(H_UI_DATA).next().and_then(|u| u.attr(H_RINGS)).and_then(|v| v.as_i64()).map_or(0, |n| (n.max(0) as usize).min(MAX_RINGS)),
+            reticle_motion: t.children_named(H_UI_DATA).next().and_then(|u| u.attr(H_RETICLE_MOTION)).and_then(|v| v.as_i64()).is_some_and(|v| v != 0),
         })
     }).collect()
 }
@@ -118,5 +137,23 @@ mod tests {
         assert!((t[0].yaw_rate - 45f32.to_radians()).abs() < 1e-6 && (t[0].pitch_rate - 89.99989f32.to_radians()).abs() < 1e-6);
         assert_eq!(t[0].elevation_offset, 0.0);
         assert!(t[0].auto_zoom);
+        // (the ring count and the reticule motion: e05's human turret has three rings that move)
+        assert_eq!((t[0].rings, t[0].reticle_motion), (3, true));
+    }
+
+    /// The Shrike turrets' `ui-data` (m09_b, m14_a: ring count 1, reticule motion false), and a count
+    /// over the table's three held to it (FUN_000ca4e0).
+    #[test]
+    fn the_shrike_turret_has_one_ring_that_stays() {
+        let el = |name: u32, attrs: Vec<(u32, Value)>, children: Vec<Element>| Element { name, attrs, children, text: None };
+        let inner = el(h("base"), vec![(h("name"), Value::Hash(0xE2BB_CBC5)), (h("object-type"), Value::Int(29))], vec![]);
+        let make = |rings: i64, motion: bool| {
+            let ui = el(H_UI_DATA, vec![(H_RINGS, Value::Int(rings)), (H_AUTO_ZOOM, Value::Bool(true)), (H_RETICLE_MOTION, Value::Bool(motion))], vec![]);
+            let entry = el(0xE275_FB80, vec![], vec![el(h("base"), vec![], vec![inner.clone()]), ui]);
+            parse_turret_types(&el(0, vec![], vec![el(h("turret"), vec![], vec![entry])]))
+        };
+        let t = make(1, false);
+        assert_eq!((t[0].rings, t[0].reticle_motion), (1, false));
+        assert_eq!(make(7, true)[0].rings, MAX_RINGS);
     }
 }

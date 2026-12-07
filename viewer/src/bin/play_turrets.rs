@@ -59,10 +59,12 @@
 //! The take-over (#476) is play_turret_control.rs's, in the same schedule after these: it reads
 //! muzzle 0's aim (`Turrets::aim`) for the turret's view and gives the turret its team back. The
 //! player's aim and fire (#477) are play_turret_gun.rs's, between the take-over and the slew:
-//! `find_turrets`, `pay_rewards`, `control`, `gunner`, `slew_turrets`, `pose_turrets`,
-//! `place_view`.
+//! `find_turrets`, `pay_rewards`, `control`, `gunner`, then the HUD's `update` (#478,
+//! play_turret_hud.rs: after the gunner, which writes the stick targets it reads, and before the
+//! slew), `slew_turrets`, `pose_turrets`, `place_view`.
 //!
-//! Not here: the HUD (#478), reprogram and self-destruct (#479), the turret's AI (#480).
+//! Not here: reprogram and self-destruct (#479, whose banner takes the place the HUD leaves),
+//! the turret's AI (#480).
 //!
 //! Test hook: BF_TURRET_LOG=1 lists the map's turrets as they're found (type, team, hit points,
 //! the hinges' parts and limits, the parts' places at rest, the aim sphere, the muzzles, the
@@ -341,7 +343,9 @@ pub struct TurretUpdate;
 /// paid, the hinges slewed, then posed (a sync point after the find, so a turret is posed in the
 /// frame it's found). play_turret_control.rs's take-over and play_turret_gun.rs's gunner run
 /// between the pay and the slew (the gunner update before the turret's own, as #233's take28 has
-/// the shot a frame after the trigger), and the view after the pose.
+/// the shot a frame after the trigger), play_turret_hud.rs's `update` after the gunner (it reads
+/// the sticks' targets the gunner wrote, as the game's HUD update follows the gunner's: 0x22acbd
+/// then 0x22acd7) and before the slew, and the view after the pose.
 pub fn plugin(app: &mut App) {
     app.init_schedule(TurretUpdate);
     app.world_mut().resource_mut::<MainScheduleOrder>().insert_after(special_use::SpecialUpdate, TurretUpdate);

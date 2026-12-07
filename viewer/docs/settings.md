@@ -178,7 +178,7 @@ themselves. "Read now" is what the demo does with it today; the others are read 
 | `look_sensitivity` | 0 to 1 | 0.5 | the game's Look Sensitivity, the profile's `aim-sensitivity` (h_097a1c2e); the pad's look factor is this plus 0.5 (FUN_001e7a40) | written by the OPTIONS screen's Look Sensitivity (#510, the game's words, the number beside it the pad's factor x0.5 to x1.5); **it is the pad's: nothing turns the view by it until the pad's play lands (#154)**, the mouse has `mouse_sensitivity` (`BF_PAUSE_LOG`'s look line prints the factor) |
 | `mouse_sensitivity` | 0.05 to 10 | 1.0 | the demo's own (decision 4): a factor on the mouse look's 0.004 radians a pixel | **now**: the mouse's look (`play.rs` `read_input`) and the turret gun's, every frame, so a change acts at the next mouse move; written by the OPTIONS screen's Mouse Sensitivity (#510: twenty-one steps, x0.1 to x10, x1 in the middle) |
 | `first_person` | true / false | false | the demo's own (#268: P toggles the view, which starts off) | **now**: the view the demo starts in and, when the setting changes, the view at once (`play_first_person.rs` `FirstPerson`'s creation and `toggle`); P still toggles the view in play and leaves the setting alone; `BF_FIRST_PERSON` decides the start over it; written by the OPTIONS screen's First-Person View (#510) |
-| `hud` | true / false | true | the demo's own: it is drawn, unless `BF_NO_HUD` | **now**: where `BF_NO_HUD` is read (`play_hud.rs` `no_hud`, asked once for a level as it starts and kept in `HudOff`: the HUD is all there or all away for the level, so a change comes with the next level), and `BF_NO_HUD` still wins; the Squad Command menu and the item list are made with it off (only `BF_NO_HUD` takes them away); written by the OPTIONS screen's HUD (#510) |
+| `hud` | true / false | true | the demo's own: it is drawn, unless `BF_NO_HUD` | **now**: where `BF_NO_HUD` is read (`play_hud.rs` `no_hud`, asked once for a level as it starts and kept in `HudOff`: the HUD is all there or all away for the level, so a change comes with the next level), and `BF_NO_HUD` still wins; the Squad Command menu and the item list are made with it off (only `BF_NO_HUD` takes them away), and a turret's controls line stays (its three rings go: #478); written by the OPTIONS screen's HUD (#510) |
 | `help_line` | true / false | false | the demo's own: H toggles it, hidden at the start | **now**: the controls panel's start state (`play_testmap.rs` `spawn_test_map`) and at once when it changes (`play.rs` `read_input`); the panel is the test map's (`--test`), so this changes something there only; written by the OPTIONS screen's Help Line (#510) |
 | `subtitles` | true / false | false | the demo's own: off (#382's acceptance; the movies' subtitles are always on, the game's) | #382 reads it; **no row yet**: it waits until #382 has subtitles to show (#510, the product owner's decision 5) |
 | **controls** | | | | |
@@ -256,13 +256,17 @@ line, once there is one, wins.
   starts**: the radar, bars, weapon box and messages (`setup_hud`), the targeting marker and the title card
   ask it themselves then, and `setup_hud` keeps the answer in `hud::HudOff` for what is made or drawn
   later in the level (the cash display's nodes at the level's first popup, the special-use ring at its
-  first countdown, the scope's pass, the test map's controls panel), which read that and not the setting.
+  first countdown, the scope's pass, the test map's controls panel, the turret's three rings at the
+  take-over), which read that and not the setting.
   So **the HUD is all there or all away for a level and a change of the setting comes with the next
   one** (`BF_TEST_SETTINGS="hud=false@3"` leaves a running level's HUD alone). **The Squad Command menu and
   the item list are made with the setting off** (only `BF_NO_HUD` takes them away): they pause the game,
   so a hold of a member's key or of Tab opens them as a menu to be seen, not a readout the setting
   hides. The item box shows only with the open list then (`play_itembox.rs` `box_level`: its alpha is the
-  list's opening). `help_line` is `Player::show_help`'s start (`spawn_test_map`) and sets it at once when it
+  list's opening). **A turret's controls line ("[A] to disconnect", "[Y] to reprogram") stays with the
+  setting off**, as the other hint lines and the use prompt do (the product owner's choice at #478's
+  review); the turret's three rings go with it ([play/turrets.md](play/turrets.md) "Turrets 4").
+  `help_line` is `Player::show_help`'s start (`spawn_test_map`) and sets it at once when it
   changes (`read_input`'s first lines); H toggles it in play and leaves the setting alone.
 * **The window** (`window_mode`, `resolution`, `monitor`, `window_position`; #509, `play_video.rs`, [play/running-in-the-background.md](play/running-in-the-background.md)):
   `main` makes the primary window from them (`video::window`: a window of the saved size at the saved place,
