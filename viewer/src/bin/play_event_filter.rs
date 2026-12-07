@@ -5,8 +5,10 @@
 //! handler 0x3dce0).
 //!
 //!  - **An event-trigger's filter** (FUN_0004c800, from the trigger's handler 0x202dd0, once for each AI event the brain of an
-//!    object it listens to relays: the handler 0x3dce0 hands *every* message it gets to the event-triggers listening to its
-//!    character, FUN_001fe440 at 0x3dd57-0x3dd80, before its mode test and before the event joins the queue). Its arguments are
+//!    object it listens to relays: the handler 0x3dce0 hands the messages it takes to the event-triggers listening to its
+//!    character, FUN_001fe440 at 0x3dd57-0x3dd80, before its mode test and before the event joins the queue. It leaves before
+//!    that in a deathmatch (the game type h_120785ef, 0x3dcf9) and, for a brain whose +0x794 object has its +0xd flag set, for
+//!    every message but the ones FUN_00055480 lists (0x3dd28-0x3dd43). The demo has neither). Its arguments are
 //!    the trigger's `event-id`, the event's number and its `event-filter`, with **the trigger's first object** in EAX: the filter
 //!    h_fe4bc988 (none, the default) passes when the two numbers are equal, with no brain asked; any other asks the first
 //!    object's brain (an object with none, or no object, fails): P1 the priority of the trigger's event-id in its personality
@@ -24,7 +26,8 @@
 //!    more: `exit_filter`). What the goal machine does with the answer is play_ai_triggers.rs's.
 //!  - **The heap the demo keeps in pieces** (`Heap`): the game's one queue (brain+0x404) is spread over the demo's modules,
 //!    the calls' queue and what is waiting to join it (play_alarm.rs `held`), the damage events (play_enemies.rs `held`) and
-//!    the summary of the rest (the base goal, the fight, the walk home, GOAL_ALERT: play_alarm.rs `rest`). The throw's posts
+//!    the summary of the rest (the base goal, the fight, the walk home, GOAL_ALERT: play_alarm.rs `rest`, noted at the head of
+//!    every step of the brain, play_brain.rs `note_heap`). The throw's posts
 //!    (EVT_TGT_ENTRENCHED, EVT_TGT_IN_GROUP) and the fallback's EVT_TGT_TOO_CLOSE are kept by their own modules and not in it. The
 //!    snapshot is taken after the frame's events joined it (the game relays before the event is queued: the difference is the
 //!    event itself, whose priority is P2 and so in M either way; and a heap that held only it, which a brain's base goal
@@ -160,30 +163,40 @@ impl Heap {
     }
 }
 
-/// The heap of `u`'s brain, whose personality is `personality` (the brain is taken out of `u` while it thinks, so the caller
-/// gives it): the calls' queue, the events waiting to join it and the rest of the brain (play_alarm.rs `held`), and its
-/// damage events (play_enemies.rs `held`).
-pub fn heap(u: &Player, game: &Game, personality: u32) -> Heap {
-    let mut held = alarm::held(u, game, personality);
-    held.extend(enemies::held(u, game, personality));
+/// A personality's priorities as a brain reads them (FUN_0003a990): the priority of an event's entry, None for an event the
+/// personality has no entry for. The demo hands `priorities` of a brain's personality; the tests hand a table of their own.
+pub type Priorities<'a> = &'a dyn Fn(i64) -> Option<f32>;
+
+/// The priorities of personality `personality` (`Game::personality_entry`, which looks up the parents: the entry's priority,
+/// entry +4).
+pub fn priorities(game: &Game, personality: u32) -> impl Fn(i64) -> Option<f32> + '_ {
+    move |event| game.personality_entry(personality, event).map(|e| e.priority)
+}
+
+/// The heap of `u`'s brain, whose personality has the priorities `priority` (the brain is taken out of `u` while it thinks, so
+/// the caller gives them): the calls' queue, the events waiting to join it and the rest of the brain (play_alarm.rs `held`),
+/// and its damage events (play_enemies.rs `held`).
+pub fn heap(u: &Player, priority: Priorities) -> Heap {
+    let mut held = alarm::held(u, priority);
+    held.extend(enemies::held(u, priority));
     Heap { held }
 }
 
-/// The priority of event `event` in personality `personality` (FUN_0003a990: its entry's, -1 without one).
-fn priority(game: &Game, personality: u32, event: i64) -> f32 {
-    game.personality_entry(personality, event).map_or(-1.0, |e| e.priority)
+/// The priority of event `event` in a personality (FUN_0003a990: its entry's, -1 without one).
+fn priority_of(priority: Priorities, event: i64) -> f32 {
+    priority(event).unwrap_or(-1.0)
 }
 
-/// What FUN_0004c800 reads of a brain with personality `personality` and heap `heap` for a trigger with `event-id` `id` hearing
+/// What FUN_0004c800 reads of a brain with the priorities `priority` and heap `heap` for a trigger with `event-id` `id` hearing
 /// event `number`.
-pub fn reading(game: &Game, personality: u32, heap: &Heap, id: i64, number: i64) -> Reading {
-    Reading { p1: priority(game, personality, id), p2: priority(game, personality, number), front: heap.front() }
+pub fn reading(priority: Priorities, heap: &Heap, id: i64, number: i64) -> Reading {
+    Reading { p1: priority_of(priority, id), p2: priority_of(priority, number), front: heap.front() }
 }
 
-/// FUN_0004c970 for a brain with personality `personality` and heap `heap`: whether goal record's `exit` event with filter
+/// FUN_0004c970 for a brain with the priorities `priority` and heap `heap`: whether goal record's `exit` event with filter
 /// `filter` is reached.
-pub fn exit_reached(game: &Game, personality: u32, heap: &Heap, filter: u32, exit: i64) -> bool {
-    exit_filter(filter, heap.holds(exit), priority(game, personality, exit), heap.front())
+pub fn exit_reached(priority: Priorities, heap: &Heap, filter: u32, exit: i64) -> bool {
+    exit_filter(filter, heap.holds(exit), priority_of(priority, exit), heap.front())
 }
 
 #[cfg(test)]
@@ -281,6 +294,33 @@ mod tests {
         assert!(!exit_filter(FILTER_AT_LEAST, false, 10.0, Some(-20.2)), "a front under 0");
         assert!(!exit_filter(EVENT_FILTER_NONE, true, 10.0, None), "an empty queue");
         assert!(!exit_filter(0x1234_5678, false, 10.0, Some(13.0)), "another filter");
+    }
+
+    /// The heap gathers the demo's pieces through the personality's priorities: a brain that has taken no step holds EVT_BASE's 1;
+    /// a call delivered and waiting joins it with its priority, and one the personality has no entry for is left out (the game
+    /// queues that at 1e-7); a hit's event waiting for its reaction joins with the priority it was queued at, the one due is
+    /// looked up (#450's review).
+    #[test]
+    fn the_heap_is_gathered_through_the_priorities() {
+        let table = |e: i64| match e {
+            3 => Some(1.0),
+            15 => Some(21.0),
+            37 => Some(14.3),
+            _ => None,
+        };
+        let mut u = Player::new(3);
+        assert_eq!(heap(&u, &table), Heap { held: vec![(3, 1.0)] });
+        let from = Who::Squad(1);
+        alarm::hear(&mut u, 37, alarm::Subject::Contact(from), from);
+        alarm::hear(&mut u, 9999, alarm::Subject::Contact(from), from);
+        let h = heap(&u, &table);
+        assert_eq!(h.front(), Some(14.3));
+        assert!(h.holds(37) && h.holds(3) && !h.holds(9999));
+        u.enemy.queued.push((20.5, 14, None));
+        u.enemy.pending = Some((0.0, 15, None));
+        let h = heap(&u, &table);
+        assert_eq!(h.front(), Some(21.0), "the heavy hit due is looked up in the table");
+        assert!(h.holds(14) && h.holds(15), "the light hit waits at the priority it was queued with");
     }
 
     /// The heap's front is its highest priority and it holds the ids put in.

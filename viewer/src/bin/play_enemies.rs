@@ -467,10 +467,10 @@ pub fn pending_over(u: &Player, game: &Game, priority: f32) -> bool {
 }
 
 /// The damage events `u`'s brain holds in its heap (`State::pending` the one due, `State::queued` the ones waiting for its
-/// reaction), each with its priority in the personality `personality` (the queued ones' own: the entry's at the time; the one
-/// due looked up, and left out without an entry): what a level script's filter reads of its queue (#450, play_event_filter.rs).
-pub fn held(u: &Player, game: &Game, personality: u32) -> Vec<(i64, f32)> {
-    let due = u.enemy.pending.and_then(|(_, event, _)| game.personality_entry(personality, event).map(|e| (event, e.priority)));
+/// reaction), each with its priority in the brain's personality (`priority`: the queued ones' own, the entry's at the time; the
+/// one due looked up, and left out without an entry): what a level script's filter reads of its queue (#450, play_event_filter.rs).
+pub fn held(u: &Player, priority: event_filter::Priorities) -> Vec<(i64, f32)> {
+    let due = u.enemy.pending.and_then(|(_, event, _)| priority(event).map(|p| (event, p)));
     u.enemy.queued.iter().map(|&(priority, event, _)| (event, priority)).chain(due).collect()
 }
 

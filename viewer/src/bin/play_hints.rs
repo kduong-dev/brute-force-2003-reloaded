@@ -462,7 +462,7 @@ fn ai_events(mut tr: ResMut<Triggers>, mut player: ResMut<Player>, mut squad: Re
     let brains: HashMap<u32, (u32, event_filter::Heap)> = if events.is_empty() { HashMap::new() } else {
         std::iter::once(&*player).chain(squad.0.iter())
             .filter(|u| u.trigger_name != 0 && !u.absent)
-            .filter_map(|u| u.brain.as_ref().map(|b| (u.trigger_name, (b.personality(), event_filter::heap(u, &game.0, b.personality())))))
+            .filter_map(|u| u.brain.as_ref().map(|b| (u.trigger_name, (b.personality(), event_filter::heap(u, &event_filter::priorities(&game.0, b.personality()))))))
             .collect()
     };
     let mut posted = vec![];
@@ -474,7 +474,8 @@ fn ai_events(mut tr: ResMut<Triggers>, mut player: ResMut<Player>, mut squad: Re
                 continue;
             }
             let first = tr.first_object(i);
-            let brain = first.and_then(|f| brains.get(&f)).map(|(personality, heap)| event_filter::reading(&game.0, *personality, heap, event, number));
+            let brain = first.and_then(|f| brains.get(&f))
+                .map(|(personality, heap)| event_filter::reading(&event_filter::priorities(&game.0, *personality), heap, event, number));
             verdicts.push((i, Verdict { first, brain, passes: event_filter::trigger_filter(filter, event, number, brain) }));
         }
         if tr.hints.log {
@@ -832,6 +833,7 @@ impl Triggers {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::live as tests_live;
     use super::*;
 
     /// A line just shown blinks off six times, a quarter second each, then stays on (FUN_000cb410
@@ -865,6 +867,102 @@ mod tests {
         assert!(h.pending());
         h.ai_events.clear();
         assert!(!h.pending());
+    }
+
+    /// A spawn-trigger named `name` (`copy` the copy it made last, 0 for none yet), as play_triggers.rs's tests make one.
+    fn spawn_live(name: u32, copy: u32) -> Live {
+        let class = Class::Spawn { template: 7, copy_name: 0, ai_point: 0, fade: 1.0, delay: 0.0, rearm: true, member_check: true };
+        let state = ClassState::Spawn { armed: true, rearm: true, pending: 0.0, delay: 0.0, template: 7, copy_name: 0, fade: 1.0, copy, member: None, check: true };
+        tests_live(h("spawn-trigger"), name, class, state, &[], &[])
+    }
+
+    /// An event-trigger named `name` (`event-id` `event`, `filter`) listing `objects`, sending to `targets`: its EVENT_MATCH
+    /// reaches a timer that starts on it.
+    fn event_live(name: u32, event: i64, filter: u32, objects: &[u32], targets: &[u32]) -> Live {
+        let mut l = tests_live(h("event-trigger"), name, Class::Event { event, filter }, ClassState::Event { event, filter }, &[], targets);
+        l.t.objects = objects.to_vec();
+        l
+    }
+
+    /// The first object of an event-trigger's list is the character that stands for it now (FUN_001fb020): a spawn-trigger
+    /// stands for the copy it made last, and for none before it has made one (the filter then reads a null object and answers
+    /// false); the squad's start (no `copy`, but copies on the map) the smallest copy; any other object stands for itself, and
+    /// an empty list has none (#450's review).
+    #[test]
+    fn the_first_object_is_the_copy_a_spawn_trigger_made() {
+        let (spawn, other, copy, squad_a, squad_b) = (0x0000_0100, 0x0000_0200, 0x0000_0301, 0x0000_0402, 0x0000_0401);
+        let mut tr = Triggers::default();
+        tr.live.push(spawn_live(spawn, 0));
+        tr.live.push(event_live(0x10, 48, data::EVENT_FILTER_NONE, &[spawn, other], &[]));
+        tr.live.push(event_live(0x11, 48, data::EVENT_FILTER_NONE, &[other, spawn], &[]));
+        tr.live.push(event_live(0x12, 48, data::EVENT_FILTER_NONE, &[], &[]));
+        tr.live.push(tests_live(h("router-trigger"), other, Class::Other, ClassState::Other, &[], &[]));
+        tr.by_name.extend([(spawn, 0), (other, 4)]);
+        assert_eq!(tr.first_object(1), None, "a spawn-trigger that has made no copy stands for none");
+        assert_eq!(tr.first_object(2), Some(other), "a trigger that isn't a spawn-trigger stands for itself");
+        assert_eq!(tr.first_object(3), None, "an empty list");
+        tr.live[0].state = ClassState::Spawn { armed: true, rearm: true, pending: 0.0, delay: 0.0, template: 7, copy_name: 0, fade: 1.0, copy, member: None, check: true };
+        assert_eq!(tr.first_object(1), Some(copy), "the copy it made last");
+        // (the squad's start: no copy of its own, two on the map: the smallest)
+        tr.live[0].state = ClassState::Spawn { armed: true, rearm: true, pending: 0.0, delay: 0.0, template: 7, copy_name: 0, fade: 1.0, copy: 0, member: None, check: true };
+        tr.copy_of.extend([(squad_a, 0), (squad_b, 0)]);
+        assert_eq!(tr.first_object(1), Some(squad_b));
+    }
+
+    /// The verdict `ai_events` left drives an event-trigger with a filter: a passing one sends EVENT_MATCH to its targets and
+    /// disables the trigger, a refusing one (a footstep under e23's shot) sends nothing and leaves it enabled and listening; with
+    /// the default filter the numbers decide and the verdict is ignored (#450's review).
+    #[test]
+    fn a_refusing_verdict_sends_no_event_match() {
+        let (object, timer, trigger) = (0x0000_0100, 0x0000_0020, 0x0000_0010);
+        let timer_live = || tests_live(h("timer-trigger"), timer, Class::Other,
+                                       ClassState::Timer { running: false, looping: false, stops: true, initial: 5.0, current: 5.0, subject: 0 },
+                                       &[(sig::EVENT_MATCH, act::OPERATE)], &[]);
+        let running = |tr: &Triggers| matches!(tr.live[1].state, ClassState::Timer { running: true, .. });
+        let build = |filter: u32| {
+            let mut tr = Triggers::default();
+            tr.live.push(event_live(trigger, 48, filter, &[object], &[timer]));
+            tr.live.push(timer_live());
+            tr.by_name.extend([(trigger, 0), (timer, 1)]);
+            tr.listeners.insert(object, vec![0]);
+            tr
+        };
+        let reading = event_filter::Reading { p1: 13.0, p2: 9.0, front: Some(9.0) };
+        let heard = |number: i64, passes: bool| AiEvent { object, number, verdicts: vec![(0, Verdict { first: Some(object), brain: Some(reading), passes })] };
+        // (the filter h_08267484, a footstep: refused; nothing starts, the trigger stays on)
+        let mut tr = build(event_filter::FILTER_AT_LEAST);
+        tr.hints.ai_events = vec![heard(52, false)];
+        tr.event_update(0);
+        assert!(!running(&tr) && tr.live[0].enabled, "a refused event starts nothing");
+        // (the shot: passes, the timer starts and the trigger disables itself)
+        tr.hints.ai_events = vec![heard(48, true)];
+        tr.event_update(0);
+        assert!(running(&tr) && !tr.live[0].enabled, "a passing event is matched once");
+        // (the default filter: the numbers decide, a verdict with no brain read or a refusing one doesn't matter)
+        let mut tr = build(data::EVENT_FILTER_NONE);
+        tr.hints.ai_events = vec![AiEvent { object, number: 52, verdicts: vec![] }];
+        tr.event_update(0);
+        assert!(!running(&tr), "another number");
+        tr.hints.ai_events = vec![AiEvent { object, number: 48, verdicts: vec![] }];
+        tr.event_update(0);
+        assert!(running(&tr), "the trigger's own number, whatever the brain holds");
+        // (an event about an object it doesn't listen to is none of its business)
+        let mut tr = build(event_filter::FILTER_AT_LEAST);
+        tr.hints.ai_events = vec![AiEvent { object: 0x0000_0999, number: 48, verdicts: vec![(0, Verdict { first: Some(object), brain: Some(reading), passes: true })] }];
+        tr.event_update(0);
+        assert!(!running(&tr));
+    }
+
+    /// The log's reading of a refusal names what was read, and for a first object that isn't in the world (a spawn-trigger with no
+    /// copy yet) says so instead of printing a brain's priorities.
+    #[test]
+    fn a_refusal_is_explained_by_what_was_read() {
+        let tr = Triggers::default();
+        let none = Verdict { first: None, brain: None, passes: false };
+        assert!(tr.explain(event_filter::FILTER_AT_LEAST, 48, 52, &none).contains("isn't in the world"));
+        let read = Verdict { first: Some(7), brain: Some(event_filter::Reading { p1: 13.0, p2: 9.0, front: Some(9.0) }), passes: false };
+        let why = tr.explain(event_filter::FILTER_AT_LEAST, 48, 52, &read);
+        assert!(why.contains("M >= P1") && why.contains("P1 13") && why.contains("P2 9") && why.contains("M 9"), "{why}");
     }
 
     /// Every icon a binding names has its cell (FUN_000c9d70's letters in ICON_GLYPHS).

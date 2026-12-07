@@ -402,6 +402,12 @@ const EVT_PAST_HOME_AREA: i64 = 84;
 /// PATH_TOWARD_HOME's EVT_PAST_HOME_AREA (84, 20.19), the fight's EVT_ENEMY_SEEN (4, 18: "constantly updated to be pri 18
 /// if sight is kept"), a walk home's EVT_RETURN_HOME (31, 1.5), and always EVT_BASE's (3, 1.0): the `default` entries. The
 /// highest is `outrank`; what a level script's filter reads of the brain (#450, play_event_filter.rs) is all of them.
+///
+/// The numbers are `default`'s, which the personalities the demo's brains run inherit. Four personalities of personality.xml,
+/// h_fe5891f4, h_e4c8ead4 (a child of the first), h_0e14e1d0 and h_e2a70520, have one entry of their own, EVT_BASE at 14, and
+/// none for EVT_ENEMY_SEEN 4, 20, 48 or 49 (their parent h_176f6cd1 isn't defined): no character of the decoded data names
+/// them, and a script's filter or exit event on 4, 20, 48 or 49 reads -1 for them and fails, so the 1.0 here is read by none of
+/// them (the call queue's `outrank` would be 14 for one).
 pub fn rest(alert: Option<f32>, past_home: bool, fighting: bool, go_home: bool) -> Vec<(i64, f32)> {
     let mut held = vec![(EVT_BASE, 1.0)];
     if go_home {
@@ -430,14 +436,14 @@ pub fn note_rest(m: &mut Player, alert: Option<f32>, past_home: bool, fighting: 
     m.goals.alarm.rest = rest(alert, past_home, fighting, go_home);
 }
 
-/// The events `u`'s brain's heap holds as the demo keeps them, with their priorities (the personality `personality`'s
-/// entries, FUN_0003a990): the calls queued, the ones delivered and waiting to join them (the game's handler has queued
+/// The events `u`'s brain's heap holds as the demo keeps them, with their priorities (the brain's personality's entries,
+/// `priority`, FUN_0003a990): the calls queued, the ones delivered and waiting to join them (the game's handler has queued
 /// them at the delivery), and the rest of the brain (`rest`: EVT_BASE alone before its first step). What FUN_0004c800 and
 /// FUN_0004c970 read of the queue (#450, play_event_filter.rs).
-pub fn held(u: &Player, game: &Game, personality: u32) -> Vec<(i64, f32)> {
+pub fn held(u: &Player, priority: event_filter::Priorities) -> Vec<(i64, f32)> {
     let st = &u.goals.alarm;
     let mut held: Vec<(i64, f32)> = st.queue.iter().map(|q| (q.event, q.priority)).collect();
-    held.extend(st.inbox.iter().filter_map(|c| game.personality_entry(personality, c.event).map(|e| (c.event, e.priority))));
+    held.extend(st.inbox.iter().filter_map(|c| priority(c.event).map(|p| (c.event, p))));
     if st.rest.is_empty() {
         held.push((EVT_BASE, 1.0));
     } else {
@@ -449,7 +455,9 @@ pub fn held(u: &Player, game: &Game, personality: u32) -> Vec<(i64, f32)> {
 /// The message handler relays `event` to the event-triggers listening to `u`'s character (0x3dd57-0x3dd80: FUN_001fe440,
 /// before the mode test and before the event is queued): kept here until the frame's `ai_events` (play_hints.rs) hands
 /// it to them. Called wherever the demo hands a brain an event (a call, a heard noise, an entry's spawn, the damage
-/// events, EVT_FIRST_ENEMY_KNOWN). A level without triggers drops them at once.
+/// events, EVT_FIRST_ENEMY_KNOWN), under the demo's own delivery conditions: the game relays at the handler's head, whoever
+/// the event is for and whatever the brain does with it, and leaves before the relay only in a deathmatch and for a brain whose
+/// +0x794 flag is set (play_event_filter.rs). A level without triggers drops them at once.
 pub fn relay(u: &mut Player, event: i64) {
     u.goals.alarm.relayed.push(event);
 }

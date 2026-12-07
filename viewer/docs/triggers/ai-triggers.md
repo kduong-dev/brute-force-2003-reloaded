@@ -24,8 +24,9 @@ and todo/132-mutants/answers-374.md §1.3.
 * **OPERATE** (0x204a30 -> FUN_00203830): for each object (a spawn-trigger stands for its copy) that has
   a brain: the settings (the move mode brain+0x460 from h_f27d26c9, the steering's character stage from
   h_0886701d, the team from `alignment`, a squad type's command mode from `player-command`; with a
-  `personality` the brain's goal stack popped to its bottom and its event queues emptied; h_ed64ffe3 and
-  h_e4d873b1 pop the stack too), then the list pushed onto the brain's goal stack, **the first record on
+  `personality` the brain's goal stack popped to its bottom and its event queues emptied; h_ed64ffe3 pops it too,
+  but stops at a scripted goal its exit event unlocked, which stays, locked again (FUN_00039980, #450), and
+  h_e4d873b1 pops it to the bottom whatever is unlocked (FUN_00039f00)), then the list pushed onto the brain's goal stack, **the first record on
   top**, and started at once (the running goal's end first; a start that refuses pops it and starts the
   next). A record of Type 0 is skipped: most lists are six records with the unused ones 0. Other actions
   are the base's. The fire doesn't hand the `personality` name to the brain anywhere (only the pop).

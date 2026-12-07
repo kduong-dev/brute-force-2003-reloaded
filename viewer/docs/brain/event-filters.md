@@ -31,8 +31,12 @@ FUN_001fb020). The asm of both tests was read in full for this ticket.
 
 ### What the brain relays (the events an event-trigger hears)
 
-The brain's message handler (0x3dce0) hands **every** message it gets to the event-triggers listening to its character
-(FUN_001fe440, 0x3dd57-0x3dd80), before its mode test and before the event joins the queue. The demo's brains don't send
+The brain's message handler (0x3dce0) hands the messages it takes to the event-triggers listening to its character
+(FUN_001fe440, 0x3dd57-0x3dd80), before its mode test and before the event joins the queue. It returns before that in two
+cases, which the demo doesn't model: in a **deathmatch** (the game type record's first word is 0x120785ef, tested at 0x3dcf9;
+no multiplayer level has an event-trigger, so no script is missed) and for a brain whose **+0x794 object has its byte +0xd set**
+(what sets it isn't read: FUN_00055480 at 0x3dd28-0x3dd43 lets only EVT 1, 8, 13-15, 22, 24, 30, 37-39, 52, 54, 79-81, 86 and 87
+through, and 9 and 47-51 when their source is within 35 m, and FUN_00055390 then clears the byte). The demo's brains don't send
 themselves messages, so each place that hands one an event also relays it (`alarm::relay`, taken once a frame by
 `ai_events`, play_hints.rs, before the triggers' frame; so an event reaches the triggers a frame after the brain got it):
 
@@ -69,15 +73,26 @@ by their modules and not relayed.
 
 ### In the game's data and in the demo
 
-* The campaign has **69 event-triggers** (counted from the decoded levels): EVT_ENEMY_SEEN 4 on 44 (28 with no filter, 16 with
-  h_08267484: e05, e10, e13, e34, m03_a/b/c, m04_c, m05_d, m07_a, m08_a), EVT_SOUND_ENEMY_NOISE 49 on 7 with h_08267484 (e05 x3,
-  m02_a, m04_a, m07_b and the tutorial's event156), EVT 36 on 5, 23 on 4, EVT_DEAD_BODY 20 on 3, EVT 51 on 2, and one each
-  of 48 (e23's h_ea6c8209), 13 (m03_c's), 24 (m05_b's, no filter) and 55 (the tutorial's event486). Before #450 the demo posted
-  only the health marks and a stub 49, so the 44 triggers on EVT_ENEMY_SEEN never fired; they do now, whenever a character
-  they list gets a target. Their targets are sounds, dialogs and routers: e34's two switch the music: event272, which lists the
-  guards, starts caspian_action20 and stops caspian_mellow8 for the first event about one of them with a priority of 18 or
-  more in their personality (a sight, 18; a heard shot, 13, doesn't; a shot that misses one, EVT_SHOT_AT 24 at 20.15, does).
-  That is the first shot at a guard in `BF_AUTOPILOT=1`, 13.07 s in, where main's exe has no cue at all.
+* The campaign has **69 event-triggers** (counted from the decoded levels): EVT_ENEMY_SEEN 4 on 44 (**28 with no filter**: e05 5,
+  e10 3, e13 7, e34 1, m03_a 3, m03_b 2, m03_c 6, m05_d 1; **16 with h_08267484**: e05 4, e34 1, m03_a 1, m03_c 7, m04_c 1, m07_a 1,
+  m08_a 1), EVT_SOUND_ENEMY_NOISE 49 on 7 with h_08267484 (e05 x3, m02_a, m04_a, m07_b and the tutorial's event156), EVT 36 on 5,
+  23 on 4, EVT_DEAD_BODY 20 on 3, EVT 51 on 2, and one each of 48 (e23's h_ea6c8209), 13 (m03_c's h_f797a1b5), 24 (m05_b's
+  h_f75180ba, no filter) and 55 (the tutorial's event486).
+* **What was live before #450 and what is new.** Main's demo posted the health marks and a stub 49 (the frame a character first saw
+  a hostile). So the **7 triggers on 49 and the tutorial's event486 (health 25%) fired in main too**, at the same times when what
+  fires them is a first sight (the tutorial's event156: 1.13 s in both); what changed for the 49 ones is the event: any event at
+  least as important as the noise (10) about the first object's brain fires them now (a sight, 18, a heard shot, 13, an alarm,
+  14.3), where main's fired on the stub alone. The **44 triggers on EVT_ENEMY_SEEN never fired in main** (the stub posted no 4),
+  and fire now, whenever a character they list gets a target. Their targets are sounds, dialogs and routers: e34's two switch
+  the music: event272, which lists the guards, starts caspian_action20 and stops caspian_mellow8 for the first event about one of
+  them with a priority of 18 or more in their personality (a sight, 18; a heard shot, 13, doesn't; a shot that misses one,
+  EVT_SHOT_AT 24 at 20.15, does). That is the first shot at a guard in `BF_AUTOPILOT=1`, 13.07 s in, where main's exe has no cue
+  at all.
+* **m03_c's EVT_DAMAGED trigger h_f797a1b5 is inert.** It lists the spawn-trigger h_1fa5db0d, whose copies run personality
+  h_e176c6ce (its chain: h_f0330ad7, `default`), which has **no entry for 13** (`default` has none: of personality.xml's 65, nine
+  have one, h_f671c2ea, h_ea000816, h_f5dd2fae, h_0f69b8b2, h_155e52d6, h_169b2725, h_e8f00043, h_ea20a17d and h_f1f9fd24, and four
+  children of theirs inherit it), so P1 is -1 and the filter refuses every event. (m05_b's EVT_SHOT_AT trigger has no filter: it fires on the id alone, the
+  near miss `brain::attacked` relays.)
 * **The tutorial's event156** (h_e55fe196: event 49, h_08267484, listening to the second building's guards, enabled by the
   proximity detector prox332's ENTER_DETECTOR) fires at the same moment as the stub did: the first guard that sees Tex
   (EVT_ENEMY_SEEN, 18 against 49's 10), 1.13 s into the staging below, with the same EVENT_MATCH to anim15, spawn158 and
@@ -104,6 +119,21 @@ the goal machine takes events again over it (`Stack::holds` is false, so a hit's
 until something replaces it or a timeout falls in the same step (then it ends). The demo's brain doesn't replace an unlocked
 goal with the event's draw while the goal runs (`think` stays on the record): the event waits and is dropped as late if the
 goal ends first, as in the unlock run below. None of the 12 unlocking records is a goal the demo runs.
+
+**The heap the exit reads** is the brain's whole queue, which the game's handler fills whatever goal runs: a goal an ai-trigger
+locked only keeps the goal machine from taking the events (0x3b3bc-0x3b3e1), so a contact that comes after the push (EVT_ENEMY_SEEN 4
+at 18, the data's commonest exit: 21 of the 83) or GOAL_ALERT's 88 is in it. The demo keeps a summary of the rest of that heap
+(`alarm::rest`) and refreshes it in `note_heap`, which `script_step` runs at the head of every step of a brain, ahead of the early
+returns of the scripted goals, the follower's wingman goal and the grenade throw. (Noted after them, as it first was, the summary
+stayed as it was at the push while a scripted goal ran, and an exit on EVT_ENEMY_SEEN never saw the contact that came later: #450's
+review: "Verified (#450)" has the staging, a Supermutant that sees Tex step into view mid-goal.)
+
+**FUN_00039980** (an ai-trigger's h_ed64ffe3, called at 0x203b28: 73 of the campaign's 591 have it, 15 of them with h_e4d873b1 too)
+pops the goal stack from the top while it holds two records or more and tests the top record's +0x88 bit 8 **before** each pop: a
+record its exit event unlocked stays, **locked again** (bit 8 cleared), with nothing under it touched, even when it is the top one
+at the start; with none unlocked it goes down to the bottom as FUN_00039f00 does (h_e4d873b1's, 0x203b34: it doesn't test the bit
+and pops an unlocked record too, and runs after it). The pops that end a goal (FUN_00055da0's) mark the record under to be started
+again; this one marks none. `pop_unlocked` in play_ai_triggers.rs; BF_BRAIN_LOG says whether it stopped at a record.
 
 ### Test hooks
 
@@ -140,6 +170,11 @@ BF_MAP=tutorial BF_NO_SQUAD=1 BF_TEST_GOTO=44,-86,44,-86 BF_TRIGGER_FIRE="h_fc62
 BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TRIGGER_FIRE=h_f8b26376,ENTER_DETECTOR,3 BF_TEST_WARP="55,me,41.0,-19.9,0" \
   BF_TEST_VISION="h_e4a66d22,1" BF_TEST_HEALTH=5000 BF_TEST_AI_GOALS="56,h_e4a66d22,115:30@49" BF_TEST_TRIGGER=56.45-56.75 \
   BF_BRAIN_LOG=1 BF_HEARING_LOG=2 BF_HINT_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# the same goal on a Supermutant that can see (#450's review): put at its home facing east (BF_TEST_PUT's heading 270), Tex out of its
+# view until 56.3 s, when he steps in at 5.2 m, 0.3 s into the goal's 1.07 s; the exit on EVT_ENEMY_SEEN (`@4`) or on 49 (`@49`) ends it
+BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TRIGGER_FIRE=h_f8b26376,ENTER_DETECTOR,3 BF_TEST_HEALTH=5000 \
+  BF_TEST_PUT="55,h_e4a66d22,35.8,-19.8,270" BF_TEST_WARP="55,me,41.0,-35.0,0;56.3,me,41.0,-19.9,0" BF_TEST_AI_GOALS="56,h_e4a66d22,115:30@4" \
+  BF_BRAIN_LOG=1 BF_HEARING_LOG=2 BF_HINT_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 ```
 
 ### Verified (#450)
@@ -163,12 +198,17 @@ BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TRIGGER_FIRE=h_
   runs and nothing on screen changes), and #453's five stagings (the e13 repro with the natural path, 900: 0 differ; e34's hide
   posts and friend's death at 12 s, 750 each: 0 differ, the music cue at 12.13 and 12.20 s; the tutorial's USER1 draws and e23's
   hide point, 750 each: 0 differ and no log line of the hide changes). In every pair the `state` lines differ only in entity ids,
-  and the log lines that differ are the new AI-event ones, the triggers' verdicts and what the music cue starts.
+  and the log lines that differ are the new AI-event ones, the triggers' verdicts, what the music cue starts and, in the e13
+  repro, the five lines of an ai-trigger whose h_ed64ffe3 pops with no scripted goal unlocked (main's "FUN_00039980: no scripted
+  goal unlocked" now reads "none of its scripted goals is unlocked"). The review's round re-ran every pair on its final build
+  (the new side only, main's side kept: the exe fde22bc is unchanged) with the same numbers.
 * **e23's take06 staging** (the Ugly at its cover point, 750 frames) is main's up to 33.9 s and then **differs by design**: the
   plate at 28.67 s spawns the Molotov Mutant h_14b9e823, the first shot it hears (29.27 s, an Ugly's round at Tex) fires the
   trigger at 29.33 s, and at 34.33 s the ai-trigger pushes GOAL_ATTACK_COVER on h_e187e355 and h_e880d3c3 (the third copy,
   h_14b9e823, was destroyed at 32.60 s: "has no brain or is dead: no goals"); the demo refuses the goal and their own goals start
-  again, a cover pick for one, the walk home for the other. The frames first differ at picture 515 and the states from 34.40 s.
+  again, a cover pick for one, the walk home for the other. The first picture that differs at all is 515 (34.33 s, the frame of
+  the push: 80 pixels, mean 0.0001 of 255), a one-frame flash follows at 528-530 (mean 0.04, 0.18, 0.35) and the pictures differ
+  continuously from 531 (mean 0.013 and growing: 0.019 at 532, 5.5 at 545); the states differ from 34.40 s.
 * **The scripted goal's exit** (the third command, 1000 frames, six runs; e23's Supermutant h_e4a66d22 made blind so that no
   fight fills its queue, GUTTERBALL pushed at 56 s with `115:30@49`, which on its own runs 1.07 s and ends at 57.07 s):
   no sound: "the queue's front is 1, the exit event's 10: not reached", ends at 57.07 s; **Tex's shot at 56.53 s**, heard 5.3 m off
@@ -178,8 +218,25 @@ BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TRIGGER_FIRE=h_
   the goal runs to 57.07 s; the shot with **`/unlock`**: reached at 56.53 s, "it unlocks the goal (+0x88 bit 8)", runs on to
   57.07 s (the heard shot, waiting, is "0.5 s late: dropped"); the id test (`@48/none`): reached at 56.53 s when the queue holds
   the shot's id, not at 56.00 s; `@52/none` with the dash: reached at 56.07 s, the first footstep.
-* The unit tests: `play_event_filter.rs` (the five filters and the default, the refusals, the exit test's two readings, the heap),
-  `play_hints.rs` (the verdict-driven `event_update`), `play_ai_triggers.rs` (the hook's exit spec, an unlocked record).
+* **The same goal on a Supermutant that can see** (the fourth command, 900 frames; #450's review, which found the exit blind to a
+  contact that came after the push): put at its home facing east, Tex out of its view and then stepping in at 56.3 s, mid-goal. The
+  push at 56.00 s reads "the queue's front is 1, the exit event's 18: not reached"; at **56.27 s** the Supermutant sees Tex at 5.2 m,
+  and in the same step "the queue's front is 18, the exit event's 18: **reached**", GOAL_FINISHED, popped, and its own goals start
+  again (GOAL_DEBUG1 runs ATTACK_VARY at 56.27 s). `@49` (exit 10): the same, "18 ... 10: reached". Facing away (heading 90): no
+  sight in the goal's 1.07 s, "not reached", it ends at 57.07 s (it sees Tex only at 60.67 s, after a hit at 60.33 s). Main's
+  exe has no exit test, and the goal runs to 57.07 s. With `note_heap` taken out of `script_step` (a scratch build) the same
+  staging reads "the queue's front is 1" all along and the goal runs to 57.07 s, which is what the review found; the unit test
+  `a_scripted_goal_on_enemy_seen_ends_when_a_contact_comes` fails the same way.
+* The unit tests (data-free: a priority table of their own stands for the personality): `play_event_filter.rs` (the five filters
+  and the default, the refusals, the exit test's two readings, the heap gathered through the priorities), `play_hints.rs` (a
+  spawn-trigger's first object resolves to its copy, the verdict-driven `event_update`: a refusing verdict sends no EVENT_MATCH and
+  a passing one sends it once, the log's reading of a refusal), `play_ai_triggers.rs` (the hook's exit spec, an unlocked record,
+  FUN_00039980's pop stopping at an unlocked record, a heard shot reaching an exit on 49 and a footstep not), `play_brain.rs` (a
+  scripted goal on EVT_ENEMY_SEEN ends when a contact comes after the push, through `script_step`; the heap noted at the head of
+  every step, a follower's too), `play_alarm.rs` (the rest of the brain listed with its priorities, a heard noise relayed once).
+  `cargo test`: the bf_play tests 854 (eight of them the review's) and the library's 135 (one more ignored) all pass;
+  `a_scripted_goal_on_enemy_seen_ends_when_a_contact_comes` fails when `script_step` doesn't note the heap (checked), and
+  `the_heap_is_noted_at_the_head_of_every_step` covers `note_heap` itself, a follower's contacts.
 
 ### Not done
 
@@ -189,6 +246,17 @@ BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TRIGGER_FIRE=h_
 * **EVT_ENEMY_SEEN** is relayed the frame a character's target goes from none to one, as the stub for 49 was; the game's target
   pick posts it each time none is queued (FUN_0004a860 at 0x4aadd), so a trigger enabled while a character already has its
   target hears it only at the next new one. The brain-less squad and the test map's NPCs aren't read by a filter (no brain).
+* **EVT_FIRST_ENEMY_SEEN (23)** is never relayed. The brain sends it to itself once a life (brain+0x3c4 bit 4) at the first
+  EVT_ENEMY_SEEN it takes (0x3e4a4-0x3e4d0, in the handler's case for event 4). Four event-triggers listen for it, with no filter:
+  m03_c's h_070f273c, m05_b's h_e55fe196, and m09_a's h_f4a2ddb4 and h_14d60753. They never fire in the demo.
+* **EVT_KILLED_BY_PC (36)** is never relayed. A dying brain sends it to itself for a lethal hit by a squad-type attacker (0x3e6c1;
+  `enemies::damaged` returns before its relays for a lethal hit). Five event-triggers listen for it, with no filter: m02_a's
+  h_1104852a and m04_c's h_e57f92a1, h_011b0702, h_f4a9d631 and h_fdaee6a7. They never fire in the demo.
+* **The relays are gated by the demo's delivery conditions**, where the game relays at the handler's head (0x3dd57-0x3dd80), before
+  the brain does anything with the message: a heard noise is relayed only to a brain the hearing rule hands it to (not a
+  follower's, not held by a script, not walking a script's route: play_hearing.rs), a call only to one that has a brain that isn't a
+  follower's (play_alarm.rs `deliver`), so a follower or a brain held by a script would relay it in the game. The handler's two
+  early exits (above) aren't modelled either.
 * **The relays come a frame late** and in the order the demo's modules ran, not the game's message order.
 * **An unlocked scripted goal** isn't replaced by the events the goal machine takes over it (see above); no level's script
   reaches it, as none of its 12 records is a goal the demo runs.

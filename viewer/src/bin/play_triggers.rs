@@ -2860,8 +2860,8 @@ mod tests {
     use super::*;
 
     /// A live trigger named `name` of element `tag`, enabled, answering `entries` (signal, action:
-    /// every time) and sending to `targets`, in `state`.
-    fn live(tag: u32, name: u32, class: Class, state: ClassState, entries: &[(i64, i64)], targets: &[u32]) -> Live {
+    /// every time) and sending to `targets`, in `state` (the hint side's tests use it too, play_hints.rs).
+    pub(super) fn live(tag: u32, name: u32, class: Class, state: ClassState, entries: &[(i64, i64)], targets: &[u32]) -> Live {
         let entries = entries.iter().map(|&(signal, action)| data::Entry { kind: 0, signal, action, match_id: 0, disable_when_spent: false,
                                                                          limit: i64::from(i32::MAX), used: 0, extra: vec![] }).collect();
         let t = Trigger { tag, name, enabled: true, disable_after_entry: false, disable_after_event: false, die_after_event: false, dead: false, id: 0,
