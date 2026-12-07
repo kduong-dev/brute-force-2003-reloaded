@@ -3,10 +3,12 @@
 `src/bin/play_settings.rs`. One resource, `Settings`, holds every value the player can change; a file
 keeps them from one run to the next; the `BF_*` hooks that existed before it still win. This ticket is
 the store, the file, the hooks and the change notification. **The OPTIONS screen (#507, [menu.md](menu.md)
-"OPTIONS", `play_settings_menu.rs`) changes the four audio volumes and the Gameplay tab's six rows now**
+"OPTIONS", `play_settings_menu.rs`) changes the four audio volumes, the Video tab's six rows and the Gameplay
+tab's six rows now**
 (`aim_invert`, `look_sensitivity`, `mouse_sensitivity`, `first_person`, `hud`, `help_line`: #510), a change
 saved at once, and **the volumes are live (#508, [play/sounds-and-test-hooks.md](play/sounds-and-test-hooks.md)
-"The sound classes")**; video (#509), controls (#511), the languages (#512, #513) and
+"The sound classes")**; **the Video tab (#509, below: "The Video tab") sets the window, VSync, a frame cap and
+the 3D view's brightness**; controls (#511), the languages (#512, #513) and
 the pause menu's SETTINGS row (#514) are the epic's next tickets: each reads and writes its keys
 through what is here, and adds its rows to the OPTIONS screen's `TABS`. The research behind the epic is in the git-ignored
 `todo/settings-epic/` (`leads.md`, `notes.md`); the product owner's decisions (2026-12-06) are in #8
@@ -164,12 +166,12 @@ themselves. "Read now" is what the demo does with it today; the others are read 
 | `music` | 0 to 1 | 1.0 | the game's Music Volume, `music-volume` (h_05376a1b, FUN_001a48e0): the class 1, the music-bank tracks of Type `music` and the front end's music | **now**: the sound class `music` (1), live; written by the OPTIONS screen's Music Volume (#507); hook `BF_MUSIC_VOLUME` |
 | `speech` | 0 to 1 | 1.0 | the demo's own (taken out of Sound FX, decision 3): the game's class 3, which its Sound FX slider also sets | **now**: the sound class `speech` (3), live; written by the OPTIONS screen's Speech Volume (a row the demo adds) |
 | **video** | | | | |
-| `window_mode` | `"windowed"`, `"borderless"`, `"fullscreen"` | `"windowed"` | the demo's own; the game drew on a TV | #509 |
-| `resolution` | `"1280x720"` | `"1280x720"` | the demo's own: bevy's default window, which the demo opens at today | #509 |
-| `monitor` | a number or `"auto"` | `"auto"` | the demo's own: where the system puts the window | **now**: the window's creation (`play_background.rs` `window`); hook `BF_WINDOW_MONITOR` |
-| `vsync` | true / false | true | bevy's default (`PresentMode::AutoVsync`) | #509 |
-| `frame_cap` | whole number | 0 (none) | the demo's own: today's is none | #509 |
-| `brightness` | 0 to 2 | 1.0 | the demo's own: the game's gamma ramp is the identity (FUN_00068340 calls FUN_00067d90 with 1.0), no option changes it | #509 (settles the range) |
+| `window_mode` | `"windowed"`, `"borderless"`, `"fullscreen"` | `"windowed"` | the demo's own; the game drew on a TV | **now**: the window's creation (a saved fullscreen is made borderless and switched to once the monitors are known) and the Video tab's Window Mode row (#509); not applied under `BF_BACKGROUND` or `BF_CAPTURE` |
+| `resolution` | `"1280x720"` | `"1280x720"` | the demo's own: bevy's default window, which the demo opens at today | **now**: a window's logical size, or the video mode's size in fullscreen (the monitor's own in borderless: the file keeps the last size picked for the window); the Video tab's Resolution row (#509); hook `BF_WINDOW_SIZE` |
+| `monitor` | a number or `"auto"` | `"auto"` | the demo's own: where the system puts the window | **now**: the window's creation (`play_background.rs` `window`) and the Video tab's Monitor row (#509: its numbers count from 1, the file's from 0); hook `BF_WINDOW_MONITOR` |
+| `vsync` | true / false | true | bevy's default: `PresentMode::Fifo`, the window's own (the ticket's "AutoVsync" is another name for the same in bevy 0.16: `Window::default` has `Fifo`) | **now**: the window's present mode, at once (`play_video.rs` `present`: on `Fifo`, off `AutoNoVsync`); the Video tab's VSync row (#509); never in a capture |
+| `frame_cap` | whole number | 0 (none) | the demo's own: today's is none | **now**: the frame limiter (`play_video.rs` `limit`), at once; the Video tab's Frame Cap row (#509: OFF, 30, 60, 90, 120, 144, 240); hook `BF_FRAME_CAP`; never in a capture |
+| `brightness` | 0 to 2 | 1.0 | the demo's own: the game's gamma ramp is the identity (FUN_00068340 calls FUN_00067d90 with 1.0), no option changes it | **now**: the 3D view's brightness pass (`play_brightness.rs`), at once; the Video tab's Brightness slider (#509: 0% to 200%, 100% as drawn); hook `BF_BRIGHTNESS` |
 | **gameplay** | | | | |
 | `aim_invert` | true / false | false | the game's `aim-invert-enabled` of the profile (profile-default.xmb h_e33245af, FUN_001a3030; true in profile-inverted.xmb) | **now**: the mouse's look (`play.rs` `read_input`) and the turret gun's; written by the pause menu's AIMING and the OPTIONS screen's (#507, `play_settings_menu.rs`); hook `BF_AIM_INVERT` |
 | `look_sensitivity` | 0 to 1 | 0.5 | the game's Look Sensitivity, the profile's `aim-sensitivity` (h_097a1c2e); the pad's look factor is this plus 0.5 (FUN_001e7a40) | written by the OPTIONS screen's Look Sensitivity (#510, the game's words, the number beside it the pad's factor x0.5 to x1.5); **it is the pad's: nothing turns the view by it until the pad's play lands (#154)**, the mouse has `mouse_sensitivity` (`BF_PAUSE_LOG`'s look line prints the factor) |
@@ -261,9 +263,79 @@ line, once there is one, wins.
   hides. The item box shows only with the open list then (`play_itembox.rs` `box_level`: its alpha is the
   list's opening). `help_line` is `Player::show_help`'s start (`spawn_test_map`) and sets it at once when it
   changes (`read_input`'s first lines); H toggles it in play and leaves the setting alone.
-* **The window's monitor** (`monitor`): `main` makes the primary window from it (`background::window`),
-  where `BF_WINDOW_MONITOR` was read before. A `monitor` in the file opens the window on that monitor
-  (a player's run: `BF_BACKGROUND` reads no file).
+* **The window** (`window_mode`, `resolution`, `monitor`; #509, `play_video.rs`, [play/running-in-the-background.md](play/running-in-the-background.md)):
+  `main` makes the primary window from the three (`video::window`: a window of the saved size on the
+  saved monitor, `background::window` placing it, or borderless on it for borderless and for fullscreen),
+  so it shows as the player left it, with no flash of the default window; the Video tab changes it later
+  ("The Video tab" below). `BF_WINDOW_MONITOR` still decides the monitor over the file, and `BF_WINDOW_SIZE`
+  the size.
+* **VSync** (`vsync`): the primary window's present mode, at once (`video::present`): on is `PresentMode::Fifo`
+  (the window's own default, so a run that never touches the row is as it was), off `AutoNoVsync`. Not in a
+  capture.
+* **The frame cap** (`frame_cap`): a limiter of the demo's own in `Last`, after everything else drew
+  (`video::limit`), at once when the setting changes; 0 is none and costs nothing. Not in a capture.
+* **Brightness** (`brightness`): a render-graph pass over the 3D view (`play_brightness.rs`) that raises each
+  channel's stored value to 1 / gamma, gamma = 1.7 to the power (brightness - 1); after the glare and the Vengar
+  view, before the scope's frame, so the HUD and the menus are as they were; only a camera whose setting isn't
+  1 has the pass, so the default picture is the demo's own to the pixel.
+
+## The Video tab (#509)
+
+The OPTIONS screen's VIDEO tab has six rows ([menu.md](menu.md) "OPTIONS"): Window Mode, Resolution, Monitor,
+VSync, Frame Cap and Brightness, each with a description line of the demo's own. The first three are **tried**
+and the other three **apply at once**; every other change of the screen applies and is saved at once, and
+Back only leaves (the product owner's rule), so these three are the screen's one question.
+
+* **Window Mode** (WINDOWED, BORDERLESS, FULLSCREEN), **Resolution** (a window's sizes that have room on the
+  monitor, in logical pixels: 640 x 480, 800 x 600, 1024 x 768, 1280 x 720, 1280 x 960, 1366 x 768, 1600 x 900,
+  1600 x 1200, 1920 x 1080, 2560 x 1440, 3840 x 2160, those no bigger than the monitor and 80 pixels shorter
+  than it (`WINDOW_MARGIN`: the title bar and the taskbar; so a 2560 x 1440 window isn't offered on a 2560 x 1440
+  monitor, borderless is that), the saved size in its place if it is none of them; fullscreen: the sizes of the
+  monitor's video modes from 640 x 480 up, each once; borderless: the monitor's own, nothing to pick) and **Monitor** (by number from
+  1 and the system's name, `1: DISPLAY2`; with one monitor nothing to pick). **Left and Right only stage** the
+  choice (`Video::staged`): the window doesn't move and nothing is saved. A mode change brings Resolution
+  back to the size that mode last had (a window's and a fullscreen's are kept apart), another monitor
+  gives a window that fits it. The description line says what the staged choice is and, as a second line,
+  what A does.
+* **A on any of the three** applies the three rows' choice to the window (`Video::request`) and puts up the
+  message box h_0ec41ef2 with the title "Attention", **"Keep these settings?"** and "The old ones come back in
+  15 s." counting down by the second (`keep_box`: the pause menu's confirm box, `play_endmenu.rs`
+  `confirm_box`, redrawn in the front end's screen), the legends A Accept and B Back. **A keeps** the change:
+  only then do the three go into `Settings`, which the file saves (so a crash with a window the player can't see
+  leaves the file as it was). **B or the countdown's end puts the old window back** (the old mode, size and
+  monitor, in the same groups, and the rows as they were). With nothing different from what the window shows, A
+  gives the error sound. X (reset) puts the tab's three immediate settings back at once and stages the
+  window's three at their defaults, asking as A does if they differ from the window. **Back with a choice staged
+  and never tried drops it** (`Video::forget_staged`, called by the screen's `leave`): the rows show the window
+  as it is when the screen opens again, so FULLSCREEN is never shown for a window that is still a window.
+* **VSync** (ON / OFF), **Frame Cap** (OFF, 30, 60, 90, 120, 144, 240; a file's other number is listed in its
+  place) and **Brightness** (a slider, 0% to 200% in tens, 100% as drawn in the middle, ten segments lit) change
+  the setting and take effect at once, with no box.
+* **How the window changes** (`plan`, `Step`): a change is a list of steps on the primary `Window` component, in
+  groups `SETTLE_FRAMES` (3) frames apart, which bevy_winit turns into winit calls in `Last`: the mode, and the
+  move to another monitor, first; the size, and the window's centring on its monitor, after. So a window
+  leaving fullscreen gets its size once the system has restored it, and one that goes to a monitor of another
+  DPI is moved before it is resized. A fullscreen mode is the monitor's video mode of that size at its current
+  refresh rate if it has one, else its highest; the monitor is given to bevy by its entity (bevy_winit
+  panics for a fullscreen window whose monitor it can't find, so nothing asks for a monitor `Monitor` hasn't
+  listed).
+* **At the start**: the window is made from the three settings before it shows. A saved fullscreen is made
+  borderless and switched to the first frame the monitors are known. **A monitor that isn't connected, or a
+  fullscreen size that isn't one of the monitor's modes, gives a window on the first monitor with a warning**
+  (the console and `BF_VIDEO_LOG`: `video: warning: monitor 5 isn't connected (1 found): a window on the
+  first monitor instead`); the file is left as it was, so the setting comes back with the monitor, and the
+  rows show the window that was made.
+* **Never under `BF_BACKGROUND` or `BF_CAPTURE`** (winit hides a window that `play_background.rs` showed
+  behind its back if its mode changes: [play/running-in-the-background.md](play/running-in-the-background.md)):
+  the rows, the box and the countdown run on the state alone, the window isn't touched, and `BF_VIDEO_LOG`
+  says `not applied to the window: BF_BACKGROUND (the state is as if it were)`. A capture gets neither VSync nor
+  the frame cap, so its frames are the build's own (#240).
+* **`BF_VIDEO_LOG=1`** prints the monitors the system lists (name, size, scale, refresh rate, the video modes'
+  sizes), what is applied and why (`applying fullscreen 1920x1080 on monitor 0 (\\.\DISPLAY2) because the
+  player confirmed the Video tab's Window Mode, Resolution and Monitor (was windowed 1280x720 ...); asking to
+  keep them for 15 s`), the answer (`kept: the player pressed A`, `reverted to ...: the player pressed B` or
+  `the countdown ran out`), the warnings, and once a second the frames drawn (`15 frames in 1.00 s (cap 30,
+  vsync on)`), from which a cap is read off.
 
 ## Test hooks
 
@@ -275,6 +347,10 @@ line, once there is one, wins.
 | `BF_MUSIC_VOLUME=<0-1>` | the `music` setting (as before) |
 | `BF_SOUND_LOG=1`, `BF_SOUND_PROBE=1` | #508: each voice's line says how its gain was made (`[class ambient (2): own 0.80 x sound_effects 0.50 x master 1.00 = gain 0.40]`), a change of the sliders prints the voices it moved, and the probe starts one silent voice of each class and prints the sink volumes ([play/sounds-and-test-hooks.md](play/sounds-and-test-hooks.md) "The sound classes") |
 | `BF_WINDOW_MONITOR=<n>` | the `monitor` setting (as before) |
+| `BF_WINDOW_SIZE=<w>x<h>` | the `resolution` setting (#509): the window's size at its creation, in any run, `BF_BACKGROUND` and `BF_CAPTURE` too: the way to see the front end, a briefing, a level and the editor at 1920x1080 or a 4:3 size in a run that never changes its window (the captures are that size) |
+| `BF_FRAME_CAP=<n>` | the `frame_cap` setting (#509): frames a second, 0 none; the limiter isn't installed under `BF_CAPTURE` |
+| `BF_BRIGHTNESS=<0 to 2>` | the `brightness` setting (#509): the 3D view's brightness pass from the first frame, in a capture too (`1` leaves the pass out: the frames are the default's) |
+| `BF_VIDEO_LOG=1` | #509: the monitors, what the Video tab applies and why, the answers to its question, the warnings of a window that fell back, and once a second `<n> frames in <s> s (cap, vsync)` (the cap's measurement); see "The Video tab" |
 | `BF_AIM_INVERT=<0/1>` | the `aim_invert` setting (new): the pause menu's AIMING starts as that says |
 | `BF_PAUSE_LOG=1` | with `BF_TEST_PAUSE`'s `look:<px>` (#510): `t 1.47: look 100 px down: pitch -0.400, AIMING STANDARD, mouse x1 (0.00400 rad a pixel), pad look x1.00`: the pitch the push gave, AIMING, Mouse Sensitivity and the radians a pixel it came to, and the pad's look factor (Look Sensitivity + 0.5) |
 | `BF_FIRST_PERSON=1` / `body` | the first-person view's start, over the `first_person` setting; any other value starts out of it |
@@ -567,3 +643,81 @@ The commands set `BF_DATA_DIR`, and `APPDATA` to a folder of the test's own (nev
     `mouse_sensitivity = 1.05` in a scratch file, one right and one left on each): the file has `0.35` /
     `1.2` after the rights and `0.3` / the default (a comment) after the lefts; the first build wrote
     `0.38000003`.
+* **The Video tab (#509)** (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_SETTINGS=none` or a fresh scratch file; **no focused window was
+  opened**: under `BF_BACKGROUND` the window is never changed, so what the window does is covered by unit tests on a fake
+  windowing system and by the log, and what a real monitor does is a hand check, below). The build was slot 1's.
+  * **Build and tests**: `cargo build --bins` has no errors or warnings; `cargo test`: 127 tests pass in the library and 763
+    in the demo, **30 of them new**. `video::tests` (23): a monitor's label ("1: DISPLAY2"), the monitors in the order of
+    their entities, a window's sizes with room on the monitor (not 2560 x 1440 on a 2560 x 1440 monitor, the saved size
+    in its place), the fullscreen sizes once each, the video mode chosen at the monitor's refresh rate or the highest,
+    what a choice comes to on the monitors (a bigger window fitted, a missing monitor or mode falling back to a window on
+    the first with its note), a window centred on its monitor, a change planned in two groups `SETTLE_FRAMES` apart
+    (and one step for borderless and fullscreen), the frame cap's steps (a file's 75 listed in its place), the limiter's
+    waits (never ahead, behind by a frame starts again) and, really waiting, ten frames at 50 a second taking 178 to 300 ms,
+    the window made from the settings in the part that can't fail, and an app on a fake `Monitor` list and a window
+    component, `MinimalPlugins` with manual time: a confirmed change applied in groups, asked about for 15 s, the seconds
+    counting down and A keeping it into the settings; B and the countdown's end putting the old window back, the rows and
+    the settings as they were; a dry run (`BF_BACKGROUND`, `BF_CAPTURE`) asking and keeping with the window untouched; a
+    saved fullscreen switched to at the first frame and a saved window left alone; a saved monitor that is gone starting a
+    window on the first one, the file's values left as they were; a change of the settings from outside adopted without a
+    box; VSync as the present mode (on `Fifo`, off `AutoNoVsync`); the resource marked only when the screen shows a change
+    (nothing in 30 idle frames, 3 to 9 of 30 with the box up, nothing after the answer). `brightness::tests` (1): the
+    curve (1 is as drawn, the ends of 0 to 2 a 0.31 and 0.66 for a 0.5 grey, black and white never move, 145% is the
+    console's PAL 1.27). `menu::options::tests` (6): the six rows each on their own setting, Brightness's twenty steps
+    from 0% to 200% with 100% in the middle, X on the tab, the rows' words (a long monitor name cut to stay between the
+    arrows), the descriptions and the box's message, and the box's legends found by their buttons and clicked. Two old
+    tests were updated (the tab strip is AUDIO, VIDEO and GAMEPLAY; tab 1 has rows now).
+  * **The question, in the front end** (`BF_MENU_PRESS="a@0.5;down@1.5;down@2.0;down@2.5;a@3.0;tab_next@4.0;right@5.0;
+    a@5.5;b@9.0;right@10.0;a@10.5;a@13.0;right@14.0;right@14.2;a@15.0" BF_VIDEO_LOG=1 BF_CAPTURE=<dir> BF_MENU_FRAMES=520`: the
+    title, the main menu, OPTIONS, the VIDEO tab, Window Mode to BORDERLESS, A): the message box comes up alone over the
+    front end's background, "Attention", "Keep these settings?" and "The old ones come back in 15 s." counting 15, 14, 13 ... 1
+    (frames of the 15 fps capture, beside the pause menu's own box: the same frame, title and legends A Accept, B Back);
+    the log says `applying borderless 2560x1440 on monitor 0 (\\.\DISPLAY2) because the player confirmed ... asking to keep them
+    for 15 s`, `not applied to the window: BF_BACKGROUND`, then **B**: `reverted to windowed 1280x720 on monitor 0 ...: the
+    player pressed B` and the rows are WINDOWED, 1280 x 720 again; again and **A**: `kept: the player pressed A`, the rows stay
+    BORDERLESS, 2560 x 1440 and the description's second line goes back to "A tries ..."; then a change asked for and left
+    alone: `reverted to borderless 2560x1440 ...: the countdown ran out`, **15.07 s** after the question (the capture's
+    15 steps a second, `t 66.73` to `t 81.80`). A fullscreen asked for and left alone (Window Mode twice, Resolution once
+    more, to 3620 x 2036, the monitor's biggest mode): the same, 15.07 s. The box's legends are at (218, 313) and (332, 313),
+    110 x 20 each, by the log of the first frame.
+  * **Back with a choice staged** (`BF_MENU_PRESS="a@0.5;down@1.5;down@2.0;down@2.5;a@3.0;tab_next@4.0;right@5.0;b@6.5;a@7.5;
+    tab_next@8.5" BF_VIDEO_LOG=1 BF_SETTINGS=<a new file>`): Window Mode to BORDERLESS (Resolution 2560 x 1440 with it), Back, OPTIONS
+    again and its VIDEO tab: the rows are WINDOWED, 1280 x 720 (the window's), the log says `left the Video tab: the choices that
+    were never tried are dropped`, and the file was never made. (Without it the rows kept BORDERLESS for a window that was still a
+    window: found in the last pass over the tab.)
+  * **The three that apply at once** (`BF_SETTINGS=<a new file> BF_SETTINGS_LOG=1 BF_VIDEO_LOG=1`, the keys down to VSync,
+    right; down, right twice; down, right three times; then X): `video.vsync true -> false`; `video.frame_cap 0 -> 30`, `30 -> 60`;
+    `video.brightness 1.0 -> 1.1`, `1.2`, `1.3`; the file written with those; X: `vsync false -> true`, `frame_cap 60 -> 0`,
+    `brightness 1.3 -> 1.0` and the file all comments again, the staged Window Mode (BORDERLESS) back to WINDOWED with no
+    box (it already was what the window showed).
+  * **What the start does with a file** (a copy of each as `BF_SETTINGS`, `BF_VIDEO_LOG=1`, `BF_MENU_FRAMES=30`; the file was
+    the same after each run): `window_mode = "fullscreen"`, `monitor = 5`: `video: warning: monitor 5 isn't connected (1
+    found): a window on the first monitor instead`; fullscreen `1234x777`: `1234x777 isn't a video mode of monitor 0: a window on
+    the first monitor instead`; a 3840 x 2160 window: `doesn't fit monitor 0 (2560x1440): 1920x1080 instead`; fullscreen 1920 x 1080
+    on monitor 0, and borderless: no warning, `not applied to the window: BF_BACKGROUND`. The log's first line lists the
+    monitor (`\\.\DISPLAY2 2560x1440 at (0, 0), scale 1, 200 Hz, primary; 270 video modes, fullscreen offers 640x480 ...`).
+  * **The frame cap and VSync, measured** (`BF_MAP=sdm_e34 BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none BF_VIDEO_LOG=1`, the
+    log's frames a second over 8 s of the run, on a 200 Hz monitor): no cap with VSync on **200 to 201**; `BF_FRAME_CAP=30` **30 or
+    31** (a second counted by the frame that crosses it); `BF_FRAME_CAP=60` **59 to 61**; `BF_FRAME_CAP=144` with `BF_TEST_SETTINGS=
+    "vsync=false@1"` **142 to 145**; no cap with VSync off 240 to 301.
+  * **Brightness** (`BF_MAP=sdm_e34 BF_BRIGHTNESS=0.0 / 0.5 / 1.0 / 1.5 / 2.0 BF_CAPTURE_FRAMES=30`): the 3D view darkens and
+    lightens a step each (0.0 nearly black but readable, 2.0 washed toward grey) and the HUD (the bars, the radar, the weapon
+    box and the Frag count) is the same in all five; `1.0` is the default's 30 frames to the pixel (0 of 30 differ from
+    main's build).
+  * **No regression** (`BF_MUTE=1 BF_BACKGROUND=1`, main's build `bf_play_1b715ba.exe` against this one, `python
+    tools/capture_diff.py frames`): the tutorial and sdm_e34, 90 frames each, `BF_CAPTURE_FRAMES=90`: **0 of 90 differ in both**;
+    sdm_e34 again with `BF_FRAME_CAP=30` and `BF_TEST_SETTINGS="vsync=false@0.5;frame_cap=60@1"` (a capture gets neither): 0 of 90
+    differ. The OPTIONS screen (`BF_MENU_PRESS` to AUDIO, 170 frames): the frames before it opens are the same, and the 44 frames
+    of the AUDIO tab differ **only in the tab strip**, x 386-618, y 153-179, where VIDEO now stands between AUDIO and
+    GAMEPLAY (the crops beside each other: the same panel, rows, bars and description).
+  * **The layout at other sizes** (`BF_WINDOW_SIZE=1280x720 / 1920x1080 / 1280x960 / 1024x768`, `BF_CAPTURE`, the capture is that
+    size): the OPTIONS screen on the VIDEO tab at all four, nothing cut off, the rows and the description inside the panel
+    (the 640 x 480 screen is scaled to the window as before: a 4:3 window shows it whole); a level (sdm_e34) and the map editor
+    (`--edit`) at 1920x1080 and 1280x960 with the HUD, the toolbar and the help panel in their places; a briefing (`BF_MOVIES=m00
+    BF_MOVIES_AT=40`) at both, its 4:3 box centred with the black bars of a 16:9 window and filling a 4:3 one.
+  * **Not checked: what a real monitor does.** No window was opened in front of anyone, so the real change of the window's mode,
+    size and monitor (windowed, borderless, fullscreen, a second monitor and its DPI), a saved fullscreen at the start and the
+    15 s revert on a real window are **for the product owner's hands** (the list is in #509's report: 1280 x 720, 1920 x 1080 and
+    a 4:3 window, borderless, fullscreen, a move to the other monitor, A, B and the countdown, quit and start again in each mode,
+    a saved monitor unplugged). The brightness of the heat camera's figures in the Vengar view isn't changed (a second camera
+    draws over the first's picture), and the fit of the brightness curve's base (1.7) and of `SETTLE_FRAMES` (3) are guesses.

@@ -325,9 +325,10 @@ impl Plugin for PassPlugin {
     }
 }
 
-/// The pass's node label.
+/// The pass's node label (the brightness pass, play_brightness.rs, is ordered before it: the scope's frame
+/// isn't brightened).
 #[derive(Debug, Hash, PartialEq, Eq, Clone, RenderLabel)]
-struct ScopeLabel;
+pub(crate) struct ScopeLabel;
 
 /// The pass (scope_view.wgsl) on the main camera while either view shows.
 #[derive(Default)]

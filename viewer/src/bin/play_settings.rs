@@ -71,7 +71,8 @@
 //!    notification and the saving before a screen exists. A test hook, so a run with it is a test
 //!    run. (The OPTIONS screen, #507, didn't need one that runs there: its front-end captures drive it
 //!    with play_menu.rs's `BF_MENU_PRESS`, and the log gives its changes at t 0.00.)
-//!  * the keys' own hooks: `BF_MUSIC_VOLUME`, `BF_WINDOW_MONITOR`, `BF_AIM_INVERT` (`Key::hook`).
+//!  * the keys' own hooks: `BF_MUSIC_VOLUME`, `BF_WINDOW_MONITOR`, `BF_AIM_INVERT`, and the Video tab's
+//!    `BF_WINDOW_SIZE`, `BF_FRAME_CAP` and `BF_BRIGHTNESS` (#509) (`Key::hook`).
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -450,24 +451,37 @@ settings! {
         speech: f32 = 1.0, range 0.0..=1.0;
     }
     "video" {
-        /// How the window is shown: the demo's own; today's is a window. Read by Settings 4 (#509).
+        /// How the window is shown: the demo's own; today's is a window. Read by the Video tab (#509):
+        /// the window's creation (play_video.rs `window`: a saved fullscreen is made borderless, then
+        /// switched to once the monitors are known) and, when the player keeps a change from the Video
+        /// tab's A (`Video::keep`), written back. Not applied under `BF_BACKGROUND` or `BF_CAPTURE`.
         window_mode: WindowMode = WindowMode::Windowed;
         /// The window's size in pixels: the demo's own; bevy's default window, which the demo opens
-        /// at today. Read by Settings 4 (#509).
-        resolution: (u32, u32) = (1280, 720);
+        /// at today. A window's logical size, or the video mode's size in fullscreen (the monitor's
+        /// own in borderless, which keeps the last size picked for the window). Read and written by
+        /// the Video tab as `window_mode` is. Hook `BF_WINDOW_SIZE` (`1280x720`): the window's size at
+        /// its creation in any run, `BF_BACKGROUND` and `BF_CAPTURE` too (#509).
+        resolution: (u32, u32) = (1280, 720), hook "BF_WINDOW_SIZE";
         /// The monitor the window opens on (0 is the first the system lists), `"auto"` for where the
-        /// system puts it: the demo's own; today's default. Read now by the window's creation
-        /// (play_background.rs `window`, before the app runs). Hook `BF_WINDOW_MONITOR`.
+        /// system puts it: the demo's own; today's default. Read by the window's creation
+        /// (play_background.rs `window`, before the app runs) and by the Video tab's Monitor row
+        /// (#509: its numbers count from 1 there). Hook `BF_WINDOW_MONITOR`.
         monitor: Option<u32> = None, hook "BF_WINDOW_MONITOR";
         /// Whether a frame waits for the screen's refresh: the demo's own; bevy's default
-        /// (`PresentMode::AutoVsync`). Read by Settings 4 (#509).
+        /// (`PresentMode::Fifo`: the window's own default, which is what the ticket's "AutoVsync" is in
+        /// bevy 0.16). Read by the Video tab (#509): at the window's creation and at once when the row
+        /// changes (play_video.rs `present`); never in a capture.
         vsync: bool = true;
-        /// The most frames a second, 0 for no limit: the demo's own; today's is none. Read by
-        /// Settings 4 (#509).
-        frame_cap: u32 = 0;
+        /// The most frames a second, 0 for no limit: the demo's own; today's is none. Read by the Video
+        /// tab (#509): the frame limiter waits at the end of each frame (play_video.rs `limit`), at
+        /// once when the row changes; never in a capture. Hook `BF_FRAME_CAP`.
+        frame_cap: u32 = 0, hook "BF_FRAME_CAP";
         /// How bright the 3D view is, 1 for as drawn: the demo's own (the game's gamma ramp is the
-        /// identity, FUN_00067d90 with 1.0). Settings 4 (#509) reads it and settles the range.
-        brightness: f32 = 1.0, range 0.0..=2.0;
+        /// identity, FUN_00067d90 with 1.0). 0 to 2: the view's gamma is 1.7 to the power (this - 1)
+        /// (play_brightness.rs), so 0 is darker than as drawn, 2 brighter, black and white stay
+        /// where they are. The Video tab's slider (#509) shows it as 0% to 200%, in steps of 10%, at
+        /// once; the HUD and the menus aren't changed. Hook `BF_BRIGHTNESS`.
+        brightness: f32 = 1.0, range 0.0..=2.0, hook "BF_BRIGHTNESS";
     }
     "gameplay" {
         /// AIMING: INVERTED turns the vertical look the other way: the game's `aim-invert-enabled`

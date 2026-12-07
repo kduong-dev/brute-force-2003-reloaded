@@ -26,12 +26,29 @@ behaviour):
   The settings file isn't read or written under it (#506: a test run has no file, so the player's settings never
   move an agent's run; `BF_SETTINGS=<file>` names one, [settings.md](../settings.md)).
 
+  **The Video tab's window changes never run under it (#509)**: Window Mode, Resolution and Monitor change
+  the window's mode, size and place after it was shown, which is exactly what makes winit hide the window
+  `show_window` showed behind its back (the "hide it for good" above). So under `BF_BACKGROUND` (and
+  `BF_CAPTURE`, whose frames must be the build's own) the rows, the "Keep these settings?" box and its
+  countdown run on the state alone, the window's component is left as it was made, and `BF_VIDEO_LOG=1`
+  says `not applied to the window: BF_BACKGROUND (the state is as if it were)`. A saved window mode, size and
+  monitor aren't read either (no file in a test run; with `BF_SETTINGS=<file>` the file's are read, the
+  start's checks run and warn of a monitor or a mode that isn't there, and the window is still made as
+  `play_background.rs` makes it). VSync (the present mode, not a winit call) and the frame cap do apply
+  under `BF_BACKGROUND`, so a cap can be measured in a background run (`BF_FRAME_CAP=30 BF_VIDEO_LOG=1`
+  prints the frames drawn a second); a capture gets neither. To see the demo at another size in a
+  run like this, **`BF_WINDOW_SIZE=<w>x<h>`** gives the window that size when it is made
+  (`BF_WINDOW_SIZE=1920x1080`, `1280x960` for a 4:3 window): the front end, a briefing, a level and the
+  map editor were captured at both that way.
+
   Use it with `BF_MUTE=1` and hook-driven runs (`BF_TEST_GOTO`, `BF_CAPTURE`, ...).
 * `BF_WINDOW_MONITOR=<n>`: opens the window centred on monitor n (0-based, in the order Windows
   lists them; on this PC 0 is the main monitor and 1 the left one), with or without
   `BF_BACKGROUND`. It is the hook of the `monitor` setting (#506): unset, the settings file's `monitor` opens it (in a
   player's run; not under `BF_BACKGROUND`, which reads no file), and with none, where it opened before. Past the last monitor bevy logs "Couldn't get
-  monitor selected with: Index(n)" and opens it at the default position.
+  monitor selected with: Index(n)" and opens it at the default position. (The Video tab's Monitor row
+  counts from 1, "1: DISPLAY2"; this hook and the file count from 0, and its `Index(n)` is the order of
+  the system's monitor list, which the row's entities are sorted by.)
 
 Without either variable nothing changes. Checked (`BF_MAP=sdm_e34 BF_TEST_GOTO=0,0,0,-20
 BF_CAPTURE_FRAMES=60 BF_MUTE=1`): with `BF_BACKGROUND=1`, the foreground window (polled every
