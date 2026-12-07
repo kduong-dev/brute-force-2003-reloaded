@@ -291,9 +291,9 @@
       m08_b's 717 are the same. A nested part is never a door leaf (`leaf_parts`: the arena has no
       collision that follows a clip's part), so the AA gun's gun h_e93910c4, the part the recoil
       clip moves, keeps blocking where it rests. With the clip-moved rule alone it would be a leaf
-      (the clips name it and the mount, h_035d0477, which has no collision surface; the body
-      h_087442f6 is named by none) and stop blocking for good once the clip ran past 0.6 of its
-      length, the tube back at rest.
+      (the AA gun's clips name the gun and the mount h_035d0477, which has no collision surface;
+      none names the body h_087442f6) and stop blocking for good once the clip ran past 0.6 of
+      its length, the tube back at rest.
     * Regression (frames compared with `tools/capture_diff.py frames` against main's exe, 0
       pictures differ in each): e34 (60), e01 (60), e05 (60, and 45 from a fixed camera at its
       radar dish), m14_a (60, and 45 from a fixed camera at its turrets), sdm_e34 (60), the
@@ -302,6 +302,13 @@
       The door lines and the turret log rows are the same too, and the arena's statistics are the
       same on every one of them (e34 86756 triangles, 584 door leaves; e01 126510, 112; e05 76942,
       0; m14_a 109268, 20; sdm_e34 43444, 752; the tutorial 84036, 312; m09_c 119806, 1044).
+    * After the review (main fde22bc merged into the branch; `touch src/lib.rs`, `cargo build
+      --bins` with no warnings, `cargo test`: 144 library tests and bf_play's 834 pass): the 12
+      views, the recoil run (75 pictures) and the dish's time-lapse (6) are the same pictures as
+      before it (0 differ), and the dish's and the AA gun's views still differ from main's exe
+      (4 of 4 pictures each, mean 0.42 and 0.98). Against main's exe (fde22bc) e34 (60), m09_b
+      (60), m08_b (60), sdm_e34's door walk (150), m09_c's Shrike door (100) and e05's turret
+      fight (300) have 0 pictures different, with the same arena statistics.
     * Not looked at: the AA gun and the dish in play at walking distance (no hand-driven run), and
       their behaviour in the mission (the AA gun's gunfire script, its destruction by the level's
       timer-driven destroyer-trigger h_0580a28b), which this ticket doesn't change.
