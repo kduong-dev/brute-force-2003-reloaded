@@ -3510,7 +3510,10 @@ pub struct Specular {
     pub gloss: f32,
 }
 
-/// (Clone: the editor's thumbnails hand an object's geosets to a thread, #522)
+/// One draw of a mesh: a `<geoset>` record's vertices (position, normal, uv and, for a skinned one, the
+/// bones and weights of each: `read_geoset`), its triangles as a list of indices into them, and the
+/// material it wears. A character, a gun and a level piece are lists of them. Clone: the editor's
+/// thumbnails hand an object's geosets to a thread (#522).
 #[derive(Clone)]
 pub struct Geoset {
     pub positions: Vec<[f32; 3]>,
@@ -3903,7 +3906,8 @@ pub(crate) fn read_geoset(rec: &Element, ivd: &[u8], palettes: &[Vec<usize>], ma
 /// found through a grid (`NearestGrid`: the scan of every skinned vertex it replaced took 5 to 15
 /// ms on the female skeletons' models, 90 and 94 bones with rigid hair and gear, the whole of the
 /// editor thumbnails' longest frames, #522; the grid takes 0.4 to 1.2 ms there and 0.15 ms on
-/// average over the 141 character types), and is the same vertex.
+/// average over the NPC tool's character types), and is the same vertex (a test build checks every
+/// query against the scan: `every_character_type_attaches_as_the_scan_did`).
 fn attach_rigid(geosets: &mut [Geoset], rigid: &[bool]) {
     let mut pts: Vec<(Vec3, u16)> = vec![];
     for (g, r) in geosets.iter().zip(rigid) {
@@ -3924,8 +3928,16 @@ fn attach_rigid(geosets: &mut [Geoset], rigid: &[bool]) {
         }
         let mut votes: HashMap<u16, usize> = HashMap::new();
         for p in &g.positions {
-            let best = &pts[grid.nearest(Vec3::from(*p))];
-            *votes.entry(best.1).or_default() += 1;
+            let p = Vec3::from(*p);
+            let at = grid.nearest(p);
+            // (a test build checks each query against the scan the grid replaced, over every character
+            // type of the data: `every_character_type_attaches_as_the_scan_did`)
+            #[cfg(test)]
+            {
+                assert_eq!(at, scan_nearest(&pts, p), "the grid's nearest vertex to {p:?} isn't the scan's");
+                ATTACH_CHECKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+            *votes.entry(pts[at].1).or_default() += 1;
         }
         // (a tie goes to the lower bone: the map's order is another in every process, #240)
         let bone = votes.into_iter().max_by_key(|&(b, c)| (c, std::cmp::Reverse(b))).map(|(b, _)| b).unwrap_or(0);
@@ -3933,6 +3945,18 @@ fn attach_rigid(geosets: &mut [Geoset], rigid: &[bool]) {
         g.weights.iter_mut().for_each(|w| *w = [1.0, 0.0, 0.0, 0.0]);
     }
 }
+
+/// The scan `NearestGrid::nearest` replaced: the first point of the least squared distance, compared
+/// with `total_cmp`. A test build's `attach_rigid` checks every query against it.
+#[cfg(test)]
+fn scan_nearest(points: &[(Vec3, u16)], p: Vec3) -> usize {
+    let best = points.iter().enumerate().min_by(|a, b| a.1 .0.distance_squared(p).total_cmp(&b.1 .0.distance_squared(p)));
+    best.map_or(0, |b| b.0)
+}
+
+/// How many queries a test build's `attach_rigid` has checked against `scan_nearest`.
+#[cfg(test)]
+static ATTACH_CHECKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// A uniform grid over a set of points, for the nearest of them to a query point: `nearest` gives the
 /// index `points.iter().min_by(distance_squared)` gives (the first of the points that share the
@@ -3948,13 +3972,17 @@ struct NearestGrid<'a> {
     cell: f32,
     /// how many cells there are along each axis
     dims: [i64; 3],
+    /// the largest coordinate of the points' box plus its longest side: what the rounding of a cell's
+    /// edge, and of the cell a point is put in, scales with (`nearest`'s slack)
+    reach: f32,
     /// the points of cell `c` are `items[start[c]..start[c + 1]]`, by index into `points`, and
     /// `sorted[j]` is where `items[j]` is, so a cell's points lie together in memory (a query is
     /// mostly the reading of them)
     start: Vec<u32>,
     items: Vec<u32>,
     sorted: Vec<Vec3>,
-    /// a point isn't finite: every query scans them all, as nothing about distances holds
+    /// a point isn't finite, or the box is too wide to measure: every query scans them all, as nothing
+    /// about distances holds
     scan: bool,
 }
 
@@ -3966,17 +3994,18 @@ impl<'a> NearestGrid<'a> {
     const MAX_RING: i64 = 8;
 
     fn new(points: &'a [(Vec3, u16)]) -> Self {
-        let scan = points.iter().any(|p| !p.0.is_finite());
         let (lo, hi) = points.iter().fold((Vec3::MAX, Vec3::MIN), |(l, h), p| (l.min(p.0), h.max(p.0)));
+        let scan = points.iter().any(|p| !p.0.is_finite()) || !(hi - lo).is_finite();
         let extent = if scan { Vec3::ZERO } else { hi - lo };
+        let reach = if scan { 0.0 } else { lo.abs().max(hi.abs()).max_element() + extent.max_element() };
         // (the cell: the side that gives about 2.5 points a cell over the box, the box's thin sides
         // taken as no thinner than a hundredth of its longest)
         let longest = extent.max_element();
         let thick = extent.max(Vec3::splat(longest * 0.01));
         let cell = (thick.x * thick.y * thick.z / (points.len() as f32 / 2.5).max(1.0)).cbrt();
         let cell = if cell.is_finite() && cell > 0.0 { cell } else { 1.0 };
-        let dims = [extent.x, extent.y, extent.z].map(|e| ((e / cell).floor() as i64 + 1).clamp(1, Self::MAX_DIM));
-        let mut g = NearestGrid { points, lo, cell, dims, start: vec![], items: vec![], sorted: vec![], scan };
+        let dims = [extent.x, extent.y, extent.z].map(|e| ((e / cell).floor() as i64).saturating_add(1).clamp(1, Self::MAX_DIM));
+        let mut g = NearestGrid { points, lo, cell, dims, reach, start: vec![], items: vec![], sorted: vec![], scan };
         if scan {
             return g;
         }
@@ -4032,6 +4061,10 @@ impl<'a> NearestGrid<'a> {
             return all();
         }
         let c = self.cell_of(p);
+        // (how far the cells' edges, and the cell each point was put in, can be from where the sums
+        // below place them: a few ulps of the largest coordinate in play, which for a model at the
+        // origin is nothing and for one a long way off is more than a cell)
+        let slack = 4.0 * f32::EPSILON * (self.reach + p.abs().max_element());
         let mut best: Option<(f32, u32)> = None;
         let look = |into: &mut Option<(f32, u32)>, x: i64, y: i64, z: i64| {
             let k = self.index([x, y, z]);
@@ -4076,7 +4109,9 @@ impl<'a> NearestGrid<'a> {
             if gap == f32::INFINITY {
                 break;
             }
-            // (stop when what's left is farther than the best, by more than rounding could make of a tie)
+            // (stop when what's left is farther than the best, by more than rounding could make of a
+            // tie: the squared distances' 1.0001, and the edges' slack off the gap)
+            let gap = gap - slack;
             if let Some((d, _)) = best {
                 if gap > 0.0 && gap * gap > d * 1.0001 + 1e-9 {
                     break;
@@ -4481,6 +4516,56 @@ mod material_subset_tests {
     }
 }
 
+/// Every character of the data attached as the scan attached it (#522's review): each rigid vertex's
+/// nearest skinned vertex, found through the grid in `attach_rigid`, is checked against the scan it
+/// replaced (a test build's assertion there) while every character type of the data and every
+/// squad member loads: 125 types, 17 characters and 6,976 rigid vertices when it was run for the review.
+/// Ignored: it needs the game's data (BF_DATA_DIR, else ../Brute Force/data) and takes a few seconds; run it
+/// with `cargo test --lib -- --ignored every_character --nocapture`.
+#[cfg(test)]
+mod attach_rigid_tests {
+    use super::*;
+
+    /// The levels the test map loads its weapons and their types from (play_testmap.rs TEST_LEVELS),
+    /// after the first (`load_level`).
+    const TEST_LEVELS: [&str; 11] = ["mp_common", "mp1", "mp2", "mp3", "mp4", "mp6", "mp7", "mp8", "m02_a", "m09_a", "sdm_e34"];
+
+    /// The archives that define the rest of the character types (the test map's TYPE_ARCHIVES,
+    /// play_testmap.rs: with the levels above, every type of the data).
+    const TYPE_ARCHIVES: [&str; 31] = [
+        "e05", "e06", "e10", "e13", "e16", "e23", "e34", "e40", "m01_a", "m01_b", "m02_b", "m02_c", "m03_a", "m03_b", "m03_c",
+        "m04_a", "m05_a", "m05_c", "m05_d", "m05_y", "m07_a", "m07_b", "m07_c", "m08_a", "m08_b", "m09_b", "m09_c",
+        "m14_a", "m14_b", "m14_d", "tutorial",
+    ];
+
+    /// Loads every character type (`Character::load_type`, LOD 0) and every squad member
+    /// (`Character::load`) with the grid checked against the scan at each rigid vertex; any difference
+    /// fails the test inside `attach_rigid`.
+    #[test]
+    #[ignore = "needs the game's data"]
+    fn every_character_type_attaches_as_the_scan_did() {
+        let dir = std::env::var_os("BF_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("../Brute Force/data"));
+        // (the data as the test map has it: the first level, the others' definitions, the rest of the types)
+        let mut game = Game::load(&dir).expect("the game's data");
+        game.load_level(&dir, "sdm_e34").expect("sdm_e34");
+        for level in TEST_LEVELS {
+            game.load_level_data(&dir, level).unwrap_or_else(|e| panic!("{level}: {e}"));
+        }
+        for (archive, r) in game.load_type_assets(&dir, &TYPE_ARCHIVES, "en", |_| true) {
+            r.unwrap_or_else(|e| panic!("{archive}: {e}"));
+        }
+        let before = ATTACH_CHECKED.load(std::sync::atomic::Ordering::Relaxed);
+        let types: Vec<&CharacterType> = game.character_types.values().collect();
+        let loaded = types.iter().filter(|t| Character::load_type(&game, t, 0).is_ok()).count();
+        let members: Vec<String> = game.characters.iter().map(|(n, _)| n.clone()).collect();
+        let squad = members.iter().filter(|n| Character::load(&game, n, 0).is_ok()).count();
+        let checked = ATTACH_CHECKED.load(std::sync::atomic::Ordering::Relaxed) - before;
+        println!("attach_rigid: {loaded} of {} character types and {squad} of {} squad members loaded, {checked} rigid vertices checked against the scan, none different",
+                 types.len(), members.len());
+        assert!(loaded >= 120 && checked > 5000, "too little was checked: {loaded} types, {checked} vertices");
+    }
+}
+
 /// `NearestGrid` (#522) finds the vertex the scan `attach_rigid` used to make found, whatever the
 /// points: spread through a box, on a sheet, on a line, on a lattice (many at the same distance), all
 /// the same, one far off, one not finite.
@@ -4501,10 +4586,9 @@ mod nearest_grid_tests {
         }
     }
 
-    /// The scan the grid replaces: the first point of the least squared distance.
+    /// The scan the grid replaces (`scan_nearest`).
     fn scanned(points: &[(Vec3, u16)], p: Vec3) -> usize {
-        let best = points.iter().enumerate().min_by(|a, b| a.1 .0.distance_squared(p).total_cmp(&b.1 .0.distance_squared(p)));
-        best.unwrap().0
+        scan_nearest(points, p)
     }
 
     /// Checks `queries` queries (inside the points' box, beyond it, and at the points themselves)
@@ -4549,6 +4633,83 @@ mod nearest_grid_tests {
         for points in [&boxed, &sheet, &line, &shell, &lattice, &few, &one, &same] {
             agrees(points, &mut again, 600);
         }
+    }
+
+    /// The queries on and between the points of a lattice of side 0.125, all of them exact in f32
+    /// (every sum and square is): the lattice's points themselves, the middles of its edges and faces
+    /// and cells (2, 4 and 8 points at one distance, and beyond its sides), a pass each way over it.
+    fn lattice_queries() -> Vec<Vec3> {
+        let mut queries = vec![];
+        for kx in -2..12 {
+            for ky in -2..12 {
+                for kz in -2..12 {
+                    for mid in 0..8u32 {
+                        let half = |bit: u32| if mid & bit != 0 { 0.0625 } else { 0.0 };
+                        queries.push(Vec3::new(kx as f32 * 0.125 + half(1), ky as f32 * 0.125 + half(2), kz as f32 * 0.125 + half(4)));
+                    }
+                }
+            }
+        }
+        queries
+    }
+
+    /// Ties go to the first point, as the scan has it, with the lattice where it is and moved to
+    /// 4,096 and 100,000 from the origin along each axis (every coordinate still exact, so the
+    /// distances, and the answers, are the same as at the origin's), where a cell's edge is only a few
+    /// ulps from the next and the stop test's slack decides.
+    #[test]
+    fn ties_on_a_lattice_go_to_the_first_point_near_and_far_from_the_origin() {
+        let lattice = |shift: Vec3| tagged((0..1000).map(|i| Vec3::new((i % 10) as f32, ((i / 10) % 10) as f32, (i / 100) as f32) * 0.125 + shift));
+        let queries = lattice_queries();
+        let near = lattice(Vec3::ZERO);
+        let near_grid = NearestGrid::new(&near);
+        let answers: Vec<usize> = queries.iter().map(|&p| near_grid.nearest(p)).collect();
+        for (q, p) in queries.iter().enumerate() {
+            assert_eq!(answers[q], scanned(&near, *p), "at the origin: query {q} at {p:?}");
+        }
+        for shift in [Vec3::new(4096.0, -4096.0, 4096.0), Vec3::splat(100_000.0), Vec3::new(-100_000.0, 3.0, 65_536.0)] {
+            let far = lattice(shift);
+            let grid = NearestGrid::new(&far);
+            for (q, p) in queries.iter().enumerate() {
+                let at = grid.nearest(*p + shift);
+                assert_eq!(at, scanned(&far, *p + shift), "{shift:?}: query {q} at {p:?}");
+                assert_eq!(at, answers[q], "{shift:?}: query {q} at {p:?} isn't the origin's answer");
+            }
+        }
+    }
+
+    /// Random points far from the origin (a few cells' width off, the rounding of an edge a good part
+    /// of a cell) give the scan's answer, in a box, on a sheet and in a thin cluster.
+    #[test]
+    fn points_far_from_the_origin_are_found_as_the_scan_finds_them() {
+        let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
+        let mut r = || rng.next();
+        for shift in [Vec3::new(1.0e4, -2.0e4, 3.0e4), Vec3::splat(5.0e5), Vec3::new(-1.0e7, 0.0, 2.0e6)] {
+            let boxed = tagged((0..2000).map(|_| Vec3::new(r(), r() * 2.0, r() * 0.5) + shift));
+            let sheet = tagged((0..2000).map(|_| Vec3::new(r() * 1.8, r() * 0.9, 0.25) + shift));
+            let thin = tagged((0..300).map(|_| Vec3::new(r() * 0.001, r() * 0.001, r() * 0.001) + shift));
+            let mut again = Rng(11);
+            for points in [&boxed, &sheet, &thin] {
+                agrees(points, &mut again, 500);
+            }
+        }
+    }
+
+    /// A box too wide to measure (opposite corners of f32's range: its width isn't a number) is
+    /// scanned, and a cloud of points that is all far apart gets a grid of at most MAX_DIM a side.
+    #[test]
+    fn a_box_too_wide_to_measure_is_scanned() {
+        let points = tagged([Vec3::splat(-3.0e38), Vec3::splat(3.0e38), Vec3::ZERO, Vec3::new(1.0, 2.0, 3.0)].into_iter());
+        let grid = NearestGrid::new(&points);
+        assert!(grid.scan);
+        for p in [Vec3::ZERO, Vec3::new(1.0, 2.0, 2.0), Vec3::splat(2.0e38), Vec3::splat(-1.0e38)] {
+            assert_eq!(grid.nearest(p), scanned(&points, p), "at {p:?}");
+        }
+        let spread = tagged((0..500).map(|i| Vec3::new(i as f32 * 1.0e6, (i % 7) as f32 * 3.0e5, (i % 13) as f32 * 2.0e5)));
+        let grid = NearestGrid::new(&spread);
+        assert!(grid.dims.iter().all(|&d| (1..=NearestGrid::MAX_DIM).contains(&d)));
+        let mut rng = Rng(3);
+        agrees(&spread, &mut rng, 400);
     }
 
     /// A point far from all the others (a long way past the grid) and an outlier among the points

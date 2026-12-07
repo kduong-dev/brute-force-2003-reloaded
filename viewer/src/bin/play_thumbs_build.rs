@@ -25,7 +25,7 @@
 //!    builds on the main thread, in the frame, as before (`Baker::Here`, `bake_model`): what its
 //!    frame shows doesn't depend on a thread.
 //!  - **Costs on the main thread**: a character's pose (play_npc_ghost.rs `standing`, 0.3 to 2.7 ms,
-//!    1.1 on average, nine tenths of it loading the model: its parts' collision, its geosets, the
+//!    1.1 ms on average, nine tenths of it loading the model: its parts' collision, its geosets, the
 //!    rigid ones attached to a bone; it was 5 to 17 ms on the 90 and 94 bone skeletons until
 //!    bf/character.rs `attach_rigid` stopped scanning every skinned vertex for each rigid one), the
 //!    request, and the import (0.03 to 0.2 ms).
@@ -149,7 +149,8 @@ fn as_struct(r: &mut dyn Reflect) -> Option<&mut dyn Struct> {
 }
 
 /// `m`'s image handles replaced by the app's (`Remap::images`); one the worker never shipped is
-/// left (a texture that shows as missing: it is a bug, counted in `missed`).
+/// left as it is, which is a bug (counted in `missed`): its id is the worker's, and in the app's
+/// store it names another image or none, so the material would wear a wrong texture or none.
 fn remap_images(m: &mut StandardMaterial, remap: &Remap, missed: &mut usize) {
     if let Some(s) = as_struct(m) {
         for_each_image(s, &mut |h| match remap.images.get(&h.id()) {
@@ -162,8 +163,8 @@ fn remap_images(m: &mut StandardMaterial, remap: &Remap, missed: &mut usize) {
 /// Puts a worker's shipment in the app's stores (the main thread's part of a build): the images and
 /// the meshes for the render world alone, the materials with their image handles replaced; `remap`
 /// keeps the handles for the next shipment of the same worker. Returns the parts as `start` spawns
-/// them (mesh, material, place), and how many image handles it couldn't replace (none, unless the
-/// shipment is wrong).
+/// them (mesh, material, place), and how many handles it couldn't replace, a material's texture or a
+/// part's material (none, unless the shipment is wrong; a part without its material is left out).
 pub(super) fn import(ship: Shipment, remap: &mut Remap, make: &mut Makers) -> (Vec<(Handle<Mesh>, Mat, Transform)>, usize) {
     let mut missed = 0;
     for (id, mut image) in ship.images {
@@ -184,15 +185,20 @@ pub(super) fn import(ship: Shipment, remap: &mut Remap, make: &mut Makers) -> (V
         }
         remap.level.insert(id, make.level_materials.add(m));
     }
-    let parts = ship.pieces.into_iter().filter_map(|p| {
+    let mut parts = Vec::with_capacity(ship.pieces.len());
+    for p in ship.pieces {
         let material = match p.material {
-            Which::Plain(id) => Mat::Plain(remap.plain.get(&id)?.clone()),
-            Which::Level(id) => Mat::Level(remap.level.get(&id)?.clone()),
+            Which::Plain(id) => remap.plain.get(&id).cloned().map(Mat::Plain),
+            Which::Level(id) => remap.level.get(&id).cloned().map(Mat::Level),
+        };
+        let Some(material) = material else {
+            missed += 1;
+            continue;
         };
         let mut mesh = p.mesh;
         mesh.asset_usage = RenderAssetUsages::RENDER_WORLD;
-        Some((make.meshes.add(mesh), material, p.at))
-    }).collect();
+        parts.push((make.meshes.add(mesh), material, p.at));
+    }
     (parts, missed)
 }
 
@@ -262,7 +268,8 @@ fn finish(shipment: Shipment, points: Vec<Vec3>, began: Instant) -> Baked {
 
 /// A scenery archive's pieces built from its `Game`, held with its stores and the materials its
 /// pieces share (`cache`, level_scene.rs `object_parts`'s: a material is made once for all of them,
-/// so it's shipped once, `shipped`).
+/// so it's shipped once, `shipped`: those of the pieces built whole, as a piece that fails
+/// part way ships nothing).
 pub(super) struct SceneryBaker {
     game: Game,
     stores: Stores,
@@ -278,7 +285,9 @@ impl SceneryBaker {
 
     /// Piece `archetype` as its level draws it (`object_parts`, with `lamps`), shipped: its meshes, the
     /// materials it's the first to use and every image made since the last piece (the materials'
-    /// textures, and those of materials only a variant of which a part wears).
+    /// textures, and those of materials only a variant of which a part wears). A piece that can't be
+    /// built whole is an error and marks nothing shipped: its materials go with the next piece that
+    /// wears them, as do the images, which stay in the store till one is taken.
     pub(super) fn bake(&mut self, archetype: u32, lamps: &Lamps) -> Result<Baked, String> {
         guarded(|| {
             let began = Instant::now();
@@ -286,22 +295,36 @@ impl SceneryBaker {
                                                  &mut self.stores.images, lamps, &mut self.cache);
             let mut points: Vec<Vec3> = vec![];
             let mut pieces = vec![];
+            // (the materials this piece ships, kept apart from `shipped` till it's built)
+            let fresh = unshipped(&self.shipped, made.iter().map(|p| p.material.id()));
             let mut level = vec![];
+            for id in &fresh {
+                level.push((*id, self.stores.level_materials.get(*id).cloned().ok_or("a material went missing")?));
+            }
             for p in made {
                 if let Some(VertexAttributeValues::Float32x3(v)) = self.stores.meshes.get(&p.mesh).and_then(|m| m.attribute(Mesh::ATTRIBUTE_POSITION)) {
                     points.extend(v.iter().map(|q| p.at.transform_point(Vec3::from(*q))));
                 }
                 let mesh = self.stores.meshes.remove_untracked(&p.mesh).ok_or("a mesh went missing")?;
-                let id = p.material.id();
-                if self.shipped.insert(id) {
-                    level.push((id, self.stores.level_materials.get(&p.material).cloned().ok_or("a material went missing")?));
-                }
-                pieces.push(Piece { mesh, material: Which::Level(id), at: p.at });
+                pieces.push(Piece { mesh, material: Which::Level(p.material.id()), at: p.at });
             }
             let ship = Shipment { images: self.stores.take_images(), plain: vec![], level, pieces };
+            self.shipped.extend(fresh);
             Ok(finish(ship, points, began))
         })
     }
+}
+
+/// The materials of `used` (those a piece's parts wear, in order) that aren't in `shipped` yet, each
+/// once, in the order they are first worn.
+fn unshipped<A: Asset>(shipped: &HashSet<AssetId<A>>, used: impl IntoIterator<Item = AssetId<A>>) -> Vec<AssetId<A>> {
+    let mut fresh: Vec<AssetId<A>> = vec![];
+    for id in used {
+        if !shipped.contains(&id) && !fresh.contains(&id) {
+            fresh.push(id);
+        }
+    }
+    fresh
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -353,14 +376,15 @@ struct Pool {
 
 impl Pool {
     /// The threads: a quarter of the machine's, 1 to 3 (builds run beside the app's own threads, which
-    /// the frame needs).
+    /// the frame needs). One that can't be started is said and left out; with none started, the jobs
+    /// have nowhere to go (`run`).
     fn new() -> Pool {
         let threads = std::thread::available_parallelism().map_or(2, |n| n.get() / 4).clamp(1, 3);
         let (tx, rx) = mpsc::channel::<Job>();
         let rx = Arc::new(Mutex::new(rx));
         for k in 0..threads {
             let rx = rx.clone();
-            let _ = std::thread::Builder::new().name(format!("thumbnail worker {k}")).spawn(move || loop {
+            let started = std::thread::Builder::new().name(format!("thumbnail worker {k}")).spawn(move || loop {
                 // (the lock is held while waiting: the others wait for it, and the next job goes to
                 // whichever has it)
                 let job = match rx.lock() {
@@ -372,13 +396,18 @@ impl Pool {
                     Err(_) => break,
                 }
             });
+            if let Err(e) = started {
+                println!("thumbs: couldn't start worker thread {k}: {e}");
+            }
         }
+        // (the queue's receiver is held by the threads alone: with none started it's dropped here)
         Pool { tx }
     }
 
-    /// Queues a job.
-    fn run(&self, job: impl FnOnce() + Send + 'static) {
-        let _ = self.tx.send(Box::new(job));
+    /// Queues a job; false if there is no thread to run it (none could be started, or they have all
+    /// stopped), the job dropped.
+    fn run(&self, job: impl FnOnce() + Send + 'static) -> bool {
+        self.tx.send(Box::new(job)).is_ok()
     }
 }
 
@@ -389,18 +418,26 @@ impl Workers {
         Workers { pool: Pool::new(), tx, rx: Mutex::new(rx) }
     }
 
-    /// Builds an object's or a character's model on a pool thread, the result the job of `ticket`'s.
+    /// Builds an object's or a character's model on a pool thread, the result the job of `ticket`'s. With
+    /// no thread to build on the result is an error, which gives the job the missing icon (a job
+    /// waiting for a result that never comes would keep its slot for good).
     pub(super) fn build_model(&self, ticket: u64, req: ModelRequest) {
         let tx = self.tx.clone();
-        self.pool.run(move || {
+        let answer = self.tx.clone();
+        let sent = self.pool.run(move || {
             let _ = tx.send(Done::Built { ticket, held: None, result: bake_model(req) });
         });
+        if !sent {
+            let _ = answer.send(Done::Built { ticket, held: None, result: Err("no thread to build it on".to_string()) });
+        }
     }
 
     /// Reads a picture of the disk cache on a pool thread: `file`'s PNG at both sizes, else its mark.
+    /// With no thread to read on it's said to be absent, and is rendered instead.
     pub(super) fn load_picture(&self, thumb: Thumb, file: PathBuf) {
         let tx = self.tx.clone();
-        self.pool.run(move || {
+        let (answer, thumb_again, file_again) = (self.tx.clone(), thumb.clone(), file.clone());
+        let sent = self.pool.run(move || {
             let picture = match catch_unwind(AssertUnwindSafe(|| super::load_picture(&file))) {
                 Ok(Some((big, small))) => Loaded::Picture(big, small),
                 Ok(None) if super::none_mark(&file).exists() => Loaded::Marked,
@@ -408,16 +445,22 @@ impl Workers {
             };
             let _ = tx.send(Done::Loaded { thumb, file, picture });
         });
+        if !sent {
+            let _ = answer.send(Done::Loaded { thumb: thumb_again, file: file_again, picture: Loaded::Absent });
+        }
     }
 
     /// Reads scenery archive `name` on a thread of its own, then builds the pieces asked of it
     /// through the returned sender (`PieceRequest`) until the sender is dropped (the archive let
     /// go), the `Game` and its stores dropped there, not on the main thread (tens of MB). `read` makes
     /// the `Game` (the archive's data read and decoded: 50 to 130 ms); `id` names the archive's `Held`.
+    /// A thread that can't be started fails the read (a `Done::Archive` with the error), so the
+    /// archive's pieces get the missing icon and nothing waits for it.
     pub(super) fn spawn_archive(&self, id: u64, name: String, read: impl FnOnce() -> Result<Game, String> + Send + 'static) -> mpsc::Sender<PieceRequest> {
         let (req_tx, req_rx) = mpsc::channel::<PieceRequest>();
         let done = self.tx.clone();
-        let _ = std::thread::Builder::new().name(format!("thumbnail scenery {name}")).spawn(move || {
+        let (failed, failed_name) = (self.tx.clone(), name.clone());
+        let started = std::thread::Builder::new().name(format!("thumbnail scenery {name}")).spawn(move || {
             let began = Instant::now();
             let loaded = catch_unwind(AssertUnwindSafe(read)).unwrap_or_else(|_| Err("its reader stopped".to_string()));
             let ms = began.elapsed().as_secs_f32() * 1000.0;
@@ -437,6 +480,9 @@ impl Workers {
                 }
             }
         });
+        if let Err(e) = started {
+            let _ = failed.send(Done::Archive { id, name: failed_name, result: Err(format!("couldn't start a thread to read it: {e}")), ms: 0.0 });
+        }
         req_tx
     }
 }
@@ -482,6 +528,44 @@ mod tests {
         let req = ModelRequest { parts: vec![ModelPart { at: None, geosets: vec![] }], game: Game::empty(SchemaSet::default()) };
         let (baked, _) = bake_model(req).unwrap();
         assert_eq!((baked.points, baked.meshes()), (0, 0));
+    }
+
+    /// Each material a piece wears is shipped once with it, in the order met, and not again if a
+    /// piece before it shipped it (`bake` marks a material shipped only once its piece is built: a piece
+    /// that fails part way leaves nothing marked).
+    #[test]
+    fn a_material_is_shipped_with_the_first_piece_that_wears_it() {
+        let mut store: Assets<StandardMaterial> = Assets::default();
+        let ids: Vec<_> = (0..4).map(|_| store.add(StandardMaterial::default()).id()).collect();
+        let mut shipped: HashSet<_> = [ids[3]].into_iter().collect();
+        assert_eq!(unshipped(&shipped, [ids[1], ids[0], ids[1], ids[3], ids[2], ids[0]]), vec![ids[1], ids[0], ids[2]]);
+        // (a piece that failed shipped nothing: the same materials come with the next one)
+        assert_eq!(unshipped(&shipped, [ids[1], ids[2]]), vec![ids[1], ids[2]]);
+        shipped.extend([ids[1], ids[2]]);
+        assert!(unshipped(&shipped, [ids[1], ids[2], ids[3]]).is_empty());
+    }
+
+    /// A pool with no thread to run a job says so (the job dropped), and `Workers` answers the job
+    /// itself, so nothing waits for a result that never comes: a model's build is an error and a
+    /// picture's read is "absent" (it's rendered instead).
+    #[test]
+    fn a_job_with_no_thread_is_answered() {
+        let (jobs, threads) = mpsc::channel::<Job>();
+        drop(threads);
+        let pool = Pool { tx: jobs };
+        assert!(!pool.run(|| {}));
+        let (tx, results) = mpsc::channel();
+        let workers = Workers { pool, tx, rx: Mutex::new(results) };
+        workers.build_model(4, ModelRequest { parts: vec![], game: Game::empty(SchemaSet::default()) });
+        workers.load_picture(Thumb::Character(9), PathBuf::from("no_such_picture.png"));
+        let got: Vec<Done> = workers.rx.lock().unwrap().try_iter().collect();
+        assert_eq!(got.len(), 2);
+        assert!(matches!(&got[0], Done::Built { ticket: 4, held: None, result: Err(e) } if e.contains("no thread")));
+        assert!(matches!(&got[1], Done::Loaded { thumb: Thumb::Character(9), picture: Loaded::Absent, .. }));
+        // (a pool whose thread runs it takes the job)
+        let (jobs, threads) = mpsc::channel::<Job>();
+        assert!(Pool { tx: jobs }.run(|| {}));
+        assert!(threads.try_recv().is_ok());
     }
 
     /// A build that panics is an error, not a worker that stops.

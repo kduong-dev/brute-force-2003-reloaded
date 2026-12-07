@@ -233,12 +233,36 @@ demo's.
     wouldn't fit what's left, so the heaviest character starts in a light frame.
   * *The disk cache* is read and decoded by the pool too (16 PNGs at a time, `LOADS_AT_ONCE`); in a
     capture 12 a frame on the main thread, as before.
+  * *Changing the scenery archive* (`hold_arrived`): the archive read next takes the held one's place
+    only once no piece of that is being built, as a piece's result names its archive by an id and one
+    that came back after the archive was replaced was dropped, its picture asked for again and the
+    archive read again (50-130 ms each time). With each piece's build slowed by 12 ms (a scratch
+    build, not kept) the scenery dump read 66 archives and dropped 17 pieces that way; with the switch
+    held back, 54 reads (main's 54) and none dropped. A read that failed changes nothing and is taken
+    at once; while a finished read waits, no new piece of the held archive starts, so those in flight
+    come in. A result that still finds its archive gone says so in the log and asks for the picture
+    again.
+  * *A thread that can't be started*: the archive's thread fails its read (its pieces get the mark,
+    and a dump goes on); with no pool thread, a model's build is an error (the mark) and a cache
+    picture's read is "absent" (it is rendered instead). Nothing waits for an answer that can't come.
+  * *Shipping*: a piece's materials are marked shipped (so its archive's next pieces don't ship them
+    again) only once the piece is built whole; a piece that fails part way marks none, and a part
+    whose material did not come across is left out and counted in the log's "didn't come across".
   * *The pose's cost.* A female character's pose (the 90 and 94 bone skeletons) took 5-17 ms: not the
     pose but the model's loading, where `character::attach_rigid` (hair and gear attached to the bone
     that dominates the nearest skinned vertices) compared every rigid vertex with every skinned one.
     It finds the nearest through a grid now (`NearestGrid`: the same vertex, ties to the lowest
-    index as the scan gave them): 0.15 ms on average over the 141 character types, 0.4-0.6 ms on
-    the 90 bone skeletons and 1.1-1.2 ms on the 94 bone ones.
+    index as the scan gave them): 0.15 ms on average over the NPC tool's character types, 0.4-0.6 ms
+    on the 90 bone skeletons and 1.1-1.2 ms on the 94 bone ones. The grid's answer is the scan's: its
+    stop test keeps a few ulps of the largest coordinate in play off the distance to the cells not yet
+    looked at, so it stays exact far from the origin (the unit tests move the points from 4,096 to 10
+    million away and put queries at the middles of a lattice's cells, where 2, 4 or 8 points tie), and
+    over the data itself every rigid vertex of the 125 character types and the 17 characters, loaded
+    as the test map loads them (the deathmatch classes are those types with a rule applied, so their
+    models are the same), was compared with the scan's pick by an assertion in `attach_rigid` that a
+    test build makes: 6,976 vertices, none different (`cargo test --lib -- --ignored every_character
+    --nocapture`, which needs the game's data). The scan stays the rule: a point that isn't a number,
+    or a box too wide to measure, is scanned.
 * **Nothing to draw.** A job's big picture is read back from the GPU (3 frames after it's done, 4-5 in
   the frames after a map change) and looked at before it shows (`blank`): one with next to nothing
   on the slate, fewer than 1 texel in 100 (164 of the 16,384) off the slate's colour by more than 8
@@ -268,7 +292,12 @@ demo's.
   decoded by the worker threads, 16 at a time; in a capture, 12 a frame in the frame). **A change to
   how the pictures look needs `VERSION` raised** (the materials, the textures, the pose, the lights,
   the view, the blank check): the stamp follows the data files, not the code, so without it the old
-  pictures stay (until the stamp covers the code too).
+  pictures stay (until the stamp covers the code too). A dump looks for a picture among the files
+  already sent to the writer thread as well as on the disk (`in_cache`): the thread may not have got
+  to one rendered a moment ago, and a repeating run's dump with a cache (`BF_THUMB_DIR`) found it
+  missing, rendered it again in another slot, and its pictures shifted. With the writer slowed by 40
+  ms a file (a scratch build) the NPCs' repeating dump rendered 130 pictures instead of 104 and 130 of
+  its 140 files differed from the unslowed run's; with the sent files counted, 104 and none differ.
   **A test run uses none** (the settings file's test markers: `BF_CAPTURE`, `BF_BACKGROUND`, a
   `BF_TEST_*` hook ...; `BF_SETTINGS` set, as an agent's sound or input check sets it to `none`; or
   any `BF_EDITOR_*` hook: `test_run`, `own_markers`), so captures repeat and the player's cache is
@@ -300,7 +329,7 @@ demo's.
   | run | before #522: worst frame; frames over 4 ms; over 8 | after |
   |---|---|---|
   | the scenery grid, its first page and 9 scrolls (32 s) | 9.0-9.2 ms; 1; 1 | no frame over 4 ms |
-  | the scenery dump (2,412 rows) | 16.8-17.0 ms; 112-125; 21-22 (12.1-13.0 s) | 2.4-2.7 ms; 0; 0 (13.2-14.1 s) |
+  | the scenery dump (2,412 rows) | 16.8-17.0 ms; 112-125; 21-22 (12.1-13.0 s) | 2.2-3.5 ms; 0; 0 (12.5-13.8 s; 16-20 s in three runs with the machine busy) in seven runs of nine; the other two below |
   | the NPCs' grid, 7 scrolls (25 s) | 23.2-24.0 ms; 36-38; 8-9 | no frame over 4 ms |
   | the NPCs' dump (140 rows) | 24.7-25.4 ms; 103-112; 14-15 (0.9-1.0 s) | 3.5 ms; 0; 0 (0.6 s) |
   | the squad's dump (149 rows) | 23.7-24.0 ms; 92-94; 16-21 (0.9 s) | 3.3-3.6 ms; 0; 0 (0.6-0.7 s) |
@@ -311,8 +340,20 @@ demo's.
   and the spawn) and a worker 9-12 ms. A character took 5-24 ms of a frame (1.5-6 of it the pose,
   the rest its textures; the first from an archive up to 27.6); the pose now takes 0.3-2.7 ms of the
   main thread's (1.1 on average) and the build 3-10 ms of a worker's. A model is spawned 6-8 ms
-  after it was asked for on average (at most 28), a frame or two later than it was, and the dumps
-  take about as long (the scenery's a second more, the others the same).
+  after it was asked for on average (at most 28), a frame or two later than it was. The dumps take
+  about as long, the scenery's 0 to 0.9 s more (12.2-12.5 s against main's 11.4-12.3 s in three
+  interleaved pairs of runs; 13.4-13.5 against 12.5-12.6 in two more): a model comes back from its
+  worker a frame after it was asked for, so a slot's job holds its slot a frame longer. Counting that frame
+  as one of the job's rendered ones (an experiment with a scratch build, not the pictures' rule: they
+  need those frames after the model is spawned) the dump took 10.9-11.7 s, main's range. Building a
+  slot's next model while its last job renders would give the frame back (not done). The race in the
+  archive switch (above) isn't the cause: it didn't show in the runs without the slowed builds.
+  Of the scenery dump's nine runs on this build, two had frames over 4 ms: the first run after the
+  build, with the machine busy (4 frames over 4 ms, the worst 11.6 ms; the build before, run just
+  after it, had 12.9 ms), and one frame of 359 ms in another, at the start of the archive read of
+  mp8 (the main thread's part of a read, `scenery_base` and the thread's start, took 0.3 ms and 0.5
+  on average, 0.7 and 0.9 at most over 54 reads in two probed runs, main's build making the same two
+  calls), not seen again in the six runs after it; stalls from outside the demo, a guess.
 
 ## The NPC's see-through copy (#521)
 
@@ -756,11 +797,44 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     (`BF_TEST_LEVEL=4.3,flat`) end it with 45 rendered and 6 missing, the files main's (0 differ; the map
     change's those of a dump with none);
   * unit tests (`cargo test`: the library and bf_play): the grid finds what the scan finds (random
-    points, a far one, non-finite ones), a subset game makes a material as the whole does, a model built
-    on a worker's stores is shipped as the main thread would have made it (meshes, materials, points, the
-    frame), a panic is an error, every image slot of a material is found, the cost's counts, the
-    budget's gates and a slot's keeping. The whole `cargo test`: 131 (the library) and 741 (bf_play)
-    passed.
+    points, a far one, non-finite ones, a lattice's ties near the origin and 4,096 to 100,000 away,
+    clouds up to 10 million away, a box too wide to measure), a subset game makes a material as the
+    whole does, a model built on a worker's stores is shipped as the main thread would have made it
+    (meshes, materials, points, the frame), a panic is an error, every image slot of a material is
+    found, a material is shipped with the first piece that wears it, a job with no thread is answered,
+    the cost's counts, the budget's rules (without a clock, so a paused test thread can't change them),
+    a slot's keeping, a write sent counting as in the cache, and an archive read waiting for the held
+    one's pieces. The whole `cargo test`: 134 (the library, and one more, ignored: the check over the
+    data) and 746 (bf_play) passed.
+* **#522's review round** (the same settings; the final build against main's 1b715ba; a "scratch build"
+  below is a copy of the code with a sleep or a switch added for one check, and not kept):
+  * the scenery dump's archive reads: 54, main's number, in every run of this build and in all the 27
+    unslowed dump logs kept (main's and this build's, live and repeating): the race needs the pieces
+    slower than the read. With each piece's build slowed by 12 ms, 66 reads and 17 pieces dropped
+    when the switch isn't held back (a scratch build) and 54 and none when it is, the dump 32.3 s and
+    31.5 s;
+  * the main thread's work a frame, live, empty cache: the scenery grid and the NPCs' grid (two runs
+    each) no frame over 4 ms; the scenery dump (nine runs) worst 2.2-3.5 ms and none over 4 ms in seven,
+    two with long frames ("What it costs"); the NPCs' dump 3.5 ms (two runs), the squad's 3.5-3.6, the
+    objects' 1.1;
+  * the pictures: the repeating dumps against main's again: the NPCs' 140, the squad's 149 and the
+    objects' 223 files identical, the scenery's 2,412 too but for h_f2cab93d, a pixel off as in main's
+    own runs. Five repeating dumps of the scenery with a cache folder, this round's build and the
+    one committed before: 0-5 files a pixel off against the first run's in each (that noise); five of
+    the NPCs' in each: none;
+  * the writes sent (`in_cache`): the repeating NPC dump with a cache folder and the writer slowed by 40
+    ms a file (a scratch build) rendered 104 pictures and took 36 from the cache, as an unslowed one
+    does, its 140 files the unslowed run's (0 differ); with the sent files not counted (the old rule,
+    a switch in the scratch build) 130 rendered, 10 from the cache, and 130 files differed;
+  * captures: play and edit (`BF_MAP=tutorial`, `sdm_e34`, the tools' run, `--edit`: 90, 90, 105 and 45
+    frames) 0 frames differ from main's; the NPCs' and the objects' grids (120 and 75 frames) repeat, 0
+    differ, and are main's and the first build's;
+  * `NearestGrid`: the unit tests above; and the check over the data, every character type and
+    character the test map loads (125 and 17), 6,976 rigid vertices, each compared with the scan's
+    pick in a test build of `attach_rigid` (`cargo test --lib -- --ignored every_character
+    --nocapture`): none different. The slack is a safety margin: no query went wrong without it in the
+    tests (27,000 random ones 1,000 to 1,000,000 from the origin, the lattices), as the points and the
+    edges sit on the same grid of floats there, so those tests don't show it needed.
 * Not tested in a capture: the keys and the mouse themselves (F5, Shift+F5, the right button's
   look and the cursor put back, the wheel's speed, H, Esc, Backspace's second press, a click on the
   panel): agents run with `BF_BACKGROUND`, whose mouse events are dropped and whose window has no
@@ -776,6 +850,7 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
   cache folder (`%LOCALAPPDATA%`), which no test run wrote (only scratch folders); a window of another
   size or a display scale other than 1 (the grid is laid out in screen pixels); and how the first
   browse of the scenery feels by hand (#522 counts the main thread's work, 4 ms a frame at most; the
-  frames' wall time and the render world's own work aren't measured). Nor a capture whose readback
+  frames' wall time and the render world's own work aren't measured); a thread that can't be started
+  (the pool's answers with no thread are unit-tested; the archive thread's failure isn't). Nor a capture whose readback
   came later than `DET_CHECK`'s 10 frames (none seen: at most 5), where the cross would come in a frame
   that varies.

@@ -50,7 +50,8 @@
 //!    folder named for VERSION and the data files (`data_stamp`: their names, sizes and times), by the
 //!    data's file and the piece: `scenery/<archive>/<archetype>.png`, `objects/<group>/<key>.png`,
 //!    `characters/<archive>/<type>.png`; one with nothing to draw is an empty `<key>.none` there
-//!    (`none_mark`). The next start loads them (DISK_LOADS a frame) instead of rendering. A test run
+//!    (`none_mark`). The next start loads them instead of rendering (a live run's workers do, LOADS_AT_ONCE
+//!    at a time; a repeating run loads DISK_LOADS a frame on the main thread). A test run
 //!    (play_settings.rs `test_run`'s markers, BF_SETTINGS, or any BF_EDITOR_ hook: `test_run`) uses none,
 //!    so captures repeat and the player's cache is left alone, unless BF_THUMB_DIR names a folder;
 //!    BF_THUMB_DIR=none turns it off in any run. The folder's name doesn't follow the code: a change to
@@ -135,8 +136,8 @@ const RESIDENT: usize = 600;
 /// at. An item runs past the budget by its own length unless it's known: a job's preparation is held
 /// back when it wouldn't fit the rest (`Thumbs::prep_estimate`, START_CAP), the others are short
 /// (BF_THUMB_LOG's "the main thread's": a result's import and spawn 0.03 ms for a piece, up to 0.2 for
-/// the biggest, 0.05 for a character; a dump's item 25 µs; a job's preparation 0.4 to 2.4 ms for a
-/// character's pose, `standing`, and under 0.1 for the rest). A frame's other thumbnail work
+/// the biggest, 0.05 for a character; a dump's item 25 µs; a job's preparation 0.3 to 2.7 ms, 1.1 on
+/// average, for a character's pose, `standing`, and under 0.1 for the rest). A frame's other thumbnail work
 /// (the readbacks looked at, the pictures written) is a few tenths. So 3 ms keeps a frame's work
 /// under about 4. Before #522 the builds were on the main thread under a 4 ms budget that only held
 /// back the ones after (a character took 5 to 24 ms, a big piece 6 to 13: frames of 14 to 28 ms). A
@@ -144,18 +145,22 @@ const RESIDENT: usize = 600;
 const FRAME_BUDGET: f32 = 0.003;
 /// The longest preparation (s) a start is held back for: a job whose estimate is longer is started
 /// all the same while the frame has used no more than FRAME_BUDGET less this, so the heaviest
-/// character (2 to 3 ms: a 94 bone skeleton's) starts in a light frame, as a start has to somewhere,
-/// and doesn't wait for a frame with room for all of it, which never comes. A guess. The demo's.
+/// character's pose (up to 2.7 ms, a 90 or 94 bone skeleton's) starts in a light frame, as a start
+/// has to somewhere, and doesn't wait for a frame with room for all of it, which never comes. A
+/// guess. The demo's.
 const START_CAP: f32 = 0.002;
-/// The share of FRAME_BUDGET a dump's items may take (`dump_items`), so the jobs to start have the
-/// rest: its items each ask the disk what's there (two file checks, 11 µs each on this machine), and
-/// without the share a long dump's first frames spent all of it on them. A guess. The demo's.
+/// How much of FRAME_BUDGET the frame may have used (counted from the frame's start, what the results
+/// handled before the dump's items took included) for `dump_items` to look at another item, so the jobs
+/// to start have the rest: each item asks the disk what's there (two file checks, 11 µs each on this
+/// machine), and without the share a long dump's first frames spent all of the budget on them. A
+/// guess. The demo's.
 const DUMP_SHARE: f32 = 0.33;
 /// How many jobs a frame builds in a repeating run, in place of FRAME_BUDGET (a count, not the
 /// machine's time). The demo's.
 const DET_STARTS: usize = 2;
-/// How many pictures a frame of a repeating run loads from the disk cache, on the main thread (about
-/// 0.3 ms each: a live run's workers read and decode them, LOADS_AT_ONCE at a time). The demo's.
+/// How many pictures a frame of a repeating run (BF_CAPTURE, BF_DETERMINISTIC) loads from the disk
+/// cache, on the main thread (about 0.3 ms each; a live run's workers read and decode them,
+/// LOADS_AT_ONCE at a time, and this isn't used). The demo's.
 const DISK_LOADS: usize = 12;
 /// How many pictures a live run has being read from the disk cache by the workers at once (each about
 /// 0.3 ms of a worker's time): enough to keep them busy, few enough that what the screen asks for next
@@ -342,6 +347,16 @@ struct Loading {
     tx: mpsc::Sender<build::PieceRequest>,
 }
 
+/// A scenery archive's read that has come in while pieces of the held archive were still being built
+/// (`handle_results`): their results name their archive by its id, so the held one stays until they are
+/// in, and then this takes its place (`hold_arrived`). Its fields are those of `build::Done::Archive`.
+struct Arrived {
+    id: u64,
+    name: String,
+    result: Result<(), String>,
+    ms: f32,
+}
+
 /// A job whose model is being built on a worker (`start`): the slot kept for it, its picture, when it
 /// was asked for and how long the main thread's preparing took (ms; for the log) and, for a piece, the
 /// id of the archive that builds it.
@@ -423,7 +438,8 @@ pub(super) struct Thumbs {
     building: HashMap<u64, Building>,
     ticket: u64,
     /// the longest a job's preparation took among the last few (s: it decays by a tenth a start), which
-    /// the next start is held back by when it wouldn't fit the budget (`Budget::lacks`, at most START_CAP)
+    /// the next start is held back by when it wouldn't fit the budget (`Budget::allows_start`, at most
+    /// START_CAP)
     prep_estimate: f32,
     lights: Vec<Entity>,
     reads: HashMap<Entity, Read>,
@@ -436,12 +452,17 @@ pub(super) struct Thumbs {
     missing: HashSet<Thumb>,
     held: Option<Held>,
     loading: Option<Loading>,
+    /// the archive read that has come in and waits for the held archive's pieces to be built
+    arrived: Option<Arrived>,
     /// the next archive's id (`Held::id`)
     next_held: u64,
     bad_archives: HashSet<String>,
     idle_archive: u32,
     lamps: Option<Lamps>,
     writer: Option<Writer>,
+    /// the files a write has been sent for, done or not (`note_written`): a dump asks it as well as the
+    /// disk (`in_cache`), as the writer thread may not have got to a picture rendered a moment ago
+    written: HashSet<PathBuf>,
     /// the worker threads, made when a live run first needs one (`build::Workers`), what they have sent
     /// that isn't handled yet, and the pictures of the disk cache they're reading
     workers: Option<build::Workers>,
@@ -549,8 +570,31 @@ impl Thumbs {
         self.slots.get(k).and_then(|s| s.as_ref()).is_none_or(|s| s.job.is_none()) && !self.building.values().any(|b| b.slot == k)
     }
 
+    /// Whether a piece of the held archive is being built on its thread: while one is, the archive
+    /// can't be replaced (their results name it by its id and would be dropped).
+    fn pieces_in_flight(&self) -> bool {
+        self.building.values().any(|b| b.held.is_some())
+    }
+
+    /// Remembers the files `w` will write (`written`).
+    fn note_written(&mut self, w: &Write) {
+        match w {
+            Write::Png { to, .. } => self.written.extend(to.iter().cloned()),
+            Write::Copy { to, .. } | Write::Mark { to } => {
+                self.written.insert(to.clone());
+            }
+        }
+    }
+
+    /// Whether `file` is in the disk cache: written, or sent to the writer thread to be (which comes
+    /// first in its queue, so a copy of it asked for now finds it).
+    fn in_cache(&self, file: &Path) -> bool {
+        self.written.contains(file) || file.exists()
+    }
+
     /// A job's picture's files to write as it's done: the disk cache's and the dump's.
     fn write(&mut self, w: Write) {
+        self.note_written(&w);
         let writer = self.writer.get_or_insert_with(|| {
             let (tx, rx) = mpsc::channel::<Write>();
             let done = std::sync::Arc::new(AtomicUsize::new(0));
@@ -633,6 +677,11 @@ struct Budget {
 }
 
 impl Budget {
+    /// How long the frame's work has gone on (s).
+    fn used(&self) -> f32 {
+        self.began.elapsed().as_secs_f32()
+    }
+
     /// Whether the work so far has used the budget up.
     fn over(&self) -> bool {
         self.lacks(0.0)
@@ -640,19 +689,35 @@ impl Budget {
 
     /// Whether the work so far has used `share` (0 to 1) of the budget.
     fn spent(&self, share: f32) -> bool {
-        !self.det && self.began.elapsed().as_secs_f32() > FRAME_BUDGET * share
+        Self::spent_at(self.det, self.used(), share)
     }
 
     /// Whether a job expected to take `estimate` (s) to prepare may start now: it fits what's left of
     /// the budget, its estimate taken as no more than START_CAP (a longer one starts in a frame that
     /// has used no more than the budget less START_CAP). A repeating run's starts are counted instead.
     fn allows_start(&self, estimate: f32) -> bool {
-        !self.lacks(estimate.min(START_CAP))
+        Self::allows_start_at(self.det, self.used(), estimate)
     }
 
     /// Whether an item that takes `secs` doesn't fit what's left of the budget.
     fn lacks(&self, secs: f32) -> bool {
-        !self.det && self.began.elapsed().as_secs_f32() + secs > FRAME_BUDGET
+        Self::lacks_at(self.det, self.used(), secs)
+    }
+
+    /// `lacks` for a frame whose work has gone on `used` seconds, with no clock in it (the others ask
+    /// the clock and give these its reading, so a test says what each means without one).
+    fn lacks_at(det: bool, used: f32, secs: f32) -> bool {
+        !det && used + secs > FRAME_BUDGET
+    }
+
+    /// `spent` for a frame whose work has gone on `used` seconds.
+    fn spent_at(det: bool, used: f32, share: f32) -> bool {
+        !det && used > FRAME_BUDGET * share
+    }
+
+    /// `allows_start` for a frame whose work has gone on `used` seconds.
+    fn allows_start_at(det: bool, used: f32, estimate: f32) -> bool {
+        !Self::lacks_at(det, used, estimate.min(START_CAP))
     }
 }
 
@@ -812,6 +877,11 @@ fn run(mut commands: Commands, mut thumbs: ResMut<Thumbs>, mut make: Makers, pro
                 continue;
             }
             loads += 1;
+            // (a picture this run wrote a moment ago: the writer thread is waited for, so a repeating run
+            // finds it as it would any other, whatever the thread's speed)
+            if t.written.contains(&f) {
+                settle_writes(t);
+            }
             match load_picture(&f) {
                 Some((big, small)) => {
                     let (big, small) = (make.images.add(big), make.images.add(small));
@@ -864,7 +934,9 @@ fn run(mut commands: Commands, mut thumbs: ResMut<Thumbs>, mut make: Makers, pro
             break;
         }
         if let Thumb::Scenery { archive, .. } = thumb {
-            if t.held.as_ref().is_none_or(|h| h.name != *archive) {
+            // (a piece of the held archive waits while an archive that's been read waits for the pieces
+            // in flight, so those come in and it can be held: `hold_arrived`)
+            if t.held.as_ref().is_none_or(|h| h.name != *archive) || t.arrived.is_some() {
                 continue;
             }
         }
@@ -907,13 +979,10 @@ fn handle_results(t: &mut Thumbs, commands: &mut Commands, make: &mut Makers, bu
         handled += 1;
         match done {
             build::Done::Archive { id, name, result, ms } => {
-                // (the read of the archive asked for last; one let go or asked for again meanwhile is dropped)
+                // (the read of the archive asked for last, held once the pieces of the held one are in:
+                // `hold_arrived`; one let go or asked for again meanwhile is dropped)
                 if t.loading.as_ref().is_some_and(|l| l.id == id) {
-                    let Some(l) = t.loading.take() else { continue };
-                    if log {
-                        println!("thumbs: read {name}'s scenery in {ms:.0} ms (on a thread)");
-                    }
-                    took_archive(t, name, id, result.map(|_| Baker::Thread(l.tx)), log);
+                    t.arrived = Some(Arrived { id, name, result, ms });
                 }
             }
             build::Done::Built { ticket, held, result } => match t.building.remove(&ticket) {
@@ -951,6 +1020,23 @@ fn handle_results(t: &mut Thumbs, commands: &mut Commands, make: &mut Makers, bu
             }
         }
     }
+    hold_arrived(t, log);
+}
+
+/// The archive read that has come in (`Arrived`) held in place of the last, once no piece of that is
+/// being built: their results name their archive by its id, so one replaced under them would be
+/// dropped, its picture asked for again and the archive read again (50 to 130 ms each time). A read
+/// that failed changes no held archive, so it's taken at once.
+fn hold_arrived(t: &mut Thumbs, log: bool) {
+    if t.arrived.as_ref().is_some_and(|a| a.result.is_ok()) && t.pieces_in_flight() {
+        return;
+    }
+    let Some(Arrived { id, name, result, ms }) = t.arrived.take() else { return };
+    let Some(l) = t.loading.take() else { return };
+    if log {
+        println!("thumbs: read {name}'s scenery in {ms:.0} ms (on a thread)");
+    }
+    took_archive(t, name, id, result.map(|_| Baker::Thread(l.tx)), log);
 }
 
 /// Starts reading scenery archive `archive` (BF_THUMB_FAIL=<archive>[,...]: those archives' reads fail,
@@ -1108,12 +1194,12 @@ fn dump_items(t: &mut Thumbs, game: &Game, budget: &Budget, det: bool, log: bool
                 t.write(Write::Png { rgba, size: THUMB_PX, to: vec![file] });
             }
             (x, None) => match disk_file(t, game, x) {
-                Some(from) if from.exists() => {
+                Some(from) if t.in_cache(&from) => {
                     d.counts[1] += 1;
                     t.write(Write::Copy { from, to: file });
                 }
                 // (marked in the disk cache as having nothing to draw: the missing icon)
-                Some(png) if none_mark(&png).exists() => {
+                Some(png) if t.in_cache(&none_mark(&png)) => {
                     d.counts[3] += 1;
                     t.failed.insert(thumb.clone());
                     let rgba = icon_texels(t, Icon::Missing, false);
@@ -1130,6 +1216,19 @@ fn dump_items(t: &mut Thumbs, game: &Game, budget: &Budget, det: bool, log: bool
         }
     }
     t.dump = Some(d);
+}
+
+/// The longest a repeating run waits for the writer thread (s): it writes a picture in a few ms, and one
+/// that has stopped mustn't stop the frame. A guess. The demo's.
+const WRITE_WAIT: f32 = 10.0;
+
+/// Waits for the writer thread to have done every write sent so far (at most WRITE_WAIT).
+fn settle_writes(t: &Thumbs) {
+    let Some(w) = t.writer.as_ref() else { return };
+    let until = Instant::now() + std::time::Duration::from_secs_f32(WRITE_WAIT);
+    while w.done.load(Ordering::Relaxed) < w.sent && Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_micros(200));
+    }
 }
 
 /// The dump, once every item is written: how long it took, how each came, and the disk cache's size.
@@ -1246,8 +1345,12 @@ fn spawn_job(t: &mut Thumbs, commands: &mut Commands, make: &mut Makers, job: Bu
     let (parts, missed) = match held {
         Some(id) => match t.held.as_mut().filter(|h| h.id == id) {
             Some(h) => build::import(baked.shipment, &mut h.remap, make),
-            // (its archive was let go meanwhile: the picture is asked for again)
-            None => return,
+            // (its archive was let go or replaced meanwhile, which `hold_arrived` keeps from happening to a
+            // piece in flight: the picture is asked for again)
+            None => {
+                println!("thumbs: {thumb}: its archive was let go or replaced while the piece was built, so it's asked for again");
+                return;
+            }
         },
         None if points > 0 => build::import(baked.shipment, &mut own, make),
         None => (vec![], 0),
@@ -1262,7 +1365,7 @@ fn spawn_job(t: &mut Thumbs, commands: &mut Commands, make: &mut Makers, job: Bu
         return;
     }
     if missed > 0 {
-        println!("thumbs: {thumb}: {missed} of its textures didn't come across (a handle the worker's shipment lacks)");
+        println!("thumbs: {thumb}: {missed} handles (a material's texture, or a part's material) didn't come across: the worker's shipment lacks them");
     }
     if t.lights.is_empty() {
         let layers = RenderLayers::from_layers(&(FIRST_LAYER..FIRST_LAYER + SLOTS).collect::<Vec<_>>());
@@ -2013,34 +2116,113 @@ mod tests {
         assert_eq!(c.say(), "worst 27.6 ms, 5 frames over 4 ms, 2 over 8");
     }
 
-    /// The frame's budget: a live frame that has just begun fits an item that takes less than
-    /// FRAME_BUDGET and lacks one that takes more, and is over once it has run that long; a repeating
-    /// run's is never over or short, however long it has run.
+    /// The budget's rules for a frame whose work has gone on a given time (the `_at` forms, which hold no
+    /// clock: a test thread that's paused can't change what they say). A live frame fits an item that
+    /// takes less than what's left of FRAME_BUDGET and lacks the room for one that takes more, and is
+    /// over once its work has run that long; a repeating run's is never over or short, however long it
+    /// has run.
     #[test]
     fn the_budget_is_timed_only_in_a_live_run() {
-        let ago = |secs: f32| Instant::now().checked_sub(std::time::Duration::from_secs_f32(secs)).expect("the clock has run that long");
-        let live = Budget { began: Instant::now(), det: false };
-        assert!(!live.over() && !live.lacks(FRAME_BUDGET * 0.5));
-        assert!(live.lacks(FRAME_BUDGET * 2.0));
-        let late = Budget { began: ago(FRAME_BUDGET + 0.05), det: false };
-        assert!(late.over() && late.lacks(0.0));
-        let det = Budget { began: ago(1.0), det: true };
-        assert!(!det.over() && !det.lacks(10.0));
+        let ms = |x: f32| x / 1000.0;
+        assert!(!Budget::lacks_at(false, 0.0, 0.0) && !Budget::lacks_at(false, 0.0, FRAME_BUDGET * 0.5));
+        assert!(Budget::lacks_at(false, 0.0, FRAME_BUDGET * 2.0));
+        // (1 ms in, 2 ms of room: an item of 1.5 fits, one of 2.5 doesn't)
+        assert!(!Budget::lacks_at(false, ms(1.0), ms(1.5)) && Budget::lacks_at(false, ms(1.0), ms(2.5)));
+        // (over once the work has run the budget out: 3 ms of it is all there is, 3.1 is over)
+        assert!(!Budget::lacks_at(false, ms(2.9), 0.0) && Budget::lacks_at(false, ms(3.1), 0.0));
+        assert!(Budget::lacks_at(false, FRAME_BUDGET + 0.05, 0.0));
+        // (a repeating run's frame is never over, or short of room)
+        assert!(!Budget::lacks_at(true, 1.0, 0.0) && !Budget::lacks_at(true, 0.0, 10.0));
     }
 
     /// A start waits for a frame with room for its preparation, but a long one starts in a light frame
-    /// (START_CAP: the heaviest character takes 2 to 3 ms, over what's left of the budget in all but a
-    /// frame that has spent a third of it), and a share of the budget is the dump's (`spent`).
+    /// (START_CAP: the heaviest character's pose takes up to 2.7 ms, over what's left of the budget in
+    /// all but a frame that has used under a third of it), and a share of the budget is the dump's
+    /// (`spent_at`: its items stop once the frame has used the share, counted from the frame's start).
     #[test]
     fn a_long_preparation_starts_in_a_light_frame() {
-        let ago = |secs: f32| Instant::now().checked_sub(std::time::Duration::from_secs_f32(secs)).expect("the clock has run that long");
-        let fresh = Budget { began: Instant::now(), det: false };
-        assert!(fresh.allows_start(0.0001) && fresh.allows_start(START_CAP) && fresh.allows_start(0.0034));
-        let busy = Budget { began: ago(FRAME_BUDGET - START_CAP + 0.0005), det: false };
-        assert!(!busy.allows_start(0.0034) && !busy.allows_start(START_CAP) && busy.allows_start(0.0001));
-        assert!(!fresh.spent(0.5) && Budget { began: ago(FRAME_BUDGET * DUMP_SHARE + 0.0005), det: false }.spent(DUMP_SHARE));
+        let ms = |x: f32| x / 1000.0;
+        // (nothing used: any estimate starts, one over START_CAP counted as START_CAP)
+        for estimate in [ms(0.1), START_CAP, ms(3.4), 1.0] {
+            assert!(Budget::allows_start_at(false, 0.0, estimate), "{estimate}");
+        }
+        // (1.5 ms used, 1.5 left: 2 ms of preparation and a longer one's 2 don't start, a short one does)
+        let used = FRAME_BUDGET - START_CAP + ms(0.5);
+        assert!(!Budget::allows_start_at(false, used, ms(3.4)) && !Budget::allows_start_at(false, used, START_CAP) && Budget::allows_start_at(false, used, ms(0.1)));
+        // (0.5 ms used: the 2 ms one fits, the 3.4 ms one, held to 2, fits too)
+        assert!(Budget::allows_start_at(false, ms(0.5), START_CAP) && Budget::allows_start_at(false, ms(0.5), ms(3.4)));
+        // (the dump's share: under it more items, over it none)
+        assert!(!Budget::spent_at(false, 0.0, 0.5) && !Budget::spent_at(false, FRAME_BUDGET * DUMP_SHARE - ms(0.05), DUMP_SHARE));
+        assert!(Budget::spent_at(false, FRAME_BUDGET * DUMP_SHARE + ms(0.05), DUMP_SHARE));
         // (a repeating run's starts are never held back by the time)
-        assert!(Budget { began: ago(1.0), det: true }.allows_start(0.0034) && !Budget { began: ago(1.0), det: true }.spent(DUMP_SHARE));
+        assert!(Budget::allows_start_at(true, 1.0, 0.0034) && !Budget::spent_at(true, 1.0, DUMP_SHARE));
+    }
+
+    /// The methods read the clock and give it to those rules: a frame that began in the future has used
+    /// none of the budget (`elapsed` doesn't go below zero), however long the test thread is paused; one
+    /// that began a second ago is over it and spent (the time only goes on); a repeating run's is
+    /// neither.
+    #[test]
+    fn the_budget_asks_the_clock() {
+        let ago = |secs: f32| Instant::now().checked_sub(std::time::Duration::from_secs_f32(secs)).expect("the clock has run that long");
+        let fresh = Budget { began: Instant::now() + std::time::Duration::from_secs(3600), det: false };
+        assert_eq!(fresh.used(), 0.0);
+        assert!(!fresh.over() && !fresh.lacks(FRAME_BUDGET * 0.5) && fresh.lacks(FRAME_BUDGET * 2.0));
+        assert!(fresh.allows_start(0.0034) && !fresh.spent(DUMP_SHARE));
+        let late = Budget { began: ago(1.0), det: false };
+        assert!(late.over() && late.lacks(0.0) && late.spent(DUMP_SHARE) && !late.allows_start(0.0));
+        let det = Budget { began: ago(1.0), det: true };
+        assert!(!det.over() && !det.lacks(10.0) && !det.spent(DUMP_SHARE) && det.allows_start(1.0));
+    }
+
+    /// A file a write was sent for is in the cache for a dump's copy before the writer thread has made
+    /// it (`in_cache`; the writer does its writes in the order sent, so the copy comes after the
+    /// picture): the tester's repeating dump found the picture of a piece it had just rendered missing
+    /// on the disk and rendered it again.
+    #[test]
+    fn a_write_sent_is_in_the_cache_before_it_is_done() {
+        let mut t = Thumbs::default();
+        let file = PathBuf::from("thumbs/v1-0/scenery/m01_a/0513f18c.png");
+        assert!(!t.in_cache(&file));
+        t.note_written(&Write::Png { rgba: vec![], size: 0, to: vec![file.clone(), PathBuf::from("dump/0001_x.png")] });
+        assert!(t.in_cache(&file) && t.in_cache(Path::new("dump/0001_x.png")));
+        let mark = none_mark(Path::new("thumbs/v1-0/scenery/m01_a/f73266de.png"));
+        assert!(!t.in_cache(&mark));
+        t.note_written(&Write::Mark { to: mark.clone() });
+        assert!(t.in_cache(&mark));
+        // (a file on the disk is in it, written by this run or not)
+        assert!(t.in_cache(Path::new("Cargo.toml")));
+    }
+
+    /// An archive read that comes in while pieces of the held archive are being built waits for them (a
+    /// model being built has no archive and doesn't hold it up), the held archive staying meanwhile; one
+    /// that failed changes no held archive and is taken at once.
+    #[test]
+    fn a_new_archive_waits_for_the_held_ones_pieces() {
+        let (tx, _rx) = mpsc::channel();
+        let held = |name: &str, id: u64| Held { name: name.into(), id, baker: Baker::Thread(tx.clone()), remap: build::Remap::default() };
+        let building = |held: Option<u64>| Building { slot: 0, thumb: Thumb::Scenery { archive: "m01_a".into(), archetype: 5 }, began: Instant::now(), prep_ms: 0.0, held };
+        let mut t = Thumbs { held: Some(held("m01_a", 1)), ..default() };
+        t.loading = Some(Loading { id: 2, tx: tx.clone() });
+        t.arrived = Some(Arrived { id: 2, name: "m02_b".into(), result: Ok(()), ms: 60.0 });
+        t.building.insert(7, building(Some(1)));
+        t.building.insert(8, building(None));
+        assert!(t.pieces_in_flight());
+        hold_arrived(&mut t, false);
+        assert_eq!(t.held.as_ref().map(|h| h.id), Some(1));
+        assert!(t.arrived.is_some() && t.loading.is_some());
+        t.building.remove(&7);
+        assert!(!t.pieces_in_flight());
+        hold_arrived(&mut t, false);
+        assert_eq!(t.held.as_ref().map(|h| (h.id, h.name.as_str())), Some((2, "m02_b")));
+        assert!(t.arrived.is_none() && t.loading.is_none());
+        // (a read that failed: the held archive stays, the archive is marked bad, at once)
+        t.building.insert(9, building(Some(2)));
+        t.loading = Some(Loading { id: 3, tx: tx.clone() });
+        t.arrived = Some(Arrived { id: 3, name: "m03_a".into(), result: Err("no such archive".into()), ms: 5.0 });
+        hold_arrived(&mut t, false);
+        assert_eq!(t.held.as_ref().map(|h| h.id), Some(2));
+        assert!(t.arrived.is_none() && t.loading.is_none() && t.bad_archives.contains("m03_a"));
     }
 
     /// A slot is free with no job rendering in it and none being built for it (a `Building` keeps its
