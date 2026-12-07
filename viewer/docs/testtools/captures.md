@@ -50,10 +50,16 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
   picture loaded from it shows a few frames sooner than one rendered, so compare such runs with the folder in the same state),
   `BF_THUMB_DIR=none` turns it off in any run. Under a capture the thumbnails' work counts frames, not the machine's time: 2
   models built a frame, a picture taken after 3 frames and shown then (not when its readback comes in, whose frame may vary), a
-  picture read back blank turned to the cross 10 frames after that (the readbacks came in 3 to 5), a scenery archive read and
-  the icons drawn in the frame that needs them, not on a thread ([editor.md](../editor.md) "Thumbnails and the grid"). **The
+  picture read back blank turned to the cross 10 frames after that (the readbacks came in 3 to 5), a scenery archive read, the
+  models built and the icons drawn in the frame that needs them, not on a thread (live runs build them on worker threads, #522;
+  [editor.md](../editor.md) "Thumbnails and the grid"). **The
   scenery tool's own list and archive are threads a capture doesn't wait for** (`play_testscenery.rs`): two captures that open
-  it can differ by a frame where they come in, so start what is compared after they're in (its list in about 0.6 s).
+  it can differ by a frame where they come in, so start what is compared after they're in (its list in about 0.6 s). Measured on
+  main's build at #522, three captures each: the scenery grid (120 frames) 0 to 9 frames apart, the tools' run (seven
+  tools in turn, the scenery's last, 105 frames) 15 to 23, m01_a's dump with the grid (165) 0 to 12, all in the frames where a tool's own
+  thread's result comes in (the sky's and music's lists: frames 17 to 26 of the tools' run; the scenery's list and its
+  ghost copy, 1 to 2 s after the tool opens, and the status message's end after them); the editor's NPC and objects grids, with
+  no thread of the tool's, repeat.
 * **What makes a run repeat** (`play_determinism.rs`): under `BF_CAPTURE` a run is made to repeat,
   with no switch to set. `BF_DETERMINISTIC=0` turns it off, to see how it was (1-4 and the app's
   clock below; the fixes of 6-8 stay, and the front end's and the match's clocks), and

@@ -2079,6 +2079,38 @@ impl Game {
         self.normal_palette = self.normal_palette.clone().or_else(|| other.normal_palette.clone());
     }
 
+    /// A Game holding only what making the materials `ids` reads (`scene::material`, which
+    /// `level_scene::self_lit` goes through): each one's parameters, shader type, constants and
+    /// texture address modes, and its colour texture (`material_texture`) as `texture_entry` finds
+    /// it, the texture's data shared, not copied. A thread makes a model's materials from it while
+    /// this Game stays with the main thread: the editor's thumbnails build a character's and an
+    /// object's off it (#522). A texture no loaded library holds is searched for here, in the
+    /// pending archives, as the first ask for it would; the subset has none to search, so it never
+    /// opens an archive.
+    pub fn material_subset(&mut self, ids: &[u32]) -> Game {
+        let mut g = Game::empty(SchemaSet::default());
+        for &id in ids {
+            if let Some(m) = self.materials.get(&id) {
+                g.materials.insert(id, m.clone());
+            }
+            if let Some(t) = self.material_types.get(&id) {
+                g.material_types.insert(id, *t);
+            }
+            if let Some(c) = self.material_constants.get(&id) {
+                g.material_constants.insert(id, c.clone());
+            }
+            if let Some(a) = self.material_address.get(&id) {
+                g.material_address.insert(id, a.clone());
+            }
+            if let Some(t) = g.material_texture(id) {
+                if let Some(entry) = self.texture_entry(t).cloned() {
+                    g.textures.insert(t, entry);
+                }
+            }
+        }
+        g
+    }
+
     /// Whether an objects file loaded has the archetype `name` (`archetype`).
     pub fn has_archetype(&self, name: u32) -> bool {
         self.archetype(name).is_some()
@@ -3478,6 +3510,8 @@ pub struct Specular {
     pub gloss: f32,
 }
 
+/// (Clone: the editor's thumbnails hand an object's geosets to a thread, #522)
+#[derive(Clone)]
 pub struct Geoset {
     pub positions: Vec<[f32; 3]>,
     pub normals: Vec<[f32; 3]>,
@@ -3865,7 +3899,11 @@ pub(crate) fn read_geoset(rec: &Element, ivd: &[u8], palettes: &[Vec<usize>], ma
 }
 
 /// Rigid geosets (hair, helmets) carry no bone data: attach each to the bone dominating the
-/// nearest skinned vertices (majority vote), as char_render.py does.
+/// nearest skinned vertices (majority vote), as char_render.py does. The nearest vertex of each is
+/// found through a grid (`NearestGrid`: the scan of every skinned vertex it replaced took 5 to 15
+/// ms on the female skeletons' models, 90 and 94 bones with rigid hair and gear, the whole of the
+/// editor thumbnails' longest frames, #522; the grid takes 0.4 to 1.2 ms there and 0.15 ms on
+/// average over the 141 character types), and is the same vertex.
 fn attach_rigid(geosets: &mut [Geoset], rigid: &[bool]) {
     let mut pts: Vec<(Vec3, u16)> = vec![];
     for (g, r) in geosets.iter().zip(rigid) {
@@ -3879,20 +3917,173 @@ fn attach_rigid(geosets: &mut [Geoset], rigid: &[bool]) {
     if pts.is_empty() {
         return;
     }
+    let grid = NearestGrid::new(&pts);
     for (g, r) in geosets.iter_mut().zip(rigid) {
         if !r {
             continue;
         }
         let mut votes: HashMap<u16, usize> = HashMap::new();
         for p in &g.positions {
-            let p = Vec3::from(*p);
-            let best = pts.iter().min_by(|a, b| a.0.distance_squared(p).total_cmp(&b.0.distance_squared(p))).unwrap();
+            let best = &pts[grid.nearest(Vec3::from(*p))];
             *votes.entry(best.1).or_default() += 1;
         }
         // (a tie goes to the lower bone: the map's order is another in every process, #240)
         let bone = votes.into_iter().max_by_key(|&(b, c)| (c, std::cmp::Reverse(b))).map(|(b, _)| b).unwrap_or(0);
         g.joints.iter_mut().for_each(|j| *j = [bone, 0, 0, 0]);
         g.weights.iter_mut().for_each(|w| *w = [1.0, 0.0, 0.0, 0.0]);
+    }
+}
+
+/// A uniform grid over a set of points, for the nearest of them to a query point: `nearest` gives the
+/// index `points.iter().min_by(distance_squared)` gives (the first of the points that share the
+/// least squared distance, compared with `total_cmp`), so a vote taken through it comes out as one
+/// taken by scanning them all. The cells are cubes holding two or three points on average; a query
+/// looks at the cell it falls in, then the cells round it in rings, until what's left of the grid
+/// is farther than the best point found (or it has gone `MAX_RING` rings out, where it scans them
+/// all).
+struct NearestGrid<'a> {
+    points: &'a [(Vec3, u16)],
+    /// the corner of the first cell, and the cells' side
+    lo: Vec3,
+    cell: f32,
+    /// how many cells there are along each axis
+    dims: [i64; 3],
+    /// the points of cell `c` are `items[start[c]..start[c + 1]]`, by index into `points`, and
+    /// `sorted[j]` is where `items[j]` is, so a cell's points lie together in memory (a query is
+    /// mostly the reading of them)
+    start: Vec<u32>,
+    items: Vec<u32>,
+    sorted: Vec<Vec3>,
+    /// a point isn't finite: every query scans them all, as nothing about distances holds
+    scan: bool,
+}
+
+impl<'a> NearestGrid<'a> {
+    /// The most cells along an axis (a thin set of points would give a very fine grid).
+    const MAX_DIM: i64 = 128;
+    /// How many rings a query looks through before it scans every point instead: a point this far
+    /// from all the others (a gun held away from the body) would cost more rings than points.
+    const MAX_RING: i64 = 8;
+
+    fn new(points: &'a [(Vec3, u16)]) -> Self {
+        let scan = points.iter().any(|p| !p.0.is_finite());
+        let (lo, hi) = points.iter().fold((Vec3::MAX, Vec3::MIN), |(l, h), p| (l.min(p.0), h.max(p.0)));
+        let extent = if scan { Vec3::ZERO } else { hi - lo };
+        // (the cell: the side that gives about 2.5 points a cell over the box, the box's thin sides
+        // taken as no thinner than a hundredth of its longest)
+        let longest = extent.max_element();
+        let thick = extent.max(Vec3::splat(longest * 0.01));
+        let cell = (thick.x * thick.y * thick.z / (points.len() as f32 / 2.5).max(1.0)).cbrt();
+        let cell = if cell.is_finite() && cell > 0.0 { cell } else { 1.0 };
+        let dims = [extent.x, extent.y, extent.z].map(|e| ((e / cell).floor() as i64 + 1).clamp(1, Self::MAX_DIM));
+        let mut g = NearestGrid { points, lo, cell, dims, start: vec![], items: vec![], sorted: vec![], scan };
+        if scan {
+            return g;
+        }
+        let cells = (dims[0] * dims[1] * dims[2]) as usize;
+        let of: Vec<usize> = points.iter().map(|p| g.index(g.cell_of(p.0))).collect();
+        let mut start = vec![0u32; cells + 1];
+        for &c in &of {
+            start[c + 1] += 1;
+        }
+        for c in 0..cells {
+            start[c + 1] += start[c];
+        }
+        let mut fill = start.clone();
+        let mut items = vec![0u32; points.len()];
+        for (i, &c) in of.iter().enumerate() {
+            items[fill[c] as usize] = i as u32;
+            fill[c] += 1;
+        }
+        g.sorted = items.iter().map(|&i| points[i as usize].0).collect();
+        g.start = start;
+        g.items = items;
+        g
+    }
+
+    /// The cell a point falls in (one outside the grid in the nearest cell to it).
+    fn cell_of(&self, p: Vec3) -> [i64; 3] {
+        let d = (p - self.lo) / self.cell;
+        let mut c = [0i64; 3];
+        for (a, v) in [d.x, d.y, d.z].into_iter().enumerate() {
+            c[a] = (v.floor() as i64).clamp(0, self.dims[a] - 1);
+        }
+        c
+    }
+
+    /// The number of a cell, its place in `start`.
+    fn index(&self, c: [i64; 3]) -> usize {
+        ((c[2] * self.dims[1] + c[1]) * self.dims[0] + c[0]) as usize
+    }
+
+    /// `best` (a squared distance and an index) or point `i`, at squared distance `d`, whichever is
+    /// nearer, the lower index if they are as near.
+    fn nearer(best: Option<(f32, u32)>, d: f32, i: u32) -> Option<(f32, u32)> {
+        match best {
+            Some((bd, bi)) if bd.total_cmp(&d).then(bi.cmp(&i)).is_lt() => best,
+            _ => Some((d, i)),
+        }
+    }
+
+    /// The index of the point nearest `p`, the first of those at the same distance.
+    fn nearest(&self, p: Vec3) -> usize {
+        let all = || (0..self.points.len() as u32).fold(None, |best, i| Self::nearer(best, self.points[i as usize].0.distance_squared(p), i)).map_or(0, |b| b.1 as usize);
+        if self.scan || !p.is_finite() {
+            return all();
+        }
+        let c = self.cell_of(p);
+        let mut best: Option<(f32, u32)> = None;
+        let look = |into: &mut Option<(f32, u32)>, x: i64, y: i64, z: i64| {
+            let k = self.index([x, y, z]);
+            for j in self.start[k] as usize..self.start[k + 1] as usize {
+                *into = Self::nearer(*into, self.sorted[j].distance_squared(p), self.items[j]);
+            }
+        };
+        for ring in 0i64.. {
+            if ring > Self::MAX_RING {
+                return all();
+            }
+            // the cells at distance `ring` (in cells, by the longest axis) from the point's: the
+            // faces of the cube round it, clipped to the grid
+            let (lo, hi) = (c.map(|v| v - ring), c.map(|v| v + ring));
+            for z in lo[2].max(0)..=hi[2].min(self.dims[2] - 1) {
+                for y in lo[1].max(0)..=hi[1].min(self.dims[1] - 1) {
+                    if (z - c[2]).abs() == ring || (y - c[1]).abs() == ring {
+                        for x in lo[0].max(0)..=hi[0].min(self.dims[0] - 1) {
+                            look(&mut best, x, y, z);
+                        }
+                    } else {
+                        for x in [lo[0], hi[0]] {
+                            if (0..self.dims[0]).contains(&x) {
+                                look(&mut best, x, y, z);
+                            }
+                        }
+                    }
+                }
+            }
+            // how far the cells not looked at yet are: to the cube's faces, on the sides the grid goes on
+            let mut gap = f32::INFINITY;
+            for a in 0..3 {
+                let at = [p.x, p.y, p.z][a];
+                let corner = [self.lo.x, self.lo.y, self.lo.z][a];
+                if hi[a] + 1 < self.dims[a] {
+                    gap = gap.min(corner + (hi[a] + 1) as f32 * self.cell - at);
+                }
+                if lo[a] > 0 {
+                    gap = gap.min(at - (corner + lo[a] as f32 * self.cell));
+                }
+            }
+            if gap == f32::INFINITY {
+                break;
+            }
+            // (stop when what's left is farther than the best, by more than rounding could make of a tie)
+            if let Some((d, _)) = best {
+                if gap > 0.0 && gap * gap > d * 1.0001 + 1e-9 {
+                    break;
+                }
+            }
+        }
+        best.map_or(0, |b| b.1 as usize)
     }
 }
 
@@ -4251,5 +4442,138 @@ mod effect_type_tests {
         let read = AirStrikeSkill::read(&slow, AirStrikeSkill::default());
         assert_eq!((read.frequency, read.effect), (1.5, EffectData::air_strike()));
         assert_eq!((h("air-strike"), h("trigger-frequency")), (H_AIR_STRIKE_BLOCK, H_TRIGGER_FREQUENCY));
+    }
+}
+
+/// `Game::material_subset` (#522) holds what making a material reads, and only that.
+#[cfg(test)]
+mod material_subset_tests {
+    use super::*;
+
+    /// A game with material 0x11 (texture 0x99, a 4 x 4 DXT1 one, clamped one way and mirrored the
+    /// other; shader type 5; one constant) and material 0x22 (a texture nobody has) and 0x33 (a
+    /// third): the subset of 0x11 and 0x22 answers for those two as the game does, is blind to the
+    /// third, has the texture's data shared and decodes it as the game does.
+    #[test]
+    fn a_subset_answers_as_its_game_does() {
+        let mut game = Game::empty(SchemaSet::default());
+        let (a, b, c, tex) = (0x11u32, 0x22u32, 0x33u32, 0x99u32);
+        game.materials.insert(a, HashMap::from([(h("color"), tex)]));
+        game.materials.insert(b, HashMap::from([(h("color"), 0x77)]));
+        game.materials.insert(c, HashMap::from([(h("color"), tex)]));
+        game.material_types.insert(a, 5);
+        game.material_constants.insert(a, HashMap::from([(0xE166_4805, vec![0.3])]));
+        game.material_address.insert(a, HashMap::from([(tex, [Address::Clamp, Address::Mirror])]));
+        let blob = Arc::new(vec![0xFFu8, 0xFF, 0x00, 0x00, 0x1B, 0x1B, 0x1B, 0x1B]);
+        let info = TexInfo { name: tex, fmt: 0x0C, w: 4, h: 4, mips: 1, offset: 0, size: 8 };
+        game.textures.insert(tex, LoadedTexture { info, blob: blob.clone(), archive: COMMON.into() });
+        let mut sub = game.material_subset(&[a, b]);
+        assert_eq!((sub.material_texture(a), sub.material_type(a)), (Some(tex), 5));
+        assert_eq!(sub.material_constant(a, 0xE166_4805), Some(&[0.3f32][..]));
+        assert_eq!(sub.texture_address(a, tex), [Address::Clamp, Address::Mirror]);
+        assert_eq!(sub.material_texture(b), Some(0x77));
+        assert!(sub.texture_mips(0x77).is_none());
+        assert_eq!(sub.material_texture(c), None);
+        assert_eq!(sub.material_type(c), 0);
+        let (mine, theirs) = (sub.texture_mips(tex).unwrap(), game.texture_mips(tex).unwrap());
+        assert_eq!((mine.top().w, mine.top().h, &mine.top().px), (theirs.top().w, theirs.top().h, &theirs.top().px));
+        assert_eq!(Arc::strong_count(&blob), 3);
+    }
+}
+
+/// `NearestGrid` (#522) finds the vertex the scan `attach_rigid` used to make found, whatever the
+/// points: spread through a box, on a sheet, on a line, on a lattice (many at the same distance), all
+/// the same, one far off, one not finite.
+#[cfg(test)]
+mod nearest_grid_tests {
+    use super::*;
+
+    /// A xorshift generator: the same numbers in every run, no crate needed.
+    struct Rng(u64);
+
+    impl Rng {
+        /// The next number between 0 and 1.
+        fn next(&mut self) -> f32 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            (self.0 >> 40) as f32 / (1u64 << 24) as f32
+        }
+    }
+
+    /// The scan the grid replaces: the first point of the least squared distance.
+    fn scanned(points: &[(Vec3, u16)], p: Vec3) -> usize {
+        let best = points.iter().enumerate().min_by(|a, b| a.1 .0.distance_squared(p).total_cmp(&b.1 .0.distance_squared(p)));
+        best.unwrap().0
+    }
+
+    /// Checks `queries` queries (inside the points' box, beyond it, and at the points themselves)
+    /// against the scan.
+    fn agrees(points: &[(Vec3, u16)], rng: &mut Rng, queries: usize) {
+        let grid = NearestGrid::new(points);
+        let (lo, hi) = points.iter().filter(|p| p.0.is_finite()).fold((Vec3::MAX, Vec3::MIN), |(l, h), p| (l.min(p.0), h.max(p.0)));
+        let span = (hi - lo).max(Vec3::splat(0.5));
+        for q in 0..queries {
+            let p = match q % 3 {
+                0 => lo + span * Vec3::new(rng.next(), rng.next(), rng.next()),
+                1 => lo - span * 0.5 + span * 2.0 * Vec3::new(rng.next(), rng.next(), rng.next()),
+                _ => points[(rng.next() * points.len() as f32) as usize % points.len()].0,
+            };
+            assert_eq!(grid.nearest(p), scanned(points, p), "query {q} at {p:?}");
+        }
+    }
+
+    /// The points are numbered by their bone (an arbitrary value: only the index is compared).
+    fn tagged(points: impl Iterator<Item = Vec3>) -> Vec<(Vec3, u16)> {
+        points.enumerate().map(|(i, p)| (p, i as u16)).collect()
+    }
+
+    /// Points spread through a box, a sheet (a body is a surface), a line and a lattice.
+    #[test]
+    fn the_grid_finds_what_the_scan_finds() {
+        let mut rng = Rng(0x2545_F491_4F6C_DD1D);
+        let mut r = || rng.next();
+        let boxed = tagged((0..3000).map(|_| Vec3::new(r(), r() * 2.0, r() * 0.5)));
+        let sheet = tagged((0..3000).map(|_| Vec3::new(r() * 1.8, r() * 0.9, 0.25)));
+        let line = tagged((0..500).map(|_| Vec3::new(r() * 1.7, 0.1, 0.3)));
+        let shell = tagged((0..4000).map(|_| {
+            let (a, b) = (r() * std::f32::consts::TAU, r() * std::f32::consts::PI);
+            Vec3::new(b.sin() * a.cos(), b.cos() * 1.7, b.sin() * a.sin()) * 0.4
+        }));
+        // (a lattice: many points at the same distance from the middle of four, the first index must win)
+        let lattice = tagged((0..1000).map(|i| Vec3::new((i % 10) as f32, ((i / 10) % 10) as f32, (i / 100) as f32) * 0.125));
+        let few = tagged([Vec3::ZERO, Vec3::ONE].into_iter());
+        let one = tagged([Vec3::new(0.5, 0.5, 0.5)].into_iter());
+        let same = tagged((0..40).map(|_| Vec3::splat(2.0)));
+        let mut again = Rng(7);
+        for points in [&boxed, &sheet, &line, &shell, &lattice, &few, &one, &same] {
+            agrees(points, &mut again, 600);
+        }
+    }
+
+    /// A point far from all the others (a long way past the grid) and an outlier among the points
+    /// give the scan's answer, the former through the ring limit.
+    #[test]
+    fn a_far_point_is_found_by_the_scan() {
+        let mut rng = Rng(99);
+        let mut points = tagged((0..2000).map(|_| Vec3::new(rng.next(), rng.next(), rng.next())));
+        points.push((Vec3::new(40.0, 0.5, 0.5), 9999));
+        let grid = NearestGrid::new(&points);
+        for p in [Vec3::new(39.0, 0.5, 0.5), Vec3::new(-30.0, 0.2, 0.9), Vec3::new(20.0, 20.0, 20.0), Vec3::new(0.5, 0.5, 0.5)] {
+            assert_eq!(grid.nearest(p), scanned(&points, p), "at {p:?}");
+        }
+    }
+
+    /// A point that isn't finite puts every query to the scan, which picks what `total_cmp` does.
+    #[test]
+    fn points_that_are_not_finite_are_scanned() {
+        let mut rng = Rng(5);
+        let mut points = tagged((0..200).map(|_| Vec3::new(rng.next(), rng.next(), rng.next())));
+        points[17].0 = Vec3::new(f32::NAN, 0.0, 0.0);
+        points[30].0 = Vec3::new(f32::INFINITY, 0.0, 0.0);
+        let grid = NearestGrid::new(&points);
+        for p in [Vec3::splat(0.5), Vec3::ZERO, Vec3::new(f32::NAN, 0.0, 0.0), Vec3::splat(9.0)] {
+            assert_eq!(grid.nearest(p), scanned(&points, p), "at {p:?}");
+        }
     }
 }

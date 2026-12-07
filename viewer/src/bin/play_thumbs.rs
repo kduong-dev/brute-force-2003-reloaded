@@ -22,10 +22,19 @@
 //!    sees them and they never see the world. Each job draws into images of its own, which are its
 //!    pictures once it's done: done when the render world has had nothing to compile for SETTLE frames
 //!    after MIN_FRAMES (play_warmup.rs `Probe`), or after MAX_FRAMES; in a repeating run (BF_CAPTURE,
-//!    play_determinism.rs: pipelines compile as they're queued) after DET_FRAMES. Building a job's model
-//!    happens on the main thread, within BUILD_BUDGET a frame (one at least), a scenery archive on a
-//!    thread (in a repeating run, at once). The icons are drawn all at once on a thread the first time
-//!    one is needed (`icons_ready`; in a repeating run, at once).
+//!    play_determinism.rs: pipelines compile as they're queued) after DET_FRAMES. The icons are drawn all
+//!    at once on a thread the first time one is needed (`icons_ready`; in a repeating run, at once).
+//!  - **Off the main thread** (#522): a job's meshes, materials and textures, and its camera's frame
+//!    of the model, are built on worker threads and handed over finished (play_thumbs_build.rs; the
+//!    scenery archive's thread builds its pieces too); the main thread prepares a request (a
+//!    character's pose, `standing`: 0.3 to 2.7 ms, 1.1 on average; an object's geosets copied), adds
+//!    the shipment to the app's stores (`build::import`) and spawns the model's entities. The
+//!    pictures of the disk cache are read and decoded on the workers too. What the main thread does
+//!    for the thumbnails in a frame stays within FRAME_BUDGET and an item: results are handled, jobs
+//!    started (one whose preparation wouldn't fit what's left of it waits, START_CAP), pictures kept
+//!    and a dump's items looked at (DUMP_SHARE of it) one after another until it's spent, the rest
+//!    waiting for the next frame. A repeating run builds in the frame, on the main thread, as before
+//!    (`Baker::Here`): what a frame shows doesn't depend on a thread.
 //!  - **Nothing to draw**: a job's big picture is read back from the GPU and looked at before it's shown
 //!    (`blank`): one with next to nothing on the background (under one texel in BLANK_SHARE inked: a
 //!    piece whose meshes are all out of sight or a speck at that size) shows the missing mark instead,
@@ -49,12 +58,13 @@
 //!    raised, or the old pictures stay.
 //!
 //! Test hooks: BF_THUMB_DIR=<folder>|none (above); BF_THUMB_LOG=1 prints each picture made (rendered,
-//! with its build time and frames, read back, or loaded from the cache), each archive read and the
-//! cache folder; BF_THUMB_FAIL=<archive>[,...] makes those scenery archives' reads fail (a piece of one
+//! with its build time and frames, read back, or loaded from the cache), each archive read, the
+//! cache folder and each frame whose work took over 4 ms (how long, how many jobs it started and how
+//! long the whole frame took, with the run's worst frame and the count of frames over 4 and 8 ms); BF_THUMB_FAIL=<archive>[,...] makes those scenery archives' reads fail (a piece of one
 //! gets the missing mark); BF_EDITOR_THUMBS (play_editor_screen.rs) renders a tool's rows into a
 //! folder (`dump`) and prints how long it took and how big the cache is.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Mutex};
@@ -64,13 +74,15 @@ use bevy::asset::RenderAssetUsages;
 use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
 use bevy::render::camera::{ClearColorConfig, RenderTarget};
 use bevy::render::gpu_readback::{Readback, ReadbackComplete};
-use bevy::render::mesh::VertexAttributeValues;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat, TextureUsages};
 use bevy::render::storage::ShaderStorageBuffer;
 use bevy::render::view::{NoIndirectDrawing, RenderLayers};
 
 use super::*;
 use bf_viewer::level_scene::{Lamps, LevelMaterial};
+
+#[path = "play_thumbs_build.rs"]
+mod build;
 
 /// A thumbnail's size (px, square): the grid's tiles show it a little smaller (play_editor_screen.rs
 /// TILE_PIC). 128, so a row of its RGBA texels is 512 bytes, a whole number of the 256 a GPU readback
@@ -116,18 +128,39 @@ const DET_CHECK: u64 = 10;
 /// The most pictures kept (each about 64 KB of GPU memory), the least recently shown let go first: a
 /// few pages of every tool. The demo's.
 const RESIDENT: usize = 600;
-/// How long building the frame's jobs may take (s) before the rest wait for the next frame (one is
-/// always built), so a page of new rows doesn't make a frame much longer. The time is looked at before
-/// each build, so the frame's last build can run past it by its own length: a character takes 1.5 to
-/// 6 ms (its first from an archive up to 20; BF_THUMB_LOG), an object or a piece mostly under 1, a big
-/// piece (26-172 meshes) 6 to 13, so a frame's thumbnail work reached 14 to 16 ms in a dump of the
-/// scenery (#522 takes the builds off the main thread). The demo's.
-const BUILD_BUDGET: f32 = 0.004;
-/// How many jobs a frame builds in a repeating run, in place of BUILD_BUDGET (a count, not the
+/// How long the frame's thumbnail work on the main thread may take (s) before the rest waits for the
+/// next frame, so a page of new rows doesn't make a frame much longer. The time is looked at before
+/// each item (a result imported and its model spawned, a job prepared and started, a picture of the
+/// disk cache kept, a dump's item looked at) and a result is always handled and a dump's item looked
+/// at. An item runs past the budget by its own length unless it's known: a job's preparation is held
+/// back when it wouldn't fit the rest (`Thumbs::prep_estimate`, START_CAP), the others are short
+/// (BF_THUMB_LOG's "the main thread's": a result's import and spawn 0.03 ms for a piece, up to 0.2 for
+/// the biggest, 0.05 for a character; a dump's item 25 µs; a job's preparation 0.4 to 2.4 ms for a
+/// character's pose, `standing`, and under 0.1 for the rest). A frame's other thumbnail work
+/// (the readbacks looked at, the pictures written) is a few tenths. So 3 ms keeps a frame's work
+/// under about 4. Before #522 the builds were on the main thread under a 4 ms budget that only held
+/// back the ones after (a character took 5 to 24 ms, a big piece 6 to 13: frames of 14 to 28 ms). A
+/// guess, tuned by that log. The demo's.
+const FRAME_BUDGET: f32 = 0.003;
+/// The longest preparation (s) a start is held back for: a job whose estimate is longer is started
+/// all the same while the frame has used no more than FRAME_BUDGET less this, so the heaviest
+/// character (2 to 3 ms: a 94 bone skeleton's) starts in a light frame, as a start has to somewhere,
+/// and doesn't wait for a frame with room for all of it, which never comes. A guess. The demo's.
+const START_CAP: f32 = 0.002;
+/// The share of FRAME_BUDGET a dump's items may take (`dump_items`), so the jobs to start have the
+/// rest: its items each ask the disk what's there (two file checks, 11 µs each on this machine), and
+/// without the share a long dump's first frames spent all of it on them. A guess. The demo's.
+const DUMP_SHARE: f32 = 0.33;
+/// How many jobs a frame builds in a repeating run, in place of FRAME_BUDGET (a count, not the
 /// machine's time). The demo's.
 const DET_STARTS: usize = 2;
-/// How many pictures a frame loads from the disk cache (about 0.3 ms each). The demo's.
+/// How many pictures a frame of a repeating run loads from the disk cache, on the main thread (about
+/// 0.3 ms each: a live run's workers read and decode them, LOADS_AT_ONCE at a time). The demo's.
 const DISK_LOADS: usize = 12;
+/// How many pictures a live run has being read from the disk cache by the workers at once (each about
+/// 0.3 ms of a worker's time): enough to keep them busy, few enough that what the screen asks for next
+/// isn't behind a long queue. The demo's.
+const LOADS_AT_ONCE: usize = 16;
 /// How many frames the scenery archive is held with no piece of it asked for, before it's let go
 /// (its data is tens of MB). The demo's.
 const HOLD_FRAMES: u32 = 900;
@@ -250,7 +283,7 @@ struct Pic {
 }
 
 /// A render job: what it draws, its two images, its model's root, how many frames it has run, and
-/// when and how long it took to build (for the log).
+/// when it was asked for and how long it took from then to its model's spawning (for the log).
 struct Job {
     thumb: Thumb,
     big: Handle<Image>,
@@ -285,12 +318,47 @@ struct Read {
     done: u64,
 }
 
-/// The scenery archive held to build pieces from: its name, its data, and the materials made from it
-/// so far (shared by its pieces).
+/// What builds a held archive's pieces: the main thread (a repeating run), or the thread that read the
+/// archive, which is sent each request.
+enum Baker {
+    Here(Box<build::SceneryBaker>),
+    Thread(mpsc::Sender<build::PieceRequest>),
+}
+
+/// The scenery archive held to build pieces from: its name, its id (what a worker's result names it
+/// by), what builds its pieces and the handles of what it has shipped so far (the materials its pieces
+/// share, and their images).
 struct Held {
     name: String,
-    game: Game,
-    cache: HashMap<u32, Handle<LevelMaterial>>,
+    id: u64,
+    baker: Baker,
+    remap: build::Remap,
+}
+
+/// A scenery archive being read on its own thread (`build::Workers::spawn_archive`): its id and where to
+/// send the pieces asked of it once it's read.
+struct Loading {
+    id: u64,
+    tx: mpsc::Sender<build::PieceRequest>,
+}
+
+/// A job whose model is being built on a worker (`start`): the slot kept for it, its picture, when it
+/// was asked for and how long the main thread's preparing took (ms; for the log) and, for a piece, the
+/// id of the archive that builds it.
+struct Building {
+    slot: usize,
+    thumb: Thumb,
+    began: Instant,
+    prep_ms: f32,
+    held: Option<u64>,
+}
+
+/// What a job's model is built from (`prepare`).
+enum Plan {
+    /// an object's or a character's: any worker builds it from this
+    Model(build::ModelRequest),
+    /// a piece of the held archive, by its archetype
+    Piece(u32),
 }
 
 /// Every icon's texels (RGBA) at both sizes, by the icon and whether it's the small one (`draw_icons`).
@@ -348,7 +416,15 @@ pub(super) struct Thumbs {
     made: u64,
     /// pictures whose model couldn't be made, or came out blank (not tried again this session)
     failed: HashSet<Thumb>,
-    slots: Vec<Slot>,
+    /// the slots made so far, by their number: a slot has its cameras once a job first needs it (they're
+    /// made as the job's model is spawned, which may come in another order than the jobs were started)
+    slots: Vec<Option<Slot>>,
+    /// the jobs being built on the workers, by their ticket, and the next ticket
+    building: HashMap<u64, Building>,
+    ticket: u64,
+    /// the longest a job's preparation took among the last few (s: it decays by a tenth a start), which
+    /// the next start is held back by when it wouldn't fit the budget (`Budget::lacks`, at most START_CAP)
+    prep_estimate: f32,
     lights: Vec<Entity>,
     reads: HashMap<Entity, Read>,
     /// in a repeating run, the pictures read back blank, shown as rendered until the frame they're
@@ -359,14 +435,48 @@ pub(super) struct Thumbs {
     disk: Option<Option<PathBuf>>,
     missing: HashSet<Thumb>,
     held: Option<Held>,
-    loading: Option<(String, Mutex<mpsc::Receiver<Result<Game, String>>>)>,
+    loading: Option<Loading>,
+    /// the next archive's id (`Held::id`)
+    next_held: u64,
     bad_archives: HashSet<String>,
     idle_archive: u32,
     lamps: Option<Lamps>,
     writer: Option<Writer>,
+    /// the worker threads, made when a live run first needs one (`build::Workers`), what they have sent
+    /// that isn't handled yet, and the pictures of the disk cache they're reading
+    workers: Option<build::Workers>,
+    ready: VecDeque<build::Done>,
+    loading_pics: HashSet<Thumb>,
     dump: Option<Dump>,
-    /// the longest a frame's work has taken (ms; `run`), for the log and the dump's line
-    worst_ms: f32,
+    /// what each frame's work has taken so far (`run`), for the log and the dump's line
+    cost: Cost,
+    /// when `run` last began, and what its frame's work took (ms) and started: the frame's wall time
+    /// is known when the next one begins, for the log
+    last_run: Option<(Instant, f32, usize)>,
+}
+
+/// How long the thumbnails' work took in the frames of a run (`run`: the frame's whole work on the main
+/// thread, builds, loads and all), for BF_THUMB_LOG and the dump's last line: the longest (ms), and how
+/// many frames took over 4 ms (#522's goal: none) and over 8.
+#[derive(Clone, Copy, Default)]
+struct Cost {
+    worst: f32,
+    over4: u32,
+    over8: u32,
+}
+
+impl Cost {
+    /// A frame's work of `ms`.
+    fn add(&mut self, ms: f32) {
+        self.worst = self.worst.max(ms);
+        self.over4 += (ms > 4.0) as u32;
+        self.over8 += (ms > 8.0) as u32;
+    }
+
+    /// The totals as the log and the dump's line say them.
+    fn say(&self) -> String {
+        format!("worst {:.1} ms, {} frames over 4 ms, {} over 8", self.worst, self.over4, self.over8)
+    }
 }
 
 /// The readbacks as they come in (the observer `read_back`), for `run` to write.
@@ -434,6 +544,11 @@ impl Thumbs {
                                 sent_at_end: None });
     }
 
+    /// Whether slot `k` has no job: none rendering, none being built for it.
+    fn slot_free(&self, k: usize) -> bool {
+        self.slots.get(k).and_then(|s| s.as_ref()).is_none_or(|s| s.job.is_none()) && !self.building.values().any(|b| b.slot == k)
+    }
+
     /// A job's picture's files to write as it's done: the disk cache's and the dump's.
     fn write(&mut self, w: Write) {
         let writer = self.writer.get_or_insert_with(|| {
@@ -457,14 +572,14 @@ impl Thumbs {
 // ---------------------------------------------------------------------------------------------
 // The plugin
 
-/// What building a job takes.
+/// What a job takes on the main thread: the app's game and stores (the workers' shipments go into them,
+/// `build::import`) and the object tool's list.
 #[derive(bevy::ecs::system::SystemParam)]
 struct Makers<'w> {
     game: ResMut<'w, GameData>,
     meshes: ResMut<'w, Assets<Mesh>>,
     materials: ResMut<'w, Assets<StandardMaterial>>,
     images: ResMut<'w, Assets<Image>>,
-    bindposes: ResMut<'w, Assets<SkinnedMeshInverseBindposes>>,
     level_materials: ResMut<'w, Assets<LevelMaterial>>,
     buffers: ResMut<'w, Assets<ShaderStorageBuffer>>,
     catalogue: Res<'w, super::testtools::Catalogue>,
@@ -480,8 +595,8 @@ pub fn plugin(app: &mut App) {
 }
 
 /// A map starts: its slots, lights and readbacks went with the last map's entities (play.rs
-/// `end_play`), and so did the jobs' models. The pictures, the held archive and the dump stay. A
-/// picture whose job was under way is made again when it's next asked for (a dump still waits for it,
+/// `end_play`), and so did the jobs' models. The pictures, the held archive, the workers and the dump
+/// stay. A picture whose job was under way is made again when it's next asked for (a dump still waits for it,
 /// so it asks); so is one whose readback was under way: it's taken out of the pictures shown (a
 /// repeating run shows it before it's read back) and given back to a dump waiting for it. One read
 /// back blank and still waiting for its swap (a repeating run) is swapped now.
@@ -489,6 +604,9 @@ fn start_map(mut thumbs: ResMut<Thumbs>) {
     let t = &mut *thumbs;
     t.slots.clear();
     t.lights.clear();
+    // (the jobs being built are made again when they're next asked for too: what a worker sends for one
+    // comes in with no job to spawn, and a piece's materials still go in, `handle_results`)
+    t.building.clear();
     for (_, r) in std::mem::take(&mut t.reads) {
         t.pics.remove(&r.thumb);
         if let (Some(d), false) = (t.dump.as_mut(), r.dump.is_empty()) {
@@ -507,11 +625,44 @@ fn read_back(trigger: Trigger<ReadbackComplete>, mut inbox: ResMut<Inbox>) {
     inbox.0.push((trigger.target(), trigger.event().0.clone()));
 }
 
+/// The frame's thumbnail work against FRAME_BUDGET: `over` once it has run that long. A repeating
+/// run is never over (what its frame does is counted, DET_STARTS, not timed).
+struct Budget {
+    began: Instant,
+    det: bool,
+}
+
+impl Budget {
+    /// Whether the work so far has used the budget up.
+    fn over(&self) -> bool {
+        self.lacks(0.0)
+    }
+
+    /// Whether the work so far has used `share` (0 to 1) of the budget.
+    fn spent(&self, share: f32) -> bool {
+        !self.det && self.began.elapsed().as_secs_f32() > FRAME_BUDGET * share
+    }
+
+    /// Whether a job expected to take `estimate` (s) to prepare may start now: it fits what's left of
+    /// the budget, its estimate taken as no more than START_CAP (a longer one starts in a frame that
+    /// has used no more than the budget less START_CAP). A repeating run's starts are counted instead.
+    fn allows_start(&self, estimate: f32) -> bool {
+        !self.lacks(estimate.min(START_CAP))
+    }
+
+    /// Whether an item that takes `secs` doesn't fit what's left of the budget.
+    fn lacks(&self, secs: f32) -> bool {
+        !self.det && self.began.elapsed().as_secs_f32() + secs > FRAME_BUDGET
+    }
+}
+
 /// The frame's work (see the module notes): the readbacks looked at, kept and written, the icons asked
-/// for drawn, the jobs done let go (their pictures read back), the asks answered from the disk cache or
-/// queued, the scenery archive they need loaded, new jobs started in the free slots, the pictures past
-/// RESIDENT let go, and the dump moved on. Only edit mode, where the browser is, starts new work (jobs,
-/// archive reads, the dump's items): in play the jobs and readbacks under way finish.
+/// for drawn, the jobs done let go (their pictures read back), what the workers sent in (archives read,
+/// models built and spawned, pictures of the disk cache kept), the dump's items, the asks answered from
+/// the disk cache or queued, the scenery archive they need read, new jobs started in the free slots,
+/// the pictures past RESIDENT let go, and the dump moved on. Only edit mode, where the browser is,
+/// starts new work (jobs, archive reads, the dump's items): in play the jobs and readbacks under way
+/// finish. What comes after the readbacks is held to FRAME_BUDGET (`Budget`).
 fn run(mut commands: Commands, mut thumbs: ResMut<Thumbs>, mut make: Makers, probe: Res<super::warmup::Probe>, mut inbox: ResMut<Inbox>,
        tools: Res<super::testtools::Tools>) {
     let frame_began = Instant::now();
@@ -519,6 +670,15 @@ fn run(mut commands: Commands, mut thumbs: ResMut<Thumbs>, mut make: Makers, pro
     t.clock += 1;
     let det = super::determinism::on();
     let log = std::env::var("BF_THUMB_LOG").is_ok();
+    let budget = Budget { began: frame_began, det };
+    // (the last frame, over 4 ms of work: logged with how long the whole frame took, which came to an end
+    // as this one began)
+    if let Some((began, work, started)) = t.last_run {
+        if log && work > 4.0 {
+            println!("thumbs: a frame's work took {work:.1} ms ({started} started; the whole frame {:.1} ms; {})",
+                     frame_began.duration_since(began).as_secs_f32() * 1000.0, t.cost.say());
+        }
+    }
     let edit = tools.edit;
     if t.disk.is_none() {
         let disk = disk_folder();
@@ -588,7 +748,7 @@ fn run(mut commands: Commands, mut thumbs: ResMut<Thumbs>, mut make: Makers, pro
         }
     }
     // the cameras made last frame get their ambient (see `Slot`)
-    for s in t.slots.iter_mut().filter(|s| !s.lit) {
+    for s in t.slots.iter_mut().flatten().filter(|s| !s.lit) {
         for cam in s.cameras {
             commands.entity(cam).try_insert(ambient());
         }
@@ -597,21 +757,25 @@ fn run(mut commands: Commands, mut thumbs: ResMut<Thumbs>, mut make: Makers, pro
     // the jobs: done ones let go
     let settled = probe.settled();
     for k in 0..t.slots.len() {
-        let Some(job) = t.slots[k].job.as_mut() else { continue };
+        let Some(job) = t.slots[k].as_mut().and_then(|s| s.job.as_mut()) else { continue };
         job.frames += 1;
         let done = if det { job.frames >= DET_FRAMES } else { (job.frames >= MIN_FRAMES && settled >= SETTLE) || job.frames >= MAX_FRAMES };
         if !done {
             continue;
         }
-        let job = t.slots[k].job.take().expect("a job");
-        for (c, cam) in t.slots[k].cameras.into_iter().enumerate() {
+        let Some(slot) = t.slots[k].as_mut() else { continue };
+        let job = slot.job.take().expect("a job");
+        for (c, cam) in slot.cameras.into_iter().enumerate() {
             commands.entity(cam).try_insert(camera(k, c == 1, if c == 1 { job.small.clone() } else { job.big.clone() }, false));
         }
         finish(t, &mut commands, &make.game.0, job, log, settled, det);
     }
+    // what the workers sent: archives read, models built (imported, their jobs spawned), pictures of the
+    // disk cache
+    handle_results(t, &mut commands, &mut make, &budget, log);
     // the dump: its next items (an icon drawn, a picture in the disk cache copied, the rest rendered)
     if edit {
-        dump_items(t, &make.game.0, det, log);
+        dump_items(t, &make.game.0, &budget, det, log);
     }
     // the asks, in order: the rows shown, the rows past them, the dump's still to render (again, if
     // they're only in memory)
@@ -621,9 +785,9 @@ fn run(mut commands: Commands, mut thumbs: ResMut<Thumbs>, mut make: Makers, pro
     let mut seen: HashSet<Thumb> = HashSet::new();
     let mut queue: Vec<Thumb> = vec![];
     let mut loads = 0;
-    // (rendering, or read back and not yet shown)
-    let busy: HashSet<Thumb> = t.slots.iter().filter_map(|s| s.job.as_ref().map(|j| j.thumb.clone())).chain(t.reads.values().map(|r| r.thumb.clone()))
-        .collect();
+    // (rendering, being built, read back and not yet shown, or being read from the disk cache)
+    let busy: HashSet<Thumb> = t.slots.iter().flatten().filter_map(|s| s.job.as_ref().map(|j| j.thumb.clone()))
+        .chain(t.reads.values().map(|r| r.thumb.clone())).chain(t.building.values().map(|b| b.thumb.clone())).chain(t.loading_pics.iter().cloned()).collect();
     for (thumb, forced) in asks {
         if !thumb.rendered() || !seen.insert(thumb.clone()) || busy.contains(&thumb) || t.failed.contains(&thumb) {
             continue;
@@ -635,6 +799,15 @@ fn run(mut commands: Commands, mut thumbs: ResMut<Thumbs>, mut make: Makers, pro
         // draw gives the missing mark again)
         let file = if forced || t.missing.contains(&thumb) { None } else { disk_file(t, &make.game.0, &thumb) };
         if let Some(f) = file {
+            if !det {
+                // (a live run: a worker reads and decodes it, and it comes in as a result; one it
+                // has no file for goes on to be rendered once that's said)
+                if t.loading_pics.len() < LOADS_AT_ONCE {
+                    t.loading_pics.insert(thumb.clone());
+                    t.workers.get_or_insert_with(build::Workers::new).load_picture(thumb, f);
+                }
+                continue;
+            }
             if loads >= DISK_LOADS {
                 continue;
             }
@@ -681,23 +854,12 @@ fn run(mut commands: Commands, mut thumbs: ResMut<Thumbs>, mut make: Makers, pro
         }
         t.held = None;
     }
-    let got = t.loading.as_ref().and_then(|(a, rx)| rx.lock().ok().and_then(|r| match r.try_recv() {
-        Ok(x) => Some((a.clone(), x)),
-        Err(mpsc::TryRecvError::Empty) => None,
-        Err(mpsc::TryRecvError::Disconnected) => Some((a.clone(), Err("the loading thread stopped".into()))),
-    }));
-    if let Some((archive, load)) = got {
-        t.loading = None;
-        took_archive(t, archive, load, log);
-    }
     // the jobs to start: in the asks' order, a piece of the held archive or anything but scenery; with
     // none such and a piece of another archive asked for, that archive is read
-    let began = Instant::now();
     let mut started = 0;
     for thumb in &queue {
-        let free = (0..SLOTS).find(|&k| t.slots.get(k).is_none_or(|s| s.job.is_none()));
-        let Some(k) = free else { break };
-        let over = if det { started >= DET_STARTS } else { started > 0 && began.elapsed().as_secs_f32() > BUILD_BUDGET };
+        let Some(k) = (0..SLOTS).find(|&k| t.slot_free(k)) else { break };
+        let over = if det { started >= DET_STARTS } else { !budget.allows_start(t.prep_estimate) };
         if over {
             break;
         }
@@ -706,7 +868,7 @@ fn run(mut commands: Commands, mut thumbs: ResMut<Thumbs>, mut make: Makers, pro
                 continue;
             }
         }
-        start(t, &mut commands, &mut make, k, thumb.clone(), log);
+        start(t, &mut commands, &mut make, k, thumb.clone(), log, det);
         started += 1;
     }
     let first_other = queue.iter().find_map(|q| match q {
@@ -715,40 +877,107 @@ fn run(mut commands: Commands, mut thumbs: ResMut<Thumbs>, mut make: Makers, pro
     });
     let held_wanted = queue.iter().any(|q| matches!(q, Thumb::Scenery { archive, .. } if t.held.as_ref().is_some_and(|h| h.name == *archive)));
     if let (Some(archive), None, false) = (first_other, t.loading.as_ref(), held_wanted) {
-        let base = make.game.0.scenery_base();
-        // (BF_THUMB_FAIL=<archive>[,...]: those archives' reads fail, to try a piece whose archive
-        // can't be read)
-        let fails = std::env::var("BF_THUMB_FAIL").unwrap_or_default();
-        let read = move |name: &str| {
-            if fails.split(',').any(|a| a.trim().eq_ignore_ascii_case(name)) {
-                return Err("BF_THUMB_FAIL names it".to_string());
-            }
-            let mut g = base;
-            g.load_scenery(&data_dir(), name).map(|_| g)
-        };
-        if log {
-            println!("thumbs: reading {archive}'s scenery");
-        }
-        if det {
-            // (a repeating run reads it at once: the frame it's in doesn't depend on a thread)
-            let load = read(&archive);
-            took_archive(t, archive, load, log);
-        } else {
-            let (tx, rx) = mpsc::channel();
-            let name = archive.clone();
-            std::thread::spawn(move || {
-                let _ = tx.send(read(&name));
-            });
-            t.loading = Some((archive, Mutex::new(rx)));
-        }
+        read_archive(t, &mut make, archive, det, log);
     }
     evict(t);
     finish_dump(t);
-    // (the frame's work: the longest kept, a long one logged)
+    // (the frame's work: kept in the totals, a long one logged as the next frame begins)
     let ms = frame_began.elapsed().as_secs_f32() * 1000.0;
-    t.worst_ms = t.worst_ms.max(ms);
-    if log && ms > 8.0 {
-        println!("thumbs: a frame's work took {ms:.1} ms ({started} started)");
+    t.cost.add(ms);
+    t.last_run = Some((frame_began, ms, started));
+}
+
+/// What the workers sent, taken from their channel and handled in order while the budget lasts (the
+/// first whatever has been spent): an archive read is held, a model built is imported and its job
+/// spawned (`spawn_job`), a picture of the disk cache is kept.
+fn handle_results(t: &mut Thumbs, commands: &mut Commands, make: &mut Makers, budget: &Budget, log: bool) {
+    if let Some(w) = t.workers.as_ref() {
+        if let Ok(rx) = w.rx.lock() {
+            while let Ok(done) = rx.try_recv() {
+                t.ready.push_back(done);
+            }
+        }
+    }
+    let mut handled = 0;
+    while !t.ready.is_empty() {
+        if handled > 0 && budget.over() {
+            break;
+        }
+        let Some(done) = t.ready.pop_front() else { break };
+        handled += 1;
+        match done {
+            build::Done::Archive { id, name, result, ms } => {
+                // (the read of the archive asked for last; one let go or asked for again meanwhile is dropped)
+                if t.loading.as_ref().is_some_and(|l| l.id == id) {
+                    let Some(l) = t.loading.take() else { continue };
+                    if log {
+                        println!("thumbs: read {name}'s scenery in {ms:.0} ms (on a thread)");
+                    }
+                    took_archive(t, name, id, result.map(|_| Baker::Thread(l.tx)), log);
+                }
+            }
+            build::Done::Built { ticket, held, result } => match t.building.remove(&ticket) {
+                Some(b) => spawn_job(t, commands, make, b, result, log),
+                // (a job that's gone, its map ended: a piece's materials and images still go in, as its
+                // archive's next pieces don't ship them again)
+                None => {
+                    if let (Some(id), Ok((baked, _))) = (held, result) {
+                        if let Some(h) = t.held.as_mut().filter(|h| h.id == id) {
+                            let _ = build::import(baked.shipment, &mut h.remap, make);
+                        }
+                    }
+                }
+            },
+            build::Done::Loaded { thumb, file, picture } => {
+                t.loading_pics.remove(&thumb);
+                match picture {
+                    build::Loaded::Picture(big, small) => {
+                        let (big, small) = (make.images.add(big), make.images.add(small));
+                        keep(t, thumb, big, small);
+                        if log {
+                            println!("thumbs: {} from the cache", file.display());
+                        }
+                    }
+                    build::Loaded::Marked => {
+                        if log {
+                            println!("thumbs: {} from the cache: nothing to draw", none_mark(&file).display());
+                        }
+                        fail(t, thumb);
+                    }
+                    build::Loaded::Absent => {
+                        t.missing.insert(thumb);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Starts reading scenery archive `archive` (BF_THUMB_FAIL=<archive>[,...]: those archives' reads fail,
+/// to try a piece whose archive can't be read): on a thread that then builds its pieces, or in a
+/// repeating run at once, here (the frame it's in doesn't depend on a thread).
+fn read_archive(t: &mut Thumbs, make: &mut Makers, archive: String, det: bool, log: bool) {
+    let base = make.game.0.scenery_base();
+    let fails = std::env::var("BF_THUMB_FAIL").unwrap_or_default();
+    let name = archive.clone();
+    let read = move || {
+        if fails.split(',').any(|a| a.trim().eq_ignore_ascii_case(&name)) {
+            return Err("BF_THUMB_FAIL names it".to_string());
+        }
+        let mut g = base;
+        g.load_scenery(&data_dir(), &name).map(|_| g)
+    };
+    if log {
+        println!("thumbs: reading {archive}'s scenery");
+    }
+    t.next_held += 1;
+    let id = t.next_held;
+    if det {
+        let load = read().map(|g| Baker::Here(Box::new(build::SceneryBaker::new(g))));
+        took_archive(t, archive, id, load, log);
+    } else {
+        let tx = t.workers.get_or_insert_with(build::Workers::new).spawn_archive(id, archive.clone(), read);
+        t.loading = Some(Loading { id, tx });
     }
 }
 
@@ -769,14 +998,15 @@ fn evict(t: &mut Thumbs) {
     }
 }
 
-/// The scenery archive read (or not): held in place of the last.
-fn took_archive(t: &mut Thumbs, archive: String, load: Result<Game, String>, log: bool) {
+/// The scenery archive read (or not): held in place of the last (its `Baker` the thread that read it, or
+/// this one's). One that couldn't be read gets its pieces the missing icon.
+fn took_archive(t: &mut Thumbs, archive: String, id: u64, load: Result<Baker, String>, log: bool) {
     match load {
-        Ok(game) => {
+        Ok(baker) => {
             if log {
                 println!("thumbs: holding {archive}'s scenery");
             }
-            t.held = Some(Held { name: archive, game, cache: HashMap::new() });
+            t.held = Some(Held { name: archive, id, baker, remap: build::Remap::default() });
         }
         Err(e) => {
             println!("thumbs: couldn't read {archive}'s scenery: {e}");
@@ -846,14 +1076,17 @@ fn none_mark(png: &Path) -> PathBuf {
     png.with_extension("none")
 }
 
-/// The dump's next items, as many as are waiting for nothing: an icon drawn, a picture in the disk
-/// cache copied, a picture that couldn't be made the missing icon; any other waits to be rendered. An
-/// icon waits for the icons' texels (`icons_ready`), and the items after it with it.
-fn dump_items(t: &mut Thumbs, game: &Game, det: bool, log: bool) {
+/// The dump's next items, as many as are waiting for nothing (and DUMP_SHARE of the frame's budget lasts): an icon
+/// drawn, a picture in the disk cache copied, a picture that couldn't be made the missing icon; any
+/// other waits to be rendered. An icon waits for the icons' texels (`icons_ready`), and the items after
+/// it with it.
+fn dump_items(t: &mut Thumbs, game: &Game, budget: &Budget, det: bool, log: bool) {
     let Some(mut d) = t.dump.take() else { return };
     let icons = icons_ready(t, det, log);
     let mut n = 0;
-    while d.next < d.items.len() && n < 256 {
+    // (an item looks for its picture in the disk cache: two files asked about, so DUMP_SHARE of the
+    // frame's budget ends the pass, with one item at least)
+    while d.next < d.items.len() && n < 256 && (n == 0 || !budget.spent(DUMP_SHARE)) {
         let (name, thumb) = d.items[d.next].clone();
         let icon = match &thumb {
             Thumb::Icon(i) => Some(*i),
@@ -918,41 +1151,119 @@ fn finish_dump(t: &mut Thumbs) {
     let d = t.dump.take().expect("a dump");
     let secs = d.started.elapsed().as_secs_f32();
     let [rendered, cached, icons, failed] = d.counts;
-    let cache = match t.disk.clone().flatten() {
-        Some(dir) => {
-            let (files, bytes) = folder_size(&dir);
-            format!("; the disk cache {} has {files} pictures, {:.1} MB", dir.display(), bytes as f64 / 1048576.0)
-        }
-        None => "; no disk cache".to_string(),
+    let disk = t.disk.clone().flatten();
+    let (total, what, dir, cost) = (d.items.len(), d.what, d.dir, t.cost.say());
+    // (the cache's size: every file's size asked for, 5 ms for the scenery's 2,354 pictures, so on a thread
+    // in a live run)
+    let say = move || {
+        let cache = match disk {
+            Some(dir) => {
+                let (files, bytes) = folder_size(&dir);
+                format!("; the disk cache {} has {files} pictures, {:.1} MB", dir.display(), bytes as f64 / 1048576.0)
+            }
+            None => "; no disk cache".to_string(),
+        };
+        println!("thumbs: {total} pictures of {what} in {} after {secs:.1} s: {rendered} rendered, {cached} from the disk cache, {icons} icons, {failed} missing{cache}; the frames' work: {cost}", dir.display());
     };
-    println!("thumbs: {} pictures of {} in {} after {secs:.1} s: {rendered} rendered, {cached} from the disk cache, {icons} icons, \
-              {failed} missing{cache}; a frame's work {:.1} ms at most", d.items.len(), d.what, d.dir.display(), t.worst_ms);
+    if super::determinism::on() {
+        say();
+    } else {
+        std::thread::spawn(say);
+    }
 }
 
-/// Starts a job in slot `k` (made with its cameras if it's new, and the lights with the first): its
-/// model built (`build`) under a root at the slot's stage on the slot's layer, its cameras framed on it
-/// and drawing into two new images. A model that can't be made gets the missing icon.
-fn start(t: &mut Thumbs, commands: &mut Commands, make: &mut Makers, k: usize, thumb: Thumb, log: bool) {
+/// Starts a job in slot `k`: its model prepared on the main thread (`prepare`) and built, then spawned
+/// (`spawn_job`). A live run hands the build to a worker and keeps the slot (`Building`) till the result
+/// comes in (`handle_results`); a repeating run builds it here and now (`build::bake_model`, the
+/// archive's `SceneryBaker`). A model that can't be made gets the missing icon.
+fn start(t: &mut Thumbs, commands: &mut Commands, make: &mut Makers, k: usize, thumb: Thumb, log: bool, det: bool) {
     let began = Instant::now();
     let lamps = t.lamps.get_or_insert_with(|| bf_viewer::level_scene::lamps_of(None, &mut make.buffers)).clone();
-    let built = build(&thumb, make, t.held.as_mut(), &lamps);
-    let built = match built {
-        Ok(b) if !b.points.is_empty() => b,
-        Ok(_) => {
-            println!("thumbs: {thumb} has nothing to draw");
-            // (marked so in the disk cache, as a picture read back blank is)
-            if let Some(f) = disk_file(t, &make.game.0, &thumb) {
-                t.write(Write::Mark { to: none_mark(&f) });
-            }
-            fail(t, thumb);
-            return;
-        }
+    let plan = match prepare(&thumb, make, t.held.as_ref()) {
+        Ok(p) => p,
         Err(e) => {
             println!("thumbs: no picture of {thumb}: {e}");
             fail(t, thumb);
             return;
         }
     };
+    let prep_ms = began.elapsed().as_secs_f32() * 1000.0;
+    t.prep_estimate = (t.prep_estimate * 0.9).max(prep_ms / 1000.0);
+    let held = match &plan {
+        Plan::Piece(_) => t.held.as_ref().map(|h| h.id),
+        Plan::Model(_) => None,
+    };
+    let job = Building { slot: k, thumb, began, prep_ms, held };
+    if det {
+        let built = match plan {
+            Plan::Model(req) => build::bake_model(req),
+            Plan::Piece(archetype) => match t.held.as_mut().map(|h| &mut h.baker) {
+                Some(Baker::Here(baker)) => baker.bake(archetype, &lamps).map(|b| (b, build::Remap::default())),
+                _ => Err("its archive isn't built on this thread".to_string()),
+            },
+        };
+        spawn_job(t, commands, make, job, built, log);
+        return;
+    }
+    t.ticket += 1;
+    let ticket = t.ticket;
+    match plan {
+        Plan::Model(req) => t.workers.get_or_insert_with(build::Workers::new).build_model(ticket, req),
+        Plan::Piece(archetype) => {
+            let sent = match t.held.as_ref().map(|h| &h.baker) {
+                Some(Baker::Thread(tx)) => tx.send(build::PieceRequest { ticket, archetype, lamps }).is_ok(),
+                _ => false,
+            };
+            if !sent {
+                println!("thumbs: no picture of {}: its archive's thread stopped", job.thumb);
+                fail(t, job.thumb);
+                return;
+            }
+        }
+    }
+    t.building.insert(ticket, job);
+}
+
+/// A job's model built (a worker's result, or `start`'s own in a repeating run): added to the app's
+/// stores (`build::import`; a piece's materials go to its archive's remap, which its next pieces share
+/// and so kept even for a picture with nothing to draw) and spawned in the job's slot: its root at the
+/// slot's stage on the slot's layer, its parts under it, its cameras (made with the slot's first job, and
+/// the lights with the first of all) framed on it (the frame a worker made of it, `frame`) and drawing
+/// into two new images. A model with nothing to draw is marked so in the disk cache and gets the
+/// missing icon, as does one that couldn't be built (a line says why).
+fn spawn_job(t: &mut Thumbs, commands: &mut Commands, make: &mut Makers, job: Building, built: Result<(build::Baked, build::Remap), String>, log: bool) {
+    let Building { slot: k, thumb, began, prep_ms, held } = job;
+    let (baked, mut own) = match built {
+        Ok(b) => b,
+        Err(e) => {
+            println!("thumbs: no picture of {thumb}: {e}");
+            fail(t, thumb);
+            return;
+        }
+    };
+    let importing = Instant::now();
+    let (view, near, points, worker_ms, meshes) = (baked.view, baked.near, baked.points, baked.ms, baked.meshes());
+    let (parts, missed) = match held {
+        Some(id) => match t.held.as_mut().filter(|h| h.id == id) {
+            Some(h) => build::import(baked.shipment, &mut h.remap, make),
+            // (its archive was let go meanwhile: the picture is asked for again)
+            None => return,
+        },
+        None if points > 0 => build::import(baked.shipment, &mut own, make),
+        None => (vec![], 0),
+    };
+    if points == 0 {
+        println!("thumbs: {thumb} has nothing to draw");
+        // (marked so in the disk cache, as a picture read back blank is)
+        if let Some(f) = disk_file(t, &make.game.0, &thumb) {
+            t.write(Write::Mark { to: none_mark(&f) });
+        }
+        fail(t, thumb);
+        return;
+    }
+    if missed > 0 {
+        println!("thumbs: {thumb}: {missed} of its textures didn't come across (a handle the worker's shipment lacks)");
+    }
     if t.lights.is_empty() {
         let layers = RenderLayers::from_layers(&(FIRST_LAYER..FIRST_LAYER + SLOTS).collect::<Vec<_>>());
         for (name, (from, [r, g, b]), strength) in [("thumbnail key light", KEY, 1.0), ("thumbnail fill light", FILL, 1.0)] {
@@ -965,38 +1276,46 @@ fn start(t: &mut Thumbs, commands: &mut Commands, make: &mut Makers, k: usize, t
     let stage = STAGE + Vec3::X * STAGE_STEP * k as f32;
     let layer = RenderLayers::layer(FIRST_LAYER + k);
     let root = commands.spawn((Transform::from_translation(stage), Visibility::Visible, Name::new("thumbnail model"))).id();
-    for (mesh, mat, at) in built.parts {
+    for (mesh, mat, at) in parts {
         let mut e = commands.spawn((Mesh3d(mesh), at, NotShadowCaster, layer.clone(), ChildOf(root)));
         match mat {
             Mat::Plain(m) => e.insert(MeshMaterial3d(m)),
             Mat::Level(m) => e.insert(MeshMaterial3d(m)),
         };
     }
-    let (view, near) = frame(&built.points);
     let place = Transform::from_translation(stage + view.translation).with_rotation(view.rotation);
     let projection = Projection::Perspective(PerspectiveProjection { fov: FOV, near, far: 100_000.0, aspect_ratio: 1.0 });
     if t.slots.len() <= k {
-        let cameras = [false, true].map(|small_one| {
-            let image = if small_one { small.clone() } else { big.clone() };
-            let (tonemapping, exposure, _) = bf_viewer::level_scene::console_look();
-            // (its AmbientLight comes next frame: `Slot`)
-            commands.spawn((ThumbCamera, bf_viewer::scene::OffscreenView, Camera3d::default(), camera(k, small_one, image, true), projection.clone(), place,
-                            tonemapping, exposure, Msaa::Sample4, NoIndirectDrawing, layer.clone(),
-                            Name::new(format!("thumbnail camera {k}{}", if small_one { " (small)" } else { "" })))).id()
-        });
-        t.slots.push(Slot { cameras, job: None, lit: false });
-    } else {
-        for (c, cam) in t.slots[k].cameras.into_iter().enumerate() {
-            let image = if c == 1 { small.clone() } else { big.clone() };
-            commands.entity(cam).try_insert((camera(k, c == 1, image, true), projection.clone(), place));
+        t.slots.resize_with(k + 1, || None);
+    }
+    match t.slots[k].as_mut() {
+        None => {
+            let cameras = [false, true].map(|small_one| {
+                let image = if small_one { small.clone() } else { big.clone() };
+                let (tonemapping, exposure, _) = bf_viewer::level_scene::console_look();
+                // (its AmbientLight comes next frame: `Slot`)
+                commands.spawn((ThumbCamera, bf_viewer::scene::OffscreenView, Camera3d::default(), camera(k, small_one, image, true), projection.clone(), place,
+                                tonemapping, exposure, Msaa::Sample4, NoIndirectDrawing, layer.clone(),
+                                Name::new(format!("thumbnail camera {k}{}", if small_one { " (small)" } else { "" })))).id()
+            });
+            t.slots[k] = Some(Slot { cameras, job: None, lit: false });
+        }
+        Some(slot) => {
+            for (c, cam) in slot.cameras.into_iter().enumerate() {
+                let image = if c == 1 { small.clone() } else { big.clone() };
+                commands.entity(cam).try_insert((camera(k, c == 1, image, true), projection.clone(), place));
+            }
         }
     }
     let build_ms = began.elapsed().as_secs_f32() * 1000.0;
     if log {
-        let model = if built.model_ms > 0.0 { format!(" (its pose {:.1} ms)", built.model_ms) } else { String::new() };
-        println!("thumbs: building {thumb} in slot {k}: {build_ms:.1} ms{model}, {} meshes, {} points", built.meshes, built.points.len());
+        let main_ms = prep_ms + importing.elapsed().as_secs_f32() * 1000.0;
+        println!("thumbs: building {thumb} in slot {k}: {build_ms:.1} ms from the request (the main thread's {main_ms:.1}: prepared in {prep_ms:.1}; a worker's {worker_ms:.1}), \
+                  {meshes} meshes, {points} points");
     }
-    t.slots[k].job = Some(Job { thumb, big, small, root, frames: 0, started: began, build_ms });
+    if let Some(slot) = t.slots[k].as_mut() {
+        slot.job = Some(Job { thumb, big, small, root, frames: 0, started: began, build_ms });
+    }
 }
 
 /// A slot's camera's own ambient light, AMBIENT, in place of the map's (`Slot`: put on a frame after
@@ -1032,79 +1351,47 @@ enum Mat {
     Level(Handle<LevelMaterial>),
 }
 
-/// A model built for a picture: its parts (mesh, material, place under the root), how many, and its
-/// vertices (in the root's frame) to frame it by.
-struct Built {
-    parts: Vec<(Handle<Mesh>, Mat, Transform)>,
-    meshes: usize,
-    points: Vec<Vec3>,
-    /// how long a character's standing pose took (ms) before its meshes and materials were made (for
-    /// the log; 0 for the rest)
-    model_ms: f32,
-}
-
-/// Builds `thumb`'s model (see the module notes): a piece from the held archive (`held`, which must be
-/// its archive's), drawn with no lamps (`lamps`); an object from the object tool's list; a character
-/// standing.
-fn build(thumb: &Thumb, make: &mut Makers, held: Option<&mut Held>, lamps: &Lamps) -> Result<Built, String> {
-    let began = Instant::now();
-    let mut model_ms = 0.0;
-    let mut parts = vec![];
-    let mut points = vec![];
+/// What a job's model is built from, as the main thread prepares it (see the module notes): a piece of
+/// the held archive (`held`, which must be its archive's) by its archetype, to be drawn with no lamps
+/// (the archive's thread has the lamps); an object from the object tool's list, its geosets copied; a
+/// character standing (`standing`: its pose is the main thread's, as it takes the app's game), its
+/// geosets and its gun's moved. An object's or a character's materials come with it as a `Game` of its
+/// own (`Game::material_subset`).
+fn prepare(thumb: &Thumb, make: &mut Makers, held: Option<&Held>) -> Result<Plan, String> {
     match thumb {
         Thumb::Scenery { archive, archetype } => {
-            let held = held.filter(|h| h.name == *archive).ok_or_else(|| format!("{archive} isn't held"))?;
-            let made = bf_viewer::level_scene::object_parts(&mut held.game, *archetype, &mut make.meshes, &mut make.level_materials, &mut make.images, lamps,
-                                                            &mut held.cache);
-            for p in made {
-                if let Some(VertexAttributeValues::Float32x3(v)) = make.meshes.get(&p.mesh).and_then(|m| m.attribute(Mesh::ATTRIBUTE_POSITION)) {
-                    points.extend(v.iter().map(|q| p.at.transform_point(Vec3::from(*q))));
-                }
-                parts.push((p.mesh, Mat::Level(p.material), p.at));
-            }
+            held.filter(|h| h.name == *archive).ok_or_else(|| format!("{archive} isn't held"))?;
+            Ok(Plan::Piece(*archetype))
         }
         Thumb::Object { group, key } => {
             let (model, rest) = super::testtools::object_model(&make.catalogue, group, *key).ok_or("not in the object list")?;
             // (a weapon side on: it lies on its side in the world, and is modelled pointing at -Z,
             // straight at the camera)
             let turn = if *group == "weapons" { Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2) } else { rest };
-            let mut assets = ModelAssets { meshes: &mut make.meshes, materials: &mut make.materials, images: &mut make.images, bindposes: &mut make.bindposes };
-            for part in &model.parts {
-                let at = Transform::from_rotation(turn) * Transform::from_translation(part.offset).with_rotation(part.rotation);
-                for g in &part.geosets {
-                    points.extend(g.positions.iter().map(|v| at.transform_point(Vec3::from(*v))));
-                }
-                for (mesh, mat) in bf_viewer::scene::static_meshes(&mut make.game.0, &part.geosets, &mut assets, true) {
-                    parts.push((mesh, Mat::Plain(mat), at));
-                }
-            }
+            let parts = model.parts.iter().map(|part| build::ModelPart {
+                at: Some(Transform::from_rotation(turn) * Transform::from_translation(part.offset).with_rotation(part.rotation)),
+                geosets: part.geosets.clone(),
+            }).collect();
+            Ok(Plan::Model(request(parts, &mut make.game.0)))
         }
         Thumb::Character(kind) => {
             let s = super::npc_ghost::standing(&make.game.0, *kind)?;
-            model_ms = began.elapsed().as_secs_f32() * 1000.0;
-            let mut assets = ModelAssets { meshes: &mut make.meshes, materials: &mut make.materials, images: &mut make.images, bindposes: &mut make.bindposes };
-            for g in &s.geosets {
-                points.extend(g.positions.iter().map(|v| Vec3::from(*v)));
-            }
-            for (mesh, mat) in bf_viewer::scene::static_meshes(&mut make.game.0, &s.geosets, &mut assets, true) {
-                parts.push((mesh, Mat::Plain(mat), Transform::IDENTITY));
-            }
-            if let Some((gun, hand)) = &s.gun {
-                for part in &gun.parts {
-                    let at = Transform::from_matrix(*hand * Mat4::from_rotation_translation(part.rotation, part.offset));
-                    for g in &part.geosets {
-                        points.extend(g.positions.iter().map(|v| at.transform_point(Vec3::from(*v))));
-                    }
-                    for (mesh, mat) in bf_viewer::scene::static_meshes(&mut make.game.0, &part.geosets, &mut assets, true) {
-                        parts.push((mesh, Mat::Plain(mat), at));
-                    }
+            let mut parts = vec![build::ModelPart { at: None, geosets: s.geosets }];
+            if let Some((gun, hand)) = s.gun {
+                for part in gun.parts {
+                    parts.push(build::ModelPart { at: Some(Transform::from_matrix(hand * Mat4::from_rotation_translation(part.rotation, part.offset))), geosets: part.geosets });
                 }
             }
+            Ok(Plan::Model(request(parts, &mut make.game.0)))
         }
-        Thumb::None | Thumb::Icon(_) => return Err("not a model".into()),
+        Thumb::None | Thumb::Icon(_) => Err("not a model".into()),
     }
-    let meshes = parts.len();
-    Ok(Built { parts, meshes, points, model_ms })
+}
+
+/// A model's request: its parts and the tables of the materials they wear.
+fn request(parts: Vec<build::ModelPart>, game: &mut Game) -> build::ModelRequest {
+    let ids: Vec<u32> = parts.iter().flat_map(|p| p.geosets.iter().map(|g| g.material)).collect();
+    build::ModelRequest { game: game.material_subset(&ids), parts }
 }
 
 /// The camera's place and turn (in the model's frame) and its near plane that fit `points` in a square
@@ -1710,5 +1997,67 @@ mod tests {
         assert_ne!(fnv(b"common.tgz:1:2;"), fnv(b"common.tgz:1:3;"));
         assert_eq!(fnv(b""), 0x811c_9dc5);
         assert_eq!(slug("ALE effects (unused)"), "ALE_effects__unused_");
+    }
+
+    /// The frames' cost: the worst, and how many went over 4 ms and over 8 (a frame of exactly 4 or 8 is
+    /// not over), as the log and the dump's line say them.
+    #[test]
+    fn the_cost_counts_frames_over_4_and_8_ms() {
+        let mut c = Cost::default();
+        assert_eq!(c.say(), "worst 0.0 ms, 0 frames over 4 ms, 0 over 8");
+        for ms in [0.5, 4.0, 4.1, 7.9, 8.0, 8.1, 27.6] {
+            c.add(ms);
+        }
+        assert_eq!((c.over4, c.over8), (5, 2));
+        assert_eq!(c.worst, 27.6);
+        assert_eq!(c.say(), "worst 27.6 ms, 5 frames over 4 ms, 2 over 8");
+    }
+
+    /// The frame's budget: a live frame that has just begun fits an item that takes less than
+    /// FRAME_BUDGET and lacks one that takes more, and is over once it has run that long; a repeating
+    /// run's is never over or short, however long it has run.
+    #[test]
+    fn the_budget_is_timed_only_in_a_live_run() {
+        let ago = |secs: f32| Instant::now().checked_sub(std::time::Duration::from_secs_f32(secs)).expect("the clock has run that long");
+        let live = Budget { began: Instant::now(), det: false };
+        assert!(!live.over() && !live.lacks(FRAME_BUDGET * 0.5));
+        assert!(live.lacks(FRAME_BUDGET * 2.0));
+        let late = Budget { began: ago(FRAME_BUDGET + 0.05), det: false };
+        assert!(late.over() && late.lacks(0.0));
+        let det = Budget { began: ago(1.0), det: true };
+        assert!(!det.over() && !det.lacks(10.0));
+    }
+
+    /// A start waits for a frame with room for its preparation, but a long one starts in a light frame
+    /// (START_CAP: the heaviest character takes 2 to 3 ms, over what's left of the budget in all but a
+    /// frame that has spent a third of it), and a share of the budget is the dump's (`spent`).
+    #[test]
+    fn a_long_preparation_starts_in_a_light_frame() {
+        let ago = |secs: f32| Instant::now().checked_sub(std::time::Duration::from_secs_f32(secs)).expect("the clock has run that long");
+        let fresh = Budget { began: Instant::now(), det: false };
+        assert!(fresh.allows_start(0.0001) && fresh.allows_start(START_CAP) && fresh.allows_start(0.0034));
+        let busy = Budget { began: ago(FRAME_BUDGET - START_CAP + 0.0005), det: false };
+        assert!(!busy.allows_start(0.0034) && !busy.allows_start(START_CAP) && busy.allows_start(0.0001));
+        assert!(!fresh.spent(0.5) && Budget { began: ago(FRAME_BUDGET * DUMP_SHARE + 0.0005), det: false }.spent(DUMP_SHARE));
+        // (a repeating run's starts are never held back by the time)
+        assert!(Budget { began: ago(1.0), det: true }.allows_start(0.0034) && !Budget { began: ago(1.0), det: true }.spent(DUMP_SHARE));
+    }
+
+    /// A slot is free with no job rendering in it and none being built for it (a `Building` keeps its
+    /// slot, which has no cameras yet if it's the first job there), and one never made is free.
+    #[test]
+    fn a_slot_is_kept_by_the_job_built_for_it() {
+        let thumb = || Thumb::Object { group: "pickups", key: 1 };
+        let mut t = Thumbs::default();
+        assert!(t.slot_free(0) && t.slot_free(SLOTS - 1));
+        t.slots = vec![Some(Slot { cameras: [Entity::PLACEHOLDER; 2], job: None, lit: true }), None];
+        assert!(t.slot_free(0) && t.slot_free(1));
+        t.building.insert(7, Building { slot: 1, thumb: thumb(), began: Instant::now(), prep_ms: 0.0, held: None });
+        assert!(t.slot_free(0) && !t.slot_free(1));
+        t.building.clear();
+        assert!(t.slot_free(1));
+        let job = Job { thumb: thumb(), big: default(), small: default(), root: Entity::PLACEHOLDER, frames: 0, started: Instant::now(), build_ms: 0.0 };
+        t.slots[0].as_mut().expect("slot 0").job = Some(job);
+        assert!(!t.slot_free(0) && t.slot_free(1));
     }
 }
