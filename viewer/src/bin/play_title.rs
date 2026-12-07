@@ -185,13 +185,14 @@ fn shown(alpha: f32) -> f32 {
 /// A level starts (FUN_000d6520 -> FUN_000b8b40): in a mission, the card is made with the
 /// mission's title and the zone's chapter, its clock at 0 (BF_TITLE_AT). A map that isn't a
 /// campaign zone (a test map, a multiplayer level) gets none, nor does a session with the HUD's
-/// switch off (game-options' `<main h_f6ede62d>`, `Game::hud_title_card`) or BF_NO_HUD (the HUD's
-/// widgets aren't made: as play_hud.rs's).
-fn begin(mut commands: Commands, mut card: ResMut<Card>, game: Res<GameData>, current: Res<CurrentMap>, campaign: Res<flags::Campaign>) {
+/// switch off (game-options' `<main h_f6ede62d>`, `Game::hud_title_card`) or the HUD is off
+/// (BF_NO_HUD or the HUD setting, #510: the HUD's widgets aren't made: as play_hud.rs's `no_hud`).
+fn begin(mut commands: Commands, mut card: ResMut<Card>, game: Res<GameData>, current: Res<CurrentMap>, campaign: Res<flags::Campaign>,
+         settings: Res<Settings>) {
     *card = Card { log: std::env::var("BF_TITLE_LOG").is_ok(), ..default() };
-    if !game.0.hud_title_card || std::env::var("BF_NO_HUD").is_ok() {
+    if !game.0.hud_title_card || hud::no_hud(&settings) {
         if card.log {
-            println!("title card: none on {} (the HUD's switch is off, or BF_NO_HUD)", current.0);
+            println!("title card: none on {} (the HUD's switch is off, or BF_NO_HUD or the HUD setting)", current.0);
         }
         return;
     }

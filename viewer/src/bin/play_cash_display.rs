@@ -432,12 +432,13 @@ pub fn plugin(app: &mut App) {
 /// has none, and nothing else in it changes): a window and the 4:3 screen as the HUD's other
 /// roots have, a `HudRoot` (the HUD's fade, hide and turret hide take it), and in it one empty
 /// record text per widget in the BODY12 record, with the shadow, in the ring's order.
-fn make_nodes(mut commands: Commands, campaign: Res<flags::Campaign>, mut pool: ResMut<Pool>, game: Res<GameData>, hidden: Res<hud::HudHidden>) {
+fn make_nodes(mut commands: Commands, campaign: Res<flags::Campaign>, mut pool: ResMut<Pool>, game: Res<GameData>, hidden: Res<hud::HudHidden>,
+              settings: Res<Settings>) {
     if pool.serial != campaign.serial {
         // (a level's start: what the last level had is gone with its entities, `end_play`)
         *pool = Pool { serial: campaign.serial, ..default() };
     }
-    if !pool.nodes.is_empty() || campaign.shown.is_empty() || std::env::var("BF_NO_HUD").is_ok() {
+    if !pool.nodes.is_empty() || campaign.shown.is_empty() || hud::no_hud(&settings) {
         return;
     }
     let window = commands.spawn((hud::HudRoot, Name::new("cash display"), GlobalZIndex(CASH_Z),

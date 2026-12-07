@@ -1082,11 +1082,12 @@ fn spawn_row(commands: &mut Commands, parent: Entity, at: Vec2, glyphs: &[char],
     texts.push((e, fades));
 }
 
-/// The menu's and the cursor's nodes as a map starts (with the HUD; none under BF_NO_HUD), hidden:
+/// The menu's and the cursor's nodes as a map starts (with the HUD; none when it is off,
+/// `hud::no_hud`), hidden:
 /// the backdrop over the whole window, the rest on the game's 4:3 screen, placed as FUN_000c0ae0
 /// and 0xbdce0 place them on a full screen (see the constants).
-fn spawn_menu(mut commands: Commands, mut game: ResMut<GameData>, mut images: ResMut<Assets<Image>>, mut cache: ResMut<HudImages>) {
-    if std::env::var("BF_NO_HUD").is_ok() {
+fn spawn_menu(mut commands: Commands, mut game: ResMut<GameData>, mut images: ResMut<Assets<Image>>, mut cache: ResMut<HudImages>, settings: Res<Settings>) {
+    if super::hud::no_hud(&settings) {
         return;
     }
     let text = |id: u32, fallback: &str| game.0.strings.get(&id).cloned().unwrap_or_else(|| fallback.to_string());

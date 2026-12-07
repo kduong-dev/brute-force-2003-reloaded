@@ -115,7 +115,8 @@
 //!    only (a restart would play them again). The buttons are `esc` (opens it; open, B),
 //!    `start` (opens it; open, the pad's START: A), `back` (B), `a`, `b`, `up`, `down`, `left`,
 //!    `right`, `look:<px>` (the mouse moves that many pixels down, an up-and-down turn of the view
-//!    that AIMING flips; a test run's BF_TEST_GOTO sets the view itself, so use none) and
+//!    that AIMING flips and Mouse Sensitivity scales, 0.004 rad a pixel times it, #510; a test run's
+//!    BF_TEST_GOTO sets the view itself, so use none) and
 //!    `key:<name>` (any key by its name: a letter, a digit, `tab`, `space`, `enter`, `esc`,
 //!    `backspace`, `shift`...). `esc`, `a`, `b`, `up`... and `key:` go in as keyboard events, as a
 //!    pressed key's, so every system that reads the keys sees them (the tutorial's START gate,
@@ -133,6 +134,9 @@
 //!    it holds, the voices paused and resumed) with the run's clock. BF_SOUND_LOG shows the sounds
 //!    it plays and every sound the world starts: while it is up, its own and a sound the first
 //!    paused frame starts (a USE chain's), which `quiet` holds at once; the rest wait for the close.
+//!    A `look:<px>` push logs its line (play.rs `read_input`, #510): the pitch it gave, AIMING, the
+//!    mouse's factor with the radians a pixel it came to, and the pad's look factor (Look
+//!    Sensitivity + 0.5, which nothing turns the view by until the pad's play, #154).
 //!
 //! Not done: the menu isn't placed in a split-screen viewport (the demo has one: the game's two
 //! players put it in the presser's half and leave the game running, 0x1012e0, 0x100a90), System

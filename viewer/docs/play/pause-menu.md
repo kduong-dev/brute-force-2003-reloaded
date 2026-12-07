@@ -134,7 +134,11 @@ centre, FUN_000f7420 and 0x1012e0), 25 units apart:
   choice and looks that way. The `BF_AIM_INVERT=<0/1>` hook starts it as that says over the file,
   and a hook's value isn't saved. A test run (a capture, `BF_BACKGROUND`, any `BF_TEST_*` hook) has
   no file: it starts STANDARD and the flip is kept for the run only, unless `BF_SETTINGS=<file>`
-  names one.
+  names one. **The OPTIONS screen's Gameplay tab has the same AIMING row** (#510,
+  [../menu.md](../menu.md) "OPTIONS"): one value, `Settings::aim_invert`, written there at once (the
+  front end has no menu to close) and here when the menu closes; each shows the other's choice, and the
+  mouse look and the turret gun read it every frame, so a change from either acts at the next mouse
+  move. The pause menu keeps its own rule (nothing applied until it closes by anything but B).
 * **QUIT in a match.** The game ends the match and shows its results scoreboard first (take07:
   "TIE GAME", the teams' scores, a table of each player's kills, deaths and accuracy, and the buttons
   Replay, Change Map/Rules, Change Characters and Quit; the picture fades to black over 0.25 s from
@@ -209,7 +213,11 @@ centre, FUN_000f7420 and 0x1012e0), 25 units apart:
   has no entity under `BF_BACKGROUND`. A `b` with the menu closed is Backspace: it leaves the map.
 * `BF_PAUSE_LOG=1`: the menu's events with the run's clock: open, each press and what it did, the
   box, the close, the AIMING change, the mouse, the clock held and let go with the voices paused and
-  resumed. **Its times are the run's clock** (real time, the capture's steps under `BF_CAPTURE`),
+  resumed, and with `BF_TEST_PAUSE`'s `look:<px>` the look line (#510): `t 1.47: look 100 px down:
+  pitch -0.400, AIMING STANDARD, mouse x1 (0.00400 rad a pixel), pad look x1.00`, the pitch the push
+  gave, AIMING, Mouse Sensitivity and the radians a pixel it came to (0.004 times it), and the pad's
+  look factor the Look Sensitivity slider gives (its value + 0.5: x0.50 to x1.50), which nothing turns
+  the view by until the pad's play, #154. **Its times are the run's clock** (real time, the capture's steps under `BF_CAPTURE`),
   which doesn't stop under the menu: `BF_HINT_LOG` and `BF_SOUND_LOG` print the **game's clock**, which
   does (a line at 2.0 s there is 2.0 s of play, with the paused seconds taken out), so line the logs
   up by the hold and the close, not by the number.
@@ -269,7 +277,12 @@ the hook's parse, the mouse, a voice started under the pause) and `the_chevrons_
   is now INVERTED", the status line up in the frame the panel goes and for 16 frames (1.07 s at 15
   fps) at (72, 378), and a push of 50 px moves it +0.200 (the log's -0.400 and then -0.200: the
   tester's `look:100@2;esc@4;down@5;down@6;right@7;b@8;esc@10;down@11;down@12;right@13;a@14;look:50@17`);
-  LEFT then B leaves it INVERTED on reopening. **The value's text** (the HUD recipe above with
+  LEFT then B leaves it INVERTED on reopening. **With the sensitivities** (#510, a `BF_SETTINGS` file with
+  `mouse_sensitivity = 2.0`, `BF_MAP=e34 BF_SCRIPT=off`, the tester's recipe above ending in `look:50@17`):
+  the first push `pitch -0.800, AIMING STANDARD, mouse x2 (0.00800 rad a pixel), pad look x1.30`
+  (`look_sensitivity = 0.8`), B drops the flip, A keeps it ("AIMING is now INVERTED", the file has
+  `aim_invert = true` after), and the last push goes the other way by the same factor: `pitch -0.400,
+  AIMING INVERTED` (+0.400 from -0.800). **The value's text** (the HUD recipe above with
   `BF_TEST_PAUSE="esc@3;down@4;down@5;right@6;left@7;esc@8"`): the RIGHT is logged at 6.07 s, frame 89
   says STANDARD and frame 90 INVERTED; the LEFT at 7.07 s, frame 104 INVERTED and 105 STANDARD: the
   frame after the key, as take01's 50.9 s (STANDARD), 51.2 and 51.5 s (INVERTED) have it, with the

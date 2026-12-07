@@ -21,8 +21,11 @@
 //!
 //! The rows are `TABS`' (`Row`: a label, a control with its getter and setter on `Settings`, its
 //! descriptions): Master, Sound FX, Music and Speech Volume (Audio, #508: AUDIO PREFERENCES' two
-//! and the demo's own two, each heard as it moves, play_sound_classes.rs) and AIMING (Gameplay)
-//! now; Settings 4-8 (#509-#513) add theirs there.
+//! and the demo's own two, each heard as it moves, play_sound_classes.rs) and, on Gameplay (#510),
+//! the game's AIMING and Look Sensitivity, the demo's Mouse Sensitivity (a slider of
+//! twenty-one steps, x0.1 to x10, `MOUSE_STEPS`) and its First-Person View, HUD and Help Line
+//! (ON / OFF spinners) now; Settings 4-8 (#509-#513) add theirs there. Gameplay's Subtitles
+//! (`Settings::subtitles`) has no row yet: it waits until #382 has subtitles to show.
 //!
 //! What the takes show the game's settings pages do (507-spec.md), and so the screen does:
 //!  * it opens at once, no slide and no fade but the title's typing (its first letter at +0.125 s)
@@ -78,6 +81,7 @@ use bf_viewer::bf::menus::{GameMenu, ItemKind, MenuItem, MenuStyle};
 use super::super::fonts::{self, Record, RecordText, BODY14};
 use super::super::mission::endmenu;
 use super::super::pause_menu::{row_colour, Pulse};
+use super::super::settings::pad_look_factor;
 use super::super::Settings;
 use super::campaign::{self, rgba, CampaignMenus, FadeIn};
 use super::{menu_clock, play, Asked, Held, Menu, Say, Screen, Sfx, MAIN, OPTIONS, SCREEN, SND_CHANGE, SND_ERROR, SND_MOVE};
@@ -174,7 +178,8 @@ const ARROW_SIZE: f32 = 32.0;
 const TAB_AT: Vec2 = Vec2::new(80.0, 100.0);
 const TAB_GAP: f32 = 20.0;
 const TAB_HEIGHT: f32 = 20.0;
-/// The marks of a tab with more rows than fit (the demo's own; no tab has seven rows before #510):
+/// The marks of a tab with more rows than fit (the demo's own; no tab has seven rows yet: Gameplay's
+/// six are all `SHOWN`, its Subtitles row waits for #382, and Settings 4, 6 and 7's rows come after it):
 /// the game's listbox arrow (SELECT PROFILE's style texture-1, h_1cc0d333, 64 x 32: take01b 16.43)
 /// at half its size at the rows' left edge, pointing up on the first row shown when rows are above
 /// it, down on the last when rows are below. Not centred over and under the rows as the listbox
@@ -246,15 +251,68 @@ const AIMING: Row = Row {
     control: Control::Spinner { choices: &[Say::Game(0x19B0_9350), Say::Game(0xFB36_23F4)], get: |s| s.aim_invert as usize, set: |s, i| s.aim_invert = i == 1 },
     about: &[Say::Demo("Move the mouse up to look up."), Say::Demo("Move the mouse up to look down.")],
 };
+/// Look Sensitivity (PROFILE OPTIONS' fourth row: label h_f4ca164e "Look Sensitivity:", its slider
+/// h_ee20d49a, description h_127d0b7f "Increase or decrease look sensitivity."):
+/// `Settings::look_sensitivity`, the profile's `aim-sensitivity` (h_097a1c2e), 0 to 1, the game's
+/// default 0.5. The pad's look factor is the value plus 0.5 (FUN_001e7a40), which the number beside
+/// the slider shows (x0.5 to x1.5). It is the pad's (#506's decision 4): **nothing turns the view
+/// by it yet**, the pad's play being #154's; the mouse has the next row.
+const LOOK_SENSITIVITY: Row = Row {
+    label: Say::Game(0xF4CA_164E),
+    control: Control::Slider { get: |s| s.look_sensitivity, set: |s, v| s.look_sensitivity = v, show: |v| factor_text(pad_look_factor(v)) },
+    about: &[Say::Game(0x127D_0B7F)],
+};
+/// Mouse Sensitivity (the demo's own row, #510: the game has no mouse; #506's decision 4 gave it a
+/// slider apart from the game's Look Sensitivity): `Settings::mouse_sensitivity`, the factor the
+/// mouse look's 0.004 rad a pixel is multiplied by, on `MOUSE_STEPS`, x1 (today's) in the middle.
+/// The words are the demo's, in the game's style.
+const MOUSE_SENSITIVITY: Row = Row {
+    label: Say::Demo("Mouse Sensitivity:"),
+    control: Control::Slider { get: |s| mouse_position(s.mouse_sensitivity), set: |s, v| s.mouse_sensitivity = mouse_factor(v),
+                               show: |v| factor_text(mouse_factor(v)) },
+    about: &[Say::Demo("Increase or decrease mouse sensitivity.")],
+};
+/// An ON / OFF spinner's words: the game's ON h_fd00984f and OFF h_e064fd71, in the order its
+/// Controller Vibration spinner lists them (ON first). The demo's toggles are these, the game having
+/// no checkbox.
+const ON_OFF: &[Say] = &[Say::Game(0xFD00_984F), Say::Game(0xE064_FD71)];
+/// First-Person View (the demo's own, #268: P toggles the view; #510): `Settings::first_person`, the
+/// view the demo starts in, set at once when it changes (play_first_person.rs `toggle`); P still
+/// switches the view in play and leaves the setting alone.
+const FIRST_PERSON: Row = Row {
+    label: Say::Demo("First-Person View:"),
+    control: Control::Spinner { choices: ON_OFF, get: |s| on_off(s.first_person), set: |s, i| s.first_person = i == 0 },
+    about: &[Say::Demo("Look through the character's eyes. P switches the view in play."),
+             Say::Demo("Look from behind the character, as the game does. P switches the view in play.")],
+};
+/// HUD (the demo's own, #510): `Settings::hud`, what `BF_NO_HUD` turns off (which still wins):
+/// the widgets are made, or not, as a level starts (`hud::no_hud`), so a change comes with the next level.
+const HUD: Row = Row {
+    label: Say::Demo("HUD:"),
+    control: Control::Spinner { choices: ON_OFF, get: |s| on_off(s.hud), set: |s, i| s.hud = i == 0 },
+    about: &[Say::Demo("Show the health bars, radar and item boxes. A change comes with the next level."),
+             Say::Demo("Hide the health bars, radar and item boxes. A change comes with the next level.")],
+};
+/// Help Line (the demo's own, #510): `Settings::help_line`, the controls panel's start state, which
+/// H toggles (`Player::show_help`). The panel is the test map's (`--test`): the main game doesn't
+/// show one any more, and the description says so.
+const HELP_LINE: Row = Row {
+    label: Say::Demo("Help Line:"),
+    control: Control::Spinner { choices: ON_OFF, get: |s| on_off(s.help_line), set: |s, i| s.help_line = i == 0 },
+    about: &[Say::Demo("Start with the controls panel showing. H switches it in play. Only the test map (--test) has one."),
+             Say::Demo("Start with the controls panel hidden. H switches it in play. Only the test map (--test) has one.")],
+};
 
 /// The tabs, in the order of the settings file's sections (play_settings.rs; the ticket's Audio,
 /// Video, Gameplay, Controls, Language), with their rows. The words are the demo's own, in
 /// capitals as OPTIONS' buttons are (the game's "Audio" h_fa62c085 and "Controls" h_f403ec07 are
-/// debug labels).
+/// debug labels). Gameplay's rows are the six the product owner picked (#506's decisions 4 and 5,
+/// #510): the game's AIMING and Look Sensitivity, the demo's Mouse Sensitivity and its three toggles
+/// (Subtitles waits for #382). Six is all the screen shows without scrolling (`SHOWN`).
 pub(super) static TABS: [Tab; 5] = [
     Tab { name: "AUDIO", rows: &[MASTER, SOUND_EFFECTS, MUSIC, SPEECH] },
     Tab { name: "VIDEO", rows: &[] },
-    Tab { name: "GAMEPLAY", rows: &[AIMING] },
+    Tab { name: "GAMEPLAY", rows: &[AIMING, LOOK_SENSITIVITY, MOUSE_SENSITIVITY, FIRST_PERSON, HUD, HELP_LINE] },
     Tab { name: "CONTROLS", rows: &[] },
     Tab { name: "LANGUAGE", rows: &[] },
 ];
@@ -262,6 +320,45 @@ pub(super) static TABS: [Tab; 5] = [
 /// A slider's value as the demo shows it beside it (D3): a percentage, "0%" to "100%".
 fn percent(v: f32) -> String {
     format!("{}%", (v * 100.0).round() as i32)
+}
+
+/// A factor as the demo shows it beside a sensitivity slider: "x1", "x1.2", "x0.12" (two decimals at
+/// most, the zeros at the end dropped). Two, not three: the value's box ends at the panel's inside
+/// edge, 537 (`VALUE_AT` 488 and a 5-character word like "x1.05" or "x0.12" fit; the six of "x0.125"
+/// ran onto the frame, seen in a capture).
+fn factor_text(factor: f32) -> String {
+    let text = format!("{factor:.2}");
+    format!("x{}", text.trim_end_matches('0').trim_end_matches('.'))
+}
+
+/// The twenty-one factors Mouse Sensitivity's slider goes through, the first at the slider's left
+/// end and the last at its right: 1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10 in each decade, x0.1 to x1
+/// and x1 to x10, so that x1 (today's feel, `Settings::mouse_sensitivity`'s default) is the middle,
+/// ten segments lit, as the game's slider sits at its default 0.5. **A fit, the demo's own choice:**
+/// the game has no mouse. A sensitivity is felt by its ratio, so the steps are by ratio (each a fifth
+/// to a third more than the one before: 1.2, 1.25 or 1.33, the 1-1.2-1.5-2-2.5-3-4-5-6-8 rounding of
+/// the preferred numbers) and a hundredfold range takes a player from a fast mouse to a slow one;
+/// each shows with two decimals at most (`factor_text`).
+const MOUSE_STEPS: [f32; SEGMENTS + 1] = [0.1, 0.12, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.2, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0];
+
+/// The factor Mouse Sensitivity's slider has at `position` (0 to 1, a step of 0.05 between them):
+/// that step's in `MOUSE_STEPS`.
+fn mouse_factor(position: f32) -> f32 {
+    MOUSE_STEPS[((position * SEGMENTS as f32).round() as usize).min(SEGMENTS)]
+}
+
+/// Where Mouse Sensitivity's slider stands for `factor`: the step of `MOUSE_STEPS` nearest to it by
+/// ratio. A factor of a settings file that isn't one of the steps (the file takes x0.05 to x10) is
+/// kept and used as it is, and shown as the nearest until the slider moves, which sets a step.
+fn mouse_position(factor: f32) -> f32 {
+    let off = |step: f32| (factor / step).ln().abs();
+    let nearest = (0..MOUSE_STEPS.len()).min_by(|&a, &b| off(MOUSE_STEPS[a]).total_cmp(&off(MOUSE_STEPS[b]))).unwrap_or(0);
+    nearest as f32 / SEGMENTS as f32
+}
+
+/// An ON / OFF spinner's place for a switch: ON is the first word (`ON_OFF`).
+fn on_off(on: bool) -> usize {
+    if on { 0 } else { 1 }
 }
 
 /// Where the screen is (play_menu.rs `Menu::options`): the open tab (its place in TABS), the
@@ -677,15 +774,23 @@ fn next_tab(commands: &mut Commands, sfx: &Sfx, menu: &mut ResMut<Menu>, clocks:
 /// `defaults`), which have to come from somewhere every run has, as `SettingsFile` is a resource
 /// only while there is a file to write or a log to keep.
 fn reset(settings: &mut ResMut<Settings>, tab: usize) {
+    let next = reset_tab(settings, tab);
+    store(settings, next);
+}
+
+/// `settings` with every row of tab `tab` at `Settings::default()`'s value and the rest as they are
+/// (`reset`). A row sets its control from the default's own place on it (a slider's position, a
+/// spinner's choice), so Mouse Sensitivity comes back to its step x1 (`MOUSE_STEPS`' middle) exactly.
+fn reset_tab(settings: &Settings, tab: usize) -> Settings {
     let defaults = Settings::default();
-    let mut next = (**settings).clone();
+    let mut next = settings.clone();
     for row in TABS[tab].rows {
         match row.control {
             Control::Slider { get, set, .. } => set(&mut next, get(&defaults)),
             Control::Spinner { get, set, .. } => set(&mut next, get(&defaults)),
         }
     }
-    store(settings, next);
+    next
 }
 
 /// A (D1, the demo's own): a spinner steps on (round), with the change sound; on a slider, the
@@ -1117,8 +1222,8 @@ pub(super) fn animate(time: Res<Time>, menu: Option<Res<Menu>>, mut clocks: ResM
 mod tests {
     use super::*;
 
-    /// A tab of nine sliders (no tab has more than six rows before #510): the row window's test
-    /// model.
+    /// A tab of nine sliders (no tab has more than six rows yet: Gameplay's six, #510, fill the screen
+    /// without scrolling): the row window's test model.
     static NINE: [Row; 9] = [MUSIC, MUSIC, MUSIC, MUSIC, MUSIC, MUSIC, MUSIC, MUSIC, MUSIC];
 
     /// Six rows fit between the first row (y 130) and the description line (y 308): the sixth's
@@ -1328,6 +1433,138 @@ mod tests {
         }
     }
 
+    /// The Gameplay tab's six rows (#510): the game's AIMING and Look Sensitivity, the demo's Mouse
+    /// Sensitivity, First-Person View, HUD and Help Line, in that order and each on its own setting
+    /// and no other; six fill the screen without scrolling, and Subtitles has no row yet.
+    #[test]
+    fn the_gameplay_tab_has_six_rows_each_on_its_setting() {
+        let rows = TABS[2].rows;
+        assert_eq!((TABS[2].name, rows.len()), ("GAMEPLAY", SHOWN));
+        assert_eq!((AIMING.label, LOOK_SENSITIVITY.label), (Say::Game(0x046F_C94B), Say::Game(0xF4CA_164E)));
+        let base = Settings::default();
+        let changed = |s: &Settings| {
+            [s.aim_invert != base.aim_invert, s.look_sensitivity != base.look_sensitivity, s.mouse_sensitivity != base.mouse_sensitivity,
+             s.first_person != base.first_person, s.hud != base.hud, s.help_line != base.help_line, s.subtitles != base.subtitles]
+        };
+        for (i, row) in rows.iter().enumerate() {
+            let mut s = base.clone();
+            match row.control {
+                Control::Slider { set, .. } => set(&mut s, 0.25),
+                Control::Spinner { get, set, choices } => set(&mut s, spin(get(&base), choices.len(), 1)),
+            }
+            let mut want = [false; 7];
+            want[i] = true;
+            assert_eq!(changed(&s), want, "row {i} moves its own setting and the other six stay");
+        }
+    }
+
+    /// Mouse Sensitivity's slider goes through `MOUSE_STEPS`: x0.1 at its left end, x1 (today's feel,
+    /// the setting's default) in the middle with ten segments lit, x10 at its right; every step a fifth
+    /// to a third more than the one before; a value from a settings file that is no step stands at
+    /// the nearest by ratio and is kept until the slider moves; a step either way goes to the
+    /// neighbour and the ends hold.
+    #[test]
+    fn the_mouse_slider_goes_through_the_steps_by_ratio() {
+        assert_eq!((mouse_factor(0.0), mouse_factor(0.5), mouse_factor(1.0)), (0.1, 1.0, 10.0));
+        assert_eq!(MOUSE_STEPS.len(), SEGMENTS + 1);
+        assert_eq!(lit(mouse_position(Settings::default().mouse_sensitivity)), 10);
+        for (i, &f) in MOUSE_STEPS.iter().enumerate() {
+            assert_eq!((mouse_position(f), mouse_factor(i as f32 / 20.0)), (i as f32 / 20.0, f), "step {i}");
+            if i > 0 {
+                let ratio = f / MOUSE_STEPS[i - 1];
+                assert!((1.19..1.34).contains(&ratio), "step {i}: {ratio}");
+            }
+        }
+        // the file's range (0.05 to 10) stands at the nearest step by ratio: 1.05 is nearer 1 than 1.2, 1.15 the other way
+        assert_eq!([0.05, 0.1, 1.05, 1.15, 10.0].map(mouse_position), [0.0, 0.0, 0.5, 0.55, 1.0]);
+        let Control::Slider { get, set, show } = MOUSE_SENSITIVITY.control else { panic!("Mouse Sensitivity is a slider") };
+        let mut s = Settings::default();
+        assert_eq!(show(get(&s)), "x1");
+        let mut seen = vec![];
+        while let Some(v) = slider_step(get(&s), 1) {
+            set(&mut s, v);
+            seen.push(s.mouse_sensitivity);
+        }
+        assert_eq!((&seen[..2], seen.len(), s.mouse_sensitivity, show(get(&s))), (&[1.2, 1.5][..], 10, 10.0, "x10".to_string()));
+        while let Some(v) = slider_step(get(&s), -1) {
+            set(&mut s, v);
+        }
+        assert_eq!((s.mouse_sensitivity, show(get(&s))), (0.1, "x0.1".to_string()));
+        // a file's x1.05 steps to x1.2 and to x0.8, the neighbours of the nearest step x1
+        for (dir, want) in [(1, 1.2), (-1, 0.8)] {
+            let mut s = Settings { mouse_sensitivity: 1.05, ..Settings::default() };
+            let v = slider_step(get(&s), dir).unwrap_or(0.0);
+            set(&mut s, v);
+            assert_eq!(s.mouse_sensitivity, want, "a step {dir} from x1.05");
+        }
+    }
+
+    /// Look Sensitivity's number is the pad's look factor (value + 0.5, FUN_001e7a40): x0.5 at the left
+    /// end, x1 at the game's default of 0.5, x1.5 at the right; the mouse's is a row of its own.
+    #[test]
+    fn look_sensitivity_shows_the_pads_factor() {
+        let Control::Slider { get, set, show } = LOOK_SENSITIVITY.control else { panic!("Look Sensitivity is a slider") };
+        let mut s = Settings::default();
+        assert_eq!((get(&s), show(get(&s))), (0.5, "x1".to_string()));
+        let shown: Vec<String> = [0.0, 0.25, 0.55, 1.0].into_iter().map(|v| { set(&mut s, v); show(get(&s)) }).collect();
+        assert_eq!(shown, ["x0.5", "x0.75", "x1.05", "x1.5"]);
+        assert_eq!((s.look_sensitivity, s.mouse_sensitivity), (1.0, 1.0));
+    }
+
+    /// A factor shows to two decimals at most, the zeros at the end dropped ("x1", not "x1.00"), and
+    /// every word either sensitivity slider can show (the mouse's twenty-one steps, the pad's, and a
+    /// value of a settings file between its steps) ends inside the panel: its dark inside ends at
+    /// about 537 (measured on a capture: "x0.125", 54 wide, ran over it onto the frame).
+    #[test]
+    fn a_factor_shows_without_its_trailing_zeros() {
+        assert_eq!([0.1, 0.12, 0.5, 1.0, 1.2, 1.05, 10.0, 0.833].map(factor_text), ["x0.1", "x0.12", "x0.5", "x1", "x1.2", "x1.05", "x10", "x0.83"]);
+        let inside = 537.0 - VALUE_AT.x;
+        let words = (0..=SEGMENTS).flat_map(|i| {
+            let v = i as f32 / SEGMENTS as f32;
+            [factor_text(mouse_factor(v)), factor_text(pad_look_factor(v))]
+        }).chain([factor_text(pad_look_factor(0.333))]);
+        for word in words {
+            assert!(BODY14.measure(&word) <= inside, "{word}: {}", BODY14.measure(&word));
+        }
+    }
+
+    /// The toggles' spinners list ON then OFF, as the game's Controller Vibration spinner does, so a
+    /// switch that is on is the first word; each defaults as its setting does (First-Person View and
+    /// Help Line off, HUD on), a step flips it and the second step flips it back, and each has a
+    /// description for each word.
+    #[test]
+    fn the_toggles_are_on_off_spinners() {
+        assert_eq!((ON_OFF[0], ON_OFF[1], on_off(true), on_off(false)), (Say::Game(0xFD00_984F), Say::Game(0xE064_FD71), 0, 1));
+        let defaults = Settings::default();
+        let toggles: [(Row, bool, fn(&Settings) -> bool); 3] = [(FIRST_PERSON, defaults.first_person, |s| s.first_person), (HUD, defaults.hud, |s| s.hud),
+                                                                (HELP_LINE, defaults.help_line, |s| s.help_line)];
+        for (row, was, flipped) in toggles {
+            let Control::Spinner { choices, get, set } = row.control else { panic!("a toggle is a spinner") };
+            assert_eq!((choices, get(&defaults) == 0, row.about.len()), (ON_OFF, was, 2));
+            let mut s = defaults.clone();
+            let next = spin(get(&s), choices.len(), 1);
+            set(&mut s, next);
+            assert_eq!(flipped(&s), !was);
+            let back = spin(get(&s), choices.len(), -1);
+            set(&mut s, back);
+            assert_eq!(s, defaults);
+        }
+    }
+
+    /// X on the Gameplay tab puts its six rows at their defaults, the mouse's step included (x1 is
+    /// `MOUSE_STEPS`' middle), and leaves the other tabs' where they were.
+    #[test]
+    fn reset_puts_the_gameplay_tab_back_and_no_other() {
+        let moved = Settings { aim_invert: true, look_sensitivity: 0.8, mouse_sensitivity: 4.0, first_person: true, hud: false, help_line: true, music: 0.3,
+                               subtitles: true, ..Settings::default() };
+        let next = reset_tab(&moved, 2);
+        // the six rows are back; the other tab's Music and the hidden Subtitles stay as they were
+        assert_eq!(next, Settings { music: 0.3, subtitles: true, ..Settings::default() });
+        assert_eq!(next.mouse_sensitivity.to_bits(), 1.0f32.to_bits());
+        // the Audio tab's reset leaves the Gameplay ones
+        assert_eq!(reset_tab(&moved, 0), Settings { music: 1.0, ..moved.clone() });
+    }
+
     /// The tabs: AUDIO and GAMEPLAY have rows today, so they show, in TABS' order; all five's words
     /// fit across the panel's inside (to the description box's right edge, 530) with their gaps.
     #[test]
@@ -1358,7 +1595,7 @@ mod tests {
     fn a_tab_opens_with_its_timer_and_echo_anew() {
         let mut clocks = Clocks { timer: StepTimer { left: 0.2, steps: 3 }, echo: Some((1.0, true)), ..Clocks::default() };
         clocks.restart(2, 4.0);
-        assert_eq!((clocks.timer, clocks.echo, clocks.since, clocks.pulses.len()), (StepTimer::default(), None, 4.0, 1));
+        assert_eq!((clocks.timer, clocks.echo, clocks.since, clocks.pulses.len()), (StepTimer::default(), None, 4.0, TABS[2].rows.len()));
         assert_eq!(step_timer(&mut clocks.timer, -1, 0, 1.0 / 15.0), Some(Dir::Left));
     }
 }

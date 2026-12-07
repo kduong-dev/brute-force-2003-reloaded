@@ -1074,13 +1074,13 @@ enum Part {
     New(usize),
 }
 
-/// The widget's nodes as a map starts (with the HUD, BF_NO_HUD none): for each slot a frame the
+/// The widget's nodes as a map starts (with the HUD, none when it is off: `hud::no_hud`): for each slot a frame the
 /// size of the HUD's 640 x 480 screen moved to the slot's place, with the panel and the icon
 /// (64 x 64 at its corner: FUN_000ab7c0), the name, the count and NEW in the 12-point body font
 /// (h_0c626fd5, FUN_000cd9c0(0xc626fd5, 12): play_fonts.rs BODY12), drawn in that order
 /// (FUN_000ab460's children). The list slots first, so the box draws over them.
-fn spawn_widget(mut commands: Commands, mut game: ResMut<GameData>, mut images: ResMut<Assets<Image>>, mut cache: ResMut<HudImages>) {
-    if std::env::var("BF_NO_HUD").is_ok() {
+fn spawn_widget(mut commands: Commands, mut game: ResMut<GameData>, mut images: ResMut<Assets<Image>>, mut cache: ResMut<HudImages>, settings: Res<Settings>) {
+    if super::hud::no_hud(&settings) {
         return;
     }
     let panel = texture(&mut game.0, &mut images, &mut cache, PANEL).unwrap_or_default();

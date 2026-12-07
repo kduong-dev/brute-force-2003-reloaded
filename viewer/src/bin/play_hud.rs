@@ -1283,11 +1283,23 @@ pub(super) fn at(x: f32, y: f32, w: f32, h: f32) -> Node {
 }
 
 
+/// Whether the HUD is off for the level that is starting: `BF_NO_HUD` is set (the test hook, which
+/// wins) or the HUD setting is OFF (OPTIONS' Gameplay tab, `Settings::hud`, #510; the demo's own:
+/// the game has no switch for its HUD). The places that make the HUD's widgets ask it when they
+/// make them, and make none when it is: most as a level starts (the radar and bars here, the item
+/// box, the squad menu, the targeting marker, the title card), the cash display with the level's
+/// first popup and the special-use ring with its first countdown, so a change of the setting comes
+/// with the next level; the scope's pass (play_scope_view.rs `settle`) and the test map's controls
+/// panel (play.rs `update_hud`) ask it every frame.
+pub(super) fn no_hud(settings: &Settings) -> bool {
+    std::env::var("BF_NO_HUD").is_ok() || !settings.hud
+}
+
 fn setup_hud(mut commands: Commands, mut game: ResMut<GameData>, mut images: ResMut<Assets<Image>>, mut cache: ResMut<HudImages>,
-             mut gen: ResMut<HudGen>, mode: Res<Mode>) {
+             mut gen: ResMut<HudGen>, mode: Res<Mode>, settings: Res<Settings>) {
     // (no radar overlay until the radar is made below)
     commands.insert_resource(RadarMarks::default());
-    if std::env::var("BF_NO_HUD").is_ok() {
+    if no_hud(&settings) {
         return;
     }
     // the chevron texture made white (its brightness kept for the tint) and turned four ways

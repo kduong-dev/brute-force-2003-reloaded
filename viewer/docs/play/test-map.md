@@ -83,7 +83,14 @@ straight into play: no loading screen, intro or menu (`src/bin/play_testmap.rs`)
 * **The controls panel**, which the main game no longer shows: the keys (the tools' too) and
   the debug line (character, state, clip, surface, weapon), top left under the health bars. It
   starts hidden, with a small "H: help" at the bottom; H shows and hides it.
-  `BF_TEST_HELP=<s>[;<s>...]` presses H then.
+  `BF_TEST_HELP=<s>[;<s>...]` presses H then. **Its start state is the Help Line setting** (OPTIONS'
+  Gameplay tab, `help_line`, #510: hidden by default; `spawn_test_map` takes it as each map of a test
+  session starts, and a change of the setting shows or hides the panel at once); H toggles it in play
+  and leaves the setting alone. The HUD setting or `BF_NO_HUD` takes the hint and the panel away with
+  the rest of the HUD. Checked (`--test BF_MAP=sdm_e34 BF_TEST_GOTO=-44.4,15.5,-44.4,16.3`, 45 frames,
+  `BF_SETTINGS` a fresh copy of a one-line file): the default's frames are main's (0 of 45 differ), `help_line =
+  true` shows the panel from the first frame, `BF_TEST_SETTINGS="help_line=true@1.0"` from frame 14,
+  and `hud = false` shows neither the hint nor the panel.
 * The status message ("Instant kill off", the tools' messages) goes after its 2 s here too: it
   was counted down only on maps with doors, so on the flat floor it stayed.
 * **Developer tools**: a free camera with a teleport (F), an NPC spawner (N), an object

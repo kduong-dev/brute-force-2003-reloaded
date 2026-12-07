@@ -940,8 +940,8 @@ struct RingFill {
 #[allow(clippy::too_many_arguments)]
 fn ring_hud(mut commands: Commands, player: Res<Player>, squad: Res<Squad>, mut game: ResMut<GameData>, mut images: ResMut<Assets<Image>>,
             mut cache: ResMut<HudImages>, mut fill: Local<RingFill>, mut parts: Query<(Entity, &RingPart, &mut Visibility)>,
-            mut nodes: Query<&mut ImageNode>, mut texts: Query<&mut RecordText>) {
-    if std::env::var("BF_NO_HUD").is_ok() {
+            mut nodes: Query<&mut ImageNode>, mut texts: Query<&mut RecordText>, settings: Res<Settings>) {
+    if super::hud::no_hud(&settings) {
         return;
     }
     let counting: Vec<&SpecialUse> = std::iter::once(&*player).chain(squad.0.iter())
