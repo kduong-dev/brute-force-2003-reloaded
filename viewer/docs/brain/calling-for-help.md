@@ -136,8 +136,12 @@ one shown Tex; a kill with a friend 10 m away) aren't filmed.
   is filtered, or there is no route) it is dropped, USER1 is the front at the step's end and the next step takes
   it: **the killer becomes one of its contacts** (`Brain::learned`, registered by the next `sense` if it is a
   hostile alive: the contact is made at the killer's present place, so the friend turns to it and fights on
-  its personality's terms) and HIDE and HIDE_SLOPPY are struck out (#26 part H), which leaves INVESTIGATE_GUARD (weight 0), refused unless it
-  needs a turn the memory of its last point allows. EVT_RETURN_HOME is the brain's `go_home` at once. The guards' line
+  its personality's terms) and its goal draw is HIDE (weight 1) or HIDE_SLOPPY (weight 1) with INVESTIGATE_GUARD (weight 0) after them
+  (since #453 [hide.md](hide.md) runs the two; before, they were struck out and only the guard was left, refused unless it
+  needed a turn the memory of its last point allows). A hide that starts is erased by the fight's 18 as soon as the learned
+  contact makes it (the next step or two: its start's dash, claim and alert state 3 come and go), so a friend whose
+  USER9 was refused hides for the length of a frame or so before its attack goal starts; one with no hide point or cover
+  point in its flood's 40 m, or no route to one, arms the retry timer and fights as before. EVT_RETURN_HOME is the brain's `go_home` at once. The guards' line
   (decay 0 on USER1) keeps USER1 queued and learns the killer next.
 
 **Against the footage.** 385's take03 and 389's take01 are above. take08 of todo/132-mutants (F1: Tex stands
@@ -187,8 +191,7 @@ states are not reached from the start, and without a point the goal is refused; 
 killer as its contact, and only a **character's** kill posts it; a goal outranked is erased and not resumed.
 
 **Not done, or a guess:** the look left and right (GUARD's update states 0 and 1, unreachable as read: the game's
-GUARD has no look-around either; #387's blind Ugly shows none), HIDE and HIDE_SLOPPY (part H: struck out, so a `default`
-friend whose USER9 is refused goes to its fight without the hide the game's USER1 draws first), the line 0xe4e3a0db the
+GUARD has no look-around either; #387's blind Ugly shows none), the line 0xe4e3a0db the
 alarm's case plays (#36's chatter; the heard shot's e36f9a08 is #387's), the quick goal h_17b8a295's cautious idle for 20 s
 (its 4 s bonus to the perception is #389's), FUN_000330b0's extra test on the turn's point (the demo turns toward the first
 point of the route as `Graph::plan` returns it, which already drops a first point the corridor skips), brain+0x1d8 = 1.1,

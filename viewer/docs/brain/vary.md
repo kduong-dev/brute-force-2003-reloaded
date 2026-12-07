@@ -106,7 +106,7 @@ weight, never drawn).
   (FUN_00024080 at 0x2d866) and the attack goal is drawn again, its start refusing there too: `default`
   comes to ATTACK_GUARD_CROUCH ([restarts.md](restarts.md); #385's second round: before, the demo stood
   and fired as ATTACK_VARY). Beyond the gun's reach with the target unreachable the update fails and
-  posts HIDE (event 93), which the demo hasn't: it stands there. **A muzzle line blocked 3.75 s**
+  posts HIDE (event 93), which the demo runs since #453 ([hide.md](hide.md); before it stood there). **A muzzle line blocked 3.75 s**
   (the reason-4 hold) posts EVT_SHOT_BLOCKAGE, and a ray blocked as long EVT_TGT_LOST_SIGHT (FUN_0002e330):
   `default` draws GOAL_REPOSITION_LOS_TO_TGT (110) for both, weight 1 before GOAL_PURSUE's 0 (#385's third
   round, play_goals.rs `reposition_start`, `reposition_walk`): its start (0x2a1e0, FUN_0002a110) takes the

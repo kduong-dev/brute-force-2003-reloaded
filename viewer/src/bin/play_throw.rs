@@ -399,11 +399,11 @@ fn take(m: &mut Player, cover: &mut cover::Cover, mut g: Option<&mut Graph>, gam
     if m.goals.throw.posted.is_empty() || enemies::reacting(m) || restart::dodging(m) {
         return;
     }
-    // (GOAL_ALERT's 26 holds the brain, #389: the throw's events, 21.5 and 21.75 with the one-shot decay, aren't the
-    // queue's front at the step's end and go, FUN_0001b4b0's second pass)
-    if alert::holds(m).is_some() {
+    // (GOAL_ALERT's 26 holds the brain, #389, and GOAL_HIDE's 27 while it runs, #453: the throw's events, 21.5 and 21.75 with the
+    // one-shot decay, aren't the queue's front at the step's end and go, FUN_0001b4b0's second pass)
+    if goals::held(m).is_some() {
         if log_on() {
-            println!("t={:.2} brain {label}: the throw's events dropped: GOAL_ALERT outranks them", m.sim_time);
+            println!("t={:.2} brain {label}: the throw's events dropped: {} outranks them", m.sim_time, goals::held_name(m));
         }
         m.goals.throw.posted.clear();
         return;

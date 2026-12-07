@@ -445,13 +445,19 @@ fn log_level() -> u8 {
     *LEVEL.get_or_init(|| std::env::var("BF_COVER_LOG").ok().map_or(0, |v| v.parse().unwrap_or(1)))
 }
 
+/// Whether BF_COVER_LOG asks for the pick's candidates (level 2): GOAL_HIDE's search lists its own too (play_hide.rs).
+pub fn candidates_logged() -> bool {
+    log_level() >= 2
+}
+
 /// Whether goal `goal` is this module's (ATTACK_COVER, DEBUG1).
 pub fn runs(goal: i64) -> bool {
     goal == GOAL_ATTACK_COVER || goal == GOAL_DEBUG1
 }
 
-/// FUN_00023900(a, b): a draw in [a, b) (the shared LCG 0x46cfd8; the demo's character draw).
-fn rand(m: &mut Player, span: (f32, f32)) -> f32 {
+/// FUN_00023900(a, b): a draw in [a, b) (the shared LCG 0x46cfd8; the demo's character draw). GOAL_HIDE's hidden time
+/// is one (play_hide.rs).
+pub fn rand(m: &mut Player, span: (f32, f32)) -> f32 {
     span.0 + m.unit() * (span.1 - span.0)
 }
 
@@ -715,14 +721,79 @@ fn accepts(g: &Graph, cv: &Cover, p: u32, me: Vec3, leash: &goals::Leash, enemie
     why.is_none()
 }
 
+/// GOAL_HIDE's use of the cover filter 0x26240 (#453, play_hide.rs; FUN_0002b5b0 builds it with FUN_00020170(char,
+/// its node position, `min`, `max`), then clears its +0x244 bit 0, sets +0x248 to `extra` and +0x24c to the enemy it
+/// hides from, or 0 for every enemy it knows) on point `p`, a point of kind `kind` (the search tries the hide
+/// points, 2, then the cover points, 10), for a character whose node position (the hips) is `me`, against `enemies`,
+/// their node positions. As `accepts`, minus what the flags leave out: the sub-filter 0x5e070 (valid, not claimed:
+/// FUN_00020170 sets its claim flag, 0x201df, and HIDE's start never clears it; `min` to `max` m off in 3D), the home
+/// area, and for a cover point its set-valid and the brain's blacklist; no recent-points test (+0x244 bit 2) and no
+/// centroid test (bit 1), and for each enemy FUN_00026060 without its 5-50 m test (bit 0 cleared) but with `extra`
+/// degrees on the cone. A kind-2 point skips the set-valid, blacklist and recent tests (0x262de: they are the kind-10
+/// block's). The game's goal machine calls the running goal's end before HIDE's start (FUN_0003b750), so the cover point
+/// that goal held is free to the filter; the demo ends it only once the start has found a route (play_hide.rs `start`),
+/// so the point it holds, `cv.point`, counts as free here. `log`: the reason on the log, with `who` and `now`.
+#[allow(clippy::too_many_arguments)]
+pub fn accepts_hide(g: &Graph, cv: &Cover, p: u32, kind: u8, me: Vec3, leash: &goals::Leash, enemies: &[Vec3], (min, max): (f32, f32), extra: f32, log: bool,
+                    who: &str, now: f32) -> bool {
+    let n = &g.nodes[p as usize];
+    if n.kind != kind {
+        return false;
+    }
+    let why = (|| {
+        let Some(cp) = n.cover_point else { return Some("no oriented record".to_string()) };
+        if n.state & nav::VALID == 0 {
+            return Some("not valid".into());
+        }
+        if n.state & nav::CLAIMED != 0 && Some(p) != cv.point {
+            return Some("claimed".into());
+        }
+        let d2 = n.at.distance_squared(me);
+        if d2 < min * min || d2 > max * max {
+            return Some(format!("{:.2} m off", d2.sqrt()));
+        }
+        if !leash.inside(n.at) {
+            return Some("outside its home area".into());
+        }
+        if kind == nav::kind::COVER {
+            if !n.cover {
+                return Some("its set-valid off".into());
+            }
+            if cv.blacklist.iter().any(|b| b.0 == p) {
+                return Some("blacklisted".into());
+            }
+        }
+        for &e in enemies {
+            if let Some(why) = faces_with(&cp, n.at, me, e, false, extra) {
+                return Some(why);
+            }
+        }
+        None
+    })();
+    if log {
+        println!("t={now:.2} brain {who}: hide candidate h_{:08x} ({:.1}, {:.1}) kind {kind}: {}", n.name, n.at.x, n.at.z, why.as_deref().unwrap_or("taken"));
+    }
+    why.is_none()
+}
+
 /// FUN_00026060 for an enemy at `e`, the point `cp` at `at`, the character at `me` (both node
 /// positions, the hips: their vtable +0x40): why the point won't do against that enemy, None when
 /// it does (5-50 m from it, not past it, the enemy inside the cone, FUN_00023140: the angle between
 /// the facing and the line to the enemy, 3D, under half the fov-angle).
 fn faces(cp: &CoverPoint, at: Vec3, me: Vec3, e: Vec3) -> Option<String> {
-    let d2 = at.distance_squared(e);
-    if d2 > ENEMY_FAR * ENEMY_FAR || d2 < ENEMY_NEAR * ENEMY_NEAR {
-        return Some(format!("{:.1} m from an enemy", d2.sqrt()));
+    faces_with(cp, at, me, e, true, 0.0)
+}
+
+/// `faces` with the filter's two variables: `band`, its +0x244 bit 0, the 5-50 m test (the cover pick leaves it on,
+/// GOAL_HIDE clears it), and `extra`, its +0x248, the degrees added to the cone's half-angle (0 for the cover pick,
+/// GOAL_HIDE_SLOPPY's 30: 0x26060 reads `fov-angle` x 0.5 + the filter's +0x248). The past-the-enemy test has no
+/// flag: it always runs.
+fn faces_with(cp: &CoverPoint, at: Vec3, me: Vec3, e: Vec3, band: bool, extra: f32) -> Option<String> {
+    if band {
+        let d2 = at.distance_squared(e);
+        if d2 > ENEMY_FAR * ENEMY_FAR || d2 < ENEMY_NEAR * ENEMY_NEAR {
+            return Some(format!("{:.1} m from an enemy", d2.sqrt()));
+        }
     }
     let a = at - me;
     let b = e - me;
@@ -731,8 +802,8 @@ fn faces(cp: &CoverPoint, at: Vec3, me: Vec3, e: Vec3) -> Option<String> {
         return Some("past an enemy".into());
     }
     let angle = cone_angle(cp, at, e);
-    if angle >= cp.fov * 0.5 {
-        return Some(format!("an enemy {angle:.2} deg off its facing (cone {:.0})", cp.fov * 0.5));
+    if angle >= cp.fov * 0.5 + extra {
+        return Some(format!("an enemy {angle:.2} deg off its facing (cone {:.0})", cp.fov * 0.5 + extra));
     }
     None
 }
@@ -1680,6 +1751,58 @@ mod tests {
         // (60 degrees off the facing: outside the 50-degree half cone)
         let side = at + Vec3::new(10.0, 0.0, -2.0);
         assert!(faces(&cp, at, ugly, side).unwrap().contains("off its facing"));
+    }
+
+    /// GOAL_HIDE's filter (#453: FUN_00026060 with the filter's +0x244 bit 0 cleared and +0x248 the extra degrees) against the cover
+    /// pick's, on take06's point: no 5-50 m band on the enemy (one 4 m and one 60 m in front of the point pass where the pick refuses
+    /// them), the cone grown by the extra (an enemy 60 degrees off the facing is outside the 50-degree half cone and inside the 80 of
+    /// GOAL_HIDE_SLOPPY's extra 30), and the past-the-enemy test unchanged (it has no flag).
+    #[test]
+    fn the_hide_filter_has_no_band_and_a_wider_cone() {
+        let cp = take06_point();
+        let at = Vec3::new(-66.62, 20.09, 37.66);
+        let f = cp.facing();
+        let me = at - f * 3.0;
+        assert!(faces(&cp, at, me, at + f * 4.0).unwrap().contains("from an enemy"), "the pick's band: under 5 m");
+        assert_eq!(faces_with(&cp, at, me, at + f * 4.0, false, 0.0), None, "GOAL_HIDE has no band");
+        assert!(faces(&cp, at, me, at + f * 60.0).unwrap().contains("from an enemy"), "the pick's band: over 50 m");
+        assert_eq!(faces_with(&cp, at, me, at + f * 60.0, false, 0.0), None);
+        let side = at + (f * 0.5 + cp.right() * 0.866_025_4) * 10.0;
+        assert!(faces_with(&cp, at, me, side, false, 0.0).unwrap().contains("off its facing"), "60 degrees off, the cone's half is 50");
+        assert_eq!(faces_with(&cp, at, me, side, false, 30.0), None, "HIDE_SLOPPY's cone is 80");
+        // (an enemy nearer than the point on its bearing is past it, flag or no flag)
+        let far_me = at + f * 17.0;
+        assert!(faces_with(&cp, at, far_me, at + f * 4.0, false, 0.0).unwrap().contains("past"));
+    }
+
+    /// `accepts_hide` takes its kind of point only (the search tries the hide points, 2, then the cover points, 10), leaves out the
+    /// set-valid test for a hide point (it is the cover points' block, 0x262d9), and refuses a claimed point unless it is the
+    /// one the running cover goal holds (the game has ended that goal before HIDE's start).
+    #[test]
+    fn the_hide_search_takes_its_kind_and_skips_the_set_valid() {
+        let cp = take06_point();
+        let at = Vec3::new(-66.62, 20.09, 37.66);
+        let f = cp.facing();
+        let point = |name: u32, kind: u32| WorldPoint { name, kind, at, flags: 0xffff_0000, radius: -1.0, links: vec![], state: WorldPoint::VALID, cover: Some(cp) };
+        let mut g = Graph::new(&[point(1, 0x1038_C10E), point(2, 0x126F_47A3)]);
+        let (me, enemy, leash) = (at - f * 10.0, at + f * 20.0, goals::Leash::default());
+        let mut cv = Cover::default();
+        let takes = |g: &Graph, cv: &Cover, p: u32, kind: u8| accepts_hide(g, cv, p, kind, me, &leash, &[enemy], (1.0, 40.0), 0.0, false, "test", 0.0);
+        assert!(takes(&g, &cv, 0, nav::kind::HIDE), "a hide point, as a hide point");
+        assert!(!takes(&g, &cv, 0, nav::kind::COVER), "not as a cover point");
+        assert!(takes(&g, &cv, 1, nav::kind::COVER) && !takes(&g, &cv, 1, nav::kind::HIDE));
+        g.nodes[0].cover = false;
+        g.nodes[1].cover = false;
+        assert!(takes(&g, &cv, 0, nav::kind::HIDE), "the set-valid switch doesn't touch a hide point");
+        assert!(!takes(&g, &cv, 1, nav::kind::COVER), "it does a cover point");
+        g.nodes[0].state |= nav::CLAIMED;
+        assert!(!takes(&g, &cv, 0, nav::kind::HIDE), "claimed by another");
+        cv.point = Some(0);
+        assert!(takes(&g, &cv, 0, nav::kind::HIDE), "the running cover goal's own point counts as free");
+        // (1 to 40 m of the character, 3D)
+        let near = Vec3::new(at.x, at.y, at.z) + f * 0.5;
+        let close = |p: Vec3| accepts_hide(&g, &cv, 0, nav::kind::HIDE, p, &leash, &[enemy], (1.0, 40.0), 0.0, false, "test", 0.0);
+        assert!(!close(near) && close(at - f * 1.5) && !close(at - f * 41.0));
     }
 
     /// FUN_0004a3a0's bands: the Ugly's gun (1.9 a second, 13, accuracy 0.3) scores 0.3, x1.1 at 25 m;

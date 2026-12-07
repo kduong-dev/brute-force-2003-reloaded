@@ -45,7 +45,8 @@ EVT_USER0 (GOAL_PURSUE) and EVT_USER1 (GOAL_HIDE). The approach and the pursuit 
 (below), the cover #384's ("Cover" below), the fallback from a target within 3 m #383's ("The
 fallback", below), and ATTACK_VARY's strafes, crouches and dodges past its approach #385's, whose fire
 comes in the windows of its fire behaviours ("ATTACK_VARY's behaviours", [vary.md](vary.md)); hiding
-is #26's.
+is #453's ([hide.md](hide.md): GOAL_HIDE for EVT_USER1's draw, and for the event 93 an attack goal posts about a
+target out of its gun's reach that it can't approach).
 
 **Shot, or shot at, while it knows no enemy**: a hit (EVT_DAMAGED_NO_ENEMIES, 0x3e756) or a
 shot passing within 1.5 m (EVT_SHOT_AT_NO_ENEMIES; the radius is the squad's dodge's, a guess)

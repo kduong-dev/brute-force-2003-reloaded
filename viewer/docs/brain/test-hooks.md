@@ -55,7 +55,8 @@
   blow the cover. `=2` also why each cover point the flood met was passed over (the cone's angle to
   two decimals), and a row every half second of each cover goal (`cover t=...`:
   its state, point, how far off it, the hold, the time at the point, the peek and re-pick timers,
-  the crouch, the motion, where it is, its facing and how far its target).
+  the crouch, the motion, where it is, its facing and how far its target); since #453 the same
+  for GOAL_HIDE's search ("hide candidate h_... (x, z) kind K: why", [hide.md](hide.md)).
 * `BF_VARY_LOG=1` (#385): ATTACK_VARY's behaviours ([vary.md](vary.md)): once, what the character's
   type can do (MT_CROUCH, the dodges, the short dodges; its h_03a79b6a / h_11300061 times); each draw
   (the event, the goal, its seconds, the state it comes to, or why its start refused it); the states;
@@ -106,12 +107,19 @@
   does with it: its priority against what outranks it, the draw, a refusal and why (outside its home area, no point, no
   route), the turn and the run, the point CLOSE asks for again at the turn's end, a goal that a fight or the walk home erases (it isn't
   started again), the end, a one-shot call dropped.
-* `BF_TEST_ALARM=<s>,<name>[,long|death][;...]` (#388): at s seconds the level character whose brain is named `name`
+* `BF_TEST_ALARM=<s>,<name>[,long|death|cant][;...]` (#388): at s seconds the level character whose brain is named `name`
   (contains, any case: mind `TUTORIAL_terrorist_3` also matches `_30`) posts EVT_ALARM_CLOSE_RANGE at 15 m with the controlled
   character's own world point as its subject, as its attack goal's start would; `long` posts EVT_ALARM_LONG_RANGE at 40 m with
   the controlled character as the contact (GOAL_ALERT's, #389); `death` posts EVT_FRIEND_DEATH_NOISE at 15 m with him as its
-  killer, without the character dying. A call to stage without a fight. A real kill is staged with `BF_TEST_PUT`'s hit points
+  killer, without the character dying; `cant` (#453) posts EVT_DEBUG1 (93, EVT_CANT_ATTACK's place holder) to its own brain about
+  the controlled character, as an attack goal does when its target is out of its gun's reach and can't be approached: the
+  GOAL_HIDE it draws ([hide.md](hide.md)). A call to stage without a fight. A real kill is staged with `BF_TEST_PUT`'s hit points
   and `BF_TEST_AIM_HOSTILE`.
+* `BF_TEST_REACH=<name>,<m>[;...]` (#453): from then on the level character whose brain is named `name` (contains, any case) takes m
+  metres for its held gun's reach in the attack goals' reach test (FUN_00023d00: `vary::gun_reach`, the cover goal's too), whatever the
+  gun's own is. The Fire Hounds' breath reaches 90 m, so a target 12-34 m off is within it and the game stands and breathes; this stages
+  a target beyond it, and the attack goals' own posts of EVT_DEBUG1 then draw GOAL_HIDE ([hide.md](hide.md): on e13, `h_0a5fd36d,20`
+  with the ticket's repro). Logged once each.
 
 * `BF_HEARING_LOG=1` (#387, [hearing.md](hearing.md)): each gun's round's noise and each noise that reaches a brain: who made it
   and why ("a round of its Saryl-45", "moving (DASH: gait 1 x footprint force 1 x skill 1 x 15)", a grenade's re-post), the event, its

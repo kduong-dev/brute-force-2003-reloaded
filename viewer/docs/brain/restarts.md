@@ -67,10 +67,12 @@ counted down; #385's third round found the AI update's tick, FUN_000126f0, so a 
   * GOAL_PURSUE over, the target found again: the target entry had gone, so the attack goal had
     failed; it's drawn again (DEBUG1's cover test with it), where before only its approach started
     again.
-  * Not done: the target beyond the held gun's reach and unreachable, where ATTACK_VARY's update
-    fails and posts event 93 (HIDE, 27; 0x2d94f-0x2d958). HIDE isn't in the demo, and without it the
-    draw again would come every frame (the start decides the approach anew and the update fails
-    again), so the demo stands there as before.
+  * The target beyond the held gun's reach and unreachable: ATTACK_VARY's update fails and posts event 93
+    (HIDE, 27; 0x2d94f-0x2d958). Since #453 the demo runs HIDE for it ([hide.md](hide.md)): the post, the
+    failure and the draw again as for the other attack goals, and the event 93 takes the goal machine at 27 over
+    the fight's 18 on the next step, so the draw again waits for the hide (before #453 it stood there, the draw again
+    coming every frame: the start decides the approach anew and the update fails again). A hide that fails to start
+    (no point, no route) arms the retry timer and the posts go on, dropped, until it runs out.
 * **A lone enemy with its target idle** (answers-385 §3): no event ranks above 18, so nothing starts its
   attack goal again, and none needs to: its pause runs out and it fires again (todo/385-vary-stand take01,
   60 s of the ledge Ugly with Tex idle 20 m off: the fire timer running in 86% of its ATTACK_VARY rows,

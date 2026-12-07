@@ -37,7 +37,9 @@
 //!    -> GOAL_INVESTIGATE, 38 at 14.1 -> GOAL_INVESTIGATE, 86 at 12 -> NOOP spawning USER9 (77: INVESTIGATE_GUARD
 //!    at 99), USER1 (69: HIDE 1 : HIDE_SLOPPY 1 : INVESTIGATE_GUARD 0 at 15.1, with the quick goal ADD OBJ TO
 //!    CONTACTS) and RETURN_HOME (31); the guards' h_0bb586cf line answers 37 and 38 at -1 (never: below
-//!    EVT_BASE's 1), 86 with INVESTIGATE_GUARD at 15 and spawns USER1 and RETURN_HOME. The front of the queue is
+//!    EVT_BASE's 1), 86 with INVESTIGATE_GUARD at 15 and spawns USER1 and RETURN_HOME. EVT_DEBUG1 (93, 27 and the same
+//!    one-shot decay: GOAL_HIDE, play_hide.rs, #453) comes from the brain's own attack goals through `hear`, and its HIDE
+//!    and USER1's HIDE and HIDE_SLOPPY run in play_hide.rs, started here (`take`). The front of the queue is
 //!    taken when nothing outranks it (`outrank`: GOAL_ALERT's 26, the fight's 18, PATH_TOWARD_HOME's 20.19, the base
 //!    goal's 1, RETURN_HOME's 1.5, which the caller tells) nor holds the goal machine (a hit reaction, a dodge: the class
 //!    0x30); **a call with the decay 86.86 that isn't the front when the AI
@@ -77,7 +79,7 @@
 //!    2 m at **mode 3, a run**, done at its end, never planned again. INVESTIGATE_GUARD (13) alone, where USER9 and the
 //!    guards' death noise send it, is the turn.
 //!  - **Not modelled**: the look left and right (CT_LOOK_LEFT / RIGHT, GUARD's update states 0 and 1, which its start
-//!    never leaves the state at: not reached as read), HIDE and HIDE_SLOPPY (struck out: #26 part H), the bark
+//!    never leaves the state at: not reached as read), the bark
 //!    e4e3a0db the alarm's case plays, the quick goal h_17b8a295's cautious idle (its 4 s of perception are #389's), the
 //!    turn walk's speed factor by how far the facing
 //!    is from the way (0x33dd8-0x33e2f: 0.6 under -0.6, 0.4 under 0, 0.2 under 0.7, else 0, stored at +0x860; todo/387's
@@ -89,10 +91,11 @@
 //!
 //! Test hooks: `BF_ALARM_LOG=1` (or `BF_BRAIN_LOG=1`): each call with who it reached and who it didn't (and why:
 //! hostile, no brain, too far, with the distances), what each friend does with it (the draw, its refusals, the
-//! turn and the walk, the end); `BF_TEST_ALARM=<s>,<name>[,long|death][;...]`: at s seconds the level character
+//! turn and the walk, the end); `BF_TEST_ALARM=<s>,<name>[,long|death|cant][;...]`: at s seconds the level character
 //! whose brain is named `name` posts EVT_ALARM_CLOSE_RANGE with the controlled character's own world point as its
 //! subject, as its attack goal's start would (`long`: EVT_ALARM_LONG_RANGE at 40 m; `death`: EVT_FRIEND_DEATH_NOISE
-//! with the controlled character as its killer).
+//! with the controlled character as its killer; `cant`: EVT_DEBUG1 (93, GOAL_HIDE's, play_hide.rs) about the controlled
+//! character, to its own brain, as its attack goals post it for an unreachable target).
 
 use bf_viewer::bf::character::Game;
 use bf_viewer::bf::nav::{self, Dest, Graph};
@@ -120,21 +123,17 @@ const EVT_USER9: i64 = 77;
 /// personality.xml), struck out here (#387, play_hearing.rs `blast`).
 const EVT_USER0: i64 = 68;
 /// The goals they draw (the GOAL_ name table 0x3bcbb4): GOAL_INVESTIGATE 11, GOAL_INVESTIGATE_GUARD 13, GOAL_NOOP
-/// 86 (the draw that consumes the event), and the two the demo doesn't run, GOAL_HIDE 5 and GOAL_HIDE_SLOPPY 123
-/// (USER1's first two: `take` strikes them out, #26 part H).
+/// 86 (the draw that consumes the event), and USER1's first two, GOAL_HIDE 5 and GOAL_HIDE_SLOPPY 123 (play_hide.rs,
+/// #453: started by `take`).
 pub const GOAL_INVESTIGATE: i64 = 11;
 /// GOAL_INVESTIGATE_GUARD (13): the turn toward the way to a point (USER9's goal, and INVESTIGATE's first act).
 pub const GOAL_INVESTIGATE_GUARD: i64 = 13;
 /// GOAL_NOOP (86): the goal that consumes the event it is drawn for.
 const GOAL_NOOP: i64 = 86;
-/// GOAL_HIDE (5), from the GOAL_ name table 0x3bcbb4: USER1's first goal, #26 part H's.
-const GOAL_HIDE: i64 = 5;
-/// GOAL_HIDE_SLOPPY (123), likewise: USER1's second goal.
-const GOAL_HIDE_SLOPPY: i64 = 123;
 /// GOAL_TURN (112) and GOAL_FOLLOW_HOLD_BACK (132), from the same table: what h_fee60d0c and h_e9b4c523 draw for
 /// the heard events 48 and 52 (personality.xml: the squad's follow personality h_169b2725 inherits h_e9b4c523's,
 /// whose brain the demo doesn't run; m14's placements name h_fee60d0c), which the demo doesn't run either: struck
-/// out as HIDE is (#387).
+/// out (#387).
 const GOAL_TURN: i64 = 112;
 const GOAL_FOLLOW_HOLD_BACK: i64 = 132;
 /// GOAL_PURSUE (10), the same table: EVT_USER0's goal (#387's grenade, take20), struck out as the demo's pursuit is the
@@ -372,6 +371,7 @@ fn event_name(event: i64) -> String {
         EVT_ALARM_CLOSE_RANGE => "EVT_ALARM_CLOSE_RANGE (37)".into(),
         EVT_ALARM_LONG_RANGE => "EVT_ALARM_LONG_RANGE (38)".into(),
         EVT_FRIEND_DEATH_NOISE => "EVT_FRIEND_DEATH_NOISE (86)".into(),
+        hide::EVT_CANT_ATTACK => "EVT_DEBUG1 (93, CANT_ATTACK)".into(),
         EVT_USER9 => "EVT_USER9 (77)".into(),
         EVT_USER1 => "EVT_USER1 (69)".into(),
         EVT_RETURN_HOME => "EVT_RETURN_HOME (31)".into(),
@@ -603,10 +603,11 @@ pub fn deliver(squad: &mut [Player], graph: Option<&Graph>) {
 /// when something outranks it, the queue's front is taken when it outranks that, the one-shot events that aren't the
 /// front are dropped, and the goal runs. `outrank`: the priority of the highest event the rest of the brain holds
 /// queued (20.19 PATH_TOWARD_HOME's, 18 the fight's, 1.5 RETURN_HOME's, else 1: EVT_BASE's); `leash` its home area,
-/// `everyone` the frame's characters, `g` the level's points (none: nothing to go to).
+/// `cover` the cover goals' state (GOAL_HIDE's start ends the goal that ran and reads the blacklist), `everyone` the frame's
+/// characters, `g` the level's points (none: nothing to go to).
 #[allow(clippy::too_many_arguments)]
-pub fn run(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: u32, leash: &goals::Leash, outrank: f32, everyone: &[follow::Lead],
-           label: &str, dt: f32) -> Out {
+pub fn run(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: u32, leash: &goals::Leash, cover: &mut cover::Cover, outrank: f32,
+           everyone: &[follow::Lead], label: &str, dt: f32) -> Out {
     let mut out = Out::default();
     let now = m.sim_time;
     let log = log_on();
@@ -647,10 +648,14 @@ pub fn run(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: 
         }
         erase(m, &format!("something outranks it ({outrank}: the fight's 18, PATH_TOWARD_HOME's 20.19, GOAL_ALERT's 26)"), label);
     }
+    // (the same for GOAL_HIDE, play_hide.rs: EVT_USER1's at 15.1 is under the fight's 18; a 93's at 27 is over everything the brain holds)
+    if hide::holds(m).is_some_and(|p| outrank >= p) {
+        hide::erase(m, g.as_deref_mut(), label, &format!("something outranks it ({outrank})"));
+    }
     // the goal machine's take: the front of the queue when nothing outranks it, its own event excepted
     let front = m.goals.alarm.queue.first().copied().filter(|q| q.priority > outrank);
     if let Some(ev) = front.filter(|q| !q.own && !reacting) {
-        take(m, g.as_deref_mut(), game, personality, leash, ev, everyone, &mut out, label);
+        take(m, g.as_deref_mut(), game, personality, leash, cover, ev, everyone, &mut out, label);
     }
     // FUN_0001b4b0's second pass: a one-shot event that isn't the front is gone
     let dropped = decay(&mut m.goals.alarm.queue, outrank);
@@ -706,6 +711,16 @@ fn disown(queue: &mut [Queued]) {
     for q in queue.iter_mut() {
         q.own = false;
     }
+}
+
+/// The goal that took the queue's front ended: its own event popped (FUN_000230d0 at 0x379ae), a goal of play_hide.rs's (#453).
+pub fn pop_own(m: &mut Player) {
+    m.goals.alarm.queue.retain(|q| !q.own);
+}
+
+/// A goal of play_hide.rs's was erased: its event stays queued, no longer its goal's (`disown`).
+pub fn disown_event(m: &mut Player) {
+    disown(&mut m.goals.alarm.queue);
 }
 
 /// The running goal is erased (FUN_00055c00 -> FUN_00055da0: another goal started over it, or the fight or the walk home
@@ -772,10 +787,12 @@ fn heard_shot(queue: &[Queued], c: &Call, outrank: f32) -> bool {
 /// the event carries is one of the brain's now, `Out::learned`), its spawn-events (posted to the brain's own queue
 /// for its next step; EVT_RETURN_HOME at once as `Out::go_home`), then the draw (FUN_00054c40) with a goal whose
 /// start refuses struck out (FUN_00054bc0): NOOP consumes the event, GOAL_INVESTIGATE and GOAL_INVESTIGATE_GUARD
-/// start (`start`), any other goal (HIDE, HIDE_SLOPPY: #26 part H) is struck out as the demo has no start for it,
-/// and with every goal refused the event is dropped. A goal that started erases the one that ran (`erase`).
+/// start (`start`), GOAL_HIDE and GOAL_HIDE_SLOPPY start in play_hide.rs (#453: EVT_DEBUG1's and USER1's), any other
+/// goal is struck out as the demo has no start for it, and with every goal refused the event is dropped. A goal that
+/// started erases the one that ran (`erase`; a running GOAL_HIDE or GOAL_ALERT too).
 #[allow(clippy::too_many_arguments)]
-fn take(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: u32, leash: &goals::Leash, ev: Queued, everyone: &[follow::Lead], out: &mut Out, label: &str) {
+fn take(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: u32, leash: &goals::Leash, cover: &mut cover::Cover, ev: Queued, everyone: &[follow::Lead],
+        out: &mut Out, label: &str) {
     let Some(entry) = game.personality_entry(personality, ev.event) else { return };
     let (now, log) = (m.sim_time, log_on());
     let pop = |m: &mut Player| m.goals.alarm.queue.retain(|q| q.event != ev.event || q.subject != ev.subject);
@@ -816,6 +833,8 @@ fn take(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: u32
                 (_, _, Ok(s)) => {
                     // (the goal under it is erased, not paused: its route was replaced by the new goal's own, or stopped by the turn)
                     erase(m, &format!("the higher {} takes over", event_name(ev.event)), label);
+                    // (a running GOAL_HIDE (play_hide.rs) is ended and erased the same way)
+                    hide::erase(m, g.as_deref_mut(), label, &format!("the higher {} takes over", event_name(ev.event)));
                     // (the base goal and the walk home are given up for it, as a fight's start does: they start again after)
                     m.goals.calm_over();
                     let view = avoid::View { yaw: aim_yaw(m), ..Default::default() };
@@ -839,11 +858,27 @@ fn take(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: u32
                     refused.push(goal);
                 }
             },
+            // (GOAL_HIDE's and GOAL_HIDE_SLOPPY's start, play_hide.rs: it ends the goals it runs over itself, and sets the retry
+            // timer when it finds no point or no route)
+            hide::GOAL_HIDE | hide::GOAL_HIDE_SLOPPY => match hide::start(m, g.as_deref_mut(), cover, leash, goal, ev.event, ev.subject, ev.priority, &out.learned, everyone, label) {
+                Ok(()) => {
+                    // (the INVESTIGATE goal under it is erased too: its route was replaced by HIDE's)
+                    erase(m, "GOAL_HIDE's event outranks it", label);
+                    if let Some(q) = m.goals.alarm.queue.iter_mut().find(|q| q.event == ev.event && q.subject == ev.subject) {
+                        q.own = true;
+                    }
+                    return;
+                }
+                Err(why) => {
+                    if log {
+                        println!("t={now:.2} brain {label}: {} draws goal {goal}: refused, {why}", event_name(ev.event));
+                    }
+                    refused.push(goal);
+                }
+            },
             other => {
                 if log {
                     let (name, whose) = match other {
-                        GOAL_HIDE => ("GOAL_HIDE", " (#26 part H)"),
-                        GOAL_HIDE_SLOPPY => ("GOAL_HIDE_SLOPPY", " (#26 part H)"),
                         GOAL_TURN => ("GOAL_TURN", ""),
                         GOAL_PURSUE => ("GOAL_PURSUE", " (a contact the event made is fought, pursued, by play_goals.rs)"),
                         GOAL_FOLLOW_HOLD_BACK => ("GOAL_FOLLOW_HOLD_BACK", ""),
@@ -1076,13 +1111,14 @@ pub fn clear(u: &mut Player) {
 /// The `BF_TEST_ALARM` entries already posted, by their text (`test_hook`).
 static HOOK_DONE: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
-/// BF_TEST_ALARM=<s>,<name>[,long|death][;<s>,<name>[,long|death]...]: at s seconds (the player's clock) the level
+/// BF_TEST_ALARM=<s>,<name>[,long|death|cant][;<s>,<name>[,long|death|cant]...]: at s seconds (the player's clock) the level
 /// character whose brain is named `name` (`Brain::label`, as BF_BRAIN_LOG names it; contains, any case) posts
 /// EVT_ALARM_CLOSE_RANGE at 15 m with the controlled character's own world point as its subject, as its attack
 /// goal's start would (`call`); with `long`, EVT_ALARM_LONG_RANGE at 40 m with the controlled character as the
 /// contact, as GOAL_ALERT's start does (#389); with `death`, EVT_FRIEND_DEATH_NOISE at 15 m with the controlled
-/// character as its killer, as its death would, without the character dying: a call to stage at a moment of the
-/// test's choosing, without a fight. Run at the start of play.rs `update_player`, before the characters step.
+/// character as its killer, as its death would, without the character dying; with `cant`, EVT_DEBUG1 (93) to its own
+/// brain about the controlled character (play_hide.rs `post`, #453), as the attack goals post it for a target out of
+/// reach: a call to stage at a moment of the test's choosing, without a fight. Run at the start of play.rs `update_player`, before the characters step.
 pub fn test_hook(player: &Player, squad: &mut [Player]) {
     let Ok(spec) = std::env::var("BF_TEST_ALARM") else { return };
     let Ok(mut done) = HOOK_DONE.lock() else { return };
@@ -1099,6 +1135,7 @@ pub fn test_hook(player: &Player, squad: &mut [Player]) {
             match kind {
                 "long" => post(m, EVT_ALARM_LONG_RANGE, LONG_RADIUS, Subject::Contact(player.who()), "BF_TEST_ALARM long", &label),
                 "death" => post(m, EVT_FRIEND_DEATH_NOISE, DEATH_RADIUS, Subject::Contact(player.who()), "BF_TEST_ALARM death", &label),
+                "cant" => hide::post(m, player.who(), missile::root_point(player), "BF_TEST_ALARM cant", &label),
                 _ => {
                     let subject = player.router.own.point.map_or(Subject::None, Subject::Point);
                     post(m, EVT_ALARM_CLOSE_RANGE, CLOSE_RADIUS, subject, "BF_TEST_ALARM", &label);

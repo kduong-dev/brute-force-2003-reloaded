@@ -229,7 +229,8 @@ pub struct WorldPoint {
     /// empty", says no, and keeps nothing else of the list). 175 of the tutorial's 1070 points
     /// have it, 27 of e34's 1286. The waypoint triggers change bit 2 at run time (bf/nav.rs)
     pub state: u32,
-    /// a `<cover-point>`'s own record (`CoverPoint`, #384); None for every other kind
+    /// a `<cover-point>`'s or `<hide-point>`'s own record (`CoverPoint`: #384 for the cover points, #453 for the
+    /// hide points, which share its base); None for every other kind
     pub cover: Option<CoverPoint>,
 }
 
@@ -238,6 +239,13 @@ pub struct WorldPoint {
 /// +0x14 is FUN_000edc40 over the oriented point's FUN_000ed030 and FUN_000ecfe0). ATTACK_COVER's
 /// pick and update read it (bf_play's play_cover.rs). The tutorial has 56 cover points, e23 172,
 /// sdm_e34 102.
+///
+/// A `<hide-point>` (#453: FUN_000ebf10, vtable 0x39e958) is the same oriented point (FUN_000ebdc0 and the
+/// attribute handlers FUN_000ed030 / FUN_000ecfe0 for `ORIENTATION`, `fov-angle` and `fov-distance`) without
+/// the cover bits: its `flags` is 0 and its `fov` is the data's as it is (its vtable +0x30 is the no-op 0x50b40,
+/// where the cover point's 0xedc20 raises a value under 60 to 60). GOAL_HIDE's filter reads its facing and cone
+/// like a cover point's (bf_play's play_hide.rs). 100 hide points over 16 levels (e34 15, e16 11, e23 7, e40 5);
+/// e13 has none.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CoverPoint {
     /// `ORIENTATION` (h_0c3008e9, FUN_000ecfe0 -> FUN_000ee4d0): the nine numbers in the data's
@@ -314,24 +322,37 @@ const H_FOV_DISTANCE: u32 = 0xF21A_1C0B;
 /// The oriented point's `ORIENTATION` (0x0c3008e9, FUN_000ecfe0).
 const H_ORIENTATION: u32 = 0x0C30_08E9;
 
-/// A cover point's record from its element `e` (see `CoverPoint`): each attribute over the
-/// constructors' starts.
-fn cover_point(e: &Element) -> CoverPoint {
+/// A `<hide-point>`'s element type (its h_ff8051ee), `nav::kind::HIDE`'s (#453).
+const H_HIDE_POINT: u32 = 0x1038_C10E;
+
+/// The oriented point's three attributes of element `e` (FUN_000ecfe0 `ORIENTATION`, FUN_000ed030 `fov-angle` and
+/// `fov-distance`) over the constructor FUN_000ebdc0's starts (the identity frame, 100, 300): the frame and the two
+/// numbers as the data gives them, before any vtable's floor.
+fn oriented(e: &Element) -> ([f32; 9], f32, f32) {
     let num = |k: u32, or: f32| e.attr(k).and_then(|v| v.as_f32().or(v.as_i64().map(|i| i as f32))).unwrap_or(or);
     let o = floats(e.child(H_ORIENTATION));
     let orientation = if o.len() >= 9 { [o[0], o[1], o[2], o[3], o[4], o[5], o[6], o[7], o[8]] } else { [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0] };
+    (orientation, num(H_FOV_ANGLE, CoverPoint::FOV), num(H_FOV_DISTANCE, CoverPoint::FOV_DISTANCE))
+}
+
+/// A cover point's record from its element `e` (see `CoverPoint`): each attribute over the
+/// constructors' starts.
+fn cover_point(e: &Element) -> CoverPoint {
+    let (orientation, fov, fov_distance) = oriented(e);
     let mut flags = CoverPoint::START;
     for (bit, &k) in H_COVER_BITS.iter().enumerate() {
         if let Some(v) = e.attr(k).and_then(|v| v.as_i64()) {
             flags = if v != 0 { flags | 1 << bit } else { flags & !(1 << bit) };
         }
     }
-    CoverPoint {
-        orientation,
-        fov: num(H_FOV_ANGLE, CoverPoint::FOV).max(CoverPoint::FOV_LEAST),
-        fov_distance: num(H_FOV_DISTANCE, CoverPoint::FOV_DISTANCE),
-        flags,
-    }
+    CoverPoint { orientation, fov: fov.max(CoverPoint::FOV_LEAST), fov_distance, flags }
+}
+
+/// A hide point's record from its element `e` (#453, see `CoverPoint`): the oriented point's attributes with no
+/// floor on the fov-angle and none of the cover bits.
+fn hide_point(e: &Element) -> CoverPoint {
+    let (orientation, fov, fov_distance) = oriented(e);
+    CoverPoint { orientation, fov, fov_distance, flags: 0 }
 }
 
 impl WorldPoint {
@@ -1220,7 +1241,11 @@ impl Level {
                 radius: if (0.0..0.25).contains(&radius) { 0.3 } else { radius },
                 links: triggers::object_list(e, H_POINT_LINKS),
                 state: WorldPoint::VALID | if triggers::object_list(e, H_POINT_NO_SKIP).is_empty() { 0 } else { WorldPoint::NO_SKIP },
-                cover: (kind == H_COVER_POINT).then(|| cover_point(e)),
+                cover: match kind {
+                    H_COVER_POINT => Some(cover_point(e)),
+                    H_HIDE_POINT => Some(hide_point(e)),
+                    _ => None,
+                },
             })
         }).collect();
         // the effect objects with their own attributes (0x21c000) and their link (an empty
