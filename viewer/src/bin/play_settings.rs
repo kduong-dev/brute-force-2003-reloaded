@@ -262,6 +262,23 @@ fn frame_cap_ok(cap: &mut u32) -> Result<Option<String>, String> {
     Ok(None)
 }
 
+/// The farthest a remembered window place (`window_position`) may be from the desktop's origin, in pixels each way:
+/// no desktop is a tenth of this wide, so a place beyond it is a typo in a hand-edited file or hook (`2147483647,0`), and
+/// the sums made with a place (a title bar's point, the window's centre) stay far from the end of an `i32`. The demo's own
+/// bound (#509's re-review).
+pub const MAX_PLACE: i32 = 1_000_000;
+
+/// `window_position`'s check: each side inside `MAX_PLACE`; a place beyond it is refused, so the key keeps its earlier
+/// value (the default, none), with the reason for the warning.
+fn place_ok(place: &mut Option<(i32, i32)>) -> Result<Option<String>, String> {
+    match *place {
+        Some((x, y)) if x.unsigned_abs() > MAX_PLACE as u32 || y.unsigned_abs() > MAX_PLACE as u32 => {
+            Err(format!("{x},{y} is more than {MAX_PLACE} pixels from the desktop's origin: no desktop is that big (the demo's choice)"))
+        }
+        _ => Ok(None),
+    }
+}
+
 /// `resolution`'s check: each side at least `MIN_WINDOW`'s; a smaller one is raised, with what it did.
 fn window_ok(size: &mut (u32, u32)) -> Result<Option<String>, String> {
     let kept = (size.0.max(MIN_WINDOW.0), size.1.max(MIN_WINDOW.1));
@@ -554,8 +571,9 @@ settings! {
         /// monitor (else the window is centred on the first, with a warning: the file is left as it is) and,
         /// for a borderless or fullscreen window with `monitor` on `"auto"`, opens it on the monitor that
         /// place is on. Not read in a run that never changes its window (`BF_BACKGROUND`, `BF_CAPTURE`)
-        /// nor with `BF_WINDOW_MONITOR` set.
-        window_position: Option<(i32, i32)> = None;
+        /// nor with `BF_WINDOW_MONITOR` set. A place more than `MAX_PLACE` (1,000,000) pixels from the
+        /// origin either way is refused with a warning (a typo: no desktop is that big).
+        window_position: Option<(i32, i32)> = None, valid place_ok;
         /// Whether a frame waits for the screen's refresh: the demo's own; bevy's default
         /// (`PresentMode::Fifo`, `Window::default`'s, so a run with VSync on presents as it did before
         /// the Video tab; the ticket's "AutoVsync" is not the same: it takes `FifoRelaxed` where the
@@ -1786,8 +1804,9 @@ frame_cap = 5
     }
 
     /// The remembered window place (#509's round 2): a quoted pair "x,y" (negative on a monitor left of or above the main one),
-    /// "auto" for none, which is the default and a comment in the file; what isn't a place is refused with the reason; a
-    /// value the check changed (a number outside its range, a size below the floor) is said by the test hook as a file's is.
+    /// "auto" for none, which is the default and a comment in the file; what isn't a place is refused with the reason, and so
+    /// is one more than `MAX_PLACE` from the origin (#509's re-review); a value the check changed (a number outside its range,
+    /// a size below the floor) is said by the test hook as a file's is.
     #[test]
     fn the_remembered_window_place_is_a_quoted_pair_or_auto() {
         type Place = Option<(i32, i32)>;
@@ -1821,6 +1840,21 @@ window_position = \"-1920,40\"
         let got = read_changes("window_position=\"3,4\"@1;music=7@2", &mut said);
         assert_eq!(got.iter().map(|c| (KEYS[c.key].name, c.text.as_str())).collect::<Vec<_>>(), [("window_position", "\"3,4\""), ("music", "7")]);
         assert!(said.len() == 1 && said[0].contains("music=7@2") && said[0].contains("outside 0.0 to 1.0") && !said[0].contains("ignored"), "{said:?}");
+        // a place more than `MAX_PLACE` from the origin is refused (a typo: no desktop is that big, and a sum with `2147483647` overflows an `i32`):
+        // the edge itself is a place, the default stays for the rest, with the reason, in the file and in the hook's changes
+        for (text, kept) in [("1000000,-1000000", Some((1_000_000, -1_000_000))), ("-1000000,1000000", Some((-1_000_000, 1_000_000))), ("1000001,0", None), ("0,-1000001", None),
+                             ("2147483647,0", None), ("-2147483648,-2147483648", None)] {
+            let loaded = load_text(&format!("window_position = \"{text}\""), &[]);
+            assert_eq!(loaded.settings.window_position, kept, "{text}");
+            assert_eq!(loaded.warnings.len(), usize::from(kept.is_none()), "{text}: {:?}", loaded.warnings);
+            if kept.is_none() {
+                assert!(loaded.warnings[0].contains(text) && loaded.warnings[0].contains("1000000 pixels") && loaded.warnings[0].contains("the default stays"), "{:?}", loaded.warnings);
+            }
+        }
+        let mut said = vec![];
+        let got = read_changes("window_position=\"2147483647,0\"@1;window_position=\"5,6\"@2", &mut said);
+        assert_eq!(got.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(), ["\"5,6\""]);
+        assert!(said.len() == 1 && said[0].contains("2147483647,0") && said[0].contains("1000000 pixels") && said[0].contains("ignored"), "{said:?}");
     }
 
     /// The `place` rule: the player's file only in a player's run; any run's `BF_SETTINGS` file;
