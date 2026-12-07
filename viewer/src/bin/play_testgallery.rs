@@ -456,7 +456,8 @@ fn gallery(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, scroll: Res<
         let tool = seam.of(Panel::Gallery);
         tool.rows_of("gallery", PAGES.len(), || PAGES.iter().enumerate().map(|(k, p)| {
             let names: Vec<&str> = PICTURES.iter().filter(|q| q.page == k && !q.name.is_empty()).map(|q| q.name).collect();
-            super::editor_screen::ListRow { label: format!("{}  {}", k + 1, p.title), category: p.group.into(), detail: String::new(), keys: names.join(" ") }
+            super::editor_screen::ListRow { label: format!("{}  {}", k + 1, p.title), category: p.group.into(), detail: String::new(), keys: names.join(" "),
+                                            thumb: super::thumbs::Thumb::Icon(super::thumbs::Icon::Picture) }
         }).collect());
         tool.pick = Some(page);
         let reading = if gallery.loading.is_some() { "   (reading the libraries...)" } else { "" };

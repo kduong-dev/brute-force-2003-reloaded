@@ -834,7 +834,8 @@ fn squad_menu(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, scroll: R
         tool.rows_of("squad", rows, || squads.iter().map(|p| {
             let members: Vec<String> = p.slots.iter().flatten().map(|&k| short_name(k, &game.0)).collect();
             super::editor_screen::ListRow { label: p.name.clone(), category: "predefined squads".into(), detail: String::new(),
-                                            keys: format!("{} {} {} {}", p.place, p.library, p.aliases.join(" "), members.join(" ")) }
+                                            keys: format!("{} {} {} {}", p.place, p.library, p.aliases.join(" "), members.join(" ")),
+                                            thumb: super::thumbs::Thumb::Icon(super::thumbs::Icon::Squad) }
         }).chain(super::testtools::type_rows(&game.0, types)).collect());
         tool.pick = (rows > 0).then(|| position(menu.pick, squads.len()).min(rows - 1));
         let button = |text: String, on: bool| super::editor_screen::ToolButton { text, on };

@@ -1006,9 +1006,9 @@ fn ale_digest(mut out: ResMut<AleDigest>, particles: Query<(&AleParticle, &Globa
 pub struct FollowCamera(pub f32);
 
 /// Keeps the camera-attached effects at the camera (`FollowCamera`): the 3D camera that has no
-/// parent (bf_play's heat camera rides on the main one), its transform as this frame's Update
-/// left it.
-fn follow_camera(camera: Query<&Transform, (With<Camera3d>, Without<ChildOf>, Without<FollowCamera>)>,
+/// parent (bf_play's heat camera rides on the main one) and draws on screen (not an
+/// `OffscreenView`: the editor's thumbnails, #521), its transform as this frame's Update left it.
+fn follow_camera(camera: Query<&Transform, (With<Camera3d>, Without<ChildOf>, Without<FollowCamera>, Without<crate::scene::OffscreenView>)>,
                  mut effects: Query<(&FollowCamera, &mut Transform, &mut GlobalTransform)>) {
     let Some(eye) = camera.iter().next() else { return };
     for (follow, mut at, mut global) in &mut effects {
@@ -1737,7 +1737,7 @@ fn emit(mut commands: Commands, time: Res<Time>, fixed: Option<Res<AleClock>>, a
         mut seq: ResMut<Seq>, mut meshes: ResMut<Assets<Mesh>>,
         mut effects: Query<(Entity, &mut AleEffect, &mut GlobalTransform, &Transform, Option<&ChildOf>)>,
         parents: Query<(Ref<GlobalTransform>, &Transform, Has<ChildOf>), Without<AleEffect>>,
-        camera: Query<&GlobalTransform, (With<Camera3d>, Without<AleEffect>)>, alive: Query<&AleParticle>) {
+        camera: Query<&GlobalTransform, (With<Camera3d>, Without<AleEffect>, Without<crate::scene::OffscreenView>)>, alive: Query<&AleParticle>) {
     let Some(assets) = assets else { return };
     let dt = clock(&time, fixed);
     let eye = camera.iter().next().map(|c| c.translation());
@@ -2073,7 +2073,8 @@ fn emit(mut commands: Commands, time: Res<Time>, fixed: Option<Res<AleClock>>, a
 
 #[allow(clippy::type_complexity)]
 fn animate(mut commands: Commands, time: Res<Time>, fixed: Option<Res<AleClock>>, assets: Option<Res<AleAssets>>,
-           camera: Query<&GlobalTransform, With<Camera3d>>, owners: Query<&GlobalTransform, (With<AleEffect>, Without<AleParticle>)>,
+           camera: Query<&GlobalTransform, (With<Camera3d>, Without<crate::scene::OffscreenView>)>,
+           owners: Query<&GlobalTransform, (With<AleEffect>, Without<AleParticle>)>,
            mut lamps: ResMut<EffectLamps>,
            mut particles: Query<(Entity, &mut AleParticle, &mut Transform, Option<&mut MeshMaterial3d<StandardMaterial>>, Option<&mut Mesh3d>)>) {
     let dt = clock(&time, fixed);
@@ -2261,7 +2262,7 @@ fn place_quads(mut quads: Query<(&AleParticle, &mut GlobalTransform), With<Mesh3
 /// strip facing the camera, with the appearance's width and colour x alpha at each particle's
 /// age. A ribbon goes when its particles have.
 fn beams(mut commands: Commands, time: Res<Time>, fixed: Option<Res<AleClock>>, mut meshes: ResMut<Assets<Mesh>>,
-         camera: Query<&GlobalTransform, With<Camera3d>>, particles: Query<(&AleParticle, &Transform)>,
+         camera: Query<&GlobalTransform, (With<Camera3d>, Without<crate::scene::OffscreenView>)>, particles: Query<(&AleParticle, &Transform)>,
          effects: Query<(), With<AleEffect>>, mut strips: Query<(Entity, &mut BeamStrip, &mut MeshMaterial3d<StandardMaterial>)>) {
     let dt = clock(&time, fixed);
     let eye = camera.iter().next().map(|c| c.translation()).unwrap_or_default();

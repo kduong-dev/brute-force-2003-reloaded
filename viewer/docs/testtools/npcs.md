@@ -103,6 +103,13 @@
     ran.
   * NPCs take no pickups (medkits and fruit are the squad's).
   * Removing one takes its body; the gun it dropped, its blood and its DNA stay.
+  * **Before one is spawned, in the editor** (#521): with the NPC menu open in edit mode a
+    see-through copy of the type picked stands on the ground under the pointer, in the new NPC's
+    idle pose with its first gun, facing the way the click will spawn it (toward the controlled
+    character's stand-in, turned 15 degrees a notch by the wheel over the world or the Turn buttons;
+    the spawn faces the same way: `testtools::npc_facing`). It hides over the editor's panels and
+    goes when the menu closes or play starts. In play the menu is as before: the wheel picks, and a
+    new NPC faces the controlled character ([editor.md](../editor.md) "The NPC's see-through copy").
   * Any loaded character type can be spawned (#128). The test map's own levels define 55
     (common's squad, e01's, mp_common's deathmatch and squad deathmatch types, m02_a's and
     m09_a's); it adds the other 73 of the data's 128 from the level archives that define them

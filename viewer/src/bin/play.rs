@@ -1453,6 +1453,10 @@ mod testfx;
 mod editor;
 #[path = "play_editor_screen.rs"]
 mod editor_screen;
+#[path = "play_thumbs.rs"]
+mod thumbs;
+#[path = "play_npc_ghost.rs"]
+mod npc_ghost;
 #[path = "play_menu.rs"]
 mod menu;
 #[path = "play_briefing.rs"]

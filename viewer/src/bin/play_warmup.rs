@@ -76,10 +76,19 @@ const COVER_Z: i32 = 1000;
 
 /// What the render world tells the main one each frame (both hold the same `Arc`): the pipelines
 /// waiting (queued or being compiled), how many there are, and for how many frames in a row
-/// nothing was waiting and the total hadn't changed.
+/// nothing was waiting and the total hadn't changed. The editor's thumbnails read it too
+/// (play_thumbs.rs: a picture is done once its pipelines have compiled).
 #[derive(Resource, Clone, Default)]
-struct Probe {
+pub(super) struct Probe {
     inner: Arc<ProbeData>,
+}
+
+impl Probe {
+    /// For how many frames in a row the render world has had no pipeline waiting and no new one
+    /// (as of the last frame it ran).
+    pub(super) fn settled(&self) -> u32 {
+        self.inner.stable.load(Ordering::Relaxed)
+    }
 }
 
 /// See `Probe`.

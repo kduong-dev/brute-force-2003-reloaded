@@ -274,6 +274,11 @@ pub(super) struct Tools {
     npc_team: u8,
     npc_fight: bool,
     npc_follow: bool,
+    /// how far the next NPC is turned from facing the controlled character (rad): in edit mode the
+    /// wheel over the world and the tool's Turn buttons turn it a TURN_STEP a notch, as the object
+    /// tool's copy (#521); its see-through copy shows it (play_npc_ghost.rs). Edit mode's only: in play
+    /// the menu's NPCs face the controlled character
+    pub(super) npc_turn: f32,
     /// the NPCs spawned so far (the last one's number)
     spawned: u32,
     /// the object menu: the entry picked (into `Catalogue`) and its turn (rad)
@@ -304,6 +309,45 @@ pub(super) struct Tools {
     /// #398): Esc goes back to the menu instead of closing it, and Backspace, the demo's leave
     /// key, goes back too (`testworld::hold_back`)
     pub(super) submenu: bool,
+}
+
+impl Tools {
+    /// The NPC menu's pick (an index into `NpcList`): the type its see-through copy shows
+    /// (play_npc_ghost.rs, #521).
+    pub(super) fn npc_pick(&self) -> usize {
+        self.npc_type
+    }
+}
+
+/// The way an NPC put at `ground` faces (rad, the characters' yaw): toward the controlled character,
+/// as the NPC tool has always spawned one, turned `turn` more (`Tools::npc_turn`, #521). The spawn's
+/// and its see-through copy's (play_npc_ghost.rs), so the two face the same way.
+pub(super) fn npc_facing(player: &Player, ground: Vec3, turn: f32) -> f32 {
+    let to = player.position - Vec3::new(ground.x, ground.y - GROUND, ground.z);
+    wrap_angle((-to.x).atan2(-to.z) + turn)
+}
+
+/// A see-through copy of a model's material, the tools' ghost look (GHOST_ALPHA, a faint blue glow
+/// GHOST_GLOW, blended): the object copy's (`spawn_parts`) and the NPC copy's (play_npc_ghost.rs). An
+/// opaque surface's texture alpha is no coverage (a shine or glow mask: the medkit's is about 0, so its
+/// copy didn't show at all), so its texture is copied with its alpha made full: its colours only.
+pub(super) fn ghost_material(assets: &mut ModelAssets, mat: Handle<StandardMaterial>) -> Handle<StandardMaterial> {
+    let Some(mut m) = assets.materials.get(&mat).cloned() else { return mat };
+    if m.alpha_mode == AlphaMode::Opaque {
+        let solid = m.base_color_texture.as_ref().and_then(|t| assets.images.get(t)).cloned().and_then(|mut img| {
+            use bevy::render::render_resource::TextureFormat;
+            let four = matches!(img.texture_descriptor.format, TextureFormat::Rgba8UnormSrgb | TextureFormat::Rgba8Unorm);
+            img.data.as_mut().filter(|_| four)?.chunks_exact_mut(4).for_each(|p| p[3] = 255);
+            Some(assets.images.add(img))
+        });
+        if solid.is_some() {
+            m.base_color_texture = solid;
+        }
+    }
+    m.base_color = m.base_color.with_alpha(GHOST_ALPHA);
+    m.alpha_mode = AlphaMode::Blend;
+    m.emissive = GHOST_GLOW;
+    assets.materials.add(m)
 }
 
 /// What an object entry places (see the module's notes).
@@ -482,6 +526,13 @@ pub(super) enum Hook {
     /// a left click at this place of the window (px from its top left), on whatever of the screen
     /// is there
     EditorClick(Vec2),
+    /// the open tool's browser as a grid of pictures (Some(true)), as a list (Some(false)), or the
+    /// other of the two (None): a click on the count line's List or Grid (#521)
+    EditorGrid(Option<bool>),
+    /// the open tool's rows, as its search leaves them (only those whose category has `category`'s
+    /// text, if it's given), rendered as thumbnails into the folder `dir` once the list is in (#521,
+    /// play_thumbs.rs `Thumbs::dump`)
+    EditorThumbs { dir: String, category: Option<String> },
 }
 
 impl std::fmt::Debug for FreeCam {
@@ -885,6 +936,23 @@ fn read_hooks(map: usize) -> Vec<(f32, Hook)> {
     }
     for e in entries("BF_EDITOR_CLICK") {
         add(num(&e, 0), num(&e, 1).zip(num(&e, 2)).map(|(x, y)| Hook::EditorClick(Vec2::new(x, y))));
+    }
+    // (#521: `on` / `grid`, `off` / `list`, or nothing for the other)
+    for e in entries("BF_EDITOR_GRID") {
+        let set = match e.get(1).map(|x| x.to_ascii_lowercase()).as_deref() {
+            None | Some("") | Some("toggle") => Some(None),
+            Some("on" | "grid" | "1") => Some(Some(true)),
+            Some("off" | "list" | "0") => Some(Some(false)),
+            Some(x) => {
+                println!("test tools: BF_EDITOR_GRID: {x}? (on, off, or nothing for the other)");
+                None
+            }
+        };
+        add(num(&e, 0), set.map(Hook::EditorGrid));
+    }
+    for e in entries("BF_EDITOR_THUMBS") {
+        let category = e.get(2).filter(|c| !c.is_empty()).cloned();
+        add(num(&e, 0), e.get(1).filter(|d| !d.is_empty()).map(|d| Hook::EditorThumbs { dir: d.clone(), category }));
     }
     out.sort_by(|a, b| a.0.total_cmp(&b.0));
     out
@@ -1318,30 +1386,36 @@ struct Spawn {
 /// The NPC menu's list as the editor's screen's rows (play_editor_screen.rs `ListRow`): a squad type
 /// by its name and with no category (first, under no heading), any other by its display name under
 /// where it's defined (`CharacterType::place`), with its HP at the right and its key to search by;
-/// two of a name in one place told apart by their keys, as the menu's labels are (`npc_list`). The
-/// squad menu's types too (play_testsquad.rs).
+/// two of a name in one place told apart by their keys, as the menu's labels are (`npc_list`); each
+/// with its standing figure's thumbnail (play_thumbs.rs, #521). The squad menu's types too
+/// (play_testsquad.rs).
 pub(super) fn type_rows(game: &Game, types: &[(String, u32)]) -> Vec<super::editor_screen::ListRow> {
     types.iter().map(|(label, k)| {
         let key = format!("h_{k:08x}");
         let t = game.character_type(*k);
         let hp = t.map_or(String::new(), |t| format!("{} hp", t.hitpoints));
+        let thumb = super::thumbs::Thumb::Character(*k);
         match (squad_of(*k), t) {
             (OTHER, Some(t)) => {
                 let name = if label.ends_with(&key) { format!("{} {key}", game.type_label(*k)) } else { game.type_label(*k) };
-                super::editor_screen::ListRow { label: name, category: t.place(), detail: hp, keys: key }
+                super::editor_screen::ListRow { label: name, category: t.place(), detail: hp, keys: key, thumb }
             }
-            _ => super::editor_screen::ListRow { label: label.clone(), category: String::new(), detail: hp, keys: key },
+            _ => super::editor_screen::ListRow { label: label.clone(), category: String::new(), detail: hp, keys: key, thumb },
         }
     }).collect()
 }
 
 /// The NPC menu's settings as the editor's screen's buttons (play_editor_screen.rs `ToolButton`),
-/// each naming its key: the team (J), fight or dummy (;) and follow or stay (').
+/// each naming its key: the team (J), fight or dummy (;) and follow or stay ('); then the next NPC's
+/// turn a wheel's notch either way (TURN_STEP, #521), as the object copy's turn buttons.
 fn npc_buttons(tools: &Tools) -> Vec<super::editor_screen::ToolButton> {
     let button = |text: String, on: bool| super::editor_screen::ToolButton { text, on };
+    let deg = TURN_STEP.to_degrees();
     vec![button(format!("Team: {} (J)", side(tools.npc_team)), false),
          button(if tools.npc_fight { "Fight (;)" } else { "Dummy (;)" }.into(), tools.npc_fight),
-         button(if tools.npc_follow { "Follow (')" } else { "Stay (')" }.into(), tools.npc_follow)]
+         button(if tools.npc_follow { "Follow (')" } else { "Stay (')" }.into(), tools.npc_follow),
+         button(format!("Turn -{deg:.0} (wheel)"), false),
+         button(format!("Turn +{deg:.0} (wheel)"), false)]
 }
 
 /// The NPC menu (N: its key is the tool registry's, `editor::open_tools`) and the NPC keys (J,
@@ -1350,9 +1424,11 @@ fn npc_buttons(tools: &Tools) -> Vec<super::editor_screen::ToolButton> {
 /// editor's `Placements` (its team, behaviour and follow kept up to date there), and one removed
 /// is struck off. In edit mode its list, pick and settings are the editor's screen's too
 /// (play_editor_screen.rs `ToolLists`): a row clicked there is the pick (a click in the world
-/// spawns it), a button the setting's key.
+/// spawns it), a button the setting's key; there the wheel over the world turns the next NPC
+/// (`Tools::npc_turn`, as the object copy's wheel turns it, #521) where in play it moves the pick,
+/// and its see-through copy shows where it will stand and which way it will face (play_npc_ghost.rs).
 #[allow(clippy::too_many_arguments)]
-fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
+pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             scroll: Res<AccumulatedMouseScroll>, mut tools: ResMut<Tools>, mut player: ResMut<Player>, mut squad: ResMut<Squad>,
             mut hits: ResMut<AiHits>, script: Res<Script>, mut status: ResMut<UsePanel>, game: Res<GameData>, mut npcs: ResMut<NpcList>,
             mut placements: ResMut<super::editor::Placements>, mut nav: ResMut<super::nav::Nav>,
@@ -1374,12 +1450,23 @@ fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         Some(0) => tools.npc_team = if tools.npc_team == 0 { ENEMY_TEAM } else { 0 },
         Some(1) => tools.npc_fight = !tools.npc_fight,
         Some(2) => tools.npc_follow = !tools.npc_follow,
+        Some(3) => tools.npc_turn = wrap_angle(tools.npc_turn - TURN_STEP),
+        Some(4) => tools.npc_turn = wrap_angle(tools.npc_turn + TURN_STEP),
         _ => {}
     }
     let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
     if open {
         let step = |k: KeyCode| keys.just_pressed(k) as i32;
+        // (in edit mode the wheel turns the next NPC, as the object copy's; in play it picks)
         let wheel = if scroll.delta.y < 0.0 { 1 } else if scroll.delta.y > 0.0 { -1 } else { 0 };
+        let wheel = if tools.edit {
+            if wheel != 0 {
+                tools.npc_turn = wrap_angle(tools.npc_turn - TURN_STEP * wheel as f32);
+            }
+            0
+        } else {
+            wheel
+        };
         let d = step(KeyCode::ArrowDown) - step(KeyCode::ArrowUp) + wheel;
         tools.npc_type = (tools.npc_type as i32 + d).rem_euclid(types.len().max(1) as i32) as usize;
         menu_keys(&keys, &mut tools);
@@ -1430,9 +1517,12 @@ fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         m.position = Vec3::new(ground.x, ground.y - GROUND, ground.z);
         m.prev_xz = Vec2::new(ground.x, ground.z);
         m.fall_from = ground.y;
-        // facing the hook's bearing, else the controlled character
-        let to = player.position - m.position;
-        m.yaw = at.and_then(|a| a.2).unwrap_or((-to.x).atan2(-to.z));
+        // facing the hook's bearing, else the controlled character turned as the tool's turn says (its
+        // see-through copy's way: play_npc_ghost.rs)
+        // (the turn is edit mode's, where the copy shows it; in play an NPC faces the controlled
+        // character as it always has)
+        let turn = if tools.edit { tools.npc_turn } else { 0.0 };
+        m.yaw = at.and_then(|a| a.2).unwrap_or_else(|| npc_facing(&player, ground, turn));
         m.cam_yaw = m.yaw;
         m.face_yaw = Some(m.yaw);
         m.team = team;
@@ -1455,7 +1545,7 @@ fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         if log {
             let from = placed.as_ref().map_or(String::new(), |pl| format!(", placement h_{:08x} [{}] weapons {:?} personality h_{:08x}", pl.name, pl.archive,
                 pl.weapons.iter().map(|(w, _)| game.0.weapons.get(w).map_or(format!("h_{w:08x}"), |d| d.label.clone())).collect::<Vec<_>>(), pl.ai.personalities[0]));
-            println!("t {:.2}: NPC {id}: {label} at {ground:.2}, type h_{kind:08x}{from}", player.sim_time);
+            println!("t {:.2}: NPC {id}: {label} at {ground:.2} facing {:.0} deg, type h_{kind:08x}{from}", player.sim_time, m.yaw.to_degrees());
         }
         status.message = Some((format!("Spawned {label}"), MESSAGE_TIME));
         let thing = super::editor::Thing::Npc { id, kind, team, fight, follow, frozen, placement: placed.as_ref().map(|pl| pl.name) };
@@ -1551,7 +1641,9 @@ fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         tool.pick = Some(tools.npc_type).filter(|&i| i < types.len());
         let out = squad.0.iter().filter(|m| m.npc.is_some()).count();
         let at = aim_word(&tools);
-        tool.show(npc_buttons(&tools), format!("{out} spawned: a click in the world spawns one\nJ ; ' Delete: the NPC under {at}"));
+        // (the turn on a line of its own, as the object copy's note has it)
+        tool.show(npc_buttons(&tools), format!("turned {:.0} deg\n{out} spawned: a click in the world spawns one\nJ ; ' Delete: the NPC under {at}",
+                                               tools.npc_turn.to_degrees()));
     }
 }
 
@@ -1650,8 +1742,26 @@ fn find_entry(list: &[Entry], name: &str) -> Option<usize> {
         .or_else(|| list.iter().position(|e| e.label.to_ascii_lowercase().contains(&n)))
 }
 
+/// The model an object entry draws and the pose it's put in (`Entry::model`, `Entry::rest`): the
+/// entry of group `group` whose key (`kind_key`) is `key`. The object tool's thumbnails are made
+/// from it (play_thumbs.rs, #521).
+pub(super) fn object_model<'a>(list: &'a Catalogue, group: &str, key: u32) -> Option<(&'a WeaponModel, Quat)> {
+    list.0.iter().find(|e| e.group == group && kind_key(e.kind) == key).map(|e| (&e.model, e.rest))
+}
+
+/// The picture an object entry's row shows in the editor's browser (play_thumbs.rs, #521): its model's
+/// thumbnail, or an icon for an effect (a body's, an ALE effect's: they have no model).
+fn object_thumb(e: &Entry) -> super::thumbs::Thumb {
+    use super::thumbs::{Icon, Thumb};
+    match e.kind {
+        Kind::Body(_) => Thumb::Icon(Icon::Aura),
+        Kind::Ale(_) => Thumb::Icon(Icon::Effect),
+        k => Thumb::Object { group: e.group, key: kind_key(k) },
+    }
+}
+
 /// Spawns entry `e`'s model under `root` (its parts as modelled); `ghost`: in see-through
-/// copies of its materials, casting no shadow.
+/// copies of its materials (`ghost_material`), casting no shadow.
 fn spawn_parts(commands: &mut Commands, game: &mut Game, assets: &mut ModelAssets, e: &Entry, root: Entity, ghost: bool) {
     for part in &e.model.parts {
         let pe = commands.spawn((Transform::from_translation(part.offset).with_rotation(part.rotation), Visibility::Inherited, ChildOf(root))).id();
@@ -1660,25 +1770,7 @@ fn spawn_parts(commands: &mut Commands, game: &mut Game, assets: &mut ModelAsset
             continue;
         }
         for (mesh, mat) in bf_viewer::scene::static_meshes(game, &part.geosets, assets, true) {
-            let see_through = assets.materials.get(&mat).cloned().map(|mut m| {
-                // an opaque surface's texture alpha is no coverage (a shine or glow mask: the
-                // medkit's is about 0, so its copy didn't show at all): its colours only
-                if m.alpha_mode == AlphaMode::Opaque {
-                    let solid = m.base_color_texture.as_ref().and_then(|t| assets.images.get(t)).cloned().and_then(|mut img| {
-                        use bevy::render::render_resource::TextureFormat;
-                        let four = matches!(img.texture_descriptor.format, TextureFormat::Rgba8UnormSrgb | TextureFormat::Rgba8Unorm);
-                        img.data.as_mut().filter(|_| four)?.chunks_exact_mut(4).for_each(|p| p[3] = 255);
-                        Some(assets.images.add(img))
-                    });
-                    if solid.is_some() {
-                        m.base_color_texture = solid;
-                    }
-                }
-                m.base_color = m.base_color.with_alpha(GHOST_ALPHA);
-                m.alpha_mode = AlphaMode::Blend;
-                m.emissive = GHOST_GLOW;
-                assets.materials.add(m)
-            }).unwrap_or(mat);
+            let see_through = ghost_material(assets, mat);
             commands.spawn((Mesh3d(mesh), MeshMaterial3d(see_through), Transform::default(), NotShadowCaster, ChildOf(pe)));
         }
     }
@@ -1977,6 +2069,7 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         // (a pickup with no name is labelled by its hash after a space: `catalogue`)
         tool.rows_of("objects", n, || list.0.iter().map(|e| super::editor_screen::ListRow {
             label: e.label.trim().to_string(), category: e.group.to_string(), detail: String::new(), keys: format!("h_{:08x}", kind_key(e.kind)),
+            thumb: object_thumb(e),
         }).collect());
         tool.pick = Some(tools.object);
         let at = aim_word(&tools);
