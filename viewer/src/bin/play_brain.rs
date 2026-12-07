@@ -1533,6 +1533,12 @@ impl Brain {
     pub fn target(&self) -> Option<Who> {
         self.target
     }
+
+    /// Its personality (the placement's wingman one for a follower, else its freewill one): what the level scripts'
+    /// filters read the priorities of (play_event_filter.rs, #450).
+    pub fn personality(&self) -> u32 {
+        self.personality
+    }
 }
 
 /// Whether BF_BRAIN_LOG is set.
@@ -1661,6 +1667,12 @@ pub fn attacked(u: &mut Player, by: Who, hit: bool) {
     }
     let me = u.who();
     let knows = !u.sensor.contacts.is_empty();
+    // (a near miss is the message EVT_SHOT_AT, which the brain's handler relays to the event-triggers listening to the
+    // character first, 0x3dd57-0x3dd80: #450. A hit's EVT_DAMAGED is relayed where the damage handler runs, play_enemies.rs
+    // `damaged`)
+    if !hit && by != me {
+        alarm::relay(u, personality::EVT_SHOT_AT);
+    }
     if u.brain.is_none() {
         if by != me && u.in_squad() {
             u.command.post(if hit { personality::EVT_DAMAGED } else { personality::EVT_SHOT_AT });
@@ -1845,6 +1857,8 @@ fn first_known(m: &mut Player, b: &mut Brain, game: &Game, who: Who, how: &str) 
     if std::mem::replace(&mut b.first_known, true) {
         return;
     }
+    // (the handler relays it to the event-triggers listening to the character whatever the personality makes of it: #450)
+    alarm::relay(m, alert::EVT_FIRST_ENEMY_KNOWN);
     let entry = game.personality_entry(b.personality, alert::EVT_FIRST_ENEMY_KNOWN);
     if log_on() {
         println!("t={:.2} brain {}: EVT_FIRST_ENEMY_KNOWN (88) about {who:?}, once a life (brain+0x3c4 bit 5; {how}): {}", m.sim_time, b.label,
@@ -1854,6 +1868,28 @@ fn first_known(m: &mut Player, b: &mut Brain, game: &Game, who: Who, how: &str) 
     if let Some(e) = entry {
         alert::post(m, who, e.priority);
     }
+}
+
+/// What the rest of the brain's event heap holds this frame, noted for the level's scripts to read (`alarm::note_rest`: the base
+/// goal's EVT_BASE, the fight's EVT_ENEMY_SEEN while it knows an enemy, a walk home's and PATH_TOWARD_HOME's events, GOAL_ALERT's).
+/// `graph` finds the home point the walk home's test needs (a follower has no home area in the demo: its step never asks the
+/// leash); `homeward`: whether the personality answers EVT_PAST_HOME_AREA with the walk home (`goals::homeward`).
+fn note_heap(m: &mut Player, b: &mut Brain, graph: Option<&mut bf_viewer::bf::nav::Graph>, homeward: bool) {
+    let home = if b.follows { None } else { graph.and_then(|g| b.home_node(m, g)) };
+    let toward = home.is_some() && goals::past_home(m, &b.leash, b.home_refused, homeward);
+    alarm::note_rest(m, alert::holds(m), toward, !m.sensor.contacts.is_empty(), b.go_home);
+}
+
+/// The head of a brain's step, before any goal of its own (#450's review): what its event heap holds is noted (`note_heap`), then
+/// the scripted goals an ai-trigger pushed run (play_ai_triggers.rs `run`), their exit events reading that heap. The note comes
+/// first, ahead of the early returns of the scripted goals, the follower's wingman goal and the grenade throw, because the game's
+/// message handler queues the events whatever goal runs: a goal an ai-trigger locked only keeps the goal machine from taking them
+/// (FUN_0003abe0 at 0x3b3bc-0x3b3e1), so a contact that comes after the push is in the heap its exit event reads. `priority`: the
+/// brain's personality's priorities. `Some` while a scripted goal holds the character.
+fn script_step(m: &mut Player, b: &mut Brain, mut graph: Option<&mut bf_viewer::bf::nav::Graph>, kits: &[grenade::GrenadeKit],
+               priority: event_filter::Priorities, homeward: bool, dt: f32) -> Option<ai_triggers::Busy> {
+    note_heap(m, b, graph.as_deref_mut(), homeward);
+    ai_triggers::run(m, &mut b.cover, graph, kits, priority, &b.label, dt)
 }
 
 /// One frame of `m`'s brain, in place of the squad's AI or the test map NPC's (see the module
@@ -1884,9 +1920,12 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     hide::tick(m, dt);
     // the goals a level's ai-trigger pushed (#428, play_ai_triggers.rs): over every goal of the brain's own,
     // which wait under them (the goal machine takes no event meanwhile: their +0x88 bit 13) and start again
-    // when the last is gone. GUTTERBALL stands and fires nothing; the scripted pound is the pound's
+    // when the last is gone. GUTTERBALL stands and fires nothing; the scripted pound is the pound's. What the heap holds is
+    // noted first (`script_step`), for their exit events and the level's event-triggers, whatever goal this frame runs
     let mut graph = graph;
-    if let Some(busy) = ai_triggers::run(m, &mut b.cover, graph.as_deref_mut(), kits, &b.label, dt) {
+    let priority = event_filter::priorities(game, b.personality);
+    let homeward = goals::homeward(game, b.personality);
+    if let Some(busy) = script_step(m, &mut b, graph.as_deref_mut(), kits, &priority, homeward, dt) {
         let mut npc = m.npc.unwrap_or(testtools::Npc { id: 0, fight: true, face: m.yaw, follow: false });
         npc.face = m.yaw;
         m.npc = Some(npc);
@@ -1960,6 +1999,9 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     if known == 0 && !toward {
         fight_ended(m, &mut b.cover, graph.as_deref_mut());
     }
+    // (what the rest of its heap holds, kept for the scripts' filters to read: play_event_filter.rs; taken once already at the head
+    // of the step, `script_step`, and again here for the calls' queue, which reads the same summary: `outrank`)
+    alarm::note_rest(m, alert::holds(m), toward, known > 0, b.go_home);
     let called = alarm::run(m, graph.as_deref_mut(), game, b.personality, &b.leash, &mut b.cover, alarm::outrank(alert::holds(m), toward, known > 0, b.go_home),
                             everyone, &b.label, dt);
     b.learned.extend(called.learned);
@@ -2587,6 +2629,8 @@ const AIM_HELPER_REACH: f32 = 120.0;
 
 #[cfg(test)]
 mod tests {
+    use bf_viewer::bf::triggers::ScriptedGoal;
+
     use super::*;
 
     /// A character of the sight list standing at (`x`, `z`) on the test floor, whose floor is
@@ -2595,6 +2639,49 @@ mod tests {
         let feet = Vec3::new(x, GROUND, z);
         Seen { who: Who::Squad(i), team: 1, hips: feet + Vec3::Y, head: feet + Vec3::Y * 1.9, feet, solid: true, quick: false, target: true, alive: true, visibility: 1.0,
                stealth: 2.6 }
+    }
+
+    /// `default`'s priorities of the two events the scripted-exit tests need (personality.xml: EVT_BASE 3 at 1, EVT_ENEMY_SEEN 4 at 18).
+    fn seen_table(event: i64) -> Option<f32> {
+        match event {
+            3 => Some(1.0),
+            4 => Some(18.0),
+            _ => None,
+        }
+    }
+
+    /// #450's review: a scripted goal whose exit event is EVT_ENEMY_SEEN (4 at 18 in `default`: 21 of the campaign's 83 exit
+    /// events), pushed while the brain knows nobody, ends the frame a contact comes. The heap its exit reads follows the brain's
+    /// contacts through the head of the step (`script_step`), as the game's handler queues events whatever goal runs and a
+    /// locked goal only keeps the goal machine from taking them; with the summary frozen at the push the goal would run on.
+    #[test]
+    fn a_scripted_goal_on_enemy_seen_ends_when_a_contact_comes() {
+        let dt = 1.0 / 15.0;
+        let mut m = Player::new(3);
+        let mut b = Brain::bare(false);
+        ai_triggers::push_started(&mut m, ScriptedGoal { goal: 115, timeout: -1.0, exit_event: 4, filter: event_filter::FILTER_AT_LEAST, ..Default::default() });
+        assert!(script_step(&mut m, &mut b, None, &[], &seen_table, false, dt).is_some(), "it knows nobody: the heap's front is the base goal's 1, under 18");
+        assert!(script_step(&mut m, &mut b, None, &[], &seen_table, false, dt).is_some(), "and the next frame");
+        assert!(m.sensor.told(Who::Squad(1), Vec3::ZERO), "a contact comes after the push");
+        assert!(script_step(&mut m, &mut b, None, &[], &seen_table, false, dt).is_none(), "EVT_ENEMY_SEEN's 18 is in the heap: the exit is reached and the goal ends");
+        assert!(m.goals.script.name().is_none(), "its record is popped");
+    }
+
+    /// The summary of the rest of a brain's heap is taken at the head of every step, so it follows the contacts of a brain that
+    /// takes an early return (a follower's wingman goal) too; a contact lost leaves it again.
+    #[test]
+    fn the_heap_is_noted_at_the_head_of_every_step() {
+        let mut m = Player::new(2);
+        let mut b = Brain::bare(true);
+        let heap = |m: &Player| event_filter::heap(m, &seen_table);
+        note_heap(&mut m, &mut b, None, false);
+        assert_eq!(heap(&m).front(), Some(1.0));
+        assert!(m.sensor.told(Who::Squad(1), Vec3::ZERO));
+        note_heap(&mut m, &mut b, None, false);
+        assert_eq!(heap(&m).front(), Some(18.0), "a follower that knows a hostile holds EVT_ENEMY_SEEN");
+        m.sensor.clear();
+        note_heap(&mut m, &mut b, None, false);
+        assert_eq!(heap(&m).front(), Some(1.0));
     }
 
     /// #175: the scan takes as targets only the teams the table (0x3ffd80) makes hostile to the

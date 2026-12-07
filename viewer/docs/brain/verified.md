@@ -8,6 +8,10 @@ and take06's against their app clocks, the take09 and take08 dashes, and the reg
 GOAL_HIDE, GOAL_HIDE_SLOPPY and the event 93 (#453) are verified on [hide.md](hide.md) ("Verified"): the ticket's e13 repro,
 the staged posts on e34, and the regressions against main. No footage of the game's hide exists yet.
 
+The event-trigger filters and the scripted goals' exit events (#450) are verified on [event-filters.md](event-filters.md)
+("Verified (#450)"): e23's hearing trigger on a heard shot and not a footstep, the tutorial's event156 at main's moment, the exit
+test on e23's Supermutant in six runs, and the regressions against main.
+
 **Hearing** (#387, [hearing.md](hearing.md): its table has the takes against the demo; the recipes are [test-hooks.md](test-hooks.md)'s,
 15 fps captures with BF_HEARING_LOG and BF_ALARM_LOG, the branch against main's exe b028004). todo/387-hearing's takes, staged on e23
 with the takes' Ugly (h_eef1a370) and the other mutants made deaf and blind: **take02 / 03's rule** the same yes / no for all eight

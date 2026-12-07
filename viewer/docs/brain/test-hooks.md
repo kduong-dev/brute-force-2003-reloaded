@@ -38,10 +38,15 @@
   firing at it. `BF_BRAIN_LOG=1` also logs the post (and one kept by the cover's hook or held while
   the walk runs), the draw, the start with its route (or why it was refused) and the end (and why);
   `BF_ROUTE_LOG=1` the route's points.
-* `BF_TEST_AI_GOALS=<s>,<name>,<goal>[:<timeout>][,<goal>...][;...]` (#428): at s seconds the level character
-  whose brain is named `name` (contains, any case: BF_BRAIN_LOG's names) gets that goal list pushed as an
+* `BF_TEST_AI_GOALS=<s>,<name>,<goal>[:<timeout>][@<exit>[/<filter>][/unlock]][,<goal>...][;...]` (#428, #450): at s seconds the
+  level character whose brain is named `name` (contains, any case: BF_BRAIN_LOG's names) gets that goal list pushed as an
   ai-trigger with no settings of its own would push it (the first goal on top; each timeout -1, none, when not
   given): `BF_TEST_AI_GOALS=56,h_e4a66d22,115` has e23's Supermutant bowl a Roller ([scripted-goals.md](scripted-goals.md)).
+  `@<exit>` gives the goal the exit event `exit` (an EVT_ number) with the filter `ge` (h_08267484, the default: the front of the
+  brain's queue at least as important as the exit event), `gt`, `le`, `lt` (the other compares, read alike), `same` or `none` (the
+  queue holds the id), and `/unlock` sets the record's bit 9: `115:30@49` ends on a heard shot (48 at 13 against 49's 10) and not on
+  a footstep (52 at 9), [event-filters.md](event-filters.md) has the staging. `BF_HINT_LOG=1` and `BF_TRIGGER_LOG=1` print what the
+  event-triggers hear and refuse, with the priorities their filters read, `BF_BRAIN_LOG=1` the exit test.
   A level's own ai-trigger is fired with `BF_TRIGGER_FIRE` ([triggers/test-hooks.md](../triggers/test-hooks.md)).
 * `BF_TEST_FALLBACK_REFUSE=1` (#383): ATTACK_FALLBACK's start refuses as if the link walk found no 7 m
   way, so the entry's draw comes to its second goal, ATTACK_COVER's pick (a level's geometry rarely
