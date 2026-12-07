@@ -45,4 +45,4 @@ them):
 * [Look (the game's lighting), power-ups](look-and-power-ups.md)
 * [ALE blends (#228), particle facing (#286), the effects the triggers make](ale-blends-and-particle-facing.md)
 * [Placed effect objects (#258)](placed-effect-objects.md)
-* [Pickups, compound joints, winding, the gate and texture address modes, invisible or glowing materials, hits](objects-and-materials.md)
+* [Pickups, compound joints and the nested compounds placed through their whole joint chains (#483), winding, the gate and texture address modes, invisible or glowing materials, hits](objects-and-materials.md)

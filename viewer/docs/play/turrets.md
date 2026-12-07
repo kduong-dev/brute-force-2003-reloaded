@@ -3,7 +3,8 @@
 ### Turrets 1: the turret objects in the level (#475)
 
 `src/bin/play_turrets.rs`, `src/bf/turret.rs`, with the model in `bf/weapon.rs`
-(`WeaponModel::chained`), the break in `play_scenery.rs` and the lock in `play_reticle.rs`.
+(`WeaponModel::load`, which places every compound through its joint chain), the break in
+`play_scenery.rs` and the lock in `play_reticle.rs`.
 Read from `default.xbe` (each function is cited in the code and has a row in the
 [code map](../code-map/README.md): weapons-and-projectiles.md from `0x394548` on, hud.md's
 `FUN_000bf6d0`, other.md's `0x15a280`, damage-and-combat.md's `FUN_0015af20`) and from
@@ -31,18 +32,21 @@ hang from one another through their joints: on the base (h_12688f2d) the turning
 (h_e9f6788d, a hinge about y), on the top the gun (h_1975f964, a hinge about x: 1 m up on the
 human turret, 0.86 m up and 0.26 m forward on the Shrike's, whose top also carries a fixed head,
 h_15720569), and on the gun its twin barrels (h_087442f6, h_137d134c), on a fixed joint. Every
-other compound is placed one level deep, each part at its own joint on the base; the turrets are
-placed through their whole joint chains, as FUN_00234f90 places each part in its parent's frame
-(`WeaponModel::chained`, `chain_pose`), and their collision with them. One level deep the
-barrels stood 1 m below the gun (0.86 m below and 0.26 m behind it on the Shrike's), inside the
-base: they weren't seen. Chained, their tips are where the gun's two muzzle hardpoints are
+other compound was placed one level deep, each part at its own joint on the base; the turrets
+were the first placed through their whole joint chains, as FUN_00234f90 places each part in its
+parent's frame, and every compound is now (`WeaponModel::load`, `chain_pose`, #483), their
+collision with them. One level deep the barrels stood 1 m below the gun (0.86 m below and 0.26 m
+behind it on the Shrike's), inside the base: they weren't seen. Chained, their tips are where the
+gun's two muzzle hardpoints are
 (h_f9eed613 and h_e2e787a9 at (+-0.41, 0.97, 1.85) in the human turret's frame, (+-0.36, 0.97,
 2.19) in the Shrike's), so they lie either side of the gun. Two more checks of the chain at rest
 (the analyst's, `todo/233-campaign-turrets/rest_pose.md` §5): the game's wreck h_fe4ae5f9, one
 mesh made from the assembled turret, has the pieces its blast didn't move (the base, the stalk,
 the barrels' axle round the pivot) where the chain puts them, to under a centimetre; and #145's
 take01, from the live e05 turret's own camera, has its dome's top where the rest pose puts it,
-to 1-3 cm. Nothing else in the levels is drawn otherwise.
+to 1-3 cm. The turrets' parts stay flat in the object's frame, each posed from the whole chain
+(`ModelPart`); the other nested models, m09_b's AA gun and m08_b's dish, hang their parts under
+one another's nodes (docs/maps/objects-and-materials.md "Nested compounds", #483).
 
 **The hinges** (`TurretHinges`): the type's `rotation-object-name` and `elevation-object-name`
 parts, both at 0 (the constructor FUN_00229720 zeroes the wanted angles, FUN_00235c00 a new
@@ -116,8 +120,7 @@ point (`Reticle::aim`, where the guns aim) is the capsule's point (FUN_0015b450)
 as a turret's, where FUN_000bf7a0 takes the sight ray's hit on the candidate (FUN_000becf0's
 point, 0xbfd53-0xbfd76) when the ray meets it, and the capsule's point only when the ray meets
 nothing or by the OrgSen's shortcut (0xbfc49); the placement's `enable-targeting` isn't read
-(all 49 have it); the collision doesn't follow the hinges; other nested compounds (m09_b's AA
-gun h_0849d1d8, m08_b's h_0f478d1c) are still placed one level deep.
+(all 49 have it); the collision doesn't follow the hinges.
 
 **Order.** The systems run in a schedule of their own, `TurretUpdate` (play_turrets.rs), right
 after play_special_use.rs `SpecialUpdate` and before `PostUpdate`, chained: `find_turrets`, a

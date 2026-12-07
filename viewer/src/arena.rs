@@ -30,8 +30,9 @@
 //! object-instance>`) block until they're broken (`set_broken`), and the game objects they leave
 //! behind (the missile rack's stand) are put in from the start, blocking only once they're
 //! broken. One without a debris list dies (`set_dead`) and stays as it is. The turrets
-//! (`turret-object`, #475) are numbered with them, and their parts are placed through their whole
-//! joint chains (`WeaponModel::chained`: one level deep, the human turret's barrels stood 1 m low).
+//! (`turret-object`, #475) are numbered with them. Every object's parts are placed through their
+//! whole joint chains (`WeaponModel::load`, #483: one level deep, the human turret's barrels stood
+//! 1 m low, m09_b's AA gun's 5.4 m too far along -z and m08_b's dish's skin and struts 17 m low).
 //!
 //! A spawn-trigger's template (its h_1299668b) isn't in the world: the trigger takes it out as it
 //! links (FUN_000dfe90), so it adds nothing here. (The tutorial's Tex template put a surface
@@ -63,7 +64,6 @@ use crate::bf::character::{Game, LiquidType, H_LIQUID_OBJECT, OBJECT_GAME};
 use crate::bf::collision::{MATERIAL_ID, MATERIAL_SLIDE};
 use crate::bf::hash::h;
 use crate::bf::level::{Level, HINTER_PID};
-use crate::bf::turret::H_TURRET_OBJECT;
 use crate::bf::weapon::WeaponModel;
 use crate::level_scene::{visible, CUTOUT_TYPES};
 
@@ -999,9 +999,7 @@ impl Arena {
             if is_pickup(o.tag) || templates.contains(&o.name) || o.tag == h("character-object") {
                 continue;
             }
-            // (a turret's parts through their joint chains, at rest: `object_tris`)
-            let turret = o.tag == H_TURRET_OBJECT;
-            let tris = solid.entry(arch).or_insert_with(|| object_tris(game, arch, physics, turret));
+            let tris = solid.entry(arch).or_insert_with(|| object_tris(game, arch, physics));
             // doors in level_scene's order: any object with a sliding leaf part, or with parts
             // its clips move that an anim-trigger plays, once or looped (`spawn_level`'s test)
             let has_leaf = WeaponModel::load(game, arch).is_ok_and(|m| m.parts.iter().any(|p| p.slide_axis.is_some()));
@@ -2307,17 +2305,15 @@ fn ray_triangle(v: &[Vec3; 3], origin: Vec3, dir: Vec3) -> Option<f32> {
 }
 
 /// A placed object's triangles in its own frame (`physics_tris`, or `model_tris` on a level
-/// without collision data), its parts placed one level deep as `WeaponModel::load` places them,
-/// or with `chained` through their whole joint chains at rest (`WeaponModel::chained`: a
-/// turret's, #475).
-fn object_tris(game: &Game, arch: u32, physics: bool, chained: bool) -> Vec<([Vec3; 3], bool, u8)> {
+/// without collision data), its parts placed through their whole joint chains at rest as
+/// `WeaponModel::load` places them (a turret's, #475; the AA gun's and the dish's, #483).
+fn object_tris(game: &Game, arch: u32, physics: bool) -> Vec<([Vec3; 3], bool, u8)> {
     let Ok(m) = WeaponModel::load(game, arch) else { return vec![] };
-    let m = if chained { m.chained() } else { m };
     if physics { model_physics(game, arch, &m) } else { model_drawn(game, arch, &m) }
 }
 
 /// An archetype's collision triangles in its own frame (each part's surface, placed as the
-/// part), flagged if they belong to a part that moves as a door leaf (`leaf_part`), with their
+/// part), flagged if they belong to a part that moves as a door leaf (`leaf_parts`), with their
 /// material.
 pub fn physics_tris(game: &Game, arch: u32) -> Vec<([Vec3; 3], bool, u8)> {
     WeaponModel::load(game, arch).map_or(vec![], |m| model_physics(game, arch, &m))
@@ -2325,13 +2321,13 @@ pub fn physics_tris(game: &Game, arch: u32) -> Vec<([Vec3; 3], bool, u8)> {
 
 /// `physics_tris` of archetype `arch`'s model `m`, its parts placed as `m` has them.
 fn model_physics(game: &Game, arch: u32, m: &WeaponModel) -> Vec<([Vec3; 3], bool, u8)> {
-    let moving = crate::level_scene::animated_parts(game, arch);
+    let leaves = leaf_parts(m, &crate::level_scene::animated_parts(game, arch));
     let mut out = vec![];
-    for p in &m.parts {
+    for (p, &leaf) in m.parts.iter().zip(&leaves) {
         let Some(s) = p.physics else { continue };
         let place = Mat4::from_rotation_translation(p.rotation, p.offset);
         for (t, mat) in game.collision(s) {
-            out.push((t.map(|v| place.transform_point3(v)), leaf_part(p, &moving), mat));
+            out.push((t.map(|v| place.transform_point3(v)), leaf, mat));
         }
     }
     out
@@ -2339,31 +2335,42 @@ fn model_physics(game: &Game, arch: u32, m: &WeaponModel) -> Vec<([Vec3; 3], boo
 
 /// An archetype's drawn triangles in its own frame (cut-out and undrawn materials left out),
 /// for levels without collision data, flagged if they belong to a part that moves as a door leaf
-/// (`leaf_part`).
+/// (`leaf_parts`).
 fn model_tris(game: &Game, arch: u32) -> Vec<([Vec3; 3], bool, u8)> {
     WeaponModel::load(game, arch).map_or(vec![], |m| model_drawn(game, arch, &m))
 }
 
 /// `model_tris` of archetype `arch`'s model `m`, its parts placed as `m` has them.
 fn model_drawn(game: &Game, arch: u32, m: &WeaponModel) -> Vec<([Vec3; 3], bool, u8)> {
-    let moving = crate::level_scene::animated_parts(game, arch);
+    let leaves = leaf_parts(m, &crate::level_scene::animated_parts(game, arch));
     let mut out = vec![];
-    for p in &m.parts {
+    for (p, &leaf) in m.parts.iter().zip(&leaves) {
         let place = Mat4::from_rotation_translation(p.rotation, p.offset);
         for g in p.geosets.iter().filter(|g| !CUTOUT_TYPES.contains(&game.material_type(g.material)) && visible(game, g)) {
             for t in g.indices.chunks_exact(3) {
-                out.push(([0, 1, 2].map(|k| place.transform_point3(Vec3::from(g.positions[t[k] as usize]))), leaf_part(p, &moving), 0));
+                out.push(([0, 1, 2].map(|k| place.transform_point3(Vec3::from(g.positions[t[k] as usize]))), leaf, 0));
             }
         }
     }
     out
 }
 
-/// Whether a part moves as a door's leaf: a sliding one, or one its archetype's clips move on a
-/// transform joint or a hinge (`moving`: level_scene `animated_parts`). Its triangles stop
-/// blocking while its door is open (an object that isn't a door has no door to open).
-fn leaf_part(p: &crate::bf::weapon::WeaponPart, moving: &HashMap<u32, crate::level_scene::Animated>) -> bool {
-    p.slide_axis.is_some() || moving.contains_key(&p.name)
+/// Whether each part of `m` moves as a door's leaf (in `parts`' order): a sliding one, or one its
+/// archetype's clips move on a transform joint or a hinge (`moving`: level_scene
+/// `animated_parts`), that hangs from the model's frame (`WeaponModel::on_root`: the root part, or
+/// a part on it). Its triangles stop blocking while its door is open (an object that isn't a door
+/// has no door to open).
+///
+/// A part further down the tree (m09_b's AA gun's gun and body, on its mount; the dish's skin and
+/// struts h_ec5d3ae0, on its ribs) never is one, as when the demo didn't animate them: a door's
+/// triangles are on or off as a whole, and the arena has no collision that follows a clip's part
+/// (the turrets' neither, #477), so what hangs from a part keeps blocking where it rests.
+/// Otherwise the AA gun's gun h_e93910c4, the part the clip its anim-trigger plays moves (the
+/// body, h_087442f6, is named by no clip, and the mount's clip is never played), would be a leaf
+/// whose triangles stop blocking for good once the recoil had run past 0.6 of the clip, the tube
+/// back at rest (#483).
+fn leaf_parts(m: &WeaponModel, moving: &HashMap<u32, crate::level_scene::Animated>) -> Vec<bool> {
+    m.on_root().into_iter().zip(&m.parts).map(|(on_root, p)| on_root && (p.slide_axis.is_some() || moving.contains_key(&p.name))).collect()
 }
 
 #[cfg(test)]
@@ -2821,5 +2828,51 @@ mod tests {
         let ground = Arena::flat(0.0).ray_shot_all(Vec3::new(0.0, 2.0, 0.0), Vec3::new(0.6, -0.8, 0.0), 20.0);
         assert_eq!(ground.len(), 1);
         assert!(ground[0].terrain && (ground[0].t - 2.5).abs() < 1e-4);
+    }
+
+    /// The parts of a model of m09_b's AA gun's shape (#483): the root, a mount on a hinge on the
+    /// root, a gun on a transform joint and a body on a fixed one, both on the mount, and a door
+    /// leaf sliding on the root.
+    fn aa_gun_parts() -> WeaponModel {
+        use crate::bf::weapon::{PartJoint, WeaponPart, FIXED_JOINT, HINGE_JOINT, SLIDING_JOINT, TRANSFORM_JOINT};
+        let on = |kind: u32, parent: u32| Some(PartJoint { kind, parent, parent_point: Vec3::ZERO, child_point: Vec3::ZERO, orientation: bevy::math::Quat::IDENTITY,
+                                                           axis: Vec3::Y, limits: (f32::MIN, f32::MAX) });
+        let part = |name: u32, joint: Option<PartJoint>, slide: bool| WeaponPart {
+            name, physics: None, geosets: vec![], offset: Vec3::ZERO, rotation: bevy::math::Quat::IDENTITY, spin_axis: None,
+            slide_axis: slide.then_some(Vec3::X), joint, sphere: None,
+        };
+        WeaponModel {
+            parts: vec![
+                part(h("root"), None, false),
+                part(1, on(HINGE_JOINT, h("root")), false),
+                part(2, on(TRANSFORM_JOINT, 1), false),
+                part(3, on(FIXED_JOINT, 1), false),
+                part(4, on(SLIDING_JOINT, h("root")), true),
+            ],
+            hardpoints: HashMap::new(),
+        }
+    }
+
+    /// A door's leaves are the parts on the root that slide or that a clip moves; a part further
+    /// down the tree keeps blocking where it rests, moved by a clip or not, and a model of parts
+    /// on the root alone (every door and gate in the data) flags the same parts it always did.
+    #[test]
+    fn only_the_parts_on_the_root_are_door_leaves() {
+        use crate::level_scene::{AnimKeys, Animated};
+        let m = aa_gun_parts();
+        let moves = |name: u32| {
+            let joint = m.parts.iter().find(|p| p.name == name).and_then(|p| p.joint).unwrap();
+            (name, Animated { joint, keys: AnimKeys::Xform(vec![]), clip: 7 })
+        };
+        // (the AA gun's anim-trigger plays the gun's clip, and the mount has a clip nobody plays)
+        let moving: HashMap<u32, Animated> = [moves(1), moves(2)].into_iter().collect();
+        assert_eq!(leaf_parts(&m, &moving), vec![false, true, false, false, true]);
+        // (nothing moves: only the sliding part is a leaf)
+        assert_eq!(leaf_parts(&m, &HashMap::new()), vec![false, false, false, false, true]);
+        // (a model without its root part among its parts: the mount hangs from the model's
+        // frame, and what hangs from the mount is still down the tree)
+        let mut flat = aa_gun_parts();
+        flat.parts.remove(0);
+        assert_eq!(leaf_parts(&flat, &moving), vec![true, false, false, true]);
     }
 }
