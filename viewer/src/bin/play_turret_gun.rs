@@ -72,12 +72,16 @@
 //! the enemies woken while the turret isn't on the player's team (FUN_002299b0), Y (#479), the
 //! turret's own AI and its fire (#480), and the AI's reactions to the shots that pass them (play.rs
 //! reads the characters' shots: these aren't any). The turret's HUD (#478, play_turret_hud.rs) takes
-//! the aim's x^3 and y^3 as the sticks its rings follow, written here as 0x22acbd writes them.
+//! the aim's x^3 and y^3 as the sticks its rings follow, written here as 0x22acbd writes them, and
+//! the demo's mouse as a stick push of the same turn rate (`hud_target`).
 //!
 //! Test hooks (times are the controlled character's sim time, s): BF_TEST_RSTICK=<s>,<x>,<y>[,<hold
 //! s>][;...] pushes the right stick to (x, y) (right and up positive, -1..1, as the rig's `rstick`)
 //! from each time for its hold (1 s without one), BF_TEST_LSTICK the left; BF_TEST_RT=<s>,<pull>[,<hold
-//! s>][;...] pulls the right trigger (0..1), an entry that doesn't read skipped with a warning;
+//! s>][;...] pulls the right trigger (0..1); BF_TEST_MOUSE=<s>,<dx>,<dy>[,<hold s>][;...] moves the
+//! mouse dx, dy pixels (right and down positive) every frame from each time for its hold (1 s without
+//! one), as a captured mouse's motion, for the aim and the HUD's rings; an entry that doesn't read is
+//! skipped with a warning;
 //! BF_TEST_STICK_FRESH=1 starts the sticks never moved (the dead zone 0.432 until pushed), =0 as
 //! without it. BF_TURRET_LOG=1 logs the team change and each shot (its muzzle, the cooldown, the
 //! accuracy); =2 the gunner every frame (the controls as read, the wanted angles, the zoom). In
@@ -178,8 +182,9 @@ fn trigger_value(t: f32) -> f32 {
     (t.clamp(0.0, 1.0) * 255.0).round() * TRIGGER_BYTE
 }
 
-/// One push of a test hook (BF_TEST_LSTICK, BF_TEST_RSTICK, BF_TEST_RT): from `at` (the controlled
-/// character's sim time, s) for `hold` s, the stick at `v` (the trigger's pull in x).
+/// One push of a test hook (BF_TEST_LSTICK, BF_TEST_RSTICK, BF_TEST_RT, BF_TEST_MOUSE): from `at` (the
+/// controlled character's sim time, s) for `hold` s, the stick at `v` (the trigger's pull in x; the
+/// mouse's move in pixels a frame).
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Push {
     at: f32,
@@ -224,8 +229,8 @@ fn held(list: &[Push], now: f32) -> Vec2 {
 pub(super) struct Pad {
     left: Tracker,
     right: Tracker,
-    /// BF_TEST_LSTICK's, BF_TEST_RSTICK's and BF_TEST_RT's pushes
-    hooks: [Vec<Push>; 3],
+    /// BF_TEST_LSTICK's, BF_TEST_RSTICK's, BF_TEST_RT's and BF_TEST_MOUSE's pushes
+    hooks: [Vec<Push>; 4],
 }
 
 impl Default for Pad {
@@ -234,7 +239,7 @@ impl Default for Pad {
     fn default() -> Self {
         let fresh = std::env::var("BF_TEST_STICK_FRESH").is_ok_and(|v| v.trim() != "0");
         let t = if fresh { Tracker::FRESH } else { Tracker::CALIBRATED };
-        Pad { left: t, right: t, hooks: [pushes("BF_TEST_LSTICK", 2), pushes("BF_TEST_RSTICK", 2), pushes("BF_TEST_RT", 1)] }
+        Pad { left: t, right: t, hooks: [pushes("BF_TEST_LSTICK", 2), pushes("BF_TEST_RSTICK", 2), pushes("BF_TEST_RT", 1), pushes("BF_TEST_MOUSE", 2)] }
     }
 }
 
@@ -310,7 +315,8 @@ pub fn plugin(app: &mut App) {
 
 /// The player's controls this frame (see `Controls`): the hooks', the keys' (WASD the left stick at a
 /// full push), a game pad's sticks and right trigger, and the mouse's move and left button while
-/// it's captured (`was` too the frame before: the click that captures it doesn't fire, as in play).
+/// it's captured (`was` too the frame before: the click that captures it doesn't fire, as in play);
+/// BF_TEST_MOUSE's move is the mouse's whether it's captured or not.
 fn controls(pad: &Pad, now: f32, keys: &ButtonInput<KeyCode>, mouse: &ButtonInput<MouseButton>, motion: &AccumulatedMouseMotion,
             captured: bool, was: bool, pads: &Query<&Gamepad>) -> Controls {
     let mut left = held(&pad.hooks[0], now);
@@ -335,8 +341,24 @@ fn controls(pad: &Pad, now: f32, keys: &ButtonInput<KeyCode>, mouse: &ButtonInpu
     if captured && was && mouse.pressed(MouseButton::Left) {
         trigger = 1.0;
     }
-    let mouse = if captured { motion.delta } else { Vec2::ZERO };
+    let mouse = held(&pad.hooks[3], now) + if captured { motion.delta } else { Vec2::ZERO };
     Controls { left: left.clamp(Vec2::NEG_ONE, Vec2::ONE), right: right.clamp(Vec2::NEG_ONE, Vec2::ONE), trigger: trigger.clamp(0.0, 1.0), mouse }
+}
+
+/// The sticks the turret HUD's rings follow (play_turret_hud.rs): the game writes the aim's cubed
+/// values at 0x22acbd, `x` and `y` (the pad's, in -1..1) with `y` times the aim-invert `sign`.
+/// **The mouse is the demo's own input**, which the game's HUD has no value for: it turns the wanted
+/// angles by its pixels x `turn` (radians a pixel, `Settings::mouse_turn`) over the zoom where a
+/// stick turns them by its cubed value x dt over the zoom, so a mouse move of `mouse` pixels this
+/// frame is a stick push of `mouse` x `turn` / `dt` in those cubed units, the same turn rate. It is
+/// added to the pad's and the sum held to a full push; with the mouse still the target is the pad's,
+/// as the game's, to the bit.
+fn hud_target(x: f32, y: f32, sign: f32, mouse: Vec2, turn: f32, dt: f32) -> Vec2 {
+    if mouse == Vec2::ZERO {
+        return Vec2::new(x, y * sign);
+    }
+    let push = mouse * (turn / dt);
+    Vec2::new((x + push.x).clamp(-1.0, 1.0), (y + push.y).clamp(-1.0, 1.0) * sign)
 }
 
 /// The gunner update (FUN_0022a7c0's case 3) and the turret's weapon (0x22a1f0's FUN_0022ee30 and
@@ -384,8 +406,9 @@ pub(super) fn gunner(mut commands: Commands, mut ctl: ResMut<TurretControl>, mut
     let y = (right.y + left.y).clamp(-1.0, 1.0).powi(3);
     let sign = pause_menu::AimInvert(settings.aim_invert).sign();
     // the turret HUD's rings follow these (0x22acbd: x^3 and y^3 x the aim-invert sign, the values the
-    // wanted angles turn by, play_turret_hud.rs)
-    s.hud.target = Vec2::new(x, y * sign);
+    // wanted angles turn by, play_turret_hud.rs) and, the demo's own, the mouse's turn as a stick push
+    // of the same turn rate (the game has no mouse; with no mouse move this is the game's target)
+    s.hud.target = hud_target(x, y, sign, c.mouse, settings.mouse_turn(), dt);
     let (lo, hi) = turrets.pitch_range(&t).unwrap_or((-std::f32::consts::PI, std::f32::consts::PI));
     let pitch_to = |p: f32| turrets::wrap(p).max(lo).min(hi);
     aim.yaw = turrets::wrap(aim.yaw - x * dt / zoom);
@@ -574,5 +597,32 @@ mod tests {
         // (an entry with a word, one short or one over is skipped, the rest kept; a trailing `;` too)
         std::env::set_var("BF_TEST_T477_PUSH", "2,x,0;3,0.5;4,0.5,0,1,9;5,0,1;");
         assert_eq!(pushes("BF_TEST_T477_PUSH", 2), vec![Push { at: 5.0, hold: 1.0, v: Vec2::new(0.0, 1.0) }]);
+    }
+
+    /// The rings' sticks (`hud_target`): the pad's cubed values and the aim-invert sign alone, to the
+    /// bit, with the mouse still; the mouse's pixels x radians a pixel over dt as a push of the same turn
+    /// rate (17 px a frame at 15 Hz and 0.004 rad a pixel is a full push: 17 x 0.004 x 15 = 1.02), signed
+    /// as the wanted angles are; both added and held to a full push.
+    #[test]
+    fn the_rings_follow_the_pad_as_the_game_and_the_mouse_as_a_stick_of_its_turn_rate() {
+        let (turn, dt) = (0.004, 1.0 / 15.0);
+        for (x, y, sign) in [(0.0, 0.0, 1.0), (-0.0, -0.0, 1.0), (0.3, -0.7, 1.0), (-1.0, 1.0, -1.0), (0.125, 0.5, -1.0)] {
+            let t = hud_target(x, y, sign, Vec2::ZERO, turn, dt);
+            assert_eq!((t.x.to_bits(), t.y.to_bits()), (x.to_bits(), (y * sign).to_bits()));
+        }
+        // a mouse move alone: right and down are positive, as a stick's; the aim-invert flips y only
+        let m = hud_target(0.0, 0.0, 1.0, Vec2::new(8.5, -4.25), turn, dt);
+        assert!((m.x - 0.51).abs() < 1e-5 && (m.y + 0.255).abs() < 1e-5, "{m}");
+        let m = hud_target(0.0, 0.0, -1.0, Vec2::new(8.5, -4.25), turn, dt);
+        assert!((m.x - 0.51).abs() < 1e-5 && (m.y - 0.255).abs() < 1e-5, "{m}");
+        // the same turn rate at another frame rate: the same push (half the pixels at twice the rate)
+        let a = hud_target(0.0, 0.0, 1.0, Vec2::new(0.0, 6.0), turn, 1.0 / 30.0);
+        let b = hud_target(0.0, 0.0, 1.0, Vec2::new(0.0, 12.0), turn, 1.0 / 15.0);
+        assert!((a.y - b.y).abs() < 1e-6 && (a.y - 0.72).abs() < 1e-5);
+        // a full push and more is held to 1; the pad's and the mouse's add
+        assert_eq!(hud_target(0.0, 0.0, 1.0, Vec2::new(40.0, -40.0), turn, dt), Vec2::new(1.0, -1.0));
+        let s = hud_target(0.5, 0.0, 1.0, Vec2::new(-4.25, 0.0), turn, dt);
+        assert!((s.x - 0.245).abs() < 1e-5);
+        assert_eq!(hud_target(0.9, 0.0, 1.0, Vec2::new(8.5, 0.0), turn, dt).x, 1.0);
     }
 }

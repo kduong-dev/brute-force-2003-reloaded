@@ -290,14 +290,17 @@ const FIRST_PERSON: Row = Row {
 /// the HUD is on or off for a level as it starts (`hud::no_hud`, kept in `hud::HudOff`), so a change
 /// comes with the next level. Off hides what the description names, the widgets `no_hud` covers: the
 /// radar, the health and stamina bars, the weapon and item boxes, the messages, the cash popups, the
-/// special-use countdown ring, the targeting marker and the mission's title card (and the scope's
-/// frame). It leaves the two menus that pause the game, the Squad Command menu and the item list
-/// (the box with it), which the OFF description says.
+/// special-use countdown ring, the turret's three rings, the targeting marker and the mission's title
+/// card (and the scope's frame). It leaves the two menus that pause the game, the Squad Command menu
+/// and the item list (the box with it), and the turret's two controls lines (a hint line, which
+/// stays with the HUD off as the use prompt does: the product owner's choice at #478's review), which
+/// the OFF description says. The OFF text is three lines, which is what the box has under the rows
+/// (on a capture the frame's bottom edge is right under the third line): keep it to three.
 const HUD: Row = Row {
     label: Say::Demo("HUD:"),
     control: Control::Spinner { choices: ON_OFF, get: |s| on_off(s.hud), set: |s, i| s.hud = i == 0 },
-    about: &[Say::Demo("Show the HUD: radar, bars, weapon and item boxes, messages, cash and title card. A change comes with the next level."),
-             Say::Demo("Hide the HUD: radar, bars, weapon and item boxes, messages, cash and title card. The Squad Command menu and the item list still show. A change comes with the next level.")],
+    about: &[Say::Demo("Show the HUD: radar, bars, weapon and item boxes, messages, cash, turret rings and title card. A change comes with the next level."),
+             Say::Demo("Hide the HUD: radar, bars, weapon and item boxes, messages, cash, turret rings and title card. The Squad Command menu, item list and turret controls still show. A change comes with the next level.")],
 };
 /// Help Line (the demo's own, #510): `Settings::help_line`, the controls panel's start state, which
 /// H toggles (`Player::show_help`). The panel is the test map's (`--test`): the main game doesn't

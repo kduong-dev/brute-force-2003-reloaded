@@ -575,6 +575,10 @@ Test hooks (the times are the controlled character's sim time, s):
 * `BF_TEST_RSTICK=<s>,<x>,<y>[,<hold s>][;...]` pushes the right stick to (x, y) (right and up
   positive, -1..1) from each time for its hold (1 s without one); `BF_TEST_LSTICK` the left;
   `BF_TEST_RT=<s>,<pull>[,<hold s>][;...]` pulls the right trigger (0..1).
+* `BF_TEST_MOUSE=<s>,<dx>,<dy>[,<hold s>][;...]` (#478) moves the mouse dx, dy pixels (right and down
+  positive) every frame from each time for its hold (1 s without one), as a captured mouse's motion
+  is: it turns the aim as the mouse does in play and moves the HUD's rings (Turrets 4), with the
+  mouse captured or not.
 * `BF_TEST_STICK_FRESH=1` starts the sticks never moved (the dead zone 0.432 until pushed); `=0` is
   as without it.
 * An entry of these hooks that doesn't read (a word, a number short or over) is skipped with a
@@ -690,9 +694,10 @@ green line with a blue head (a blue dot, end on, at zoom 3).
 
 `src/bin/play_turret_hud.rs`, with `glyph_line` in `play_hints.rs` (the two glyph lines), the type's
 `ui-data` in `src/bf/turret.rs` (`TurretType::rings`, `reticle_motion`) and the gunner's stick values
-in `play_turret_gun.rs`. Read from `default.xbe` (each function is cited in the code and has a row in
-the [code map](../code-map/README.md): hud.md's FUN_000ca410, FUN_000ca4e0, 0xca980, FUN_000cade0 and
-FUN_000caec0, weapons-and-projectiles.md's FUN_0022aec0 and FUN_0022a7c0) and from
+and the mouse's (`hud_target`) in `play_turret_gun.rs`. Read from `default.xbe` (each function is
+cited in the code and has a row in the [code map](../code-map/README.md): hud.md's FUN_000ca410,
+FUN_000ca4e0, 0xca980, 0xca260, FUN_000cade0 and FUN_000caec0, weapons-and-projectiles.md's
+FUN_0022aec0 and FUN_0022a7c0, constants.md's 0x38dd38) and from
 `todo/233-campaign-turrets/leads2.md` §5, `spec2.md` §3 (take01's text, its rings and its fade),
 `spec479.md` (take38's row and its fade-out) and the takes 25-37 (the rings at a full stick).
 
@@ -702,40 +707,60 @@ its bottom, which fade in together. The game's HUD root for the session (FUN_002
 controller at +0x44) also holds the banner of the reprogram (#479) beside it; `Nodes::screen` is the
 640 x 480 unit screen that one goes into. The widget is made in the take-over's frame, drawn from the
 next, and goes with the session (`Session::hud`, `State`). It has a root of its own
-(`TurretHudRoot`: the HUD's `HudRoot` is hidden while a session runs), and isn't drawn with the HUD
-off for the level (`BF_NO_HUD`) or in the map editor's edit mode.
+(`TurretHudRoot`: the HUD's `HudRoot` is hidden while a session runs). **With the HUD off for the
+level** (`BF_NO_HUD` or the Gameplay tab's HUD OFF, `HudOff`) **the rings aren't made, as the
+crosshair isn't drawn, and the controls line stays**, as the other hint lines and the use prompt do
+(the product owner's choice at the review: the game has no switch for its HUD); the map editor's edit
+mode hides all of it.
 
 **The fade** (0xca980). The widget's alpha is -1 when made, 0 after its first update, and then rises
-by the frame's dt to 1.0: whole 1.0 s after the first frame it is drawn. The fade-out flag takes 2 dt
-a frame instead, down to 0: a dead turret sets it (0x22a86a), and so does the reprogram's Y accepted
-(0x22abea: `State::fade_out`, which #479 sets). The alpha's byte (the truncated 255 x alpha) is the
-widget's own, which every draw of its children takes as a multiplier of theirs. dt is the game's:
-under the pause it is 0 and the fade stands.
+by the frame's dt to 1.0: whole 1.0 s after the first frame it is drawn. The fade-out flag (the
+controls' +0x88 bit 1) takes 2 dt a frame instead, down to 0 (`State::fade_out`): a dead turret sets
+it (0x22a86a), and so does Y (#479's): at 0x22ac26 when the turret changes team (where the banner
+starts too, 0x22ac0b-0x22ac18, and the 2.8 s countdown, 0x22abf2) and at 0x22ac50 when it already
+is that team (a 0.5 s countdown, 0x22ac37, and no banner). 0x22abea and 0x22ac2f set something else,
+the controller's reprogramming bit (+0x40 bit 0, `Session::reprogramming`), not the flag. The alpha's
+byte (the truncated 255 x alpha) is the widget's own, which every draw of its children takes as a
+multiplier of theirs. dt is the game's: under the pause it is 0 and the fade stands.
 
 **The rings.** n is the type's ring count (`ui-data`'s h_0e6fd478, held to 3: 3 on the human turret,
 1 on the Shrike one). Ring i is a white sprite of the weapon's `reticle` texture (h_f82305d6: a
 light grey-blue quarter circle of radius 48 texels, at alpha up to 51/255), drawn four times
 mirrored as the quadrants of its box (FUN_000caec0), (1.5 - 0.5 i) x 128 units across, 192, 128 and
-64, at alpha 1.0, 0.7 and 0.4 (bytes 255, 178 and 101), centred in the 640 x 480 view. The visible
-circles are 72, 48 and 24 units in radius at 20, 14 and 8 % of the texture's colour; take01's mean
-over its 72 frames has their peaks at 70.3, 46.7 and 23.0.
+64, at alpha 1.0, 0.7 and 0.4 (bytes 255, 178 and 101), centred in the 640 x 480 view. The
+circles drawn peak at 70, 47 and 23 units from the centre, at 20, 14 and 8 % of the texture's colour:
+the texture's alpha peaks at about 46.6 of its 64 texels, 0.73 of the way from the centre to the box's
+edge (96, 64 and 32 units out). 72, 48 and 24 units are where the texture's outer edge (its 48th
+texel) falls, not the circle. take01's mean over its 72 frames has the peaks at 70.3, 46.7 and 23.0.
 
 **The motion.** On a type with `enable-reticule-motion` (h_f27b13b7: the human turret) ring i is
 moved by 8 i units x the smoothed stick, the sum truncated: the first stands, the second goes 8 units
 and the third 16 toward a full push. The smoothed sticks chase the gunner's values (x^3 and y^3 x
 the aim-invert sign, written at 0x22acbd; 0 while the turret is dead or being reprogrammed) at 2.0 a
 second without overshoot (FUN_000cade0): a full push takes 0.5 s, and so does a release. The rings
-go the way the stick does, up for a push up.
+go the way the stick does, up for a push up. **The mouse is the demo's own input** (the game has none:
+the pad path above is the game's, to the bit): a mouse turn moves the rings as a stick push of the
+same turn rate would. The mouse turns the wanted angles by its pixels x 0.004 x Mouse Sensitivity
+(`Settings::mouse_turn`) over the zoom, where a stick turns them by its cubed value x dt over the
+zoom, so m pixels in a frame are a push of m x that / dt in the cubed units, added to the pad's and
+held to a full push (`hud_target`: 16.7 px a frame at a sensitivity of 1 and 15 fps is a full one).
+With the mouse still the target is the pad's alone.
 
-**The lines.** Line 1 is the glyph of VB 36 (A) and h_0454cb4d "to disconnect"; line 2 the glyph of VB
-10 (Y) and h_ec88179e "to reprogram" for a body with System Bypass (Hawk), else h_f56469f6 "to
-self-destruct". Both are the hint lines' glyph lines (`glyph_line`: the body font at 14 points, pale
-blue over a shadow, the glyph in the icon font), 133 and 131 units wide (146 for the self-destruct).
+**The lines.** Line 1 is the glyph of VB 36 (A, the push at 0xca74f) and h_0454cb4d "to disconnect"
+(0xca77b); line 2 the glyph of VB 10 (Y, pushed at 0xca804) and h_ec88179e "to reprogram" for a body
+with System Bypass (Hawk), else h_f56469f6 "to self-destruct" (the build's text 0xca830 as the
+default, 0xca894 and 0xca8ac; the update sets it every frame, 0xcaac3 and 0xcaad1), on the type's
++0x295 byte, tested at 0xca85f and 0xcaab2. Both are the hint lines' glyph lines (`glyph_line`: the
+body font at 14 points, pale blue over a shadow, the glyph in the icon font), 133 and 131 units wide
+(146 for the self-destruct).
 The pair is centred with 25 units between, at x 175 and 333 (168 and 326 with the self-destruct), with
 their top at the safe area's bottom (FUN_000b2770: 439) less 25, the height of line 2: 414. Line 2 is
-hidden when the body has bypass and the squad's team (0) already is the turret's kept team (0xca8a6:
-nothing to reprogram); line 1 then stands at 241, a hidden line counting 0 wide with its 25 kept. The
-game's turrets are on another team at the take-over, so it shows only under `BF_TEST_TURRET_TEAM`.
+hidden when the body has bypass and the squad's team (0) already is the turret's kept team: nothing
+to reprogram (the build's rule, 0xca83a-0xca89e: the bypass test 0xca85f, the team compare
+0xca869-0xca872, the hidden bit set at 0xca87c and cleared at 0xca884 and 0xca89e); line 1 then
+stands at 241, a hidden line counting 0 wide with its 25 kept. The game's turrets are on another team
+at the take-over, so it shows only under `BF_TEST_TURRET_TEAM`. The game's update places the lines
+(0xcabc9-0xcac7d) before the rings (0xcac95-0xcad5e).
 
 **The blend** (a fit, not the game's). The console blends the stored sRGB values and Bevy's UI
 blends in linear light, which lifts a light layer over a darker picture 1.4 to 1.7 times as much. The
@@ -744,8 +769,9 @@ layers' (2.2, as the hint lines'), and the rings a scale of their tint alpha, `R
 order in the alpha, so the same at every point of the fade. Its measurement is under "Verified".
 
 **Order.** `turret_hud::update` is in `TurretUpdate` after the gunner, which writes its stick
-values, and before the slew (`BF_SCHEDULE_DUMP=1`: the one change to any schedule). Nothing is
-added to `Update`.
+values (the game's 0x22acbd, then its HUD update 0x22acd7), and before the slew (explicit:
+`.after(turret_gun::gunner).before(turrets::slew_turrets)`; `BF_SCHEDULE_DUMP=1`: the one change to
+any schedule). Nothing is added to `Update`.
 
 Test hooks (the times are the controlled character's sim time, s; the others are Turrets 2's and 3's):
 * `BF_TURRET_LOG=1` also logs the HUD made (the rings, the line widths and places) and its fade-out
@@ -757,9 +783,12 @@ Test hooks (the times are the controlled character's sim time, s; the others are
   the self-destruct line (`3,1,0`: the human turret's rings and motion) on e05, where the only user is
   Hawk and m09's consoles can't be reached yet (its opening is a cutscene). The ring count is
   required; a switch left out keeps the real value.
+* `BF_TEST_MOUSE=<s>,<dx>,<dy>[,<hold s>]` (Turrets 3's list) moves the mouse as a captured mouse
+  does, for the rings' mouse follow.
 * The rest are the existing ones: `BF_TEST_RSTICK` and `BF_TEST_LSTICK` push the sticks the rings
   follow, `BF_TEST_VB=36,<s>` presses A, `BF_TEST_HIT` and `BF_TEST_HIT_NEAR` destroy the turret,
-  `BF_NO_HUD=1` and `BF_TEST_PAUSE`.
+  `BF_NO_HUD=1` (or `BF_SETTINGS=<a file>` with `hud = false` under `[gameplay]`) and
+  `BF_TEST_PAUSE`.
 
 Verified (`BF_MUTE=1 BF_BACKGROUND=1`, fixed-step captures; the own-bypass recipe of Turrets 2 with
 the hooks below; the take-over at 10.80 s, frame 161; against main's 1b715ba and the takes):
@@ -793,6 +822,14 @@ the hooks below; the take-over at 10.80 s, frame 161; against main's 1b715ba and
     that is -13, +12 and -25, +23 px (12 and 24 expected).
   * The smoothed sticks in the log: 0.133, 0.533 and 0.933 at 12.0, 12.2 and 12.4 s for a push from
     12.0 s, 1.000 from 12.6 s; 0.867, 0.467 and 0.067 at 13.6, 13.8 and 14.0 s after the release at 13.6.
+* **The mouse follows as a stick of its turn rate** (the demo's own input; the pad's path above is
+  the game's, held to the bit by a unit test with the mouse still). `BF_TEST_MOUSE="12.0,17,0,1.6"`
+  (17 px a frame to the right; 17 x 0.004 x 15 = 1.02, a full push): the smoothed sticks are
+  `BF_TEST_RSTICK="12.0,1,0,1.6"`'s value for value (0.133, 0.267, 0.400 ... 1.000, the target
+  1.000) and the rings' centres the same, (640, 360), (651, 359) and (663, 360).
+  `BF_TEST_MOUSE="12.0,0,6,1.6"` (6 px down a frame, 6 x 0.004 x 15 = 0.36): the target 0.360, the
+  smoothed 0.133, 0.267 and 0.360 from 12.0 s, and the middle ring at (639, 362), 2 px down (8 x 0.36
+  truncated); the fit can't place the inner ring in the sky.
 * **A** (`BF_TEST_VB=36,15.0`). The HUD is on frames 163-225; the cut back to Hawk (frame 226) has
   the character's HUD and the prompt, and no turret HUD. Frames 226-239 are main's.
 * **Line 2 hidden** (`BF_TEST_TURRET_TEAM=0`): "to disconnect" alone, at x 241, as the code places it.
@@ -803,19 +840,39 @@ the hooks below; the take-over at 10.80 s, frame 161; against main's 1b715ba and
 * **The dead turret** (`BF_TEST_HIT=12.0,12.2 BF_TEST_HIT_NEAR=42.21,-58.90 BF_TURRET_LOG=2`). "HUD
   fades out (the turret is dead)" at 12.27 s, and the break and the cut at 12.33 s: the fade-out draws
   for one frame (alpha 0.867).
-* **HUD off** (`BF_NO_HUD=1`): no HUD at all, the 200 frames of the run main's.
-* **No HUD path: the same as main** (`tools/capture_diff.py frames`). The tutorial, sdm_e34 and e34,
-  120 frames each: 0 differ. The take-over run, 200 frames: 0-162 are main's, 163-199 differ only in the
-  rectangle x 424-856, y 246-658 px (the rings and the row; at most 247 of 255). With the A at 15.0
-  s: 163-225 differ the same way and 226-239 are main's. `BF_SCHEDULE_DUMP=1`: every schedule
-  but `TurretUpdate` is main's, system for system, and that has `turret_hud::update` at index 6.
+* **HUD off** (the take-over run, 200 frames, `BF_TURRET_LOG=1`: "HUD: 0 ring(s) (the HUD is off: no
+  rings), lines 133 and 131 wide, at x 175 and 333, top 414"). With `BF_NO_HUD=1` the rings are gone
+  and the row stays, as the use prompt does (frame 199: the pale-blue "[A] to disconnect" and "[Y] to
+  reprogram" over the turret's top, no ring, no crosshair). Against main's run with `BF_NO_HUD=1`,
+  frames 0-162 are the same and 163-199 differ only in x 424-856, y 626-658 px, the row (the rings'
+  rectangle is main's). A settings file with `hud = false` under `[gameplay]` (`BF_SETTINGS=<file>`,
+  no `BF_NO_HUD`) gives the same 200 frames as the hook: 0 differ. The Gameplay tab's HUD row, OFF
+  (`BF_MENU_SCREEN=options BF_MENU_PICK=2 BF_MENU_PRESS="down@0.3;down@0.6;down@0.9;down@1.2"
+  BF_MENU_SHOT=<png> BF_MENU_SHOT_FRAME=130`, a copy of that file): "Hide the HUD: radar, bars, weapon
+  and item boxes, messages, cash, / turret rings and title card. The Squad Command menu, item list and
+  / turret controls still show. A change comes with the next level." in three lines inside the box's
+  frame; ON: "Show the HUD: ..., cash, / turret rings and title card. A change comes with the next
+  level." in two.
+* **No HUD path: the same as main** (`tools/capture_diff.py frames`, the final build against
+  main's 1b715ba, the same hooks on both). The tutorial, sdm_e34 and e34, 120 frames each: 0 differ.
+  The take-over run, 200 frames: 0-162 are main's, 163-199 differ only in the rectangle x 424-856, y
+  246-658 px (the rings and the row; at most 247 of 255). With the A at 15.0 s: 163-225 differ the
+  same way and 226-239 are main's. `BF_SCHEDULE_DUMP=1` (sorted, e05): every schedule but
+  `TurretUpdate` is main's, system for system; `TurretUpdate` is main's with `turret_hud::update` at
+  index 6, between the gunner (4) and the slew (8, main's 6), and a sync point after it (7); the pose
+  and the view follow at 9 and 10 (main's 7 and 8).
 * `cargo test`: the fade (first update, 1 s in at any frame rate, 0.5 s out, the pause), the chase
   (2.0 a second, no overshoot, from either side), the rings (192, 128 and 64 units, bytes 255, 178
   and 101, 8 and 16 units of motion, the truncation, none without the motion), the lines (175, 333
-  and 414; 241 hidden; 168 and 326; the safe bottom 439), the shadow, the hook's parsing; and the
-  Shrike's `ui-data` (1 ring, no motion, a count over 3 held to it).
+  and 414; 241 hidden; 168 and 326; the safe bottom 439), the shadow, the hook's parsing, the HUD
+  off (`rings_made`: none of the rings, whatever the count), the rings' sticks (`hud_target`: the pad's
+  values to the bit with the mouse still, the mouse as a push of its turn rate, signed, summed and
+  held to 1, the same at another frame rate); and the Shrike's `ui-data` (1 ring, no motion, a count
+  over 3 held to it).
 
-What differs from the game, the demo's own: the rings' blend is a fit that depends on the picture
+What differs from the game, the demo's own: the mouse (the game has none) moves the rings as a stick
+push of its turn rate, and the HUD setting's OFF takes the rings and leaves the controls line (the
+game has no switch for its HUD); the rings' blend is a fit that depends on the picture
 (2/3 suits e05's sky and ground; a darker backdrop would want less, and the inner ring is 0.8 levels
 brighter than take01's); the A and Y glyphs' top row is 1.3 units short of the takes' (the hint lines'
 cell rect, which this takes as it is); the mission's title card shows through the session on e05
@@ -826,7 +883,8 @@ fade-out lasts one frame, the break coming the frame after its death (Turrets 2)
 * the banner "REPROGRAMMING TURRET" (class 0xfcd4cbce, FUN_000cb020 and 0xcb100) and Y itself
   (#479): the banner hangs from the same root (+0x3c), so `Nodes::screen` keeps the 640 x 480 unit
   screen for it, and `State::fade_out` is what Y's accepted press sets (the dead turret's is set
-  here);
+  here: the game sets it for Y at 0x22ac26 for a new team and 0x22ac50 for the same one, with the
+  controller's reprogramming bit, which `update` also reads);
 * the HUD of a view smaller than 600 x 400 or a split screen (the rings' base 96 and 64, the fonts 12
   and 10): the demo has one view size;
 * the widget's fade with a cutscene's letterbox (a turret run during a cutscene is no case the game

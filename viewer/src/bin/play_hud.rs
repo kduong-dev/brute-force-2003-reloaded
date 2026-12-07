@@ -1297,11 +1297,13 @@ fn hud_is_off(hook: bool, setting: bool) -> bool {
 /// starts ask it themselves (`setup_hud`: the radar, bars, weapon box and messages; the targeting
 /// marker; the title card), and `setup_hud` keeps the answer in `HudOff` for the parts that are
 /// made or drawn later in the level (the cash display's nodes at the first popup, the special-use
-/// ring at the first countdown, the scope's pass, the test map's controls panel), which read that
-/// and not the setting. Two makers don't ask it, they ask only `BF_NO_HUD`: the Squad Command menu
-/// and the item list, which are menus that pause the game, not readouts, so they draw with the HUD
-/// off by the setting (play_squad_menu.rs `spawn_menu`, play_itembox.rs `spawn_widget`; the item
-/// box beside the list follows `HudOff`).
+/// ring at the first countdown, the scope's pass, the test map's controls panel, the turret's three
+/// rings at the take-over: its two controls lines stay, like the other hint lines and the use prompt,
+/// the product owner's choice at #478's review), which read that and not the setting. Two makers
+/// don't ask it, they ask only `BF_NO_HUD`: the Squad Command menu and the item list, which are
+/// menus that pause the game, not readouts, so they draw with the HUD off by the setting
+/// (play_squad_menu.rs `spawn_menu`, play_itembox.rs `spawn_widget`; the item box beside the list
+/// follows `HudOff`).
 pub(super) fn no_hud(settings: &Settings) -> bool {
     hud_is_off(std::env::var("BF_NO_HUD").is_ok(), settings.hud)
 }

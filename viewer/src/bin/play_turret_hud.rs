@@ -13,13 +13,17 @@
 //!  - **The HUD is the only HUD** (`HudHidden::turret`, play_turret_control.rs): the character's is
 //!    away while the session runs, and this one has no `HudRoot` (it would be hidden with it). It is
 //!    made at the take-over's first frame and goes with the session (the controller's HUD root is
-//!    deleted with it). Not drawn with the HUD off for the level (`hud::HudOff`) or in the map
-//!    editor's edit mode.
+//!    deleted with it). **With the HUD off** for the level (`hud::HudOff`: `BF_NO_HUD` or the HUD
+//!    setting; the game has no switch for its HUD) the rings aren't made, as the crosshair isn't
+//!    drawn, and the controls line stays, as the hint lines and the use prompt do: the PO's choice
+//!    at #478's review. The map editor's edit mode hides all of it.
 //!  - **The fade** (0xca980): the widget's alpha is -1 at its creation; its first update sets it to
 //!    0, and every one after adds dt up to 1.0, so the HUD is whole 1.0 s after (take01: alpha 0.00
 //!    at the third video frame after the cut, then 1/60 a frame, 1.000 at frame 716, 1.07 s). The
-//!    fade-out flag (+0x88 bit 1: a dead turret, 0x22a86a; Y accepted, 0x22abea, #479) takes 2 dt
-//!    instead, 0.5 s out (take38: the row gone 0.5 s after the press). The alpha's byte (its truncated
+//!    fade-out flag (+0x88 bit 1: a dead turret, 0x22a86a; Y accepted, 0x22ac26 for a turret kept on
+//!    another team, where the banner starts too, 0x22ac0b-0x22ac18, and 0x22ac50 for one already the
+//!    squad's, with no banner: #479) takes 2 dt instead, 0.5 s out (take38: the row gone 0.5 s after
+//!    the press). The alpha's byte (its truncated
 //!    x 255) is the widget's own, which every draw of its children takes as a multiplier of theirs. The
 //!    demo's first update is the frame after the take-over, as the take's ~0.05 s says (the game's
 //!    30 Hz frames put it 1.4 of them after the cut, the demo's 15 Hz ones 1 or 2). Under a pause dt
@@ -31,31 +35,41 @@
 //!    over its texture: the turret weapon's `reticule-prefix` h_f82305d6, 64 x 64 DXT3, a quarter circle
 //!    about its corner of radius 48 texels with alpha at most 51/255 in a light grey-blue (146, 160,
 //!    181). The draw (FUN_000caec0) lays it four times mirrored as the quadrants of the sprite's box,
-//!    so the circles' radii are 72, 48 and 24 units at 20 %, 14 % and 8 % of that colour (take01's
-//!    mean over its 72 frames: peaks at 70.3, 46.7 and 23.0 units, centre the view's). The sprite
-//!    stands at x = (640 - size) / 2, y = (480 - size) / 2, whole units, plus the motion below.
+//!    so the circles drawn peak at 70, 47 and 23 units out (the alpha peak is at about 46.6 of the
+//!    texture's 64 texels; the texture's outer edge, 48 texels, is 72, 48 and 24 units out), at 20 %,
+//!    14 % and 8 % of that colour (take01's mean over its 72 frames: peaks at 70.3, 46.7 and 23.0
+//!    units, centre the view's). The sprite stands at x = (640 - size) / 2, y = (480 - size) / 2,
+//!    whole units, plus the motion below.
 //!  - **The motion** (`enable-reticule-motion`, the human turret's): ring i is moved by 8 i x the
 //!    smoothed stick, in whole units (truncated): the first ring stands, the second goes 8 units and
 //!    the third 16 toward a full push. The smoothed values (+0x78, +0x7c) chase the targets (+0x80,
 //!    +0x84) at 2.0 a second without overshoot (FUN_000cade0); the targets are the gunner update's
 //!    own x^3 and y^3 x the aim-invert sign (the values it turns the wanted angles with, so a stick
 //!    pushed up moves the rings up), and 0 while the turret is dead or being reprogrammed (0x22a8ac:
-//!    the targets start 0 and only the control case sets them).
+//!    the targets start 0 and only the control case sets them). **The mouse is the demo's own input**
+//!    (the game has none): a mouse turn moves the rings as a stick push of the same turn rate would,
+//!    the gunner adding its turn this frame over dt, in the cubed units of x^3, to the pad's target
+//!    (play_turret_gun.rs `hud_target`); with no mouse move the target is the pad's, as the game's.
 //!  - **The lines**: line 1 is the glyph of VB 36 (A) and h_0454cb4d "to disconnect"; line 2 the
 //!    glyph of VB 10 (Y) and h_ec88179e "to reprogram" when the body's type has System Bypass
-//!    (type +0x295: Hawk's, `special_use::has_action`), else h_f56469f6 "to self-destruct" (0xca77b,
-//!    0xcaac3: the text is set every update). Line 2 is hidden when the body has bypass and the
-//!    squad's team is already the turret's kept team (0xca8a6-0xca8bb: nothing to reprogram), as
-//!    the take-over saw it. Both are glyph lines of the hint lines' make (play_hints.rs
+//!    (type +0x295: Hawk's, `special_use::has_action`), else h_f56469f6 "to self-destruct" (the
+//!    build's 0xca830 default, 0xca894 and 0xca8ac; the update sets the text every frame, 0xcaac3
+//!    and 0xcaad1, on the bypass byte tested at 0xca85f and 0xcaab2). Line 2 is hidden when the body
+//!    has bypass and the squad's team is already the turret's kept team (the build, 0xca83a-0xca89e:
+//!    the bypass test 0xca85f, the team compare 0xca869-0xca872, the bit set at 0xca87c and cleared
+//!    at 0xca884 and 0xca89e: nothing to reprogram), as the take-over saw it. Both are glyph lines of
+//!    the hint lines' make (play_hints.rs
 //!    `glyph_line`): the body font at 14 points, pale blue over a shadow, the glyph in the icon font,
 //!    each as wide as its cells reach (the A line 133 units, the Y line 131 "to reprogram", 146
 //!    "to self-destruct"). The pair is centred with 25 units between ([0x3a5030]): line 1's x =
 //!    (640 - (w1 + w2 + 25)) / 2 truncated, line 2's x1 + w1 + 25 (175 and 333; 168 and 326 with the
-//!    self-destruct); a hidden line 2 counts as 0 wide but the 25 stay (241). Both stand with their top at the HUD safe area's bottom less line 2's height
-//!    (FUN_000b2770: 480 - (max(0, 480 + the safe margin 36 - 478) + 3) = 439 on a full screen), the
-//!    height of a container of a 24 unit line of text and a glyph 3 units lower and 22 tall (25),
-//!    so the top is 414; the take's baseline is at 432 and the x-height top at 422.7 (spec2 §3). The
-//!    line's alpha is the widget's, the shadow's half of it (FUN_000c99d0).
+//!    self-destruct); a hidden line 2 counts as 0 wide but the 25 stay (241). Both stand with their
+//!    top at the HUD safe area's bottom less line 2's height (FUN_000b2770: 480 - (max(0, 480 + the
+//!    safe margin 36 - 478) + 3) = 439 on a full screen), the height of a container of a 24 unit
+//!    line of text and a glyph 3 units lower and 22 tall (25), so the top is 414; the take's
+//!    baseline is at 432 and the x-height top at 422.7 (spec2 §3). The line's alpha is the widget's,
+//!    the shadow's half of it (FUN_000c99d0). The widget's update runs fade, alpha byte, line 2's
+//!    text, the chase, then the lines' places (0xcabc9-0xcac7d) and the rings' (0xcac95-0xcad5e).
 //!  - **The blend.** The console blends the stored values and Bevy's UI blends in linear light, so
 //!    an alpha is drawn on a fit: the text and glyphs take the HUD fade's power (`hud_fade::drawn_level`:
 //!    1.4), the shadow's the dark layers' (2.2: `play_hints.rs` `words`), and the rings a power of
@@ -75,7 +89,8 @@
 //! [,<bypass>]] makes the HUD with that many rings, with or without their motion, for a body with or
 //! without System Bypass (the Shrike turrets' HUD, 1 ring and none, and "to self-destruct": m09's
 //! consoles aren't reachable in the demo yet, and e05's only user is Hawk); the existing hooks
-//! (BF_TEST_RSTICK, BF_TEST_LSTICK, BF_TEST_VB, BF_TEST_HIT, BF_NO_HUD: turrets.md) drive the rest.
+//! (BF_TEST_RSTICK, BF_TEST_LSTICK, BF_TEST_MOUSE (play_turret_gun.rs: the mouse's move, for the rings'
+//! follow), BF_TEST_VB, BF_TEST_HIT, BF_NO_HUD: turrets.md) drive the rest.
 
 use bf_viewer::bf::turret::MAX_RINGS;
 
@@ -113,15 +128,17 @@ const FADE_OUT_RATE: f32 = 2.0;
 const SAFE_REF: f32 = 478.0;
 /// The safe area's edge inside the margin (FUN_000b2770: [0x39a848], 3.0).
 const SAFE_EDGE: f32 = 3.0;
-/// The A button's virtual button, VB_JUMP (FUN_000ca4e0 pushes 0x24 for line 1's glyph, 0xca4ff...).
+/// The A button's virtual button, VB_JUMP (FUN_000ca4e0 pushes 0x24 for line 1's glyph at 0xca74f).
 const VB_A: i64 = 36;
-/// The Y button's virtual button (FUN_000ca4e0 pushes 10 for line 2's).
+/// The Y button's virtual button (FUN_000ca4e0 pushes 10 for line 2's glyph at 0xca804).
 const VB_Y: i64 = 10;
 /// "to disconnect" (line 1: 0x0454cb4d).
 const S_DISCONNECT: u32 = 0x0454_CB4D;
-/// "to reprogram" (line 2 for a body with System Bypass: 0xec88179e, 0xcaac3).
+/// "to reprogram" (line 2 for a body with System Bypass: 0xec88179e, set at 0xca894 and each update at
+/// 0xcaac3).
 const S_REPROGRAM: u32 = 0xEC88_179E;
-/// "to self-destruct" (line 2 for any other body: 0xf56469f6, 0xcaad1).
+/// "to self-destruct" (line 2 for any other body: 0xf56469f6, set at 0xca830 and 0xca8ac and each update at
+/// 0xcaad1).
 const S_SELF_DESTRUCT: u32 = 0xF564_69F6;
 /// The shadow's share of a line's alpha (FUN_000c99d0: alpha x 128), as the hint lines' (play_hints.rs).
 const SHADOW_SHARE: f32 = 0.5;
@@ -143,7 +160,7 @@ const RING_TINT: f32 = 2.0 / 3.0;
 /// The HUD over the 3D view and the rest of the UI, under the menus (20): the hint lines' level.
 const HUD_Z: i32 = 1;
 
-/// The line's height, units: line 2's container (FUN_000ca260 starts it at 0 and its children's
+/// The line's height, units: line 2's container (0xca260 starts it at 0 and its children's
 /// updates grow it), a line of the 14 point body font (`briefing::LINE`, 24) and the glyph 3 units
 /// lower (`GLYPH_DROP`) and one more than the icon font's 16 point line tall (`ICON_LINE`, 22): 25.
 /// What a hidden line 2 leaves in place (its height is the text widget's own).
@@ -171,14 +188,18 @@ const QUADRANTS: [(bool, bool, f32, f32); 4] = [
 pub(super) struct State {
     /// +0x8c: the fade, -1 at the widget's creation, 0 after its first update, 0 to 1 then
     alpha: f32,
-    /// +0x88 bit 1: the fade-out flag: a dead turret (0x22a86a) or Y accepted (0x22abea, #479)
+    /// +0x88 bit 1: the fade-out flag: a dead turret (0x22a86a), or Y accepted: 0x22ac26 for a turret
+    /// kept on another team (with the 2.8 s countdown 0x22abf2 and the banner started, 0x22ac0b) and
+    /// 0x22ac50 for one already the squad's (0.5 s, no banner). The reprogramming bit those set beside
+    /// it is the controller's own (0x22abea: `Session::reprogramming`), which `update` reads as this
+    /// flag too (#479)
     pub fade_out: bool,
     /// +0x78 and +0x7c: the sticks as the rings follow them, chasing `target`
     smooth: Vec2,
     /// +0x80 and +0x84: the sticks the gunner update last gave (x^3, y^3 x the aim-invert sign, or
     /// 0 while the turret is dead or being reprogrammed: play_turret_gun.rs)
     pub target: Vec2,
-    /// line 2's hidden bit at the take-over (0xca8a6-0xca8bb): the body has System Bypass and the
+    /// line 2's hidden bit at the take-over (the build's 0xca83a-0xca89e): the body has System Bypass and the
     /// squad's team is the turret's kept team already
     second_hidden: bool,
     /// the demo's: the take-over's frame has been run (the first update, which sets the alpha to 0,
@@ -270,6 +291,12 @@ fn ring_place(i: usize, size: f32, smooth: Vec2, motion: bool) -> Vec2 {
     Vec2::new((half(SCREEN.x) + mult * smooth.x).trunc(), (half(SCREEN.y) + mult * smooth.y).trunc())
 }
 
+/// How many of the type's `rings` the HUD makes: all of them, or none with the HUD off for the level
+/// (the crosshair isn't drawn then either; the lines stay: the PO's choice at #478's review).
+fn rings_made(rings: usize, hud_off: bool) -> usize {
+    if hud_off { 0 } else { rings }
+}
+
 /// Ring `i`'s size in units (0xcacb2-0xcacdb): (1.5 - 0.5 i) x 128, truncated.
 fn ring_size(i: usize) -> f32 {
     ((RING_FIRST - RING_STEP * i as f32) * RING_BASE).trunc()
@@ -307,10 +334,11 @@ fn shadow_alpha(level: f32) -> f32 {
     1.0 - (1.0 - SHADOW_SHARE * level.clamp(0.0, 1.0)).powf(SHADOW_POWER)
 }
 
-/// The turret HUD's systems, in the turrets' schedule after the gunner update, which writes their
-/// sticks: the state stepped and the nodes made and placed.
+/// The turret HUD's systems, in the turrets' schedule right after the gunner update, which writes their
+/// sticks (the game's gunner calls the HUD's update at its end, 0x22acd7), and before the slew: the
+/// state stepped and the nodes made and placed.
 pub fn plugin(app: &mut App) {
-    app.add_systems(TurretUpdate, update.after(super::turret_gun::gunner).run_if(in_state(AppState::Playing)));
+    app.add_systems(TurretUpdate, update.after(super::turret_gun::gunner).before(super::turrets::slew_turrets).run_if(in_state(AppState::Playing)));
 }
 
 /// BF_TEST_TURRET_TEAM (see the module notes): the team the turret is put on as the player takes it
@@ -337,12 +365,13 @@ fn parse_test_hud(v: &str) -> Option<(usize, Option<bool>, Option<bool>)> {
 }
 
 /// Whether the body has System Bypass (type +0x295: `special_use::has_action`), which line 2 and its
-/// text hang on (0xca77b, 0xca8a6); BF_TEST_TURRET_HUD's third value in its place.
+/// text hang on (the bypass byte, type +0x295, tested at 0xca85f in the build and 0xcaab2 in the update);
+/// BF_TEST_TURRET_HUD's third value in its place.
 fn has_bypass(player: &Player) -> bool {
     test_hud().and_then(|t| t.2).unwrap_or_else(|| super::special_use::has_action(player, super::special_use::SA_SYSTEM_BYPASS))
 }
 
-/// Whether line 2 is hidden for a take-over (0xca8a6-0xca8bb): the body has System Bypass and the
+/// Whether line 2 is hidden for a take-over (the build's 0xca83a-0xca89e): the body has System Bypass and the
 /// squad's team already is the turret's kept team.
 pub fn second_hidden(player: &Player, kept_team: i64) -> bool {
     has_bypass(player) && kept_team == player.team as i64
@@ -350,8 +379,10 @@ pub fn second_hidden(player: &Player, kept_team: i64) -> bool {
 
 /// The HUD of the session that runs: its fade stepped by the frame's time (0 under a pause), the
 /// nodes made at the first frame and placed and tinted by the state, and cleared when no session
-/// runs. The widget's update (0xca980) goes fade, text, chase, rings, lines; the dead turret's and
-/// the reprogramming's fade-out is set first (the controller's update, 0x22a86a and 0x22abea).
+/// runs. The widget's update (0xca980) goes fade, alpha byte, line 2's text, the chase, then the lines'
+/// places (0xcabc9-0xcac7d) and the rings' (0xcac95-0xcad5e); the nodes here are placed in the other
+/// order, which shows nowhere. The dead turret's fade-out is set first (the controller's update,
+/// 0x22a86a), and the reprogramming's (Y sets the flag with its own bit, 0x22ac26 and 0x22ac50).
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn update(mut commands: Commands, time: Res<Time>, mut ctl: ResMut<TurretControl>, mut game: ResMut<GameData>, mut images: ResMut<Assets<Image>>,
           mut cache: ResMut<HudImages>, font: Option<Res<FontAtlas>>, off: Option<Res<HudOff>>, hidden: Res<HudHidden>, player: Res<Player>,
@@ -369,15 +400,17 @@ fn update(mut commands: Commands, time: Res<Time>, mut ctl: ResMut<TurretControl
     let dt = frame_dt(&time);
     let (alive, kind) = turrets.get(s.turret).map_or((false, 0), |t| (t.alive, t.kind));
     let hud = &mut s.hud;
-    // the controller's own: a dead turret or a reprogramming one takes the controls widget out
-    // (0x22a86a, 0x22abea)
+    // the controller's own: a dead turret takes the controls widget out (0x22a86a), and so does a
+    // reprogramming one (0x22ac26, 0x22ac50: Y sets the flag with the reprogramming bit)
     if !hud.fade_out && (!alive || s.reprogramming) {
         hud.fade_out = true;
         if log.is_some() {
             println!("t {:.2}: turret h_{:08x} HUD fades out ({})", player.sim_time, s.name, if alive { "reprogramming" } else { "the turret is dead" });
         }
     }
-    if hud.nodes.is_none() && !off.is_some_and(|o| o.0) {
+    // (with the HUD off for the level the rings aren't made, the lines are: the PO's choice, the module notes)
+    let hud_off = off.is_some_and(|o| o.0);
+    if hud.nodes.is_none() {
         let ty = game.0.turret_types.get(&kind).cloned().map(|mut ty| {
             if let Some((rings, motion, _)) = test_hud() {
                 ty.rings = rings;
@@ -385,7 +418,8 @@ fn update(mut commands: Commands, time: Res<Time>, mut ctl: ResMut<TurretControl
             }
             ty
         });
-        hud.nodes = ty.and_then(|ty| build(&mut commands, &mut game.0, &mut images, &mut cache, font.as_deref(), &player, hud, s.name, kind, &ty, log.is_some()));
+        hud.nodes = ty.and_then(|ty| build(&mut commands, &mut game.0, &mut images, &mut cache, font.as_deref(), &player, hud, s.name, kind, &ty,
+                                           rings_made(ty.rings, hud_off), log.is_some()));
     }
     // (the take-over's own frame makes the widget; the first update is the next one's)
     if std::mem::replace(&mut hud.built, true) {
@@ -429,12 +463,12 @@ fn update(mut commands: Commands, time: Res<Time>, mut ctl: ResMut<TurretControl
     }
 }
 
-/// The widget's nodes for the session's turret (`kind`, its type `ty`; FUN_000ca4e0): the rings the
-/// type has, then line 1 and line 2 (not a hidden one) in the places `lines_place` gives, all at
-/// alpha 0 until `update` tints them. None when the font isn't there yet.
+/// The widget's nodes for the session's turret (`kind`, its type `ty`; FUN_000ca4e0): `rings` rings
+/// (the type's, `rings_made`), then line 1 and line 2 (not a hidden one) in the places `lines_place`
+/// gives, all at alpha 0 until `update` tints them. None when the font isn't there yet.
 #[allow(clippy::too_many_arguments)]
 fn build(commands: &mut Commands, game: &mut Game, images: &mut Assets<Image>, cache: &mut HudImages, font: Option<&FontAtlas>, player: &Player,
-         state: &State, name: u32, kind: u32, ty: &bf_viewer::bf::turret::TurretType, log: bool) -> Option<Nodes> {
+         state: &State, name: u32, kind: u32, ty: &bf_viewer::bf::turret::TurretType, rings: usize, log: bool) -> Option<Nodes> {
     let font = font?.0.clone();
     let reticle = game.weapons.get(&kind).map_or(0, |w| w.reticle);
     let ring = hud::texture(game, images, cache, reticle);
@@ -450,9 +484,9 @@ fn build(commands: &mut Commands, game: &mut Game, images: &mut Assets<Image>, c
                                Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0),
                                       justify_content: JustifyContent::Center, ..default() })).id();
     let screen = commands.spawn((Node { height: Val::Percent(100.0), aspect_ratio: Some(4.0 / 3.0), ..default() }, ChildOf(root))).id();
-    let mut rings = vec![];
+    let mut made = vec![];
     if let Some(tex) = ring {
-        for i in 0..ty.rings {
+        for i in 0..rings {
             let size = ring_size(i);
             let at = ring_place(i, size, Vec2::ZERO, false);
             let quads: [Entity; 4] = std::array::from_fn(|quad| {
@@ -461,17 +495,18 @@ fn build(commands: &mut Commands, game: &mut Game, images: &mut Assets<Image>, c
                                 hud::at(at.x + dx * size * 0.5, at.y + dy * size * 0.5, size * 0.5, size * 0.5), RingQuad { ring: i, quad },
                                 ChildOf(screen))).id()
             });
-            rings.push((quads, size));
+            made.push((quads, size));
         }
     }
     for (cells, x) in [(first_cells, x1), (second_cells, x2)].into_iter().take(if state.second_hidden { 1 } else { 2 }) {
         spawn_cells(commands, screen, cells, Vec2::new(x, top), icons.as_ref(), &font);
     }
     if log {
-        println!("turret h_{:08x} HUD: {} ring(s){}, lines {w1:.0} and {w2:.0} wide{}, at x {x1} and {x2}, top {top} (bottom {bottom:.0})", name, rings.len(),
-                 if ty.reticle_motion { " that move" } else { "" }, if state.second_hidden { " (the second hidden)" } else { "" });
+        println!("turret h_{:08x} HUD: {} ring(s){}{}, lines {w1:.0} and {w2:.0} wide{}, at x {x1} and {x2}, top {top} (bottom {bottom:.0})", name, made.len(),
+                 if ty.reticle_motion && !made.is_empty() { " that move" } else { "" }, if rings < ty.rings { " (the HUD is off: no rings)" } else { "" },
+                 if state.second_hidden { " (the second hidden)" } else { "" });
     }
-    Some(Nodes { root, screen, rings, motion: ty.reticle_motion })
+    Some(Nodes { root, screen, rings: made, motion: ty.reticle_motion })
 }
 
 /// A glyph line's cells as nodes under `parent` from `corner` (units on the 640 x 480 screen): the
@@ -587,6 +622,14 @@ mod tests {
         assert_eq!(shadow_alpha(0.0), 0.0);
         assert!((shadow_alpha(1.0) - (1.0 - 0.5f32.powf(2.2))).abs() < 1e-6);
         assert!(shadow_alpha(0.5) < shadow_alpha(1.0));
+    }
+
+    /// The HUD off for the level (BF_NO_HUD or the Gameplay tab's HUD OFF) makes none of the type's
+    /// rings, whatever the count; with it on they are all made.
+    #[test]
+    fn the_hud_off_makes_no_rings_and_leaves_the_lines() {
+        assert_eq!((rings_made(3, false), rings_made(2, false), rings_made(1, false), rings_made(0, false)), (3, 2, 1, 0));
+        assert_eq!((rings_made(3, true), rings_made(1, true), rings_made(0, true)), (0, 0, 0));
     }
 
     /// BF_TEST_TURRET_HUD: the ring count held to three, the two switches optional.
