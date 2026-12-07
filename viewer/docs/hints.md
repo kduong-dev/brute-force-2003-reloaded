@@ -277,6 +277,14 @@ BF_MAP=tutorial BF_HINT_LOG=1 BF_TEST_GOTO=57.5,68.22,57.5,68.22 BF_TEST_FALL=37
   opens the co-op hint's gates too (no take shows it either way).
 * **EVT_SOUND_ENEMY_NOISE** is a stub (the game's noise sources aren't traced), and event156's
   filter h_08267484 is taken as passing.
+* **The icon cells' bottom row.** A glyph line's icon cells (`layout_width`) are the record's rects,
+  which end at row 393.17 of the icon atlas (`ICON_GLYPHS`: A to G), and Bevy's bilinear filter at
+  1.5 px a unit pulls about a third of the next row into the node's last pixel row: a faint 1 px dash
+  under the glyph (a white block under Y, +12 to +45 levels over the backdrop; the Black button's dark
+  top edge under A, -4 to -10), which the game, point-sampling at 1:1, doesn't show. The turret's
+  controls row trims it from its own cells (play_turret_hud.rs `icon_trimmed`, #478); the hint lines
+  and the use prompt still draw it, as in main (found at #478's test, not fixed there so that these
+  frames stay main's).
 * **The wall panel's hold** ("Hold [X] to activate panel.", play_usables.rs `PANEL_HOLD` 0.5 s, a
   guess left as it was; take11 needs about 0.8 s, the consoles' takes 0.4 s, which is the code's 0.3 s
   hold and a frame or two: a console's is `HOLD`, #262): the game uses a world button when the user's push-button motion

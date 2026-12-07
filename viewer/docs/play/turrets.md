@@ -578,7 +578,11 @@ Test hooks (the times are the controlled character's sim time, s):
 * `BF_TEST_MOUSE=<s>,<dx>,<dy>[,<hold s>][;...]` (#478) moves the mouse dx, dy pixels (right and down
   positive) every frame from each time for its hold (1 s without one), as a captured mouse's motion
   is: it turns the aim as the mouse does in play and moves the HUD's rings (Turrets 4), with the
-  mouse captured or not.
+  mouse captured or not. `BF_TEST_MOUSE_EVERY=<n>` delivers that move once in n frames, n times over
+  and none between: a mouse that reports less often than the frames come, a 125 Hz one under a 200 or
+  240 Hz screen (the same pixels a second, and the aim turns as far). `BF_TEST_MOUSE_WINDOW=<s>` sets
+  the seconds the rings' mouse rate is averaged over, 0 for each frame's own pixels as the rings took
+  them before the window (Turrets 4).
 * `BF_TEST_STICK_FRESH=1` starts the sticks never moved (the dead zone 0.432 until pushed); `=0` is
   as without it.
 * An entry of these hooks that doesn't read (a word, a number short or over) is skipped with a
@@ -698,8 +702,11 @@ and the mouse's (`hud_target`) in `play_turret_gun.rs`. Read from `default.xbe` 
 cited in the code and has a row in the [code map](../code-map/README.md): hud.md's FUN_000ca410,
 FUN_000ca4e0, 0xca980, 0xca260, FUN_000cade0 and FUN_000caec0, weapons-and-projectiles.md's
 FUN_0022aec0 and FUN_0022a7c0, constants.md's 0x38dd38) and from
-`todo/233-campaign-turrets/leads2.md` §5, `spec2.md` §3 (take01's text, its rings and its fade),
-`spec479.md` (take38's row and its fade-out) and the takes 25-37 (the rings at a full stick).
+`todo/233-campaign-turrets/leads2.md` §5, `spec2.md` §3 (**#145's take01**,
+`todo/145-hawk-actions/take01-E2-hawk-bypass-herself.mp4`: e05, Hawk bypassing herself and the
+turret's first view, with its text, its rings and its fade; not #233's own take01-m14, which is m14's
+turret: "take01" in this section is #145's), `spec479.md` (take38's row and its fade-out) and the
+takes 25-37 (the rings at a full stick).
 
 While the player runs a turret the character's HUD is gone (Turrets 2) and this is the only HUD: the
 controls widget, three concentric rings round the middle of the view and a row of two glyph lines at
@@ -742,9 +749,17 @@ go the way the stick does, up for a push up. **The mouse is the demo's own input
 the pad path above is the game's, to the bit): a mouse turn moves the rings as a stick push of the
 same turn rate would. The mouse turns the wanted angles by its pixels x 0.004 x Mouse Sensitivity
 (`Settings::mouse_turn`) over the zoom, where a stick turns them by its cubed value x dt over the
-zoom, so m pixels in a frame are a push of m x that / dt in the cubed units, added to the pad's and
-held to a full push (`hud_target`: 16.7 px a frame at a sensitivity of 1 and 15 fps is a full one).
-With the mouse still the target is the pad's alone.
+zoom, so a mouse turning at r pixels a second is a push of r x that in the cubed units, added to the
+pad's and held to a full push (`hud_target`: 250 px a second at a sensitivity of 1, 16.7 px a frame
+at 15 fps, is a full one). With the mouse still the target is the pad's alone, to the bit.
+**The rate is averaged over the last 50 ms of frames** (`MouseRate`, `MOUSE_WINDOW`, the demo's own
+choice): the sum of the frames' pixels over the sum of their times, or the frame alone when it is 50 ms
+or more (the captures' 66.7 ms). A frame has the mouse's pixels since the frame before, and a mouse
+reports 125 times a second (8 ms; better ones 500 or 1000) where a 144, 200 or 240 Hz screen draws every
+7, 5 or 4 ms, so many frames carry none. The chase is a fixed 2.0 a second each way, so with each
+frame's own pixels the frames with no report took the target back to the pad's and cancelled the
+frames that moved: at 125 Hz reports and the frames of a 144 Hz screen the rings ran at three quarters
+of their speed, at 200 Hz a quarter, and at 240 Hz hardly moved (the numbers are under "Verified").
 
 **The lines.** Line 1 is the glyph of VB 36 (A, the push at 0xca74f) and h_0454cb4d "to disconnect"
 (0xca77b); line 2 the glyph of VB 10 (Y, pushed at 0xca804) and h_ec88179e "to reprogram" for a body
@@ -760,7 +775,8 @@ to reprogram (the build's rule, 0xca83a-0xca89e: the bypass test 0xca85f, the te
 0xca869-0xca872, the hidden bit set at 0xca87c and cleared at 0xca884 and 0xca89e); line 1 then
 stands at 241, a hidden line counting 0 wide with its 25 kept. The game's turrets are on another team
 at the take-over, so it shows only under `BF_TEST_TURRET_TEAM`. The game's update places the lines
-(0xcabc9-0xcac7d) before the rings (0xcac95-0xcad5e).
+(0xcabc9-0xcac7d) before the rings' loop (0xcac81-0xcad83, which holds the motion test 0xcad67 and the
+step 0xcad73).
 
 **The blend** (a fit, not the game's). The console blends the stored sRGB values and Bevy's UI
 blends in linear light, which lifts a light layer over a darker picture 1.4 to 1.7 times as much. The
@@ -784,7 +800,9 @@ Test hooks (the times are the controlled character's sim time, s; the others are
   Hawk and m09's consoles can't be reached yet (its opening is a cutscene). The ring count is
   required; a switch left out keeps the real value.
 * `BF_TEST_MOUSE=<s>,<dx>,<dy>[,<hold s>]` (Turrets 3's list) moves the mouse as a captured mouse
-  does, for the rings' mouse follow.
+  does, for the rings' mouse follow; `BF_TEST_MOUSE_EVERY=<n>` makes it a mouse slower than the
+  frames, and `BF_TEST_MOUSE_WINDOW=<s>` sets the window the rings average it over (0: each frame's
+  own pixels), for a screen faster than the mouse (`BF_CAPTURE_FPS=240` makes the case).
 * The rest are the existing ones: `BF_TEST_RSTICK` and `BF_TEST_LSTICK` push the sticks the rings
   follow, `BF_TEST_VB=36,<s>` presses A, `BF_TEST_HIT` and `BF_TEST_HIT_NEAR` destroy the turret,
   `BF_NO_HUD=1` (or `BF_SETTINGS=<a file>` with `hud = false` under `[gameplay]`) and
@@ -827,9 +845,46 @@ the hooks below; the take-over at 10.80 s, frame 161; against main's 1b715ba and
   (17 px a frame to the right; 17 x 0.004 x 15 = 1.02, a full push): the smoothed sticks are
   `BF_TEST_RSTICK="12.0,1,0,1.6"`'s value for value (0.133, 0.267, 0.400 ... 1.000, the target
   1.000) and the rings' centres the same, (640, 360), (651, 359) and (663, 360).
-  `BF_TEST_MOUSE="12.0,0,6,1.6"` (6 px down a frame, 6 x 0.004 x 15 = 0.36): the target 0.360, the
-  smoothed 0.133, 0.267 and 0.360 from 12.0 s, and the middle ring at (639, 362), 2 px down (8 x 0.36
-  truncated); the fit can't place the inner ring in the sky.
+  `BF_TEST_MOUSE="12.0,0,6,1.6"` (6 mouse px down a frame, 6 x 0.004 x 15 = 0.36): the target 0.360,
+  the smoothed 0.133, 0.267 and 0.360 from 12.0 s, and the middle ring at (639, 362) on the 1280 x 720
+  frame, 2 screen px down of its rest place (640, 360). The code's move is 8 x 0.36 = 2.88 truncated
+  to 2 units, which is 3 px at 1.5 px a unit; the fit is good to about a pixel. The inner ring is
+  lost in the sky. With the 50 ms window these three runs (and the take-over run with no hook) log
+  the same gunner and HUD lines as before it, line for line, and draw the same frames: at 15 fps a
+  frame is its own window.
+* **A screen faster than the mouse** (the window, `MouseRate`). A 125 Hz mouse reporting 2 px (250 px a
+  second, a full push) through `MouseRate`, `hud_target` and the chase, in `cargo test -- --nocapture`
+  (`the_rings_follow_a_mouse_at_every_frame_rate`): the smoothed stick after a quarter of a second
+  (the full run is 0.5; 0.267 s at 15 and 30 Hz, 0.533), with the window / on each frame's own pixels:
+  15 Hz 0.533 / 0.533, 30 Hz 0.533 / 0.533, 60 Hz 0.500 / 0.500, 144 Hz 0.486 / 0.375, 200 Hz
+  0.490 / 0.130, 240 Hz 0.492 / 0.025. In the game, `BF_CAPTURE_FPS=240 BF_CAPTURE_EVERY=120
+  BF_CAPTURE_FRAMES=3600 BF_TURRET_LOG=2 BF_TEST_MOUSE="12.0,1,0,1.6" BF_TEST_MOUSE_EVERY=2` (2 px every
+  other frame, 240 px a second, a push of 0.96: a 120 Hz mouse under a 240 Hz screen): the smoothed
+  stick 0.492 at 12.25 s and 0.960 from 12.50 s, 0.668 at 13.75 s and 0 from 14.25 s after the release at
+  13.6, as with a report in every frame (no `EVERY`: 0.500, 0.960, 0.660, 0). With `BF_TEST_MOUSE_WINDOW=0`
+  (each frame's own pixels, the rings as they were) it stands at 0.008 from 12.25 s to 13.50 s while
+  the target flips between 1.000 and 0. The rings' centres (the annulus fit on the mean of the frames
+  at 12.50, 13.00 and 13.50 s): (640, 360), (650, 359) and (662, 360) with the window; (639, 360), (650,
+  359) and (663, 360) with a report in every frame; (640, 360), (639, 359) and (640, 359) without it,
+  unmoved. The code's moves for 0.96 are 7 and 15 units, 10.5 and 22.5 px.
+* **The dash under the glyphs** (the tester's finding on the 5417c52 build: a 1 px tall light dash
+  under the Y glyph, x 662-675 at y 658 px of the 1280 x 720 frame, in every frame with the row, not in
+  the takes). The icon cells' rect ends at row 393.17 of the icon atlas (h_0b630034: `ICON_GLYPHS`'
+  corners), 0.17 into row 393, which holds other art (a white block at x 113-120 under Y, the Black
+  button's dark top edge under A), and Bevy's bilinear magnification at 1.5 px a unit takes about a
+  third of that row into the node's last pixel row. The game point-samples its cells at 1:1 and shows
+  nothing. Row 658 against the mean of the rows above and below it: under Y (x 660-679) +10.2 levels
+  (up to +20.8), under A (x 424-455) -2.5 (down to -11.5) on the 5417c52 build; +0.1 (max +1.0) and +0.0
+  (min -2.8) now, main's own backdrop there (main's frames with no HUD, the same rows). The row
+  trims each icon cell to the centre of its last whole texel row, 392.5, with the node's height cut by
+  the same share and a hundredth of a unit (`icon_trimmed`, `TRIM_HAIR`; rows 391 and 392 under both cells
+  are empty, the ink ending at 390, so nothing visible is cut). The glyphs' other rows are within 2
+  levels of the 5417c52 build's. The hair is needed: the cut height is 31.9989 px at 1.5 px a unit and the
+  node's top is on half a pixel (625.5), which rounded its bottom to 657 and drew 31 rows, the glyph 3%
+  short with up to 76 levels off along its lower edge. Crops at 6 times the contrast, before and after:
+  the white dash and the dark one are gone. **The hint lines and the use prompt draw the same cells
+  with the same dash** (main's own "Press [Y] to switch weapons" has +45 on its row, the tutorial's hint
+  line); they are left as main has them (hints.md "Not done").
 * **A** (`BF_TEST_VB=36,15.0`). The HUD is on frames 163-225; the cut back to Hawk (frame 226) has
   the character's HUD and the prompt, and no turret HUD. Frames 226-239 are main's.
 * **Line 2 hidden** (`BF_TEST_TURRET_TEAM=0`): "to disconnect" alone, at x 241, as the code places it.
@@ -844,7 +899,7 @@ the hooks below; the take-over at 10.80 s, frame 161; against main's 1b715ba and
   rings), lines 133 and 131 wide, at x 175 and 333, top 414"). With `BF_NO_HUD=1` the rings are gone
   and the row stays, as the use prompt does (frame 199: the pale-blue "[A] to disconnect" and "[Y] to
   reprogram" over the turret's top, no ring, no crosshair). Against main's run with `BF_NO_HUD=1`,
-  frames 0-162 are the same and 163-199 differ only in x 424-856, y 626-658 px, the row (the rings'
+  frames 0-162 are the same and 163-199 differ only in x 424-856, y 626-656 px, the row (the rings'
   rectangle is main's). A settings file with `hud = false` under `[gameplay]` (`BF_SETTINGS=<file>`,
   no `BF_NO_HUD`) gives the same 200 frames as the hook: 0 differ. The Gameplay tab's HUD row, OFF
   (`BF_MENU_SCREEN=options BF_MENU_PICK=2 BF_MENU_PRESS="down@0.3;down@0.6;down@0.9;down@1.2"
@@ -856,7 +911,7 @@ the hooks below; the take-over at 10.80 s, frame 161; against main's 1b715ba and
 * **No HUD path: the same as main** (`tools/capture_diff.py frames`, the final build against
   main's 1b715ba, the same hooks on both). The tutorial, sdm_e34 and e34, 120 frames each: 0 differ.
   The take-over run, 200 frames: 0-162 are main's, 163-199 differ only in the rectangle x 424-856, y
-  246-658 px (the rings and the row; at most 247 of 255). With the A at 15.0 s: 163-225 differ the
+  246-656 px (the rings and the row; at most 247 of 255). With the A at 15.0 s: 163-225 differ the
   same way and 226-239 are main's. `BF_SCHEDULE_DUMP=1` (sorted, e05): every schedule but
   `TurretUpdate` is main's, system for system; `TurretUpdate` is main's with `turret_hud::update` at
   index 6, between the gunner (4) and the slew (8, main's 6), and a sync point after it (7); the pose
@@ -867,17 +922,22 @@ the hooks below; the take-over at 10.80 s, frame 161; against main's 1b715ba and
   and 414; 241 hidden; 168 and 326; the safe bottom 439), the shadow, the hook's parsing, the HUD
   off (`rings_made`: none of the rings, whatever the count), the rings' sticks (`hud_target`: the pad's
   values to the bit with the mouse still, the mouse as a push of its turn rate, signed, summed and
-  held to 1, the same at another frame rate); and the Shrike's `ui-data` (1 ring, no motion, a count
-  over 3 held to it).
+  held to 1), the mouse's rate over 50 ms (`MouseRate`: a mouse moving every other frame reads one
+  rate on the frames with and without a move, still for a window it reads exactly 0 and the pad's
+  value to the bit, a 15 fps frame is its own window, a window of 0 is each frame alone), the rings
+  under a 125 Hz mouse at six frame rates, an icon cell's trim (`icon_trimmed`); and the Shrike's
+  `ui-data` (1 ring, no motion, a count over 3 held to it).
 
 What differs from the game, the demo's own: the mouse (the game has none) moves the rings as a stick
-push of its turn rate, and the HUD setting's OFF takes the rings and leaves the controls line (the
-game has no switch for its HUD); the rings' blend is a fit that depends on the picture
-(2/3 suits e05's sky and ground; a darker backdrop would want less, and the inner ring is 0.8 levels
-brighter than take01's); the A and Y glyphs' top row is 1.3 units short of the takes' (the hint lines'
-cell rect, which this takes as it is); the mission's title card shows through the session on e05
-(the recipe starts the level at the console, inside the card's 16 s: Turrets 2); and a dead turret's
-fade-out lasts one frame, the break coming the frame after its death (Turrets 2).
+push of its turn rate, averaged over the last 50 ms of frames; the icon cells of the row end 0.67
+texel short of the record's (the bilinear filter's dash, above); the HUD setting's OFF takes the
+rings and leaves the controls line (the game has no switch for its HUD); the rings' blend is a fit
+that depends on the picture (2/3 suits e05's sky and ground; a darker backdrop would want less, and
+the inner ring is 0.8 levels brighter than take01's); the A and Y glyphs' top row is 1.3 units short
+of the takes' (the hint lines' cell rect, which this takes as it is); the mission's title card shows
+through the session on e05 (the recipe starts the level at the console, inside the card's 16 s:
+Turrets 2); and a dead turret's fade-out lasts one frame, the break coming the frame after its death
+(Turrets 2).
 
 **Not here:**
 * the banner "REPROGRAMMING TURRET" (class 0xfcd4cbce, FUN_000cb020 and 0xcb100) and Y itself

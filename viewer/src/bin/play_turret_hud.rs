@@ -6,9 +6,11 @@
 //! 0x029b8e6d, vtable 0x39f15c), the stick chase FUN_000cade0, the rings' draw FUN_000caec0, the
 //! glyph lines (FUN_000c9d70, FUN_000c9f40, FUN_000ca000: the hint lines', play_hints.rs) and the
 //! gunner update FUN_0022a7c0, which writes the widget's stick targets and sets its fade-out.
-//! Sources: todo/233-campaign-turrets/leads2.md §5, spec2.md §3 (take01's text and ring: the place,
-//! the colours, the 1.0 s fade, the rings' radii), spec479.md (take38's row and its fade-out) and
-//! the takes 25-37 (the rings at full stick); docs/play/turrets.md has the checks.
+//! Sources: todo/233-campaign-turrets/leads2.md §5, spec2.md §3 (**#145's take01**,
+//! todo/145-hawk-actions/take01-E2-hawk-bypass-herself.mp4: e05, Hawk bypassing herself, then the turret's
+//! first view, whose text and ring give the place, the colours, the 1.0 s fade and the rings' radii; not
+//! #233's own take01-m14, which is m14's turret; "take01" below is #145's), spec479.md (take38's row and
+//! its fade-out) and the takes 25-37 (the rings at full stick); docs/play/turrets.md has the checks.
 //!
 //!  - **The HUD is the only HUD** (`HudHidden::turret`, play_turret_control.rs): the character's is
 //!    away while the session runs, and this one has no `HudRoot` (it would be hidden with it). It is
@@ -48,8 +50,10 @@
 //!    pushed up moves the rings up), and 0 while the turret is dead or being reprogrammed (0x22a8ac:
 //!    the targets start 0 and only the control case sets them). **The mouse is the demo's own input**
 //!    (the game has none): a mouse turn moves the rings as a stick push of the same turn rate would,
-//!    the gunner adding its turn this frame over dt, in the cubed units of x^3, to the pad's target
-//!    (play_turret_gun.rs `hud_target`); with no mouse move the target is the pad's, as the game's.
+//!    the gunner adding the mouse's rate in the cubed units of x^3 (its pixels a second, averaged over
+//!    the last 50 ms of frames so that a screen faster than the mouse's reports doesn't stall the
+//!    chase) to the pad's target (play_turret_gun.rs `MouseRate`, `hud_target`); with the mouse still
+//!    the target is the pad's, as the game's, to the bit.
 //!  - **The lines**: line 1 is the glyph of VB 36 (A) and h_0454cb4d "to disconnect"; line 2 the
 //!    glyph of VB 10 (Y) and h_ec88179e "to reprogram" when the body's type has System Bypass
 //!    (type +0x295: Hawk's, `special_use::has_action`), else h_f56469f6 "to self-destruct" (the
@@ -68,8 +72,11 @@
 //!    safe margin 36 - 478) + 3) = 439 on a full screen), the height of a container of a 24 unit
 //!    line of text and a glyph 3 units lower and 22 tall (25), so the top is 414; the take's
 //!    baseline is at 432 and the x-height top at 422.7 (spec2 §3). The line's alpha is the widget's,
-//!    the shadow's half of it (FUN_000c99d0). The widget's update runs fade, alpha byte, line 2's
-//!    text, the chase, then the lines' places (0xcabc9-0xcac7d) and the rings' (0xcac95-0xcad5e).
+//!    the shadow's half of it (FUN_000c99d0). The icon cells are drawn 0.67 texel short of the
+//!    record's rects at the bottom (`icon_trimmed`: the demo's, for the bilinear filter's dash under
+//!    the glyphs). The widget's update runs fade, alpha byte, line 2's text, the chase, then the
+//!    lines' places (0xcabc9-0xcac7d) and the rings' loop (0xcac81-0xcad83: the motion test 0xcad67,
+//!    the step 0xcad73).
 //!  - **The blend.** The console blends the stored values and Bevy's UI blends in linear light, so
 //!    an alpha is drawn on a fit: the text and glyphs take the HUD fade's power (`hud_fade::drawn_level`:
 //!    1.4), the shadow's the dark layers' (2.2: `play_hints.rs` `words`), and the rings a power of
@@ -89,8 +96,9 @@
 //! [,<bypass>]] makes the HUD with that many rings, with or without their motion, for a body with or
 //! without System Bypass (the Shrike turrets' HUD, 1 ring and none, and "to self-destruct": m09's
 //! consoles aren't reachable in the demo yet, and e05's only user is Hawk); the existing hooks
-//! (BF_TEST_RSTICK, BF_TEST_LSTICK, BF_TEST_MOUSE (play_turret_gun.rs: the mouse's move, for the rings'
-//! follow), BF_TEST_VB, BF_TEST_HIT, BF_NO_HUD: turrets.md) drive the rest.
+//! (BF_TEST_RSTICK, BF_TEST_LSTICK, BF_TEST_MOUSE, BF_TEST_MOUSE_EVERY and BF_TEST_MOUSE_WINDOW
+//! (play_turret_gun.rs: the mouse's move, for the rings' follow, as a slower mouse, and over another
+//! window), BF_TEST_VB, BF_TEST_HIT, BF_NO_HUD: turrets.md) drive the rest.
 
 use bf_viewer::bf::turret::MAX_RINGS;
 
@@ -380,8 +388,8 @@ pub fn second_hidden(player: &Player, kept_team: i64) -> bool {
 /// The HUD of the session that runs: its fade stepped by the frame's time (0 under a pause), the
 /// nodes made at the first frame and placed and tinted by the state, and cleared when no session
 /// runs. The widget's update (0xca980) goes fade, alpha byte, line 2's text, the chase, then the lines'
-/// places (0xcabc9-0xcac7d) and the rings' (0xcac95-0xcad5e); the nodes here are placed in the other
-/// order, which shows nowhere. The dead turret's fade-out is set first (the controller's update,
+/// places (0xcabc9-0xcac7d) and the rings' loop (0xcac81-0xcad83); the nodes here are placed in the
+/// other order, which shows nowhere. The dead turret's fade-out is set first (the controller's update,
 /// 0x22a86a), and the reprogramming's (Y sets the flag with its own bit, 0x22ac26 and 0x22ac50).
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn update(mut commands: Commands, time: Res<Time>, mut ctl: ResMut<TurretControl>, mut game: ResMut<GameData>, mut images: ResMut<Assets<Image>>,
@@ -509,15 +517,48 @@ fn build(commands: &mut Commands, game: &mut Game, images: &mut Assets<Image>, c
     Some(Nodes { root, screen, rings: made, motion: ty.reticle_motion })
 }
 
+/// An icon cell's atlas rect and node size with the bottom taken back to the centre of its last whole
+/// texel row, the node's height cut by the same share so the glyph keeps its scale. **The demo's
+/// fix, no part of the game**, for a dash the tester found under the Y glyph of the turret's row: the
+/// record's icon cells end at fractional rows (the A to G ones at 393.17, `ICON_GLYPHS` in
+/// play_hints.rs) and the game point-samples them 1:1, so it never draws a texel past the cell. Bevy
+/// filters the 1.5 px a unit magnification bilinearly, which takes about a third of row 393 into the
+/// node's last pixel row, and that row holds other art under the first row of cells: a white block under
+/// Y (a 12 px wide dash 12 to 20 levels lighter than the backdrop at 1280 x 720), the Black button's
+/// dark top edge under A (4 to 10 darker). Rows 391 and 392 under both are empty (the ink ends at row
+/// 390; read from the atlas, h_0b630034 through tools/tex_tool.py), so the cut loses nothing: the
+/// last sample lies between them. A rect already ending on a centre, or too short to cut, stays.
+/// The node's height is a hair over the share (`TRIM_HAIR`). The hint lines (`play_hints.rs`) draw the
+/// same cells without this and show the same dash; that is the lines' own and left as main has it
+/// (found, reported with #478).
+fn icon_trimmed(rect: Rect, size: Vec2) -> (Rect, Vec2) {
+    let bottom = (rect.max.y - 0.5).floor() + 0.5;
+    if bottom <= rect.min.y || bottom >= rect.max.y {
+        return (rect, size);
+    }
+    let share = (bottom - rect.min.y) / (rect.max.y - rect.min.y);
+    (Rect::new(rect.min.x, rect.min.y, rect.max.x, bottom), Vec2::new(size.x, size.y * share + TRIM_HAIR))
+}
+
+/// What `icon_trimmed` adds to a trimmed node's height, in units. **The demo's own**, measured at
+/// 1280 x 720: Y's cut height is 21.3326 units, 31.9989 px at 1.5 px a unit, and a node whose top is
+/// on half a pixel (the turret row's is 625.5 px) has its edges rounded to whole pixels, so its bottom,
+/// 657.4989, went to 657 and the cell drew 31 rows over its 21.41 texels where the cut means 32 (the
+/// glyph 3% short, its lower edge a pixel up, up to 76 levels off the old render along it). A hundredth
+/// of a unit, 0.015 px, puts the bottom on the right side of the half pixel and changes nothing else.
+const TRIM_HAIR: f32 = 0.01;
+
 /// A glyph line's cells as nodes under `parent` from `corner` (units on the 640 x 480 screen): the
-/// icon font's from `icons`, the body font's from `font`, each at alpha 0 until `update` tints it.
+/// icon font's from `icons` (their bottoms trimmed, `icon_trimmed`), the body font's from `font`, each
+/// at alpha 0 until `update` tints it.
 fn spawn_cells(commands: &mut Commands, parent: Entity, cells: Vec<Cell>, corner: Vec2, icons: Option<&Handle<Image>>, font: &Handle<Image>) {
     for c in cells {
         let image = if c.icon { icons.cloned() } else { Some(font.clone()) };
         let Some(image) = image else { continue };
         let at = corner + c.at;
-        commands.spawn((ImageNode { rect: Some(c.rect), color: c.colour.with_alpha(0.0), ..ImageNode::new(image) },
-                        hud::at(at.x, at.y, c.size.x, c.size.y), LineCell { colour: c.colour, shadow: c.shadow }, ChildOf(parent)));
+        let (rect, size) = if c.icon { icon_trimmed(c.rect, c.size) } else { (c.rect, c.size) };
+        commands.spawn((ImageNode { rect: Some(rect), color: c.colour.with_alpha(0.0), ..ImageNode::new(image) },
+                        hud::at(at.x, at.y, size.x, size.y), LineCell { colour: c.colour, shadow: c.shadow }, ChildOf(parent)));
     }
 }
 
@@ -630,6 +671,66 @@ mod tests {
     fn the_hud_off_makes_no_rings_and_leaves_the_lines() {
         assert_eq!((rings_made(3, false), rings_made(2, false), rings_made(1, false), rings_made(0, false)), (3, 2, 1, 0));
         assert_eq!((rings_made(3, true), rings_made(1, true), rings_made(0, true)), (0, 0, 0));
+    }
+
+    /// An icon cell stops at the centre of its last whole row (`icon_trimmed`): Y's, (112.44, 371.09)
+    /// to (135.53, 393.17), at 392.5 with the height cut by the same share of its 22 units (21.3326)
+    /// and the hair (`TRIM_HAIR`), which keeps it 32 rows at 1.5 px a unit; one already ending on a
+    /// centre or with nothing to cut stays as it is.
+    #[test]
+    fn an_icon_cell_stops_short_of_the_row_below_it() {
+        let y = Rect::new(112.44, 371.09, 135.53, 393.17);
+        let (r, s) = icon_trimmed(y, Vec2::new(23.09, 22.0));
+        assert_eq!((r.min, r.max.x, r.max.y), (y.min, y.max.x, 392.5));
+        assert_eq!(s.x, 23.09);
+        assert!((s.y - (22.0 * (392.5 - 371.09) / (393.17 - 371.09) + TRIM_HAIR)).abs() < 1e-4 && (s.y - 21.3426).abs() < 1e-3, "{s}");
+        // (at 1.5 px a unit: 32.014 px, which a half-pixel top rounds to 32 rows, not 31)
+        assert!(s.y * 1.5 > 32.0 && s.y * 1.5 < 32.5, "{}", s.y * 1.5);
+        // the second row of cells (H, I, J end at 415.26) the same way
+        assert_eq!(icon_trimmed(Rect::new(0.0, 393.17, 26.10, 415.26), Vec2::new(26.1, 22.0)).0.max.y, 414.5);
+        // an edge on a centre, or a cell no taller than the cut, is left alone
+        let same = Rect::new(0.0, 10.0, 8.0, 20.5);
+        assert_eq!(icon_trimmed(same, Vec2::new(8.0, 10.5)), (same, Vec2::new(8.0, 10.5)));
+        let thin = Rect::new(0.0, 20.1, 8.0, 20.4);
+        assert_eq!(icon_trimmed(thin, Vec2::new(8.0, 0.3)), (thin, Vec2::new(8.0, 0.3)));
+    }
+
+    /// The rings under a mouse on screens of different speeds (play_turret_gun.rs `MouseRate` and
+    /// `hud_target` into `chase`): a 125 Hz mouse reporting 2 px a report is 250 px a second, which at
+    /// 0.004 rad a pixel is a full push, so the rings run at their 2.0 a second the whole way, 0.5 after a
+    /// quarter of a second at any frame rate. With each frame's own pixels (as the rings took them before
+    /// the window) the frames of a screen faster than the mouse that have no report took the push back:
+    /// both are printed for each rate (`cargo test -- --nocapture`), the window kept on its mark at all
+    /// and well above the frame alone from 144 Hz.
+    #[test]
+    fn the_rings_follow_a_mouse_at_every_frame_rate() {
+        use crate::turret_gun::{hud_target, MouseRate};
+        for fps in [15.0f32, 30.0, 60.0, 144.0, 200.0, 240.0] {
+            let dt = 1.0 / fps;
+            let frames = (0.25 * fps).round() as u32;
+            let (mut windowed, mut alone) = (State::new(false), State::new(false));
+            let (mut w, mut each, mut sent) = (MouseRate::default(), MouseRate::with_window(0.0), 0u32);
+            for k in 1..=frames {
+                // the mouse's reports up to this frame's end, 125 a second of 2 px
+                let reports = (k as f32 * dt * 125.0) as u32;
+                let px = Vec2::new(2.0 * (reports - sent) as f32, 0.0);
+                sent = reports;
+                windowed.target = hud_target(0.0, 0.0, 1.0, w.add(px, dt), 0.004);
+                windowed.chase(dt);
+                alone.target = hud_target(0.0, 0.0, 1.0, each.add(px, dt), 0.004);
+                alone.chase(dt);
+            }
+            let seconds = frames as f32 * dt;
+            println!("{fps} Hz, {seconds:.3} s: the rings at {:.3} with the window, {:.3} on each frame's own pixels (the full run {:.3})",
+                     windowed.smooth.x, alone.smooth.x, 2.0 * seconds);
+            // (a frame or two with no report at the start costs a step or two: 0.03 of slack)
+            assert!((windowed.smooth.x - 2.0 * seconds).abs() < 0.03, "{fps} Hz: {}", windowed.smooth.x);
+            if fps >= 144.0 {
+                assert!(windowed.smooth.x > alone.smooth.x + 0.1, "{fps} Hz: {} against {}", windowed.smooth.x, alone.smooth.x);
+            } else {
+                assert!((windowed.smooth.x - alone.smooth.x).abs() < 1e-5, "{fps} Hz");
+            }
+        }
     }
 
     /// BF_TEST_TURRET_HUD: the ring count held to three, the two switches optional.
