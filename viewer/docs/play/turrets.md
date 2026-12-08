@@ -744,9 +744,8 @@ green line with a blue head (a blue dot, end on, at zoom 3).
 * Y's reprogram and the self-destruct: Turrets 5 below (#479);
 * the turret's own AI, its targets and its fire (Turrets 6, #480), and the AI's reactions to the turret's
   shots passing them (play.rs reads only the characters' shots);
-* the weapon's own fire sounds (h_e33f08b8: e05's h_01f4cb8d is in no sound library; m03_b's, m09's
-  and m14's are): the routine that plays them isn't found (the code map's FUN_002326e0, read as the
-  fire sound, looks like the pad's rumble);
+* the weapon's own fire sounds: Turrets 11 below (#566; FUN_002326e0, which the code map had read as them, is the pad's
+  rumble);
 * the shot's view kick (FUN_0006bdd0 with `recoil-per-shot`, which is 0 on every turret);
 * the enemies woken while the turret isn't on the player's team yet (FUN_002299b0);
 * the collision following the hinges.
@@ -1466,7 +1465,7 @@ What differs from the game, the demo's own:
 * the first target's delay, the return to rest after a target goes (the 2 s rescan and the 45 degree
   slew back are in; unfilmed), the 98 m range and the elevation edges (unfilmed: the unit tests
   only), nearest of two, a stealthed target (visibility 0.3);
-* the AI's weapon sound `h_01f4cb8d` (in no library; the muzzle effect's sound plays).
+* (the AI's weapon sound `h_01f4cb8d` is in no library: Turrets 11 says what the game does with it; the muzzle effect's sound plays.)
 
 
 ### Turrets 7: the instant-ray turrets' fire (#543)
@@ -1617,9 +1616,9 @@ What differs from the game, the demo's own:
 * The demo's rays are dealt once the turrets' schedule runs, after `Update`: the damage reaches a character in the
   frame of the shot, the scenery's share (`ObjectHits`), the holes and the sounds the next frame.
 
-Not here: m03_b's own fire sound `h_f9abd4cf` (the weapon's `h_e33f08b8`; in a library, unlike e05's, but the routine
-that plays it isn't found, Turrets 3: FUN_002326e0 looks like a rumble), a pickup knocked by a turret's ray
-(characters attacking these turrets: Turrets 8, #540).
+m03_b's own fire sound `h_f9abd4cf` (the weapon's `h_e33f08b8`) plays with each ray: Turrets 11 (#566).
+
+Not here: a pickup knocked by a turret's ray (characters attacking these turrets: Turrets 8, #540).
 
 ### Turrets 8: the AI fights a turret (#540)
 
@@ -2220,3 +2219,53 @@ enemies. Taken over, the kept team is the placed one's, as a level's.
 * Not done: select, move, turn, copy and delete a placed turret (#187) and its save and load (#188). A delete should
   set its breakable gone (`Arena::set_gone`) beside despawning its root, as a destroyer-trigger does; a save needs its
   type, team, place and turn. The sounds weren't heard (the runs were muted).
+
+### Turrets 11: the weapon's fire sound (#566)
+
+Code: `play_weapon_voice.rs` (the notes there are the full reading), `play_turret_gun.rs` (`fire_voice`, from `fire_frames`),
+`play.rs` (`play_sounds`: the cut, the voice kept, the log). Sources: 0x22de10's second half (0x22df0a-0x22e03d, which
+the fire loop FUN_0022f2a0 calls once a round at 0x22f437), FUN_0022dcc0, FUN_00076310, FUN_0022b6d0 (the code map's
+weapons-and-projectiles.md and sound.md rows).
+
+* **What the game does.** A weapon whose type's sound list (the weapon type's `h_e33f08b8`, `WeaponDef::fire_sounds`) isn't
+  empty (+0x224 bit 0x20) plays one entry of it, picked at random (FUN_00076310: the game's one LCG, a draw modulo the
+  count), each round: the voice the weapon kept from the shot before (+0x364) is stopped first, so **a weapon has one fire
+  voice**. The voice is made from the sound libraries (none when no library has the id), placed at the weapon (the turret
+  object is the weapon: its own place) or, when FUN_0022dcc0 says the weapon is a local player's (a player running it), in the
+  block's other place (+0x10, played 2D as the controlled character's own footsteps are), and played with the library's
+  volume and no pitch (the -0.0833-octave constant is set only for a holder's current weapon). Fades of 0 and 0.35 are
+  set on it.
+* **The data.** h_e2bbcbc5 (m09_b, m09_c, m09_x) and h_f35e1e0e (m14_a-d): h_eb630ca1, h_f06a5d1b, h_f96d6d8d (0.32 s each,
+  the library's falloff 20, max 80); m03_b's h_fb6e2a46: h_f9abd4cf (0.41 s, falloff 13, max 39, volume 0.95); e05's, e16's and
+  m08_b's h_13e090b2: h_01f4cb8d, in no library, so no voice is made and those turrets sound only through their muzzle
+  effect's h_f06a5d1b (Turrets 3). The Shrike turret's own muzzle effect (h_08756150) has no sound, so m09's and m14's
+  turrets had none at all before.
+* **The demo.** `fire_frames` asks for the voice once a fire-loop round (`Gun::rounds`: a zero-delay burst's earlier shots
+  skip the block, as for the gunfire noise) in the turret's slot (its object number); `play_sounds` cuts the slot's kept voice,
+  hears the new one from the listener by its library entry's distances (the turret's view while a player runs one) and keeps
+  it, despawning a cut voice that still plays. The AI's gun and a player's session on the same turret share the slot, as the
+  game's one weapon does. The pick takes the demo's `GameRandom` (the game's LCG state) so it moves the other draws, as the
+  game's shared state does. Hand guns are unchanged (one overlapping sound a round, at the demo's own volume: a follow-up).
+* **BF_SOUND_LOG** prints, for each fire voice, a line `weapon <slot>: no voice kept` / `stops its voice <id> (<age> s into its
+  <len> s)` / `its voice <id> had ended (...)`, then the sound's own line with kind 0 (a muzzle effect's own sound is kind 5):
+  at the turret with its distance from the listener, `2D` for a player's session, or `no library has this sound (FUN_0017c170
+  makes no voice)` for h_01f4cb8d.
+* **Not done:** the 0 and 0.35 s fades (a cut voice ends at once; which fade is which isn't read), the reverb send, the weapon's
+  place beyond "the turret's origin" (the vtable +0x40's position record isn't read further), and the hand guns' use of the routine.
+* **Verified** (`BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none BF_SOUND_LOG=1`, the slot-2 build; the runs were muted, nothing was
+  heard):
+  * m14_a at the doorway (`BF_MAP=m14_a BF_TEST_GOTO=-128.84,119.01,-129.13,119.07,26.7 BF_TEST_HEALTH=99999`, 240 frames): the two
+    doorway turrets (slots 467 and 469) each play one of the three sounds a shot, 6.1 m and 30.5 m from the listener, each shot after
+    the first stopping the voice before ("stops its voice eb630ca1 (0.27 s into its 0.32 s)": the AI's 4 a second, a shot every 0.27 s).
+  * m09_x's first console taken, then the trigger (`BF_MAP=m09_x BF_CHARACTER=tex BF_TEST_GOTO=94.23,11.8,94.1,13.5,57.12
+    BF_TEST_GO_AT=99 BF_TEST_USE=1.0,0.6 BF_TRIGGER_FIRE=trigger_letterbox1024,12,0.05 BF_TEST_RT=3.0,1.0,1.5`): 16 shots from
+    3.07 s, each a random pick in 2D, each cutting the one before (0.07 and 0.13 s in: the player's 12 a second).
+  * m03_b (`BF_MAP=m03_b BF_TEST_TURRET_TAKE=2.0,h_17ffb9f3 BF_TEST_RT=3.0,1.0,1.5`): h_f9abd4cf, volume 0.95, with each ray, the
+    muzzle effect's h_f06a5d1b beside it (kind 5, as before).
+  * A placed Shrike turret against the squad (`BF_TEST_PLACE="0.3,Shrike turret (m09),0,-14,180,0,enemy" BF_TEST_GOTO=0,0,0,0 --test`,
+    240 frames): its shots from 6.27 s at the turret's place, 14.0 m away, a pick each, a cut each (the last "had ended").
+  * e05's human turret, placed and taken (`BF_TEST_PLACE="0.3,Human turret (e05),0,-6,0,0,friend" BF_TEST_GOTO=0,-4.5,0,-4.5
+    BF_TEST_USE=1.0,0.6 BF_TEST_RT=3.0,1.0,2.0 --test`) and hostile (`...,0,-14,180,0,enemy` against the squad): each shot logs
+    h_01f4cb8d as "no library has this sound", no voice kept, and the muzzle effect's h_f06a5d1b plays as before.
+  * Hand guns: e34 (`BF_TEST_GOTO=-53.56,30.81,-50.69,36.29 BF_TEST_FIRE=1`, 120 frames) against main's 1405d1b: the sound log is the same
+    lines (128 of 128, the "not heard" wording aside) and `capture_diff.py frames` says 120 pictures, 0 differ.
