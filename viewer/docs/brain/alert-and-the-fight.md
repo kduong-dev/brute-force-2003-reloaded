@@ -65,7 +65,9 @@ the queue, so USER1 (15.1, a one-shot) goes at the AI step's end and its quick g
 makes the shooter a contact, seen or not (`Brain::attacked`, `sense`); it is identified, and posts
 EVT_FIRST_ENEMY_KNOWN, once the scan sees it. So a terrorist shot from behind turns on its shooter, fires once it sees it, and goes home after the fight (EVT_RETURN_HOME
 waits in the queue). A brain that knows an enemy registers the one who hits it itself (0x3ea02),
-but a near miss tells it nothing then. The player's shots and the
+but a near miss tells it nothing then. A hostile turret it holds as a contact, its ray clear, makes it
+know an enemy too (brain+0x3c4 bit 7, `brain::knows_enemy`: #540, [play/turrets.md](../play/turrets.md)
+"Turrets 8"). The player's shots and the
 AI's count alike; a hit from its own side posts nothing of this (0x3e8fc, FUN_0004b9c0). The
 hit's reaction (the involuntary KNOCKDOWN / STUN draw) is play_enemies.rs's, which now counts a
 contact as an enemy known. A contact knocked down stays a contact (the scan drops one only when

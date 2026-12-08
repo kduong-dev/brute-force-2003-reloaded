@@ -36,7 +36,12 @@
     run out, outside WINGMAN, combat is taken back (the AI update, 0x1b1ff). That holds for a
     fresh member too after its first fight (take11: a3 to a2 about 10 s after it).
     EVT_SQUAD_ENEMY_NEAR and FRIENDLY_SHOT_AT (45, 46) grant it in the data too, but their
-    posters aren't found: not posted.
+    posters aren't found: not posted. **A hostile turret** within 50 m whose sight ray is clear sets
+    allow_combat with no timer at every step (FUN_000435f0, #540: [play/turrets.md](../play/turrets.md)
+    "Turrets 8"), so a member in Cover Me or Stand Ground fires at a turret without an event's
+    grant; a running grant's run-out clears it, and the next step sets it again. Its EVT_TURRET
+    draws GOAL_ATTACK_GUARD in FOLLOW, WINGMAN and GUARD; MOVE_OUT has no entry, so a member
+    moving out is allowed combat but takes no goal on the turret until its point, in GUARD.
   * **Fire At Will** (WINGMAN) keeps the follow, closer: FUN_00020b10's WINGMAN set (8, 10, 7, 7,
     4 m against FOLLOW's 1.4 times it), no cover points (its chase holds within d2), and combat
     allowed for as long as the mode lasts. Its first follower would walk to a route point ahead of

@@ -100,6 +100,12 @@ impl State {
     pub fn over(&self) -> Option<Over> {
         self.over
     }
+
+    /// Whether EVT_SHOT_AT waits for the step that takes it (the tests').
+    #[cfg(test)]
+    pub fn posted(&self) -> bool {
+        self.posted
+    }
 }
 
 /// Whether EVT_SHOT_AT's GOAL_DODGE runs over `m`'s attack goal now: its motion plays, or its drive
@@ -118,24 +124,25 @@ pub fn dodging(m: &Player) -> bool {
 /// One fight frame of the goals over `m`'s attack goal (see the module notes), before the attack goal
 /// runs: a reaction that started, or EVT_SHOT_AT drawn from personality `personality`'s entry when
 /// `takes` (the cover goal's hook doesn't keep it), pushes its goal; one running goes on; one over
-/// pops. `label` names the character in the log.
-pub fn run(m: &mut Player, game: &Game, personality: u32, takes: bool, label: &str) -> Out {
+/// pops. `under` names the goal they go over in the log ("its attack goal"; a brain's GOAL_ATTACK_GUARD
+/// on a turret runs them too, play_brain.rs, #540), `label` the character.
+pub fn run(m: &mut Player, game: &Game, personality: u32, takes: bool, under: &str, label: &str) -> Out {
     let posted = std::mem::take(&mut m.goals.pushed.posted);
     let log = log_on();
-    if let Some(out) = running(m, label) {
+    if let Some(out) = running(m, under, label) {
         return out;
     }
     if enemies::reaction_playing(m) {
         m.goals.pushed.over = Some(Over::Reaction);
         if log {
-            println!("t={:.2} brain {label}: a hit reaction runs over its attack goal: the attack goal's end (FUN_0003b750 at 0x3b7ad)", m.sim_time);
+            println!("t={:.2} brain {label}: a hit reaction runs over {under}: its end (FUN_0003b750 at 0x3b7ad)", m.sim_time);
         }
         return Out::Runs { pushed: true, dodge: None };
     }
     if !posted || !takes {
         return Out::Off;
     }
-    match shot_at_draw(m, game, personality, label) {
+    match shot_at_draw(m, game, personality, under, label) {
         Some(mt) => {
             m.goals.pushed.over = Some(Over::Dodge(mt));
             Out::Runs { pushed: true, dodge: Some(mt) }
@@ -144,15 +151,15 @@ pub fn run(m: &mut Player, game: &Game, personality: u32, takes: bool, label: &s
     }
 }
 
-/// The goal pushed over `m`'s attack goal, when one is: still running (`Out::Runs`) or over
-/// (`Out::Popped`). None when nothing is over the attack goal.
-fn running(m: &mut Player, label: &str) -> Option<Out> {
+/// The goal pushed over `m`'s attack goal (`under`, for the log), when one is: still running (`Out::Runs`)
+/// or over (`Out::Popped`). None when nothing is over the attack goal.
+fn running(m: &mut Player, under: &str, label: &str) -> Option<Out> {
     match m.goals.pushed.over? {
         Over::Reaction => {
             if enemies::reaction_playing(m) {
                 return Some(Out::Runs { pushed: false, dodge: None });
             }
-            Some(popped(m, "the hit reaction", label))
+            Some(popped(m, "the hit reaction", under, label))
         }
         Over::Dodge(mt) => {
             // (GOAL_DODGE's update, the motion wait 0x37790: on while its motion plays, or its drive
@@ -164,17 +171,18 @@ fn running(m: &mut Player, label: &str) -> Option<Out> {
                 m.goals.pushed.over = Some(Over::Reaction);
                 return Some(Out::Runs { pushed: false, dodge: None });
             }
-            Some(popped(m, "GOAL_DODGE", label))
+            Some(popped(m, "GOAL_DODGE", under, label))
         }
     }
 }
 
-/// The goal over `m`'s attack goal (`what`, for the log) is over: the attack goal starts again
-/// (FUN_000377b0 at 0x37d85, the record's +0x88 bits 17-19 set from its creation, FUN_000556e0).
-fn popped(m: &mut Player, what: &str, label: &str) -> Out {
+/// The goal over `m`'s attack goal (`what`, and `under` the goal it was over, for the log) is over: the
+/// attack goal starts again (FUN_000377b0 at 0x37d85, the record's +0x88 bits 17-19 set from its
+/// creation, FUN_000556e0).
+fn popped(m: &mut Player, what: &str, under: &str, label: &str) -> Out {
     m.goals.pushed.over = None;
     if log_on() {
-        println!("t={:.2} brain {label}: {what} over: its attack goal starts again (FUN_000377b0 at 0x37d85)", m.sim_time);
+        println!("t={:.2} brain {label}: {what} over: {under} starts again (FUN_000377b0 at 0x37d85)", m.sim_time);
     }
     Out::Popped
 }
@@ -183,8 +191,9 @@ fn popped(m: &mut Player, what: &str, label: &str) -> Out {
 /// whose start refuses struck out and the draw made again (FUN_00054bc0). GOAL_DODGE's start
 /// (play_vary.rs `dodge_start`: the type's MT_DODGE_LEFT / _RIGHT, the DODGE cooldown, a coin for the
 /// side, the 5 m feelers) sends the dodge: its motion; NOOP consumes the event (FUN_0003aa10); every
-/// goal refused drops it (FUN_00016150). The dodge's motion, None when none started.
-fn shot_at_draw(m: &mut Player, game: &Game, personality: u32, label: &str) -> Option<i64> {
+/// goal refused drops it (FUN_00016150). The dodge's motion, None when none started. `under` names the
+/// goal it goes over in the log.
+fn shot_at_draw(m: &mut Player, game: &Game, personality: u32, under: &str, label: &str) -> Option<i64> {
     let log = log_on();
     let entry = game.personality_entry(personality, EVT_SHOT_AT).filter(|e| e.priority > ATTACK_PRIORITY)?;
     // (its quick goal QG_RESET_CAUTIOUS_IDLE_TIMER as the event is taken: `default`'s carries it, #389)
@@ -213,7 +222,7 @@ fn shot_at_draw(m: &mut Player, game: &Game, personality: u32, label: &str) -> O
                     // (FUN_0003f0e0(0): stood up)
                     m.goals.vary.crouch = false;
                     if log {
-                        println!("t={:.2} brain {label}: EVT_SHOT_AT (h_{personality:08x}'s {:?}): GOAL_DODGE ({}) over its attack goal: the attack goal's end (FUN_0003b750 at 0x3b7ad)",
+                        println!("t={:.2} brain {label}: EVT_SHOT_AT (h_{personality:08x}'s {:?}): GOAL_DODGE ({}) over {under}: its end (FUN_0003b750 at 0x3b7ad)",
                                  m.sim_time, entry.goals, enemies::mt_name(mt));
                     }
                     return Some(mt);
@@ -259,12 +268,12 @@ mod tests {
     #[test]
     fn a_reaction_pops_into_a_restart() {
         let mut m = Player::new(0);
-        assert_eq!(running(&mut m, "test"), None);
+        assert_eq!(running(&mut m, "its attack goal", "test"), None);
         m.goals.pushed.over = Some(Over::Reaction);
         // (no clip playing: the reaction is over)
-        assert_eq!(running(&mut m, "test"), Some(Out::Popped));
+        assert_eq!(running(&mut m, "its attack goal", "test"), Some(Out::Popped));
         assert_eq!(m.goals.pushed.over(), None);
-        assert_eq!(running(&mut m, "test"), None);
+        assert_eq!(running(&mut m, "its attack goal", "test"), None);
     }
 
     /// While EVT_SHOT_AT's GOAL_DODGE runs (its drive waiting or its motion playing) no event is taken
@@ -290,10 +299,10 @@ mod tests {
         let mut m = Player::new(0);
         m.goals.pushed.over = Some(Over::Dodge(cover::MT_DODGE_LEFT));
         enemies::drive(&mut m, cover::MT_DODGE_LEFT, None, true);
-        assert_eq!(running(&mut m, "test"), Some(Out::Runs { pushed: false, dodge: None }));
+        assert_eq!(running(&mut m, "its attack goal", "test"), Some(Out::Runs { pushed: false, dodge: None }));
         // (another drive, a walk's, isn't the dodge's)
         enemies::drive(&mut m, enemies::MT_WALK, None, true);
-        assert_eq!(running(&mut m, "test"), Some(Out::Popped));
+        assert_eq!(running(&mut m, "its attack goal", "test"), Some(Out::Popped));
         assert_eq!(m.goals.pushed.over(), None);
     }
 }

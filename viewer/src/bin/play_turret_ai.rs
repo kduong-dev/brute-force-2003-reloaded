@@ -109,10 +109,13 @@
 //! attacker tests skip an object, #494, #492). m03_b's two turrets (rate 10, bullet-type 4) fire instant
 //! rays the same way (`Mode`'s owner None; play_turret_ray.rs: the ray is dealt in the frame of the shot).
 //!
-//! Not here: the squad's and the enemies' side of it (a character shooting a turret, kind-5 contacts,
-//! EVT_TURRET: #540), FUN_002299b0 (waking the enemies while a player runs a turret not yet on his
-//! team), Y (#479), the sound of the shots (play_turret_gun.rs), and the pair table of the characters
-//! among themselves (the brains' own approximations, play_brain.rs `scan`).
+//! The squad's and the enemies' side of it (the kind-5 contacts the pair table's bits give them, EVT_TURRET
+//! and GOAL_ATTACK_GUARD on a turret) is play_turret_contacts.rs's (#540), which reads `pair_bits` after the
+//! turrets' update.
+//!
+//! Not here: FUN_002299b0 (waking the enemies while a player runs a turret not yet on his team), Y (#479),
+//! the sound of the shots (play_turret_gun.rs), and the pair table of the characters among themselves (the
+//! brains' own approximations, play_brain.rs `scan`).
 //!
 //! **A quirk kept (read, not filmed):** the scan reads the elevation "angle" in the world's frame and the
 //! wanted pitch is made in the turret's own, so a target the scan takes can have a wanted pitch outside the
@@ -175,26 +178,34 @@ const PAIRS_PER_UPDATE: usize = 5;
 const WATCH_EVERY: f32 = 0.1;
 
 /// One entry of the world's pair table for this turret and a character (the 0x1c-byte record
-/// FUN_00056e40 inserts and FUN_00057a30 renews): the ray bit and the time to its next test.
+/// FUN_00056e40 inserts and FUN_00057a30 renews): the ray bit, the character's muzzle bit and the time
+/// to its next test.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Pair {
     /// entry+0x14 bit 0: the sight ray between the two was clear when it was last cast
     /// (FUN_00057730). A new entry has none (FUN_00056d50 clears the bits) until a test finds the
     /// character in reach
     ray: bool,
+    /// the character's direction bit (entry+0x14 bit 1 or 2, by the pair's order: FUN_00057570): its gun's
+    /// muzzle corridor to the turret was clear (FUN_00057360 with the character the shooter, `muzzle_to`).
+    /// Renewed only by a test whose ray is clear (FUN_00057730 calls FUN_00057570 then alone), kept
+    /// otherwise; the turret's own direction is never set (FUN_00057570 asks it only of a character, class
+    /// 3). What the character's kind-5 contact takes as its bit 4, which the attack check's reason 4 reads
+    /// (#540, play_turret_contacts.rs)
+    muzzle: bool,
     /// entry+0x18: the seconds to the next test
     due: f32,
 }
 
 impl Pair {
-    /// A new entry (FUN_00056e40, 0x56ea6-0x56ef7): the ray bit clear and its time to the next test
-    /// PAIR_INTERVAL plus rand x count x PAIR_STAGGER, where count is the table's +0x1c (`inserts`: one
-    /// more for each insert, zeroed at the top of each FUN_00057a30 pass: `drive`'s frame here, for all the
-    /// turrets). **Not due for that long** (the game's fallback can test it sooner, which isn't modelled).
-    /// `seed` is the table's random stream.
+    /// A new entry (FUN_00056e40, 0x56ea6-0x56ef7): the ray and direction bits clear and its time to the
+    /// next test PAIR_INTERVAL plus rand x count x PAIR_STAGGER, where count is the table's +0x1c
+    /// (`inserts`: one more for each insert, zeroed at the top of each FUN_00057a30 pass: `drive`'s frame
+    /// here, for all the turrets). **Not due for that long** (the game's fallback can test it sooner, which
+    /// isn't modelled). `seed` is the table's random stream.
     fn insert(inserts: &mut u32, seed: &mut u32) -> Pair {
         *inserts += 1;
-        Pair { ray: false, due: PAIR_INTERVAL + shots::random(seed) * *inserts as f32 * PAIR_STAGGER }
+        Pair { ray: false, muzzle: false, due: PAIR_INTERVAL + shots::random(seed) * *inserts as f32 * PAIR_STAGGER }
     }
 }
 
@@ -260,6 +271,13 @@ impl TurretAi {
         self.pairs.clear();
         self.gun = GunState::take(w, def, object, now);
         self.on = true;
+    }
+
+    /// The pair table's bits for this turret and each character it has an entry with (FUN_000572a0's out[0], the
+    /// ray, and the character's own direction bit, out[1]): what the characters' turret pass reads (#540,
+    /// play_turret_contacts.rs `list`).
+    pub(super) fn pair_bits(&self) -> impl Iterator<Item = (Who, bool, bool)> + '_ {
+        self.pairs.iter().map(|(w, p)| (*w, p.ray, p.muzzle))
     }
 }
 
@@ -338,16 +356,50 @@ fn aimed(yaw: f32, pitch: f32, hinges: TurretHinges) -> bool {
     pitch - hinges.pitch < AIM_WITHIN && yaw - hinges.yaw < AIM_WITHIN
 }
 
-/// Whether the character `u` has a turret at `origin` in its reach (FUN_0004d140's `in_reach`, which
-/// gates the pair table's ray, FUN_000577c0): within its sight distance (`Sensor::reach`: the type's or the
-/// placement's `vision-range`, else its gun's range) x FUN_000481c0 (1.15 while it is alerted: the turret
-/// is no contact of it) x the turret's visibility (1.0), from the character's eye (the demo's
-/// `AI_EYE` over its feet: as `brain::Sensor::scan` measures the reach).
-fn in_reach(u: &Player, origin: Vec3) -> bool {
+/// Whether the character `u` has the turret `object` at `origin` in its reach (FUN_0004d140's `in_reach`,
+/// which gates the pair table's ray, FUN_000577c0): within its sight distance (`Sensor::reach`: the type's or
+/// the placement's `vision-range`, else its gun's range) x FUN_000481c0 (1.15 while it is alerted, or once the
+/// turret is its contact: a kind-5 entry, #540, play_turret_contacts.rs) x the turret's visibility (1.0),
+/// from the character's eye (the demo's `AI_EYE` over its feet: as `brain::Sensor::scan` measures the reach).
+fn in_reach(u: &Player, object: usize, origin: Vec3) -> bool {
     let eye = u.position + Vec3::Y * (GROUND + u.height + AI_EYE);
-    let engaged = if u.sensor.alert_state() != 0 { brain::ENGAGED } else { 1.0 };
+    let engaged = if u.sensor.alert_state() != 0 || turret_contacts::knows(u, object) { brain::ENGAGED } else { 1.0 };
     eye.distance(origin) < u.sensor.reach(ai_range(u)) * engaged
 }
+
+/// FUN_00057360 with the character `u` the shooter and the turret `own` (its index in `Level::objects`) the
+/// target, from FUN_00057570 when a test's ray is clear: the character's direction bit. Clear without a test
+/// while its gun is still being raised (its ready timer over 4.0, 0x57395) or before its first pose (the
+/// demo's, as `brain::muzzle_line` has it); blocked with no gun in the hand (0x573c1); else the corridor from
+/// its gun's muzzle 0 to the turret's bounding sphere's centre (`centre`: FUN_00022bc0 for an object that
+/// isn't a character, 0x574eb; its origin when it has none) and CORRIDOR_PAST beyond it, clear when it meets
+/// neither the world (`sight`, the turret's own collision passed: both objects are on the query's
+/// exclusion list) nor a third character's body (FUN_00056d20's filter has the character bit clear in its
+/// mask, as `brain::corridor` reads it: each one in `units` but `u` alive and in the world, the cylinder
+/// the shots hit).
+fn muzzle_to(u: &Player, units: &[&Player], own: usize, centre: Vec3) -> bool {
+    let gun = brain::Gun::of(u);
+    if gun.raising {
+        return true;
+    }
+    if !gun.held {
+        return false;
+    }
+    let Some(from) = gun.muzzle else { return true };
+    let line = centre - from;
+    let len = line.length();
+    if len < 1e-4 {
+        return true;
+    }
+    let dir = line / len;
+    let to = centre + dir * CORRIDOR_PAST;
+    sight(from, to, own).is_none()
+        && !units.iter().any(|o| o.who() != u.who() && !o.dead && !o.absent && ray_cylinder(from, dir, o.position + Vec3::Y * (GROUND + o.height), len + CORRIDOR_PAST).is_some())
+}
+
+/// How far past the turret's sphere centre the muzzle corridor runs (m): FUN_00057360's length + 0.01 (0x3a4f98, added at
+/// 0x5752e) for a target that isn't a character (a character's head corridor is + 0.05, 0x574a0).
+const CORRIDOR_PAST: f32 = 0.01;
 
 /// What stopped a pair's sight ray (`sight`): how far along it (m) and the placed object it met (its index in
 /// `Level::objects`; None for the terrain).
@@ -390,9 +442,9 @@ const PASS_STEP: f32 = 0.001;
 /// collision is a few bodies of a few dozen faces (the demo's own, not the game's).
 const PASSES: usize = 64;
 
-/// One of the pair table's tests (`renew_pairs`): whose, what stopped the ray (None: clear) and how far the
-/// character's eye is from the turret (m), for the log.
-type Test = (Who, Option<Stop>, f32);
+/// One of the pair table's tests (`renew_pairs`): whose, what stopped the ray (None: clear), how far the
+/// character's eye is from the turret (m), and the character's muzzle bit as the test left it, for the log.
+type Test = (Who, Option<Stop>, f32, bool);
 
 /// The world's pair table, as it concerns one turret, renewed for a frame of `dt` s (FUN_00057a30): a
 /// hostile character gets an entry when it is first seen (`Pair::insert`: untested and not due for 2.5 s or
@@ -400,12 +452,14 @@ type Test = (Who, Option<Stop>, f32);
 /// entry due is tested, up to PAIRS_PER_UPDATE of them for each game frame (30 Hz) the frame covers, and its
 /// time set to PAIR_INTERVAL plus a random fraction (`PAIR_STAGGER`) of n for the nth tested; a test casts
 /// the ray (`sight`), from the character's head to the turret's muzzle `muzzle`, only if the character has
-/// the turret at `origin` in reach, and sets the bit from it (else the bit stays). An entry whose character
-/// has left is dropped. The game's pass also tests the entry with the least time left when it tested
-/// nothing, and starts its scan of the table from a cursor: neither is modelled here (an entry waits its
-/// time; the table is this turret's alone). `seed` is the random stream; the tests made are returned.
+/// the turret at `origin` in reach, and sets the bit from it (else the bit stays); a clear ray also renews
+/// the character's muzzle bit toward the turret's sphere centre `centre` (FUN_00057730 -> FUN_00057570:
+/// `muzzle_to`, #540). An entry whose character has left is dropped. The game's pass also tests the entry
+/// with the least time left when it tested nothing, and starts its scan of the table from a cursor: neither
+/// is modelled here (an entry waits its time; the table is this turret's alone). `seed` is the random
+/// stream; the tests made are returned.
 #[allow(clippy::too_many_arguments)]
-fn renew_pairs(pairs: &mut HashMap<Who, Pair>, units: &[&Player], team: i64, own: usize, origin: Vec3, muzzle: Vec3, dt: f32,
+fn renew_pairs(pairs: &mut HashMap<Who, Pair>, units: &[&Player], team: i64, own: usize, origin: Vec3, muzzle: Vec3, centre: Vec3, dt: f32,
                inserts: &mut u32, seed: &mut u32) -> Vec<Test> {
     pairs.retain(|w, _| units.iter().any(|u| u.who() == *w));
     let ticks = (dt / shots::TICK).round().max(1.0) as usize;
@@ -419,10 +473,13 @@ fn renew_pairs(pairs: &mut HashMap<Who, Pair>, units: &[&Player], team: i64, own
         }
         tested += 1;
         e.due = PAIR_INTERVAL + shots::random(seed) * tested as f32 * PAIR_STAGGER;
-        if in_reach(u, origin) {
+        if in_reach(u, own, origin) {
             let stop = sight(brain::ray_point(u), muzzle, own);
             e.ray = stop.is_none();
-            made.push((u.who(), stop, (u.position + Vec3::Y * (GROUND + u.height + AI_EYE)).distance(origin)));
+            if e.ray {
+                e.muzzle = muzzle_to(u, units, own, centre);
+            }
+            made.push((u.who(), stop, (u.position + Vec3::Y * (GROUND + u.height + AI_EYE)).distance(origin), e.muzzle));
         }
     }
     made
@@ -494,27 +551,36 @@ fn drive(mut commands: Commands, time: Res<Time>, turrets: Res<Turrets>, setting
     // at the top of each pass, here)
     let mut inserts = 0u32;
     for (_, t, hinges, tr, mut aim, mut ai, _, _) in &mut list {
-        if !t.alive || turret_control::gone(t) || !aim.ai {
+        if !t.alive || turret_control::gone(t) {
             continue;
         }
         let (Some(def), Some(ty), Some(limits)) = (defs.get(&t.kind).and_then(|d| d.as_ref()), game.0.turret_types.get(&t.kind), turrets.pitch_range(t)) else { continue };
         // (the fields are borrowed apart below)
         let ai = &mut *ai;
-        ai.since_find += dt;
-        ai.since_scan += dt;
-        ai.request = false;
         let origin = tr.translation;
         let muzzle = turrets.muzzle(t, *hinges, tr, 0).map_or(origin, |m| m.0);
-        let tests = renew_pairs(&mut ai.pairs, &units, t.team, t.object, origin, muzzle, dt, &mut inserts, &mut ai.seed);
+        // (the world's pair table, FUN_00057a30, is the world's and runs whoever runs the turret: a player's session
+        // leaves its entries to be tested on, and the characters' turret pass reads them, #540; the AI's own steps
+        // below wait for the AI bit. The muzzle corridor ends at the model's sphere, its origin without one)
+        let centre = turrets.sphere(t, *hinges, tr).map_or(origin, |s| s.0);
+        let tests = renew_pairs(&mut ai.pairs, &units, t.team, t.object, origin, muzzle, centre, dt, &mut inserts, &mut ai.seed);
         if log {
-            for (who, stop, d) in tests {
+            for (who, stop, d, line) in tests {
+                let line = if line { "clear" } else { "blocked" };
                 match stop {
-                    None => println!("t {now:.2}: turret h_{:08x} tests its ray to {}: clear ({d:.1} m)", t.name, who_name(who, &game.0)),
+                    None => println!("t {now:.2}: turret h_{:08x} tests its ray to {}: clear ({d:.1} m; its muzzle corridor to the turret {line})", t.name,
+                                     who_name(who, &game.0)),
                     Some((at, by)) => println!("t {now:.2}: turret h_{:08x} tests its ray to {}: blocked {at:.2} m along by {} ({d:.1} m)", t.name, who_name(who, &game.0),
                                                by.map_or("the terrain".to_string(), |o| format!("object {o}"))),
                 }
             }
         }
+        if !aim.ai {
+            continue;
+        }
+        ai.since_find += dt;
+        ai.since_scan += dt;
+        ai.request = false;
         let held = find(&units, ai.target);
         if ai.target.is_some() && held.is_none() {
             ai.target = None;
@@ -706,7 +772,7 @@ mod tests {
         let mut latest = 0.0f32;
         for _ in 1..100 {
             let p = Pair::insert(&mut inserts, &mut seed);
-            assert!(!p.ray && p.due >= PAIR_INTERVAL && p.due < PAIR_INTERVAL + inserts as f32 * PAIR_STAGGER, "{} at {inserts}", p.due);
+            assert!(!p.ray && !p.muzzle && p.due >= PAIR_INTERVAL && p.due < PAIR_INTERVAL + inserts as f32 * PAIR_STAGGER, "{} at {inserts}", p.due);
             latest = latest.max(p.due);
         }
         assert_eq!(inserts, 100);
@@ -720,7 +786,7 @@ mod tests {
     fn a_turret_given_back_has_its_pairs_rebuilt() {
         let w = TurretWeapon::new(0.0);
         let mut ai = TurretAi::new(&w, None, 3, 0.0);
-        ai.pairs.insert(Who::Squad(1), Pair { ray: true, due: 1.0 });
+        ai.pairs.insert(Who::Squad(1), Pair { ray: true, muzzle: true, due: 1.0 });
         assert_eq!((ai.since_find, ai.since_scan), (TIMER_START, TIMER_START));
         ai.off();
         ai.resume(&w, None, 3, 5.0);

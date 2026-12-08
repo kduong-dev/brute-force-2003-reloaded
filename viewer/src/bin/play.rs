@@ -1383,6 +1383,7 @@ fn main() {
         .add_plugins(turret_hud::plugin)
         .add_plugins(turret_ai::plugin)
         .add_plugins(turret_ray::plugin)
+        .add_plugins(turret_contacts::plugin)
         // (after the turrets': its schedule goes after theirs)
         .add_plugins(cash_display::plugin)
         .init_resource::<UsePanel>()
@@ -1658,6 +1659,8 @@ mod turret_hud;
 mod turret_ai;
 #[path = "play_turret_ray.rs"]
 mod turret_ray;
+#[path = "play_turret_contacts.rs"]
+mod turret_contacts;
 #[path = "play_cash_display.rs"]
 mod cash_display;
 use bf_viewer::arena as world;
@@ -5973,7 +5976,8 @@ fn land_player_shot(m: &mut Player, h: &PendingHit, game: &Game, difficulty: &da
 fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>,
                  mut transforms: Query<&mut Transform>, mut heading: Local<Option<f32>>, mut saw: Local<HashMap<Who, bool>>, test: Option<Res<testmap::TestMap>>,
                  kits: Option<Res<grenade::GrenadeKits>>, mut mines: ResMut<sentry::MineTargets>, mut ai_hits: ResMut<AiHits>,
-                 difficulty: Res<damage::Difficulty>, reticle: Res<reticle::Reticle>, map: Res<MapLevel>, mut nav: ResMut<nav::Nav>) {
+                 difficulty: Res<damage::Difficulty>, reticle: Res<reticle::Reticle>, map: Res<MapLevel>, mut nav: ResMut<nav::Nav>,
+                 turret_list: Res<turret_contacts::TurretList>) {
     let dt = frame_dt(&time);
     // (#388) BF_TEST_ALARM's calls for help, posted before the characters step (play_alarm.rs)
     alarm::test_hook(&player, &mut squad.0);
@@ -6089,6 +6093,10 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         // level character's brain keeps its target among them, the rest fire at the nearest seen)
         // (`toward`: with nothing to fire at, where a brainless AI turns to, a contact's last place)
         let (seen, toward) = if m.brain.is_some() { (brain::sense(m, slot + 1, &sight, &game.0, dt), None) } else { brain::glance(m, slot + 1, &sight, dt, clock) };
+        // (#540) the sense step's turret pass after its sight scan (FUN_00044480 -> FUN_00044030): a hostile turret within
+        // 50 m whose ray is clear is a contact, allows combat and posts EVT_TURRET (play_turret_contacts.rs; the list is the
+        // turrets' schedule's, the last frame's)
+        turret_contacts::sense(m, &turret_list, dt);
         let target = seen.map(|(i, _)| sight[i].hips);
         held.push((slot + 1, if m.brain.is_some() { brain::target(m) } else { seen.map(|(i, _)| sight[i].who) }));
         // BF_SIGHT_LOG: an AI character finding or losing its target
