@@ -79,5 +79,5 @@
   under it": 0 slides in the tester's runs). The push at the edge of its front half (the bearing
   under 90 degrees from the heading) flips from frame to frame at the demo's 15 Hz captures (the
   game's AI frame is 30 Hz): how the game's pair of characters sorts itself out on a ramp isn't
-  filmed. e05's ramp had no prism in the level data that was found, so FUN_00041870's route round
+  filmed (with three friends standing at the ramp's top a fourth mutant is pushed about and held until the stuck rule fires, 20.5 s in the #563 run, [ledge-stop.md](ledge-stop.md)). e05's ramp had no prism in the level data that was found, so FUN_00041870's route round
   a friend doesn't apply to it.
