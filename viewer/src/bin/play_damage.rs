@@ -18,7 +18,9 @@
 //!     the campaign squad, 1 for the Shrikes and the deathmatch squad) x the `Damage` of the bone
 //!     whose hit part was struck (`struck_bone`: the head x5, or x3 for Brutus and the hounds;
 //!     upper arms x0.8; forearms and calves x0.5; the rest x1). Then x0.7 when the shooter and
-//!     the victim are both the squad's (FUN_0004b9c0), the shooter's own blast included.
+//!     the victim are both the squad's (FUN_0004b9c0), the shooter's own blast included. Not for
+//!     a turret's bolt or ray: FUN_0004b9c0 wants two characters, and the attacker of a turret's
+//!     shot is the turret object (`Hit::share`, #494).
 //!  3. **The victim** (0x125600, a character's combat-target vtable slot 0, 0x39ddcc). Every hit
 //!     on a character goes through it: a weapon's hit or blast (MSG_DAMAGE from the weapon's
 //!     handler 0x22d0b0), a damage area (FUN_0021ade0), a fall (FUN_0012b740), FUN_00223160 (a
@@ -78,7 +80,8 @@ const TEAM_TABLE: [[u8; 10]; 10] = [
 const SQUAD_TEAM: u8 = 0;
 /// FUN_0022c4d0: a hit by one of the squad on one of the squad (FUN_0004b9c0: both characters
 /// with a squad, +0x59c, one in the other's, FUN_0005beb0; the shooter's own blast on themselves
-/// too) deals this share, and posts EVT_SHOT_BLOCKED_BY_FRIEND (34).
+/// too) deals this share, and posts EVT_SHOT_BLOCKED_BY_FRIEND (34). A hit whose attacker isn't a
+/// character, a turret's bolt or ray, takes none of it (`Hit::share`, #494).
 pub const FRIENDLY: f32 = 0.7;
 /// The menu's three difficulties, by their place in `Game::difficulty_settings`: the SELECT
 /// DIFFICULTY menu (FUN_000f13c0) stores game-options +0x50 (`easy`) for STANDARD (button
@@ -220,9 +223,10 @@ pub fn footage_squad_step(game: &Game) -> f32 {
     game.difficulty_settings.map_or(1.0, |v| Difficulty { n: v[FOOTAGE], name: MENU[FOOTAGE] }.step(SQUAD_TEAM))
 }
 
-/// FUN_0004b9c0's share for a hit by a shooter on `shooter_team` on a victim on `victim_team`:
-/// FRIENDLY when both are the squad's. The demo's sides stand for the squads: the same team (the
-/// test map's NPCs of a side are taken as one squad). #73's rule.
+/// FUN_0004b9c0's share for a hit by a character shooter on `shooter_team` on a victim on
+/// `victim_team`: FRIENDLY when both are the squad's. The demo's sides stand for the squads: the
+/// same team (the test map's NPCs of a side are taken as one squad). #73's rule. A turret's hit
+/// takes none of it (`Hit::share`).
 pub fn friendly(shooter_team: u8, victim_team: u8) -> f32 {
     if shooter_team == victim_team { FRIENDLY } else { 1.0 }
 }
@@ -524,19 +528,24 @@ pub struct Hit {
     pub power: f32,
     /// who dealt it (None: a fall, a damage area)
     pub by: Option<Who>,
-    /// fired by a turret (#492): FUN_0022bac0 names a holder-less weapon's bolt after the weapon
+    /// fired by a turret (#492, #494): FUN_0022bac0 names a holder-less weapon's bolt after the weapon
     /// object itself (bolt+0x48 = the turret, 0x22bb84-0x22bb96), so the record's attacker (+0x14,
     /// which FUN_00224510 and FUN_0022c4d0 copy on) is an object, not a character. `by` is then the
     /// body of the player running it, standing in where the demo needs a character (the victim's
-    /// brain, `brain::attacked`; the own side's share, which the game doesn't take for an object,
-    /// #494); the readers of the record's character attacker get none (`attacker`)
+    /// brain, `brain::attacked`); the record takes no own-side share (`share`: FUN_0004b9c0 asks
+    /// for two characters) and the readers of the record's character attacker get none
+    /// (`attacker`)
     pub turret: bool,
     /// an instant ray's range falloff (FUN_00230040 -> FUN_00223780); 1 for anything else
     pub falloff: f32,
     /// a direct hit's FUN_00125940 (`Part`); None for a hit with no hit part (a blast's share and
     /// the rest: FUN_00224a90 passes 0, FUN_00223160 has none)
     pub part: Option<Part>,
-    /// FRIENDLY when the shooter and the victim are both the squad's (FUN_0004b9c0), else 1
+    /// FRIENDLY when the shooter and the victim are both the squad's (FUN_0004b9c0), else 1: the
+    /// flag of a friend's hit, which the demo's readers of one ask (`Cause::friendly`, the victim's
+    /// brain in play.rs `land_ai_shot`). For a turret's hit the shooter is the body standing in
+    /// for the turret, so this still says whether the victim is of the body's side, and the record
+    /// takes the share as `share` says: not at all, as the game does (#494)
     pub friendly: f32,
     /// the victim's step (0x125600) and the difficulty it's at, once it reaches them
     pub step: f32,
@@ -582,6 +591,17 @@ impl Hit {
         self.by.filter(|_| !self.turret)
     }
 
+    /// The own side's share the record takes (FUN_0022c4d0, 0x22c8a4-0x22c8c1): `friendly` for a
+    /// character's hit, 1 for a turret's. The test hands the record's attacker (hit+0x34) and the
+    /// victim (hit+0x44) to FUN_0004b9c0, which wants both of object type 3 (0x4b9c0-0x4b9d9), and
+    /// a turret's bolt or ray names the turret object (type 29): the share and the
+    /// EVT_SHOT_BLOCKED_BY_FRIEND with it are skipped (#494). Keyed on `turret` here, not made
+    /// when `by` is, so the order the hit is built in doesn't matter, and the rays of #543, dealt
+    /// through the same `deal` (play_bolts.rs `Strike::turret`), take it as the bolts do.
+    pub fn share(&self) -> f32 {
+        if self.turret { 1.0 } else { self.friendly }
+    }
+
     /// A melee hit's factor (FUN_00123430's, but the hit part's: `struck`).
     pub fn melee(mut self, factor: f32) -> Self {
         self.melee = factor;
@@ -613,7 +633,8 @@ impl Hit {
         self
     }
 
-    /// Dealt by `who`, on `shooter_team`: x FRIENDLY on a victim of the same side (`friendly`).
+    /// Dealt by `who`, on `shooter_team`: x FRIENDLY on a victim of the same side (`friendly`),
+    /// unless the hit is a turret's (`share`).
     pub fn by(mut self, who: Who, shooter_team: u8, victim: &Player) -> Self {
         self.by = Some(who);
         self.friendly = friendly(shooter_team, victim.team);
@@ -657,11 +678,11 @@ impl Hit {
 
     /// The hit record's damage (FUN_0022c4d0's, before the victim's own factors): the roll x the
     /// shooter's skill and modifiers x the falloff x FUN_00125940's hit part x a melee hit's factor
-    /// x the own side's share. The damage handler 0x22d0b0 hands it (the record's +8) to
-    /// FUN_0022cd80, whose hit effect takes 0.036 of it as its user parameter (play_fx.rs
-    /// `flesh_sp`).
+    /// x the own side's share (`share`: not a turret's). The damage handler 0x22d0b0 hands it (the
+    /// record's +8) to FUN_0022cd80, whose hit effect takes 0.036 of it as its user parameter
+    /// (play_fx.rs `flesh_sp`).
     pub fn record(&self) -> f32 {
-        self.base * self.skill * self.power * self.falloff * self.part.map_or(1.0, |p| p.factor()) * self.melee * self.friendly
+        self.base * self.skill * self.power * self.falloff * self.part.map_or(1.0, |p| p.factor()) * self.melee * self.share()
     }
 
     /// The amount: every factor's product.
@@ -710,8 +731,12 @@ impl Hit {
         if self.melee != 1.0 {
             s += &format!(" x melee {:.2}", self.melee);
         }
-        if self.friendly != 1.0 {
-            s += &format!(" x own side {}", self.friendly);
+        if self.share() != 1.0 {
+            s += &format!(" x own side {}", self.share());
+        } else if self.friendly != 1.0 {
+            // (the victim is of the side of the body standing in for the turret, which the game's
+            // FUN_0004b9c0 doesn't ask: the attacker is an object, #494)
+            s += " (a friend's, but a turret's: no share)";
         }
         if let Some(d) = self.difficulty {
             s += &format!(" x {} (n {}) {} {:.2}", d.name, d.n, if enemy_side(u.team) { "enemy" } else { "squad" }, self.step);
@@ -724,5 +749,57 @@ impl Hit {
         }
         s += &format!(" x type {} {:.2} = {:.2}", self.damage_type, self.vulnerability, self.amount());
         println!("{s}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A squad member on `team`: a hit's victim (`Hit::by` reads its team).
+    fn victim(team: u8) -> Player {
+        let mut v = Player::new(1);
+        v.team = team;
+        v
+    }
+
+    /// #494: a held gun's hit on one of its shooter's own side takes FRIENDLY (FUN_0004b9c0 holds
+    /// for two characters); a turret's bolt or ray, whose attacker is the turret object, takes
+    /// none, whichever order the hit is built in (`deal` sets `turret` after `by`). The flag of a
+    /// friend's hit stays for the readers that ask it (`Cause::friendly`, the victim's brain), and
+    /// the record's attacker is none for a turret's (`Hit::attacker`).
+    #[test]
+    fn a_turrets_hit_takes_no_own_side_share() {
+        let mate = victim(SQUAD_TEAM);
+        let held = Hit::new(10.0, "roll", 0).by(Who::Squad(0), SQUAD_TEAM, &mate);
+        assert_eq!(held.share(), FRIENDLY);
+        assert!((held.record() - 10.0 * FRIENDLY).abs() < 1e-5, "{}", held.record());
+        assert_eq!(held.attacker(), Some(Who::Squad(0)));
+        let after = Hit::new(10.0, "roll", 0).by(Who::Squad(0), SQUAD_TEAM, &mate).from_turret(true);
+        let before = Hit::new(10.0, "roll", 0).from_turret(true).by(Who::Squad(0), SQUAD_TEAM, &mate);
+        for hit in [after, before] {
+            assert_eq!(hit.share(), 1.0);
+            assert_eq!(hit.record(), 10.0);
+            assert!(hit.friendly < 1.0, "the victim is still of the stand-in's side, for the readers of a friend's hit");
+            assert_eq!(hit.attacker(), None);
+        }
+    }
+
+    /// What #494 leaves as it was: a hit on the other side takes no share, a turret's or not, a
+    /// turret on its own AI names no one and takes none, and `from_turret(false)` is a character's.
+    #[test]
+    fn nothing_else_takes_a_share_or_loses_one() {
+        let foe = victim(1);
+        for turret in [false, true] {
+            let hit = Hit::new(10.0, "roll", 0).by(Who::Squad(0), SQUAD_TEAM, &foe).from_turret(turret);
+            assert_eq!((hit.share(), hit.record()), (1.0, 10.0));
+        }
+        let on_its_own = Hit::new(10.0, "roll", 0).from_turret(true);
+        assert_eq!((on_its_own.share(), on_its_own.record(), on_its_own.attacker()), (1.0, 10.0, None));
+        let mate = victim(SQUAD_TEAM);
+        let held = Hit::new(10.0, "roll", 0).by(Who::Squad(0), SQUAD_TEAM, &mate).from_turret(false);
+        assert_eq!(held.share(), FRIENDLY);
+        // (a grenade's own rules, `source`: no share, as before)
+        assert_eq!(Hit::new(10.0, "roll", 0).source(Who::Squad(0)).share(), 1.0);
     }
 }

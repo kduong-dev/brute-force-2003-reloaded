@@ -34,7 +34,8 @@
 //!    shooter (the filter holds the shooter's body, +0x48's at its +0x6c), nor what it last passed
 //!    through (+0x40, for that one sweep).
 //!  - **A hit** (the damage handler 0x22d0b0, `deal`): a character takes the launch roll x the
-//!    shooter's skill x the struck hit part's factor (FUN_00125940), x0.7 on its own side, then
+//!    shooter's skill x the struck hit part's factor (FUN_00125940), x0.7 on its own side (a
+//!    character's bolt: a turret's takes none, #494, `damage::Hit::share`), then
 //!    its own step and damage-type factor as it lands (play_damage.rs, through play.rs's
 //!    `land_player_shot` for the controlled character's bolts and `land_ai_shot` for the rest);
 //!    the world plays its material's hit effect, debris and sound with the launch roll as the
@@ -566,7 +567,9 @@ fn fly_bolts(mut commands: Commands, time: Res<Time>, mut player: ResMut<Player>
 /// it (their team, whether the controlled character, and whether through a turret: `Launcher`;
 /// `owner` None for a turret's own AI, which has no character to name), the hit record's roll and
 /// the shooter's skill's and power-ups' factors on it, and an instant ray's falloff over its range
-/// (1 for a bolt).
+/// (1 for a bolt). `turret` makes the hit a turret's whatever the shot (a bolt, or the ray of
+/// #543): its record's attacker is the turret object, so it names no character (`Strike::attacker`,
+/// `damage::Hit::attacker`) and takes no own-side share (`damage::Hit::share`, #494).
 pub(super) struct Strike<'a> {
     pub shot: &'a Shot,
     pub owner: Option<Who>,
@@ -632,11 +635,13 @@ pub(super) fn deal(commands: &mut Commands, game: &mut Game, ale: Option<&mut bf
         }
         What::Body(who) => {
             let Some((u, controlled)) = unit_mut(player, squad, who) else { return "hits a body that's gone".into() };
-            // the struck part (FUN_00224320 asks FUN_00125940), x0.7 on the shooter's own side (a
-            // player's turret's bolt too, the body standing in for it: the game's isn't, #494; a
-            // turret's own AI has no body to stand in, so no such share and no shooter for the
-            // victim's brain: the game's FUN_0004b9c0 skips an object); a turret's bolt has no
-            // character for its record's attacker (`Hit::attacker`, #492)
+            // the struck part (FUN_00224320 asks FUN_00125940), x0.7 on the shooter's own side
+            // (`Hit::by` marks a victim of the shooter's side; the record takes the share only for a
+            // character's bolt, `Hit::share`: a turret's bolt or ray, a player's with the body
+            // standing in for the turret too, takes none, the game's FUN_0004b9c0 asking for two
+            // characters, #494); a turret's own AI has no body to stand in, so no shooter for the
+            // victim's brain either; a turret's bolt has no character for its record's attacker
+            // (`Hit::attacker`, #492)
             let bone = damage::struck_bone(u, game, from, dir, met.t);
             let hit = damage::Hit::new(k.roll, "roll", s.damage_type).skill(k.skill).power(k.power);
             let hit = match k.owner {
@@ -703,10 +708,11 @@ pub(super) struct Launcher {
     /// and leaves the player running it only his slot (+0x6c, through its item controller,
     /// 0x22bbf6-0x22bc13). The demo's bolts need a character, so a player's turret's `owner` is the
     /// operator's body, standing in for the turret where one is needed (the sweep's skip, the
-    /// victim's brain, the own side's share), and nothing a character dies of or an object keeps
-    /// names it (`Strike::attacker`, `damage::Hit::attacker`): the game's readers of the attacker
-    /// drop a turret for not being a character (FUN_00157070, 0x15707d-0x15709f). A turret's own
-    /// AI has no operator: `owner` None, nothing is skipped by the sweep and nobody is named
+    /// victim's brain), and nothing a character dies of or an object keeps names it
+    /// (`Strike::attacker`, `damage::Hit::attacker`): the game's readers of the attacker drop a
+    /// turret for not being a character (FUN_00157070, 0x15707d-0x15709f; FUN_0004b9c0's own-side
+    /// share too, #494: `damage::Hit::share`). A turret's own AI has no operator: `owner` None,
+    /// nothing is skipped by the sweep and nobody is named
     pub turret: bool,
     pub skill: f32,
     pub power: f32,

@@ -44,7 +44,8 @@
 //!    what isn't a character), the victim's brain learns no shooter. The demo's rule is the bolts' own
 //!    (`bolts::Launcher`, #492, #494): `TurretRay::owner` None on the turret's own AI, and the operator's
 //!    body standing in for the turret where a player runs it (the ray never meets the body: it is
-//!    the shooter), its hits then carrying the same x0.7 the bolts' do (#494, not this ticket's).
+//!    the shooter). `Strike::turret` is set on both, so a ray's hit takes no friendly x0.7 either, whatever the
+//!    body's side (#494: `damage::Hit::share`, the same as a bolt's).
 //!
 //! **The demo's** (`fire_frames` makes a `TurretRay` for each shot, `resolve` deals it): after the turrets'
 //! own weapon step (play_turret_ai.rs `drive` for the AI, play_turret_gun.rs `gunner` for a session) in the
