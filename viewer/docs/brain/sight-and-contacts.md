@@ -139,7 +139,12 @@ ray's, that the demo didn't have:
   round GOAL_REPOSITION_LOS_TO_TGT first (a step to the first link of its own point that has a clear
   line to the target, over 1.5 m off, then the attack goal drawn again: [vary.md](vary.md)), and
   GOAL_PURSUE when no link has, which ends at once while a contact is in sight (0x2c886), so nothing
-  walks, and the AI holds fire facing the target until the corridor clears. (#244's plate staging:
+  walks, and the AI holds fire facing the target until the corridor clears. **The pick tests the sight
+  ray, not this corridor** (FUN_0002a110 asks FUN_0004cbc0: the ray from the point at the hips' height to
+  the target's hips, characters left out), so the point it takes can still have the muzzle line cut, and
+  the approach the attack goal then starts walks the character back to its stand-off: a loop of posts and
+  repositions that the game's code has too (#452, e34's Heavies: "REPOSITION can loop" in
+  [vary.md](vary.md)). (#244's plate staging:
   the second terrorist's post at 32.7 s now steps it 8.6 m to h_f748ef1b in 2.7 s, after which its
   attack goal is drawn again: DEBUG1's ATTACK_VARY, its approach to 26 m.) In the game a brain in DEBUG1's cover
   half takes the post to its cover goal's hook, which keeps it; the demo posts nothing there (`fight`

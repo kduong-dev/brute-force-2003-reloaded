@@ -706,3 +706,27 @@ todo/28-tutorial's takes:
   the goal began", and the route to it found none ("no route ... (Unreachable)": the goal fails and ends). Not staged: the fight's end before an
   alarm goal in the same frame (read, and every regression above passes), and `stuck_guard`'s call. `cargo build --bins` clean, `cargo test`
   521 passed in the bin.
+* **#452, REPOSITION's loop on e34** (the game's own: [vary.md](vary.md) "REPOSITION can loop"; the change is the doc and the `done` line's
+  text, no behaviour; `BF_MUTE=1 BF_BACKGROUND=1`, 15 fps, 1000 frames with `BF_CAPTURE_EVERY`, the recipe in [test-hooks.md](test-hooks.md),
+  about 11 s of wall time a run; main 042ff07's `bf_play` against this build). The ticket's repro: **the same 105 event lines on both**
+  (every REPOSITION, EVT_SHOT_BLOCKAGE, approach and approach-stop line of a 67 s run: `diff` empty, also against this tree's build before
+  the log change), so the loop is main's, not this build's. h_e745ecea's cycle (the
+  numbers are in vary.md) in the goal rows (`BF_GOAL_WATCH=0.25`): the approach's run ends at (10.5, -48.9) 25.7 m from Tex (it stands, later
+  cycles crouch; own point h_1c9577e3), EVT_SHOT_BLOCKAGE at 25.47 s, REPOSITION's BACKSTEP walk from (10.5, -49.0) to (13.3, -47.9) in 2.2 s, the redraw at
+  27.73 s ("GOAL_ATTACK_COVER refused (its start: no cover point to be had)", then "its attack goal 8 ... approaches beyond its stand-off",
+  "approaches its target 28.2 m off: a route of 8 entries, 26.0 m"), the approach's stop at 28.67 s, 26.1 m, the crouch at (10.7, -48.8), the
+  next post 31.47 s: the cycle again, 7 times complete in the run (8 starts). What stopped each guess: the muzzle at the stop spot, with a throwaway print in
+  `corridor` (reverted; run twice): the blocker is terrain 11-13 m out near (-0.4, 32.1-32.6, -45.0), within a few decimetres of the line (the
+  muzzle at world y 30.4-31.0, Tex's hips 33.8 and head 34.6: he stands 3 m higher, and has slid from the warp spot (-9.07, -41.01) to about
+  x = -13.7 by 26 s, which is why the log's distances are 25.7 m, not 21.6), and a third character cut the line for a few frames only, so it is
+  not a friend in the line; the own point is B after the walk and the approach's own point-keeping puts it back on h_1c9577e3, so
+  it is no stale own point either; the pick order is the data's (`g.nodes[own].links`, FUN_0014f860's upkeep, [../nav/graph.md](../nav/graph.md):
+  one-way links in data order). The brain log's `muzzle corridor` lines at B (27.27 blocked, 27.33 head clear, 27.60 blocked, 27.67 head clear,
+  27.73 blocked, then blocked to 31.47) and the `done` lines' clocks (0.0-0.7 s) show a line that grazes the bump. Read in the decompiled
+  code, not seen in the game (no e34 footage of a blocked Heavy; the optional take is in todo/452-reposition-loop/leads.md §2):
+  FUN_0002a110 (no muzzle test, no memory), FUN_0002a870 (no attack check), FUN_0002c9d0 (the approach whatever the distance), FUN_0002d710's
+  state 1 (the stop at 26.25 m, as FUN_0002e9c0's), FUN_0002e330 (read in full: no per-spell flag, goals 7, 8, 14, 51 and 120 only; FUN_00012320 / FUN_0004dff0 / FUN_00012440
+  are the event's constructor, post and destructor). Captures (`BF_VIEW_AT=17.2,33.2,-51.4,111.7,-6` from behind the stop spot): the Heavies
+  crowded on the slope at 24-30 s; looked at, nothing compared with footage, there is none. `cargo build --bins` clean, `cargo test`: 144 in the lib,
+  854 in the bin. Found, not changed: the mid-REPOSITION `EVT_SHOT_BLOCKAGE` log line and `sense`'s target drop, and the once-per-spell post
+  against the game's every-pick one (vary.md, "Not modelled").

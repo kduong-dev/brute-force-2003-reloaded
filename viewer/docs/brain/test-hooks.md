@@ -181,6 +181,12 @@ BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="24,m
 BF_MAP=tutorial BF_TEST_GOTO=44,91,34.4,94.3 BF_TEST_PANEL=a,1 BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_VARY_LOG=2 BF_COMBAT_LOG=1 BF_COVER_LOG=1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # (#385, third round) take04's staging: the first patrol's `_2` kept 90 m off (put again every 6 s), Tex where take04's stood: `_18` alone takes h_1e75e701
 BF_MAP=tutorial BF_TEST_GOTO=44,91,32.7,93.7 BF_TEST_PANEL=a,1 BF_TEST_PUT="4,TUTORIAL_terrorist_2,90,20;10,TUTORIAL_terrorist_2,90,20;16,TUTORIAL_terrorist_2,90,20;22,TUTORIAL_terrorist_2,90,20" BF_BRAIN_LOG=1 BF_COVER_LOG=1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# (#452) e34's Heavies on their ledge, Tex warped to (-9.07, -41.01) at 13.47 s (he slides to about x = -13.7 by 26 s) and the level's mutants fired by
+# their triggers: h_e745ecea goes round the cycle "stop 26.1 m off, muzzle line cut by a bump -> EVT_SHOT_BLOCKAGE 3.8 s on -> REPOSITION to h_100b0ead 3.1-3.5 m
+# back -> ATTACK_VARY's approach again" (grep REPOSITION: 8 starts in 67 s; the `done` lines print the distance and the muzzle-blocked clock; BF_COVER_LOG=2
+# adds the cover pick's refusals, BF_GOAL_WATCH the goal rows; BF_CAPTURE_EVERY=50 keeps the PNGs few, 11 s of wall time; BF_VIEW_AT=17.2,33.2,-51.4,111.7,-6
+# looks at the ledge from behind). The loop is the game's code's too: vary.md "REPOSITION can loop"
+BF_MAP=e34 BF_TEST_WARP="13.47,me,-9.07,-41.01,-41" BF_TRIGGER_FIRE="h_154291c9,0,3.0;h_19dcd8d6,0,3.0;h_02d5896c,0,3.0;h_0bd2b9fa,0,3.0;h_ee85eb1b,0,3.0;h_fc8b8a37,0,3.0;h_13ef6bc7,0,3.0" BF_TEST_HEALTH=5000 BF_NO_SQUAD=1 BF_TEST_TURN="13.97,40" BF_BRAIN_LOG=1 BF_ROUTE_LOG=2 BF_GOAL_WATCH=0.25 BF_MUTE=1 BF_BACKGROUND=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=1000 BF_CAPTURE_EVERY=50 cargo run --bin bf_play
 # (#386) take06's staging with the squad on: the Frag Ugly's IN_GROUP throws at the squad's cluster (the squad shoots it
 # meanwhile; its first throw comes on its walk to cover, ~28.7-29.7 s). The other mutants put far off at 28.5 s, once their
 # spawn triggers have fired (h_e187e355 27.3 s, h_14b9e823 28.3 s), so none stands within 18 m of the throw point (the friend guard):

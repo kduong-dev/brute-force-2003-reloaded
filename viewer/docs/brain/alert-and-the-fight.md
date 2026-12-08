@@ -23,7 +23,10 @@ With a contact known the brain fights: its attack goal's approach and pursuit wa
   a friend who steps in). The game also posts EVT_SHOT_BLOCKED_BY_FRIEND (34, FUN_0022c4d0) from
   the instant ray of a squad AI at a squadmate, whose goals reposition the shooter; that move
   and h_0bb586cf's GOAL_ATTACK_REPOS are #26's (`default`'s EVT_SHOT_BLOCKAGE and
-  EVT_TGT_LOST_SIGHT goal, GOAL_REPOSITION_LOS_TO_TGT, is #385's: [vary.md](vary.md));
+  EVT_TGT_LOST_SIGHT goal, GOAL_REPOSITION_LOS_TO_TGT, is #385's: [vary.md](vary.md). Its point is picked
+  for its sight ray alone, no muzzle line is tested, and the attack goal drawn after it approaches again,
+  so a fighter whose stop spot has its muzzle line cut goes round it: e34's Shrike Heavies, the game's own
+  loop, #452, "REPOSITION can loop" in [vary.md](vary.md));
 * once it knows no contact it takes up its base goal again, home first if a shot sent it there.
 
 **Calling for help** (#388, [calling-for-help.md](calling-for-help.md)): every attack goal's start (and each time the demo
