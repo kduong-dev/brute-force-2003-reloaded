@@ -187,7 +187,10 @@ BF_TEST_GOTO=4.5,30,4.5,30 BF_TEST_NPC="0.5,ugly mutant@e23,enemy,fight,4.5,10" 
 # (#385, #405) the e23 ledge Ugly with Tex 23 m north shooting at it (5000 hp, put where it stands)
 BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP=24,me,-60.0,55.0,0 BF_TEST_PUT="23.0,h_e8008de4,-62.2,32.36,,5000" BF_TEST_TURN=25.5,40 BF_TEST_AIM_HOSTILE=26 BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_VARY_LOG=2 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # (#385, third round) take01's staging: the ledge Ugly put on its ledge spot, Tex 20 m below at take01's place, the other mutants put far off (they walk back
-# later); its ATTACK_VARY cycle in BF_VARY_LOG=2's rows and "pause timer out" lines. Add BF_TEST_AIM_HOSTILE=26 for take02's (Tex shooting at it)
+# later); its ATTACK_VARY cycle in BF_VARY_LOG=2's rows and "pause timer out" lines. Add BF_TEST_AIM_HOSTILE=26 for take02's (Tex shooting at it).
+# (#548) With the Ugly's heading 185 in the BF_TEST_PUT (turned to Tex at once, no BF_TEST_TURN) the log's "sees Squad(3) ... its muzzle X m" is its lowered gun's
+# height over its feet: 0.78 m before the muzzle had the model's lift, 0.66 m with it, and the corridor to Tex's head clears at 0.78 and is cut at 0.66
+# (verified.md "#548": the real Ugly took Tex from its lowered gun, the demo's no longer does)
 BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="24,me,-60.31,52.36,0" BF_TEST_PUT="23.0,h_e8008de4,-62.10,32.28,,5000;24.5,h_e2d31cac,-28,92;24.5,h_f5f8f2ca,-26,94;24.5,h_e880d3c3,-34,94;24.5,h_eef1a370,-36,96;28.5,h_14b9e823,-30,90;28.5,h_e187e355,-32,92" BF_TEST_TURN=25.5,40 BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_VARY_LOG=2 BF_COMBAT_LOG=1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # (#385, third round) the plate: the second terrorist runs DEBUG1's ATTACK_VARY half (no point faces Tex for it) and its EVT_SHOT_BLOCKAGE (32.7 s) draws GOAL_REPOSITION_LOS_TO_TGT
 BF_MAP=tutorial BF_TEST_GOTO=44,91,34.4,94.3 BF_TEST_PANEL=a,1 BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_VARY_LOG=2 BF_COMBAT_LOG=1 BF_COVER_LOG=1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play

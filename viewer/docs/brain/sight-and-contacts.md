@@ -124,6 +124,27 @@ ray's, that the demo didn't have:
   collision and **a third character** (anyone but the shooter and the target), and still not the
   blockers, hinters or projectiles. The demo's third character is the cylinder its shots hit
   (`ray_cylinder`, 0.4 m across the radius, 1.9 m high; a body lying down isn't met).
+* **The muzzle's point** (#548; `play_reticle.rs` `muzzle`, `gun_muzzle`) is the gun in hand as it is
+  drawn: the model's root where it is drawn (`damage::model_root`: the character's place raised by its
+  height **and the model's lift**, `Player::lift_now`) times the hand bone's posed frame, the gun's mount and
+  the muzzle hardpoint. It had left the lift out (the shots' root too, in the third person), where the head
+  point (`head_point`) has had it: the game's muzzle and head are frames of the same drawn model's scene
+  nodes (FUN_0022e780 composes the muzzle part's node frame with its hardpoint; FUN_00057360 reads the head
+  node's +0x38..+0x40, 0x57470), so what lifts the model lifts both. The lift is the demo's solution for the
+  soles on the floor (`sole_lift` for the stance, `clip_lift` for a crouch clip, mixed by the layers'
+  weights) and it is **the game's own number** to a few millimetres for a standing character: the clip's
+  `root-height` (FUN_0023d4f0 puts the root node there over the feet) is 0.931 m on the Ugly's idle against
+  the demo's pelvis 0.933 m over its soles (GROUND 1.05 m + its -0.117 m), 1.119 on a Red Hand's against 1.122
+  (+0.072), Tex's 1.190 against 1.218 (+0.168); the crouch clips are measured in
+  [squad/standing-on-the-floor-and-scopes.md](../squad/standing-on-the-floor-and-scopes.md) (`BF_LIFT_LOG`).
+  **So the lift is not always up**: an Ugly's lowered gun is 0.117 m lower than before (0.78 m over its feet
+  became 0.66 m), a Filthy Mutant's 0.109, a Red Hand's 0.072 higher (1.20 m became 1.27 m).
+  **Open, not fixed (#548):** at take01's places the ledge Ugly's corridor to Tex's head, clear from a muzzle at
+  0.78 m, is cut at 0.66 m by a low placed object's collision 2.5 m ahead (it clears from about 0.77 m up), where
+  the real Ugly took Tex from its lowered gun: the demo's lowered pose, or that collision, differs from the
+  game's, and only a live read of the weapon's muzzle cache (leads §A.5) says which
+  ([verified.md](verified.md) "#548").
+  The `sees ... a contact` log line's "its muzzle X m" is this point over the feet.
 * **In the demo** each AI, every frame, tests the corridor to each contact in reach whose ray is
   clear, whichever way it faces (since #547; the pair table's test needs no field of view: the ray
   is cast for a contact in reach outside it too, `Sensor::lines`), and keeps the pair's last value

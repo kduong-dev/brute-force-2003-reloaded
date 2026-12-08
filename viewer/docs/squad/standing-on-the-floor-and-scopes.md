@@ -14,6 +14,24 @@
   The model is lifted by the weighted mix of what's playing, so a kneel or a crouch walk
   stands on the floor too. With the standing lift alone, Hawk and Flint knelt in the air. This
   covers the squad's kneels as well.
+
+  **Against the game's own number** (#548; `BF_LIFT_LOG=1` prints, as each character spawns, the demo's
+  pelvis height over its soles, GROUND + the lift, beside the clip's `root-height` from the animation data,
+  where FUN_0023d4f0 puts the character's root node over its feet, and the same for each crouch clip; the
+  character's head, its gun's muzzle and so its AI's corridor ride on that root, play_reticle.rs
+  `head_point`, `muzzle`). The stance's idle, game against demo (m): Ugly Mutant 0.931 / 0.933 (lift -0.117),
+  Filthy Mutant 0.931 / 0.941 (-0.109), Red Hand 1.119 / 1.122 (+0.072), Brutus 0.980 / 0.979 (-0.071),
+  Hawk 0.897 / 0.900 (-0.150), Tex 1.190 / 1.218 (+0.168); Flint's isn't read (not in the runs below). So
+  the lift is the game's root height to 3 mm for five of the six and 10 and 28 mm out for the Filthy Mutant
+  and Tex. The crouch clips are within 6 cm, the demo's always the higher (its lowest skinned vertex, a
+  knee or a toe, is a little under the game's floor): the crouch idle 0.453 / 0.454 (Ugly), 0.561 / 0.581
+  (Red Hand), 0.565 / 0.598 (Brutus), 0.421 / 0.450 (Hawk), 0.598 / 0.615 (Tex); the crouch walk 0.893 /
+  0.941 (Red Hand), 0.778 / 0.841 (Brutus), 0.710 / 0.726 (Hawk), 0.931 / 0.943 (Tex). `stand2crouch` and
+  `crouch2stand` have one `root-height` each (the standing's, then the crouch's), where the demo's lift
+  follows the clip through its length. Read in the e05 turret staging (`BF_MAP=e05 BF_CHARACTER=tex
+  BF_TEST_GOTO=42.21,-66.90,42.21,-66.90,47.78 BF_TEST_WARP="0.1,hawk,-56.51,-57.74,20,35.31;0.1,brutus,-53.15,-61.32,-83,35.24"
+  BF_LIFT_LOG=1`, 100 frames: Tex, Hawk, Brutus, the Red Hands and the Filthy Mutants spawn in it) and e23's
+  Ugly Mutants.
 * **Scopes.** With a weapon that zooms, right mouse is the scope button (in, out; other weapons
   still aim while it's held). How many levels is the holder's skill's: one for Tex, Hawk and
   Brutus, two for Flint, who steps in, closer, out, with any gun that zooms; her second level is
