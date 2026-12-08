@@ -1240,6 +1240,23 @@ pub(super) fn texture(game: &mut Game, images: &mut Assets<Image>, cache: &mut H
     }).clone()
 }
 
+/// A game texture after `edit` has changed its pixels (width, height, RGBA8 in; the same out), as a UI
+/// image cached under `key` (a name the plain texture and the other edits don't use). None if the
+/// texture isn't found. The icon atlas with a blank row added under its first row of cells is one
+/// (`hints::icon_atlas`, #542).
+pub(super) fn texture_edited(game: &mut Game, images: &mut Assets<Image>, cache: &mut HudImages, name: u32, key: u32,
+                             edit: impl FnOnce(u32, u32, Vec<u8>) -> (u32, u32, Vec<u8>)) -> Option<Handle<Image>> {
+    cache.0.entry(key).or_insert_with(|| {
+        let (w, h, px) = game.texture_rgba(name)?;
+        let (w, h, px) = edit(w, h, px);
+        Some(images.add(Image::new(
+            bevy::render::render_resource::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            bevy::render::render_resource::TextureDimension::D2, px,
+            bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
+            bevy::asset::RenderAssetUsages::default())))
+    }).clone()
+}
+
 /// A game texture in grey (its luminance; cached under the name's complement): an item icon
 /// while the item can't be used (capture: the medkit's at full health; #196 take10 2.55 s, its
 /// saturation 0.04 against 0.38 usable; the icon's update FUN_000ace10 flags it, +0x13 bit 3).
