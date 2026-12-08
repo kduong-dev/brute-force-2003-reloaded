@@ -48,7 +48,11 @@
 //! bit 0). Each update then shows it, adds 0.6 dt to t ([0x3a5038]) and puts the text at
 //! x = W - trunc(W x t) (W the view's width, 640 here), y = (H - the banner's own height, 0) / 2 =
 //! 240 (the text's top: the glyphs' ink then centres on 258), and past t = 2 ([0x3a5008]) it is
-//! hidden and stops. It runs through the HUD root's update, called at the end of the gunner
+//! hidden and stops. The game's picture is 4:3 and its text can't pass the picture's edges (take38:
+//! the text comes in clipped at the right edge and goes out clipped at the left); the demo's window is
+//! wider, so the text goes in a node the size of the 4:3 screen that clips what lies outside it
+//! (`clip_node`), or the strips beside the picture would show "REPROG" on the first frame and "TURRET" on
+//! the last. It runs through the HUD root's update, called at the end of the gunner
 //! update (0x22acd7), so it moves in the frame of the press too. The countdown (2.8 s) ends at
 //! t = 1.68: the text, 425 units of pen (423 of ink: take38's 422.7) from its left edge, has just
 //! left the screen. Measured in take38 and take42 (spec479 §2.7): first visible 0.09 s after the
@@ -60,8 +64,14 @@
 //! enemies' answer to it (#480 and #540's AI: take48 saw the enemies' goals change with no hit in 17
 //! shots); the wreck of a self-destructed turret seen from outside (it is the break of a kill by
 //! shots, take24's, `Scenery`); the sounds of Y, the banner and the self-destruct (none identified
-//! in the takes); a real Shrike session (m09's consoles open on a cutscene the demo doesn't drive:
-//! the numbers of takes 40 to 42 are checked on e05's turret with the test hooks below).
+//! in the takes); a session through m09_b's console (its consoles open on a cutscene the demo
+//! doesn't drive, #481: take40-42's numbers are checked on m09_b's own turret taken by
+//! BF_TEST_TURRET_TAKE, 1400 dealt and + 900, and on e05's with the hooks below).
+//!
+//! A self-destruct needs something to hurt (`can_hurt`: a living turret whose breakable the scenery
+//! lists, which every turret a level places has): the game's turret always has its combat target, so
+//! the case isn't one there; here a turret without one does nothing for Y and the player stays, the
+//! press logged (`control`), rather than being let go from a turret that wasn't destroyed.
 //!
 //! Test hooks: BF_TEST_VB=10,<s> presses Y at that sim time (play_hints.rs) in a session. On e05,
 //! Hawk's own-bypass recipe (docs/play/turrets.md) puts him in the turret at 10.80 s: `BF_TEST_VB=10,12.0`
@@ -142,32 +152,58 @@ pub(super) fn case(bypass: bool, kept_team: i64, body_team: i64) -> Case {
     }
 }
 
-/// Y's effect on the controller (0x22abe3-0x22ac50) for the two cases that go through the countdown:
-/// the reprogramming bit, the countdown and, for the reprogram, the kept team and the banner. The
-/// self-destruct changes nothing here (`self_destruct`). The controls widget's fade-out flag, which
-/// both set, is play_turret_hud.rs's own reading of the session's bit.
-pub(super) fn start(s: &mut Session, case: Case, body_team: i64) {
+/// What Y's reprogram or plain disconnect sets on the controller besides the reprogramming bit
+/// (0x22abe3-0x22ac50): the kept team, the countdown and whether the banner starts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Started {
+    /// controller+0x34 after Y: the body's team for the reprogram (0x22abe3), unchanged for the plain one
+    pub kept_team: i64,
+    /// controller+0x3c after Y: REPROGRAM_TIME or PLAIN_TIME
+    pub countdown: f32,
+    /// the banner is started (the reprogram only: 0x22ac0b-0x22ac18)
+    pub banner: bool,
+}
+
+/// What `case` does to a controller whose kept team is `kept_team` and whose body is on `body_team`:
+/// the two cases that go through the countdown give their numbers, the self-destruct None (it changes
+/// nothing here: `self_destruct`).
+pub(super) fn started(case: Case, kept_team: i64, body_team: i64) -> Option<Started> {
     match case {
-        Case::Reprogram => {
-            s.kept_team = body_team;
-            s.reprogramming = true;
-            s.countdown = REPROGRAM_TIME;
-            s.banner.start();
-        }
-        Case::Plain => {
-            s.reprogramming = true;
-            s.countdown = PLAIN_TIME;
-        }
-        Case::SelfDestruct => {}
+        Case::Reprogram => Some(Started { kept_team: body_team, countdown: REPROGRAM_TIME, banner: true }),
+        Case::Plain => Some(Started { kept_team, countdown: PLAIN_TIME, banner: false }),
+        Case::SelfDestruct => None,
     }
+}
+
+/// Y's effect on the controller (0x22abe3-0x22ac50) for the two cases that go through the countdown:
+/// the reprogramming bit, the countdown and, for the reprogram, the kept team and the banner (`started`).
+/// The controls widget's fade-out flag, which both set, is play_turret_hud.rs's own reading of the
+/// session's bit.
+pub(super) fn start(s: &mut Session, case: Case, body_team: i64) {
+    let Some(st) = started(case, s.kept_team, body_team) else { return };
+    s.kept_team = st.kept_team;
+    s.reprogramming = true;
+    s.countdown = st.countdown;
+    if st.banner {
+        s.banner.start();
+    }
+}
+
+/// Whether the self-destruct has something to hurt: the turret is alive and its breakable is in the
+/// scenery's list (its hit points, which it takes `SELF_DESTRUCT_FACTOR` x of). Every turret a level
+/// places is (`find_turrets`), as every game turret has the combat target FUN_00223160 deals to
+/// (ESI = turret+0x48); a turret without one is a guard here, not a case of the game's.
+pub(super) fn can_hurt(scenery: &super::scenery::Scenery, t: &Turret) -> bool {
+    t.alive && t.breakable.is_some_and(|b| scenery.hit_points(b).is_some())
 }
 
 /// The self-destruct (0x22ac59-0x22ac6d, and the turret's handler 0x22a450 on the death it
 /// causes): the turret takes `SELF_DESTRUCT_FACTOR` x its hit points of `DTYPE_NORMAL` from
 /// nobody (`Scenery::hurt_now`, in this frame), and if that kills it (a type's factor of 0 for the
 /// damage type would not: none lists one for NORMAL) it is alive no more and pays its kill reward
-/// with no attacker (`turrets::die`: the squad's, the pale popup). Returns what it dealt
-/// (None for a turret with no breakable to hurt), for the log.
+/// with no attacker (`turrets::die`: the squad's, the pale popup, once). Returns what it dealt, for the
+/// log; None for a turret with nothing to hurt (`can_hurt`, which `control` asks first, so the session
+/// is not ended by a Y that did nothing).
 pub(super) fn self_destruct(scenery: &mut super::scenery::Scenery, campaign: &mut flags::Campaign, game: &Game, player: &Player, t: &mut Turret) -> Option<f32> {
     let b = t.breakable?;
     let amount = scenery.hit_points(b)? * SELF_DESTRUCT_FACTOR;
@@ -179,15 +215,16 @@ pub(super) fn self_destruct(scenery: &mut super::scenery::Scenery, campaign: &mu
 }
 
 /// The banner's state (the HUD root's second child, +0x3c: t at +0x68, the running bit at +0x6c
-/// bit 0), kept in the session (play_turret_control.rs `Session::banner`) and its text's node.
+/// bit 0), kept in the session (play_turret_control.rs `Session::banner`) and its nodes.
 #[derive(Default)]
 pub(super) struct Banner {
     /// +0x68: how far across it has gone, 0 at the start, up to `BANNER_END`
     t: f32,
     /// +0x6c bit 0: started by Y and not yet past `BANNER_END`
     running: bool,
-    /// the text's node, once it has been made under the HUD's screen
-    node: Option<Entity>,
+    /// the nodes it is drawn with, once they have been made under the HUD's screen: the clip
+    /// (`clip_node`) and the text node inside it
+    nodes: Option<(Entity, Entity)>,
 }
 
 impl Banner {
@@ -221,6 +258,17 @@ fn banner_x(t: f32) -> i32 {
     SCREEN_W - (SCREEN_W as f32 * t) as i32
 }
 
+/// The node the banner's text goes in: the whole 4:3 screen of the HUD (absolute, 100% x 100% of
+/// `State::screen`), clipping what its children draw outside it (`Overflow::clip`). The text starts at
+/// the screen's right edge and leaves past its left one, and the game's picture ends there; the demo's
+/// window is wider than 4:3 (every `BF_CAPTURE` is 16:9), so without the clip the glyphs would draw in the
+/// strips beside the picture. The record text's own node (play_fonts.rs `record_text`) keeps what
+/// overflows it visible, so the clip is its parent.
+fn clip_node() -> Node {
+    Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px(0.0), width: Val::Percent(100.0), height: Val::Percent(100.0),
+           overflow: Overflow::clip(), ..default() }
+}
+
 /// The banner's system, in the turrets' schedule after the HUD's update, which makes the nodes it
 /// hangs under (the game's HUD root updates its two children in the one call, 0x22acd7), and before the
 /// turrets' own AI (play_turret_ai.rs `drive`, also after the HUD's update and before the slew, which
@@ -231,29 +279,30 @@ pub fn plugin(app: &mut App) {
 }
 
 /// The banner's update (0xcb100): its t stepped by the frame's time (0 under a pause), the text made
-/// under the HUD's screen when it starts to show, placed at its x, and taken away when it stops (or
-/// the session ends: the HUD's root goes with its children, and the node with it).
+/// (in its clip, `clip_node`) under the HUD's screen when it starts to show, placed at its x, and taken
+/// away when it stops (or the session ends: the HUD's root goes with its children, and the nodes with it).
 fn banner(mut commands: Commands, time: Res<Time>, mut ctl: ResMut<TurretControl>, game: Res<GameData>, player: Res<Player>,
           mut texts: Query<&mut RecordText>) {
     let Some(s) = ctl.session.as_mut() else { return };
     let Some(x) = s.banner.step(frame_dt(&time)) else { return };
     let log = std::env::var("BF_TURRET_LOG").is_ok();
-    if s.banner.node.is_none() {
+    if s.banner.nodes.is_none() {
         // (under the HUD's screen, once the HUD has its nodes: the controls widget's sibling)
         if let Some(screen) = s.hud.screen() {
             let text = game.0.strings.get(&S_BANNER).cloned().unwrap_or_default();
             let colour = Color::srgb_u8(hints::TEXT_COLOUR[0], hints::TEXT_COLOUR[1], hints::TEXT_COLOUR[2]);
             let shadow = Color::srgba_u8(hints::SHADOW_COLOUR[0], hints::SHADOW_COLOUR[1], hints::SHADOW_COLOUR[2], 255)
                 .with_alpha(1.0 - (1.0 - SHADOW_SHARE).powf(SHADOW_POWER));
-            let e = commands.spawn((Name::new("turret banner"), ChildOf(screen),
+            let clip = commands.spawn((Name::new("turret banner clip"), clip_node(), ChildOf(screen))).id();
+            let e = commands.spawn((Name::new("turret banner"), ChildOf(clip),
                                     record_text(&text, x as f32, BANNER_Y, &HEADING24, vec![colour], Some(shadow), Across::Left))).id();
-            s.banner.node = Some(e);
+            s.banner.nodes = Some((clip, e));
             if log {
                 println!("t {:.2}: turret h_{:08x} banner starts: {text:?}, x {x}", player.sim_time, s.name);
             }
         }
     }
-    if let Some(Ok(mut t)) = s.banner.node.map(|e| texts.get_mut(e)) {
+    if let Some(Ok(mut t)) = s.banner.nodes.map(|(_, e)| texts.get_mut(e)) {
         let want = x as f32;
         if t.x != want {
             t.x = want;
@@ -261,8 +310,8 @@ fn banner(mut commands: Commands, time: Res<Time>, mut ctl: ResMut<TurretControl
     }
     if !s.banner.running {
         // (the frame it ends on: written and hidden in the one call)
-        if let Some(e) = s.banner.node.take() {
-            commands.entity(e).despawn();
+        if let Some((clip, _)) = s.banner.nodes.take() {
+            commands.entity(clip).despawn();
         }
         if log {
             println!("t {:.2}: turret h_{:08x} banner ends", player.sim_time, s.name);
@@ -347,5 +396,25 @@ mod tests {
     #[test]
     fn the_banner_is_as_wide_as_the_takes() {
         assert_eq!(HEADING24.measure("REPROGRAMMING TURRET"), 425.0);
+    }
+
+    /// Y's two countdown cases (0x22abe3-0x22ac50): the reprogram takes the body's team, 2.8 s and the
+    /// banner; the plain disconnect keeps the team (the body's already), 0.5 s and none; the
+    /// self-destruct sets nothing here.
+    #[test]
+    fn the_reprogram_takes_the_bodys_team_and_the_plain_one_keeps_it() {
+        assert_eq!(started(Case::Reprogram, 1, 0), Some(Started { kept_team: 0, countdown: REPROGRAM_TIME, banner: true }));
+        assert_eq!(started(Case::Plain, 0, 0), Some(Started { kept_team: 0, countdown: PLAIN_TIME, banner: false }));
+        assert_eq!(started(Case::SelfDestruct, 1, 0), None);
+    }
+
+    /// The banner's text is cut at the 4:3 screen's edges (take38; the demo's window is wider): its
+    /// parent is a node the whole size of the screen that clips both ways.
+    #[test]
+    fn the_banner_is_clipped_to_the_screen() {
+        let n = clip_node();
+        assert_eq!(n.overflow, Overflow::clip());
+        assert_eq!((n.width, n.height), (Val::Percent(100.0), Val::Percent(100.0)));
+        assert_eq!(n.position_type, PositionType::Absolute);
     }
 }

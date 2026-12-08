@@ -63,9 +63,10 @@
 //! player's aim and fire (#477) are play_turret_gun.rs's, between the take-over and the slew:
 //! `find_turrets`, `pay_rewards`, `control`, `gunner`, then the HUD's `update` (#478,
 //! play_turret_hud.rs: after the gunner, which writes the stick targets it reads, and before the
-//! slew), the turret's own AI's first half (#480, play_turret_ai.rs `drive`: its weapon, its target
-//! and wanted angles, the fire request), `slew_turrets`, its second half (`aim_fire`: the aim point
-//! and the fire flag), `pose_turrets`, `place_view`.
+//! slew), the reprogram's `banner` (#479, play_turret_reprogram.rs: after the HUD's update, which
+//! makes the nodes it hangs under), the turret's own AI's first half (#480, play_turret_ai.rs
+//! `drive`: its weapon, its target and wanted angles, the fire request), `slew_turrets`, its second
+//! half (`aim_fire`: the aim point and the fire flag), `pose_turrets`, `place_view`.
 //!
 //! Y's reprogram and self-destruct (#479, play_turret_reprogram.rs) go through the session in
 //! play_turret_control.rs; a self-destruct's death pays through `die`, which `pay_rewards` shares.
@@ -559,14 +560,24 @@ pub(super) fn pay_rewards(mut list: Query<&mut Turret>, mut campaign: ResMut<fla
     }
 }
 
+/// A turret's death, once: it is alive no more (+0x37c bit 0 cleared), and the call that cleared it
+/// is told so. A turret already dead isn't (`die` pays only the call that killed it, so the
+/// shots' death and the self-destruct's can't both pay).
+fn mark_dead(t: &mut Turret) -> bool {
+    std::mem::replace(&mut t.alive, false)
+}
+
 /// What 0x22a450 does to a turret on CBT_DEAD (`pay_rewards` says what): it is alive no more
 /// (+0x37c bit 0) and its kill reward is paid, with the attacker `killer` picking the popup's
 /// colour. The turret's self-destruct (play_turret_reprogram.rs) runs it in the frame of Y, the
 /// game's whole chain being one frame, where `pay_rewards` finds the shots' and blasts' deaths at
-/// the end of theirs; `pay_rewards` skips a turret that is not alive, so a death paid here isn't
-/// paid again.
+/// the end of theirs. Only the call that clears the alive bit pays (`mark_dead`): a turret the
+/// self-destruct killed isn't paid again by `pay_rewards` (which skips what isn't alive), nor one a
+/// shot killed by a later self-destruct.
 pub(super) fn die(t: &mut Turret, killer: Option<Who>, campaign: &mut flags::Campaign, game: &Game, player: &Player) {
-    t.alive = false;
+    if !mark_dead(t) {
+        return;
+    }
     if std::env::var("BF_TURRET_LOG").is_ok() {
         println!("t {:.2}: turret h_{:08x} (type h_{:08x}) destroyed by {}", player.sim_time, t.name, t.kind,
                  killer.map_or_else(|| "nobody".to_string(), |w| who_name(w, game)));
@@ -596,6 +607,17 @@ mod tests {
         assert_eq!(slew(near, 0.0, rate, dt, AI_DEAD_ZONE, open), near);
         // (a player's dead zone is a tenth of a degree: the same 0.9 moves)
         assert_eq!(slew(near, 0.0, rate, dt, PLAYER_DEAD_ZONE, open), 0.0);
+    }
+
+    /// A turret dies once: the call that clears its alive bit is told so and pays, a second (the
+    /// self-destruct after a shot's kill, or the other way round) isn't and doesn't.
+    #[test]
+    fn a_turret_dies_once() {
+        let mut t = Turret { object: 0, breakable: Some(0), kind: 0, model: 0, name: 0, team: 1, alive: true };
+        assert!(mark_dead(&mut t));
+        assert!(!t.alive);
+        assert!(!mark_dead(&mut t));
+        assert!(!t.alive);
     }
 
     /// The yaw goes the short way round (#233's take37: the wanted yaw across the back): from 170 to

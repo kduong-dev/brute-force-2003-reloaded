@@ -300,18 +300,111 @@ enum End {
 /// angles and AI, and its weapon's kept state.
 type ControlQuery<'w, 's> = Query<'w, 's, (Entity, &'static mut Turret, &'static TurretHinges, &'static mut TurretAim, &'static mut TurretWeapon)>;
 
+/// What the controller's update reads in one frame (0x144fc0, then FUN_0022a7c0's cases 1 to 3 in
+/// order), for `decide`: plain values, so the order the game's checks come in is unit-tested.
+#[derive(Clone, Copy, Debug)]
+struct Frame {
+    /// the controlled character isn't the body the session kept (`End::Body`)
+    body_gone: bool,
+    /// the turret has left the world (`End::Gone`): no entity, or taken out by a destroyer-trigger (`gone`)
+    turret_gone: bool,
+    /// the turret is alive (+0x37c bit 0)
+    alive: bool,
+    /// the controller's reprogramming bit (+0x40 bit 0)
+    reprogramming: bool,
+    /// the controller's countdown (+0x3c) before this frame's step
+    countdown: f32,
+    /// the frame's time (0 under a pause)
+    dt: f32,
+    /// the body is dead (+0x70 bit 0)
+    body_dead: bool,
+    /// Y was pressed this frame (VB 10's press edge), and the case it would be (the body's System
+    /// Bypass, the kept team and the body's team: `reprogram::case`); None: not pressed
+    y: Option<reprogram::Case>,
+    /// A was pressed this frame (VB_JUMP's press edge)
+    a: bool,
+    /// the self-destruct has something to hurt (`reprogram::can_hurt`)
+    can_hurt: bool,
+}
+
+/// What the frame comes to (`decide`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Verdict {
+    /// the controller's countdown after the frame's step: it runs only for a dead or a
+    /// reprogramming turret. Y's own countdown (`reprogram::start`) is set after it, in the frame
+    /// of the press, as the game's 0x22abf2 comes after the call's start
+    countdown: f32,
+    /// Y was taken (case 3 ran and it was pressed) and which case it was. Its effects (the reprogram's
+    /// and the plain disconnect's `reprogram::start`) are applied before the end, as the game's Y
+    /// comes before its A: a frame with both reprograms and then lets go
+    y: Option<reprogram::Case>,
+    /// Y asked for the self-destruct of a turret with nothing to hurt (`reprogram::can_hurt`): it
+    /// did nothing, and the session goes on
+    refused: bool,
+    /// what ends the session this frame, if anything
+    end: Option<End>,
+}
+
+/// The controller's frame, in the game's order: the body gone from the slot (0x144fc0, 0x8a745), the
+/// turret gone from the world (0x144fc0), then FUN_0022a7c0: the countdown of a dead or reprogramming
+/// turret, ending at under 0 (case 1, 0x22a89c); the dead body (case 2, 0x22aa42); then, for a living
+/// turret not being reprogrammed (case 3's gate, read before Y's effects), Y (0x22ab7d) and then A
+/// (0x22ac78) in the one pass, A not an else of Y: A comes after Y's reprogram (which only sets the
+/// bit and the countdown) and so lets go at once, but not after a self-destruct, whose end is the
+/// frame's one. Each frame ends in at most one `End`, so the end's work (the self-destruct's
+/// damage and payment) is done once.
+fn decide(f: Frame) -> Verdict {
+    let mut v = Verdict { countdown: f.countdown, y: None, refused: false, end: None };
+    if f.body_gone {
+        v.end = Some(End::Body);
+        return v;
+    }
+    if f.turret_gone {
+        v.end = Some(End::Gone);
+        return v;
+    }
+    let controls = f.alive && !f.reprogramming;
+    if !f.alive || f.reprogramming {
+        v.countdown -= f.dt;
+        if v.countdown < 0.0 {
+            v.end = Some(End::Countdown);
+        }
+    }
+    if v.end.is_none() && f.body_dead {
+        v.end = Some(End::Dead);
+    }
+    if v.end.is_none() && controls {
+        match f.y {
+            Some(reprogram::Case::SelfDestruct) if !f.can_hurt => v.refused = true,
+            Some(case) => {
+                v.y = Some(case);
+                if case == reprogram::Case::SelfDestruct {
+                    v.end = Some(End::SelfDestruct);
+                }
+            }
+            None => {}
+        }
+        if f.a && v.end.is_none() {
+            v.end = Some(End::Button);
+        }
+    }
+    v
+}
+
 /// The turret controller's update (0x144fc0, FUN_0022a7c0's cases 1 and 2, Y and A) and the
 /// take-overs: the session's end first (`End`), then the turret-triggers' requests (`take`); while a
 /// session runs, the body's camera cut and the HUD hidden. The time steps with the game's (dt 0
 /// under a pause). The rest of the gunner update, the aim and the fire, is play_turret_gun.rs's.
 ///
-/// **Y and A** (#479, 0x22ab7d-0x22ac91): case 3's gate, a living turret that isn't being reprogrammed,
-/// is read once, then Y (VB 10: the reprogram, the plain disconnect or the self-destruct,
-/// play_turret_reprogram.rs) and A, in that order and in the one call, as the game's. The self-destruct's
-/// damage, payment and the release happen here, in the frame of the press. In the game the aim, the zoom
-/// and the fire request of that same frame run before Y; here Y and A come before the gunner (play_turret_gun.rs),
-/// so the frame of Y reads no stick: a difference of one frame of aim, and of a shot pressed in the very frame
-/// of Y, which the controls dead from the next frame on make nothing of.
+/// **Y and A** (#479, 0x22ab7d-0x22ac91): the frame's checks and their order are `decide`'s (unit-tested):
+/// case 3's gate, a living turret that isn't being reprogrammed, is read once, then Y (VB 10: the reprogram,
+/// the plain disconnect or the self-destruct, play_turret_reprogram.rs) and A, in that order and in the one
+/// call, as the game's. The reprogram's effects are applied before the end, so a frame with both presses
+/// reprograms and lets go at once. The self-destruct's damage, payment and the release happen here, in the
+/// frame of the press. In the game the aim, the zoom and the fire request of that same frame run before Y;
+/// here Y and A come before the gunner (play_turret_gun.rs), so the frame of Y reads no stick: a difference
+/// of one frame of aim, and of a shot pressed in the very frame of Y, which the controls dead from the next
+/// frame on make nothing of.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn control(mut ctl: ResMut<TurretControl>, tr: Option<ResMut<triggers::Triggers>>, mut player: ResMut<Player>, time: Res<Time>,
                       mut list: ControlQuery, mut hidden: ResMut<hud::HudHidden>, game: Res<GameData>,
@@ -325,55 +418,41 @@ pub(super) fn control(mut ctl: ResMut<TurretControl>, tr: Option<ResMut<triggers
     let pressed_y = tr.as_ref().is_some_and(|t| t.button(reprogram::VB_Y));
     // the session's update
     if let Some(s) = ctl.session.as_mut() {
-        let end = if body != s.body {
-            Some(End::Body)
-        } else {
-            match list.get(s.turret) {
-                Err(_) => Some(End::Gone),
-                Ok((_, t, ..)) if gone(t) => Some(End::Gone),
-                Ok((_, t, ..)) => {
-                    // (case 3's gate, read before Y's effects: a living turret not being reprogrammed)
-                    let controls = t.alive && !s.reprogramming;
-                    // (a dead or reprogramming turret: its countdown; the body; then the controls,
-                    // for a living turret not reprogramming)
-                    let mut end = None;
-                    if !t.alive || s.reprogramming {
-                        s.countdown -= dt;
-                        if s.countdown < 0.0 {
-                            end = Some(End::Countdown);
-                        }
-                    }
-                    if end.is_none() && player.dead {
-                        end = Some(End::Dead);
-                    }
-                    if end.is_none() && controls {
-                        // Y, then A (0x22ab7d, 0x22ac7e): the same call reads both
-                        if pressed_y {
-                            let body_team = player.team as i64;
-                            let case = reprogram::case_of(&player, s.kept_team);
-                            if log {
-                                println!("t {now:.2}: turret h_{:08x} Y: {}", s.name, match case {
-                                    reprogram::Case::Reprogram => format!("reprogramming, the kept team {} -> {body_team} (the body's), {} s, the banner (0x22abc7)",
-                                                                          s.kept_team, reprogram::REPROGRAM_TIME),
-                                    reprogram::Case::Plain => format!("the kept team {} is the body's: a plain disconnect, {} s, no banner (0x22ac2f)",
-                                                                      s.kept_team, reprogram::PLAIN_TIME),
-                                    reprogram::Case::SelfDestruct => "the body can't bypass: the turret destroys itself (0x22ac59)".to_string(),
-                                });
-                            }
-                            if case == reprogram::Case::SelfDestruct {
-                                end = Some(End::SelfDestruct);
-                            } else {
-                                reprogram::start(s, case, body_team);
-                            }
-                        }
-                        if pressed && end.is_none() {
-                            end = Some(End::Button);
-                        }
-                    }
-                    end
-                }
-            }
+        // (the facts, then what the game's checks make of them: `decide`)
+        let turret = list.get(s.turret).ok().map(|(_, t, ..)| *t);
+        let body_team = player.team as i64;
+        let frame = Frame {
+            body_gone: body != s.body,
+            turret_gone: turret.is_none_or(|t| gone(&t)),
+            alive: turret.is_some_and(|t| t.alive),
+            reprogramming: s.reprogramming,
+            countdown: s.countdown,
+            dt,
+            body_dead: player.dead,
+            y: pressed_y.then(|| reprogram::case_of(&player, s.kept_team)),
+            a: pressed,
+            can_hurt: turret.is_some_and(|t| reprogram::can_hurt(&scenery, &t)),
         };
+        let verdict = decide(frame);
+        s.countdown = verdict.countdown;
+        if verdict.refused {
+            // (a guard, not a case of the game's: every turret has what the self-destruct hurts)
+            println!("t {now:.2}: turret h_{:08x} Y: the body can't bypass but the turret has nothing to hurt (no breakable in the scenery's list): Y does nothing, the player stays", s.name);
+        }
+        if let Some(case) = verdict.y {
+            if log {
+                println!("t {now:.2}: turret h_{:08x} Y: {}", s.name, match case {
+                    reprogram::Case::Reprogram => format!("reprogramming, the kept team {} -> {body_team} (the body's), {} s, the banner (0x22abc7)",
+                                                          s.kept_team, reprogram::REPROGRAM_TIME),
+                    reprogram::Case::Plain => format!("the kept team {} is the body's: a plain disconnect, {} s, no banner (0x22ac2f)",
+                                                      s.kept_team, reprogram::PLAIN_TIME),
+                    reprogram::Case::SelfDestruct => "the body can't bypass: the turret destroys itself (0x22ac59)".to_string(),
+                });
+            }
+            // (the reprogram's and the plain disconnect's effects, before the end: Y comes before A)
+            reprogram::start(s, case, body_team);
+        }
+        let end = verdict.end;
         if let Some(why) = end {
             let s = ctl.session.take().expect("a session");
             // (the self-destruct's damage, then the turret's death: in the call that lets go, 0x22ac6d)
@@ -611,6 +690,132 @@ mod tests {
         assert!((eye - Vec3::new(43.830, 52.760, -59.470)).length() < 0.005, "{eye}");
         let down = 2.0 * (ACROSS_TO_DOWN * (TURRET_FOV.to_radians() * 0.5).tan()).atan();
         assert!((down.to_degrees() - 46.83).abs() < 0.01, "{}", down.to_degrees());
+    }
+
+    /// A living turret nobody has done anything to, with the body's team 0 against its kept team 1 (the
+    /// reprogram case): the base the tests below change.
+    fn calm() -> Frame {
+        Frame { body_gone: false, turret_gone: false, alive: true, reprogramming: false, countdown: COUNTDOWN, dt: 1.0 / 30.0, body_dead: false,
+                y: None, a: false, can_hurt: true }
+    }
+
+    /// Nothing pressed ends nothing, and a living turret's countdown doesn't run (it stays 3.0).
+    #[test]
+    fn a_calm_frame_ends_nothing() {
+        let v = decide(calm());
+        assert_eq!(v, Verdict { countdown: COUNTDOWN, y: None, refused: false, end: None });
+    }
+
+    /// Y with System Bypass on a turret not yet the body's (0x22abc7): case 3 takes it, the session goes
+    /// on, and the countdown is the frame's own (3.0 untouched: the reprogram's 2.8 is set after it, by
+    /// `reprogram::start`).
+    #[test]
+    fn y_reprograms_and_the_session_goes_on() {
+        let v = decide(Frame { y: Some(reprogram::Case::Reprogram), ..calm() });
+        assert_eq!((v.y, v.end, v.refused, v.countdown), (Some(reprogram::Case::Reprogram), None, false, COUNTDOWN));
+        // the next frame: the bit is set, so the countdown runs and the controls (Y, A) are dead
+        let next = Frame { reprogramming: true, countdown: reprogram::REPROGRAM_TIME, y: Some(reprogram::Case::Plain), a: true, ..calm() };
+        let v = decide(next);
+        assert_eq!((v.y, v.end), (None, None));
+        assert!((v.countdown - (reprogram::REPROGRAM_TIME - 1.0 / 30.0)).abs() < 1e-6);
+    }
+
+    /// How many frames of `f`'s `dt` the countdown takes to end the session: the call that finds it under 0
+    /// counts, as the frame that releases does.
+    fn frames_to_end(mut f: Frame) -> usize {
+        for n in 1..1000 {
+            let v = decide(f);
+            if let Some(end) = v.end {
+                assert_eq!(end, End::Countdown);
+                return n;
+            }
+            f.countdown = v.countdown;
+        }
+        panic!("the countdown never ended");
+    }
+
+    /// A reprogram's countdown ends the session at under 0 (case 1, 0x22a89c), not at 0, and never before
+    /// 2.8 s of the frames' time: 84 frames of 1/30 leave it at about 0 and the 85th (2.83 s) ends it as the
+    /// 30 Hz capture shows, 42 frames of 1/15 are 2.8 s (the 15 fps capture's release, 2.80 s after the
+    /// press), the float's rounding giving the frame either side. The plain disconnect's 0.5 s: 15 or 16
+    /// frames of 1/30, 8 of 1/15 (take45's 0.509 s; the capture's 0.53 s).
+    #[test]
+    fn the_countdown_ends_at_under_zero() {
+        let reprogramming = |countdown, dt| Frame { reprogramming: true, countdown, dt, ..calm() };
+        assert!((84..=85).contains(&frames_to_end(reprogramming(reprogram::REPROGRAM_TIME, 1.0 / 30.0))));
+        assert!((42..=43).contains(&frames_to_end(reprogramming(reprogram::REPROGRAM_TIME, 1.0 / 15.0))));
+        assert!((15..=16).contains(&frames_to_end(reprogramming(reprogram::PLAIN_TIME, 1.0 / 30.0))));
+        assert_eq!(frames_to_end(reprogramming(reprogram::PLAIN_TIME, 1.0 / 15.0)), 8);
+    }
+
+    /// Y and A in one frame (0x22ab7d, then 0x22ac78 in the same pass): Y's reprogram is taken first and
+    /// A then lets go at once, the kept team already the body's (`reprogram::started`), the end block's
+    /// `Button`. The game's order; not filmed.
+    #[test]
+    fn y_and_a_in_one_frame_reprogram_then_let_go() {
+        let v = decide(Frame { y: Some(reprogram::Case::Reprogram), a: true, ..calm() });
+        assert_eq!((v.y, v.end), (Some(reprogram::Case::Reprogram), Some(End::Button)));
+        let st = reprogram::started(reprogram::Case::Reprogram, 1, 0).expect("a reprogram");
+        assert_eq!(st.kept_team, 0);
+        // (the plain disconnect and A: the same, with the kept team as it was)
+        let v = decide(Frame { y: Some(reprogram::Case::Plain), a: true, ..calm() });
+        assert_eq!((v.y, v.end), (Some(reprogram::Case::Plain), Some(End::Button)));
+    }
+
+    /// A alone ends the session (0x22ac91) and Y changes nothing of it.
+    #[test]
+    fn a_alone_lets_go() {
+        let v = decide(Frame { a: true, ..calm() });
+        assert_eq!((v.y, v.end), (None, Some(End::Button)));
+    }
+
+    /// The self-destruct (0x22ac59-0x22ac6d) ends the session with `SelfDestruct`, once, whether or
+    /// not A is pressed with it: A, tested after Y, doesn't add a second end, so the damage and the
+    /// payment the end block does come once. (That a turret pays once is `turrets::die`'s guard.)
+    #[test]
+    fn a_self_destruct_ends_the_frame_once_whatever_a_does() {
+        for a in [false, true] {
+            let v = decide(Frame { y: Some(reprogram::Case::SelfDestruct), a, ..calm() });
+            assert_eq!((v.y, v.end, v.refused), (Some(reprogram::Case::SelfDestruct), Some(End::SelfDestruct), false), "a {a}");
+        }
+    }
+
+    /// A self-destruct with nothing to hurt does nothing: the session isn't ended by a Y that destroyed
+    /// nothing (a guard; the log says so). A still lets go.
+    #[test]
+    fn a_self_destruct_with_nothing_to_hurt_goes_on() {
+        let v = decide(Frame { y: Some(reprogram::Case::SelfDestruct), can_hurt: false, ..calm() });
+        assert_eq!((v.y, v.end, v.refused), (None, None, true));
+        let v = decide(Frame { y: Some(reprogram::Case::SelfDestruct), can_hurt: false, a: true, ..calm() });
+        assert_eq!((v.y, v.end, v.refused), (None, Some(End::Button), true));
+    }
+
+    /// A dead turret (0x22a86a: its HUD fading) runs the countdown too and its controls are dead: Y and A
+    /// do nothing, and under 0 the session ends.
+    #[test]
+    fn a_dead_turrets_controls_are_dead() {
+        let dead = Frame { alive: false, y: Some(reprogram::Case::SelfDestruct), a: true, ..calm() };
+        let v = decide(dead);
+        assert_eq!((v.y, v.end, v.refused), (None, None, false));
+        assert!(v.countdown < COUNTDOWN);
+        let v = decide(Frame { countdown: 0.01, ..dead });
+        assert_eq!(v.end, Some(End::Countdown));
+    }
+
+    /// The order the game's checks come in: the body gone from the slot, then the turret gone from
+    /// the world, then the countdown (case 1), the dead body (case 2), and last Y and A (case 3): each
+    /// beats the ones after it in one frame.
+    #[test]
+    fn the_ends_come_in_the_games_order() {
+        let all = Frame { body_gone: true, turret_gone: true, reprogramming: true, countdown: -1.0, body_dead: true,
+                          y: Some(reprogram::Case::SelfDestruct), a: true, ..calm() };
+        assert_eq!(decide(all).end, Some(End::Body));
+        assert_eq!(decide(Frame { body_gone: false, ..all }).end, Some(End::Gone));
+        assert_eq!(decide(Frame { body_gone: false, turret_gone: false, ..all }).end, Some(End::Countdown));
+        assert_eq!(decide(Frame { body_gone: false, turret_gone: false, countdown: 5.0, ..all }).end, Some(End::Dead));
+        // (the body dead on a living, unreprogrammed turret: no Y or A is read at all)
+        let v = decide(Frame { reprogramming: false, body_gone: false, turret_gone: false, ..all });
+        assert_eq!((v.end, v.y), (Some(End::Dead), None));
     }
 
     /// BF_TEST_TURRET_TAKE's value: a time, a comma and the turret's name as the logs print it or as bare

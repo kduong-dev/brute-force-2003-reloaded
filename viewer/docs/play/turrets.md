@@ -1047,14 +1047,22 @@ and the fire and before A, in the same call and not as an else. Which of three t
   follows in the same frame, so the picture cuts back to the body in one frame with no fade and the controls
   widget is whole in the last turret frame (a self-destruct doesn't set the fade-out flag). The turret's debris
   and the DESTROYED the property triggers read come the frame after, as for any kill (`State::Queued`, the
-  triggers' update).
+  triggers' update). The reward is paid once: `die` pays only the call that clears the turret's alive bit, so
+  `pay_rewards` (and a shot after the self-destruct) can't pay it again. A turret with nothing to hurt (no
+  breakable in the scenery's list: none a level places, and no case of the game's, whose turret always has the
+  combat target the damage goes to) does nothing for Y and the player stays; `control` prints that press.
 * **The banner** (class 0xfcd4cbce, FUN_000cb020 and 0xcb100) is the HUD root's second child. One text, h_02bc0fd0
   "REPROGRAMMING TURRET", in the heading font h_097ecc77 at 24 (`HEADING24`), the hint words' colour (192, 215, 255)
   with their one-unit shadow, started by the reprogram only. Each frame its t gains 0.6 dt, its x is 640 less the
   whole units of 640 x t (in from the right edge, 384 units a second), its top is at y 240 (the ink's rows 248.0-268.7:
   the caps' centre at 258) and past t = 2 it stops. The countdown ends at t = 1.68, with the text (425 units of pen,
-  423 of ink) just gone off the left edge. The text is made under `Nodes::screen` (`State::screen`) and goes with
-  the session's HUD.
+  423 of ink) just gone off the left edge. The text is made under `Nodes::screen` (`State::screen`) in a clip, a
+  node the size of that 4:3 screen (`clip_node`), because the game's picture ends at its edges and the demo's
+  window is wider (the record text's own node doesn't clip), and goes with the session's HUD.
+
+The order of the frame's checks (the body gone, the turret gone, the countdown, the dead body, then Y and A in one
+pass) is `decide` in `play_turret_control.rs`, a function of plain values with unit tests: Y and A in one frame
+reprogram and then let go, a self-destruct ends the frame once whatever A does, the countdown ends at under 0.
 
 Where Y sits among the systems: `control` runs it (so it comes before the gunner of the same frame: in the game
 the aim, the zoom and the fire of that frame run before Y, so the Y frame reads no stick here, a difference of
@@ -1093,11 +1101,18 @@ the press at 12.13 s, frame 181; against main's 5b5237a and take38-take45):
   stand. At the game's 30 Hz step (`BF_CAPTURE_FPS=30`) the press is at 12.03 s and the release at 14.87 s,
   85 frames, 2.83 s of dt: the countdown is read after each frame's subtraction, so it ends on the first frame
   whose sum passes 2.8.
-  * **The banner** (frames 181-221): the ink's left edge 616.7 units at frame 181 and 25.6 units less each frame
-    (0.6 W a game second: 384 units, take38's 0.587 W of its video second), 423.3 units wide at frame 200 (take38:
-    422.7, take42: 422), rows 248.7-268.7 (take38: 248.0-268.7), its left edge at 1.3 units on frame 205
-    and off the screen on frame 222. The colour is the hint words' and its shadow one unit down and to the right, as
-    take38's (the frames side by side: the font, size and place are the same).
+  * **The banner** (frames 181-221), measured on the **full 1280 x 720 frames** (the picture is the 4:3 part,
+    columns 160-1119; the units below are its own) against main's run of the same hooks (main ignores Y, so the
+    two runs are the same but for the banner and the fade): the ink's left edge 616.7 units at frame 181 and
+    25.6 units less each frame (0.6 W a game second: 384 units, take38's 0.587 W of its video second), 423.3 units
+    wide at frame 200 (take38: 422.7, take42: 422), rows 248.7-268.7 (take38: 248.0-268.7), its left edge at 1.3
+    units on frame 205, only the "T" of "TURRET" left at the picture's left edge on frame 221 and nothing on frame
+    222. **Clipped at the picture's edges, as take38's:** the ink lies in columns 160-1119 on every frame, and
+    the two side strips (x < 160 and x >= 1120) are pixel-identical to main's on frames 178-222 (the text is
+    in a node the size of the 4:3 screen that clips it: `clip_node`; a first version drew "REPROG" in the right strip on
+    frame 181 and "TURRET" in the left on frames 221-222, which crops of the 4:3 picture don't show). The colour
+    is the hint words' and its shadow one unit down and to the right, as take38's (the frames side by side: the
+    font, size and place are the same).
   * **The controls fade** (Turrets 4): the widget draws whole on frame 180 and fades out by 2 dt a frame, 0.5 s
     (frames 181-188, the line's brightest pixel 255, 235, 213, 191, ... down to the backdrop's), then the cut.
   * **Dead controls** (`BF_TEST_VB="10,12.0;36,13.1" BF_TEST_RSTICK="12.4,1,0,1.6" BF_TEST_RT="12.3,1.0,2.0"
@@ -1127,6 +1142,11 @@ the press at 12.13 s, frame 181; against main's 5b5237a and take38-take45):
   radar target at (73.5, 41.7, -37.7)) doesn't name Hawk's console h_e2b59f15, so Hawk's prompt stays after the
   self-destruct on e05; the spec's "console dead" is m09_b's (its eight property triggers take its console's
   away) and the demo can't show it there.
+* **A real Shrike turret** (`BF_MAP=m09_b BF_CHARACTER=tex BF_TEST_TURRET_TAKE=30.0,h_19d7e8fa BF_TEST_VB=10,32.0
+  BF_TURRET_LOG=1 BF_CASH_LOG=1`, a Tex with no System Bypass on m09_b's turret, 140 hit points, taken after its
+  opening): "Y: the body can't bypass: the turret destroys itself", "140.0 hit points, 1400.0 dealt (NORMAL, no
+  attacker), dead, its reward paid" (take40's 1400.0), "cash +900 (... destroyed by nobody: 1500 x 0.60, to the
+  squad)" and "cash display: +900, another's" (take41's "+ 900"), and the session left, in the one frame at 32.01 s.
 * **Neighbours** against main's 5b5237a (`BF_STATE_LOG=1`, `python tools/capture_diff.py frames|state`): the
   tutorial (`BF_TEST_GOTO=-15.6,-87.4,-60,-75`, 150 frames), sdm_e34 (`BF_TEST_FIRE=1`, 150), e34 (`BF_TEST_GOTO=-53.56,30.81,-50.69,36.29
   BF_TEST_FIRE=1`, 150), e05's start (`BF_TEST_FIRE=1`, 150) and the e05 A-session of Turrets 2 and 4 (`BF_TEST_VB=36,15.0`,
@@ -1150,9 +1170,9 @@ Differences from the takes, and what stays open:
   that changes sides stops being a contact at the next step; the game's result isn't matched: take48's 17 shots hit nothing, spec479 §8 Q4);
 * the wreck of a self-destructed turret seen from outside (it is a shot kill's break, take24's);
 * the sounds of Y, the banner and the self-destruct (none identified in the takes);
-* a real Shrike session: m09_b's consoles open on a cutscene the demo doesn't drive, so take40-42's numbers are checked on e05's turret
-  with the hooks above (500 dealt of 50 hit points, +600, where m09_b's is 1400 of 140 and +900), and the console that goes dead after it
-  is m09's (#481).
+* a session through m09_b's console: the consoles open on a cutscene the demo doesn't drive (#481), so m09_b's turret is taken by
+  `BF_TEST_TURRET_TAKE` (above) and the console that goes dead after a self-destruct isn't shown; e05's turret (500 dealt of 50 hit
+  points, +600) shows the picture and the HUD.
 
 ### Turrets 6: the turret's own AI (#480)
 
