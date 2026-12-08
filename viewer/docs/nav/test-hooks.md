@@ -40,6 +40,12 @@
   down -z, positive to the left) and the motion it plays (`motion BACKSTEP`, `-` with none); ATTACK_FALLBACK
   and MOVE_BACK read as their own goals. `BF_TEST_MOVE_BACK=<s>[,<name>[,<x>,<z>]]` starts GOAL_MOVE_BACK
   ([brain.md](../brain/test-hooks.md), test hooks).
+* `BF_AI_STOP_LOG=1` (bf_play, #539): each frame the demo's AI stop undoes a steered character's move
+  (a drop ahead, no floor under it, a liquid that burns ahead): `t 3.00: Filthy Mutant AI stop (a
+  drop ahead) at (-38.02, -66.52): move (0.224, -0.224), slid to (-38.02, -66.75)`, the character, where it
+  stood, the move it made and the step it was left (`slid to`, the part along the edge, or `held`).
+  With `BF_AVOID_LOG=1`, `BF_GOAL_WATCH` and `BF_ROUTE_LOG=1`, the recipe for a stall at an edge
+  ([ledge-stop.md](ledge-stop.md)).
 * `BF_TEST_WARP=<s>,<who>,<x>,<z>[,<heading>[,<height>]][;...]` (bf_play): at time s `who` (`me`, the
   controlled character, or a member by name or slot, as `BF_TEST_ORDER`) is put on the floor at
   (x, z), facing the heading (degrees, 0 = -z; left empty, as it faced): the takes' trainer `tp`.

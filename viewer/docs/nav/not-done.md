@@ -60,3 +60,13 @@
 * Kind 0x13's and the save points' set-valid (kept by the game elsewhere); the cover points' bit 5
   is kept (`Node::cover`), which the cover pick reads (#384).
 * Footage: take01 (e13, the squad round the pit, its routes logged) is the one take; Move To across a pit, the tutorial's lava yard and the blocker and stuck shots (shotlist.md A1, A3-A5, B, C) aren't filmed.
+* The AI's drop stop (#539, [ledge-stop.md](ledge-stop.md)) is still the demo's stand-in: a character
+  the push or its own turn takes to an edge is kept on it (sliding along it, or held within 30
+  degrees of the edge's normal) where the game's, by the code, would fall (no refusal: FUN_00018c40
+  throws FUN_00115b00's verdict away) and walk back by the stuck rule's detour; that fall isn't
+  filmed either. `LEDGE_SLIDE_MIN` (half the move along the edge) is a guess. The tutorial's lava
+  yard run (the base gate's triggers and panels, #344's recipe) wasn't re-run for it. The push at
+  the edge of its 90 degree cone flips from frame to frame at the demo's 15 Hz captures (the game's
+  AI frame is 30 Hz): how the game's pair of characters sorts itself out on a ramp isn't filmed.
+  e05's ramp had no prism in the level data that was found, so FUN_00041870's route round a friend
+  doesn't apply to it.

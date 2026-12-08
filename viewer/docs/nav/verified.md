@@ -495,3 +495,31 @@
   Unchanged: the first patrol (the `BF_BRAIN_LOG` log line for line, no post in 15 s of fight), the tutorial's routes
   recipe (every line the same but the search's microseconds), sdm_e34's autopilot (298 of 300 frames
   identical, main's own 296-297), e23's F1 (no post).
+* **The drop stop's slide (#539)**, `BF_MUTE=1 BF_BACKGROUND=1`, main's build `616d82b` against the
+  fix, 15 fps captures, [ledge-stop.md](ledge-stop.md) for the cause and the recipes:
+  * e05's ascent (the four mutant spawn triggers fired at 1 s, Tex at (-36, -64), 600 frames, the
+    fourth `BF_GOAL_WATCH` row): passes z -66.9 at 6.67 s on main (held at (-38.02, -66.52) from
+    3.00 to 3.80 s, the stuck rule at 4.93 s, the detour's stand 5.07-6.13 s) and at 3.13 s with the fix
+    (24 slides and 3 holds from 3.00 to 4.73 s, no stuck), the upper point's latitude (z -69.25) at 7.93 s
+    and 5.13 s (4.73 s without the 30 degree limit). Frames 44-65 of a top-down capture
+    (`BF_CAMERA_YAW=0 BF_CAMERA_PITCH=-1.4 BF_CAMERA_DISTANCE=11`), cropped at the ramp: main's
+    follower stays at the east edge beside its leader's back-step from 2.9 to 3.5 s and is 1.25 m down
+    the ramp at 4.0 s; the fix's goes on up the ramp's edge with it.
+  * e05's descent (the squad warped to the top, Tex run down the ramp, `BF_TEST_NO_HOSTILES=1`, 450
+    frames): Hawk held at (-37.79, -66.99) from 6.07 s until the stuck rule ends her route at 8.00 s on
+    main; with the fix her move at 6.07 s, (0.153, 0.430), slides to (-37.79, -66.56) and her own
+    point is h_178f663b at 6.07 s (main's at 8.13 s). The squad's ascent of the same ramp (members
+    warped at its foot, Tex run up) never meets the stop, on main or with the fix.
+  * Regression, `BF_STATE_LOG=1`, `capture_diff.py state` against main: the tutorial (the default
+    start, 450 frames), sdm_e34 (`BF_TEST_GOTO=0,0,0,-20 BF_TEST_FIRE=1`, 450), e34 after its opening
+    (`BF_TEST_GOTO=-53.56,30.81,-40,20`, 300), e34's Fire At Will then Cover Me (450), the e34 fight
+    (`BF_SCRIPT=off BF_TEST_GOTO=-83.39,-82.79,-43,-80,27 BF_TEST_GO_AT=4`, 450), the e34 follow
+    (300), m09_a (the platform, 450, and `BF_SCRIPT=m09_a_startup,0`), the e13 pit staging (900) and
+    Move To across it (1200), e23's ledge Ugly (700) and m07_a (900): the stop's slide never comes
+    up in them (the only stops are e34-after-the-opening's 11 "no floor under it" holds of one Shrike
+    Soldier, undone whole as on main) and every state line is main's, apart from entity ids. The tutorial's lava yard (the base gate's
+    triggers and panels, 3000 frames) wasn't run: its marines are held at a jump's edge, and a move
+    within 30 degrees of the edge's normal is held as before.
+  * `cargo test`: 144 library tests (main's count) and the bf_play binary's 859, with
+    `a_move_at_a_drop_slides_along_the_edge` (a move at 45 degrees to the edge keeps its part along
+    it, one straight at it or nearly so is held, a drop all round holds).

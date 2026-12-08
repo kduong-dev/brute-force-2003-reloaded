@@ -151,7 +151,8 @@ function is in [code-map.md](../code-map/ai.md), "AI".
   (`progress`). The game's characters are never held to the bit (no AI ledge refusal: its routes
   jump down between a jump's points, FUN_000267b0 with bit 12; its physics leaves a body pressed
   into a wall moving); the demo's AI ledge stop (play.rs `ledge_ahead`) puts one back exactly where
-  it was every frame. The tutorial's lava yard: its route from the upper ledge goes from
+  it was every frame (since #539 only the part of the move that goes over the edge, when it is
+  30 degrees or more off the edge's normal: [ledge-stop.md](ledge-stop.md)). The tutorial's lava yard: its route from the upper ledge goes from
   h_0656d0f4 (kind 0x1b, y 26.4) to h_03090779 (0x1c, y 16.4), a jump's two points 10 m apart in
   height, which the demo's marines can't take; held at the edge, they were never stuck and stood
   there for good; now the detour finds no other way down (its search round the three points
