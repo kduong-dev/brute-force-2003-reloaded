@@ -65,7 +65,8 @@
       h_06f2cc74). The clip is the gun's (h_e93910c4, a transform joint on the mount): 4.96 s of
       clip, 0.99 s of game time, the gun 5.86 m from its rest at most (`BF_DOOR_LOG`: 2.33 m
       0.2 s in, 5.86 at 0.4 s, 4.63 at 0.67 s, 1.01 at 0.87 s) and home at the end. The demo
-      plays it for the first pulse only (a gap of the demo's, under "Verified (#483)" below).
+      plays it on every pulse (#545: an entry for a clip that ended starts it over, "Verified
+      (#545)" below; before, the first pulse only).
       The mount's hinge clip h_0726abec has no entry, so the mount never turns.
       Only the parts on the root are a door's leaves in the arena (`leaf_parts`, #483), so the
       AA gun's body and gun keep blocking as they rest, the recoil running or not. The other
@@ -91,7 +92,8 @@
       character steps in (`DoorState::play` keeps the clock; the clock's `t` is the sampled clip
       time, which the mirror keeps). A clip played once leaves the queue as it ends, so a loop played after that
       starts over; one still running carries on (no object in the data has both a once and a
-      loop entry). So one loop takes the clip's length over the time-scale. The pose is the
+      loop entry). The same goes for a once entry after that (#545, "Once-played clips start over"
+      below). So one loop takes the clip's length over the time-scale. The pose is the
       doors' (the keys blended as `Animated::pose`), which gives the game's uneven speed by
       itself: a rotation clip with keys a quarter-turn apart, blended by the normalised lerp
       (FUN_00233b10), turns slowest at its keys and fastest half way between them.
@@ -255,6 +257,40 @@
       the two small types in e01, e16 and e23 (h_166c721a, h_f7ec638c), listed with their periods
       only; and the loopers that start on ENTER_DETECTOR or a TIMER_PULSE, whose triggers weren't
       fired.
+  * **Once-played clips start over** (#545). A clip an entry plays once (AM_FORWARD, AM_BACKWARD)
+    leaves the world's animation queue as it ends (FUN_000cdf90 drops an entry whose wrap is
+    "once" when the player's time has reached the clip's length), and an entry for the clip after
+    that is a new one: FUN_000cdcb0 finds none for the object and clip and FUN_000cdd10 makes
+    it, the play record's start 0 (a backward clip is sampled at the length less the time), so
+    the clip runs from its first frame again. One still running is on the queue and carries on
+    from where it is (FUN_000cde60, above). `DoorState::play` (play.rs) now starts the clock over
+    when the clip had ended in the entry's own direction and an entry had played it before
+    (`Clock::played`): a forward entry on a clock at the clip's end sets `t` to 0, a backward one
+    on a clock at 0 sets it to the clip's length; a backward entry after a forward clip ended, or
+    a forward one after a backward clip ended, is where it starts already. The door log marks it,
+    `door h_xxxxxxxx opens again, from its first frame (...)`. A clock no entry has played
+    isn't started over by a backward one: the first backward entry of a door that never opened
+    still plays from the closed pose (the game's queue would start it at the clip's last frame;
+    nothing in the data was seen to send "close" first, and the demo keeps its pose as it was).
+    `BF_TEST_DOOR_SHUT` keeps a held door's clock at 0 each frame, so a restart can't open it.
+    * m09_b's AA gun recoils on every pulse of m09_aa_gunfire_02 (the script-trigger's timer,
+      10 s). To start the timer: `BF_MAP=m09_b BF_DOOR_LOG=1 BF_TRIGGER_FIRE=h_06f2cc74,ENTER_DETECTOR,1
+      BF_TEST_GOTO=0,0,0,0 BF_VIEW_AT=-311.07,79.42,-354.80,-101.52,-5.48 BF_CAPTURE_FRAMES=450`:
+      the anim-trigger plays the clip at 13.93 s and at 24.00 s ("opens again, from its first
+      frame"), the gun's tube moving by the same 0.32, 2.33, 5.86, 4.63 and 1.01 m as in the first
+      pulse. Against main's exe 14 of 450 pictures differ, frames 360 to 373 (24.00 to 24.93 s, the
+      clip's 0.93 s), in the box x 591-956, y 320-411 of the gun's tube; the pulse at 13.93 s and
+      every picture before and after the second are identical.
+    * Which doors change: only an anim-trigger that sends again after its once clip ended. A
+      survey of 47 maps (every campaign and SDM map, `BF_DOOR_LOG=1`, 600 frames, the level's
+      start and no input) logged no "opens again" line: the one resend there is m09_b's AA gun.
+      Against main's exe (042ff07) 0 pictures differ in e34, e05, e01, sdm_e34, the tutorial and
+      m14_a (90 each), m09_c's Shrike door (100, `BF_TRIGGER_FIRE=h_faf72c55,0,2`) and its
+      closing (100, `h_17ed0d14,11,3`). Not run: doors driven by hand (a squad member or the
+      player re-triggering a detector), so a door whose detector re-sends "open" while open
+      would now shut to its first frame and open again, as the game's queue does.
+    * `cargo build --bins`: no warnings; `cargo test`: 144 library tests and bf_play's 855 pass
+      (the new test `an_ended_once_clip_starts_over_when_played_again`).
   * Verified (#483; there is no footage of the game's AA gun or dish, so against the data and the
     code. Still cameras, `BF_NO_HUD=1 BF_NO_SQUAD=1 BF_NO_FADE=1 BF_TEST_GOTO=0,0,0,0
     BF_VIEW_AT=x,y,z,yaw,pitch`, 4 frames each, main's exe (c9bcf2a) against the build; the unit
@@ -279,11 +315,8 @@
       anim-trigger plays the gun's clip at 2.00 s (x5): the tube slides back into the body by 0.32
       m at 2.00 s, 2.33 at 2.13, 5.86 at 2.33, 4.63 at 2.60, 1.01 at 2.80 and is home at 2.93 s;
       the mean difference between pictures is 0.02 at rest and 0.5 to 0.9 over pictures 39 to
-      53, which is the recoil. Only the first scripted shot recoils, and that is the demo's gap,
-      not the game's rule: `DoorState::play` (play.rs) doesn't restart an ended once-played clip,
-      where the game takes the clip off its animation queue at its end (FUN_000cdf90) and an
-      entry for it after that starts a new play record from frame 0 (FUN_000cdd10), so the game's
-      gun recoils on every pulse of the script's 10 s timer.
+      53, which is the recoil. (Only the first scripted shot recoiled at #483; #545 fixed it,
+      "Once-played clips start over" below.)
     * Collision: the arena's statistics are the same as main's on m09_b (144952 triangles, 740
       door leaves) and m08_b (87308, 1128). `BF_FIND_BODIES=1` lists every body: of m09_b's 962
       lines the AA gun's is the only one that differs (collision body 148: the same 536

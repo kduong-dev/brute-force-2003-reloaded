@@ -1198,7 +1198,7 @@ pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Trigge
                     // ANIM_BACK_START reaches: play_sound_triggers.rs)
                     // (the clip's own clock, `DoorState::play`)
                     let opening = !backward;
-                    let carried = d.play(clip, opening, rate, looped);
+                    let Played { carried, restarted } = d.play(clip, opening, rate, looped);
                     if tr.log || std::env::var("BF_DOOR_LOG").is_ok() {
                         let by = tr.label(tr.live[trigger].t.name);
                         if looped {
@@ -1208,7 +1208,9 @@ pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Trigge
                             println!("t {shown:.2}: door {} {} {} (clip h_{clip:08x} x{rate}{period}) by {by}", tr.label(object),
                                      if carried { "goes on looping" } else { "starts looping" }, if opening { "forward" } else { "backward" });
                         } else {
-                            println!("t {shown:.2}: door {} {} (clip h_{clip:08x} x{rate}) by {by}", tr.label(object), if opening { "opens" } else { "closes" });
+                            // (a clip that had ended and starts over from its first frame, #545)
+                            let again = if restarted { " again, from its first frame" } else { "" };
+                            println!("t {shown:.2}: door {} {}{again} (clip h_{clip:08x} x{rate}) by {by}", tr.label(object), if opening { "opens" } else { "closes" });
                         }
                     }
                 }
