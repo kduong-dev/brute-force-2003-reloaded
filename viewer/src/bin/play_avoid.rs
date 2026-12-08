@@ -264,7 +264,7 @@ impl Avoid {
 
     /// A frame the AI steers a brain's character and holds it at a stand (#444): its pace level 1 makes the move 0.01 of the
     /// direction, under the stick's dead zone (FUN_001195c0: no move and no turn request), but FUN_00019ed0 still turns
-    /// the view toward the direction (`view_turn_at`, the steering's non-zero direction is all it asks), and the next
+    /// the view toward the direction (`drive_view_turn`, the steering's non-zero direction is all it asks), and the next
     /// frame's move takes its direction as it is (FUN_00019af0, the last direction's square under 0.1: what `stand`
     /// leaves too). So `stand` without letting the view go.
     pub fn hold(&mut self) {
@@ -297,6 +297,12 @@ pub struct View {
     /// turned this AI frame (`view_turn`): the step picks its motion against it only then
     /// (play.rs `step_player`), and the next frame's `Avoid::tick` drops a view left unturned
     pub turned: bool,
+    /// the walk that turned it last is a brain goal's (play_goals.rs `walk`, `drive_view_turn`, #444): its character
+    /// moves by its drive (play_enemies.rs `steer`), which picks its motion against this view and turns its body,
+    /// so the gait's pick and standing follow, the stick walkers' (play.rs `step_player`, #363), leave it. False for
+    /// a view the stick's walks turn (`view_turn`: the squad's, a brain follower's, a following NPC's, a 105's of a
+    /// squad type), whatever the character's type
+    pub driven: bool,
 }
 
 /// FUN_0004d970's size of the move direction at the pace level `level` the AI moves at (the lower
@@ -380,14 +386,22 @@ fn turned(r: &mut Avoid, heading: Vec2, dir: Vec2, size: f32, dt: f32) -> Vec2 {
 /// fight goal sets it. So the view turns to the move, and the gun finds its target with the upper
 /// body (play.rs `step_player`'s aim).
 pub fn view_turn(m: &mut Player, dir: Vec2, size: f32, dt: f32) {
-    view_turn_at(m, dir, size, dt, VIEW_TURN_MAX);
+    turn_view(m, dir, size, dt, VIEW_TURN_MAX, false);
 }
 
-/// `view_turn` at most `max` rad/s: the squad's walkers turn at VIEW_TURN_MAX, a level character's brain at its type's
-/// rate x char+0x7ec (`Sensor::view_rate`, #444: `goals::go_facing`). Returns the view's yaw after the turn.
-pub fn view_turn_at(m: &mut Player, dir: Vec2, size: f32, dt: f32, max: f32) -> f32 {
+/// `view_turn` for a brain goal's walk (#444, play_goals.rs `walk`): at the character's own rate (`view_rate`, its type's
+/// turn rate x char+0x7ec: 162 degrees a second for the Ugly), and the view marked as a drive walker's (`View::driven`).
+/// Returns the view's yaw after the turn.
+pub fn drive_view_turn(m: &mut Player, dir: Vec2, size: f32, dt: f32) -> f32 {
+    turn_view(m, dir, size, dt, view_rate(m), true)
+}
+
+/// `view_turn` and `drive_view_turn`: `m`'s view (from the way its body faces when it has none) turned at most `max` rad/s,
+/// and marked with whose walk turned it (`View::driven`). Returns its yaw after the turn.
+fn turn_view(m: &mut Player, dir: Vec2, size: f32, dt: f32, max: f32, driven: bool) -> f32 {
     let facing = m.yaw;
     let v = m.router.avoid.view.get_or_insert(View { yaw: facing, ..Default::default() });
+    v.driven = driven;
     v.turn_at(dir, size, dt, max);
     v.yaw
 }
@@ -1304,7 +1318,7 @@ mod tests {
         // within a degree: no turn, the fraction 0; no direction: none
         c.router.avoid.view = Some(View { yaw: 0.5f32.to_radians(), rate: 0.3, ..Default::default() });
         view_turn(&mut c, Vec2::new(0.0, -1.0), 1.0, dt);
-        assert_eq!(c.router.avoid.view.unwrap(), View { yaw: 0.5f32.to_radians(), rate: 0.0, backing: false, turned: true });
+        assert_eq!(c.router.avoid.view.unwrap(), View { yaw: 0.5f32.to_radians(), rate: 0.0, backing: false, turned: true, driven: false });
         view_turn(&mut c, Vec2::ZERO, 1.0, dt);
         assert_eq!(c.router.avoid.view.unwrap().yaw, 0.5f32.to_radians());
         // a frame with no turn drops it at the next tick: the next walk starts from the facing
@@ -1455,7 +1469,7 @@ mod tests {
     #[test]
     fn a_hold_keeps_the_view_and_a_stand_drops_it() {
         let dt = 1.0 / 30.0;
-        let view = View { yaw: 1.0, rate: 0.3, backing: false, turned: true };
+        let view = View { yaw: 1.0, rate: 0.3, backing: false, turned: true, driven: true };
         let mut m = Player::new(1);
         m.router.avoid.view = Some(view);
         m.router.avoid.dir_now = Vec2::X;
@@ -1465,7 +1479,7 @@ mod tests {
         // the tick after a hold: the view turned last frame, so it waits for this one's turn; a hold turns it again
         m.router.avoid.tick(dt);
         assert!(m.router.avoid.view.is_some_and(|v| v.yaw == 1.0 && !v.turned));
-        view_turn_at(&mut m, Vec2::new(-1.0, 0.0), 0.01, dt, 3.0);
+        drive_view_turn(&mut m, Vec2::new(-1.0, 0.0), 0.01, dt);
         m.router.avoid.hold();
         m.router.avoid.tick(dt);
         assert!(m.router.avoid.view.is_some(), "turned each frame: kept");

@@ -767,26 +767,30 @@ pub fn facing_mt(m: &Player, by_pace: i64, way: Vec2, face: Vec3, raised: bool) 
     let view = avoid::yaw_of(Vec2::new(to.x, to.z));
     let pick = avoid::pick(view, m.yaw, avoid::yaw_of(way), raised, false);
     let has = |mt: i64| m.loaded.as_ref().is_some_and(|l| l.motions.clip(mt, 0, true).is_some());
-    let mt = motion_for(pick.motion, by_pace, has, m.enemy.drive.map(|d| d.mt));
-    (mt.unwrap_or(by_pace), !pick.forward)
+    picked(pick, by_pace, has, m.enemy.drive.map(|d| d.mt))
 }
 
 /// `facing_mt` for a brain walk with no gaze point (#444): the character's own view at the yaw `view` (its persistent
 /// view frame, FUN_00019ed0's: `Avoid::view`), which the steering turns toward the move, so the pick is the game's own and
 /// the walk backs off only in the transient of a sharp turn its view lags (CLOSE's first leg after the turn that
 /// left the view round at the point, take04, take09's backings). Dashing (`MT_DASH` the motion it has: FUN_001195c0
-/// takes the forward case then) and the gun up (`raised`) as the pick reads them. A pick the type's MOTION table has no
-/// clip for (a side or back step: `motion_for` finds none) is forward, the body on the move: a type without those clips
-/// has nothing to back off in, and its body shouldn't face away from the way it walks.
+/// takes the forward case then) and the gun up (`raised`) as the pick reads them. A side or back step the type's
+/// MOTION table lacks is played in the motion its MOTIONs' transitions send the request to (`motion_for`: the
+/// Shrike Hound backs off in its BACKSTEP whatever side the pick asks), and the backward case stays backward: its
+/// body keeps to the move's reverse (char+0x4a0), as the game's does.
 pub fn picked_mt(m: &Player, by_pace: i64, way: Vec2, view: f32, raised: bool) -> (i64, bool) {
     let dashing = m.enemy.drive.is_some_and(|d| d.mt == enemies::MT_DASH);
     let pick = avoid::pick(view, m.yaw, avoid::yaw_of(way), raised, dashing);
     let has = |mt: i64| m.loaded.as_ref().is_some_and(|l| l.motions.clip(mt, 0, true).is_some());
-    match motion_for(pick.motion, by_pace, has, m.enemy.drive.map(|d| d.mt)) {
-        Some(mt) => (mt, !pick.forward),
-        None if pick.motion == avoid::Motion::Keep => (by_pace, !pick.forward),
-        None => (by_pace, false),
-    }
+    picked(pick, by_pace, has, m.enemy.drive.map(|d| d.mt))
+}
+
+/// FUN_001195c0's pick `pick` as the drive plays it: the motion type (`motion_for` from the type's MOTION table `has`,
+/// the motion it has `current`; the pace's own `by_pace` where it finds none) and whether the pick is the backward
+/// case (char+0x800 = 0: `Drive::back`, 0.8 off the speed, FUN_0012cb40). The case is the pick's whatever motion
+/// stands in, so a back step played for a side-back the type lacks keeps it (#444).
+fn picked(pick: avoid::Pick, by_pace: i64, has: impl Fn(i64) -> bool, current: Option<i64>) -> (i64, bool) {
+    (motion_for(pick.motion, by_pace, has, current).unwrap_or(by_pace), !pick.forward)
 }
 
 /// `facing_mt`'s mapping from FUN_001195c0's command (`pick`) to a motion type: forward is the pace's
@@ -794,9 +798,22 @@ pub fn picked_mt(m: &Player, by_pace: i64, way: Vec2, view: f32, raised: bool) -
 /// dash) and the table has it (`has`: the type's MOTION table), else the walking one, and at the
 /// walk the walking one first; no command keeps the motion it has (`current`). None when the table
 /// has neither of the two (the caller keeps the pace's own).
+///
+/// What the game plays for a motion type the table lacks is its MOTIONs' choice: the command handler
+/// asks for the type (0x1221c5-0x1221ef), and the motion request FUN_0012eab0 takes the current
+/// MOTION's `<transition motion-type=..>` for it (none: the motion it has goes on). In the data the
+/// transitions send a missing run's variant to the walking one and back (ms_mutant, ms_hf: MOVE_LEFT_BACK
+/// to MOVE_LEFT_BACK_SLOW, BACKPEDAL to BACKSTEP; ms_lf: the other way round; ms_hunter_lord: MOVE_LEFT
+/// to MOVE_LEFT_SLOW), which the order of each pair here is; a missing side step to the pace's forward
+/// motion (ms_hound: MOVE_LEFT to RUN, MOVE_LEFT_SLOW to WALK), which the caller's `by_pace` is; and **a
+/// missing side-back step to the back step** (#444: ms_hound's four MOVE_*_BACK(_SLOW) requests go to its
+/// BACKSTEP MOTION h_e9516748, ms_dm_hound's to its BACKPEDAL), which the Back pair stands in for. Read
+/// from every MOTION's transitions of the decoded sets (#444's scan; the dash's own MOTIONs send most
+/// requests to the dash, which a dash's forward pick never asks).
 fn motion_for(motion: avoid::Motion, by_pace: i64, has: impl Fn(i64) -> bool, current: Option<i64>) -> Option<i64> {
     let running = by_pace != enemies::MT_WALK;
     let first = |c: [i64; 2]| c.into_iter().find(|&mt| has(mt));
+    let back = || if running { first([enemies::MT_BACKPEDAL, enemies::MT_BACKSTEP]) } else { first([enemies::MT_BACKSTEP, enemies::MT_BACKPEDAL]) };
     use avoid::Motion::*;
     match motion {
         Run => Some(by_pace),
@@ -806,13 +823,14 @@ fn motion_for(motion: avoid::Motion, by_pace: i64, has: impl Fn(i64) -> bool, cu
             (true, false) => first([enemies::MT_MOVE_LEFT_SLOW, MT_MOVE_LEFT]),
             (false, false) => first([enemies::MT_MOVE_RIGHT_SLOW, MT_MOVE_RIGHT]),
         },
-        Back => if running { first([enemies::MT_BACKPEDAL, enemies::MT_BACKSTEP]) } else { first([enemies::MT_BACKSTEP, enemies::MT_BACKPEDAL]) },
+        Back => back(),
         SideBack { left } => match (left, running) {
             (true, true) => first([MT_MOVE_LEFT_BACK, enemies::MT_MOVE_LEFT_BACK_SLOW]),
             (false, true) => first([MT_MOVE_RIGHT_BACK, enemies::MT_MOVE_RIGHT_BACK_SLOW]),
             (true, false) => first([enemies::MT_MOVE_LEFT_BACK_SLOW, MT_MOVE_LEFT_BACK]),
             (false, false) => first([enemies::MT_MOVE_RIGHT_BACK_SLOW, MT_MOVE_RIGHT_BACK]),
-        },
+        }
+        .or_else(back),
         Keep => current,
     }
 }
@@ -957,5 +975,64 @@ mod tests {
         // no command keeps the motion; a table with neither back step has none
         assert_eq!(motion_for(Keep, run, mutant, Some(enemies::MT_BACKSTEP)), Some(enemies::MT_BACKSTEP));
         assert_eq!(motion_for(Back, run, |mt| mt == run, None), None);
+    }
+
+    /// #444: a side-back step the type lacks is played in its back step, as its MOTIONs' transitions send the request
+    /// (ms_hound: MOVE_*_BACK and MOVE_*_BACK_SLOW to its BACKSTEP h_e9516748; ms_dm_hound: to its BACKPEDAL), and the
+    /// pick stays the backward case. A side step it lacks is the pace's forward motion (MOVE_LEFT to RUN, MOVE_LEFT_SLOW
+    /// to WALK), forward as the pick is.
+    #[test]
+    fn a_side_back_step_the_type_lacks_is_its_back_step() {
+        use avoid::Motion::*;
+        // ms_hound (e13, e34): BACKSTEP, DASH, IDLE, RUN and WALK, no side or side-back step; ms_dm_hound: BACKPEDAL
+        // where it has BACKSTEP
+        let hound = |mt: i64| matches!(mt, 4 | 8 | 19 | 34 | 47);
+        let dm_hound = |mt: i64| matches!(mt, 3 | 8 | 19 | 34 | 47);
+        let (walk, run) = (enemies::MT_WALK, enemies::MT_RUN);
+        for left in [true, false] {
+            assert_eq!(motion_for(SideBack { left }, walk, hound, None), Some(enemies::MT_BACKSTEP));
+            assert_eq!(motion_for(SideBack { left }, run, hound, None), Some(enemies::MT_BACKSTEP));
+            assert_eq!(motion_for(SideBack { left }, walk, dm_hound, None), Some(enemies::MT_BACKPEDAL));
+            assert_eq!(motion_for(Side { left }, walk, hound, None), None);
+        }
+        // as the drive plays the pick: both backing commands and no command in the back step, backward; the forward
+        // ones in the pace's motion
+        let pick = |motion, forward| avoid::Pick { motion, forward, body: 0.0 };
+        assert_eq!(picked(pick(Back, false), walk, hound, Some(walk)), (enemies::MT_BACKSTEP, true));
+        assert_eq!(picked(pick(SideBack { left: true }, false), walk, hound, Some(enemies::MT_BACKSTEP)), (enemies::MT_BACKSTEP, true));
+        assert_eq!(picked(pick(SideBack { left: false }, false), run, hound, Some(enemies::MT_BACKSTEP)), (enemies::MT_BACKSTEP, true));
+        assert_eq!(picked(pick(Keep, false), walk, hound, Some(enemies::MT_BACKSTEP)), (enemies::MT_BACKSTEP, true));
+        assert_eq!(picked(pick(Side { left: true }, true), walk, hound, Some(walk)), (walk, false));
+        assert_eq!(picked(pick(Run, true), run, hound, Some(enemies::MT_BACKSTEP)), (run, false));
+        // a table with its own side-back steps keeps them
+        let mutant = |mt: i64| matches!(mt, 4 | 26 | 28 | 29 | 30 | 32 | 33 | 34 | 47);
+        assert_eq!(picked(pick(SideBack { left: true }, false), walk, mutant, None), (enemies::MT_MOVE_LEFT_BACK_SLOW, true));
+    }
+
+    /// The flip #444's review found at e34's opening: a Shrike Hound whose move lies 150 degrees from its view backs off,
+    /// its body more than 45 degrees off the view once it has turned to the move's reverse (a side-back pick), while the
+    /// view comes round at 162 degrees a second. Its body follows its motion's way by the game's step (the clips' root
+    /// heading: 180 backing off, 0 forward, as `enemies::steer` turns it). It backs off in BACKSTEP until the view is
+    /// within 66 degrees of the move, then walks, once; before the fix the side-back pick fell to a forward WALK, whose
+    /// body swung back toward the move and into the back step's 45 degrees again.
+    #[test]
+    fn a_hound_backs_off_without_flipping() {
+        let hound = |mt: i64| matches!(mt, 4 | 8 | 19 | 34 | 47);
+        let (dt, d) = (1.0 / 30.0, |a: f32| a.to_radians());
+        let way = d(150.0);
+        let (mut view, mut body, mut mt) = (0.0f32, d(35.0), enemies::MT_WALK);
+        let mut seq = vec![];
+        for _ in 0..90 {
+            let (now, back) = picked(avoid::pick(view, body, way, false, false), enemies::MT_WALK, hound, Some(mt));
+            mt = now;
+            if seq.last() != Some(&(mt, back)) {
+                seq.push((mt, back));
+            }
+            let heading = if back { std::f32::consts::PI } else { 0.0 };
+            body = avoid::body_turn(body, way - heading, false, 1.8, dt);
+            view += (way - view).clamp(-d(162.0) * dt, d(162.0) * dt);
+        }
+        assert_eq!(seq, vec![(enemies::MT_BACKSTEP, true), (enemies::MT_WALK, false)]);
+        assert!((body - way).abs() < 1e-3, "the body ends on the move: {}", body.to_degrees());
     }
 }

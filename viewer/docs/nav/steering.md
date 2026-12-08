@@ -125,26 +125,49 @@ comes from its stick in its own view frame (R, char+0x5bc), and the AI turns tha
   put in the leader's camera's frame before the fire turned the camera onto its target, so it
   moved off its way by the angle between the two. The game's AI reads no other character's view.
 
-**A brain's walk** (#444; play_goals.rs `walk`, `go_turn`; play_avoid.rs `view_turn_at`, `body_turn`, `along_view`, `Avoid::hold`,
-`Avoid::keep_view`; play_fallback.rs `picked_mt`; play_enemies.rs `steer`). The pick above was the squad's route walkers' until #444;
-every walk of a level character's brain now has it, as the game's does (FUN_001195c0 is the same for every character):
+**A brain's walk** (#444; play_goals.rs `walk`, `go_turn`; play_avoid.rs `drive_view_turn`, `View::driven`, `body_turn`,
+`along_view`, `Avoid::hold`, `Avoid::keep_view`; play_fallback.rs `picked_mt`, `motion_for`; play_enemies.rs `steer`,
+`State::steered`; play.rs `step_player`, `stick_view`). The pick above was the squad's route walkers' until #444; every walk of a
+level character's brain now has it, as the game's does (FUN_001195c0 is the same for every character):
 * **The view** is the character's own, kept in `Avoid::view` across the frames of its walks. FUN_00019ed0 turns it toward the
-  steering direction whatever the goal, at the type's turn rate x char+0x7ec (`Sensor::view_rate`: 162 degrees a second for the
-  Ugly's 90, `brain::VIEW_RATE_OTHER` 1.8), even when the goal holds the character at a stand (the pace level 1: the move 0.01 of the
-  direction, under the stick's dead zone, but the direction not zero: `Avoid::hold`) and through the frame a goal commands nothing
-  (`Avoid::keep_view`: GOAL_TURN's last, the view stays as it is). A walk that starts afresh starts it from the way the body faces.
+  steering direction whatever the goal, at the type's turn rate x char+0x7ec (`drive_view_turn`, `Sensor::view_rate`: 162 degrees
+  a second for the Ugly's 90, `brain::VIEW_RATE_OTHER` 1.8), even when the goal holds the character at a stand (the pace level 1:
+  the move 0.01 of the direction, under the stick's dead zone, but the direction not zero: `Avoid::hold`) and through the frame a
+  goal commands nothing (`Avoid::keep_view`: GOAL_TURN's last, the view stays as it is). A walk that starts afresh starts it from
+  the way the body faces. The view remembers which walk turned it last (`View::driven`: a brain goal's, whose drive moves the
+  body, or a stick's, `view_turn`).
 * **The pick** is against that view (`picked_mt`): so a walk whose first step lies more than 113.6 degrees from the view (a route
   leg behind a character that has just stopped turning, a walk home from the way it was left) **backs off**: BACKSTEP while the
   body is within 45 degrees of the view, MOVE_LEFT / RIGHT_BACK_SLOW past that, at 0.8 of the walk's speed (FUN_0012cb40), until
   the view has come round to within 66 degrees of the move; then the forward walk, the body swinging after the move. A dash is
   forward once the character is in MT_DASH.
+* **A step the type hasn't** is played where its motion set sends the request (`motion_for`): FUN_0012eab0 takes the current
+  MOTION's `<transition>` for the motion type asked, and a type without the clip has a transition to another MOTION there. The
+  sets: ms_hound's MOTIONs send MOVE_LEFT_ / MOVE_RIGHT_BACK(_SLOW) (27, 28, 31, 32) to its BACKSTEP (h_e9516748), ms_dm_hound's to
+  BACKPEDAL, ms_mutant's and ms_hf's running steps to their walking ones, ms_lf's walking steps to its running ones. So a Shrike
+  Hound backs off in its BACKSTEP whichever side the pick asks, its body held on the move's reverse (the pick's backward case
+  stands, char+0x4a0), and swings forward once when the pick turns forward. Before, a side-back step a type lacked fell to the
+  forward walk: e34's opening hounds flipped BACKSTEP / WALK 9 times in 1.6 s, the body turning to the move and back each time
+  (round 1 of #444); they flip none now.
 * **The body** follows its move by the game's step (`body_step`, FUN_0011caa0's 0x11d7fb): k x 400 degrees a second, 1.8 times that
   when the move is over 90 degrees off the body or the character dashes, k = the angle to go x 2 / pi held between 0.4 x char+0x7ec
   (0.72 for a type without the squad bit) and 1: **288 degrees a second under 65 degrees to go, up to 400 at 90, 720 over it**
   (take09's windows: 28.8 degrees per 100 ms four times, 72.0 twice). The demo's `enemies::steer` took the type's turn rate
   (90 degrees a second for an Ugly) before, which #453's evidence held to blame for a body circling a route entry at a dash's speed
   (the e13 staged hide re-run with the game's step walks the same path, so the circling has another cause as well:
-  [brain/hide.md](../brain/hide.md) "Not done").
+  [brain/hide.md](../brain/hide.md) "Not done"). **Nothing else turns it while it moves**: FUN_00119fa0's follow of the view runs
+  only for a character standing, so the gait (play.rs `step_player`) leaves a body its drive turned that frame
+  (`State::steered`): no turn to the aim, the stick's way, a settle heading, a slide or a throw on top of the step. The gun
+  finds its target with the upper body (the arm chain, as the squad's). Until then the gait turned it toward the aim at its
+  9 rad/s after the drive had turned it toward the move, and an enemy with its gun up ran crabwise and shook: e05's opening
+  (`BF_TEST_GOTO=43.96,-59.89,43.70,-59.74,48.5`, 60 s, BF_GAIT_LOG) had 1.70% of its characters' frames stepping at 2 m/s or
+  more 45-135 degrees off the move, in runs of up to 22 frames (a Red Hand running off after its back step with its body 70-95
+  degrees off the move for 1.1 s); 0.43% now, in runs of 3 frames at most, the first frames of a move that jumps 110-130
+  degrees in a frame or of a motion that changes case.
+* **The squad's stick walkers** keep #363's pick (above): the gait picks against the view only when a stick's walk turned it
+  this frame (`stick_view`: not the controlled character's, not a view a brain goal's walk turned), whatever the character's
+  type. So a character of an enemy's type on the squad's walk (`BF_TEST_SQUAD=confed marine@mp_common/dm` on the test map, warped
+  past) side-steps and backs off as it did before #444, where keying it on the type turned it on the spot.
 * **GOAL_TURN** (0x33c80, [brain/hearing.md](../brain/hearing.md)) steers toward its route's place 10 m along the way it stored,
   turns the view toward that and moves straight along the view (`along_view`, FUN_00019af0 not run; the pick is forward all through,
   the move being the view's own). A direction the feelers made (a wall ahead) stands the walk that frame without stopping the turn

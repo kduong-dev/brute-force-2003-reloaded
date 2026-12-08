@@ -14,7 +14,7 @@
   blast (FUN_0004d490 at 75 m) and an AI thrower's grenade as noises, the goals a heard event draws that the demo doesn't run
   (struck out: GOAL_TURN, 112, h_fee60d0c's answer to 48 and 52; GOAL_FOLLOW_HOLD_BACK, 132, h_e9b4c523's, the squad's follow
   personality's parent; GOAL_PURSUE, 10, the grenade's EVT_USER0), the route's first point as the game's route code picks it
-  (take05 / take10's Ugly turned south, the demo's north), the idle gap of 0.10-0.57 s before CLOSE's first step, the standing
+  (take05 / take10's Ugly turned south, the demo's north), the idle gap of 0.10-0.24 s before CLOSE's first step, the standing
   enemy's body following its view (FUN_00119fa0), the push stage and the corridor stand of GOAL_TURN (FUN_00033b00), the
   controlled character as a listener (the squad's own brains would get the noises), and the squad AI's shots naming its target
   to a friend (its target isn't a brain's here). (Done in #444: a brain's walk backs up after a turn with FUN_001195c0's pick,

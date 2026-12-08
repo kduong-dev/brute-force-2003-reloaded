@@ -5890,6 +5890,20 @@ fn settle_heading(p: &Player) -> Option<f32> {
     p.face_yaw.filter(|_| !p.controlled)
 }
 
+/// The view `step_player`'s gait picks an AI walker's motion against and turns its standing body to (#363):
+/// FUN_00019ed0's view as the stick's walks turn it this frame (play_avoid.rs `view_turn`: the squad's, a brain
+/// follower's and a following NPC's `squad_ai`, a 105's of a squad type). None for the one a player controls,
+/// and for a view a brain goal's walk turned (`View::driven`, #444): that walk picks its motion and turns its body
+/// by its drive (play_goals.rs `walk`, play_enemies.rs `steer`), and its stands keep their body. Keyed on whose
+/// walk turned the view, not on the character's type: an own-type character the squad's follow walks (a level
+/// character following, #364's test map NPC, #302's squad member of another type) keeps #363's pick.
+fn stick_view(p: &Player) -> Option<avoid::View> {
+    if p.controlled {
+        return None;
+    }
+    p.router.avoid.view.filter(|v| v.turned && !v.driven)
+}
+
 /// Where the feet face while standing and aiming: toward the camera heading (less the held gun's
 /// yaw) until the gun is up, then wherever the gun is actually aimed. Looking down, the crosshair
 /// lands near the character and the gun's direction drifts from the camera heading as the view
@@ -7331,8 +7345,15 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     let moving = input.length() > 0.1 && !p.gun_use.as_ref().is_some_and(|u| u.holds_still()) && !skills::holds_still(p);
     let dir = if moving { (right * input.x + fwd * input.y).normalize() } else { Vec3::ZERO };
     let dir_yaw = (-dir.x).atan2(-dir.z);
+    // (the step's own turns of the body, to the stick, the aim, a settle heading, a slide or a throw: none for a body
+    // its drive turned this frame, which is its move's, FUN_001195c0's target taken by the step at 0x11d7fb, and
+    // which nothing else turns while the character moves (`enemies::State::steered`, #444: a gun-up enemy's body was
+    // pulled to its aim here at 9 rad/s and back to its move by the drive, ran crabwise and shook)
+    let steered = p.enemy.steered;
     let turn_to = |yaw: &mut f32, want: f32, rate: f32| {
-        *yaw = wrap_angle(*yaw + wrap_angle(want - *yaw).clamp(-rate * dt, rate * dt));
+        if !steered {
+            *yaw = wrap_angle(*yaw + wrap_angle(want - *yaw).clamp(-rate * dt, rate * dt));
+        }
     };
     let dur = |c: Option<usize>| c.map(|c| l.model.anims[c].duration).unwrap_or(0.3);
     let c = &l.clips;
@@ -7805,10 +7826,8 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         // move. Its body turns at TURN_RATE where the game's turns at 400 degrees a second x k
         // (FUN_001195c0's request, FUN_0011caa0's step): the demo's body carries its move, so it keeps
         // up with the move's 200. Held at a stand (its pace level 1), its body follows its view
-        // (FUN_00119fa0), the gun on its target by the upper body
-        // (not an enemy's: a level character's brain keeps a view of its own too since #444, which its walks pick their motion
-        // against (play_goals.rs `walk`), but its body is the drive's (play_enemies.rs `steer`, the game's body step), not this gait's)
-        let ai_view = if p.controlled || enemies::enemy(p) { None } else { p.router.avoid.view.filter(|v| v.turned) };
+        // (FUN_00119fa0), the gun on its target by the upper body (`stick_view`: not a view a drive's walk turned)
+        let ai_view = stick_view(p);
         p.gait = if let Some(view) = ai_view {
             if moving {
                 let pick = avoid::pick(view.yaw, p.yaw, dir_yaw, p.fire_state.raised(), p.gait == Gait::Sprint);
@@ -10303,5 +10322,31 @@ mod tests {
         // (not the four slots once each: no seating)
         assert_eq!(seat_places([1, 1, 2, 3]), None);
         assert_eq!(seat_places([0, 2, 3, 4]), None);
+    }
+
+    /// #444's review: the gait's pick (#363) goes by whose walk turned the view, not by the type. A view the
+    /// stick's walk turned (`avoid::view_turn`: the squad's follow, `squad_ai`) is the gait's for a squad type and
+    /// for a type of its own alike (a level character following, a following test map NPC, #302's squad member of
+    /// another type); one a brain goal's walk turned (`avoid::drive_view_turn`: its drive moves the body) is not,
+    /// nor one left unturned this frame, nor the controlled character's.
+    #[test]
+    fn the_gait_picks_against_a_view_the_stick_turned() {
+        let dt = 1.0 / 30.0;
+        for kind in [squad_type(0), 0x1234_5678] {
+            let mut m = Player::new(1);
+            m.kind = kind;
+            assert_eq!(m.own_type(), kind == 0x1234_5678);
+            avoid::view_turn(&mut m, Vec2::X, 1.0, dt);
+            assert!(stick_view(&m).is_some_and(|v| !v.driven), "h_{kind:08x}: the stick's walk");
+            avoid::drive_view_turn(&mut m, Vec2::X, 1.0, dt);
+            assert!(m.router.avoid.view.is_some_and(|v| v.driven) && stick_view(&m).is_none(), "h_{kind:08x}: a brain goal's walk");
+            avoid::view_turn(&mut m, Vec2::X, 1.0, dt);
+            assert!(stick_view(&m).is_some(), "h_{kind:08x}: the stick's walk again");
+            m.controlled = true;
+            assert_eq!(stick_view(&m), None, "the controlled character's");
+            m.controlled = false;
+            m.router.avoid.tick(dt);
+            assert_eq!(stick_view(&m), None, "not turned this frame");
+        }
     }
 }

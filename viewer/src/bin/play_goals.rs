@@ -587,7 +587,7 @@ fn log_on() -> bool {
 /// squad-type character's brain has no drive: its walk moves nothing, as before #336.)
 ///
 /// An enemy's walk is picked against its own view (#444, `Aim::Own`): FUN_00019ed0 turns the view toward the steering
-/// direction at the type's rate x char+0x7ec (`avoid::view_turn_at`) whatever the goal, and FUN_001195c0 picks its
+/// direction at the type's rate x char+0x7ec (`avoid::drive_view_turn`) whatever the goal, and FUN_001195c0 picks its
 /// motion from the move against it (`fallback::picked_mt`: forward, a side step, backing off), so a walk whose first
 /// step lies behind the way it faces backs off until its view has come round.
 pub fn go(m: &mut Player, g: Option<&Graph>, target: Vec3, mv: Move, ready: bool, dt: f32) {
@@ -650,8 +650,9 @@ fn walk(m: &mut Player, g: Option<&Graph>, target: Vec3, mv: Move, aim: Aim, rea
     let level = if mv.clamp { m.router.asked.min(m.router.cap) } else { m.router.asked };
     let size = avoid::move_size(level);
     // (an enemy's own view, FUN_00019ed0: turned toward the steering direction every frame it has one, even held at a
-    // stand, where the stick is under the dead zone but the direction isn't zero. A gaze point has its own)
-    let view = (enemies::enemy(m) && !matches!(aim, Aim::Face(_))).then(|| avoid::view_turn_at(m, dir, size, dt, avoid::view_rate(m)));
+    // stand, where the stick is under the dead zone but the direction isn't zero; marked as the drive's, whose body the
+    // gait leaves, play.rs `step_player`. A gaze point has its own)
+    let view = (enemies::enemy(m) && !matches!(aim, Aim::Face(_))).then(|| avoid::drive_view_turn(m, dir, size, dt));
     let way = match (aim, view) {
         (Aim::Along, Some(v)) => avoid::along_view(m, v, dir, size),
         _ => avoid::move_turn(m, dir, size, dt),

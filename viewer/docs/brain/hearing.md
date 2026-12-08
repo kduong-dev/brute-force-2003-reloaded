@@ -113,7 +113,7 @@ edge, 16 a held trigger, 17-18 the gaits, 19-20 a grenade, 21 a Bower 20.
   stands** (IDLE_VARY's pop-restart: no look around, no walk home; the event is popped with the goal).
   **The turn's last frame commands no move** (#444: the update answers 2 at the facing test, 0x33d22, without FUN_000255d0 or
   FUN_0004d970, and INVESTIGATE_GUARD's update calls CLOSE's start in the same frame; CLOSE walks from the next, the idle gap
-  of 0.10-0.57 s the takes show before the first step is not modelled), so CLOSE's first move has no steering direction behind
+  of 0.10-0.24 s the takes show before the first step is not modelled), so CLOSE's first move has no steering direction behind
   it, FUN_00019af0 takes the route's first leg as it is, and FUN_001195c0's pick runs against the view the turn left: **a first
   leg 113.6 degrees or more behind the view backs the Ugly up** (BACKSTEP while the body is within 45 degrees of the view, then
   MOVE_LEFT_ / MOVE_RIGHT_BACK_SLOW at 0.8 x the walk) until the view has come round to within 66.4 degrees of the move, and
@@ -186,7 +186,7 @@ order (the demo's list, for the in-place change), BF_TEST_* stagings for the tak
   15 m ([alert.md](alert.md), FUN_00054f90) and so posts EVT_FIRST_ENEMY_KNOWN (88, h_e399930f's GOAL_ALERT at 26), which
   outranks USER0's 17, and the demo strikes PURSUE out anyway. (Why take20's Ugly drew no ALERT isn't logged: its once-a-life
   post spent earlier in the snapshot is a guess.)
-* **The idle gap after a turn.** The takes show 0.10-0.57 s between the turn's last frame and CLOSE's first step (take09:
+* **The idle gap after a turn.** The takes show 0.10-0.24 s between the turn's last frame and CLOSE's first step (take09:
   0.10, 0.16, 0.24 s before the BACKSTEP; part of take09's is the log clock standing still); the game's view holds still
   in it. The demo's CLOSE walks from the frame after the turn, and its view turns toward CLOSE's direction during the
   frames the walk stands. (Code question Q2 of #444's spec: the brain is idle one to three AI frames while CLOSE plans.)

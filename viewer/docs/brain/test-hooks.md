@@ -243,6 +243,16 @@ BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-63.4,300 BF_TEST_GO_AT=999 BF
 # (BACKSTEP, MOVE_LEFT_BACK_SLOW 0.6 s, 0.68 m; the take's 0.52-0.56 s, 0.70-0.81 m) and swings round at 720 degrees a second. The feelers
 # off, BF_AVOID_OFF=1: the demo's meet a boulder there that the game's did not (hearing.md)
 BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-72.99,300 BF_TEST_GO_AT=999 BF_TEST_PUT="24,h_eef1a370,-72.12,46.15,-20.7" BF_TEST_WARP="24.5,me,-72.99,49.8,0" BF_TEST_VISION="h_eef1a370,1;..." OTHERS BF_TEST_TRIGGER=27.0-27.3 BF_TEST_HEALTH=5000 BF_AVOID_OFF=1 BF_TURN_LOG=1 BF_ALARM_LOG=1 BF_HEARING_LOG=1 BF_ROUTE_LOG=1 BF_GOAL_WATCH=0.1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# (#444) e34's opening Shrike Hounds: their first walks start behind their view and they back off in their BACKSTEP whichever
+# side the pick asks (ms_hound has no side-back steps: its MOTIONs send those requests to BACKSTEP), the body held on the move's
+# reverse, then swing forward once (BF_TURN_LOG's mt and back; the two hounds 0.3-0.5 s and 1.23-1.6 s in)
+BF_MAP=e34 BF_TEST_GOTO=-83.39,-82.79,-83.39,-82.79,27 BF_TEST_HEALTH=5000 BF_TURN_LOG=1 BF_CAPTURE=<dir> BF_CAPTURE_FPS=30 BF_CAPTURE_FRAMES=150 BF_VIEW_AT=-98.0,34.5,-87.5,0,-90 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# (#444) e05's opening: the Red Hands with their guns up run facing their move, the gait leaving the body the drive turns
+# (BF_GAIT_LOG's body and move; a Red Hand runs off after its back step about 23-25 s in)
+BF_MAP=e05 BF_TEST_GOTO=43.96,-59.89,43.70,-59.74,48.5 BF_TEST_HEALTH=5000 BF_GAIT_LOG=1 BF_TURN_LOG=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=900 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# (#444) the squad's walk for a character of an enemy's type: a Confed Marine in the squad on the test map, Tex warped past it at
+# 3 and 8 s: it backs off and side-steps (#363's pick against the view its stick turns) for about 0.5 s, then sprints after him
+BF_TEST_GOTO=0,30,0,30 "BF_TEST_SQUAD=confed marine@mp_common/dm" "BF_TEST_WARP=3,me,-16,30,90;8,me,12,30,-90" BF_GAIT_LOG=1 BF_CAPTURE=<dir> BF_CAPTURE_FPS=30 BF_CAPTURE_FRAMES=360 BF_VIEW_AT=-9.4,6,23.4,0,-90 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play -- --test
 # take05: Tex runs from the start at 24 s, dashing (the timer half run out), and is warped 8 m behind the blind Ugly at 24.5 s, dashing on
 # west-south-west: his first post 12.9 m off draws INVESTIGATE_GUARD (1.2 s), the later ones are beyond 15 m
 BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-89.4,36.5 BF_TEST_GO_AT=24.0 BF_TEST_SPRINT=24.0 BF_TEST_PUT="23.5,h_eef1a370,-64.12,46.83,-95" BF_TEST_WARP="24.5,me,-71.79,43.62,67" BF_TEST_VISION="h_eef1a370,1;..." OTHERS BF_TEST_HEALTH=5000 BF_ALARM_LOG=1 BF_HEARING_LOG=2 BF_GOAL_WATCH=0.1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play

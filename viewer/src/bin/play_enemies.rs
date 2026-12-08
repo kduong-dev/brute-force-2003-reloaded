@@ -290,6 +290,13 @@ pub struct State {
     /// the playing clip begins anew this frame, though the top of the stack is the same clip (a
     /// second knock-down)
     pub restart: bool,
+    /// the drive turned the body this frame (`steer`): a moving character's body is its move's, FUN_001195c0's
+    /// target (char+0x4a0) taken by the step at 0x11d7fb, and nothing else turns it, as FUN_00119fa0's
+    /// follow of the view runs only for a character standing (its motion IDLE, NONE or STOP). So `step_player`'s
+    /// gait leaves the body alone this frame (play.rs `step_player`; its turns to the aim and to a settle
+    /// heading pulled the body away from the move at 9 rad/s, and with the drive's step back at 400-720 degrees
+    /// a second the two alternated, #444's review)
+    pub steered: bool,
 }
 
 impl State {
@@ -698,6 +705,7 @@ fn react(u: &mut Player, l: &Loaded, goal: i64, face: Option<f32>, log: bool) {
 /// due, a playing motion runs on and ends, the drive steers. While a motion plays the character's
 /// own inputs are dropped (it doesn't fire, aim or turn by them). What to play, if anything.
 pub fn step(u: &mut Player, l: &Loaded, game: &Game, dt: f32) -> Option<Scripted> {
+    u.enemy.steered = false;
     if !enemy(u) {
         return None;
     }
@@ -909,6 +917,7 @@ fn steer(u: &mut Player, l: &Loaded, t: Option<&CharacterType>, d: Drive, dt: f3
         let way_yaw = (-w.x).atan2(-w.y);
         let want = wrap_angle(way_yaw - heading.unwrap_or(0.0));
         u.yaw = avoid::body_turn(u.yaw, want, d.mt == MT_DASH, avoid::turn_factor(t), dt);
+        u.enemy.steered = true;
     }
     // the velocity: along the way (the stick's direction, not the clip's), eased
     let dir = way.map_or(Vec2::ZERO, |w| w.normalize_or_zero());
