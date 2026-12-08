@@ -302,14 +302,50 @@
     * The m01_b hatch forced to restart (`BF_MAP=m01_b BF_NO_FADE=1 BF_TEST_GOTO=31.2,40,31.2,40,85
       BF_TRIGGER_FIRE="h_ecfb1fe4,0,2;h_ecfb1fe4,0,5"`, 110 frames) differs from main in 28
       pictures from the restart at 5.07 s: a black frame, a close-up of Tex's face and a black
-      rectangle. It is the third-person camera against the hatch's collision, an old fault that
-      the restart only shows again: the hatch's closed collision (it shuts again at the restart,
-      as its lid does) pulls the boom camera in front of Tex. Main shows the same picture while
-      the hatch is shut, before it opens at 2.9 s (frame 30 the face, frame 44 the black
-      rectangle as the collision lets go), and a run that never lets the flag open (the flag
-      update skipped) shows the face from the start to the end. The test position (31.2, 40, 85,
-      16 m from the hatch, on a deck) is a teleport into the camera's reach of that collision, not
-      a place the player walks to; not changed here.
+      rectangle. **Cause (#546): not a fault, the camera's wall test against a door that stands
+      1.5 m behind Tex.** The hatch's object (`door 1`, `BF_DOOR_LOG`) sits at 30.8, 84.7, 56.3, but
+      its leaf (part h_f13c8770: a 3.0 x 4.4 m quad, `BF_PART_DUMP=fda9208e`) hangs 14.8 m out from
+      that origin along local z, on a ring about the tree's axis (the 11.4 degree turn is the leaf
+      sliding 2.9 m round the trunk): in the world the leaf is at z 41.5, in the trunk's wall at the
+      end of the deck, and the "16 m from the hatch" of #545's note was the distance to the
+      origin, not to the leaf. Tex's test spot (31.2, 40, 85) is the doorstep, 1.5 m from the
+      closed leaf, and the aim there (yaw 0) puts the boom back along +z, through the door.
+      `BF_CAMERA_LOG=2` names the triangles the wedge meets (it prints at most 4,
+      `take(4)`): the leaf's, 29.28..30.79 x 84.68..89.04 x 41.52..41.61, which is only its -x half
+      (the whole leaf is about 29.3-32.3). While the leaf is closed it is a solid in the camera's world
+      (`Arena::solid`, the collidable objects in their pose: FUN_00152a50), so the wall test
+      (FUN_000718f0) finds the wedge blocked at D, 0.75 D and 0.5 D and returns its 0.4 m floor:
+      the camera sits 0.35-0.4 m behind Tex's head, the face close-up (frames 30-43 of the
+      repro; any wall 1.5 m behind him does the same, take04 / take19 for the steps). The
+      hatch's collision lets go at 0.6 of its 1.47 s (2.9 s with the hook at 2.0 s), the boom
+      eases out through the 3 m doorway (D is 4.21 m; something in the room, not traced, stops the
+      wedge at 0.75 D, 3.16 m, z 43.1) and the camera is then inside the tree, 1.6 m past the leaf
+      plane, looking out at Tex through the doorway. The black rectangle (from frame 44) is the leaf, still sliding
+      aside, seen from the room: that face draws nearly black (a still camera at 31.2, 87, 44.5,
+      yaw 0 shows the same field, with the carving only just visible, while the hut's other walls
+      are dim but lit). Which of the leaf's two geosets is the room side is not checked against
+      the normals: h_1bc0d087 is the one flagged indoor (h_f89cd77d true), and h_0c8bb58c resolves
+      to h_e6a7d80a (h_eae6073b is its material type, not a second name). At the restart (5.07 s) the
+      leaf shuts again with the camera 1.6 m inside the room: frame 76 is that closed back face
+      filling the view, 77-86 the camera easing in to the 0.4 m floor in front of the leaf, 90-94
+      the leaf opening again. A run that never opens the hatch (the flag update skipped) holds the
+      floor distance throughout: it is the leaf's solid, as the ticket found. **The closed-leaf
+      close-up is the game's rule; the rectangle phase is not wholly.** The demo's door collision
+      is one flag (the leaf blocks in its rest pose until 0.6 of the clip and not at all after,
+      "Not done" above, #267 item 2), where FUN_00152a50 takes the leaf in its current pose, so
+      the game's wedge would keep meeting the sliding leaf, and the camera would not slip into
+      the room past it as the demo's does between 0.88 s and the leaf's end. Left for #267.
+      **The shut hatch at the doorstep exists only through the hook** (a teleport, or a forced
+      restart), the acceptance's "teleport only" branch: in play plate h_15809e8a at 31.24, 81.40,
+      17.28 (half-extents 1 2 4 turned 90 degrees, a strip x 27.2-35.2, z 16.3-18.3) opens it
+      through router h_0366f154 and anim-trigger h_ecfb1fe4 (on the route, progress points
+      h_12e4cf72 then h_085bd2e3, save point h_f7a96908 on it), about 22 m before the doorstep,
+      and the plate is spent after one send, so the hatch never shuts again. A walk run from
+      z 28 (`BF_TEST_GOTO=31.2,28,31.2,60,85`) starts past that plate, so it is a teleport too:
+      it ends against the shut hatch with Tex's centre at z 41.72, past the leaf's faces
+      (about 41.55), whether that is what lets the leaf pass him is unverified. Nothing was
+      changed (the build is main's: the repro's 110 pictures, 0 differ against main's exe); not
+      filmed, so whether the original's room-side face is as dark is open.
     * `cargo build --bins`: no warnings; `cargo test`: 144 library tests and bf_play's 855 pass
       (the new test `an_ended_once_clip_starts_over_when_played_again` and the gate's two clocks
       in `a_gates_two_clips_run_on_their_own_clocks`).
