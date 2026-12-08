@@ -1480,7 +1480,10 @@ todo/233-campaign-turrets leads2.md §17.3 and §18.6.
 * **With the ray bit** the brain's allow_combat (brain+0x464 bit 0) is set, **with no timer**, at every step, and
   EVT_TURRET (95) is posted about the turret unless one is queued (FUN_000161b0). That test has **no field of view**:
   a character takes the goal whichever way it faces. A running grant (Squad commands' 10 s) runs on, and its run-out
-  clears the bit until the next step sets it again.
+  clears the bit until the next step sets it again. **The bit outlives the turret**: only a running grant's run-out
+  (0x1b1ff-0x1b235) and a mode change (FUN_00018000 in modes 1, 3 and 5) clear it, so a Cover Me member keeps it
+  after the turret's death, until a later grant runs out or its mode is set again (the game's code, leads2 §18.11;
+  `Command::allow_combat` sets it the same way).
 * **50 m or more**: nothing for a squad brain (brain+0x3c4 bit 8); another brain's +0x794 record is woken
   (FUN_00055390), a dormancy the demo's brains don't have (not modelled). An entry 50 m or more away keeps the bits its
   last record gave.
@@ -1529,7 +1532,12 @@ during a player's session too, where Turrets 6's stood still.
   FUN_00024c00's miss and anything else FUN_00022bc0's centre (its origin without one) with the miss zeroed
   (0x253e5-0x25447), and hands the point to the gun (FUN_0022dc60, 0x25480).
 * It ends when the turret dies or the contact goes; a mode change empties the goal stack and the heap (FUN_00018040,
-  `Command::set_mode`, whose stamp the module watches) and the next step posts again.
+  `Command::set_mode`, whose stamp the module watches) and the next step posts again. **Nothing else ends it**
+  (FUN_00031b40 never reads the attack check's answer, and the goal record has no lifetime): a member whose muzzle
+  corridor is cut holds the goal, aiming and not firing, for as long as a pair test finds its sight ray clear at least
+  once every 15 s, and it doesn't follow Tex away (Cover Me's leash, FUN_00042c90, posts only for a member with a
+  target, and a turret is never one). That is the game's code (leads2 §18.11), unfilmed; m14_a's `h_e0e929db` below
+  shows it in the demo.
 
 **Who runs it.** An AI squad member with no brain (`play_orders.rs` `think`, by its mode's personality: Cover Me,
 Fire At Will and Stand Ground answer, Move To doesn't), a following brain unit (before its follow), and a level
