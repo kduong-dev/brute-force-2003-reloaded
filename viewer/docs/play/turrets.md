@@ -1489,12 +1489,14 @@ todo/233-campaign-turrets leads2.md §17.3 and §18.6.
   last record gave.
 * The contact walk (FUN_000447b0 -> FUN_00054950) runs the entry's clock: a living turret's entry unseen over 15 s is
   forgotten. A turret that dies leaves the list and its entry goes (the game's handle goes null when the object is
-  deleted, a frame later; the demo drops it in the frame of the death), and an EVT_TURRET queued about it with it.
+  deleted, a frame later; the demo drops it at the first step after the death), and an EVT_TURRET queued about it
+  with it.
   **A kind-5 entry with its ray bit counts as an enemy known** (it clears brain+0x3c4 bit 7 as a seen character does:
   `brain::knows_enemy`). In the demo that reaches a level character's brain: hit while such a turret is its only
   contact, it posts EVT_DAMAGE_LIGHT or _HEAVY, not EVT_DAMAGED_NO_ENEMIES (play_enemies.rs `damaged`,
   [enemies.md](../enemies.md)), and the rest of the handler takes it as knowing an enemy too (`brain::attacked`: a
-  near miss is EVT_SHOT_AT for its goal machine and tells it nobody, a hit doesn't send it home after). The squad's
+  near miss is EVT_SHOT_AT for its goal machine, which its next step takes ("Who runs it" below), and tells it
+  nobody; a hit doesn't send it home after). The squad's
   hit reactions (`play_squad_hit.rs`) don't change: their EVT_DAMAGED needs the attacker itself to be a contact. The
   alert state (FUN_00047730) doesn't drop back to 0 while the map holds a kind-5 entry (it counts the whole map), and
   doesn't rise from 0 on one (that needs an identified character).
@@ -1543,6 +1545,12 @@ during a player's session too, where Turrets 6's stood still.
 Fire At Will and Stand Ground answer, Move To doesn't), a following brain unit (before its follow), and a level
 character's brain (`play_brain.rs` `turret_goal`: after its throw, its calls, GOAL_HIDE, GOAL_ALERT and the way home,
 which rank above 18.5 or are taken by `alarm::run` with this goal's 18.5 to beat, and over its fight and calm goals).
+A brain whose only enemy is a turret has the goal on its calm path, where the goals pushed over a goal run over it as
+over the attack goal in a fight (`play_restart.rs`, [brain/restarts.md](../brain/restarts.md); while its AI holds a
+turret, `turret_contacts::holds`): a near miss's EVT_SHOT_AT (20.15, over 18.5: `default`'s GOAL_DODGE 1 : NOOP 9) is
+taken at its next step, not left for its next fight, and a hit reaction stands the goal aside (no attack check, no
+fire, the look where the goal left it). When they're over the goal takes up where it stood (FUN_000377b0 at 0x37d85
+starts it again; the start's call for help isn't modelled, below).
 A squad member's dodge asked of it is played first (none in Stand Ground); else it holds its gun up, as the attack
 check raises it before reasons 4 to 11 (0x2509c), but not while its skill holds fire (reason 0 refuses first,
 0x2507a: a stealthed Hawk). The controlled character runs none (its sensor is cleared every frame).
@@ -1560,7 +1568,9 @@ taken out)", "its team 0 is no longer hostile to its 0 (FUN_0003eee0); its EVT_T
 muzzle corridor true"), each EVT_TURRET post ("allow_combat set (no timer), allow 1"; a post its personality refuses
 once), the goal's start ("GOAL_ATTACK_GUARD (14) on turret h_e6c32f56, 40.36 m off (EVT_TURRET at priority 18.5,
 personality h_169b2725, mode FOLLOW)"), a refusal ("has no entry in personality h_0f69b8b2, mode MOVE_OUT: no goal")
-and its end ("its contact is gone ..."), and a mode change dropping the event and the goal. While the goal has the
+and its end ("its contact is gone ..."), and a mode change dropping the event and the goal; the goals pushed over it
+name it ("GOAL_DODGE (DODGE_LEFT) over its ATTACK_GUARD on a turret", "a hit reaction runs over its ATTACK_GUARD on a
+turret", "the hit reaction over: its ATTACK_GUARD on a turret starts again"). While the goal has the
 character's frame (not while a goal over it runs: a call's, GOAL_ALERT's, a dodge's, a scripted one),
 `BF_ORDER_LOG=2`'s rows show it as `g14ATTACK_GUARD` and `BF_GOAL_WATCH=<s>`'s rows (the level characters) as
 `ATTACK_GUARD (a turret, EVT_TURRET)` with `target turret h_e6c32f56 32.8 m` (the turret, from the root node to its
@@ -1623,7 +1633,14 @@ BF_TURRET_LOG=1 BF_SCENERY_LOG=1`, Tex on the turret's platform and the two foll
   squad about 100 m from the turret): **0 frames differ**, the state lines by entity ids only.
 * `cargo test`: the 50 m range (strict), the record (the bits in reach only, the field of view for seen, the 1.15),
   the attack check's gates on a turret, a mode change emptying the heap and the goal, the hook's parsing, the hit's
-  floor at 18.5 (`play_squad_hit.rs`) and the pair's muzzle bit (`play_turret_ai.rs`).
+  floor at 18.5 (`play_squad_hit.rs`), the pair's muzzle bit (`play_turret_ai.rs`) and, through the brain's step
+  (`brain::tests::the_goals_over_the_turret_goal_run_on_the_calm_path`), the goals over the goal on the calm path: the
+  goal starts, a near miss is taken at the next step (it fails with the calm path's push left out), a hit reaction
+  stands it aside and it has the frame again after.
+* **The calm path's pushes** (#540's review): the enemies' staging above again: its log is f12b6d3's line for line
+  but the two reworded restart lines ("a hit reaction runs over its attack goal: its end ..."), and its 15 frames are
+  the same. No staging put a near miss on a brain while a turret was its only enemy (h_0319f0f0 is, for 0.87 s from
+  13.53 s, until it sees Squad(3)): the take at the next step is the test's.
 
 What differs from the game, the demo's own:
 * The demo's pair table holds only the characters hostile to the turret's current team (Turrets 6): a pair new after

@@ -1574,7 +1574,7 @@ pub fn npc_fight(m: &mut Player, game: &Game, everyone: &[follow::Lead], g: Opti
     // (the goals run over its attack goal, play_restart.rs: EVT_SHOT_AT's GOAL_DODGE and the hit
     // reactions; no cover goal to keep the event. Under one the attack goal stands aside, its route
     // reset as it was pushed, and its start runs again when it's over)
-    match restart::run(m, game, personality, true, &label) {
+    match restart::run(m, game, personality, true, "its attack goal", &label) {
         restart::Out::Off => {}
         restart::Out::Runs { pushed, dodge } => {
             if pushed {

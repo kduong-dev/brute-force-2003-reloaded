@@ -50,6 +50,12 @@ counted down; #385's third round found the AI update's tick, FUN_000126f0, so a 
   * ATTACK_FALLBACK ends the cover goal as it starts and draws the attack goal again at its end
     (play_fallback.rs, #383), and PATH_TOWARD_HOME ends it and starts it again after (`think`'s
     `fight_paused`), as before.
+  * Over GOAL_ATTACK_GUARD on a turret (#540, [play/turrets.md](../play/turrets.md) "Turrets 8"): EVT_TURRET's
+    18.5 is under EVT_SHOT_AT's 20.15 and a reaction's 21, so they're pushed over it as over the attack goal, and
+    it starts again after (FUN_000377b0 at 0x37d85), taking up where it stood. In a fight `restart::run` runs
+    before it; on the calm path, a turret the brain's only enemy (play_brain.rs `think`), it runs while the
+    brain's AI holds a turret (`turret_contacts::holds`), so a near miss is taken at the next step rather than at
+    the next fight. The calm goals take no push of their own (a brain with no turret runs as before).
   * An event's GOAL_THROW_GRENADE (#386, play_throw.rs: EVT_TGT_IN_GROUP, EVT_TGT_ENTRENCHED) ends the
     attack goal as it starts (`begin`: `cover::end`, `Goals::took_over`) and its end starts it again
     (`finish`: `Goals::restart_attack`, FUN_000377b0 at 0x37d85, #386's review), ATTACK_VARY's start
@@ -84,8 +90,10 @@ counted down; #385's third round found the AI update's tick, FUN_000126f0, so a 
 
 Test hooks: `BF_BRAIN_LOG=1` says each EVT_SHOT_AT draw ("EVT_SHOT_AT (...'s [(59, 1.0), (86, 9.0)]):
 GOAL_DODGE (DODGE_LEFT) over its attack goal", "NOOP", "dropped (GOAL_DODGE refused: ...)"), each hit
-reaction run over the attack goal, each start again ("GOAL_DODGE over: its attack goal starts
-again"), and each failure drawn again ("ATTACK_VARY fails (FUN_00024080): its attack goal drawn
+reaction run over the attack goal ("a hit reaction runs over its attack goal: its end ..."), each start again
+("GOAL_DODGE over: its attack goal starts again"; the lines name a turret's ATTACK_GUARD, "its ATTACK_GUARD on a
+turret", or out of a fight "its calm goal", when that is the goal they go over), and each failure drawn again
+("ATTACK_VARY fails (FUN_00024080): its attack goal drawn
 again", "GOAL_PURSUE done: a contact seen: its attack goal drawn again"). `BF_GOAL_WATCH` shows
 "GOAL_DODGE (EVT_SHOT_AT)" or "a hit reaction" as the goal while one runs. `BF_TEST_AIM_HOSTILE` and
 `BF_TEST_NPC_HP` stage a fight that shoots at the enemy.

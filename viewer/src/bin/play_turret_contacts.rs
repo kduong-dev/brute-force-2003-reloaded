@@ -79,7 +79,10 @@
 //! personality: after the throw, the calls, GOAL_HIDE, GOAL_ALERT and PATH_TOWARD_HOME, which rank above 18.5 or are
 //! taken by `alarm::run` with this goal's 18.5 to beat, and over its fight and its calm goals) and a following brain
 //! unit (before its wingman follow). A hit's dodge is taken over it only from an entry over its 18.5
-//! (play_squad_hit.rs).
+//! (play_squad_hit.rs). On a brain's calm path (a turret its only enemy) the goals pushed over a goal run over it as
+//! over the attack goal in a fight (play_restart.rs, `holds`): a near miss's EVT_SHOT_AT (20.15) is taken at the next
+//! step and a hit reaction stands it aside; it takes up again where it stood when they're over (FUN_000377b0 at
+//! 0x37d85 starts it again).
 //!
 //! Not modelled: ATTACK_GUARD's start's call for help (EVT_ALARM_CLOSE_RANGE to the friends within 15 m, 0x31943:
 //! it names its contact's world point, which the demo's calls take from a character); EVT_DEBUG1 (93) about a
@@ -273,6 +276,21 @@ pub(super) fn knows(u: &Player, object: usize) -> bool {
 /// ranks above it at its insertion).
 pub(super) fn goal_priority(u: &Player) -> Option<f32> {
     u.sensor.turrets.goal.map(|g| g.priority)
+}
+
+/// Whether `u`'s AI holds a turret: a kind-5 contact, an EVT_TURRET queued or the goal (`TurretSense` not empty). A
+/// brain's calm path runs the goals pushed over a goal (play_restart.rs: EVT_SHOT_AT's GOAL_DODGE, a hit reaction)
+/// while it does, as its fight does over its attack goal (play_brain.rs `think`, #540's review): a near miss with a
+/// turret its only enemy known posts EVT_SHOT_AT (play_brain.rs `attacked`), which its next step takes over the goal's
+/// 18.5 (20.15). Never on a map without turrets, whose calm brains run no push.
+pub(super) fn holds(u: &Player) -> bool {
+    !u.sensor.turrets.is_empty()
+}
+
+/// The way the goal's look faces (yaw, radians), while it runs: where a goal pushed over it leaves the character
+/// looking (its update, which turns the look, doesn't run under it).
+pub(super) fn look(u: &Player) -> Option<f32> {
+    u.sensor.turrets.goal.map(|g| g.view)
 }
 
 /// The goal for BF_ORDER_LOG=2's rows (play_orders.rs `watch`, in place of the mode's base goal): 14 while it has the
@@ -564,9 +582,10 @@ pub(super) fn think(m: &mut Player, personality: u32, game: &Game, squad_type: b
             Some(Act { started, yaw: g.view, fire })
         }
         None => {
-            // (the pop takes the front event, the goal's own: FUN_000230d0)
-            if s.goal.take().is_some() {
-                s.queued = None;
+            // (the pop takes the front event when it is the goal's own, FUN_000230d0 at 0x379ae: an EVT_TURRET about
+            // another turret, posted this step after the goal's turret left, stays to draw the goal next step)
+            if let Some(g) = s.goal.take() {
+                s.queued.take_if(|q| *q == g.object);
             }
             s.ran = false;
             m.sensor.turrets = s;

@@ -2188,7 +2188,7 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
         // ATTACK_VARY's resets the route), and its start again when it's over (FUN_000377b0 at 0x37d85):
         // `cover::fight` starts the cover goals afresh, the approach is decided again
         let takes = !guard && !cover::takes(&b.cover, personality::EVT_SHOT_AT);
-        match restart::run(m, game, b.personality, takes, &b.label) {
+        match restart::run(m, game, b.personality, takes, pushed_over(m, "its attack goal"), &b.label) {
             restart::Out::Off => {}
             restart::Out::Runs { pushed, dodge } => {
                 if pushed {
@@ -2394,6 +2394,34 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     }
     // (the fight over: `fight_ended`, which the walk home (PATH_TOWARD_HOME, the early call above skips it) held off until now)
     fight_ended(m, &mut b.cover, graph.as_deref_mut());
+    // the goals run over GOAL_ATTACK_GUARD on a turret (#540's review; play_restart.rs, as over the attack goal above), while
+    // its AI holds a turret (`turret_contacts::holds`; the calm goals take no push of their own here): a near miss's EVT_SHOT_AT
+    // (20.15, over the goal's 18.5; `default`'s GOAL_DODGE 1 : NOOP 9) is taken at this step, not left for the next fight, and
+    // a hit reaction stands the goal aside. The goal's end as one is pushed (FUN_0003b750 at 0x3b7ad; the calm goals' walk
+    // given up, as the goal's start has it, `turret_goal`), and its start again when it's over (FUN_000377b0 at 0x37d85):
+    // the goal takes up where it stood
+    if turret_contacts::holds(m) {
+        let takes = !cover::takes(&b.cover, personality::EVT_SHOT_AT);
+        if let restart::Out::Runs { pushed, dodge } = restart::run(m, game, b.personality, takes, pushed_over(m, "its calm goal"), &b.label) {
+            if pushed {
+                m.goals.calm_over();
+                m.router.stop = None;
+                cover::end(&mut b.cover, m, graph.as_deref_mut());
+            }
+            vary::stand_keeping_dodge(m, goals::stand);
+            if let Some(mt) = dodge.filter(|_| !enemies::reacting(m)) {
+                enemies::drive(m, mt, None, true);
+            }
+            // (no attack check under it: no fire; the gun stays up while the goal holds, the look where the goal left it)
+            let look = turret_contacts::look(m);
+            npc.face = look.unwrap_or(m.yaw);
+            m.npc = Some(npc);
+            testtools::npc_ai(m, None, None, dt);
+            m.aim = look.is_some();
+            m.brain = Some(b);
+            return;
+        }
+    }
     // GOAL_ATTACK_GUARD on a turret (#540): over the calm goals (the walk home's 1.5, the base goal's 1)
     if turret_goal(m, b.personality, &mut b.cover, &mut npc, graph.as_deref_mut(), game, squad_brain, &b.label, dt) {
         m.brain = Some(b);
@@ -2469,6 +2497,12 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
         goals::stand(m);
     }
     m.brain = Some(b);
+}
+
+/// The goal a goal pushed over `m`'s brain goes over, for play_restart.rs's log: its GOAL_ATTACK_GUARD on a turret while that
+/// goal runs (#540), else `other` (its attack goal in a fight, its calm goals out of one).
+fn pushed_over(m: &Player, other: &'static str) -> &'static str {
+    if turret_contacts::goal_priority(m).is_some() { "its ATTACK_GUARD on a turret" } else { other }
 }
 
 /// GOAL_ATTACK_GUARD on a turret for `m`'s brain this frame (#540, play_turret_contacts.rs `think`: EVT_TURRET's goal, its
@@ -2983,5 +3017,54 @@ mod tests {
         assert!((at(&u) - 3.0).abs() < 1e-6, "crouched");
         u.router.own_hides = true;
         assert!((at(&u) - 3.5).abs() < 1e-6, "on a point that hides");
+    }
+
+    /// #540's review: a brain whose only enemy is a turret runs the turret's GOAL_ATTACK_GUARD on its calm path, where the
+    /// goals pushed over a goal run as in a fight (play_restart.rs): a near miss's EVT_SHOT_AT (20.15, over the goal's 18.5)
+    /// is taken at its next step, not left for its next fight; a hit reaction stands the goal aside, which has the frame again
+    /// once the reaction is over. (No type here, so no dodge motion: `default`'s GOAL_DODGE is refused and its NOOP drawn.)
+    #[test]
+    fn the_goals_over_the_turret_goal_run_on_the_calm_path() {
+        use bf_viewer::bf::personality::{EventEntry, Personality, GOAL_NOOP};
+        let dt = 1.0 / 15.0;
+        let mut game = Game::empty(bf_viewer::bf::bxml::SchemaSet::default());
+        // (`default`'s two entries, personality.xml: EVT_TURRET 95 at 18.5, ATTACK_GUARD alone; EVT_SHOT_AT 24 at 20.15,
+        // GOAL_DODGE 1 : NOOP 9)
+        let p = 0x0bb5_86cf;
+        game.personalities.insert(p, Personality { parent: 0, events: vec![
+            EventEntry { event: turret_contacts::EVT_TURRET, priority: 18.5, goals: vec![(goals::GOAL_ATTACK_GUARD, 1.0)], ..Default::default() },
+            EventEntry { event: personality::EVT_SHOT_AT, priority: 20.15, goals: vec![(59, 1.0), (GOAL_NOOP, 9.0)], ..Default::default() },
+        ] });
+        let mut m = Player::new(3);
+        m.team = 1;
+        m.npc = Some(testtools::Npc { id: 7, fight: true, face: 0.0, follow: false });
+        let mut b = Brain::bare(false);
+        b.personality = p;
+        m.brain = Some(b);
+        // (a turret of the squad's side 10 m ahead, the pair's ray and the muzzle corridor clear)
+        let origin = Vec3::new(0.0, GROUND, -10.0);
+        let mut list = turret_contacts::TurretList::default();
+        list.turrets.push(turret_contacts::Listed { object: 4, name: 0xe6c3_2f56, team: 0, origin, centre: origin + Vec3::Y });
+        list.pairs.insert((4, m.who()), turret_contacts::PairBits { ray: true, muzzle: true });
+        let leader = Player::new(0);
+        let lead = follow::Lead::of(&leader);
+        let step = |m: &mut Player| {
+            turret_contacts::sense(m, &list, dt);
+            think(m, &leader, &lead, &[], 1, 0.0, dt, None, &[], &game, 1, None, &[], &[], &[]);
+        };
+        step(&mut m);
+        assert!(m.sensor.contacts.is_empty() && turret_contacts::watch_target(&m).is_some(), "the turret's ATTACK_GUARD runs on the calm path");
+        restart::shot_at(&mut m);
+        step(&mut m);
+        assert!(!m.goals.pushed.posted(), "EVT_SHOT_AT is taken at the next step");
+        assert!(turret_contacts::watch_target(&m).is_some(), "its NOOP: the goal goes on");
+        m.enemy.motion = Some(enemies::Playing { mt: enemies::MT_KNOCKDOWN, clip: 0, once: true, time: 0.0, hold: 1.0, by_root: false, rate: 1.0 });
+        step(&mut m);
+        assert_eq!(m.goals.pushed.over(), Some(restart::Over::Reaction), "a hit reaction is pushed over the goal");
+        assert!(turret_contacts::watch_target(&m).is_none(), "the goal hasn't the frame under it (no attack check, no fire)");
+        m.enemy.motion = None;
+        step(&mut m);
+        assert_eq!(m.goals.pushed.over(), None, "the reaction over: popped");
+        assert!(turret_contacts::watch_target(&m).is_some(), "the goal has the frame again");
     }
 }
