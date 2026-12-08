@@ -326,7 +326,25 @@ list's E1 and E2.
   re-ran the e13 staged hide of h_0358e3fb as it is (the 2 m radius): the same path as main's, to the same stall at (20.86, -122.55)
   and back, the same re-plans; only the dash's first step differs (a BACKSTEP for 0.2 s, the view being behind the first leg).
   So the body's turn alone does not cure the circling, which this paragraph blames on the feelers' wall offset too; the 0.4
-  radius was not tried again.
+  radius was not tried again. **The natural post path above after #444** (its third round traced it with `BF_TURN_LOG=1
+  BF_ROUTE_LOG=1 BF_AVOID_LOG=1`): the hound reaches its point at **44.87 s** (32.5 s in, 0.33 m across, hidden for 34.0 s) where
+  main's f631730 reaches it at 34.33 s, after six stucks of its own on the way where main's has four. In both builds the first leg
+  runs toward the route's first entry h_06073d1c (-1.5, -109.1) beyond a blocker the feelers meet 3 m ahead (the pace held at the
+  walk for 2 s), and the hound works east along it by the stuck handling's detours. What #444 adds is the game's pick: the hide
+  starts with the view where `BF_TEST_TURN` left it, on Tex, 162 degrees off the first leg, so the hound backs off 0.6 s (BACKSTEP;
+  the dash can't start from a back step, FUN_00117500) while the view comes round at 162 degrees a second; and at 15.2 s, where
+  the feelers at the dash's level drop the pace without steering and the move swings to the plain direction to h_06073d1c behind
+  it, main's hound stood (no drive) until the stuck handling re-planned it from h_e8018b49 at 16.00 s, but this one backs off
+  toward the entry at once, runs back west and is stuck there (16.33 s, its own point h_06073d1c). The same happens once more at
+  18.6 s: the demo's liquid net (`routes::shore`, not the game's) stands it a frame, the move takes the plain direction behind it
+  at once (FUN_00019af0 after a stand), and the feelers' way and the plain one then take turns each frame at the blocker's edge,
+  so the view turned toward each makes no headway and the back step runs 1.4 s. From its second stuck (20.07 s, its own point
+  h_e8018b49, main's first) its detours reach one entry further east than main's: its own points are h_f308daf3 once and then
+  h_fa0fea65 three times in a row (it got stuck farther east, at (14.7, -114.6)), where main's were h_f308daf3 three times; after
+  the third in a row it runs the rest of the route (7.9 s; main's 7.4). The pick and the view's turn are the game's
+  code; the liquid net and the feelers taking turns at the edge are the demo's; whether the game's hound circles there at all is
+  for E1 to show (no footage of the hide exists). The round's dash and view changes leave this run as round 2 had it (its 4531
+  log lines the same but for the route search's microsecond timings).
 * **The reach clause for falloff mode 2** (FUN_0001a760's 0.0) is not modelled: only the squad's Bower 20 has that mode in the data and
   no level character holds it.
 * **A character with no gun reaches everywhere** (the demo's choice, `vary::gun_reach`: `f32::MAX`, so nothing posts 93 for it). The

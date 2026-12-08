@@ -750,11 +750,11 @@ fn drive(m: &mut Player, mt: i64, way: Vec2, ready: bool, fire: bool, back: bool
 }
 
 /// A goal stands this frame (FUN_0004d970 asked a stand, mode 1): its walk stops and nothing of its
-/// move is kept for the next frame's turn.
+/// move is kept for the next frame's turn (`let_go`).
 pub fn stand(m: &mut Player) {
     brain::stop_walk(m);
     m.router.asked = 1;
-    m.router.avoid.stand();
+    let_go(m);
 }
 
 /// A goal stands this frame **without a call of FUN_0004d970**: its update returns with the move output
@@ -765,7 +765,26 @@ pub fn stand(m: &mut Player) {
 /// `stand`.
 pub fn stand_unasked(m: &mut Player) {
     brain::stop_walk(m);
-    m.router.avoid.stand();
+    let_go(m);
+}
+
+/// A goal's stand for the steering record: no direction and no move kept for the next frame's turn, and the view
+/// kept when a brain goal's walk turned it (`View::driven`, #444's third round). The view is the character's frame
+/// (char+0x5bc), which no goal's end or stand resets (its writers are the set-up FUN_00110d30, the turn FUN_00119fa0
+/// and the pitch FUN_0011e7c0): the AI update only turns it toward the direction the frame's goals gave
+/// (FUN_00019ed0), so a goal that takes over in the same frame (the goal machine running the next one,
+/// FUN_000377b0) walks against the view the last one left. Before, the stand let it go and the next
+/// walk made a new one from the body: e34's Shrike Hound, whose RETURN_HOME is drawn again behind each INVESTIGATE
+/// a weapon-fire noise starts and ends in a frame, backed off from a view re-made from its body, which a back step
+/// keeps on the move's reverse, so its view swung back 45-65 degrees each time and the back step ran on. A frame no
+/// walk turns the view still lets it go (`Avoid::tick`), as the demo's stand faces the body its own way. Another
+/// walker's view (the stick's, `view_turn`) goes with the stand, as before.
+fn let_go(m: &mut Player) {
+    if m.router.avoid.view.is_some_and(|v| v.driven) {
+        m.router.avoid.hold();
+    } else {
+        m.router.avoid.stand();
+    }
 }
 
 /// What a goal's update returned: still on (1), over (2), or its start refused (0).
@@ -1835,6 +1854,30 @@ mod tests {
         assert_eq!(m.router.asked, 2);
         stand(&mut m);
         assert_eq!(m.router.asked, 1);
+    }
+
+    /// #444's third round: a goal's stand keeps the view a brain goal's walk turned, so a goal that takes over in the same
+    /// frame walks against the view the last one left (e34's Shrike Hound, RETURN_HOME behind each INVESTIGATE); a frame
+    /// no walk turns it lets it go at the next frame's tick; a stick walker's view goes with the stand.
+    #[test]
+    fn a_goals_stand_keeps_a_brain_walks_view() {
+        let dt = 1.0 / 30.0;
+        let mut m = Player::new(2);
+        avoid::drive_view_turn(&mut m, Vec2::X, 1.0, dt);
+        let turned = m.router.avoid.view.expect("the walk's view");
+        stand(&mut m);
+        assert_eq!(m.router.avoid.view, Some(turned), "kept through the goal's stand");
+        avoid::drive_view_turn(&mut m, Vec2::X, 1.0, dt);
+        let on = m.router.avoid.view.expect("the next goal's walk");
+        assert!(wrap_angle(on.yaw - turned.yaw).abs() > 0.0 && on.rate * turned.rate > 0.0, "turned on from where it was");
+        m.router.avoid.tick(dt);
+        stand_unasked(&mut m);
+        assert!(m.router.avoid.view.is_some(), "a stand after a frame's walk keeps it");
+        m.router.avoid.tick(dt);
+        assert_eq!(m.router.avoid.view, None, "a frame no walk turned it lets it go");
+        avoid::view_turn(&mut m, Vec2::X, 1.0, dt);
+        stand(&mut m);
+        assert_eq!(m.router.avoid.view, None, "the stick's view goes with the stand");
     }
 
     /// FUN_000235d0: the margin inside the home area is the lower of the whole span less the

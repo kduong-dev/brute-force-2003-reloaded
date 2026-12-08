@@ -794,10 +794,11 @@ fn picked(pick: avoid::Pick, by_pace: i64, has: impl Fn(i64) -> bool, current: O
 }
 
 /// `facing_mt`'s mapping from FUN_001195c0's command (`pick`) to a motion type: forward is the pace's
-/// own (`by_pace`); a side step or a back step is the run's variant when `by_pace` is a run (or the
-/// dash) and the table has it (`has`: the type's MOTION table), else the walking one, and at the
-/// walk the walking one first; no command keeps the motion it has (`current`). None when the table
-/// has neither of the two (the caller keeps the pace's own).
+/// own (`by_pace`), and so is a side step at the dash pace (below); otherwise a side step or a back
+/// step is the run's variant when `by_pace` is a run (or the dash) and the table has it (`has`: the
+/// type's MOTION table), else the walking one, and at the walk the walking one first; no command
+/// keeps the motion it has (`current`). None when the table has neither of the two (the caller keeps
+/// the pace's own).
 ///
 /// What the game plays for a motion type the table lacks is its MOTIONs' choice: the command handler
 /// asks for the type (0x1221c5-0x1221ef), and the motion request FUN_0012eab0 takes the current
@@ -808,8 +809,20 @@ fn picked(pick: avoid::Pick, by_pace: i64, has: impl Fn(i64) -> bool, current: O
 /// motion (ms_hound: MOVE_LEFT to RUN, MOVE_LEFT_SLOW to WALK), which the caller's `by_pace` is; and **a
 /// missing side-back step to the back step** (#444: ms_hound's four MOVE_*_BACK(_SLOW) requests go to its
 /// BACKSTEP MOTION h_e9516748, ms_dm_hound's to its BACKPEDAL), which the Back pair stands in for. Read
-/// from every MOTION's transitions of the decoded sets (#444's scan; the dash's own MOTIONs send most
-/// requests to the dash, which a dash's forward pick never asks).
+/// from every MOTION's transitions of the decoded sets (#444's scan).
+///
+/// **The dash holds through a side step** (#444's third round). Dashing, the pick is the forward case
+/// (FUN_001195c0), but its command is still a side step whenever the body is on its move and the view
+/// more than 45 degrees off it, and at the full stick the handler asks the run's side step for it (MT
+/// 26 / 30, 0x122199 / 0x1221af). Every DASH MOTION of the decoded sets (all but ms_shadoon_head's,
+/// which has none) sends 26, 30 and RUN's 34 to a DASH MOTION, so the dash goes on at the dash's speed.
+/// From a running motion that isn't the dash yet (FUN_00117500 lets the dash start from FUN_00126a40's
+/// types: RUN, the run's side and back steps, BACKPEDAL) the dash flag starts it: CT_DASH, sent as the
+/// level reaches the dash (FUN_00047a40) and again while the motion isn't the dash (FUN_00047ac0: 0.5 s
+/// after the flag, then every 0.2 s), which those MOTIONs send to the dash. So at the dash pace the side
+/// step plays the dash as the forward command does (the demo at once, the game at the flag's CT_DASH or
+/// its next resend). The walk's slow side steps (29 / 33) go from the dash to the slow steps (ms_hound,
+/// ms_dm_hound: to WALK; ms_lf: to its running ones), which the walk's order here already gives.
 fn motion_for(motion: avoid::Motion, by_pace: i64, has: impl Fn(i64) -> bool, current: Option<i64>) -> Option<i64> {
     let running = by_pace != enemies::MT_WALK;
     let first = |c: [i64; 2]| c.into_iter().find(|&mt| has(mt));
@@ -817,6 +830,7 @@ fn motion_for(motion: avoid::Motion, by_pace: i64, has: impl Fn(i64) -> bool, cu
     use avoid::Motion::*;
     match motion {
         Run => Some(by_pace),
+        Side { .. } if by_pace == enemies::MT_DASH => Some(by_pace),
         Side { left } => match (left, running) {
             (true, true) => first([MT_MOVE_LEFT, enemies::MT_MOVE_LEFT_SLOW]),
             (false, true) => first([MT_MOVE_RIGHT, enemies::MT_MOVE_RIGHT_SLOW]),
@@ -1034,5 +1048,34 @@ mod tests {
         }
         assert_eq!(seq, vec![(enemies::MT_BACKSTEP, true), (enemies::MT_WALK, false)]);
         assert!((body - way).abs() < 1e-3, "the body ends on the move: {}", body.to_degrees());
+    }
+
+    /// #444's third round (the review's e05 dashes dropping to a 4 m/s side step): at the dash pace a side-step pick plays
+    /// the dash, whether it dashes already (the DASH MOTIONs send the run's side steps, 26 / 30, to the dash) or still
+    /// runs (CT_DASH's reconcile, FUN_00047ac0, starts it from the run). At the run the side step is the run's, at a walk
+    /// the walk's (the dash's MOTIONs send 29 / 33 to the slow steps, the hound's to WALK: the pace's own, None here).
+    #[test]
+    fn a_side_step_at_the_dash_pace_keeps_the_dash() {
+        use avoid::Motion::*;
+        let (walk, run, dash) = (enemies::MT_WALK, enemies::MT_RUN, enemies::MT_DASH);
+        // ms_hf: both pairs of side steps and the dash; ms_hound: neither pair
+        let hf = |mt: i64| matches!(mt, 4 | 8 | 19 | 26 | 28 | 29 | 30 | 32 | 33 | 34 | 47);
+        let hound = |mt: i64| matches!(mt, 4 | 8 | 19 | 34 | 47);
+        for left in [true, false] {
+            for current in [Some(dash), Some(run), None] {
+                assert_eq!(motion_for(Side { left }, dash, hf, current), Some(dash));
+                assert_eq!(motion_for(Side { left }, dash, hound, current), Some(dash));
+            }
+            let (step, slow) = if left { (MT_MOVE_LEFT, enemies::MT_MOVE_LEFT_SLOW) } else { (MT_MOVE_RIGHT, enemies::MT_MOVE_RIGHT_SLOW) };
+            assert_eq!(motion_for(Side { left }, run, hf, Some(dash)), Some(step));
+            assert_eq!(motion_for(Side { left }, walk, hf, Some(dash)), Some(slow));
+            assert_eq!(motion_for(Side { left }, walk, hound, Some(dash)), None);
+        }
+        // a dash's pick as the drive plays it: the forward case, the body on its move and the view 60 degrees off it,
+        // which commands a side step, stays in the dash
+        let d = |a: f32| a.to_radians();
+        let pick = avoid::pick(0.0, d(60.0), d(60.0), false, true);
+        assert_eq!(pick.motion, Side { left: true });
+        assert_eq!(picked(pick, dash, hf, Some(dash)), (dash, false));
     }
 }

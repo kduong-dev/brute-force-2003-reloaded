@@ -257,6 +257,12 @@ BF_MAP=e34 BF_TEST_GOTO=-83.39,-82.79,-83.39,-82.79,27 BF_TEST_HEALTH=5000 BF_TU
 # (#444) e05's opening: the Red Hands with their guns up run facing their move, the gait leaving the body the drive turns
 # (BF_GAIT_LOG's body and move; a Red Hand runs off after its back step about 23-25 s in)
 BF_MAP=e05 BF_TEST_GOTO=43.96,-59.89,43.70,-59.74,48.5 BF_TEST_HEALTH=5000 BF_GAIT_LOG=1 BF_TURN_LOG=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=900 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# (#444, round 3) the same run's dashes: no turn-log row at the dash's level (level 4/4) plays MOVE_LEFT / MOVE_RIGHT, the side step
+# the pick commands while dashing being played as the dash (nav/steering.md "The pick")
+# (#444, round 3) e34's fight: Tex walks to (-43, -80) from 4 s; the Shrike Hound round (-40, -78), its INVESTIGATE and RETURN_HOME
+# changing places on the weapon-fire noises, backs off against the view the last goal left (BF_TURN_LOG's aim turns on across the
+# changes, no jump; back-offs of 0.67 s at most)
+BF_MAP=e34 BF_SCRIPT=off BF_TEST_GOTO=-83.39,-82.79,-43,-80,27 BF_TEST_GO_AT=4 BF_TEST_HEALTH=5000 BF_TURN_LOG=1 BF_GOAL_WATCH=0.2 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=620 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # (#444) the squad's walk for a character of an enemy's type: a Confed Marine in the squad on the test map, Tex warped past it at
 # 3 and 8 s: it backs off and side-steps (#363's pick against the view its stick turns) for about 0.5 s, then sprints after him
 BF_TEST_GOTO=0,30,0,30 "BF_TEST_SQUAD=confed marine@mp_common/dm" "BF_TEST_WARP=3,me,-16,30,90;8,me,12,30,-90" BF_GAIT_LOG=1 BF_CAPTURE=<dir> BF_CAPTURE_FPS=30 BF_CAPTURE_FRAMES=360 BF_VIEW_AT=-9.4,6,23.4,0,-90 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play -- --test

@@ -125,7 +125,7 @@ comes from its stick in its own view frame (R, char+0x5bc), and the AI turns tha
   put in the leader's camera's frame before the fire turned the camera onto its target, so it
   moved off its way by the angle between the two. The game's AI reads no other character's view.
 
-**A brain's walk** (#444; play_goals.rs `walk`, `go_turn`; play_avoid.rs `drive_view_turn`, `View::driven`, `body_turn`,
+**A brain's walk** (#444; play_goals.rs `walk`, `go_turn`, `let_go`; play_avoid.rs `drive_view_turn`, `View::driven`, `body_turn`,
 `along_view`, `Avoid::hold`, `Avoid::keep_view`; play_fallback.rs `picked_mt`, `motion_for`; play_enemies.rs `steer`,
 `State::steered`; play.rs `step_player`, `stick_view`). The pick above was the squad's route walkers' until #444; every walk of a
 level character's brain now has it, as the game's does (FUN_001195c0 is the same for every character):
@@ -135,16 +135,32 @@ level character's brain now has it, as the game's does (FUN_001195c0 is the same
   the move 0.01 of the direction, under the stick's dead zone, but the direction not zero: `Avoid::hold`) and through the frame a
   goal commands nothing (`Avoid::keep_view`: GOAL_TURN's last, the view stays as it is). A walk that starts afresh starts it from
   the way the body faces. The view remembers which walk turned it last (`View::driven`: a brain goal's, whose drive moves the
-  body, or a stick's, `view_turn`).
+  body, or a stick's, `view_turn`). **A goal's stand keeps a view a brain goal's walk turned** (`goals::let_go`, #444's third
+  round): char+0x5bc is no goal's to reset (its writers in the code are the set-up FUN_00110d30, the turn FUN_00119fa0 and the
+  pitch FUN_0011e7c0), so a goal that takes over in the same frame (FUN_000377b0 running the next one) walks against the view the
+  last one left, and only a frame no walk turns it lets it go (`Avoid::tick`; the demo's stands face their own way). Before, the
+  stand dropped it and the next walk made a new one from the body, which a back step holds on the move's reverse: e34's fight
+  hound (`BF_TEST_GOTO=-83.39,-82.79,-43,-80,27 BF_TEST_GO_AT=4`), whose INVESTIGATE and RETURN_HOME change places each time a
+  weapon-fire noise starts and ends one, backed off from a view that swung back 44-66 degrees at each change: the run's 9 back-offs
+  (all but one the hound's) took 4.5 s, the longest 1.00 s, the view jumping back three times while it backed. Now 9 back-offs,
+  3.7 s, the longest 0.67 s and no jump: the view turns on across the goals' changes and the pick comes forward once it is within
+  66 degrees of the move. (The changes themselves, about every 0.4 s, are main's too.)
 * **The pick** is against that view (`picked_mt`): so a walk whose first step lies more than 113.6 degrees from the view (a route
   leg behind a character that has just stopped turning, a walk home from the way it was left) **backs off**: BACKSTEP while the
   body is within 45 degrees of the view, MOVE_LEFT / RIGHT_BACK_SLOW past that, at 0.8 of the walk's speed (FUN_0012cb40), until
   the view has come round to within 66 degrees of the move; then the forward walk, the body swinging after the move. A dash is
-  forward once the character is in MT_DASH.
+  forward once the character is in MT_DASH, **and so is its side step** (`motion_for`, #444's third round): dashing, the pick still
+  commands one whenever the body is on its move and the view more than 45 degrees off it, which the full stick asks as the run's
+  (MT 26 / 30) and every DASH MOTION sends to the dash, so it dashes on at the dash's speed; from RUN or the run's own side step the
+  dash flag's CT_DASH starts it (FUN_00117500 allows the running states). Round 2 played the run's side step there: e05's opening
+  (the recipe in [brain/test-hooks.md](../brain/test-hooks.md)) had 12 turn-log frames of MOVE_LEFT / RIGHT at the dash's level,
+  a Red Hand slowing from 6.7 to 4.0 m/s in them; none now (main's f631730, whose brain walks pick against no view, has none).
 * **A step the type hasn't** is played where its motion set sends the request (`motion_for`): FUN_0012eab0 takes the current
   MOTION's `<transition>` for the motion type asked, and a type without the clip has a transition to another MOTION there. The
   sets: ms_hound's MOTIONs send MOVE_LEFT_ / MOVE_RIGHT_BACK(_SLOW) (27, 28, 31, 32) to its BACKSTEP (h_e9516748), ms_dm_hound's to
-  BACKPEDAL, ms_mutant's and ms_hf's running steps to their walking ones, ms_lf's walking steps to its running ones. So a Shrike
+  BACKPEDAL, ms_mutant's and ms_hf's running steps to their walking ones, ms_lf's walking steps to its running ones; every DASH
+  MOTION (all sets but ms_shadoon_head, which has none) sends the run's side steps (26, 30) and RUN (34) to the dash and the slow
+  side steps (29, 33) to the slow steps (ms_hound's and ms_dm_hound's to WALK, ms_lf's to its running ones). So a Shrike
   Hound backs off in its BACKSTEP whichever side the pick asks, its body held on the move's reverse (the pick's backward case
   stands, char+0x4a0), and swings forward once when the pick turns forward. Before, a side-back step a type lacked fell to the
   forward walk: e34's opening hounds flipped BACKSTEP / WALK 9 times in 1.6 s, the body turning to the move and back each time
@@ -175,7 +191,10 @@ level character's brain now has it, as the game's does (FUN_001195c0 is the same
   move, CLOSE starts in it, and its first walking frame takes the route's first leg whole (the last direction was empty), so the
   pick's backing is the turn's last act.
 * `BF_TURN_LOG=1` ([brain/test-hooks.md](../brain/test-hooks.md)) prints each such frame: the view, the body, the move, the pace level,
-  the motion the pick came to and the speed.
+  the motion the pick came to and the speed. The speed is the drive's, not where the character went: a slide (`BF_SLIDE_LOG=1`)
+  moves it by the slide's velocity instead, so e05's Red Hand that backs off at (-20.3, -32.2) 23.2 s in, on a slide-flagged slope
+  (its slide 23.0-24.2 s), logs its back step climbing from 0.4 to 2.3 m/s while the slide carries it 1.4 m down the slope against
+  its step, and runs back up at 4.2-5.4 m/s once the slide is over (#444's third round; the same in round 2's build).
 
 **The pace record** ([brain+0x1a8], `Router::cap`, play_routes.rs `pace_ramp`): FUN_00058530
 starts it at the level 1 (a stand) with its timer at 0.3 s; FUN_00058670, each AI frame (0x1b119,
