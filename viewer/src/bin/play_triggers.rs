@@ -1208,8 +1208,13 @@ pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Trigge
                             println!("t {shown:.2}: door {} {} {} (clip h_{clip:08x} x{rate}{period}) by {by}", tr.label(object),
                                      if carried { "goes on looping" } else { "starts looping" }, if opening { "forward" } else { "backward" });
                         } else {
-                            // (a clip that had ended and starts over from its first frame, #545)
-                            let again = if restarted { " again, from its first frame" } else { "" };
+                            // (a clip that had ended and starts over, #545: forward from its first frame, backward
+                            // from its last)
+                            let again = match (restarted, opening) {
+                                (false, _) => "",
+                                (true, true) => " again, from its first frame",
+                                (true, false) => " again, from its last frame",
+                            };
                             println!("t {shown:.2}: door {} {}{again} (clip h_{clip:08x} x{rate}) by {by}", tr.label(object), if opening { "opens" } else { "closes" });
                         }
                     }
