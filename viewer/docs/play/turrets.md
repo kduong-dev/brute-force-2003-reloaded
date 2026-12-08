@@ -1266,9 +1266,11 @@ FUN_002312e0, FUN_002324c0 and 0x3bd63c; damage-and-combat.md's FUN_00230040 and
 (FUN_0022bac0), 2 the mesh projectile's, **4 the instant ray's (FUN_002317e0)**, 5 FUN_0022f9b0; **1, the name
 table's RAY_DO_NOT_USE, has no case**: it returns "no shot", and the fire loop (FUN_0022f2a0) then only sets the
 cooldown (no muzzle move, no fire sound, no muzzle effect). So only type 4 is a ray, and no turret weapon has
-type 1 (the ticket's "bullet types 1 and 4" were the name table's, not the dispatch's). A weapon of type 1, 2 or
-5 stays what it was in the demo: the turret's own AI runs no step for it (`makes_shots`), a session's `fire_frames`
-runs it with the muzzle effect and no shot (none exists).
+type 1 (the ticket's "bullet types 1 and 4" were the name table's, not the dispatch's). Types 2 and 5 have their
+cases in the game (FUN_0022fb50, FUN_0022f9b0), but no turret weapon has either, and the demo's turret code makes
+no shot of 1, 2 or 5: a weapon of one stays what it was in the demo, the turret's own AI running no step for it
+(`makes_shots`) and a session's `fire_frames` running it with the muzzle effect and no shot (none exists). The
+type is the weapon data's +0x40, which the fire loop loads at 0x22f39d-0x22f3a8 and hands FUN_0022f1d0.
 
 **What the game does with a ray** (FUN_002317e0, FUN_00230860, FUN_00230040, FUN_002318e0):
 * The ray starts at the weapon's muzzle (the point FUN_0022e4c0 keeps on the muzzle hardpoint) along the muzzle's
@@ -1355,10 +1357,10 @@ Verified (`BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, this build against main'
   lines differ by entity ids only** (and the turret logs line for line). Also 0 frames different and the same state
   (ids aside): the tutorial and sdm_e34 (120 frames, as Turrets 6's), e34 (`BF_TEST_GOTO=-53.56,30.81,-50.69,36.29
   BF_TEST_FIRE=1`), e01 and e05 at its start (`BF_TEST_FIRE=1`), and m03_b with `BF_TURRET_AI=0`.
-* `cargo test`: a weapon's bullet type making a bolt (0, 3), a ray (4) or nothing (1, 2, 5), the ray's shot from m03_b's
-  data (`ray_shot`: instant, 100 m, the roll's ends 25 and 20, the beam only on a shot the tracer counter lets carry
-  it, no bolt, no pass-through), the roll's 20 to 25 with no falloff at any distance up to the range, and the take
-  hook's reading.
+* `cargo test`: a weapon's bullet type making a bolt (0, 3), a ray (4) or no shot (1, 2, 5: the demo's turrets make
+  none), the ray's shot from m03_b's data (`ray_shot`: instant, 100 m, the roll's ends 25 and 20, the beam only on a
+  shot the tracer counter lets carry it, no bolt, no pass-through), the roll's 20 to 25 with no falloff at any
+  distance up to the range, and the take hook's reading.
 
 What differs from the game, the demo's own:
 * No take films these turrets: the cadence, the beam's look, the hit effects and the damage are the code's and the

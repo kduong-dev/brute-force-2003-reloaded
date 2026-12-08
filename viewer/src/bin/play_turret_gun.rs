@@ -615,9 +615,10 @@ pub(super) fn fires_rays(def: &WeaponDef) -> bool {
 
 /// Whether the demo makes the shots of a turret weapon `def`, as bolts or as instant rays
 /// (`makes_bolts`, `fires_rays`). The turret's own AI runs its weapon step only for such a weapon
-/// (play_turret_ai.rs). A weapon of another bullet type (1, 2 and 5: no turret's has one) isn't made;
-/// a player's session on one still runs `fire_frames` (the muzzle effect and its sound, no shot:
-/// logged), as #477 left it.
+/// (play_turret_ai.rs). A weapon of another bullet type (1, 2 and 5: no turret's has one) isn't made
+/// by the demo's turret code (the game makes nothing of type 1 either; types 2 and 5 have cases there,
+/// FUN_0022fb50 and FUN_0022f9b0); a player's session on one still runs `fire_frames` (the muzzle effect
+/// and its sound, no shot: logged), as #477 left it.
 pub(super) fn makes_shots(def: &WeaponDef) -> bool {
     makes_bolts(def) || fires_rays(def)
 }
@@ -731,7 +732,7 @@ pub(super) fn fire_frames(g: &mut GunState, def: &WeaponDef, mode: Mode, aim: Op
                 let shot = ray_shot(def, origin, dir, pellet.tracer);
                 commands.spawn(turret_ray::TurretRay { shot, owner: mode.owner, team: t.team as u8, human: mode.human, turret: t.name, muzzle: k });
             } else if log {
-                println!("t {now:.2}: turret h_{:08x}: bullet-type {} is neither a bolt nor an instant ray, no shot (no turret's weapon is: FUN_0022f1d0 makes nothing of it)",
+                println!("t {now:.2}: turret h_{:08x}: bullet-type {} is neither a bolt nor an instant ray, no shot (the demo's turret code makes none for such a weapon; type 1: the game makes none either)",
                          t.name, def.shots.bullet_type);
             }
             if log {
@@ -989,9 +990,10 @@ mod tests {
         assert_eq!(ray_shot(&def, origin, dir, false).flight, 0);
     }
 
-    /// What a turret weapon's bullet type makes of a shot (FUN_0022f1d0): a bolt for 0 and 3 (the Shrike's
-    /// and the human turret's), an instant ray for 4 (m03_b's two turrets, #543) and nothing for the rest
-    /// (1 is the name table's RAY_DO_NOT_USE and has no case; 2 and 5 no turret's weapon has).
+    /// What the demo's turret code makes of a weapon's bullet type (FUN_0022f1d0's dispatch): a bolt for 0
+    /// and 3 (the Shrike's and the human turret's), an instant ray for 4 (m03_b's two turrets, #543) and
+    /// nothing for the rest (1 is the name table's RAY_DO_NOT_USE and has no case in the game either; 2 and
+    /// 5 have cases there, but no turret's weapon has one).
     #[test]
     fn a_turret_weapons_bullet_type_makes_a_bolt_a_ray_or_nothing() {
         let mut def = WeaponDef::default();

@@ -14,10 +14,12 @@
 //!     it runs for a dead turret** (its entity is despawned in the frame it breaks, play_scenery.rs: at
 //!     most that frame's fire is lost), **nor for one a destroyer-trigger has taken out of the world**
 //!     (`Arena::is_gone`, as `Turrets::targets` and play_turret_control.rs read it: the game's object is
-//!     gone and its update isn't run), **nor for a weapon whose shots the game doesn't make**
-//!     (`turret_gun::makes_shots`: no turret's has a bullet type other than a bolt's, 0, or an instant
-//!     ray's, 4): those aim and track and have no weapon step. **An instant ray's turret** (m03_b's two,
-//!     bullet-type 4) runs the step as a bolt turret does, its shots rays (`TurretRay`, #543).
+//!     gone and its update isn't run), **nor for a weapon whose shots the demo's turret code doesn't
+//!     make** (`turret_gun::makes_shots`: it makes a bolt's, bullet-type 0 or 3, and an instant ray's, 4.
+//!     Type 1 the game makes nothing of either; types 2 and 5 have cases there, FUN_0022fb50 and
+//!     FUN_0022f9b0, but no turret's weapon has one of them): those aim and track and have no weapon
+//!     step. **An instant ray's turret** (m03_b's two, bullet-type 4) runs the step as a bolt turret
+//!     does, its shots rays (`TurretRay`, #543).
 //!  2. **The target** (FUN_00229ae0, `drive`; only with the AI bit on, so a session of a player's
 //!     leaves it off and none of this runs): the two timers count (+0x388 the time since a scan found
 //!     someone, +0x38c the time since one found no one, both 100.0 at construction and zeroed when a player
@@ -469,8 +471,9 @@ fn drive(mut commands: Commands, time: Res<Time>, turrets: Res<Turrets>, setting
             ai.resume(&w, def.as_ref(), t.object, now);
         }
         // 1. the weapon (FUN_0022ee30), a 30 Hz frame at a time, with the flag and the aim point the last
-        // update left; none for a weapon whose shots aren't made (a bolt's or an instant ray's are: no
-        // turret's has another bullet type, and the game makes nothing of one)
+        // update left; none for a weapon whose shots the demo's turret code doesn't make (a bolt's or an
+        // instant ray's it does; no turret's weapon has another bullet type, and the game itself makes
+        // nothing of type 1)
         if let Some(def) = def.as_ref().filter(|d| turret_gun::makes_shots(d)) {
             let root = e;
             let part = |name: Option<u32>| name.and_then(|n| children.iter().find(|&c| parts.get(c).is_ok_and(|p| p.0 == n))).unwrap_or(root);

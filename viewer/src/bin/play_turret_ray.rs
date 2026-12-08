@@ -8,12 +8,14 @@
 //! (decompiled/xml/m03_b/objecttypes-m03_b.xml's `<turret>` block); **no take films these turrets**, so
 //! none of this is measured, all of it is read from the code. viewer/docs/play/turrets.md has the checks.
 //!
-//!  - **Which bullet types are rays** (FUN_0022f1d0, the fire loop's switch on the type at weapon data
-//!    +0x20): 0 and 3 call the bolt's launch (FUN_0022bac0), 2 the mesh projectile's (FUN_0022fb50), **4
-//!    the instant ray's (FUN_002317e0)**, 5 FUN_0022f9b0 (a trigger-only shot); 1, the name table's
-//!    RAY_DO_NOT_USE, has no case and makes nothing: the fire loop (FUN_0022f2a0) then sets only the
-//!    cooldown, no muzzle effect, no sound, no muzzle move. So only type 4 is an instant ray, and no
-//!    turret has a weapon of type 1 (#543's "types 1 and 4" was the name table's, not the dispatch's).
+//!  - **Which bullet types are rays** (FUN_0022f1d0, the fire loop's switch on the bullet type, which
+//!    FUN_0022f2a0 loads from the weapon data's +0x40 at 0x22f39d-0x22f3a8): 0 and 3 call the bolt's
+//!    launch (FUN_0022bac0), 2 the mesh projectile's (FUN_0022fb50), **4 the instant ray's
+//!    (FUN_002317e0)**, 5 FUN_0022f9b0 (a trigger-only shot); 1, the name table's RAY_DO_NOT_USE, has no
+//!    case and makes nothing: the fire loop (FUN_0022f2a0) then sets only the cooldown, no muzzle effect,
+//!    no sound, no muzzle move. So only type 4 is an instant ray, and no turret has a weapon of type 1
+//!    (#543's "types 1 and 4" was the name table's, not the dispatch's). Types 2 and 5 have their cases
+//!    in the game too, but no turret's weapon has either and the demo's turret code makes no shot of them.
 //!  - **The shot** (FUN_002317e0): the ray starts at the weapon's muzzle (+0x22c + 12 k: the point
 //!    FUN_0022e4c0 keeps on the barrel's muzzle hardpoint) along the muzzle's aim (+0x25c + 12 k: the
 //!    barrel's way, or the aim point FUN_0022e5b0 turns it to, then the accuracy's turn) for the bullet's
