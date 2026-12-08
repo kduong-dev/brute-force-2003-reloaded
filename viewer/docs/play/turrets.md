@@ -548,14 +548,30 @@ None; FUN_00157070 drops a non-character attacker, 0x15707d-0x15709f): the cash 
 (pale), no killer's line, no friend's death noise; the hurt line is the hp one, not friendly fire;
 a squad member it hits posts nothing and doesn't dodge. The game's brain handler goes on past the
 character tests (no EVT_DAMAGED_BY_PC, no EVT_DAMAGED: the turret's weapon has no character
-interface) and, when the member knows no enemy, posts EVT_DAMAGED_NO_ENEMIES (0x3e8ee-0x3e909: an
-object isn't null and isn't of its squad), which the demo doesn't make and whose goal is no dodge
-either ([squad/hits-and-deaths.md](../squad/hits-and-deaths.md), "What isn't the game's yet"). Two
-things stay the operator's for now: the victim's brain still learns the body as the one
-who hurt it, and the friendly x0.7 still applies on the player's
-side, where the game's FUN_0004b9c0 skips it for an object (#494). (**The turret's own AI's bolts
-have no operator at all** (Turrets 6, `Launcher::owner` None): nobody to learn, nobody to skip, no
-x0.7.) Checked in the demo, not on a
+interface) and, when the member knows no enemy, posts EVT_DAMAGED_NO_ENEMIES (0x3e909-0x3e93b: an
+object isn't null, 0x3e8ee-0x3e8f0, and isn't of its squad, 0x3e8fc-0x3e903), which the demo doesn't make and whose
+goal is no dodge either ([squad/hits-and-deaths.md](../squad/hits-and-deaths.md), "What isn't the
+game's yet": it holds for a friendly turret's bolt too, #494, and not for a ray's, whose attacker is
+null).
+**A turret's bolt takes no friendly-fire x0.7** (#494): the game's test FUN_0004b9c0 (asked by
+FUN_0022c4d0, 0x22c8ac-0x22c8c1) says yes only when the hit's attacker and the victim are both
+characters (object type 3, 0x4b9c0-0x4b9d9) with a squad each (0x4b9db-0x4b9ed), and a bolt's
+attacker is the turret object, so it says no: **a bolt on a squad mate or a friend does its full
+damage**, whoever runs the turret. FUN_0022c4d0 sends no EVT_SHOT_BLOCKED_BY_FRIEND (34) either:
+that message goes to the shooter (built with the victim as its contact, FUN_00012320 at 0x22c8dd,
+and posted to the attacker's interfaces, 0x22c8f2-0x22c91a) to tell its attack goal that a friend
+blocked its shot. (A ray's attacker is null, which FUN_0022c4d0 passes over before it asks,
+0x22c8ac-0x22c8b1: Turrets 7.) The demo's hit record takes the share from `Hit::share`
+(play_damage.rs: 1 where `Hit::turret` is set, which `Strike::turret` does for a bolt and for a ray,
+and the own side's otherwise), and the combat log says "(a friend's, but a turret's: no share)" where
+a held gun's friendly hit says "x own side 0.7". `Hit::friendly` itself stays the demo's flag for
+"a friend's hit": the victim's brain isn't told of one (play.rs `land_player_shot` and
+`land_ai_shot`) and `Cause::friendly` carries it on, which the squad's hit reaction (play_squad_hit.rs
+`hit`) never reads for a turret's hit: it returns first, the cause having no attacker (`Cause::by`
+None). One thing stays the operator's for now: the victim's brain still learns the body as the one
+who hurt it, a hostile's (a friend's isn't told). (**The turret's own AI's bolts have no operator
+at all** (Turrets 6, `Launcher::owner` None): nobody to learn, nobody to skip, no x0.7 in either
+build.) Checked in the demo, not on a
 take (#492; the recipe is [cash-display.md](cash-display.md)'s): Hawk's bolts from the e05 turret
 kill a frozen Soldier on take24's roof at 15.80 s, logged "the turret hawk runs -> Shrike
 Soldier", "killed by nobody", "+300, another's"; after A at 15.9 s the pale "+ 300" is on screen
@@ -679,6 +695,37 @@ the hooks below, the take-over at 10.80 s, a take's inputs at its own times + 10
   * `BF_SCHEDULE_DUMP=1`: every other schedule is main's, system for system.
   * After the review's fixes (the ring's placement, the slew held with max and min, the raw pad
     reads): e34 and e05 again, 0 frames differ, the state as above; the schedules unchanged.
+* **A bolt on a friend takes no x0.7** (#494; each run is `bf_play -- --test` (the NPC and warp hooks do nothing
+  without it) with `BF_COMBAT_LOG=1 BF_SHOT_LOG=1`, this build against main's 616d82b with the same hooks).
+  * Hawk's e05 session (the own-bypass recipe above: `BF_MAP=e05 BF_CHARACTER=hawk BF_TEST_NO_HOSTILES=1
+    BF_TEST_SWITCH=0.2 BF_TEST_GOTO=-43.40,-63.30,-41.748,-61.391,30.5 BF_TEST_GO_AT=99 BF_TEST_USE=2.0,0.6
+    BF_TEST_RSTICK="12.0,1,0,1.909;14.5,0,-1,0.33" BF_TEST_RT=15.5,1.0,1.2 BF_TEST_VB=36,17.0,0.2`) on a
+    friend (team 0) Soldier on take24's roof that doesn't die (`BF_TEST_NPC="0.3,shrike soldier@e34,friend,dummy,
+    42.21,-66.90,47.78" BF_TEST_NPC_HP=1.0,1,5000 BF_TEST_INSTANT_KILL=0`): six bolt hits from 15.80 s, main's
+    lines "... x own side 0.7 ..." 1.24, 1.57, 2.09, 2.48, 1.71 and 3.42 HP, this build's "(a friend's, but a
+    turret's: no share)" **1.77, 2.24, 2.99, 3.54, 2.44 and 4.89**: the same rolls and parts, each 1/0.7 of
+    main's.
+  * A real squad mate: Brutus under Hawk, held on that roof (`BF_TEST_TARGET=1 BF_TEST_WARP=
+    "0.5,brutus,42.21,-66.90,,47.78"`, the turret's own AI off with `BF_TURRET_AI=0`): main 1.23, 1.55, 2.08, 1.54,
+    1.06 and 1.70 HP, this build 1.76, 2.22, 2.97, 2.20, 1.51 and 2.42. The frames differ in nothing but the
+    end of his health arc on the radar ring (60 pixels, frames 255 to 299 of 300): he has lost more. With
+    Brutus a free member instead (`BF_TEST_ORDER="brutus,guard@0.8" BF_TEST_WARP="0.9,brutus,42.21,-66.90,,47.78"`
+    in place of `BF_TEST_TARGET=1` and its warp: Stand Ground, then put on the roof) the same hits come
+    with `BF_COMBAT_LOG=1`'s "hit reaction brutus: no attacker (a fall, a liquid, a grenade thrown by no one,
+    a turret's shot): nothing" after each: the squad's hit reaction returns on the cause's missing attacker.
+  * The turret on its own AI (team 1) firing at Tex 8 m off at take20's place, a team-1 Soldier in the line
+    of fire (`BF_MAP=e05 BF_NO_SQUAD=1 BF_TEST_HEALTH=99999 BF_TEST_GOTO=42.21,-66.90,42.21,-66.90,47.78
+    BF_TEST_NPC="0.3,shrike soldier@e34,enemy,dummy,42.6,-65.7,47.78" BF_TEST_NPC_HP=0.5,1,5000
+    BF_TEST_INSTANT_KILL=0`): both builds' hit lines are the same,
+    9.28 and 6.74 HP on the Soldier and no friendly factor in either (no operator, so none was ever taken).
+  * **A held gun still takes it**: Tex's Saryl-45 on a friend (`BF_CHARACTER=0 BF_NO_SQUAD=1
+    BF_TEST_GOTO=4.5,20,4.5,19.5 BF_TEST_NPC="0.5,flint,friend,dummy,5.15,12" BF_TEST_NPC_HP=0.6,1,5000
+    BF_TEST_WEAPON=Saryl-45 BF_TEST_TRIGGER=3.0-4.0 BF_TEST_INSTANT_KILL=0`, on the test map): "x own side 0.7"
+    7.01 and 7.92 HP in both builds, the frames identical.
+  * #492 is as it was (its recipe, [cash-display.md](cash-display.md)): the log is line for line main's, "killed by
+    nobody", "+300, another's", and the 300 frames are identical. Scenes with no friendly turret hit are main's:
+    e05 (`BF_TEST_FIRE=1` at take20's place, 150 frames), m14_a at the doorway (300), e34, sdm_e34 and the tutorial
+    (150 each): 0 frames differ, the state by entity ids only.
 * `cargo test`: the sticks' reading (pushed all four ways, and never moved), the trigger's
   threshold, the hooks' parsing (a malformed entry skipped), the slew back to rest (take18's -4.316 degrees: -2.816, -1.316, 0),
   the short way round and the pitch's clamp, and the turret weapon's own `<base>` (rates 4 and 12,
@@ -1284,10 +1331,13 @@ type is the weapon data's +0x40, which the fire loop loads at 0x22f39d-0x22f3a8 
   25 and 20, so **20 to 25**, from the game's random state, with no holder's skill or power-up), times the falloff
   over the range (FUN_00223780: mode 0 is full damage at any distance), times the struck part's factor on a
   character (FUN_00125940); the victim's own step and damage-type factor come as it lands (play_damage.rs).
-* **Nobody is the attacker**: with no holder (FUN_00230040, 0x2300fa-0x2301ba) the hit's attacker is 0 and its slot
-  the weapon's item controller's, or 0. So no friendly x0.7 (FUN_0004b9c0 skips a null attacker), no killer for a
-  death (FUN_00157070 drops what is no character) and the victim's brain learns no shooter: the same as a turret's
-  bolt (Turrets 6, #492, #494).
+* **Nobody is the attacker**: with no holder (FUN_00230040, 0x2300fa-0x2301ba) the hit's attacker is 0 (hit+0x34,
+  written at 0x23018d-0x230194) and its slot the weapon's item controller's, or 0. So no friendly x0.7 (FUN_0022c4d0
+  doesn't ask FUN_0004b9c0 of a null attacker, 0x22c8ac-0x22c8b1), no killer for a death (FUN_00157070 drops what
+  is no character) and the victim's brain learns no shooter: the same as a turret's bolt (Turrets 6, #492, #494),
+  but for what the squad member's brain handler makes of it: a bolt's attacker is the turret object, which isn't
+  null, so the handler posts EVT_DAMAGED_NO_ENEMIES (0x3e8fc-0x3e93b) where a member knows no enemy, and a ray's null
+  one leaves it alone (0x3e8ee-0x3e8f0), so a ray's hit posts nothing (#540).
 * The distance to the hit (the range if nothing was met) is written back and FUN_002317e0 places the flight
   effect, the beam, at the muzzle (FUN_002312e0) when the weapon's tracer counter (+0x290, reloaded from the bullet's
   h_eeb9e75a) is 0: every shot here, the gap being 0. Its user parameter is the length, at most 200 m, over 200.
@@ -1357,6 +1407,18 @@ Verified (`BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, this build against main'
   lines differ by entity ids only** (and the turret logs line for line). Also 0 frames different and the same state
   (ids aside): the tutorial and sdm_e34 (120 frames, as Turrets 6's), e34 (`BF_TEST_GOTO=-53.56,30.81,-50.69,36.29
   BF_TEST_FIRE=1`), e01 and e05 at its start (`BF_TEST_FIRE=1`), and m03_b with `BF_TURRET_AI=0`.
+* **A player's ray on a friend takes no x0.7** (#494, `bf_play -- --test`, this build against main's 616d82b): the player's session above
+  with a friend (team 0) Soldier 1.5 m out on muzzle 0's rest ray (`BF_TEST_NPC="0.3,shrike soldier@e34,friend,dummy,
+  209.09,-32.11,36" BF_TEST_NPC_HP=0.5,1,5000 BF_TEST_INSTANT_KILL=0`: the floor there is 32.85, so the body's 1.9 m
+  cylinder reaches up to the ray's 34.6; further out the floor falls away and the ray passes over a head). The
+  first three rays of muzzle 0, at 3.00, 3.20 and 3.40 s, hit him ("hits Shrike Soldier (NPC 1) 1.1 m out"): main's
+  lines say "x own side 0.7" and 50.02, 48.89 and 9.21 HP (Head 5, Head 5, Spine2 1), this build's "(a friend's, but
+  a turret's: no share)" **71.46, 69.84 and 13.16**, each 1/0.7 of main's with the same rolls and parts. The same
+  scene with the Soldier an enemy: the two builds' combat and ray lines are the same and **0 of 150 frames
+  differ**; the turrets' own AI on m03_b (`BF_TEST_GOTO=190,-36,190,-36,33.85`, in front of `h_1ef88965`, 150
+  frames, 176 hit and ray lines): the same, 0 frames differ, the state by entity ids only. The AI's rays on the
+  friend in the first scene ("a turret on its own", a team-1 turret on a team-0 Soldier) are the same in both builds
+  and carry no share either way.
 * `cargo test`: a weapon's bullet type making a bolt (0, 3), a ray (4) or no shot (1, 2, 5: the demo's turrets make
   none), the ray's shot from m03_b's data (`ray_shot`: instant, 100 m, the roll's ends 25 and 20, the beam only on a
   shot the tracer counter lets carry it, no bolt, no pass-through), the roll's 20 to 25 with no falloff at any
@@ -1368,9 +1430,10 @@ What differs from the game, the demo's own:
 * The ray's **push on a loose object** (FUN_002318e0) isn't made: the demo knocks loose pickups by the lines of the
   bolts' sweeps (`bolts::Sweeps`, cleared at the top of every `Update`), and a ray dealt in the turrets' schedule
   would have its line cleared before the pickups read it. A bolt turret's bolts knock them still.
-* A player's ray carries the x0.7 of the player's side (the operator's body stands in for the turret, `Launcher`),
-  which the game's doesn't (#494, as the session's bolts).
-* The squad and the enemies don't answer a ray that is no character's (#540), as for a bolt turret's.
+* The squad and the enemies don't answer a ray that is no character's (#540), as for a bolt turret's. The game's
+  members don't answer a ray as they answer a bolt either: a bolt's turret object makes a member that knows no
+  enemy post EVT_DAMAGED_NO_ENEMIES (a following member investigates, even for a friendly turret's), a ray's null
+  attacker makes it post nothing (0x3e8ee-0x3e8f0), so #540 has to tell the two apart.
 * The demo's rays are dealt once the turrets' schedule runs, after `Update`: the damage reaches a character in the
   frame of the shot, the scenery's share (`ObjectHits`), the holes and the sounds the next frame.
 

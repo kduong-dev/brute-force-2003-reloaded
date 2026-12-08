@@ -24,7 +24,12 @@ on a character goes:
   `<collision>` list: the head x5, x3 for Brutus and the hounds; upper arms x0.8; forearms and
   calves x0.5; Bip01, Spine2 and the thighs x1). Then x0.7 when the shooter and the victim are
   both the squad's (FUN_0004b9c0; the demo's sides stand for its squads: the same team, the
-  shooter's own blast included).
+  shooter's own blast included). **Not for a turret's bolt or ray** (#494): FUN_0004b9c0 wants
+  two characters and a turret's bolt names the turret object as its attacker and a ray names none, so a
+  squad mate or another friend takes the whole roll, whoever runs the turret (`Hit::share`: 1 for
+  a hit whose `turret` is set, which play_bolts.rs `deal` takes from `Strike::turret`; the log
+  prints "(a friend's, but a turret's: no share)" where a character's friendly hit prints
+  "x own side 0.7"). [Turrets 3](turrets.md) has the check.
 * **The victim** (0x125600, a character's combat-target vtable slot 0): x (1 - 0.1n) on an
   enemy team, x (1 + 0.1n) on the squad's, n the difficulty; then its skill's factor (Vengar's
   0.85 while on, `Hit::victim_skill`, skills.md); then each of its modifiers' (`Hit::victim_power`,
