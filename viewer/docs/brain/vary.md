@@ -167,25 +167,32 @@ weight, never drawn).
   **What redraws the attack goal in the game, and where the demo differs.** In the game the attack goal is
   drawn again after REPOSITION only through the EVT_ENEMY_SEEN that the target pick FUN_0004a860 posts when it
   keeps or takes a contact and none is queued (0x4aadd-0x4aafa; the personality's entry for event 4 is
-  ATTACK_COVER, then ATTACK_VARY). The pick's first step, FUN_0004a780, calls FUN_0002e330 (the post) only
-  **while the brain's event heap holds an EVT_ENEMY_SEEN** (FUN_00023110 with the id 4: 0x4a7fb-0x4a80f), the
-  own brain isn't in a dodge, stun, knock-down or cover goal (FUN_0002e2e0) and the kept entry's ray bit 3 or
-  muzzle bit 4 is clear. On a post (7 or 0x21; or the entry unseen over 10 s) it deletes that EVT_ENEMY_SEEN
-  about the target (FUN_0003d920(contact, 4), 0x4a833-0x4a83b) and drops the kept entry, and the re-pick
-  FUN_0004ab70 takes a contact again only if its entry has bits 0, 3 and 4 set (marked, ray clear, muzzle
-  line clear: the nearest such one, scorer 0x49af0 at 0x49b82-0x49ba9; a squad AI's scorer 0x49a70 wants
-  bits 2, 3 and 4 and takes the highest threat). So a second post needs the line to clear at a pair-table
-  test (FUN_00057890, FUN_00057a30: a few tenths of a second apart while either targets the other), which
-  sets the bits and zeroes the muzzle clock (+0x38), then a fresh EVT_ENEMY_SEEN from the pick, and 3.75 s
-  again: in effect **one post per spell**, as the demo's `Goals::blockage` latch does. In this repro B's line
-  does clear for moments (the flicker above), so the game would very likely go round too. **Where a point's
-  muzzle line never clears, the game's Heavy would hold at that point with no target** (the pick finds no
-  contact with bits 0, 3 and 4, no EVT_ENEMY_SEEN is posted, nothing draws the attack goal), **but the demo
-  loops**: its `sense` keeps or re-picks a blocked target at once (the nearest seen contact, one whose muzzle
-  line isn't blocked that long first, else any: it always has a target) and `reposition_walk` draws the
-  attack goal again at the route's end whatever the pick did (`Pursuit::Off`, `Act::Failed`). That is a known
-  divergence, not fixed here: the brain's target pick as the game does it (FUN_0004ab70's choice, the
-  EVT_ENEMY_SEEN post) is left to a follow-up. The `done` line prints how far the target is and the
+  ATTACK_COVER, then ATTACK_VARY). Nothing else resumes it: REPOSITION (110) is a class-2 goal, without bit 5
+  in FUN_000560c0's table, so FUN_00055c00, which FUN_0003b580 runs after a drawn goal's start (0x3b72d),
+  erases the ATTACK_VARY under it, where a goal with bit 5 (a dodge, a stun) leaves the one under it to be
+  restarted when it ends (FUN_000377b0, 0x37d85: the demo's `Goals::restart_attack`,
+  [restarts.md](restarts.md)). The goal machine runs the pick every AI frame under any goal whose class has no
+  bit 5, REPOSITION's too (FUN_000377b0, 0x37820-0x37833), and the pick's first step, FUN_0004a780, calls
+  FUN_0002e330 (the post) only **while the brain's event heap holds an EVT_ENEMY_SEEN** (FUN_00023110 with
+  the id 4: 0x4a7fb-0x4a80f), the own brain isn't in a dodge, stun, knock-down or cover goal (FUN_0002e2e0)
+  and the kept entry's ray bit 3 or muzzle bit 4 is clear. On a post (7 or 0x21; or the entry unseen over
+  10 s) the EVT_ENEMY_SEEN about the target is deleted (FUN_0003d920(contact, 4): by FUN_0004a780 at
+  0x4a833-0x4a83b, and for a 7 first by the message handler's case, 0x3ebf8) and the kept entry dropped, and
+  the re-pick FUN_0004ab70 takes a contact again only if its entry has bits 0, 3 and 4 set (marked, ray
+  clear, muzzle line clear: the nearest such one, scorer 0x49af0 at 0x49b82-0x49ba9; a squad AI's scorer
+  0x49a70 wants bits 2, 3 and 4 and takes the highest threat). So a second post needs the line to clear at a
+  pair-table test (FUN_00057890, FUN_00057a30: a few tenths of a second apart while either targets the
+  other), which sets the bits and zeroes the muzzle clock (+0x38), then a fresh EVT_ENEMY_SEEN from the pick,
+  and 3.75 s again: in effect **one post per spell**, as the demo's `Goals::blockage` latch does. In this
+  repro B's line does clear for moments (the flicker above), so the game would very likely go round too.
+  **Where a point's muzzle line never clears, the game's Heavy would hold at that point with no target** (the
+  pick finds no contact with bits 0, 3 and 4, no EVT_ENEMY_SEEN is posted, nothing draws the attack goal),
+  **but the demo loops**: its `sense` keeps or re-picks a blocked target at once (the nearest seen contact,
+  one whose muzzle line isn't blocked that long first, else any: it always has a target) and
+  `reposition_walk` draws the attack goal again at the route's end whatever the pick did (`Pursuit::Off`,
+  `Act::Failed`). That is a known divergence, not fixed here: the brain's target pick as the game does it
+  (FUN_0004ab70's choice, the EVT_ENEMY_SEEN post and gate) is #547, "AI: the target pick takes a contact back
+  only with a clear ray and muzzle line". The `done` line prints how far the target is and the
   muzzle-blocked clock of that frame (0 on a clear frame: one sample of a flicker, not the line's state).
 
   **Not seen in the game**: no footage of a blocked e34 Heavy (take01 and take02 of todo/385-vary-stand are one

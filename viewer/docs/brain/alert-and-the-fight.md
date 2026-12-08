@@ -29,7 +29,7 @@ With a contact known the brain fights: its attack goal's approach and pursuit wa
   goes round it: e34's Shrike Heavies, #452, "REPOSITION can loop" in [vary.md](vary.md). The game draws the
   attack goal again only through the EVT_ENEMY_SEEN of its target pick, which needs the line to clear at a
   pair-table test, so it loops where the point's line clears now and then; where it never clears the game's
-  fighter would stand without a target and the demo's still loops, a known divergence);
+  fighter would stand without a target and the demo's still loops, a known divergence: #547);
 * once it knows no contact it takes up its base goal again, home first if a shot sent it there.
 
 **Calling for help** (#388, [calling-for-help.md](calling-for-help.md)): every attack goal's start (and each time the demo

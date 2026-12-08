@@ -1297,7 +1297,7 @@ pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, pursue:
 /// ledge, `viewer/docs/brain/vary.md` "REPOSITION can loop"). The game's pick does the same, so the point
 /// isn't made smarter here; but the game draws the attack goal again only once its target pick takes the
 /// contact back (a clear ray and muzzle line at a pair-table test: FUN_0004ab70, FUN_0004a860), which
-/// `reposition_walk` doesn't wait for.
+/// `reposition_walk` doesn't wait for (#547).
 fn reposition_start(m: &mut Player, g: &mut Graph, foe: &Foe, label: &str) -> bool {
     let Some(own) = m.router.own.point.filter(|&p| (p as usize) < g.nodes.len()) else { return false };
     let hips = missile::root_point(m);
@@ -1332,8 +1332,8 @@ fn reposition_start(m: &mut Player, g: &mut Graph, foe: &Foe, label: &str) -> bo
 /// first draw), the target having been given up with the event (play_brain.rs `sense`). The redraw is
 /// unconditional here; the game's waits for its target pick to take the contact back (a clear ray and
 /// muzzle line at a pair-table test: FUN_0004ab70, FUN_0004a860's EVT_ENEMY_SEEN), which `sense` doesn't
-/// model (it always has a target): a known divergence, #452, `viewer/docs/brain/vary.md` "REPOSITION can
-/// loop".
+/// model (it always has a target): a known divergence, #547 (from #452), `viewer/docs/brain/vary.md`
+/// "REPOSITION can loop".
 fn reposition_walk(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, label: &str, dt: f32) -> Act {
     let look = Vec3::new(foe.at.x - m.position.x, 0.0, foe.at.z - m.position.z).normalize_or_zero();
     if let Some(g) = g {

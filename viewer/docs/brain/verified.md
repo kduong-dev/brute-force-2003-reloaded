@@ -746,6 +746,15 @@ todo/28-tutorial's takes:
   3.6, 3.5, 3.5 s of the 3.75 s), so the cut isn't a muzzle-height artefact (its blocker wasn't printed), and of the three Heavies only
   h_e745ecea runs h_eed3a76a (h_f949aed9 and h_eb47cff5 run h_032b0602; the two Soldiers h_eed3a76a). **Known divergence, not fixed:** where a
   point's muzzle line never clears the game's Heavy would hold there with no target, and the demo loops (its `sense` always has a target,
-  `reposition_walk` redraws the attack goal whatever the pick did): the brain's target pick as the game does it is a follow-up. Found,
+  `reposition_walk` redraws the attack goal whatever the pick did): the brain's target pick as the game does it is #547. Found,
   not changed: the mid-REPOSITION `EVT_SHOT_BLOCKAGE` log line and `sense`'s target drop (the game's FUN_0002e330 posts nothing in goal
   110), and the demo's per-frame corridor against the game's pair-table tests (vary.md, "Not modelled").
+  **Round 3** (the reviewer's again; docs and comments only, no build): FUN_0003d920 has two callers, not one: the give-up (0x4a83b) and the
+  message handler's case for EVT_TGT_LOST_SIGHT (0x3ebf8, jump-table entry 3 = 0x3ebc8, found through the byte table 0x3edec), which looks for 7
+  in the brain's mode table (FUN_000230a0), deletes the queued EVT_ENEMY_SEEN about the contact, and only then queues the 7; the 0x21 case
+  (0x3dfe2) deletes nothing, and FUN_0004dff0's post is synchronous, so on a 7 the give-up's own call matches nothing. One post per spell holds
+  either way. FUN_00023110 has five callers (0x36df9, DEBUG1's event hook, is where Ghidra has no function). Read in this round, which closes
+  round 2's untested item: the goal class table, in FUN_000560c0 (the static initialiser behind the thunk 0x309be0), has goal 110 at 2 (no bit 5),
+  as the attack goals, so FUN_00055c00 erases the ATTACK_VARY under REPOSITION and nothing but a fresh EVT_ENEMY_SEEN draws it again; and
+  FUN_000377b0 runs the target pick every AI frame under such a goal (0x37820-0x37833), REPOSITION's included. The target-pick divergence
+  is #547.
