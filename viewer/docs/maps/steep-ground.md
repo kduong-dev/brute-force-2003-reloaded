@@ -55,7 +55,13 @@
       before). The game's AI has no such refusal (FUN_00115b00's verdict is thrown away by its only
       caller): its routes over the level's world points keep it off cliffs, and the demo's brains
       don't walk those yet, so this is the demo's stand-in. Without it m09_a's followers walked
-      off the start platform down a 72° face, ~30 m into the liquid.
+      off the start platform down a 72° face, ~30 m into the liquid. Since #539 the stop takes
+      back only the part of the move that goes over the edge (it slides along it, swept against
+      the walls and kept only where a floor is still under it, and only for a move with 0.3 of
+      itself along the edge; a move within 17.5 degrees of the edge's normal, a drop all round
+      and a step with no floor are held as before: `ledge_slide`,
+      [nav/ledge-stop.md](../nav/ledge-stop.md)): e05's ramp held a follower pushed to its edge
+      for seconds.
     * The game's step is 0.4 m on the ground and 0.1 m in the air (FUN_00152d20); the demo's
       `STEP_UP` stays 0.5 m.
     * Checked:

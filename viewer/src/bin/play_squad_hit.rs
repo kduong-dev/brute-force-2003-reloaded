@@ -167,8 +167,8 @@ pub fn character_behind(by: Option<Who>) -> Option<Who> {
 /// enemy and one with a brain take no part (the first has no brain on, the enemies' hits are
 /// play_enemies.rs `damaged`); nor does a member the demo's AI isn't stepping (`Player::held_in_place`: a
 /// cutscene's hold, a test hook's), whose dodge nothing would play; a hit with no attacker (a fall, a
-/// liquid, a grenade thrown by no one: `character_behind`; a turret's bolt, `Hit::attacker`) posts none of
-/// these events.
+/// liquid, a grenade thrown by no one: `character_behind`; a turret's bolt or ray, `Hit::attacker`) posts
+/// none of these events.
 pub fn hit(u: &mut Player, game: &Game, cause: &chatter::Cause) {
     if u.dead || u.controlled || !u.in_squad() || u.brain.is_some() {
         return;
@@ -182,7 +182,7 @@ pub fn hit(u: &mut Player, game: &Game, cause: &chatter::Cause) {
     }
     let Some(by) = character_behind(cause.by) else {
         if log {
-            println!("t={:.2} hit reaction {}: no attacker (a fall, a liquid, a grenade thrown by no one): nothing", u.sim_time, unit_name(u));
+            println!("t={:.2} hit reaction {}: no attacker (a fall, a liquid, a grenade thrown by no one, a turret's shot): nothing", u.sim_time, unit_name(u));
         }
         return;
     };

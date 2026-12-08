@@ -102,8 +102,8 @@ squad's LZRs and cutter go this way.
   the data with its light: the sonic h_177a62d8 (wmat_fleshit_sonic), the particle h_ed6363bd,
   the bio h_f8d4e76d, the rail's and the energy's. Its user parameter is the hit record's
   (`damage::Hit::record`: the roll x the skill's factor x the falloff x the part struck x the own
-  side's 0.7, which 0x22d0b0 hands to FUN_0022cd80; the victim's step and type factor come
-  after), 1.0 for a killing hit; aligned as above, the body's normal taken out from the hit
+  side's 0.7 (not a turret's bolt's, #494), which 0x22d0b0 hands to FUN_0022cd80; the victim's step
+  and type factor come after), 1.0 for a killing hit; aligned as above, the body's normal taken out from the hit
   cylinder's axis (the demo's stand-in for the struck part's collision).
 
 Test hooks: `BF_SHOT_LOG=1` also prints the map's world materials as it loads ("world

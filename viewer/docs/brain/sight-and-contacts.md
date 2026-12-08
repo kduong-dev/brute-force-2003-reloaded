@@ -130,7 +130,11 @@ ray's, that the demo didn't have:
   ATTACK 7, VARY 8, GUARD 14, MOVE_STRAFE 51 and DEBUG1 120 only): the entry's +0x38, how long the
   bit has been clear in a row (FUN_00054950), over T = 3.75 s, with the ray blocked no longer than
   T (else it is EVT_TGT_LOST_SIGHT, 7) and the target not raising its own gun (FUN_00054920: its
-  timer 4.0 or under), posts EVT_SHOT_BLOCKAGE (0x21), and the target pick gives the target up.
+  timer 4.0 or under), posts EVT_SHOT_BLOCKAGE (0x21), and the target pick gives the target up. The pick's
+  call to it is made only while the brain's event heap holds an EVT_ENEMY_SEEN (FUN_00023110 with the id 4, 0x4a7fb-0x4a80f);
+  the give-up deletes that event about the target (FUN_0003d920) and the re-pick (FUN_0004ab70) takes a
+  contact only with its ray and muzzle bits set, so the next post needs a fresh EVT_ENEMY_SEEN, which the
+  pick posts once it has a contact again: one post per spell ([vary.md](vary.md) "REPOSITION can loop").
   `default`'s draw for it (the first patrol's h_e176c6ce and the lava yard's h_eed3a76a inherit
   it) is REPOSITION_LOS_TO_TGT (110, weight 1), GOAL_PURSUE (weight 0). The demo gives the target
   up as a lost one, in those goals only (`sense`, `glance`: another seen contact whose line isn't
@@ -139,7 +143,14 @@ ray's, that the demo didn't have:
   round GOAL_REPOSITION_LOS_TO_TGT first (a step to the first link of its own point that has a clear
   line to the target, over 1.5 m off, then the attack goal drawn again: [vary.md](vary.md)), and
   GOAL_PURSUE when no link has, which ends at once while a contact is in sight (0x2c886), so nothing
-  walks, and the AI holds fire facing the target until the corridor clears. (#244's plate staging:
+  walks, and the AI holds fire facing the target until the corridor clears. **The pick tests the sight
+  ray, not this corridor** (FUN_0002a110 asks FUN_0004cbc0: the ray from the point at the hips' height to
+  the target's hips, characters left out), so the point it takes can still have the muzzle line cut, and
+  the approach the attack goal then starts walks the character back to its stop (26.25 m): a loop of posts
+  and repositions that the game's code goes round too wherever the line clears now and then (its pick must
+  take the contact back, and so post the EVT_ENEMY_SEEN that draws the attack goal, before it comes again;
+  #452, e34's Heavies: "REPOSITION can loop" in [vary.md](vary.md), which names where the demo loops and the
+  game would not). (#244's plate staging:
   the second terrorist's post at 32.7 s now steps it 8.6 m to h_f748ef1b in 2.7 s, after which its
   attack goal is drawn again: DEBUG1's ATTACK_VARY, its approach to 26 m.) In the game a brain in DEBUG1's cover
   half takes the post to its cover goal's hook, which keeps it; the demo posts nothing there (`fight`

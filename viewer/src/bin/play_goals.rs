@@ -1377,7 +1377,14 @@ pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, pursue:
 /// character's node position (its vtable +0x40: the hips) and with a clear line to the target from it
 /// (FUN_0004cbc0, `vary::clear_from`); found, the route reset (FUN_0004e8f0) and a one-entry route to
 /// it walked (FUN_00058b60, FUN_00038320, FUN_00025730(route, 1, 0)), 1; none, 0 (0x2a322: the draw
-/// comes to GOAL_PURSUE). Whether it started.
+/// comes to GOAL_PURSUE). Whether it started. **Nothing here tests the muzzle line**: the pick has no
+/// memory of earlier picks and only the sight ray (FUN_0004cbc0, characters left out) is asked, so a
+/// point whose muzzle line is still blocked is taken, and an attack goal whose approach then walks the
+/// character back to its stop (26.25 m, FUN_0002d710's state 1) loops (#452: e34's Heavies on their
+/// ledge, `viewer/docs/brain/vary.md` "REPOSITION can loop"). The game's pick does the same, so the point
+/// isn't made smarter here; but the game draws the attack goal again only once its target pick takes the
+/// contact back (a clear ray and muzzle line at a pair-table test: FUN_0004ab70, FUN_0004a860), which
+/// `reposition_walk` doesn't wait for (#547).
 fn reposition_start(m: &mut Player, g: &mut Graph, foe: &Foe, label: &str) -> bool {
     let Some(own) = m.router.own.point.filter(|&p| (p as usize) < g.nodes.len()) else { return false };
     let hips = missile::root_point(m);
@@ -1409,7 +1416,11 @@ fn reposition_start(m: &mut Player, g: &mut Graph, foe: &Foe, label: &str) -> bo
 /// At the route's end it is done (2: the record's +0x88 bit 1, the route reset; its end 0x45f70
 /// resets the route and the look): the attack goal is drawn again (`Act::Failed`), as take01 and take02
 /// show it (todo/385-vary-stand: goal 110 for 0.5-0.6 s and 0.5 m, then ATTACK_COVER, the ledge Ugly's
-/// first draw), the target having been given up with the event (play_brain.rs `sense`).
+/// first draw), the target having been given up with the event (play_brain.rs `sense`). The redraw is
+/// unconditional here; the game's waits for its target pick to take the contact back (a clear ray and
+/// muzzle line at a pair-table test: FUN_0004ab70, FUN_0004a860's EVT_ENEMY_SEEN), which `sense` doesn't
+/// model (it always has a target): a known divergence, #547 (from #452), `viewer/docs/brain/vary.md`
+/// "REPOSITION can loop".
 fn reposition_walk(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, label: &str, dt: f32) -> Act {
     let look = Vec3::new(foe.at.x - m.position.x, 0.0, foe.at.z - m.position.z).normalize_or_zero();
     if let Some(g) = g {
@@ -1423,7 +1434,13 @@ fn reposition_walk(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, label: &str
         routes::stop(m, g);
     }
     if log_on() {
-        println!("t={:.2} brain {label}: GOAL_REPOSITION_LOS_TO_TGT done at ({:.1}, {:.1}): its attack goal drawn again", m.sim_time, m.position.x, m.position.z);
+        // (#452: the point was picked for its sight ray alone, FUN_0002a110 tests no muzzle line, so what
+        // the pick left is printed: how far the target is, since the attack goal drawn next starts with
+        // the approach whatever the distance (FUN_0002c9d0) and walks the character back to its stop
+        // (26.25 m), and the muzzle-blocked clock (+0x38, 0 on a frame the line is clear; where the line
+        // grazes a bump it flickers, so this one frame is a sample of it, not its state)
+        println!("t={:.2} brain {label}: GOAL_REPOSITION_LOS_TO_TGT done at ({:.1}, {:.1}), {:.1} m from its target, its muzzle-blocked clock {:.1} s: its attack goal drawn again",
+                 m.sim_time, m.position.x, m.position.z, foe.at.distance(m.position), foe.blocked);
     }
     m.goals.pursuit = Pursuit::Off;
     Act::Failed

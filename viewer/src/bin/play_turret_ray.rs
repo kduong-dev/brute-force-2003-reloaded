@@ -38,13 +38,17 @@
 //!    alternate), the fire sound (FUN_002326e0: a rumble by its look, not played), the muzzle effect
 //!    (FUN_0022f170: every shot, the weapon's rate 10 being its effect rate 10, then its sound h_f06a5d1b
 //!    from the muzzle). All the demo's `fire_frames` does for a bolt turret too (play_turret_gun.rs).
-//!  - **Whose shot** (FUN_00230040 with no holder): the hit record's attacker is 0 and its player slot the
-//!    weapon's item controller's, or 0: the turret's own AI has none. So no character is the attacker: no
-//!    friendly-fire x0.7 (FUN_0004b9c0 skips a null attacker), no killer for a death (FUN_00157070 drops
-//!    what isn't a character), the victim's brain learns no shooter. The demo's rule is the bolts' own
+//!  - **Whose shot** (FUN_00230040 with no holder): the hit record's attacker is 0 (it writes 0 to hit+0x34,
+//!    0x23018d-0x230194) and its player slot the weapon's item controller's, or 0: the turret's own AI has
+//!    none. So no character is the attacker: no friendly-fire x0.7 (FUN_0022c4d0 doesn't ask FUN_0004b9c0 of
+//!    a null attacker, 0x22c8ac-0x22c8b1), no killer for a death (FUN_00157070 drops what isn't a character),
+//!    the victim's brain learns no shooter. (A bolt's attacker is the turret object, not null: the game's
+//!    brain handler leaves a null one alone, 0x3e8ee-0x3e8f0, and posts EVT_DAMAGED_NO_ENEMIES for an object,
+//!    0x3e8fc-0x3e93b: #540.) The demo's rule is the bolts' own
 //!    (`bolts::Launcher`, #492, #494): `TurretRay::owner` None on the turret's own AI, and the operator's
 //!    body standing in for the turret where a player runs it (the ray never meets the body: it is
-//!    the shooter), its hits then carrying the same x0.7 the bolts' do (#494, not this ticket's).
+//!    the shooter). `Strike::turret` is set on both, so a ray's hit takes no friendly x0.7 either, whatever the
+//!    body's side (#494: `damage::Hit::share`, the same as a bolt's).
 //!
 //! **The demo's** (`fire_frames` makes a `TurretRay` for each shot, `resolve` deals it): after the turrets'
 //! own weapon step (play_turret_ai.rs `drive` for the AI, play_turret_gun.rs `gunner` for a session) in the
@@ -85,7 +89,10 @@ pub(super) struct TurretRay {
     /// the shooter as the demo's hits need one: None for a turret on its own AI (nobody is skipped by
     /// the ray, nobody is named by the hit), the operator's body while a player runs the turret
     pub owner: Option<Who>,
-    /// the turret's team (the demo's, for the own side's share when there is an owner)
+    /// the turret's team (the demo's): with an owner it only makes `Hit::friendly` say whether the
+    /// victim is of the operator's side, which keeps a friend's brain from learning the body as its
+    /// attacker (play.rs `land_player_shot` and `land_ai_shot`); no share is taken from it, a ray's
+    /// hit taking none (`Hit::share`, #494)
     pub team: u8,
     /// whether the shooter is the controlled character (the hit lands as the player's shots do)
     pub human: bool,

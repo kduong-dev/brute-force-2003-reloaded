@@ -53,19 +53,21 @@
 //!    code's, unconfirmed: no take films one.** The game's shooter is the turret itself (+0x48 the
 //!    weapon object, no holder) with the player's slot (+0x6c, through the controller); the demo's
 //!    shooters are characters, so the body stands in (`Launcher::turret`): its bolts never meet the
-//!    body (a bolt skips its shooter), and a character it hits takes the x0.7 of the player's side
-//!    (the game's FUN_0004b9c0 skips it for an object: #494) and turns on the body
+//!    body (a bolt skips its shooter), and a character it hits turns on the body
 //!    (`brain::attacked`; the turret's own AI's bolts name no one: play_turret_ai.rs). Nothing else
 //!    names the body as the attacker (#492): a
 //!    character it kills has no killer (`Player::killer` None: no killer's line, no death noise,
 //!    its award another's, pale) and an object it breaks keeps none (play_scenery.rs), as
-//!    FUN_00157070 drops an attacker that isn't a character (0x15707d-0x15709f).
+//!    FUN_00157070 drops an attacker that isn't a character (0x15707d-0x15709f). Nor does the
+//!    body's side count for the damage (#494): FUN_0004b9c0, which FUN_0022c4d0 asks for the own
+//!    side's x0.7, wants two characters, so a squad mate or another friend it hits takes the
+//!    whole roll (`damage::Hit::share`).
 //!  - **An instant ray's shots** (#543: bullet-type 4, the S_BEAM_EFFECT; m03_b's two turrets, `rate-of-fire`
 //!    10): the weapon's shot is an instant ray (FUN_0022f1d0's case 4, FUN_002317e0) from the same muzzle
 //!    along the same line, over the bullet's range, instead of a bolt (`fires_rays`, `TurretRay`): what it
 //!    meets is dealt in the frame of the shot (play_turret_ray.rs), with the same shooter rules as a bolt's
-//!    and the same muzzle effect and sound. Bullet-type 1 (the name table's RAY_DO_NOT_USE) makes nothing
-//!    in the game: no turret has one.
+//!    (the body standing in, no killer, no own-side share: `Strike::turret`) and the same muzzle effect and
+//!    sound. Bullet-type 1 (the name table's RAY_DO_NOT_USE) makes nothing in the game: no turret has one.
 //!
 //! The shots, the zoom and the aim run only while the turret lives and isn't being reprogrammed
 //! (FUN_0022a7c0's case 3), and not under a menu or a stopped clock (the session stands then:
