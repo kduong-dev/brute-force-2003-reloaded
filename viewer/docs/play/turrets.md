@@ -546,13 +546,15 @@ the body), marked as a turret's (`Launcher::turret`, #492): what reads the recor
 character gets none (`Hit::attacker`). So a character it kills has no killer (`Player::killer`
 None; FUN_00157070 drops a non-character attacker, 0x15707d-0x15709f): the cash popup is another's
 (pale), no killer's line, no friend's death noise; the hurt line is the hp one, not friendly fire;
-a squad member it hits posts nothing and doesn't dodge. The game's brain handler goes on past the
+a squad member it hits doesn't dodge. The game's brain handler goes on past the
 character tests (no EVT_DAMAGED_BY_PC, no EVT_DAMAGED: the turret's weapon has no character
 interface) and, when the member knows no enemy, posts EVT_DAMAGED_NO_ENEMIES (0x3e909-0x3e93b: an
-object isn't null, 0x3e8ee-0x3e8f0, and isn't of its squad, 0x3e8fc-0x3e903), which the demo doesn't make and whose
-goal is no dodge either ([squad/hits-and-deaths.md](../squad/hits-and-deaths.md), "What isn't the
-game's yet": it holds for a friendly turret's bolt too, #494, and not for a ray's, whose attacker is
-null).
+object isn't null, 0x3e8ee-0x3e8f0, and isn't of its squad, 0x3e8fc-0x3e903), which the demo now
+posts too (#549, [squad/hits-and-deaths.md](../squad/hits-and-deaths.md), "A turret's bolt and
+ray"): the member's mode draws GOAL_INVESTIGATE_GUARD, **whose start refuses a contact that is no
+character** (FUN_000329f0, 0x32a78), so nothing is seen of it. It holds for a friendly turret's bolt
+too (#494), not for a ray's, whose attacker is null. A member holding the turret as a contact with its
+ray bit knows an enemy (Turrets 8) and gets EVT_DAMAGE_LIGHT / _HEAVY only.
 **A turret's bolt takes no friendly-fire x0.7** (#494): the game's test FUN_0004b9c0 (asked by
 FUN_0022c4d0, 0x22c8ac-0x22c8c1) says yes only when the hit's attacker and the victim are both
 characters (object type 3, 0x4b9c0-0x4b9d9) with a squad each (0x4b9db-0x4b9ed), and a bolt's
@@ -1338,7 +1340,9 @@ type is the weapon data's +0x40, which the fire loop loads at 0x22f39d-0x22f3a8 
   is no character) and the victim's brain learns no shooter: the same as a turret's bolt (Turrets 6, #492, #494),
   but for what the squad member's brain handler makes of it: a bolt's attacker is the turret object, which isn't
   null, so the handler posts EVT_DAMAGED_NO_ENEMIES (0x3e8fc-0x3e93b) where a member knows no enemy, and a ray's null
-  one leaves it alone (0x3e8ee-0x3e8f0), so a ray's hit posts nothing (#540).
+  one leaves it alone (0x3e8ee-0x3e8f0), so a ray's hit posts nothing (#540). The demo tells them apart since #549:
+  `Hit::ray` / `attacker_null`, `Cause::null_attacker` for a ray (which also keeps an enemy brain that knows no enemy
+  from posting its stun for a ray, play_enemies.rs `damaged`) and `Cause::object_attacker` for a bolt.
 * The distance to the hit (the range if nothing was met) is written back and FUN_002317e0 places the flight
   effect, the beam, at the muzzle (FUN_002312e0) when the weapon's tracer counter (+0x290, reloaded from the bullet's
   h_eeb9e75a) is 0: every shot here, the gap being 0. Its user parameter is the length, at most 200 m, over 200.
@@ -1432,11 +1436,11 @@ What differs from the game, the demo's own:
   bolts' sweeps (`bolts::Sweeps`, cleared at the top of every `Update`), and a ray dealt in the turrets' schedule
   would have its line cleared before the pickups read it. A bolt turret's bolts knock them still.
 * The squad and the enemies take a ray turret within 50 m as a contact and attack it as they do a bolt turret
-  (Turrets 8, #540). Their hit reactions still take neither turret's shot (`play_squad_hit.rs`: no attacker), where
-  the game's members tell the two apart: a bolt's turret object makes a member that knows no enemy post
-  EVT_DAMAGED_NO_ENEMIES (a following member investigates, even for a friendly turret's), a ray's null attacker makes
-  it post nothing (0x3e8ee-0x3e8f0). A member holding the turret as a contact with its ray bit knows an enemy
-  (Turrets 8), which changes what the game's would post for a bolt.
+  (Turrets 8, #540). Their hit reactions tell the two turrets' shots apart since #549 (`play_squad_hit.rs`): a bolt's
+  turret object makes a member that knows no enemy post EVT_DAMAGED_NO_ENEMIES, whose GOAL_INVESTIGATE_GUARD refuses
+  to start for a contact that is no character (even for a friendly turret's bolt: nothing is seen), a ray's null
+  attacker makes it post nothing (0x3e8ee-0x3e8f0). A member holding the turret as a contact with its ray bit knows an
+  enemy (Turrets 8), so a bolt on it is EVT_DAMAGE_LIGHT / _HEAVY only.
 * The demo's rays are dealt once the turrets' schedule runs, after `Update`: the damage reaches a character in the
   frame of the shot, the scenery's share (`ObjectHits`), the holes and the sounds the next frame.
 
@@ -1497,7 +1501,10 @@ todo/233-campaign-turrets leads2.md §17.3 and §18.6.
   [enemies.md](../enemies.md)), and the rest of the handler takes it as knowing an enemy too (`brain::attacked`: a
   near miss is EVT_SHOT_AT for its goal machine, which its next step takes ("Who runs it" below), and tells it
   nobody; a hit doesn't send it home after). The squad's
-  hit reactions (`play_squad_hit.rs`) don't change: their EVT_DAMAGED needs the attacker itself to be a contact. The
+  hit reactions (`play_squad_hit.rs`) read it too since #549 (`squad_hit::knows_enemy`: a kind-1 contact or a turret
+  with its ray bit): a bolt on such a member is EVT_DAMAGE_LIGHT / _HEAVY, not EVT_DAMAGED_NO_ENEMIES, and a hostile
+  character's hit posts EVT_DAMAGED by the enemy-known rule. Their EVT_DAMAGED still needs the attacker itself to be a
+  contact. The
   alert state (FUN_00047730) doesn't drop back to 0 while the map holds a kind-5 entry (it counts the whole map), and
   doesn't rise from 0 on one (that needs an identified character).
 

@@ -533,7 +533,8 @@ pub fn drive(u: &mut Player, mt: i64, goal: Option<Vec2>, ready: bool) {
 ///     record emptied), else EVT_DAMAGE_LIGHT; an entry under FIGHT_PRIORITY never acts;
 ///  3. one that knows none (brain+0x3c4 bit 7; the demo's dummies) posts EVT_DAMAGED_NO_ENEMIES,
 ///     whose entry posts EVT_USER2 ("Involuntary response", KNOCKDOWN 1 : STUN 1 at 100), unless the
-///     record has a null attacker (`null_attacker`: a damage plate's or sphere's, FUN_001f8510's, #488), when
+///     record has a null attacker (`null_attacker`: a damage plate's or sphere's, FUN_001f8510's, #488, or a turret's instant
+///     ray, FUN_00230040 at 0x23018d-0x230194, #549), when
 ///     the handler leaves at once and nothing is posted (`posted_event`; ai.md's 0x3dce0 (#471) row: "with
 ///     no enemy known, a null attacker ... out"). A grenade's record names its thrower and a turret's bolt its
 ///     weapon (#492), so they keep EVT_DAMAGED_NO_ENEMIES; whether a blast nobody caused (FUN_0021ade0's
@@ -634,7 +635,7 @@ pub fn damaged(u: &mut Player, game: &Game, amount: f32, way: Vec3, null_attacke
 
 /// What the brain's damage handler posts for a hit that didn't kill (the EVT_DAMAGED case of 0x3dce0, the two
 /// rows of ai.md): with no enemy known (`knows` false) EVT_DAMAGED_NO_ENEMIES, unless the hit's record has no
-/// attacker at all (`null_attacker`: +0x14 = 0, a damage trigger's, #488), when the handler leaves at once
+/// attacker at all (`null_attacker`: +0x14 = 0, a damage trigger's, #488, or a turret's ray's, #549), when the handler leaves at once
 /// with nothing posted (a null attacker or one of the brain's own squad is out: ai.md's 0x3dce0 (#471) row); with one
 /// known EVT_DAMAGE_HEAVY when the damage record's total `sum` (this hit in it) is strictly over HEAVY_SHARE of
 /// the max hit points, else EVT_DAMAGE_LIGHT, null attacker or not (the trainer's `hit`, which has none, posts

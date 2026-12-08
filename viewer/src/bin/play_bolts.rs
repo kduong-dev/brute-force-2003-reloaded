@@ -526,7 +526,7 @@ fn fly_bolts(mut commands: Commands, time: Res<Time>, mut player: ResMut<Player>
             b.pos = at - (at - from) * HIT_BACK;
             b.last = b.pos;
             let now = player.sim_time;
-            let strike = Strike { shot: &b.shot, owner: b.owner, team: b.team, human: b.human, turret: b.turret, roll: b.roll, skill: b.skill,
+            let strike = Strike { shot: &b.shot, owner: b.owner, team: b.team, human: b.human, turret: b.turret, ray: false, roll: b.roll, skill: b.skill,
                                   power: b.power, falloff: 1.0 };
             let what = deal(&mut commands, &mut game.0, ale.as_deref_mut(), &mut images, &mut materials, &strike, met, from, dir,
                             &mut player, &mut squad, &mut chance, &mut holes, &mut mines, &mut objects, &difficulty, listener, instant_kill);
@@ -577,6 +577,8 @@ pub(super) struct Strike<'a> {
     pub team: u8,
     pub human: bool,
     pub turret: bool,
+    /// a turret's instant ray (#543, #549): with `turret`, the record's attacker is null, not the turret object
+    pub ray: bool,
     pub roll: f32,
     pub skill: f32,
     pub power: f32,
@@ -650,7 +652,7 @@ pub(super) fn deal(commands: &mut Commands, game: &mut Game, ale: Option<&mut bf
                 Some(owner) => hit.by(owner, k.team, u),
                 None => hit,
             };
-            let hit = hit.from_turret(k.turret).falloff(k.falloff).struck(u, game, bone).push(game.weapons.get(&s.weapon).map_or(0.0, |w| w.push));
+            let hit = hit.from_turret(k.turret).from_ray(k.ray).falloff(k.falloff).struck(u, game, bone).push(game.weapons.get(&s.weapon).map_or(0.0, |w| w.push));
             let landing = PendingHit { delay: 0.0, member: 0, hit, dir, local: at - u.position, ammo: s.ammo };
             // (the player's shot's rules on anyone but the controlled character: control may have
             // passed while it flew)

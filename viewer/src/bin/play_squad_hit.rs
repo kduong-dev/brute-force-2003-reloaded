@@ -25,19 +25,30 @@
 //!  - the attacker is the victim itself (its own grenade): nothing (0x3e844). No attacker (a fall, a liquid,
 //!    the trainer's `hit`): nothing, and so for the demo's grenades, gas clouds, bolts and sonic rings thrown
 //!    by an enemy, a level or no one, which carry no thrower (`character_behind`; the game's blast names its
-//!    thrower, so an enemy's grenade would post EVT_DAMAGED: not done). Nor for a turret's bolt, whose
-//!    shooter is the turret's weapon, no character (FUN_0022bac0, 0x22bb84-0x22bb96: `Hit::attacker`,
-//!    #492): the game's handler goes on past the character tests, the weapon having no character interface,
-//!    and with no enemy known posts EVT_DAMAGED_NO_ENEMIES for it (0x3e8ee-0x3e909: it isn't null and
-//!    FUN_0004b9c0 says no for an object), which isn't modelled (below); neither dodges. An object's blast
+//!    thrower, so an enemy's grenade would post EVT_DAMAGED: not done). A turret's bolt's shooter is the turret's
+//!    weapon, no character (FUN_0022bac0, 0x22bb84-0x22bb96: `Hit::attacker`, #492) and a turret's instant ray's
+//!    attacker is null (FUN_00230040, 0x23018d-0x230194: `Hit::attacker_null`, #543): neither dodges, and both are
+//!    the no-enemy branch's below (#549). An object's blast
 //!    names whoever broke it (its break's effects are his, FUN_00156300), so it posts what his own hit would
 //!    (#492: a barrel the player shot, EVT_DAMAGED_BY_PC; one the member broke itself, nothing);
 //!  - the attacker a character of a player-flag type (type+0x1a8 bit 0: the four, a deathmatch class, a
 //!    marine; controlled or under AI): EVT_DAMAGED_BY_PC (35, 0x3e891-0x3e8df);
-//!  - no enemy known: EVT_DAMAGED_NO_ENEMIES (30, GOAL_INVESTIGATE_GUARD: no dodge; not modelled here) and
-//!    out; an attacker of the member's own squad, or none, posts it nothing (0x3e8e4-0x3e95c). A hostile
-//!    of a player-flag type (an SDM bot) with no enemy known posts it too, FOLLOW's priority 16 over
-//!    EVT_DAMAGED_BY_PC's 15: the game's member investigates where the demo's dodges (the bot's first hit);
+//!  - no enemy known (brain+0x3c4 bit 7 set: `knows_enemy`): the handler's branch at 0x3e8e4-0x3e95c posts
+//!    EVT_DAMAGED_NO_ENEMIES (30, 0x3e909-0x3e93b, the attacker its contact) and leaves, unless the attacker is
+//!    null (a turret's ray, 0x3e8ee-0x3e8f0) or of the member's own squad (FUN_0004b9c0 says yes: a squad mate's
+//!    hit, 0x3e8fc-0x3e903), which post nothing. FOLLOW's, WINGMAN's and GUARD's entry (16) draws
+//!    GOAL_INVESTIGATE_GUARD (13); MOVE_OUT's is off (-20). **A turret's bolt posts it, and the goal refuses** (#549,
+//!    `object_hit`): the goal's start (0x33ea0) asks FUN_000329f0 for the point to turn toward, which takes the
+//!    record's object, else the event's contact only when it is a character (its object type 3, 0x32a75-0x32a7c; a
+//!    turret's is 0x1d), and with none the start returns 0 (0x33ed6-0x33eda). The entry's one goal is struck out,
+//!    so nothing is drawn and the event is dropped: the friend a turret's bolt hits, a friendly turret's too
+//!    (#494), shows no turn, walk or dodge. A hostile of a player-flag type (an SDM bot) with no enemy known posts
+//!    it too, FOLLOW's priority 16 over EVT_DAMAGED_BY_PC's 15, and its contact is a character, so there the goal
+//!    may start: the game's member may investigate where the demo's dodges (the bot's first hit; not done). The start
+//!    also needs the point within 200 m, passes the 1 s memory tests and a turn to make (the 0x33ea0 row), and FUN_000329f0
+//!    has two more gates that a contact-built event may fail even for a character (an open question: it reads
+//!    `*(FUN_000125b0() + 0x24) != 0`, which FUN_00012320 zeroes in the event it builds, and `record+0x20 != 3`;
+//!    whether the copy the goal record holds keeps them is unread);
 //!  - an enemy known: EVT_DAMAGE_HEAVY / _LIGHT (the squad modes' entries for them are GUARD's NOOPs), then
 //!    EVT_DAMAGED (13) itself only for a hostile attacker who is visible (visibility over 0.1 or
 //!    FUN_0004d140's yes; 0x3e9cf-0x3ea33). The heavy damage as such draws nothing in any squad mode.
@@ -77,10 +88,14 @@
 //! draw, the dodge or why none); `BF_TEST_HURT=<character>,<amount>[:by=<character>][:fall],<s>...`
 //! (play_chatter.rs) hits a member with a named attacker; `BF_TEST_EXPLOSION=enemy` (play_grenade.rs) sets the
 //! test blast off as an enemy's grenade (no thrower: no attacker); `BF_TEST_NO_LANE=1` (play.rs) keeps the squad
-//! in the leader's line of fire, so real shots keep hitting or passing a member (the dodge's cadence).
+//! in the leader's line of fire, so real shots keep hitting or passing a member (the dodge's cadence). A turret's
+//! bolt or ray on a member (#549) is staged with the turrets' own hooks (viewer/docs/play/turrets.md: a hostile
+//! turret in range of a member that has no enemy known, `BF_TEST_NO_HOSTILES=1`, `BF_TEST_TURRET_SIDE`, a
+//! `BF_TEST_WARP`); the log line for it is BF_COMBAT_LOG's.
 
 use bf_viewer::bf::character::Game;
-use bf_viewer::bf::personality::{EventEntry, EVT_DAMAGED, EVT_DAMAGED_BY_PC, GOAL_DODGE, GOAL_NOOP};
+use bf_viewer::bf::personality::{EventEntry, EVT_DAMAGED, EVT_DAMAGED_BY_PC, EVT_DAMAGED_NO_ENEMIES, GOAL_DODGE, GOAL_NOOP};
+use bf_viewer::bf::turret::OBJECT_TURRET;
 
 use super::*;
 
@@ -92,6 +107,26 @@ const FIGHT_PRIORITY: f32 = 18.0;
 /// The DODGE cooldown GOAL_DIVE's start sets (s): 7.0 on the STUN (brain+0xe4), KNOCKDOWN (+0xd4), DODGE
 /// (+0x104) and DIVE (+0xf4) cooldowns (0x40dfb-0x40e62: each object's +4 and +0xc = 7.0, flags bit 0 set).
 pub const DIVE_COOLDOWN: f32 = 7.0;
+
+/// Whether `u`'s brain knows an enemy: brain+0x3c4 bit 7 clear, which the contact walk (FUN_000447b0) clears for a
+/// kind-1 entry (a character seen and identified: the demo's stand-in is any contact, `Sensor::known`) and for a kind-5
+/// one, a turret, with its ray bit (#540: `TurretSense::enemy_known`). The squad member's twin of
+/// `brain::knows_enemy`, which wants a brain: the handler's branches (0x3e8e4 for none known, 0x3e95f for one) read the
+/// same bit, so a member that holds a hostile turret with a clear ray knows an enemy (#549), and a turret's bolt
+/// on it is EVT_DAMAGE_LIGHT / _HEAVY, not EVT_DAMAGED_NO_ENEMIES.
+pub fn knows_enemy(u: &Player) -> bool {
+    u.sensor.known() > 0 || u.sensor.turrets.enemy_known()
+}
+
+/// Why GOAL_INVESTIGATE_GUARD's start (0x33ea0) finds no point to turn toward for an event whose contact is an object
+/// of type `object_type` (the contact object's type's +4: 3 a character, 0x1d `OBJECT_TURRET` a turret), if it doesn't:
+/// FUN_000329f0 gives the goal record's object, which a contact-only event (FUN_00012320) has none of, else the
+/// contact's own world point, and only for a character (`cmp [type+4], 3` at 0x32a78, `jne` to the exit with none);
+/// without a point the start returns at once (`je 0x342d8`, 0x33ed6-0x33eda: the goal refused). The same refusal is
+/// play_alarm.rs's `Subject::Position` one, for an event with no contact at all.
+pub fn investigate_refusal(object_type: i64) -> Option<String> {
+    (object_type != 3).then(|| format!("FUN_000329f0 finds no point: the contact is an object of type {object_type:#x}, not a character (3), 0x32a78"))
+}
 
 /// The attacker of a hit as the brain's damage handler sees it (the EVT_DAMAGED case, 0x3e756; see the
 /// module notes).
@@ -190,8 +225,12 @@ pub fn hit(u: &mut Player, game: &Game, cause: &chatter::Cause) {
         return;
     }
     let Some(by) = character_behind(cause.by) else {
-        if log {
-            println!("t={:.2} hit reaction {}: no attacker (a fall, a liquid, a grenade thrown by no one, a turret's shot): nothing", u.sim_time, unit_name(u));
+        if cause.object_attacker {
+            object_hit(u, game, log);
+        } else if log {
+            println!("t={:.2} hit reaction {}: no attacker ({}): nothing", u.sim_time, unit_name(u),
+                     if cause.null_attacker { "a null record, a turret's ray or a damage trigger's: the handler leaves a brain that knows no enemy alone, 0x3e8ee-0x3e8f0" }
+                     else { "a fall, a liquid, a grenade thrown by no one" });
         }
         return;
     };
@@ -205,10 +244,16 @@ pub fn hit(u: &mut Player, game: &Game, cause: &chatter::Cause) {
         hostile: !cause.friendly && !matches!(by, Who::Squad(_)),
         known: u.sensor.knows(by),
     };
-    let events = events(Some(attacker), u.sensor.known() > 0);
+    if log && !attacker.itself && !knows_enemy(u) {
+        println!("t={:.2} hit reaction {}: no enemy known: {}", u.sim_time, unit_name(u),
+                 if squad_mate(by, attacker, cause) { "EVT_DAMAGED_NO_ENEMIES not posted: the attacker is of its own squad (FUN_0004b9c0, 0x3e8fc-0x3e903)" }
+                 else { "EVT_DAMAGED_NO_ENEMIES (30) posted, its contact a character: GOAL_INVESTIGATE_GUARD may start (not modelled here)" });
+    }
+    let events = events(Some(attacker), knows_enemy(u));
     if events.is_empty() {
         if log {
-            println!("t={:.2} hit reaction {}: no event from {attacker:?} ({} enemies known): nothing", u.sim_time, unit_name(u), u.sensor.known());
+            println!("t={:.2} hit reaction {}: no event from {attacker:?} ({} enemies known{}): nothing", u.sim_time, unit_name(u), u.sensor.known(),
+                     if u.sensor.turrets.enemy_known() { ", and a turret with its ray clear" } else { "" });
         }
         return;
     }
@@ -242,6 +287,81 @@ pub fn hit(u: &mut Player, game: &Game, cause: &chatter::Cause) {
             u.dodge_request = Some(left);
             return;
         }
+    }
+}
+
+/// Whether FUN_0004b9c0 says yes for a hit by character `by` on a member: both characters have a squad record and the
+/// attacker is in the victim's squad (the handler leaves a brain that knows no enemy alone then, 0x3e8fc-0x3e903). Every
+/// `Who::Squad` is; a test map or level character is when it is of the member's side and of a squad type (a marine: the
+/// ones that follow the leader keep a squad record, play_brain.rs `in_squad_record`), the demo's reading of the squad
+/// by side (`Cause::friendly`, `damage::Hit::friendly`); a friendly NPC without a squad record would say no. **The
+/// `Who::Npc` rule is a guess**: FUN_0004b9c0 asks for the attacker's squad record (+0x59c), which the demo doesn't
+/// keep for an NPC, so a squad-type NPC on the member's side stands in for one that has it.
+fn squad_mate(by: Who, attacker: Attacker, cause: &chatter::Cause) -> bool {
+    match by {
+        Who::Squad(_) => true,
+        Who::Npc(..) => cause.friendly && attacker.squad_type,
+    }
+}
+
+/// A turret's bolt on AI member `u` (#549): the record's attacker is the turret object (`Cause::object_attacker`), which
+/// is no character (the handler's vtable +0xec test is 0, 0x3e857-0x3e863: no EVT_DAMAGED_BY_PC, no EVT_DAMAGED), isn't
+/// the victim (0x3e844) and isn't null (0x3e8ee-0x3e8f0). With an enemy known (`knows_enemy`: a hostile turret with its
+/// ray clear counts) the handler posts EVT_DAMAGE_HEAVY / _LIGHT only, which no squad mode answers with a dodge
+/// (0x3e95f). With none known FUN_0004b9c0 says no for an object, so EVT_DAMAGED_NO_ENEMIES (30) is posted with the
+/// turret as its contact (0x3e909-0x3e93b). The member's mode personality answers it (FOLLOW's, WINGMAN's and GUARD's
+/// entry, 16, draws GOAL_INVESTIGATE_GUARD, MOVE_OUT's is off at -20): taken over the base goal, not over a fight's
+/// EVT_ENEMY_SEEN (18) or an ATTACK_GUARD on a turret (18.5, `floor`), and the goal it draws refuses to start for a
+/// contact that is no character (`investigate_refusal`), so the entry has nothing left and the event is dropped: the
+/// post and the draw are logged (BF_COMBAT_LOG), nothing moves. The entry has one goal, so its draw takes no random
+/// roll of the member's (`draw`'s roll can't change a single goal), which leaves the member's random stream where a
+/// scene without this hit has it.
+fn object_hit(u: &Player, game: &Game, log: bool) {
+    let name = unit_name(u);
+    let now = u.sim_time;
+    if knows_enemy(u) {
+        if log {
+            println!("t={now:.2} hit reaction {name}: a turret's bolt, an enemy known ({} contacts{}): EVT_DAMAGE_HEAVY / _LIGHT only, no squad mode dodges on them",
+                     u.sensor.known(), if u.sensor.turrets.enemy_known() { ", a turret with its ray clear" } else { "" });
+        }
+        return;
+    }
+    let personality = orders::personality_of(u, game);
+    let Some(entry) = game.personality_entry(personality, EVT_DAMAGED_NO_ENEMIES) else {
+        if log {
+            println!("t={now:.2} hit reaction {name}: a turret's bolt, no enemy known: EVT_DAMAGED_NO_ENEMIES (30) posted, no entry in h_{personality:08x} ({}): nothing",
+                     u.command.mode.name());
+        }
+        return;
+    };
+    let floor = floor(u);
+    if !taken(entry, floor) {
+        if log {
+            println!("t={now:.2} hit reaction {name}: a turret's bolt, no enemy known: EVT_DAMAGED_NO_ENEMIES (30) posted, h_{personality:08x}'s priority {} not taken: {}",
+                     entry.priority, if entry.priority <= 0.0 { "off".to_string() } else { format!("the running goal's event, {floor}, is over it") });
+        }
+        return;
+    }
+    let (mut out, mut why) = (vec![], vec![]);
+    while let Some(goal) = draw(entry, 0.5, &out) {
+        match goal {
+            alarm::GOAL_INVESTIGATE_GUARD => why.push(match investigate_refusal(OBJECT_TURRET) {
+                Some(r) => format!("GOAL_INVESTIGATE_GUARD (13) refused: {r}"),
+                None => "GOAL_INVESTIGATE_GUARD (13) may start: not modelled".to_string(),
+            }),
+            // (GOAL_INVESTIGATE's start, 0x32890, asks the same FUN_000329f0 and, with no point, tries GUARD's start and
+            // is refused too: 0x328b0 -> 0x32904. No squad mode's entry for event 30 draws it, so this is for completeness)
+            alarm::GOAL_INVESTIGATE => why.push(match investigate_refusal(OBJECT_TURRET) {
+                Some(r) => format!("GOAL_INVESTIGATE (11) refused: {r}"),
+                None => "GOAL_INVESTIGATE (11) may start: not modelled".to_string(),
+            }),
+            g => why.push(format!("goal {g} not modelled")),
+        }
+        out.push(goal);
+    }
+    if log {
+        println!("t={now:.2} hit reaction {name}: a turret's bolt, no enemy known: EVT_DAMAGED_NO_ENEMIES (30) posted with the turret as its contact (h_{personality:08x}, {}, priority {}): {}; \
+                  nothing drawn, the event dropped", u.command.mode.name(), entry.priority, why.join("; "));
     }
 }
 
@@ -423,6 +543,22 @@ mod tests {
         // (a hostile it can't see: not queued)
         assert_eq!(events(Some(Attacker { known: false, ..foe }), true), none);
         assert_eq!(events(Some(Attacker { squad_type: true, ..foe }), true), vec![EVT_DAMAGED_BY_PC, EVT_DAMAGED]);
+    }
+
+    /// A turret's bolt names the turret object (no character, not null) and its ray a null attacker, in the hit and the
+    /// cause (#549); a character's own hit names neither. GOAL_INVESTIGATE_GUARD's start finds no point in a turret's
+    /// contact, only in a character's.
+    #[test]
+    fn a_turrets_bolt_and_ray_are_told_apart() {
+        let hit = damage::Hit::new(10.0, "roll", 0);
+        let bolt = chatter::Cause::hit(&hit.from_turret(true));
+        assert!(bolt.object_attacker && !bolt.null_attacker && bolt.by.is_none());
+        let ray = chatter::Cause::hit(&hit.from_turret(true).from_ray(true));
+        assert!(ray.null_attacker && !ray.object_attacker && ray.by.is_none());
+        let own = chatter::Cause::hit(&hit);
+        assert!(!own.null_attacker && !own.object_attacker);
+        assert!(investigate_refusal(OBJECT_TURRET).is_some());
+        assert!(investigate_refusal(3).is_none());
     }
 
     /// The priority rule: positive over the base goal, a negative one off, and in a fight EVT_ENEMY_SEEN's 18

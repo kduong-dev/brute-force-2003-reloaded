@@ -44,7 +44,8 @@
 //!    a null attacker, 0x22c8ac-0x22c8b1), no killer for a death (FUN_00157070 drops what isn't a character),
 //!    the victim's brain learns no shooter. (A bolt's attacker is the turret object, not null: the game's
 //!    brain handler leaves a null one alone, 0x3e8ee-0x3e8f0, and posts EVT_DAMAGED_NO_ENEMIES for an object,
-//!    0x3e8fc-0x3e93b: #540.) The demo's rule is the bolts' own
+//!    0x3e8fc-0x3e93b: #540. The demo tells them apart since #549: `Strike::ray` here, `Hit::ray`,
+//!    `Cause::null_attacker`.) The demo's rule is the bolts' own
 //!    (`bolts::Launcher`, #492, #494): `TurretRay::owner` None on the turret's own AI, and the operator's
 //!    body standing in for the turret where a player runs it (the ray never meets the body: it is
 //!    the shooter). `Strike::turret` is set on both, so a ray's hit takes no friendly x0.7 either, whatever the
@@ -144,7 +145,7 @@ fn resolve(mut commands: Commands, rays: Query<(Entity, &TurretRay)>, mut player
                 let (lo, hi) = shot_rolls(&s);
                 let roll = lo + (hi - lo) * chance.unit();
                 let falloff = s.falloff_at(m.t);
-                let strike = Strike { shot: &s, owner: r.owner, team: r.team, human: r.human, turret: true, roll, skill: 1.0, power: 1.0, falloff };
+                let strike = Strike { shot: &s, owner: r.owner, team: r.team, human: r.human, turret: true, ray: true, roll, skill: 1.0, power: 1.0, falloff };
                 let what = bolts::deal(&mut commands, &mut game.0, ale.as_deref_mut(), &mut images, &mut materials, &strike, m, s.origin, s.dir,
                                        &mut player, &mut squad, &mut chance, &mut holes, &mut mines, &mut objects, &difficulty, listener, instant_kill);
                 if log {
