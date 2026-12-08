@@ -4180,6 +4180,10 @@ struct Seen {
     /// (FUN_0002e2e0: ATTACK_COVER, DEBUG1's cover half, a stun, a knock-down, a dodge:
     /// `brain::quick`)
     quick: bool,
+    /// its own gun is being raised: its ready timer char+0x7dc is over 4.0 (`FireState::raising`). FUN_00054920,
+    /// which the target pick's EVT_SHOT_BLOCKAGE test reads of the target (FUN_0002e330 at 0x2e3ca, #547): no post
+    /// while it is
+    raising: bool,
     /// a target for the AI at all: alive, not held by a test hook, in the world (a
     /// squad member waiting for its spawn-trigger isn't: `Player::absent`), and not a test map
     /// dummy (play_testtools.rs: a dummy is the player's target; one set to fight is everyone's)
@@ -4207,6 +4211,7 @@ fn sight_list<'a>(units: impl Iterator<Item = &'a Player>) -> Vec<Seen> {
         feet: u.position + Vec3::Y * (GROUND + u.height),
         solid: !u.dead && !u.absent,
         quick: brain::quick(u),
+        raising: u.fire_state.raising(),
         target: !u.dead && !u.test_hold && !u.absent && u.npc.is_none_or(|n| n.fight),
         alive: !u.dead && !u.absent,
         visibility: skills::visibility(u),
@@ -5999,6 +6004,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     hearing::test_hooks(&mut squad.0);
     // (#453) BF_TEST_REACH's gun reach (play_hide.rs)
     hide::test_hooks(&mut squad.0);
+    // (#547) BF_TEST_MUZZLE_CUT's muzzle lines cut (play_brain.rs)
+    brain::test_hooks(&mut squad.0);
     // (#419) the bio build-up's fall (FUN_00125210, from the character update at 0x11cf11)
     let bio_log = std::env::var("BF_BIO_LOG").is_ok();
     bio::tick(&mut player, dt, bio_log);
@@ -6106,7 +6113,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         // (its sensor, play_brain.rs: its sight distance, field of view and contacts, #197; a
         // level character's brain keeps its target among them, the rest fire at the nearest seen)
         // (`toward`: with nothing to fire at, where a brainless AI turns to, a contact's last place)
-        let (seen, toward) = if m.brain.is_some() { (brain::sense(m, slot + 1, &sight, &game.0, dt), None) } else { brain::glance(m, slot + 1, &sight, dt, clock) };
+        let (seen, toward) = if m.brain.is_some() { (brain::sense(m, slot + 1, &sight, &profiles, &game.0, dt), None) } else { brain::glance(m, slot + 1, &sight, dt, clock) };
         // (#540) the sense step's turret pass after its sight scan (FUN_00044480 -> FUN_00044030): a hostile turret within
         // 50 m whose ray is clear is a contact, allows combat and posts EVT_TURRET (play_turret_contacts.rs; the list is the
         // turrets' schedule's, the last frame's)

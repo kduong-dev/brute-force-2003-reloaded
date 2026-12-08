@@ -52,14 +52,18 @@
 //!    the demo's frame-by-frame check doesn't). The gun's range plays no part in it (`Sensor`). A
 //!    new sighting becomes a contact; a contact unseen 15 s is forgotten (FUN_00054950), and one
 //!    whose stealth visibility is 0.2 or under at once (FUN_00044140). The target is the contact
-//!    it fires at: kept until unseen 3.75 s (EVT_TGT_LOST_SIGHT, FUN_0002e330) or 10 s
-//!    (FUN_0004a780), then the nearest one seen. The squad's AI and the test map's NPCs see by the
+//!    it fires at, the game's target pick each step (`pick`, #547: FUN_0004a860): the nearest
+//!    contact whose sight ray and muzzle line are both clear (a squad type's, the most threatening
+//!    one identified), else the one it had, given up once its ray has been blocked 3.75 s
+//!    (EVT_TGT_LOST_SIGHT), its muzzle line as long (EVT_SHOT_BLOCKAGE; 1.5 s each for a target in
+//!    cover or dodging, FUN_0002e330) or it has been unseen 10 s (FUN_0004a780); a target given up
+//!    stays so until a contact's lines clear. The squad's AI and the test map's NPCs see by the
 //!    same rule (`glance`): their contacts are forgotten as the brain's, one who hits them is a
 //!    contact at once (the stand-in for a wingman's GOAL_INVESTIGATE_GUARD), the squad tells
 //!    each other of its targets (`broadcast`, FUN_00045090), and with nothing to fire at they
 //!    turn to the last place of one seen in the last 3.75 s, gun up (the goals after it: #26).
-//!  - **Alert**: with a contact known it stops its walk and fights (its personality's
-//!    EVT_ENEMY_SEEN draws an attack goal: GOAL_DEBUG1 for `default`'s line, ATTACK_GUARD /
+//!  - **Alert**: with a target picked it stops its walk and fights (the pick posts EVT_ENEMY_SEEN
+//!    about it, whose personality entry draws an attack goal: GOAL_DEBUG1 for `default`'s line, ATTACK_GUARD /
 //!    ATTACK_COVER for the others): it faces the target and fires at it while it's seen and
 //!    within the gun's reach (play.rs `ai_fire`), the gun raised; unseen, it faces the target's
 //!    last place (the turn toward a known contact, FUN_0002f960). It fires only with a clear
@@ -70,13 +74,14 @@
 //!    (FUN_00024f80 at 0x250a1), after it has raised the gun, so the AI turns to the target, gun
 //!    up, and holds fire. A terrorist behind its buddy holds fire until one of them moves, where
 //!    the head-to-head sight ray alone (which leaves characters out, FUN_00057730) would have it
-//!    fire into the buddy. The corridor held blocked for 3.75 s with the ray clear posts
-//!    EVT_SHOT_BLOCKAGE (FUN_0002e330): the target is given up as a lost one is, and `default`'s
-//!    draw (REPOSITION_LOS_TO_TGT, #26's, else GOAL_PURSUE) follows. Its attack goal's approach to
-//!    its stand-off and its pursuit of a target lost from sight walk routes (#336, play_goals.rs
+//!    fire into the buddy. The corridor held blocked for 3.75 s posts EVT_SHOT_BLOCKAGE, the ray
+//!    as long EVT_TGT_LOST_SIGHT (the pick's give-up, FUN_0002e330): the attack goal ends with its
+//!    EVT_ENEMY_SEEN, and `default`'s draw (REPOSITION_LOS_TO_TGT, else GOAL_PURSUE) follows; with
+//!    no contact's lines clear after it, it goes back to its base goal while it knows them (#547).
+//!    Its attack goal's approach to its stand-off and its pursuit of a target lost from sight walk routes (#336, play_goals.rs
 //!    `fight`); its other moves (strafes, cover, and the game's EVT_SHOT_BLOCKED_BY_FRIEND
 //!    reposition: the attack goals' draws) are #26's. Outside its home area it walks back
-//!    (GOAL_PATH_TOWARD_HOME, over the fight). Once it knows no contact it goes back to its base
+//!    (GOAL_PATH_TOWARD_HOME, over the fight). Once it knows no contact, or holds no target, it goes back to its base
 //!    goal (a patrol from the point nearest it), home first if a shot sent it there.
 //!  - **Shot, or shot at, while it knows no enemy**: EVT_DAMAGED_NO_ENEMIES (a hit, 0x3e756) or
 //!    EVT_SHOT_AT_NO_ENEMIES (a shot passing close) posts, by `default`'s spawn-events, EVT_USER2
@@ -124,12 +129,14 @@
 //!
 //! Test hooks: `BF_BRAIN_LOG=1` (each brain at its spawn, its goals, routes and points reached,
 //! its contacts found, lost and forgotten, who shot at it, and the muzzle corridor to each contact
-//! each time it changes: the head's and the hips', the attack check's reason 4, and
-//! EVT_SHOT_BLOCKAGE); `BF_SIGHT_LOG=1` (the squad's and the NPCs' contacts, and their muzzle
+//! each time it changes: the head's and the hips', the attack check's reason 4; since #547 the target
+//! pick's give-ups with their EVT_TGT_LOST_SIGHT or EVT_SHOT_BLOCKAGE, its targets and its EVT_ENEMY_SEEN
+//! posts, and the goals those end); `BF_SIGHT_LOG=1` (the squad's and the NPCs' contacts, and their muzzle
 //! corridors the same way); `BF_GOAL_WATCH=<s>` (play_goals.rs:
 //! each brain's goal, place and target every s seconds); `BF_TEST_AIM_HOSTILE=<s>` (from that
 //! time the controlled character aims at the nearest hostile it can see and fires: the takes' aim
-//! helper, to stage a fight).
+//! helper, to stage a fight); `BF_TEST_MUZZLE_CUT=<name>,<s>` (#547, `test_hooks`: a brain's muzzle
+//! line cut from s seconds on, a spot whose line never clears).
 
 use super::*;
 use bf_viewer::bf::character_type::{CharacterType, Placement, PlacementAi};
@@ -149,9 +156,11 @@ const GOAL_WINGMAN_FOLLOW: i64 = 75;
 /// its contact map already, or is alerted: a turret's pair-table ray is cast on it too,
 /// play_turret_ai.rs).
 pub(super) const ENGAGED: f32 = 1.15;
-/// The target is given up after this long unseen (s): EVT_TGT_LOST_SIGHT in the attack goals
-/// (FUN_0002e330, 3.75 s with no clear ray), and its entry's unseen time over 10 s (FUN_0004a780).
-/// The demo's brain pursues it from then (GOAL_PURSUE, play_goals.rs, #336).
+/// FUN_0002e330's T (s; 3.75 = 0x40700000): the target pick gives its target up once its sight ray
+/// (EVT_TGT_LOST_SIGHT) or its muzzle line (EVT_SHOT_BLOCKAGE) has been blocked longer than this, in
+/// the goals the function runs in (`pick`, `lost_event`, #547), and draws REPOSITION or GOAL_PURSUE
+/// (play_goals.rs). The squad's AI and the test map's NPCs (`glance`) turn to a contact unseen
+/// under it (`Sensor::toward`), their own stand-in.
 pub(super) const LOST_SIGHT: f32 = 3.75;
 /// FUN_0002e330's T when the contact's own brain is in a goal FUN_0002e2e0 names (a dodge, a stun,
 /// a knock-down, ATTACK_COVER, DEBUG1's cover half: 0x2e35d-0x2e36e, 1.5 = 0x3fc00000): the target
@@ -509,8 +518,22 @@ pub struct Brain {
     /// (FUN_00222b30)
     accuracy: f32,
     pub gun_bonus: f32,
-    /// the contact it fires at (the hostiles it knows are its character's, `Player::sensor`)
+    /// the contact it fires at (brain+0xa0, the target pick's, `pick`; the hostiles it knows are its
+    /// character's, `Player::sensor`): none while every contact's ray or muzzle line is cut after a
+    /// give-up (#547)
     target: Option<Who>,
+    /// the contact the EVT_ENEMY_SEEN in its heap is about (FUN_0004a860's post, `pick`; at most one:
+    /// a post deletes the others, FUN_000395d0(4)), None while none is queued: the give-up deleted it
+    /// (FUN_0003d920), or its attack goal failed with the target gone. The attack goal runs on it, the
+    /// calls and the scripts' filters read it (#547)
+    seen_about: Option<Who>,
+    /// a post of the pick's not yet taken by `think`: the running attack goal ends and is drawn again,
+    /// a REPOSITION or PURSUE ends (its event deleted, 0x4ab33-0x4ab42)
+    posted: Option<Who>,
+    /// FUN_0002e330's EVT_TGT_LOST_SIGHT (7) or EVT_SHOT_BLOCKAGE (0x21) from the pick's give-up, about
+    /// the target given up, waiting for `think`'s goal machine to draw its goal (`goals::draw_lost`); a
+    /// post deletes it
+    lost: Option<(i64, Who)>,
     /// who shot at it since the last frame (registered by the next `sense`). It posts no EVT_FIRST_ENEMY_KNOWN itself
     /// (#389): a hit on a brain that knew no enemy posts EVT_DAMAGED_NO_ENEMIES only (0x3e8e4-0x3e95c), whose USER2
     /// (100) is the queue's front, as a near miss's USER9 (99) is, so EVT_USER1 (15.1, one-shot) goes at the step's
@@ -530,7 +553,9 @@ pub struct Brain {
 
 /// A contact (an entry of the brain's map brain+0x358: kind 1, a living enemy character): who,
 /// how long it's been unseen (+0x18), where it was last seen (+0x3c), its muzzle line (the
-/// attack check's second pair bit, `Muzzle`), and whether the brain has it identified (#389).
+/// attack check's second pair bit, `Muzzle`), whether the brain has it identified (#389), and
+/// the bits and clocks the target pick reads (#547: bit 0, the ray's bit 3, +0x24 and +0x28, the
+/// muzzle line's +0x34 and +0x38).
 #[derive(Clone, Copy, Debug)]
 struct Contact {
     who: Who,
@@ -545,38 +570,63 @@ struct Contact {
     /// once and never cleared while the entry lives. The alert state follows it (`Sensor::alert_step`), and its
     /// first one seen posts EVT_FIRST_ENEMY_KNOWN (`sense`)
     identified: bool,
+    /// the entry's +0x80 bit 0: set at a step it is seen (bit 5; FUN_00054950 at its tail, 0x54b5f-0x54b6c) and
+    /// never cleared while the entry lives. A contact only told of (a call's quick goal, a squadmate's broadcast)
+    /// has it clear until the scan sees it: the non-squad target pick passes such a one over (0x49b96, `pick`;
+    /// #547)
+    marked: bool,
+    /// the entry's +0x80 bit 3: the head-to-head sight ray to it clear at this step's look (FUN_00043000's record
+    /// [4], the pair table's ray bit, asked only of a contact in reach and whatever way the character faces: 0 out
+    /// of reach). Bit 5 ("seen") is this and the sensor's yes (the field of view) together. The target pick reads
+    /// it (FUN_0004a780, 0x49b9c, 0x49aaf: #547)
+    ray: bool,
+    /// the entry's +0x28: how long (s) `ray` has been false in a row (FUN_00054950: +0x20 and +0x28 count while
+    /// it is, both 0 once it is set). FUN_0002e330 posts EVT_TGT_LOST_SIGHT past T (0x2e39a)
+    dark: f32,
+    /// the entry's +0x24: how long (s) `ray` has been true in a row (+0x1c and +0x24 count while it is):
+    /// GOAL_PURSUE's end reads it (FUN_0002c730, node+0x30)
+    lit: f32,
     /// the pair table's bit for "my muzzle line to it is clear" (entry+0x14 bit 1 or 2,
     /// FUN_00057570): renewed only on a frame the head-to-head ray is clear, else kept
     /// (FUN_00057730 leaves the direction bits alone with the ray blocked)
     pair: bool,
     /// the contact entry's bit 4 (+0x80): the pair's bit while the contact is in reach, clear out
     /// of it (FUN_00043000 leaves the record's [5] at 0 then). The attack check's reason 4
-    /// (FUN_00024f80 at 0x250a1) reads it
+    /// (FUN_00024f80 at 0x250a1) and the target pick (0x49ba4, 0x49ab9) read it
     line: bool,
     /// the entry's +0x38: how long (s) `line` has been false in a row (FUN_00054950's clock for
     /// the muzzle line blocked). FUN_0002e330 posts EVT_SHOT_BLOCKAGE past 3.75 s
     blocked: f32,
+    /// the entry's +0x34: how long (s) `line` has been true in a row (+0x2c and +0x34 count while it is):
+    /// GOAL_PURSUE's end reads it (FUN_0002c730, node+0x40)
+    open: f32,
     /// the corridor result last logged for it (BF_BRAIN_LOG, BF_SIGHT_LOG: change only)
     logged: Option<Muzzle>,
 }
 
 impl Contact {
     /// A new entry for `who`, last seen at `at`: its muzzle line taken as clear until the first
-    /// look at it (`tick_line`).
+    /// look at it (`tick_line`), not marked (bit 0: the first step it is seen sets it) and its ray
+    /// bit clear until then.
     fn new(who: Who, at: Vec3) -> Contact {
-        Contact { who, unseen: 0.0, last: at, sight: 0.0, identified: false, pair: true, line: true, blocked: 0.0, logged: None }
+        Contact { who, unseen: 0.0, last: at, sight: 0.0, identified: false, marked: false, ray: false, dark: 0.0, lit: 0.0, pair: true, line: true,
+                  blocked: 0.0, open: 0.0, logged: None }
     }
 
-    /// This frame's muzzle line for the entry (`l`, from `Sensor::lines`; None for a hostile not in
-    /// the frame's list): the pair table's bit renewed when the corridor was tested (the ray being
-    /// clear), the entry's bit 4 from it (FUN_00043000's write of +0x80), and the blocked clock
-    /// of FUN_00054950 by `dt`: back to 0 once the bit is set, counting while it is clear.
+    /// This frame's look at the entry (`l`, from `Sensor::lines`; None for a hostile not in the
+    /// frame's list): its ray bit 3 (the head-to-head ray, in reach), the pair table's muzzle bit
+    /// renewed when the corridor was tested (the ray being clear), the entry's bit 4 from it
+    /// (FUN_00043000's write of +0x80), and FUN_00054950's clocks of both by `dt`: each one's
+    /// "blocked" clock back to 0 once its bit is set, counting while it is clear, and its "clear"
+    /// clock the other way round.
     fn tick_line(&mut self, l: Option<&Line>, dt: f32) {
         if let Some(m) = l.and_then(|l| l.fresh) {
             self.pair = m.clear;
         }
+        self.ray = l.is_some_and(|l| l.ray);
+        (self.dark, self.lit) = if self.ray { (0.0, self.lit + dt) } else { (self.dark + dt, 0.0) };
         self.line = l.is_some_and(|l| l.reach) && self.pair;
-        self.blocked = if self.line { 0.0 } else { self.blocked + dt };
+        (self.blocked, self.open) = if self.line { (0.0, self.open + dt) } else { (self.blocked + dt, 0.0) };
     }
 }
 
@@ -645,6 +695,9 @@ pub struct Sensor {
     /// queued about one and the GOAL_ATTACK_GUARD it runs on one (#540, play_turret_contacts.rs): kept here beside
     /// the kind-1 contacts so `clear` drops them too
     pub(super) turrets: turret_contacts::TurretSense,
+    /// BF_TEST_MUZZLE_CUT's staging (`test_hooks`, #547): its muzzle line to every contact is cut, whatever the corridor and
+    /// the gun (`Why::Cut`)
+    cut: bool,
 }
 
 /// FUN_00054f90's first sure branch: two characters under this far apart (m, 3D, node position to node
@@ -917,10 +970,16 @@ impl Sensor {
         self.contact(who).map(|c| c.last)
     }
 
-    /// Whether any contact is seen this frame (its unseen time 0): GOAL_PURSUE's end test
-    /// (FUN_0002c730 at 0x2c886, play_goals.rs).
+    /// Whether any contact is seen this frame (its unseen time 0).
     pub fn seen_now(&self) -> bool {
         self.contacts.iter().any(|c| c.unseen == 0.0)
+    }
+
+    /// Whether a contact's sight ray and muzzle line have both been clear at least `t` s in a row (its
+    /// entry's +0x24 and +0x34, `Contact::lit` and `open`): GOAL_PURSUE's end (FUN_0002c730 at
+    /// 0x2c886-0x2c8c3 walks the kind-1 entries for one, play_goals.rs `fight`; #547).
+    pub fn clear_for(&self, t: f32) -> bool {
+        self.contacts.iter().any(|c| c.lit >= t && c.open >= t)
     }
 
     /// The contacts seen this frame (+0x80 bit 5 of their entries), in the map's order: the sense
@@ -1056,28 +1115,32 @@ impl Sensor {
         seen
     }
 
-    /// The muzzle line of every hostile `m` knows or sees this frame (`seen`, from `scan`): whether
-    /// it is in reach (FUN_0004d140's distance test, the same as `scan`'s first) and, for one seen
-    /// (so the head-to-head ray is clear), the corridor from `m`'s muzzle tested afresh
-    /// (`muzzle_line`, FUN_00057360). The pair table renews its muzzle bits only on a clear ray
-    /// (FUN_00057730), and `scan` casts the ray for the hostiles in reach and its field of view, so
-    /// the others keep the bit they had (`Contact::tick_line`). `both` tests the hips corridor
-    /// even when the head's is clear, for the log.
+    /// The look at every hostile `m` knows or sees this frame (`seen`, from `scan`): whether it is
+    /// in reach (FUN_0004d140's distance test, the same as `scan`'s first), the head-to-head sight
+    /// ray to one in reach (FUN_00043000 asks the pair table's ray bit of a candidate in reach
+    /// whichever way the character faces, 0x4304c-0x43070: `scan`'s own ray for one seen, cast
+    /// here for a contact in reach outside the field of view; #547), and, with that ray clear, the
+    /// corridor from `m`'s muzzle tested afresh (`muzzle_line`, FUN_00057360): the pair table
+    /// renews its muzzle bits only on a clear ray (FUN_00057730), so one in reach with the ray
+    /// blocked, or out of reach, keeps the bit it had (`Contact::tick_line`). `both` tests the hips
+    /// corridor even when the head's is clear, for the log. (Before #547 the ray and the corridor
+    /// were asked only of one seen, in the field of view: the target pick reads both bits of every
+    /// contact.)
     fn lines(&self, m: &Player, me: usize, sight: &[Seen], seen: &[(usize, f32)], both: bool) -> Vec<Line> {
         let eye = m.position + Vec3::Y * (GROUND + m.height + AI_EYE);
         let reach = self.reach(ai_range(m));
         let gun = Gun::of(m);
+        let from = ray_point(m);
         let mut out = vec![];
         for (i, s) in sight.iter().enumerate() {
             let sees = seen.iter().any(|&(j, _)| j == i);
             if i == me || !(sees || self.knows(s.who)) {
                 continue;
             }
-            out.push(Line {
-                who: s.who,
-                reach: eye.distance(s.hips) < reach * self.engaged(s.who) * s.visibility,
-                fresh: sees.then(|| muzzle_line(&gun, me, i, sight, both)),
-            });
+            let near = eye.distance(s.hips) < reach * self.engaged(s.who) * s.visibility;
+            let ray = sees || (near && line_of_sight(from, s.head));
+            let tested = || if self.cut { Muzzle { clear: false, why: Why::Cut } } else { muzzle_line(&gun, me, i, sight, both) };
+            out.push(Line { who: s.who, reach: near, ray, fresh: ray.then(tested) });
         }
         out
     }
@@ -1105,8 +1168,9 @@ impl Sensor {
     /// clock as it stood before this frame (`identifies`: the scan's FUN_00043000 runs before the map
     /// update's FUN_00054950), and a new one at once with its clock at 0 (the game's tests it the step
     /// after it is made: the demo's one frame sooner, so a first sight within 15 m is identified in the
-    /// frame the attack goal would be drawn). Each one's muzzle line goes the same way from `lines`
-    /// (`Contact::tick_line`: the bit and the blocked clock). Then, as the scan's tail does after
+    /// frame the attack goal would be drawn). Each one seen is marked (bit 0, #547: the target pick
+    /// passes over one never seen), and each one's ray and muzzle line go the same way from `lines`
+    /// (`Contact::tick_line`: bits 3 and 4 and their clocks). Then, as the scan's tail does after
     /// them, the forgotten ones are dropped and returned with why: unseen `forget` s ("unseen"),
     /// dead or out of the world or no longer hostile to `team` by the team table ("gone": the
     /// scan's dead list, EVT_TGT_KILLED), or stealthed to STEALTH_FORGET or under ("stealthed",
@@ -1124,7 +1188,7 @@ impl Sensor {
                 }
             }
             match seen.iter().find(|(i, _)| sight[*i].who == c.who) {
-                Some(&(i, _)) => (c.unseen, c.last, c.sight) = (0.0, sight[i].hips, c.sight + dt),
+                Some(&(i, _)) => (c.unseen, c.last, c.sight, c.marked) = (0.0, sight[i].hips, c.sight + dt, true),
                 None => (c.unseen, c.sight) = (c.unseen + dt, 0.0),
             }
             c.tick_line(lines.iter().find(|l| l.who == c.who), dt);
@@ -1132,8 +1196,9 @@ impl Sensor {
         let mut found = vec![];
         for &(i, d) in seen {
             if self.remember(sight[i].who, sight[i].hips) {
-                // (the new entry's first look at its line: the clock starts at 0)
+                // (the new entry's first look at its line: the clock starts at 0; seen, so marked, bit 0)
                 if let Some(c) = self.contacts.last_mut() {
+                    c.marked = true;
                     c.tick_line(lines.iter().find(|l| l.who == c.who), 0.0);
                     if let Some(how) = ident.and_then(|id| identifies(id, &sight[i], 0.0)) {
                         c.identified = true;
@@ -1212,7 +1277,9 @@ struct Line {
     /// asks the pair table only when that test, the record's [2], holds; the todo/244 answers read
     /// the record's [4] and [5] as 0 otherwise: [5] is not written there, so this is read, not seen)
     reach: bool,
-    /// the corridor tested this frame: only for a hostile seen, whose head-to-head ray is clear
+    /// the head-to-head sight ray clear (the record's [4], the entry's bit 3): only in reach
+    ray: bool,
+    /// the corridor tested this frame: only for a hostile whose head-to-head ray is clear
     fresh: Option<Muzzle>,
 }
 
@@ -1263,6 +1330,8 @@ enum Why {
     /// the corridors: from the muzzle to the target's head node (0x5741f), and to its hips
     /// (0x574d8; tested when the head's is blocked, or for the log). Clear when either is
     Corridors { head: bool, hips: Option<bool> },
+    /// BF_TEST_MUZZLE_CUT's staging: blocked, not tested (`test_hooks`, #547)
+    Cut,
 }
 
 impl Muzzle {
@@ -1273,6 +1342,7 @@ impl Muzzle {
             Why::Raising => "the gun is still rising: taken as clear".to_string(),
             Why::NoPose => "the gun has no pose yet: taken as clear".to_string(),
             Why::NoGun => "no gun in hand: blocked".to_string(),
+            Why::Cut => "cut by BF_TEST_MUZZLE_CUT".to_string(),
             Why::Corridors { head, hips } => {
                 format!("head {}, hips {}", word(head), hips.map_or("not tested", word))
             }
@@ -1325,8 +1395,9 @@ fn corridor(from: Vec3, to: Vec3, shooter: usize, target: usize, sight: &[Seen])
     !sight.iter().enumerate().any(|(k, s)| k != shooter && k != target && s.solid && ray_cylinder(from, dir, s.feet, len).is_some())
 }
 
-/// Whether `m` gives contact `who` up as a target for its blocked shot (FUN_0004a780 acting on
-/// FUN_0002e330's EVT_SHOT_BLOCKAGE): its attack goal is one the function runs in
+/// Whether the squad's AI or a test map NPC `m` (`glance`) passes contact `who` over for its blocked
+/// shot, the stand-in for FUN_0004a780 acting on FUN_0002e330's EVT_SHOT_BLOCKAGE (a brain has the
+/// game's pick, `pick`, since #547): its attack goal is one the function runs in
 /// (`goals::shot_blockage_goal`: not ATTACK_COVER's, and not the squad's AI, whose goals aren't
 /// attack goals) and the muzzle line to `who` has been blocked past T, which the target's goal
 /// sets (`Seen::quick`, `sight_time`).
@@ -1367,7 +1438,7 @@ pub fn knows_enemy(u: &Player) -> bool {
 /// (type+0x1a8 bit 0). The follow, guard and moveout personalities grant combat on 43, so a
 /// member an enemy has picked out fights back (play_orders.rs `update`) for as long as it's the
 /// target. Posted every frame here (its queue keeps one of each), after the frame's sense steps
-/// (`sense`'s target); the controlled character's is dropped (its brain idles). Not by one a
+/// (`pick`'s target, #547); the controlled character's is dropped (its brain idles). Not by one a
 /// script holds (`held`: no brain meanwhile, char+0x834 bit 0), nor by the test map's NPCs
 /// (BF_TEST_NPC: no brain at all), only by the level's characters.
 pub fn tell_targets(player: &mut Player, squad: &mut [Player]) {
@@ -1526,8 +1597,8 @@ impl Brain {
     pub fn bare(follows: bool) -> Box<Brain> {
         Box::new(Brain {
             label: "test".into(), personality: 0, home: None, go_home: false, home_mode: 0, home_name: 0, home_node: None, home_refused: false,
-            leash: goals::Leash::default(), base: None, refused: vec![], follows, accuracy: 0.0, gun_bonus: 0.0, target: None, attacked: None,
-            learned: vec![], cover: cover::Cover::default(), first_known: false,
+            leash: goals::Leash::default(), base: None, refused: vec![], follows, accuracy: 0.0, gun_bonus: 0.0, target: None, seen_about: None, posted: None,
+            lost: None, attacked: None, learned: vec![], cover: cover::Cover::default(), first_known: false,
         })
     }
 }
@@ -1614,8 +1685,8 @@ pub fn spawned(m: &mut Player, t: &Trigger, level: &Level, ty: &CharacterType, p
     let gun_bonus = bonus.map_or(shots::ACCURACY_BONUS, |b| b as f32);
     let b = Brain {
         label, personality, home, go_home: home_point.is_some(), home_mode: home_mode(locomotion), home_name: home_at.map_or(0, |p| p.2), home_node: None,
-        home_refused: false, leash, base: None, refused: vec![], follows, accuracy, gun_bonus, target: None, attacked: None, learned: vec![], cover: cover::Cover::default(),
-        first_known: false,
+        home_refused: false, leash, base: None, refused: vec![], follows, accuracy, gun_bonus, target: None, seen_about: None, posted: None, lost: None, attacked: None,
+        learned: vec![], cover: cover::Cover::default(), first_known: false,
     };
     if log_on() {
         println!("t={:.2} brain {}: home {}{} (locomotion {locomotion}: {}), leash {}, sight {vision} m, field of view {fov} deg, accuracy {accuracy}%, \
@@ -1750,7 +1821,9 @@ pub fn accuracy_of(u: &Player, game: &Game, n: i64) -> f32 {
 /// it also runs the alert state (FUN_00047730, `Sensor::alert_step`, from the previous frame's bits: the
 /// AI update runs it before the goals), identifies its contacts (`identifies`) and posts
 /// EVT_FIRST_ENEMY_KNOWN once a life (`first_known`) to the goal queue `game`'s personality entry gives it.
-pub fn sense(m: &mut Player, me: usize, sight: &[Seen], game: &Game, dt: f32) -> Option<(usize, f32)> {
+/// Since #547 the target is the game's pick (`pick`), which reads the characters' threat (`profiles`,
+/// FUN_0004a3a0) for a squad type.
+pub fn sense(m: &mut Player, me: usize, sight: &[Seen], profiles: &[cover::Profile], game: &Game, dt: f32) -> Option<(usize, f32)> {
     let mut b = m.brain.take()?;
     let eye = m.position + Vec3::Y * (GROUND + m.height + AI_EYE);
     let log = log_on();
@@ -1764,8 +1837,15 @@ pub fn sense(m: &mut Player, me: usize, sight: &[Seen], game: &Game, dt: f32) ->
     // the contact is identified and seen)
     if let Some(who) = b.attacked.take() {
         if let Some(s) = sight.iter().find(|s| s.who == who && s.target && damage::hostile(s.team, team)) {
-            if m.sensor.remember(who, s.hips) && log {
-                println!("t={:.2} brain {}: shot at by {who:?} {:.1} m off: a contact", m.sim_time, b.label, eye.distance(s.hips));
+            if m.sensor.remember(who, s.hips) {
+                // (marked, bit 0, as if seen: the stand-in's own, so that the target pick, which passes over a contact never
+                // seen, takes the shooter once its ray and muzzle line are clear, wherever the brain faces; #547)
+                if let Some(c) = m.sensor.contacts.last_mut() {
+                    c.marked = true;
+                }
+                if log {
+                    println!("t={:.2} brain {}: shot at by {who:?} {:.1} m off: a contact", m.sim_time, b.label, eye.distance(s.hips));
+                }
             }
         }
     }
@@ -1788,7 +1868,6 @@ pub fn sense(m: &mut Player, me: usize, sight: &[Seen], game: &Game, dt: f32) ->
     // new sightings (`Sensor`), each one's muzzle line, and the ones identified (FUN_00054f90, #389)
     let seen = m.sensor.scan(m, me, sight);
     let lines = m.sensor.lines(m, me, sight, &seen, log);
-    let before = m.sensor.contacts.len();
     let ident = Ident { at: missile::root_point(m), perception: m.sensor.perception_now() };
     let Updated { forgot, found, identified } = m.sensor.update(&seen, &lines, sight, team, dt, FORGET, Some(ident));
     if log {
@@ -1823,22 +1902,10 @@ pub fn sense(m: &mut Player, me: usize, sight: &[Seen], game: &Game, dt: f32) ->
             first_known(m, &mut b, game, who, "the scan: seen and identified");
         }
     }
-    // the target: kept while it's been seen in the last LOST_SIGHT s and its muzzle line hasn't
-    // been blocked as long (EVT_SHOT_BLOCKAGE, FUN_0002e330, drops it as a lost one: in the
-    // goals it runs in, T by the target's goal), else the nearest seen, one not blocked past T
-    // first
-    let kept = b.target.and_then(|w| m.sensor.contact(w)).is_some_and(|c| c.unseen < LOST_SIGHT && !shot_blocked_for(m, c.who, sight));
-    if !kept {
-        let was = b.target;
-        let nearest = |open: bool| seen.iter().filter(|(i, _)| m.sensor.knows(sight[*i].who) && !(open && shot_blocked_for(m, sight[*i].who, sight)))
-            .min_by(|x, y| x.1.total_cmp(&y.1)).map(|&(i, _)| sight[i].who);
-        b.target = nearest(true).or(nearest(false))
-            .or(m.sensor.contacts.iter().min_by(|x, y| x.unseen.total_cmp(&y.unseen)).map(|c| c.who));
-        if log && was != b.target {
-            println!("t={:.2} brain {}: target {:?}{}", m.sim_time, b.label, b.target,
-                     if was.is_some() && m.sensor.contacts.len() == before { " (lost sight of the last)" } else { "" });
-        }
-    }
+    // the target pick (FUN_000377b0 at 0x37833 -> FUN_0004a860 -> FUN_0004a780 -> FUN_0004ab70, #547): the nearest contact
+    // whose ray and muzzle line are clear (a squad type's: the most threatening one identified), else the target it had
+    // unless it gives it up; EVT_ENEMY_SEEN posted about a new one, the lost target's events from the give-up
+    pick(m, &mut b, sight, profiles, game);
     // what it fires at: the target, seen now, within the gun's reach (the shot's own; the attack
     // check doesn't test it, FUN_00024f80); `fire_gate` reads its muzzle line after
     let range = ai_range(m);
@@ -1848,6 +1915,147 @@ pub fn sense(m: &mut Player, me: usize, sight: &[Seen], game: &Game, dt: f32) ->
     let out = b.target.and_then(|w| seen.iter().find(|(i, _)| sight[*i].who == w)).copied().filter(|&(_, d)| d < range);
     m.brain = Some(b);
     out
+}
+
+/// FUN_0004a780's give-up of a kept target unseen longer than this (s: its entry's +0x18 against 10.0, [0x3a4fdc], at
+/// 0x4a81e): with no event of FUN_0002e330's, the EVT_ENEMY_SEEN about it is deleted all the same.
+const GIVE_UP: f32 = 10.0;
+/// The squad pick's first best threat (FUN_00049970: the picker's +0x11c = -1.0, 0xbf800000): 0x49a70 takes a contact
+/// strictly above the best so far, so one of threat 0 (beyond its gun's reach, unarmed) is still taken.
+const THREAT_FIRST: f32 = -1.0;
+
+/// FUN_0002e330 for the kept target's entry `c` (the target `s` as the frame's sight list has it), the goal on top one
+/// of the function's cases or not (`losing`, `Goals::loses_sight`: ATTACK 7, ATTACK_VARY 8, ATTACK_GUARD 14, MOVE_STRAFE
+/// 51, DEBUG1 120; through the jump table at 0x2e41c, any other goal returns 0): T is QUICK_SIGHT while the target's own
+/// brain is in a goal FUN_0002e2e0 names (`Seen::quick`, 0x2e35d-0x2e36e), else LOST_SIGHT; the ray blocked longer than
+/// T (+0x28, `Contact::dark`: 0x2e39a-0x2e3a6) posts EVT_TGT_LOST_SIGHT (7); else, the target not raising its gun
+/// (FUN_00054920 at 0x2e3ca: its ready timer at 4.0 or under, `Seen::raising`) and the muzzle line blocked longer than T
+/// (+0x38, `Contact::blocked`: 0x2e3d3-0x2e3df), EVT_SHOT_BLOCKAGE (0x21). The event it posts, if any.
+fn lost_event(losing: bool, c: &Contact, s: &Seen) -> Option<i64> {
+    if !losing {
+        return None;
+    }
+    let t = sight_time(s.quick);
+    if c.dark > t {
+        Some(goals::EVT_TGT_LOST_SIGHT)
+    } else if !s.raising && c.blocked > t {
+        Some(goals::EVT_SHOT_BLOCKAGE)
+    } else {
+        None
+    }
+}
+
+/// The target pick of `m`'s brain `b` this step, after the sense step's scan and map update (#547). FUN_000377b0 runs
+/// FUN_0004a860 at 0x37833 and keeps what it returns as brain+0xa0 (0x37838-0x37859), unless the goal on top has +0x88
+/// bit 14 or its class (the table 0x4a5908) bit 5 (0x37809-0x37831): not while the grenade throw, a dodge, a stun or a
+/// knock-down runs, when the target stays as it was. In the game's order:
+///  - **FUN_0004a780, the keep**: the target it had, while its entry is a kind-1 contact (gone, it is dropped:
+///    0x4a790-0x4a7b0). With the entry's ray bit 3 or muzzle bit 4 clear, its own brain not in a goal FUN_0002e2e0 names
+///    (EDX its own brain at 0x4a7c3: the cover goals, `Cover::holds`; a dodge, a stun or knock-down hold the pick
+///    itself), and an EVT_ENEMY_SEEN in its heap (FUN_00023110 with the id 4, 0x4a7fb-0x4a80f), FUN_0002e330 asks for
+///    the lost target's events (`lost_event`); one posted, or the target unseen over GIVE_UP s, gives it up: the
+///    EVT_ENEMY_SEEN about it deleted (FUN_0003d920(contact, 4), 0x4a833-0x4a83b) and the kept target dropped.
+///  - **FUN_0004ab70, the choice**, always asked (0x4a844), wins when it finds one: for a non-squad brain (brain+0x3c4
+///    bit 8 clear: a type without h_e78efbb2) FUN_000239d0's scorer 0x49af0 over the contact map (FUN_0004ad00: kind 1,
+///    alive), the nearest by the node positions (the hips, 3D; strictly nearer than the best, from 1e8) with its
+///    entry's bits 0, 3 and 4 all set (0x49b82-0x49ba9: seen once, the ray clear, the muzzle line clear); for a squad
+///    type 0x49a70, the highest threat (FUN_0004a3a0, `cover::threat` at the contact's distance; strictly over the best,
+///    from THREAT_FIRST) with its bits 3, 4 and 2 (identified: 0x49aa7-0x49ac6). Left out: the squad brain's first pass
+///    on its leader's contacts (0x499c0, in command mode 1 with a squad record, the second pass replacing it at 1.3
+///    times its threat, [0x3a539c]), whose leader is the controlled character, whose sensor the demo clears
+///    (`Sensor::clear`), so it would find nothing; and mode 3's pass for a scoped gun (FUN_000456c0, not traced).
+///  - **FUN_0004a860, the post**: a target found with no EVT_ENEMY_SEEN about it queued (FUN_000161b0 matches the id and
+///    the contact, 0x4ab0a) has every other one deleted (FUN_000395d0(4)) and one posted about it (FUN_00012320,
+///    FUN_0004dff0 at 0x4aae8-0x4ab04: `Brain::seen_about`), which the handler relays to the event-triggers listening to
+///    the character (#450; its EVT_SQUAD_IMA_TARGET is `tell_targets`'); the running goal whose event is an
+///    EVT_ENEMY_SEEN, the attack goal, is ended and popped (0x4ab15-0x4ab27), and EVT_TGT_LOST_SIGHT and
+///    EVT_SHOT_BLOCKAGE are deleted (0x4ab33, 0x4ab3d), whose REPOSITION or PURSUE ends with them: `Brain::posted`,
+///    which `think` takes. Left out: its branch for a goal record with +0x88 bit 13 (an ai-trigger's: the record's
+///    contact is the target and nothing is posted, 0x4a8b5), as the demo posts under a scripted goal too, whose exit on
+///    EVT_ENEMY_SEEN reads the heap (#450); and the 20 m test on the character's +0x5a4 object (its vtable +0x10c,
+///    FUN_00034b20 -> FUN_00023ca0, 0x4a92a-0x4a95b), not traced.
+///
+/// So a target given up stays given up until a contact's lines clear, and a REPOSITION point whose line stays cut
+/// holds the character there with no target and nothing queued: its base goal (`think`).
+fn pick(m: &mut Player, b: &mut Brain, sight: &[Seen], profiles: &[cover::Profile], game: &Game) {
+    // (the stun or knock-down from the reaction's start: a hit's damage event only due, `pending`, pushes no goal yet, and
+    // its draw may come to NOOP; `enemies::reaction_playing`)
+    if m.goals.throw.running() || restart::dodging(m) || enemies::reaction_playing(m) {
+        return;
+    }
+    let log = log_on();
+    let now = m.sim_time;
+    // (its attack goal fails with its target dead or out of the map, ATTACK_VARY's update FUN_0002d710 and the rest's: the
+    // EVT_ENEMY_SEEN it ran on is popped with it, FUN_000230d0 at 0x379ae, and the pick runs again, 0x37e3d)
+    if b.seen_about.is_some_and(|w| !m.sensor.knows(w)) {
+        b.seen_about = None;
+    }
+    // FUN_0004a780: the kept target and its give-up
+    let mut kept = b.target.filter(|&w| m.sensor.knows(w));
+    if let Some(c) = kept.and_then(|w| m.sensor.contact(w)).copied() {
+        if !b.cover.holds() && !(c.ray && c.line) && b.seen_about.is_some() {
+            let event = sight.iter().find(|s| s.who == c.who).and_then(|s| lost_event(m.goals.loses_sight(), &c, s));
+            if event.is_some() || c.unseen > GIVE_UP {
+                if b.seen_about == Some(c.who) {
+                    b.seen_about = None;
+                }
+                kept = None;
+                if let Some(e) = event {
+                    b.lost = Some((e, c.who));
+                }
+                if log {
+                    let why = match event {
+                        Some(goals::EVT_TGT_LOST_SIGHT) => format!("EVT_TGT_LOST_SIGHT (7): the ray blocked {:.1} s", c.dark),
+                        Some(_) => format!("EVT_SHOT_BLOCKAGE (0x21): its muzzle line blocked {:.1} s, the ray {:.1} s", c.blocked, c.dark),
+                        None => format!("unseen {:.1} s, over {GIVE_UP} s", c.unseen),
+                    };
+                    println!("t={now:.2} brain {}: gives {:?} up (FUN_0004a780, FUN_0002e330: {why}): the EVT_ENEMY_SEEN about it deleted (FUN_0003d920)", b.label,
+                             c.who);
+                }
+            }
+        }
+    }
+    // FUN_0004ab70: the choice
+    let squad = game.character_type(m.kind).is_some_and(|t| t.player_type);
+    let hips = missile::root_point(m);
+    let me = m.who();
+    let mut choice: Option<(Who, f32)> = None;
+    for c in &m.sensor.contacts {
+        let Some(s) = sight.iter().find(|s| s.who == c.who && s.alive) else { continue };
+        if squad {
+            let threat = profiles.iter().find(|p| p.who == c.who).map_or(0.0, |p| cover::threat(p, me, p.hips.distance(hips)));
+            if threat > choice.map_or(THREAT_FIRST, |x| x.1) && c.ray && c.line && c.identified {
+                choice = Some((c.who, threat));
+            }
+        } else {
+            let d = s.hips.distance(hips);
+            if choice.is_none_or(|x| d < x.1) && c.marked && c.ray && c.line {
+                choice = Some((c.who, d));
+            }
+        }
+    }
+    let was = b.target;
+    b.target = choice.map(|x| x.0).or(kept);
+    if log && was != b.target {
+        let how = match (choice, b.target) {
+            (Some(_), _) if squad => " (FUN_0004ab70: the most threatening contact identified, its ray and muzzle line clear)",
+            (Some(_), _) => " (FUN_0004ab70: the nearest contact seen once, its ray and muzzle line clear)",
+            (None, Some(_)) => " (the target it had: no contact's lines clear)",
+            (None, None) => " (no contact's lines clear: none till one clears)",
+        };
+        println!("t={now:.2} brain {}: target {:?}{how}", b.label, b.target);
+    }
+    // FUN_0004a860: the post
+    if let Some(w) = b.target.filter(|&w| b.seen_about != Some(w)) {
+        b.seen_about = Some(w);
+        b.posted = Some(w);
+        b.lost = None;
+        alarm::relay(m, goals::EVT_ENEMY_SEEN);
+        if log {
+            println!("t={now:.2} brain {}: EVT_ENEMY_SEEN (4) about {w:?} posted (FUN_0004a860): any other deleted, and EVT_TGT_LOST_SIGHT and \
+                      EVT_SHOT_BLOCKAGE", b.label);
+        }
+    }
 }
 
 /// The alert state's step for `m` (`Sensor::alert_step`, FUN_00047730; a round fired last frame, `Player::fire`, is
@@ -1867,6 +2075,29 @@ fn step_alert(m: &mut Player, label: &str, log: bool, dt: f32) {
     }
     if (was, now) == (1, 2) {
         chatter::say_ai(m, LINE_ALERT_FIRED);
+    }
+}
+
+/// BF_TEST_MUZZLE_CUT=<name>,<s>[;...] (#547): from s seconds of its clock on, the level character whose brain is named `name`
+/// (contains, any case, as BF_BRAIN_LOG names it) has its muzzle line to every contact cut (`Sensor::cut`, `Why::Cut`; its sight
+/// ray is left as it is): a spot whose line never clears, staged where the ground lets it clear now and then (e34's Heavies, whose
+/// REPOSITION point's line flickers: `viewer/docs/brain/vary.md` "REPOSITION can loop"), so that what the target pick makes of it
+/// can be seen: the give-up 3.75 s on (EVT_SHOT_BLOCKAGE, in the goals FUN_0002e330 runs in), REPOSITION or PURSUE, then the base
+/// goal with no target while the line stays cut. Logged once each. Run at the start of play.rs `update_player` beside
+/// play_hearing.rs `test_hooks` (a function, not a system of its own, so the schedule keeps its order: #240's captures).
+pub fn test_hooks(squad: &mut [Player]) {
+    static CACHE: std::sync::OnceLock<Vec<hearing::Setting>> = std::sync::OnceLock::new();
+    let list = CACHE.get_or_init(|| hearing::settings("BF_TEST_MUZZLE_CUT"));
+    if list.is_empty() {
+        return;
+    }
+    for u in squad.iter_mut().filter(|u| !u.dead) {
+        let Some(label) = u.brain.as_ref().map(|b| b.label().to_ascii_lowercase()) else { continue };
+        let Some(s) = list.iter().find(|s| label.contains(&s.name)) else { continue };
+        if !u.sensor.cut && u.sim_time >= s.value {
+            println!("t {:.2}: BF_TEST_MUZZLE_CUT: {label}'s muzzle line to every contact is cut from now on", u.sim_time);
+            u.sensor.cut = true;
+        }
     }
 }
 
@@ -1892,13 +2123,20 @@ fn first_known(m: &mut Player, b: &mut Brain, game: &Game, who: Who, how: &str) 
 }
 
 /// What the rest of the brain's event heap holds this frame, noted for the level's scripts to read (`alarm::note_rest`: the base
-/// goal's EVT_BASE, the fight's EVT_ENEMY_SEEN while it knows an enemy, a walk home's and PATH_TOWARD_HOME's events, GOAL_ALERT's).
+/// goal's EVT_BASE, the fight's event (`fight_event`), a walk home's and PATH_TOWARD_HOME's events, GOAL_ALERT's).
 /// `graph` finds the home point the walk home's test needs (a follower has no home area in the demo: its step never asks the
 /// leash); `homeward`: whether the personality answers EVT_PAST_HOME_AREA with the walk home (`goals::homeward`).
 fn note_heap(m: &mut Player, b: &mut Brain, graph: Option<&mut bf_viewer::bf::nav::Graph>, homeward: bool) {
     let home = if b.follows { None } else { graph.and_then(|g| b.home_node(m, g)) };
     let toward = home.is_some() && goals::past_home(m, &b.leash, b.home_refused, homeward);
-    alarm::note_rest(m, alert::holds(m), toward, !m.sensor.contacts.is_empty(), b.go_home);
+    alarm::note_rest(m, alert::holds(m), toward, fight_event(m, b), b.go_home);
+}
+
+/// The fight's event in `m`'s brain `b`'s heap (#547): the target pick's EVT_ENEMY_SEEN while one is queued (`Brain::seen_about`:
+/// before #547, whenever it knew a contact), else the EVT_TGT_LOST_SIGHT or EVT_SHOT_BLOCKAGE of its give-up, waiting to be
+/// drawn (`Brain::lost`) or run by REPOSITION or PURSUE (`Goals::chase_event`); None with none of them.
+fn fight_event(m: &Player, b: &Brain) -> Option<i64> {
+    b.seen_about.map(|_| goals::EVT_ENEMY_SEEN).or(b.lost.map(|l| l.0)).or(m.goals.chase_event())
 }
 
 /// The head of a brain's step, before any goal of its own (#450's review): what its event heap holds is noted (`note_heap`), then
@@ -2028,9 +2266,10 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     }
     // (what the rest of its heap holds, kept for the scripts' filters to read: play_event_filter.rs; taken once already at the head
     // of the step, `script_step`, and again here for the calls' queue, which reads the same summary: `outrank`)
-    alarm::note_rest(m, alert::holds(m), toward, known > 0, b.go_home);
+    let fight = fight_event(m, &b);
+    alarm::note_rest(m, alert::holds(m), toward, fight, b.go_home);
     // (EVT_TURRET queued, or its GOAL_ATTACK_GUARD running, outranks the calls too: #540)
-    let outrank = alarm::outrank(alert::holds(m), toward, known > 0, b.go_home).max(turret_contacts::outrank(m, game, b.personality));
+    let outrank = alarm::outrank(alert::holds(m), toward, fight, b.go_home).max(turret_contacts::outrank(m, game, b.personality));
     let called = alarm::run(m, graph.as_deref_mut(), game, b.personality, &b.leash, &mut b.cover, outrank, everyone, &b.label, dt);
     b.learned.extend(called.learned);
     if called.go_home && b.home.is_some() {
@@ -2222,7 +2461,58 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
             m.brain = Some(b);
             return;
         }
-        if m.goals.attack.is_none() {
+        // the target pick's news (#547, `pick`), as the goal machine takes them once nothing above holds it: an EVT_ENEMY_SEEN
+        // posted about a new target ends and pops the attack goal on top (FUN_0004a860 at 0x4ab15-0x4ab27) and deletes
+        // EVT_TGT_LOST_SIGHT and EVT_SHOT_BLOCKAGE, so a REPOSITION or PURSUE that ran on one of them ends too (FUN_0003abe0 at
+        // 0x3b37d takes the heap's front when it isn't the running goal's event); a target given up has its EVT_ENEMY_SEEN
+        // deleted (FUN_0003d920), which ends the attack goal that ran on it the same way. (A goal pushed over the attack goal, a
+        // dodge or a hit reaction, returned above: the goal under it is ended when that is over, the front taken then.) The
+        // pursuit ends too when its contact is forgotten (PURSUE's update fails with the record's contact gone, FUN_0002c730;
+        // the demo's for REPOSITION too, a stand-in). The goals' ends reset the route (FUN_0002e7b0, 0x28e70)
+        let fresh = b.posted.take();
+        let attack_over = m.goals.attack.is_some() && (fresh.is_some() || b.seen_about.is_none());
+        let chase_over = m.goals.pursuing() && (fresh.is_some() || m.goals.chasing().and_then(|w| goals::Foe::of(m, w, everyone)).is_none());
+        if attack_over || chase_over {
+            if log {
+                let what = if attack_over { format!("its attack goal {}", m.goals.attack.unwrap_or(0)) } else { m.goals.now_name().to_string() };
+                println!("t={:.2} brain {}: {what} ends: {}", m.sim_time, b.label,
+                         match fresh {
+                             Some(w) => format!("EVT_ENEMY_SEEN about {w:?} posted (FUN_0004a860): the heap's front taken"),
+                             None if attack_over => "the EVT_ENEMY_SEEN it ran on deleted with its target (FUN_0003d920)".to_string(),
+                             None => "the contact it ran on is gone".to_string(),
+                         });
+            }
+            cover::end(&mut b.cover, m, graph.as_deref_mut());
+            m.goals.redraw_attack();
+            m.router.stop = None;
+            if let Some(g) = graph.as_deref_mut() {
+                routes::stop(m, g);
+            }
+        }
+        // the given-up target's event (`pick`: EVT_TGT_LOST_SIGHT 17.5 or EVT_SHOT_BLOCKAGE 17.4, the heap's front with no
+        // EVT_ENEMY_SEEN queued): its entry's REPOSITION or PURSUE drawn, a refused start struck out (`goals::draw_lost`); with
+        // none drawn the event is spent
+        if let Some((event, who)) = b.lost.take() {
+            if let Some(f) = goals::Foe::of(m, who, everyone) {
+                goals::draw_lost(m, graph.as_deref_mut(), game, b.personality, event, &f, &b.leash, &b.label);
+            }
+        }
+        // nothing of the fight queued (#547: no target, its lines never clear since it was given up, and no REPOSITION or PURSUE
+        // running): the heap's front is the walk home's event or the base goal's (FUN_0003abe0 at 0x3b37d), which runs whatever
+        // contacts it knows until the pick posts an EVT_ENEMY_SEEN again. (Not while the stuck handling's ATTACK_GUARD stands
+        // its time out, pushed over the attack goal; nor while GOAL_ALERT holds the fight, which returned above)
+        if b.seen_about.is_none() && !m.goals.pursuing() && !guard {
+            calm(m, &mut b, &mut npc, graph, game, patrols, everyone, squad_brain, true, dt);
+            m.brain = Some(b);
+            return;
+        }
+        // (REPOSITION's and PURSUE's contact: the target the pick gave up, the event's, which no target replaces)
+        let foe = match m.goals.chasing() {
+            Some(w) => goals::Foe::of(m, w, everyone),
+            None => foe,
+        };
+        // the attack goal, drawn with an EVT_ENEMY_SEEN queued and nothing over it
+        if m.goals.attack.is_none() && !m.goals.pursuing() {
             // (the fight begins, or its attack goal is drawn again after ATTACK_COVER ended: the walk
             // it had given up, the attack goal's start resetting the route, FUN_0002e490; the patrol
             // is started again, from the point nearest it, once it's over)
@@ -2266,7 +2556,6 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
         let moves = match foe.filter(|_| !guard) {
             Some(f) => {
                 let (standoff, near) = (goals::standoff(m, game), goals::near_bound(m, game));
-                let pursue = goals::pursues(game, b.personality);
                 let turn = if cover::runs(goal) { cover::fight(&mut b.cover, m, graph.as_deref_mut(), goal, &ctx, dt) } else { cover::Turn::Vary };
                 // (a cover grenadier's push of GOAL_THROW_GRENADE from its walk, its state 7 or 8: the goal
                 // runs from the next frame, the cover goal under it paused, play_throw.rs `push`. The walk's
@@ -2301,7 +2590,7 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
                     // it, play_vary.rs)
                     cover::Turn::Vary => {
                         let vx = vary::ctx(m, game, b.personality, target.is_some(), &f, &b.label);
-                        match goals::fight(m, graph.as_deref_mut(), goal, f, pursue, &b.leash, standoff, near, &b.label, &vx, dt) {
+                        match goals::fight(m, graph.as_deref_mut(), goal, f, &b.leash, standoff, near, &b.label, &vx, dt) {
                             goals::Act::Walks => true,
                             goals::Act::WalksFiring(w) => {
                                 walk_fire = Some(w);
@@ -2394,57 +2683,71 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     }
     // (the fight over: `fight_ended`, which the walk home (PATH_TOWARD_HOME, the early call above skips it) held off until now)
     fight_ended(m, &mut b.cover, graph.as_deref_mut());
-    // the goals run over GOAL_ATTACK_GUARD on a turret (#540's review; play_restart.rs, as over the attack goal above), while
-    // its AI holds a turret (`turret_contacts::holds`; the calm goals take no push of their own here): a near miss's EVT_SHOT_AT
-    // (20.15, over the goal's 18.5; `default`'s GOAL_DODGE 1 : NOOP 9) is taken at this step, not left for the next fight, and
-    // a hit reaction stands the goal aside. The goal's end as one is pushed (FUN_0003b750 at 0x3b7ad; the calm goals' walk
-    // given up, as the goal's start has it, `turret_goal`), and its start again when it's over (FUN_000377b0 at 0x37d85):
-    // the goal takes up where it stood
-    if turret_contacts::holds(m) {
-        let takes = !cover::takes(&b.cover, personality::EVT_SHOT_AT);
-        if let restart::Out::Runs { pushed, dodge } = restart::run(m, game, b.personality, takes, pushed_over(m, "its calm goal"), &b.label) {
-            if pushed {
-                m.goals.calm_over();
-                m.router.stop = None;
-                cover::end(&mut b.cover, m, graph.as_deref_mut());
+    calm(m, &mut b, &mut npc, graph, game, patrols, everyone, squad_brain, false, dt);
+    m.brain = Some(b);
+}
+
+/// The goals under the fight for `m`'s brain `b` (`think`; `npc` its NPC stand-in's settings, `graph` the level's points,
+/// `patrols` its patrol points, `everyone` the frame's characters, `squad_brain` brain+0x3c4 bit 8): with no contact known (the
+/// fight over), the goals over GOAL_ATTACK_GUARD on a turret, that goal, and BF_TEST_MOVE_BACK's walk; then, and with
+/// `contacts` known but no fight's event queued (#547: the target pick has given its target up and holds none, and no
+/// REPOSITION or PURSUE runs; those goals ran in the fight's branch already), the walk home (EVT_RETURN_HOME, 1.5) or the
+/// base goal (EVT_BASE, 1): the heap's front the goal machine takes (FUN_0003abe0 at 0x3b37d), whatever contacts it knows,
+/// until the pick posts an EVT_ENEMY_SEEN again. Its gun comes down (`npc_ai` with nothing to fire at).
+#[allow(clippy::too_many_arguments)]
+fn calm(m: &mut Player, b: &mut Brain, npc: &mut testtools::Npc, graph: Option<&mut bf_viewer::bf::nav::Graph>, game: &Game, patrols: &[PatrolPoint],
+        everyone: &[follow::Lead], squad_brain: bool, contacts: bool, dt: f32) {
+    let mut graph = graph;
+    let log = log_on();
+    if !contacts {
+        // the goals run over GOAL_ATTACK_GUARD on a turret (#540's review; play_restart.rs, as over the attack goal above), while
+        // its AI holds a turret (`turret_contacts::holds`; the calm goals take no push of their own here): a near miss's EVT_SHOT_AT
+        // (20.15, over the goal's 18.5; `default`'s GOAL_DODGE 1 : NOOP 9) is taken at this step, not left for the next fight, and
+        // a hit reaction stands the goal aside. The goal's end as one is pushed (FUN_0003b750 at 0x3b7ad; the calm goals' walk
+        // given up, as the goal's start has it, `turret_goal`), and its start again when it's over (FUN_000377b0 at 0x37d85):
+        // the goal takes up where it stood
+        if turret_contacts::holds(m) {
+            let takes = !cover::takes(&b.cover, personality::EVT_SHOT_AT);
+            if let restart::Out::Runs { pushed, dodge } = restart::run(m, game, b.personality, takes, pushed_over(m, "its calm goal"), &b.label) {
+                if pushed {
+                    m.goals.calm_over();
+                    m.router.stop = None;
+                    cover::end(&mut b.cover, m, graph.as_deref_mut());
+                }
+                vary::stand_keeping_dodge(m, goals::stand);
+                if let Some(mt) = dodge.filter(|_| !enemies::reacting(m)) {
+                    enemies::drive(m, mt, None, true);
+                }
+                // (no attack check under it: no fire; the gun stays up while the goal holds, the look where the goal left it)
+                let look = turret_contacts::look(m);
+                npc.face = look.unwrap_or(m.yaw);
+                m.npc = Some(*npc);
+                testtools::npc_ai(m, None, None, dt);
+                m.aim = look.is_some();
+                return;
             }
-            vary::stand_keeping_dodge(m, goals::stand);
-            if let Some(mt) = dodge.filter(|_| !enemies::reacting(m)) {
-                enemies::drive(m, mt, None, true);
-            }
-            // (no attack check under it: no fire; the gun stays up while the goal holds, the look where the goal left it)
-            let look = turret_contacts::look(m);
-            npc.face = look.unwrap_or(m.yaw);
-            m.npc = Some(npc);
-            testtools::npc_ai(m, None, None, dt);
-            m.aim = look.is_some();
-            m.brain = Some(b);
+        }
+        // GOAL_ATTACK_GUARD on a turret (#540): over the calm goals (the walk home's 1.5, the base goal's 1)
+        if turret_goal(m, b.personality, &mut b.cover, npc, graph.as_deref_mut(), game, squad_brain, &b.label, dt) {
             return;
         }
-    }
-    // GOAL_ATTACK_GUARD on a turret (#540): over the calm goals (the walk home's 1.5, the base goal's 1)
-    if turret_goal(m, b.personality, &mut b.cover, &mut npc, graph.as_deref_mut(), game, squad_brain, &b.label, dt) {
-        m.brain = Some(b);
-        return;
-    }
-    // GOAL_MOVE_BACK from BF_TEST_MOVE_BACK with no fight on (play_fallback.rs): its walk, no target
-    if m.goals.fallback.walk.is_some() {
-        if let fallback::Out::Walking { .. } = fallback::run(m, graph.as_deref_mut(), game, b.personality, None, everyone, &b.label, None, dt) {
-            npc.face = m.yaw;
-            m.npc = Some(npc);
-            testtools::npc_ai(m, None, None, dt);
-            m.brain = Some(b);
-            return;
+        // GOAL_MOVE_BACK from BF_TEST_MOVE_BACK with no fight on (play_fallback.rs): its walk, no target
+        if m.goals.fallback.walk.is_some() {
+            if let fallback::Out::Walking { .. } = fallback::run(m, graph.as_deref_mut(), game, b.personality, None, everyone, &b.label, None, dt) {
+                npc.face = m.yaw;
+                m.npc = Some(*npc);
+                testtools::npc_ai(m, None, None, dt);
+                return;
+            }
         }
     }
     // calm: firing at nothing, facing the way it is
     npc.face = m.yaw;
-    m.npc = Some(npc);
+    m.npc = Some(*npc);
     testtools::npc_ai(m, None, None, dt);
     // (no level points: nothing to walk, never for a level's character)
     let Some(g) = graph else {
         goals::stand(m);
-        m.brain = Some(b);
         return;
     };
     let home = b.home_node(m, g);
@@ -2468,7 +2771,6 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
                 }
             }
         }
-        m.brain = Some(b);
         return;
     }
     // the base goal: drawn once (FUN_00054c40), a refused one struck out (FUN_00054bc0)
@@ -2487,7 +2789,6 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
             b.refused.push(GOAL_PATROL);
             b.base = None;
             goals::stand(m);
-            m.brain = Some(b);
             return;
         }
         if !goals::patrol(m, g, patrols, &b.label, dt) {
@@ -2496,7 +2797,6 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     } else {
         goals::stand(m);
     }
-    m.brain = Some(b);
 }
 
 /// The goal a goal pushed over `m`'s brain goes over, for play_restart.rs's log: its GOAL_ATTACK_GUARD on a turret while that
@@ -2737,8 +3037,8 @@ mod tests {
     /// GROUND: hips 1 m up, head node 1.9 m, an enemy of the squad, a solid body.
     fn body(i: usize, x: f32, z: f32) -> Seen {
         let feet = Vec3::new(x, GROUND, z);
-        Seen { who: Who::Squad(i), team: 1, hips: feet + Vec3::Y, head: feet + Vec3::Y * 1.9, feet, solid: true, quick: false, target: true, alive: true, visibility: 1.0,
-               stealth: 2.6 }
+        Seen { who: Who::Squad(i), team: 1, hips: feet + Vec3::Y, head: feet + Vec3::Y * 1.9, feet, solid: true, quick: false, raising: false, target: true, alive: true,
+               visibility: 1.0, stealth: 2.6 }
     }
 
     /// `default`'s priorities of the two events the scripted-exit tests need (personality.xml: EVT_BASE 3 at 1, EVT_ENEMY_SEEN 4 at 18).
@@ -2751,9 +3051,10 @@ mod tests {
     }
 
     /// #450's review: a scripted goal whose exit event is EVT_ENEMY_SEEN (4 at 18 in `default`: 21 of the campaign's 83 exit
-    /// events), pushed while the brain knows nobody, ends the frame a contact comes. The heap its exit reads follows the brain's
-    /// contacts through the head of the step (`script_step`), as the game's handler queues events whatever goal runs and a
-    /// locked goal only keeps the goal machine from taking them; with the summary frozen at the push the goal would run on.
+    /// events), pushed while the brain knows nobody, ends the frame the target pick posts one about a contact (#547: `pick`,
+    /// `Brain::seen_about`; a contact known but not picked queues none). The heap its exit reads follows the brain's posts
+    /// through the head of the step (`script_step`), as the game's handler queues events whatever goal runs and a locked goal
+    /// only keeps the goal machine from taking them; with the summary frozen at the push the goal would run on.
     #[test]
     fn a_scripted_goal_on_enemy_seen_ends_when_a_contact_comes() {
         let dt = 1.0 / 15.0;
@@ -2763,12 +3064,16 @@ mod tests {
         assert!(script_step(&mut m, &mut b, None, &[], &seen_table, false, dt).is_some(), "it knows nobody: the heap's front is the base goal's 1, under 18");
         assert!(script_step(&mut m, &mut b, None, &[], &seen_table, false, dt).is_some(), "and the next frame");
         assert!(m.sensor.told(Who::Squad(1), Vec3::ZERO), "a contact comes after the push");
-        assert!(script_step(&mut m, &mut b, None, &[], &seen_table, false, dt).is_none(), "EVT_ENEMY_SEEN's 18 is in the heap: the exit is reached and the goal ends");
+        assert!(script_step(&mut m, &mut b, None, &[], &seen_table, false, dt).is_some(), "told of, its lines not seen clear: no EVT_ENEMY_SEEN queued");
+        b.seen_about = Some(Who::Squad(1));
+        assert!(script_step(&mut m, &mut b, None, &[], &seen_table, false, dt).is_none(), "the pick's EVT_ENEMY_SEEN, 18, is in the heap: the exit is reached and the goal ends");
         assert!(m.goals.script.name().is_none(), "its record is popped");
     }
 
-    /// The summary of the rest of a brain's heap is taken at the head of every step, so it follows the contacts of a brain that
-    /// takes an early return (a follower's wingman goal) too; a contact lost leaves it again.
+    /// The summary of the rest of a brain's heap is taken at the head of every step, so it follows the target pick's posts of a
+    /// brain that takes an early return (a follower's wingman goal) too (#547): EVT_ENEMY_SEEN while one is queued
+    /// (`Brain::seen_about`), not for a contact merely known; the given-up target's EVT_SHOT_BLOCKAGE (`Brain::lost`, at
+    /// `default`'s 17.4) once that is deleted; the base goal's alone with neither.
     #[test]
     fn the_heap_is_noted_at_the_head_of_every_step() {
         let mut m = Player::new(2);
@@ -2778,8 +3083,14 @@ mod tests {
         assert_eq!(heap(&m).front(), Some(1.0));
         assert!(m.sensor.told(Who::Squad(1), Vec3::ZERO));
         note_heap(&mut m, &mut b, None, false);
-        assert_eq!(heap(&m).front(), Some(18.0), "a follower that knows a hostile holds EVT_ENEMY_SEEN");
-        m.sensor.clear();
+        assert_eq!(heap(&m).front(), Some(1.0), "a contact known, none picked: nothing of the fight queued");
+        b.seen_about = Some(Who::Squad(1));
+        note_heap(&mut m, &mut b, None, false);
+        assert_eq!(heap(&m).front(), Some(18.0), "a follower whose pick posted EVT_ENEMY_SEEN holds it");
+        (b.seen_about, b.lost) = (None, Some((goals::EVT_SHOT_BLOCKAGE, Who::Squad(1))));
+        note_heap(&mut m, &mut b, None, false);
+        assert_eq!(heap(&m).front(), Some(17.4), "given up: its EVT_SHOT_BLOCKAGE waits to be drawn");
+        b.lost = None;
         note_heap(&mut m, &mut b, None, false);
         assert_eq!(heap(&m).front(), Some(1.0));
     }
@@ -2882,7 +3193,8 @@ mod tests {
     #[test]
     fn the_muzzle_bit_and_its_blocked_clock() {
         let who = Who::Squad(1);
-        let line = |reach: bool, fresh: Option<bool>| Line { who, reach, fresh: fresh.map(|clear| Muzzle { clear, why: Why::Corridors { head: clear, hips: None } }) };
+        // (the corridor is tested only with the head-to-head ray clear)
+        let line = |reach: bool, fresh: Option<bool>| Line { who, reach, ray: fresh.is_some(), fresh: fresh.map(|clear| Muzzle { clear, why: Why::Corridors { head: clear, hips: None } }) };
         let mut s = Sensor::default();
         s.remember(who, Vec3::ZERO);
         assert!(s.line_clear(who) && s.blocked(who) == Some(0.0), "a new entry's line is taken as clear");
@@ -2917,8 +3229,9 @@ mod tests {
 
     /// #244, FUN_0002e330's T and FUN_0002e2e0 (`sight_time`, `quick`): 1.5 s when the contact's
     /// brain is in a goal that shortens it, else 3.75 s; the squad's characters and a level
-    /// character in no such goal aren't. A brain gives a target up for its blocked shot only in the
-    /// attack goals FUN_0002e330 runs in (`shot_blocked_for`), the target's own goal setting T.
+    /// character in no such goal aren't. A test map NPC passes a target over for its blocked shot only
+    /// in the attack goals FUN_0002e330 runs in (`shot_blocked_for`, `glance`'s stand-in; a brain's is
+    /// `pick`'s, #547), the target's own goal setting T.
     #[test]
     fn the_blocked_shot_time_follows_the_targets_goal() {
         assert_eq!((sight_time(false), sight_time(true)), (3.75, 1.5));
@@ -2935,6 +3248,104 @@ mod tests {
         assert!(shot_blocked_for(&m, who, &sight), "2.0 s over a target in cover (T 1.5 s)");
         let cool = [Seen { quick: false, ..sight[0] }, sight[1]];
         assert!(!shot_blocked_for(&m, who, &cool), "2.0 s under T for a target in the open (3.75 s)");
+    }
+
+    /// #547, FUN_00054950's ray clocks: +0x28 (`dark`) counts while the head-to-head ray (bit 3) is blocked or the contact
+    /// out of reach, +0x24 (`lit`) while it is clear, each back to 0 when the other runs; GOAL_PURSUE's end
+    /// (`Sensor::clear_for`) wants both the ray and the muzzle line clear PURSUE_SEEN s.
+    #[test]
+    fn the_ray_bit_and_its_clocks() {
+        let who = Who::Squad(1);
+        let clear = Muzzle { clear: true, why: Why::Corridors { head: true, hips: None } };
+        let mut s = Sensor::default();
+        s.remember(who, Vec3::ZERO);
+        let tick = |s: &mut Sensor, l: Line, dt: f32| s.contacts[0].tick_line(Some(&l), dt);
+        tick(&mut s, Line { who, reach: true, ray: false, fresh: None }, 0.5);
+        tick(&mut s, Line { who, reach: false, ray: false, fresh: None }, 0.5);
+        let c = s.contacts[0];
+        assert!(!c.ray && c.dark == 1.0 && c.lit == 0.0, "blocked, then out of reach: {c:?}");
+        tick(&mut s, Line { who, reach: true, ray: true, fresh: Some(clear) }, 0.05);
+        let c = s.contacts[0];
+        assert!(c.ray && c.dark == 0.0 && c.lit == 0.05 && c.line && c.open == 0.05, "clear: {c:?}");
+        assert!(!s.clear_for(goals::PURSUE_SEEN), "under 0.1 s");
+        tick(&mut s, Line { who, reach: true, ray: true, fresh: Some(clear) }, 0.05);
+        assert!(s.clear_for(goals::PURSUE_SEEN), "0.1 s of both");
+        tick(&mut s, Line { who, reach: true, ray: true, fresh: Some(Muzzle { clear: false, ..clear }) }, 0.05);
+        assert!(!s.clear_for(goals::PURSUE_SEEN), "the muzzle line cut: its clear clock back to 0");
+    }
+
+    /// #547, FUN_0002e330 (`lost_event`): nothing outside its goals; the ray blocked over T posts EVT_TGT_LOST_SIGHT, ahead of
+    /// the muzzle line; the muzzle line blocked over T EVT_SHOT_BLOCKAGE, unless the target is raising its gun (FUN_00054920);
+    /// T itself isn't over it, and a target in cover or dodging has 1.5 s.
+    #[test]
+    fn the_lost_target_events_follow_the_clocks() {
+        let who = Who::Squad(1);
+        let open = body(1, 0.0, -10.0);
+        let c = |dark: f32, blocked: f32| Contact { dark, blocked, line: blocked == 0.0, ..Contact::new(who, open.hips) };
+        assert_eq!(lost_event(false, &c(9.0, 9.0), &open), None, "not one of its goals");
+        assert_eq!(lost_event(true, &c(3.8, 9.0), &open), Some(goals::EVT_TGT_LOST_SIGHT), "the ray first");
+        assert_eq!(lost_event(true, &c(3.75, 0.0), &open), None, "T itself");
+        assert_eq!(lost_event(true, &c(0.0, 3.8), &open), Some(goals::EVT_SHOT_BLOCKAGE));
+        assert_eq!(lost_event(true, &c(0.0, 3.8), &Seen { raising: true, ..open }), None, "its gun being raised holds it back");
+        assert_eq!(lost_event(true, &c(0.0, 2.0), &open), None, "2 s in the open");
+        assert_eq!(lost_event(true, &c(0.0, 2.0), &Seen { quick: true, ..open }), Some(goals::EVT_SHOT_BLOCKAGE), "in cover: T 1.5 s");
+        assert_eq!(lost_event(true, &c(1.6, 0.0), &Seen { quick: true, ..open }), Some(goals::EVT_TGT_LOST_SIGHT));
+    }
+
+    /// #547, a non-squad brain's target pick (`pick`: FUN_0004a780, FUN_0004ab70's scorer 0x49af0, FUN_0004a860): the nearest
+    /// contact seen once whose ray and muzzle line are clear is taken and EVT_ENEMY_SEEN posted about it, once, and relayed;
+    /// one only told of isn't; a contact whose lines clear takes the place of a target whose line is cut; a target with its
+    /// line cut is kept outside FUN_0002e330's goals, and given up in ATTACK_VARY past T (EVT_SHOT_BLOCKAGE, its EVT_ENEMY_SEEN
+    /// deleted), after which nothing is taken until a contact's lines clear, the given-up one taken back then; unseen over
+    /// 10 s it is given up in any goal, with no event; and nothing is picked while a hit reaction plays, though a hit's
+    /// damage event only due (`pending`, no goal pushed yet) holds nothing.
+    #[test]
+    fn the_pick_takes_a_contact_back_only_with_both_lines_clear() {
+        let game = Game::empty(bf_viewer::bf::bxml::SchemaSet::default());
+        let (told, near, far) = (Who::Squad(1), Who::Squad(2), Who::Squad(3));
+        let sight = [body(0, 0.0, 0.0), body(1, 0.0, -5.0), body(2, 0.0, -10.0), body(3, 0.0, -20.0)];
+        let mut m = Player::new(0);
+        let mut b = Brain::bare(false);
+        for k in 1..4 {
+            m.sensor.remember(sight[k].who, sight[k].hips);
+        }
+        for c in &mut m.sensor.contacts {
+            (c.marked, c.ray, c.line) = (c.who != told, true, true);
+        }
+        let k = |m: &Player, w: Who| m.sensor.contacts.iter().position(|c| c.who == w).unwrap();
+        pick(&mut m, &mut b, &sight, &[], &game);
+        assert_eq!((b.target, b.seen_about, b.posted), (Some(near), Some(near), Some(near)), "the nearest seen once with both lines clear");
+        assert_eq!(alarm::take_relayed(&mut m), vec![goals::EVT_ENEMY_SEEN], "relayed as the handler takes it");
+        b.posted = None;
+        pick(&mut m, &mut b, &sight, &[], &game);
+        assert_eq!((b.target, b.posted), (Some(near), None), "one about it queued: not posted again");
+        let (n, f) = (k(&m, near), k(&m, far));
+        m.sensor.contacts[n].line = false;
+        pick(&mut m, &mut b, &sight, &[], &game);
+        assert_eq!((b.target, b.posted), (Some(far), Some(far)), "the choice wins over the target kept");
+        m.sensor.contacts[f].line = false;
+        m.sensor.contacts[f].blocked = 9.0;
+        pick(&mut m, &mut b, &sight, &[], &game);
+        assert_eq!((b.target, b.seen_about), (Some(far), Some(far)), "no contact's lines clear: kept, no goal of FUN_0002e330's running");
+        m.goals.attack = Some(goals::GOAL_ATTACK_VARY);
+        b.posted = None;
+        pick(&mut m, &mut b, &sight, &[], &game);
+        assert_eq!((b.target, b.seen_about, b.lost), (None, None, Some((goals::EVT_SHOT_BLOCKAGE, far))), "given up in ATTACK_VARY");
+        pick(&mut m, &mut b, &sight, &[], &game);
+        assert_eq!((b.target, b.posted), (None, None), "none taken while no contact's lines clear");
+        m.enemy.motion = Some(enemies::Playing { mt: enemies::MT_KNOCKDOWN, clip: 0, once: true, time: 0.0, hold: 1.0, by_root: false, rate: 1.0 });
+        (m.sensor.contacts[f].line, m.sensor.contacts[f].blocked) = (true, 0.0);
+        pick(&mut m, &mut b, &sight, &[], &game);
+        assert_eq!(b.target, None, "no pick while a hit reaction plays (FUN_000377b0's class test)");
+        m.enemy.motion = None;
+        m.enemy.pending = Some((0.3, personality::EVT_USER2, None));
+        pick(&mut m, &mut b, &sight, &[], &game);
+        assert_eq!((b.target, b.posted, b.lost), (Some(far), Some(far), None), "its lines clear: taken back, posted, the lost event deleted");
+        m.sensor.contacts[f].ray = false;
+        m.sensor.contacts[f].unseen = 10.5;
+        m.goals.attack = None;
+        pick(&mut m, &mut b, &sight, &[], &game);
+        assert_eq!((b.target, b.seen_about, b.lost), (None, None, None), "unseen over 10 s: given up with no event");
     }
 
     /// #244, FUN_00024f80's reason 4 (`fire_gate`): with the muzzle line to the target blocked the

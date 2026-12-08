@@ -2,7 +2,9 @@
 
 ## Alert and the fight
 
-With a contact known the brain fights: its attack goal's approach and pursuit walk routes
+With a target the brain fights: the target pick ("The target" in
+[sight-and-contacts.md](sight-and-contacts.md), #547) takes the nearest contact seen once whose ray and muzzle line
+are both clear and posts EVT_ENEMY_SEEN about it, which draws the attack goal; its approach and pursuit walk routes
 ("Its goals on routes" below); where those stand, it fights where it is:
 
 * its walk stops (the patrol is started again from the nearest point once it's over);
@@ -16,7 +18,7 @@ With a contact known the brain fights: its attack goal's approach and pursuit wa
   0x415a1018, characters (type 3) among them), but the muzzle corridor the attack check reads
   next does not (mask 0x415a1010): a third character in the line clears its bit and the attack
   check refuses with reason 4. A terrorist stopped behind its buddy holds fire until one of them
-  moves, and after 3.75 s of it drops the target (EVT_SHOT_BLOCKAGE). Before #244 the demo fired
+  moves, and after 3.75 s of it gives the target up (EVT_SHOT_BLOCKAGE). Before #244 the demo fired
   into the friend, who took the shot at the own side's 0.7 of the damage (play_damage.rs,
   FUN_0004b9c0) without taking it as an attack (no EVT_DAMAGED_NO_ENEMIES from a friend, 0x3e8fc);
   a friend can still take a round the corridor didn't see (a shot that strays, the gun's spread,
@@ -26,10 +28,15 @@ With a contact known the brain fights: its attack goal's approach and pursuit wa
   EVT_TGT_LOST_SIGHT goal, GOAL_REPOSITION_LOS_TO_TGT, is #385's: [vary.md](vary.md). Its point is picked
   for its sight ray alone, no muzzle line is tested, and the attack goal drawn after it takes the approach
   whatever the distance and walks it to its stop (26.25 m), so a fighter whose stop spot has its lines cut
-  goes round it: e34's Shrike Heavies, #452, "REPOSITION can loop" in [vary.md](vary.md). The game draws the
-  attack goal again only through the EVT_ENEMY_SEEN of its target pick, which needs the line to clear at a
-  pair-table test, so it loops where the point's line clears now and then; where it never clears the game's
-  fighter would stand without a target and the demo's still loops, a known divergence: #547);
+  goes round it: e34's Shrike Heavies, #452, "REPOSITION can loop" in [vary.md](vary.md). The attack goal
+  comes again only through the EVT_ENEMY_SEEN of the target pick, which needs the lines to clear, so it loops
+  where the point's line clears now and then; where it never clears the fighter stands without a target, in
+  the demo too since #547);
+* **with no target** (none seen with both lines clear yet, or the last one given up) it runs what the heap's
+  front draws, as with no contact (`think`'s `calm`, #547): its base goal, a walk home, a friend's call
+  (EVT_ALARM_CLOSE_RANGE's INVESTIGATE, no longer outranked by a fight's 18) or the sound of a shot, while
+  REPOSITION or PURSUE from a give-up runs first; before #547 a contact known was always a target, and the
+  brain fought from the first frame it saw one, whatever its lines;
 * once it knows no contact it takes up its base goal again, home first if a shot sent it there.
 
 **Calling for help** (#388, [calling-for-help.md](calling-for-help.md)): every attack goal's start (and each time the demo

@@ -114,15 +114,16 @@ weight, never drawn).
   squared distance) and with a clear line to the target (FUN_0004cbc0 from the point), a one-entry route;
   its update (FUN_0002a870) looks at the target and runs the route (FUN_00026d80 at 1 m, FUN_0004d970 mode 3)
   without an attack check, done at its end; its end (0x45f70) resets the route and the look. Then the attack
-  goal is drawn again (take01 14.5-15.1 s and take02 13.5-14.0 s: goal 110 for 0.5-0.6 s and 0.5 m, then
-  ATTACK_COVER, the ledge Ugly's first draw, from which it fires); no point: the pursuit, as before.
+  goal is drawn again, from the EVT_ENEMY_SEEN the target pick posts once the lines clear (#547, below; take01
+  14.5-15.1 s and take02 13.5-14.0 s: goal 110 for 0.5-0.6 s and 0.5 m, then ATTACK_COVER, the ledge Ugly's
+  first draw, from which it fires); no point: the pursuit, as before.
 * **REPOSITION can loop (#452): the game's code goes round it too where the new point's line clears now and
-  then, and the demo goes round it where the game would not.** e34's Shrike Heavies (of the three, h_e745ecea
+  then; since #547 the demo goes round it only there.** e34's Shrike Heavies (of the three, h_e745ecea
   runs the personality h_eed3a76a, as do the two Soldiers; h_f949aed9 and h_eb47cff5 run h_032b0602: the
   brain log has all of them draw ATTACK_COVER, refused, then ATTACK_VARY from EVT_ENEMY_SEEN, and REPOSITION
-  from EVT_SHOT_BLOCKAGE) with Tex 25-28 m off across a bump in the ground go round one cycle for as long as
-  the fight lasts (the repro in [test-hooks.md](test-hooks.md): three Heavies and two Soldiers reposition in
-  its 67 s, h_e745ecea eight times, 5.1-6.1 s apart; Tex, warped to (-9.07, -41.01), slides to about
+  from EVT_SHOT_BLOCKAGE) with Tex 25-28 m off across a bump in the ground go round one cycle (the repro in
+  [test-hooks.md](test-hooks.md); in #452's run, before #547, for as long as the fight lasted: three Heavies
+  and two Soldiers reposition in its 67 s, h_e745ecea eight times, 5.1-6.1 s apart; Tex, warped to (-9.07, -41.01), slides to about
   (-13.7, -41.0) by 26 s, so the distances below are to that):
   * the approach stops 26.0-26.2 m from Tex (ATTACK_VARY's state 1, FUN_0002d710: (FUN_00023da0 + 3 x
     FUN_00023e40) / 4 = 26.25 m for the 15 / 30 m types, as GOAL_ATTACK's FUN_0002e9c0), crouches there, and
@@ -137,17 +138,31 @@ weight, never drawn).
   * 3.75 s on, EVT_SHOT_BLOCKAGE: REPOSITION to the own point's first link with a clear sight ray, h_100b0ead
     (13.7, -47.7), "B" below, 3.1-3.5 m back and 28.0-28.5 m from Tex, done 1.9-2.2 s later (B is a cover
     point too: the cover pick lists it "0.35 m off", under its 0.75 m minimum);
-  * the attack goal is drawn again: ATTACK_COVER is refused (that point is too near and every other fails the
-    cone test, `BF_COVER_LOG=2`: "an enemy 47.67 deg off its facing (cone 30)"), so ATTACK_VARY, whose start
+  * the attack goal is drawn again (since #547 only from the target pick's EVT_ENEMY_SEEN, below):
+    ATTACK_COVER is refused (that point is too near and every other fails the cone test, `BF_COVER_LOG=2`:
+    "an enemy 47.67 deg off its facing (cone 30)"), so ATTACK_VARY, whose start
     takes the approach whatever the distance (FUN_0002c9d0: state 1 when FUN_00023ee0 lets it and FUN_0002e800
     finds a route, no distance test), and the approach walks the Heavy the 2 m back to the same stop spot, the
     own point h_1c9577e3 again.
 
-  h_e745ecea: posts at 25.47, 31.47, 37.40, 43.27, 48.33, 54.33, 60.47, 66.60 s; dones at 27.67, 33.40, 39.27,
+  #452's run, h_e745ecea: posts at 25.47, 31.47, 37.40, 43.27, 48.33, 54.33, 60.47, 66.60 s; dones at 27.67, 33.40, 39.27,
   45.20, 50.27, 56.47, 62.67 s; approach stops at 28.67, 34.40, 40.27, 46.20, 51.27, 57.93, 64.27 s. The other
   two Heavies repeat the cycle between h_f56744a9 (8.1, -43.5) and h_100b0ead, three starts each in the run,
   with one pick each that finds no link (h_f949aed9 at 32.80, h_eb47cff5 at 40.60: "refused: no link of its
   point h_1ed65295 ...", which draws GOAL_PURSUE); the two Soldiers reposition once each.
+
+  **Since #547** (the same repro): the posts are the target pick's give-ups (FUN_0004a780 asking FUN_0002e330,
+  play_brain.rs `pick`), and the attack goal comes back only when the pick takes Tex again. h_e745ecea gives
+  him up three times (EVT_SHOT_BLOCKAGE at 25.13, 32.87 and 37.80 s, the muzzle line blocked 3.8 s), each a
+  REPOSITION to B. The first walks to its end (27.27 s) with no EVT_ENEMY_SEEN queued, so the heap's front is
+  its base goal for 1.4 s, until a frame of B's flicker sets the bits 3 and 4 again and the pick takes Tex
+  back (28.67 s: a new EVT_ENEMY_SEEN, the attack goal from its start, the approach to the stop spot); the
+  other two end mid-walk (33.53 and 39.07 s), when the pick's post deletes the EVT_SHOT_BLOCKAGE REPOSITION
+  runs on (FUN_0004a860 at 0x4ab33). From 40.5 s it holds a stop spot whose lines are clear (the corridor clear
+  at 40.60 s, the attack check passing at 41.27 s) and fires to the run's end. h_f949aed9 repositions twice
+  (25.13 s, and at 30.53 s on EVT_TGT_LOST_SIGHT), h_eb47cff5 once (37.20 s), the Soldier h_1c1efc38 twice
+  (25.93 and 57.33 s): eight REPOSITIONs in the run, two of them walked to their end (main before #547, the
+  same hooks: ten, nine walked to their end, h_f949aed9 seven times to 63.93 s, 5.0-8.8 s apart).
 
   **The game's half of the chain** (read in the code, not seen): the pick (FUN_0002a110) has no memory of
   earlier picks and **tests no muzzle line**, only FUN_0004cbc0's sight filter (characters left out) along the
@@ -183,29 +198,33 @@ weight, never drawn).
   0x49a70 wants bits 2, 3 and 4 and takes the highest threat). So a second post needs the line to clear at a
   pair-table test (FUN_00057890, FUN_00057a30: a few tenths of a second apart while either targets the
   other), which sets the bits and zeroes the muzzle clock (+0x38), then a fresh EVT_ENEMY_SEEN from the pick,
-  and 3.75 s again: in effect **one post per spell**, as the demo's `Goals::blockage` latch does. In this
-  repro B's line does clear for moments (the flicker above), so the game would very likely go round too.
-  **Where a point's muzzle line never clears, the game's Heavy would hold at that point with no target** (the
-  pick finds no contact with bits 0, 3 and 4, no EVT_ENEMY_SEEN is posted, nothing draws the attack goal),
-  **but the demo loops**: its `sense` keeps or re-picks a blocked target at once (the nearest seen contact,
-  one whose muzzle line isn't blocked that long first, else any: it always has a target) and
-  `reposition_walk` draws the attack goal again at the route's end whatever the pick did (`Pursuit::Off`,
-  `Act::Failed`). That is a known divergence, not fixed here: the brain's target pick as the game does it
-  (FUN_0004ab70's choice, the EVT_ENEMY_SEEN post and gate) is #547, "AI: the target pick takes a contact back
-  only with a clear ray and muzzle line". The `done` line prints how far the target is and the
-  muzzle-blocked clock of that frame (0 on a clear frame: one sample of a flicker, not the line's state).
+  and 3.75 s again: in effect **one post per spell**. In this repro B's line does clear for moments (the
+  flicker above), so the game would very likely go round too, as the demo does since #547.
+  **Where a point's muzzle line never clears, the Heavy holds there with no target** (the pick finds no
+  contact with bits 0, 3 and 4, no EVT_ENEMY_SEEN is posted, nothing draws the attack goal), and so does the
+  demo since #547 (play_brain.rs `pick`; before, its `sense` kept or re-picked a blocked target at once and
+  `reposition_walk` drew the attack goal again at the route's end whatever the pick did). Staged with
+  BF_TEST_MUZZLE_CUT ([test-hooks.md](test-hooks.md): every muzzle line in e34 cut from 20 s): h_e745ecea
+  gives Tex up at 21.47 s (EVT_SHOT_BLOCKAGE), walks its REPOSITION to h_f56744a9 (done at 25.00 s), then
+  takes the heap's front, the walk home (its home 25 m off, reached at 38.00 s), stands (IDLE_VARY) and
+  forgets Tex at 40.93 s, unseen 15 s; h_f949aed9 (home at 23.73 s) and h_eb47cff5 (41.87 s) the same. With
+  one brain's line cut (`BF_TEST_MUZZLE_CUT=h_e745ecea,20`) the friends' calls, no longer outranked by a
+  fight's 18, draw its INVESTIGATE to Tex's place, where it walks round him with no target (the hook cuts
+  the line at any distance; a real cut would clear on the way). The `done` line prints how far the target
+  is and the muzzle-blocked clock of that frame (0 on a clear frame: one sample of a flicker, not the line's
+  state), and that the heap's front comes next: the base goal, as an EVT_ENEMY_SEEN posted on the way would
+  have ended the walk.
 
   **Not seen in the game**: no footage of a blocked e34 Heavy (take01 and take02 of todo/385-vary-stand are one
   REPOSITION of 0.5 m and then the cover draw; an e34 take is optional, todo/452-reposition-loop/leads.md §2),
   so that the retail terrain and muzzle height cut the line at this spot is the demo's reading of its
-  collision. **Not modelled, found with #452 and left as it is:** the target pick above; the demo runs
-  `shot_blockage` with the attack goal's id while REPOSITION walks, so the brain log prints an
-  `EVT_SHOT_BLOCKAGE` mid-walk (on the frame the ray clears again: its clock had passed T, which held the post
-  back as EVT_TGT_LOST_SIGHT's) that draws nothing (the pursuit isn't `Off`), and `sense` may give the target up
-  meanwhile, where the game's FUN_0002e330 runs only in the goals 7, 8, 14, 51 and 120 (not 110), and then
-  only while an EVT_ENEMY_SEEN is queued, so it posts nothing mid-REPOSITION; and the demo reads the muzzle
-  corridor every frame where the game's bits follow its pair-table tests, so whether a test lands on a clear
-  frame of the flicker is the game's chance, not the demo's.
+  collision. **Not modelled:** the demo reads the ray and the muzzle corridor every frame where the game's
+  bits follow its pair-table tests (FUN_00057a30, every FUN_00057890 interval: 0.083 s for a pair where
+  either targets the other, 0.53 s for others once either brain is alerted, 1.5 s before), so the demo's pick
+  takes a contact back on the first clear frame of a flicker, where the game's takes it back only if a test
+  lands on one. (Before #547 the demo also ran its blocked-shot test while REPOSITION walked, printing an
+  `EVT_SHOT_BLOCKAGE` mid-walk that drew nothing; the give-up now runs only in FUN_0002e330's goals, 7, 8, 14,
+  51 and 120, `Goals::loses_sight`, and only while an EVT_ENEMY_SEEN is queued.)
 * **What it comes to for `default`:** the enemy fires for the 2, 5 or 4 s of its fire behaviour, standing,
   crouched or strafing, holds fire for the 1 or 2 s of its pause behaviour (a short dodge, a strafe, or a
   stand when both are refused), and fires again when the pause runs out: take01's ledge Ugly, idle Tex 20 m

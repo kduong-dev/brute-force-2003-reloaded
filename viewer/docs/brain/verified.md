@@ -297,7 +297,7 @@ todo/28-tutorial's takes:
   eye-to-chest ray; the cover goals' hips (`cover::profiles`, its `Ctx`) come from the frame's
   `Seen::hips`, the one source of the characters' hips (`missile::root_point`) the aim and the
   sensor take them from too; and FUN_0002e330's T is 1.5 s for a target whose own brain is in
-  cover or dodging (`brain::quick`, `Seen::quick`, `Lead::quick`: ATTACK_COVER, DEBUG1's cover
+  cover or dodging (`brain::quick`, `Seen::quick`; `Lead::quick` before #547: ATTACK_COVER, DEBUG1's cover
   half, a stun, a knock-down, a dodge playing), 3.75 s otherwise, for both of its clocks. Unit
   test `the_blocked_shot_time_follows_the_targets_goal`.
 
@@ -758,3 +758,43 @@ todo/28-tutorial's takes:
   as the attack goals, so FUN_00055c00 erases the ATTACK_VARY under REPOSITION and nothing but a fresh EVT_ENEMY_SEEN draws it again; and
   FUN_000377b0 runs the target pick every AI frame under such a goal (0x37820-0x37833), REPOSITION's included. The target-pick divergence
   is #547.
+* **#547, the target pick** ([sight-and-contacts.md](sight-and-contacts.md) "The target", [vary.md](vary.md) "REPOSITION can loop";
+  `BF_MUTE=1 BF_BACKGROUND=1`, 15 fps, main 32a4a56's `bf_play` against this build with the same hooks, `python tools/capture_diff.py
+  frames` and `state` on each pair, whose `*.ids` lines are entity ids: [../testtools/captures.md](../testtools/captures.md)). **#452's
+  repro** (the recipe in [test-hooks.md](test-hooks.md), 1000 frames, every 50th kept): main's REPOSITION started 10 times and was walked to
+  its end 9 (h_f949aed9 seven times, the last at 63.93 s); this build's starts 8 times, each on a give-up ("gives Squad(3) up (FUN_0004a780,
+  FUN_0002e330: EVT_SHOT_BLOCKAGE (0x21): its muzzle line blocked 3.8 s ...): the EVT_ENEMY_SEEN about it deleted (FUN_0003d920)", then "its
+  attack goal 8 ends": h_e745ecea at 25.13, 32.87 and 37.80 s, h_f949aed9 25.13 and 30.53, h_eb47cff5 37.20, the Soldier h_1c1efc38 25.93
+  and 57.33). Two are walked to their end (h_f949aed9 26.20 s, h_e745ecea 27.27 s: "the heap's front taken (the base goal, no EVT_ENEMY_SEEN
+  being queued)"; h_e745ecea stands in its base goal 1.4 s and takes Tex back at 28.67 s, when a frame of the flicker clears both lines),
+  and six end mid-walk on the pick's post ("REPOSITION_LOS_TO_TGT ends: EVT_ENEMY_SEEN about Squad(3) posted (FUN_0004a860)", 26.33 to 57.80
+  s), the attack goal drawn afresh from it. From about 40.5 s the three Heavies hold spots whose lines clear (h_e745ecea's corridor clear at
+  40.60 s, its attack check passing at 41.27) and fire: the frames from Tex's camera have their bolts coming in at 43.3, 50.0 and 56.7 s.
+  **A line that never clears** (the same with `BF_TEST_MUZZLE_CUT="h_,20"`, every brain's muzzle line cut from 20 s, and
+  `BF_VIEW_AT=17.2,33.2,-51.4,111.7,-6`): each Heavy gives Tex up 3.75 s into the cut (h_e745ecea and h_f949aed9 at 21.47 s, h_eb47cff5
+  22.87), walks its REPOSITION to the end (23.00, 25.00, 27.07 s), takes its base goal with no target, walks home (home at 23.73, 38.00,
+  41.87 s), stands (GOAL_IDLE_VARY) and forgets Tex 15 s unseen (37.40, 40.93, 57.00 s): 3 REPOSITIONs started and 3 ended in the run, none
+  again, where main's loops; the frames show the Heavies walking off the slope at 30-37 s and one standing at its home from 40 s on. One
+  brain cut alone (`h_e745ecea,20`) is no fair stage: its friends' calls (EVT_ALARM_CLOSE_RANGE about Tex's place) draw it to INVESTIGATE
+  there, and it walks round him with no target (the hook's own: the game has no such cut). **EVT_ENEMY_SEEN** is posted once per new target
+  ("EVT_ENEMY_SEEN (4) about Squad(3) posted (FUN_0004a860)", relayed to the event-triggers, #450), deleted by the give-up, and the post
+  ends the running attack goal and a REPOSITION or PURSUE (above). **The sweep** (brain/test-hooks.md's cases, the e34, e05, tutorial and
+  sdm_e34 captures): the same frames and state lines (but the ids) on tutorial, sdm_e34, e05, the first patrol walked (`tut_patrol`), e23's
+  alarm and hearing stages and the test map's Ugly. Different, each explained: e34's standard capture (2 frames from frame_100: the four
+  mutants' first picks wait for their lines, h_ef021292 6.20 s against 5.47, h_1e37961a 8.07 against 6.60, h_1730a68c 6.80 against 6.60,
+  h_f40b4328 one frame); the plate (`tut_plate`, 63 frames from frame_270: `TUTORIAL_terrorist_2` sees Tex at 16.47 s with its lowered gun's
+  corridor (1.08 m over its feet) blocked, hears Tex's fire and turns to INVESTIGATE at 17.20, and takes him at 17.27 once the head corridor
+  clears, against 16.47; the plate's ATTACK_VARY stage the same way, 17.60); the shot in the back (`tut_shot_back`, 10 frames from
+  frame_350: identical to main's to 22.67 s, the give-up's moment, and the REPOSITION it starts is ended at 23.40 by the pick's post where
+  main's walked it); take06's stage (17 frames from frame_430: h_e187e355 takes Tex one frame later, 27.73 s against 27.67); the ATTACK_VARY
+  stage on e23 (`e23_vary`, Tex 15 m north of the ledge Ugly: h_e8008de4's lowered gun, 0.78 m over its feet, has its corridor cut by its
+  ledge, so it never takes Tex, and h_f5f8f2ca's GOAL_ALERT ends at its start with no target, 0x2bfe5: its corridor stays cut too; the stage
+  is the demo's, not a take's); take01's stage (#385's footage: the ledge Ugly takes Tex at 25.47 s against 23.93, then runs its ATTACK_VARY
+  as before); the #389 alert take's stage (identical to 29.93 s, GOAL_ALERT unchanged). Target switches: e23's throw stage, e05's open
+  ground and e34's fight (#444's) switch targets more (55, 62 and 6 switches, 26, 19 and 2 of them under 0.5 s apart, against main's 6, 11
+  and 0), each switch drawing the attack goal afresh, as the demo reads the pair table's bits every frame where the game renews them on its
+  schedule (FUN_00057890: not modelled, sight-and-contacts.md); and e05's per-frame ATTACK_GUARD draws (CANT_ATTACK 93 and HIDE's retry) are
+  main's too (140 starts on h_0135f267 there, 50 on h_eb2d427b here). Not seen in the game: no footage has a contact's lines kept cut (the
+  e34 Heavies have none), and the lowered gun's muzzle height is the demo's pose, not the game's FUN_00232180 point. Unit tests:
+  `the_pick_takes_a_contact_back_only_with_both_lines_clear`, `the_lost_target_events_follow_the_clocks`, `the_ray_bit_and_its_clocks`.
+  `cargo build --bins` clean, `cargo test` 144 in the lib, 880 in the bin.

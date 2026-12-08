@@ -108,14 +108,21 @@ pub const GOAL_REPOSITION_LOS_TO_TGT: i64 = 110;
 pub const GOAL_PATH_TOWARD_HOME: i64 = 106;
 pub const GOAL_DEBUG1: i64 = 120;
 /// EVT_ENEMY_SEEN (4), EVT_TGT_LOST_SIGHT (7) and EVT_PAST_HOME_AREA (84) (the EVT_ name table
-/// 0x3bdb9c): the attack goal's entry, the one whose goals follow a target lost from sight, and the
-/// one the sense step posts outside the home area (`default`'s and h_0bb586cf's: PATH_TOWARD_HOME
-/// at 20.19).
+/// 0x3bdb9c): the attack goal's entry (the target pick's post, FUN_0004a860: play_brain.rs `pick`),
+/// the one whose goals follow a target lost from sight (FUN_0002e330's, from the pick's give-up), and
+/// the one the sense step posts outside the home area (`default`'s and h_0bb586cf's:
+/// PATH_TOWARD_HOME at 20.19).
 pub const EVT_ENEMY_SEEN: i64 = 4;
-const EVT_TGT_LOST_SIGHT: i64 = 7;
+pub(super) const EVT_TGT_LOST_SIGHT: i64 = 7;
 const EVT_PAST_HOME_AREA: i64 = 84;
 /// EVT_SHOT_BLOCKAGE (33, 0x21): FUN_0002e330's blocked muzzle line.
-const EVT_SHOT_BLOCKAGE: i64 = 33;
+pub(super) const EVT_SHOT_BLOCKAGE: i64 = 33;
+/// `default`'s priorities of EVT_TGT_LOST_SIGHT (17.5) and EVT_SHOT_BLOCKAGE (17.4) (personality.xml's
+/// h_e146dc86, both with the decay 1): under EVT_ENEMY_SEEN's 18, so their goal is taken only once
+/// the give-up has deleted that one (#547). What the calls' queue and a script's filter read of them
+/// while they are queued (`lost_priority`).
+const LOST_SIGHT_PRIORITY: f32 = 17.5;
+const SHOT_BLOCKAGE_PRIORITY: f32 = 17.4;
 
 /// The attack goals FUN_0002e330 runs in (its switch on the current goal's id, 0x2e381-0x2e393):
 /// GOAL_ATTACK (7), ATTACK_VARY (8), ATTACK_GUARD (14), ATTACK_MOVE_STRAFE (51) and DEBUG1 (120).
@@ -127,6 +134,17 @@ const SHOT_BLOCKAGE_GOALS: [i64; 5] = [7, 8, 14, 51, 120];
 /// for a lost sight or a blocked shot.
 pub fn shot_blockage_goal(goal: i64) -> bool {
     SHOT_BLOCKAGE_GOALS.contains(&goal)
+}
+
+/// The priority of `event` as `default` has it when it is EVT_TGT_LOST_SIGHT or EVT_SHOT_BLOCKAGE (the
+/// heap's entry REPOSITION or PURSUE runs on: `LOST_SIGHT_PRIORITY`, `SHOT_BLOCKAGE_PRIORITY`), else
+/// None (play_alarm.rs `rest`).
+pub fn lost_priority(event: i64) -> Option<f32> {
+    match event {
+        EVT_TGT_LOST_SIGHT => Some(LOST_SIGHT_PRIORITY),
+        EVT_SHOT_BLOCKAGE => Some(SHOT_BLOCKAGE_PRIORITY),
+        _ => None,
+    }
 }
 
 /// FUN_0002e800's budget: the route's length must be under the distance to the target times this
@@ -155,9 +173,11 @@ const RUN: i32 = 3;
 const FALLOFF_SQUARED: i64 = 2;
 const STANDOFF_SQUARED: f32 = 0.8;
 const NEAR_SQUARED: f32 = 0.4;
-/// GOAL_PURSUE's end: a contact entry of kind 1 whose seen timers (+0x30, +0x40) are at least this
-/// (0.1, 0x3a4ff0; FUN_0002c730 at 0x2c8a5): the demo's, any contact seen this long in a row.
-const PURSUE_SEEN: f32 = 0.1;
+/// GOAL_PURSUE's end: a contact entry of kind 1 whose ray and muzzle line have both been clear at
+/// least this long (s: the entry's +0x24 and +0x34, node+0x30 and +0x40, against 0.1, 0x3a4ff0;
+/// FUN_0002c730 at 0x2c8a5-0x2c8c3: `Sensor::clear_for`). Before #547 the demo read them as "seen"
+/// clocks.
+pub(super) const PURSUE_SEEN: f32 = 0.1;
 /// GOAL_REPOSITION_LOS_TO_TGT's point (FUN_0002a110): a link of the own point farther from the
 /// character than this (its squared distance over 2.25, [0x3a53c0], compared at 0x2a196: 1.5 m)...
 const REPOSITION_FAR: f32 = 1.5;
@@ -211,17 +231,16 @@ pub struct Goals {
     replan: f32,
     /// the target unreachable for so long (s: its contact's +0x80 bit 6 and +0x84)
     unreachable: f32,
-    /// GOAL_PURSUE's state
+    /// GOAL_PURSUE's state, or GOAL_REPOSITION_LOS_TO_TGT's: the goal the target pick's
+    /// EVT_TGT_LOST_SIGHT or EVT_SHOT_BLOCKAGE drew (`draw_lost`, #547)
     pursuit: Pursuit,
-    /// how long a contact has been seen in a row (s: PURSUE's end)
-    seen_for: f32,
-    /// how long the ray to the target has met something (s: its contact entry's +0x28, which
-    /// FUN_0002e330 compares with LOST_SIGHT for EVT_TGT_LOST_SIGHT: PURSUE's start)
-    no_ray: f32,
-    /// EVT_SHOT_BLOCKAGE (0x21) is posted (`fight`): the target's muzzle line has been blocked past
-    /// FUN_0002e330's T with the ray clear; kept for the spell, so the demo's one reply (the log
-    /// line, and GOAL_PURSUE's try) comes once, not each frame the game would post it again
-    blockage: bool,
+    /// that goal's contact (its record's +0x58: the event's, the target the pick gave up) and
+    /// event (7 or 0x21, queued while the goal runs)
+    chase: Option<(Who, i64)>,
+    /// REPOSITION's look (brain+0x488, the way across to look along): FUN_0002a870 sets it toward
+    /// the brain's target, which the give-up has left at none, so it stays the way the attack goal
+    /// last looked (the demo's: the way to the target as the goal starts)
+    look: Vec3,
     /// GOAL_ATTACK_GUARD pushed by the stuck handling (FUN_00042620): s left
     guard: f32,
     /// the target and its distance last frame (BF_GOAL_WATCH)
@@ -279,15 +298,13 @@ enum Approach {
     Standing,
 }
 
-/// GOAL_PURSUE (FUN_0002c730's brain+0x72c state 2, walking): not on, refused or failed for this
-/// loss of sight (the demo tries once until the target is seen again), or walking; or
+/// GOAL_PURSUE (FUN_0002c730's brain+0x72c state 2, walking): not on, or walking; or
 /// GOAL_REPOSITION_LOS_TO_TGT walking to its point (`Reposition`, #385), which the same events draw
-/// first.
+/// first. A draw whose goals both refuse drops its event (FUN_00054bc0): `Off`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Pursuit {
     #[default]
     Off,
-    Tried,
     On,
     Reposition,
 }
@@ -366,9 +383,7 @@ impl Goals {
         self.approach = Approach::Start;
         self.called = false;
         self.pursuit = Pursuit::Off;
-        self.seen_for = 0.0;
-        self.no_ray = 0.0;
-        self.blockage = false;
+        self.chase = None;
         self.unreachable = 0.0;
         self.guard = 0.0;
         self.foe = None;
@@ -389,6 +404,7 @@ impl Goals {
         self.approach = Approach::Start;
         self.called = false;
         self.pursuit = Pursuit::Off;
+        self.chase = None;
     }
 
     /// The attack goal is broken off for a while (PATH_TOWARD_HOME over it): its approach and the
@@ -398,6 +414,7 @@ impl Goals {
         self.approach = Approach::Start;
         self.called = false;
         self.pursuit = Pursuit::Off;
+        self.chase = None;
         self.fallback.walk = None;
         // (a Molotov Mutant's run that was cut off starts again; one that has sent its toggle never ends)
         if !self.special.busy() {
@@ -428,6 +445,7 @@ impl Goals {
         self.approach = Approach::Start;
         self.called = false;
         self.pursuit = Pursuit::Off;
+        self.chase = None;
     }
 
     /// The attack goal ended and erased under GOAL_ALERT (#389: FUN_0003b750 calls its end before ALERT's start,
@@ -438,9 +456,6 @@ impl Goals {
     pub fn attack_erased(&mut self) {
         self.redraw_attack();
         self.fight_held = true;
-        self.seen_for = 0.0;
-        self.no_ray = 0.0;
-        self.blockage = false;
         self.unreachable = 0.0;
         self.guard = 0.0;
         self.foe = None;
@@ -457,6 +472,43 @@ impl Goals {
         self.home = false;
         self.chain = None;
         self.chain_last = None;
+    }
+
+    /// Whether GOAL_REPOSITION_LOS_TO_TGT or GOAL_PURSUE runs: the goal of the target pick's
+    /// EVT_TGT_LOST_SIGHT or EVT_SHOT_BLOCKAGE, which holds the fight while no EVT_ENEMY_SEEN is
+    /// queued (#547, play_brain.rs `think`).
+    pub fn pursuing(&self) -> bool {
+        matches!(self.pursuit, Pursuit::On | Pursuit::Reposition)
+    }
+
+    /// The contact REPOSITION or PURSUE runs on (its record's +0x58, the event's: the target the pick
+    /// gave up), while one runs.
+    pub fn chasing(&self) -> Option<Who> {
+        self.chase.filter(|_| self.pursuing()).map(|c| c.0)
+    }
+
+    /// The event REPOSITION or PURSUE was drawn from (7 or 0x21), queued while its goal runs: the
+    /// heap's summary (play_alarm.rs `rest`) and the calls' `outrank` read it.
+    pub fn chase_event(&self) -> Option<i64> {
+        self.chase.filter(|_| self.pursuing()).map(|c| c.1)
+    }
+
+    /// Whether the goal on top is one of FUN_0002e330's cases (its switch on the record's goal id,
+    /// the jump table at 0x2e41c: `SHOT_BLOCKAGE_GOALS`), so that the target pick's give-up test
+    /// posts EVT_TGT_LOST_SIGHT or EVT_SHOT_BLOCKAGE (#547, play_brain.rs `pick`): the attack goal
+    /// with nothing over it, or the stuck handling's ATTACK_GUARD (14, FUN_00042620). Not under a
+    /// scripted goal, GOAL_ALERT or GOAL_HIDE, the throw, a walk home, the fallback or the pound,
+    /// a dodge or a hit reaction, the Molotov run, nor in REPOSITION, PURSUE or a calm goal (the
+    /// order `now_name` reads them in: the first that runs is the one on top).
+    pub fn loses_sight(&self) -> bool {
+        if self.script.name().is_some() || self.alert.name().is_some() || self.hide.name().is_some() || self.throw.running() || self.toward
+            || self.fallback.pound || self.pushed.over().is_some() || self.fallback.walk.is_some() || self.special.running() {
+            return false;
+        }
+        if self.guard > 0.0 {
+            return true;
+        }
+        !self.pursuing() && self.attack.is_some_and(shot_blockage_goal)
     }
 }
 
@@ -1069,38 +1121,20 @@ pub fn draw_attack(game: &Game, personality: u32, u: f32, mut refuses: impl FnMu
     None
 }
 
-/// Whether personality `personality` pursues a target it has lost from sight: its
-/// EVT_TGT_LOST_SIGHT entry lists GOAL_PURSUE (`default`'s: REPOSITION_LOS_TO_TGT 1, PURSUE 0; the
-/// reposition is #26's, so the demo's draw comes to PURSUE, as with the reposition refused).
-pub fn pursues(game: &Game, personality: u32) -> bool {
-    game.personality_entry(personality, EVT_TGT_LOST_SIGHT).is_some_and(|e| e.goals.iter().any(|g| g.0 == GOAL_PURSUE))
-}
-
-/// The target as the attack goals and PURSUE look at it: who, where it is now (its position: the
-/// goals read the target object's, vtable +0x40, not where it was last seen), its own world point
-/// (char+0x24c: a character's place routes there, FUN_0011dfa0), its point for the world's sight
-/// ray (FUN_0004cea0: `brain::ray_point`), how long it's been unseen, how long `m`'s muzzle line to
-/// it has been blocked (its contact's +0x38), whether it is raising its gun and whether its brain
-/// is in a goal that shortens FUN_0002e330's T.
+/// The target as the attack goals, REPOSITION and PURSUE look at it: who, where it is now (its
+/// position: the goals read the target object's, vtable +0x40, not where it was last seen), its own
+/// world point (char+0x24c: a character's place routes there, FUN_0011dfa0) and how long `m`'s
+/// muzzle line to it has been blocked (its contact's +0x38, for the log). (FUN_0002e330's clocks and
+/// the target's own state they read are the target pick's since #547: play_brain.rs `pick`.)
 #[derive(Clone, Copy, Debug)]
 pub struct Foe {
     pub who: Who,
     pub at: Vec3,
     pub point: Option<u32>,
-    pub head: Vec3,
     /// its node position, the hips (its vtable +0x40): FUN_0004cbc0's line ends there (play_vary.rs)
     pub hips: Vec3,
-    pub unseen: f32,
-    /// the muzzle-blocked clock of its contact entry (`Sensor::blocked`, FUN_00054950's +0x38):
-    /// FUN_0002e330's EVT_SHOT_BLOCKAGE clock
+    /// the muzzle-blocked clock of its contact entry (`Sensor::blocked`, FUN_00054950's +0x38)
     pub blocked: f32,
-    /// the target's own ready timer is over 4.0 (its gun is being raised): FUN_00054920, which
-    /// holds EVT_SHOT_BLOCKAGE back
-    pub raising: bool,
-    /// the target's own brain is in ATTACK_COVER, DEBUG1's cover half, a stun, a knock-down or a
-    /// dodge (FUN_0002e2e0, `brain::quick`): T is 1.5 s for both of FUN_0002e330's clocks
-    /// (`brain::sight_time`)
-    pub quick: bool,
     /// a human controls the target (FUN_00112800): the grenade goal's EVT_TGT_ENTRENCHED looks at the
     /// own world point of such a target (play_throw.rs `Sense`)
     pub human: bool,
@@ -1111,18 +1145,8 @@ impl Foe {
     /// start); None when it isn't one of them or isn't a contact.
     pub fn of(m: &Player, who: Who, everyone: &[follow::Lead]) -> Option<Foe> {
         let l = everyone.iter().find(|l| l.who == who)?;
-        Some(Foe { who, at: l.at, point: l.point, head: l.head, hips: l.hips, unseen: m.sensor.unseen(who)?, blocked: m.sensor.blocked(who)?, raising: l.raising,
-                   quick: l.quick, human: l.human })
+        Some(Foe { who, at: l.at, point: l.point, hips: l.hips, blocked: m.sensor.blocked(who)?, human: l.human })
     }
-}
-
-/// Whether FUN_0002e330 posts EVT_SHOT_BLOCKAGE (0x21) for `foe` in the attack goal `goal`, `lost`
-/// being that the ray to it has been blocked as long as T (EVT_TGT_LOST_SIGHT instead): the goal is
-/// one the function runs in (`SHOT_BLOCKAGE_GOALS`), the target isn't raising its gun (FUN_00054920:
-/// its ready timer at 4.0 or under) and its contact's muzzle line has been blocked past T (+0x38,
-/// 0x2e3d3-0x2e3df; T is 3.75 s, or 1.5 s for a target in cover or dodging: `brain::sight_time`).
-fn shot_blockage(goal: i64, lost: bool, foe: &Foe) -> bool {
-    shot_blockage_goal(goal) && !lost && !foe.raising && foe.blocked > brain::sight_time(foe.quick)
 }
 
 /// What a frame of the fight comes to for the caller (`fight`; play_brain.rs `think`, `npc_fight`).
@@ -1138,25 +1162,30 @@ pub enum Act {
     /// it stands as the frame says (ATTACK_VARY's stand, crouch and dodges, play_vary.rs: its look,
     /// whether it fires, its crouch, a dodge to start)
     Frame(cover::Frame),
-    /// the attack goal failed (#385): its end, and the personality's EVT_ENEMY_SEEN entry drawn again
-    /// (FUN_000377b0's pop: the goal's own event popped, FUN_000230d0 at 0x379ae, the target pick run
-    /// and the queue taken at once, 0x37e3d-0x37e73; the demo's draw comes the next frame). ATTACK_VARY
-    /// at its home area's edge with the target outward, and the pursuit over (the target found again);
-    /// the target beyond the held gun's reach and not approachable, EVT_DEBUG1 (93) posted (#453); it
+    /// the attack goal failed (#385), or REPOSITION or PURSUE is over: its end, and the heap's front
+    /// taken (FUN_000377b0's pop: the goal's own event popped, FUN_000230d0 at 0x379ae, the target pick
+    /// run again when that event was EVT_ENEMY_SEEN and the queue taken at once, 0x37e3d-0x37e73; the
+    /// demo's take comes the next frame): the personality's EVT_ENEMY_SEEN entry drawn again while one is
+    /// queued, else the base goal (#547, play_brain.rs `think`). ATTACK_VARY at its home area's edge
+    /// with the target outward, REPOSITION at its point, PURSUE done or its start refused again; the
+    /// target beyond the held gun's reach and not approachable, EVT_DEBUG1 (93) posted (#453); it
     /// stands this frame
     Failed,
 }
 
 /// One frame of `m`'s fight, the attack goal `goal` against `foe` (its target), over the level's
 /// points `g` (None: the test map's floor, where the approach walks straight at the target, the
-/// demo's): GOAL_PURSUE when `pursue` and the target is lost, else the attack goal's approach (see
-/// the module notes), and past the approach ATTACK_VARY's behaviours (play_vary.rs, `vx` what they
-/// read of the character). `standoff` and `near` are FUN_00023e40's and FUN_00023da0's; `leash` the
-/// home area's. What it comes to (`Act`): the approach and the pursuit walk holding fire, ATTACK_VARY's
-/// moves walk firing, the rest stands.
+/// demo's): GOAL_REPOSITION_LOS_TO_TGT or GOAL_PURSUE while one runs (the goal the target pick's
+/// EVT_TGT_LOST_SIGHT or EVT_SHOT_BLOCKAGE drew, `draw_lost`: `foe` is its contact then, and `goal` is
+/// none), else the attack goal's approach (see the module notes), and past the approach ATTACK_VARY's
+/// behaviours (play_vary.rs, `vx` what they read of the character). `standoff` and `near` are
+/// FUN_00023e40's and FUN_00023da0's; `leash` the home area's. What it comes to (`Act`): the approach
+/// and the pursuit walk holding fire, ATTACK_VARY's moves walk firing, the rest stands. (The lost
+/// target's events are the target pick's since #547, play_brain.rs `pick`: FUN_0002e330 runs from
+/// FUN_0004a780.)
 #[allow(clippy::too_many_arguments)]
-pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, pursue: bool, leash: &Leash, standoff: f32, near: f32, label: &str, vx: &vary::Ctx,
-             dt: f32) -> Act {
+pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, leash: &Leash, standoff: f32, near: f32, label: &str, vx: &vary::Ctx, dt: f32)
+             -> Act {
     let mut g = g;
     // GOAL_ATTACK_MOLOTOV (#374, play_special_goals.rs): its own route walk and toggle, not the attack goals'
     // approach (no stand-off, no fire, no pursuit: FUN_000370b0 is not FUN_0002e9c0)
@@ -1164,64 +1193,22 @@ pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, pursue:
     if goal == special_goals::GOAL_ATTACK_MOLOTOV && special_goals::has_molotov_skill(m) {
         return if special_goals::molotov(m, g, foe, leash, label, dt) { Act::Walks } else { Act::Stands };
     }
-    // (the target's entry's +0x28: how long the world's sight ray between the two characters'
-    // points has met something, whichever way the character faces; the same ray as
-    // `Sensor::scan`'s, FUN_0004cfd0 between the FUN_0004cea0 points)
-    let ray_clear = brain::line_of_sight(brain::ray_point(m), foe.head);
     let gs = &mut m.goals;
     gs.unreachable = (gs.unreachable - dt).max(0.0);
-    gs.seen_for = if m.sensor.seen_now() { gs.seen_for + dt } else { 0.0 };
-    gs.no_ray = if ray_clear { 0.0 } else { gs.no_ray + dt };
     let d = foe.at.distance(m.position);
     m.goals.foe = Some((foe.who, d));
     let log = log_on();
-    // the target lost from sight (FUN_0002e330: no clear ray for T s posts EVT_TGT_LOST_SIGHT, whose
-    // draw is GOAL_REPOSITION_LOS_TO_TGT, else GOAL_PURSUE: T is LOST_SIGHT, or QUICK_SIGHT for a target
-    // in cover or dodging, `brain::sight_time`); tried again once it's in sight
-    let lost = m.goals.no_ray >= brain::sight_time(foe.quick);
-    // EVT_SHOT_BLOCKAGE (0x21, the same function): the ray not blocked as long as that (so not a
-    // lost target), the target not raising its gun (FUN_00054920), and its contact's muzzle line
-    // blocked past T (+0x38, `Sensor::blocked`: the attack check has refused with reason 4
-    // all that time). Posted on the first frame of the spell, in the goals FUN_0002e330 runs in
-    // (`SHOT_BLOCKAGE_GOALS`; T as the lost one's, `Sensor::shot_blocked`). The target pick gives
-    // it up as a lost one (play_brain.rs `sense`); `default`'s draw is REPOSITION_LOS_TO_TGT 1 :
-    // GOAL_PURSUE 0, as for the lost one (#385: the reposition's start refused, GOAL_PURSUE)
-    let blockage = shot_blockage(goal, lost, &foe);
-    let posted = blockage && !m.goals.blockage;
-    m.goals.blockage = blockage;
-    if posted && log {
-        println!("t={:.2} brain {label}: EVT_SHOT_BLOCKAGE: its muzzle line to {:?} blocked {:.1} s, the ray {:.1} s (FUN_0002e330){}", m.sim_time, foe.who,
-                 foe.blocked, m.goals.no_ray, if pursue { ": its draw (REPOSITION_LOS_TO_TGT, else GOAL_PURSUE)" } else { "" });
-    }
-    if !lost && foe.unseen < brain::LOST_SIGHT && m.goals.pursuit == Pursuit::Tried {
-        m.goals.pursuit = Pursuit::Off;
-    }
-    if pursue && (lost || posted) && m.goals.pursuit == Pursuit::Off {
-        m.router.stop = None;
-        // (the event's draw, #385: `default`'s GOAL_REPOSITION_LOS_TO_TGT 1 before GOAL_PURSUE 0; the
-        // reposition's start refused, struck out, FUN_00054bc0, and the pursuit drawn)
-        let event = if lost { EVT_TGT_LOST_SIGHT } else { EVT_SHOT_BLOCKAGE };
-        let u = m.unit();
-        let first = vx.game.personality_entry(vx.personality, event).and_then(|e| e.draw(u, &[]));
-        let repositioned = first == Some(GOAL_REPOSITION_LOS_TO_TGT) && g.as_deref_mut().is_some_and(|g| reposition_start(m, g, &foe, label));
-        m.goals.pursuit = if repositioned {
-            Pursuit::Reposition
-        } else if pursue_start(m, g.as_deref_mut(), &foe, leash, label) {
-            Pursuit::On
-        } else {
-            Pursuit::Tried
-        };
-    }
     if m.goals.pursuit == Pursuit::Reposition {
         return reposition_walk(m, g, &foe, label, dt);
     }
     if m.goals.pursuit == Pursuit::On {
-        // (done as soon as a contact is seen, 0x2c886-0x2c90b. The target entry had gone, so the attack
-        // goal had failed: EVT_ENEMY_SEEN draws it again now, and its start runs, DEBUG1's cover test
-        // with it; #385, answers-385 §2.2)
-        if m.goals.seen_for >= PURSUE_SEEN {
+        // (done once a contact entry's ray and muzzle line have both been clear PURSUE_SEEN s, 0x2c886-0x2c8c3: the
+        // pick's post ends it first for a contact that was ever seen, as both bits set make it take that one back
+        // (#547, play_brain.rs `pick`); this end is one never seen, told of. Either way the heap's front is taken:
+        // EVT_ENEMY_SEEN's attack goal while one is queued, else the base goal)
+        if m.sensor.clear_for(PURSUE_SEEN) {
             if log {
-                println!("t={:.2} brain {label}: GOAL_PURSUE done: a contact seen: its attack goal drawn again", m.sim_time);
+                println!("t={:.2} brain {label}: GOAL_PURSUE done: a contact's ray and muzzle line clear {PURSUE_SEEN} s (FUN_0002c730)", m.sim_time);
             }
             m.goals.pursuit = Pursuit::Off;
             if let Some(g) = g.as_deref_mut() {
@@ -1229,7 +1216,7 @@ pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, pursue:
             }
             return Act::Failed;
         }
-        return if pursue_walk(m, g, &foe, leash, label, dt) { Act::Walks } else { Act::Stands };
+        return if pursue_walk(m, g, &foe, leash, label, dt) { Act::Walks } else { Act::Failed };
     }
     let Some(clamp) = approaches(goal) else {
         m.router.stop = None;
@@ -1401,9 +1388,10 @@ pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, pursue:
 /// point whose muzzle line is still blocked is taken, and an attack goal whose approach then walks the
 /// character back to its stop (26.25 m, FUN_0002d710's state 1) loops (#452: e34's Heavies on their
 /// ledge, `viewer/docs/brain/vary.md` "REPOSITION can loop"). The game's pick does the same, so the point
-/// isn't made smarter here; but the game draws the attack goal again only once its target pick takes the
-/// contact back (a clear ray and muzzle line at a pair-table test: FUN_0004ab70, FUN_0004a860), which
-/// `reposition_walk` doesn't wait for (#547).
+/// isn't made smarter here; the attack goal is drawn again only once the target pick takes the contact
+/// back (a clear ray and muzzle line: FUN_0004ab70, FUN_0004a860's EVT_ENEMY_SEEN, #547), so a point whose
+/// line never clears holds the character there with no target (`reposition_walk`). The look the walk
+/// keeps is taken here (`Goals::look`: the way to the target across, as the attack goal last set it).
 fn reposition_start(m: &mut Player, g: &mut Graph, foe: &Foe, label: &str) -> bool {
     let Some(own) = m.router.own.point.filter(|&p| (p as usize) < g.nodes.len()) else { return false };
     let hips = missile::root_point(m);
@@ -1426,27 +1414,30 @@ fn reposition_start(m: &mut Player, g: &mut Graph, foe: &Foe, label: &str) -> bo
     }
     routes::stop(m, g);
     routes::start(m, g, vec![Entry { at, point: Some(p) }], "GOAL_REPOSITION_LOS_TO_TGT");
+    m.goals.look = Vec3::new(foe.at.x - m.position.x, 0.0, foe.at.z - m.position.z).normalize_or_zero();
     true
 }
 
-/// GOAL_REPOSITION_LOS_TO_TGT's update (FUN_0002a870) for `m`: the look on the target (brain+0x488, the
-/// way to it across), the route walked at REPOSITION_RADIUS (FUN_00026d80), steered and moved at a run
-/// facing the target (`go_facing`: the motion picked against the look); no attack check, so no fire.
-/// At the route's end it is done (2: the record's +0x88 bit 1, the route reset; its end 0x45f70
-/// resets the route and the look): the attack goal is drawn again (`Act::Failed`), as take01 and take02
-/// show it (todo/385-vary-stand: goal 110 for 0.5-0.6 s and 0.5 m, then ATTACK_COVER, the ledge Ugly's
-/// first draw), the target having been given up with the event (play_brain.rs `sense`). The redraw is
-/// unconditional here; the game's waits for its target pick to take the contact back (a clear ray and
-/// muzzle line at a pair-table test: FUN_0004ab70, FUN_0004a860's EVT_ENEMY_SEEN), which `sense` doesn't
-/// model (it always has a target): a known divergence, #547 (from #452), `viewer/docs/brain/vary.md`
-/// "REPOSITION can loop".
+/// GOAL_REPOSITION_LOS_TO_TGT's update (FUN_0002a870) for `m`, walking from its contact `foe`'s give-up:
+/// the look (brain+0x488) is set toward the brain's target only while it has one (FUN_00049ca0 at
+/// 0x2a88e), and the give-up has left it none (a target taken back ends the goal, #547), so the walk
+/// keeps the look it had (`Goals::look`); the route walked at REPOSITION_RADIUS (FUN_00026d80), steered
+/// and moved at a run facing along that look (`go_facing`: the motion picked against it); no attack
+/// check, so no fire. At the route's end it is done (2: the record's +0x88 bit 1, the route reset; its
+/// end 0x45f70 resets the route and the look) and its event popped: the heap's front is taken
+/// (`Act::Failed`), the attack goal again only when the target pick has posted a fresh EVT_ENEMY_SEEN
+/// meanwhile (its post deletes the event, so REPOSITION ends with it as soon as the line clears:
+/// play_brain.rs `think`), else the base goal, which holds the character there with no target while
+/// the line stays cut (#547). take01 and take02 of todo/385-vary-stand show goal 110 for 0.5-0.6 s and
+/// 0.5 m, then ATTACK_COVER, the ledge Ugly's first draw.
 fn reposition_walk(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, label: &str, dt: f32) -> Act {
-    let look = Vec3::new(foe.at.x - m.position.x, 0.0, foe.at.z - m.position.z).normalize_or_zero();
+    let look = m.goals.look;
     if let Some(g) = g {
         if m.router.walking() {
             let s = routes::step(m, g, REPOSITION_RADIUS, REPOSITION_RADIUS);
             if s.walking {
-                go_facing(m, Some(&*g), s.target, Move::held(REPOSITION_MODE), Some(foe.at), true, dt);
+                let face = (look.length_squared() > 1e-6).then(|| m.position + look * REPOSITION_LOOK);
+                go_facing(m, Some(&*g), s.target, Move::held(REPOSITION_MODE), face, true, dt);
                 return Act::WalksFiring(vary::WalkFire { look, angle: 0.0, fire: false });
             }
         }
@@ -1454,15 +1445,60 @@ fn reposition_walk(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, label: &str
     }
     if log_on() {
         // (#452: the point was picked for its sight ray alone, FUN_0002a110 tests no muzzle line, so what
-        // the pick left is printed: how far the target is, since the attack goal drawn next starts with
-        // the approach whatever the distance (FUN_0002c9d0) and walks the character back to its stop
-        // (26.25 m), and the muzzle-blocked clock (+0x38, 0 on a frame the line is clear; where the line
-        // grazes a bump it flickers, so this one frame is a sample of it, not its state)
-        println!("t={:.2} brain {label}: GOAL_REPOSITION_LOS_TO_TGT done at ({:.1}, {:.1}), {:.1} m from its target, its muzzle-blocked clock {:.1} s: its attack goal drawn again",
+        // the pick left is printed: how far the target is, since the attack goal drawn when the pick takes it
+        // back starts with the approach whatever the distance (FUN_0002c9d0) and walks the character back to
+        // its stop (26.25 m), and the muzzle-blocked clock (+0x38, 0 on a frame the line is clear; where the
+        // line grazes a bump it flickers, so this one frame is a sample of it, not its state)
+        println!("t={:.2} brain {label}: GOAL_REPOSITION_LOS_TO_TGT done at ({:.1}, {:.1}), {:.1} m from its target, its muzzle-blocked clock {:.1} s: its event \
+                  popped, the heap's front taken (the base goal, no EVT_ENEMY_SEEN being queued)",
                  m.sim_time, m.position.x, m.position.z, foe.at.distance(m.position), foe.blocked);
     }
     m.goals.pursuit = Pursuit::Off;
     Act::Failed
+}
+
+/// How far ahead along REPOSITION's look (m) the demo's facing point is put for `go_facing`, which
+/// turns toward a point: any distance gives the same way; the demo's.
+const REPOSITION_LOOK: f32 = 10.0;
+
+/// The goal machine takes the target pick's EVT_TGT_LOST_SIGHT (7) or EVT_SHOT_BLOCKAGE (0x21), `event`,
+/// about `foe` (FUN_0002e330's post from the give-up, play_brain.rs `pick`, #547): `default`'s 17.5 and
+/// 17.4 are under EVT_ENEMY_SEEN's 18, which the give-up has just deleted, so the event is the heap's
+/// front. Its entry's draw (FUN_00054c40, `u` the draw: `default`'s GOAL_REPOSITION_LOS_TO_TGT 1 :
+/// GOAL_PURSUE 0), a goal whose start refuses struck out and the draw made again (FUN_00054bc0, with the
+/// same `u` as `draw_attack`'s); a goal the demo doesn't run, or every goal refused, or no entry
+/// (FUN_0003dbb0 queues it at 1e-7 with no goal), and nothing runs from it: the goal machine takes the
+/// front after it, the base goal (play_brain.rs `think`). Whether REPOSITION or PURSUE started.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_lost(m: &mut Player, g: Option<&mut Graph>, game: &Game, personality: u32, event: i64, foe: &Foe, leash: &Leash, label: &str) -> bool {
+    let mut g = g;
+    let log = log_on();
+    let Some(e) = game.personality_entry(personality, event) else {
+        if log {
+            println!("t={:.2} brain {label}: event {event} has no entry in personality h_{personality:08x}: nothing drawn (FUN_0003dbb0)", m.sim_time);
+        }
+        return false;
+    };
+    let u = m.unit();
+    let mut out = vec![];
+    while let Some(goal) = e.draw(u, &out) {
+        let started = match goal {
+            GOAL_REPOSITION_LOS_TO_TGT => g.as_deref_mut().is_some_and(|g| reposition_start(m, g, foe, label)),
+            GOAL_PURSUE => pursue_start(m, g.as_deref_mut(), foe, leash, label),
+            _ => false,
+        };
+        if started {
+            m.router.stop = None;
+            m.goals.pursuit = if goal == GOAL_PURSUE { Pursuit::On } else { Pursuit::Reposition };
+            m.goals.chase = Some((foe.who, event));
+            return true;
+        }
+        out.push(goal);
+    }
+    if log {
+        println!("t={:.2} brain {label}: event {event}'s draw {:?} all refused (FUN_00054bc0): the event dropped", m.sim_time, e.goals);
+    }
+    false
 }
 
 /// FUN_0002e800 for `m`'s approach to `foe`: a route to its place (its own point) found within the
@@ -1528,7 +1564,8 @@ pub fn pursue_start(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, leash: &Le
 /// GOAL_PURSUE's update (FUN_0002c730, state 2): the route walked at 2 m; at its end the start again
 /// (a fresh route to where the target is now), which refused ends the goal (it fails, 0); moved at
 /// the dash (`go`, FUN_0004d970 mode 4 with both its last arguments), the gun raised. True while it
-/// walks (held to a stand by the pace level or not).
+/// walks (held to a stand by the pace level or not); false when the start again refused (`fight`'s
+/// `Act::Failed`: its event popped and the heap's front taken, #547).
 fn pursue_walk(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, leash: &Leash, label: &str, dt: f32) -> bool {
     let mut g = g;
     let target = match g.as_deref_mut() {
@@ -1536,7 +1573,8 @@ fn pursue_walk(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, leash: &Leash, 
             let mut s = routes::step(m, gr, nav::ARRIVE, nav::ARRIVE);
             if !s.walking {
                 if !pursue_start(m, Some(gr), foe, leash, label) {
-                    m.goals.pursuit = Pursuit::Tried;
+                    // (the start again refused: the goal fails, 0x2c855-0x2c86f, and its event is popped)
+                    m.goals.pursuit = Pursuit::Off;
                     stand(m);
                     return false;
                 }
@@ -1701,7 +1739,7 @@ pub fn npc_fight(m: &mut Player, game: &Game, everyone: &[follow::Lead], g: Opti
     let (standoff, near) = (standoff(m, game), near_bound(m, game));
     // (no brain to answer EVT_DEBUG1: its attack goals post and fail nothing, as before #453)
     let vx = vary::Ctx { hides: false, ..vary::ctx(m, game, personality, can_fire, &foe, &label) };
-    match fight(m, g, goal, foe, false, &Leash::default(), standoff, near, &label, &vx, dt) {
+    match fight(m, g, goal, foe, &Leash::default(), standoff, near, &label, &vx, dt) {
         Act::Walks => {
             // (its aim the way it goes while it moves: `npc_ai` turns its "camera" to `Npc::face`)
             if let Some(n) = m.npc.as_mut() {
@@ -1809,14 +1847,17 @@ mod tests {
     }
 
     /// #389's review: the attack goal erased under GOAL_ALERT takes its own state with it (the stuck
-    /// handling's ATTACK_GUARD, the lost-sight clock) and holds the fight, whose end `fight_over` still
-    /// clears (`fight_ended` runs it while `fight_held` is set and no attack goal is drawn).
+    /// handling's ATTACK_GUARD, a REPOSITION or PURSUE and its event) and holds the fight, whose end
+    /// `fight_over` still clears (`fight_ended` runs it while `fight_held` is set and no attack goal is
+    /// drawn).
     #[test]
     fn an_attack_erased_under_alert_holds_the_fight() {
-        let mut g = Goals { guard: 2.5, seen_for: 1.0, ..Goals::default() };
+        let mut g = Goals { guard: 2.5, pursuit: Pursuit::On, chase: Some((Who::Squad(0), EVT_TGT_LOST_SIGHT)), ..Goals::default() };
+        assert_eq!((g.chasing(), g.chase_event()), (Some(Who::Squad(0)), Some(EVT_TGT_LOST_SIGHT)));
         g.attack_erased();
         assert!(g.fight_held && g.attack.is_none(), "the fight held, no attack goal");
-        assert_eq!((g.guard, g.seen_for), (0.0, 0.0), "no ATTACK_GUARD or sight clock outlives it");
+        assert_eq!(g.guard, 0.0, "no ATTACK_GUARD outlives it");
+        assert!(!g.pursuing() && g.chasing().is_none() && g.chase_event().is_none(), "nor the pursuit and its event");
         g.fight_over();
         assert!(!g.fight_held, "the fight's end lets it go");
     }
@@ -1916,26 +1957,21 @@ mod tests {
         assert_eq!(approaches(43), None);
     }
 
-    /// FUN_0002e330's EVT_SHOT_BLOCKAGE (#244): in its goals only (ATTACK_COVER and
-    /// ATTACK_GUARD_CROUCH aren't among them), with the ray blocked no longer than T (a lost target
-    /// is EVT_TGT_LOST_SIGHT's), the target not raising its gun (FUN_00054920) and its muzzle line
-    /// blocked past T = 3.75 s, not at it; T is 1.5 s for a target whose own brain is in cover or
-    /// dodging (FUN_0002e2e0, #384's goals: `Foe::quick`).
+    /// FUN_0002e330's switch on the goal on top (#547; its clocks are play_brain.rs `lost_event`'s): its
+    /// five goals with nothing over them (ATTACK_COVER and ATTACK_GUARD_CROUCH aren't among them), the
+    /// stuck handling's ATTACK_GUARD over any attack goal, and none while REPOSITION or PURSUE runs or with
+    /// no attack goal.
     #[test]
-    fn shot_blockage_needs_the_clocks_and_the_goal() {
-        let foe = Foe { who: Who::Squad(0), at: Vec3::ZERO, point: None, head: Vec3::ZERO, hips: Vec3::ZERO, unseen: 0.0, blocked: 3.8, raising: false, quick: false,
-                        human: false };
-        assert!(!shot_blockage(GOAL_ATTACK, false, &Foe { blocked: 2.0, ..foe }), "2 s: not yet for a target in the open");
-        assert!(shot_blockage(GOAL_ATTACK, false, &Foe { blocked: 2.0, quick: true, ..foe }), "2 s: over T for one in cover");
-        assert!(!shot_blockage(GOAL_ATTACK, false, &Foe { blocked: 1.5, quick: true, ..foe }), "not at 1.5 s itself");
+    fn the_lost_target_events_need_the_goal() {
         for goal in [GOAL_ATTACK, GOAL_ATTACK_VARY, 14, 51, GOAL_DEBUG1] {
-            assert!(shot_blockage(goal, false, &foe), "goal {goal}");
+            assert!(Goals { attack: Some(goal), ..Goals::default() }.loses_sight(), "goal {goal}");
         }
-        assert!(!shot_blockage(GOAL_ATTACK_COVER, false, &foe), "ATTACK_COVER runs its own logic");
-        assert!(!shot_blockage(43, false, &foe), "ATTACK_GUARD_CROUCH too");
-        assert!(!shot_blockage(GOAL_ATTACK, true, &foe), "a lost target is the other event");
-        assert!(!shot_blockage(GOAL_ATTACK, false, &Foe { raising: true, ..foe }), "the target is raising its gun");
-        assert!(!shot_blockage(GOAL_ATTACK, false, &Foe { blocked: brain::LOST_SIGHT, ..foe }), "not at T itself");
-        assert!(shot_blockage(GOAL_ATTACK, false, &Foe { blocked: brain::LOST_SIGHT + 0.01, ..foe }), "just over T");
+        assert!(!Goals { attack: Some(GOAL_ATTACK_COVER), ..Goals::default() }.loses_sight(), "ATTACK_COVER runs its own logic");
+        assert!(!Goals { attack: Some(43), ..Goals::default() }.loses_sight(), "ATTACK_GUARD_CROUCH too");
+        assert!(Goals { attack: Some(43), guard: 1.0, ..Goals::default() }.loses_sight(), "the stuck handling's ATTACK_GUARD on top");
+        assert!(!Goals::default().loses_sight(), "a calm goal");
+        assert!(!Goals { pursuit: Pursuit::Reposition, ..Goals::default() }.loses_sight(), "REPOSITION");
+        assert!(!Goals { attack: Some(GOAL_ATTACK), toward: true, ..Goals::default() }.loses_sight(), "a walk home over the attack goal");
+        assert_eq!((lost_priority(EVT_TGT_LOST_SIGHT), lost_priority(EVT_SHOT_BLOCKAGE), lost_priority(EVT_ENEMY_SEEN)), (Some(17.5), Some(17.4), None));
     }
 }

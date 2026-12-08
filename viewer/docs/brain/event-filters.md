@@ -48,7 +48,7 @@ themselves messages, so each place that hands one an event also relays it (`alar
 | EVT_DAMAGED 13, then EVT_DAMAGE_LIGHT 14 / HEAVY 15 or EVT_DAMAGED_NO_ENEMIES 30, EVT_USER2 70 | a hit that didn't kill (`enemies::damaged`); a lethal hit, a frozen brain and a controlled character post none |
 | EVT_SHOT_AT 24 | a near miss (`brain::attacked`) |
 | EVT_FIRST_ENEMY_KNOWN 88 | the contact identified (`brain::first_known`, [alert.md](alert.md)) |
-| EVT_ENEMY_SEEN 4 | the frame a character that isn't the controlled one gets a target (`ai_events`: the stand-in for the target pick's post, FUN_0004a860 at 0x4aadd) |
+| EVT_ENEMY_SEEN 4 | a brain's target pick posting it (`brain::pick`, FUN_0004a860 at 0x4aadd: a target with no EVT_ENEMY_SEEN about it queued, at its first pick and at each one after a give-up or a switch; #547); for a character without a brain of the demo's (the squad's AI), the frame it gets a target (`ai_events`, the stand-in) |
 | EVT_HEALTH_PCT_75 / 50 / 25 (57 / 56 / 55) | a character's health falling under 75, 50 or 25 percent (`HEALTH_EVENTS`, [hints.md](../hints.md)) |
 
 Only a character the triggers know by name (the player, the squad, the spawn-triggers' copies) is heard. The throw's posts
@@ -243,9 +243,12 @@ BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TRIGGER_FIRE=h_
 * **The queue's pieces.** The throw's posts, the fallback's EVT_TGT_TOO_CLOSE and the cover goal's events aren't in `Heap`
   (nor relayed); a record whose event has no entry (the game queues it at 1e-7, FUN_0003dbb0) isn't in it either. Only the
   mode-0 personality table is read (FUN_0003a990 reads the brain's current mode's).
-* **EVT_ENEMY_SEEN** is relayed the frame a character's target goes from none to one, as the stub for 49 was; the game's target
-  pick posts it each time none is queued (FUN_0004a860 at 0x4aadd), so a trigger enabled while a character already has its
-  target hears it only at the next new one. The brain-less squad and the test map's NPCs aren't read by a filter (no brain).
+* **EVT_ENEMY_SEEN** is relayed at each of a brain's posts since #547 (`brain::pick`: FUN_0004a860 posts it whenever its target
+  has none queued about it, so after a give-up and at a switch of target too, not only at the first sighting; and a target is
+  taken only with its ray and muzzle line clear, so the post can come later than the sighting). A trigger enabled while a
+  character already has its target hears it only at the next post. For the squad's AI, which has no brain of the demo's, it
+  is still the stand-in: the frame its target goes from none to one. The brain-less squad and the test map's NPCs aren't
+  read by a filter (no brain).
 * **EVT_FIRST_ENEMY_SEEN (23)** is never relayed. The brain sends it to itself once a life (brain+0x3c4 bit 4) at the first
   EVT_ENEMY_SEEN it takes (0x3e4a4-0x3e4d0, in the handler's case for event 4). Four event-triggers listen for it, with no filter:
   m03_c's h_070f273c, m05_b's h_e55fe196, and m09_a's h_f4a2ddb4 and h_14d60753. They never fire in the demo.

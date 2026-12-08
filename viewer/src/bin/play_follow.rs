@@ -214,7 +214,7 @@ impl Follow {
 /// The leader as the follow reads him (FUN_00020b10's leader record): who, where (his node's
 /// position), his own world point (FUN_0011dfa0's place) and how he moves (`class`). The frame's
 /// list of them is also the list of every character the attack goals look at (`goals::Foe`), so it
-/// carries the point a hostile's sight ray ends at too (`head`).
+/// carries the point a hostile's sight ray ends at too (`head`, which the cover goals read).
 #[derive(Clone, Copy, Debug)]
 pub struct Lead {
     pub who: Who,
@@ -222,17 +222,11 @@ pub struct Lead {
     pub point: Option<u32>,
     pub class: i32,
     /// his point for the world's sight ray (FUN_0004cea0, `brain::ray_point`): where the ray an
-    /// enemy casts at him ends, which the attack goals' lost-sight clock reads (`goals::fight`)
+    /// enemy casts at him ends, which the cover goals' contacts carry (play_brain.rs `cover_ctx`)
     pub head: Vec3,
     /// his node position, the hips (his vtable +0x40, `missile::root_point`): what FUN_0004cbc0's
     /// clear line ends at (ATTACK_VARY's moves, play_vary.rs, #385)
     pub hips: Vec3,
-    /// his gun is being raised: his ready timer char+0x7dc is over 4.0 (`FireState::raising`),
-    /// which FUN_00054920 reads on a contact to hold an EVT_SHOT_BLOCKAGE back (`goals::fight`)
-    pub raising: bool,
-    /// his brain is in a goal that shortens an enemy's FUN_0002e330 clocks to 1.5 s (FUN_0002e2e0,
-    /// `brain::quick`: in cover, stunned, knocked down, dodging)
-    pub quick: bool,
     /// a human controls him (FUN_00112800: the player's character): the sense step's
     /// EVT_TGT_ENTRENCHED test takes the own world point of a human target (FUN_00044560 at 0x445b7,
     /// play_throw.rs)
@@ -247,8 +241,8 @@ pub struct Lead {
 impl Lead {
     /// `u` as a leader.
     pub fn of(u: &Player) -> Lead {
-        Lead { who: u.who(), at: u.position, point: u.router.own.point, class: class(u), head: brain::ray_point(u), hips: missile::root_point(u), raising: u.fire_state.raising(),
-               quick: brain::quick(u), human: u.controlled, team: u.team, alive: !u.dead && !u.absent }
+        Lead { who: u.who(), at: u.position, point: u.router.own.point, class: class(u), head: brain::ray_point(u), hips: missile::root_point(u),
+               human: u.controlled, team: u.team, alive: !u.dead && !u.absent }
     }
 }
 
@@ -946,7 +940,7 @@ mod tests {
 
     /// The leader standing at `at` on point `point`.
     fn leader(at: Vec3, point: Option<u32>) -> Lead {
-        Lead { who: Who::Squad(3), at, point, class: 1, head: at, hips: at, raising: false, quick: false, human: false, team: 0, alive: true }
+        Lead { who: Who::Squad(3), at, point, class: 1, head: at, hips: at, human: false, team: 0, alive: true }
     }
 
     /// `has_run` (play_script_walk.rs `follow_ran` asks, #499): false until the goal's update has started

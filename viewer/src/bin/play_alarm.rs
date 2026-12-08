@@ -387,22 +387,26 @@ const EVT_PAST_HOME_AREA: i64 = 84;
 
 /// The events the rest of the brain holds in its heap besides the calls' queue, each with its priority: GOAL_ALERT's
 /// EVT_FIRST_ENEMY_KNOWN while it runs or waits to be taken (`alert`: h_e399930f's 26, #389, play_alert.rs `holds`),
-/// PATH_TOWARD_HOME's EVT_PAST_HOME_AREA (84, 20.19), the fight's EVT_ENEMY_SEEN (4, 18: "constantly updated to be pri 18
-/// if sight is kept"), a walk home's EVT_RETURN_HOME (31, 1.5), and always EVT_BASE's (3, 1.0): the `default` entries. The
-/// highest is `outrank`; what a level script's filter reads of the brain (#450, play_event_filter.rs) is all of them.
+/// PATH_TOWARD_HOME's EVT_PAST_HOME_AREA (84, 20.19), the fight's event (`fight`): the target pick's EVT_ENEMY_SEEN (4, 18:
+/// "constantly updated to be pri 18 if sight is kept"), or after its give-up the EVT_TGT_LOST_SIGHT (7, 17.5) or
+/// EVT_SHOT_BLOCKAGE (0x21, 17.4) a REPOSITION or PURSUE runs on (#547, play_brain.rs `pick`: one at a time, as each
+/// deletes the others), a walk home's EVT_RETURN_HOME (31, 1.5), and always EVT_BASE's (3, 1.0): the `default` entries.
+/// The highest is `outrank`; what a level script's filter reads of the brain (#450, play_event_filter.rs) is all of them.
 ///
 /// The numbers are `default`'s, which the personalities the demo's brains run inherit. Four personalities of personality.xml,
 /// h_fe5891f4, h_e4c8ead4 (a child of the first), h_0e14e1d0 and h_e2a70520, have one entry of their own, EVT_BASE at 14, and
 /// none for EVT_ENEMY_SEEN 4, 20, 48 or 49 (their parent h_176f6cd1 isn't defined): no character of the decoded data names
 /// them, and a script's filter or exit event on 4, 20, 48 or 49 reads -1 for them and fails, so the 1.0 here is read by none of
 /// them (the call queue's `outrank` would be 14 for one).
-pub fn rest(alert: Option<f32>, past_home: bool, fighting: bool, go_home: bool) -> Vec<(i64, f32)> {
+pub fn rest(alert: Option<f32>, past_home: bool, fight: Option<i64>, go_home: bool) -> Vec<(i64, f32)> {
     let mut held = vec![(EVT_BASE, 1.0)];
     if go_home {
         held.push((EVT_RETURN_HOME, 1.5));
     }
-    if fighting {
-        held.push((goals::EVT_ENEMY_SEEN, 18.0));
+    match fight {
+        Some(goals::EVT_ENEMY_SEEN) => held.push((goals::EVT_ENEMY_SEEN, 18.0)),
+        Some(e) => held.extend(goals::lost_priority(e).map(|p| (e, p))),
+        None => {}
     }
     if past_home {
         held.push((EVT_PAST_HOME_AREA, 20.19));
@@ -414,14 +418,14 @@ pub fn rest(alert: Option<f32>, past_home: bool, fighting: bool, go_home: bool) 
 }
 
 /// The priority of the highest event the rest of the brain holds queued, for `run`'s `outrank` (`rest`'s highest).
-pub fn outrank(alert: Option<f32>, past_home: bool, fighting: bool, go_home: bool) -> f32 {
-    rest(alert, past_home, fighting, go_home).iter().fold(0.0, |top, r| top.max(r.1))
+pub fn outrank(alert: Option<f32>, past_home: bool, fight: Option<i64>, go_home: bool) -> f32 {
+    rest(alert, past_home, fight, go_home).iter().fold(0.0, |top, r| top.max(r.1))
 }
 
 /// Keeps what the rest of the brain holds as `think` sees it this step (`rest`), for a level script's filter to read
 /// (`held`).
-pub fn note_rest(m: &mut Player, alert: Option<f32>, past_home: bool, fighting: bool, go_home: bool) {
-    m.goals.alarm.rest = rest(alert, past_home, fighting, go_home);
+pub fn note_rest(m: &mut Player, alert: Option<f32>, past_home: bool, fight: Option<i64>, go_home: bool) {
+    m.goals.alarm.rest = rest(alert, past_home, fight, go_home);
 }
 
 /// The events `u`'s brain's heap holds as the demo keeps them, with their priorities (the brain's personality's entries,
@@ -1266,18 +1270,22 @@ mod tests {
 
     /// What the rest of the brain holds (the `default` entries): EVT_BASE always, and the walk home's, the fight's,
     /// PATH_TOWARD_HOME's and GOAL_ALERT's events with their priorities; `outrank` is the highest of them (what it was before
-    /// #450 listed them: 1, 1.5, 18, 20.19, GOAL_ALERT's own).
+    /// #450 listed them: 1, 1.5, 18, 20.19, GOAL_ALERT's own). The fight's is the pick's EVT_ENEMY_SEEN, or the lost target's
+    /// event a REPOSITION or PURSUE runs on after the give-up (#547).
     #[test]
     fn the_rest_of_the_brain_is_listed_with_its_priorities() {
-        assert_eq!(rest(None, false, false, false), vec![(EVT_BASE, 1.0)]);
-        assert_eq!(rest(None, false, false, true), vec![(EVT_BASE, 1.0), (EVT_RETURN_HOME, 1.5)]);
-        assert_eq!(rest(None, false, true, false), vec![(EVT_BASE, 1.0), (goals::EVT_ENEMY_SEEN, 18.0)]);
-        assert_eq!(rest(Some(26.0), true, true, true).len(), 5);
-        assert_eq!(outrank(None, false, false, false), 1.0);
-        assert_eq!(outrank(None, false, false, true), 1.5);
-        assert_eq!(outrank(None, false, true, true), 18.0);
-        assert_eq!(outrank(None, true, true, true), 20.19);
-        assert_eq!(outrank(Some(26.0), false, false, false), 26.0);
+        let seen = Some(goals::EVT_ENEMY_SEEN);
+        assert_eq!(rest(None, false, None, false), vec![(EVT_BASE, 1.0)]);
+        assert_eq!(rest(None, false, None, true), vec![(EVT_BASE, 1.0), (EVT_RETURN_HOME, 1.5)]);
+        assert_eq!(rest(None, false, seen, false), vec![(EVT_BASE, 1.0), (goals::EVT_ENEMY_SEEN, 18.0)]);
+        assert_eq!(rest(None, false, Some(goals::EVT_TGT_LOST_SIGHT), false), vec![(EVT_BASE, 1.0), (goals::EVT_TGT_LOST_SIGHT, 17.5)]);
+        assert_eq!(rest(Some(26.0), true, seen, true).len(), 5);
+        assert_eq!(outrank(None, false, None, false), 1.0);
+        assert_eq!(outrank(None, false, None, true), 1.5);
+        assert_eq!(outrank(None, false, seen, true), 18.0);
+        assert_eq!(outrank(None, false, Some(goals::EVT_SHOT_BLOCKAGE), true), 17.4);
+        assert_eq!(outrank(None, true, seen, true), 20.19);
+        assert_eq!(outrank(Some(26.0), false, None, false), 26.0);
     }
 
     /// The brain's handler hands each message to the event-triggers as it takes it (0x3dd57-0x3dd80): a heard noise is
@@ -1350,10 +1358,11 @@ mod tests {
     /// it the rest as before.
     #[test]
     fn alert_outranks_the_fight_and_the_walk_home() {
-        assert_eq!(outrank(None, true, true, true), 20.19);
-        assert_eq!(outrank(None, false, true, false), 18.0);
-        assert_eq!(outrank(Some(26.0), true, true, false), 26.0);
-        assert_eq!(outrank(Some(26.0), false, false, false), 26.0);
+        let seen = Some(goals::EVT_ENEMY_SEEN);
+        assert_eq!(outrank(None, true, seen, true), 20.19);
+        assert_eq!(outrank(None, false, seen, false), 18.0);
+        assert_eq!(outrank(Some(26.0), true, seen, false), 26.0);
+        assert_eq!(outrank(Some(26.0), false, None, false), 26.0);
     }
 
     /// GOAL_ALERT's state-2 post carries a bare position (FUN_00023a80): no point for GOAL_INVESTIGATE (FUN_000329f0

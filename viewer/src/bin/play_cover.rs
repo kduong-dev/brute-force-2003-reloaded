@@ -1545,8 +1545,9 @@ pub fn profiles(player: &Player, squad: &[Player], game: &Game, n: i64, sight: &
 
 /// FUN_0004a3a0(brain, `u`, `d`): `u`'s threat as the brain of `me` sees it at `d` m (see the
 /// constants): by its gun within its reach, the gun's blast, its accuracy max and bullet, x1.5 when
-/// its target is `me`, then by the distance. 0 for one dead.
-fn threat(u: &Profile, me: Who, d: f32) -> f32 {
+/// its target is `me`, then by the distance. 0 for one dead. The squad type's target pick reads it
+/// too (0x49a70, play_brain.rs `pick`, #547).
+pub(super) fn threat(u: &Profile, me: Who, d: f32) -> f32 {
     if !u.alive {
         return 0.0;
     }
