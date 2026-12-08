@@ -113,7 +113,7 @@
 //! and GOAL_ATTACK_GUARD on a turret) is play_turret_contacts.rs's (#540), which reads `pair_bits` after the
 //! turrets' update.
 //!
-//! Not here: FUN_002299b0 (waking the enemies while a player runs a turret not yet on his team), Y (#479),
+//! Not here: FUN_002299b0 (waking the enemies while a player runs a turret not yet on his team),
 //! the sound of the shots (play_turret_gun.rs), and the pair table of the characters among themselves (the
 //! brains' own approximations, play_brain.rs `scan`).
 //!
@@ -642,7 +642,7 @@ fn drive(mut commands: Commands, time: Res<Time>, turrets: Res<Turrets>, setting
 /// 5), and the watch rows (BF_TURRET_LOG=3).
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn aim_fire(time: Res<Time>, turrets: Res<Turrets>, settings: Res<AiSettings>, game: Res<GameData>, player: Res<Player>, squad: Res<Squad>,
-            mut list: Query<(&Turret, &TurretHinges, &Transform, &TurretAim, &mut TurretAi)>) {
+            ctl: Res<turret_control::TurretControl>, mut list: Query<(&Turret, &TurretHinges, &Transform, &TurretAim, &mut TurretAi)>) {
     let dt = frame_dt(&time);
     if paused() || dt <= 0.0 || list.is_empty() {
         return;
@@ -674,9 +674,11 @@ fn aim_fire(time: Res<Time>, turrets: Res<Turrets>, settings: Res<AiSettings>, g
                 at.unwrap_or(barrel)
             });
             let (ayaw, apit) = dir.map_or((f32::NAN, f32::NAN), |d| (d.x.atan2(d.z).to_degrees(), d.y.clamp(-1.0, 1.0).asin().to_degrees()));
-            println!("t {now:.2}: turret h_{:08x} tfl {tfl:02x} team {} tgt {} jy {:.3} jp {:.3} wy {:.3} wp {:.3} ayaw {ayaw:.3} apit {apit:.3} muz {} cd {:.3} acc {:.2}",
+            // (the session's controller columns for the turret a player runs: Y's `ctlkt`, `rp` and `cnt`, #479)
+            println!("t {now:.2}: turret h_{:08x} tfl {tfl:02x} team {} tgt {} jy {:.3} jp {:.3} wy {:.3} wp {:.3} ayaw {ayaw:.3} apit {apit:.3} muz {} cd {:.3} acc {:.2}{}",
                      t.name, t.team, ai.target.map_or("0".to_string(), |w| who_name(w, &game.0).replace(' ', "_")), hinges.yaw.to_degrees(), hinges.pitch.to_degrees(),
-                     aim.yaw.to_degrees(), aim.pitch.to_degrees(), ai.gun.muzzle(), ai.gun.cooldown(), ai.gun.accuracy());
+                     aim.yaw.to_degrees(), aim.pitch.to_degrees(), ai.gun.muzzle(), ai.gun.cooldown(), ai.gun.accuracy(),
+                     super::turret_reprogram::watch_columns(&ctl, t.name));
         }
     }
 }

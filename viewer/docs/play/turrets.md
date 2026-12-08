@@ -310,8 +310,8 @@ over the turret with the clock stopped (take33), as anywhere.
 **Not here:**
 * the aim and the fire, the auto zoom, and the turret going to the player's team on its first shot:
   Turrets 3 below (#477), with the turn back to rest after a session (take18);
-* the banner of the reprogram (#479); the rest of the turret's HUD (the rings and the prompts) is Turrets 4 below (#478);
-* Y's reprogram and the self-destruct (#479);
+* the rest of the turret's HUD (the rings and the prompts) is Turrets 4 below (#478), and the banner of the reprogram is Turrets 5's (#479);
+* Y's reprogram and the self-destruct: Turrets 5 below (#479);
 * the turret's own AI, which the take-over turns off and the end back on: Turrets 6 (#480);
 * what the squad does meanwhile;
 * a body the follow camera had faded (the cover rule, `step_alpha`) when the player takes the
@@ -740,7 +740,7 @@ green line with a blue head (a blue dot, end on, at zoom 3).
 
 **Not here:**
 * the turret's HUD, its reticle rings, the stick values they move by and the prompts: Turrets 4 below (#478), which reads the gunner's stick values;
-* Y's reprogram and the self-destruct (#479);
+* Y's reprogram and the self-destruct: Turrets 5 below (#479);
 * the turret's own AI, its targets and its fire (Turrets 6, #480), and the AI's reactions to the turret's
   shots passing them (play.rs reads only the characters' shots);
 * the weapon's own fire sounds (h_e33f08b8: e05's h_01f4cb8d is in no sound library; m03_b's, m09's
@@ -849,13 +849,14 @@ Test hooks (the times are the controlled character's sim time, s; the others are
 * `BF_TURRET_LOG=1` also logs the HUD made (the rings, the line widths and places) and its fade-out
   starting; `=2` its alpha, byte and smoothed sticks every frame.
 * `BF_TEST_TURRET_TEAM=<team>` puts the turret on that team as the player takes it over (the kept team
-  too), to see line 2 hidden for Hawk with `0`; a value that isn't a whole number is said at the take-over
-  and left out (#540). A turret's team at a sim time is Turrets 8's `BF_TEST_TURRET_SIDE`.
+  too), to see line 2 hidden for Hawk with `0` (and Y a plain disconnect, Turrets 5); a value that isn't a
+  whole number is said at the take-over and left out (#540). A turret's team at a sim time is Turrets 8's `BF_TEST_TURRET_SIDE`.
 * `BF_TEST_TURRET_HUD=<rings>[,<motion 0|1>[,<bypass 0|1>]]` makes the HUD with that many rings, with
   or without their motion, for a body with or without System Bypass: the Shrike turrets' (`1,0`) and
   the self-destruct line (`3,1,0`: the human turret's rings and motion) on e05, where the only user is
   Hawk and m09's consoles can't be reached yet (its opening is a cutscene). The ring count is
-  required; a switch left out keeps the real value.
+  required; a switch left out keeps the real value. The bypass value is Y's too (Turrets 5): `3,1,0`
+  makes Y a self-destruct.
 * `BF_TEST_MOUSE=<s>,<dx>,<dy>[,<hold s>]` (Turrets 3's list) moves the mouse as a captured mouse
   does, for the rings' mouse follow; `BF_TEST_MOUSE_EVERY=<n>` makes it a mouse slower than the
   frames, and `BF_TEST_MOUSE_WINDOW=<s>` sets the window the rings average it over (0: each frame's
@@ -997,17 +998,183 @@ Turrets 2); and a dead turret's fade-out lasts one frame, the break coming the f
 (Turrets 2).
 
 **Not here:**
-* the banner "REPROGRAMMING TURRET" (class 0xfcd4cbce, FUN_000cb020 and 0xcb100) and Y itself
-  (#479): the banner hangs from the same root (+0x3c), so `Nodes::screen` keeps the 640 x 480 unit
-  screen for it, and `State::fade_out` is what Y's accepted press sets (the dead turret's is set
-  here: the game sets it for Y at 0x22ac26 for a new team and 0x22ac50 for the same one, with the
-  controller's reprogramming bit, which `update` also reads);
+* the banner "REPROGRAMMING TURRET" (class 0xfcd4cbce, FUN_000cb020 and 0xcb100) and Y itself: Turrets 5
+  below (#479). The banner hangs from the same root (+0x3c), so `Nodes::screen` keeps the 640 x 480
+  unit screen for it (`State::screen`); Y's accepted press sets the session's reprogramming bit
+  (the game sets the fade-out flag with it: 0x22ac26 for a new team, 0x22ac50 for the same one),
+  which `update` reads as the flag, as it reads the dead turret's;
 * the HUD of a view smaller than 600 x 400 or a split screen (the rings' base 96 and 64, the fonts 12
   and 10): the demo has one view size;
 * the widget's fade with a cutscene's letterbox (a turret run during a cutscene is no case the game
   makes);
 * a real Shrike session: m09's consoles' chains, through their cutscene opening, aren't driven in
   the demo (Turrets 2).
+
+### Turrets 5: Y reprograms or self-destructs a turret (#479)
+
+`src/bin/play_turret_reprogram.rs` (Y's three cases, the banner, the self-destruct), with Y's branch in
+`control` (`play_turret_control.rs`: Y and A are read in the one call, Y first), `die` in `play_turrets.rs`
+(the kill reward, which `pay_rewards` shares), `Scenery::hurt_now` in `play_scenery.rs` (a hit dealt in the
+caller's frame) and the three watch columns on the AI's rows (`play_turret_ai.rs`). Read from `default.xbe`
+(each function is cited in the code and has a row in the [code map](../code-map/README.md):
+weapons-and-projectiles.md's FUN_0022a7c0, 0x22acf0 and 0x22a450, hud.md's FUN_000cb020 / 0xcb100 and 0xca980,
+damage-and-combat.md's FUN_00223160, FUN_00157070 and FUN_00157260, constants.md's 0x3a4fdc, 0x3a5008, 0x3a5038
+and 0x3a4f74) and from `todo/233-campaign-turrets/leads2.md` §17-§18, `spec479.md` (the tester's numbers) and
+#233's takes 38-45 (`notes.md`: the reprogram on e05 with Hawk, the plain disconnect, and the self-destruct
+on m09_b's Shrike turret with Tex).
+
+**What Y does** (FUN_0022a7c0's case 3, 0x22ab7d-0x22ac74: a living turret that isn't being reprogrammed).
+Y is VB 10 over 0.5, a press edge (the demo's Q, the pad's North: `play_hints.rs`), read after the aim, the zoom
+and the fire and before A, in the same call and not as an else. Which of three things it is depends on the body
+(slot+0x18, the character the player left) and the kept team (controller+0x34, the team the turret goes back to):
+
+| The body | The kept team | What happens |
+|---|---|---|
+| has no System Bypass (Tex, Brutus, Flint) | any | **self-destruct**: the turret takes 10 x its hit points (FUN_00223160, DTYPE_NORMAL, no attacker) |
+| has System Bypass (Hawk) | not the body's | **reprogram**: the kept team becomes the body's, the controls die, the countdown is 2.8 s, the banner crosses the screen |
+| has System Bypass | already the body's | **plain disconnect**: the same, with a 0.5 s countdown and no banner (the second use of a reprogrammed turret) |
+
+* **The reprogram and the plain disconnect** set the controller's reprogramming bit (`Session::reprogramming`)
+  and its countdown (`Session::countdown`: 2.8, 0x40333333, or 0.5, 0x3f000000); the controls widget fades out
+  on the bit (Turrets 4: 2 dt a frame, 0.5 s). From the next frame on `control` counts the countdown down as it
+  does a dead turret's, the gunner does nothing (`gunner` returns at once for a reprogramming turret: A, both
+  sticks, the trigger and Y itself are dead, takes 43 and 44), and past 0 the session ends as A's does
+  (`End::Countdown`). The release gives the body back and the turret goes to the kept team, the squad's, with
+  its AI on (0x22acf0: `team 0 tfl 07` in take38's watch rows).
+* **The self-destruct** is done in the frame of the press (`reprogram::self_destruct`): the turret's hit
+  points x 10 (`SELF_DESTRUCT_FACTOR`, 1400 on the Shrike turret of take40, 500 on e05's) go through the scenery's own
+  damage path (`Scenery::hurt_now`), the turret dies, and `turrets::die` pays its kill reward with no
+  attacker: type's reward x (1 + 0.1 x difficulty), to the squad, as another's (the pale popup): 1500 x 0.6 =
+  **+ 900** on the Shrike turret in take41's first on-foot frame, 1000 x 0.6 = **+ 600** on e05's. The release
+  follows in the same frame, so the picture cuts back to the body in one frame with no fade and the controls
+  widget is whole in the last turret frame (a self-destruct doesn't set the fade-out flag). The turret's debris
+  and the DESTROYED the property triggers read come the frame after, as for any kill (`State::Queued`, the
+  triggers' update). The reward is paid once: `die` pays only the call that clears the turret's alive bit, so
+  `pay_rewards` (and a shot after the self-destruct) can't pay it again. A turret with nothing to hurt (no
+  breakable in the scenery's list: none a level places, and no case of the game's, whose turret always has the
+  combat target the damage goes to) does nothing for Y and the player stays; `control` prints that press.
+* **The banner** (class 0xfcd4cbce, FUN_000cb020 and 0xcb100) is the HUD root's second child. One text, h_02bc0fd0
+  "REPROGRAMMING TURRET", in the heading font h_097ecc77 at 24 (`HEADING24`), the hint words' colour (192, 215, 255)
+  with their one-unit shadow, started by the reprogram only. Each frame its t gains 0.6 dt, its x is 640 less the
+  whole units of 640 x t (in from the right edge, 384 units a second), its top is at y 240 (the ink's rows 248.0-268.7:
+  the caps' centre at 258) and past t = 2 it stops. The countdown ends at t = 1.68, with the text (425 units of pen,
+  423 of ink) just gone off the left edge. The text is made under `Nodes::screen` (`State::screen`) in a clip, a
+  node the size of that 4:3 screen (`clip_node`), because the game's picture ends at its edges and the demo's
+  window is wider (the record text's own node doesn't clip), and goes with the session's HUD.
+
+The order of the frame's checks (the body gone, the turret gone, the countdown, the dead body, then Y and A in one
+pass) is `decide` in `play_turret_control.rs`, a function of plain values with unit tests: Y and A in one frame
+reprogram and then let go, a self-destruct ends the frame once whatever A does, the countdown ends at under 0.
+
+Where Y sits among the systems: `control` runs it (so it comes before the gunner of the same frame: in the game
+the aim, the zoom and the fire of that frame run before Y, so the Y frame reads no stick here, a difference of
+one frame of aim, and a shot pressed in the very frame of Y is lost; the controls are dead from the next frame
+on in both). `banner` is in `TurretUpdate` after the HUD's `update` (which makes the nodes it hangs under) and
+before the AI's `drive` and the slew; `BF_SCHEDULE_DUMP=1` against main shows that system (and its `apply_deferred`)
+as the only change to any schedule. Nothing is added to `Update`.
+
+Test hooks (the times are the controlled character's sim time, s):
+* `BF_TEST_VB=10,<s>[,<hold s>]` presses Y at that time (play_hints.rs, the existing hook: a press button counts
+  its first frame, as the pad's mode 1 does); the press lands about two frames after its time. On e05, with the
+  own-bypass recipe of Turrets 2 (the take-over at 10.80 s), `BF_TEST_VB=10,12.0` is the **reprogram**.
+* The **plain disconnect** needs the kept team to be the body's: `BF_TEST_TURRET_TEAM=0` (Turrets 4's hook) puts
+  the turret on the squad's team as it is taken, or reprogram it and take it again (the second take-over keeps
+  team 0: `BF_TEST_USE="2.0,0.6;17.0,0.6" BF_TEST_VB="10,12.0;10,27.0"`).
+* The **self-destruct** needs a body without System Bypass. e05's only user is Hawk and m09's consoles open on a
+  cutscene the demo doesn't drive, so Y reads the same switch as the HUD's line 2: `BF_TEST_TURRET_HUD=3,1,0` (the
+  human turret's rings and motion, the bypass byte off) makes Hawk a body without the skill for the HUD and for Y.
+  `BF_CHARACTER=tex` with `BF_TEST_TURRET_TAKE=<s>,h_e6c32f56` (Turrets 2) is a real non-bypass body, but e05's
+  opening cutscene (letterbox, its camera) runs the first ~20 s: take the turret after it.
+* `BF_TURRET_LOG=1` logs Y's case ("reprogramming, the kept team 1 -> 0 (the body's), 2.8 s, the banner",
+  "the kept team 0 is the body's: a plain disconnect, 0.5 s, no banner", "the body can't bypass: the turret
+  destroys itself"), the banner's start and end, and the self-destruct's hit points and what was dealt;
+  `=3` adds `ctlkt` (the kept team), `rp` (the reprogramming bit) and `cnt` (the countdown) to the AI's watch row of
+  the turret a session runs, the names of #233's watch logs, so a run reads against take38's csv. `BF_CASH_LOG=1`
+  shows the payment.
+
+Verified (`BF_MUTE=1 BF_BACKGROUND=1`, fixed-step captures at 15 fps unless said; frame N is at 0.067 + N/15 s; the
+own-bypass recipe `BF_MAP=e05 BF_CHARACTER=hawk BF_TEST_NO_HOSTILES=1 BF_TEST_SWITCH=0.2
+BF_TEST_GOTO=-43.40,-63.30,-41.748,-61.391,30.5 BF_TEST_GO_AT=99 BF_TEST_USE=2.0,0.6`; take-over at 10.80 s, frame 161;
+the press at 12.13 s, frame 181; against main's 5b5237a and take38-take45):
+* **The reprogram** (`BF_TEST_VB=10,12.0 BF_TURRET_LOG=3`). "Y: reprogramming, the kept team 1 -> 0 (the body's), 2.8 s"
+  at 12.13 s with `ctlkt 0 rp 1 cnt 2.800` on that frame's row, the countdown falling by the frame's dt, and "left after
+  4.13 s: the countdown ran out" at 14.93 s: **2.80 s after the press** (frame 223 is the cut back to Hawk, with
+  his HUD; the take's spec: 2.80 +- 0.04 of game time). The turret's row at 14.93 s is `tfl 07 team 0`; the hinges
+  stand. At the game's 30 Hz step (`BF_CAPTURE_FPS=30`) the press is at 12.03 s and the release at 14.87 s,
+  85 frames, 2.83 s of dt: the countdown is read after each frame's subtraction, so it ends on the first frame
+  whose sum passes 2.8.
+  * **The banner** (frames 181-221), measured on the **full 1280 x 720 frames** (the picture is the 4:3 part,
+    columns 160-1119; the units below are its own) against main's run of the same hooks (main ignores Y, so the
+    two runs are the same but for the banner and the fade): the ink's left edge 616.7 units at frame 181 and
+    25.6 units less each frame (0.6 W a game second: 384 units, take38's 0.587 W of its video second), 423.3 units
+    wide at frame 200 (take38: 422.7, take42: 422), rows 248.7-268.7 (take38: 248.0-268.7), its left edge at 1.3
+    units on frame 205, only the "T" of "TURRET" left at the picture's left edge on frame 221 and nothing on frame
+    222. **Clipped at the picture's edges, as take38's:** the ink lies in columns 160-1119 on every frame, and
+    the two side strips (x < 160 and x >= 1120) are pixel-identical to main's on frames 178-222 (the text is
+    in a node the size of the 4:3 screen that clips it: `clip_node`; a first version drew "REPROG" in the right strip on
+    frame 181 and "TURRET" in the left on frames 221-222, which crops of the 4:3 picture don't show). The colour
+    is the hint words' and its shadow one unit down and to the right, as take38's (the frames side by side: the
+    font, size and place are the same).
+  * **The controls fade** (Turrets 4): the widget draws whole on frame 180 and fades out by 2 dt a frame, 0.5 s
+    (frames 181-188, the line's brightest pixel 255, 235, 213, 191, ... down to the backdrop's), then the cut.
+  * **Dead controls** (`BF_TEST_VB="10,12.0;36,13.1" BF_TEST_RSTICK="12.4,1,0,1.6" BF_TEST_RT="12.3,1.0,2.0"
+    BF_SHOT_LOG=1 BF_TURRET_LOG=3`: A 1 s into the countdown, the right stick full right from 12.4 to 14.0 s, RT full
+    from 12.3 s for 2 s). The session runs to the countdown's end at 14.93 s: A doesn't end it, `jy` and `jp` stay
+    0.000 on every row, no shot, the team stays 1 until the release. The same inputs without Y (`BF_TEST_VB=36,99`)
+    turn the hinge to -53.6 degrees, fire 20 shots from 12.33 s and put the turret on team 0 at the first. (An RT held
+    through the cut can't be driven: `BF_TEST_RT` reaches only the turret's gunner, not the body.)
+* **The plain disconnect** (`BF_TEST_TURRET_TEAM=0`, `BF_TEST_VB=10,12.0`). Line 2 is hidden (Turrets 4) and Y gives
+  "the kept team 0 is the body's: a plain disconnect, 0.5 s, no banner" at 12.13 s, no banner, the widget fading out
+  in the same 0.5 s (frames 181-188) and the cut back on frame 189, **0.53 s after the press** (the countdown 0.5
+  runs under 0 on the 8th frame of 0.067; take45: 0.509 s). The kept team stays 0 and the turret ends as it was.
+* **A second use** (`BF_TEST_USE="2.0,0.6;17.0,0.6" BF_TEST_VB="10,12.0;10,27.0"`). The reprogram as above, the cut back at 14.93 s
+  with `team 0`; the second take-over at 25.13 s (frame 376) keeps team 0, so the HUD makes "to disconnect" alone
+  (the log: "lines 133 and 131 wide (the second hidden), at x 241 and 399"), whose ink starts at **x 245.3** on
+  frame 400 (take45's 245.3);
+  Y at 27.07 s is a plain 0.5 s with no banner and the cut back at 27.60 s (frame 413).
+* **The self-destruct** (`BF_TEST_TURRET_HUD=3,1,0 BF_TEST_VB=10,12.0 BF_CASH_LOG=1`). The take-over's HUD
+  shows "to disconnect" and "to self-destruct" (Turrets 4); Y at 12.13 s: "the body can't bypass: the turret
+  destroys itself", "50.0 hit points, 500.0 dealt (NORMAL, no attacker), dead, its reward paid", "cash +600
+  (FUN_00157070: ... destroyed by nobody: 1000 x 0.60, to the squad)" and "cash display: +600, another's", and
+  "left after 1.33 s: Y: the turret destroyed itself", all in the one frame. Frame 180 is the last turret frame, with
+  the controls whole; **frame 181 is the cut back to Hawk** (the mean change from frame 180 is 67 of 255 against 0.1
+  between the turret frames) with the HUD and the pale "+ 600" in the cash popup's place, as take41's first on-foot
+  frame has its "+ 900"; the prompt follows on frame 182 (Turrets 2's one-frame lag). The turret breaks the frame
+  after, as a shot one does. e05's property trigger (Turrets 1: it takes h_0a86839d's reticule-action away, the
+  radar target at (73.5, 41.7, -37.7)) doesn't name Hawk's console h_e2b59f15, so Hawk's prompt stays after the
+  self-destruct on e05; the spec's "console dead" is m09_b's (its eight property triggers take its console's
+  away) and the demo can't show it there.
+* **A real Shrike turret** (`BF_MAP=m09_b BF_CHARACTER=tex BF_TEST_TURRET_TAKE=30.0,h_19d7e8fa BF_TEST_VB=10,32.0
+  BF_TURRET_LOG=1 BF_CASH_LOG=1`, a Tex with no System Bypass on m09_b's turret, 140 hit points, taken after its
+  opening): "Y: the body can't bypass: the turret destroys itself", "140.0 hit points, 1400.0 dealt (NORMAL, no
+  attacker), dead, its reward paid" (take40's 1400.0), "cash +900 (... destroyed by nobody: 1500 x 0.60, to the
+  squad)" and "cash display: +900, another's" (take41's "+ 900"), and the session left, in the one frame at 32.01 s.
+* **Neighbours** against main's 5b5237a (`BF_STATE_LOG=1`, `python tools/capture_diff.py frames|state`): the
+  tutorial (`BF_TEST_GOTO=-15.6,-87.4,-60,-75`, 150 frames), sdm_e34 (`BF_TEST_FIRE=1`, 150), e34 (`BF_TEST_GOTO=-53.56,30.81,-50.69,36.29
+  BF_TEST_FIRE=1`, 150), e05's start (`BF_TEST_FIRE=1`, 150) and the e05 A-session of Turrets 2 and 4 (`BF_TEST_VB=36,15.0`,
+  270 frames, over the cut back): **0 frames differ** in each, and the state logs differ only by entity ids.
+  `BF_SCHEDULE_DUMP=1`: every schedule is main's but `TurretUpdate`, which has `banner`.
+
+Differences from the takes, and what stays open:
+* The countdown, and so the cut back, is quantised to the frame step (2.80 s at 15 fps, 2.83 s at 30 fps; take38's 2.761-2.794 s are
+  `clk` reads at the watch's 10 Hz). The turret's team is given back in the release's own frame, where the game's 0x22acf0 follows one
+  game frame later (33 ms, under the capture's 67).
+* The DESTROYED the properties' triggers get from the self-destruct, and the debris, come the frame after it (the triggers' update is in `Update`);
+  the game sends it in the death's own call. Nothing on screen depends on the frame.
+* The prompt "Hold [X] to bypass" comes one frame after the cut back (Turrets 2: the demo finds the use target before the turret's
+  update in the frame); the weapon-name flash over the mission's title card in the first on-foot frames is main's.
+* Y and A in the same frame reprogram and then let go at once (the game's order; not filmed). The Y frame reads no stick or trigger (above).
+* The banner's shadow is a guess of the hint words' kind (half alpha, blend power 2.2: take38 shows a dark edge one unit down and right;
+  its alpha isn't measured).
+
+**Not here (blocked, or not filmed):**
+* a reprogrammed turret killing, and the squad's and the enemies' answer to it (Turrets 6 and 8 read the team the release leaves, and a turret
+  that changes sides stops being a contact at the next step; the game's result isn't matched: take48's 17 shots hit nothing, spec479 §8 Q4);
+* the wreck of a self-destructed turret seen from outside (it is a shot kill's break, take24's);
+* the sounds of Y, the banner and the self-destruct (none identified in the takes);
+* a session through m09_b's console: the consoles open on a cutscene the demo doesn't drive (#481), so m09_b's turret is taken by
+  `BF_TEST_TURRET_TAKE` (above) and the console that goes dead after a self-destruct isn't shown; e05's turret (500 dealt of 50 hit
+  points, +600) shows the picture and the HUD.
 
 ### Turrets 6: the turret's own AI (#480)
 
@@ -1286,9 +1453,9 @@ What differs from the game, the demo's own:
 * the instant-ray turrets' fire (m03_b's two: bullet-type 4, rate 10) was left out of this ticket: it is
   Turrets 7 (#543);
 * characters attacking a turret (take24: Brutus and Hawk shot it dead from 47 m): Turrets 8 (#540);
-* Y's reprogram and self-destruct (#479): `TurretAi::resume` and the session's team handling are
-  where a reprogrammed turret's own AI will pick up (a turret on the player's team targets the
-  hostile characters by the same scan);
+* what a reprogrammed turret then does (Y's reprogram and self-destruct are Turrets 5, #479): the release
+  leaves it on the body's team with `TurretAi::resume`'s timers at 0, and a turret on the squad's team
+  targets the hostile characters by the same scan (unfilmed: take48's 17 shots hit nothing, spec479 §8 Q4);
 * waking the enemies while a player runs a turret not yet on his team (FUN_002299b0);
 * the first target's delay, the return to rest after a target goes (the 2 s rescan and the 45 degree
   slew back are in; unfilmed), the 98 m range and the elevation edges (unfilmed: the unit tests

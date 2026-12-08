@@ -1381,6 +1381,7 @@ fn main() {
         .add_plugins(turret_control::plugin)
         .add_plugins(turret_gun::plugin)
         .add_plugins(turret_hud::plugin)
+        .add_plugins(turret_reprogram::plugin)
         .add_plugins(turret_ai::plugin)
         .add_plugins(turret_ray::plugin)
         .add_plugins(turret_contacts::plugin)
@@ -1655,6 +1656,8 @@ mod turret_control;
 mod turret_gun;
 #[path = "play_turret_hud.rs"]
 mod turret_hud;
+#[path = "play_turret_reprogram.rs"]
+mod turret_reprogram;
 #[path = "play_turret_ai.rs"]
 mod turret_ai;
 #[path = "play_turret_ray.rs"]
