@@ -182,3 +182,54 @@ stuck rule put it on the next point (#344): with the slide it creeps along the e
 point of it nearest the target first, until the share falls to the limit (the best distance keeps
 improving until then), so the rule fires after the 2-11 s of the review's model (above) where it
 fired after 2 s; and nothing in the runs reaches one.
+
+## The AI sweep's e05_A0 stall (#563): the same ramp, #539's cause, now fixed
+
+#563 was split from #454 (2026-12-08) for the AI sweep's e05_A0 case, a Filthy Mutant at about
+(-38.0, -66) for 5-6 s at speed 2-5, moving under 1 m, until the route's stuck rule fired
+("stuck 2 s short ... the detour", 13.2 s in the sweep): the plain link h_178f663b -> h_1e8856ad,
+which is the ramp above. The sweep's recipe (its `stg.sh`) was not kept, so the case was staged
+again by the ascent recipe above (the four spawn triggers fired at 1 s, Tex in the corridor) and by a
+grid of other Tex places. The checklist of `todo/454-jump-links/leads.md` §2, by the logs:
+
+* **A ring round the point, the 0.3 m radius, the pass test**: no. A character walking the link
+  alone, or the squad alone, passes both points at 2-5 m/s (the ascent: z -66.9 at 3.13 s, the
+  upper point's latitude at 4.73 s). The position rows in the stall are a push, not a circle.
+* **A hinter band or stair faces taken as walls**: no. The ramp is one body with a uniform 21.7
+  degree floor and an open east edge (no curb, blocker or hinter), as #539 found; a mutant climbs
+  it every run below. (Plain points never set bit 12 either, so a hinter there would hold the
+  game's mutant too, but there is none.)
+* **The AI ledge stop on the way up**: yes, and that is the stall the sweep saw. `BF_AI_STOP_LOG`
+  and `BF_AVOID_LOG` show the mutant pushed (0x521c0) by a friend on the 4 m wide ramp onto the
+  east edge, where the old stop undid every move. #539's `ledge_slide` is the fix.
+
+**Verified** (`BF_MUTE=1 BF_BACKGROUND=1`, e05, `BF_ROUTE_LOG=2 BF_GOAL_WATCH`, 270 frames; the
+ascent recipe above): `616d82b` (before #539) logs `stuck 2 s short of h_1e8856ad (-38.7, 35.1,
+-69.3) at (-39.0, -66.0), its own point h_178f663b` at 4.93 s; main `d50245f` (with #539) logs no
+stuck, and the first mutant runs the ramp at 2.2, 2.3, 4.1, 4.9 m/s at z -64.2, -65.4, -66.7,
+-69.2 (3.07-4.07 s). Nothing in this ticket changes the code: the branch's build is main's (150
+frames of the same staging, 0 differ; the state logs differ in entity ids only, as between any
+two binaries).
+
+**What still holds a mutant there: a crowd** (not fixed, and not a fault of the link). A grid of 12
+more stagings per build, on `616d82b` and `d50245f` (Tex stood at (-30, -80), (-20, -65), (-45, -82),
+(-33, -52), (-60, -80) and (-25.2, -60); 330 frames, `BF_NO_SQUAD` on and off), found Filthy
+Mutants stuck on `d50245f` in four of the six places. Two are on the ramp's line: Tex at (-45, -82)
+(20.47 s, "stuck 2 s short of h_1c931bd8 (-39.6, 35.8, -72.1) at (-38.5, -66.2), its own point
+h_178f663b", with and without the squad) and Tex at (-60, -80) (22.93 s at (-38.2, -71.3), the
+ramp's top; without the squad only; not read further). The others are elsewhere (Tex at (-30, -80):
+(13.2, -69.0), 20.67 s; Tex at (-25.2, -60): (-35.5, -63.8), 8.13 s, in the corridor below the
+ramp's east side). In the
+(-45, -82) run three mutants have reached the ramp's top and stand there (`attack: stands`, at
+(-39.4, -68.5), (-38.6, -67.6) and (-40.2, -68.7), 14-16 m from Tex), and the fourth, behind them,
+is pushed by them (0x521c0, "pushed off the characters near it", 0.8-2 m) from 3.8 s; from 13.5 s
+it works its way up and down the ramp (route entry 1 of 13, 4-5 m off, pace 2-3, speed 1.6-2.2;
+the stop slides it along the edge once, at 15.0 s) until the stuck rule fires at 20.47 s; its
+detour (the blocking point invalid for one search) takes it past h_1e8856ad at 21.6 s and it goes
+on. So the long hold is the push and the stuck rule's own course with three friends standing on a
+narrow ramp (both read from the code: FUN_000255d0's stage 2 and FUN_000426b0 / FUN_00042280, in
+[the code map](../code-map/ai.md)). This is the likeliest content of the sweep's 5-6 s (its cluster
+had 10 characters, the target 25 m off), but the sweep's recipe is gone and the run wasn't matched
+to it. How the game's characters share a ramp isn't filmed, so whether its fourth mutant would wait
+as long is unknown, and the prisms (FUN_0004cb60), where the game's AI routes round a friend
+instead of pushing, are unread ([not-done.md](not-done.md)).
