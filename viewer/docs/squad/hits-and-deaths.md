@@ -119,11 +119,15 @@
   * A turret's bolt posts nothing here (#492: it names no character, above). In the game its attacker is the
     turret's weapon (FUN_0022bac0), an object: not the member (0x3e844), and with no character interface
     (vtable +0xec is 0 for an object that isn't a character, the code map's 0x112a10; 0x3e857-0x3e863), so
-    neither EVT_DAMAGED_BY_PC (0x3e891-0x3e8df) nor EVT_DAMAGED (0x3e9e4-0x3e9fc) comes. But it isn't null and
-    FUN_0004b9c0 says no for an object, so with no enemy known the handler goes on to post
-    EVT_DAMAGED_NO_ENEMIES (0x3e8ee-0x3e909), whose goal (FOLLOW's GOAL_INVESTIGATE_GUARD) the demo doesn't
-    make, as for the SDM bot above. Neither dodges. With an enemy known it posts the heavy / light events only,
-    which draw nothing in any squad mode.
+    neither EVT_DAMAGED_BY_PC (0x3e891-0x3e8df) nor EVT_DAMAGED (0x3e9e4-0x3e9fc) comes. But it isn't null (a null
+    attacker leaves at 0x3e8ee-0x3e8f0) and FUN_0004b9c0 says no for an object, so with no enemy known the handler
+    goes on to post EVT_DAMAGED_NO_ENEMIES (0x3e8fc-0x3e93b: a friend of its squad would leave at 0x3e903), whose
+    goal (FOLLOW's GOAL_INVESTIGATE_GUARD) the demo doesn't make, as for the SDM bot above. Neither dodges. With an enemy known it posts the heavy / light events only, which draw nothing in any
+    squad mode. **A friendly turret's bolt is no friend's hit to it either** (#494: the player's own turret, whose
+    bolt takes no own-side share): a following member that knows no enemy should investigate it, and the demo's
+    does nothing. **A turret's instant ray** (#543) **posts nothing in the game**: its record's attacker is null
+    (FUN_00230040 writes 0 to hit+0x34, 0x23018d-0x230194) and the handler leaves a brain that knows no enemy alone
+    at 0x3e8ee-0x3e8f0, so the bolt and the ray differ there (#540), where the demo treats them alike.
   * Brain units that follow (play_brain.rs `follows`, the marines) and test map NPCs that follow
     (`follow::npc_follows`) used to sidestep a hit one time in three (`land_player_shot`'s draw, which `squad_ai`
     played); that is gone with it. What is left of their dodges is the near miss's (a following brain unit's under

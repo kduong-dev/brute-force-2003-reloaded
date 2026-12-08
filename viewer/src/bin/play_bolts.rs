@@ -568,7 +568,8 @@ fn fly_bolts(mut commands: Commands, time: Res<Time>, mut player: ResMut<Player>
 /// `owner` None for a turret's own AI, which has no character to name), the hit record's roll and
 /// the shooter's skill's and power-ups' factors on it, and an instant ray's falloff over its range
 /// (1 for a bolt). `turret` makes the hit a turret's whatever the shot (a bolt, or the ray of
-/// #543): its record's attacker is the turret object, so it names no character (`Strike::attacker`,
+/// #543): its record's attacker is the turret object for a bolt and null for a ray (FUN_00230040
+/// writes 0 to hit+0x34, 0x23018d-0x230194), so it names no character (`Strike::attacker`,
 /// `damage::Hit::attacker`) and takes no own-side share (`damage::Hit::share`, #494).
 pub(super) struct Strike<'a> {
     pub shot: &'a Shot,
@@ -585,7 +586,8 @@ pub(super) struct Strike<'a> {
 impl Strike<'_> {
     /// The hit's attacker as a character (FUN_00224510 copies bolt+0x48 into the hit's +0x34,
     /// 0x2245b2-0x2245cb, and FUN_0022c4d0 that into the record's +0x14): the owner, or none for a
-    /// turret's bolt, whose +0x48 is the turret object (`Launcher::turret`, #492). What an object
+    /// turret's bolt, whose +0x48 is the turret object (`Launcher::turret`, #492), and for its ray,
+    /// whose hit+0x34 is null (#543). What an object
     /// it breaks keeps as its killer (play_scenery.rs `ObjectHit::by`).
     fn attacker(&self) -> Option<Who> {
         self.owner.filter(|_| !self.turret)

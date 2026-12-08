@@ -19,8 +19,10 @@
 //!     whose hit part was struck (`struck_bone`: the head x5, or x3 for Brutus and the hounds;
 //!     upper arms x0.8; forearms and calves x0.5; the rest x1). Then x0.7 when the shooter and
 //!     the victim are both the squad's (FUN_0004b9c0), the shooter's own blast included. Not for
-//!     a turret's bolt or ray: FUN_0004b9c0 wants two characters, and the attacker of a turret's
-//!     shot is the turret object (`Hit::share`, #494).
+//!     a turret's bolt or ray (`Hit::share`, #494): FUN_0004b9c0 wants two characters, a bolt's
+//!     attacker is the turret object (FUN_0022bac0, 0x22bb84-0x22bb96) and a ray's is null
+//!     (FUN_00230040 writes 0 to hit+0x34, 0x23018d-0x230194), which FUN_0022c4d0 passes over
+//!     before it asks (0x22c8ac-0x22c8b1).
 //!  3. **The victim** (0x125600, a character's combat-target vtable slot 0, 0x39ddcc). Every hit
 //!     on a character goes through it: a weapon's hit or blast (MSG_DAMAGE from the weapon's
 //!     handler 0x22d0b0), a damage area (FUN_0021ade0), a fall (FUN_0012b740), FUN_00223160 (a
@@ -80,8 +82,9 @@ const TEAM_TABLE: [[u8; 10]; 10] = [
 const SQUAD_TEAM: u8 = 0;
 /// FUN_0022c4d0: a hit by one of the squad on one of the squad (FUN_0004b9c0: both characters
 /// with a squad, +0x59c, one in the other's, FUN_0005beb0; the shooter's own blast on themselves
-/// too) deals this share, and posts EVT_SHOT_BLOCKED_BY_FRIEND (34). A hit whose attacker isn't a
-/// character, a turret's bolt or ray, takes none of it (`Hit::share`, #494).
+/// too) deals this share, and posts EVT_SHOT_BLOCKED_BY_FRIEND (34) to the shooter. A hit whose
+/// attacker is no character takes none of it and sends no message: a turret's bolt (its attacker
+/// the turret object) or ray (null), `Hit::share`, #494.
 pub const FRIENDLY: f32 = 0.7;
 /// The menu's three difficulties, by their place in `Game::difficulty_settings`: the SELECT
 /// DIFFICULTY menu (FUN_000f13c0) stores game-options +0x50 (`easy`) for STANDARD (button
@@ -530,11 +533,12 @@ pub struct Hit {
     pub by: Option<Who>,
     /// fired by a turret (#492, #494): FUN_0022bac0 names a holder-less weapon's bolt after the weapon
     /// object itself (bolt+0x48 = the turret, 0x22bb84-0x22bb96), so the record's attacker (+0x14,
-    /// which FUN_00224510 and FUN_0022c4d0 copy on) is an object, not a character. `by` is then the
-    /// body of the player running it, standing in where the demo needs a character (the victim's
-    /// brain, `brain::attacked`); the record takes no own-side share (`share`: FUN_0004b9c0 asks
-    /// for two characters) and the readers of the record's character attacker get none
-    /// (`attacker`)
+    /// which FUN_00224510 and FUN_0022c4d0 copy on) is an object, not a character; a ray's (#543) is
+    /// null (FUN_00230040 writes 0 to hit+0x34, 0x23018d-0x230194). `by` is then the body of the
+    /// player running it, standing in where the demo needs a character (the victim's brain,
+    /// `brain::attacked`); the record takes no own-side share (`share`: FUN_0004b9c0 asks for two
+    /// characters, and FUN_0022c4d0 doesn't ask it of a null one) and the readers of the record's
+    /// character attacker get none (`attacker`)
     pub turret: bool,
     /// an instant ray's range falloff (FUN_00230040 -> FUN_00223780); 1 for anything else
     pub falloff: f32,
@@ -542,10 +546,12 @@ pub struct Hit {
     /// the rest: FUN_00224a90 passes 0, FUN_00223160 has none)
     pub part: Option<Part>,
     /// FRIENDLY when the shooter and the victim are both the squad's (FUN_0004b9c0), else 1: the
-    /// flag of a friend's hit, which the demo's readers of one ask (`Cause::friendly`, the victim's
-    /// brain in play.rs `land_ai_shot`). For a turret's hit the shooter is the body standing in
-    /// for the turret, so this still says whether the victim is of the body's side, and the record
-    /// takes the share as `share` says: not at all, as the game does (#494)
+    /// flag of a friend's hit, which the demo's readers of one ask: the victim's brain isn't told
+    /// of a friend's hit (play.rs `land_player_shot` and `land_ai_shot`, `friendly >= 1.0`) and
+    /// `Cause::friendly` carries it on (the squad's hit reaction reads that only for a cause with
+    /// an attacker, so never for a turret's hit). For a turret's hit the shooter is the body
+    /// standing in for the turret, so this still says whether the victim is of the body's side,
+    /// and the record takes the share as `share` says: not at all, as the game does (#494)
     pub friendly: f32,
     /// the victim's step (0x125600) and the difficulty it's at, once it reaches them
     pub step: f32,
@@ -586,7 +592,8 @@ impl Hit {
     /// The record's attacker as the readers that take only a character see it (FUN_00157070's
     /// cash, 0x15707d-0x15709f; FUN_00125ad0's hurt line; FUN_00125f40's killer; the brain's
     /// EVT_DAMAGED_BY_PC and EVT_FRIEND_DEATH_NOISE, each testing the attacker's object type for 3):
-    /// `by`, or none for a turret's bolt, whose attacker is the turret object (`turret`).
+    /// `by`, or none for a turret's bolt, whose attacker is the turret object, and for its ray,
+    /// whose attacker is null (`turret`).
     pub fn attacker(&self) -> Option<Who> {
         self.by.filter(|_| !self.turret)
     }
@@ -594,10 +601,12 @@ impl Hit {
     /// The own side's share the record takes (FUN_0022c4d0, 0x22c8a4-0x22c8c1): `friendly` for a
     /// character's hit, 1 for a turret's. The test hands the record's attacker (hit+0x34) and the
     /// victim (hit+0x44) to FUN_0004b9c0, which wants both of object type 3 (0x4b9c0-0x4b9d9), and
-    /// a turret's bolt or ray names the turret object (type 29): the share and the
-    /// EVT_SHOT_BLOCKED_BY_FRIEND with it are skipped (#494). Keyed on `turret` here, not made
-    /// when `by` is, so the order the hit is built in doesn't matter, and the rays of #543, dealt
-    /// through the same `deal` (play_bolts.rs `Strike::turret`), take it as the bolts do.
+    /// passes over a null one (0x22c8ac-0x22c8b8). A turret's bolt names the turret object (type
+    /// 29), so FUN_0004b9c0 says no; a turret's ray names nothing (FUN_00230040 writes 0 to hit+0x34,
+    /// 0x23018d-0x230194), so it isn't asked. Either way the share and the
+    /// EVT_SHOT_BLOCKED_BY_FRIEND it sends the shooter are skipped (#494). Keyed on `turret` here,
+    /// not made when `by` is, so the order the hit is built in doesn't matter, and the rays of
+    /// #543, dealt through the same `deal` (play_bolts.rs `Strike::turret`), take it as the bolts do.
     pub fn share(&self) -> f32 {
         if self.turret { 1.0 } else { self.friendly }
     }
@@ -764,10 +773,11 @@ mod tests {
     }
 
     /// #494: a held gun's hit on one of its shooter's own side takes FRIENDLY (FUN_0004b9c0 holds
-    /// for two characters); a turret's bolt or ray, whose attacker is the turret object, takes
-    /// none, whichever order the hit is built in (`deal` sets `turret` after `by`). The flag of a
-    /// friend's hit stays for the readers that ask it (`Cause::friendly`, the victim's brain), and
-    /// the record's attacker is none for a turret's (`Hit::attacker`).
+    /// for two characters); a turret's bolt (whose attacker is the turret object) or ray (whose
+    /// attacker is null) takes none, whichever order the hit is built in (`deal` sets `turret`
+    /// after `by`). The flag of a friend's hit stays for the readers that ask it (the victim's
+    /// brain, play.rs `land_player_shot` and `land_ai_shot`), and the record's attacker is none
+    /// for a turret's (`Hit::attacker`).
     #[test]
     fn a_turrets_hit_takes_no_own_side_share() {
         let mate = victim(SQUAD_TEAM);

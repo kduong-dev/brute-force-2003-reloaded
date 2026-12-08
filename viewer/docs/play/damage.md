@@ -25,7 +25,7 @@ on a character goes:
   calves x0.5; Bip01, Spine2 and the thighs x1). Then x0.7 when the shooter and the victim are
   both the squad's (FUN_0004b9c0; the demo's sides stand for its squads: the same team, the
   shooter's own blast included). **Not for a turret's bolt or ray** (#494): FUN_0004b9c0 wants
-  two characters and the attacker of a turret's shot is the turret object (a ray's, none), so a
+  two characters and a turret's bolt names the turret object as its attacker and a ray names none, so a
   squad mate or another friend takes the whole roll, whoever runs the turret (`Hit::share`: 1 for
   a hit whose `turret` is set, which play_bolts.rs `deal` takes from `Strike::turret`; the log
   prints "(a friend's, but a turret's: no share)" where a character's friendly hit prints

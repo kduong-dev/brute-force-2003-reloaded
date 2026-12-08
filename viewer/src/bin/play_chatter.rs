@@ -330,19 +330,23 @@ pub struct Cause {
     /// a fall's hit (the death cry ed35ffae)
     pub landing: bool,
     /// the attacker is of the victim's own side (FUN_0004b9c0: `damage::Hit::friendly` under 1, the
-    /// weapons' own-side share): not hostile to it, for the squad brain's EVT_DAMAGED (play_squad_hit.rs)
+    /// flag of a friend's hit, which a turret's hit carries too though it takes no share, #494): not
+    /// hostile to it, for the squad brain's EVT_DAMAGED (play_squad_hit.rs, which reads it only for a
+    /// hit that has an attacker)
     pub friendly: bool,
     /// the record has no attacker at all (+0x14 = 0), not even an object: a damage trigger's (FUN_001f8510,
     /// `Cause::trigger`, #488). A brain that knows no enemy leaves its damage handler (0x3dce0, the EVT_DAMAGED
     /// case) at once on such a record, where an attacker that is an object, which `by` leaves None too (a grenade
-    /// thrown by no one, a turret's bolt), makes it post EVT_DAMAGED_NO_ENEMIES (play_enemies.rs `posted_event`)
+    /// thrown by no one, a turret's bolt), makes it post EVT_DAMAGED_NO_ENEMIES (play_enemies.rs `posted_event`).
+    /// A turret's ray (#543) has none either (FUN_00230040 writes 0 to hit+0x34, 0x23018d-0x230194), where the
+    /// demo's doesn't set this yet: #540
     pub null_attacker: bool,
 }
 
 impl Cause {
     /// A weapon's, a grenade's, a gas cloud's or a skill's hit: its shooter and damage type
-    /// (`damage::Hit::by`, `source`). A turret's bolt has none: its record names the turret, which
-    /// isn't a character (`damage::Hit::attacker`, #492).
+    /// (`damage::Hit::by`, `source`). A turret's bolt or ray has none: a bolt's record names the
+    /// turret, which isn't a character, and a ray's names no one (`damage::Hit::attacker`, #492).
     pub fn hit(hit: &damage::Hit) -> Cause {
         Cause { by: hit.attacker(), damage_type: hit.damage_type, friendly: hit.friendly < 1.0, ..Default::default() }
     }
