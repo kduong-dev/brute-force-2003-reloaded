@@ -24,6 +24,25 @@
     sets off nothing). The flat floor has no collision, so its model's box stands in for it:
     `ray_hit` stops at the box (shots end on it and set it off, the crosshair meets it);
     characters walk through it, and through what it leaves behind (the rack's stand).
+  * **turrets** (#538): the group "turrets", four entries, one for each turret type the levels define
+    (the demo's labels: the types' own names aren't recovered): "Human turret (e05)" (h_13e090b2, 50 hp),
+    "Human turret (m03_b - 9999 hp)" (h_fb6e2a46: m03_b's, whose weapon is the instant ray, Turrets 7),
+    "Shrike turret (m09)" (h_e2bbcbc5, 140 hp) and "Shrike turret (m14)" (h_f35e1e0e, 130 hp). The types
+    are loaded from the levels' archives with the test map's character types (`testmap::load_types`,
+    [test-hooks.md](test-hooks.md)). One put down is a turret as a level's is (`play_placed_turrets.rs`:
+    hinges, aim, weapon and AI, its hit points, debris and reward, its collision and its wreck's in the
+    arena: shots, the crosshair and the squad meet it; the flat floor gets an arena at the first one):
+    in the free camera it hangs where it is put, as breakable scenery does (a level's turret is fixed
+    where it was placed), the wheel or the Turn buttons set the way it faces (+z at yaw 0, where its
+    barrels point at rest). **Its team** is the tool's choice for the next one: hostile (`ENEMY_TEAM`, 1,
+    the level placements') at first, or the squad's own side (0), set by J while a turret is picked (the
+    NPC tool's J then leaves the NPC under the crosshair alone), by the panel's fifth button ("Team:
+    enemy (J)", and "team: enemy (hostile to the squad: it fires at it)" in its note), or by
+    `BF_TEST_PLACE`'s seventh value. In play it has no console to be taken from, so it is its own usable
+    ("Hold [X] to activate Turret."), and a hostile one fires at the squad, which destroys it and leaves
+    the wreck ([../play/turrets.md](../play/turrets.md), "Turrets 10"). It is listed in the editor's
+    `Placements` ([../editor.md](../editor.md), "Turrets"); selecting, moving, turning and deleting it
+    (#187) and saving it with the map (#188) aren't built.
   * **effects for a body** (#397): a group, "[effects (unspawned types)]", of two effect types of
     common's objecttypes that nothing in the game spawns (the cut-content catalogue, 3.1), put on a
     body by the demo: "Vengar aura (unused effect vengar)" (h_fb1e5895), which **is unused in the

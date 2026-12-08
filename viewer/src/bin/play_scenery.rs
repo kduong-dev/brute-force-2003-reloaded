@@ -86,7 +86,9 @@
 //!
 //! The test map's object tool (play_testtools.rs) puts these down on the flat floor too
 //! (`LateBreakable`): they join the list after the map's, and with no arena their model's box
-//! stands in for their collision (`ray_placed`, which play.rs's `ray_hit` stops at).
+//! stands in for their collision (`ray_placed`, which play.rs's `ray_hit` stops at). A turret it
+//! puts down (#538, play_placed_turrets.rs) joins the list too (`Scenery::add_turret`), with its real
+//! collision in the arena under the same number, so every path to a level's turret reaches it.
 
 use super::*;
 use bf_viewer::bf::character::{AreaDamage, Debris, OBJECT_COMPOUND, OBJECT_EFFECT, OBJECT_GAME};
@@ -550,6 +552,36 @@ fn late_scenery(mut commands: Commands, mut scenery: ResMut<Scenery>, mut game: 
                                       push: Push { at: centre, dir: Vec3::ZERO }, explosive, bounds, at_once: false, killer: None });
         let mut assets = ModelAssets { meshes: &mut meshes, materials: &mut materials, images: &mut images, bindposes: &mut bindposes };
         prepare_debris(&mut commands, &mut scenery, &mut game.0, &mut assets, ale.as_deref_mut(), &t.debris);
+    }
+}
+
+impl Scenery {
+    /// A turret the map editor placed (#538, play_placed_turrets.rs) joins the list as a level's
+    /// turret is in it (`find_scenery`): its type's hit points and debris (made ready), its centre
+    /// (its archetype's, in `place`), breaking as a turret does (`Breakable::at_once`), with the
+    /// model root `entity`. Its collision is the arena's (`Arena::place_turret` is given the
+    /// number returned here, so it stands as breakable number `Breakable`'s index), so shots and
+    /// blasts reach it as they reach a level's: no box (`Breakable::bounds`). Its place in the list
+    /// (the arena's breakable number), None for a type that has no hit points.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn add_turret(&mut self, commands: &mut Commands, game: &mut Game, assets: &mut ModelAssets, ale: Option<&mut bf_viewer::ale_fx::AleAssets>,
+                             kind: u32, name: u32, place: Transform, entity: Entity) -> Option<usize> {
+        let t = game.shootable(kind).cloned()?;
+        let arch = game.object_meshes.get(&kind).copied();
+        let centre = place.transform_point(arch.and_then(|a| game.archetype_centre(a)).unwrap_or(Vec3::ZERO));
+        let explosive = t.debris.iter().any(|d| game.object_types.get(&d.kind).is_some_and(|k| k.object_type == OBJECT_EFFECT)
+            && game.effect_type_defs.get(&d.kind).is_some_and(|e| !e.damage.is_empty()));
+        let i = self.list.len();
+        self.list.push(Breakable { name, kind, place, centre, entity: Some(entity), hp: t.hitpoints, state: State::Intact, breaks: !t.debris.is_empty(),
+                                   push: Push { at: centre, dir: Vec3::ZERO }, explosive, bounds: None, at_once: t.object_type == OBJECT_TURRET, killer: None });
+        prepare_debris(commands, self, game, assets, ale, &t.debris);
+        Some(i)
+    }
+
+    /// Whether the scenery's list is made (the map's own breakable objects are in it): what a
+    /// breakable put down after the map started waits for (`late_scenery`, play_placed_turrets.rs).
+    pub(super) fn is_ready(&self) -> bool {
+        self.ready
     }
 }
 

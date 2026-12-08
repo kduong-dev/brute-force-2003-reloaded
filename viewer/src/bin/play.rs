@@ -1385,6 +1385,7 @@ fn main() {
         .add_plugins(turret_ai::plugin)
         .add_plugins(turret_ray::plugin)
         .add_plugins(turret_contacts::plugin)
+        .add_plugins(placed_turrets::plugin)
         // (after the turrets': its schedule goes after theirs)
         .add_plugins(cash_display::plugin)
         .init_resource::<UsePanel>()
@@ -1664,6 +1665,8 @@ mod turret_ai;
 mod turret_ray;
 #[path = "play_turret_contacts.rs"]
 mod turret_contacts;
+#[path = "play_placed_turrets.rs"]
+mod placed_turrets;
 #[path = "play_cash_display.rs"]
 mod cash_display;
 use bf_viewer::arena as world;
@@ -4415,14 +4418,35 @@ fn pillars() -> impl Iterator<Item = Vec3> {
 /// down (flat floor; with the scenery put on it, #185, its arena's ground and pieces), or the
 /// map's collision, if within `max`.
 fn ray_hit(origin: Vec3, dir: Vec3, max: f32) -> Option<f32> {
+    ray_hit_past(origin, dir, max, None)
+}
+
+/// `ray_hit` with the arena's triangles of placed object `own` (`Tri::object`) left out, if given,
+/// and everything else kept, the level's blockers among it: the use check of a turret the map editor
+/// placed casts it from inside the turret's own collision (#538's review, play_usables.rs `sees`).
+/// With no object it is `ray_hit`.
+fn ray_hit_past(origin: Vec3, dir: Vec3, max: f32, own: Option<u32>) -> Option<f32> {
     let arena = world::arena();
+    let cast = |a: &world::Arena| match own {
+        Some(object) => a.ray_past_object(origin, dir, max, object),
+        None => a.ray(origin, dir, max),
+    };
     if let Some(a) = arena.as_ref().filter(|a| !a.is_flat()) {
-        return a.ray(origin, dir, max);
+        return cast(a);
     }
-    let mut best = match &arena {
-        Some(a) => a.ray(origin, dir, max),
+    let best = match &arena {
+        Some(a) => cast(a),
         None => if dir.y < -1e-4 { Some((GROUND - origin.y) / dir.y).filter(|t| *t > 0.0) } else { None },
     };
+    floor_things(origin, dir, max, best)
+}
+
+/// `ray_hit`'s flat floor's own things: the nearer of `best` (what the ray met of the floor's ground
+/// and its arena already, if it met any) and the first pillar or breakable object the test map's
+/// tools put down without collision it meets, if within `max`. The turrets' sight asks for the
+/// things alone (`best` None) where the arena holds the editor's placed turrets (#538,
+/// play_turret_ai.rs `sight`).
+fn floor_things(origin: Vec3, dir: Vec3, max: f32, mut best: Option<f32>) -> Option<f32> {
     for c in pillars() {
         let (lo, hi) = (c - Vec3::new(0.3, 1.5, 0.3), c + Vec3::new(0.3, 1.5, 0.3));
         let (mut t0, mut t1) = (0.0f32, f32::MAX);

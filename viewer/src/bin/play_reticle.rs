@@ -509,10 +509,11 @@ enum Under {
 
 /// The first body or object on the ray from `from` along `dir`, within `range` (m), and how far.
 fn under_ray(from: Vec3, dir: Vec3, range: f32, squad: &Squad) -> Option<(f32, Under)> {
-    // (the flat floor's, with or without the test tools' scenery, #185: no level objects)
+    // (the flat floor's, with or without the test tools' scenery, #185: no level objects, but the
+    // turrets the editor placed there, which its arena holds by object: #538)
     let world = match world::arena().filter(|a| !a.is_flat()) {
         Some(a) => a.ray_object(from, dir, range).map(|(t, o)| (t, Under::Object(o))),
-        None => ray_hit(from, dir, range).map(|t| (t, Under::Object(None))),
+        None => ray_hit(from, dir, range).map(|t| (t, Under::Object(placed_object(from, dir, range, t)))),
     };
     let body = squad.0.iter().enumerate().filter(|(_, u)| !u.dead)
         .filter_map(|(i, u)| ray_body(from, dir, u, range).map(|t| (t, Under::Body(i))))
@@ -522,6 +523,21 @@ fn under_ray(from: Vec3, dir: Vec3, range: f32, squad: &Squad) -> Option<(f32, U
         (b, w) => b.or(w),
     }
 }
+
+/// The turret the editor placed on the flat floor (#538) that the flat floor's ray, which met the
+/// world `t` m along (`ray_hit`), met at that point, if it did: its object number (`Turret::object`).
+/// The flat floor's arena holds a placed turret's collision by object (`Arena::place_turret`), as a
+/// level's arena holds its objects', and `ray_hit` stops at it as at the ground, a pillar or a
+/// box; `range` is the ray's length.
+fn placed_object(from: Vec3, dir: Vec3, range: f32, t: f32) -> Option<usize> {
+    let arena = world::arena().filter(|a| a.is_flat() && a.has_objects())?;
+    arena.ray_object(from, dir, range).filter(|&(x, _)| (x - t).abs() < PLACED_SLACK).and_then(|(_, o)| o)
+}
+
+/// How near (m) the arena's object may be to the flat floor's ray's hit for the ray to count as
+/// on it (`placed_object`): both come from the arena's triangles when it is one, so they agree to
+/// rounding. The demo's.
+const PLACED_SLACK: f32 = 1e-3;
 
 /// A character's name for the log.
 fn name(u: &Player) -> String {

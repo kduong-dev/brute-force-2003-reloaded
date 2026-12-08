@@ -24,7 +24,17 @@
 //!
 //! Placements, items, object types, the level file and its geometry aren't read, so nothing
 //! the test map lists (the rack, the pickups, the object menu) changes.
+//!
+//! The turret types are the one exception (#538, `Game::add_turret_assets`, asked for by
+//! `Game::load_assets`): the four turret types are defined by the archives of the levels that
+//! place them, so the map editor's object tool, which puts turrets on any map, takes them from the
+//! archives this pass has unpacked already. Per archive, the turret types not loaded yet, with
+//! only their own object types and their debris's (the wreck, the pieces, the blast), their
+//! weapons' definitions, their models and collision cut out of the objects file, the materials
+//! those name, and the sound bank; the archive's effect and decal types (first wins) as for a
+//! character type. The object types of everything else in the file stay unread.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
@@ -35,6 +45,7 @@ use super::character::{Game, H_PHYSICS, H_PHYSICS_FILE, H_PHYSICS_NAME};
 use super::character_type::{parse_types, CharacterType};
 use super::hash::h;
 use super::audio::SoundBank;
+use super::turret::{parse_turret_types, TurretType};
 use super::weapon::{self, WeaponDef};
 
 /// The members of a level archive a type's assets come from (by base name): its objecttypes,
@@ -124,6 +135,10 @@ struct Unpacked {
     /// the sounds its chatter files name, each a copy of its data: most are streamed files
     /// (resource-type 1) of its sound bank, in its language wave bank, which isn't kept
     voices: SoundBank,
+    /// the members `beside` has copied, by name: the character types' pass and the turret types'
+    /// share one copy of each (the objects' vertex and collision data and the sound bank are
+    /// megabytes)
+    copies: RefCell<HashMap<String, Arc<Vec<u8>>>>,
 }
 
 impl Unpacked {
@@ -159,7 +174,7 @@ impl Unpacked {
             }
             voices = bank.subset(&ids);
         }
-        Ok(Self { ar, docs, voices })
+        Ok(Self { ar, docs, voices, copies: RefCell::default() })
     }
 
     /// The parsed documents whose name starts with `prefix`, with their names.
@@ -168,8 +183,10 @@ impl Unpacked {
     }
 
     /// The member beside document `name` with extension `ext` (an objects file's ".ivd"), whole.
+    /// Copied once: a second ask for it shares the first's copy.
     fn beside(&self, name: &str, ext: &str) -> Arc<Vec<u8>> {
-        Arc::new(self.ar.get(&name.replace(".xmb", ext)).unwrap_or(&[]).to_vec())
+        let member = name.replace(".xmb", ext);
+        self.copies.borrow_mut().entry(member.clone()).or_insert_with(|| Arc::new(self.ar.get(&member).unwrap_or(&[]).to_vec())).clone()
     }
 }
 
@@ -182,6 +199,15 @@ impl Game {
     /// where two define a type, the first in `archives` wins. Their voice lines are language
     /// `lang`'s ("en"). Per archive: how many types it added, or why it couldn't be read.
     pub fn load_type_assets(&mut self, data_dir: &Path, archives: &[&str], lang: &str, keep: impl Fn(&CharacterType) -> bool)
+        -> Vec<(String, Result<usize, String>)> {
+        self.load_assets(data_dir, archives, lang, false, keep)
+    }
+
+    /// `load_type_assets`, and with `turrets` each archive's turret types too (`add_turret_assets`,
+    /// #538): the map editor's object tool places them on any map. The turret types are added
+    /// whatever `keep` says (it chooses character types), and an archive whose characters can't be
+    /// added (`Err`) still adds its turrets.
+    pub fn load_assets(&mut self, data_dir: &Path, archives: &[&str], lang: &str, turrets: bool, keep: impl Fn(&CharacterType) -> bool)
         -> Vec<(String, Result<usize, String>)> {
         use std::sync::atomic::{AtomicUsize, Ordering};
         let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, archives.len().max(1));
@@ -219,7 +245,13 @@ impl Game {
                     continue;
                 };
                 let archive = archives[out.len()];
-                out.push((archive.to_string(), u.and_then(|u| self.add_type_assets(&u, archive, &keep))));
+                out.push((archive.to_string(), u.and_then(|u| {
+                    let types = self.add_type_assets(&u, archive, &keep);
+                    if turrets {
+                        self.add_turret_assets(&u);
+                    }
+                    types
+                })));
                 added.store(out.len(), Ordering::SeqCst);
             }
             out
@@ -313,5 +345,98 @@ impl Game {
             self.add_character_type(t);
         }
         Ok(count)
+    }
+
+    /// One archive's turret types (#538): the types its objecttypes' `<turret>` lists define that
+    /// aren't loaded (`Game::turret_types`; the first archive to define one wins, as for any
+    /// type), with what a placed one needs, as a level that places it has it (`play_turrets.rs`,
+    /// `play_scenery.rs`):
+    ///  - the turret's object type and the object types its debris list names (the wreck, the
+    ///    pieces, the blast: `ObjectType::debris`), looked for in the file until a type brings no
+    ///    more; their models (`Game::object_meshes`);
+    ///  - the weapon definition the type's entry holds (`Game::weapons`, keyed by the type's name:
+    ///    a clip of -1, so no hand weapon of the rack's) and what it fires;
+    ///  - the archive's effect and decal types (first wins): the muzzle and hit effects, the blast;
+    ///  - the models and collision those need, cut out of the objects file (`prune_objects`), and
+    ///    the materials they name;
+    ///  - the sound bank (first loaded wins): the gun's shots and the blast's sounds.
+    /// How many turret types it added. Nothing else of the archive's objecttypes is read.
+    fn add_turret_assets(&mut self, u: &Unpacked) -> usize {
+        let mut new: Vec<TurretType> = vec![];
+        for (_, root) in u.docs("objecttypes") {
+            for t in parse_turret_types(root) {
+                if !self.turret_types.contains_key(&t.name) && !new.iter().any(|n| n.name == t.name) {
+                    new.push(t);
+                }
+            }
+        }
+        if new.is_empty() {
+            return 0;
+        }
+        // the object types of the turrets and of what they break into, and their models
+        let mut names: HashSet<u32> = new.iter().map(|t| t.name).collect();
+        loop {
+            for (_, root) in u.docs("objecttypes") {
+                self.add_object_types(root, Some(&names));
+            }
+            let more: Vec<u32> = names.iter().filter_map(|n| self.object_types.get(n)).flat_map(|t| t.debris.iter().map(|d| d.kind))
+                .filter(|k| !names.contains(k)).collect();
+            if more.is_empty() {
+                break;
+            }
+            names.extend(more);
+        }
+        for (_, root) in u.docs("objecttypes") {
+            self.add_object_meshes(root, Some(&names));
+            self.add_effect_types(root);
+            self.add_decals(root);
+        }
+        // the weapons the turrets carry, and what those fire
+        let mut defs: HashMap<u32, WeaponDef> = HashMap::new();
+        for (_, root) in u.docs("objecttypes") {
+            for w in weapon::parse_weapons(root, &self.strings) {
+                defs.entry(w.name).or_insert(w);
+            }
+        }
+        let mut want: Vec<u32> = new.iter().map(|t| t.name).collect();
+        while let Some(w) = want.pop() {
+            let Some(d) = defs.get(&w).filter(|_| !self.weapons.contains_key(&w)) else { continue };
+            if d.projectile != 0 {
+                want.push(d.projectile);
+            }
+            self.weapons.insert(w, d.clone());
+        }
+        // their models: the turrets', their debris's and their weapons' and what those fire, cut
+        // out of the archive's objects, and the materials those name
+        let mut roots: Vec<u32> = names.iter().filter_map(|n| self.object_meshes.get(n).copied()).collect();
+        let mut arms: Vec<u32> = new.iter().map(|t| t.name).collect();
+        let mut seen = HashSet::new();
+        while let Some(w) = arms.pop() {
+            let Some(d) = self.weapons.get(&w).filter(|_| seen.insert(w)) else { continue };
+            roots.push(d.archetype);
+            if d.projectile != 0 {
+                arms.push(d.projectile);
+            }
+        }
+        roots.retain(|&a| a != 0 && self.archetype(a).is_none());
+        if !roots.is_empty() {
+            let mut referenced: HashSet<u32> = HashSet::new();
+            for (n, root) in u.docs("objects-") {
+                let Some((kept, refs)) = prune_objects(root, &roots) else { continue };
+                referenced.extend(refs);
+                self.add_objects(kept, u.beside(n, ".ivd"), u.beside(n, ".ipn"));
+            }
+            for (_, root) in u.docs("materials-") {
+                self.add_materials(root, |m| referenced.contains(&m));
+            }
+        }
+        for (n, root) in u.docs("sounds-") {
+            self.sounds.add(super::audio::library_of(n), root, u.beside(n, ".mem"));
+        }
+        let count = new.len();
+        for t in new {
+            self.turret_types.insert(t.name, t);
+        }
+        count
     }
 }

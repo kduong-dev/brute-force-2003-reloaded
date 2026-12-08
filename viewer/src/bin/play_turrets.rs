@@ -274,9 +274,35 @@ pub(super) struct Turrets {
     /// the turret models `find_turrets` has looked at, a turret or not (so one it can't make a
     /// turret of is said once)
     seen: HashSet<Entity>,
+    /// how many turrets the map editor has placed on this map (#538, play_placed_turrets.rs): each
+    /// is numbered by it, its name and object number made from the number
+    pub(super) placed: usize,
 }
 
 impl Turrets {
+    /// A new map: the map's own rigs and models, none seen, no turret placed. `Turrets::map`
+    /// is `map` ("flat", a level's name; `CurrentMap`).
+    pub(super) fn reset_for(&mut self, map: &str) {
+        *self = Turrets { map: map.to_string(), ..default() };
+    }
+
+    /// Whether this is the map `map` (`CurrentMap`) the rigs were made on.
+    pub(super) fn is_map(&self, map: &str) -> bool {
+        self.map == map
+    }
+
+    /// The rig of turret type `kind` (`ty`) on model `arch`, made if it isn't (`Rig::load`): whether
+    /// the turret has one. A level's turrets (`find_turrets`) and the editor's placed ones
+    /// (play_placed_turrets.rs) have theirs made here.
+    pub(super) fn ensure_rig(&mut self, game: &Game, kind: u32, arch: u32, ty: &TurretType) -> bool {
+        if !self.rigs.contains_key(&(kind, arch)) {
+            if let Some(rig) = Rig::load(game, arch, ty) {
+                self.rigs.insert((kind, arch), rig);
+            }
+        }
+        self.rigs.contains_key(&(kind, arch))
+    }
+
     /// The living turrets as lock targets (`TurretTarget`), in level object order, as the
     /// crosshair's update asks for them each frame (play_reticle.rs): one dead (its hit points out,
     /// `Arena::is_dead`) or taken out of the world (a destroyer-trigger's `Arena::is_gone`) is
@@ -378,12 +404,12 @@ pub fn plugin(app: &mut App) {
 /// placement's model root gets its `Turret` (its team, its breakable number) and its hinges at
 /// rest, and each turret type's model its rig. They're found at the end of the map's first frame,
 /// so the crosshair can take one from the second.
-fn find_turrets(mut commands: Commands, mut turrets: ResMut<Turrets>, game: Res<GameData>, map: Res<MapLevel>, current: Option<Res<CurrentMap>>,
-                placed: Query<(Entity, &Placed, &Transform), Without<Turret>>, player: Res<Player>) {
+pub(super) fn find_turrets(mut commands: Commands, mut turrets: ResMut<Turrets>, game: Res<GameData>, map: Res<MapLevel>, current: Option<Res<CurrentMap>>,
+                           placed: Query<(Entity, &Placed, &Transform), Without<Turret>>, player: Res<Player>) {
     let Some(level) = map.0.as_ref() else { return };
     let now = player.sim_time;
-    if let Some(m) = current.as_ref().filter(|m| m.0 != turrets.map) {
-        *turrets = Turrets { map: m.0.clone(), ..default() };
+    if let Some(m) = current.as_ref().filter(|m| !turrets.is_map(&m.0)) {
+        turrets.reset_for(&m.0);
     }
     // the new turret models, by their level objects: the placement of that type and name where
     // the model stands
@@ -414,11 +440,7 @@ fn find_turrets(mut commands: Commands, mut turrets: ResMut<Turrets>, game: Res<
             println!("turret h_{:08x}: type h_{:08x} isn't a turret type", o.name, o.kind);
             continue;
         };
-        if !turrets.rigs.contains_key(&(o.kind, arch)) {
-            if let Some(rig) = Rig::load(&game.0, arch, ty) {
-                turrets.rigs.insert((o.kind, arch), rig);
-            }
-        }
+        turrets.ensure_rig(&game.0, o.kind, arch, ty);
         // (a placement without `item-alignment` reads -1: the type's then, as the create gave it)
         let team = if o.alignment >= 0 { o.alignment } else { ty.alignment };
         let breakable = arena.as_ref().and_then(|a| a.breakable(i));

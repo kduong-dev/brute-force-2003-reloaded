@@ -180,6 +180,11 @@ pub struct Arena {
     /// it (`inside`): no edge left open, a twin pair counted once, and no door leaf or liquid
     /// among them (part of it would come and go). #285: e34's, e40's and the tutorial's rocks
     solid_shell: Vec<bool>,
+    /// whether any triangle belongs to a placed object (`Tri::object`): a level's objects (found
+    /// once, at the end of `new`) or a turret the map editor put on the flat floor (`with_turret`).
+    /// A flag, since `has_objects` is asked every frame (the crosshair's ray) and by each sight ray
+    /// (#538's review).
+    has_objects: bool,
 }
 
 /// The flat test floor's ground's body (`Tri::body`, `Arena::ray_shot`): numbered past any a map
@@ -924,7 +929,7 @@ impl Johnson {
 impl Arena {
     fn new(game: &Game, level: &Level) -> Arena {
         let mut a = Arena { cells: HashMap::new(), tris: vec![], starts: vec![], doors: vec![], liquids: vec![], broken: vec![], dead: vec![], gone: vec![],
-                            breakable_of: HashMap::new(), flat: None, bodies: 0, spans: vec![], solid_shell: vec![] };
+                            breakable_of: HashMap::new(), flat: None, bodies: 0, spans: vec![], solid_shell: vec![], has_objects: false };
         // breakable objects (with hit points, #263), numbered in level object order (and by name,
         // for their blockers)
         let mut by_name: HashMap<u32, u32> = HashMap::new();
@@ -1033,9 +1038,7 @@ impl Arena {
             // what a breakable one leaves behind (its debris list's game objects: the missile
             // rack's stand), blocking once it's broken
             if let Some(b) = piece {
-                let remains: Vec<u32> = game.breakable(o.kind).map(|t| t.debris.iter().map(|d| d.kind)
-                    .filter(|k| game.object_types.get(k).is_some_and(|t| t.object_type == OBJECT_GAME)).collect()).unwrap_or_default();
-                for arch in remains.into_iter().filter_map(|k| game.object_meshes.get(&k).copied()) {
+                for arch in remains_of(game, o.kind) {
                     let first = a.tris.len();
                     let tris = if physics { physics_tris(game, arch) } else { model_tris(game, arch) };
                     for (t, _, m) in tris {
@@ -1055,6 +1058,7 @@ impl Arena {
                           a.tris.len() - first, if physics { "physics mesh" } else { "model" });
             }
         }
+        a.mark_objects();
         a
     }
 
@@ -1162,7 +1166,7 @@ impl Arena {
     /// point (see `flat`).
     pub fn flat(ground: f32) -> Arena {
         Arena { cells: HashMap::new(), tris: vec![], starts: vec![], doors: vec![], liquids: vec![], broken: vec![], dead: vec![], gone: vec![],
-                breakable_of: HashMap::new(), flat: Some(ground), bodies: 0, spans: vec![], solid_shell: vec![] }
+                breakable_of: HashMap::new(), flat: Some(ground), bodies: 0, spans: vec![], solid_shell: vec![], has_objects: false }
     }
 
     /// Whether this is the flat test floor's arena (`Arena::flat`): what the flat floor has of its
@@ -1176,7 +1180,7 @@ impl Arena {
         let flags = |v: &[AtomicBool]| v.iter().map(|b| AtomicBool::new(b.load(Ordering::Relaxed))).collect();
         Arena { cells: self.cells.clone(), tris: self.tris.clone(), starts: self.starts.clone(), doors: flags(&self.doors), liquids: self.liquids.clone(),
                 broken: flags(&self.broken), dead: flags(&self.dead), gone: flags(&self.gone), breakable_of: self.breakable_of.clone(), flat: self.flat, bodies: self.bodies,
-                spans: self.spans.clone(), solid_shell: self.solid_shell.clone() }
+                spans: self.spans.clone(), solid_shell: self.solid_shell.clone(), has_objects: self.has_objects }
     }
 
     /// Puts a placed object's collision into the current map's arena (the test tools' scenery,
@@ -1196,6 +1200,74 @@ impl Arena {
         let a = Arc::new(a);
         *slot = Some(a.clone());
         a
+    }
+
+    /// Puts a turret the map editor placed (#538) into the current map's arena, as the level's own
+    /// turrets are in it (`Arena::new`: a placed object that has hit points is a breakable one):
+    /// its collision `tris` (corners in its own frame, `physics_tris`, and their material) placed
+    /// by `at`, belonging to placed object `object` (what `ray_object`, `body_object` and the
+    /// turret's own sight ray name it by: a number past every level object's) and to breakable
+    /// `number` (its place in the scenery's list, so `breakable`, `is_dead`, `set_broken` and the
+    /// shots' `ray_breakable` find it) while it stands, and what it leaves behind, one body each
+    /// of `remains` (its debris list's game objects: the wreck), blocking once it is broken. The
+    /// breakables' flags are made up to `number` (the ones in between belong to the breakables the
+    /// editor put down without collision, `scenery::LateBreakable`, which `Arena` knows nothing of).
+    /// A copy takes the shared arena's place, as `place` does; on the flat test floor an arena of
+    /// its ground at `ground` is made first.
+    pub fn place_turret(tris: &[([Vec3; 3], u8)], remains: &[Vec<([Vec3; 3], u8)>], at: Mat4, ground: f32, object: u32, number: usize) -> Arc<Arena> {
+        let mut slot = ARENA.write().unwrap_or_else(|e| e.into_inner());
+        let a = slot.as_deref().map_or_else(|| Arena::flat(ground), Arena::duplicate).with_turret(tris, remains, at, object, number);
+        let a = Arc::new(a);
+        *slot = Some(a.clone());
+        a
+    }
+
+    /// This arena with a turret's collision added (`place_turret`).
+    fn with_turret(mut self, tris: &[([Vec3; 3], u8)], remains: &[Vec<([Vec3; 3], u8)>], at: Mat4, object: u32, number: usize) -> Arena {
+        while self.broken.len() <= number {
+            self.broken.push(AtomicBool::new(false));
+            self.dead.push(AtomicBool::new(false));
+            self.gone.push(AtomicBool::new(false));
+        }
+        self.breakable_of.insert(object as usize, number as u32);
+        let first = self.tris.len();
+        for (t, m) in tris {
+            self.add(t.map(|v| at.transform_point3(v)), false, None, *m);
+        }
+        for t in &mut self.tris[first..] {
+            t.piece = Some((number as u32, false));
+            t.object = Some(object);
+        }
+        // (a turret whose model has no collision puts nothing here: then no triangle is an object's)
+        self.has_objects |= self.tris.len() > first;
+        self.new_body(first);
+        for wreck in remains {
+            let first = self.tris.len();
+            for (t, m) in wreck {
+                self.add(t.map(|v| at.transform_point3(v)), false, None, *m);
+            }
+            for t in &mut self.tris[first..] {
+                t.piece = Some((number as u32, true));
+            }
+            self.new_body(first);
+        }
+        self
+    }
+
+    /// Whether any of the arena's triangles belongs to a placed object (`Tri::object`): a level's
+    /// objects, or the turrets the editor put on the flat floor (`place_turret`). The flat floor's
+    /// arena otherwise holds only its ground and the scenery's collision, which belong to none, so
+    /// what looks at objects by the arena (the turrets' sight, the crosshair) uses it only when it
+    /// has some. A flag (`Arena::has_objects`), not a scan of the triangles: it is asked every
+    /// frame.
+    pub fn has_objects(&self) -> bool {
+        self.has_objects
+    }
+
+    /// Finds out whether any triangle belongs to a placed object (`Tri::object`) and keeps it for
+    /// `has_objects`: once, as `new` ends. (`with_turret` sets it as it adds a turret's.)
+    fn mark_objects(&mut self) {
+        self.has_objects = self.tris.iter().any(|t| t.object.is_some());
     }
 
     fn near(&self, x: f32, z: f32) -> &[u32] {
@@ -1938,6 +2010,15 @@ impl Arena {
         self.ray_tri_where(origin, dir, max, |t| !t.hinter).map(|(t, _)| t)
     }
 
+    /// `ray` with the triangles of placed object `object` (`Tri::object`) left out, everything
+    /// else kept, the level's blockers and hinters among it: the line a usable object's use check
+    /// casts (play_usables.rs `Usable::sees`, #538's review), which for a turret the map editor
+    /// placed starts inside the turret's own collision and passes it, as a console's, which stands in
+    /// no collision, meets the level's alone.
+    pub fn ray_past_object(&self, origin: Vec3, dir: Vec3, max: f32, object: u32) -> Option<f32> {
+        self.ray_tri_where(origin, dir, max, |t| t.object != Some(object)).map(|(t, _)| t)
+    }
+
     /// The level's blocker and hinter triangles with a corner within the box (x, z) `lo`..`hi`,
     /// with what each is (`body_kind`): bf_level's BF_ROUTE_FACES, to map them round a route.
     pub fn faces_in(&self, lo: Vec2, hi: Vec2) -> Vec<(BodyKind, [Vec3; 3])> {
@@ -2312,6 +2393,16 @@ fn object_tris(game: &Game, arch: u32, physics: bool) -> Vec<([Vec3; 3], bool, u
     if physics { model_physics(game, arch, &m) } else { model_drawn(game, arch, &m) }
 }
 
+/// The models a breakable placed object of type `kind` leaves behind when it breaks (the archetypes
+/// of the game objects in its debris list: the missile rack's stand, a destroyed turret's wreck),
+/// whose collision blocks once it is broken (`Arena::new`, and `Arena::place_turret` for the turrets
+/// the map editor places, #538).
+pub fn remains_of(game: &Game, kind: u32) -> Vec<u32> {
+    let kinds: Vec<u32> = game.breakable(kind).map(|t| t.debris.iter().map(|d| d.kind)
+        .filter(|k| game.object_types.get(k).is_some_and(|t| t.object_type == OBJECT_GAME)).collect()).unwrap_or_default();
+    kinds.into_iter().filter_map(|k| game.object_meshes.get(&k).copied()).collect()
+}
+
 /// An archetype's collision triangles in its own frame (each part's surface, placed as the
 /// part), flagged if they belong to a part that moves as a door leaf (`leaf_parts`), with their
 /// material.
@@ -2635,6 +2726,88 @@ mod tests {
         assert!(!a.is_gone(7));
         let copy = a.duplicate();
         assert!(copy.is_gone(0) && !copy.is_gone(1));
+    }
+
+    /// #538: a turret the map editor puts on the flat floor (`with_turret`) stands as a level's does.
+    /// Its breakable number's flags are made, up to the number (the breakables the editor put down
+    /// without collision before it, which the arena doesn't know, are in between); `breakable` finds
+    /// it by its object number; a shot's ray (`ray_breakable`) meets it as that breakable and the
+    /// crosshair's (`ray_object`) as that object; and what it leaves behind (its wreck, a smaller box)
+    /// blocks only once it is broken, and is no breakable's hit. A turret in a level's arena
+    /// (`duplicate`) keeps what was already there.
+    #[test]
+    fn a_placed_turret_stands_as_a_levels_does() {
+        let boxed = |lo: Vec3, hi: Vec3| -> Vec<([Vec3; 3], u8)> { box_tris(lo, hi).into_iter().map(|t| (t, 0)).collect() };
+        let base = boxed(Vec3::new(-0.5, 0.0, -0.5), Vec3::new(0.5, 2.0, 0.5));
+        let wreck = boxed(Vec3::new(-0.3, 0.0, -0.3), Vec3::new(0.3, 0.4, 0.3));
+        let a = Arena::flat(0.0).with_turret(&base, &[wreck], Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0)), 7, 3);
+        assert_eq!((a.broken.len(), a.dead.len(), a.gone.len()), (4, 4, 4));
+        assert_eq!(a.breakable(7), Some(3));
+        assert!(a.has_objects() && !Arena::flat(0.0).has_objects());
+        // (the flag is the arena's own, kept by a copy; a turret whose model has no collision adds no
+        // object's triangle, so it sets none, and a triangle that belongs to no object, the scenery's,
+        // sets none either; `mark_objects` finds the level arena's)
+        assert!(a.duplicate().has_objects());
+        assert!(!Arena::flat(0.0).with_turret(&[], &[], Mat4::IDENTITY, 9, 0).has_objects());
+        let mut plain = arena_with(&box_tris(Vec3::splat(-0.5), Vec3::splat(0.5)), false);
+        plain.mark_objects();
+        assert!(!plain.has_objects());
+        plain.tris[0].object = Some(3);
+        plain.mark_objects();
+        assert!(plain.has_objects());
+        // along x at 1 m up from 8 m: the standing turret's side, 0.5 m either side of its middle
+        let from = Vec3::new(8.0, 1.0, 0.0);
+        let (t, hit) = a.ray_breakable(from, Vec3::X, 5.0).expect("it is met");
+        assert!((t - 1.5).abs() < 1e-3 && hit == Some(3), "{t} {hit:?}");
+        assert_eq!(a.ray_object(from, Vec3::X, 5.0).map(|h| h.1), Some(Some(7)));
+        // broken: the base stops blocking and the wreck (0.3 m either side, 0.4 m high) starts, which
+        // is no breakable's: a ray over it passes, one along it meets it
+        a.set_broken(3, true);
+        assert!(a.ray_breakable(from, Vec3::X, 5.0).is_none());
+        let (t, hit) = a.ray_breakable(Vec3::new(8.0, 0.2, 0.0), Vec3::X, 5.0).expect("the wreck is met");
+        assert!((t - 1.7).abs() < 1e-3 && hit.is_none(), "{t} {hit:?}");
+        // a copy (another turret put down) keeps the flags as they are, and its number's too
+        let b = a.duplicate().with_turret(&base, &[], Mat4::from_translation(Vec3::new(-10.0, 0.0, 0.0)), 8, 5);
+        assert!(b.is_broken(3) && !b.is_broken(5));
+        assert_eq!((b.breakable(7), b.breakable(8), b.broken.len()), (Some(3), Some(5), 6));
+    }
+
+    /// #538's review: a placed turret's use check (`Usable::sees`) casts `ray_past_object` from its
+    /// use point, which is inside the turret's own collision. That collision is passed; everything
+    /// else `ray` meets is kept: a level's blocker (which a shot's ray, `ray_shot`, leaves out and a
+    /// console's use check, `ray`, stops at), and another placed object's triangles. Where none of the
+    /// object's triangles lie on the ray it is `ray`.
+    #[test]
+    fn a_use_check_passes_the_placed_turret_and_stops_at_a_blocker() {
+        let boxed = |lo: Vec3, hi: Vec3| -> Vec<([Vec3; 3], u8)> { box_tris(lo, hi).into_iter().map(|t| (t, 0)).collect() };
+        // the turret (object 7) at x = 10, a level blocker's wall 9.9 m further, and another object
+        // (8) behind the wall
+        let mut a = Arena::flat(0.0).with_turret(&boxed(Vec3::new(-0.5, 0.0, -0.5), Vec3::new(0.5, 2.0, 0.5)), &[],
+                                                  Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0)), 7, 0);
+        let first = a.tris.len();
+        for t in box_tris(Vec3::new(19.9, 0.0, -3.0), Vec3::new(20.1, 4.0, 3.0)) {
+            a.add(t, false, None, 0);
+        }
+        a.new_body(first);
+        for t in &mut a.tris[first..] {
+            t.blocker = true;
+        }
+        let a = a.with_turret(&boxed(Vec3::new(-0.5, 0.0, -0.5), Vec3::new(0.5, 2.0, 0.5)), &[], Mat4::from_translation(Vec3::new(30.0, 0.0, 0.0)), 8, 1);
+        let from = Vec3::new(10.0, 1.0, 0.0);
+        let at = |t: Option<f32>| t.expect("it meets something");
+        // `ray` meets the turret's own wall first; past object 7 it meets the blocker's near face
+        assert!((at(a.ray(from, Vec3::X, 40.0)) - 0.5).abs() < 1e-3);
+        assert!((at(a.ray_past_object(from, Vec3::X, 40.0, 7)) - 9.9).abs() < 1e-3);
+        // and with the blocker too far to be met the line is clear (the check's `is_none`)
+        assert!(a.ray_past_object(from, Vec3::X, 9.0, 7).is_none());
+        // another object's triangles are kept: skipping object 8 leaves the turret's wall in the way
+        assert!((at(a.ray_past_object(from, Vec3::X, 40.0, 8)) - 0.5).abs() < 1e-3);
+        // a ray from outside, along no triangle of the object's: `ray`'s answer
+        let out = Vec3::new(12.0, 1.0, 0.0);
+        assert_eq!(a.ray_past_object(out, Vec3::X, 40.0, 7), a.ray(out, Vec3::X, 40.0));
+        assert_eq!(a.ray_past_object(out, Vec3::X, 40.0, 99), a.ray(out, Vec3::X, 40.0));
+        // from inside, away from the blocker and the other object: nothing is in the way
+        assert!(a.ray_past_object(from, Vec3::NEG_X, 8.0, 7).is_none());
     }
 
     /// #298: a level blocker (a twinned box, as the blockers round the levels' objects come) and a

@@ -49,7 +49,7 @@
 //!    - Outside the menu J switches the team of the NPC under the crosshair, ; its behaviour,
 //!      ' whether it follows, Delete removes it; Shift+Delete removes every NPC.
 //!  - O: the object menu, a list of every pickup type, every hand weapon (the rack's list),
-//!    each grenade type and the breakable scenery. Up / Down picks (Page Up / Down jumps a
+//!    each grenade type, the breakable scenery and the four turret types. Up / Down picks (Page Up / Down jumps a
 //!    group); a see-through copy follows the crosshair on the ground; the wheel turns it 15
 //!    degrees a notch; a click (or Enter) puts one there, and the menu stays open for more. O or
 //!    Esc closes it. In the free camera the copy hangs in the air on the crosshair's ray
@@ -69,6 +69,13 @@
 //!      joins play_scenery.rs's list as a map's does (`LateBreakable`): shots, blasts and other
 //!      objects' damage areas break it, it explodes and chains. With no collision on the flat
 //!      floor, shots meet its model's box and characters walk through it.
+//!    - Turrets (TURRETS, #538): the four turret types the levels define, each put as a level's
+//!      turret-object is (play_placed_turrets.rs: its model with the hinges, its collision and its
+//!      wreck's, its hit points and damage, its AI, the contact list, the lock and the HUD, as
+//!      `find_turrets` makes a level's): the squad can take one over by holding X at it (A leaves,
+//!      Y reprograms or destroys it) and a hostile one fires at the squad. It hangs where it's put,
+//!      like the scenery. J in the menu (or its fifth button) sets the next one's team: hostile
+//!      (ENEMY_TEAM, the level placements') or the squad's side (0).
 //!    - Effects for a body (EFFECTS, #397): two effect types of common's objecttypes that nothing in
 //!      the game spawns, the Vengar aura (unused in the game) and `pshield` (an unspawned duplicate
 //!      of the shields' hit-effect: the game plays its effect as a 0.3 s burst at a shield hit, so
@@ -108,7 +115,7 @@
 
 use super::*;
 use bf_viewer::bf::hash::h;
-use bf_viewer::level_scene::Placed;
+use bf_viewer::level_scene::{ModelPart, Placed};
 
 /// The tools' line in the controls panel (H).
 pub const HELP: &str = "tools:   F5 edit mode (the map editor: the squad out, a free camera, the tools at the mouse pointer; F5 again plays from there)   Backspace twice: leave for the menu\n\
@@ -284,6 +291,12 @@ pub(super) struct Tools {
     /// the object menu: the entry picked (into `Catalogue`) and its turn (rad)
     object: usize,
     yaw: f32,
+    /// the team the next turret put down takes (#538: ENEMY_TEAM, the level placements', or 0, the
+    /// squad's own side; J, the menu's button, BF_TEST_PLACE's team)
+    turret_team: u8,
+    /// the object menu is open with a turret picked (set by `object_tool` each frame): J is the next
+    /// turret's team then, and the NPC under the crosshair keeps its own (`npc_tool`)
+    turret_pick: bool,
     /// the see-through copy and the entry it shows
     ghost: Option<(Entity, usize)>,
     /// how far along the crosshair (m) the free camera puts an object in the air (AIR_DISTANCE
@@ -369,11 +382,31 @@ pub(super) enum Kind {
     /// #397): played once where it's put (an `EffectSpawn` that `start_effects` looks up as an ALE
     /// effect)
     Ale(u32),
+    /// a turret type (a `Game::turret_types` key, see TURRETS, #538): it is put as a level's turret
+    /// is (play_placed_turrets.rs), on the side `Tools::turret_team` says, and hangs where it's put
+    Turret(u32),
 }
 
 /// The breakable scenery the object menu has: sdm_e34's three kinds (play_scenery.rs' notes),
 /// by object type, with the names the demo gives them.
 const BREAKABLES: [(&str, u32); 3] = [("Radiation barrel", 0xE04E_5A0E), ("Missile rack", 0xFBDC_D828), ("Supply crate", 0x09A6_856D)];
+
+/// The turrets the object menu has (#538): the four turret types the levels define (`Game::turret_types`,
+/// docs/play/turrets.md's table: e05's, e16's and m08_b's h_13e090b2 on the human turret's model,
+/// m03_b's h_fb6e2a46 on the same model with 9999 hit points and no reward, m09's h_e2bbcbc5 and m14's
+/// h_f35e1e0e on the Shrike turret's), with the names the demo gives them (the types' own aren't
+/// recovered): the model's, then the level that defines the type first and its hit points where
+/// they set it apart (no comma or semicolon in a label: the hooks split on them). Words for finding
+/// one by a hook: `human`, `shrike`, `e05`, `m03_b`, `m09`, `m14` (`find_entry` takes the first whose
+/// label contains the word).
+const TURRETS: [(&str, u32); 4] = [
+    ("Human turret (e05)", 0x13E0_90B2),
+    ("Human turret (m03_b - 9999 hp)", 0xFB6E_2A46),
+    ("Shrike turret (m09)", 0xE2BB_CBC5),
+    ("Shrike turret (m14)", 0xF35E_1E0E),
+];
+/// The turrets group's name in the menu.
+const TURRETS_GROUP: &str = "turrets";
 
 /// The object menu's effects group (#397): the two effect types of common's objecttypes that nothing
 /// in the game spawns (the cut-content catalogue, 3.1), each put on the controlled character's body
@@ -462,8 +495,9 @@ pub(super) enum Hook {
     Fight(Pick),
     Remove(Pick),
     Placer { object: String, yaw: f32 },
-    /// `at`: x, z, yaw and a height above the ground (in the air, to drop)
-    Place { object: Option<String>, at: Option<(Vec2, f32, f32)> },
+    /// `at`: x, z, yaw and a height above the ground (in the air, to drop); `team`: the team the
+    /// turrets put down from now take (`Tools::turret_team`, #538), as the NPC hooks name one
+    Place { object: Option<String>, at: Option<(Vec2, f32, f32)>, team: Option<u8> },
     /// the free camera's air distance (m)
     Air(f32),
     /// P: the scenery menu (play_testscenery.rs)
@@ -595,9 +629,12 @@ impl std::fmt::Debug for FreeCam {
 ///    play_fx.rs.)
 ///  - BF_TEST_PLACER=<s>,<object>[,<yaw>]: O with that object picked (by its label, any case;
 ///    else the first whose label contains it), turned that way: its copy follows the crosshair.
-///  - BF_TEST_PLACE=<s>[,<object>,<x>,<z>[,<yaw>[,<height>]]]: a click with the object menu open
+///  - BF_TEST_PLACE=<s>[,<object>,<x>,<z>[,<yaw>[,<height>[,<team>]]]]: a click with the object menu open
 ///    (the picked object at the crosshair: in the air in the free camera); or that object put at
-///    x, z turned that way, `height` m above the ground (in the air: it drops, scenery hangs).
+///    x, z turned that way, `height` m above the ground (in the air: it drops, scenery and turrets
+///    hang). `team` (`friend`, `enemy`, `neutral` or 0-9, as BF_TEST_NPC names one) sets the team the
+///    turrets put down from then take (#538: J in the object menu with a turret picked; at first
+///    ENEMY_TEAM, as the level placements', `friend` is the squad's own side).
 ///  - BF_TEST_AIR=<s>,<m>: the free camera's air distance (Shift + the wheel).
 ///  - BF_TEST_SCENERY_MENU=<s>: the scenery menu opens (P in edit mode, `\` in play, play_testscenery.rs).
 ///    BF_TEST_SCENERY=<s>,<level>:<piece>[,<yaw>]: the menu opened with that level's piece picked (its type or
@@ -699,7 +736,7 @@ use super::testmap::TestMap;
 /// only its BF_TEST_LEVEL entry).
 pub(super) fn reset(mut tools: ResMut<Tools>, mut script: ResMut<Script>, mut hits: ResMut<AiHits>, mut list: ResMut<Catalogue>,
                     mut npcs: ResMut<NpcList>, mut session: ResMut<Session>) {
-    *tools = Tools { npc_team: ENEMY_TEAM, air: AIR_DISTANCE, speed: FLY_SPEED, aspect: 1.0, ..default() };
+    *tools = Tools { npc_team: ENEMY_TEAM, turret_team: ENEMY_TEAM, air: AIR_DISTANCE, speed: FLY_SPEED, aspect: 1.0, ..default() };
     // (built again once this map's grenade types are in: its entries index them)
     list.0.clear();
     npcs.0.clear();
@@ -869,7 +906,15 @@ fn read_hooks(map: usize) -> Vec<(f32, Hook)> {
     }
     for e in entries("BF_TEST_PLACE") {
         let at = num(&e, 2).zip(num(&e, 3)).map(|(x, z)| (Vec2::new(x, z), num(&e, 4).unwrap_or(0.0).to_radians(), num(&e, 5).unwrap_or(0.0)));
-        add(num(&e, 0), Some(Hook::Place { object: e.get(1).cloned(), at }));
+        // (the seventh value, a turret's team as BF_TEST_NPC's names one; one it doesn't know is said and left)
+        let team = e.get(6).filter(|t| !t.is_empty()).and_then(|t| {
+            let team = team_of(t);
+            if team.is_none() {
+                warn!("BF_TEST_PLACE: {t} isn't friend, enemy, neutral or a team 0-9; the turrets' team is left as it is");
+            }
+            team
+        });
+        add(num(&e, 0), Some(Hook::Place { object: e.get(1).cloned(), at, team }));
     }
     for e in entries("BF_TEST_AIR") {
         add(num(&e, 0), num(&e, 1).map(Hook::Air));
@@ -1368,6 +1413,17 @@ fn npc_keys(keys: &ButtonInput<KeyCode>) -> Vec<Hook> {
     acts
 }
 
+/// The NPC keys outside the menu as `npc_tool` acts on them: `npc_keys`, but J is left to the
+/// object tool's next-turret team while the object menu has a turret picked (`Tools::turret_pick`,
+/// #538), so the same key doesn't also switch the team of the NPC under the crosshair.
+fn npc_keys_outside_menu(keys: &ButtonInput<KeyCode>, turret_pick: bool) -> Vec<Hook> {
+    let mut acts = npc_keys(keys);
+    if turret_pick {
+        acts.retain(|a| !matches!(a, Hook::Team(..)));
+    }
+    acts
+}
+
 /// One NPC to spawn this frame (`npc_tool`): the menu's pick or a hook's.
 struct Spawn {
     /// its character type
@@ -1475,7 +1531,9 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
                                 at: None, placed: None });
         }
     } else {
-        acts.extend(npc_keys(&keys));
+        // (J is the next turret's team while the object menu has a turret picked, #538: not the NPC under
+        // the crosshair's then)
+        acts.extend(npc_keys_outside_menu(&keys, tools.turret_pick));
     }
     if keys.just_pressed(KeyCode::Delete) && matches!(tools.panel, Panel::None | Panel::Npcs) {
         acts.push(Hook::Remove(if shift { Pick::All } else { Pick::Aim }));
@@ -1705,6 +1763,15 @@ fn catalogue(game: &Game, kits: &grenade::GrenadeKits) -> Vec<Entry> {
             None => println!("test tools: no {label} (h_{kind:08x}) in the loaded data"),
         }
     }
+    // the turret types (#538): the model as a level's turret-object has it, the hinges at rest; its
+    // origin goes on the ground as a level's does (the base stands on it), not its lowest vertex
+    for (label, kind) in TURRETS {
+        let model = game.turret_types.get(&kind).and(game.object_meshes.get(&kind)).and_then(|&a| WeaponModel::load(game, a).ok());
+        match model {
+            Some(model) => out.push(Entry { label: label.into(), group: TURRETS_GROUP, kind: Kind::Turret(kind), lift: 0.0, rest: Quat::IDENTITY, model }),
+            None => println!("test tools: no {label} (h_{kind:08x}) in the loaded data"),
+        }
+    }
     // the effect types made for a body (#397): no model, so the see-through copy is empty
     for (label, kind) in EFFECTS {
         if game.effect_type_defs.contains_key(&kind) {
@@ -1761,11 +1828,16 @@ fn object_thumb(e: &Entry) -> super::thumbs::Thumb {
 }
 
 /// Spawns entry `e`'s model under `root` (its parts as modelled); `ghost`: in see-through
-/// copies of its materials (`ghost_material`), casting no shadow.
+/// copies of its materials (`ghost_material`), casting no shadow. A turret's parts (#538) are marked
+/// `ModelPart`, as a level's are (level_scene.rs `spawn_level`), so play_turrets.rs `pose_turrets`
+/// finds them and poses them as the turret's hinges say.
 fn spawn_parts(commands: &mut Commands, game: &mut Game, assets: &mut ModelAssets, e: &Entry, root: Entity, ghost: bool) {
     for part in &e.model.parts {
         let pe = commands.spawn((Transform::from_translation(part.offset).with_rotation(part.rotation), Visibility::Inherited, ChildOf(root))).id();
         if !ghost {
+            if matches!(e.kind, Kind::Turret(_)) {
+                commands.entity(pe).insert(ModelPart(part.name));
+            }
             spawn_static(commands, game, &part.geosets, assets, pe, true);
             continue;
         }
@@ -1801,9 +1873,10 @@ impl Spot {
 /// Whether entry kind `k` drops when put in the air (the loose ones: pickups, weapons and
 /// grenades fall under play_pickups.rs's loose-body physics); breakable scenery hangs where it's
 /// put, as a level's scenery never moves (the ticket's choice, #116); an effect for a body goes
-/// on the character, and an ALE effect plays where it's put (#397).
+/// on the character, and an ALE effect plays where it's put (#397); a turret hangs too (#538: a level's
+/// turret is fixed where it was placed, one hangs from a doorway's head on m14_a).
 fn drops(k: Kind) -> bool {
-    !matches!(k, Kind::Breakable(_) | Kind::Body(_) | Kind::Ale(_))
+    !matches!(k, Kind::Breakable(_) | Kind::Body(_) | Kind::Ale(_) | Kind::Turret(_))
 }
 
 /// Where the crosshair puts an object. Following the character: on the ground under it. In the
@@ -1823,14 +1896,18 @@ pub(super) fn spot_at(origin: Vec3, dir: Vec3, freecam: bool, air: f32) -> Optio
 /// Puts entry `i` at `spot` turned `yaw` (see the module's notes for each kind), and lists it in
 /// the editor's `Placements` (its root marked with its number). In the air, a loose one drops
 /// from there (`DropIn`, or `Thrown` from rest: play_pickups.rs's physics) and scenery hangs. A
-/// pickup is also put on the `shelf`, so Home can put it back where it was if it's taken.
+/// pickup is also put on the `shelf`, so Home can put it back where it was if it's taken. A turret
+/// (#538) takes the team `turret_team` (`Tools::turret_team`) and is made one by play_placed_turrets.rs
+/// in the same frame (`LateTurret`; the first one on the flat floor a frame later); the listing keeps
+/// its team.
 #[allow(clippy::too_many_arguments)]
 fn place(commands: &mut Commands, game: &mut Game, assets: &mut ModelAssets, placements: &mut super::editor::Placements,
-         shelf: &mut super::testpickups::Shelf, list: &[Entry], i: usize, spot: Spot, yaw: f32) {
+         shelf: &mut super::testpickups::Shelf, list: &[Entry], i: usize, spot: Spot, yaw: f32, turret_team: u8) {
     let e = &list[i];
     let (pose, name) = (placed_at(e, spot.at(), yaw), format!("placed {}", e.label));
     let root = commands.spawn((pose, Visibility::default(), Name::new(name.clone()))).id();
-    let id = placements.add(super::editor::Thing::Object { label: e.label.clone(), kind: e.kind }, spot.at(), yaw, matches!(spot, Spot::Air { .. }),
+    let team = matches!(e.kind, Kind::Turret(_)).then_some(turret_team);
+    let id = placements.add(super::editor::Thing::Object { label: e.label.clone(), kind: e.kind, team }, spot.at(), yaw, matches!(spot, Spot::Air { .. }),
                             Some(root));
     commands.entity(root).insert(super::editor::PlacedId(id));
     let air = matches!(spot, Spot::Air { .. });
@@ -1860,17 +1937,20 @@ fn place(commands: &mut Commands, game: &mut Game, assets: &mut ModelAssets, pla
         Kind::Breakable(kind) => {
             commands.entity(root).insert(super::scenery::LateBreakable(kind));
         }
+        Kind::Turret(kind) => {
+            commands.entity(root).insert(super::placed_turrets::LateTurret { kind, team: turret_team as i64 });
+        }
         // (an effect isn't put as an object: `object_tool` asks play_effects.rs for it)
         Kind::Body(_) | Kind::Ale(_) => {}
     }
     spawn_parts(commands, game, assets, e, root, false);
 }
 
-/// An object entry's key: its type's, weapon's, effect's or ALE effect's hash, or a grenade's
-/// place in `GrenadeKits`.
+/// An object entry's key: its type's, weapon's, effect's, ALE effect's or turret's hash, or a
+/// grenade's place in `GrenadeKits`.
 fn kind_key(k: Kind) -> u32 {
     match k {
-        Kind::Pickup(k) | Kind::Weapon(k) | Kind::Breakable(k) | Kind::Body(k) | Kind::Ale(k) => k,
+        Kind::Pickup(k) | Kind::Weapon(k) | Kind::Breakable(k) | Kind::Body(k) | Kind::Ale(k) | Kind::Turret(k) => k,
         Kind::Grenade(k) => k as u32,
     }
 }
@@ -1923,14 +2003,20 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         tools.object = i;
     }
     if let Some(k) = press {
-        let (mut yaw, mut air) = (tools.yaw, tools.air);
-        copy_button(k, &mut yaw, &mut air);
-        (tools.yaw, tools.air) = (yaw, air);
+        // (a turret pick has a fifth button, its team: #538)
+        if k == TEAM_BUTTON && list.0.get(tools.object).is_some_and(|e| matches!(e.kind, Kind::Turret(_))) {
+            tools.turret_team = other_side(tools.turret_team);
+        } else {
+            let (mut yaw, mut air) = (tools.yaw, tools.air);
+            copy_button(k, &mut yaw, &mut air);
+            (tools.yaw, tools.air) = (yaw, air);
+        }
     }
     let mut assets = ModelAssets { meshes: &mut meshes, materials: &mut materials, images: &mut images, bindposes: &mut bindposes };
     let log = std::env::var("BF_TOOLS_LOG").is_ok();
     let mut click = false;
-    let mut direct: Vec<(usize, Spot, f32)> = vec![];
+    // (what to put: the entry, where, turned how, and the team a turret takes)
+    let mut direct: Vec<(usize, Spot, f32, u8)> = vec![];
     for hook in &script.now {
         match hook {
             Hook::Air(m) => tools.air = m.clamp(AIR_RANGE.0, AIR_RANGE.1),
@@ -1942,19 +2028,25 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
                 }
                 None => println!("test tools: no object {object}"),
             },
-            Hook::Place { object: None, .. } => click = true,
-            Hook::Place { object: Some(o), at } => match (find_entry(&list.0, o), at) {
-                (Some(i), Some((p, yaw, up))) => {
-                    let below = Vec3::new(p.x, floor_y(p.x, p.y, player.position.y + GROUND + 50.0, world::Body::Character), p.y);
-                    let spot = if *up > AIR_MIN_HEIGHT { Spot::Air { at: below + Vec3::Y * *up, below } } else { Spot::Ground(below) };
-                    direct.push((i, spot, *yaw));
+            Hook::Place { object: None, team, .. } => {
+                click = true;
+                tools.turret_team = team.unwrap_or(tools.turret_team);
+            }
+            Hook::Place { object: Some(o), at, team } => {
+                tools.turret_team = team.unwrap_or(tools.turret_team);
+                match (find_entry(&list.0, o), at) {
+                    (Some(i), Some((p, yaw, up))) => {
+                        let below = Vec3::new(p.x, floor_y(p.x, p.y, player.position.y + GROUND + 50.0, world::Body::Character), p.y);
+                        let spot = if *up > AIR_MIN_HEIGHT { Spot::Air { at: below + Vec3::Y * *up, below } } else { Spot::Ground(below) };
+                        direct.push((i, spot, *yaw, tools.turret_team));
+                    }
+                    (Some(i), None) => {
+                        tools.object = i;
+                        click = true;
+                    }
+                    (None, _) => println!("test tools: no object {o}"),
                 }
-                (Some(i), None) => {
-                    tools.object = i;
-                    click = true;
-                }
-                (None, _) => println!("test tools: no object {o}"),
-            },
+            }
             _ => {}
         }
     }
@@ -1982,19 +2074,25 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         } else if scroll.delta.y != 0.0 {
             tools.yaw = wrap_angle(tools.yaw + TURN_STEP * scroll.delta.y.signum());
         }
+        // J: the next turret's team, while a turret is picked (#538; `npc_tool` leaves the NPC under the
+        // crosshair alone then)
+        if keys.just_pressed(KeyCode::KeyJ) && matches!(list.0[tools.object].kind, Kind::Turret(_)) {
+            tools.turret_team = other_side(tools.turret_team);
+        }
         click |= keys.just_pressed(KeyCode::Enter) || tools.click;
     }
+    tools.turret_pick = open && list.0.get(tools.object).is_some_and(|e| matches!(e.kind, Kind::Turret(_)));
     let (origin, dir) = crosshair(&player, &tools);
     let spot = spot_at(origin, dir, tools.freecam.is_some(), tools.air);
     if click && n > 0 {
         // (an effect for a body goes on the controlled character wherever the crosshair is)
         let on_body = matches!(list.0[tools.object].kind, Kind::Body(_));
         match spot.or(on_body.then_some(Spot::Ground(Vec3::ZERO))) {
-            Some(at) => direct.push((tools.object, at, tools.yaw)),
+            Some(at) => direct.push((tools.object, at, tools.yaw, tools.turret_team)),
             None => status.message = Some(("Nothing under the crosshair".into(), MESSAGE_TIME)),
         }
     }
-    for (i, at, yaw) in direct {
+    for (i, at, yaw, team) in direct {
         // an effect for a body: on the controlled character (play_effects.rs says what it did: on, or
         // off if it was on already)
         if let Kind::Body(kind) = list.0[i].kind {
@@ -2014,14 +2112,16 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             }
             continue;
         }
-        place(&mut commands, &mut game.0, &mut assets, &mut placements, &mut shelf, &list.0, i, at, yaw);
+        place(&mut commands, &mut game.0, &mut assets, &mut placements, &mut shelf, &list.0, i, at, yaw, team);
         status.message = Some((format!("Placed {}", list.0[i].label), MESSAGE_TIME));
         if log {
             let how = match at {
                 Spot::Ground(_) => "on the ground".to_string(),
                 Spot::Air { at, below } => format!("{:.2} m up ({})", at.y - below.y, if drops(list.0[i].kind) { "drops" } else { "hangs" }),
             };
-            println!("t {:.2}: placed {} ({:?}) at {:.2} {how} turned {:.0} deg", player.sim_time, list.0[i].label, list.0[i].kind, at.at(), yaw.to_degrees());
+            // (a turret's team: what it is on, as a level's turret's is)
+            let on = if matches!(list.0[i].kind, Kind::Turret(_)) { format!(", {} team ({team})", side(team)) } else { String::new() };
+            println!("t {:.2}: placed {} ({:?}) at {:.2} {how} turned {:.0} deg{on}", player.sim_time, list.0[i].label, list.0[i].kind, at.at(), yaw.to_degrees());
         }
     }
     // the see-through copy: the picked entry, at the crosshair
@@ -2079,7 +2179,33 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             k if tools.freecam.is_some() => format!("a click: placed {:.1} m along {at} ({})", tools.air, if drops(k) { "drops" } else { "hangs" }),
             _ => format!("a click: placed on the ground at {at}"),
         };
-        tool.show(copy_buttons(), format!("turned {:.0} deg\n{how}", tools.yaw.to_degrees()));
+        // (a turret has a fifth button, its team: #538)
+        let (mut buttons, mut team) = (copy_buttons(), String::new());
+        if matches!(list.0[tools.object].kind, Kind::Turret(_)) {
+            buttons.push(super::editor_screen::ToolButton { text: format!("Team: {} (J)", side(tools.turret_team)), on: false });
+            team = format!("\nteam: {}", team_note(tools.turret_team));
+        }
+        tool.show(buttons, format!("turned {:.0} deg\n{how}{team}", tools.yaw.to_degrees()));
+    }
+}
+
+/// The turret team button's place among the object tool's buttons (#538): the fifth, after
+/// `copy_buttons`' four.
+const TEAM_BUTTON: usize = 4;
+
+/// The other side for a turret's team (#538): the squad's own (0) for ENEMY_TEAM, ENEMY_TEAM for any other,
+/// as J switches the NPC menu's.
+fn other_side(team: u8) -> u8 {
+    if team == 0 { ENEMY_TEAM } else { 0 }
+}
+
+/// What a turret's team means to the squad, for the object tool's note (#538): the level placements'
+/// ENEMY_TEAM fires at the squad (play_turret_ai.rs), the squad's own 0 at its enemies.
+fn team_note(team: u8) -> String {
+    match team {
+        0 => "friend (the squad's side: it fires at its enemies)".to_string(),
+        ENEMY_TEAM => "enemy (hostile to the squad: it fires at it)".to_string(),
+        n => side(n),
     }
 }
 
@@ -2232,6 +2358,10 @@ pub(super) fn show_panel(tools: Res<Tools>, list: Res<Catalogue>, npcs: Res<NpcL
             } else {
                 format!("click / Enter: place on the ground at {at}")
             };
+            // (a turret's team: J, #538)
+            if matches!(list.0.get(tools.object).map(|e| e.kind), Some(Kind::Turret(_))) {
+                s += &format!("\nJ team: {}", team_note(tools.turret_team));
+            }
         }
         Panel::Sky | Panel::Music | Panel::Levels => {
             if !s.is_empty() {
@@ -2380,5 +2510,47 @@ mod tests {
         assert_eq!(how_word(&npc(true, true), false, 0, 0), "fight, follow");
         assert_eq!(how_word(&npc(false, true), false, 0, 0), "dummy, follow");
         assert_eq!(how_word(&npc(false, true), false, ENEMY_TEAM, 0), "dummy, follow (idle: only a friend follows)");
+    }
+
+    /// The object menu's turrets (#538) are the four turret types the levels define, each its own
+    /// type and name, and a name no hook splits: BF_TEST_PLACE and BF_TEST_PLACER cut their entries
+    /// at `,` and `;`, so a label with one could not be asked for.
+    #[test]
+    fn the_object_menu_has_the_four_turret_types_by_names_a_hook_can_say() {
+        let types: Vec<u32> = TURRETS.iter().map(|t| t.1).collect();
+        assert_eq!(types, [0x13E0_90B2, 0xFB6E_2A46, 0xE2BB_CBC5, 0xF35E_1E0E]);
+        for (i, (label, _)) in TURRETS.iter().enumerate() {
+            assert!(!label.contains(',') && !label.contains(';'), "{label}");
+            assert!(TURRETS.iter().enumerate().all(|(j, (other, _))| i == j || other != label), "{label} twice");
+        }
+        // (the words the docs name a turret by pick each its own: `find_entry` takes the first label with the word)
+        let by_word = |w: &str| TURRETS.iter().position(|(l, _)| l.to_ascii_lowercase().contains(w));
+        assert_eq!([by_word("e05"), by_word("m03_b"), by_word("m09"), by_word("m14")], [Some(0), Some(1), Some(2), Some(3)]);
+        assert_eq!((by_word("human"), by_word("shrike")), (Some(0), Some(2)));
+        assert_eq!(kind_key(Kind::Turret(0xE2BB_CBC5)), 0xE2BB_CBC5);
+    }
+
+    /// A turret's team button is the fifth, after the copy's four; the other side of the level
+    /// placements' (hostile) team is the squad's own and back, and the note says what each means.
+    #[test]
+    fn a_turret_has_a_team_button_and_two_sides() {
+        assert_eq!(copy_buttons().len(), TEAM_BUTTON);
+        assert_eq!((other_side(ENEMY_TEAM), other_side(0)), (0, ENEMY_TEAM));
+        assert_eq!(other_side(other_side(ENEMY_TEAM)), ENEMY_TEAM);
+        assert!(team_note(ENEMY_TEAM).starts_with("enemy") && team_note(0).starts_with("friend"));
+        assert_eq!(team_note(3), "team 3");
+        // (BF_TEST_PLACE's seventh value is read as BF_TEST_NPC's team word is)
+        assert_eq!((team_of("friend"), team_of("Enemy"), team_of("1"), team_of("10"), team_of("foe")), (Some(0), Some(ENEMY_TEAM), Some(1), None, None));
+    }
+
+    /// J is the next turret's team while the object menu has one picked (#538): the NPC keys leave
+    /// it out then, and keep ; and ' (and J itself with no turret picked).
+    #[test]
+    fn j_is_the_turrets_team_while_one_is_picked() {
+        let mut keys = ButtonInput::<KeyCode>::default();
+        [KeyCode::KeyJ, KeyCode::Semicolon, FOLLOW_KEY].iter().for_each(|&k| keys.press(k));
+        let names = |pick| npc_keys_outside_menu(&keys, pick).iter().map(|h| format!("{h:?}")).collect::<Vec<_>>();
+        assert_eq!(names(false), ["Team(Aim, None)", "Fight(Aim)", "Follow(Aim, None)"]);
+        assert_eq!(names(true), ["Fight(Aim)", "Follow(Aim, None)"]);
     }
 }

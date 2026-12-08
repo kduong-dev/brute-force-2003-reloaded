@@ -59,6 +59,15 @@
 //!    goes dead with its turret (run on m09_b's h_1b2a7b46: the prompt and the use stop at the
 //!    turret's death). None of it is special code here: the prompt, the hold and the USE_OBJECT
 //!    are the ones above.
+//!  - **A turret the map editor placed** (#538, play_placed_turrets.rs) has no console beside it, so
+//!    the turret is its own usable (`Usable::of_turret`, the demo's, labelled with its type's
+//!    display name): the same prompt, ring and 0.3 s hold, the point its view's pivot is at, from
+//!    any side. The completed hold doesn't send an event: it asks play_turret_control.rs for the
+//!    take-over of that turret (`Usables::take_turrets`), as a turret-trigger's OPERATE does, and
+//!    the usable goes with its turret (dead or gone). The line to it is a console's (`ray_hit`: the
+//!    level's collision with its blockers) with the turret's own collision passed, since the use point
+//!    is inside it (`Arena::ray_past_object`), and ending `TURRET_LINE_SLACK` (1 cm) short of the
+//!    character's position (its pelvis), a margin the demo chose that a standing character doesn't need.
 //!
 //!  - **Special uses** (#145, play_special_use.rs): the four placements with reticule-action 6
 //!    (RACT_SPECIAL_USE: e05's console and radar target, e13's and m08_b's panels) are candidates as
@@ -93,6 +102,15 @@ const FRONT: f32 = 0.5;
 /// gate) sounds 0.8 s after the press where the consoles' takes have the chirps 0.4 s after it, and
 /// the demo's panels are left to that take until it's explained.
 const PANEL_HOLD: f32 = 0.5;
+/// How far short of the character's position a placed turret's use line ends (m): a margin the demo
+/// chose, not the game's (a console's line, left as it was, runs to the position itself: FUN_000bf2f0
+/// measures to the hips). A standing character doesn't need it: the position is its pelvis, `-GROUND`
+/// (1.05 m) over the floor it stands on, so the line to it ends about a metre above the ground and never
+/// meets it. The margin keeps a line off the ground where its end is on it, which no character's position
+/// is: ended exactly there, 7 lines in 100 (1,449 of 20,000 scattered ones in the unit test, the use point
+/// 1 m up) met the flat floor's ground by f32 rounding, its hit coming out a hair short of the line's own
+/// length.
+const TURRET_LINE_SLACK: f32 = 0.01;
 
 /// A usable object as the level places it (`Level::buttons`): see the module notes.
 pub(super) struct Usable {
@@ -127,6 +145,21 @@ pub(super) struct Usable {
     /// a special use's object (reticule-action 6, #145: play_special_use.rs): its action, time and
     /// variant with the points its user walks to and faces; None for a plain use
     special: Option<special_use::Object>,
+    /// a turret the map editor placed (#538): its use is the take-over (`Usables::take_turrets`), not
+    /// an event; the line to it passes its own collision (`sees`); it goes dead with it
+    /// (`offered`). None for a level's
+    turret: Option<TurretUse>,
+}
+
+/// What the usable of a turret the map editor placed (#538) knows of the turret: its name
+/// (`Turret::name`, what the take-over asks for), its object number (`Turret::object`, which its
+/// collision in the arena is by) and its breakable number (`Turret::breakable`, which says it is
+/// dead or gone).
+#[derive(Clone, Copy, Debug)]
+pub(super) struct TurretUse {
+    pub name: u32,
+    pub object: usize,
+    pub breakable: usize,
 }
 
 impl Usable {
@@ -146,7 +179,7 @@ impl Usable {
         let special = b.special.as_ref().map(|s| special_use::Object::new(b.name, s, origin, reach, button.unwrap_or(origin), &label));
         let u = Usable { name: b.name, panel: !b.console, label, signal: b.signal, data: b.data, button: button.unwrap_or(origin),
                          reach: reach.unwrap_or(origin), facing, action: if special.is_some() { RACT_SPECIAL_USE } else { 1 }, opens, used: false,
-                         hold: if b.console { HOLD } else { PANEL_HOLD }, special };
+                         hold: if b.console { HOLD } else { PANEL_HOLD }, special, turret: None };
         if log {
             let what = match u.special.as_ref() {
                 Some(o) => format!("special use ({:?}, type h_{:08x}, action {}, {} s{})", u.label, b.kind, o.action, o.time, if o.low { ", low" } else { "" }),
@@ -182,17 +215,50 @@ impl Usable {
     /// Whether the line between the use point and the character at `at` is clear: FUN_000bf2f0 calls
     /// FUN_000de330 with FUN_0015a500's point as the start (ECX) and the character's position as the
     /// end (EAX), the candidate in the filter's skip list, and it is clear when nothing is met short
-    /// of the end. The demo's ray is the level's collision alone, which has no console in it.
+    /// of the end. The demo's ray is the level's collision alone (`ray_hit`: its blockers stop it), which
+    /// has no console in it. A placed turret's (#538's review) is the same ray, from the use point,
+    /// which is inside the turret, so the turret's own collision is passed (`ray_hit_past`, by its
+    /// object number): the blockers, the other objects' collision and the flat floor's pillars still
+    /// stop it, as they do a console's. It ends `TURRET_LINE_SLACK` short of the character, a margin the
+    /// demo chose that a standing character doesn't need (`at` is its pelvis, a metre over the floor).
     fn sees(&self, at: Vec3) -> bool {
+        let (dir, length, own) = self.use_line(at);
+        ray_hit_past(self.reach, dir, length, own).is_none()
+    }
+
+    /// The line `sees` casts from the use point to the character at `at`: its direction and length,
+    /// and the placed object whose collision it passes (a placed turret's own). A console's runs to
+    /// the position itself; a placed turret's ends `TURRET_LINE_SLACK` short of it.
+    fn use_line(&self, at: Vec3) -> (Vec3, f32, Option<u32>) {
         let to = at - self.reach;
-        ray_hit(self.reach, to.normalize_or_zero(), to.length()).is_none()
+        match self.turret {
+            Some(t) => (to.normalize_or_zero(), (to.length() - TURRET_LINE_SLACK).max(0.0), Some(t.object as u32)),
+            None => (to.normalize_or_zero(), to.length(), None),
+        }
+    }
+
+    /// The usable of a turret the map editor placed (#538), standing at `origin`: the demo's own,
+    /// as the game puts a turret's take-over on a console beside it (play_turret_control.rs): the
+    /// prompt "Hold [X] to activate Turret." of any usable object (its display name, the type's
+    /// h_1dd3a49d: `label`) with the ring and the use point PIVOT_UP over its root (the point its
+    /// own view's pivot is at, 0x22a610: `place_view`), reachable from any side (no facing), held
+    /// `HOLD` as a console is; the completed hold asks for the take-over of the turret `name` (its
+    /// `Turret::name`), `object` being its `Turret::object` and `breakable` its `Turret::breakable`.
+    pub(super) fn of_turret(turret: TurretUse, label: String, origin: Vec3, pivot_up: f32) -> Usable {
+        let point = origin + Vec3::Y * pivot_up;
+        Usable { name: turret.name, panel: false, label, signal: 0, data: 0, button: point, reach: point, facing: None, action: 1, opens: vec![], used: false,
+                 hold: HOLD, special: None, turret: Some(turret) }
     }
 
     /// Whether it's offered at all: its reticule-action is 1, or 6 with a special use's fields (#145),
-    /// and a panel not used and not already opening what it opens (the demo's rule for the panels).
+    /// and a panel not used and not already opening what it opens (the demo's rule for the panels);
+    /// a placed turret's (#538) while the turret is neither dead nor gone, as a console goes dead
+    /// with its turret (a level's property trigger sets its reticule-action to 0 at the turret's
+    /// DESTROYED: the module notes).
     fn offered(&self, doors: Option<&Doors>) -> bool {
         (self.action == 1 || (self.action == RACT_SPECIAL_USE && self.special.is_some()))
             && !(self.panel && (self.used || (!self.opens.is_empty() && doors.is_some_and(|d| self.opens.iter().all(|&i| d.list[i].opening())))))
+            && self.turret.is_none_or(|t| world::arena().is_some_and(|a| !a.is_dead(t.breakable) && !a.is_gone(t.breakable)))
     }
 
     /// Its special use's object while its reticule-action is still 6 (#145).
@@ -219,9 +285,35 @@ pub(super) struct Usables {
     target: Option<usize>,
     /// BF_DOOR_LOG is set
     log: bool,
+    /// the placed turrets' take-overs the holds completed since last taken (`take_turrets`), by the
+    /// turret's name (#538)
+    takes: Vec<u32>,
 }
 
 impl Usables {
+    /// An empty list: what the flat floor gets when the first turret is put on it (the level's
+    /// list is made by `new`), BF_DOOR_LOG logging as `new`'s does.
+    pub(super) fn empty() -> Usables {
+        Usables { log: std::env::var("BF_DOOR_LOG").is_ok(), ..default() }
+    }
+
+    /// The usable `x` joins the list (a turret the map editor placed, `Usable::of_turret`, #538);
+    /// BF_DOOR_LOG lists it. A level's list is made by `new`; the flat floor has none until a turret
+    /// is put on it (`placed_turrets::late_turrets` makes an `empty` one).
+    pub(super) fn add(&mut self, x: Usable) {
+        if self.log {
+            println!("usable h_{:08x} ({:?}): a placed turret, use point at {:.1}", x.name, x.label, x.reach);
+        }
+        self.list.push(x);
+    }
+
+    /// The placed turrets' take-overs since last taken: the names of the turrets whose usable was
+    /// held `HOLD` s (`activate`). play_turret_control.rs `control` makes them
+    /// `TurretTake`s, as it does a turret-trigger's.
+    pub(super) fn take_turrets(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.takes)
+    }
+
     /// The level's usable objects, in the file's order (`Level::buttons`), listed by BF_DOOR_LOG;
     /// `doors` are the level's, for the doors each one's signal reaches.
     pub(super) fn new(level: &Level, game: &Game, doors: &[DoorState]) -> Usables {
@@ -381,6 +473,15 @@ fn activate(usables: Option<ResMut<Usables>>, mut player: ResMut<Player>, mut sq
         }
         return;
     }
+    // a turret the map editor placed (#538): the take-over, asked of play_turret_control.rs as a
+    // turret-trigger's OPERATE asks it (the demo's: the game's turrets are taken from a console)
+    if let Some(t) = x.turret {
+        u.takes.push(t.name);
+        if u.log {
+            println!("t {:.2}: placed turret h_{:08x} ({:?}) held: the player takes it over", player.sim_time, t.name, x.label);
+        }
+        return;
+    }
     // its event to its listeners (0x163060 for a panel: its signal and data; FUN_00158140 for a
     // console: USE_OBJECT, -1), the user as the subject
     events.0.push(triggers::ObjectEvent { from: x.name, signal: x.signal, subject: player.trigger_name, data: x.data });
@@ -405,7 +506,7 @@ mod tests {
         let (button, reach) = (m.transform_point3(Vec3::new(-0.497337, 1.223195, 0.0)), m.transform_point3(Vec3::new(-1.027083, 1.252068, 0.000182)));
         Usable { name: 1, panel: false, label: "console".into(), signal: 14, data: -1, button, reach,
                  facing: Vec3::new(reach.x - button.x, 0.0, reach.z - button.z).try_normalize(), action: 1, opens: vec![], used: false, hold: HOLD,
-                 special: None }
+                 special: None, turret: None }
     }
 
     /// The aim heading of a camera yaw (play.rs `doors`' own: -sin, -cos across).
@@ -486,5 +587,44 @@ mod tests {
         assert!(p.offered(None));
         p.used = true;
         assert!(!p.offered(None));
+    }
+
+    /// #538's review: a placed turret's use line on the flat floor. It runs from the use point, 1 m over
+    /// the turret's root and inside its collision, to the character's position: its pelvis, `-GROUND`
+    /// (1.05 m) over the floor it stands on, a metre above the ground. 20,000 turrets and standing characters
+    /// at scattered places (`ray_past_object` on a flat arena with nothing else in it): no line meets
+    /// anything, which needs no margin. The margin (`TURRET_LINE_SLACK`, the demo's own) is guarded at ground
+    /// level, by the same places with the position put on the ground itself, which no character's is: ended
+    /// exactly there, 1,449 of the 20,000 lines met the ground by rounding (about 7 in 100); with the margin none
+    /// do. A console's line is as it was: to the position, passing no object.
+    #[test]
+    fn a_placed_turrets_use_line_keeps_clear_of_the_flat_floor() {
+        // the flat floor's ground (`GROUND`: play.rs `floor_y` gives it where there is no other floor): the
+        // turrets' roots and a character's feet are on it
+        let floor = GROUND;
+        let arena = world::Arena::flat(floor);
+        let mut seed = 12345u32;
+        let mut next = |lo: f32, hi: f32| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            lo + (hi - lo) * (seed >> 8) as f32 / (1u32 << 24) as f32
+        };
+        let (mut standing, mut on_ground) = (0, 0);
+        for _ in 0..20_000 {
+            let root = Vec3::new(next(-3.0, 3.0), floor, next(-40.0, 40.0));
+            let turret = Usable::of_turret(TurretUse { name: 1, object: 3, breakable: 0 }, "Turret".into(), root, 1.0);
+            let (x, z) = (next(-3.0, 3.0), next(-40.0, 40.0));
+            // the same place twice: the pelvis of a character standing on the floor there (the feet's height
+            // less GROUND, as play.rs sets `position`), and the ground itself
+            for (y, blocked) in [(floor - GROUND, &mut standing), (floor, &mut on_ground)] {
+                let (dir, length, own) = turret.use_line(Vec3::new(x, y, z));
+                assert_eq!(own, Some(3));
+                *blocked += arena.ray_past_object(turret.reach, dir, length, 3).is_some() as u32;
+            }
+        }
+        assert_eq!(standing, 0, "lines to a standing character that the floor stopped");
+        assert_eq!(on_ground, 0, "lines to a point on the ground that the floor stopped");
+        let (c, at) = (e34_console(), Vec3::new(-33.2, 34.67, 25.6));
+        let (_, length, own) = c.use_line(at);
+        assert_eq!((own, length), (None, (at - c.reach).length()));
     }
 }
