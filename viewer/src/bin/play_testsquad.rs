@@ -21,7 +21,8 @@
 //!    hooks (SQUAD_HOOKS: BF_TEST_SELECT, BF_TEST_KILL, BF_TEST_TARGET ..., BF_TEST_DIE) the four,
 //!    as before.
 //!  - **A lone death** (`respawn`): on the test map, dying with nobody to hand over to brings the
-//!    player back where it stood RESPAWN_TIME later (the demo's rule).
+//!    player back where it stood RESPAWN_TIME later (the demo's rule). On a campaign mission a test
+//!    session loaded (the map editor's, #615) the whole squad dead brings the whole squad back.
 //!    Any other map keeps its own squad.
 //!  - **The menu** (T: its key is the tool registry's, play_editor.rs `TOOLS`; on any map of a
 //!    test session): Left / Right pick a slot, Up / Down (the wheel; Page Up / Down a page of
@@ -157,7 +158,7 @@ pub fn plugin(app: &mut App) {
 /// as long with or without a squad to hand over to. The demo's choice.
 const RESPAWN_TIME: f32 = 4.0;
 
-/// Dying alone on the test map respawns the player (#302; the product owner's rule for the test
+/// Dying alone in a test session respawns the player (#302; the product owner's rule for the test
 /// map, not the game's, where a lone death ends the mission): once the controlled character is
 /// dead with nobody to hand over to (no living squad member in the world, no hand-over under
 /// way: the death camera's next member, play_deathcam.rs), RESPAWN_TIME later it comes back where
@@ -165,15 +166,25 @@ const RESPAWN_TIME: f32 = 4.0;
 /// the hooks' clock and the squad's inventory kept; the guns, blood and memory chip it left stay).
 /// The dead character's own clock stops (`step_player` counts it), so meanwhile this counts the
 /// hooks' clock on (`Player::sim_time`): the respawn and the hooks due during the wait and after it
-/// keep time. Only on the test map (`testmap::on_test_floor`; a level a test session loads keeps
-/// the main game's rule), and not for the map editor's stand-in (counted dead).
+/// keep time. Not for the map editor's stand-in (counted dead).
+///  - On the test map (`testmap::on_test_floor`) it's the player alone, as above.
+///  - On a campaign mission a test session has loaded (the map editor on e05, `--test BF_MAP=e05`;
+///    #615; the product owner's rule, the demo's own, not the game's: there the squad's death ends
+///    the level, SQUAD KILLED, which play_mission.rs `frame` doesn't run in a test session) the
+///    whole squad comes back: each of its members in `Squad`, dead or not, is made fresh of its
+///    type where it stood, as the player is. The map editor's placements (scenery, objects, NPCs)
+///    aren't touched, and F5 still reaches edit mode (the dead player isn't the stand-in until
+///    then). A level a test session has loaded that isn't a mission (a deathmatch map) keeps its
+///    own rules.
 #[allow(clippy::too_many_arguments)]
 fn respawn(mut commands: Commands, time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut hits: ResMut<AiHits>,
            (test, current, mode): (Option<Res<super::testmap::TestMap>>, Res<CurrentMap>, Res<Mode>), mut status: ResMut<UsePanel>,
-           mut wait: Local<f32>) {
+           campaign: Res<super::flags::Campaign>, mut wait: Local<f32>) {
     let alone = player.dead && !player.stand_in && player.select.is_none()
         && !squad.0.iter().any(|m| !m.dead && !m.absent && m.in_squad() && m.loaded.is_some());
-    if !alone || !super::testmap::on_test_floor(test.as_deref(), &current) {
+    let floor = super::testmap::on_test_floor(test.as_deref(), &current);
+    let mission = test.is_some() && !floor && campaign.in_mission;
+    if !alone || !(floor || mission) {
         *wait = 0.0;
         return;
     }
@@ -186,16 +197,34 @@ fn respawn(mut commands: Commands, time: Res<Time>, mut player: ResMut<Player>, 
     *wait = 0.0;
     let (c, kind, who) = (player.character, player.kind, unit_name(&player));
     let Ok(ch) = change(c, Some(kind), &mut player, &mut squad, mode.deathmatch) else { return };
-    for e in ch.gone {
+    let mut gone = ch.gone;
+    let moved = ch.moved;
+    let mut members = 0;
+    if mission {
+        // (the squad's members, each where it stands, by its place in `Squad`: two can share a slot)
+        for i in 0..squad.0.len() {
+            if !squad.0[i].in_squad() {
+                continue;
+            }
+            let mut m = fresh(squad.0[i].character, squad.0[i].kind, &squad.0[i], false);
+            m.sim_time = player.sim_time;
+            gone.extend(squad.0[i].loaded.take().map(|l| l.root));
+            gone.extend(squad.0[i].slide_fx.take());
+            squad.0[i] = m;
+            members += 1;
+        }
+    }
+    for e in gone {
         commands.entity(e).despawn();
     }
-    if ch.moved {
+    if moved {
         hits.0.clear();
     }
     status.message = Some(("Respawned".into(), MESSAGE_TIME));
     if std::env::var("BF_TOOLS_LOG").is_ok() {
-        println!("t {:.2}: {who} died alone: respawned after {RESPAWN_TIME} s at {:.2}, its heading {:.0} deg", player.sim_time,
-                 player.position + Vec3::Y * GROUND, player.yaw.to_degrees());
+        println!("t {:.2}: {who} died alone: respawned after {RESPAWN_TIME} s at {:.2}, its heading {:.0} deg{}", player.sim_time,
+                 player.position + Vec3::Y * GROUND, player.yaw.to_degrees(),
+                 if mission { format!(" (the whole squad: {members} members made fresh)") } else { String::new() });
     }
 }
 

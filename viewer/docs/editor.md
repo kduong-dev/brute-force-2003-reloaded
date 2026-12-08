@@ -408,6 +408,24 @@ the key asks for the switch (`edit_input`) and the state's change makes it (`to_
   line from 4.07 s (edit) to 9.07 s (play); the lava yard's timer383 pulsed at 4.00 s and next at
   13.07 s (its 4 s plus the 5 s held), timer384, due at 6.00 s, at 11.00 s.
 * **Play**: the test map as it always was.
+* **The squad's death never ends the level in the editor** (#615; the demo's own rule, not the
+  game's: there the squad-dead countdown, FUN_00089d30, ends the mission with SQUAD KILLED). On a
+  campaign map (`BF_MAP=e05`, the editor opened with `--edit`, `--test` or from the front end:
+  anything with a `TestMap`), play_mission.rs `frame` doesn't run the countdown:
+  * **Edit mode**: the stand-in counts as dead and the squad's members have left `Squad`, so the
+    squad record had no one alive and, once any death had been counted (`Cash::lost`), the 3 s
+    countdown ran and ended the level. It doesn't run now: edit mode stays up as long as you like,
+    with the squad mates dead or not.
+  * **Play mode**: with the whole squad dead (the controlled character dead, no living member in
+    the world, no hand-over under way) the squad respawns instead (play_testsquad.rs `respawn`, as
+    the test map's lone death does, #302): RESPAWN_TIME (4 s, the death camera's time) later the
+    controlled character is made fresh where it stood and so is every member of the squad,
+    dead or not, each in its own place. The placements (scenery, objects, turrets, NPCs) aren't
+    touched and F5 still reaches edit mode. The message "Respawned" shows, as on the test map.
+    A campaign level only (`Campaign::in_mission`); a deathmatch level a test session loads keeps
+    its own rules, and the flat test map's lone death is as before (the player alone).
+  * **Outside a test session** a mission is unchanged: the countdown, SQUAD KILLED and the end
+    screen (see "Verified": the same run on main's build).
 
 ## Play from here, and back
 
@@ -927,3 +945,19 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
   (the pool's answers with no thread are unit-tested; the archive thread's failure isn't). Nor a capture whose readback
   came later than `DET_CHECK`'s 10 frames (none seen: at most 5), where the cross would come in a frame
   that varies.
+* **The squad's death in the editor** (#615; `BF_MAP=e05 --test`, `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none
+  BF_MISSION_LOG=1 BF_TOOLS_LOG=1`, a capture of 1500 frames; e05 opens with a cutscene in which the squad
+  can't die, so the hurts are at 40 s: `BF_TEST_HURT="0,9999,40;2,9999,40"` kills Brutus and Hawk, Tex lives on):
+  * edit mode with the squad mates dead (`BF_TEST_EDIT=42`): main's build (ef258a4) logs "the squad is
+    dead: a 3 s countdown" at 42.13 s, the level's end at 45.13 s and "end screen: SQUAD KILLED"; this
+    branch logs nothing of the mission flow after "edit mode" and the edit mode is still up when
+    `BF_TEST_PLAY=55` plays 13 s later (frames 640-800 show the edit view with its help, no end screen);
+  * play mode with the whole squad dead (the same run, `BF_TEST_HURT` adding `0,9999,60;2,9999,60;3,9999,60`
+    after the play): no countdown line; at 64.13 s "tex died alone: respawned after 4 s at [45.52, 22.51,
+    97.61], its heading 88 deg (the whole squad: 2 members made fresh)"; frame 960 shows "Respawned", Tex
+    standing and the radar's four portraits with their health again (frame 880, the death, has the red
+    dot); the placements line stays "0 placed" (nothing was placed in this run);
+  * a mission outside the editor (`BF_MAP=e05`, no `--test`, `BF_TEST_HURT="0,9999,40;2,9999,40;3,9999,40"`,
+    900 frames): main's build and this one log the same lines (the countdown at 40.07 s, the end at
+    43.07 s, "end screen: SQUAD KILLED (selector 3) ... operatives lost 3") and `python tools/capture_diff.py
+    frames` over the two captures: 900 pictures, 0 differ.
