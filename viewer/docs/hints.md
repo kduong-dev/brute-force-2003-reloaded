@@ -293,11 +293,12 @@ as above, against main's ef258a4): the frames change only in the last pixel row 
 164 at 1280 x 720, 246 at 1920 x 1080, 328 and 329 at 2560 x 1440), by the dash: under Y ("Press
 [Y] to switch weapons", frame 229) the row was 61.8, 72.5 and 49.6/76.3 (the two rows) in luma against
 46.7 above and 39.5 below, and is 42.3, 43.1 and 43.5/41.2 now, between its neighbours at all three
-sizes; under A (frame 49) 50.2, 53.4 and 32.9/59.5 against 25.3 above and 34.7 below, now 29.9, 28.2 and
+sizes; under START (cell G, frame 49: a light dash too) 50.2, 53.4 and 32.9/59.5 against 25.3 above and 34.7 below, now 29.9, 28.2 and
 28.5/30.9. Elsewhere the glyphs differ by at most 1 to 3 levels (the atlas is one row taller: its texture
 coordinates round differently), BACK, White and Black included (frames 18 and 258: nothing over 3).
 The use prompt (X: tutorial's panel gate and e34's console, 75 frames at 1280 x 720 and 1920 x 1080)
-changes by 1 level in its last row only. The turret's controls row against main's (the e05 session,
+changes by 1 level in its last row only at 1280 x 720 and 1920 x 1080; at 2560 x 1440 a few glyph rows inside
+it differ by 1 to 2 levels, the same rounding (the tester's run). The turret's controls row against main's (the e05 session,
 `BF_MAP=e05 BF_CHARACTER=hawk BF_TEST_NO_HOSTILES=1 BF_TEST_SWITCH=0.2
 BF_TEST_GOTO=-43.40,-63.30,-41.748,-61.391,30.5 BF_TEST_GO_AT=99 BF_TEST_USE=2.0,0.6
 BF_TEST_RT=12.0,1.0,8.0`, 300 frames): 1 to 2 levels. `cargo test` has the gap's shape and, with the
