@@ -185,15 +185,6 @@ const FACING_COS: f32 = 0.98;
 const TURN_AHEAD: f32 = 10.0;
 /// The turn's move mode: 2, a walk held to the pace level (FUN_0004d970(.., 2, 1, 0) at 0x33e3e-0x33e4a).
 const TURN_MODE: i32 = 2;
-/// How fast the body turns toward the move during the turn (rad/s): FUN_001195c0's request through FUN_0011e950, 400
-/// degrees a second (the code map's #363 row), 1.8 times that (0x3a5234) with the move more than 90 degrees (0x3a53f4) off
-/// the body. The move is the aim frame's forward while the turn route is set (FUN_00019ed0), so the body keeps up with the
-/// view (`update`). The step 0x11d7fb takes k x the rate, k = |the angle| x 2 / pi held within 0.4 x char+0x7ec (0.72 for
-/// the e23 Ugly: 288 degrees a second) and 1: still faster than the view's 162-200, so the demo's full rate is a
-/// simplification that keeps the same body (take04's 6.5 degrees off the way as the turn ended).
-const BODY_TURN: f32 = 6.981_317;
-/// See BODY_TURN (0x3a5234).
-const BODY_TURN_FAR: f32 = 1.8;
 /// CLOSE's mode (0x32890: [holder+0x5f8] = 3; its update 0x32c4a passes it): a run, held to the pace level with the
 /// pace near the route's end.
 const CLOSE_MODE: i32 = 3;
@@ -201,7 +192,7 @@ const CLOSE_MODE: i32 = 3;
 /// update (0x33c80) has no timer, the 0.4 s one INVESTIGATE_GUARD's start sets is read only in a state that never runs,
 /// and the route stuck handling (FUN_000426b0) watches another route (todo/387-hearing answers §3; D1 of its spec: take05's
 /// 1.2 s is a turn that finished, not a limit). It is only against a view that can't come round at all: the aim frame
-/// turns at its view's rate (162-200 degrees a second, `Goal::view`), so 180 degrees take about 1.2 s.
+/// turns at its view's rate (162-200 degrees a second, `Avoid::view`), so 180 degrees take about 1.2 s.
 const TURN_LIMIT: f32 = 5.0;
 
 /// The line the handler's EVT_SOUND_WEAPON_FIRE case asks of a brain that has an entry for the shot it heard and has it
@@ -273,7 +264,8 @@ enum Phase {
 /// it erases it, `run`), what that event was about (CLOSE asks for its point again when the turn is done), the point it
 /// goes to (its node) and how long it has been in its phase. For a turn, the horizontal way it faces (FUN_000337f0
 /// stores it at brain+0x664) and the place its walk is aimed at, 10 m along it from where the character stood when
-/// the turn began: both fixed then; and the aim frame the turn's test reads (`view`, see `update`).
+/// the turn began: both fixed then. (The aim frame the turn's test reads is the character's own view, `Avoid::view`: the one
+/// FUN_00019ed0 turns for every walk, which CLOSE's pick reads after the turn, #444.)
 #[derive(Clone, Debug)]
 struct Goal {
     id: i64,
@@ -284,10 +276,6 @@ struct Goal {
     ahead: Vec3,
     phase: Phase,
     time: f32,
-    /// the character's aim frame during the turn (char+0x5bc, which GOAL_TURN's test reads through the +0x1b4
-    /// object's vtable +0x30, 0x10fbf0, and FUN_00019ed0 turns toward the steering at the view's rate, the walk
-    /// going forward along it while the turn route at brain+0x684 is set): from `aim_yaw` as the turn begins (#387)
-    view: avoid::View,
 }
 
 /// What a goal's start made of its event (`start`): the point it goes to, the phase it starts in and, for a turn, the
@@ -485,8 +473,9 @@ fn within(a: Vec3, b: Vec3, radius: f32) -> bool {
 }
 
 /// The facing FUN_000337f0 and GOAL_TURN's update test (the +0x1b4 object's vtable +0x30, 0x10fbf0: the aim frame
-/// char+0x5bc's forward, flattened), as the demo keeps it: a route walker's view (`Avoid::view`, play_avoid.rs, which
-/// FUN_00019ed0 turns), else the body's facing (a standing AI's body follows its view, FUN_00119fa0). #387.
+/// char+0x5bc's forward, flattened), as the demo keeps it: the character's view while its steering keeps one
+/// (`Avoid::view`, play_avoid.rs, which FUN_00019ed0 turns: a route walker's, and since #444 a level character's whenever a
+/// walk of its goals steered it last frame), else the body's facing (a standing AI's body follows its view, FUN_00119fa0). #387.
 fn aim_yaw(m: &Player) -> f32 {
     m.router.avoid.view.map_or(m.yaw, |v| v.yaw)
 }
@@ -906,9 +895,7 @@ fn take(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: u32
                     hide::erase(m, g.as_deref_mut(), label, &format!("the higher {} takes over", event_name(ev.event)));
                     // (the base goal and the walk home are given up for it, as a fight's start does: they start again after)
                     m.goals.calm_over();
-                    let view = avoid::View { yaw: aim_yaw(m), ..Default::default() };
-                    m.goals.alarm.goal = Some(Goal { id: goal, priority: ev.priority, subject: ev.subject, point: s.point, way: s.way, ahead: s.ahead, phase: s.phase, time: 0.0,
-                                                     view });
+                    m.goals.alarm.goal = Some(Goal { id: goal, priority: ev.priority, subject: ev.subject, point: s.point, way: s.way, ahead: s.ahead, phase: s.phase, time: 0.0 });
                     if let Some(q) = m.goals.alarm.queue.iter_mut().find(|q| q.event == ev.event && q.subject == ev.subject) {
                         q.own = true;
                     }
@@ -1088,35 +1075,38 @@ fn guard_turn(m: &mut Player, g: &Graph, point: u32, label: &str) -> Option<(Vec
 /// began, at mode 2; the AI update's FUN_00019ed0 turns the aim frame toward that steering at the view's rate and,
 /// the turn route at brain+0x684 being set, moves the character forward along the aim frame (char+0x5e8 = (0, 0,
 /// -|dir|)) instead of FUN_00019af0's turned move: so the walk bends round with the view and the test ends it with
-/// the view, whatever the body (take04: 171 degrees in 0.86 s, 1.6 m from where it stood). INVESTIGATE then starts
+/// the view, whatever the body (take04: 1.14 s from INVESTIGATE's first row to CLOSE's first step, 1.6 m from where it
+/// stood; its 0.86 s is the body's rows: `goals::go_turn`; the body follows its move as the game's does, FUN_001195c0's
+/// request and the step at 0x11d7fb, `steer`, #444).
+/// INVESTIGATE then starts
 /// CLOSE: its start asks for the point again (0x32ad5: `subject_point`, a contact's own point as it is now, no
 /// leash test) and plans the route to it, refused (no point, no route): the goal fails; CLOSE walks its route at 2 m
 /// at the run and is done at its end, without planning it again. A route another goal dropped meanwhile is planned
 /// again to the point CLOSE took, the point reached within ARRIVE being the end (the demo's).
+///
+/// **The frame the facing test passes commands no move** (#444): GOAL_TURN's update returns 2 there without calling
+/// FUN_000255d0 or FUN_0004d970 (0x33d22), GUARD's update takes CLOSE's start in that same frame (0x32aa0: the route
+/// planned and started, nothing walked), and CLOSE's update walks from the next. So the steering direction the AI
+/// update kept (brain+0x1cc, 0x1b3fb) is empty when CLOSE first walks, and FUN_00019af0 takes its direction as it is
+/// (its last direction's square under 0.1): the move snaps to the route's first leg, however far from the view that
+/// is, and the pick against the view that the turn left makes the first steps a back step when the leg lies behind it
+/// (take04's BACKSTEP and MOVE_RIGHT_BACK_SLOW, take09 shot 2's). The view is kept as the turn left it (FUN_00019ed0 with a
+/// zero direction turns nothing: `Avoid::keep_view`).
 fn update(m: &mut Player, g: &mut Graph, goal: &mut Goal, everyone: &[follow::Lead], label: &str, dt: f32) -> goals::Status {
     let (now, log) = (m.sim_time, log_on());
     goal.time += dt;
     if goal.phase == Phase::Turn {
         let way = Vec3::new(goal.way.x, 0.0, goal.way.y);
-        if !facing_ok(goal.view.yaw, way) && goal.time < TURN_LIMIT {
-            // (the steering toward the turn route's place, then the AI update's view turn and the move along the view)
-            let to = goal.ahead - m.position;
-            goal.view.turn_at(Vec2::new(to.x, to.z).normalize_or_zero(), avoid::move_size(TURN_MODE), dt, m.sensor.view_rate);
-            // (and the body toward that move, FUN_001195c0's request: the demo's own walk turns an enemy's body at its type's
-            // turn-rate, which would leave it 75-95 degrees behind the view as the turn ends, where take04's was 6.5; not
-            // while a hit reaction holds the body, whose clip turns it)
-            if !enemies::reacting(m) {
-                let off = wrap_angle(goal.view.yaw - m.yaw);
-                let most = BODY_TURN * if off.abs() > std::f32::consts::FRAC_PI_2 { BODY_TURN_FAR } else { 1.0 } * dt;
-                m.yaw = wrap_angle(m.yaw + off.clamp(-most, most));
-            }
-            let along = Vec3::new(-goal.view.yaw.sin(), 0.0, -goal.view.yaw.cos());
-            goals::go(m, Some(g), m.position + along * TURN_AHEAD, Move { mode: TURN_MODE, clamp: true, near: false }, false, dt);
+        let facing = aim_yaw(m);
+        if !facing_ok(facing, way) && goal.time < TURN_LIMIT {
+            // (the steering toward the turn route's place, then the AI update's view turn, the move along the view and the
+            // body after it)
+            goals::go_turn(m, Some(g), goal.ahead, Move { mode: TURN_MODE, clamp: true, near: false }, dt);
             return goals::Status::Running;
         }
         if log {
             println!("t={now:.2} brain {label}: {} has turned ({:.1} s{}; the body {:.0} degrees off the way)", goal_name(goal), goal.time,
-                     if facing_ok(goal.view.yaw, way) { "" } else { ": given up (the demo's guard)" },
+                     if facing_ok(facing, way) { "" } else { ": given up (the demo's guard)" },
                      Vec2::new(-m.yaw.sin(), -m.yaw.cos()).angle_to(goal.way).to_degrees().abs());
         }
         if goal.id == GOAL_INVESTIGATE_GUARD {
@@ -1141,6 +1131,9 @@ fn update(m: &mut Player, g: &mut Graph, goal: &mut Goal, everyone: &[follow::Le
                 return goals::Status::Refused;
             }
         }
+        // (the frame the test passed asks for no move; the view stays as the turn left it)
+        m.router.avoid.keep_view();
+        return goals::Status::Running;
     }
     let at = g.nodes[goal.point as usize].at;
     if !m.router.walking() {

@@ -654,7 +654,7 @@ pub(super) const CAUTIOUS_TIME: f32 = 4.0;
 const VIEW_RATE_SQUAD: f32 = 3.490_658_5;
 /// char+0x7ec for a type without the squad bit: 1.8 (0x3fe66666 at 0x17737), times the type's turn-rate
 /// (`Sensor::view_rate`).
-const VIEW_RATE_OTHER: f32 = 1.8;
+pub(super) const VIEW_RATE_OTHER: f32 = 1.8;
 /// FUN_00047730's limit on brain+0x784 (s, 0x3a4fd4: 5.0): state 1 goes to 2 while the attack check passed
 /// within this, state 2 back to 1 once it hasn't for this long.
 const ALERT_FIRED: f32 = 5.0;

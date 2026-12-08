@@ -7806,7 +7806,9 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         // (FUN_001195c0's request, FUN_0011caa0's step): the demo's body carries its move, so it keeps
         // up with the move's 200. Held at a stand (its pace level 1), its body follows its view
         // (FUN_00119fa0), the gun on its target by the upper body
-        let ai_view = if p.controlled { None } else { p.router.avoid.view.filter(|v| v.turned) };
+        // (not an enemy's: a level character's brain keeps a view of its own too since #444, which its walks pick their motion
+        // against (play_goals.rs `walk`), but its body is the drive's (play_enemies.rs `steer`, the game's body step), not this gait's)
+        let ai_view = if p.controlled || enemies::enemy(p) { None } else { p.router.avoid.view.filter(|v| v.turned) };
         p.gait = if let Some(view) = ai_view {
             if moving {
                 let pick = avoid::pick(view.yaw, p.yaw, dir_yaw, p.fire_state.raised(), p.gait == Gait::Sprint);

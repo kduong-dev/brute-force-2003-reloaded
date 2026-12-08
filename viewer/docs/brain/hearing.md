@@ -95,16 +95,36 @@ edge, 16 a held trigger, 17-18 the gaits, 19-20 a grenade, 21 a Bower 20.
   update's FUN_00019ed0 turns that frame toward the steering (the place 10 m along the stored way) at the **view's rate:
   type+0x2d0 x char+0x7ec, 200 degrees a second for a squad type and 1.8 x the type's turn-rate for the rest** (0x17737: 162
   for the mutants' 90; `Sensor::view_rate`), and with the turn route at brain+0x684 set it moves the character **forward
-  along the frame** (char+0x5e8 = (0, 0, -|dir|)), whose body FUN_001195c0 turns after it at 400 degrees a second
-  (`Goal::view`, `update`). So the walk bends round with the view and ends with it, the body a few degrees behind. The takes:
-  161-173 degrees in **1.18-1.29 s** (take05's and take10-12's GUARD, take08's and take09's INVESTIGATE), 97 in 0.79 s
-  (take07), 68 in 0.57 (take09's third shot), 13 in 0.10 (take14); take04's 171 in 0.86 s is the odd one; 1.4-1.8 m from
-  where it stood, the body 6.5-15 degrees behind the aim at the end. The demo: **1.2-1.3 s** for 165-175, 1.4-1.5 m, the body
-  3-4 degrees off. No time limit (`TURN_LIMIT`, 5 s, is the demo's guard).
+  along the frame** (char+0x5e8 = (0, 0, -|dir|); `avoid::along_view`, `goals::go_turn`), whose body FUN_001195c0 turns
+  after it at 400 degrees a second (#444: the step of 0x11d7fb is k x 400 x dt with k = clamp(delta x 2/pi, 0.4 x char+0x7ec,
+  1), so **288 degrees a second with under 65 degrees to go, up to 400 at 90, 720 beyond 90**: take09's windows of exactly
+  28.8 and 72.0 degrees per 100 ms; `avoid::body_turn`, which every enemy's body now takes, `enemies::steer`). So the walk
+  bends round with the view and ends with it, the body a few degrees behind. When the feelers answer (the stage-1 branch,
+  0x33d76) the update asks the steering again without them and stands that frame: the view goes on turning toward the plain
+  way and the walk waits (`avoid::steer_without_feelers`, `Aim::Along`); not modelled: the push stage (which ends the goal at
+  once) and FUN_00033b00's stand in a corridor. The takes: 161-173 degrees in **1.18-1.29 s** (take05's and take10-12's
+  GUARD, take08's and take09's INVESTIGATE), 97 in 0.79 s (take07), 68 in 0.57 (take09's third shot), 13 in 0.10 (take14);
+  take04's 171 in 0.86 s was the *body's* rows (it follows the move, #444's spec 2.4): from INVESTIGATE's first row to CLOSE's
+  first BACKSTEP is 1.14 s; 1.4-1.8 m from where it stood, the body 6.5-15 degrees behind the aim at the end. The demo:
+  **1.2-1.3 s** for 165-175, 1.4-1.6 m, the body 3-4 degrees off. No time limit (`TURN_LIMIT`, 5 s, is the demo's guard).
 * **CLOSE** (INVESTIGATE's second act): its start asks for the point again (0x32ad5: the shooter's own point as it is
   then: take04's Tex teleported 50 m away during the turn and the Ugly set off east toward his new place), plans a route,
   runs it (mode 3, the pace near its end) and is done at its end; **then the brain's base goal takes up again where it
-  stands** (IDLE_VARY's pop-restart: no look around, no walk home; the event is popped with the goal). take08 (a blind
+  stands** (IDLE_VARY's pop-restart: no look around, no walk home; the event is popped with the goal).
+  **The turn's last frame commands no move** (#444: the update answers 2 at the facing test, 0x33d22, without FUN_000255d0 or
+  FUN_0004d970, and INVESTIGATE_GUARD's update calls CLOSE's start in the same frame; CLOSE walks from the next, the idle gap
+  of 0.10-0.57 s the takes show before the first step is not modelled), so CLOSE's first move has no steering direction behind
+  it, FUN_00019af0 takes the route's first leg as it is, and FUN_001195c0's pick runs against the view the turn left: **a first
+  leg 113.6 degrees or more behind the view backs the Ugly up** (BACKSTEP while the body is within 45 degrees of the view, then
+  MOVE_LEFT_ / MOVE_RIGHT_BACK_SLOW at 0.8 x the walk) until the view has come round to within 66.4 degrees of the move, and
+  the body then swings after it at 720 degrees a second and it walks forward (`Aim::Own`, `fallback::picked_mt`). take09's
+  second shot and its wander: 0.52-0.56 s and 0.70-0.81 m, the plateau 1.70-1.73 m/s, forward at 66.0 degrees (71.1 the row
+  before; 64.6 and 71.9 in the wander), the swing 120 degrees in 0.25 s; the demo (`BF_TURN_LOG`, the recipe in [test-hooks.md](test-hooks.md)): 0.6 s, 0.68 m, 1.67
+  m/s, forward at 55.9 (66.7 the frame before), the swing 48 degrees a frame. take04's (Tex warped away, the first leg east,
+  the view west): BACKSTEP one row, MOVE_RIGHT_BACK_SLOW 0.68 s, 0.72 m in all, then WALK; the demo backs the same way but for 1.2
+  s (BACKSTEP, LEFT, BACKSTEP, RIGHT, as the move swings round its route's first entries: the route is the demo's own plan, see
+  "The route's first point" below) and then runs. Where the first leg is within 47 degrees of the view (take09's first and
+  third shots, take08) nothing backs. take08 (a blind
   Ugly, Tex 8 m east and still): the turn 1.18 s, CLOSE 1.70 s along the route (h_1144277c, h_19d1507d), the run from 0.16
   s in, the walk for its last 0.35 s, done 2.2 m short of Tex's point at (-65.86, 43.03), then IDLE_VARY standing there (goal
   11 in all 2.88 s; take07's 2.15 and take09's 3.02); the demo, staged the same: the same route, the run from 0.2 s, done
@@ -121,11 +141,26 @@ mutants made deaf and blind with the hooks below: the takes froze them; the reci
 | | the takes | the demo |
 |---|---|---|
 | the rule (take02 / 03: four listeners, one 60 m shot) | h 25 at 79.8 m, h 100 at 19.9 m heard; h 100 at 39.8, h 50 at 70.0 not; h 50 at 39.8 and 55.3 heard, 63.8 and 70.0 not | the same yes / no for each (78.4 / 18.3 / 38.5 / 70.0; 39.8 / 54.6 / 62.8 / 68.5 m on the demo's floors) |
-| a shot 8 m behind (take04) | heard at 8.0 m, INVESTIGATE 0.10 s on, the turn 0.86 s, 1.6 m, CLOSE toward Tex's new place, PATH_TOWARD_HOME at the leash edge t+2.48, home 2.05 m from the centre | heard at 8.3 m, INVESTIGATE the next frame (0.07 s), the turn 1.2 s, 1.4 m, CLOSE to h_1bd1478c (Tex's new point), PATH_TOWARD_HOME at t+2.86, home 1.7 m from the centre |
+| a shot 8 m behind (take04) | heard at 8.0 m, INVESTIGATE 0.10 s on, the turn 0.86 s (the body's rows; 1.14 s to CLOSE's first step), 1.6 m, CLOSE toward Tex's new place (the backing 0.78 s: BACKSTEP, MOVE_RIGHT_BACK_SLOW; then WALK), PATH_TOWARD_HOME at the leash edge 3.0 s into INVESTIGATE (gt 3.28 -> 6.28), home 2.05 m from the centre | heard at 8.3 m, INVESTIGATE the next frame (0.07 s), the turn 1.2 s, 1.6 m, CLOSE to h_1bd1478c (Tex's new point), the backing 1.2 s, PATH_TOWARD_HOME at the leash edge **1.86 s in (2.86 before #444)**, home 1.77 m from the centre (see take04's way home, under the table) |
 | a dash 10 m behind (take05, take10) | heard at 10.4 m, GUARD (13, not 11), 1.2-1.3 s, 1.5-1.8 m, then IDLE_VARY where it stands; later posts at 15.2 m and farther not heard | heard at 12.9 m (Tex already dashing at the staging's warp), GUARD 1.2 s, 1.5 m, then standing; 18-27 m not heard |
 | a shot outside the leash (take01) | heard at 19.8 m, nothing for 26 s | heard at 19.8 m, "refused, the point h_e4dbbaae is outside its home area", nothing for 27 s |
 | the whole CLOSE (take08) | above | above |
 | a grenade (take20) | the 9 to the Ugly alone (the blast's 50 m), its re-post from Tex at 80 m to listeners 56-67 m off, one bark at the delivery, then PURSUE 0.94 s, 1.7 m toward Tex | the 9 to the Ugly alone, 47.2 m off (the grenade rolled down the slope, 37 m out), its re-post from Tex at 80 m heard 2.4-64 m off, its 48 queued before its 9 and one bark, then GOAL_ALERT (Tex identified 2.4 m off) |
+
+**take04's way home after #444.** The turn (1.3 s, the body 3 degrees off) and the backing's sequence are the game's;
+PATH_TOWARD_HOME comes **1.1 s sooner** than the game's (the brain's goal start 1.86 s after the shot, INVESTIGATE's whole
+life 3.0 s in the game). Read against the take's rows (its aim column was not logged, so the first reason is inferred):
+(1) the game's Ugly began the turn with its **view ahead of its body** (the idle wander before the shot leaves it up to 45
+degrees ahead; its first moves go at 77-80 degrees while the body is at 21, 50, 68, 78) and walked 1.2 m further west than
+the demo's, so its CLOSE began at (-65.20, 48.12), 7.2 m from the leash centre, with 1.9 m to the leash edge (9.1-9.15 m),
+where the demo's begins at (-64.09, 48.42), 8.35 m out, with 0.75 m to go; the demo's Ugly starts with its view on its body
+(no wander, `Avoid::view`'s spawn value is the body's facing: a guess); (2) the game's CLOSE backs 0.78 s and then **walks**
+(1.45 m/s over 1.07 s, the pace stays WALK until gt 7.26), where the demo's pace level reaches 3 (run) about 0.2 s into CLOSE:
+the pace ramp, #434; (3) the idle gap before CLOSE's first step is not modelled. Runs with the Ugly put with its view 40, 60
+and 77 degrees ahead of the body (PUT yaw -130, -150, -167) end the turn at 1.0, 0.9 and 0.8 s and reach the leash at
+1.7-1.9 s all the same, so the view's start does not make up the difference alone. Main's 2.86 s was the wide loop's
+accident: the Ugly circled the route's entries inside the leash for 1.5 s and left it by chance; the game's 3.0 s was a slow
+walk, not a loop. The home it reaches is the game's (1.77 m from the centre; 2.05 m in the take).
 
 **The level scripts hear it too** (#450, [event-filters.md](event-filters.md)): the brain's handler relays the messages it takes to
 the event-triggers listening to its character (it leaves before the relay in a deathmatch and for a message a dormant brain's
@@ -151,14 +186,22 @@ order (the demo's list, for the in-place change), BF_TEST_* stagings for the tak
   15 m ([alert.md](alert.md), FUN_00054f90) and so posts EVT_FIRST_ENEMY_KNOWN (88, h_e399930f's GOAL_ALERT at 26), which
   outranks USER0's 17, and the demo strikes PURSUE out anyway. (Why take20's Ugly drew no ALERT isn't logged: its once-a-life
   post spent earlier in the snapshot is a guess.)
-* **The wide loop after a turn.** When the route's first leg points away from where the turn left the character (take09's
-  second shot; take04's CLOSE and its walk home), the game's Ugly backs up (take04's BACKSTEP and MOVE_RIGHT_BACK_SLOW:
-  FUN_001195c0's pick against the view) and the demo's walks a loop of about 2 m round to it: a brain's walk has no backing
-  pick (only the squad's route walkers have it, #363).
+* **The idle gap after a turn.** The takes show 0.10-0.57 s between the turn's last frame and CLOSE's first step (take09:
+  0.10, 0.16, 0.24 s before the BACKSTEP; part of take09's is the log clock standing still); the game's view holds still
+  in it. The demo's CLOSE walks from the frame after the turn, and its view turns toward CLOSE's direction during the
+  frames the walk stands. (Code question Q2 of #444's spec: the brain is idle one to three AI frames while CLOSE plans.)
+* **The body when it stands** (FUN_00119fa0's follow of the view) is not modelled for the enemies: the demo's Ugly that
+  stops keeps its last facing, where the game's body goes on toward its view (take09 shot 2's idle gap: the body 151.9 ->
+  133.9 over 0.27 s while the aim held at 128.3 -> 114.1).
+* **take09 shot 2's geometry meets a boulder in the demo's feelers** (the Ugly at (-72.12, 46.15), the way west) that the
+  game's did not meet (its WALK ran on at 2.05 m/s to the turn's end): the demo's feelers answer for the last 0.3 s of the
+  turn, which stands there, and for 0.3 s into CLOSE, which then walks off forward with no BACKSTEP (the turn is still
+  1.2 s, the position at its end 0.45 m off). Shot 2's recipe in [test-hooks.md](test-hooks.md) runs with `BF_AVOID_OFF=1`
+  and gets the game's turn and backing.
+* **take04's way home** (above, under the table): the view's start and the pace ramp (#434).
 * **The route's first point** is the demo's plan: take05 / 10's Ugly turned south toward a point the game's route code
-  picked, the demo's turns north toward (-67.9, 46.6), the first point of its own route.
-* **The body outside the turn** turns at the type's turn-rate (play_enemies.rs), where the game's follows its move at 400
-  degrees a second.
+  picked, the demo's turns north toward (-67.9, 46.6), the first point of its own route. A backing only appears where the
+  demo's first leg lies behind the view as the game's does.
 * **Who listens.** The controlled character isn't walked as a listener (its brain idles under a player and isn't in the
   list `deliver` walks, where the game's rule walks every character, the controlled one included), and the squad AI's shots
   never name a target to a friend (the squad's AI has no brain here, so `brain::target` gives none), where in the game a

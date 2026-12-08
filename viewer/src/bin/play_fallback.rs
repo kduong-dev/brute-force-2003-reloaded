@@ -771,6 +771,24 @@ pub fn facing_mt(m: &Player, by_pace: i64, way: Vec2, face: Vec3, raised: bool) 
     (mt.unwrap_or(by_pace), !pick.forward)
 }
 
+/// `facing_mt` for a brain walk with no gaze point (#444): the character's own view at the yaw `view` (its persistent
+/// view frame, FUN_00019ed0's: `Avoid::view`), which the steering turns toward the move, so the pick is the game's own and
+/// the walk backs off only in the transient of a sharp turn its view lags (CLOSE's first leg after the turn that
+/// left the view round at the point, take04, take09's backings). Dashing (`MT_DASH` the motion it has: FUN_001195c0
+/// takes the forward case then) and the gun up (`raised`) as the pick reads them. A pick the type's MOTION table has no
+/// clip for (a side or back step: `motion_for` finds none) is forward, the body on the move: a type without those clips
+/// has nothing to back off in, and its body shouldn't face away from the way it walks.
+pub fn picked_mt(m: &Player, by_pace: i64, way: Vec2, view: f32, raised: bool) -> (i64, bool) {
+    let dashing = m.enemy.drive.is_some_and(|d| d.mt == enemies::MT_DASH);
+    let pick = avoid::pick(view, m.yaw, avoid::yaw_of(way), raised, dashing);
+    let has = |mt: i64| m.loaded.as_ref().is_some_and(|l| l.motions.clip(mt, 0, true).is_some());
+    match motion_for(pick.motion, by_pace, has, m.enemy.drive.map(|d| d.mt)) {
+        Some(mt) => (mt, !pick.forward),
+        None if pick.motion == avoid::Motion::Keep => (by_pace, !pick.forward),
+        None => (by_pace, false),
+    }
+}
+
 /// `facing_mt`'s mapping from FUN_001195c0's command (`pick`) to a motion type: forward is the pace's
 /// own (`by_pace`); a side step or a back step is the run's variant when `by_pace` is a run (or the
 /// dash) and the table has it (`has`: the type's MOTION table), else the walking one, and at the

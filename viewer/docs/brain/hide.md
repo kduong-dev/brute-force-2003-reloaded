@@ -320,8 +320,13 @@ list's E1 and E2.
   goal's: the dash from a standing start behind the route takes a U-turn in an arc, and the stuck handling's detours add to it (the
   natural-path run above: 22 s for 23 m; e34's two dashes that ended 3.6 and 5.9 m short; e34's guard: 5.6 s for 32.8 m when it starts
   facing along the route, 16.5 s when it starts turned toward Tex with the other soldiers fighting round it, three "stuck" stops on the way). A fix belongs to the AI bodies' turning
-  (`enemies::step` turns a body at the type's AI rate where the game's character update follows the move at 400 degrees a second,
-  [hearing.md](hearing.md) "The turn"), which changes every character's walk: a ticket of its own.
+  (`enemies::step` turned a body at the type's AI rate where the game's character update follows the move at 400 degrees a second,
+  [hearing.md](hearing.md) "The turn"), which changes every character's walk: **#444 did it** (`avoid::body_turn`: 288 degrees a
+  second under 65 degrees to go, 720 beyond 90, for every enemy's body). The runs in this paragraph were taken before it. #444
+  re-ran the e13 staged hide of h_0358e3fb as it is (the 2 m radius): the same path as main's, to the same stall at (20.86, -122.55)
+  and back, the same re-plans; only the dash's first step differs (a BACKSTEP for 0.2 s, the view being behind the first leg).
+  So the body's turn alone does not cure the circling, which this paragraph blames on the feelers' wall offset too; the 0.4
+  radius was not tried again.
 * **The reach clause for falloff mode 2** (FUN_0001a760's 0.0) is not modelled: only the squad's Bower 20 has that mode in the data and
   no level character holds it.
 * **A character with no gun reaches everywhere** (the demo's choice, `vary::gun_reach`: `f32::MAX`, so nothing posts 93 for it). The
