@@ -138,10 +138,10 @@
 
   | attacker | the handler | in the demo |
   |---|---|---|
-  | null: a turret's ray (FUN_00230040 writes 0 to hit+0x34, 0x23018d-0x230194), a fall, a liquid, a damage plate | leaves at once (0x3e8ee-0x3e8f0) | nothing (`Cause::null_attacker`, set for the ray by `Hit::attacker_null` as for a damage trigger's; the log says "a null record") |
+  | null: a turret's ray (FUN_00230040 writes 0 to hit+0x34, 0x23018d-0x230194), a fall, a liquid, a damage trigger's plate or sphere | leaves at once (0x3e8ee-0x3e8f0) | nothing: `Cause::null_attacker` is set for the ray by `Hit::attacker_null` and for a damage trigger's record by `Cause::trigger` (#488); a fall and a liquid leave it clear (the demo's `Cause::fall` / `liquid` have no attacker and no null mark: a liquid's hit never reaches the reaction, `take_hit`'s `!liquid`, and a fall's is `Cause::by` None); the log says "a null record" |
   | a character of the member's own squad: a squad mate's hit (FUN_0004b9c0 yes) | leaves (0x3e8fc-0x3e903), after EVT_DAMAGED_BY_PC for a squad-type attacker | EVT_DAMAGED_BY_PC's dodge only; the log says "EVT_DAMAGED_NO_ENEMIES not posted: the attacker is of its own squad" |
   | an object that is no character: a turret's bolt (FUN_0022bac0 names the turret, 0x22bb84-0x22bb96), a friendly turret's too | posts EVT_DAMAGED_NO_ENEMIES (30) with the turret as its contact (0x3e909-0x3e93b) | the same post (`Cause::object_attacker`, `object_hit`): drawn by the mode's personality, FOLLOW's, WINGMAN's and GUARD's entry 16 (GOAL_INVESTIGATE_GUARD), MOVE_OUT's -20 off; taken over the base goal, not over a fight's 18 or EVT_TURRET's goal at 18.5 |
-  | a character not of its squad | posts it with that character as the contact (and EVT_DAMAGED_BY_PC first for a squad type) | not done: the demo's dodge for a squad-type attacker and the glance's registration of the shooter (`brain::glance`) stand in; the log says "posted, its contact a character: GOAL_INVESTIGATE_GUARD would start (not modelled here)" |
+  | a character not of its squad | posts it with that character as the contact (and EVT_DAMAGED_BY_PC first for a squad type) | not done: the demo's dodge for a squad-type attacker and the glance's registration of the shooter (`brain::glance`) stand in; the log says "posted, its contact a character: GOAL_INVESTIGATE_GUARD may start (not modelled here)" |
 
   **The goal for a turret's bolt does nothing visible, and that is the code's**, not an omission: the ticket's
   expectation was that a following member investigates. GOAL_INVESTIGATE_GUARD's start (0x33ea0) first asks FUN_000329f0
@@ -151,10 +151,18 @@
   attacker at 0x3e891-0x3e894); a turret's object type is 0x1d (`OBJECT_TURRET`). With no point the start returns 0
   (`je 0x342d8` at 0x33eda), the draw strikes the one goal out and the event is dropped. So in the game the post is
   made and nothing follows: no turn, no walk, no dodge; the demo logs the post and the refusal
-  (`investigate_refusal`, BF_COMBAT_LOG) and moves nothing. The goal would run for a character's hit (the SDM bot above,
-  the member turns toward the way to the bot's own point: not done). Not footaged: no take of a member hit by a turret's
+  (`investigate_refusal`, BF_COMBAT_LOG) and moves nothing. The goal may run for a character's hit (the SDM bot above,
+  the member turning toward the way to the bot's own point: not done). "May": the start also needs the point within
+  200 m, the 1 s memory tests and a turn to make (the 0x33ea0 row), and FUN_000329f0 has two more gates a contact-built
+  event may fail even for a character, `*(FUN_000125b0() + 0x24) != 0` (FUN_00012320 zeroes the slot it reads in the
+  event it builds) and `record+0x20 != 3`: an open question, whether the copy in the goal record keeps them. Not footaged: no take of a member hit by a turret's
   bolt with no enemy known exists (the xemu recipe: e05's turret with a Cover Me member 50 to 98 m out on a clear ray);
   the reading is the code's, from the disassembly.
+
+  **The bolt's blast** (not done): a turret bolt's explosion reaches the squad's reaction as "no attacker" (the demo's
+  blast carries no shooter). The game's blast takes the bolt's attacker, the turret object (FUN_00224510 copies bolt+0x48
+  into the hit, 0x2245b2-0x2245cb), so with no enemy known it would post EVT_DAMAGED_NO_ENEMIES too, and the goal would
+  be refused as above: the difference is the log line only, no motion.
 
   **Knows an enemy** (`squad_hit::knows_enemy`): the member's twin of `brain::knows_enemy`: a contact (the demo counts
   every kind-1 contact, where the game wants one seen and identified, bits 5 and 2, FUN_000447b0) or a hostile turret
@@ -172,7 +180,7 @@
     character (3), 0x32a78; nothing drawn, the event dropped" with `BF_TEST_ORDER=brutus,guard@0.2`; the same line
     with h_169b2725 FOLLOW (5.40 s) and h_e2667523 WINGMAN (`brutus,fire@0.2`, 5.60 s) in place of GUARD; with
     `brutus,move,-14,-57.7@0.2` "h_0f69b8b2's priority -20 not taken: off". The bolt's blast (`ammo type -1`) says "no
-    attacker": not done, below.
+    attacker": not done ("The bolt's blast", below).
   * Brutus at (-5, -52), 49.8 m out, clear ray: he takes the turret as a contact at 2.53 s, and from the first bolt (5.00 s)
     the line reads "an enemy known (0 contacts, a turret with its ray clear): EVT_DAMAGE_HEAVY / _LIGHT only".
   * m03_b's ray turret on Brutus (`BF_MAP=m03_b`, Brutus at (206, -46), GUARD, Tex 45 m off): "no attacker (a null

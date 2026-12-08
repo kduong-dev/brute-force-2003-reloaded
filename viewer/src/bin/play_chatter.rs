@@ -1857,17 +1857,21 @@ fn test_hurt(mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<Gam
 mod tests {
     use super::*;
 
-    /// #488's review: only a damage trigger's record (FUN_001f8510's) has a null attacker, the rest of the
-    /// no-character causes (a fall, a liquid, the demo's bare record) keep what the enemies' reaction drew
-    /// for them, and none of them names a character.
+    /// #488's review: only a damage trigger's record (FUN_001f8510's) and a turret's instant ray's (#549:
+    /// `Cause::hit` of a `Hit::from_ray` hit) have a null attacker, the rest of the no-character causes (a
+    /// fall, a liquid, the demo's bare record, a turret's bolt, whose attacker is the turret object) keep what
+    /// the enemies' reaction drew for them, and none of them names a character.
     #[test]
-    fn only_a_damage_triggers_record_has_a_null_attacker() {
+    fn only_a_damage_triggers_and_a_rays_record_has_a_null_attacker() {
         let trigger = Cause::trigger(10);
         assert!(trigger.null_attacker && trigger.by.is_none() && !trigger.environment);
         assert_eq!(trigger.damage_type, 10);
         for other in [Cause::bare(10), Cause::fall(0), Cause::liquid(DTYPE_GAS), Cause::default()] {
             assert!(!other.null_attacker, "{other:?}");
         }
+        let hit = damage::Hit::new(10.0, "roll", 0);
+        assert!(Cause::hit(&hit.from_turret(true).from_ray(true)).null_attacker);
+        assert!(!Cause::hit(&hit.from_turret(true)).null_attacker);
     }
 
     /// FUN_00125ad0's table: the attacker first, then gas, then the hit points' quarter and half

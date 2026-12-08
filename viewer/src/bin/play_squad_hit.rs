@@ -44,7 +44,11 @@
 //!    so nothing is drawn and the event is dropped: the friend a turret's bolt hits, a friendly turret's too
 //!    (#494), shows no turn, walk or dodge. A hostile of a player-flag type (an SDM bot) with no enemy known posts
 //!    it too, FOLLOW's priority 16 over EVT_DAMAGED_BY_PC's 15, and its contact is a character, so there the goal
-//!    starts: the game's member investigates where the demo's dodges (the bot's first hit; not done);
+//!    may start: the game's member may investigate where the demo's dodges (the bot's first hit; not done). The start
+//!    also needs the point within 200 m, passes the 1 s memory tests and a turn to make (the 0x33ea0 row), and FUN_000329f0
+//!    has two more gates that a contact-built event may fail even for a character (an open question: it reads
+//!    `*(FUN_000125b0() + 0x24) != 0`, which FUN_00012320 zeroes in the event it builds, and `record+0x20 != 3`;
+//!    whether the copy the goal record holds keeps them is unread);
 //!  - an enemy known: EVT_DAMAGE_HEAVY / _LIGHT (the squad modes' entries for them are GUARD's NOOPs), then
 //!    EVT_DAMAGED (13) itself only for a hostile attacker who is visible (visibility over 0.1 or
 //!    FUN_0004d140's yes; 0x3e9cf-0x3ea33). The heavy damage as such draws nothing in any squad mode.
@@ -243,7 +247,7 @@ pub fn hit(u: &mut Player, game: &Game, cause: &chatter::Cause) {
     if log && !attacker.itself && !knows_enemy(u) {
         println!("t={:.2} hit reaction {}: no enemy known: {}", u.sim_time, unit_name(u),
                  if squad_mate(by, attacker, cause) { "EVT_DAMAGED_NO_ENEMIES not posted: the attacker is of its own squad (FUN_0004b9c0, 0x3e8fc-0x3e903)" }
-                 else { "EVT_DAMAGED_NO_ENEMIES (30) posted, its contact a character: GOAL_INVESTIGATE_GUARD would start (not modelled here)" });
+                 else { "EVT_DAMAGED_NO_ENEMIES (30) posted, its contact a character: GOAL_INVESTIGATE_GUARD may start (not modelled here)" });
     }
     let events = events(Some(attacker), knows_enemy(u));
     if events.is_empty() {
@@ -290,7 +294,9 @@ pub fn hit(u: &mut Player, game: &Game, cause: &chatter::Cause) {
 /// attacker is in the victim's squad (the handler leaves a brain that knows no enemy alone then, 0x3e8fc-0x3e903). Every
 /// `Who::Squad` is; a test map or level character is when it is of the member's side and of a squad type (a marine: the
 /// ones that follow the leader keep a squad record, play_brain.rs `in_squad_record`), the demo's reading of the squad
-/// by side (`Cause::friendly`, `damage::Hit::friendly`); a friendly NPC without a squad record would say no.
+/// by side (`Cause::friendly`, `damage::Hit::friendly`); a friendly NPC without a squad record would say no. **The
+/// `Who::Npc` rule is a guess**: FUN_0004b9c0 asks for the attacker's squad record (+0x59c), which the demo doesn't
+/// keep for an NPC, so a squad-type NPC on the member's side stands in for one that has it.
 fn squad_mate(by: Who, attacker: Attacker, cause: &chatter::Cause) -> bool {
     match by {
         Who::Squad(_) => true,
@@ -341,7 +347,13 @@ fn object_hit(u: &Player, game: &Game, log: bool) {
         match goal {
             alarm::GOAL_INVESTIGATE_GUARD => why.push(match investigate_refusal(OBJECT_TURRET) {
                 Some(r) => format!("GOAL_INVESTIGATE_GUARD (13) refused: {r}"),
-                None => "GOAL_INVESTIGATE_GUARD (13) starts: not modelled".to_string(),
+                None => "GOAL_INVESTIGATE_GUARD (13) may start: not modelled".to_string(),
+            }),
+            // (GOAL_INVESTIGATE's start, 0x32890, asks the same FUN_000329f0 and, with no point, tries GUARD's start and
+            // is refused too: 0x328b0 -> 0x32904. No squad mode's entry for event 30 draws it, so this is for completeness)
+            alarm::GOAL_INVESTIGATE => why.push(match investigate_refusal(OBJECT_TURRET) {
+                Some(r) => format!("GOAL_INVESTIGATE (11) refused: {r}"),
+                None => "GOAL_INVESTIGATE (11) may start: not modelled".to_string(),
             }),
             g => why.push(format!("goal {g} not modelled")),
         }

@@ -7210,7 +7210,8 @@ fn take_hit(u: &mut Player, game: &Game, amount: f32, cause: chatter::Cause, pus
     // play_squad_hit.rs, #471; the controlled character's brain is off, so it does nothing). A
     // liquid's hit has no attacker and draws nothing for either (take03 of #146: thirteen entry hits
     // of 30 left Brutus walking; an enemy's reaction to one isn't filmed). A damage trigger's record
-    // has a null attacker (`Cause::null_attacker`): an enemy that knows no enemy draws nothing from it
+    // has a null attacker (`Cause::null_attacker`), and so does a turret's instant ray (#549): an enemy that knows no
+    // enemy draws nothing from either
     if !liquid {
         if enemies::enemy(u) {
             enemies::damaged(u, game, amount, dir, cause.null_attacker);
