@@ -176,7 +176,8 @@ shows skips it: the plate disables timer464, starts timer391 and clears the co-o
 
 * **The hint lines** are drawn as the game does: the body font's glyphs from its own atlas (the
   briefings' `FontAtlas`), the icon font's 16-point glyphs from h_0b630034 (`ICON_GLYPHS`, read
-  from the record), placed, coloured, shadowed and blinking as above, in a HUD root of their own
+  from the record; drawn from the demo's copy with a blank row under the first cells, [the #542
+  section](#the-icon-cells-bottom-row-542)), placed, coloured, shadowed and blinking as above, in a HUD root of their own
   (`HudRoot`: hidden with the HUD in the editor's edit mode and while the letterbox's bars are
   in, play_script.rs). `BF_HINT_LOG=1` logs each line shown and cleared.
 * **The use prompt** (`draw_prompt`) is the same glyph line: "Hold [X] to activate panel." (or
@@ -267,6 +268,42 @@ BF_MAP=tutorial BF_HINT_LOG=1 BF_TRIGGER_LOG=1 BF_TRIGGER_FIRE="trigger_sound_br
 BF_MAP=tutorial BF_HINT_LOG=1 BF_TEST_GOTO=57.5,68.22,57.5,68.22 BF_TEST_FALL=37 cargo run --bin bf_play
 ```
 
+## The icon cells' bottom row (#542)
+
+The icon atlas h_0b630034's cells for A to G end at row 393.17 (`ICON_GLYPHS`), 0.17 into row 393,
+which holds the top of the second row of cells (a white block at x 113-120 under Y, the Black
+button's dark top edge under A). The game point-samples its cells at 1:1 and never shows it; Bevy's
+bilinear magnification pulled about a third of that row into the node's last pixel row, a faint dash
+under the glyph (+12 to +45 levels under Y, -4 to -10 under A at 1280 x 720; found at #478's test).
+**The demo's fix, no part of the game** (`play_hints.rs` `icon_atlas`, `gapped`, `icon_rect`): the hint
+lines, the use prompt and the turret's controls row draw from a copy of the atlas with one row added
+before row 393, a copy of the empty row 392 (the ink ends at 390, 391 for E, F and G; read from the
+atlas), and the second row's cells (H, I, J: BACK, White, Black) are drawn from where it moved to
+(their rects +1). Every sample then lands where it did and the row under each first-row cell is
+empty, at any window size. The menus' uses of the atlas (`play_menu.rs`) keep the plain texture.
+
+Why not #478's trim (the turret row's first fix, cutting the rect to 392.5 and the node by the same
+share): a node's height rounds to whole pixels, and at 1920 x 1080 (2.25 px a unit) and 2560 x 1440
+the cut changed the glyph's scale, up to 91 levels off along its edges, and BACK's by up to 59 at
+1280 x 720. Nearest filtering would block the glyphs.
+
+**Verified** (`BF_WINDOW_SIZE`, 330 frames of the tutorial's start-area hints 2 s apart,
+`BF_TRIGGER_FIRE="h_fea44081,TIMER_PULSE,1;h_1e5b0db9,TIMER_PULSE,3;...;h_1246f92c,ENTER_DETECTOR,19"`
+as above, against main's ef258a4): the frames change only in the last pixel row of the node (rows
+164 at 1280 x 720, 246 at 1920 x 1080, 328 and 329 at 2560 x 1440), by the dash: under Y ("Press
+[Y] to switch weapons", frame 229) the row was 61.8, 72.5 and 49.6/76.3 (the two rows) in luma against
+46.7 above and 39.5 below, and is 42.3, 43.1 and 43.5/41.2 now, between its neighbours at all three
+sizes; under START (cell G, frame 49: a light dash too) 50.2, 53.4 and 32.9/59.5 against 25.3 above and 34.7 below, now 29.9, 28.2 and
+28.5/30.9. Elsewhere the glyphs differ by at most 1 to 3 levels (the atlas is one row taller: its texture
+coordinates round differently), BACK, White and Black included (frames 18 and 258: nothing over 3).
+The use prompt (X: tutorial's panel gate and e34's console, 75 frames at 1280 x 720 and 1920 x 1080)
+changes by 1 level in its last row only at 1280 x 720 and 1920 x 1080; at 2560 x 1440 a few glyph rows inside
+it differ by 1 to 2 levels, the same rounding (the tester's run). The turret's controls row against main's (the e05 session,
+`BF_MAP=e05 BF_CHARACTER=hawk BF_TEST_NO_HOSTILES=1 BF_TEST_SWITCH=0.2
+BF_TEST_GOTO=-43.40,-63.30,-41.748,-61.391,30.5 BF_TEST_GO_AT=99 BF_TEST_USE=2.0,0.6
+BF_TEST_RT=12.0,1.0,8.0`, 300 frames): 1 to 2 levels. `cargo test` has the gap's shape and, with the
+game's data (`--ignored`), the empty rows it leans on.
+
 ## Not done
 
 * **The panels' blending** is an approximation (`gamma_blend`): exact over black, over a bright
@@ -283,14 +320,6 @@ BF_MAP=tutorial BF_HINT_LOG=1 BF_TEST_GOTO=57.5,68.22,57.5,68.22 BF_TEST_FALL=37
 * **The event-triggers' queue** is the demo's pieces of it, and a squad member's EVT_ENEMY_SEEN comes at its target's
   first frame only (a brain's comes at each of its target pick's posts since #547: [brain/event-filters.md](brain/event-filters.md),
   "Not done").
-* **The icon cells' bottom row.** A glyph line's icon cells (`layout_width`) are the record's rects,
-  which end at row 393.17 of the icon atlas (`ICON_GLYPHS`: A to G), and Bevy's bilinear filter at
-  1.5 px a unit pulls about a third of the next row into the node's last pixel row: a faint 1 px dash
-  under the glyph (a white block under Y, +12 to +45 levels over the backdrop; the Black button's dark
-  top edge under A, -4 to -10), which the game, point-sampling at 1:1, doesn't show. The turret's
-  controls row trims it from its own cells (play_turret_hud.rs `icon_trimmed`, #478); the hint lines
-  and the use prompt still draw it, as in main (found at #478's test, not fixed there so that these
-  frames stay main's).
 * **The wall panel's hold** ("Hold [X] to activate panel.", play_usables.rs `PANEL_HOLD` 0.5 s, a
   guess left as it was; take11 needs about 0.8 s, the consoles' takes 0.4 s, which is the code's 0.3 s
   hold and a frame or two: a console's is `HOLD`, #262): the game uses a world button when the user's push-button motion

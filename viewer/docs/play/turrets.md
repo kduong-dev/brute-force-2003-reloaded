@@ -935,15 +935,15 @@ the hooks below; the take-over at 10.80 s, frame 161; against main's 1b715ba and
   nothing. Row 658 against the mean of the rows above and below it: under Y (x 660-679) +10.2 levels
   (up to +20.8), under A (x 424-455) -2.5 (down to -11.5) on the 5417c52 build; +0.1 (max +1.0) and +0.0
   (min -2.8) now, main's own backdrop there (main's frames with no HUD, the same rows). The row
-  trims each icon cell to the centre of its last whole texel row, 392.5, with the node's height cut by
+  trimmed each icon cell to the centre of its last whole texel row, 392.5, with the node's height cut by
   the same share and a hundredth of a unit (`icon_trimmed`, `TRIM_HAIR`; rows 391 and 392 under both cells
-  are empty, the ink ending at 390, so nothing visible is cut). The glyphs' other rows are within 2
-  levels of the 5417c52 build's. The hair is needed: the cut height is 31.9989 px at 1.5 px a unit and the
-  node's top is on half a pixel (625.5), which rounded its bottom to 657 and drew 31 rows, the glyph 3%
-  short with up to 76 levels off along its lower edge. Crops at 6 times the contrast, before and after:
-  the white dash and the dark one are gone. **The hint lines and the use prompt draw the same cells
-  with the same dash** (main's own "Press [Y] to switch weapons" has +45 on its row, the tutorial's hint
-  line); they are left as main has them (hints.md "Not done").
+  are empty, the ink ending at 390, so nothing visible was cut). **#542 replaced the trim**: at 1920 x 1080
+  (2.25 px a unit) and 2560 x 1440 the node's rounded pixel height changed the glyph's scale and moved its
+  edges by up to 91 levels, so the row and the hint lines now draw from a copy of the atlas with a blank
+  row added under the first row of cells (`hints::icon_atlas`, [hints.md](../hints.md) "The icon cells'
+  bottom row (#542)"): the node and the rect are the record's, no dash at any size, and this row is within
+  2 levels of the trimmed one's at 1280 x 720 (frames 164-299 of the e05 recipe, 136 frames differing by 1 to 2).
+  The glyphs' other rows were within 2 levels of the 5417c52 build's.
 * **A** (`BF_TEST_VB=36,15.0`). The HUD is on frames 163-225; the cut back to Hawk (frame 226) has
   the character's HUD and the prompt, and no turret HUD. Frames 226-239 are main's.
 * **Line 2 hidden** (`BF_TEST_TURRET_TEAM=0`): "to disconnect" alone, at x 241, as the code places it.
@@ -985,12 +985,13 @@ the hooks below; the take-over at 10.80 s, frame 161; against main's 1b715ba and
   held to 1), the mouse's rate over 50 ms (`MouseRate`: a mouse moving every other frame reads one
   rate on the frames with and without a move, still for a window it reads exactly 0 and the pad's
   value to the bit, a 15 fps frame is its own window, a window of 0 is each frame alone), the rings
-  under a 125 Hz mouse at six frame rates, an icon cell's trim (`icon_trimmed`); and the Shrike's
+  under a 125 Hz mouse at six frame rates, the icon atlas's blank row (`icon_atlas`, `icon_rect`); and the Shrike's
   `ui-data` (1 ring, no motion, a count over 3 held to it).
 
 What differs from the game, the demo's own: the mouse (the game has none) moves the rings as a stick
-push of its turn rate, averaged over the last 50 ms of frames; the icon cells of the row end 0.67
-texel short of the record's (the bilinear filter's dash, above); the HUD setting's OFF takes the
+push of its turn rate, averaged over the last 50 ms of frames; the icon cells of the row are drawn
+from the demo's copy of the atlas, with a blank row under the first row of cells (`hints::icon_atlas`,
+[hints.md](../hints.md) "The icon cells' bottom row (#542)"; the bilinear filter's dash, above); the HUD setting's OFF takes the
 rings and leaves the controls line (the game has no switch for its HUD); the rings' blend is a fit
 that depends on the picture (2/3 suits e05's sky and ground; a darker backdrop would want less, and
 the inner ring is 0.8 levels brighter than take01's); the A and Y glyphs' top row is 1.3 units short
