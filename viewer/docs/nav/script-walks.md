@@ -432,7 +432,8 @@ live, the second bullet: take its numbers from there, and use the default 15 fps
 * **The ledge pass** (a follow-up ticket). Not the missing jump steps: no m03_a_end route has a 0x1a
   take-off point. What m03_a_end's four walks (mode 4) lack is the game's 0x1b -> 0x1c pass (FUN_000267b0
   sets brain+0x3c4 bit 12 at the 0x1b point, the hinters let the walker through and it walks off the
-  edge), and what holds them at the edge is the demo's `ledge_ahead` (play.rs). The stopgap above stands
+  edge), and what holds them at the edge is the demo's `ledge_ahead` (play.rs; a slide along the edge for
+  an oblique move since #539, [ledge-stop.md](ledge-stop.md)). The stopgap above stands
   in for both until the pass exists. The tutorial's lava yard (h_0656d0f4 -> h_03090779, [not-done.md](not-done.md))
   is the same pass.
 * **A latent camera issue** (e23_startup, the tester's check): one frame of dark bark at frame 174

@@ -60,3 +60,24 @@
 * Kind 0x13's and the save points' set-valid (kept by the game elsewhere); the cover points' bit 5
   is kept (`Node::cover`), which the cover pick reads (#384).
 * Footage: take01 (e13, the squad round the pit, its routes logged) is the one take; Move To across a pit, the tutorial's lava yard and the blocker and stuck shots (shotlist.md A1, A3-A5, B, C) aren't filmed.
+* The AI's drop stop (#539, [ledge-stop.md](ledge-stop.md)) is still the demo's stand-in, not the
+  game's rule: the game's AI has no refusal (FUN_00018c40 throws FUN_00115b00's verdict away), so a
+  character the push or its own turn takes to an edge would walk off it and fall (the demo has that
+  fall: `Action::JumpFall`, "walked off a ledge", in play.rs's ground loop; that fall isn't
+  filmed either). The stop stays because dropping it reopens #264's walk-offs, m09_a's followers
+  down the start platform's 72 degree face, which the game's routes over the world points
+  prevent and the demo's brains don't all walk yet. Since #539 a move at a drop slides along the
+  edge (`ledge_slide`) instead of being held, when at least 0.3 of it is along the edge
+  (`LEDGE_SLIDE_MIN`, a guess); a move within 17.5 degrees of the edge's normal, a drop all round
+  and a slid step with no floor under it are held whole as before. Not tested: a character whose
+  route leads over a drop and was held there by the old stop until the stuck rule put it on the
+  next point creeps along the edge toward the point nearest its target until the share falls to
+  the limit, so the rule (no margin, FUN_000426b0) fires after 2 to 11 s in the #539 review's model
+  of a straight edge (a script, not the demo) where the old stop gave it 2 s. The jump links' edges
+  are where it would show (the review counted 43 drop points on e05, 17 take-offs each on m08_b and
+  m09_b, 54 on sdm_e40); the tutorial's lava yard isn't one (its marines are held by "no floor
+  under it": 0 slides in the tester's runs). The push at the edge of its front half (the bearing
+  under 90 degrees from the heading) flips from frame to frame at the demo's 15 Hz captures (the
+  game's AI frame is 30 Hz): how the game's pair of characters sorts itself out on a ramp isn't
+  filmed. e05's ramp had no prism in the level data that was found, so FUN_00041870's route round
+  a friend doesn't apply to it.
