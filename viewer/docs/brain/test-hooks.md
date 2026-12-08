@@ -9,7 +9,8 @@
   goal's start, refusal and end (#336), each contact seen (with the heights over their feet the
   sight ray ran between, their hips and its muzzle, #244), the muzzle corridor to each contact
   each time it changes (the head's and the hips', reason 4: "The muzzle corridor"),
-  EVT_SHOT_BLOCKAGE when it posts, its target, contacts forgotten (and why), a shooter it learns
+  its target and how the pick came to it, each EVT_ENEMY_SEEN it posts and each give-up (EVT_TGT_LOST_SIGHT
+  or EVT_SHOT_BLOCKAGE with the clocks, or unseen 10 s; #547), contacts forgotten (and why), a shooter it learns
   of, stopping to fight; since #385's second round each EVT_SHOT_AT draw, each goal run over the
   attack goal (GOAL_DODGE, a hit reaction), each start of the attack goal again under one, and each
   failure of the attack goal drawn again ([restarts.md](restarts.md)), the test map's NPCs set to fight
@@ -125,6 +126,11 @@
   gun's own is. The Fire Hounds' breath reaches 90 m, so a target 12-34 m off is within it and the game stands and breathes; this stages
   a target beyond it, and the attack goals' own posts of EVT_DEBUG1 then draw GOAL_HIDE ([hide.md](hide.md): on e13, `h_0a5fd36d,20`
   with the ticket's repro). Logged once each.
+* `BF_TEST_MUZZLE_CUT=<name>,<s>[;...]` (#547): from s seconds on, the level character whose brain is named `name` (contains,
+  any case; `h_` matches every one) has its muzzle line to every contact cut: the pair table's muzzle bit reads blocked
+  wherever the corridor would be clear (`Sensor::cut`, the brain log's `cut by BF_TEST_MUZZLE_CUT`). A stand-in for a spot whose
+  line never clears: the target pick gives the target up 3.75 s on and takes no contact back, so the character holds with no
+  target ([vary.md](vary.md) "REPOSITION can loop"). Logged once each.
 
 * `BF_HEARING_LOG=1` (#387, [hearing.md](hearing.md)): each gun's round's noise and each noise that reaches a brain: who made it
   and why ("a round of its Saryl-45", "moving (DASH: gait 1 x footprint force 1 x skill 1 x 15)", a grenade's re-post), the event, its
@@ -191,8 +197,13 @@ BF_MAP=tutorial BF_TEST_GOTO=44,91,32.7,93.7 BF_TEST_PANEL=a,1 BF_TEST_PUT="4,TU
 # their triggers: h_e745ecea goes round the cycle "stop 26.1 m off, muzzle line cut by a bump -> EVT_SHOT_BLOCKAGE 3.8 s on -> REPOSITION to h_100b0ead 3.1-3.5 m
 # back -> ATTACK_VARY's approach again" (grep REPOSITION: 8 starts in 67 s; the `done` lines print the distance and the muzzle-blocked clock; BF_COVER_LOG=2
 # adds the cover pick's refusals, BF_GOAL_WATCH the goal rows; BF_CAPTURE_EVERY=50 keeps the PNGs few, 11 s of wall time; BF_VIEW_AT=17.2,33.2,-51.4,111.7,-6
-# looks at the ledge from behind). The loop is the game's code's too where the new point's line clears now and then (the demo also
-# loops where the game's Heavy would stand with no target): vary.md "REPOSITION can loop"
+# looks at the ledge from behind). The loop is the game's code's too where the new point's line clears now and then. Since #547 the posts are the target
+# pick's give-ups (grep "gives\|target \|REPOSITION"): 8 REPOSITION starts, 2 walked to their end, the others ended by the pick's EVT_ENEMY_SEEN when a
+# frame of the flicker clears the lines; from 40.5 s every Heavy holds a spot with clear lines: vary.md "REPOSITION can loop". Add
+# BF_TEST_MUZZLE_CUT="h_,20" for a line that never clears: each Heavy gives Tex up 3.75 s on (h_e745ecea 21.47 s), walks its REPOSITION and, with no
+# target, walks home and stands (IDLE_VARY), forgetting Tex 15 s unseen. Add BF_TEST_ALARM=25.6,h_e745ecea,cant for a goal over a REPOSITION
+# (#547's review): its GOAL_HIDE starts "over its REPOSITION or PURSUE" at 25.53 s, which waits set aside with its event (17.4) until the
+# Heavy forgets Tex at 36.47 s, when the fight's end takes it
 BF_MAP=e34 BF_TEST_WARP="13.47,me,-9.07,-41.01,-41" BF_TRIGGER_FIRE="h_154291c9,0,3.0;h_19dcd8d6,0,3.0;h_02d5896c,0,3.0;h_0bd2b9fa,0,3.0;h_ee85eb1b,0,3.0;h_fc8b8a37,0,3.0;h_13ef6bc7,0,3.0" BF_TEST_HEALTH=5000 BF_NO_SQUAD=1 BF_TEST_TURN="13.97,40" BF_BRAIN_LOG=1 BF_ROUTE_LOG=2 BF_GOAL_WATCH=0.25 BF_MUTE=1 BF_BACKGROUND=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=1000 BF_CAPTURE_EVERY=50 cargo run --bin bf_play
 # (#386) take06's staging with the squad on: the Frag Ugly's IN_GROUP throws at the squad's cluster (the squad shoots it
 # meanwhile; its first throw comes on its walk to cover, ~28.7-29.7 s). The other mutants put far off at 28.5 s, once their

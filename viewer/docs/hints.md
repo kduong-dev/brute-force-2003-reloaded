@@ -216,9 +216,9 @@ shows skips it: the plate disables timer464, starts timer391 and clears the co-o
   count only while the mouse is captured (the click that captures it doesn't fire).
 * **The AI events** are posted by `ai_events` each frame, before the triggers' frame, from the
   characters the triggers know by name (the player, the squad, the spawn copies): the health
-  marks against last frame's, EVT_ENEMY_SEEN the frame a character the player doesn't control gets a target
-  and the events their brains relayed (the noises they heard, the calls, the damage events, the near misses ...,
-  #450: [brain/event-filters.md](brain/event-filters.md)).
+  marks against last frame's, EVT_ENEMY_SEEN the frame a squad member the player doesn't control gets a target
+  and the events their brains relayed (the noises they heard, the calls, the damage events, the near misses, the
+  target pick's EVT_ENEMY_SEEN at each post since #547 ..., #450: [brain/event-filters.md](brain/event-filters.md)).
 * **The panels** are drawn from game-options' data (`bf/menus.rs`: menus, items, styles and
   picture sets), their texts wrapped by the body font records' own advances, so the lines break
   where the takes' do. The words are the body font's own glyphs (#241), drawn as the end screen
@@ -280,8 +280,9 @@ BF_MAP=tutorial BF_HINT_LOG=1 BF_TEST_GOTO=57.5,68.22,57.5,68.22 BF_TEST_FALL=37
 * **Black uses no Medkit** (B only clears the Medkit hint); START opens the pause menu (#40) and
   its gate on the one press. The input triggers' `controller` isn't read, as in the code: player 1's A
   opens the co-op hint's gates too (no take shows it either way).
-* **The event-triggers' queue** is the demo's pieces of it, and EVT_ENEMY_SEEN comes at the target's first frame only
-  ([brain/event-filters.md](brain/event-filters.md), "Not done").
+* **The event-triggers' queue** is the demo's pieces of it, and a squad member's EVT_ENEMY_SEEN comes at its target's
+  first frame only (a brain's comes at each of its target pick's posts since #547: [brain/event-filters.md](brain/event-filters.md),
+  "Not done").
 * **The icon cells' bottom row.** A glyph line's icon cells (`layout_width`) are the record's rects,
   which end at row 393.17 of the icon atlas (`ICON_GLYPHS`: A to G), and Bevy's bilinear filter at
   1.5 px a unit pulls about a third of the next row into the node's last pixel row: a faint 1 px dash

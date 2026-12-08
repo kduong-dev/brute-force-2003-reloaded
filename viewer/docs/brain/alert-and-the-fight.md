@@ -2,7 +2,9 @@
 
 ## Alert and the fight
 
-With a contact known the brain fights: its attack goal's approach and pursuit walk routes
+With a target the brain fights: the target pick ("The target" in
+[sight-and-contacts.md](sight-and-contacts.md), #547) takes the nearest contact seen once whose ray and muzzle line
+are both clear and posts EVT_ENEMY_SEEN about it, which draws the attack goal; its approach and pursuit walk routes
 ("Its goals on routes" below); where those stand, it fights where it is:
 
 * its walk stops (the patrol is started again from the nearest point once it's over);
@@ -16,7 +18,7 @@ With a contact known the brain fights: its attack goal's approach and pursuit wa
   0x415a1018, characters (type 3) among them), but the muzzle corridor the attack check reads
   next does not (mask 0x415a1010): a third character in the line clears its bit and the attack
   check refuses with reason 4. A terrorist stopped behind its buddy holds fire until one of them
-  moves, and after 3.75 s of it drops the target (EVT_SHOT_BLOCKAGE). Before #244 the demo fired
+  moves, and after 3.75 s of it gives the target up (EVT_SHOT_BLOCKAGE). Before #244 the demo fired
   into the friend, who took the shot at the own side's 0.7 of the damage (play_damage.rs,
   FUN_0004b9c0) without taking it as an attack (no EVT_DAMAGED_NO_ENEMIES from a friend, 0x3e8fc);
   a friend can still take a round the corridor didn't see (a shot that strays, the gun's spread,
@@ -26,10 +28,28 @@ With a contact known the brain fights: its attack goal's approach and pursuit wa
   EVT_TGT_LOST_SIGHT goal, GOAL_REPOSITION_LOS_TO_TGT, is #385's: [vary.md](vary.md). Its point is picked
   for its sight ray alone, no muzzle line is tested, and the attack goal drawn after it takes the approach
   whatever the distance and walks it to its stop (26.25 m), so a fighter whose stop spot has its lines cut
-  goes round it: e34's Shrike Heavies, #452, "REPOSITION can loop" in [vary.md](vary.md). The game draws the
-  attack goal again only through the EVT_ENEMY_SEEN of its target pick, which needs the line to clear at a
-  pair-table test, so it loops where the point's line clears now and then; where it never clears the game's
-  fighter would stand without a target and the demo's still loops, a known divergence: #547);
+  goes round it: e34's Shrike Heavies, #452, "REPOSITION can loop" in [vary.md](vary.md). The attack goal
+  comes again only through the EVT_ENEMY_SEEN of the target pick, which needs the lines to clear, so it loops
+  where the point's line clears now and then; where it never clears the fighter stands without a target, in
+  the demo too since #547);
+* **with no target** (none seen with both lines clear yet, or the last one given up) it runs what the heap's
+  front draws, as with no contact (`think`'s `calm`, #547): its base goal, a walk home, a friend's call
+  (EVT_ALARM_CLOSE_RANGE's INVESTIGATE, no longer outranked by a fight's 18) or the sound of a shot, while
+  REPOSITION or PURSUE from a give-up runs first; before #547 a contact known was always a target, and the
+  brain fought from the first frame it saw one, whatever its lines;
+* **REPOSITION and PURSUE last as long as their event** (#547's review; `Goals::chase`): the give-up's
+  EVT_TGT_LOST_SIGHT or EVT_SHOT_BLOCKAGE stays queued while the goal it drew runs, and goes with the goal's own
+  end (REPOSITION at its point, PURSUE done or its start again refused: the event popped, FUN_000230d0 at
+  0x379ae), with the pick's next EVT_ENEMY_SEEN (its post deletes both, FUN_0004a860 at 0x4ab36-0x4ab3f) or
+  with its contact (forgotten: the fight is over, `fight_ended`, so its 17.4 or 17.5 no longer holds a friend's
+  call off). A goal pushed over it (a dodge, a hit reaction, the throw, a scripted goal) or drawn over it (the
+  walk home, GOAL_ALERT, GOAL_HIDE, the fallback, a turret's ATTACK_GUARD) only sets it aside with its event queued, and the event's
+  entry is drawn again once that goal is over: the game starts the goal under a popped one again
+  (FUN_000377b0 at 0x37d85) and erases the record under a goal drawn over it (FUN_00055c00), which the queued
+  event then draws afresh. The demo draws the entry again either way (a fresh draw where the game resumes the
+  record under a pop). A call's goal that outranks it (USER9's INVESTIGATE_GUARD at 99) leaves it in place instead:
+  once that is over REPOSITION ends at its next step, its route gone, and PURSUE plans its route afresh, where the game's
+  would be erased and drawn again (not changed here);
 * once it knows no contact it takes up its base goal again, home first if a shot sent it there.
 
 **Calling for help** (#388, [calling-for-help.md](calling-for-help.md)): every attack goal's start (and each time the demo

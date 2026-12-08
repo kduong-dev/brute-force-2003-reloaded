@@ -428,8 +428,10 @@ fn take(m: &mut Player, mut g: Option<&mut Graph>, game: &Game, personality: u32
 /// it over the same goals), and its record erased once ALERT has started (FUN_00055c00): the cover goals' end (DEBUG1's 0x36b50, ATTACK_COVER's 0x2f900: the point let go, the route
 /// reset; the crouch it asked stays, the character's), the fallback's walk, a walk home and the base goal's walk given
 /// up, the attack goal and its state erased, to be drawn afresh (`Goals::attack_erased`: the stuck handling's
-/// ATTACK_GUARD and the goals pushed over it with it; the fight held for its end, `Goals::fight_held`). An INVESTIGATE
-/// was erased by the calls' own queue (play_alarm.rs `run`, ALERT's 26 outranking it). `what` names the goal for the log.
+/// ATTACK_GUARD and the goals pushed over it with it; the fight held for its end, `Goals::fight_held`); a REPOSITION or
+/// PURSUE erased the same way, its event left queued to draw it again after (`Goals::set_aside`, #547's review). An
+/// INVESTIGATE was erased by the calls' own queue (play_alarm.rs `run`, ALERT's 26 outranking it). `what` names the goal
+/// for the log.
 pub fn end_running(m: &mut Player, mut g: Option<&mut Graph>, cover: &mut cover::Cover, label: &str) -> &'static str {
     let what = if m.goals.toward {
         "PATH_TOWARD_HOME"
@@ -437,6 +439,8 @@ pub fn end_running(m: &mut Player, mut g: Option<&mut Graph>, cover: &mut cover:
         "ATTACK_FALLBACK"
     } else if m.goals.attack.is_some() {
         "the attack goal"
+    } else if m.goals.pursuing() {
+        "its REPOSITION or PURSUE"
     } else {
         "its base goal"
     };

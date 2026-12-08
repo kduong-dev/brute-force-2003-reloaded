@@ -32,10 +32,22 @@ clock FUN_00054950; the target pick FUN_0004a780), each frame:
 * **Contacts**: a new sighting becomes one; one unseen 15 s is forgotten, a dead or vanished one
   at once, a stealthed one (visibility 0.2 or under) at once, after the step's sightings as the
   scan's tail does (0x443f1): so a stealthed Hawk never keeps the 1.15 (#197).
-* **The target**: the contact it fires at, kept while it's been seen in the last 3.75 s
-  (EVT_TGT_LOST_SIGHT, FUN_0002e330; 10 s, FUN_0004a780) and its muzzle line hasn't been blocked
-  that long (EVT_SHOT_BLOCKAGE, "The muzzle corridor" below), then the nearest seen, one whose
-  line isn't blocked first.
+* **The target** (#547; FUN_000377b0 at 0x37833 -> FUN_0004a860 -> FUN_0004a780 -> FUN_0004ab70,
+  `play_brain.rs` `pick`): each step, but under the grenade throw, a dodge, a stun or a knock-down,
+  the nearest contact seen once (its entry's bit 0) whose ray (bit 3) and muzzle line (bit 4) are
+  both clear is taken (a squad type's brain: the most threatening one identified with both clear,
+  0x49a70). With none, the target it had is kept unless the give-up drops it: its ray or muzzle line
+  blocked, an EVT_ENEMY_SEEN queued, its own brain not in a cover goal, and FUN_0002e330 posting
+  EVT_TGT_LOST_SIGHT (the ray blocked 3.75 s) or EVT_SHOT_BLOCKAGE (the muzzle line blocked as long,
+  "The muzzle corridor" below), or the target unseen over 10 s. A new target has an EVT_ENEMY_SEEN
+  posted about it (the attack goal's event: the running one ends and is drawn afresh); a target given
+  up leaves the brain with none until a contact's lines clear ([alert-and-the-fight.md](alert-and-the-fight.md)).
+  Before #547 the demo took the nearest seen contact (one whose line wasn't blocked 3.75 s first) and
+  always had a target while it knew one. **A departure**: the shooter a brain is told of (`attacked`) becomes a
+  contact marked as seen once, so the pick takes it once its lines clear, wherever the brain faces; the game's
+  EVT_DAMAGED case makes it a kind-1 contact (FUN_00039880 with 1, 0x3ea5c-0x3eaad) and sets no bit 0, so its
+  non-squad pick passes the shooter over until the scan sees it. Kept so that the tutorial's shot in the back
+  turns and fights as before #547 (#547's review).
 
 **Identified, and the alert state** (#389, #434; [alert.md](alert.md)): a contact is **identified** (its entry's +0x80
 bit 2, FUN_00054f90) at once within 15 m, and beyond it once its stealth less half the seconds it has been seen without a
@@ -78,8 +90,10 @@ FUN_000572a0 reads the same bit):
   lava yard).
 * **Not modelled**: the pair table casts the ray only for the pairs due for it, five at most an
   update, each again after FUN_00057890's interval (1.5 s while neither of the two is alerted
-  (brain+0x770), 0.53 s with one, 0.083 s when either has the other as its target, 5 s when one is dead
-  or has no brain, 4 s when the flag in a brain's +0x794 object (+0xd) is set; all but the 4 s x 1
+  (brain+0x770), 0.53 s with one, 0.083 s when either has the other as its target (a target only shortens
+  it: the test itself asks for none, so a calm pair's bits are renewed too), 5 s when one is dead
+  or has no brain, 4 s when the flag in a brain's +0x794 object (+0xd) is set, 0.53 s for a pair that
+  isn't two characters and 2.5 s for one with a turret; all but the 4 s x 1
   to 1.7 by a load figure of the world's (+0xc58), and a random fraction of n x 0.0867 s added for
   the nth pair of an update), and only while one of the two has the other in reach; the bit keeps
   its value between. The demo casts it every frame for every
@@ -110,15 +124,18 @@ ray's, that the demo didn't have:
   collision and **a third character** (anyone but the shooter and the target), and still not the
   blockers, hinters or projectiles. The demo's third character is the cylinder its shots hit
   (`ray_cylinder`, 0.4 m across the radius, 1.9 m high; a body lying down isn't met).
-* **In the demo** each AI, every frame, tests the corridor to each contact it sees (the ray clear,
-  in reach and its field of view) and keeps the pair's last value for the others
-  (`Contact::pair`); the entry's bit is the pair's while the contact is in reach (`line`).
+* **In the demo** each AI, every frame, tests the corridor to each contact in reach whose ray is
+  clear, whichever way it faces (since #547; the pair table's test needs no field of view: the ray
+  is cast for a contact in reach outside it too, `Sensor::lines`), and keeps the pair's last value
+  for the others (`Contact::pair`); the entry's bit is the pair's while the contact is in reach
+  (`line`).
   `fire_gate` (play.rs `update_player`, after the skill's hold and before the command mode's
   allow_combat) leaves a blocked bit nothing to fire at: the AI turns to the target with the gun up
   (`hold_up`: raised, or kept raised, before the bit is read, so no raise is needed when the corridor
   clears; the first round still waits `ai_fire`'s 0.2-0.8 s delay, as for any new target) and
-  holds fire. The squad's broadcast and the sighting log keep the target
-  unfiltered, as the target pick (FUN_0004a860) knows nothing of the bit.
+  holds fire. A brain's target pick reads the bit too since #547 (FUN_0004ab70's scorers take a
+  contact only with it set); the squad's AI (`glance`) and the sighting log keep their target
+  unfiltered.
 * **What it changes in practice**: with the gun up the muzzle is at about head height, so the
   corridor to the head is the sight ray's twin and is rarely cut once the target is seen. Reason 4
   holds fire mainly for **a third character in the line** (a friend, a dummy, the controlled
@@ -136,10 +153,16 @@ ray's, that the demo didn't have:
   contact only with its ray and muzzle bits set, so the next post needs a fresh EVT_ENEMY_SEEN, which the
   pick posts once it has a contact again: one post per spell ([vary.md](vary.md) "REPOSITION can loop").
   `default`'s draw for it (the first patrol's h_e176c6ce and the lava yard's h_eed3a76a inherit
-  it) is REPOSITION_LOS_TO_TGT (110, weight 1), GOAL_PURSUE (weight 0). The demo gives the target
-  up as a lost one, in those goals only (`sense`, `glance`: another seen contact whose line isn't
-  blocked that long is taken instead; the squad's AI, which has no attack goal, and a brain in
-  ATTACK_COVER keep theirs) and draws the event once for the spell (`fight`): since #385's third
+  it) is REPOSITION_LOS_TO_TGT (110, weight 1), GOAL_PURSUE (weight 0). Of the demo's goals, the attack goals
+  with nothing over them, the stuck handling's ATTACK_GUARD and a turret's ATTACK_GUARD (14 too, #540) are
+  among those five; a call's INVESTIGATE or USER9's INVESTIGATE_GUARD (11 and 13), the scripted goals, ALERT,
+  HIDE, the throw, the walk home, the fallback and a goal pushed over the attack goal aren't
+  (`Goals::loses_sight`, #547's review). A brain's pick does as the
+  game's since #547 (`pick`, `lost_event`, `Goals::loses_sight`): the give-up drops the target and the
+  EVT_ENEMY_SEEN about it, and the event's goal is drawn (`goals::draw_lost`; a brain in a cover goal
+  keeps its target, the give-up not being asked, FUN_0002e2e0 on its own brain at 0x4a7c3); a test map
+  NPC (`glance`) passes over a target whose line is blocked that long in those goals, its stand-in, and
+  the squad's AI, which has no attack goal, keeps its own. The goal drawn: since #385's third
   round GOAL_REPOSITION_LOS_TO_TGT first (a step to the first link of its own point that has a clear
   line to the target, over 1.5 m off, then the attack goal drawn again: [vary.md](vary.md)), and
   GOAL_PURSUE when no link has, which ends at once while a contact is in sight (0x2c886), so nothing
@@ -149,17 +172,17 @@ ray's, that the demo didn't have:
   the approach the attack goal then starts walks the character back to its stop (26.25 m): a loop of posts
   and repositions that the game's code goes round too wherever the line clears now and then (its pick must
   take the contact back, and so post the EVT_ENEMY_SEEN that draws the attack goal, before it comes again;
-  #452, e34's Heavies: "REPOSITION can loop" in [vary.md](vary.md), which names where the demo loops and the
-  game would not). (#244's plate staging:
+  #452, e34's Heavies: "REPOSITION can loop" in [vary.md](vary.md); since #547 the demo goes round it only
+  there too, and a point whose line never clears holds the character with no target). (#244's plate staging:
   the second terrorist's post at 32.7 s now steps it 8.6 m to h_f748ef1b in 2.7 s, after which its
-  attack goal is drawn again: DEBUG1's ATTACK_VARY, its approach to 26 m.) In the game a brain in DEBUG1's cover
-  half takes the post to its cover goal's hook, which keeps it; the demo posts nothing there (`fight`
-  doesn't run in the cover half), so only `sense`'s target drop applies. **T is 1.5 s when the
+  attack goal is drawn again: DEBUG1's ATTACK_VARY, its approach to 26 m.) A brain in DEBUG1's cover half,
+  or in ATTACK_COVER, posts nothing and keeps its target (FUN_0004a780 asks FUN_0002e2e0 of its own brain
+  first, 0x4a7c3). **T is 1.5 s when the
   *target's* brain is in a dodge, stun, knock-down or cover-attack goal** (FUN_0002e2e0 reads the
   contact's brain, 0x2e35d-0x2e365, not the shooter's), for both of the function's clocks, the
   ray's (EVT_TGT_LOST_SIGHT) and the muzzle line's: the demo applies it where the target's goal is
   known, a level character's brain in ATTACK_COVER or DEBUG1's cover half, stunned, knocked down
-  or dodging (`brain::quick`, `Seen::quick`, `Lead::quick`; the squad's and a player's
+  or dodging (`brain::quick`, `Seen::quick`; the squad's and a player's
   characters are 3.75 s: their dodges and falls aren't brain goals here).
 * **Logs**: `BF_BRAIN_LOG` (and `BF_SIGHT_LOG` for the squad and the NPCs) print `muzzle corridor
   to <who>: head clear, hips not tested` / `head blocked, hips blocked: the attack check refuses
@@ -173,7 +196,14 @@ ray's, that the demo didn't have:
 * **Not modelled**: the pair table renews the bits every 0.083 s x 1 to 1.7 with a target (0.53 s
   alerted, 1.5 s neither, FUN_00057890), so the game's bit trails the geometry by about 0.1 to
   0.15 s with a target, and the raise shows through it (clear while the gun rises, renewed at the
-  next retest after). The demo reads it every frame.
+  next retest after). The demo reads it every frame, and the target pick with it (#547): a contact
+  is taken on a single clear frame of its lines where the game's pick takes it at its pair's next
+  test (0.53 s apart for one that isn't the target), so with several contacts in sight at a similar
+  distance the demo's target switches more often, and each switch draws the attack goal afresh, as
+  the game's post does (FUN_0004a860, 0x4aaff-0x4ab2d): in the AI sweep's e05 open-ground case (60 s) the
+  brains switched 62 times, 19 of them under 0.5 s after the brain's last switch, and in e23's throw
+  staging with the squad on (50 s) 55 times, 26 under 0.5 s (main before #547: 11 and 6, without the
+  redraw). Modelling the pair table's schedule would space them as the game's are.
 
 **Turret contacts, kind 5** (#540; `play_turret_contacts.rs` `sense`, kept in `Sensor::turrets` beside the
 characters; [play/turrets.md](../play/turrets.md) "Turrets 8" has the rest). The contact map holds more than
