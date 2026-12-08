@@ -64,7 +64,10 @@
 //!    display name): the same prompt, ring and 0.3 s hold, the point its view's pivot is at, from
 //!    any side. The completed hold doesn't send an event: it asks play_turret_control.rs for the
 //!    take-over of that turret (`Usables::take_turrets`), as a turret-trigger's OPERATE does, and
-//!    the usable goes with its turret (dead or gone). The line to it is the turrets' own sight ray.
+//!    the usable goes with its turret (dead or gone). The line to it is a console's (`ray_hit`: the
+//!    level's collision with its blockers) with the turret's own collision passed, since the use point
+//!    is inside it (`Arena::ray_past_object`), and ending `TURRET_LINE_SLACK` short of the character,
+//!    whose position is on the floor.
 //!
 //!  - **Special uses** (#145, play_special_use.rs): the four placements with reticule-action 6
 //!    (RACT_SPECIAL_USE: e05's console and radar target, e13's and m08_b's panels) are candidates as
@@ -99,6 +102,13 @@ const FRONT: f32 = 0.5;
 /// gate) sounds 0.8 s after the press where the consoles' takes have the chirps 0.4 s after it, and
 /// the demo's panels are left to that take until it's explained.
 const PANEL_HOLD: f32 = 0.5;
+/// How far short of the character's position a placed turret's use line ends (m): the demo's. The
+/// position is where the feet stand, on the floor, and a line that ends exactly there meets the floor
+/// by rounding in a few places in a hundred (the `<` of the arena's ray against the line's own length:
+/// 7 in 100 of the places measured with the f32 arithmetic of a flat floor, the use point 1 m up), so
+/// the prompt would be missing there. A console's line is the game's, to the position itself (the
+/// consoles are on levels, and left as they were).
+const TURRET_LINE_SLACK: f32 = 0.01;
 
 /// A usable object as the level places it (`Level::buttons`): see the module notes.
 pub(super) struct Usable {
@@ -203,15 +213,26 @@ impl Usable {
     /// Whether the line between the use point and the character at `at` is clear: FUN_000bf2f0 calls
     /// FUN_000de330 with FUN_0015a500's point as the start (ECX) and the character's position as the
     /// end (EAX), the candidate in the filter's skip list, and it is clear when nothing is met short
-    /// of the end. The demo's ray is the level's collision alone, which has no console in it. A
-    /// placed turret's (#538) is the use point inside the turret, so its line is the turrets' own
-    /// sight ray, which passes its own collision (play_turret_ai.rs `sight`).
+    /// of the end. The demo's ray is the level's collision alone (`ray_hit`: its blockers stop it), which
+    /// has no console in it. A placed turret's (#538's review) is the same ray, from the use point,
+    /// which is inside the turret, so the turret's own collision is passed (`ray_hit_past`, by its
+    /// object number): the blockers, the other objects' collision and the flat floor's pillars still
+    /// stop it, as they do a console's. It ends `TURRET_LINE_SLACK` short of the character, so the
+    /// floor under the feet doesn't stop it by rounding.
     fn sees(&self, at: Vec3) -> bool {
-        if let Some(t) = self.turret {
-            return super::turret_ai::sight(self.reach, at, t.object).is_none();
-        }
+        let (dir, length, own) = self.use_line(at);
+        ray_hit_past(self.reach, dir, length, own).is_none()
+    }
+
+    /// The line `sees` casts from the use point to the character at `at`: its direction and length,
+    /// and the placed object whose collision it passes (a placed turret's own). A console's runs to
+    /// the position itself; a placed turret's ends `TURRET_LINE_SLACK` short of it.
+    fn use_line(&self, at: Vec3) -> (Vec3, f32, Option<u32>) {
         let to = at - self.reach;
-        ray_hit(self.reach, to.normalize_or_zero(), to.length()).is_none()
+        match self.turret {
+            Some(t) => (to.normalize_or_zero(), (to.length() - TURRET_LINE_SLACK).max(0.0), Some(t.object as u32)),
+            None => (to.normalize_or_zero(), to.length(), None),
+        }
     }
 
     /// The usable of a turret the map editor placed (#538), standing at `origin`: the demo's own,
@@ -564,5 +585,35 @@ mod tests {
         assert!(p.offered(None));
         p.used = true;
         assert!(!p.offered(None));
+    }
+
+    /// #538's review: a placed turret's use line runs from the use point, 1 m over its root and inside its
+    /// collision, to the character, whose position is on the floor, and ends `TURRET_LINE_SLACK` short, so
+    /// the flat floor's ground under the feet isn't met by rounding. 20,000 characters standing on the ground
+    /// at scattered places round turrets at scattered places: none of the lines meets anything (`ray_past_object`
+    /// on a flat arena with nothing else in it; ended at the position itself, about 7 in 100 of them meet the
+    /// ground). A console's line is as it was: to the position, passing no object.
+    #[test]
+    fn a_placed_turrets_use_line_is_not_stopped_by_the_floor_under_the_feet() {
+        let ground = -1.05;
+        let arena = world::Arena::flat(ground);
+        let mut seed = 12345u32;
+        let mut next = |lo: f32, hi: f32| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            lo + (hi - lo) * (seed >> 8) as f32 / (1u32 << 24) as f32
+        };
+        let mut blocked = 0;
+        for _ in 0..20_000 {
+            let root = Vec3::new(next(-3.0, 3.0), ground, next(-40.0, 40.0));
+            let turret = Usable::of_turret(TurretUse { name: 1, object: 3, breakable: 0 }, "Turret".into(), root, 1.0);
+            let at = Vec3::new(next(-3.0, 3.0), ground, next(-40.0, 40.0));
+            let (dir, length, own) = turret.use_line(at);
+            assert_eq!(own, Some(3));
+            blocked += arena.ray_past_object(turret.reach, dir, length, 3).is_some() as u32;
+        }
+        assert_eq!(blocked, 0, "lines to a character on the floor that the floor stopped");
+        let (c, at) = (e34_console(), Vec3::new(-33.2, 34.67, 25.6));
+        let (_, length, own) = c.use_line(at);
+        assert_eq!((own, length), (None, (at - c.reach).length()));
     }
 }

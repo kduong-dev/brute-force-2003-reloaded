@@ -417,7 +417,7 @@ type Stop = (f32, Option<u32>);
 /// things the arena doesn't hold, its pillars and the scenery's boxes (`floor_things`), are asked
 /// when the arena's ray is clear. A flat arena with no object keeps the flat floor's own test
 /// (`brain::line_of_sight`).
-pub(super) fn sight(from: Vec3, to: Vec3, own: usize) -> Option<Stop> {
+fn sight(from: Vec3, to: Vec3, own: usize) -> Option<Stop> {
     let arena = world::arena();
     let Some(arena) = arena.filter(|a| !a.is_flat() || a.has_objects()) else {
         return (!brain::line_of_sight(from, to)).then_some((0.0, None));

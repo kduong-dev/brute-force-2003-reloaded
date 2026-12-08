@@ -507,8 +507,9 @@ types the levels define, each with the model's thumbnail in the list and the gri
   buttons have set it (+z at yaw 0, the way its barrels point at rest): on the ground the pointer's ray meets
   or, in the free camera, in the air `air` m along the ray (short of what it meets first; Shift + wheel) unless
   that is on the ground. A turret hangs where it is put, as breakable scenery does, since a level's turret is
-  fixed where it was placed (m14_a's hangs from a doorway's head). The
-  frame after, `play_placed_turrets.rs` makes it a turret: the components, the hit points and debris, the
+  fixed where it was placed (m14_a's hangs from a doorway's head). In that same frame
+  (the first turret on the flat floor a frame later, once the empty list of usables is made),
+  `play_placed_turrets.rs` makes it a turret: the components, the hit points and debris, the
   collision and the wreck's, and its own usable for taking it over. Nothing about it is special to a placed
   one, so everything that reads a level's turrets sees it: the squad's AI (#540), the turret's own (#480),
   the crosshair's lock, the take-over, the HUD (#478), Y (#479), the kill reward (`pay_rewards`, paid in a
@@ -532,8 +533,9 @@ types the levels define, each with the model's thumbnail in the list and the gri
   h_ee8ee849, at [0.00, -1.05, -6.00], team 0, 50 hp, object 0, breakable 0, collision 188 triangles,
   wreck 72 in 1 bodies".
 * **Not built**: selecting, moving, turning and deleting a placed turret (#187) and saving and loading it
-  with the map (#188) don't exist, so a placed turret can only be put down, taken over, shot or destroyed; it
-  can't be taken back, and it goes with the map (a level switch starts the next map without it). What those
+  with the map (#188) aren't built yet (both tickets are open), so a placed turret can only be put down, taken
+  over, shot or destroyed; it can't be taken back, and it goes with the map (a level switch starts the next map
+  without it; its number, `placed:<n>`, starts again at 0 with each play of a map). What those
   tickets need of it: #187 finds it by `PlacedId` in `Placements` and, to delete it, despawns the root and sets
   its breakable gone in the arena (`Arena::set_gone`, as a destroyer-trigger does) and its usable gone;
   #188 needs its type, team, place and turn, all in the `Placements` entry.

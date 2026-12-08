@@ -6,8 +6,10 @@
 //! The tool puts down the model (the type's mesh-name, its parts through their joints, each with
 //! its `ModelPart` so the hinges can pose it) and marks it `LateTurret` with the type and the team
 //! the tool had chosen (hostile, the level placements' 1, or the player's side, 0). This module makes
-//! it a turret in the frame after, as `find_turrets` does a level's (play_turrets.rs) and
-//! `scenery::late_scenery` does the breakable objects the tool puts down:
+//! it a turret in that same frame (the tool runs in `Update`, the turrets' schedule after it; the first
+//! turret on the flat floor takes one frame more, for the list of usables, below), as `find_turrets`
+//! does a level's (play_turrets.rs) and `scenery::late_scenery` does the breakable objects the tool
+//! puts down:
 //!  - **Its components**: `Turret` (its team, an object number past the level's objects so nothing
 //!    of the level's is taken for it, its breakable number), `TurretHinges` at rest, `TurretAim`,
 //!    `TurretWeapon` and `TurretAi` (#480), made as `find_turrets` makes them, and its rig
@@ -28,13 +30,16 @@
 //!    of its pivot, which asks play_turret_control.rs for the turret by its name (`name_of`). The
 //!    take-over is the one of #476; A leaves, Y reprograms (#479).
 //!
-//! Not done: select, move, turn and delete a placed turret, and saving it with the map (#187 and
-//! #188 don't exist; the tool lists it in the editor's `Placements`).
+//! Not done: select, move, turn and delete a placed turret, and saving it with the map. Those
+//! features aren't built yet (tickets #187 and #188 are open); the tool lists the turret in the
+//! editor's `Placements`.
 //!
 //! The system runs in the turrets' schedule (`TurretUpdate`), between `find_turrets` and
 //! `pay_rewards`, so a turret put down in a frame's `Update` is made a turret and posed in that
-//! frame, and only those systems were added (play_turrets.rs says why: the maps without turrets
-//! capture as main does).
+//! frame. The first turret on the flat floor waits one frame: it makes the empty list of usables
+//! (`Usables::empty`) and goes on from the next frame. A level's start waits for its scenery list
+//! (`Scenery::is_ready`). Only that system and `forget_turrets` (a map's end) were added (play_turrets.rs
+//! says why: the maps without turrets capture as main does).
 //!
 //! Test hooks: BF_TEST_PLACE (play_testtools.rs) places one (its seventh value is the team);
 //! BF_TEST_TURRET_TAKE=<s>,placed:<n> has the player take the n-th turret placed on the map over
@@ -75,15 +80,29 @@ pub(super) fn object_of(objects: usize, n: usize) -> usize {
     objects + n
 }
 
-/// The turrets' schedule has the editor's turrets made after the level's are found.
+/// The turrets' schedule has the editor's turrets made after the level's are found; a map's end
+/// (`OnExit(AppState::Playing)`) forgets what the turrets knew of it.
 pub fn plugin(app: &mut App) {
-    app.add_systems(TurretUpdate, late_turrets.after(find_turrets).before(pay_rewards).run_if(in_state(AppState::Playing)));
+    app.add_systems(TurretUpdate, late_turrets.after(find_turrets).before(pay_rewards).run_if(in_state(AppState::Playing)))
+        .add_systems(OnExit(AppState::Playing), forget_turrets);
 }
 
-/// The turrets put down since last frame (`LateTurret`), once the map's breakable objects are in
-/// (`Scenery::is_ready`: the number a turret takes is the list's length): each made a turret as
-/// the module notes say. The flat floor has no list of usables (`play.rs` `setup`): the first
-/// turret makes an empty one, which is there from the next frame.
+/// A map ends (play.rs `end_play`: Backspace, a level's end, a restart, the test tools' level
+/// switch): the turrets' book of it starts afresh, its rigs, the models looked at, its name and how
+/// many turrets the editor placed. `late_turrets` and `find_turrets` start a new book when the map's
+/// name changes (`Turrets::reset_for`), which left the same map entered again (the editor left by
+/// Backspace twice and entered once more, a restart, a switch to the map it is on) numbering on from
+/// the last session's count: its first placed turret was `placed:1`, and `BF_TEST_TURRET_TAKE=..,placed:0`
+/// found nothing (#538's review).
+fn forget_turrets(mut turrets: ResMut<Turrets>) {
+    *turrets = Turrets::default();
+}
+
+/// The turrets put down this frame (`LateTurret`, by the object tool in `Update`), once the map's
+/// breakable objects are in (`Scenery::is_ready`: the number a turret takes is the list's length):
+/// each made a turret as the module notes say, in the frame it was put down. The flat floor has no list of usables
+/// (`play.rs` `setup`): the first turret makes an empty one, which is there from the next frame, so
+/// that one is made a frame later.
 #[allow(clippy::too_many_arguments)]
 fn late_turrets(mut commands: Commands, mut scenery: ResMut<Scenery>, mut turrets: ResMut<Turrets>, mut game: ResMut<GameData>, map: Res<MapLevel>,
                 current: Option<Res<CurrentMap>>, player: Res<Player>, usables: Option<ResMut<Usables>>, placed: Query<(Entity, &LateTurret, &Transform)>,
@@ -160,5 +179,28 @@ mod tests {
         assert_ne!(name_of(0), name_of(1));
         assert_eq!(object_of(0, 0), 0);
         assert_eq!(object_of(1200, 3), 1203);
+    }
+
+    /// #538's review: leaving the map (`OnExit(AppState::Playing)`) forgets the turrets' book of it, so
+    /// the same map entered again numbers its first placed turret `placed:0` (what the log prints and
+    /// `BF_TEST_TURRET_TAKE=<s>,placed:0` asks for), not the one after the last session's count; the map's
+    /// name is forgotten too, so `late_turrets` and `find_turrets` start the new book (`reset_for`).
+    #[test]
+    fn the_turret_numbers_start_again_with_the_same_map() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin)).insert_state(AppState::Playing).add_plugins(plugin);
+        let mut turrets = Turrets::default();
+        turrets.reset_for("flat");
+        turrets.placed = 2;
+        app.insert_resource(turrets);
+        app.update();
+        let kept = app.world().resource::<Turrets>();
+        assert_eq!((kept.placed, kept.is_map("flat")), (2, true), "kept while the map is played");
+        app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::Menu);
+        app.update();
+        let gone = app.world().resource::<Turrets>();
+        assert_eq!(gone.placed, 0, "the count starts again");
+        assert!(!gone.is_map("flat"), "and the map's book is begun afresh");
+        assert_eq!(name_of(gone.placed), h("placed:0"));
     }
 }

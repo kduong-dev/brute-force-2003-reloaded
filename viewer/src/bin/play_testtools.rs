@@ -1898,7 +1898,8 @@ pub(super) fn spot_at(origin: Vec3, dir: Vec3, freecam: bool, air: f32) -> Optio
 /// from there (`DropIn`, or `Thrown` from rest: play_pickups.rs's physics) and scenery hangs. A
 /// pickup is also put on the `shelf`, so Home can put it back where it was if it's taken. A turret
 /// (#538) takes the team `turret_team` (`Tools::turret_team`) and is made one by play_placed_turrets.rs
-/// in the frame after (`LateTurret`); the listing keeps its team.
+/// in the same frame (`LateTurret`; the first one on the flat floor a frame later); the listing keeps
+/// its team.
 #[allow(clippy::too_many_arguments)]
 fn place(commands: &mut Commands, game: &mut Game, assets: &mut ModelAssets, placements: &mut super::editor::Placements,
          shelf: &mut super::testpickups::Shelf, list: &[Entry], i: usize, spot: Spot, yaw: f32, turret_team: u8) {

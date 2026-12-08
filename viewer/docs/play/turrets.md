@@ -2039,7 +2039,7 @@ uses were run on main's d50245f exe (this branch's behaviour is the same: it cha
 (Turrets 1), so every function Turrets 1-9 cite is the one it runs on: the constructor FUN_00229720's state, the
 update 0x22a1f0, the message handler 0x22a450, the controller's FUN_0022a7c0 and 0x22acf0, the use tracker's
 FUN_000bf2f0. What the editor adds is the object menu's group, the loading of the types, and a take-over that has no
-console to go through. Files: `play_placed_turrets.rs` (new: the turret made in the frame after the click),
+console to go through. Files: `play_placed_turrets.rs` (new: the turret made in the frame of the click),
 `play_testtools.rs` (the group, the team choice, `BF_TEST_PLACE`'s team), `play_scenery.rs` (`Scenery::add_turret`),
 `arena.rs` (`Arena::place_turret`, `remains_of`), `play_usables.rs` (`Usable::of_turret`), `play_turret_control.rs`
 (the take-over from the usable, `placed:<n>`), `play_turret_ai.rs` and `play_reticle.rs` (the two flat-floor gates
@@ -2068,7 +2068,9 @@ breakable scenery does (a level's turret is fixed where it was placed: m14_a's h
 
 **What a placed turret is.** The tool spawns the model (the type's mesh-name, its parts through their joints, each part
 marked `ModelPart` as a level's are) and marks it `LateTurret { kind, team }`; `late_turrets` (`TurretUpdate`, after
-`find_turrets`, in the frame after) then makes it:
+`find_turrets`) then makes it in that same frame (the tool runs in `Update`, the turrets' schedule after it); the first
+turret on the flat floor waits one frame for the empty list of usables (`Usables::empty`), and a level's start for its
+scenery list (`Scenery::is_ready`):
 * **A turret**: `Turret` (its name, the hash of `placed:<n>` for the n-th put on the map; an object number past the
   level's objects, 0 on the flat floor, so nothing that reads the level's objects by number takes it for one; its
   breakable number), `TurretHinges` at rest, `TurretAim`, `TurretWeapon::new` and `TurretAi::new`, and its rig
@@ -2076,27 +2078,36 @@ marked `ModelPart` as a level's are) and marks it `LateTurret { kind, team }`; `
   and Y read it by those components, and nothing in them is special to a placed turret.
 * **Its damage** (`Scenery::add_turret`): the type's hit points, damage factors and debris (made ready), breaking at
   once as a turret does (`Breakable::at_once`), its death paid by `pay_rewards` / `die` (the kill reward only in a
-  campaign mission, `object_award`: the flat floor pays nothing) and its DESTROYED sent to the triggers there are.
+  campaign mission, `object_award`: the flat floor pays nothing). No trigger hears its DESTROYED: play_triggers.rs
+  lists the objects it watches once, at a level's start, from the level's own (`watched`), and nothing listens to a
+  placed turret anyway.
 * **Its collision** (`Arena::place_turret`): the model's physics surfaces (the arena's `physics_tris`) belonging to its
   breakable number and its object number, and its wreck's (the game objects of the type's debris list, `remains_of`:
   h_fe4ae5f9 on the human turret), one body each, which block only once it has broken. Shots, bolts, missiles and blasts
   meet it as they meet a level's; the AI's sight rays pass its own collision; the crosshair is on it; the squad can't
   walk through it. The flat floor's arena is the plane alone, so two flat-floor paths needed a gate: the turrets' `sight`
-  asks the arena for objects when it has some (`Arena::has_objects`), and the crosshair's `under_ray` meets a placed object
-  by its number as it does a level's.
+  asks the arena for objects when it has some (`Arena::has_objects`, a flag set as a turret is added, not a scan of the
+  triangles: it is asked every frame), and the crosshair's `under_ray` meets a placed object by its number as it does a
+  level's.
 * **Its take-over**: a level's turret is taken from a console beside it (a USE_OBJECT through a turret-trigger,
   #481); a placed one has none, so it is its own usable (`Usable::of_turret`): the prompt "Hold [X] to activate
   Turret." (its display name: the type's attribute h_1dd3a49d, which says "Turret" on all four types) with the ring on its pivot, the use point 1.0 m over its root
   (`PIVOT_UP`: the point its own view's pivot is at, 0x22a610), held 0.3 s (`HOLD`) within 2.5 m across and 1.7 m up
   with the character looking at it (the tracker's aim test, FUN_000bf2f0), from any side (no facing record) while it is
-  neither dead nor gone, and the line to it is the turrets' sight ray, which passes its own collision. The completed
+  neither dead nor gone, and the line to it is a console's (`ray_hit`: the level's collision, its blockers among it,
+  and the flat floor's pillars) with the turret's own collision passed, since the use point is inside it
+  (`Arena::ray_past_object`, by its object number), ending 1 cm short of the character (`TURRET_LINE_SLACK`): the
+  character's position is where the feet stand, on the floor, and a line ended exactly there met the flat floor's
+  ground by rounding at about 7 places in 100 (a unit test sweeps 20,000: 1,449 stopped), where the prompt was
+  missing. The completed
   hold asks `control` for the take-over of that turret by its name, as a turret-trigger's OPERATE does (`take`: the
   same refusals and the same session). A leaves (0x22acf0) and Y reprograms or self-destructs (#479). The flat floor has
   no list of usables: the first turret makes an empty one (`Usables::empty`).
 * **`Placements`** (the editor's list, play_editor.rs): an entry `Thing::Object { label, kind: Turret(type), team }`
   at where it was put, its root marked `PlacedId`; `track` marks it `Dead`/`Gone` when it breaks ("placement 1 object
-  Human turret (e05) (Turret(333484210), team 1) at [0.00, -1.05, -9.00] turned 180 deg: Gone"). Select, move, turn and
-  delete (#187) and the save (#188) don't exist yet: nothing here removes or keeps a placed turret.
+  Human turret (e05) (Turret(333484210), team 1) at [0.00, -1.05, -9.00] turned 180 deg: Gone"). Selecting, moving,
+  turning and deleting a placed turret and saving it aren't built yet (the tickets #187 and #188 are open): nothing here
+  removes or keeps one.
 
 **The team.** A level's 49 turrets are all team 1, the enemies'. The tool's choice is the next turret's team: **hostile**
 (`ENEMY_TEAM`, 1: at first, as the level placements) or **the squad's own side** (0), set by J while a turret is picked
@@ -2111,7 +2122,9 @@ enemies. Taken over, the kept team is the placed one's, as a level's.
   (BF_TEST_NPC's words); the team holds for the turrets put down from then on. `BF_TEST_PLACER` + `BF_TEST_PLACE=<s>` is
   the menu's click at the pointer.
 * `BF_TEST_TURRET_TAKE=<s>,placed:<n>` (play_turret_control.rs): the player takes the n-th turret placed on the map over
-  at that time (the name its log prints, `h_06aaf5b1` for the first); `BF_TEST_USE=<s>,<hold>` holds X.
+  at that time (the name its log prints, `h_06aaf5b1` for the first); the count starts at 0 with each play of a map, the
+  same map again included (leaving the map forgets it: `forget_turrets`, `OnExit(AppState::Playing)`).
+  `BF_TEST_USE=<s>,<hold>` holds X.
 * `BF_TURRET_LOG=1` or `BF_TOOLS_LOG=1` print each turret made: "t 0.47: placed turret h_06aaf5b1 (placed:0): type
   h_13e090b2, model h_ee8ee849, at [0.00, -1.05, -6.00], team 0, 50 hp, object 0, breakable 0, collision 188 triangles,
   wreck 72 in 1 bodies" (`BF_DOOR_LOG=1` the usable: "usable h_06aaf5b1 ("Turret"): a placed turret, use point at
@@ -2161,7 +2174,7 @@ enemies. Taken over, the kept team is the placed one's, as a level's.
 * **Collision**: Tex running at a placed turret (`BF_TEST_GOTO=0,-24,0,-34`) stops against its base and stays there.
 * **On a level that has none** (`BF_TEST_LEVEL=0.5,sdm_e34 BF_TEST_ON_MAP=2`): the first turret put down on sdm_e34 is
   `placed:0`, object 1109 (the level's 1109 objects), breakable 221 (its 221 breakables), and the numbering starts again
-  with each map.
+  with each map (and, after the review's round 2, with the same map played again: a unit test).
 * **Regressions** against main's 7806133 exe (`tools/capture_diff.py`, `BF_STATE_LOG=1`): the tutorial
   (`BF_TEST_GOTO=-15.6,-87.4,-60,-75`, 150 frames), sdm_e34 (`BF_TEST_FIRE=1`, 150), e34 (`BF_TEST_GOTO=-53.56,30.81,
   -50.69,36.29 BF_TEST_FIRE=1`, 120), e05's start (`BF_TEST_FIRE=1`, 150: its turret is there) and an editor scene
@@ -2172,13 +2185,23 @@ enemies. Taken over, the kept team is the placed one's, as a level's.
   entities, meshes, images and materials; "character types (all)" 1.3 s on both, and 2.5-3.6 s against 3.1-4.0 s with the
   machine busy, 1205-1279 MB against 1208-1242 MB of process memory: no cost to measure. `cargo test`: 145 library tests (1
   ignored: main's 144 and the arena's) and 900 binary tests (main's 895 and five).
+* **Review round 2** (unit tests only, no run: the product owner was at the PC; the slot-1 build, `cargo build --bins` with
+  no warnings): the same map played again numbers its turrets from `placed:0` (`forget_turrets` on leaving the map; the
+  test `the_turret_numbers_start_again_with_the_same_map` leaves `AppState::Playing` with two counted); the use line of a
+  placed turret passes its own collision and keeps the blockers (`a_use_check_passes_the_placed_turret_and_stops_at_a_blocker`)
+  and ends short of the feet (`a_placed_turrets_use_line_is_not_stopped_by_the_floor_under_the_feet`: 0 of 20,000 stopped, 1,449
+  without the slack); `Arena::has_objects` is a flag (the extended `a_placed_turret_stands_as_a_levels_does`). `cargo test`:
+  146 library tests (1 ignored) and 902 binary tests.
 
 **Guesses and what stays open:**
-* The four labels are the demo's. The take-over's timing is the usable's (0.3 s hold, the take-over in the frame after: 1.33 s for
-  a press at 1.0 s); a console's chain through its router is 0.40 s (Turrets 9): a placed turret has no console, so there is
-  nothing filmed to match.
+* The four labels are the demo's. The take-over's timing is the usable's: a press at 1.0 s completes the 0.3 s hold in the
+  frame logged at 1.27 s (`activate`, in `Update`, before the clock steps) and the turret schedule takes the turret over in
+  that same frame (`control`, logged at 1.33 s, after the step); a console's chain through its router is 0.40 s (Turrets 9): a
+  placed turret has no console, so there is nothing filmed to match.
 * The usable's reach, height, aim and hold are the use tracker's for a console; that a turret in the game could be taken
-  without a console is not claimed: it is the demo's own way to take a turret the level has no console for.
+  without a console is not claimed: it is the demo's own way to take a turret the level has no console for. Its line
+  to the character is the console's (`ray_hit`) with its own collision passed and 1 cm short (the demo's, above); round 2
+  changed it from the turrets' sight ray (which leaves out the level's blockers) and was checked by unit tests, not in the game.
 * A level turret's kill reward is paid in a campaign mission only (`object_award`): the editor's flat floor and the
   test session pay nothing, so a placed turret's reward wasn't seen; on e05 in a campaign run it goes through the same call.
 * Not done: select, move, turn, copy and delete a placed turret (#187) and its save and load (#188). A delete should
