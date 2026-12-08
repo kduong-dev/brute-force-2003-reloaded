@@ -217,7 +217,7 @@ isn't in the world (0x200ff1) and one the player already runs are refused. So is
 **the demo's choice**: no such check is known in 0x200f50 or FUN_0008a560. The game's dead turret is
 out of the world by the next tick, where 0x200ff1 refuses it, while the demo keeps a dead turret's
 entity until its break. The m09 consoles' chains reach their turret-triggers the same way, for any
-controlled character (the code map's 0x200f50 row): untested here.
+controlled character (the code map's 0x200f50 row): all eight run in Turrets 9 (#481).
 
 **When.** The frame after the countdown's end, as the triggers take the use's event: the use ends
 at 10.73 s and the view cuts at 10.80 s in the own-bypass recipe below, against #145 take01's 10.78
@@ -316,8 +316,9 @@ over the turret with the clock stopped (take33), as anywhere.
 * what the squad does meanwhile;
 * a body the follow camera had faded (the cover rule, `step_alpha`) when the player takes the
   turret keeps that alpha while it is left: the forced cut skips `step_alpha` (play_camera.rs
-  `update`). e05's Hawk isn't faded at the console (the demo's camera doesn't meet that wall), so
-  this is for m09's consoles, untested.
+  `update`). e05's Hawk isn't faded at the console (the demo's camera doesn't meet that wall), nor is
+  Tex at m09_b's first console (opaque before the take-over and after the A, Turrets 9), so a faded body being left
+  has no case yet.
 
 **Readers that key to the body.** While a session runs these still work from the body or its
 follow camera (the sound listener moved to the turret's view with #477, Turrets 3 below); the
@@ -854,7 +855,7 @@ Test hooks (the times are the controlled character's sim time, s; the others are
 * `BF_TEST_TURRET_HUD=<rings>[,<motion 0|1>[,<bypass 0|1>]]` makes the HUD with that many rings, with
   or without their motion, for a body with or without System Bypass: the Shrike turrets' (`1,0`) and
   the self-destruct line (`3,1,0`: the human turret's rings and motion) on e05, where the only user is
-  Hawk and m09's consoles can't be reached yet (its opening is a cutscene). The ring count is
+  Hawk (m09's consoles give a real Tex their Shrike turrets since #481, Turrets 9). The ring count is
   required; a switch left out keeps the real value. The bypass value is Y's too (Turrets 5): `3,1,0`
   makes Y a self-destruct.
 * `BF_TEST_MOUSE=<s>,<dx>,<dy>[,<hold s>]` (Turrets 3's list) moves the mouse as a captured mouse
@@ -948,8 +949,9 @@ the hooks below; the take-over at 10.80 s, frame 161; against main's 1b715ba and
 * **Line 2 hidden** (`BF_TEST_TURRET_TEAM=0`): "to disconnect" alone, at x 241, as the code places it.
 * **The Shrike's HUD and the self-destruct** (`BF_TEST_TURRET_HUD=1,0,0` with a full push right): one
   ring of 192 units, still at (640, 360) while the sticks are pushed, and "to self-destruct", the lines
-  146 and 133 wide at x 168 and 326. A real Shrike session isn't run (m09's consoles can't be
-  reached).
+  133 and 146 wide at x 168 and 326 ("to disconnect" first at x 168, "to self-destruct" second at x 326: take39's A icon is
+  at ink x 172.0 and its Y icon at 330.3, spec481 §2.4). A real Shrike session draws the same since #481 (Turrets 9: a Tex at
+  m09_b's console, the log's "HUD: 1 ring(s), lines 133 and 146 wide, at x 168 and 326").
 * **The dead turret** (`BF_TEST_HIT=12.0,12.2 BF_TEST_HIT_NEAR=42.21,-58.90 BF_TURRET_LOG=2`). "HUD
   fades out (the turret is dead)" at 12.27 s, and the break and the cut at 12.33 s: the fade-out draws
   for one frame (alpha 0.867).
@@ -1007,8 +1009,8 @@ Turrets 2); and a dead turret's fade-out lasts one frame, the break coming the f
   and 10): the demo has one view size;
 * the widget's fade with a cutscene's letterbox (a turret run during a cutscene is no case the game
   makes);
-* a real Shrike session: m09's consoles' chains, through their cutscene opening, aren't driven in
-  the demo (Turrets 2).
+* a real Shrike session is Turrets 9's (#481): m09's consoles' chains run for Tex and for Hawk, and the Shrike HUD
+  (one ring, no motion, "to self-destruct" for Tex, "to reprogram" for Hawk) is the one the real session shows.
 
 ### Turrets 5: Y reprograms or self-destructs a turret (#479)
 
@@ -1080,11 +1082,12 @@ Test hooks (the times are the controlled character's sim time, s):
 * The **plain disconnect** needs the kept team to be the body's: `BF_TEST_TURRET_TEAM=0` (Turrets 4's hook) puts
   the turret on the squad's team as it is taken, or reprogram it and take it again (the second take-over keeps
   team 0: `BF_TEST_USE="2.0,0.6;17.0,0.6" BF_TEST_VB="10,12.0;10,27.0"`).
-* The **self-destruct** needs a body without System Bypass. e05's only user is Hawk and m09's consoles open on a
-  cutscene the demo doesn't drive, so Y reads the same switch as the HUD's line 2: `BF_TEST_TURRET_HUD=3,1,0` (the
-  human turret's rings and motion, the bypass byte off) makes Hawk a body without the skill for the HUD and for Y.
-  `BF_CHARACTER=tex` with `BF_TEST_TURRET_TAKE=<s>,h_e6c32f56` (Turrets 2) is a real non-bypass body, but e05's
-  opening cutscene (letterbox, its camera) runs the first ~20 s: take the turret after it.
+* The **self-destruct** needs a body without System Bypass. e05's only user is Hawk, so there Y reads the same switch as
+  the HUD's line 2: `BF_TEST_TURRET_HUD=3,1,0` (the human turret's rings and motion, the bypass byte off) makes Hawk a body
+  without the skill for the HUD and for Y. `BF_CHARACTER=tex` with `BF_TEST_TURRET_TAKE=<s>,h_e6c32f56` (Turrets 2) is a
+  real non-bypass body, but e05's opening cutscene (letterbox, its camera) runs the first ~20 s: take the turret after it.
+  m09's consoles give a real Tex the turret by the level's own chain (Turrets 9, #481: `BF_CHARACTER=tex`, `BF_TEST_GOTO` to
+  the console, `BF_TEST_USE`, `BF_TEST_VB=10,3.5`).
 * `BF_TURRET_LOG=1` logs Y's case ("reprogramming, the kept team 1 -> 0 (the body's), 2.8 s, the banner",
   "the kept team 0 is the body's: a plain disconnect, 0.5 s, no banner", "the body can't bypass: the turret
   destroys itself"), the banner's start and end, and the self-destruct's hit points and what was dealt;
@@ -1142,8 +1145,9 @@ the press at 12.13 s, frame 181; against main's 5b5237a and take38-take45):
   frame has its "+ 900"; the prompt follows on frame 182 (Turrets 2's one-frame lag). The turret breaks the frame
   after, as a shot one does. e05's property trigger (Turrets 1: it takes h_0a86839d's reticule-action away, the
   radar target at (73.5, 41.7, -37.7)) doesn't name Hawk's console h_e2b59f15, so Hawk's prompt stays after the
-  self-destruct on e05; the spec's "console dead" is m09_b's (its eight property triggers take its console's
-  away) and the demo can't show it there.
+  self-destruct on e05; the spec's "console dead" is m09's (each of its eight consoles has a property trigger that takes its
+  reticule-action away), which the demo shows since #481: Turrets 9's `BF_TEST_VB=10,3.5` run logs "console h_1b2a7b46's reticule-action
+  1 -> 0 (property trigger h_021c48c9)" in the frame of the self-destruct.
 * **A real Shrike turret** (`BF_MAP=m09_b BF_CHARACTER=tex BF_TEST_TURRET_TAKE=30.0,h_19d7e8fa BF_TEST_VB=10,32.0
   BF_TURRET_LOG=1 BF_CASH_LOG=1`, a Tex with no System Bypass on m09_b's turret, 140 hit points, taken after its
   opening): "Y: the body can't bypass: the turret destroys itself", "140.0 hit points, 1400.0 dealt (NORMAL, no
@@ -1172,9 +1176,9 @@ Differences from the takes, and what stays open:
   that changes sides stops being a contact at the next step; the game's result isn't matched: take48's 17 shots hit nothing, spec479 §8 Q4);
 * the wreck of a self-destructed turret seen from outside (it is a shot kill's break, take24's);
 * the sounds of Y, the banner and the self-destruct (none identified in the takes);
-* a session through m09_b's console: the consoles open on a cutscene the demo doesn't drive (#481), so m09_b's turret is taken by
-  `BF_TEST_TURRET_TAKE` (above) and the console that goes dead after a self-destruct isn't shown; e05's turret (500 dealt of 50 hit
-  points, +600) shows the picture and the HUD.
+* (a session through m09_b's console, and the console going dead after a self-destruct, were here until #481: they are Turrets 9's,
+  run with `BF_TEST_GOTO` to the console and `BF_TEST_USE`; e05's turret, 500 dealt of 50 hit points and +600, shows the same picture
+  and HUD for Hawk's body.)
 
 ### Turrets 6: the turret's own AI (#480)
 
@@ -1390,7 +1394,8 @@ first scan):
   turret's collision** (their breakables 367-379: not their own, not another's); the world hits are
   the wall (breakable 18), Tex and a soldier. The bolt's sweep needs no exclusion for its shooter's
   object. m09_b's five turrets have the same model (`h_0d80116a`); that level opens on a cutscene the
-  demo doesn't drive, so no turret there was run on a target.
+  demo's `BF_TEST_GOTO` skips, and no turret there was run on a target here (Turrets 9 takes m09_b's first and lets the
+  level's soldiers fight it, as the player's).
 * **The player's own turret session is main's** (Turrets 2-4's recipe, 300 frames: `BF_MAP=e05
   BF_CHARACTER=hawk BF_TEST_NO_HOSTILES=1 BF_TEST_SWITCH=0.2
   BF_TEST_GOTO=-43.40,-63.30,-41.748,-61.391,30.5 BF_TEST_GO_AT=99 BF_TEST_USE=2.0,0.6
@@ -1846,3 +1851,184 @@ Not here: the wake beyond 50 m (FUN_00055390); EVT_DEBUG1 (93) about a turret; E
 of the heap that the scripts' event filters read (`play_event_filter.rs` `Heap`, `play_brain.rs` `note_heap`: a scripted
 goal's exit test or an event-trigger's filter doesn't see the 18.5); a turret's own reply to being shot (its AI picks by
 distance alone).
+
+### Turrets 9: m09's console turrets and e05's second panel (#481)
+
+**No new game code.** The chains these objects wire already ran through Turrets 1-8's machinery, #145's special uses and
+#262's usable objects; #481 is those chains run against the level data and the takes (`todo/233-campaign-turrets`:
+`spec481.md`, take39-42 for m09_b's console, take46 for e05's second panel, `shotlist2.md` S14 and S9). It found nothing to
+fix in the demo, corrected five readings (four of the spec's, one of xemu's notes': the sparks' cause, the fovz ease, the
+"+3.019 down" limit, the first console's death chain and the DNA line's start, all below), and pinned the console chain in a
+test (`play_triggers.rs`, `an_m09_console_gives_its_turret_and_dies_with_it`: a player's use takes the turret each time, an
+event naming another subject gives nobody anything, the property trigger that hears each use leaves the console alone, the
+turret's DESTROYED takes the console's reticule-action away and a dead turret is given to nobody). The section is "Turrets
+9" because #543 and #540 took 7 and 8 while the ticket waited for its footage. Read from the level data
+(`decompiled/xml/m09_b`, `m09_x`, `m09_c` and `e05`, through `BF_DOOR_LOG=1` and `BF_TRIGGER_LOG=1`); the default.xbe
+functions it runs on are in the code map already (levels-and-triggers.md's 0x200f50, 0x20108b, FUN_00158140, FUN_00157fe0
+and 0x20b730, hud.md's FUN_000aa600 and FUN_000a9710, skills-and-stamina.md's FUN_00121f40).
+
+**The eight consoles** (type h_efa01b1a, "Shrike console", reticule-action 1). The prompt "Hold [X] to activate Shrike
+console." (take39: on screen from the first frame), the 0.3 s hold and the USE_OBJECT are every console's
+([maps/gates-wall-panels-and-consoles.md](../maps/gates-wall-panels-and-consoles.md)), for any controlled character: the
+router the USE_OBJECT reaches feeds a turret-trigger whose OPERATE is the take-over (Turrets 2), and a take-over asks no
+skill (Tex in take39-41, Hawk in take42). Each console's turret, from the data:
+
+| Level | Console (use point) | Router -> turret-trigger | Turret (origin) | Also fired by the use |
+|---|---|---|---|---|
+| m09_b | h_1b2a7b46 (-350.2, -8.2, 208.7) | trigger_router460 -> h_15b4528a | h_0bd989d6 (-390.1, -17.3, 286.6) | 3 Shrike Soldiers and a Shrike Heavy (spawn-triggers 155, 158, 156, 151); a sound |
+| m09_b | h_ff4eeee5 (-409.0, -14.6, 289.0) | trigger_router463 -> h_e3dea605 | h_10d0d86c (-306.3, -3.1, 305.7) | a Soldier and a Heavy (246, 247); a sound |
+| m09_b | h_09241a6a (-314.8, 35.9, -60.6) | trigger_router619 -> h_101f5487 | h_19d7e8fa (-291.2, 52.4, -153.4) | 2 Soldiers (211, 209) and script 803 (`m09_c_palace_spawn_02`, 8.5 s, 8 events) through trigger_router806, whose entries count 1 (once); a sound |
+| m09_x | h_e447bf5f (94.2, 59.5, 12.8) | trigger_router481 -> h_f8c44f92 | h_02deb940 (99.4, 48.9, 42.4) | 4 Soldiers (143, 142, 637, 638); a sound; timers 759 (15 s) and 766 (4 s) start, once (their entries count 1) |
+| m09_x | h_ed408fc9 (-102.3, 46.8, 176.4) | trigger_router483 -> h_07a98b8b | h_10d0d86c (-123.8, 34.6, 221.5) | 4 Soldiers (74, 73, 71, 466); a sound |
+| m09_x | h_ff4eeee5 (-175.2, 32.6, 100.9) | trigger_router627 -> h_04082a43 | h_19d7e8fa (-173.2, 48.0, 162.4) | a sound |
+| m09_c | h_ed408fc9 (251.0, 61.8, 271.9) | trigger_router399 -> h_1ec887f5 | h_19d7e8fa (259.9, 35.7, 194.2) | nothing |
+| m09_c | h_f649de73 (123.0, 49.4, 371.7) | trigger_router554 -> h_ff337452 | h_0bd989d6 (3.8, 35.9, 292.4) | nothing |
+
+(The turrets' names repeat from level to level: they are placement names, not archetype hashes (every one is of type
+h_e2bbcbc5), and so are the consoles'. m09_b has two more turrets, h_fdb37d59 and h_f4b44dcf, with no console.) What a use
+does, in the demo and by the data:
+* **The take-over** is the router's, in the frame of the use: "console used" at 1.27 s for a press at 1.00 s (the 0.3 s
+  hold at the capture's 15 frames a second), the OPERATE at 1.33 s and the session at 1.40 s, **0.40 s after the press**
+  (take39 0.37 s, take40 0.43 s: the 0.3 s hold, the pad's poll and a 30 Hz frame). The view is Turrets 2's: m09_b's
+  h_0bd989d6 puts the eye at (-391.738, -15.300, 287.190), the take's own numbers to the third decimal (the turret's
+  origin + (-1.608, 2.0, 0.611)), the boom 1.99 (clear), 60 degrees across; the HUD is Turrets 4's for a Shrike turret: one
+  ring, no ring motion, "[A] to disconnect" and "[Y] to self-destruct" for a Tex (133 and 146 wide at x 168 and 326) or
+  "to reprogram" for a Hawk (133 and 131 wide at x 175 and 333). All eight take their turret by the same chain (the
+  recipes below; the m09_x and m09_c views and HUDs are the same frames with their turrets' own eyes).
+* **Aim, fire and zoom** are Turrets 3's, run on the Shrike turret's data (hinge rates 90 / 90, pitch -40 to 40, rest
+  `ayaw 110.800` for h_0bd989d6, take39's own): with take39's inputs moved to the demo's take-over
+  (`BF_TEST_RSTICK="5.03,1,0,1.0;6.03,-1,0,1.0;7.63,0,1,0.8;8.43,0,-1,0.8" BF_TEST_RT="10.03,1.0,3.0" BF_TURRET_LOG=3
+  BF_TEST_NO_HOSTILES=1`, the watch rows of take39's format) the wanted yaw turns at 57.3 degrees a second (take39: 55.9, the
+  stick's ramp-in; the hook's press lands two frames late, so a push of 1.0 s turns 49.7 degrees), the pitch goes up at 57.3 to
+  the type's -40 limit (take39: 56.6, stopping at -40.000), the turret goes to the squad's team at the first pull (10.13 s for a
+  pull at 10.03; take39: the row 0.1 s after the RT) and shoots at the cooldown 0.083 s. The zoom climbs about 1.0 a second
+  from the pull and falls back the same after the release, as take39's zoom column has it (1.040 at 10.52 s of game time,
+  1.937 at 11.39, 2.921 at 12.37, 3.000 at 13.35, then 2.054 at 14.31 and 1.111 at 15.28; its view's 60 degrees over the zoom,
+  21.79 at 3.0): the demo's gunner rows (`BF_TURRET_LOG=2`) for the same pull read 1.2 at 10.2 s, 2.0 at 11.0 s, 3.0 from
+  12.2 s, and 1.0 again at 15.0 s after the release at 13.03 s, and the run's frames close in on the ceiling crystal through
+  the pull and open again after the release. The take's "+3.019 down" isn't a limit (below).
+* **The sounds, spawn-triggers, timers and script** beside it: the sounds play on every use; the script and the timers run
+  once, by their entries' count (1 in the data: m09_b's third console's router trigger_router806 (h_e843b22d), which carries
+  script 803 and spawn-triggers 211 and 209 and passes a first use only, and m09_x's first console's timers 759 (h_02891a9d)
+  and 766 (h_1f9954cf), whose use entries count 1, as does spawn-trigger 142's (h_fd73c872)); the other spawn-triggers hear
+  every use and spawn once, by their arming. A second use after an A shows it (`BF_TEST_VB=36,3.0` with
+  `BF_TEST_USE="1.0,0.6;5.0,0.6"`, m09_b's third console): the turret is taken again at 5.47 s and terminal_04 plays again,
+  but trigger_router806 passes nothing, so script 803 and spawns 211 and 209 don't run again. On m09_x's first
+  (`"1.0,0.6;7.0,0.6"`) the turret is taken again at 7.47 s and terminal_07 plays again, no timer starts, spawns 143, 637 and
+  638 log "not armed (spawned already)" and spawn 142 says nothing. On m09_b's first, trigger_spawn155 logs the same "not
+  armed". The copies are team-1 Shrike Soldiers and Heavies about the turret's zone (the demo's brains run them; no take
+  films what they do).
+* **A** (take39 at 16 s: back on Tex with the prompt on screen at 17 s) is Turrets 2's end: the prompt is back in the
+  release's frame and a second hold takes the turret again, the turret-trigger counting no uses (`BF_TEST_VB=36,3.0` with
+  `BF_TEST_USE="1.0,0.6;5.0,0.6"`: left at 3.13 s, taken again at 5.47 s; Tex is opaque before and after, so the faded-body
+  carry-over of Turrets 2's "Not here" still has no case).
+* **The turret's death takes its console with it.** Each turret's DESTROYED goes through a router (trigger_router627 on
+  m09_b's first) to a property trigger (h_021c48c9) that sets the console's reticule-action to 0 (0x20b730): after
+  take41's self-destruct the prompt is gone and X does nothing (take41 at 12-13 s); the demo logs "console h_1b2a7b46's
+  reticule-action 1 -> 0 (property trigger h_021c48c9)" in the frame of the death and "no use target" after. m09's
+  eight have such a trigger (the leads2 §9 pairs); the first of e05's two consoles has one that names no object, and keeps
+  its prompt (Turrets 1).
+* **Y** is Turrets 5's, by who the body is: Tex self-destructs the turret (140 hit points x 10 = 1400 dealt, + 900 to the
+  squad, the cut back in the frame of the press: take40-41's numbers, `BF_TEST_VB=10,3.5`), Hawk reprograms it (the banner,
+  2.8 s, left at 5.93 s with the console's prompt back) and a second take-over keeps the team 0 and ends in the plain 0.5 s
+  disconnect (`BF_CHARACTER=hawk BF_TEST_USE="1.0,0.6;8.0,0.6" BF_TEST_VB="10,3.0;10,10.0"`).
+
+**Recipes** (`BF_MUTE=1 BF_BACKGROUND=1`, 150 frames; the start height is above the real floor, as Tex drops onto the pad: a
+start inside the geometry blocks the console's sight line and the prompt): `BF_MAP=<level> BF_CHARACTER=tex
+BF_TEST_GOTO=<x>,<z>,<goal x>,<goal z>,<y> BF_TEST_GO_AT=99 BF_TEST_USE=1.0,0.6 BF_TURRET_LOG=1 BF_TRIGGER_LOG=1
+BF_DOOR_LOG=1`, with for m09_b `BF_TRIGGER_FIRE=trigger_letterbox468,11,0.05` and for m09_x
+`BF_TRIGGER_FIRE=trigger_letterbox1024,12,0.05` (m09_c needs none). The third and fourth values of `BF_TEST_GOTO` are the
+run's goal, 1.7 m on toward the console, which the character faces from the first frame; by default he sets off for it
+after 1 s, the second of the press, and `BF_TEST_GO_AT=99` holds the run off, so that Tex stands still where he starts, as
+he does in take39. The console is his use target from the first frame at all eight starts ("use target console ... dot
+1.00" at t 0.00), and the eight runs with the run held off and those without it give the same take-over: "used" at 1.27 s,
+the turret at 1.40 s, the HUD's lines 133 and 146 wide at x 168 and 326.
+
+The letterbox hooks: m09_b and m09_x open on a cutscene (m09_b's `m09_b_startup`, which holds the player's controls off for
+9 s, and m09_x's `m09_x_intro`, both 12 s long): `BF_TEST_GOTO` skips it but not the letterbox the level's first update puts
+in, which hides the HUD (the prompt and the turret's HUD) until the script's own last event, at 12.0 s (opcode 103), sends
+the letterbox its signal, so the recipes send the same one at 0.05 s (the frames of an m09_x run without it are letterboxed,
+with no HUD). The starts:
+
+| Console | `BF_TEST_GOTO` |
+|---|---|
+| m09_b h_1b2a7b46 | `-349.9,207.8,-350.5,209.4,-6.0` |
+| m09_b h_ff4eeee5 | `-409.95,289.32,-408.3,288.8,-17.2` |
+| m09_b h_09241a6a | `-314.82,-59.6,-314.8,-61.3,33.4` |
+| m09_x h_e447bf5f | `94.23,11.8,94.1,13.5,57.12` |
+| m09_x h_ed408fc9 | `-102.27,174.4,-102.3,177.1,48.0` |
+| m09_x h_ff4eeee5 | `-175.75,100.07,-174.8,101.6,30.21` |
+| m09_c h_ed408fc9 | `251.6,272.7,250.5,271.3,59.40` |
+| m09_c h_f649de73 | `123.89,372.16,122.3,371.4,46.97` |
+
+**e05's second panel** (h_0a86839d at (73.46, 41.72, -37.70), a special use, reticule-action 6, System Bypass, 5 s
+"Moderate"): its router h_fbe52265 (trigger_router404) feeds turret-trigger h_1a873115, the second way to the one turret
+h_e6c32f56 (the first is h_e2b59f15's), and it is the first panel's chain (Turrets 2) in every number the demo has. The
+recipes start the level with the character at take46's place facing the panel and standing still:
+`BF_MAP=e05 BF_TEST_GOTO=73.50,-40.00,73.50,-37.70,40.78 BF_TEST_GO_AT=99 BF_DOOR_LOG=1 BF_TRIGGER_LOG=1 BF_TURRET_LOG=1`.
+* **Hawk** (`BF_CHARACTER=hawk BF_TEST_USE=2.0,0.6`, 300 frames): "Hold [X] to bypass (Moderate)." from the first frame, the
+  walk to the use point (1.82 m), the ring and "Hold [X] to cancel bypass." from 4.4 s, the take-over at **7.53 s after the
+  press** (9.53 s: the USE_OBJECT at 9.47 s; take46's game clock has 7.47 s from the X to the take-over), and the turret's
+  view the first panel's own (eye (43.830, 52.760, -59.471) against the take's (43.821, 52.761, -59.496)) with
+  "[A] to disconnect, [Y] to reprogram".
+* **The DNA message**: the canister h_f4e255cd at (74.64, 40.76, -38.84) lies 1.3 m from the panel's use point, so Hawk's
+  walk to it takes the canister (the walk-over pickup, reach 1.34 m, [pickups/dna-canisters.md](../pickups/dna-canisters.md))
+  at 2.4 s, and "Militia DNA unlocked!" shows for its 4 s, **2.5 to 6.4 s** in the demo and 2.5 to 6.5 s in take46 (xemu's
+  take46 summary in notes.md says "3.5-6.5 s", which misread the frames: the line is up from the third sample, 2.5 s, as
+  spec481 §3.2 has it, 2.600). Any squad member's walk takes it:
+  Tex, ordering Hawk, gets it the same way.
+* **The sparks** (`breakup_console`, the effect h_e8142f0d from four spawn-triggers, h_ef11a154, h_16657aa5, h_046b1b89 and
+  h_e908bebc, with the timers 0.5, 0.25 and 0.5 s between them) are fed by the panel's **DESTROYED**, not by the use
+  (this corrects spec481 §0, §3.1 and §9.9): the panel is a breakable of its own (game-object type h_1fbc3761, 200 hit
+  points, ballistic x 1: four 50-point hits break it), and its DESTROYED reaches the radar trigger h_10aefcf7, the two
+  calculators 126 and 408, the spark chain and the property trigger h_0e9d32b3. So take46, where the panel isn't hurt, shows
+  no sparks, and the demo matches. With the panel shot (`BF_CHARACTER=hawk BF_TEST_HIT=1.0,1.2,1.4,1.6
+  BF_TEST_HIT_NEAR=73.46,-37.70`) it breaks at 1.60 s into debris, the sparks start at the same frame and then at +0.47,
+  +0.67 and +1.13 s (violet arcs about the panel: frames 26 to 40), and its prompt goes. Not filmed: by the data.
+* **Why the old session saw Tex get no prompt there** (shotlist2 S9, the ticket's open question): by the data nothing hides
+  it while the turret lives. A Tex at the panel gets "Hold [X] to order Hawk to bypass (Moderate)." as long as a living
+  squad member has the skill (FUN_000aa600 case 6, FUN_00121f40: no distance or path enters), and holding it orders Hawk
+  (`GOAL_SPECIAL`, the walk to the use point and the same countdown: "Order(1)" at 1.27 s for a press at 1.0 s; run without
+  `BF_CHARACTER`). The observation (`rest_pose.md` §5.3, stage 27: no prompt and no ring) is after the turret's death: its
+  DESTROYED reaches h_0e9d32b3 through trigger_router410, which takes the panel's reticule-action to 0 (the demo logs
+  "console h_0a86839d's reticule-action 6 -> 0" and "no use target" in the frame of the death: `BF_CHARACTER=hawk
+  BF_TEST_HIT=2.0,2.2 BF_TEST_HIT_NEAR=42.21,-58.90`). Tex at the second panel with the turret alive isn't filmed: the
+  answer is the data's and the demo's.
+
+**Differences from the takes, and what stays open:**
+* The turret's `fovz` 70 -> 60 "in 0.35 s" (spec481 §2.3) is no visible ease: the picture from the frame after take46's cut
+  (10.03 s) keeps its scale (the top of the 4:3 picture differs from the first turret frame by 0.4 to 1.9 levels over the
+  next second, the sky's drift, against 66.5 at the cut). The demo's view is 60 degrees across from its first frame; the
+  field is the controller's own value, 70 until its first update, and the watch's rows caught it in between.
+* The spec's "+3.019 down" pitch limit isn't one: the stick was let go there (leads2 §18.1; the limits are 40 degrees each way).
+* spec481 §2.1 gives h_1a07fd2a -> h_fd718cd0 as the death chain of m09_b's first console; by the data that chain is the
+  **third** console's (turret h_19d7e8fa: the router h_1a07fd2a hears it, and the property trigger h_fd718cd0 takes console
+  h_09241a6a's reticule-action away). The first console's is h_e56a3933 (m09_b's trigger_router627) -> h_021c48c9, the second's
+  h_fe636889 -> h_19151973 (leads2 §9's list of them runs third, second, first).
+* In e05's small room the take's follow camera is nearer Hawk than the demo's (his back fills the frame in take46); not this
+  ticket's.
+* The weapon-name pop-ups (L-Shot-50, Confed LZR-10) and the level's title card ("Terrorist Ghetto", from 4.3 s) over the demo's
+  first seconds on e05 are the level's start; take46's snapshot was saved after it, and its one pop-up comes at 3.75 s.
+* **The pickup line sits 37 to 38 units higher in the demo** than in take46: the first line's ink top is at 346.7 units
+  (`FEED_TOP` is 341.5, the record text's top that puts the ink there, fit to take12 only) against 384.7 in take46, 384.0 in the
+  PO's e34 reference video ("DNA + Weapon Pickups", Hawk) and 346.7 and 348.7 in take12 (Tex) and #43's take03 (Brutus).
+  Whether the character, the level or a setting sets it isn't known (the reticle's point, FUN_000ab390, is 0.4 of the height
+  in all of them and isn't the lines' anchor; 0xad950, which places something at that point, is the throw meter): the
+  widget's own place is layout data not found (code map: FUN_000ad690 / 0xad860). Not changed here.
+* Not shown: the sounds (the runs were muted; the console's sound plays terminal_04 for 1.28 s, m09_x's first terminal_07
+  for as long as a player is within 30 m), the screen shake of the Shrike scripts (opcode 114, #232), and what the spawned
+  soldiers do in the game.
+* A live fight on m09_b (the first recipe with `BF_TEST_RT=3.0,1.0,10.0`, 300 frames): the turret goes to the squad's team at its
+  first shot (3.00 s) and a Shrike Soldier kills it at 13.27 s: its HUD fades, h_021c48c9 takes the console's reticule-action
+  away and the session ends at 13.33 s ("left after 11.93 s: the turret is gone", Turrets 2's third end). The game's soldiers'
+  real behaviour towards a manned turret is unfilmed.
+
+**Checks** (the slot-2 build against main's d50245f, `tools/capture_diff.py frames|state`): the tutorial
+(`BF_TEST_GOTO=-15.6,-87.4,-60,-75`, 150 frames), sdm_e34 (`BF_TEST_FIRE=1`, 150), e34
+(`BF_TEST_GOTO=-53.56,30.81,-50.69,36.29 BF_TEST_FIRE=1`, 120), e05's start (`BF_TEST_FIRE=1`, 150) and m09_b's first
+console with an A (`BF_TEST_GOTO=-349.9,207.8,-350.5,209.4,-6.0 BF_TEST_USE=1.0,0.6 BF_TEST_VB=36,3.0
+BF_TRIGGER_FIRE=trigger_letterbox468,11,0.05`, 150): **0 frames differ** in each, the state lines only by entity ids (this
+build changes comments, a test and docs). `cargo test`: 895 binary tests and 144 library tests (1 ignored), the console
+chain's among them. After the review the test was changed (the property trigger now hears the console) and `cargo test` run
+again in main's target directory: the same 895 and 144. The eight recipes above with `BF_TEST_GO_AT=99` and the two second
+uses were run on main's d50245f exe (this branch's behaviour is the same: it changes comments, a test and docs).

@@ -30,7 +30,8 @@ e34's two consoles, and the tutorial's two panels, share it.
   BEFORE_USE_OBJECT (18) as their user faces the button, before the start clip (0x1207c4),
   USE_OBJECT (14) at the countdown's end (0x122800) and ABORT_SPECIAL_USE (48) at a cancel
   (FUN_00122870), each with the user as the subject: e05's console's routers trigger_router415 and
-  trigger_router506 pass the first on; e05's turret trigger only logs its OPERATE (#233).
+  trigger_router506 pass the first on; e05's turret-triggers take the turret over at the USE_OBJECT for the character the
+  player controls, and give nobody anything for an ordered squad member's (#476, [play/turrets.md](../play/turrets.md)).
 * **A console's chain**, e34's h_09da26aa (`BF_TRIGGER_LOG`): USE_OBJECT [tex] to routers h_14eeda94,
   h_0e1c2378, h_1bbd1197 and the property trigger h_fccb606d; h_14eeda94 to the timer h_e4c2a242
   (starts, 5 s), the anim-trigger h_e5f08fe4 (ANIM_START to no one, one leaf's clip; spent after

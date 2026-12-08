@@ -21,8 +21,10 @@
 //!    off, as take01 has it (3.2 m from the origin at 1.7 s, none at 3.9 m).
 //!  - **The prompt**: "Hold [X] to activate %s." (FUN_000aa600's case 1) with the object's display
 //!    name, its type's h_1dd3a49d (`ObjectType::display`): "console" on e34's, e23's and e16's
-//!    h_08e82f12 / h_070486ec / h_13d18d32, "Shrike console" on m09's and m14's h_efa01b1a (not
-//!    seen in the game: the xemu take didn't get a prompt there), "panel" on the wall panels and
+//!    h_08e82f12 / h_070486ec / h_13d18d32, "Shrike console" on m09's and m14's h_efa01b1a (seen
+//!    in the game since #481: "Hold X to activate Shrike console." on screen from the first
+//!    frame of todo/233-campaign-turrets take39, Tex at m09_b's console h_1b2a7b46; #262's xemu
+//!    take on m14_a had none and why wasn't traced), "panel" on the wall panels and
 //!    e16's h_036f525a, "control pod" on m02_b's and m04_c's, "Meteor Control Center" on m14_c's
 //!    and m14_d's. The ring (blue) sits on the button.
 //!  - **The hold**: X held HOLD (0.3 s, the player controller's +0x50, 0x132f0c) on a console,
@@ -45,6 +47,18 @@
 //!    its listeners do with one is theirs (the data's entries behind it are once: the score and anim
 //!    triggers). The wall panels are one use too, by the demo's own rule (#125, as before the
 //!    tracker: used, or the doors their signal reaches unchanged already opening, and no prompt).
+//!  - **m09's consoles** (#481; viewer/docs/play/turrets.md, Turrets 9): eight of the type, three
+//!    on m09_b, three on m09_x and two on m09_c. Each one's USE_OBJECT goes through a router to a
+//!    turret-trigger, whose OPERATE is the take-over of play_turret_control.rs (any controlled
+//!    character, no skill), and on to the zone's other triggers: spawn-triggers on the same router
+//!    (m09_b's third console has a second router for its script and two more), a sound-trigger, and
+//!    on m09_x's first console two timers, which list the console as their own object. The sounds
+//!    play on every use; the script and the timers run once (their entries' count is 1 in the
+//!    data) and the spawn-triggers spawn once (their arming). Each turret's DESTROYED goes through
+//!    a router to a property trigger that sets its console's reticule-action to 0, so the console
+//!    goes dead with its turret (run on m09_b's h_1b2a7b46: the prompt and the use stop at the
+//!    turret's death). None of it is special code here: the prompt, the hold and the USE_OBJECT
+//!    are the ones above.
 //!
 //!  - **Special uses** (#145, play_special_use.rs): the four placements with reticule-action 6
 //!    (RACT_SPECIAL_USE: e05's console and radar target, e13's and m08_b's panels) are candidates as

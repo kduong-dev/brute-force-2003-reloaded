@@ -75,7 +75,10 @@
     the demo). m14's take wasn't obtained (todo/262-consoles notes: m14_a's console stood on a damaging
     floor, no prompt showed in several aimed views and a 1.5 s hold did nothing, so it may not be live
     until the chapter's script state): its prompt, "Hold [X] to activate Shrike console.", is the
-    data's name, not seen. The runs that did use them are in [triggers.md](../triggers/verified.md), "Verified"
+    data's name, and m09_b's console h_1b2a7b46 shows it in the game (todo/233-campaign-turrets take39: on
+    screen from the first frame, the same prompt back after the turret session's A; #481). m09's eight
+    each feed a turret-trigger, so a use takes the player into the turret: [play/turrets.md](../play/turrets.md),
+    "Turrets 9". The runs that did use them are in [triggers.md](../triggers/verified.md), "Verified"
     (#262).
   * The button glows green: material h_f87dca06 is shader type h_1df292a1 (851 materials), a
     lit shader whose glow texture h_e01baa40 is tinted by its constant of the same name
