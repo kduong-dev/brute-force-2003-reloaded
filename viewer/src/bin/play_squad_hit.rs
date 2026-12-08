@@ -126,11 +126,20 @@ pub fn events(by: Option<Attacker>, enemy_known: bool) -> Vec<i64> {
     out
 }
 
-/// Whether event entry `entry` is taken: it ranks above the running goal's own event. A negative or zero
-/// priority is off (GUARD's EVT_DAMAGED_BY_PC at -15, the base goal's own); in a fight the attack goal's
-/// EVT_ENEMY_SEEN, 18, stands over what ranks under it.
-pub fn taken(entry: &EventEntry, fighting: bool) -> bool {
-    entry.priority > if fighting { FIGHT_PRIORITY } else { 0.0 }
+/// Whether event entry `entry` is taken over the running goal, whose own event ranks `floor` (`floor`): it ranks
+/// above it. A negative or zero priority is off (GUARD's EVT_DAMAGED_BY_PC at -15, the base goal's own); in a
+/// fight the attack goal's EVT_ENEMY_SEEN, 18, stands over what ranks under it, and EVT_TURRET's GOAL_ATTACK_GUARD
+/// its 18.5 (#540).
+pub fn taken(entry: &EventEntry, floor: f32) -> bool {
+    entry.priority > floor
+}
+
+/// The priority of the running goal's own event for `u`, which a hit's event has to rank above (`taken`): 0 for
+/// the base goal, the attack goal's EVT_ENEMY_SEEN (FIGHT_PRIORITY) while it fights (`fighting`), EVT_TURRET's
+/// (18.5) while its GOAL_ATTACK_GUARD runs on a turret (#540, play_turret_contacts.rs).
+fn floor(u: &Player) -> f32 {
+    let fight = if fighting(u) { FIGHT_PRIORITY } else { 0.0 };
+    turret_contacts::goal_priority(u).map_or(fight, |p| p.max(fight))
 }
 
 /// The goal `entry` draws for the roll `u` (FUN_00054c40) with the goals in `out` struck out, the dodge or
@@ -212,13 +221,15 @@ pub fn hit(u: &mut Player, game: &Game, cause: &chatter::Cause) {
     }
     // (the heap's front first: the higher priority)
     entries.sort_by(|a, b| b.1.priority.total_cmp(&a.1.priority));
-    let fights = fighting(u);
+    let floor = floor(u);
     for (ev, entry) in entries {
         let name = event_name(ev);
-        if !taken(entry, fights) {
+        if !taken(entry, floor) {
             if log {
                 println!("t={:.2} hit reaction {}: {name} (h_{personality:08x}'s priority {}) not taken: {}", u.sim_time, unit_name(u), entry.priority,
-                         if entry.priority <= 0.0 { "off" } else { "the attack goal's EVT_ENEMY_SEEN, 18, is over it" });
+                         if entry.priority <= 0.0 { "off".to_string() }
+                         else if turret_contacts::goal_priority(u).is_some_and(|p| p >= floor) { format!("EVT_TURRET's GOAL_ATTACK_GUARD, {floor}, is over it") }
+                         else { "the attack goal's EVT_ENEMY_SEEN, 18, is over it".to_string() });
             }
             continue;
         }
@@ -415,15 +426,16 @@ mod tests {
     }
 
     /// The priority rule: positive over the base goal, a negative one off, and in a fight EVT_ENEMY_SEEN's 18
-    /// stands over EVT_DAMAGED_BY_PC's 15 but not over EVT_DAMAGED's 20.2.
+    /// stands over EVT_DAMAGED_BY_PC's 15 but not over EVT_DAMAGED's 20.2; so does EVT_TURRET's ATTACK_GUARD, 18.5.
     #[test]
     fn what_is_taken() {
         let by_pc = entry(EVT_DAMAGED_BY_PC, 15.0, &[(GOAL_DODGE, 1.0)]);
         let damaged = entry(EVT_DAMAGED, 20.2, &[(GOAL_NOOP, 2.0), (GOAL_DODGE, 1.0)]);
         let off = entry(EVT_DAMAGED_BY_PC, -15.0, &[(GOAL_DODGE, 1.0)]);
-        assert!(taken(&by_pc, false) && !taken(&by_pc, true));
-        assert!(taken(&damaged, false) && taken(&damaged, true));
-        assert!(!taken(&off, false) && !taken(&off, true));
+        assert!(taken(&by_pc, 0.0) && !taken(&by_pc, FIGHT_PRIORITY));
+        assert!(taken(&damaged, 0.0) && taken(&damaged, FIGHT_PRIORITY));
+        assert!(!taken(&off, 0.0) && !taken(&off, FIGHT_PRIORITY));
+        assert!(!taken(&by_pc, 18.5) && taken(&damaged, 18.5));
     }
 
     /// FOLLOW's EVT_DAMAGED draws the dodge one time in three (NOOP 2 : DODGE 1; the goals sort by id, the dodge,

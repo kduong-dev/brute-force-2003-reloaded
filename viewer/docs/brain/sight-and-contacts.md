@@ -175,6 +175,33 @@ ray's, that the demo didn't have:
   0.15 s with a target, and the raise shows through it (clear while the gun rises, renewed at the
   next retest after). The demo reads it every frame.
 
+**Turret contacts, kind 5** (#540; `play_turret_contacts.rs` `sense`, kept in `Sensor::turrets` beside the
+characters; [play/turrets.md](../play/turrets.md) "Turrets 8" has the rest). The contact map holds more than
+characters: an entry's kind (+0x64) is, by FUN_00039880's callers, 1 a character (the scan, EVT_DAMAGED), 4 a
+class-0x18 object (FUN_00043210), 6 the target pick's (FUN_0004a860) and **5 a turret** (FUN_000435f0). After its
+scan, the sense step walks the world's turret list (FUN_00044030, the list at world+0x88 that a turret joins as it
+enters the world) and, for each turret:
+
+* not hostile by the team table (a team of -1 is hostile to nobody): a contact of it is forgotten (FUN_0003eee0) and
+  the events about it dropped (FUN_0003d8e0);
+* hostile and **under 50 m** (FUN_000435f0: the squared distance from the character's root node to the turret's
+  placement origin against 2500, 0x3a5348): it becomes a contact (FUN_00039880 with kind 5) when the pair table's
+  sight ray for the two is clear, a ray from the character's head to the turret's muzzle 0 that the turret's own pair
+  entries carry (play_turret_ai.rs, [play/turrets.md](../play/turrets.md) "Turrets 6"); then its perception record
+  (FUN_00043000 with kind 5) reads the same reach (x 1.15, a contact), field of view, ray bit and muzzle bit as a
+  character's, the muzzle bit being the character's corridor to the turret's bounding sphere's centre (FUN_00057360
+  with a target that isn't a character). **With the ray bit** allow_combat is set with no timer and EVT_TURRET (95)
+  is posted (one at a time): no field of view in that test;
+* 50 m or more: nothing for a squad brain (another brain's +0x794 record is woken, FUN_00055390: not modelled).
+
+Its entry runs the contact clock (FUN_00054950: unseen 15 s, a living turret's entry goes) and goes at once when the
+turret leaves the world. **A kind-5 entry with its ray bit counts as an enemy known** (FUN_000447b0 clears brain+0x3c4
+bit 7 for it as for a seen character: `Sensor::knows_enemy`), and the alert state's 1 and 2 don't drop to 0 while one
+is held (FUN_00047730 counts the whole map: `Sensor::alert_step`); it doesn't raise the state from 0, which needs an
+identified character. The target pick (FUN_0004ab70, FUN_0004ad00) hands over kind-1 entries only: a turret is fired at
+only through the goal EVT_TURRET draws. `BF_BRAIN_LOG` (and `BF_SIGHT_LOG`) print the contact made, its bits as they
+change, the post and the contact forgotten (play/turrets.md "Turrets 8": its hooks and logs).
+
 The sensor is `play_brain.rs`'s `Sensor` (`Player::sensor`: its sight distance, field of view
 and contacts), and the squad's AI and the test map's NPCs, which have no brain, see by it too
 (#197, `glance`): the same reach, 1.15, field of view (the placement's, else the type's

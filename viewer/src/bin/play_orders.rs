@@ -185,8 +185,10 @@ pub fn gate(u: &Player, target: Option<Vec3>, toward: Option<Vec3>) -> (Option<V
 /// is FOLLOW's and WINGMAN's: `leader`, `lead`, `mates`, `slot`, `heading` are its), firing at
 /// `target` and turning to `toward` as `gate` left them; or, while the Squad Command menu's Toggle
 /// Ability has its goal on top, that goal alone (`toggle_skill`); or, while a special use runs or
-/// its order's GOAL_SPECIAL is on (#145, play_special_use.rs `think`), that alone. `graph`: the
-/// level's world points, which the follow and Move To walk routes over (play_routes.rs, #335).
+/// its order's GOAL_SPECIAL is on (#145, play_special_use.rs `think`), that alone; or, while
+/// EVT_TURRET's GOAL_ATTACK_GUARD runs on a hostile turret (#540, play_turret_contacts.rs: its 18.5
+/// over the mode's goals; Move To's personality has no entry), that alone. `graph`: the level's
+/// world points, which the follow and Move To walk routes over (play_routes.rs, #335).
 #[allow(clippy::too_many_arguments)]
 pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[follow::Mate], slot: usize, heading: f32, dt: f32, target: Option<Vec3>,
              toward: Option<Vec3>, game: &Game, graph: Option<&mut bf_viewer::bf::nav::Graph>) {
@@ -195,6 +197,9 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
         return;
     }
     if toggle_skill(m, dt) {
+        return;
+    }
+    if turret_contacts::squad_goal(m, personality_of(m, game), game, None, dt) {
         return;
     }
     match m.command.mode {
@@ -756,7 +761,8 @@ fn watch(player: Res<Player>, squad: Res<Squad>, mut last: Local<(f32, HashMap<u
     let dt = (player.sim_time - last.0).max(1e-3);
     last.0 = player.sim_time;
     let mut row = |u: &Player, me: bool| {
-        let (g, name) = base_goal(u.command.mode);
+        // (EVT_TURRET's GOAL_ATTACK_GUARD over the mode's goal while it runs, #540)
+        let (g, name) = turret_contacts::watch_goal(u).unwrap_or_else(|| base_goal(u.command.mode));
         let speed = last.1.insert(u.character, u.position.xz()).map_or(0.0, |p| p.distance(u.position.xz()) / dt);
         let doing = if u.dead { "dead" } else if u.fire { "fire" } else if speed > 0.3 {
             if u.sprint { "dash" } else if u.walk { "walk" } else { "run" }

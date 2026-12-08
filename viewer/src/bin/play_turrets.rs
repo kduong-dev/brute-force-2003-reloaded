@@ -287,12 +287,22 @@ impl Turrets {
             if !t.alive || out {
                 continue;
             }
-            let Some(rig) = self.rigs.get(&(t.kind, t.model)) else { continue };
-            let Some((c, r)) = rig.model.sphere(&rig.pose(*hinges)) else { continue };
-            targets.push(TurretTarget { object: t.object, team: t.team, centre: tr.transform_point(c), radius: r * tr.scale.max_element() * AIM_RADIUS });
+            let Some((centre, r)) = self.sphere(t, *hinges, tr) else { continue };
+            targets.push(TurretTarget { object: t.object, team: t.team, centre, radius: r * AIM_RADIUS });
         }
         targets.sort_by_key(|t| t.object);
         targets
+    }
+
+    /// Turret `t`'s bounding sphere in the world, standing at `tr` with its hinges at `hinges`: its centre and
+    /// radius (FUN_00022bc0 through the turret's vtable +0xac, 0x158ca0: the model's sphere over its posed parts,
+    /// FUN_00236670, `WeaponModel::sphere`), the radius in the world's scale. The lock's aim capsule is made of it
+    /// (`targets`), and the AI aims at its centre (FUN_00024f80 for a target that isn't a character, 0x253e5-0x25447,
+    /// #540). None without a rig or a sphere.
+    pub(super) fn sphere(&self, t: &Turret, hinges: TurretHinges, tr: &Transform) -> Option<(Vec3, f32)> {
+        let rig = self.rigs.get(&(t.kind, t.model))?;
+        let (c, r) = rig.model.sphere(&rig.pose(hinges))?;
+        Some((tr.transform_point(c), r * tr.scale.max_element()))
     }
 
     /// Muzzle 0's clean aim in the world (unit), turret `t` standing at `tr` with its hinges at

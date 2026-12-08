@@ -1276,13 +1276,13 @@ What differs from the game, the demo's own:
 * Per-bolt damage is 2.86 against take24's 2.17: the hit parts (above).
 * The red wedge by the health bar that points at where damage came from (take01-m14 at the m14_a
   turret, take20 at 3.5 s) isn't in the demo, as it isn't for any other damage.
-* The squad doesn't answer the turret (#540); its brains never learn who hurt them (no shooter).
+* The squad answers a hostile turret within 50 m since #540 (Turrets 8: a contact of its own and GOAL_ATTACK_GUARD);
+  a hit by it still teaches a brain no shooter.
 
 **Not here:**
 * the instant-ray turrets' fire (m03_b's two: bullet-type 4, rate 10) was left out of this ticket: it is
   Turrets 7 (#543);
-* characters attacking a turret (take24: Brutus and Hawk shot it dead from 47 m; the squad AI's
-  contact for a turret object: #540) and the squad's goals against it;
+* characters attacking a turret (take24: Brutus and Hawk shot it dead from 47 m): Turrets 8 (#540);
 * Y's reprogram and self-destruct (#479): `TurretAi::resume` and the session's team handling are
   where a reprogrammed turret's own AI will pick up (a turret on the player's team targets the
   hostile characters by the same scan);
@@ -1430,13 +1430,199 @@ What differs from the game, the demo's own:
 * The ray's **push on a loose object** (FUN_002318e0) isn't made: the demo knocks loose pickups by the lines of the
   bolts' sweeps (`bolts::Sweeps`, cleared at the top of every `Update`), and a ray dealt in the turrets' schedule
   would have its line cleared before the pickups read it. A bolt turret's bolts knock them still.
-* The squad and the enemies don't answer a ray that is no character's (#540), as for a bolt turret's. The game's
-  members don't answer a ray as they answer a bolt either: a bolt's turret object makes a member that knows no
-  enemy post EVT_DAMAGED_NO_ENEMIES (a following member investigates, even for a friendly turret's), a ray's null
-  attacker makes it post nothing (0x3e8ee-0x3e8f0), so #540 has to tell the two apart.
+* The squad and the enemies take a ray turret within 50 m as a contact and attack it as they do a bolt turret
+  (Turrets 8, #540). Their hit reactions still take neither turret's shot (`play_squad_hit.rs`: no attacker), where
+  the game's members tell the two apart: a bolt's turret object makes a member that knows no enemy post
+  EVT_DAMAGED_NO_ENEMIES (a following member investigates, even for a friendly turret's), a ray's null attacker makes
+  it post nothing (0x3e8ee-0x3e8f0). A member holding the turret as a contact with its ray bit knows an enemy
+  (Turrets 8), which changes what the game's would post for a bolt.
 * The demo's rays are dealt once the turrets' schedule runs, after `Update`: the damage reaches a character in the
   frame of the shot, the scenery's share (`ObjectHits`), the holes and the sounds the next frame.
 
 Not here: m03_b's own fire sound `h_f9abd4cf` (the weapon's `h_e33f08b8`; in a library, unlike e05's, but the routine
-that plays it isn't found, Turrets 3: FUN_002326e0 looks like a rumble), characters attacking these turrets (#540), a
-pickup knocked by a turret's ray.
+that plays it isn't found, Turrets 3: FUN_002326e0 looks like a rumble), a pickup knocked by a turret's ray
+(characters attacking these turrets: Turrets 8, #540).
+
+### Turrets 8: the AI fights a turret (#540)
+
+`src/bin/play_turret_contacts.rs`, with the pair table's muzzle bit (`play_turret_ai.rs`: `Pair::muzzle`, `muzzle_to`,
+`pair_bits`, the table renewed during a player's session too), the turret's sphere (`Turrets::sphere`), the sensor's
+turret contacts and the brains' goal (`play_brain.rs`: `Sensor::turrets`, `Command::allow_combat`, `turret_goal`), the
+squad's goal and watch rows (`play_orders.rs` `think`, `watch`) and the hit's floor (`play_squad_hit.rs`). **An AI
+character, a squad member or an enemy, takes a hostile turret within 50 m whose sight ray is clear as a contact of a
+kind of its own (5), is allowed to fire, and answers the event it posts, EVT_TURRET, with GOAL_ATTACK_GUARD: it stands,
+turns to the turret and fires at its middle until the turret breaks.** take24 (todo/233-campaign-turrets: Hawk and
+Brutus stop as they cross 50 m from e05's turret and shoot it dead from about 47 m) is the reference. Read from
+`default.xbe` (each function has a row in the [code map](../code-map/README.md): ai.md's FUN_00044030, FUN_000435f0,
+FUN_000447b0, FUN_0003eee0, FUN_0003d8e0, 0x318d0 / FUN_00031b40 and the rows they touch; weapons-and-projectiles.md's
+turret vtable for the world's list; constants.md's 0x3a5348 and 0x3a4f98); the analyst's reading is
+todo/233-campaign-turrets leads2.md §17.3 and §18.6.
+
+**The contact** (the sense step FUN_00044480's turret pass FUN_00044030, for each AI character after its sight scan;
+`sense`):
+* The world keeps a list of its turrets (world+0x88, its head at +0x8c): the turret's add-to-world (vtable +0x9c,
+  0x22a370) joins it and its removal (+0xa0, 0x22a3f0) leaves it. The pass walks it for each AI character; the demo
+  takes the list after the turrets' update each frame (`TurretList`: the living turrets in the world, with the pair
+  table's bits for them) and the characters read it the frame after, as the game's table is renewed before the
+  objects' updates.
+* **Hostile** is the team table's (0x3ffd80, [the character's team x 10 + turret+0x1c0]; a team of -1 is hostile to
+  nobody). One that isn't, and is a contact, is forgotten (FUN_0003eee0) and the events about it dropped
+  (FUN_0003d8e0): a turret that changes sides stops being a contact at the next step.
+* **Within 50 m**: the squared 3D distance from the character's root node (vtable +0x40, the hips) to the turret's
+  placement origin under 2500 (0x3a5348, compared at 0x43665: 50 m exactly is out). A turret not yet a contact
+  becomes one (FUN_00039880 with kind 5) only when the pair table's ray bit for the two is set: the sight ray between
+  the character's head and the turret's muzzle 0 that Turrets 6's table tests.
+* Then its perception record (FUN_00043000 with kind 5): in reach is the sensor's sight distance x 1.15 (the turret
+  being a contact) from the eye to the origin; not refused is out of reach or inside the field of view; the pair's
+  ray bit and the character's own muzzle bit are read in reach only. The entry's bit 5 (seen) is "not refused and the
+  ray", bit 3 the ray, bit 4 the muzzle bit.
+* **With the ray bit** the brain's allow_combat (brain+0x464 bit 0) is set, **with no timer**, at every step, and
+  EVT_TURRET (95) is posted about the turret unless one is queued (FUN_000161b0). That test has **no field of view**:
+  a character takes the goal whichever way it faces. A running grant (Squad commands' 10 s) runs on, and its run-out
+  clears the bit until the next step sets it again.
+* **50 m or more**: nothing for a squad brain (brain+0x3c4 bit 8); another brain's +0x794 record is woken
+  (FUN_00055390), a dormancy the demo's brains don't have (not modelled). An entry 50 m or more away keeps the bits its
+  last record gave.
+* The contact walk (FUN_000447b0 -> FUN_00054950) runs the entry's clock: a living turret's entry unseen over 15 s is
+  forgotten. A turret that dies leaves the list and its entry goes (the game's handle goes null when the object is
+  deleted, a frame later; the demo drops it in the frame of the death). **A kind-5 entry with its ray bit counts as an
+  enemy known** (it clears brain+0x3c4 bit 7 as a seen character does): a member hit then posts EVT_DAMAGED, not
+  EVT_DAMAGED_NO_ENEMIES ([hits-and-deaths.md](../squad/hits-and-deaths.md)). The alert state (FUN_00047730) doesn't
+  drop back to 0 while the map holds a kind-5 entry (it counts the whole map), and doesn't rise from 0 on one (that
+  needs an identified character).
+
+**The muzzle bit for a turret** (FUN_00057570 -> FUN_00057360, the character the shooter): after a clear ray test,
+the corridor from the character's gun's muzzle 0 to the turret's bounding sphere's centre (FUN_00022bc0 for a target
+that isn't a character, 0x574eb) and 0.01 m past it (0x3a4f98, added at 0x5752e), meeting the world and any third
+character; clear without a test while its gun is being raised; blocked with no gun. The demo's pair table
+(`play_turret_ai.rs`) keeps it beside the ray's bit, and is renewed whoever runs the turret: the world's table runs
+during a player's session too, where Turrets 6's stood still.
+
+**EVT_TURRET and GOAL_ATTACK_GUARD** (`think`; the goal's start 0x318d0 and its update FUN_00031b40):
+* The name table (0x3bdb98) calls 95 EVT_DEBUG3; personality.xml's note (h_0d1a0224) calls it EVT_TURRET. Its entry
+  draws GOAL_ATTACK_GUARD (14) alone, at priority 18.5 with the decay 86.86, in `default`, h_0bb586cf, GUARD's
+  h_155e52d6, FOLLOW's h_169b2725 and WINGMAN's h_ea20a17d (which each member's own WINGMAN personality inherits:
+  Brutus's h_e2667523, Hawk's h_034f123e) and in the personalities that inherit one of them. **MOVE_OUT's h_0f69b8b2
+  has none**: a member moving out takes no goal, and takes it at its point, where the arrival's mode change to GUARD
+  empties the heap and the next step posts again.
+* 18.5 is over EVT_ENEMY_SEEN's 18: the goal stands over the attack goal, and an event is taken over it only from an
+  entry above it (FUN_0003abe0): a hit's dodge (EVT_DAMAGED 20.2 in FOLLOW and WINGMAN) is, the player's hit's
+  (EVT_DAMAGED_BY_PC 15) isn't (`play_squad_hit.rs`). One EVT_TURRET is kept: FUN_000161b0 refuses a second post
+  about the same turret, and the decay's second pass (FUN_0001b4b0) removes every one-shot event but the front one.
+* **Its target is the event's turret** (the goal record's +0x58), not the target pick's (FUN_0004ab70 and FUN_0004ad00
+  hand over kind-1 entries only).
+* It fails when the target is dead (+0x70 bit 0) or no contact (FUN_000388b0), and for a brain that isn't of a squad
+  type when the turret is beyond its gun's reach (FUN_00023d00, hips to the turret's node: the start posts EVT_DEBUG1
+  and goes on, the update posts it again and fails, 0x31c05-0x31c17).
+* Its look (brain+0x488) is the level unit vector from the root node to the turret's origin, which the view turns to
+  at the sensor's rate (`Sensor::view_rate`, as GOAL_ALERT's look); with no route under way it stands (FUN_0004d970
+  mode 1; it never paths toward the turret) and runs the attack check (FUN_00024f80) at **34 degrees** (0x42080000):
+  reason 0 the skill's hold, 4 the entry's muzzle bit, 5 allow_combat, 9 seen with the ray, 10 a blast gun's least
+  distance (the shot step's for every AI, `missile::lob_holds`), 11 the turret within 34 degrees of the look. The
+  burst gate (6) lets this goal fire always within 60 m (FUN_00024950).
+* **Its aim point is the turret's bounding sphere's centre, with no miss**: FUN_00024f80 gives a character (class 3)
+  FUN_00024c00's miss and anything else FUN_00022bc0's centre (its origin without one) with the miss zeroed
+  (0x253e5-0x25447), and hands the point to the gun (FUN_0022dc60, 0x25480).
+* It ends when the turret dies or the contact goes; a mode change empties the goal stack and the heap (FUN_00018040,
+  `Command::set_mode`, whose stamp the module watches) and the next step posts again.
+
+**Who runs it.** An AI squad member with no brain (`play_orders.rs` `think`, by its mode's personality: Cover Me,
+Fire At Will and Stand Ground answer, Move To doesn't), a following brain unit (before its follow), and a level
+character's brain (`play_brain.rs` `turret_goal`: after its throw, its calls, GOAL_HIDE, GOAL_ALERT and the way home,
+which rank above 18.5 or are taken by `alarm::run` with this goal's 18.5 to beat, and over its fight and calm goals).
+A squad member's dodge asked of it is played first (none in Stand Ground). The controlled character runs none (its
+sensor is cleared every frame).
+
+**Hooks and logs.** `BF_TEST_TURRET_TEAM=<s>,<turret>,<team>[;...]` gives a turret a team at sim time s, the
+takes' trainer poke of turret+0x1c0 (the turret by its object's name: `h_` and the hash, the hash alone, or a name to
+hash): `1,h_e6c32f56,0` puts e05's turret on the squad's side, `-1` on nobody's. `BF_BRAIN_LOG=1` or
+`BF_SIGHT_LOG=1` log the contact made ("brutus: takes turret h_e6c32f56 as a contact (kind 5, FUN_000435f0): 40.36 m
+from its root node to the turret's origin, the pair's ray clear") and forgotten ("it has left the world (dead, or
+taken out)", "its team 0 is no longer hostile to its 0 (FUN_0003eee0); its EVT_TURRET dropped (FUN_0003d8e0)",
+"unseen 15.1 s (FUN_00054950)"), its bits as they change ("seen true (the field of view and the ray), ray true,
+muzzle corridor true"), each EVT_TURRET post ("allow_combat set (no timer), allow 1"; a post its personality refuses
+once), the goal's start ("GOAL_ATTACK_GUARD (14) on turret h_e6c32f56, 40.36 m off (EVT_TURRET at priority 18.5,
+personality h_169b2725, mode FOLLOW)"), a refusal ("has no entry in personality h_0f69b8b2, mode MOVE_OUT: no goal")
+and its end ("its contact is gone ..."), and a mode change dropping the event and the goal. `BF_ORDER_LOG=2`'s rows show
+the goal as `g14ATTACK_GUARD`; `BF_TURRET_LOG=1`'s pair tests say the muzzle bit ("its muzzle corridor to the turret
+clear").
+
+Verified (`BF_MUTE=1 BF_BACKGROUND=1`; on e05 take24's staging, `BF_MAP=e05 BF_CHARACTER=tex BF_TEST_NO_HOSTILES=1
+BF_TEST_HEALTH=99999 BF_TEST_GOTO=42.21,-66.90,42.21,-66.90,47.78
+BF_TEST_WARP="0.1,hawk,-56.51,-57.74,20,35.31;0.1,brutus,-53.15,-61.32,-83,35.24" BF_BRAIN_LOG=1 BF_ORDER_LOG=2
+BF_TURRET_LOG=1 BF_SCENERY_LOG=1`, Tex on the turret's platform and the two following him):
+* **The start's FOLLOW** (600 frames): Brutus takes the turret at 40.36 m (20.60 s) and Hawk at 38.06 m (25.87 s),
+  both by FOLLOW's h_169b2725; they stand, turn and fire, and the turret is destroyed by Hawk at 27.80 s, +600 (1000 x
+  0.6); both goals end and they follow again. The pair rays on their way were blocked by the object 126 until about
+  40 m: the demo's route to Tex isn't take24's (along z about -52), where they turned at the 50 m line. Frames
+  (`BF_VIEW_AT=42.6,50.4,-71.5,-165,4`): the hit sparks on the turret from 22.67 s, its break and debris at 28.00 s.
+* **The 50 m line** (`BF_TEST_ORDER="brutus,guard@0.2;hawk,guard@0.2"`, Brutus warped to (-5.77, -52.11), then at 14 s
+  to (-4.78, -52.25)): at 50.5 m with a clear ray, no contact; at 49.73 m the contact, GUARD's h_155e52d6, allow 0 to
+  1, and fire.
+* **Fire At Will** (`BF_TEST_ORDER=all,fire@0.2`): Brutus at 38.03 m (25.73 s, his h_e2667523), Hawk at 40.70 m
+  (28.40 s, h_034f123e), the turret destroyed at 31.53 s.
+* **Cover Me after Fire At Will** (`all,fire@0.2;all,cover@0.25`, allow 0): the turret's own post allows combat:
+  Brutus at 26.13 s (allow 0 to 1), Hawk at 31.40 s, the turret destroyed at 33.00 s.
+* **Move To** (`brutus,move,-2,-53@0.2`): Brutus makes the contact on the way (46.08 m, 25.73 s; allow_combat set,
+  "no entry in personality h_0f69b8b2, mode MOVE_OUT: no goal"), reaches the point at 26.13 s (GUARD), takes the goal
+  at 26.20 s and hits the turret from 27.80 s.
+* **A side change while the goal runs** (`BF_TEST_TURRET_TEAM="22,h_e6c32f56,0;24.5,h_e6c32f56,1"`): at 22.00 s Brutus
+  forgets it ("its team 0 is no longer hostile to its 0 (FUN_0003eee0); its EVT_TURRET dropped") and the goal ends; at
+  24.53 s, hostile again, he takes it at once (32.13 m: the pair's ray bit kept from its last test) and the goal
+  again; Hawk takes it at 25.80 s and destroys it at 27.47 s.
+* **The enemies** (the same staging with the hostiles, `BF_TEST_TURRET_TEAM=1,h_e6c32f56,0`): two Red Hand brains
+  take it at 32.79 and 32.24 m (13.53 and 13.60 s) by their h_f0330ad7, and one destroys it at 21.33 s.
+* **m03_b's ray turret** (`BF_MAP=m03_b BF_TEST_NO_HOSTILES=1 BF_TEST_HEALTH=99999
+  BF_TEST_GOTO=211.76,-44.17,211.76,-44.17,33.64
+  BF_TEST_WARP="0.1,brutus,206,-46,0,33.64;0.1,hawk,217,-46,0,33.64;0.1,flint,211.76,-49,0,33.64"
+  BF_TEST_ORDER=all,guard@0.3`, 240 frames): Hawk, Brutus and Flint take `h_17ffb9f3` at 12.83, 13.20 and 14.43 m
+  (2.47 to 2.73 s) by GUARD's h_155e52d6; Brutus and Hawk hit it 28 times each in 16 s, 9999 to 9866 HP (the type's
+  9999 hit points: the squad can't win here, by the data); Flint holds fire, Tex standing in his muzzle corridor (the
+  pair test's "muzzle corridor to the turret blocked"). Frames (`BF_VIEW_AT=223,37,-40,90,-10 BF_NO_HUD=1`): Hawk
+  kneeling and firing, the sparks on the turret, its beam on Tex. Warped farther out ((200, -60), (222, -60),
+  (211, -66)), their rays are blocked by the terrain and the object 294 and nobody takes it.
+* **m14_a** (`BF_MAP=m14_a BF_TEST_HEALTH=99999 BF_TEST_GOTO=-128.84,119.01,-129.13,119.07,26.7
+  BF_TEST_WARP="0.1,brutus,-127,121,90,26.7;0.1,hawk,-127,117,90,26.7;0.1,flint,-130.5,117.5,90,26.7"`, FOLLOW, 600
+  frames): the three take `h_ea9b807b` at 5.0 to 8.4 m (2.47 to 2.73 s) and Brutus destroys it at 3.40 s; then Brutus
+  `h_1683dd54` (30.0 m, destroyed at 5.00 s) and the three the doorway's hanging `h_f192d1c1` (destroyed at 5.60 s):
+  three turrets in 5.6 s, +900 each. Flint and Hawk then take `h_e0e929db` (36.9 and 30.7 m), whose ray comes and
+  goes as it slews and whose muzzle corridor a wall (the object 118) blocks: they hold the goal facing it and never
+  fire (to 40 s), as the rules have it (the goal stands, and nothing in it looks for a clear line).
+* **Maps with no turret, and e05 out of reach, are main's** (`tools/capture_diff.py frames` and `state` on f631730's
+  exe and this build): the tutorial (`BF_TEST_GOTO=-15.6,-87.4,-60,-75`, 150 frames), sdm_e34 (`BF_TEST_FIRE=1`, 150),
+  e34 (`BF_TEST_GOTO=-53.56,30.81,-50.69,36.29 BF_TEST_FIRE=1`, 120) and e05 at its start (`BF_TEST_FIRE=1`, 150: the
+  squad about 100 m from the turret): **0 frames differ**, the state lines by entity ids only.
+* `cargo test`: the 50 m range (strict), the record (the bits in reach only, the field of view for seen, the 1.15),
+  the attack check's gates on a turret, a mode change emptying the heap and the goal, the hook's parsing, the hit's
+  floor at 18.5 (`play_squad_hit.rs`) and the pair's muzzle bit (`play_turret_ai.rs`).
+
+What differs from the game, the demo's own:
+* The demo's pair table holds only the characters hostile to the turret's current team (Turrets 6): a pair new after
+  a side change waits for its first test (2.5 s or more), and a pair from before keeps the bits of its last test (the
+  side change above: the contact came back at once on a bit 2.5 s old). The game's table makes the turret's pairs
+  as it joins the world (vtable +0xa4, 0x22a350 -> FUN_00056fe0); whether it holds pairs with its own side isn't
+  traced.
+* The goal's start's call for help (EVT_ALARM_CLOSE_RANGE to the friends within 15 m about its contact's world point,
+  0x31943) isn't made: the demo's calls name a character. An enemy whose gun can't reach the turret takes no goal and
+  posts no EVT_DEBUG1 about it (the game's starts the goal, posts 93 and fails in its first update; 93 draws HIDE in
+  `default`).
+* The fire comes in `ai_fire`'s bursts (0.4 to 1.3 s on, 0.25 to 0.95 s off), the demo's for every goal, where the
+  game's burst gate lets ATTACK_GUARD fire always within 60 m, so the members' fire on a turret can be thinner than
+  the game's. From the first hit to the break on e05: 4.6 to 6.4 s in the runs above (16 to 21 hits), about 5.8 s in
+  take24 (48.4 HP at 9.75 s, gone at 15.56 s).
+* The update's walk of a route under way (brain+0x934, FUN_00026d80 mode 3) and its turn to the brain's own target
+  when the goal record has +0x88 bit 13 (a scripted goal's flag) aren't modelled: the goal stands, as take24's
+  members did, and ends with its turret.
+* A Stand Ground member keeps the kneel it had: the goal's start and update don't touch the crouch (a guess that the
+  game's keeps it too).
+* A member in the goal doesn't step out of the player's line of fire: the demo's lane step (`squad_ai`, its stand-in
+  for EVT_SHOT_BLOCKED_BY_FRIEND's GOAL_REPOSITION) is the follow's, and FOLLOW's and WINGMAN's entries for it (20.1,
+  20.3) rank over 18.5, so the game's would step aside.
+* The aim at the sphere's centre is the model's sphere over its posed parts (`Turrets::sphere`), the game's
+  FUN_00022bc0 through vtable +0xac (0x158ca0); how far the two differ isn't measured.
+* No take films a turret's contact made or lost but take24's two members: the numbers above are the code's.
+
+Not here: the wake beyond 50 m (FUN_00055390); EVT_DEBUG1 (93) about a turret; EVT_TURRET and the goal in the summary
+of the heap that the scripts' event filters read (`play_event_filter.rs` `Heap`, `play_brain.rs` `note_heap`: a scripted
+goal's exit test or an event-trigger's filter doesn't see the 18.5); a turret's own reply to being shot (its AI picks by
+distance alone).
