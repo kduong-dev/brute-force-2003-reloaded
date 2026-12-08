@@ -1352,8 +1352,10 @@ pub fn fire_gate(m: &mut Player, seen: Option<(usize, f32)>, target: Option<Vec3
 
 /// Whether `u`'s brain knows an enemy (brain+0x3c4 bit 7 clear; false without a brain):
 /// play_enemies.rs's damage path posts EVT_DAMAGE_LIGHT / HEAVY then, else
-/// EVT_DAMAGED_NO_ENEMIES. The contact walk (FUN_000447b0) clears the bit for a kind-1 entry, and
-/// for a kind-5 one, a turret, with its ray bit (+0x80 bit 3, #540: `TurretSense::enemy_known`).
+/// EVT_DAMAGED_NO_ENEMIES; `attacked` reads it for the rest of the handler (a near miss taken as
+/// EVT_SHOT_AT, the walk home after a fight begun with none known). The contact walk (FUN_000447b0)
+/// clears the bit for a kind-1 entry, and for a kind-5 one, a turret, with its ray bit (+0x80 bit 3,
+/// #540: `TurretSense::enemy_known`).
 pub fn knows_enemy(u: &Player) -> bool {
     u.brain.is_some() && (!u.sensor.contacts.is_empty() || u.sensor.turrets.enemy_known())
 }
@@ -1660,8 +1662,9 @@ const H_HOME_RADIUS: u32 = 0xF63B_86A2;
 const H_HOME_HEIGHT: u32 = 0x062F_BAF0;
 
 /// `u` was hit by `by` (`hit`), or a shot of `by`'s passed close, the player's or an AI's (play.rs
-/// `update_player`). With an enemy known a hit tells it the shooter (the damage handler's own
-/// registration, 0x3ea02) and a near miss doesn't. With none known the hit posts
+/// `update_player`). With an enemy known (a brain's brain+0x3c4 bit 7 clear, `knows_enemy`: a
+/// contact, or a turret contact whose ray is clear, #540) a hit tells it the shooter (the damage
+/// handler's own registration, 0x3ea02) and a near miss doesn't. With none known the hit posts
 /// EVT_DAMAGED_NO_ENEMIES (30) and the near miss EVT_SHOT_AT_NO_ENEMIES (87), whose EVT_USER1 quick
 /// goal would add the shooter, but their EVT_USER2 (100) or EVT_USER9 (99) is the queue's front and
 /// USER1, a one-shot, goes untaken (#389's review). The demo's stand-in: its next sense step makes
@@ -1681,6 +1684,7 @@ pub fn attacked(u: &mut Player, by: Who, hit: bool) {
         return;
     }
     let me = u.who();
+    // (a brainless AI knows an enemy by its sensor's contacts; a brain by brain+0x3c4 bit 7, below)
     let knows = !u.sensor.contacts.is_empty();
     // (a near miss is the message EVT_SHOT_AT, which the brain's handler relays to the event-triggers listening to the
     // character first, 0x3dd57-0x3dd80: #450. A hit's EVT_DAMAGED is relayed where the damage handler runs, play_enemies.rs
@@ -1702,6 +1706,8 @@ pub fn attacked(u: &mut Player, by: Who, hit: bool) {
         }
         return;
     }
+    // (the bit the damage handler reads, as play_enemies.rs `damaged` has it: a turret contact with its ray counts, #540)
+    let knows = knows_enemy(u);
     let Some(mut b) = u.brain.take() else { return };
     // (the cover goal's hook first, FUN_000313e0 at the head of the message handler 0x3dce0: the
     // hit counted as EVT_DAMAGED, the near miss as EVT_SHOT_AT, which the hook keeps; #384. Not kept,

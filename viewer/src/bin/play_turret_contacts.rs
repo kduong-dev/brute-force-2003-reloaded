@@ -39,8 +39,9 @@
 //!    away keeps the bits its last record gave (FUN_00043000 isn't called there).
 //!  - An entry goes when its turret leaves the list (its death, a destroyer-trigger): the game's handle goes null
 //!    when the object is deleted (FUN_00054950's first test), and ATTACK_GUARD fails on a dead target at once; the
-//!    demo drops both in the frame the turret dies (the game's dead turret stays on its list for a frame, until it
-//!    leaves the world).
+//!    demo drops the entry, an EVT_TURRET queued about it and the goal at the first step after the turret dies (the
+//!    game's dead turret stays on its list for a frame, until it leaves the world; its event would draw a goal whose
+//!    update fails at once).
 //!
 //! **EVT_TURRET and ATTACK_GUARD** (`think`). The name table (0x3bdb98) calls 95 EVT_DEBUG3; the data's note
 //! (personality.xml, h_0d1a0224) calls it EVT_TURRET. Its entry draws GOAL_ATTACK_GUARD (14) at priority 18.5 with
@@ -88,10 +89,13 @@
 //! beyond 50 m; whether a kneeling Stand Ground member gets up (the goal's start and update don't touch the crouch:
 //! it keeps the one it had, the demo's guess).
 //!
-//! Test hooks: BF_TEST_TURRET_TEAM=<s>,<turret>,<team>[;...] gives a turret a team at sim time s (the takes' poke
-//! of turret+0x1c0; the turret by its object's name, h_ and the hash, or the hash alone); BF_BRAIN_LOG or
-//! BF_SIGHT_LOG log the contacts made and forgotten, their bits as they change, each EVT_TURRET posted and the
-//! goal's start and end; BF_ORDER_LOG=2's rows show the goal as g14; BF_TURRET_LOG=1's pair tests the muzzle bit.
+//! Test hooks: BF_TEST_TURRET_SIDE=<s>,<turret>,<team>[;...] gives a turret a team at sim time s (the takes' poke
+//! of turret+0x1c0; the turret by its object's name, h_ and the hash, or the hash alone; an entry that doesn't
+//! parse is said and left out; #478's BF_TEST_TURRET_TEAM=<team> is the team a turret is put on as the player takes
+//! it); BF_BRAIN_LOG or BF_SIGHT_LOG log the contacts made and forgotten, their bits as they change, each EVT_TURRET
+//! posted and the goal's start and end; BF_ORDER_LOG=2's rows (g14) and BF_GOAL_WATCH's (the goal, the turret and
+//! how far as its target) show the goal while it has the character's frame; BF_TURRET_LOG=1's pair tests the muzzle
+//! bit.
 
 use std::collections::HashMap;
 
@@ -214,6 +218,10 @@ pub struct TurretSense {
     /// reach: the post is made again every step (the refused event doesn't last), and the log says it and the refusal
     /// once, until a goal starts or a mode change
     unanswered: Option<usize>,
+    /// whether the goal had the character's frame this step (`think` ran it; each step's `sense` clears it first): a
+    /// goal over it (a call's, GOAL_ALERT's, a dodge's, a scripted one) takes the frame, and the watch rows show that
+    /// one (`watch_target`)
+    ran: bool,
 }
 
 impl TurretSense {
@@ -238,11 +246,6 @@ impl TurretSense {
     /// 3), as a seen and identified character does.
     pub fn enemy_known(&self) -> bool {
         self.contacts.iter().any(|c| c.ray)
-    }
-
-    /// The turret the goal attacks, if it runs (the watch rows').
-    fn target(&self) -> Option<usize> {
-        self.goal.map(|g| g.object)
     }
 
     /// A new mode-change stamp `joined` empties the event heap and the goal stack (see `epoch`): true when there was
@@ -272,9 +275,21 @@ pub(super) fn goal_priority(u: &Player) -> Option<f32> {
     u.sensor.turrets.goal.map(|g| g.priority)
 }
 
-/// The goal for BF_ORDER_LOG=2's rows (play_orders.rs `watch`, in place of the mode's base goal): 14 while it runs.
+/// The goal for BF_ORDER_LOG=2's rows (play_orders.rs `watch`, in place of the mode's base goal): 14 while it has the
+/// character's frame (`watch_target`).
 pub(super) fn watch_goal(u: &Player) -> Option<(i64, &'static str)> {
-    u.sensor.turrets.target().map(|_| (goals::GOAL_ATTACK_GUARD, "ATTACK_GUARD"))
+    watch_target(u).map(|_| (goals::GOAL_ATTACK_GUARD, "ATTACK_GUARD"))
+}
+
+/// The turret the goal attacks while it has the character's frame (`TurretSense::ran`), its object's name, and how
+/// far it is (m, from the character's root node to the turret's origin, the goal's own measure): BF_GOAL_WATCH's goal
+/// and target (play_goals.rs `watch`) and BF_ORDER_LOG=2's goal (`watch_goal`). None while it doesn't run, or while a
+/// goal over it has the frame.
+pub(super) fn watch_target(u: &Player) -> Option<(u32, f32)> {
+    let s = &u.sensor.turrets;
+    let g = s.goal.filter(|_| s.ran)?;
+    let c = s.contacts.iter().find(|c| c.object == g.object)?;
+    Some((g.name, missile::root_point(u).distance(c.origin)))
 }
 
 /// The priority a call for help has to beat for `u`'s brain (personality `personality`) because of a turret
@@ -367,14 +382,22 @@ pub(super) fn sense(m: &mut Player, list: &TurretList, dt: f32) {
     let now = m.sim_time;
     let who = if log { name_of(m, None) } else { String::new() };
     let mut s = std::mem::take(&mut m.sensor.turrets);
+    // (the goal hasn't had this step's frame yet: `think` says when it does)
+    s.ran = false;
     if s.renew(m.command.joined) && log {
         println!("t={now:.2} {who}: a mode change empties its goal stack and event heap (FUN_00018040): EVT_TURRET and ATTACK_GUARD dropped");
     }
-    // (an entry whose turret has left the list: dead, or taken out of the world)
+    // (an entry whose turret has left the list: dead, or taken out of the world. An EVT_TURRET about it goes with it: the
+    // goal it drew would find its target dead and no contact and fail at once, and the pop would take the event,
+    // FUN_000230d0)
     s.contacts.retain(|c| {
         let on = list.turrets.iter().any(|t| t.object == c.object);
-        if !on && log {
-            println!("t={now:.2} {who}: forgets turret h_{:08x} (its kind-5 contact): it has left the world (dead, or taken out)", c.name);
+        if !on {
+            let dropped = s.queued.take_if(|q| *q == c.object).is_some();
+            if log {
+                println!("t={now:.2} {who}: forgets turret h_{:08x} (its kind-5 contact): it has left the world (dead, or taken out){}", c.name,
+                         if dropped { "; its EVT_TURRET dropped" } else { "" });
+            }
         }
         on
     });
@@ -536,6 +559,7 @@ pub(super) fn think(m: &mut Player, personality: u32, game: &Game, squad_type: b
     match act {
         Some((g, fire)) => {
             s.goal = Some(g);
+            s.ran = true;
             m.sensor.turrets = s;
             Some(Act { started, yaw: g.view, fire })
         }
@@ -544,6 +568,7 @@ pub(super) fn think(m: &mut Player, personality: u32, game: &Game, squad_type: b
             if s.goal.take().is_some() {
                 s.queued = None;
             }
+            s.ran = false;
             m.sensor.turrets = s;
             None
         }
@@ -579,8 +604,9 @@ fn attack_check(c: &Contact, holds: bool, allowed: bool, look: Vec3, at: Vec3) -
 /// characters), personality `personality`: the goal's frame (`think`) played as the squad's AI plays its own
 /// (play_orders.rs `guard`, play.rs `squad_ai`): a dodge asked of it played first (none in Stand Ground, as `guard`
 /// drops them), else it stands, faces and looks the look's way with the gun up (the attack check raises it before
-/// its reasons 4 to 11, 0x2509c: `hold_up`), and fires at the turret when the check passes (`ai_fire`: the target's
-/// point, its burst timing). True while the goal runs. `label`: a following brain unit's, for the log.
+/// its reasons 4 to 11, 0x2509c: `hold_up`; not while its skill holds fire, reason 0, which refuses before the
+/// raise, 0x2507a), and fires at the turret when the check passes (`ai_fire`: the target's point, its burst timing).
+/// True while the goal runs. `label`: a following brain unit's, for the log.
 pub(super) fn squad_goal(m: &mut Player, personality: u32, game: &Game, label: Option<&str>, dt: f32) -> bool {
     let squad_type = game.character_type(m.kind).is_some_and(|t| t.player_type);
     let Some(act) = think(m, personality, game, squad_type, label, dt) else { return false };
@@ -606,7 +632,7 @@ pub(super) fn squad_goal(m: &mut Player, personality: u32, game: &Game, label: O
     m.cam_pitch = 0.0;
     m.face_yaw = Some(act.yaw);
     m.aim = true;
-    if act.fire.is_none() {
+    if act.fire.is_none() && !skills::holds_fire(m) {
         hold_up(m);
     }
     ai_fire(m, act.fire, dt);
@@ -617,19 +643,20 @@ pub(super) fn squad_goal(m: &mut Player, personality: u32, game: &Game, label: O
     true
 }
 
-/// BF_TEST_TURRET_TEAM's entries: at sim time `at` (the controlled character's), the turret named `name` (its object's
+/// BF_TEST_TURRET_SIDE's entries: at sim time `at` (the controlled character's), the turret named `name` (its object's
 /// name) is given team `team`.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct TeamSet {
+struct SideSet {
     at: f32,
     name: u32,
     team: i64,
 }
 
-/// BF_TEST_TURRET_TEAM=<s>,<turret>,<team>[;...]: the turret by its object's name, `h_` and its hash in hex, the
-/// hash alone, or a name to hash; a malformed entry is left out.
-fn parse_team(v: &str) -> Vec<TeamSet> {
-    v.split(';').filter_map(|e| {
+/// BF_TEST_TURRET_SIDE=<s>,<turret>,<team>[;...]: its entries, and those that don't parse (the hook says them and
+/// leaves them out; an empty one, a trailing `;`'s, is nothing). The turret by its object's name: `h_` and its hash in
+/// hex, the hash alone, or a name to hash; the team a whole number (-1: hostile to nobody).
+fn parse_side(v: &str) -> (Vec<SideSet>, Vec<&str>) {
+    let entry = |e: &str| {
         let f: Vec<&str> = e.split(',').map(str::trim).collect();
         if f.len() != 3 {
             return None;
@@ -637,33 +664,49 @@ fn parse_team(v: &str) -> Vec<TeamSet> {
         let at = f[0].parse().ok()?;
         let n = f[1].trim_start_matches("h_");
         let name = if n.len() == 8 && n.chars().all(|c| c.is_ascii_hexdigit()) { u32::from_str_radix(n, 16).ok()? } else { bf_viewer::bf::hash::h(f[1]) };
-        Some(TeamSet { at, name, team: f[2].parse().ok()? })
-    }).collect()
+        Some(SideSet { at, name, team: f[2].parse().ok()? })
+    };
+    let (mut sets, mut bad) = (vec![], vec![]);
+    for e in v.split(';').map(str::trim).filter(|e| !e.is_empty()) {
+        match entry(e) {
+            Some(s) => sets.push(s),
+            None => bad.push(e),
+        }
+    }
+    (sets, bad)
 }
 
-/// The BF_TEST_TURRET_TEAM hook (see `parse_team`): each entry once, when its time has come, before the take-over and
-/// the turrets' AI read the team this frame (the takes' trainer poke of turret+0x1c0).
-fn test_team(player: Res<Player>, mut list: Query<&mut Turret>, mut sets: Local<Option<Vec<(TeamSet, bool)>>>) {
-    let sets = sets.get_or_insert_with(|| std::env::var("BF_TEST_TURRET_TEAM").map_or(vec![], |v| parse_team(&v).into_iter().map(|s| (s, false)).collect()));
+/// The BF_TEST_TURRET_SIDE hook (see `parse_side`): each entry once, when its time has come, before the take-over and
+/// the turrets' AI read the team this frame (the takes' trainer poke of turret+0x1c0). Its own name: #478's
+/// BF_TEST_TURRET_TEAM=<team> is the team a turret is put on as the player takes it (play_turret_hud.rs `test_team`).
+fn test_side(player: Res<Player>, mut list: Query<&mut Turret>, mut sets: Local<Option<Vec<(SideSet, bool)>>>) {
+    let sets = sets.get_or_insert_with(|| {
+        let Ok(v) = std::env::var("BF_TEST_TURRET_SIDE") else { return vec![] };
+        let (sets, bad) = parse_side(&v);
+        for e in bad {
+            println!("BF_TEST_TURRET_SIDE: \"{e}\" isn't <s>,<turret>,<team> (a time, a turret's name or h_ and its hash, a whole team number): left out");
+        }
+        sets.into_iter().map(|s| (s, false)).collect()
+    });
     for (set, done) in sets.iter_mut().filter(|(s, done)| !done && player.sim_time >= s.at) {
         *done = true;
         let mut found = false;
         for mut t in list.iter_mut().filter(|t| t.name == set.name) {
-            println!("t={:.2} BF_TEST_TURRET_TEAM: turret h_{:08x} team {} -> {}", player.sim_time, t.name, t.team, set.team);
+            println!("t={:.2} BF_TEST_TURRET_SIDE: turret h_{:08x} team {} -> {}", player.sim_time, t.name, t.team, set.team);
             t.team = set.team;
             found = true;
         }
         if !found {
-            println!("t={:.2} BF_TEST_TURRET_TEAM: no turret named h_{:08x}", player.sim_time, set.name);
+            println!("t={:.2} BF_TEST_TURRET_SIDE: no turret named h_{:08x}", player.sim_time, set.name);
         }
     }
 }
 
 /// The turret list after the turrets' update, in their schedule (`TurretUpdate`), in every state (on leaving a map the
-/// list empties with its turrets: the next one's first frame reads no stale turret); the team hook before the take-over.
+/// list empties with its turrets: the next one's first frame reads no stale turret); the side hook before the take-over.
 pub fn plugin(app: &mut App) {
     app.init_resource::<TurretList>()
-        .add_systems(TurretUpdate, (list.after(turrets::pose_turrets), test_team.before(super::turret_control::control).run_if(in_state(AppState::Playing))));
+        .add_systems(TurretUpdate, (list.after(turrets::pose_turrets), test_side.before(super::turret_control::control).run_if(in_state(AppState::Playing))));
 }
 
 #[cfg(test)]
@@ -723,18 +766,22 @@ mod tests {
     fn a_mode_change_empties_the_heap_and_the_stack() {
         let c = Contact { object: 3, name: 0, origin: Vec3::ZERO, centre: Vec3::ZERO, seen: true, ray: true, line: true, unseen: 0.0 };
         let mut s = TurretSense { contacts: vec![c], queued: Some(3), goal: Some(Goal { object: 3, name: 0, view: 0.0, priority: 18.5 }), epoch: 4,
-                                  unanswered: Some(3) };
+                                  unanswered: Some(3), ran: false };
         assert!(!s.renew(4));
         assert!(s.renew(5));
         assert_eq!((s.queued, s.goal, s.unanswered, s.contacts.len()), (None, None, None, 1));
         assert!(s.enemy_known());
     }
 
-    /// The hook's entries: by `h_` and the hash, the hash alone or a name; a short entry is left out.
+    /// The hook's entries: by `h_` and the hash, the hash alone or a name; a short entry, or one whose time or team isn't
+    /// a number (#478's `<team>` alone among them), is left out and returned to be said; an empty one is nothing.
     #[test]
-    fn the_team_hook_parses() {
-        let sets = parse_team("10,h_e6c32f56,0; 12.5,E6C32F56,1;3,x");
-        assert_eq!(sets, vec![TeamSet { at: 10.0, name: 0xe6c3_2f56, team: 0 }, TeamSet { at: 12.5, name: 0xe6c3_2f56, team: 1 }]);
-        assert_eq!(parse_team("1,turret,-1")[0].name, bf_viewer::bf::hash::h("turret"));
+    fn the_side_hook_parses() {
+        let (sets, bad) = parse_side("10,h_e6c32f56,0; 12.5,E6C32F56,1;3,x;");
+        assert_eq!(sets, vec![SideSet { at: 10.0, name: 0xe6c3_2f56, team: 0 }, SideSet { at: 12.5, name: 0xe6c3_2f56, team: 1 }]);
+        assert_eq!(bad, vec!["3,x"]);
+        assert_eq!(parse_side("1,turret,-1").0[0].name, bf_viewer::bf::hash::h("turret"));
+        assert_eq!(parse_side("0"), (vec![], vec!["0"]));
+        assert_eq!(parse_side("a,h_e6c32f56,0; 1,h_e6c32f56,one").1, vec!["a,h_e6c32f56,0", "1,h_e6c32f56,one"]);
     }
 }

@@ -92,10 +92,12 @@
 //! Test hooks: BF_TURRET_LOG=1 logs the HUD made and its fade-out starting, =2 its alpha and the
 //! rings' smoothed sticks every frame; BF_TEST_TURRET_TEAM=<team> puts the turret on that team as the
 //! player takes it over, so the squad's team (0) shows line 2 hidden for Hawk (the game's turrets are
-//! on another team at the take-over, and Y isn't built yet); BF_TEST_TURRET_HUD=<rings>[,<motion>
-//! [,<bypass>]] makes the HUD with that many rings, with or without their motion, for a body with or
-//! without System Bypass (the Shrike turrets' HUD, 1 ring and none, and "to self-destruct": m09's
-//! consoles aren't reachable in the demo yet, and e05's only user is Hawk); the existing hooks
+//! on another team at the take-over, and Y isn't built yet; a value that isn't a number is said, and a
+//! turret's team at a sim time is play_turret_contacts.rs's BF_TEST_TURRET_SIDE);
+//! BF_TEST_TURRET_HUD=<rings>[,<motion>[,<bypass>]] makes the HUD with that many rings, with or
+//! without their motion, for a body with or without System Bypass (the Shrike turrets' HUD, 1 ring
+//! and none, and "to self-destruct": m09's consoles aren't reachable in the demo yet, and e05's only
+//! user is Hawk); the existing hooks
 //! (BF_TEST_RSTICK, BF_TEST_LSTICK, BF_TEST_MOUSE, BF_TEST_MOUSE_EVERY and BF_TEST_MOUSE_WINDOW
 //! (play_turret_gun.rs: the mouse's move, for the rings' follow, as a slower mouse, and over another
 //! window), BF_TEST_VB, BF_TEST_HIT, BF_NO_HUD: turrets.md) drive the rest.
@@ -357,9 +359,15 @@ pub fn plugin(app: &mut App) {
 }
 
 /// BF_TEST_TURRET_TEAM (see the module notes): the team the turret is put on as the player takes it
-/// over, read with each take-over. None when it's not set or isn't a number.
+/// over, read with each take-over. None when it's not set or isn't a number, which it says (#540's
+/// BF_TEST_TURRET_SIDE=<s>,<turret>,<team> is the hook that gives a turret a team at a time).
 pub fn test_team() -> Option<i64> {
-    std::env::var("BF_TEST_TURRET_TEAM").ok().and_then(|v| v.trim().parse().ok())
+    let v = std::env::var("BF_TEST_TURRET_TEAM").ok()?;
+    let team = v.trim().parse().ok();
+    if team.is_none() {
+        println!("BF_TEST_TURRET_TEAM={v} isn't a team number: left out (a turret's team at a sim time is BF_TEST_TURRET_SIDE=<s>,<turret>,<team>)");
+    }
+    team
 }
 
 /// BF_TEST_TURRET_HUD=<rings>[,<motion 0|1>[,<bypass 0|1>]] (see the module notes): the ring count, the

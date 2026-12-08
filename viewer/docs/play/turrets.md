@@ -847,7 +847,8 @@ Test hooks (the times are the controlled character's sim time, s; the others are
 * `BF_TURRET_LOG=1` also logs the HUD made (the rings, the line widths and places) and its fade-out
   starting; `=2` its alpha, byte and smoothed sticks every frame.
 * `BF_TEST_TURRET_TEAM=<team>` puts the turret on that team as the player takes it over (the kept team
-  too), to see line 2 hidden for Hawk with `0`.
+  too), to see line 2 hidden for Hawk with `0`; a value that isn't a whole number is said at the take-over
+  and left out (#540). A turret's team at a sim time is Turrets 8's `BF_TEST_TURRET_SIDE`.
 * `BF_TEST_TURRET_HUD=<rings>[,<motion 0|1>[,<bypass 0|1>]]` makes the HUD with that many rings, with
   or without their motion, for a body with or without System Bypass: the Shrike turrets' (`1,0`) and
   the self-destruct line (`3,1,0`: the human turret's rings and motion) on e05, where the only user is
@@ -1485,11 +1486,15 @@ todo/233-campaign-turrets leads2.md §17.3 and §18.6.
   last record gave.
 * The contact walk (FUN_000447b0 -> FUN_00054950) runs the entry's clock: a living turret's entry unseen over 15 s is
   forgotten. A turret that dies leaves the list and its entry goes (the game's handle goes null when the object is
-  deleted, a frame later; the demo drops it in the frame of the death). **A kind-5 entry with its ray bit counts as an
-  enemy known** (it clears brain+0x3c4 bit 7 as a seen character does): a member hit then posts EVT_DAMAGED, not
-  EVT_DAMAGED_NO_ENEMIES ([hits-and-deaths.md](../squad/hits-and-deaths.md)). The alert state (FUN_00047730) doesn't
-  drop back to 0 while the map holds a kind-5 entry (it counts the whole map), and doesn't rise from 0 on one (that
-  needs an identified character).
+  deleted, a frame later; the demo drops it in the frame of the death), and an EVT_TURRET queued about it with it.
+  **A kind-5 entry with its ray bit counts as an enemy known** (it clears brain+0x3c4 bit 7 as a seen character does:
+  `brain::knows_enemy`). In the demo that reaches a level character's brain: hit while such a turret is its only
+  contact, it posts EVT_DAMAGE_LIGHT or _HEAVY, not EVT_DAMAGED_NO_ENEMIES (play_enemies.rs `damaged`,
+  [enemies.md](../enemies.md)), and the rest of the handler takes it as knowing an enemy too (`brain::attacked`: a
+  near miss is EVT_SHOT_AT for its goal machine and tells it nobody, a hit doesn't send it home after). The squad's
+  hit reactions (`play_squad_hit.rs`) don't change: their EVT_DAMAGED needs the attacker itself to be a contact. The
+  alert state (FUN_00047730) doesn't drop back to 0 while the map holds a kind-5 entry (it counts the whole map), and
+  doesn't rise from 0 on one (that needs an identified character).
 
 **The muzzle bit for a turret** (FUN_00057570 -> FUN_00057360, the character the shooter): after a clear ray test,
 the corridor from the character's gun's muzzle 0 to the turret's bounding sphere's centre (FUN_00022bc0 for a target
@@ -1530,12 +1535,16 @@ during a player's session too, where Turrets 6's stood still.
 Fire At Will and Stand Ground answer, Move To doesn't), a following brain unit (before its follow), and a level
 character's brain (`play_brain.rs` `turret_goal`: after its throw, its calls, GOAL_HIDE, GOAL_ALERT and the way home,
 which rank above 18.5 or are taken by `alarm::run` with this goal's 18.5 to beat, and over its fight and calm goals).
-A squad member's dodge asked of it is played first (none in Stand Ground). The controlled character runs none (its
-sensor is cleared every frame).
+A squad member's dodge asked of it is played first (none in Stand Ground); else it holds its gun up, as the attack
+check raises it before reasons 4 to 11 (0x2509c), but not while its skill holds fire (reason 0 refuses first,
+0x2507a: a stealthed Hawk). The controlled character runs none (its sensor is cleared every frame).
 
-**Hooks and logs.** `BF_TEST_TURRET_TEAM=<s>,<turret>,<team>[;...]` gives a turret a team at sim time s, the
+**Hooks and logs.** `BF_TEST_TURRET_SIDE=<s>,<turret>,<team>[;...]` gives a turret a team at sim time s, the
 takes' trainer poke of turret+0x1c0 (the turret by its object's name: `h_` and the hash, the hash alone, or a name to
-hash): `1,h_e6c32f56,0` puts e05's turret on the squad's side, `-1` on nobody's. `BF_BRAIN_LOG=1` or
+hash): `1,h_e6c32f56,0` puts e05's turret on the squad's side, `-1` on nobody's. An entry that doesn't parse is said
+(`BF_TEST_TURRET_SIDE: "3,x" isn't <s>,<turret>,<team> ...: left out`) and left out. It isn't Turrets 4's
+`BF_TEST_TURRET_TEAM=<team>`, the team a turret is put on as the player takes it, which now says a value that isn't a
+number in the same way. `BF_BRAIN_LOG=1` or
 `BF_SIGHT_LOG=1` log the contact made ("brutus: takes turret h_e6c32f56 as a contact (kind 5, FUN_000435f0): 40.36 m
 from its root node to the turret's origin, the pair's ray clear") and forgotten ("it has left the world (dead, or
 taken out)", "its team 0 is no longer hostile to its 0 (FUN_0003eee0); its EVT_TURRET dropped (FUN_0003d8e0)",
@@ -1543,9 +1552,12 @@ taken out)", "its team 0 is no longer hostile to its 0 (FUN_0003eee0); its EVT_T
 muzzle corridor true"), each EVT_TURRET post ("allow_combat set (no timer), allow 1"; a post its personality refuses
 once), the goal's start ("GOAL_ATTACK_GUARD (14) on turret h_e6c32f56, 40.36 m off (EVT_TURRET at priority 18.5,
 personality h_169b2725, mode FOLLOW)"), a refusal ("has no entry in personality h_0f69b8b2, mode MOVE_OUT: no goal")
-and its end ("its contact is gone ..."), and a mode change dropping the event and the goal. `BF_ORDER_LOG=2`'s rows show
-the goal as `g14ATTACK_GUARD`; `BF_TURRET_LOG=1`'s pair tests say the muzzle bit ("its muzzle corridor to the turret
-clear").
+and its end ("its contact is gone ..."), and a mode change dropping the event and the goal. While the goal has the
+character's frame (not while a goal over it runs: a call's, GOAL_ALERT's, a dodge's, a scripted one),
+`BF_ORDER_LOG=2`'s rows show it as `g14ATTACK_GUARD` and `BF_GOAL_WATCH=<s>`'s rows (the level characters) as
+`ATTACK_GUARD (a turret, EVT_TURRET)` with `target turret h_e6c32f56 32.8 m` (the turret, from the root node to its
+origin; `play_turret_contacts.rs` `watch_target`). `BF_TURRET_LOG=1`'s pair tests say the muzzle bit ("its muzzle
+corridor to the turret clear").
 
 Verified (`BF_MUTE=1 BF_BACKGROUND=1`; on e05 take24's staging, `BF_MAP=e05 BF_CHARACTER=tex BF_TEST_NO_HOSTILES=1
 BF_TEST_HEALTH=99999 BF_TEST_GOTO=42.21,-66.90,42.21,-66.90,47.78
@@ -1566,12 +1578,21 @@ BF_TURRET_LOG=1 BF_SCENERY_LOG=1`, Tex on the turret's platform and the two foll
 * **Move To** (`brutus,move,-2,-53@0.2`): Brutus makes the contact on the way (46.08 m, 25.73 s; allow_combat set,
   "no entry in personality h_0f69b8b2, mode MOVE_OUT: no goal"), reaches the point at 26.13 s (GUARD), takes the goal
   at 26.20 s and hits the turret from 27.80 s.
-* **A side change while the goal runs** (`BF_TEST_TURRET_TEAM="22,h_e6c32f56,0;24.5,h_e6c32f56,1"`): at 22.00 s Brutus
+* **A side change while the goal runs** (`BF_TEST_TURRET_SIDE="22,h_e6c32f56,0;24.5,h_e6c32f56,1"`): at 22.00 s Brutus
   forgets it ("its team 0 is no longer hostile to its 0 (FUN_0003eee0); its EVT_TURRET dropped") and the goal ends; at
   24.53 s, hostile again, he takes it at once (32.13 m: the pair's ray bit kept from its last test) and the goal
   again; Hawk takes it at 25.80 s and destroys it at 27.47 s.
-* **The enemies** (the same staging with the hostiles, `BF_TEST_TURRET_TEAM=1,h_e6c32f56,0`): two Red Hand brains
-  take it at 32.79 and 32.24 m (13.53 and 13.60 s) by their h_f0330ad7, and one destroys it at 21.33 s.
+* **The enemies** (the same staging with the hostiles, `BF_TEST_TURRET_SIDE=1,h_e6c32f56,0`): two Red Hand brains
+  take it at 32.79 and 32.24 m (13.53 and 13.60 s) by their h_f0330ad7, and one destroys it at 21.33 s. With
+  `BF_GOAL_WATCH=0.1` (450 frames) their rows read `Red Hand: ATTACK_GUARD (a turret, EVT_TURRET) at (14.19, 36.35,
+  -68.10) facing -118 ... target turret h_e6c32f56 32.8 m` and the same at (15.07, 36.35, -68.22) with 32.1 m, from
+  13.67 and 13.73 s to 21.33 s (the watch's clock is the controlled character's, a frame ahead of the brains' log
+  here). The second had been in its attack goal on Tex (`attack ... target Squad(0) 31.8 m` at 13.47 s), which the
+  turret goal stood over; at 21.40 s both are back in it (`attack: crouches`, `attack: stands`, target Squad(3)).
+* **The hooks' messages** (e05, 60 frames): `BF_TEST_TURRET_SIDE="1,h_e6c32f56,0;3,x;;1.5,h_e6c32f56,one"` says
+  `"3,x"` and `"1.5,h_e6c32f56,one"` and leaves them out, and sets the team at 1.00 s; Turrets 4's
+  `BF_TEST_TURRET_TEAM=1,h_e6c32f56,0` with `BF_TEST_TURRET_TAKE=2.0,h_e6c32f56` says at the take-over that it isn't
+  a team number, and the turret keeps its team.
 * **m03_b's ray turret** (`BF_MAP=m03_b BF_TEST_NO_HOSTILES=1 BF_TEST_HEALTH=99999
   BF_TEST_GOTO=211.76,-44.17,211.76,-44.17,33.64
   BF_TEST_WARP="0.1,brutus,206,-46,0,33.64;0.1,hawk,217,-46,0,33.64;0.1,flint,211.76,-49,0,33.64"

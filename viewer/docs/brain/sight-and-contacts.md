@@ -196,9 +196,11 @@ enters the world) and, for each turret:
 
 Its entry runs the contact clock (FUN_00054950: unseen 15 s, a living turret's entry goes) and goes at once when the
 turret leaves the world. **A kind-5 entry with its ray bit counts as an enemy known** (FUN_000447b0 clears brain+0x3c4
-bit 7 for it as for a seen character: `Sensor::knows_enemy`), and the alert state's 1 and 2 don't drop to 0 while one
-is held (FUN_00047730 counts the whole map: `Sensor::alert_step`); it doesn't raise the state from 0, which needs an
-identified character. The target pick (FUN_0004ab70, FUN_0004ad00) hands over kind-1 entries only: a turret is fired at
+bit 7 for it as for a seen character: the free function `brain::knows_enemy`, which a level character's damage path
+reads, play_enemies.rs `damaged`: hit with such a turret its only contact, it posts EVT_DAMAGE_LIGHT or _HEAVY, not
+EVT_DAMAGED_NO_ENEMIES; and the rest of its hit handling, `brain::attacked`), and the alert state's 1 and 2 don't drop
+to 0 while one is held (FUN_00047730 counts the whole map: `Sensor::alert_step`); it doesn't raise the state from 0,
+which needs an identified character. The target pick (FUN_0004ab70, FUN_0004ad00) hands over kind-1 entries only: a turret is fired at
 only through the goal EVT_TURRET draws. `BF_BRAIN_LOG` (and `BF_SIGHT_LOG`) print the contact made, its bits as they
 change, the post and the contact forgotten (play/turrets.md "Turrets 8": its hooks and logs).
 

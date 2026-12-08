@@ -1655,8 +1655,11 @@ fn stand_npc(m: &mut Player) {
 }
 
 /// BF_GOAL_WATCH=<s>: every s seconds of the controlled character's clock, a row for each level
-/// character (with a brain, not following) and each test map NPC set to fight: its goal (`Goals`),
-/// where it is, its own point, its route's entry and length, its target and how far, its pace level.
+/// character (with a brain, not following) and each test map NPC set to fight: its goal (`Goals`, or
+/// EVT_TURRET's GOAL_ATTACK_GUARD on a turret while it has the frame, which isn't one of them: #540,
+/// play_turret_contacts.rs `watch_target`), where it is, its own point, its route's entry and length,
+/// its target and how far (for the turret goal its turret, from the root node to the turret's
+/// origin), its pace level.
 fn watch(player: Res<Player>, squad: Res<Squad>, nav: Res<super::nav::Nav>, mut next: Local<f32>) {
     let Some(every) = std::env::var("BF_GOAL_WATCH").ok().and_then(|v| v.parse::<f32>().ok()).filter(|&v| v > 0.0) else { return };
     let now = player.sim_time;
@@ -1671,11 +1674,15 @@ fn watch(player: Res<Player>, squad: Res<Squad>, nav: Res<super::nav::Nav>, mut 
         }
         let own = m.router.own.point.zip(nav.graph.as_ref()).map_or("-".to_string(), |(p, g)| format!("h_{:08x}", g.nodes[p as usize].name));
         let route = m.router.walker.as_ref().filter(|w| w.walking()).map_or("-".to_string(), |w| format!("{}/{}", w.index, w.entries.len()));
-        let foe = m.goals.foe.map_or("-".to_string(), |(w, d)| format!("{w:?} {d:.1} m"));
+        // (#540: EVT_TURRET's GOAL_ATTACK_GUARD while it has the frame, its target the turret)
+        let turret = turret_contacts::watch_target(m);
+        let goal = if turret.is_some() { "ATTACK_GUARD (a turret, EVT_TURRET)" } else { m.goals.now() };
+        let foe = turret.map_or_else(|| m.goals.foe.map_or("-".to_string(), |(w, d)| format!("{w:?} {d:.1} m")),
+                                     |(name, d)| format!("turret h_{name:08x} {d:.1} m"));
         let motion = m.enemy.motion.map_or("-", |p| enemies::mt_name(p.mt));
         // (the drive's motion, the walk or run a goal's move asks: play_enemies.rs `Drive`)
         let drive = m.enemy.drive.map_or("-", |d| enemies::mt_name(d.mt));
-        println!("watch t={now:.2} {}: {} at ({:.2}, {:.2}, {:.2}) facing {:.0} own {own} route {route} target {foe} pace {} asked {} speed {:.2} motion {motion} drive {drive} alert {}", unit_name(m), m.goals.now(), m.position.x, m.position.y, m.position.z, m.yaw.to_degrees(), m.router.cap, m.router.asked,
+        println!("watch t={now:.2} {}: {} at ({:.2}, {:.2}, {:.2}) facing {:.0} own {own} route {route} target {foe} pace {} asked {} speed {:.2} motion {motion} drive {drive} alert {}", unit_name(m), goal, m.position.x, m.position.y, m.position.z, m.yaw.to_degrees(), m.router.cap, m.router.asked,
                  m.enemy.velocity.length(), m.sensor.alert_state());
     }
 }

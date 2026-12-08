@@ -101,7 +101,9 @@ The game's rule, as the analyst read the brain (`answers.md` Q1, Q2):
   EVT_DAMAGED_NO_ENEMIES instead, whose entry posts EVT_USER2, "Involuntary response":
   KNOCKDOWN 1 : STUN 1 at priority 100. So a dummy reacts to every non-lethal hit, within the
   cooldowns. An NPC set to fight, with a hostile in sight, takes the heavy and light path, as the
-  takes' alerted Shrikes. **"Knows an enemy" for a test-map NPC** (`damaged`'s `knows`, no level brain
+  takes' alerted Shrikes. A level character's brain knows an enemy by its contacts, and since #540 by a
+  hostile turret it holds as a contact with its ray clear (`brain::knows_enemy`,
+  [play/turrets.md](play/turrets.md) "Turrets 8"). **"Knows an enemy" for a test-map NPC** (`damaged`'s `knows`, no level brain
   to carry the game's brain+0x3c4 bit 7): it aims at a hostile this frame (`ai_target`), **or, since #374,
   it is set to fight and its sensor holds a contact** (`Sensor::known`). The second is for a goal that
   holds the aim and fire off while the character still has its enemy in contact: the Supermutant's
