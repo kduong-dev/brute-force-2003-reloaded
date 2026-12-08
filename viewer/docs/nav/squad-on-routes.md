@@ -150,11 +150,13 @@ function is in [code-map.md](../code-map/ai.md), "AI".
   a member asking to move whose distance is its best's to the bit counts as no closer
   (`progress`). The game's characters are never held to the bit (no AI ledge refusal: its routes
   jump down between a jump's points, FUN_000267b0 with bit 12; its physics leaves a body pressed
-  into a wall moving); the demo's AI ledge stop (play.rs `ledge_ahead`) puts one back exactly where
-  it was every frame (since #539 only the part of the move that goes over the edge, when it is
-  30 degrees or more off the edge's normal: [ledge-stop.md](ledge-stop.md)). The tutorial's lava yard: its route from the upper ledge goes from
+  into a wall moving); the demo's AI stop (play.rs: "no floor under it", a liquid that burns, and
+  `ledge_ahead`'s drop) puts one back exactly where it was every frame (for a drop since #539
+  only the part of the move that goes over the edge: [ledge-stop.md](ledge-stop.md)). The
+  tutorial's lava yard: its route from the upper ledge goes from
   h_0656d0f4 (kind 0x1b, y 26.4) to h_03090779 (0x1c, y 16.4), a jump's two points 10 m apart in
-  height, which the demo's marines can't take; held at the edge, they were never stuck and stood
+  height, which the demo's marines can't take; held at the edge (by the "no floor under it" hold,
+  never the drop ahead: #539's tester counted 220, 187, 181 and 198 of them and no slide), they were never stuck and stood
   there for good; now the detour finds no other way down (its search round the three points
   fails, and the re-route plans the same way) and the third stuck puts each on the lower point
   (FUN_000425b0), 12-13 s after it reached the edge, where the game's would have dropped down at

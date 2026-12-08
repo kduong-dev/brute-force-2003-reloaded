@@ -6457,7 +6457,10 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             // liquid). The demo's stand-in for the routes; the game's AI has no refusal of its own.
             // The stop takes back only the part of the move that goes over the edge (#539,
             // `ledge_slide`): a character pushed to the edge of e05's ramp by the one ahead of it
-            // (the game's push, 0x521c0) was held there move after move.
+            // (the game's push, 0x521c0) was held there move after move. Still the demo's stand-in
+            // and not the game's rule (the game's AI would walk off, and the demo has that fall,
+            // `Action::JumpFall` below): without the stop #264's followers walk off m09_a's start
+            // platform again.
             // The probe leaves alone one on a slide-flagged floor or building up a slide there,
             // which the game's slide should take down it (e40's Shrikes at (-12.9, 56.7))
             let who = world::Mover::of(u.controlled);
@@ -6474,9 +6477,10 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             if off || burns || drop {
                 // a drop is a wall to slide along, as a real wall is (`walls`: the game's sweep leaves
                 // a body pressed into one moving along it, FUN_00153810): only the part of the move
-                // that goes over the edge is undone (#539, `ledge_slide`). The rest of the frame's
-                // checks are the slid step's. An `off` or a `burns` hold is the whole move back
-                let slid = if drop { ledge_slide(&a, u.prev_xz, moved, feet) } else { None };
+                // that goes over the edge is undone (#539, `ledge_slide`, which sweeps the slid step
+                // and keeps it only where the other two holds would). An `off` or a `burns` hold is
+                // the whole move back
+                let slid = if drop { ledge_slide(&a, u.prev_xz, moved, feet, who) } else { None };
                 stop_log(u, if off { "no floor under it" } else if burns { "a liquid that burns ahead" } else { "a drop ahead" }, moved, slid);
                 match slid {
                     Some(to) => {
@@ -6782,31 +6786,46 @@ fn ledge_ahead(a: &world::Arena, at: Vec2, dir: Vec2, feet: f32) -> bool {
 }
 
 /// `ledge_slide`'s search of the arc of directions the drop probe refuses round the move: the
-/// move is turned this many degrees at a time (a guess: fine enough that the edge's normal, the
-/// middle of the arc, is within 5 degrees, and the probe it costs is three rays)...
+/// move is turned this many degrees at a time (a guess: the probe it costs is three rays, and a
+/// drop's arc is tens of degrees wide)...
 const LEDGE_SLIDE_STEP: f32 = 10.0;
 /// ...up to this many turns each way (170 degrees: an arc with no end by then is a body on a
-/// point of ground with a drop all round, which is held as before).
+/// point of ground with a drop all round, which is held as before)...
 const LEDGE_SLIDE_TURNS: u32 = 17;
+/// ...and the last turn refused and the first open one are halved on this many times, so each end
+/// of the arc is found to 10 / 2^4 = 0.6 degrees (a guess; each probe is three rays, and only a
+/// stop that slides pays them). The edge's normal is the middle of the arc, and a normal off by
+/// the 10-degree turns' 5 degrees leaves a 45-degree move heading over the edge by about 7% of
+/// itself every frame, a creep that in time reaches the face; at 0.6 degrees it's under 1%.
+const LEDGE_SLIDE_HALVINGS: u32 = 4;
 
-/// The least share of a move that must be along the edge for `ledge_slide` to let it through
-/// (a guess: 0.5, a move 30 degrees or more from the edge's normal). A move closer to the normal
-/// is held, as the stop always did: a slide of a few millimetres a frame, each a nearer step to
-/// the target, would be a new best for the stuck rule (FUN_000426b0, no margin) every frame
-/// and keep it from ever firing, and the stuck rule is what puts the tutorial lava yard's marines,
-/// held at the edge of a jump, on its lower point (#344).
-const LEDGE_SLIDE_MIN: f32 = 0.5;
-
-/// What of a move `moved` (a step on the ground plane, from the place `at`) the AI's drop stop
-/// lets a character make when the move itself goes over a drop (#539): the part along the edge.
-/// `ledge_ahead` refuses a whole arc of directions round the move, since its probes reach
-/// 1.2 m ahead; this finds the arc's two ends, takes its middle for the edge's normal, and
-/// leaves the move's part across that, when that is at least LEDGE_SLIDE_MIN of the move (a move
-/// straight at the edge, or an edge all round, leaves none: the character is held where it
-/// stands, as it was before). A move along the edge is not refused at all, so this is only asked
-/// for one the stop would undo. None when nothing of it remains or what does is a drop too.
-fn ledge_slide(a: &world::Arena, at: Vec2, moved: Vec2, feet: f32) -> Option<Vec2> {
-    slide_along(moved, |dir| ledge_ahead(a, at, dir, feet)).map(|slide| at + slide)
+/// What of a move `moved` (a step on the ground plane, from the place `at`, with the feet at
+/// `feet`) the AI's drop stop lets a character `who` make when the move itself goes over a drop
+/// (#539): the part along the edge, as the place it ends at, as the game's sweep leaves a body
+/// pressed into a wall (FUN_00153810's response, FUN_00151170: the part into it taken out, no
+/// friction). `ledge_ahead` refuses a whole arc of directions round the move, since its probes
+/// reach 1.2 m ahead; `slide_along` finds the arc's two ends, takes its middle for the edge's
+/// normal and leaves the move's part across that: none for a move straight at the edge, or an
+/// edge all round, which hold the character where it stands, as the stop always did. A move along
+/// the edge is not refused at all, so this is only asked for one the stop would undo.
+///
+/// The slid step is not the one `walls` swept, so it is swept against the walls as the
+/// character's own move is (`Arena::move_body`, #285: the game's sweep, FUN_00153810), and kept
+/// only where the stop's other holds would let it be: a floor under it (`Arena::floor_at`: a
+/// step onto the face beyond the rim has none, and the ground loop would have the character fall
+/// and slide down it, #264), no liquid that burns (`liquids::steps_into_burning`) and not a drop
+/// itself (`ledge_ahead`, asked again when a wall turned the step toward the edge). None when
+/// nothing of it is left: the whole move is held.
+fn ledge_slide(a: &world::Arena, at: Vec2, moved: Vec2, feet: f32, who: world::Mover) -> Option<Vec2> {
+    let slide = slide_along(moved, |dir| ledge_ahead(a, at, dir, feet))?;
+    let to = a.move_body(at, at + slide, BODY_RADIUS, feet, feet + BODY_HEIGHT, STEP_UP, None, who);
+    let step = to - at;
+    let turned = step.distance(slide) > 1e-4;
+    (step.length() > 1e-4
+        && a.floor_at(to.x, to.y, feet + STEP_UP, who).is_some()
+        && !liquids::steps_into_burning(a, at, feet, to)
+        && !(turned && ledge_ahead(a, at, step.normalize(), feet)))
+        .then_some(to)
 }
 
 /// `ledge_slide`'s geometry, for any test of a direction (`blocked`: whether a step that way goes
@@ -6814,16 +6833,23 @@ fn ledge_slide(a: &world::Arena, at: Vec2, moved: Vec2, feet: f32) -> Option<Vec
 fn slide_along(moved: Vec2, blocked: impl Fn(Vec2) -> bool) -> Option<Vec2> {
     let dir = moved.try_normalize()?;
     let step = LEDGE_SLIDE_STEP.to_radians();
-    // (how far the blocked arc goes from the move's own direction, turning one way: the last turn
-    // refused, none when it still is at the end of the turns)
+    let turned = |angle: f32| Vec2::from_angle(angle).rotate(dir);
+    // (how far the blocked arc goes from the move's own direction, turning one way: the end lies
+    // between the last turn refused and the first one open, halved on and taken in the middle;
+    // none when the turns end with it still blocked)
     let reach = |sign: f32| -> Option<f32> {
-        let open = (1..=LEDGE_SLIDE_TURNS).find(|&k| !blocked(Vec2::from_angle(sign * k as f32 * step).rotate(dir)))?;
-        Some((open - 1) as f32 * step)
+        let open = (1..=LEDGE_SLIDE_TURNS).find(|&k| !blocked(turned(sign * k as f32 * step)))?;
+        let (mut refused, mut free) = ((open - 1) as f32 * step, open as f32 * step);
+        for _ in 0..LEDGE_SLIDE_HALVINGS {
+            let mid = (refused + free) * 0.5;
+            if blocked(turned(sign * mid)) { refused = mid } else { free = mid }
+        }
+        Some((refused + free) * 0.5)
     };
     let (left, right) = (reach(1.0)?, reach(-1.0)?);
     let normal = Vec2::from_angle((left - right) * 0.5).rotate(dir);
     let slide = moved - normal * moved.dot(normal).max(0.0);
-    (slide.length() > 1e-4 && slide.length() >= LEDGE_SLIDE_MIN * moved.length() && !blocked(slide.normalize())).then_some(slide)
+    (slide.length() > 1e-4 && !blocked(slide.normalize())).then_some(slide)
 }
 
 /// BF_AI_STOP_LOG=1 (#539): each frame the demo's AI stop (`ledge_ahead`, `liquids::steps_into_burning`,
@@ -10379,8 +10405,9 @@ mod tests {
     /// #539: the AI's drop stop leaves a move at an edge its part along the edge. The edge is the
     /// line x = 1 with the drop beyond it, a character 0.5 m short of it, and a step that goes over
     /// the drop by `ledge_ahead`'s rule (the first probe at 0.4 m, or the last two at 0.8 and
-    /// 1.2 m): a move at 45 degrees to it slides along it, one straight at it or on a point of ground
-    /// with a drop all round is held.
+    /// 1.2 m, which refuses moves within 51 degrees of the normal): a move at 45 degrees to it
+    /// slides along it, one straight at it or on a point of ground with a drop all round is held,
+    /// and the slid step heads neither over the edge nor back from it by more than 1% of a move.
     #[test]
     fn a_move_at_a_drop_slides_along_the_edge() {
         let at = Vec2::new(0.5, 0.0);
@@ -10389,15 +10416,23 @@ mod tests {
             over(LEDGE_PROBE[0]) || (over(LEDGE_PROBE[1]) && over(LEDGE_PROBE[2]))
         };
         let slid = slide_along(Vec2::new(0.3, -0.3), blocked).expect("the part along the edge");
-        assert!(slid.x.abs() < 0.03 && (slid.y + 0.3).abs() < 0.03, "slid {slid}");
+        assert!(slid.x.abs() < 0.003 && (slid.y + 0.3).abs() < 0.003, "slid {slid}");
         assert_eq!(slide_along(Vec2::new(0.3, 0.0), blocked), None, "straight at the edge");
-        // (a move 20 degrees off the normal keeps a third of itself along the edge: held, under the half it must keep)
-        assert_eq!(slide_along(Vec2::new(0.3, -0.109), blocked), None, "nearly at the edge");
-        let slid = slide_along(Vec2::new(0.3, -0.2), blocked).expect("a third of the way round keeps over half");
-        assert!(slid.x.abs() < 0.03 && (slid.y + 0.2).abs() < 0.03, "slid {slid}");
+        // (20 degrees off the normal: a third of the move is along the edge, and that is all it keeps)
+        let slid = slide_along(Vec2::new(0.3, -0.109), blocked).expect("nearly at the edge");
+        assert!(slid.x.abs() < 0.003 && (slid.y + 0.109).abs() < 0.003, "slid {slid}");
         assert_eq!(slide_along(Vec2::new(0.3, 0.0), |_| true), None, "a drop all round");
         // (the other way along the edge)
         let slid = slide_along(Vec2::new(0.3, 0.3), blocked).expect("the other way");
-        assert!(slid.x.abs() < 0.03 && (slid.y - 0.3).abs() < 0.03, "slid {slid}");
+        assert!(slid.x.abs() < 0.003 && (slid.y - 0.3).abs() < 0.003, "slid {slid}");
+        // no creep over the edge: at every angle the drop refuses the slid step keeps under 1% of a
+        // 0.3 m move heading over the edge or back from it, where the 10-degree turns alone left
+        // up to 7%; and what it keeps of the move is its part along the edge, to the millimetre
+        for tenths in -500..=500 {
+            let moved = Vec2::from_angle((tenths as f32 * 0.1).to_radians()) * 0.3;
+            if let Some(slid) = slide_along(moved, blocked) {
+                assert!(slid.x.abs() < 0.003 && (slid.y - moved.y).abs() < 0.003, "a move at {} degrees slid {slid}", tenths as f32 * 0.1);
+            }
+        }
     }
 }

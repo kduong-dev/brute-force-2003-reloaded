@@ -59,11 +59,14 @@ const STUCK_AFTER: f32 = 2.0;
 /// asking to move (`pushing`) whose distance is its best's to the bit hasn't moved at all, and is
 /// no closer. The game's characters aren't held to the bit: its AI has no ledge refusal (its routes
 /// jump between a take-off's and a landing's points, FUN_00026520 / FUN_000267b0) and its physics
-/// leaves a body pressed into a wall moving; the demo's AI ledge stop (play.rs `ledge_ahead`) puts
-/// a body back exactly where it was every frame. (#344's review: the tutorial's lava yard, both
-/// marines at the edge of a jump's landing, h_0656d0f4, kind 0x1b, 10 m over the route's next point
-/// h_03090779, for good and never stuck.) Any movement at all is progress when it comes closer, as
-/// the game's.
+/// leaves a body pressed into a wall moving; the demo's AI stop (play.rs) puts a body back exactly
+/// where it was every frame for "no floor under it" and "a liquid that burns ahead", and for "a
+/// drop ahead" when the move is straight at the edge or its slid step isn't ground to stand on:
+/// since #539 any other move at a drop takes back only its part over the edge (`ledge_slide`).
+/// (#344's review: the tutorial's lava yard, both marines at the edge of a jump's landing,
+/// h_0656d0f4, kind 0x1b, 10 m over the route's next point h_03090779, for good and never stuck:
+/// the "no floor under it" hold, #539's tester found, never the drop ahead.) Any movement at all
+/// is progress when it comes closer, as the game's.
 fn progress(d2: f32, best: f32, pushing: bool) -> bool {
     d2 < best || (d2 == best && !pushing)
 }
