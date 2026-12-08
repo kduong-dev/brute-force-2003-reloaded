@@ -540,6 +540,10 @@ pub struct Hit {
     /// characters, and FUN_0022c4d0 doesn't ask it of a null one) and the readers of the record's
     /// character attacker get none (`attacker`)
     pub turret: bool,
+    /// a turret's instant ray (#543, with `turret`): the record's attacker is null (FUN_00230040 writes 0
+    /// to hit+0x34, 0x23018d-0x230194), where a bolt's is the turret object (#549: `attacker_object`,
+    /// `attacker_null`). False for anything else
+    pub ray: bool,
     /// an instant ray's range falloff (FUN_00230040 -> FUN_00223780); 1 for anything else
     pub falloff: f32,
     /// a direct hit's FUN_00125940 (`Part`); None for a hit with no hit part (a blast's share and
@@ -579,7 +583,7 @@ pub struct Hit {
 impl Hit {
     /// A hit of `base` (`kind`, for the log) of damage type `damage_type`, with no other factor yet.
     pub fn new(base: f32, kind: &'static str, damage_type: i64) -> Self {
-        Hit { base, kind, skill: 1.0, power: 1.0, by: None, turret: false, falloff: 1.0, part: None, friendly: 1.0, step: 1.0, difficulty: None,
+        Hit { base, kind, skill: 1.0, power: 1.0, by: None, turret: false, ray: false, falloff: 1.0, part: None, friendly: 1.0, step: 1.0, difficulty: None,
               victim_skill: 1.0, victim_power: 1.0, damage_type, vulnerability: 1.0, push: 0.0, melee: 1.0 }
     }
 
@@ -587,6 +591,25 @@ impl Hit {
     pub fn from_turret(mut self, turret: bool) -> Self {
         self.turret = turret;
         self
+    }
+
+    /// A turret's instant ray, when `ray` (`Hit::ray`, play_turret_ray.rs `Strike::ray`): its record's attacker is null.
+    pub fn from_ray(mut self, ray: bool) -> Self {
+        self.ray = ray;
+        self
+    }
+
+    /// The record's attacker is an object that isn't a character (#549): a turret's bolt, whose attacker is the
+    /// turret (FUN_0022bac0, 0x22bb84-0x22bb96). The brain's damage handler goes past its character tests for it
+    /// (0x3e857-0x3e863) and, knowing no enemy, posts EVT_DAMAGED_NO_ENEMIES (0x3e8ee-0x3e93b).
+    pub fn attacker_object(&self) -> bool {
+        self.turret && !self.ray
+    }
+
+    /// The record's attacker is null (#549): a turret's ray (FUN_00230040, 0x23018d-0x230194). The brain's handler
+    /// leaves a brain that knows no enemy alone at 0x3e8ee-0x3e8f0.
+    pub fn attacker_null(&self) -> bool {
+        self.turret && self.ray
     }
 
     /// The record's attacker as the readers that take only a character see it (FUN_00157070's

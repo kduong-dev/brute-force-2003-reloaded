@@ -49,11 +49,12 @@
     itself (its own grenade, 0x3e844) or there is none (a fall, a liquid, the trainer's `hit`; in the demo
     also a grenade, a gas cloud, an Energy bolt or a sonic ring thrown by an enemy, a level (a placed mine) or
     no one: they carry no thrower, the hit's `Who::Squad(OTHER)`, which is "no one" and not the squad's fourth
-    member, `squad_hit::character_behind`; and a turret's bolt, below);
+    member, `squad_hit::character_behind`; a turret's bolt and ray are the no-enemy branch's, below);
     EVT_DAMAGED_BY_PC (35) when the attacker is a character of a squad-flag type (type+0x1a8 bit 0: the
     four, a deathmatch class, a marine; the player's or the AI's); EVT_DAMAGED (13) when the brain knows an
     enemy and the attacker is a hostile it can see (with no enemy known, EVT_DAMAGED_NO_ENEMIES, 30, whose
-    goal is no dodge; an attacker of the member's own squad, or none, posts it nothing). Two kinds of hit
+    goal is no dodge; an attacker of the member's own squad, or none, posts it nothing: "A turret's bolt and
+    ray", below). Two kinds of hit
     come through an object (#492, [scenery.md](../scenery.md), "Who did it"):
     * **An object's blast names whoever broke it.** The effects its break spawns are its killer's
       (FUN_00156300) and their damage areas name that owner as the attacker (FUN_0021ade0), so the blast
@@ -61,9 +62,9 @@
       member it hurts (a dodge by the mode's odds, below); one the member broke itself posts nothing (the
       member is the attacker, 0x3e844), nor does one hit by nobody (`BF_TEST_HIT`, the trainer's `hit`).
     * **A turret's bolt names nobody.** Its shooter is the turret's weapon, an object (FUN_0022bac0,
-      0x22bb84-0x22bb96), so the hit carries no character (`damage::Hit::attacker`) and posts nothing,
-      whoever runs the turret. The game's brain does post one event for it (under "What isn't the game's
-      yet" below); neither dodges.
+      0x22bb84-0x22bb96), so the hit carries no character (`damage::Hit::attacker`) and posts no
+      EVT_DAMAGED_BY_PC or EVT_DAMAGED, whoever runs the turret; with no enemy known it posts
+      EVT_DAMAGED_NO_ENEMIES, which draws no dodge ("A turret's bolt and ray" below).
 
   What each command mode's personality makes of the two (`common/ai/personality.xml`; the goal is drawn by
   weight, FUN_00054c40):
@@ -106,7 +107,7 @@
   played: a cutscene's hold or walk, `test_hold`, `BF_TEST_TARGET`'s first squadmate) takes no part: its hit posts
   nothing and its near miss asks nothing; a control switch clears a dodge asked of the member just taken over.
 
-  **What isn't the game's yet, and what went with the knock-down** (the review's list; the first three are not
+  **What isn't the game's yet, and what went with the knock-down** (the review's list; the first two are not
   done):
   * A thrown grenade, gas cloud or bolt of an enemy, a level or no one names no attacker (above). In the game
     the blast's attacker is its thrower (the leads' reading: a member's own grenade draws nothing, 0x3e844): an
@@ -116,18 +117,8 @@
     here, so a Cover Me member dodges. The game also posts EVT_DAMAGED_NO_ENEMIES for it (0x3e8e4-0x3e95c: it
     posts none only for a thrower of the member's own squad), FOLLOW's priority 16 over EVT_DAMAGED_BY_PC's 15,
     whose goal is GOAL_INVESTIGATE_GUARD: the member investigates before it dodges, an SDM bot's first hit.
-  * A turret's bolt posts nothing here (#492: it names no character, above). In the game its attacker is the
-    turret's weapon (FUN_0022bac0), an object: not the member (0x3e844), and with no character interface
-    (vtable +0xec is 0 for an object that isn't a character, the code map's 0x112a10; 0x3e857-0x3e863), so
-    neither EVT_DAMAGED_BY_PC (0x3e891-0x3e8df) nor EVT_DAMAGED (0x3e9e4-0x3e9fc) comes. But it isn't null (a null
-    attacker leaves at 0x3e8ee-0x3e8f0) and FUN_0004b9c0 says no for an object, so with no enemy known the handler
-    goes on to post EVT_DAMAGED_NO_ENEMIES (0x3e8fc-0x3e93b: a friend of its squad would leave at 0x3e903), whose
-    goal (FOLLOW's GOAL_INVESTIGATE_GUARD) the demo doesn't make, as for the SDM bot above. Neither dodges. With an enemy known it posts the heavy / light events only, which draw nothing in any
-    squad mode. **A friendly turret's bolt is no friend's hit to it either** (#494: the player's own turret, whose
-    bolt takes no own-side share): a following member that knows no enemy should investigate it, and the demo's
-    does nothing. **A turret's instant ray** (#543) **posts nothing in the game**: its record's attacker is null
-    (FUN_00230040 writes 0 to hit+0x34, 0x23018d-0x230194) and the handler leaves a brain that knows no enemy alone
-    at 0x3e8ee-0x3e8f0, so the bolt and the ray differ there (#540), where the demo treats them alike.
+  * **A turret's bolt and ray** (#492, #543, #549), with no enemy known: see the section below. In short the bolt posts
+    EVT_DAMAGED_NO_ENEMIES and its goal refuses, and the ray posts nothing.
   * Brain units that follow (play_brain.rs `follows`, the marines) and test map NPCs that follow
     (`follow::npc_follows`) used to sidestep a hit one time in three (`land_player_shot`'s draw, which `squad_ai`
     played); that is gone with it. What is left of their dodges is the near miss's (a following brain unit's under
@@ -142,6 +133,60 @@
     living one, and `land_player_shot` no longer makes its `random(3)` / `random(2)` draws on every unit its shot
     leaves standing, which shifts that unit's random stream ([ragdoll.md](../ragdoll.md), "No knock-down").
 
+  **A turret's bolt and ray (#549).** The brain's damage handler for a friend that knows no enemy (brain+0x3c4 bit 7
+  set; 0x3e8e4-0x3e95c) does, by the record's attacker:
+
+  | attacker | the handler | in the demo |
+  |---|---|---|
+  | null: a turret's ray (FUN_00230040 writes 0 to hit+0x34, 0x23018d-0x230194), a fall, a liquid, a damage plate | leaves at once (0x3e8ee-0x3e8f0) | nothing (`Cause::null_attacker`, set for the ray by `Hit::attacker_null` as for a damage trigger's; the log says "a null record") |
+  | a character of the member's own squad: a squad mate's hit (FUN_0004b9c0 yes) | leaves (0x3e8fc-0x3e903), after EVT_DAMAGED_BY_PC for a squad-type attacker | EVT_DAMAGED_BY_PC's dodge only; the log says "EVT_DAMAGED_NO_ENEMIES not posted: the attacker is of its own squad" |
+  | an object that is no character: a turret's bolt (FUN_0022bac0 names the turret, 0x22bb84-0x22bb96), a friendly turret's too | posts EVT_DAMAGED_NO_ENEMIES (30) with the turret as its contact (0x3e909-0x3e93b) | the same post (`Cause::object_attacker`, `object_hit`): drawn by the mode's personality, FOLLOW's, WINGMAN's and GUARD's entry 16 (GOAL_INVESTIGATE_GUARD), MOVE_OUT's -20 off; taken over the base goal, not over a fight's 18 or EVT_TURRET's goal at 18.5 |
+  | a character not of its squad | posts it with that character as the contact (and EVT_DAMAGED_BY_PC first for a squad type) | not done: the demo's dodge for a squad-type attacker and the glance's registration of the shooter (`brain::glance`) stand in; the log says "posted, its contact a character: GOAL_INVESTIGATE_GUARD would start (not modelled here)" |
+
+  **The goal for a turret's bolt does nothing visible, and that is the code's**, not an omission: the ticket's
+  expectation was that a following member investigates. GOAL_INVESTIGATE_GUARD's start (0x33ea0) first asks FUN_000329f0
+  for the point to turn toward: the goal record's object slot (FUN_00023b20's; a post made with a contact, FUN_00012320,
+  leaves it empty, as 0x12320 zeroes +0x24), else the record's contact (+0x58), **only when that is an object of type 3, a
+  character** (`mov edx, [eax+0xc]; cmp [edx+4], 3; jne` at 0x32a75-0x32a7c, the same test the handler makes of its
+  attacker at 0x3e891-0x3e894); a turret's object type is 0x1d (`OBJECT_TURRET`). With no point the start returns 0
+  (`je 0x342d8` at 0x33eda), the draw strikes the one goal out and the event is dropped. So in the game the post is
+  made and nothing follows: no turn, no walk, no dodge; the demo logs the post and the refusal
+  (`investigate_refusal`, BF_COMBAT_LOG) and moves nothing. The goal would run for a character's hit (the SDM bot above,
+  the member turns toward the way to the bot's own point: not done). Not footaged: no take of a member hit by a turret's
+  bolt with no enemy known exists (the xemu recipe: e05's turret with a Cover Me member 50 to 98 m out on a clear ray);
+  the reading is the code's, from the disassembly.
+
+  **Knows an enemy** (`squad_hit::knows_enemy`): the member's twin of `brain::knows_enemy`: a contact (the demo counts
+  every kind-1 contact, where the game wants one seen and identified, bits 5 and 2, FUN_000447b0) or a hostile turret
+  with its ray bit (a kind-5 entry, #540). A member that holds the turret as a contact (within 50 m, its ray clear:
+  Turrets 8) therefore knows an enemy, and the turret's bolt on it is EVT_DAMAGE_HEAVY / _LIGHT only (no squad mode
+  draws them to a dodge); a member the turret shoots from over 50 m (its own scan reaches 98 m) or with the pair's ray
+  not yet seen holds none and gets the post. The same rule now decides EVT_DAMAGED for a hostile character's hit.
+
+  Verified (#549, `BF_MUTE=1 BF_BACKGROUND=1 BF_COMBAT_LOG=1`; e05, Tex at (-60, -57.7) 100 m from the turret
+  `h_e6c32f56` at (42.2, -58.9), `BF_TEST_NO_HOSTILES=1 BF_TEST_HEALTH=99999 BF_TEST_GOTO=-60,-57.7,-60,-57.7,35.3`):
+  * Brutus warped to (-17, -57.7), 60.9 m out (`BF_TEST_WARP="0.1,brutus,-17,-57.7,-90,35.3;0.1,hawk,-60,-62,0,35.3"`):
+    the turret takes him at 4.0 s and its first bolt lands at 7.13 s: "a turret's bolt, no enemy known:
+    EVT_DAMAGED_NO_ENEMIES (30) posted with the turret as its contact (h_155e52d6, GUARD, priority 16):
+    GOAL_INVESTIGATE_GUARD (13) refused: FUN_000329f0 finds no point: the contact is an object of type 0x1d, not a
+    character (3), 0x32a78; nothing drawn, the event dropped" with `BF_TEST_ORDER=brutus,guard@0.2`; the same line
+    with h_169b2725 FOLLOW (5.40 s) and h_e2667523 WINGMAN (`brutus,fire@0.2`, 5.60 s) in place of GUARD; with
+    `brutus,move,-14,-57.7@0.2` "h_0f69b8b2's priority -20 not taken: off". The bolt's blast (`ammo type -1`) says "no
+    attacker": not done, below.
+  * Brutus at (-5, -52), 49.8 m out, clear ray: he takes the turret as a contact at 2.53 s, and from the first bolt (5.00 s)
+    the line reads "an enemy known (0 contacts, a turret with its ray clear): EVT_DAMAGE_HEAVY / _LIGHT only".
+  * m03_b's ray turret on Brutus (`BF_MAP=m03_b`, Brutus at (206, -46), GUARD, Tex 45 m off): "no attacker (a null
+    record, a turret's ray or a damage trigger's ...): nothing" for each ray (12 in 200 frames).
+  * A squad mate's hit (`-- --test BF_CHARACTER=tex BF_TEST_FULL_SQUAD=1 BF_TEST_GOTO=0,0,0,-40 BF_TEST_GO_AT=999
+    BF_TEST_HURT="brutus,10:by=hawk,2.0"`): "no enemy known: EVT_DAMAGED_NO_ENEMIES not posted: the attacker is of its
+    own squad" and EVT_DAMAGED_BY_PC's dodge, as before.
+  * Against main (32a4a56's `bf_play`, `tools/capture_diff.py frames` / `state`): the first staging (300 frames), the
+    Brutus-at-49.8 m one (260), m03_b's (240), and the tutorial (`BF_TEST_GOTO=-15.6,-87.4,-60,-75`, 150), sdm_e34
+    (`BF_TEST_FIRE=1`, 150), e34 (`BF_TEST_GOTO=-53.56,30.81,-50.69,36.29 BF_TEST_FIRE=1`, 120) and e05's start
+    (`BF_TEST_FIRE=1`, 150): **0 frames differ**, the state by entity ids only. The post changes nothing the
+    pictures show, which is why none is shown.
+  * `cargo test`: `a_turrets_bolt_and_ray_are_told_apart` (the hit's and the cause's flags, the refusal).
+
   Footage: todo/reference/Friendly Fire.mp4 (AI Hawk under the controlled Tex's automatic fire: a cartwheel
   at about 1.2, 4.3, 7.25, 11.95 and 14.95 s, each on the first hit 3 s after the last one's start) and
   Friendly Fire 2 + Death Cam.mp4 (AI Brutus under single shots: a roll at about 1.5 s and 4.8 s) are Cover
@@ -151,7 +196,7 @@
   plays one from a stand only, and a hit stands a kneeling member up as the dodge key does; a hit the brain
   takes restarts the follow's idle (a fit: Hawk stands upright for the 2.8 s between two cartwheels, where the
   demo's idle would have her kneeling 1.2-2.7 s after the clip); an enemy's hit on a member (EVT_DAMAGED) is
-  unfilmed. Not done: EVT_DAMAGED_NO_ENEMIES's GOAL_INVESTIGATE_GUARD, the hit's recoil twitch (FUN_00127ff0)
+  unfilmed. Not done: GOAL_INVESTIGATE_GUARD for a character's EVT_DAMAGED_NO_ENEMIES (an SDM bot's first hit), the hit's recoil twitch (FUN_00127ff0)
   and the idle that turns cautious for 20 s after a hit.
 
   Hooks: `BF_COMBAT_LOG=1` prints each hit and then this module's line for it (the events, the entry's draw,

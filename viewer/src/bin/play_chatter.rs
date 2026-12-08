@@ -338,9 +338,13 @@ pub struct Cause {
     /// `Cause::trigger`, #488). A brain that knows no enemy leaves its damage handler (0x3dce0, the EVT_DAMAGED
     /// case) at once on such a record, where an attacker that is an object, which `by` leaves None too (a grenade
     /// thrown by no one, a turret's bolt), makes it post EVT_DAMAGED_NO_ENEMIES (play_enemies.rs `posted_event`).
-    /// A turret's ray (#543) has none either (FUN_00230040 writes 0 to hit+0x34, 0x23018d-0x230194), where the
-    /// demo's doesn't set this yet: #540
+    /// A turret's ray (#543) has none either (FUN_00230040 writes 0 to hit+0x34, 0x23018d-0x230194): `Cause::hit` sets
+    /// it for one (#549)
     pub null_attacker: bool,
+    /// the record's attacker is an object that isn't a character: a turret's bolt, whose attacker is the turret
+    /// (FUN_0022bac0, 0x22bb84-0x22bb96; #549). `by` is None for it too. A squad brain that knows no enemy posts
+    /// EVT_DAMAGED_NO_ENEMIES for it (play_squad_hit.rs `object_hit`)
+    pub object_attacker: bool,
 }
 
 impl Cause {
@@ -348,7 +352,8 @@ impl Cause {
     /// (`damage::Hit::by`, `source`). A turret's bolt or ray has none: a bolt's record names the
     /// turret, which isn't a character, and a ray's names no one (`damage::Hit::attacker`, #492).
     pub fn hit(hit: &damage::Hit) -> Cause {
-        Cause { by: hit.attacker(), damage_type: hit.damage_type, friendly: hit.friendly < 1.0, ..Default::default() }
+        Cause { by: hit.attacker(), damage_type: hit.damage_type, friendly: hit.friendly < 1.0, null_attacker: hit.attacker_null(),
+                object_attacker: hit.attacker_object(), ..Default::default() }
     }
 
     /// A landing's (FUN_0012b740): no attacker, +0x5c bit 2, DTYPE_NORMAL.
