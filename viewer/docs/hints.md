@@ -176,7 +176,8 @@ shows skips it: the plate disables timer464, starts timer391 and clears the co-o
 
 * **The hint lines** are drawn as the game does: the body font's glyphs from its own atlas (the
   briefings' `FontAtlas`), the icon font's 16-point glyphs from h_0b630034 (`ICON_GLYPHS`, read
-  from the record), placed, coloured, shadowed and blinking as above, in a HUD root of their own
+  from the record; drawn from the demo's copy with a blank row under the first cells, [the #542
+  section](#the-icon-cells-bottom-row-542)), placed, coloured, shadowed and blinking as above, in a HUD root of their own
   (`HudRoot`: hidden with the HUD in the editor's edit mode and while the letterbox's bars are
   in, play_script.rs). `BF_HINT_LOG=1` logs each line shown and cleared.
 * **The use prompt** (`draw_prompt`) is the same glyph line: "Hold [X] to activate panel." (or

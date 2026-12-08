@@ -596,7 +596,8 @@ pub(crate) fn icon_atlas(game: &mut Game, images: &mut Assets<Image>, cache: &mu
     super::super::hud::texture_edited(game, images, cache, ICON_ATLAS, ICON_ATLAS_KEY, gapped)
 }
 
-/// Rows `icon_atlas` adds.
+/// Rows `icon_atlas` adds. One is enough: every sample of A to G lies above row 393.17 (the cell's
+/// bottom edge), so the bilinear filter reaches row 393 at most, and that row is the added copy.
 const ICON_GAP: u32 = 1;
 
 /// `texture` (width, height, RGBA8) with `ICON_GAP` copies of row `ICON_ROW_SPLIT` - 1 inserted before

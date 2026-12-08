@@ -989,8 +989,9 @@ the hooks below; the take-over at 10.80 s, frame 161; against main's 1b715ba and
   `ui-data` (1 ring, no motion, a count over 3 held to it).
 
 What differs from the game, the demo's own: the mouse (the game has none) moves the rings as a stick
-push of its turn rate, averaged over the last 50 ms of frames; the icon cells of the row end 0.67
-texel short of the record's (the bilinear filter's dash, above); the HUD setting's OFF takes the
+push of its turn rate, averaged over the last 50 ms of frames; the icon cells of the row are drawn
+from the demo's copy of the atlas, with a blank row under the first row of cells (`hints::icon_atlas`,
+[hints.md](../hints.md) "The icon cells' bottom row (#542)"; the bilinear filter's dash, above); the HUD setting's OFF takes the
 rings and leaves the controls line (the game has no switch for its HUD); the rings' blend is a fit
 that depends on the picture (2/3 suits e05's sky and ground; a darker backdrop would want less, and
 the inner ring is 0.8 levels brighter than take01's); the A and Y glyphs' top row is 1.3 units short
