@@ -459,8 +459,9 @@ pub(super) fn units_met(from: Vec3, dir: Vec3, len: f32, owner: Option<Who>, ski
 
 /// What a bolt's sweep meets first (see the module notes): from `from` along `dir` within `len`
 /// m, the world (`world_met`) and the characters and Sentries (`units_met`), but `skip`, the
-/// thing it last passed through.
-fn sweep(from: Vec3, dir: Vec3, len: f32, owner: Option<Who>, skip: Option<Struck>, units: &[&Player], mines: &super::sentry::MineTargets) -> Option<Met> {
+/// thing it last passed through. A turret's instant ray finds what it strikes the same way
+/// (play_turret_ray.rs: the same world query, FUN_000ddd10, the weapons' filter).
+pub(super) fn sweep(from: Vec3, dir: Vec3, len: f32, owner: Option<Who>, skip: Option<Struck>, units: &[&Player], mines: &super::sentry::MineTargets) -> Option<Met> {
     world_met(from, dir, len, skip).into_iter().chain(units_met(from, dir, len, owner, skip, units, mines))
         .min_by(|a, b| a.t.total_cmp(&b.t))
 }

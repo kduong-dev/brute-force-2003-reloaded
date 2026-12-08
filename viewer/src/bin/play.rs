@@ -1382,6 +1382,7 @@ fn main() {
         .add_plugins(turret_gun::plugin)
         .add_plugins(turret_hud::plugin)
         .add_plugins(turret_ai::plugin)
+        .add_plugins(turret_ray::plugin)
         // (after the turrets': its schedule goes after theirs)
         .add_plugins(cash_display::plugin)
         .init_resource::<UsePanel>()
@@ -1655,6 +1656,8 @@ mod turret_gun;
 mod turret_hud;
 #[path = "play_turret_ai.rs"]
 mod turret_ai;
+#[path = "play_turret_ray.rs"]
+mod turret_ray;
 #[path = "play_cash_display.rs"]
 mod cash_display;
 use bf_viewer::arena as world;

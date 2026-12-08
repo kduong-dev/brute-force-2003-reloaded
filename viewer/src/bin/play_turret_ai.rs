@@ -14,9 +14,10 @@
 //!     it runs for a dead turret** (its entity is despawned in the frame it breaks, play_scenery.rs: at
 //!     most that frame's fire is lost), **nor for one a destroyer-trigger has taken out of the world**
 //!     (`Arena::is_gone`, as `Turrets::targets` and play_turret_control.rs read it: the game's object is
-//!     gone and its update isn't run), **nor for a weapon whose shots the demo can't make** (an instant
-//!     ray's, bullet-type 4: m03_b's two turrets, `turret_gun::makes_bolts`): those aim and track and
-//!     have no weapon step, so no muzzle flash, no sound and no cooldown run for a shot that isn't made.
+//!     gone and its update isn't run), **nor for a weapon whose shots the game doesn't make**
+//!     (`turret_gun::makes_shots`: no turret's has a bullet type other than a bolt's, 0, or an instant
+//!     ray's, 4): those aim and track and have no weapon step. **An instant ray's turret** (m03_b's two,
+//!     bullet-type 4) runs the step as a bolt turret does, its shots rays (`TurretRay`, #543).
 //!  2. **The target** (FUN_00229ae0, `drive`; only with the AI bit on, so a session of a player's
 //!     leaves it off and none of this runs): the two timers count (+0x388 the time since a scan found
 //!     someone, +0x38c the time since one found no one, both 100.0 at construction and zeroed when a player
@@ -103,14 +104,13 @@
 //! cap`, until a session has set it to the record's max). The shots are bolts of no character's
 //! (`Launcher::owner` None): a hit takes the damage path as any bolt's (the roll x the victim's factors, no
 //! share for the own side, nobody for the victim's brain to learn: the game's FUN_0004b9c0 and the AI's
-//! attacker tests skip an object, #494, #492).
+//! attacker tests skip an object, #494, #492). m03_b's two turrets (rate 10, bullet-type 4) fire instant
+//! rays the same way (`Mode`'s owner None; play_turret_ray.rs: the ray is dealt in the frame of the shot).
 //!
 //! Not here: the squad's and the enemies' side of it (a character shooting a turret, kind-5 contacts,
 //! EVT_TURRET: #540), FUN_002299b0 (waking the enemies while a player runs a turret not yet on his
-//! team), Y (#479), an instant ray's turret (m03_b's two, rate 10, bullet-type 4: they aim and track and
-//! have no weapon step, so nothing of their fire is shown or heard), the sound of the shots
-//! (play_turret_gun.rs), and the pair table of the characters among themselves (the brains' own
-//! approximations, play_brain.rs `scan`).
+//! team), Y (#479), the sound of the shots (play_turret_gun.rs), and the pair table of the characters
+//! among themselves (the brains' own approximations, play_brain.rs `scan`).
 //!
 //! **A quirk kept (read, not filmed):** the scan reads the elevation "angle" in the world's frame and the
 //! wanted pitch is made in the turret's own, so a target the scan takes can have a wanted pitch outside the
@@ -278,6 +278,11 @@ impl Default for AiSettings {
     }
 }
 
+/// The turrets' own AI's weapon step (`drive`) as a set, for the systems that must run after it: the instant
+/// rays the weapon lets off in it are dealt in the same frame (play_turret_ray.rs `resolve`, #543).
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) struct AiUpdate;
+
 /// The turrets' AI: `drive` (the weapon, the target, the wanted angles and the fire request) after the
 /// take-over, the gunner and the session's HUD (which all write the game's data, the images or the player,
 /// as `drive` does: their order is pinned, not left to the scheduler) and before the slew, `aim_fire` (the
@@ -285,7 +290,7 @@ impl Default for AiSettings {
 pub fn plugin(app: &mut App) {
     app.init_resource::<AiSettings>().add_systems(
         TurretUpdate,
-        (drive.after(super::turret_control::control).after(turret_gun::gunner).after(super::turret_hud::HudUpdate)
+        (drive.in_set(AiUpdate).after(super::turret_control::control).after(turret_gun::gunner).after(super::turret_hud::HudUpdate)
               .before(turrets::slew_turrets),
          aim_fire.after(turrets::slew_turrets).before(turrets::pose_turrets)).run_if(in_state(AppState::Playing)));
 }
@@ -464,9 +469,9 @@ fn drive(mut commands: Commands, time: Res<Time>, turrets: Res<Turrets>, setting
             ai.resume(&w, def.as_ref(), t.object, now);
         }
         // 1. the weapon (FUN_0022ee30), a 30 Hz frame at a time, with the flag and the aim point the last
-        // update left; none for a weapon whose shots aren't made (an instant ray's: no flash, no sound, no
-        // cooldown run for them)
-        if let Some(def) = def.as_ref().filter(|d| turret_gun::makes_bolts(d)) {
+        // update left; none for a weapon whose shots aren't made (a bolt's or an instant ray's are: no
+        // turret's has another bullet type, and the game makes nothing of one)
+        if let Some(def) = def.as_ref().filter(|d| turret_gun::makes_shots(d)) {
             let root = e;
             let part = |name: Option<u32>| name.and_then(|n| children.iter().find(|&c| parts.get(c).is_ok_and(|p| p.0 == n))).unwrap_or(root);
             let at = ai.aim.map(|(who, point)| AimAt { point, velocity: velocity.get(&who).copied().unwrap_or(Vec3::ZERO) });
@@ -523,8 +528,8 @@ fn drive(mut commands: Commands, time: Res<Time>, turrets: Res<Turrets>, setting
                     ai.target = Some(who);
                     ai.since_find = 0.0;
                     if log && before != Some(who) {
-                        let note = if turret_gun::makes_bolts(def) { String::new() } else {
-                            format!("; its weapon, bullet-type {}, isn't a bolt: it tracks and doesn't fire", def.shots.bullet_type)
+                        let note = if turret_gun::makes_shots(def) { String::new() } else {
+                            format!("; its weapon, bullet-type {}, is neither a bolt nor an instant ray: it tracks and doesn't fire", def.shots.bullet_type)
                         };
                         println!("t {now:.2}: turret h_{:08x} takes {} as its target, {:.1} m away{note}", t.name, who_name(who, &game.0), d2.sqrt());
                     }
