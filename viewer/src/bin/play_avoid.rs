@@ -143,6 +143,9 @@ const MOVE_TURN_STILL: f32 = 0.1;
 /// x0.5, a run's or a dash's x1 (FUN_00019af0 reads it as the stick's tilt).
 const MOVE_STAND: f32 = 0.01;
 const MOVE_WALK: f32 = 0.5;
+/// FUN_00019ed0 with the turn route set: the move is straight along the view when the steering direction's size is at
+/// least this (0.25: its square over 0.0625, 0x1a12b; a stand's 0.01 gives none, a walk's 0.5 and a run's 1 give theirs).
+const ALONG_LEAST: f32 = 0.25;
 /// FUN_00019ed0, the view's turn (`view_turn`): at most this fast (rad/s), the type's turn rate
 /// (type+0x2d0) x char+0x7ec, which the brain's set-up makes 200 / (the rate x 57.2958) for a type
 /// with the squad bit (0x17699-0x176ab, 0x3a52dc = 200): 200 degrees a second whatever the type.
@@ -165,6 +168,18 @@ const PICK_STRAIGHT_RAISED: f32 = 0.25;
 /// than 45 degrees off the view steps sideways (0x46d314 = 0.5236, 30 degrees, a static init at
 /// 0x30bdd0).
 const PICK_ON_MOVE: f32 = 0.523_6;
+/// FUN_001195c0's body-turn request (FUN_0011e950 at 0x119eea / 0x119f72): the body turns toward its target yaw
+/// (char+0x4a0: the move's, or its reverse backing off) at 400 degrees a second (rad/s), which the step
+/// (`body_step`) scales by how far it still has to go (#444, todo/444-ai-turns/leads.md §2).
+const BODY_TURN: f32 = 6.981_317;
+/// ...x this (0x3a5234) when the turn still to make is over 90 degrees (0x3a53f4, `FRAC_PI_2`), or while the
+/// character dashes (MT_DASH, char+0x1f8 = 8): 720 degrees a second.
+const BODY_TURN_FAR: f32 = 1.8;
+/// The body's turn step (FUN_0011caa0 at 0x11d7fb): k = the angle left x this (0x3a552c, 2 / pi: 1 at 90 degrees)...
+const BODY_STEP_SLOPE: f32 = 0.636_62;
+/// ...held to at least this (0x3a51fc) x char+0x7ec (`turn_factor`) and at most 1: 0.72 for a type without the squad
+/// bit, so 288 degrees a second under 65 degrees to go.
+const BODY_STEP_FLOOR: f32 = 0.4;
 
 /// Which of FUN_000255d0's stages made the direction (its return value 1, 2, 4 or 8).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -246,6 +261,25 @@ impl Avoid {
         self.moved = Vec2::ZERO;
         self.view = None;
     }
+
+    /// A frame the AI steers a brain's character and holds it at a stand (#444): its pace level 1 makes the move 0.01 of the
+    /// direction, under the stick's dead zone (FUN_001195c0: no move and no turn request), but FUN_00019ed0 still turns
+    /// the view toward the direction (`drive_view_turn`, the steering's non-zero direction is all it asks), and the next
+    /// frame's move takes its direction as it is (FUN_00019af0, the last direction's square under 0.1: what `stand`
+    /// leaves too). So `stand` without letting the view go.
+    pub fn hold(&mut self) {
+        self.dir_now = Vec2::ZERO;
+        self.moved = Vec2::ZERO;
+    }
+
+    /// A frame the steering has no direction (a goal that commanded no move: GOAL_TURN's frame that finds its facing, #444):
+    /// FUN_00019ed0 turns nothing and zeroes the view's turn fraction (0x1a12b: `brain+0x1c8 = 0`), and the view
+    /// stays what it is, as a character's does, where the demo's `tick` would drop one it didn't turn.
+    pub fn keep_view(&mut self) {
+        if let Some(v) = self.view.as_mut() {
+            (v.turned, v.rate) = (true, 0.0);
+        }
+    }
 }
 
 /// The view frame of a character the AI steers and its motion pick (#363): what FUN_00019ed0 turns
@@ -263,6 +297,12 @@ pub struct View {
     /// turned this AI frame (`view_turn`): the step picks its motion against it only then
     /// (play.rs `step_player`), and the next frame's `Avoid::tick` drops a view left unturned
     pub turned: bool,
+    /// the walk that turned it last is a brain goal's (play_goals.rs `walk`, `drive_view_turn`, #444): its character
+    /// moves by its drive (play_enemies.rs `steer`), which picks its motion against this view and turns its body,
+    /// so the gait's pick and standing follow, the stick walkers' (play.rs `step_player`, #363), leave it. False for
+    /// a view the stick's walks turn (`view_turn`: the squad's, a brain follower's, a following NPC's, a 105's of a
+    /// squad type), whatever the character's type
+    pub driven: bool,
 }
 
 /// FUN_0004d970's size of the move direction at the pace level `level` the AI moves at (the lower
@@ -346,9 +386,82 @@ fn turned(r: &mut Avoid, heading: Vec2, dir: Vec2, size: f32, dt: f32) -> Vec2 {
 /// fight goal sets it. So the view turns to the move, and the gun finds its target with the upper
 /// body (play.rs `step_player`'s aim).
 pub fn view_turn(m: &mut Player, dir: Vec2, size: f32, dt: f32) {
+    turn_view(m, dir, size, dt, VIEW_TURN_MAX, false);
+}
+
+/// `view_turn` for a brain goal's walk (#444, play_goals.rs `walk`): at the character's own rate (`view_rate`, its type's
+/// turn rate x char+0x7ec: 162 degrees a second for the Ugly), and the view marked as a drive walker's (`View::driven`).
+/// Returns the view's yaw after the turn.
+pub fn drive_view_turn(m: &mut Player, dir: Vec2, size: f32, dt: f32) -> f32 {
+    turn_view(m, dir, size, dt, view_rate(m), true)
+}
+
+/// `view_turn` and `drive_view_turn`: `m`'s view (from the way its body faces when it has none) turned at most `max` rad/s,
+/// and marked with whose walk turned it (`View::driven`). Returns its yaw after the turn.
+fn turn_view(m: &mut Player, dir: Vec2, size: f32, dt: f32, max: f32, driven: bool) -> f32 {
     let facing = m.yaw;
     let v = m.router.avoid.view.get_or_insert(View { yaw: facing, ..Default::default() });
-    v.turn_at(dir, size, dt, VIEW_TURN_MAX);
+    v.driven = driven;
+    v.turn_at(dir, size, dt, max);
+    v.yaw
+}
+
+/// How fast FUN_00019ed0 turns a level character's view (rad/s): its sensor's (`Sensor::view_rate`, the type's turn rate x
+/// char+0x7ec), VIEW_TURN_MAX for a character whose sensor was never set (it has no type).
+pub fn view_rate(m: &Player) -> f32 {
+    if m.sensor.view_rate > 0.0 { m.sensor.view_rate } else { VIEW_TURN_MAX }
+}
+
+/// FUN_00019ed0's move while the turn route (brain+0x684) is set, GOAL_TURN's (#387, #444): straight along the view
+/// at the yaw `view` (the stick (0, 0, -|dir|) in its frame, 0x1a12b-0x1a16d), FUN_00019af0 not run; none under 0.25 (a
+/// stand's 0.01: the squared size under 0.0625). The steering direction `dir` of size `size` is kept for the next frame
+/// (the AI update saves the frame's buffer after the steering, `Avoid::dir_now`), as is the move. Returns the move's yaw
+/// as a unit direction (the demo's `move_turn` returns one too), zero for none.
+pub fn along_view(m: &mut Player, view: f32, dir: Vec2, size: f32) -> Vec2 {
+    let r = &mut m.router.avoid;
+    r.dir_now = dir * size;
+    if size < ALONG_LEAST {
+        r.moved = Vec2::ZERO;
+        return Vec2::ZERO;
+    }
+    let ahead = Vec2::new(-view.sin(), -view.cos());
+    r.moved = ahead * size;
+    ahead
+}
+
+/// char+0x7ec of a character of type `t` (the factor the AI's view turn and the body's turn step scale by): 200 / the
+/// type's turn rate in degrees for a type with the squad bit (type+0x1a8 bit 0, `CharacterType::player_type`: its view
+/// then turns at 200 degrees a second whatever the rate; 0x17699-0x176ab), else 1.8 (0x17737, `brain::VIEW_RATE_OTHER`).
+pub fn turn_factor(t: &bf_viewer::bf::character_type::CharacterType) -> f32 {
+    if t.player_type && t.turn_rate > 0.0 { 200.0 / t.turn_rate } else { brain::VIEW_RATE_OTHER }
+}
+
+/// How far the body turns in a frame of `dt` s toward a target `delta` rad away (signed: the target less the body):
+/// FUN_0011caa0's step (0x11d7fb-0x11d8e0, #363/#444): k = |delta| x 2 / pi held between 0.4 x `factor` (char+0x7ec,
+/// `turn_factor`) and 1, the step k x `rate` x `dt` toward it and no further. `rate` is the request's (`body_rate`). So
+/// the body turns at 288 degrees a second (0.72 x 400) while it has less than 65 degrees to go, faster up to 90, and at
+/// the full rate over: the game's body, measured in take09's four 100 ms windows of 28.8 degrees and two of 72.0.
+pub fn body_step(delta: f32, rate: f32, factor: f32, dt: f32) -> f32 {
+    if delta.abs() <= f32::EPSILON {
+        return 0.0;
+    }
+    let k = (delta.abs() * BODY_STEP_SLOPE).max(BODY_STEP_FLOOR * factor).min(1.0);
+    let step = delta.signum() * k * rate * dt;
+    if step.abs() > delta.abs() { delta } else { step }
+}
+
+/// FUN_001195c0's request rate for a body `delta` rad from its target (FUN_0011e950's second argument at 0x119eea /
+/// 0x119f72): 400 degrees a second, x 1.8 over 90 degrees off or dashing. (The game's request is made a frame before
+/// the step takes it, from the angle then; the demo reads the angle at the step.)
+pub fn body_rate(delta: f32, dashing: bool) -> f32 {
+    BODY_TURN * if delta.abs() > std::f32::consts::FRAC_PI_2 || dashing { BODY_TURN_FAR } else { 1.0 }
+}
+
+/// The body of a character the AI moves, at yaw `body`, after a frame of `dt` s turning toward `target` (the move's yaw,
+/// or its reverse backing off: `Pick::body`) the game's way (`body_rate`, `body_step`); `dashing`: its motion is MT_DASH.
+pub fn body_turn(body: f32, target: f32, dashing: bool, factor: f32, dt: f32) -> f32 {
+    let delta = wrap_angle(target - body);
+    wrap_angle(body + body_step(delta, body_rate(delta, dashing), factor, dt))
 }
 
 impl View {
@@ -805,6 +918,19 @@ fn free_turn() -> bool {
 /// first frame (not modelled, nothing in the data rests on it). The side-step has no obstacles
 /// (`obstacles`).
 pub fn steer(m: &mut Player, target: Vec3) -> (Vec2, Stage) {
+    steer_with(m, target, false)
+}
+
+/// FUN_000255d0 with its stage mask's bit 0 set (`param_2` = 1: the feelers skipped, the push, the side step and the plain
+/// direction as `steer` has them): GOAL_TURN's update asks for it a second time when the first call's direction came from
+/// the feelers (0x33d9f, #444), and steers by what that gives.
+pub fn steer_without_feelers(m: &mut Player, target: Vec3) -> (Vec2, Stage) {
+    steer_with(m, target, true)
+}
+
+/// `steer` and `steer_without_feelers`: the stages of FUN_000255d0 in order, the feelers' (the mask's bit 0) skipped for
+/// `skip_feelers`.
+fn steer_with(m: &mut Player, target: Vec3, skip_feelers: bool) -> (Vec2, Stage) {
     if target.length_squared() < NO_TARGET {
         return (Vec2::ZERO, Stage::Plain);
     }
@@ -812,8 +938,10 @@ pub fn steer(m: &mut Player, target: Vec3) -> (Vec2, Stage) {
         return (plain(m.position, target), Stage::Plain);
     }
     let heading = heading(m);
-    if let Some(dir) = feelers(m, heading, target) {
-        return (dir, Stage::Feelers);
+    if !skip_feelers {
+        if let Some(dir) = feelers(m, heading, target) {
+            return (dir, Stage::Feelers);
+        }
     }
     if let Some(dir) = push(m.position, heading, &m.router.avoid.near) {
         if log_on() {
@@ -1190,7 +1318,7 @@ mod tests {
         // within a degree: no turn, the fraction 0; no direction: none
         c.router.avoid.view = Some(View { yaw: 0.5f32.to_radians(), rate: 0.3, ..Default::default() });
         view_turn(&mut c, Vec2::new(0.0, -1.0), 1.0, dt);
-        assert_eq!(c.router.avoid.view.unwrap(), View { yaw: 0.5f32.to_radians(), rate: 0.0, backing: false, turned: true });
+        assert_eq!(c.router.avoid.view.unwrap(), View { yaw: 0.5f32.to_radians(), rate: 0.0, backing: false, turned: true, driven: false });
         view_turn(&mut c, Vec2::ZERO, 1.0, dt);
         assert_eq!(c.router.avoid.view.unwrap().yaw, 0.5f32.to_radians());
         // a frame with no turn drops it at the next tick: the next walk starts from the facing
@@ -1242,6 +1370,135 @@ mod tests {
         assert!(!pick(0.0, d(110.0), d(110.0), true, false).forward);
         // a dash is forward whatever the view
         assert!(pick(0.0, 0.0, d(170.0), false, true).forward);
+    }
+
+    /// The body's turn step (FUN_0011caa0 0x11d7fb, #444), against the windows take09 measured at 100 ms: under 65 degrees to
+    /// go the body turns 28.8 degrees (0.72 x 400 deg/s: the floor of a brain character, char+0x7ec 1.8), between 65 and 90
+    /// at k x 400 (k = the angle / 90 degrees), over 90 degrees 72.0 (k 1 at the far rate, 720 deg/s), a dash always at
+    /// the 720 rate; and the step is never longer than the angle left.
+    #[test]
+    fn the_body_turns_as_the_games_step() {
+        let d = |a: f32| a.to_radians();
+        let f = 1.8;
+        let per_100ms = |delta: f32, dashing: bool| body_step(d(delta), body_rate(d(delta), dashing), f, 0.1).to_degrees();
+        // under 65 degrees: the floor, whatever the angle (take09: 28.8 x4); a gap under it closes in one step
+        for a in [30.0, 40.0, 55.0, 64.0] {
+            assert!((per_100ms(a, false) - 28.8).abs() < 0.02, "{a}: {}", per_100ms(a, false));
+        }
+        assert!((per_100ms(3.0, false) - 3.0).abs() < 1e-3);
+        // 80 degrees to go: k = 80 / 90 = 0.889, so 355.6 degrees a second
+        assert!((per_100ms(80.0, false) - 35.56).abs() < 0.02, "{}", per_100ms(80.0, false));
+        // exactly 90: k 1, the plain 400 (the far rate is for over 90)
+        assert!((per_100ms(90.0, false) - 40.0).abs() < 0.02, "{}", per_100ms(90.0, false));
+        // over 90: k 1 and the far rate, 720 degrees a second (take09: 72.0 x2)
+        assert!((per_100ms(100.0, false) - 72.0).abs() < 0.02 && (per_100ms(179.0, false) - 72.0).abs() < 0.02);
+        // dashing: the far rate at the floor's k, 0.72 x 720 = 518 (a negative angle turns the other way)
+        assert!((per_100ms(60.0, true) - 51.84).abs() < 0.02, "{}", per_100ms(60.0, true));
+        assert!((per_100ms(-100.0, false) + 72.0).abs() < 0.02);
+        // never past the target: 2 degrees to go closes in one step, and 0 turns nothing
+        assert_eq!(body_step(d(2.0), body_rate(d(2.0), false), f, 0.1), d(2.0));
+        assert_eq!(body_step(d(-2.0), body_rate(d(-2.0), false), f, 0.1), d(-2.0));
+        assert_eq!(body_step(0.0, BODY_TURN, f, 0.1), 0.0);
+        // a character with a factor over 2.5 (the floor over 1) takes k 1 and no panic
+        assert!((body_step(d(10.0), BODY_TURN, 3.0, 0.1).to_degrees() - 10.0).abs() < 1e-3);
+        assert!((body_step(d(60.0), BODY_TURN, 3.0, 0.1).to_degrees() - 40.0).abs() < 1e-3);
+    }
+
+    /// The body at the demo's 30 Hz, 139.5 degrees from its target (take09 shot 2 at video 18.09 s, the swing after the
+    /// backing: the body at 123, the move at -16.5, the body at 51.0 a tenth of a second later): three frames of 24 degrees
+    /// (720 deg/s while over 90 to go), then k x 400 as the angle closes (10 degrees a frame at 67.5 to go), down to the
+    /// floor's 9.6.
+    #[test]
+    fn the_swing_after_a_backing() {
+        let (dt, d) = (1.0 / 30.0, |a: f32| a.to_radians());
+        let mut body = d(123.0);
+        let mut at = vec![];
+        for _ in 0..30 {
+            body = body_turn(body, d(-16.5), false, 1.8, dt);
+            at.push(body.to_degrees());
+        }
+        for (i, want) in [99.0, 75.0, 51.0].into_iter().enumerate() {
+            assert!((at[i] - want).abs() < 0.01, "frame {i}: {}", at[i]);
+        }
+        assert!((at[3] - 41.0).abs() < 0.01, "{}", at[3]);
+        assert!((at[4] - (at[3] - 9.6)).abs() < 0.01, "{}", at[4]);
+        // it ends on the move
+        assert!((at[29] + 16.5).abs() < 1e-3, "{}", at[29]);
+        // a body across the +-180 seam turns the short way: 170 to -170 is 20 degrees, 9.6 of them a frame
+        let b = body_turn(d(170.0), d(-170.0), false, 1.8, dt);
+        assert!((wrap_angle(b - d(170.0)).to_degrees() - 9.6).abs() < 0.01);
+    }
+
+    /// char+0x7ec: 1.8 for a type without the squad bit; with it 200 / the turn rate in degrees (its view turns at 200 a
+    /// second whatever the rate) and no change for a type with no rate.
+    #[test]
+    fn the_turn_factor_by_the_type() {
+        use bf_viewer::bf::character_type::CharacterType;
+        let mut t = CharacterType { turn_rate: 90.0, ..Default::default() };
+        assert_eq!(turn_factor(&t), 1.8);
+        t.player_type = true;
+        assert!((turn_factor(&t) - 200.0 / 90.0).abs() < 1e-5);
+        t.turn_rate = 0.0;
+        assert_eq!(turn_factor(&t), 1.8);
+    }
+
+    /// GOAL_TURN's move (FUN_00019ed0 with the turn route set): along the view, none for a stand's 0.01 (under 0.25) and a
+    /// walk's 0.5 or a run's 1 as the stick's tilt in the view's frame, and the direction and the move kept for the next frame.
+    #[test]
+    fn a_turn_walks_along_its_view() {
+        let mut m = Player::new(1);
+        let dir = Vec2::new(0.6, 0.8);
+        // the view down -z: the move down -z; at +90 (to the left) it is toward -x
+        let ahead = along_view(&mut m, 0.0, dir, 1.0);
+        assert!((ahead - Vec2::new(0.0, -1.0)).length() < 1e-6, "{ahead:?}");
+        assert_eq!((m.router.avoid.dir_now, m.router.avoid.moved), (dir, Vec2::new(0.0, -1.0)));
+        let ahead = along_view(&mut m, std::f32::consts::FRAC_PI_2, dir, 0.5);
+        assert!((ahead - Vec2::new(-1.0, 0.0)).length() < 1e-6, "{ahead:?}");
+        assert!((m.router.avoid.moved - Vec2::new(-0.5, 0.0)).length() < 1e-6);
+        // a stand's 0.01 and anything under 0.25: no move, the direction still kept (the next frame's test)
+        let ahead = along_view(&mut m, 0.0, dir, 0.01);
+        assert_eq!((ahead, m.router.avoid.moved), (Vec2::ZERO, Vec2::ZERO));
+        assert!((m.router.avoid.dir_now - dir * 0.01).length() < 1e-6);
+        assert_eq!(along_view(&mut m, 0.0, dir, 0.24), Vec2::ZERO);
+        assert_ne!(along_view(&mut m, 0.0, dir, 0.25), Vec2::ZERO);
+    }
+
+    /// A brain's stand that keeps its view (`hold`, the pace gate's frames), and a frame the steering has no direction
+    /// (`keep_view`, GOAL_TURN's finding its facing): the view lives on through the next tick, as the character's does;
+    /// `stand` and a frame nothing turned it in drop it.
+    #[test]
+    fn a_hold_keeps_the_view_and_a_stand_drops_it() {
+        let dt = 1.0 / 30.0;
+        let view = View { yaw: 1.0, rate: 0.3, backing: false, turned: true, driven: true };
+        let mut m = Player::new(1);
+        m.router.avoid.view = Some(view);
+        m.router.avoid.dir_now = Vec2::X;
+        m.router.avoid.moved = Vec2::X;
+        m.router.avoid.hold();
+        assert_eq!((m.router.avoid.dir_now, m.router.avoid.moved, m.router.avoid.view), (Vec2::ZERO, Vec2::ZERO, Some(view)));
+        // the tick after a hold: the view turned last frame, so it waits for this one's turn; a hold turns it again
+        m.router.avoid.tick(dt);
+        assert!(m.router.avoid.view.is_some_and(|v| v.yaw == 1.0 && !v.turned));
+        drive_view_turn(&mut m, Vec2::new(-1.0, 0.0), 0.01, dt);
+        m.router.avoid.hold();
+        m.router.avoid.tick(dt);
+        assert!(m.router.avoid.view.is_some(), "turned each frame: kept");
+        // a frame with no steering direction: kept, the turn fraction 0
+        m.router.avoid.keep_view();
+        let v = m.router.avoid.view.unwrap();
+        assert_eq!((v.turned, v.rate), (true, 0.0));
+        m.router.avoid.tick(dt);
+        assert!(m.router.avoid.view.is_some(), "kept through the next tick");
+        // nothing turned it: gone at the next tick
+        m.router.avoid.tick(dt);
+        assert_eq!(m.router.avoid.view, None);
+        // a stand drops it at once
+        m.router.avoid.view = Some(view);
+        m.router.avoid.stand();
+        assert_eq!(m.router.avoid.view, None);
+        // `keep_view` makes none for a character without one
+        m.router.avoid.keep_view();
+        assert_eq!(m.router.avoid.view, None);
     }
 
     /// The plain direction: flat, over the 3D distance, none within 0.01 m.

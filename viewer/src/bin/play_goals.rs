@@ -580,13 +580,18 @@ fn log_on() -> bool {
 /// held to the level with `mv.clamp`, turned at most 200 degrees a second (FUN_00019af0,
 /// `avoid::move_turn`); not on into a liquid that burns (`routes::shore`, the routes' safety net).
 /// The demo moves an enemy type by its drive (play_enemies.rs: FUN_0012c6c0, the type's speed for the
-/// motion type, the body turned at its turn-rate), toward a point CARROT m along the move: a walk at
+/// motion type, the body turned as the game's, `avoid::body_turn`), toward a point CARROT m along the move: a walk at
 /// level 2, a run at 3, the dash at 4 (a run inside a prism, BF_TEST_PRISM); at level 1 (a stand,
 /// the stick at 0.01: the pace record's start, a drop) it stands this frame, the mode asked kept so
 /// the level climbs toward it. `ready`: the gun raised (the ready-script's clips: the fight's). (A
 /// squad-type character's brain has no drive: its walk moves nothing, as before #336.)
+///
+/// An enemy's walk is picked against its own view (#444, `Aim::Own`): FUN_00019ed0 turns the view toward the steering
+/// direction at the type's rate x char+0x7ec (`avoid::drive_view_turn`) whatever the goal, and FUN_001195c0 picks its
+/// motion from the move against it (`fallback::picked_mt`: forward, a side step, backing off), so a walk whose first
+/// step lies behind the way it faces backs off until its view has come round.
 pub fn go(m: &mut Player, g: Option<&Graph>, target: Vec3, mv: Move, ready: bool, dt: f32) {
-    go_facing(m, g, target, mv, None, ready, dt);
+    walk(m, g, target, mv, Aim::Own, ready, dt);
 }
 
 /// `go` for a walk that keeps its gaze on `face` (a position: the fallback's target, play_fallback.rs)
@@ -596,7 +601,44 @@ pub fn go(m: &mut Player, g: Option<&Graph>, target: Vec3, mv: Move, ready: bool
 /// gave it (`Drive::fire`). With `None` it is `go`.
 #[allow(clippy::too_many_arguments)]
 pub fn go_facing(m: &mut Player, g: Option<&Graph>, target: Vec3, mv: Move, face: Option<Vec3>, ready: bool, dt: f32) {
-    let (dir, _) = avoid::steer(m, target);
+    walk(m, g, target, mv, face.map_or(Aim::Own, Aim::Face), ready, dt);
+}
+
+/// GOAL_TURN's walk (0x33c80, #387, #444): `go` while the turn route (brain+0x684) is set. The steering is toward `ahead`
+/// (the route's last entry, 10 m along the way), which FUN_00019ed0 turns the view toward; but the move is straight
+/// along the view (`avoid::along_view`: (0, 0, -|dir|), FUN_00019af0 not run), so the walk bends round with the view and
+/// the body, whose request is the move's yaw, follows it. The pick is forward all through: the move is the view's own.
+/// A direction the feelers made (a wall ahead) holds the walk, not the turn: the update asks FUN_000255d0 again without
+/// them (0x33d9f) and stands this frame (FUN_0004d970 mode 1, 0x33e42), the view turning on toward the plain way.
+/// (Not modelled: the push stage, which ends the goal at once, 0x33dad; and FUN_00033b00's stand for a point with
+/// few links.)
+pub fn go_turn(m: &mut Player, g: Option<&Graph>, ahead: Vec3, mv: Move, dt: f32) {
+    walk(m, g, ahead, mv, Aim::Along, false, dt);
+}
+
+/// What a walk's view and move are made from (`walk`).
+#[derive(Clone, Copy, Debug)]
+enum Aim {
+    /// the character's own view, turned toward the steering direction (FUN_00019ed0), the move FUN_00019af0's turn of it
+    Own,
+    /// a gaze point the walk keeps its view on (the fallback's target, GOAL_ALERT's look): the pick is against the way to it
+    Face(Vec3),
+    /// the turn route set: the move straight along the view (`go_turn`)
+    Along,
+}
+
+/// `go`'s body (see there): `aim` says which view the motion is picked against and what the move is.
+fn walk(m: &mut Player, g: Option<&Graph>, target: Vec3, mv: Move, aim: Aim, ready: bool, dt: f32) {
+    let (mut dir, stage) = avoid::steer(m, target);
+    let mut mv = mv;
+    if matches!(aim, Aim::Along) && stage == avoid::Stage::Feelers {
+        // (GOAL_TURN's update, 0x33d76-0x33e46: a direction the feelers made is asked for again without them (the stage
+        // mask 1), and the character stands this frame, the mode 1 (FUN_0004d970(.., 1, 1, 0)), its view turning toward
+        // what the second call gives: the plain way to the turn route's place. So a wall ahead holds the walk, never the
+        // turn)
+        dir = avoid::steer_without_feelers(m, target).0;
+        mv.mode = 1;
+    }
     m.router.asked = mv.mode;
     if mv.near {
         match (g, m.router.stop) {
@@ -607,29 +649,74 @@ pub fn go_facing(m: &mut Player, g: Option<&Graph>, target: Vec3, mv: Move, face
     }
     let level = if mv.clamp { m.router.asked.min(m.router.cap) } else { m.router.asked };
     let size = avoid::move_size(level);
-    let way = avoid::move_turn(m, dir, size, dt);
+    // (an enemy's own view, FUN_00019ed0: turned toward the steering direction every frame it has one, even held at a
+    // stand, where the stick is under the dead zone but the direction isn't zero; marked as the drive's, whose body the
+    // gait leaves, play.rs `step_player`. A gaze point has its own)
+    let view = (enemies::enemy(m) && !matches!(aim, Aim::Face(_))).then(|| avoid::drive_view_turn(m, dir, size, dt));
+    let way = match (aim, view) {
+        (Aim::Along, Some(v)) => avoid::along_view(m, v, dir, size),
+        _ => avoid::move_turn(m, dir, size, dt),
+    };
     let mt = match level {
         ..=1 => None,
         2 => Some(enemies::MT_WALK),
         3 => Some(enemies::MT_RUN),
         _ => Some(if routes::in_prism() { enemies::MT_RUN } else { enemies::MT_DASH }),
     };
-    let (mt, back) = match (mt, face) {
-        (Some(by_pace), Some(f)) => {
+    let (mt, back) = match (mt, aim, view) {
+        (Some(by_pace), Aim::Face(f), _) => {
             let (mt, back) = fallback::facing_mt(m, by_pace, way, f, ready);
             (Some(mt), back)
         }
-        (mt, _) => (mt, false),
+        (Some(by_pace), Aim::Own, Some(v)) if way != Vec2::ZERO => {
+            let (mt, back) = fallback::picked_mt(m, by_pace, way, v, ready);
+            (Some(mt), back)
+        }
+        (mt, _, _) => (mt, false),
     };
+    if let Some(v) = m.router.avoid.view.as_mut().filter(|_| view.is_some()) {
+        v.backing = back;
+    }
     let mt = mt.map(|mt| run_stand_in(m, mt));
     let held = way.length_squared() < 1e-6 || routes::shore(m, way, dt);
+    if turn_log_on() {
+        turn_log(m, aim, level, way, mt.filter(|_| !held), back);
+    }
     match mt.filter(|_| !held) {
-        Some(mt) => drive(m, mt, way, ready, face.is_some(), back),
+        Some(mt) => drive(m, mt, way, ready, matches!(aim, Aim::Face(_)), back),
         None => {
             brain::stop_walk(m);
-            m.router.avoid.stand();
+            // (held at a stand its view still turns: the next walk's pick is against where it has come to)
+            if view.is_some() {
+                m.router.avoid.hold();
+            } else {
+                m.router.avoid.stand();
+            }
         }
     }
+}
+
+/// Whether BF_TURN_LOG is set (`turn_log`).
+fn turn_log_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("BF_TURN_LOG").is_ok_and(|v| v != "0"))
+}
+
+/// BF_TURN_LOG=1 (test hook, #444): each frame a level character's goal walks or holds it (`walk`), one line with what
+/// FUN_00019ed0 and FUN_001195c0 made of it: the aim (its view, `Avoid::view`: `-` with none, a gaze point's walk), the body,
+/// the move (the stick's yaw in the world, `-` for none), the pace level and the mode asked, the motion the pick came to
+/// (`back`: the backward case, FUN_001195c0's char+0x800 = 0; `-` for a stand) and the speed its drive has. Degrees, the demo's
+/// yaw (0 down -z, positive to the left); the take's watch logs have the game's `face` and `aim` (face = -yaw - 90).
+fn turn_log(m: &Player, aim: Aim, level: i32, way: Vec2, mt: Option<i64>, back: bool) {
+    let deg = |a: f32| format!("{:.1}", a.to_degrees());
+    let view = match aim {
+        Aim::Face(f) => Some(avoid::yaw_of(Vec2::new(f.x - m.position.x, f.z - m.position.z))),
+        _ => m.router.avoid.view.map(|v| v.yaw),
+    };
+    println!("t={:.3} turn {}: {} level {level}/{} aim {} body {} move {} mt {}{} speed {:.2} at ({:.2}, {:.2})", m.sim_time, unit_name(m),
+             match aim { Aim::Own => "own", Aim::Face(_) => "gaze", Aim::Along => "turn" }, m.router.asked, view.map_or("-".into(), deg), deg(m.yaw),
+             if way == Vec2::ZERO { "-".into() } else { deg(avoid::yaw_of(way)) }, mt.map_or("-", enemies::mt_name), if back { " back" } else { "" },
+             Vec2::new(m.enemy.velocity.x, m.enemy.velocity.z).length(), m.position.x, m.position.z);
 }
 
 /// `mt`, or MT_WALK for an MT_RUN that `m`'s MOTION table lacks. Of the data's motion sets only the
@@ -663,11 +750,11 @@ fn drive(m: &mut Player, mt: i64, way: Vec2, ready: bool, fire: bool, back: bool
 }
 
 /// A goal stands this frame (FUN_0004d970 asked a stand, mode 1): its walk stops and nothing of its
-/// move is kept for the next frame's turn.
+/// move is kept for the next frame's turn (`let_go`).
 pub fn stand(m: &mut Player) {
     brain::stop_walk(m);
     m.router.asked = 1;
-    m.router.avoid.stand();
+    let_go(m);
 }
 
 /// A goal stands this frame **without a call of FUN_0004d970**: its update returns with the move output
@@ -678,7 +765,26 @@ pub fn stand(m: &mut Player) {
 /// `stand`.
 pub fn stand_unasked(m: &mut Player) {
     brain::stop_walk(m);
-    m.router.avoid.stand();
+    let_go(m);
+}
+
+/// A goal's stand for the steering record: no direction and no move kept for the next frame's turn, and the view
+/// kept when a brain goal's walk turned it (`View::driven`, #444's third round). The view is the character's frame
+/// (char+0x5bc), which no goal's end or stand resets (its writers are the set-up FUN_00110d30, the turn FUN_00119fa0
+/// and the pitch FUN_0011e7c0): the AI update only turns it toward the direction the frame's goals gave
+/// (FUN_00019ed0), so a goal that takes over in the same frame (the goal machine running the next one,
+/// FUN_000377b0) walks against the view the last one left. Before, the stand let it go and the next
+/// walk made a new one from the body: e34's Shrike Hound, whose RETURN_HOME is drawn again behind each INVESTIGATE
+/// a weapon-fire noise starts and ends in a frame, backed off from a view re-made from its body, which a back step
+/// keeps on the move's reverse, so its view swung back 45-65 degrees each time and the back step ran on. A frame no
+/// walk turns the view still lets it go (`Avoid::tick`), as the demo's stand faces the body its own way. Another
+/// walker's view (the stick's, `view_turn`) goes with the stand, as before.
+fn let_go(m: &mut Player) {
+    if m.router.avoid.view.is_some_and(|v| v.driven) {
+        m.router.avoid.hold();
+    } else {
+        m.router.avoid.stand();
+    }
 }
 
 /// What a goal's update returned: still on (1), over (2), or its start refused (0).
@@ -1755,6 +1861,30 @@ mod tests {
         assert_eq!(m.router.asked, 2);
         stand(&mut m);
         assert_eq!(m.router.asked, 1);
+    }
+
+    /// #444's third round: a goal's stand keeps the view a brain goal's walk turned, so a goal that takes over in the same
+    /// frame walks against the view the last one left (e34's Shrike Hound, RETURN_HOME behind each INVESTIGATE); a frame
+    /// no walk turns it lets it go at the next frame's tick; a stick walker's view goes with the stand.
+    #[test]
+    fn a_goals_stand_keeps_a_brain_walks_view() {
+        let dt = 1.0 / 30.0;
+        let mut m = Player::new(2);
+        avoid::drive_view_turn(&mut m, Vec2::X, 1.0, dt);
+        let turned = m.router.avoid.view.expect("the walk's view");
+        stand(&mut m);
+        assert_eq!(m.router.avoid.view, Some(turned), "kept through the goal's stand");
+        avoid::drive_view_turn(&mut m, Vec2::X, 1.0, dt);
+        let on = m.router.avoid.view.expect("the next goal's walk");
+        assert!(wrap_angle(on.yaw - turned.yaw).abs() > 0.0 && on.rate * turned.rate > 0.0, "turned on from where it was");
+        m.router.avoid.tick(dt);
+        stand_unasked(&mut m);
+        assert!(m.router.avoid.view.is_some(), "a stand after a frame's walk keeps it");
+        m.router.avoid.tick(dt);
+        assert_eq!(m.router.avoid.view, None, "a frame no walk turned it lets it go");
+        avoid::view_turn(&mut m, Vec2::X, 1.0, dt);
+        stand(&mut m);
+        assert_eq!(m.router.avoid.view, None, "the stick's view goes with the stand");
     }
 
     /// FUN_000235d0: the margin inside the home area is the lower of the whole span less the

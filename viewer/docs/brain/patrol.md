@@ -13,8 +13,9 @@ FUN_00026940):
   back to the head; it starts at the nearest point's place on it (the head's when it isn't on it).
   Under two points it refuses.
 * **The walk.** To each point in turn: the stick at half (FUN_0004d970 mode 2), a full walk by
-  FUN_0012c6c0 (the type's walk speed, 3 m/s for the Red Hand), the relaxed walk clip, turning at
-  the type's turn-rate (90 degrees a second); a point is reached within 2 m across (FUN_0002b490
+  FUN_0012c6c0 (the type's walk speed, 3 m/s for the Red Hand), the relaxed walk clip, the body
+  turning at the game's step (#444: 288 degrees a second under 65 degrees to go, 720 beyond 90; it was the
+  type's 90); a point is reached within 2 m across (FUN_0002b490
   passes 2.0; a point's own h_e6564e8a when it's above 0: the four by the gate, 1 m).
 * **The ends.** A point with no forward or no backward link ends the chain: the route is turned
   round (FUN_00023320 -> FUN_00038d30) and walked back. A chain whose last point links on to the

@@ -137,6 +137,12 @@
   with the hearing value h (the takes' sensor edit: the flag byte +6 set, +0x28 = h): take02's 25 and 100, or 1000000 for one that
   hears nothing. `BF_TEST_VISION=<name>,<m>[;...]`: its sight distance is m (the S2 takes' blind Ugly: 1; not 0, which lets the gun's
   reach stand in, `Sensor::vision`). Both logged once each.
+* `BF_TURN_LOG=1` (#444, [hearing.md](hearing.md) "The turn" and "CLOSE"): each frame a level character's goal walks or holds it
+  (`goals::walk`) one line, `t=.. turn <unit>: own|turn|gaze level L/asked aim .. body .. move .. mt .. [back] speed .. at (x, z)`:
+  the aim (the persistent view, `Avoid::view`: `-` with none), the body's yaw, the move (the stick's yaw, `-` for none), the pace
+  level and the mode asked, the motion FUN_001195c0's pick came to (`back` its backward case, `-` a stand) and the speed. Degrees
+  in the demo's yaw (0 down -z, positive to the left); the takes' watch logs have the game's `face` and `aim`: face = -yaw - 90.
+  `turn` is GOAL_TURN's walk (the move along the view), `own` a route walk with its own pick, `gaze` a walk that faces a point.
 
 ```sh
 # the first patrol from its plate: the script, the walk past the camera, the fight
@@ -233,11 +239,33 @@ BF_MAP=tutorial BF_NO_SQUAD=1 BF_TEST_GOTO=89,-55,89,-55 BF_TRIGGER_FIRE='trigge
 # mutants deaf and blind (the takes froze them). OTHERS stands for
 # BF_TEST_VISION="h_e8008de4,0.01;h_f5f8f2ca,0.01;h_e2d31cac,0.01;h_e187e355,0.01;h_14b9e823,0.01;h_e880d3c3,0.01" with
 # BF_TEST_HEARING the same names at 1000000. take04: Tex 8 m behind it fires one round at 27 s and is warped away at 27.6 s: INVESTIGATE,
-# the turn (1.2 s), CLOSE toward his new point, PATH_TOWARD_HOME at the leash's edge
+# the turn (1.2-1.3 s), CLOSE toward his new point (the first leg east, behind the view: the Ugly backs up 1.2 s, #444), then it runs;
+# PATH_TOWARD_HOME at the leash's edge 1.86 s in (the game's 3.0: hearing.md, take04's way home), home 1.77 m from the centre
 BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_PUT="24,h_eef1a370,-64.12,46.83,-95" BF_TEST_WARP="24.5,me,-71.79,43.62,33;27.6,me,-50,96" OTHERS BF_TEST_TRIGGER=27.0-27.3 BF_TEST_HEALTH=5000 BF_ALARM_LOG=1 BF_HEARING_LOG=1 BF_GOAL_WATCH=0.1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # take08: the blind Ugly at the leash's centre facing west, Tex 8 m east firing north (the goal far off, BF_TEST_GO_AT=999 holds him): the
 # whole INVESTIGATE_CLOSE, done 2 m short of his point, then standing
 BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-63.4,300 BF_TEST_GO_AT=999 BF_TEST_PUT="24,h_eef1a370,-71.4,44.4,90" BF_TEST_WARP="24.5,me,-63.36,44.2,90" BF_TEST_VISION="h_eef1a370,1;..." OTHERS BF_TEST_TRIGGER=27.0-27.3 BF_TEST_HEALTH=5000 BF_ALARM_LOG=1 BF_HEARING_LOG=1 BF_GOAL_WATCH=0.1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# (#444) take09's second shot: the blind Ugly (its view on its body: put facing -20.7, the take's face -69.3) 3.7 m south of Tex at
+# (-72.99, 49.8), who fires north at 27 s: the turn 1.2 s, then CLOSE's first leg lies 150 degrees behind the view and the Ugly backs up
+# (BACKSTEP, MOVE_LEFT_BACK_SLOW 0.6 s, 0.68 m; the take's 0.52-0.56 s, 0.70-0.81 m) and swings round at 720 degrees a second. The feelers
+# off, BF_AVOID_OFF=1: the demo's meet a boulder there that the game's did not (hearing.md)
+BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-72.99,300 BF_TEST_GO_AT=999 BF_TEST_PUT="24,h_eef1a370,-72.12,46.15,-20.7" BF_TEST_WARP="24.5,me,-72.99,49.8,0" BF_TEST_VISION="h_eef1a370,1;..." OTHERS BF_TEST_TRIGGER=27.0-27.3 BF_TEST_HEALTH=5000 BF_AVOID_OFF=1 BF_TURN_LOG=1 BF_ALARM_LOG=1 BF_HEARING_LOG=1 BF_ROUTE_LOG=1 BF_GOAL_WATCH=0.1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# (#444) e34's opening Shrike Hounds: their first walks start behind their view and they back off in their BACKSTEP whichever
+# side the pick asks (ms_hound has no side-back steps: its MOTIONs send those requests to BACKSTEP), the body held on the move's
+# reverse, then swing forward once (BF_TURN_LOG's mt and back; the two hounds 0.3-0.5 s and 1.23-1.6 s in)
+BF_MAP=e34 BF_TEST_GOTO=-83.39,-82.79,-83.39,-82.79,27 BF_TEST_HEALTH=5000 BF_TURN_LOG=1 BF_CAPTURE=<dir> BF_CAPTURE_FPS=30 BF_CAPTURE_FRAMES=150 BF_VIEW_AT=-98.0,34.5,-87.5,0,-90 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# (#444) e05's opening: the Red Hands with their guns up run facing their move, the gait leaving the body the drive turns
+# (BF_GAIT_LOG's body and move; a Red Hand runs off after its back step about 23-25 s in)
+BF_MAP=e05 BF_TEST_GOTO=43.96,-59.89,43.70,-59.74,48.5 BF_TEST_HEALTH=5000 BF_GAIT_LOG=1 BF_TURN_LOG=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=900 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# (#444, round 3) the same run's dashes: no turn-log row at the dash's level (level 4/4) plays MOVE_LEFT / MOVE_RIGHT, the side step
+# the pick commands while dashing being played as the dash (nav/steering.md "The pick")
+# (#444, round 3) e34's fight: Tex walks to (-43, -80) from 4 s; the Shrike Hound round (-40, -78), its INVESTIGATE and RETURN_HOME
+# changing places on the weapon-fire noises, backs off against the view the last goal left (BF_TURN_LOG's aim turns on across the
+# changes, no jump; back-offs of 0.67 s at most)
+BF_MAP=e34 BF_SCRIPT=off BF_TEST_GOTO=-83.39,-82.79,-43,-80,27 BF_TEST_GO_AT=4 BF_TEST_HEALTH=5000 BF_TURN_LOG=1 BF_GOAL_WATCH=0.2 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=620 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# (#444) the squad's walk for a character of an enemy's type: a Confed Marine in the squad on the test map, Tex warped past it at
+# 3 and 8 s: it backs off and side-steps (#363's pick against the view its stick turns) for about 0.5 s, then sprints after him
+BF_TEST_GOTO=0,30,0,30 "BF_TEST_SQUAD=confed marine@mp_common/dm" "BF_TEST_WARP=3,me,-16,30,90;8,me,12,30,-90" BF_GAIT_LOG=1 BF_CAPTURE=<dir> BF_CAPTURE_FPS=30 BF_CAPTURE_FRAMES=360 BF_VIEW_AT=-9.4,6,23.4,0,-90 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play -- --test
 # take05: Tex runs from the start at 24 s, dashing (the timer half run out), and is warped 8 m behind the blind Ugly at 24.5 s, dashing on
 # west-south-west: his first post 12.9 m off draws INVESTIGATE_GUARD (1.2 s), the later ones are beyond 15 m
 BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-89.4,36.5 BF_TEST_GO_AT=24.0 BF_TEST_SPRINT=24.0 BF_TEST_PUT="23.5,h_eef1a370,-64.12,46.83,-95" BF_TEST_WARP="24.5,me,-71.79,43.62,67" BF_TEST_VISION="h_eef1a370,1;..." OTHERS BF_TEST_HEALTH=5000 BF_ALARM_LOG=1 BF_HEARING_LOG=2 BF_GOAL_WATCH=0.1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play

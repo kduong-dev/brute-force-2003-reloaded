@@ -290,6 +290,13 @@ pub struct State {
     /// the playing clip begins anew this frame, though the top of the stack is the same clip (a
     /// second knock-down)
     pub restart: bool,
+    /// the drive turned the body this frame (`steer`): a moving character's body is its move's, FUN_001195c0's
+    /// target (char+0x4a0) taken by the step at 0x11d7fb, and nothing else turns it, as FUN_00119fa0's
+    /// follow of the view runs only for a character standing (its motion IDLE, NONE or STOP). So `step_player`'s
+    /// gait leaves the body alone this frame (play.rs `step_player`; its turns to the aim and to a settle
+    /// heading pulled the body away from the move at 9 rad/s, and with the drive's step back at 400-720 degrees
+    /// a second the two alternated, #444's review)
+    pub steered: bool,
 }
 
 impl State {
@@ -698,6 +705,7 @@ fn react(u: &mut Player, l: &Loaded, goal: i64, face: Option<f32>, log: bool) {
 /// due, a playing motion runs on and ends, the drive steers. While a motion plays the character's
 /// own inputs are dropped (it doesn't fire, aim or turn by them). What to play, if anything.
 pub fn step(u: &mut Player, l: &Loaded, game: &Game, dt: f32) -> Option<Scripted> {
+    u.enemy.steered = false;
     if !enemy(u) {
         return None;
     }
@@ -862,10 +870,10 @@ fn start_once(u: &mut Player, l: &Loaded, mt: i64, log: bool) {
     }
 }
 
-/// The drive's frame: its motion's clip (looping, or once), the body turned at the type's
-/// turn-rate to where the clip carries it along the way to the goal, and the velocity eased
-/// toward the motion type's speed that way (FUN_0012c6c0). At the goal it lets go: the motion
-/// turns IDLE at once and the body slides to a stop (B1: ~0.8 s).
+/// The drive's frame: its motion's clip (looping, or once), the body turned (the game's step:
+/// `avoid::body_turn`, #444) to where the clip carries it along the way to the goal, and the
+/// velocity eased toward the motion type's speed that way (FUN_0012c6c0). At the goal it lets go:
+/// the motion turns IDLE at once and the body slides to a stop (B1: ~0.8 s).
 fn steer(u: &mut Player, l: &Loaded, t: Option<&CharacterType>, d: Drive, dt: f32, log: bool) {
     let Some(t) = t else { return };
     let Some((clip, mc)) = l.motions.clip(d.mt, 0, d.ready) else {
@@ -898,14 +906,18 @@ fn steer(u: &mut Player, l: &Loaded, t: Option<&CharacterType>, d: Drive, dt: f3
         return;
     }
     // the body faces the way minus the clip's own heading (a strafe left faces 90 degrees right of
-    // its way), turning at the type's turn-rate (type+0x2d0, the AI's)
+    // its way), turning as the game's body does (#444): FUN_001195c0 asks it toward the move's yaw (or its
+    // reverse backing off: the clips' heading 180 here) at 400 degrees a second, x 1.8 over 90 degrees off it
+    // or dashing, and FUN_0011caa0's step scales that by the angle still to go (play_avoid.rs `body_turn`).
+    // The type's own turn-rate (type+0x2d0) is the view's (`avoid::view_rate`) and the standing body's
+    // (FUN_00119fa0, not modelled for an enemy that stops), not this one
     let ready = d.ready;
     let heading = mc.heading[if ready { 0 } else { 1 }];
     if let Some(w) = way.filter(|w| w.length() > 1e-3) {
         let way_yaw = (-w.x).atan2(-w.y);
         let want = wrap_angle(way_yaw - heading.unwrap_or(0.0));
-        let rate = t.turn_rate.to_radians().max(0.1);
-        u.yaw = wrap_angle(u.yaw + wrap_angle(want - u.yaw).clamp(-rate * dt, rate * dt));
+        u.yaw = avoid::body_turn(u.yaw, want, d.mt == MT_DASH, avoid::turn_factor(t), dt);
+        u.enemy.steered = true;
     }
     // the velocity: along the way (the stick's direction, not the clip's), eased
     let dir = way.map_or(Vec2::ZERO, |w| w.normalize_or_zero());

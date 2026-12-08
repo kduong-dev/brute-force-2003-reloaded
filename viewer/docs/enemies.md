@@ -277,8 +277,9 @@ are player types, which get no raise, and fire straight). The attack clips
   `move_right_back_slow`, `backpedal`, `backstep`, `idle`, `crouch`, `dizzy`, `knockdown`,
   `dodge_left` ...) to x, z, or in place without them. Its clip is the MOTION table's
   ready-script's (the gun raised, as the takes' alerted Shrikes; `relaxed`: the script's); it
-  moves at its type's speed for the motion type, the body turned at the type's turn-rate to where
-  the clip carries it; at the goal it lets go and slides to a stop. A motion that plays once (a
+  moves at its type's speed for the motion type, the body turned at the game's step (#444: 400 degrees a second
+  x k, 288 with under 65 degrees to go, 720 beyond 90; `avoid::body_turn`) to where the clip carries it; at the goal
+  it lets go and slides to a stop. A motion that plays once (a
   reaction, a dodge) plays through in place. A hit cuts the drive short.
 * `BF_ENEMY_LOG=1`: an enemy's MOTION table at spawn, each hit's damage record and event, the
   personality's draw and refusals, the motions as they start and end, the drive every half
