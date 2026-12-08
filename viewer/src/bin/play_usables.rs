@@ -50,12 +50,15 @@
 //!  - **m09's consoles** (#481; viewer/docs/play/turrets.md, Turrets 9): eight of the type, three
 //!    on m09_b, three on m09_x and two on m09_c. Each one's USE_OBJECT goes through a router to a
 //!    turret-trigger, whose OPERATE is the take-over of play_turret_control.rs (any controlled
-//!    character, no skill), and through the same or a second router to the spawn-triggers, timers,
-//!    sounds and scripts of its zone: those fire on every use, the spawn-triggers' own "once"
-//!    letting only the first spawn. Each turret's DESTROYED goes through a router to a property
-//!    trigger that sets its console's reticule-action to 0, so the console goes dead with its
-//!    turret (run on m09_b's h_1b2a7b46: the prompt and the use stop at the turret's death). None
-//!    of it is special code here: the prompt, the hold and the USE_OBJECT are the ones above.
+//!    character, no skill), and on to the zone's other triggers: spawn-triggers on the same router
+//!    (m09_b's third console has a second router for its script and two more), a sound-trigger, and
+//!    on m09_x's first console two timers, which list the console as their own object. The sounds
+//!    play on every use; the script and the timers run once (their entries' count is 1 in the
+//!    data) and the spawn-triggers spawn once (their arming). Each turret's DESTROYED goes through
+//!    a router to a property trigger that sets its console's reticule-action to 0, so the console
+//!    goes dead with its turret (run on m09_b's h_1b2a7b46: the prompt and the use stop at the
+//!    turret's death). None of it is special code here: the prompt, the hold and the USE_OBJECT
+//!    are the ones above.
 //!
 //!  - **Special uses** (#145, play_special_use.rs): the four placements with reticule-action 6
 //!    (RACT_SPECIAL_USE: e05's console and radar target, e13's and m08_b's panels) are candidates as

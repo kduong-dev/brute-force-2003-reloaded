@@ -3005,7 +3005,11 @@ mod tests {
     /// is asked, unlike e05's consoles), at every use and for nobody else; the turret's DESTROYED goes
     /// through trigger_router627 to the property trigger h_021c48c9, which takes the console's
     /// reticule-action away (the console goes dead), and the turret-trigger, which hears the
-    /// turret's DESTROYED too and answers signal 14 only, gives nobody the dead turret.
+    /// turret's DESTROYED too and answers signal 14 only, gives nobody the dead turret. The property
+    /// trigger lists the console among its objects too (h_0b6b92ba in levels-m09_b.xml), so it hears
+    /// every use of it, and its one entry, DESTROYED, has to leave the console alone. The console's
+    /// sound-trigger and the four spawn-triggers the use router also feeds are left out: they aren't
+    /// this chain.
     #[test]
     fn an_m09_console_gives_its_turret_and_dies_with_it() {
         let (console, turret, trigger, property) = (0x1B2A_7B46, 0x0BD9_89D6, 0x15B4_528A, 0x021C_48C9);
@@ -3023,7 +3027,9 @@ mod tests {
         prop.t.objects = vec![console];
         tr.live.extend([take, prop, router(use_router, &[trigger]), router(death_router, &[property])]);
         tr.by_name.extend([(trigger, 0), (property, 1), (use_router, 2), (death_router, 3)]);
-        tr.listeners.insert(console, vec![2]);
+        // who hears the console, as the level has it: the use router and the property trigger (which
+        // lists the console among its objects); who hears the turret: the death router and the take-over
+        tr.listeners.insert(console, vec![2, 1]);
         tr.listeners.insert(turret, vec![3, 0]);
         let used = |subject: u32| Ev { signal: sig::USE_OBJECT, id: 0, subject, data: -1 };
         // the player's character uses it, twice (nothing counts a console's uses): the turret each time
@@ -3032,7 +3038,9 @@ mod tests {
             let takes: Vec<(u32, u32, u32)> = tr.take_turrets().iter().map(|t| (t.trigger, t.turret, t.subject)).collect();
             assert_eq!(takes, [(trigger, turret, player)]);
         }
-        // a character nobody controls (an ordered squad member's use) gives nobody the turret
+        // an event whose subject isn't the character the player controls gives nobody the turret: the
+        // turret-trigger's own rule (0x200f50), which no use of a reticule-action 1 console meets in play
+        // (the AI never uses one) but e05's ordered bypass does (#145 take13)
         tr.object_event(console, used(other));
         assert!(tr.take_turrets().is_empty());
         assert!(tr.take_reticules().is_empty(), "a use doesn't touch the console's reticule-action");

@@ -213,8 +213,9 @@
     **Open (#481): the same line is lower in other footage.** #43's take03 (Brutus, m09_a) has a stack
     at about 348 / 368 / 388 (2 units under take12's), but #233's take46 (Hawk, e05, the "Militia DNA
     unlocked!" line alone) has its capitals' ink top at 384.7 and the PO's e34 reference ("DNA + Weapon
-    Pickups", Hawk) at 384.0 with the next slot at 404.3: **37 units lower than `FEED_TOP`'s 346.7**, with
-    the same 20 step, size and centring. The demo draws every line where take12 has it. What sets the
+    Pickups", Hawk) at 384.0 with the next slot at 404.3: **37 to 38 units lower than the demo's ink top, 346.7**
+    (`FEED_TOP` is 341.5, the record text's top that puts the ink there), with the same 20 step, size and centring.
+    The demo draws every line where take12 has it. What sets the
     difference isn't found: the character (Tex and Brutus against Hawk), the level or a setting. The reticle's point
     (FUN_000ab390, 0.4 of the view's height, which take46's yellow marker shows at 0.397 as take12's crosshair does) isn't
     the lines' anchor, and 0xad950, which places something at it, is the throw meter, not this widget. A pickup with
