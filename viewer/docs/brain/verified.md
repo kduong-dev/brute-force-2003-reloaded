@@ -795,6 +795,37 @@ todo/28-tutorial's takes:
   and 0), each switch drawing the attack goal afresh, as the demo reads the pair table's bits every frame where the game renews them on its
   schedule (FUN_00057890: not modelled, sight-and-contacts.md); and e05's per-frame ATTACK_GUARD draws (CANT_ATTACK 93 and HIDE's retry) are
   main's too (140 starts on h_0135f267 there, 50 on h_eb2d427b here). Not seen in the game: no footage has a contact's lines kept cut (the
-  e34 Heavies have none), and the lowered gun's muzzle height is the demo's pose, not the game's FUN_00232180 point. Unit tests:
+  e34 Heavies have none), and the lowered gun's muzzle height is the demo's carry pose: the game's muzzle is the gun as posed too
+  (FUN_00232180, no ready pose), but its height has had no live read (todo/452-reposition-loop/leads.md §A.5). Unit tests:
   `the_pick_takes_a_contact_back_only_with_both_lines_clear`, `the_lost_target_events_follow_the_clocks`, `the_ray_bit_and_its_clocks`.
-  `cargo build --bins` clean, `cargo test` 144 in the lib, 880 in the bin.
+  `cargo build --bins` clean, `cargo test` 144 in the lib, 880 in the bin. The tester's measures of the same build: the plate's
+  `TUTORIAL_terrorist_18` takes Tex 2.6 s later than main (17.20 -> 19.80 s, its first hit 17.4 -> 21.3 s) and e05's turret stage's Red
+  Hand h_f314cb63 3.3 s later (it sees Squad(0) 48.9 m off at 11.00 s with its muzzle line blocked and takes him at 14.33 s): both the
+  lowered gun's corridor waiting to clear, the game's kind of delay (leads §A.4).
+  **#547's review** (`Goals::chase`: a REPOSITION or PURSUE's event kept until it goes, [alert-and-the-fight.md](alert-and-the-fight.md)):
+  the goals that take the character over set the goal aside and `think` draws its event's entry again after them, where it was dropped
+  for good (`a_chase_runs_on_after_a_hit_reaction`: PURSUE, a knock-down pushed over it, PURSUE again after the same contact once it
+  pops; `a_pursuit_taken_over_keeps_its_event` for `restart_attack`, `fight_paused`, `took_over` and `redraw_attack`); a REPOSITION or
+  PURSUE whose contact is forgotten ends with the fight, and a give-up's event and a post not yet taken with it, where a PURSUE that
+  outlived the fight held a friend's call (14.3) off with its 17.4 (`a_chase_ends_with_its_contact`; both tests fail with the round-one
+  code); the stuck handling's ATTACK_GUARD draws no attack goal after it without an EVT_ENEMY_SEEN queued; a turret's ATTACK_GUARD is one
+  of FUN_0002e330's goals and a call's INVESTIGATE_GUARD isn't (`the_lost_target_events_need_the_goal`). Against main 32a4a56 with the
+  same hooks: tutorial, sdm_e34, e05, `tut_patrol`, e23's alarm and hearing stages and the test map's Ugly have the same frames (0 of
+  12, 12, 12, 60, 60, 45 and 45 differ) and state lines (but the ids); #452's repro and the cut-all run have the same state lines as the
+  round-one build's (the ids aside), so the counts above hold, and so do the cases round one changed (e34's standard capture, the plate's two
+  stages, the shot in the back, take06's, `e23_vary`, the throw stage, e34's fight, e05's open ground, take01's and the alert take's
+  stages): none of them has a REPOSITION or PURSUE taken over. Staged in #452's repro with `BF_TEST_ALARM=25.6,h_e745ecea,cant` (its
+  CANT_ATTACK's GOAL_HIDE over the REPOSITION it started at 25.13 s): the REPOSITION is set aside under the hide, its 17.4 still
+  outranking the friends' calls ("against 17.4", 26.33 s), until the Heavy forgets Tex, unseen 15 s on its way to its cover point
+  (36.47 s): the fight's end takes the event with it, and what it hears from then meets the walk home's 1.5 (EVT_SOUND_WEAPON_FIRE
+  "against 1.5" at 36.80 s). The redraw after a goal over
+  it ends has no capture (no stage here gets a dodge, a reaction or a short goal over a REPOSITION or PURSUE): its unit tests only.
+  **take01's places** (#385's footage; `BF_TEST_PUT` puts the ledge Ugly
+  h_e8008de4 at (-62.10, 32.28) turned to Tex, heading 185, Tex warped to (-60.31, 52.36) facing it, no `BF_TEST_TURN`): at its first
+  sight, 23.93 s, the lowered gun's corridor (0.78 m over its feet) is clear to Tex's head (the hips' blocked) and the Ugly takes him at
+  once, as take01's Ugly took him from its lowered gun (the ready timer at 0.00 until the pick, leads §A.3). The sweep's take01 stage
+  leaves the Ugly facing as it stood (127 degrees) until `BF_TEST_TURN` at 25.5 s, and its gun, held to the side, has both corridors cut
+  till then (its pick at 25.47 s). So the demo's lowered muzzle isn't too low at take01's spot, and the model's lift (#548) isn't needed
+  there. `e23_vary`'s "never takes Tex" (Tex 15 m north of the ledge Ugly: its corridor reads head and hips blocked at its first sight, 23.93 s, and never changes) is then what the code does with both corridors
+  cut at every test (no target, so no attack check and no raise); whether the game's lowered gun is cut there too needs the live read
+  of leads §A.5. `cargo test` 883 in the bin.

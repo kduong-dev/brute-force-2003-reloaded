@@ -158,7 +158,7 @@ weight, never drawn).
   its base goal for 1.4 s, until a frame of B's flicker sets the bits 3 and 4 again and the pick takes Tex
   back (28.67 s: a new EVT_ENEMY_SEEN, the attack goal from its start, the approach to the stop spot); the
   other two end mid-walk (33.53 and 39.07 s), when the pick's post deletes the EVT_SHOT_BLOCKAGE REPOSITION
-  runs on (FUN_0004a860 at 0x4ab33). From 40.5 s it holds a stop spot whose lines are clear (the corridor clear
+  runs on (FUN_0004a860, FUN_000395d0 at 0x4ab3f). From 40.5 s it holds a stop spot whose lines are clear (the corridor clear
   at 40.60 s, the attack check passing at 41.27 s) and fires to the run's end. h_f949aed9 repositions twice
   (25.13 s, and at 30.53 s on EVT_TGT_LOST_SIGHT), h_eb47cff5 once (37.20 s), the Soldier h_1c1efc38 twice
   (25.93 and 57.33 s): eight REPOSITIONs in the run, two of them walked to their end (main before #547, the
@@ -196,8 +196,8 @@ weight, never drawn).
   the re-pick FUN_0004ab70 takes a contact again only if its entry has bits 0, 3 and 4 set (marked, ray
   clear, muzzle line clear: the nearest such one, scorer 0x49af0 at 0x49b82-0x49ba9; a squad AI's scorer
   0x49a70 wants bits 2, 3 and 4 and takes the highest threat). So a second post needs the line to clear at a
-  pair-table test (FUN_00057890, FUN_00057a30: a few tenths of a second apart while either targets the
-  other), which sets the bits and zeroes the muzzle clock (+0x38), then a fresh EVT_ENEMY_SEEN from the pick,
+  pair-table test (FUN_00057890, FUN_00057a30: 0.083 s x 1 to 1.7 apart while either targets the other,
+  0.53 s once either is alerted), which sets the bits and zeroes the muzzle clock (+0x38), then a fresh EVT_ENEMY_SEEN from the pick,
   and 3.75 s again: in effect **one post per spell**. In this repro B's line does clear for moments (the
   flicker above), so the game would very likely go round too, as the demo does since #547.
   **Where a point's muzzle line never clears, the Heavy holds there with no target** (the pick finds no

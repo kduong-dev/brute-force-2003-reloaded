@@ -235,7 +235,11 @@ pub struct Goals {
     /// EVT_TGT_LOST_SIGHT or EVT_SHOT_BLOCKAGE drew (`draw_lost`, #547)
     pursuit: Pursuit,
     /// that goal's contact (its record's +0x58: the event's, the target the pick gave up) and
-    /// event (7 or 0x21, queued while the goal runs)
+    /// event (7 or 0x21), queued from the goal's draw until the event goes (`end_chase`: the goal
+    /// done or failed, FUN_000230d0 at 0x379ae; the pick's post, FUN_0004a860 at 0x4ab36-0x4ab3f;
+    /// the contact gone; the fight's end). With `pursuit` Off it is set aside (`aside`): a goal
+    /// that took the character over ended or erased the goal's record and not its event, which
+    /// draws it again when the fight's turn comes back (#547's review)
     chase: Option<(Who, i64)>,
     /// REPOSITION's look (brain+0x488, the way across to look along): FUN_0002a870 sets it toward
     /// the brain's target, which the give-up has left at none, so it stays the way the attack goal
@@ -396,25 +400,25 @@ impl Goals {
 
     /// The attack goal's start again under a goal that ran over it (FUN_000377b0 at 0x37d85,
     /// play_restart.rs; an event's GOAL_THROW_GRENADE, play_throw.rs `finish`): its approach decided
-    /// again and ATTACK_VARY's behaviours dropped by its start (`fight`, FUN_0002c9d0), the pursuit's
-    /// state with it; the goal drawn, its timers and the walk away from a target too close kept. The
-    /// cover goals' start is the caller's (play_brain.rs: the end called as the goal was pushed lets
-    /// `cover::fight` start them again).
+    /// again and ATTACK_VARY's behaviours dropped by its start (`fight`, FUN_0002c9d0); a REPOSITION
+    /// or PURSUE that ran is set aside with its event queued (`set_aside`), started again by
+    /// play_brain.rs `think`; the goal drawn, its timers and the walk away from a target too close
+    /// kept. The cover goals' start is the caller's (play_brain.rs: the end called as the goal was
+    /// pushed lets `cover::fight` start them again).
     pub fn restart_attack(&mut self) {
         self.approach = Approach::Start;
         self.called = false;
-        self.pursuit = Pursuit::Off;
-        self.chase = None;
+        self.set_aside();
     }
 
     /// The attack goal is broken off for a while (PATH_TOWARD_HOME over it): its approach and the
-    /// pursuit start again after (the goal's start runs again), the goal drawn kept; a walk away
-    /// from a target too close is over (its route is reset with the rest, the caller's).
+    /// pursuit start again after (the goal's start runs again: a REPOSITION or PURSUE set aside with
+    /// its event, `set_aside`), the goal drawn kept; a walk away from a target too close is over (its
+    /// route is reset with the rest, the caller's).
     pub fn fight_paused(&mut self) {
         self.approach = Approach::Start;
         self.called = false;
-        self.pursuit = Pursuit::Off;
-        self.chase = None;
+        self.set_aside();
         self.fallback.walk = None;
         // (a Molotov Mutant's run that was cut off starts again; one that has sent its toggle never ends)
         if !self.special.busy() {
@@ -439,20 +443,44 @@ impl Goals {
 
     /// The fallback is over and the personality's attack goal is drawn again (the game's goal
     /// machine draws EVT_ENEMY_SEEN's entry anew once the interrupting goal is done; F2b's Ugly
-    /// went from ATTACK_FALLBACK to ATTACK_GUARD_CROUCH).
+    /// went from ATTACK_FALLBACK to ATTACK_GUARD_CROUCH). A REPOSITION or PURSUE that ran is set
+    /// aside with its event (`set_aside`): the callers whose goal's event went with it end it
+    /// (`end_chase`).
     pub fn redraw_attack(&mut self) {
         self.attack = None;
         self.approach = Approach::Start;
         self.called = false;
+        self.set_aside();
+    }
+
+    /// REPOSITION or PURSUE, if one runs, is set aside (#547's review): a goal pushed over it (a dodge, a hit reaction,
+    /// the throw, a scripted goal: classes with bit 5 or a scripted record, which FUN_00055c00 leaves under them) has it
+    /// started again when it pops (FUN_000377b0 at 0x37d85), and a goal drawn over it (PATH_TOWARD_HOME, GOAL_ALERT, a
+    /// turret's ATTACK_GUARD: 106 and 16 class 0, 14 class 2, FUN_000560c0's table, which has 10 and 110 at 2) erases it,
+    /// its event staying queued (decay 1, `default`'s h_f167afaa) to draw it afresh once nothing outranks it. Either
+    /// way its event stays (`chase`), which play_brain.rs `think` draws again when the fight's turn comes back
+    /// (`aside`, `draw_lost`: the entry's draw, the same goal for `default`'s REPOSITION 1 : PURSUE 0 while
+    /// REPOSITION's start passes; a PURSUE started again after REPOSITION's refusal is the demo's draw, not traced
+    /// further). Its walk is the caller's to stop with the route.
+    fn set_aside(&mut self) {
+        self.pursuit = Pursuit::Off;
+    }
+
+    /// The event REPOSITION or PURSUE runs on, or waits on set aside, is gone, and its goal with it (#547): the goal done or
+    /// failed (its update's 2 or 0 pops its event, FUN_000230d0 at 0x379ae), the target pick's post (FUN_0004a860 deletes 7
+    /// and 0x21, FUN_000395d0 at 0x4ab36 and 0x4ab3f), or its contact gone (PURSUE's update fails with its record's contact
+    /// gone, FUN_0002c730; the demo's for REPOSITION too), the fight's end with it (play_brain.rs `fight_ended`).
+    pub fn end_chase(&mut self) {
         self.pursuit = Pursuit::Off;
         self.chase = None;
     }
 
     /// The attack goal ended and erased under GOAL_ALERT (#389: FUN_0003b750 calls its end before ALERT's start,
-    /// FUN_00055c00 erases its record after): its own state goes as a fight's end takes it (the approach, the pursuit,
-    /// the clocks of its lost sight and blocked line, the stuck handling's ATTACK_GUARD, the goals pushed over it, a walk
-    /// away from a target too close), to be drawn afresh from EVT_ENEMY_SEEN when ALERT is over; the sense step's posts
-    /// and clocks stay (the fight goes on), and `fight_held` keeps the fight's end to come (`fight_over`).
+    /// FUN_00055c00 erases its record after): its own state goes as a fight's end takes it (the approach, the clocks of
+    /// its lost sight and blocked line, the stuck handling's ATTACK_GUARD, the goals pushed over it, a walk away from a
+    /// target too close), to be drawn afresh from EVT_ENEMY_SEEN when ALERT is over; a REPOSITION or PURSUE that ran is
+    /// erased the same way, its event left queued (`set_aside`, #547's review); the sense step's posts and clocks stay
+    /// (the fight goes on), and `fight_held` keeps the fight's end to come (`fight_over`).
     pub fn attack_erased(&mut self) {
         self.redraw_attack();
         self.fight_held = true;
@@ -487,28 +515,49 @@ impl Goals {
         self.chase.filter(|_| self.pursuing()).map(|c| c.0)
     }
 
-    /// The event REPOSITION or PURSUE was drawn from (7 or 0x21), queued while its goal runs: the
-    /// heap's summary (play_alarm.rs `rest`) and the calls' `outrank` read it.
+    /// The contact of the event a REPOSITION or PURSUE was drawn from, while that event is queued: its
+    /// goal running or set aside (`chase`).
+    pub fn chased(&self) -> Option<Who> {
+        self.chase.map(|c| c.0)
+    }
+
+    /// The event REPOSITION or PURSUE was drawn from (7 or 0x21), queued while its goal runs or waits
+    /// set aside: the heap's summary (play_alarm.rs `rest`) and the calls' `outrank` read it.
     pub fn chase_event(&self) -> Option<i64> {
-        self.chase.filter(|_| self.pursuing()).map(|c| c.1)
+        self.chase.map(|c| c.1)
+    }
+
+    /// The REPOSITION or PURSUE set aside by a goal that took the character over (`set_aside`): its
+    /// contact and event, still queued, to be drawn again (play_brain.rs `think`, #547's review).
+    pub fn aside(&self) -> Option<(Who, i64)> {
+        self.chase.filter(|_| !self.pursuing())
     }
 
     /// Whether the goal on top is one of FUN_0002e330's cases (its switch on the record's goal id,
     /// the jump table at 0x2e41c: `SHOT_BLOCKAGE_GOALS`), so that the target pick's give-up test
     /// posts EVT_TGT_LOST_SIGHT or EVT_SHOT_BLOCKAGE (#547, play_brain.rs `pick`): the attack goal
-    /// with nothing over it, or the stuck handling's ATTACK_GUARD (14, FUN_00042620). Not under a
-    /// scripted goal, GOAL_ALERT or GOAL_HIDE, the throw, a walk home, the fallback or the pound,
-    /// a dodge or a hit reaction, the Molotov run, nor in REPOSITION, PURSUE or a calm goal (the
-    /// order `now_name` reads them in: the first that runs is the one on top).
-    pub fn loses_sight(&self) -> bool {
-        if self.script.name().is_some() || self.alert.name().is_some() || self.hide.name().is_some() || self.throw.running() || self.toward
-            || self.fallback.pound || self.pushed.over().is_some() || self.fallback.walk.is_some() || self.special.running() {
+    /// with nothing over it, the stuck handling's ATTACK_GUARD (14, FUN_00042620), or a turret's
+    /// ATTACK_GUARD (14 as well, EVT_TURRET's: `turret_goal`, #540, play_turret_contacts.rs; its 18.5
+    /// is over the attack goal's 18, so it is on top while it runs). Not under a scripted goal,
+    /// GOAL_ALERT or GOAL_HIDE, a call's INVESTIGATE or INVESTIGATE_GUARD (11 and 13, which a call
+    /// runs only over what it outranks: USER9's 99 over the fight), the throw, a walk home, the
+    /// fallback or the pound, a dodge or a hit reaction, the Molotov run, nor in REPOSITION, PURSUE
+    /// or a calm goal (the order `now_name` reads them in: the first that runs is the one on top).
+    pub fn loses_sight(&self, turret_goal: bool) -> bool {
+        if self.script.name().is_some() || self.alert.name().is_some() || self.hide.name().is_some() || self.alarm.name().is_some()
+            || self.throw.running() || self.toward || self.fallback.pound || self.pushed.over().is_some() || self.fallback.walk.is_some() {
             return false;
         }
-        if self.guard > 0.0 {
+        if turret_goal || self.guard > 0.0 {
             return true;
         }
-        !self.pursuing() && self.attack.is_some_and(shot_blockage_goal)
+        !self.special.running() && !self.pursuing() && self.attack.is_some_and(shot_blockage_goal)
+    }
+
+    /// REPOSITION (`pursue` false) or PURSUE has started for the event `event` about `who` (`draw_lost`).
+    pub(super) fn chase_started(&mut self, pursue: bool, who: Who, event: i64) {
+        self.pursuit = if pursue { Pursuit::On } else { Pursuit::Reposition };
+        self.chase = Some((who, event));
     }
 }
 
@@ -1210,7 +1259,8 @@ pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, leash: 
             if log {
                 println!("t={:.2} brain {label}: GOAL_PURSUE done: a contact's ray and muzzle line clear {PURSUE_SEEN} s (FUN_0002c730)", m.sim_time);
             }
-            m.goals.pursuit = Pursuit::Off;
+            // (done: its event popped with it, FUN_000230d0)
+            m.goals.end_chase();
             if let Some(g) = g.as_deref_mut() {
                 routes::stop(m, g);
             }
@@ -1453,7 +1503,7 @@ fn reposition_walk(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, label: &str
                   popped, the heap's front taken (the base goal, no EVT_ENEMY_SEEN being queued)",
                  m.sim_time, m.position.x, m.position.z, foe.at.distance(m.position), foe.blocked);
     }
-    m.goals.pursuit = Pursuit::Off;
+    m.goals.end_chase();
     Act::Failed
 }
 
@@ -1489,8 +1539,7 @@ pub fn draw_lost(m: &mut Player, g: Option<&mut Graph>, game: &Game, personality
         };
         if started {
             m.router.stop = None;
-            m.goals.pursuit = if goal == GOAL_PURSUE { Pursuit::On } else { Pursuit::Reposition };
-            m.goals.chase = Some((foe.who, event));
+            m.goals.chase_started(goal == GOAL_PURSUE, foe.who, event);
             return true;
         }
         out.push(goal);
@@ -1574,7 +1623,7 @@ fn pursue_walk(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, leash: &Leash, 
             if !s.walking {
                 if !pursue_start(m, Some(gr), foe, leash, label) {
                     // (the start again refused: the goal fails, 0x2c855-0x2c86f, and its event is popped)
-                    m.goals.pursuit = Pursuit::Off;
+                    m.goals.end_chase();
                     stand(m);
                     return false;
                 }
@@ -1609,7 +1658,9 @@ pub fn stuck_guard(m: &mut Player) -> bool {
     m.goals.guard = GUARD_TIME;
     m.goals.approach = Approach::Start;
     m.goals.called = false;
-    m.goals.pursuit = Pursuit::Off;
+    // (the goal it ran is done, its event popped with it: a REPOSITION or PURSUE ends for good, #547; it hasn't a
+    // target while one runs, so this is the attack goal's)
+    m.goals.end_chase();
     m.router.stop = None;
     if log_on() {
         println!("t={:.2} {}: stuck with its target seen {unseen:.1} s ago: GOAL_ATTACK_GUARD for {GUARD_TIME} s (FUN_00042620)", m.sim_time, unit_name(m));
@@ -1847,19 +1898,40 @@ mod tests {
     }
 
     /// #389's review: the attack goal erased under GOAL_ALERT takes its own state with it (the stuck
-    /// handling's ATTACK_GUARD, a REPOSITION or PURSUE and its event) and holds the fight, whose end
-    /// `fight_over` still clears (`fight_ended` runs it while `fight_held` is set and no attack goal is
-    /// drawn).
+    /// handling's ATTACK_GUARD) and holds the fight, whose end `fight_over` still clears (`fight_ended`
+    /// runs it while `fight_held` is set and no attack goal is drawn). A PURSUE erased with it leaves its
+    /// event queued, to be drawn again after ALERT (#547's review), until the fight's end.
     #[test]
     fn an_attack_erased_under_alert_holds_the_fight() {
-        let mut g = Goals { guard: 2.5, pursuit: Pursuit::On, chase: Some((Who::Squad(0), EVT_TGT_LOST_SIGHT)), ..Goals::default() };
+        let mut g = Goals { guard: 2.5, ..Goals::default() };
+        g.chase_started(true, Who::Squad(0), EVT_TGT_LOST_SIGHT);
         assert_eq!((g.chasing(), g.chase_event()), (Some(Who::Squad(0)), Some(EVT_TGT_LOST_SIGHT)));
         g.attack_erased();
         assert!(g.fight_held && g.attack.is_none(), "the fight held, no attack goal");
         assert_eq!(g.guard, 0.0, "no ATTACK_GUARD outlives it");
-        assert!(!g.pursuing() && g.chasing().is_none() && g.chase_event().is_none(), "nor the pursuit and its event");
+        assert!(!g.pursuing() && g.chasing().is_none(), "the pursuit erased");
+        assert_eq!((g.aside(), g.chase_event()), (Some((Who::Squad(0), EVT_TGT_LOST_SIGHT)), Some(EVT_TGT_LOST_SIGHT)), "its event still queued");
         g.fight_over();
-        assert!(!g.fight_held, "the fight's end lets it go");
+        assert!(!g.fight_held && g.chase_event().is_none(), "the fight's end lets both go");
+    }
+
+    /// #547's review: REPOSITION or PURSUE is set aside, its event kept, by whatever takes the character over (a goal pushed
+    /// over it and popped, `restart_attack`; a walk home, a turret's ATTACK_GUARD, the fallback, `fight_paused`; the throw or a
+    /// script, `took_over`; a fresh draw of the attack goal, `redraw_attack`), and ends with its event (`end_chase`).
+    #[test]
+    fn a_pursuit_taken_over_keeps_its_event() {
+        let who = Who::Squad(1);
+        let takers: [fn(&mut Goals); 4] = [Goals::restart_attack, Goals::fight_paused, Goals::took_over, Goals::redraw_attack];
+        for (k, take) in takers.into_iter().enumerate() {
+            let mut g = Goals::default();
+            g.chase_started(k % 2 == 0, who, EVT_SHOT_BLOCKAGE);
+            assert!(g.pursuing() && g.aside().is_none());
+            take(&mut g);
+            assert!(!g.pursuing() && g.chasing().is_none(), "taker {k}: its goal no longer runs");
+            assert_eq!((g.aside(), g.chased(), g.chase_event()), (Some((who, EVT_SHOT_BLOCKAGE)), Some(who), Some(EVT_SHOT_BLOCKAGE)), "taker {k}: its event stays");
+            g.end_chase();
+            assert_eq!((g.aside(), g.chase_event()), (None, None), "taker {k}: the event gone, the goal with it");
+        }
     }
 
     /// FUN_0002e9c0's stop: (the near bound + 3 x the stand-off) / 4 (the Red Hand's and the
@@ -1959,19 +2031,23 @@ mod tests {
 
     /// FUN_0002e330's switch on the goal on top (#547; its clocks are play_brain.rs `lost_event`'s): its
     /// five goals with nothing over them (ATTACK_COVER and ATTACK_GUARD_CROUCH aren't among them), the
-    /// stuck handling's ATTACK_GUARD over any attack goal, and none while REPOSITION or PURSUE runs or with
-    /// no attack goal.
+    /// stuck handling's ATTACK_GUARD over any attack goal, a turret's ATTACK_GUARD (14 too, #547's review),
+    /// and none while REPOSITION or PURSUE runs, under a call's INVESTIGATE_GUARD (13, not in the switch)
+    /// or with no attack goal.
     #[test]
     fn the_lost_target_events_need_the_goal() {
         for goal in [GOAL_ATTACK, GOAL_ATTACK_VARY, 14, 51, GOAL_DEBUG1] {
-            assert!(Goals { attack: Some(goal), ..Goals::default() }.loses_sight(), "goal {goal}");
+            assert!(Goals { attack: Some(goal), ..Goals::default() }.loses_sight(false), "goal {goal}");
         }
-        assert!(!Goals { attack: Some(GOAL_ATTACK_COVER), ..Goals::default() }.loses_sight(), "ATTACK_COVER runs its own logic");
-        assert!(!Goals { attack: Some(43), ..Goals::default() }.loses_sight(), "ATTACK_GUARD_CROUCH too");
-        assert!(Goals { attack: Some(43), guard: 1.0, ..Goals::default() }.loses_sight(), "the stuck handling's ATTACK_GUARD on top");
-        assert!(!Goals::default().loses_sight(), "a calm goal");
-        assert!(!Goals { pursuit: Pursuit::Reposition, ..Goals::default() }.loses_sight(), "REPOSITION");
-        assert!(!Goals { attack: Some(GOAL_ATTACK), toward: true, ..Goals::default() }.loses_sight(), "a walk home over the attack goal");
+        assert!(!Goals { attack: Some(GOAL_ATTACK_COVER), ..Goals::default() }.loses_sight(false), "ATTACK_COVER runs its own logic");
+        assert!(!Goals { attack: Some(43), ..Goals::default() }.loses_sight(false), "ATTACK_GUARD_CROUCH too");
+        assert!(Goals { attack: Some(43), guard: 1.0, ..Goals::default() }.loses_sight(false), "the stuck handling's ATTACK_GUARD on top");
+        assert!(Goals { attack: Some(GOAL_ATTACK_COVER), ..Goals::default() }.loses_sight(true), "a turret's ATTACK_GUARD on top");
+        assert!(!Goals::default().loses_sight(false), "a calm goal");
+        assert!(!Goals { pursuit: Pursuit::Reposition, ..Goals::default() }.loses_sight(false), "REPOSITION");
+        assert!(!Goals { attack: Some(GOAL_ATTACK), toward: true, ..Goals::default() }.loses_sight(true), "a walk home over the attack goal");
+        let guard = Goals { attack: Some(GOAL_ATTACK_VARY), alarm: alarm::State::guarding(), ..Goals::default() };
+        assert!(!guard.loses_sight(false), "a call's INVESTIGATE_GUARD (USER9's 99) over the attack goal");
         assert_eq!((lost_priority(EVT_TGT_LOST_SIGHT), lost_priority(EVT_SHOT_BLOCKAGE), lost_priority(EVT_ENEMY_SEEN)), (Some(17.5), Some(17.4), None));
     }
 }

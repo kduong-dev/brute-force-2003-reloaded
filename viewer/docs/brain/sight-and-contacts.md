@@ -43,7 +43,11 @@ clock FUN_00054950; the target pick FUN_0004a780), each frame:
   posted about it (the attack goal's event: the running one ends and is drawn afresh); a target given
   up leaves the brain with none until a contact's lines clear ([alert-and-the-fight.md](alert-and-the-fight.md)).
   Before #547 the demo took the nearest seen contact (one whose line wasn't blocked 3.75 s first) and
-  always had a target while it knew one.
+  always had a target while it knew one. **A departure**: the shooter a brain is told of (`attacked`) becomes a
+  contact marked as seen once, so the pick takes it once its lines clear, wherever the brain faces; the game's
+  EVT_DAMAGED case makes it a kind-1 contact (FUN_00039880 with 1, 0x3ea5c-0x3eaad) and sets no bit 0, so its
+  non-squad pick passes the shooter over until the scan sees it. Kept so that the tutorial's shot in the back
+  turns and fights as before #547 (#547's review).
 
 **Identified, and the alert state** (#389, #434; [alert.md](alert.md)): a contact is **identified** (its entry's +0x80
 bit 2, FUN_00054f90) at once within 15 m, and beyond it once its stealth less half the seconds it has been seen without a
@@ -86,8 +90,10 @@ FUN_000572a0 reads the same bit):
   lava yard).
 * **Not modelled**: the pair table casts the ray only for the pairs due for it, five at most an
   update, each again after FUN_00057890's interval (1.5 s while neither of the two is alerted
-  (brain+0x770), 0.53 s with one, 0.083 s when either has the other as its target, 5 s when one is dead
-  or has no brain, 4 s when the flag in a brain's +0x794 object (+0xd) is set; all but the 4 s x 1
+  (brain+0x770), 0.53 s with one, 0.083 s when either has the other as its target (a target only shortens
+  it: the test itself asks for none, so a calm pair's bits are renewed too), 5 s when one is dead
+  or has no brain, 4 s when the flag in a brain's +0x794 object (+0xd) is set, 0.53 s for a pair that
+  isn't two characters and 2.5 s for one with a turret; all but the 4 s x 1
   to 1.7 by a load figure of the world's (+0xc58), and a random fraction of n x 0.0867 s added for
   the nth pair of an update), and only while one of the two has the other in reach; the bit keeps
   its value between. The demo casts it every frame for every
@@ -147,7 +153,11 @@ ray's, that the demo didn't have:
   contact only with its ray and muzzle bits set, so the next post needs a fresh EVT_ENEMY_SEEN, which the
   pick posts once it has a contact again: one post per spell ([vary.md](vary.md) "REPOSITION can loop").
   `default`'s draw for it (the first patrol's h_e176c6ce and the lava yard's h_eed3a76a inherit
-  it) is REPOSITION_LOS_TO_TGT (110, weight 1), GOAL_PURSUE (weight 0). A brain's pick does as the
+  it) is REPOSITION_LOS_TO_TGT (110, weight 1), GOAL_PURSUE (weight 0). Of the demo's goals, the attack goals
+  with nothing over them, the stuck handling's ATTACK_GUARD and a turret's ATTACK_GUARD (14 too, #540) are
+  among those five; a call's INVESTIGATE or USER9's INVESTIGATE_GUARD (11 and 13), the scripted goals, ALERT,
+  HIDE, the throw, the walk home, the fallback and a goal pushed over the attack goal aren't
+  (`Goals::loses_sight`, #547's review). A brain's pick does as the
   game's since #547 (`pick`, `lost_event`, `Goals::loses_sight`): the give-up drops the target and the
   EVT_ENEMY_SEEN about it, and the event's goal is drawn (`goals::draw_lost`; a brain in a cover goal
   keeps its target, the give-up not being asked, FUN_0002e2e0 on its own brain at 0x4a7c3); a test map
@@ -190,7 +200,7 @@ ray's, that the demo didn't have:
   is taken on a single clear frame of its lines where the game's pick takes it at its pair's next
   test (0.53 s apart for one that isn't the target), so with several contacts in sight at a similar
   distance the demo's target switches more often, and each switch draws the attack goal afresh, as
-  the game's post does (FUN_0004a860, 0x4ab15-0x4ab27): in the AI sweep's e05 open-ground case (60 s) the
+  the game's post does (FUN_0004a860, 0x4aaff-0x4ab2d): in the AI sweep's e05 open-ground case (60 s) the
   brains switched 62 times, 19 of them under 0.5 s after the brain's last switch, and in e23's throw
   staging with the squad on (50 s) 55 times, 26 under 0.5 s (main before #547: 11 and 6, without the
   redraw). Modelling the pair table's schedule would space them as the game's are.

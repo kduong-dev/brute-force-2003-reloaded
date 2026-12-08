@@ -201,7 +201,9 @@ BF_MAP=tutorial BF_TEST_GOTO=44,91,32.7,93.7 BF_TEST_PANEL=a,1 BF_TEST_PUT="4,TU
 # pick's give-ups (grep "gives\|target \|REPOSITION"): 8 REPOSITION starts, 2 walked to their end, the others ended by the pick's EVT_ENEMY_SEEN when a
 # frame of the flicker clears the lines; from 40.5 s every Heavy holds a spot with clear lines: vary.md "REPOSITION can loop". Add
 # BF_TEST_MUZZLE_CUT="h_,20" for a line that never clears: each Heavy gives Tex up 3.75 s on (h_e745ecea 21.47 s), walks its REPOSITION and, with no
-# target, walks home and stands (IDLE_VARY), forgetting Tex 15 s unseen
+# target, walks home and stands (IDLE_VARY), forgetting Tex 15 s unseen. Add BF_TEST_ALARM=25.6,h_e745ecea,cant for a goal over a REPOSITION
+# (#547's review): its GOAL_HIDE starts "over its REPOSITION or PURSUE" at 25.53 s, which waits set aside with its event (17.4) until the
+# Heavy forgets Tex at 36.47 s, when the fight's end takes it
 BF_MAP=e34 BF_TEST_WARP="13.47,me,-9.07,-41.01,-41" BF_TRIGGER_FIRE="h_154291c9,0,3.0;h_19dcd8d6,0,3.0;h_02d5896c,0,3.0;h_0bd2b9fa,0,3.0;h_ee85eb1b,0,3.0;h_fc8b8a37,0,3.0;h_13ef6bc7,0,3.0" BF_TEST_HEALTH=5000 BF_NO_SQUAD=1 BF_TEST_TURN="13.97,40" BF_BRAIN_LOG=1 BF_ROUTE_LOG=2 BF_GOAL_WATCH=0.25 BF_MUTE=1 BF_BACKGROUND=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=1000 BF_CAPTURE_EVERY=50 cargo run --bin bf_play
 # (#386) take06's staging with the squad on: the Frag Ugly's IN_GROUP throws at the squad's cluster (the squad shoots it
 # meanwhile; its first throw comes on its walk to cover, ~28.7-29.7 s). The other mutants put far off at 28.5 s, once their

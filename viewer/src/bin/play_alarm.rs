@@ -332,6 +332,17 @@ impl State {
     }
 }
 
+#[cfg(test)]
+impl State {
+    /// A state whose goal is USER9's INVESTIGATE_GUARD (at 99, `default`'s), turning: for the tests of the modules that
+    /// ask what goal is on top (play_goals.rs `Goals::loses_sight`).
+    pub fn guarding() -> State {
+        let goal = Goal { id: GOAL_INVESTIGATE_GUARD, priority: 99.0, subject: Subject::Point(0), point: 0, way: Vec2::X, ahead: Vec3::ZERO,
+                          phase: Phase::Turn, time: 0.0 };
+        State { goal: Some(goal), ..State::default() }
+    }
+}
+
 /// What a frame of `run` asks of the brain (play_brain.rs `think`): the character is held by a goal (it moved or
 /// turned itself: the brain stands the view and returns), the characters it learned of from a call that carries
 /// the quick goal ADD OBJ TO CONTACTS (its contacts, its next sense step), and EVT_RETURN_HOME's post.

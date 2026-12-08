@@ -35,7 +35,8 @@ read, and the route machinery, are [nav.md](../nav/enemies-on-routes.md)'s "The 
   (RETURN_HOME's end); one without, from its spawn.
 * **The stuck handling.** A route walk that makes no progress for 2 s gets the squad's detour; when
   that finds nothing and the target was seen within the last second, GOAL_ATTACK_GUARD for 6 s
-  (it stands and fires), else the re-route.
+  (it stands and fires), else the re-route. The attack goal is drawn after it only with an EVT_ENEMY_SEEN
+  queued (#547's review): a target given up while the guard stands leaves the brain to the heap's front.
 * **No stall guess.** A goal whose route can't be found refuses at its start (RETURN_HOME for
   good, PATROL drawn again), as the game's do.
 

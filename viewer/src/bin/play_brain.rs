@@ -528,7 +528,7 @@ pub struct Brain {
     /// calls and the scripts' filters read it (#547)
     seen_about: Option<Who>,
     /// a post of the pick's not yet taken by `think`: the running attack goal ends and is drawn again,
-    /// a REPOSITION or PURSUE ends (its event deleted, 0x4ab33-0x4ab42)
+    /// a REPOSITION or PURSUE ends (its event deleted, FUN_000395d0 at 0x4ab36 and 0x4ab3f)
     posted: Option<Who>,
     /// FUN_0002e330's EVT_TGT_LOST_SIGHT (7) or EVT_SHOT_BLOCKAGE (0x21) from the pick's give-up, about
     /// the target given up, waiting for `think`'s goal machine to draw its goal (`goals::draw_lost`); a
@@ -1838,8 +1838,11 @@ pub fn sense(m: &mut Player, me: usize, sight: &[Seen], profiles: &[cover::Profi
     if let Some(who) = b.attacked.take() {
         if let Some(s) = sight.iter().find(|s| s.who == who && s.target && damage::hostile(s.team, team)) {
             if m.sensor.remember(who, s.hips) {
-                // (marked, bit 0, as if seen: the stand-in's own, so that the target pick, which passes over a contact never
-                // seen, takes the shooter once its ray and muzzle line are clear, wherever the brain faces; #547)
+                // (marked, bit 0, as if seen: the demo's own, a departure from the game. The game's EVT_DAMAGED case makes the
+                // shooter a kind-1 contact with FUN_00039880(1) (0x3ea5c-0x3eaad) and sets no bit 0, so its non-squad pick
+                // passes the shooter over until the scan sees it. Marked here, the shooter is taken by the pick once its ray
+                // and muzzle line are clear, wherever the brain faces: the tutorial's shot in the back turns and fights as
+                // before #547; #547's review)
                 if let Some(c) = m.sensor.contacts.last_mut() {
                     c.marked = true;
                 }
@@ -1964,16 +1967,21 @@ fn lost_event(losing: bool, c: &Contact, s: &Seen) -> Option<i64> {
 ///    on its leader's contacts (0x499c0, in command mode 1 with a squad record, the second pass replacing it at 1.3
 ///    times its threat, [0x3a539c]), whose leader is the controlled character, whose sensor the demo clears
 ///    (`Sensor::clear`), so it would find nothing; and mode 3's pass for a scoped gun (FUN_000456c0, not traced).
-///  - **FUN_0004a860, the post**: a target found with no EVT_ENEMY_SEEN about it queued (FUN_000161b0 matches the id and
-///    the contact, 0x4ab0a) has every other one deleted (FUN_000395d0(4)) and one posted about it (FUN_00012320,
-///    FUN_0004dff0 at 0x4aae8-0x4ab04: `Brain::seen_about`), which the handler relays to the event-triggers listening to
-///    the character (#450; its EVT_SQUAD_IMA_TARGET is `tell_targets`'); the running goal whose event is an
-///    EVT_ENEMY_SEEN, the attack goal, is ended and popped (0x4ab15-0x4ab27), and EVT_TGT_LOST_SIGHT and
-///    EVT_SHOT_BLOCKAGE are deleted (0x4ab33, 0x4ab3d), whose REPOSITION or PURSUE ends with them: `Brain::posted`,
-///    which `think` takes. Left out: its branch for a goal record with +0x88 bit 13 (an ai-trigger's: the record's
-///    contact is the target and nothing is posted, 0x4a8b5), as the demo posts under a scripted goal too, whose exit on
-///    EVT_ENEMY_SEEN reads the heap (#450); and the 20 m test on the character's +0x5a4 object (its vtable +0x10c,
-///    FUN_00034b20 -> FUN_00023ca0, 0x4a92a-0x4a95b), not traced.
+///  - **FUN_0004a860, the post**: any target found (none: 0x4a9fd-0x4aa03) with no EVT_ENEMY_SEEN about it queued
+///    (FUN_000161b0 matches the id and the contact, its call and compare at 0x4aad0-0x4aadb) has every other one deleted
+///    (FUN_000395d0(4) at 0x4aae1) and one posted about it (FUN_00012320 at 0x4aaee, FUN_0004dff0 at 0x4aafa:
+///    `Brain::seen_about`), which the handler relays to the event-triggers listening to the character (#450; its
+///    EVT_SQUAD_IMA_TARGET is `tell_targets`'); the running goal whose event is an EVT_ENEMY_SEEN, the attack goal, is
+///    ended and popped (0x4aaff-0x4ab2d: FUN_00022fc0 at 0x4ab28, FUN_00055b10 at 0x4ab2d), and EVT_TGT_LOST_SIGHT and
+///    EVT_SHOT_BLOCKAGE are deleted (FUN_000395d0 at 0x4ab36 and 0x4ab3f), whose REPOSITION or PURSUE ends with them:
+///    `Brain::posted`, which `think` takes. Left out: the branch for a goal record on top with +0x88 bit 13 (an
+///    ai-trigger's, 0x4a8b5-0x4a99e: the record's contact is the target, made a kind-6 contact, FUN_00039880 at 0x4a91c,
+///    its pair put in the world's pair table and its ray cast at once, FUN_00056e20 at 0x4a961, FUN_000571e0 at 0x4a979,
+///    FUN_00057730 at 0x4a98b; nothing posted), as the demo posts under a scripted goal too, whose exit on EVT_ENEMY_SEEN
+///    reads the heap (#450); and the skill's aim before the post (0x4aa09-0x4aa54: with the character's skill object,
+///    char+0x5a4, answering its vtable +0x10c and no friend within 20 m of the target, FUN_00034b20 at 0x4aa3b with 20.0
+///    pushed at 0x4aa31, FUN_00023ca0 at 0x4aa4f puts the target's place in the skill's +0xc-+0x14; which skills
+///    answer +0x10c isn't traced).
 ///
 /// So a target given up stays given up until a contact's lines clear, and a REPOSITION point whose line stays cut
 /// holds the character there with no target and nothing queued: its base goal (`think`).
@@ -1994,7 +2002,8 @@ fn pick(m: &mut Player, b: &mut Brain, sight: &[Seen], profiles: &[cover::Profil
     let mut kept = b.target.filter(|&w| m.sensor.knows(w));
     if let Some(c) = kept.and_then(|w| m.sensor.contact(w)).copied() {
         if !b.cover.holds() && !(c.ray && c.line) && b.seen_about.is_some() {
-            let event = sight.iter().find(|s| s.who == c.who).and_then(|s| lost_event(m.goals.loses_sight(), &c, s));
+            let losing = m.goals.loses_sight(turret_contacts::goal_priority(m).is_some());
+            let event = sight.iter().find(|s| s.who == c.who).and_then(|s| lost_event(losing, &c, s));
             if event.is_some() || c.unseen > GIVE_UP {
                 if b.seen_about == Some(c.who) {
                     b.seen_about = None;
@@ -2134,9 +2143,15 @@ fn note_heap(m: &mut Player, b: &mut Brain, graph: Option<&mut bf_viewer::bf::na
 
 /// The fight's event in `m`'s brain `b`'s heap (#547): the target pick's EVT_ENEMY_SEEN while one is queued (`Brain::seen_about`:
 /// before #547, whenever it knew a contact), else the EVT_TGT_LOST_SIGHT or EVT_SHOT_BLOCKAGE of its give-up, waiting to be
-/// drawn (`Brain::lost`) or run by REPOSITION or PURSUE (`Goals::chase_event`); None with none of them.
+/// drawn (`Brain::lost`) or run by REPOSITION or PURSUE, or set aside under a goal that took the character over
+/// (`Goals::chase_event`); None with none of them. Each counts while its contact is known: an event about a contact gone
+/// draws nothing that runs (PURSUE's update fails with its record's contact gone, FUN_0002c730), and the step drops it
+/// (`think`, `fight_ended`; #547's review).
 fn fight_event(m: &Player, b: &Brain) -> Option<i64> {
-    b.seen_about.map(|_| goals::EVT_ENEMY_SEEN).or(b.lost.map(|l| l.0)).or(m.goals.chase_event())
+    let known = |w: Who| m.sensor.knows(w);
+    b.seen_about.filter(|&w| known(w)).map(|_| goals::EVT_ENEMY_SEEN)
+        .or(b.lost.filter(|l| known(l.1)).map(|l| l.0))
+        .or(m.goals.chased().filter(|&w| known(w)).and(m.goals.chase_event()))
 }
 
 /// The head of a brain's step, before any goal of its own (#450's review): what its event heap holds is noted (`note_heap`), then
@@ -2228,6 +2243,12 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     // (its home's world point, found once: the leash's home object, which `home_node` sets)
     let home = graph.as_deref_mut().and_then(|g| b.home_node(m, g));
     let known = m.sensor.contacts.len();
+    // (no contact left: a give-up's event not yet drawn and a post not yet taken are about a contact gone, and go with it,
+    // as the REPOSITION or PURSUE that ran on one does, `fight_ended`; #547's review)
+    if known == 0 {
+        b.lost = None;
+        b.posted = None;
+    }
     // (the own world point of each contact it sees now: the contact entry's +0x48, which its calls for help carry)
     alarm::note(m, everyone);
     let foe = b.target.and_then(|w| goals::Foe::of(m, w, everyone));
@@ -2462,19 +2483,27 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
             return;
         }
         // the target pick's news (#547, `pick`), as the goal machine takes them once nothing above holds it: an EVT_ENEMY_SEEN
-        // posted about a new target ends and pops the attack goal on top (FUN_0004a860 at 0x4ab15-0x4ab27) and deletes
+        // posted about a new target ends and pops the attack goal on top (FUN_0004a860 at 0x4aaff-0x4ab2d) and deletes
         // EVT_TGT_LOST_SIGHT and EVT_SHOT_BLOCKAGE, so a REPOSITION or PURSUE that ran on one of them ends too (FUN_0003abe0 at
         // 0x3b37d takes the heap's front when it isn't the running goal's event); a target given up has its EVT_ENEMY_SEEN
         // deleted (FUN_0003d920), which ends the attack goal that ran on it the same way. (A goal pushed over the attack goal, a
         // dodge or a hit reaction, returned above: the goal under it is ended when that is over, the front taken then.) The
         // pursuit ends too when its contact is forgotten (PURSUE's update fails with the record's contact gone, FUN_0002c730;
-        // the demo's for REPOSITION too, a stand-in). The goals' ends reset the route (FUN_0002e7b0, 0x28e70)
+        // the demo's for REPOSITION too, a stand-in). A REPOSITION or PURSUE set aside under a goal that took the character
+        // over (`Goals::aside`) has its event deleted by the post the same way, and goes with its contact too. The goals' ends
+        // reset the route (FUN_0002e7b0, 0x28e70)
         let fresh = b.posted.take();
         let attack_over = m.goals.attack.is_some() && (fresh.is_some() || b.seen_about.is_none());
-        let chase_over = m.goals.pursuing() && (fresh.is_some() || m.goals.chasing().and_then(|w| goals::Foe::of(m, w, everyone)).is_none());
+        let chase_over = m.goals.chase_event().is_some() && (fresh.is_some() || m.goals.chased().and_then(|w| goals::Foe::of(m, w, everyone)).is_none());
         if attack_over || chase_over {
             if log {
-                let what = if attack_over { format!("its attack goal {}", m.goals.attack.unwrap_or(0)) } else { m.goals.now_name().to_string() };
+                let what = if attack_over {
+                    format!("its attack goal {}", m.goals.attack.unwrap_or(0))
+                } else if m.goals.pursuing() {
+                    m.goals.now_name().to_string()
+                } else {
+                    "the REPOSITION or PURSUE set aside".to_string()
+                };
                 println!("t={:.2} brain {}: {what} ends: {}", m.sim_time, b.label,
                          match fresh {
                              Some(w) => format!("EVT_ENEMY_SEEN about {w:?} posted (FUN_0004a860): the heap's front taken"),
@@ -2484,6 +2513,9 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
             }
             cover::end(&mut b.cover, m, graph.as_deref_mut());
             m.goals.redraw_attack();
+            if chase_over {
+                m.goals.end_chase();
+            }
             m.router.stop = None;
             if let Some(g) = graph.as_deref_mut() {
                 routes::stop(m, g);
@@ -2495,6 +2527,21 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
         if let Some((event, who)) = b.lost.take() {
             if let Some(f) = goals::Foe::of(m, who, everyone) {
                 goals::draw_lost(m, graph.as_deref_mut(), game, b.personality, event, &f, &b.leash, &b.label);
+            }
+        }
+        // a REPOSITION or PURSUE set aside, its event still queued, once nothing holds the character over it (#547's review): a
+        // goal pushed over it popped (a dodge, a hit reaction, the throw, a scripted goal: FUN_000377b0 starts the goal under
+        // it again, 0x37d85) or a goal drawn over it over (the walk home, GOAL_ALERT, a turret's ATTACK_GUARD: FUN_00055c00
+        // erased it and the queued event draws it afresh); the demo draws the event's entry again either way
+        // (`Goals::set_aside`); none started, the event is spent
+        if let Some((who, event)) = m.goals.aside() {
+            if log {
+                println!("t={:.2} brain {}: its event {event} about {who:?} still queued: drawn again after the goal that took it over (FUN_000377b0 at \
+                          0x37d85, FUN_00055c00)", m.sim_time, b.label);
+            }
+            let started = goals::Foe::of(m, who, everyone).is_some_and(|f| goals::draw_lost(m, graph.as_deref_mut(), game, b.personality, event, &f, &b.leash, &b.label));
+            if !started {
+                m.goals.end_chase();
             }
         }
         // nothing of the fight queued (#547: no target, its lines never clear since it was given up, and no REPOSITION or PURSUE
@@ -2511,8 +2558,9 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
             Some(w) => goals::Foe::of(m, w, everyone),
             None => foe,
         };
-        // the attack goal, drawn with an EVT_ENEMY_SEEN queued and nothing over it
-        if m.goals.attack.is_none() && !m.goals.pursuing() {
+        // the attack goal, drawn with an EVT_ENEMY_SEEN queued and nothing over it (not under the stuck handling's ATTACK_GUARD
+        // with none queued, which stands its time out with no target: #547's review)
+        if m.goals.attack.is_none() && !m.goals.pursuing() && b.seen_about.is_some() {
             // (the fight begins, or its attack goal is drawn again after ATTACK_COVER ended: the walk
             // it had given up, the attack goal's start resetting the route, FUN_0002e490; the patrol
             // is started again, from the point nearest it, once it's over)
@@ -2832,11 +2880,12 @@ fn turret_goal(m: &mut Player, personality: u32, cover: &mut cover::Cover, npc: 
 }
 
 /// The fight is over for `m` (no contact left): the attack goal's and the pursuit's state dropped, the route reset and
-/// the cover point let go, once (nothing to do without an attack goal drawn, or a fight held under GOAL_ALERT, #389:
-/// `Goals::fight_held`). Its goals' ends reset the route (FUN_0002e7b0, the attack goals', 0x28e70 PURSUE's, 0x2f900
-/// ATTACK_COVER's and 0x36b50 DEBUG1's, which unclaim the cover point).
+/// the cover point let go, once (nothing to do without an attack goal drawn, a fight held under GOAL_ALERT, #389:
+/// `Goals::fight_held`, or a REPOSITION or PURSUE running or set aside: its event is about the contact gone, and the
+/// goal ends with it, #547's review). Its goals' ends reset the route (FUN_0002e7b0, the attack goals', 0x28e70 PURSUE's,
+/// 0x2f900 ATTACK_COVER's and 0x36b50 DEBUG1's, which unclaim the cover point).
 fn fight_ended(m: &mut Player, cover: &mut cover::Cover, mut g: Option<&mut bf_viewer::bf::nav::Graph>) {
-    if m.goals.attack.is_none() && !m.goals.fight_held {
+    if m.goals.attack.is_none() && !m.goals.fight_held && m.goals.chase_event().is_none() {
         return;
     }
     m.goals.fight_over();
@@ -3477,5 +3526,89 @@ mod tests {
         step(&mut m);
         assert_eq!(m.goals.pushed.over(), None, "the reaction over: popped");
         assert!(turret_contacts::watch_target(&m).is_some(), "the goal has the frame again");
+    }
+
+    /// A brain on the test floor (no graph) with `default`'s EVT_SHOT_BLOCKAGE entry (personality.xml: 33 at 17.4,
+    /// GOAL_REPOSITION_LOS_TO_TGT 1 : GOAL_PURSUE 0; REPOSITION's start needs the level's points, so it is refused here and
+    /// PURSUE drawn), knowing Tex 10 m ahead and holding his give-up's event, as the target pick leaves it (`pick`); with
+    /// Tex and the frame's character list.
+    fn chaser() -> (Player, Player, Game) {
+        use bf_viewer::bf::personality::{EventEntry, Personality};
+        let mut game = Game::empty(bf_viewer::bf::bxml::SchemaSet::default());
+        let p = 0x0bb5_86cf;
+        game.personalities.insert(p, Personality { parent: 0, events: vec![EventEntry {
+            event: goals::EVT_SHOT_BLOCKAGE,
+            priority: 17.4,
+            goals: vec![(goals::GOAL_REPOSITION_LOS_TO_TGT, 1.0), (goals::GOAL_PURSUE, 0.0)],
+            ..Default::default()
+        }] });
+        let mut tex = Player::new(0);
+        tex.position = Vec3::new(0.0, 0.0, -10.0);
+        let mut m = Player::new(3);
+        m.team = 1;
+        m.npc = Some(testtools::Npc { id: 7, fight: true, face: 0.0, follow: false });
+        m.sensor.remember(tex.who(), missile::root_point(&tex));
+        let mut b = Brain::bare(false);
+        b.personality = p;
+        b.lost = Some((goals::EVT_SHOT_BLOCKAGE, tex.who()));
+        m.brain = Some(b);
+        (m, tex, game)
+    }
+
+    /// #547's review: a REPOSITION or PURSUE that outlives the fight ends with it. The give-up's event draws PURSUE; then the
+    /// contact is forgotten: the goal's event is about a contact gone and goes with it (`fight_ended`), so nothing of the fight
+    /// is left in the heap and a friend's call (EVT_ALARM_CLOSE_RANGE's 14.3) outranks the base goal's 1 again
+    /// (`alarm::outrank`), where the goal's 17.4 held it off; a give-up's event not yet drawn and a post not yet taken, both
+    /// about the contact gone, go too; the contact found again starts nothing of the old chase.
+    #[test]
+    fn a_chase_ends_with_its_contact() {
+        let dt = 1.0 / 15.0;
+        let (mut m, tex, game) = chaser();
+        let lead = follow::Lead::of(&tex);
+        let everyone = [lead];
+        let step = |m: &mut Player| think(m, &tex, &lead, &[], 1, 0.0, dt, None, &[], &game, 1, None, &everyone, &[], &[]);
+        let fight = |m: &Player| fight_event(m, m.brain.as_ref().expect("a brain"));
+        step(&mut m);
+        assert!(m.goals.pursuing() && m.goals.chase_event() == Some(goals::EVT_SHOT_BLOCKAGE), "the give-up's event drew PURSUE");
+        assert_eq!(fight(&m), Some(goals::EVT_SHOT_BLOCKAGE));
+        assert!(alarm::outrank(None, false, fight(&m), false) > 14.3, "its event over a friend's call");
+        m.sensor.contacts.clear();
+        if let Some(b) = m.brain.as_mut() {
+            (b.lost, b.posted) = (Some((goals::EVT_TGT_LOST_SIGHT, lead.who)), Some(lead.who));
+        }
+        step(&mut m);
+        assert!(!m.goals.pursuing() && m.goals.chase_event().is_none(), "the contact forgotten: the goal ended, its event with it");
+        let b = m.brain.as_ref().expect("a brain");
+        assert_eq!((b.lost, b.posted), (None, None), "the give-up's event and the post went with the contact");
+        assert_eq!(fight(&m), None);
+        assert_eq!(alarm::outrank(None, false, fight(&m), false), 1.0, "the base goal's 1 alone: a friend's call is taken");
+        m.sensor.remember(lead.who, lead.hips);
+        step(&mut m);
+        assert!(!m.goals.pursuing() && m.goals.chase_event().is_none(), "the contact found again: no event of the old chase queued");
+    }
+
+    /// #547's review: a REPOSITION or PURSUE that a goal pushed over it takes over (a hit reaction here) is set aside with its
+    /// event queued, not ended: while the reaction plays the event waits, and once it is over (FUN_000377b0 starts the goal
+    /// under it again, 0x37d85) the event's entry is drawn again and PURSUE runs on after the same contact, with no attack goal
+    /// drawn (no EVT_ENEMY_SEEN queued).
+    #[test]
+    fn a_chase_runs_on_after_a_hit_reaction() {
+        let dt = 1.0 / 15.0;
+        let (mut m, tex, game) = chaser();
+        let lead = follow::Lead::of(&tex);
+        let everyone = [lead];
+        let step = |m: &mut Player| think(m, &tex, &lead, &[], 1, 0.0, dt, None, &[], &game, 1, None, &everyone, &[], &[]);
+        step(&mut m);
+        assert!(m.goals.pursuing(), "PURSUE drawn");
+        m.enemy.motion = Some(enemies::Playing { mt: enemies::MT_KNOCKDOWN, clip: 0, once: true, time: 0.0, hold: 1.0, by_root: false, rate: 1.0 });
+        step(&mut m);
+        assert_eq!(m.goals.pushed.over(), Some(restart::Over::Reaction), "a hit reaction is pushed over the pursuit");
+        assert_eq!(m.goals.chase_event(), Some(goals::EVT_SHOT_BLOCKAGE), "its event still queued");
+        m.enemy.motion = None;
+        step(&mut m);
+        assert_eq!(m.goals.pushed.over(), None, "the reaction over: popped");
+        assert!(m.goals.pursuing() && m.goals.chased() == Some(lead.who) && m.goals.chase_event() == Some(goals::EVT_SHOT_BLOCKAGE),
+                "its event drawn again: PURSUE after the same contact");
+        assert_eq!(m.goals.attack, None, "no attack goal drawn");
     }
 }
