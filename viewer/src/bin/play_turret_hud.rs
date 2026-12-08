@@ -98,8 +98,9 @@
 //! turret's team at a sim time is play_turret_contacts.rs's BF_TEST_TURRET_SIDE);
 //! BF_TEST_TURRET_HUD=<rings>[,<motion>[,<bypass>]] makes the HUD with that many rings, with or
 //! without their motion, for a body with or without System Bypass (the Shrike turrets' HUD, 1 ring
-//! and none, and "to self-destruct": m09's consoles aren't reachable in the demo yet, and e05's only
-//! user is Hawk). The bypass value is Y's too (`has_bypass`): with `<rings>,<motion>,0` Y on e05 is a
+//! and none, and "to self-destruct": a real Tex at m09's consoles has them since #481, `BF_TEST_GOTO`
+//! to the console and `BF_TEST_USE`, and e05's only user is Hawk). The bypass value is Y's too
+//! (`has_bypass`): with `<rings>,<motion>,0` Y on e05 is a
 //! non-bypass body's self-destruct (#479); the existing hooks
 //! (BF_TEST_RSTICK, BF_TEST_LSTICK, BF_TEST_MOUSE, BF_TEST_MOUSE_EVERY and BF_TEST_MOUSE_WINDOW
 //! (play_turret_gun.rs: the mouse's move, for the rings' follow, as a slower mouse, and over another
@@ -380,8 +381,8 @@ pub fn test_team() -> Option<i64> {
 
 /// BF_TEST_TURRET_HUD=<rings>[,<motion 0|1>[,<bypass 0|1>]] (see the module notes): the ring count, the
 /// reticule motion and the System Bypass the HUD is made with, in place of the turret type's and the
-/// body's, so the Shrike turrets' HUD (1 ring, no motion: m09's, whose consoles the demo can't reach yet)
-/// and the "to self-destruct" line a body without bypass gets can be drawn on e05. The ring count is
+/// body's, so the Shrike turrets' HUD (1 ring, no motion: m09's, reached through their consoles since
+/// #481) and the "to self-destruct" line a body without bypass gets can be drawn on e05. The ring count is
 /// held to `MAX_RINGS`; an entry left out keeps the real value. None when it isn't set.
 fn test_hud() -> Option<(usize, Option<bool>, Option<bool>)> {
     parse_test_hud(&std::env::var("BF_TEST_TURRET_HUD").ok()?)

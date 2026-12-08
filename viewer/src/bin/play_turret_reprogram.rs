@@ -64,9 +64,10 @@
 //! enemies' answer to it (#480 and #540's AI: take48 saw the enemies' goals change with no hit in 17
 //! shots); the wreck of a self-destructed turret seen from outside (it is the break of a kill by
 //! shots, take24's, `Scenery`); the sounds of Y, the banner and the self-destruct (none identified
-//! in the takes); a session through m09_b's console (its consoles open on a cutscene the demo
-//! doesn't drive, #481: take40-42's numbers are checked on m09_b's own turret taken by
-//! BF_TEST_TURRET_TAKE, 1400 dealt and + 900, and on e05's with the hooks below).
+//! in the takes). A session through m09_b's console is run since #481 (`BF_TEST_GOTO` to h_1b2a7b46
+//! with `BF_CHARACTER=tex` and `BF_TEST_USE`, the opening letterbox hidden by
+//! `BF_TRIGGER_FIRE=trigger_letterbox468,11,0.05`): the Y there is the self-destruct, 1400 dealt and
+//! + 900, and the console goes dead with its turret (its property trigger h_021c48c9).
 //!
 //! A self-destruct needs something to hurt (`can_hurt`: a living turret whose breakable the scenery
 //! lists, which every turret a level places has): the game's turret always has its combat target, so

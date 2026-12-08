@@ -88,7 +88,8 @@
 //! `follow_camera` see the body's camera, which `place_view` replaces later in the frame
 //! (`TurretControl::slot_view` is the view they are to read). A body the cover rule had faded
 //! keeps that alpha while it's left, its camera's forced cut skipping `step_alpha` (play_camera.rs
-//! `update`): e05's Hawk isn't faded at the console; m09's consoles are untested.
+//! `update`): e05's Hawk isn't faded at the console, nor is Tex at m09_b's h_1b2a7b46 (#481: opaque
+//! before the take-over and after the A), so a faded body being left stays untested.
 //!
 //! Test hooks (the HUD's are play_turret_hud.rs's): BF_TEST_TURRET_TAKE=<s>,<turret> has the player take
 //! the turret of that object name (`h_17ffb9f3` or the hex alone: the names the turret logs print) over at

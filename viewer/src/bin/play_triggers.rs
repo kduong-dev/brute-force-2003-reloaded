@@ -2998,6 +2998,51 @@ mod tests {
         assert!(tr.take_reticules().iter().all(|r| r.object != console_b));
     }
 
+    /// #481: m09_b's console h_1b2a7b46 and its turret h_0bd989d6 cut down to the chain the level's
+    /// data wires (the names are the BXML's; the log of `BF_TRIGGER_LOG=1` has the same lines): the
+    /// console's USE_OBJECT goes through trigger_router460 to the turret-trigger h_15b4528a, whose
+    /// OPERATE takes the turret over for the character the player controls, whichever it is (no skill
+    /// is asked, unlike e05's consoles), at every use and for nobody else; the turret's DESTROYED goes
+    /// through trigger_router627 to the property trigger h_021c48c9, which takes the console's
+    /// reticule-action away (the console goes dead), and the turret-trigger, which hears the
+    /// turret's DESTROYED too and answers signal 14 only, gives nobody the dead turret.
+    #[test]
+    fn an_m09_console_gives_its_turret_and_dies_with_it() {
+        let (console, turret, trigger, property) = (0x1B2A_7B46, 0x0BD9_89D6, 0x15B4_528A, 0x021C_48C9);
+        let (use_router, death_router) = (h("trigger_router460"), h("trigger_router627"));
+        let (player, other) = (0x30, 0x31);
+        let router = |name: u32, targets: &[u32]| {
+            live(h("router-trigger"), name, Class::Router { filters: false, out_signal: -1 }, ClassState::Router { filters: false, out_signal: -1 }, &[], targets)
+        };
+        let mut tr = Triggers::default();
+        tr.player_name = player;
+        let mut take = live(h("turret-trigger"), trigger, Class::Other, ClassState::Other, &[(sig::USE_OBJECT, act::OPERATE)], &[]);
+        take.t.objects = vec![turret];
+        let mut prop = live(data::H_PROPERTY, property, Class::Property { reticule: 0, flag: false, kind: 0, time: 0.0 }, ClassState::Property { reticule: 0 },
+                            &[(sig::DESTROYED, act::OPERATE)], &[]);
+        prop.t.objects = vec![console];
+        tr.live.extend([take, prop, router(use_router, &[trigger]), router(death_router, &[property])]);
+        tr.by_name.extend([(trigger, 0), (property, 1), (use_router, 2), (death_router, 3)]);
+        tr.listeners.insert(console, vec![2]);
+        tr.listeners.insert(turret, vec![3, 0]);
+        let used = |subject: u32| Ev { signal: sig::USE_OBJECT, id: 0, subject, data: -1 };
+        // the player's character uses it, twice (nothing counts a console's uses): the turret each time
+        for _ in 0..2 {
+            tr.object_event(console, used(player));
+            let takes: Vec<(u32, u32, u32)> = tr.take_turrets().iter().map(|t| (t.trigger, t.turret, t.subject)).collect();
+            assert_eq!(takes, [(trigger, turret, player)]);
+        }
+        // a character nobody controls (an ordered squad member's use) gives nobody the turret
+        tr.object_event(console, used(other));
+        assert!(tr.take_turrets().is_empty());
+        assert!(tr.take_reticules().is_empty(), "a use doesn't touch the console's reticule-action");
+        // the turret's death: the console goes dead, the turret-trigger answers 14 only
+        tr.object_event(turret, Ev { signal: sig::DESTROYED, id: 0, subject: turret, data: -1 });
+        let sets: Vec<(u32, u32, i64)> = tr.take_reticules().iter().map(|r| (r.trigger, r.object, r.action)).collect();
+        assert_eq!(sets, [(property, console, 0)]);
+        assert!(tr.take_turrets().is_empty());
+    }
+
     /// Without h_f49c30af the binding lasts the event only (the teleporter pads' relays,
     /// FUN_001fea10): the warp's OPERATE took its occupant as the event passed (`Act::Warp`), and
     /// it has none after.

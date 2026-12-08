@@ -48,7 +48,9 @@
   press and sends USE_OBJECT again; whether the game does (nothing in FUN_00158140 stops it) isn't seen:
   m14's consoles weren't got in the game (todo/262-consoles notes: m14_a's was on a damaging floor,
   no prompt showed in several aimed views, and a 1.5 s hold did nothing: it may not be live until
-  the chapter's script state). A console's display name "Shrike console" (m09, m14) is the data's.
+  the chapter's script state). A console's display name "Shrike console" (m09, m14) is the data's; m09_b's is
+  seen in the game (take39, #481), whose A brings the same prompt back (a second use itself isn't filmed; the
+  demo's takes the turret again and spawns nothing again, [play/turrets.md](../play/turrets.md) "Turrets 9").
   The panels' own one use and their 0.5 s hold are the demo's (maps.md).
 * Animated objects the level only loops (the tutorial's pumpjack h_0cbffd71 and wind turbine
   h_e5b1f2c8, the props of e01, e16, e23, m03_a, m03_c, e05, e40 and m08_b, m09's blade doors)
