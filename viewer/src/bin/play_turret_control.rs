@@ -52,9 +52,18 @@
 //!    take12's hooks have it and FUN_0008a560(slot, 0) at the death's own clock); A, VB_JUMP 36, on
 //!    the press (0x22ac91; #145 take14's hook 0x8a560(0) from 0x22ac96 before the release): an A
 //!    held since before the take-over does nothing (take16), a tap 0.34 s after the cut ends it at
-//!    once (take17). The turret is left with its team back (+0x1c0 = controller+0x34). The body's
-//!    camera, cut every frame while it was left, starts from its boom's full length and eases in
-//!    (spec2 §6: "snaps, then eases"). Leaving the map ends the session with it (`leave_map`).
+//!    once (take17); Y, VB 10, by a body without System Bypass (0x22ac59: the turret destroys itself
+//!    and lets go in that frame, below). The turret is left with its team back (+0x1c0 =
+//!    controller+0x34). The body's camera, cut every frame while it was left, starts from its boom's
+//!    full length and eases in (spec2 §6: "snaps, then eases"). Leaving the map ends the session
+//!    with it (`leave_map`).
+//!  - **Y** (#479, play_turret_reprogram.rs has the cases, the banner and the numbers; `control` reads
+//!    the press): a body with System Bypass whose team isn't the turret's kept team reprograms it
+//!    (the kept team becomes the body's, the controls die, the countdown runs 2.8 s, the banner crosses
+//!    the screen, the HUD's controls fade out); with the kept team already the body's it is a plain
+//!    disconnect (0.5 s, no banner); a body without System Bypass destroys the turret (ten times its
+//!    hit points, in the frame of the press: the death, its payment and the release come with it). The
+//!    countdown's end is the same `End::Countdown` as a dead turret's.
 //!
 //! Under the pause the session stands as the rest does (the gunner update takes dt as 0, and no
 //! press is read under a menu): the A that closes the pause menu leaves the player on the turret,
@@ -71,7 +80,9 @@
 //! `TurretAim::ai`; the AI drops its target and aim point) and back on at the end, with its timers at 0
 //! (0x22acf0) and its weapon taken from what the session gave back.
 //!
-//! Not here: Y's reprogram and self-destruct (#479), the squad's doings meanwhile. Nor
+//! Not here: the squad's doings meanwhile, and what a reprogrammed turret then does to the enemies (the
+//! turret AI of #480 and #540 runs it on the team the release leaves, unchecked against the game: take48's
+//! 17 shots from one turret hit nothing, todo/233 spec479 §8 Q4). Nor
 //! what still keys to the body (docs/play/turrets.md, "Readers that key to the body"): the blasts'
 //! and effects' shakes measure from the body's camera and the body; the systems in Update after
 //! `follow_camera` see the body's camera, which `place_view` replaces later in the frame
@@ -98,6 +109,7 @@ use std::sync::Mutex;
 
 use super::turret_gun::GunState;
 use super::turret_hud;
+use super::turret_reprogram::{self as reprogram, Banner};
 use super::turrets::{Turret, TurretAim, TurretHinges, TurretUpdate, TurretWeapon, Turrets};
 use super::*;
 
@@ -181,8 +193,8 @@ pub fn leave_map(ctl: &mut TurretControl, hidden: &mut hud::HudHidden) {
 }
 
 /// The player's session on a turret: the turret controller's state (0x48 bytes, vtable 0x3944f4;
-/// leads2 §1.4), its view, the turret's weapon meanwhile (#477) and its HUD (#478). #479 (Y) builds
-/// on it.
+/// leads2 §1.4), its view, the turret's weapon meanwhile (#477), its HUD (#478) and its banner
+/// (#479: Y, play_turret_reprogram.rs).
 pub(super) struct Session {
     /// the turret's model root (the `Turret` entity): the controller's item (+0xc / +0x10)
     pub turret: Entity,
@@ -193,13 +205,17 @@ pub(super) struct Session {
     /// the body the player comes back to (slot+0x18), by its root: a hand-over's new controlled
     /// character isn't it (`End::Body`)
     body: Option<Entity>,
-    /// controller+0x34: the team the turret is left on (its team at the take-over, 0x22acf0; #479's
-    /// reprogram changes it)
+    /// controller+0x34: the team the turret is left on (its team at the take-over, 0x22acf0; Y's
+    /// reprogram changes it to the body's, 0x22abe3: play_turret_reprogram.rs)
     pub kept_team: i64,
-    /// controller+0x3c: the countdown (COUNTDOWN), run while the turret is dead or reprogramming
+    /// controller+0x3c: the countdown (COUNTDOWN), run while the turret is dead or reprogramming (Y
+    /// sets it to 2.8, or 0.5 for a turret that is the squad's already)
     pub countdown: f32,
-    /// controller+0x40 bit 0: reprogramming (Y accepted, #479): never set yet
+    /// controller+0x40 bit 0: reprogramming (Y accepted, 0x22abea and 0x22ac2f): the controls are dead
+    /// and the countdown runs out the session (play_turret_gun.rs `gunner`, `control`)
     pub reprogramming: bool,
+    /// the HUD root's second child, the banner "REPROGRAMMING TURRET" (+0x3c; started by Y's reprogram)
+    pub banner: Banner,
     /// controller+0x38: the view's zoom, 1.0 to 3.0: 1.0 from the take-over, then the gunner's auto
     /// zoom (play_turret_gun.rs)
     pub zoom: f32,
@@ -275,25 +291,38 @@ enum End {
     Dead,
     /// A was pressed (0x22ac91)
     Button,
+    /// Y was pressed by a body without System Bypass (0x22ac59-0x22ac6d): the turret is dealt 10 x its
+    /// hit points, dies, pays and lets the player go in the one frame (play_turret_reprogram.rs)
+    SelfDestruct,
 }
 
 /// What the take-over and the end read and set on a turret: its object, its hinges, its wanted
 /// angles and AI, and its weapon's kept state.
 type ControlQuery<'w, 's> = Query<'w, 's, (Entity, &'static mut Turret, &'static TurretHinges, &'static mut TurretAim, &'static mut TurretWeapon)>;
 
-/// The turret controller's update (0x144fc0, FUN_0022a7c0's cases 1 and 2 and A) and the
+/// The turret controller's update (0x144fc0, FUN_0022a7c0's cases 1 and 2, Y and A) and the
 /// take-overs: the session's end first (`End`), then the turret-triggers' requests (`take`); while a
 /// session runs, the body's camera cut and the HUD hidden. The time steps with the game's (dt 0
 /// under a pause). The rest of the gunner update, the aim and the fire, is play_turret_gun.rs's.
+///
+/// **Y and A** (#479, 0x22ab7d-0x22ac91): case 3's gate, a living turret that isn't being reprogrammed,
+/// is read once, then Y (VB 10: the reprogram, the plain disconnect or the self-destruct,
+/// play_turret_reprogram.rs) and A, in that order and in the one call, as the game's. The self-destruct's
+/// damage, payment and the release happen here, in the frame of the press. In the game the aim, the zoom
+/// and the fire request of that same frame run before Y; here Y and A come before the gunner (play_turret_gun.rs),
+/// so the frame of Y reads no stick: a difference of one frame of aim, and of a shot pressed in the very frame
+/// of Y, which the controls dead from the next frame on make nothing of.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn control(mut ctl: ResMut<TurretControl>, tr: Option<ResMut<triggers::Triggers>>, mut player: ResMut<Player>, time: Res<Time>,
                       mut list: ControlQuery, mut hidden: ResMut<hud::HudHidden>, game: Res<GameData>,
-                      mut hud: Query<&mut Visibility, Or<(With<hud::HudRoot>, With<Hud>)>>, mut tested: Local<bool>) {
+                      mut hud: Query<&mut Visibility, Or<(With<hud::HudRoot>, With<Hud>)>>, mut tested: Local<bool>,
+                      mut scenery: ResMut<super::scenery::Scenery>, mut campaign: ResMut<flags::Campaign>) {
     let dt = frame_dt(&time);
     let log = std::env::var("BF_TURRET_LOG").is_ok();
     let now = player.sim_time;
     let body = player.loaded.as_ref().map(|l| l.root);
     let pressed = tr.as_ref().is_some_and(|t| t.button(VB_JUMP));
+    let pressed_y = tr.as_ref().is_some_and(|t| t.button(reprogram::VB_Y));
     // the session's update
     if let Some(s) = ctl.session.as_mut() {
         let end = if body != s.body {
@@ -303,6 +332,8 @@ pub(super) fn control(mut ctl: ResMut<TurretControl>, tr: Option<ResMut<triggers
                 Err(_) => Some(End::Gone),
                 Ok((_, t, ..)) if gone(t) => Some(End::Gone),
                 Ok((_, t, ..)) => {
+                    // (case 3's gate, read before Y's effects: a living turret not being reprogrammed)
+                    let controls = t.alive && !s.reprogramming;
                     // (a dead or reprogramming turret: its countdown; the body; then the controls,
                     // for a living turret not reprogramming)
                     let mut end = None;
@@ -315,8 +346,29 @@ pub(super) fn control(mut ctl: ResMut<TurretControl>, tr: Option<ResMut<triggers
                     if end.is_none() && player.dead {
                         end = Some(End::Dead);
                     }
-                    if end.is_none() && t.alive && !s.reprogramming && pressed {
-                        end = Some(End::Button);
+                    if end.is_none() && controls {
+                        // Y, then A (0x22ab7d, 0x22ac7e): the same call reads both
+                        if pressed_y {
+                            let body_team = player.team as i64;
+                            let case = reprogram::case_of(&player, s.kept_team);
+                            if log {
+                                println!("t {now:.2}: turret h_{:08x} Y: {}", s.name, match case {
+                                    reprogram::Case::Reprogram => format!("reprogramming, the kept team {} -> {body_team} (the body's), {} s, the banner (0x22abc7)",
+                                                                          s.kept_team, reprogram::REPROGRAM_TIME),
+                                    reprogram::Case::Plain => format!("the kept team {} is the body's: a plain disconnect, {} s, no banner (0x22ac2f)",
+                                                                      s.kept_team, reprogram::PLAIN_TIME),
+                                    reprogram::Case::SelfDestruct => "the body can't bypass: the turret destroys itself (0x22ac59)".to_string(),
+                                });
+                            }
+                            if case == reprogram::Case::SelfDestruct {
+                                end = Some(End::SelfDestruct);
+                            } else {
+                                reprogram::start(s, case, body_team);
+                            }
+                        }
+                        if pressed && end.is_none() {
+                            end = Some(End::Button);
+                        }
                     }
                     end
                 }
@@ -324,6 +376,18 @@ pub(super) fn control(mut ctl: ResMut<TurretControl>, tr: Option<ResMut<triggers
         };
         if let Some(why) = end {
             let s = ctl.session.take().expect("a session");
+            // (the self-destruct's damage, then the turret's death: in the call that lets go, 0x22ac6d)
+            if why == End::SelfDestruct {
+                if let Ok((_, mut t, ..)) = list.get_mut(s.turret) {
+                    let hp_before = scenery.hit_points(t.breakable.unwrap_or(usize::MAX));
+                    let dealt = reprogram::self_destruct(&mut scenery, &mut campaign, &game.0, &player, &mut t);
+                    if log {
+                        println!("t {now:.2}: turret h_{:08x} self-destruct: {} hit points, {} dealt (NORMAL, no attacker), {}", s.name,
+                                 hp_before.map_or("no".to_string(), |h| format!("{h:.1}")), dealt.map_or("nothing".to_string(), |d| format!("{d:.1}")),
+                                 if t.alive { "still alive" } else { "dead, its reward paid" });
+                    }
+                }
+            }
             // (the turret is left on the kept team, its own AI on, its weapon's accuracy cap back
             // at the record's max: 0x22acf0's other half)
             if let Ok((_, mut t, _, mut aim, mut w)) = list.get_mut(s.turret) {
@@ -344,6 +408,7 @@ pub(super) fn control(mut ctl: ResMut<TurretControl>, tr: Option<ResMut<triggers
                     End::Countdown => "the countdown ran out (0x22a89c)",
                     End::Dead => "the body is dead (0x22aa42)",
                     End::Button => "A (0x22ac91)",
+                    End::SelfDestruct => "Y: the turret destroyed itself (0x22ac6d)",
                 });
             }
         }
@@ -410,7 +475,7 @@ fn take(ctl: &mut TurretControl, r: &triggers::TurretTake, list: &mut ControlQue
     let gun = GunState::take(&w, game.weapons.get(&t.kind), t.object, now);
     let hud = turret_hud::State::new(turret_hud::second_hidden(player, t.team));
     ctl.session = Some(Session { turret: e, object: t.object, name: t.name, body, kept_team: t.team, countdown: COUNTDOWN, reprogramming: false,
-                                 zoom: 1.0, gun, hud, view: camera::Rig::default(), since: now, placed: false });
+                                 banner: Banner::default(), zoom: 1.0, gun, hud, view: camera::Rig::default(), since: now, placed: false });
     if log {
         let recovery = game.weapons.get(&t.kind).map_or(0.0, |d| d.shots.accuracy[4]);
         println!("t {now:.2}: the player takes turret h_{:08x} over (turret-trigger h_{:08x}, subject h_{:08x}); its team {} kept; its muzzle {}, accuracy {:.2}, hinges {:.3} {:.3}",

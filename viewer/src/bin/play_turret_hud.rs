@@ -82,22 +82,25 @@
 //!    1.4), the shadow's the dark layers' (2.2: `play_hints.rs` `words`), and the rings a power of
 //!    their own (`RING_TINT`, a scale of the tint alpha fitted to take01's three peaks; see its comment).
 //!
-//! Not here: the banner "REPROGRAMMING TURRET" (class 0xfcd4cbce, built by FUN_000cb020 and updated
-//! at 0xcb100: #479's): it hangs from the same HUD root as the controls (root +0x3c), so `Nodes`
-//! keeps the 640 x 480 unit screen it goes into; Y itself and its fade-out (#479 sets
-//! `State::fade_out`, or `Session::reprogramming`, which this reads); the HUD of a view smaller than
-//! 600 x 400 (the demo has one size and no split screen); the HUD's fade with a cutscene's
-//! letterbox (a turret run during a cutscene is not a case the game makes).
+//! The banner "REPROGRAMMING TURRET" (class 0xfcd4cbce, built by FUN_000cb020 and updated at 0xcb100) is
+//! #479's, play_turret_reprogram.rs: it hangs from the same HUD root as the controls (root +0x3c), so
+//! `Nodes` keeps the 640 x 480 unit screen it goes into (`State::screen`). Y sets
+//! `Session::reprogramming`, which `update` reads to start the fade-out (`State::fade_out`).
+//!
+//! Not here: the HUD of a view smaller than 600 x 400 (the demo has one size and no split screen); the
+//! HUD's fade with a cutscene's letterbox (a turret run during a cutscene is not a case the game makes).
 //!
 //! Test hooks: BF_TURRET_LOG=1 logs the HUD made and its fade-out starting, =2 its alpha and the
 //! rings' smoothed sticks every frame; BF_TEST_TURRET_TEAM=<team> puts the turret on that team as the
 //! player takes it over, so the squad's team (0) shows line 2 hidden for Hawk (the game's turrets are
-//! on another team at the take-over, and Y isn't built yet; a value that isn't a number is said, and a
+//! on another team at the take-over, and Y's plain disconnect needs the kept team to be the body's; a
+//! value that isn't a number is said, and a
 //! turret's team at a sim time is play_turret_contacts.rs's BF_TEST_TURRET_SIDE);
 //! BF_TEST_TURRET_HUD=<rings>[,<motion>[,<bypass>]] makes the HUD with that many rings, with or
 //! without their motion, for a body with or without System Bypass (the Shrike turrets' HUD, 1 ring
 //! and none, and "to self-destruct": m09's consoles aren't reachable in the demo yet, and e05's only
-//! user is Hawk); the existing hooks
+//! user is Hawk). The bypass value is Y's too (`has_bypass`): with `<rings>,<motion>,0` Y on e05 is a
+//! non-bypass body's self-destruct (#479); the existing hooks
 //! (BF_TEST_RSTICK, BF_TEST_LSTICK, BF_TEST_MOUSE, BF_TEST_MOUSE_EVERY and BF_TEST_MOUSE_WINDOW
 //! (play_turret_gun.rs: the mouse's move, for the rings' follow, as a slower mouse, and over another
 //! window), BF_TEST_VB, BF_TEST_HIT, BF_NO_HUD: turrets.md) drive the rest.
@@ -258,6 +261,12 @@ impl State {
     fn level(&self) -> f32 {
         (self.alpha.max(0.0) * 255.0) as u8 as f32 / 255.0
     }
+
+    /// The 640 x 480 unit screen the HUD's nodes hang under, once they are made (the first update
+    /// makes them): where the banner, the HUD root's second child (+0x3c), goes (play_turret_reprogram.rs).
+    pub fn screen(&self) -> Option<Entity> {
+        self.nodes.as_ref().map(|n| n.screen)
+    }
 }
 
 /// What the widget is drawn with: the root node (own marker, no `HudRoot`), the 640 x 480 unit
@@ -266,8 +275,7 @@ struct Nodes {
     /// the root: over the window, the screen centred in it
     root: Entity,
     /// the 4:3 screen at the window's height, in which every place is in units (`hud::at`): where
-    /// the banner of #479 goes, the widget's sibling (root +0x3c)
-    #[allow(dead_code)]
+    /// the banner of #479 goes, the widget's sibling (root +0x3c; play_turret_reprogram.rs, `State::screen`)
     screen: Entity,
     /// each ring's four quadrants (`QUADRANTS`) and its size in units
     rings: Vec<([Entity; 4], f32)>,
@@ -388,9 +396,10 @@ fn parse_test_hud(v: &str) -> Option<(usize, Option<bool>, Option<bool>)> {
 }
 
 /// Whether the body has System Bypass (type +0x295: `special_use::has_action`), which line 2 and its
-/// text hang on (the bypass byte, type +0x295, tested at 0xca85f in the build and 0xcaab2 in the update);
-/// BF_TEST_TURRET_HUD's third value in its place.
-fn has_bypass(player: &Player) -> bool {
+/// text hang on (the bypass byte, type +0x295, tested at 0xca85f in the build and 0xcaab2 in the update)
+/// and which Y's case hangs on (0x22aba2: play_turret_reprogram.rs); BF_TEST_TURRET_HUD's third value in
+/// its place, for both.
+pub(super) fn has_bypass(player: &Player) -> bool {
     test_hud().and_then(|t| t.2).unwrap_or_else(|| super::special_use::has_action(player, super::special_use::SA_SYSTEM_BYPASS))
 }
 

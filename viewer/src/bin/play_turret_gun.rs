@@ -78,7 +78,7 @@
 //! FUN_002326e0, read as the fire sound, hands the weapon type's +0x3d4 to the holder's pad through
 //! FUN_001e8e70, a rumble by its look), the view kick of a shot (FUN_0006bdd0 with
 //! `recoil-per-shot` x 0.16: 0 on every turret),
-//! the enemies woken while the turret isn't on the player's team (FUN_002299b0), Y (#479), and the
+//! the enemies woken while the turret isn't on the player's team (FUN_002299b0), and the
 //! AI's reactions to the shots that pass them (play.rs reads the characters' shots: these aren't any).
 //! The turret's own AI (#480, play_turret_ai.rs) runs this weapon's loop too (`fire_frames`, with the
 //! AI's mode: unscoped, no shooter), the player's session only when it holds the turret. The turret's HUD (#478, play_turret_hud.rs) takes

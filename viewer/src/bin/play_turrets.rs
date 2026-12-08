@@ -67,7 +67,8 @@
 //! and wanted angles, the fire request), `slew_turrets`, its second half (`aim_fire`: the aim point
 //! and the fire flag), `pose_turrets`, `place_view`.
 //!
-//! Not here: reprogram and self-destruct (#479, whose banner takes the place the HUD leaves).
+//! Y's reprogram and self-destruct (#479, play_turret_reprogram.rs) go through the session in
+//! play_turret_control.rs; a self-destruct's death pays through `die`, which `pay_rewards` shares.
 //!
 //! Test hook: BF_TURRET_LOG=1 lists the map's turrets as they're found (type, team, hit points,
 //! the hinges' parts and limits, the parts' places at rest, the aim sphere, the muzzles, the
@@ -553,14 +554,24 @@ pub(super) fn pay_rewards(mut list: Query<&mut Turret>, mut campaign: ResMut<fla
         if !t.alive || !t.breakable.is_some_and(|b| arena.is_dead(b)) {
             continue;
         }
-        t.alive = false;
         let killer = t.breakable.and_then(|b| scenery.killer(b));
-        if std::env::var("BF_TURRET_LOG").is_ok() {
-            println!("t {:.2}: turret h_{:08x} (type h_{:08x}) destroyed by {}", player.sim_time, t.name, t.kind,
-                     killer.map_or_else(|| "nobody".to_string(), |w| who_name(w, &game.0)));
-        }
-        flags::object_award(&mut campaign, &game.0, t.kind, killer, player.who(), &format!("turret h_{:08x}", t.name), player.sim_time);
+        die(&mut t, killer, &mut campaign, &game.0, &player);
     }
+}
+
+/// What 0x22a450 does to a turret on CBT_DEAD (`pay_rewards` says what): it is alive no more
+/// (+0x37c bit 0) and its kill reward is paid, with the attacker `killer` picking the popup's
+/// colour. The turret's self-destruct (play_turret_reprogram.rs) runs it in the frame of Y, the
+/// game's whole chain being one frame, where `pay_rewards` finds the shots' and blasts' deaths at
+/// the end of theirs; `pay_rewards` skips a turret that is not alive, so a death paid here isn't
+/// paid again.
+pub(super) fn die(t: &mut Turret, killer: Option<Who>, campaign: &mut flags::Campaign, game: &Game, player: &Player) {
+    t.alive = false;
+    if std::env::var("BF_TURRET_LOG").is_ok() {
+        println!("t {:.2}: turret h_{:08x} (type h_{:08x}) destroyed by {}", player.sim_time, t.name, t.kind,
+                 killer.map_or_else(|| "nobody".to_string(), |w| who_name(w, game)));
+    }
+    flags::object_award(campaign, game, t.kind, killer, player.who(), &format!("turret h_{:08x}", t.name), player.sim_time);
 }
 
 #[cfg(test)]

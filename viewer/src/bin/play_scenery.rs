@@ -301,6 +301,25 @@ impl Scenery {
         self.list.get(b).and_then(|x| x.killer)
     }
 
+    /// The hit points breakable `b` has now (`Breakable::hp`: object+0x54), or None for a number
+    /// the list doesn't have. What a turret's self-destruct takes 10 x of (play_turret_reprogram.rs).
+    pub(super) fn hit_points(&self, b: usize) -> Option<f32> {
+        self.list.get(b).map(|x| x.hp)
+    }
+
+    /// Damage `amount` of `damage_type` to breakable `b` from **no one**, dealt now, in the caller's
+    /// frame: a turret's self-destruct, FUN_00223160 at 0x22ac6d (no attacker: EDI 0; its record's
+    /// direction is (0, 0, 0) and its point the victim's own, so the push is the object's centre, no
+    /// way). The shots' and blasts' paths (`hit_scenery`) deal theirs at the start of the next frame
+    /// through `ObjectHits`; the game's chain from the press to the hand-over is one frame
+    /// (todo/233 spec479 §2.4, take40), so this one doesn't wait. It dies, breaks and keeps no killer
+    /// as `damage` has it: the break's debris is let go by the dead-object queue at the next frame's
+    /// start, as for any other kill.
+    pub(super) fn hurt_now(&mut self, game: &Game, b: usize, amount: f32, damage_type: i64, now: f32) {
+        let Some(at) = self.list.get(b).map(|x| x.centre) else { return };
+        damage(self, game, b, amount, damage_type, Push { at, dir: Vec3::ZERO }, None, now);
+    }
+
     /// A damage area at work this frame (play_effects.rs `area_damage`, #373), for what the
     /// scenery holds: its reach is noted for the Sentries that are down (`set_off_mines`), and
     /// every intact breakable object but `source` (the one the effect came from) within
