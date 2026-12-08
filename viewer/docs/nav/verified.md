@@ -497,25 +497,32 @@
   identical, main's own 296-297), e23's F1 (no post).
 * **The drop stop's slide (#539)**, `BF_MUTE=1 BF_BACKGROUND=1`, main's build `616d82b` against the
   fix, 15 fps captures, [ledge-stop.md](ledge-stop.md) for the cause and the recipes. The numbers
-  are the second round's (the slid step swept and held to a floor, the normal found to 0.6
-  degrees, no limit on how little of the move is along the edge); the first round's limit of half
-  the move made the ascent hang on a rounding, see the page:
+  are the second round's build (the slid step swept and held to a floor, the normal found to 0.6
+  degrees, no limit on how little of the move is along the edge), but for the ascent's: the third
+  round put the limit back at 0.3 (a move within 17.5 degrees of the edge's normal is held whole,
+  for the stuck rule), and the ascent below is a run of that code with the limit set by a
+  temporary hook, since taken out. The other runs had no slide to hold, so the limit can't change
+  them (m03_a_end and the descent: below). The first round's limit of half the move made the
+  ascent hang on a rounding, see the page:
   * e05's ascent (the four mutant spawn triggers fired at 1 s, Tex at (-36, -64), 600 frames, the
     fourth `BF_GOAL_WATCH` row): passes z -66.9 at 6.67 s on main (held at (-38.02, -66.52) from
     3.00 to 3.80 s, the stuck rule at 4.93 s, the detour's stand 5.07-6.13 s) and at 3.13 s with the
-    fix (41 slides, no hold, 3.00 to 5.73 s, no stuck), the upper point's latitude (z -69.25) at 7.93 s
-    and 4.73 s, the ramp's top (z -73) at 10.0 s and 8.93 s. Stands (under 0.3 m/s over 0.2 s):
-    3.00-3.67 s and 5.13-6.13 s on main; 5.27-5.53 s with the fix (the turn back to the upper
-    point, which it passed 0.75 m to its side). Frames 44-65 of a top-down capture
-    (`BF_CAMERA_YAW=0 BF_CAMERA_PITCH=-1.4 BF_CAMERA_DISTANCE=11`, the first round's build),
+    fix (41 stops from 3.00 to 5.73 s, 38 slides and 3 holds, the holds at 5.33-5.47 s in the turn
+    back; no stuck; with no limit all 41 slid and the follower's track is the same to 2 cm), the
+    upper point's latitude (z -69.25) at 7.93 s and 4.73 s, the ramp's top (z -73) at 10.0 s and
+    8.93 s. Stands (under 0.3 m/s over 0.2 s): 3.00-3.67 s and 5.13-6.13 s on main; about 5.3-5.5 s
+    with the fix (the turn back to the upper point, which it passed 0.75 m to its side). Frames
+    44-65 of a top-down capture (`BF_CAMERA_YAW=0 BF_CAMERA_PITCH=-1.4 BF_CAMERA_DISTANCE=11`, the
+    first round's build),
     cropped at the ramp: main's follower stays at the east edge beside its leader's back-step from
     2.9 to 3.5 s and is 1.25 m down the ramp at 4.0 s; the fix's goes on up the ramp's edge with it.
   * e05's descent (the squad warped to the top, Tex run down the ramp, `BF_TEST_NO_HOSTILES=1`, 450
     frames; the tester's `e05down` is the same staging, its stop lines the same): Hawk held at
     (-37.79, -66.99) from 6.07 s until the stuck rule ends her route at 8.00 s on main; with the fix
-    her move at 6.07 s, (0.153, 0.430), slides to (-37.79, -66.56) and her own point is h_178f663b at
-    6.07 s (main's at 8.13 s). The squad's ascent of the same ramp (members warped at its foot, Tex
-    run up) never meets the stop, on main or with the fix: every state line is main's.
+    her move at 6.07 s, (0.153, 0.430), slides to (-37.79, -66.56) (0.94 of it along the edge, so the
+    limit of 0.3 passes it) and her own point is h_178f663b at 6.07 s (main's at 8.13 s). The
+    squad's ascent of the same ramp (members warped at its foot, Tex run up) never meets the stop,
+    on main or with the fix: every state line is main's.
   * Regression, `BF_STATE_LOG=1`, `capture_diff.py state` against main: the tutorial (the default
     start, 450 frames), sdm_e34 (`BF_TEST_GOTO=0,0,0,-20 BF_TEST_FIRE=1`, 450), e34 after its opening
     (`BF_TEST_GOTO=-53.56,30.81,-40,20`, 300), e34's Fire At Will then Cover Me (450), the e34 fight
@@ -524,7 +531,7 @@
     Move To across it (1200), e23's ledge Ugly (700) and m07_a (900): 12 stagings in which the stop
     never slides (the only stops are e34-after-the-opening's 11 "no floor under it" holds of one
     Shrike Soldier, undone whole as on main), 0 drop stops in all 12, and every state line is main's,
-    apart from entity ids.
+    apart from entity ids; with no slide in them the limit can't change them.
   * **The tutorial's lava yard** (the tester's recipe, #344's: `BF_MAP=tutorial
     BF_TEST_GOTO=-15.6,-87.4,-15.6,-87.4 BF_TEST_NO_HOSTILES=1`, the base gate's ten waypoint
     triggers fired at 1 s by `BF_TRIGGER_FIRE` as USE_OBJECT, `BF_TEST_PANEL=a,1`, Tex sent down the
@@ -542,8 +549,14 @@
     slides 6 times, five by a tenth of a millimetre and one, at 12.93 s, by 1 cm along the edge, and
     the "no floor under it" holds are as on main; 12 of 500 frames (185-196) differ, by at most
     18/255 over under 180 pixels in a 90 x 12 pixel box at the top of the picture, a distant
-    figure's boots (`capture_diff.py frames`: max mean 0.0004).
+    figure's boots (`capture_diff.py frames`: max mean 0.0004). The third round's limit would
+    hold the 1 cm slide (about 0.25 of its move by the log's rounded positions) and perhaps some
+    of the five tiny ones: not repeated with the limit.
   * `cargo test`: 144 library tests (main's count) and the bf_play binary's 859, with
     `a_move_at_a_drop_slides_along_the_edge` (a move at 45 degrees to the edge keeps its part along
     it, one straight at it is held, a drop all round holds, and over every tenth of a degree from
-    -50 to 50 the slid step keeps under 1% of the move heading over the edge).
+    -50 to 50 the slid step keeps under 1% of the move heading over the edge). The third round
+    added to that test the limit: a move 10 degrees off the normal (either way) is held, and over
+    the same sweep one within 17 degrees of it is held and one 18 or more off slides. Made without
+    a build (the slots were in use): a pure-math Python copy of `slide_along` passes those lines
+    (the first slide at 17.5 degrees, asin 0.3); the merge's `cargo test` is their run.

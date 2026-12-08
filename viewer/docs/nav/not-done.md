@@ -67,12 +67,17 @@
   filmed either). The stop stays because dropping it reopens #264's walk-offs, m09_a's followers
   down the start platform's 72 degree face, which the game's routes over the world points
   prevent and the demo's brains don't all walk yet. Since #539 a move at a drop slides along the
-  edge (`ledge_slide`) instead of being held; a move straight at it, a drop all round and a slid
-  step with no floor under it are held as before. Not tested: a character whose route leads over a
-  drop and was held there by the old stop until the stuck rule put it on the next point may creep
-  along the edge first, a few seconds more before the rule fires; the tutorial's lava yard isn't one
-  (its marines are held by "no floor under it": 0 slides in the tester's runs). The push at the edge
-  of its front half (the bearing under 90 degrees from the heading) flips from frame to frame at the
-  demo's 15 Hz captures (the game's AI frame is 30 Hz): how the game's pair of characters sorts
-  itself out on a ramp isn't filmed. e05's ramp had no prism in the level data that was found, so
-  FUN_00041870's route round a friend doesn't apply to it.
+  edge (`ledge_slide`) instead of being held, when at least 0.3 of it is along the edge
+  (`LEDGE_SLIDE_MIN`, a guess); a move within 17.5 degrees of the edge's normal, a drop all round
+  and a slid step with no floor under it are held whole as before. Not tested: a character whose
+  route leads over a drop and was held there by the old stop until the stuck rule put it on the
+  next point creeps along the edge toward the point nearest its target until the share falls to
+  the limit, so the rule (no margin, FUN_000426b0) fires after 2 to 11 s in the #539 review's model
+  of a straight edge (a script, not the demo) where the old stop gave it 2 s. The jump links' edges
+  are where it would show (the review counted 43 drop points on e05, 17 take-offs each on m08_b and
+  m09_b, 54 on sdm_e40); the tutorial's lava yard isn't one (its marines are held by "no floor
+  under it": 0 slides in the tester's runs). The push at the edge of its front half (the bearing
+  under 90 degrees from the heading) flips from frame to frame at the demo's 15 Hz captures (the
+  game's AI frame is 30 Hz): how the game's pair of characters sorts itself out on a ramp isn't
+  filmed. e05's ramp had no prism in the level data that was found, so FUN_00041870's route round
+  a friend doesn't apply to it.

@@ -152,7 +152,8 @@ function is in [code-map.md](../code-map/ai.md), "AI".
   jump down between a jump's points, FUN_000267b0 with bit 12; its physics leaves a body pressed
   into a wall moving); the demo's AI stop (play.rs: "no floor under it", a liquid that burns, and
   `ledge_ahead`'s drop) puts one back exactly where it was every frame (for a drop since #539
-  only the part of the move that goes over the edge: [ledge-stop.md](ledge-stop.md)). The
+  only the part of the move that goes over the edge, unless the move is within 17.5 degrees of the
+  edge's normal: [ledge-stop.md](ledge-stop.md)). The
   tutorial's lava yard: its route from the upper ledge goes from
   h_0656d0f4 (kind 0x1b, y 26.4) to h_03090779 (0x1c, y 16.4), a jump's two points 10 m apart in
   height, which the demo's marines can't take; held at the edge (by the "no floor under it" hold,

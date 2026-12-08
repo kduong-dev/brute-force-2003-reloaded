@@ -13,9 +13,10 @@ degrees) for 5-6 s near (-38.0, -66).
 the controlled one, not one a fall or a slide carries) is kept off a drop by a stand-in the game
 doesn't have: the ground within 5 m under points 0.4, 0.8 and 1.2 m ahead along its move, none at
 the first or a change over 2.75 m at both the others (FUN_00115b00's numbers, `ledge_ahead`), and
-the move is undone (the whole of it until #539, now its part over the edge, below;
-[steep-ground.md](../maps/steep-ground.md), #264: without the stop m09_a's followers walked off
-the start platform down a 72 degree face into the liquid). The stop has two siblings in the same
+the move is undone (the whole of it until #539, now only its part over the edge, and only when
+0.3 of the move or more is along it, below; [steep-ground.md](../maps/steep-ground.md), #264:
+without the stop m09_a's followers walked off the start platform down a 72 degree face into the
+liquid). The stop has two siblings in the same
 place, held whole as before: no floor under the step, and a liquid that burns ahead. The game's AI has no such
 refusal: FUN_00115b00's verdict is thrown away by its only caller, the feelers (FUN_00018c40), which
 read the height change only, to tilt their rays; what keeps its characters off a cliff is the
@@ -83,37 +84,60 @@ other holds are tested on the original move only, so it goes through them itself
   a step onto the steep face beyond a rim has none, and the ground loop would then have the
   character fall and slide down it, #264), no liquid that burns ahead (`steps_into_burning`), and
   not a drop itself (`ledge_ahead` along the swept step, asked again only when a wall changed it);
-* a move straight at the edge, an edge all round, or a step none of that leaves is held, the whole
-  move back, as before. The "no floor under it" and "a liquid that burns ahead" holds are as they were.
+* a move straight at the edge or within 17.5 degrees of its normal (under 0.3 of it along the edge:
+  the limit, below), an edge all round, or a step none of that leaves is held, the whole move back,
+  as before. The "no floor under it" and "a liquid that burns ahead" holds are as they were.
 
-There is no limit on how little of the move may be along the edge. The first version kept the
-slide only when it was at least half the move (`LEDGE_SLIDE_MIN`, a guess, written for the
-tutorial's lava yard: its marines wait at a jump's edge for the stuck rule, FUN_000426b0, to put
-them on the lower point, and a creep of millimetres a frame would be a new best for it every frame
-and keep it from firing). The tester's lava yard runs showed those marines are held by the "no
-floor under it" hold, never the drop ahead (0 slides in four runs), so the yard never needed the
-limit. And it made the e05 ascent hang on a rounding: the third slide's move, (0.274, -0.152), 29
-degrees off the normal, keeps 0.500 of itself, to a part in ten thousand, which one build slid and
-the next, with the positions rounded another way, held; the held follower lost the seconds back
-(the upper point's latitude at 7.9 s, as on main). Without a limit, or with one of 0.3 or under,
-the ascent is the same 4.73 s. What a creep may cost the stuck rule on a character whose route
-leads over a drop is not tested (below).
+**The limit.** A move with less than 0.3 of itself along the edge (`LEDGE_SLIDE_MIN`, a guess: a
+move within 17.5 degrees of the edge's normal, asin 0.3) is held whole, as on main. Without it, a
+character walking at an edge toward the point of it nearest a target it can't reach slides a share
+of its move that closes every frame (the sine of its angle off the normal), and each tiny step is
+a new best for the stuck rule (FUN_000426b0: no margin, so any step nearer than the best restarts
+its 2 s). The #539 review modelled it with a script, not the demo (a straight edge, the character
+0.4 m from it aimed at a target 4 m below the edge point nearest it, 15 fps): the first stuck comes
+after 5.2-5.6 s for a target 2 m past the edge at a run, 27 s for one 5 m past at a walk, 41-51 s
+for one 10 m past at a walk and 4-26 s for a take-off point whose landing is straight out, against
+2.6, 6.6, 11 and 2.1 s with the limit (the slide ends where the share falls to 0.3, the character
+is held there and the rule's 2 s start). The warp onto the route's point takes three stucks in a
+row, so the delays add up. The exposure is the jump links' edges (the review counted 43 drop points
+on e05, 17 take-offs on m08_b and 17 on m09_b, 54 on sdm_e40). None of this is run in the demo.
+
+The limit has had three values. The first version's was 0.5 (30 degrees off the normal), written
+for the tutorial's lava yard (its marines wait at a jump's edge for the stuck rule to put them on
+the lower point, and a creep would keep it from firing). The tester's lava yard runs showed those
+marines are held by the "no floor under it" hold, never the drop ahead (0 slides in four runs), so
+the yard never needed it. And 0.5 made the e05 ascent hang on a rounding: the third slide's move,
+(0.274, -0.152), 29 degrees off the normal, keeps 0.500 of itself, to a part in ten thousand, which
+one build slid and the next, with the positions rounded another way, held; the held follower lost
+the seconds back (the upper point's latitude at 7.9 s, as on main). The second round took the
+limit out (with 0.3, 0.15 or none the ascent was the same 4.73 s), and the review found the creep
+above. So it is back at 0.3, the value the ascent had been tried with. The shares in the ascent,
+read from `BF_AI_STOP_LOG`'s moves with the ramp's east edge along z (a move's share is about
+|z| / |move|; the code's own, from its found normal, differs by up to 0.02: for the 3.13 s slide
+it was 0.500 where this gives 0.485): every slide up to 4.8 s keeps about 0.40 or more of its move
+(the lowest, 0.404 at 3.27 s, is 24 degrees off the normal, 6 degrees clear of the limit); the
+three moves of the turn back at the upper point, 5.33-5.47 s, 2 to 12 degrees off the normal
+(0.03, 0.15 and 0.22 of the move), are held; and the one before them, 5.27 s, keeps about 0.30
+(17.7 degrees; the run slid it, so the code's own share was a hair over the limit), so another
+rounding could hold it. It is in the turn back, after the climb of 3.00-4.73 s, and a hold there
+was not tried.
 
 **The numbers** (the ascent above, the fourth `BF_GOAL_WATCH` row, 15 fps; main's build `616d82b`
-against the fix):
+against the fix with its limit of 0.3: a run of this code made with the limit set by a temporary
+hook, since taken out, and the second round's build without one gave the same times):
 
 | | main | the fix |
 |---|---|---|
-| the stop at the edge | holds it every frame for 0.8 s (3.00-3.80 s), then the detour's 1 s stand | 41 slides, no hold, from 3.00 to 5.73 s |
-| stands (under 0.3 m/s over 0.2 s) | 3.00-3.67 s and 5.13-6.13 s | 5.27-5.53 s (the turn back to the upper point) |
+| the stop at the edge | holds it every frame for 0.8 s (3.00-3.80 s), then the detour's 1 s stand | 41 stops from 3.00 to 5.73 s: 38 slides and 3 holds (5.33-5.47 s) |
+| stands (under 0.3 m/s over 0.2 s) | 3.00-3.67 s and 5.13-6.13 s | about 5.3-5.5 s (the turn back to the upper point) |
 | passes z -66.9 | 6.67 s | 3.13 s |
 | passes the upper point's latitude (z -69.25) | 7.93 s | 4.73 s |
 | reaches the ramp's top (z -73) | 10.0 s | 8.93 s |
 | the stuck rule | fires at 4.93 s | does not fire |
 
 (the follower goes by the upper point 0.75 m to its side, outside its 0.3 m radius, so the pass
-test, FUN_00025870, doesn't take it and the walk turns back at it: the stand at 5.27 s, the game's
-rule). The descent: Hawk's own point is h_178f663b at 6.07 s by the near walk, where main's gets it
+test, FUN_00025870, doesn't take it and the walk turns back at it: the stand from about 5.3 s, the
+game's rule). The descent: Hawk's own point is h_178f663b at 6.07 s by the near walk, where main's gets it
 at 8.13 s after the route ended; her move at 6.07 s, (0.153, 0.430), slid to (-37.79, -66.56).
 
 In every other staging checked the stop never slides: 0 drop stops in 12 runs on the tutorial,
@@ -124,7 +148,11 @@ state line main's, and the same route, stuck and put-on lines (the tester's four
 181 and 198 holds, no slide). The one other map where the stop slides is m03_a's end cutscene
 (`BF_MAP=m03_a BF_SCRIPT=m03_a_end,1`): Brutus at (-109.76, 146.04) slides six times, five by a
 tenth of a millimetre and one by 1 cm (12.93 s), and 12 of 500 frames differ, by at most 18/255
-over under 180 pixels, the boots of a distant figure at the top of the picture.
+over under 180 pixels, the boots of a distant figure at the top of the picture. These runs were
+made without a limit, which only turns a slide into a hold: the runs with no slide can't change,
+the descent's slide at 6.07 s keeps 0.94 of its move (70 degrees off the normal), and m03_a_end's
+1 cm slide, about 0.25 of its move by the log's rounded positions, would now be held (that run
+was not repeated with the limit).
 
 **The test hook.** `BF_AI_STOP_LOG=1` (bf_play): each frame the stop undoes a steered
 character's move (a drop ahead, no floor under it, a liquid that burns ahead): who, where, the move
@@ -150,6 +178,7 @@ game's AI runs at 30 Hz, so its rhythm is not the demo's. The level's prisms (FU
 which the game's AI routes round a friend (FUN_00041870) instead of pushing, are unread
 ([not-done.md](not-done.md)); e05 has none that were found. Untested: a character whose route
 leads over a drop (a jump link's edge, not the lava yard's) held there by the old stop until the
-stuck rule put it on the next point (#344): with the slide it may creep along the edge toward the
-point of it nearest the target first, a few seconds more before the rule fires (the best
-distance keeps improving), and nothing in the runs reaches one.
+stuck rule put it on the next point (#344): with the slide it creeps along the edge toward the
+point of it nearest the target first, until the share falls to the limit (the best distance keeps
+improving until then), so the rule fires after the 2-11 s of the review's model (above) where it
+fired after 2 s; and nothing in the runs reaches one.
