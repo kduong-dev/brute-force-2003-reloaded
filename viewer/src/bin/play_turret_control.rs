@@ -79,7 +79,11 @@
 //! keeps that alpha while it's left, its camera's forced cut skipping `step_alpha` (play_camera.rs
 //! `update`): e05's Hawk isn't faded at the console; m09's consoles are untested.
 //!
-//! Test hooks (the HUD's are play_turret_hud.rs's): BF_TURRET_LOG=1 logs each take-over (the turret, the eye, the look and the field of
+//! Test hooks (the HUD's are play_turret_hud.rs's): BF_TEST_TURRET_TAKE=<s>,<turret> has the player take
+//! the turret of that object name (`h_17ffb9f3` or the hex alone: the names the turret logs print) over at
+//! that sim time, once, as a turret-trigger's OPERATE would (`take`, with its refusals), for a map whose
+//! turret-triggers the demo can't reach (m03_b's turrets have none: #543's session on an instant-ray
+//! turret); BF_TURRET_LOG=1 logs each take-over (the turret, the eye, the look and the field of
 //! view of its first frame) and each end (why, after how long), =2 the view every frame;
 //! BF_TRIGGER_LOG=1 shows the turret-trigger's OPERATE and whom it gives the turret. The session's
 //! ends come from the hooks there are: BF_TEST_VB=36,<s>[,<hold s>] presses A at that time
@@ -284,7 +288,7 @@ type ControlQuery<'w, 's> = Query<'w, 's, (Entity, &'static mut Turret, &'static
 #[allow(clippy::too_many_arguments)]
 pub(super) fn control(mut ctl: ResMut<TurretControl>, tr: Option<ResMut<triggers::Triggers>>, mut player: ResMut<Player>, time: Res<Time>,
                       mut list: ControlQuery, mut hidden: ResMut<hud::HudHidden>, game: Res<GameData>,
-                      mut hud: Query<&mut Visibility, Or<(With<hud::HudRoot>, With<Hud>)>>) {
+                      mut hud: Query<&mut Visibility, Or<(With<hud::HudRoot>, With<Hud>)>>, mut tested: Local<bool>) {
     let dt = frame_dt(&time);
     let log = std::env::var("BF_TURRET_LOG").is_ok();
     let now = player.sim_time;
@@ -350,6 +354,13 @@ pub(super) fn control(mut ctl: ResMut<TurretControl>, tr: Option<ResMut<triggers
             take(&mut ctl, &r, &mut list, &player, &game.0, body, log);
         }
     }
+    // BF_TEST_TURRET_TAKE: the take-over a turret-trigger would ask for, at the hook's time, once
+    if !*tested {
+        if let Some((_, turret)) = test_take().filter(|&(at, _)| now >= at) {
+            *tested = true;
+            take(&mut ctl, &triggers::TurretTake { trigger: 0, turret, subject: 0 }, &mut list, &player, &game.0, body, log);
+        }
+    }
     if ctl.session.is_none() {
         return;
     }
@@ -405,6 +416,22 @@ fn take(ctl: &mut TurretControl, r: &triggers::TurretTake, list: &mut ControlQue
         println!("t {now:.2}: the player takes turret h_{:08x} over (turret-trigger h_{:08x}, subject h_{:08x}); its team {} kept; its muzzle {}, accuracy {:.2}, hinges {:.3} {:.3}",
                  t.name, r.trigger, r.subject, t.team, w.muzzle, w.accuracy_at(now, recovery), hinges.yaw.to_degrees(), hinges.pitch.to_degrees());
     }
+}
+
+/// BF_TEST_TURRET_TAKE=<s>,<turret> (see the module notes): the sim time at which the player takes the turret
+/// named `<turret>` over, as a turret-trigger's OPERATE would ask (`take`: the same refusals), and the turret's
+/// object name. None when the hook is not set or does not read.
+fn test_take() -> Option<(f32, u32)> {
+    parse_test_take(&std::env::var("BF_TEST_TURRET_TAKE").ok()?)
+}
+
+/// `test_take`'s reading of the hook's value: the time, a comma, then the turret's name as the logs print it
+/// (`h_17ffb9f3`) or as bare hex (`17ffb9f3`). None when either part does not read.
+fn parse_test_take(v: &str) -> Option<(f32, u32)> {
+    let (at, name) = v.split_once(',')?;
+    let name = name.trim();
+    let name = name.strip_prefix("h_").unwrap_or(name);
+    Some((at.trim().parse().ok()?, u32::from_str_radix(name, 16).ok()?))
 }
 
 /// Whether turret `t` has been taken out of the world while its entity stays: a destroyer-trigger
@@ -519,5 +546,16 @@ mod tests {
         assert!((eye - Vec3::new(43.830, 52.760, -59.470)).length() < 0.005, "{eye}");
         let down = 2.0 * (ACROSS_TO_DOWN * (TURRET_FOV.to_radians() * 0.5).tan()).atan();
         assert!((down.to_degrees() - 46.83).abs() < 0.01, "{}", down.to_degrees());
+    }
+
+    /// BF_TEST_TURRET_TAKE's value: a time, a comma and the turret's name as the logs print it or as bare
+    /// hex; anything else reads as nothing.
+    #[test]
+    fn the_take_hook_reads_a_time_and_a_turret_name() {
+        assert_eq!(parse_test_take("2.5,h_17ffb9f3"), Some((2.5, 0x17ff_b9f3)));
+        assert_eq!(parse_test_take(" 3 , 1ef88965 "), Some((3.0, 0x1ef8_8965)));
+        assert_eq!(parse_test_take("2.5"), None);
+        assert_eq!(parse_test_take("x,h_17ffb9f3"), None);
+        assert_eq!(parse_test_take("2.5,h_zz"), None);
     }
 }

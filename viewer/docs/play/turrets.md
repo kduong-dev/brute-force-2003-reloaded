@@ -1077,11 +1077,9 @@ makes them, **but no character's**
 (`Launcher::owner` None): the game's shooter is the turret object, and FUN_0004b9c0 and the AI's
 attacker tests skip an object, so the victim's brain learns nobody (`brain::attacked` isn't called),
 the friendly x0.7 isn't applied, and a character it kills has no killer ("a turret on its own" in the
-hit log, `Hit::report`). The m03_b turrets' weapon is an **instant ray** (bullet-type 4, rate 10), which
-the demo's turret weapons can't make: such a turret aims and tracks and has **no weapon step at all**
-(`turret_gun::makes_bolts`: no muzzle flash, no sound, no cooldown run for a shot that isn't made; the
-log says so when it takes a target). A player's session on one still runs the loop, its flash and
-sound with no shot, as #477 left it.
+hit log, `Hit::report`). The m03_b turrets' weapon is an **instant ray** (bullet-type 4, rate 10): its
+shots are rays, not bolts, with the same shooter rules (Turrets 7, #543; before it the demo made no ray, and
+such a turret aimed and tracked with no weapon step).
 
 **A turret out of the world, or dead.** The AI (`drive` and `aim_fire`) runs for a turret that is alive and in
 the world: not for one a destroyer-trigger has taken away (`Arena::is_gone`, as `Turrets::targets` and the
@@ -1197,14 +1195,16 @@ first scan):
   round-1 one): `h_17ffb9f3` takes Tex at 10.1 m (4.07 s, 0.00 s in the round-1 build) and tracks him;
   the round-1 build ran the muzzle effect and sound 10 times a second with no shot (90 "isn't a bolt"
   lines in 12 s), this one's weapon isn't run (one log line, with the target; no flash, no sound, no
-  cooldown). m08_b (4 turrets) and e16 (1) run 150 frames and m09_b (5) 450, none with a panic.
+  cooldown). m08_b (4 turrets) and e16 (1) run 150 frames and m09_b (5) 450, none with a panic. (This
+  was #480's: since #543 the weapon is run and fires rays, Turrets 7.)
 * `cargo test`: the quirk on take20's and take23's numbers (17.8 and 9.66 degrees, 1.41 times the true
   elevation, up negative, the offset added), the yaw's sign through the rest heading, the scan's reach
   (16.5 degrees below in, 16.7 out; the wanted pitch's clamp past 14.1 above; take21's place out; 98 m),
   a target the scan takes whose wanted pitch is outside the limits (15 degrees above the 14.1: taken and
   dropped, -21.1 degrees), the fire request's 30 and 15 degrees, the signed aim test, `AimAt::direction`
   (the lead, none for an instant ray or a slow target), a new pair untested and not due at once and a
-  turret given back having its pairs rebuilt (`resume`), and only a bolt weapon's shots being made.
+  turret given back having its pairs rebuilt (`resume`), and a weapon's bullet type making a bolt, a ray or
+  nothing (Turrets 7).
 
 What differs from the game, the demo's own:
 * The shot cadence is 3.75 a second where the takes' were 3.84-3.91 (above).
@@ -1232,9 +1232,8 @@ What differs from the game, the demo's own:
 * The squad doesn't answer the turret (#540); its brains never learn who hurt them (no shooter).
 
 **Not here:**
-* the instant-ray turrets' fire (m03_b's two: bullet-type 4, rate 10): they take Tex and track him and
-  run no weapon step, so nothing is shot, flashed or heard (a player's session on one still flashes
-  and sounds with no shot, as #477 left it);
+* the instant-ray turrets' fire (m03_b's two: bullet-type 4, rate 10) was left out of this ticket: it is
+  Turrets 7 (#543);
 * characters attacking a turret (take24: Brutus and Hawk shot it dead from 47 m; the squad AI's
   contact for a turret object: #540) and the squad's goals against it;
 * Y's reprogram and self-destruct (#479): `TurretAi::resume` and the session's team handling are
@@ -1245,3 +1244,136 @@ What differs from the game, the demo's own:
   slew back are in; unfilmed), the 98 m range and the elevation edges (unfilmed: the unit tests
   only), nearest of two, a stealthed target (visibility 0.3);
 * the AI's weapon sound `h_01f4cb8d` (in no library; the muzzle effect's sound plays).
+
+
+### Turrets 7: the instant-ray turrets' fire (#543)
+
+`src/bin/play_turret_ray.rs`, with the ray branch of `fire_frames` (`play_turret_gun.rs`: `fires_rays`,
+`makes_shots`, `ray_shot`), the `AiUpdate` set on the AI's `drive` (`play_turret_ai.rs`) and the hook
+`BF_TEST_TURRET_TAKE` (`play_turret_control.rs`). m03_b's two turrets (`h_17ffb9f3` at (211.76, 33.64, -34.17)
+and `h_1ef88965` at (178.32, 33.85, -36.73), type `h_fb6e2a46`, team 1) carry the only weapon in the data
+whose shots are rays: **bullet-type 4**, the name table's S_BEAM_EFFECT (every other turret's is a bolt,
+type 0: e05, e16, m08_b, m09_b/c/x and m14_a-d), `rate-of-fire` 10 (scoped 12), Damage max 20 and min 25
+BALLISTIC (damage-type 1), bullet range 100, flight effect `h_142fd447` (the beam), hit effect
+`h_f23a93ad`, ammo-type 1, tracer gap `h_eeb9e75a` 0, falloff mode 0 (`h_fb124e6c`), muzzle effect
+`h_04888600` (ALE `h_16448638` and light `h_08b5bbab`, sound `h_f06a5d1b`), the two muzzles `h_f9eed613`
+and `h_e2e787a9`. **No take films these turrets: all of it is read from the code and the data.** Read from
+`default.xbe` (each function has a row in the [code map](../code-map/README.md):
+weapons-and-projectiles.md's FUN_0022f1d0, FUN_0022f2a0, FUN_002317e0, FUN_00230860, FUN_002318e0,
+FUN_002312e0, FUN_002324c0 and 0x3bd63c; damage-and-combat.md's FUN_00230040 and FUN_00223780).
+
+**Which bullet types are rays.** FUN_0022f1d0, the fire loop's dispatch on the type: 0 and 3 are the bolt's launch
+(FUN_0022bac0), 2 the mesh projectile's, **4 the instant ray's (FUN_002317e0)**, 5 FUN_0022f9b0; **1, the name
+table's RAY_DO_NOT_USE, has no case**: it returns "no shot", and the fire loop (FUN_0022f2a0) then only sets the
+cooldown (no muzzle move, no fire sound, no muzzle effect). So only type 4 is a ray, and no turret weapon has
+type 1 (the ticket's "bullet types 1 and 4" were the name table's, not the dispatch's). Types 2 and 5 have their
+cases in the game (FUN_0022fb50, FUN_0022f9b0), but no turret weapon has either, and the demo's turret code makes
+no shot of 1, 2 or 5: a weapon of one stays what it was in the demo, the turret's own AI running no step for it
+(`makes_shots`) and a session's `fire_frames` running it with the muzzle effect and no shot (none exists). The
+type is the weapon data's +0x40, which the fire loop loads at 0x22f39d-0x22f3a8 and hands FUN_0022f1d0.
+
+**What the game does with a ray** (FUN_002317e0, FUN_00230860, FUN_00230040, FUN_002318e0):
+* The ray starts at the weapon's muzzle (the point FUN_0022e4c0 keeps on the muzzle hardpoint) along the muzzle's
+  aim (the barrel's, or the aim point's when the AI has given one, then the accuracy's turn: the same line a bolt
+  of the turret takes) for the bullet's range in the holder's hands (FUN_002324c0: the data's 100, a turret's weapon
+  having no holder).
+* FUN_00230860 takes **one hit** (the bullet has no pass flag: n = 1, not play_rays.rs's multi-hit ray): the
+  world query FUN_000ddd10 with the weapons' filter (mask 0xfffffff8: the bodies of PID 0, 1 and 2, the level's
+  blockers not met) and the hit is **dealt as it is found, in the frame of the shot** (FUN_002318e0: a loose
+  object's push, then the damage handler 0x22d0b0). Its roll is its own (FUN_0022c4d0 -> FUN_0022c940: the Damage
+  25 and 20, so **20 to 25**, from the game's random state, with no holder's skill or power-up), times the falloff
+  over the range (FUN_00223780: mode 0 is full damage at any distance), times the struck part's factor on a
+  character (FUN_00125940); the victim's own step and damage-type factor come as it lands (play_damage.rs).
+* **Nobody is the attacker**: with no holder (FUN_00230040, 0x2300fa-0x2301ba) the hit's attacker is 0 and its slot
+  the weapon's item controller's, or 0. So no friendly x0.7 (FUN_0004b9c0 skips a null attacker), no killer for a
+  death (FUN_00157070 drops what is no character) and the victim's brain learns no shooter: the same as a turret's
+  bolt (Turrets 6, #492, #494).
+* The distance to the hit (the range if nothing was met) is written back and FUN_002317e0 places the flight
+  effect, the beam, at the muzzle (FUN_002312e0) when the weapon's tracer counter (+0x290, reloaded from the bullet's
+  h_eeb9e75a) is 0: every shot here, the gap being 0. Its user parameter is the length, at most 200 m, over 200.
+* After the shot the fire loop does what it does for a bolt: the muzzle index moves on (FUN_0022f5e0: the barrels
+  alternate), the muzzle effect plays at the muzzle moved to (FUN_0022f170: every shot, the rate 10 being the effect
+  rate 10) with its sound `h_f06a5d1b` there, and the cooldown is 1 / the rate (0.1 s: three 30 Hz frames, with the
+  fire loop's own jitter of a tied cooldown, `play_shots.rs` TICK_JITTER, a shot every 3 or 4 frames: 8.5 a second
+  below).
+
+**The demo's.** `fire_frames` makes the shot as it does for a bolt (the muzzle, the aim, the accuracy's turn, the
+muzzle move, the effect and its sound) and, for a type-4 weapon, a `TurretRay` (`ray_shot`: the data's range, the
+Damage's two numbers as the roll's ends, the flight effect on the shots the tracer counter lets carry it, `bolt` and
+`pass` off) with the shooter a bolt's has (`Launcher`): none for the turret's own AI, the operator's body standing in
+for the turret while a player runs it. `resolve` (play_turret_ray.rs) is a system of the turrets' schedule, ordered
+after the AI's `drive` (the set `AiUpdate`, itself after the session's `gunner`) and before the slew, so the ray is
+found and dealt in the frame of its shot as the game's is: the nearest of the world's ray (`world::arena().ray_shot`,
+the same query a bolt's sweep makes, the level's blockers left out) and the characters and Sentries on its line
+(`bolts::sweep`, never the operator's body: it is the shooter), dealt through `bolts::deal` with `Strike::turret` set
+(a character's hurt and its blood, a world hit's effect, debris, sound and hole, a breakable's damage, a Sentry, a
+body on the ground) at a roll of its own. The beam is drawn as a character's instant ray is (play.rs `projectiles`:
+a `Projectile` whose shot has `hit` off, so only its beam is placed and a liquid's surface splashes). Nothing was
+added to the main schedules: only `TurretUpdate` has a system more (`BF_SCHEDULE_DUMP=1` against main's 042ff07:
+the one difference in every schedule is `turret_ray::resolve` and the sync after it in `TurretUpdate`).
+
+Test hooks: **`BF_TEST_TURRET_TAKE=<s>,<turret>`** has the player take the turret of that object name
+(`h_17ffb9f3` or the hex alone: the names the turret logs print) over at that sim time, once, as a turret-trigger's
+OPERATE would (`take`, with its refusals: m03_b's turrets have no turret-trigger the demo can reach); with
+`BF_TEST_RT=<s>,<pull>[,<hold>]` and `BF_TEST_RSTICK` (Turrets 3) the session fires and aims. `BF_SHOT_LOG=1`
+prints each ray (the turret, its muzzle, the origin and the way, what it met and how far, the roll and the falloff,
+or "goes on to its full range"); `BF_TURRET_LOG=1` the shots and the take-over; `BF_COMBAT_LOG=1` the hits ("a turret
+on its own -> tex: roll 23.82 x damage-multiplier 0.62 x Bip01 1 x STANDARD (n -4) squad 0.60 x type 1 1.00 =
+8.86": the same line as a bolt's); `BF_SOUND_LOG=1` the muzzle sound.
+
+Verified (`BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, this build against main's 042ff07 for the bolt turrets):
+* **The AI on m03_b** (`BF_MAP=m03_b BF_NO_SQUAD=1 BF_TEST_HEALTH=99999
+  BF_TEST_GOTO=211.76,-44.17,211.76,-44.17,33.64 BF_TURRET_LOG=1 BF_SHOT_LOG=1 BF_COMBAT_LOG=1 BF_SOUND_LOG=1`):
+  `h_17ffb9f3` takes Tex at 10.1 m at 4.07 s, turns on him and its first ray leaves at 6.43 s (the yaw error under 30
+  degrees) from its muzzle 0 at (211.24, 34.89, -35.98) along (0.07, -0.02, -1.0), **hits Tex 7.8 m out**, and the
+  muzzles alternate. `BF_CAPTURE_FPS=30`, 720 frames, 18.3 s of fire: **157 rays, all of them on Tex** (79 and 78 from the
+  muzzles), the roll 20.02
+  to 24.97 (mean 22.50), the hit 7.45 to 9.29 HP (**mean 8.37 = 22.5 x 0.62 x 0.6**: the damage-multiplier, the squad
+  step, the part's 1.0, BALLISTIC 1.0), 1314 HP in all, no friendly factor, "a turret on its own" in the hit log, the
+  muzzle sound `h_f06a5d1b` once a ray (156 of 157 heard by the end of the run), **8.52 rays a second** (the gaps of 3
+  and 4 frames: 75 and 81; the rate 10 would be 3 every time: the fire loop's tie model, not this ticket's). Frames
+  (`BF_VIEW_AT=219,36.2,-40,90,-12 BF_NO_HUD=1`, 15 fps, frames 95 to 102): the muzzle flash at the barrel's tip each
+  shot, a thin pale beam from the muzzle to Tex for a frame or two, blood and sparks on him, blood on the ground. The
+  beam's look is the existing beam code's (#237), unconfirmed against the game for this effect.
+* **The second turret** (`BF_TEST_GOTO=178.32,-46.73,178.32,-46.73,33.85`, 200 frames): `h_1ef88965` takes Tex at 10.0
+  m at 4.00 s; 70 rays, 65 on Tex and 5 along the barrels before its aim came onto him (the object 177 at 11 to 12 m).
+  (From Tex's first place it has no target: its pair ray is blocked 11.2 m along by the object 119, as in Turrets 6.)
+* **The squad** (`BF_TEST_WARP="1,hawk,211.76,-44.17,0,33.64"`, Tex at the level's start): the turret takes Hawk at
+  10.5 m at 4.00 s and puts 9 rays on his calves and thighs while he runs (8.8 to 14.6 m), 4.08 to 9.29 HP each by
+  the part (Bip01 L Calf 0.5, the thighs 1.0), and finds no one at 5.07 s once he is out of its ray.
+* **A player's session** (`BF_TEST_TURRET_TAKE=2.0,h_17ffb9f3 BF_TEST_RT=3.0,1.0,1.5`, then with 17 s of trigger and
+  `BF_TEST_RSTICK` pushes sweeping yaw and pitch, 300 frames): the take-over at 2.0 s (its AI off, the view cut in),
+  the trigger at 3.0 s: **the first ray in the same frame** (from the muzzle along the barrels' rest way, the turret on
+  the player's team, cooldown 0.083 as Turrets 3), the muzzles alternate, **the flash and the sound with every ray
+  and none without one**, hits on the object 153 (10.0 m), the object 517 (52.6 m) and the terrain (69.2 m). Over the
+  sweep: **170 rays, none on the turret's own breakable (527)**, the nearest the
+  terrain at 2.3 m with the barrels at their lowest pitch and the rest on the world or "goes on to its full range"
+  (100 m) with them up: a ray needs no exclusion for its own turret's collision, as a bolt (Turrets 6).
+* **The bolt turrets are main's** (`frames` and `state` of `tools/capture_diff.py` on 042ff07's exe and this build, the
+  same hooks): e05 at take20's place (150 frames, `BF_NO_SQUAD=1 BF_TEST_HEALTH=99999
+  BF_TEST_GOTO=42.21,-66.90,42.21,-66.90,47.78`, 22 shots), m14_a at the doorway (150 frames,
+  `BF_TEST_GOTO=-128.84,119.01,-129.13,119.07,26.7`, 59 shots) and the player's e05 session (300 frames, Turrets 2-4's
+  recipe, 80 shots, with the AI on and with `BF_TURRET_AI=0`): **0 of 150, 150 and 300 frames differ and the state
+  lines differ by entity ids only** (and the turret logs line for line). Also 0 frames different and the same state
+  (ids aside): the tutorial and sdm_e34 (120 frames, as Turrets 6's), e34 (`BF_TEST_GOTO=-53.56,30.81,-50.69,36.29
+  BF_TEST_FIRE=1`), e01 and e05 at its start (`BF_TEST_FIRE=1`), and m03_b with `BF_TURRET_AI=0`.
+* `cargo test`: a weapon's bullet type making a bolt (0, 3), a ray (4) or no shot (1, 2, 5: the demo's turrets make
+  none), the ray's shot from m03_b's data (`ray_shot`: instant, 100 m, the roll's ends 25 and 20, the beam only on a
+  shot the tracer counter lets carry it, no bolt, no pass-through), the roll's 20 to 25 with no falloff at any
+  distance up to the range, and the take hook's reading.
+
+What differs from the game, the demo's own:
+* No take films these turrets: the cadence, the beam's look, the hit effects and the damage are the code's and the
+  data's, unchecked against the game. The shot cadence is the fire loop's tie model (8.5 a second at rate 10).
+* The ray's **push on a loose object** (FUN_002318e0) isn't made: the demo knocks loose pickups by the lines of the
+  bolts' sweeps (`bolts::Sweeps`, cleared at the top of every `Update`), and a ray dealt in the turrets' schedule
+  would have its line cleared before the pickups read it. A bolt turret's bolts knock them still.
+* A player's ray carries the x0.7 of the player's side (the operator's body stands in for the turret, `Launcher`),
+  which the game's doesn't (#494, as the session's bolts).
+* The squad and the enemies don't answer a ray that is no character's (#540), as for a bolt turret's.
+* The demo's rays are dealt once the turrets' schedule runs, after `Update`: the damage reaches a character in the
+  frame of the shot, the scenery's share (`ObjectHits`), the holes and the sounds the next frame.
+
+Not here: m03_b's own fire sound `h_f9abd4cf` (the weapon's `h_e33f08b8`; in a library, unlike e05's, but the routine
+that plays it isn't found, Turrets 3: FUN_002326e0 looks like a rumble), characters attacking these turrets (#540), a
+pickup knocked by a turret's ray.

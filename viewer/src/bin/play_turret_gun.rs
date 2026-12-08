@@ -60,6 +60,12 @@
 //!    character it kills has no killer (`Player::killer` None: no killer's line, no death noise,
 //!    its award another's, pale) and an object it breaks keeps none (play_scenery.rs), as
 //!    FUN_00157070 drops an attacker that isn't a character (0x15707d-0x15709f).
+//!  - **An instant ray's shots** (#543: bullet-type 4, the S_BEAM_EFFECT; m03_b's two turrets, `rate-of-fire`
+//!    10): the weapon's shot is an instant ray (FUN_0022f1d0's case 4, FUN_002317e0) from the same muzzle
+//!    along the same line, over the bullet's range, instead of a bolt (`fires_rays`, `TurretRay`): what it
+//!    meets is dealt in the frame of the shot (play_turret_ray.rs), with the same shooter rules as a bolt's
+//!    and the same muzzle effect and sound. Bullet-type 1 (the name table's RAY_DO_NOT_USE) makes nothing
+//!    in the game: no turret has one.
 //!
 //! The shots, the zoom and the aim run only while the turret lives and isn't being reprogrammed
 //! (FUN_0022a7c0's case 3), and not under a menu or a stopped clock (the session stands then:
@@ -101,6 +107,7 @@ use bf_viewer::level_scene::ModelPart;
 use super::bolts::{self, BoltState, Launcher};
 use super::shots::{self, FireState};
 use super::turret_control::TurretControl;
+use super::turret_ray;
 use super::turrets::{self, Turret, TurretAim, TurretHinges, TurretUpdate, TurretWeapon, Turrets};
 use super::*;
 
@@ -591,13 +598,29 @@ pub(super) fn gunner(mut commands: Commands, mut ctl: ResMut<TurretControl>, mut
                 (&mut commands, &mut game.0, ale.as_deref_mut(), &mut images, &mut materials, &mut chance, &mut bolt_state), &mut player, log.is_some());
 }
 
-/// Whether the demo makes the shots of a turret weapon `def`: a bolt, bullet-type 0 or 3 (play_bolts.rs).
-/// An instant ray's (type 1 or 4: m03_b's two turrets' weapon is 4, `rate-of-fire` 10) isn't made. The
-/// turret's own AI runs no weapon step for one (play_turret_ai.rs: nothing shown, heard or counted for a
-/// shot that isn't made); a player's session on one still runs `fire_frames` (the muzzle effect and its
-/// sound, no shot: logged), as #477 left it.
+/// Whether a turret weapon `def` makes its shots as bolts: bullet-type 0 or 3 (FUN_0022f1d0's cases 0 and
+/// 3, which call FUN_0022bac0: play_bolts.rs). e05's, m08_b's, e16's, m09's and m14's turrets are type 0.
 pub(super) fn makes_bolts(def: &WeaponDef) -> bool {
     matches!(def.shots.bullet_type, 0 | 3)
+}
+
+/// Whether it makes them as instant rays: bullet-type 4, the S_BEAM_EFFECT (FUN_0022f1d0's case 4, which
+/// calls FUN_002317e0: play_turret_ray.rs). m03_b's two turrets' weapon (`rate-of-fire` 10) is the only
+/// turret weapon in the data that is. **Type 1, the name table's RAY_DO_NOT_USE, is no ray**: the dispatch
+/// has no case for it (it returns "no shot made" and the fire loop sets only the cooldown), so a turret
+/// weapon of type 1 would fire nothing, no flash and no sound either (no turret has one).
+pub(super) fn fires_rays(def: &WeaponDef) -> bool {
+    def.shots.bullet_type == 4
+}
+
+/// Whether the demo makes the shots of a turret weapon `def`, as bolts or as instant rays
+/// (`makes_bolts`, `fires_rays`). The turret's own AI runs its weapon step only for such a weapon
+/// (play_turret_ai.rs). A weapon of another bullet type (1, 2 and 5: no turret's has one) isn't made
+/// by the demo's turret code (the game makes nothing of type 1 either; types 2 and 5 have cases there,
+/// FUN_0022fb50 and FUN_0022f9b0); a player's session on one still runs `fire_frames` (the muzzle effect
+/// and its sound, no shot: logged), as #477 left it.
+pub(super) fn makes_shots(def: &WeaponDef) -> bool {
+    makes_bolts(def) || fires_rays(def)
 }
 
 /// How a turret's weapon is run for a frame (`fire_frames`).
@@ -650,7 +673,8 @@ pub(super) type Spawn<'a, 'w, 's> = (&'a mut Commands<'w, 's>, &'a mut Game, Opt
 
 /// A turret's weapon over `dt`, a 30 Hz game frame at a time: the weapon update the turret's update
 /// 0x22a1f0 starts with (FUN_0022ee30), that is the effect timer, play_shots.rs's fire loop on the
-/// fire flag `g.flag`, a bolt from the muzzle for each shot and the muzzle effect at the next. The
+/// fire flag `g.flag`, a bolt or an instant ray (`TurretRay`, bullet-type 4) from the muzzle for each
+/// shot and the muzzle effect at the next. The
 /// player's session and the turret's own AI run it alike (the turret object is the weapon): `mode` says
 /// whose shots they are, and `aim` is the aim point the AI has given its weapon, if any (the barrels'
 /// way without one, as a player's weapon has). `turret` is the turret, its hinges and its place as they
@@ -701,8 +725,15 @@ pub(super) fn fire_frames(g: &mut GunState, def: &WeaponDef, mode: Mode, aim: Op
                 let who = format!("turret h_{:08x} (muzzle {k})", t.name);
                 bolts::launch(commands, game, ale.as_deref_mut(), images, materials, chance, bolt_state, shot, by, &who, now,
                               std::env::var("BF_SHOT_LOG").is_ok());
+            } else if fires_rays(def) {
+                // FUN_0022f1d0's case 4 -> FUN_002317e0 (see `ray_shot`). Its hits are dealt in this
+                // frame (play_turret_ray.rs `resolve`); the shooter is as a bolt's (`Launcher`: the
+                // turret on its own AI, or the body standing in for it while a player runs it, #492)
+                let shot = ray_shot(def, origin, dir, pellet.tracer);
+                commands.spawn(turret_ray::TurretRay { shot, owner: mode.owner, team: t.team as u8, human: mode.human, turret: t.name, muzzle: k });
             } else if log {
-                println!("t {now:.2}: turret h_{:08x}: bullet-type {} isn't a bolt, no shot (an instant ray's turret, m03_b's: not made)", t.name, def.shots.bullet_type);
+                println!("t {now:.2}: turret h_{:08x}: bullet-type {} is neither a bolt nor an instant ray, no shot (the demo's turret code makes none for such a weapon; type 1: the game makes none either)",
+                         t.name, def.shots.bullet_type);
             }
             if log {
                 println!("t {now:.2}: turret h_{:08x} shot {} from muzzle {k} at {origin:.2} along {dir:.3}{}; cooldown {:.3}, accuracy {:.2}, next muzzle {}",
@@ -727,6 +758,20 @@ pub(super) fn fire_frames(g: &mut GunState, def: &WeaponDef, mode: Mode, aim: Op
         // 0x22a30e: the request becomes the weapon's fire flag for the next frame
         g.flag = g.request;
     }
+}
+
+/// The shot of an instant-ray turret weapon `def` (bullet-type 4) from `origin` along unit `dir`
+/// (FUN_002317e0 reads the muzzle's point and aim from the weapon): over the bullet's range
+/// (FUN_002324c0: the data's, a turret's weapon having no holder), at the demo's instant speed with
+/// the hit found by play_turret_ray.rs (`hit` off, `bolt` and `pass` off: a single hit, FUN_00230860's
+/// n = 1 for a bullet with no pass flag), its Damage's two numbers as the roll's ends (m03_b's 25 and 20:
+/// the data's min is the larger), and its flight effect, the beam, only when the tracer counter lets
+/// this shot carry it (`tracer`: the bullet's h_eeb9e75a gap, 0 on m03_b's: every shot). The shot isn't
+/// scoped: the muzzle is where it starts (a character's scoped eye is for a hand gun, +0x225 bit 1).
+fn ray_shot(def: &WeaponDef, origin: Vec3, dir: Vec3, tracer: bool) -> Shot {
+    Shot { weapon: def.name, origin, dir, dist: def.range, hit: false, speed: INSTANT_SHOT, flight: if tracer { def.flight_effect } else { 0 },
+           hit_fx: def.hit_effect, damage: [def.damage_min, def.damage], damage_type: def.damage_type, ammo: def.ammo_type, decal: def.decal,
+           normal: -dir, breakable: None, falloff: def.shots.falloff, range: def.range, bolt: false, body: false, pass: false, scoped: false }
 }
 
 /// The muzzle effect type `kind`'s ALE effects and light started once on `on` (the gun part the
@@ -919,14 +964,44 @@ mod tests {
         assert!(still.direction(still.point, &def).is_none());
     }
 
-    /// The demo makes a turret weapon's shots only as bolts: the bullet types 0 and 3 (the Shrike's and the
-    /// human turret's), not an instant ray's 1 and 4 (m03_b's two turrets: 4).
+    /// m03_b's turret weapon as the game's data has it (objecttypes-m03_b.xml's `<turret>`): the `Damage`
+    /// max 20 and min 25 (`damage` and `damage_min`), range 100, flight effect h_142fd447, hit effect
+    /// h_f23a93ad, ammo-type 1, damage-type 1 (BALLISTIC), falloff mode 0, bullet-type 4.
+    fn m03b_weapon() -> WeaponDef {
+        let mut def = WeaponDef { name: 0xdead_beef, range: 100.0, bullet_speed: 100.0, damage: 20.0, damage_min: 25.0, damage_type: 1, ammo_type: 1,
+                                  flight_effect: 0x142f_d447, hit_effect: 0xf23a_93ad, ..Default::default() };
+        def.shots.bullet_type = 4;
+        def
+    }
+
+    /// The ray's shot from m03_b's data (`ray_shot`): an instant, single hit from the muzzle along the aim,
+    /// over the 100 m range, its roll's ends 25 and 20, its beam (the flight effect) only on a shot the
+    /// tracer counter lets carry it; no bolt, no pass-through, not scoped.
     #[test]
-    fn only_a_bolt_weapons_shots_are_made() {
+    fn an_instant_ray_turrets_shot_is_made_from_the_weapons_data() {
+        let def = m03b_weapon();
+        let (origin, dir) = (Vec3::new(211.3, 34.9, -36.0), Vec3::new(0.0, 0.0, -1.0));
+        let s = ray_shot(&def, origin, dir, true);
+        assert_eq!((s.origin, s.dir, s.dist, s.range), (origin, dir, 100.0, 100.0));
+        assert_eq!((s.speed, s.hit, s.bolt, s.pass, s.scoped, s.body), (INSTANT_SHOT, false, false, false, false, false));
+        assert_eq!((s.damage, s.damage_type, s.ammo, s.falloff), ([25.0, 20.0], 1, 1, 0));
+        assert_eq!((s.flight, s.hit_fx), (0x142f_d447, 0xf23a_93ad));
+        // (no tracer on this shot: the beam isn't placed)
+        assert_eq!(ray_shot(&def, origin, dir, false).flight, 0);
+    }
+
+    /// What the demo's turret code makes of a weapon's bullet type (FUN_0022f1d0's dispatch): a bolt for 0
+    /// and 3 (the Shrike's and the human turret's), an instant ray for 4 (m03_b's two turrets, #543) and
+    /// nothing for the rest (1 is the name table's RAY_DO_NOT_USE and has no case in the game either; 2 and
+    /// 5 have cases there, but no turret's weapon has one).
+    #[test]
+    fn a_turret_weapons_bullet_type_makes_a_bolt_a_ray_or_nothing() {
         let mut def = WeaponDef::default();
-        for (bullet_type, made) in [(0, true), (1, false), (3, true), (4, false)] {
+        for (bullet_type, bolt, ray) in [(0, true, false), (1, false, false), (2, false, false), (3, true, false), (4, false, true), (5, false, false)] {
             def.shots.bullet_type = bullet_type;
-            assert_eq!(makes_bolts(&def), made, "bullet-type {bullet_type}");
+            assert_eq!(makes_bolts(&def), bolt, "bullet-type {bullet_type}");
+            assert_eq!(fires_rays(&def), ray, "bullet-type {bullet_type}");
+            assert_eq!(makes_shots(&def), bolt || ray, "bullet-type {bullet_type}");
         }
     }
 }
