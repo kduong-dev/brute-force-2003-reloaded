@@ -302,14 +302,38 @@
     * The m01_b hatch forced to restart (`BF_MAP=m01_b BF_NO_FADE=1 BF_TEST_GOTO=31.2,40,31.2,40,85
       BF_TRIGGER_FIRE="h_ecfb1fe4,0,2;h_ecfb1fe4,0,5"`, 110 frames) differs from main in 28
       pictures from the restart at 5.07 s: a black frame, a close-up of Tex's face and a black
-      rectangle. It is the third-person camera against the hatch's collision, an old fault that
-      the restart only shows again: the hatch's closed collision (it shuts again at the restart,
-      as its lid does) pulls the boom camera in front of Tex. Main shows the same picture while
-      the hatch is shut, before it opens at 2.9 s (frame 30 the face, frame 44 the black
-      rectangle as the collision lets go), and a run that never lets the flag open (the flag
-      update skipped) shows the face from the start to the end. The test position (31.2, 40, 85,
-      16 m from the hatch, on a deck) is a teleport into the camera's reach of that collision, not
-      a place the player walks to; not changed here.
+      rectangle. **Cause (#546): not a fault, the camera's wall test against a door that stands
+      1.5 m behind Tex.** The hatch's object (`door 1`, `BF_DOOR_LOG`) sits at 30.8, 84.7, 56.3, but
+      its leaf (part h_f13c8770: a 3.0 x 4.4 m quad, `BF_PART_DUMP=fda9208e`) hangs 14.8 m out from
+      that origin along local z, on a ring about the tree's axis (the 11.4 degree turn is the leaf
+      sliding 2.9 m round the trunk): in the world the leaf is at z 41.5, in the trunk's wall at the
+      end of the deck, and the "16 m from the hatch" of #545's note was the distance to the
+      origin, not to the leaf. Tex's test spot (31.2, 40, 85) is the doorstep, 1.5 m from the
+      closed leaf, and the aim there (yaw 0) puts the boom back along +z, through the door.
+      `BF_CAMERA_LOG=2` names the triangles the wedge meets: the leaf's, 29.28..30.79 x
+      84.68..89.04 x 41.52..41.61. While the leaf is closed it is a solid in the camera's world
+      (`Arena::solid`, the collidable objects in their pose: FUN_00152a50), so the wall test
+      (FUN_000718f0) finds the wedge blocked at D, 0.75 D and 0.5 D and returns its 0.4 m floor:
+      the camera sits 0.35-0.4 m behind Tex's head, the face close-up (frames 30-43 of the
+      repro; any wall 1.5 m behind him does the same, take04 / take19 for the steps). The
+      hatch's collision lets go at 0.6 of its 1.47 s (2.9 s with the hook at 2.0 s), the boom
+      eases out through the 3 m doorway (D is 4.21 m; something in the room, not traced, stops the
+      wedge at 0.75 D, 3.16 m, z 43.1) and the camera is then inside the tree, 1.6 m past the leaf
+      plane, looking out at Tex through the doorway. The black rectangle (from frame 44) is the leaf, still sliding
+      aside, seen from its back: the room's side of the leaf (material h_0c8bb58c) draws nearly
+      black (a still camera at 31.2, 87, 44.5, yaw 0 shows the same field, with the carving
+      only just visible, while the hut's other walls are dim but lit). At the restart (5.07 s) the
+      leaf shuts again with the camera 1.6 m inside the room: frame 76 is that closed back face
+      filling the view, 77-86 the camera easing in to the 0.4 m floor in front of the leaf, 90-94
+      the leaf opening again. A run that never opens the hatch (the flag update skipped) holds the
+      floor distance throughout: it is the leaf's solid, as the ticket found. The camera, the
+      door's collision and its leaf are all as the game's rules give them, so **nothing was
+      changed** (the build is main's: the repro's 110 pictures, 0 differ against main's exe).
+      The spot is reachable on foot, not only by the teleport: a run from the bridge
+      (`BF_TEST_GOTO=31.2,28,31.2,60,85`) ends against the shut hatch (Tex stops at z 41.7) with the camera
+      behind him, away from the door, and nothing happens; the close-up needs the aim turned
+      to face away from the door (the repro's yaw 0 at the doorstep), as for any wall. Left as
+      the game's behaviour; not filmed, so whether the original's back face is as dark is open.
     * `cargo build --bins`: no warnings; `cargo test`: 144 library tests and bf_play's 855 pass
       (the new test `an_ended_once_clip_starts_over_when_played_again` and the gate's two clocks
       in `a_gates_two_clips_run_on_their_own_clocks`).

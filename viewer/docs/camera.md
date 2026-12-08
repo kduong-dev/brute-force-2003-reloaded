@@ -259,6 +259,16 @@ The unit tests (`cargo test --bin bf_play camera`) check the convex test (with a
 past the wedge's tip meeting it and one 9.5 cm past not, #275), the wedge's steps against
 a wall, the alpha by cover, the leash's catch-up, the ease's first step and the field of view.
 
+A closed door is a wall to the wall test (#546): m01_b's hatch (`doors-and-gates.md`) has its leaf
+1.5 m from the test spot `BF_TEST_GOTO=31.2,40,31.2,40,85`, not 16 m (that is its object's origin; the
+leaf hangs 14.8 m out from it on a ring), so with the aim turned away from it the boom is blocked at
+every step and the camera sits at the 0.4 m floor in front of Tex's face until the door's collision
+opens (0.6 of its clip); then the boom eases out through the doorway and the camera is inside the
+tree, seeing the leaf's dark back. That is the game's rule (FUN_00152a50 takes the collidable
+objects in their pose, FUN_000718f0), so it is left as is: `BF_CAMERA_LOG=2` prints the leaf's
+triangles as the ones the wedge meets, and the repro's 110 pictures are identical to the build
+before the ticket (no code changed).
+
 ## Not matching, not done
 
 * **Blockers are left out of the wall test** on the takes' evidence (the hangar and the fence);
