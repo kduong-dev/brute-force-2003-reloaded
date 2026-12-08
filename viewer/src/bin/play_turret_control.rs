@@ -91,8 +91,14 @@
 //! `update`): e05's Hawk isn't faded at the console, nor is Tex at m09_b's h_1b2a7b46 (#481: opaque
 //! before the take-over and after the A), so a faded body being left stays untested.
 //!
+//! A turret the map editor placed (#538, play_placed_turrets.rs) has no console and no turret-trigger: its
+//! take-over is the demo's own, X held on its usable (play_usables.rs `Usable::of_turret`, the prompt "Hold
+//! [X] to activate Turret."), which `control` takes from `Usables::take_turrets` and asks as a
+//! turret-trigger's OPERATE is asked (`take`, the same refusals).
+//!
 //! Test hooks (the HUD's are play_turret_hud.rs's): BF_TEST_TURRET_TAKE=<s>,<turret> has the player take
-//! the turret of that object name (`h_17ffb9f3` or the hex alone: the names the turret logs print) over at
+//! the turret of that object name (`h_17ffb9f3` or the hex alone: the names the turret logs print; or
+//! `placed:<n>`, the n-th turret the map editor placed) over at
 //! that sim time, once, as a turret-trigger's OPERATE would (`take`, with its refusals), for a map whose
 //! turret-triggers the demo can't reach (m03_b's turrets have none: #543's session on an instant-ray
 //! turret); BF_TURRET_LOG=1 logs each take-over (the turret, the eye, the look and the field of
@@ -124,8 +130,9 @@ const TURRET_FOV: f32 = 60.0;
 /// `turret_camera`'s clip-plane-near (h_04570f05): 0.1 m, the levels' follow cameras' too.
 const TURRET_NEAR: f32 = 0.1;
 /// The view's pivot over the turret's root (0x22a610: its vtable +0x40 frame's +0x24 plus
-/// [0x3a4f78] = 1.0 on y): on the human turret's model the pitch hinge itself.
-const PIVOT_UP: f32 = 1.0;
+/// [0x3a4f78] = 1.0 on y): on the human turret's model the pitch hinge itself. A turret the map
+/// editor placed (#538) has its take-over's use point there too (play_placed_turrets.rs).
+pub(super) const PIVOT_UP: f32 = 1.0;
 /// The view's boom direction in the aim frame (0x22a610: 0, 0x3f000000, 0x3f5c28f6): 30 degrees
 /// above straight back (+z back). Not unit: FUN_000702a0 puts the camera at the distance times it.
 const BOOM_DIR: Vec3 = Vec3::new(0.0, 0.5, 0.86);
@@ -410,7 +417,8 @@ fn decide(f: Frame) -> Verdict {
 pub(super) fn control(mut ctl: ResMut<TurretControl>, tr: Option<ResMut<triggers::Triggers>>, mut player: ResMut<Player>, time: Res<Time>,
                       mut list: ControlQuery, mut hidden: ResMut<hud::HudHidden>, game: Res<GameData>,
                       mut hud: Query<&mut Visibility, Or<(With<hud::HudRoot>, With<Hud>)>>, mut tested: Local<bool>,
-                      mut scenery: ResMut<super::scenery::Scenery>, mut campaign: ResMut<flags::Campaign>) {
+                      mut scenery: ResMut<super::scenery::Scenery>, mut campaign: ResMut<flags::Campaign>,
+                      usables: Option<ResMut<super::usables::Usables>>) {
     let dt = frame_dt(&time);
     let log = std::env::var("BF_TURRET_LOG").is_ok();
     let now = player.sim_time;
@@ -499,6 +507,13 @@ pub(super) fn control(mut ctl: ResMut<TurretControl>, tr: Option<ResMut<triggers
             take(&mut ctl, &r, &mut list, &player, &game.0, body, log);
         }
     }
+    // the take-overs of the turrets the map editor placed (#538), whose usable the player held X on
+    // (play_usables.rs): asked as a turret-trigger's are
+    if let Some(mut usables) = usables {
+        for turret in usables.take_turrets() {
+            take(&mut ctl, &triggers::TurretTake { trigger: 0, turret, subject: 0 }, &mut list, &player, &game.0, body, log);
+        }
+    }
     // BF_TEST_TURRET_TAKE: the take-over a turret-trigger would ask for, at the hook's time, once
     if !*tested {
         if let Some((_, turret)) = test_take().filter(|&(at, _)| now >= at) {
@@ -571,12 +586,18 @@ fn test_take() -> Option<(f32, u32)> {
 }
 
 /// `test_take`'s reading of the hook's value: the time, a comma, then the turret's name as the logs print it
-/// (`h_17ffb9f3`) or as bare hex (`17ffb9f3`). None when either part does not read.
+/// (`h_17ffb9f3`) or as bare hex (`17ffb9f3`), or `placed:<n>`, the n-th turret the map editor placed (#538,
+/// play_placed_turrets.rs `name_of`: the name its log prints, the string hashed). None when either part does
+/// not read.
 fn parse_test_take(v: &str) -> Option<(f32, u32)> {
     let (at, name) = v.split_once(',')?;
     let name = name.trim();
+    let at = at.trim().parse().ok()?;
+    if name.starts_with("placed:") {
+        return Some((at, bf_viewer::bf::hash::h(name)));
+    }
     let name = name.strip_prefix("h_").unwrap_or(name);
-    Some((at.trim().parse().ok()?, u32::from_str_radix(name, 16).ok()?))
+    Some((at, u32::from_str_radix(name, 16).ok()?))
 }
 
 /// Whether turret `t` has been taken out of the world while its entity stays: a destroyer-trigger
@@ -828,5 +849,15 @@ mod tests {
         assert_eq!(parse_test_take("2.5"), None);
         assert_eq!(parse_test_take("x,h_17ffb9f3"), None);
         assert_eq!(parse_test_take("2.5,h_zz"), None);
+    }
+
+    /// `placed:<n>` is the n-th turret the map editor placed, named by the hash of that text
+    /// (play_placed_turrets.rs `name_of` hashes the same string).
+    #[test]
+    fn the_take_hook_names_a_placed_turret() {
+        assert_eq!(parse_test_take("1.5,placed:0"), Some((1.5, bf_viewer::bf::hash::h("placed:0"))));
+        assert_eq!(parse_test_take(" 2 , placed:3 "), Some((2.0, bf_viewer::bf::hash::h("placed:3"))));
+        assert_ne!(parse_test_take("1,placed:0"), parse_test_take("1,placed:1"));
+        assert_eq!(parse_test_take("x,placed:0"), None);
     }
 }

@@ -63,7 +63,7 @@ command line needed:
 | `/` | the open tool's search box takes the keyboard (as a click on it): every other key reader sees nothing until Enter (picks the first match; with nothing typed it only leaves the box), Esc (leaves the box) or a click elsewhere |
 | Up / Down, Page Up / Down | the open tool's pick, in the browser's order (Page: the next or previous category's first row; a folded category opens as the pick comes into it) |
 | P O N T Y U L [ | the tools (the registry, below): scenery, objects, NPCs, squad (#302: its slots, or a whole predefined squad (#339), which the next play makes), sky, music, level, gallery. The key again or Esc closes the menu. In play (the test map's play mode) P is the first-person view's instead ([first-person.md](play/first-person.md), #268) and the scenery menu opens on `\` there |
-| J / ; / ' / Delete | on the NPC under the pointer: team, fight or dummy, follow the leader or stay (#364: the apostrophe; a follower stands in edit mode, whose stand-in leads nobody, and follows again once play starts), remove (Shift+Delete: all) |
+| J / ; / ' / Delete | on the NPC under the pointer: team, fight or dummy, follow the leader or stay (#364: the apostrophe; a follower stands in edit mode, whose stand-in leads nobody, and follows again once play starts), remove (Shift+Delete: all). With a turret picked in the object menu J is the next turret's team instead (#538, "Turrets", below) and leaves the NPC alone |
 | Home | put back the pickups taken in play (the test map's grid and the ones the object tool put down, each where it was; `BF_TEST_RESET_PICKUPS`, [testtools.md](testtools.md) "Putting pickups back") |
 | F5 | play from the pointer (Shift+F5: from the map's start) |
 | H | hide or show the help |
@@ -133,7 +133,7 @@ tools' panels at the right are as before: the screen is edit mode's.
   before. Up / Down and Page Up / Down move the pick in the browser's order (taken from the tools,
   which kept their own order before).
 * **The options** are buttons naming their key: the NPC's team, fight and follow; the copies'
-  turn and distance; the squad's slot and emptying it; the music's tracks, previous and next bank
+  turn and distance, and a turret's team (#538); the squad's slot and emptying it; the music's tracks, previous and next bank
   (and back from the tracks); the level's load. A button whose words don't fit half the row takes
   a whole one.
 * **The status bar** along the bottom: the open tool and its pick, where the pointer's ray meets
@@ -465,7 +465,7 @@ stays.
   selection, #194, #195) adds an entry and a `Panel`.
 * **`Placements`**: the one list that owns what the tools have put on the map. Each entry: its
   number (1, 2, ... in the order placed), what it is (`Thing`: an object menu entry by its label and
-  kind; a level's scenery by its level, type and archetype; an NPC by its number, type, team,
+  kind, a turret's also its team (#538); a level's scenery by its level, type and archetype; an NPC by its number, type, team,
   behaviour, whether it follows the controlled character (#364) and the level placement it came
   from), where it was put (an object's lowest point, a
   piece's origin, an NPC's feet) and its turn, whether it was put in the air, and its root in the
@@ -490,6 +490,53 @@ editor from the front end by setting `EditorMode::Edit` with `AppState::Playing`
 `EditorMode` to Play whenever the front end opens ("From the front end", above). The editor's own
 menu (Create / Load / Import / Test Level) is the next ticket's: it would take EDITOR's place
 in `start_editor` (play_menu.rs).
+
+## Turrets (#538)
+
+The object tool's group "turrets" (after the breakable scenery, before the effect types;
+`src/bin/play_testtools.rs`, `src/bin/play_placed_turrets.rs`, closing the turrets epic #233): the four turret
+types the levels define, each with the model's thumbnail in the list and the grid ("4 of 227 rows match" for
+`turret`; the list had 223 rows before). The game's full side of it is
+[play/turrets.md](play/turrets.md), "Turrets 10"; here is what the editor does.
+
+* **The rows**: "Human turret (e05)" (h_13e090b2), "Human turret (m03_b - 9999 hp)" (h_fb6e2a46),
+  "Shrike turret (m09)" (h_e2bbcbc5) and "Shrike turret (m14)" (h_f35e1e0e), the demo's labels (the types'
+  own names aren't recovered; a label can't hold a `,` or `;`, the hooks split on them). Their types are
+  loaded from the levels' archives with the test map's character types, on the flat floor and on any level.
+* **Placing one**: the click (or Enter, `BF_TEST_PLACE`) puts the model down turned as the wheel or the Turn
+  buttons have set it (+z at yaw 0, the way its barrels point at rest): on the ground the pointer's ray meets
+  or, in the free camera, in the air `air` m along the ray (short of what it meets first; Shift + wheel) unless
+  that is on the ground. A turret hangs where it is put, as breakable scenery does, since a level's turret is
+  fixed where it was placed (m14_a's hangs from a doorway's head). The
+  frame after, `play_placed_turrets.rs` makes it a turret: the components, the hit points and debris, the
+  collision and the wreck's, and its own usable for taking it over. Nothing about it is special to a placed
+  one, so everything that reads a level's turrets sees it: the squad's AI (#540), the turret's own (#480),
+  the crosshair's lock, the take-over, the HUD (#478), Y (#479), the kill reward (`pay_rewards`, paid in a
+  campaign mission only).
+* **Its team** (#538's choice (c)): the tool's next-turret team, hostile (`ENEMY_TEAM` 1, as the level's 49) at
+  first, or the squad's own side (0). J while a turret row is picked switches it (J is then the turret's: the
+  NPC tool's J, the team of the NPC under the crosshair, isn't read), the panel's fifth
+  button "Team: enemy (J)" does the same (`BF_EDITOR_OPTION=<s>,4`), and its note says what it means:
+  "team: enemy (hostile to the squad: it fires at it)" or "team: friend (the squad's side: it fires at its
+  enemies)". `BF_TEST_PLACE`'s seventh value (`friend`, `enemy`, `neutral` or 0-9) sets it for the turrets put
+  down from then on. A hostile turret fires at the squad in play and the squad fires at it; a friendly one at
+  the squad's enemies.
+* **In play and back**: F5 plays with the turret in the world (the squad can take it over by holding X within
+  2.5 m, looking at it: "Hold [X] to activate Turret."; A leaves, Y reprograms or self-destructs); what play
+  does to it stays, F5 back to edit mode with the squad out of the world leaves it standing or, once
+  broken, its wreck.
+* **`Placements`** has it as `Thing::Object { label, kind: Turret(type), team }` at where it was put, its
+  root marked `PlacedId`; `track` marks it `Dead`/`Gone` when it breaks ("placement 1 object Human turret
+  (e05) (Turret(333484210), team 1) at [0.00, -1.05, -9.00] turned 180 deg: Gone"). `BF_TOOLS_LOG` (or
+  `BF_TURRET_LOG`) prints each one made: "placed turret h_06aaf5b1 (placed:0): type h_13e090b2, model
+  h_ee8ee849, at [0.00, -1.05, -6.00], team 0, 50 hp, object 0, breakable 0, collision 188 triangles,
+  wreck 72 in 1 bodies".
+* **Not built**: selecting, moving, turning and deleting a placed turret (#187) and saving and loading it
+  with the map (#188) don't exist, so a placed turret can only be put down, taken over, shot or destroyed; it
+  can't be taken back, and it goes with the map (a level switch starts the next map without it). What those
+  tickets need of it: #187 finds it by `PlacedId` in `Placements` and, to delete it, despawns the root and sets
+  its breakable gone in the arena (`Arena::set_gone`, as a destroyer-trigger does) and its usable gone;
+  #188 needs its type, team, place and turn, all in the `Placements` entry.
 
 ## Test hooks
 
@@ -517,7 +564,7 @@ hooks (`BF_TEST_ON_MAP`, [testtools.md](testtools.md)).
 | `BF_THUMB_DIR=<folder>` (`none`) | the thumbnails' disk cache in that folder (its `v1-<stamp>` folder made in it), in any run; `none`: no disk cache. Unset, a test run (`BF_SETTINGS` set counts) has none and any other run the user's (`%LOCALAPPDATA%\BruteForceReloaded\thumbs`) |
 | `BF_THUMB_LOG=1` | the thumbnails' work: the cache's folder, each model built (how long from the request, how much of it the main thread's, prepared and imported, and a worker's, how many meshes and points), each picture rendered (in how many frames), read back (how many frames after, and whether blank) or loaded from the cache (or its mark of nothing to draw), each scenery archive read, held and let go, the icons drawn, and any frame whose thumbnail work took over 4 ms (how long, how many jobs it started, how long the whole frame took, and the run's worst frame with how many were over 4 ms and over 8) |
 | `BF_THUMB_FAIL=<archive>[,<archive>...]` | those scenery archives' reads fail (any case), to try a piece whose archive can't be read: its rows show the cross, and a `BF_EDITOR_THUMBS` dump still ends |
-| `BF_TOOLS_LOG=1` | each switch (who leaves and comes, where, the edit camera) with every placement and where it is now, each placement as it's added and as it changes; each `BF_EDITOR_*` step and what it did ("t 2.53: editor screen: row 5 of 140 shown: Confed Marine (m01_a)", "button 0 (Team: enemy (J)) pressed", "pickups folded", "a click on the gallery's pictures: nothing there") |
+| `BF_TOOLS_LOG=1` | each switch (who leaves and comes, where, the edit camera) with every placement and where it is now, each placement as it's added and as it changes; each turret made from a placement (#538: its type, team, hit points, object and breakable numbers, collision and wreck, "Turrets" above; `BF_TURRET_LOG` too); each `BF_EDITOR_*` step and what it did ("t 2.53: editor screen: row 5 of 140 shown: Confed Marine (m01_a)", "button 0 (Team: enemy (J)) pressed", "pickups folded", "a click on the gallery's pictures: nothing there") |
 
 The `BF_EDITOR_*` hooks are edit mode's: in play each is ignored with a line. `BF_TEST_KEYS`
 ([testtools/test-hooks.md](testtools/test-hooks.md)) presses the keys the screen reads after the
@@ -835,6 +882,30 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     --nocapture`): none different. The slack is a safety margin: no query went wrong without it in the
     tests (27,000 random ones 1,000 to 1,000,000 from the origin, the lattices), as the points and the
     edges sit on the same grid of floats there, so those tests don't show it needed.
+* **Turrets** (#538; `--edit` on the flat floor, `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none BF_TOOLS_LOG=1`, frames
+  looked at; the take-over, the fire, Y, the AI and the wreck, and the regressions against main, are in
+  [play/turrets.md](play/turrets.md), "Turrets 10"):
+  * the group (`BF_EDITOR_TOOL=0.3,objects BF_EDITOR_SEARCH=0.5,turret BF_EDITOR_GRID=0.9,on
+    BF_EDITOR_THUMBS=1.2,<folder>`, 75 frames): "4 of 227 rows match", the category "turrets" 4, the grid's four
+    pictures (two human turrets, two Shrike turrets), the dump "4 pictures of the objects tool's rows ... 4
+    rendered, 0 from the disk cache, 0 icons, 0 missing";
+  * the team (`BF_TEST_FREECAM=0.4,0,4.5,16,0,-12 BF_TEST_POINTER=0.5,0.5,0.62 BF_EDITOR_TOOL=0.3,objects
+    BF_EDITOR_SEARCH=0.5,turret BF_EDITOR_ROW=0.9,2 BF_TEST_KEYS="2.0,j" BF_TEST_PLACE=3.0 BF_EDITOR_OPTION=3.5,4`,
+    76 frames): the Shrike
+    turret (m09) picked, its panel with the fifth button "Team: enemy (J)" and "team: enemy (hostile to the
+    squad: it fires at it)"; J makes both "friend"; the click: "placed Shrike turret (m09) (Turret(3803958213)) at
+    [0.00, 3.19, 12.22] 4.24 m up (hangs) turned 0 deg, friend team (0)" and "placement 1 object Shrike turret
+    (m09) (Turret(3803958213), team 0) ... (in the air) turned 0 deg: Here"; the button at 3.5 s: "button 4
+    (Team: friend (J)) pressed" (the team back to enemy). The key is `BF_TEST_KEYS`' in-app press, not a real one;
+  * edit, play, edit (`--edit BF_TEST_FULL_SQUAD=1 BF_TEST_FREECAM=0.3,4.5,10,40,0,-30 BF_TEST_POINTER=0.3,0.5,0.65
+    BF_TEST_PLACE="0.5,Human turret (e05),4.5,12,0,0,enemy" BF_TEST_PLAY=3 BF_TEST_EDIT=9`, 170 frames): the
+    turret put down in edit mode (a hostile one, `placed turret h_06aaf5b1 (placed:0) ... team 1, 50 hp,
+    collision 188 triangles`), the squad played in front of it ("play from [4.50, -1.05, 26.33] facing 0 deg: tex
+    leads ... 3 more in the squad"), the turret takes Hawk as its target at 6.67 s and fires, and in edit mode
+    again (9.13 s: "tex and the squad (3) out of the world") it stands, listed "Here" in the placements;
+  * a map without turrets is unchanged: the editor scene of "Edit, play, edit" above with a missile rack in
+    place of the scenery piece, 150 frames against main's 7806133: 0 frames differ (with the piece, read on a
+    worker thread, 8 to 12 frames differ, as they do between two runs of main's).
 * Not tested in a capture: the keys and the mouse themselves (F5, Shift+F5, the right button's
   look and the cursor put back, the wheel's speed, H, Esc, Backspace's second press, a click on the
   panel): agents run with `BF_BACKGROUND`, whose mouse events are dropped and whose window has no

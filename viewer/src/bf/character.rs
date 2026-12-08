@@ -2485,17 +2485,7 @@ impl Game {
             for w in weapon::parse_weapons(&root, &self.strings) {
                 self.weapons.entry(w.name).or_insert(w);
             }
-            // object types: <... mesh-name=M ...><base name=T .../> (the mesh-name sits on a
-            // <base> or on the type's own element)
-            for b in root.walk().into_iter().filter(|e| e.attr(h("mesh-name")).is_some()) {
-                let mesh = hash_of(b.attr(h("mesh-name")));
-                if let (true, Some(inner)) = (mesh != 0 && mesh != h(""), b.child(h("base"))) {
-                    let name = hash_of(inner.attr(h("name")));
-                    if name != 0 {
-                        self.object_meshes.entry(name).or_insert(mesh);
-                    }
-                }
-            }
+            self.add_object_meshes(&root, None);
             // inventory items: <inventory><h_e275fb80 function-type=.. ..><base mesh-name><base name=T/>
             for t in root.children_named(h("inventory")).flat_map(|l| l.children.iter()) {
                 let name = hash_of(t.child(h("base")).and_then(|b| b.child(h("base"))).and_then(|b| b.attr(h("name"))));
@@ -2580,38 +2570,7 @@ impl Game {
                 }
             }
             self.add_effect_types(&root);
-            // object types: <h_e275fb80><base name=T object-type=K/><combat-target ..>
-            // <h_197caf14 debris list> (see `ObjectType`)
-            for t in root.walk() {
-                let Some(b) = t.child(h("base")).filter(|b| b.attr(h("object-type")).is_some()) else { continue };
-                let name = hash_of(b.attr(h("name")));
-                if name == 0 || name == h("") || self.object_types.contains_key(&name) {
-                    continue;
-                }
-                let num = |e: &Element, k: u32| e.attr(k).and_then(|v| v.as_f32().or(v.as_i64().map(|i| i as f32)));
-                let combat = t.child(h("combat-target"));
-                let factors = combat.and_then(|c| c.child(H_DAMAGE_FACTORS)).map(|l| l.children.iter()
-                    .filter_map(|f| Some((num(f, h("Type"))? as i64, num(f, H_DAMAGE_FACTOR)?))).collect()).unwrap_or_default();
-                let debris = t.child(H_DEBRIS_LIST).map(|l| l.children_named(H_DEBRIS).filter_map(|d| {
-                    let kind = hash_of(d.attr(h("archetype-name")));
-                    (kind != 0 && kind != h("")).then(|| Debris {
-                        kind,
-                        main: d.attr(H_DEBRIS_MAIN).and_then(|v| v.as_i64()).unwrap_or(0) != 0,
-                        delay: num(d, H_DEBRIS_DELAY).unwrap_or(0.0),
-                        life: num(d, H_DEBRIS_LIFE).unwrap_or(0.0),
-                    })
-                }).collect()).unwrap_or_default();
-                self.object_types.insert(name, ObjectType {
-                    object_type: b.attr(h("object-type")).and_then(|v| v.as_i64()).unwrap_or(-1),
-                    hitpoints: combat.and_then(|c| num(c, h("hitpoints"))).unwrap_or(0.0),
-                    factors,
-                    debris,
-                    radar_contact: t.attr(H_RADAR_CONTACT).and_then(|v| v.as_i64()).map_or(0, |v| v.clamp(0, 255) as u8),
-                    collision: t.attr(h("collision-type")).and_then(|v| v.as_i64()).unwrap_or(CT_NONE),
-                    display: hash_of(t.attr(H_DISPLAY_NAME)).ne(&h("")).then(|| hash_of(t.attr(H_DISPLAY_NAME))).unwrap_or(0),
-                    award: super::character_type::Award::of(t),
-                });
-            }
+            self.add_object_types(&root, None);
             // turret types: <turret><h_e275fb80 alignment-type ..> (see `turret::TurretType`)
             for t in super::turret::parse_turret_types(&root) {
                 self.turret_types.entry(t.name).or_insert(t);
@@ -2684,6 +2643,59 @@ impl Game {
             }
         }
         Ok(())
+    }
+
+    /// An objecttypes file's object types' models (first loaded wins): `object_meshes`, the mesh
+    /// each type is drawn as, `<... mesh-name=M ...><base name=T .../>` (the mesh-name sits on a
+    /// `<base>` or on the type's own element). `only`: just those types (the turrets' and their
+    /// debris's, `Game::add_turret_assets`); None: every type of the file.
+    pub(crate) fn add_object_meshes(&mut self, root: &Element, only: Option<&HashSet<u32>>) {
+        for b in root.walk().into_iter().filter(|e| e.attr(h("mesh-name")).is_some()) {
+            let mesh = hash_of(b.attr(h("mesh-name")));
+            if let (true, Some(inner)) = (mesh != 0 && mesh != h(""), b.child(h("base"))) {
+                let name = hash_of(inner.attr(h("name")));
+                if name != 0 && only.is_none_or(|o| o.contains(&name)) {
+                    self.object_meshes.entry(name).or_insert(mesh);
+                }
+            }
+        }
+    }
+
+    /// An objecttypes file's object types (first loaded wins): `object_types`, each
+    /// `<h_e275fb80><base name=T object-type=K/><combat-target ..> <h_197caf14 debris list>` (see
+    /// `ObjectType`). `only`: just those types (the turrets' and their debris's,
+    /// `Game::add_turret_assets`); None: every type of the file.
+    pub(crate) fn add_object_types(&mut self, root: &Element, only: Option<&HashSet<u32>>) {
+        for t in root.walk() {
+            let Some(b) = t.child(h("base")).filter(|b| b.attr(h("object-type")).is_some()) else { continue };
+            let name = hash_of(b.attr(h("name")));
+            if name == 0 || name == h("") || self.object_types.contains_key(&name) || only.is_some_and(|o| !o.contains(&name)) {
+                continue;
+            }
+            let num = |e: &Element, k: u32| e.attr(k).and_then(|v| v.as_f32().or(v.as_i64().map(|i| i as f32)));
+            let combat = t.child(h("combat-target"));
+            let factors = combat.and_then(|c| c.child(H_DAMAGE_FACTORS)).map(|l| l.children.iter()
+                .filter_map(|f| Some((num(f, h("Type"))? as i64, num(f, H_DAMAGE_FACTOR)?))).collect()).unwrap_or_default();
+            let debris = t.child(H_DEBRIS_LIST).map(|l| l.children_named(H_DEBRIS).filter_map(|d| {
+                let kind = hash_of(d.attr(h("archetype-name")));
+                (kind != 0 && kind != h("")).then(|| Debris {
+                    kind,
+                    main: d.attr(H_DEBRIS_MAIN).and_then(|v| v.as_i64()).unwrap_or(0) != 0,
+                    delay: num(d, H_DEBRIS_DELAY).unwrap_or(0.0),
+                    life: num(d, H_DEBRIS_LIFE).unwrap_or(0.0),
+                })
+            }).collect()).unwrap_or_default();
+            self.object_types.insert(name, ObjectType {
+                object_type: b.attr(h("object-type")).and_then(|v| v.as_i64()).unwrap_or(-1),
+                hitpoints: combat.and_then(|c| num(c, h("hitpoints"))).unwrap_or(0.0),
+                factors,
+                debris,
+                radar_contact: t.attr(H_RADAR_CONTACT).and_then(|v| v.as_i64()).map_or(0, |v| v.clamp(0, 255) as u8),
+                collision: t.attr(h("collision-type")).and_then(|v| v.as_i64()).unwrap_or(CT_NONE),
+                display: hash_of(t.attr(H_DISPLAY_NAME)).ne(&h("")).then(|| hash_of(t.attr(H_DISPLAY_NAME))).unwrap_or(0),
+                award: super::character_type::Award::of(t),
+            });
+        }
     }
 
     /// An objecttypes file's effect types (first loaded wins): `effect_types`, their ALE

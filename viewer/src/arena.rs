@@ -1033,9 +1033,7 @@ impl Arena {
             // what a breakable one leaves behind (its debris list's game objects: the missile
             // rack's stand), blocking once it's broken
             if let Some(b) = piece {
-                let remains: Vec<u32> = game.breakable(o.kind).map(|t| t.debris.iter().map(|d| d.kind)
-                    .filter(|k| game.object_types.get(k).is_some_and(|t| t.object_type == OBJECT_GAME)).collect()).unwrap_or_default();
-                for arch in remains.into_iter().filter_map(|k| game.object_meshes.get(&k).copied()) {
+                for arch in remains_of(game, o.kind) {
                     let first = a.tris.len();
                     let tris = if physics { physics_tris(game, arch) } else { model_tris(game, arch) };
                     for (t, _, m) in tris {
@@ -1196,6 +1194,65 @@ impl Arena {
         let a = Arc::new(a);
         *slot = Some(a.clone());
         a
+    }
+
+    /// Puts a turret the map editor placed (#538) into the current map's arena, as the level's own
+    /// turrets are in it (`Arena::new`: a placed object that has hit points is a breakable one):
+    /// its collision `tris` (corners in its own frame, `physics_tris`, and their material) placed
+    /// by `at`, belonging to placed object `object` (what `ray_object`, `body_object` and the
+    /// turret's own sight ray name it by: a number past every level object's) and to breakable
+    /// `number` (its place in the scenery's list, so `breakable`, `is_dead`, `set_broken` and the
+    /// shots' `ray_breakable` find it) while it stands, and what it leaves behind, one body each
+    /// of `remains` (its debris list's game objects: the wreck), blocking once it is broken. The
+    /// breakables' flags are made up to `number` (the ones in between belong to the breakables the
+    /// editor put down without collision, `scenery::LateBreakable`, which `Arena` knows nothing of).
+    /// A copy takes the shared arena's place, as `place` does; on the flat test floor an arena of
+    /// its ground at `ground` is made first.
+    pub fn place_turret(tris: &[([Vec3; 3], u8)], remains: &[Vec<([Vec3; 3], u8)>], at: Mat4, ground: f32, object: u32, number: usize) -> Arc<Arena> {
+        let mut slot = ARENA.write().unwrap_or_else(|e| e.into_inner());
+        let a = slot.as_deref().map_or_else(|| Arena::flat(ground), Arena::duplicate).with_turret(tris, remains, at, object, number);
+        let a = Arc::new(a);
+        *slot = Some(a.clone());
+        a
+    }
+
+    /// This arena with a turret's collision added (`place_turret`).
+    fn with_turret(mut self, tris: &[([Vec3; 3], u8)], remains: &[Vec<([Vec3; 3], u8)>], at: Mat4, object: u32, number: usize) -> Arena {
+        while self.broken.len() <= number {
+            self.broken.push(AtomicBool::new(false));
+            self.dead.push(AtomicBool::new(false));
+            self.gone.push(AtomicBool::new(false));
+        }
+        self.breakable_of.insert(object as usize, number as u32);
+        let first = self.tris.len();
+        for (t, m) in tris {
+            self.add(t.map(|v| at.transform_point3(v)), false, None, *m);
+        }
+        for t in &mut self.tris[first..] {
+            t.piece = Some((number as u32, false));
+            t.object = Some(object);
+        }
+        self.new_body(first);
+        for wreck in remains {
+            let first = self.tris.len();
+            for (t, m) in wreck {
+                self.add(t.map(|v| at.transform_point3(v)), false, None, *m);
+            }
+            for t in &mut self.tris[first..] {
+                t.piece = Some((number as u32, true));
+            }
+            self.new_body(first);
+        }
+        self
+    }
+
+    /// Whether any of the arena's triangles belongs to a placed object (`Tri::object`): a level's
+    /// objects, or the turrets the editor put on the flat floor (`place_turret`). The flat floor's
+    /// arena otherwise holds only its ground and the scenery's collision, which belong to none, so
+    /// what looks at objects by the arena (the turrets' sight, the crosshair) uses it only when it
+    /// has some.
+    pub fn has_objects(&self) -> bool {
+        self.tris.iter().any(|t| t.object.is_some())
     }
 
     fn near(&self, x: f32, z: f32) -> &[u32] {
@@ -2312,6 +2369,16 @@ fn object_tris(game: &Game, arch: u32, physics: bool) -> Vec<([Vec3; 3], bool, u
     if physics { model_physics(game, arch, &m) } else { model_drawn(game, arch, &m) }
 }
 
+/// The models a breakable placed object of type `kind` leaves behind when it breaks (the archetypes
+/// of the game objects in its debris list: the missile rack's stand, a destroyed turret's wreck),
+/// whose collision blocks once it is broken (`Arena::new`, and `Arena::place_turret` for the turrets
+/// the map editor places, #538).
+pub fn remains_of(game: &Game, kind: u32) -> Vec<u32> {
+    let kinds: Vec<u32> = game.breakable(kind).map(|t| t.debris.iter().map(|d| d.kind)
+        .filter(|k| game.object_types.get(k).is_some_and(|t| t.object_type == OBJECT_GAME)).collect()).unwrap_or_default();
+    kinds.into_iter().filter_map(|k| game.object_meshes.get(&k).copied()).collect()
+}
+
 /// An archetype's collision triangles in its own frame (each part's surface, placed as the
 /// part), flagged if they belong to a part that moves as a door leaf (`leaf_parts`), with their
 /// material.
@@ -2635,6 +2702,39 @@ mod tests {
         assert!(!a.is_gone(7));
         let copy = a.duplicate();
         assert!(copy.is_gone(0) && !copy.is_gone(1));
+    }
+
+    /// #538: a turret the map editor puts on the flat floor (`with_turret`) stands as a level's does.
+    /// Its breakable number's flags are made, up to the number (the breakables the editor put down
+    /// without collision before it, which the arena doesn't know, are in between); `breakable` finds
+    /// it by its object number; a shot's ray (`ray_breakable`) meets it as that breakable and the
+    /// crosshair's (`ray_object`) as that object; and what it leaves behind (its wreck, a smaller box)
+    /// blocks only once it is broken, and is no breakable's hit. A turret in a level's arena
+    /// (`duplicate`) keeps what was already there.
+    #[test]
+    fn a_placed_turret_stands_as_a_levels_does() {
+        let boxed = |lo: Vec3, hi: Vec3| -> Vec<([Vec3; 3], u8)> { box_tris(lo, hi).into_iter().map(|t| (t, 0)).collect() };
+        let base = boxed(Vec3::new(-0.5, 0.0, -0.5), Vec3::new(0.5, 2.0, 0.5));
+        let wreck = boxed(Vec3::new(-0.3, 0.0, -0.3), Vec3::new(0.3, 0.4, 0.3));
+        let a = Arena::flat(0.0).with_turret(&base, &[wreck], Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0)), 7, 3);
+        assert_eq!((a.broken.len(), a.dead.len(), a.gone.len()), (4, 4, 4));
+        assert_eq!(a.breakable(7), Some(3));
+        assert!(a.has_objects() && !Arena::flat(0.0).has_objects());
+        // along x at 1 m up from 8 m: the standing turret's side, 0.5 m either side of its middle
+        let from = Vec3::new(8.0, 1.0, 0.0);
+        let (t, hit) = a.ray_breakable(from, Vec3::X, 5.0).expect("it is met");
+        assert!((t - 1.5).abs() < 1e-3 && hit == Some(3), "{t} {hit:?}");
+        assert_eq!(a.ray_object(from, Vec3::X, 5.0).map(|h| h.1), Some(Some(7)));
+        // broken: the base stops blocking and the wreck (0.3 m either side, 0.4 m high) starts, which
+        // is no breakable's: a ray over it passes, one along it meets it
+        a.set_broken(3, true);
+        assert!(a.ray_breakable(from, Vec3::X, 5.0).is_none());
+        let (t, hit) = a.ray_breakable(Vec3::new(8.0, 0.2, 0.0), Vec3::X, 5.0).expect("the wreck is met");
+        assert!((t - 1.7).abs() < 1e-3 && hit.is_none(), "{t} {hit:?}");
+        // a copy (another turret put down) keeps the flags as they are, and its number's too
+        let b = a.duplicate().with_turret(&base, &[], Mat4::from_translation(Vec3::new(-10.0, 0.0, 0.0)), 8, 5);
+        assert!(b.is_broken(3) && !b.is_broken(5));
+        assert_eq!((b.breakable(7), b.breakable(8), b.broken.len()), (Some(3), Some(5), 6));
     }
 
     /// #298: a level blocker (a twinned box, as the blockers round the levels' objects come) and a

@@ -149,22 +149,25 @@ const TERRORIST_ARCHIVES: [&str; 6] = ["e05", "e13", "e16", "m03_c", "m08_a", "t
 /// come with their models, clips, chatter, weapons and sounds, not their levels
 /// (`Game::load_type_assets`). `all` is the default as it costs little: measured on --test,
 /// about 0.9 s more data loading (2.9 s against 1.9 s; the window's start takes 8-10 s either
-/// way) and about 145 MB (`terrorists`: 0.3 s, 30 MB).
+/// way) and about 145 MB (`terrorists`: 0.3 s, 30 MB). The archives' turret types come with them
+/// (`Game::load_assets`, #538: the object tool's turrets group): each archive of the list that
+/// defines one the data hasn't, which is e05, m03_b, m09_b and m14_a for the four of the data
+/// under `all`; `none` has no turrets either.
 pub fn load_types(game: &mut bf_viewer::bf::character::Game) {
     let t = std::time::Instant::now();
     let which = std::env::var("BF_TEST_TYPES").unwrap_or_else(|_| "all".into());
-    let before = game.character_types.len();
+    let before = (game.character_types.len(), game.turret_types.len());
     let terrorist = |t: &bf_viewer::bf::character_type::CharacterType| t.chatter.trim_end_matches("_chatter") == "terrorist";
     let results = match which.as_str() {
         "none" | "0" => {
             add_classes(game);
             return;
         }
-        "all" => game.load_type_assets(&data_dir(), &TYPE_ARCHIVES, "en", |_| true),
-        "terrorists" => game.load_type_assets(&data_dir(), &TERRORIST_ARCHIVES, "en", terrorist),
+        "all" => game.load_assets(&data_dir(), &TYPE_ARCHIVES, "en", true, |_| true),
+        "terrorists" => game.load_assets(&data_dir(), &TERRORIST_ARCHIVES, "en", true, terrorist),
         list => {
             let archives: Vec<&str> = list.split(',').map(str::trim).filter(|a| !a.is_empty()).collect();
-            game.load_type_assets(&data_dir(), &archives, "en", |_| true)
+            game.load_assets(&data_dir(), &archives, "en", true, |_| true)
         }
     };
     for (archive, r) in results {
@@ -174,8 +177,9 @@ pub fn load_types(game: &mut bf_viewer::bf::character::Game) {
             Ok(_) => {}
         }
     }
-    println!("test map: character types ({which}) in {:.1} s: {} more, {} in all",
-             t.elapsed().as_secs_f32(), game.character_types.len() - before, game.character_types.len());
+    println!("test map: character types ({which}) in {:.1} s: {} more, {} in all; {} turret types more, {} in all",
+             t.elapsed().as_secs_f32(), game.character_types.len() - before.0, game.character_types.len(),
+             game.turret_types.len() - before.1, game.turret_types.len());
     add_classes(game);
 }
 

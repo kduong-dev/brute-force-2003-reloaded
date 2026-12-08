@@ -411,20 +411,28 @@ type Stop = (f32, Option<u32>);
 /// turret itself one of them, where the demo's arena holds the turret's collision, which a ray to its own
 /// muzzle meets (the barrel's tip lies on it, and a ray that comes from behind the barrels crosses them). Each
 /// hit on that object is passed and the ray cast on from it. None if the ray is clear.
-fn sight(from: Vec3, to: Vec3, own: usize) -> Option<Stop> {
-    let Some(arena) = world::arena().filter(|a| !a.is_flat()) else {
+///
+/// On the flat test floor the arena holds objects only when the editor placed turrets on it (#538,
+/// `Arena::place_turret`): then the ray goes the level's way, through the arena, and the floor's own
+/// things the arena doesn't hold, its pillars and the scenery's boxes (`floor_things`), are asked
+/// when the arena's ray is clear. A flat arena with no object keeps the flat floor's own test
+/// (`brain::line_of_sight`).
+pub(super) fn sight(from: Vec3, to: Vec3, own: usize) -> Option<Stop> {
+    let arena = world::arena();
+    let Some(arena) = arena.filter(|a| !a.is_flat() || a.has_objects()) else {
         return (!brain::line_of_sight(from, to)).then_some((0.0, None));
     };
     let length = from.distance(to);
     let dir = (to - from).normalize_or_zero();
+    let floor = || arena.is_flat().then(|| super::floor_things(from, dir, length, None)).flatten().map(|t| (t, None));
     let (mut start, mut left) = (from, length);
     // (a turret has a few bodies: the loop only ends early on a hit that isn't its own)
     for _ in 0..PASSES {
         if left <= PASS_STEP {
-            return None;
+            return floor();
         }
         match arena.ray_shot(start, dir, left, None).filter(|h| h.t < left) {
-            None => return None,
+            None => return floor(),
             Some(h) if arena.body_object(h.body) == Some(own as u32) => {
                 start += dir * (h.t + PASS_STEP);
                 left -= h.t + PASS_STEP;

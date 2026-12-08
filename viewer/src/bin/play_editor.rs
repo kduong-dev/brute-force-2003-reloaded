@@ -245,8 +245,9 @@ pub(super) struct EditText(pub(super) String);
 #[derive(Clone, Debug)]
 pub(super) enum Thing {
     /// an object menu entry (play_testtools.rs): its label (the menu's, with its hash where two
-    /// read the same) and what it places
-    Object { label: String, kind: super::testtools::Kind },
+    /// read the same), what it places and, for a turret (#538), the team it was put on (`Turret::team`:
+    /// 1 hostile to the squad, 0 its own side)
+    Object { label: String, kind: super::testtools::Kind, team: Option<u8> },
     /// a level's static scenery (play_testscenery.rs): the level it's listed under, its object
     /// type and the archetype it's built from
     Scenery { zone: String, kind: u32, archetype: u32 },
@@ -352,7 +353,7 @@ impl Placements {
 /// A placed thing in words, for the logs.
 fn describe(thing: &Thing) -> String {
     match thing {
-        Thing::Object { label, kind } => format!("object {label} ({kind:?})"),
+        Thing::Object { label, kind, team } => format!("object {label} ({kind:?}{})", team.map_or(String::new(), |t| format!(", team {t}"))),
         Thing::Scenery { zone, kind, archetype } => format!("scenery {zone} h_{kind:08x} (archetype h_{archetype:08x})"),
         Thing::Npc { id, kind, team, fight, follow, frozen, placement } => {
             let how = if *fight { "fight" } else if *frozen { "frozen" } else { "dummy" };

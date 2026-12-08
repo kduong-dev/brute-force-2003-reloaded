@@ -59,6 +59,12 @@
 //!    goes dead with its turret (run on m09_b's h_1b2a7b46: the prompt and the use stop at the
 //!    turret's death). None of it is special code here: the prompt, the hold and the USE_OBJECT
 //!    are the ones above.
+//!  - **A turret the map editor placed** (#538, play_placed_turrets.rs) has no console beside it, so
+//!    the turret is its own usable (`Usable::of_turret`, the demo's, labelled with its type's
+//!    display name): the same prompt, ring and 0.3 s hold, the point its view's pivot is at, from
+//!    any side. The completed hold doesn't send an event: it asks play_turret_control.rs for the
+//!    take-over of that turret (`Usables::take_turrets`), as a turret-trigger's OPERATE does, and
+//!    the usable goes with its turret (dead or gone). The line to it is the turrets' own sight ray.
 //!
 //!  - **Special uses** (#145, play_special_use.rs): the four placements with reticule-action 6
 //!    (RACT_SPECIAL_USE: e05's console and radar target, e13's and m08_b's panels) are candidates as
@@ -127,6 +133,21 @@ pub(super) struct Usable {
     /// a special use's object (reticule-action 6, #145: play_special_use.rs): its action, time and
     /// variant with the points its user walks to and faces; None for a plain use
     special: Option<special_use::Object>,
+    /// a turret the map editor placed (#538): its use is the take-over (`Usables::take_turrets`), not
+    /// an event; the line to it passes its own collision (`sees`); it goes dead with it
+    /// (`offered`). None for a level's
+    turret: Option<TurretUse>,
+}
+
+/// What the usable of a turret the map editor placed (#538) knows of the turret: its name
+/// (`Turret::name`, what the take-over asks for), its object number (`Turret::object`, which its
+/// collision in the arena is by) and its breakable number (`Turret::breakable`, which says it is
+/// dead or gone).
+#[derive(Clone, Copy, Debug)]
+pub(super) struct TurretUse {
+    pub name: u32,
+    pub object: usize,
+    pub breakable: usize,
 }
 
 impl Usable {
@@ -146,7 +167,7 @@ impl Usable {
         let special = b.special.as_ref().map(|s| special_use::Object::new(b.name, s, origin, reach, button.unwrap_or(origin), &label));
         let u = Usable { name: b.name, panel: !b.console, label, signal: b.signal, data: b.data, button: button.unwrap_or(origin),
                          reach: reach.unwrap_or(origin), facing, action: if special.is_some() { RACT_SPECIAL_USE } else { 1 }, opens, used: false,
-                         hold: if b.console { HOLD } else { PANEL_HOLD }, special };
+                         hold: if b.console { HOLD } else { PANEL_HOLD }, special, turret: None };
         if log {
             let what = match u.special.as_ref() {
                 Some(o) => format!("special use ({:?}, type h_{:08x}, action {}, {} s{})", u.label, b.kind, o.action, o.time, if o.low { ", low" } else { "" }),
@@ -182,17 +203,39 @@ impl Usable {
     /// Whether the line between the use point and the character at `at` is clear: FUN_000bf2f0 calls
     /// FUN_000de330 with FUN_0015a500's point as the start (ECX) and the character's position as the
     /// end (EAX), the candidate in the filter's skip list, and it is clear when nothing is met short
-    /// of the end. The demo's ray is the level's collision alone, which has no console in it.
+    /// of the end. The demo's ray is the level's collision alone, which has no console in it. A
+    /// placed turret's (#538) is the use point inside the turret, so its line is the turrets' own
+    /// sight ray, which passes its own collision (play_turret_ai.rs `sight`).
     fn sees(&self, at: Vec3) -> bool {
+        if let Some(t) = self.turret {
+            return super::turret_ai::sight(self.reach, at, t.object).is_none();
+        }
         let to = at - self.reach;
         ray_hit(self.reach, to.normalize_or_zero(), to.length()).is_none()
     }
 
+    /// The usable of a turret the map editor placed (#538), standing at `origin`: the demo's own,
+    /// as the game puts a turret's take-over on a console beside it (play_turret_control.rs): the
+    /// prompt "Hold [X] to activate Turret." of any usable object (its display name, the type's
+    /// h_1dd3a49d: `label`) with the ring and the use point PIVOT_UP over its root (the point its
+    /// own view's pivot is at, 0x22a610: `place_view`), reachable from any side (no facing), held
+    /// `HOLD` as a console is; the completed hold asks for the take-over of the turret `name` (its
+    /// `Turret::name`), `object` being its `Turret::object` and `breakable` its `Turret::breakable`.
+    pub(super) fn of_turret(turret: TurretUse, label: String, origin: Vec3, pivot_up: f32) -> Usable {
+        let point = origin + Vec3::Y * pivot_up;
+        Usable { name: turret.name, panel: false, label, signal: 0, data: 0, button: point, reach: point, facing: None, action: 1, opens: vec![], used: false,
+                 hold: HOLD, special: None, turret: Some(turret) }
+    }
+
     /// Whether it's offered at all: its reticule-action is 1, or 6 with a special use's fields (#145),
-    /// and a panel not used and not already opening what it opens (the demo's rule for the panels).
+    /// and a panel not used and not already opening what it opens (the demo's rule for the panels);
+    /// a placed turret's (#538) while the turret is neither dead nor gone, as a console goes dead
+    /// with its turret (a level's property trigger sets its reticule-action to 0 at the turret's
+    /// DESTROYED: the module notes).
     fn offered(&self, doors: Option<&Doors>) -> bool {
         (self.action == 1 || (self.action == RACT_SPECIAL_USE && self.special.is_some()))
             && !(self.panel && (self.used || (!self.opens.is_empty() && doors.is_some_and(|d| self.opens.iter().all(|&i| d.list[i].opening())))))
+            && self.turret.is_none_or(|t| world::arena().is_some_and(|a| !a.is_dead(t.breakable) && !a.is_gone(t.breakable)))
     }
 
     /// Its special use's object while its reticule-action is still 6 (#145).
@@ -219,9 +262,35 @@ pub(super) struct Usables {
     target: Option<usize>,
     /// BF_DOOR_LOG is set
     log: bool,
+    /// the placed turrets' take-overs the holds completed since last taken (`take_turrets`), by the
+    /// turret's name (#538)
+    takes: Vec<u32>,
 }
 
 impl Usables {
+    /// An empty list: what the flat floor gets when the first turret is put on it (the level's
+    /// list is made by `new`), BF_DOOR_LOG logging as `new`'s does.
+    pub(super) fn empty() -> Usables {
+        Usables { log: std::env::var("BF_DOOR_LOG").is_ok(), ..default() }
+    }
+
+    /// The usable `x` joins the list (a turret the map editor placed, `Usable::of_turret`, #538);
+    /// BF_DOOR_LOG lists it. A level's list is made by `new`; the flat floor has none until a turret
+    /// is put on it (`placed_turrets::late_turrets` makes an `empty` one).
+    pub(super) fn add(&mut self, x: Usable) {
+        if self.log {
+            println!("usable h_{:08x} ({:?}): a placed turret, use point at {:.1}", x.name, x.label, x.reach);
+        }
+        self.list.push(x);
+    }
+
+    /// The placed turrets' take-overs since last taken: the names of the turrets whose usable was
+    /// held `HOLD` s (`activate`). play_turret_control.rs `control` makes them
+    /// `TurretTake`s, as it does a turret-trigger's.
+    pub(super) fn take_turrets(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.takes)
+    }
+
     /// The level's usable objects, in the file's order (`Level::buttons`), listed by BF_DOOR_LOG;
     /// `doors` are the level's, for the doors each one's signal reaches.
     pub(super) fn new(level: &Level, game: &Game, doors: &[DoorState]) -> Usables {
@@ -381,6 +450,15 @@ fn activate(usables: Option<ResMut<Usables>>, mut player: ResMut<Player>, mut sq
         }
         return;
     }
+    // a turret the map editor placed (#538): the take-over, asked of play_turret_control.rs as a
+    // turret-trigger's OPERATE asks it (the demo's: the game's turrets are taken from a console)
+    if let Some(t) = x.turret {
+        u.takes.push(t.name);
+        if u.log {
+            println!("t {:.2}: placed turret h_{:08x} ({:?}) held: the player takes it over", player.sim_time, t.name, x.label);
+        }
+        return;
+    }
     // its event to its listeners (0x163060 for a panel: its signal and data; FUN_00158140 for a
     // console: USE_OBJECT, -1), the user as the subject
     events.0.push(triggers::ObjectEvent { from: x.name, signal: x.signal, subject: player.trigger_name, data: x.data });
@@ -405,7 +483,7 @@ mod tests {
         let (button, reach) = (m.transform_point3(Vec3::new(-0.497337, 1.223195, 0.0)), m.transform_point3(Vec3::new(-1.027083, 1.252068, 0.000182)));
         Usable { name: 1, panel: false, label: "console".into(), signal: 14, data: -1, button, reach,
                  facing: Vec3::new(reach.x - button.x, 0.0, reach.z - button.z).try_normalize(), action: 1, opens: vec![], used: false, hold: HOLD,
-                 special: None }
+                 special: None, turret: None }
     }
 
     /// The aim heading of a camera yaw (play.rs `doors`' own: -sin, -cos across).
