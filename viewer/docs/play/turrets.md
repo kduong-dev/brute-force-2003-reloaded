@@ -2096,10 +2096,13 @@ scenery list (`Scenery::is_ready`):
   with the character looking at it (the tracker's aim test, FUN_000bf2f0), from any side (no facing record) while it is
   neither dead nor gone, and the line to it is a console's (`ray_hit`: the level's collision, its blockers among it,
   and the flat floor's pillars) with the turret's own collision passed, since the use point is inside it
-  (`Arena::ray_past_object`, by its object number), ending 1 cm short of the character (`TURRET_LINE_SLACK`): the
-  character's position is where the feet stand, on the floor, and a line ended exactly there met the flat floor's
-  ground by rounding at about 7 places in 100 (a unit test sweeps 20,000: 1,449 stopped), where the prompt was
-  missing. The completed
+  (`Arena::ray_past_object`, by its object number), ending 1 cm short of the character's position
+  (`TURRET_LINE_SLACK`), a margin the demo chose that a standing character doesn't need: the position is its pelvis,
+  1.05 m over the floor it stands on (`GROUND`; the game's is the hips, FUN_000bf2f0), so the line ends about a metre
+  above the ground and never meets it. The margin keeps a line off the ground where its end is on it, which no
+  character's position is (a unit test sweeps 20,000 turret and character places with the position put there:
+  1,449 lines, 7 in 100, met the flat floor's ground by f32 rounding without the margin, none with it; put at the
+  pelvis none is stopped either way). The completed
   hold asks `control` for the take-over of that turret by its name, as a turret-trigger's OPERATE does (`take`: the
   same refusals and the same session). A leaves (0x22acf0) and Y reprograms or self-destructs (#479). The flat floor has
   no list of usables: the first turret makes an empty one (`Usables::empty`).
@@ -2189,9 +2192,17 @@ enemies. Taken over, the kept team is the placed one's, as a level's.
   no warnings): the same map played again numbers its turrets from `placed:0` (`forget_turrets` on leaving the map; the
   test `the_turret_numbers_start_again_with_the_same_map` leaves `AppState::Playing` with two counted); the use line of a
   placed turret passes its own collision and keeps the blockers (`a_use_check_passes_the_placed_turret_and_stops_at_a_blocker`)
-  and ends short of the feet (`a_placed_turrets_use_line_is_not_stopped_by_the_floor_under_the_feet`: 0 of 20,000 stopped, 1,449
-  without the slack); `Arena::has_objects` is a flag (the extended `a_placed_turret_stands_as_a_levels_does`). `cargo test`:
-  146 library tests (1 ignored) and 902 binary tests.
+  and ends 1 cm short of the character's position, a margin the demo chose (`a_placed_turrets_use_line_keeps_clear_of_the_flat_floor`:
+  20,000 turret and character places, none of the lines to a standing character's pelvis stopped by the floor, with the margin
+  or without; and none of the lines to the ground itself stopped with it, 1,449 without); `Arena::has_objects` is a flag (the
+  extended `a_placed_turret_stands_as_a_levels_does`). `cargo test`: 146 library tests (1 ignored) and 902 binary tests.
+* **Review round 3** (comments, docs and that one test only; no change in behaviour, so a run of the round-2 build stands): the
+  round-2 notes gave a wrong reason for the 1 cm margin on the use line, that the character's position is where the feet
+  stand, on the floor. It is the pelvis, 1.05 m over the floor (`GROUND`: the position is the feet's height less `GROUND`; the
+  game's is the hips, FUN_000bf2f0), so the line to a standing character ends a metre above the ground and never meets it,
+  and the prompt was never missing from this. The 7 in 100 came from the test putting the position on the ground, where no
+  character is. The margin stays as a harmless choice of the demo's, and the test sweeps both positions (run with the margin
+  set to 0 for the check: the pelvis's count stayed 0, the ground's was 1,449 again). `cargo test` as above.
 
 **Guesses and what stays open:**
 * The four labels are the demo's. The take-over's timing is the usable's: a press at 1.0 s completes the 0.3 s hold in the
@@ -2200,8 +2211,9 @@ enemies. Taken over, the kept team is the placed one's, as a level's.
   placed turret has no console, so there is nothing filmed to match.
 * The usable's reach, height, aim and hold are the use tracker's for a console; that a turret in the game could be taken
   without a console is not claimed: it is the demo's own way to take a turret the level has no console for. Its line
-  to the character is the console's (`ray_hit`) with its own collision passed and 1 cm short (the demo's, above); round 2
-  changed it from the turrets' sight ray (which leaves out the level's blockers) and was checked by unit tests, not in the game.
+  to the character is the console's (`ray_hit`) with its own collision passed and ending 1 cm short (a margin the demo
+  chose, above); round 2 changed it from the turrets' sight ray (which leaves out the level's blockers) and was checked by
+  unit tests, not in the game.
 * A level turret's kill reward is paid in a campaign mission only (`object_award`): the editor's flat floor and the
   test session pay nothing, so a placed turret's reward wasn't seen; on e05 in a campaign run it goes through the same call.
 * Not done: select, move, turn, copy and delete a placed turret (#187) and its save and load (#188). A delete should

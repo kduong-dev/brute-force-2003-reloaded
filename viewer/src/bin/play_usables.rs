@@ -66,8 +66,8 @@
 //!    take-over of that turret (`Usables::take_turrets`), as a turret-trigger's OPERATE does, and
 //!    the usable goes with its turret (dead or gone). The line to it is a console's (`ray_hit`: the
 //!    level's collision with its blockers) with the turret's own collision passed, since the use point
-//!    is inside it (`Arena::ray_past_object`), and ending `TURRET_LINE_SLACK` short of the character,
-//!    whose position is on the floor.
+//!    is inside it (`Arena::ray_past_object`), and ending `TURRET_LINE_SLACK` (1 cm) short of the
+//!    character's position (its pelvis), a margin the demo chose that a standing character doesn't need.
 //!
 //!  - **Special uses** (#145, play_special_use.rs): the four placements with reticule-action 6
 //!    (RACT_SPECIAL_USE: e05's console and radar target, e13's and m08_b's panels) are candidates as
@@ -102,12 +102,14 @@ const FRONT: f32 = 0.5;
 /// gate) sounds 0.8 s after the press where the consoles' takes have the chirps 0.4 s after it, and
 /// the demo's panels are left to that take until it's explained.
 const PANEL_HOLD: f32 = 0.5;
-/// How far short of the character's position a placed turret's use line ends (m): the demo's. The
-/// position is where the feet stand, on the floor, and a line that ends exactly there meets the floor
-/// by rounding in a few places in a hundred (the `<` of the arena's ray against the line's own length:
-/// 7 in 100 of the places measured with the f32 arithmetic of a flat floor, the use point 1 m up), so
-/// the prompt would be missing there. A console's line is the game's, to the position itself (the
-/// consoles are on levels, and left as they were).
+/// How far short of the character's position a placed turret's use line ends (m): a margin the demo
+/// chose, not the game's (a console's line, left as it was, runs to the position itself: FUN_000bf2f0
+/// measures to the hips). A standing character doesn't need it: the position is its pelvis, `-GROUND`
+/// (1.05 m) over the floor it stands on, so the line to it ends about a metre above the ground and never
+/// meets it. The margin keeps a line off the ground where its end is on it, which no character's position
+/// is: ended exactly there, 7 lines in 100 (1,449 of 20,000 scattered ones in the unit test, the use point
+/// 1 m up) met the flat floor's ground by f32 rounding, its hit coming out a hair short of the line's own
+/// length.
 const TURRET_LINE_SLACK: f32 = 0.01;
 
 /// A usable object as the level places it (`Level::buttons`): see the module notes.
@@ -217,8 +219,8 @@ impl Usable {
     /// has no console in it. A placed turret's (#538's review) is the same ray, from the use point,
     /// which is inside the turret, so the turret's own collision is passed (`ray_hit_past`, by its
     /// object number): the blockers, the other objects' collision and the flat floor's pillars still
-    /// stop it, as they do a console's. It ends `TURRET_LINE_SLACK` short of the character, so the
-    /// floor under the feet doesn't stop it by rounding.
+    /// stop it, as they do a console's. It ends `TURRET_LINE_SLACK` short of the character, a margin the
+    /// demo chose that a standing character doesn't need (`at` is its pelvis, a metre over the floor).
     fn sees(&self, at: Vec3) -> bool {
         let (dir, length, own) = self.use_line(at);
         ray_hit_past(self.reach, dir, length, own).is_none()
@@ -587,31 +589,40 @@ mod tests {
         assert!(!p.offered(None));
     }
 
-    /// #538's review: a placed turret's use line runs from the use point, 1 m over its root and inside its
-    /// collision, to the character, whose position is on the floor, and ends `TURRET_LINE_SLACK` short, so
-    /// the flat floor's ground under the feet isn't met by rounding. 20,000 characters standing on the ground
-    /// at scattered places round turrets at scattered places: none of the lines meets anything (`ray_past_object`
-    /// on a flat arena with nothing else in it; ended at the position itself, about 7 in 100 of them meet the
-    /// ground). A console's line is as it was: to the position, passing no object.
+    /// #538's review: a placed turret's use line on the flat floor. It runs from the use point, 1 m over
+    /// the turret's root and inside its collision, to the character's position: its pelvis, `-GROUND`
+    /// (1.05 m) over the floor it stands on, a metre above the ground. 20,000 turrets and standing characters
+    /// at scattered places (`ray_past_object` on a flat arena with nothing else in it): no line meets
+    /// anything, which needs no margin. The margin (`TURRET_LINE_SLACK`, the demo's own) is guarded at ground
+    /// level, by the same places with the position put on the ground itself, which no character's is: ended
+    /// exactly there, 1,449 of the 20,000 lines met the ground by rounding (about 7 in 100); with the margin none
+    /// do. A console's line is as it was: to the position, passing no object.
     #[test]
-    fn a_placed_turrets_use_line_is_not_stopped_by_the_floor_under_the_feet() {
-        let ground = -1.05;
-        let arena = world::Arena::flat(ground);
+    fn a_placed_turrets_use_line_keeps_clear_of_the_flat_floor() {
+        // the flat floor's ground (`GROUND`: play.rs `floor_y` gives it where there is no other floor): the
+        // turrets' roots and a character's feet are on it
+        let floor = GROUND;
+        let arena = world::Arena::flat(floor);
         let mut seed = 12345u32;
         let mut next = |lo: f32, hi: f32| {
             seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
             lo + (hi - lo) * (seed >> 8) as f32 / (1u32 << 24) as f32
         };
-        let mut blocked = 0;
+        let (mut standing, mut on_ground) = (0, 0);
         for _ in 0..20_000 {
-            let root = Vec3::new(next(-3.0, 3.0), ground, next(-40.0, 40.0));
+            let root = Vec3::new(next(-3.0, 3.0), floor, next(-40.0, 40.0));
             let turret = Usable::of_turret(TurretUse { name: 1, object: 3, breakable: 0 }, "Turret".into(), root, 1.0);
-            let at = Vec3::new(next(-3.0, 3.0), ground, next(-40.0, 40.0));
-            let (dir, length, own) = turret.use_line(at);
-            assert_eq!(own, Some(3));
-            blocked += arena.ray_past_object(turret.reach, dir, length, 3).is_some() as u32;
+            let (x, z) = (next(-3.0, 3.0), next(-40.0, 40.0));
+            // the same place twice: the pelvis of a character standing on the floor there (the feet's height
+            // less GROUND, as play.rs sets `position`), and the ground itself
+            for (y, blocked) in [(floor - GROUND, &mut standing), (floor, &mut on_ground)] {
+                let (dir, length, own) = turret.use_line(Vec3::new(x, y, z));
+                assert_eq!(own, Some(3));
+                *blocked += arena.ray_past_object(turret.reach, dir, length, 3).is_some() as u32;
+            }
         }
-        assert_eq!(blocked, 0, "lines to a character on the floor that the floor stopped");
+        assert_eq!(standing, 0, "lines to a standing character that the floor stopped");
+        assert_eq!(on_ground, 0, "lines to a point on the ground that the floor stopped");
         let (c, at) = (e34_console(), Vec3::new(-33.2, 34.67, 25.6));
         let (_, length, own) = c.use_line(at);
         assert_eq!((own, length), (None, (at - c.reach).length()));
