@@ -207,6 +207,9 @@ pub(super) struct Chase {
     over: Over,
     /// the first frame has been placed
     placed: bool,
+    /// the ride's view is the picture as of the last frame (`place_view`): written to the camera (not a cutscene's, the free camera's or
+    /// the editor's flight) and the blend in from the body's view over; what `ridden_objects` waits for
+    picture: bool,
     /// BF_CAMERA_LOG's next line (sim time)
     log_at: f32,
 }
@@ -214,7 +217,7 @@ pub(super) struct Chase {
 impl Default for Chase {
     fn default() -> Self {
         Chase { rig: camera::Rig::default(), heading: 0.0, slope: 0.0, duck: 0.0, look: Vec2::ZERO, still: 0.0, own: vec![], from: None, blend: 0.0,
-                last: None, top: f32::INFINITY, clear: None, over: Over::default(), placed: false, log_at: 0.0 }
+                last: None, top: f32::INFINITY, clear: None, over: Over::default(), placed: false, picture: false, log_at: 0.0 }
     }
 }
 
@@ -558,14 +561,16 @@ fn own_objects(v: &Vehicle) -> Vec<u32> {
     own
 }
 
-/// The placed objects the centre ray leaves out while a ride runs (#630): the ridden hummer's and what stands inside its hull, the
-/// objects the view's wall test passes (`own_objects`, made on the ride's first frame). The view hangs outside the hull over its roof,
-/// so the reticle's centre ray (play_reticle.rs `under_ray`), and the Move To cursor on it, would land on the hummer's own roof
-/// whenever the view looks down or the hummer tilts; on foot the ray passes the player's own body, which is no placed object, and
-/// this passes the hummer likewise. Empty on foot, on the ride's first frame (the camera is still the body's) and from the frame the
-/// ride is left (`Session::ending`).
+/// The placed objects the centre ray leaves out while the ride's view is the picture (#630): the ridden hummer's and what stands inside
+/// its hull, the objects the view's wall test passes (`own_objects`, made on the ride's first frame). The view hangs outside the
+/// hull over its roof, so the reticle's centre ray (play_reticle.rs `under_ray`), and the Move To cursor on it, would land on the
+/// hummer's own roof whenever the view looks down or the hummer tilts; on foot the ray passes the player's own body, which is no
+/// placed object, and this passes the hummer likewise. **The demo's own rule: the game has no vehicle, and no footage shows an order
+/// given from one.** Empty on foot, until the ride's view is the picture (`Chase::picture`: not on its first frames, which blend in
+/// from the body's view, nor under a cutscene's camera, the free camera or the editor's flight) and from the frame the ride is left
+/// (`Session::ending`).
 pub(super) fn ridden_objects(ctl: &VehicleControl) -> &[u32] {
-    ctl.session.as_ref().filter(|s| !s.ending && s.chase.placed).map_or(&[], |s| &s.chase.own)
+    ctl.session.as_ref().filter(|s| !s.ending && s.chase.placed && s.chase.picture).map_or(&[], |s| &s.chase.own)
 }
 
 /// The look-around after a frame of `dt` s: the right stick `stick` (as the pad reads it, `Pad::look`: right and down positive, so up
@@ -743,6 +748,7 @@ pub(super) fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, playe
         }
     };
     c.last = Some((at, turn));
+    c.picture = shown && blend.is_none_or(|(_, t)| t >= 1.0);
     vehicles::set_listener(Some(at));
     if first && std::env::var("BF_VEHICLE_LOG").is_ok() {
         let (_, _, _, distance, wall) = c.rig.hang();

@@ -1010,10 +1010,11 @@ fn find_point(time: Res<Time>, mut menu: ResMut<SquadMenu>, player: Res<Player>,
         return;
     }
     m.marker_turn = (m.marker_turn + MARKER_TURN * frame_dt(&time)).rem_euclid(std::f32::consts::TAU);
-    let ray = std::env::var("BF_TEST_CURSOR_AT").ok().and_then(|v| {
+    let forced = std::env::var("BF_TEST_CURSOR_AT").ok().and_then(|v| {
         let n: Vec<f32> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
         (n.len() >= 2).then(|| Vec3::new(n[0], floor_y(n[0], n[1], player.position.y + 50.0, world::Body::Character), n[1]))
-    }).unwrap_or(reticle.point);
+    });
+    let ray = forced.unwrap_or(reticle.point);
     let points = map.0.as_ref().map_or(&[][..], |l| &l.points[..]);
     let view = reticle.view;
     let passes = |i: usize, p: &WorldPoint| {
@@ -1028,9 +1029,10 @@ fn find_point(time: Res<Time>, mut menu: ResMut<SquadMenu>, player: Res<Player>,
     }
     if m.log && m.cursor_point != was {
         match best {
-            Some((i, p)) => println!("t={:.2} squad menu: cursor on point {i} h_{:08x} (type h_{:08x}, flags {:08x}) at ({:.1}, {:.1}, {:.1}), {:.1} m from the ray's point ({:.1}, {:.1}, {:.1}), the ray from the eye ({:.1}, {:.1}, {:.1})",
+            Some((i, p)) => println!("t={:.2} squad menu: cursor on point {i} h_{:08x} (type h_{:08x}, flags {:08x}) at ({:.1}, {:.1}, {:.1}), {:.1} m from the ray's point ({:.1}, {:.1}, {:.1}){}",
                                      hook_time(&player, m), p.name, p.kind, p.flags, p.at.x, p.at.y, p.at.z, p.at.distance(ray), ray.x, ray.y, ray.z,
-                                     reticle.eye.x, reticle.eye.y, reticle.eye.z),
+                                     // (the eye the centre ray runs from, #630; with BF_TEST_CURSOR_AT the point isn't on it)
+                                     if forced.is_some() { ", set by BF_TEST_CURSOR_AT".to_string() } else { format!(", the ray from the eye ({:.1}, {:.1}, {:.1})", reticle.eye.x, reticle.eye.y, reticle.eye.z) }),
             None => println!("t={:.2} squad menu: cursor on no point: on the controlled character", hook_time(&player, m)),
         }
     }

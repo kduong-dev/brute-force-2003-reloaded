@@ -144,8 +144,9 @@
   `BF_TEST_SWEEP` (play.md) turns the view under the cursor instead. `BF_SQUAD_MENU_LOG=1` logs
   the selection (the takes' `sel` digits: game slots 0-4, Tex 1, Flint 2, Brutus 3, Hawk 4), the
   menu's opening and closing, each order, the cursor's point (its index, name, type and flags)
-  and the accept; the cursor's line has the ray's point and the eye it runs from (#630). Aboard a hummer the ray
-  leaves the hummer's own objects out, as on foot it passes the player's body (play/vehicles.md "The Move To ray past the ridden hummer").
+  and the accept; the cursor's line has the ray's point and the eye it runs from ("set by BF_TEST_CURSOR_AT" instead
+  with that hook; #630). Aboard a hummer the ray leaves the hummer's own objects out while the ride's view is the picture, as on foot it
+  passes the player's body: the demo's own rule (play/vehicles.md "The Move To ray aboard").
   **The tutorial's marines** (#265): the d-pad is live once the V-squad's marines have joined (the
   trigger log's "joins the squad" lines: Stout at 8.07 s, Cogburn at 8.40 s with
   `BF_TEST_GOTO=-15.6,-87.4,-15.6,-87.4`, the squad's start; Tex's place is the top, Cogburn's
