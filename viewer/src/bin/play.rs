@@ -1384,6 +1384,7 @@ fn main() {
         .add_plugins(turret_reprogram::plugin)
         .add_plugins(turret_ai::plugin)
         .add_plugins(turret_ray::plugin)
+        .add_plugins(weapon_voice::plugin)
         .add_plugins(turret_contacts::plugin)
         .add_plugins(placed_turrets::plugin)
         // (after the turrets': its schedule goes after theirs)
@@ -1663,6 +1664,8 @@ mod turret_reprogram;
 mod turret_ai;
 #[path = "play_turret_ray.rs"]
 mod turret_ray;
+#[path = "play_weapon_voice.rs"]
+mod weapon_voice;
 #[path = "play_turret_contacts.rs"]
 mod turret_contacts;
 #[path = "play_placed_turrets.rs"]
@@ -8780,6 +8783,8 @@ struct WorldSound {
     /// played at 2^pitch the speed
     pitch: f32,
     /// the request's kind, FUN_00179250's third argument (KIND_STEP, KIND_SPLASH, KIND_RAY, and
+    /// play_weapon_voice.rs's KIND_FIRE, 0: a weapon's fire voice is played by FUN_0017c110 directly, with no
+    /// request and so no kind, #566; and
     /// play_turret_gun.rs's KIND_EFFECT, the same 5 as a splash's: the game pushes 5 for both; for
     /// BF_SOUND_LOG, where the id tells those two apart)
     kind: u8,
@@ -8822,7 +8827,8 @@ const KIND_RAY: u8 = 7;
 /// Decode queued sound ids (cached as in-memory WAVs) and play them: the plain queue
 /// (`Player::sound_queue`) as it is, the world's sounds (`WorldSound`) as the game requests them.
 fn play_sounds(mut commands: Commands, mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>,
-               mut cache: ResMut<SoundCache>, mut sources: ResMut<Assets<AudioSource>>, cutscenes: Res<script::Cutscenes>, settings: Res<Settings>) {
+               mut cache: ResMut<SoundCache>, mut sources: ResMut<Assets<AudioSource>>, cutscenes: Res<script::Cutscenes>, settings: Res<Settings>,
+               mut voices: ResMut<weapon_voice::WeaponVoices>) {
     // squad members' sounds join the player's, quieter with distance (none from one not in the
     // world yet, play_script.rs: its queue is dropped; the player's own queue carries the world's
     // sounds to the listener too, so an absent leader's stays, its body making none: no step)
@@ -8855,11 +8861,34 @@ fn play_sounds(mut commands: Commands, mut player: ResMut<Player>, mut squad: Re
     // (`distance_gain`), and dropped where that's at or beyond the entry's max distance or the
     // library hasn't the id; a 2D one plays at its volume
     let listener = cutscenes.camera_at().or_else(turret_control::listener).unwrap_or(player.position + Vec3::Y * (GROUND + player.height.max(0.0)));
-    let mut queue: Vec<(u32, f32, f32)> = player.sound_queue.drain(..).map(|(id, v)| (id, v, 1.0)).collect();
-    for s in world {
-        let heard = s.heard(game.0.sounds.params(s.id), listener);
+    let mut queue: Vec<(u32, f32, f32, Option<usize>)> = player.sound_queue.drain(..).map(|(id, v)| (id, v, 1.0, None)).collect();
+    // (a weapon's fire voices come after the rest, each with its slot: the weapon's kept voice is cut
+    // first, play_weapon_voice.rs)
+    let fire: Vec<_> = voices.take().into_iter().map(|f| (f.sound, Some(f.slot))).collect();
+    let now = player.sim_time;
+    for (s, slot) in world.into_iter().map(|s| (s, None)).chain(fire) {
+        if let Some(slot) = slot {
+            // 0x22df20-0x22df5c: the weapon's last voice is stopped before the next is made; the voice
+            // is kept only when a library has the sound (FUN_0017c170 finds an entry)
+            let cut = voices.cut(slot, now);
+            if let Some((_, Some(e))) = &cut {
+                commands.entity(*e).try_despawn();
+            }
+            // (a voice asked for earlier in this frame hasn't been spawned yet: dropped, not orphaned)
+            queue.retain(|q| q.3 != Some(slot));
+            if log {
+                println!("{}", weapon_voice::cut_line(slot, cut.as_ref().map(|c| &c.0)));
+            }
+            if game.0.sounds.params(s.id).is_some() {
+                let len = voices.length(&game.0.sounds, s.id);
+                voices.made(slot, s.id, now, len);
+            }
+        }
+        // (a weapon's voice is made from the libraries (FUN_0017c170): with no entry there is none, 2D or not)
+        let heard = s.heard(game.0.sounds.params(s.id), listener).filter(|_| slot.is_none() || game.0.sounds.params(s.id).is_some());
         if log {
             let place = match (s.at, heard) {
+                (_, None) if slot.is_some() && game.0.sounds.params(s.id).is_none() => "no library has this sound (FUN_0017c170 makes no voice)".to_string(),
                 (Some(at), Some((_, Some(d)))) => format!("at {at:.2}, {d:.1} m from the listener"),
                 (Some(at), _) => format!("at {at:.2}, {:.1} m from the listener: not heard (beyond the entry's max distance, or no entry)", listener.distance(at)),
                 (None, _) => "2D".to_string(),
@@ -8871,20 +8900,23 @@ fn play_sounds(mut commands: Commands, mut player: ResMut<Player>, mut squad: Re
                      how(s.id, heard.map_or(0.0, |h| h.0)));
         }
         if let Some((volume, _)) = heard.filter(|h| h.0 > 0.0) {
-            queue.push((s.id, volume, 2f32.powf(s.pitch)));
+            queue.push((s.id, volume, 2f32.powf(s.pitch), slot));
         }
     }
     if std::env::var("BF_MUTE").is_ok() {
         return;
     }
-    for (id, volume, speed) in queue {
+    for (id, volume, speed, slot) in queue {
         let handle = cache.0.entry(id).or_insert_with(|| {
             game.0.sounds.wav(id).map(|w| sources.add(AudioSource { bytes: Arc::from(w.into_boxed_slice()) }))
         });
         match handle.clone() {
             Some(h) => {
-                commands.spawn((AudioPlayer::new(h), PlaybackSettings { speed, ..PlaybackSettings::DESPAWN },
-                                sound_classes::Voice::new(sound_classes::voice_class(&game.0.sounds, id), volume)));
+                let voice = commands.spawn((AudioPlayer::new(h), PlaybackSettings { speed, ..PlaybackSettings::DESPAWN },
+                                            sound_classes::Voice::new(sound_classes::voice_class(&game.0.sounds, id), volume))).id();
+                if let Some(slot) = slot {
+                    voices.attach(slot, voice);
+                }
             }
             None => if log {
                 println!("  sound {id:08x}: no sample data in the loaded banks");
@@ -9580,7 +9612,8 @@ impl Shot {
 /// choice draws from it, so its draws vary from hit to hit; the demo's copy is drawn by its shots
 /// only: each shot's flight effect's seed, a bolt's roll at its launch (play_bolts.rs,
 /// FUN_0022bac0), and at a hit on the world the roll (an instant ray's), the hit effects' seed and
-/// the sound (`projectiles`, `world_hit`; the seeds are the demo's draws). It replaces a
+/// the sound (`projectiles`, `world_hit`; the seeds are the demo's draws), and a turret weapon's fire
+/// voice's pick, one draw a round (FUN_00076310: play_weapon_voice.rs, #566). It replaces a
 /// seed from the muzzle's place, which saturated to 0 wherever x 977 + z 131 was negative (every
 /// shot at e34's gate: one sound, one roll, one burst).
 #[derive(Resource, Default)]
