@@ -78,6 +78,12 @@ pub(super) const GRENADE_RADIUS: f32 = 0.06;
 /// puffs from about where it came down, frag/a 600-690)
 const RESTITUTION: f32 = 0.35;
 const GROUND_FRICTION: f32 = 0.3;
+/// Under this speed back off the ground (m/s) a bounce ends and the grenade rests there (the
+/// demo's, with the two above).
+const REST_SPEED: f32 = 0.4;
+/// How far (m) a grenade's middle may be under the terrain at its place and still count as over it
+/// (`into_terrain`): a grenade at rest is put its radius over the ground, to rounding. The demo's.
+const SIDE_SLACK: f32 = 0.01;
 /// h_1ee2f4ed: IOU_PLACE_ON_GROUND (Roller, Sentry, Thermo; the XBE's IOU_ enum)
 const USE_PLACE: i64 = 2;
 /// A level's item spawn element (h_1d1d4f05: the inventory-objects it puts down, the arena's
@@ -838,8 +844,16 @@ fn fly_grenades(
         let mut pos = tr.translation + g.velocity * dt;
         let floor = floor_y(pos.x, pos.z, tr.translation.y, world::Body::Thing) + radius;
         let mut hit = false;
-        if pos.y < floor {
-            pos.y = floor;
+        // (a step into the terrain's side, which the floor under its height doesn't find: #194's
+        // sculpted ground, `into_terrain`)
+        let side = into_terrain(tr.translation, pos, radius);
+        if let Some((at, _)) = side {
+            pos = at;
+        }
+        if side.is_some() || pos.y < floor {
+            if side.is_none() {
+                pos.y = floor;
+            }
             hit = true;
             if !g.landed {
                 if std::env::var("BF_GRENADE_LOG").is_ok() {
@@ -868,17 +882,28 @@ fn fly_grenades(
                 // a Roller hops off again, its way along the ground taken toward its drive
                 // (play_roller.rs `hop`: the takes' ball flies straight between ground contacts)
                 let before = Vec2::new(g.velocity.x, g.velocity.z).length();
-                if super::roller::hop(&mut g.velocity, r.drive, super::roller::ground_normal(pos.x, pos.z, tr.translation.y))
-                    && std::env::var("BF_ROLLER_LOG").is_ok() {
+                let normal = side.map_or_else(|| super::roller::ground_normal(pos.x, pos.z, tr.translation.y), |(_, n)| n);
+                if super::roller::hop(&mut g.velocity, r.drive, normal) && std::env::var("BF_ROLLER_LOG").is_ok() {
                     println!("t {:.2}: Roller contact at {pos:.2}: {before:.2} -> {:.2} m/s along the ground, drive {:.2} m/s", p.sim_time,
                              Vec2::new(g.velocity.x, g.velocity.z).length(), r.drive.length());
+                }
+            } else if let Some((_, n)) = side {
+                // off the slope by the floor's rule along its normal: RESTITUTION of the speed into
+                // it back out, GROUND_FRICTION of the speed along it kept, none back out under the
+                // floor's resting speed
+                let into = g.velocity.dot(n);
+                if into < 0.0 {
+                    let along = g.velocity - n * into;
+                    let out = -into * RESTITUTION;
+                    g.velocity = along * GROUND_FRICTION + if out < REST_SPEED { Vec3::ZERO } else { n * out };
+                    g.spin *= GROUND_FRICTION;
                 }
             } else if g.velocity.y < 0.0 {
                 g.velocity.y = -g.velocity.y * RESTITUTION;
                 g.velocity.x *= GROUND_FRICTION;
                 g.velocity.z *= GROUND_FRICTION;
                 g.spin *= GROUND_FRICTION;
-                if g.velocity.y < 0.4 {
+                if g.velocity.y < REST_SPEED {
                     g.velocity.y = 0.0;              // resting: roll to a stop
                 }
             }
@@ -1059,6 +1084,36 @@ pub(super) fn hurt_by_blast(u: &mut Player, game: &Game, kit: &GrenadeKit, at: V
         println!("{} blast at {d:.1} m: {} takes {dealt:.1} -> {:.1} / {:.0}", kit.def.label, unit_name(u), u.health, u.max_health);
     }
     Some(dealt)
+}
+
+/// Where a grenade's step from `from` to `to` (its middle, `radius` its ball's) went into the side
+/// of the terrain, and the terrain's normal there, facing back along the step (#194). The floor's
+/// check (`floor_y` under `from`'s height) finds the terrain at `to` only when it's no higher than
+/// `from`; a slope steeper than the grenade's flight (the map editor's sculpted hills, up to the
+/// floors' 65 degrees and past them) rises over it in one step, and the grenade went on inside the
+/// hill. This takes the step from over the terrain at `from`'s place to under it at `to`'s, the
+/// terrain there higher than `from`: the grenade is put where the step meets the terrain first
+/// (`Arena::ray_normal`, the shots' ray: the terrain or a placed object's face before it), its
+/// radius off it along the normal. None where the floor's check takes it, where `from` was under
+/// the terrain already (a level's tunnel under its terrain), or with no terrain at either place, so
+/// a grenade that never meets the terrain's side flies as before. The demo's own: the game's grenade
+/// is an Ipion body (FUN_0016a250's world), which meets the terrain from any side.
+fn into_terrain(from: Vec3, to: Vec3, radius: f32) -> Option<(Vec3, Vec3)> {
+    let a = world::arena()?;
+    let (before, after) = (a.ground(from.x, from.z)?, a.ground(to.x, to.z)?);
+    if after <= from.y || to.y - radius >= after || from.y - radius < before - SIDE_SLACK {
+        return None;
+    }
+    let step = to - from;
+    let len = step.length();
+    if len < 1e-6 {
+        return None;
+    }
+    let dir = step / len;
+    // (a step from over the terrain to under it crosses it: with no face met on the way, to
+    // rounding, it flies on as before)
+    let (t, n) = a.ray_normal(from, dir, len + radius)?;
+    Some((from + dir * t + n * radius, n))
 }
 
 /// A blast at `at`: the explosion's effect type (its ALE effects and light effect, run once on

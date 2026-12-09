@@ -31,8 +31,9 @@
 //!    changes with the mode: P is the scenery tool's in edit mode only, and in play it is the
 //!    first-person view's (play_first_person.rs, #268), the scenery tool's key there `\` (`SCENERY_PLAY_KEY`).
 //!    V (edit mode's only) is the selection's (play_editor_select.rs, #187: click a thing to move,
-//!    turn, copy or delete it, undo and redo). A later tool (#186 liquids, #189 lights, #194, #195)
-//!    adds an entry and its `Panel`.
+//!    turn, copy or delete it, undo and redo), B (edit mode's only, the flat test map's) the ground's
+//!    (play_editor_ground.rs, #194: sculpt the ground). A later tool (#186 liquids, #189 lights,
+//!    #195) adds an entry and its `Panel`, or a mode of the ground's.
 //!  - **The placed things** (`Placements`, the one list that owns them): what the tools have put
 //!    on the map, each with its number, what it is (enough to make it again: #188's file, #187's
 //!    undo), where it was put and turned, and its root in the world (`PlacedId` on it) or, for an
@@ -183,10 +184,15 @@ pub(super) struct Tool {
 /// test tools' (#111, #116, #185, #302, #397), none of them the game's controls. A new tool adds its
 /// entry here and its `Panel`. The gallery of unused pictures (`[`, #397) isn't an editing tool, but
 /// it's a menu on the same panel, so it's registered here for the keys and the edit mode's help.
-/// The selection (#187, play_editor_select.rs) is last, so the toolbar's other entries keep their
-/// places; its key V (the selection tool's in the common paint and layout programs, the demo's
-/// choice) is edit mode's only: in play V is the skill's and the Squad Command menu's.
-pub(super) const TOOLS: [Tool; 9] = [
+/// The selection (#187, play_editor_select.rs) comes after them, so the toolbar's other entries keep
+/// their places; its key V (the selection tool's in the common paint and layout programs, the demo's
+/// choice) is edit mode's only: in play V is the skill's and the Squad Command menu's. The ground (#194,
+/// play_editor_ground.rs) is last, its key B edit mode's only too (in play the medkit's); one entry for
+/// the ground's sculpting, painting (#195) and pools (#186), the toolbar having room for one more at a
+/// 640 px window (play_editor_screen.rs `layout` narrows the entries' padding; its test
+/// `the_invincible_button_gives_way_on_a_narrow_bar`). Its tip is kept to the toolbar's middle at
+/// 1280 x 720 (392 px with it).
+pub(super) const TOOLS: [Tool; 10] = [
     Tool { key: KeyCode::KeyP, key_name: "P", panel: Panel::Scenery, name: "scenery", about: "any level's buildings and static scenery" },
     Tool { key: KeyCode::KeyO, key_name: "O", panel: Panel::Objects, name: "objects", about: "pickups, weapons, grenades, breakables" },
     Tool { key: KeyCode::KeyN, key_name: "N", panel: Panel::Npcs, name: "NPCs", about: "any character type, friend or enemy" },
@@ -197,6 +203,8 @@ pub(super) const TOOLS: [Tool; 9] = [
     Tool { key: super::testgallery::KEY, key_name: "[", panel: Panel::Gallery, name: "gallery", about: "the game's unused pictures and faces" },
     Tool { key: super::editor_select::KEY, key_name: "V", panel: Panel::Select, name: "select",
            about: "click a thing to move, turn, copy or delete it; undo and redo" },
+    Tool { key: super::editor_ground::KEY, key_name: "B", panel: Panel::Ground, name: "ground",
+           about: "sculpt the test map's ground: hills, pits and slopes" },
 ];
 
 /// A switch between the modes, asked for (F5, a hook) and done as the state changes (`to_edit`,
@@ -449,6 +457,19 @@ fn log_placements(placements: &Placements) {
 #[derive(Component)]
 pub(super) struct PlacedId(pub(super) u32);
 
+/// A placed thing's collision in the map's arena (#622), on its root: the object number its
+/// triangles carry there (`Arena::place`, `Arena::place_turret`: the arena's next, past the level's
+/// objects) and the root's placement when they were put in (`rest`). The map editor's selection
+/// (play_editor_select.rs) moves the collision with the root by them (`Arena::movable` at `rest`,
+/// `Arena::move_object`) and takes it out of the arena when it deletes the thing (`Arena::take_out`).
+/// On a scenery tool's piece (play_testscenery.rs), a placed turret's root and a stand's
+/// (play_placed_turrets.rs, #623); a piece without collision has none.
+#[derive(Component, Clone, Copy, Debug)]
+pub(super) struct InArena {
+    pub(super) object: u32,
+    pub(super) rest: Mat4,
+}
+
 /// The pointer's cross, where the cursor doesn't show (pub(super): `edit_view`, which draws it, is
 /// the editor's screen's to order after).
 #[derive(Component)]
@@ -476,8 +497,8 @@ pub(super) const SCENERY_PLAY_KEY: KeyCode = KeyCode::Backslash;
 
 /// The registry's keys (`TOOLS`): each opens its tool's menu, or closes it if it's the one open
 /// (before the tools read their menus' keys). The scenery tool's is `SCENERY_PLAY_KEY` in play; the
-/// selection's acts in edit mode only (#187: it works at the mouse pointer, and V is the skill's in
-/// play). In edit mode none acts with Ctrl held: Ctrl+V and Ctrl+Y are the selection's paste and redo
+/// selection's and the ground's act in edit mode only (#187, #194: they work at the mouse pointer, and
+/// V is the skill's in play, B the medkit's). In edit mode none acts with Ctrl held: Ctrl+V and Ctrl+Y are the selection's paste and redo
 /// (play_editor_select.rs `CHORD_KEYS`).
 pub(super) fn open_tools(keys: Res<ButtonInput<KeyCode>>, mut tools: ResMut<Tools>, mode: Res<State<EditorMode>>) {
     let play = *mode.get() == EditorMode::Play;
@@ -485,7 +506,7 @@ pub(super) fn open_tools(keys: Res<ButtonInput<KeyCode>>, mut tools: ResMut<Tool
         return;
     }
     for t in &TOOLS {
-        if t.panel == Panel::Select && play {
+        if matches!(t.panel, Panel::Select | Panel::Ground) && play {
             continue;
         }
         let key = if t.panel == Panel::Scenery && play { SCENERY_PLAY_KEY } else { t.key };
@@ -557,21 +578,27 @@ fn set_capture(windows: &mut Query<&mut Window, With<PrimaryWindow>>, capture: b
 
 /// A map starts: nothing placed, no switch or flight under way, the edit camera from before
 /// dropped (it was another map's); nothing selected and no history (play_editor_select.rs
-/// `start_map`: here, not a system of its own, which moved `OnEnter(Playing)`'s order); the
-/// pointer cross made (the tools' messages show on the editor's screen's status bar,
+/// `start_map`: here, not a system of its own, which moved `OnEnter(Playing)`'s order); no ground
+/// (play_editor_ground.rs `start_map`, #194, the same way) nor paint drawn (play_editor_paint.rs
+/// `start_map`, #195); the pointer cross made (the tools' messages show on the editor's screen's status bar,
 /// play_editor_screen.rs). Starting in edit mode (`--edit`, or a level switch while editing): the
 /// squad leaves at once, the edit camera behind and above the start.
 #[allow(clippy::too_many_arguments)]
 fn start_map(mut commands: Commands, mode: Res<State<EditorMode>>, mut editor: ResMut<Editor>, mut placements: ResMut<Placements>,
              mut tools: ResMut<Tools>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut hits: ResMut<AiHits>,
              mut windows: Query<&mut Window, With<PrimaryWindow>>,
-             (mut selection, mut asks, mut guns): (ResMut<super::editor_select::Selection>, ResMut<super::editor_select::Asks>,
-                                                    ResMut<super::gun_choice::Guns>)) {
+             (mut selection, mut asks, mut guns, mut ground, mut painter, mut pourer): (ResMut<super::editor_select::Selection>,
+                                                                                        ResMut<super::editor_select::Asks>, ResMut<super::gun_choice::Guns>,
+                                                                                        ResMut<super::editor_ground::Ground>, ResMut<super::editor_paint::Painter>,
+                                                                                        ResMut<super::editor_pools::Pourer>)) {
     *placements = Placements::default();
     // (the guns the editor gave the squad's slots and the NPC tool's choice are a map's, as its roster is)
     *guns = default();
     *editor = Editor { help: editor.help, ..default() };
     super::editor_select::start_map(&mut selection, &mut asks);
+    super::editor_ground::start_map(&mut ground);
+    super::editor_paint::start_map(&mut painter);
+    super::editor_pools::start_map(&mut pourer);
     let mark = commands.spawn((PointerMark, Visibility::Hidden,
                                Node { position_type: PositionType::Absolute, width: Val::Px(0.0), height: Val::Px(0.0), ..default() })).id();
     for (left, top, width, height) in [(-MARK_HALF, -MARK_THICK * 0.5, MARK_HALF * 2.0, MARK_THICK), (-MARK_THICK * 0.5, -MARK_HALF, MARK_THICK, MARK_HALF * 2.0)] {

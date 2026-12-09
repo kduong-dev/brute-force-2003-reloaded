@@ -7,7 +7,10 @@
   h_fe3dec33, m14_c's three h_e82c9d42). The textures are taken as stored and the shaders' sums
   and products are on those values, as the console's combiners take the texels' bytes; the result
   is clamped as they clamp it, and fogged. Nothing doubles a colour, and no liquid gives its colour
-  as light.
+  as light. The map editor's pools (#186, [editor.md](../editor.md), "Pools") are drawn with the
+  same materials (`level_scene::liquid_materials`, made from their level's archive; a water's ramp
+  read at its level surface's height in its model, `water_opaque_at`), their lava's v0 the flat
+  test map's key light (play.rs `FLOOR_KEY`).
   * **BF_LavaMaterial** (`h_f124a774`: lava, sludge, toxic waste, chloride). t0 `texture-0` at uv /
     `texture-scale` + the clock x (`translate-u`, `translate-v`), t1 `texture-1` likewise with the
     `-1` constants (repeats per second, not divided by the scale; the names and offsets from its
@@ -128,6 +131,15 @@
     * Test hooks: `BF_GLARE=0` adds nothing (the passes run with no weight), to compare;
       `BF_GLARE_DEBUG=1` shows the keys in place of the picture (grey: a key; white: none), `=2` the
       blur alone. bf_level draws the glare too.
+    * **Order against the depth-of-field (#640).** The glare reads its keys from the picture's
+      alpha, so any pass that rewrites the picture before it (alpha 1 everywhere) puts the glow
+      out. The low-health depth-of-field pass (`play_dof.rs`) did: it ran before the glare, so
+      the lava lost its glow from the first hit that took the hit points under half, until death
+      (sdm_e13: Tex walking in, frames 88-107; the tutorial's pit), and, the scope's blur being
+      the same pass, whenever a scope was up, at any health (lava, sludge, toxic waste). The game's order is the
+      glare (FUN_000e81e0 0xe8755), then the depth-of-field composite (FUN_000e5730, 0xe87ca):
+      the pass now runs after the glare, and blurs the glow with the rest of the picture. Checked
+      with `BF_GLARE_DEBUG=1` (the keys stay in view through the hits) and the plain picture.
     * Checked against #146's takes at Brutus's start on sdm_e13 (`BF_MAP=sdm_e13 BF_CHARACTER=0
       BF_TEST_GOTO=-19.97,-122.80,-19.97,-110,25.09 BF_TEST_GO_AT=100`, frames 5-20), the lava near
       the camera (a box on the stream's near side): the demo 255 182 29, brightest tenth 255 238 31

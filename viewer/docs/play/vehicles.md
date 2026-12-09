@@ -260,7 +260,7 @@ and #109 in) with this branch merged in; "main's build" below is `bf_main/bf_pla
 * **Not done**: (the hummer is driven since Vehicles 3, [below](#vehicles-3-drive-the-hummer-555): made movable at its first drive, not at a map's load, [maps/moving-objects.md](../maps/moving-objects.md))
   `BF_TEST_SELECT` is cut aboard (the keys 1-4, the menu's own, work); a refused A has a log line and no message
   or sound; the crosshair is off aboard and nothing replaces it (its centre ray and the Move To cursor read the ride's view, a frame behind); enemies that knew the
-  body keep it as a contact for 15 s (above); nothing sounds for the door; no sound for the engine; the radar turns with the body, not the view; a hummer pushed against a wall at its back still
+  body keep it as a contact for 15 s (above); the door and the engine sound since #639 ([below](#vehicles-sound-the-hummers-engine-skids-knocks-and-doors-639)); the radar turns with the body, not the view; a hummer pushed against a wall at its back still
   gets the minimal boom the wall test leaves (a placeholder camera in a tight spot: Vehicles 4's, which hangs the view over the roof instead).
 * **Found**: e16's `fv_hummer_5` is under the hilltop (the level places it so), so both of its sides are blocked and it can't be reached on foot: nothing to do with the ride.
   `BF_TEST_GOTO`'s autopilot overrides the camera's yaw every frame (`player.cam_yaw`), so a run that wants a particular on-foot view has to use the free camera (`BF_TEST_FREECAM`, which didn't engage on sdm_e10 in this ticket's trials: not looked into) or `BF_VIEW_AT`.
@@ -430,12 +430,17 @@ removed hummer is driven no more and stays where it is (its wreck is Vehicles 7'
 barrel (h_f865b599), mp8's `fv_hummer_0` two red fuel cans and its `fv_hummer_2` one (type h_e995bc09). The body's
 balls met them from inside, and the first build flung those hummers on the first push of the throttle (53 contacts,
 0.6 to 13.6 m/s in a frame, 9.6 m up). At a hummer's first drive, every object whose own collision stands wholly
-inside its hull's box (`CARGO_SLACK` 0.1 m wider) is left out of its contacts and its wheels' rays, and each one
-that isn't broken and can be made movable is carried: put each frame where it stood in the hummer (its collision,
-model and scenery record, `move_placed`), so the barrel and the cans ride in the bed. One broken or taken out is let
-go of (its remains, which the arena keeps where it broke, stay left out), and one the map editor or a hook moves is
-let go of too, and met again where it was put. **The demo's own** (the game moves no object): a pickup in the bed
-isn't carried, and a crate beside the hummer isn't cargo (it stops it, above).
+inside its hull's box (`CARGO_SLACK` 0.1 m wider) is left out of its contacts and its wheels' rays, and each level
+object among them that isn't broken and can be made movable is carried: put each frame where it stood in the hummer
+(its collision, model and scenery record, `move_placed`), so the barrel and the cans ride in the bed. One broken or
+taken out is let go of (its remains, which the arena keeps where it broke, stay left out), and one the map editor or
+a hook moves is let go of too, and met again where it was put. What the map editor put down in the bed (a scenery
+piece, a turret or a stand: [editor.md](../editor.md) "The selection") is left out of its contacts and isn't carried:
+it stays where it stands, with its collision. The arena numbers it past the level's objects, and its model, listing
+and record are the editor's, which the drive doesn't move: carried, its collision alone rode away (#622's and
+#623's review: a piece nudged into sdm_m03's bed was left drawn and walked through, its collision in the hummer).
+**The demo's own** (the game moves no object): a pickup in the bed isn't carried, and a crate beside the hummer
+isn't cargo (it stops it, above).
 
 **The drawn wheels** (`pose_wheels`): at a hummer's first drive each drawn part of its model whose every vertex is in a
 tyre's box (`WHEEL_SLACK` 0.06 m wider: the tyres, the rims and the inner discs behind them, three parts on sdm_e10's
@@ -652,8 +657,8 @@ The second round (the review's and the tester's findings) on its own build, the 
   body: the bonnet's slope and the bumpers aren't followed); that crates and barrels stop it; that what stands in the
   bed rides in it (cargo) and that the body rides along beside the hummer.
 * **Not done**: hitting characters and breaking what it hits (Vehicles 5), the AI (6), damage and the wreck (7), the
-  camera (4: the view only turns with it), the chopper, an engine or tyre sound; the ground's material doesn't change
-  the grip; a liquid (sdm_e10's pond) is nothing to it (not tried); a driven hummer doesn't open what opens for a character
+  camera (4: the view only turns with it), the chopper (#562: its engine is the loop the hummer's now plays, [below](#vehicles-sound-the-hummers-engine-skids-knocks-and-doors-639)); the ground's material doesn't change
+  the grip (the hummer's sounds are #639's, below); a liquid (sdm_e10's pond) is nothing to it (not tried); a driven hummer doesn't open what opens for a character
   (the body rides along but doesn't walk; not tried since), so sdm_e10's garage door has to be opened by someone walking
   to it first. A pickup in the bed isn't carried; a broken piece of cargo's remains stay where it broke. Getting out of a
   hummer that is tilted or on its side isn't handled (a follow-up: the exit spots are measured level). Reverse climbs
@@ -940,3 +945,254 @@ Round 2 (the review's and the tester's findings), the same flags:
   test's 0.4 m floor behind its head (the open-ground recipe's frames 260 to 284: yaw 0, the hummer behind the
   body; `BF_TEST_GO_AT` doesn't lift the hold, #554's found). The hummer is still drawn dark out in the open
   (#555's).
+
+### Vehicles sound: the hummer's engine, skids, knocks and doors (#639)
+
+**The game's hummers make no sound, so every sound here is a stand-in from the game's own libraries.** The knocks follow the
+game's rule for physics bodies that strike each other; the engine's, the skid's and the doors' rules are the demo's own,
+invented, and each says so in its comment. The product owner judges by ear (the recipe is in
+[sounds-and-test-hooks.md](sounds-and-test-hooks.md), "The hummer's sounds").
+
+`src/bin/play_vehicle_sound.rs` is the whole of it (`plugin`: the system `hum`, in the ride's schedule `VehicleUpdate` after
+the view's `place_view`, play_vehicle_camera.rs since #556, so no other schedule's order moves). It reaches the rest through small edits: `bf/audio.rs` (`Surface::collisions`:
+the world materials' collision pairs, which the demo had not read), `bf/character.rs` (`Game::sound_bank_from`,
+`Game::load_sounds_from`, `Game::borrowed_sounds`: a sound read from another level's libraries), `play_driving.rs` (`Car` notes
+each substep's impacts and the tyres' work: `Knock`, `Squeal`, `Driving::hear`), `play_vehicles.rs` (`Session::end` kept for the
+leave's door, `VehicleControl::ended`, `Vehicle::driver_door`), `play.rs` (the module; `load_map` reads what a hummer map lacks;
+`end_play` forgets the state). Read from default.xbe, statically (rows in [code-map/sound.md](../code-map/sound.md)): the knock
+rule 0x16a7f0, its pair lookup 0x16abb4, the world-material record's table 0x1a9d70 and its loader, and the voice's mix-bin call
+0x181c40 (and the vector length FUN_002b67e0, in [code-map/other.md](../code-map/other.md)); and from the data
+(`todo/drafts/hummer-sound.md`, the analyst's draft of the ticket).
+
+#### What the real game does
+
+* **Nothing for a hummer** (data): `fv_hummer` has no `sound-name`, no base sound and no attached effect, none of its 25
+  placements has a sound-trigger, and it never moves (a type-2 object that FUN_001590a0 leaves off the moving list), so the
+  knock rule below never fires for one. There is no engine, idle, tyre, skid or car-door wave in any bank.
+* **The knock rule for physics bodies** (0x16a7f0, likely: read statically; slot 0 of vtable 0x39a7f8, the world's collision
+  listener, made at 0x16a2ba). The contact's relative speed v = its vector's length (FUN_002b67e0); **nothing at 3 m/s or
+  under** (0x39a848); both bodies' owners must be of kind 0 or 2 (an owner of kind 0xa ends it), and an owner of kind 0 whose
+  object has +0x26 bit 6 needs its type's +0x138 at **0.5 or more** (0x3a4f74: only for kind 0, 0x16aacc-0x16aad7 skip it for
+  kind 2; a hummer has no such check in the demo); the intensity is min(1, (v - 3) / (40 - 3)) (0x3a5510 = 40); the pair is the
+  first body's world-material record's table (+0x214, 27 pairs of 0x18 bytes: the other's id, the effect type, four sound ids)
+  at the other's id; with all of the listener's 16 effect slots busy it returns there, before the pick (0x16abe4-0x16abfe
+  against 0x16ac5d), so no effect, no sound and no draw; **one of the pair's four sounds** (FUN_0012af30: one step of the shared
+  LCG at 0x46cfd8, its low two bits) **plays at the contact point at the volume intensity + 0.2** (0x3a4f90; the mixer clamps at
+  1, so full from 32.6 m/s) **and a pitch of U[0,1) x 0.7 - 0.35 octave** (FUN_00233b90; 0x3a5154, 0x3a5478), at once through
+  FUN_0017c020. Every one of the 729 pairs has the effect type h_e5b0285f (its one ALE effect is `collide_puff`, h_ec4b1adf): the demo plays no
+  puff here. **A pair with no sound** (481 of the 729 hold none) **still spends the pick**: the slot search is passed for it like
+  any pair's (its effect type is not the empty id, 0x16abdc), an effect starts in the free slot (0x16ac48), and the pick at 0x16ac5d
+  comes before the test of the id it gives; only then 0x16ac62-0x16ac66 finds the id empty (0: the pair's constructor 0x1a9df0 clears the four,
+  through 0x12de40) and returns, skipping the pitch draw and the play.
+* **A likely slip in the game's lookup** (static): the loader writes the pairs in the file's order, which is alphabetical by the
+  material's name (15 BLUE_CRYSTAL, 1 CONCRETE, 0 DEFAULT, 5 DIRT, ...: 0x1a3a03 starts a cursor at +0x1fc, 0x1a37d0 adds
+  0x18 for each pair, 0x1a3740 writes the pair's own id into its +0), but 0x16abb4 indexes the table by the other's id with no
+  re-sort found. If that holds, a hit gets the pair at the id's place in the file, not the pair labelled with the id: metal on
+  DIRT would get FLESH_HUMAN's (silence), metal on SOLID_METAL DIRT's. **The demo keys the pairs by their own id**, as the
+  data labels them (`Surface::collision`); `Surface::collision_by_slot` is the game's way, kept for the docs and the unit
+  test (26 of the 27 slots hold another material's pair than their id; only CONCRETE agrees by chance). A live read in xemu
+  would settle it: the record's +0x214 + 0x18 x k should hold the ids 15, 1, 0, 5, ... in file order.
+* **Sounds the data has** (all measured on the decoded waves, which the unit tests and the dumps read; sound ids are hashes):
+  * the one engine-like loop, **h_1f936150** (its wave goes by `seismic_long_mono` in the bank; the id is not that name's hash,
+    which is h_fba42722; 4.01 s, mono, 22050 Hz, streamed; entry falloff 30, max
+    125, volume 0.9; 99% of its energy between 58 and 256 Hz, centroid 153 Hz): e16's escape chopper, e34's flyby and e40's
+    dropship loop it. **Only e16, e34 and e40 define it**, and of the hummer maps only e16 does (its hummer is under the
+    hilltop, unreachable);
+  * **h_0ef0b208**, every material's `slide` sound (0.75 s, a quiet high scrape that swells from -37 to -27 dB, rms -31 dBFS,
+    peak -16.3, centroid 2.7 kHz; entry 5 / 20 / 1), in every library's memory bank; the game plays it as a character
+    starts a slide (FUN_0012bc60, the record's +0x1e8);
+  * **h_1edc357e** `metal_door_1` (0.93 s, a heavy clunk; entry 10 / 25 / 1, streamed): e10, m08_a, m08_b, mp8, sdm_e10 and
+    sdm_m03 have it, **m03_c and e16 do not**;
+  * the pairs' knocks: SOLID_METAL with CONCRETE, DIRT, ROCK_*, SAND, STONE, PLANT the 0.31 s knocks (h_19a733f0, h_02ae624a,
+    h_0ba952dc twice); with HOLLOW_METAL and SOLID_METAL the clanks (h_f359847b, h_e850d5c1, h_e157e557); with the woods
+    short ones; RUBBER with everything (and metal with RUBBER) the 0.15 s bumps (h_1aa6b827, h_01afe99d, h_08a8d90b).
+    **DEFAULT, GRASS, MUD, BLUE_CRYSTAL, LEATHER, the buildings, the flesh materials and GLASS have none with SOLID_METAL**: a
+    hit on them is silent, the data's own, not the demo's (the logs say "has no sound"). **For the product owner's ear: a hummer's
+    body driven into the ground's DEFAULT, GRASS or MUD, or into a building's wall, makes no knock; only its tyres bump there.**
+
+#### What is the demo's own
+
+* **The engine** (invented, `Hum::engine`): while the player rides, a looping voice of h_1f936150 from the hummer's origin,
+  heard by its entry's distances (30 / 125: the ride's eye is 9.6 m away, so always at full), its class's slider and Master
+  (#508), fading in over `FADE_IN` 0.1 s (the Minigun's `SPIN_FADE`) and out over `FADE_OUT` 0.3 s. Its rev r (0..1) heads for
+  max(|speed along the front| / the pedal's top (`TOP_SPEED` 15 forward, `REVERSE_SPEED` 5 back), `REV_ON_SPOT` 0.3 x the push)
+  with an exponential lag of `REV_LAG` 0.3 s (the push: the throttle, or the brake at a stop, which reverses); its **playback
+  speed is 2^(0.8 r)** (`PITCH_OCTAVES`: the wave's own pitch at idle, 0.8 octave up at the top speed; set live with
+  `AudioSink::set_speed`, which resamples, pitch and tempo together) and its **volume the entry's 0.9 x (0.5 + 0.5 x
+  max(r, push))**. All these numbers are the ticket's guesses, to tune by ear.
+* **The skid** (invented): h_0ef0b208 played again every `SKID_REPEAT` 0.5 s (a little under its 0.75 s) at the wheel that works
+  its grip hardest, while the tyres do (`Squeal`, below), at a random pitch as the knock's and a volume of `SKID_GAIN` 6 x the level
+  (0.5 at the threshold to 1 at the limit). The wave is quiet (peak -16.3 dBFS, the engine's -3.0) and the ride's eye is 11 m from
+  the wheel, where the entry's rolloff leaves 0.375: 6 brings the wave's peak to 0.92 of full scale at the loudest and about a
+  third of that at the eye's distance. **The ticket asked for "a wheel's sideways speed over about 2 m/s"**; the demo's tyres
+  never slide that far (their grip holds a hard turn and a hard stop inside the friction circle: only the handbrake at speed
+  saturates it), so `Car::tyres` measures the work instead (`Squeal`): `side`, the turn's centripetal acceleration (speed along
+  the front x the turn about its up) over `GRIP` x gravity, with the outside wheel the sound is put at, and `brake`, the largest
+  share of its grip a wheel uses along its heading while the brake pedal (going forward) or the handbrake holds. A first version
+  took the tyres' sideways push, which also holds the hummer on a side slope and over a bump: sdm_e10's garage road gave 0.55 to
+  0.99 rolling straight. The turn's measure at 15 fps on flat ground (the test `the_tyres_work_hard_in_a_hard_turn_and_a_hard_stop`):
+  rolling straight and coasting 0; a full lock at the top speed 0.64, three quarters of a lock 0.48, half a lock 0.32; a full lock
+  at 12 m/s 0.50, at 8 m/s 0.32; a half brake from the top speed 0.21 along, a full brake 0.43, the handbrake with nobody
+  driving at speed 1.0. It squeals from `SIDE_FROM` 0.45 (to the loudest at `SIDE_FULL` 0.65) and `BRAKE_FROM` 0.35 (to
+  `BRAKE_FULL` 1.0), at 3 m/s or over (`SQUEAL_SPEED`). The place is the wheel of the measure that is further over its own
+  threshold (`squeal_place`; each measure keeps its wheel, `Squeal::side_at`, `brake_at`). The squeal's tail after the tyres stop is up to 0.75 s (a played wave isn't cut).
+  **No skid for `CRASH_QUIET` 0.5 s after a body knock the rule takes** (a body impact over 3 m/s, with a sound for it or not):
+  a wall's impact yaws the hummer and the kick reads as a hard turn, though the tyres hold (sdm_e10's half-lock run, 22 deg/s at
+  the top speed and 0.27 of the cornering, read 0.65 at 13.5 m/s the frame after a 5 m/s knock into DIRT, the hummer turning 53 deg/s,
+  and stayed over 36 deg/s for 0.3 s; the tester's wall crash, 12.97 m/s into CONCRETE, read 1.40 at 3.2 m/s). The window is the demo's own, invented.
+* **The doors** (invented): h_1edc357e once at the take-over and once at the player's own leave (`End::Button`: not at a hand-over,
+  the editor, a death or the hummer's wreck), at the driver's door (`Vehicle::driver_door`: the hull's door height and z, on
+  the driver's side), by the entry's distances (the ride's eye 9.6 m away is inside the 10 m minimum: full).
+* **The knocks** follow the rule above, with the demo's parts: the body is SOLID_METAL (the hummer's own collision surface is 196
+  triangles of it) and a tyre RUBBER, the pair taken as (the hummer, what it struck) by the other's id from the face's world
+  material (`Face::material`); v is the speed the strongest ball closed on its face **along the face's normal** (`Contact::vn0`;
+  the game takes the contact's whole relative speed, so a scrape along a wall isn't a knock here), counted from `IMPACT_MIN`
+  1 m/s so that rolling contact isn't a candidate; a **tyre's** is the speed an airborne wheel closes on the ground it finds;
+  `KNOCK_GAP` 0.25 s holds a hummer's body, and its tyres, to one knock in that time, in place of the game's cap of 16 effect
+  slots (a scrape or a bounce along a wall knocks at most four times a second); the game's return for busy slots comes before
+  its pick (0x16abe4-0x16abfe against 0x16ac5d), so the gap is looked at **before** the pick is drawn and a held knock draws
+  nothing (`take_knock`: the speed, the gap, then the pick and the pitch, the game's order); **a pair with no sound is the one place
+  the order differs**: the demo skips it before drawing anything, where the game spends the pick on it (every pair has an effect, so the
+  slot search is passed, and the pick at 0x16ac5d comes before the test of the id it gives, 0x16ac62-0x16ac66, which skips only the pitch
+  draw and the play); the pick is one draw of the
+  hummer sound's own random state (`Hum::random`: the game's LCG step from 0 at each map's start, as play_chatter.rs's `Lcg`, the
+  pick stirred as `GameRandom::stirred` does) and the pitch another, and so is a skid's pitch: **none of them is a draw of the
+  shots' `GameRandom`**, so a hummer's knocks and squeals move no shot's damage roll, effect seed or hit sound, and
+  `BF_STATE_LOG`'s `rnd` is what the shots alone make it (a first version drew from the shots' state: Verified, round 2). It plays through `WorldSound` at the contact
+  point (`play.rs` `play_sounds`: by the entry's distances from the listener, the pair's volume in place of the entry's, the
+  pitch as the speed 2^pitch, BF_MUTE).
+* **Quiet**: the engine, the knocks, the skids and the doors stop for a cutscene that has the world (`script::in_cutscene`,
+  which the level's end sets too), in the map editor's edit mode and after the player's death (the engine fades out; the
+  others are not made), and leaving the map ends the state (`end_play` -> `vehicle_sound::leave_map`; the voices go with the
+  map's entities). A rolling hummer after the leave is heard from the body's eye: `driving.hear()` is drained every frame,
+  and what the tyres and body make goes through the same positional path (the handbrake skid at the leave).
+
+#### Where the sounds are read from
+
+`Game::load_sounds_from(data_dir, donors, lang, ids)` (`bf/character.rs`) is the reusable helper (#562's chopper needs it too):
+it opens each donor level's archive (`<level>.tgz`'s `sounds-*` libraries and their `.mem`), attaches each library's language
+bank (`ml-sounds/<lang>/<library>-<lang>.tgz`, which holds the streamed waves) and keeps `SoundBank::subset(ids)`, merged into the
+map's bank for only the ids it lacks (`SoundBank::merge`): what the map has is left alone, and `Game::borrowed_sounds` says
+where each came from. `play_vehicle_sound::borrow` asks for the engine from e34, e40, e16 and the door from mp8, sdm_m03, sdm_e10, e10, in
+the order of what a read costs: a read unpacks the donor level's whole archive (`Archive::open` walks its gzip stream) and takes its
+language bank, so the order is by their sum, e34 13.2 MB (the archive 10.4 + the bank 2.8), e40 15.0 (11.4 + 3.6), e16 16.3 (9.5 + 6.8),
+and mp8 5.5 (5.4 + 0.05), sdm_m03 7.1 (7.1 + 0.03), sdm_e10 8.1 (8.0 + 0.1), e10 11.7 (8.2 + 3.5). It runs **at a map's load on a thread
+of its own with the map's `Game`**, when the map has a hummer (`load_map`), and nowhere else: a hummer comes from the level's objects
+(the map editor moves, copies and deletes them but adds none to a map that has none), so there is no later look, and no read of up
+to 30 MB inside a frame. The decoded waves are byte for byte the originals' (the dumps' hashes agree: Verified).
+
+#### Test hooks
+
+No new `BF_*` hook: the sound is driven by the ride's (`BF_TEST_VEHICLE_ENTER`, `BF_TEST_DRIVE`, `BF_TEST_VEHICLE_LEAVE`,
+`BF_TEST_MOVE_OBJECT`, above) and read from `BF_SOUND_LOG=1` (the engine's start with the level its wave was read from, its
+playback speed and volume every `LOG_EVERY` 0.5 s with the gain's product, each knock the rule takes or ignores with the pair it
+found, each skid with the two measures, each door, the engine's stop and its fade-out frame by frame, and play.rs's own line for
+each sound it plays with its distance from the listener). `BF_MUTE` skips the voices and leaves the lines.
+
+#### Verified
+
+**Nobody listened.** Every check below is a log or a frame: the runs are `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none BF_SOUND_LOG=1`
+(`BF_VEHICLE_LOG=1` where the ride's lines are wanted), `BF_CAPTURE` at 15 fps, the build of main's 3e520f8 with #639 (the baseline
+`bf_main/bf_play_3e520f8.exe`; round 1 was run against 30592cb). Whether the sounds suit the hummer is the product owner's ear's
+([sounds-and-test-hooks.md](sounds-and-test-hooks.md), "The hummer's sounds").
+* **The shots' random state is left alone (round 2)**: the listening recipe's drive with the body firing after it, on sdm_e10
+  (`BF_MAP=sdm_e10 BF_SOUND_LOG=1 BF_SHOT_LOG=1 BF_STATE_LOG=1 BF_STATE_ALL=1 BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6
+  BF_TEST_GOTO=14,-26,14,-26 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0
+  BF_TEST_DRIVE="1.5,1,0;4.0,1,-1;5.0,1,1;6.0,1,0;8.0,-1,0;11.0,0,0" BF_TEST_VEHICLE_LEAVE=14.0 BF_TEST_TRIGGER=15-17`, 285 frames:
+  eight skids and three knocks that played on the way, the leave at 14.0, the body's trigger held from 15 to 17 s), main's 3e520f8
+  against this build: **`rnd` is the same on all 376 state lines** (0 until the first shot at 15.20, then 11 values to a509a484 at
+  17.20), the 5 shot lines the same, all 456 other log lines the same (this build's 62 more are the hummer's own sound lines),
+  **285 pictures, 0 differ**, and `capture_diff.py state` lists only entity ids (its exit status 0). It repeats: a second run of
+  this build gave 285 pictures, 0 differ from the first and from main's. For contrast, round 1's build, which drew the knocks' and
+  skids' numbers from the shots' state, on the same recipe against 30592cb: `rnd` left main's at 4.07 s, the first skid (3c6ef35f),
+  247 of 376 state lines differed and 42 of 285 pictures, from frame 227 (the first shot, 15.2 s).
+* **The skid at a crash (round 2)**: the half-lock run (`BF_MAP=sdm_e10 BF_SOUND_LOG=1 BF_VEHICLE_LOG=1
+  BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6 BF_TEST_GOTO=14,-26,14,-26 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0
+  BF_TEST_DRIVE="1.5,1,0;4.0,1,-0.5"`, 195 frames): a half lock at the top speed turns 22 deg/s (the measure 0.27). The hummer
+  strikes the slope at 10.73 (a body knock, 5.07 m/s into DIRT), its turn goes to 52.6 deg/s and stays over 36 deg/s to 11.00 (33.5 at
+  11.13, 26.9 at 11.20), and the measure reads 0.65, 0.64, 0.63, 0.55, 0.46, 0.46 at 10.80 to 11.13. Round 1's build played a skid at
+  10.80 (13.5 m/s, turn 0.65, volume 5.95) with nothing steering; this build logs six "held: a body knock 0.07 s ago kicked it round
+  (CRASH_QUIET 0.5 s)" lines, 10.80 to 11.13 (0.07 to 0.40 s after), plays none, and none follows (the measure is under 0.45 from
+  11.20). The 12.12 m/s knock into SOLID_METAL at 7.20 on the same run has no skid either side. The tester's wall crash (12.97 m/s
+  into CONCRETE at 9.33 s, then a skid at 3.2 m/s with the measure 1.40) was another run, whose recipe wasn't available: it is the same
+  mechanism, and that run itself wasn't reproduced.
+* **The listening recipe's drive, the S-curve (round 2)** (`BF_MAP=sdm_e10 BF_SOUND_LOG=1 BF_VEHICLE_LOG=1
+  BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6 BF_TEST_GOTO=14,-26,14,-26 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0
+  BF_TEST_DRIVE="1.5,1,0;4.0,1,-1;5.0,1,1;6.0,1,0;8.0,-1,0;11.0,0,0" BF_TEST_VB=36,14.0`, 255 frames): the door at the take-over
+  (1.00); skids in the full left lock at 4.07 (13.0 m/s, turn 0.49) and 4.60 (14.3, 0.61) and in the full right lock at 5.33 (14.6,
+  0.49) and 5.87 (14.9, 0.63); the straight run from 6.0; a body knock at 6.67 on a metal thing at (41.2, 16.9, 31.8) (3.21 m/s,
+  SOLID_METAL on SOLID_METAL's f359847b, volume 0.21, and 6.65 m/s a frame later held by the gap); tyre knocks at 7.20 (4.48 m/s into
+  DIRT) and 7.47 (5.99); **one skid at 7.40** (12.6 m/s, turn 0.46, the measure just over its threshold: the hummer swings 37 deg/s
+  after its tyres land at 7.20, with nobody steering; the pipe's knock swung it 17 deg/s, gone by 6.9); skids in the full brake at
+  8.00, 8.53 and 9.07 (12.1, 8.0 and 4.2 m/s, brakes 0.49 to 0.51); the reverse pull after it; at rest by 14.0 at (42.95, 17.21, 42.83)
+  facing -157.9 degrees. **The A press at 14.0 is taken** ("t 14.13: the player leaves fv_hummer_0 after 13.13 s: A; the body comes
+  out on the driver's side at (45.35, 17.07, 42.36) ... 1 spots tried"), the door plays at (44.70, 18.36, 42.43) and the engine stops
+  and fades. The recipe's first form (the left lock alone, 4 s to 6 s) ended in sdm_e10's pond: the hummer at rest at y 14.5 under the
+  water at 15.22, and the A refused ("no clear ground at either door").
+* **The engine** (sdm_e10, `BF_MAP=sdm_e10 BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6 BF_TEST_GOTO=14,-26,14,-26 BF_TEST_GO_AT=100
+  BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_DRIVE="1.5,1,0;5.5,-1,0;7.6,0,0" BF_TEST_VEHICLE_LEAVE=9.0`, 165 frames): at the load "sound 1f936150: the
+  hummer's engine read from e34's libraries (the map's own lack it)"; at 1.00 the door and the loop start (rev 0.00, playback speed 1.000,
+  volume 0.45 x the fade-in), and the engine's line every 0.5 s follows the speed: 0.60 m/s (throttle 1.00) rev 0.06, speed 1.034, volume 0.90;
+  5.08 m/s 0.27, 1.161; 9.73 0.58, 1.380; 13.62 0.84, 1.596; 14.72 0.97, 1.716 (+0.78 octave). From the brake at 5.5 the volume drops with the rev
+  (11.88 m/s: 0.89, 1.640, 0.85; 3.35 m/s: 0.36, 1.221, 0.61), the brake held at a stop (the reverse pull) takes it up to 0.90 at -0.65 m/s, and
+  at rest it settles at rev 0.04, 1.021, 0.47 by 8.47. The leave at 9.00 logs the door at the driver's door and "stops (the hummer's engine, the
+  ride is over; fading out over 0.3 s)", then the fade, a line a frame: volume 0.35, 0.25, 0.15, 0.05, 0.00 of the 0.45 it stopped at.
+* **The skid**, none rolling straight: the run above from 1.53 to 5.5 s at every speed up to 14.7 m/s, and 6.0 to 8.0 s at the top speed in the
+  listening recipe, log no skid (the first build's force-based measure logged them on sdm_e10's slopes; the demo's `Squeal::side` is the turn's
+  now). In a hard stop (the brake at 5.5 from 14.7 m/s): skids at 5.53 (14.1 m/s, "turn 0.00 of the grip's cornering, brakes 0.39 of a wheel's
+  grip": level 0.53, volume 3.20, at the wheel 11.0 m from the eye, heard at 1.20), 6.07 (9.6 m/s, 0.43) and 6.60 (5.4 m/s, 0.43), none from
+  7.0 (under 3 m/s). In a hard turn (the same start, `BF_TEST_DRIVE="1.5,1,0;4.0,1,-1;6.0,1,0"`, 135 frames): 4.07 (13.0 m/s, turn 0.49), 4.60
+  (14.3, 0.61), 5.13 (14.7, 0.62), 5.67 (15.1, 0.65), louder as it tightens (volume 3.56 to 5.96, heard 1.17 to 2.06), and none from the straight at
+  6.0. The handbrake at a leave at speed (`"1.5,1,0"`, `BF_TEST_VEHICLE_LEAVE=4.0`): one at 4.00 (11.5 m/s, brakes 1.00, volume 6.00, heard at
+  1.58 from the body's camera 12.3 m off); a hand-over to Flint while rolling (m08_b, `BF_TEST_COMMAND="3.0:flint:0.1;6.0:tex:0.1"`): one at 3.67, 12.2
+  m from Flint: 1.66. Their volumes follow the entry's rolloff (11.0 m: 0.375 of what was asked, 11.5: 0.333, 12.2: 0.277, 12.3: 0.263). The hummer
+  stops in 0.6 s at the leave, so a rolling hummer far off isn't reachable: this is as far as a hummer's squeals go after a leave.
+* **The knocks**, the rule's: sdm_e10's garage partition (`BF_TEST_GOTO=47.2,-27.8,60,-27.8 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0`, `BF_TEST_DRIVE="1.5,<t>,0"`, 90
+  frames): full throttle meets it at 5.32 m/s (CONCRETE): "intensity 0.06, volume 0.26, pitch -0.155 oct: SOLID_METAL x CONCRETE's sound
+  19a733f0" and nothing more while it stays pressed against it under full throttle to the end of the run; throttle 0.5 at 3.96 m/s: intensity 0.03, volume 0.23; throttle 0.15 at
+  1.88 m/s: "none: 1.88 m/s is 3 or under (0x16a7f0)". The field's slope (`BF_TEST_MOVE_OBJECT=fv_hummer_0,0,88,-25,-85.4 BF_TEST_GOTO=80,-20,80,-20`, `"1.5,1,0"`, 150 frames):
+  the landing of the first drop a tyre knock at 3.66 m/s (RUBBER x DIRT's sound 1aa6b827, intensity 0.02, volume 0.22), the next frame's 6.09 m/s "held: the last was 0.07 s ago (KNOCK_GAP
+  0.25)", a body contact at 2.27 m/s "none", and the pipe at the top at 8.14 m/s (SOLID_METAL x SOLID_METAL's e850d5c1, intensity 0.14, volume 0.34, pitch -0.081). mp8's
+  `fv_hummer_2` down its ramp (`BF_MAP=mp8 BF_TEST_GO_AT=100 BF_TEST_GOTO=0,0,0,0 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_2 BF_TEST_DRIVE="1.5,1,0"`, 240 frames): 3.08 m/s (just over: intensity 0.00,
+  volume 0.20, SOLID_METAL x SOLID_METAL's f359847b), 2.93 m/s "none", 7.93 m/s into DEFAULT "SOLID_METAL x DEFAULT has no sound" (the data's), a tyre 6.83 and a body 6.11 m/s together at 4.07, then a
+  scrape of 1.1 to 2.6 m/s contacts for 1.7 s with no knock, a tyre at 4.69 m/s into HOLLOW_METAL (RUBBER's 01afe99d), and 9.20 m/s into HOLLOW_METAL at 6.53 (intensity 0.17, volume 0.37, e157e557).
+  The field's turn (`"1.5,1,0;4.0,1,-1;6.0,1,0"`) ends on the slope at x 100: 11.92 m/s into DIRT, intensity 0.24, volume 0.44, SOLID_METAL x DIRT's 19a733f0.
+* **The doors**: one at the take-over (t 1.00, played at 1.07, 9.6 m from the eye, volume 1.00 as the entry's) and one at the player's own leave on
+  sdm_e10 (9.00; 4.00 at speed), mp8 (3.53), e10, m08_a, m08_b, sdm_m03 (3.53), and, with the sound read from mp8, on m03_c (1.00, 3.53) and e16 (1.00, 3.53).
+  No door at a hand-over (m08_b above), the editor's takeover (below) or a death (`BF_TEST_DIE=2.0`: the engine stops at 2.00 and nothing plays).
+* **The sounds from another level**: "the hummer's engine read from e34's libraries" on sdm_e10, mp8, e10, m03_c, m08_a, m08_b and sdm_m03; none on e16, which has it ("looping
+  (the hummer's engine, fv_hummer_0): BF_MUTE", no "read from"), and "the hummer's door read from mp8's libraries" on m03_c and e16 only. `BF_DUMP_SOUND_IDS=<dir>:1f936150,1edc357e,0ef0b208`
+  on sdm_e10, e34, m03_c, mp8, e16 and m08_b gives WAVs with the same SHA-256 for each id (the engine 4.00 s, the door 0.93 s, the skid 0.75 s, 22050 Hz mono): what is read from another
+  level is what that level plays. The unit tests in `bf/character.rs` (`donor_sound_tests`) check the same on the real archives: the engine's entry (30 / 125 / 0.9), the door's (10 / 25 / 1),
+  m03_c and e16 without a door and m03_c's from mp8.
+* **Quiet**: a cutscene (`BF_MAP=m08_b BF_SCRIPT=m08_b_boss_cam,2.5 BF_SCRIPT_LOG=1 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0 BF_TEST_VB=36,3.6 BF_TEST_DRIVE="1.5,1,0;3.0,-1,0"
+  BF_TEST_VEHICLE_LEAVE=4.0`, 100 frames): the cutscene bit at 2.53, the engine "stops (the hummer's engine, the world is quiet ...)" at 2.60 and fades (0.90 to 0 in 0.3 s), and the hummer coasts to rest
+  by 5.47 (no input in a cutscene: the drive's 3.0 step isn't taken) with no engine, skid or knock line after the fade; the A presses at 3.6 and 4.0 are refused ("A pressed during a cutscene: nothing"), so no door plays either. The map editor (`--test`, sdm_e10, the "map editor moves a rolling hummer"
+  recipe above, 105 frames): the editor takes the ride at 3.20 with the hummer at 9.7 m/s, the engine stops and fades, and no door and no handbrake skid is made (a leave at speed outside the
+  editor, the 4.00 one above, makes both). A slider (`BF_TEST_SETTINGS="sound_effects=0.5@2;master=0.5@4"`): the engine's line reads "own 0.90 x sound_effects 1.00 x master 1.00 = gain 0.90" before 2, "sound_effects 0.50 = gain 0.45" after and "master 0.50 = gain 0.22"
+  after 4; the skid's "own 3.20 x sound_effects 0.50 x master 0.50 = gain 0.80". The pause menu pauses every `AudioSink`, the engine's too (play_pause_menu.rs `hold`; not run with a ride).
+  Leaving the map (`end_play`) forgets the state and the voices are among the entities it despawns (read, not run).
+* **No change where nothing is driven**, against main's 3e520f8 (round 1 against 30592cb: the same), `capture_diff.py frames`: e34 standing (`BF_TEST_GOTO=-31.86,14.77,-31.86,14.77 BF_TEST_GO_AT=100`, 75 pictures), the tutorial
+  (`BF_TEST_GOTO=44,91,34.4,94.3 BF_TEST_PANEL=a,1 BF_TEST_HEALTH=5000`, 90), sdm_e34 (the start, 75), sdm_e10 with the body away from the hummer (`BF_TEST_GOTO=47.2,10,47.2,10 BF_TEST_GO_AT=100`, 60), a ride
+  in and out without driving (`BF_TEST_GOTO=47.2,-27.8,60,-27.8 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_VEHICLE_LEAVE=3.0`, 75) and the engine recipe above (165, with the drive, the brake and the leave): **0 differ in
+  each**, so the driving itself is unchanged by the new notes. Their logs (`BF_SOUND_LOG=1`, the timestamps, the screenshots' paths and the lines that print a hash map's keys left out) are main's line for line on e34 (150 lines), the tutorial (52) and sdm_e34 (56);
+  on sdm_e10 the only added lines are this ticket's own: the borrow's one at the load (the far run, 1 line), and with a ride the door, the engine, the knocks and the skids (16 lines in and out, 33 in the drive).
+  **Captures repeat** (#240): the fire recipe above three times on this build (two before and one after the last edit), 285 pictures each, 0 differ among them and from main's.
+* **The schedules**: `BF_SCHEDULE_DUMP=1` on sdm_e34, main's 3e520f8 against this build (re-run in round 2: 689 lines and 690), every schedule's systems in the same order and nothing added anywhere but `VehicleUpdate`'s, which gains
+  `bf_play::vehicle_sound::hum` after `hud_line` (the one line the sorted dumps differ by, "SCHED VehicleUpdate 6 bf_play::vehicle_sound::hum"); nothing new in `Update`, `OnEnter` or `OnExit(Playing)`, no `in_set` or ordering on an existing system.
+* **Tests and build**: `cargo build --bins` with no warnings; `cargo test --lib --bins` (round 2, after main's 3e520f8 was merged in): the library 161 tests (160 passed, 1 ignored, the one that was already), `bf_play` 1000 (999 passed, 1 ignored, the same), none failed. The tests this ticket added: `bf/audio.rs` 2 (the pair found by its own id and kept in file order; the real pairs are the ticket's), `bf/character.rs` 2 (`donor_sound_tests`: the engine's and the door's entries read from another level's archives, the door from mp8 for m03_c), `play_driving.rs` 2 (the impacts are found where the speeds are; the tyres work hard in a hard turn and a hard stop), `play_vehicle_sound.rs` 9 (the rule, the pitch and the pick, the rev, its lag, the squeal's level, its place by the measure further over its threshold, a knock's draws in the game's order, the crash's hold, the materials' names).
+
+#### Guessed, not done, found
+
+* **Guessed**: every number of the engine, the skid and the doors ("What is the demo's own"); that the squeal's measures (the turn's share of the grip's cornering, the share of a wheel's grip along the heading
+  under the brakes) mark "a hard turn" and "a hard stop" where they do; the skid's gain (6) and repeat and its quiet for `CRASH_QUIET` 0.5 s after a body knock (fitted to one run, the half-lock's: the kick read over the threshold for 0.4 s); the knock's `IMPACT_MIN` 1 m/s and `KNOCK_GAP` 0.25 s; that the body is SOLID_METAL and a tyre RUBBER
+  for the pairs; and the data's pairs over the game's likely slip. **Nobody has listened**: whether the loop passes for an engine, and whether the squeal is loud enough over it, is the product owner's.
+* **Not done**: the engine's subwoofer send (the entry's h_fc07a71a 0.1, 0x181c40: the demo's output is stereo); stereo placement (the sounds are gain by distance only, as the game's other positional ones here);
+  the pair's `collide_puff` effect; a rolling or wind noise, a horn, a gear change; a squeal's tail after the tyres let go (up to 0.75 s: a played wave isn't cut); another hummer than the ridden one makes
+  no engine (none is driven but the player's: Vehicles 6's AI would need a voice each); a scrape along a wall (the body's contacts under `IMPACT_MIN`) makes no sound; the chopper's engine (#562) takes the
+  same loop and `Game::load_sounds_from`.
+* **Found**: (1) the pair lookup slip above would be settled by one live read in xemu (a world-material record's +0x214 + 0x18 x k): no ticket. (2) DEFAULT, GRASS, MUD, the buildings and the flesh
+  materials have no sound with SOLID_METAL in the data, so a hummer's body on them is silent (a hit into DEFAULT, 7.93 m/s on mp8); a tyre bumps on all of them. (3) The listening recipe's first form (a left lock alone, 4 s to 6 s) ended in sdm_e10's pond, so the A was refused there ("no clear ground at either
+  door ... 10 spots tried" on each side, the hummer at rest at (80.0, 14.5, 9.5), under the water at 15.22): the exit rule's own, Vehicles 2's, on a hummer left in water; the recipe now has the S-curve and rests on dry ground, where the A is taken (Verified, round 2).
+  (4) A squeal can still chirp from a yaw swing that isn't a body knock's: 7.40 in the S-curve (the measure 0.46, just over `SIDE_FROM` 0.45, after the tyres landed from a bump). The measure reads the hummer's whole turn, not only
+  the steering, so uneven ground makes it too, and so would a crash's kick that outlasted the 0.5 s (the half-lock's lasted 0.4 s): left for the product owner's ear.

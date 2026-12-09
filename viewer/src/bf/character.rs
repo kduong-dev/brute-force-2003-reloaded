@@ -394,6 +394,10 @@ pub struct Game {
     /// and Tex list none (x1)
     pub character_damage_factors: HashMap<String, Vec<(i64, f32)>>,
     pub sounds: SoundBank,
+    /// the sounds this bank holds that another level's library supplies (`load_sounds_from`, #639): each
+    /// sound id with the level it was read from, in the order they were read. Empty on a map that
+    /// needed none.
+    pub borrowed_sounds: Vec<(u32, String)>,
     /// world materials (surface sound sets) of the loaded level
     pub surfaces: Vec<Surface>,
     /// English string table (iD hash -> text)
@@ -1829,7 +1833,7 @@ pub const IG_DNA_CANNISTER: i64 = 9;
 /// factors (h_049350bb .. h_e12e7b9d: 0.1 1 0.4 0.4 0.1 on every liquid but chloride) the game
 /// reads four here; h_ee656831 (0.4) isn't placed. todo/146-liquids leads §1-§3, §5;
 /// todo/5-liquid-sounds leads §1.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct LiquidType {
     /// liquid-type, the LT_ names (0x3be754): 0 ocean water (e40), 1 swamp water (sdm_e10's pond,
     /// the e40 pools), 2 lava (sdm_e13, the tutorial), 3 toxic waste (m09, m14), 4 sludge
@@ -2014,6 +2018,7 @@ impl Game {
             character_hitpoints: HashMap::new(),
             character_damage_factors: HashMap::new(),
             sounds: SoundBank::default(),
+            borrowed_sounds: vec![],
             surfaces: vec![],
             strings: HashMap::new(),
             weapons: HashMap::new(),
@@ -2545,25 +2550,7 @@ impl Game {
                     self.follow_camera_fovs.entry(name).or_insert(fov);
                 }
             }
-            // liquid types: <h_fa2f5452><.. liquid-type=K h_06f6a40d=D..><base ..><base name=T/>
-            for t in root.children_named(H_LIQUIDS).flat_map(|l| l.children.iter()) {
-                let name = hash_of(t.child(h("base")).and_then(|b| b.child(h("base"))).and_then(|b| b.attr(h("name"))));
-                let f = |k: u32| t.attr(k).and_then(|v| v.as_f32()).unwrap_or(0.0);
-                if name != 0 {
-                    let effect = |k: u32| hash_of(t.attr(k)).ne(&h("")).then(|| hash_of(t.attr(k))).unwrap_or(0);
-                    let sound = |k: u32| hash_of(t.child(k).and_then(|s| s.attr(h("sound-id"))));
-                    self.liquids.entry(name).or_insert(LiquidType {
-                        kind: t.attr(h("liquid-type")).and_then(|v| v.ints().first().copied()).unwrap_or(0),
-                        damage: [f(0x06F6_A40D), f(0xEBA6_9D33), f(0xE048_9EA0)],
-                        effects: [effect(0x08F6_CD94), effect(0xE479_1ABC), effect(0x07AB_4143), effect(0xF458_DACA)],
-                        sounds: [sound(0xE259_380A), sound(0x0ED2_1145), sound(0x0C46_DFF8), sound(0xED05_5BCE)],
-                        big_radius: t.attr(0xE12E_7B9D).and_then(|v| v.as_f32()).unwrap_or(0.1),
-                        splash_speed: t.attr(0x1F6D_E6F9).and_then(|v| v.as_f32()).unwrap_or(0.4),
-                        ring_distance: t.attr(0x0493_50BB).and_then(|v| v.as_f32()).unwrap_or(0.1),
-                        ring_scale: t.attr(0xFD22_997D).and_then(|v| v.as_f32().or(v.as_i64().map(|i| i as f32))).unwrap_or(1.0),
-                    });
-                }
-            }
+            self.add_liquid_types(&root);
             self.add_effect_types(&root);
             self.add_object_types(&root, None);
             // turret types: <turret><h_e275fb80 alignment-type ..> (see `turret::TurretType`)
@@ -2690,6 +2677,30 @@ impl Game {
                 display: hash_of(t.attr(H_DISPLAY_NAME)).ne(&h("")).then(|| hash_of(t.attr(H_DISPLAY_NAME))).unwrap_or(0),
                 award: super::character_type::Award::of(t),
             });
+        }
+    }
+
+    /// An objecttypes file's liquid types (first loaded wins): `liquids`, each
+    /// `<h_fa2f5452><.. liquid-type=K h_06f6a40d=D ..><base ..><base name=T/>` (`LiquidType`'s
+    /// attributes). Also what the map editor's pools read from each level (liquids.rs, #186).
+    pub(crate) fn add_liquid_types(&mut self, root: &Element) {
+        for t in root.children_named(H_LIQUIDS).flat_map(|l| l.children.iter()) {
+            let name = hash_of(t.child(h("base")).and_then(|b| b.child(h("base"))).and_then(|b| b.attr(h("name"))));
+            let f = |k: u32| t.attr(k).and_then(|v| v.as_f32()).unwrap_or(0.0);
+            if name != 0 {
+                let effect = |k: u32| hash_of(t.attr(k)).ne(&h("")).then(|| hash_of(t.attr(k))).unwrap_or(0);
+                let sound = |k: u32| hash_of(t.child(k).and_then(|s| s.attr(h("sound-id"))));
+                self.liquids.entry(name).or_insert(LiquidType {
+                    kind: t.attr(h("liquid-type")).and_then(|v| v.ints().first().copied()).unwrap_or(0),
+                    damage: [f(0x06F6_A40D), f(0xEBA6_9D33), f(0xE048_9EA0)],
+                    effects: [effect(0x08F6_CD94), effect(0xE479_1ABC), effect(0x07AB_4143), effect(0xF458_DACA)],
+                    sounds: [sound(0xE259_380A), sound(0x0ED2_1145), sound(0x0C46_DFF8), sound(0xED05_5BCE)],
+                    big_radius: t.attr(0xE12E_7B9D).and_then(|v| v.as_f32()).unwrap_or(0.1),
+                    splash_speed: t.attr(0x1F6D_E6F9).and_then(|v| v.as_f32()).unwrap_or(0.4),
+                    ring_distance: t.attr(0x0493_50BB).and_then(|v| v.as_f32()).unwrap_or(0.1),
+                    ring_scale: t.attr(0xFD22_997D).and_then(|v| v.as_f32().or(v.as_i64().map(|i| i as f32))).unwrap_or(1.0),
+                });
+            }
         }
     }
 
@@ -3275,6 +3286,62 @@ impl Game {
             bank.add(audio::library_of(&n), &root, Arc::new(ar.get(&n.replace(".xmb", ".mem")).unwrap_or(&[]).to_vec()));
         }
         Ok(bank)
+    }
+
+    /// The sounds `ids` of another level's libraries, as playable sounds of a bank of their own (#639; what a
+    /// sound the played level's library lacks needs, e.g. the hummer's engine loop h_1f936150, which only
+    /// e16, e34 and e40 define, and the escape chopper's, #562). Reads `data_dir`'s `<level>.tgz` for its
+    /// `sounds-*.xmb` and `.mem` and, for the streamed sounds (resource-type 1: loops and the door and gate
+    /// sounds), the language wave bank of each library it has (`ml-sounds/<lang>/<library>-<lang>.tgz`,
+    /// `load_bank_streams`' way); then `SoundBank::subset` keeps only those of `ids` it can play, each with
+    /// its library entry (its Type and its falloff, max distance and volume) and a copy of its bytes, so
+    /// the language bank (megabytes) isn't kept. Needs no `Game`: `schemas` is a copy of `Game::schemas`,
+    /// so it can run on a thread. Err for an archive that isn't there; an `ids` it holds none of is an
+    /// empty bank, not an error.
+    pub fn sound_bank_from(schemas: &SchemaSet, data_dir: &Path, level: &str, lang: &str, ids: &HashSet<u32>) -> Result<SoundBank, String> {
+        let ar = Archive::open(&data_dir.join(format!("{level}.tgz")), |n| n.starts_with("sounds-"))?;
+        let mut bank = SoundBank::default();
+        for n in ar.find("sounds-", ".xmb") {
+            let Some(d) = ar.get(&n) else { continue };
+            let root = bxml::parse(d, schemas).map_err(|e| format!("{n}: {e}"))?;
+            let library = audio::library_of(&n);
+            bank.add(library, &root, Arc::new(ar.get(&n.replace(".xmb", ".mem")).unwrap_or(&[]).to_vec()));
+            // (the library's streamed files attach to its own language bank, right after it is added: `SoundBank::add`
+            // keeps only the last library's)
+            let path = data_dir.join("ml-sounds").join(lang).join(format!("{library}-{lang}.tgz"));
+            let Ok(waves) = Archive::open(&path, |x| x.ends_with(".xwb")) else { continue };
+            for x in waves.find("", ".xwb") {
+                if let Some(w) = waves.get(&x) {
+                    bank.add_stream(Arc::new(w.to_vec()));
+                }
+            }
+        }
+        Ok(bank.subset(ids))
+    }
+
+    /// The sounds `ids` that this game's sound bank can't play yet, taken from the first of `donors` (level
+    /// archive names, tried in this order) whose libraries have them (`sound_bank_from`), added to it as
+    /// `SoundBank::merge` does and noted in `borrowed_sounds`. The played level's own library always wins:
+    /// a sound it holds is left as it is. Ids no donor has stay missing. Returns each id it found with the
+    /// level it came from; a donor whose archive can't be read is skipped (the next is tried).
+    pub fn load_sounds_from(&mut self, data_dir: &Path, donors: &[&str], lang: &str, ids: &[u32]) -> Vec<(u32, String)> {
+        let mut found = vec![];
+        let mut missing: HashSet<u32> = ids.iter().copied().filter(|&id| !self.sounds.has(id)).collect();
+        for donor in donors {
+            if missing.is_empty() {
+                break;
+            }
+            let Ok(bank) = Self::sound_bank_from(&self.schemas, data_dir, donor, lang, &missing) else { continue };
+            self.sounds.merge(&bank, &missing);
+            for id in ids {
+                if missing.contains(id) && self.sounds.has(*id) {
+                    missing.remove(id);
+                    found.push((*id, donor.to_string()));
+                }
+            }
+        }
+        self.borrowed_sounds.extend(found.iter().cloned());
+        found
     }
 
     /// A level's level file (levels-<level>.xmb) alone, read with `schemas` (see
@@ -4252,6 +4319,90 @@ mod load_order_tests {
         assert_eq!(by("shared"), Some(("played".to_string(), 1.0)));
         assert_eq!(by("own"), Some(("played".to_string(), 3.0)));
         assert_eq!(by("theirs"), Some(("other".to_string(), 4.0)));
+    }
+}
+
+/// Sounds read from another level's libraries (`Game::sound_bank_from`, `Game::load_sounds_from`, #639): the hummer's
+/// engine loop h_1f936150 (its wave goes by `seismic_long_mono` in the bank; streamed; defined in e16, e34 and e40 only) and its door h_1edc357e
+/// (metal_door_1, streamed; in e10, m08_a, m08_b, mp8, sdm_e10, sdm_m03 and others, not in m03_c or e16), as the ticket lists
+/// them. Skipped without the game's data (BF_DATA_DIR, else ../Brute Force/data).
+#[cfg(test)]
+mod donor_sound_tests {
+    use super::*;
+
+    /// The hummer's engine loop, h_1f936150 (the ticket's table): its wave goes by `seismic_long_mono` in the bank, which is only its label,
+    /// not where the id comes from (that name hashes to h_fba42722).
+    const ENGINE: u32 = 0x1F93_6150;
+    /// The hummer's door, `metal_door_1` (h_1edc357e, by hashing).
+    const DOOR: u32 = 0x1EDC_357E;
+
+    /// The data folder and common's schemas, if the data is there.
+    fn data() -> Option<(PathBuf, SchemaSet)> {
+        let dir = std::env::var_os("BF_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("../Brute Force/data"));
+        let common = Archive::open(&dir.join("common.tgz"), |n| n.ends_with(".xsb")).ok()?;
+        let mut schemas = SchemaSet::default();
+        for n in common.find("", ".xsb") {
+            schemas.add(common.get(&n)?).ok()?;
+        }
+        Some((dir, schemas))
+    }
+
+    /// The engine comes out of e34's archive and its language bank alone, as the entry says (falloff 30, max distance 125, volume
+    /// 0.9, Type h_... of a streamed sound), a 22050 Hz mono wave of whole 64-sample blocks about 4.01 s long; the door out of
+    /// e10's (0.93 s, 10 / 25 / 1); an id no library of the archive has makes an empty bank, and e10, m03_c and e16 lack
+    /// the sounds the ticket says.
+    #[test]
+    fn a_level_gives_the_sounds_asked_of_it_and_nothing_else() {
+        let Some((dir, schemas)) = data() else { return };
+        let ask = |level: &str, ids: &[u32]| Game::sound_bank_from(&schemas, &dir, level, "en", &ids.iter().copied().collect()).unwrap();
+        let e34 = ask("e34", &[ENGINE, DOOR, 0x1234_5678]);
+        assert_eq!(e34.ids().into_iter().filter(|&id| id == ENGINE || id == DOOR || id == 0x1234_5678).collect::<Vec<_>>().len(), e34.ids().len(), "only what was asked");
+        assert!(e34.has(ENGINE) && !e34.has(0x1234_5678));
+        let p = e34.params(ENGINE).expect("the engine's entry");
+        assert_eq!((p.min_distance, p.max_distance, p.volume), (30.0, 125.0, 0.9));
+        let (rate, pcm) = e34.pcm(ENGINE).expect("a mono ADPCM wave");
+        assert_eq!(rate, 22050);
+        assert_eq!(pcm.len() % 64, 0);
+        assert!((pcm.len() as f32 / rate as f32 - 4.01).abs() < 0.02, "{} s", pcm.len() as f32 / rate as f32);
+        let e10 = ask("e10", &[ENGINE, DOOR]);
+        assert!(!e10.has(ENGINE) && e10.has(DOOR), "e10 has the door and not the engine");
+        let p = e10.params(DOOR).unwrap();
+        assert_eq!((p.min_distance, p.max_distance, p.volume), (10.0, 25.0, 1.0));
+        let (rate, pcm) = e10.pcm(DOOR).expect("the door's wave");
+        assert!((pcm.len() as f32 / rate as f32 - 0.93).abs() < 0.02, "{} s", pcm.len() as f32 / rate as f32);
+        for level in ["m03_c", "e16"] {
+            assert!(!ask(level, &[DOOR]).has(DOOR), "{level} has no door sound");
+        }
+        assert!(ask("e16", &[ENGINE]).has(ENGINE) && ask("e40", &[ENGINE]).has(ENGINE));
+        assert!(Game::sound_bank_from(&schemas, &dir, "no_such_level", "en", &[ENGINE].into_iter().collect()).is_err());
+    }
+
+    /// A game with e10's sounds loaded takes the engine from the first donor that has it (e34, listed after one that hasn't),
+    /// leaves its own door alone and notes what it borrowed; m03_c, which has no door, takes it from the first donor
+    /// that has one; a sound no donor has stays missing, and asking again borrows nothing.
+    #[test]
+    fn a_game_borrows_what_its_own_libraries_lack() {
+        let Some((dir, schemas)) = data() else { return };
+        let mut game = Game::empty(schemas);
+        // (as `load_map` has them: the level's library, then its language bank for the streamed sounds)
+        game.load_extra_sounds(&dir, "e10").unwrap();
+        game.load_level_streams(&dir, "e10", "en").unwrap();
+        let (own_door, own_engine) = (game.sounds.has(DOOR), game.sounds.has(ENGINE));
+        assert!(own_door && !own_engine);
+        let found = game.load_sounds_from(&dir, &["e10", "e34", "e40"], "en", &[ENGINE, DOOR, 0x1234_5678]);
+        assert_eq!(found, vec![(ENGINE, "e34".to_string())]);
+        assert!(game.sounds.has(ENGINE) && game.sounds.params(ENGINE).map(|p| p.max_distance) == Some(125.0));
+        assert_eq!(game.borrowed_sounds, found);
+        assert!(!game.sounds.has(0x1234_5678));
+        assert!(game.load_sounds_from(&dir, &["e34"], "en", &[ENGINE]).is_empty());
+        // (m03_c: no door of its own)
+        let mut game = Game::empty(game.schemas.clone());
+        game.load_extra_sounds(&dir, "m03_c").unwrap();
+        game.load_level_streams(&dir, "m03_c", "en").unwrap();
+        assert!(!game.sounds.has(DOOR));
+        let found = game.load_sounds_from(&dir, &["e16", "mp8", "e10"], "en", &[DOOR]);
+        assert_eq!(found, vec![(DOOR, "mp8".to_string())]);
+        assert!(game.sounds.has(DOOR));
     }
 }
 

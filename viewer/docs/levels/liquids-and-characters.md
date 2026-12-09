@@ -5,7 +5,9 @@
   `h_04366a6a` (`water-lava-flow-object`) whose collision is a closed volume under its surface
   (sdm_e13's lava a box from 12.94 to 23.89 m; sdm_e10's pond and the e40 ocean 40- and
   420-triangle volumes): the game makes it a phantom (FUN_002218e0), so it's left out of the floor
-  and walls here, and characters wade and sink to the bed. No movement code reads it: no
+  and walls here, and characters wade and sink to the bed (where it is now: one the map editor's
+  selection has moved is read from its copy there, `Arena::liquid_tris`, #625,
+  [maps/moving-objects.md](../maps/moving-objects.md)). No movement code reads it: no
   slowdown, swimming, drowning or tint under it (todo/146-liquids leads §4). A liquid's type
   (objecttypes `<h_fa2f5452>`, `water-lava-flow`, loaded by FUN_00193420) gives its kind
   (`liquid-type`, the LT_ names at 0x3be754) and three damage values (`LiquidType::damage`):
@@ -90,6 +92,11 @@
     one's top at 14.40 m, its bottom at 3.45 m) in a pit whose walls are steeper than a floor
     (maps.md, "Collision": steep ground with no floor under it, #264).
   * The AI keeps out of the liquids that burn (#1): squad.md, "Liquids that burn".
+  * The map editor's pools (#186, [editor.md](../editor.md), "Pools") are liquids of the same
+    kind in the flat test map's arena: each a closed volume of one body (`Arena::set_pools`,
+    `PoolVolume`) of a level's liquid type, read by these same queries, so a character wades,
+    burns, splashes and rings in one as in a level's (a hit of 18 for each part going into a
+    lava pool on the flat map, as the tutorial's pit gives).
   * Test hooks: `BF_LIQUID_LOG=1` prints each character's parts in a liquid as their count
     changes, each entry hit, a death, the hit points each second in one, and a wingman waiting at
     the shore of one (#1); `BF_TEST_WALK=1`

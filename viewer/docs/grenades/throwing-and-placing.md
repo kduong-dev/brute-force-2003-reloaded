@@ -88,6 +88,42 @@
     (resting near where it came down), not from the data: the game's is its physics material's,
     not traced (#161 leaves the bounces and the roll out). Bounces are
   silent; the trail keeps puffing where it lies until the blast.
+  * **It meets the terrain's side (#194).** Its floor is the highest one under its height before
+    the step (`floor_y`), so terrain rising over that height within one step wasn't a floor to it,
+    and a grenade thrown at a slope steeper than its flight flew on inside the hill and came down
+    beyond it (the map editor's sculpted hills, up to 65 degrees and past them: [editor.md](../editor.md),
+    "The ground"). Now a step from over the terrain (at its own place) to under it (at the new place,
+    the terrain there higher than where it was) is met where it crosses: put where the shots' ray
+    along the step meets the terrain (`Arena::ray_normal`; a placed object's face before it, if one
+    is), its radius off it along the face's normal, and bounced off as off the floor along that normal
+    (0.35 of the speed into it back out, 0.3 of the speed along it kept, none back out under 0.4 m/s;
+    a Roller hops off with that normal). A step that doesn't cross the terrain, one under the terrain
+    already (a level's tunnel), one onto terrain no higher than it was, and the flat floor are as
+    before (play_grenade.rs `into_terrain`; the game's grenade is an Ipion body, which meets the
+    terrain from any side). Checked on a 12 m hill on the flat floor (`--edit BF_MAP=flat
+    BF_EDITOR_TOOL=0.3,ground BF_EDITOR_GROUND="0.5,falloff,1;0.5,radius,10;0.5,strength,8;0.6,hold,0,-20,1.0"
+    BF_TEST_PLAY=2.2,start BF_TEST_GOTO=0,-2,0,-2 BF_CAMERA_PITCH=-0.05 BF_TEST_THROW=3.5,0.5
+    BF_GRENADE_LOG=1`): the Frag "down 0.47 s after leaving the hand, 12.3 m from the thrower" on the
+    hill's face, back down its foot and off at (-0.87, -0.77, -11.22), 0.28 m up the foot; before, it came
+    down 29.2 m out behind the hill. The level captures with the editor off (tutorial, sdm_e34, e34, the
+    flat floor with a throw) are the same as main's, picture for picture.
+  * **On every level too.** The levels' terrain is a height field as the editor's ground is, and a throw into
+    a face steeper than the grenade's flight went through it there as well: before this, a Frag thrown at a
+    pit's wall, a rock or a canyon's side flew on inside the terrain and came down 50 to 99 m away beyond it
+    (the review's tester: the tutorial's lava pit, sdm_e34's rock, e34's walls). Now it meets the face and
+    comes down on it or at its foot. Ordinary throws, onto a floor short of any wall, are as before (the captures
+    above). The same throw on each (`BF_TEST_GOTO` at the place and its goal the same, so facing -z;
+    `BF_TEST_THROW=1.0,0.6 BF_CAMERA_PITCH=0.1 BF_GRENADE_LOG=1`; main's 3e520f8 build against #194's):
+
+    | Level, from | main's 3e520f8 | now |
+    |---|---|---|
+    | tutorial, the east lava pit's north rim (46.26, -25.92) | down 1.87 s after the hand, 45.8 m out; its blast at (45.98, 15.30, -77.39), 51.5 m away behind the pit's far wall | down 0.67 s after, 17.9 m out; its blast at (53.05, 13.62, -37.67), in the pit at the wall's foot |
+    | sdm_e34, (-44.4, 15.5) | down 3.53 s after, 84.3 m out; its blast at (-44.68, 1.62, -78.92), 94.4 m away beyond the rock | down 1.00 s after, 24.7 m out; its blast on the rock at (-36.34, 30.40, -7.44) |
+    | e34, its start (-83.39, -82.79) (`BF_SCRIPT=off BF_TEST_GRENADE_TYPE=Frag`) | down 3.40 s after, 81.3 m out; its blast at (-83.61, 0.95, -174.21), 91.4 m away beyond the canyon's side | down 0.80 s after, 21.1 m out; its blast on the canyon's side at (-92.39, 28.01, -102.31) |
+
+    The game's grenade meets the terrain from any side (an Ipion body), so this is nearer the game on the
+    levels too; where it comes to rest after meeting a face (its bounces off it) is the demo's, as its bounces
+    off a floor are (#161).
 * **Placing** (Roller, Sentry): the press drops the count and plays the event sound; the
   stance's `Sc_w1/w2_place_hi` clip takes it in hand at its reach event (0.23-0.47 s over the
   squad's clips: the recordings' "in hand 0.38-0.47 s", input to picture, so ~0.2-0.3 s in the

@@ -349,8 +349,8 @@ impl Vehicle {
     }
 
     /// Where it is now: the arena's place for it if it is movable and has been moved (BF_TEST_MOVE_OBJECT, #553, and the map
-    /// editor's selection, #187, which `Usables::has` lets move a hummer; driving it, play_driving.rs, #555), else where the level
-    /// puts it.
+    /// editor's selection, #187, whose `Usables::level_moved` passes a hummer's usable by, #624, as it's measured from here;
+    /// driving it, play_driving.rs, #555), else where the level puts it.
     pub fn place(&self) -> Mat4 {
         world::arena().and_then(|a| a.moving_place(self.object as u32)).unwrap_or(self.rest)
     }
@@ -405,6 +405,12 @@ impl Vehicle {
         let (point, across) = self.approach(place, at);
         let across = across * if held { KEEP } else { 1.0 };
         (across <= REACH && (point.y - at.y).abs() <= HEIGHT).then_some(point)
+    }
+
+    /// The driver's door in the world (#639, where the sound's door clunk plays): on the driver's flank of the hull (`Side::Driver`: its
+    /// left, the demo's guess) at the doors' centre along it (`door_z`) and the door's height (`DOOR_UP`), the hummer at `place`.
+    pub fn driver_door(&self, place: Mat4) -> Vec3 {
+        place.transform_point3(Vec3::new(self.hull.lo.x, self.hull.lo.y + DOOR_UP, self.door_z))
     }
 
     /// Whether the line from the door's point to the character at `at` is clear of the level: the hummer's own collision is
@@ -540,6 +546,8 @@ pub(super) struct Session {
     /// it was left with the body set down beside the hummer (`leave` with an exit: A, or a wreck with ground at a door), so the view
     /// blends back into the body's follow camera (play_vehicle_camera.rs `blend_back`); the other ends cut, as a hand-over does
     pub to_body: bool,
+    /// what ended it, once `ending` (`leave`): the sound's door clunk is for the player's own leave (play_vehicle_sound.rs, #639)
+    pub end: Option<End>,
 }
 
 /// The player's ride (`Session`): None while the player is on foot; and the hooks' state.
@@ -556,6 +564,12 @@ impl VehicleControl {
     /// The hummer the player is in while a ride runs and hasn't been left (`Session::ending`): what play_driving.rs drives (#555).
     pub fn riding(&self) -> Option<&Vehicle> {
         self.session.as_ref().filter(|s| !s.ending).map(|s| &s.vehicle)
+    }
+
+    /// The hummer a ride was left in this frame and what ended it (`Session::end`), until `control` drops the session next frame:
+    /// what the sound's leave is told by (play_vehicle_sound.rs, #639).
+    pub fn ended(&self) -> Option<(&Vehicle, End)> {
+        self.session.as_ref().filter(|s| s.ending).and_then(|s| s.end.map(|e| (&s.vehicle, e)))
     }
 }
 
@@ -632,9 +646,10 @@ pub fn plugin(app: &mut App) {
         .add_systems(VehicleUpdate, control.run_if(in_state(AppState::Playing)));
 }
 
-/// What ends a ride, in the order the checks come, for the log.
+/// What ends a ride, in the order the checks come, for the log (and for the sound: only `Button`, the player's own leave,
+/// shuts a door, play_vehicle_sound.rs).
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum End {
+pub(super) enum End {
     /// the controlled character isn't the body any more (a hand-over to a squad member)
     Body,
     /// the hummer has left the world (taken out, or fallen under its floor: `Vehicle::gone`)
@@ -835,7 +850,7 @@ fn enter(ctl: &mut VehicleControl, v: Vehicle, player: &mut Player, body: Option
     let near = v.approach(place, player.position).1 <= REACH;
     let beside = place.inverse().transform_point3(if near { parked } else { v.exit().map_or(parked, |e| e.feet) });
     ctl.session = Some(Session { vehicle: v, body, parked, beside, turn: player.yaw - heading, carried: place, chase: default(), hud: default(), since: now,
-                                 ending: false, to_body: false });
+                                 ending: false, to_body: false, end: None });
 }
 
 /// The parked body rides along with the hummer (#555): each frame the hummer has moved (driven, or by the map editor), the body is put
@@ -882,6 +897,7 @@ fn leave(s: &mut Session, exit: Option<Exit>, player: &mut Player, why: End, log
     camera::cut_walled(player);
     s.ending = true;
     s.to_body = exit.is_some();
+    s.end = Some(why);
     set_parked(None);
     if log {
         let how = match why {

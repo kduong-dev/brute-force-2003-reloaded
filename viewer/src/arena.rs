@@ -19,7 +19,8 @@
 //! Liquids (lava, sludge, toxic waste, water: placed objects of class h_04366a6a) have a
 //! collision volume under their surface (a box for most); it isn't solid: characters wade and
 //! sink through it to the bed. `liquid_at` tells how deep under a surface a point is, and
-//! `liquid_inside` whether it's in a liquid's volume (#152).
+//! `liquid_inside` whether it's in a liquid's volume (#152). A liquid made movable (#625: the map
+//! editor's selection moves one) is read from its copy where it is now (`Arena::liquid_tris`).
 //!
 //! Pickups (weapon / inventory objects and items) are placed at their spawn height in the level
 //! file (the game lets them fall); `settle_pickups` drops them onto the surface below.
@@ -42,8 +43,10 @@
 //! stepped off them, and e34's enemies left surfaces where they stood).
 //!
 //! The test tools' scenery (#185, play_testscenery.rs) joins the map's collision as it's placed
-//! (`Arena::place`): a piece's own triangles, solid like a placed object's. The flat test floor
-//! has no arena until then; placing a solid one gives it an arena of its flat ground
+//! (`Arena::place`): a piece's own triangles, solid like a placed object's, under an object number
+//! of its own past the level's (#622, as the editor's turrets and stands have), which the map
+//! editor moves it by and takes it out by when it's deleted (`movable`, `take_out`). The flat test
+//! floor has no arena until then; placing a solid one gives it an arena of its flat ground
 //! (`Arena::flat`, a plane at the floor's height everywhere, counted as terrain) with the pieces
 //! on it.
 //!
@@ -122,9 +125,10 @@ struct Tri {
     /// a breakable object's (its index, see `breakable`) and whether it blocks once broken (what
     /// it leaves behind) or until then (the object itself)
     piece: Option<(u32, bool)>,
-    /// the placed object it's part of (its index in `Level::objects`): its own parts' triangles
-    /// and its level blocker's (`<blocker object-instance>`); None for the terrain, a blocker of
-    /// no object and what a broken object leaves behind (`ray_object`)
+    /// the placed object it's part of (its index in `Level::objects`; past them, a piece, turret or
+    /// stand the map editor put down, `next_object`): its own parts' triangles and its level
+    /// blocker's (`<blocker object-instance>`); None for the terrain, a blocker of no object and
+    /// what a broken object leaves behind (`ray_object`)
     object: Option<u32>,
     /// one of a level's blockers (`<blocker physics-id ...>`, the invisible walls round its
     /// objects): only a character's body meets it (`Body`, #298); the follow camera's wedge and
@@ -191,19 +195,142 @@ pub struct Arena {
     /// among them (part of it would come and go). #285: e34's, e40's and the tutorial's rocks
     solid_shell: Vec<bool>,
     /// whether any triangle belongs to a placed object (`Tri::object`): a level's objects (found
-    /// once, at the end of `new`) or a turret the map editor put on the flat floor (`with_turret`).
-    /// A flag, since `has_objects` is asked every frame (the crosshair's ray) and by each sight ray
-    /// (#538's review).
+    /// once, at the end of `new`) or what the map editor put on the flat floor, a turret
+    /// (`with_turret`) or a piece of scenery with collision (`with_piece`, #622). A flag, since
+    /// `has_objects` is asked every frame (the crosshair's ray) and by each sight ray (#538's review).
     has_objects: bool,
+    /// the object number the next thing put in takes (`place`, `place_turret`, #622): past every
+    /// level object's (`new` starts it at the level's count; the flat floor's at 0), so the map
+    /// editor's pieces, turrets and stands each have one of their own that nothing of the level's
+    /// is taken for, and #553's moves find their bodies by it (`movable`)
+    next_object: u32,
     /// per body (`Tri::body`): taken out of the static index because its object moves (#553,
-    /// `movable`): its triangles there are left out (`solid`), its copies in `moving` stand in
+    /// `movable`) or is gone for good (`take_out`, #622): its triangles there are left out
+    /// (`solid`), its copies in `moving`, if any, stand in
     detached: Vec<AtomicBool>,
-    /// whether any object moves (`moving` has one): only then does a query look at `detached` and
-    /// through `moving`, so a map where nothing moves pays this flag's load, for each static
-    /// triangle a query tests (`solid`) and once for its moving pass (`movers`)
+    /// whether any object moves (`moving` has one) or has been taken out (`take_out`): only then
+    /// does a query look at `detached` and through `moving`, so a map where nothing moves pays this
+    /// flag's load, for each static triangle a query tests (`solid`) and once for its moving pass
+    /// (`movers`)
     moves: AtomicBool,
     /// the placed objects that move (#553, `Moving`), each with its triangles where it is now
     moving: RwLock<Vec<Moving>>,
+    /// the map editor's ground on the flat test floor (#194, `GroundGrid`), with its first triangle
+    /// and its body: the flat floor's plane isn't under it (`flat_at`)
+    ground: Option<(GroundGrid, u32, u32)>,
+    /// the map editor's pools on the flat test floor (#186, `PoolVolume`): the place of the first
+    /// one's liquid in `liquids` (theirs are the last) and their bodies, one each
+    pools: Option<(u32, Vec<u32>)>,
+}
+
+/// A pool of the map editor's (#186, bf_play's play_editor_pools.rs) as the arena takes it: a liquid
+/// of the levels' kinds in a volume of its own, closed as every level liquid's collision is
+/// (`Arena::liquid_inside`): its outline round it in turn (x, z; convex), from its surface's height
+/// `top` down to `bottom`, and its liquid's type.
+#[derive(Clone, Debug)]
+pub struct PoolVolume {
+    pub outline: Vec<Vec2>,
+    pub top: f32,
+    pub bottom: f32,
+    pub liquid: LiquidType,
+}
+
+impl PoolVolume {
+    /// Its faces: the top and the bottom each a fan round the outline's middle, a side a quad of
+    /// two triangles an edge of the outline. Closed: each edge is two faces'.
+    fn faces(&self) -> Vec<[Vec3; 3]> {
+        let n = self.outline.len();
+        let mid = self.outline.iter().copied().sum::<Vec2>() / n.max(1) as f32;
+        let at = |p: Vec2, y: f32| Vec3::new(p.x, y, p.y);
+        let mut out = Vec::with_capacity(4 * n);
+        for i in 0..n {
+            let (a, b) = (self.outline[i], self.outline[(i + 1) % n]);
+            out.push([at(mid, self.top), at(a, self.top), at(b, self.top)]);
+            out.push([at(mid, self.bottom), at(b, self.bottom), at(a, self.bottom)]);
+            out.push([at(a, self.bottom), at(b, self.bottom), at(b, self.top)]);
+            out.push([at(a, self.bottom), at(b, self.top), at(a, self.top)]);
+        }
+        out
+    }
+}
+
+/// The map editor's ground (#194, bf_play's play_editor_ground.rs): a square grid of heights on the
+/// flat test floor, `cells` a side `spacing` m apart, its least corner (x, z) at `origin`; its
+/// heights row by row along x, the rows along z (`(cells + 1)^2` of them, vertex (i, j) at
+/// `j (cells + 1) + i`). Its collision is terrain (`Tri::terrain`), one body, as a level's terrain
+/// block is: two triangles a cell, facing up by their winding (`cell_tris`), added cell by cell
+/// along x then z, so cell (i, j)'s are at `first + 2 (j cells + i)` and are made again in place as
+/// it's sculpted (`Arena::shape_ground`). One-sided, where a level's terrain comes twinned: nothing
+/// stands under it, and its slopes steeper than 65 degrees are met from the low side (a wall) and
+/// left from the high side (a drop), as a level's are. The flat floor's plane isn't under it
+/// (`Arena::flat_at`); the editor holds its edge at the plane's height, so the two meet.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GroundGrid {
+    pub origin: Vec2,
+    pub spacing: f32,
+    pub cells: u32,
+}
+
+/// The world material of the map editor's ground's triangles (#194): the flat floor's, 0, without
+/// the slide flag (MATERIAL_SLIDE), so the 50-degree slide of slide-flagged terrain doesn't start on
+/// it; the 65-degree wall (FLOOR_NORMAL) and the 0.5 m step do. The demo's: no data says which of
+/// the levels' terrain triangles carry the flag (e34's 10462 of its 15480).
+const GROUND_MATERIAL: u8 = 0;
+
+impl GroundGrid {
+    /// How many vertices a side: `cells + 1`.
+    pub fn side(&self) -> usize {
+        self.cells as usize + 1
+    }
+
+    /// Its extent seen from above: its least and its greatest (x, z).
+    pub fn bounds(&self) -> (Vec2, Vec2) {
+        (self.origin, self.origin + Vec2::splat(self.spacing * self.cells as f32))
+    }
+
+    /// Whether (x, z) is inside it, not on its edge (where the flat floor's plane meets it at its
+    /// own height).
+    pub fn covers(&self, x: f32, z: f32) -> bool {
+        let (lo, hi) = self.bounds();
+        x > lo.x && x < hi.x && z > lo.y && z < hi.y
+    }
+
+    /// Vertex (i, j) at height `y`.
+    pub fn point(&self, i: usize, j: usize, y: f32) -> Vec3 {
+        Vec3::new(self.origin.x + i as f32 * self.spacing, y, self.origin.y + j as f32 * self.spacing)
+    }
+
+    /// Cell (i, j)'s two triangles from `heights`: corners (i, j), (i, j+1), (i+1, j) and (i+1, j),
+    /// (i, j+1), (i+1, j+1), each facing up by its winding ((v1 - v0) x (v2 - v0)); the drawn mesh
+    /// splits its cells the same way (play_editor_ground.rs).
+    pub fn cell_tris(&self, heights: &[f32], i: usize, j: usize) -> [[Vec3; 3]; 2] {
+        let s = self.side();
+        let p = |i: usize, j: usize| self.point(i, j, heights[j * s + i]);
+        [[p(i, j), p(i, j + 1), p(i + 1, j)], [p(i + 1, j), p(i, j + 1), p(i + 1, j + 1)]]
+    }
+
+    /// The ground's height at (x, z) by `heights`, on the plane of the triangle under it
+    /// (`cell_tris`'s), if (x, z) is on the grid: what its collision gives there. None on a grid of
+    /// no cells, which has no surface (the editor never makes one; #188's loader may read one, and
+    /// the cell's place below took one away from none).
+    pub fn height_at(&self, heights: &[f32], x: f32, z: f32) -> Option<f32> {
+        let (lo, hi) = self.bounds();
+        if self.cells == 0 || x < lo.x || x > hi.x || z < lo.y || z > hi.y {
+            return None;
+        }
+        let n = self.cells as usize;
+        let fx = (x - self.origin.x) / self.spacing;
+        let fz = (z - self.origin.y) / self.spacing;
+        let (i, j) = ((fx.floor() as usize).min(n - 1), (fz.floor() as usize).min(n - 1));
+        let (u, v) = (fx - i as f32, fz - j as f32);
+        let s = self.side();
+        let h = |i: usize, j: usize| heights[j * s + i];
+        Some(if u + v <= 1.0 {
+            h(i, j) + u * (h(i + 1, j) - h(i, j)) + v * (h(i, j + 1) - h(i, j))
+        } else {
+            h(i + 1, j + 1) + (1.0 - u) * (h(i, j + 1) - h(i + 1, j + 1)) + (1.0 - v) * (h(i + 1, j) - h(i + 1, j + 1))
+        })
+    }
 }
 
 /// How far (m) outside a moving object's box (`Moving::lo`, `hi`) a query still looks at its
@@ -223,8 +350,8 @@ const MOVING_SLACK: f32 = 0.05;
 /// the demo's, for the vehicles (#552) and whatever else sets an object's transform as it runs.
 #[derive(Clone)]
 struct Moving {
-    /// the placed object: its index in `Level::objects` (past them, a turret the map editor put
-    /// down, `Arena::place_turret`)
+    /// the placed object: its index in `Level::objects`, or past them what the map editor put down
+    /// (a scenery piece, `Arena::place`, #622; a turret or a stand, `Arena::place_turret`, #623)
     object: u32,
     /// its breakable number (`Arena::breakable`), if it has hit points: once that is broken
     /// (`Arena::set_broken`) it moves no more (`Arena::move_object`), so what it leaves behind
@@ -232,7 +359,12 @@ struct Moving {
     breakable: Option<usize>,
     /// its bodies (`Tri::body`)
     bodies: Vec<u32>,
-    /// its placement when the arena put its triangles in: the level's
+    /// whether they're a liquid's (`Tri::liquid`, #625): the liquid queries look through its copies
+    /// (`Arena::liquid_tris`), the others pass its faces by as they pass a liquid's in the static
+    /// index (`Arena::live`)
+    liquid: bool,
+    /// its placement when the arena put its triangles in: the level's, or where the map editor put
+    /// it down
     rest: Mat4,
     /// its triangles as the arena put them in (at `rest`), with their flags
     base: Vec<Tri>,
@@ -515,7 +647,8 @@ pub struct BodyShape {
     /// a liquid's surface (not solid) or a door's leaves (not solid while open)
     pub liquid: bool,
     pub door: bool,
-    /// the placed object it's part of (its index in `Level::objects`), if any
+    /// the placed object it's part of (its number, `Tri::object`: its index in `Level::objects`, or
+    /// past them what the map editor put down), if any
     pub object: Option<u32>,
     pub triangles: usize,
     pub lo: Vec3,
@@ -608,13 +741,12 @@ fn cell(x: f32, z: f32) -> (i32, i32) {
     ((x / CELL).floor() as i32, (z / CELL).floor() as i32)
 }
 
-/// Why a placed object can't be made movable (`Arena::movable`, #553).
+/// Why a placed object can't be made movable (`Arena::movable`, #553). (A liquid could not be
+/// before #625, whose queries read its copy now: `Arena::liquid_tris`.)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unmovable {
     /// it has no collision in the arena (its model alone can move)
     NoCollision,
-    /// it's a liquid: its volume is read from the static index alone (`Arena::liquid_at`)
-    Liquid,
 }
 
 /// Whether triangle `t`'s box, seen from above, meets the box (x, z) `lo`..`hi`: which of a
@@ -1209,6 +1341,7 @@ impl Arena {
             }
         }
         a.mark_objects();
+        a.next_object = level.objects.len() as u32;
         a
     }
 
@@ -1317,8 +1450,8 @@ impl Arena {
     /// point (see `flat`).
     pub fn flat(ground: f32) -> Arena {
         Arena { cells: HashMap::new(), tris: vec![], starts: vec![], doors: vec![], liquids: vec![], broken: vec![], dead: vec![], gone: vec![],
-                breakable_of: HashMap::new(), flat: Some(ground), bodies: 0, spans: vec![], solid_shell: vec![], has_objects: false,
-                detached: vec![], moves: AtomicBool::new(false), moving: RwLock::new(vec![]) }
+                breakable_of: HashMap::new(), flat: Some(ground), bodies: 0, spans: vec![], solid_shell: vec![], has_objects: false, next_object: 0,
+                detached: vec![], moves: AtomicBool::new(false), moving: RwLock::new(vec![]), ground: None, pools: None }
     }
 
     /// Whether this is the flat test floor's arena (`Arena::flat`): what the flat floor has of its
@@ -1334,34 +1467,258 @@ impl Arena {
         let moving = self.moving.read().unwrap_or_else(|e| e.into_inner()).clone();
         Arena { cells: self.cells.clone(), tris: self.tris.clone(), starts: self.starts.clone(), doors: flags(&self.doors), liquids: self.liquids.clone(),
                 broken: flags(&self.broken), dead: flags(&self.dead), gone: flags(&self.gone), breakable_of: self.breakable_of.clone(), flat: self.flat, bodies: self.bodies,
-                spans: self.spans.clone(), solid_shell: self.solid_shell.clone(), has_objects: self.has_objects, detached: flags(&self.detached),
-                moves: AtomicBool::new(self.moves.load(Ordering::Relaxed)), moving: RwLock::new(moving) }
+                spans: self.spans.clone(), solid_shell: self.solid_shell.clone(), has_objects: self.has_objects, next_object: self.next_object,
+                detached: flags(&self.detached),
+                moves: AtomicBool::new(self.moves.load(Ordering::Relaxed)), moving: RwLock::new(moving), ground: self.ground,
+                pools: self.pools.clone() }
+    }
+
+    /// Puts the map editor's ground into the current map's arena (#194): `grid` with its `heights`
+    /// (`GroundGrid`), or none, the last one taken out first (`without_ground`). The flat test
+    /// floor's alone: with no arena, one of its flat ground at `flat` is made first (as `place`
+    /// makes one); a map's own arena is left as it is (None: its terrain isn't the editor's), and
+    /// so is no arena when there's no ground to put in. The shared arena is read-only, so a copy
+    /// takes its place (as `place`'s).
+    pub fn set_ground(grid: Option<(GroundGrid, &[f32])>, flat: f32) -> Option<Arc<Arena>> {
+        let mut slot = ARENA.write().unwrap_or_else(|e| e.into_inner());
+        if slot.as_deref().is_some_and(|a| !a.is_flat()) || (slot.is_none() && grid.is_none()) {
+            return None;
+        }
+        let a = slot.as_deref().map_or_else(|| Arena::flat(flat), Arena::duplicate).without_ground();
+        let a = Arc::new(match grid {
+            Some((grid, heights)) => a.with_ground(grid, heights),
+            None => a,
+        });
+        *slot = Some(a.clone());
+        Some(a)
+    }
+
+    /// This arena with the map editor's ground `grid` of `heights` added (`set_ground`): its
+    /// triangles cell by cell (`GroundGrid::cell_tris`), terrain of GROUND_MATERIAL, one body.
+    fn with_ground(mut self, grid: GroundGrid, heights: &[f32]) -> Arena {
+        let first = self.tris.len();
+        for j in 0..grid.cells as usize {
+            for i in 0..grid.cells as usize {
+                for t in grid.cell_tris(heights, i, j) {
+                    self.add(t, true, None, GROUND_MATERIAL);
+                }
+            }
+        }
+        // (a cell's triangles are never degenerate, so `add` skips none: the cells' places hold)
+        debug_assert_eq!(self.tris.len() - first, 2 * (grid.cells as usize).pow(2));
+        self.new_body(first);
+        self.ground = Some((grid, first as u32, self.bodies - 1));
+        self
+    }
+
+    /// This arena without the map editor's ground (`set_ground`): its body emptied (`empty_body`).
+    fn without_ground(mut self) -> Arena {
+        if let Some((_, _, body)) = self.ground.take() {
+            self.empty_body(body);
+        }
+        self
+    }
+
+    /// Body `body`'s triangles taken out of the list and the cells, the ones after them moved down (the
+    /// spans of their bodies, and the map editor's ground's first triangle, `ground`); the body keeps
+    /// its number with no triangles. The map editor's ground and pools (#194, #186), which nothing else
+    /// numbers by their triangles' places.
+    fn empty_body(&mut self, body: u32) {
+        let (first, end) = self.spans[body as usize];
+        let n = end - first;
+        if n == 0 {
+            return;
+        }
+        self.tris.drain(first as usize..end as usize);
+        for list in self.cells.values_mut() {
+            list.retain(|&i| i < first || i >= end);
+            for i in list.iter_mut().filter(|i| **i >= end) {
+                *i -= n;
+            }
+        }
+        self.cells.retain(|_, list| !list.is_empty());
+        for s in self.spans.iter_mut().filter(|s| s.0 >= end) {
+            (s.0, s.1) = (s.0 - n, s.1 - n);
+        }
+        self.spans[body as usize] = (first, first);
+        if let Some(g) = self.ground.as_mut().filter(|g| g.1 >= end) {
+            g.1 -= n;
+        }
+    }
+
+    /// Puts the map editor's pools (#186, `PoolVolume`) into the current map's arena, in place of the
+    /// last ones (`without_pools`): each its liquid's type among the liquids (after the arena's own,
+    /// which the flat floor has none of) and its volume a body of its own (`with_pools`), which the
+    /// liquid queries read as they do a level liquid's (`liquid_inside`, `liquid_at`, `liquid_below`).
+    /// The flat test floor's alone, as `set_ground`: with no arena, one of its flat ground at `flat`
+    /// is made first; a map's own arena is left as it is (None), and so is no arena when there are no
+    /// pools to put in. A copy takes the shared arena's place (as `place`'s).
+    pub fn set_pools(pools: &[PoolVolume], flat: f32) -> Option<Arc<Arena>> {
+        let mut slot = ARENA.write().unwrap_or_else(|e| e.into_inner());
+        if slot.as_deref().is_some_and(|a| !a.is_flat()) || (slot.is_none() && pools.is_empty()) {
+            return None;
+        }
+        let a = slot.as_deref().map_or_else(|| Arena::flat(flat), Arena::duplicate).without_pools().with_pools(pools);
+        let a = Arc::new(a);
+        *slot = Some(a.clone());
+        Some(a)
+    }
+
+    /// This arena with `pools` added (`set_pools`): each one's liquid type at the end of `liquids`,
+    /// its faces (`PoolVolume::faces`) a body of their own, liquid, not terrain.
+    fn with_pools(mut self, pools: &[PoolVolume]) -> Arena {
+        if pools.is_empty() {
+            return self;
+        }
+        let first_liquid = self.liquids.len() as u32;
+        let mut bodies = vec![];
+        for p in pools {
+            self.liquids.push(p.liquid);
+            let l = self.liquids.len() as u32 - 1;
+            let first = self.tris.len();
+            for f in p.faces() {
+                self.add(f, false, None, 0);
+            }
+            for t in &mut self.tris[first..] {
+                t.liquid = Some(l);
+            }
+            self.new_body(first);
+            bodies.push(self.bodies - 1);
+        }
+        self.pools = Some((first_liquid, bodies));
+        self
+    }
+
+    /// This arena without the map editor's pools (`set_pools`): their bodies emptied (`empty_body`)
+    /// and their liquids' types taken off the end of `liquids`.
+    fn without_pools(mut self) -> Arena {
+        let Some((first_liquid, bodies)) = self.pools.take() else { return self };
+        for b in bodies {
+            self.empty_body(b);
+        }
+        self.liquids.truncate(first_liquid as usize);
+        self
+    }
+
+    /// The map editor's pools in this arena (#186): how many.
+    pub fn pool_count(&self) -> usize {
+        self.pools.as_ref().map_or(0, |p| p.1.len())
+    }
+
+    /// The map editor's ground's heights changed over its vertices from `lo` to `hi` (i, j; #194):
+    /// the triangles of the cells round them made again from `heights` (corners, normals). In place
+    /// when nothing else holds the shared arena (as between the frame's systems, where the editor's
+    /// schedule runs), else in a copy that takes its place (as `place`'s); the triangles stay in their
+    /// cells (their x and z don't change). False with no ground.
+    pub fn shape_ground(heights: &[f32], lo: (usize, usize), hi: (usize, usize)) -> bool {
+        let mut slot = ARENA.write().unwrap_or_else(|e| e.into_inner());
+        let Some(shared) = slot.as_mut().filter(|a| a.ground.is_some()) else { return false };
+        match Arc::get_mut(shared) {
+            Some(a) => a.reshape_ground(heights, lo, hi),
+            None => {
+                let mut a = shared.duplicate();
+                a.reshape_ground(heights, lo, hi);
+                *shared = Arc::new(a);
+            }
+        }
+        true
+    }
+
+    /// `shape_ground`'s work on this arena. Nothing on a grid of no cells (which has no triangles;
+    /// its last cell's place below would be none, as `GroundGrid::height_at`'s).
+    fn reshape_ground(&mut self, heights: &[f32], lo: (usize, usize), hi: (usize, usize)) {
+        let Some((grid, first, _)) = self.ground.filter(|g| g.0.cells > 0) else { return };
+        let n = grid.cells as usize;
+        // (the cells with a changed corner: a vertex's are those either side of it)
+        for j in lo.1.saturating_sub(1)..=hi.1.min(n - 1) {
+            for i in lo.0.saturating_sub(1)..=hi.0.min(n - 1) {
+                let k = first as usize + 2 * (j * n + i);
+                for (t, v) in self.tris[k..k + 2].iter_mut().zip(grid.cell_tris(heights, i, j)) {
+                    let front = (v[1] - v[0]).cross(v[2] - v[0]).normalize();
+                    (t.v, t.front, t.n) = (v, front, front);
+                }
+            }
+        }
+    }
+
+    /// The map editor's ground (#194), if the arena has one.
+    pub fn ground_grid(&self) -> Option<GroundGrid> {
+        self.ground.map(|g| g.0)
+    }
+
+    /// The flat test floor's plane at (x, z) (its height), if the arena is the flat floor's and the
+    /// map editor's ground (#194) isn't there.
+    fn flat_at(&self, x: f32, z: f32) -> Option<f32> {
+        self.flat.filter(|_| !self.ground.is_some_and(|(g, ..)| g.covers(x, z)))
+    }
+
+    /// The flat floor's plane at height `g` round the box `lo`..`hi` (seen from above), as faces
+    /// for `hull_triangles_except` and `faces_near`: one triangle round it (its corner a metre short
+    /// of the box's least, its legs three times the box's size and a metre along x and z), wound
+    /// the way `up` says ((v1 - v0) x (v2 - v0) up or down); where the map editor's ground (#194)
+    /// meets the box a metre wider, the plane's parts of that box outside the ground instead (two
+    /// triangles each, up to four).
+    fn flat_faces(&self, g: f32, lo: Vec3, hi: Vec3, up: bool) -> Vec<[Vec3; 3]> {
+        let wound = |a: Vec3, b: Vec3, c: Vec3| if up { [a, c, b] } else { [a, b, c] };
+        let (blo, bhi) = (Vec2::new(lo.x, lo.z) - Vec2::ONE, Vec2::new(hi.x, hi.z) + Vec2::ONE);
+        let ground = self.ground.map(|(grid, ..)| grid.bounds()).filter(|(glo, ghi)| glo.x < bhi.x && ghi.x > blo.x && glo.y < bhi.y && ghi.y > blo.y);
+        let Some((glo, ghi)) = ground else {
+            let size = (hi - lo).max_element() + 1.0;
+            let corner = Vec3::new(lo.x - 1.0, g, lo.z - 1.0);
+            return vec![wound(corner, corner + Vec3::X * size * 3.0, corner + Vec3::Z * size * 3.0)];
+        };
+        let (x0, x1) = (glo.x.max(blo.x), ghi.x.min(bhi.x));
+        let parts = [(blo.x, blo.y, glo.x, bhi.y), (ghi.x, blo.y, bhi.x, bhi.y), (x0, blo.y, x1, glo.y), (x0, ghi.y, x1, bhi.y)];
+        let mut out = vec![];
+        for (ax, az, bx, bz) in parts.into_iter().map(|(ax, az, bx, bz)| (ax.max(blo.x), az.max(blo.y), bx.min(bhi.x), bz.min(bhi.y))) {
+            if bx > ax && bz > az {
+                let p = |x: f32, z: f32| Vec3::new(x, g, z);
+                out.push(wound(p(ax, az), p(bx, az), p(ax, bz)));
+                out.push(wound(p(bx, az), p(bx, bz), p(ax, bz)));
+            }
+        }
+        out
     }
 
     /// Puts a placed object's collision into the current map's arena (the test tools' scenery,
     /// #185): `tris` (corners in the object's own frame, `physics_tris`, and their material)
-    /// placed by `at`, solid as a level's placed objects are, belonging to no level object. On
+    /// placed by `at`, solid as a level's placed objects are, under an object number of its own
+    /// (`next_object`, #622: none of the level's), which is given back with the arena: the map
+    /// editor's selection moves and deletes the piece's collision by it (`movable`, `take_out`). On
     /// the flat test floor (no arena) an arena of its ground at `ground` is made first. The shared
     /// arena is read-only, so a copy with the triangles added takes its place: whoever holds the
     /// old one this frame keeps it until they let it go.
-    pub fn place(tris: &[([Vec3; 3], u8)], at: Mat4, ground: f32) -> Arc<Arena> {
+    pub fn place(tris: &[([Vec3; 3], u8)], at: Mat4, ground: f32) -> (Arc<Arena>, u32) {
         let mut slot = ARENA.write().unwrap_or_else(|e| e.into_inner());
-        let mut a = slot.as_deref().map_or_else(|| Arena::flat(ground), Arena::duplicate);
-        let first = a.tris.len();
-        for (t, m) in tris {
-            a.add(t.map(|v| at.transform_point3(v)), false, None, *m);
-        }
-        a.new_body(first);
+        let (a, object) = slot.as_deref().map_or_else(|| Arena::flat(ground), Arena::duplicate).with_piece(tris, at);
         let a = Arc::new(a);
         *slot = Some(a.clone());
-        a
+        (a, object)
+    }
+
+    /// This arena with a placed piece's collision added (`place`): one body, its triangles placed by
+    /// `at`, all of the next object number (`next_object`), which is given back.
+    fn with_piece(mut self, tris: &[([Vec3; 3], u8)], at: Mat4) -> (Arena, u32) {
+        let object = self.next_object;
+        self.next_object += 1;
+        let first = self.tris.len();
+        for (t, m) in tris {
+            self.add(t.map(|v| at.transform_point3(v)), false, None, *m);
+        }
+        for t in &mut self.tris[first..] {
+            t.object = Some(object);
+        }
+        self.has_objects |= self.tris.len() > first;
+        self.new_body(first);
+        (self, object)
     }
 
     /// Puts a turret the map editor placed (#538), or a stand (#614: `remains` empty, no wreck), into the
     /// current map's arena, as the level's own turrets and static objects with hit points are in it (`Arena::new`: a placed object that has hit points is a breakable one):
     /// its collision `tris` (corners in its own frame, `physics_tris`, and their material) placed
-    /// by `at`, belonging to placed object `object` (what `ray_object`, `body_object` and the
-    /// turret's own sight ray name it by: a number past every level object's) and to breakable
+    /// by `at`, belonging to a placed object numbered past every level object's (`next_object`,
+    /// given back with the arena: what `ray_object`, `body_object` and the turret's own sight ray
+    /// name it by, and what the map editor's selection moves it by, #622) and to breakable
     /// `number` (its place in the scenery's list, so `breakable`, `is_dead`, `set_broken` and the
     /// shots' `ray_breakable` find it) while it stands, and what it leaves behind, one body each
     /// of `remains` (its debris list's game objects: the wreck), blocking once it is broken. The
@@ -1369,16 +1726,19 @@ impl Arena {
     /// editor put down without collision, `scenery::LateBreakable`, which `Arena` knows nothing of).
     /// A copy takes the shared arena's place, as `place` does; on the flat test floor an arena of
     /// its ground at `ground` is made first.
-    pub fn place_turret(tris: &[([Vec3; 3], u8)], remains: &[Vec<([Vec3; 3], u8)>], at: Mat4, ground: f32, object: u32, number: usize) -> Arc<Arena> {
+    pub fn place_turret(tris: &[([Vec3; 3], u8)], remains: &[Vec<([Vec3; 3], u8)>], at: Mat4, ground: f32, number: usize) -> (Arc<Arena>, u32) {
         let mut slot = ARENA.write().unwrap_or_else(|e| e.into_inner());
-        let a = slot.as_deref().map_or_else(|| Arena::flat(ground), Arena::duplicate).with_turret(tris, remains, at, object, number);
-        let a = Arc::new(a);
+        let a = slot.as_deref().map_or_else(|| Arena::flat(ground), Arena::duplicate);
+        let object = a.next_object;
+        let a = Arc::new(a.with_turret(tris, remains, at, object, number));
         *slot = Some(a.clone());
-        a
+        (a, object)
     }
 
-    /// This arena with a turret's collision added (`place_turret`).
+    /// This arena with a turret's collision added (`place_turret`) under object number `object`
+    /// (the next ones are past it).
     fn with_turret(mut self, tris: &[([Vec3; 3], u8)], remains: &[Vec<([Vec3; 3], u8)>], at: Mat4, object: u32, number: usize) -> Arena {
+        self.next_object = self.next_object.max(object + 1);
         while self.broken.len() <= number {
             self.broken.push(AtomicBool::new(false));
             self.dead.push(AtomicBool::new(false));
@@ -1410,10 +1770,10 @@ impl Arena {
     }
 
     /// Whether any of the arena's triangles belongs to a placed object (`Tri::object`): a level's
-    /// objects, or the turrets the editor put on the flat floor (`place_turret`). The flat floor's
-    /// arena otherwise holds only its ground and the scenery's collision, which belong to none, so
-    /// what looks at objects by the arena (the turrets' sight, the crosshair) uses it only when it
-    /// has some. A flag (`Arena::has_objects`), not a scan of the triangles: it is asked every
+    /// objects, or what the editor put on the flat floor, its turrets (`place_turret`) and its pieces
+    /// of scenery (`place`, #622). The flat floor's arena otherwise holds only its ground, which
+    /// belongs to none, so what looks at objects by the arena (the turrets' sight, the crosshair)
+    /// uses it only when it has some. A flag (`Arena::has_objects`), not a scan of the triangles: it is asked every
     /// frame.
     pub fn has_objects(&self) -> bool {
         self.has_objects
@@ -1462,23 +1822,27 @@ impl Arena {
     }
 
     /// Makes placed object `object` movable (#553): its index in `Level::objects` (or, past them,
-    /// a turret the map editor put down), its triangles put in at `rest` (its placement: the
-    /// level's transform for it). Its bodies, those of its own triangles and of its level blocker
+    /// what the map editor put down: a scenery piece, a turret, a stand, #622, #623), its triangles
+    /// put in at `rest` (its placement: the level's transform for it, or where the editor put it).
+    /// Its bodies, those of its own triangles and of its level blocker
     /// (`Tri::object`) and, for a breakable one, what it leaves behind (`Tri::piece`), are copied
     /// out (`Moving`) and left out of the static index from now on (`detached`); the copies stand
     /// where the arena had them until `move_object` moves them, so the object is met exactly as
-    /// before until then. Ok once it's movable (an object already is: Ok again); not for one with
-    /// no collision, nor for a liquid, whose volume the liquid queries read from the static index
-    /// alone (`Unmovable`). The static index isn't rebuilt and the arena isn't copied (`place`'s
-    /// 7-12 ms): only the flags change.
+    /// before until then. A liquid's volume goes with its copies too (#625): the liquid queries
+    /// read them where it is (`liquid_tris`). Ok once it's movable (an object already is: Ok
+    /// again); not for one with no collision (`Unmovable`), nor one taken out (`take_out`: its
+    /// bodies are detached with no copy).
+    /// The static index isn't rebuilt and the arena isn't copied (`place`'s 7-12 ms): only the flags
+    /// change.
     pub fn movable(&self, object: u32, rest: Mat4) -> Result<(), Unmovable> {
         if self.moving.read().unwrap_or_else(|e| e.into_inner()).iter().any(|o| o.object == object) {
             return Ok(());
         }
         let breakable = self.breakable(object as usize);
+        // (a body detached with no copy of its object's is one taken out for good, `take_out`)
         let bodies: Vec<u32> = (0..self.spans.len() as u32).filter(|&b| {
             let (first, end) = self.spans[b as usize];
-            self.tris[first as usize..end as usize].first()
+            !self.detached[b as usize].load(Ordering::Relaxed) && self.tris[first as usize..end as usize].first()
                 .is_some_and(|t| t.object == Some(object) || breakable.is_some_and(|b| t.piece.is_some_and(|p| p.0 as usize == b)))
         }).collect();
         let span = |b: u32| {
@@ -1488,16 +1852,14 @@ impl Arena {
         if bodies.is_empty() {
             return Err(Unmovable::NoCollision);
         }
-        if bodies.iter().any(|&b| span(b).iter().any(|t| t.liquid.is_some())) {
-            return Err(Unmovable::Liquid);
-        }
+        let liquid = bodies.iter().any(|&b| span(b).iter().any(|t| t.liquid.is_some()));
         let (mut base, mut twins) = (vec![], vec![]);
         for &b in &bodies {
             let at = base.len() as u32;
             twins.extend(shell(span(b)).1.into_iter().map(|(x, y)| (at + x as u32, at + y as u32)));
             base.extend_from_slice(span(b));
         }
-        let mut o = Moving { object, breakable, bodies, rest, base, twins, at: rest, old: rest.w_axis.truncate(), moved: false, tris: vec![],
+        let mut o = Moving { object, breakable, bodies, liquid, rest, base, twins, at: rest, old: rest.w_axis.truncate(), moved: false, tris: vec![],
                              lo: Vec3::ZERO, hi: Vec3::ZERO };
         o.place();
         let mut moving = self.moving.write().unwrap_or_else(|e| e.into_inner());
@@ -1537,6 +1899,32 @@ impl Arena {
             o.place();
         }
         true
+    }
+
+    /// Placed object `object`'s collision taken out of the arena for good (#622: a piece, turret or
+    /// stand the map editor's selection deleted, whose undo puts a new one in under a new number):
+    /// its bodies, found as `movable` finds them, are left out of the static index (`detached`) and
+    /// its copies, if it moved, dropped, so no query meets it anywhere. The static index isn't
+    /// rebuilt nor the arena copied, as for a move. False if it has no collision here (none, or
+    /// taken out already).
+    pub fn take_out(&self, object: u32) -> bool {
+        let breakable = self.breakable(object as usize);
+        let mut moving = self.moving.write().unwrap_or_else(|e| e.into_inner());
+        let had = moving.len();
+        moving.retain(|o| o.object != object);
+        let mut found = moving.len() < had;
+        for (b, &(first, end)) in self.spans.iter().enumerate() {
+            let mine = self.tris[first as usize..end as usize].first()
+                .is_some_and(|t| t.object == Some(object) || breakable.is_some_and(|b| t.piece.is_some_and(|p| p.0 as usize == b)));
+            if mine && !self.detached[b].swap(true, Ordering::Relaxed) {
+                found = true;
+            }
+        }
+        // (the detached bodies are left out only while this is set: `solid`)
+        if found {
+            self.moves.store(true, Ordering::Relaxed);
+        }
+        found
     }
 
     /// Where movable object `object` is now (`move_object`), if it's movable.
@@ -1649,18 +2037,40 @@ impl Arena {
         self.gone.get(b).is_some_and(|x| x.load(Ordering::Relaxed))
     }
 
+    /// The liquids' triangles that may lie over or under (x, z), where each liquid is now, to `f`:
+    /// the static index's, but for a body taken out of it because its liquid moves (`detached`,
+    /// #625), and the copies of a moving liquid (`Moving::liquid`) whose box is over (x, z). What the
+    /// liquid queries read (`liquid_at`, `liquid_inside`, `liquid_below`), so a liquid the map
+    /// editor's selection has moved is waded, sunk in, splashed and shot through where it is, and
+    /// nowhere at its old place. While nothing moves (`movers`: none) they read the static index
+    /// alone, as before #625.
+    fn liquid_tris(&self, x: f32, z: f32, mut f: impl FnMut(&Tri)) {
+        let moves = self.moves.load(Ordering::Relaxed);
+        for &i in self.near(x, z) {
+            let t = &self.tris[i as usize];
+            if t.liquid.is_some() && !(moves && self.detached.get(t.body as usize).is_some_and(|d| d.load(Ordering::Relaxed))) {
+                f(t);
+            }
+        }
+        if let Some(moving) = self.movers() {
+            let p = Vec2::new(x, z);
+            for o in moving.iter().filter(|o| o.liquid && o.near(p, p)) {
+                o.tris.iter().filter(|t| t.liquid.is_some()).for_each(&mut f);
+            }
+        }
+    }
+
     /// The liquid at (x, z) whose surface is above `feet`: its surface height and type.
     pub fn liquid_at(&self, x: f32, z: f32, feet: f32) -> Option<(f32, LiquidType)> {
         let mut best: Option<(f32, LiquidType)> = None;
-        for &i in self.near(x, z) {
-            let t = &self.tris[i as usize];
-            let Some(l) = t.liquid else { continue };
+        self.liquid_tris(x, z, |t| {
+            let Some(l) = t.liquid else { return };
             if let Some(y) = Self::height_on(t, x, z).filter(|y| *y > feet) {
                 if best.is_none_or(|(b, _)| y > b) {
                     best = Some((y, self.liquids[l as usize]));
                 }
             }
-        }
+        });
         best
     }
 
@@ -1683,10 +2093,9 @@ impl Arena {
     pub fn liquid_inside(&self, p: Vec3) -> Option<(u32, f32, LiquidType)> {
         // (each liquid's triangles above p, and the highest)
         let mut above: Vec<(u32, u32, f32)> = vec![];
-        for &i in self.near(p.x, p.z) {
-            let t = &self.tris[i as usize];
-            let Some(l) = t.liquid.filter(|_| !t.duplicate) else { continue };
-            let Some(y) = Self::over_once(t, p.x, p.z).filter(|y| *y > p.y) else { continue };
+        self.liquid_tris(p.x, p.z, |t| {
+            let Some(l) = t.liquid.filter(|_| !t.duplicate) else { return };
+            let Some(y) = Self::over_once(t, p.x, p.z).filter(|y| *y > p.y) else { return };
             match above.iter_mut().find(|a| a.0 == l) {
                 Some(a) => {
                     a.1 += 1;
@@ -1694,7 +2103,7 @@ impl Arena {
                 }
                 None => above.push((l, 1, y)),
             }
-        }
+        });
         above.into_iter().find(|a| a.1 % 2 == 1).map(|(l, _, y)| (l, y, self.liquids[l as usize]))
     }
 
@@ -1704,8 +2113,13 @@ impl Arena {
     /// for its splash and its rings. A sphere wholly under the surface finds nothing (unless the
     /// volume's floor is within its reach), as one wholly over it.
     pub fn liquid_below(&self, l: u32, x: f32, z: f32, top: f32, length: f32) -> Option<f32> {
-        self.near(x, z).iter().map(|&i| &self.tris[i as usize]).filter(|t| t.liquid == Some(l))
-            .filter_map(|t| Self::height_on(t, x, z)).filter(|&y| y <= top && top - y < length).reduce(f32::max)
+        let mut best: Option<f32> = None;
+        self.liquid_tris(x, z, |t| {
+            if let Some(y) = Self::height_on(t, x, z).filter(|&y| t.liquid == Some(l) && y <= top && top - y < length) {
+                best = Some(best.map_or(y, |b| b.max(y)));
+            }
+        });
+        best
     }
 
     /// Where the line from `from` to `to` first goes into a liquid (through its surface, from
@@ -1774,7 +2188,7 @@ impl Arena {
     /// everywhere).
     pub fn ground(&self, x: f32, z: f32) -> Option<f32> {
         self.near(x, z).iter().map(|&i| &self.tris[i as usize]).filter(|t| t.terrain)
-            .filter_map(|t| Self::height_on(t, x, z)).chain(self.flat).reduce(f32::max)
+            .filter_map(|t| Self::height_on(t, x, z)).chain(self.flat_at(x, z)).reduce(f32::max)
     }
 
     /// The highest floor at (x, z) no higher than `top` for `body`: terrain or an object's surface
@@ -1784,13 +2198,14 @@ impl Arena {
         self.floor_tri(x, z, top, body).map(|(y, t)| t.map_or((y, Vec3::Y), |t| (y, t.n)))
     }
 
-    /// `floor_below` without the faces of placed object `own` (its index in `Level::objects`, as
-    /// `hull_triangles_except` leaves one out: its own parts' and its level blocker's, made movable
-    /// or not, #553): the floor under an object its own floors aren't. The map editor's selection
-    /// (bf_play's play_editor_select.rs, #187) stands a level object it moves on the floor under it
-    /// so: looked for from over the object's foot, its own top, a step up for a thin one, would hold
-    /// it up.
-    pub fn floor_below_except(&self, x: f32, z: f32, top: f32, body: Body, own: Option<u32>) -> Option<(f32, Vec3)> {
+    /// `floor_below` without the faces of the placed objects `own` (their numbers: an index in
+    /// `Level::objects`, or past them what the map editor put down, as `hull_triangles_except` leaves
+    /// one out: its own parts' and its level blocker's, made movable or not, #553): the floor under an
+    /// object its own floors aren't. The map editor's selection (bf_play's play_editor_select.rs,
+    /// #187) stands a level object it moves on the floor under it so: looked for from over the
+    /// object's foot, its own top, a step up for a thin one, would hold it up. Several, for a turret
+    /// and the stand it's on, moved as one (#623).
+    pub fn floor_below_except(&self, x: f32, z: f32, top: f32, body: Body, own: &[u32]) -> Option<(f32, Vec3)> {
         self.floor_tri_except(x, z, top, body, own).map(|(y, t)| t.map_or((y, Vec3::Y), |t| (y, t.n)))
     }
 
@@ -1902,15 +2317,15 @@ impl Arena {
     /// (`Body`). A moving object's face is met where the object is now (#553), and is given as a
     /// copy.
     fn floor_tri(&self, x: f32, z: f32, top: f32, body: Body) -> Option<(f32, Option<Tri>)> {
-        self.floor_tri_except(x, z, top, body, None)
+        self.floor_tri_except(x, z, top, body, &[])
     }
 
-    /// `floor_tri` without the faces of placed object `own` (`floor_below_except`).
-    fn floor_tri_except(&self, x: f32, z: f32, top: f32, body: Body, own: Option<u32>) -> Option<(f32, Option<Tri>)> {
-        let mut best: Option<(f32, Option<Tri>)> = self.flat.filter(|&g| g <= top).map(|g| (g, None));
+    /// `floor_tri` without the faces of the placed objects `own` (`floor_below_except`).
+    fn floor_tri_except(&self, x: f32, z: f32, top: f32, body: Body, own: &[u32]) -> Option<(f32, Option<Tri>)> {
+        let mut best: Option<(f32, Option<Tri>)> = self.flat_at(x, z).filter(|&g| g <= top).map(|g| (g, None));
         let mut floor = |t: &Tri| {
             let up = if t.two_sided { t.n.y } else { t.front.y };
-            if up < FLOOR_NORMAL || t.inner || !body.meets(t) || (own.is_some() && t.object == own) {
+            if up < FLOOR_NORMAL || t.inner || !body.meets(t) || t.object.is_some_and(|o| own.contains(&o)) {
                 return;
             }
             if let Some(y) = Self::height_on(t, x, z).filter(|y| *y <= top) {
@@ -1985,8 +2400,8 @@ impl Arena {
         crossings.into_iter().filter(|(_, (below, above))| below % 2 == 1 && above % 2 == 1).map(|(b, _)| b).min()
     }
 
-    /// The placed object body `body` is part of (its index in `Level::objects`), if any: for the
-    /// log (BF_INSIDE_LOG).
+    /// The placed object body `body` is part of (its number, `Tri::object`: its index in
+    /// `Level::objects`, or past them the map editor's), if any: for the log (BF_INSIDE_LOG).
     pub fn body_object(&self, body: u32) -> Option<u32> {
         let (first, end) = *self.spans.get(body as usize)?;
         self.tris[first as usize..end as usize].iter().find_map(|t| t.object)
@@ -2285,8 +2700,9 @@ impl Arena {
     }
 
     /// What body `body` is (`Tri::body`), for the logs (BF_HELD_LOG, #292): the terrain, a
-    /// blocker, a hinter (`Tri::hinter`), a placed object's (its index in `Level::objects`) or
-    /// something else (a broken object's remains, a test tool's piece).
+    /// blocker, a hinter (`Tri::hinter`), a placed object's (its number, `Tri::object`: the level's,
+    /// or since #622 what the map editor put down, a scenery piece among them) or something else (a
+    /// broken object's remains).
     pub fn body_kind(&self, body: u32) -> BodyKind {
         let Some(&(first, end)) = self.spans.get(body as usize) else { return BodyKind::Other };
         let Some(t) = self.tris[first as usize..end as usize].first() else { return BodyKind::Other };
@@ -2498,9 +2914,9 @@ impl Arena {
         })
     }
 
-    /// `ray`, with the placed object it meets first (its index in `Level::objects`), if the
-    /// nearest thing on the ray is part of one: what the crosshair's centre ray is on
-    /// (play_reticle.rs).
+    /// `ray`, with the placed object it meets first (its number, `Tri::object`: an index in
+    /// `Level::objects`, or past them the map editor's), if the nearest thing on the ray is part of
+    /// one: what the crosshair's centre ray is on (play_reticle.rs).
     pub fn ray_object(&self, origin: Vec3, dir: Vec3, max: f32) -> Option<(f32, Option<usize>)> {
         self.ray_tri(origin, dir, max).map(|(t, i)| (t, i.and_then(|i| i.object.map(|o| o as usize))))
     }
@@ -2611,10 +3027,11 @@ impl Arena {
             ShotHit { t, normal: if n.dot(dir) > 0.0 { -n } else { n }, material: tri.material & MATERIAL_ID, terrain: tri.terrain, body: tri.body,
                       breakable: tri.piece.filter(|p| !p.1).map(|p| p.0 as usize) }
         }).collect();
-        // (the flat floor's ground, met from above)
+        // (the flat floor's ground, met from above, but where the map editor's ground is: #194)
         if let Some(g) = self.flat.filter(|_| dir.y < -1e-4) {
             let d = (g - origin.y) / dir.y;
-            if d > 1e-3 && d <= max {
+            let at = origin + dir * d;
+            if d > 1e-3 && d <= max && self.flat_at(at.x, at.z).is_some() {
                 out.push(ShotHit { t: d, normal: Vec3::Y, material: 0, terrain: true, body: FLAT_BODY, breakable: None });
             }
         }
@@ -2662,11 +3079,10 @@ impl Arena {
         let (lo, hi) = points.iter().fold((first, first), |(lo, hi), &p| (lo.min(p), hi.max(p)));
         let mut out = vec![];
         if let Some(g) = self.flat.filter(|&g| lo.y <= g) {
-            let size = (hi - lo).max_element() + 1.0;
-            let corner = Vec3::new(lo.x - 1.0, g, lo.z - 1.0);
-            let ground = [corner, corner + Vec3::X * size * 3.0, corner + Vec3::Z * size * 3.0];
-            if convex_meet(points, &ground) {
-                out.push(ground);
+            for ground in self.flat_faces(g, lo, hi, false) {
+                if convex_meet(points, &ground) {
+                    out.push(ground);
+                }
             }
         }
         let (c0, c1) = (cell(lo.x, lo.z), cell(hi.x, hi.z));
@@ -2721,19 +3137,17 @@ impl Arena {
         self.faces_near_except(lo, hi, body, &[])
     }
 
-    /// `faces_near` without the faces of the placed objects `own` (their indices in
-    /// `Level::objects`: their own parts' and their level blockers', made movable or not, and what
-    /// each leaves behind if it's breakable, as `hull_triangles_except` leaves its target out): what
-    /// a driven hummer's body and wheels meet (bf_play's play_driving.rs, #555), whose own collision
-    /// and its cargo's (`objects_within`) move with it and would otherwise hold it where it stands.
+    /// `faces_near` without the faces of the placed objects `own` (their numbers, `Tri::object`: an
+    /// index in `Level::objects` or the map editor's past them; their own parts' and their level
+    /// blockers', made movable or not, and what each leaves behind if it's breakable, as
+    /// `hull_triangles_except` leaves its target out): what a driven hummer's body and wheels meet
+    /// (bf_play's play_driving.rs, #555), whose own collision and its cargo's (`objects_within`) move
+    /// with it and would otherwise hold it where it stands.
     pub fn faces_near_except(&self, lo: Vec3, hi: Vec3, body: Body, own: &[u32]) -> Vec<Face> {
         let remains: Vec<(u32, bool)> = own.iter().filter_map(|o| self.breakable_of.get(&(*o as usize)).map(|&b| (b, true))).collect();
         let mut out = vec![];
         if let Some(g) = self.flat.filter(|&g| lo.y <= g) {
-            let size = (hi - lo).max_element() + 1.0;
-            let corner = Vec3::new(lo.x - 1.0, g, lo.z - 1.0);
-            out.push(Face { v: [corner, corner + Vec3::Z * size * 3.0, corner + Vec3::X * size * 3.0], n: Vec3::Y, two_sided: false, blocker: false,
-                            material: 0 });
+            out.extend(self.flat_faces(g, lo, hi, true).into_iter().map(|v| Face { v, n: Vec3::Y, two_sided: false, blocker: false, material: 0 }));
         }
         let (c0, c1) = (cell(lo.x, lo.z), cell(hi.x, hi.z));
         let mut seen = HashSet::new();
@@ -2771,13 +3185,14 @@ impl Arena {
         out
     }
 
-    /// The placed objects other than `own` (their indices in `Level::objects`) whose collision
-    /// lies wholly inside the box `lo`..`hi` of the frame `place` (`slack` m wider each way), where
-    /// each is now (a moving one's copies, #553): every triangle of its own parts and its level
-    /// blocker (`Tri::object`), whole or broken, and none a liquid's. What stands inside a hummer
-    /// at its first drive, its cargo (bf_play's play_driving.rs, #555: a barrel or fuel cans in
-    /// its bed, which its body's contacts would otherwise meet from inside). In the order of their
-    /// indices.
+    /// The placed objects other than `own` whose collision lies wholly inside the box `lo`..`hi` of
+    /// the frame `place` (`slack` m wider each way), where each is now (a moving one's copies, #553):
+    /// every triangle of its own parts and its level blocker (`Tri::object`), whole or broken, and
+    /// none a liquid's. Their numbers (`Tri::object`): an index in `Level::objects`, or past them
+    /// what the map editor put down (a scenery piece, a turret, a stand: #622, #623). What stands
+    /// inside a hummer at its first drive (bf_play's play_driving.rs, #555: a barrel or fuel cans in
+    /// its bed, which its body's contacts would otherwise meet from inside; it carries the level's
+    /// alone, `Car::board`). In the order of their numbers.
     pub fn objects_within(&self, place: Mat4, lo: Vec3, hi: Vec3, slack: f32, own: u32) -> Vec<u32> {
         let to_box = place.inverse();
         let (lo, hi) = (lo - Vec3::splat(slack), hi + Vec3::splat(slack));
@@ -2837,7 +3252,8 @@ impl Arena {
         let mut hit = None;
         if let Some(g) = self.flat.filter(|_| dir.y < -1e-4) {
             let d = (g - origin.y) / dir.y;
-            if d > 1e-3 && d < best {
+            let at = origin + dir * d;
+            if d > 1e-3 && d < best && self.flat_at(at.x, at.z).is_some() {
                 best = d;
                 hit = Some(None);
             }
@@ -3692,17 +4108,56 @@ mod tests {
     #[test]
     fn an_object_is_no_floor_to_itself() {
         let a = arena_with_object();
-        let floor = |a: &Arena, x: f32, own: Option<u32>| a.floor_below_except(x, 0.1, 3.0, Body::Thing, own).map(|f| f.0);
-        assert_eq!(floor(&a, 0.2, None), Some(2.0));
-        assert_eq!(floor(&a, 0.2, Some(1)), Some(2.0));
-        assert_eq!(floor(&a, 0.2, Some(0)), Some(0.0));
+        let floor = |a: &Arena, x: f32, own: &[u32]| a.floor_below_except(x, 0.1, 3.0, Body::Thing, own).map(|f| f.0);
+        assert_eq!(floor(&a, 0.2, &[]), Some(2.0));
+        assert_eq!(floor(&a, 0.2, &[1]), Some(2.0));
+        assert_eq!(floor(&a, 0.2, &[0]), Some(0.0));
+        assert_eq!(floor(&a, 0.2, &[1, 0]), Some(0.0));
         assert_eq!(a.movable(0, Mat4::IDENTITY), Ok(()));
-        assert_eq!(floor(&a, 0.2, None), Some(2.0));
-        assert_eq!(floor(&a, 0.2, Some(0)), Some(0.0));
+        assert_eq!(floor(&a, 0.2, &[]), Some(2.0));
+        assert_eq!(floor(&a, 0.2, &[0]), Some(0.0));
         assert!(a.move_object(0, Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0))));
-        assert_eq!(floor(&a, 10.2, None), Some(2.0));
-        assert_eq!(floor(&a, 10.2, Some(0)), Some(0.0));
-        assert_eq!(floor(&a, 0.2, None), Some(0.0));
+        assert_eq!(floor(&a, 10.2, &[]), Some(2.0));
+        assert_eq!(floor(&a, 10.2, &[0]), Some(0.0));
+        assert_eq!(floor(&a, 0.2, &[]), Some(0.0));
+    }
+
+    /// #622: a piece of scenery put in (`with_piece`) takes the next object number, past the level's
+    /// (`next_object`), and a turret put in after it the one after (`place_turret`'s count); its
+    /// top is a floor to everything but itself. Made movable where it was put and moved 10 m along x,
+    /// it holds a body at its side there and not here. Taken out (`take_out`), it's met nowhere, and
+    /// can't be made movable or taken out again. A piece with no collision sets no object flag.
+    #[test]
+    fn a_placed_piece_moves_and_goes() {
+        let boxed: Vec<([Vec3; 3], u8)> = box_tris(Vec3::new(-1.0, 0.0, -1.0), Vec3::new(1.0, 2.0, 1.0)).into_iter().map(|t| (t, 0)).collect();
+        let mut level = Arena::flat(0.0);
+        level.next_object = 40;
+        let (a, object) = level.with_piece(&boxed, Mat4::IDENTITY);
+        assert_eq!((object, a.next_object), (40, 41));
+        assert!(a.has_objects() && !Arena::flat(0.0).with_piece(&[], Mat4::IDENTITY).0.has_objects());
+        let t = a.duplicate();
+        let turret = t.next_object;
+        assert_eq!((turret, t.with_turret(&boxed, &[], Mat4::IDENTITY, turret, 0).next_object), (41, 42));
+        let floor = |a: &Arena, x: f32, own: &[u32]| a.floor_below_except(x, 0.1, 3.0, Body::Thing, own).map(|f| f.0);
+        assert_eq!((floor(&a, 0.2, &[]), floor(&a, 0.2, &[40])), (Some(2.0), Some(0.0)));
+        // (moved: held at its new side, free at its old place)
+        assert_eq!(a.movable(40, Mat4::IDENTITY), Ok(()));
+        assert!(a.move_object(40, Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0))));
+        assert!(go(&a, Vec2::new(-5.0, 0.1), Vec2::new(0.0, 0.1)).distance(Vec2::new(0.0, 0.1)) < 1e-4);
+        assert!((go(&a, Vec2::new(5.0, 0.1), Vec2::new(10.0, 0.1)).x - 8.6).abs() < 0.01);
+        // (taken out: met nowhere, for good)
+        assert!(a.take_out(40));
+        assert!(go(&a, Vec2::new(5.0, 0.1), Vec2::new(10.0, 0.1)).distance(Vec2::new(10.0, 0.1)) < 1e-4);
+        assert!(go(&a, Vec2::new(-5.0, 0.1), Vec2::new(0.0, 0.1)).distance(Vec2::new(0.0, 0.1)) < 1e-4);
+        assert_eq!((floor(&a, 10.2, &[]), floor(&a, 0.2, &[])), (Some(0.0), Some(0.0)));
+        assert_eq!(a.ray_object(Vec3::new(10.0, 5.0, 0.0), Vec3::NEG_Y, 10.0).and_then(|h| h.1), None);
+        assert_eq!(a.movable(40, Mat4::IDENTITY), Err(Unmovable::NoCollision));
+        assert!(!a.take_out(40));
+        // (one never moved is taken out from where it was put)
+        let (b, object) = Arena::flat(0.0).with_piece(&boxed, Mat4::IDENTITY);
+        assert!(!go(&b, Vec2::new(-5.0, 0.1), Vec2::new(0.0, 0.1)).abs_diff_eq(Vec2::new(0.0, 0.1), 1e-4));
+        assert!(b.take_out(object));
+        assert!(go(&b, Vec2::new(-5.0, 0.1), Vec2::new(0.0, 0.1)).distance(Vec2::new(0.0, 0.1)) < 1e-4);
     }
 
     /// #553: an object turned as it moves is met in its new pose: a 4 x 1 m bar along x turned a
@@ -3730,7 +4185,7 @@ mod tests {
 
     /// #553: a broken object moves no more: what it leaves behind (`Tri::piece` (b, true): a low
     /// slab under its 2 m box) stays where it broke, as its drawn remains do (play_scenery.rs makes
-    /// them where it was), and carries nothing; mended, it moves again. A liquid isn't made movable.
+    /// them where it was), and carries nothing; mended, it moves again.
     #[test]
     fn a_broken_object_leaves_its_remains_where_it_broke() {
         let mut a = Arena::flat(0.0);
@@ -3771,12 +4226,45 @@ mod tests {
         a.set_broken(0, false);
         assert!(a.move_object(0, at(20.0)));
         assert_eq!((top(&a, 10.0), top(&a, 20.0)), (Some(0.0), Some(2.0)));
-        // (a liquid's volume stays the static index's)
-        let mut l = arena_with_liquid(&box_tris(Vec3::new(-1.0, 0.0, -1.0), Vec3::new(1.0, 1.0, 1.0)), true);
+    }
+
+    /// #625: a liquid made movable is where it's moved: a point in its box, its surface over a
+    /// point and its surface ray are found there (its twins counted once, as in the static index)
+    /// and not where it was; its top blocks nothing there either (the floor under it is the flat
+    /// floor's); moved back, it's as the level had it. Turned 90 degrees about its origin, a box
+    /// beside the origin is found where it swung to (x 2..4 to z -4..-2) and not where it stood.
+    #[test]
+    fn a_moved_liquid_is_waded_where_it_is() {
+        for twinned in [false, true] {
+            let mut l = arena_with_liquid(&box_tris(Vec3::new(-1.0, 0.0, -1.0), Vec3::new(1.0, 1.0, 1.0)), twinned);
+            for t in &mut l.tris {
+                t.object = Some(0);
+            }
+            let found = |l: &Arena, x: f32| {
+                (l.liquid_inside(Vec3::new(x, 0.5, 0.2)).map(|f| (f.0, (f.1 * 1e3).round() / 1e3)),
+                 l.liquid_at(x, 0.2, 0.5).map(|f| (f.0 * 1e3).round() / 1e3),
+                 l.liquid_below(0, x, 0.2, 1.5, 2.0).map(|y| (y * 1e3).round() / 1e3))
+            };
+            let here = (Some((0, 1.0)), Some(1.0), Some(1.0));
+            assert_eq!((found(&l, 0.0), found(&l, 10.0)), (here, (None, None, None)), "{twinned}");
+            assert_eq!(l.movable(0, Mat4::IDENTITY), Ok(()));
+            assert_eq!((found(&l, 0.0), found(&l, 10.0)), (here, (None, None, None)), "made movable, {twinned}");
+            assert!(l.move_object(0, Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0))));
+            assert_eq!((found(&l, 0.0), found(&l, 10.0)), ((None, None, None), here), "moved, {twinned}");
+            assert_eq!(l.floor_at(10.0, 0.2, 1.5, Mover::Ai).map(|f| (f.0 * 1e3).round() / 1e3), Some(0.0), "{twinned}");
+            assert!(l.move_object(0, Mat4::IDENTITY));
+            assert_eq!((found(&l, 0.0), found(&l, 10.0)), (here, (None, None, None)), "back, {twinned}");
+        }
+        // (turned: rotation_y(90 degrees) takes (x, z) to (z, -x), so (3, 0.2) to (0.2, -3))
+        let mut l = arena_with_liquid(&box_tris(Vec3::new(2.0, 0.0, -1.0), Vec3::new(4.0, 1.0, 1.0)), true);
         for t in &mut l.tris {
             t.object = Some(0);
         }
-        assert_eq!(l.movable(0, Mat4::IDENTITY), Err(Unmovable::Liquid));
+        let inside = |l: &Arena, x: f32, z: f32| (l.liquid_inside(Vec3::new(x, 0.5, z)).is_some(), l.liquid_at(x, z, 0.5).is_some());
+        assert_eq!((inside(&l, 3.0, 0.2), inside(&l, 0.2, -3.0)), ((true, true), (false, false)));
+        assert_eq!(l.movable(0, Mat4::IDENTITY), Ok(()));
+        assert!(l.move_object(0, Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2)));
+        assert_eq!((inside(&l, 3.0, 0.2), inside(&l, 0.2, -3.0)), ((false, false), (true, true)), "turned");
     }
 
     /// #555: what stands wholly inside a box of a frame (`objects_within`), a hummer's cargo: the 2 m
@@ -3840,5 +4328,182 @@ mod tests {
         assert!(a.move_object(0, Mat4::from_translation(Vec3::new(0.6, 0.5, -0.1))));
         a.settle_moves();
         assert_eq!(a.carry(0.6, 0.0, 3.0, Mover::Ai), None);
+    }
+
+    /// The flat floor at 0 with the map editor's ground (#194): 16 cells of 0.5 m a side from
+    /// (-4, -4), its heights `f(x, z)` (its edge held at 0, as the editor holds it).
+    fn arena_with_ground(f: impl Fn(f32, f32) -> f32) -> (Arena, GroundGrid, Vec<f32>) {
+        let grid = GroundGrid { origin: Vec2::splat(-4.0), spacing: 0.5, cells: 16 };
+        let s = grid.side();
+        let heights: Vec<f32> = (0..s * s).map(|k| {
+            let (i, j) = (k % s, k / s);
+            let p = grid.point(i, j, 0.0);
+            if i == 0 || j == 0 || i == s - 1 || j == s - 1 { 0.0 } else { f(p.x, p.z) }
+        }).collect();
+        (Arena::flat(0.0).with_ground(grid, &heights), grid, heights)
+    }
+
+    /// #194: the editor's ground is the terrain where it is, and the flat floor's plane isn't
+    /// there: a pit 2 m deep is stood in and shot into (a ray from above meets its bottom, not the
+    /// plane over it), its height the triangles' (`GroundGrid::height_at` agrees with the floor);
+    /// past its edge the plane is the ground again. The camera's and the ragdolls' faces of the
+    /// plane leave the ground out (`flat_faces`).
+    #[test]
+    fn the_editors_ground_takes_the_floors_place() {
+        let (a, grid, heights) = arena_with_ground(|x, z| -2.0 * (1.0 - (x * x + z * z) / 9.0).max(0.0));
+        assert!((a.ground(0.0, 0.0).unwrap() + 2.0).abs() < 1e-4);
+        assert_eq!(a.ground(6.0, 0.0), Some(0.0));
+        for (x, z) in [(0.3, -0.7), (1.1, 0.4), (-2.2, 1.3)] {
+            let floor = a.floor_below(x, z, 5.0, Body::Character).unwrap().0;
+            assert!((floor - grid.height_at(&heights, x, z).unwrap()).abs() < 1e-4, "{x}, {z}: {floor}");
+        }
+        let down = a.ray(Vec3::new(0.0, 10.0, 0.0), Vec3::NEG_Y, 50.0).unwrap();
+        assert!((down - 12.0).abs() < 1e-3, "{down}");
+        let shot = a.ray_shot(Vec3::new(0.0, 10.0, 0.0), Vec3::NEG_Y, 50.0, None).unwrap();
+        assert!(shot.terrain && shot.body != FLAT_BODY);
+        assert_eq!(a.ray_shot_all(Vec3::new(0.2, 10.0, 0.1), Vec3::NEG_Y, 50.0).len(), 1);
+        assert!((a.ray(Vec3::new(6.0, 10.0, 0.0), Vec3::NEG_Y, 50.0).unwrap() - 10.0).abs() < 1e-4);
+        // (the plane round a box over the pit's edge: its part outside the ground, x 4..6, wound as
+        // asked; round a box away from it, the one triangle it always was)
+        let (lo, hi) = (Vec3::new(3.0, -1.0, -1.0), Vec3::new(5.0, 1.0, 1.0));
+        for up in [true, false] {
+            let parts = a.flat_faces(0.0, lo, hi, up);
+            assert_eq!(parts.len(), 2);
+            for v in &parts {
+                let mid = (v[0] + v[1] + v[2]) / 3.0;
+                assert!(!grid.covers(mid.x, mid.z) && v.iter().all(|p| p.x >= 4.0 && p.x <= 6.0), "{v:?}");
+                assert_eq!((v[1] - v[0]).cross(v[2] - v[0]).y > 0.0, up);
+            }
+        }
+        let away = (Vec3::new(10.0, -1.0, 10.0), Vec3::new(11.0, 1.0, 12.0));
+        assert_eq!(a.flat_faces(0.0, away.0, away.1, true), Arena::flat(0.0).flat_faces(0.0, away.0, away.1, true));
+        assert!(a.faces_near(lo, hi, Body::Thing).iter().filter(|f| f.v.iter().all(|v| v.y == 0.0)).all(|f| f.n == Vec3::Y));
+    }
+
+    /// #194: on the editor's ground a body walks up a 30-degree slope and is held at the foot of a
+    /// 70-degree one (a wall past the 0.5 m step), as on a level's terrain; sculpted again in place
+    /// (`reshape_ground`) the steep one goes and the way is clear.
+    #[test]
+    fn the_editors_ground_holds_a_body_by_its_slopes() {
+        let ramp = |deg: f32| move |x: f32, _z: f32| ((x + 2.0).max(0.0) * deg.to_radians().tan()).min(3.0);
+        let (gentle, grid, heights) = arena_with_ground(ramp(30.0));
+        let height = |x: f32| grid.height_at(&heights, x, 0.0).unwrap();
+        let up = walk_up(&gentle, &height, -3.0, 20);
+        assert!(up.abs() < 1e-3, "{up}");
+        let (mut steep, grid, mut heights) = arena_with_ground(ramp(70.0));
+        let height = |x: f32| grid.height_at(&heights, x, 0.0).unwrap();
+        let held = walk_up(&steep, &height, -3.5, 20);
+        assert!(held < -2.0 + 0.2 && held > -2.0 - 0.5, "{held}");
+        // (sculpted flat: the triangles made again where they are)
+        heights.iter_mut().for_each(|h| *h = 0.0);
+        steep.reshape_ground(&heights, (0, 0), (grid.cells as usize, grid.cells as usize));
+        assert!(steep.tris.iter().filter(|t| t.terrain).all(|t| t.front.y > 0.999 && t.v.iter().all(|v| v.y == 0.0)));
+        let height = |_x: f32| 0.0;
+        assert!((walk_up(&steep, &height, -3.5, 20) - -0.5).abs() < 1e-3);
+    }
+
+    /// #194: a new ground in place of the last (`without_ground`) leaves the arena's other bodies'
+    /// triangles where they were in their cells and spans: a box put on after the ground is still met.
+    #[test]
+    fn a_new_ground_keeps_what_came_after_the_last() {
+        let (mut a, grid, heights) = arena_with_ground(|_, _| 1.0);
+        let first = a.tris.len();
+        for t in box_tris(Vec3::new(5.0, 0.0, -1.0), Vec3::new(7.0, 2.0, 1.0)) {
+            a.add(t, false, None, 0);
+        }
+        a.new_body(first);
+        let over = Vec3::new(0.0, 1.5, 0.0);
+        assert!((a.ray(over, Vec3::X, 20.0).unwrap() - 5.0).abs() < 1e-5);
+        let a = a.without_ground();
+        assert!(a.ground_grid().is_none() && a.tris.iter().all(|t| !t.terrain));
+        assert!((a.ray(over, Vec3::X, 20.0).unwrap() - 5.0).abs() < 1e-5);
+        assert_eq!(a.ground(0.0, 0.0), Some(0.0));
+        let a = a.with_ground(grid, &heights);
+        assert!((a.ground(0.0, 0.0).unwrap() - 1.0).abs() < 1e-5);
+        assert!((a.ray(over, Vec3::X, 20.0).unwrap() - 5.0).abs() < 1e-5);
+    }
+
+    /// #194 with #622: a piece put on the map editor's ground and moved (`movable`, `move_object`)
+    /// keeps its place when the ground is made anew (`without_ground`, then `with_ground` with other
+    /// heights, as `set_ground` does for New ground or the undo of one): the ground's body is emptied
+    /// and the piece's triangles move down the list under it, its moving copy stays. That copy still
+    /// holds a body at its side where it was moved and none at its old place, its top is still a floor
+    /// there, it moves on from there, and the ground is the new one.
+    #[test]
+    fn a_moved_piece_holds_over_a_ground_made_anew() {
+        let boxed: Vec<([Vec3; 3], u8)> = box_tris(Vec3::new(-1.0, 0.0, -1.0), Vec3::new(1.0, 2.0, 1.0)).into_iter().map(|t| (t, 0)).collect();
+        let (a, grid, _) = arena_with_ground(|_, _| 0.0);
+        let (a, object) = a.with_piece(&boxed, Mat4::IDENTITY);
+        assert_eq!(a.movable(object, Mat4::IDENTITY), Ok(()));
+        let moved = Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0));
+        assert!(a.move_object(object, moved));
+        // (made anew: flat along the walks below, 0.2 m up from z 3 to its far edge)
+        let s = grid.side();
+        let heights: Vec<f32> = (0..s * s).map(|k| if k / s >= 14 && k / s < s - 1 && k % s > 0 && k % s < s - 1 { 0.2 } else { 0.0 }).collect();
+        let b = a.duplicate().without_ground().with_ground(grid, &heights);
+        assert!((b.ground(0.0, 3.25).unwrap() - 0.2).abs() < 1e-5);
+        assert_eq!(b.moving_place(object), Some(moved));
+        assert!(go(&b, Vec2::new(-5.0, 0.1), Vec2::new(0.0, 0.1)).distance(Vec2::new(0.0, 0.1)) < 1e-4);
+        assert!((go(&b, Vec2::new(5.0, 0.1), Vec2::new(10.0, 0.1)).x - 8.6).abs() < 0.01);
+        let floor = |a: &Arena, x: f32| a.floor_below_except(x, 0.1, 3.0, Body::Thing, &[]).map(|f| f.0);
+        assert_eq!((floor(&b, 10.2), floor(&b, 0.2)), (Some(2.0), Some(0.0)));
+        // (moved on, back onto the ground: held there again, its top a floor there)
+        assert!(b.move_object(object, Mat4::IDENTITY));
+        assert!((go(&b, Vec2::new(-5.0, 0.1), Vec2::new(0.0, 0.1)).x - -1.4).abs() < 0.01);
+        assert_eq!((floor(&b, 0.2), floor(&b, 10.2)), (Some(2.0), Some(0.0)));
+    }
+
+    /// #194's review: a grid of no cells (the editor makes none; #188's loader may read one) has no
+    /// surface: `height_at` gives none (its cell's place was taken one away from none, a panic), the
+    /// arena keeps the flat floor's plane there and its reshaping passes it by.
+    #[test]
+    fn a_ground_of_no_cells_has_no_surface() {
+        let grid = GroundGrid { origin: Vec2::ZERO, spacing: 0.5, cells: 0 };
+        assert_eq!(grid.height_at(&[1.0], 0.0, 0.0), None);
+        let mut a = Arena::flat(0.0).with_ground(grid, &[1.0]);
+        a.reshape_ground(&[2.0], (0, 0), (0, 0));
+        assert_eq!((a.ground(0.0, 0.0), a.ground(3.0, 3.0)), (Some(0.0), Some(0.0)));
+    }
+
+    /// #186: the map editor's pools are liquids as a level's are: in a pool's volume a point is in its
+    /// liquid (its own index, its type, its surface over it), over or under it or beside it not; the
+    /// surface ray meets its top; nothing solid stops at it. Put in again (`without_pools` then
+    /// `with_pools`) in place of the last ones, and with the ground made anew between, the pools and
+    /// the ground still answer where they are, and the ground's triangles are still found by place
+    /// (`reshape_ground`).
+    #[test]
+    fn the_editors_pools_are_liquids() {
+        let lava = LiquidType { kind: 2, damage: [50.0, 50.0, 30.0], ..Default::default() };
+        let water = LiquidType { kind: 1, ..Default::default() };
+        let square = |x: f32, z: f32, r: f32| vec![Vec2::new(x - r, z - r), Vec2::new(x + r, z - r), Vec2::new(x + r, z + r), Vec2::new(x - r, z + r)];
+        let round: Vec<Vec2> = (0..24).map(|k| Vec2::new(2.0, -2.0) + Vec2::from_angle(k as f32 / 24.0 * std::f32::consts::TAU) * 1.5).collect();
+        let pools = [PoolVolume { outline: square(-2.0, 0.0, 1.0), top: -0.5, bottom: -2.5, liquid: lava },
+                     PoolVolume { outline: round, top: 0.0, bottom: -1.0, liquid: water }];
+        let (a, grid, mut heights) = arena_with_ground(|_, _| -2.0);
+        let check = |a: &Arena| {
+            let (l, top, t) = a.liquid_inside(Vec3::new(-2.3, -1.0, 0.4)).expect("in the lava");
+            assert!((top + 0.5).abs() < 1e-5 && t.kind == 2 && a.liquid(l).is_some_and(|x| x.kind == 2));
+            assert!(a.liquid_inside(Vec3::new(-2.0, 0.0, 0.0)).is_none() && a.liquid_inside(Vec3::new(-2.0, -3.0, 0.0)).is_none());
+            assert!(a.liquid_inside(Vec3::new(-0.5, -1.0, 0.0)).is_none());
+            let (w, _, t) = a.liquid_inside(Vec3::new(2.5, -0.3, -1.0)).expect("in the water");
+            assert!(t.kind == 1 && w != l);
+            assert!(a.liquid_inside(Vec3::new(2.0 + 1.6, -0.3, -2.0)).is_none());
+            assert!((a.liquid_below(l, -2.0, 0.0, 0.0, 1.0).unwrap() + 0.5).abs() < 1e-5);
+            assert!((a.ray(Vec3::new(-2.0, 5.0, 0.0), Vec3::NEG_Y, 20.0).unwrap() - 7.0).abs() < 1e-4);
+        };
+        let a = a.with_pools(&pools);
+        check(&a);
+        assert_eq!(a.pool_count(), 2);
+        let a = a.without_pools().with_pools(&pools);
+        check(&a);
+        assert_eq!(a.liquids.len(), 2);
+        let mut a = a.without_ground().with_ground(grid, &heights);
+        check(&a);
+        heights.iter_mut().for_each(|h| *h = -1.0);
+        a.reshape_ground(&heights, (1, 1), (grid.cells as usize - 1, grid.cells as usize - 1));
+        assert!((a.ground(0.0, 0.0).unwrap() + 1.0).abs() < 1e-5);
+        let a = a.without_pools();
+        assert!(a.liquid_inside(Vec3::new(-2.3, -1.0, 0.4)).is_none() && a.liquids.is_empty() && a.tris.iter().all(|t| t.liquid.is_none()));
+        assert!((a.ground(0.0, 0.0).unwrap() + 1.0).abs() < 1e-5);
     }
 }

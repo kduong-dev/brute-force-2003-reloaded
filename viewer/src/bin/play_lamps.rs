@@ -36,10 +36,10 @@
 //! colour x (1 - (d / range)^2) x N.L, src/lighting.wgsl; the colour 0-1 a channel as the game
 //! keeps it): to light a surface by a known lamp and measure what it takes.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use bevy::render::storage::ShaderStorageBuffer;
-use bf_viewer::level_scene::{lamp_off, touch_materials, LevelLamps, LevelMaterial};
+use bf_viewer::level_scene::{lamp_move, lamp_off, touch_materials, LevelLamps, LevelMaterial};
 
 use super::*;
 
@@ -55,6 +55,10 @@ pub struct LampsOut {
     pending: Vec<usize>,
     /// frames until the level materials are touched, after the buffer changed (`lamps_out`)
     touch: Option<u32>,
+    /// the lamps the map editor's selection has moved with the object they hang on (#624,
+    /// play_editor_follow.rs): where each is now, by its index in `Level::lamps` (the characters'
+    /// light, `lamp_light_at`; the level materials' is in the light buffer, `move_lamp`)
+    pub moved: HashMap<usize, Vec3>,
 }
 
 impl LampsOut {
@@ -64,6 +68,19 @@ impl LampsOut {
         if !self.off.contains(&lamp) && !self.pending.contains(&lamp) {
             self.pending.push(lamp);
         }
+    }
+
+    /// Lamp `lamp` (its index in `Level::lamps`) put at `at` by the map editor's selection, with the
+    /// object it hangs on (#624, play_editor_follow.rs): its place in the light buffer the level
+    /// materials read (`lamp_move`, in `buffer`; their bind groups made again TOUCH_AFTER frames on
+    /// at most, as after a lamp put out, so that a drag's frames, each moving it, don't put the touch
+    /// off for good) and for the characters (`moved`). A lamp put out stays out where it's moved.
+    pub fn move_lamp(&mut self, lamp: usize, at: Vec3, buffer: Option<&mut ShaderStorageBuffer>) {
+        if let Some(b) = buffer {
+            lamp_move(b, lamp, at);
+        }
+        self.moved.insert(lamp, at);
+        self.touch.get_or_insert(TOUCH_AFTER);
     }
 }
 
@@ -136,7 +153,7 @@ fn lamps_out(map: Res<MapLevel>, player: Res<Player>, lamps: Option<Res<LevelLam
         if std::env::var("BF_LINK_LOG").is_ok() {
             for &(i, why) in &gone {
                 let l = &level.lamps[i];
-                println!("t {:.2}: lamp h_{:08x} at {:.2} goes out: {why}", player.sim_time, l.name, l.at);
+                println!("t {:.2}: lamp h_{:08x} at {:.2} goes out: {why}", player.sim_time, l.name, out.moved.get(&i).unwrap_or(&l.at));
             }
         }
         out.off.extend(gone.iter().map(|g| g.0));
@@ -164,6 +181,18 @@ mod tests {
     fn test_lamps_are_seven_numbers() {
         let lamps = parse_test_lamps("0,1,2,5,1,0.5,0.25; bad;1,2,3,4,5,6;3,2,1,10,0.2,0.3,0.4");
         assert_eq!(lamps, vec![(Vec3::new(0.0, 1.0, 2.0), 5.0, [1.0, 0.5, 0.25]), (Vec3::new(3.0, 2.0, 1.0), 10.0, [0.2, 0.3, 0.4])]);
+    }
+
+    /// #624: a lamp the map editor moves keeps its new place for the characters and has the materials
+    /// touched; a touch already counting down isn't put off by the next frame's move.
+    #[test]
+    fn a_moved_lamp_is_kept_and_touched() {
+        let mut out = LampsOut::default();
+        out.move_lamp(4, Vec3::new(1.0, 2.0, 3.0), None);
+        assert_eq!((out.moved.get(&4), out.touch), (Some(&Vec3::new(1.0, 2.0, 3.0)), Some(TOUCH_AFTER)));
+        out.touch = Some(0);
+        out.move_lamp(4, Vec3::ZERO, None);
+        assert_eq!((out.moved.get(&4), out.touch), (Some(&Vec3::ZERO), Some(0)));
     }
 
     /// #308: a lamp a destroyer takes is queued once, and not again once it's out.

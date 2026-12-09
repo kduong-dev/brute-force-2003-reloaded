@@ -246,6 +246,28 @@ pub fn terrain_bump(game: &Game, level: &Level, id: u32) -> Option<(TerrainBump,
     Some((bump, texture))
 }
 
+/// A terrain layer's colour and detail, mixed by the eye's distance (`terrain_detail`): `m`'s colour
+/// texture taken into its extension, sampled by the layer's own shader in place of the standard
+/// material's texture, with material `id`'s detail texture and constants; `m` left as it was for a
+/// material with no detail. What `spawn_level` does to each terrain layer, and the map editor's paint
+/// to the ground textures it lays on (#195, play_editor_paint.rs).
+pub fn mix_detail(game: &mut Game, images: &mut Assets<Image>, m: &mut LevelMaterial, id: u32) {
+    let Some((c20, detail)) = terrain_detail(game, id) else { return };
+    let colour = m.base.base_color_texture.take();
+    let same = game.material_texture(id) == Some(detail);
+    let detail_image = if same { colour.clone() } else {
+        let address = game.texture_address(id, detail);
+        game.texture_mips(detail).map(|mips| image_with(images, &mips, address))
+    };
+    if colour.is_some() && detail_image.is_some() {
+        m.extension.detail = c20;
+        m.extension.colour = colour;
+        m.extension.detail_texture = detail_image;
+    } else {
+        m.base.base_color_texture = colour;
+    }
+}
+
 /// Added to a terrain layer's sort distance: bevy sorts transparent meshes back to front by
 /// their origin's depth in the view plus the material's `depth_bias`, and a layer's origin is
 /// the world's (its mesh is in world coordinates). Where that origin is nearer the camera than
@@ -254,8 +276,9 @@ pub fn terrain_bump(game: &Game, level: &Level, id: u32) -> Option<(TerrainBump,
 /// layer's mask let it through, as straight-edged wedges. A layer is part of the ground, so it
 /// sorts before every other transparent thing but the sky's layers (SKY_SORT, drawn before the
 /// ground as the game draws them); the layers keep their order among themselves (+10 each, as
-/// before). Its depth-test bias stays as it was (`Lamps::layer_bias`).
-const TERRAIN_LAYER_SORT: f32 = -1.0e6;
+/// before). Its depth-test bias stays as it was (`Lamps::layer_bias`). The map editor's painted
+/// layers sort the same way (#195, play_editor_paint.rs).
+pub const TERRAIN_LAYER_SORT: f32 = -1.0e6;
 
 /// A liquid's surface, drawn as the game's two liquid material classes draw theirs (#4;
 /// src/liquid.wgsl): BF_LavaMaterial (h_f124a774: lava, sludge, toxic waste, chloride), whose two
@@ -435,9 +458,10 @@ fn run_liquid_clocks(clock: Res<LiquidClock>, mut liquids: ResMut<Assets<LiquidM
 
 /// The game's liquid material classes: BF_LavaMaterial (lava, sludge, toxic waste, chloride) and
 /// BF_OceanMaterialBase (water). (The e40 surf band's BF_OceanMaterialSurf, h_06591b8a, isn't
-/// one of them here: it keeps the level material, out of #4.)
-const LIQUID_LAYERS: u32 = 0xF124_A774;
-const LIQUID_WATER: u32 = 0x0F89_04B9;
+/// one of them here: it keeps the level material, out of #4.) Also what the map editor's pools
+/// find their levels' liquid surfaces by (bf/liquids.rs, #186).
+pub const LIQUID_LAYERS: u32 = 0xF124_A774;
+pub const LIQUID_WATER: u32 = 0x0F89_04B9;
 /// The water's ramp texture parameter (h_0b85cb09, its stage 2 slot; 0x925e0): the texture
 /// 0x92eb0 fills from the ramp's keys (`water_ramp`).
 const WATER_RAMP: u32 = 0x0B85_CB09;
@@ -618,10 +642,12 @@ fn ramp_image(images: &mut Assets<Image>, ramp: &[u8; RAMP_TEXELS]) -> Handle<Im
 /// the game's glare (answer-spec Q4), not an opacity: written as the glare's key (`glare_key`,
 /// `crate::glare`, #289).
 ///
+/// The map editor's pools draw with these too (bf_play's play_editor_pools.rs, #186).
+///
 /// Test hooks: BF_LIQUID_TEX=<hex> puts one texture on every liquid layer; BF_LIQUID_DEBUG=1 draws
 /// every liquid surface solid white; BF_LIQUID_LOG=1 prints each material's constants.
 #[allow(clippy::too_many_arguments)]
-fn liquid_materials(game: &mut Game, images: &mut Assets<Image>, liquids: &mut Assets<LiquidMaterial>,
+pub fn liquid_materials(game: &mut Game, images: &mut Assets<Image>, liquids: &mut Assets<LiquidMaterial>,
                     cache: &mut HashMap<(u32, bool), Vec<Handle<LiquidMaterial>>>, id: u32, opaque_water: bool, key: [f32; 3]) -> Option<Vec<Handle<LiquidMaterial>>> {
     let ty = game.material_type(id);
     if ty != LIQUID_LAYERS && ty != LIQUID_WATER {
@@ -744,6 +770,12 @@ fn water_mesh(mesh: &Mesh, node: Mat4) -> Option<Mesh> {
 fn water_opaque(mesh: &Mesh, ramp: &[u8; RAMP_TEXELS]) -> bool {
     let Some(VertexAttributeValues::Float32x3(positions)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else { return false };
     let (lo, hi) = positions.iter().fold((f32::MAX, f32::MIN), |(lo, hi), p| (lo.min(p[1]), hi.max(p[1])));
+    ramp_full(ramp, lo, hi)
+}
+
+/// Whether `ramp` is 1 between model heights `lo` and `hi` (the texels a linear sample there reads):
+/// `water_opaque`'s test. False for an empty span.
+fn ramp_full(ramp: &[u8; RAMP_TEXELS], lo: f32, hi: f32) -> bool {
     if lo > hi {
         return false;
     }
@@ -753,17 +785,26 @@ fn water_opaque(mesh: &Mesh, ramp: &[u8; RAMP_TEXELS]) -> bool {
     ramp[a..=b.min(RAMP_TEXELS - 1)].iter().all(|&t| t == 255)
 }
 
+/// Whether water material `id`'s surface is opaque drawn with every vertex at model height `y` (its
+/// ramp 1 there, `water_opaque`'s test, `material_ramp`): the map editor's pools (#186), each drawn
+/// at its level surface's height in that surface's model (bf/liquids.rs `LiquidKind::model_height`).
+pub fn water_opaque_at(game: &Game, id: u32, y: f32) -> bool {
+    ramp_full(&material_ramp(game, id), y, y)
+}
+
 /// The level's point light at `p` from every direction (linear colour: each lamp's colour x
 /// `lamp_attenuation`), for what isn't a `LevelMaterial` (the characters): the outdoor pair's
 /// lamps, as a character's light-usage is LU_OUTDOOR (535 of the 542 placed ones; FUN_0009f0b0
 /// takes the lamps of its pair, `LevelLamp`), except those in `off`: the lamps whose object has
-/// gone (their indices in `Level::lamps`, #308: `lamp_off` for the materials).
-pub fn lamp_light_at(level: &Level, off: &HashSet<usize>, p: Vec3) -> Vec3 {
+/// gone (their indices in `Level::lamps`, #308: `lamp_off` for the materials). A lamp in `moved`
+/// is where that says (bf_play's map editor moved the object it hangs on, #624: `lamp_move` for
+/// the materials), the others where the level puts them.
+pub fn lamp_light_at(level: &Level, off: &HashSet<usize>, moved: &HashMap<usize, Vec3>, p: Vec3) -> Vec3 {
     if std::env::var("BF_NO_LAMPS").is_ok() {
         return Vec3::ZERO;
     }
-    level.lamps.iter().enumerate().filter(|(i, l)| l.outdoor && !off.contains(i)).filter_map(|(_, l)| {
-        let d = l.at.distance(p);
+    level.lamps.iter().enumerate().filter(|(i, l)| l.outdoor && !off.contains(i)).filter_map(|(i, l)| {
+        let d = moved.get(&i).unwrap_or(&l.at).distance(p);
         (d < l.range).then(|| Vec3::from(l.color.map(|c| Color::srgb(c, c, c).to_linear().red)) * lamp_attenuation(d, l.range))
     }).sum()
 }
@@ -806,6 +847,20 @@ pub fn lamp_off(buffer: &mut ShaderStorageBuffer, lamp: usize) {
 /// Where a lamp's linear colour starts in its `light_buffer` record (lamps.wgsl `Lamp`: its place
 /// and range, 16 bytes, then the colour).
 const LAMP_COLOUR: usize = 16;
+
+/// Puts lamp `lamp` (its index in `Level::lamps`, and in `light_buffer`) at `at` in `buffer`: its
+/// record's place (lamps.wgsl `Lamp`: its first three floats), where bf_play's map editor has moved
+/// the object it hangs on (#624, play_editor_follow.rs). The materials' bind groups hold the buffer
+/// as it was prepared, so they're touched after, as for `lamp_off`. A lamp past the buffer's end
+/// (BF_NO_LAMPS leaves them all out) is left.
+pub fn lamp_move(buffer: &mut ShaderStorageBuffer, lamp: usize, at: Vec3) {
+    let start = LIGHTS_HEADER + LAMP_SIZE * lamp;
+    if let Some(bytes) = buffer.data.as_mut().and_then(|d| d.get_mut(start..start + 12)) {
+        for (k, f) in at.to_array().into_iter().enumerate() {
+            bytes[4 * k..4 * k + 4].copy_from_slice(&f.to_le_bytes());
+        }
+    }
+}
 
 /// Marks every level material changed, so their bind groups are made again from the light
 /// buffer as it stands (a changed `ShaderStorageBuffer` is sent to the GPU on its own, but the
@@ -1022,6 +1077,9 @@ pub struct SpawnTemplate;
 pub struct Door {
     /// the object's name (what the level's triggers call it)
     pub name: u32,
+    /// the object's place in `Level::objects` (its root's `LevelObject`): what bf_play's map editor
+    /// knows a door by (#622, #624)
+    pub object: u32,
     pub centre: Vec3,
     pub leaves: Vec<Leaf>,
     pub duration: f32,
@@ -1522,8 +1580,9 @@ fn image_with(images: &mut Assets<Image>, mips: &Mips, address: [Address; 2]) ->
 }
 
 /// A level material: its colour texture; for the cut-out types (and `cutout`) the texture's
-/// alpha, or its "alpha" texture's, cuts it out (a terrain layer's "alpha" is its blend mask).
-fn material(game: &mut Game, images: &mut Assets<Image>, materials: &mut Assets<LevelMaterial>, lamps: &Lamps,
+/// alpha, or its "alpha" texture's, cuts it out (a terrain layer's "alpha" is its blend mask). The
+/// map editor's paint makes its ground textures' with it too (#195, play_editor_paint.rs).
+pub fn material(game: &mut Game, images: &mut Assets<Image>, materials: &mut Assets<LevelMaterial>, lamps: &Lamps,
             cache: &mut HashMap<u32, Handle<LevelMaterial>>, id: u32, unlit: bool, cutout: bool) -> Handle<LevelMaterial> {
     if let Some(m) = cache.get(&id) {
         return m.clone();
@@ -1888,23 +1947,8 @@ pub fn spawn_level(commands: &mut Commands, game: &mut Game, level: &Level, mesh
                 } else {
                     m.base.base_color = terrain_tint(level);
                 }
-                // its colour and its detail, mixed by the eye's distance (`terrain_detail`):
-                // sampled by the layer's own shader in place of the standard material's texture
-                if let Some((c20, detail)) = terrain_detail(game, g.material) {
-                    let colour = m.base.base_color_texture.take();
-                    let same = game.material_texture(g.material) == Some(detail);
-                    let detail_image = if same { colour.clone() } else {
-                        let address = game.texture_address(g.material, detail);
-                        game.texture_mips(detail).map(|mips| image_with(images, &mips, address))
-                    };
-                    if colour.is_some() && detail_image.is_some() {
-                        m.extension.detail = c20;
-                        m.extension.colour = colour;
-                        m.extension.detail_texture = detail_image;
-                    } else {
-                        m.base.base_color_texture = colour;
-                    }
-                }
+                // its colour and its detail, mixed by the eye's distance (`mix_detail`)
+                mix_detail(game, images, &mut m, g.material);
                 if let Some((b, image)) = &bump {
                     m.extension.bump = *b;
                     m.extension.bump_texture = Some(image.clone());
@@ -2154,7 +2198,7 @@ pub fn spawn_level(commands: &mut Commands, game: &mut Game, level: &Level, mesh
             if door_clips.is_empty() {
                 door_clips.push(DoorClip { name: 0, duration });
             }
-            doors.push(Door { name: o.name, centre, leaves, duration, clips: door_clips });
+            doors.push(Door { name: o.name, object: index as u32, centre, leaves, duration, clips: door_clips });
         }
     }
     // BF_OVERLAP_LOG: large objects whose boxes overlap much (buildings through each other)
@@ -2412,6 +2456,28 @@ mod tests {
         assert_eq!(buffer.data.as_deref(), Some(&expect[..]));
         let mut buffer = ShaderStorageBuffer::new(&bytes, RenderAssetUsages::default());
         lamp_off(&mut buffer, 3);
+        assert_eq!(buffer.data.as_deref(), Some(&bytes[..]));
+    }
+
+    /// #624: a lamp moved takes its new place in the light buffer, and only that: its range, colour,
+    /// falloff and pairs, and every other lamp's record, stay as they were; a lamp the buffer doesn't
+    /// hold is left alone.
+    #[test]
+    fn a_lamp_moved_changes_only_its_place() {
+        let mut bytes = vec![0u8; LIGHTS_HEADER + 3 * LAMP_SIZE];
+        for (i, b) in bytes.iter_mut().enumerate().skip(LIGHTS_HEADER) {
+            *b = (i % 250) as u8 + 1;
+        }
+        let mut buffer = ShaderStorageBuffer::new(&bytes, RenderAssetUsages::default());
+        lamp_move(&mut buffer, 2, Vec3::new(1.5, -2.0, 300.25));
+        let mut expect = bytes.clone();
+        let at = LIGHTS_HEADER + 2 * LAMP_SIZE;
+        for (k, f) in [1.5f32, -2.0, 300.25].into_iter().enumerate() {
+            expect[at + 4 * k..at + 4 * k + 4].copy_from_slice(&f.to_le_bytes());
+        }
+        assert_eq!(buffer.data.as_deref(), Some(&expect[..]));
+        let mut buffer = ShaderStorageBuffer::new(&bytes, RenderAssetUsages::default());
+        lamp_move(&mut buffer, 3, Vec3::ONE);
         assert_eq!(buffer.data.as_deref(), Some(&bytes[..]));
     }
 

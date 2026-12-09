@@ -10,6 +10,8 @@ pub mod character_class;
 pub mod character_type;
 pub mod face;
 pub mod gameflags;
+pub mod grounds;
+pub mod liquids;
 pub mod gscr;
 pub mod hash;
 pub mod level;

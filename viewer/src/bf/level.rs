@@ -768,6 +768,14 @@ impl SkySpin {
     }
 }
 
+/// A `<Terrain>` element's grid: its blocks a side (`width`, 16 cells each; half of them either side
+/// of the origin) and its cell size (h_e023cdc9, m). Battle of Bulgar's 8 and 2 m where it doesn't say.
+fn terrain_grid(t: &Element) -> (f32, f32) {
+    let blocks = t.attr(h("width")).and_then(|v| v.as_i64()).unwrap_or(8).max(1) as f32;
+    let cell = t.attr(H_TERRAIN_CELL).and_then(|v| v.as_f32().or(v.as_i64().map(|i| i as f32))).unwrap_or(2.0);
+    (blocks, cell)
+}
+
 fn hash(e: &Element, name: u32) -> u32 {
     e.attr(name).and_then(|v| v.as_hash()).unwrap_or(0)
 }
@@ -995,6 +1003,31 @@ impl Level {
         root.walk().into_iter().find(|e| e.name == h("sky")).and_then(|s| s.child(h("object"))).map_or(0, |o| hash(o, h("mesh-name")))
     }
 
+    /// The terrain mesh's geosets of a level file's `<Terrain>` element `t` (`<Terrain mesh-name>`:
+    /// the ground, then the layers its masks blend over it), their vertices on the level's own grid:
+    /// what `load` draws and collides, and the map editor's paint lists (bf/grounds.rs, #195). Err
+    /// when the mesh isn't loaded.
+    ///
+    /// The terrain vertex shader splits |short a| into row and column by a per-level constant (8 x
+    /// blocks + 1: half the grid a side, `terrain_grid`) and scales them by the cell size
+    /// (h_e023cdc9); the decoder used Battle of Bulgar's (65, 2 m), so the vertices are re-split.
+    pub fn terrain_geosets(game: &Game, t: &Element) -> Result<Vec<Geoset>, String> {
+        let mut geosets = weapon::mesh_geosets(game, hash(t, h("mesh-name")))?;
+        let (blocks, cell) = terrain_grid(t);
+        let row = 8.0 * blocks + 1.0;
+        if (row, cell) != (DECODED_ROW, DECODED_CELL) {
+            for g in &mut geosets {
+                for p in &mut g.positions {
+                    let a = (p[2].abs() / DECODED_CELL).round() * DECODED_ROW + (p[0].abs() / DECODED_CELL).round();
+                    let (r, c) = ((a / row).floor(), a % row);
+                    p[0] = p[0].signum() * c * cell;
+                    p[2] = p[2].signum() * r * cell;
+                }
+            }
+        }
+        Ok(geosets)
+    }
+
     /// The level loaded last (`Game::load_level`).
     pub fn load(game: &Game) -> Result<Self, String> {
         let root = game.levels.last().ok_or("no level file loaded")?;
@@ -1003,29 +1036,13 @@ impl Level {
         let mut terrain = vec![];
         let mut terrain_half = TERRAIN_HALF;
         if let Some(t) = all.iter().find(|e| e.name == h("Terrain")) {
-            let mesh = hash(t, h("mesh-name"));
+            let (blocks, cell) = terrain_grid(t);
+            terrain_half = 8.0 * blocks * cell;
             // (sdm_m07 names a terrain mesh that's on no disc archive: the map is all objects)
-            let mut geosets = weapon::mesh_geosets(game, mesh).unwrap_or_else(|e| {
+            let geosets = Self::terrain_geosets(game, t).unwrap_or_else(|e| {
                 eprintln!("terrain: {e}; going on without it");
                 vec![]
             });
-            // the terrain vertex shader splits |short a| into row and column by a per-level
-            // constant (8 x blocks + 1: half the grid a side) and scales them by the cell size
-            // (h_e023cdc9); the decoder used Battle of Bulgar's (65, 2 m), so re-split
-            let blocks = t.attr(h("width")).and_then(|v| v.as_i64()).unwrap_or(8).max(1) as f32;
-            let cell = t.attr(H_TERRAIN_CELL).and_then(|v| v.as_f32().or(v.as_i64().map(|i| i as f32))).unwrap_or(2.0);
-            let row = 8.0 * blocks + 1.0;
-            terrain_half = 8.0 * blocks * cell;
-            if (row, cell) != (DECODED_ROW, DECODED_CELL) {
-                for g in &mut geosets {
-                    for p in &mut g.positions {
-                        let a = (p[2].abs() / DECODED_CELL).round() * DECODED_ROW + (p[0].abs() / DECODED_CELL).round();
-                        let (r, c) = ((a / row).floor(), a % row);
-                        p[0] = p[0].signum() * c * cell;
-                        p[2] = p[2].signum() * r * cell;
-                    }
-                }
-            }
             for (i, g) in geosets.into_iter().enumerate() {
                 let mask = (i > 0).then(|| game.material_param_texture(g.material, h("alpha"))).flatten();
                 terrain.push((g, mask));
