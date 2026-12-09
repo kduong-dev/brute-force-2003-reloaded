@@ -611,6 +611,14 @@ fn wall_test(pivot: Vec3, back: Vec3, d: f32, own: Option<usize>) -> (f32, Wall)
     (WEDGE_FLOOR, Wall::Floor)
 }
 
+/// The room (m) the wall test (`wall_test`, FUN_000718f0) leaves a camera hanging `d` m behind `pivot` along `back`, for a view
+/// that isn't a character's (play_vehicles.rs `place_view`, #554): the game's cut frame has no wall test (0x70339-0x70345), which a
+/// turret's 2 m boom never needs and a 9 m boom does: its eye came out inside a hangar's wall on that one frame. `own` is the
+/// target's own placed object, whose triangles the test never meets (`follow_object`).
+pub fn wall_room(pivot: Vec3, back: Vec3, d: f32, own: Option<usize>) -> f32 {
+    wall_test(pivot, back, d, own).0
+}
+
 /// The room the wall test leaves `p`'s camera at heading `yaw` (its pitch now, its wanted pivot,
 /// no aim shift): the distance it may have and the boom it wants (play.rs `clear_follow_yaw`, the
 /// hand-over's choice of heading).

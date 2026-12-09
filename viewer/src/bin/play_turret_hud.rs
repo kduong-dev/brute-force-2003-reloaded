@@ -172,13 +172,14 @@ const SHADOW_POWER: f32 = 2.2;
 /// than e05's wants less.
 const RING_TINT: f32 = 2.0 / 3.0;
 /// The HUD over the 3D view and the rest of the UI, under the menus (20): the hint lines' level.
-const HUD_Z: i32 = 1;
+pub(super) const HUD_Z: i32 = 1;
 
 /// The line's height, units: line 2's container (0xca260 starts it at 0 and its children's
 /// updates grow it), a line of the 14 point body font (`briefing::LINE`, 24) and the glyph 3 units
 /// lower (`GLYPH_DROP`) and one more than the icon font's 16 point line tall (`ICON_LINE`, 22): 25.
-/// What a hidden line 2 leaves in place (its height is the text widget's own).
-const LINE_HEIGHT: f32 = if super::briefing::LINE > hints::GLYPH_DROP + hints::ICON_LINE + 1.0 {
+/// What a hidden line 2 leaves in place (its height is the text widget's own). The hummer's "get out" line
+/// (play_vehicles.rs) stands where this one does.
+pub(super) const LINE_HEIGHT: f32 = if super::briefing::LINE > hints::GLYPH_DROP + hints::ICON_LINE + 1.0 {
     super::briefing::LINE
 } else {
     hints::GLYPH_DROP + hints::ICON_LINE + 1.0
@@ -333,7 +334,7 @@ fn ring_alpha(i: usize) -> f32 {
 
 /// The HUD safe area's bottom (FUN_000b2770), in units: the view's height less 3 and less what the
 /// 478 leaves of the height and the safe margin (`hud_safe`'s y, 36), if anything.
-fn safe_bottom(margin: f32) -> f32 {
+pub(super) fn safe_bottom(margin: f32) -> f32 {
     SCREEN.y - ((SCREEN.y + margin - SAFE_REF).max(0.0) + SAFE_EDGE)
 }
 

@@ -727,7 +727,9 @@ editor, so the keys, the look and the steps are the demo's.
   says why, and an edit does nothing but say so. A placed piece of scenery (its collision has no object number
   for #553's moves, `Arena::place` gives none, and deleting it would leave its triangles in the arena: #622),
   a turret, placed or the level's (its aim, use point and stand: #623), a level's door (its leaves' opening and
-  its sounds, `Doors`) and console or wall panel (its use point, play_usables.rs: #624). A liquid isn't moved
+  its sounds, `Doors`) and console or wall panel (its use point, play_usables.rs: #624). A hummer's prompt (#554) is not
+  one of these: its reach and ring are measured from where the hummer is now, so a hummer the editor moves, turns or deletes
+  takes its prompt with it (`Usables::has` leaves a hummer's usable out; [play/vehicles.md](play/vehicles.md)). A liquid isn't moved
   (#553 moves no liquid's volume: #625), nor an object that broke (it stays where it broke). The placing of a
   piece or a turret isn't a step for that reason (its undo would take it off), and neither is copied or
   duplicated ("Can't copy ...: a placed piece (its collision)", the copy's placing wouldn't be a step either).
@@ -1223,6 +1225,11 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     Tex runs into it in play and is held at z -29.36 to -29.38 by body 274 (object 131's blocker); left at its
     place he runs on to -35.20 (object 52); not moved at all he's held at -29.48; deleted he runs through, and
     after the deletion's undo he's held at -29.48 again;
+  * the same hummer after #554 (the hummers' prompt, [play/vehicles.md](play/vehicles.md); `Usables::has` leaves a hummer's usable
+    out, so it isn't refused as "a console or a panel"): `--edit`, `BF_MAP=sdm_e10 BF_EDITOR_EDIT="0.5,select,fv_hummer_0;1.0,moveto,57.6,-31.5"
+    BF_TEST_PLAY=2.0,start BF_TEST_GOTO=57.6,-22,57.6,-40`, 100 frames, main's build (e68eb75) against the merged one: "Moved h_f624d98a (level object 131, h_e48c8f5d):
+    57.60, 16.87, -31.50" in both, and the pictures are the same but for the prompt's text row and its ring on the moved hummer (58 of 100 differ, from the first with Tex in reach, 7,200 to
+    11,600 pixels each, nothing else in the difference images); Tex is at z -29.41 when the ride's log reads him at t 4.0 (`BF_TEST_VEHICLE_ENTER=4.0`; #187's own run read -29.36 to -29.38: the two builds' pictures are the same, so it is the same stop). Deleted, no prompt; undone, the prompt again;
   * e34 (`BF_EDITOR_EDIT="0.5,select,h_09da26aa;0.6,look;0.9,move,1,0;1.5,select,h_e7fb17bb;1.6,look;
     1.9,move,1,0;2.5,select,h_f5123ace;2.6,look;3.0,move,0,1.5;3.5,turn,90;4.0,delete;4.5,undo"`): the console
     h_09da26aa (level object 448, selected by its name) and the door (65: `select` by a hash takes a name, else
