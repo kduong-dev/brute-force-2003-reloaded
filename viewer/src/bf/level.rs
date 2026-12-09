@@ -406,6 +406,15 @@ pub struct EffectObject {
     /// writes the object's flag out when it's saved, so the type's flag decides
     /// (`EffectType::camera`). None without one
     pub distance: Option<f32>,
+    /// h_eec9dd8d, the placement's user parameter (0x21c000 stores it at the object's +0xb8: the
+    /// value a restart takes, FUN_0021c500). It isn't what a placed object runs at: that is its
+    /// type's h_0c88c46c, which the set-up gave it (`EffectType::user`, 0x21a1fc), and the
+    /// placement's h_eec9dd8d is never written into the object's +0xbc. A **clone** of the
+    /// placement (a spawn-trigger whose template another trigger names too, FUN_000da730) does
+    /// run at it: its copy-from, 0x21a5d0, writes the template's +0xb8 into both +0xb8 and +0xbc,
+    /// unclamped (#631). On every one of the 2467 placements (1 on 2341, 0 on 115, 0.3 / 0.5 / 0.6
+    /// / 0.7 on eleven; every farcast pad's is 0 or 1). None without one
+    pub user: Option<f32>,
     /// the object it's attached to by a `<parent Type="1" parent=NAME>` link (0 for none, or for
     /// the other link types): FUN_0015ed30 moves it with that object, and FUN_0021a700 takes it
     /// away once that object is gone (its link's object pointer cleared, the object's +0x10c bit
@@ -829,6 +838,10 @@ const H_EFFECT_OBJECT: u32 = h("effect-object");
 const H_EFFECT_LIFETIME: u32 = h("lifetime");
 /// An effect object's h_0e528ccb (0x21c000 -> +0xac): metres in front of the camera.
 const H_EFFECT_DISTANCE: u32 = 0x0E52_8CCB;
+/// An effect object's h_eec9dd8d (0x21c000 -> +0xb8): the placement's user parameter
+/// (`EffectObject::user`). Not recovered by hashing; its role is the code's (the restart and the
+/// clone's copy-from read the +0xb8 it lands in).
+const H_EFFECT_PLACEMENT_USER: u32 = 0xEEC9_DD8D;
 /// An object's `<parent Type parent>` link (h_1aa18c8c, name recovered by hashing; 0x21c000 hands
 /// it to FUN_0015f0b0): `Type` 0 none, 1 an object, 2 a hardpoint of one (FUN_0015ed30).
 const H_PARENT: u32 = h("parent");
@@ -1277,6 +1290,7 @@ impl Level {
                 transform: transform(&floats(e.child(h("transform"))))?,
                 lifetime: num(H_EFFECT_LIFETIME),
                 distance: num(H_EFFECT_DISTANCE),
+                user: num(H_EFFECT_PLACEMENT_USER),
                 parent: link(PARENT_OBJECT),
                 holder: link(PARENT_HARDPOINT),
                 link: link_of(e, game, &objects, &named, &mut nodes),

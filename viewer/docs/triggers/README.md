@@ -28,7 +28,7 @@ kept whole for the classes later steps run. `Level::triggers` holds them in the 
 * [The classes it runs](the-classes-it-runs.md)
 * [Gamevar-triggers](gamevar-triggers.md)
 * [Detectors](detectors.md)
-* [Spawn-triggers](spawn-triggers.md)
+* [Spawn-triggers](spawn-triggers.md) (templates, copies, the effect copies that stay: the farcast pad, the squad's start)
 * [Subject relays](subject-relays.md)
 * [Sound- and dialog-triggers](sound-and-dialog-triggers.md)
 * [Object events](object-events.md)

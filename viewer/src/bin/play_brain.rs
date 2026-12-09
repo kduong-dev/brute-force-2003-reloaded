@@ -19,8 +19,8 @@
 //!  - **The base goal**: what its personality's EVT_BASE entry draws (FUN_00054c40) when nothing
 //!    else is on. GOAL_PATROL for h_e176c6ce, the first patrol's two (TUTORIAL_terrorist_2 and
 //!    _18) and the base's TUTORIAL_terrorist_6; GOAL_IDLE_VARY for the Red Hand's other
-//!    personalities, which stand where they are here (its pauses, cautious looks, crouches and
-//!    random walks home are #26's); GOAL_WINGMAN_FOLLOW for a squad-type character on the player's
+//!    personalities, which cycle their pauses, cautious looks, crouches and random walks home
+//!    (#620, play_idle_vary.rs; the idle MOTION they stand in, play_idle_pick.rs); GOAL_WINGMAN_FOLLOW for a squad-type character on the player's
 //!    side (the V-squad's Confed marines, through their wingman personality h_ebe6044c): the squad
 //!    AI's follow (play.rs `squad_ai`: the game's states since #331, play_follow.rs; in FOLLOW, the
 //!    controlled character their leader, as they join no list of the formation). A goal whose
@@ -136,7 +136,8 @@
 //! each brain's goal, place and target every s seconds); `BF_TEST_AIM_HOSTILE=<s>` (from that
 //! time the controlled character aims at the nearest hostile it can see and fires: the takes' aim
 //! helper, to stage a fight); `BF_TEST_MUZZLE_CUT=<name>,<s>` (#547, `test_hooks`: a brain's muzzle
-//! line cut from s seconds on, a spot whose line never clears).
+//! line cut from s seconds on, a spot whose line never clears); `BF_IDLE_LOG=1|2|3` and `BF_TEST_IDLE=<behaviour>[,...]`
+//! (#620: the calm enemy's idle behaviours and the idle MOTION it stands in, play_idle_vary.rs).
 
 use super::*;
 use bf_viewer::bf::character_type::{CharacterType, Placement, PlacementAi};
@@ -505,6 +506,13 @@ pub struct Brain {
     home_node: Option<u32>,
     /// brain+0x3c4 bit 11: GOAL_RETURN_HOME's start refused once (0x3466d), and refuses since
     home_refused: bool,
+    /// The brain's last GOAL_RETURN_HOME ended in a walk given up at `locomotion` 1 (`goals::home`: mode 1 is the stick at 0.01, a stand,
+    /// which never reaches home, FUN_0004d970 reading the goal's +0x94), the brain off its home: in the game that goal never ends and
+    /// GOAL_IDLE_VARY under it never runs, so `calm` stands instead of running it (#620). The spawn's RETURN_HOME sets it, and so does any
+    /// later one given up at mode 1 (a shot's EVT_RETURN_HOME, given the spawn's `home_mode` as #336 reads it); a RETURN_HOME that ends another way
+    /// clears it: one that starts at home (done, the leash holds) or is refused (`home_refused`, which falls through to the idle, as the
+    /// game's refused goal does). Nothing else ends it: a guess, as a fight's end may end the goal in the game (an empty route).
+    home_stands: bool,
     /// the home area's leash (brain+0x1ec's record: FUN_00023630), which GOAL_PURSUE's start tests
     /// the target with and the sense step the character (EVT_PAST_HOME_AREA: play_goals.rs
     /// `past_home`)
@@ -676,6 +684,12 @@ pub struct Sensor {
     /// QG_RESET_CAUTIOUS_IDLE_TIMER starts (`cautious_start`), ticked with the brain's timer list (0x1b0d7);
     /// the perception is 0.25 higher while it runs (FUN_00054e00 at 0x54e24-0x54e3a)
     cautious: f32,
+    /// char+0x578, the cautious idle's timer (#620, play_idle_pick.rs): s left, above 0 while the idle MOTION pick
+    /// (0x116ea0) takes `cautious-idle`, the look-around, over `general-idle`. Set to 20 by
+    /// QG_RESET_CAUTIOUS_IDLE_TIMER (`cautious_start`), by FUN_00047730 in the alert states 1 to 3 (`alert_step`)
+    /// and by GOAL_IDLE_VARY's PAUSE_CAUTIOUS (play_idle_vary.rs); zeroed by its PAUSE and PAUSE_LOOK every
+    /// update; counted down by the character's movement step FUN_001195c0 (0x1197ec, play_idle_pick.rs `tick`)
+    pub idle_cautious: f32,
     /// its hearing value (the sensor's getter 0x10fbc0, its vtable +0xb0, which the hearing rule FUN_0004d230
     /// reads): the placement's `hearing` when its h_fd7e60ff is set, else the type's `hearing-range`; 0 without
     /// a type (every noise heard: no brain of the demo's is without one). See `hearing::heard` (#387,
@@ -844,10 +858,11 @@ impl Sensor {
 
     /// QG_RESET_CAUTIOUS_IDLE_TIMER (h_17b8a295, FUN_0003a4a0 at 0x3a5d7-0x3a5fa) for the brain: the awareness
     /// record's timer started at CAUTIOUS_TIME, run by the entries that carry it as they are taken (the attack
-    /// goal's EVT_ENEMY_SEEN draw, the calls, EVT_SHOT_AT, the damage events). (Its char+0x578 = 20, the cautious
-    /// idle's countdown, isn't modelled: the demo's enemies have no cautious idle.)
+    /// goal's EVT_ENEMY_SEEN draw, the calls, EVT_SHOT_AT, the damage events), and char+0x578 = 20, the cautious
+    /// idle's countdown (`idle_cautious`, #620).
     pub fn cautious_start(&mut self) {
         self.cautious = CAUTIOUS_TIME;
+        self.idle_cautious = idle_pick::CAUTIOUS_TIME;
     }
 
     /// FUN_00054e00 for the brain this sensor is (ESI its awareness record): its type's perception, PERCEPTION_BY_ALERT
@@ -863,14 +878,18 @@ impl Sensor {
     /// by the state: 0 goes to 1 when a contact is identified; 1 goes to 0 with no contact left, and to 2 when
     /// +0x784 is under ALERT_FIRED (tested after the first, as the code has it, so an empty map with a recent pass
     /// reads 2 for one step); 2 goes to 1 at ALERT_FIRED or more, then to 0 with no contact left. So the state follows
-    /// the identified bit one step later (the bit is set by the scan, after this). The new state when it changed. (Its
-    /// char+0x578 = 20 in states 1-3, the cautious idle's countdown, isn't modelled.)
+    /// the identified bit one step later (the bit is set by the scan, after this). The new state when it changed. Its
+    /// char+0x578 = 20 in states 1-3 (the cautious idle's timer, `idle_cautious`, #620) is set before the state moves on,
+    /// as the code has it.
     fn alert_step(&mut self, fired: bool, dt: f32) -> Option<u8> {
         if fired {
             self.fired = 0.0;
         }
         self.fired += dt;
         self.cautious = (self.cautious - dt).max(0.0);
+        if self.alert != 0 {
+            self.idle_cautious = idle_pick::CAUTIOUS_TIME;
+        }
         let was = self.alert;
         // (the map's count, +8: its kind-5 entries, the turrets, count too; state 0's walk takes kind 1 only)
         let any = !self.contacts.is_empty() || self.turrets.has_contacts();
@@ -1596,7 +1615,7 @@ impl Brain {
     /// (play_hearing.rs).
     pub fn bare(follows: bool) -> Box<Brain> {
         Box::new(Brain {
-            label: "test".into(), personality: 0, home: None, go_home: false, home_mode: 0, home_name: 0, home_node: None, home_refused: false,
+            label: "test".into(), personality: 0, home: None, go_home: false, home_mode: 0, home_name: 0, home_node: None, home_refused: false, home_stands: false,
             leash: goals::Leash::default(), base: None, refused: vec![], follows, accuracy: 0.0, gun_bonus: 0.0, target: None, seen_about: None, posted: None,
             lost: None, attacked: None, learned: vec![], cover: cover::Cover::default(), first_known: false,
         })
@@ -1685,7 +1704,7 @@ pub fn spawned(m: &mut Player, t: &Trigger, level: &Level, ty: &CharacterType, p
     let gun_bonus = bonus.map_or(shots::ACCURACY_BONUS, |b| b as f32);
     let b = Brain {
         label, personality, home, go_home: home_point.is_some(), home_mode: home_mode(locomotion), home_name: home_at.map_or(0, |p| p.2), home_node: None,
-        home_refused: false, leash, base: None, refused: vec![], follows, accuracy, gun_bonus, target: None, seen_about: None, posted: None, lost: None, attacked: None,
+        home_refused: false, home_stands: false, leash, base: None, refused: vec![], follows, accuracy, gun_bonus, target: None, seen_about: None, posted: None, lost: None, attacked: None,
         learned: vec![], cover: cover::Cover::default(), first_known: false,
     };
     if log_on() {
@@ -1828,6 +1847,9 @@ pub fn accuracy_of(u: &Player, game: &Game, n: i64) -> f32 {
 /// FUN_0004a3a0) for a squad type.
 pub fn sense(m: &mut Player, me: usize, sight: &[Seen], profiles: &[cover::Profile], game: &Game, dt: f32) -> Option<(usize, f32)> {
     let mut b = m.brain.take()?;
+    // (#620) a new frame for GOAL_IDLE_VARY: whether its update ran in the last one tells whether its start is due
+    // (play_idle_vary.rs `next_frame`)
+    m.goals.idle.next_frame();
     let eye = m.position + Vec3::Y * (GROUND + m.height + AI_EYE);
     let log = log_on();
     let team = m.team;
@@ -2812,13 +2834,17 @@ fn calm(m: &mut Player, b: &mut Brain, npc: &mut testtools::Npc, graph: Option<&
                 // (at home its leash holds, 0x3472a)
                 b.leash.on = true;
             }
+            // (a walk given up at locomotion 1, not a refusal: the stick at 0.01 never gets it home, so the game's goal never ends
+            // and the base goal under it, GOAL_IDLE_VARY, never runs: #620; a patrol goes on as before #620, #336's give-up)
+            b.home_stands = status == goals::Status::Refused && home.is_some() && !b.home_refused;
             if log {
                 let here = m.position + Vec3::Y * GROUND;
                 let off = b.home.map_or(0.0, |h| h.xz().distance(here.xz()));
                 match status {
                     goals::Status::Done => println!("t={:.2} brain {}: home at ({:.1}, {:.1}), {off:.1} m off its home's place", m.sim_time, b.label, here.x, here.z),
-                    _ => println!("t={:.2} brain {}: {} {off:.1} m short of home, at ({:.1}, {:.1}): stays there", m.sim_time, b.label,
-                                  if b.home_mode <= 1 { "creeps (locomotion 1)" } else { "no walk home" }, here.x, here.z),
+                    _ => println!("t={:.2} brain {}: {} {off:.1} m short of home, at ({:.1}, {:.1}): stays there{}", m.sim_time, b.label,
+                                  if b.home_mode <= 1 { "creeps (locomotion 1)" } else { "no walk home" }, here.x, here.z,
+                                  if b.home_stands { ", its goal never ends: GOAL_IDLE_VARY doesn't run" } else { "" }),
                 }
             }
         }
@@ -2845,6 +2871,11 @@ fn calm(m: &mut Player, b: &mut Brain, npc: &mut testtools::Npc, graph: Option<&
         if !goals::patrol(m, g, patrols, &b.label, dt) {
             goals::stand(m);
         }
+    } else if b.base == Some(GOAL_IDLE_VARY) && !b.home_stands {
+        // GOAL_IDLE_VARY (#620, play_idle_vary.rs): its draws of a pause, a crouch, a walk or the walk home, which the idle
+        // MOTION pick and the posture turn into the look-around, the crouch and the walks (play_idle_pick.rs). Not under a spawn's
+        // walk home at locomotion 1 that was given up (`home_stands`): that goal never ends, so the character stands
+        idle_vary::update(m, g, game, b.personality, &mut b.leash, home, &mut b.home_refused, &b.label, dt);
     } else {
         goals::stand(m);
     }
@@ -3023,7 +3054,7 @@ pub(super) fn stop_walk(m: &mut Player) {
 /// A base goal's name for the log.
 fn goal_name(g: Option<i64>) -> &'static str {
     match g {
-        Some(GOAL_IDLE_VARY) => "GOAL_IDLE_VARY (stands)",
+        Some(GOAL_IDLE_VARY) => "GOAL_IDLE_VARY (pauses, crouches, walks: play_idle_vary.rs)",
         Some(GOAL_PATROL) => "GOAL_PATROL",
         Some(GOAL_WINGMAN_FOLLOW) => "GOAL_WINGMAN_FOLLOW",
         Some(1) => "GOAL_IDLE (stands)",

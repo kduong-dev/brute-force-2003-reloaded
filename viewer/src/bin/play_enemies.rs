@@ -48,7 +48,7 @@
 //! (play_ragdoll.rs).
 
 use super::*;
-use bf_viewer::bf::character_type::{CharacterType, MOTION_TYPES};
+use bf_viewer::bf::character_type::{CharacterType, MotionSet, MOTION_TYPES};
 use bf_viewer::bf::personality::{EVT_DAMAGED, EVT_DAMAGED_NO_ENEMIES, EVT_DAMAGE_HEAVY, EVT_DAMAGE_LIGHT, EVT_USER2, GOAL_KNOCKDOWN, GOAL_STUN, QG_CAUTIOUS};
 
 /// The motion types this module names (default.xbe's MT_ name table 0x3bfdac; `MOTION_TYPES`).
@@ -195,8 +195,9 @@ pub fn motions(model: &Character, game: &Game, t: &CharacterType) -> Motions {
 /// the ready set from the ready-scripts. The idle is the sequence's default motion (idle_stop,
 /// FUN_00130c50's type+0x2b8: what a spawned enemy stands in; the takes' frozen Heavy stands in its
 /// pose, gun low across the body, take 01 at 35 s), the ready one its ready-script (rp_idle). (The
-/// squad's idle is its general idle, idle_general; an unalerted enemy's idle variations are the
-/// AI's, out of scope.)
+/// squad's idle is its general idle, idle_general.) An unalerted enemy's other idle MOTIONs, general-idle
+/// and cautious-idle (the look-around), are `clips.idle`, which the idle pick takes at the default motion's
+/// end (play_idle_pick.rs, #620).
 /// walk and run MT_WALK and MT_RUN (the Shrike Heavy's MT_RUN plays rp_run both ways), the sprint
 /// MT_DASH, the back steps MT_BACKSTEP (walk) and MT_BACKPEDAL (run), the side steps the walking
 /// MOVE_*_SLOW (the Shrike Soldier has none: its sides are run strafes, which only the hook
@@ -218,6 +219,18 @@ pub fn table_clips(clips: &mut Clips, m: &Motions, game: &Game, t: &CharacterTyp
             slot.rp_side[k] = get(mt, true).or(slot.rp_side[k]);
         }
     }
+    // (the sequence's other idle MOTIONs, by their names: the pick takes them at its clips' ends, play_idle_pick.rs)
+    if let Some(ms) = game.motion_sets.get(&t.motion_set) {
+        clips.idle = idle_pick::Clips { general: motion_clip(m, ms, ms.general_idle, false), cautious: motion_clip(m, ms, ms.cautious_idle, false) };
+        // BF_ENEMY_LOG: the three idle MOTIONs' `transition` (s) and next-motion, which the pick's blend would follow
+        if std::env::var("BF_ENEMY_LOG").is_ok() {
+            for (what, name) in [("default", ms.default_motion), ("general-idle", ms.general_idle), ("cautious-idle", ms.cautious_idle)] {
+                if let Some(mo) = ms.motions.iter().find(|x| x.name == name) {
+                    println!("type h_{:08x} idle sequence {what}: MOTION h_{name:08x} transition {} s, next h_{:08x}, loop {}", t.key, mo.transition, mo.next, mo.looping);
+                }
+            }
+        }
+    }
     clips.loco.idle = idle(false).or(clips.loco.idle);
     clips.loco.walk = get(MT_WALK, false).or(clips.loco.walk);
     clips.loco.run = get(MT_RUN, false).or(clips.loco.run);
@@ -232,13 +245,19 @@ pub fn table_clips(clips: &mut Clips, m: &Motions, game: &Game, t: &CharacterTyp
 pub fn table_idle(m: &Motions, game: &Game, t: &CharacterType, ready: bool) -> Option<usize> {
     let ms = game.motion_sets.get(&t.motion_set);
     let default = ms.map_or(0, |ms| ms.default_motion);
-    let named = ms.and_then(|ms| ms.motions.iter().position(|x| x.name == default)).and_then(|i| {
-        let ms = ms?;
-        let mt = ms.motions[i].motion_type;
-        let k = ms.motions[..i].iter().filter(|x| x.motion_type == mt).count();
-        m.by_type.get(&mt)?.get(k).and_then(|c| if ready { c.clips[0][1].or(c.clips[0][0]) } else { c.clips[0][0].or(c.clips[0][1]) })
-    });
+    let named = ms.and_then(|ms| motion_clip(m, ms, default, ready));
     named.or(m.clip(MT_IDLE, 0, ready).map(|c| c.0))
+}
+
+/// The clip of the MOTION called `name` in motion set `ms` (the file's first of that name), slot 0: its script's, or its
+/// ready-script's for `ready` (the script's when that one has none). The sequence's three idle MOTIONs are found by it
+/// (`table_idle`: the default motion; `table_clips`: the general and the cautious idle, #620).
+pub fn motion_clip(m: &Motions, ms: &MotionSet, name: u32, ready: bool) -> Option<usize> {
+    let i = ms.motions.iter().position(|x| x.name == name)?;
+    let mt = ms.motions[i].motion_type;
+    let k = ms.motions[..i].iter().filter(|x| x.motion_type == mt).count();
+    let c = m.by_type.get(&mt)?.get(k)?;
+    if ready { c.clips[0][1].or(c.clips[0][0]) } else { c.clips[0][0].or(c.clips[0][1]) }
 }
 
 /// An enemy's own state (`Player::enemy`; the squad's stays at its default, but for the weapons
@@ -295,6 +314,9 @@ pub struct State {
     /// the playing clip begins anew this frame, though the top of the stack is the same clip (a
     /// second knock-down)
     pub restart: bool,
+    /// the idle MOTION it stands in while its AI leaves it standing: the default motion, the general idle or the
+    /// look-around (#620, play_idle_pick.rs)
+    pub idle: idle_pick::Pick,
     /// the drive turned the body this frame (`steer`): a moving character's body is its move's, FUN_001195c0's
     /// target (char+0x4a0) taken by the step at 0x11d7fb, and nothing else turns it, as FUN_00119fa0's
     /// follow of the view runs only for a character standing (its motion IDLE, NONE or STOP). So `step_player`'s

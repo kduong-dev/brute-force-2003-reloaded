@@ -261,9 +261,11 @@ answers.md §13 correct them.)
 * **The attack check's pass** (brain+0x784) is the demo's round fired; the burst gate and the angle are the demo's
   `ai_fire`. A fresh brain reads "fired within 5 s" (+0x784 starts at 0, 0x16bbb) and goes 1 -> 2 -> 1 in its first
   seconds: the code's.
-* **The cautious idle** (char+0x578 = 20 in alert states 1-3 and in the quick goal) isn't modelled: the demo's enemies have
-  no cautious idle. The 4 s timer isn't started by EVT_DAMAGED_NO_ENEMIES / EVT_SHOT_AT_NO_ENEMIES (`brain::attacked`
-  registers the shooter without the entries).
+* **The cautious idle** (char+0x578 = 20 in alert states 1-3 and in the quick goal) is modelled since #620
+  (`Sensor::idle_cautious`, set by `alert_step` and `cautious_start`: an enemy in an alert state with no target looks around at its next
+  idle clip's end, [idle-vary.md](idle-vary.md); a PAUSE still zeroes it after the alert step, as the game's order has it; damage to a
+  player's character and FOLLOW's state 13 don't set it here). The 4 s timer isn't started by EVT_DAMAGED_NO_ENEMIES /
+  EVT_SHOT_AT_NO_ENEMIES (`brain::attacked` registers the shooter without the entries).
 * **The squad's alert state** isn't kept (their AI has no brain here): FOLLOW and WINGMAN take the fast ramp anyway; a
   member in GUARD or MOVE_OUT with an enemy identified would take it in the game, not here. The chatter's `fighting` count
   (FUN_0001b460) and EVT_TGT_TOO_CLOSE's post also read the bit (within 3 m always set), not changed.

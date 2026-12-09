@@ -69,6 +69,14 @@ use crate::scene::mip_image;
 
 // emitter parameters
 const LIFESPAN: u32 = 0xF27F_DE7D;
+/// A lifespan over this many seconds is an emitter that never finishes, as far as a play session
+/// goes (`Compiled::endless`). The demo's own threshold, the one `Compiled::duration` has always
+/// used; the libraries' emitters (816 by name, counted over every level's) fall well either side
+/// of it: 613 run 20 s or less and 14 run 30-100 s, while 189 run 120 s or more (one at 120 s,
+/// 19 from 3000 s to 1e6 s, the rest 1e6 to 1e13 s: the ambient and fire emitters' 1e10, the
+/// farcast pad's 1e13). The demo's one-shot runs stop an emitter at its lifespan
+/// (`AleEffect::once`, `emit`), which for these is never.
+const ENDLESS_LIFESPAN: f32 = 100.0;
 const TRANSFORM: u32 = 0xE13A_59A1;
 const INITIAL: u32 = 0x0F9A_9D52;
 /// For an emitter with no rate and no initial count, read at its start as a burst:
@@ -697,9 +705,19 @@ impl Compiled {
     pub fn duration(&self) -> f32 {
         self.pairs.iter().map(|p| {
             let span = p.emitter.float(LIFESPAN).unwrap_or(1.0);
-            let span = if span > 100.0 { 3.0 } else { span };
+            let span = if span > ENDLESS_LIFESPAN { 3.0 } else { span };
             span + p.emitter.curve(LIFE, 0.0, 0.0).unwrap_or(1.0).max(0.0)
         }).fold(0.0, f32::max)
+    }
+
+    /// Whether one of its emitters never finishes (`ENDLESS_LIFESPAN`): the farcast pad's
+    /// `teleport_base` (#631: 1e13 s), the fires', campfires' and ambient clouds' (1e10 s and
+    /// more). The effect object that holds it is kept by the game until its life ends or
+    /// something takes it away (its tick ends it only when every ALE slot has finished,
+    /// 0x21b7a0, #373: a slot with an emitter that never finishes never does), so a trigger's
+    /// copy of it runs on, where `duration` counts such an emitter as 3 s.
+    pub fn endless(&self) -> bool {
+        self.pairs.iter().any(|p| p.emitter.float(LIFESPAN).unwrap_or(1.0) > ENDLESS_LIFESPAN)
     }
 }
 
@@ -2392,7 +2410,8 @@ pub fn spawn_idle_effects(commands: &mut Commands, game: &mut Game, level: &crat
 /// (its pool at (41.5, -32.3)) that take08 doesn't show at 100-134 s, where the far hills stay
 /// clear behind it. A faint added sheet taken as linear light by the demo (`Source`; #165, the
 /// effects' brightness) is the likely cause: they're left out until that's drawn as the
-/// console does.
+/// console does. The same hook runs the held-out effects of a spawn-trigger's copy at the game's
+/// user parameter (play_triggers.rs `spawn_copy`, #631), as it does the placed ones.
 pub const PLACED_VARIANTS: &str = "BF_PLACED_FX_VARIANTS";
 
 /// A placed effect object started (`spawn_placed_effects`): its name (what a destroyer-trigger
