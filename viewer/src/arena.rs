@@ -3063,8 +3063,18 @@ impl Arena {
     /// wreck is a new object the frame after (the break, FUN_0015af20), when the turret and its
     /// view are gone; met in the death's frame it pulled the view in to 1.25 m for that frame.
     pub fn hull_triangles_except(&self, points: &[Vec3], own: Option<usize>) -> Vec<[Vec3; 3]> {
-        let remains = own.and_then(|o| self.breakable_of.get(&o).map(|&b| (b, true)));
-        let own = own.map(|o| o as u32);
+        match own {
+            Some(o) => self.hull_triangles_except_all(points, &[o as u32]),
+            None => self.hull_triangles_except_all(points, &[]),
+        }
+    }
+
+    /// `hull_triangles_except` without the triangles of any of the placed objects `own` (their indices in `Level::objects`), and
+    /// what each leaves behind if it's breakable: a driven hummer's view (bf_play's play_vehicle_camera.rs, #556), whose wedge
+    /// meets neither the hummer's own hull nor what stands inside it (the fuel cans in mp8's `fv_hummer_0` bed pulled the view
+    /// into the hull: `Arena::objects_within`, the cargo play_driving.rs's body leaves out of its contacts).
+    pub fn hull_triangles_except_all(&self, points: &[Vec3], own: &[u32]) -> Vec<[Vec3; 3]> {
+        let remains: Vec<(u32, bool)> = own.iter().filter_map(|&o| self.breakable_of.get(&(o as usize)).map(|&b| (b, true))).collect();
         let Some(&first) = points.first() else { return vec![] };
         let (lo, hi) = points.iter().fold((first, first), |(lo, hi), &p| (lo.min(p), hi.max(p)));
         let mut out = vec![];
@@ -3078,7 +3088,7 @@ impl Arena {
         let (c0, c1) = (cell(lo.x, lo.z), cell(hi.x, hi.z));
         let mut seen = HashSet::new();
         let mut meet = |t: &Tri| {
-            if t.blocker || (own.is_some() && t.object == own) || (remains.is_some() && t.piece == remains) {
+            if t.blocker || t.object.is_some_and(|o| own.contains(&o)) || t.piece.is_some_and(|p| remains.contains(&p)) {
                 return;
             }
             let (tlo, thi) = (t.v[0].min(t.v[1]).min(t.v[2]), t.v[0].max(t.v[1]).max(t.v[2]));

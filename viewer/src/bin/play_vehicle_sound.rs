@@ -47,8 +47,8 @@
 //! distances from the listener (the ride's eye while it runs). All stop for a cutscene that has the world (`script::in_cutscene`,
 //! which the level's end sets too), in the map editor's edit mode and after the player's death; leaving the map ends them.
 //!
-//! The systems run in the ride's schedule (`VehicleUpdate`, play_vehicles.rs) after the view, so no other schedule's order moves
-//! (`BF_SCHEDULE_DUMP`, docs/testtools/captures.md).
+//! The systems run in the ride's schedule (`VehicleUpdate`, play_vehicles.rs) after the view (play_vehicle_camera.rs, #556), so no
+//! other schedule's order moves (`BF_SCHEDULE_DUMP`, docs/testtools/captures.md).
 //!
 //! `BF_SOUND_LOG=1` logs the engine's start and stop, its playback speed and volume about every `LOG_EVERY` s, each knock the
 //! rule takes or ignores with the pair it found, each skid and each door, besides play.rs's own line for each sound it plays.
@@ -207,10 +207,11 @@ struct Fading {
 #[derive(Component)]
 struct EngineVoice;
 
-/// The sound's system, in the ride's schedule after its view (`place_view`: the listener the engine is heard from is the view's eye).
+/// The sound's system, in the ride's schedule after its view (play_vehicle_camera.rs `place_view`: the listener the engine is heard
+/// from is the view's eye).
 pub fn plugin(app: &mut App) {
     app.init_resource::<Hum>()
-        .add_systems(vehicles::VehicleUpdate, hum.after(vehicles::place_view).run_if(in_state(AppState::Playing)));
+        .add_systems(vehicles::VehicleUpdate, hum.after(super::vehicle_camera::place_view).run_if(in_state(AppState::Playing)));
 }
 
 /// Leaving the map (play.rs `end_play`): the state starts over (the voices go with the map's entities).

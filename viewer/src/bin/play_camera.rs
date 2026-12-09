@@ -152,9 +152,10 @@ const EASE_IN: f32 = 0.7;
 const TURN_TIME: f32 = 0.2;
 /// The wedge (FUN_000718f0): from the pivot, two points straight back along the boom at its
 /// distance and four at half of it (WEDGE_SIDE_REACH) turned WEDGE_SIDE either way (0x3f060a92),
-/// each pair WEDGE_TILT above and below the boom (0.08726647).
+/// each pair WEDGE_TILT above and below the boom (0.08726647). A driven hummer's view runs its boom
+/// under a ceiling by the wedge's top (play_vehicle_camera.rs `duck_for`).
 const WEDGE_SIDE: f32 = 30.0 * std::f32::consts::PI / 180.0;
-const WEDGE_TILT: f32 = 5.0 * std::f32::consts::PI / 180.0;
+pub const WEDGE_TILT: f32 = 5.0 * std::f32::consts::PI / 180.0;
 const WEDGE_SIDE_REACH: f32 = 0.5;
 /// Where the world meets the wedge it's shrunk by a quarter of the distance and tested again
 /// (`param_6 * 0.25`): clear at 0.75 or 0.5 of it, the camera sits there; still meeting it at 0.5,
@@ -162,8 +163,9 @@ const WEDGE_SIDE_REACH: f32 = 0.5;
 const WEDGE_STEPS: [f32; 2] = [0.75, 0.5];
 const WEDGE_FLOOR: f32 = 0.4;
 /// A wanted camera place this far (m) from where the camera is cuts to it (100, squared, at
-/// 0x3a4fec).
-const CUT_DISTANCE: f32 = 10.0;
+/// 0x3a4fec). A driven hummer's hand-back stops at a jump this far of the body's view
+/// (play_vehicle_camera.rs `blend_back`).
+pub const CUT_DISTANCE: f32 = 10.0;
 /// The death camera's boom (m): FUN_0006f330 stores 3.0 (0x40400000) in the camera's +0x24c
 /// (0x6f636) and FUN_0006fb00 hands it to the rig as the distance. It is not the type's `offset-dead`
 /// (3.5 m): once the character is dead the camera never asks it for its offsets (0x70411). take05 /
@@ -586,13 +588,24 @@ fn wedge(pivot: Vec3, back: Vec3, d: f32) -> [Vec3; 7] {
 /// (`Arena::hull_triangles_except`, the filter 0x6efb0): a turret's (`follow_object`); None for a
 /// character's, which the world's triangles don't include anyway.
 fn wall_test(pivot: Vec3, back: Vec3, d: f32, own: Option<usize>) -> (f32, Wall) {
+    match own {
+        Some(o) => wall_test_in(pivot, back, d, &[o as u32], &WEDGE_STEPS, WEDGE_FLOOR),
+        None => wall_test_in(pivot, back, d, &[], &WEDGE_STEPS, WEDGE_FLOOR),
+    }
+}
+
+/// `wall_test` with the shares of `d` the wedge is shrunk to in turn (`steps`, the game's `WEDGE_STEPS`), the distance it
+/// falls to when none is clear (`floor`, the game's `WEDGE_FLOOR`) and the placed objects whose triangles it never meets
+/// (`own`, `Arena::hull_triangles_except_all`): FUN_000718f0's steps for the follow camera and the turret's view, and a
+/// driven hummer's finer ones (play_vehicle_camera.rs, #556: **the demo's own**).
+pub fn wall_test_in(pivot: Vec3, back: Vec3, d: f32, own: &[u32], steps: &[f32], floor: f32) -> (f32, Wall) {
     if d <= 0.0 {
         return (d, Wall::Clear);
     }
     let points = wedge(pivot, back, d);
     let tris = match world::arena() {
-        Some(a) => a.hull_triangles_except(&points, own),
-        None => world::Arena::flat(GROUND).hull_triangles_except(&points, own),
+        Some(a) => a.hull_triangles_except_all(&points, own),
+        None => world::Arena::flat(GROUND).hull_triangles_except_all(&points, own),
     };
     if tris.is_empty() {
         return (d, Wall::Clear);
@@ -602,21 +615,13 @@ fn wall_test(pivot: Vec3, back: Vec3, d: f32, own: Option<usize>) -> (f32, Wall)
             println!("camera: the wedge meets {:.2} {:.2} {:.2}", t[0], t[1], t[2]);
         }
     }
-    for k in WEDGE_STEPS {
+    for &k in steps {
         let smaller = wedge(pivot, back, d * k);
         if !tris.iter().any(|t| world::convex_meet(&smaller, t)) {
             return (d * k, Wall::Step(k));
         }
     }
-    (WEDGE_FLOOR, Wall::Floor)
-}
-
-/// The room (m) the wall test (`wall_test`, FUN_000718f0) leaves a camera hanging `d` m behind `pivot` along `back`, for a view
-/// that isn't a character's (play_vehicles.rs `place_view`, #554): the game's cut frame has no wall test (0x70339-0x70345), which a
-/// turret's 2 m boom never needs and a 9 m boom does: its eye came out inside a hangar's wall on that one frame. `own` is the
-/// target's own placed object, whose triangles the test never meets (`follow_object`).
-pub fn wall_room(pivot: Vec3, back: Vec3, d: f32, own: Option<usize>) -> f32 {
-    wall_test(pivot, back, d, own).0
+    (floor, Wall::Floor)
 }
 
 /// The room the wall test leaves `p`'s camera at heading `yaw` (its pitch now, its wanted pivot,
@@ -1046,11 +1051,106 @@ pub fn follow_object(rig: &mut Rig, want: Vec3, turn: Quat, boom: Vec3, dt: f32,
     (rig.at, rig.turn)
 }
 
+/// What a driven hummer's view asks of `follow_chase` besides the pivot, the turn and the boom (play_vehicle_camera.rs, #556: **the
+/// demo's own**): the wall test's objects left out, steps and floor (`wall_test_in`), the highest the pivot may hang this frame,
+/// and the sight line an eased pull-in is held by.
+pub struct ChaseRules<'a> {
+    /// the placed objects the wall test leaves out
+    pub own: &'a [u32],
+    /// the shares of the boom the wedge is shrunk to in turn, and the distance it falls to when none is clear
+    pub steps: &'a [f32],
+    pub floor: f32,
+    /// the highest the pivot may hang this frame (world y, m): under a ceiling; `f32::INFINITY` under none
+    pub ceiling: f32,
+    /// how far along a boom the eye can be with its sight line from the pivot clear, given the pivot, the boom's unit direction and
+    /// the distance to test (at most that distance)
+    pub sight: &'a dyn Fn(Vec3, Vec3, f32) -> f32,
+}
+
+/// A driven hummer's view (play_vehicle_camera.rs, #556): `follow_object`'s rig step for step (the leash and the dead zone on the
+/// pivot, the boom's turn, the wall test, the eases in and out), with these changes, **the demo's own**:
+///  - the cut frame has the wall test too (the game's has none, 0x70339-0x70345, which a turret's 2 m boom never needs: a 10 m one
+///    comes out inside a wall), so the camera starts where the test leaves it, as `cut_walled` puts a character's back;
+///  - the jump that cuts is the pivot's, more than `CUT_DISTANCE` from the one the camera hangs from (a hummer moved by the editor or
+///    a hook), not the camera's from its wanted place: a boom the test has pulled in to its floor is that far from its full length's
+///    place, and the game's rule put it back out there, through the wall, for the frames the ease took to bring it in again;
+///  - the pivot never hangs over `ChaseRules::ceiling`: the wanted one is held under it, and so is the one the leash and the dead
+///    zone leave, at once, the dead zone started again there when it holds (its lag, up to 0.5 s for a drop past its 0.25 m and
+///    seconds inside it, left the pivot in a low roof the hummer had driven under);
+///  - a pull-in is the game's ease in (`EASE_OUT` x `EASE_IN`, 0.14 s, from no speed outward), held so the eye is never past the room
+///    the sight line from the pivot leaves this frame (`ChaseRules::sight`): the wedge's steps pull in for what stands beside the
+///    boom as well, where the eye has the time to ease in (a 10 m boom to 6.25 in one frame was a pop), and what stands on the boom
+///    itself pulls it in to its own side at once, as the first build's pull-in at once did for all;
+///  - the wall test's steps, floor and objects left out are the caller's (`wall_test_in`).
+pub fn follow_chase(rig: &mut Rig, want: Vec3, turn: Quat, boom: Vec3, dt: f32, rules: &ChaseRules) -> (Vec3, Quat) {
+    let want = Vec3::new(want.x, want.y.min(rules.ceiling), want.z);
+    let wanted = boom.length();
+    let dir = if wanted > 1e-6 { boom / wanted } else { Vec3::Z };
+    let jumped = rig.pivot.distance_squared(want) > CUT_DISTANCE * CUT_DISTANCE;
+    rig.wanted = wanted;
+    if rig.cut || jumped {
+        // the cut (0x70668: the leash and the dead zone on the wanted pivot), with the wall test
+        rig.cut = false;
+        rig.leash.reset(want);
+        rig.height.reset(want.y);
+        rig.pivot = want;
+        rig.dir = dir;
+        let back = turn * dir;
+        let (room, wall) = wall_test_in(want, back, wanted, rules.own, rules.steps, rules.floor);
+        let target = room.min(wanted).max(0.0);
+        (rig.distance, rig.speed, rig.target, rig.wall) = (target, 0.0, target, wall);
+        (rig.at, rig.turn) = (want + back * target, turn);
+        return (rig.at, rig.turn);
+    }
+    let inner = rig.leash.step(want, dt);
+    let mut y = rig.height.step(inner.y, dt);
+    if y > rules.ceiling {
+        y = rules.ceiling;
+        rig.height.reset(y);
+    }
+    rig.pivot = Vec3::new(inner.x, y, inner.z);
+    if dt > 0.0 {
+        rig.dir = turn_toward(rig.dir, dir, dt);
+    }
+    let back = turn * rig.dir;
+    let (room, wall) = wall_test_in(rig.pivot, back, wanted, rules.own, rules.steps, rules.floor);
+    let target = room.min(wanted).max(0.0);
+    (rig.distance, rig.speed) = if target < rig.distance {
+        // (in: the game's ease, held by the sight line; never in past the room the test left)
+        let t = EASE_OUT * EASE_IN;
+        let (d, v) = if dt > t { (target, 0.0) } else { ease(rig.distance, rig.speed.min(0.0), target, t, dt) };
+        let limit = (rules.sight)(rig.pivot, back, rig.distance).max(target);
+        if d <= target {
+            (target, 0.0)
+        } else if d > limit {
+            (limit, 0.0)
+        } else {
+            (d, v)
+        }
+    } else if dt > EASE_OUT {
+        (target, 0.0)
+    } else {
+        // (out: along the game's ease, never past the room the test left)
+        let (d, v) = ease(rig.distance, rig.speed.max(0.0), target, EASE_OUT, dt);
+        if d >= target { (target, 0.0) } else { (d, v) }
+    };
+    (rig.target, rig.wall) = (target, wall);
+    (rig.at, rig.turn) = (rig.pivot + back * rig.distance, turn);
+    (rig.at, rig.turn)
+}
+
 impl Rig {
     /// The eased distance (cam+0x190) and the wall test's result this frame, for a log (a turret's
     /// view: play_turret_control.rs; a character's prints its own, `log`).
     pub fn boom(&self) -> (f32, Wall) {
         (self.distance, self.wall)
+    }
+
+    /// The pivot the camera hangs from (the leash's and the dead zone's), the boom wanted before the wall test (d'), the distance
+    /// the test leaves (the ease's target), the eased distance and the test's result: a driven hummer's view's log
+    /// (play_vehicle_camera.rs).
+    pub fn hang(&self) -> (Vec3, f32, f32, f32, Wall) {
+        (self.pivot, self.wanted, self.target, self.distance, self.wall)
     }
 
     /// The death camera's fixed pivot and the smoothed pivot the camera hangs from, for its log
@@ -1223,6 +1323,46 @@ mod tests {
         let (x, _) = ease(3.915, 0.0, 2.172, 0.14, 0.025);
         let share = (3.915 - x) / (3.915 - 2.172);
         assert!((share - 0.087).abs() < 0.01, "share {share}");
+    }
+
+    /// A driven hummer's rig (`follow_chase`, #556) over the flat floor (GROUND, 1.05 m under the pivot): the pivot is held under a
+    /// ceiling at once and rises back by the dead zone's catch-up once it is gone; a boom turned down into the floor eases in toward
+    /// the wall test's room over the game's 0.14 s, goes in at once to where the sight line is clear when that is nearer, and never
+    /// in past the test's room.
+    #[test]
+    fn a_chase_is_held_under_a_ceiling_and_eases_in() {
+        let steps = [0.875, 0.75, 0.625, 0.5, 0.375, 0.25, 0.125];
+        let (clear, short, none) = (|_: Vec3, _: Vec3, d: f32| d, |_: Vec3, _: Vec3, d: f32| d.min(3.0), |_: Vec3, _: Vec3, _: f32| 0.0);
+        let open = ChaseRules { own: &[], steps: &steps, floor: WEDGE_FLOOR, ceiling: f32::INFINITY, sight: &clear };
+        let (dt, up, down, boom) = (1.0 / 15.0, Quat::from_rotation_x(-0.2), Quat::from_rotation_x(0.6), Vec3::Z * 10.0);
+        let fresh = || {
+            let mut rig = Rig::default();
+            follow_chase(&mut rig, Vec3::ZERO, up, boom, dt, &open);
+            rig
+        };
+        // the cut frame: the boom out to its 10 m, clear of the floor
+        let mut rig = fresh();
+        assert_eq!(rig.hang().3, 10.0);
+        // a ceiling half a metre under the pivot: held there at once, the boom as it was
+        follow_chase(&mut rig, Vec3::ZERO, up, boom, dt, &ChaseRules { ceiling: -0.5, ..open });
+        assert_eq!(rig.hang().0.y, -0.5);
+        // the ceiling gone: back up by the dead zone's catch-up, not at once
+        follow_chase(&mut rig, Vec3::ZERO, up, boom, dt, &open);
+        let y = rig.hang().0.y;
+        assert!(y > -0.5 && y < 0.0, "{y}");
+        // the boom turned down 34 degrees: the wedge meets the floor short of 1.6 m, so the room is the 1.25 m step; in one frame the
+        // ease (from 10 m at rest over 0.14 s: 3s^2 - 2s^3 of the way at s = (1/15) / 0.14) has the eye at 5.94 m
+        let mut rig = fresh();
+        follow_chase(&mut rig, Vec3::ZERO, down, boom, dt, &open);
+        let (_, _, target, d, _) = rig.hang();
+        assert!((target - 1.25).abs() < 1e-4 && (d - (10.0 - 8.75 * 0.4643)).abs() < 0.01, "{target} {d}");
+        // a sight line clear for 3 m only: in to 3 at once; clear for none of it: in to the test's room
+        let mut rig = fresh();
+        follow_chase(&mut rig, Vec3::ZERO, down, boom, dt, &ChaseRules { sight: &short, ..open });
+        assert!((rig.hang().3 - 3.0).abs() < 1e-5, "{:?}", rig.hang());
+        let mut rig = fresh();
+        follow_chase(&mut rig, Vec3::ZERO, down, boom, dt, &ChaseRules { sight: &none, ..open });
+        assert!((rig.hang().3 - 1.25).abs() < 1e-4, "{:?}", rig.hang());
     }
 
     /// The field of view: 70 degrees across the game's 4:3 picture.

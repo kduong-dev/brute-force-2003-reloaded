@@ -1410,6 +1410,8 @@ fn main() {
         .add_plugins(vehicles::plugin)
         // (in the ride's schedule, which the one before makes)
         .add_plugins(driving::plugin)
+        .add_plugins(vehicle_camera::plugin)
+        .add_plugins(vehicle_hud::plugin)
         // (the hummer's sound: in the ride's schedule too, after the view)
         .add_plugins(vehicle_sound::plugin)
         // (its systems only with its hooks: last, so the others' schedules are as they were)
@@ -1717,6 +1719,10 @@ mod cash_display;
 mod vehicles;
 #[path = "play_driving.rs"]
 mod driving;
+#[path = "play_vehicle_camera.rs"]
+mod vehicle_camera;
+#[path = "play_vehicle_hud.rs"]
+mod vehicle_hud;
 #[path = "play_vehicle_sound.rs"]
 mod vehicle_sound;
 #[path = "play_moving.rs"]
@@ -9399,11 +9405,13 @@ fn follow_camera(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             }
         }
     }
-    // (a body parked in a hummer, #554, leaves the camera to the ride's view: play_vehicles.rs `place_view` writes it after this system, and
-    // what reads it in the next Update chain, the reticle and the Squad Command menu's Move To cursor, reads that view, a frame behind)
+    // (a body parked in a hummer, #554, leaves the camera to the ride's view: play_vehicle_camera.rs `place_view` writes it after this system,
+    // and what reads it in the next Update chain, the reticle and the Squad Command menu's Move To cursor, reads that view, a frame behind)
     if vehicles::parks(&player) {
         return;
     }
+    // (a ride just left blends its last view into this one, #556)
+    let (at, turn) = vehicle_camera::blend_back(at, turn, player.rig.hang().0, player.who(), dt);
     if let Ok((mut tr, mut projection)) = cam.single_mut() {
         *tr = Transform::from_translation(at).with_rotation(turn);
         if let Projection::Perspective(pp) = projection.as_mut() {

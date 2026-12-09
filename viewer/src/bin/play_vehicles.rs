@@ -13,7 +13,8 @@
 //! controls. A camera whose target isn't a character is heard from by its own transform
 //! (FUN_00178c10) and runs none of the screen-effect block (0x71335). play_turret_control.rs
 //! has the turret's side of all of it, which this mirrors (`CONNECTED` / `PARKED`, `listener`,
-//! `leave_map`, `Session`, `control`, `place_view`, `decide`); docs/play/vehicles.md has the checks.
+//! `leave_map`, `Session`, `control`, `decide`; the view is play_vehicle_camera.rs's `place_view`);
+//! docs/play/vehicles.md has the checks.
 //!
 //! **What is the demo's own, and so invented** (the same words are on docs/play/vehicles.md): every
 //! number and choice below that isn't a code address or a game value.
@@ -38,24 +39,25 @@
 //!    Squad Command menu still takes orders (`script::blocks_orders`: the d-pad's keys 1-4 give the
 //!    menu or, on a tap, a hand-over); a hand-over to a squad member ends the ride (`End::Body`), the
 //!    character left behind drawn again (play.rs `squad_control`).
-//!  - **The view** (`place_view`): a placeholder chase camera on the hummer (`camera::follow_object`,
-//!    the turret's camera): its pivot `PIVOT_UP` over the hummer's origin, `DISTANCE` behind it along
-//!    the view's turn, at first looking along the hummer's front and `PITCH` down. The right stick and
-//!    the mouse swing it round the hummer (`swung`), and it turns with the hummer as it is driven; the left stick, the
-//!    triggers and WASD drive (play_driving.rs, Vehicles 3, #555). Its
-//!    field of view is the follow camera's, the sounds are heard from it (`listener`), and none of the
-//!    body's screen effects show (play_dof.rs), as for a turret. The camera is the view's alone while the
-//!    body is parked (play.rs `follow_camera` leaves it as `place_view` left it, one frame behind), so what
-//!    reads the view in the Update chain reads the ride's: the reticle's centre ray and the Squad Command
-//!    menu's Move To cursor (play_squad_menu.rs `find_point`). The HUD stays (the demo's choice: the
-//!    turret's goes with its footage, and a hummer has none; the body can be hurt aboard, and the squad
-//!    menu is how orders are given): the bars, the radar, the squad's portraits, whatever they read of the
-//!    body (the radar turns with the body's own view, not this one: a placeholder), but not the crosshair
-//!    (the body's gun is off while it is parked, so it has nothing to aim: play_hud.rs), with one line
-//!    more, the "[A] to get out." (`hud_line`), a HUD root like the hint lines' so the letterbox fades it.
+//!  - **The view** (play_vehicle_camera.rs, Vehicles 4, #556): a chase camera behind and over the hummer, its
+//!    heading lagging the hummer's, swung by the right stick and the mouse and springing back, kept out of
+//!    walls and out of the hull, blended in from the body's view at the start and back to the body's
+//!    follow camera when it is set down beside the hummer (`Session::to_body`); the left stick, the triggers
+//!    and WASD drive (play_driving.rs, Vehicles 3, #555). Its field of view is the follow camera's, the
+//!    sounds are heard from it (`listener`), and none of the body's screen effects show (play_dof.rs), as
+//!    for a turret. The camera is the view's alone while the body is parked (play.rs `follow_camera` leaves
+//!    it as the view left it, one frame behind), so what reads the view in the Update chain reads the
+//!    ride's: the reticle's centre ray and the Squad Command menu's Move To cursor (play_squad_menu.rs
+//!    `find_point`).
+//!  - **The HUD** (play_vehicle_hud.rs, #556): the body's stays (the demo's choice: the turret's goes with its
+//!    footage, and a hummer has none; the body can be hurt aboard, and the squad menu is how orders are given):
+//!    the bars, the radar, the squad's portraits, the weapon panel, whatever they read of the body (the radar
+//!    turns with the body's own view, not this one), but not the crosshair (the body's gun is off while it is
+//!    parked: play_hud.rs) nor the item box (play_itembox.rs), with the hummer's health bar and the "[A] to get
+//!    out." line more, under a HUD root like the hint lines' so the letterbox fades them.
 //!  - **Leaving** (`control`, `Vehicle::exit`): A, VB_JUMP 36 (the turret's button), on its press, and not
-//!    while a cutscene has the world (`script::in_cutscene`); the "[A] to get out." line (`hud_line`) says
-//!    so. The body is set down beside the driver's door on
+//!    while a cutscene has the world (`script::in_cutscene`); the "[A] to get out." line (play_vehicle_hud.rs)
+//!    says so. The body is set down beside the driver's door on
 //!    clear ground facing out: the driver's side is the hummer's local -x, the left (a guess: left-hand
 //!    drive, the model has no seat), the doors being the `fv_door` geosets' centre along its length
 //!    (`door_z`); the spots are `SPOTS`, nearest the door first (0.7 m beyond the hull's side, then
@@ -82,17 +84,14 @@
 //! reach is the press's, not the hook's, but a hummer with no exit is refused as at the prompt);
 //! BF_TEST_VEHICLE_LEAVE=<s>[;<s>...] presses A at those times (nothing in a cutscene, as the button);
 //! BF_VEHICLE_LOG=1 logs the map's hummers and what each side's exit would be once the arena
-//! is up, each ride's start (the vehicle, the body and where it parks, the view) and end (how, where
-//! the body comes out, what was tried), and each refusal. BF_TEST_GOTO, BF_TEST_USE (the prompt's hold),
-//! BF_TEST_VB=36,<s> (A), BF_TEST_RSTICK and BF_TEST_MOUSE (the camera's swing: `Pad::look`, play_turret_gun.rs,
-//! reads the right stick and the mouse, not BF_TEST_LSTICK) and BF_TEST_MOVE_OBJECT (to put a hummer beside
-//! a wall or another hummer, play_moving.rs) drive the rest.
+//! is up, each ride's start (the vehicle, the body and where it parks; the view's first frame is
+//! play_vehicle_camera.rs's) and end (how, where the body comes out, what was tried), and each refusal.
+//! BF_TEST_GOTO, BF_TEST_USE (the prompt's hold), BF_TEST_VB=36,<s> (A), BF_TEST_RSTICK and BF_TEST_MOUSE (the
+//! camera's swing: `Pad::look`, play_turret_gun.rs, reads the right stick and the mouse, not BF_TEST_LSTICK) and
+//! BF_TEST_MOVE_OBJECT (to put a hummer beside a wall or another hummer, play_moving.rs) drive the rest.
 
 use std::sync::Mutex;
 
-use super::briefing::FontAtlas;
-use super::triggers::hints::{self, Cell};
-use super::turret_gun::Pad;
 use super::weapon_pickups::{HEIGHT, KEEP};
 use super::*;
 use bf_viewer::bf::level::{Level, Placement};
@@ -120,40 +119,9 @@ const REACH: f32 = 2.5;
 /// the door handle's height on a character's chest; and the height the character's hips (`Player::position`)
 /// must be within `HEIGHT` of.
 pub(super) const DOOR_UP: f32 = 1.2;
-/// The view's pivot over the hummer's origin (m): **the demo's own**, about the middle of the cab
-/// (the collision's hull is 2.27 m tall at its highest and 0.01 above the origin: sdm_e10's `fv_hummer_0`, BF_VEHICLE_LOG's
-/// "hull ... y 0.01..2.27"). A placeholder, the camera being Vehicles 4's.
-const PIVOT_UP: f32 = 1.5;
-/// The view's boom (m): **the demo's own**, far enough back to take the hummer's 5.9 m in with the
-/// follow camera's field of view. A placeholder.
-const DISTANCE: f32 = 9.0;
-/// The view's pitch at the start (radians, up positive): **the demo's own**, looking about 17 degrees
-/// down at the pivot from over and behind it.
-const PITCH: f32 = -0.3;
-/// How far down the swing can take the view (radians): **the demo's own**, a little short of looking
-/// straight down at the hummer.
-const PITCH_DOWN: f32 = -1.2;
-/// How far up the swing can take the view (radians, up positive): **the demo's own**, 3 degrees. The boom is 9 m and the pivot only
-/// `PIVOT_UP` over the hummer's origin, so the eye is 1.5 - 9 sin(pitch) over the ground: 1.05 m at this limit, and under it from
-/// about 9.6 degrees up, where the wall test pulls the boom in to a few metres and the hull fills the picture. The first build's
-/// limit, 0.35 (20 degrees), did that at a full look-up (found when #554's first build was checked).
-const PITCH_UP: f32 = 0.05;
-/// How fast the right stick, cubed as the turret's is, swings the view (radians a second at a full push):
-/// **the demo's own**.
-const STICK_TURN: f32 = 2.0;
-/// The view's near plane (m): `turret_camera`'s and the levels' follow cameras' 0.1.
-const VIEW_NEAR: f32 = 0.1;
-/// The turns from straight behind the hummer the view's start tries (radians), the likeliest first: **the demo's own**. The boom
-/// is 9 m, and a hummer parked with a wall at its back (mp8's, 0.4 m of room) would start with the eye inside its hull, so `start_view` takes the
-/// first of these with the most room the wall test leaves (a later one only if it has more than `ROOM_GAIN` over the best so far).
-const START_TURNS: [f32; 8] = [0.0, std::f32::consts::FRAC_PI_4, -std::f32::consts::FRAC_PI_4, std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2,
-                               3.0 * std::f32::consts::FRAC_PI_4, -3.0 * std::f32::consts::FRAC_PI_4, std::f32::consts::PI];
-/// How much more room (m) a turn must have than the best so far to take over from it (`start_view`): **the demo's own**, so that
-/// the turn behind the hummer is kept unless another has a clear gain.
-const ROOM_GAIN: f32 = 0.5;
 /// VB_JUMP, the A button: the turret's leave (play_turret_control.rs `VB_JUMP`: `a-button vb="36"` mode 1, a press
-/// edge, in common/game-options-en.xml), the demo's here too.
-const VB_A: i64 = 36;
+/// edge, in common/game-options-en.xml), the demo's here too; the HUD's "get out" line shows its glyph (play_vehicle_hud.rs).
+pub(super) const VB_A: i64 = 36;
 /// How far the body's spots are beyond the hull's side, nearest first (m): the body's radius and 0.3 m
 /// to spare. **The demo's own.**
 const OUT: f32 = BODY_RADIUS + 0.3;
@@ -185,17 +153,13 @@ const CROWD: f32 = 2.0 * BODY_RADIUS;
 /// How close two sim times have to be to be the same (a hook's time is met by the frame whose clock is
 /// within this): play_turret_gun.rs `HOOK_SLACK`.
 const HOOK_SLACK: f32 = 1e-3;
-/// The "get out" line's words (the demo's own English), after the A glyph.
-const GET_OUT: &str = "to get out.";
-/// The HUD's 640 x 480 unit screen and the line's place: play_turret_hud.rs's.
-const SCREEN: Vec2 = Vec2::new(640.0, 480.0);
 
 /// Who the parked body is while a ride runs (a session that has not left yet): the `Player::who` of the character the player was
 /// when it got in; None while none runs. By who it is and not by "the controlled one": a hand-over's new character, which the Update
 /// chain meets a frame before `control` ends the ride, is not the parked body, so it is neither hidden nor cut off from its
 /// pad for that frame. Read where the body's controls are cut (play_script.rs `blocks_input`, as for a turret), by the camera
-/// (play.rs `follow_camera`), the sight list, the turrets' AI pick (play_turret_ai.rs), the crosshair (play_hud.rs) and the
-/// depth of field (play_dof.rs). Set by `enter`, cleared by `leave` and by `leave_map`.
+/// (play.rs `follow_camera`), the sight list, the turrets' AI pick (play_turret_ai.rs), the crosshair (play_hud.rs), the item box
+/// (play_itembox.rs, #556) and the depth of field (play_dof.rs). Set by `enter`, cleared by `leave` and by `leave_map`.
 static PARKED: Mutex<Option<Who>> = Mutex::new(None);
 
 /// Whether `p` is the body parked in a vehicle (see PARKED).
@@ -217,7 +181,7 @@ fn set_parked(who: Option<Who>) {
     }
 }
 
-/// The sound system's listener while the player is in a vehicle: the view's eye as `place_view` last placed
+/// The sound system's listener while the player is in a vehicle: the view's eye as play_vehicle_camera.rs `place_view` last placed
 /// it, as a turret's (play_turret_control.rs `LISTENER`: FUN_00178c10 gives a camera whose target isn't a
 /// character its own transform). None while no ride runs or before its view is placed.
 static LISTENER: Mutex<Option<Vec3>> = Mutex::new(None);
@@ -228,8 +192,8 @@ pub fn listener() -> Option<Vec3> {
     LISTENER.lock().ok().and_then(|l| *l)
 }
 
-/// The listener set (`place_view`) or cleared (a ride's end, `leave_map`).
-fn set_listener(at: Option<Vec3>) {
+/// The listener set (play_vehicle_camera.rs `place_view`) or cleared (a ride's end, `leave_map`).
+pub(super) fn set_listener(at: Option<Vec3>) {
     if let Ok(mut l) = LISTENER.lock() {
         if *l != at {
             *l = at;
@@ -248,6 +212,8 @@ pub fn leave_map(ctl: &mut VehicleControl) {
     *ctl = VehicleControl::default();
     set_parked(None);
     set_listener(None);
+    // (and a hand-back's blend still running: play_vehicle_camera.rs)
+    super::vehicle_camera::forget();
 }
 
 /// The ground footprint of a hummer in its own frame and how tall it is: the box round its collision
@@ -269,6 +235,11 @@ impl Hull {
         points.into_iter().fold(None, |h: Option<Hull>, p| {
             Some(h.map_or(Hull { lo: p, hi: p }, |h| Hull { lo: h.lo.min(p), hi: h.hi.max(p) }))
         })
+    }
+
+    /// The box round this one and `other`.
+    pub fn union(self, other: Hull) -> Hull {
+        Hull { lo: self.lo.min(other.lo), hi: self.hi.max(other.hi) }
     }
 }
 
@@ -324,6 +295,9 @@ pub(super) struct Vehicle {
     pub rest: Mat4,
     /// the box round its collision (`Hull`)
     pub hull: Hull,
+    /// the box round its drawn model, every geoset of it (the collision's where it has no model): what the ride's view keeps its
+    /// eye out of with the collision's (play_vehicle_camera.rs `guard_box`, #556)
+    pub drawn: Hull,
     /// the doors' centre along the hummer (local z, m): the `fv_door` geosets' (the model measures -0.42 on the
     /// real one, a little ahead of its middle)
     pub door_z: f32,
@@ -333,27 +307,8 @@ pub(super) struct Vehicle {
 }
 
 /// The facing that has a character look along horizontal heading `h` (the player's `yaw`: heading (-sin yaw, -cos yaw)).
-fn heading_yaw(h: Vec3) -> f32 {
+pub(super) fn heading_yaw(h: Vec3) -> f32 {
     (-h.x).atan2(-h.z)
-}
-
-/// The turn the view starts at for hummer `v` where it is now, and the room the wall test leaves it (m, of `DISTANCE`): straight behind
-/// it (looking along its front) when that has the room, else the turn of `START_TURNS` with the most (`ROOM_GAIN`). **The demo's own**:
-/// the game's follow camera has no wall test on its cut frame (0x70339-0x70345), and this camera's boom is far longer than a turret's.
-fn start_view(v: &Vehicle) -> (f32, f32) {
-    let place = v.place();
-    let pivot = place.w_axis.truncate() + Vec3::Y * PIVOT_UP;
-    let front = heading_yaw(place.transform_vector3(Vec3::NEG_Z));
-    let mut best = (front, f32::MIN);
-    for turn in START_TURNS {
-        let yaw = super::turrets::wrap(front + turn);
-        let back = Quat::from_rotation_y(yaw) * Quat::from_rotation_x(PITCH) * Vec3::Z;
-        let room = camera::wall_room(pivot, back, DISTANCE, Some(v.object));
-        if room > best.1 + ROOM_GAIN {
-            best = (yaw, room);
-        }
-    }
-    best
 }
 
 impl Vehicle {
@@ -385,10 +340,12 @@ impl Vehicle {
                 }
             }
         }
-        let hull = Hull::of(solid).or_else(|| Hull::of(body.iter().chain(&doors).chain(&tyres).chain(&rims).chain(&axles).copied()))?;
+        let model = Hull::of(body.iter().chain(&doors).chain(&tyres).chain(&rims).chain(&axles).copied());
+        let hull = Hull::of(solid).or(model)?;
+        let drawn = model.unwrap_or(hull);
         let door_z = Hull::of(doors).map_or((hull.lo.z + hull.hi.z) * 0.5, |d| (d.lo.z + d.hi.z) * 0.5);
         let rig = super::driving::Rig::of(&tyres, &rims, &axles);
-        Some(Vehicle { name: o.name, object, rest: o.transform, hull, door_z, rig })
+        Some(Vehicle { name: o.name, object, rest: o.transform, hull, drawn, door_z, rig })
     }
 
     /// Where it is now: the arena's place for it if it is movable and has been moved (BF_TEST_MOVE_OBJECT, #553, and the map
@@ -560,7 +517,8 @@ pub(super) fn name_of(name: u32) -> String {
     (0..64).map(|n| format!("fv_hummer_{n}")).find(|t| bf_viewer::bf::hash::h(t) == name).unwrap_or_else(|| format!("h_{name:08x}"))
 }
 
-/// The player's ride in a hummer (`VehicleControl`): the vehicle, the body parked, the view and the HUD line.
+/// The player's ride in a hummer (`VehicleControl`): the vehicle, the body parked, the view (play_vehicle_camera.rs) and the HUD
+/// (play_vehicle_hud.rs).
 pub(super) struct Session {
     /// the hummer it is in (a copy: where it is now is `Vehicle::place`)
     pub vehicle: Vehicle,
@@ -575,27 +533,21 @@ pub(super) struct Session {
     turn: f32,
     /// the hummer's place when the body was last put beside it (`ride_along`): where it was at the start
     carried: Mat4,
-    /// the view: a follow camera on the hummer (`place_view`), a new one cut on its first frame
-    view: camera::Rig,
-    /// the view's turn (radians, the player's yaw convention: heading (-sin, -cos), and pitch up positive), which the
-    /// swing moves
-    yaw: f32,
-    pitch: f32,
-    /// the hummer's heading (the same convention) when the view last turned with it (`place_view`: the view turns with the
-    /// hummer as it is driven, #555)
-    heading: f32,
+    /// the view: a chase camera on the hummer (play_vehicle_camera.rs, #556), placed from the ride's first frame
+    pub chase: super::vehicle_camera::Chase,
+    /// the HUD in the hummer (play_vehicle_hud.rs, #556): made at the ride's first frame
+    pub hud: super::vehicle_hud::RideHud,
     /// the sim time it started (the log)
     since: f32,
-    /// the view has been placed (the log's first line)
-    placed: bool,
     /// it has been left this frame: `control` drops it next frame, when the camera is the body's again (this frame's picture is
-    /// what the camera was left as: `place_view` writes nothing now, so a turret's first view or a hand-over's new character's, written
-    /// earlier in the frame, is not overwritten by the ride's)
-    ending: bool,
+    /// what the camera was left as: the ride's `place_view` writes nothing now, so a turret's first view or a hand-over's new
+    /// character's, written earlier in the frame, is not overwritten by the ride's)
+    pub ending: bool,
+    /// it was left with the body set down beside the hummer (`leave` with an exit: A, or a wreck with ground at a door), so the view
+    /// blends back into the body's follow camera (play_vehicle_camera.rs `blend_back`); the other ends cut, as a hand-over does
+    pub to_body: bool,
     /// what ended it, once `ending` (`leave`): the sound's door clunk is for the player's own leave (play_vehicle_sound.rs, #639)
     pub end: Option<End>,
-    /// the HUD line's root, once made (`hud_line`)
-    line: Option<Entity>,
 }
 
 /// The player's ride (`Session`): None while the player is on foot; and the hooks' state.
@@ -684,13 +636,14 @@ fn parse_leaves(v: &str) -> Vec<f32> {
 #[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct VehicleUpdate;
 
-/// The ride's systems: the take-over and its ends (`control`), the view (`place_view`) and the "get out" line (`hud_line`), in that
-/// order. Added after `cash_display::plugin` (its schedule is the one this goes after).
+/// The ride's schedule and its first system, the take-over and its ends (`control`); the drive (play_driving.rs), the view
+/// (play_vehicle_camera.rs) and the HUD (play_vehicle_hud.rs) come after it in that order, from their own plugins. Added after
+/// `cash_display::plugin` (its schedule is the one this goes after).
 pub fn plugin(app: &mut App) {
     app.init_schedule(VehicleUpdate);
     app.world_mut().resource_mut::<MainScheduleOrder>().insert_after(cash_display::CashUpdate, VehicleUpdate);
     app.init_resource::<VehicleControl>()
-        .add_systems(VehicleUpdate, (control, place_view, hud_line).chain().run_if(in_state(AppState::Playing)));
+        .add_systems(VehicleUpdate, control.run_if(in_state(AppState::Playing)));
 }
 
 /// What ends a ride, in the order the checks come, for the log (and for the sound: only `Button`, the player's own leave,
@@ -772,9 +725,11 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
             let place = v.place();
             let side = |s: Option<Vec3>| s.map_or("blocked".to_string(), |s| format!("{s:.2}"));
             let [d, p] = v.survey();
-            println!("hummer {} (h_{:08x}, object {}) at {:.2}, facing yaw {:.1}: hull x {:.2}..{:.2} y {:.2}..{:.2} z {:.2}..{:.2}, doors at z {:.2}; the driver's side's exit {}, the passenger's {}",
+            println!("hummer {} (h_{:08x}, object {}) at {:.2}, facing yaw {:.1}: hull x {:.2}..{:.2} y {:.2}..{:.2} z {:.2}..{:.2} (drawn x {:.2}..{:.2} y {:.2}..{:.2} \
+                      z {:.2}..{:.2}), doors at z {:.2}; the driver's side's exit {}, the passenger's {}",
                      name_of(v.name), v.name, v.object, place.w_axis.truncate(), heading_yaw(place.transform_vector3(Vec3::NEG_Z)).to_degrees(),
-                     v.hull.lo.x, v.hull.hi.x, v.hull.lo.y, v.hull.hi.y, v.hull.lo.z, v.hull.hi.z, v.door_z, side(d), side(p));
+                     v.hull.lo.x, v.hull.hi.x, v.hull.lo.y, v.hull.hi.y, v.hull.lo.z, v.hull.hi.z, v.drawn.lo.x, v.drawn.hi.x, v.drawn.lo.y, v.drawn.hi.y,
+                     v.drawn.lo.z, v.drawn.hi.z, v.door_z, side(d), side(p));
         }
     }
     // BF_VEHICLE_LOG: a hummer in the body's reach that the prompt leaves out for want of an exit (`Usable::in_front` asks `Vehicle::exit`), once as
@@ -885,19 +840,17 @@ fn enter(ctl: &mut VehicleControl, v: Vehicle, player: &mut Player, body: Option
     player.leave_scope();
     player.use_held = false;
     player.rig.cut = true;
-    let (yaw, room) = start_view(&v);
+    let heading = heading_yaw(place.transform_vector3(Vec3::NEG_Z));
     if log {
         println!("t {now:.2}: the player gets into {} (h_{:08x}) at {:.2} by {how}: the body ({}) parked at {parked:.2}, {:.2} m from the hull, hidden; health {:.1} of {:.1}, weapon {}; \
-                  view yaw {:.1} (the hummer's front is {:.1}) pitch {:.1} degrees, {DISTANCE} m back from {PIVOT_UP} over it, the wall test leaves {room:.2} m", name_of(v.name), v.name,
-                 place.w_axis.truncate(), unit_name(player), v.approach(place, player.position).1, player.health, player.max_health, player.weapon, yaw.to_degrees(),
-                 heading_yaw(place.transform_vector3(Vec3::NEG_Z)).to_degrees(), PITCH.to_degrees());
+                  the hummer's front is yaw {:.1}", name_of(v.name), v.name, place.w_axis.truncate(), unit_name(player), v.approach(place, player.position).1, player.health,
+                 player.max_health, player.weapon, heading.to_degrees());
     }
-    let heading = heading_yaw(place.transform_vector3(Vec3::NEG_Z));
     // (where it rides along, #555: where it stood, if that is within the prompt's reach of the hull, else the door's spot)
     let near = v.approach(place, player.position).1 <= REACH;
     let beside = place.inverse().transform_point3(if near { parked } else { v.exit().map_or(parked, |e| e.feet) });
-    ctl.session = Some(Session { vehicle: v, body, parked, beside, turn: player.yaw - heading, carried: place, view: camera::Rig::default(), yaw, pitch: PITCH,
-                                 heading, since: now, placed: false, ending: false, end: None, line: None });
+    ctl.session = Some(Session { vehicle: v, body, parked, beside, turn: player.yaw - heading, carried: place, chase: default(), hud: default(), since: now,
+                                 ending: false, to_body: false, end: None });
 }
 
 /// The parked body rides along with the hummer (#555): each frame the hummer has moved (driven, or by the map editor), the body is put
@@ -927,9 +880,10 @@ fn ride_along(s: &mut Session, player: &mut Player) {
 }
 
 /// A ride ends (`End`): for A and a wrecked hummer the body is set down at `exit` (None: it stays where it is parked), for
-/// the others where it is. The session is kept one more frame (`Session::ending`) so the view is the hummer's until the camera cuts to the
-/// body (the frame's camera is the one the last frame left: `place_view` doesn't write it again, and `follow_camera` has left it, the body
-/// being parked when it ran); the parked body is cleared at once (`set_parked`), so that frame's input, drawing and sight are the body's.
+/// the others where it is. The session is kept one more frame (`Session::ending`) so the view is the hummer's until the camera is the
+/// body's (the frame's camera is the one the last frame left: the ride's `place_view` doesn't write it again, and `follow_camera` has left
+/// it, the body being parked when it ran); the parked body is cleared at once (`set_parked`), so that frame's input, drawing and sight are
+/// the body's. A body set down beside the hummer has the view blend back to its camera (`Session::to_body`, play_vehicle_camera.rs).
 fn leave(s: &mut Session, exit: Option<Exit>, player: &mut Player, why: End, log: bool) {
     let now = player.sim_time;
     if let Some(e) = exit {
@@ -939,9 +893,10 @@ fn leave(s: &mut Session, exit: Option<Exit>, player: &mut Player, why: End, log
     }
     player.use_held = false;
     // (the body's camera cuts back with its wall test, as the first-person view's does (`cut_walled`): the game's own cut has none (0x70339-0x70345), and
-    // the hummer's hull is where the boom would otherwise start from)
+    // the hummer's hull is where the boom would otherwise start from; the ride's view blends into it from there)
     camera::cut_walled(player);
     s.ending = true;
+    s.to_body = exit.is_some();
     s.end = Some(why);
     set_parked(None);
     if log {
@@ -962,134 +917,6 @@ fn leave(s: &mut Session, exit: Option<Exit>, player: &mut Player, why: End, log
     }
 }
 
-/// The view's turn after a frame of `dt` s: the right stick `stick` (as the pad reads it, `Pad::look`: right and down positive, so
-/// up is negative) cubed as the turret's sticks are and the mouse's move `mouse` in pixels (`mouse_turn` radians a pixel, play.rs
-/// `read_input`'s), `sign` the aim-invert setting's (`AimInvert::sign`). Right turns the view right (the yaw down, as `cam_yaw -= look.x`),
-/// up looks up (the pitch up, standard aiming); the pitch is held to `PITCH_DOWN`..`PITCH_UP`. The new yaw and pitch.
-fn swung(yaw: f32, pitch: f32, stick: Vec2, mouse: Vec2, dt: f32, mouse_turn: f32, sign: f32) -> (f32, f32) {
-    let (x, y) = (stick.x.powi(3), stick.y.powi(3));
-    let yaw = super::turrets::wrap(yaw - x * STICK_TURN * dt - mouse.x * mouse_turn);
-    let pitch = (pitch - y * sign * STICK_TURN * dt - mouse.y * mouse_turn * sign).clamp(PITCH_DOWN, PITCH_UP);
-    (yaw, pitch)
-}
-
-/// The ride's view, after the take-over and the characters' step: the swing from the sticks and the mouse (`swung`, not under a pause or a
-/// cutscene), then the follow camera on the hummer (`camera::follow_object`, with its own object left out of the wall test): the pivot
-/// `PIVOT_UP` over its origin, the turn the swing's, the boom `DISTANCE` straight back in it. It is the picture while a ride runs, in
-/// place of the body's camera (play.rs `follow_camera`, which leaves the camera alone while the body is parked, so this is the only
-/// writer, and what reads the camera in the next frame's Update chain reads this view); as the turret's is, not over a cutscene's camera, the
-/// test tools' free camera or the editor's flight. Nothing on the frame the ride is left (`Session::ending`): the camera is what
-/// the frame has made of it already (a turret's first view, a hand-over's new character's) or the last frame's. The field of view is the
-/// follow camera's (`FOV_Y`). The sound system hears from it (`listener`). While the hummer is driven (play_driving.rs, #555)
-/// the view's turn turns with it, by as much as its heading has turned since the last frame, so the swing is kept from its
-/// front: a placeholder as the rest (Vehicles 4's camera); a hummer that doesn't turn leaves the view's turn alone.
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
-pub(super) fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, player: Res<Player>, mut pad: ResMut<Pad>, settings: Res<Settings>,
-              (keys, buttons, motion, windows, pads): (Res<ButtonInput<KeyCode>>, Res<ButtonInput<MouseButton>>, Res<AccumulatedMouseMotion>,
-                                                       Query<&Window, With<PrimaryWindow>>, Query<&Gamepad>),
-              mut cam: Query<(&mut Transform, &mut Projection), With<MainCamera>>,
-              cutscenes: Res<script::Cutscenes>, tools: Res<testtools::Tools>, editor: Res<editor::Editor>) {
-    let Some(s) = ctl.session.as_mut().filter(|s| !s.ending) else { return };
-    let dt = frame_dt(&time);
-    if dt > 0.0 && !script::in_cutscene() {
-        let captured = windows.single().is_ok_and(|w| w.cursor_options.grab_mode != CursorGrabMode::None);
-        let (stick, mouse) = pad.look(player.sim_time, &keys, &buttons, &motion, captured, &pads);
-        (s.yaw, s.pitch) = swung(s.yaw, s.pitch, stick, mouse, dt, settings.mouse_turn(), pause_menu::AimInvert(settings.aim_invert).sign());
-    }
-    let place = s.vehicle.place();
-    let heading = heading_yaw(place.transform_vector3(Vec3::NEG_Z));
-    let turned = super::turrets::wrap(heading - s.heading);
-    if turned != 0.0 {
-        s.yaw = super::turrets::wrap(s.yaw + turned);
-        s.heading = heading;
-    }
-    let pivot = place.w_axis.truncate() + Vec3::Y * PIVOT_UP;
-    let turn = Quat::from_rotation_y(s.yaw) * Quat::from_rotation_x(s.pitch);
-    // (the first frame is a cut, which the game's follow camera gives no wall test (0x70339-0x70345): a turret's 2 m boom doesn't need one,
-    // but this camera's 9 m boom came out inside the hangar's wall on sdm_e10 that frame, a flat grey slab over the lower picture. So
-    // the cut's boom is the room the wall test leaves, as the first-person view's walled cut puts its own back (`cut_walled`); the
-    // eased boom grows out to the full length from there)
-    let first = !s.placed;
-    let boom = if first { camera::wall_room(pivot, turn * Vec3::Z, DISTANCE, Some(s.vehicle.object)).clamp(0.0, DISTANCE) } else { DISTANCE };
-    camera::follow_object(&mut s.view, pivot, turn, Vec3::Z * boom, dt, Some(s.vehicle.object));
-    s.placed = true;
-    let (at, turn) = (s.view.at, s.view.turn);
-    set_listener(Some(at));
-    if first && std::env::var("BF_VEHICLE_LOG").is_ok() {
-        let (distance, wall) = s.view.boom();
-        println!("t {:.2}: {} view (cut): eye {at:.3}, look {:.3}, pivot {pivot:.3}, boom {distance:.3} ({wall:?}), field of view {:.2} degrees (vertical)", player.sim_time,
-                 name_of(s.vehicle.name), turn * Vec3::NEG_Z, FOV_Y.to_degrees());
-    }
-    if cutscenes.camera_shown(player.sim_time) || tools.freecam.is_some() || editor.flying() {
-        return;
-    }
-    let Ok((mut tr, mut projection)) = cam.single_mut() else { return };
-    *tr = Transform::from_translation(at).with_rotation(turn);
-    if let Projection::Perspective(pp) = projection.as_mut() {
-        if (pp.fov - FOV_Y).abs() > 1e-4 {
-            pp.fov = FOV_Y;
-        }
-        if pp.near != VIEW_NEAR {
-            pp.near = VIEW_NEAR;
-        }
-    }
-}
-
-/// The HUD line's root: what the ride's end removes.
-#[derive(Component)]
-struct VehicleHudRoot;
-
-/// The "[A] to get out." line a ride shows (the demo's own, a placeholder HUD: the turret's controls line is the pattern, play_turret_hud.rs):
-/// the A glyph and `GET_OUT` in the hint lines' own look (`hints::glyph_line`), centred over the safe area's bottom. Made at the ride's first frame,
-/// removed when it ends. Its root is a `hud::HudRoot` as the hint lines' is, so it is part of the HUD: the letterbox fades it with the rest
-/// (play_hud_fade.rs; A does nothing under a cutscene, and the line goes with the bars) and the map editor's edit mode hides it. It is
-/// hidden while the Squad Command menu or its Move To cursor is up (`SquadMenu::up`): the cursor's own hint rows ("Look to select position,
-/// accept, cancel") are at the same place at the bottom and the two overprinted each other, and the menu's buttons are its own then (the
-/// cursor's A is let go before it reaches the game's buttons, so accepting a Move To doesn't also get out: play_squad_menu.rs `menu_input`).
-#[allow(clippy::too_many_arguments)]
-fn hud_line(mut commands: Commands, mut ctl: ResMut<VehicleControl>, mut game: ResMut<GameData>, mut images: ResMut<Assets<Image>>,
-            mut cache: ResMut<hud::HudImages>, font: Option<Res<FontAtlas>>, menu: Res<super::squad_menu::SquadMenu>, hidden: Res<hud::HudHidden>,
-            roots: Query<Entity, With<VehicleHudRoot>>, mut shown: Query<&mut Visibility, With<VehicleHudRoot>>) {
-    let Some(s) = ctl.session.as_mut().filter(|s| !s.ending) else {
-        for e in &roots {
-            commands.entity(e).despawn();
-        }
-        return;
-    };
-    if s.line.is_none() {
-        let Some(font) = font else { return };
-        let icons = hints::icon_atlas(&mut game.0, &mut images, &mut cache);
-        let (cells, width) = hints::glyph_line(VB_A, GET_OUT, &game.0.strings);
-        let top = (super::turret_hud::safe_bottom(game.0.hud_safe[1]) - super::turret_hud::LINE_HEIGHT).trunc();
-        let x = ((SCREEN.x - width) * 0.5).trunc();
-        let root = commands.spawn((hud::HudRoot, VehicleHudRoot, Name::new("vehicle HUD"), GlobalZIndex(super::turret_hud::HUD_Z),
-                                   Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0),
-                                          justify_content: JustifyContent::Center, ..default() })).id();
-        let screen = commands.spawn((Node { height: Val::Percent(100.0), aspect_ratio: Some(4.0 / 3.0), ..default() }, ChildOf(root))).id();
-        spawn_cells(&mut commands, screen, cells, Vec2::new(x, top), icons.as_ref(), &font.0);
-        s.line = Some(root);
-    }
-    for mut v in &mut shown {
-        // (the editor's and a turret's hides of every `HudRoot` are written each frame in `Update`, and this system runs after them: it keeps them)
-        let want = if menu.up() || hidden.editor || hidden.turret { Visibility::Hidden } else { Visibility::Inherited };
-        if *v != want {
-            *v = want;
-        }
-    }
-}
-
-/// A glyph line's cells as nodes under `parent` from `corner` (units on the 640 x 480 screen): the icon font's from `icons`
-/// (`hints::icon_atlas`), the body font's from `font`, each as the line made it (the shadow's alpha is the cell's own).
-fn spawn_cells(commands: &mut Commands, parent: Entity, cells: Vec<Cell>, corner: Vec2, icons: Option<&Handle<Image>>, font: &Handle<Image>) {
-    for c in cells {
-        let image = if c.icon { icons.cloned() } else { Some(font.clone()) };
-        let Some(image) = image else { continue };
-        let at = corner + c.at;
-        let rect = if c.icon { hints::icon_rect(c.rect) } else { c.rect };
-        commands.spawn((ImageNode { rect: Some(rect), color: c.colour, ..ImageNode::new(image) }, hud::at(at.x, at.y, c.size.x, c.size.y), ChildOf(parent)));
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1104,7 +931,7 @@ mod tests {
     /// placed at sdm_e10's `fv_hummer_0`.
     fn hummer() -> Vehicle {
         Vehicle { name: bf_viewer::bf::hash::h("fv_hummer_0"), object: 7, rest: Mat4::from_translation(Vec3::new(47.6, 16.9, -31.5)),
-                  hull: Hull { lo: LO, hi: HI }, door_z: -0.42, rig: None }
+                  hull: Hull { lo: LO, hi: HI }, drawn: Hull { lo: LO, hi: HI }, door_z: -0.42, rig: None }
     }
 
     /// The same hummer turned 90 degrees (its front, -z, to -x): the turn the level's transform gives it.
@@ -1322,29 +1149,6 @@ mod tests {
         assert_eq!(decide(Frame { body_gone: false, gone: false, taken: false, ..all }), Some(End::Dead));
         assert_eq!(decide(Frame { leave: true, wrecked: true, ..Frame::default() }), Some(End::Wrecked));
         assert_eq!(decide(Frame { leave: true, ..Frame::default() }), Some(End::Button));
-    }
-
-    /// The swing: the stick right turns the view right (the yaw down), up looks up; a mouse moved right turns it right and down looks
-    /// down; the inverted setting turns the looks over; the pitch stops at its limits; the left of both is untouched by a zero push.
-    #[test]
-    fn the_sticks_and_the_mouse_swing_the_view() {
-        let (y, p) = swung(0.0, PITCH, Vec2::new(1.0, 0.0), Vec2::ZERO, 0.1, 0.004, 1.0);
-        assert!((y + STICK_TURN * 0.1).abs() < 1e-6 && p == PITCH, "{y} {p}");
-        // (up is negative on the pad's y)
-        let (y, p) = swung(0.0, PITCH, Vec2::new(0.0, -1.0), Vec2::ZERO, 0.1, 0.004, 1.0);
-        assert!(y == 0.0 && (p - (PITCH + STICK_TURN * 0.1)).abs() < 1e-6, "{y} {p}");
-        let (y, p) = swung(0.0, PITCH, Vec2::ZERO, Vec2::new(10.0, 10.0), 0.1, 0.004, 1.0);
-        assert!((y + 0.04).abs() < 1e-6 && (p - (PITCH - 0.04)).abs() < 1e-6, "{y} {p}");
-        // (inverted: the vertical look turns over, the turn doesn't)
-        let (y, p) = swung(0.0, PITCH, Vec2::ZERO, Vec2::new(10.0, 10.0), 0.1, 0.004, -1.0);
-        assert!((y + 0.04).abs() < 1e-6 && (p - (PITCH + 0.04)).abs() < 1e-6, "{y} {p}");
-        // (a half push is an eighth: cubed)
-        let (y, _) = swung(0.0, PITCH, Vec2::new(0.5, 0.0), Vec2::ZERO, 1.0, 0.004, 1.0);
-        assert!((y + STICK_TURN * 0.125).abs() < 1e-6, "{y}");
-        // (the limits)
-        assert_eq!(swung(0.0, 0.0, Vec2::new(0.0, 1.0), Vec2::ZERO, 10.0, 0.004, 1.0).1, PITCH_DOWN);
-        assert_eq!(swung(0.0, 0.0, Vec2::new(0.0, -1.0), Vec2::ZERO, 10.0, 0.004, 1.0).1, PITCH_UP);
-        assert_eq!(swung(0.5, PITCH, Vec2::ZERO, Vec2::ZERO, 0.1, 0.004, 1.0), (0.5, PITCH));
     }
 
     /// A hummer is found by the log's name: the editor's `fv_hummer_<n>`, else its hash.

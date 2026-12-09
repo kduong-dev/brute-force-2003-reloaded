@@ -217,8 +217,9 @@ const FACE_MARGIN: f32 = 0.5;
 /// velocities are taken away at the balls that pushed and the middle keeps some of each push.
 const PUSH_SPEED: f32 = 1.0;
 /// How far outside the hull's box (m) an object standing inside the hummer may reach and still be its cargo (`Car::board`):
-/// **invented**, a little, so a barrel or a can in the bed is and a crate beside the hummer isn't.
-const CARGO_SLACK: f32 = 0.1;
+/// **invented**, a little, so a barrel or a can in the bed is and a crate beside the hummer isn't. The ride's view leaves the same
+/// objects out of its wall test (play_vehicle_camera.rs `own_objects`, #556).
+pub(super) const CARGO_SLACK: f32 = 0.1;
 /// How close two sim times have to be to be the same (a hook's time is met by the frame whose clock is within this):
 /// play_turret_gun.rs `HOOK_SLACK`.
 const HOOK_SLACK: f32 = 1e-3;
@@ -1197,10 +1198,10 @@ struct WheelNode {
 }
 
 /// The driving's systems in the ride's schedule (`VehicleUpdate`, play_vehicles.rs): after the take-over (`control`) and
-/// before the view (`place_view`), so the view and the frame's picture have where the hummer is now.
+/// before the view (play_vehicle_camera.rs `place_view`), so the view and the frame's picture have where the hummer is now.
 pub fn plugin(app: &mut App) {
     app.init_resource::<Driving>()
-        .add_systems(vehicles::VehicleUpdate, (drive, pose_wheels).chain().after(vehicles::control).before(vehicles::place_view)
+        .add_systems(vehicles::VehicleUpdate, (drive, pose_wheels).chain().after(vehicles::control).before(super::vehicle_camera::place_view)
             .run_if(in_state(AppState::Playing)));
 }
 
@@ -1492,7 +1493,8 @@ mod tests {
     /// The real hummer (play_vehicles.rs's tests' hull) with `rig`, placed at `place`.
     fn car(place: Mat4) -> Car {
         let v = Vehicle { name: bf_viewer::bf::hash::h("fv_hummer_0"), object: 7, rest: place,
-                          hull: Hull { lo: Vec3::new(-1.72, 0.01, -2.88), hi: Vec3::new(1.73, 2.27, 2.97) }, door_z: -0.42, rig: Some(rig()) };
+                          hull: Hull { lo: Vec3::new(-1.72, 0.01, -2.88), hi: Vec3::new(1.73, 2.27, 2.97) },
+                          drawn: Hull { lo: Vec3::new(-1.72, 0.01, -2.88), hi: Vec3::new(1.73, 2.27, 2.97) }, door_z: -0.42, rig: Some(rig()) };
         Car::new(&v, rig(), place)
     }
 
