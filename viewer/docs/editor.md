@@ -203,8 +203,9 @@ about it is from the game's data; the key, the button and the hook are the produ
   bio build-up (type-3 damage) still counts; with the hit points kept nobody dies of it.
 * **Its schedule**: the key and hook are read by one system in a schedule of its own after `Update` and before
   `PostUpdate` (`InvincibleUpdate`, as the selection's `SelectUpdate`): a system added to `Update` re-sorted the
-  whole schedule (299 of 318 systems moved, the meshes' draw order with them, 15 of 123 `vis.hash` lines
-  different from main's on e34 with the editor off), and so would one in `OnEnter(Menu)`, so the session's end is
+  whole schedule (the first build, with `switch` in `Update` and a `SystemSet` on `screen_input` to order it, moved 299 of
+  318 systems, and the meshes' draw order with them: 15 of 123 `vis.hash` lines different from main's on sdm_e34 with the
+  editor off; the reviewer's measure), and a system in `OnEnter(Menu)` could do the same (not measured), so the session's end is
   a call from `leave_for_menu`. The status line shows a frame after the press. `BF_SCHEDULE_DUMP=1` of this build
   against main's differs by the new schedule alone.
 * **What it doesn't stop**: a deliberate kill of the squad's own. X on the test map (a character's own
@@ -1395,8 +1396,9 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
   * the schedule (`BF_MAP=sdm_e34 BF_TEST_GOTO=0,0,0,-20 BF_TEST_FIRE=1 BF_STATE_LOG=1 BF_SCHEDULE_DUMP=1`, 100 frames, main's e68eb75
     against this build): every schedule's systems are main's, in order, `Update`'s 318 included; the one addition is
     `InvincibleUpdate` with `switch`; `capture_diff.py state` exits 0 with the 123 lines the same but the entity ids, and `frames`
-    gives 0 of 100 pictures different. (The first merge build had `switch` in `Update` and a `SystemSet` on `screen_input`: 270
-    of `Update`'s positions moved. Both gone.) F6, the button and `BF_EDITOR_INVINCIBLE` toggle as before, the fall on e34 with
+    gives 0 of 100 pictures different. (The first build had `switch` in `Update` and a `SystemSet` on `screen_input`: 299 of 318
+    moved, the reviewer's count. With `switch` already in its own schedule, the set alone still left 270 of `Update`'s positions
+    different in my dump: an `in_set` on an existing system re-sorts `Update` by itself. Both gone.) F6, the button and `BF_EDITOR_INVINCIBLE` toggle as before, the fall on sdm_e34 with
     the switch on reads "-> 115.0 hp", X kills ("115.0 -> 0.0 hp"), and the session's end prints in the EDITOR run and in `--edit`
     (Backspace twice);
   * `cargo test`: 928 tests in the bin (the new one: the rule, and `lose_health` with the switch off; the toolbar's layout

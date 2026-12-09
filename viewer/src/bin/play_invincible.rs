@@ -77,8 +77,8 @@ fn holds(on: bool, u: &Player) -> bool {
 
 /// The switch's schedule, run each frame after `Update` and before `PostUpdate` (as the selection's
 /// is, play_editor_select.rs `SelectUpdate`). A system added to `Update` re-sorts its whole graph in
-/// bevy 0.16 (one new node moved 299 of 318 systems and the meshes' draw order with them, #618's
-/// review; docs/testtools/captures.md), so the switch has its own. Its key press and hooks are still
+/// bevy 0.16 (this switch in `Update`, with a `SystemSet` on `screen_input` to order it, moved 299 of
+/// 318 systems and the meshes' draw order with them, #618's review; docs/testtools/captures.md), so the switch has its own. Its key press and hooks are still
 /// there to read (`just_pressed` holds the whole frame, `Script::now` too); the cost is that it can't
 /// be ordered before `edit_input`: the status line shows a frame later.
 #[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
@@ -93,7 +93,7 @@ pub fn plugin(app: &mut App) {
 
 /// The front end opens: the editor session ends, and the switch with it (see the module notes).
 /// Called by play_editor.rs `leave_for_menu`, which runs on entering the menu for every test session
-/// (a system of its own there would reorder `OnEnter(Menu)`'s schedule).
+/// (a system of its own there could reorder `OnEnter(Menu)`'s schedule (not measured)).
 pub(super) fn end_session() {
     if ON.swap(false, Ordering::Relaxed) && std::env::var("BF_TOOLS_LOG").is_ok() {
         println!("squad invincible: off (the editor session ended)");
