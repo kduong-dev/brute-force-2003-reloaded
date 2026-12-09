@@ -623,20 +623,15 @@ types the levels define, each with the model's thumbnail in the list and the gri
     turret 3 m above it, a turret as any other (team J and the fifth button, the usable, the AI, the take-over, Y,
     the kill reward). One placement in `Placements` ("object Human turret on its stand (OnStand(333484210), team 1) at
     [0.00, -1.05, 6.00]"), its root the turret's (`PlacedId`); the stand is a root of its own with `StandUnder` naming it,
-    for a delete to take along (the selection, #187, picks the turret through it; its delete is #623's). It reads `Gone` when the turret breaks although the stand stays, as the level's
+    for the selection to take along (#187 picks the turret through it; #623 moves, turns and deletes the two as one). It reads `Gone` when the turret breaks although the stand stays, as the level's
     base does. A turret taken from the ground needs a use point a character can reach (the pivot is 4 m up, the reach
     1.7 m), so the pair's usable sits at the stand's foot (1 m over it: "Hold [X] to activate Turret." from beside the
     tower) and its line passes the stand's collision as well as the turret's own.
-* **Not built**: moving, turning and deleting a placed turret, and saving and loading it with the map (#188).
-  The selection (#187) picks one (a click on its stand picks the turret), lists it, shows it in its panel and
-  looks at it, but refuses an edit: "can't move: a turret (its aim, use point and stand)", a follow-up. So a
-  placed turret can only be put down, taken over, shot or destroyed; it can't be taken back, and it goes with
-  the map (a level switch starts the next map without it; its number, `placed:<n>`, starts again at 0 with
-  each play of a map). Its placing isn't one of the selection's undo steps either (the undo would take it
-  off). What the follow-up needs of it: it finds it by `PlacedId` in `Placements` and, to delete it,
-  despawns the root and sets its breakable gone in the arena (`Arena::set_gone`, as a destroyer-trigger
-  does) and its usable gone; to move it, its collision moves as #553's and its aim, use point and stand with
-  it. #188 needs its type, team, place and turn, all in the `Placements` entry.
+* **The selection** (#623) moves, turns, copies and deletes a placed turret with its stand, and its placing is
+  one of its undo steps ([The selection](#the-selection-187), "Turrets"). **Not built**: saving and loading it with
+  the map (#188), which needs its type, team, place and turn, all in the `Placements` entry. It goes with the map
+  (a level switch starts the next map without it; its number, `placed:<n>`, starts again at 0 with each play of a
+  map).
 
 ## The selection (#187)
 
@@ -655,8 +650,8 @@ editor, so the keys, the look and the steps are the demo's.
   * what the tools placed (`Placements`): objects (pickups, guns, grenades, breakable scenery), the scenery
     tool's pieces, NPCs (by their bodies), the turrets of #538 (a click on a #614 stand picks its turret);
   * the level's own objects, by the `LevelObject(index)` each root now carries (`level_scene.rs`: its place in
-    `Level::objects`, the number the arena gives its collision): breakables, pickups, guns, turrets, liquids
-    and the rest. A spawn template (hidden) and an object that broke (its root gone or hidden) can't be.
+    `Level::objects`, the number the arena gives its collision): breakables, pickups, guns, turrets (a click
+    on the stand a level puts under a turret picks the turret, `Things::pair`, #623), liquids and the rest. A spawn template (hidden) and an object that broke (its root gone or hidden) can't be.
 
   Without a pointer (the cursor off the window, `BF_BACKGROUND`) nothing is outlined: the hooks select by
   name, number, row or `BF_TEST_POINTER` instead.
@@ -707,13 +702,16 @@ editor, so the keys, the look and the steps are the demo's.
   the tool's size. Which level objects are static scenery is the tool's own list once it's in, and before
   that bf/pieces.rs's rule on the loaded types (`testscenery::is_piece`: a `<game-object>` of type
   OT_STATIC_GEOMETRY with a model that doesn't break; a door, whose leaves the tool's list leaves out, isn't
-  one). What no tool makes can't be copied ("no tool makes a ..."), nor a placed turret (below). An edit
+  one). A turret (#623) is copied as the object tool's entry of its type, with its team, on its stand if it's on one: a
+  placed one as it was put, a level's as its type's entry (e05's, e16's and m08_b's as "Human turret on its stand",
+  m09_b's as "Shrike turret (m09)"), but not m03_b's two, whose type has no "on its stand" entry ("no tool makes a
+  h_fb6e2a46 on its stand"). What no tool makes can't be copied ("no tool makes a ..."). An edit
   after a paste or a duplicate waits for the copy and is the copy's (`select_made`, before the next edit: the
   tester's paste, paste, delete took the original barrel out when the copy was selected after the edits).
   Delete takes it off the map: a placed object's root goes (a pickup off Home's shelf, a breakable off the
-  breakables, a piece's collision out of the arena), an NPC through the NPC tool's remove; a level object is put 1000 m under where it is with its
+  breakables, a piece's collision out of the arena, a turret's with its stand's, below), an NPC through the NPC tool's remove; a level object is put 1000 m under where it is with its
   collision, and hidden (nothing takes a level's object out of the arena), so its undo puts it back as it
-  was. What hangs from a level object stays behind when it's deleted (#624): its lamps lit and its effects
+  was (a turret with its stand, and out of the fight while it's away, below). What hangs from a level object stays behind when it's deleted (#624): its lamps lit and its effects
   playing where it stood, and a shot's holes in a non-breakable one floating there (they stay where they
   were when one is moved too); a breakable's holes go with it (play_fx.rs `OnObject`), but a deleted one's
   don't come back with the undo.
@@ -745,15 +743,32 @@ editor, so the keys, the look and the steps are the demo's.
   number), so it goes onto a roof and down off one as a level object does. Placing one is a step now (its undo
   takes it off), and a piece is copied, pasted and duplicated, the copies made by the tool. The tool's count on
   its panel ("3 placed on this map") is of the pieces on the map, after deletions.
+* **Turrets** (#623), placed or the level's, move, turn and delete with the stand they're on, as a pair. A placed
+  turret's root and its stand's (#614, `StandUnder`) keep their arena numbers and where they were put (`InArena`,
+  as a piece's), so a move takes both collisions along (`move_collision`), the turret's breakable record and the
+  stand's (`Scenery::moved`) and its use point, its ring and reach (`Usables::turret_moved`). Nothing else needs
+  moving: the turrets' systems read the root's place every frame, so the aim, the muzzles, the view, the
+  crosshair's capsule and the AI's rays go with it. A deletion takes both collisions out of the arena
+  (`Arena::take_out`), their records off the scenery's list and gone (`Scenery::take_off`, `Arena::set_gone`: a
+  turret that's gone isn't shot, locked on or taken over), its usable off the list (`Usables::remove_turret`) and
+  the roots away; the undo has the object tool make the pair again from its listing (a new turret: `placed:<n>`
+  with the next n, new numbers). Placing one is a step (its undo takes it off), and it's copied, pasted and
+  duplicated (above). A level's turret goes with the stand the level put at its position (`Things::level_stand`:
+  e05's, e16's, m03_b's two and m08_b's four), which keeps its place and turn on the turret's (the turret's move
+  times its placement's inverse times the stand's: turned with it on e05 and m08_b, unturned on e16 and m03_b);
+  a click on the stand picks the turret (`Things::pair`). Deleted, both are put away as a level object is, and the
+  turret is out of the fight while it's away (`Turret::alive` false: its AI, its slew, the crosshair's lock, the
+  contacts' list and its console's take-over leave it, and nothing pays for it); the undo has it fight again,
+  unless it had died. A level's turret is taken over at its console, which stays where the level put it (#624).
+  The floor a turret keeps its height over is the one under its stand's foot, with neither one's faces
+  (`Things::own`), so a pair goes down off a roof's edge as a level object does, and a move doesn't bring it back
+  up more than a step: e05's moved 8 m west leaves the roof and ends 5.5 m lower (34.21, 45.46, -58.90).
 * **What can't be edited yet** (`Things::locked`): it's selected, listed and looked at, its notes' last line
-  says why, and an edit does nothing but say so. A turret, placed or the level's (its aim, use point and
-  stand: #623), a level's door (its leaves' opening and
+  says why, and an edit does nothing but say so. A level's door (its leaves' opening and
   its sounds, `Doors`) and console or wall panel (its use point, play_usables.rs: #624). A hummer's prompt (#554) is not
   one of these: its reach and ring are measured from where the hummer is now, so a hummer the editor moves, turns or deletes
   takes its prompt with it (`Usables::has` leaves a hummer's usable out; [play/vehicles.md](play/vehicles.md)). A liquid isn't moved
-  (#553 moves no liquid's volume: #625), nor an object that broke (it stays where it broke). The placing of a
-  turret isn't a step for that reason (its undo would take it off), and it isn't copied or duplicated
-  ("Can't copy ...: a turret (its aim, use point and stand)", the copy's placing wouldn't be a step either).
+  (#553 moves no liquid's volume: #625), nor an object that broke (it stays where it broke).
   What a level object's deletion leaves behind (its lamps, effects and holes, above) is #624's too. A dead NPC
   is deleted and copied (as a live one) but not moved; an undone deletion is a new thing, not the one
   deleted (above). The liquid pools and lights tools (#186, #189) don't exist yet.
@@ -1297,7 +1312,8 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     barrel (3). After a duplicate the edits are the copy's too;
   * a placed turret (`BF_TEST_PLACE` "Human turret (e05)") and a placed piece (`BF_TEST_SCENERY_PLACE=0.6,
     sdm_e34:13,4,18,0`): Duplicate and Copy say "Can't copy Human turret (e05): a turret (its aim, use point
-    and stand)" and "Can't copy sdm_e34 h_f455bbb6: a placed piece (its collision)", and nothing is made;
+    and stand)" and "Can't copy sdm_e34 h_f455bbb6: a placed piece (its collision)", and nothing is made (both are
+    copied since: the piece by #622, the turret by #623);
   * a level object on another's top (sdm_e34, `BF_TEST_FREECAM=0.3,-36.3,33.5,13,0,-30`): the crate 261
     (h_e45338bd) put 3 m up over the crate 263 (h_1239cc32) by `moveto,-36.8,6.2,3` has its ring on 263's top
     and "1.67 m up" in the notes. End stands it on 263's top (y 30.28; the terrain under it is at 28.96, where
@@ -1369,3 +1385,58 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     level's, the piece's floor isn't its own, it holds a character where it's moved and not where it was, and
     once taken out it's met nowhere and can't be made movable), and the placed turrets' and stands' own
     numbers (`a_placed_turret_has_its_own_name`, `a_stand_has_its_own_name`).
+* **Turrets in the selection** (#623; `--edit`, `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none BF_TOOLS_LOG=1
+  BF_TURRET_LOG=1`, frames looked at). On the flat floor, a turret put down by `BF_TEST_PLACE="0.3,<entry>,<x>,<z>,<yaw>,0,<team>"`
+  and edited by `BF_EDITOR_EDIT="1.0,select,placed:1;1.3,move,<dx>,0[;1.6,turn,<deg>]"`, the play at 2.0
+  (`BF_TEST_PLAY=2.0,start`):
+  * a hostile "Human turret (e05)" at (0, -14) moved 30 m east ("Moved Human turret (e05): 30.00, -1.05, -14.00
+    turned -180 deg (undo 2 / redo 0)": its placing is step 1), Tex standing at (30, 0): "takes tex as its target,
+    14.1 m away", and it fires at him from its new place (muzzles at x 29.59 and 30.41, z -12.16);
+  * a friendly one at (0, -6) moved 20 m east and turned 90 degrees, Tex 1.5 m from it, X held (`BF_TEST_USE`),
+    the trigger (`BF_TEST_RT`) and A (`BF_TEST_VB=36,8`): "use target console h_06aaf5b1 ("Turret") at [20.00,
+    -0.05, -6.00]", taken over at 3.87 s, the view's pivot [20.000, -0.050, -6.000] looking [1, 0, 0] (east, as
+    turned), its shots from (21.85, -0.08, -5.59 and -6.41), left at 8.13 s;
+  * one moved 30 m east and hit twice there (`BF_TEST_HIT=4.0,4.2 BF_TEST_HIT_NEAR=30,-14 BF_SCENERY_LOG=1`): "test
+    hit on breakable 0 (h_06aaf5b1), 10.0 m away" (from Tex at (30, -4): the record moved), "destroyed by nobody",
+    its fireball, debris and blast (h_fd65ed4e, h_fe4ae5f9, h_fbb764a6) and its wreck at the new place, the
+    placement "Gone" at [30.00, -1.05, -14.00];
+  * "Human turret on its stand" at (0, -14) moved 30 m east and turned 45 degrees, Tex run south from (30, 0)
+    (`BF_MOVE_LOG=1`): turned aside at (30.64, -13.28), past it at (31.40, -15.67), to his goal (30.03, -30.22),
+    the same positions as with the pair put at (30, -14) turned 45 by the tool; run south from (0, 0) through its
+    old place, the positions of a run with no turret on the map (both held at z -17.8 by what stands there).
+    Its use point moved with it ("use target console h_06aaf5b1 ("Turret") at [30.00, -0.05, -14.00]", 1 m over
+    the stand's foot), Tex beside it holding X: taken over at 3.40 s, the view's pivot [30.000, 2.951, -14.000]
+    looking [0.707, 0, 0.707], its shots at y 2.92;
+  * the pair deleted (`1.3,delete`): Tex runs through its place and there's no use target; deleted and undone
+    (`1.6,undo`: "Undid the deletion", "placed turret h_0fadc527 (placed:1) ... at [30.00, 1.95, -14.00]"): its
+    usable back and Tex turned aside as before; its placing undone (`1.0,undo`: "Undid the placing (undo 0 / redo
+    1)"), Tex runs through.
+  On the levels (`BF_EDITOR_EDIT` on the level's turret by its name):
+  * e05: its stand picked by name (`select,h_06bc85b3`, level object 61) selects the turret ("Selected h_13e090b2
+    (level object 731, h_e6c32f56)"), and the two move and turn together; moved 2.5 m west on the roof
+    (`2.0,move,-2.5,0`: "39.71, 50.95, -58.90"), played from the map's start (`BF_TEST_PLAY=3.0,start`) with Tex
+    standing at take20's place (42.21, -66.90), no squad (`BF_NO_SQUAD=1 BF_TEST_HEALTH=99999`): "takes tex as its
+    target, 8.6 m away", shots from its new place (x 39.4 to 40.6, z -60.7), the tower drawn there; moved so,
+    turned 90 and hit there (`BF_TEST_HIT=13.0,13.2 BF_TEST_HIT_NEAR=39.71,-58.9`): breakable 671 destroyed, its
+    blast kills the stand (breakable 1, h_06bc85b3: "dies (no debris list): it stays"), both at the new place. Deleted (`2.0,delete`):
+    no turret line in the log, the selection's rows 689 to 687, turret and tower gone from the frames; deleted and
+    undone: "takes tex as its target, 8.2 m away", from its own place. Copied and pasted (`1.2,copy;1.5,paste,46,-68`):
+    "Pasted object Human turret on its stand (OnStand(333484210), team 1)", the pair on the roof at (46, 47.78, -68)
+    turned -71 as the level's;
+  * m09_b's h_19d7e8fa (level object 778, no stand) moved 3 m along z and turned 45 (`2.0,move,0,3;2.5,turn,45`:
+    "-291.22, 50.56, -150.44 turned 45 deg", 1.84 m lower on the dome's slope), played from the map's start
+    (`BF_TEST_PLAY=3.0,start`) and taken over after the level's 12 s opening (`BF_TEST_TURRET_TAKE=17.0,h_19d7e8fa`;
+    taken during the opening, the cutscene's camera has the screen): the view's pivot [-291.219, 51.561, -150.445]
+    looking [0.707, 0, 0.707], shots from (-289.92, 51.53, -148.65) and (-289.42, 51.53, -149.15); hit six times in
+    edit mode (`BF_TEST_HIT=4.0,...,5.0 BF_TEST_HIT_NEAR=-291.22,-150.44`): breakable 631 destroyed, its fireball and
+    debris at the new place, the panel's "level: turrets" 5 to 4 and "Level(778) is gone";
+  * m03_b's h_17ffb9f3 (on an unturned stand): moved 2 m and turned 45 with the stand, and its copy refused ("no
+    tool makes a h_fb6e2a46 on its stand");
+  * sdm_e10's hummer, #554's check (`select,fv_hummer_0;1.0,moveto,57.6,-31.5`, 100 frames): 0 of 100 pictures
+    differ from main's build (e19fecd);
+  * no change with the editor off, against main's build (e19fecd): tutorial, sdm_e34, e34 and e05, as #622's: 0
+    pictures differ, `capture_diff.py state` differs in entity ids alone, and `BF_SCHEDULE_DUMP=1` lists the same
+    systems (sorted);
+  * `cargo test`: `a_level_turret_and_its_stand_are_a_pair` (the pairing both ways: a Shrike turret has no stand, a
+    stand 2 cm off isn't the turret's), `a_placed_turrets_usable_moves_and_goes_with_it` (play_usables.rs), and the
+    arena's `floor_below_except` with several objects left out.

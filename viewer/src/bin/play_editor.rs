@@ -437,7 +437,8 @@ pub(super) struct PlacedId(pub(super) u32);
 /// objects) and the root's placement when they were put in (`rest`). The map editor's selection
 /// (play_editor_select.rs) moves the collision with the root by them (`Arena::movable` at `rest`,
 /// `Arena::move_object`) and takes it out of the arena when it deletes the thing (`Arena::take_out`).
-/// A piece without collision has none.
+/// On a scenery tool's piece (play_testscenery.rs), a placed turret's root and a stand's
+/// (play_placed_turrets.rs, #623); a piece without collision has none.
 #[derive(Component, Clone, Copy, Debug)]
 pub(super) struct InArena {
     pub(super) object: u32,

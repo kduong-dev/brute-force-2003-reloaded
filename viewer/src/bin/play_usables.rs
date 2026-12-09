@@ -359,6 +359,29 @@ impl Usables {
         self.list.push(x);
     }
 
+    /// The use point of the turret the map editor placed as `name` (`Turret::name`) moved by `by` with
+    /// the turret's root (#623: the editor's selection moves or turns it; a turn leaves the point, on the
+    /// vertical through the root, where it is): its ring and its reach go with it, so it's taken over
+    /// where it now stands.
+    pub(super) fn turret_moved(&mut self, name: u32, by: Vec3) {
+        for u in self.list.iter_mut().filter(|u| u.turret.is_some_and(|t| t.name == name)) {
+            u.button += by;
+            u.reach += by;
+        }
+    }
+
+    /// The usable of the turret the map editor placed as `name` taken off the list (#623: the editor's
+    /// selection deleted the turret; its undo has the object tool make a new one, with a usable of its
+    /// own). The tracker's target and hold start afresh, as the places in the list after it have moved.
+    pub(super) fn remove_turret(&mut self, name: u32) {
+        let had = self.list.len();
+        self.list.retain(|u| u.turret.is_none_or(|t| t.name != name));
+        if self.list.len() < had {
+            self.target = None;
+            self.held = 0.0;
+        }
+    }
+
     /// The placed turrets' take-overs since last taken: the names of the turrets whose usable was
     /// held `HOLD` s (`activate`). play_turret_control.rs `control` makes them
     /// `TurretTake`s, as it does a turret-trigger's.
@@ -717,5 +740,24 @@ mod tests {
         let (c, at) = (e34_console(), Vec3::new(-33.2, 34.67, 25.6));
         let (_, length, own) = c.use_line(at);
         assert_eq!((own, length), (vec![], (at - c.reach).length()));
+    }
+
+    /// #623: the editor's selection moves a placed turret 20 m: its usable's ring and use point go with it,
+    /// and no other usable moves (a console, another turret). Deleted, its usable leaves the list and the
+    /// tracker's target and hold start afresh; a name no turret has changes nothing.
+    #[test]
+    fn a_placed_turrets_usable_moves_and_goes_with_it() {
+        let root = Vec3::new(0.0, GROUND, -6.0);
+        let turret = |name: u32| Usable::of_turret(TurretUse { name, object: name as usize, breakable: 0, stand: None }, "Turret".into(), root, 1.0);
+        let mut usables = Usables { list: vec![e34_console(), turret(7), turret(8)], target: Some(2), held: 0.2, ..default() };
+        let console = usables.list[0].reach;
+        usables.turret_moved(7, Vec3::new(20.0, 0.0, 0.0));
+        assert_eq!((usables.list[1].reach, usables.list[1].button), (root + Vec3::new(20.0, 1.0, 0.0), root + Vec3::new(20.0, 1.0, 0.0)));
+        assert_eq!((usables.list[0].reach, usables.list[2].reach), (console, root + Vec3::Y));
+        usables.remove_turret(9);
+        assert_eq!((usables.list.len(), usables.target), (3, Some(2)));
+        usables.remove_turret(7);
+        assert_eq!(usables.list.iter().map(|u| u.name).collect::<Vec<_>>(), [1, 8]);
+        assert_eq!((usables.target, usables.held), (None, 0.0));
     }
 }

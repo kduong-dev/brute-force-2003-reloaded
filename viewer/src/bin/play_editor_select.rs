@@ -11,7 +11,8 @@
 //!    objects, scenery, NPCs, the turrets of #538 and #614; a root marked `PlacedId`, an NPC by its
 //!    body) and the level's own objects (level_scene.rs `LevelObject` roots), by the drawn faces the
 //!    pointer's ray meets first (bevy_picking's `MeshRayCast`, not the collision), short of the
-//!    terrain (`terrain_hit`). A stand under a placed turret picks its turret. Only with a pointer
+//!    terrain (`terrain_hit`). A stand under a turret, placed or the level's, picks its turret (`key_of`,
+//!    `Things::pair`, #623). Only with a pointer
 //!    (the cursor in the window, BF_TEST_POINTER, BF_EDITOR_DRAG): with none (BF_BACKGROUND) nothing
 //!    is outlined at the crosshair.
 //!  - **Moving** (`edit`, `dragged`): a drag (the left button held on it, past DRAG_START px) moves it
@@ -31,11 +32,10 @@
 //!    a breakable one's record too (play_scenery.rs `Scenery::moved`; its decals follow its model,
 //!    play_fx.rs), as play_moving.rs `move_placed` moves one. Not a liquid (its volume stays where the
 //!    level puts it: `Unmovable::Liquid`), nor one that has broken (it stays where it broke), nor what
-//!    has more than its model and collision where the level puts it: a turret (its aim, use point
-//!    and stand: #623), a door (its leaves' opening, its sounds), a console or a wall panel (its use
-//!    point, play_usables.rs; #624). A deleted one is put PARK_DEPTH m under where it was, its
-//!    collision with it, and hidden (nothing takes a level's object out of the arena): its undo brings
-//!    it back as it was. What hangs from it stays where it was (#624): its lamps lit and its effects
+//!    has more than its model and collision where the level puts it: a door (its leaves' opening, its
+//!    sounds), a console or a wall panel (its use point, play_usables.rs; #624). A deleted one is put
+//!    PARK_DEPTH m under where it was, its collision with it, and hidden (nothing takes a level's object
+//!    out of the arena): its undo brings it back as it was. What hangs from it stays where it was (#624): its lamps lit and its effects
 //!    playing; and a shot's holes in a non-breakable one (they float there once it's moved or deleted;
 //!    a breakable's go with it, play_fx.rs `OnObject`, but a deleted one's don't come back with the
 //!    undo).
@@ -46,6 +46,19 @@
 //!    (`move_collision`), a drag's frames too; a deletion takes them out of the arena for good
 //!    (`Arena::take_out`), and its undo has the scenery tool make the piece again. Its ground is the
 //!    floor under it but its own faces (`ground_of` with its number).
+//!  - **Turrets** (#623), placed (#538, #614) and the level's, move, turn and delete with their stand as
+//!    one: a level's turret with the stand the level puts at its position (`Things::level_stand`: e05,
+//!    e16, m03_b, m08_b), moved as the turret is from where the level has it; a placed one with the stand
+//!    put under it (`StandUnder`), which shares its pose. The turrets' systems read the root's place
+//!    every frame, so the aim, the muzzles, the view of a take-over and the AI's rays go with it; the
+//!    collision (`InArena` on a placed root, the level's number on a level's), the scenery record
+//!    (its hits, blasts and break) and a placed turret's use point (`Usables::turret_moved`) are moved
+//!    with it. A placed one deleted goes as a piece does, its records gone (`Arena::set_gone`) and its
+//!    usable off the list (`Usables::remove_turret`), and its undo has the object tool make it again (a
+//!    new `placed:<n>` name); a level's is put away and hidden as any level object, with its stand, and
+//!    is alive no more while it's away (`turret_away`: its AI, lock and take-over leave it). A level's
+//!    turret is copied as the object tool's of its type (with its stand: "Human turret on its stand";
+//!    m03_b's two, of a type the tool has on no stand, can't be).
 //!  - **Turning**: R turns it a step to the left (counter-clockwise seen from above), Shift+R to the
 //!    right, the wheel over the world a step a notch (Shift + the wheel: up and down); a step is the
 //!    angle snap's, else TURN_STEP (15 degrees), about the vertical through its origin.
@@ -59,8 +72,7 @@
 //!    pickup, gun or breakable is copied as the object tool's of its type, where the tool has one; a
 //!    level's static scenery as the scenery tool's piece of its level and type (#622,
 //!    `testscenery::is_piece`; turned as it is about the vertical, its origin on the ground as the tool
-//!    puts one). Delete takes it off the map. A placed turret isn't copied (its placing isn't a step:
-//!    the copy would stay for good; #623).
+//!    puts one). Delete takes it off the map.
 //!  - **Undo and redo** (Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z; the panel's buttons): the last UNDO_STEPS
 //!    steps (`History`). A step: a move or turn, a deletion, a placing (by a tool's click, a paste or a
 //!    duplicate), an NPC taken off by the NPC tool's Delete. A placed thing deleted is made again by its
@@ -79,12 +91,10 @@
 //!    buttons (their presses and the rows' clicks kept for it past `Update`: `panel_ops`). F puts the
 //!    edit camera to look at it. The arrows and Page Up / Down are the tool's here (they move the
 //!    thing), not the list's.
-//!  - **What can't be edited yet** (`Things::locked`): a placed turret or stand (as a level's; #623),
-//!    and the level objects above (a door, a console or a panel: #624; a liquid: #625); each is
-//!    selected and looked at, and an edit says why it does nothing. The placing of a turret isn't a
-//!    step for that reason (its undo would take it off), and it isn't copied. A dead NPC is deleted
-//!    and copied (as a live one) but not moved. The tools' liquid pools and lights (#186, #189) don't
-//!    exist yet.
+//!  - **What can't be edited yet** (`Things::locked`): the level objects above (a door, a console or a
+//!    panel: #624; a liquid: #625); each is selected and looked at, and an edit says why it does
+//!    nothing. A dead NPC is deleted and copied (as a live one) but not moved. The tools' liquid pools
+//!    and lights (#186, #189) don't exist yet.
 //!
 //! Test hooks (play_testtools.rs `read_hooks`, timed on the controlled character's clock; edit mode
 //! only, each as its key or button does): BF_EDITOR_EDIT=<s>,<edit>[,<values>][;...] (`Op::read`):
@@ -107,7 +117,7 @@ use bevy::picking::mesh_picking::ray_cast::{MeshRayCast, MeshRayCastSettings, Ra
 use bevy::render::primitives::Aabb;
 use bf_viewer::bf::character::H_LIQUID_OBJECT;
 use bf_viewer::bf::hash::h;
-use bf_viewer::bf::turret::H_TURRET_OBJECT;
+use bf_viewer::bf::turret::{HUMAN_TURRET_STAND, H_TURRET_OBJECT};
 use bf_viewer::level_scene::{LevelObject, Placed};
 
 use super::*;
@@ -170,9 +180,10 @@ const PARK_DEPTH: f32 = 1000.0;
 /// (`Unmovable::Liquid`), so it stays where the level puts it (#625). (`Things::locked`'s words: one
 /// line of the panel's notes after "can't move: ".)
 const LIQUID: &str = "a liquid (its volume is the level's)";
-/// Why a turret, a level's or placed (#538, #614), isn't moved (nor a placed one deleted or copied):
-/// its aim, use point and stand would stay where they are (#623).
-const TURRET: &str = "a turret (its aim, use point and stand)";
+/// How near a level's stand (`HUMAN_TURRET_STAND`) is to a turret-object's position to be the stand it's
+/// on (m): the levels put each of their eight stands at its turret's exact position (e05, e16, m03_b's
+/// two, m08_b's four: docs/play/turrets.md "The stand", #614), so the demo's 1 cm only allows for rounding.
+const STAND_SLACK: f32 = 0.01;
 /// Why a level's door isn't moved: its leaves' opening and its sounds would stay (play.rs `Doors`;
 /// #624).
 const DOOR: &str = "a door (its opening and sounds)";
@@ -353,9 +364,8 @@ enum Class {
     /// a placed breakable (its box isn't the arena's): on the floor under it, or hanging where it's put
     Hung,
     /// what has its collision in the arena (a level object; a placed piece of scenery, turret or
-    /// stand): it keeps its height over the floor under it, which is never its own (a level object's
-    /// and a placed piece's faces are left out, `Arena::floor_below_except`; a placed turret's or
-    /// stand's ground is the terrain, `Things::ground`)
+    /// stand): it keeps its height over the floor under it, which is never its own (its faces are left
+    /// out, a turret's stand's with them: `Arena::floor_below_except`, `Things::own`)
     Solid,
 }
 
@@ -373,14 +383,30 @@ fn class_of(thing: &Thing) -> Class {
 
 /// The ground's height under (x, z) for a thing of `class`, the floor looked for from `base`
 /// (`Things::base`: its lowest point, an NPC's feet): the highest floor no higher than STEP_UP over
-/// that (a character's for an NPC, a thing's for the rest, as play.rs `floor_y` finds one; not level
-/// object `own`'s faces: its own top isn't its ground), so a roof, a floor or a ledge it's on is its
-/// ground, and moved off one it goes down to the floor under it; where there's none so near, the
-/// terrain under (x, z) (`terrain_y`: moved more than a step up a slope or a hill, or sunk into the
-/// ground more than a step).
-fn ground_of(class: Class, own: Option<u32>, x: f32, z: f32, base: f32) -> f32 {
+/// that (a character's for an NPC, a thing's for the rest, as play.rs `floor_y` finds one; not the
+/// faces of the objects `own`, the thing's: its own top isn't its ground, nor a turret's stand's,
+/// moved with it), so a roof, a floor or a ledge it's on is its ground, and moved off one it goes down
+/// to the floor under it; where there's none so near, the terrain under (x, z) (`terrain_y`: moved
+/// more than a step up a slope or a hill, or sunk into the ground more than a step).
+fn ground_of(class: Class, own: &[u32], x: f32, z: f32, base: f32) -> f32 {
     let body = if class == Class::Npc { world::Body::Character } else { world::Body::Thing };
     world::arena().and_then(|a| a.floor_below_except(x, z, base + STEP_UP, body, own)).map_or_else(|| terrain_y(x, z), |f| f.0)
+}
+
+/// The stand under level object `i` of `objects` (the level's placements), if `i` is a turret-object
+/// on one (#614): the `HUMAN_TURRET_STAND` game object at its position (`STAND_SLACK`). None for any
+/// other object and for a turret on none (the Shrike turrets'). `Things::level_stand`, #623.
+fn stand_under(objects: &[bf_viewer::bf::level::Placement], i: usize) -> Option<usize> {
+    let at = objects.get(i).filter(|o| o.tag == H_TURRET_OBJECT)?.transform.w_axis.truncate();
+    objects.iter().position(|o| o.kind == HUMAN_TURRET_STAND && o.transform.w_axis.truncate().distance(at) < STAND_SLACK)
+}
+
+/// The turret-object on level object `s` of `objects`, if `s` is the stand under one (`stand_under`
+/// the other way: the turret whose stand it is). `Things::pair`, #623.
+fn turret_over(objects: &[bf_viewer::bf::level::Placement], s: usize) -> Option<usize> {
+    let at = objects.get(s).filter(|o| o.kind == HUMAN_TURRET_STAND)?.transform.w_axis.truncate();
+    objects.iter().position(|o| o.tag == H_TURRET_OBJECT && o.transform.w_axis.truncate().distance(at) < STAND_SLACK)
+        .filter(|&t| stand_under(objects, t) == Some(s))
 }
 
 /// A placed thing's collision put at `to` with its root (#622), as `Things::move_level` puts a level
@@ -481,9 +507,10 @@ pub(super) struct Selection {
 /// The things on the map and what moves them: the listings, the NPCs, the breakables, Home's
 /// shelf, the asks of the tools, the roots' Transforms, the level and its objects (each root's
 /// Visibility: one hidden isn't on the map, a spawn-trigger's template or one deleted), its doors and
-/// usables (what isn't moved); what measures a thing's drawn box (`Things::bounds`: its outline,
-/// a level object's foot); a placed thing's collision in the arena (`InArena`, #622); and the map's
-/// name (a level's static scenery is copied as its piece of the scenery tool's).
+/// usables (what isn't moved, and a placed turret's use point, which is: #623), the turrets (a level's
+/// is alive no more while it's deleted); what measures a thing's drawn box (`Things::bounds`: its
+/// outline, a level object's foot); a placed thing's collision in the arena (`InArena`, #622); and the
+/// map's name (a level's static scenery is copied as its piece of the scenery tool's).
 #[derive(SystemParam)]
 struct Things<'w, 's> {
     commands: Commands<'w, 's>,
@@ -496,7 +523,8 @@ struct Things<'w, 's> {
     levels: Query<'w, 's, (Entity, &'static LevelObject, &'static Placed, &'static mut Visibility)>,
     map: Res<'w, MapLevel>,
     doors: Option<Res<'w, Doors>>,
-    usables: Option<Res<'w, super::usables::Usables>>,
+    usables: Option<ResMut<'w, super::usables::Usables>>,
+    turrets: Query<'w, 's, &'static mut super::turrets::Turret>,
     children: Query<'w, 's, &'static Children>,
     boxes: Query<'w, 's, (&'static GlobalTransform, &'static Aabb)>,
     globals: Query<'w, 's, &'static GlobalTransform>,
@@ -696,13 +724,6 @@ fn terrain_y(x: f32, z: f32) -> f32 {
     world::arena().and_then(|a| a.ray_terrain(Vec3::new(x, ABOVE, z), Vec3::NEG_Y, ABOVE * 2.0)).map_or(GROUND, |t| ABOVE - t)
 }
 
-/// Whether a thing the tools put down can be taken off the map again by the selection, so its placing
-/// is a step (its undo takes it off): not a turret (`Things::locked`). A piece of scenery can (#622: its
-/// collision goes with it, `Arena::take_out`).
-fn can_take_off(thing: &Thing) -> bool {
-    !matches!(thing, Thing::Object { kind: Kind::Turret(_) | Kind::Stand(_) | Kind::OnStand(_), .. })
-}
-
 impl Things<'_, '_> {
     /// The listing of placed thing `id`.
     fn listing(&self, id: u32) -> Option<&Placement> {
@@ -770,24 +791,63 @@ impl Things<'_, '_> {
     }
 
     /// The ground's height under (x, z) for it, the floor looked for from `base` (`Things::base`):
-    /// `ground_of` for its class, its own faces left out (a level object's by its number, a placed
-    /// piece's by the arena's, `InArena`, #622); the terrain for a placed turret or stand, whose
-    /// collision is the arena's with no number of its own to leave out (it isn't moved: #623).
+    /// `ground_of` for its class, its own faces left out (`own`: a level object's, a turret's with its
+    /// stand's; a placed piece's, turret's and stand's by the arena's numbers, `InArena`, #622, #623);
+    /// the terrain for a placed thing that is solid with no collision in the arena (a piece with none).
     fn ground(&self, key: Key, x: f32, z: f32, base: f32) -> f32 {
+        let own = self.own(key);
         match (self.class(key), key) {
-            (Class::Solid, Key::Placed(_)) => match self.collision(key) {
-                Some(c) => ground_of(Class::Solid, Some(c.object), x, z, base),
-                None => terrain_y(x, z),
-            },
-            (class, Key::Level(i)) => ground_of(class, Some(i), x, z, base),
-            (class, Key::Placed(_)) => ground_of(class, None, x, z, base),
+            (Class::Solid, Key::Placed(_)) if own.is_empty() => terrain_y(x, z),
+            (class, _) => ground_of(class, &own, x, z, base),
         }
     }
 
-    /// A placed thing's collision in the arena (`InArena`, on its root), if the arena holds it under a
-    /// number of its own (#622: a piece with collision).
-    fn collision(&self, key: Key) -> Option<InArena> {
-        matches!(key, Key::Placed(_)).then(|| self.root(key)).flatten().and_then(|e| self.in_arena.get(e).ok()).copied()
+    /// The objects whose faces are its own, which `ground_of` leaves out: a level object's number, a
+    /// turret's with its stand's (`level_stand`); a placed thing's arena numbers (`InArena` on its root
+    /// and its stands': a piece's, #622; a turret's and its stand's, #623); none for the rest.
+    fn own(&self, key: Key) -> Vec<u32> {
+        match key {
+            Key::Level(i) => std::iter::once(i).chain(self.level_stand(i)).collect(),
+            Key::Placed(_) => self.root(key).map_or(vec![], |e| {
+                std::iter::once(e).chain(self.stands_of(e)).filter_map(|r| self.in_arena.get(r).ok()).map(|c| c.object).collect()
+            }),
+        }
+    }
+
+    /// The stands put down under the placed turret whose root is `root` (#614: the object tool's "Human
+    /// turret on its stand", `StandUnder`): they share its pose (play_testtools.rs `place`), and move
+    /// and go with it (#623).
+    fn stands_of(&self, root: Entity) -> Vec<Entity> {
+        self.stands.iter().filter(|(_, s)| s.0 == root).map(|(e, _)| e).collect()
+    }
+
+    /// The level's stand under level turret `i` (#614): e05, e16, m03_b and m08_b put each human turret
+    /// on a base of its own, a `HUMAN_TURRET_STAND` game object at the turret-object's position
+    /// (`STAND_SLACK`; turned as the turret on e05 and m08_b, unturned on e16 and m03_b). The selection
+    /// moves, turns and deletes the two as one (#623). None for any other object, and for a turret with
+    /// none (the Shrike turrets').
+    fn level_stand(&self, i: u32) -> Option<u32> {
+        stand_under(&self.map.0.as_ref()?.objects, i as usize).map(|s| s as u32)
+    }
+
+    /// What a pick of `key` selects: a level's stand under a turret that's on the map, its turret (the
+    /// two move as one, #623, as a click on a placed stand picks its turret, `key_of`); else `key`.
+    fn pair(&self, key: Key) -> Key {
+        let Key::Level(s) = key else { return key };
+        let Some(objects) = self.map.0.as_ref().map(|l| &l.objects) else { return key };
+        turret_over(objects, s as usize).map(|t| t as u32).filter(|&t| self.here(Key::Level(t))).map_or(key, Key::Level)
+    }
+
+    /// Level turret `i` taken off the map (`away`: `delete`) or put back (`restore`), #623: while it's
+    /// away it's alive no more (`Turret::alive`), so its AI, its slew, its lock, the contacts' list and a
+    /// console's take-over leave it, as they leave a dead one, and nothing pays for it; back, it's alive
+    /// again unless its hit points ran out (`Arena::is_dead`). Nothing for an object that isn't a turret.
+    fn turret_away(&mut self, i: u32, away: bool) {
+        let Some(e) = self.root(Key::Level(i)) else { return };
+        if let Ok(mut t) = self.turrets.get_mut(e) {
+            let dead = t.breakable.zip(world::arena()).is_some_and(|(b, a)| a.is_dead(b));
+            t.alive = !away && !dead;
+        }
     }
 
     /// The height the floor under it is looked for from: a placed object's or piece's lowest point
@@ -820,15 +880,19 @@ impl Things<'_, '_> {
         }
     }
 
-    /// The bounds of its drawn meshes (their `Aabb`s) in its root's frame, as last drawn, a placed
-    /// turret's stand's with its own (`StandUnder`): what its outline and its foot are measured from.
-    /// None for an NPC (no root of its own) and one with nothing drawn.
+    /// The bounds of its drawn meshes (their `Aabb`s) in its root's frame, as last drawn, a turret's
+    /// stand's with its own (a placed one's, `StandUnder`; a level's, `level_stand`, #623): what its
+    /// outline and its foot are measured from. None for an NPC (no root of its own) and one with
+    /// nothing drawn.
     fn bounds(&self, key: Key) -> Option<(Vec3, Vec3)> {
         let root = self.root(key)?;
         let frame = self.globals.get(root).ok()?.affine().inverse();
         let (mut lo, mut hi) = (Vec3::MAX, Vec3::MIN);
         let mut stack = vec![root];
-        stack.extend(self.stands.iter().filter(|(_, s)| s.0 == root).map(|(e, _)| e));
+        stack.extend(self.stands_of(root));
+        if let Key::Level(i) = key {
+            stack.extend(self.level_stand(i).and_then(|s| self.root(Key::Level(s))));
+        }
         while let Some(e) = stack.pop() {
             if let Ok((g, b)) = self.boxes.get(e) {
                 let (c, half) = (Vec3::from(b.center), Vec3::from(b.half_extents));
@@ -871,9 +935,8 @@ impl Things<'_, '_> {
         }
     }
 
-    /// Why it can't be moved, turned or deleted, if it can't: what's gone; a turret, a level's or
-    /// placed (its aim, use point and stand); of the level's own objects, a liquid (`LIQUID`),
-    /// a door (its leaves' opening and its sounds stay, play.rs `Doors`), a console or a wall panel (its
+    /// Why it can't be moved, turned or deleted, if it can't: what's gone; of the level's own objects, a
+    /// liquid (`LIQUID`), a door (its leaves' opening and its sounds stay, play.rs `Doors`), a console or a wall panel (its
     /// use point stays, play_usables.rs) and one that has broken (it stays where it broke, as #553's
     /// `Arena::move_object` keeps it). In a few words, what it is and what would stay behind (in
     /// brackets): they follow "can't move: " on one line of the panel's notes (`notes`); all but the
@@ -883,7 +946,6 @@ impl Things<'_, '_> {
             Key::Placed(id) => match self.listing(id) {
                 None => Some("it's gone".into()),
                 Some(p) if p.now == Now::Gone || !self.here(key) => Some("it's gone".into()),
-                Some(p) if !can_take_off(&p.thing) => Some(TURRET.into()),
                 Some(_) => None,
             },
             Key::Level(i) => {
@@ -891,8 +953,6 @@ impl Things<'_, '_> {
                 let named = |n: u32| p.name != 0 && p.name == n;
                 if p.tag == H_LIQUID_OBJECT {
                     Some(LIQUID.into())
-                } else if p.tag == H_TURRET_OBJECT {
-                    Some(TURRET.into())
                 } else if self.doors.as_ref().is_some_and(|d| d.list.iter().any(|s| named(s.door.name))) {
                     Some(DOOR.into())
                 } else if self.usables.as_ref().is_some_and(|u| u.has(p.name)) {
@@ -909,9 +969,28 @@ impl Things<'_, '_> {
     /// Level object `i` put at `to` with its collision, as play_moving.rs `move_placed` puts one
     /// (#553): made movable at its placement in the level (`Arena::movable`; one with no collision
     /// has its model moved alone, a liquid is refused) and moved (`Arena::move_object`), its record
-    /// moved if it has hit points (`Scenery::moved`), and its root put there.
+    /// moved if it has hit points (`Scenery::moved`), and its root put there. A turret's stand
+    /// (`level_stand`) with it, where the level has it from the turret (#623): its placement moved
+    /// as the turret's is (`to` x the turret's placement's inverse x the stand's).
     fn move_level(&mut self, i: u32, to: Transform) -> Result<(), String> {
-        let rest = self.map.0.as_ref().and_then(|l| l.objects.get(i as usize)).map(|o| o.transform).ok_or("it isn't the level's")?;
+        let rest = self.level_rest(i)?;
+        self.move_one(i, rest, to)?;
+        if let Some(s) = self.level_stand(i) {
+            let stand = self.level_rest(s)?;
+            let mut at = Transform::from_matrix(to.compute_matrix() * rest.inverse() * stand);
+            at.scale = self.pose(Key::Level(s)).map_or(at.scale, |p| p.scale);
+            self.move_one(s, stand, at)?;
+        }
+        Ok(())
+    }
+
+    /// Level object `i`'s placement in the level (its transform there).
+    fn level_rest(&self, i: u32) -> Result<Mat4, String> {
+        self.map.0.as_ref().and_then(|l| l.objects.get(i as usize)).map(|o| o.transform).ok_or_else(|| "it isn't the level's".to_string())
+    }
+
+    /// `move_level` of one level object, `rest` its placement in the level.
+    fn move_one(&mut self, i: u32, rest: Mat4, to: Transform) -> Result<(), String> {
         if let Some(a) = world::arena() {
             match a.movable(i, rest) {
                 Ok(()) => {
@@ -932,10 +1011,12 @@ impl Things<'_, '_> {
     }
 
     /// Puts it at `to` from `was` (in the air or not): an NPC stood there facing its way, a level object
-    /// moved with its collision (`move_level`), a placed one's root moved, its collision with it if the
-    /// arena holds it (a piece's: `move_collision`, #622); unless it's a drag's frame
-    /// (`live`), a loose object put down there (`PutDown`: it lies there, or falls) and Home's shelf
-    /// told, a placed breakable's record and box moved (`Scenery::moved`), and its listing
+    /// moved with its collision (`move_level`, a turret's stand with it), a placed one's root moved with
+    /// a turret's stands (they share its pose), the collision of each with it if the arena holds it (a
+    /// piece's, a turret's, a stand's: `move_collision`, #622, #623) and a placed turret's use point
+    /// (`Usables::turret_moved`); unless it's a drag's frame (`live`), a loose object put down there
+    /// (`PutDown`: it lies there, or falls) and Home's shelf told, a placed breakable's, turret's or
+    /// stand's record (and a breakable's box) moved (`Scenery::moved`), and its listing
     /// (`Placements::moved`) moved and turned as much as it was (an NPC's: where it stands).
     fn put(&mut self, key: Key, was: Transform, to: Transform, air: bool, live: bool) -> Result<(), String> {
         if let Some(why) = self.locked(key) {
@@ -969,12 +1050,21 @@ impl Things<'_, '_> {
             return Ok(());
         }
         let e = self.root(key).ok_or("it's gone")?;
-        if let Ok(mut t) = self.transforms.get_mut(e) {
-            (t.translation, t.rotation) = (to.translation, to.rotation);
+        let by = self.transforms.get(e).map_or(Vec3::ZERO, |t| to.translation - t.translation);
+        // (the root and a turret's stands, each one's collision with it, a drag's frames too, as a level
+        // object's: #622, #623)
+        let roots: Vec<Entity> = std::iter::once(e).chain(self.stands_of(e)).collect();
+        for &r in &roots {
+            if let Ok(mut t) = self.transforms.get_mut(r) {
+                (t.translation, t.rotation) = (to.translation, to.rotation);
+            }
+            if let Ok(&c) = self.in_arena.get(r) {
+                move_collision(c, &to);
+            }
         }
-        // (a piece's collision with it, a drag's frames too, as a level object's: #622)
-        if let Some(c) = self.collision(key) {
-            move_collision(c, &to);
+        // (a placed turret's use point with it, #623)
+        if let (Ok(t), Some(u)) = (self.turrets.get(e), self.usables.as_mut()) {
+            u.turret_moved(t.name, by);
         }
         if live {
             return Ok(());
@@ -984,12 +1074,16 @@ impl Things<'_, '_> {
                 self.commands.entity(e).insert(super::pickups::PutDown { air });
                 self.shelf.moved(id, to, air);
             }
-            Class::Hung => {
-                if let Some(b) = self.scenery.index_of(e) {
-                    self.scenery.moved(b, to);
+            // (a breakable's record, a turret's and its stands', #623: its hits, its blasts and its break
+            // where it is)
+            Class::Hung | Class::Solid => {
+                for &r in &roots {
+                    if let Some(b) = self.scenery.index_of(r) {
+                        self.scenery.moved(b, to);
+                    }
                 }
             }
-            Class::Npc | Class::Solid => {}
+            Class::Npc => {}
         }
         if let Some(p) = self.listing(id) {
             let (at, yaw) = (p.at + to.translation - was.translation, wrap_angle(p.yaw + yaw_of(&to) - yaw_of(&was)));
@@ -1015,12 +1109,15 @@ impl Things<'_, '_> {
     }
 
     /// Takes it off the map: an NPC by the NPC tool (`Asks::remove_npcs`), a placed object's or piece's
-    /// root despawned (a pickup off Home's shelf, a breakable gone from the breakables,
-    /// `Scenery::take_off`, a piece's collision out of the arena, `Arena::take_out`) and struck off
-    /// `Placements`; a level object put PARK_DEPTH m under where it
-    /// is with its collision (`move_level`) and hidden (a loose one's body is still then, play_pickups.rs
-    /// `physics` skipping a hidden one, and its pickup spot follows it down there, out of every reach).
-    /// Its listing (a placed thing's, `record`) and where it was.
+    /// root despawned with a turret's stands (a pickup off Home's shelf; a breakable's, turret's or
+    /// stand's record off the breakables, `Scenery::take_off`, a turret's and a stand's gone as a
+    /// destroyer-trigger takes one, `Arena::set_gone`; a piece's, turret's or stand's collision out of the
+    /// arena, `Arena::take_out`; a turret's usable off the list, `Usables::remove_turret`) and struck off
+    /// `Placements`; a level object put PARK_DEPTH m under where it is with its collision (`move_level`,
+    /// a turret's stand with it) and hidden (a loose one's body is still then, play_pickups.rs `physics`
+    /// skipping a hidden one, and its pickup spot follows it down there, out of every reach), a turret
+    /// alive no more while it's away (`turret_away`). Its listing (a placed thing's, `record`) and where
+    /// it was.
     fn delete(&mut self, key: Key) -> Result<(Option<Placement>, Transform), String> {
         if let Some(why) = self.locked(key) {
             return Err(why);
@@ -1031,6 +1128,10 @@ impl Things<'_, '_> {
                 let away = Transform { translation: pose.translation - Vec3::Y * PARK_DEPTH, ..pose };
                 self.move_level(i, away)?;
                 self.show_level(i, false);
+                if let Some(s) = self.level_stand(i) {
+                    self.show_level(s, false);
+                }
+                self.turret_away(i, true);
                 return Ok((None, pose));
             }
             Key::Placed(id) => id,
@@ -1040,31 +1141,44 @@ impl Things<'_, '_> {
             Thing::Npc { id: n, .. } => self.asks.remove_npcs.push(*n),
             thing => {
                 let e = self.root(key).ok_or("it's gone")?;
-                if let Thing::Object { kind: Kind::Breakable(_), .. } = thing {
-                    if let Some(b) = self.scenery.index_of(e) {
-                        self.scenery.take_off(b);
-                    }
-                }
                 if let Thing::Object { kind: Kind::Pickup(_), .. } = thing {
                     self.shelf.forget(id);
                 }
-                // (a piece's collision out of the arena: its undo puts a new one in, #622)
-                if let (Some(c), Some(a)) = (self.collision(key), world::arena()) {
-                    a.take_out(c.object);
+                if let (Ok(t), Some(u)) = (self.turrets.get(e), self.usables.as_mut()) {
+                    u.remove_turret(t.name);
                 }
-                self.commands.entity(e).despawn();
+                // (the root and a turret's stands: each one's record off the scenery's list, a turret's and a
+                // stand's gone (#623), and its collision out of the arena (its undo puts new ones in, #622))
+                let gone = matches!(thing, Thing::Object { kind: Kind::Turret(_) | Kind::Stand(_) | Kind::OnStand(_), .. });
+                let arena = world::arena();
+                for r in std::iter::once(e).chain(self.stands_of(e)) {
+                    if let Some(b) = self.scenery.index_of(r) {
+                        self.scenery.take_off(b);
+                        if let Some(a) = arena.as_ref().filter(|_| gone) {
+                            a.set_gone(b);
+                        }
+                    }
+                    if let (Ok(c), Some(a)) = (self.in_arena.get(r), arena.as_ref()) {
+                        a.take_out(c.object);
+                    }
+                    self.commands.entity(r).despawn();
+                }
             }
         }
         self.placements.take(id);
         Ok((Some(record), pose))
     }
 
-    /// A deleted level object put back where it was (`pose`): shown, its collision with it, a loose one
-    /// put down there (`PutDown`).
+    /// A deleted level object put back where it was (`pose`): shown, its collision with it (a turret's
+    /// stand with it, and the turret alive again: `turret_away`), a loose one put down there (`PutDown`).
     fn restore(&mut self, i: u32, pose: Transform) -> Result<(), String> {
         let e = self.root(Key::Level(i)).ok_or("it's gone")?;
         self.move_level(i, pose)?;
         self.show_level(i, true);
+        if let Some(s) = self.level_stand(i) {
+            self.show_level(s, true);
+        }
+        self.turret_away(i, false);
         if self.class(Key::Level(i)) == Class::Loose {
             self.commands.entity(e).insert(super::pickups::PutDown { air: false });
         }
@@ -1079,19 +1193,16 @@ impl Things<'_, '_> {
 
     /// What a copy of it is (`Clip`) and where its original's lowest point is (a piece's origin): a
     /// placed thing's from its listing; a level object's pickup, gun or breakable as the object tool's
-    /// entry of its type, if it has one, from its foot (`Things::base`); a level object that is static
-    /// scenery (#622: `testscenery::is_piece`, not a door) as the scenery tool's piece of its level and
-    /// type, from its origin, turned as it is about the vertical. Else why not: not a placed turret,
-    /// whose placing isn't a step (`can_take_off`: a paste or a duplicate of one would be there for
-    /// good; #623), nor what no tool makes.
+    /// entry of its type, if it has one, from its foot (`Things::base`), and a turret the same way (#623:
+    /// the object tool's "Human turret on its stand" for one on a stand, `level_stand`, with the
+    /// turret's team); a level object that is static scenery (#622: `testscenery::is_piece`, not a door)
+    /// as the scenery tool's piece of its level and type, from its origin, turned as it is about the
+    /// vertical. Else why not: what no tool makes.
     fn copy_of(&self, key: Key, catalogue: &Catalogue, game: &Game, pieces: &super::testscenery::Lists) -> Result<(Clip, Vec3), String> {
         let pose = self.pose(key).ok_or("it's gone")?;
         match key {
             Key::Placed(_) => {
                 let r = self.record(key).filter(|_| self.here(key)).ok_or("it's gone")?;
-                if !can_take_off(&r.thing) {
-                    return Err(TURRET.into());
-                }
                 let height = if r.air { r.at.y - self.ground(key, r.at.x, r.at.z, r.at.y) } else { 0.0 };
                 Ok((Clip { thing: r.thing, yaw: r.yaw, air: r.air, height: height.max(0.0) }, r.at))
             }
@@ -1100,12 +1211,21 @@ impl Things<'_, '_> {
                 let kind = match p.tag {
                     t if t == h("inventory-object") => Kind::Pickup(p.kind),
                     t if t == h("weapon-object") => Kind::Weapon(p.kind),
+                    t if t == H_TURRET_OBJECT && self.level_stand(i).is_some() => Kind::OnStand(p.kind),
+                    t if t == H_TURRET_OBJECT => Kind::Turret(p.kind),
                     _ => Kind::Breakable(p.kind),
                 };
+                // (a turret's team, the level's: its placement's item-alignment, #475)
+                let team = self.root(key).and_then(|e| self.turrets.get(e).ok()).and_then(|t| u8::try_from(t.team).ok());
                 let t = pose.translation;
                 if let Some(label) = super::testtools::object_label(catalogue, kind) {
                     let at = Vec3::new(t.x, self.base(key, &pose), t.z);
-                    return Ok((Clip { thing: Thing::Object { label, kind, team: None }, yaw: yaw_of(&pose), air: false, height: 0.0 }, at));
+                    return Ok((Clip { thing: Thing::Object { label, kind, team }, yaw: yaw_of(&pose), air: false, height: 0.0 }, at));
+                }
+                // (a turret on a stand of a type the object tool pairs with none: m03_b's two, h_fb6e2a46;
+                // the tool's "Human turret on its stand" is e05's type, #614)
+                if matches!(kind, Kind::OnStand(_)) {
+                    return Err(format!("no tool makes a {} on its stand (the object tool's is e05's turret)", level_label(game, catalogue, &p)));
                 }
                 // (static scenery: the scenery tool's piece, which it makes from its level's archive)
                 let zone = self.current.as_ref().map_or(String::new(), |m| m.0.clone());
@@ -1435,14 +1555,13 @@ fn known(things: &Things) -> Vec<Placement> {
 }
 
 /// The steps the tools took since last frame: a thing they placed (not one the selection asked
-/// for, `Selection::expected`, nor one that can't be taken off again, `can_take_off`), an NPC the NPC
-/// tool took off (its Delete, BF_TEST_NPC_REMOVE). A thing asked for, once listed, is waited for no
-/// more.
+/// for, `Selection::expected`), an NPC the NPC tool took off (its Delete, BF_TEST_NPC_REMOVE). A thing
+/// asked for, once listed, is waited for no more.
 fn tools_steps(sel: &mut Selection, things: &Things, player: &Player, log: bool) {
     let now: HashSet<u32> = things.placements.list.iter().map(|p| p.id).collect();
     let was: HashSet<u32> = sel.known.iter().map(|p| p.id).collect();
     for p in things.placements.list.iter().filter(|p| !was.contains(&p.id)) {
-        if sel.expected.remove(&p.id) || !can_take_off(&p.thing) {
+        if sel.expected.remove(&p.id) {
             continue;
         }
         sel.history.push(Step::Add { key: Key::Placed(p.id), record: None });
@@ -1513,10 +1632,12 @@ fn pick(origin: Vec3, dir: Vec3, things: &Things, picking: &mut Picking) -> Opti
         let m = &things.squad.0[things.npc(p.id)?];
         (!m.dead).then(|| ray_body(origin, dir, m, far)).flatten().map(|t| (Key::Placed(p.id), t))
     }).min_by(|a, b| a.1.total_cmp(&b.1));
-    match (mesh, npc) {
+    let key = match (mesh, npc) {
         (Some(m), Some(n)) => Some(if n.1 < m.1 { n.0 } else { m.0 }),
         (m, n) => m.or(n).map(|x| x.0),
-    }
+    };
+    // (a level's stand under its turret picks the turret: the pair, #623)
+    key.map(|k| things.pair(k))
 }
 
 /// Does an edit (see `Op`), says what it did, and keeps it as a step.
@@ -1525,7 +1646,7 @@ fn apply(op: Op, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
         println!("t {:.2}: selection: edit {op:?}", cx.player.sim_time);
     }
     match op {
-        Op::Select(k) => match k.filter(|k| things.here(*k)) {
+        Op::Select(k) => match k.filter(|k| things.here(*k)).map(|k| things.pair(k)) {
             Some(k) => {
                 sel.picked = Some(k);
                 cx.tools.panel = Panel::Select;
@@ -1728,7 +1849,7 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
             let yaw = cx.view_yaw();
             let mut at = at + axis(Vec3::new(yaw.cos(), 0.0, -yaw.sin())) * DUPLICATE_OFFSET.max(snap.grid());
             if !clip.air {
-                at.y = ground_of(class_of(&clip.thing), None, at.x, at.z, at.y);
+                at.y = ground_of(class_of(&clip.thing), &[], at.x, at.z, at.y);
             }
             paste(sel, things, &clip, at);
             cx.say(format!("Duplicated {name}"));
@@ -1746,16 +1867,12 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
 }
 
 /// A copy of `clip` made at `at` (its listing's place: an object's lowest point, a piece's origin, an
-/// NPC's feet) by its tool (`Asks`), under a number of its own, and selected once it's there; a step,
-/// but for a turret, whose placing isn't one (`can_take_off`: its undo couldn't take it off), as a
-/// click of its tool isn't.
+/// NPC's feet) by its tool (`Asks`), under a number of its own, and selected once it's there; a step.
 fn paste(sel: &mut Selection, things: &mut Things, clip: &Clip, at: Vec3) {
     let id = things.placements.reserve();
     things.remake(id, &clip.thing, at, clip.yaw, clip.air, false);
     sel.expected.insert(id);
-    if can_take_off(&clip.thing) {
-        sel.history.push(Step::Add { key: Key::Placed(id), record: None });
-    }
+    sel.history.push(Step::Add { key: Key::Placed(id), record: None });
     sel.select_made = Some(id);
 }
 
@@ -2083,7 +2200,7 @@ mod tests {
         }
         let mut lines: Vec<String> = NOTHING.iter().map(|l| l.to_string()).collect();
         lines.push(edits(&Snap { grid: 1, angle: ANGLES.len() - 1 }, &history));
-        lines.extend([LIQUID, TURRET, DOOR, USE_POINT, BROKEN].map(|why| format!("can't move: {why}")));
+        lines.extend([LIQUID, DOOR, USE_POINT, BROKEN].map(|why| format!("can't move: {why}")));
         for air in ["on the ground".to_string(), format!("{:.2} m up", -99.99)] {
             lines.push(format!("{:.2}, {:.2}, {:.2}  {:.0} deg  {air}", -999.99, -99.99, -999.99, -180.0));
         }
@@ -2221,8 +2338,7 @@ mod tests {
         assert!(!asks.empty());
     }
 
-    /// The buttons and their edits line up, one each; the turrets can't be taken off yet, the rest of
-    /// what the tools put can, the scenery too (#622).
+    /// The buttons and their edits line up, one each.
     #[test]
     fn every_button_has_its_edit() {
         let b = buttons(&Selection::default());
@@ -2233,8 +2349,31 @@ mod tests {
         assert!(button_op(b.len()).is_none());
         assert_eq!(button_op(6), Some(Op::TurnStep(-1.0)));
         assert!(b[6].text.starts_with("Turn -") && b[7].text.starts_with("Turn +"));
-        let object = |kind: Kind| Thing::Object { label: String::new(), kind, team: None };
-        assert!(can_take_off(&object(Kind::Pickup(1))) && can_take_off(&object(Kind::Breakable(1))));
-        assert!(!can_take_off(&object(Kind::Turret(1))) && can_take_off(&Thing::Scenery { zone: String::new(), kind: 0, archetype: 0 }));
+    }
+
+    /// A level placement for the stand tests: its element's tag, its type, where it stands and its yaw.
+    fn placement(tag: u32, kind: u32, at: Vec3, yaw: f32) -> bf_viewer::bf::level::Placement {
+        bf_viewer::bf::level::Placement { tag, name: 0, kind, archetype: None, transform: Mat4::from_rotation_translation(Quat::from_rotation_y(yaw), at),
+                                          radar_contact: 0, light_usage: 0, oriented: true, radius: -1.0, placed: false, alignment: -1, static_effects: vec![] }
+    }
+
+    /// #623: a level's turret and the stand at its position are a pair both ways, as e05 places them (the
+    /// stand turned with the turret); a Shrike turret has no stand, a stand alone no turret, a stand 2 cm
+    /// off isn't the turret's, and another object at the turret's position isn't its stand.
+    #[test]
+    fn a_level_turret_and_its_stand_are_a_pair() {
+        let object = h("game-object");
+        let objects = [
+            placement(H_TURRET_OBJECT, 1, Vec3::new(42.21, 50.95, -58.90), 0.3),
+            placement(object, HUMAN_TURRET_STAND, Vec3::new(42.21, 50.95, -58.90), 0.3),
+            placement(H_TURRET_OBJECT, 2, Vec3::new(-291.22, 52.40, -153.44), 0.0),
+            placement(object, HUMAN_TURRET_STAND, Vec3::new(10.0, 0.0, 10.0), 0.0),
+            placement(H_TURRET_OBJECT, 1, Vec3::new(10.0, 0.0, 10.02), 0.0),
+            placement(object, 3, Vec3::new(42.21, 50.95, -58.90), 0.0),
+        ];
+        assert_eq!((stand_under(&objects, 0), turret_over(&objects, 1)), (Some(1), Some(0)));
+        assert_eq!((stand_under(&objects, 2), stand_under(&objects, 4)), (None, None));
+        assert_eq!((turret_over(&objects, 3), turret_over(&objects, 5), turret_over(&objects, 0)), (None, None, None));
+        assert_eq!((stand_under(&objects, 1), stand_under(&objects, 9)), (None, None));
     }
 }

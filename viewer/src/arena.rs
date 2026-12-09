@@ -1837,13 +1837,14 @@ impl Arena {
         self.floor_tri(x, z, top, body).map(|(y, t)| t.map_or((y, Vec3::Y), |t| (y, t.n)))
     }
 
-    /// `floor_below` without the faces of placed object `own` (its index in `Level::objects`, as
-    /// `hull_triangles_except` leaves one out: its own parts' and its level blocker's, made movable
-    /// or not, #553): the floor under an object its own floors aren't. The map editor's selection
-    /// (bf_play's play_editor_select.rs, #187) stands a level object it moves on the floor under it
-    /// so: looked for from over the object's foot, its own top, a step up for a thin one, would hold
-    /// it up.
-    pub fn floor_below_except(&self, x: f32, z: f32, top: f32, body: Body, own: Option<u32>) -> Option<(f32, Vec3)> {
+    /// `floor_below` without the faces of the placed objects `own` (their numbers: an index in
+    /// `Level::objects`, or past them what the map editor put down, as `hull_triangles_except` leaves
+    /// one out: its own parts' and its level blocker's, made movable or not, #553): the floor under an
+    /// object its own floors aren't. The map editor's selection (bf_play's play_editor_select.rs,
+    /// #187) stands a level object it moves on the floor under it so: looked for from over the
+    /// object's foot, its own top, a step up for a thin one, would hold it up. Several, for a turret
+    /// and the stand it's on, moved as one (#623).
+    pub fn floor_below_except(&self, x: f32, z: f32, top: f32, body: Body, own: &[u32]) -> Option<(f32, Vec3)> {
         self.floor_tri_except(x, z, top, body, own).map(|(y, t)| t.map_or((y, Vec3::Y), |t| (y, t.n)))
     }
 
@@ -1955,15 +1956,15 @@ impl Arena {
     /// (`Body`). A moving object's face is met where the object is now (#553), and is given as a
     /// copy.
     fn floor_tri(&self, x: f32, z: f32, top: f32, body: Body) -> Option<(f32, Option<Tri>)> {
-        self.floor_tri_except(x, z, top, body, None)
+        self.floor_tri_except(x, z, top, body, &[])
     }
 
-    /// `floor_tri` without the faces of placed object `own` (`floor_below_except`).
-    fn floor_tri_except(&self, x: f32, z: f32, top: f32, body: Body, own: Option<u32>) -> Option<(f32, Option<Tri>)> {
+    /// `floor_tri` without the faces of the placed objects `own` (`floor_below_except`).
+    fn floor_tri_except(&self, x: f32, z: f32, top: f32, body: Body, own: &[u32]) -> Option<(f32, Option<Tri>)> {
         let mut best: Option<(f32, Option<Tri>)> = self.flat.filter(|&g| g <= top).map(|g| (g, None));
         let mut floor = |t: &Tri| {
             let up = if t.two_sided { t.n.y } else { t.front.y };
-            if up < FLOOR_NORMAL || t.inner || !body.meets(t) || (own.is_some() && t.object == own) {
+            if up < FLOOR_NORMAL || t.inner || !body.meets(t) || t.object.is_some_and(|o| own.contains(&o)) {
                 return;
             }
             if let Some(y) = Self::height_on(t, x, z).filter(|y| *y <= top) {
@@ -3673,17 +3674,18 @@ mod tests {
     #[test]
     fn an_object_is_no_floor_to_itself() {
         let a = arena_with_object();
-        let floor = |a: &Arena, x: f32, own: Option<u32>| a.floor_below_except(x, 0.1, 3.0, Body::Thing, own).map(|f| f.0);
-        assert_eq!(floor(&a, 0.2, None), Some(2.0));
-        assert_eq!(floor(&a, 0.2, Some(1)), Some(2.0));
-        assert_eq!(floor(&a, 0.2, Some(0)), Some(0.0));
+        let floor = |a: &Arena, x: f32, own: &[u32]| a.floor_below_except(x, 0.1, 3.0, Body::Thing, own).map(|f| f.0);
+        assert_eq!(floor(&a, 0.2, &[]), Some(2.0));
+        assert_eq!(floor(&a, 0.2, &[1]), Some(2.0));
+        assert_eq!(floor(&a, 0.2, &[0]), Some(0.0));
+        assert_eq!(floor(&a, 0.2, &[1, 0]), Some(0.0));
         assert_eq!(a.movable(0, Mat4::IDENTITY), Ok(()));
-        assert_eq!(floor(&a, 0.2, None), Some(2.0));
-        assert_eq!(floor(&a, 0.2, Some(0)), Some(0.0));
+        assert_eq!(floor(&a, 0.2, &[]), Some(2.0));
+        assert_eq!(floor(&a, 0.2, &[0]), Some(0.0));
         assert!(a.move_object(0, Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0))));
-        assert_eq!(floor(&a, 10.2, None), Some(2.0));
-        assert_eq!(floor(&a, 10.2, Some(0)), Some(0.0));
-        assert_eq!(floor(&a, 0.2, None), Some(0.0));
+        assert_eq!(floor(&a, 10.2, &[]), Some(2.0));
+        assert_eq!(floor(&a, 10.2, &[0]), Some(0.0));
+        assert_eq!(floor(&a, 0.2, &[]), Some(0.0));
     }
 
     /// #622: a piece of scenery put in (`with_piece`) takes the next object number, past the level's
@@ -3702,8 +3704,8 @@ mod tests {
         let t = a.duplicate();
         let turret = t.next_object;
         assert_eq!((turret, t.with_turret(&boxed, &[], Mat4::IDENTITY, turret, 0).next_object), (41, 42));
-        let floor = |a: &Arena, x: f32, own: Option<u32>| a.floor_below_except(x, 0.1, 3.0, Body::Thing, own).map(|f| f.0);
-        assert_eq!((floor(&a, 0.2, None), floor(&a, 0.2, Some(40))), (Some(2.0), Some(0.0)));
+        let floor = |a: &Arena, x: f32, own: &[u32]| a.floor_below_except(x, 0.1, 3.0, Body::Thing, own).map(|f| f.0);
+        assert_eq!((floor(&a, 0.2, &[]), floor(&a, 0.2, &[40])), (Some(2.0), Some(0.0)));
         // (moved: held at its new side, free at its old place)
         assert_eq!(a.movable(40, Mat4::IDENTITY), Ok(()));
         assert!(a.move_object(40, Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0))));
@@ -3713,7 +3715,7 @@ mod tests {
         assert!(a.take_out(40));
         assert!(go(&a, Vec2::new(5.0, 0.1), Vec2::new(10.0, 0.1)).distance(Vec2::new(10.0, 0.1)) < 1e-4);
         assert!(go(&a, Vec2::new(-5.0, 0.1), Vec2::new(0.0, 0.1)).distance(Vec2::new(0.0, 0.1)) < 1e-4);
-        assert_eq!((floor(&a, 10.2, None), floor(&a, 0.2, None)), (Some(0.0), Some(0.0)));
+        assert_eq!((floor(&a, 10.2, &[]), floor(&a, 0.2, &[])), (Some(0.0), Some(0.0)));
         assert_eq!(a.ray_object(Vec3::new(10.0, 5.0, 0.0), Vec3::NEG_Y, 10.0).and_then(|h| h.1), None);
         assert_eq!(a.movable(40, Mat4::IDENTITY), Err(Unmovable::NoCollision));
         assert!(!a.take_out(40));

@@ -40,9 +40,16 @@
 //! number (`Arena::place_turret` with no wreck). So the turret's death blast (80 EXPLOSION within 3 m) kills
 //! it as it does on e05. The pairing is the demo's own convenience: the game's levels place the two as separate objects.
 //!
-//! Not done: move, turn, copy and delete a placed turret (the map editor's selection, #187, selects one
-//! and refuses those: #623), and saving it with the map (#188); the tool lists the turret in the
-//! editor's `Placements`.
+//! **The editor's selection** (#187, #623; play_editor_select.rs) moves, turns, copies and deletes a placed
+//! turret, a pair with its stand, as one: each root keeps its arena object number and where it was put
+//! (play_editor.rs `InArena`), so a move takes the collision along (`Arena::movable`, `Arena::move_object`)
+//! with the root, the scenery record (`Scenery::moved`) and the use point (`Usables::turret_moved`); the
+//! turrets' systems read the root's place each frame, so the aim, the muzzles, the view and the AI's rays
+//! go with it. A deletion takes the collision out (`Arena::take_out`), the records off the scenery's list
+//! and gone (`Scenery::take_off`, `Arena::set_gone`), the usable off the list (`Usables::remove_turret`)
+//! and the roots away; its undo has the object tool make the turret again (a new name, `placed:<n>` with
+//! the next n, and new numbers). Not done: saving it with the map (#188); the tool lists the turret in
+//! the editor's `Placements`.
 //!
 //! The two systems (`late_stands`, then `late_turrets`, chained) run in the turrets' schedule
 //! (`TurretUpdate`), between `find_turrets` and `pay_rewards`, so a turret or a stand put down in a
@@ -59,6 +66,7 @@
 
 use bf_viewer::bf::hash::h;
 
+use super::editor::InArena;
 use super::scenery::Scenery;
 use super::turret_ai::TurretAi;
 use super::turret_control::PIVOT_UP;
@@ -177,6 +185,8 @@ fn late_turrets(mut commands: Commands, mut scenery: ResMut<Scenery>, mut turret
         // (its object number: the arena's next, past the level's objects and what the editor put down
         // before it, #622)
         let object = world::Arena::place_turret(&tris, &remains, place.compute_matrix(), GROUND, b).1 as usize;
+        // (what the editor's selection moves it by: its number and where it was put, #623)
+        commands.entity(e).insert(InArena { object: object as u32, rest: place.compute_matrix() });
         let weapon = TurretWeapon::new(now);
         let ai = TurretAi::new(&weapon, game.0.weapons.get(&kind), object, now);
         commands.entity(e).insert((Turret { object, breakable: Some(b), kind, model: arch, name, team: late.team, alive: true }, TurretHinges::default(),
@@ -235,6 +245,7 @@ fn late_stands(mut commands: Commands, mut scenery: ResMut<Scenery>, mut turrets
             println!("placed stand h_{name:08x}: its model h_{arch:08x} has no collision in the loaded data: shots pass through it");
         }
         let object = world::Arena::place_turret(&tris, &[], place.compute_matrix(), GROUND, b).1;
+        commands.entity(e).insert(InArena { object, rest: place.compute_matrix() });
         // (a stand under a turret: the turret's usable passes its collision, `late_turrets`)
         if let Some(&StandUnder(turret)) = under {
             turrets.stand_objects.insert(turret, object);

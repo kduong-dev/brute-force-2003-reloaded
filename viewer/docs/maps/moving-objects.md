@@ -8,7 +8,8 @@ every frame, and a character standing on it is carried along. It is the shared m
 vehicles (#552): nothing in the data moves one, the test hook does (`BF_TEST_MOVE_OBJECT`, below),
 and so does the map editor's selection (#187, [editor.md](../editor.md) "The selection": play_editor_select.rs
 `Things::move_level`, a move or a turn of a level's object at a time, and a deleted one put 1000 m under
-where it was, so its undo can put it back; the scenery tool's pieces since #622, `move_collision`).
+where it was, so its undo can put it back; the scenery tool's pieces since #622, `move_collision`; a
+turret with its stand, placed or the level's, since #623).
 
 * **What the game does.** It moves no type-2 game object (the hummer's class) by itself:
   FUN_001590a0 keeps object types 2 (OT_STATIC_GEOMETRY), 0x1a (OT_PLATFORM) and 0x1f
@@ -51,7 +52,8 @@ where it was, so its undo can put it back; the scenery tool's pieces since #622,
   #187, as `hull_triangles_except` leaves the camera's target out): the map editor's selection stands a
   level object it moves on the floor under it so, made movable or not (its parts' and its blocker's
   faces left out by their object number, the static ones and the moving copies alike; test
-  `an_object_is_no_floor_to_itself`). **What the map editor puts down** (#622) is an object of the
+  `an_object_is_no_floor_to_itself`). It takes a list of numbers (#623): a turret and the stand it's on are
+  moved as one, and neither one's faces are the pair's floor. **What the map editor puts down** (#622) is an object of the
   arena's too: `Arena::place` (a scenery tool's piece) and `Arena::place_turret` (a turret, a stand)
   give its triangles a number of their own past the level's objects (`next_object`, the count of a
   level's objects at its load, 0 on the flat floor), so it's made movable and moved as a level's
