@@ -1028,8 +1028,9 @@ fn find_point(time: Res<Time>, mut menu: ResMut<SquadMenu>, player: Res<Player>,
     }
     if m.log && m.cursor_point != was {
         match best {
-            Some((i, p)) => println!("t={:.2} squad menu: cursor on point {i} h_{:08x} (type h_{:08x}, flags {:08x}) at ({:.1}, {:.1}, {:.1}), {:.1} m from the ray's point ({:.1}, {:.1}, {:.1})",
-                                     hook_time(&player, m), p.name, p.kind, p.flags, p.at.x, p.at.y, p.at.z, p.at.distance(ray), ray.x, ray.y, ray.z),
+            Some((i, p)) => println!("t={:.2} squad menu: cursor on point {i} h_{:08x} (type h_{:08x}, flags {:08x}) at ({:.1}, {:.1}, {:.1}), {:.1} m from the ray's point ({:.1}, {:.1}, {:.1}), the ray from the eye ({:.1}, {:.1}, {:.1})",
+                                     hook_time(&player, m), p.name, p.kind, p.flags, p.at.x, p.at.y, p.at.z, p.at.distance(ray), ray.x, ray.y, ray.z,
+                                     reticle.eye.x, reticle.eye.y, reticle.eye.z),
             None => println!("t={:.2} squad menu: cursor on no point: on the controlled character", hook_time(&player, m)),
         }
     }

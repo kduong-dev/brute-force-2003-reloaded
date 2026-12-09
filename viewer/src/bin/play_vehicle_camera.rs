@@ -558,6 +558,16 @@ fn own_objects(v: &Vehicle) -> Vec<u32> {
     own
 }
 
+/// The placed objects the centre ray leaves out while a ride runs (#630): the ridden hummer's and what stands inside its hull, the
+/// objects the view's wall test passes (`own_objects`, made on the ride's first frame). The view hangs outside the hull over its roof,
+/// so the reticle's centre ray (play_reticle.rs `under_ray`), and the Move To cursor on it, would land on the hummer's own roof
+/// whenever the view looks down or the hummer tilts; on foot the ray passes the player's own body, which is no placed object, and
+/// this passes the hummer likewise. Empty on foot, on the ride's first frame (the camera is still the body's) and from the frame the
+/// ride is left (`Session::ending`).
+pub(super) fn ridden_objects(ctl: &VehicleControl) -> &[u32] {
+    ctl.session.as_ref().filter(|s| !s.ending && s.chase.placed).map_or(&[], |s| &s.chase.own)
+}
+
 /// The look-around after a frame of `dt` s: the right stick `stick` (as the pad reads it, `Pad::look`: right and down positive, so up
 /// is negative) cubed as the turret's sticks are and the mouse's move `mouse` in pixels (`mouse_turn` radians a pixel, play.rs
 /// `read_input`'s), `sign` the aim-invert setting's (`AimInvert::sign`). Right turns the view right (the yaw down, as `cam_yaw -=

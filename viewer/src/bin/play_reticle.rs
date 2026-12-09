@@ -515,13 +515,17 @@ enum Under {
     Object(Option<usize>),
 }
 
-/// The first body or object on the ray from `from` along `dir`, within `range` (m), and how far.
-fn under_ray(from: Vec3, dir: Vec3, range: f32, squad: &Squad) -> Option<(f32, Under)> {
+/// The first body or object on the ray from `from` along `dir`, within `range` (m), and how far, leaving out the placed objects
+/// `own` (`Tri::object`): the hummer the player rides and what stands in its hull (play_vehicle_camera.rs `ridden_objects`, #630),
+/// as the ray on foot passes the player's own body. The view hangs outside the hull, over its roof, and the ray (6 degrees over
+/// the view's axis, `CROSSHAIR_Y`) meets the roof whenever the view looks far enough down; with the hull left out it meets what
+/// the view points at. Empty on foot: the same calls as before.
+fn under_ray(from: Vec3, dir: Vec3, range: f32, squad: &Squad, own: &[u32]) -> Option<(f32, Under)> {
     // (the flat floor's, with or without the test tools' scenery, #185: no level objects, but the
     // turrets the editor placed there, which its arena holds by object: #538)
     let world = match world::arena().filter(|a| !a.is_flat()) {
-        Some(a) => a.ray_object(from, dir, range).map(|(t, o)| (t, Under::Object(o))),
-        None => ray_hit(from, dir, range).map(|t| (t, Under::Object(placed_object(from, dir, range, t)))),
+        Some(a) => a.ray_object_past(from, dir, range, own).map(|(t, o)| (t, Under::Object(o))),
+        None => ray_hit_past(from, dir, range, own).map(|t| (t, Under::Object(placed_object(from, dir, range, t, own)))),
     };
     let body = squad.0.iter().enumerate().filter(|(_, u)| !u.dead)
         .filter_map(|(i, u)| ray_body(from, dir, u, range).map(|t| (t, Under::Body(i))))
@@ -536,10 +540,10 @@ fn under_ray(from: Vec3, dir: Vec3, range: f32, squad: &Squad) -> Option<(f32, U
 /// world `t` m along (`ray_hit`), met at that point, if it did: its object number (`Turret::object`).
 /// The flat floor's arena holds a placed turret's collision by object (`Arena::place_turret`), as a
 /// level's arena holds its objects', and `ray_hit` stops at it as at the ground, a pillar or a
-/// box; `range` is the ray's length.
-fn placed_object(from: Vec3, dir: Vec3, range: f32, t: f32) -> Option<usize> {
+/// box; `range` is the ray's length and `own` the objects the ray leaves out (`under_ray`).
+fn placed_object(from: Vec3, dir: Vec3, range: f32, t: f32, own: &[u32]) -> Option<usize> {
     let arena = world::arena().filter(|a| a.is_flat() && a.has_objects())?;
-    arena.ray_object(from, dir, range).filter(|&(x, _)| (x - t).abs() < PLACED_SLACK).and_then(|(_, o)| o)
+    arena.ray_object_past(from, dir, range, own).filter(|&(x, _)| (x - t).abs() < PLACED_SLACK).and_then(|(_, o)| o)
 }
 
 /// How near (m) the arena's object may be to the flat floor's ray's hit for the ray to count as
@@ -663,7 +667,7 @@ fn select(player: &Player, squad: &Squad, turrets: &[TurretTarget], view: &View,
 #[allow(clippy::too_many_arguments)]
 pub(super) fn update_reticle(player: Res<Player>, squad: Res<Squad>, game: Res<GameData>, map: Res<MapLevel>,
                   camera: Query<(&Transform, &Projection), With<MainCamera>>, mut reticle: ResMut<Reticle>, marker: Res<targeting::Marker>,
-                  menu: Res<super::squad_menu::SquadMenu>, turrets: Res<Turrets>, turret_list: TurretQuery) {
+                  menu: Res<super::squad_menu::SquadMenu>, turrets: Res<Turrets>, turret_list: TurretQuery, ride: Res<super::vehicles::VehicleControl>) {
     // the alpha (FUN_000c6280): 0.9 through the skill's +0xfc, here the share it leaves of the
     // marker's last fill (Flint's targeting: 1 - the fill), times FUN_000c17c0's share under the
     // Squad Command menu (gone as it fades in, none while the Move To cursor is up: #319), raised
@@ -707,7 +711,7 @@ pub(super) fn update_reticle(player: Res<Player>, squad: Res<Squad>, game: Res<G
     // none
     let range = held.map_or(NO_GUN_RANGE, |w| skills::weapon_range(&player, &w.def));
     let ray = view.through(centre).normalize();
-    let under = under_ray(view.at, ray, range, &squad);
+    let under = under_ray(view.at, ray, range, &squad, super::vehicle_camera::ridden_objects(&ride));
     // its point's depth (+0xb8: what it meets, else the full range's end)
     reticle.point = view.at + ray * under.map_or(range, |(t, _)| t);
     reticle.eye = view.at;
