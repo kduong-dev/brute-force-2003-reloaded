@@ -131,6 +131,16 @@
   wherever the corridor would be clear (`Sensor::cut`, the brain log's `cut by BF_TEST_MUZZLE_CUT`). A stand-in for a spot whose
   line never clears: the target pick gives the target up 3.75 s on and takes no contact back, so the character holds with no
   target ([vary.md](vary.md) "REPOSITION can loop"). Logged once each.
+* `BF_IDLE_LOG=1|2|3` (#620, [idle-vary.md](idle-vary.md)): a calm enemy's GOAL_IDLE_VARY: each start (0x27df0), draw (the behaviour,
+  prev, the seconds, "equal to the last: drawn once more"), a RETURN_HOME drawn within 2 m of home or refused ("drawn again"), the
+  walks' starts, arrivals and refusals, the 60 s lock, and each idle MOTION pick of `play_idle_pick.rs` ("the idle pick takes
+  cautious-idle (the look-around) ..."); `=2` also a row every half second per brain (the behaviour, the dwell and run times, the cautious
+  timer, the idle MOTION and the seconds into its clip, the posture, the muzzle over its feet and ahead of them), `=3` every frame's.
+* `BF_TEST_IDLE=<behaviour>[,<behaviour>...]` (#620): each character's idle draws take these behaviours (97 PAUSE, 98 PAUSE_CAUTIOUS, 99
+  PAUSE_CROUCH, 100 WALK_RANDOM, 101 RETURN_HOME, 104, 105) in turn, the k-th draw the k-th entry round and round, through their set-ups,
+  whatever the weights and the redraw rules: `98` the look-around, `97,97,97,98` a hanging gun for three draws and then the look-around
+  (take01's staging, [idle-vary.md](idle-vary.md)). A behaviour the type can't do is refused as in the game (a walk with no 7 m link
+  walk becomes a PAUSE).
 
 * `BF_HEARING_LOG=1` (#387, [hearing.md](hearing.md)): each gun's round's noise and each noise that reaches a brain: who made it
   and why ("a round of its Saryl-45", "moving (DASH: gait 1 x footprint force 1 x skill 1 x 15)", a grenade's re-post), the event, its
@@ -190,7 +200,8 @@ BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP=24,me
 # later); its ATTACK_VARY cycle in BF_VARY_LOG=2's rows and "pause timer out" lines. Add BF_TEST_AIM_HOSTILE=26 for take02's (Tex shooting at it).
 # (#548) With the Ugly's heading 185 in the BF_TEST_PUT (turned to Tex at once, no BF_TEST_TURN) the log's "sees Squad(3) ... its muzzle X m" is its lowered gun's
 # height over its feet: 0.78 m before the muzzle had the model's lift, 0.66 m with it (the game's own, read live: 0.65), and the corridor to Tex's head clears at 0.78
-# and is cut at 0.66, so the Ugly never takes Tex here; the game's doesn't either from the hanging gun, it picks when an idle variant lifts it (verified.md "#548")
+# and is cut at 0.66, so the Ugly never takes Tex here; the game's doesn't either from the hanging gun, it picks when an idle variant lifts it (verified.md "#548").
+# Since #620 the demo's does too: its idle draws the crouch at 13.47 s, it sees Tex at 23.93 s with the muzzle at 0.77 m and takes him that frame (idle-vary.md "Verified")
 BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="24,me,-60.31,52.36,0" BF_TEST_PUT="23.0,h_e8008de4,-62.10,32.28,,5000;24.5,h_e2d31cac,-28,92;24.5,h_f5f8f2ca,-26,94;24.5,h_e880d3c3,-34,94;24.5,h_eef1a370,-36,96;28.5,h_14b9e823,-30,90;28.5,h_e187e355,-32,92" BF_TEST_TURN=25.5,40 BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_VARY_LOG=2 BF_COMBAT_LOG=1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # (#385, third round) the plate: the second terrorist runs DEBUG1's ATTACK_VARY half (no point faces Tex for it) and its EVT_SHOT_BLOCKAGE (32.7 s) draws GOAL_REPOSITION_LOS_TO_TGT
 BF_MAP=tutorial BF_TEST_GOTO=44,91,34.4,94.3 BF_TEST_PANEL=a,1 BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_VARY_LOG=2 BF_COMBAT_LOG=1 BF_COVER_LOG=1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
@@ -295,4 +306,8 @@ BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_PUT="24,h_
 # mutants put at the take's far listeners' places (they walk home meanwhile: the take froze them), the rest deaf and blind; the Ugly's own
 # re-post is queued before its 9 and asks e36f9a08 once, then GOAL_ALERT (the take's PURSUE is struck out)
 BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GRENADE_TYPE=Energy BF_TEST_GOTO=-56.5,101.8,-166.8,12.2 BF_TEST_GO_AT=999 BF_TEST_PUT="24,h_eef1a370,-74.20,43.52,90;24,h_e8008de4,-63.69,-12.73,0;24,h_f5f8f2ca,-28.46,14.81,0;24,h_e2d31cac,-45.21,-14.68,0" BF_TEST_WARP="24.5,me,-71.79,43.62,72" BF_TEST_VISION="h_eef1a370,1;h_e8008de4,0.01;h_f5f8f2ca,0.01;h_e2d31cac,0.01;h_e187e355,0.01;h_14b9e823,0.01;h_e880d3c3,0.01" BF_TEST_HEARING="h_e187e355,1000000;h_14b9e823,1000000;h_e880d3c3,1000000" BF_TEST_THROW=26.0,0.2 BF_TEST_HEALTH=5000 BF_ALARM_LOG=1 BF_BRAIN_LOG=1 BF_HEARING_LOG=1 BF_GRENADE_LOG=1 BF_NO_FADE=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# (#620) e23 with nobody disturbed, 240 s: the calm mutants' draws, walks, walks home and the 60 s lock in BF_IDLE_LOG=1's lines (the ledge Ugly: PAUSE_CROUCH 21 s from 13.47 s, the 60 s lock at 121.33 s)
+BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_IDLE_LOG=1 BF_BRAIN_LOG=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=3600 BF_CAPTURE_EVERY=15 BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none cargo run --bin bf_play
+# (#620) take01's staging (#548's recipe above) with the look-around forced: the ledge Ugly sees Tex at 23.93 s with its muzzle at 1.60 m and takes him that frame (without BF_TEST_IDLE it is in the crouch it drew at 13.47 s, 0.77 m, and takes him the same frame; BF_TEST_IDLE=97,97,97,98 hangs the gun and the pick comes 3.5 s on)
+BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="24,me,-60.31,52.36,0" BF_TEST_PUT="23.0,h_e8008de4,-62.10,32.28,185,5000;24.5,h_e2d31cac,-28,92;24.5,h_f5f8f2ca,-26,94;24.5,h_e880d3c3,-34,94;24.5,h_eef1a370,-36,96;28.5,h_14b9e823,-30,90;28.5,h_e187e355,-32,92" BF_TEST_HEALTH=5000 BF_TEST_IDLE=98 BF_IDLE_LOG=2 BF_BRAIN_LOG=1 BF_NO_FADE=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=1000 BF_CAPTURE_EVERY=1000 BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none cargo run --bin bf_play
 ```

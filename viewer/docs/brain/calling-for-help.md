@@ -193,7 +193,7 @@ killer as its contact, and only a **character's** kill posts it; a goal outranke
 **Not done, or a guess:** the look left and right (GUARD's update states 0 and 1, unreachable as read: the game's
 GUARD has no look-around either; #387's blind Ugly shows none), the line 0xe4e3a0db the
 alarm's case plays (#36's chatter; the heard shot's e36f9a08 is #387's), the quick goal h_17b8a295's cautious idle for 20 s
-(its 4 s bonus to the perception is #389's), FUN_000330b0's extra test on the turn's point (the demo turns toward the first
+(modelled since #620, [idle-vary.md](idle-vary.md); its 4 s bonus to the perception is #389's), FUN_000330b0's extra test on the turn's point (the demo turns toward the first
 point of the route as `Graph::plan` returns it, which already drops a first point the corridor skips), brain+0x1d8 = 1.1,
 the turn walk's speed factor by the facing (0x33dd8-0x33e2f: 0.6 under -0.6, 0.4 under
 0, 0.2 under 0.7: not seen applied in 387's takes), a turn made standing (FUN_00033b00: an own point with at most

@@ -255,6 +255,8 @@ pub struct Goals {
     /// ATTACK_VARY's behaviours past its approach, the fire and pause timers the attack check's burst
     /// gate runs, the walk radius and the DODGE cooldown (#385, play_vary.rs)
     pub vary: vary::Vary,
+    /// GOAL_IDLE_VARY's behaviours: the draw, its dwell timer, the 60 s lock (#620, play_idle_vary.rs)
+    pub idle: idle_vary::IdleVary,
     /// the goals pushed over the attack goal (EVT_SHOT_AT's GOAL_DODGE, the hit reactions) and the
     /// attack goal's start again under them (#385, #405, play_restart.rs)
     pub pushed: restart::State,
@@ -500,6 +502,12 @@ impl Goals {
         self.home = false;
         self.chain = None;
         self.chain_last = None;
+    }
+
+    /// GOAL_IDLE_VARY reset its route (a pause's set-up, the 60 s lock: FUN_0004e8f0 on brain+0x930, #620): a walk home RETURN_HOME
+    /// ran as one of its behaviours is given up, its start to run again if the behaviour comes round.
+    pub fn home_given_up(&mut self) {
+        self.home = false;
     }
 
     /// Whether GOAL_REPOSITION_LOS_TO_TGT or GOAL_PURSUE runs: the goal of the target pick's

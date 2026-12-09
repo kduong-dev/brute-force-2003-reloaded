@@ -42,7 +42,10 @@ and the default.xbe functions in [code-map.md](code-map.md).
   FUN_00130c50's rule (`Motion::clip`: `Sc_w1_` + the script, or with the gun up the
   ready-script). Its gait's clips come from the table too: the idle is the sequence's default
   motion (idle_stop: what a spawned enemy stands in; take 01's frozen Heavy at 4 m stands in its
-  pose, the gun low across the body) and rp_idle with the gun up; walk / rp_walk; the run (the
+  pose, the gun low across the body) and rp_idle with the gun up; since #620 a level enemy with a brain
+  goes on from the default motion at its 0.2 s end to the sequence's general-idle, or the look-around
+  cautious-idle while its cautious timer runs (`BF_ENEMY_LOG` prints the three idle MOTIONs as
+  "idle sequence" lines; [brain/idle-vary.md](brain/idle-vary.md)); a frozen dummy and a test-map NPC keep the default motion; walk / rp_walk; the run (the
   Heavy's MT_RUN is rp_run both ways: it has no relaxed run); the dash; the back steps; the
   walking side steps. `BF_ENEMY_LOG=1` prints the table at spawn, each clip with its length, its
   own speed and its root's travel:
@@ -284,7 +287,7 @@ are player types, which get no raise, and fire straight). The attack clips
   x k, 288 with under 65 degrees to go, 720 beyond 90; `avoid::body_turn`) to where the clip carries it; at the goal
   it lets go and slides to a stop. A motion that plays once (a
   reaction, a dodge) plays through in place. A hit cuts the drive short.
-* `BF_ENEMY_LOG=1`: an enemy's MOTION table at spawn, each hit's damage record and event, the
+* `BF_ENEMY_LOG=1`: an enemy's MOTION table at spawn (and since #620 its three idle MOTIONs' transition and next-motion), each hit's damage record and event, the
   personality's draw and refusals, the motions as they start and end, the drive every half
   second (position, speed, facing), the stamina shield, the death line picked (and how many of
   the set weren't said yet).
@@ -378,8 +381,9 @@ L-Shot at an NPC 5 m off, at the takes' place and light.
 * The stamina shield's shimmer (`pshield`: its emitters aren't run by the ALE player; possibly
   stale since #397, which shows its cone emitter rendering on the test map's body effect: see
   "The stamina shield" above).
-* Footsteps of a driven enemy; its idle variations (the unalerted enemy's idle_general and
-  idle_cautious, the AI's); its hurt lines.
+* Footsteps of a driven enemy; its hurt lines. (Its idle variations, the unalerted enemy's idle_general and
+  idle_cautious, are the AI's since #620: [brain/idle-vary.md](brain/idle-vary.md), for the enemies with a brain; the test
+  map's NPCs have none.)
 * How the body falls: the demo's Shrikes fold down slower than the takes' and kneel before they
   topple, where the takes' tumble sideways at once and lie still by ~1.5 s
   ([ragdoll.md](ragdoll.md), "Not done").

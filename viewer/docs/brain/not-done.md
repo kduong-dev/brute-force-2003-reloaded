@@ -7,10 +7,15 @@
   15 fps, the overlay's look (not filmed), the squad's alert state, the scripted ALERTs of e16.
 
 * #26: ATTACK_REPOS (h_0bb586cf's EVT_SHOT_BLOCKAGE goal: REPOSITION_LOS_TO_TGT's walk with fire;
-  its start 0x2aab0 isn't read), investigating bodies (the noises are heard since #387: [hearing.md](hearing.md)), the idle
-  variations (pauses, cautious looks, crouches, walks).
-* Of the hearing (#387, [hearing.md](hearing.md)): the cautious idle QG_RESET_CAUTIOUS_IDLE_TIMER starts (char+0x578 = 20 s
-  of the motion set's `cautious-idle`, the idle pick 0x116ea0: the demo's enemies stand in their default motion), a missile's
+  its start 0x2aab0 isn't read), investigating bodies (the noises are heard since #387: [hearing.md](hearing.md)).
+* Of the idle variations (#620, [idle-vary.md](idle-vary.md) "Not done, or a guess"): the look-around's rise (the game's about 1 s from
+  0.5 s after the pick, the demo's 0.2 s crossfade: the MOTION's 0.3 s `transition` isn't blended), GOAL_IDLE's facing turn at each start
+  and its make-room step, the Shrike Hounds' head-look sweep (104 and 105 stand and walk as 97 and 100), `tired-idle` (the tiredness
+  char+0x574), char+0x578 from damage to a player's character and FOLLOW's state 13, the spawn's `locomotion` still on the goal record
+  for the first RETURN_HOME draws (a placed `locomotion 1` guard leaves its post in the demo), the squad's holds (`draw_pause`, which differ
+  from FOLLOW's inline IDLE_VARY: no redraw-once, a forced first kneel, no 60 s lock).
+* Of the hearing (#387, [hearing.md](hearing.md)): (the cautious idle QG_RESET_CAUTIOUS_IDLE_TIMER starts, char+0x578 = 20 s of the motion
+  set's `cautious-idle`, is modelled since #620), a missile's
   blast (FUN_0004d490 at 75 m) and an AI thrower's grenade as noises, the goals a heard event draws that the demo doesn't run
   (struck out: GOAL_TURN, 112, h_fee60d0c's answer to 48 and 52; GOAL_FOLLOW_HOLD_BACK, 132, h_e9b4c523's, the squad's follow
   personality's parent; GOAL_PURSUE, 10, the grenade's EVT_USER0), the route's first point as the game's route code picks it
