@@ -1812,7 +1812,7 @@ on the x = 0 line to one at (0, -30)):
   EVT_SHOT_AT and no dodge. When the goal ends (10.07 s, the turret broken) a bolt still in flight (10.13 s) is "no enemy
   known" and knocks it down (10.47 s), as the game's brain would. These times are the NPC's clock (the log's `t=`; the world's is
   0.6 s ahead: the turret breaks at 10.67 s). Without `BF_VIEW_AT` this staging's Red Hand falls at about 3.6 s and stays down,
-  and its log goes quiet, on main's exe too; I didn't look into why, so the view is part of the staging.
+  and its log goes quiet; that happens on main's exe too and has not been looked into, so the view is part of the staging.
 * **e05's own turret** (`BF_MAP=e05 BF_TEST_NO_HOSTILES=1 BF_TEST_HEALTH=99999 BF_TEST_NPC="0.5,hawk,friend,fight,14.19,-68.10,40"`
   with `BF_TEST_NPC_HP=0.6,1,999`, 450 frames): Hawk takes `h_e6c32f56` at 32.90 m (2.47 s) and destroys it at 12.60 s (the
   goal ends at 12.00 s; the review's build prints the same lines but for the personality's name). **A `confed marine`** (the
@@ -1861,7 +1861,9 @@ game's personality; the start's call for help isn't made (as the brains'); the N
 way (`npc_ai` stops about 11 degrees short of the bearing it aims at, inside the attack check's 34); a non-squad NPC has the
 brains' gun-reach rule, a squad type's is spared it as a member's is; the NPC has no home area and doesn't path to a turret
 (the goal never does). The multiplayer bots (`play_bots.rs`) are `npc_fight` NPCs too and take the goal the same way; none of
-the levels with turrets (Turrets 1's table) is a multiplayer map, so it wasn't run.
+the levels with turrets (Turrets 1's table) is a multiplayer map, so it wasn't run. A following NPC set to fight is near-missed
+while it follows, and may draw a GOAL_DODGE for that old near miss once it is set to stay (the EVT_SHOT_AT post stays: true for
+character contacts since #405, and now for turret contacts too); not fixed here.
 
 **Hooks and logs.** `BF_TEST_TURRET_SIDE=<s>,<turret>,<team>[;...]` gives a turret a team at sim time s, the
 takes' trainer poke of turret+0x1c0 (the turret by its object's name: `h_` and the hash, the hash alone, or a name to

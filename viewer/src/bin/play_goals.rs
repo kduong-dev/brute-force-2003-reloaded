@@ -1865,7 +1865,8 @@ pub fn npc_personality(m: &Player, game: &Game) -> u32 {
 /// FUN_00016ff0, code-map ai.md), standing or following (play_orders.rs `turret_personality`): a squad type's FOLLOW
 /// personality, any other type's FREEWILL one (`npc_personality`). The 47 squad types are exactly the types that name a
 /// FOLLOW personality (all h_169b2725, which has the entry): the squad's four, the marines, McTavish, the friendly colonists
-/// and the multiplayer types, whose own FREEWILL personalities (h_066f2bf6, h_115ad7f3, h_145901da) have none. A squad type
+/// and the multiplayer types, six of which have FREEWILL personalities (h_066f2bf6, h_115ad7f3, h_145901da) that aren't in
+/// personality.xml and so have no entry for it (most of the others name h_1c0afb07 or h_f0330ad7, which do). A squad type
 /// that named none would take its FREEWILL one. The attack goal and the goals over it (the dodge, the hit reactions) keep
 /// the NPC's FREEWILL, as before #619.
 pub fn npc_turret_personality(m: &Player, game: &Game) -> u32 {

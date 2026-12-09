@@ -528,8 +528,8 @@ pub fn drive(u: &mut Player, mt: i64, goal: Option<Vec2>, ready: bool) {
 /// handler 0x3dce0, CBT_DAMAGED at 0x3e528 posting EVT_DAMAGED, handled at 0x3e756):
 ///  1. the hit goes on the damage record (FUN_0003dab0), which keeps the last DAMAGE_WINDOW s;
 ///  2. a brain that knows an enemy (the demo: an NPC set to fight that aims at a hostile, has one in contact or
-///     holds a turret with its ray clear, or a level character's brain with a contact, play_brain.rs: `knows_an_enemy`) posts
-///     EVT_DAMAGE_HEAVY when the record's total is over HEAVY_SHARE of the max hit points (the
+///     holds a turret with its ray clear, or a level character's brain with a contact, play_brain.rs `knows_enemy`; all in
+///     `knows_an_enemy` below) posts EVT_DAMAGE_HEAVY when the record's total is over HEAVY_SHARE of the max hit points (the
 ///     record emptied), else EVT_DAMAGE_LIGHT; an entry under FIGHT_PRIORITY never acts;
 ///  3. one that knows none (brain+0x3c4 bit 7; the demo's dummies) posts EVT_DAMAGED_NO_ENEMIES,
 ///     whose entry posts EVT_USER2 ("Involuntary response", KNOCKDOWN 1 : STUN 1 at 100), unless the
