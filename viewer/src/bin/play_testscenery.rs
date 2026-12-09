@@ -21,13 +21,17 @@
 //!  - Collision: its parts' collision surfaces (arena.rs `physics_tris`) join the map's
 //!    (`Arena::place`; the first solid one gives the flat test floor an arena of its ground): the
 //!    squad walks on and around it, shots, grenades, missiles and the crosshair meet it. A piece
-//!    with none is walked and shot through, as in its level.
+//!    with none is walked and shot through, as in its level. Its triangles carry an object number of
+//!    their own (#622), kept on its root with where it was put (`editor::InArena`): the map editor's
+//!    selection (play_editor_select.rs) moves, turns and deletes a piece with its collision by it.
 //!  - Memory: one archive's data is held at a time (the last one a piece was built from), and
 //!    the pieces built (their meshes, materials and collision): every placed one, and at most
 //!    KEEP_UNPLACED others, the least recently picked dropped first.
 //!
-//! Not done: moving and deleting placed pieces (the map editor's selection, #187, refuses them: a piece's
-//! collision has no object number for #553's moves; #622), saving a layout (#188).
+//! The map editor's selection (#187, #622) moves, turns, copies and deletes a placed piece, and its
+//! undo takes a placing off or makes a deleted piece again (`Asks`: this tool makes it from its
+//! listing, by its level and type, under the number it had). A level's own static scenery copied
+//! there is made by this tool too. Not done: saving a layout (#188).
 
 use std::collections::HashSet;
 use std::sync::{mpsc::Receiver, Mutex};
@@ -112,7 +116,7 @@ struct Pending {
 /// see-through copy, the hooks waiting for the list, the selection's pieces to make waiting for it
 /// (#187), the placements waiting for their piece, the archive loading and the one held, the archives
 /// that couldn't be loaded (not asked for again on this map: #185's review), the pieces built, the
-/// map's lamps, a clock for the pieces' use, and how many pieces are placed.
+/// map's lamps, a clock for the pieces' use, and how many pieces have been placed (the log's).
 #[derive(Resource, Default)]
 struct Menu {
     pick: usize,
@@ -222,6 +226,20 @@ fn source(lists: &Lists, entry: usize) -> (&str, &Piece) {
 pub(super) fn piece_thumb(lists: &Lists, zone: &str, archetype: u32) -> super::thumbs::Thumb {
     let entry = lists.entries.iter().position(|&(l, p)| lists.levels[l].zone == zone && lists.levels[l].pieces[p].archetype == archetype);
     entry.map_or_else(Default::default, |e| super::thumbs::Thumb::Scenery { archive: source(lists, e).0.to_string(), archetype })
+}
+
+/// Whether a level object of type `kind` (its element `tag`) on map `zone` is a piece this tool
+/// makes (#622: the map editor's selection copies a level's own static scenery as one, which this
+/// tool then makes from its listing, `find_piece`): once the list is in, whether it lists the type
+/// under `zone`; before, bf/pieces.rs's rule on the loaded types, as the scan reads the archives'
+/// (a `<game-object>` whose type is OT_STATIC_GEOMETRY, with a model, that doesn't break). The
+/// doors, whose sliding leaves the scan leaves out, are the caller's to leave out.
+pub(super) fn is_piece(lists: &Lists, game: &Game, zone: &str, tag: u32, kind: u32) -> bool {
+    if lists.scanned {
+        return lists.levels.iter().any(|l| l.zone.eq_ignore_ascii_case(zone) && l.pieces.iter().any(|p| p.kind == kind));
+    }
+    tag == bf_viewer::bf::hash::h("game-object") && game.object_types.get(&kind).is_some_and(|t| t.object_type == bf_viewer::bf::pieces::OT_STATIC_GEOMETRY)
+        && game.breakable(kind).is_none() && game.object_meshes.contains_key(&kind)
 }
 
 /// A see-through copy of a level material (the object menu's look: GHOST_ALPHA, a faint glow);
@@ -524,9 +542,16 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
         commands.entity(root).insert(super::editor::PlacedId(id));
         let built = &mut menu.built[b];
         bf_viewer::level_scene::spawn_object_parts(&mut commands, &built.parts, root, |part| part.material.clone());
-        // its collision into the map's (a piece with none leaves the arena as it is)
+        // its collision into the map's (a piece with none leaves the arena as it is), under an object
+        // number of its own that the map editor's selection moves and deletes it by (#622, `InArena`)
         let t = Instant::now();
-        let arena = if built.collision.is_empty() { world::arena() } else { Some(world::Arena::place(&built.collision, place.compute_matrix(), GROUND)) };
+        let arena = if built.collision.is_empty() {
+            world::arena()
+        } else {
+            let (a, object) = world::Arena::place(&built.collision, place.compute_matrix(), GROUND);
+            commands.entity(root).insert(super::editor::InArena { object, rest: place.compute_matrix() });
+            Some(a)
+        };
         let arena_ms = t.elapsed().as_secs_f32() * 1000.0;
         built.placed += 1;
         built.used = menu.clock;
@@ -601,7 +626,8 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
         }).collect());
         tool.pick = (n > 0).then_some(menu.pick);
         let at = super::testtools::aim_word(&tools);
-        let first = format!("turned {:.0} deg   {} placed on this map", menu.yaw.to_degrees(), menu.placed);
+        // (the pieces on the map now: the selection deletes some, #622)
+        let first = format!("turned {:.0} deg   {} placed on this map", menu.yaw.to_degrees(), placed.iter().count());
         let second = if !lists.scanned {
             "listing every level's scenery...".to_string()
         } else if n > 0 && menu.failed.contains(source(&lists, menu.pick).0) {

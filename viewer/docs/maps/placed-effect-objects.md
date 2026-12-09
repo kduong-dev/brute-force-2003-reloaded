@@ -40,6 +40,12 @@
     how it was checked: [scenery.md](../scenery.md) "What hangs on an object when it goes", #308.
     An object link that finds no object at all (`<parent Type="1" parent="">`: e16's
     h_1f4f877f) is taken away at its first tick, so `spawn_placed_effects` never starts it (#327).
+  * **Moved by the map editor** (#624, [editor.md](../editor.md) "What goes with a level object"; the
+    game moves none): an effect attached to a level object or sitting at its hardpoint (`parent`,
+    `holder`) has its entities put where the selection puts the object, from its placement, so its
+    next particles come from there and those already out finish where they are (they're born in the
+    world, not attached); deleted, the object takes it 1000 m under and the undo brings it back.
+    m01_a's sconce h_0b35bbce moved 4 m: its flame burns on it there, its light's lamp with it.
   * **Drawn** with the game's particle rules (the triggers' effects' shapes, count once a game
     frame, facing and LOD; the shapes are the table at 0x402a4c, where a shape-2 quad spans -1 to
     +1 of its Scale, twice the demo's own quad, and a shape-3 one stands on its particle) and

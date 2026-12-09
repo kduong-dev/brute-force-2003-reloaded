@@ -8,7 +8,10 @@ every frame, and a character standing on it is carried along. It is the shared m
 vehicles (#552): nothing in the data moves one, the test hook does (`BF_TEST_MOVE_OBJECT`, below),
 and so does the map editor's selection (#187, [editor.md](../editor.md) "The selection": play_editor_select.rs
 `Things::move_level`, a move or a turn of a level's object at a time, and a deleted one put 1000 m under
-where it was, so its undo can put it back).
+where it was, so its undo can put it back; the scenery tool's pieces since #622, `move_collision`; a
+turret with its stand, placed or the level's, since #623; what the level keeps for an object elsewhere,
+a door's own triggers, a console's use point, the lamps and effects hung on it, since #624,
+play_editor_follow.rs).
 
 * **What the game does.** It moves no type-2 game object (the hummer's class) by itself:
   FUN_001590a0 keeps object types 2 (OT_STATIC_GEOMETRY), 0x1a (OT_PLATFORM) and 0x1f
@@ -40,9 +43,15 @@ where it was, so its undo can put it back).
   floor stood on (`Tri::floor_back`: a tilt changes which faces look up), and their box. Not moved,
   the copies are the triangles themselves, so an object made movable is met as before. A map where
   nothing moves runs the queries it ran before, but for a relaxed load of the `moves` flag for each
-  static triangle a query tests (`solid`) and one for its moving pass. A liquid isn't made movable
-  (its volume is read from the static index alone: `Unmovable::Liquid`), nor an object with no
-  collision. **A broken object moves no more** (`Arena::set_broken`; one that dies and stays, with
+  static triangle a query tests (`solid`) and one for its moving pass. An object with no collision
+  isn't made movable. **A liquid** is (#625; before, `Unmovable::Liquid` refused it, its volume read
+  from the static index alone): its copies carry their liquid (`Tri::liquid`) and pass every solid
+  query by as its static faces do (`live`), and the liquid queries (`liquid_at`, `liquid_inside`,
+  `liquid_below`, and `liquid_crossing` through `liquid_at`) read the static index but for a
+  detached body and then the copies of each moving liquid whose box is over the point
+  (`Arena::liquid_tris`, `Moving::liquid`), so a moved pool is waded, sunk in, splashed and shot
+  through where it is and nowhere where it was; with nothing moving they read what they read before.
+  **A broken object moves no more** (`Arena::set_broken`; one that dies and stays, with
   no debris list, #263, still does): what it leaves behind stays where it broke, where its drawn
   remains are made (play_scenery.rs `break_scenery`, from its scenery record, which stops there
   too), and it carries nothing. In the game the remains are a new object made from the debris list
@@ -51,7 +60,17 @@ where it was, so its undo can put it back).
   #187, as `hull_triangles_except` leaves the camera's target out): the map editor's selection stands a
   level object it moves on the floor under it so, made movable or not (its parts' and its blocker's
   faces left out by their object number, the static ones and the moving copies alike; test
-  `an_object_is_no_floor_to_itself`).
+  `an_object_is_no_floor_to_itself`). It takes a list of numbers (#623): a turret and the stand it's on are
+  moved as one, and neither one's faces are the pair's floor. **What the map editor puts down** (#622) is an object of the
+  arena's too: `Arena::place` (a scenery tool's piece) and `Arena::place_turret` (a turret, a stand)
+  give its triangles a number of their own past the level's objects (`next_object`, the count of a
+  level's objects at its load, 0 on the flat floor), so it's made movable and moved as a level's
+  object is, and `Arena::take_out` takes an object's collision out for good: its bodies are left
+  out of the static index with no copy, and its copy dropped if it moved (the editor's deletion of
+  one, whose undo puts a new one in under a new number; `movable` refuses it after that). Test
+  `a_placed_piece_moves_and_goes`. A driven hummer carries none of them (`Arena::objects_within` finds
+  them in its bed, but bf_play's play_driving.rs `Car::board` carries the level's objects alone: the
+  model, listing and record of one are the editor's, so its collision would ride away alone).
 * **The model and the scenery record** (bf_play's play_moving.rs `move_placed`): the object's placed
   root moves (its parts hang under it), and so does its scenery record if it has hit points
   (play_scenery.rs `Scenery::moved`: its placement, its centre and where its last hit landed, until
@@ -99,8 +118,8 @@ where it was, so its undo can put it back).
   Vehicles 3's, #555, [play/vehicles.md](../play/vehicles.md#vehicles-3-drive-the-hummer-555)): it goes through walls, and a character in its way doesn't stop it but is pushed out
   of it, as by a door shut on him (`push_out` meets the moving copies): #553's tester saw one
   pushed ahead of a sliding hummer, ending flush at its rear (x 78.33 = 75 + 3.3), and one pushed
-  out by a 90-degree turn in place. An object with no collision or a liquid has its model moved
-  alone (said: "it has no collision" / "it's a liquid"). Once the object has broken it stays where
+  out by a 90-degree turn in place. An object with no collision has its model moved alone (said:
+  "it has no collision"); a liquid moves with its volume (#625). Once the object has broken it stays where
   it broke, its model too (said under `BF_MOVING_LOG`: "object 261 has broken: it stays where it
   broke"). Any map. Its system is added only with the hook.
 * `BF_MOVING_LOG=1`: the object found ("BF_TEST_MOVE_OBJECT: object 131 (h_e48c8f5d, type
@@ -198,7 +217,8 @@ captures, the baseline main 1405d1b.
   a frame doesn't show: not measurably worse.
 * **Unit tests** (`cargo test --lib arena::`): `a_moved_object_is_met_where_it_is`,
   `a_turned_object_is_met_in_its_new_pose`, `a_character_on_a_moving_object_is_carried`,
-  `a_broken_object_leaves_its_remains_where_it_broke` (and that a liquid isn't made movable); and
+  `a_broken_object_leaves_its_remains_where_it_broke` (until #625, also that a liquid isn't made
+  movable; now `a_moved_liquid_is_waded_where_it_is`); and
   play_moving.rs's `the_hook_reads`, `the_slide_goes_from_the_placement_to_the_end`.
 * **Nothing changes where nothing moves.** Without the hook, 120 frames of each of five maps against
   main's build 1405d1b with `BF_STATE_LOG=1` (`tools/capture_diff.py frames` and `state`): the
@@ -215,7 +235,9 @@ captures, the baseline main 1405d1b.
 * Routes: the navigation graph isn't changed by a move, so the AI's routes still go round the object
   where the level put it (its sweep and feelers meet it where it is). Vehicles 6. The same for an object
   the map editor's selection moves or deletes (#187).
-* What hangs on the object (its lamps and effects, #308) and loose pickups on it don't go with it.
+* What hangs on the object (its lamps and effects, #308) and loose pickups on it don't go with the
+  hook's move. The map editor's selection takes the lamps and effects along (#624, [editor.md](../editor.md)
+  "What goes with a level object"), not the pickups.
 * Nothing stops a moving object: the hook goes through walls, and a character in its way doesn't
   stop it either (the push-out moves him out of its way instead, "Test hooks" above).
 * A character carried along isn't turned with the object (the game's rule: x and z alone), and one

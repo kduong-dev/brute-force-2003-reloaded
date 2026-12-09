@@ -126,7 +126,12 @@
     lamps out of the world at once too (FUN_00200b70 -> FUN_000db3e0): the mission levels name
     1019 over 25 levels, each fixture's DESTROYED to a router to a destroyer to its lamp (m04_c:
     140; triggers.md "What a destroyer takes"). The demo ran those chains and left every lamp
-    lit; now each goes out as its destroyer runs (`LampsOut::put_out`).
+    lit; now each goes out as its destroyer runs (`LampsOut::put_out`). The **map editor** moves the
+    lamps hung on a level object with it (#624, [editor.md](../editor.md) "What goes with a level
+    object"; the game moves none): `LampsOut::move_lamp` puts the lamp's place in the light buffer
+    (`lamp_move`, the materials touched as for a lamp put out) and in `LampsOut::moved`, which
+    `lamp_light_at` reads for the characters; m01_a's sconce moved 4 m takes its glow on the floor and
+    the trunk with it, and a deleted one's lamp is 1000 m under with it.
   * `BF_LIGHT_LOG=1` lists every light-object (name, type, kind, pairs, colour, strength,
     direction or place), the two pairs and FUN_000dcc10's slots for each (`Level::slots`: the
     outdoor slot 0 is the bump map's light and the lava's v0), the ambients, the ones not drawn
