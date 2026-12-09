@@ -215,4 +215,8 @@ captures, the baseline main 1405d1b.
 * An instant ray's sparks and debris (play.rs `world_hit`) play where the ray met the object at the
   shot, when the ray lands a few frames on (`Projectile::wait`): on a moving object that's off its
   face by the object's move in those frames. The hole is put on the face (`Shot::struck_pose`); the
-  effect isn't.
+  effect isn't. Worse, `world_hit` looks the material up again along the ray (`ray_material` to the
+  shot's distance + 0.1 m), so once the face has moved more than 0.1 m away the ray meets nothing: the
+  hit takes material 0's row (its debris h_030b8265) and plays no hit sound. The developer's run of the
+  minigun at the receding hummer logs all 24 hits as "world material 0 ... sound none". The fix belongs
+  with the sparks: keep the material from the shot, as a bolt's sweep does, and play in the struck pose.
