@@ -246,6 +246,28 @@ pub fn terrain_bump(game: &Game, level: &Level, id: u32) -> Option<(TerrainBump,
     Some((bump, texture))
 }
 
+/// A terrain layer's colour and detail, mixed by the eye's distance (`terrain_detail`): `m`'s colour
+/// texture taken into its extension, sampled by the layer's own shader in place of the standard
+/// material's texture, with material `id`'s detail texture and constants; `m` left as it was for a
+/// material with no detail. What `spawn_level` does to each terrain layer, and the map editor's paint
+/// to the ground textures it lays on (#195, play_editor_paint.rs).
+pub fn mix_detail(game: &mut Game, images: &mut Assets<Image>, m: &mut LevelMaterial, id: u32) {
+    let Some((c20, detail)) = terrain_detail(game, id) else { return };
+    let colour = m.base.base_color_texture.take();
+    let same = game.material_texture(id) == Some(detail);
+    let detail_image = if same { colour.clone() } else {
+        let address = game.texture_address(id, detail);
+        game.texture_mips(detail).map(|mips| image_with(images, &mips, address))
+    };
+    if colour.is_some() && detail_image.is_some() {
+        m.extension.detail = c20;
+        m.extension.colour = colour;
+        m.extension.detail_texture = detail_image;
+    } else {
+        m.base.base_color_texture = colour;
+    }
+}
+
 /// Added to a terrain layer's sort distance: bevy sorts transparent meshes back to front by
 /// their origin's depth in the view plus the material's `depth_bias`, and a layer's origin is
 /// the world's (its mesh is in world coordinates). Where that origin is nearer the camera than
@@ -254,8 +276,9 @@ pub fn terrain_bump(game: &Game, level: &Level, id: u32) -> Option<(TerrainBump,
 /// layer's mask let it through, as straight-edged wedges. A layer is part of the ground, so it
 /// sorts before every other transparent thing but the sky's layers (SKY_SORT, drawn before the
 /// ground as the game draws them); the layers keep their order among themselves (+10 each, as
-/// before). Its depth-test bias stays as it was (`Lamps::layer_bias`).
-const TERRAIN_LAYER_SORT: f32 = -1.0e6;
+/// before). Its depth-test bias stays as it was (`Lamps::layer_bias`). The map editor's painted
+/// layers sort the same way (#195, play_editor_paint.rs).
+pub const TERRAIN_LAYER_SORT: f32 = -1.0e6;
 
 /// A liquid's surface, drawn as the game's two liquid material classes draw theirs (#4;
 /// src/liquid.wgsl): BF_LavaMaterial (h_f124a774: lava, sludge, toxic waste, chloride), whose two
@@ -1522,8 +1545,9 @@ fn image_with(images: &mut Assets<Image>, mips: &Mips, address: [Address; 2]) ->
 }
 
 /// A level material: its colour texture; for the cut-out types (and `cutout`) the texture's
-/// alpha, or its "alpha" texture's, cuts it out (a terrain layer's "alpha" is its blend mask).
-fn material(game: &mut Game, images: &mut Assets<Image>, materials: &mut Assets<LevelMaterial>, lamps: &Lamps,
+/// alpha, or its "alpha" texture's, cuts it out (a terrain layer's "alpha" is its blend mask). The
+/// map editor's paint makes its ground textures' with it too (#195, play_editor_paint.rs).
+pub fn material(game: &mut Game, images: &mut Assets<Image>, materials: &mut Assets<LevelMaterial>, lamps: &Lamps,
             cache: &mut HashMap<u32, Handle<LevelMaterial>>, id: u32, unlit: bool, cutout: bool) -> Handle<LevelMaterial> {
     if let Some(m) = cache.get(&id) {
         return m.clone();
@@ -1888,23 +1912,8 @@ pub fn spawn_level(commands: &mut Commands, game: &mut Game, level: &Level, mesh
                 } else {
                     m.base.base_color = terrain_tint(level);
                 }
-                // its colour and its detail, mixed by the eye's distance (`terrain_detail`):
-                // sampled by the layer's own shader in place of the standard material's texture
-                if let Some((c20, detail)) = terrain_detail(game, g.material) {
-                    let colour = m.base.base_color_texture.take();
-                    let same = game.material_texture(g.material) == Some(detail);
-                    let detail_image = if same { colour.clone() } else {
-                        let address = game.texture_address(g.material, detail);
-                        game.texture_mips(detail).map(|mips| image_with(images, &mips, address))
-                    };
-                    if colour.is_some() && detail_image.is_some() {
-                        m.extension.detail = c20;
-                        m.extension.colour = colour;
-                        m.extension.detail_texture = detail_image;
-                    } else {
-                        m.base.base_color_texture = colour;
-                    }
-                }
+                // its colour and its detail, mixed by the eye's distance (`mix_detail`)
+                mix_detail(game, images, &mut m, g.material);
                 if let Some((b, image)) = &bump {
                     m.extension.bump = *b;
                     m.extension.bump_texture = Some(image.clone());

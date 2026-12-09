@@ -1480,6 +1480,8 @@ mod invincible;
 mod editor_select;
 #[path = "play_editor_ground.rs"]
 mod editor_ground;
+#[path = "play_editor_paint.rs"]
+mod editor_paint;
 #[path = "play_gun_choice.rs"]
 mod gun_choice;
 #[path = "play_thumbs.rs"]

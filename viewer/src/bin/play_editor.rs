@@ -566,21 +566,24 @@ fn set_capture(windows: &mut Query<&mut Window, With<PrimaryWindow>>, capture: b
 /// A map starts: nothing placed, no switch or flight under way, the edit camera from before
 /// dropped (it was another map's); nothing selected and no history (play_editor_select.rs
 /// `start_map`: here, not a system of its own, which moved `OnEnter(Playing)`'s order); no ground
-/// (play_editor_ground.rs `start_map`, #194, the same way); the pointer cross made (the tools' messages show on the editor's screen's status bar,
+/// (play_editor_ground.rs `start_map`, #194, the same way) nor paint drawn (play_editor_paint.rs
+/// `start_map`, #195); the pointer cross made (the tools' messages show on the editor's screen's status bar,
 /// play_editor_screen.rs). Starting in edit mode (`--edit`, or a level switch while editing): the
 /// squad leaves at once, the edit camera behind and above the start.
 #[allow(clippy::too_many_arguments)]
 fn start_map(mut commands: Commands, mode: Res<State<EditorMode>>, mut editor: ResMut<Editor>, mut placements: ResMut<Placements>,
              mut tools: ResMut<Tools>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut hits: ResMut<AiHits>,
              mut windows: Query<&mut Window, With<PrimaryWindow>>,
-             (mut selection, mut asks, mut guns, mut ground): (ResMut<super::editor_select::Selection>, ResMut<super::editor_select::Asks>,
-                                                                ResMut<super::gun_choice::Guns>, ResMut<super::editor_ground::Ground>)) {
+             (mut selection, mut asks, mut guns, mut ground, mut painter): (ResMut<super::editor_select::Selection>, ResMut<super::editor_select::Asks>,
+                                                                             ResMut<super::gun_choice::Guns>, ResMut<super::editor_ground::Ground>,
+                                                                             ResMut<super::editor_paint::Painter>)) {
     *placements = Placements::default();
     // (the guns the editor gave the squad's slots and the NPC tool's choice are a map's, as its roster is)
     *guns = default();
     *editor = Editor { help: editor.help, ..default() };
     super::editor_select::start_map(&mut selection, &mut asks);
     super::editor_ground::start_map(&mut ground);
+    super::editor_paint::start_map(&mut painter);
     let mark = commands.spawn((PointerMark, Visibility::Hidden,
                                Node { position_type: PositionType::Absolute, width: Val::Px(0.0), height: Val::Px(0.0), ..default() })).id();
     for (left, top, width, height) in [(-MARK_HALF, -MARK_THICK * 0.5, MARK_HALF * 2.0, MARK_THICK), (-MARK_THICK * 0.5, -MARK_HALF, MARK_THICK, MARK_HALF * 2.0)] {

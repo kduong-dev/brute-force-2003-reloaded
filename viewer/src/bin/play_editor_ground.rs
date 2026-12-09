@@ -1,14 +1,17 @@
 //! The map editor's ground (#194, of the map creation epic #190): sculpt the flat test map's ground
-//! into hills, pits and slopes, with its collision. Demo tooling, not the game (which has no editor
-//! and no ground that changes): the brush, the sizes, the keys and the look are the demo's.
+//! into hills, pits and slopes, with its collision, and paint it with the levels' ground textures
+//! (#195, play_editor_paint.rs). Demo tooling, not the game (which has no editor and no ground that
+//! changes): the brush, the sizes, the keys and the look are the demo's.
 //!
 //!  - **The tool** (`KEY`, B; play_editor.rs `TOOLS`, last on the toolbar; edit mode's only, and the
-//!    flat test map's: a level's terrain isn't the editor's). Its list's rows are the brushes
-//!    (`Brush`, under "Sculpt"), its buttons the undo and the redo, the brush's radius, strength and
-//!    falloff, Set height's height, the next ground's size and spacing, a new ground and none. The
-//!    left button held in the world sculpts where the pointer meets the ground (the ring shows the
-//!    brush there, its inner ring where its falloff starts); the wheel there sets the radius, Shift +
-//!    the wheel the strength. Ctrl+Z and Ctrl+Y undo and redo with it open, as with the selection's.
+//!    flat test map's: a level's terrain isn't the editor's). Its list's rows say what the left button
+//!    does (`Mode`): the brushes (`Brush`, under "Sculpt"), Erase (under "Paint") and every level's
+//!    ground textures (under their levels, #195). Its buttons: the undo and the redo, the brush's
+//!    radius, strength and falloff, Set height's height (sculpting), the next ground's size and
+//!    spacing, a new ground and none. The left button held in the world sculpts or paints where the
+//!    pointer meets the ground (the ring shows the brush there, its inner ring where its falloff
+//!    starts); the wheel there sets the radius, Shift + the wheel the strength (sculpting's or
+//!    painting's). Ctrl+Z and Ctrl+Y undo and redo with it open, as with the selection's.
 //!  - **The ground** (`Shape`: bf_viewer's arena.rs `GroundGrid` and its heights): a square grid of
 //!    heights centred on the map's middle, one of SIZES a side, its vertices one of SPACINGS apart, at
 //!    most MAX_CELLS cells a side. The first stroke makes it, flat at the floor's height (or New
@@ -24,6 +27,15 @@
 //!    moves it toward the mean of its four neighbours, Flatten toward the height under the brush's
 //!    middle where the stroke began, Set height toward the set height over the floor, each at most the
 //!    strength. The ground stays within DEPTH_RANGE of the floor.
+//!  - **Paint** (#195, `paint`): a texture row picked, each frame the left button is held every vertex
+//!    within the radius, the edge's too, takes more of that texture at the brush's weight (the paint's
+//!    strength a second at the full weight, up to all of it) and as much less of each texture painted
+//!    after it, so what's painted shows over what was; Erase takes as much off every texture, back to
+//!    the floor's checker. The ground keeps each texture painted as a layer (`Layer`: how much of it
+//!    each vertex has), in the order they were first painted, blended over the floor's checker and
+//!    the layers before it as a level's terrain layers are over its ground by their masks
+//!    (play_editor_paint.rs draws them); a layer a stroke leaves with no paint is taken off. At most
+//!    MAX_LAYERS. Painting doesn't touch the heights: sculpting under paint keeps it.
 //!  - **Collision**: the game's own limits, as on a level's terrain (arena.rs): a body steps up
 //!    STEP_UP (0.5 m) at most, walks up a slope less steep than 65 degrees (FLOOR_NORMAL, 0x30c440)
 //!    and is held by a steeper one as by a wall, and comes down off it; the ground has the floor's
@@ -33,8 +45,9 @@
 //!    (play_grenade.rs `into_terrain`: they rise over its flight within a step). Each frame of a
 //!    stroke the triangles of the cells it changed are made again in place (`Arena::shape_ground`).
 //!  - **Undo** (the selection's history, play_editor_select.rs `Step::Ground`, #187): a stroke is a
-//!    step when it ends (`Change::Heights`: the heights it changed, before and after), and so is the
-//!    ground made, made anew or taken away (`Change::Remade`); Ctrl+Z / Ctrl+Y, the buttons or the
+//!    step when it ends (`Change::Heights`: the heights it changed, before and after; `Change::Paint`:
+//!    the layers over the vertices it painted, before and after), and so is the ground made, made anew
+//!    or taken away with its paint (`Change::Remade`); Ctrl+Z / Ctrl+Y, the buttons or the
 //!    hooks undo and redo them with the selection's steps, in one history. An undo waits for a stroke
 //!    under way to end.
 //!  - **What stands on it** (play_editor_select.rs `reseat`): as the ground under it moves, an NPC on
@@ -45,9 +58,10 @@
 //!  - **The look** (`draw_ground`): the ground is drawn in the flat floor's checkered material, its
 //!    texture laid on as the floor's (from above, 2 m squares), lit by the floor's lights through its
 //!    normals (from the heights either side of each vertex), in pieces CHUNK cells a side: a stroke
-//!    makes again only the pieces it changed. Painting it is #195's.
-//!  - **Its data** (#188 will save it): `Shape` (the grid and its heights) is plain data; the brush and
-//!    the next ground's size are the session's, the ground the map's.
+//!    makes again only the pieces it changed. Its paint is drawn over it (play_editor_paint.rs).
+//!  - **Its data** (#188 will save it): `Shape` (the grid, its heights and its layers of paint, each
+//!    naming its texture by its level and material, `PaintKey`) is plain data; the brush, what the
+//!    list's pick does and the next ground's size are the session's, the ground the map's.
 //!  - **The limit**: MAX_CELLS (256) cells a side, so 64 m at 0.25 m, 128 m at 0.5 m or 192 m at 1 m
 //!    (viewer/docs/editor.md has the frame times measured at it).
 //!
@@ -57,9 +71,13 @@
 //! `radius,<m|+|->`, `strength,<m/s|+|->`, `falloff,<0..1|next>`, `height,<m over the floor|+|->`,
 //! `size,<m|next>`, `spacing,<m|next>`, `stroke,<x0>,<z0>,<x1>,<z1>[,<secs>]` (the brush taken from
 //! (x0, z0) to (x1, z1) over `secs` s, 1 by default, as a held button takes it), `hold[,<x>,<z>][,<secs>]`
-//! (the brush held there, or at the pointer, BF_TEST_POINTER's), `undo[,<n>]`, `redo[,<n>]`.
-//! BF_TOOLS_LOG prints each edit and step; BF_GROUND_LOG each frame of a stroke (the vertices it moved)
-//! and what its arena and drawing took (ms).
+//! (the brush held there, or at the pointer, BF_TEST_POINTER's), `undo[,<n>]`, `redo[,<n>]`; and the
+//! paint's (#195): `paint,<texture>` (a texture row picked, once the list is in: `<level>:<n>`, the
+//! level's n-th layer from 0, its ground; `<level>:h_<texture or material>`; `h_<...>` alone, the first
+//! level's with it), `erase` (Erase picked). `strength` sets the strength of what's picked (sculpting's
+//! m/s or painting's share a second); `stroke` and `hold` sculpt or paint as it says.
+//! BF_TOOLS_LOG prints each edit and step; BF_GROUND_LOG each frame of a stroke (the vertices it moved
+//! or painted) and what its arena and drawing took (ms).
 
 use std::collections::VecDeque;
 use std::time::Instant;
@@ -119,8 +137,9 @@ const HEIGHT_STEP: f32 = 0.5;
 /// whole. The demo's.
 const DEPTH_RANGE: (f32, f32) = (-25.0, 50.0);
 /// A drawn piece of the ground (cells a side): a stroke makes again only the pieces it changed. 32:
-/// 1,089 vertices a piece, 64 pieces at MAX_CELLS. The demo's.
-const CHUNK: usize = 32;
+/// 1,089 vertices a piece, 64 pieces at MAX_CELLS. The demo's. The paint's layers are drawn in the
+/// same pieces (play_editor_paint.rs).
+pub(super) const CHUNK: usize = 32;
 /// The brush's ring (the edit mode's drop mark's cyan, play_editor.rs SPOT_MARK) and its inner ring
 /// (where the falloff starts), how many segments round, and how high over the ground (m). The demo's.
 const RING: Color = Color::srgb(0.3, 0.85, 1.0);
@@ -129,6 +148,18 @@ const RING_SEGMENTS: usize = 64;
 const RING_LIFT: f32 = 0.05;
 /// How long a hook's stroke or hold takes when it doesn't say (s).
 const HOOK_SECS: f32 = 1.0;
+/// The most textures one ground carries (#195): the game's levels have 1 to 5 terrain layers each
+/// (e34 has 5; bf/grounds.rs's scan of the 50 with terrain), so 8 leaves room. A ninth is refused
+/// until one's paint is all erased. The demo's: each is a pass over the ground it covers.
+const MAX_LAYERS: usize = 8;
+/// The paint's strength (#195: how much of its texture a vertex under the brush's full weight takes a
+/// second; Erase takes off as much): at the start (a second's stroke paints the middle whole), a
+/// step's factor, and its range. The demo's.
+const START_PAINT: f32 = 1.0;
+const PAINT_STEP: f32 = 1.5;
+const PAINT_RANGE: (f32, f32) = (0.1, 8.0);
+/// The list's rows before the textures: the brushes, then Erase.
+const FIRST_TEXTURE_ROW: usize = BRUSHES.len() + 1;
 
 /// A brush (the tool's list's rows, in `BRUSHES`' order).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -150,12 +181,41 @@ const BRUSHES: [(Brush, &str, &str, &str); 5] = [
     (Brush::Set, "Set height", "to the set height", "set"),
 ];
 
-/// A ground: its grid (`GroundGrid`: where it is, how many cells a side and how far apart) and its
-/// heights (m, the world's, row by row along x, `(cells + 1)^2`). Plain data, for #188's file.
+/// What the left button does, the list's pick: sculpt with `Ground::brush`, paint a ground texture or
+/// take the paint off (#195).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) enum Mode {
+    #[default]
+    Sculpt,
+    Paint(PaintKey),
+    Erase,
+}
+
+/// A ground texture (#195): the archive of the level whose terrain has it and its terrain layer's
+/// material there (bf/grounds.rs `GroundTexture`). What a painted layer names.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(super) struct PaintKey {
+    pub(super) zone: String,
+    pub(super) material: u32,
+}
+
+/// A texture painted on the ground (#195): which, and how much of it each vertex has (0 to 1, the
+/// heights' order), by which it's blended over the floor's checker and the layers before it, as a
+/// level's terrain layers are over its ground by their masks. Plain data, for #188's file.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Layer {
+    pub(super) key: PaintKey,
+    pub(super) weights: Vec<f32>,
+}
+
+/// A ground: its grid (`GroundGrid`: where it is, how many cells a side and how far apart), its
+/// heights (m, the world's, row by row along x, `(cells + 1)^2`) and its paint (#195: its layers, in
+/// the order they're drawn). Plain data, for #188's file.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Shape {
     pub(super) grid: GroundGrid,
     pub(super) heights: Vec<f32>,
+    pub(super) paint: Vec<Layer>,
 }
 
 impl Shape {
@@ -164,7 +224,7 @@ impl Shape {
     fn flat(size: f32, spacing: f32) -> Shape {
         let cells = (size / spacing).round() as u32;
         let grid = GroundGrid { origin: Vec2::splat(-size * 0.5), spacing, cells };
-        Shape { grid, heights: vec![GROUND; grid.side() * grid.side()] }
+        Shape { grid, heights: vec![GROUND; grid.side() * grid.side()], paint: vec![] }
     }
 }
 
@@ -175,9 +235,10 @@ fn height_of(shape: Option<&Shape>, x: f32, z: f32) -> f32 {
 }
 
 /// A box of a ground's vertices, (i, j) from and to (both in).
-type Span = ((usize, usize), (usize, usize));
+pub(super) type Span = ((usize, usize), (usize, usize));
 
-/// The heights of the vertices in `span` of a grid `side` vertices a side, row by row along x.
+/// The heights (or a layer's weights) of the vertices in `span` of a grid `side` vertices a side, row
+/// by row along x.
 fn cut(heights: &[f32], side: usize, (lo, hi): Span) -> Vec<f32> {
     (lo.1..=hi.1).flat_map(|j| heights[j * side + lo.0..=j * side + hi.0].iter().copied()).collect()
 }
@@ -191,7 +252,7 @@ fn paste(heights: &mut [f32], side: usize, (lo, hi): Span, values: &[f32]) {
 }
 
 /// The box holding both.
-fn join(a: Option<Span>, b: Span) -> Span {
+pub(super) fn join(a: Option<Span>, b: Span) -> Span {
     match a {
         Some((lo, hi)) => ((lo.0.min(b.0 .0), lo.1.min(b.0 .1)), (hi.0.max(b.1 .0), hi.1.max(b.1 .1))),
         None => b,
@@ -199,11 +260,14 @@ fn join(a: Option<Span>, b: Span) -> Span {
 }
 
 /// A change of the ground, a step of the selection's history (play_editor_select.rs `Step::Ground`):
-/// a stroke's heights over the vertices of `span` (`cut`'s order) before and after, or the ground
-/// made, made anew or taken away.
+/// a stroke's heights over the vertices of `span` (`cut`'s order) before and after; a paint stroke's
+/// layers before and after (#195: each the ground's layers then, in their order, with their weights
+/// over `span`; a layer the stroke began is in `after` alone, one it left with no paint in `before`
+/// alone); or the ground made, made anew or taken away.
 #[derive(Clone, Debug)]
 pub(super) enum Change {
     Heights { grid: GroundGrid, span: Span, before: Vec<f32>, after: Vec<f32> },
+    Paint { grid: GroundGrid, span: Span, before: Vec<(PaintKey, Vec<f32>)>, after: Vec<(PaintKey, Vec<f32>)> },
     Remade { before: Option<Shape>, after: Option<Shape> },
 }
 
@@ -212,6 +276,7 @@ impl Change {
     pub(super) fn word(&self) -> &'static str {
         match self {
             Change::Heights { .. } => "sculpting",
+            Change::Paint { .. } => "painting",
             Change::Remade { after: None, .. } => "ground's removal",
             Change::Remade { .. } => "new ground",
         }
@@ -227,11 +292,19 @@ enum Driver {
     Path { from: Option<Vec2>, to: Option<Vec2>, secs: f32, t: f32 },
 }
 
-/// A stroke under way: the heights as they were when it began (its step's before), the vertices it
-/// has changed, Flatten's height (the ground's under the brush's middle as it began), what drives it,
-/// and how many frames it has had.
+/// What a stroke changes as it was when it began (its step's before): the heights (sculpting) or the
+/// layers (painting and erasing, #195).
+enum Was {
+    Heights(Vec<f32>),
+    Layers(Vec<Layer>),
+}
+
+/// A stroke under way: what it changes as it was when it began, what it does (the pick as it began:
+/// sculpting, a texture painted, the paint erased), the vertices it has changed, Flatten's height (the
+/// ground's under the brush's middle as it began), what drives it, and how many frames it has had.
 struct Stroke {
-    before: Vec<f32>,
+    was: Was,
+    mode: Mode,
     span: Option<Span>,
     level: Option<f32>,
     by: Driver,
@@ -265,6 +338,11 @@ enum Op {
     Stroke { from: Option<Vec2>, to: Option<Vec2>, secs: f32 },
     Undo(usize),
     Redo(usize),
+    /// a texture picked (#195): by a hook's words (`Painter::find`, once the list is in), or a row's
+    Paint(String),
+    Texture(PaintKey),
+    /// Erase picked
+    Erase,
 }
 
 impl Op {
@@ -299,17 +377,19 @@ impl Op {
             },
             "undo" => vec![Op::Undo(count())],
             "redo" => vec![Op::Redo(count())],
+            "paint" => args.first().map(|a| Op::Paint(a.trim().to_string())).into_iter().collect(),
+            "erase" => vec![Op::Erase],
             _ => vec![],
         };
         if ops.is_empty() {
-            println!("test tools: BF_EDITOR_GROUND: {word} {args:?}? (new, remove, brush, radius, strength, falloff, height, size, spacing, stroke, hold, undo, redo)");
+            println!("test tools: BF_EDITOR_GROUND: {word} {args:?}? (new, remove, brush, radius, strength, falloff, height, size, spacing, stroke, hold, undo, redo, paint, erase)");
         }
         ops
     }
 }
 
-/// The ground tool's state: the ground (the map's), the brush and the next ground's size (the
-/// session's), and what's under way.
+/// The ground tool's state: the ground (the map's), the brush, what the list's pick does and the next
+/// ground's size (the session's), and what's under way.
 #[derive(Resource)]
 pub(super) struct Ground {
     /// the ground as edited (None: none made)
@@ -320,6 +400,13 @@ pub(super) struct Ground {
     /// the vertices changed since (`settled` has the rest), or the whole ground made anew
     dirty: Option<Span>,
     remade: bool,
+    /// the vertices whose paint changed since the drawing last had it and in which layers (`Painted`),
+    /// and whether its layers did (one added or taken off: every painted piece is drawn again), #195
+    painted: Option<Painted>,
+    relayered: bool,
+    /// what the left button does (the list's pick), and the paint's strength (a share a second, #195)
+    mode: Mode,
+    paint: f32,
     /// the brush: which, its radius (m), strength (m/s), falloff (a place in FALLOFFS) and Set height's
     /// height over the floor (m)
     brush: Brush,
@@ -344,9 +431,9 @@ pub(super) struct Ground {
 
 impl Default for Ground {
     fn default() -> Self {
-        Ground { shape: None, settled: None, dirty: None, remade: false, brush: Brush::Raise, radius: START_RADIUS, strength: START_STRENGTH,
-                 falloff: START_FALLOFF, height: START_HEIGHT, size: START_SIZE, spacing: START_SPACING, stroke: None, queue: VecDeque::new(),
-                 at: None, chunks: vec![], plane_mesh: None }
+        Ground { shape: None, settled: None, dirty: None, remade: false, painted: None, relayered: false, mode: Mode::Sculpt, paint: START_PAINT,
+                 brush: Brush::Raise, radius: START_RADIUS, strength: START_STRENGTH, falloff: START_FALLOFF, height: START_HEIGHT, size: START_SIZE,
+                 spacing: START_SPACING, stroke: None, queue: VecDeque::new(), at: None, chunks: vec![], plane_mesh: None }
     }
 }
 
@@ -367,6 +454,44 @@ impl Ground {
         self.dirty = Some(join(self.dirty, span));
     }
 
+    /// The ground as edited (None: none made), for the paint's drawing (play_editor_paint.rs, #195).
+    pub(super) fn shape(&self) -> Option<&Shape> {
+        self.shape.as_ref()
+    }
+
+    /// What of the paint's drawing has to be made again since it last had the ground (#195,
+    /// play_editor_paint.rs `draw_paint`; `draw_ground` settles it after): all of it (the ground made
+    /// anew, a layer added or taken off), every layer's pieces round the vertices whose heights changed
+    /// (and whose paint did, the same frame), the changed layers' pieces round the vertices whose paint
+    /// alone changed, or nothing.
+    pub(super) fn redraw(&self) -> Redraw {
+        if self.remade || self.relayered {
+            return Redraw::All;
+        }
+        match (self.dirty, self.painted) {
+            (None, None) => Redraw::Nothing,
+            (Some(a), b) => Redraw::Heights(b.map_or(a, |b| join(Some(a), b.span))),
+            (None, Some(b)) => Redraw::Paint(b),
+        }
+    }
+
+    /// The paint of `layers` (a bit each) changed over `span`.
+    fn repaint(&mut self, span: Span, layers: u64) {
+        self.painted = Some(Painted::join(self.painted, span, layers));
+    }
+
+    /// The ground textures wanted (#195): the one picked and the layers' (play_editor_paint.rs loads
+    /// what each is drawn from), and whether the textures' list is (a hook's pick waiting for it).
+    pub(super) fn wanted(&self) -> (Vec<&PaintKey>, bool) {
+        let mut keys: Vec<&PaintKey> = self.shape.iter().flat_map(|s| s.paint.iter().map(|l| &l.key)).collect();
+        if let Mode::Paint(k) = &self.mode {
+            if !keys.contains(&k) {
+                keys.insert(0, k);
+            }
+        }
+        (keys, self.queue.iter().any(|op| matches!(op, Op::Paint(_))))
+    }
+
     /// An undo (`forward` false) or a redo of `change` (play_editor_select.rs `undo`, `redo`): the
     /// heights it changed put back as they were before or after it, or the ground it made, made
     /// anew or took away put back as it was. Why not, if the ground it sculpted isn't there.
@@ -376,6 +501,25 @@ impl Ground {
                 let shape = self.shape.as_mut().filter(|s| s.grid == *grid).ok_or("the ground it sculpted isn't there")?;
                 paste(&mut shape.heights, grid.side(), *span, if forward { after } else { before });
                 self.touch(*span);
+            }
+            Change::Paint { grid, span, before, after } => {
+                let shape = self.shape.as_mut().filter(|s| s.grid == *grid).ok_or("the ground it painted isn't there")?;
+                let side = grid.side();
+                // (the layers as they were before or after it, in that order: each one there kept, its
+                // weights over the span put back; one it began or ended made again with no paint
+                // elsewhere, which it had none of; one not in the list taken off, as it had no paint)
+                let mut old = std::mem::take(&mut shape.paint);
+                let keys: Vec<PaintKey> = old.iter().map(|l| l.key.clone()).collect();
+                for (key, values) in if forward { after } else { before } {
+                    let mut layer = match old.iter().position(|l| l.key == *key) {
+                        Some(i) => old.remove(i),
+                        None => Layer { key: key.clone(), weights: vec![0.0; side * side] },
+                    };
+                    paste(&mut layer.weights, side, *span, values);
+                    shape.paint.push(layer);
+                }
+                self.relayered |= !shape.paint.iter().map(|l| &l.key).eq(keys.iter());
+                self.repaint(*span, u64::MAX);
             }
             Change::Remade { before, after } => {
                 self.shape = if forward { after.clone() } else { before.clone() };
@@ -407,38 +551,75 @@ impl Ground {
         }).collect()
     }
 
-    /// The arena, the drawing and what stands on it have the ground as it is (`draw_ground`).
+    /// The arena, the drawing and what stands on it have the ground as it is (`draw_ground`), its
+    /// paint's drawing too (#195).
     fn settle(&mut self) {
         match (self.remade, self.dirty, self.shape.as_ref(), self.settled.as_mut()) {
+            // (the paint alone changed: `settled` is for the heights)
+            (false, None, ..) => {}
             (false, Some(span), Some(s), Some(old)) if old.grid == s.grid => paste(&mut old.heights, s.grid.side(), span, &cut(&s.heights, s.grid.side(), span)),
             _ => self.settled = self.shape.clone(),
         }
-        (self.dirty, self.remade) = (None, false);
+        (self.dirty, self.remade, self.painted, self.relayered) = (None, false, None, false);
     }
 }
 
-/// A map starts: no ground (the last map's went with it, its drawing too), nothing under way; the
-/// brush and the next ground's size stay (the session's). Called by play_editor.rs `start_map`.
+/// What of the paint's drawing has to be made again (`Ground::redraw`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Redraw {
+    Nothing,
+    All,
+    /// every layer's pieces round these vertices, whose heights changed
+    Heights(Span),
+    /// these layers' pieces round these vertices, whose paint alone changed
+    Paint(Painted),
+}
+
+/// What paint changed (a frame of the paint brush, `paint`; an undo or a redo): the box of vertices,
+/// and in which layers, a bit each (layer k's `1 << k`; MAX_LAYERS of them fit).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Painted {
+    pub(super) span: Span,
+    pub(super) layers: u64,
+}
+
+impl Painted {
+    /// What `to` changed and the paint of `layers` over `span` too.
+    fn join(to: Option<Painted>, span: Span, layers: u64) -> Painted {
+        match to {
+            Some(p) => Painted { span: join(Some(p.span), span), layers: p.layers | layers },
+            None => Painted { span, layers },
+        }
+    }
+}
+
+/// A map starts: no ground (the last map's went with it, its drawing and its paint's too), nothing
+/// under way; the brush, what the pick does and the next ground's size stay (the session's). Called by
+/// play_editor.rs `start_map`.
 pub(super) fn start_map(ground: &mut Ground) {
     let g = std::mem::take(ground);
-    *ground = Ground { brush: g.brush, radius: g.radius, strength: g.strength, falloff: g.falloff, height: g.height, size: g.size, spacing: g.spacing, ..default() };
+    *ground = Ground { brush: g.brush, radius: g.radius, strength: g.strength, falloff: g.falloff, height: g.height, size: g.size, spacing: g.spacing,
+                       mode: g.mode, paint: g.paint, ..default() };
 }
 
 /// The ground's schedule: after the selection's (`SelectUpdate`, whose undo and redo change the ground
 /// too) and before `PostUpdate`, outside `Update` for the same reason as the selection's (a system
-/// added there moves the order of unrelated ones: play_editor_select.rs `SelectUpdate`). Its tool, then
-/// what stands on the ground kept on it (`reseat`), then the arena and the drawing.
+/// added there moves the order of unrelated ones: play_editor_select.rs `SelectUpdate`). The paint's
+/// textures (play_editor_paint.rs, #195), its tool, then what stands on the ground kept on it
+/// (`reseat`), then the paint's drawing, the arena and the ground's drawing (which settles them).
 #[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct GroundUpdate;
 
 /// The ground's systems, in `GroundUpdate`, each frame of a test session (they do nothing until the
-/// tool is used).
+/// tool is used), the paint's among them (play_editor_paint.rs `plugin`, its state).
 pub fn plugin(app: &mut App) {
     app.init_schedule(GroundUpdate);
     app.world_mut().resource_mut::<MainScheduleOrder>().insert_after(super::editor_select::SelectUpdate, GroundUpdate);
+    super::editor_paint::plugin(app);
     app.init_resource::<Ground>()
-        .add_systems(GroundUpdate, (ground_tool.run_if(super::testtools::active), super::editor_select::reseat_system().run_if(super::testtools::active),
-                                    draw_ground.run_if(super::testtools::active)).chain());
+        .add_systems(GroundUpdate, (super::editor_paint::textures.run_if(super::testtools::active), ground_tool.run_if(super::testtools::active),
+                                    super::editor_select::reseat_system().run_if(super::testtools::active),
+                                    super::editor_paint::draw_paint.run_if(super::testtools::active), draw_ground.run_if(super::testtools::active)).chain());
 }
 
 /// The input the tool reads.
@@ -470,12 +651,13 @@ impl Say<'_> {
 
 /// The ground tool each frame (see the module's notes). Out of edit mode a stroke ends and the hooks
 /// are passed over. Else: the hooks, the panel's row and buttons and the wheel made into edits, done in
-/// turn; where the brush is; a click in the world starts a stroke, a frame of the brush each frame the
-/// button is held (or a hook's stroke goes on), its end a step; the panel's list, note and buttons;
-/// and the brush's rings.
+/// turn (a hook's texture waiting for the textures' list, #195); where the brush is; a click in the
+/// world starts a stroke, a frame of the brush each frame the button is held (or a hook's stroke goes
+/// on), its end a step; the panel's list, note and buttons; and the brush's rings.
 #[allow(clippy::too_many_arguments)]
 fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, tools: Res<Tools>, mut seam: ResMut<ToolLists>, mut status: ResMut<UsePanel>,
-               player: Res<Player>, time: Res<Time>, input: ToolInput, (test, current): (Option<Res<TestMap>>, Res<CurrentMap>), mut gizmos: Gizmos) {
+               player: Res<Player>, time: Res<Time>, input: ToolInput,
+               (test, current, painter): (Option<Res<TestMap>>, Res<CurrentMap>, Res<super::editor_paint::Painter>), mut gizmos: Gizmos) {
     let g = &mut *ground;
     let mut say = Say { player: &player, status: &mut status, log: std::env::var("BF_TOOLS_LOG").is_ok() };
     let hooks: Vec<Hook> = input.script.now.iter().filter(|h| matches!(h, Hook::EditorGround(..))).cloned().collect();
@@ -495,12 +677,13 @@ fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, tools: Re
         }
     }
     let open = tools.panel == Panel::Ground;
-    // the panel's requests: a row picks its brush, a button does its edit
+    // the panel's requests: a row picks what the button does (a brush, Erase, a texture), a button does
+    // its edit (the buttons as they were shown, `options`)
     let (want, press) = seam.of(Panel::Ground).take();
-    if let Some(b) = want.and_then(|a| BRUSHES.get(a.row())) {
-        g.queue.push_back(Op::Brush(b.0));
+    if let Some(r) = want.map(|a| a.row()) {
+        g.queue.extend(row_op(r, &painter));
     }
-    g.queue.extend(press.and_then(button_op));
+    g.queue.extend(press.and_then(|b| options(g, &sel).into_iter().nth(b)).map(|o| o.1));
     // the wheel over the world (the screen takes it over a panel): the radius, with Shift the strength
     let shift = input.keys.pressed(KeyCode::ShiftLeft) || input.keys.pressed(KeyCode::ShiftRight);
     let wheel = input.scroll.delta.y;
@@ -512,11 +695,15 @@ fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, tools: Re
         if g.stroke.is_some() && matches!(op, Op::New(..) | Op::Remove | Op::Stroke { .. } | Op::Undo(_) | Op::Redo(_)) {
             break;
         }
+        // (a hook's texture by its words waits for the list, and what's after it with it)
+        if matches!(op, Op::Paint(_)) && !painter.scanned() {
+            break;
+        }
         g.queue.pop_front();
         if say.log {
             println!("t {:.2}: ground: edit {op:?}", player.sim_time);
         }
-        apply(op, g, &mut sel, floor, &mut say);
+        apply(op, g, &mut sel, floor, &painter, &mut say);
     }
     // where the brush is: a hook's stroke's place, else where the pointer (with none, the crosshair)
     // meets the ground
@@ -547,17 +734,40 @@ fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, tools: Re
     if let (Some(s), Some(shape)) = (g.stroke.as_mut(), g.shape.as_mut()) {
         s.frames += 1;
         if let Some(at) = g.at.filter(|_| dt > 0.0) {
-            let goal = match g.brush {
-                Brush::Flatten => *s.level.get_or_insert(height_of(Some(shape), at.x, at.z)),
-                _ => GROUND + g.height,
+            let falloff = FALLOFFS[g.falloff];
+            let (span, what) = match &s.mode {
+                Mode::Sculpt => {
+                    let goal = match g.brush {
+                        Brush::Flatten => *s.level.get_or_insert(height_of(Some(shape), at.x, at.z)),
+                        _ => GROUND + g.height,
+                    };
+                    let rule = Rule { brush: g.brush, radius: g.radius, strength: g.strength * dt, falloff, goal };
+                    let span = brush(shape, at.xz(), &rule);
+                    if let Some(span) = span {
+                        g.dirty = Some(join(g.dirty, span));
+                    }
+                    (span, format!("{:?}", g.brush))
+                }
+                // (the layer of the texture the stroke paints: there since it began)
+                mode => {
+                    let layer = match mode {
+                        Mode::Paint(key) => shape.paint.iter().position(|l| l.key == *key),
+                        _ => None,
+                    };
+                    let rule = PaintRule { layer, radius: g.radius, amount: g.paint * dt, falloff };
+                    let done = if matches!(mode, Mode::Paint(_)) && layer.is_none() { None } else { paint(shape, at.xz(), &rule) };
+                    let span = done.map(|d| d.span);
+                    if let Some(d) = done {
+                        g.painted = Some(Painted::join(g.painted, d.span, d.layers));
+                    }
+                    (span, layer.map_or("Erase".to_string(), |l| format!("paint layer {l}")))
+                }
             };
-            let rule = Rule { brush: g.brush, radius: g.radius, strength: g.strength * dt, falloff: FALLOFFS[g.falloff], goal };
-            if let Some(span) = brush(shape, at.xz(), &rule) {
+            if let Some(span) = span {
                 s.span = Some(join(s.span, span));
-                g.dirty = Some(join(g.dirty, span));
                 if std::env::var("BF_GROUND_LOG").is_ok() {
                     let n = (span.1 .0 - span.0 .0 + 1) * (span.1 .1 - span.0 .1 + 1);
-                    println!("t {:.2}: ground: {:?} at {:.2}: {n} vertices from {:?} to {:?}", player.sim_time, g.brush, at, span.0, span.1);
+                    println!("t {:.2}: ground: {what} at {:.2}: {n} vertices from {:?} to {:?}", player.sim_time, at, span.0, span.1);
                 }
             }
         }
@@ -572,7 +782,7 @@ fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, tools: Re
     if done {
         end_stroke(g, &mut sel, &mut say);
     }
-    publish(g, &sel, &mut seam, floor);
+    publish(g, &sel, &mut seam, floor, &painter);
     // the rings: the brush's and its falloff's inner one, on the ground
     if let Some(at) = g.at.filter(|_| floor && (open || g.stroke.is_some())) {
         ring(&mut gizmos, at, g.radius, g.shape.as_ref(), RING);
@@ -594,11 +804,13 @@ fn ground_hit(origin: Vec3, dir: Vec3) -> Option<Vec3> {
     Some(origin + dir * t)
 }
 
-/// The edit of option button `b` (`buttons`' order).
-fn button_op(b: usize) -> Option<Op> {
-    [Op::Undo(1), Op::Redo(1), Op::Radius(Amount::Less), Op::Radius(Amount::More), Op::Strength(Amount::Less), Op::Strength(Amount::More),
-     Op::Falloff(None), Op::Height(Amount::Less), Op::Height(Amount::More), Op::Size(None), Op::Spacing(None), Op::New(None, None), Op::Remove]
-        .get(b).cloned()
+/// The edit of the list's row `r` (`rows`' order): a brush, Erase, or a texture (once the list is in).
+fn row_op(r: usize, painter: &super::editor_paint::Painter) -> Option<Op> {
+    match r {
+        r if r < BRUSHES.len() => Some(Op::Brush(BRUSHES[r].0)),
+        r if r < FIRST_TEXTURE_ROW => Some(Op::Erase),
+        r => painter.key(r - FIRST_TEXTURE_ROW).map(Op::Texture),
+    }
 }
 
 /// The falloff's button's words: long enough to take a row of its own (play_editor_screen.rs `wide`),
@@ -607,48 +819,83 @@ fn falloff_words(f: f32) -> String {
     if f <= 0.0 { "Falloff: none, a hard rim".into() } else { format!("Falloff: the outer {:.0}% of the radius", f * 100.0) }
 }
 
-/// The option buttons (play_editor_screen.rs `ToolButton`), two to a row but the falloff's: undo and
-/// redo (lit while there's a step to take, the selection's history's), the radius and the strength a
-/// step down and up, the falloff (the next), Set height's height a step down and up (lit with Set
-/// height the brush), the next ground's size and spacing (the next of each), a new ground and none.
-fn buttons(g: &Ground, sel: &Selection) -> Vec<ToolButton> {
-    let b = |text: String, on: bool| ToolButton { text, on };
+/// The option buttons (play_editor_screen.rs `ToolButton`) and the edit each does, two to a row but the
+/// falloff's: undo and redo (lit while there's a step to take, the selection's history's), the radius
+/// and the strength (sculpting's or painting's) a step down and up, the falloff (the next), sculpting's
+/// Set height's height a step down and up (lit with Set height the brush), the next ground's size and
+/// spacing (the next of each), a new ground and none.
+fn options(g: &Ground, sel: &Selection) -> Vec<(ToolButton, Op)> {
+    let b = |text: String, on: bool, op: Op| (ToolButton { text, on }, op);
     let set = g.brush == Brush::Set;
-    vec![b("Undo (Ctrl+Z)".into(), sel.can_undo()), b("Redo (Ctrl+Y)".into(), sel.can_redo()),
-         b("Radius -".into(), false), b("Radius +".into(), false), b("Strength -".into(), false), b("Strength +".into(), false),
-         b(falloff_words(FALLOFFS[g.falloff]), false), b("Set height -".into(), set), b("Set height +".into(), set),
-         b(format!("Size {} m", SIZES[g.size]), false), b(format!("Spacing {} m", SPACINGS[g.spacing]), false),
-         b("New ground".into(), false), b("Remove ground".into(), false)]
+    let mut out = vec![b("Undo (Ctrl+Z)".into(), sel.can_undo(), Op::Undo(1)), b("Redo (Ctrl+Y)".into(), sel.can_redo(), Op::Redo(1)),
+                       b("Radius -".into(), false, Op::Radius(Amount::Less)), b("Radius +".into(), false, Op::Radius(Amount::More)),
+                       b("Strength -".into(), false, Op::Strength(Amount::Less)), b("Strength +".into(), false, Op::Strength(Amount::More)),
+                       b(falloff_words(FALLOFFS[g.falloff]), false, Op::Falloff(None))];
+    if g.mode == Mode::Sculpt {
+        out.extend([b("Set height -".into(), set, Op::Height(Amount::Less)), b("Set height +".into(), set, Op::Height(Amount::More))]);
+    }
+    out.extend([b(format!("Size {} m", SIZES[g.size]), false, Op::Size(None)), b(format!("Spacing {} m", SPACINGS[g.spacing]), false, Op::Spacing(None)),
+                b("New ground".into(), false, Op::New(None, None)), b("Remove ground".into(), false, Op::Remove)]);
+    out
 }
 
-/// The tool's panel: its list (the brushes), its pick (the brush), its buttons and its note (the
-/// brush's settings; the ground's size and spacing, or the next one's).
-fn publish(g: &Ground, sel: &Selection, seam: &mut ToolLists, floor: bool) {
+/// The list's rows: the brushes (under "Sculpt"), Erase (under "Paint") and, once the list is in, every
+/// level's ground textures under their levels (play_editor_paint.rs `Painter::rows`, #195).
+fn rows(painter: &super::editor_paint::Painter) -> Vec<ListRow> {
+    let brushes = BRUSHES.iter().map(|b| ListRow { label: b.1.into(), category: "Sculpt".into(), detail: b.2.into(), keys: b.3.into(), ..default() });
+    let erase = ListRow { label: "Erase".into(), category: "Paint".into(), detail: "back to the floor".into(), keys: "erase paint".into(), ..default() };
+    brushes.chain([erase]).chain(painter.rows()).collect()
+}
+
+/// The tool's panel: its list (`rows`), its pick (the brush, Erase or the texture), its buttons and its
+/// note (the brush's settings, sculpting's or painting's; the ground's size and spacing, or the next
+/// one's; how many textures it has, and what's loading).
+fn publish(g: &Ground, sel: &Selection, seam: &mut ToolLists, floor: bool, painter: &super::editor_paint::Painter) {
     let list = seam.of(Panel::Ground);
-    list.rows_of("ground:sculpt", BRUSHES.len(), || BRUSHES.iter().map(|b| ListRow {
-        label: b.1.into(), category: "Sculpt".into(), detail: b.2.into(), keys: b.3.into(), ..default()
-    }).collect());
-    list.pick = BRUSHES.iter().position(|b| b.0 == g.brush);
+    let n = FIRST_TEXTURE_ROW + painter.count();
+    list.rows_of("ground", n, || rows(painter));
+    // (a hook's row waits for the textures' list while it comes in)
+    list.partial = !painter.scanned();
+    list.pick = match &g.mode {
+        Mode::Sculpt => BRUSHES.iter().position(|b| b.0 == g.brush),
+        Mode::Erase => Some(BRUSHES.len()),
+        Mode::Paint(key) => painter.entry_of(key).map(|e| FIRST_TEXTURE_ROW + e),
+    };
     let next = format!("{} m at {} m", SIZES[g.size], SPACINGS[g.spacing]);
-    let mut note = format!("{}: radius {:.1} m, {:.2} m/s, falloff {:.0}%", BRUSHES[list.pick.unwrap_or(0)].1, g.radius, g.strength,
-                           FALLOFFS[g.falloff] * 100.0);
-    if g.brush == Brush::Set {
-        note += &format!(", to {:+.1} m", g.height);
-    }
+    let how = format!("radius {:.1} m, falloff {:.0}%", g.radius, FALLOFFS[g.falloff] * 100.0);
+    let mut note = match &g.mode {
+        Mode::Sculpt => {
+            let mut n = format!("{}: {how}, {:.2} m/s", BRUSHES.iter().find(|b| b.0 == g.brush).map_or("", |b| b.1), g.strength);
+            if g.brush == Brush::Set {
+                n += &format!(", to {:+.1} m", g.height);
+            }
+            n
+        }
+        Mode::Erase => format!("Erase: {how}, {:.2} a second", g.paint),
+        Mode::Paint(key) => format!("Paint {} h_{:08x}: {how}, {:.2} a second", key.zone, painter.texture_of(key).unwrap_or(key.material), g.paint),
+    };
     note += "\n";
     note += &match (&g.shape, floor) {
         (_, false) => "The ground tool works on the flat test map only".into(),
         (None, true) => format!("No ground yet: a stroke makes one {next}"),
         (Some(s), true) => {
             let now = format!("{} m at {} m", s.grid.spacing * s.grid.cells as f32, s.grid.spacing);
-            if now == next { format!("Ground {now} ({} cells a side)", s.grid.cells) } else { format!("Ground {now}; New ground: {next}") }
+            let painted = match s.paint.len() {
+                0 => String::new(),
+                1 => ", 1 texture".into(),
+                k => format!(", {k} textures"),
+            };
+            if now == next { format!("Ground {now} ({} cells a side{painted})", s.grid.cells) } else { format!("Ground {now}{painted}; New ground: {next}") }
         }
     };
-    list.show(buttons(g, sel), note);
+    if let Some(w) = painter.status(&g.mode) {
+        note += &format!("\n{w}");
+    }
+    list.show(options(g, sel).into_iter().map(|o| o.0).collect(), note);
 }
 
 /// Does an edit (see `Op`) and says what it did; a ground made, made anew or taken away is a step.
-fn apply(op: Op, g: &mut Ground, sel: &mut Selection, floor: bool, say: &mut Say) {
+fn apply(op: Op, g: &mut Ground, sel: &mut Selection, floor: bool, painter: &super::editor_paint::Painter, say: &mut Say) {
     let only = "The ground tool works on the flat test map only";
     let step = |at: f32, by: f32, a: Amount, (lo, hi): (f32, f32)| match a {
         Amount::Less => (at / by).clamp(lo, hi),
@@ -687,18 +934,36 @@ fn apply(op: Op, g: &mut Ground, sel: &mut Selection, floor: bool, say: &mut Say
             None => say.say("No ground to take away".into()),
         },
         Op::Brush(b) => {
-            g.brush = b;
+            (g.brush, g.mode) = (b, Mode::Sculpt);
             let name = BRUSHES.iter().find(|x| x.0 == b).map_or("", |x| x.1);
             say.say(format!("Brush: {name}"));
+        }
+        Op::Erase => {
+            g.mode = Mode::Erase;
+            say.say("Erase: the paint taken off, back to the floor".into());
+        }
+        Op::Paint(words) => match painter.find(&words) {
+            Some(key) => apply(Op::Texture(key), g, sel, floor, painter, say),
+            None => say.say(format!("No ground texture {words}")),
+        },
+        Op::Texture(key) => {
+            say.say(format!("Paint: {} h_{:08x} ({})", key.zone, painter.texture_of(&key).unwrap_or(key.material), painter.describe(&key)));
+            g.mode = Mode::Paint(key);
         }
         Op::Radius(a) => {
             g.radius = step(g.radius, RADIUS_STEP, a, RADIUS_RANGE);
             say.say(format!("Brush radius {:.1} m", g.radius));
         }
-        Op::Strength(a) => {
-            g.strength = step(g.strength, STRENGTH_STEP, a, STRENGTH_RANGE);
-            say.say(format!("Brush strength {:.2} m/s", g.strength));
-        }
+        Op::Strength(a) => match g.mode {
+            Mode::Sculpt => {
+                g.strength = step(g.strength, STRENGTH_STEP, a, STRENGTH_RANGE);
+                say.say(format!("Brush strength {:.2} m/s", g.strength));
+            }
+            _ => {
+                g.paint = step(g.paint, PAINT_STEP, a, PAINT_RANGE);
+                say.say(format!("Paint strength {:.2} a second", g.paint));
+            }
+        },
         Op::Falloff(v) => {
             g.falloff = match v {
                 None => (g.falloff + 1) % FALLOFFS.len(),
@@ -757,7 +1022,8 @@ fn make(g: &mut Ground, sel: &mut Selection, say: &mut Say) {
 }
 
 /// A stroke begins (a click in the world, a hook), on the flat test map only: with no ground yet, one
-/// is made first (a step of its own), if the brush is on it.
+/// is made first (a step of its own), if the brush is on it. A paint stroke of a texture the ground
+/// hasn't got yet adds its layer, with no paint, after the others (#195): refused past MAX_LAYERS.
 fn start_stroke(g: &mut Ground, sel: &mut Selection, by: Driver, floor: bool, say: &mut Say) {
     if !floor {
         return say.say("The ground tool works on the flat test map only".into());
@@ -773,23 +1039,66 @@ fn start_stroke(g: &mut Ground, sel: &mut Selection, by: Driver, floor: bool, sa
         }
         make(g, sel, say);
     }
-    let Some(shape) = g.shape.as_ref() else { return };
-    g.stroke = Some(Stroke { before: shape.heights.clone(), span: None, level: None, by, frames: 0 });
+    let Some(shape) = g.shape.as_mut() else { return };
+    let was = match &g.mode {
+        Mode::Sculpt => Was::Heights(shape.heights.clone()),
+        Mode::Erase => Was::Layers(shape.paint.clone()),
+        Mode::Paint(key) => {
+            let was = shape.paint.clone();
+            if !shape.paint.iter().any(|l| l.key == *key) {
+                if shape.paint.len() >= MAX_LAYERS {
+                    return say.say(format!("{MAX_LAYERS} textures on the ground at most: erase one's paint to paint another"));
+                }
+                shape.paint.push(Layer { key: key.clone(), weights: vec![0.0; shape.heights.len()] });
+                g.relayered = true;
+            }
+            Was::Layers(was)
+        }
+    };
+    g.stroke = Some(Stroke { was, mode: g.mode.clone(), span: None, level: None, by, frames: 0 });
 }
 
 /// The stroke under way ends: the vertices it changed, before and after, a step (none if it changed
-/// none).
+/// none). A paint stroke first takes off the layers it left with no paint (#195).
 fn end_stroke(g: &mut Ground, sel: &mut Selection, say: &mut Say) {
     let Some(s) = g.stroke.take() else { return };
-    let (Some(span), Some(shape)) = (s.span, g.shape.as_ref()) else { return };
+    let Some(shape) = g.shape.as_mut() else { return };
     let side = shape.grid.side();
-    let (before, after) = (cut(&s.before, side, span), cut(&shape.heights, side, span));
-    if before == after {
-        return;
+    match s.was {
+        Was::Heights(was) => {
+            let Some(span) = s.span else { return };
+            let (before, after) = (cut(&was, side, span), cut(&shape.heights, side, span));
+            if before == after {
+                return;
+            }
+            let (lo, hi) = after.iter().fold((f32::MAX, f32::MIN), |(lo, hi), &h| (lo.min(h), hi.max(h)));
+            sel.record_ground(Change::Heights { grid: shape.grid, span, before, after });
+            say.say(format!("Sculpted: {} frames, the ground there now {:+.2} to {:+.2} m ({})", s.frames, lo - GROUND, hi - GROUND, sel.depth()));
+        }
+        Was::Layers(was) => {
+            let (relayered, step) = paint_step(shape, &was, s.span);
+            g.relayered |= relayered;
+            let Some(step) = step else { return };
+            let k = shape.paint.len();
+            sel.record_ground(step);
+            let what = if matches!(s.mode, Mode::Erase) { "Erased" } else { "Painted" };
+            say.say(format!("{what}: {} frames, {k} texture{} on the ground ({})", s.frames, if k == 1 { "" } else { "s" }, sel.depth()));
+        }
     }
-    let (lo, hi) = after.iter().fold((f32::MAX, f32::MIN), |(lo, hi), &h| (lo.min(h), hi.max(h)));
-    sel.record_ground(Change::Heights { grid: shape.grid, span, before, after });
-    say.say(format!("Sculpted: {} frames, the ground there now {:+.2} to {:+.2} m ({})", s.frames, lo - GROUND, hi - GROUND, sel.depth()));
+}
+
+/// A paint stroke's end (#195): the layers it left with no paint taken off (and whether any were), and
+/// its step (`Change::Paint`: the layers as they were, `was`, and as they are, over the vertices it
+/// painted, `span`), None if it changed nothing.
+fn paint_step(shape: &mut Shape, was: &[Layer], span: Option<Span>) -> (bool, Option<Change>) {
+    let n = shape.paint.len();
+    shape.paint.retain(|l| l.weights.iter().any(|&w| w > 0.0));
+    let relayered = shape.paint.len() != n;
+    let Some(span) = span else { return (relayered, None) };
+    let side = shape.grid.side();
+    let layers = |ls: &[Layer]| ls.iter().map(|l| (l.key.clone(), cut(&l.weights, side, span))).collect::<Vec<_>>();
+    let (before, after) = (layers(was), layers(&shape.paint));
+    (relayered, (before != after).then_some(Change::Paint { grid: shape.grid, span, before, after }))
 }
 
 /// What a frame of the brush does: which brush, its radius (m), how far it moves the ground at its
@@ -863,6 +1172,63 @@ fn brush(shape: &mut Shape, at: Vec2, rule: &Rule) -> Option<Span> {
     span
 }
 
+/// What a frame of the paint brush does (#195): the layer it paints (None: it erases), its radius (m),
+/// how much it paints at its full weight this frame (the paint's strength times the frame's time) and
+/// its falloff (`FALLOFFS`).
+struct PaintRule {
+    layer: Option<usize>,
+    radius: f32,
+    amount: f32,
+    falloff: f32,
+}
+
+/// A frame of the paint brush `rule` at `at` (x, z) on `shape` (see the module's notes): every vertex
+/// within its radius, the edge's too, takes `amount` at its weight (`weight`) more of the layer it
+/// paints, all of it at most, and as much less of each layer after that one, none at least, so what's
+/// painted shows over what was (the layers are blended in their order); Erase takes as much off every
+/// layer. The box of vertices it changed and the layers it changed, if any.
+fn paint(shape: &mut Shape, at: Vec2, rule: &PaintRule) -> Option<Painted> {
+    let grid = shape.grid;
+    let (n, side) = (grid.cells as usize, grid.side());
+    let index = |x: f32| x / grid.spacing;
+    let (fx, fz) = (index(at.x - grid.origin.x), index(at.y - grid.origin.y));
+    let reach = index(rule.radius);
+    let range = |f: f32| ((f - reach).floor().max(0.0) as usize, (f + reach).ceil().clamp(0.0, n as f32) as usize);
+    let ((i0, i1), (j0, j1)) = (range(fx), range(fz));
+    if i0 > i1 || j0 > j1 || shape.paint.is_empty() {
+        return None;
+    }
+    let (mut span, mut layers): (Option<Span>, u64) = (None, 0);
+    for j in j0..=j1 {
+        for i in i0..=i1 {
+            let p = grid.point(i, j, 0.0);
+            let w = weight(Vec2::new(p.x, p.z).distance(at), rule.radius, rule.falloff) * rule.amount;
+            if w <= 0.0 {
+                continue;
+            }
+            let k = j * side + i;
+            let mut changed = false;
+            for (l, layer) in shape.paint.iter_mut().enumerate() {
+                let a = layer.weights[k];
+                let new = match rule.layer {
+                    Some(t) if l == t => (a + w).min(1.0),
+                    Some(t) if l < t => continue,
+                    _ => (a - w).max(0.0),
+                };
+                if new != a {
+                    layer.weights[k] = new;
+                    layers |= 1u64.checked_shl(l as u32).unwrap_or(0);
+                    changed = true;
+                }
+            }
+            if changed {
+                span = Some(join(span, ((i, j), (i, j))));
+            }
+        }
+    }
+    span.map(|span| Painted { span, layers })
+}
+
 /// A ring of `radius` m round `at` on the ground (`height_of`, RING_LIFT over it), in `color`.
 fn ring(gizmos: &mut Gizmos, at: Vec3, radius: f32, shape: Option<&Shape>, color: Color) {
     let points = (0..=RING_SEGMENTS).map(|k| {
@@ -874,13 +1240,13 @@ fn ring(gizmos: &mut Gizmos, at: Vec3, radius: f32, shape: Option<&Shape>, color
 }
 
 /// The drawn pieces of a grid (see CHUNK): each one's place, in pieces from its least corner.
-fn chunks_of(grid: &GroundGrid) -> Vec<(usize, usize)> {
+pub(super) fn chunks_of(grid: &GroundGrid) -> Vec<(usize, usize)> {
     let k = (grid.cells as usize).div_ceil(CHUNK);
     (0..k).flat_map(|cj| (0..k).map(move |ci| (ci, cj))).collect()
 }
 
 /// The vertices of piece `c` (its box: CHUNK cells a side from `c` times CHUNK, cut to the grid).
-fn chunk_span(grid: &GroundGrid, c: (usize, usize)) -> Span {
+pub(super) fn chunk_span(grid: &GroundGrid, c: (usize, usize)) -> Span {
     let n = grid.cells as usize;
     let lo = (c.0 * CHUNK, c.1 * CHUNK);
     (lo, ((lo.0 + CHUNK).min(n), (lo.1 + CHUNK).min(n)))
@@ -895,7 +1261,7 @@ fn floor_uv(x: f32, z: f32) -> [f32; 2] {
 /// Piece `c`'s mesh data from `shape`: its vertices' places (the world's), their normals (the slope
 /// between the heights either side of each, the floor's height past the edge) and their texture
 /// coordinates (`floor_uv`), and its box (for the view's culling).
-fn chunk_attributes(shape: &Shape, c: (usize, usize)) -> (Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<[f32; 2]>, Aabb) {
+pub(super) fn chunk_attributes(shape: &Shape, c: (usize, usize)) -> (Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<[f32; 2]>, Aabb) {
     let grid = &shape.grid;
     let (side, n) = (grid.side(), grid.cells as usize);
     let ((i0, j0), (i1, j1)) = chunk_span(grid, c);
@@ -976,7 +1342,11 @@ fn holed_plane(grid: &GroundGrid) -> Mesh {
 fn draw_ground(mut commands: Commands, mut ground: ResMut<Ground>, floor: Option<Res<FloorParts>>, mut meshes: ResMut<Assets<Mesh>>,
                mut parts: Query<(&mut Mesh3d, &mut Visibility)>, places: Query<&Transform>, mut boxes: Query<&mut Aabb>, player: Res<Player>) {
     let g = &mut *ground;
+    // (the paint alone changed: its drawing has it, `settle` says so)
     if !g.changed() {
+        if g.painted.is_some() || g.relayered {
+            g.settle();
+        }
         return;
     }
     let started = Instant::now();
@@ -1223,6 +1593,134 @@ mod tests {
         assert_eq!(Op::read("hold", &a(&["1", "2"])), [Op::Stroke { from: Some(Vec2::new(1.0, 2.0)), to: None, secs: HOOK_SECS }]);
         assert_eq!(Op::read("undo", &a(&["2"])), [Op::Undo(2)]);
         assert!(Op::read("dig", &[]).is_empty() && Op::read("stroke", &a(&["1"])).is_empty());
+        assert_eq!(Op::read("paint", &a(&["e34:2"])), [Op::Paint("e34:2".into())]);
+        assert_eq!(Op::read("erase", &[]), [Op::Erase]);
+        assert!(Op::read("paint", &[]).is_empty());
+    }
+
+    /// Texture `m` of e34's key.
+    fn key(m: u32) -> PaintKey {
+        PaintKey { zone: "e34".into(), material: m }
+    }
+
+    /// A ground 16 m at 0.5 m with a layer of each of these textures, no paint, and its middle vertex.
+    fn with_layers(keys: &[u32]) -> (Shape, usize) {
+        let mut s = Shape::flat(16.0, 0.5);
+        s.paint = keys.iter().map(|&m| Layer { key: key(m), weights: vec![0.0; s.heights.len()] }).collect();
+        let mid = 16 * s.grid.side() + 16;
+        (s, mid)
+    }
+
+    /// Whether two weights are the same but for rounding.
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-6
+    }
+
+    /// The paint brush: the texture it paints rises at its weight, all of it at most, the layers after
+    /// it fall as much, none at least, those before it stay; nothing changes past its radius; Erase
+    /// takes off every layer; the edge's vertices are painted; a ground with no layers takes nothing.
+    #[test]
+    fn the_paint_brush_paints_over_what_was() {
+        let (mut s, mid) = with_layers(&[1, 2, 3]);
+        for l in &mut s.paint {
+            l.weights[mid] = 0.5;
+        }
+        let rule = |layer, amount| PaintRule { layer, radius: 2.0, amount, falloff: 0.0 };
+        let Painted { span, layers } = paint(&mut s, Vec2::ZERO, &rule(Some(1), 0.3)).expect("painted");
+        assert_eq!(layers, 0b110);
+        let at = |s: &Shape, k: usize| s.paint.iter().map(|l| l.weights[k]).collect::<Vec<_>>();
+        let w = at(&s, mid);
+        assert!(close(w[0], 0.5) && close(w[1], 0.8) && close(w[2], 0.2), "{w:?}");
+        assert!(span.0 .0 <= 16 && span.1 .0 >= 16 && span.0 .0 >= 12 && span.1 .0 <= 20, "{span:?}");
+        // (3 m off: untouched)
+        assert_eq!(at(&s, mid + 6), [0.0, 0.0, 0.0]);
+        paint(&mut s, Vec2::ZERO, &rule(Some(1), 0.5));
+        let w = at(&s, mid);
+        assert!(close(w[0], 0.5) && w[1] == 1.0 && w[2] == 0.0, "{w:?}");
+        // (the last layer has none left there: Erase changes the first two)
+        assert_eq!(paint(&mut s, Vec2::ZERO, &rule(None, 0.25)).map(|p| p.layers), Some(0b011));
+        let w = at(&s, mid);
+        assert!(close(w[0], 0.25) && close(w[1], 0.75) && w[2] == 0.0, "{w:?}");
+        let (mut s, _) = with_layers(&[1]);
+        paint(&mut s, Vec2::new(-8.0, 0.0), &rule(Some(0), 1.0)).expect("painted");
+        assert_eq!(s.paint[0].weights[16 * s.grid.side()], 1.0);
+        assert!(paint(&mut Shape::flat(16.0, 0.5), Vec2::ZERO, &rule(None, 1.0)).is_none());
+    }
+
+    /// A paint stroke's step: a layer it began is in its after alone, one it left with no paint is taken
+    /// off and is in its before alone; undone and redone, the layers come back in their order with their
+    /// paint, and the drawing is told the layers changed; a stroke that changed nothing is no step.
+    #[test]
+    fn a_paint_stroke_is_undone_and_redone() {
+        // (texture 1 painted at the middle; a stroke paints texture 2 over it, a layer it begins)
+        let (mut s, mid) = with_layers(&[1]);
+        s.paint[0].weights[mid] = 0.5;
+        let mut g = Ground { shape: Some(s), ..default() };
+        let s = g.shape.as_mut().unwrap();
+        let was = s.paint.clone();
+        s.paint.push(Layer { key: key(2), weights: vec![0.0; s.heights.len()] });
+        let span = paint(s, Vec2::ZERO, &PaintRule { layer: Some(1), radius: 1.0, amount: 1.0, falloff: 0.0 }).map(|p| p.span);
+        let (relayered, step) = paint_step(s, &was, span);
+        let step = step.expect("a step");
+        assert!(!relayered && s.paint.len() == 2 && s.paint[1].weights[mid] == 1.0);
+        let painted = s.paint.clone();
+        g.apply(&step, false).unwrap();
+        assert_eq!(g.shape.as_ref().unwrap().paint, was);
+        assert!(g.relayered && g.painted.is_some());
+        g.apply(&step, true).unwrap();
+        assert_eq!(g.shape.as_ref().unwrap().paint, painted);
+        // (a stroke erases it all: both layers left with no paint are taken off)
+        let s = g.shape.as_mut().unwrap();
+        let was = s.paint.clone();
+        let span = paint(s, Vec2::ZERO, &PaintRule { layer: None, radius: 1.0, amount: 1.0, falloff: 0.0 }).map(|p| p.span);
+        let (relayered, step) = paint_step(s, &was, span);
+        assert!(relayered && s.paint.is_empty());
+        let step = step.expect("a step");
+        g.relayered = false;
+        g.apply(&step, false).unwrap();
+        assert_eq!(g.shape.as_ref().unwrap().paint, painted);
+        assert!(g.relayered);
+        g.apply(&step, true).unwrap();
+        assert!(g.shape.as_ref().unwrap().paint.is_empty());
+        // (nothing painted: a layer begun and not painted is taken off, no step)
+        let s = g.shape.as_mut().unwrap();
+        s.paint.push(Layer { key: key(3), weights: vec![0.0; s.heights.len()] });
+        let (relayered, step) = paint_step(s, &[], None);
+        assert!(relayered && step.is_none() && s.paint.is_empty());
+        // (another ground's step is refused)
+        g.shape = Some(Shape::flat(32.0, 0.5));
+        assert!(g.apply(&step_of(&painted), false).is_err());
+    }
+
+    /// A paint step over the whole of a 16 m ground at 0.5 m, from no layers to `layers`.
+    fn step_of(layers: &[Layer]) -> Change {
+        let grid = Shape::flat(16.0, 0.5).grid;
+        let span = ((0, 0), (32, 32));
+        Change::Paint { grid, span, before: vec![], after: layers.iter().map(|l| (l.key.clone(), l.weights.clone())).collect() }
+    }
+
+    /// The buttons follow the pick, each the edit shown at its place: sculpting's with Set height's two,
+    /// painting's and erasing's without; the rows are the brushes, Erase, then the textures.
+    #[test]
+    fn the_buttons_and_rows_follow_the_pick() {
+        let sel = Selection::default();
+        let mut g = Ground::default();
+        let sculpt = options(&g, &sel);
+        assert_eq!(sculpt.len(), 13);
+        assert_eq!(sculpt[7].1, Op::Height(Amount::Less));
+        assert_eq!(sculpt[12].1, Op::Remove);
+        g.mode = Mode::Erase;
+        let erase = options(&g, &sel);
+        assert_eq!(erase.len(), 11);
+        assert_eq!(erase[7].1, Op::Size(None));
+        assert!(erase.iter().all(|o| !o.0.text.starts_with("Set height")));
+        let painter = super::super::editor_paint::Painter::default();
+        assert_eq!(row_op(0, &painter), Some(Op::Brush(Brush::Raise)));
+        assert_eq!(row_op(BRUSHES.len(), &painter), Some(Op::Erase));
+        assert_eq!(row_op(FIRST_TEXTURE_ROW, &painter), None);
+        let r = rows(&painter);
+        assert_eq!(r.len(), FIRST_TEXTURE_ROW);
+        assert_eq!((r[BRUSHES.len()].label.as_str(), r[BRUSHES.len()].category.as_str()), ("Erase", "Paint"));
     }
 
     /// Every size has a spacing within MAX_CELLS, and the first ground's is one.
