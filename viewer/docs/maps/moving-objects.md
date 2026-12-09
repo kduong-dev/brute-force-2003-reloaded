@@ -5,7 +5,10 @@
 A placed object can move while the game runs, with everything solid about it: its collision, its
 level blocker (`<blocker object-instance>`) and the faces shots meet are where its model is drawn,
 every frame, and a character standing on it is carried along. It is the shared machinery of the
-vehicles (#552): nothing in the data moves one, the test hook does (`BF_TEST_MOVE_OBJECT`, below).
+vehicles (#552): nothing in the data moves one, the test hook does (`BF_TEST_MOVE_OBJECT`, below),
+and so does the map editor's selection (#187, [editor.md](../editor.md) "The selection": play_editor_select.rs
+`Things::move_level`, a move or a turn of a level's object at a time, and a deleted one put 1000 m under
+where it was, so its undo can put it back).
 
 * **What the game does.** It moves no type-2 game object (the hummer's class) by itself:
   FUN_001590a0 keeps object types 2 (OT_STATIC_GEOMETRY), 0x1a (OT_PLATFORM) and 0x1f
@@ -206,7 +209,8 @@ captures, the baseline main 1405d1b.
 ### Not done
 
 * Routes: the navigation graph isn't changed by a move, so the AI's routes still go round the object
-  where the level put it (its sweep and feelers meet it where it is). Vehicles 6.
+  where the level put it (its sweep and feelers meet it where it is). Vehicles 6. The same for an object
+  the map editor's selection moves or deletes (#187).
 * What hangs on the object (its lamps and effects, #308) and loose pickups on it don't go with it.
 * Nothing stops a moving object: the hook goes through walls, and a character in its way doesn't
   stop it either (the push-out moves him out of its way instead, "Test hooks" above).

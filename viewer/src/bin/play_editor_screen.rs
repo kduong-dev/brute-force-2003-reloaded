@@ -77,7 +77,7 @@
 //!
 //! Test hooks (play_testtools.rs `read_hooks`, timed as the tools' are; edit mode only), each as the
 //! click it stands for, sounds and all: BF_EDITOR_TOOL=<s>,<tool> (a click on that tool's entry if it
-//! isn't open: `scenery`, `objects`, `npcs`, `squad`, `sky`, `music`, `level`, `gallery`; `none`: on
+//! isn't open: `scenery`, `objects`, `npcs`, `squad`, `sky`, `music`, `level`, `gallery`, `select`; `none`: on
 //! the open one's, which closes it), BF_EDITOR_SEARCH=<s>,<text> (the search box's text, no keys
 //! needed), BF_EDITOR_ROW=<s>,<n> (a click on the n-th row of the filtered list from 0, once the list
 //! is in: a list still coming in, `ToolList::partial`, is waited for), BF_EDITOR_OPTION=<s>,<n> (the
@@ -167,6 +167,9 @@ pub(super) struct ToolList {
     /// the rows are still coming in (the sky's and the music's lists grow as the levels' skies and
     /// banks are listed): a row a hook asks for waits for the rest (BF_EDITOR_ROW)
     pub(super) partial: bool,
+    /// the tool reads the list's keys itself (Up / Down, Page Up / Down): the screen leaves them to
+    /// it (the selection's, #187, whose arrows move the thing selected)
+    pub(super) own_keys: bool,
     /// the row asked for, and the button pressed: the tool takes them (`take`)
     want: Option<Ask>,
     press: Option<usize>,
@@ -185,6 +188,15 @@ impl ToolList {
             self.source = source.to_string();
             self.stamp = STAMPS.fetch_add(1, Ordering::Relaxed);
         }
+    }
+
+    /// Publishes `rows` as list `source` whatever it was: a list whose rows change in place (the map
+    /// editor's selection's, #187: a thing moved, deleted or put back). The view keeps its search,
+    /// folds and scroll (`View::refresh`).
+    pub(super) fn rows_anew(&mut self, source: &str, rows: Vec<ListRow>) {
+        self.rows = rows;
+        self.source = source.to_string();
+        self.stamp = STAMPS.fetch_add(1, Ordering::Relaxed);
     }
 
     /// The screen's requests, taken: the row asked for and the button pressed.
@@ -267,8 +279,8 @@ const NOTE_LINES: usize = 3;
 const BUTTONS_A_ROW: usize = 2;
 const BUTTON_H: f32 = 20.0;
 const GAP: f32 = 4.0;
-/// The most option buttons a tool has (the squad's five; room for more).
-const MAX_BUTTONS: usize = 8;
+/// The most option buttons a tool has (the selection's twelve, #187).
+const MAX_BUTTONS: usize = 12;
 /// The scroll bar's width (px; the demo's: the game's listboxes have only arrows).
 const BAR_W: f32 = 6.0;
 /// The shortest the scroll bar's thumb gets (px; the demo's).
@@ -914,6 +926,14 @@ fn cut(text: &str, record: &Record, width: f32) -> String {
     format!("{}...", out.trim_end())
 }
 
+/// A line of a tool panel's notes cut to the panel's width (BODY10 in the browser's body, as
+/// `wrap` lays the notes out) with "..." where it's cut: a tool whose notes are one line each (the
+/// selection's, play_editor_select.rs) keeps each to its line, so a long name doesn't push the
+/// last of the NOTE_LINES out.
+pub(super) fn note_line(text: &str) -> String {
+    fit(text, &fonts::BODY10, BROWSER_W - 2.0 * PAD)
+}
+
 /// `text`'s lines wrapped at their spaces to `width` px in `record`, at most `most` of them: a word
 /// wider than the width is cut (`fit`), and a last line with more after it ends in "..." (`cut`).
 fn wrap(text: &str, record: &Record, width: f32, most: usize) -> Vec<String> {
@@ -1209,7 +1229,7 @@ fn screen_input(mut screen: ResMut<EditorScreen>, mut lists: ResMut<ToolLists>, 
             }
             None => {
                 if let Some(at) = hook_click {
-                    println!("test tools: BF_EDITOR_CLICK at {at}: not on the screen (a click in the world is BF_TEST_PLACE's)");
+                    println!("test tools: BF_EDITOR_CLICK at {at}: not on the screen (a click in the world is BF_TEST_PLACE's, or BF_EDITOR_EDIT's select,pointer)");
                 }
             }
         }
@@ -1274,7 +1294,7 @@ fn screen_input(mut screen: ResMut<EditorScreen>, mut lists: ResMut<ToolLists>, 
                         None => println!("test tools: BF_EDITOR_TOOL={name}: open already"),
                     }
                 }
-                None => println!("test tools: BF_EDITOR_TOOL: no tool {name} (scenery, objects, npcs, squad, sky, music, level, gallery, none)"),
+                None => println!("test tools: BF_EDITOR_TOOL: no tool {name} (scenery, objects, npcs, squad, sky, music, level, gallery, select, none)"),
             },
             Hook::EditorSearch(text) => match tools.panel {
                 Panel::None => println!("test tools: BF_EDITOR_SEARCH: no tool open"),
@@ -1366,7 +1386,7 @@ fn screen_input(mut screen: ResMut<EditorScreen>, mut lists: ResMut<ToolLists>, 
     if tools.panel != Panel::None && !typing.0 {
         let p = tools.panel;
         let slots = screen.layout.browser.as_ref().map_or(1, |b| b.slots);
-        let has = lists.0.get(&p).is_some_and(|l| !l.rows.is_empty());
+        let has = lists.0.get(&p).is_some_and(|l| !l.rows.is_empty() && !l.own_keys);
         if input.keys.clear_just_pressed(KeyCode::Slash) {
             typing.0 = true;
         }
@@ -1848,7 +1868,15 @@ fn play(commands: &mut Commands, s: &mut Sounds, id: u32, t: f32) {
     }
 }
 
-/// The status bar's hints for the open tool: its mouse and keys (the demo's words).
+/// The room the status bar's right part has (a message, else the open tool's `hints`) in a window
+/// `width` px wide (px): from past the pointer's place to the right margin. Longer is cut (`fit`).
+fn status_room(width: f32) -> f32 {
+    width - (width / 3.0 * 2.0 - 80.0) - MARGIN
+}
+
+/// The status bar's hints for the open tool: its mouse and keys (the demo's words; as many as fit,
+/// `status_room`: with none open the wheel's speed is the help's to say, with the selection's the
+/// click and the undo, which its panel's notes and buttons show).
 fn hints(panel: Panel) -> &'static str {
     match panel {
         Panel::Scenery | Panel::Objects => "click: place   wheel: turn   Shift+wheel: distance   Esc: close",
@@ -1858,7 +1886,8 @@ fn hints(panel: Panel) -> &'static str {
         Panel::Music => "a row: play it   Left / Right: banks   Esc: close",
         Panel::Levels => "a row, then its button: load it   Esc: close",
         Panel::Gallery => "a row: that page   Esc: close",
-        Panel::None => "right button: look   WASD: fly   wheel: speed   F5: play   H: help",
+        Panel::Select => "drag: move (Shift: up / down)   R: turn   Del: delete   Esc: close",
+        Panel::None => "click: select   right button: look   WASD: fly   F5: play   H: help",
     }
 }
 
@@ -2235,7 +2264,7 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
         Some((m, _)) => (m.clone(), rgba(BRIGHT)),
         None => (hints(panel).to_string(), rgba(GREY)),
     };
-    write(&mut ui.texts, n.status[2], &fit(&right, &fonts::BODY12, size.x - (third * 2.0 - 80.0) - MARGIN), size.x - MARGIN, y, colour, Across::Right);
+    write(&mut ui.texts, n.status[2], &fit(&right, &fonts::BODY12, status_room(size.x)), size.x - MARGIN, y, colour, Across::Right);
     // the pictures of the lines past the window, asked for after the shown ones' (#521): a page more
     if let (Some(v), Shown::Tool) = (view, shown) {
         let ahead = if grid_on { COLUMNS * 4 } else { slots };
@@ -2307,13 +2336,14 @@ mod tests {
     #[test]
     fn the_hit_boxes() {
         let l = layout(Vec2::new(1280.0, 720.0), Shown::Tool, &[false; 3]);
-        assert_eq!(l.entries.len(), super::super::editor::TOOLS.len() + 2);
+        let n = super::super::editor::TOOLS.len();
+        assert_eq!(l.entries.len(), n + 2);
         // (each tool's box starts where the last ended, at the toolbar's top)
-        for w in l.entries[..8].windows(2) {
+        for w in l.entries[..n].windows(2) {
             assert_eq!(w[0].max.x, w[1].min.x);
         }
         assert_eq!(l.entries[0].min, Vec2::new(MARGIN, 0.0));
-        assert!((l.entries[9].max.x - (1280.0 - MARGIN)).abs() < 1e-3, "Help ends at the right margin");
+        assert!((l.entries[n + 1].max.x - (1280.0 - MARGIN)).abs() < 1e-3, "Help ends at the right margin");
         let mid = |r: Rect| (r.min + r.max) * 0.5;
         for (k, r) in l.entries.iter().enumerate() {
             assert_eq!(hit(mid(*r), &l), Some(Hit::Entry(k)));
@@ -2351,7 +2381,7 @@ mod tests {
         assert_eq!(hit(Vec2::new(800.0, 600.0), &gallery), None);
         assert_eq!(hit(mid(b.list), &gallery), Some(Hit::Slot(((mid(b.list).y - b.list.min.y) / ROW_H) as usize)));
         // the toolbar's middle: between the tools and Play
-        assert!(l.middle.min.x > l.entries[7].max.x && l.middle.max.x < l.entries[8].min.x && l.middle.width() > 400.0, "{:?}", l.middle);
+        assert!(l.middle.min.x > l.entries[n - 1].max.x && l.middle.max.x < l.entries[n].min.x && l.middle.width() > 400.0, "{:?}", l.middle);
         // the help: no search box, no buttons, more rows
         let help = layout(Vec2::new(1280.0, 720.0), Shown::Help, &[]);
         let h = help.browser.as_ref().expect("help");
@@ -2624,6 +2654,16 @@ mod tests {
         assert!(cut.ends_with("...") && r.measure(&cut) <= 150.0, "{cut}");
     }
 
+    /// Each tool's hints, and those with none open, fit the status bar at 1280 x 720 whole (#187's
+    /// first ones were cut).
+    #[test]
+    fn the_hints_fit() {
+        let room = status_room(1280.0);
+        let long: Vec<(Panel, f32)> = super::super::editor::TOOLS.iter().map(|t| t.panel).chain([Panel::None])
+            .map(|p| (p, fonts::BODY12.measure(hints(p)))).filter(|(_, w)| *w > room).collect();
+        assert!(long.is_empty(), "{long:?} px, of {room}");
+    }
+
     /// The tools the hook names: a registry tool's name, any case, a plural's s optional; none closes.
     #[test]
     fn tools_by_name() {
@@ -2634,6 +2674,7 @@ mod tests {
         assert_eq!(tool_named("NPCs"), Some(Panel::Npcs));
         assert_eq!(tool_named("levels"), Some(Panel::Levels));
         assert_eq!(tool_named("gallery"), Some(Panel::Gallery));
+        assert_eq!(tool_named("Select"), Some(Panel::Select));
         assert_eq!(tool_named("none"), Some(Panel::None));
         assert_eq!(tool_named("lights"), None);
     }
@@ -2659,6 +2700,12 @@ mod tests {
         });
         assert_eq!(made, 2);
         assert!(list.stamp != first);
+        // (a list whose rows change in place is published each time it's given: #187's)
+        let second = list.stamp;
+        list.rows_anew("select", vec![row("e", "")]);
+        let third = list.stamp;
+        list.rows_anew("select", vec![row("e", "")]);
+        assert!(third != second && list.stamp != third && list.rows.len() == 1);
     }
 
     /// The key gate: while the search box has the keyboard, the frame's readers see no key (WASD, a

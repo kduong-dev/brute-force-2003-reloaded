@@ -993,6 +993,12 @@ pub struct Placed {
     pub name: u32,
 }
 
+/// A level object's root entity (`spawn_level`): its place in `Level::objects`, the number the
+/// arena gives its collision (`Tri::object`). What bf_play's map editor selects a level's own
+/// object by (play_editor_select.rs, #187). The test tools' things have none.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LevelObject(pub u32);
+
 /// A drawn part of a placed turret (#475): the name of the model part it belongs to (`WeaponPart::
 /// name`), the part a joint of the turret's poses. The turret's parts are placed through their
 /// joint chains at rest, each in the object's frame (not under the part it hangs from, as the
@@ -1964,7 +1970,7 @@ pub fn spawn_level(commands: &mut Commands, game: &mut Game, level: &Level, mesh
     // pickup of the multiplayer maps is one, sdm_e34's 54)
     let templates = level.spawn_templates();
     let pickup = |tag: u32| tag == h("inventory-object") || tag == h("weapon-object");
-    for o in &level.objects {
+    for (index, o) in level.objects.iter().enumerate() {
         let Some(arch) = o.archetype else { continue };
         let template = templates.contains(&o.name);
         if template && !pickup(o.tag) {
@@ -2002,7 +2008,7 @@ pub fn spawn_level(commands: &mut Commands, game: &mut Game, level: &Level, mesh
             }
         }
         let e = commands.spawn((Transform::from_matrix(o.transform), Visibility::default(), Name::new(format!("h_{:08x}", o.kind)),
-                                Placed { tag: o.tag, kind: o.kind, name: o.name })).id();
+                                Placed { tag: o.tag, kind: o.kind, name: o.name }, LevelObject(index as u32))).id();
         if template {
             commands.entity(e).insert((SpawnTemplate, Visibility::Hidden));
         }

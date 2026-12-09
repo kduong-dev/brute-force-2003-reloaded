@@ -28,6 +28,7 @@
 //!
 //! Not done: moving and deleting placed pieces (#187), saving a layout (#188).
 
+use std::collections::HashSet;
 use std::sync::{mpsc::Receiver, Mutex};
 use std::time::Instant;
 
@@ -55,9 +56,10 @@ struct LevelPieces {
 struct Scan(Vec<(String, String, Result<Vec<Piece>, String>)>, f32);
 
 /// The session's list (kept across level switches): the levels with static scenery and the
-/// menu's entries (a level and its piece, by index) in order; the scan while it runs.
+/// menu's entries (a level and its piece, by index) in order; the scan while it runs. The map
+/// editor's selection reads it for its rows' pictures (`piece_thumb`, #187).
 #[derive(Resource, Default)]
-struct Lists {
+pub(super) struct Lists {
     levels: Vec<LevelPieces>,
     entries: Vec<(usize, usize)>,
     scan: Option<Mutex<Receiver<Scan>>>,
@@ -95,17 +97,21 @@ enum Where {
     At(Vec2, f32),
 }
 
-/// A placement waiting for its piece to be built: the entry, where, its turn (rad).
+/// A placement waiting for its piece to be built: the entry, where, its turn (rad), and the number
+/// the map editor's selection gave it (#187: one it makes again keeps its own, a paste takes the one
+/// it reserved; None: the next).
 struct Pending {
     entry: usize,
     at: Where,
     yaw: f32,
+    id: Option<u32>,
 }
 
 /// The menu on this map (`start_map` makes it anew): the entry picked and its turn, the
-/// see-through copy, the hooks waiting for the list, the placements waiting for their piece, the
-/// archive loading and the one held, the pieces built, the map's lamps, a clock for the pieces'
-/// use, and how many pieces are placed.
+/// see-through copy, the hooks waiting for the list, the selection's pieces to make waiting for it
+/// (#187), the placements waiting for their piece, the archive loading and the one held, the archives
+/// that couldn't be loaded (not asked for again on this map: #185's review), the pieces built, the
+/// map's lamps, a clock for the pieces' use, and how many pieces are placed.
 #[derive(Resource, Default)]
 struct Menu {
     pick: usize,
@@ -113,7 +119,9 @@ struct Menu {
     ghost: Option<(Entity, usize)>,
     want_pick: Option<(String, f32)>,
     want_place: Vec<(Option<String>, Option<(Vec2, f32, f32)>)>,
+    remakes: Vec<super::editor_select::Remake>,
     pending: Vec<Pending>,
+    failed: HashSet<String>,
     loading: Option<(String, Mutex<Receiver<ArchiveLoad>>)>,
     held: Option<Held>,
     built: Vec<Built>,
@@ -207,6 +215,14 @@ fn source(lists: &Lists, entry: usize) -> (&str, &Piece) {
     (if piece.common { "common" } else { lists.levels[l].zone.as_str() }, piece)
 }
 
+/// The picture of a placed piece's row in the map editor's selection (#187, play_editor_select.rs):
+/// the tool's row's for the piece of level `zone` built from `archetype` (its thumbnail by the archive
+/// it's built from, `source`); none before the list is in.
+pub(super) fn piece_thumb(lists: &Lists, zone: &str, archetype: u32) -> super::thumbs::Thumb {
+    let entry = lists.entries.iter().position(|&(l, p)| lists.levels[l].zone == zone && lists.levels[l].pieces[p].archetype == archetype);
+    entry.map_or_else(Default::default, |e| super::thumbs::Thumb::Scenery { archive: source(lists, e).0.to_string(), archetype })
+}
+
 /// A see-through copy of a level material (the object menu's look: GHOST_ALPHA, a faint glow);
 /// an additive one (a glow shell) is see-through already.
 fn see_through(materials: &mut Assets<LevelMaterial>, m: &Handle<LevelMaterial>) -> Handle<LevelMaterial> {
@@ -237,15 +253,17 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
                 script: Res<Script>, mut status: ResMut<UsePanel>,
                 (mut lists, mut menu, mut text, mut seam): (ResMut<Lists>, ResMut<Menu>, ResMut<SceneryText>, ResMut<super::editor_screen::ToolLists>),
                 (mut ghosts, mut gizmos): (Query<(&mut Transform, &mut Visibility), With<SceneryGhost>>, Gizmos),
-                placed: Query<&PlacedScenery>, mut assets: SceneAssets) {
+                placed: Query<&PlacedScenery>, mut assets: SceneAssets, mut asks: ResMut<super::editor_select::Asks>) {
     let log = std::env::var("BF_TOOLS_LOG").is_ok();
     let menu = &mut *menu;
+    // the selection's pieces to make (#187: an undo, a redo, a paste), once the list is in
+    menu.remakes.extend(asks.take(|t| matches!(t, super::editor::Thing::Scenery { .. })));
     // the list, once the scan is in
     let got = lists.scan.as_ref().and_then(|r| poll(r, || Scan(vec![], 0.0)));
     if let Some(Scan(found, secs)) = got {
         lists.scan = None;
         lists.scanned = true;
-        let (mut placements, mut kinds) = (0, std::collections::HashSet::new());
+        let (mut placements, mut kinds) = (0, HashSet::new());
         for (zone, title, r) in found {
             match r {
                 Ok(pieces) if !pieces.is_empty() => {
@@ -283,7 +301,7 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
     }
     let open = tools.panel == Panel::Scenery;
     // the scan, the first time the list is wanted
-    if (open || menu.want_pick.is_some() || !menu.want_place.is_empty()) && !lists.scanned && lists.scan.is_none() {
+    if (open || menu.want_pick.is_some() || !menu.want_place.is_empty() || !menu.remakes.is_empty()) && !lists.scanned && lists.scan.is_none() {
         let (tx, rx) = std::sync::mpsc::channel();
         let schemas = game.0.schemas.clone();
         let zones: Vec<(String, String)> = super::testworld::level_list(&game.0).into_iter().filter(|e| e.zone != "flat")
@@ -332,15 +350,26 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
                 None => continue,
             };
             match (at, spot) {
-                (Some((xz, yaw, up)), _) => menu.pending.push(Pending { entry, at: Where::At(xz, up), yaw }),
+                (Some((xz, yaw, up)), _) => menu.pending.push(Pending { entry, at: Where::At(xz, up), yaw, id: None }),
                 (None, Some(s)) => {
                     if p.is_some() {
                         menu.pick = entry;
                     }
-                    menu.pending.push(Pending { entry, at: Where::Spot(s), yaw: menu.yaw });
+                    menu.pending.push(Pending { entry, at: Where::Spot(s), yaw: menu.yaw, id: None });
                 }
                 (None, None) => status.message = Some(("Nothing under the crosshair".into(), super::testtools::MESSAGE_TIME)),
             }
+        }
+        // (the selection's: each piece by its level and type, put where its listing has it)
+        for r in std::mem::take(&mut menu.remakes) {
+            let super::editor::Thing::Scenery { zone, kind, .. } = &r.thing else { continue };
+            let Some(entry) = find_piece(&lists, &format!("{zone}:h_{kind:08x}")) else {
+                println!("test tools: no scenery {zone}:h_{kind:08x} to make again");
+                continue;
+            };
+            let below = Vec3::new(r.at.x, floor_y(r.at.x, r.at.z, r.at.y + super::testtools::AIR_MIN_HEIGHT, world::Body::Character), r.at.z);
+            let at = if r.air && r.at.y - below.y >= super::testtools::AIR_MIN_HEIGHT { Spot::Air { at: r.at, below } } else { Spot::Ground(r.at) };
+            menu.pending.push(Pending { entry, at: Where::Spot(at), yaw: r.yaw, id: Some(r.id) });
         }
     }
     // the open menu's keys
@@ -368,7 +397,7 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
         }
         if keys.just_pressed(KeyCode::Enter) || tools.click {
             match spot {
-                Some(s) => menu.pending.push(Pending { entry: menu.pick, at: Where::Spot(s), yaw: menu.yaw }),
+                Some(s) => menu.pending.push(Pending { entry: menu.pick, at: Where::Spot(s), yaw: menu.yaw, id: None }),
                 None => status.message = Some(("Nothing under the crosshair".into(), super::testtools::MESSAGE_TIME)),
             }
         }
@@ -388,8 +417,10 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
             Err(e) => {
                 eprintln!("scenery: couldn't load {archive}: {e}");
                 status.message = Some((format!("No scenery from {archive}"), super::testtools::MESSAGE_TIME));
-                // (what waits on it is dropped: it would ask again for ever)
+                // (what waits on it is dropped, and it isn't asked for again on this map: the pick
+                // would load it again every frame, #185's review)
                 menu.pending.retain(|p| source(&lists, p.entry).0 != archive);
+                menu.failed.insert(archive);
             }
         }
     }
@@ -403,6 +434,10 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
             continue;
         }
         let (archive, piece) = source(&lists, e);
+        // (an archive that couldn't be loaded isn't tried again: `Menu::failed`)
+        if menu.failed.contains(archive) {
+            continue;
+        }
         if menu.held.as_ref().is_some_and(|h| h.archive == archive) {
             let t = Instant::now();
             let lamps = menu.lamps.get_or_insert_with(|| bf_viewer::level_scene::lamps_of(map.0.as_ref(), &mut assets.buffers)).clone();
@@ -479,7 +514,7 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
         let root = commands.spawn((place, Visibility::default(), PlacedScenery { zone: zone.clone(), kind: piece.kind },
                                    Name::new(format!("scenery {zone} h_{:08x}", piece.kind)))).id();
         let thing = super::editor::Thing::Scenery { zone: zone.clone(), kind: piece.kind, archetype: piece.archetype };
-        let id = placements.add(thing, at.at(), p.yaw, matches!(at, Spot::Air { .. }), Some(root));
+        let id = placements.add_as(p.id, thing, at.at(), p.yaw, matches!(at, Spot::Air { .. }), Some(root));
         commands.entity(root).insert(super::editor::PlacedId(id));
         let built = &mut menu.built[b];
         bf_viewer::level_scene::spawn_object_parts(&mut commands, &built.parts, root, |part| part.material.clone());
@@ -490,7 +525,10 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
         built.placed += 1;
         built.used = menu.clock;
         menu.placed += 1;
-        status.message = Some((format!("Placed {zone} h_{:08x}", piece.kind), super::testtools::MESSAGE_TIME));
+        // (the selection says what its undo or paste did: play_editor_select.rs)
+        if p.id.is_none() {
+            status.message = Some((format!("Placed {zone} h_{:08x}", piece.kind), super::testtools::MESSAGE_TIME));
+        }
         if log {
             let how = match at {
                 Spot::Ground(_) => "on the ground".to_string(),
@@ -560,6 +598,8 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
         let first = format!("turned {:.0} deg   {} placed on this map", menu.yaw.to_degrees(), menu.placed);
         let second = if !lists.scanned {
             "listing every level's scenery...".to_string()
+        } else if n > 0 && menu.failed.contains(source(&lists, menu.pick).0) {
+            format!("no scenery from {} (it couldn't be loaded)", source(&lists, menu.pick).0)
         } else if let Some((a, _)) = &menu.loading {
             format!("loading {a}...")
         } else if n > 0 && !menu.built.iter().any(|b| b.entry == menu.pick) {

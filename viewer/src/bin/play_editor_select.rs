@@ -1,0 +1,2084 @@
+//! The map editor's selection (#187, part 3 of the editor UX epic #519): select what's on the map
+//! with the mouse, move it on the ground or in the air, turn it, copy and delete it, and undo and
+//! redo it. Demo tooling, not the game (which has no editor): the keys, the look and the steps are
+//! the demo's.
+//!
+//!  - **The tool** (`KEY`, V; play_editor.rs `TOOLS`, last on the toolbar; edit mode's only): with it
+//!    open, or with no tool open, the thing under the mouse pointer is outlined (HOVER_LINE) and a
+//!    click selects it (PICKED_LINE, with a ring on the ground under it; with no tool open the click
+//!    opens the tool); a click on nothing lets it go, and so does closing the tool (Esc, V, its
+//!    toolbar entry, another tool). What it picks (`pick`): what the tools placed (`Placements`:
+//!    objects, scenery, NPCs, the turrets of #538 and #614; a root marked `PlacedId`, an NPC by its
+//!    body) and the level's own objects (level_scene.rs `LevelObject` roots), by the drawn faces the
+//!    pointer's ray meets first (bevy_picking's `MeshRayCast`, not the collision), short of the
+//!    terrain (`terrain_hit`). A stand under a placed turret picks its turret. Only with a pointer
+//!    (the cursor in the window, BF_TEST_POINTER, BF_EDITOR_DRAG): with none (BF_BACKGROUND) nothing
+//!    is outlined at the crosshair.
+//!  - **Moving** (`edit`, `dragged`): a drag (the left button held on it, past DRAG_START px) moves it
+//!    with the pointer across the level plane through where it was grabbed; with Shift held as it
+//!    starts, up and down. The arrows move it a step across the ground (left, right, away from the
+//!    camera and back, along the world axis nearest the view's), Page Up / Page Down a step up and
+//!    down, End onto the ground. A step is the grid's size, or NUDGE (Shift: NUDGE_FAST times it).
+//!    One on the ground keeps its height over the ground as it moves across (`Class`: an NPC stands
+//!    on the floor under it, a loose object and a placed breakable on the floor, what has its
+//!    collision in the arena on the terrain); one in the air keeps its height. A loose object (a
+//!    pickup, a gun, a grenade) lies down where it's let go on the ground and falls from where it's
+//!    let go in the air (play_pickups.rs `PutDown`), as the object tool puts one (#116).
+//!  - **The level's own objects** (`Things::move_level`) move with their collision, their blocker and
+//!    the faces shots meet (#553: `Arena::movable` at the level's placement, `Arena::move_object`),
+//!    a breakable one's record too (play_scenery.rs `Scenery::moved`; its decals follow its model,
+//!    play_fx.rs), as play_moving.rs `move_placed` moves one. Not a liquid (its volume stays where the
+//!    level puts it: `Unmovable::Liquid`), nor one that has broken (it stays where it broke), nor what
+//!    has more than its model and collision where the level puts it: a turret (its aim, use point
+//!    and stand), a door (its leaves' opening, its sounds), a console or a wall panel (its use point,
+//!    play_usables.rs) — those are follow-ups. A deleted one is put PARK_DEPTH m under where it was,
+//!    its collision with it, and hidden (nothing takes a level's object out of the arena): its undo
+//!    brings it back.
+//!  - **Turning**: R turns it a step to the left (counter-clockwise seen from above), Shift+R to the
+//!    right, the wheel over the world a step a notch (Shift + the wheel: up and down); a step is the
+//!    angle snap's, else TURN_STEP (15 degrees), about the vertical through its origin.
+//!  - **Snap** (G the grid, Shift+G the angle, or the panel's buttons, each in turn through GRIDS and
+//!    ANGLES): a move puts its origin on the grid across (and up and down, when it moves that way), a
+//!    turn leaves it turned a whole number of steps. The session's: a level switch keeps it.
+//!  - **Copy, paste, duplicate, delete**: Ctrl+C copies it (what it is, its turn, and its height
+//!    above the ground if it hangs in the air); Ctrl+V puts a copy where the pointer meets the
+//!    ground, Ctrl+D one DUPLICATE_OFFSET to the right of it; the copy is made by the tool of its
+//!    kind as a click of that tool makes one (`Asks`), and is selected once it's there. A level's
+//!    pickup, gun or breakable is copied as the object tool's of its type, where the tool has one.
+//!    Delete takes it off the map.
+//!  - **Undo and redo** (Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z; the panel's buttons): the last UNDO_STEPS
+//!    steps (`History`). A step: a move or turn, a deletion, a placing (by a tool's click, a paste or a
+//!    duplicate), an NPC taken off by the NPC tool's Delete. A thing deleted is made again by its tool
+//!    from its listing (`Placements`: what it is, where and turned how) under the number it had, so
+//!    the steps before and after find it. The edits wait in turn (`Selection::queue`) while a thing
+//!    asked for is being made, so an undo of many steps runs through them all. The map's history (a
+//!    level switch starts it empty) and edit mode's: what play does (a pickup taken, a crate broken)
+//!    isn't a step, and a step whose thing play took away is passed over, saying so.
+//!  - **The panel** (the editor's screen's browser, #520's look): what's on the map that can be
+//!    selected, by category ("placed" for the tools', then the level's by kind), a click on a row
+//!    selecting it; the selected thing's name, place, turn and height above the ground; the grid, the
+//!    angle and the undo's depth; and the buttons. F puts the edit camera to look at it. The arrows
+//!    and Page Up / Down are the tool's here (they move the thing), not the list's.
+//!  - **What can't be edited yet** (`Things::locked`): a placed piece of scenery (its collision has no
+//!    object number for #553's moves, `Arena::place`), a placed turret or stand (as a level's), and
+//!    the level objects above; each is selected and looked at, and an edit says why it does nothing.
+//!    The placing of a piece or a turret isn't a step for that reason (its undo would take it off). A
+//!    dead NPC is deleted and copied (as a live one) but not moved. The tools' liquid pools and
+//!    lights (#186, #189) don't exist yet.
+//!
+//! Test hooks (play_testtools.rs `read_hooks`, timed on the controlled character's clock; edit mode
+//! only, each as its key or button does): BF_EDITOR_EDIT=<s>,<edit>[,<values>][;...] (`Op::read`):
+//! `select,<placed:n|npc:n|level:i|h_name|name|pointer|none>`, `move,<dx>,<dz>[,<dy>]`,
+//! `moveto,<x>,<z>[,<height above the ground>]`, `nudge,<left|right|away|back|up|down>[,fast]`, `drop`,
+//! `turn,<deg>` (counter-clockwise from above), `turnto,<deg>`, `copy`, `paste[,<x>,<z>]`, `duplicate`,
+//! `delete`, `undo[,<n>]`, `redo[,<n>]`, `snap,<grid m|off|next>[,<angle deg|off|next>]`, `look`.
+//! BF_EDITOR_DRAG=<s>,<x0>,<y0>,<x1>,<y1>[,<secs>[,shift]]: the left button pressed at (x0, y0) (0..1
+//! across and down the window, BF_TEST_POINTER's), the pointer taken to (x1, y1) over `secs` s (0.5 by
+//! default, eased) and let go, Shift held if `shift`. BF_TOOLS_LOG prints each edit, what it did and
+//! the history's depth.
+
+use std::collections::{HashSet, VecDeque};
+
+use bevy::app::MainScheduleOrder;
+use bevy::ecs::schedule::ScheduleLabel;
+use bevy::ecs::system::SystemParam;
+use bevy::input::mouse::AccumulatedMouseScroll;
+use bevy::picking::mesh_picking::ray_cast::{MeshRayCast, MeshRayCastSettings, RayCastVisibility};
+use bevy::render::primitives::Aabb;
+use bf_viewer::bf::character::H_LIQUID_OBJECT;
+use bf_viewer::bf::hash::h;
+use bf_viewer::bf::turret::H_TURRET_OBJECT;
+use bf_viewer::level_scene::{LevelObject, Placed};
+
+use super::*;
+use super::editor::{EditorMode, Now, PlacedId, Placement, Placements, Thing};
+use super::editor_screen::{ListRow, ToolButton, ToolLists};
+use super::placed_turrets::StandUnder;
+use super::testtools::{crosshair, ground_point, Catalogue, FreeCam, Hook, Kind, Panel, Script, Tools, AIR_MIN_HEIGHT, HANG_MARK, MARK_RING,
+                       MESSAGE_TIME, PICK_RANGE, TURN_STEP};
+
+/// The selection's key (the tool registry's, play_editor.rs `TOOLS`): V, the selection tool's in the
+/// common paint and layout programs (the demo's choice). Edit mode's only: in play it is the skill's.
+pub(super) const KEY: KeyCode = KeyCode::KeyV;
+/// The letters of the selection's Ctrl shortcuts (copy, paste, duplicate, undo, redo): while one goes
+/// with Ctrl the edit camera doesn't fly down on Ctrl (play_testtools.rs `fly`); and with Ctrl held
+/// the tool registry's keys (V, Y among them) open nothing in edit mode (play_editor.rs `open_tools`).
+pub(super) const CHORD_KEYS: [KeyCode; 5] = [KeyCode::KeyC, KeyCode::KeyV, KeyCode::KeyD, KeyCode::KeyZ, KeyCode::KeyY];
+/// How many steps the undo keeps (the ticket asks for 50 at least; the demo's).
+const UNDO_STEPS: usize = 100;
+/// The grid's sizes (m) G steps through, 0 off (the demo's).
+const GRIDS: [f32; 6] = [0.0, 0.25, 0.5, 1.0, 2.0, 4.0];
+/// The turn's steps (degrees) Shift+G steps through, 0 off (the demo's).
+const ANGLES: [f32; 5] = [0.0, 5.0, 15.0, 45.0, 90.0];
+/// An arrow key's (and Page Up / Down's) step with the grid off (m; the demo's).
+const NUDGE: f32 = 0.1;
+/// Shift's factor on that step (the demo's).
+const NUDGE_FAST: f32 = 10.0;
+/// How far (px) the pointer goes with the left button down on a thing before it's a drag, not a
+/// click (the demo's).
+const DRAG_START: f32 = 4.0;
+/// A duplicate goes this far (m) to the right of the original as the camera sees it, or a grid step
+/// if that's more (the demo's: in place it would hide in the original).
+const DUPLICATE_OFFSET: f32 = 1.0;
+/// The outline of what's under the pointer (the demo's: a faint white).
+const HOVER_LINE: Color = Color::srgba(1.0, 1.0, 1.0, 0.55);
+/// The outline of what's selected, and its ring on the ground: the tools' mark of a thing that
+/// hangs where it's put (play_testtools.rs HANG_MARK, a yellow).
+const PICKED_LINE: Color = HANG_MARK;
+/// How much bigger than the thing's box (m) its outline is drawn, so its faces don't hide it (the
+/// demo's).
+const OUTLINE_GROW: f32 = 0.03;
+/// F puts the edit camera this many times the thing's size (its box's diagonal) from it (the demo's).
+const LOOK_SIZES: f32 = 2.0;
+/// ... and at least this far (m; the demo's).
+const LOOK_NEAREST: f32 = 4.0;
+/// ... looking down at it this much (rad, about 26 degrees), the way the camera faced (the demo's).
+const LOOK_PITCH: f32 = -0.45;
+/// ... and this far (m) in front of a wall, a roof or the ground between it and the thing, as
+/// play_editor.rs START_CLEAR keeps the start camera (the demo's).
+const LOOK_CLEAR: f32 = 0.5;
+/// How long (s, the characters' clock) the edits wait for a thing asked of a tool to be made (a
+/// piece of scenery waits for its archive) before going on without it (the demo's).
+const MAKE_WAIT: f32 = 30.0;
+/// How far (m) above its resting height a thing must be to be in the air: AIR_MIN_HEIGHT, the
+/// object tool's.
+const ON_GROUND: f32 = AIR_MIN_HEIGHT;
+/// How far (m) under where it was a deleted level object is put, its collision with it, out of every
+/// query's way (the demo's: deeper than any level goes; `Things::delete`).
+const PARK_DEPTH: f32 = 1000.0;
+/// Why a liquid isn't moved: #553's `Arena::movable` leaves a liquid's volume in the static index
+/// (`Unmovable::Liquid`), so it stays where the level puts it. (`Things::locked`'s words: one line of
+/// the panel's notes after "can't move: ".)
+const LIQUID: &str = "a liquid (its volume is the level's)";
+/// Why a placed piece of scenery isn't moved or deleted: its collision has no object number for
+/// #553's moves (`Arena::place` gives none), so it would stay where it was (a follow-up).
+const PIECE: &str = "a placed piece (its collision)";
+/// Why a turret, a level's or placed (#538, #614), isn't moved: its aim, use point and stand would
+/// stay where they are (a follow-up).
+const TURRET: &str = "a turret (its aim, use point and stand)";
+/// Why a level's door isn't moved: its leaves' opening and its sounds would stay (play.rs `Doors`; a
+/// follow-up).
+const DOOR: &str = "a door (its opening and sounds)";
+/// Why a level's console or wall panel isn't moved: its use point would stay (play_usables.rs; a
+/// follow-up).
+const USE_POINT: &str = "a console or a panel (its use point)";
+/// Why a broken object isn't moved: it stays where it broke, as #553's `Arena::move_object` keeps it.
+const BROKEN: &str = "it broke (it stays where it broke)";
+
+/// A thing the selection can hold: one the tools placed, by its number in `Placements` (an NPC
+/// too), or a level's own object, by its place in `Level::objects` (`LevelObject`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(super) enum Key {
+    Placed(u32),
+    Level(u32),
+}
+
+/// A placed thing for its tool to make (`Asks`): an undo of its deletion or a redo of its placing,
+/// under the number it had (`same`: an NPC keeps its NPC number too), or a paste, under a number
+/// `Placements::reserve` gave it (a new NPC number). Its tool makes it as a click makes one, at `at`
+/// (its listing's: an object's lowest point, a piece's origin, an NPC's feet) turned `yaw`, in the
+/// air (to drop, or hang) or on the ground.
+#[derive(Clone, Debug)]
+pub(super) struct Remake {
+    pub(super) id: u32,
+    pub(super) thing: Thing,
+    pub(super) at: Vec3,
+    pub(super) yaw: f32,
+    pub(super) air: bool,
+    pub(super) same: bool,
+}
+
+/// The selection's asks of the tools, each taken by the tool of its kind in the next frame's `Update`
+/// (the NPC tool, the object tool; the scenery tool keeps its own until its list and piece are in):
+/// the things to make (`Remake`), and the NPCs to take off the map (their `Npc::id`, as
+/// BF_TEST_NPC_REMOVE takes one).
+#[derive(Resource, Default)]
+pub(super) struct Asks {
+    pub(super) remake: Vec<Remake>,
+    pub(super) remove_npcs: Vec<u32>,
+}
+
+impl Asks {
+    /// The things to make that `of` says are the caller's, taken.
+    pub(super) fn take(&mut self, of: impl Fn(&Thing) -> bool) -> Vec<Remake> {
+        let (mine, rest): (Vec<Remake>, Vec<Remake>) = std::mem::take(&mut self.remake).into_iter().partition(|r| of(&r.thing));
+        self.remake = rest;
+        mine
+    }
+
+    /// Nothing asked: what the edits wait for before the next (`Selection::queue`), so an NPC taken
+    /// off and made again, or a thing made and then moved, each come in their own frame.
+    fn empty(&self) -> bool {
+        self.remake.is_empty() && self.remove_npcs.is_empty()
+    }
+}
+
+/// An undoable step (`History`).
+#[derive(Clone)]
+enum Step {
+    /// moved or turned: its pose (the root's Transform; an NPC's feet and facing) and whether it was
+    /// in the air, before and after
+    Pose { key: Key, from: (Transform, bool), to: (Transform, bool) },
+    /// put on the map (a tool's click, a paste, a duplicate): its listing while an undo has it off
+    /// the map (what the redo makes it again from)
+    Add { key: Key, record: Option<Placement> },
+    /// taken off the map: a placed thing's listing (what the undo makes it again from), and its pose
+    /// (where a level object is put back)
+    Remove { key: Key, record: Option<Placement>, pose: Transform },
+}
+
+impl Step {
+    /// The step in words, for the messages: a turn (turned where it stood), a move, a placing, a
+    /// deletion.
+    fn word(&self) -> &'static str {
+        match self {
+            Step::Pose { from, to, .. } if from.0.translation.distance(to.0.translation) < 1e-4 && from.0.rotation.angle_between(to.0.rotation) > 1e-4 => "turn",
+            Step::Pose { .. } => "move",
+            Step::Add { .. } => "placing",
+            Step::Remove { .. } => "deletion",
+        }
+    }
+}
+
+/// The steps done (`at` of them; the ones after are the redo's), at most UNDO_STEPS.
+#[derive(Default)]
+struct History {
+    steps: Vec<Step>,
+    at: usize,
+}
+
+impl History {
+    /// A new step: the redo's are dropped, and the oldest past UNDO_STEPS.
+    fn push(&mut self, step: Step) {
+        self.steps.truncate(self.at);
+        self.steps.push(step);
+        if self.steps.len() > UNDO_STEPS {
+            self.steps.remove(0);
+        }
+        self.at = self.steps.len();
+    }
+
+    /// "undo 3 / redo 1": how many steps each way.
+    fn depth(&self) -> String {
+        format!("undo {} / redo {}", self.at, self.steps.len() - self.at)
+    }
+}
+
+/// The snap: the grid's size and the turn's step, as places in GRIDS and ANGLES (0: off).
+#[derive(Clone, Copy, Default, Debug)]
+struct Snap {
+    grid: usize,
+    angle: usize,
+}
+
+impl Snap {
+    /// The grid's size (m), 0 off.
+    fn grid(&self) -> f32 {
+        GRIDS[self.grid]
+    }
+
+    /// The turn's step (rad), 0 off.
+    fn angle(&self) -> f32 {
+        ANGLES[self.angle].to_radians()
+    }
+
+    /// A turn key's or button's step (rad): the angle snap's, else TURN_STEP.
+    fn turn(&self) -> f32 {
+        if self.angle > 0 { self.angle() } else { TURN_STEP }
+    }
+
+    /// "grid 0.5 m  angle 15 deg", "grid off  angle off".
+    fn words(&self) -> String {
+        let grid = if self.grid > 0 { format!("{} m", self.grid()) } else { "off".into() };
+        let angle = if self.angle > 0 { format!("{:.0} deg", ANGLES[self.angle]) } else { "off".into() };
+        format!("grid {grid}  angle {angle}")
+    }
+}
+
+/// `x` on a grid of `step` (0: as it is).
+fn on_grid(x: f32, step: f32) -> f32 {
+    if step > 0.0 { (x / step).round() * step } else { x }
+}
+
+/// The yaw of a pose (rad, about +Y; 0 faces -z, as the characters' and the tools' yaw): its
+/// rotation's turn about the vertical (YXZ order: the turn first, so a turn about the vertical
+/// before it adds to it exactly).
+fn yaw_of(t: &Transform) -> f32 {
+    t.rotation.to_euler(EulerRot::YXZ).0
+}
+
+/// A yaw (rad) in whole degrees as the panel and the messages give it: never "-0" (a turn undone
+/// back to straight can leave a hair under zero).
+fn degrees(yaw: f32) -> f32 {
+    yaw.to_degrees().round() + 0.0
+}
+
+/// The world axis across the ground nearest `v` (along x or z, its sign kept): the arrows' and a
+/// duplicate's way, so a step stays on the grid.
+fn axis(v: Vec3) -> Vec3 {
+    if v.x.abs() >= v.z.abs() { Vec3::X * v.x.signum() } else { Vec3::Z * v.z.signum() }
+}
+
+/// How a thing keeps to the ground as it's moved, and what its ground is (`Things::class`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Class {
+    /// an NPC: stood on the floor under where it's put (a character's floor, play.rs `floor_y`)
+    Npc,
+    /// a loose object (a pickup, a gun, a grenade; the level's too): lies on the floor under it, or
+    /// falls from where it's put in the air
+    Loose,
+    /// a placed breakable (its box isn't the arena's): on the floor under it, or hanging where it's put
+    Hung,
+    /// what has its collision in the arena (a placed piece of scenery, turret or stand; a level
+    /// object): its ground is the terrain alone, as its own floors would be under it
+    Solid,
+}
+
+/// The press of the left button on a thing in the world, before it's a drag: what it pressed, where
+/// the pointer was (the view's -1..1), and whether Shift was held.
+#[derive(Clone, Copy, Debug)]
+struct Press {
+    key: Key,
+    at: Vec2,
+    shift: bool,
+}
+
+/// A drag under way: what's dragged, its pose, whether it was in the air, the height the floor under
+/// it is looked for from (`Things::base`), its origin's height over the ground and its least
+/// (`Things::over`, `Things::rest`), when it started; the point grabbed (on the plane it's dragged
+/// across), up and down (`vertical`) or across; where it is now.
+#[derive(Clone, Copy, Debug)]
+struct Drag {
+    key: Key,
+    from: Transform,
+    air: bool,
+    base: f32,
+    over: f32,
+    rest: Option<f32>,
+    grab: Vec3,
+    vertical: bool,
+    now: Transform,
+}
+
+/// BF_EDITOR_DRAG's pointer: from and to (the view's -1..1), over `secs` s, `t` s of it gone, and
+/// Shift.
+#[derive(Clone, Copy, Debug)]
+struct HookDrag {
+    from: Vec2,
+    to: Vec2,
+    secs: f32,
+    t: f32,
+    shift: bool,
+}
+
+impl HookDrag {
+    /// Where its pointer is `t` s in (eased in and out, as a hand moves).
+    fn pointer(&self) -> Vec2 {
+        let k = if self.secs > 0.0 { (self.t / self.secs).clamp(0.0, 1.0) } else { 1.0 };
+        self.from.lerp(self.to, k * k * (3.0 - 2.0 * k))
+    }
+}
+
+/// What Ctrl+C copied: what it is, turned how, whether it hangs in the air and how high above the
+/// ground its lowest point was.
+#[derive(Clone, Debug)]
+struct Clip {
+    thing: Thing,
+    yaw: f32,
+    air: bool,
+    height: f32,
+}
+
+/// The selection's state (a map's but the snap: `start_map`).
+#[derive(Resource, Default)]
+pub(super) struct Selection {
+    /// what's under the pointer, and what's selected
+    hover: Option<Key>,
+    picked: Option<Key>,
+    /// the edits to do, in turn (they wait while a thing asked for is being made: `expected`)
+    queue: VecDeque<Op>,
+    /// the numbers of the things asked of the tools and not made yet (not new steps when they come),
+    /// and until when (sim time) they and the asks are waited for
+    expected: HashSet<u32>,
+    expect_until: f32,
+    /// a paste to select once it's made
+    select_made: Option<u32>,
+    press: Option<Press>,
+    drag: Option<Drag>,
+    hook_drag: Option<HookDrag>,
+    clip: Option<Clip>,
+    snap: Snap,
+    history: History,
+    /// the listings as they were last frame (an NPC's where it stood): what the tools placed and the
+    /// NPCs the NPC tool took off since are steps
+    known: Vec<Placement>,
+    /// the panel's rows' things, in the rows' order, and what they were made from (made again when
+    /// that changes)
+    rows: Vec<Key>,
+    rows_of: (Vec<(u32, Now)>, usize),
+}
+
+/// The things on the map and what moves them: the listings, the NPCs, the breakables, Home's
+/// shelf, the asks of the tools, the roots' Transforms, the level and its objects (each root's
+/// Visibility: one hidden isn't on the map, a spawn-trigger's template or one deleted), its doors and
+/// usables (what isn't moved).
+#[derive(SystemParam)]
+struct Things<'w, 's> {
+    commands: Commands<'w, 's>,
+    placements: ResMut<'w, Placements>,
+    squad: ResMut<'w, Squad>,
+    scenery: ResMut<'w, super::scenery::Scenery>,
+    shelf: ResMut<'w, super::testpickups::Shelf>,
+    asks: ResMut<'w, Asks>,
+    transforms: Query<'w, 's, &'static mut Transform>,
+    levels: Query<'w, 's, (Entity, &'static LevelObject, &'static Placed, &'static mut Visibility)>,
+    map: Res<'w, MapLevel>,
+    doors: Option<Res<'w, Doors>>,
+    usables: Option<Res<'w, super::usables::Usables>>,
+}
+
+/// What finds the thing under the pointer and measures it for its outline.
+#[derive(SystemParam)]
+struct Picking<'w, 's> {
+    rays: MeshRayCast<'w, 's>,
+    parents: Query<'w, 's, &'static ChildOf>,
+    marks: Query<'w, 's, (Option<&'static PlacedId>, Option<&'static LevelObject>, Option<&'static StandUnder>)>,
+    children: Query<'w, 's, &'static Children>,
+    boxes: Query<'w, 's, (&'static GlobalTransform, &'static Aabb)>,
+    globals: Query<'w, 's, &'static GlobalTransform>,
+    stands: Query<'w, 's, (Entity, &'static StandUnder)>,
+}
+
+/// The input the selection reads.
+#[derive(SystemParam)]
+struct Inputs<'w, 's> {
+    keys: Res<'w, ButtonInput<KeyCode>>,
+    mouse: Res<'w, ButtonInput<MouseButton>>,
+    scroll: Res<'w, AccumulatedMouseScroll>,
+    script: Res<'w, Script>,
+    windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
+    mode: Res<'w, State<EditorMode>>,
+}
+
+/// The selection's schedule: after every update schedule (`Update`, `SpecialUpdate`, `TurretUpdate`,
+/// `CashUpdate`) and before `PostUpdate` (bevy's `MainScheduleOrder`), so the frame's tool keys, free
+/// camera and test hooks are in, and outside `Update`: bevy sorts a schedule from its whole graph, and
+/// a system added to `Update` moved unrelated ones there (#187's first build: the order the view drew
+/// the meshes in differed from main's, with the editor off; viewer/docs/testtools/captures.md, #145).
+/// Here, the other schedules keep main's order to the system. The NPC, object and scenery tools
+/// (`Update`) take its asks the next frame.
+#[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct SelectUpdate;
+
+/// The selection's systems, in `SelectUpdate`: each frame of a test session the selection, then the
+/// loose things it moved put down (play_pickups.rs `put_down`, with the selection's commands in). Its
+/// state anew with each map is play_editor.rs `start_map`'s (`start_map` here; a system of its own on
+/// entering the map moved `OnEnter(Playing)`'s order the same way).
+pub fn plugin(app: &mut App) {
+    app.init_schedule(SelectUpdate);
+    app.world_mut().resource_mut::<MainScheduleOrder>().insert_before(PostUpdate, SelectUpdate);
+    app.init_resource::<Selection>().init_resource::<Asks>()
+        .add_systems(SelectUpdate, (select.run_if(super::testtools::active), super::pickups::put_down_system().run_if(in_state(AppState::Playing))).chain());
+}
+
+/// A map starts: nothing selected, copied, waited for or to do, no history; the snap stays (the
+/// session's). Called by play_editor.rs `start_map`.
+pub(super) fn start_map(sel: &mut Selection, asks: &mut Asks) {
+    let snap = sel.snap;
+    *sel = Selection { snap, ..default() };
+    *asks = Asks::default();
+}
+
+/// An edit, from a key, a button or BF_EDITOR_EDIT.
+#[derive(Clone, Debug, PartialEq)]
+enum Op {
+    /// that thing selected (None: nothing)
+    Select(Option<Key>),
+    /// the NPC of that number selected
+    SelectNpc(u32),
+    /// the level object of that name selected (else the first of that type)
+    SelectName(u32),
+    /// what's under the pointer selected, as a click does
+    SelectPointer,
+    /// moved by (m, the world's axes)
+    Move(Vec3),
+    /// moved to x, z (on the ground, or that high above it)
+    MoveTo(Vec2, Option<f32>),
+    /// a step along the view's ground (x right, z away) or up (y); Shift's bigger one if `fast`
+    Nudge(Vec3, bool),
+    /// onto the ground
+    Drop,
+    /// turned by (rad, counter-clockwise from above), to, or a step (`Snap::turn`) either way (its sign)
+    Turn(f32),
+    TurnTo(f32),
+    TurnStep(f32),
+    Copy,
+    /// a copy at x, z (None: where the pointer meets the ground)
+    Paste(Option<Vec2>),
+    Duplicate,
+    Delete,
+    Undo(usize),
+    Redo(usize),
+    /// the snap: the grid's size and the turn's step (Some(None): the next of GRIDS / ANGLES; 0: off),
+    /// each if given
+    Snap(Option<Option<f32>>, Option<Option<f32>>),
+    /// the edit camera to look at it
+    Look,
+}
+
+impl Op {
+    /// The edits BF_EDITOR_EDIT's entry names (its word and values, see the module's notes); none (and
+    /// a line saying so) for one it doesn't read.
+    fn read(word: &str, args: &[String]) -> Vec<Op> {
+        let num = |i: usize| args.get(i).and_then(|x| x.trim().parse::<f32>().ok());
+        let count = || args.first().and_then(|x| x.trim().parse::<usize>().ok()).unwrap_or(1);
+        // (`off` is 0, a number its value, anything else the next)
+        let snap = |i: usize| args.get(i).map(|x| match x.trim().to_ascii_lowercase().as_str() {
+            "off" => Some(0.0),
+            x => x.parse::<f32>().ok(),
+        });
+        let ops = match word {
+            "select" => match args.first().map(|a| a.trim().to_ascii_lowercase()).as_deref() {
+                Some("pointer") | None => vec![Op::SelectPointer],
+                Some("none") => vec![Op::Select(None)],
+                Some(a) => {
+                    let (what, n) = a.split_once(':').unwrap_or(("", a));
+                    let hex = n.strip_prefix("h_").and_then(|x| u32::from_str_radix(x, 16).ok());
+                    match (what, n.parse::<u32>().ok(), hex) {
+                        ("placed", Some(n), _) => vec![Op::Select(Some(Key::Placed(n)))],
+                        ("level", Some(n), _) => vec![Op::Select(Some(Key::Level(n)))],
+                        ("npc", Some(n), _) => vec![Op::SelectNpc(n)],
+                        ("", _, Some(k)) => vec![Op::SelectName(k)],
+                        ("", _, None) => vec![Op::SelectName(h(n))],
+                        _ => vec![],
+                    }
+                }
+            },
+            "move" => num(0).zip(num(1)).map(|(x, z)| Op::Move(Vec3::new(x, num(2).unwrap_or(0.0), z))).into_iter().collect(),
+            "moveto" => num(0).zip(num(1)).map(|(x, z)| Op::MoveTo(Vec2::new(x, z), num(2))).into_iter().collect(),
+            "nudge" => {
+                let fast = args.iter().any(|a| a.trim().eq_ignore_ascii_case("fast"));
+                let dir = match args.first().map(|a| a.trim().to_ascii_lowercase()).as_deref() {
+                    Some("left") => Some(Vec3::NEG_X),
+                    Some("right") => Some(Vec3::X),
+                    Some("away" | "forward") => Some(Vec3::Z),
+                    Some("back") => Some(Vec3::NEG_Z),
+                    Some("up") => Some(Vec3::Y),
+                    Some("down") => Some(Vec3::NEG_Y),
+                    _ => None,
+                };
+                dir.map(|d| Op::Nudge(d, fast)).into_iter().collect()
+            }
+            "drop" => vec![Op::Drop],
+            "turn" => num(0).map(|d| Op::Turn(d.to_radians())).into_iter().collect(),
+            "turnto" => num(0).map(|d| Op::TurnTo(d.to_radians())).into_iter().collect(),
+            "copy" => vec![Op::Copy],
+            "paste" => vec![Op::Paste(num(0).zip(num(1)).map(|(x, z)| Vec2::new(x, z)))],
+            "duplicate" => vec![Op::Duplicate],
+            "delete" => vec![Op::Delete],
+            "undo" => vec![Op::Undo(count())],
+            "redo" => vec![Op::Redo(count())],
+            "snap" if !args.is_empty() => vec![Op::Snap(snap(0), snap(1))],
+            "look" => vec![Op::Look],
+            _ => vec![],
+        };
+        if ops.is_empty() {
+            println!("test tools: BF_EDITOR_EDIT: {word} {args:?}? (select, move, moveto, nudge, drop, turn, turnto, copy, paste, duplicate, delete, undo, redo, snap, look)");
+        }
+        ops
+    }
+}
+
+/// The thing a root in the world is, for the selection: a placed thing's root (`PlacedId`), a stand
+/// under a placed turret (#614: its turret's), or a level object's root (`LevelObject`).
+fn key_of(e: Entity, marks: &Query<(Option<&PlacedId>, Option<&LevelObject>, Option<&StandUnder>)>) -> Option<Key> {
+    match marks.get(e).ok()? {
+        (Some(id), _, _) => Some(Key::Placed(id.0)),
+        (None, _, Some(under)) => marks.get(under.0).ok().and_then(|m| m.0).map(|id| Key::Placed(id.0)),
+        (None, Some(l), None) => Some(Key::Level(l.0)),
+        _ => None,
+    }
+}
+
+/// The selectable thing a drawn mesh belongs to: the first root up its parents that is one
+/// (`key_of`), within a dozen steps.
+fn owner(mut e: Entity, parents: &Query<&ChildOf>, marks: &Query<(Option<&PlacedId>, Option<&LevelObject>, Option<&StandUnder>)>) -> Option<Key> {
+    for _ in 0..12 {
+        if let Some(k) = key_of(e, marks) {
+            return Some(k);
+        }
+        e = parents.get(e).ok()?.parent();
+    }
+    None
+}
+
+/// How far along the pointer's ray (from `origin` along unit `dir`) the terrain is, within
+/// PICK_RANGE: the arena's terrain (`Arena::ray_terrain`; the flat floor's ground is its terrain),
+/// else the flat test floor's plane. Things beyond it aren't picked.
+fn terrain_hit(origin: Vec3, dir: Vec3) -> f32 {
+    match world::arena() {
+        Some(a) => a.ray_terrain(origin, dir, PICK_RANGE),
+        None if dir.y < -1e-4 => Some((GROUND - origin.y) / dir.y).filter(|t| *t > 0.0),
+        None => None,
+    }
+    .unwrap_or(PICK_RANGE)
+}
+
+/// The terrain's height at (x, z): the arena's terrain under it (looked for from far above), else
+/// the flat test floor's. A `Class::Solid` thing's ground.
+fn terrain_y(x: f32, z: f32) -> f32 {
+    /// From how high (m) the terrain is looked for: above every level's (the demo's).
+    const ABOVE: f32 = 2000.0;
+    world::arena().and_then(|a| a.ray_terrain(Vec3::new(x, ABOVE, z), Vec3::NEG_Y, ABOVE * 2.0)).map_or(GROUND, |t| ABOVE - t)
+}
+
+/// Whether a thing the tools put down can be taken off the map again by the selection, so its placing
+/// is a step (its undo takes it off): not a piece of scenery or a turret (`Things::locked`).
+fn can_take_off(thing: &Thing) -> bool {
+    !matches!(thing, Thing::Scenery { .. } | Thing::Object { kind: Kind::Turret(_) | Kind::Stand(_) | Kind::OnStand(_), .. })
+}
+
+impl Things<'_, '_> {
+    /// The listing of placed thing `id`.
+    fn listing(&self, id: u32) -> Option<&Placement> {
+        self.placements.get(id)
+    }
+
+    /// Level object `i`: its root, its placement's marks, and whether it's shown (its root isn't
+    /// hidden: a level object's root is a top entity, so that's what's drawn, as of this frame's edits).
+    fn level(&self, i: u32) -> Option<(Entity, Placed, bool)> {
+        self.levels.iter().find(|(_, l, _, _)| l.0 == i).map(|(e, _, p, v)| (e, *p, *v != Visibility::Hidden))
+    }
+
+    /// Level object `i` shown or hidden.
+    fn show_level(&mut self, i: u32, shown: bool) {
+        if let Some((_, _, _, mut v)) = self.levels.iter_mut().find(|(_, l, _, _)| l.0 == i) {
+            *v = if shown { Visibility::Inherited } else { Visibility::Hidden };
+        }
+    }
+
+    /// The root of a thing in the world (an NPC has none of its own: None).
+    fn root(&self, key: Key) -> Option<Entity> {
+        match key {
+            Key::Placed(id) => self.listing(id).filter(|p| !matches!(p.thing, Thing::Npc { .. })).and_then(|p| p.entity),
+            Key::Level(i) => self.level(i).map(|l| l.0),
+        }
+    }
+
+    /// The NPC that placed thing `id` is (its place in `Squad`).
+    fn npc(&self, id: u32) -> Option<usize> {
+        let Some(Thing::Npc { id: n, .. }) = self.listing(id).map(|p| &p.thing) else { return None };
+        self.squad.0.iter().position(|m| m.npc.is_some_and(|x| x.id == *n))
+    }
+
+    /// Whether it's on the map to be edited: a placed thing still here (an NPC alive or dead), a level
+    /// object shown.
+    fn here(&self, key: Key) -> bool {
+        match key {
+            Key::Placed(id) => self.listing(id).is_some_and(|p| p.now != Now::Gone)
+                && (self.npc(id).is_some() || self.root(key).is_some_and(|e| self.transforms.contains(e))),
+            Key::Level(i) => self.level(i).is_some_and(|l| l.2),
+        }
+    }
+
+    /// Its pose now: its root's Transform (a root is a top entity: its Transform is the world's), an
+    /// NPC's feet turned its yaw.
+    fn pose(&self, key: Key) -> Option<Transform> {
+        if let Key::Placed(id) = key {
+            if let Some(i) = self.npc(id) {
+                let m = &self.squad.0[i];
+                return Some(Transform::from_translation(m.position + Vec3::Y * GROUND).with_rotation(Quat::from_rotation_y(m.yaw)));
+            }
+        }
+        self.root(key).and_then(|e| self.transforms.get(e).ok()).copied()
+    }
+
+    /// How it keeps to the ground (`Class`).
+    fn class(&self, key: Key) -> Class {
+        let loose = |tag: u32| tag == h("inventory-object") || tag == h("weapon-object");
+        match key {
+            Key::Level(i) if self.level(i).is_some_and(|l| loose(l.1.tag)) => Class::Loose,
+            Key::Level(_) => Class::Solid,
+            Key::Placed(id) => match self.listing(id).map(|p| &p.thing) {
+                Some(Thing::Npc { .. }) => Class::Npc,
+                Some(Thing::Object { kind: Kind::Pickup(_) | Kind::Weapon(_) | Kind::Grenade(_), .. }) => Class::Loose,
+                Some(Thing::Object { kind: Kind::Breakable(_), .. }) => Class::Hung,
+                _ => Class::Solid,
+            },
+        }
+    }
+
+    /// The ground's height under (x, z) for it, the floor looked for from `base` (`Things::base`):
+    /// the floor under it no higher than STEP_UP over that for an NPC (a character's), a loose object
+    /// and a placed breakable (a thing's), so a roof or a ledge it's on is its ground; the terrain for
+    /// one whose collision is the arena's (its own floors aren't its ground).
+    fn ground(&self, key: Key, x: f32, z: f32, base: f32) -> f32 {
+        match self.class(key) {
+            Class::Npc => floor_y(x, z, base + STEP_UP, world::Body::Character),
+            Class::Loose | Class::Hung => floor_y(x, z, base + STEP_UP, world::Body::Thing),
+            Class::Solid => terrain_y(x, z),
+        }
+    }
+
+    /// The height the floor under it is looked for from: a placed object's or piece's lowest point
+    /// (its listing's place, moved with it); else its origin (an NPC's feet, a loose object's, which
+    /// lies low; a level object's ground is the terrain).
+    fn base(&self, key: Key, pose: &Transform) -> f32 {
+        match (self.class(key), key) {
+            (Class::Hung | Class::Solid, Key::Placed(id)) => self.listing(id).map_or(pose.translation.y, |p| p.at.y),
+            _ => pose.translation.y,
+        }
+    }
+
+    /// How high its origin is over the ground under it now (m).
+    fn over(&self, key: Key, pose: &Transform) -> f32 {
+        let t = pose.translation;
+        t.y - self.ground(key, t.x, t.z, self.base(key, pose))
+    }
+
+    /// The least its origin goes over the ground (m): a placed object's or piece's lift over its
+    /// lowest point (its listing's place); 0 for an NPC (its feet) and a loose object (it's seated on
+    /// the ground as it's put down, `PutDown`); none for a level object, which goes into the terrain if
+    /// it's moved so.
+    fn rest(&self, key: Key, pose: &Transform) -> Option<f32> {
+        match (self.class(key), key) {
+            (Class::Hung | Class::Solid, Key::Placed(id)) => Some(self.listing(id).map_or(0.0, |p| (pose.translation.y - p.at.y).max(0.0))),
+            (Class::Solid, Key::Level(_)) => None,
+            _ => Some(0.0),
+        }
+    }
+
+    /// Whether it hangs in the air: a placed breakable, piece or turret as its listing has it. A loose
+    /// object put in the air falls (it's never in the air for the edits), an NPC stands, and a level
+    /// object keeps its height over the terrain.
+    fn in_air(&self, key: Key) -> bool {
+        match (self.class(key), key) {
+            (Class::Hung | Class::Solid, Key::Placed(id)) => self.listing(id).is_some_and(|p| p.air),
+            _ => false,
+        }
+    }
+
+    /// The way it's turned (rad, about the vertical): a placed thing's listing's (an NPC's yaw), a
+    /// level object's root's.
+    fn yaw(&self, key: Key, pose: &Transform) -> f32 {
+        match key {
+            Key::Placed(id) if self.npc(id).is_some() => yaw_of(pose),
+            Key::Placed(id) => self.listing(id).map_or(yaw_of(pose), |p| p.yaw),
+            Key::Level(_) => yaw_of(pose),
+        }
+    }
+
+    /// Why it can't be moved, turned or deleted, if it can't: what's gone; a placed piece of scenery
+    /// (its collision has no object number for #553's moves: `Arena::place` gives none); a turret, a
+    /// level's or placed (its aim, use point and stand); of the level's own objects, a liquid (`LIQUID`),
+    /// a door (its leaves' opening and its sounds stay, play.rs `Doors`), a console or a wall panel (its
+    /// use point stays, play_usables.rs) and one that has broken (it stays where it broke, as #553's
+    /// `Arena::move_object` keeps it). In a few words, what it is and what would stay behind (in
+    /// brackets): they follow "can't move: " on one line of the panel's notes (`notes`); all but the
+    /// liquid's and the broken one's are follow-ups (the module's notes).
+    fn locked(&self, key: Key) -> Option<String> {
+        match key {
+            Key::Placed(id) => match self.listing(id) {
+                None => Some("it's gone".into()),
+                Some(p) if p.now == Now::Gone || !self.here(key) => Some("it's gone".into()),
+                Some(p) => match &p.thing {
+                    Thing::Scenery { .. } => Some(PIECE.into()),
+                    t if !can_take_off(t) => Some(TURRET.into()),
+                    _ => None,
+                },
+            },
+            Key::Level(i) => {
+                let Some((_, p, _)) = self.level(i) else { return Some("it's gone".into()) };
+                let named = |n: u32| p.name != 0 && p.name == n;
+                if p.tag == H_LIQUID_OBJECT {
+                    Some(LIQUID.into())
+                } else if p.tag == H_TURRET_OBJECT {
+                    Some(TURRET.into())
+                } else if self.doors.as_ref().is_some_and(|d| d.list.iter().any(|s| named(s.door.name))) {
+                    Some(DOOR.into())
+                } else if self.usables.as_ref().is_some_and(|u| u.has(p.name)) {
+                    Some(USE_POINT.into())
+                } else if world::arena().is_some_and(|a| a.breakable(i as usize).is_some_and(|b| a.is_broken(b))) {
+                    Some(BROKEN.into())
+                } else {
+                    None
+                }
+            }
+        }
+    }
+
+    /// Level object `i` put at `to` with its collision, as play_moving.rs `move_placed` puts one
+    /// (#553): made movable at its placement in the level (`Arena::movable`; one with no collision
+    /// has its model moved alone, a liquid is refused) and moved (`Arena::move_object`), its record
+    /// moved if it has hit points (`Scenery::moved`), and its root put there.
+    fn move_level(&mut self, i: u32, to: Transform) -> Result<(), String> {
+        let rest = self.map.0.as_ref().and_then(|l| l.objects.get(i as usize)).map(|o| o.transform).ok_or("it isn't the level's")?;
+        if let Some(a) = world::arena() {
+            match a.movable(i, rest) {
+                Ok(()) => {
+                    a.move_object(i, to.compute_matrix());
+                }
+                Err(world::Unmovable::NoCollision) => {}
+                Err(world::Unmovable::Liquid) => return Err(LIQUID.into()),
+            }
+            if let Some(b) = a.breakable(i as usize) {
+                self.scenery.moved(b, to);
+            }
+        }
+        let e = self.root(Key::Level(i)).ok_or("it's gone")?;
+        if let Ok(mut t) = self.transforms.get_mut(e) {
+            (t.translation, t.rotation) = (to.translation, to.rotation);
+        }
+        Ok(())
+    }
+
+    /// Puts it at `to` from `was` (in the air or not): an NPC stood there facing its way, a level object
+    /// moved with its collision (`move_level`), a placed one's root moved; unless it's a drag's frame
+    /// (`live`), a loose object put down there (`PutDown`: it lies there, or falls) and Home's shelf
+    /// told, a placed breakable's record and box moved (`Scenery::moved`), and its listing
+    /// (`Placements::moved`) moved and turned as much as it was (an NPC's: where it stands).
+    fn put(&mut self, key: Key, was: Transform, to: Transform, air: bool, live: bool) -> Result<(), String> {
+        if let Some(why) = self.locked(key) {
+            return Err(why);
+        }
+        let loose = self.class(key) == Class::Loose;
+        let id = match key {
+            Key::Level(i) => {
+                self.move_level(i, to)?;
+                if let (false, true, Some(e)) = (live, loose, self.root(key)) {
+                    self.commands.entity(e).insert(super::pickups::PutDown { air });
+                }
+                return Ok(());
+            }
+            Key::Placed(id) => id,
+        };
+        if let Some(i) = self.npc(id) {
+            let m = &mut self.squad.0[i];
+            if m.dead {
+                return Err("a dead NPC's body isn't moved".into());
+            }
+            let yaw = yaw_of(&to);
+            super::testtools::teleport(m, to.translation, yaw);
+            m.face_yaw = Some(yaw);
+            if let Some(n) = m.npc.as_mut() {
+                n.face = yaw;
+            }
+            if !live {
+                self.placements.moved(id, to.translation, yaw, false);
+            }
+            return Ok(());
+        }
+        let e = self.root(key).ok_or("it's gone")?;
+        if let Ok(mut t) = self.transforms.get_mut(e) {
+            (t.translation, t.rotation) = (to.translation, to.rotation);
+        }
+        if live {
+            return Ok(());
+        }
+        match self.class(key) {
+            Class::Loose => {
+                self.commands.entity(e).insert(super::pickups::PutDown { air });
+                self.shelf.moved(id, to, air);
+            }
+            Class::Hung => {
+                if let Some(b) = self.scenery.index_of(e) {
+                    self.scenery.moved(b, to);
+                }
+            }
+            Class::Npc | Class::Solid => {}
+        }
+        if let Some(p) = self.listing(id) {
+            let (at, yaw) = (p.at + to.translation - was.translation, wrap_angle(p.yaw + yaw_of(&to) - yaw_of(&was)));
+            self.placements.moved(id, at, yaw, air);
+        }
+        Ok(())
+    }
+
+    /// A placed thing's listing as it is now, what the undo of its deletion makes it again from: a
+    /// loose object's place where it lies on the ground (it may have fallen or been knocked since it
+    /// was put), an NPC's where it stands and the way it faces (it may have walked).
+    fn record(&self, key: Key) -> Option<Placement> {
+        let Key::Placed(id) = key else { return None };
+        let mut p = self.listing(id)?.clone();
+        let pose = self.pose(key)?;
+        let t = pose.translation;
+        match self.class(key) {
+            Class::Npc => (p.at, p.yaw, p.air) = (t, yaw_of(&pose), false),
+            Class::Loose => (p.at, p.air) = (Vec3::new(t.x, self.ground(key, t.x, t.z, t.y), t.z), false),
+            Class::Hung | Class::Solid => {}
+        }
+        Some(p)
+    }
+
+    /// Takes it off the map: an NPC by the NPC tool (`Asks::remove_npcs`), a placed object's root
+    /// despawned (a pickup off Home's shelf, a breakable gone from the breakables,
+    /// `Scenery::take_off`) and struck off `Placements`; a level object put PARK_DEPTH m under where it
+    /// is with its collision (`move_level`) and hidden (a loose one's body is still then, play_pickups.rs
+    /// `physics` skipping a hidden one, and its pickup spot follows it down there, out of every reach).
+    /// Its listing (a placed thing's, `record`) and where it was.
+    fn delete(&mut self, key: Key) -> Result<(Option<Placement>, Transform), String> {
+        if let Some(why) = self.locked(key) {
+            return Err(why);
+        }
+        let pose = self.pose(key).ok_or("it's gone")?;
+        let id = match key {
+            Key::Level(i) => {
+                let away = Transform { translation: pose.translation - Vec3::Y * PARK_DEPTH, ..pose };
+                self.move_level(i, away)?;
+                self.show_level(i, false);
+                return Ok((None, pose));
+            }
+            Key::Placed(id) => id,
+        };
+        let record = self.record(key).ok_or("it's gone")?;
+        match &record.thing {
+            Thing::Npc { id: n, .. } => self.asks.remove_npcs.push(*n),
+            Thing::Object { kind, .. } => {
+                let e = self.root(key).ok_or("it's gone")?;
+                if matches!(kind, Kind::Breakable(_)) {
+                    if let Some(b) = self.scenery.index_of(e) {
+                        self.scenery.take_off(b);
+                    }
+                }
+                if matches!(kind, Kind::Pickup(_)) {
+                    self.shelf.forget(id);
+                }
+                self.commands.entity(e).despawn();
+            }
+            Thing::Scenery { .. } => return Err(PIECE.into()),
+        }
+        self.placements.take(id);
+        Ok((Some(record), pose))
+    }
+
+    /// A deleted level object put back where it was (`pose`): shown, its collision with it, a loose one
+    /// put down there (`PutDown`).
+    fn restore(&mut self, i: u32, pose: Transform) -> Result<(), String> {
+        let e = self.root(Key::Level(i)).ok_or("it's gone")?;
+        self.move_level(i, pose)?;
+        self.show_level(i, true);
+        if self.class(Key::Level(i)) == Class::Loose {
+            self.commands.entity(e).insert(super::pickups::PutDown { air: false });
+        }
+        Ok(())
+    }
+
+    /// Asks its tool to make a placed thing (see `Asks`) at `at` turned `yaw`: again, under its own
+    /// number (`same`), or as a copy under the number given.
+    fn remake(&mut self, id: u32, thing: &Thing, at: Vec3, yaw: f32, air: bool, same: bool) {
+        self.asks.remake.push(Remake { id, thing: thing.clone(), at, yaw, air, same });
+    }
+
+    /// What a copy of it is (`Clip`) and where its original's lowest point is: a placed thing's from
+    /// its listing (a piece's and a turret's too: a copy is made anew by its tool, though the original
+    /// stays where it is); a level object's pickup, gun or breakable as the object tool's entry of its
+    /// type, if it has one, seated on the ground under it. Else why not.
+    fn copy_of(&self, key: Key, catalogue: &Catalogue, game: &Game) -> Result<(Clip, Vec3), String> {
+        let pose = self.pose(key).ok_or("it's gone")?;
+        match key {
+            Key::Placed(_) => {
+                let r = self.record(key).filter(|_| self.here(key)).ok_or("it's gone")?;
+                let height = if r.air { r.at.y - self.ground(key, r.at.x, r.at.z, r.at.y) } else { 0.0 };
+                Ok((Clip { thing: r.thing, yaw: r.yaw, air: r.air, height: height.max(0.0) }, r.at))
+            }
+            Key::Level(i) => {
+                let (_, p, _) = self.level(i).ok_or("it's gone")?;
+                let kind = match p.tag {
+                    t if t == h("inventory-object") => Kind::Pickup(p.kind),
+                    t if t == h("weapon-object") => Kind::Weapon(p.kind),
+                    _ => Kind::Breakable(p.kind),
+                };
+                let label = super::testtools::object_label(catalogue, kind)
+                    .ok_or_else(|| format!("the object tool has no {} to make a copy with", level_label(game, catalogue, &p)))?;
+                let t = pose.translation;
+                let at = Vec3::new(t.x, self.ground(key, t.x, t.z, t.y), t.z);
+                Ok((Clip { thing: Thing::Object { label, kind, team: None }, yaw: yaw_of(&pose), air: false, height: 0.0 }, at))
+            }
+        }
+    }
+}
+
+/// A level object's type in words: its item's or weapon's name, else its type's display name
+/// (`ObjectType::display`: e34's "console"), else the object tool's name for a breakable of its type
+/// ("Supply crate", play_testtools.rs `object_label`), else its type's hash (most of the scenery has
+/// no name).
+fn level_label(game: &Game, catalogue: &Catalogue, p: &Placed) -> String {
+    let display = || game.object_types.get(&p.kind).map(|t| t.display).filter(|d| *d != 0).and_then(|d| game.strings.get(&d).cloned());
+    game.items.get(&p.kind).map(|i| i.label.clone()).filter(|l| !l.is_empty())
+        .or_else(|| game.weapons.get(&p.kind).map(|w| w.label.clone()).filter(|l| !l.is_empty()))
+        .or_else(display)
+        .or_else(|| super::testtools::object_label(catalogue, Kind::Breakable(p.kind)))
+        .unwrap_or_else(|| format!("h_{:08x}", p.kind))
+}
+
+/// A level object's category in the panel's list, by its element and type: a breakable is one that
+/// breaks (`Game::breakable`: a debris list; most of the scenery has hit points and stays whole).
+fn level_category(game: &Game, p: &Placed) -> &'static str {
+    match p.tag {
+        t if t == h("inventory-object") => "level: pickups",
+        t if t == h("weapon-object") => "level: weapons",
+        H_TURRET_OBJECT => "level: turrets",
+        H_LIQUID_OBJECT => "level: liquids",
+        _ if game.breakable(p.kind).is_some() => "level: breakables",
+        _ => "level: scenery and objects",
+    }
+}
+
+/// A thing's name for the panel, the messages and the logs: a placed object's label, a piece's level
+/// and type, an NPC's number and type; a level object's type in words (`level_label`), its number
+/// and its name.
+fn name_of(key: Key, things: &Things, game: &Game, catalogue: &Catalogue) -> String {
+    match key {
+        Key::Placed(id) => match things.listing(id).map(|p| &p.thing) {
+            Some(Thing::Object { label, .. }) => label.clone(),
+            Some(Thing::Scenery { zone, kind, .. }) => format!("{zone} h_{kind:08x}"),
+            Some(Thing::Npc { id: n, kind, .. }) => format!("NPC {n} ({})", game.type_label(*kind)),
+            None => format!("placed {id}"),
+        },
+        Key::Level(i) => match things.level(i) {
+            Some((_, p, _)) => format!("{} (level object {i}, h_{:08x})", level_label(game, catalogue, &p), p.name),
+            None => format!("level object {i}"),
+        },
+    }
+}
+
+/// A placed thing's row picture: an object's (the object tool's entry's thumbnail), a piece's (the
+/// scenery tool's row's), an NPC type's.
+fn placed_thumb(thing: &Thing, catalogue: &Catalogue, pieces: &super::testscenery::Lists) -> super::thumbs::Thumb {
+    match thing {
+        Thing::Object { kind, .. } => super::testtools::placed_object_thumb(catalogue, *kind),
+        Thing::Scenery { zone, archetype, .. } => super::testscenery::piece_thumb(pieces, zone, *archetype),
+        Thing::Npc { kind, .. } => super::thumbs::Thumb::Character(*kind),
+    }
+}
+
+/// A level object's row picture: a pickup's, a gun's or a breakable's as the object tool's entry of
+/// its type has it, if one does; none for the rest (their models are the level's).
+fn level_thumb(p: &Placed, catalogue: &Catalogue) -> super::thumbs::Thumb {
+    let kind = match p.tag {
+        t if t == h("inventory-object") => Kind::Pickup(p.kind),
+        t if t == h("weapon-object") => Kind::Weapon(p.kind),
+        _ => Kind::Breakable(p.kind),
+    };
+    super::testtools::placed_object_thumb(catalogue, kind)
+}
+
+/// What the edits read and report through: the controlled character (the clock, the camera's
+/// yaw), the game, the object tool's list, the status bar, the tools (the open one, the edit
+/// camera), the pointer's ray, the selected thing's box (`outline_box`, measured before the edits:
+/// End puts a level object's on the terrain), and whether BF_TOOLS_LOG logs.
+struct Cx<'a> {
+    player: &'a Player,
+    game: &'a Game,
+    catalogue: &'a Catalogue,
+    status: &'a mut UsePanel,
+    tools: &'a mut Tools,
+    origin: Vec3,
+    dir: Vec3,
+    picked_box: Option<Transform>,
+    log: bool,
+}
+
+impl Cx<'_> {
+    /// A message on the status bar (and the log's line).
+    fn say(&mut self, s: String) {
+        if self.log {
+            println!("t {:.2}: selection: {s}", self.player.sim_time);
+        }
+        self.status.message = Some((s, MESSAGE_TIME));
+    }
+
+    /// The edit camera's yaw (the controlled character's camera's with none).
+    fn view_yaw(&self) -> f32 {
+        self.tools.freecam.map_or(self.player.cam_yaw, |c| c.yaw)
+    }
+}
+
+/// The selection each frame (see the module's notes). Out of edit mode it lets go of everything.
+/// Else: the steps the tools took since last frame (placings, the NPC tool's removals); the hooks,
+/// the panel's rows and buttons and the keys made into edits (`Selection::queue`); the pointer (a
+/// hook's drag's); what's under it; a click and a drag; the edits done in turn; a paste selected
+/// once it's there; the panel's list, note and buttons; and the outlines.
+#[allow(clippy::too_many_arguments)]
+fn select(mut sel: ResMut<Selection>, mut tools: ResMut<Tools>, player: Res<Player>, game: Res<GameData>, mut status: ResMut<UsePanel>,
+          mut seam: ResMut<ToolLists>, time: Res<Time>, (catalogue, pieces): (Res<Catalogue>, Res<super::testscenery::Lists>), input: Inputs,
+          mut things: Things, mut picking: Picking, mut gizmos: Gizmos) {
+    let log = std::env::var("BF_TOOLS_LOG").is_ok();
+    let sel = &mut *sel;
+    let hooks: Vec<Hook> = input.script.now.iter().filter(|h| matches!(h, Hook::EditorEdit(..) | Hook::EditorDrag { .. })).cloned().collect();
+    if *input.mode.get() != EditorMode::Edit {
+        for h in &hooks {
+            println!("test tools: {h:?} ignored: the selection is edit mode's");
+        }
+        let_go(sel, &mut things);
+        sel.hover = None;
+        sel.known = known(&things);
+        return;
+    }
+    tools_steps(sel, &things, &player, log);
+    // (another tool open, or the tool closed: let go)
+    let panel = tools.panel;
+    if !matches!(panel, Panel::None | Panel::Select) || (panel == Panel::None && sel.picked.is_some() && sel.drag.is_none()) {
+        if sel.picked.is_some() && log {
+            println!("t {:.2}: selection: let go (the tool closed)", player.sim_time);
+        }
+        let_go(sel, &mut things);
+    }
+    let mut hook_drag: Option<HookDrag> = None;
+    for hook in hooks {
+        match hook {
+            Hook::EditorEdit(word, args) => sel.queue.extend(Op::read(&word, &args)),
+            Hook::EditorDrag { from, to, secs, shift } => {
+                let ndc = |p: Vec2| Vec2::new(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0);
+                hook_drag = Some(HookDrag { from: ndc(from), to: ndc(to), secs, t: 0.0, shift });
+            }
+            _ => {}
+        }
+    }
+    // the panel's requests: a row selects its thing, a button does its edit
+    let (want, press) = seam.of(Panel::Select).take();
+    if let Some(k) = want.map(|a| a.row()).and_then(|i| sel.rows.get(i).copied()) {
+        sel.queue.push_back(Op::Select(Some(k)));
+    }
+    sel.queue.extend(press.and_then(button_op));
+    keys_ops(sel, &input, &tools);
+    // the pointer: a hook's drag's, else the editor's (`Tools::pointer`)
+    match (hook_drag, sel.hook_drag.as_mut()) {
+        (Some(d), _) => sel.hook_drag = Some(d),
+        (None, Some(d)) => d.t += frame_dt(&time),
+        (None, None) => {}
+    }
+    if let Some(d) = sel.hook_drag {
+        tools.pointer = Some(d.pointer());
+    }
+    let (origin, dir) = crosshair(&player, &tools);
+    // what's under the pointer, with the tool open or none, while nothing's dragged
+    let active = matches!(tools.panel, Panel::None | Panel::Select);
+    sel.hover = if active && sel.drag.is_none() && tools.pointer.is_some() { pick(origin, dir, &things, &mut picking) } else { None };
+    let picked_box = sel.picked.and_then(|k| outline_box(k, &things, &picking));
+    let shift = input.keys.pressed(KeyCode::ShiftLeft) || input.keys.pressed(KeyCode::ShiftRight);
+    let mut cx = Cx { player: &player, game: &game.0, catalogue: &catalogue, status: &mut status, tools: &mut tools, origin, dir, picked_box, log };
+    // the mouse: a click selects (and opens the tool) or lets go; held on a thing past DRAG_START px it
+    // drags it; let go, the drag is a step. A hook's drag presses as it starts and lets go at its end.
+    let pointer = cx.tools.pointer.unwrap_or(Vec2::new(0.0, CROSSHAIR_UP));
+    if active && (cx.tools.click || hook_drag.is_some()) {
+        apply(Op::SelectPointer, sel, &mut things, &mut cx);
+        match sel.hover {
+            Some(k) => sel.press = Some(Press { key: k, at: pointer, shift: hook_drag.map_or(shift, |d| d.shift) }),
+            None if hook_drag.is_some() => {
+                println!("test tools: BF_EDITOR_DRAG: nothing under the pointer at its start");
+                sel.hook_drag = None;
+            }
+            None => {}
+        }
+    }
+    let held = sel.hook_drag.is_some() || (!super::background::on() && input.mouse.pressed(MouseButton::Left));
+    if let (Some(p), None) = (sel.press, sel.drag) {
+        let size = input.windows.single().map_or(Vec2::new(1280.0, 720.0), |w| Vec2::new(w.width(), w.height()));
+        if !held {
+            sel.press = None;
+        } else if sel.hook_drag.is_some() || ((pointer - p.at) * size * 0.5).length() >= DRAG_START {
+            start_drag(sel, &mut things, p, &mut cx);
+        }
+    }
+    if let Some(d) = sel.drag {
+        let to = dragged(&d, origin, dir, sel.snap, &things);
+        if to != d.now && things.put(d.key, d.now, to, d.air, true).is_ok() {
+            sel.drag = Some(Drag { now: to, ..d });
+        }
+        if sel.hook_drag.map_or(!held, |h| h.t >= h.secs) {
+            end_drag(sel, &mut things, &mut cx);
+        }
+    }
+    if sel.hook_drag.is_some_and(|h| h.t >= h.secs || (sel.drag.is_none() && sel.press.is_none())) {
+        sel.hook_drag = None;
+    }
+    // the edits, in turn: each waits while a thing asked of a tool is being made (MAKE_WAIT s at
+    // most), or a drag is on
+    if (!sel.expected.is_empty() || !things.asks.empty()) && player.sim_time > sel.expect_until {
+        println!("selection: placements {:?} not made in {MAKE_WAIT} s: going on without them", sel.expected);
+        sel.expected.clear();
+        *things.asks = Asks::default();
+    }
+    let mut look = false;
+    while sel.expected.is_empty() && things.asks.empty() && sel.drag.is_none() {
+        let Some(op) = sel.queue.pop_front() else { break };
+        // (an undo or a redo of n steps, one at a time: as many as there are)
+        let op = match op {
+            Op::Undo(n) if n > 1 && sel.history.at > 1 => {
+                sel.queue.push_front(Op::Undo(n - 1));
+                Op::Undo(1)
+            }
+            Op::Redo(n) if n > 1 && sel.history.at + 1 < sel.history.steps.len() => {
+                sel.queue.push_front(Op::Redo(n - 1));
+                Op::Redo(1)
+            }
+            op => op,
+        };
+        if op == Op::Look {
+            look = true;
+            continue;
+        }
+        apply(op, sel, &mut things, &mut cx);
+        if !sel.expected.is_empty() || !things.asks.empty() {
+            sel.expect_until = player.sim_time + MAKE_WAIT;
+        }
+    }
+    // a paste, once it's made, is selected
+    if let Some(id) = sel.select_made {
+        if things.here(Key::Placed(id)) {
+            sel.select_made = None;
+            sel.picked = Some(Key::Placed(id));
+            cx.tools.panel = Panel::Select;
+        } else if !sel.expected.contains(&id) {
+            sel.select_made = None;
+        }
+    }
+    // the selected thing gone (taken, broken, killed and gone, deleted): let go
+    if let Some(k) = sel.picked.filter(|k| !things.here(*k)) {
+        if log {
+            println!("t {:.2}: selection: {k:?} is gone", player.sim_time);
+        }
+        let_go(sel, &mut things);
+    }
+    if look {
+        look_at(sel, &things, &picking, &mut cx);
+    }
+    sel.known = known(&things);
+    publish(sel, &things, &game.0, (&catalogue, &pieces), &tools, &mut seam);
+    outline(sel, &things, &picking, &mut gizmos);
+}
+
+/// The keys' edits (none while the editor's screen's search box types: it holds them back then):
+/// with the tool open or none, Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z and Ctrl+V; with it open, Ctrl+C,
+/// Ctrl+D, the arrows, Page Up / Down, End, R, Delete, G, F and the wheel over the world (the screen
+/// takes it over a panel).
+fn keys_ops(sel: &mut Selection, input: &Inputs, tools: &Tools) {
+    let keys = &input.keys;
+    let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
+    let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+    let open = tools.panel == Panel::Select;
+    let mut add = |k: KeyCode, op: Op| {
+        if keys.just_pressed(k) {
+            sel.queue.push_back(op);
+        }
+    };
+    if ctrl && matches!(tools.panel, Panel::None | Panel::Select) {
+        add(KeyCode::KeyZ, if shift { Op::Redo(1) } else { Op::Undo(1) });
+        add(KeyCode::KeyY, Op::Redo(1));
+        add(KeyCode::KeyV, Op::Paste(None));
+        if open {
+            add(KeyCode::KeyC, Op::Copy);
+            add(KeyCode::KeyD, Op::Duplicate);
+        }
+    }
+    if !open || ctrl {
+        return;
+    }
+    for (k, d) in [(KeyCode::ArrowLeft, Vec3::NEG_X), (KeyCode::ArrowRight, Vec3::X), (KeyCode::ArrowUp, Vec3::Z), (KeyCode::ArrowDown, Vec3::NEG_Z),
+                   (KeyCode::PageUp, Vec3::Y), (KeyCode::PageDown, Vec3::NEG_Y)] {
+        add(k, Op::Nudge(d, shift));
+    }
+    add(KeyCode::End, Op::Drop);
+    add(KeyCode::KeyR, Op::TurnStep(if shift { -1.0 } else { 1.0 }));
+    add(KeyCode::Delete, Op::Delete);
+    add(KeyCode::KeyG, if shift { Op::Snap(None, Some(None)) } else { Op::Snap(Some(None), None) });
+    add(KeyCode::KeyF, Op::Look);
+    let wheel = input.scroll.delta.y;
+    if wheel != 0.0 && sel.picked.is_some() && sel.drag.is_none() {
+        sel.queue.push_back(if shift { Op::Nudge(Vec3::Y * wheel.signum(), false) } else { Op::TurnStep(wheel.signum()) });
+    }
+}
+
+/// The listings as they are now, each NPC's where it stands and facing its way (`Things::record`):
+/// what an NPC the NPC tool takes off is made again from (`tools_steps`).
+fn known(things: &Things) -> Vec<Placement> {
+    things.placements.list.iter()
+        .map(|p| if matches!(p.thing, Thing::Npc { .. }) { things.record(Key::Placed(p.id)).unwrap_or_else(|| p.clone()) } else { p.clone() })
+        .collect()
+}
+
+/// The steps the tools took since last frame: a thing they placed (not one the selection asked
+/// for, `Selection::expected`, nor one that can't be taken off again, `can_take_off`), an NPC the NPC
+/// tool took off (its Delete, BF_TEST_NPC_REMOVE). A thing asked for, once listed, is waited for no
+/// more.
+fn tools_steps(sel: &mut Selection, things: &Things, player: &Player, log: bool) {
+    let now: HashSet<u32> = things.placements.list.iter().map(|p| p.id).collect();
+    let was: HashSet<u32> = sel.known.iter().map(|p| p.id).collect();
+    for p in things.placements.list.iter().filter(|p| !was.contains(&p.id)) {
+        if sel.expected.remove(&p.id) || !can_take_off(&p.thing) {
+            continue;
+        }
+        sel.history.push(Step::Add { key: Key::Placed(p.id), record: None });
+        if log {
+            println!("t {:.2}: selection: step {}: placing {} ({})", player.sim_time, sel.history.at, p.id, super::editor::describe(&p.thing));
+        }
+    }
+    for p in std::mem::take(&mut sel.known).into_iter().filter(|p| !now.contains(&p.id) && matches!(p.thing, Thing::Npc { .. })) {
+        let pose = Transform::from_translation(p.at).with_rotation(Quat::from_rotation_y(p.yaw));
+        sel.history.push(Step::Remove { key: Key::Placed(p.id), record: Some(p), pose });
+        if log {
+            println!("t {:.2}: selection: step {}: an NPC taken off by the NPC tool", player.sim_time, sel.history.at);
+        }
+    }
+}
+
+/// The selection let go: nothing selected or pressed; a drag under way ends where it is (as a
+/// release does).
+fn let_go(sel: &mut Selection, things: &mut Things) {
+    if let Some(d) = sel.drag.take() {
+        if let Some(e) = things.root(d.key) {
+            things.commands.entity(e).remove::<super::pickups::Held>();
+        }
+        if things.put(d.key, d.from, d.now, d.air, false).is_ok() && d.now != d.from {
+            sel.history.push(Step::Pose { key: d.key, from: (d.from, d.air), to: (d.now, d.air) });
+        }
+    }
+    sel.picked = None;
+    sel.press = None;
+    sel.hook_drag = None;
+}
+
+/// The edit of option button `b` (`buttons`' order).
+fn button_op(b: usize) -> Option<Op> {
+    [Op::Undo(1), Op::Redo(1), Op::Copy, Op::Paste(None), Op::Duplicate, Op::Delete, Op::TurnStep(-1.0), Op::TurnStep(1.0), Op::Drop, Op::Look,
+     Op::Snap(Some(None), None), Op::Snap(None, Some(None))].get(b).cloned()
+}
+
+/// The option buttons (play_editor_screen.rs `ToolButton`), each naming its key: undo and redo (lit
+/// while there's a step to take), copy, paste (lit with something copied), duplicate, delete, a turn
+/// a step either way, onto the ground, look at it, the grid and the angle (lit while on).
+fn buttons(sel: &Selection) -> Vec<ToolButton> {
+    let b = |text: String, on: bool| ToolButton { text, on };
+    let step = sel.snap.turn().to_degrees();
+    let grid = if sel.snap.grid > 0 { format!("Grid: {} m (G)", sel.snap.grid()) } else { "Grid: off (G)".into() };
+    let angle = if sel.snap.angle > 0 { format!("Angle: {:.0} (Shift+G)", ANGLES[sel.snap.angle]) } else { "Angle: off (Shift+G)".into() };
+    vec![b("Undo (Ctrl+Z)".into(), sel.history.at > 0), b("Redo (Ctrl+Y)".into(), sel.history.at < sel.history.steps.len()),
+         b("Copy (Ctrl+C)".into(), false), b("Paste (Ctrl+V)".into(), sel.clip.is_some()),
+         b("Duplicate (Ctrl+D)".into(), false), b("Delete (Del)".into(), false),
+         b(format!("Turn -{step:.0} (Shift+R)"), false), b(format!("Turn +{step:.0} (R)"), false),
+         b("To the ground (End)".into(), false), b("Look at it (F)".into(), false),
+         b(grid, sel.snap.grid > 0), b(angle, sel.snap.angle > 0)]
+}
+
+/// The thing under the pointer's ray (from `origin` along unit `dir`), nearest first: a selectable
+/// root's drawn mesh (`owner`; `MeshRayCast`, the shown ones), or a living placed NPC's body (play.rs
+/// `ray_body`: its skinned mesh's bounds are its bind pose's); none past the terrain (`terrain_hit`).
+fn pick(origin: Vec3, dir: Vec3, things: &Things, picking: &mut Picking) -> Option<Key> {
+    let far = terrain_hit(origin, dir) + 0.05;
+    let d3 = Dir3::new(dir).ok()?;
+    let (parents, marks) = (&picking.parents, &picking.marks);
+    let filter = |e: Entity| owner(e, parents, marks).is_some();
+    let settings = MeshRayCastSettings::default().with_visibility(RayCastVisibility::Visible).with_filter(&filter);
+    let mesh = picking.rays.cast_ray(Ray3d::new(origin, d3), &settings).first()
+        .filter(|(_, hit)| hit.distance <= far).and_then(|(e, hit)| owner(*e, parents, marks).map(|k| (k, hit.distance)));
+    let npc = things.placements.list.iter().filter_map(|p| {
+        let m = &things.squad.0[things.npc(p.id)?];
+        (!m.dead).then(|| ray_body(origin, dir, m, far)).flatten().map(|t| (Key::Placed(p.id), t))
+    }).min_by(|a, b| a.1.total_cmp(&b.1));
+    match (mesh, npc) {
+        (Some(m), Some(n)) => Some(if n.1 < m.1 { n.0 } else { m.0 }),
+        (m, n) => m.or(n).map(|x| x.0),
+    }
+}
+
+/// Does an edit (see `Op`), says what it did, and keeps it as a step.
+fn apply(op: Op, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
+    if cx.log {
+        println!("t {:.2}: selection: edit {op:?}", cx.player.sim_time);
+    }
+    match op {
+        Op::Select(k) => match k.filter(|k| things.here(*k)) {
+            Some(k) => {
+                sel.picked = Some(k);
+                cx.tools.panel = Panel::Select;
+                let s = format!("Selected {}", name_of(k, things, cx.game, cx.catalogue));
+                cx.say(s);
+            }
+            None => {
+                sel.picked = None;
+                if let Some(k) = k {
+                    cx.say(format!("No {k:?} on the map to select"));
+                }
+            }
+        },
+        Op::SelectNpc(n) => {
+            let k = things.placements.list.iter().find(|p| matches!(p.thing, Thing::Npc { id, .. } if id == n)).map(|p| Key::Placed(p.id));
+            if k.is_none() {
+                cx.say(format!("No NPC {n} on the map"));
+            }
+            apply(Op::Select(k), sel, things, cx);
+        }
+        Op::SelectName(name) => {
+            let by = |f: &dyn Fn(&Placed) -> bool| things.levels.iter().filter(|(_, _, p, v)| **v != Visibility::Hidden && f(p)).map(|(_, l, _, _)| l.0).min();
+            let k = by(&|p| p.name == name).or_else(|| by(&|p| p.kind == name)).map(Key::Level);
+            if k.is_none() {
+                cx.say(format!("No level object h_{name:08x} (by name or type) on the map"));
+            }
+            apply(Op::Select(k), sel, things, cx);
+        }
+        Op::SelectPointer => {
+            sel.picked = sel.hover;
+            match sel.hover {
+                Some(k) => {
+                    cx.tools.panel = Panel::Select;
+                    let s = format!("Selected {}", name_of(k, things, cx.game, cx.catalogue));
+                    cx.say(s);
+                }
+                None if cx.log => println!("t {:.2}: selection: nothing under the pointer", cx.player.sim_time),
+                None => {}
+            }
+        }
+        Op::Undo(_) | Op::Redo(_) => {
+            let (done, verb, none) = if matches!(op, Op::Undo(_)) { (undo(sel, things), "Undid", "Nothing to undo") } else { (redo(sel, things), "Redid", "Nothing to redo") };
+            match done {
+                Some((Ok(word), left)) => {
+                    after_step(sel, things, cx, left);
+                    cx.say(format!("{verb} the {word} ({})", sel.history.depth()));
+                }
+                Some((Err(why), _)) => cx.say(format!("Passed over a step: {why} ({})", sel.history.depth())),
+                None => cx.say(none.into()),
+            }
+        }
+        Op::Snap(grid, angle) => {
+            let place = |list: &[f32], now: usize, want: Option<f32>| match want {
+                None => (now + 1) % list.len(),
+                Some(v) => list.iter().position(|x| (x - v).abs() < 1e-3).unwrap_or(now),
+            };
+            if let Some(g) = grid {
+                sel.snap.grid = place(&GRIDS, sel.snap.grid, g);
+            }
+            if let Some(a) = angle {
+                sel.snap.angle = place(&ANGLES, sel.snap.angle, a);
+            }
+            cx.say(format!("Snap: {}", sel.snap.words()));
+        }
+        Op::Paste(at) => {
+            let Some(clip) = sel.clip.clone() else {
+                cx.say("Nothing copied".into());
+                return;
+            };
+            let ground = match at {
+                Some(xz) => Some(Vec3::new(xz.x, floor_y(xz.x, xz.y, cx.player.position.y + GROUND + 50.0, world::Body::Character), xz.y)),
+                None => ground_point(cx.origin, cx.dir),
+            };
+            let Some(ground) = ground else {
+                cx.say("Nothing under the pointer to paste on".into());
+                return;
+            };
+            paste(sel, things, &clip, ground + Vec3::Y * clip.height);
+            cx.say(format!("Pasted {}", super::editor::describe(&clip.thing)));
+        }
+        Op::Look => {}
+        _ => match sel.picked.filter(|k| things.here(*k)) {
+            Some(k) => edit(op, k, sel, things, cx),
+            None => cx.say("Nothing selected".into()),
+        },
+    }
+}
+
+/// An edit of the selected thing `k` (`apply`'s): a move, a turn, a drop, a copy, a duplicate or a
+/// deletion.
+fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
+    let name = name_of(k, things, cx.game, cx.catalogue);
+    let Some(from) = things.pose(k) else { return };
+    let snap = sel.snap;
+    let air = things.in_air(k);
+    let (base, over, rest) = (things.base(k, &from), things.over(k, &from), things.rest(k, &from));
+    let t = from.translation;
+    let npc = things.class(k) == Class::Npc;
+    // where a move by `by` puts it: across, on the grid, at its height over the ground if it isn't in
+    // the air (an NPC always on the floor); up or down, on the grid too and not under its least
+    // height over the ground, in the air once over that (a placed one)
+    let moved = |things: &Things, by: Vec3| -> (Transform, bool) {
+        let mut to = from;
+        to.translation += by;
+        if by.x != 0.0 || by.z != 0.0 {
+            to.translation.x = on_grid(to.translation.x, snap.grid());
+            to.translation.z = on_grid(to.translation.z, snap.grid());
+        }
+        let ground = things.ground(k, to.translation.x, to.translation.z, base + by.y);
+        if npc {
+            to.translation.y = ground;
+            return (to, false);
+        }
+        if by.y == 0.0 {
+            if !air {
+                to.translation.y = ground + over;
+            }
+            return (to, air);
+        }
+        let y = on_grid(to.translation.y, snap.grid());
+        to.translation.y = rest.map_or(y, |r| y.max(ground + r));
+        let up = matches!(k, Key::Placed(_)) && rest.is_some_and(|r| to.translation.y - ground > r + ON_GROUND);
+        (to, up)
+    };
+    // (a move or a turn that leaves it as it was, the grid's or the angle's, isn't a step)
+    let pose_step = |sel: &mut Selection, things: &mut Things, cx: &mut Cx, to: (Transform, bool), what: &str| {
+        if let Some(why) = things.locked(k) {
+            cx.say(format!("Can't move {name}: {why}"));
+            return;
+        }
+        if to.0.translation.distance(from.translation) < 1e-4 && to.0.rotation.angle_between(from.rotation) < 1e-4 && to.1 == air {
+            cx.say(format!("{name} is there already ({})", snap.words()));
+            return;
+        }
+        match things.put(k, from, to.0, to.1, false) {
+            Ok(()) => {
+                sel.history.push(Step::Pose { key: k, from: (from, air), to });
+                let p = to.0.translation;
+                let yaw = degrees(things.yaw(k, &to.0));
+                cx.say(format!("{what} {name}: {:.2}, {:.2}, {:.2} turned {yaw:.0} deg{} ({})", p.x, p.y, p.z, if to.1 { ", in the air" } else { "" },
+                               sel.history.depth()));
+            }
+            Err(why) => cx.say(format!("Can't move {name}: {why}")),
+        }
+    };
+    match op {
+        Op::Move(by) => pose_step(sel, things, cx, moved(things, by), "Moved"),
+        Op::MoveTo(xz, height) => {
+            let mut to = moved(things, Vec3::new(xz.x - t.x, 0.0, xz.y - t.z));
+            if let (Some(up), false) = (height, npc) {
+                let p = to.0.translation;
+                let ground = things.ground(k, p.x, p.z, base);
+                to = (Transform { translation: Vec3::new(p.x, ground + rest.unwrap_or(0.0) + up.max(0.0), p.z), ..to.0 },
+                      matches!(k, Key::Placed(_)) && up > ON_GROUND);
+            }
+            pose_step(sel, things, cx, to, "Moved");
+        }
+        Op::Nudge(d, fast) => {
+            let size = if snap.grid > 0 { snap.grid() } else { NUDGE } * if fast { NUDGE_FAST } else { 1.0 };
+            // (across the ground along the world axes nearest the view's right and its way)
+            let yaw = cx.view_yaw();
+            let (right, away) = (axis(Vec3::new(yaw.cos(), 0.0, -yaw.sin())), axis(Vec3::new(-yaw.sin(), 0.0, -yaw.cos())));
+            pose_step(sel, things, cx, moved(things, (right * d.x + away * d.z + Vec3::Y * d.y) * size), "Moved");
+        }
+        Op::Drop => {
+            // (a level object's box's foot on the terrain: its origin's height over its foot kept)
+            let lift = rest.or_else(|| cx.picked_box.map(|b| t.y - (b.translation.y - b.scale.y * 0.5))).unwrap_or(0.0);
+            let mut to = from;
+            to.translation.y = things.ground(k, t.x, t.z, base) + lift;
+            pose_step(sel, things, cx, (to, false), "Dropped");
+        }
+        Op::Turn(_) | Op::TurnTo(_) | Op::TurnStep(_) => {
+            let now = things.yaw(k, &from);
+            let want = match op {
+                Op::TurnTo(a) => a,
+                Op::TurnStep(s) => now + s.signum() * snap.turn(),
+                Op::Turn(a) => now + a,
+                _ => now,
+            };
+            let want = if snap.angle > 0 { on_grid(want, snap.angle()) } else { want };
+            let mut to = from;
+            to.rotation = (Quat::from_rotation_y(wrap_angle(want - now)) * from.rotation).normalize();
+            pose_step(sel, things, cx, (to, air), "Turned");
+        }
+        Op::Copy | Op::Duplicate => {
+            let (clip, at) = match things.copy_of(k, cx.catalogue, cx.game) {
+                Ok(c) => c,
+                Err(why) => {
+                    cx.say(format!("Can't copy {name}: {why}"));
+                    return;
+                }
+            };
+            if op == Op::Copy {
+                sel.clip = Some(clip);
+                cx.say(format!("Copied {name}"));
+                return;
+            }
+            let yaw = cx.view_yaw();
+            let mut at = at + axis(Vec3::new(yaw.cos(), 0.0, -yaw.sin())) * DUPLICATE_OFFSET.max(snap.grid());
+            if !clip.air {
+                at.y = things.ground(k, at.x, at.z, at.y);
+            }
+            paste(sel, things, &clip, at);
+            cx.say(format!("Duplicated {name}"));
+        }
+        Op::Delete => match things.delete(k) {
+            Ok((record, pose)) => {
+                sel.history.push(Step::Remove { key: k, record, pose });
+                sel.picked = None;
+                cx.say(format!("Deleted {name} (Ctrl+Z brings it back; {})", sel.history.depth()));
+            }
+            Err(why) => cx.say(format!("Can't delete {name}: {why}")),
+        },
+        _ => {}
+    }
+}
+
+/// A copy of `clip` made at `at` (its listing's place: an object's lowest point, a piece's origin, an
+/// NPC's feet) by its tool (`Asks`), under a number of its own, and selected once it's there; a step,
+/// but for a piece or a turret, whose placing isn't one (`can_take_off`: its undo couldn't take it
+/// off), as a click of their tools isn't.
+fn paste(sel: &mut Selection, things: &mut Things, clip: &Clip, at: Vec3) {
+    let id = things.placements.reserve();
+    things.remake(id, &clip.thing, at, clip.yaw, clip.air, false);
+    sel.expected.insert(id);
+    if can_take_off(&clip.thing) {
+        sel.history.push(Step::Add { key: Key::Placed(id), record: None });
+    }
+    sel.select_made = Some(id);
+}
+
+/// What an undo or a redo did: the step's word, or why it couldn't be done (it's passed over); and
+/// the thing it left on the map, to be selected (`after_step`).
+type Undone = (Result<&'static str, String>, Option<Key>);
+
+/// The last step undone: a move put back, a deletion undone (a placed thing made again by its tool
+/// under its number, a level object put back), a placing taken off (its listing kept for the redo).
+/// None with nothing to undo.
+fn undo(sel: &mut Selection, things: &mut Things) -> Option<Undone> {
+    let at = sel.history.at.checked_sub(1)?;
+    sel.history.at = at;
+    let step = &mut sel.history.steps[at];
+    let word = step.word();
+    let (done, left) = match step {
+        Step::Pose { key, from, .. } => (things.pose(*key).ok_or_else(|| "it's gone".to_string()).and_then(|now| things.put(*key, now, from.0, from.1, false)),
+                                         Some(*key)),
+        Step::Remove { key: Key::Level(i), pose, .. } => (things.restore(*i, *pose), Some(Key::Level(*i))),
+        Step::Remove { key, record: Some(r), .. } => {
+            things.remake(r.id, &r.thing, r.at, r.yaw, r.air, true);
+            sel.expected.insert(r.id);
+            (Ok(()), Some(*key))
+        }
+        Step::Remove { .. } => (Err("nothing to make it again from".to_string()), None),
+        Step::Add { key, record } => (things.delete(*key).map(|(r, _)| *record = r), None),
+    };
+    if let (Step::Add { key, .. }, Ok(())) = (step, &done) {
+        if sel.picked == Some(*key) {
+            sel.picked = None;
+        }
+    }
+    Some((done.map(|_| word).map_err(|why| format!("the {word} couldn't be undone: {why}")), left))
+}
+
+/// The next step done again: a move made again, a deletion again, a placing made again (by its tool,
+/// under its number, from the listing its undo kept). None with nothing to redo.
+fn redo(sel: &mut Selection, things: &mut Things) -> Option<Undone> {
+    let step = sel.history.steps.get_mut(sel.history.at)?;
+    sel.history.at += 1;
+    let word = step.word();
+    let (done, left) = match step {
+        Step::Pose { key, to, .. } => (things.pose(*key).ok_or_else(|| "it's gone".to_string()).and_then(|now| things.put(*key, now, to.0, to.1, false)),
+                                       Some(*key)),
+        Step::Remove { key, record, pose } => (things.delete(*key).map(|(r, p)| (*record, *pose) = (r, p)), None),
+        Step::Add { key, record } => match record.take() {
+            Some(r) => {
+                things.remake(r.id, &r.thing, r.at, r.yaw, r.air, true);
+                sel.expected.insert(r.id);
+                (Ok(()), Some(*key))
+            }
+            None => (Err("it was never taken off".to_string()), None),
+        },
+    };
+    if let (Step::Remove { key, .. }, Ok(())) = (step, &done) {
+        if sel.picked == Some(*key) {
+            sel.picked = None;
+        }
+    }
+    Some((done.map(|_| word).map_err(|why| format!("the {word} couldn't be redone: {why}")), left))
+}
+
+/// After an undo or a redo, with the tool open: the thing it left on the map selected (one its tool
+/// makes again once it's made, `Selection::select_made`), so what changed is outlined.
+fn after_step(sel: &mut Selection, things: &Things, cx: &Cx, left: Option<Key>) {
+    if cx.tools.panel != Panel::Select {
+        return;
+    }
+    match left {
+        Some(Key::Placed(id)) if sel.expected.contains(&id) => sel.select_made = Some(id),
+        Some(k) if things.here(k) => sel.picked = Some(k),
+        _ => {}
+    }
+}
+
+/// A drag starts on what the button was pressed on (`Press`): if it can move, it's held (a loose
+/// object's body left alone, play_pickups.rs `Held`), grabbed where the pointer's ray meets the plane
+/// it's dragged across (level through its origin; up and down, upright facing the camera).
+fn start_drag(sel: &mut Selection, things: &mut Things, p: Press, cx: &mut Cx) {
+    sel.press = None;
+    let Some(from) = things.pose(p.key) else { return };
+    let dead = matches!(p.key, Key::Placed(id) if things.npc(id).is_some_and(|i| things.squad.0[i].dead));
+    if let Some(why) = things.locked(p.key).or_else(|| dead.then(|| "a dead NPC's body isn't moved".into())) {
+        let s = format!("Can't move {}: {why}", name_of(p.key, things, cx.game, cx.catalogue));
+        cx.say(s);
+        return;
+    }
+    let t = from.translation;
+    let normal = if p.shift { Vec3::new(cx.dir.x, 0.0, cx.dir.z).normalize_or(Vec3::Z) } else { Vec3::Y };
+    let Some(grab) = plane_hit(cx.origin, cx.dir, t, normal) else { return };
+    if let Some(e) = things.root(p.key) {
+        things.commands.entity(e).insert(super::pickups::Held);
+    }
+    let (air, base, over, rest) = (things.in_air(p.key), things.base(p.key, &from), things.over(p.key, &from), things.rest(p.key, &from));
+    sel.drag = Some(Drag { key: p.key, from, air, base, over, rest, grab, vertical: p.shift, now: from });
+    if cx.log {
+        println!("t {:.2}: selection: drag of {:?} from {t:.2}{}", cx.player.sim_time, p.key, if p.shift { " (up and down)" } else { "" });
+    }
+}
+
+/// Where the ray from `origin` along `dir` meets the plane through `at` facing `normal`, if ahead
+/// and within PICK_RANGE.
+fn plane_hit(origin: Vec3, dir: Vec3, at: Vec3, normal: Vec3) -> Option<Vec3> {
+    let d = dir.dot(normal);
+    if d.abs() < 1e-5 {
+        return None;
+    }
+    let t = (at - origin).dot(normal) / d;
+    (t > 0.0 && t < PICK_RANGE).then(|| origin + dir * t)
+}
+
+/// Where a drag has the thing now: across, by where the pointer's ray meets the level plane through
+/// the grabbed point (its origin on the grid; at its height over the ground if it wasn't in the air,
+/// an NPC on the floor); up and down, by where it meets the upright plane through it (on the grid,
+/// not under its least height over the ground). Where the ray misses the plane, where it last was.
+fn dragged(d: &Drag, origin: Vec3, dir: Vec3, snap: Snap, things: &Things) -> Transform {
+    let mut to = d.from;
+    let t = d.from.translation;
+    let npc = things.class(d.key) == Class::Npc;
+    if d.vertical {
+        let normal = Vec3::new(dir.x, 0.0, dir.z).normalize_or(Vec3::Z);
+        let Some(p) = plane_hit(origin, dir, d.grab, normal) else { return d.now };
+        let y = on_grid(t.y + p.y - d.grab.y, snap.grid());
+        let ground = things.ground(d.key, t.x, t.z, d.base + y - t.y);
+        to.translation.y = if npc { ground } else { d.rest.map_or(y, |r| y.max(ground + r)) };
+        return to;
+    }
+    let Some(p) = plane_hit(origin, dir, d.grab, Vec3::Y) else { return d.now };
+    let (x, z) = (on_grid(t.x + p.x - d.grab.x, snap.grid()), on_grid(t.z + p.z - d.grab.z, snap.grid()));
+    to.translation = Vec3::new(x, t.y, z);
+    if npc || !d.air {
+        to.translation.y = things.ground(d.key, x, z, d.base) + if npc { 0.0 } else { d.over };
+    }
+    to
+}
+
+/// A drag ends: the thing put where it was taken (its listing, a loose one put down, a breakable's
+/// record and box, a level object's collision), let go of (`Held`), and the move a step if it moved.
+fn end_drag(sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
+    let Some(d) = sel.drag.take() else { return };
+    if let Some(e) = things.root(d.key) {
+        things.commands.entity(e).remove::<super::pickups::Held>();
+    }
+    let p = d.now.translation;
+    let ground = things.ground(d.key, p.x, p.z, d.base + p.y - d.from.translation.y);
+    let air = match (d.vertical, d.key) {
+        (true, Key::Placed(_)) => d.rest.is_some_and(|r| p.y - ground > r + ON_GROUND),
+        _ => d.air,
+    };
+    let name = name_of(d.key, things, cx.game, cx.catalogue);
+    match things.put(d.key, d.from, d.now, air, false) {
+        Ok(()) if d.now != d.from => {
+            sel.history.push(Step::Pose { key: d.key, from: (d.from, d.air), to: (d.now, air) });
+            cx.say(format!("Moved {name}: {:.2}, {:.2}, {:.2}{} ({})", p.x, p.y, p.z, if air { ", in the air" } else { "" }, sel.history.depth()));
+        }
+        Ok(()) => {}
+        Err(why) => cx.say(format!("Can't move {name}: {why}")),
+    }
+}
+
+/// The box round a thing, as a Transform of the unit cube: an NPC's body (BODY_RADIUS round,
+/// BODY_HEIGHT up from its feet, turned its way); a root's drawn meshes (their bounds, `Aabb`, in the
+/// root's frame as last drawn; a placed turret's stand's with its own), turned and placed as the root
+/// is now; OUTLINE_GROW bigger all round.
+fn outline_box(key: Key, things: &Things, picking: &Picking) -> Option<Transform> {
+    if let Key::Placed(id) = key {
+        if let Some(i) = things.npc(id) {
+            let m = &things.squad.0[i];
+            let feet = m.body_at.filter(|_| m.dead).unwrap_or(m.position + Vec3::Y * GROUND);
+            let size = Vec3::new(BODY_RADIUS * 2.0, BODY_HEIGHT, BODY_RADIUS * 2.0) + Vec3::splat(OUTLINE_GROW * 2.0);
+            return Some(Transform { translation: feet + Vec3::Y * BODY_HEIGHT * 0.5, rotation: Quat::from_rotation_y(m.yaw), scale: size });
+        }
+    }
+    let root = things.root(key)?;
+    let pose = things.pose(key)?;
+    let frame = picking.globals.get(root).ok()?.affine().inverse();
+    let (mut lo, mut hi) = (Vec3::MAX, Vec3::MIN);
+    let mut stack = vec![root];
+    stack.extend(picking.stands.iter().filter(|(_, s)| s.0 == root).map(|(e, _)| e));
+    while let Some(e) = stack.pop() {
+        if let Ok((g, b)) = picking.boxes.get(e) {
+            let (c, half) = (Vec3::from(b.center), Vec3::from(b.half_extents));
+            for n in 0..8 {
+                let corner = c + half * Vec3::new(if n & 1 == 0 { -1.0 } else { 1.0 }, if n & 2 == 0 { -1.0 } else { 1.0 }, if n & 4 == 0 { -1.0 } else { 1.0 });
+                let v = frame.transform_point3(g.transform_point(corner));
+                (lo, hi) = (lo.min(v), hi.max(v));
+            }
+        }
+        if let Ok(kids) = picking.children.get(e) {
+            stack.extend(kids.iter());
+        }
+    }
+    (lo.x <= hi.x).then(|| {
+        let world = pose.mul_transform(Transform { translation: (lo + hi) * 0.5, rotation: Quat::IDENTITY, scale: hi - lo });
+        Transform { scale: world.scale.abs() + Vec3::splat(OUTLINE_GROW * 2.0), ..world }
+    })
+}
+
+/// F (`Op::Look`): the edit camera put LOOK_SIZES times the selected thing's size from its box's
+/// middle (LOOK_NEAREST m at least), looking down at it LOOK_PITCH the way the camera faced, but
+/// LOOK_CLEAR in front of what the arena has between (`Arena::ray`, from the box's edge: a thing in
+/// a garage is looked at from under its roof).
+fn look_at(sel: &Selection, things: &Things, picking: &Picking, cx: &mut Cx) {
+    let Some(k) = sel.picked else {
+        cx.say("Nothing selected".into());
+        return;
+    };
+    let Some(b) = outline_box(k, things, picking).or_else(|| things.pose(k).map(|p| Transform { scale: Vec3::ONE, ..p })) else { return };
+    let look = FreeCam { pos: b.translation, yaw: cx.view_yaw(), pitch: LOOK_PITCH };
+    let back = look.rotation() * Vec3::Z;
+    let (edge, far) = (b.scale.length() * 0.5, (b.scale.length() * LOOK_SIZES).max(LOOK_NEAREST));
+    let room = world::arena().and_then(|a| a.ray(b.translation + back * edge, back, far - edge)).map_or(far, |d| edge + (d - LOOK_CLEAR).max(0.0));
+    cx.tools.freecam = Some(FreeCam { pos: b.translation + back * room, ..look });
+    let s = format!("Looking at {}", name_of(k, things, cx.game, cx.catalogue));
+    cx.say(s);
+}
+
+/// The outlines: what's under the pointer (faint, but not what's selected), what's selected, and
+/// under it a ring on the ground, with a line down to it from one in the air.
+fn outline(sel: &Selection, things: &Things, picking: &Picking, gizmos: &mut Gizmos) {
+    if let Some(b) = sel.hover.filter(|k| Some(*k) != sel.picked).and_then(|k| outline_box(k, things, picking)) {
+        gizmos.cuboid(b, HOVER_LINE);
+    }
+    let Some(k) = sel.picked else { return };
+    if let Some(b) = outline_box(k, things, picking) {
+        gizmos.cuboid(b, PICKED_LINE);
+    }
+    if let Some(pose) = things.pose(k) {
+        let t = pose.translation;
+        let g = Vec3::new(t.x, things.ground(k, t.x, t.z, things.base(k, &pose)), t.z);
+        let flat = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+        gizmos.circle(Isometry3d::new(g + Vec3::Y * 0.03, flat), MARK_RING, PICKED_LINE);
+        if t.y - g.y > 0.3 {
+            gizmos.line(t, g, PICKED_LINE);
+        }
+    }
+}
+
+/// The panel (the editor's screen's browser, while the tool is open): the things on the map as its
+/// rows (the tools' under "placed", then the level's by kind, `level_category`), the selected one's
+/// row picked, its note (what it is, where, turned how, on the ground or how high in the air, or why
+/// it can't be moved; the snap and the undo) and the buttons. The list's keys are the tool's
+/// (`ToolList::own_keys`): the arrows move the thing selected.
+fn publish(sel: &mut Selection, things: &Things, game: &Game, (catalogue, pieces): (&Catalogue, &super::testscenery::Lists), tools: &Tools,
+           seam: &mut ToolLists) {
+    if !(tools.edit && tools.panel == Panel::Select) {
+        return;
+    }
+    let placed: Vec<(u32, Now)> = things.placements.list.iter().filter(|p| p.now != Now::Gone).map(|p| (p.id, p.now)).collect();
+    let shown: Vec<(u32, Placed)> = things.levels.iter().filter(|(_, _, _, v)| **v != Visibility::Hidden).map(|(_, l, p, _)| (l.0, *p)).collect();
+    let tool = seam.of(Panel::Select);
+    tool.own_keys = true;
+    let rows = |sel: &mut Selection| {
+        let mut level: Vec<(&'static str, u32, Placed)> = shown.iter().map(|(i, p)| (level_category(game, p), *i, *p)).collect();
+        level.sort_by_key(|x| (x.0, x.1));
+        sel.rows = placed.iter().map(|&(id, _)| Key::Placed(id)).chain(level.iter().map(|x| Key::Level(x.1))).collect();
+        placed.iter().map(|&(id, now)| {
+            let thing = things.listing(id).map(|p| p.thing.clone());
+            ListRow { label: format!("{id}: {}", name_of(Key::Placed(id), things, game, catalogue)), category: "placed".into(),
+                      detail: if now == Now::Dead { "dead".into() } else { String::new() },
+                      keys: thing.as_ref().map_or(String::new(), super::editor::describe),
+                      thumb: thing.as_ref().map_or_else(Default::default, |t| placed_thumb(t, catalogue, pieces)) }
+        }).chain(level.iter().map(|(cat, i, p)| ListRow { label: level_label(game, catalogue, p), category: cat.to_string(), detail: format!("#{i}"),
+                                                          keys: format!("level:{i} h_{:08x} h_{:08x}", p.name, p.kind),
+                                                          thumb: level_thumb(p, catalogue) }))
+            .collect::<Vec<ListRow>>()
+    };
+    // (the rows made again in place, the search and scroll kept, when what's on the map changes)
+    let of = (placed.clone(), shown.len());
+    if sel.rows_of != of {
+        sel.rows_of = of;
+        let made = rows(sel);
+        if std::env::var("BF_TOOLS_LOG").is_ok() {
+            let mut count: Vec<(String, usize)> = vec![];
+            for r in &made {
+                match count.iter_mut().find(|c| c.0 == r.category) {
+                    Some(c) => c.1 += 1,
+                    None => count.push((r.category.clone(), 1)),
+                }
+            }
+            println!("selection: {} rows: {}", made.len(), count.iter().map(|(c, n)| format!("{c} {n}")).collect::<Vec<_>>().join(", "));
+        }
+        tool.rows_anew("select", made);
+    } else {
+        let n = sel.rows.len();
+        tool.rows_of("select", n, || rows(sel));
+    }
+    tool.pick = sel.picked.and_then(|k| sel.rows.iter().position(|r| *r == k));
+    let lines = match sel.picked.and_then(|k| things.pose(k).map(|p| (k, p))) {
+        Some((k, pose)) => {
+            let t = pose.translation;
+            let air = match k {
+                Key::Level(_) => format!("{:.2} m up", things.over(k, &pose)),
+                _ if things.in_air(k) => format!("{:.2} m up", things.over(k, &pose) - things.rest(k, &pose).unwrap_or(0.0)),
+                _ => "on the ground".into(),
+            };
+            let place = format!("{:.2}, {:.2}, {:.2}  {:.0} deg  {air}", t.x, t.y, t.z, degrees(things.yaw(k, &pose)));
+            let last = things.locked(k).map_or_else(|| edits(&sel.snap, &sel.history), |why| format!("can't move: {why}"));
+            [name_of(k, things, game, catalogue), place, last]
+        }
+        None => [NOTHING[0].to_string(), NOTHING[1].to_string(), edits(&sel.snap, &sel.history)],
+    };
+    tool.show(buttons(sel), lines.map(|l| super::editor_screen::note_line(&l)).join("\n"));
+}
+
+/// The panel's notes with nothing selected, its first two lines (the third is `edits`): each fits
+/// a line of the notes (`editor_screen::note_line`; the test `the_notes_fit`).
+const NOTHING: [&str; 2] = ["nothing selected: click a thing to select it", "drag: move (Shift: up / down)   R: turn   Del: delete"];
+
+/// The notes' last line for a thing that can be edited, and with nothing selected: the snap and the
+/// undo's depth.
+fn edits(snap: &Snap, history: &History) -> String {
+    format!("{}   {}", snap.words(), history.depth())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The panel's notes keep to their three lines whole: with nothing selected, why a thing can't
+    /// move, a far place turned and high, and the snap and a full history's depth
+    /// (`editor_screen::note_line` would cut a longer one).
+    #[test]
+    fn the_notes_fit() {
+        let mut history = History::default();
+        for _ in 0..UNDO_STEPS + 5 {
+            history.push(Step::Pose { key: Key::Placed(1), from: (Transform::IDENTITY, false), to: (Transform::IDENTITY, false) });
+        }
+        let mut lines: Vec<String> = NOTHING.iter().map(|l| l.to_string()).collect();
+        lines.push(edits(&Snap { grid: 1, angle: ANGLES.len() - 1 }, &history));
+        lines.extend([LIQUID, PIECE, TURRET, DOOR, USE_POINT, BROKEN].map(|why| format!("can't move: {why}")));
+        for air in ["on the ground".to_string(), format!("{:.2} m up", -99.99)] {
+            lines.push(format!("{:.2}, {:.2}, {:.2}  {:.0} deg  {air}", -999.99, -99.99, -999.99, -180.0));
+        }
+        for l in lines {
+            assert_eq!(super::super::editor_screen::note_line(&l), l);
+        }
+    }
+
+    fn args(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// BF_EDITOR_EDIT's words and values read as the edits they name; a word it doesn't know, or one
+    /// missing its values, reads as none.
+    #[test]
+    fn the_hook_reads_its_edits() {
+        assert_eq!(Op::read("select", &args(&["placed:3"])), vec![Op::Select(Some(Key::Placed(3)))]);
+        assert_eq!(Op::read("select", &args(&["level:12"])), vec![Op::Select(Some(Key::Level(12)))]);
+        assert_eq!(Op::read("select", &args(&["npc:2"])), vec![Op::SelectNpc(2)]);
+        assert_eq!(Op::read("select", &args(&["h_0000002a"])), vec![Op::SelectName(42)]);
+        assert_eq!(Op::read("select", &args(&["fv_hummer_0"])), vec![Op::SelectName(h("fv_hummer_0"))]);
+        assert_eq!(Op::read("select", &args(&[])), vec![Op::SelectPointer]);
+        assert_eq!(Op::read("select", &args(&["none"])), vec![Op::Select(None)]);
+        assert_eq!(Op::read("move", &args(&["1", "-2"])), vec![Op::Move(Vec3::new(1.0, 0.0, -2.0))]);
+        assert_eq!(Op::read("move", &args(&["1", "-2", "0.5"])), vec![Op::Move(Vec3::new(1.0, 0.5, -2.0))]);
+        assert_eq!(Op::read("moveto", &args(&["4", "5", "2"])), vec![Op::MoveTo(Vec2::new(4.0, 5.0), Some(2.0))]);
+        assert_eq!(Op::read("nudge", &args(&["up", "fast"])), vec![Op::Nudge(Vec3::Y, true)]);
+        assert_eq!(Op::read("turn", &args(&["90"])), vec![Op::Turn(std::f32::consts::FRAC_PI_2)]);
+        assert_eq!(Op::read("undo", &args(&["60"])), vec![Op::Undo(60)]);
+        assert_eq!(Op::read("redo", &args(&[])), vec![Op::Redo(1)]);
+        assert_eq!(Op::read("snap", &args(&["0.5", "off"])), vec![Op::Snap(Some(Some(0.5)), Some(Some(0.0)))]);
+        assert_eq!(Op::read("snap", &args(&["1"])), vec![Op::Snap(Some(Some(1.0)), None)]);
+        assert_eq!(Op::read("snap", &args(&["next", "next"])), vec![Op::Snap(Some(None), Some(None))]);
+        assert_eq!(Op::read("paste", &args(&["3", "4"])), vec![Op::Paste(Some(Vec2::new(3.0, 4.0)))]);
+        assert_eq!(Op::read("paste", &args(&[])), vec![Op::Paste(None)]);
+        for (w, a) in [("move", vec!["1"]), ("fly", vec![]), ("nudge", vec!["sideways"]), ("turn", vec!["x"]), ("snap", vec![])] {
+            assert!(Op::read(w, &args(&a)).is_empty(), "{w} {a:?}");
+        }
+    }
+
+    /// The history keeps UNDO_STEPS steps, the oldest dropped first, and a new step after an undo
+    /// drops the steps the redo had.
+    #[test]
+    fn the_history_keeps_its_steps() {
+        let pose = |x: f32| Step::Pose { key: Key::Placed(1), from: (Transform::from_xyz(x, 0.0, 0.0), false), to: (Transform::from_xyz(x + 1.0, 0.0, 0.0), false) };
+        let mut h = History::default();
+        for k in 0..UNDO_STEPS + 20 {
+            h.push(pose(k as f32));
+        }
+        assert_eq!((h.steps.len(), h.at), (UNDO_STEPS, UNDO_STEPS));
+        assert!(matches!(h.steps[0], Step::Pose { from, .. } if from.0.translation.x == 20.0), "the oldest went first");
+        assert!(UNDO_STEPS >= 50, "the ticket asks for 50 at least");
+        h.at -= 3;
+        h.push(pose(-1.0));
+        assert_eq!((h.steps.len(), h.at), (UNDO_STEPS - 2, UNDO_STEPS - 2), "the redo's three gave way to the new one");
+        assert_eq!(h.depth(), format!("undo {} / redo 0", UNDO_STEPS - 2));
+    }
+
+    /// A step's word: a turn where it stood, else a move; a placing; a deletion.
+    #[test]
+    fn a_step_says_what_it_was() {
+        let a = Transform::from_xyz(1.0, 0.0, 0.0);
+        let turned = a.with_rotation(Quat::from_rotation_y(0.5));
+        assert_eq!(Step::Pose { key: Key::Placed(1), from: (a, false), to: (turned, false) }.word(), "turn");
+        assert_eq!(Step::Pose { key: Key::Placed(1), from: (a, false), to: (Transform::from_xyz(2.0, 0.0, 0.0), false) }.word(), "move");
+        assert_eq!(Step::Add { key: Key::Level(3), record: None }.word(), "placing");
+        assert_eq!(Step::Remove { key: Key::Level(3), record: None, pose: a }.word(), "deletion");
+    }
+
+    /// The grid rounds to its step (off leaves it as it is); a pose's yaw is its turn about the
+    /// vertical, and a turn about the vertical adds to it exactly whatever its other turns (a gun lying
+    /// on its side); the arrows' way is the nearest world axis.
+    #[test]
+    fn the_snap_and_the_yaw() {
+        assert_eq!(on_grid(1.26, 0.5), 1.5);
+        assert_eq!(on_grid(-0.74, 0.5), -0.5);
+        assert_eq!(on_grid(1.26, 0.0), 1.26);
+        assert!((yaw_of(&Transform::from_rotation(Quat::from_rotation_y(0.7))) - 0.7).abs() < 1e-5);
+        let side = Quat::from_rotation_y(0.7) * Quat::from_rotation_z(std::f32::consts::FRAC_PI_2) * Quat::from_rotation_x(0.3);
+        let (t, turned) = (Transform::from_rotation(side), Transform::from_rotation(Quat::from_rotation_y(0.4) * side));
+        let by = wrap_angle(yaw_of(&turned) - yaw_of(&t));
+        assert!((by - 0.4).abs() < 1e-4, "{by}");
+        let s = Snap { grid: 2, angle: 2 };
+        assert_eq!((s.grid(), s.angle().to_degrees().round(), s.turn().to_degrees().round()), (0.5, 15.0, 15.0));
+        assert_eq!((format!("{:.0}", degrees(-1e-7)), format!("{:.0}", degrees(-0.4f32.to_radians()))), ("0".into(), "0".into()));
+        assert_eq!(Snap::default().turn(), TURN_STEP);
+        assert_eq!(axis(Vec3::new(0.8, 0.0, -0.6)), Vec3::X);
+        assert_eq!(axis(Vec3::new(0.3, 0.0, -0.9)), Vec3::NEG_Z);
+    }
+
+    /// The hook's drag goes from its start to its end over its time, eased, and stays at the end.
+    #[test]
+    fn the_hook_drag_moves_the_pointer() {
+        let mut d = HookDrag { from: Vec2::new(-0.5, 0.0), to: Vec2::new(0.5, 0.0), secs: 1.0, t: 0.0, shift: false };
+        assert_eq!(d.pointer(), d.from);
+        d.t = 0.5;
+        assert!(d.pointer().distance(Vec2::ZERO) < 1e-5);
+        d.t = 2.0;
+        assert_eq!(d.pointer(), d.to);
+    }
+
+    /// The tools take only the asks of their kind, and the rest wait.
+    #[test]
+    fn each_tool_takes_its_own_asks() {
+        let npc = Thing::Npc { id: 1, kind: 2, team: 0, fight: false, follow: false, frozen: false, placement: None };
+        let piece = Thing::Scenery { zone: "e34".into(), kind: 3, archetype: 4 };
+        let mut asks = Asks::default();
+        assert!(asks.empty());
+        for (id, thing) in [(1, npc), (2, piece)] {
+            asks.remake.push(Remake { id, thing, at: Vec3::ZERO, yaw: 0.0, air: false, same: true });
+        }
+        let npcs = asks.take(|t| matches!(t, Thing::Npc { .. }));
+        assert_eq!(npcs.iter().map(|r| r.id).collect::<Vec<_>>(), vec![1]);
+        assert_eq!(asks.remake.iter().map(|r| r.id).collect::<Vec<_>>(), vec![2]);
+        assert!(!asks.empty());
+    }
+
+    /// The buttons and their edits line up, one each; the turrets and the scenery can't be taken off
+    /// yet, the rest of what the tools put can.
+    #[test]
+    fn every_button_has_its_edit() {
+        let b = buttons(&Selection::default());
+        assert_eq!(b.len(), 12);
+        for (k, button) in b.iter().enumerate() {
+            assert!(button_op(k).is_some(), "{}", button.text);
+        }
+        assert!(button_op(b.len()).is_none());
+        assert_eq!(button_op(6), Some(Op::TurnStep(-1.0)));
+        assert!(b[6].text.starts_with("Turn -") && b[7].text.starts_with("Turn +"));
+        let object = |kind: Kind| Thing::Object { label: String::new(), kind, team: None };
+        assert!(can_take_off(&object(Kind::Pickup(1))) && can_take_off(&object(Kind::Breakable(1))));
+        assert!(!can_take_off(&object(Kind::Turret(1))) && !can_take_off(&Thing::Scenery { zone: String::new(), kind: 0, archetype: 0 }));
+    }
+}
