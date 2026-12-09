@@ -414,8 +414,8 @@ fn buttons(mut tr: ResMut<Triggers>, keys: Res<ButtonInput<KeyCode>>, mouse: Res
 
 /// The AI events of this frame, about the characters the triggers know by name (the player and the squad, the copies the
 /// triggers spawned among them): the events their brains' handlers relayed since the last frame (play_alarm.rs `relay`:
-/// the noises they heard, the calls, a hit's EVT_DAMAGED and the damage events after it, a near miss's EVT_SHOT_AT, their
-/// spawn-events, EVT_FIRST_ENEMY_KNOWN, the target pick's EVT_ENEMY_SEEN at each post, #547), EVT_ENEMY_SEEN the frame one
+/// the noises they heard, the calls, a hit's EVT_DAMAGED and the damage events after it, a near miss's EVT_SHOT_AT, EVT_TURRET's post
+/// about a hostile turret (#568), their spawn-events, EVT_FIRST_ENEMY_KNOWN, the target pick's EVT_ENEMY_SEEN at each post, #547), EVT_ENEMY_SEEN the frame one
 /// with no brain of the demo's that isn't the player's starts to see a hostile (its AI's target: the stand-in for the target
 /// pick's post, FUN_0004a860 at 0x4aadd, which a brain relays itself since #547), and a character's health, in whole percent
 /// of its most (truncated, as the damage handler's cvttss2si), falling from at least 75, 50 or 25 to under it

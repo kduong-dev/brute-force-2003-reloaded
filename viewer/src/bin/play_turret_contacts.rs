@@ -846,7 +846,7 @@ mod tests {
         // (the goal running: its event stays at the front)
         m.sensor.turrets.goal = Some(Goal { object: 4, name: 0, view: 0.0, priority: 18.5 });
         assert_eq!(event_filter::heap(&m, &table).front(), Some(18.5));
-        // (the turret leaves the world: the contact, the event and the goal go at the next sense)
+        // (the turret leaves the world: `sense` drops the contact and the event; the goal goes at `think`'s next step, and the test clears it by hand)
         list.turrets.clear();
         sense(&mut m, &list, dt);
         m.sensor.turrets.goal = None;

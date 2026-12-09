@@ -47,7 +47,7 @@ themselves messages, so each place that hands one an event also relays it (`alar
 | EVT_USER1 69, EVT_USER9 77, EVT_RETURN_HOME 31, event 93 and the like | an entry's spawn-events (`alarm::spawn`), the hide's post ([hide.md](hide.md)) |
 | EVT_DAMAGED 13, then EVT_DAMAGE_LIGHT 14 / HEAVY 15 or EVT_DAMAGED_NO_ENEMIES 30, EVT_USER2 70 | a hit that didn't kill (`enemies::damaged`); a lethal hit, a frozen brain and a controlled character post none |
 | EVT_SHOT_AT 24 | a near miss (`brain::attacked`) |
-| EVT_TURRET 95 | a hostile turret within 50 m with its ray clear, posted once while one is queued (`turret_contacts::sense`, FUN_000435f0 -> FUN_0004dff0, #568; [play/turrets.md](../play/turrets.md) Turrets 8) |
+| EVT_TURRET 95 | a hostile turret within 50 m with its ray clear, posted at the first step with none queued (`turret_contacts::sense`; the game posts it again at every step the record isn't the heap's front, see "Not done"; FUN_000435f0 -> FUN_0004dff0, #568; [play/turrets.md](../play/turrets.md) Turrets 8) |
 | EVT_FIRST_ENEMY_KNOWN 88 | the contact identified (`brain::first_known`, [alert.md](alert.md)) |
 | EVT_ENEMY_SEEN 4 | a brain's target pick posting it (`brain::pick`, FUN_0004a860 at 0x4aadd: a target with no EVT_ENEMY_SEEN about it queued, at its first pick and at each one after a give-up or a switch; #547); for a character without a brain of the demo's (the squad's AI), the frame it gets a target (`ai_events`, the stand-in) |
 | EVT_HEALTH_PCT_75 / 50 / 25 (57 / 56 / 55) | a character's health falling under 75, 50 or 25 percent (`HEALTH_EVENTS`, [hints.md](../hints.md)) |
@@ -254,11 +254,12 @@ fire sound, which the muted runs don't show) with the same hooks; no footage: th
   on its side until the player reprograms or takes them (Turrets 4, 8). e05's characters with a filtered trigger are the
   spawn-triggers' copies the triggers list, so the staging fires the spawn-triggers by hand.
 * **The recipe** (e05, the turret put on the squad's side at 1.5 s, the copies of the ten spawn-triggers h_eca0e5d7, h_f7a9b46d,
-  h_1cb0fb4a, h_07b9aaf0, h_1c9db7ab, h_159a873d, h_0b193cfd, h_17f1879f, h_e43cd58b and h_f632b4a7 and of trigger_spawn147, 161
-  and 162 made at 1 s, 240 frames):
+  h_1cb0fb4a, h_07b9aaf0, h_1c9db7ab, h_159a873d, h_0b193cfd, h_17f1879f, h_e43cd58b and h_f632b4a7 made at 1 s, 240 frames; the
+  log names h_1cb0fb4a, h_07b9aaf0 and h_0b193cfd trigger_spawn147, 161 and 162, so the hand-fired run that produced the
+  numbers below named those three twice, which changes nothing):
 
 ```sh
-BF_MAP=e05 BF_CHARACTER=tex BF_NO_SQUAD=1 BF_TEST_HEALTH=99999 BF_TEST_GOTO=42.21,-66.90,42.21,-66.90,47.78   BF_TEST_TURRET_SIDE=1.5,h_e6c32f56,0 BF_TRIGGER_FIRE="h_eca0e5d7,0,1;h_f7a9b46d,0,1;...;trigger_spawn147,0,1;trigger_spawn161,0,1;trigger_spawn162,0,1"   BF_BRAIN_LOG=1 BF_TRIGGER_LOG=1 BF_HINT_LOG=1 BF_TURRET_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none cargo run --bin bf_play
+BF_MAP=e05 BF_CHARACTER=tex BF_NO_SQUAD=1 BF_TEST_HEALTH=99999 BF_TEST_GOTO=42.21,-66.90,42.21,-66.90,47.78   BF_TEST_TURRET_SIDE=1.5,h_e6c32f56,0 BF_TRIGGER_FIRE="h_eca0e5d7,0,1;h_f7a9b46d,0,1;h_1cb0fb4a,0,1;h_07b9aaf0,0,1;h_1c9db7ab,0,1;h_159a873d,0,1;h_0b193cfd,0,1;h_17f1879f,0,1;h_e43cd58b,0,1;h_f632b4a7,0,1"   BF_BRAIN_LOG=1 BF_TRIGGER_LOG=1 BF_HINT_LOG=1 BF_TURRET_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none cargo run --bin bf_play
 ```
 
   The copies h_1a3ca3dd (trigger_spawn147's, 43.0 m from the turret) and h_1259998a (h_f632b4a7's, 40.5 m) take the turret and
@@ -279,10 +280,16 @@ BF_MAP=e05 BF_CHARACTER=tex BF_NO_SQUAD=1 BF_TEST_HEALTH=99999 BF_TEST_GOTO=42.2
   (`BF_AUTOPILOT=1`, 300): 0 pictures differ in each, the state lines by entity ids only.
 * **Not found**: a filtered e05 trigger that hears 95 *and* is refused by the heap's 18.5 (a P1 over 18.5 on e05's characters), so the
   heap's part beside the relay is covered by the test; e16's trigger (event 20, h_08267484) wasn't staged (its turret is the player's
-  to take over).
+  to take over). On e16 P1 is 9.5, so a 95 relay (P2 18.5) from any of its four listened enemies passes it.
 
 ### Not done
 
+* **EVT_TURRET is relayed once per queued record, where the game posts it again at some steps.** While the 95 record isn't the
+  heap's front, FUN_000161b0 finds none queued at the next sense step and the game posts (and relays) it again every step: the
+  decay's second pass (FUN_0001b4b0) sets FLT_MAX on every 86.86 one-shot record but the front one, so a record behind a higher
+  one is removed at once. That is the case under GOAL_ALERT, PATH_TOWARD_HOME, HIDE, a throw, a dodge, a hit reaction, an
+  ai-trigger's push or a second turret. The demo's `TurretSense::queued` keeps the record and relays once. A trigger that hears
+  every relay (e05's trigger_event398 before trigger_spawn147 has spawned, say) would hear 95 at each of those steps in the game.
 * **The queue's pieces.** The throw's posts, the fallback's EVT_TGT_TOO_CLOSE and the cover goal's events aren't in `Heap`
   (nor relayed); a record whose event has no entry (the game queues it at 1e-7, FUN_0003dbb0) isn't in it either. Only the
   mode-0 personality table is read (FUN_0003a990 reads the brain's current mode's).
