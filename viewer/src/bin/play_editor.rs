@@ -432,6 +432,18 @@ fn log_placements(placements: &Placements) {
 #[derive(Component)]
 pub(super) struct PlacedId(pub(super) u32);
 
+/// A placed thing's collision in the map's arena (#622), on its root: the object number its
+/// triangles carry there (`Arena::place`, `Arena::place_turret`: the arena's next, past the level's
+/// objects) and the root's placement when they were put in (`rest`). The map editor's selection
+/// (play_editor_select.rs) moves the collision with the root by them (`Arena::movable` at `rest`,
+/// `Arena::move_object`) and takes it out of the arena when it deletes the thing (`Arena::take_out`).
+/// A piece without collision has none.
+#[derive(Component, Clone, Copy, Debug)]
+pub(super) struct InArena {
+    pub(super) object: u32,
+    pub(super) rest: Mat4,
+}
+
 /// The pointer's cross, where the cursor doesn't show (pub(super): `edit_view`, which draws it, is
 /// the editor's screen's to order after).
 #[derive(Component)]

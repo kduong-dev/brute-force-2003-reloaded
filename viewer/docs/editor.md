@@ -700,11 +700,18 @@ editor, so the keys, the look and the steps are the demo's.
   Ctrl+V puts a copy where the pointer meets the ground, Ctrl+D one 1 m to the right of it; the copy is made
   by the tool of its kind as its click makes one, and selected once it's there. A level's pickup, gun or
   breakable is copied as the object tool's entry of its type (sdm_e34's crate h_09a6856d pastes as "Supply
-  crate"); one the object tool has no entry for can't be, nor a placed piece or turret (below). An edit
+  crate"); a level's static scenery (#622) as the scenery tool's piece of its level and type, which that tool
+  makes from its level's archive (sdm_e34's Kingman silo h_ebace085, level object 268, pastes as "scenery
+  sdm_e34 h_ebace085"): turned as the level turns it about the vertical (a tilt isn't kept), its origin on the
+  ground as the tool puts a piece (the level sinks the silo 1.13 m; its copy stands on the terrain), at
+  the tool's size. Which level objects are static scenery is the tool's own list once it's in, and before
+  that bf/pieces.rs's rule on the loaded types (`testscenery::is_piece`: a `<game-object>` of type
+  OT_STATIC_GEOMETRY with a model that doesn't break; a door, whose leaves the tool's list leaves out, isn't
+  one). What no tool makes can't be copied ("no tool makes a ..."), nor a placed turret (below). An edit
   after a paste or a duplicate waits for the copy and is the copy's (`select_made`, before the next edit: the
   tester's paste, paste, delete took the original barrel out when the copy was selected after the edits).
   Delete takes it off the map: a placed object's root goes (a pickup off Home's shelf, a breakable off the
-  breakables), an NPC through the NPC tool's remove; a level object is put 1000 m under where it is with its
+  breakables, a piece's collision out of the arena), an NPC through the NPC tool's remove; a level object is put 1000 m under where it is with its
   collision, and hidden (nothing takes a level's object out of the arena), so its undo puts it back as it
   was. What hangs from a level object stays behind when it's deleted (#624): its lamps lit and its effects
   playing where it stood, and a shot's holes in a non-breakable one floating there (they stay where they
@@ -726,16 +733,27 @@ editor, so the keys, the look and the steps are the demo's.
   record with them (`Scenery::moved`; its decals follow its model), as
   [maps/moving-objects.md](maps/moving-objects.md) describes. The change lives in the session: saving it is
   #188's.
+* **The scenery tool's pieces** (#622) move, turn and delete with their collision too. The tool puts a piece's
+  triangles in the arena under an object number of their own (`Arena::place`: the arena's count, past the
+  level's objects, which the editor's turrets and stands take theirs from as well), and its root keeps that
+  number with where the piece was put (`InArena`, play_editor.rs). A move makes them movable there and moves
+  them (`Arena::movable`, `Arena::move_object`; `move_collision`), each frame of a drag too, as a level
+  object's are; a deletion takes them out of the arena for good (`Arena::take_out`: the piece's body is left
+  out of the static index, and its copy dropped if it had moved), and the undo has the scenery tool make the
+  piece again from its listing, under the number it had in `Placements` and a new number in the arena. The
+  floor it keeps its height over is the one under it but its own faces (`floor_below_except` with its
+  number), so it goes onto a roof and down off one as a level object does. Placing one is a step now (its undo
+  takes it off), and a piece is copied, pasted and duplicated, the copies made by the tool. The tool's count on
+  its panel ("3 placed on this map") is of the pieces on the map, after deletions.
 * **What can't be edited yet** (`Things::locked`): it's selected, listed and looked at, its notes' last line
-  says why, and an edit does nothing but say so. A placed piece of scenery (its collision has no object number
-  for #553's moves, `Arena::place` gives none, and deleting it would leave its triangles in the arena: #622),
-  a turret, placed or the level's (its aim, use point and stand: #623), a level's door (its leaves' opening and
+  says why, and an edit does nothing but say so. A turret, placed or the level's (its aim, use point and
+  stand: #623), a level's door (its leaves' opening and
   its sounds, `Doors`) and console or wall panel (its use point, play_usables.rs: #624). A hummer's prompt (#554) is not
   one of these: its reach and ring are measured from where the hummer is now, so a hummer the editor moves, turns or deletes
   takes its prompt with it (`Usables::has` leaves a hummer's usable out; [play/vehicles.md](play/vehicles.md)). A liquid isn't moved
   (#553 moves no liquid's volume: #625), nor an object that broke (it stays where it broke). The placing of a
-  piece or a turret isn't a step for that reason (its undo would take it off), and neither is copied or
-  duplicated ("Can't copy ...: a placed piece (its collision)", the copy's placing wouldn't be a step either).
+  turret isn't a step for that reason (its undo would take it off), and it isn't copied or duplicated
+  ("Can't copy ...: a turret (its aim, use point and stand)", the copy's placing wouldn't be a step either).
   What a level object's deletion leaves behind (its lamps, effects and holes, above) is #624's too. A dead NPC
   is deleted and copied (as a live one) but not moved; an undone deletion is a new thing, not the one
   deleted (above). The liquid pools and lights tools (#186, #189) don't exist yet.
@@ -1317,3 +1335,37 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     900 frames): main's build and this one log the same lines (the countdown at 40.07 s, the end at
     43.07 s, "end screen: SQUAD KILLED (selector 3) ... operatives lost 3") and `tools/capture_diff.py
     frames` over the two captures: 900 pictures, 0 differ.
+* **The scenery tool's pieces in the selection** (#622; `--edit` on the flat floor, `BF_MUTE=1 BF_BACKGROUND=1
+  BF_SETTINGS=none BF_TOOLS_LOG=1 BF_MOVE_LOG=1`, the Kingman silo put down by `BF_TEST_SCENERY_PLACE="0.3,sdm_e34:4,4.5,-30,0"`
+  (h_ebace085), `BF_TEST_PLAY=4.0,start`, 230 frames; frames looked at):
+  * moved 30 m east (`BF_EDITOR_EDIT="3.0,select,placed:1;3.3,move,30,0"`: "Moved sdm_e34 h_ebace085: 34.50,
+    -1.05, -30.00"): Tex run through its old place (`BF_TEST_GOTO=4.5,10,4.5,-60`) reaches his goal, z -59.71;
+    run through the new (`BF_TEST_GOTO=34.5,10,34.5,-60`) he's held at z -22.51 against its side and slides along
+    it to stop at (27.45, -26.90). The silo put at (34.5, -30) by the tool and not moved holds him the same way:
+    his positions are the same to the hundredth, and from the play on (frames 62-229) the two captures are the
+    same picture for picture (`capture_diff.py frames`: the 31 that differ are frames 28-61, the selection's
+    outline and panel before the play);
+  * at x 4.5: not moved, he's held at z -22.51 and slides round it (on to (2.38, -52.57)); deleted (`3.3,delete`)
+    he reaches his goal; deleted and undone (`3.6,undo`: "Undid the deletion") or moved and undone ("Undid the
+    move"), held as before; its placing undone (`3.0,undo`: "Undid the placing (undo 0 / redo 1)"), he reaches
+    his goal;
+  * copied and pasted on the new place, the paste undone and redone (`3.0,select,placed:1;3.1,copy;
+    3.2,paste,34.5,-30;3.8,undo;4.2,redo`, the play at 5.0): "Pasted scenery sdm_e34 h_ebace085", "Redid the
+    placing (undo 2 / redo 0)", and Tex at x 34.5 held by the copy, stopping at (27.45, -26.90) as before;
+  * sdm_e34's own silo (level object 268; `BF_MAP=sdm_e34`, `BF_TEST_GOTO=-60,46.9,-10,46.9`,
+    `BF_TEST_PLAY=6.0,start`): copied, deleted and its copy pasted where it stood (`1.0,select,h_ebace085;1.2,copy;
+    1.4,delete;1.6,paste,-33.1,46.9`: "Copied h_ebace085 (level object 268, h_0c9b0612)", "Pasted scenery
+    sdm_e34 h_ebace085"): Tex is held at x -40.54 by the copy as at -40.49 by the level's silo (no edits), and
+    with the silo deleted alone he runs on through its place (x -33.51 at 9.5 s);
+  * sdm_e10's hummer, #554's check above (`select,fv_hummer_0;1.0,moveto,57.6,-31.5`, 100 frames): "Moved
+    h_f624d98a (level object 131, h_e48c8f5d): 57.60, 16.87, -31.50", Tex held at z -29.9 to -30.0, and 0 of 100
+    pictures differ from main's build (e19fecd);
+  * no change with the editor off, against main's build (e19fecd): tutorial, sdm_e34 (`BF_TEST_GOTO=14.7,84,14.7,112
+    BF_TEST_FIRE=hip`) and e34 (`BF_SCRIPT=off BF_TEST_GOTO=-83.39,-82.79,-43,-80,27 BF_TEST_FIRE=hip`), 120 frames
+    each, and e05 (150 frames): 0 pictures differ, and `capture_diff.py state` differs in entity ids alone.
+    `BF_SCHEDULE_DUMP=1` lists the same systems in every schedule (sorted: the dump prints the schedules in
+    another order from run to run);
+  * `cargo test`: `a_placed_piece_moves_and_goes` (the arena: a piece and a turret take the numbers past the
+    level's, the piece's floor isn't its own, it holds a character where it's moved and not where it was, and
+    once taken out it's met nowhere and can't be made movable), and the placed turrets' and stands' own
+    numbers (`a_placed_turret_has_its_own_name`, `a_stand_has_its_own_name`).

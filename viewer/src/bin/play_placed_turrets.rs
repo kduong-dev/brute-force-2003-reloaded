@@ -103,15 +103,6 @@ pub(super) fn name_of(n: usize) -> u32 {
     h(&format!("placed:{n}"))
 }
 
-/// The object number of the n-th object (turret or stand: `Turrets::placed` + `Turrets::stands`) put
-/// down on a map whose level has `objects` objects (0 on the flat floor): past every one of the level's,
-/// so nothing that reads the level's objects by number takes it for one (`Turret::object` is the
-/// turret's identity for the contact list, the AI's rays and the crosshair, and the arena's
-/// `Tri::object`).
-pub(super) fn object_of(objects: usize, n: usize) -> usize {
-    objects + n
-}
-
 /// The turrets' schedule has the editor's turrets made after the level's are found; a map's end
 /// (`OnExit(AppState::Playing)`) forgets what the turrets knew of it.
 pub fn plugin(app: &mut App) {
@@ -138,7 +129,7 @@ fn forget_turrets(mut turrets: ResMut<Turrets>) {
 /// (`play.rs` `setup`): the first turret makes an empty one, which is there from the next frame, so
 /// that one is made a frame later.
 #[allow(clippy::too_many_arguments)]
-fn late_turrets(mut commands: Commands, mut scenery: ResMut<Scenery>, mut turrets: ResMut<Turrets>, mut game: ResMut<GameData>, map: Res<MapLevel>,
+fn late_turrets(mut commands: Commands, mut scenery: ResMut<Scenery>, mut turrets: ResMut<Turrets>, mut game: ResMut<GameData>,
                 current: Option<Res<CurrentMap>>, player: Res<Player>, usables: Option<ResMut<Usables>>, placed: Query<(Entity, &LateTurret, &Transform)>,
                 (mut meshes, mut materials, mut images, mut bindposes): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>, ResMut<Assets<Image>>,
                                                                          ResMut<Assets<SkinnedMeshInverseBindposes>>),
@@ -155,7 +146,6 @@ fn late_turrets(mut commands: Commands, mut scenery: ResMut<Scenery>, mut turret
         turrets.reset_for(&m.0);
     }
     let log = std::env::var("BF_TURRET_LOG").is_ok() || std::env::var("BF_TOOLS_LOG").is_ok();
-    let objects = map.0.as_ref().map_or(0, |l| l.objects.len());
     let now = player.sim_time;
     for (e, late, &place) in &placed {
         commands.entity(e).remove::<LateTurret>();
@@ -169,7 +159,7 @@ fn late_turrets(mut commands: Commands, mut scenery: ResMut<Scenery>, mut turret
             continue;
         }
         let n = turrets.placed;
-        let (name, object) = (name_of(n), object_of(objects, n + turrets.stands));
+        let name = name_of(n);
         let mut assets = ModelAssets { meshes: &mut meshes, materials: &mut materials, images: &mut images, bindposes: &mut bindposes };
         let Some(b) = scenery.add_turret(&mut commands, &mut game.0, &mut assets, ale.as_deref_mut(), kind, name, place, e) else {
             println!("placed turret: type h_{kind:08x} has no hit points: left as a model");
@@ -184,7 +174,9 @@ fn late_turrets(mut commands: Commands, mut scenery: ResMut<Scenery>, mut turret
         if tris.is_empty() {
             println!("placed turret h_{name:08x}: its model h_{arch:08x} has no collision in the loaded data: shots pass through it");
         }
-        world::Arena::place_turret(&tris, &remains, place.compute_matrix(), GROUND, object as u32, b);
+        // (its object number: the arena's next, past the level's objects and what the editor put down
+        // before it, #622)
+        let object = world::Arena::place_turret(&tris, &remains, place.compute_matrix(), GROUND, b).1 as usize;
         let weapon = TurretWeapon::new(now);
         let ai = TurretAi::new(&weapon, game.0.weapons.get(&kind), object, now);
         commands.entity(e).insert((Turret { object, breakable: Some(b), kind, model: arch, name, team: late.team, alive: true }, TurretHinges::default(),
@@ -211,7 +203,7 @@ fn late_turrets(mut commands: Commands, mut scenery: ResMut<Scenery>, mut turret
 /// object number. No turret components, no usable: it is scenery that shots, blasts and damage areas
 /// hurt.
 #[allow(clippy::too_many_arguments)]
-fn late_stands(mut commands: Commands, mut scenery: ResMut<Scenery>, mut turrets: ResMut<Turrets>, mut game: ResMut<GameData>, map: Res<MapLevel>,
+fn late_stands(mut commands: Commands, mut scenery: ResMut<Scenery>, mut turrets: ResMut<Turrets>, mut game: ResMut<GameData>,
                current: Option<Res<CurrentMap>>, placed: Query<(Entity, &LateStand, &Transform, Option<&StandUnder>)>,
                (mut meshes, mut materials, mut images, mut bindposes): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>, ResMut<Assets<Image>>,
                                                                         ResMut<Assets<SkinnedMeshInverseBindposes>>),
@@ -223,7 +215,6 @@ fn late_stands(mut commands: Commands, mut scenery: ResMut<Scenery>, mut turrets
         turrets.reset_for(&m.0);
     }
     let log = std::env::var("BF_TURRET_LOG").is_ok() || std::env::var("BF_TOOLS_LOG").is_ok();
-    let objects = map.0.as_ref().map_or(0, |l| l.objects.len());
     for (e, late, &place, under) in &placed {
         commands.entity(e).remove::<LateStand>();
         let kind = late.kind;
@@ -232,7 +223,7 @@ fn late_stands(mut commands: Commands, mut scenery: ResMut<Scenery>, mut turrets
             continue;
         };
         let n = turrets.stands;
-        let (name, object) = (stand_name(n), object_of(objects, turrets.placed + n));
+        let name = stand_name(n);
         let mut assets = ModelAssets { meshes: &mut meshes, materials: &mut materials, images: &mut images, bindposes: &mut bindposes };
         let Some(b) = scenery.add_turret(&mut commands, &mut game.0, &mut assets, ale.as_deref_mut(), kind, name, place, e) else {
             println!("placed stand: type h_{kind:08x} has no hit points: left as a model");
@@ -243,10 +234,10 @@ fn late_stands(mut commands: Commands, mut scenery: ResMut<Scenery>, mut turrets
         if tris.is_empty() {
             println!("placed stand h_{name:08x}: its model h_{arch:08x} has no collision in the loaded data: shots pass through it");
         }
-        world::Arena::place_turret(&tris, &[], place.compute_matrix(), GROUND, object as u32, b);
+        let object = world::Arena::place_turret(&tris, &[], place.compute_matrix(), GROUND, b).1;
         // (a stand under a turret: the turret's usable passes its collision, `late_turrets`)
         if let Some(&StandUnder(turret)) = under {
-            turrets.stand_objects.insert(turret, object as u32);
+            turrets.stand_objects.insert(turret, object);
         }
         if log {
             let hp = game.0.object_types.get(&kind).map_or(0.0, |t| t.hitpoints);
@@ -267,24 +258,19 @@ mod tests {
     use super::*;
 
     /// A placed turret's name is the hash of `placed:<n>` (what BF_TEST_TURRET_TAKE's `placed:<n>`
-    /// asks for), each number its own; its object number is past the level's objects.
+    /// asks for), each number its own. (Its object number is the arena's, past the level's objects
+    /// and what was put down before it: arena.rs `a_placed_piece_moves_and_goes`, #622.)
     #[test]
-    fn a_placed_turret_has_its_own_name_and_a_number_past_the_level() {
+    fn a_placed_turret_has_its_own_name() {
         assert_eq!(name_of(0), h("placed:0"));
         assert_ne!(name_of(0), name_of(1));
-        assert_eq!(object_of(0, 0), 0);
-        assert_eq!(object_of(1200, 3), 1203);
     }
 
-    /// #614: a stand's name and a turret's are different hashes, and the numbering the object numbers take
-    /// counts both (the n-th object put down, turret or stand, is `objects + n`).
+    /// #614: a stand's name and a turret's are different hashes.
     #[test]
-    fn a_stand_has_its_own_name_and_shares_the_object_numbers() {
+    fn a_stand_has_its_own_name() {
         assert_ne!(stand_name(0), name_of(0));
         assert_eq!(stand_name(0), h("stand:0"));
-        // a stand, then a turret, then a stand: 3 objects past a 1200-object level
-        let numbers = [object_of(1200, 0 + 0), object_of(1200, 0 + 1), object_of(1200, 1 + 1)];
-        assert_eq!(numbers, [1200, 1201, 1202]);
     }
 
     /// #538's review: leaving the map (`OnExit(AppState::Playing)`) forgets the turrets' book of it, so

@@ -1022,6 +1022,9 @@ pub struct SpawnTemplate;
 pub struct Door {
     /// the object's name (what the level's triggers call it)
     pub name: u32,
+    /// the object's place in `Level::objects` (its root's `LevelObject`): what bf_play's map editor
+    /// knows a door by (#622, #624)
+    pub object: u32,
     pub centre: Vec3,
     pub leaves: Vec<Leaf>,
     pub duration: f32,
@@ -2154,7 +2157,7 @@ pub fn spawn_level(commands: &mut Commands, game: &mut Game, level: &Level, mesh
             if door_clips.is_empty() {
                 door_clips.push(DoorClip { name: 0, duration });
             }
-            doors.push(Door { name: o.name, centre, leaves, duration, clips: door_clips });
+            doors.push(Door { name: o.name, object: index as u32, centre, leaves, duration, clips: door_clips });
         }
     }
     // BF_OVERLAP_LOG: large objects whose boxes overlap much (buildings through each other)

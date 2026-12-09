@@ -42,8 +42,10 @@
 //! stepped off them, and e34's enemies left surfaces where they stood).
 //!
 //! The test tools' scenery (#185, play_testscenery.rs) joins the map's collision as it's placed
-//! (`Arena::place`): a piece's own triangles, solid like a placed object's. The flat test floor
-//! has no arena until then; placing a solid one gives it an arena of its flat ground
+//! (`Arena::place`): a piece's own triangles, solid like a placed object's, under an object number
+//! of its own past the level's (#622, as the editor's turrets and stands have), which the map
+//! editor moves it by and takes it out by when it's deleted (`movable`, `take_out`). The flat test
+//! floor has no arena until then; placing a solid one gives it an arena of its flat ground
 //! (`Arena::flat`, a plane at the floor's height everywhere, counted as terrain) with the pieces
 //! on it.
 //!
@@ -122,9 +124,10 @@ struct Tri {
     /// a breakable object's (its index, see `breakable`) and whether it blocks once broken (what
     /// it leaves behind) or until then (the object itself)
     piece: Option<(u32, bool)>,
-    /// the placed object it's part of (its index in `Level::objects`): its own parts' triangles
-    /// and its level blocker's (`<blocker object-instance>`); None for the terrain, a blocker of
-    /// no object and what a broken object leaves behind (`ray_object`)
+    /// the placed object it's part of (its index in `Level::objects`; past them, a piece, turret or
+    /// stand the map editor put down, `next_object`): its own parts' triangles and its level
+    /// blocker's (`<blocker object-instance>`); None for the terrain, a blocker of no object and
+    /// what a broken object leaves behind (`ray_object`)
     object: Option<u32>,
     /// one of a level's blockers (`<blocker physics-id ...>`, the invisible walls round its
     /// objects): only a character's body meets it (`Body`, #298); the follow camera's wedge and
@@ -191,16 +194,23 @@ pub struct Arena {
     /// among them (part of it would come and go). #285: e34's, e40's and the tutorial's rocks
     solid_shell: Vec<bool>,
     /// whether any triangle belongs to a placed object (`Tri::object`): a level's objects (found
-    /// once, at the end of `new`) or a turret the map editor put on the flat floor (`with_turret`).
-    /// A flag, since `has_objects` is asked every frame (the crosshair's ray) and by each sight ray
-    /// (#538's review).
+    /// once, at the end of `new`) or what the map editor put on the flat floor, a turret
+    /// (`with_turret`) or a piece of scenery with collision (`with_piece`, #622). A flag, since
+    /// `has_objects` is asked every frame (the crosshair's ray) and by each sight ray (#538's review).
     has_objects: bool,
+    /// the object number the next thing put in takes (`place`, `place_turret`, #622): past every
+    /// level object's (`new` starts it at the level's count; the flat floor's at 0), so the map
+    /// editor's pieces, turrets and stands each have one of their own that nothing of the level's
+    /// is taken for, and #553's moves find their bodies by it (`movable`)
+    next_object: u32,
     /// per body (`Tri::body`): taken out of the static index because its object moves (#553,
-    /// `movable`): its triangles there are left out (`solid`), its copies in `moving` stand in
+    /// `movable`) or is gone for good (`take_out`, #622): its triangles there are left out
+    /// (`solid`), its copies in `moving`, if any, stand in
     detached: Vec<AtomicBool>,
-    /// whether any object moves (`moving` has one): only then does a query look at `detached` and
-    /// through `moving`, so a map where nothing moves pays this flag's load, for each static
-    /// triangle a query tests (`solid`) and once for its moving pass (`movers`)
+    /// whether any object moves (`moving` has one) or has been taken out (`take_out`): only then
+    /// does a query look at `detached` and through `moving`, so a map where nothing moves pays this
+    /// flag's load, for each static triangle a query tests (`solid`) and once for its moving pass
+    /// (`movers`)
     moves: AtomicBool,
     /// the placed objects that move (#553, `Moving`), each with its triangles where it is now
     moving: RwLock<Vec<Moving>>,
@@ -1204,6 +1214,7 @@ impl Arena {
             }
         }
         a.mark_objects();
+        a.next_object = level.objects.len() as u32;
         a
     }
 
@@ -1312,7 +1323,7 @@ impl Arena {
     /// point (see `flat`).
     pub fn flat(ground: f32) -> Arena {
         Arena { cells: HashMap::new(), tris: vec![], starts: vec![], doors: vec![], liquids: vec![], broken: vec![], dead: vec![], gone: vec![],
-                breakable_of: HashMap::new(), flat: Some(ground), bodies: 0, spans: vec![], solid_shell: vec![], has_objects: false,
+                breakable_of: HashMap::new(), flat: Some(ground), bodies: 0, spans: vec![], solid_shell: vec![], has_objects: false, next_object: 0,
                 detached: vec![], moves: AtomicBool::new(false), moving: RwLock::new(vec![]) }
     }
 
@@ -1329,34 +1340,50 @@ impl Arena {
         let moving = self.moving.read().unwrap_or_else(|e| e.into_inner()).clone();
         Arena { cells: self.cells.clone(), tris: self.tris.clone(), starts: self.starts.clone(), doors: flags(&self.doors), liquids: self.liquids.clone(),
                 broken: flags(&self.broken), dead: flags(&self.dead), gone: flags(&self.gone), breakable_of: self.breakable_of.clone(), flat: self.flat, bodies: self.bodies,
-                spans: self.spans.clone(), solid_shell: self.solid_shell.clone(), has_objects: self.has_objects, detached: flags(&self.detached),
+                spans: self.spans.clone(), solid_shell: self.solid_shell.clone(), has_objects: self.has_objects, next_object: self.next_object,
+                detached: flags(&self.detached),
                 moves: AtomicBool::new(self.moves.load(Ordering::Relaxed)), moving: RwLock::new(moving) }
     }
 
     /// Puts a placed object's collision into the current map's arena (the test tools' scenery,
     /// #185): `tris` (corners in the object's own frame, `physics_tris`, and their material)
-    /// placed by `at`, solid as a level's placed objects are, belonging to no level object. On
+    /// placed by `at`, solid as a level's placed objects are, under an object number of its own
+    /// (`next_object`, #622: none of the level's), which is given back with the arena: the map
+    /// editor's selection moves and deletes the piece's collision by it (`movable`, `take_out`). On
     /// the flat test floor (no arena) an arena of its ground at `ground` is made first. The shared
     /// arena is read-only, so a copy with the triangles added takes its place: whoever holds the
     /// old one this frame keeps it until they let it go.
-    pub fn place(tris: &[([Vec3; 3], u8)], at: Mat4, ground: f32) -> Arc<Arena> {
+    pub fn place(tris: &[([Vec3; 3], u8)], at: Mat4, ground: f32) -> (Arc<Arena>, u32) {
         let mut slot = ARENA.write().unwrap_or_else(|e| e.into_inner());
-        let mut a = slot.as_deref().map_or_else(|| Arena::flat(ground), Arena::duplicate);
-        let first = a.tris.len();
-        for (t, m) in tris {
-            a.add(t.map(|v| at.transform_point3(v)), false, None, *m);
-        }
-        a.new_body(first);
+        let (a, object) = slot.as_deref().map_or_else(|| Arena::flat(ground), Arena::duplicate).with_piece(tris, at);
         let a = Arc::new(a);
         *slot = Some(a.clone());
-        a
+        (a, object)
+    }
+
+    /// This arena with a placed piece's collision added (`place`): one body, its triangles placed by
+    /// `at`, all of the next object number (`next_object`), which is given back.
+    fn with_piece(mut self, tris: &[([Vec3; 3], u8)], at: Mat4) -> (Arena, u32) {
+        let object = self.next_object;
+        self.next_object += 1;
+        let first = self.tris.len();
+        for (t, m) in tris {
+            self.add(t.map(|v| at.transform_point3(v)), false, None, *m);
+        }
+        for t in &mut self.tris[first..] {
+            t.object = Some(object);
+        }
+        self.has_objects |= self.tris.len() > first;
+        self.new_body(first);
+        (self, object)
     }
 
     /// Puts a turret the map editor placed (#538), or a stand (#614: `remains` empty, no wreck), into the
     /// current map's arena, as the level's own turrets and static objects with hit points are in it (`Arena::new`: a placed object that has hit points is a breakable one):
     /// its collision `tris` (corners in its own frame, `physics_tris`, and their material) placed
-    /// by `at`, belonging to placed object `object` (what `ray_object`, `body_object` and the
-    /// turret's own sight ray name it by: a number past every level object's) and to breakable
+    /// by `at`, belonging to a placed object numbered past every level object's (`next_object`,
+    /// given back with the arena: what `ray_object`, `body_object` and the turret's own sight ray
+    /// name it by, and what the map editor's selection moves it by, #622) and to breakable
     /// `number` (its place in the scenery's list, so `breakable`, `is_dead`, `set_broken` and the
     /// shots' `ray_breakable` find it) while it stands, and what it leaves behind, one body each
     /// of `remains` (its debris list's game objects: the wreck), blocking once it is broken. The
@@ -1364,16 +1391,19 @@ impl Arena {
     /// editor put down without collision, `scenery::LateBreakable`, which `Arena` knows nothing of).
     /// A copy takes the shared arena's place, as `place` does; on the flat test floor an arena of
     /// its ground at `ground` is made first.
-    pub fn place_turret(tris: &[([Vec3; 3], u8)], remains: &[Vec<([Vec3; 3], u8)>], at: Mat4, ground: f32, object: u32, number: usize) -> Arc<Arena> {
+    pub fn place_turret(tris: &[([Vec3; 3], u8)], remains: &[Vec<([Vec3; 3], u8)>], at: Mat4, ground: f32, number: usize) -> (Arc<Arena>, u32) {
         let mut slot = ARENA.write().unwrap_or_else(|e| e.into_inner());
-        let a = slot.as_deref().map_or_else(|| Arena::flat(ground), Arena::duplicate).with_turret(tris, remains, at, object, number);
-        let a = Arc::new(a);
+        let a = slot.as_deref().map_or_else(|| Arena::flat(ground), Arena::duplicate);
+        let object = a.next_object;
+        let a = Arc::new(a.with_turret(tris, remains, at, object, number));
         *slot = Some(a.clone());
-        a
+        (a, object)
     }
 
-    /// This arena with a turret's collision added (`place_turret`).
+    /// This arena with a turret's collision added (`place_turret`) under object number `object`
+    /// (the next ones are past it).
     fn with_turret(mut self, tris: &[([Vec3; 3], u8)], remains: &[Vec<([Vec3; 3], u8)>], at: Mat4, object: u32, number: usize) -> Arena {
+        self.next_object = self.next_object.max(object + 1);
         while self.broken.len() <= number {
             self.broken.push(AtomicBool::new(false));
             self.dead.push(AtomicBool::new(false));
@@ -1405,10 +1435,10 @@ impl Arena {
     }
 
     /// Whether any of the arena's triangles belongs to a placed object (`Tri::object`): a level's
-    /// objects, or the turrets the editor put on the flat floor (`place_turret`). The flat floor's
-    /// arena otherwise holds only its ground and the scenery's collision, which belong to none, so
-    /// what looks at objects by the arena (the turrets' sight, the crosshair) uses it only when it
-    /// has some. A flag (`Arena::has_objects`), not a scan of the triangles: it is asked every
+    /// objects, or what the editor put on the flat floor, its turrets (`place_turret`) and its pieces
+    /// of scenery (`place`, #622). The flat floor's arena otherwise holds only its ground, which
+    /// belongs to none, so what looks at objects by the arena (the turrets' sight, the crosshair)
+    /// uses it only when it has some. A flag (`Arena::has_objects`), not a scan of the triangles: it is asked every
     /// frame.
     pub fn has_objects(&self) -> bool {
         self.has_objects
@@ -1464,16 +1494,18 @@ impl Arena {
     /// where the arena had them until `move_object` moves them, so the object is met exactly as
     /// before until then. Ok once it's movable (an object already is: Ok again); not for one with
     /// no collision, nor for a liquid, whose volume the liquid queries read from the static index
-    /// alone (`Unmovable`). The static index isn't rebuilt and the arena isn't copied (`place`'s
-    /// 7-12 ms): only the flags change.
+    /// alone (`Unmovable`), nor one taken out (`take_out`: its bodies are detached with no copy).
+    /// The static index isn't rebuilt and the arena isn't copied (`place`'s 7-12 ms): only the flags
+    /// change.
     pub fn movable(&self, object: u32, rest: Mat4) -> Result<(), Unmovable> {
         if self.moving.read().unwrap_or_else(|e| e.into_inner()).iter().any(|o| o.object == object) {
             return Ok(());
         }
         let breakable = self.breakable(object as usize);
+        // (a body detached with no copy of its object's is one taken out for good, `take_out`)
         let bodies: Vec<u32> = (0..self.spans.len() as u32).filter(|&b| {
             let (first, end) = self.spans[b as usize];
-            self.tris[first as usize..end as usize].first()
+            !self.detached[b as usize].load(Ordering::Relaxed) && self.tris[first as usize..end as usize].first()
                 .is_some_and(|t| t.object == Some(object) || breakable.is_some_and(|b| t.piece.is_some_and(|p| p.0 as usize == b)))
         }).collect();
         let span = |b: u32| {
@@ -1532,6 +1564,32 @@ impl Arena {
             o.place();
         }
         true
+    }
+
+    /// Placed object `object`'s collision taken out of the arena for good (#622: a piece, turret or
+    /// stand the map editor's selection deleted, whose undo puts a new one in under a new number):
+    /// its bodies, found as `movable` finds them, are left out of the static index (`detached`) and
+    /// its copies, if it moved, dropped, so no query meets it anywhere. The static index isn't
+    /// rebuilt nor the arena copied, as for a move. False if it has no collision here (none, or
+    /// taken out already).
+    pub fn take_out(&self, object: u32) -> bool {
+        let breakable = self.breakable(object as usize);
+        let mut moving = self.moving.write().unwrap_or_else(|e| e.into_inner());
+        let had = moving.len();
+        moving.retain(|o| o.object != object);
+        let mut found = moving.len() < had;
+        for (b, &(first, end)) in self.spans.iter().enumerate() {
+            let mine = self.tris[first as usize..end as usize].first()
+                .is_some_and(|t| t.object == Some(object) || breakable.is_some_and(|b| t.piece.is_some_and(|p| p.0 as usize == b)));
+            if mine && !self.detached[b].swap(true, Ordering::Relaxed) {
+                found = true;
+            }
+        }
+        // (the detached bodies are left out only while this is set: `solid`)
+        if found {
+            self.moves.store(true, Ordering::Relaxed);
+        }
+        found
     }
 
     /// Where movable object `object` is now (`move_object`), if it's movable.
@@ -3626,6 +3684,44 @@ mod tests {
         assert_eq!(floor(&a, 10.2, None), Some(2.0));
         assert_eq!(floor(&a, 10.2, Some(0)), Some(0.0));
         assert_eq!(floor(&a, 0.2, None), Some(0.0));
+    }
+
+    /// #622: a piece of scenery put in (`with_piece`) takes the next object number, past the level's
+    /// (`next_object`), and a turret put in after it the one after (`place_turret`'s count); its
+    /// top is a floor to everything but itself. Made movable where it was put and moved 10 m along x,
+    /// it holds a body at its side there and not here. Taken out (`take_out`), it's met nowhere, and
+    /// can't be made movable or taken out again. A piece with no collision sets no object flag.
+    #[test]
+    fn a_placed_piece_moves_and_goes() {
+        let boxed: Vec<([Vec3; 3], u8)> = box_tris(Vec3::new(-1.0, 0.0, -1.0), Vec3::new(1.0, 2.0, 1.0)).into_iter().map(|t| (t, 0)).collect();
+        let mut level = Arena::flat(0.0);
+        level.next_object = 40;
+        let (a, object) = level.with_piece(&boxed, Mat4::IDENTITY);
+        assert_eq!((object, a.next_object), (40, 41));
+        assert!(a.has_objects() && !Arena::flat(0.0).with_piece(&[], Mat4::IDENTITY).0.has_objects());
+        let t = a.duplicate();
+        let turret = t.next_object;
+        assert_eq!((turret, t.with_turret(&boxed, &[], Mat4::IDENTITY, turret, 0).next_object), (41, 42));
+        let floor = |a: &Arena, x: f32, own: Option<u32>| a.floor_below_except(x, 0.1, 3.0, Body::Thing, own).map(|f| f.0);
+        assert_eq!((floor(&a, 0.2, None), floor(&a, 0.2, Some(40))), (Some(2.0), Some(0.0)));
+        // (moved: held at its new side, free at its old place)
+        assert_eq!(a.movable(40, Mat4::IDENTITY), Ok(()));
+        assert!(a.move_object(40, Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0))));
+        assert!(go(&a, Vec2::new(-5.0, 0.1), Vec2::new(0.0, 0.1)).distance(Vec2::new(0.0, 0.1)) < 1e-4);
+        assert!((go(&a, Vec2::new(5.0, 0.1), Vec2::new(10.0, 0.1)).x - 8.6).abs() < 0.01);
+        // (taken out: met nowhere, for good)
+        assert!(a.take_out(40));
+        assert!(go(&a, Vec2::new(5.0, 0.1), Vec2::new(10.0, 0.1)).distance(Vec2::new(10.0, 0.1)) < 1e-4);
+        assert!(go(&a, Vec2::new(-5.0, 0.1), Vec2::new(0.0, 0.1)).distance(Vec2::new(0.0, 0.1)) < 1e-4);
+        assert_eq!((floor(&a, 10.2, None), floor(&a, 0.2, None)), (Some(0.0), Some(0.0)));
+        assert_eq!(a.ray_object(Vec3::new(10.0, 5.0, 0.0), Vec3::NEG_Y, 10.0).and_then(|h| h.1), None);
+        assert_eq!(a.movable(40, Mat4::IDENTITY), Err(Unmovable::NoCollision));
+        assert!(!a.take_out(40));
+        // (one never moved is taken out from where it was put)
+        let (b, object) = Arena::flat(0.0).with_piece(&boxed, Mat4::IDENTITY);
+        assert!(!go(&b, Vec2::new(-5.0, 0.1), Vec2::new(0.0, 0.1)).abs_diff_eq(Vec2::new(0.0, 0.1), 1e-4));
+        assert!(b.take_out(object));
+        assert!(go(&b, Vec2::new(-5.0, 0.1), Vec2::new(0.0, 0.1)).distance(Vec2::new(0.0, 0.1)) < 1e-4);
     }
 
     /// #553: an object turned as it moves is met in its new pose: a 4 x 1 m bar along x turned a

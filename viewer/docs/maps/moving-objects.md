@@ -8,7 +8,7 @@ every frame, and a character standing on it is carried along. It is the shared m
 vehicles (#552): nothing in the data moves one, the test hook does (`BF_TEST_MOVE_OBJECT`, below),
 and so does the map editor's selection (#187, [editor.md](../editor.md) "The selection": play_editor_select.rs
 `Things::move_level`, a move or a turn of a level's object at a time, and a deleted one put 1000 m under
-where it was, so its undo can put it back).
+where it was, so its undo can put it back; the scenery tool's pieces since #622, `move_collision`).
 
 * **What the game does.** It moves no type-2 game object (the hummer's class) by itself:
   FUN_001590a0 keeps object types 2 (OT_STATIC_GEOMETRY), 0x1a (OT_PLATFORM) and 0x1f
@@ -51,7 +51,14 @@ where it was, so its undo can put it back).
   #187, as `hull_triangles_except` leaves the camera's target out): the map editor's selection stands a
   level object it moves on the floor under it so, made movable or not (its parts' and its blocker's
   faces left out by their object number, the static ones and the moving copies alike; test
-  `an_object_is_no_floor_to_itself`).
+  `an_object_is_no_floor_to_itself`). **What the map editor puts down** (#622) is an object of the
+  arena's too: `Arena::place` (a scenery tool's piece) and `Arena::place_turret` (a turret, a stand)
+  give its triangles a number of their own past the level's objects (`next_object`, the count of a
+  level's objects at its load, 0 on the flat floor), so it's made movable and moved as a level's
+  object is, and `Arena::take_out` takes an object's collision out for good: its bodies are left
+  out of the static index with no copy, and its copy dropped if it moved (the editor's deletion of
+  one, whose undo puts a new one in under a new number; `movable` refuses it after that). Test
+  `a_placed_piece_moves_and_goes`.
 * **The model and the scenery record** (bf_play's play_moving.rs `move_placed`): the object's placed
   root moves (its parts hang under it), and so does its scenery record if it has hit points
   (play_scenery.rs `Scenery::moved`: its placement, its centre and where its last hit landed, until
