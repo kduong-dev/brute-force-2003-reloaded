@@ -51,9 +51,10 @@
 //! it fills nothing); saving them is #188's.
 //!
 //! Test hooks: BF_EDITOR_GROUND's `liquid`, `pour`, `pick`, `surface`, `depth`, `width`, `length`,
-//! `round`, `dig` and `drain` (play_editor_ground.rs `Op::read`). BF_TOOLS_LOG prints the list's
-//! arrival, each liquid's look as it's made and each pool's edit; BF_GROUND_LOG what the pools' arena and
-//! drawing took (ms).
+//! `round`, `dig` and `drain` (play_editor_ground.rs `Op::read`); BF_EDITOR_DRAG with the Ground tool
+//! open drags a pool out, or with no move and 0 s clicks one picked, as the mouse does. BF_TOOLS_LOG
+//! prints the list's arrival, each liquid's look as it's made and each pool's edit; BF_GROUND_LOG what
+//! the pools' arena and drawing took (ms).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{mpsc::Receiver, Mutex};

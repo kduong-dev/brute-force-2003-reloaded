@@ -75,7 +75,11 @@
 //! paint's (#195): `paint,<texture>` (a texture row picked, once the list is in: `<level>:<n>`, the
 //! level's n-th layer from 0, its ground; `<level>:h_<texture or material>`; `h_<...>` alone, the first
 //! level's with it), `erase` (Erase picked). `strength` sets the strength of what's picked (sculpting's
-//! m/s or painting's share a second); `stroke` and `hold` sculpt or paint as it says.
+//! m/s or painting's share a second); `stroke` and `hold` sculpt or paint as it says. The pools'
+//! words (#186) are in play_editor_pools.rs's notes. BF_EDITOR_DRAG=<s>,<x0>,<y0>,<x1>,<y1>[,<secs>]
+//! (the selection's, play_editor_select.rs `HookDrag`) is, with the tool open, the left button and
+//! the pointer (#186): pressed at its start, held as the pointer goes to its end, let go there, so a
+//! stroke, a pool's drag or (no move, 0 s) a click as the mouse makes them.
 //! BF_TOOLS_LOG prints each edit and step; BF_GROUND_LOG each frame of a stroke (the vertices it moved
 //! or painted) and what its arena and drawing took (ms).
 
@@ -94,7 +98,7 @@ use super::*;
 use super::editor::EditorMode;
 use super::editor_pools::{LiquidKey, Pool, Pourer};
 use super::editor_screen::{ListRow, ToolButton, ToolLists};
-use super::editor_select::Selection;
+use super::editor_select::{HookDrag, Selection};
 use super::testmap::TestMap;
 use super::testtools::{crosshair, Hook, Panel, Script, Tools, MESSAGE_TIME, PICK_RANGE};
 
@@ -475,6 +479,9 @@ pub(super) struct Ground {
     /// whether the next pool is round, and a dug pool's depth (m): the session's
     round: bool,
     depth: f32,
+    /// BF_EDITOR_DRAG's drag with the tool open (#186): the pointer it takes from its start to its end,
+    /// the left button held down over it (a stroke, a pool's drag; 0 s and no move, a click)
+    hook_drag: Option<HookDrag>,
 }
 
 impl Default for Ground {
@@ -482,7 +489,7 @@ impl Default for Ground {
         Ground { shape: None, settled: None, dirty: None, remade: false, painted: None, relayered: false, mode: Mode::Sculpt, paint: START_PAINT,
                  brush: Brush::Raise, radius: START_RADIUS, strength: START_STRENGTH, falloff: START_FALLOFF, height: START_HEIGHT, size: START_SIZE,
                  spacing: START_SPACING, stroke: None, queue: VecDeque::new(), at: None, chunks: vec![], plane_mesh: None, pools: vec![], pool: None,
-                 drag: None, round: false, depth: super::editor_pools::START_DEPTH }
+                 drag: None, round: false, depth: super::editor_pools::START_DEPTH, hook_drag: None }
     }
 }
 
@@ -748,9 +755,9 @@ struct Lists<'a> {
 /// the world starts a stroke, a frame of the brush each frame the button is held (or a hook's stroke
 /// goes on), its end a step; pouring (#186), the button held marks out a pool, let go it's poured (or
 /// a click picks one); the panel's list, note and buttons; and the brush's rings, or the pools'
-/// outlines.
+/// outlines. BF_EDITOR_DRAG's drag (#186) is the button's and the pointer's while the tool is open.
 #[allow(clippy::too_many_arguments)]
-fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, tools: Res<Tools>, mut seam: ResMut<ToolLists>, mut status: ResMut<UsePanel>,
+fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, mut tools: ResMut<Tools>, mut seam: ResMut<ToolLists>, mut status: ResMut<UsePanel>,
                player: Res<Player>, time: Res<Time>, input: ToolInput,
                (test, current, painter, pourer): (Option<Res<TestMap>>, Res<CurrentMap>, Res<super::editor_paint::Painter>, Res<Pourer>),
                mut gizmos: Gizmos) {
@@ -763,7 +770,7 @@ fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, tools: Re
             println!("test tools: {h:?} ignored: the ground tool is edit mode's");
         }
         end_stroke(g, &mut sel, &mut say);
-        (g.at, g.drag) = (None, None);
+        (g.at, g.drag, g.hook_drag) = (None, None, None);
         return;
     }
     // (the flat test map's, with its arena the floor's)
@@ -804,6 +811,21 @@ fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, tools: Re
         }
         apply(op, g, &mut sel, floor, lists, &mut say);
     }
+    // BF_EDITOR_DRAG with the tool open (#186): the pointer taken from its start to its end, the button
+    // pressed as it starts and let go at its end, as the selection takes it with its own tool open
+    // (play_editor_select.rs `select`, which lets it go with this one open)
+    let pressed = input.script.now.iter().filter(|_| open).fold(None, |d, h| match h {
+        Hook::EditorDrag { from, to, secs, shift } => Some(HookDrag::from_hook(*from, *to, *secs, *shift)),
+        _ => d,
+    });
+    match (pressed, g.hook_drag.as_mut()) {
+        (Some(d), _) => g.hook_drag = Some(d),
+        (None, Some(d)) if open => d.t += frame_dt(&time),
+        _ => g.hook_drag = None,
+    }
+    if let Some(d) = g.hook_drag {
+        tools.pointer = Some(d.pointer());
+    }
     // where the brush is: a hook's stroke's place, else where the pointer (with none, the crosshair)
     // meets the ground
     let (origin, dir) = crosshair(&player, &tools);
@@ -820,7 +842,7 @@ fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, tools: Re
     };
     // a click in the world starts a stroke; pouring, it marks a pool's first corner (#186)
     let pouring = matches!(g.mode, Mode::Pool(_));
-    if open && tools.click && g.stroke.is_none() {
+    if open && (tools.click || pressed.is_some()) && g.stroke.is_none() {
         if pouring {
             g.drag = g.at.map(|a| Vec2::new(a.x, a.z));
         } else {
@@ -829,7 +851,7 @@ fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, tools: Re
     }
     // a frame of the stroke; its end (the button let go, a hook's time up) a step
     let dt = frame_dt(&time);
-    let held = !super::background::on() && input.mouse.pressed(MouseButton::Left);
+    let held = g.hook_drag.is_some_and(|d| d.t < d.secs) || (!super::background::on() && input.mouse.pressed(MouseButton::Left));
     // the button let go after marking a pool's first corner: a pool poured to where it is now, or (moved
     // less than MIN_SIDE either way) the pool under the pointer picked
     if let Some(from) = g.drag.filter(|_| !held || !pouring || !open) {
@@ -902,6 +924,10 @@ fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, tools: Re
     }
     if done {
         end_stroke(g, &mut sel, &mut say);
+    }
+    // (the hook's drag over, its button let go above: done with; the pointer stays at its end)
+    if g.hook_drag.is_some_and(|d| d.t >= d.secs) {
+        g.hook_drag = None;
     }
     publish(g, &sel, &mut seam, floor, lists);
     // pouring: the pool marked out (from its first corner to the pointer) and the picked one's outline

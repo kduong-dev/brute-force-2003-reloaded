@@ -427,19 +427,27 @@ struct Drag {
 }
 
 /// BF_EDITOR_DRAG's pointer: from and to (the view's -1..1), over `secs` s, `t` s of it gone, and
-/// Shift.
+/// Shift. The selection's, and with the Ground tool open the ground tool's (#186,
+/// play_editor_ground.rs: a stroke, a pool's drag or a click).
 #[derive(Clone, Copy, Debug)]
-struct HookDrag {
+pub(super) struct HookDrag {
     from: Vec2,
     to: Vec2,
-    secs: f32,
-    t: f32,
+    pub(super) secs: f32,
+    pub(super) t: f32,
     shift: bool,
 }
 
 impl HookDrag {
+    /// The drag a `Hook::EditorDrag` asks for: its places across and down the window (0..1, as
+    /// BF_TEST_POINTER's) made the view's -1..1 (up positive), none of its time gone.
+    pub(super) fn from_hook(from: Vec2, to: Vec2, secs: f32, shift: bool) -> Self {
+        let ndc = |p: Vec2| Vec2::new(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0);
+        HookDrag { from: ndc(from), to: ndc(to), secs, t: 0.0, shift }
+    }
+
     /// Where its pointer is `t` s in (eased in and out, as a hand moves).
-    fn pointer(&self) -> Vec2 {
+    pub(super) fn pointer(&self) -> Vec2 {
         let k = if self.secs > 0.0 { (self.t / self.secs).clamp(0.0, 1.0) } else { 1.0 };
         self.from.lerp(self.to, k * k * (3.0 - 2.0 * k))
     }
@@ -1398,10 +1406,7 @@ fn select(mut sel: ResMut<Selection>, mut tools: ResMut<Tools>, player: Res<Play
     for hook in hooks {
         match hook {
             Hook::EditorEdit(word, args) => sel.queue.extend(Op::read(&word, &args)),
-            Hook::EditorDrag { from, to, secs, shift } => {
-                let ndc = |p: Vec2| Vec2::new(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0);
-                hook_drag = Some(HookDrag { from: ndc(from), to: ndc(to), secs, t: 0.0, shift });
-            }
+            Hook::EditorDrag { from, to, secs, shift } => hook_drag = Some(HookDrag::from_hook(from, to, secs, shift)),
             _ => {}
         }
     }
@@ -2432,6 +2437,9 @@ mod tests {
         assert!(d.pointer().distance(Vec2::ZERO) < 1e-5);
         d.t = 2.0;
         assert_eq!(d.pointer(), d.to);
+        // (the hook's window places, from the top left, made the view's: up positive)
+        let w = HookDrag::from_hook(Vec2::ZERO, Vec2::new(1.0, 0.75), 1.0, false);
+        assert_eq!((w.from, w.to, w.t), (Vec2::new(-1.0, 1.0), Vec2::new(1.0, -0.5), 0.0));
     }
 
     /// The tools take only the asks of their kind, and the rest wait.

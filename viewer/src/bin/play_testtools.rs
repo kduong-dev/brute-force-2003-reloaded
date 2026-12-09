@@ -614,7 +614,8 @@ pub(super) enum Hook {
     /// values as BF_EDITOR_EDIT gives them (`editor_select::Op::read` reads them)
     EditorEdit(String, Vec<String>),
     /// a drag of the left button in the world (#187): the pointer from `from` to `to` (0..1 across and
-    /// down the window, as BF_TEST_POINTER's), over `secs` s, Shift held if `shift`
+    /// down the window, as BF_TEST_POINTER's), over `secs` s, Shift held if `shift`; the selection's,
+    /// or with the Ground tool open the ground tool's (#186)
     EditorDrag { from: Vec2, to: Vec2, secs: f32, shift: bool },
     /// the map editor's ground tool (#194, play_editor_ground.rs; edit mode): an edit by its word and
     /// its values as BF_EDITOR_GROUND gives them (`editor_ground::Op::read` reads them)
@@ -758,10 +759,12 @@ impl std::fmt::Debug for FreeCam {
 ///    [,<values>][;...] (an edit as its key or button does it: select, move, moveto, nudge, drop, turn,
 ///    turnto, copy, paste, duplicate, delete, undo, redo, snap, look; their values in that module's
 ///    notes) and BF_EDITOR_DRAG=<s>,<x0>,<y0>,<x1>,<y1>[,<secs>[,shift]] (the left button pressed at
-///    (x0, y0) of the window, 0..1 as BF_TEST_POINTER's, taken to (x1, y1) over `secs` s and let go).
+///    (x0, y0) of the window, 0..1 as BF_TEST_POINTER's, taken to (x1, y1) over `secs` s and let go;
+///    with the Ground tool open, the ground tool's, #186).
 ///  - The map editor's ground tool (play_editor_ground.rs, #194; edit mode only, the flat test map's):
 ///    BF_EDITOR_GROUND=<s>,<word>[,<values>][;...] (new, remove, brush, radius, strength, falloff,
-///    height, size, spacing, stroke, hold, undo, redo; their values in that module's notes).
+///    height, size, spacing, stroke, hold, undo, redo; #195's paint and erase; #186's liquid, pour,
+///    pick, surface, depth, width, length, round, dig and drain; their values in that module's notes).
 ///
 /// Every hook but BF_TEST_LEVEL acts on one map of the session only (a switch would otherwise
 /// replay them on each map): the first, or the n-th with BF_TEST_ON_MAP=<n> (the tools on a map
