@@ -1474,8 +1474,12 @@ mod testfx;
 mod editor;
 #[path = "play_editor_screen.rs"]
 mod editor_screen;
+#[path = "play_invincible.rs"]
+mod invincible;
 #[path = "play_editor_select.rs"]
 mod editor_select;
+#[path = "play_gun_choice.rs"]
+mod gun_choice;
 #[path = "play_thumbs.rs"]
 mod thumbs;
 #[path = "play_npc_ghost.rs"]
@@ -3818,6 +3822,16 @@ impl Player {
         self.npc.is_none()
     }
 
+    /// Takes `amount` off the hit points, to 0 at the lowest, unless the map editor's invincibility
+    /// switch holds them (play_invincible.rs, #618: the demo's own; a squad member only). The one
+    /// place a hit point is lost: `take_hit` and the three partial ticks (a damage plate's, an
+    /// area's, a gas cloud's) call it.
+    fn lose_health(&mut self, amount: f32) {
+        if !invincible::protects(self) {
+            self.health = (self.health - amount).max(0.0);
+        }
+    }
+
     /// A test map NPC set to follow the controlled character (`testtools::Npc::follow`, #364): it
     /// runs the squad's follow (play_follow.rs `npc_follows` says whether it acts), as a squad
     /// brain in FOLLOW does. A level character's brain follows by `Brain::follows` instead.
@@ -4296,7 +4310,8 @@ fn squad_control(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         test_died.0 = true;
         let (at, side) = (player.position + Vec3::Y, Vec3::new(player.yaw.cos(), 0.0, -player.yaw.sin()));
         let all = enemies::lethal(&player);
-        hurt(&mut player, &game.0, all, chatter::Cause::bare(0), side * 5.0 + Vec3::Y * 2.0, at, -1);
+        // (a deliberate kill: the editor's invincibility switch doesn't hold it, play_invincible.rs)
+        invincible::deliberately(|| hurt(&mut player, &game.0, all, chatter::Cause::bare(0), side * 5.0 + Vec3::Y * 2.0, at, -1));
     }
     // dead: the death camera (play_deathcam) picks the next living member near its end
     let Some((c, left)) = player.select else { return };
@@ -5334,6 +5349,28 @@ fn build_weapon(commands: &mut Commands, game: &mut Game, assets: &mut ModelAsse
     })
 }
 
+/// The weapons (`Game::weapons` keys) a character starts with, slot by slot: a character from a
+/// placement holds the placement's (an enemy spawned from one, play_enemies.rs, or a squad member
+/// started at its spawn, play_triggers.rs `SquadSpawn::dress`), else the test hook's list for its
+/// squad name (`Game::character_weapons`: BF_TEST_WEAPON), else its type's. With `chosen`, the map
+/// editor's gun choice for it (#629, `enemies::State::gun`, play_gun_choice.rs) goes into its slot
+/// on top of that: in place of the slot's gun, or after the last when the slot is past them.
+/// `spawn_unit`'s inventory; without `chosen`, what a character's own guns are (the gun list's "the
+/// type's own", `gun_choice`).
+fn inventory_of(p: &Player, game: &Game, chosen: bool) -> Vec<u32> {
+    let ty = game.character_types.get(&p.kind);
+    let mut inventory = p.enemy.weapons.clone().or(game.character_weapons.get(p.data_name()).cloned())
+        .or(ty.map(|t| t.weapons.clone())).unwrap_or_default();
+    if let (true, Some((slot, gun))) = (chosen, p.enemy.gun) {
+        if slot < inventory.len() {
+            inventory[slot] = gun;
+        } else {
+            inventory.push(gun);
+        }
+    }
+    inventory
+}
+
 /// Load a character and spawn it with its weapons and clips into `p`: its type's model (#128),
 /// and its data from the tables keyed by its type's squad name where they have it (the squad's:
 /// a squad deathmatch map's skills), else from its type (a type of its own's, whatever slot it
@@ -5410,9 +5447,7 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
         None => vec![],
     };
     let mut weapons = vec![];
-    // (a character from a placement holds the placement's: an enemy spawned from one,
-    // play_enemies.rs, or a squad member started at its spawn, play_triggers.rs `SquadSpawn::dress`)
-    let inventory = p.enemy.weapons.clone().or(game.character_weapons.get(name).cloned()).or(ty.as_ref().map(|t| t.weapons.clone())).unwrap_or_default();
+    let inventory = inventory_of(p, game, true);
     // its type's pickup mode (`limit-weapon` h_fb08d4c6, type+0x15c): how its guns choose their
     // stance (`stance_for`) and, for Tex's, where his stowed gun hangs (`StowPlaces::draw`)
     let mode = ty.as_ref().map_or(0, |t| t.pickup_mode);
@@ -7267,11 +7302,11 @@ fn take_hit(u: &mut Player, game: &Game, amount: f32, cause: chatter::Cause, pus
     }
     // (a hit that vaporises makes no voice line at all: not the hurt line for the killing hit,
     // and not the death's lines below; the only sound is the carrier blast's, #147)
-    let vaporising = amount >= u.health && cause.damage_type == ragdoll::BIOREACTIVE;
+    let vaporising = amount >= u.health && cause.damage_type == ragdoll::BIOREACTIVE && !invincible::protects(u);
     if !vaporising {
         chatter::hurt_line(u, cause, amount);
     }
-    u.health = (u.health - amount).max(0.0);
+    u.lose_health(amount);
     // (the bio build-up: a type-3 record's amount after every factor, char+0x554, 0x1257dc; the
     // game adds it to a body already dead too, which the early return above keeps out until the
     // corpse rule's slice, #419)
