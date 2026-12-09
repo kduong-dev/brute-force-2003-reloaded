@@ -226,6 +226,8 @@ impl Default for Chase {
 struct Back {
     from: (Vec3, Quat),
     t: f32,
+    /// the hummer left, as a copy whose `rest` is the pose it had when the blend started (`place_view`): where `Vehicle::place` puts it
+    /// once it is out of the arena (a wreck's swap takes it out, #559)
     vehicle: Vehicle,
     top: f32,
     own: Vec<u32>,
@@ -607,7 +609,11 @@ pub(super) fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, playe
                 println!("t={now:.3} vehicle camera: {} left, the view blends back to the body's over {BLEND_OUT} s from {:.3}", vehicles::name_of(s.vehicle.name), from.0);
             }
             if let Ok(mut b) = BACK.lock() {
-                *b = Some(Back { from, t: 0.0, vehicle: s.vehicle.clone(), top: s.chase.top, own: s.chase.own.clone(), who: player.who(), seen: None });
+                // (its `rest` is the pose it has now: a hummer that is taken out of the arena meanwhile, a wreck's swap (play_vehicle_wreck.rs, #559:
+                // `Arena::take_out` drops its moving record), would otherwise be put by `Vehicle::place` at the level's own placement, wherever it was
+                // driven from)
+                let vehicle = Vehicle { rest: s.vehicle.place(), ..s.vehicle.clone() };
+                *b = Some(Back { from, t: 0.0, vehicle, top: s.chase.top, own: s.chase.own.clone(), who: player.who(), seen: None });
             }
         }
         return;

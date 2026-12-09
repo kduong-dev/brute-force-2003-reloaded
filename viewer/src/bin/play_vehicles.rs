@@ -231,7 +231,7 @@ pub(super) struct Hull {
 
 impl Hull {
     /// The box round `points`; None for none.
-    fn of(points: impl IntoIterator<Item = Vec3>) -> Option<Hull> {
+    pub(super) fn of(points: impl IntoIterator<Item = Vec3>) -> Option<Hull> {
         points.into_iter().fold(None, |h: Option<Hull>, p| {
             Some(h.map_or(Hull { lo: p, hi: p }, |h| Hull { lo: h.lo.min(p), hi: h.hi.max(p) }))
         })
@@ -304,6 +304,11 @@ pub(super) struct Vehicle {
     /// its four wheels as its model draws them, from its `fv_tire`, `fv_wheel` and axle geosets (play_driving.rs `Rig::of`,
     /// #555): what it is driven on; None for a model without a tyre in each quarter (it isn't driven)
     pub rig: Option<super::driving::Rig>,
+    /// the box round the collision of the burnt wreck that replaces it when it is destroyed (play_vehicle_wreck.rs, #559), in the
+    /// wreck's own frame, which is the hummer's: its doors hang out past the hull's sides (x -2.41..2.27 against the hull's
+    /// -1.72..1.73 on sdm_e10). Where the body is set down when the hummer dies is beyond it (`exit_wrecked`, `out_of_wreck`).
+    /// None where no wreck model is loaded: the hull's alone is cleared then
+    pub wreck: Option<Hull>,
 }
 
 /// The facing that has a character look along horizontal heading `h` (the player's `yaw`: heading (-sin yaw, -cos yaw)).
@@ -314,8 +319,9 @@ pub(super) fn heading_yaw(h: Vec3) -> f32 {
 impl Vehicle {
     /// The hummer a level's placement `o` (the `object`th object) is: the hull of its collision (its drawn model's where
     /// it has none), its doors' centre from the `fv_door` geosets (the hull's middle without them) and its wheels from the
-    /// `fv_tire`, `fv_wheel` and axle ones (`Rig::of`). None for a placement whose model can't be loaded.
-    fn of(object: usize, o: &Placement, game: &Game) -> Option<Vehicle> {
+    /// `fv_tire`, `fv_wheel` and axle ones (`Rig::of`); `wreck` is the box round its wreck's collision (`Vehicle::wreck`, the same for
+    /// every hummer: `vehicle_wreck::footprint`). None for a placement whose model can't be loaded.
+    fn of(object: usize, o: &Placement, game: &Game, wreck: Option<Hull>) -> Option<Vehicle> {
         let arch = o.archetype?;
         let mut body: Vec<Vec3> = vec![];
         let mut doors: Vec<Vec3> = vec![];
@@ -345,7 +351,7 @@ impl Vehicle {
         let drawn = model.unwrap_or(hull);
         let door_z = Hull::of(doors).map_or((hull.lo.z + hull.hi.z) * 0.5, |d| (d.lo.z + d.hi.z) * 0.5);
         let rig = super::driving::Rig::of(&tyres, &rims, &axles);
-        Some(Vehicle { name: o.name, object, rest: o.transform, hull, drawn, door_z, rig })
+        Some(Vehicle { name: o.name, object, rest: o.transform, hull, drawn, door_z, rig, wreck })
     }
 
     /// Where it is now: the arena's place for it if it is movable and has been moved (BF_TEST_MOVE_OBJECT, #553, and the map
@@ -421,23 +427,29 @@ impl Vehicle {
         ray_hit_past(from, to.normalize_or_zero(), to.length(), &[self.object as u32]).is_none()
     }
 
-    /// The spots the body can come out on for `side`, in the order they are tried (`SPOTS`): each the spot's place on the ground in
-    /// the world (the hummer's height) and the door's point on the hull beside it (at `DOOR_UP`), for the line between them.
-    fn spots(&self, place: Mat4, side: Side) -> impl Iterator<Item = (Vec3, Vec3)> + '_ {
-        let face = if side == Side::Driver { self.hull.lo.x } else { self.hull.hi.x };
+    /// The spots the body can come out on for `side`, in the order they are tried (`SPOTS`), beyond the box `reach` (the hull, or
+    /// the wreck's reach too, `reach_wrecked`) along the doors' centre `z`: each the spot's place on the ground in the world (the
+    /// hummer's height) and the door's point on the hull beside it (at `DOOR_UP`), for the line between them.
+    fn spots(&self, place: Mat4, side: Side, reach: Hull, z: f32) -> impl Iterator<Item = (Vec3, Vec3)> + '_ {
+        let (face, beyond) = if side == Side::Driver { (self.hull.lo.x, reach.lo.x) } else { (self.hull.hi.x, reach.hi.x) };
         SPOTS.iter().map(move |&(out, along)| {
-            let z = self.door_z + along;
-            (place.transform_point3(Vec3::new(face + side.sign() * out, 0.0, z)), place.transform_point3(Vec3::new(face, self.hull.lo.y + DOOR_UP, z)))
+            let z = z + along;
+            (place.transform_point3(Vec3::new(beyond + side.sign() * out, 0.0, z)), place.transform_point3(Vec3::new(face, self.hull.lo.y + DOOR_UP, z)))
         })
     }
 
     /// Where the body comes out at `place`: the driver's side first, then the passenger's, each side's spots nearest the door first,
     /// the first one `ground` accepts (it is given the spot's place across the ground, as (x, z), and the door's point beside it,
     /// and gives the floor's height there if the body can stand on it). None when neither side has one.
-    pub fn exit_with(&self, place: Mat4, mut ground: impl FnMut(Vec2, Vec3) -> Option<f32>) -> Option<Exit> {
+    pub fn exit_with(&self, place: Mat4, ground: impl FnMut(Vec2, Vec3) -> Option<f32>) -> Option<Exit> {
+        self.exit_beyond(place, self.hull, ground)
+    }
+
+    /// `exit_with` for spots beyond the box `reach` (the hull's, or `reach_wrecked`) instead of the hull's sides.
+    fn exit_beyond(&self, place: Mat4, reach: Hull, mut ground: impl FnMut(Vec2, Vec3) -> Option<f32>) -> Option<Exit> {
         let mut tried = [0usize; 2];
         for (n, side) in [Side::Driver, Side::Passenger].into_iter().enumerate() {
-            for (spot, door) in self.spots(place, side) {
+            for (spot, door) in self.spots(place, side, reach, self.door_z) {
                 tried[n] += 1;
                 if let Some(y) = ground(Vec2::new(spot.x, spot.z), door) {
                     let out = place.transform_vector3(Vec3::new(side.sign(), 0.0, 0.0));
@@ -447,6 +459,12 @@ impl Vehicle {
             }
         }
         None
+    }
+
+    /// What a destroyed hummer's surroundings must be clear of: the box round its hull and its wreck's collision (`wreck`), whose doors
+    /// hang out past the hull's sides. The hull's alone where there is no wreck's.
+    fn reach_wrecked(&self) -> Hull {
+        self.wreck.map_or(self.hull, |w| self.hull.union(w))
     }
 
     /// `exit_with` on the arena (`ground_at`), the hummer where it is now: whether anyone can get out of it, for the prompt (it is
@@ -463,13 +481,47 @@ impl Vehicle {
     pub fn exit_among(&self, others: &[Vec3]) -> Option<Exit> {
         let a = world::arena()?;
         let place = self.place();
-        self.exit_avoiding(place, others, |at, door| ground_at(&a, self.object as u32, place.w_axis.y, at, door))
+        self.exit_avoiding(place, self.hull, others, |at, door| ground_at(&a, self.object as u32, place.w_axis.y, at, door))
     }
 
-    /// `exit_among` with the ground given as `exit_with` takes it: the first spot `ground` accepts that no one of `others` is on, else
-    /// the first it accepts.
-    fn exit_avoiding(&self, place: Mat4, others: &[Vec3], ground: impl Fn(Vec2, Vec3) -> Option<f32>) -> Option<Exit> {
-        self.exit_with(place, |at, door| ground(at, door).filter(|&y| !crowded(others, at, y))).or_else(|| self.exit_with(place, &ground))
+    /// Where the body comes out when the hummer has been destroyed (`End::Wrecked`, #559): `exit_among` with the spots beyond what
+    /// the wreck that replaces it reaches (`reach_wrecked`), not its hull's sides: the wreck's doors hang out past them, and its
+    /// collision, put in the next frame, would stand across a body set down at the hull's spot (BLOCKING 1 of #559's review: the
+    /// rider landed 0.25 m inside the driver's door). Where neither side has ground beyond the wreck's reach the hull's spots are the
+    /// answer, as `exit_among` gives them.
+    pub fn exit_wrecked(&self, others: &[Vec3]) -> Option<Exit> {
+        let a = world::arena()?;
+        let place = self.place();
+        let ground = |at, door| ground_at(&a, self.object as u32, place.w_axis.y, at, door);
+        self.exit_avoiding(place, self.reach_wrecked(), others, ground).or_else(|| self.exit_avoiding(place, self.hull, others, ground))
+    }
+
+    /// `exit_among` with the ground given as `exit_with` takes it, the spots beyond the box `reach`: the first spot `ground` accepts that
+    /// no one of `others` is on, else the first it accepts.
+    fn exit_avoiding(&self, place: Mat4, reach: Hull, others: &[Vec3], ground: impl Fn(Vec2, Vec3) -> Option<f32>) -> Option<Exit> {
+        self.exit_beyond(place, reach, |at, door| ground(at, door).filter(|&y| !crowded(others, at, y)))
+            .or_else(|| self.exit_beyond(place, reach, &ground))
+    }
+
+    /// Where a character whose feet are at `feet` goes when the wreck that replaces the hummer is put in at `place` (#559), if it
+    /// stands in the strip the wreck's doors hang over: inside `reach_wrecked`'s box grown by a body's radius, at a height the box
+    /// reaches. The nearest spot beyond the wreck's reach on the side it is nearer to, then the other (`SPOTS`, along the character's own
+    /// place along the wreck instead of the doors'), that `ground_at` accepts and no one of `others` stands on (their hips); None for a
+    /// character the wreck doesn't stand on, or where no spot has ground. **The demo's own**: the game puts no wreck down.
+    pub fn out_of_wreck(&self, place: Mat4, feet: Vec3, others: &[Vec3]) -> Option<Vec3> {
+        let reach = self.reach_wrecked();
+        let local = place.inverse().transform_point3(feet);
+        let across = |lo: f32, hi: f32, v: f32| v > lo - BODY_RADIUS && v < hi + BODY_RADIUS;
+        if !(across(reach.lo.x, reach.hi.x, local.x) && across(reach.lo.z, reach.hi.z, local.z) && local.y + BODY_HEIGHT > reach.lo.y && local.y < reach.hi.y) {
+            return None;
+        }
+        let a = world::arena()?;
+        let nearer = if local.x < (reach.lo.x + reach.hi.x) * 0.5 { Side::Driver } else { Side::Passenger };
+        let other = if nearer == Side::Driver { Side::Passenger } else { Side::Driver };
+        [nearer, other].into_iter().flat_map(|side| self.spots(place, side, reach, local.z)).find_map(|(spot, door)| {
+            let at = Vec2::new(spot.x, spot.z);
+            ground_at(&a, self.object as u32, feet.y, at, door).filter(|&y| !crowded(others, at, y)).map(|y| Vec3::new(spot.x, y, spot.z))
+        })
     }
 
     /// What each side's exit is on the arena as it is (the driver's first), for the log: the first spot `ground_at` accepts on
@@ -477,7 +529,7 @@ impl Vehicle {
     fn survey(&self) -> [Option<Vec3>; 2] {
         let (Some(a), place) = (world::arena(), self.place()) else { return [None; 2] };
         [Side::Driver, Side::Passenger].map(|side| {
-            self.spots(place, side).find_map(|(spot, door)| ground_at(&a, self.object as u32, place.w_axis.y, Vec2::new(spot.x, spot.z), door).map(|y| Vec3::new(spot.x, y, spot.z)))
+            self.spots(place, side, self.hull, self.door_z).find_map(|(spot, door)| ground_at(&a, self.object as u32, place.w_axis.y, Vec2::new(spot.x, spot.z), door).map(|y| Vec3::new(spot.x, y, spot.z)))
         })
     }
 }
@@ -506,9 +558,12 @@ fn crowded(others: &[Vec3], at: Vec2, y: f32) -> bool {
 }
 
 /// The map's hummers (every placement of type `HUMMER` with a model), in the level's order; BF_VEHICLE_LOG lists them
-/// once the arena is up (`control`).
+/// once the arena is up (`control`). The box round their wreck's collision (`Vehicle::wreck`) is measured once, at the first one, from
+/// the wreck model the game has loaded (`vehicle_wreck::footprint`), which the default level's types give every map.
 pub(super) fn of_level(level: &Level, game: &Game) -> Vec<Vehicle> {
-    level.objects.iter().enumerate().filter(|(_, o)| o.kind == HUMMER).filter_map(|(i, o)| Vehicle::of(i, o, game)).collect()
+    let wreck = std::cell::OnceCell::new();
+    level.objects.iter().enumerate().filter(|(_, o)| o.kind == HUMMER)
+        .filter_map(|(i, o)| Vehicle::of(i, o, game, *wreck.get_or_init(|| super::vehicle_wreck::footprint(game)))).collect()
 }
 
 /// A hummer's name for the logs (play_driving.rs's too): `fv_hummer_<n>` where the placement's name is one of the editor's (the
@@ -726,10 +781,11 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
             let side = |s: Option<Vec3>| s.map_or("blocked".to_string(), |s| format!("{s:.2}"));
             let [d, p] = v.survey();
             println!("hummer {} (h_{:08x}, object {}) at {:.2}, facing yaw {:.1}: hull x {:.2}..{:.2} y {:.2}..{:.2} z {:.2}..{:.2} (drawn x {:.2}..{:.2} y {:.2}..{:.2} \
-                      z {:.2}..{:.2}), doors at z {:.2}; the driver's side's exit {}, the passenger's {}",
+                      z {:.2}..{:.2}), doors at z {:.2}; its wreck {}; the driver's side's exit {}, the passenger's {}",
                      name_of(v.name), v.name, v.object, place.w_axis.truncate(), heading_yaw(place.transform_vector3(Vec3::NEG_Z)).to_degrees(),
                      v.hull.lo.x, v.hull.hi.x, v.hull.lo.y, v.hull.hi.y, v.hull.lo.z, v.hull.hi.z, v.drawn.lo.x, v.drawn.hi.x, v.drawn.lo.y, v.drawn.hi.y,
-                     v.drawn.lo.z, v.drawn.hi.z, v.door_z, side(d), side(p));
+                     v.drawn.lo.z, v.drawn.hi.z, v.door_z, v.wreck.map_or("has no model loaded".to_string(), |w| format!("reaches x {:.2}..{:.2} y {:.2}..{:.2} z {:.2}..{:.2}", w.lo.x, w.hi.x, w.lo.y, w.hi.y, w.lo.z, w.hi.z)),
+                     side(d), side(p));
         }
     }
     // BF_VEHICLE_LOG: a hummer in the body's reach that the prompt leaves out for want of an exit (`Usable::in_front` asks `Vehicle::exit`), once as
@@ -760,7 +816,12 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
             leave: pressed || leave_due,
         };
         if let Some(why) = decide(frame) {
-            let exit = matches!(why, End::Button | End::Wrecked).then(|| s.vehicle.exit_among(&crowd(&squad))).flatten();
+            // (A sets the body down at a door, a destroyed hummer's wreck's reach clear of its hanging doors: `exit_wrecked`)
+            let exit = match why {
+                End::Button => s.vehicle.exit_among(&crowd(&squad)),
+                End::Wrecked => s.vehicle.exit_wrecked(&crowd(&squad)),
+                _ => None,
+            };
             if why == End::Button && exit.is_none() {
                 // (no door has ground to come out on: the press is refused and the ride goes on)
                 if log {
@@ -931,7 +992,7 @@ mod tests {
     /// placed at sdm_e10's `fv_hummer_0`.
     fn hummer() -> Vehicle {
         Vehicle { name: bf_viewer::bf::hash::h("fv_hummer_0"), object: 7, rest: Mat4::from_translation(Vec3::new(47.6, 16.9, -31.5)),
-                  hull: Hull { lo: LO, hi: HI }, drawn: Hull { lo: LO, hi: HI }, door_z: -0.42, rig: None }
+                  hull: Hull { lo: LO, hi: HI }, drawn: Hull { lo: LO, hi: HI }, door_z: -0.42, rig: None, wreck: None }
     }
 
     /// The same hummer turned 90 degrees (its front, -z, to -x): the turn the level's transform gives it.
@@ -1068,6 +1129,35 @@ mod tests {
         assert!((door.x - (47.6 + HI.x)).abs() < 1e-4);
     }
 
+    /// The box round the real wreck's collision, as BF_VEHICLE_LOG measures it on sdm_e10's `fv_hummer_0` ("its wreck reaches"): its doors hang
+    /// out to x -2.41 and 2.27, past the hull's -1.72 and 1.73.
+    const WRECK: Hull = Hull { lo: Vec3::new(-2.41, -0.02, -2.88), hi: Vec3::new(2.27, 2.30, 2.97) };
+
+    /// A destroyed hummer's body is set down beyond what its wreck reaches, not beyond the hull: the driver's spot is `OUT` past the wreck's
+    /// door (0.3 m clear of it for a body's radius, where the hull's spot was 0.25 m inside it: #559's review), the passenger's the same on
+    /// its side, the line to it starts on the hull's face as before, and a hummer with no wreck model clears the hull alone.
+    #[test]
+    fn a_destroyed_hummers_exit_clears_its_wrecks_doors() {
+        let v = Vehicle { wreck: Some(WRECK), ..hummer() };
+        let p = v.place();
+        assert_eq!(v.reach_wrecked(), WRECK, "the wreck's box holds the hull's");
+        let e = v.exit_beyond(p, v.reach_wrecked(), |_, _| Some(16.9)).expect("an exit");
+        assert_eq!((e.side, e.tried), (Side::Driver, [1, 0]));
+        assert!((e.feet.x - (47.6 + WRECK.lo.x - OUT)).abs() < 1e-4, "{}", e.feet);
+        assert!(e.feet.x + BODY_RADIUS < 47.6 + WRECK.lo.x - 0.29, "the body clears the door by its 0.3 m to spare: {}", e.feet);
+        let mut seen = vec![];
+        v.exit_beyond(p, v.reach_wrecked(), |_, door| { seen.push(door); None });
+        assert!((seen[0].x - (47.6 + LO.x)).abs() < 1e-4 && (seen[SPOTS.len()].x - (47.6 + HI.x)).abs() < 1e-4, "the lines start on the hull's faces: {seen:?}");
+        // (the passenger's side, the driver's blocked: past the wreck's other door)
+        let e = v.exit_beyond(p, v.reach_wrecked(), |at, _| (at.x > 47.6).then_some(16.9)).expect("the other side");
+        assert_eq!(e.side, Side::Passenger);
+        assert!((e.feet.x - (47.6 + WRECK.hi.x + OUT)).abs() < 1e-4, "{}", e.feet);
+        // (the hull's spot, which the hummer's own exit uses, is inside the wreck's doors: the case the reach is for)
+        assert!(v.exit_with(p, |_, _| Some(16.9)).expect("an exit").feet.x + BODY_RADIUS > 47.6 + WRECK.lo.x, "the hull's spot is under the doors");
+        // (no model for the wreck: the hull's own reach, as before)
+        assert_eq!(hummer().reach_wrecked(), Hull { lo: LO, hi: HI });
+    }
+
     /// A spot another character stands within `CROWD` of is passed over for the next free one, a crowd is no refusal (the spots
     /// the ground accepts are taken as `exit` takes them when all of them are crowded), and a character on another floor or
     /// out past `CROWD` is no crowd.
@@ -1080,21 +1170,21 @@ mod tests {
         // someone on the first spot: its neighbours 0.6 m along and the spots 0.5 m further out are within 0.8 m too, the next free is
         // the 1.2 m along, the seventh tried
         let on_it = [hips_at(first.x, 16.9, first.z)];
-        let e = v.exit_avoiding(p, &on_it, |_, _| Some(16.9)).expect("an exit");
+        let e = v.exit_avoiding(p, v.hull, &on_it, |_, _| Some(16.9)).expect("an exit");
         assert_eq!((e.side, e.tried), (Side::Driver, [7, 0]));
         assert!((e.feet.z - (-31.5 - 0.42 + 2.0 * ALONG)).abs() < 1e-4, "{}", e.feet);
         // (no one there: the first spot)
-        assert_eq!(v.exit_avoiding(p, &[], |_, _| Some(16.9)).expect("an exit").tried, [1, 0]);
+        assert_eq!(v.exit_avoiding(p, v.hull, &[], |_, _| Some(16.9)).expect("an exit").tried, [1, 0]);
         // (a character 1 m off the spot, or on the floor above it, is no crowd)
-        assert_eq!(v.exit_avoiding(p, &[hips_at(first.x, 16.9, first.z + 1.0)], |_, _| Some(16.9)).expect("an exit").tried, [1, 0]);
-        assert_eq!(v.exit_avoiding(p, &[hips_at(first.x, 16.9 + 4.0, first.z)], |_, _| Some(16.9)).expect("an exit").tried, [1, 0]);
+        assert_eq!(v.exit_avoiding(p, v.hull, &[hips_at(first.x, 16.9, first.z + 1.0)], |_, _| Some(16.9)).expect("an exit").tried, [1, 0]);
+        assert_eq!(v.exit_avoiding(p, v.hull, &[hips_at(first.x, 16.9 + 4.0, first.z)], |_, _| Some(16.9)).expect("an exit").tried, [1, 0]);
         // (every spot the ground gives crowded: the first of them, as `exit` has it; and none at all is still none)
         let all = [hips_at(first.x, 16.9, first.z), hips_at(first.x, 16.9, first.z + 1.2), hips_at(first.x, 16.9, first.z - 1.2),
                    hips_at(first.x - 0.5, 16.9, first.z), hips_at(first.x - 0.5, 16.9, first.z + 1.2), hips_at(first.x - 0.5, 16.9, first.z - 1.2)];
         let only_driver = |at: Vec2, _: Vec3| (at.x < 47.6).then_some(16.9);
-        let e = v.exit_avoiding(p, &all, only_driver).expect("the crowded first spot");
+        let e = v.exit_avoiding(p, v.hull, &all, only_driver).expect("the crowded first spot");
         assert_eq!((e.side, e.tried), (Side::Driver, [1, 0]));
-        assert!(v.exit_avoiding(p, &all, |_, _| None).is_none());
+        assert!(v.exit_avoiding(p, v.hull, &all, |_, _| None).is_none());
     }
 
     /// A spot is crowded by a character within `CROWD` across the ground and a body's height in feet, not by one beyond either.
