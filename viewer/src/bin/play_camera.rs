@@ -713,7 +713,16 @@ fn step_alpha(p: &mut Player, dt: f32) {
 /// another, FUN_00116340's depth fade: nearer the camera than the followed one's sphere, which is
 /// in front of it, |its depth / the followed one's| (a squadmate halfway to the camera at 0.5),
 /// else 1. The depth fade is code only (#126 spec E5: take06 too faint to measure), a guess's.
-pub fn body_alpha(u: &Player, followed: &Player) -> f32 {
+///
+/// `follow_view` is whether the picture is a follow camera's: the game draws a character at its own
+/// camera's alpha (char+0x72c) only through the camera it owns (FUN_00116480: `ctx+0x8c` is the character's view, char+0x5e4),
+/// and through any other camera at FUN_00116340, which gives 1 unless that camera's kind (+0x54) is 1,
+/// the follow camera's (#424). So under a cutscene's path or script camera, no body fades by the
+/// camera at all, the followed character's own cover fade included: `follow_view` false gives 1.
+pub fn body_alpha(u: &Player, followed: &Player, follow_view: bool) -> f32 {
+    if !follow_view {
+        return 1.0;
+    }
     if u.who() == followed.who() {
         return if u.dead { 1.0 } else { followed.rig.alpha };
     }

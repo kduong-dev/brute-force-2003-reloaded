@@ -335,8 +335,9 @@ ones that come to matter are to read the slot's view (`TurretControl::slot_view`
   meanwhile, and the body's shots, blocked;
 * the depth fade of the characters between the camera and the one it follows (play_camera.rs
   `body_alpha`, FUN_00116340; play_stealth.rs draws them by it): it measures from the body's
-  camera, cut every frame at the body. Whether the game's turret view fades anyone (its target
-  isn't a character) isn't traced.
+  camera, cut every frame at the body. The game's turret view fades nobody (#424: FUN_00116340 gives 1
+  unless the camera's target is a character, and a turret isn't one); the demo still fades by the body's
+  camera, a follow-up.
 
 **Order.** `control` (the end, then the triggers' take-overs, then the HUD and the body's camera)
 and `place_view` run in play_turrets.rs's `TurretUpdate`, after `pay_rewards` (since #477 with the
