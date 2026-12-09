@@ -54,14 +54,18 @@ use super::*;
 /// (`door_own`). The demo's rule, set between the levels' data on each side of it (a survey of the 67
 /// detectors in the levels whose signal reaches one door alone, each door's origin taken into the
 /// detector's frame as `doorway` takes it): 39 hold their door's origin (sdm_e34's eight plates, sdm_e10's
-/// four, mp8's four, the tutorial's 60 x 8 m yard plate h_eefcb023, whose box takes in its gate ...) and
-/// four miss it by 2.37 m at most (m01_a's two plates 5 m in front of its hatch h_fa445160, 2.21 and
-/// 2.37 m; m14_b's sphere, 1.46 m; m09_c's h_08b49656, 0.61 m); the next miss by 3.8 m (m09_a's
-/// h_ed74a433, 6.1 m from h_1081d479, with nine targets) and 4.61 m (m09_b's h_1afe1968, 6.6 m from
-/// h_028fb555, three targets), and the rest by 6.2 m to 81 m: the trip plates that open a door as the
-/// squad reaches a place, which stay with that place. (#624's first survey turned each plate's frame
-/// the wrong way and gave other numbers: the review's second round.)
-pub(super) const DOORWAY: f32 = 3.0;
+/// four, mp8's four, the tutorial's 60 x 8 m yard plate h_eefcb023, whose box takes in its gate ...), six
+/// miss it by 4.61 m at most, and the rest by 6.2 m to 81 m: the trip plates that open a door as the
+/// squad reaches a place, which stay with that place (the nearest, m09_b's h_f3ab8ec9, 6.2 m from
+/// h_f1bb0fb0, is a 60 x 20 m plate with twelve targets). The six are m01_a's two plates 5 m in front of
+/// its hatch h_fa445160 (2.21 and 2.37 m) and four of the 13 that open a door of type h_e509629f (m09's
+/// and m14's doors; the other nine hold their door's origin): m09_c's plate h_08b49656 (0.61 m), m14_b's
+/// sphere h_1e415857 (1.46 m), m09_a's plate h_ed74a433 (3.8 m; 6.1 m from h_1081d479) and m09_b's
+/// h_1afe1968 (4.61 m; 6.6 m from h_028fb555). 5 m takes in all 13 alike, and nothing more, since nothing
+/// lies between 4.61 and 6.2 m; the 3 m of #624's first rounds left m09_a's and m09_b's plates behind (the
+/// review's third round). (#624's first survey turned each plate's frame the wrong way and gave other
+/// numbers: the review's second round.)
+pub(super) const DOORWAY: f32 = 5.0;
 
 /// What follows a level object the selection moves (see the module notes): the level (where each of
 /// them is in it), the triggers, the lamps that go out or move (and the light buffer the level
@@ -313,13 +317,13 @@ mod tests {
         let far = |name: u32| if name == 0xbeef { Some(Vec3::new(20.0, 1.0, 0.0)) } else { origin(name) };
         let own: Vec<u32> = door_own(&triggers, door, Vec3::new(0.0, 1.0, 0.0), far).into_iter().map(|(n, _)| n).collect();
         assert_eq!(own, vec![10, 24, 25, 26, 20, 21]);
-        // (a sphere: by its radius across, whatever the height)
+        // (a sphere: by its radius and DOORWAY across, whatever the height)
         let triggers = vec![
             trigger(1, Class::Anim, &[], &[door], None),
             trigger(30, Class::Detector { volume: Volume::Sphere(5.0), filter: Filter::default(), keep_when_disabled: false, phantom: 0, damage: None },
-                    &[1], &[], Some(Vec3::new(7.9, 30.0, 0.0))),
+                    &[1], &[], Some(Vec3::new(5.0 + DOORWAY - 0.1, 30.0, 0.0))),
             trigger(31, Class::Detector { volume: Volume::Sphere(5.0), filter: Filter::default(), keep_when_disabled: false, phantom: 0, damage: None },
-                    &[1], &[], Some(Vec3::new(8.1, 0.0, 0.0))),
+                    &[1], &[], Some(Vec3::new(5.0 + DOORWAY + 0.1, 0.0, 0.0))),
         ];
         assert_eq!(door_own(&triggers, door, Vec3::ZERO, origin).into_iter().map(|(n, _)| n).collect::<Vec<_>>(), vec![30]);
         // (an object no anim-trigger plays has none)

@@ -185,7 +185,7 @@
   * Moved by the map editor (#624, [editor.md](../editor.md) "What goes with a level object"): a door
     the selection moves, turns or deletes takes its leaves (under its root, their faces its
     collision's) and its own triggers along (play_editor_follow.rs `door_own`): the plates in its
-    doorway that reach its anim-triggers (3 m across, `DOORWAY`) and the sound-triggers with no
+    doorway that reach its anim-triggers (5 m across, `DOORWAY`) and the sound-triggers with no
     object its anim-triggers send to, so it opens and sounds at its new place (sdm_e34's h_196659f4
     moved onto the hill: its plate, its opening sound and metal_gate_05_close there). A trip plate
     farther off, a console and a sound a router plays beside the door stay where the level put them.

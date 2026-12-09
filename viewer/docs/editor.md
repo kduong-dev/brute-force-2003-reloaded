@@ -869,29 +869,33 @@ editor, so the keys, the look and the steps are the demo's.
   each move ("selection: with level object 60 (h_196659f4): its triggers h_11f5c617 h_f4fa5e07 h_15c7ee32").
   * **A door** (an object an `anim-trigger` plays): its leaves hang under its root and their faces are its
     collision's, so they open and close where it is and stop blocking there while it's open (#553's
-    `Arena::set_door_open` holds for a moved door's faces). Its **own triggers** move with it
-    (`follow::door_own`, `Triggers::moved_with`): the plate and proximity detectors in its doorway whose
-    signal reaches its anim-triggers (directly or through routers; "in its doorway": the volume grown
-    `DOORWAY`, 3 m, across holds the door's origin), so it opens as someone comes to its new place and not at
-    its old one; and the sound-triggers its anim-triggers send to with no object of their own (its opening
-    and closing sounds, `Sound::moved_to`). `DOORWAY` is the demo's, set between the data on each side of it:
-    of the 67 detectors in the levels that reach one door, 39 hold its origin (the tutorial's 60 x 8 m yard
-    plate among them: it goes with the gate) and four miss it by 2.37 m at most (m01_a's two plates 5 m in front
-    of its hatch), the next two by 3.8 and 4.61 m (m09_a's h_ed74a433 and m09_b's h_1afe1968, 6 m and more from
-    their doors) and the rest, trip plates that open a door as the squad reaches a place, by 6.2 to 81 m.
-    (#624's first survey turned each plate's frame the wrong way and gave 2.61, 5.23 and 6.6 m here, with the
-    yard plate outside and m09_b's plate inside; the code was right, as the second round's log shows: "with
-    level object 30 (h_06537687): its triggers h_eefcb023" on the tutorial, nothing for m09_b's h_028fb555.)
-    Those stay with their place, as do the sounds a router before the anim-trigger plays beside a door (e34's
-    gate's, m08_a's doors') and a console that opens a door from elsewhere. So does what it shares with another
-    object an anim-trigger plays, which each one's move would put at its own place, so it would be wherever the
-    last one moved took it (`Triggers::moved_with` puts it where it's told; #624's review): a sound with no
-    object that the other's anim-triggers play too, and a detector that reaches the other's anim-triggers and
-    whose doorway holds the other's origin as well (a plate between two leaves; none in the data). A doorway's
+    `Arena::set_door_open` holds for a moved door's faces). Its **own triggers** move with it (`follow::door_own`,
+    `Triggers::moved_with`): the plate and proximity detectors in its doorway whose signal reaches its
+    anim-triggers (directly or through routers; "in its doorway": the volume grown `DOORWAY`, 5 m, across holds
+    the door's origin), so it opens as someone comes to its new place and not at its old one; and the
+    sound-triggers its anim-triggers send to with no object of their own (its opening and closing sounds,
+    `Sound::moved_to`). `DOORWAY` is the demo's, set between the data on each side of it: of the 67 detectors in
+    the levels that reach one door, 39 hold its origin (the tutorial's 60 x 8 m yard plate among them: it goes
+    with the gate) and six miss it by 4.61 m at most: m01_a's two plates 5 m in front of its hatch (2.21 and
+    2.37 m) and four of the 13 that open a door of type h_e509629f, m09's and m14's doors (m09_c's h_08b49656 by
+    0.61 m, m14_b's sphere h_1e415857 by 1.46 m, m09_a's h_ed74a433 by 3.8 m and m09_b's h_1afe1968 by 4.61 m, 6.1
+    and 6.6 m from their doors; the other nine hold their door's origin). The rest, trip plates that open a door
+    as the squad reaches a place, miss by 6.2 to 81 m (the nearest, m09_b's h_f3ab8ec9, is a 60 x 20 m plate with
+    twelve targets). 5 m takes in every opener of that door type alike and nothing more, as nothing lies between
+    4.61 and 6.2 m; #624's first rounds had 3 m, which left m09_a's and m09_b's behind (the review's third round).
+    (#624's first survey turned each plate's frame the wrong way and gave 2.61, 5.23 and 6.6 m here, with the yard
+    plate outside and m09_b's plate inside; the code was right, as the second round's log shows: "with level
+    object 30 (h_06537687): its triggers h_eefcb023" on the tutorial, nothing for m09_b's h_028fb555 at 3 m.) The
+    trip plates stay with their place, as do the sounds a router before the anim-trigger plays beside a door
+    (e34's gate's, m08_a's doors') and a console that opens a door from elsewhere. So does what it shares with
+    another object an anim-trigger plays, which each one's move would put at its own place, so it would be
+    wherever the last one moved took it (`Triggers::moved_with` puts it where it's told; #624's review): a sound
+    with no object that the other's anim-triggers play too, and a detector that reaches the other's anim-triggers
+    and whose doorway holds the other's origin as well (a plate between two leaves; none in the data). A doorway's
     plate that also opens a door farther off goes with its door: e10's h_f5f5e199 holds h_fa29ecfd's origin and
-    reaches h_fd12266b's anim-trigger through a router, 20.4 m away (the first round of the review left it
-    behind, so h_fa29ecfd moved opened at its old place). sdm_e34's door shares none: its three triggers move
-    with it as before.
+    reaches h_fd12266b's anim-trigger through a router, 20.4 m away (the first round of the review left it behind,
+    so h_fa29ecfd moved opened at its old place). sdm_e34's door shares none: its three triggers move with it as
+    before.
   * **The sounds that play at it**: a sound-trigger whose first object is the object plays where that object
     is (FUN_00205fb0, play_sound_triggers.rs `sound_place`), so it's told where the object is now, as a
     script's move tells it (`Triggers::object_moved`, #392): m09's and m14's Shrike doors' sounds, the
@@ -1946,3 +1950,18 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     selection's move) 0 of 100 and a drive with the editor off 0 of 90; `BF_SCHEDULE_DUMP=1` lists the same systems
     (sorted, 689 lines);
   * `cargo build --bins` with no warnings; `cargo test`: 156 (the library) and 988 (bf_play) passed.
+* **The review of #622 to #625, round 3** (`DOORWAY` 5 m; `--edit`, `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`,
+  frames looked at):
+  * **Each surveyed door's own triggers** (`BF_TOOLS_LOG=1 BF_EDITOR_EDIT="0.5,select,<door>;0.8,move,1,0"`, 20
+    frames): m09_b's h_028fb555 lists "its triggers h_1afe1968" and m09_a's h_1081d479 "its triggers h_ed74a433"
+    (round 2's 3 m listed none for either); the tutorial's gate h_06537687 (h_eefcb023), m01_a's hatch h_fa445160
+    (h_15eaa2d3 h_f2308e03 h_ecb335c3) and m09_c's h_028fb555 (h_08b49656) list what they listed in round 2, and
+    m14_b's h_028fb555 lists its 8 m sphere h_1e415857. Neither m09 door was run to: both plates start off
+    (`enabled="false"`), and a calculator-trigger turns each on (its CALCULATOR signal, which the plate takes as
+    ENABLE) once enough of the objects it counts are destroyed (m09_b's h_125550eb at 3, m09_a's h_10288151 at 7).
+  * e10's door (round 2's two runs) and sdm_e34's door h_196659f4 (#624's two runs, its three triggers) give round
+    2's pictures: 0 of 120, 120, 200 and 150 differ.
+  * no change with the editor off, against main's build (30592cb): tutorial, sdm_e34, e34 and e05: 0 pictures
+    differ, `capture_diff.py state` differs in entity ids alone;
+  * `cargo build --bins` with no warnings; `cargo test`: 156 (the library) and 988 (bf_play) passed
+    (`a_doors_own_triggers`' sphere case now goes by `DOORWAY`, not 3 m).
