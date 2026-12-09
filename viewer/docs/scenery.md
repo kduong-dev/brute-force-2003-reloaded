@@ -20,6 +20,8 @@
     object without a list away (whether any level sets it); the other object classes with a
     combat-target (object-types 0, 19, 20, ...: their message handlers aren't read) aren't
     damaged.
+    **The hummer is the one exception in the demo** (#559, the demo's own: the game's stays like the rest): at 0 it blasts, is
+    swapped for its burnt wreck type and throws its rider out, [play/vehicles.md](play/vehicles.md#vehicles-7-a-hummers-damage-and-death-559).
   * Footage:
   `todo/85-interactive-scenery/` (29 xemu takes with 20 Hz HP logs) and
   `todo/interactive scenery objects.mp4`.
