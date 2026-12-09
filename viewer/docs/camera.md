@@ -187,16 +187,20 @@ dropship (its drawn hull up to 2 m outside it) and m08_b's tree, object 326 (its
   to measure]. The demo does it for the squad's four, whose bodies are made ready for fades; an
   NPC or enemy there is drawn whole.
 * **Only through a follow camera** (#424). FUN_00116480 draws a character at its own camera's alpha (cover
-  fade) only through the camera it owns (`ctx+0x8c == char+0x179`); through any other camera it calls
-  FUN_00116340, whose first test is that camera's kind (`+0x54`) being 1, the follow camera's (a script,
-  path or level camera is another kind), and which gives 1 when it isn't. So while a cutscene's camera is
+  fade) only through the camera it owns (`ctx+0x8c` is the character's view, char+0x5e4; Ghidra's `param_1[0x179]` is that dword index); through any other camera it calls
+  FUN_00116340, whose first tests are that camera's kind (`+0x54`) being 1, the follow camera's (kind 0 is
+  the base camera, FUN_0006bb60; 2 the view manager's own, FUN_000723f0; a script, path or level camera is
+  not 1), and its target (`+0x148`) being a character (its type, at +0xc then +4, is 3); it gives 1 when
+  either fails. So while a cutscene's camera is
   the picture (`Cutscenes::camera_shown`) no body fades by the camera at all, neither the depth fade of a
   squadmate the path camera passes nor the followed character's cover fade: `body_alpha`'s `follow_view` is
   false and it gives 1 (play_stealth.rs `fade_bodies` passes it). Before, e34's opening path camera made
   Brutus and Hawk see-through (script time 15.4-16.8 s) where take01 (v 23.7-24.6) keeps them solid, and
   m09_a's startup made the far squad faint. Skills' own opacity (Hawk's stealth) is untouched.
-  Not modelled: the free camera, the map editor's flight and a turret's camera still fade as the follow
-  camera does (the demo's own views; a turret's camera is a follow camera on another target).
+  Not modelled: the free camera, the map editor's flight, the hummer's ride view and a turret's camera still
+  fade as the follow camera does. The first three are the demo's own views. A turret's camera is a follow camera
+  (kind 1) on a target that isn't a character, so the target test gives 1: the game fades nobody there, which
+  the demo doesn't do yet (a follow-up ticket).
 
 ## First person (#268, #465, demo-own)
 
@@ -297,6 +301,17 @@ Checked again after main's level lights (#143, which relit e34, e40 and the tuto
 same numbers, and the tiles against take01 v 2.0, take02 v 3.0, take04 v 5.3 / 6.9 / 9.0, take09
 v 3.0 and take16 v 3.5 line up as before; the tutorial's start (`BF_SCRIPT=off`) frames Tex as e34
 does.
+
+**#424** (a cutscene's camera fades no body; BF_CAPTURE at 15 fps, `BF_MUTE=1 BF_BACKGROUND=1`, the demo against
+main 5b20d0c): `BF_MAP=e34` (the opening, 330 frames): Brutus and Hawk see-through in frames 216-260 before,
+solid after, as take01 v 23.8 and 24.2 s shows them; m09_a (`BF_SCRIPT=m09_a_startup,0`, 450 frames): Hawk
+faint before, solid after; m09_b's startup (300 frames): the far V-squad likewise. The tutorial's start (420
+frames), `e34_flyby01` / `e34_flyby02` (300 each), `e40_shrike_dropship` and `m03_kingman_intro` (the last two
+run without `BF_SCRIPT_LOG`, so not confirmed playing) show no difference; m01_a (1 frame) and
+`tutorial_ending` (1 frame) differ by one frame each, not looked at. The follow camera is unchanged, 0 differing
+frames: `BF_MAP=e34 BF_TEST_GOTO=-103,-96,-70,-96`, `BF_MAP=sdm_e34 BF_TEST_GOTO=-44.4,15.5,-44.4,16.3` and the
+test map (`--test BF_TEST_FULL_SQUAD=1 BF_TEST_GOTO=0,0,0,-30`, Brutus between the camera and the leader), 240
+frames each.
 
 The unit tests (`cargo test --bin bf_play camera`) check the convex test (with a triangle 1.5 cm
 past the wedge's tip meeting it and one 9.5 cm past not, #275), the wedge's steps against
