@@ -8948,7 +8948,9 @@ struct WorldSound {
     pitch: f32,
     /// the request's kind, FUN_00179250's third argument (KIND_STEP, KIND_SPLASH, KIND_RAY, and
     /// play_weapon_voice.rs's KIND_FIRE, 0: a weapon's fire voice is played by FUN_0017c110 directly, with no
-    /// request and so no kind, #566; and
+    /// request and so no kind, #566; play_vehicle_sound.rs's KIND_NONE, 0: the hummer's knocks, which
+    /// the knock rule 0x16a7f0 plays through FUN_0017c020 at once, no request (#639; the demo's own skid
+    /// and door take it too); and
     /// play_turret_gun.rs's KIND_EFFECT, the same 5 as a splash's: the game pushes 5 for both; for
     /// BF_SOUND_LOG, where the id tells those two apart)
     kind: u8,
@@ -9785,7 +9787,10 @@ impl Shot {
 /// the sound (`projectiles`, `world_hit`; the seeds are the demo's draws), and a turret weapon's fire
 /// voice's pick, one draw a round (FUN_00076310: play_weapon_voice.rs, #566). It replaces a
 /// seed from the muzzle's place, which saturated to 0 wherever x 977 + z 131 was negative (every
-/// shot at e34's gate: one sound, one roll, one burst).
+/// shot at e34's gate: one sound, one roll, one burst). Shots draw from this one and nothing
+/// else does: the chatter keeps a copy of its own (play_chatter.rs `Lcg`) and so does the
+/// hummer's sound (play_vehicle_sound.rs `Hum::random`, a value of this type that is not the
+/// resource), so a line's roll or a squeal's pitch moves no shot's damage, effect or hit sound.
 #[derive(Resource, Default)]
 struct GameRandom(u32);
 

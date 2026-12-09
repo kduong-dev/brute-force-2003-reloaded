@@ -4317,14 +4317,15 @@ mod load_order_tests {
 }
 
 /// Sounds read from another level's libraries (`Game::sound_bank_from`, `Game::load_sounds_from`, #639): the hummer's
-/// engine loop h_1f936150 (seismic_long_mono, streamed; defined in e16, e34 and e40 only) and its door h_1edc357e
+/// engine loop h_1f936150 (its wave goes by `seismic_long_mono` in the bank; streamed; defined in e16, e34 and e40 only) and its door h_1edc357e
 /// (metal_door_1, streamed; in e10, m08_a, m08_b, mp8, sdm_e10, sdm_m03 and others, not in m03_c or e16), as the ticket lists
 /// them. Skipped without the game's data (BF_DATA_DIR, else ../Brute Force/data).
 #[cfg(test)]
 mod donor_sound_tests {
     use super::*;
 
-    /// The hummer's engine loop, h("seismic_long_mono")'s id in the libraries (the ticket's table).
+    /// The hummer's engine loop, h_1f936150 (the ticket's table): its wave goes by `seismic_long_mono` in the bank, which is only its label,
+    /// not where the id comes from (that name hashes to h_fba42722).
     const ENGINE: u32 = 0x1F93_6150;
     /// The hummer's door, `metal_door_1` (h_1edc357e, by hashing).
     const DOOR: u32 = 0x1EDC_357E;

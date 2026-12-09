@@ -8,7 +8,7 @@
 //!  - **Knocks follow the game's rule for physics bodies** (the world's collision listener, 0x16a7f0; vtable 0x39a7f8's slot 0,
 //!    made at 0x16a2ba; likely, read statically): nothing at a relative speed of 3 m/s or under (0x39a848); else the intensity
 //!    is min(1, (v - 3) / (40 - 3)) (0x3a5510), one of the four sounds of the two materials' pair plays (FUN_0012af30: one step
-//!    of the shared LCG, its low two bits choose; the demo picks with `GameRandom::stirred`, as its other picks) at the volume
+//!    of the shared LCG, its low two bits choose) at the volume
 //!    intensity + 0.2 (0x3a4f90; the mixer clamps at 1) and a pitch of U[0,1) x 0.7 - 0.35 octaves (FUN_00233b90: 0x3a5154,
 //!    0x3a5478), at the contact point, through FUN_0017c020 at once. The pair is the world-material record's table (+0x214,
 //!    27 pairs of 0x18: the other's id, the effect type, four sounds; `Surface::collisions`). The loader fills it in the file's
@@ -17,8 +17,14 @@
 //!    id the data labels them with (`Surface::collision`). The demo's own parts: the body is SOLID_METAL (the hummer's own
 //!    collision surface is 196 triangles of it) and a tyre RUBBER; the two materials taken as (the hummer, what it struck); v is the
 //!    speed along the surface's normal (the game takes the whole relative speed's length); a hummer knocks at most once
-//!    every `KNOCK_GAP` for the body and for the tyres (the game's cap is 16 effect slots, all busy: no sound).
-//!  - **The engine is the demo's own rule** on the game's one engine-like loop, h_1f936150 (`seismic_long_mono`, 4.01 s, a steady
+//!    every `KNOCK_GAP` for the body and for the tyres (the game's cap is 16 effect slots, all busy: no sound; its return comes
+//!    before the pick, 0x16abe4-0x16abfe against 0x16ac5d, so the demo's gap does too: a held knock draws nothing, `take_knock`).
+//!    **The pick and the pitch are draws of the hummer sound's own random state**, `Hum::random` (the game's LCG step from 0 at
+//!    each map's start, as play_chatter.rs's `Lcg`; the pick stirred as `GameRandom::stirred` does), not of the shots'
+//!    `GameRandom`: a knock or a squeal moves no shot's damage roll, effect seed or hit sound, and `BF_STATE_LOG`'s `rnd` stays
+//!    what the shots alone make it.
+//!  - **The engine is the demo's own rule** on the game's one engine-like loop, h_1f936150 (its wave goes by `seismic_long_mono` in the
+//!    bank, which is not where the id comes from; 4.01 s, a steady
 //!    100-250 Hz rumble that loops without a click; e16's chopper, e34's flyby and e40's dropship play it): while the player rides
 //!    it loops from the hummer's origin, its playback speed 2^(`PITCH_OCTAVES` x r) with r the "rev" (`rev_target`: the speed
 //!    over the top speed, or `REV_ON_SPOT` of the pedal on the spot) followed with a lag (`REV_LAG`), its volume the entry's
@@ -27,7 +33,8 @@
 //!    libraries (`borrow`, `Game::load_sounds_from`).
 //!  - **The skid is the demo's own rule**: the slide sound every world material has, h_0ef0b208 (0.75 s, a quiet high scrape that
 //!    swells), played again at the wheel that works its grip hardest (`Squeal`: a hard turn or a hard stop, `squeal_level`) every
-//!    `SKID_REPEAT` while it does, louder with the work, at the knock's random pitch.
+//!    `SKID_REPEAT` while it does, louder with the work, at a random pitch as the knock's, and **none for `CRASH_QUIET` after a body
+//!    knock**: a wall's impact kicks the hummer round and the kick reads as a hard turn (`Squeal::side` at a crash: 1.4 at 3 m/s).
 //!  - **The doors are the demo's own rule**: metal_door_1 (h_1edc357e, 0.93 s, a heavy clunk) at the driver's door at the
 //!    take-over and, for the player's own leave, at the leave; read from another level where the map's libraries lack it
 //!    (m03_c and e16).
@@ -44,13 +51,14 @@
 //! `BF_SOUND_LOG=1` logs the engine's start and stop, its playback speed and volume about every `LOG_EVERY` s, each knock the
 //! rule takes or ignores with the pair it found, each skid and each door, besides play.rs's own line for each sound it plays.
 
-use super::driving::{self, Controls, TOP_SPEED, REVERSE_SPEED};
+use super::driving::{self, Controls, HOLD_SPEED, TOP_SPEED, REVERSE_SPEED};
 use super::vehicles::{self, VehicleControl};
 use super::*;
 
-/// The hummer's engine loop: h_1f936150, `seismic_long_mono` (4.01 s, mono, 22050 Hz, streamed; its entry falloff 30,
-/// h_fd40e332 125, volume 0.9), the data's one craft-engine loop: e16's escape chopper, e34's flyby and e40's dropship play it
-/// (todo/drafts/hummer-sound.md). Defined in the libraries of e16, e34 and e40 only.
+/// The hummer's engine loop: h_1f936150 (its wave goes by `seismic_long_mono` in the bank, which is only its label: the id is not that
+/// name's hash, h_fba42722; 4.01 s, mono, 22050 Hz, streamed; its entry's falloff 30, max distance (h_fd40e332) 125 and volume 0.9),
+/// the data's one craft-engine loop: e16's escape chopper, e34's flyby and e40's dropship play it (todo/drafts/hummer-sound.md).
+/// Defined in the libraries of e16, e34 and e40 only.
 const ENGINE: u32 = 0x1F93_6150;
 /// The tyres' squeal: h_0ef0b208, every world material's `slide` sound (0.75 s, a quiet high scrape that swells from -37 to
 /// -27 dB, rms -31 dBFS, centroid 2.7 kHz; entry falloff 5, max distance 20, volume 1), in every library's memory bank.
@@ -58,11 +66,13 @@ const SKID: u32 = 0x0EF0_B208;
 /// The door: h_1edc357e = h("metal_door_1") (0.93 s, a heavy clunk; entry 10 / 25 / 1, streamed), in the libraries of e10, m08_a, m08_b,
 /// mp8, sdm_e10, sdm_m03 and others; not m03_c's or e16's.
 const DOOR: u32 = 0x1EDC_357E;
-/// The levels the engine is read from where the map's libraries lack it, in the order they're tried: e34's language bank is the
-/// smallest of the three (2.8 MB, e40's 3.6, e16's 6.8).
+/// The levels the engine is read from where the map's libraries lack it, in the order they're tried: the least a read costs first.
+/// A read unpacks the level's whole archive (`Archive::open` walks the gzip stream) and takes its language bank, so the order is by
+/// their sum (the files' sizes): e34 13.2 MB (10.4 + 2.8), e40 15.0 (11.4 + 3.6), e16 16.3 (9.5 + 6.8).
 const ENGINE_DONORS: [&str; 3] = ["e34", "e40", "e16"];
-/// The levels the door is read from where the map's libraries lack it, in the order they're tried: the smallest language banks
-/// of those that have it (mp8's 49 KB, sdm_m03's 27 KB, then sdm_e10's and e10's).
+/// The levels the door is read from where the map's libraries lack it, in the order they're tried, by the same sum (archive plus
+/// language bank, of those that have the door): mp8 5.5 MB (5.4 + 0.05), sdm_m03 7.1 (7.1 + 0.03), sdm_e10 8.1 (8.0 + 0.1), e10 11.7
+/// (8.2 + 3.5).
 const DOOR_DONORS: [&str; 4] = ["mp8", "sdm_m03", "sdm_e10", "e10"];
 /// The language of the streamed banks (`load_map`'s).
 const LANG: &str = "en";
@@ -112,9 +122,6 @@ const VOLUME_FLOOR: f32 = 0.5;
 const FADE_IN: f32 = 0.1;
 /// The engine's fade-out at the leave, in a cutscene, and in the editor (s): **invented**, the ticket's "about 0.3 s".
 const FADE_OUT: f32 = 0.3;
-/// The speed along the front (m/s) under which the brake pedal is the engine's reverse pull and not a brake: play_driving.rs
-/// `HOLD_SPEED`, which `pedal` reverses at.
-const STOPPED: f32 = 0.3;
 /// BF_SOUND_LOG's engine line comes this often (s of the game's clock).
 const LOG_EVERY: f32 = 0.5;
 
@@ -143,25 +150,34 @@ const SKID_FLOOR: f32 = 0.5;
 const SKID_GAIN: f32 = 6.0;
 /// A squeal's sound is played again this often while the tyres squeal (s): **invented**, a little under its 0.75 s so two overlap.
 const SKID_REPEAT: f32 = 0.5;
+/// No squeal for this long after a body knock the rule takes (s): **invented**, from what the runs show. A wall's impact yaws the
+/// hummer, and `Squeal::side` reads the kick as a hard turn: sdm_e10's half-lock run (22 deg/s at the top speed, 0.27 of the cornering)
+/// read 0.65 at 13.5 m/s for the frame after a 5 m/s knock into DIRT (the hummer turning 53 deg/s) and kept over 36 deg/s for 0.3 s.
+/// It is not a squeal: the tyres hold.
+const CRASH_QUIET: f32 = 0.5;
 
-/// The hummer's sound's state: the engine of the ride, the ones fading out, the hummer last ridden and when each hummer last knocked
-/// and skidded. The map's (`leave_map`).
+/// The hummer's sound's state: the engine of the ride, the ones fading out, whether the player was riding at the last look, when each
+/// hummer last knocked, crashed and skidded, and its own random state. The map's (`leave_map`).
 #[derive(Resource, Default)]
 pub(super) struct Hum {
     /// the engine while the player rides in a hummer and the world is not quiet
     engine: Option<Engine>,
     /// engines stopped, fading out
     fading: Vec<Fading>,
-    /// the hummer ridden at the last look (a copy: the leave's door is told after the ride is over), for the take-over's and the
-    /// leave's doors
-    ridden: Option<vehicles::Vehicle>,
-    /// when (sim time) each hummer's body (`false`) and tyres (`true`) last knocked: (its level object, tyres, time)
+    /// the player was riding at the last look: a ride that shows while this is false is a take-over, which has its door (the leave's
+    /// door comes from `VehicleControl::ended`, as the ride is over by then)
+    rode: bool,
+    /// when (sim time) each hummer's body (`false`) and tyres (`true`) last made a knock that played: (its level object, tyres, time)
     knocked: Vec<(u32, bool, f32)>,
+    /// when each hummer's body last crashed (a body impact the knock rule takes, whether or not it made a sound): (its level
+    /// object, time). A skid isn't made for `CRASH_QUIET` after it.
+    crashed: Vec<(u32, f32)>,
     /// when each hummer's skid sound was last played: (its level object, time)
     skidded: Vec<(u32, f32)>,
-    /// the engine's and the door's sounds were looked for in other levels' libraries (`borrow`) after the map's own lacked one, so
-    /// they aren't again
-    tried: bool,
+    /// the hummer sound's own random state, for a knock's pick and pitch and a skid's pitch: the game's LCG step (x 0x19660d + 0x3c6ef35f)
+    /// from the .bss's 0 at each map's start (`leave_map` starts it over), a value of the shots' type that is not the shots'
+    /// resource, so it moves none of their draws (`GameRandom`'s doc; play_chatter.rs does the same with its `Lcg`)
+    random: GameRandom,
 }
 
 /// The engine of a ride.
@@ -202,8 +218,9 @@ pub fn leave_map(hum: &mut Hum) {
 
 /// Reads into `game` the sounds the hummer needs that the map's libraries lack (#639): the engine loop from e34, e40 or e16, the door
 /// from mp8, sdm_m03, sdm_e10 or e10 (`Game::load_sounds_from`: what the map's own libraries have is left alone). Called at a map's
-/// load where it has a hummer (play.rs `load_map`) and, for a hummer the map editor placed on a map that has none, at the first ride.
-/// Returns what it found and where from; BF_SOUND_LOG says so.
+/// load, on the load's thread, where the map has a hummer (play.rs `load_map`): a hummer comes from the level's objects (the map editor
+/// moves, copies and deletes them but adds no hummer to a map that has none), so a map without one has no later look. Returns what it
+/// found and where from; BF_SOUND_LOG says so.
 pub fn borrow(game: &mut Game) -> Vec<(u32, String)> {
     let mut found = game.load_sounds_from(&data_dir(), &ENGINE_DONORS, LANG, &[ENGINE]);
     found.extend(game.load_sounds_from(&data_dir(), &DOOR_DONORS, LANG, &[DOOR]));
@@ -240,13 +257,55 @@ fn pick_sound(sounds: &[u32], pick: u32) -> Option<u32> {
     (!sounds.is_empty()).then(|| sounds[(pick & 3) as usize % sounds.len()])
 }
 
+/// What a hummer's impact comes to (`take_knock`).
+#[derive(Debug, PartialEq)]
+enum Knocked {
+    /// at `KNOCK_FROM` or under: the rule makes no knock
+    Quiet,
+    /// the pair of materials has no sound (the data's own: DEFAULT, GRASS, MUD, the buildings ... with SOLID_METAL), the intensity
+    /// the rule found
+    NoSound { intensity: f32 },
+    /// the hummer's last knock of this part (body or tyres) was this long ago (s), under `KNOCK_GAP`
+    Held(f32),
+    /// it plays: the sound, the rule's intensity and volume, and the pitch (octaves)
+    Plays { id: u32, intensity: f32, volume: f32, pitch: f32 },
+}
+
+/// What an impact of relative speed `v` (m/s) comes to, on a pair whose sounds are `sounds` (None: the pair isn't there), `since` s
+/// after the hummer's last knock of the same part that played (None: none yet), drawing from `random` (the hummer sound's own, `Hum`).
+/// The checks come in the order of the game's: the speed (0x16a7f0), then the busy slots (`KNOCK_GAP` stands in for the cap of 16
+/// effect slots, whose return at 0x16abfe comes before the pick at 0x16ac5d), then the pick (FUN_0012af30: the low two bits of a
+/// draw, stirred) and the pitch (FUN_00233b90): a knock that makes no sound, or is held, draws nothing.
+fn take_knock(random: &mut GameRandom, v: f32, since: Option<f32>, sounds: Option<&[u32]>) -> Knocked {
+    let Some((intensity, volume)) = knock_rule(v) else { return Knocked::Quiet };
+    let Some(sounds) = sounds.filter(|s| !s.is_empty()) else { return Knocked::NoSound { intensity } };
+    if let Some(since) = since.filter(|s| *s < KNOCK_GAP) {
+        return Knocked::Held(since);
+    }
+    let id = pick_sound(sounds, random.stirred()).expect("the pair has sounds");
+    Knocked::Plays { id, intensity, volume, pitch: knock_pitch(random.unit()) }
+}
+
+/// Notes in `list` that `object` did something at `now`.
+fn stamp(list: &mut Vec<(u32, f32)>, object: u32, now: f32) {
+    match list.iter_mut().find(|(o, _)| *o == object) {
+        Some(e) => e.1 = now,
+        None => list.push((object, now)),
+    }
+}
+
+/// Whether a squeal is held for a crash `since` s ago: that long (s) if it is within `CRASH_QUIET`, else None.
+fn crash_held(since: f32) -> Option<f32> {
+    (since < CRASH_QUIET).then_some(since)
+}
+
 /// How hard the player pushes the engine (0..1): the throttle, or the brake pedal while the hummer is stopped or going backward, which
 /// pulls it backward (play_driving.rs `pedal`); a brake at speed forward is no push.
 fn effort(c: Controls, forward: f32) -> f32 {
     let (throttle, brake) = (c.throttle.clamp(0.0, 1.0), c.brake.clamp(0.0, 1.0));
     if throttle > 0.0 {
         throttle
-    } else if forward < STOPPED {
+    } else if forward < HOLD_SPEED {
         brake
     } else {
         0.0
@@ -283,9 +342,19 @@ fn squeal_level(side: f32, brake: f32, speed: f32) -> Option<f32> {
     if speed < SQUEAL_SPEED {
         return None;
     }
-    let over = |used: f32, from: f32, full: f32| (used - from) / (full - from);
     let x = over(side, SIDE_FROM, SIDE_FULL).max(over(brake, BRAKE_FROM, BRAKE_FULL));
     (x >= 0.0).then(|| SKID_FLOOR + (1.0 - SKID_FLOOR) * x.min(1.0))
+}
+
+/// How far a measure of the tyres' work is over its threshold: 0 at `from`, 1 at `full`, under 0 below `from`. The turn's measure
+/// and the brakes' have thresholds of their own, so they are compared by this and not raw.
+fn over(used: f32, from: f32, full: f32) -> f32 {
+    (used - from) / (full - from)
+}
+
+/// Where a squeal is made (the world): under the wheel of the measure that is further over its threshold (`over`), the turn's on a tie.
+fn squeal_place(q: &driving::Squeal) -> Vec3 {
+    if over(q.brake, BRAKE_FROM, BRAKE_FULL) > over(q.side, SIDE_FROM, SIDE_FULL) { q.brake_at } else { q.side_at }
 }
 
 /// A world material's name for the logs.
@@ -304,8 +373,8 @@ fn heard_at(d: f32, entry: Option<bf_viewer::bf::audio::SoundParams>) -> f32 {
 /// quiet or not, so none is heard late).
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn hum(mut commands: Commands, time: Res<Time>, ctl: Res<VehicleControl>, mut driving: ResMut<driving::Driving>, mut hum: ResMut<Hum>,
-       mut player: ResMut<Player>, mut game: ResMut<GameData>, mut cache: ResMut<SoundCache>, mut sources: ResMut<Assets<AudioSource>>,
-       mut random: ResMut<GameRandom>, settings: Res<Settings>, mode: Res<State<editor::EditorMode>>,
+       mut player: ResMut<Player>, game: Res<GameData>, mut cache: ResMut<SoundCache>, mut sources: ResMut<Assets<AudioSource>>,
+       settings: Res<Settings>, mode: Res<State<editor::EditorMode>>,
        mut voices: Query<&mut sound_classes::Voice, With<EngineVoice>>, sinks: Query<&AudioSink, With<EngineVoice>>) {
     let dt = frame_dt(&time);
     let now = player.sim_time;
@@ -337,18 +406,13 @@ fn hum(mut commands: Commands, time: Res<Time>, ctl: Res<VehicleControl>, mut dr
 
     // the doors: at the take-over (a ride begins) and at the player's own leave
     let mut doors = vec![];
-    if let (Some(v), None) = (&riding, &hum.ridden) {
+    if let Some(v) = riding.as_ref().filter(|_| !hum.rode) {
         doors.push((v.driver_door(v.place()), "take-over"));
     }
     if let Some((v, vehicles::End::Button)) = ctl.ended() {
         doors.push((v.driver_door(v.place()), "leave"));
     }
-    hum.ridden = riding.clone();
-    // (a hummer the map editor placed on a map that has none: what the map's libraries lack is read at the first ride, once)
-    if riding.is_some() && !quiet && !hum.tried && !(game.0.sounds.has(ENGINE) && game.0.sounds.has(DOOR)) {
-        hum.tried = true;
-        borrow(&mut game.0);
-    }
+    hum.rode = riding.is_some();
     if !quiet {
         for (at, when) in doors {
             let have = game.0.sounds.has(DOOR);
@@ -430,49 +494,56 @@ fn hum(mut commands: Commands, time: Res<Time>, ctl: Res<VehicleControl>, mut dr
             let (a, what) = if k.tyre { (RUBBER, "tyre") } else { (SOLID_METAL, "body") };
             let b = i64::from(k.material);
             let line = |s: &str| println!("t={now:6.2} hummer knock ({what}, {}): {:.2} m/s into {} ({}) at {:.2}: {s}", vehicles::name_of(h.name), k.speed, material_name(b), b, k.at);
-            let Some((intensity, volume)) = knock_rule(k.speed) else {
-                if log {
-                    line(&format!("none: {:.2} m/s is {KNOCK_FROM} or under (0x16a7f0)", k.speed));
-                }
-                continue;
-            };
+            // (a body impact the rule takes is a crash, which kicks the hummer round: no skid for a while, with a sound for the knock or not)
+            if !k.tyre && knock_rule(k.speed).is_some() {
+                stamp(&mut hum.crashed, h.object, now);
+            }
             // (the pair by the id the data labels it with: the game's lookup by number would give another's, `Surface::collision_by_slot`)
             let pair = game.0.surfaces.iter().find(|s| s.id == a).and_then(|s| s.collision(b));
-            let Some(id) = pair.and_then(|p| pick_sound(&p.sounds, random.stirred())) else {
-                if log {
-                    line(&format!("intensity {intensity:.2}: {} x {} has no sound", material_name(a), material_name(b)));
-                }
-                continue;
-            };
-            if let Some(last) = hum.knocked.iter_mut().find(|(o, t, _)| *o == h.object && *t == k.tyre) {
-                if now - last.2 < KNOCK_GAP {
+            let last = hum.knocked.iter().find(|(o, t, _)| *o == h.object && *t == k.tyre).map(|(_, _, t)| now - t);
+            match take_knock(&mut hum.random, k.speed, last, pair.map(|p| p.sounds.as_slice())) {
+                Knocked::Quiet => {
                     if log {
-                        line(&format!("held: the last was {:.2} s ago (KNOCK_GAP {KNOCK_GAP})", now - last.2));
+                        line(&format!("none: {:.2} m/s is {KNOCK_FROM} or under (0x16a7f0)", k.speed));
                     }
-                    continue;
                 }
-                last.2 = now;
-            } else {
-                hum.knocked.push((h.object, k.tyre, now));
+                Knocked::NoSound { intensity } => {
+                    if log {
+                        line(&format!("intensity {intensity:.2}: {} x {} has no sound", material_name(a), material_name(b)));
+                    }
+                }
+                Knocked::Held(since) => {
+                    if log {
+                        line(&format!("held: the last was {since:.2} s ago (KNOCK_GAP {KNOCK_GAP})"));
+                    }
+                }
+                Knocked::Plays { id, intensity, volume, pitch } => {
+                    match hum.knocked.iter_mut().find(|(o, t, _)| *o == h.object && *t == k.tyre) {
+                        Some(l) => l.2 = now,
+                        None => hum.knocked.push((h.object, k.tyre, now)),
+                    }
+                    if log {
+                        line(&format!("intensity {intensity:.2}, volume {volume:.2}, pitch {pitch:+.3} oct: {} x {}'s sound {id:08x}", material_name(a), material_name(b)));
+                    }
+                    player.world_sounds.push(WorldSound { id, at: Some(k.at), volume: Some(volume), pitch, kind: KIND_NONE, gait: 0.0 });
+                }
             }
-            let pitch = knock_pitch(random.unit());
-            if log {
-                line(&format!("intensity {intensity:.2}, volume {volume:.2}, pitch {pitch:+.3} oct: {} x {}'s sound {id:08x}", material_name(a), material_name(b)));
-            }
-            player.world_sounds.push(WorldSound { id, at: Some(k.at), volume: Some(volume), pitch, kind: KIND_NONE, gait: 0.0 });
         }
         if let Some(level) = squeal_level(h.squeal.side, h.squeal.brake, h.speed) {
-            if hum.skidded.iter().find(|(o, _)| *o == h.object).is_none_or(|(_, t)| now - t >= SKID_REPEAT) {
-                match hum.skidded.iter_mut().find(|(o, _)| *o == h.object) {
-                    Some(s) => s.1 = now,
-                    None => hum.skidded.push((h.object, now)),
-                }
-                let (volume, pitch) = (SKID_GAIN * level, knock_pitch(random.unit()));
+            let at = squeal_place(&h.squeal);
+            let since_crash = hum.crashed.iter().find(|(o, _)| *o == h.object).and_then(|(_, t)| crash_held(now - t));
+            if let Some(since) = since_crash {
                 if log {
-                    println!("t={now:6.2} sound {SKID:08x} the hummer's skid ({}): {:.1} m/s, turn {:.2} of the grip's cornering, brakes {:.2} of a wheel's grip: volume {volume:.2} ({level:.2} of the loudest x {SKID_GAIN}), \
-                              pitch {pitch:+.3} oct, at {:.2} [{}]", vehicles::name_of(h.name), h.speed, h.squeal.side, h.squeal.brake, h.squeal.at, sound_classes::describe(mix, class, volume));
+                    println!("t={now:6.2} sound {SKID:08x} the hummer's skid ({}) held: a body knock {since:.2} s ago kicked it round (CRASH_QUIET {CRASH_QUIET} s): {:.1} m/s, turn {:.2}, brakes {:.2}",
+                             vehicles::name_of(h.name), h.speed, h.squeal.side, h.squeal.brake);
                 }
-                player.world_sounds.push(WorldSound { id: SKID, at: Some(h.squeal.at), volume: Some(volume), pitch, kind: KIND_NONE, gait: 0.0 });
+            } else if hum.skidded.iter().find(|(o, _)| *o == h.object).is_none_or(|(_, t)| now - t >= SKID_REPEAT) {
+                stamp(&mut hum.skidded, h.object, now);
+                let (volume, pitch) = (SKID_GAIN * level, knock_pitch(hum.random.unit()));
+                if log {
+                    println!("t={now:6.2} sound {SKID:08x} the hummer's skid ({}): {:.1} m/s, turn {:.2} of the grip's cornering, brakes {:.2} of a wheel's grip: volume {volume:.2} ({level:.2} of the loudest x {SKID_GAIN}), pitch {pitch:+.3} oct, at {at:.2} [{}]", vehicles::name_of(h.name), h.speed, h.squeal.side, h.squeal.brake, sound_classes::describe(mix, class, volume));
+                }
+                player.world_sounds.push(WorldSound { id: SKID, at: Some(at), volume: Some(volume), pitch, kind: KIND_NONE, gait: 0.0 });
             }
         }
     }
@@ -588,6 +659,61 @@ mod tests {
         assert_eq!(squeal_level(2.0, 2.0, 15.0), Some(1.0));
         assert_eq!(squeal_level(SIDE_FROM, 0.0, 15.0), Some(SKID_FLOOR));
         assert_eq!(squeal_level(0.0, BRAKE_FROM, 15.0), Some(SKID_FLOOR));
+    }
+
+    /// The squeal is made under the wheel of the measure that is further over its threshold, not the larger raw: a turn's 0.55 (half way
+    /// to its full) beats a brake's 0.6 (a third of the way), which a raw comparison got the other way round; a tie is the turn's.
+    #[test]
+    fn the_squeal_is_put_at_the_measure_further_over_its_threshold() {
+        let (turn_at, brake_at) = (Vec3::new(1.0, 0.0, 0.0), Vec3::new(2.0, 0.0, 0.0));
+        let q = |side: f32, brake: f32| driving::Squeal { side, side_at: turn_at, brake, brake_at };
+        assert!((over(SIDE_FROM, SIDE_FROM, SIDE_FULL)).abs() < 1e-6 && (over(SIDE_FULL, SIDE_FROM, SIDE_FULL) - 1.0).abs() < 1e-6);
+        assert!(over(0.55, SIDE_FROM, SIDE_FULL) > over(0.6, BRAKE_FROM, BRAKE_FULL), "0.5 of the way against 0.38");
+        assert_eq!(squeal_place(&q(0.55, 0.6)), turn_at, "the raw 0.6 over 0.55 would have chosen the brakes");
+        assert_eq!(squeal_place(&q(0.5, 0.9)), brake_at);
+        assert_eq!(squeal_place(&q(0.0, 0.9)), brake_at);
+        assert_eq!(squeal_place(&q(0.64, 0.0)), turn_at);
+        assert_eq!(squeal_place(&q(SIDE_FULL, BRAKE_FULL)), turn_at, "both at their full: the turn's");
+    }
+
+    /// A knock draws only if it plays, in the game's order (the speed, the busy slots, then the pick and the pitch): at 3 m/s or under, on
+    /// a pair with no sound and held by the gap it draws nothing, so what the shots draw is not moved by a hummer's knocks (they have
+    /// a state of their own anyway); one that plays draws twice, the pick and the pitch.
+    #[test]
+    fn a_knock_draws_only_when_it_plays() {
+        let four = [10, 11, 12, 13];
+        let mut r = GameRandom(0);
+        assert_eq!(take_knock(&mut r, 3.0, None, Some(&four)), Knocked::Quiet);
+        assert_eq!(take_knock(&mut r, 2.0, Some(1.0), Some(&four)), Knocked::Quiet);
+        assert!(matches!(take_knock(&mut r, 8.0, None, None), Knocked::NoSound { .. }));
+        assert!(matches!(take_knock(&mut r, 8.0, None, Some(&[])), Knocked::NoSound { .. }));
+        assert_eq!(take_knock(&mut r, 8.0, Some(0.1), Some(&four)), Knocked::Held(0.1));
+        assert_eq!(r.0, 0, "nothing drawn by a knock that makes no sound");
+        // (a gap that has passed is no hold: it plays, a pick of the four and a pitch within the rule's span)
+        let Knocked::Plays { id, intensity, volume, pitch } = take_knock(&mut r, 8.0, Some(KNOCK_GAP), Some(&four)) else { panic!("a knock after the gap plays") };
+        assert!(four.contains(&id) && (intensity - 5.0 / 37.0).abs() < 1e-6 && (volume - (5.0 / 37.0 + 0.2)).abs() < 1e-6, "{id} {intensity} {volume}");
+        assert!((-0.35..0.35).contains(&pitch), "{pitch}");
+        let mut two = GameRandom(0);
+        two.next();
+        two.next();
+        assert_eq!(r.0, two.0, "the pick and the pitch are two steps of the LCG");
+        // (a first knock has no last)
+        assert!(matches!(take_knock(&mut r, 8.0, None, Some(&four)), Knocked::Plays { .. }));
+    }
+
+    /// A squeal is held for `CRASH_QUIET` after a body knock the rule takes, and not after.
+    #[test]
+    fn a_crash_holds_the_squeal_for_a_while() {
+        assert_eq!(crash_held(0.0), Some(0.0));
+        assert_eq!(crash_held(0.07), Some(0.07));
+        assert_eq!(crash_held(CRASH_QUIET - 0.01), Some(CRASH_QUIET - 0.01));
+        assert_eq!(crash_held(CRASH_QUIET), None);
+        assert_eq!(crash_held(10.0), None);
+        let mut list = vec![];
+        stamp(&mut list, 7, 1.0);
+        stamp(&mut list, 8, 2.0);
+        stamp(&mut list, 7, 3.0);
+        assert_eq!(list, vec![(7, 3.0), (8, 2.0)]);
     }
 
     /// The materials' names are the game's ids (WMAT_ table: 0 DEFAULT, 3 SOLID_METAL, 20 RUBBER, 26 FLESH_FIREHOUND).

@@ -151,8 +151,8 @@ const BRAKE: f32 = 7.5;
 /// where the governor holds it (`governor`).
 const COAST: f32 = 2.5;
 /// Under this speed (m/s) with nothing pressed the brakes hold the hummer (it doesn't creep or roll down a slope), and the
-/// brake pedal reverses instead of braking: **invented**.
-const HOLD_SPEED: f32 = 0.3;
+/// brake pedal reverses instead of braking: **invented**. The sound reads it too: below it the brake pedal is the engine's reverse pull.
+pub(super) const HOLD_SPEED: f32 = 0.3;
 /// The turning circle at full lock and a low speed (m, across the circle the hummer's origin runs round): **invented**,
 /// the ticket's "about 12 m across".
 const TURN_CIRCLE: f32 = 12.0;
@@ -509,12 +509,14 @@ pub(super) struct Squeal {
     /// its up) is, while a wheel is on the ground. Not the tyres' sideways push: that is also what holds the hummer on a side slope
     /// or over a bump, where nothing squeals.
     pub side: f32,
+    /// where the turn's measure was greatest (the world): the ground under the wheel on the outside of the turn, the front one first
+    pub side_at: Vec3,
     /// the brakes': the largest share of its grip (`GRIP` x its load) a wheel used along its heading while the brake pedal or the
     /// handbrake held it (0..1: 1 is a tyre at its limit)
     pub brake: f32,
-    /// where it is loudest (the world): the ground under the wheel on the outside of the turn, or the one that used the most of
-    /// the brakes' grip
-    pub at: Vec3,
+    /// where the brakes' measure was greatest (the world): the ground under the wheel that used the most of its grip. The sound
+    /// says which of the two places is the louder (`vehicle_sound::squeal_place`), as the two measures have thresholds of their own
+    pub brake_at: Vec3,
 }
 
 /// What the sound takes from a hummer each frame (`Driving::hear`).
@@ -868,7 +870,8 @@ impl Car {
             }
         }
         // the work of the tyres, for the sound (#639): the turn's share of the grip from the hummer's own turn, and along the
-        // heading the share each wheel used while the brake pedal (going forward) or the handbrake held it
+        // heading the share each wheel used while the brake pedal (going forward) or the handbrake held it, each with the place
+        // it was greatest at
         let up = self.q * Vec3::Y;
         let turn = self.w.dot(up);
         let side = (self.speed() * turn).abs() / (GRIP * GRAVITY);
@@ -879,7 +882,7 @@ impl Car {
             // (the outside of the turn, the front wheel first: a left turn, `turn` over 0, has the right wheels, +x, outside)
             let outer = if turn > 0.0 { [1, 3, 0, 2] } else { [0, 2, 1, 3] };
             if let Some(t) = outer.iter().find_map(|&i| self.wheels[i].touch) {
-                q.at = t.at;
+                q.side_at = t.at;
             }
         }
         for i in 0..4 {
@@ -887,9 +890,7 @@ impl Car {
             let brake = if braked && most > 0.0 { sum[i].y.abs() / most } else { 0.0 };
             if brake > q.brake {
                 q.brake = brake;
-                if brake >= side {
-                    q.at = t.at;
-                }
+                q.brake_at = t.at;
             }
         }
     }
@@ -1603,7 +1604,8 @@ mod tests {
     /// a gentle bump. A hummer driven into a wall makes the body's impact, at the speed it closes on the wall at.
     #[test]
     fn the_impacts_are_found_where_the_speeds_are() {
-        // (dropped from 0.8 m: it falls about 5.4 m/s after the 0.8 m less its rest height, 18 m/s^2 of gravity)
+        // (dropped from 0.8 m: the tyres meet the ground after about 0.55 m of it, the 0.8 less 0.25, at sqrt(2 x 18 m/s^2 x 0.55 m)
+        // = 4.45 m/s)
         let mut k = car(Mat4::from_translation(Vec3::Y * 0.8));
         let mut heard = vec![];
         for _ in 0..15 {
