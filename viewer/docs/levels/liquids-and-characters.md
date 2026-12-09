@@ -5,7 +5,9 @@
   `h_04366a6a` (`water-lava-flow-object`) whose collision is a closed volume under its surface
   (sdm_e13's lava a box from 12.94 to 23.89 m; sdm_e10's pond and the e40 ocean 40- and
   420-triangle volumes): the game makes it a phantom (FUN_002218e0), so it's left out of the floor
-  and walls here, and characters wade and sink to the bed. No movement code reads it: no
+  and walls here, and characters wade and sink to the bed (where it is now: one the map editor's
+  selection has moved is read from its copy there, `Arena::liquid_tris`, #625,
+  [maps/moving-objects.md](../maps/moving-objects.md)). No movement code reads it: no
   slowdown, swimming, drowning or tint under it (todo/146-liquids leads §4). A liquid's type
   (objecttypes `<h_fa2f5452>`, `water-lava-flow`, loaded by FUN_00193420) gives its kind
   (`liquid-type`, the LT_ names at 0x3be754) and three damage values (`LiquidType::damage`):

@@ -19,7 +19,8 @@
 //! Liquids (lava, sludge, toxic waste, water: placed objects of class h_04366a6a) have a
 //! collision volume under their surface (a box for most); it isn't solid: characters wade and
 //! sink through it to the bed. `liquid_at` tells how deep under a surface a point is, and
-//! `liquid_inside` whether it's in a liquid's volume (#152).
+//! `liquid_inside` whether it's in a liquid's volume (#152). A liquid made movable (#625: the map
+//! editor's selection moves one) is read from its copy where it is now (`Arena::liquid_tris`).
 //!
 //! Pickups (weapon / inventory objects and items) are placed at their spawn height in the level
 //! file (the game lets them fall); `settle_pickups` drops them onto the surface below.
@@ -42,8 +43,10 @@
 //! stepped off them, and e34's enemies left surfaces where they stood).
 //!
 //! The test tools' scenery (#185, play_testscenery.rs) joins the map's collision as it's placed
-//! (`Arena::place`): a piece's own triangles, solid like a placed object's. The flat test floor
-//! has no arena until then; placing a solid one gives it an arena of its flat ground
+//! (`Arena::place`): a piece's own triangles, solid like a placed object's, under an object number
+//! of its own past the level's (#622, as the editor's turrets and stands have), which the map
+//! editor moves it by and takes it out by when it's deleted (`movable`, `take_out`). The flat test
+//! floor has no arena until then; placing a solid one gives it an arena of its flat ground
 //! (`Arena::flat`, a plane at the floor's height everywhere, counted as terrain) with the pieces
 //! on it.
 //!
@@ -122,9 +125,10 @@ struct Tri {
     /// a breakable object's (its index, see `breakable`) and whether it blocks once broken (what
     /// it leaves behind) or until then (the object itself)
     piece: Option<(u32, bool)>,
-    /// the placed object it's part of (its index in `Level::objects`): its own parts' triangles
-    /// and its level blocker's (`<blocker object-instance>`); None for the terrain, a blocker of
-    /// no object and what a broken object leaves behind (`ray_object`)
+    /// the placed object it's part of (its index in `Level::objects`; past them, a piece, turret or
+    /// stand the map editor put down, `next_object`): its own parts' triangles and its level
+    /// blocker's (`<blocker object-instance>`); None for the terrain, a blocker of no object and
+    /// what a broken object leaves behind (`ray_object`)
     object: Option<u32>,
     /// one of a level's blockers (`<blocker physics-id ...>`, the invisible walls round its
     /// objects): only a character's body meets it (`Body`, #298); the follow camera's wedge and
@@ -191,16 +195,23 @@ pub struct Arena {
     /// among them (part of it would come and go). #285: e34's, e40's and the tutorial's rocks
     solid_shell: Vec<bool>,
     /// whether any triangle belongs to a placed object (`Tri::object`): a level's objects (found
-    /// once, at the end of `new`) or a turret the map editor put on the flat floor (`with_turret`).
-    /// A flag, since `has_objects` is asked every frame (the crosshair's ray) and by each sight ray
-    /// (#538's review).
+    /// once, at the end of `new`) or what the map editor put on the flat floor, a turret
+    /// (`with_turret`) or a piece of scenery with collision (`with_piece`, #622). A flag, since
+    /// `has_objects` is asked every frame (the crosshair's ray) and by each sight ray (#538's review).
     has_objects: bool,
+    /// the object number the next thing put in takes (`place`, `place_turret`, #622): past every
+    /// level object's (`new` starts it at the level's count; the flat floor's at 0), so the map
+    /// editor's pieces, turrets and stands each have one of their own that nothing of the level's
+    /// is taken for, and #553's moves find their bodies by it (`movable`)
+    next_object: u32,
     /// per body (`Tri::body`): taken out of the static index because its object moves (#553,
-    /// `movable`): its triangles there are left out (`solid`), its copies in `moving` stand in
+    /// `movable`) or is gone for good (`take_out`, #622): its triangles there are left out
+    /// (`solid`), its copies in `moving`, if any, stand in
     detached: Vec<AtomicBool>,
-    /// whether any object moves (`moving` has one): only then does a query look at `detached` and
-    /// through `moving`, so a map where nothing moves pays this flag's load, for each static
-    /// triangle a query tests (`solid`) and once for its moving pass (`movers`)
+    /// whether any object moves (`moving` has one) or has been taken out (`take_out`): only then
+    /// does a query look at `detached` and through `moving`, so a map where nothing moves pays this
+    /// flag's load, for each static triangle a query tests (`solid`) and once for its moving pass
+    /// (`movers`)
     moves: AtomicBool,
     /// the placed objects that move (#553, `Moving`), each with its triangles where it is now
     moving: RwLock<Vec<Moving>>,
@@ -337,8 +348,8 @@ const MOVING_SLACK: f32 = 0.05;
 /// the demo's, for the vehicles (#552) and whatever else sets an object's transform as it runs.
 #[derive(Clone)]
 struct Moving {
-    /// the placed object: its index in `Level::objects` (past them, a turret the map editor put
-    /// down, `Arena::place_turret`)
+    /// the placed object: its index in `Level::objects`, or past them what the map editor put down
+    /// (a scenery piece, `Arena::place`, #622; a turret or a stand, `Arena::place_turret`, #623)
     object: u32,
     /// its breakable number (`Arena::breakable`), if it has hit points: once that is broken
     /// (`Arena::set_broken`) it moves no more (`Arena::move_object`), so what it leaves behind
@@ -346,7 +357,12 @@ struct Moving {
     breakable: Option<usize>,
     /// its bodies (`Tri::body`)
     bodies: Vec<u32>,
-    /// its placement when the arena put its triangles in: the level's
+    /// whether they're a liquid's (`Tri::liquid`, #625): the liquid queries look through its copies
+    /// (`Arena::liquid_tris`), the others pass its faces by as they pass a liquid's in the static
+    /// index (`Arena::live`)
+    liquid: bool,
+    /// its placement when the arena put its triangles in: the level's, or where the map editor put
+    /// it down
     rest: Mat4,
     /// its triangles as the arena put them in (at `rest`), with their flags
     base: Vec<Tri>,
@@ -629,7 +645,8 @@ pub struct BodyShape {
     /// a liquid's surface (not solid) or a door's leaves (not solid while open)
     pub liquid: bool,
     pub door: bool,
-    /// the placed object it's part of (its index in `Level::objects`), if any
+    /// the placed object it's part of (its number, `Tri::object`: its index in `Level::objects`, or
+    /// past them what the map editor put down), if any
     pub object: Option<u32>,
     pub triangles: usize,
     pub lo: Vec3,
@@ -722,13 +739,12 @@ fn cell(x: f32, z: f32) -> (i32, i32) {
     ((x / CELL).floor() as i32, (z / CELL).floor() as i32)
 }
 
-/// Why a placed object can't be made movable (`Arena::movable`, #553).
+/// Why a placed object can't be made movable (`Arena::movable`, #553). (A liquid could not be
+/// before #625, whose queries read its copy now: `Arena::liquid_tris`.)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unmovable {
     /// it has no collision in the arena (its model alone can move)
     NoCollision,
-    /// it's a liquid: its volume is read from the static index alone (`Arena::liquid_at`)
-    Liquid,
 }
 
 /// Whether triangle `t`'s box, seen from above, meets the box (x, z) `lo`..`hi`: which of a
@@ -1323,6 +1339,7 @@ impl Arena {
             }
         }
         a.mark_objects();
+        a.next_object = level.objects.len() as u32;
         a
     }
 
@@ -1431,7 +1448,7 @@ impl Arena {
     /// point (see `flat`).
     pub fn flat(ground: f32) -> Arena {
         Arena { cells: HashMap::new(), tris: vec![], starts: vec![], doors: vec![], liquids: vec![], broken: vec![], dead: vec![], gone: vec![],
-                breakable_of: HashMap::new(), flat: Some(ground), bodies: 0, spans: vec![], solid_shell: vec![], has_objects: false,
+                breakable_of: HashMap::new(), flat: Some(ground), bodies: 0, spans: vec![], solid_shell: vec![], has_objects: false, next_object: 0,
                 detached: vec![], moves: AtomicBool::new(false), moving: RwLock::new(vec![]), ground: None, pools: None }
     }
 
@@ -1448,7 +1465,8 @@ impl Arena {
         let moving = self.moving.read().unwrap_or_else(|e| e.into_inner()).clone();
         Arena { cells: self.cells.clone(), tris: self.tris.clone(), starts: self.starts.clone(), doors: flags(&self.doors), liquids: self.liquids.clone(),
                 broken: flags(&self.broken), dead: flags(&self.dead), gone: flags(&self.gone), breakable_of: self.breakable_of.clone(), flat: self.flat, bodies: self.bodies,
-                spans: self.spans.clone(), solid_shell: self.solid_shell.clone(), has_objects: self.has_objects, detached: flags(&self.detached),
+                spans: self.spans.clone(), solid_shell: self.solid_shell.clone(), has_objects: self.has_objects, next_object: self.next_object,
+                detached: flags(&self.detached),
                 moves: AtomicBool::new(self.moves.load(Ordering::Relaxed)), moving: RwLock::new(moving), ground: self.ground,
                 pools: self.pools.clone() }
     }
@@ -1661,28 +1679,43 @@ impl Arena {
 
     /// Puts a placed object's collision into the current map's arena (the test tools' scenery,
     /// #185): `tris` (corners in the object's own frame, `physics_tris`, and their material)
-    /// placed by `at`, solid as a level's placed objects are, belonging to no level object. On
+    /// placed by `at`, solid as a level's placed objects are, under an object number of its own
+    /// (`next_object`, #622: none of the level's), which is given back with the arena: the map
+    /// editor's selection moves and deletes the piece's collision by it (`movable`, `take_out`). On
     /// the flat test floor (no arena) an arena of its ground at `ground` is made first. The shared
     /// arena is read-only, so a copy with the triangles added takes its place: whoever holds the
     /// old one this frame keeps it until they let it go.
-    pub fn place(tris: &[([Vec3; 3], u8)], at: Mat4, ground: f32) -> Arc<Arena> {
+    pub fn place(tris: &[([Vec3; 3], u8)], at: Mat4, ground: f32) -> (Arc<Arena>, u32) {
         let mut slot = ARENA.write().unwrap_or_else(|e| e.into_inner());
-        let mut a = slot.as_deref().map_or_else(|| Arena::flat(ground), Arena::duplicate);
-        let first = a.tris.len();
-        for (t, m) in tris {
-            a.add(t.map(|v| at.transform_point3(v)), false, None, *m);
-        }
-        a.new_body(first);
+        let (a, object) = slot.as_deref().map_or_else(|| Arena::flat(ground), Arena::duplicate).with_piece(tris, at);
         let a = Arc::new(a);
         *slot = Some(a.clone());
-        a
+        (a, object)
+    }
+
+    /// This arena with a placed piece's collision added (`place`): one body, its triangles placed by
+    /// `at`, all of the next object number (`next_object`), which is given back.
+    fn with_piece(mut self, tris: &[([Vec3; 3], u8)], at: Mat4) -> (Arena, u32) {
+        let object = self.next_object;
+        self.next_object += 1;
+        let first = self.tris.len();
+        for (t, m) in tris {
+            self.add(t.map(|v| at.transform_point3(v)), false, None, *m);
+        }
+        for t in &mut self.tris[first..] {
+            t.object = Some(object);
+        }
+        self.has_objects |= self.tris.len() > first;
+        self.new_body(first);
+        (self, object)
     }
 
     /// Puts a turret the map editor placed (#538), or a stand (#614: `remains` empty, no wreck), into the
     /// current map's arena, as the level's own turrets and static objects with hit points are in it (`Arena::new`: a placed object that has hit points is a breakable one):
     /// its collision `tris` (corners in its own frame, `physics_tris`, and their material) placed
-    /// by `at`, belonging to placed object `object` (what `ray_object`, `body_object` and the
-    /// turret's own sight ray name it by: a number past every level object's) and to breakable
+    /// by `at`, belonging to a placed object numbered past every level object's (`next_object`,
+    /// given back with the arena: what `ray_object`, `body_object` and the turret's own sight ray
+    /// name it by, and what the map editor's selection moves it by, #622) and to breakable
     /// `number` (its place in the scenery's list, so `breakable`, `is_dead`, `set_broken` and the
     /// shots' `ray_breakable` find it) while it stands, and what it leaves behind, one body each
     /// of `remains` (its debris list's game objects: the wreck), blocking once it is broken. The
@@ -1690,16 +1723,19 @@ impl Arena {
     /// editor put down without collision, `scenery::LateBreakable`, which `Arena` knows nothing of).
     /// A copy takes the shared arena's place, as `place` does; on the flat test floor an arena of
     /// its ground at `ground` is made first.
-    pub fn place_turret(tris: &[([Vec3; 3], u8)], remains: &[Vec<([Vec3; 3], u8)>], at: Mat4, ground: f32, object: u32, number: usize) -> Arc<Arena> {
+    pub fn place_turret(tris: &[([Vec3; 3], u8)], remains: &[Vec<([Vec3; 3], u8)>], at: Mat4, ground: f32, number: usize) -> (Arc<Arena>, u32) {
         let mut slot = ARENA.write().unwrap_or_else(|e| e.into_inner());
-        let a = slot.as_deref().map_or_else(|| Arena::flat(ground), Arena::duplicate).with_turret(tris, remains, at, object, number);
-        let a = Arc::new(a);
+        let a = slot.as_deref().map_or_else(|| Arena::flat(ground), Arena::duplicate);
+        let object = a.next_object;
+        let a = Arc::new(a.with_turret(tris, remains, at, object, number));
         *slot = Some(a.clone());
-        a
+        (a, object)
     }
 
-    /// This arena with a turret's collision added (`place_turret`).
+    /// This arena with a turret's collision added (`place_turret`) under object number `object`
+    /// (the next ones are past it).
     fn with_turret(mut self, tris: &[([Vec3; 3], u8)], remains: &[Vec<([Vec3; 3], u8)>], at: Mat4, object: u32, number: usize) -> Arena {
+        self.next_object = self.next_object.max(object + 1);
         while self.broken.len() <= number {
             self.broken.push(AtomicBool::new(false));
             self.dead.push(AtomicBool::new(false));
@@ -1731,10 +1767,10 @@ impl Arena {
     }
 
     /// Whether any of the arena's triangles belongs to a placed object (`Tri::object`): a level's
-    /// objects, or the turrets the editor put on the flat floor (`place_turret`). The flat floor's
-    /// arena otherwise holds only its ground and the scenery's collision, which belong to none, so
-    /// what looks at objects by the arena (the turrets' sight, the crosshair) uses it only when it
-    /// has some. A flag (`Arena::has_objects`), not a scan of the triangles: it is asked every
+    /// objects, or what the editor put on the flat floor, its turrets (`place_turret`) and its pieces
+    /// of scenery (`place`, #622). The flat floor's arena otherwise holds only its ground, which
+    /// belongs to none, so what looks at objects by the arena (the turrets' sight, the crosshair)
+    /// uses it only when it has some. A flag (`Arena::has_objects`), not a scan of the triangles: it is asked every
     /// frame.
     pub fn has_objects(&self) -> bool {
         self.has_objects
@@ -1783,23 +1819,27 @@ impl Arena {
     }
 
     /// Makes placed object `object` movable (#553): its index in `Level::objects` (or, past them,
-    /// a turret the map editor put down), its triangles put in at `rest` (its placement: the
-    /// level's transform for it). Its bodies, those of its own triangles and of its level blocker
+    /// what the map editor put down: a scenery piece, a turret, a stand, #622, #623), its triangles
+    /// put in at `rest` (its placement: the level's transform for it, or where the editor put it).
+    /// Its bodies, those of its own triangles and of its level blocker
     /// (`Tri::object`) and, for a breakable one, what it leaves behind (`Tri::piece`), are copied
     /// out (`Moving`) and left out of the static index from now on (`detached`); the copies stand
     /// where the arena had them until `move_object` moves them, so the object is met exactly as
-    /// before until then. Ok once it's movable (an object already is: Ok again); not for one with
-    /// no collision, nor for a liquid, whose volume the liquid queries read from the static index
-    /// alone (`Unmovable`). The static index isn't rebuilt and the arena isn't copied (`place`'s
-    /// 7-12 ms): only the flags change.
+    /// before until then. A liquid's volume goes with its copies too (#625): the liquid queries
+    /// read them where it is (`liquid_tris`). Ok once it's movable (an object already is: Ok
+    /// again); not for one with no collision (`Unmovable`), nor one taken out (`take_out`: its
+    /// bodies are detached with no copy).
+    /// The static index isn't rebuilt and the arena isn't copied (`place`'s 7-12 ms): only the flags
+    /// change.
     pub fn movable(&self, object: u32, rest: Mat4) -> Result<(), Unmovable> {
         if self.moving.read().unwrap_or_else(|e| e.into_inner()).iter().any(|o| o.object == object) {
             return Ok(());
         }
         let breakable = self.breakable(object as usize);
+        // (a body detached with no copy of its object's is one taken out for good, `take_out`)
         let bodies: Vec<u32> = (0..self.spans.len() as u32).filter(|&b| {
             let (first, end) = self.spans[b as usize];
-            self.tris[first as usize..end as usize].first()
+            !self.detached[b as usize].load(Ordering::Relaxed) && self.tris[first as usize..end as usize].first()
                 .is_some_and(|t| t.object == Some(object) || breakable.is_some_and(|b| t.piece.is_some_and(|p| p.0 as usize == b)))
         }).collect();
         let span = |b: u32| {
@@ -1809,16 +1849,14 @@ impl Arena {
         if bodies.is_empty() {
             return Err(Unmovable::NoCollision);
         }
-        if bodies.iter().any(|&b| span(b).iter().any(|t| t.liquid.is_some())) {
-            return Err(Unmovable::Liquid);
-        }
+        let liquid = bodies.iter().any(|&b| span(b).iter().any(|t| t.liquid.is_some()));
         let (mut base, mut twins) = (vec![], vec![]);
         for &b in &bodies {
             let at = base.len() as u32;
             twins.extend(shell(span(b)).1.into_iter().map(|(x, y)| (at + x as u32, at + y as u32)));
             base.extend_from_slice(span(b));
         }
-        let mut o = Moving { object, breakable, bodies, rest, base, twins, at: rest, old: rest.w_axis.truncate(), moved: false, tris: vec![],
+        let mut o = Moving { object, breakable, bodies, liquid, rest, base, twins, at: rest, old: rest.w_axis.truncate(), moved: false, tris: vec![],
                              lo: Vec3::ZERO, hi: Vec3::ZERO };
         o.place();
         let mut moving = self.moving.write().unwrap_or_else(|e| e.into_inner());
@@ -1858,6 +1896,32 @@ impl Arena {
             o.place();
         }
         true
+    }
+
+    /// Placed object `object`'s collision taken out of the arena for good (#622: a piece, turret or
+    /// stand the map editor's selection deleted, whose undo puts a new one in under a new number):
+    /// its bodies, found as `movable` finds them, are left out of the static index (`detached`) and
+    /// its copies, if it moved, dropped, so no query meets it anywhere. The static index isn't
+    /// rebuilt nor the arena copied, as for a move. False if it has no collision here (none, or
+    /// taken out already).
+    pub fn take_out(&self, object: u32) -> bool {
+        let breakable = self.breakable(object as usize);
+        let mut moving = self.moving.write().unwrap_or_else(|e| e.into_inner());
+        let had = moving.len();
+        moving.retain(|o| o.object != object);
+        let mut found = moving.len() < had;
+        for (b, &(first, end)) in self.spans.iter().enumerate() {
+            let mine = self.tris[first as usize..end as usize].first()
+                .is_some_and(|t| t.object == Some(object) || breakable.is_some_and(|b| t.piece.is_some_and(|p| p.0 as usize == b)));
+            if mine && !self.detached[b].swap(true, Ordering::Relaxed) {
+                found = true;
+            }
+        }
+        // (the detached bodies are left out only while this is set: `solid`)
+        if found {
+            self.moves.store(true, Ordering::Relaxed);
+        }
+        found
     }
 
     /// Where movable object `object` is now (`move_object`), if it's movable.
@@ -1970,18 +2034,40 @@ impl Arena {
         self.gone.get(b).is_some_and(|x| x.load(Ordering::Relaxed))
     }
 
+    /// The liquids' triangles that may lie over or under (x, z), where each liquid is now, to `f`:
+    /// the static index's, but for a body taken out of it because its liquid moves (`detached`,
+    /// #625), and the copies of a moving liquid (`Moving::liquid`) whose box is over (x, z). What the
+    /// liquid queries read (`liquid_at`, `liquid_inside`, `liquid_below`), so a liquid the map
+    /// editor's selection has moved is waded, sunk in, splashed and shot through where it is, and
+    /// nowhere at its old place. While nothing moves (`movers`: none) they read the static index
+    /// alone, as before #625.
+    fn liquid_tris(&self, x: f32, z: f32, mut f: impl FnMut(&Tri)) {
+        let moves = self.moves.load(Ordering::Relaxed);
+        for &i in self.near(x, z) {
+            let t = &self.tris[i as usize];
+            if t.liquid.is_some() && !(moves && self.detached.get(t.body as usize).is_some_and(|d| d.load(Ordering::Relaxed))) {
+                f(t);
+            }
+        }
+        if let Some(moving) = self.movers() {
+            let p = Vec2::new(x, z);
+            for o in moving.iter().filter(|o| o.liquid && o.near(p, p)) {
+                o.tris.iter().filter(|t| t.liquid.is_some()).for_each(&mut f);
+            }
+        }
+    }
+
     /// The liquid at (x, z) whose surface is above `feet`: its surface height and type.
     pub fn liquid_at(&self, x: f32, z: f32, feet: f32) -> Option<(f32, LiquidType)> {
         let mut best: Option<(f32, LiquidType)> = None;
-        for &i in self.near(x, z) {
-            let t = &self.tris[i as usize];
-            let Some(l) = t.liquid else { continue };
+        self.liquid_tris(x, z, |t| {
+            let Some(l) = t.liquid else { return };
             if let Some(y) = Self::height_on(t, x, z).filter(|y| *y > feet) {
                 if best.is_none_or(|(b, _)| y > b) {
                     best = Some((y, self.liquids[l as usize]));
                 }
             }
-        }
+        });
         best
     }
 
@@ -2004,10 +2090,9 @@ impl Arena {
     pub fn liquid_inside(&self, p: Vec3) -> Option<(u32, f32, LiquidType)> {
         // (each liquid's triangles above p, and the highest)
         let mut above: Vec<(u32, u32, f32)> = vec![];
-        for &i in self.near(p.x, p.z) {
-            let t = &self.tris[i as usize];
-            let Some(l) = t.liquid.filter(|_| !t.duplicate) else { continue };
-            let Some(y) = Self::over_once(t, p.x, p.z).filter(|y| *y > p.y) else { continue };
+        self.liquid_tris(p.x, p.z, |t| {
+            let Some(l) = t.liquid.filter(|_| !t.duplicate) else { return };
+            let Some(y) = Self::over_once(t, p.x, p.z).filter(|y| *y > p.y) else { return };
             match above.iter_mut().find(|a| a.0 == l) {
                 Some(a) => {
                     a.1 += 1;
@@ -2015,7 +2100,7 @@ impl Arena {
                 }
                 None => above.push((l, 1, y)),
             }
-        }
+        });
         above.into_iter().find(|a| a.1 % 2 == 1).map(|(l, _, y)| (l, y, self.liquids[l as usize]))
     }
 
@@ -2025,8 +2110,13 @@ impl Arena {
     /// for its splash and its rings. A sphere wholly under the surface finds nothing (unless the
     /// volume's floor is within its reach), as one wholly over it.
     pub fn liquid_below(&self, l: u32, x: f32, z: f32, top: f32, length: f32) -> Option<f32> {
-        self.near(x, z).iter().map(|&i| &self.tris[i as usize]).filter(|t| t.liquid == Some(l))
-            .filter_map(|t| Self::height_on(t, x, z)).filter(|&y| y <= top && top - y < length).reduce(f32::max)
+        let mut best: Option<f32> = None;
+        self.liquid_tris(x, z, |t| {
+            if let Some(y) = Self::height_on(t, x, z).filter(|&y| t.liquid == Some(l) && y <= top && top - y < length) {
+                best = Some(best.map_or(y, |b| b.max(y)));
+            }
+        });
+        best
     }
 
     /// Where the line from `from` to `to` first goes into a liquid (through its surface, from
@@ -2105,13 +2195,14 @@ impl Arena {
         self.floor_tri(x, z, top, body).map(|(y, t)| t.map_or((y, Vec3::Y), |t| (y, t.n)))
     }
 
-    /// `floor_below` without the faces of placed object `own` (its index in `Level::objects`, as
-    /// `hull_triangles_except` leaves one out: its own parts' and its level blocker's, made movable
-    /// or not, #553): the floor under an object its own floors aren't. The map editor's selection
-    /// (bf_play's play_editor_select.rs, #187) stands a level object it moves on the floor under it
-    /// so: looked for from over the object's foot, its own top, a step up for a thin one, would hold
-    /// it up.
-    pub fn floor_below_except(&self, x: f32, z: f32, top: f32, body: Body, own: Option<u32>) -> Option<(f32, Vec3)> {
+    /// `floor_below` without the faces of the placed objects `own` (their numbers: an index in
+    /// `Level::objects`, or past them what the map editor put down, as `hull_triangles_except` leaves
+    /// one out: its own parts' and its level blocker's, made movable or not, #553): the floor under an
+    /// object its own floors aren't. The map editor's selection (bf_play's play_editor_select.rs,
+    /// #187) stands a level object it moves on the floor under it so: looked for from over the
+    /// object's foot, its own top, a step up for a thin one, would hold it up. Several, for a turret
+    /// and the stand it's on, moved as one (#623).
+    pub fn floor_below_except(&self, x: f32, z: f32, top: f32, body: Body, own: &[u32]) -> Option<(f32, Vec3)> {
         self.floor_tri_except(x, z, top, body, own).map(|(y, t)| t.map_or((y, Vec3::Y), |t| (y, t.n)))
     }
 
@@ -2223,15 +2314,15 @@ impl Arena {
     /// (`Body`). A moving object's face is met where the object is now (#553), and is given as a
     /// copy.
     fn floor_tri(&self, x: f32, z: f32, top: f32, body: Body) -> Option<(f32, Option<Tri>)> {
-        self.floor_tri_except(x, z, top, body, None)
+        self.floor_tri_except(x, z, top, body, &[])
     }
 
-    /// `floor_tri` without the faces of placed object `own` (`floor_below_except`).
-    fn floor_tri_except(&self, x: f32, z: f32, top: f32, body: Body, own: Option<u32>) -> Option<(f32, Option<Tri>)> {
+    /// `floor_tri` without the faces of the placed objects `own` (`floor_below_except`).
+    fn floor_tri_except(&self, x: f32, z: f32, top: f32, body: Body, own: &[u32]) -> Option<(f32, Option<Tri>)> {
         let mut best: Option<(f32, Option<Tri>)> = self.flat_at(x, z).filter(|&g| g <= top).map(|g| (g, None));
         let mut floor = |t: &Tri| {
             let up = if t.two_sided { t.n.y } else { t.front.y };
-            if up < FLOOR_NORMAL || t.inner || !body.meets(t) || (own.is_some() && t.object == own) {
+            if up < FLOOR_NORMAL || t.inner || !body.meets(t) || t.object.is_some_and(|o| own.contains(&o)) {
                 return;
             }
             if let Some(y) = Self::height_on(t, x, z).filter(|y| *y <= top) {
@@ -2306,8 +2397,8 @@ impl Arena {
         crossings.into_iter().filter(|(_, (below, above))| below % 2 == 1 && above % 2 == 1).map(|(b, _)| b).min()
     }
 
-    /// The placed object body `body` is part of (its index in `Level::objects`), if any: for the
-    /// log (BF_INSIDE_LOG).
+    /// The placed object body `body` is part of (its number, `Tri::object`: its index in
+    /// `Level::objects`, or past them the map editor's), if any: for the log (BF_INSIDE_LOG).
     pub fn body_object(&self, body: u32) -> Option<u32> {
         let (first, end) = *self.spans.get(body as usize)?;
         self.tris[first as usize..end as usize].iter().find_map(|t| t.object)
@@ -2606,8 +2697,9 @@ impl Arena {
     }
 
     /// What body `body` is (`Tri::body`), for the logs (BF_HELD_LOG, #292): the terrain, a
-    /// blocker, a hinter (`Tri::hinter`), a placed object's (its index in `Level::objects`) or
-    /// something else (a broken object's remains, a test tool's piece).
+    /// blocker, a hinter (`Tri::hinter`), a placed object's (its number, `Tri::object`: the level's,
+    /// or since #622 what the map editor put down, a scenery piece among them) or something else (a
+    /// broken object's remains).
     pub fn body_kind(&self, body: u32) -> BodyKind {
         let Some(&(first, end)) = self.spans.get(body as usize) else { return BodyKind::Other };
         let Some(t) = self.tris[first as usize..end as usize].first() else { return BodyKind::Other };
@@ -2819,9 +2911,9 @@ impl Arena {
         })
     }
 
-    /// `ray`, with the placed object it meets first (its index in `Level::objects`), if the
-    /// nearest thing on the ray is part of one: what the crosshair's centre ray is on
-    /// (play_reticle.rs).
+    /// `ray`, with the placed object it meets first (its number, `Tri::object`: an index in
+    /// `Level::objects`, or past them the map editor's), if the nearest thing on the ray is part of
+    /// one: what the crosshair's centre ray is on (play_reticle.rs).
     pub fn ray_object(&self, origin: Vec3, dir: Vec3, max: f32) -> Option<(f32, Option<usize>)> {
         self.ray_tri(origin, dir, max).map(|(t, i)| (t, i.and_then(|i| i.object.map(|o| o as usize))))
     }
@@ -3032,11 +3124,12 @@ impl Arena {
         self.faces_near_except(lo, hi, body, &[])
     }
 
-    /// `faces_near` without the faces of the placed objects `own` (their indices in
-    /// `Level::objects`: their own parts' and their level blockers', made movable or not, and what
-    /// each leaves behind if it's breakable, as `hull_triangles_except` leaves its target out): what
-    /// a driven hummer's body and wheels meet (bf_play's play_driving.rs, #555), whose own collision
-    /// and its cargo's (`objects_within`) move with it and would otherwise hold it where it stands.
+    /// `faces_near` without the faces of the placed objects `own` (their numbers, `Tri::object`: an
+    /// index in `Level::objects` or the map editor's past them; their own parts' and their level
+    /// blockers', made movable or not, and what each leaves behind if it's breakable, as
+    /// `hull_triangles_except` leaves its target out): what a driven hummer's body and wheels meet
+    /// (bf_play's play_driving.rs, #555), whose own collision and its cargo's (`objects_within`) move
+    /// with it and would otherwise hold it where it stands.
     pub fn faces_near_except(&self, lo: Vec3, hi: Vec3, body: Body, own: &[u32]) -> Vec<Face> {
         let remains: Vec<(u32, bool)> = own.iter().filter_map(|o| self.breakable_of.get(&(*o as usize)).map(|&b| (b, true))).collect();
         let mut out = vec![];
@@ -3079,13 +3172,14 @@ impl Arena {
         out
     }
 
-    /// The placed objects other than `own` (their indices in `Level::objects`) whose collision
-    /// lies wholly inside the box `lo`..`hi` of the frame `place` (`slack` m wider each way), where
-    /// each is now (a moving one's copies, #553): every triangle of its own parts and its level
-    /// blocker (`Tri::object`), whole or broken, and none a liquid's. What stands inside a hummer
-    /// at its first drive, its cargo (bf_play's play_driving.rs, #555: a barrel or fuel cans in
-    /// its bed, which its body's contacts would otherwise meet from inside). In the order of their
-    /// indices.
+    /// The placed objects other than `own` whose collision lies wholly inside the box `lo`..`hi` of
+    /// the frame `place` (`slack` m wider each way), where each is now (a moving one's copies, #553):
+    /// every triangle of its own parts and its level blocker (`Tri::object`), whole or broken, and
+    /// none a liquid's. Their numbers (`Tri::object`): an index in `Level::objects`, or past them
+    /// what the map editor put down (a scenery piece, a turret, a stand: #622, #623). What stands
+    /// inside a hummer at its first drive (bf_play's play_driving.rs, #555: a barrel or fuel cans in
+    /// its bed, which its body's contacts would otherwise meet from inside; it carries the level's
+    /// alone, `Car::board`). In the order of their numbers.
     pub fn objects_within(&self, place: Mat4, lo: Vec3, hi: Vec3, slack: f32, own: u32) -> Vec<u32> {
         let to_box = place.inverse();
         let (lo, hi) = (lo - Vec3::splat(slack), hi + Vec3::splat(slack));
@@ -4001,17 +4095,56 @@ mod tests {
     #[test]
     fn an_object_is_no_floor_to_itself() {
         let a = arena_with_object();
-        let floor = |a: &Arena, x: f32, own: Option<u32>| a.floor_below_except(x, 0.1, 3.0, Body::Thing, own).map(|f| f.0);
-        assert_eq!(floor(&a, 0.2, None), Some(2.0));
-        assert_eq!(floor(&a, 0.2, Some(1)), Some(2.0));
-        assert_eq!(floor(&a, 0.2, Some(0)), Some(0.0));
+        let floor = |a: &Arena, x: f32, own: &[u32]| a.floor_below_except(x, 0.1, 3.0, Body::Thing, own).map(|f| f.0);
+        assert_eq!(floor(&a, 0.2, &[]), Some(2.0));
+        assert_eq!(floor(&a, 0.2, &[1]), Some(2.0));
+        assert_eq!(floor(&a, 0.2, &[0]), Some(0.0));
+        assert_eq!(floor(&a, 0.2, &[1, 0]), Some(0.0));
         assert_eq!(a.movable(0, Mat4::IDENTITY), Ok(()));
-        assert_eq!(floor(&a, 0.2, None), Some(2.0));
-        assert_eq!(floor(&a, 0.2, Some(0)), Some(0.0));
+        assert_eq!(floor(&a, 0.2, &[]), Some(2.0));
+        assert_eq!(floor(&a, 0.2, &[0]), Some(0.0));
         assert!(a.move_object(0, Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0))));
-        assert_eq!(floor(&a, 10.2, None), Some(2.0));
-        assert_eq!(floor(&a, 10.2, Some(0)), Some(0.0));
-        assert_eq!(floor(&a, 0.2, None), Some(0.0));
+        assert_eq!(floor(&a, 10.2, &[]), Some(2.0));
+        assert_eq!(floor(&a, 10.2, &[0]), Some(0.0));
+        assert_eq!(floor(&a, 0.2, &[]), Some(0.0));
+    }
+
+    /// #622: a piece of scenery put in (`with_piece`) takes the next object number, past the level's
+    /// (`next_object`), and a turret put in after it the one after (`place_turret`'s count); its
+    /// top is a floor to everything but itself. Made movable where it was put and moved 10 m along x,
+    /// it holds a body at its side there and not here. Taken out (`take_out`), it's met nowhere, and
+    /// can't be made movable or taken out again. A piece with no collision sets no object flag.
+    #[test]
+    fn a_placed_piece_moves_and_goes() {
+        let boxed: Vec<([Vec3; 3], u8)> = box_tris(Vec3::new(-1.0, 0.0, -1.0), Vec3::new(1.0, 2.0, 1.0)).into_iter().map(|t| (t, 0)).collect();
+        let mut level = Arena::flat(0.0);
+        level.next_object = 40;
+        let (a, object) = level.with_piece(&boxed, Mat4::IDENTITY);
+        assert_eq!((object, a.next_object), (40, 41));
+        assert!(a.has_objects() && !Arena::flat(0.0).with_piece(&[], Mat4::IDENTITY).0.has_objects());
+        let t = a.duplicate();
+        let turret = t.next_object;
+        assert_eq!((turret, t.with_turret(&boxed, &[], Mat4::IDENTITY, turret, 0).next_object), (41, 42));
+        let floor = |a: &Arena, x: f32, own: &[u32]| a.floor_below_except(x, 0.1, 3.0, Body::Thing, own).map(|f| f.0);
+        assert_eq!((floor(&a, 0.2, &[]), floor(&a, 0.2, &[40])), (Some(2.0), Some(0.0)));
+        // (moved: held at its new side, free at its old place)
+        assert_eq!(a.movable(40, Mat4::IDENTITY), Ok(()));
+        assert!(a.move_object(40, Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0))));
+        assert!(go(&a, Vec2::new(-5.0, 0.1), Vec2::new(0.0, 0.1)).distance(Vec2::new(0.0, 0.1)) < 1e-4);
+        assert!((go(&a, Vec2::new(5.0, 0.1), Vec2::new(10.0, 0.1)).x - 8.6).abs() < 0.01);
+        // (taken out: met nowhere, for good)
+        assert!(a.take_out(40));
+        assert!(go(&a, Vec2::new(5.0, 0.1), Vec2::new(10.0, 0.1)).distance(Vec2::new(10.0, 0.1)) < 1e-4);
+        assert!(go(&a, Vec2::new(-5.0, 0.1), Vec2::new(0.0, 0.1)).distance(Vec2::new(0.0, 0.1)) < 1e-4);
+        assert_eq!((floor(&a, 10.2, &[]), floor(&a, 0.2, &[])), (Some(0.0), Some(0.0)));
+        assert_eq!(a.ray_object(Vec3::new(10.0, 5.0, 0.0), Vec3::NEG_Y, 10.0).and_then(|h| h.1), None);
+        assert_eq!(a.movable(40, Mat4::IDENTITY), Err(Unmovable::NoCollision));
+        assert!(!a.take_out(40));
+        // (one never moved is taken out from where it was put)
+        let (b, object) = Arena::flat(0.0).with_piece(&boxed, Mat4::IDENTITY);
+        assert!(!go(&b, Vec2::new(-5.0, 0.1), Vec2::new(0.0, 0.1)).abs_diff_eq(Vec2::new(0.0, 0.1), 1e-4));
+        assert!(b.take_out(object));
+        assert!(go(&b, Vec2::new(-5.0, 0.1), Vec2::new(0.0, 0.1)).distance(Vec2::new(0.0, 0.1)) < 1e-4);
     }
 
     /// #553: an object turned as it moves is met in its new pose: a 4 x 1 m bar along x turned a
@@ -4039,7 +4172,7 @@ mod tests {
 
     /// #553: a broken object moves no more: what it leaves behind (`Tri::piece` (b, true): a low
     /// slab under its 2 m box) stays where it broke, as its drawn remains do (play_scenery.rs makes
-    /// them where it was), and carries nothing; mended, it moves again. A liquid isn't made movable.
+    /// them where it was), and carries nothing; mended, it moves again.
     #[test]
     fn a_broken_object_leaves_its_remains_where_it_broke() {
         let mut a = Arena::flat(0.0);
@@ -4080,12 +4213,45 @@ mod tests {
         a.set_broken(0, false);
         assert!(a.move_object(0, at(20.0)));
         assert_eq!((top(&a, 10.0), top(&a, 20.0)), (Some(0.0), Some(2.0)));
-        // (a liquid's volume stays the static index's)
-        let mut l = arena_with_liquid(&box_tris(Vec3::new(-1.0, 0.0, -1.0), Vec3::new(1.0, 1.0, 1.0)), true);
+    }
+
+    /// #625: a liquid made movable is where it's moved: a point in its box, its surface over a
+    /// point and its surface ray are found there (its twins counted once, as in the static index)
+    /// and not where it was; its top blocks nothing there either (the floor under it is the flat
+    /// floor's); moved back, it's as the level had it. Turned 90 degrees about its origin, a box
+    /// beside the origin is found where it swung to (x 2..4 to z -4..-2) and not where it stood.
+    #[test]
+    fn a_moved_liquid_is_waded_where_it_is() {
+        for twinned in [false, true] {
+            let mut l = arena_with_liquid(&box_tris(Vec3::new(-1.0, 0.0, -1.0), Vec3::new(1.0, 1.0, 1.0)), twinned);
+            for t in &mut l.tris {
+                t.object = Some(0);
+            }
+            let found = |l: &Arena, x: f32| {
+                (l.liquid_inside(Vec3::new(x, 0.5, 0.2)).map(|f| (f.0, (f.1 * 1e3).round() / 1e3)),
+                 l.liquid_at(x, 0.2, 0.5).map(|f| (f.0 * 1e3).round() / 1e3),
+                 l.liquid_below(0, x, 0.2, 1.5, 2.0).map(|y| (y * 1e3).round() / 1e3))
+            };
+            let here = (Some((0, 1.0)), Some(1.0), Some(1.0));
+            assert_eq!((found(&l, 0.0), found(&l, 10.0)), (here, (None, None, None)), "{twinned}");
+            assert_eq!(l.movable(0, Mat4::IDENTITY), Ok(()));
+            assert_eq!((found(&l, 0.0), found(&l, 10.0)), (here, (None, None, None)), "made movable, {twinned}");
+            assert!(l.move_object(0, Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0))));
+            assert_eq!((found(&l, 0.0), found(&l, 10.0)), ((None, None, None), here), "moved, {twinned}");
+            assert_eq!(l.floor_at(10.0, 0.2, 1.5, Mover::Ai).map(|f| (f.0 * 1e3).round() / 1e3), Some(0.0), "{twinned}");
+            assert!(l.move_object(0, Mat4::IDENTITY));
+            assert_eq!((found(&l, 0.0), found(&l, 10.0)), (here, (None, None, None)), "back, {twinned}");
+        }
+        // (turned: rotation_y(90 degrees) takes (x, z) to (z, -x), so (3, 0.2) to (0.2, -3))
+        let mut l = arena_with_liquid(&box_tris(Vec3::new(2.0, 0.0, -1.0), Vec3::new(4.0, 1.0, 1.0)), true);
         for t in &mut l.tris {
             t.object = Some(0);
         }
-        assert_eq!(l.movable(0, Mat4::IDENTITY), Err(Unmovable::Liquid));
+        let inside = |l: &Arena, x: f32, z: f32| (l.liquid_inside(Vec3::new(x, 0.5, z)).is_some(), l.liquid_at(x, z, 0.5).is_some());
+        assert_eq!((inside(&l, 3.0, 0.2), inside(&l, 0.2, -3.0)), ((true, true), (false, false)));
+        assert_eq!(l.movable(0, Mat4::IDENTITY), Ok(()));
+        assert!(l.move_object(0, Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2)));
+        assert_eq!((inside(&l, 3.0, 0.2), inside(&l, 0.2, -3.0)), ((false, false), (true, true)), "turned");
     }
 
     /// #555: what stands wholly inside a box of a frame (`objects_within`), a hummer's cargo: the 2 m

@@ -2251,8 +2251,8 @@ scenery list (`Scenery::is_ready`):
 * **`Placements`** (the editor's list, play_editor.rs): an entry `Thing::Object { label, kind: Turret(type), team }`
   at where it was put, its root marked `PlacedId`; `track` marks it `Dead`/`Gone` when it breaks ("placement 1 object
   Human turret (e05) (Turret(333484210), team 1) at [0.00, -1.05, -9.00] turned 180 deg: Gone"). The map editor's
-  selection (#187) selects a placed turret and looks at it but refuses to move, turn, copy or delete it (#623), and
-  saving it isn't built (#188): nothing here removes or keeps one.
+  selection (#187, #623) moves, turns, copies and deletes it with its stand, and a level's turret with the stand the
+  level put under it ("The editor's selection", below); saving it isn't built (#188).
 
 **The team.** A level's 49 turrets are all team 1, the enemies'. The tool's choice is the next turret's team: **hostile**
 (`ENEMY_TEAM`, 1: at first, as the level placements) or **the squad's own side** (0), set by J while a turret is picked
@@ -2398,6 +2398,40 @@ already treats (FUN_00157260, FUN_002232d0: [../scenery.md](../scenery.md)).
   the stand alone in the Scenery tool (P) is still inert (its collision, no hit points): only the Objects tool's stand has
   them; the placement's `Gone` when the turret breaks is the turret's, as the stand stays; the sounds weren't heard.
 
+**The editor's selection** (#623; no new game code: the turrets' own updates read the root's place every frame, so the
+functions of Turrets 1-9 run on a moved turret as they are). The map editor's selection ([editor.md](../editor.md), "The
+selection", "Turrets") moves, turns and deletes a turret with its stand as one, placed or the level's
+(`play_editor_select.rs`):
+* **What goes with a move**: the root's `Transform`, which the aim, the muzzles, the view's pivot, the crosshair's aim
+  capsule (`Turrets::targets`), the AI's rays and the contacts' list read each frame; the collision, the turret's and
+  the stand's (a placed root's `InArena` number, #622; a level object's placement number, `Things::move_level`; both
+  through `Arena::movable` and `Arena::move_object`); the breakable records (`Scenery::moved`: shots, blasts and
+  `BF_TEST_HIT_NEAR` find them at the new place, and the death's fireball, debris, blast and wreck are made there); a
+  placed turret's usable (`Usables::turret_moved`: its use point, its ring, its reach). A level's stand is the
+  `HUMAN_TURRET_STAND` at the turret-object's position (`Things::level_stand`); it's moved by the turret's move relative
+  to its placement (the turret's new pose times its placement's inverse times the stand's), so the unturned stands of
+  e16 and m03_b stay unturned under their turned turrets. The floor it keeps its height over is the one under the
+  stand's foot, with neither one's faces (`Things::own`, `Arena::floor_below_except` with both numbers).
+* **What a deletion does**: a placed pair's collision out of the arena (`Arena::take_out`), its records off the
+  scenery's list and gone (`Scenery::take_off`, `Arena::set_gone`, as a destroyer-trigger does: a gone turret isn't
+  locked on, shot or taken over, `turret_control::gone`), its usable off the list (`Usables::remove_turret`) and its
+  roots despawned; the undo has the object tool make it anew (`placed:<n>` with the next n). A level's pair is put
+  1000 m under and hidden as any level object, and the turret isn't alive while it's away (`Turret::alive`: the AI, the
+  slew, the crosshair, the contacts' list and the console's take-over pass a turret that isn't alive, as they pass a
+  dead one, and `pay_rewards` pays nothing for it); the undo brings it back alive, unless its hit points had run out.
+* **Its take-over**: a placed turret's at its moved use point; a level's at its console, wherever the console is: the
+  selection moves a console with its use point on its own (#624, [editor.md](../editor.md) "What goes with a level
+  object": m09_b's h_1b2a7b46 moved 3 m, or turned about, takes Tex into h_0bd989d6 from its new use point). The level
+  runs took the moved turrets over with `BF_TEST_TURRET_TAKE` (the turret-trigger's own call, by the turret's name),
+  not through a console.
+* **Verified** ([editor.md](../editor.md), "Turrets in the selection"): a placed turret moved 30 m fires at Tex from its
+  new place; a friendly one moved and turned is taken over at its new use point, looking the new way; one moved and hit
+  there dies there; a pair moved holds Tex off where a pair put there by the tool does, to the hundredth, and lets him
+  through where it was; deleted it's gone, and undone it's back. e05's turret moved on its roof takes Tex as its target
+  and fires from its new place, and dies there with its stand; m09_b's moved down its dome is taken over (after the
+  level's 12 s opening, whose camera has the screen until then) with the view from its new place, and dies there;
+  deleted and undone, e05's fights again.
+
 **Guesses and what stays open:**
 * The four labels are the demo's. The take-over's timing is the usable's: a press at 1.0 s completes the 0.3 s hold in the
   frame logged at 1.27 s (`activate`, in `Update`, before the clock steps) and the turret schedule takes the turret over in
@@ -2410,9 +2444,8 @@ already treats (FUN_00157260, FUN_002232d0: [../scenery.md](../scenery.md)).
   unit tests, not in the game.
 * A level turret's kill reward is paid in a campaign mission only (`object_award`): the editor's flat floor and the
   test session pay nothing, so a placed turret's reward wasn't seen; on e05 in a campaign run it goes through the same call.
-* Not done: move, turn, copy and delete a placed turret (the map editor's selection, #187, selects one and refuses
-  those: #623) and its save and load (#188). A delete should set its breakable gone (`Arena::set_gone`) beside despawning its root, as a destroyer-trigger does; a save needs its
-  type, team, place and turn. The sounds weren't heard (the runs were muted).
+* Not done: its save and load (#188), which needs its type, team, place and turn. The sounds weren't heard (the runs
+  were muted).
 
 ### Turrets 11: the weapon's fire sound (#566)
 

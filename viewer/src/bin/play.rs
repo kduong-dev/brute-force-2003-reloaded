@@ -2048,7 +2048,8 @@ fn doors(time: Res<Time>, player: Res<Player>, doors: Option<ResMut<Doors>>, mut
 /// from every direction, as its texture added to the picture (emissive), at CHARACTER_LAMP of it
 /// (about the average N.L over a body). A body's stealth copies (play_stealth.rs `BodyCopy`)
 /// have materials of their own and are passed over. The lamps put out with their object
-/// (play_lamps.rs, #308) give none.
+/// (play_lamps.rs, #308) give none; those the map editor moved with their object light from where
+/// they are now (`LampsOut::moved`, #624).
 #[allow(clippy::too_many_arguments)]
 fn lamp_characters(map: Res<MapLevel>, out: Res<lamps::LampsOut>, player: Res<Player>, squad: Res<Squad>, children: Query<&Children>,
                    parts: Query<&MeshMaterial3d<StandardMaterial>>, drawn: Query<(), (With<Mesh3d>, Without<stealth::BodyCopy>)>,
@@ -2059,7 +2060,7 @@ fn lamp_characters(map: Res<MapLevel>, out: Res<lamps::LampsOut>, player: Res<Pl
     }
     for u in std::iter::once(&*player).chain(squad.0.iter()) {
         let Some(l) = &u.loaded else { continue };
-        let light = bf_viewer::level_scene::lamp_light_at(level, &out.off, u.position + Vec3::Y * CHEST) * CHARACTER_LAMP;
+        let light = bf_viewer::level_scene::lamp_light_at(level, &out.off, &out.moved, u.position + Vec3::Y * CHEST) * CHARACTER_LAMP;
         // (only when it changes: a changed material is sent to the GPU again)
         if last.get(&l.root).is_some_and(|v| v.distance(light) < 0.005) {
             continue;
@@ -10398,7 +10399,7 @@ mod tests {
         let leaf = |clip| Leaf { entity: Entity::PLACEHOLDER, closed: Transform::IDENTITY, clip,
                                  motion: LeafMotion::Slide { axis: Vec3::Y, travel: 3.9, curve: vec![], interval: 1.0 } };
         let clips = vec![DoorClip { name: 10, duration: 4.96 }, DoorClip { name: 20, duration: 4.96 }];
-        let mut d = DoorState::new(Door { name: 1, centre: Vec3::ZERO, leaves: vec![leaf(10), leaf(20)], duration: 4.96, clips });
+        let mut d = DoorState::new(Door { name: 1, object: 0, centre: Vec3::ZERO, leaves: vec![leaf(10), leaf(20)], duration: 4.96, clips });
         assert!(!d.opening() && !d.open());
         // the first clip at the use: only its clock plays
         d.play(10, true, 1.0, false);
@@ -10423,7 +10424,7 @@ mod tests {
         let p = d.play(10, true, 1.0, false);
         assert!(p.restarted && d.clocks[0].t == 0.0 && d.clocks[1].t == 1.0 && d.clocks[1].rate == 1.5);
         // a door whose leaves no clip names has the one clock, which any clip plays
-        let one = Door { name: 2, centre: Vec3::ZERO, leaves: vec![leaf(0)], duration: 1.2, clips: vec![DoorClip { name: 0, duration: 1.2 }] };
+        let one = Door { name: 2, object: 0, centre: Vec3::ZERO, leaves: vec![leaf(0)], duration: 1.2, clips: vec![DoorClip { name: 0, duration: 1.2 }] };
         let mut d = DoorState::new(one);
         d.play(7, true, 1.0, false);
         assert!(d.clocks.len() == 1 && d.opening());
@@ -10470,7 +10471,7 @@ mod tests {
         use bf_viewer::level_scene::{Door, DoorClip, Leaf, LeafMotion};
         let leaf = Leaf { entity: Entity::PLACEHOLDER, closed: Transform::IDENTITY, clip: 5,
                           motion: LeafMotion::Slide { axis: Vec3::Y, travel: 1.0, curve: vec![], interval: 1.0 } };
-        DoorState::new(Door { name: 1, centre: Vec3::ZERO, leaves: vec![leaf], duration: 23.96667, clips: vec![DoorClip { name: 5, duration: 23.96667 }] })
+        DoorState::new(Door { name: 1, object: 0, centre: Vec3::ZERO, leaves: vec![leaf], duration: 23.96667, clips: vec![DoorClip { name: 5, duration: 23.96667 }] })
     }
 
     /// #486: a door whose clip an entry loops is never open however far the clock is, and isn't

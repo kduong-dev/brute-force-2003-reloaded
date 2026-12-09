@@ -796,13 +796,15 @@ pub fn water_opaque_at(game: &Game, id: u32, y: f32) -> bool {
 /// `lamp_attenuation`), for what isn't a `LevelMaterial` (the characters): the outdoor pair's
 /// lamps, as a character's light-usage is LU_OUTDOOR (535 of the 542 placed ones; FUN_0009f0b0
 /// takes the lamps of its pair, `LevelLamp`), except those in `off`: the lamps whose object has
-/// gone (their indices in `Level::lamps`, #308: `lamp_off` for the materials).
-pub fn lamp_light_at(level: &Level, off: &HashSet<usize>, p: Vec3) -> Vec3 {
+/// gone (their indices in `Level::lamps`, #308: `lamp_off` for the materials). A lamp in `moved`
+/// is where that says (bf_play's map editor moved the object it hangs on, #624: `lamp_move` for
+/// the materials), the others where the level puts them.
+pub fn lamp_light_at(level: &Level, off: &HashSet<usize>, moved: &HashMap<usize, Vec3>, p: Vec3) -> Vec3 {
     if std::env::var("BF_NO_LAMPS").is_ok() {
         return Vec3::ZERO;
     }
-    level.lamps.iter().enumerate().filter(|(i, l)| l.outdoor && !off.contains(i)).filter_map(|(_, l)| {
-        let d = l.at.distance(p);
+    level.lamps.iter().enumerate().filter(|(i, l)| l.outdoor && !off.contains(i)).filter_map(|(i, l)| {
+        let d = moved.get(&i).unwrap_or(&l.at).distance(p);
         (d < l.range).then(|| Vec3::from(l.color.map(|c| Color::srgb(c, c, c).to_linear().red)) * lamp_attenuation(d, l.range))
     }).sum()
 }
@@ -845,6 +847,20 @@ pub fn lamp_off(buffer: &mut ShaderStorageBuffer, lamp: usize) {
 /// Where a lamp's linear colour starts in its `light_buffer` record (lamps.wgsl `Lamp`: its place
 /// and range, 16 bytes, then the colour).
 const LAMP_COLOUR: usize = 16;
+
+/// Puts lamp `lamp` (its index in `Level::lamps`, and in `light_buffer`) at `at` in `buffer`: its
+/// record's place (lamps.wgsl `Lamp`: its first three floats), where bf_play's map editor has moved
+/// the object it hangs on (#624, play_editor_follow.rs). The materials' bind groups hold the buffer
+/// as it was prepared, so they're touched after, as for `lamp_off`. A lamp past the buffer's end
+/// (BF_NO_LAMPS leaves them all out) is left.
+pub fn lamp_move(buffer: &mut ShaderStorageBuffer, lamp: usize, at: Vec3) {
+    let start = LIGHTS_HEADER + LAMP_SIZE * lamp;
+    if let Some(bytes) = buffer.data.as_mut().and_then(|d| d.get_mut(start..start + 12)) {
+        for (k, f) in at.to_array().into_iter().enumerate() {
+            bytes[4 * k..4 * k + 4].copy_from_slice(&f.to_le_bytes());
+        }
+    }
+}
 
 /// Marks every level material changed, so their bind groups are made again from the light
 /// buffer as it stands (a changed `ShaderStorageBuffer` is sent to the GPU on its own, but the
@@ -1061,6 +1077,9 @@ pub struct SpawnTemplate;
 pub struct Door {
     /// the object's name (what the level's triggers call it)
     pub name: u32,
+    /// the object's place in `Level::objects` (its root's `LevelObject`): what bf_play's map editor
+    /// knows a door by (#622, #624)
+    pub object: u32,
     pub centre: Vec3,
     pub leaves: Vec<Leaf>,
     pub duration: f32,
@@ -2179,7 +2198,7 @@ pub fn spawn_level(commands: &mut Commands, game: &mut Game, level: &Level, mesh
             if door_clips.is_empty() {
                 door_clips.push(DoorClip { name: 0, duration });
             }
-            doors.push(Door { name: o.name, centre, leaves, duration, clips: door_clips });
+            doors.push(Door { name: o.name, object: index as u32, centre, leaves, duration, clips: door_clips });
         }
     }
     // BF_OVERLAP_LOG: large objects whose boxes overlap much (buildings through each other)
@@ -2437,6 +2456,28 @@ mod tests {
         assert_eq!(buffer.data.as_deref(), Some(&expect[..]));
         let mut buffer = ShaderStorageBuffer::new(&bytes, RenderAssetUsages::default());
         lamp_off(&mut buffer, 3);
+        assert_eq!(buffer.data.as_deref(), Some(&bytes[..]));
+    }
+
+    /// #624: a lamp moved takes its new place in the light buffer, and only that: its range, colour,
+    /// falloff and pairs, and every other lamp's record, stay as they were; a lamp the buffer doesn't
+    /// hold is left alone.
+    #[test]
+    fn a_lamp_moved_changes_only_its_place() {
+        let mut bytes = vec![0u8; LIGHTS_HEADER + 3 * LAMP_SIZE];
+        for (i, b) in bytes.iter_mut().enumerate().skip(LIGHTS_HEADER) {
+            *b = (i % 250) as u8 + 1;
+        }
+        let mut buffer = ShaderStorageBuffer::new(&bytes, RenderAssetUsages::default());
+        lamp_move(&mut buffer, 2, Vec3::new(1.5, -2.0, 300.25));
+        let mut expect = bytes.clone();
+        let at = LIGHTS_HEADER + 2 * LAMP_SIZE;
+        for (k, f) in [1.5f32, -2.0, 300.25].into_iter().enumerate() {
+            expect[at + 4 * k..at + 4 * k + 4].copy_from_slice(&f.to_le_bytes());
+        }
+        assert_eq!(buffer.data.as_deref(), Some(&expect[..]));
+        let mut buffer = ShaderStorageBuffer::new(&bytes, RenderAssetUsages::default());
+        lamp_move(&mut buffer, 3, Vec3::ONE);
         assert_eq!(buffer.data.as_deref(), Some(&bytes[..]));
     }
 
