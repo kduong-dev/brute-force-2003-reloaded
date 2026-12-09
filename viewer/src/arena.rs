@@ -318,14 +318,19 @@ impl Moving {
 /// would use.
 pub const FLAT_BODY: u32 = u32::MAX;
 
-/// A face of the level a ragdoll's body meets (`Arena::faces_near`, #259): its corners, the way
-/// it faces (its front by its winding, unit) and whether it's met from either side (a drawn
-/// triangle of a level without collision data, `Tri::two_sided`).
+/// A face of the level a ragdoll's body meets (`Arena::faces_near`, #259), or a vehicle's body and
+/// wheels (`Arena::faces_near_except`, #555): its corners, the way it faces (its front by its
+/// winding, unit) and whether it's met from either side (a drawn triangle of a level without
+/// collision data, `Tri::two_sided`); whether it's one of the level's blockers (`Tri::blocker`: the
+/// wheels of bf_play's play_driving.rs roll on what a shot meets, not on a blocker's top) and its
+/// world-material id (`Tri::material`'s low bits, MATERIAL_ID; 0 for the flat floor's ground).
 #[derive(Clone, Copy, Debug)]
 pub struct Face {
     pub v: [Vec3; 3],
     pub n: Vec3,
     pub two_sided: bool,
+    pub blocker: bool,
+    pub material: u8,
 }
 
 /// Who a character's sweep moves (`Arena::move_body`, `Arena::clear`, #292): FUN_0012cd10 builds
@@ -2703,23 +2708,34 @@ impl Arena {
     /// collision data faces either way (`Face::two_sided`). With the flat floor, its ground under
     /// the box as a face round it.
     pub fn faces_near(&self, lo: Vec3, hi: Vec3, body: Body) -> Vec<Face> {
+        self.faces_near_except(lo, hi, body, None)
+    }
+
+    /// `faces_near` without the faces of placed object `own` (its index in `Level::objects`: its
+    /// own parts' and its level blocker's, made movable or not, and what it leaves behind if it's
+    /// breakable, as `hull_triangles_except` leaves its target out): what a driven hummer's body and
+    /// wheels meet (bf_play's play_driving.rs, #555), whose own collision moves with it and would
+    /// otherwise hold it where it stands.
+    pub fn faces_near_except(&self, lo: Vec3, hi: Vec3, body: Body, own: Option<u32>) -> Vec<Face> {
+        let remains = own.and_then(|o| self.breakable_of.get(&(o as usize)).map(|&b| (b, true)));
         let mut out = vec![];
         if let Some(g) = self.flat.filter(|&g| lo.y <= g) {
             let size = (hi - lo).max_element() + 1.0;
             let corner = Vec3::new(lo.x - 1.0, g, lo.z - 1.0);
-            out.push(Face { v: [corner, corner + Vec3::Z * size * 3.0, corner + Vec3::X * size * 3.0], n: Vec3::Y, two_sided: false });
+            out.push(Face { v: [corner, corner + Vec3::Z * size * 3.0, corner + Vec3::X * size * 3.0], n: Vec3::Y, two_sided: false, blocker: false,
+                            material: 0 });
         }
         let (c0, c1) = (cell(lo.x, lo.z), cell(hi.x, hi.z));
         let mut seen = HashSet::new();
         let mut face = |t: &Tri| {
-            if t.inner || !body.meets(t) {
+            if t.inner || !body.meets(t) || (own.is_some() && t.object == own) || (remains.is_some() && t.piece == remains) {
                 return;
             }
             let (tlo, thi) = (t.v[0].min(t.v[1]).min(t.v[2]), t.v[0].max(t.v[1]).max(t.v[2]));
             if tlo.cmpgt(hi).any() || thi.cmplt(lo).any() {
                 return;
             }
-            out.push(Face { v: t.v, n: if t.two_sided { t.n } else { t.front }, two_sided: t.two_sided });
+            out.push(Face { v: t.v, n: if t.two_sided { t.n } else { t.front }, two_sided: t.two_sided, blocker: t.blocker, material: t.material & MATERIAL_ID });
         };
         for x in c0.0..=c1.0 {
             for z in c0.1..=c1.1 {
