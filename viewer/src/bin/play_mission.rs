@@ -204,6 +204,9 @@ fn test_fades(spec: &str) -> Vec<TestFade> {
     fades.sort_by(|a, b| a.at.total_cmp(&b.at));
     fades
 }
+/// How long the map editor's level-over and zone-end banners show (s; the demo's choice, longer
+/// than the checkpoint's "Saving Campaign..." second so it can be read).
+const EDITOR_BANNER: f32 = 3.0;
 /// A zone end's fade (s): the level-over's FUN_00069780(0.5) at 0x208092.
 const ZONE_FADE: f32 = 0.5;
 /// The status line's strings (the string table): "Saving..." and "Saving Campaign...".
@@ -504,13 +507,28 @@ fn begin(mut mode: ResMut<MissionMode>, mut fade: ResMut<Fade>, mut commands: Co
 
 /// The flow's frame (after the triggers', the doors' and play_flags.rs's count of the deaths):
 /// what the level-over and zone triggers asked, the campaign mode's update (the squad-dead
-/// countdown) and the world's end step (see the module notes).
+/// countdown) and the world's end step (see the module notes). A test session (the map editor's)
+/// runs none of it (`editor_flow`, #616).
 #[allow(clippy::too_many_arguments)]
 fn frame(mut commands: Commands, time: Res<Time>, mut mode: ResMut<MissionMode>, mut tr: ResMut<triggers::Triggers>, player: Res<Player>,
          squad: Res<Squad>, mut fade: ResMut<Fade>, mut console: ResMut<Console>, mut objectives: ResMut<objectives::ObjectivesMenu>,
          game: Res<GameData>, mut next: ResMut<NextState<AppState>>, campaign: Res<flags::Campaign>, current: Res<CurrentMap>,
-         test: Option<Res<super::testmap::TestMap>>) {
+         test: Option<Res<super::testmap::TestMap>>, editing: Option<Res<State<super::editor::EditorMode>>>) {
     if !mode.active {
+        return;
+    }
+    if test.is_some() {
+        // the map editor's session never leaves its map (#616; the demo's own rule, not the game's:
+        // there the level-over ends the mission and a zone's end loads the next zone, through
+        // AppState::Menu, which ends the session). In play the level-over and the zone's end show
+        // what they would, a line on the status line, and the level goes on; in edit mode the flow
+        // doesn't run (its triggers are held, #230: a request they made as F5 was pressed waits in
+        // `Flow` for play), nor does a fade a request started (none starts here)
+        mode.clock += frame_dt(&time);
+        if editing.is_some_and(|m| *m.get() == super::editor::EditorMode::Edit) {
+            return;
+        }
+        editor_flow(&mut mode, &mut tr, &mut console, &game.0, &campaign);
         return;
     }
     // an end screen choice that waits for its fade (Clone Squad: the mode's restart, FUN_00089da0,
@@ -561,12 +579,9 @@ fn frame(mut commands: Commands, time: Res<Time>, mut mode: ResMut<MissionMode>,
     if !mode.ended {
         // the mode's update (FUN_00089c90): the squad-dead countdown (FUN_00089d30), while none
         // of the squad record's members lives (FUN_0005baf0: the joined marines count) and its
-        // +0x20 has a death counted (outside a cutscene, `Cash::lost`). Not in a test session (the
-        // map editor's: `--test`, `--edit`, the front end's EDITOR; the demo's own rule, not the
-        // game's, #615): edit mode's stand-in counts as dead, so the squad would be dead at once,
-        // and in play the whole squad dead respawns (play_testsquad.rs `respawn`) instead of ending
-        // the level
-        if !mode.over && test.is_none() {
+        // +0x20 has a death counted (outside a cutscene, `Cash::lost`). (Not in a test session, the
+        // map editor's: it returned above, #615 and #616.)
+        if !mode.over {
             let living = std::iter::once(&*player).chain(squad.0.iter()).filter(|u| campaign.in_squad_record(&game.0, u) && !u.dead).count();
             if living == 0 && campaign.cash.lost > 0 && !script::in_cutscene() {
                 if mode.fresh {
@@ -609,6 +624,32 @@ fn frame(mut commands: Commands, time: Res<Time>, mut mode: ResMut<MissionMode>,
         mode.menu_open = true;
         if log {
             println!("t {t:.2}: mission flow: the fade is done: the end screen opens (world+0xc50 bit 1)");
+        }
+    }
+}
+
+/// The flow's frame in the map editor's play mode (#616; see `frame`): what the level-over and zone
+/// triggers asked is taken and shown on the status line, and nothing changes: no fade, no end
+/// screen, no zone loaded, the mode's `over` and `zone_end` left as they are. A level-over (the
+/// mission's end) shows the end screen's title it would open with (FUN_00107e50's selector: MISSION
+/// SUCCESSFUL when every enabled primary objective is complete, else MISSION FAILED), a zone's end the
+/// zone it would load (the zone-trigger's name, FUN_00207de0), both for `EDITOR_BANNER` s. The
+/// words are the demo's own (the game has no such banner).
+fn editor_flow(mode: &mut MissionMode, tr: &mut triggers::Triggers, console: &mut Console, game: &bf_viewer::bf::character::Game, campaign: &flags::Campaign) {
+    let flow = tr.take_flow();
+    let t = mode.clock;
+    if flow.over {
+        let title = endmenu::level_over_title(game, succeeded(mode, campaign));
+        console.say(&format!("{title} - the editor stays on this map"), EDITOR_BANNER);
+        if mode.log {
+            println!("t {t:.2}: mission flow: the level-over in the map editor: \"{title}\" shown, the level goes on");
+        }
+    }
+    if flow.zone_end {
+        let next = flow.next_zone.as_deref().map_or("no zone named".to_string(), |z| format!("next: {z}"));
+        console.say(&format!("Zone end ({next}) - the editor stays on this map"), EDITOR_BANNER);
+        if mode.log {
+            println!("t {t:.2}: mission flow: the zone's end in the map editor ({next}): no zone loaded, the level goes on");
         }
     }
 }

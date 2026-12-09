@@ -429,10 +429,25 @@ the key asks for the switch (`edit_input`) and the state's change makes it (`to_
     objects, turrets, NPCs) aren't touched and F5 still reaches edit mode. "Respawned" shows. A
     campaign level only (`Campaign::in_mission`); a deathmatch level a test session loads keeps its
     own rules, and the flat test map's lone death is as before (the player alone, where it stood).
-  * **Not done** (to be filed): the rest of the level-over flow still runs in a test session. In play
-    mode a level-over (the exit, a zone end) still ends the mission or the zone, and its way on goes
-    through `AppState::Menu`, which ends an EDITOR session; in edit mode a zone-end fade already running
-    when F5 was pressed still finishes.
+  * **A level's exit or zone end never leaves the editor's map** (#616; the demo's own rule too: in the
+    game the level-over ends the mission, FUN_00089d20 and FUN_000e0410, and a zone's end loads the next
+    zone, 0x207f70, both through `AppState::Menu`, which would end an EDITOR session
+    (`leave_for_menu`) and make the next zone a plain mission). In a test session (a `TestMap`)
+    play_mission.rs `frame` doesn't run the mission flow at all; `editor_flow` takes what the level-over
+    and zone triggers asked (the same `Triggers::take_flow`) and shows it on the status line (the
+    blue line at the bottom of the picture, 3 s, `EDITOR_BANNER`), nothing else changing: no fade to
+    black, no "Saving Campaign...", no end screen, no zone loaded, `MissionMode::over`, `ended` and
+    `zone_end` never set, so no menu is closed and no cutscene bit is set.
+    * **Play mode**: a level-over (the mission's end) shows the end screen's title it would open with
+      ("MISSION SUCCESSFUL" when every enabled primary objective is complete, else "MISSION FAILED":
+      `endmenu::level_over_title`, FUN_00107e50's selector 0 / 1) and "- the editor stays on this map"; a
+      zone's end shows "Zone end (next: m01_b) - the editor stays on this map" (the zone-trigger's
+      name, FUN_00207de0; "no zone named" with none). The level goes on, the squad and the placements
+      as they were, F5 still reaches edit mode.
+    * **Edit mode**: the flow doesn't run. A request the (held, #230) triggers made as F5 was pressed
+      waits in `Flow` and is shown when play comes back; a banner already queued still shows its 3 s.
+      A zone end's fade can't be under way at F5 now: none starts.
+    * The squad-dead countdown's own gate (#615) is the same early return, so the line there is gone.
   * **Outside a test session** a mission is unchanged: the countdown, SQUAD KILLED and the end
     screen (see "Verified": the same run on main's build).
 
@@ -997,6 +1012,30 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
   (the pool's answers with no thread are unit-tested; the archive thread's failure isn't). Nor a capture whose readback
   came later than `DET_CHECK`'s 10 frames (none seen: at most 5), where the cross would come in a frame
   that varies.
+* **A level's exit or zone end in the editor** (#616; `--test`, `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none
+  BF_MISSION_LOG=1 BF_TOOLS_LOG=1 BF_TRIGGER_LOG=1`, main's build 18fa20f against this one; the level-over
+  and zone triggers have to be enabled first, which `BF_TRIGGER_FIRE` does with PICKUP_OBJECT (15); the
+  signals that operate them come from the trigger's entries):
+  * a zone's end in play (`BF_MAP=m01_a`, `BF_TRIGGER_FIRE="h_fd436c00,15,1.5;h_fd436c00,0,2;trigger_level_over315,15,2.5;trigger_level_over315,8,3"`,
+    240 frames): main's build logs "the zone's end: a 0.5 s fade" at 3.13 s, "the zone's post-movies, then
+    m01_b" at 3.67 s and loads m01_b (its frames show m01_b's tutorial panel); this branch logs "the
+    zone's end in the map editor (next: m01_b): no zone loaded, the level goes on" at 3.13 s and stays on
+    m01_a to frame 240 with the banner "Zone end (next: m01_b) - the editor stays on this map" shown;
+  * a zone-end fade under way at F5 (the same fires, `BF_TEST_EDIT=3.1 BF_TEST_PLAY=8`, a second
+    `trigger_level_over315,8,6` fired in edit mode): main's build starts the fade at 3.13 s, F5 follows at
+    3.20 s and the fade finishes in edit mode, 3.67 s, and loads m01_b. This branch starts no fade, stays in
+    edit mode (the editor's panels in the frames) with the 3.13 s banner still shown over them; the held
+    6.0 s fire's banner is shown at 8.20 s once play is back, and the session is still in the editor
+    at frame 240;
+  * a level-over in play (`BF_MAP=e05`, `trigger_level_over251,8,6`, a Brutus placed with `BF_TEST_NPC`,
+    `BF_TEST_EDIT=8 BF_TEST_PLAY=9`, 240 frames): the line "the level-over in the map editor:
+    "MISSION FAILED" shown, the level goes on" (main's build, the same run without the editor's play, opens
+    the end screen "MISSION FAILED (selector 1): objectives 0 / 2" at 3.67 s), then edit mode and play again
+    with "1 placed: 0 scenery, 0 objects, 1 NPC" in both switches' logs and no "left for the front end";
+  * outside the editor (no `--test`): `BF_MAP=m01_a` with the zone's end above and `BF_MAP=e05` with
+    `trigger_level_over251,8,3`, 240 frames each, logs the same lines as main's build, and `tools/capture_diff.py
+    frames` over the two captures: e05 0 of 240 differ; m01_a 1 of 240 (frame 80, one pixel by 1 in the
+    zone change's loading; main's build against its own second run differs by one pixel too, frame 100).
 * **The squad's death in the editor** (#615; `BF_MAP=e05 --test`, `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none
   BF_MISSION_LOG=1 BF_TOOLS_LOG=1`; e05 opens with a cutscene in which the squad can't die, so the hurts are at
   40 s: `BF_TEST_HURT="0,9999,40;2,9999,40"` kills Brutus and Hawk, Tex lives on):
