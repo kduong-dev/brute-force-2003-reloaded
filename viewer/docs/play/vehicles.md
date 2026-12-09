@@ -189,14 +189,15 @@ view for a frame, as the first build did.
 
 #### Verified
 
-Recipes (`BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, a captured run of the final build, the frames looked at):
+Recipes (`BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, `BF_CAPTURE` runs, the frames looked at) of the final build, which is main's e68eb75 (#187
+and #109 in) with this branch merged in; "main's build" below is `bf_main/bf_play_e68eb75.exe`. Every number is from that build's logs.
 * **The prompt's range** (sdm_e10, the hummer `fv_hummer_0` at (47.6, 16.9, -31.5) turned 85.4 degrees; `BF_TEST_GOTO=47.2,<z>,47.2,-29.7
   BF_TEST_GO_AT=100`, the body standing 2.0 / 3.0 / 5.0 m from the hull's near face, z = -27.8 / -26.8 / -24.8): at 2.0 m "Hold [X] to drive the hummer."
   shows with the ring on the hull; at 3.0 and 5.0 m neither does. The unit test `the_prompt_shows_at_two_metres_and_not_at_five` has
   2.0 and 2.5 m in, 3.0 out, 3.0 in once kept (x 0.7) and 3.6 out, a floor 3 m up out, and a turned hummer's.
 * **Enter by the hold and leave by A** (`BF_TEST_GOTO=47.2,-27.8,47.2,-29.7 BF_TEST_GO_AT=100 BF_TEST_USE=1.0,0.6
   BF_TEST_RSTICK="2.5,1,0,1.0" BF_TEST_VB=36,5.0`, 120 frames): the hold completes and the ride starts at t 1.33 (the
-  body parked at (47.19, 16.94, -27.80), 2.02 m from the hull, hidden, the view cut on the hummer from 45 degrees off straight behind it), the camera is
+  body parked at (47.19, 16.94, -27.80), 2.02 m from the hull, hidden, the view cut on the hummer from 45 degrees off straight behind it: the log's "view yaw 40.4 (the hummer's front is 85.4)"), the camera is
   the hummer's, "[A] to get out." shows, the right stick's second of full push right (`BF_TEST_RSTICK="2.5,1,0,1.0"`, 2 rad) swings the view round to the grille
   and headlights, and the A (`BF_TEST_VB=36,5.0`) at t 5.13 sets the body down on the driver's side at (46.99, 16.94, -29.14) facing 175.4 degrees after one spot (the
   log's "1 spots tried on the driver's side, 0 on the passenger's"), health 115.0 of 115.0 and weapon 0 as before; the picture
@@ -205,41 +206,73 @@ Recipes (`BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, a captured run of the fin
 * **By the hooks** (`BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_VEHICLE_LEAVE=3.0`, with `BF_TEST_GOTO=47.2,-27.8,60,-27.8 BF_TEST_GO_AT=100`): the same in and out at t 1.00 and 3.00;
   two runs of it give identical frames (75 pictures, 0 differ: the ride is deterministic, #240).
 * **A blocked side** (sdm_e10 `BF_TEST_MOVE_OBJECT=fv_hummer_0,0,47.6,-37.5 BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_VEHICLE_LEAVE=3.0`, the hummer by the
-  hangar's structure): the survey says "the driver's side's exit blocked, the passenger's (47.38, 16.88, -39.96)"; the leave tries the driver's ten
-  spots and the passenger's first, and the body comes out there facing -4.6 degrees. On mp8 (`BF_TEST_MOVE_OBJECT=fv_hummer_1,0,-29.25,-0.38,109.2` beside
+  hangar's structure): the leave tries the driver's ten spots and the passenger's first ("10 spots tried on the driver's side, 1 on the passenger's"), and
+  the body comes out at (47.38, 16.88, -39.96) facing -4.6 degrees. On mp8 (`BF_TEST_MOVE_OBJECT=fv_hummer_1,0,-29.25,-0.38,109.2` beside
   `fv_hummer_0`, which is entered with `BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0`) the same: the driver's side blocked by the other hummer, the body out on
-  the passenger's side, the view started on the turn with room.
-* **Both blocked** (e16, `fv_hummer_5` at (-187.56, 14.42, 98.0) over a pipe: `BF_TEST_GOTO=-187.56,92.9,-187.56,98 BF_TEST_GO_AT=100
-  BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_5 BF_TEST_VB=36,3.0 BF_TEST_VEHICLE_LEAVE=5.0`): both exits "blocked" in the survey; the A at 3.13 and the hook at 5.0 are refused ("A refused,
-  no clear ground at either door (the driver's side 10 spots tried, the passenger's 10): the player stays in"), and the frames to the end are the hummer's view.
+  the passenger's side at (-26.16, 18.92, -5.97) facing -32.8 degrees, the view started on the turn with room (yaw 102.2 against the front's 57.2).
+* **A hummer with no ground at either door is not offered, and not entered** (the review's):
+  * e16's `fv_hummer_5` (-187.56, 14.42, 98.0): the survey says both exits are blocked; `BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_5` prints "getting into fv_hummer_5 by BF_TEST_VEHICLE_ENTER refused: no clear
+    ground at either door to come out on", and an A at 3.0 and the leave hook at 5.0 find no ride ("the player isn't in a vehicle: nothing"). Nobody can reach it for the prompt: the
+    level puts it under the hilltop (the on-foot camera over it is at y 19.7 to 21.8 against its door at about 15.6), a walk at it from z 92.9 to 98 never has it in reach, and
+    no "in reach" line is logged. So the prompt's own refusal was made visible with the map editor (#187), which lifts a hummer: sdm_e10 `--edit`,
+    `BF_EDITOR_EDIT="0.5,select,fv_hummer_0;1.0,moveto,47.6,-31.5,<lift>" BF_TEST_PLAY=2.0,start BF_TEST_GOTO=47.2,-27.8,47.2,-29.7 BF_TEST_GO_AT=100 BF_TEST_USE=3.0,0.6
+    BF_TEST_VEHICLE_ENTER=5.0`, 90 frames. Lifted 1.5 m (the drop to the floor is beyond `LEVEL_WITH`, so no spot has ground, and the door's point is
+    still within `HEIGHT` of the body's hips): the hummer floats over the body in the frames at 45, 60, 75 and 89 with no prompt and no ring, the log says "fv_hummer_0 is in reach but the
+    prompt leaves it out: no clear ground at either door to come out on" at t 2.13, the hold at 3.0 does nothing and the hook at 5.0 is refused with the same words. Lifted 0.5 m
+    the prompt and ring show (frame 45), the hold gets in at t 3.40 and the hook at 5.0 says "a ride runs already".
 * **The ends** (sdm_e10 `BF_TEST_GOTO=47.2,-27.8,60,-27.8 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0` plus): `BF_TEST_HIT=2.0,2.4
   BF_TEST_HIT_ANY=1 BF_TEST_HIT_NEAR=47.6,-31.5` destroys the hummer at t 2.40 and the body comes out on the driver's side as for A, the destroyed hummer left
-  standing and no prompt for it after; `BF_TEST_DIE=2.0` ends the ride at t 2.00 with the body dead where it was parked (the death camera, the HUD's fade as on foot);
+  standing and no prompt for it after; `BF_TEST_DIE=2.0` ends the ride at t 2.00 with the body dead where it was parked;
   on m08_b (`BF_TEST_GOTO=58.8,152.5,63.8,152.5 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0 BF_TEST_COMMAND=2.0:flint`) a hand-over to Flint through the
   menu ends the ride at t 2.67 ("the controlled character is another"), the camera on Flint, Tex left parked (the log's health 90 of 90 is Flint's, the
   controlled character's now). With
   `"BF_TEST_COMMAND=2.0:hawk:0.4;3.0:stand"` the menu opens at t 2.20 and Stand Ground is given at 3.07 with the ride still running and the view still the hummer's.
-* **The turret take-over is unchanged**: `capture_diff.py frames` of the baseline build (main at c17027a, `bf_main/bf_play_c17027a.exe`) against this one,
-  three recipes with the same hooks: m03_b (`BF_TEST_TURRET_TAKE=2.0,h_17ffb9f3 BF_TEST_RT=3.0,1.0,1.5`), 70 pictures, 0 differ; e05 with Hawk's own bypass
+  Opening the map editor aboard (`--test`, `BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_EDIT=2.0`) ends the ride the same way at t 2.13 (the editor takes the characters out of the world, so the
+  controlled one is another): the editor never has a ride to move a hummer from under.
+* **The camera aboard** (the review's): `BF_TEST_COMMAND="2.0:flint:0.4;3.0:move;5.0:accept"` on m08_b aboard `fv_hummer_0` (`BF_TEST_RSTICK="3.2,1,0,1.2"` swings the view on after the cursor opens):
+  the Move To cursor's centre ray reads the ride's view: its point is (63.5, 23.6, 152.2), on the hummer's roof (hull top 21.22 + 2.27) under the ride's eye 9 m back and 4 m up
+  at (69.9, 25.4, 158.6), where the same menu on foot gives (61.5, 23.0, 152.5), on the hull's near side, seen level from the body's eye; with the view swung first (`BF_TEST_RSTICK="1.2,1,0,0.7"`) the cursor
+  takes another world point (678 at (66.0, 21.7, 156.0), where the unswung ride's takes 672). Accepting it orders Flint there and does not also get Tex out (the cursor's A is let go before the
+  game's buttons read it, play_squad_menu.rs `menu_input`). The "[A] to get out." line is hidden while the cursor and the menu are up (frames 48 to 70 of the run have the cursor's own
+  "Look to select position / accept / cancel" rows alone; the first build overprinted them) and back at frame 90. A full look-up
+  (`BF_TEST_RSTICK="1.5,0,1,2.0"`, up positive, 75 frames) holds the pitch at its limit, +0.05 rad, and the hummer stays in the picture (the first build's +0.35 put the eye under the floor and the hull
+  filled the frame).
+* **A cutscene** (m08_b, `BF_SCRIPT=m08_b_boss_cam,2.5 BF_SCRIPT_LOG=1 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0 BF_TEST_VB=36,3.6 BF_TEST_VEHICLE_LEAVE=4.0`, 100 frames): the script's letterbox comes
+  in from 2.53; "[A] to get out." fades with it (faint in frame 40, gone by frame 50) and the A at 3.73 and the leave hook at 4.00 do nothing: "A pressed during a cutscene: nothing (the player
+  stays in)" twice, no leaving line. The body is drawn while a cutscene's camera is the picture: `BF_SCRIPT_CAM=2.0,58.96,23.2,148.4,180,-14` over the same ride shows Tex standing where he was
+  parked, by a tree, hidden in the ride's own view before.
+* **The exit spot and a crowd** (the tester's: a body on the spot shoved the leaver 0.45 m; m08_b, `--test`, `BF_TEST_MOVE_OBJECT=fv_hummer_0,0,68.01,154.58` so that the hummer's first driver's-side spot is (66.01, 155.99),
+  `BF_TEST_NPC="0.5,hawk,friend,frozen,66.0,156.0,23"`, `BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0 BF_TEST_VEHICLE_LEAVE=1.8`): with no one there the body comes out on the first spot, (66.01, 21.20, 155.99); with Hawk on it, on the
+  seventh, (66.86, 21.20, 156.84), 1.2 m from him, "7 spots tried on the driver's side"; in the frames Hawk stands behind Tex, not under him. (Two unit tests: `a_crowded_spot_is_passed_over`,
+  `a_spot_is_crowded_by_a_near_body_on_its_floor`.)
+* **The turrets' AI** (m08_b, the hostile turret `h_efc41fc0` 11.6 m from the body, `BF_TURRET_LOG=1 BF_TEST_GOTO=135,127.8,135,127.8 BF_TEST_GO_AT=100`): on foot it logs "takes tex as its target, 11.6 m away" at t 4.00 and four lines
+  about its rays to him; with `BF_TEST_VEHICLE_ENTER=2.0,fv_hummer_2` it logs none of either to 6 s and goes on testing its rays to the squad: the parked body is out of its pick.
+* **The map editor** (#187's check of sdm_e10's hummer, which the first build of this ticket would have broken: `Usables::has` would have called the hummer "a console or a panel (its use point)" and refused to move it):
+  `--edit`, `BF_MAP=sdm_e10 BF_EDITOR_EDIT="0.5,select,fv_hummer_0;1.0,moveto,57.6,-31.5" BF_TEST_PLAY=2.0,start BF_TEST_GOTO=57.6,-22,57.6,-40`, 100 frames, main's build against this one: "Moved h_f624d98a (level object 131, h_e48c8f5d): 57.60, 16.87,
+  -31.50" in both, and the 100 pictures differ in 58 (frames 42 to 99), by 7,200 to 11,600 pixels each, all of it the prompt's text row and the ring on the hull (the difference image, `capture_diff.py frames ... --save`: nothing else): Tex runs into the moved hummer and is held at the
+  same place in both, and the world, the editor's panels and the collision are pixel for pixel main's. With a ride added (`BF_TEST_VEHICLE_ENTER=4.0 BF_TEST_VEHICLE_LEAVE=5.0`) the log has the body parked at (57.14, 16.88, -29.41), held by the moved hummer
+  (#187's own run read z -29.36 to -29.38 of the same stop: the two builds' pictures are the same). So a moved hummer's prompt, ring and exit go with it (`Vehicle::place`); a deleted one (`delete`, then F5) has none and
+  an undone deletion has them again (`BF_EDITOR_EDIT="0.5,select,fv_hummer_0;1.0,delete;4.0,undo" BF_TEST_PLAY="2.0,start;5.5,start" BF_TEST_EDIT=3.5`: the frames at play have no hummer and no prompt, then both).
+* **The turret take-over is unchanged**: `capture_diff.py frames` of main's build against this one, three recipes with the same hooks: m03_b (`BF_TEST_TURRET_TAKE=2.0,h_17ffb9f3 BF_TEST_RT=3.0,1.0,1.5`), 70 pictures, 0 differ; e05 with Hawk's own bypass
   (`BF_CHARACTER=hawk BF_TEST_NO_HOSTILES=1 BF_TEST_SWITCH=0.2 BF_TEST_GOTO=-43.40,-63.30,-41.748,-61.391,30.5 BF_TEST_GO_AT=99 BF_TEST_USE=2.0,0.6 BF_TEST_VB=36,13.5`),
   225 pictures, 0 differ; m09_b with Tex's self-destruct (`BF_TEST_TURRET_TAKE=2.0,h_19d7e8fa BF_TEST_VB=10,4.0`), 100 pictures, 0 differ.
-* **No change on maps without a hummer**, against the same baseline: e34 (`BF_TEST_GOTO=-31.86,14.77,-31.86,14.77 BF_TEST_GO_AT=100`, 75 pictures), the tutorial
-  (`BF_TEST_GOTO=44,91,34.4,94.3 BF_TEST_PANEL=a,1 BF_TEST_HEALTH=5000`, 90) and sdm_e34 (the start, 75): 0 differ in each. On sdm_e10 with the body at its start, 148 m from the hummer
-  (60 pictures): 0 differ. So a run that keeps out of a hummer's reach is unchanged. Near one (the 2 m recipe above against the baseline, 24 pictures) every picture
-  differs, by about 7,300 pixels, and the difference image (x8, `capture_diff.py frames ... --save`) is the prompt's text row and the ring and nothing else.
-* **The schedules**: `BF_SCHEDULE_DUMP=1` ([testtools/captures.md](../testtools/captures.md)) on e34 for both builds: the baseline's 14 schedules list the same systems in
-  the same order in the new build, which has one more, `VehicleUpdate` (`control`, `place_view`, `hud_line`): the ride's systems have a schedule of their own after the cash popups'
-  (`CashUpdate`) so that no other schedule's order moves, as the pictures above show.
-* **Tests and build**: `cargo build --bins` with no warnings; `cargo test`: the library 151 passed (1 ignored) and `bf_play` 930 (1 ignored), 14 of them the hummer's
-  (the prompt's range, the ring, the exit spots' order and their sides, a turned hummer's, a blocked side handing over, the sticks' swing, the ends' order, the hooks' parsing).
+* **No change on maps without a hummer**, against main's build: e34 (`BF_TEST_GOTO=-31.86,14.77,-31.86,14.77 BF_TEST_GO_AT=100`, 75 pictures), the tutorial
+  (`BF_TEST_GOTO=44,91,34.4,94.3 BF_TEST_PANEL=a,1 BF_TEST_HEALTH=5000`, 90) and sdm_e34 (the start, 75): 0 differ in each. On sdm_e10 with the body at 10 m,
+  far from the hummer (`BF_TEST_GOTO=47.2,10,47.2,10 BF_TEST_GO_AT=100`, 60 pictures): 0 differ. So a run that keeps out of a hummer's reach is unchanged. Near one the pictures
+  differ by the prompt's text row and the ring and nothing else (the editor run above; the 2 m recipe of the first build against its baseline was 24 pictures, every one, by about 7,300 pixels).
+* **The schedules**: `BF_SCHEDULE_DUMP=1` ([testtools/captures.md](../testtools/captures.md)) on e34 for both builds: every system line of main's build (its schedules and their systems' places) is in the new build's, which has three more, `VehicleUpdate`'s
+  (`control`, `place_view`, `hud_line`): the ride's systems have a schedule of their own after the cash popups' (`CashUpdate`) so that no other schedule's order moves, as the pictures above show.
+* **Tests and build**: `cargo build --bins` with no warnings; `cargo test`: the library 152 passed (1 ignored) and `bf_play` 942 (1 ignored), 16 of them the hummer's
+  (the prompt's range, the ring, the exit spots' order and their sides, a crowded spot passed over, a turned hummer's, a blocked side handing over, the sticks' swing, the ends' order, the hooks' parsing).
 
 #### Guessed, not done, found
 
-* **Guessed**: the driver's side (left); every number in "What is the demo's own"; that a hidden body is no one's target; the camera; which end is the front (read from the demo's own frames, above).
-* **Not done**: the hummer doesn't move (Vehicles 3; it isn't registered as movable at a map's load, [maps/moving-objects.md](../maps/moving-objects.md), "Not done"); the left stick
+* **Guessed**: the driver's side (left); every number in "What is the demo's own"; that a hidden body is out of what anyone sees (the ticket's choice; the AI's memory of it is the brain's); the camera; which end is the front (read from the demo's own frames, above).
+* **Not done**: the hummer doesn't move (Vehicles 3; it isn't registered as movable at a map's load, only when the editor or a test hook moves it, [maps/moving-objects.md](../maps/moving-objects.md), "Not done"); the left stick
   and WASD do nothing aboard; `BF_TEST_SELECT` is cut aboard (the keys 1-4, the menu's own, work); a refused A has a log line and no message
-  or sound; the crosshair is off aboard and nothing replaces it; the reticle's Move To cursor lags the ride's view by a frame; enemies that knew the
+  or sound; the crosshair is off aboard and nothing replaces it (its centre ray and the Move To cursor read the ride's view, a frame behind); enemies that knew the
   body keep it as a contact for 15 s (above); nothing sounds for the door; no sound for the engine; the radar turns with the body, not the view; a hummer pushed against a wall at its back still
   gets the minimal boom the wall test leaves (a placeholder camera in a tight spot: Vehicles 4's).
-* **Found**: on e16 `fv_hummer_5` and others sit half on pipes or in a trench, so both of their sides are blocked: nothing to do with the ride, the level places them so.
+* **Found**: e16's `fv_hummer_5` is under the hilltop (the level places it so), so both of its sides are blocked and it can't be reached on foot: nothing to do with the ride.
   `BF_TEST_GOTO`'s autopilot overrides the camera's yaw every frame (`player.cam_yaw`), so a run that wants a particular on-foot view has to use the free camera (`BF_TEST_FREECAM`, which didn't engage on sdm_e10 in this ticket's trials: not looked into) or `BF_VIEW_AT`.
+  The test tools' hooks (`BF_TEST_NPC`, `BF_TEST_EDIT` ...) run only under `--test` or `--edit`; a plain `BF_MAP` run ignores them without a word.

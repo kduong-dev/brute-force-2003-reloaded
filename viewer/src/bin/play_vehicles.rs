@@ -379,8 +379,8 @@ impl Vehicle {
         Some(Vehicle { name: o.name, object, rest: o.transform, hull, door_z })
     }
 
-    /// Where it is now: the arena's place for it if it is movable and has been moved (BF_TEST_MOVE_OBJECT, #553;
-    /// Vehicles 3 will), else where the level puts it.
+    /// Where it is now: the arena's place for it if it is movable and has been moved (BF_TEST_MOVE_OBJECT, #553, and the map
+    /// editor's selection, #187, which `Usables::has` lets move a hummer; Vehicles 3 will), else where the level puts it.
     pub fn place(&self) -> Mat4 {
         world::arena().and_then(|a| a.moving_place(self.object as u32)).unwrap_or(self.rest)
     }
