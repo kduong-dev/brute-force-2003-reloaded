@@ -267,10 +267,10 @@ BF_MAP=e05 BF_CHARACTER=tex BF_NO_SQUAD=1 BF_TEST_HEALTH=99999 BF_TEST_GOTO=42.2
   4.60 s (the frame after the post, as the other relays). **trigger_event398** (event 4, h_08267484, first object the copy of
   trigger_spawn147) hears the first at 4.20 s: "P1 18 of EVT_ENEMY_SEEN (4), P2 18.5 of EVT_TURRET (95), F 18.5, M 18.5": it
   passes, its EVENT_MATCH starts the music ferix_action2 and its router's USER_SIGNAL3 disables six more triggers. Main's exe hears
-  nothing (no relay, no 95 in the heap). The two runs' logs differ in nothing else until 9.5 s, where the turret is destroyed by the
-  enemies 0.4 s earlier than in main's (9.53 s against 9.93 s: a different shot of theirs): the pictures are identical up to
-  picture 141 and 30 of 240 differ after, and `state`'s `rnd` (the shared random stream) first differs at 6.73 s with no log line
-  there, so the new music voice or the disabled triggers moved the stream, which of them isn't traced. The first staging of Turrets 8
+  nothing (no relay, no 95 in the heap). The two runs' logs differ in nothing else, and against main at c8f994c 0 of 240 pictures
+  differ, the state by entity ids only. (Against b6784f7, before #566, 30 pictures differ from picture 142 and the turret dies at
+  9.53 s against 9.93 s: that is #566's fire sounds drawing on the shared random stream, as b6784f7 against c8f994c alone shows the
+  same, not this change.) The first staging of Turrets 8
   (the two Red Hand brains h_0319f0f0 and h_f314cb63 taking the turret at 13.53 and 13.60 s, `BF_TEST_TURRET_SIDE=1,h_e6c32f56,0`,
   450 frames) differs by two log lines, their relays, and in no picture or state: the trigger listening to them (event449,
   event-id 4, no filter) matches on the id alone, so 95 doesn't reach it.
@@ -279,8 +279,21 @@ BF_MAP=e05 BF_CHARACTER=tex BF_NO_SQUAD=1 BF_TEST_HEALTH=99999 BF_TEST_GOTO=42.2
   (`BF_TEST_GOTO=-15.6,-87.4,-60,-75`, 300), e34 (`BF_TEST_GOTO=-53.56,30.81,-50.69,36.29 BF_TEST_FIRE=1`, 200) and sdm_e34
   (`BF_AUTOPILOT=1`, 300): 0 pictures differ in each, the state lines by entity ids only.
 * **Not found**: a filtered e05 trigger that hears 95 *and* is refused by the heap's 18.5 (a P1 over 18.5 on e05's characters), so the
-  heap's part beside the relay is covered by the test; e16's trigger (event 20, h_08267484) wasn't staged (its turret is the player's
-  to take over). On e16 P1 is 9.5, so a 95 relay (P2 18.5) from any of its four listened enemies passes it.
+  heap's part beside the relay is covered by the test. On e16 P1 is 9.5, so a 95 relay (P2 18.5) from any of its four listened
+  enemies passes it.
+* **e16, staged by the tester** (a guard, a copy of h_190c01e3, beside the reprogrammed turret with the player far away, so the
+  turret is its first event):
+
+```sh
+BF_MAP=e16 BF_CHARACTER=hawk BF_NO_SQUAD=1 BF_TEST_HEALTH=99999 BF_TEST_GOTO=-110,-200,-110,-200 BF_TEST_TURRET_SIDE=1.5,h_efc41fc0,0   BF_TRIGGER_FIRE="h_190c01e3,0,1;h_fe90f0e5,0,1;h_e599a15f,0,1;h_f1c49310,0,1" BF_TEST_PUT=9,h_073fb21a,112,-150,90   BF_BRAIN_LOG=1 BF_TRIGGER_LOG=1 BF_HINT_LOG=1 BF_TURRET_LOG=1 BF_CAPTURE_FRAMES=450
+```
+
+  The guard takes the turret at 20.67 s (18.75 m), the relay is at 20.73 s, and h_f6e33490 (event 20) hears 95 at 20.80 s ("P1
+  9.5 of EVT 20, P2 18.5 of EVT_TURRET (95)") and passes. That starts the dialog dxen_bratton_e16005 and two 5 s timers, whose router
+  h_19d548ab at 25.80 s plays dxen_bratton_e16003, scores trigger_score490 (+2400) and spawns Gunthar Ghent. On main the trigger
+  refuses the guard's damage and health events and none of this happens. In ordinary play the same trigger already passes on a guard's
+  first EVT_ENEMY_SEEN, so the turret only brings the alert forward when it is a guard's first event. This is the code's reading,
+  with no take.
 
 ### Not done
 
