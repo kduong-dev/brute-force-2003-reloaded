@@ -845,6 +845,19 @@ editor, so the keys, the look and the steps are the demo's.
   record with them (`Scenery::moved`; its decals follow its model), as
   [maps/moving-objects.md](maps/moving-objects.md) describes. The change lives in the session: saving it is
   #188's.
+* **A liquid pool** (#625), a level's (the liquid pools tool, #186, places none yet), moves, turns and deletes
+  with its volume as the other level objects do: the liquid queries read a moved pool's copy where it is now
+  (`Arena::liquid_tris`, behind `liquid_at`, `liquid_inside`, `liquid_below` and `liquid_crossing`), so a
+  character wades, sinks, is burnt and splashes there, a shot, a grenade or a missile splashes there, the AI's
+  and the followers' liquid guards and a hummer's exit spots meet it there, and none of it happens at its old
+  place. Deleted, it's 1000 m under with the rest; the undo brings it back. Its surface is drawn under its
+  root, so it goes along. It keeps its height over the ground as anything moved does (#187's rule: the floor
+  under its drawn box's foot, its own faces left out): `moveto,-40,-80` puts the tutorial's east lava pit at
+  11.15 (the level's 8.93), its surface at 16.62 (the level's 14.40), a flat sheet over the valley's grass cut
+  by its slopes; the pit's bed is the level's and stays, empty. The AI's routes keep out of lava by the level's
+  graph ([nav/lava.md](nav/lava.md)), which doesn't move: they may lead into a moved pool, where the liquid
+  guard (play_liquids.rs `burning_ahead`, which reads the queries above) holds a member at its edge (from the
+  code; not tried).
 * **What goes with a level object** (#624, `src/bin/play_editor_follow.rs`, `Follow`): what the level keeps for
   it away from its model and collision is put where the move takes it, from where the level puts it (the move
   `by` is the object's placement now times the inverse of its placement in the level, its scale left out: a
@@ -914,9 +927,9 @@ editor, so the keys, the look and the steps are the demo's.
   (`Things::own`), so a pair goes down off a roof's edge as a level object does, and a move doesn't bring it back
   up more than a step: e05's moved 8 m west leaves the roof and ends 5.5 m lower (34.21, 45.46, -58.90).
 * **What can't be edited yet** (`Things::locked`): it's selected, listed and looked at, its notes' last line
-  says why, and an edit does nothing but say so. A liquid isn't moved (#553 moves no liquid's volume: #625),
-  nor an object that broke (it stays where it broke). A hummer (#554) is moved, turned and deleted, its
-  prompt with it (its reach and ring are measured from where it is now, [play/vehicles.md](play/vehicles.md)).
+  says why, and an edit does nothing but say so. An object that broke isn't moved (it stays where it broke;
+  a liquid is since #625, above). A hummer (#554) is moved, turned and deleted, its prompt with it (its reach
+  and ring are measured from where it is now, [play/vehicles.md](play/vehicles.md)).
   A dead NPC is deleted and copied (as a live one) but not moved; an undone deletion is a new thing, not the
   one deleted (above). The liquid pools and lights tools (#186, #189) don't exist yet.
 * **Its keys** are edit mode's (in play V is the skill's, and the selection lets go of everything): Ctrl+Z,
@@ -1798,3 +1811,38 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     of its own; a sphere by its radius across), `the_move_leaves_the_scale_out`, `a_level_consoles_use_point_moves_with_it`
     (play_usables.rs: a second move goes from the level's places; a placed turret's usable doesn't move),
     `a_moved_lamp_is_kept_and_touched` (play_lamps.rs) and `a_lamp_moved_changes_only_its_place` (level_scene.rs).
+* **Liquids in the selection** (#625; `--edit`, `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none BF_TOOLS_LOG=1
+  BF_LIQUID_LOG=1 BF_MOVE_LOG=1`, frames looked at; on the branch after main's #555 was merged in):
+  * **The tutorial's east lava pit**, h_ea243aea (level object 955, x 22 to 62, z -47 to 3; `BF_MAP=tutorial
+    BF_NO_SQUAD=1 BF_TEST_PLAY=1.5,start`). Moved onto the start valley (`0.5,select,level:955;0.8,moveto,-40,-80`:
+    "Moved h_ea243aea (level object 955, h_e1ae8899): -40.00, 11.15, -80.00") and Tex run west from the start
+    (`BF_TEST_GOTO=-15.6,-87.4,-60,-75`): at 2.13 s his parts go into liquid 0 (type 2) at its east edge, the entry
+    hits take him to 97, 79 and 61 hp, and they splash at its surface, 16.62 ("a big splash at [-20.02, 16.62,
+    -86.38]"); the frames show the lava sheet over the valley's grass ahead of him (frames 25-40). Selected and
+    not moved, the same run meets no liquid (both runs stand him at (-16.26, -85.24) from 2.5 s). #28's take08
+    run across the pit (`BF_TEST_GOTO=46.26,-25.92,45.96,-34`): not moved, his parts go in at 2.00 s, splashing at
+    14.40, and the hits take him to 0 hp at 2.27 s (frame 40); moved, no liquid, and he crosses the empty pit to
+    (45.91, -34.11) at full health (frames 15-40: no lava drawn there); deleted (`0.8,delete`), the same; deleted
+    and undone (`1.1,undo`), the unmoved run's lines, and its frames from play's start the same to the pixel.
+  * **sdm_e10's pond** (water, h_f38b6198, level object 659; levels/what-a-liquid-plays.md's wading recipe,
+    `BF_TEST_PLAY=1.0,start BF_TEST_WALK=1 BF_TEST_GOTO=74,5,74,-30 BF_STEP_LOG=1`): selected alone, Tex wades,
+    his steps 0.68 to 0.72 m under the surface (fa93070a), rings round his legs (frame 40); lowered 1 m
+    (`0.7,move,0,0,-1`: 14.22) he walks dry, no part in, no ring; raised 1 m (`0.7,move,0,0,1`: 16.22) his steps
+    are 1.68 to 1.72 m under it, up to 9 parts in, and the frames show him in it to the shoulders.
+  * #622's, #623's and #624's checks again on this build: the silo moved 30 m east holds Tex (33.91, -22.51 at
+    12.53 s) and lets him through its old place (to z -51.62 at 15.5 s), the copy pasted, undone and redone holds
+    him (27.45, -26.90), sdm_e34's silo copy holds him at the same places as before; the turret on its stand moved
+    and turned is taken over at 3.40 s with the same view; deleted and undone, its use target is back; e05's moved
+    turret "takes tex as its target, 8.6 m away" and fires from (39.89, 51.35, -60.68); the door moved onto the
+    hill and run past, its old doorway run through, the console moved and used and the wall panel moved and used
+    give #624's runs' pictures (0 differ) and lines; the sconce moved 4 m puts the old place's light from 1 to 0
+    and the new place's from 0 to 1 at 1.73 s, as before;
+  * sdm_e10's hummer, #554's check: 0 of 100 pictures differ from main's build (4e68e67);
+  * no change with the editor off, against main's build (4e68e67): tutorial, sdm_e34, e34 and e05, as #622's: 0
+    pictures differ, `capture_diff.py state` differs in entity ids alone, and `BF_SCHEDULE_DUMP=1` lists the same
+    systems (sorted, 689 lines);
+  * `cargo test`: `a_moved_liquid_is_waded_where_it_is` (arena.rs: a liquid box made movable is found as before;
+    moved 10 m, `liquid_inside`, `liquid_at` and `liquid_below` find it there and not where it was, its twins
+    counted once, and its top is no floor; moved back, it's as the level had it; turned 90 degrees about its
+    origin, a box beside the origin is found where it swung to and not where it stood). A pool turned in the
+    game wasn't tried.

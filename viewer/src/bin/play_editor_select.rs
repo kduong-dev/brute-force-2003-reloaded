@@ -30,8 +30,9 @@
 //!  - **The level's own objects** (`Things::move_level`) move with their collision, their blocker and
 //!    the faces shots meet (#553: `Arena::movable` at the level's placement, `Arena::move_object`),
 //!    a breakable one's record too (play_scenery.rs `Scenery::moved`; its decals follow its model,
-//!    play_fx.rs), as play_moving.rs `move_placed` moves one. Not a liquid (its volume stays where the
-//!    level puts it: `Unmovable::Liquid`), nor one that has broken (it stays where it broke). What the
+//!    play_fx.rs), as play_moving.rs `move_placed` moves one; a liquid's volume with it (#625: the
+//!    arena's liquid queries read a moving liquid's copy, `Arena::liquid_tris`), so it's waded where it
+//!    is. Not one that has broken (it stays where it broke). What the
 //!    level keeps for it elsewhere goes with it (#624, play_editor_follow.rs `Follow`): a door's leaves
 //!    (under its root; their faces are its collision's, opened where it is) and its own triggers (the
 //!    plates in its doorway, its opening and closing sounds), the sounds that play at it, a console's
@@ -104,10 +105,9 @@
 //!    type's own the NPC hasn't: play_gun_choice.rs `can_give`) is said on the status bar and leaves no
 //!    listing and no step; one that waits for the NPC's weapon switch to end is made when it has. A squad
 //!    member isn't on the map in edit mode (play_editor.rs `bench`), so the squad tool gives a slot its gun.
-//!  - **What can't be edited yet** (`Things::locked`): the level objects above (a liquid: #625; one
-//!    that has broken); each is selected and looked at, and an edit says why it does nothing. A dead
-//!    NPC is deleted and copied (as a live one) but not moved. The tools' liquid pools and lights
-//!    (#186, #189) don't exist yet.
+//!  - **What can't be edited yet** (`Things::locked`): a level object that has broken; it's selected
+//!    and looked at, and an edit says why it does nothing. A dead NPC is deleted and copied (as a live
+//!    one) but not moved. The tools' liquid pools and lights (#186, #189) don't exist yet.
 //!
 //! Test hooks (play_testtools.rs `read_hooks`, timed on the controlled character's clock; edit mode
 //! only, each as its key or button does): BF_EDITOR_EDIT=<s>,<edit>[,<values>][;...] (`Op::read`):
@@ -196,10 +196,6 @@ const ON_GROUND: f32 = AIR_MIN_HEIGHT;
 /// How far (m) under where it was a deleted level object is put, its collision with it, out of every
 /// query's way (the demo's: deeper than any level goes; `Things::delete`).
 const PARK_DEPTH: f32 = 1000.0;
-/// Why a liquid isn't moved: #553's `Arena::movable` leaves a liquid's volume in the static index
-/// (`Unmovable::Liquid`), so it stays where the level puts it (#625). (`Things::locked`'s words: one
-/// line of the panel's notes after "can't move: ".)
-const LIQUID: &str = "a liquid (its volume is the level's)";
 /// How near a level's stand (`HUMAN_TURRET_STAND`) is to a turret-object's position to be the stand it's
 /// on (m): the levels put each of their eight stands at its turret's exact position (e05, e16, m03_b's
 /// two, m08_b's four: docs/play/turrets.md "The stand", #614), so the demo's 1 cm only allows for rounding.
@@ -1027,11 +1023,11 @@ impl Things<'_, '_> {
         }
     }
 
-    /// Why it can't be moved, turned or deleted, if it can't: what's gone; of the level's own objects, a
-    /// liquid (`LIQUID`: its volume stays, #625) and one that has broken (it stays where it broke, as
-    /// #553's `Arena::move_object` keeps it). A door, a console and a wall panel are moved with what the
-    /// level keeps for them (#624, `follow::Follow`). In a few words, what it is and what would stay
-    /// behind (in brackets): they follow "can't move: " on one line of the panel's notes (`notes`).
+    /// Why it can't be moved, turned or deleted, if it can't: what's gone; of the level's own objects, one
+    /// that has broken (it stays where it broke, as #553's `Arena::move_object` keeps it). A door, a
+    /// console and a wall panel are moved with what the level keeps for them (#624, `follow::Follow`), a
+    /// liquid with its volume (#625). In a few words, what it is and what would stay behind (in
+    /// brackets): they follow "can't move: " on one line of the panel's notes (`notes`).
     fn locked(&self, key: Key) -> Option<String> {
         match key {
             Key::Placed(id) => match self.listing(id) {
@@ -1040,21 +1036,17 @@ impl Things<'_, '_> {
                 Some(_) => None,
             },
             Key::Level(i) => {
-                let Some((_, p, _)) = self.level(i) else { return Some("it's gone".into()) };
-                if p.tag == H_LIQUID_OBJECT {
-                    Some(LIQUID.into())
-                } else if world::arena().is_some_and(|a| a.breakable(i as usize).is_some_and(|b| a.is_broken(b))) {
-                    Some(BROKEN.into())
-                } else {
-                    None
+                if self.level(i).is_none() {
+                    return Some("it's gone".into());
                 }
+                world::arena().is_some_and(|a| a.breakable(i as usize).is_some_and(|b| a.is_broken(b))).then(|| BROKEN.into())
             }
         }
     }
 
     /// Level object `i` put at `to` with its collision, as play_moving.rs `move_placed` puts one
     /// (#553): made movable at its placement in the level (`Arena::movable`; one with no collision
-    /// has its model moved alone, a liquid is refused) and moved (`Arena::move_object`), its record
+    /// has its model moved alone, a liquid its volume too, #625) and moved (`Arena::move_object`), its record
     /// moved if it has hit points (`Scenery::moved`), its root put there, and what the level keeps for
     /// it elsewhere with it (#624, `follow::Follow`: a door's triggers, a console's use point, the
     /// lamps and effects hung on it; BF_TOOLS_LOG says what with `say`, not a drag's frame). A turret's
@@ -1086,7 +1078,6 @@ impl Things<'_, '_> {
                     a.move_object(i, to.compute_matrix());
                 }
                 Err(world::Unmovable::NoCollision) => {}
-                Err(world::Unmovable::Liquid) => return Err(LIQUID.into()),
             }
             if let Some(b) = a.breakable(i as usize) {
                 self.scenery.moved(b, to);
@@ -2361,7 +2352,7 @@ mod tests {
         }
         let mut lines: Vec<String> = NOTHING.iter().map(|l| l.to_string()).collect();
         lines.push(edits(&Snap { grid: 1, angle: ANGLES.len() - 1 }, &history));
-        lines.extend([LIQUID, BROKEN].map(|why| format!("can't move: {why}")));
+        lines.push(format!("can't move: {BROKEN}"));
         for air in ["on the ground".to_string(), format!("{:.2} m up", -99.99)] {
             lines.push(format!("{:.2}, {:.2}, {:.2}  {:.0} deg  {air}", -999.99, -99.99, -999.99, -180.0));
         }

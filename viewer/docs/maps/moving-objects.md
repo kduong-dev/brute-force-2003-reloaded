@@ -43,9 +43,15 @@ play_editor_follow.rs).
   floor stood on (`Tri::floor_back`: a tilt changes which faces look up), and their box. Not moved,
   the copies are the triangles themselves, so an object made movable is met as before. A map where
   nothing moves runs the queries it ran before, but for a relaxed load of the `moves` flag for each
-  static triangle a query tests (`solid`) and one for its moving pass. A liquid isn't made movable
-  (its volume is read from the static index alone: `Unmovable::Liquid`), nor an object with no
-  collision. **A broken object moves no more** (`Arena::set_broken`; one that dies and stays, with
+  static triangle a query tests (`solid`) and one for its moving pass. An object with no collision
+  isn't made movable. **A liquid** is (#625; before, `Unmovable::Liquid` refused it, its volume read
+  from the static index alone): its copies carry their liquid (`Tri::liquid`) and pass every solid
+  query by as its static faces do (`live`), and the liquid queries (`liquid_at`, `liquid_inside`,
+  `liquid_below`, and `liquid_crossing` through `liquid_at`) read the static index but for a
+  detached body and then the copies of each moving liquid whose box is over the point
+  (`Arena::liquid_tris`, `Moving::liquid`), so a moved pool is waded, sunk in, splashed and shot
+  through where it is and nowhere where it was; with nothing moving they read what they read before.
+  **A broken object moves no more** (`Arena::set_broken`; one that dies and stays, with
   no debris list, #263, still does): what it leaves behind stays where it broke, where its drawn
   remains are made (play_scenery.rs `break_scenery`, from its scenery record, which stops there
   too), and it carries nothing. In the game the remains are a new object made from the debris list
@@ -110,8 +116,8 @@ play_editor_follow.rs).
   Vehicles 3's, #555, [play/vehicles.md](../play/vehicles.md#vehicles-3-drive-the-hummer-555)): it goes through walls, and a character in its way doesn't stop it but is pushed out
   of it, as by a door shut on him (`push_out` meets the moving copies): #553's tester saw one
   pushed ahead of a sliding hummer, ending flush at its rear (x 78.33 = 75 + 3.3), and one pushed
-  out by a 90-degree turn in place. An object with no collision or a liquid has its model moved
-  alone (said: "it has no collision" / "it's a liquid"). Once the object has broken it stays where
+  out by a 90-degree turn in place. An object with no collision has its model moved alone (said:
+  "it has no collision"); a liquid moves with its volume (#625). Once the object has broken it stays where
   it broke, its model too (said under `BF_MOVING_LOG`: "object 261 has broken: it stays where it
   broke"). Any map. Its system is added only with the hook.
 * `BF_MOVING_LOG=1`: the object found ("BF_TEST_MOVE_OBJECT: object 131 (h_e48c8f5d, type
@@ -209,7 +215,8 @@ captures, the baseline main 1405d1b.
   a frame doesn't show: not measurably worse.
 * **Unit tests** (`cargo test --lib arena::`): `a_moved_object_is_met_where_it_is`,
   `a_turned_object_is_met_in_its_new_pose`, `a_character_on_a_moving_object_is_carried`,
-  `a_broken_object_leaves_its_remains_where_it_broke` (and that a liquid isn't made movable); and
+  `a_broken_object_leaves_its_remains_where_it_broke` (until #625, also that a liquid isn't made
+  movable; now `a_moved_liquid_is_waded_where_it_is`); and
   play_moving.rs's `the_hook_reads`, `the_slide_goes_from_the_placement_to_the_end`.
 * **Nothing changes where nothing moves.** Without the hook, 120 frames of each of five maps against
   main's build 1405d1b with `BF_STATE_LOG=1` (`tools/capture_diff.py frames` and `state`): the

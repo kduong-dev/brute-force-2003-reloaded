@@ -19,7 +19,8 @@
 //! Liquids (lava, sludge, toxic waste, water: placed objects of class h_04366a6a) have a
 //! collision volume under their surface (a box for most); it isn't solid: characters wade and
 //! sink through it to the bed. `liquid_at` tells how deep under a surface a point is, and
-//! `liquid_inside` whether it's in a liquid's volume (#152).
+//! `liquid_inside` whether it's in a liquid's volume (#152). A liquid made movable (#625: the map
+//! editor's selection moves one) is read from its copy where it is now (`Arena::liquid_tris`).
 //!
 //! Pickups (weapon / inventory objects and items) are placed at their spawn height in the level
 //! file (the game lets them fall); `settle_pickups` drops them onto the surface below.
@@ -242,6 +243,10 @@ struct Moving {
     breakable: Option<usize>,
     /// its bodies (`Tri::body`)
     bodies: Vec<u32>,
+    /// whether they're a liquid's (`Tri::liquid`, #625): the liquid queries look through its copies
+    /// (`Arena::liquid_tris`), the others pass its faces by as they pass a liquid's in the static
+    /// index (`Arena::live`)
+    liquid: bool,
     /// its placement when the arena put its triangles in: the level's
     rest: Mat4,
     /// its triangles as the arena put them in (at `rest`), with their flags
@@ -618,13 +623,12 @@ fn cell(x: f32, z: f32) -> (i32, i32) {
     ((x / CELL).floor() as i32, (z / CELL).floor() as i32)
 }
 
-/// Why a placed object can't be made movable (`Arena::movable`, #553).
+/// Why a placed object can't be made movable (`Arena::movable`, #553). (A liquid could not be
+/// before #625, whose queries read its copy now: `Arena::liquid_tris`.)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unmovable {
     /// it has no collision in the arena (its model alone can move)
     NoCollision,
-    /// it's a liquid: its volume is read from the static index alone (`Arena::liquid_at`)
-    Liquid,
 }
 
 /// Whether triangle `t`'s box, seen from above, meets the box (x, z) `lo`..`hi`: which of a
@@ -1497,9 +1501,10 @@ impl Arena {
     /// (`Tri::object`) and, for a breakable one, what it leaves behind (`Tri::piece`), are copied
     /// out (`Moving`) and left out of the static index from now on (`detached`); the copies stand
     /// where the arena had them until `move_object` moves them, so the object is met exactly as
-    /// before until then. Ok once it's movable (an object already is: Ok again); not for one with
-    /// no collision, nor for a liquid, whose volume the liquid queries read from the static index
-    /// alone (`Unmovable`), nor one taken out (`take_out`: its bodies are detached with no copy).
+    /// before until then. A liquid's volume goes with its copies too (#625): the liquid queries
+    /// read them where it is (`liquid_tris`). Ok once it's movable (an object already is: Ok
+    /// again); not for one with no collision (`Unmovable`), nor one taken out (`take_out`: its
+    /// bodies are detached with no copy).
     /// The static index isn't rebuilt and the arena isn't copied (`place`'s 7-12 ms): only the flags
     /// change.
     pub fn movable(&self, object: u32, rest: Mat4) -> Result<(), Unmovable> {
@@ -1520,16 +1525,14 @@ impl Arena {
         if bodies.is_empty() {
             return Err(Unmovable::NoCollision);
         }
-        if bodies.iter().any(|&b| span(b).iter().any(|t| t.liquid.is_some())) {
-            return Err(Unmovable::Liquid);
-        }
+        let liquid = bodies.iter().any(|&b| span(b).iter().any(|t| t.liquid.is_some()));
         let (mut base, mut twins) = (vec![], vec![]);
         for &b in &bodies {
             let at = base.len() as u32;
             twins.extend(shell(span(b)).1.into_iter().map(|(x, y)| (at + x as u32, at + y as u32)));
             base.extend_from_slice(span(b));
         }
-        let mut o = Moving { object, breakable, bodies, rest, base, twins, at: rest, old: rest.w_axis.truncate(), moved: false, tris: vec![],
+        let mut o = Moving { object, breakable, bodies, liquid, rest, base, twins, at: rest, old: rest.w_axis.truncate(), moved: false, tris: vec![],
                              lo: Vec3::ZERO, hi: Vec3::ZERO };
         o.place();
         let mut moving = self.moving.write().unwrap_or_else(|e| e.into_inner());
@@ -1707,18 +1710,40 @@ impl Arena {
         self.gone.get(b).is_some_and(|x| x.load(Ordering::Relaxed))
     }
 
+    /// The liquids' triangles that may lie over or under (x, z), where each liquid is now, to `f`:
+    /// the static index's, but for a body taken out of it because its liquid moves (`detached`,
+    /// #625), and the copies of a moving liquid (`Moving::liquid`) whose box is over (x, z). What the
+    /// liquid queries read (`liquid_at`, `liquid_inside`, `liquid_below`), so a liquid the map
+    /// editor's selection has moved is waded, sunk in, splashed and shot through where it is, and
+    /// nowhere at its old place. While nothing moves (`movers`: none) they read the static index
+    /// alone, as before #625.
+    fn liquid_tris(&self, x: f32, z: f32, mut f: impl FnMut(&Tri)) {
+        let moves = self.moves.load(Ordering::Relaxed);
+        for &i in self.near(x, z) {
+            let t = &self.tris[i as usize];
+            if t.liquid.is_some() && !(moves && self.detached.get(t.body as usize).is_some_and(|d| d.load(Ordering::Relaxed))) {
+                f(t);
+            }
+        }
+        if let Some(moving) = self.movers() {
+            let p = Vec2::new(x, z);
+            for o in moving.iter().filter(|o| o.liquid && o.near(p, p)) {
+                o.tris.iter().filter(|t| t.liquid.is_some()).for_each(&mut f);
+            }
+        }
+    }
+
     /// The liquid at (x, z) whose surface is above `feet`: its surface height and type.
     pub fn liquid_at(&self, x: f32, z: f32, feet: f32) -> Option<(f32, LiquidType)> {
         let mut best: Option<(f32, LiquidType)> = None;
-        for &i in self.near(x, z) {
-            let t = &self.tris[i as usize];
-            let Some(l) = t.liquid else { continue };
+        self.liquid_tris(x, z, |t| {
+            let Some(l) = t.liquid else { return };
             if let Some(y) = Self::height_on(t, x, z).filter(|y| *y > feet) {
                 if best.is_none_or(|(b, _)| y > b) {
                     best = Some((y, self.liquids[l as usize]));
                 }
             }
-        }
+        });
         best
     }
 
@@ -1741,10 +1766,9 @@ impl Arena {
     pub fn liquid_inside(&self, p: Vec3) -> Option<(u32, f32, LiquidType)> {
         // (each liquid's triangles above p, and the highest)
         let mut above: Vec<(u32, u32, f32)> = vec![];
-        for &i in self.near(p.x, p.z) {
-            let t = &self.tris[i as usize];
-            let Some(l) = t.liquid.filter(|_| !t.duplicate) else { continue };
-            let Some(y) = Self::over_once(t, p.x, p.z).filter(|y| *y > p.y) else { continue };
+        self.liquid_tris(p.x, p.z, |t| {
+            let Some(l) = t.liquid.filter(|_| !t.duplicate) else { return };
+            let Some(y) = Self::over_once(t, p.x, p.z).filter(|y| *y > p.y) else { return };
             match above.iter_mut().find(|a| a.0 == l) {
                 Some(a) => {
                     a.1 += 1;
@@ -1752,7 +1776,7 @@ impl Arena {
                 }
                 None => above.push((l, 1, y)),
             }
-        }
+        });
         above.into_iter().find(|a| a.1 % 2 == 1).map(|(l, _, y)| (l, y, self.liquids[l as usize]))
     }
 
@@ -1762,8 +1786,13 @@ impl Arena {
     /// for its splash and its rings. A sphere wholly under the surface finds nothing (unless the
     /// volume's floor is within its reach), as one wholly over it.
     pub fn liquid_below(&self, l: u32, x: f32, z: f32, top: f32, length: f32) -> Option<f32> {
-        self.near(x, z).iter().map(|&i| &self.tris[i as usize]).filter(|t| t.liquid == Some(l))
-            .filter_map(|t| Self::height_on(t, x, z)).filter(|&y| y <= top && top - y < length).reduce(f32::max)
+        let mut best: Option<f32> = None;
+        self.liquid_tris(x, z, |t| {
+            if let Some(y) = Self::height_on(t, x, z).filter(|&y| t.liquid == Some(l) && y <= top && top - y < length) {
+                best = Some(best.map_or(y, |b| b.max(y)));
+            }
+        });
+        best
     }
 
     /// Where the line from `from` to `to` first goes into a liquid (through its surface, from
@@ -3818,7 +3847,7 @@ mod tests {
 
     /// #553: a broken object moves no more: what it leaves behind (`Tri::piece` (b, true): a low
     /// slab under its 2 m box) stays where it broke, as its drawn remains do (play_scenery.rs makes
-    /// them where it was), and carries nothing; mended, it moves again. A liquid isn't made movable.
+    /// them where it was), and carries nothing; mended, it moves again.
     #[test]
     fn a_broken_object_leaves_its_remains_where_it_broke() {
         let mut a = Arena::flat(0.0);
@@ -3859,12 +3888,45 @@ mod tests {
         a.set_broken(0, false);
         assert!(a.move_object(0, at(20.0)));
         assert_eq!((top(&a, 10.0), top(&a, 20.0)), (Some(0.0), Some(2.0)));
-        // (a liquid's volume stays the static index's)
-        let mut l = arena_with_liquid(&box_tris(Vec3::new(-1.0, 0.0, -1.0), Vec3::new(1.0, 1.0, 1.0)), true);
+    }
+
+    /// #625: a liquid made movable is where it's moved: a point in its box, its surface over a
+    /// point and its surface ray are found there (its twins counted once, as in the static index)
+    /// and not where it was; its top blocks nothing there either (the floor under it is the flat
+    /// floor's); moved back, it's as the level had it. Turned 90 degrees about its origin, a box
+    /// beside the origin is found where it swung to (x 2..4 to z -4..-2) and not where it stood.
+    #[test]
+    fn a_moved_liquid_is_waded_where_it_is() {
+        for twinned in [false, true] {
+            let mut l = arena_with_liquid(&box_tris(Vec3::new(-1.0, 0.0, -1.0), Vec3::new(1.0, 1.0, 1.0)), twinned);
+            for t in &mut l.tris {
+                t.object = Some(0);
+            }
+            let found = |l: &Arena, x: f32| {
+                (l.liquid_inside(Vec3::new(x, 0.5, 0.2)).map(|f| (f.0, (f.1 * 1e3).round() / 1e3)),
+                 l.liquid_at(x, 0.2, 0.5).map(|f| (f.0 * 1e3).round() / 1e3),
+                 l.liquid_below(0, x, 0.2, 1.5, 2.0).map(|y| (y * 1e3).round() / 1e3))
+            };
+            let here = (Some((0, 1.0)), Some(1.0), Some(1.0));
+            assert_eq!((found(&l, 0.0), found(&l, 10.0)), (here, (None, None, None)), "{twinned}");
+            assert_eq!(l.movable(0, Mat4::IDENTITY), Ok(()));
+            assert_eq!((found(&l, 0.0), found(&l, 10.0)), (here, (None, None, None)), "made movable, {twinned}");
+            assert!(l.move_object(0, Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0))));
+            assert_eq!((found(&l, 0.0), found(&l, 10.0)), ((None, None, None), here), "moved, {twinned}");
+            assert_eq!(l.floor_at(10.0, 0.2, 1.5, Mover::Ai).map(|f| (f.0 * 1e3).round() / 1e3), Some(0.0), "{twinned}");
+            assert!(l.move_object(0, Mat4::IDENTITY));
+            assert_eq!((found(&l, 0.0), found(&l, 10.0)), (here, (None, None, None)), "back, {twinned}");
+        }
+        // (turned: rotation_y(90 degrees) takes (x, z) to (z, -x), so (3, 0.2) to (0.2, -3))
+        let mut l = arena_with_liquid(&box_tris(Vec3::new(2.0, 0.0, -1.0), Vec3::new(4.0, 1.0, 1.0)), true);
         for t in &mut l.tris {
             t.object = Some(0);
         }
-        assert_eq!(l.movable(0, Mat4::IDENTITY), Err(Unmovable::Liquid));
+        let inside = |l: &Arena, x: f32, z: f32| (l.liquid_inside(Vec3::new(x, 0.5, z)).is_some(), l.liquid_at(x, z, 0.5).is_some());
+        assert_eq!((inside(&l, 3.0, 0.2), inside(&l, 0.2, -3.0)), ((true, true), (false, false)));
+        assert_eq!(l.movable(0, Mat4::IDENTITY), Ok(()));
+        assert!(l.move_object(0, Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2)));
+        assert_eq!((inside(&l, 3.0, 0.2), inside(&l, 0.2, -3.0)), ((false, false), (true, true)), "turned");
     }
 
     /// #555: what stands wholly inside a box of a frame (`objects_within`), a hummer's cargo: the 2 m

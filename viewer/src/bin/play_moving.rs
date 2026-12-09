@@ -94,7 +94,8 @@ struct Sliding {
     from: Transform,
     /// its drawn model's root (`Placed`), if it has one
     root: Option<Entity>,
-    /// whether its collision moves (`Arena::movable`: not for one with none, nor a liquid)
+    /// whether its collision moves (`Arena::movable`: not for one with none; a liquid's volume does,
+    /// #625)
     solid: bool,
 }
 
@@ -203,7 +204,6 @@ fn slide(mut slide: ResMut<Slide>, player: Res<Player>, map: Res<MapLevel>, plac
             let why = match movable {
                 Ok(()) => "",
                 Err(world::Unmovable::NoCollision) => ": it has no collision, only its model moves",
-                Err(world::Unmovable::Liquid) => ": it's a liquid, whose volume stays where the level puts it: only its model moves",
             };
             println!("BF_TEST_MOVE_OBJECT: object {i} (h_{:08x}, type h_{:08x}) at {:.2}{why}{}", o.name, o.kind, from.translation,
                      if root.is_none() { ", no model" } else { "" });
