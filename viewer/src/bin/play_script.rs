@@ -612,8 +612,9 @@ impl Cutscenes {
 
     /// Whether a cutscene is up: the cutscene bit on (a script's 122), the letterbox in or going in,
     /// or a script's camera shown. The map editor's level end (`end_all`) only ends scripts then:
-    /// a zone end fed by a detector with no use limit asks on every entry, and must not stop the
-    /// ambient scripts that loop or cut an unrelated cutscene (#616's review).
+    /// a zone end fed by a detector with no use limit asks on every entry, so a request with no
+    /// cutscene up stops nothing (the looping ambient scripts go on); one while a cutscene is up
+    /// ends it, whichever it is (#616's review).
     pub fn is_up(&self) -> bool {
         in_cutscene() || self.bars_to > 0.0 || self.shown.is_some()
     }

@@ -459,7 +459,8 @@ the key asks for the switch (`edit_input`) and the state's change makes it (`to_
       m14_c_shield_away, M09_B_Whiteout, m09_b_startup's red, m03_kingman_intro). This only happens while a
       cutscene is up (`Cutscenes::is_up`: the cutscene bit, the letterbox in or going in, or a script
       camera shown): a zone end fed by a detector with no use limit (m04_a, m07_a, m02_a, m14_a) asks on
-      every entry and must not stop the level's looping scripts or cut an unrelated cutscene. Without
+      every entry, so a request with no cutscene up stops nothing (the looping scripts go on); one while
+      a cutscene is up ends it, whichever it is. Without
       the stop each return to play showed full bars and a HUD at alpha 0.
     * **Edit mode**: the flow doesn't run and nothing is taken. The held (#230) triggers make no
       request while editing; one made in the frame F5 to edit was pressed in is taken at once, in
