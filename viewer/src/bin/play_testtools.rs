@@ -130,7 +130,7 @@ pub const HELP: &str = "tools:   F5 edit mode (the map editor: the squad out, a 
                         \\ place any level's buildings and scenery (P in edit mode)   P first-person view   Y sky   U music (Left / Right: previous / next; Shift+Enter: a bank's tracks one by one; the last five are bank tracks)   L switch level\n\
                         T squad: any character type in each of its four slots (1-4), or empty, your own too (Left / Right slot, Up / Down type, Enter put, Delete empty); or a predefined squad in all four (the campaign's, squad deathmatch's: the first rows)\n\
                         [ gallery of the game's unused pictures and faces (Up / Down: page)\n\
-                        Home: put back every pickup taken (the grid's, and the ones placed with O), where they were";
+                        Home: put back every pickup taken (the grid's, and the ones placed with O), where they were   F6 the squad takes no damage (on / off: the map editor's invincibility, demo-own)";
 /// The NPC tool's follow key (#364): the apostrophe, beside ; (the fight key) as ; is beside J (the
 /// team key), the home row's. Every letter is another control's in the demo (the game's, the test
 /// map's, the hint and Squad Command panels'), and so are the digits 1-4, so the next punctuation
@@ -605,6 +605,9 @@ pub(super) enum Hook {
     /// text, if it's given), rendered as thumbnails into the folder `dir` once the list is in (#521,
     /// play_thumbs.rs `Thumbs::dump`)
     EditorThumbs { dir: String, category: Option<String> },
+    /// the squad's invincibility switch (play_invincible.rs, #618; the toolbar's button too): set
+    /// to Some(on), or flipped (None)
+    Invincible(Option<bool>),
     /// the map editor's selection (#187, play_editor_select.rs; edit mode): an edit by its word and its
     /// values as BF_EDITOR_EDIT gives them (`editor_select::Op::read` reads them)
     EditorEdit(String, Vec<String>),
@@ -743,6 +746,9 @@ impl std::fmt::Debug for FreeCam {
 ///    that place of the window, in pixels from its top left, as if the mouse were there; `off`: none)
 ///    and BF_EDITOR_CLICK=<s>,<x>,<y> (a left click there, on the toolbar, a heading, a row, the search
 ///    box or a button).
+///  - BF_EDITOR_INVINCIBLE=<s>[,on|off][;...]: the squad's invincibility switch (play_invincible.rs,
+///    #618; the demo's own, F6 and the toolbar's button): set, or flipped with no second word, at
+///    `s`; in edit mode and in play. `0,on` is invincible from the start.
 ///  - The map editor's selection (play_editor_select.rs, #187; edit mode only): BF_EDITOR_EDIT=<s>,<edit>
 ///    [,<values>][;...] (an edit as its key or button does it: select, move, moveto, nudge, drop, turn,
 ///    turnto, copy, paste, duplicate, delete, undo, redo, snap, look; their values in that module's
@@ -1065,6 +1071,19 @@ fn read_hooks(map: usize) -> Vec<(f32, Hook)> {
         };
         add(num(&e, 0), set.map(Hook::EditorGrid));
     }
+    // (#618: `on` / `off`, or nothing to flip it)
+    for e in entries("BF_EDITOR_INVINCIBLE") {
+        let set = match e.get(1).map(|x| x.to_ascii_lowercase()).as_deref() {
+            None | Some("") | Some("toggle") => Some(None),
+            Some("on" | "1") => Some(Some(true)),
+            Some("off" | "0") => Some(Some(false)),
+            Some(x) => {
+                println!("test tools: BF_EDITOR_INVINCIBLE: {x}? (on, off, or nothing to flip it)");
+                None
+            }
+        };
+        add(num(&e, 0), set.map(Hook::Invincible));
+    }
     for e in entries("BF_EDITOR_THUMBS") {
         let category = e.get(2).filter(|c| !c.is_empty()).cloned();
         add(num(&e, 0), e.get(1).filter(|d| !d.is_empty()).map(|d| Hook::EditorThumbs { dir: d.clone(), category }));
@@ -1105,7 +1124,7 @@ pub(super) fn run_script(player: Res<Player>, mut script: ResMut<Script>) {
 /// `bracketleft` (or `[`, the gallery's key, #397), `enter`, `delete`, `up`, `down`, `pageup`,
 /// `pagedown`, `left`, `right`, `esc`, `space`, `backspace` or `shift` (the music menu's
 /// Shift+Enter, #398: two entries at the same time press both together) or `backslash` (the scenery
-/// tool's key in play, #268): the ones the tools' menus read. (`semicolon` and not `;`: the hooks' entries are separated by that.)
+/// tool's key in play, #268) or `f6` (the squad's invincibility switch, #618): the ones the tools' menus read. (`semicolon` and not `;`: the hooks' entries are separated by that.)
 fn key_named(s: &str) -> Option<KeyCode> {
     use KeyCode::*;
     let letters = [KeyA, KeyB, KeyC, KeyD, KeyE, KeyF, KeyG, KeyH, KeyI, KeyJ, KeyK, KeyL, KeyM, KeyN, KeyO, KeyP, KeyQ, KeyR, KeyS, KeyT, KeyU, KeyV, KeyW,
@@ -1130,6 +1149,7 @@ fn key_named(s: &str) -> Option<KeyCode> {
             "backspace" => Some(Backspace),
             "shift" => Some(ShiftLeft),
             "backslash" => Some(Backslash),
+            "f6" => Some(F6),
             _ => None,
         },
     }

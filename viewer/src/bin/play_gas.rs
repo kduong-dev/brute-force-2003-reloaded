@@ -145,7 +145,7 @@ fn poison(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squad>,
                     // (each frame's share a hit through the handler all the same: its hurt line,
                     // FUN_00125ad0, the gas cough 0feee721 or the thrower's own or a friend's)
                     chatter::hurt_line(u, chatter::Cause::hit(&hit), amount);
-                    u.health -= amount;
+                    u.lose_health(amount);
                 }
                 match c.victims.iter_mut().find(|v| v.0 == u.who()) {
                     Some(v) => { v.2 = now; v.3 += amount; }

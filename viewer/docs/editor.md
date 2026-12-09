@@ -59,7 +59,7 @@ command line needed:
 | wheel over the browser's list or its scroll bar | scrolls the list, 3 lines a notch (a touchpad: a line for each 20 px it scrolls); the grid (#521) a line of pictures a notch (a touchpad: a line for each 108 px); over the rest of the screen, nothing; over the gallery's picture panel, its pages |
 | the mouse pointer | where the tools act: the ray through it places, spawns and picks, and the menus' see-through copies follow it. With no pointer (the cursor off the window, or `BF_BACKGROUND`) the crosshair's place, marked with a small white cross; while looking, the cross stands where the pointer was; while it's over the screen the world's pointer holds where it last was |
 | left click in the world | the open menu's click at the pointer (place, spawn, pick). With the squad, sky, music or level menu open, nothing (#520: their rows are clicked in the browser). With the selection open or no menu open: selects what's under the pointer, outlined white as the pointer passes over it (with none open the click opens the selection, #187: "The selection", below) |
-| left click on the screen | a toolbar entry opens its tool (the open one again closes it), Play is F5, Help is H; a row picks it (in the grid, a picture: #521); a category's heading folds or opens it; the count line's List or Grid shows the tool's rows as a list or as a grid of pictures; the scroll bar scrolls (click or drag); a button is its option; the search box takes the keyboard. On the gallery's picture panel, nothing. Never a click in the world |
+| left click on the screen | a toolbar entry opens its tool (the open one again closes it), Invincible is F6 (lit while on), Play is F5, Help is H; a row picks it (in the grid, a picture: #521); a category's heading folds or opens it; the count line's List or Grid shows the tool's rows as a list or as a grid of pictures; the scroll bar scrolls (click or drag); a button is its option; the search box takes the keyboard. On the gallery's picture panel, nothing. Never a click in the world |
 | `/` | the open tool's search box takes the keyboard (as a click on it): every other key reader sees nothing until Enter (picks the first match; with nothing typed it only leaves the box), Esc (leaves the box) or a click elsewhere |
 | Up / Down, Page Up / Down | the open tool's pick, in the browser's order (Page: the next or previous category's first row; a folded category opens as the pick comes into it). With the selection open, they move the thing selected instead (#187) |
 | P O N T Y U L [ V | the tools (the registry, below): scenery, objects, NPCs, squad (#302: its slots, or a whole predefined squad (#339), which the next play makes), sky, music, level, gallery, select (#187: edit mode's only, V is the skill's in play). The key again or Esc closes the menu. In play (the test map's play mode) P is the first-person view's instead ([first-person.md](play/first-person.md), #268) and the scenery menu opens on `\` there |
@@ -67,6 +67,7 @@ command line needed:
 | J / ; / ' / Delete | on the NPC under the pointer: team, fight or dummy, follow the leader or stay (#364: the apostrophe; a follower stands in edit mode, whose stand-in leads nobody, and follows again once play starts), remove (Shift+Delete: all). With a turret picked in the object menu J is the next turret's team instead (#538, "Turrets", below) and leaves the NPC alone |
 | Home | put back the pickups taken in play (the test map's grid and the ones the object tool put down, each where it was; `BF_TEST_RESET_PICKUPS`, [testtools.md](testtools.md) "Putting pickups back") |
 | F5 | play from the pointer (Shift+F5: from the map's start) |
+| F6 | the squad takes no damage, on or off (#618, "Invincibility", below; in play too) |
 | H | hide or show the help |
 | Esc | closes the open menu, and nothing else |
 | Backspace | twice within 2 s: leave for the front end (the map isn't kept; opened from the menu's EDITOR: the main menu on EDITOR). In play too, in a test session; the first press says so |
@@ -90,11 +91,15 @@ screen pixels (the product owner's choice), so the small fonts draw texel for te
 tools' panels at the right are as before: the screen is edit mode's.
 
 * **The toolbar** across the top: the registry's tools (Scenery, Objects, NPCs, Squad, Sky, Music,
-  Level, Gallery), then Play (F5) and Help at the right. A click opens a tool as its key does, the
-  open one is lit. Between the tools and Play: what's placed on the map ("1 placed: 0 scenery, 1
-  object, 0 NPCs", `Placements::summary`), in sight with or without the help; with the pointer over
-  an entry, its key and what it's for in that place instead (a tool's after the tools, Play's and
-  Help's against Play), so the tip never covers the browser. Under it a thin line: the footer bar
+  Level, Gallery), then Invincible (F6, #618: "Invincibility" below), Play (F5) and Help at the right. A
+  click opens a tool as its key does, the open one is lit. Between the tools and Invincible: what's
+  placed on the map ("1 placed: 0 scenery, 1 object, 0 NPCs", `Placements::summary`), in sight with or
+  without the help; with the pointer over an entry, its key and what it's for in that place instead (a
+  tool's after the tools, the right group's against it), so the tip never covers the browser.
+  Invincible is left off the bar where the middle would have under 260 px with it (`MIDDLE_MIN`: a
+  window under about 1,090 px wide, the 640 px minimum included, where its box would otherwise cover
+  Level and Gallery; #618's review): F6 and the help line still work. Where even the bar without it doesn't fit (the 640 px minimum, with #187's select tool the ninth),
+  the room each side of a word shrinks from 10 px to 7 at 640 (`MIN_ENTRY_PAD`, 4, at the least), so no entry overlaps another. Under it a thin line: the footer bar
   h_f6eb1bbb's inked texels (its columns 0-448, rows 4-12) stretched across the window.
 * **The browser** on the left, for the open tool: its name, a search box, how many rows match,
   the list, a note of the tool's state, and its options as buttons. The rows are under their
@@ -171,6 +176,56 @@ tools' panels at the right are as before: the screen is edit mode's.
 In play (after F5) everything is as on the test map ([play.md](play.md)): the squad, the follow
 camera, the HUD and the controls panel (H), and the tools' menus at the crosshair as before. F5
 goes back to editing.
+
+## Invincibility (#618)
+
+An invincibility switch for the squad, so a map can be play-tested without the squad dying
+(`src/bin/play_invincible.rs`). **The demo's own**: the game has no map editor and no god mode, so nothing
+about it is from the game's data; the key, the button and the hook are the product owner's request.
+
+* **The switch**: F6, the toolbar's "Invincible (F6)" button (between the tools and Play; lit while it's
+  on, its hover tip says which way it is) or the hook `BF_EDITOR_INVINCIBLE` (below). **Off by default**,
+  in every test session (`--edit`, `--test`, the front end's EDITOR), in edit mode and in play. F6 is the key
+  beside F5: every letter is read by the game's controls or the editor's tools, and the editor's other keys
+  are `[`, `\`, `/`, `;`, `'` and the arrows. The editor's help shows it ("F6: the squad takes no damage
+  (off)"), and a switch says so on the status line: "Squad invincible: on" (the editor's status bar in edit
+  mode, the HUD's message line in play) and in `BF_COMBAT_LOG` / `BF_TOOLS_LOG` ("t 0.33: squad invincible: on").
+* **What it does**: a member of the squad (`Player::in_squad`: the controlled character and the others,
+  whatever their type) loses no hit points to a hit, a blast, a fall, a liquid, a burning area, a gas cloud,
+  a damage plate or the test map's instant kill. Everything else about the hit goes on: the blood and its
+  decals, the hurt line, the hit reaction and the dodge, the blast's push, the red tint, the effects. The
+  squad's HP bar stays where it was. **Placed NPCs and turrets are not the squad** (`npc` set, or no
+  `Player`) and take damage as before, so a hostile turret still fires at the squad and the squad still
+  kills it.
+* **Where it's held**: not at each cause. Every hit, blast, fall, liquid and trigger goes through
+  `take_hit` (play.rs, by `hurt` and `burn`), and the three places that take a part of a tick off without
+  killing (a damage plate, an area's tick, a gas cloud's tick) did `health -= amount` by hand; all four now
+  call `Player::lose_health`, which asks `invincible::protects`: the one place a hit point is lost. A hit's
+  bio build-up (type-3 damage) still counts; with the hit points kept nobody dies of it.
+* **Its schedule**: the key and hook are read by one system in a schedule of its own after `Update` and before
+  `PostUpdate` (`InvincibleUpdate`, as the selection's `SelectUpdate`): a system added to `Update` re-sorted the
+  whole schedule (the first build, with `switch` in `Update` and a `SystemSet` on `screen_input` to order it, moved 299 of
+  318 systems, and the meshes' draw order with them: 15 of 123 `vis.hash` lines different from main's on sdm_e34 with the
+  editor off; the reviewer's measure), and a system in `OnEnter(Menu)` could do the same (not measured), so the session's end is
+  a call from `leave_for_menu`. The status line shows a frame after the press. `BF_SCHEDULE_DUMP=1` of this build
+  against main's differs by the new schedule alone.
+* **What it doesn't stop**: a deliberate kill of the squad's own. X on the test map (a character's own
+  suicide, [play/test-map.md](play/test-map.md)), `BF_TEST_SUICIDE` and `BF_TEST_DIE` go through
+  `invincible::deliberately`, which sets the switch aside for the one hit, so the death, the death camera,
+  the hand-over and #615's respawn can still be tested with it on (the squad then comes back as ever, and
+  the switch is still on). K's instant kill of a squad member by the player's shot is not one: it's held.
+* **How long**: the flag is a process-wide static (as `script::in_cutscene` is), so F5's fresh squad
+  (`fresh_squad`, made new each time) and the campaign respawn of a test session (#615, play_testsquad.rs
+  `respawn`, the same `fresh_squad`) are covered as the squad before them was; nothing is copied over. It
+  stays through a level switch (L) and every F5, and **ends with the editor session**: the front end
+  opening switches it off (`end_session`, called from `leave_for_menu`, so `--edit` and `--test` sessions end it too) ("squad invincible: off (the editor session ended)" in
+  `BF_TOOLS_LOG`), and nothing outside a test session can switch it on (the key and the hook are gated on
+  `testtools::active`). Out of the editor the flag is never set, and `lose_health` is the old subtraction.
+* **Hook**: `BF_EDITOR_INVINCIBLE=<s>[,on|off][;...]` sets the switch at sim time `s` (the controlled
+  character's clock, which edit mode carries on), or flips it with no second word; `0,on` is invincible from
+  the start. Forms: the second word may be `on`, `1`, `off`, `0` or `toggle` (any case; nothing flips it); a
+  `=1` alone means "flip at 1 s", not "on", and a value with no time (`=on`) is dropped without a line, as every hook's is; an unknown second word is dropped with one. Unlike the
+  other `BF_EDITOR_*` hooks it works in play too. `BF_TEST_KEYS=<s>,f6` presses the key.
 
 ## Thumbnails and the grid (#521)
 
@@ -826,6 +881,7 @@ hooks (`BF_TEST_ON_MAP`, [testtools.md](testtools.md)).
 | `BF_TEST_POINTER=<s>,<x>,<y>` | the edit mode's pointer at that place of the window (0..1 across and down from the top left), as if the mouse were there |
 | `BF_TEST_FREECAM=<s>,<x>,<y>,<z>,<yaw>,<pitch>` | in edit mode: the edit camera put there (without a pose: nothing) |
 | `BF_TEST_FLY=...`, `BF_TEST_HELP`, `BF_TEST_TOOL_CLOSE` | fly the edit camera; H (the editor's help); Esc (a menu closes) |
+| `BF_EDITOR_INVINCIBLE=<s>[,on\|off\|1\|0\|toggle][;...]` | the squad's invincibility switch (#618, demo-own; `=1` alone is "flip at 1 s", not "on"; "Invincibility" above): set, or flipped with no second word, at `s`; in edit mode and in play. `0,on` is invincible from the start. The status line says "Squad invincible: on", `BF_COMBAT_LOG` / `BF_TOOLS_LOG` print it |
 | `BF_EDITOR_TOOL=<s>,<tool>[;...]` | the screen's toolbar (#520): a click on that tool's entry if it isn't open (`scenery`, `objects`, `npcs`, `squad`, `sky`, `music`, `level`, `gallery`, `select`, any case, a plural's s optional; open already: a line says so), sound and all; `none`: on the open tool's entry, which closes it |
 | `BF_EDITOR_SEARCH=<s>,<text>` | the open tool's search box holds that text (no keys needed; nothing after the comma clears it) |
 | `BF_EDITOR_ROW=<s>,<n>` | a click on the n-th row (from 0) of the open tool's list as the search leaves it, in the browser's order, once the list is in: all of it (`ToolList::partial`: the sky's and the music's lists wait for the levels' scan) |
@@ -842,7 +898,8 @@ hooks (`BF_TEST_ON_MAP`, [testtools.md](testtools.md)).
 | `BF_THUMB_FAIL=<archive>[,<archive>...]` | those scenery archives' reads fail (any case), to try a piece whose archive can't be read: its rows show the cross, and a `BF_EDITOR_THUMBS` dump still ends |
 | `BF_TOOLS_LOG=1` | each switch (who leaves and comes, where, the edit camera) with every placement and where it is now, each placement as it's added and as it changes; each turret made from a placement (#538: its type, team, hit points, object and breakable numbers, collision and wreck, "Turrets" above; `BF_TURRET_LOG` too); each `BF_EDITOR_*` step and what it did ("t 2.53: editor screen: row 5 of 140 shown: Confed Marine (m01_a)", "button 0 (Team: enemy (J)) pressed", "pickups folded", "a click on the gallery's pictures: nothing there"); the selection's edits and what each did with the history's depth ("t 2.07: selection: Moved Radiation barrel: 11.00, -1.05, 18.00 turned 0 deg (undo 5 / redo 0)"), the steps it takes from the tools ("selection: step 2: placing 2 (object Supply crate ...)") and its rows' count by category each time what's on the map changes ("selection: 226 rows: level: breakables 38, level: scenery and objects 188") |
 
-The `BF_EDITOR_*` hooks are edit mode's: in play each is ignored with a line. `BF_TEST_KEYS`
+The `BF_EDITOR_*` hooks are edit mode's: in play each is ignored with a line, but `BF_EDITOR_INVINCIBLE`,
+which works in play too. `BF_TEST_KEYS`
 ([testtools/test-hooks.md](testtools/test-hooks.md)) presses the keys the screen reads after the
 tools' hooks: `up`, `down`, `pageup`, `pagedown` move its pick.
 
@@ -1480,3 +1537,49 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     scenery's archive is read off the main thread), and the other 203 are the same. After the review's fixes and
     the merge of main's e19fecd (#554, #619), against main's e19fecd: the tutorial (150 frames), sdm_e34 as a
     test session (240) and the flat floor in a fight (240): 0 of every run's pictures differ.
+* **Invincibility** (#618; `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none BF_COMBAT_LOG=1`, the slot-3 build; hit points are
+  read from `BF_COMBAT_LOG`'s lines, the frames looked at):
+  * a hostile turret (`--edit BF_TEST_FULL_SQUAD=1 BF_TEST_FREECAM=0.3,4.5,10,40,0,-30 BF_TEST_POINTER=0.3,0.5,0.65
+    BF_TEST_PLACE="0.5,Human turret (e05),4.5,12,0,0,enemy" BF_TEST_PLAY=3`, 170 frames): off, Hawk's hits take him
+    "57.0, 47.8, 45.0, ... 13.0 hp" (19 hits); with `BF_EDITOR_INVINCIBLE=0,on` its 18 hits (the run differs a little: the squad lives and fights differently) all read "-> 65.0 hp"
+    (his full health), the hit reactions and blood drawn as before (the squad then kills the turret, its blast in the
+    frames), the toolbar's button lit; with two hostile Shrike soldiers (fight) as well, the Shrikes' hits still count
+    (placed NPCs are hurt as before) and Hawk's 15 read 65.0;
+  * a fall, a blast, fire and gas (`--test BF_MAP=sdm_e34 BF_TEST_FULL_SQUAD=1 BF_TEST_GOTO=0,8,0,7.9`): `BF_TEST_FALL=30`:
+    Tex's "hit tex for 100.0 -> 15.0 hp" off, "-> 115.0 hp" on; `BF_TEST_GRENADE_TYPE=Frag BF_TEST_DROP=1.0` at his feet:
+    "Frag blast at 1.0 m: tex takes 21.0 -> 94.0 / 115" off, "-> 115.0 / 115" on; Molotov (the burning area's ticks
+    of 4.36, "-> 25.6 / 115" at 2.0 s off, "-> 115.0 / 115" on); Gas (`BF_GRENADE_LOG=1`: "tex poisoned from +0.13 to
+    +4.00 s: 115.7 HP (29.9 HP/s), health 0.0 / 115" off, a cloud that lasts to +5.60 s and "health 115.0 / 115" on);
+  * F5 both ways (`--edit ... BF_TEST_PLACE="0.5,Human turret (e05),4.5,13,0,0,enemy;8.6,Human turret (e05),4.5,13,0,0,enemy"
+    BF_TEST_PLAY="3;10" BF_TEST_EDIT=8 BF_EDITOR_INVINCIBLE=0,on`, 330 frames): the squad of the first play (3.13 s) and the
+    fresh one of the second (10.13 s) both take the turret's hits at "-> 65.0 hp"; the respawn of #615 makes its squad
+    through the same `fresh_squad` and the flag isn't the squad's, so it isn't separately run (killing the squad takes
+    the switch off);
+  * the key and the button (`--edit BF_TEST_KEYS="0.3,f6" BF_EDITOR_CLICK="0.8,1080,10;1.3,1080,10"`, 60 frames): "t 0.33:
+    squad invincible: on", the button's click at 0.80 "off" and at 1.33 "on", the button lit while on and the status
+    bar saying "Squad invincible: on" / "off" for 2 s, the hover tip "F6 the squad takes no damage (now on); effects
+    still play";
+  * the end: the front end's EDITOR with F6 at 3.0 s and Backspace twice at 6.0 s ("squad invincible: on", then "map editor:
+    left for the front end" and "squad invincible: off (the editor session ended)");
+  * outside the editor: `BF_MAP=sdm_e34 BF_TEST_GOTO=0,8,0,7.9 BF_TEST_FALL=20 BF_TEST_GRENADE_TYPE=Frag BF_TEST_DROP=3.0`,
+    with and without `--test`, 120 frames each, main's cc8d081 build and this one: `tools/capture_diff.py frames` 0 of 120
+    differ both times, the same two "hit" lines. Edit mode's frames differ from main's by the toolbar's new button and the
+    help's F6 line only;
+  * the review's fixes (slot-2 build): the toolbar at `BF_WINDOW_SIZE=640x480` has no Invincible box (Level and Gallery clear,
+    Play and Help at the right margin) and at 1280x720 is as before, F6 working at both ("squad invincible: on");
+    `the_invincible_button_gives_way_on_a_narrow_bar` checks 640 to 1920 px for overlaps and hits; with
+    `BF_EDITOR_INVINCIBLE=0,on`, `BF_TEST_SUICIDE=1`, `BF_TEST_DIE=1` and X (`BF_TEST_KEYS="1.0,x"`) each log "hit tex for 115.0 -> 0.0 hp"
+    (they kill), and the e34 fall of 100 still reads "-> 115.0 hp";
+  * after merging main (#187's select tool, a ninth tool on the bar): the 640 px bar overlapped even without Invincible (Select ran
+    into Play), so the word padding now shrinks to fit (7 px at 640); the narrow-bar test (640 to 1920 px) passes, the crops at 640x480
+    and 1280x720 show every entry clear with F6 toggling at both ("squad invincible: on");
+  * the schedule (`BF_MAP=sdm_e34 BF_TEST_GOTO=0,0,0,-20 BF_TEST_FIRE=1 BF_STATE_LOG=1 BF_SCHEDULE_DUMP=1`, 100 frames, main's e68eb75
+    against this build): every schedule's systems are main's, in order, `Update`'s 318 included; the one addition is
+    `InvincibleUpdate` with `switch`; `capture_diff.py state` exits 0 with the 123 lines the same but the entity ids, and `frames`
+    gives 0 of 100 pictures different. (The first build had `switch` in `Update` and a `SystemSet` on `screen_input`: 299 of 318
+    moved, the reviewer's count. With `switch` already in its own schedule, the set alone still left 270 of `Update`'s positions
+    different in my dump: an `in_set` on an existing system re-sorts `Update` by itself. Both gone.) F6, the button and `BF_EDITOR_INVINCIBLE` toggle as before, the fall on sdm_e34 with
+    the switch on reads "-> 115.0 hp", X kills ("115.0 -> 0.0 hp"), and the session's end prints in the EDITOR run and in `--edit`
+    (Backspace twice);
+  * `cargo test`: 928 tests in the bin (the new one: the rule, and `lose_health` with the switch off; the toolbar's layout
+    test counts the new entry).
