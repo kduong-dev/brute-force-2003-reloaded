@@ -423,7 +423,9 @@ the key asks for the switch (`edit_input`) and the state's change makes it (`to_
     level's squad spawns, each member dressed with its spawn's loadout and `<ai>`, the roster's
     slots, at the level's start, its leader the character who led), not where each died (a squad
     that died in lava or after a fall would respawn into it again). The dead bodies go, the
-    reserve is stocked and the death camera starts anew, as at F5. The placements (scenery,
+    reserve is stocked and the death camera starts anew, as at F5; the squad's carried items reset
+    with it (medkits and items picked up are restocked from the level's start, as at F5, not kept
+    as the test map's respawn keeps them). The placements (scenery,
     objects, turrets, NPCs) aren't touched and F5 still reaches edit mode. "Respawned" shows. A
     campaign level only (`Campaign::in_mission`); a deathmatch level a test session loads keeps its
     own rules, and the flat test map's lone death is as before (the player alone, where it stood).
