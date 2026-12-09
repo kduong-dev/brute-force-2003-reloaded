@@ -75,7 +75,10 @@
 //!    first), a click on a row gives the NPC that gun in place of the one in its hand (its clip full, in
 //!    its hand at once; `Things::give`) and goes back to the things, Back goes back with no change. The
 //!    NPC's listing keeps the gun (`Thing::Npc::weapon`), so a copy or an undone deletion holds it, and
-//!    the change is a step (`Step::Weapon`): Ctrl+Z puts the old gun back, Ctrl+Y the new again. A squad
+//!    the change is a step (`Step::Weapon`): Ctrl+Z puts the old gun back, Ctrl+Y the new again. A give
+//!    that can't go in (a dead NPC; a gun the data lacks, with no clip or whose model doesn't load; a
+//!    type's own the NPC hasn't: play_gun_choice.rs `can_give`) is said on the status bar and leaves no
+//!    listing and no step; one that waits for the NPC's weapon switch to end is made when it has. A squad
 //!    member isn't on the map in edit mode (play_editor.rs `bench`), so the squad tool gives a slot its gun.
 //!  - **What can't be edited yet** (`Things::locked`): a placed piece of scenery (its collision has no
 //!    object number for #553's moves, `Arena::place`; #622), a placed turret or stand (as a level's;
@@ -781,14 +784,18 @@ impl Things<'_, '_> {
 
     /// NPC `key` given gun `gun` (#629; None: its type's own): its listing keeps it (an undo of its deletion
     /// or a copy holds it) and play_gun_choice.rs `give_guns` puts it in its hand this frame, after the
-    /// selection's. Not a dead NPC's (its gun is dropped).
-    fn give(&mut self, key: Key, gun: Option<u32>) -> Result<(), String> {
+    /// selection's (or, if it's in the middle of a weapon switch, when that's done). Not a dead NPC's (its
+    /// gun is dropped). The give is asked of `can_give` first, and nothing is kept (the listing, so no
+    /// history step either: the caller's) unless it passes: the gun a hook names can lack a model that
+    /// loads or a clip, and the selection can't wait for the give itself, which is made later in the frame.
+    fn give(&mut self, key: Key, gun: Option<u32>, game: &Game) -> Result<(), String> {
         let Key::Placed(id) = key else { return Err("only an NPC holds one".into()) };
         let i = self.npc(id).ok_or("it's gone")?;
         let n = self.squad.0[i].npc.map(|n| n.id).ok_or("it's no NPC")?;
         if let Some(why) = self.gun_refusal(key) {
             return Err(why.into());
         }
+        super::gun_choice::can_give(game, &self.squad.0[i], gun)?;
         self.placements.set_gun(n, gun);
         self.guns.give(super::gun_choice::Holder::Npc(n), gun);
         Ok(())
@@ -1611,7 +1618,7 @@ fn apply(op: Op, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
             }
         }
         Op::Undo(_) | Op::Redo(_) => {
-            let (done, verb, none) = if matches!(op, Op::Undo(_)) { (undo(sel, things), "Undid", "Nothing to undo") } else { (redo(sel, things), "Redid", "Nothing to redo") };
+            let (done, verb, none) = if matches!(op, Op::Undo(_)) { (undo(sel, things, cx.game), "Undid", "Nothing to undo") } else { (redo(sel, things, cx.game), "Redid", "Nothing to redo") };
             match done {
                 Some((Ok(word), left)) => {
                     after_step(sel, things, cx, left);
@@ -1817,7 +1824,8 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
                 cx.say(format!("{name} holds {label} already"));
                 return;
             }
-            match things.give(k, to) {
+            // (a step only for a give that was accepted: a gun that can't go in leaves no step and no listing)
+            match things.give(k, to, cx.game) {
                 Ok(()) => {
                     sel.history.push(Step::Weapon { key: k, from: was, to });
                     cx.say(format!("Gave {name} {label} ({})", sel.history.depth()));
@@ -1850,7 +1858,7 @@ type Undone = (Result<&'static str, String>, Option<Key>);
 /// The last step undone: a move put back, a deletion undone (a placed thing made again by its tool
 /// under its number, a level object put back), a placing taken off (its listing kept for the redo).
 /// None with nothing to undo.
-fn undo(sel: &mut Selection, things: &mut Things) -> Option<Undone> {
+fn undo(sel: &mut Selection, things: &mut Things, game: &Game) -> Option<Undone> {
     let at = sel.history.at.checked_sub(1)?;
     sel.history.at = at;
     let step = &mut sel.history.steps[at];
@@ -1866,7 +1874,7 @@ fn undo(sel: &mut Selection, things: &mut Things) -> Option<Undone> {
         }
         Step::Remove { .. } => (Err("nothing to make it again from".to_string()), None),
         Step::Add { key, record } => (things.delete(*key).map(|(r, _)| *record = r), None),
-        Step::Weapon { key, from, .. } => (things.give(*key, *from), Some(*key)),
+        Step::Weapon { key, from, .. } => (things.give(*key, *from, game), Some(*key)),
     };
     if let (Step::Add { key, .. }, Ok(())) = (step, &done) {
         if sel.picked == Some(*key) {
@@ -1878,7 +1886,7 @@ fn undo(sel: &mut Selection, things: &mut Things) -> Option<Undone> {
 
 /// The next step done again: a move made again, a deletion again, a placing made again (by its tool,
 /// under its number, from the listing its undo kept). None with nothing to redo.
-fn redo(sel: &mut Selection, things: &mut Things) -> Option<Undone> {
+fn redo(sel: &mut Selection, things: &mut Things, game: &Game) -> Option<Undone> {
     let step = sel.history.steps.get_mut(sel.history.at)?;
     sel.history.at += 1;
     let word = step.word();
@@ -1894,7 +1902,7 @@ fn redo(sel: &mut Selection, things: &mut Things) -> Option<Undone> {
             }
             None => (Err("it was never taken off".to_string()), None),
         },
-        Step::Weapon { key, to, .. } => (things.give(*key, *to), Some(*key)),
+        Step::Weapon { key, to, .. } => (things.give(*key, *to, game), Some(*key)),
     };
     if let (Step::Remove { key, .. }, Ok(())) = (step, &done) {
         if sel.picked == Some(*key) {

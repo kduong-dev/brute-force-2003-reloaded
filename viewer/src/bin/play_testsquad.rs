@@ -765,9 +765,10 @@ fn squad_menu(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, scroll: R
         _ => {}
     }
     if open && rows > 0 {
-        // (with the gun list open Up, Down, Enter and the arrows are the list's)
+        // (with the gun list open Up, Down, Enter, the arrows, the wheel and Delete are the list's or
+        // nobody's: they'd act on the squad list behind it)
         let step = |k: KeyCode| (!gun_list && keys.just_pressed(k)) as i32;
-        let wheel = if scroll.delta.y < 0.0 { 1 } else if scroll.delta.y > 0.0 { -1 } else { 0 };
+        let wheel = if gun_list { 0 } else if scroll.delta.y < 0.0 { 1 } else if scroll.delta.y > 0.0 { -1 } else { 0 };
         let d = step(KeyCode::ArrowDown) - step(KeyCode::ArrowUp) + wheel + ROWS as i32 * (step(KeyCode::PageDown) - step(KeyCode::PageUp));
         let at = (position(menu.pick, squads.len()).min(rows - 1) as i32 + d).rem_euclid(rows as i32) as usize;
         menu.pick = row(at, squads.len());
@@ -779,8 +780,9 @@ fn squad_menu(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, scroll: R
                 Row::Type(i) => Ask::Slot(menu.slot, Some(types[i].1)),
             });
         }
-        // (Delete empties the slot picked, whatever row is)
-        if keys.just_pressed(KeyCode::Delete) {
+        // (Delete empties the slot picked, whatever row is; not with the gun list open: it would empty the
+        // slot the list is choosing a gun for)
+        if !gun_list && keys.just_pressed(KeyCode::Delete) {
             asks.push(Ask::Slot(menu.slot, None));
         }
     }

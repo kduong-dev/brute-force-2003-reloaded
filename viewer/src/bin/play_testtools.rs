@@ -1646,19 +1646,22 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         // the crosshair's then)
         acts.extend(npc_keys_outside_menu(&keys, tools.turret_pick));
     }
-    if keys.just_pressed(KeyCode::Delete) && matches!(tools.panel, Panel::None | Panel::Npcs) {
+    // (not with the gun list open: Delete there would take the NPC under the pointer off the map)
+    if keys.just_pressed(KeyCode::Delete) && !gun_list && matches!(tools.panel, Panel::None | Panel::Npcs) {
         acts.push(Hook::Remove(if shift { Pick::All } else { Pick::Aim }));
     }
     for hook in &script.now {
         match hook {
             Hook::Npc { character, team, fight, frozen, follow, at, weapon } => {
-                // (a gun the data lacks: the NPC is spawned with its own, saying so)
-                let gun = weapon.as_ref().and_then(|w| match super::gun_choice::weapon_named(&game.0.weapons, w) {
-                    Ok(g) => g,
-                    Err(why) => {
-                        println!("test tools: BF_TEST_NPC: {why}: spawned with its own");
-                        None
-                    }
+                // (a gun the data lacks, with no clip (a grenade) or whose model doesn't load: the NPC is
+                // spawned with its own, saying so)
+                let gun = weapon.as_ref().and_then(|w| {
+                    super::gun_choice::weapon_named(&game.0.weapons, w)
+                        .and_then(|g| g.map_or(Ok(None), |k| super::gun_choice::gun_usable(&game.0, k).map(|()| Some(k))))
+                        .unwrap_or_else(|why| {
+                            println!("test tools: BF_TEST_NPC: {why}: spawned with its own");
+                            None
+                        })
                 });
                 let spawn = |kind: u32, placed: Option<bf_viewer::bf::character_type::Placement>| Spawn { kind, team: *team, fight: *fight, follow: *follow, frozen: *frozen,
                                                                                               at: *at, placed, again: None, gun };
@@ -1802,7 +1805,14 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             Hook::Gun(p, name) => {
                 let list = picked(&squad, p, aimed);
                 if list.is_empty() {
-                    status.message = Some(("No NPC under the crosshair".into(), MESSAGE_TIME));
+                    // (the console says so too, as the hook's docs promise: a `who` nobody answers to)
+                    let nobody = match p {
+                        Pick::Nth(n) => format!("No NPC {n} on the map"),
+                        Pick::Aim => "No NPC under the crosshair".to_string(),
+                        Pick::All => "No NPC on the map".to_string(),
+                    };
+                    println!("test tools: BF_TEST_NPC_WEAPON: {nobody}: {name} not given");
+                    status.message = Some((nobody, MESSAGE_TIME));
                 }
                 match super::gun_choice::weapon_named(&game.0.weapons, &name) {
                     Ok(gun) => {

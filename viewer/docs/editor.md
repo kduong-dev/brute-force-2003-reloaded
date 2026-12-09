@@ -363,8 +363,9 @@ demo's.
 The product owner's widening of #521 (`src/bin/play_npc_ghost.rs`). With the NPC tool open in edit
 mode, the type picked stands under the pointer as a see-through copy in the object and scenery copies'
 look (alpha 0.6, a faint blue glow, no shadow: `testtools::ghost_material`), in its idle pose with its
-first gun in hand (`standing`, which the type's thumbnail shares), facing the way a click will spawn
-it:
+first gun in hand (`standing`, which the type's thumbnail shares; the gun the tool's "Gun" button has
+chosen for the next NPCs, #629, takes the first slot, in its class's stance, and the copy is made again
+when the choice changes), facing the way a click will spawn it:
 
 * **Where**: the ground point under the pointer (`ground_point` of its ray, the spot the click
   spawns at), its model raised as a new character's is (its root `GROUND` above the ground, the soles
@@ -722,16 +723,28 @@ editor, so the keys, the look and the steps are the demo's.
   (Esc closes the tool, the list with it), and the note says whose gun it is and what it holds. The gun
   **replaces the one in the NPC's hand** (a character with none gets its first slot), its clip full, and is
   in its hand at once: the gun is built as a pickup's grab builds one (`put_gun`: FUN_0014ce00 makes the gun
-  in the slot, FUN_0014d020 puts it in the hand, FUN_0022daf0 starts its clip full; its muzzle flash, hold
-  and stow places and stance by the type's pickup mode), so what follows is that gun's data: its shots,
+  in the slot, FUN_0014d020 puts it in the hand; FUN_0022daf0 loads a grabbed gun's clip from the reserve
+  and clears its burst counter, which the demo does too, but it makes the clip full with nothing taken from
+  the reserve: the ticket's "ammo full", the demo's choice; the recharge, accuracy and fire cooldown start
+  afresh as a new weapon object's do, FUN_0014ce00 / `FireState::new_gun`; its muzzle flash, hold and stow
+  places and stance by the type's pickup mode), so what follows is that gun's data: its shots,
   sound, muzzle effect, casings, rate and bursts, its reach and spread for the AI's aim and its clip for
   the reload (an NPC reloads from an endless reserve as it always has). "The type's own" gives back the
   gun its placement or its type gave it. A dead NPC isn't given one, and a thing that is no NPC says so
   ("Supply crate is no NPC: select one to give it a weapon").
+  * **A give that can't go in leaves nothing behind**: the status bar says why and there is no history step
+    and no listing change (`can_give`, asked before either is written: a dead NPC; a gun the data lacks, with
+    no clip (a grenade, a natural weapon, a prop: the lists don't offer them, and `BF_EDITOR_EDIT=<s>,weapon,Frag`
+    says "Frag isn't a hand gun") or whose model doesn't load; a "type's own" the NPC has no gun of in its
+    slot). An NPC in the middle of a weapon switch or a weapon pickup's clip (`Player::switching`,
+    `Player::gun_use`) is given the gun when that's done, a frame at a time (`give_guns`): the switch's
+    grab would otherwise put the other slot's gun in its hand over the new one, and the switch clips are
+    read per gun held.
   * The NPC's listing keeps it (`Thing::Npc::weapon`; the placements' log says "gun h_0629d0df"), so a
     copy, a paste, a duplicate and an undone deletion hold it. It's a history step (`Step::Weapon`: a
     Ctrl+Z puts the old gun back, a Ctrl+Y the new one) and a hook: `BF_EDITOR_EDIT=<s>,weapon,<weapon>`
-    (a label in any case or a hash, as `BF_TEST_WEAPON` names one; `own` is the type's own again).
+    (a label in any case or a hash with `h_` or `H_` first, as `BF_TEST_WEAPON` names one; `own` is the
+    type's own again).
   * **The NPC tool** has the choice too, its sixth button "Gun: its own" (`BF_EDITOR_OPTION=<s>,5`): a
     row of the same list chooses the gun the next NPCs it spawns hold (`enemy::State::gun`, which
     `spawn_unit` puts in the first slot of the inventory its placement or its type gave them:
@@ -747,8 +760,10 @@ editor, so the keys, the look and the steps are the demo's.
   * **Guesses**: the hold pose. A gun goes in the hand the way the character's type holds a gun of its
     class (`stance_for`), as a pickup's does, so a type the game never armed with that class (a monster with
     a cannon) holds it as the demo's pickups do: a Filthy Mutant's arm hangs by its side with the gun in
-    its hand, where a Feral Outcast with the Minigun holds it up. No take shows either. The NPC tool's
-    see-through copy still holds the type's own first gun.
+    its hand, where a Feral Outcast with the Minigun holds it up; a gun on a model with no hand mount is
+    hidden (`weapon_fx`) and fired unseen. No take shows either. The NPC tool's see-through copy holds the
+    gun the tool has chosen (`play_npc_ghost.rs`: it's made again when the choice changes), in that gun's
+    class's stance.
 * **Undo and redo** (Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z, the panel's buttons): the last 100 steps (`History`).
   A step is a move or a turn, a deletion, a placing (a tool's click, a paste, a duplicate), a gun given to an
   NPC (#629) and an NPC taken
