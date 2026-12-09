@@ -114,8 +114,8 @@ ms_mutant2's MT_SURPRISE has prefix-type 1 with a whole clip name as its script
 
 `Placement` is a `<character-object>`: its type (object-type-name), name, transform, `<ai>`
 (alignment-type, personalities, vision, goal-id), inventory (two weapon slots, ammo and
-grenades), drops (inventory-drop), whether a player can take control of it (h_17a554bf) and
-its accuracy bonus. **Its team** (`Placement::team`, 0x10fa60): its own alignment-type
+grenades), drops (inventory-drop), its follow camera flag (h_17a554bf, `enable-follow-camera`:
+`Placement::follow_camera`; not a gate on control, #265) and its accuracy bonus. **Its team** (`Placement::team`, 0x10fa60): its own alignment-type
 (char+0x1d4), or its type's (type+0x3b0) when that's -1 (ALIGN_NONE). The teams are the ALIGN_
 enum (`TEAMS`: 0 CONFEDERATION, 1 SHRIKE, 2 NEUTRAL, 3-6 TEAM1-4, 7 PC_NO_TEAM, 8 HOSTILE,
 9 SEER_SLAVE). 30 of the 542 placements set a team other than their type's (the squad as TEAM1

@@ -108,7 +108,8 @@
     near him where the level has one (the filter looks through the followers too, so two never
     take one point, nor one a squad member holds). Its routes, steering and speeds are the
     squad's (play_routes.rs, play_avoid.rs, play_speed.rs; a type of its own, a marine or a
-    Shrike, moves by its clips' root as the tutorial's marines do, [brain.md](../brain/confed-marines.md)). It's no
+    Shrike, moves by its clips' root as the tutorial's marines do, [brain.md](../brain/confed-marines.md); once a player
+    controls one it takes its type's speeds, [ground-speed.md](../play/ground-speed.md), #265). It's no
     squad slot: it joins no formation list, so its leader is always the controlled character,
     whoever that is after a hand-over, and no order, hand-over re-order or target broadcast
     reaches it. It combines with the two behaviours above: set to fight it fires at the hostile

@@ -638,8 +638,13 @@ pub fn hand_over(old: &mut Player, squad: &mut [Player], new: usize) -> HandedOv
 /// The one control has gone to (`u`, the controlled character now): its goals popped
 /// (FUN_0008a720 -> FUN_00018150: a Toggle Ability's goal still on goes, the skill as it is), and
 /// set from MOVE_OUT to GUARD (FUN_000c8e80, after FUN_0008a720 passes control), so it holds where
-/// it's left.
+/// it's left. A joined member's brain (#265) is parked (`Player::parked`): FUN_0008a720's 0x129430
+/// sets char+0x834 bit 3 and FUN_00129530 turns the brain off, so it acts on the character no more
+/// until the player lets it go (`released`).
 pub fn taken(u: &mut Player) {
+    if let Some(b) = u.brain.take() {
+        u.parked = Some(b);
+    }
     u.command.toggle = None;
     // (its goals popped: the route goes too, play_routes.rs, and the follow's claim)
     u.router.stale = true;
@@ -658,8 +663,14 @@ pub fn taken(u: &mut Player) {
 
 /// The one control has left (`u`, an AI member now): its brain released (FUN_0008a720 ->
 /// FUN_00018230), its mode kept and its allow flags set by it again (`Command::released`): left in
-/// FOLLOW it holds fire until an event allows it (#33 take02).
+/// FOLLOW it holds fire until an event allows it (#33 take02). A joined member's brain (#265) is
+/// back on (`taken` parked it; FUN_00018230 releases it with the mode kept), so the member's
+/// brain follows again, not the squad's brainless AI, which `gate` and `update` leave a brain's
+/// member out of.
 pub fn released(u: &mut Player) {
+    if let Some(b) = u.parked.take() {
+        u.brain = Some(b);
+    }
     let was = u.command.allow;
     u.command.released();
     // (a lit bottle isn't left in the hand of a member the AI plays: the press that puts it away,
@@ -802,6 +813,24 @@ fn watch(player: Res<Player>, squad: Res<Squad>, mut last: Local<(f32, HashMap<u
 mod tests {
     use super::*;
     use brain::Command;
+
+    /// A joined member's brain is parked while a player controls it (the game turns the brain off,
+    /// FUN_00129530) and comes back when control passes on (#265); a member with none keeps none.
+    #[test]
+    fn a_joined_members_brain_is_parked_while_controlled() {
+        let mut u = Player::new(2);
+        u.joined = true;
+        u.brain = Some(brain::Brain::bare(true));
+        taken(&mut u);
+        assert!(u.brain.is_none() && u.parked.is_some(), "parked");
+        released(&mut u);
+        assert!(u.brain.is_some() && u.parked.is_none(), "back");
+        // (the four and the test map's members have none to park)
+        let mut hawk = Player::new(2);
+        taken(&mut hawk);
+        released(&mut hawk);
+        assert!(hawk.brain.is_none() && hawk.parked.is_none());
+    }
 
     /// A fresh squad brain is in FOLLOW with combat allowed (the constructor's `| 3`: every take's
     /// fresh start reads a3), and Cover Me to it changes nothing (take11).

@@ -35,6 +35,11 @@
     `BF_MAP=m09_a BF_TEST_GOTO=-197.3,-216.9,-197.3,-216.9 BF_TEST_DIE=1` still has "tex dropped a
     memory chip" at 1.07 s, and the test map (`--test BF_TEST_GOTO=0,8,0,8 BF_TEST_DIE=1`) too, taken by
     Brutus.
+  * **Not for a placement that drops none** (#265): a level character that joined the squad (the
+    tutorial's V-squad marines) leaves what its placement's `<h_0f77963d inventory-drop>` lists
+    (`enemies::State::drops`, set at the join), and theirs is empty (`<h_0f77963d/>`), so a death
+    leaves no chip; the four's own placements all name the chip, and a member from no placement
+    (the test map's) keeps the rule above.
   * **Pickup:** any living squad member (the player or an AI one) whose feet come within
     sqrt(3) m (3D) of its middle takes it (take03 and staging: 1.34 m across with the chip
     1.098 m up, every time from three directions; whether the game tests 3D or across only

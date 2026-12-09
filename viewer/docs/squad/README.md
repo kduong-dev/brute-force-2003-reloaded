@@ -8,7 +8,7 @@ Squad movement and deaths follow the game's own data and the captures:
 
 * [The follow (#331), the test map's squad (#302), the tutorial's Confed marines](the-follow.md)
 * [Standing on the floor; scopes and their views](standing-on-the-floor-and-scopes.md)
-* [Squad hand-over; the name label (#88)](hand-over-and-name-label.md)
+* [Squad hand-over; the name label (#88); a joined level character, the tutorial's marines (#265)](hand-over-and-name-label.md)
 * [The squad's AI table](ai-table.md)
 * [Squad commands: the command modes (#318)](command-modes.md)
 * [The Squad Command menu (#319)](squad-command-menu.md)

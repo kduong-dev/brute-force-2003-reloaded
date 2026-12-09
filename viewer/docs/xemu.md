@@ -32,8 +32,9 @@ means checked in xemu 0.8.122 through QEMU's gdb stub (e40 and m09_a, Brutus, 20
 * **`h_17a554bf`** (placement attribute) is bit 4 of the object's +0x70 flags (parser
   FUN_00156390). The only code that reads it (getter 0x10f8e0, vtable slot +0x124) is
   FUN_000da8f0, which gives the object a `follow_cam_%X` camera, and FUN_000db3e0, which
-  deletes that camera with the object. It marks the characters a player can take control of,
-  not "active at start". Static; see #102.
+  deletes that camera with the object. It is `enable-follow-camera`: it gives the character a
+  follow camera of its own, and doesn't decide whether a player can take control of it (#265:
+  FUN_0008a720 and the d-pad read nothing of it); not "active at start" either. Static; see #102.
 * **Enemies and the squad come from spawn-triggers** (vtable 0x395838, parser FUN_00209250,
   actions FUN_00209ac0, spawn FUN_002099e0). Static, from the code: a trigger clones its
   template object (+0xcc, the `<h_0884288c objects=...>`) at its spawn point (+0xb4) when it

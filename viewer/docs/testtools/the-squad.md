@@ -77,7 +77,9 @@
     the wait counts the hooks' clock on: hooks due during it or after run on time. On the
     test map's floor it is the player alone; on a campaign mission a test session loads (the map
     editor's, #615) the whole squad dead makes a fresh squad as F5 does, at the level's start, dressed
-    from the level's squad spawns (editor.md, "The squad's death never ends the level in the editor");
+    from the level's squad spawns (editor.md, "The squad's death never ends the level in the editor"),
+    led by a slot of the squad's own (never that of a marine who died last), the level characters that
+    joined the squad (#265: the tutorial's marines) left where they fell like the NPCs;
     a deathmatch level a test session loads keeps its own rule (the camera goes on circling the body).
     Never for the editor's stand-in. `BF_TOOLS_LOG` prints "t 5.13: tex died alone:
     respawned after 4 s at [-0.00, -1.05, 8.00], its heading -0 deg". Respawned beside the memory

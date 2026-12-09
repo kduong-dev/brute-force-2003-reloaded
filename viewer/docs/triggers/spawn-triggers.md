@@ -40,9 +40,14 @@
   10.9 m below its triggers (Brutus's live read, xemu.md); m09_a's two Shrikes 6.7 and 9.5 m
   below theirs; the tutorial's sentry TUTORIAL_terrorist_5 on the wall walkway (27.25), 3.1 m
   below his. An effect stays at the transform (a game object's place, 0x159b70, casts no ray).
-* **The squad member check** (FUN_00209900, #221). A copy that's a character of a squad type (its
-  type's `h_e78efbb2`: the four, the tutorial's Confed marines) in a mission is checked against
-  the session's squad. A clone (a re-armable trigger's, or one of a template several triggers
+* **The squad join and member check** (FUN_00209900, #221, #265). A copy that's a character of a
+  squad type (its type's `h_e78efbb2`: the four, the tutorial's Confed marines) in a mission is
+  **joined to the player's squad first** (the player manager's 0x8d430 -> FUN_0008b400: refused only
+  for a living member of the same type, which then stays in the world outside the squad with no
+  check at all; a dead one it replaces) and then checked against the session's squad. The demo's
+  `spawn_copy` does the join (`join_slot`: the copy takes the squad slot of its type's HUD place
+  and keeps its brain, [confed-marines.md](../brain/confed-marines.md)), the check comes before the
+  copy is made (`member_kept`), which gives the same result for every spawn the data has. A clone (a re-armable trigger's, or one of a template several triggers
   name: FUN_000dfd90's count, `Triggers::takes_clone`) is a new character, whose set-up has set
   its type's member flag first (FUN_0012f440). From a trigger with `h_0fa4f510` (+0xe4 bit 5,
   set on nearly every one) it's kept if the session counts it in the squad (vtable +0xb8,
@@ -55,8 +60,13 @@
   save-game slots aren't alive, never come with Tex's farcast and leave their member flags 0
   (take03-09's `1|0|0|0`); the V-squad's spawn64 and spawn76 (`h_0fa4f510` false) do come, in
   take11, and set theirs (`1|0|1|1`). The slots, the member flags and who else writes them are
-  [campaign.md](../campaign.md)'s ("The squad's flags"). The roster check before it (0x8d430, the
-  world's +0xbec) is taken to pass every squad type: an inference.
+  [campaign.md](../campaign.md)'s ("The squad's flags"). The V-squad's two marines are the only
+  members that join in single-player play (#265: the other squad-type spawns of the campaign
+  levels, m01_a's, m01_b's, e01's, m02's and e05's, all have `h_0fa4f510` and fail the check, so
+  they are taken away at once: take12's `1|0|0|0` on m01_a). An edge the join's order gives and the
+  demo doesn't do: a start marine's clone (a farcast, a reclone of Tex) arriving while the V-squad's
+  marine of its type lives is refused the join by the game and stays in the world as an NPC with no
+  check (code-read, unfilmed); the demo takes it away unless the player controls that type.
 * **Which way it faces.** Down the trigger transform's -z, as the level's cameras look. Checked
   on Tex: after the opening (take03 at 32 s) the game's follow camera looks past him west, at the
   dark peak and the palms; the demo shows that facing -z, and the rock face east of the start

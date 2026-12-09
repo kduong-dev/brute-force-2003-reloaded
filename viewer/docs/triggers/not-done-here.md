@@ -30,7 +30,9 @@
   scatter the particles and bring them down. The take's view from Tex's place (the valley and
   the sky beyond the pit) isn't the demo's (rock walls): the level's, not the bursts'.
 * The character's spawn fade-in isn't drawn.
-* The member check's roster test (0x8d430) is assumed to pass every squad type.
+* The join's replacement of a dead member of the same type (0x8d430: FUN_001129e0 and FUN_0005bee0) isn't done: no
+  data needs it (#265), and a refused join's copy that the game keeps outside the squad with no check is taken away
+  by the demo's member check first (`member_kept`).
 * Placed characters add no collision to the arena (#230, arena.rs): a character's body is its
   own physics object, not part of the static collision. Before, those no spawn-trigger names
   added their bodies' at their placements, and m09_a's squad started on them and stepped off.

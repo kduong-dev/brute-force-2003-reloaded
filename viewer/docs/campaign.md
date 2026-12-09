@@ -72,8 +72,10 @@ Two sets of flags say who is in the squad.
   set-up sets its flag, the member check takes it away at once (its death clears the flag again).
 
 The level's gamevar-triggers test the member flags (the tutorial's four at its first update:
-the farcast flashes, the co-op hint, the V-squad); a spawn's member check (FUN_00209900,
-[triggers.md](triggers.md)) reads the save-game slots.
+the farcast flashes, the co-op hint, the V-squad); a spawn's join and member check (FUN_00209900,
+[triggers.md](triggers.md)) come in that order: the join (0x8d430) puts a squad-type copy in the
+player's squad (the V-squad's two marines, #265, from which the d-pad takes them), and the check
+reads the save-game slots.
 
 ## The cash
 

@@ -3646,8 +3646,21 @@ struct Player {
     /// its step runs the game's clock), until play_triggers.rs `spawn_copy` brings it (#222)
     absent: bool,
     /// the brain of a character a spawn-trigger made (#227, play_brain.rs: its home, patrol,
-    /// target, aim); None for the squad and the test map's NPCs
+    /// target, aim); a level character that joined the squad (`joined`, #265) keeps it, in `parked`
+    /// while a player controls it. None for the squad's four, the test map's NPCs and a character
+    /// a player controls
     brain: Option<Box<brain::Brain>>,
+    /// the brain of a joined member (`joined`) while a player controls it: `orders::taken` puts it here and `orders::released`
+    /// takes it back (#265). FUN_0008a720 passes control with 0x129430, which sets char+0x834 bit 3, and FUN_00129530 then
+    /// turns the brain off and the player's controller on, so nothing of the brain acts on the character a player drives:
+    /// the code keyed on `brain` (a hit's `brain::attacked`, the idle pick, the ai-triggers' pushes, the alarm lookups by
+    /// label) finds none, as it finds none on the controlled member of the test map. None for everyone else
+    parked: Option<Box<brain::Brain>>,
+    /// a level character that joined the player's squad when its spawn-trigger made it (play_triggers.rs `spawn_copy`:
+    /// FUN_00209900 -> the player manager's 0x8d430 -> FUN_0008b400, #265: the tutorial's V-squad marines): a squad member
+    /// (`npc` None, its type's HUD place for its `character`) that keeps its level brain, in `brain` or in `parked`. The
+    /// Squad Command menu's orders don't reach it yet (play_squad_menu.rs `may_order`, #265's decision: a follow-up ticket)
+    joined: bool,
     /// its AI's sensor (char+0x1b4, play_brain.rs `Sensor`): its sight distance and field of view,
     /// from its type and the placement it came from (#197), and the hostiles it knows
     sensor: brain::Sensor,
@@ -3801,6 +3814,8 @@ impl Player {
             script_walk: Default::default(),
             absent: false,
             brain: None,
+            parked: None,
+            joined: false,
             sensor: Default::default(),
             command: Default::default(),
             controlled: false,
@@ -3876,8 +3891,9 @@ impl Player {
     }
 
     /// One of the squad (Brutus, Flint, Hawk, Tex as the game has them; on the test map any type
-    /// in their slots, #302), not a test map NPC: the one control can pass to, shown on the HUD's
-    /// portraits.
+    /// in their slots, #302; a level character that joined it, `joined`, #265: the tutorial's
+    /// V-squad marines), not a test map NPC or a level character outside the squad: the one control
+    /// can pass to, shown on the HUD's portraits.
     fn in_squad(&self) -> bool {
         self.npc.is_none()
     }
@@ -5966,14 +5982,21 @@ fn autopilot(player: &mut Player) -> bool {
         // (BF_CAMERA_PITCH: another pitch, e.g. to fire down at something; with the turn a scope's
         // re-aim has given the aim, which the mouse would keep: play_camera.rs `Rig::hook_turn`)
         let turn = player.rig.hook_turn;
-        player.cam_yaw = (-to.x).atan2(-to.y) + turn.x;
+        // (BF_TEST_GOTO_LOOK_UNTIL=<s> (#265): turn the camera toward the goal only until that time
+        // and leave it after, so a hand-over's cut, which lands behind the new character along its
+        // facing, isn't turned away a frame later: the new character then runs along its facing
+        // (the stick is the camera's), not toward the goal)
+        let looking = std::env::var("BF_TEST_GOTO_LOOK_UNTIL").ok().and_then(|v| v.parse::<f32>().ok()).map_or(true, |t| player.sim_time <= t);
+        if looking {
+            player.cam_yaw = (-to.x).atan2(-to.y) + turn.x;
+        }
         let pitch: f32 = std::env::var("BF_CAMERA_PITCH").ok().and_then(|v| v.parse().ok()).unwrap_or(-0.2);
         let (down, up) = camera::pitch_limits(player);
         player.cam_pitch = (pitch + turn.y).clamp(down, up);
         player.aim = std::env::var("BF_TEST_AIM").is_ok();
         // a goal on the start itself: stand there (and look down -z)
         let stay = g[0] == g[2] && g[1] == g[3];
-        if stay {
+        if stay && looking {
             player.cam_yaw = turn.x;
         }
         // (BF_TEST_GO_AT=<s>: set off at that time instead of after 1 s, as #35 take08's dash at
@@ -6262,8 +6285,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     // the level's patrol points, for the brains' patrols (#227, play_brain.rs)
     let patrols = map.0.as_ref().map_or(&[][..], |l| &l.patrols[..]);
     // a follower's slot comes after the squad's own members' (play_brain.rs: its cautious look's
-    // phase)
-    let mut follower = squad.0.iter().filter(|m| m.in_squad()).count();
+    // phase). A joined member (#265) is counted as a follower, once, as it was before it joined
+    let mut follower = squad.0.iter().filter(|m| m.in_squad() && !m.joined).count();
     // (#335) the own world points (FUN_0014f860, kept by the character update) of the controlled
     // character and of the AI squad and its followers, and the friends the AI update's route
     // round one in the way looks through (FUN_00041870, play_routes.rs)
@@ -6387,6 +6410,11 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             script_walk::step(m, nav.graph.as_mut(), &mates, dt);
         } else if m.brain.is_some() {
             brain::think(m, &player, lead, &follow_mates, place, heading, dt, target, patrols, &game.0, difficulty.n, nav.graph.as_mut(), &leads, &profiles, kits);
+            // (#265: a joined member's brain drives the body by `testtools::npc_ai` in the goals that aren't the follow's, and that
+            // takes the character's NPC state, which the brain makes where it finds none: the member goes on being one of the squad)
+            if m.joined {
+                m.npc = None;
+            }
         } else if follow::npc_follows(m, &player) {
             // (#364) a test map NPC set to follow a friend: the squad's own FOLLOW goal, the code a
             // squad member runs (`orders::think` in the mode the NPC starts in, FOLLOW), after the

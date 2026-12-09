@@ -2238,7 +2238,7 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
         if b.base.is_none() {
             b.base = Some(GOAL_WINGMAN_FOLLOW);
             if log {
-                println!("t={:.2} brain {}: follows {} (GOAL_WINGMAN_FOLLOW), squad slot {slot}", m.sim_time, b.label, unit_name(leader));
+                println!("t={:.2} brain {}: follows {} (GOAL_WINGMAN_FOLLOW), formation slot {slot}", m.sim_time, b.label, unit_name(leader));
             }
         }
         stop_walk(m);

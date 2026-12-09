@@ -447,7 +447,9 @@ the key asks for the switch (`edit_input`) and the state's change makes it (`to_
 
 * **Edit**: no character is in the world. The squad leaves it (`bench`): the controlled
   character's body and the squad's go, the squad's members leave `Squad` (its NPCs stay, in their
-  order) and the AI's hits on their way are dropped (counted by place in the squad). Every system
+  order, and so do the level characters that joined the squad, #265: the tutorial's marines, one the
+  player controls let go first, `leave_world`; the stand-in is of the slot of a member of the squad's own,
+  never a marine's, `leader_slot`) and the AI's hits on their way are dropped (counted by place in the squad). Every system
   takes `Player` as the one in control, so a stand-in without a body takes its place
   (`Player::stand_in`): it's never given a body (`spawn_player`), and it counts as dead, so
   everything that acts on characters passes it over (sight and the AI's targets, shots, blasts,
@@ -552,8 +554,9 @@ the key asks for the switch (`edit_input`) and the state's change makes it (`to_
   map's the player's character alone, as the squad menu has changed it since (a slot at a time, or
   all four from a predefined squad, #339), in either mode):
   `testsquad::apply` empties the slots it leaves empty and gives each its type, the leader's
-  too, a member it adds at its formation place round the leader. The NPCs stay after
-  them in `Squad`. The squad is fresh each time: full health and stamina, a full clip, the start's
+  too, a member it adds at its formation place round the leader. The NPCs and the joined marines
+  stay after them in `Squad` (`keep_after`: a marine whose slot the roster gives a type of its own
+  is replaced by it; `apply` leaves a marine's slot alone). The squad is fresh each time: full health and stamina, a full clip, the start's
   grenades (play_grenade.rs `stock_inventory`) and the reserve stocked again (play_ammo.rs
   `stock`); a weapon taken from the rack stays in its slot (it's the session's data). The mouse is
   captured, the menus close.
