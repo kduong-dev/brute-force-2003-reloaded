@@ -1624,8 +1624,8 @@ mod tests {
         let down = GRAVITY * 30f32.to_radians().sin();
         assert!(matches!(pedal(c(0.0, 1.0), 10.0, down), Pedal::Brake(f) if (f - (BRAKE + down) * MASS).abs() < 1.0));
         assert!(matches!(pedal(c(0.0, 1.0), 10.0, -down), Pedal::Brake(f) if (f - BRAKE * MASS).abs() < 1.0));
-        // (at a stop facing up a slope too steep for reverse to climb back up: the brake pedal holds it, not rolls it back;
-        // facing down, reverse pulls it back up as on the flat if it can)
+        // (at a stop facing down a slope (slope > 0: the front downhill) too steep for reverse to climb back up: the brake
+        // pedal holds it, not rolls it on down; facing up one (slope < 0), reverse pulls it back down as on the flat)
         let steep = GRAVITY * 30f32.to_radians().sin();
         assert_eq!(pedal(c(0.0, 1.0), 0.0, steep), Pedal::Hold);
         assert!(matches!(pedal(c(0.0, 1.0), 0.0, -0.1 * steep), Pedal::Drive(f) if f < 0.0));
