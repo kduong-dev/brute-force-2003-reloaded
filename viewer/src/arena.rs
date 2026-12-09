@@ -1202,8 +1202,8 @@ impl Arena {
         a
     }
 
-    /// Puts a turret the map editor placed (#538) into the current map's arena, as the level's own
-    /// turrets are in it (`Arena::new`: a placed object that has hit points is a breakable one):
+    /// Puts a turret the map editor placed (#538), or a stand (#614: `remains` empty, no wreck), into the
+    /// current map's arena, as the level's own turrets and static objects with hit points are in it (`Arena::new`: a placed object that has hit points is a breakable one):
     /// its collision `tris` (corners in its own frame, `physics_tris`, and their material) placed
     /// by `at`, belonging to placed object `object` (what `ray_object`, `body_object` and the
     /// turret's own sight ray name it by: a number past every level object's) and to breakable
@@ -2016,7 +2016,14 @@ impl Arena {
     /// placed starts inside the turret's own collision and passes it, as a console's, which stands in
     /// no collision, meets the level's alone.
     pub fn ray_past_object(&self, origin: Vec3, dir: Vec3, max: f32, object: u32) -> Option<f32> {
-        self.ray_tri_where(origin, dir, max, |t| t.object != Some(object)).map(|(t, _)| t)
+        self.ray_past_objects(origin, dir, max, &[object])
+    }
+
+    /// `ray_past_object` for several placed objects at once (#614): a turret the map editor put on
+    /// its stand has its use point at the stand's foot, inside the stand's collision as well as the
+    /// turret's own, so its use check passes both.
+    pub fn ray_past_objects(&self, origin: Vec3, dir: Vec3, max: f32, objects: &[u32]) -> Option<f32> {
+        self.ray_tri_where(origin, dir, max, |t| !t.object.is_some_and(|o| objects.contains(&o))).map(|(t, _)| t)
     }
 
     /// The level's blocker and hinter triangles with a corner within the box (x, z) `lo`..`hi`,
@@ -2808,6 +2815,22 @@ mod tests {
         assert_eq!(a.ray_past_object(out, Vec3::X, 40.0, 99), a.ray(out, Vec3::X, 40.0));
         // from inside, away from the blocker and the other object: nothing is in the way
         assert!(a.ray_past_object(from, Vec3::NEG_X, 8.0, 7).is_none());
+    }
+
+    /// #614: a use line from the foot of a turret's stand starts inside the stand's collision and the
+    /// turret's own (two objects), and passes both; a third object's triangles still stop it.
+    #[test]
+    fn a_use_check_can_pass_two_placed_objects() {
+        let boxed = |lo: Vec3, hi: Vec3| -> Vec<([Vec3; 3], u8)> { box_tris(lo, hi).into_iter().map(|t| (t, 0)).collect() };
+        let at = |x: f32, object: u32, n: usize, a: Arena| a.with_turret(&boxed(Vec3::new(-0.5, 0.0, -0.5), Vec3::new(0.5, 2.0, 0.5)), &[],
+                                                                        Mat4::from_translation(Vec3::new(x, 0.0, 0.0)), object, n);
+        let a = at(10.0, 9, 2, at(5.0, 8, 1, at(0.0, 7, 0, Arena::flat(0.0))));
+        let from = Vec3::new(0.0, 1.0, 0.0);
+        // past 7 alone: the box at 5 is met; past 7 and 8 alone: the one at 10; past all three: nothing
+        assert!((a.ray_past_object(from, Vec3::X, 40.0, 7).unwrap() - 4.5).abs() < 1e-3);
+        assert!((a.ray_past_objects(from, Vec3::X, 40.0, &[7, 8]).unwrap() - 9.5).abs() < 1e-3);
+        assert!(a.ray_past_objects(from, Vec3::X, 40.0, &[7, 8, 9]).is_none());
+        assert_eq!(a.ray_past_objects(from, Vec3::X, 40.0, &[]), a.ray(from, Vec3::X, 40.0));
     }
 
     /// #298: a level blocker (a twinned box, as the blockers round the levels' objects come) and a

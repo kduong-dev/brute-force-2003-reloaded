@@ -353,7 +353,8 @@ impl Game {
     /// `play_scenery.rs`):
     ///  - the turret's object type and the object types its debris list names (the wreck, the
     ///    pieces, the blast: `ObjectType::debris`), looked for in the file until a type brings no
-    ///    more; their models (`Game::object_meshes`);
+    ///    more; their models (`Game::object_meshes`); and the human turrets' static base
+    ///    (`turret::HUMAN_TURRET_STAND`, #614), if the archive defines it;
     ///  - the weapon definition the type's entry holds (`Game::weapons`, keyed by the type's name:
     ///    a clip of -1, so no hand weapon of the rack's) and what it fires;
     ///  - the archive's effect and decal types (first wins): the muzzle and hit effects, the blast;
@@ -375,6 +376,9 @@ impl Game {
         }
         // the object types of the turrets and of what they break into, and their models
         let mut names: HashSet<u32> = new.iter().map(|t| t.name).collect();
+        // (and the base the levels stand the human turret on, #614, when the archive has it: the
+        // map editor's "Human turret on its stand". An archive without it adds nothing)
+        names.insert(super::turret::HUMAN_TURRET_STAND);
         loop {
             for (_, root) in u.docs("objecttypes") {
                 self.add_object_types(root, Some(&names));

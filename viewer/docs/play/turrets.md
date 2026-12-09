@@ -84,7 +84,8 @@ missiles, grenade blasts and damage areas reach it by the scenery's paths.
   apart), h_fe4ae5f9 (the tilted wreck, which stays) and h_fbb764a6 (fire, smoke, sparks and a
   sound; its damage area is 80 EXPLOSION within 3 m for 0.5 s); the Shrike's h_1238c2bd,
   h_0271bc14 and h_0e2865cd. The blast hurts what stands by: the static base under e05's,
-  h_06bc85b3 (40 hit points, EXPLOSION x10), dies of it and stays, as it has no debris.
+  h_06bc85b3 (40 hit points, EXPLOSION x10), dies of it and stays, as it has no debris (the editor's
+  "Human turret on its stand" has the pair, #614: "Turrets 10").
 
 The scenery's own objects still break #85's way, one entry a frame from the death frame on
 ([scenery.md](../scenery.md) "Breaking"); the game's code is the turret's for them too.
@@ -2049,7 +2050,8 @@ console to go through. Files: `play_placed_turrets.rs` (new: the turret made in 
 below), `play_turrets.rs` (`Turrets::ensure_rig`, `reset_for`) and `bf/type_assets.rs` (the types' loading).
 
 **The group** (the object menu, O, and the editor's Objects tool; [../editor.md](../editor.md), "Turrets"): "turrets",
-after the breakable scenery, four entries, one for each turret type the levels define (the table in Turrets 1). The
+after the breakable scenery, four entries (and, since #614, a fifth, "Human turret on its stand", with the stand's own
+in the "scenery" group: "The stand" below), one for each turret type the levels define (the table in Turrets 1). The
 types' own names aren't recovered; the demo's labels name the model, then the level that defines the type first and
 its hit points where they set it apart (a label has no `,` or `;`: the hooks split on them):
 
@@ -2206,6 +2208,58 @@ enemies. Taken over, the kept team is the placed one's, as a level's.
   and the prompt was never missing from this. The 7 in 100 came from the test putting the position on the ground, where no
   character is. The margin stays as a harmless choice of the demo's, and the test sweeps both positions (run with the margin
   set to 0 for the check: the pelvis's count stayed 0, the ground's was 1,449 again). `cargo test` as above.
+
+**The stand** (#614; no new game code). e05, e16, m03_b and m08_b place each human turret (h_13e090b2, m03_b's h_fb6e2a46)
+on a static `game-object` of type h_1b0b40ec (mesh h_1b0b40ec, 3.8 m, object-type 2, 40 hit points, EXPLOSION x10, no
+debris), **at the turret-object's exact transform**: eight pairs (e05 1, e16 1, m03_b 2, m08_b 4, counted in the levels'
+files). The positions are identical; the yaws are the same on e05 and all four of m08_b's, and the base is unturned where the
+turret is turned on e16 and m03_b's two (the placed pair uses one yaw for both: the demo's). e05's is the game-object named h_06bc85b3 (the "runtime object 7f1df200" of #145's notes)
+beside the turret-object h_e6c32f56, at (42.20804, 50.76033, -58.8993). The Shrike turrets (m09, m14) have none. The
+model hangs below its origin, so the turret sits on top of the tower. The editor's "Turret stand (the levels' base)" (the
+"scenery" group) and "Human turret on its stand" (the "turrets" group, the demo's own convenience: the game places the
+two as separate objects) put them down ([../editor.md](../editor.md), "Turrets"). Files: `play_placed_turrets.rs`
+(`LateStand`, `late_stands`, `StandUnder`), `play_testtools.rs` (`Kind::Stand`, `Kind::OnStand`, the entries, `place`),
+`bf/turret.rs` (`HUMAN_TURRET_STAND`), `bf/type_assets.rs` (the stand's type loaded with the turret types),
+`play_turrets.rs` (`Turrets::stands`, `stand_objects`), `play_usables.rs` and `arena.rs` (the use line passes two
+objects: `ray_past_objects`). Nothing is traced for a stand: it is a game object with hit points, which the scenery
+already treats (FUN_00157260, FUN_002232d0: [../scenery.md](../scenery.md)).
+* **A stand** is a breakable object of the scenery's list (`Scenery::add_turret`, which takes any `Game::shootable` type),
+  its collision the arena's under its own object number past the level's (and the turrets', counted together:
+  `object_of(objects, placed + stands)`), without a wreck: shots and blasts hurt it; at 0 it dies and stays, as the level's.
+* **The pair** is a turret as above and a stand at the same transform, the stand's foot on the ground (the pair's lift is
+  the model's lowest point: 3.0 m) and the turret above it; one `Placements` entry. The turret's usable is at the **stand's
+  foot** (`LateTurret::stand_drop`: 1 m over the ground there), because the pivot is 4 m up and the use reach is 1.7 m: a
+  character beside the tower can hold X, and the use line, which starts inside the stand's collision, passes both the
+  turret's and the stand's (`TurretUse::stand`, `late_turrets` reads `Turrets::stand_objects`, which `late_stands` fills
+  from `StandUnder`; the stands are made first). The turret's own view, aim and muzzles are at its real root.
+* **Verified** (the slot-1 build, `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, frames looked at):
+  * **Taken over** (`BF_MAP=flat --test BF_TEST_PLACE="0.3,Human turret on its stand,0,-6,0,0,friend" BF_TEST_GOTO=0,-4,0,-4
+    BF_TEST_USE=1.0,0.6 BF_TEST_RT=3.0,1.0,2.0 BF_TEST_VB=36,6.0 BF_DOOR_LOG=1 BF_TURRET_LOG=1`): "usable h_06aaf5b1
+    ("Turret"): a placed turret, use point at [0.0, -0.0, -6.0]", the target at 0.47 s (dot 1.00), "Hold [X] to activate
+    Turret." in the frames, the hold at 1.27 s, the take-over at 1.33 s (view eye [0.000, 3.951, -7.720], pivot [0.000, 2.951,
+    -6.000], boom 1.990: Turrets 2's, 3 m up), the HUD's rings and "to disconnect / to self-destruct", shots from 3.00 s at
+    12 a second from the muzzles at y 2.92 ([-0.41, 2.92, -4.15] and [0.41, ...]: 3 m over the unlifted run's), A at 6.0 s,
+    the prompt back after. At z -3.2 (2.8 m from the use point) the prompt isn't offered: the reach is 2.5 m;
+  * **Its death kills the base** (`BF_TEST_PLACE="0.3,Human turret on its stand,0,-22,0,0,friend" BF_TEST_GOTO=0,-14,0,-14
+    BF_TEST_HIT=2.0,2.2 BF_TEST_HIT_NEAR=0,-22 BF_SCENERY_LOG=1`, 90 frames): the turret 50, 25, 0 hit points at 2.20 s,
+    spawns h_fd65ed4e, the wreck h_fe4ae5f9 and the blast h_fbb764a6 at 2.27 s and is gone; at 2.33 s "breakable 0
+    (h_f6dcd7b4) takes 2.67 x 10 (type 10) -> 13.33 hp", at 2.40 s "takes 5.33 x 10 -> 0.00 hp", "killed", "dies (no debris
+    list): it stays"; the blast's area ends at 2.80 s. The frames show the fireball over the tower, then the wreck on its
+    top and the tower standing. The turret's EXPLOSION x10 of the blast's 80 over 0.5 s: the base's 40 hit points go in
+    two ticks;
+  * **Hostile, against the squad** (`BF_TEST_PLACE="0.3,Human turret on its stand,0,-14,180,0,enemy" BF_TEST_GOTO=0,0,0,0
+    BF_TEST_FULL_SQUAD=1`, 240 frames): the turret takes Brutus as its target at 4.47 s (8.3 m), its ray to Hawk "blocked
+    2.84 m along by object 0" (the stand, which stops a sight ray as the level's base does); Hawk destroys it at 10.53 s
+    and its blast kills the stand at 10.73 s, "killed by hawk" (the effect's owner chain, #492);
+  * **The stand alone** (`BF_TEST_PLACE="0.3,Turret stand,0,-10,0" BF_TEST_GOTO=0,-3,0,-3 BF_TEST_FIRE=1.0
+    BF_SCENERY_LOG=1`): Tex's rifle takes it 4.94, 5.54, ... down to 0 in 8 hits, dead at 4.20 s, "it stays";
+  * **Beside e05's own** (the editor's page): the same tower and turret, 0 frames of difference elsewhere (below);
+  * **Regressions** against a build of the same source before the change (b6784f7): 0 frames differ in the editor scene
+    with scenery (60), e05's start (75, `BF_TEST_FIRE=1`), sdm_e34's (75) and a hostile plain "Human turret (e05)" against
+    the full squad (150). `cargo test`: 147 library tests (1 ignored) and 910 binary tests.
+* **Open**: the pair is e05's turret type only (h_13e090b2, 50 hit points; m03_b's 9999 hp type on a stand isn't an entry);
+  the stand alone in the Scenery tool (P) is still inert (its collision, no hit points): only the Objects tool's stand has
+  them; the placement's `Gone` when the turret breaks is the turret's, as the stand stays; the sounds weren't heard.
 
 **Guesses and what stays open:**
 * The four labels are the demo's. The take-over's timing is the usable's: a press at 1.0 s completes the 0.3 s hold in the
