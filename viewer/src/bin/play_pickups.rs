@@ -314,9 +314,10 @@ struct UsedMedkit {
 }
 
 /// A loose pickup (or used medkit): its motion, how high its origin sits above the ground at
-/// rest, and whether it's moving (at rest it's left alone until a shot or a blast moves it).
+/// rest, and whether it's moving (at rest it's left alone until a shot or a blast moves it). The map
+/// editor's ground keeps one at rest on it as it moves (#194, `resting_base`).
 #[derive(Component)]
-struct Body {
+pub(super) struct Body {
     velocity: Vec3,
     spin: Vec3,
     lift: f32,
@@ -344,6 +345,14 @@ fn next_jitter() -> f32 {
 }
 
 impl Body {
+    /// Where its lowest point is (m, world height) at `tr` while it rests: its origin less `contact`.
+    /// None while it moves (it meets the ground by itself, `physics`). For the map editor's ground
+    /// (#194, play_editor_select.rs `reseat`), which keeps a loose pickup at rest on it as it moves:
+    /// a tall one's origin is a metre over its lowest point.
+    pub(super) fn resting_base(&self, tr: &Transform) -> Option<f32> {
+        (!self.moving).then(|| tr.translation.y - self.contact(tr.rotation))
+    }
+
     /// How high its origin sits above the ground turned `rotation`: its lowest corner's depth.
     fn contact(&self, rotation: Quat) -> f32 {
         match &self.corners {

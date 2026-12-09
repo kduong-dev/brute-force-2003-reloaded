@@ -1478,6 +1478,8 @@ mod editor_screen;
 mod invincible;
 #[path = "play_editor_select.rs"]
 mod editor_select;
+#[path = "play_editor_ground.rs"]
+mod editor_ground;
 #[path = "play_gun_choice.rs"]
 mod gun_choice;
 #[path = "play_thumbs.rs"]
@@ -4441,17 +4443,34 @@ struct Fx {
     spark_mat: Handle<StandardMaterial>,
 }
 
-/// Whether the map is the flat test floor: no arena, or the one the test tools' scenery gave it
-/// (#185, `world::Arena::flat`: its ground and the pieces put on it).
-fn flat_floor() -> bool {
-    world::arena().is_none_or(|a| a.is_flat())
-}
-
-/// Pillars of the test ground (centres); they stop shots.
+/// Pillars of the test ground (centres); they stop shots. Only on the flat test floor (no arena, or
+/// the one the test tools' scenery gave it: #185, `world::Arena::flat`, its ground and the pieces put
+/// on it), and none where the map editor's ground is (#194, play_editor_ground.rs: it takes the
+/// floor's place there, and hides their drawn boxes, `FloorParts`).
 fn pillars() -> impl Iterator<Item = Vec3> {
-    (-3..=3).flat_map(|i| (-3..=3).map(move |j| (i, j))).filter(|_| flat_floor())
+    let arena = world::arena();
+    let flat = arena.as_ref().is_none_or(|a| a.is_flat());
+    let ground = arena.and_then(|a| a.ground_grid());
+    (-3..=3).flat_map(|i| (-3..=3).map(move |j| (i, j))).filter(move |_| flat)
         .filter(|&(i, j): &(i32, i32)| (i + j) % 2 == 0 && (i, j) != (0, 0))
         .map(|(i, j)| Vec3::new(i as f32 * 9.0, GROUND + 1.5, j as f32 * 9.0))
+        .filter(move |c| ground.is_none_or(|g| !g.covers(c.x, c.z)))
+}
+
+/// The flat test floor's checkered plane's size (m a side, centred on the map's middle): `test_floor`'s;
+/// the map editor's ground (#194, play_editor_ground.rs) lays its texture on as the plane's.
+pub const FLOOR_SIZE: f32 = 200.0;
+
+/// The flat test floor's checkered plane and its pillars (`test_floor`, `pillars`), and the plane's
+/// material: the map editor's ground (#194, play_editor_ground.rs) draws the plane with a hole where
+/// it is, hides the pillars it covers and draws itself in the plane's material. Kept by entity, not
+/// marked: a marker on them would change their archetype, and with it the order the renderer takes
+/// the meshes in, with the editor off (testtools/captures.md).
+#[derive(Resource)]
+pub struct FloorParts {
+    pub plane: Entity,
+    pub material: Handle<StandardMaterial>,
+    pub pillars: Vec<Entity>,
 }
 
 /// Distance along a ray to the ground, a pillar or a breakable object the test map's tools put
@@ -4687,26 +4706,29 @@ fn test_floor(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mu
         address_mode_v: bevy::image::ImageAddressMode::Repeat,
         ..bevy::image::ImageSamplerDescriptor::linear()
     });
-    commands.spawn((
-        Mesh3d(meshes.add(Plane3d::default().mesh().size(200.0, 200.0))),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            base_color_texture: Some(images.add(img)),
-            uv_transform: Affine2::from_scale(Vec2::splat(100.0)),   // 2 m squares
-            perceptual_roughness: 0.95,
-            ..default()
-        })),
+    let material = materials.add(StandardMaterial {
+        base_color_texture: Some(images.add(img)),
+        uv_transform: Affine2::from_scale(Vec2::splat(100.0)),   // 2 m squares
+        perceptual_roughness: 0.95,
+        ..default()
+    });
+    let plane = commands.spawn((
+        Mesh3d(meshes.add(Plane3d::default().mesh().size(FLOOR_SIZE, FLOOR_SIZE))),
+        MeshMaterial3d(material.clone()),
         Transform::from_xyz(0.0, GROUND, 0.0),
-    ));
+    )).id();
     let pillar = meshes.add(Cuboid::new(0.6, 3.0, 0.6));
     let stone = materials.add(StandardMaterial { base_color: Color::srgb(0.55, 0.5, 0.45), perceptual_roughness: 0.9, ..default() });
+    let mut pillars = vec![];
     for i in -3..=3 {
         for j in -3..=3 {
             if (i + j) % 2 == 0 && (i, j) != (0, 0) {
-                commands.spawn((Mesh3d(pillar.clone()), MeshMaterial3d(stone.clone()),
-                                Transform::from_xyz(i as f32 * 9.0, GROUND + 1.5, j as f32 * 9.0)));
+                pillars.push(commands.spawn((Mesh3d(pillar.clone()), MeshMaterial3d(stone.clone()),
+                                             Transform::from_xyz(i as f32 * 9.0, GROUND + 1.5, j as f32 * 9.0))).id());
             }
         }
     }
+    commands.insert_resource(FloorParts { plane, material, pillars });
 }
 
 /// A level's music or ambience bed playing (`setup`, or the test tools' music picker,

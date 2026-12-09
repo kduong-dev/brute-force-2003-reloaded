@@ -8,7 +8,7 @@
 //! pixel, so the small fonts draw texel for texel), not in the game's 640 x 480 units.
 //!
 //!  - **The toolbar** across the top: the tool registry's tools (play_editor.rs `TOOLS`: Scenery,
-//!    Objects, NPCs, Squad, Sky, Music, Level, Gallery, Select), then Invincible (F6, #618), Play (F5) and Help
+//!    Objects, NPCs, Squad, Sky, Music, Level, Gallery, Select, Ground), then Invincible (F6, #618), Play (F5) and Help
 //!    at the right. A click opens a tool as its key does (the open one again closes it), the open one is
 //!    marked; Invincible is the squad's invincibility switch (play_invincible.rs), lit while it's on,
 //!    and is left off the bar when the window is too narrow to keep the summary's room (`layout`: F6
@@ -48,8 +48,8 @@
 //!  - **The seam** (`ToolLists`): each tool publishes its rows, its pick, its buttons and a note while
 //!    it's open in edit mode, and takes the screen's requests (a row asked for, `Ask`; a button pressed)
 //!    at the top of its system, so the screen drives the tools themselves, not copies of them; what no
-//!    tool took is dropped at the end of the screen's frame, but the selection's, which takes its own
-//!    after `Update` (`ToolLists::drop_untaken`, #187). Every
+//!    tool took is dropped at the end of the screen's frame, but the selection's and the ground's, which
+//!    take their own after `Update` (`ToolLists::drop_untaken`, #187, #194). Every
 //!    key stays a shortcut: the tools read theirs as before, but for the list's Up / Down and Page Up /
 //!    Down, which in edit mode move the pick in the browser's order (folded categories open as the
 //!    pick comes into them) and are taken from the tools.
@@ -84,7 +84,7 @@
 //! Test hooks (play_testtools.rs `read_hooks`, timed as the tools' are; edit mode only), each as the
 //! click it stands for, sounds and all: BF_EDITOR_TOOL=<s>,<tool> (a click on that tool's entry if it
 //! isn't open: `scenery`, `objects`, `npcs`, `squad`, `sky`, `music`, `level`, `gallery`, `select`; `none`: on
-//! the open one's, which closes it), BF_EDITOR_SEARCH=<s>,<text> (the search box's text, no keys
+//! the open one's, which closes it; `ground` too, #194), BF_EDITOR_SEARCH=<s>,<text> (the search box's text, no keys
 //! needed), BF_EDITOR_ROW=<s>,<n> (a click on the n-th row of the filtered list from 0, once the list
 //! is in: a list still coming in, `ToolList::partial`, is waited for), BF_EDITOR_OPTION=<s>,<n> (the
 //! n-th button), BF_EDITOR_SCROLL=<s>,<rows>, BF_EDITOR_HOVER=<s>,<x>,<y> (the screen's pointer at
@@ -239,12 +239,13 @@ impl ToolLists {
     }
 
     /// The requests no tool took this frame dropped, at the end of the screen's frame (`screen_view`; a
-    /// tool that couldn't take them): all but the selection's (#187), which takes its own later in the
-    /// frame, after `Update` (play_editor_select.rs `SelectUpdate`, `panel_ops`). Dropped here too, its
-    /// row clicks and button presses never reached it (#187's tester).
+    /// tool that couldn't take them): all but the selection's (#187) and the ground's (#194), which take
+    /// their own later in the frame, after `Update` (play_editor_select.rs `SelectUpdate`, `panel_ops`;
+    /// play_editor_ground.rs `GroundUpdate`). Dropped here too, the selection's row clicks and button
+    /// presses never reached it (#187's tester).
     pub(super) fn drop_untaken(&mut self) {
         for (panel, list) in self.0.iter_mut() {
-            if *panel != Panel::Select {
+            if !matches!(panel, Panel::Select | Panel::Ground) {
                 (list.want, list.press) = (None, None);
             }
         }
@@ -266,7 +267,8 @@ const PAD: f32 = 8.0;
 const TOOLBAR_H: f32 = 30.0;
 const ENTRY_PAD: f32 = 10.0;
 /// The least room each side of an entry's word (px), where the window is too narrow for ENTRY_PAD
-/// (the 640 px minimum with the registry's nine tools: 7 px; the demo's).
+/// (the 640 px minimum with the registry's ten tools, #194's ground the tenth: 5 px; with nine, 7; the
+/// demo's).
 const MIN_ENTRY_PAD: f32 = 4.0;
 /// The room the toolbar's middle keeps (px) before the Invincible button is left off the bar (#618):
 /// the placed-things summary "0 placed: 0 scenery, 0 objects, 0 NPCs" is 250 px in BODY12, and the
@@ -559,8 +561,8 @@ fn button_cells(wide: &[bool]) -> (Vec<(usize, usize, usize)>, usize) {
 
 /// The screen's layout (see Layout). The tools' entries go left to right from the margin, each its
 /// word in BODY12 and `pad` a side (ENTRY_PAD, less where the bar without Invincible wouldn't fit the
-/// window: down to MIN_ENTRY_PAD, so the 640 px minimum shows every tool with the registry's nine,
-/// #187's select tool included); Invincible, Play and Help end at the right margin. Invincible
+/// window: down to MIN_ENTRY_PAD, so the 640 px minimum shows every tool with the registry's ten,
+/// #194's ground included); Invincible, Play and Help end at the right margin. Invincible
 /// is left off (a zero-width box at Play's left edge, which nothing hits or draws) when the middle
 /// would be under `MIDDLE_MIN` with it: with the three at the right the tools' bar needs over 740 px
 /// at 10 px of padding (#618's review: at the 640 px minimum its box covered Level and Gallery), and
@@ -1940,6 +1942,7 @@ fn hints(panel: Panel) -> &'static str {
         Panel::Levels => "a row, then its button: load it   Esc: close",
         Panel::Gallery => "a row: that page   Esc: close",
         Panel::Select => "drag: move (Shift: up / down)   R: turn   Del: delete   Esc: close",
+        Panel::Ground => "hold: sculpt   wheel: radius   Shift+wheel: strength   Esc: close",
         Panel::None => "click: select   right button: look   WASD: fly   F5: play   H: help",
     }
 }
@@ -2462,8 +2465,9 @@ mod tests {
         assert_eq!(hit(Vec2::new(800.0, 300.0), &gallery), Some(Hit::Pictures));
         assert_eq!(hit(Vec2::new(800.0, 600.0), &gallery), None);
         assert_eq!(hit(mid(b.list), &gallery), Some(Hit::Slot(((mid(b.list).y - b.list.min.y) / ROW_H) as usize)));
-        // the toolbar's middle: between the tools and Play
-        assert!(l.middle.min.x > l.entries[n - 1].max.x && l.middle.max.x < l.entries[n].min.x && l.middle.width() > 400.0, "{:?}", l.middle);
+        // the toolbar's middle: between the tools and Invincible, with the room the layout keeps for the
+        // summary (with #194's ground, the tenth tool, 392 px at 1280 x 720; a longer tip is cut short)
+        assert!(l.middle.min.x > l.entries[n - 1].max.x && l.middle.max.x < l.entries[n].min.x && l.middle.width() >= MIDDLE_MIN, "{:?}", l.middle);
         // the help: no search box, no buttons, more rows
         let help = layout(Vec2::new(1280.0, 720.0), Shown::Help, &[]);
         let h = help.browser.as_ref().expect("help");

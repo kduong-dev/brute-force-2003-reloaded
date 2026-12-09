@@ -54,7 +54,9 @@
 //!    the copy would stay for good; #622, #623).
 //!  - **Undo and redo** (Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z; the panel's buttons): the last UNDO_STEPS
 //!    steps (`History`). A step: a move or turn, a deletion, a placing (by a tool's click, a paste or a
-//!    duplicate), an NPC taken off by the NPC tool's Delete. A placed thing deleted is made again by its
+//!    duplicate), an NPC taken off by the NPC tool's Delete, the map editor's ground sculpted, made or
+//!    taken away (#194, play_editor_ground.rs: its tool's Ctrl+Z and Ctrl+Y are these, and an edit waits
+//!    for a stroke under way to end). A placed thing deleted is made again by its
 //!    tool from its listing (`Placements`: what it is, where and turned how) under the number it had, so
 //!    the steps before and after find it: made anew, as a click makes one (an NPC deleted dead comes
 //!    back alive, a breakable whole at its full hit points). The edits wait in turn
@@ -251,11 +253,14 @@ enum Step {
     /// an NPC given a gun (#629): the gun it had and the one it was given (a `Game::weapons` key; None
     /// is its type's own)
     Weapon { key: Key, from: Option<u32>, to: Option<u32> },
+    /// the map editor's ground sculpted, made, made anew or taken away (#194, play_editor_ground.rs
+    /// `Change`)
+    Ground(super::editor_ground::Change),
 }
 
 impl Step {
     /// The step in words, for the messages: a turn (turned where it stood), a move, a placing, a
-    /// deletion, a weapon.
+    /// deletion, a weapon, the ground's (#194).
     fn word(&self) -> &'static str {
         match self {
             Step::Pose { from, to, .. } if from.0.translation.distance(to.0.translation) < 1e-4 && from.0.rotation.angle_between(to.0.rotation) > 1e-4 => "turn",
@@ -263,6 +268,7 @@ impl Step {
             Step::Add { .. } => "placing",
             Step::Remove { .. } => "deletion",
             Step::Weapon { .. } => "weapon",
+            Step::Ground(c) => c.word(),
         }
     }
 }
@@ -481,8 +487,8 @@ pub(super) struct Selection {
 /// The things on the map and what moves them: the listings, the NPCs, the breakables, Home's
 /// shelf, the asks of the tools, the roots' Transforms, the level and its objects (each root's
 /// Visibility: one hidden isn't on the map, a spawn-trigger's template or one deleted), its doors and
-/// usables (what isn't moved); and what measures a thing's drawn box (`Things::bounds`: its outline,
-/// a level object's foot).
+/// usables (what isn't moved); what measures a thing's drawn box (`Things::bounds`: its outline,
+/// a level object's foot); and the map editor's ground (#194: its undo and redo are steps here).
 #[derive(SystemParam)]
 struct Things<'w, 's> {
     commands: Commands<'w, 's>,
@@ -501,6 +507,7 @@ struct Things<'w, 's> {
     globals: Query<'w, 's, &'static GlobalTransform>,
     stands: Query<'w, 's, (Entity, &'static StandUnder)>,
     guns: ResMut<'w, super::gun_choice::Guns>,
+    ground: ResMut<'w, super::editor_ground::Ground>,
 }
 
 /// What finds the thing under the pointer.
@@ -549,12 +556,114 @@ pub fn plugin(app: &mut App) {
         .add_systems(SelectUpdate, (select.in_set(SelectSet).run_if(super::testtools::active), super::pickups::put_down_system().run_if(in_state(AppState::Playing))).chain());
 }
 
+impl Selection {
+    /// A change of the map editor's ground done (#194, play_editor_ground.rs: a stroke ended, a ground
+    /// made or taken away): a step, as the tools' placings are.
+    pub(super) fn record_ground(&mut self, change: super::editor_ground::Change) {
+        self.history.push(Step::Ground(change));
+    }
+
+    /// An undo (`redo` false) or a redo of `n` steps asked for by the ground tool's buttons or hook
+    /// (#194): queued as the keys queue them, done by `select` next frame.
+    pub(super) fn ask_undo(&mut self, redo: bool, n: usize) {
+        self.queue.push_back(if redo { Op::Redo(n) } else { Op::Undo(n) });
+    }
+
+    /// Whether there's a step to undo, and to redo (the ground tool's buttons are lit by them, #194).
+    pub(super) fn can_undo(&self) -> bool {
+        self.history.at > 0
+    }
+
+    pub(super) fn can_redo(&self) -> bool {
+        self.history.at < self.history.steps.len()
+    }
+
+    /// "undo 3 / redo 1": the history's depth, for the ground tool's messages (#194).
+    pub(super) fn depth(&self) -> String {
+        self.history.depth()
+    }
+}
+
 /// A map starts: nothing selected, copied, waited for or to do, no history; the snap stays (the
 /// session's). Called by play_editor.rs `start_map`.
 pub(super) fn start_map(sel: &mut Selection, asks: &mut Asks) {
     let snap = sel.snap;
     *sel = Selection { snap, ..default() };
     *asks = Asks::default();
+}
+
+/// `reseat` as a system for the map editor's ground to add to its schedule (#194, play_editor_ground.rs
+/// `GroundUpdate`: after its tool, before its arena and drawing; `Things` is this module's).
+pub(super) fn reseat_system() -> bevy::ecs::schedule::ScheduleConfigs<bevy::ecs::system::ScheduleSystem> {
+    reseat.into_configs()
+}
+
+/// What stands on the map editor's ground kept on it as the ground moves (#194, play_editor_ground.rs:
+/// a stroke's frame, an undo or a redo, a ground made anew), measured from the ground the arena still
+/// has (`Ground::lifts`): each placed thing standing on it there (its base within STEP_UP of where the
+/// ground was, `Things::base`; not one hung in the air) goes up or down as much as the ground under it
+/// did. An NPC's feet are moved (`Player::position`, not a teleport, so a walk goes on), a loose object
+/// is put down there again (`put`: `PutDown`) and a placed breakable moved with its record; the test
+/// map's own loose things (its pickup grid, play_testmap.rs) are put down there again, each taken by its
+/// lowest point while it rests (play_pickups.rs `Body::resting_base`: a tall pickup's origin is a metre
+/// over it, and by its origin one was lifted only once the ground came within a step of that, a metre
+/// too high, and left in the air when the ground went down; one still moving meets the ground by
+/// itself). A placed piece of scenery, turret or stand stays where it was put (its collision isn't
+/// moved: #622, #623), as do the rack's floating guns and the dead.
+fn reseat(mut things: Things,
+          own: Query<(Entity, Option<&super::pickups::Body>), (With<Placed>, Without<PlacedId>, Without<LevelObject>, Without<super::pickups::Held>)>) {
+    if !things.ground.changed() {
+        return;
+    }
+    let ids: Vec<u32> = things.placements.list.iter().filter(|p| p.now == Now::Here).map(|p| p.id).collect();
+    let mut placed = vec![];
+    for id in ids {
+        let key = Key::Placed(id);
+        let dead = things.npc(id).is_some_and(|i| things.squad.0[i].dead);
+        if dead || things.in_air(key) || things.class(key) == Class::Solid {
+            continue;
+        }
+        let Some(pose) = things.pose(key) else { continue };
+        let base = things.base(key, &pose);
+        placed.push((key, pose, Vec3::new(pose.translation.x, base, pose.translation.z)));
+    }
+    // (a loose one by its lowest point, where it rests: a tall one's origin is a metre over the ground;
+    // one still moving meets the ground by itself)
+    let loose: Vec<(Entity, Vec3)> = own.iter().filter_map(|(e, body)| {
+        let t = things.transforms.get(e).ok()?;
+        let base = match body {
+            Some(b) => b.resting_base(t)?,
+            None => t.translation.y,
+        };
+        Some((e, Vec3::new(t.translation.x, base, t.translation.z)))
+    }).collect();
+    let points: Vec<Vec3> = placed.iter().map(|p| p.2).chain(loose.iter().map(|l| l.1)).collect();
+    let lifts = things.ground.lifts(&points);
+    let log = std::env::var("BF_GROUND_LOG").is_ok();
+    for ((key, pose, _), d) in placed.iter().zip(&lifts) {
+        let (Some(d), Key::Placed(id)) = (*d, *key) else { continue };
+        let to = Transform { translation: pose.translation + Vec3::Y * d, ..*pose };
+        if log {
+            println!("ground: placed thing {id} kept on the ground: {:+.3} m", d);
+        }
+        if let Some(i) = things.npc(id) {
+            let m = &mut things.squad.0[i];
+            m.position.y += d;
+            m.fall_from += d;
+            things.placements.moved(id, to.translation, yaw_of(pose), false);
+            continue;
+        }
+        if let Err(why) = things.put(*key, *pose, to, false, false) {
+            println!("ground: placed thing {id} not kept on the ground: {why}");
+        }
+    }
+    for ((e, _), d) in loose.iter().zip(&lifts[placed.len()..]) {
+        let Some(d) = *d else { continue };
+        if let Ok(mut t) = things.transforms.get_mut(*e) {
+            t.translation.y += d;
+        }
+        things.commands.entity(*e).insert(super::pickups::PutDown { air: false });
+    }
 }
 
 /// An edit, from a key, a button or BF_EDITOR_EDIT.
@@ -1356,7 +1465,7 @@ fn select(mut sel: ResMut<Selection>, mut tools: ResMut<Tools>, player: Res<Play
         sel.hook_drag = None;
     }
     // the edits, in turn: each waits while a thing asked of a tool is being made (MAKE_WAIT s at
-    // most), or a drag is on
+    // most), a drag is on, or a stroke of the ground tool (#194: an undo never comes mid-stroke)
     if (!sel.expected.is_empty() || !things.asks.empty()) && player.sim_time > sel.expect_until {
         println!("selection: placements {:?} not made in {MAKE_WAIT} s: going on without them", sel.expected);
         sel.expected.clear();
@@ -1366,7 +1475,7 @@ fn select(mut sel: ResMut<Selection>, mut tools: ResMut<Tools>, player: Res<Play
     // is the new thing's: `select_made`)
     select_made(sel, &things, &mut cx);
     let mut look = false;
-    while sel.expected.is_empty() && things.asks.empty() && sel.drag.is_none() && sel.select_made.is_none() {
+    while sel.expected.is_empty() && things.asks.empty() && sel.drag.is_none() && sel.select_made.is_none() && !things.ground.stroking() {
         let Some(op) = sel.queue.pop_front() else { break };
         // (an undo or a redo of n steps, one at a time: as many as there are)
         let op = match op {
@@ -1435,7 +1544,8 @@ fn panel_ops(sel: &mut Selection, seam: &mut ToolLists) {
 }
 
 /// The keys' edits (none while the editor's screen's search box types: it holds them back then):
-/// with the tool open or none, Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z and Ctrl+V; with it open, Ctrl+C,
+/// with the tool open or none, Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z (with the ground tool's open too: its
+/// steps are this history's, #194) and Ctrl+V; with it open, Ctrl+C,
 /// Ctrl+D, the arrows, Page Up / Down, End, R, Delete, G, F and the wheel over the world (the screen
 /// takes it over a panel); none of those with the gun list open (`gun_list`, #629: the list's keys are
 /// the browser's, and Enter there is `gun_choice::choose`'s).
@@ -1449,9 +1559,11 @@ fn keys_ops(sel: &mut Selection, input: &Inputs, tools: &Tools, gun_list: bool) 
             sel.queue.push_back(op);
         }
     };
-    if ctrl && matches!(tools.panel, Panel::None | Panel::Select) {
+    if ctrl && matches!(tools.panel, Panel::None | Panel::Select | Panel::Ground) {
         add(KeyCode::KeyZ, if shift { Op::Redo(1) } else { Op::Undo(1) });
         add(KeyCode::KeyY, Op::Redo(1));
+    }
+    if ctrl && matches!(tools.panel, Panel::None | Panel::Select) {
         add(KeyCode::KeyV, Op::Paste(None));
         if open {
             add(KeyCode::KeyC, Op::Copy);
@@ -1856,8 +1968,9 @@ fn paste(sel: &mut Selection, things: &mut Things, clip: &Clip, at: Vec3) {
 type Undone = (Result<&'static str, String>, Option<Key>);
 
 /// The last step undone: a move put back, a deletion undone (a placed thing made again by its tool
-/// under its number, a level object put back), a placing taken off (its listing kept for the redo).
-/// None with nothing to undo.
+/// under its number, a level object put back), a placing taken off (its listing kept for the redo), a
+/// gun given taken back, the ground as it was before (#194, `Ground::apply`). None with nothing to
+/// undo.
 fn undo(sel: &mut Selection, things: &mut Things, game: &Game) -> Option<Undone> {
     let at = sel.history.at.checked_sub(1)?;
     sel.history.at = at;
@@ -1875,6 +1988,7 @@ fn undo(sel: &mut Selection, things: &mut Things, game: &Game) -> Option<Undone>
         Step::Remove { .. } => (Err("nothing to make it again from".to_string()), None),
         Step::Add { key, record } => (things.delete(*key).map(|(r, _)| *record = r), None),
         Step::Weapon { key, from, .. } => (things.give(*key, *from, game), Some(*key)),
+        Step::Ground(change) => (things.ground.apply(change, false), None),
     };
     if let (Step::Add { key, .. }, Ok(())) = (step, &done) {
         if sel.picked == Some(*key) {
@@ -1885,7 +1999,8 @@ fn undo(sel: &mut Selection, things: &mut Things, game: &Game) -> Option<Undone>
 }
 
 /// The next step done again: a move made again, a deletion again, a placing made again (by its tool,
-/// under its number, from the listing its undo kept). None with nothing to redo.
+/// under its number, from the listing its undo kept), a gun given again, the ground's change again
+/// (#194). None with nothing to redo.
 fn redo(sel: &mut Selection, things: &mut Things, game: &Game) -> Option<Undone> {
     let step = sel.history.steps.get_mut(sel.history.at)?;
     sel.history.at += 1;
@@ -1903,6 +2018,7 @@ fn redo(sel: &mut Selection, things: &mut Things, game: &Game) -> Option<Undone>
             None => (Err("it was never taken off".to_string()), None),
         },
         Step::Weapon { key, to, .. } => (things.give(*key, *to, game), Some(*key)),
+        Step::Ground(change) => (things.ground.apply(change, true), None),
     };
     if let (Step::Remove { key, .. }, Ok(())) = (step, &done) {
         if sel.picked == Some(*key) {

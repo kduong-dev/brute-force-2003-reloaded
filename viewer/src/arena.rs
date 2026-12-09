@@ -204,6 +204,86 @@ pub struct Arena {
     moves: AtomicBool,
     /// the placed objects that move (#553, `Moving`), each with its triangles where it is now
     moving: RwLock<Vec<Moving>>,
+    /// the map editor's ground on the flat test floor (#194, `GroundGrid`), with its first triangle
+    /// and its body: the flat floor's plane isn't under it (`flat_at`)
+    ground: Option<(GroundGrid, u32, u32)>,
+}
+
+/// The map editor's ground (#194, bf_play's play_editor_ground.rs): a square grid of heights on the
+/// flat test floor, `cells` a side `spacing` m apart, its least corner (x, z) at `origin`; its
+/// heights row by row along x, the rows along z (`(cells + 1)^2` of them, vertex (i, j) at
+/// `j (cells + 1) + i`). Its collision is terrain (`Tri::terrain`), one body, as a level's terrain
+/// block is: two triangles a cell, facing up by their winding (`cell_tris`), added cell by cell
+/// along x then z, so cell (i, j)'s are at `first + 2 (j cells + i)` and are made again in place as
+/// it's sculpted (`Arena::shape_ground`). One-sided, where a level's terrain comes twinned: nothing
+/// stands under it, and its slopes steeper than 65 degrees are met from the low side (a wall) and
+/// left from the high side (a drop), as a level's are. The flat floor's plane isn't under it
+/// (`Arena::flat_at`); the editor holds its edge at the plane's height, so the two meet.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GroundGrid {
+    pub origin: Vec2,
+    pub spacing: f32,
+    pub cells: u32,
+}
+
+/// The world material of the map editor's ground's triangles (#194): the flat floor's, 0, without
+/// the slide flag (MATERIAL_SLIDE), so the 50-degree slide of slide-flagged terrain doesn't start on
+/// it; the 65-degree wall (FLOOR_NORMAL) and the 0.5 m step do. The demo's: no data says which of
+/// the levels' terrain triangles carry the flag (e34's 10462 of its 15480).
+const GROUND_MATERIAL: u8 = 0;
+
+impl GroundGrid {
+    /// How many vertices a side: `cells + 1`.
+    pub fn side(&self) -> usize {
+        self.cells as usize + 1
+    }
+
+    /// Its extent seen from above: its least and its greatest (x, z).
+    pub fn bounds(&self) -> (Vec2, Vec2) {
+        (self.origin, self.origin + Vec2::splat(self.spacing * self.cells as f32))
+    }
+
+    /// Whether (x, z) is inside it, not on its edge (where the flat floor's plane meets it at its
+    /// own height).
+    pub fn covers(&self, x: f32, z: f32) -> bool {
+        let (lo, hi) = self.bounds();
+        x > lo.x && x < hi.x && z > lo.y && z < hi.y
+    }
+
+    /// Vertex (i, j) at height `y`.
+    pub fn point(&self, i: usize, j: usize, y: f32) -> Vec3 {
+        Vec3::new(self.origin.x + i as f32 * self.spacing, y, self.origin.y + j as f32 * self.spacing)
+    }
+
+    /// Cell (i, j)'s two triangles from `heights`: corners (i, j), (i, j+1), (i+1, j) and (i+1, j),
+    /// (i, j+1), (i+1, j+1), each facing up by its winding ((v1 - v0) x (v2 - v0)); the drawn mesh
+    /// splits its cells the same way (play_editor_ground.rs).
+    pub fn cell_tris(&self, heights: &[f32], i: usize, j: usize) -> [[Vec3; 3]; 2] {
+        let s = self.side();
+        let p = |i: usize, j: usize| self.point(i, j, heights[j * s + i]);
+        [[p(i, j), p(i, j + 1), p(i + 1, j)], [p(i + 1, j), p(i, j + 1), p(i + 1, j + 1)]]
+    }
+
+    /// The ground's height at (x, z) by `heights`, on the plane of the triangle under it
+    /// (`cell_tris`'s), if (x, z) is on the grid: what its collision gives there.
+    pub fn height_at(&self, heights: &[f32], x: f32, z: f32) -> Option<f32> {
+        let (lo, hi) = self.bounds();
+        if x < lo.x || x > hi.x || z < lo.y || z > hi.y {
+            return None;
+        }
+        let n = self.cells as usize;
+        let fx = (x - self.origin.x) / self.spacing;
+        let fz = (z - self.origin.y) / self.spacing;
+        let (i, j) = ((fx.floor() as usize).min(n - 1), (fz.floor() as usize).min(n - 1));
+        let (u, v) = (fx - i as f32, fz - j as f32);
+        let s = self.side();
+        let h = |i: usize, j: usize| heights[j * s + i];
+        Some(if u + v <= 1.0 {
+            h(i, j) + u * (h(i + 1, j) - h(i, j)) + v * (h(i, j + 1) - h(i, j))
+        } else {
+            h(i + 1, j + 1) + (1.0 - u) * (h(i, j + 1) - h(i + 1, j + 1)) + (1.0 - v) * (h(i + 1, j) - h(i + 1, j + 1))
+        })
+    }
 }
 
 /// How far (m) outside a moving object's box (`Moving::lo`, `hi`) a query still looks at its
@@ -1313,7 +1393,7 @@ impl Arena {
     pub fn flat(ground: f32) -> Arena {
         Arena { cells: HashMap::new(), tris: vec![], starts: vec![], doors: vec![], liquids: vec![], broken: vec![], dead: vec![], gone: vec![],
                 breakable_of: HashMap::new(), flat: Some(ground), bodies: 0, spans: vec![], solid_shell: vec![], has_objects: false,
-                detached: vec![], moves: AtomicBool::new(false), moving: RwLock::new(vec![]) }
+                detached: vec![], moves: AtomicBool::new(false), moving: RwLock::new(vec![]), ground: None }
     }
 
     /// Whether this is the flat test floor's arena (`Arena::flat`): what the flat floor has of its
@@ -1330,7 +1410,141 @@ impl Arena {
         Arena { cells: self.cells.clone(), tris: self.tris.clone(), starts: self.starts.clone(), doors: flags(&self.doors), liquids: self.liquids.clone(),
                 broken: flags(&self.broken), dead: flags(&self.dead), gone: flags(&self.gone), breakable_of: self.breakable_of.clone(), flat: self.flat, bodies: self.bodies,
                 spans: self.spans.clone(), solid_shell: self.solid_shell.clone(), has_objects: self.has_objects, detached: flags(&self.detached),
-                moves: AtomicBool::new(self.moves.load(Ordering::Relaxed)), moving: RwLock::new(moving) }
+                moves: AtomicBool::new(self.moves.load(Ordering::Relaxed)), moving: RwLock::new(moving), ground: self.ground }
+    }
+
+    /// Puts the map editor's ground into the current map's arena (#194): `grid` with its `heights`
+    /// (`GroundGrid`), or none, the last one taken out first (`without_ground`). The flat test
+    /// floor's alone: with no arena, one of its flat ground at `flat` is made first (as `place`
+    /// makes one); a map's own arena is left as it is (None: its terrain isn't the editor's), and
+    /// so is no arena when there's no ground to put in. The shared arena is read-only, so a copy
+    /// takes its place (as `place`'s).
+    pub fn set_ground(grid: Option<(GroundGrid, &[f32])>, flat: f32) -> Option<Arc<Arena>> {
+        let mut slot = ARENA.write().unwrap_or_else(|e| e.into_inner());
+        if slot.as_deref().is_some_and(|a| !a.is_flat()) || (slot.is_none() && grid.is_none()) {
+            return None;
+        }
+        let a = slot.as_deref().map_or_else(|| Arena::flat(flat), Arena::duplicate).without_ground();
+        let a = Arc::new(match grid {
+            Some((grid, heights)) => a.with_ground(grid, heights),
+            None => a,
+        });
+        *slot = Some(a.clone());
+        Some(a)
+    }
+
+    /// This arena with the map editor's ground `grid` of `heights` added (`set_ground`): its
+    /// triangles cell by cell (`GroundGrid::cell_tris`), terrain of GROUND_MATERIAL, one body.
+    fn with_ground(mut self, grid: GroundGrid, heights: &[f32]) -> Arena {
+        let first = self.tris.len();
+        for j in 0..grid.cells as usize {
+            for i in 0..grid.cells as usize {
+                for t in grid.cell_tris(heights, i, j) {
+                    self.add(t, true, None, GROUND_MATERIAL);
+                }
+            }
+        }
+        // (a cell's triangles are never degenerate, so `add` skips none: the cells' places hold)
+        debug_assert_eq!(self.tris.len() - first, 2 * (grid.cells as usize).pow(2));
+        self.new_body(first);
+        self.ground = Some((grid, first as u32, self.bodies - 1));
+        self
+    }
+
+    /// This arena without the map editor's ground (`set_ground`): its triangles taken out of the
+    /// list and the cells, the ones after them moved down (and the spans of their bodies); its body
+    /// keeps its number with no triangles.
+    fn without_ground(mut self) -> Arena {
+        let Some((_, _, body)) = self.ground.take() else { return self };
+        let (first, end) = self.spans[body as usize];
+        let n = end - first;
+        self.tris.drain(first as usize..end as usize);
+        for list in self.cells.values_mut() {
+            list.retain(|&i| i < first || i >= end);
+            for i in list.iter_mut().filter(|i| **i >= end) {
+                *i -= n;
+            }
+        }
+        self.cells.retain(|_, list| !list.is_empty());
+        for s in self.spans.iter_mut().filter(|s| s.0 >= end) {
+            (s.0, s.1) = (s.0 - n, s.1 - n);
+        }
+        self.spans[body as usize] = (first, first);
+        self
+    }
+
+    /// The map editor's ground's heights changed over its vertices from `lo` to `hi` (i, j; #194):
+    /// the triangles of the cells round them made again from `heights` (corners, normals). In place
+    /// when nothing else holds the shared arena (as between the frame's systems, where the editor's
+    /// schedule runs), else in a copy that takes its place (as `place`'s); the triangles stay in their
+    /// cells (their x and z don't change). False with no ground.
+    pub fn shape_ground(heights: &[f32], lo: (usize, usize), hi: (usize, usize)) -> bool {
+        let mut slot = ARENA.write().unwrap_or_else(|e| e.into_inner());
+        let Some(shared) = slot.as_mut().filter(|a| a.ground.is_some()) else { return false };
+        match Arc::get_mut(shared) {
+            Some(a) => a.reshape_ground(heights, lo, hi),
+            None => {
+                let mut a = shared.duplicate();
+                a.reshape_ground(heights, lo, hi);
+                *shared = Arc::new(a);
+            }
+        }
+        true
+    }
+
+    /// `shape_ground`'s work on this arena.
+    fn reshape_ground(&mut self, heights: &[f32], lo: (usize, usize), hi: (usize, usize)) {
+        let Some((grid, first, _)) = self.ground else { return };
+        let n = grid.cells as usize;
+        // (the cells with a changed corner: a vertex's are those either side of it)
+        for j in lo.1.saturating_sub(1)..=hi.1.min(n - 1) {
+            for i in lo.0.saturating_sub(1)..=hi.0.min(n - 1) {
+                let k = first as usize + 2 * (j * n + i);
+                for (t, v) in self.tris[k..k + 2].iter_mut().zip(grid.cell_tris(heights, i, j)) {
+                    let front = (v[1] - v[0]).cross(v[2] - v[0]).normalize();
+                    (t.v, t.front, t.n) = (v, front, front);
+                }
+            }
+        }
+    }
+
+    /// The map editor's ground (#194), if the arena has one.
+    pub fn ground_grid(&self) -> Option<GroundGrid> {
+        self.ground.map(|g| g.0)
+    }
+
+    /// The flat test floor's plane at (x, z) (its height), if the arena is the flat floor's and the
+    /// map editor's ground (#194) isn't there.
+    fn flat_at(&self, x: f32, z: f32) -> Option<f32> {
+        self.flat.filter(|_| !self.ground.is_some_and(|(g, ..)| g.covers(x, z)))
+    }
+
+    /// The flat floor's plane at height `g` round the box `lo`..`hi` (seen from above), as faces
+    /// for `hull_triangles_except` and `faces_near`: one triangle round it (its corner a metre short
+    /// of the box's least, its legs three times the box's size and a metre along x and z), wound
+    /// the way `up` says ((v1 - v0) x (v2 - v0) up or down); where the map editor's ground (#194)
+    /// meets the box a metre wider, the plane's parts of that box outside the ground instead (two
+    /// triangles each, up to four).
+    fn flat_faces(&self, g: f32, lo: Vec3, hi: Vec3, up: bool) -> Vec<[Vec3; 3]> {
+        let wound = |a: Vec3, b: Vec3, c: Vec3| if up { [a, c, b] } else { [a, b, c] };
+        let (blo, bhi) = (Vec2::new(lo.x, lo.z) - Vec2::ONE, Vec2::new(hi.x, hi.z) + Vec2::ONE);
+        let ground = self.ground.map(|(grid, ..)| grid.bounds()).filter(|(glo, ghi)| glo.x < bhi.x && ghi.x > blo.x && glo.y < bhi.y && ghi.y > blo.y);
+        let Some((glo, ghi)) = ground else {
+            let size = (hi - lo).max_element() + 1.0;
+            let corner = Vec3::new(lo.x - 1.0, g, lo.z - 1.0);
+            return vec![wound(corner, corner + Vec3::X * size * 3.0, corner + Vec3::Z * size * 3.0)];
+        };
+        let (x0, x1) = (glo.x.max(blo.x), ghi.x.min(bhi.x));
+        let parts = [(blo.x, blo.y, glo.x, bhi.y), (ghi.x, blo.y, bhi.x, bhi.y), (x0, blo.y, x1, glo.y), (x0, ghi.y, x1, bhi.y)];
+        let mut out = vec![];
+        for (ax, az, bx, bz) in parts.into_iter().map(|(ax, az, bx, bz)| (ax.max(blo.x), az.max(blo.y), bx.min(bhi.x), bz.min(bhi.y))) {
+            if bx > ax && bz > az {
+                let p = |x: f32, z: f32| Vec3::new(x, g, z);
+                out.push(wound(p(ax, az), p(bx, az), p(ax, bz)));
+                out.push(wound(p(bx, az), p(bx, bz), p(ax, bz)));
+            }
+        }
+        out
     }
 
     /// Puts a placed object's collision into the current map's arena (the test tools' scenery,
@@ -1769,7 +1983,7 @@ impl Arena {
     /// everywhere).
     pub fn ground(&self, x: f32, z: f32) -> Option<f32> {
         self.near(x, z).iter().map(|&i| &self.tris[i as usize]).filter(|t| t.terrain)
-            .filter_map(|t| Self::height_on(t, x, z)).chain(self.flat).reduce(f32::max)
+            .filter_map(|t| Self::height_on(t, x, z)).chain(self.flat_at(x, z)).reduce(f32::max)
     }
 
     /// The highest floor at (x, z) no higher than `top` for `body`: terrain or an object's surface
@@ -1902,7 +2116,7 @@ impl Arena {
 
     /// `floor_tri` without the faces of placed object `own` (`floor_below_except`).
     fn floor_tri_except(&self, x: f32, z: f32, top: f32, body: Body, own: Option<u32>) -> Option<(f32, Option<Tri>)> {
-        let mut best: Option<(f32, Option<Tri>)> = self.flat.filter(|&g| g <= top).map(|g| (g, None));
+        let mut best: Option<(f32, Option<Tri>)> = self.flat_at(x, z).filter(|&g| g <= top).map(|g| (g, None));
         let mut floor = |t: &Tri| {
             let up = if t.two_sided { t.n.y } else { t.front.y };
             if up < FLOOR_NORMAL || t.inner || !body.meets(t) || (own.is_some() && t.object == own) {
@@ -2606,10 +2820,11 @@ impl Arena {
             ShotHit { t, normal: if n.dot(dir) > 0.0 { -n } else { n }, material: tri.material & MATERIAL_ID, terrain: tri.terrain, body: tri.body,
                       breakable: tri.piece.filter(|p| !p.1).map(|p| p.0 as usize) }
         }).collect();
-        // (the flat floor's ground, met from above)
+        // (the flat floor's ground, met from above, but where the map editor's ground is: #194)
         if let Some(g) = self.flat.filter(|_| dir.y < -1e-4) {
             let d = (g - origin.y) / dir.y;
-            if d > 1e-3 && d <= max {
+            let at = origin + dir * d;
+            if d > 1e-3 && d <= max && self.flat_at(at.x, at.z).is_some() {
                 out.push(ShotHit { t: d, normal: Vec3::Y, material: 0, terrain: true, body: FLAT_BODY, breakable: None });
             }
         }
@@ -2647,11 +2862,10 @@ impl Arena {
         let (lo, hi) = points.iter().fold((first, first), |(lo, hi), &p| (lo.min(p), hi.max(p)));
         let mut out = vec![];
         if let Some(g) = self.flat.filter(|&g| lo.y <= g) {
-            let size = (hi - lo).max_element() + 1.0;
-            let corner = Vec3::new(lo.x - 1.0, g, lo.z - 1.0);
-            let ground = [corner, corner + Vec3::X * size * 3.0, corner + Vec3::Z * size * 3.0];
-            if convex_meet(points, &ground) {
-                out.push(ground);
+            for ground in self.flat_faces(g, lo, hi, false) {
+                if convex_meet(points, &ground) {
+                    out.push(ground);
+                }
             }
         }
         let (c0, c1) = (cell(lo.x, lo.z), cell(hi.x, hi.z));
@@ -2705,9 +2919,7 @@ impl Arena {
     pub fn faces_near(&self, lo: Vec3, hi: Vec3, body: Body) -> Vec<Face> {
         let mut out = vec![];
         if let Some(g) = self.flat.filter(|&g| lo.y <= g) {
-            let size = (hi - lo).max_element() + 1.0;
-            let corner = Vec3::new(lo.x - 1.0, g, lo.z - 1.0);
-            out.push(Face { v: [corner, corner + Vec3::Z * size * 3.0, corner + Vec3::X * size * 3.0], n: Vec3::Y, two_sided: false });
+            out.extend(self.flat_faces(g, lo, hi, true).into_iter().map(|v| Face { v, n: Vec3::Y, two_sided: false }));
         }
         let (c0, c1) = (cell(lo.x, lo.z), cell(hi.x, hi.z));
         let mut seen = HashSet::new();
@@ -2760,7 +2972,8 @@ impl Arena {
         let mut hit = None;
         if let Some(g) = self.flat.filter(|_| dir.y < -1e-4) {
             let d = (g - origin.y) / dir.y;
-            if d > 1e-3 && d < best {
+            let at = origin + dir * d;
+            if d > 1e-3 && d < best && self.flat_at(at.x, at.z).is_some() {
                 best = d;
                 hit = Some(None);
             }
@@ -3736,5 +3949,98 @@ mod tests {
         assert!(a.move_object(0, Mat4::from_translation(Vec3::new(0.6, 0.5, -0.1))));
         a.settle_moves();
         assert_eq!(a.carry(0.6, 0.0, 3.0, Mover::Ai), None);
+    }
+
+    /// The flat floor at 0 with the map editor's ground (#194): 16 cells of 0.5 m a side from
+    /// (-4, -4), its heights `f(x, z)` (its edge held at 0, as the editor holds it).
+    fn arena_with_ground(f: impl Fn(f32, f32) -> f32) -> (Arena, GroundGrid, Vec<f32>) {
+        let grid = GroundGrid { origin: Vec2::splat(-4.0), spacing: 0.5, cells: 16 };
+        let s = grid.side();
+        let heights: Vec<f32> = (0..s * s).map(|k| {
+            let (i, j) = (k % s, k / s);
+            let p = grid.point(i, j, 0.0);
+            if i == 0 || j == 0 || i == s - 1 || j == s - 1 { 0.0 } else { f(p.x, p.z) }
+        }).collect();
+        (Arena::flat(0.0).with_ground(grid, &heights), grid, heights)
+    }
+
+    /// #194: the editor's ground is the terrain where it is, and the flat floor's plane isn't
+    /// there: a pit 2 m deep is stood in and shot into (a ray from above meets its bottom, not the
+    /// plane over it), its height the triangles' (`GroundGrid::height_at` agrees with the floor);
+    /// past its edge the plane is the ground again. The camera's and the ragdolls' faces of the
+    /// plane leave the ground out (`flat_faces`).
+    #[test]
+    fn the_editors_ground_takes_the_floors_place() {
+        let (a, grid, heights) = arena_with_ground(|x, z| -2.0 * (1.0 - (x * x + z * z) / 9.0).max(0.0));
+        assert!((a.ground(0.0, 0.0).unwrap() + 2.0).abs() < 1e-4);
+        assert_eq!(a.ground(6.0, 0.0), Some(0.0));
+        for (x, z) in [(0.3, -0.7), (1.1, 0.4), (-2.2, 1.3)] {
+            let floor = a.floor_below(x, z, 5.0, Body::Character).unwrap().0;
+            assert!((floor - grid.height_at(&heights, x, z).unwrap()).abs() < 1e-4, "{x}, {z}: {floor}");
+        }
+        let down = a.ray(Vec3::new(0.0, 10.0, 0.0), Vec3::NEG_Y, 50.0).unwrap();
+        assert!((down - 12.0).abs() < 1e-3, "{down}");
+        let shot = a.ray_shot(Vec3::new(0.0, 10.0, 0.0), Vec3::NEG_Y, 50.0, None).unwrap();
+        assert!(shot.terrain && shot.body != FLAT_BODY);
+        assert_eq!(a.ray_shot_all(Vec3::new(0.2, 10.0, 0.1), Vec3::NEG_Y, 50.0).len(), 1);
+        assert!((a.ray(Vec3::new(6.0, 10.0, 0.0), Vec3::NEG_Y, 50.0).unwrap() - 10.0).abs() < 1e-4);
+        // (the plane round a box over the pit's edge: its part outside the ground, x 4..6, wound as
+        // asked; round a box away from it, the one triangle it always was)
+        let (lo, hi) = (Vec3::new(3.0, -1.0, -1.0), Vec3::new(5.0, 1.0, 1.0));
+        for up in [true, false] {
+            let parts = a.flat_faces(0.0, lo, hi, up);
+            assert_eq!(parts.len(), 2);
+            for v in &parts {
+                let mid = (v[0] + v[1] + v[2]) / 3.0;
+                assert!(!grid.covers(mid.x, mid.z) && v.iter().all(|p| p.x >= 4.0 && p.x <= 6.0), "{v:?}");
+                assert_eq!((v[1] - v[0]).cross(v[2] - v[0]).y > 0.0, up);
+            }
+        }
+        let away = (Vec3::new(10.0, -1.0, 10.0), Vec3::new(11.0, 1.0, 12.0));
+        assert_eq!(a.flat_faces(0.0, away.0, away.1, true), Arena::flat(0.0).flat_faces(0.0, away.0, away.1, true));
+        assert!(a.faces_near(lo, hi, Body::Thing).iter().filter(|f| f.v.iter().all(|v| v.y == 0.0)).all(|f| f.n == Vec3::Y));
+    }
+
+    /// #194: on the editor's ground a body walks up a 30-degree slope and is held at the foot of a
+    /// 70-degree one (a wall past the 0.5 m step), as on a level's terrain; sculpted again in place
+    /// (`reshape_ground`) the steep one goes and the way is clear.
+    #[test]
+    fn the_editors_ground_holds_a_body_by_its_slopes() {
+        let ramp = |deg: f32| move |x: f32, _z: f32| ((x + 2.0).max(0.0) * deg.to_radians().tan()).min(3.0);
+        let (gentle, grid, heights) = arena_with_ground(ramp(30.0));
+        let height = |x: f32| grid.height_at(&heights, x, 0.0).unwrap();
+        let up = walk_up(&gentle, &height, -3.0, 20);
+        assert!(up.abs() < 1e-3, "{up}");
+        let (mut steep, grid, mut heights) = arena_with_ground(ramp(70.0));
+        let height = |x: f32| grid.height_at(&heights, x, 0.0).unwrap();
+        let held = walk_up(&steep, &height, -3.5, 20);
+        assert!(held < -2.0 + 0.2 && held > -2.0 - 0.5, "{held}");
+        // (sculpted flat: the triangles made again where they are)
+        heights.iter_mut().for_each(|h| *h = 0.0);
+        steep.reshape_ground(&heights, (0, 0), (grid.cells as usize, grid.cells as usize));
+        assert!(steep.tris.iter().filter(|t| t.terrain).all(|t| t.front.y > 0.999 && t.v.iter().all(|v| v.y == 0.0)));
+        let height = |_x: f32| 0.0;
+        assert!((walk_up(&steep, &height, -3.5, 20) - -0.5).abs() < 1e-3);
+    }
+
+    /// #194: a new ground in place of the last (`without_ground`) leaves the arena's other bodies'
+    /// triangles where they were in their cells and spans: a box put on after the ground is still met.
+    #[test]
+    fn a_new_ground_keeps_what_came_after_the_last() {
+        let (mut a, grid, heights) = arena_with_ground(|_, _| 1.0);
+        let first = a.tris.len();
+        for t in box_tris(Vec3::new(5.0, 0.0, -1.0), Vec3::new(7.0, 2.0, 1.0)) {
+            a.add(t, false, None, 0);
+        }
+        a.new_body(first);
+        let over = Vec3::new(0.0, 1.5, 0.0);
+        assert!((a.ray(over, Vec3::X, 20.0).unwrap() - 5.0).abs() < 1e-5);
+        let a = a.without_ground();
+        assert!(a.ground_grid().is_none() && a.tris.iter().all(|t| !t.terrain));
+        assert!((a.ray(over, Vec3::X, 20.0).unwrap() - 5.0).abs() < 1e-5);
+        assert_eq!(a.ground(0.0, 0.0), Some(0.0));
+        let a = a.with_ground(grid, &heights);
+        assert!((a.ground(0.0, 0.0).unwrap() - 1.0).abs() < 1e-5);
+        assert!((a.ray(over, Vec3::X, 20.0).unwrap() - 5.0).abs() < 1e-5);
     }
 }

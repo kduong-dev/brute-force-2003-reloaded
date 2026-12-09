@@ -62,8 +62,9 @@ command line needed:
 | left click on the screen | a toolbar entry opens its tool (the open one again closes it), Invincible is F6 (lit while on), Play is F5, Help is H; a row picks it (in the grid, a picture: #521); a category's heading folds or opens it; the count line's List or Grid shows the tool's rows as a list or as a grid of pictures; the scroll bar scrolls (click or drag); a button is its option; the search box takes the keyboard. On the gallery's picture panel, nothing. Never a click in the world |
 | `/` | the open tool's search box takes the keyboard (as a click on it): every other key reader sees nothing until Enter (picks the first match; with nothing typed it only leaves the box), Esc (leaves the box) or a click elsewhere |
 | Up / Down, Page Up / Down | the open tool's pick, in the browser's order (Page: the next or previous category's first row; a folded category opens as the pick comes into it). With the selection open, they move the thing selected instead (#187) |
-| P O N T Y U L [ V | the tools (the registry, below): scenery, objects, NPCs, squad (#302: its slots, or a whole predefined squad (#339), which the next play makes), sky, music, level, gallery, select (#187: edit mode's only, V is the skill's in play). The key again or Esc closes the menu. In play (the test map's play mode) P is the first-person view's instead ([first-person.md](play/first-person.md), #268) and the scenery menu opens on `\` there |
+| P O N T Y U L [ V B | the tools (the registry, below): scenery, objects, NPCs, squad (#302: its slots, or a whole predefined squad (#339), which the next play makes), sky, music, level, gallery, select (#187: edit mode's only, V is the skill's in play), ground (#194: edit mode's and the flat test map's only, B is the medkit's in play). The key again or Esc closes the menu. In play (the test map's play mode) P is the first-person view's instead ([first-person.md](play/first-person.md), #268) and the scenery menu opens on `\` there |
 | with the selection open | drag: move (Shift as it starts: up and down); arrows, Page Up / Down: a step across, up, down; End: onto the floor under it; R / Shift+R and the wheel: turn (Shift + wheel: up and down); Delete; G / Shift+G: the grid / angle snap; F: look at it; Ctrl+C, Ctrl+D (with it open), Ctrl+V, Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z (open or no menu open): copy, duplicate, paste, undo, redo ("The selection", below). With Ctrl held no tool's key opens its tool, and Ctrl flies down only once held 0.25 s with none of those letters |
+| with the ground tool open | the left button held in the world: the brush sculpts where the pointer meets the ground, a cyan ring showing it; the wheel over the world: the brush's radius, Shift + the wheel: its strength; Up / Down: the brush; Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z: undo, redo ("The ground", below) |
 | J / ; / ' / Delete | on the NPC under the pointer: team, fight or dummy, follow the leader or stay (#364: the apostrophe; a follower stands in edit mode, whose stand-in leads nobody, and follows again once play starts), remove (Shift+Delete: all). With a turret picked in the object menu J is the next turret's team instead (#538, "Turrets", below) and leaves the NPC alone |
 | Home | put back the pickups taken in play (the test map's grid and the ones the object tool put down, each where it was; `BF_TEST_RESET_PICKUPS`, [testtools.md](testtools.md) "Putting pickups back") |
 | F5 | play from the pointer (Shift+F5: from the map's start) |
@@ -91,15 +92,17 @@ screen pixels (the product owner's choice), so the small fonts draw texel for te
 tools' panels at the right are as before: the screen is edit mode's.
 
 * **The toolbar** across the top: the registry's tools (Scenery, Objects, NPCs, Squad, Sky, Music,
-  Level, Gallery), then Invincible (F6, #618: "Invincibility" below), Play (F5) and Help at the right. A
+  Level, Gallery, Select, Ground), then Invincible (F6, #618: "Invincibility" below), Play (F5) and Help at the right. A
   click opens a tool as its key does, the open one is lit. Between the tools and Invincible: what's
   placed on the map ("1 placed: 0 scenery, 1 object, 0 NPCs", `Placements::summary`), in sight with or
   without the help; with the pointer over an entry, its key and what it's for in that place instead (a
   tool's after the tools, the right group's against it), so the tip never covers the browser.
   Invincible is left off the bar where the middle would have under 260 px with it (`MIDDLE_MIN`: a
-  window under about 1,090 px wide, the 640 px minimum included, where its box would otherwise cover
-  Level and Gallery; #618's review): F6 and the help line still work. Where even the bar without it doesn't fit (the 640 px minimum, with #187's select tool the ninth),
-  the room each side of a word shrinks from 10 px to 7 at 640 (`MIN_ENTRY_PAD`, 4, at the least), so no entry overlaps another. Under it a thin line: the footer bar
+  window under about 1,150 px wide since #194's ground tool, 1,090 before, the 640 px minimum included, where its box would otherwise cover
+  Level and Gallery; #618's review): F6 and the help line still work. Where even the bar without it doesn't fit (the 640 px minimum, with #194's ground tool the tenth),
+  the room each side of a word shrinks from 10 px to 5 at 640 (7 with nine tools; `MIN_ENTRY_PAD`, 4, at the least), so no entry overlaps another.
+  At 1280 x 720 the middle has 392 px with Invincible on the bar (`the_hit_boxes` asks for `MIDDLE_MIN`; it asked for 400
+  before the tenth tool): a tip longer than that is cut short with "...", the squad tool's (484 px) and the selection's (408) among them. Under it a thin line: the footer bar
   h_f6eb1bbb's inked texels (its columns 0-448, rows 4-12) stretched across the window.
 * **The browser** on the left, for the open tool: its name, a search box, how many rows match,
   the list, a note of the tool's state, and its options as buttons. The rows are under their
@@ -585,8 +588,9 @@ stays.
 * **`TOOLS`**: each editing tool's key, its menu (`testtools::Panel`), its name and what it's for.
   `open_tools` opens and closes the menus from it, in both modes (the tools no longer read their
   own keys), and the edit mode's help lists it. A new tool adds an entry and a `Panel`: #187's
-  selection did (V, `Panel::Select`, the last entry; edit mode's only), #186 liquids, #189 lights,
-  #194 and #195 will.
+  selection did (V, `Panel::Select`; edit mode's only), and #194's ground (B, `Panel::Ground`, the last entry;
+  edit mode's and the flat test map's only: one entry for the ground's sculpting, and #195's painting and
+  #186's pools to come, the toolbar having room for one more at 640 px); #189 lights will.
 * **`Placements`**: the one list that owns what the tools have put on the map. Each entry: its
   number (1, 2, ... in the order placed), what it is (`Thing`: an object menu entry by its label and
   kind, a turret's also its team (#538); a level's scenery by its level, type and archetype; an NPC by its number, type, team,
@@ -867,6 +871,90 @@ editor, so the keys, the look and the steps are the demo's.
   main's in a fight with the editor off: [testtools/captures.md](testtools/captures.md)); now every other
   schedule runs main's order to the system.
 
+## The ground (#194)
+
+B in edit mode (`src/bin/play_editor_ground.rs`, of the map creation epic #190): sculpt the flat test map's
+ground into hills, pits and slopes, with its collision. Demo tooling: the game has no editor and no ground
+that changes, so the brush, the sizes, the keys and the look are the demo's; the limits a body walks it by are
+the game's.
+
+* **The tool**: B, the toolbar's last entry "Ground" (`BF_EDITOR_TOOL=<s>,ground`). Edit mode's only (in play
+  B is the medkit's) and the flat test map's only (`BF_MAP=flat`, `--edit` or `--test`): on a level its note
+  says "The ground tool works on the flat test map only" and a stroke does nothing, a level's terrain isn't
+  the editor's. Its rows are the brushes, under "Sculpt": Raise, Lower, Smooth, Flatten, Set height. Its notes:
+  the brush ("Raise: radius 10.0 m, 8.00 m/s, falloff 100%") and the ground ("Ground 64 m at 0.5 m (128 cells
+  a side)", or the one a stroke will make). Thirteen buttons: Undo (Ctrl+Z) and Redo (Ctrl+Y), lit when
+  there's a step to take; Radius - / + (x1.25, 0.5-24 m); Strength - / + (x1.5, 0.25-8 m/s); the falloff, a
+  whole row, in turn none, 25, 50, 75 and 100% of the radius ("Falloff: the outer 50% of the radius"); Set
+  height - / + (0.5 m a step, lit with Set height picked); the next ground's Size (16, 32, 64, 128, 192 m) and
+  Spacing (0.25, 0.5, 1, 2 m); New ground; Remove ground.
+* **Sculpting**: the left button held in the world sculpts where the pointer meets the ground, every frame
+  it's held; a cyan ring on the ground shows the brush there, a fainter one where its falloff starts. The wheel
+  over the world sets the radius, Shift + the wheel the strength. Each frame every vertex within the radius
+  (but the ground's edge) moves by the brush's rule at its weight: the whole of it out to the falloff's share
+  of the radius from the rim, then easing to nothing at the rim (a half cosine). Raise and Lower move it up and
+  down at the strength (m/s); Smooth toward the mean of its four neighbours, Flatten toward the height under
+  the brush's middle where the stroke began, Set height toward the set height over the floor (2 m at first),
+  each at most the strength. The ground stays within 25 m under and 50 m over the floor (`DEPTH_RANGE`).
+* **The ground** (`Shape`: bf_viewer's arena.rs `GroundGrid`, its corner, spacing and cells, and its heights):
+  a square grid of heights centred on the map's middle, flat at the floor's height to start. The first stroke
+  makes it (64 m at 0.5 m, 128 cells a side, unless Size and Spacing chose another), New ground makes another
+  of the chosen size and spacing in place of the last, Remove ground takes it away. At most 256 cells a side
+  (`MAX_CELLS`): 64 m at 0.25 m, 128 m at 0.5 m, 192 m at 1 m or 2 m; Size makes the spacing coarser where the
+  new size wouldn't fit at the old one, and Spacing passes over a spacing too fine for the size. Its edge stays
+  at the floor's height, so the two meet. It stays when play starts (F5) and goes with the map.
+* **Collision**: the ground is terrain in the flat floor's arena (`Arena::set_ground`: one body, two triangles
+  a cell, split and wound as the drawing's; `Arena::shape_ground` makes again in place the triangles of the
+  cells a stroke changed, each frame). The arena's flat ground (`Arena::flat`) isn't under it: its floor,
+  rays and faces answer only outside the grid (`flat_at`, `flat_faces`), and the pillars the ground covers stop
+  nothing (play.rs `pillars`). So a body walks it as a level's terrain: a step up of 0.5 m at most
+  (`STEP_UP`), up a slope less steep than 65 degrees (the game's ground limit, `FLOOR_NORMAL`, 0x30c440), held
+  by a steeper one as by a wall, and down off it; its world material is the floor's (0, no slide flag: the
+  levels' 50-degree slide of slide-flagged terrain doesn't start on it). Shots, bolts, missiles, the
+  crosshair's and the AI's sight rays, decals, the camera and the ragdolls meet it through the arena's rays
+  and faces as they meet a level's terrain. A grenade bounces off its side: it looked for its floor under its
+  own height, which a slope steeper than its flight rises over within one step, and flew on inside the hill;
+  a step from over the terrain to under it is now met where it crosses (play_grenade.rs `into_terrain`,
+  [grenades/throwing-and-placing.md](grenades/throwing-and-placing.md)).
+* **Undo** (the selection's history, #187: `Step::Ground`): a stroke is one step when it ends (the heights it
+  changed, before and after), and so is a ground made, made anew or removed; Ctrl+Z and Ctrl+Y (with the ground
+  tool open, the selection, or none), the buttons and the hooks undo and redo them among the selection's
+  steps, in its one history of 100. An undo or redo asked for during a stroke waits for its end. "Undid the
+  sculpting (undo 5 / redo 1)".
+* **What stands on it** (play_editor_select.rs `reseat`, each frame the ground changes, by how much the ground
+  under each thing moved): an NPC on it (its feet), a placed object or breakable on it, a loose pickup at rest
+  on it (by its lowest point: a tall one's origin is a metre over it, play_pickups.rs `Body::resting_base`) go
+  with it, put down on it again; what hangs in the air, a dead NPC and a pickup still moving stay (a moving
+  one meets the ground by itself). A placed piece of scenery or a turret stays where it was put: its collision
+  can't move yet (#622, #623).
+* **The look** (`draw_ground`): in the flat floor's checkered material, its texture laid on as the floor's
+  (seen from above, the same 2 m squares, the pattern running on across the seam), lit by the floor's lights
+  through its normals (from the heights either side of each vertex) and in their shadows; the floor's plane
+  is drawn with a hole where the ground is (play.rs `FloorParts`: four rectangles round it, the plane's own
+  mesh back when there's no ground), and the pillars it covers are hidden. In pieces 32 cells a side (`CHUNK`),
+  so a stroke makes again only the pieces it changed. Painting it is #195's.
+* **Its data** (for #188's save): `Shape` is plain data, the map's (it goes with a level switch); the brush and
+  the next ground's size and spacing are the session's.
+* **Its schedule**: `GroundUpdate`, after the selection's `SelectUpdate` and before `PostUpdate` (outside
+  `Update` for the selection's reason, "The selection" above): the tool, `reseat`, then `draw_ground`; its
+  map-start reset is a call from play_editor.rs `start_map`. Every other schedule runs in main's order
+  (`BF_SCHEDULE_DUMP=1` against main's 1c3c3ca: the same lines but `GroundUpdate`'s five).
+* **The limit and the frame time** (`BF_FRAME_TIME_LOG=1` with no capture, the debug build at opt-level 2,
+  the 1280 x 720 window in the background, the biggest brush (24 m) held 5 s at 1 m/s at the middle; medians
+  over the frames after the first tenth of each stretch, "whole" the frame from start to start):
+
+  | Ground | Brush each frame | Frame, whole (median / 95%) | The ground's own work a frame (arena / in all) |
+  |---|---|---|---|
+  | none (edit mode idle) | - | 3.8 / 7.2 ms | - |
+  | 128 m at 0.5 m (256 cells), idle | - | 4.6 / 6.7 ms | - |
+  | 128 m at 0.5 m, stroke | 9,025 vertices, 16 pieces | 5.0 / 7.7 ms (922 frames in 5 s) | 0.15 / 0.37 ms (max 0.46 / 0.95) |
+  | 64 m at 0.25 m (256 cells), idle | - | 5.2 / 6.4 ms | - |
+  | 64 m at 0.25 m, stroke | 36,481 vertices, 49 pieces | 9.7 / 12.0 ms (510 frames in 5 s) | 0.7 / 1.4 ms (max 1.1 / 2.2) |
+
+  Making a ground of 256 cells anew takes 90 ms once (64 pieces); one of 128 cells 22 ms. At the limit the
+  worst case, the whole 64 m ground under the brush, keeps about 100 frames a second; a finer or bigger ground
+  is refused rather than slowed ("128 m at 0.25 m is 512 cells a side: 256 at most").
+
 ## Test hooks
 
 On the controlled character's clock (the stand-in carries it on), one map's like the other tools'
@@ -882,7 +970,7 @@ hooks (`BF_TEST_ON_MAP`, [testtools.md](testtools.md)).
 | `BF_TEST_FREECAM=<s>,<x>,<y>,<z>,<yaw>,<pitch>` | in edit mode: the edit camera put there (without a pose: nothing) |
 | `BF_TEST_FLY=...`, `BF_TEST_HELP`, `BF_TEST_TOOL_CLOSE` | fly the edit camera; H (the editor's help); Esc (a menu closes) |
 | `BF_EDITOR_INVINCIBLE=<s>[,on\|off\|1\|0\|toggle][;...]` | the squad's invincibility switch (#618, demo-own; `=1` alone is "flip at 1 s", not "on"; "Invincibility" above): set, or flipped with no second word, at `s`; in edit mode and in play. `0,on` is invincible from the start. The status line says "Squad invincible: on", `BF_COMBAT_LOG` / `BF_TOOLS_LOG` print it |
-| `BF_EDITOR_TOOL=<s>,<tool>[;...]` | the screen's toolbar (#520): a click on that tool's entry if it isn't open (`scenery`, `objects`, `npcs`, `squad`, `sky`, `music`, `level`, `gallery`, `select`, any case, a plural's s optional; open already: a line says so), sound and all; `none`: on the open tool's entry, which closes it |
+| `BF_EDITOR_TOOL=<s>,<tool>[;...]` | the screen's toolbar (#520): a click on that tool's entry if it isn't open (`scenery`, `objects`, `npcs`, `squad`, `sky`, `music`, `level`, `gallery`, `select`, `ground`, any case, a plural's s optional; open already: a line says so), sound and all; `none`: on the open tool's entry, which closes it |
 | `BF_EDITOR_SEARCH=<s>,<text>` | the open tool's search box holds that text (no keys needed; nothing after the comma clears it) |
 | `BF_EDITOR_ROW=<s>,<n>` | a click on the n-th row (from 0) of the open tool's list as the search leaves it, in the browser's order, once the list is in: all of it (`ToolList::partial`: the sky's and the music's lists wait for the levels' scan) |
 | `BF_EDITOR_OPTION=<s>,<n>` | a click on the open tool's n-th button (from 0; one it hasn't is the error sound and a line) |
@@ -893,10 +981,12 @@ hooks (`BF_TEST_ON_MAP`, [testtools.md](testtools.md)).
 | `BF_EDITOR_THUMBS=<s>,<folder>[,<category>]` | the open tool's rows as the search leaves them (only the categories whose name has `<category>` in it, any case), once its list is in, rendered into the folder (#521): `<nnnn>_<label>.png` each, 128 px, and `index.txt` naming what each shows ("0000_h_0513f18c.png  scenery sdm_e40 h_0513f18c", "0082_Vengar_aura__unused_effect_vengar_.png  icon Aura"). A line when the last is written: how long it took, how many were rendered, came from the disk cache, were icons or couldn't be made or had nothing to draw (`missing`: the cross's picture in their place), the cache's size (its PNGs) and the frames' thumbnail work on the main thread (the worst, and how many went over 4 ms and over 8; #522). Edit mode's: in play it waits |
 | `BF_EDITOR_EDIT=<s>,<edit>[,<values>][;...]` | the selection's edits (#187), each as its key or button does: `select,<what>` (`placed:<n>`, `npc:<n>`, `level:<i>` (its place in the level's objects), a level object's name (`fv_hummer_0`, or as its hash `h_xxxxxxxx`; with none of that name, the first object of that type), `pointer` (what's under the pointer, as a click) or `none`), `move,<dx>,<dz>[,<dy>]` (m, the world's axes), `moveto,<x>,<z>[,<height above the ground>]`, `nudge,<left\|right\|away\|back\|up\|down>[,fast]`, `drop` (End), `turn,<deg>` (counter-clockwise from above), `turnto,<deg>`, `copy`, `paste[,<x>,<z>]` (else at the pointer), `duplicate`, `delete`, `undo[,<n>]`, `redo[,<n>]`, `snap,<grid m\|off\|next>[,<angle deg\|off\|next>]`, `look`, `weapon,<weapon\|own>` (the NPC selected given that gun, a label in any case or a hash as `BF_TEST_WEAPON` names one, or its type's own again; a step of the history, #629) and `weapons[,off]` (its gun list opens, or closes) |
 | `BF_EDITOR_DRAG=<s>,<x0>,<y0>,<x1>,<y1>[,<secs>[,shift]][;...]` | the left button pressed at (x0, y0) (0..1 across and down the window, as `BF_TEST_POINTER`), the pointer taken to (x1, y1) over `secs` s (0.5 by default, eased) and let go; `shift`: Shift held, up and down. With nothing under the press it lets go of the selection, as a click on nothing does, and says so ("BF_EDITOR_DRAG: nothing under the pointer at its start") |
+| `BF_EDITOR_GROUND=<s>,<word>[,<values>][;...]` | the ground tool's edits (#194, edit mode on the flat test map; "The ground", above), each as its button or the mouse does it: `new[,<size m>[,<spacing m>]]`, `remove`, `brush,<raise\|lower\|smooth\|flatten\|set>`, `radius,<m\|+\|->`, `strength,<m/s\|+\|->`, `falloff,<0..1\|next>`, `height,<m over the floor\|+\|->`, `size,<m\|next>`, `spacing,<m\|next>`, `stroke,<x0>,<z0>,<x1>,<z1>[,<secs>]` (the brush held and taken from (x0, z0) to (x1, z1) over `secs` s, 1 by default), `hold[,<x>,<z>][,<secs>]` (held there, or at the pointer), `undo[,<n>]`, `redo[,<n>]`. A stroke, an undo or a redo waits for the stroke under way to end. Without the tool open they still act |
+| `BF_GROUND_LOG=1` | the ground's work: each frame of a stroke, the brush and the vertices it moved ("Raise at [0.00, -1.05, 0.00]: 9025 vertices from (81, 81) to (175, 175)") and what the arena and the drawing took ("arena 0.15 ms, 16 pieces drawn again, 0.38 ms in all"), a ground made anew ("64 pieces, 89.6 ms"), and each thing `reseat` kept on it ("placed thing 1 kept on the ground: +0.266 m") or couldn't |
 | `BF_THUMB_DIR=<folder>` (`none`) | the thumbnails' disk cache in that folder (its `v1-<stamp>` folder made in it), in any run; `none`: no disk cache. Unset, a test run (`BF_SETTINGS` set counts) has none and any other run the user's (`%LOCALAPPDATA%\BruteForceReloaded\thumbs`) |
 | `BF_THUMB_LOG=1` | the thumbnails' work: the cache's folder, each model built (how long from the request, how much of it the main thread's, prepared and imported, and a worker's, how many meshes and points), each picture rendered (in how many frames), read back (how many frames after, and whether blank) or loaded from the cache (or its mark of nothing to draw), each scenery archive read, held and let go, the icons drawn, and any frame whose thumbnail work took over 4 ms (how long, how many jobs it started, how long the whole frame took, and the run's worst frame with how many were over 4 ms and over 8) |
 | `BF_THUMB_FAIL=<archive>[,<archive>...]` | those scenery archives' reads fail (any case), to try a piece whose archive can't be read: its rows show the cross, and a `BF_EDITOR_THUMBS` dump still ends |
-| `BF_TOOLS_LOG=1` | each switch (who leaves and comes, where, the edit camera) with every placement and where it is now, each placement as it's added and as it changes; each turret made from a placement (#538: its type, team, hit points, object and breakable numbers, collision and wreck, "Turrets" above; `BF_TURRET_LOG` too); each `BF_EDITOR_*` step and what it did ("t 2.53: editor screen: row 5 of 140 shown: Confed Marine (m01_a)", "button 0 (Team: enemy (J)) pressed", "pickups folded", "a click on the gallery's pictures: nothing there"); the selection's edits and what each did with the history's depth ("t 2.07: selection: Moved Radiation barrel: 11.00, -1.05, 18.00 turned 0 deg (undo 5 / redo 0)"), the steps it takes from the tools ("selection: step 2: placing 2 (object Supply crate ...)") and its rows' count by category each time what's on the map changes ("selection: 226 rows: level: breakables 38, level: scenery and objects 188") |
+| `BF_TOOLS_LOG=1` | each switch (who leaves and comes, where, the edit camera) with every placement and where it is now, each placement as it's added and as it changes; each turret made from a placement (#538: its type, team, hit points, object and breakable numbers, collision and wreck, "Turrets" above; `BF_TURRET_LOG` too); each `BF_EDITOR_*` step and what it did ("t 2.53: editor screen: row 5 of 140 shown: Confed Marine (m01_a)", "button 0 (Team: enemy (J)) pressed", "pickups folded", "a click on the gallery's pictures: nothing there"); the selection's edits and what each did with the history's depth ("t 2.07: selection: Moved Radiation barrel: 11.00, -1.05, 18.00 turned 0 deg (undo 5 / redo 0)"), the steps it takes from the tools ("selection: step 2: placing 2 (object Supply crate ...)") and its rows' count by category each time what's on the map changes ("selection: 226 rows: level: breakables 38, level: scenery and objects 188"); the ground tool's edits and messages (#194: "t 2.13: ground: Sculpted: 23 frames, the ground there now +0.00 to +12.27 m (undo 2 / redo 0)") |
 
 The `BF_EDITOR_*` hooks are edit mode's: in play each is ignored with a line, but `BF_EDITOR_INVINCIBLE`,
 which works in play too. `BF_TEST_KEYS`
@@ -1583,3 +1673,43 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     (Backspace twice);
   * `cargo test`: 928 tests in the bin (the new one: the rule, and `lose_health` with the switch off; the toolbar's layout
     test counts the new entry).
+* **The ground** (#194; `--edit BF_MAP=flat`, `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none BF_TOOLS_LOG=1`, the slot-4 build
+  of the branch with main's 1c3c3ca merged, frames looked at):
+  * a hill, a pit and a smoothing stroke (`BF_EDITOR_TOOL=0.3,ground BF_EDITOR_GROUND="0.5,radius,6;0.5,strength,4;0.6,hold,-7,-4,2;
+    2.8,brush,lower;2.9,hold,7,-4,2;5.2,brush,smooth;5.3,stroke,-12,-4,12,-4,2" BF_TEST_FREECAM=0.1,0,16,22,0,-35 BF_GROUND_LOG=1`,
+    130 frames): "New ground 64 m at 0.5 m, 128 cells a side", "+0.00 to +8.00 m", "-8.00 to +0.00 m", "-7.99 to +7.97 m"; the
+    ground meets the floor with no seam, its checks running on from the floor's, shaded by its slopes and shadowed, the pillars
+    inside it gone, the rings lying on it (frames 8, 39, 74, 119); a stroke frame took 0.05-0.14 ms of the ground's own work (2 or
+    4 pieces drawn again), making it 22 ms;
+  * walking it (the same edits with `falloff,1;radius,8;strength,1.5;hold,-10,-10,2;2.8,strength,8;2.9,hold,10,-10,1.75`, then
+    `BF_TEST_PLAY=5.5,start` and `BF_TEST_GOTO=-10,4,-10,-22` or `10,4,10,-22`, `BF_MOVE_LOG=frame`, 230 frames): over the 3 m
+    hill (30.5 degrees at its steepest) Tex's feet go -1.05, -0.22, 1.95 at the crest, down and on to the goal (-10.08, -21.99),
+    within 0.01 m of the hill's surface throughout; at the 14.4 m one (70.5 degrees at its steepest) he's held from 6.8 s to the
+    end at z -3.60, feet at 0.34 (1.39 m up, where the slope ahead passes 65 degrees);
+  * shots (`BF_EDITOR_GROUND="0.5,falloff,1;0.5,radius,10;0.5,strength,8;0.6,hold,0,-20,1.5" BF_TEST_PLAY=2.6,start
+    BF_TEST_GOTO=0,0,0,0 BF_CAMERA_PITCH=0.0 BF_TEST_FIRE=1 BF_SHOT_LOG=1`, 110 frames): a 12.3 m hill 20 m ahead; every shot
+    "hit on world material 0 at [0.05, 2.84, -13.80]" and the like, 3.9 m up its face where the hill's formula has it, the
+    sparks and holes on the face (frames 55-105);
+  * a grenade (the same hill 8 m high, `BF_TEST_GOTO=0,-2,0,-2 BF_CAMERA_PITCH=-0.05 BF_TEST_THROW=3.5,0.5 BF_GRENADE_LOG=1`,
+    120 frames): down 12.3 m out on the hill's face, rolled back to its foot and off at (-0.87, -0.77, -11.22) (frames 76-112);
+    the build before `into_terrain` let it through the hill, down 29.2 m out behind it;
+  * what stands on it and the undo (`BF_TEST_NPC="0.5,shrike soldier,enemy,dummy,3,-12,,200" BF_TEST_PLACE="0.6,Supply
+    crate,-3,-12;0.7,medkit,0,-8" BF_EDITOR_GROUND="1.0,radius,9;1.0,strength,4;1.0,falloff,0.5;1.1,hold,0,-12,2;3.5,brush,lower;
+    3.6,hold,0,-12,3;7.0,undo;7.5,undo;8.0,redo" BF_TEST_FREECAM=0.1,16,7,4,45,-17 BF_GROUND_LOG=1`, 150 frames): the NPC, the
+    crate, the medkit and the pickup grid's things near the middle ride the hill up 8 m and the pit down to -4.27, the undo puts the
+    hill back and then the flat, the redo the hill again ("Undid the sculpting (undo 5 / redo 1)", "(undo 4 / redo 2)", "Redid
+    the sculpting (undo 5 / redo 1)"), each placed thing "kept on the ground" 79 times. The first build left a tall pickup (its
+    origin 1 m over its lowest point) up in the air when the ground went down: it was lifted only once the ground came within a
+    step of its origin, and its lift then put it a metre too high; loose pickups are now taken by their lowest point (frames 80,
+    100 and 118 show none left in the air);
+  * the size limit's frame time ("The ground", above), and the toolbar at 640 px (`the_invincible_button_gives_way_on_a_narrow_bar`:
+    the ten tools, Play and Help clear of each other from 640 to 1920 px; the pad 5 px at 640);
+  * with the editor off, against main's 1c3c3ca build (`bf_play_1c3c3ca.exe`, the same hooks): the tutorial (`BF_TEST_GOTO=44,91,34.4,94.3
+    BF_TEST_FIRE=hip`, 90 frames), sdm_e34 (`BF_TEST_GOTO=14.7,84,14.7,112 BF_TEST_FIRE=hip`, 120), e34 (`BF_SCRIPT=off
+    BF_TEST_GOTO=-83.39,-82.79,-43,-80,27 BF_TEST_FIRE=hip`, 120) and the flat floor in play (`--test BF_TEST_GOTO=0,10,0,-10
+    BF_TEST_FIRE=hip BF_TEST_THROW=3,0.5`, 120): `capture_diff.py frames` 0 differ in each. Edit mode on the flat floor (45
+    frames, the selection opened at 1.0 s) differs only in the toolbar's Ground entry and the help's "B ground" line.
+    `BF_SCHEDULE_DUMP=1` (`--test`) lists main's systems in main's order and `GroundUpdate`'s five besides;
+  * `cargo test`: 155 in the library (the arena's three ground tests) and 964 in the bin (the ground module's eight: the brush's
+    rim, the brushes' rules, a stroke's undo and redo, what stands on it, the drawing's triangles the collision's, the plane's
+    hole, the hook words, every size fitting the limit).

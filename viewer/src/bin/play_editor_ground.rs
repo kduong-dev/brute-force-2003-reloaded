@@ -1,0 +1,1237 @@
+//! The map editor's ground (#194, of the map creation epic #190): sculpt the flat test map's ground
+//! into hills, pits and slopes, with its collision. Demo tooling, not the game (which has no editor
+//! and no ground that changes): the brush, the sizes, the keys and the look are the demo's.
+//!
+//!  - **The tool** (`KEY`, B; play_editor.rs `TOOLS`, last on the toolbar; edit mode's only, and the
+//!    flat test map's: a level's terrain isn't the editor's). Its list's rows are the brushes
+//!    (`Brush`, under "Sculpt"), its buttons the undo and the redo, the brush's radius, strength and
+//!    falloff, Set height's height, the next ground's size and spacing, a new ground and none. The
+//!    left button held in the world sculpts where the pointer meets the ground (the ring shows the
+//!    brush there, its inner ring where its falloff starts); the wheel there sets the radius, Shift +
+//!    the wheel the strength. Ctrl+Z and Ctrl+Y undo and redo with it open, as with the selection's.
+//!  - **The ground** (`Shape`: bf_viewer's arena.rs `GroundGrid` and its heights): a square grid of
+//!    heights centred on the map's middle, one of SIZES a side, its vertices one of SPACINGS apart, at
+//!    most MAX_CELLS cells a side. The first stroke makes it, flat at the floor's height (or New
+//!    ground does, in place of the last). It takes the flat floor's place where it is: its collision
+//!    is terrain in the floor's arena (`Arena::set_ground`, one body, two triangles a cell, the
+//!    floor's plane not under it), the floor's plane is drawn with a hole there and the pillars it
+//!    covers are hidden and stop nothing (play.rs `FloorParts`, `pillars`). Its edge stays at the
+//!    floor's height, so the two meet. It stays when play starts (F5) and goes with the map.
+//!  - **The brushes** (`brush`): each frame the left button is held, every vertex within the radius
+//!    of where the pointer meets the ground (but the edge's) moves by the brush's rule at its weight:
+//!    the whole strength (m/s) out to the falloff's share of the radius from the rim, then easing to
+//!    nothing at the rim (a half cosine). Raise and Lower move it up and down at the strength; Smooth
+//!    moves it toward the mean of its four neighbours, Flatten toward the height under the brush's
+//!    middle where the stroke began, Set height toward the set height over the floor, each at most the
+//!    strength. The ground stays within DEPTH_RANGE of the floor.
+//!  - **Collision**: the game's own limits, as on a level's terrain (arena.rs): a body steps up
+//!    STEP_UP (0.5 m) at most, walks up a slope less steep than 65 degrees (FLOOR_NORMAL, 0x30c440)
+//!    and is held by a steeper one as by a wall, and comes down off it; the ground has the floor's
+//!    world material (0, no slide flag: the 50-degree slide of the levels' slide-flagged terrain
+//!    doesn't start on it). Shots, bolts, grenades, missiles, decals, the camera's wedge and the
+//!    ragdolls meet it as the terrain (the arena's rays and faces), a grenade its slopes' sides too
+//!    (play_grenade.rs `into_terrain`: they rise over its flight within a step). Each frame of a
+//!    stroke the triangles of the cells it changed are made again in place (`Arena::shape_ground`).
+//!  - **Undo** (the selection's history, play_editor_select.rs `Step::Ground`, #187): a stroke is a
+//!    step when it ends (`Change::Heights`: the heights it changed, before and after), and so is the
+//!    ground made, made anew or taken away (`Change::Remade`); Ctrl+Z / Ctrl+Y, the buttons or the
+//!    hooks undo and redo them with the selection's steps, in one history. An undo waits for a stroke
+//!    under way to end.
+//!  - **What stands on it** (play_editor_select.rs `reseat`): as the ground under it moves, an NPC on
+//!    it moves with it, a loose object (a placed one, the test map's pickup grid; by its lowest point,
+//!    at rest) is put down on it again, a placed breakable on it moves with it; what hangs in the air
+//!    stays. A placed piece of
+//!    scenery or a turret stays where it was put: its collision can't be moved yet (#622, #623).
+//!  - **The look** (`draw_ground`): the ground is drawn in the flat floor's checkered material, its
+//!    texture laid on as the floor's (from above, 2 m squares), lit by the floor's lights through its
+//!    normals (from the heights either side of each vertex), in pieces CHUNK cells a side: a stroke
+//!    makes again only the pieces it changed. Painting it is #195's.
+//!  - **Its data** (#188 will save it): `Shape` (the grid and its heights) is plain data; the brush and
+//!    the next ground's size are the session's, the ground the map's.
+//!  - **The limit**: MAX_CELLS (256) cells a side, so 64 m at 0.25 m, 128 m at 0.5 m or 192 m at 1 m
+//!    (viewer/docs/editor.md has the frame times measured at it).
+//!
+//! Test hooks (play_testtools.rs `read_hooks`, timed on the controlled character's clock, which the
+//! edit mode's stand-in carries on; edit mode only): BF_EDITOR_GROUND=<s>,<word>[,<values>][;...]
+//! (`Op::read`): `new[,<size m>[,<spacing m>]]`, `remove`, `brush,<raise|lower|smooth|flatten|set>`,
+//! `radius,<m|+|->`, `strength,<m/s|+|->`, `falloff,<0..1|next>`, `height,<m over the floor|+|->`,
+//! `size,<m|next>`, `spacing,<m|next>`, `stroke,<x0>,<z0>,<x1>,<z1>[,<secs>]` (the brush taken from
+//! (x0, z0) to (x1, z1) over `secs` s, 1 by default, as a held button takes it), `hold[,<x>,<z>][,<secs>]`
+//! (the brush held there, or at the pointer, BF_TEST_POINTER's), `undo[,<n>]`, `redo[,<n>]`.
+//! BF_TOOLS_LOG prints each edit and step; BF_GROUND_LOG each frame of a stroke (the vertices it moved)
+//! and what its arena and drawing took (ms).
+
+use std::collections::VecDeque;
+use std::time::Instant;
+
+use bevy::app::MainScheduleOrder;
+use bevy::ecs::schedule::ScheduleLabel;
+use bevy::ecs::system::SystemParam;
+use bevy::input::mouse::AccumulatedMouseScroll;
+use bevy::render::mesh::{Indices, PrimitiveTopology};
+use bevy::render::primitives::Aabb;
+use bf_viewer::arena::GroundGrid;
+
+use super::*;
+use super::editor::EditorMode;
+use super::editor_screen::{ListRow, ToolButton, ToolLists};
+use super::editor_select::Selection;
+use super::testmap::TestMap;
+use super::testtools::{crosshair, Hook, Panel, Script, Tools, MESSAGE_TIME, PICK_RANGE};
+
+/// The ground tool's key (the tool registry's, play_editor.rs `TOOLS`): B. Edit mode's only: in play
+/// it's the medkit's (play_squad_menu.rs) and the item box's Black button (play_itembox.rs, which
+/// reads nothing while the edit camera is on). The demo's choice.
+pub(super) const KEY: KeyCode = KeyCode::KeyB;
+/// The ground's sizes (m a side), the Size button's in turn: up to the flat floor's 200 m plane
+/// (play.rs FLOOR_SIZE) less a margin. The demo's.
+const SIZES: [f32; 5] = [16.0, 32.0, 64.0, 128.0, 192.0];
+/// How far apart its vertices are (m), the Spacing button's in turn: from a quarter metre (a step's
+/// worth of detail, STEP_UP being 0.5 m) to the arena's 2 m cell (arena.rs CELL). The demo's.
+const SPACINGS: [f32; 4] = [0.25, 0.5, 1.0, 2.0];
+/// The most cells a side (its size over its spacing): 256, so 131,072 collision triangles and 66,049
+/// vertices drawn. A finer or bigger ground is refused. The demo's, held to by the frame time with
+/// the biggest brush over all of it (viewer/docs/editor.md, BF_FRAME_TIME_LOG).
+const MAX_CELLS: u32 = 256;
+/// The first ground's size and spacing (places in SIZES and SPACINGS): 64 m at 0.5 m, 128 cells a
+/// side. The demo's.
+const START_SIZE: usize = 2;
+const START_SPACING: usize = 1;
+/// The brush's radius (m): at the start, the factor a notch of the wheel or a button changes it by,
+/// and its range. The demo's.
+const START_RADIUS: f32 = 4.0;
+const RADIUS_STEP: f32 = 1.25;
+const RADIUS_RANGE: (f32, f32) = (0.5, 24.0);
+/// The brush's strength (m/s at its full weight: how fast Raise and Lower move the ground, and the
+/// most Smooth, Flatten and Set height move it): at the start, a step's factor, and its range. The
+/// demo's.
+const START_STRENGTH: f32 = 2.0;
+const STRENGTH_STEP: f32 = 1.5;
+const STRENGTH_RANGE: (f32, f32) = (0.25, 8.0);
+/// The brush's falloffs, the Falloff button's in turn: the share of its radius, from the rim in, over
+/// which its weight eases to nothing (0: full to the rim; 1: from its middle out). The demo's.
+const FALLOFFS: [f32; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
+const START_FALLOFF: usize = 2;
+/// Set height's height over the floor (m): at the start, and a button's step. The demo's.
+const START_HEIGHT: f32 = 2.0;
+const HEIGHT_STEP: f32 = 0.5;
+/// How far below and above the floor the ground goes (m): a pit and a hill the edit camera sees
+/// whole. The demo's.
+const DEPTH_RANGE: (f32, f32) = (-25.0, 50.0);
+/// A drawn piece of the ground (cells a side): a stroke makes again only the pieces it changed. 32:
+/// 1,089 vertices a piece, 64 pieces at MAX_CELLS. The demo's.
+const CHUNK: usize = 32;
+/// The brush's ring (the edit mode's drop mark's cyan, play_editor.rs SPOT_MARK) and its inner ring
+/// (where the falloff starts), how many segments round, and how high over the ground (m). The demo's.
+const RING: Color = Color::srgb(0.3, 0.85, 1.0);
+const INNER_RING: Color = Color::srgba(0.3, 0.85, 1.0, 0.45);
+const RING_SEGMENTS: usize = 64;
+const RING_LIFT: f32 = 0.05;
+/// How long a hook's stroke or hold takes when it doesn't say (s).
+const HOOK_SECS: f32 = 1.0;
+
+/// A brush (the tool's list's rows, in `BRUSHES`' order).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(super) enum Brush {
+    #[default]
+    Raise,
+    Lower,
+    Smooth,
+    Flatten,
+    Set,
+}
+
+/// The brushes as the list has them: each with its row's name, its detail and the hook's word.
+const BRUSHES: [(Brush, &str, &str, &str); 5] = [
+    (Brush::Raise, "Raise", "up", "raise"),
+    (Brush::Lower, "Lower", "down", "lower"),
+    (Brush::Smooth, "Smooth", "evens it", "smooth"),
+    (Brush::Flatten, "Flatten", "to where it began", "flatten"),
+    (Brush::Set, "Set height", "to the set height", "set"),
+];
+
+/// A ground: its grid (`GroundGrid`: where it is, how many cells a side and how far apart) and its
+/// heights (m, the world's, row by row along x, `(cells + 1)^2`). Plain data, for #188's file.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Shape {
+    pub(super) grid: GroundGrid,
+    pub(super) heights: Vec<f32>,
+}
+
+impl Shape {
+    /// A flat ground at the floor's height (GROUND), `size` m a side at `spacing`, centred on the
+    /// map's middle.
+    fn flat(size: f32, spacing: f32) -> Shape {
+        let cells = (size / spacing).round() as u32;
+        let grid = GroundGrid { origin: Vec2::splat(-size * 0.5), spacing, cells };
+        Shape { grid, heights: vec![GROUND; grid.side() * grid.side()] }
+    }
+}
+
+/// The ground's height at (x, z): `shape`'s there (its triangles', `GroundGrid::height_at`), else the
+/// floor's.
+fn height_of(shape: Option<&Shape>, x: f32, z: f32) -> f32 {
+    shape.and_then(|s| s.grid.height_at(&s.heights, x, z)).unwrap_or(GROUND)
+}
+
+/// A box of a ground's vertices, (i, j) from and to (both in).
+type Span = ((usize, usize), (usize, usize));
+
+/// The heights of the vertices in `span` of a grid `side` vertices a side, row by row along x.
+fn cut(heights: &[f32], side: usize, (lo, hi): Span) -> Vec<f32> {
+    (lo.1..=hi.1).flat_map(|j| heights[j * side + lo.0..=j * side + hi.0].iter().copied()).collect()
+}
+
+/// `values` (as `cut` gives them) put back into the vertices in `span`.
+fn paste(heights: &mut [f32], side: usize, (lo, hi): Span, values: &[f32]) {
+    let w = hi.0 - lo.0 + 1;
+    for (r, j) in (lo.1..=hi.1).enumerate() {
+        heights[j * side + lo.0..=j * side + hi.0].copy_from_slice(&values[r * w..(r + 1) * w]);
+    }
+}
+
+/// The box holding both.
+fn join(a: Option<Span>, b: Span) -> Span {
+    match a {
+        Some((lo, hi)) => ((lo.0.min(b.0 .0), lo.1.min(b.0 .1)), (hi.0.max(b.1 .0), hi.1.max(b.1 .1))),
+        None => b,
+    }
+}
+
+/// A change of the ground, a step of the selection's history (play_editor_select.rs `Step::Ground`):
+/// a stroke's heights over the vertices of `span` (`cut`'s order) before and after, or the ground
+/// made, made anew or taken away.
+#[derive(Clone, Debug)]
+pub(super) enum Change {
+    Heights { grid: GroundGrid, span: Span, before: Vec<f32>, after: Vec<f32> },
+    Remade { before: Option<Shape>, after: Option<Shape> },
+}
+
+impl Change {
+    /// The step in words, for the messages.
+    pub(super) fn word(&self) -> &'static str {
+        match self {
+            Change::Heights { .. } => "sculpting",
+            Change::Remade { after: None, .. } => "ground's removal",
+            Change::Remade { .. } => "new ground",
+        }
+    }
+}
+
+/// What drives a stroke: the left button held (the brush where the pointer meets the ground), or a
+/// hook (`Op::Stroke`): from `from` to `to` (x, z) over `secs` s, `t` s of it gone; held at `from`
+/// with no `to`, and at the pointer with neither.
+#[derive(Clone, Copy, Debug)]
+enum Driver {
+    Mouse,
+    Path { from: Option<Vec2>, to: Option<Vec2>, secs: f32, t: f32 },
+}
+
+/// A stroke under way: the heights as they were when it began (its step's before), the vertices it
+/// has changed, Flatten's height (the ground's under the brush's middle as it began), what drives it,
+/// and how many frames it has had.
+struct Stroke {
+    before: Vec<f32>,
+    span: Option<Span>,
+    level: Option<f32>,
+    by: Driver,
+    frames: u32,
+}
+
+/// A change of the tool's settings by a step (a button, the wheel) or to a value (a hook).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Amount {
+    Less,
+    More,
+    To(f32),
+}
+
+/// An edit, from a button, the wheel, a row or BF_EDITOR_GROUND.
+#[derive(Clone, Debug, PartialEq)]
+enum Op {
+    /// a new ground in place of the one there (at this size and spacing, if given)
+    New(Option<f32>, Option<f32>),
+    Remove,
+    Brush(Brush),
+    Radius(Amount),
+    Strength(Amount),
+    /// the next falloff, or this one
+    Falloff(Option<f32>),
+    Height(Amount),
+    /// the next ground's size and spacing: the next, or this one
+    Size(Option<f32>),
+    Spacing(Option<f32>),
+    /// a hook's stroke (`Driver::Path`)
+    Stroke { from: Option<Vec2>, to: Option<Vec2>, secs: f32 },
+    Undo(usize),
+    Redo(usize),
+}
+
+impl Op {
+    /// The edits BF_EDITOR_GROUND's entry names (see the module's notes); none, and a line saying so,
+    /// for one it doesn't read.
+    fn read(word: &str, args: &[String]) -> Vec<Op> {
+        let num = |i: usize| args.get(i).and_then(|x| x.trim().parse::<f32>().ok());
+        let amount = || match args.first().map(|a| a.trim()) {
+            Some("+") => Some(Amount::More),
+            Some("-") => Some(Amount::Less),
+            _ => num(0).map(Amount::To),
+        };
+        let next = || num(0);
+        let count = || args.first().and_then(|x| x.trim().parse::<usize>().ok()).unwrap_or(1);
+        let ops = match word {
+            "new" => vec![Op::New(num(0), num(1))],
+            "remove" => vec![Op::Remove],
+            "brush" => args.first().and_then(|a| BRUSHES.iter().find(|b| b.3.eq_ignore_ascii_case(a.trim()))).map(|b| Op::Brush(b.0)).into_iter().collect(),
+            "radius" => amount().map(Op::Radius).into_iter().collect(),
+            "strength" => amount().map(Op::Strength).into_iter().collect(),
+            "height" => amount().map(Op::Height).into_iter().collect(),
+            "falloff" => vec![Op::Falloff(next())],
+            "size" => vec![Op::Size(next())],
+            "spacing" => vec![Op::Spacing(next())],
+            "stroke" => match (num(0), num(1), num(2), num(3)) {
+                (Some(x0), Some(z0), Some(x1), Some(z1)) => vec![Op::Stroke { from: Some(Vec2::new(x0, z0)), to: Some(Vec2::new(x1, z1)), secs: num(4).unwrap_or(HOOK_SECS).max(0.0) }],
+                _ => vec![],
+            },
+            "hold" => match (num(0), num(1)) {
+                (Some(x), Some(z)) => vec![Op::Stroke { from: Some(Vec2::new(x, z)), to: None, secs: num(2).unwrap_or(HOOK_SECS).max(0.0) }],
+                _ => vec![Op::Stroke { from: None, to: None, secs: num(0).unwrap_or(HOOK_SECS).max(0.0) }],
+            },
+            "undo" => vec![Op::Undo(count())],
+            "redo" => vec![Op::Redo(count())],
+            _ => vec![],
+        };
+        if ops.is_empty() {
+            println!("test tools: BF_EDITOR_GROUND: {word} {args:?}? (new, remove, brush, radius, strength, falloff, height, size, spacing, stroke, hold, undo, redo)");
+        }
+        ops
+    }
+}
+
+/// The ground tool's state: the ground (the map's), the brush and the next ground's size (the
+/// session's), and what's under way.
+#[derive(Resource)]
+pub(super) struct Ground {
+    /// the ground as edited (None: none made)
+    shape: Option<Shape>,
+    /// the ground as the arena, the drawing and what stands on it last had it (`draw_ground` settles
+    /// it): what `reseat` measures a change from
+    settled: Option<Shape>,
+    /// the vertices changed since (`settled` has the rest), or the whole ground made anew
+    dirty: Option<Span>,
+    remade: bool,
+    /// the brush: which, its radius (m), strength (m/s), falloff (a place in FALLOFFS) and Set height's
+    /// height over the floor (m)
+    brush: Brush,
+    radius: f32,
+    strength: f32,
+    falloff: usize,
+    height: f32,
+    /// the next ground's size and spacing (places in SIZES and SPACINGS)
+    size: usize,
+    spacing: usize,
+    stroke: Option<Stroke>,
+    /// the edits to do, in turn (a new ground, a removal, a hook's stroke and the undo wait for a
+    /// stroke under way to end)
+    queue: VecDeque<Op>,
+    /// where the brush is this frame (the pointer's, or a hook's stroke's, place on the ground)
+    at: Option<Vec3>,
+    /// the drawn pieces: each one's entity, mesh and place (in pieces, from the grid's least corner)
+    chunks: Vec<(Entity, Handle<Mesh>, (usize, usize))>,
+    /// the floor's plane's own mesh, while the plane is drawn with a hole where the ground is
+    plane_mesh: Option<Handle<Mesh>>,
+}
+
+impl Default for Ground {
+    fn default() -> Self {
+        Ground { shape: None, settled: None, dirty: None, remade: false, brush: Brush::Raise, radius: START_RADIUS, strength: START_STRENGTH,
+                 falloff: START_FALLOFF, height: START_HEIGHT, size: START_SIZE, spacing: START_SPACING, stroke: None, queue: VecDeque::new(),
+                 at: None, chunks: vec![], plane_mesh: None }
+    }
+}
+
+impl Ground {
+    /// Whether a stroke is under way: the selection's edits wait for its end (play_editor_select.rs
+    /// `select`), so an undo never comes in the middle of one.
+    pub(super) fn stroking(&self) -> bool {
+        self.stroke.is_some()
+    }
+
+    /// Whether the ground has changed since the arena and the drawing last had it.
+    pub(super) fn changed(&self) -> bool {
+        self.remade || self.dirty.is_some()
+    }
+
+    /// The vertices of `span` changed.
+    fn touch(&mut self, span: Span) {
+        self.dirty = Some(join(self.dirty, span));
+    }
+
+    /// An undo (`forward` false) or a redo of `change` (play_editor_select.rs `undo`, `redo`): the
+    /// heights it changed put back as they were before or after it, or the ground it made, made
+    /// anew or took away put back as it was. Why not, if the ground it sculpted isn't there.
+    pub(super) fn apply(&mut self, change: &Change, forward: bool) -> Result<(), String> {
+        match change {
+            Change::Heights { grid, span, before, after } => {
+                let shape = self.shape.as_mut().filter(|s| s.grid == *grid).ok_or("the ground it sculpted isn't there")?;
+                paste(&mut shape.heights, grid.side(), *span, if forward { after } else { before });
+                self.touch(*span);
+            }
+            Change::Remade { before, after } => {
+                self.shape = if forward { after.clone() } else { before.clone() };
+                self.remade = true;
+            }
+        }
+        Ok(())
+    }
+
+    /// How far the ground under each of `points` has moved since the arena last had it (`settled`):
+    /// x and z, and the height of what's there (its feet, its lowest point). None where it hasn't, or
+    /// where what's there doesn't stand on it (more than STEP_UP from where the ground was: on
+    /// something else, or hanging): play_editor_select.rs `reseat` moves the rest with it.
+    pub(super) fn lifts(&self, points: &[Vec3]) -> Vec<Option<f32>> {
+        if !self.changed() {
+            return vec![None; points.len()];
+        }
+        // (a stroke's or an undo's vertices: only what's on the cells round them)
+        let area = match (self.remade, self.dirty, self.shape.as_ref()) {
+            (false, Some((lo, hi)), Some(s)) => Some((s.grid.point(lo.0.saturating_sub(1), lo.1.saturating_sub(1), 0.0), s.grid.point(hi.0 + 1, hi.1 + 1, 0.0))),
+            _ => None,
+        };
+        points.iter().map(|p| {
+            if area.is_some_and(|(a, b)| p.x < a.x || p.x > b.x || p.z < a.z || p.z > b.z) {
+                return None;
+            }
+            let (old, new) = (height_of(self.settled.as_ref(), p.x, p.z), height_of(self.shape.as_ref(), p.x, p.z));
+            ((new - old).abs() > 1e-5 && (p.y - old).abs() <= STEP_UP).then_some(new - old)
+        }).collect()
+    }
+
+    /// The arena, the drawing and what stands on it have the ground as it is (`draw_ground`).
+    fn settle(&mut self) {
+        match (self.remade, self.dirty, self.shape.as_ref(), self.settled.as_mut()) {
+            (false, Some(span), Some(s), Some(old)) if old.grid == s.grid => paste(&mut old.heights, s.grid.side(), span, &cut(&s.heights, s.grid.side(), span)),
+            _ => self.settled = self.shape.clone(),
+        }
+        (self.dirty, self.remade) = (None, false);
+    }
+}
+
+/// A map starts: no ground (the last map's went with it, its drawing too), nothing under way; the
+/// brush and the next ground's size stay (the session's). Called by play_editor.rs `start_map`.
+pub(super) fn start_map(ground: &mut Ground) {
+    let g = std::mem::take(ground);
+    *ground = Ground { brush: g.brush, radius: g.radius, strength: g.strength, falloff: g.falloff, height: g.height, size: g.size, spacing: g.spacing, ..default() };
+}
+
+/// The ground's schedule: after the selection's (`SelectUpdate`, whose undo and redo change the ground
+/// too) and before `PostUpdate`, outside `Update` for the same reason as the selection's (a system
+/// added there moves the order of unrelated ones: play_editor_select.rs `SelectUpdate`). Its tool, then
+/// what stands on the ground kept on it (`reseat`), then the arena and the drawing.
+#[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct GroundUpdate;
+
+/// The ground's systems, in `GroundUpdate`, each frame of a test session (they do nothing until the
+/// tool is used).
+pub fn plugin(app: &mut App) {
+    app.init_schedule(GroundUpdate);
+    app.world_mut().resource_mut::<MainScheduleOrder>().insert_after(super::editor_select::SelectUpdate, GroundUpdate);
+    app.init_resource::<Ground>()
+        .add_systems(GroundUpdate, (ground_tool.run_if(super::testtools::active), super::editor_select::reseat_system().run_if(super::testtools::active),
+                                    draw_ground.run_if(super::testtools::active)).chain());
+}
+
+/// The input the tool reads.
+#[derive(SystemParam)]
+struct ToolInput<'w> {
+    keys: Res<'w, ButtonInput<KeyCode>>,
+    mouse: Res<'w, ButtonInput<MouseButton>>,
+    scroll: Res<'w, AccumulatedMouseScroll>,
+    script: Res<'w, Script>,
+    mode: Res<'w, State<EditorMode>>,
+}
+
+/// What the edits report through: the clock, the status bar and whether BF_TOOLS_LOG logs.
+struct Say<'a> {
+    player: &'a Player,
+    status: &'a mut UsePanel,
+    log: bool,
+}
+
+impl Say<'_> {
+    /// A message on the status bar (and the log's line).
+    fn say(&mut self, s: String) {
+        if self.log {
+            println!("t {:.2}: ground: {s}", self.player.sim_time);
+        }
+        self.status.message = Some((s, MESSAGE_TIME));
+    }
+}
+
+/// The ground tool each frame (see the module's notes). Out of edit mode a stroke ends and the hooks
+/// are passed over. Else: the hooks, the panel's row and buttons and the wheel made into edits, done in
+/// turn; where the brush is; a click in the world starts a stroke, a frame of the brush each frame the
+/// button is held (or a hook's stroke goes on), its end a step; the panel's list, note and buttons;
+/// and the brush's rings.
+#[allow(clippy::too_many_arguments)]
+fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, tools: Res<Tools>, mut seam: ResMut<ToolLists>, mut status: ResMut<UsePanel>,
+               player: Res<Player>, time: Res<Time>, input: ToolInput, (test, current): (Option<Res<TestMap>>, Res<CurrentMap>), mut gizmos: Gizmos) {
+    let g = &mut *ground;
+    let mut say = Say { player: &player, status: &mut status, log: std::env::var("BF_TOOLS_LOG").is_ok() };
+    let hooks: Vec<Hook> = input.script.now.iter().filter(|h| matches!(h, Hook::EditorGround(..))).cloned().collect();
+    if *input.mode.get() != EditorMode::Edit {
+        for h in &hooks {
+            println!("test tools: {h:?} ignored: the ground tool is edit mode's");
+        }
+        end_stroke(g, &mut sel, &mut say);
+        g.at = None;
+        return;
+    }
+    // (the flat test map's, with its arena the floor's)
+    let floor = super::testmap::on_test_floor(test.as_deref(), &current) && world::arena().is_none_or(|a| a.is_flat());
+    for h in hooks {
+        if let Hook::EditorGround(word, args) = h {
+            g.queue.extend(Op::read(&word, &args));
+        }
+    }
+    let open = tools.panel == Panel::Ground;
+    // the panel's requests: a row picks its brush, a button does its edit
+    let (want, press) = seam.of(Panel::Ground).take();
+    if let Some(b) = want.and_then(|a| BRUSHES.get(a.row())) {
+        g.queue.push_back(Op::Brush(b.0));
+    }
+    g.queue.extend(press.and_then(button_op));
+    // the wheel over the world (the screen takes it over a panel): the radius, with Shift the strength
+    let shift = input.keys.pressed(KeyCode::ShiftLeft) || input.keys.pressed(KeyCode::ShiftRight);
+    let wheel = input.scroll.delta.y;
+    if open && wheel != 0.0 {
+        let a = if wheel > 0.0 { Amount::More } else { Amount::Less };
+        g.queue.push_back(if shift { Op::Strength(a) } else { Op::Radius(a) });
+    }
+    while let Some(op) = g.queue.front().cloned() {
+        if g.stroke.is_some() && matches!(op, Op::New(..) | Op::Remove | Op::Stroke { .. } | Op::Undo(_) | Op::Redo(_)) {
+            break;
+        }
+        g.queue.pop_front();
+        if say.log {
+            println!("t {:.2}: ground: edit {op:?}", player.sim_time);
+        }
+        apply(op, g, &mut sel, floor, &mut say);
+    }
+    // where the brush is: a hook's stroke's place, else where the pointer (with none, the crosshair)
+    // meets the ground
+    let (origin, dir) = crosshair(&player, &tools);
+    let pointed = || ground_hit(origin, dir);
+    g.at = match g.stroke.as_ref().map(|s| s.by) {
+        Some(Driver::Path { from: Some(f), to, secs, t }) => {
+            let k = if secs > 0.0 { (t / secs).clamp(0.0, 1.0) } else { 1.0 };
+            let xz = to.map_or(f, |to| f.lerp(to, k));
+            Some(Vec3::new(xz.x, height_of(g.shape.as_ref(), xz.x, xz.y), xz.y))
+        }
+        Some(_) => pointed(),
+        None if open => pointed(),
+        None => None,
+    };
+    // a click in the world starts a stroke
+    if open && tools.click && g.stroke.is_none() {
+        start_stroke(g, &mut sel, Driver::Mouse, floor, &mut say);
+    }
+    // a frame of the stroke; its end (the button let go, a hook's time up) a step
+    let dt = frame_dt(&time);
+    let held = !super::background::on() && input.mouse.pressed(MouseButton::Left);
+    // (no ground: nothing to stroke, an undo having taken it away)
+    if g.shape.is_none() {
+        g.stroke = None;
+    }
+    let mut done = false;
+    if let (Some(s), Some(shape)) = (g.stroke.as_mut(), g.shape.as_mut()) {
+        s.frames += 1;
+        if let Some(at) = g.at.filter(|_| dt > 0.0) {
+            let goal = match g.brush {
+                Brush::Flatten => *s.level.get_or_insert(height_of(Some(shape), at.x, at.z)),
+                _ => GROUND + g.height,
+            };
+            let rule = Rule { brush: g.brush, radius: g.radius, strength: g.strength * dt, falloff: FALLOFFS[g.falloff], goal };
+            if let Some(span) = brush(shape, at.xz(), &rule) {
+                s.span = Some(join(s.span, span));
+                g.dirty = Some(join(g.dirty, span));
+                if std::env::var("BF_GROUND_LOG").is_ok() {
+                    let n = (span.1 .0 - span.0 .0 + 1) * (span.1 .1 - span.0 .1 + 1);
+                    println!("t {:.2}: ground: {:?} at {:.2}: {n} vertices from {:?} to {:?}", player.sim_time, g.brush, at, span.0, span.1);
+                }
+            }
+        }
+        done = match &mut s.by {
+            Driver::Mouse => !held,
+            Driver::Path { secs, t, .. } => {
+                *t += dt;
+                *t >= *secs
+            }
+        };
+    }
+    if done {
+        end_stroke(g, &mut sel, &mut say);
+    }
+    publish(g, &sel, &mut seam, floor);
+    // the rings: the brush's and its falloff's inner one, on the ground
+    if let Some(at) = g.at.filter(|_| floor && (open || g.stroke.is_some())) {
+        ring(&mut gizmos, at, g.radius, g.shape.as_ref(), RING);
+        let inner = g.radius * (1.0 - FALLOFFS[g.falloff]);
+        if inner > 0.05 && inner < g.radius - 0.05 {
+            ring(&mut gizmos, at, inner, g.shape.as_ref(), INNER_RING);
+        }
+    }
+}
+
+/// Where the ray from `origin` along unit `dir` meets the ground within PICK_RANGE: the arena's
+/// terrain (the editor's ground, and the floor's plane round it), else the floor's plane at GROUND.
+fn ground_hit(origin: Vec3, dir: Vec3) -> Option<Vec3> {
+    let t = match world::arena() {
+        Some(a) => a.ray_terrain(origin, dir, PICK_RANGE),
+        None if dir.y < -1e-4 => Some((GROUND - origin.y) / dir.y).filter(|t| *t > 0.0 && *t <= PICK_RANGE),
+        None => None,
+    }?;
+    Some(origin + dir * t)
+}
+
+/// The edit of option button `b` (`buttons`' order).
+fn button_op(b: usize) -> Option<Op> {
+    [Op::Undo(1), Op::Redo(1), Op::Radius(Amount::Less), Op::Radius(Amount::More), Op::Strength(Amount::Less), Op::Strength(Amount::More),
+     Op::Falloff(None), Op::Height(Amount::Less), Op::Height(Amount::More), Op::Size(None), Op::Spacing(None), Op::New(None, None), Op::Remove]
+        .get(b).cloned()
+}
+
+/// The falloff's button's words: long enough to take a row of its own (play_editor_screen.rs `wide`),
+/// so the buttons after it pair as their steps do.
+fn falloff_words(f: f32) -> String {
+    if f <= 0.0 { "Falloff: none, a hard rim".into() } else { format!("Falloff: the outer {:.0}% of the radius", f * 100.0) }
+}
+
+/// The option buttons (play_editor_screen.rs `ToolButton`), two to a row but the falloff's: undo and
+/// redo (lit while there's a step to take, the selection's history's), the radius and the strength a
+/// step down and up, the falloff (the next), Set height's height a step down and up (lit with Set
+/// height the brush), the next ground's size and spacing (the next of each), a new ground and none.
+fn buttons(g: &Ground, sel: &Selection) -> Vec<ToolButton> {
+    let b = |text: String, on: bool| ToolButton { text, on };
+    let set = g.brush == Brush::Set;
+    vec![b("Undo (Ctrl+Z)".into(), sel.can_undo()), b("Redo (Ctrl+Y)".into(), sel.can_redo()),
+         b("Radius -".into(), false), b("Radius +".into(), false), b("Strength -".into(), false), b("Strength +".into(), false),
+         b(falloff_words(FALLOFFS[g.falloff]), false), b("Set height -".into(), set), b("Set height +".into(), set),
+         b(format!("Size {} m", SIZES[g.size]), false), b(format!("Spacing {} m", SPACINGS[g.spacing]), false),
+         b("New ground".into(), false), b("Remove ground".into(), false)]
+}
+
+/// The tool's panel: its list (the brushes), its pick (the brush), its buttons and its note (the
+/// brush's settings; the ground's size and spacing, or the next one's).
+fn publish(g: &Ground, sel: &Selection, seam: &mut ToolLists, floor: bool) {
+    let list = seam.of(Panel::Ground);
+    list.rows_of("ground:sculpt", BRUSHES.len(), || BRUSHES.iter().map(|b| ListRow {
+        label: b.1.into(), category: "Sculpt".into(), detail: b.2.into(), keys: b.3.into(), ..default()
+    }).collect());
+    list.pick = BRUSHES.iter().position(|b| b.0 == g.brush);
+    let next = format!("{} m at {} m", SIZES[g.size], SPACINGS[g.spacing]);
+    let mut note = format!("{}: radius {:.1} m, {:.2} m/s, falloff {:.0}%", BRUSHES[list.pick.unwrap_or(0)].1, g.radius, g.strength,
+                           FALLOFFS[g.falloff] * 100.0);
+    if g.brush == Brush::Set {
+        note += &format!(", to {:+.1} m", g.height);
+    }
+    note += "\n";
+    note += &match (&g.shape, floor) {
+        (_, false) => "The ground tool works on the flat test map only".into(),
+        (None, true) => format!("No ground yet: a stroke makes one {next}"),
+        (Some(s), true) => {
+            let now = format!("{} m at {} m", s.grid.spacing * s.grid.cells as f32, s.grid.spacing);
+            if now == next { format!("Ground {now} ({} cells a side)", s.grid.cells) } else { format!("Ground {now}; New ground: {next}") }
+        }
+    };
+    list.show(buttons(g, sel), note);
+}
+
+/// Does an edit (see `Op`) and says what it did; a ground made, made anew or taken away is a step.
+fn apply(op: Op, g: &mut Ground, sel: &mut Selection, floor: bool, say: &mut Say) {
+    let only = "The ground tool works on the flat test map only";
+    let step = |at: f32, by: f32, a: Amount, (lo, hi): (f32, f32)| match a {
+        Amount::Less => (at / by).clamp(lo, hi),
+        Amount::More => (at * by).clamp(lo, hi),
+        Amount::To(v) => v.clamp(lo, hi),
+    };
+    match op {
+        Op::New(size, spacing) => {
+            if !floor {
+                return say.say(only.into());
+            }
+            if let Some(v) = size {
+                match SIZES.iter().position(|s| (s - v).abs() < 1e-3) {
+                    Some(i) => g.size = i,
+                    None => return say.say(format!("No ground of {v} m: the sizes are {SIZES:?}")),
+                }
+            }
+            if let Some(v) = spacing {
+                match SPACINGS.iter().position(|s| (s - v).abs() < 1e-3) {
+                    Some(i) => g.spacing = i,
+                    None => return say.say(format!("No spacing of {v} m: the spacings are {SPACINGS:?}")),
+                }
+            }
+            let cells = (SIZES[g.size] / SPACINGS[g.spacing]).round() as u32;
+            if cells > MAX_CELLS {
+                return say.say(format!("{} m at {} m is {cells} cells a side: {MAX_CELLS} at most", SIZES[g.size], SPACINGS[g.spacing]));
+            }
+            make(g, sel, say);
+        }
+        Op::Remove => match g.shape.take() {
+            Some(s) => {
+                g.remade = true;
+                sel.record_ground(Change::Remade { before: Some(s), after: None });
+                say.say(format!("Ground taken away ({})", sel.depth()));
+            }
+            None => say.say("No ground to take away".into()),
+        },
+        Op::Brush(b) => {
+            g.brush = b;
+            let name = BRUSHES.iter().find(|x| x.0 == b).map_or("", |x| x.1);
+            say.say(format!("Brush: {name}"));
+        }
+        Op::Radius(a) => {
+            g.radius = step(g.radius, RADIUS_STEP, a, RADIUS_RANGE);
+            say.say(format!("Brush radius {:.1} m", g.radius));
+        }
+        Op::Strength(a) => {
+            g.strength = step(g.strength, STRENGTH_STEP, a, STRENGTH_RANGE);
+            say.say(format!("Brush strength {:.2} m/s", g.strength));
+        }
+        Op::Falloff(v) => {
+            g.falloff = match v {
+                None => (g.falloff + 1) % FALLOFFS.len(),
+                Some(v) => (0..FALLOFFS.len()).min_by(|&a, &b| (FALLOFFS[a] - v).abs().total_cmp(&(FALLOFFS[b] - v).abs())).unwrap_or(g.falloff),
+            };
+            say.say(format!("Brush falloff {:.0}%", FALLOFFS[g.falloff] * 100.0));
+        }
+        Op::Height(a) => {
+            g.height = match a {
+                Amount::Less => g.height - HEIGHT_STEP,
+                Amount::More => g.height + HEIGHT_STEP,
+                Amount::To(v) => v,
+            }.clamp(DEPTH_RANGE.0, DEPTH_RANGE.1);
+            say.say(format!("Set height: {:+.1} m over the floor", g.height));
+        }
+        Op::Size(v) => {
+            g.size = match v {
+                None => (g.size + 1) % SIZES.len(),
+                Some(v) => match SIZES.iter().position(|s| (s - v).abs() < 1e-3) {
+                    Some(i) => i,
+                    None => return say.say(format!("No ground of {v} m: the sizes are {SIZES:?}")),
+                },
+            };
+            // (the spacing made coarser where it would make too many cells)
+            while SIZES[g.size] / SPACINGS[g.spacing] > MAX_CELLS as f32 + 0.5 && g.spacing + 1 < SPACINGS.len() {
+                g.spacing += 1;
+            }
+            say.say(format!("Next ground {} m at {} m: New ground makes it", SIZES[g.size], SPACINGS[g.spacing]));
+        }
+        Op::Spacing(v) => {
+            let fits = |i: usize| SIZES[g.size] / SPACINGS[i] <= MAX_CELLS as f32 + 0.5;
+            g.spacing = match v {
+                None => (1..=SPACINGS.len()).map(|k| (g.spacing + k) % SPACINGS.len()).find(|&i| fits(i)).unwrap_or(g.spacing),
+                Some(v) => match SPACINGS.iter().position(|s| (s - v).abs() < 1e-3).filter(|&i| fits(i)) {
+                    Some(i) => i,
+                    None => return say.say(format!("No spacing of {v} m for a {} m ground (at most {MAX_CELLS} cells a side)", SIZES[g.size])),
+                },
+            };
+            say.say(format!("Next ground {} m at {} m: New ground makes it", SIZES[g.size], SPACINGS[g.spacing]));
+        }
+        Op::Stroke { from, to, secs } => start_stroke(g, sel, Driver::Path { from, to, secs, t: 0.0 }, floor, say),
+        Op::Undo(n) => sel.ask_undo(false, n),
+        Op::Redo(n) => sel.ask_undo(true, n),
+    }
+}
+
+/// A new ground in place of the one there (none: the first), flat at the floor's height, the next
+/// ground's size and spacing, centred on the map's middle: a step.
+fn make(g: &mut Ground, sel: &mut Selection, say: &mut Say) {
+    let shape = Shape::flat(SIZES[g.size], SPACINGS[g.spacing]);
+    let cells = shape.grid.cells;
+    let before = std::mem::replace(&mut g.shape, Some(shape.clone()));
+    g.remade = true;
+    sel.record_ground(Change::Remade { before, after: Some(shape) });
+    say.say(format!("New ground {} m at {} m, {cells} cells a side ({})", SIZES[g.size], SPACINGS[g.spacing], sel.depth()));
+}
+
+/// A stroke begins (a click in the world, a hook), on the flat test map only: with no ground yet, one
+/// is made first (a step of its own), if the brush is on it.
+fn start_stroke(g: &mut Ground, sel: &mut Selection, by: Driver, floor: bool, say: &mut Say) {
+    if !floor {
+        return say.say("The ground tool works on the flat test map only".into());
+    }
+    if g.shape.is_none() {
+        let (size, at) = (SIZES[g.size], g.at.map(|a| a.xz()));
+        let place = match by {
+            Driver::Path { from: Some(f), .. } => Some(f),
+            _ => at,
+        };
+        if place.is_some_and(|p| p.x.abs() >= size * 0.5 || p.y.abs() >= size * 0.5) {
+            return say.say(format!("Off the ground to be made ({size} m round the map's middle): Size makes it bigger"));
+        }
+        make(g, sel, say);
+    }
+    let Some(shape) = g.shape.as_ref() else { return };
+    g.stroke = Some(Stroke { before: shape.heights.clone(), span: None, level: None, by, frames: 0 });
+}
+
+/// The stroke under way ends: the vertices it changed, before and after, a step (none if it changed
+/// none).
+fn end_stroke(g: &mut Ground, sel: &mut Selection, say: &mut Say) {
+    let Some(s) = g.stroke.take() else { return };
+    let (Some(span), Some(shape)) = (s.span, g.shape.as_ref()) else { return };
+    let side = shape.grid.side();
+    let (before, after) = (cut(&s.before, side, span), cut(&shape.heights, side, span));
+    if before == after {
+        return;
+    }
+    let (lo, hi) = after.iter().fold((f32::MAX, f32::MIN), |(lo, hi), &h| (lo.min(h), hi.max(h)));
+    sel.record_ground(Change::Heights { grid: shape.grid, span, before, after });
+    say.say(format!("Sculpted: {} frames, the ground there now {:+.2} to {:+.2} m ({})", s.frames, lo - GROUND, hi - GROUND, sel.depth()));
+}
+
+/// What a frame of the brush does: which brush, its radius (m), how far it moves the ground at its
+/// full weight this frame (m: the strength times the frame's time), its falloff (`FALLOFFS`), and the
+/// height Flatten and Set height move toward.
+struct Rule {
+    brush: Brush,
+    radius: f32,
+    strength: f32,
+    falloff: f32,
+    goal: f32,
+}
+
+/// The brush's weight `d` m from its middle (see the module's notes): 1 out to the falloff's share
+/// of the radius from the rim, then a half cosine down to 0 at the rim.
+fn weight(d: f32, radius: f32, falloff: f32) -> f32 {
+    let inner = radius * (1.0 - falloff);
+    if d >= radius {
+        0.0
+    } else if d <= inner {
+        1.0
+    } else {
+        0.5 * (1.0 + (std::f32::consts::PI * (d - inner) / (radius - inner)).cos())
+    }
+}
+
+/// A frame of the brush `rule` at `at` (x, z) on `shape` (see the module's notes): every vertex within
+/// its radius but the edge's moved by its rule at its weight, within DEPTH_RANGE of the floor. The
+/// box of vertices it moved, if any.
+fn brush(shape: &mut Shape, at: Vec2, rule: &Rule) -> Option<Span> {
+    let grid = shape.grid;
+    let (n, side) = (grid.cells as usize, grid.side());
+    let index = |x: f32| x / grid.spacing;
+    let (fx, fz) = (index(at.x - grid.origin.x), index(at.y - grid.origin.y));
+    let reach = index(rule.radius);
+    let range = |f: f32| (((f - reach).floor().max(1.0)) as usize, ((f + reach).ceil().min(n as f32 - 1.0)).max(0.0) as usize);
+    let ((i0, i1), (j0, j1)) = (range(fx), range(fz));
+    if i0 > i1 || j0 > j1 || n < 2 {
+        return None;
+    }
+    // (Smooth reads the heights as they were before this frame: its result doesn't hang on the order)
+    let was = (rule.brush == Brush::Smooth).then(|| shape.heights.clone());
+    let (lo, hi) = (GROUND + DEPTH_RANGE.0, GROUND + DEPTH_RANGE.1);
+    let mut span: Option<Span> = None;
+    for j in j0..=j1 {
+        for i in i0..=i1 {
+            let p = grid.point(i, j, 0.0);
+            let w = weight(Vec2::new(p.x, p.z).distance(at), rule.radius, rule.falloff);
+            if w <= 0.0 {
+                continue;
+            }
+            let k = j * side + i;
+            let h = shape.heights[k];
+            let most = rule.strength * w;
+            let toward = |goal: f32| h + (goal - h).clamp(-most, most);
+            let new = match rule.brush {
+                Brush::Raise => h + most,
+                Brush::Lower => h - most,
+                Brush::Smooth => {
+                    let v = was.as_ref().expect("Smooth's heights");
+                    toward((v[k - 1] + v[k + 1] + v[k - side] + v[k + side]) * 0.25)
+                }
+                Brush::Flatten | Brush::Set => toward(rule.goal),
+            }.clamp(lo, hi);
+            if new != h {
+                shape.heights[k] = new;
+                span = Some(join(span, ((i, j), (i, j))));
+            }
+        }
+    }
+    span
+}
+
+/// A ring of `radius` m round `at` on the ground (`height_of`, RING_LIFT over it), in `color`.
+fn ring(gizmos: &mut Gizmos, at: Vec3, radius: f32, shape: Option<&Shape>, color: Color) {
+    let points = (0..=RING_SEGMENTS).map(|k| {
+        let a = k as f32 / RING_SEGMENTS as f32 * std::f32::consts::TAU;
+        let (x, z) = (at.x + radius * a.cos(), at.z + radius * a.sin());
+        Vec3::new(x, height_of(shape, x, z) + RING_LIFT, z)
+    });
+    gizmos.linestrip(points, color);
+}
+
+/// The drawn pieces of a grid (see CHUNK): each one's place, in pieces from its least corner.
+fn chunks_of(grid: &GroundGrid) -> Vec<(usize, usize)> {
+    let k = (grid.cells as usize).div_ceil(CHUNK);
+    (0..k).flat_map(|cj| (0..k).map(move |ci| (ci, cj))).collect()
+}
+
+/// The vertices of piece `c` (its box: CHUNK cells a side from `c` times CHUNK, cut to the grid).
+fn chunk_span(grid: &GroundGrid, c: (usize, usize)) -> Span {
+    let n = grid.cells as usize;
+    let lo = (c.0 * CHUNK, c.1 * CHUNK);
+    (lo, ((lo.0 + CHUNK).min(n), (lo.1 + CHUNK).min(n)))
+}
+
+/// The floor's plane's texture coordinates at (x, z): Bevy's plane mesh's ((x, z) across its FLOOR_SIZE
+/// from its least corner, 0..1; play.rs `test_floor`), which its material repeats in 2 m squares.
+fn floor_uv(x: f32, z: f32) -> [f32; 2] {
+    [x / FLOOR_SIZE + 0.5, z / FLOOR_SIZE + 0.5]
+}
+
+/// Piece `c`'s mesh data from `shape`: its vertices' places (the world's), their normals (the slope
+/// between the heights either side of each, the floor's height past the edge) and their texture
+/// coordinates (`floor_uv`), and its box (for the view's culling).
+fn chunk_attributes(shape: &Shape, c: (usize, usize)) -> (Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<[f32; 2]>, Aabb) {
+    let grid = &shape.grid;
+    let (side, n) = (grid.side(), grid.cells as usize);
+    let ((i0, j0), (i1, j1)) = chunk_span(grid, c);
+    let h = |i: isize, j: isize| if i < 0 || j < 0 || i > n as isize || j > n as isize { GROUND } else { shape.heights[j as usize * side + i as usize] };
+    let (mut pos, mut nor, mut uv) = (vec![], vec![], vec![]);
+    let (mut lo, mut hi) = (Vec3::MAX, Vec3::MIN);
+    for j in j0..=j1 {
+        for i in i0..=i1 {
+            let p = grid.point(i, j, shape.heights[j * side + i]);
+            let (ii, jj) = (i as isize, j as isize);
+            let dx = (h(ii + 1, jj) - h(ii - 1, jj)) / (2.0 * grid.spacing);
+            let dz = (h(ii, jj + 1) - h(ii, jj - 1)) / (2.0 * grid.spacing);
+            pos.push(p.to_array());
+            nor.push(Vec3::new(-dx, 1.0, -dz).normalize().to_array());
+            uv.push(floor_uv(p.x, p.z));
+            (lo, hi) = (lo.min(p), hi.max(p));
+        }
+    }
+    (pos, nor, uv, Aabb::from_min_max(lo, hi))
+}
+
+/// Piece `c`'s triangles: two a cell, split and wound as its collision's (`GroundGrid::cell_tris`),
+/// so what's drawn is what's met, facing up.
+fn chunk_indices(grid: &GroundGrid, c: (usize, usize)) -> Vec<u32> {
+    let ((i0, j0), (i1, j1)) = chunk_span(grid, c);
+    let w = i1 - i0 + 1;
+    let k = |i: usize, j: usize| ((j - j0) * w + (i - i0)) as u32;
+    let mut out = vec![];
+    for j in j0..j1 {
+        for i in i0..i1 {
+            out.extend([k(i, j), k(i, j + 1), k(i + 1, j), k(i + 1, j), k(i, j + 1), k(i + 1, j + 1)]);
+        }
+    }
+    out
+}
+
+/// Piece `c`'s mesh from `shape`, and its box.
+fn chunk_mesh(shape: &Shape, c: (usize, usize)) -> (Mesh, Aabb) {
+    let (pos, nor, uv, aabb) = chunk_attributes(shape, c);
+    let mesh = Mesh::new(PrimitiveTopology::TriangleList, bevy::asset::RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nor)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
+        .with_inserted_indices(Indices::U32(chunk_indices(&shape.grid, c)));
+    (mesh, aabb)
+}
+
+/// The floor's plane with a hole where `grid` is: four rectangles round it, the plane's own size,
+/// facing and texture coordinates (`floor_uv`), in its frame (its entity stands at GROUND).
+fn holed_plane(grid: &GroundGrid) -> Mesh {
+    let half = FLOOR_SIZE * 0.5;
+    let (lo, hi) = grid.bounds();
+    let parts = [(-half, -half, lo.x, half), (hi.x, -half, half, half), (lo.x, -half, hi.x, lo.y), (lo.x, hi.y, hi.x, half)];
+    let (mut pos, mut uv, mut idx) = (vec![], vec![], vec![]);
+    for (x0, z0, x1, z1) in parts.into_iter().filter(|&(x0, z0, x1, z1)| x1 > x0 && z1 > z0) {
+        let first = pos.len() as u32;
+        for (x, z) in [(x0, z0), (x1, z0), (x0, z1), (x1, z1)] {
+            pos.push([x, 0.0, z]);
+            uv.push(floor_uv(x, z));
+        }
+        // (wound as Bevy's plane: (v1 - v0) x (v2 - v0) up)
+        idx.extend([first, first + 2, first + 1, first + 1, first + 2, first + 3]);
+    }
+    let n = pos.len();
+    Mesh::new(PrimitiveTopology::TriangleList, bevy::asset::RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; n])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
+        .with_inserted_indices(Indices::U32(idx))
+}
+
+/// The ground's arena and drawing, when it has changed (after `reseat`, which measures from the arena
+/// as it was): made anew (its collision in the floor's arena, `Arena::set_ground`; its pieces; the
+/// floor's plane drawn with a hole there, or whole again; the pillars it covers hidden), or the cells
+/// round the vertices a stroke or an undo changed made again (`Arena::shape_ground`, and the pieces
+/// they're in). Then settled (`Ground::settle`).
+#[allow(clippy::too_many_arguments)]
+fn draw_ground(mut commands: Commands, mut ground: ResMut<Ground>, floor: Option<Res<FloorParts>>, mut meshes: ResMut<Assets<Mesh>>,
+               mut parts: Query<(&mut Mesh3d, &mut Visibility)>, places: Query<&Transform>, mut boxes: Query<&mut Aabb>, player: Res<Player>) {
+    let g = &mut *ground;
+    if !g.changed() {
+        return;
+    }
+    let started = Instant::now();
+    let log = std::env::var("BF_GROUND_LOG").is_ok();
+    if g.remade {
+        // (its collision; none on a level's arena, which `set_ground` leaves alone)
+        let put = world::Arena::set_ground(g.shape.as_ref().map(|s| (s.grid, &s.heights[..])), GROUND).is_some();
+        for (e, ..) in g.chunks.drain(..) {
+            commands.entity(e).despawn();
+        }
+        if let (Some(s), Some(floor)) = (g.shape.as_ref(), floor.as_ref()) {
+            for c in chunks_of(&s.grid) {
+                let (mesh, aabb) = chunk_mesh(s, c);
+                let h = meshes.add(mesh);
+                let e = commands.spawn((Name::new("editor ground"), Mesh3d(h.clone()), MeshMaterial3d(floor.material.clone()), Transform::IDENTITY, aabb)).id();
+                g.chunks.push((e, h, c));
+            }
+        }
+        if let Some(floor) = floor.as_ref() {
+            if let Ok((mut m, _)) = parts.get_mut(floor.plane) {
+                match g.shape.as_ref() {
+                    Some(s) => {
+                        g.plane_mesh.get_or_insert_with(|| m.0.clone());
+                        m.0 = meshes.add(holed_plane(&s.grid));
+                    }
+                    None => {
+                        if let Some(own) = g.plane_mesh.take() {
+                            m.0 = own;
+                        }
+                    }
+                }
+            }
+            // (a pillar the ground covers is hidden, as `pillars` leaves it out of what stops things)
+            for &p in &floor.pillars {
+                let Ok(at) = places.get(p).map(|t| t.translation) else { continue };
+                let want = if g.shape.as_ref().is_some_and(|s| s.grid.covers(at.x, at.z)) { Visibility::Hidden } else { Visibility::Inherited };
+                if let Ok((_, mut v)) = parts.get_mut(p) {
+                    if *v != want {
+                        *v = want;
+                    }
+                }
+            }
+        }
+        if log {
+            println!("t {:.2}: ground: made anew ({}): {} pieces, {:.1} ms", player.sim_time, if put { "in the arena" } else { "no arena of the floor's" },
+                     g.chunks.len(), started.elapsed().as_secs_f32() * 1000.0);
+        }
+    } else if let (Some((lo, hi)), Some(s)) = (g.dirty, g.shape.as_ref()) {
+        world::Arena::shape_ground(&s.heights, lo, hi);
+        let arena = started.elapsed().as_secs_f32() * 1000.0;
+        // (the pieces holding a cell round the changed vertices)
+        let (clo, chi) = ((lo.0.saturating_sub(1) / CHUNK, lo.1.saturating_sub(1) / CHUNK), ((hi.0 + 1) / CHUNK, (hi.1 + 1) / CHUNK));
+        let mut made = 0;
+        for (e, h, c) in &g.chunks {
+            if c.0 < clo.0 || c.0 > chi.0 || c.1 < clo.1 || c.1 > chi.1 {
+                continue;
+            }
+            let (pos, nor, uv, aabb) = chunk_attributes(s, *c);
+            if let Some(m) = meshes.get_mut(h) {
+                m.insert_attribute(Mesh::ATTRIBUTE_POSITION, pos);
+                m.insert_attribute(Mesh::ATTRIBUTE_NORMAL, nor);
+                m.insert_attribute(Mesh::ATTRIBUTE_UV_0, uv);
+            }
+            if let Ok(mut b) = boxes.get_mut(*e) {
+                *b = aabb;
+            }
+            made += 1;
+        }
+        if log {
+            println!("t {:.2}: ground: vertices {lo:?} to {hi:?}: arena {arena:.2} ms, {made} pieces drawn again, {:.2} ms in all", player.sim_time,
+                     started.elapsed().as_secs_f32() * 1000.0);
+        }
+    }
+    g.settle();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::render::mesh::VertexAttributeValues;
+
+    /// The ground's height at (x, z) by its triangles.
+    fn at(s: &Shape, x: f32, z: f32) -> f32 {
+        s.grid.height_at(&s.heights, x, z).expect("on the ground")
+    }
+
+    /// A rule of `brush` 2 m round, moving the ground `strength` m a frame at its full weight, with no
+    /// falloff.
+    fn rule(brush: Brush, strength: f32, goal: f32) -> Rule {
+        Rule { brush, radius: 2.0, strength, falloff: 0.0, goal }
+    }
+
+    /// The brush's weight: whole inside where its falloff starts, half way down the ease at its middle,
+    /// none at the rim and past it.
+    #[test]
+    fn the_brush_eases_to_its_rim() {
+        assert_eq!(weight(0.0, 4.0, 0.5), 1.0);
+        assert_eq!(weight(2.0, 4.0, 0.5), 1.0);
+        assert!((weight(3.0, 4.0, 0.5) - 0.5).abs() < 1e-6);
+        assert_eq!(weight(4.0, 4.0, 0.5), 0.0);
+        assert_eq!(weight(5.0, 4.0, 0.5), 0.0);
+        assert_eq!(weight(3.99, 4.0, 0.0), 1.0);
+        assert!((weight(2.0, 4.0, 1.0) - 0.5).abs() < 1e-6);
+    }
+
+    /// Each brush by its rule: Raise lifts what's under it by the frame's strength (not past its
+    /// radius, never the edge), Lower stops at the depth range, Set height goes to its height and holds
+    /// there, Smooth evens a spike with its neighbours.
+    #[test]
+    fn the_brushes_move_the_ground_by_their_rules() {
+        let mut s = Shape::flat(16.0, 0.5);
+        let span = brush(&mut s, Vec2::ZERO, &rule(Brush::Raise, 0.3, 0.0)).expect("moved");
+        assert!((at(&s, 0.0, 0.0) - (GROUND + 0.3)).abs() < 1e-6 && (at(&s, 1.5, 0.0) - (GROUND + 0.3)).abs() < 1e-6);
+        assert_eq!(at(&s, 3.0, 0.0), GROUND);
+        // (the vertices within 2 m of the middle, vertex 16 a side of the origin at -8)
+        assert!(span.0 .0 >= 12 && span.1 .0 <= 20 && span.0 .1 >= 12 && span.1 .1 <= 20 && span.0 .0 <= 16 && span.1 .0 >= 16, "{span:?}");
+        // (on the edge: the edge's vertices stay at the floor's height)
+        let mut s = Shape::flat(16.0, 0.5);
+        brush(&mut s, Vec2::new(-8.0, 0.0), &rule(Brush::Raise, 1.0, 0.0));
+        let side = s.grid.side();
+        assert!((0..side).all(|j| s.heights[j * side] == GROUND) && s.heights[side * 16 + 1] > GROUND);
+        let mut s = Shape::flat(16.0, 0.5);
+        for _ in 0..100 {
+            brush(&mut s, Vec2::ZERO, &rule(Brush::Lower, 1.0, 0.0));
+        }
+        assert!((at(&s, 0.0, 0.0) - (GROUND + DEPTH_RANGE.0)).abs() < 1e-4);
+        let mut s = Shape::flat(16.0, 0.5);
+        for _ in 0..10 {
+            brush(&mut s, Vec2::ZERO, &rule(Brush::Set, 0.5, GROUND + 2.0));
+        }
+        assert!((at(&s, 0.0, 0.0) - (GROUND + 2.0)).abs() < 1e-5);
+        let mut s = Shape::flat(16.0, 0.5);
+        let mid = 16 * side + 16;
+        s.heights[mid] = GROUND + 1.0;
+        brush(&mut s, Vec2::ZERO, &rule(Brush::Smooth, 10.0, 0.0));
+        assert!((s.heights[mid] - GROUND).abs() < 1e-6 && (s.heights[mid + 1] - (GROUND + 0.25)).abs() < 1e-6);
+    }
+
+    /// A stroke's step undone puts the heights back as they were, redone as it left them; a step of
+    /// another ground than the one there is refused.
+    #[test]
+    fn a_stroke_is_undone_and_redone() {
+        let mut g = Ground { shape: Some(Shape::flat(16.0, 0.5)), ..default() };
+        g.settle();
+        let before = g.shape.as_ref().unwrap().heights.clone();
+        let s = g.shape.as_mut().unwrap();
+        let span = brush(s, Vec2::new(1.0, -2.0), &rule(Brush::Raise, 1.0, 0.0)).unwrap();
+        let side = s.grid.side();
+        let change = Change::Heights { grid: s.grid, span, before: cut(&before, side, span), after: cut(&s.heights, side, span) };
+        let after = s.heights.clone();
+        g.apply(&change, false).unwrap();
+        assert_eq!(g.shape.as_ref().unwrap().heights, before);
+        assert_eq!(g.dirty, Some(span));
+        g.apply(&change, true).unwrap();
+        assert_eq!(g.shape.as_ref().unwrap().heights, after);
+        g.shape = Some(Shape::flat(32.0, 0.5));
+        assert!(g.apply(&change, false).is_err());
+    }
+
+    /// What stands on the ground is lifted with it, measured from the ground the arena still has: on
+    /// the cells changed, not over them (on something higher), nor off them; once settled, nothing; the
+    /// ground taken away, back down to the floor.
+    #[test]
+    fn what_stands_on_it_goes_with_it() {
+        let mut g = Ground { shape: Some(Shape::flat(16.0, 0.5)), remade: true, ..default() };
+        g.settle();
+        let span = brush(g.shape.as_mut().unwrap(), Vec2::ZERO, &rule(Brush::Raise, 0.3, 0.0)).unwrap();
+        g.touch(span);
+        let lifts = g.lifts(&[Vec3::new(0.0, GROUND, 0.0), Vec3::new(0.0, GROUND + 3.0, 0.0), Vec3::new(6.0, GROUND, 6.0)]);
+        assert!((lifts[0].unwrap() - 0.3).abs() < 1e-6, "{lifts:?}");
+        assert_eq!(lifts[1..], [None, None]);
+        g.settle();
+        assert_eq!(g.lifts(&[Vec3::new(0.0, GROUND + 0.3, 0.0)]), [None]);
+        (g.shape, g.remade) = (None, true);
+        assert!((g.lifts(&[Vec3::new(0.0, GROUND + 0.3, 0.0)])[0].unwrap() + 0.3).abs() < 1e-6);
+    }
+
+    /// What's drawn is what's met: each piece's triangles are its cells' collision triangles
+    /// (`GroundGrid::cell_tris`), corner for corner in their order (so they face up and split the
+    /// same way), the pieces cover the grid once, and their normals face up.
+    #[test]
+    fn the_drawing_is_the_collision() {
+        let mut s = Shape::flat(64.0, 0.5);
+        let side = s.grid.side();
+        for (k, h) in s.heights.iter_mut().enumerate() {
+            let (i, j) = (k % side, k / side);
+            if i > 0 && j > 0 && i + 1 < side && j + 1 < side {
+                *h = GROUND + ((i * 7 + j * 3) % 11) as f32 * 0.1;
+            }
+        }
+        let mut cells = 0;
+        for c in chunks_of(&s.grid) {
+            let (pos, nor, uv, _) = chunk_attributes(&s, c);
+            let idx = chunk_indices(&s.grid, c);
+            let ((i0, j0), (i1, _)) = chunk_span(&s.grid, c);
+            for (t, tri) in idx.chunks(3).enumerate() {
+                let cell = t / 2;
+                let (i, j) = (i0 + cell % (i1 - i0), j0 + cell / (i1 - i0));
+                let want = s.grid.cell_tris(&s.heights, i, j)[t % 2];
+                for k in 0..3 {
+                    assert_eq!(Vec3::from(pos[tri[k] as usize]), want[k], "piece {c:?} cell {i}, {j}");
+                }
+            }
+            cells += idx.len() / 6;
+            assert!(nor.iter().all(|n| n[1] > 0.0) && uv.len() == pos.len());
+        }
+        assert_eq!(cells, 128 * 128);
+    }
+
+    /// The floor's plane with its hole: faces up, covers the plane less the ground (its area), and
+    /// nothing of it is over the ground; its texture coordinates are the plane's.
+    #[test]
+    fn the_plane_has_a_hole_where_the_ground_is() {
+        let s = Shape::flat(64.0, 0.5);
+        let mesh = holed_plane(&s.grid);
+        let (Some(VertexAttributeValues::Float32x3(pos)), Some(VertexAttributeValues::Float32x2(uv)), Some(Indices::U32(idx))) =
+            (mesh.attribute(Mesh::ATTRIBUTE_POSITION), mesh.attribute(Mesh::ATTRIBUTE_UV_0), mesh.indices()) else { panic!("its attributes") };
+        let mut area = 0.0;
+        for t in idx.chunks(3) {
+            let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(pos[t[k] as usize]));
+            let n = (b - a).cross(c - a);
+            assert!(n.y > 0.0);
+            area += n.y * 0.5;
+            let mid = (a + b + c) / 3.0;
+            assert!(!s.grid.covers(mid.x, mid.z));
+        }
+        assert!((area - (FLOOR_SIZE * FLOOR_SIZE - 64.0 * 64.0)).abs() < 1e-2, "{area}");
+        for (p, t) in pos.iter().zip(uv) {
+            assert_eq!(*t, floor_uv(p[0], p[2]));
+        }
+        assert_eq!(floor_uv(-100.0, 100.0), [0.0, 1.0]);
+    }
+
+    /// BF_EDITOR_GROUND's words, as the module's notes give them.
+    #[test]
+    fn the_hook_words() {
+        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(Op::read("new", &a(&["128", "0.5"])), [Op::New(Some(128.0), Some(0.5))]);
+        assert_eq!(Op::read("brush", &a(&["Flatten"])), [Op::Brush(Brush::Flatten)]);
+        assert_eq!(Op::read("radius", &a(&["+"])), [Op::Radius(Amount::More)]);
+        assert_eq!(Op::read("height", &a(&["-3"])), [Op::Height(Amount::To(-3.0))]);
+        assert_eq!(Op::read("stroke", &a(&["0", "0", "4", "0", "2"])), [Op::Stroke { from: Some(Vec2::ZERO), to: Some(Vec2::new(4.0, 0.0)), secs: 2.0 }]);
+        assert_eq!(Op::read("hold", &a(&["3"])), [Op::Stroke { from: None, to: None, secs: 3.0 }]);
+        assert_eq!(Op::read("hold", &a(&["1", "2"])), [Op::Stroke { from: Some(Vec2::new(1.0, 2.0)), to: None, secs: HOOK_SECS }]);
+        assert_eq!(Op::read("undo", &a(&["2"])), [Op::Undo(2)]);
+        assert!(Op::read("dig", &[]).is_empty() && Op::read("stroke", &a(&["1"])).is_empty());
+    }
+
+    /// Every size has a spacing within MAX_CELLS, and the first ground's is one.
+    #[test]
+    fn every_size_fits() {
+        for size in SIZES {
+            assert!(SPACINGS.iter().any(|sp| size / sp <= MAX_CELLS as f32), "{size}");
+        }
+        assert!(SIZES[START_SIZE] / SPACINGS[START_SPACING] <= MAX_CELLS as f32);
+        assert!(SIZES.iter().all(|s| *s < FLOOR_SIZE));
+    }
+}
