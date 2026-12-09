@@ -1031,7 +1031,7 @@ frames were compared side by side.
   with the bars' R per frame, the cut to pure black at 12.0 s and its 1 s fade-in as the bars go
   and the HUD comes back); M09_B_Whiteout (`BF_MAP=m09_b BF_SCRIPT=M09_B_Whiteout,7
   BF_TRIGGER_FIRE=trigger_letterbox468,11,2`: the letterbox out (since #571 `BF_SCRIPT` keeps it out
-  from the start and the signal does nothing, not re-run), so the HUD and the title card
+  from the start and the signal does nothing, and the log says "already out"), so the HUD and the title card
   show: both washed, a peak of 255 everywhere for one frame); m03_kingman_intro (`BF_SCRIPT=
   m03_kingman_intro,0`: to black and from it, a cut); m14_d_kill_HL and m05_c_ship_destruction
   (the level's end taking the white over); the starts of E01, e13, e16 (1.505 s), e23, m07_a

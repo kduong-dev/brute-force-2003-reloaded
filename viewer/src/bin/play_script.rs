@@ -746,9 +746,16 @@ fn take_requests(cs: &mut Cutscenes, tr: &mut Triggers, player: &mut Player, squ
                     }
                     continue;
                 }
+                // (a hide that finds the bars out and staying so, as the openings' under the hooks
+                // leave them, #571, is logged as that: it does nothing)
+                let idle = !show && cs.bars == 0.0 && cs.bars_to == 0.0;
                 cs.letterbox(show, secs);
                 if cs.log {
-                    println!("t {:.2}: {}: the letterbox {} over {secs} s", cs.clock, cs.label(trigger), if show { "in" } else { "out" });
+                    if idle {
+                        println!("t {:.2}: {}: the letterbox out over {secs} s: already out", cs.clock, cs.label(trigger));
+                    } else {
+                        println!("t {:.2}: {}: the letterbox {} over {secs} s", cs.clock, cs.label(trigger), if show { "in" } else { "out" });
+                    }
                 }
             }
             Request::Script { trigger, script, command, signal } => {
