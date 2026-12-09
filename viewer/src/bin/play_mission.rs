@@ -258,6 +258,22 @@ impl Console {
     pub fn say(&mut self, text: &str, secs: f32) {
         self.queue.push_back((text.to_string(), secs));
     }
+
+    /// `say`, unless the same text is on the line or waiting (the map editor's banners, #616: a
+    /// zone end with no use limit, fed by a detector, asks again and again).
+    fn say_once(&mut self, text: &str, secs: f32) {
+        if self.shown.as_ref().is_some_and(|s| s.0 == text) || self.queue.iter().any(|q| q.0 == text) {
+            return;
+        }
+        self.say(text, secs);
+    }
+
+    /// The line emptied, the text on it and those waiting dropped (the map editor's: a banner
+    /// doesn't outlive its map or its session, #616).
+    pub fn clear(&mut self) {
+        self.queue.clear();
+        self.shown = None;
+    }
 }
 
 /// The status line's node, made at the start so that it outlives every state's own parts: a
@@ -482,7 +498,13 @@ pub struct MissionMode {
 /// without the fade).
 #[allow(clippy::too_many_arguments)]
 fn begin(mut mode: ResMut<MissionMode>, mut fade: ResMut<Fade>, mut commands: Commands, game: Res<GameData>, map: Res<MapLevel>,
-         current: Res<CurrentMap>, campaign: Res<flags::Campaign>, editing: Option<Res<State<super::editor::EditorMode>>>) {
+         current: Res<CurrentMap>, campaign: Res<flags::Campaign>, editing: Option<Res<State<super::editor::EditorMode>>>,
+         test: Option<Res<super::testmap::TestMap>>, mut console: ResMut<Console>) {
+    if test.is_some() {
+        // a map of the map editor's session (its first, or the level tool's next): no banner of the
+        // last one is left on the status line (#616)
+        console.clear();
+    }
     let log = std::env::var("BF_MISSION_LOG").is_ok();
     let waiting = std::env::var("BF_NO_FADE").is_err() && !editing.is_some_and(|m| *m.get() == super::editor::EditorMode::Edit);
     let (mission, zone) = game.0.campaign.iter().filter(|l| l.kind == LEVEL_MISSION)
@@ -510,10 +532,11 @@ fn begin(mut mode: ResMut<MissionMode>, mut fade: ResMut<Fade>, mut commands: Co
 /// countdown) and the world's end step (see the module notes). A test session (the map editor's)
 /// runs none of it (`editor_flow`, #616).
 #[allow(clippy::too_many_arguments)]
-fn frame(mut commands: Commands, time: Res<Time>, mut mode: ResMut<MissionMode>, mut tr: ResMut<triggers::Triggers>, player: Res<Player>,
-         squad: Res<Squad>, mut fade: ResMut<Fade>, mut console: ResMut<Console>, mut objectives: ResMut<objectives::ObjectivesMenu>,
+fn frame(mut commands: Commands, time: Res<Time>, mut mode: ResMut<MissionMode>, mut tr: ResMut<triggers::Triggers>, mut player: ResMut<Player>,
+         mut squad: ResMut<Squad>, mut fade: ResMut<Fade>, mut console: ResMut<Console>, mut objectives: ResMut<objectives::ObjectivesMenu>,
          game: Res<GameData>, mut next: ResMut<NextState<AppState>>, campaign: Res<flags::Campaign>, current: Res<CurrentMap>,
-         test: Option<Res<super::testmap::TestMap>>, editing: Option<Res<State<super::editor::EditorMode>>>) {
+         test: Option<Res<super::testmap::TestMap>>, editing: Option<Res<State<super::editor::EditorMode>>>,
+         mut cutscenes: ResMut<script::Cutscenes>) {
     if !mode.active {
         return;
     }
@@ -522,13 +545,14 @@ fn frame(mut commands: Commands, time: Res<Time>, mut mode: ResMut<MissionMode>,
         // there the level-over ends the mission and a zone's end loads the next zone, through
         // AppState::Menu, which ends the session). In play the level-over and the zone's end show
         // what they would, a line on the status line, and the level goes on; in edit mode the flow
-        // doesn't run (its triggers are held, #230: a request they made as F5 was pressed waits in
-        // `Flow` for play), nor does a fade a request started (none starts here)
+        // doesn't run and nothing is taken: the held triggers (#230) make no request, one made in the
+        // frame F5 was pressed in is taken at once (play's frame), and the events that come due
+        // while editing are delivered, and their requests taken, once play resumes
         mode.clock += frame_dt(&time);
         if editing.is_some_and(|m| *m.get() == super::editor::EditorMode::Edit) {
             return;
         }
-        editor_flow(&mut mode, &mut tr, &mut console, &game.0, &campaign);
+        editor_flow(&mut mode, &mut tr, &mut console, &game.0, &campaign, &mut cutscenes, &mut player, &mut squad);
         return;
     }
     // an end screen choice that waits for its fade (Clone Squad: the mode's restart, FUN_00089da0,
@@ -629,25 +653,33 @@ fn frame(mut commands: Commands, time: Res<Time>, mut mode: ResMut<MissionMode>,
 }
 
 /// The flow's frame in the map editor's play mode (#616; see `frame`): what the level-over and zone
-/// triggers asked is taken and shown on the status line, and nothing changes: no fade, no end
-/// screen, no zone loaded, the mode's `over` and `zone_end` left as they are. A level-over (the
+/// triggers asked is taken and shown on the status line, and nothing changes in the mission: no fade,
+/// no end screen, no zone loaded, the mode's `over` and `zone_end` left as they are. A level-over (the
 /// mission's end) shows the end screen's title it would open with (FUN_00107e50's selector: MISSION
 /// SUCCESSFUL when every enabled primary objective is complete, else MISSION FAILED), a zone's end the
-/// zone it would load (the zone-trigger's name, FUN_00207de0), both for `EDITOR_BANNER` s. The
-/// words are the demo's own (the game has no such banner).
-fn editor_flow(mode: &mut MissionMode, tr: &mut triggers::Triggers, console: &mut Console, game: &bf_viewer::bf::character::Game, campaign: &flags::Campaign) {
+/// zone it would load (the one the zone-trigger names, 0x207de0), both for `EDITOR_BANNER` s, the same
+/// words once at a time (`Console::say_once`). The words are the demo's own (the game has no such
+/// banner). The level's exit scripts hold the squad and bring the letterbox in for an end that never
+/// comes here, so the scripts are ended too (`Cutscenes::end_all`): play goes on with no bars, the HUD
+/// up and the squad free.
+#[allow(clippy::too_many_arguments)]
+fn editor_flow(mode: &mut MissionMode, tr: &mut triggers::Triggers, console: &mut Console, game: &bf_viewer::bf::character::Game, campaign: &flags::Campaign,
+               cutscenes: &mut script::Cutscenes, player: &mut Player, squad: &mut Squad) {
     let flow = tr.take_flow();
     let t = mode.clock;
+    if flow.over || flow.zone_end {
+        cutscenes.end_all(player, squad);
+    }
     if flow.over {
         let title = endmenu::level_over_title(game, succeeded(mode, campaign));
-        console.say(&format!("{title} - the editor stays on this map"), EDITOR_BANNER);
+        console.say_once(&format!("{title} - the editor stays on this map"), EDITOR_BANNER);
         if mode.log {
             println!("t {t:.2}: mission flow: the level-over in the map editor: \"{title}\" shown, the level goes on");
         }
     }
     if flow.zone_end {
         let next = flow.next_zone.as_deref().map_or("no zone named".to_string(), |z| format!("next: {z}"));
-        console.say(&format!("Zone end ({next}) - the editor stays on this map"), EDITOR_BANNER);
+        console.say_once(&format!("Zone end ({next}) - the editor stays on this map"), EDITOR_BANNER);
         if mode.log {
             println!("t {t:.2}: mission flow: the zone's end in the map editor ({next}): no zone loaded, the level goes on");
         }

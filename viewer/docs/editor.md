@@ -430,23 +430,35 @@ the key asks for the switch (`edit_input`) and the state's change makes it (`to_
     campaign level only (`Campaign::in_mission`); a deathmatch level a test session loads keeps its
     own rules, and the flat test map's lone death is as before (the player alone, where it stood).
   * **A level's exit or zone end never leaves the editor's map** (#616; the demo's own rule too: in the
-    game the level-over ends the mission, FUN_00089d20 and FUN_000e0410, and a zone's end loads the next
+    game the level-over ends the mission, 0x89d20 and FUN_000e0410, and a zone's end loads the next
     zone, 0x207f70, both through `AppState::Menu`, which would end an EDITOR session
     (`leave_for_menu`) and make the next zone a plain mission). In a test session (a `TestMap`)
     play_mission.rs `frame` doesn't run the mission flow at all; `editor_flow` takes what the level-over
     and zone triggers asked (the same `Triggers::take_flow`) and shows it on the status line (the
     blue line at the bottom of the picture, 3 s, `EDITOR_BANNER`), nothing else changing: no fade to
     black, no "Saving Campaign...", no end screen, no zone loaded, `MissionMode::over`, `ended` and
-    `zone_end` never set, so no menu is closed and no cutscene bit is set.
+    `zone_end` never set, so no menu is closed and no end-of-level cutscene bit is set.
     * **Play mode**: a level-over (the mission's end) shows the end screen's title it would open with
       ("MISSION SUCCESSFUL" when every enabled primary objective is complete, else "MISSION FAILED":
       `endmenu::level_over_title`, FUN_00107e50's selector 0 / 1) and "- the editor stays on this map"; a
-      zone's end shows "Zone end (next: m01_b) - the editor stays on this map" (the zone-trigger's
-      name, FUN_00207de0; "no zone named" with none). The level goes on, the squad and the placements
-      as they were, F5 still reaches edit mode.
-    * **Edit mode**: the flow doesn't run. A request the (held, #230) triggers made as F5 was pressed
-      waits in `Flow` and is shown when play comes back; a banner already queued still shows its 3 s.
-      A zone end's fade can't be under way at F5 now: none starts.
+      zone's end shows "Zone end (next: m01_b) - the editor stays on this map" (the zone the zone-trigger
+      names, 0x207de0; "no zone named" with none). The level goes on, the squad and the placements
+      as they were, F5 still reaches edit mode. Identical banners don't stack (`Console::say_once`:
+      skipped while the same text is shown or waiting: a zone end with no use limit, fed by a detector,
+      asks again and again); the status line is emptied when a map of the session begins (the level
+      tool's next one) and when the front end comes back, so a banner never shows over either.
+    * **The exit scripts end too** (`Cutscenes::end_all`, play_script.rs): the level's exit script
+      holds and warps the squad and brings the letterbox in for an end that never comes here
+      (e05_farcast_out's trigger_letterbox250 is never stopped, its trigger_level_over251 fires at 8.68 s;
+      m01_b_farcast_out is the same), so a level-over or zone end also stops every script (as its own
+      stop does: the squad let go), takes the letterbox out at once, the view back to the game's
+      camera and the cutscene bit off. Without it each return to play showed full bars and a HUD at
+      alpha 0.
+    * **Edit mode**: the flow doesn't run and nothing is taken. The held (#230) triggers make no
+      request while editing; one made in the frame F5 to edit was pressed in is taken at once, in
+      that frame's play, and the events that come due while editing are delivered, and their
+      requests taken, once play resumes. A banner already queued still shows its 3 s. A zone end's
+      fade can't be under way at F5 now: none starts.
     * The squad-dead countdown's own gate (#615) is the same early return, so the line there is gone.
   * **Outside a test session** a mission is unchanged: the countdown, SQUAD KILLED and the end
     screen (see "Verified": the same run on main's build).
@@ -1036,6 +1048,16 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     `trigger_level_over251,8,3`, 240 frames each, logs the same lines as main's build, and `tools/capture_diff.py
     frames` over the two captures: e05 0 of 240 differ; m01_a 1 of 240 (frame 80, one pixel by 1 in the
     zone change's loading; main's build against its own second run differs by one pixel too, frame 100).
+* **The exit script and the banners** (#616's review; `BF_MAP=e05 BF_SCRIPT=e05_farcast_out,1 BF_SCRIPT_LOG=1
+  BF_MISSION_LOG=1`, `--test`, 330 frames): the script holds the squad and brings the bars in from 1.00 s; its
+  trigger_level_over251 fires at 9.67 s and the log reads "e05_farcast_out ends: releases tex_1, brutus_1,
+  hawk_1", "a level's end in the map editor: the scripts stopped, the squad let go, the letterbox out" and the
+  status line's "MISSION FAILED - the editor stays on this map". Frames 100 and 135 have the bars and no HUD;
+  from 148 no bars, the HUD (health, gun, radar, grenade) up, and the same after an edit round trip
+  (`BF_TEST_EDIT=11 BF_TEST_PLAY=12`, `BF_TEST_LSTICK="14,0,1,2"`: the squad walks at 14 s). Four zone-end
+  requests on m01_a (3.13, 3.60, 4.13, 5.13 s) queue one banner. Outside the editor e05's level-over: 0 of
+  240 frames differ from main's build; m01_a's zone end: 1 of 240 (a pixel, the same noise as above).
+  Not run: the banner's clearing at the level tool's next map and at the front end's return (code only).
 * **The squad's death in the editor** (#615; `BF_MAP=e05 --test`, `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none
   BF_MISSION_LOG=1 BF_TOOLS_LOG=1`; e05 opens with a cutscene in which the squad can't die, so the hurts are at
   40 s: `BF_TEST_HURT="0,9999,40;2,9999,40"` kills Brutus and Hawk, Tex lives on):

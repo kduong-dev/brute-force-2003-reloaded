@@ -23,7 +23,7 @@
 use super::*;
 
 /// What the level's level-over and zone triggers asked of the mission flow since its last frame
-/// (play_mission.rs `Mission::frame` takes it).
+/// (play_mission.rs `Mission::frame` takes it; in a test session, the map editor's, `editor_flow` does).
 #[derive(Default, Debug, Clone)]
 pub(crate) struct Flow {
     /// a level-over with h_18f66101: the mission's end (the game mode's +0x14)
