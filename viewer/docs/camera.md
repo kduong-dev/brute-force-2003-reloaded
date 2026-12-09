@@ -121,6 +121,22 @@ collision out (`hull_triangles_except`): FUN_000718f0 hands the query the camera
 (cam+0x148, at 0x71af6), FUN_0006ef40 keeps its scene node (+0x118), and the filter 0x6efb0 drops
 every object of that node. A character's camera never needed it, since no character is met.
 
+### A driven hummer's view (#556, demo-own)
+
+`follow_chase` runs the same rig on a pivot and a turn its caller gives: the driven hummer's view
+(play_vehicle_camera.rs, [play/vehicles.md](play/vehicles.md#vehicles-4-the-driving-camera-and-the-hud-in-a-vehicle-556)),
+which hangs it over the hummer's roof and turns it behind the hummer's lagged heading. The leash and the
+dead zone on the pivot, the boom's turn toward the wanted one and the distance's ease are the follow
+camera's; three things are the demo's own: a cut (the cut flag, or a pivot 10 m from the last one: a
+teleport, the map editor moving the hummer) runs the wall test, where the game's cut has none
+(0x70339-0x70345); a pull-in is taken at once, the ease kept for the way out; and the wall test is
+`wall_test_in`, the same wedge with the steps, the floor and the placed objects to leave out given
+(`Arena::hull_triangles_except_all`): the hummer's view tries eighths of its boom down to 0.4 m and leaves
+out the hummer and the cargo standing in its bed. The follow camera's own `wall_test` is `wall_test_in`
+with the game's 0.75 and 0.5, the 0.4 m floor and the one object (a turret's) or none, so nothing of the
+body's or the turret's camera changed (#556's captures against main: e34, the scope, a death, the
+tutorial, sdm_e34 and m03_b's turret, 0 pictures differ).
+
 ### The scope
 
 * **Its camera** (0x12887f-0x128ebe; answers Q1): a second rig, blended in by the scope's
@@ -199,7 +215,10 @@ rig with its boom run in to nothing and its pivot at the eyes (`camera::Eye`, ha
   the eased distance's target and itself (d190), the wall test's step (1 / 0.75 / 0.5 /
   floor), the ready and shift timers (t7dc, t430), the cover and the alpha (a72c), the scope
   level and the field across; each scope re-aim; each character's head height and model sphere
-  at spawn. `BF_CAMERA_LOG=2` also prints the triangles the wedge meets.
+  at spawn. `BF_CAMERA_LOG=2` also prints the triangles the wedge meets. While a hummer is driven
+  the ride's view has its own `vehicle camera:` lines (play/vehicles.md, Vehicles 4: the hummer's
+  heading, the view's lag, the look-around, the pivot, the eye, the boom, the eye in the hummer's
+  frame), and each frame of the blend back to the body's camera a `the hand-back` line.
 * `BF_CAMERA_AIM_AT=x,y,z`: every frame the aim turns so the crosshair's ray passes through that
   point (`aim_onto`: the camera swings with the aim, so a few rounds), over `BF_CAMERA_PITCH` /
   `BF_TEST_SWEEP`. Within 0.001 m at 14 m (the e34 barrel from the range spot).
