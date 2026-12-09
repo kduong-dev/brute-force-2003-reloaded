@@ -898,7 +898,7 @@ fn area_damage(time: Res<Time>, mut work: ResMut<EffectsAtWork>, mut scenery: Re
             } else {
                 // (a hit through the handler all the same: its hurt line, FUN_00125ad0)
                 chatter::hurt_line(u, cause, amount);
-                u.health -= amount;
+                u.lose_health(amount);
             }
             // the controlled character's red screen tint, once an area, from the first tick that hits
             // him at more than AREA_TINT_RATE: by the rate, so that the frame an area starts in (its

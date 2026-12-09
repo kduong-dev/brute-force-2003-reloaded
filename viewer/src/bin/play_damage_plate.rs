@@ -222,7 +222,7 @@ fn deal(mut tr: ResMut<Triggers>, mut player: ResMut<Player>, mut squad: ResMut<
         } else {
             // (a hit through the handler all the same: its hurt line, FUN_00125ad0)
             chatter::hurt_line(u, cause, amount);
-            u.health -= amount;
+            u.lose_health(amount);
         }
         let entry = victims.0.entry(key).or_insert((0.0, now));
         entry.0 += amount;

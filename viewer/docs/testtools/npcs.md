@@ -129,11 +129,40 @@
   * Removing one takes its body; the gun it dropped, its blood and its DNA stay.
   * **Before one is spawned, in the editor** (#521): with the NPC menu open in edit mode a
     see-through copy of the type picked stands on the ground under the pointer, in the new NPC's
-    idle pose with its first gun, facing the way the click will spawn it (toward the controlled
+    idle pose with its first gun (the gun the tool's "Gun" button has chosen, if one, #629), facing the
+    way the click will spawn it (toward the controlled
     character's stand-in, turned 15 degrees a notch by the wheel over the world or the Turn buttons;
     the spawn faces the same way: `testtools::npc_facing`). It hides over the editor's panels and
     goes when the menu closes or play starts. In play the menu is as before: the wheel picks, and a
     new NPC faces the controlled character ([editor.md](../editor.md) "The NPC's see-through copy").
+  * **Any gun** (#629, play_gun_choice.rs; demo tooling: the game has no such thing, a character's guns
+    are its type's and its placement's `weapons`, and a squad mate changes gun only by picking one up). An NPC
+    holds the gun its placement or its type gave it unless it's told otherwise: `BF_TEST_NPC`'s ninth value
+    (`BF_TEST_NPC=1,shrike soldier,enemy,fight,,,,,Jax-iC`: empty values keep their defaults) spawns it with
+    any gun `BF_TEST_WEAPON` names (a label in any case or a hash; a grenade or a name the data lacks is
+    said and the NPC keeps its own) in place of the first gun of its inventory, and `BF_TEST_NPC_WEAPON=<s>,<who>,<weapon>[;...]` gives one already in the world that gun:
+    `who` is the n-th NPC spawned, `aim` (the one under the crosshair), `all`, or a squad name (`brutus`,
+    `flint`, `hawk`, `tex`, or `me`, the controlled character's slot); `weapon` a label or a hash (`h_` or
+    `H_` first), or `own` (what its placement or type gave it); a definition with no clip (a grenade: Frag,
+    Sonic, Sentry; a natural weapon, a prop) is refused with a line ("Frag isn't a hand gun"), as the lists
+    don't offer it. The gun **replaces the one in its hand** (the first slot of a
+    character with none), its clip full, and is in its hand at once, built as a weapon pickup's grab builds one
+    (play_weapon_pickups.rs `grab`: FUN_0014ce00 makes the gun in the slot, FUN_0014d020 draws it; FUN_0022daf0
+    loads a grabbed gun's clip from the reserve and clears its burst counter, and the demo's clip is full with
+    nothing taken from the reserve, its choice; the recharge, accuracy and fire cooldown start afresh as a new
+    weapon object's do, FUN_0014ce00); a character in the middle of a weapon switch or pickup is given it when
+    that's done; from then on the fire loop,
+    the muzzle effect, casings and sound, the rate and bursts, the AI's reach and aim (`ai_fire`) and the
+    reload and its clip read that gun's data, an NPC reloading from an endless reserve as always (checked:
+    a Shrike Soldier with the RVG50 Minigun fires 15 rounds a second, ammo type 2, 0.5 to 1.3 a hit at
+    the squad; with the Jax-iC 9 a round at Brutus, ammo type 3; with the 6-round L-Shot-50 it reloads six
+    at a time). A dead NPC isn't given one. In the editor the NPC tool's "Gun:" button chooses the gun
+    the next NPCs spawn with, the selection's "Give a weapon..." gives a selected one a gun (a step of the
+    undo and redo; a placement keeps it for a copy, an undone deletion and the F5 replays), and the Squad
+    tool's "Gun:" button the gun of the slot picked, which the squad F5 makes holds ([editor.md](../editor.md)
+    "The selection"). **Guess**: the hold pose, as a pickup's: a type the game never armed with that class (a
+    Filthy Mutant with a cannon) holds it by its side. The first row of every list, "The type's own", takes the
+    choice back.
   * Any loaded character type can be spawned (#128). The test map's own levels define 55
     (common's squad, e01's, mp_common's deathmatch and squad deathmatch types, m02_a's and
     m09_a's); it adds the other 73 of the data's 128 from the level archives that define them

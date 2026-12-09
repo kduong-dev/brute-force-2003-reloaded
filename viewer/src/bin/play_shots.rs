@@ -263,6 +263,16 @@ impl FireState {
         &mut self.weapons[i]
     }
 
+    /// A new gun in weapon slot `i` (the map editor's gun choice, #629, play_gun_choice.rs): its
+    /// accuracy, tracer count and casings owed start afresh, as a new weapon object's do
+    /// (`spawn_unit` starts every gun's so, with `FireState::default`); the burst counter is
+    /// `reset_burst`'s.
+    pub fn new_gun(&mut self, i: usize) {
+        if let Some(w) = self.weapons.get_mut(i) {
+            *w = WeaponFire::default();
+        }
+    }
+
     /// A reload starting (FUN_0022daf0), a dry click (FUN_002327f0) or a switch (FUN_0022dc00):
     /// each clears the burst counter weapon+0x28c of the gun in `hand`, so its next pull starts a
     /// fresh cycle.

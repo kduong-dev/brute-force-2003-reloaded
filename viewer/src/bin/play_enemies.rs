@@ -270,6 +270,11 @@ pub struct State {
     /// slot empty on every enemy: e34's A50s, Saryl-45s, Rail RVRs); None: its type's (the
     /// character's property handler 0x112eb0 gives a placement's inventory, FUN_001130e0)
     pub weapons: Option<Vec<u32>>,
+    /// the gun the map editor gave it (#629, play_gun_choice.rs): its weapon slot and the gun (a
+    /// `Game::weapons` key), put in that slot of the inventory it starts with (`inventory_of`) in
+    /// place of what the list above or its type has there; None: its own. The demo's tool, not
+    /// the game's data: a test map NPC's, or a squad slot's (`Guns::squad`, dressed on at F5)
+    pub gun: Option<(usize, u32)>,
     /// the `<ai>` of the placement it came from (FUN_00110cd0 copies it to char+0x1b8, the
     /// sensor's): its sight distance and field of view (play_brain.rs `Sensor::set`, #197); None
     /// from none (a squad member on a map that doesn't place it, a test map NPC of a type)

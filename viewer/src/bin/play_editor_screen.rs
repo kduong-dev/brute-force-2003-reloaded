@@ -8,10 +8,13 @@
 //! pixel, so the small fonts draw texel for texel), not in the game's 640 x 480 units.
 //!
 //!  - **The toolbar** across the top: the tool registry's tools (play_editor.rs `TOOLS`: Scenery,
-//!    Objects, NPCs, Squad, Sky, Music, Level, Gallery), then Play (F5) and Help at the right. A click
-//!    opens a tool as its key does (the open one again closes it), the open one is marked. Between
-//!    the tools and Play: what's placed on the map (play_editor.rs `Placements::summary`), or, while
-//!    the pointer is over an entry, its key and what it's for.
+//!    Objects, NPCs, Squad, Sky, Music, Level, Gallery, Select), then Invincible (F6, #618), Play (F5) and Help
+//!    at the right. A click opens a tool as its key does (the open one again closes it), the open one is
+//!    marked; Invincible is the squad's invincibility switch (play_invincible.rs), lit while it's on,
+//!    and is left off the bar when the window is too narrow to keep the summary's room (`layout`: F6
+//!    and the help line still work). Between the tools and Invincible: what's placed on the map
+//!    (play_editor.rs `Placements::summary`), or, while the pointer is over an entry, its key and what
+//!    it's for.
 //!  - **The browser** on the left, for the open tool: its name, a search box, how many rows match, the
 //!    list and the tool's options. The rows are grouped under their categories' headings (scenery by
 //!    level, objects by group, NPCs and the squad's types by where the type is defined, the levels,
@@ -70,7 +73,8 @@
 //!    else leaves the box. Silent (the product owner's choice).
 //!  - **Sounds** (sounds-common.xml, at their entries' volumes, 2D, as the game's event player plays a
 //!    menu's), one an action: a click's own (the select sound h_e6b8bf54 (0.65) for a row, or an entry
-//!    that opens a tool, plays or shows the help; the change sound h_1dffc5a1 (0.85) for an option;
+//!    that opens a tool, plays or shows the help; the change sound h_1dffc5a1 (0.85) for an option and the
+//!    Invincible button;
 //!    the error sound h_e47668bc (1.0) for a click that can't act), else the move sound h_ed2b5e99
 //!    (0.75) when the pick moves (the keys) or a tool opens by its key. Closing is silent (a click on
 //!    the open tool's entry, Help folding the help: a game menu's Back has none, 0x100250). Each is a
@@ -261,6 +265,13 @@ const PAD: f32 = 8.0;
 /// entry's word (the demo's).
 const TOOLBAR_H: f32 = 30.0;
 const ENTRY_PAD: f32 = 10.0;
+/// The least room each side of an entry's word (px), where the window is too narrow for ENTRY_PAD
+/// (the 640 px minimum with the registry's nine tools: 7 px; the demo's).
+const MIN_ENTRY_PAD: f32 = 4.0;
+/// The room the toolbar's middle keeps (px) before the Invincible button is left off the bar (#618):
+/// the placed-things summary "0 placed: 0 scenery, 0 objects, 0 NPCs" is 250 px in BODY12, and the
+/// tip of an entry wants about as much (the demo's).
+const MIDDLE_MIN: f32 = 260.0;
 /// The bright line under the toolbar (px): the frame's footer bar h_f6eb1bbb drawn thin (the demo's).
 const LINE_H: f32 = 4.0;
 /// The footer bar's texels the line is drawn from, stretched across the window: its columns 0-448
@@ -300,8 +311,9 @@ const NOTE_LINES: usize = 3;
 const BUTTONS_A_ROW: usize = 2;
 const BUTTON_H: f32 = 20.0;
 const GAP: f32 = 4.0;
-/// The most option buttons a tool has (the selection's twelve, #187).
-const MAX_BUTTONS: usize = 12;
+/// The most option buttons a tool has (the selection's thirteen: its twelve, #187, and the gun list's
+/// "Give a weapon...", #629).
+const MAX_BUTTONS: usize = 13;
 /// The scroll bar's width (px; the demo's: the game's listboxes have only arrows).
 const BAR_W: f32 = 6.0;
 /// The shortest the scroll bar's thumb gets (px; the demo's).
@@ -410,23 +422,26 @@ fn over(alpha: u8) -> Color {
 // ---------------------------------------------------------------------------------------------
 // The toolbar's entries
 
-/// A toolbar entry: a tool of the registry (by its place in `TOOLS`), Play or Help.
+/// A toolbar entry: a tool of the registry (by its place in `TOOLS`), Invincible, Play or Help.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Entry {
     Tool(usize),
+    /// the squad's invincibility switch (play_invincible.rs, #618), lit while it's on
+    Invincible,
     Play,
     Help,
 }
 
-/// The toolbar's entries in order: the tools, then Play and Help (at the right).
+/// The toolbar's entries in order: the tools, then Invincible, Play and Help (at the right).
 fn entries() -> Vec<Entry> {
-    (0..super::editor::TOOLS.len()).map(Entry::Tool).chain([Entry::Play, Entry::Help]).collect()
+    (0..super::editor::TOOLS.len()).map(Entry::Tool).chain([Entry::Invincible, Entry::Play, Entry::Help]).collect()
 }
 
 /// An entry's word on the toolbar.
 fn entry_word(e: Entry) -> String {
     match e {
         Entry::Tool(i) => super::testtools::title(super::editor::TOOLS[i].name),
+        Entry::Invincible => "Invincible (F6)".into(),
         Entry::Play => "Play (F5)".into(),
         Entry::Help => "Help".into(),
     }
@@ -441,6 +456,7 @@ fn entry_of(panel: Panel) -> Option<usize> {
 fn entry_tip(e: Entry) -> String {
     match e {
         Entry::Tool(i) => format!("{}   {}", super::editor::TOOLS[i].key_name, super::editor::TOOLS[i].about),
+        Entry::Invincible => format!("F6   the squad takes no damage (now {}); effects still play", if super::invincible::on() { "on" } else { "off" }),
         Entry::Play => "F5   play from the pointer (Shift+F5: from the map's start)".into(),
         Entry::Help => "H   the editor's keys".into(),
     }
@@ -498,7 +514,7 @@ struct Browser {
 }
 
 /// The screen's boxes for a window `window` px (see the constants): the toolbar and its entries, the
-/// room on it between the tools and Play (`middle`: what's placed, or the hovered entry's tip), the
+/// room on it between the tools and Invincible (or Play, where Invincible is left off: `middle`: what's placed, or the hovered entry's tip), the
 /// status bar, and the browser when it shows (with its option buttons: see `layout`); and the
 /// gallery's picture panel while it's up (its node's box as Bevy laid it out, set by `screen_view`).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -542,12 +558,19 @@ fn button_cells(wide: &[bool]) -> (Vec<(usize, usize, usize)>, usize) {
 }
 
 /// The screen's layout (see Layout). The tools' entries go left to right from the margin, each its
-/// word in BODY12 and ENTRY_PAD a side; Play and Help end at the right margin. `wide`: the open tool's
-/// option buttons, whether each takes a whole row (`wide`).
+/// word in BODY12 and `pad` a side (ENTRY_PAD, less where the bar without Invincible wouldn't fit the
+/// window: down to MIN_ENTRY_PAD, so the 640 px minimum shows every tool with the registry's nine,
+/// #187's select tool included); Invincible, Play and Help end at the right margin. Invincible
+/// is left off (a zero-width box at Play's left edge, which nothing hits or draws) when the middle
+/// would be under `MIDDLE_MIN` with it: with the three at the right the tools' bar needs over 740 px
+/// at 10 px of padding (#618's review: at the 640 px minimum its box covered Level and Gallery), and
+/// the summary wants room too. `wide`: the open tool's option buttons, whether each takes a whole row (`wide`).
 fn layout(window: Vec2, shown: Shown, wide: &[bool]) -> Layout {
     let font = &fonts::BODY12;
     let all = entries();
-    let width = |e: Entry| font.measure(&entry_word(e)) + 2.0 * ENTRY_PAD;
+    let others: Vec<f32> = all.iter().filter(|e| **e != Entry::Invincible).map(|e| font.measure(&entry_word(*e))).collect();
+    let pad = ((window.x - 2.0 * MARGIN - others.iter().sum::<f32>()) / (2.0 * others.len() as f32)).clamp(MIN_ENTRY_PAD, ENTRY_PAD).floor();
+    let width = |e: Entry| font.measure(&entry_word(e)) + 2.0 * pad;
     let mut boxes = vec![];
     let mut x = MARGIN;
     for e in all.iter().filter(|e| matches!(e, Entry::Tool(_))) {
@@ -556,13 +579,16 @@ fn layout(window: Vec2, shown: Shown, wide: &[bool]) -> Layout {
     }
     let tools_end = x;
     let right: Vec<Entry> = all.iter().copied().filter(|e| !matches!(e, Entry::Tool(_))).collect();
+    let all_width = right.iter().map(|e| width(*e)).sum::<f32>();
+    let room = window.x - MARGIN - all_width - pad - (tools_end + pad);
+    let width = |e: Entry| if e == Entry::Invincible && room < MIDDLE_MIN { 0.0 } else { width(e) };
     let mut x = window.x - MARGIN - right.iter().map(|e| width(*e)).sum::<f32>();
     let play_at = x;
     for e in right {
         boxes.push(rect(x, 0.0, width(e), TOOLBAR_H));
         x += width(e);
     }
-    let middle = Rect::new(tools_end + ENTRY_PAD, 0.0, (play_at - ENTRY_PAD).max(tools_end + ENTRY_PAD), TOOLBAR_H);
+    let middle = Rect::new(tools_end + pad, 0.0, (play_at - pad).max(tools_end + pad), TOOLBAR_H);
     let status = rect(0.0, window.y - STATUS_H, window.x, STATUS_H);
     let browser = (shown != Shown::Nothing).then(|| {
         let (x, top, bottom) = (MARGIN, UNDER_TOOLBAR, status.min.y - MARGIN);
@@ -1517,7 +1543,8 @@ fn scroll(screen: &mut EditorScreen, panel: Panel, source: &str, rows: i32) {
 /// What a click on `h` does (see the module notes), and its one sound: the select sound for an entry
 /// that opens a tool, plays or shows the help, and for a row; none for one that closes (the open
 /// tool's entry, Help folding the help); the move sound for a heading; the change or error sound for
-/// a button. Anything but a click on a panel's bare part marks the frame `acted`.
+/// a button, and the change sound for the Invincible entry (#618). Anything but a click on a panel's
+/// bare part marks the frame `acted`.
 #[allow(clippy::too_many_arguments)]
 fn act(screen: &mut EditorScreen, lists: &mut ToolLists, tools: &mut Tools, script: &mut Script, typing: &mut Typing,
        editor: &super::editor::Editor, keys: &ButtonInput<KeyCode>, h: Hit, log: bool, t: f32) {
@@ -1540,6 +1567,11 @@ fn act(screen: &mut EditorScreen, lists: &mut ToolLists, tools: &mut Tools, scri
                         screen.sounds.push(SND_SELECT);
                     }
                     typing.0 = false;
+                }
+                // (as F6 does: the switch, through its hook; its own message says which way it went)
+                Entry::Invincible => {
+                    script.now.push(Hook::Invincible(None));
+                    screen.sounds.push(SND_CHANGE);
                 }
                 // (as F5 does: the editor's switch, through its hook; Shift: from the map's start)
                 Entry::Play => {
@@ -2027,9 +2059,16 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
     let mut tip = None;
     for (k, e) in all.iter().enumerate() {
         let r = l.entries[k];
+        // (an entry the bar has no room for: nothing drawn)
+        if r.width() <= 0.0 {
+            place(&mut ui.nodes, n.entry_bands[k], None);
+            write(&mut ui.texts, n.entry_words[k], "", 0.0, 0.0, rgba(TEXT), Across::Left);
+            continue;
+        }
         let open = match e {
             Entry::Tool(i) => super::editor::TOOLS[*i].panel == panel && panel != Panel::None,
             Entry::Help => shown == Shown::Help,
+            Entry::Invincible => super::invincible::on(),
             Entry::Play => false,
         };
         let hovered = screen.hover == Some(Hit::Entry(k));
@@ -2037,13 +2076,14 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
         place(&mut ui.nodes, n.entry_bands[k], band.map(|_| r));
         fill(&mut ui.fills, n.entry_bands[k], band.unwrap_or(Color::NONE));
         let colour = if open || hovered { rgba(BRIGHT) } else { rgba(TEXT) };
-        write(&mut ui.texts, n.entry_words[k], &entry_word(*e), r.min.x + ENTRY_PAD, (TOOLBAR_H - ROW_H) * 0.5, colour, Across::Left);
+        write(&mut ui.texts, n.entry_words[k], &entry_word(*e), r.min.x + (r.width() - fonts::BODY12.measure(&entry_word(*e))) * 0.5, (TOOLBAR_H - ROW_H) * 0.5, colour, Across::Left);
         if hovered {
             tip = Some((*e, entry_tip(*e)));
         }
     }
-    // the toolbar's middle: the hovered entry's tip beside its own (a tool's after the tools, Play's
-    // and Help's before them), else what's placed on the map, against Play
+    // the toolbar's middle: the hovered entry's tip beside its own (a tool's after the tools, the
+    // right group's (Invincible, Play, Help) before them), else what's placed on the map, against
+    // the right group
     let m = l.middle;
     let (s, x, across, colour) = match tip {
         Some((Entry::Tool(_), s)) => (s, m.min.x, Across::Left, rgba(BRIGHT)),
@@ -2350,19 +2390,42 @@ mod tests {
         ListRow { label: label.into(), category: category.into(), ..default() }
     }
 
+    /// At the 640 px minimum and up to the width where the middle has `MIDDLE_MIN`, the Invincible
+    /// button is left off the bar (a zero-width box nothing hits), so no entry overlaps another and
+    /// every click goes to the entry drawn there (#618's review: at 640 its box covered Level and
+    /// Gallery); wide enough, it's there between the tools and Play.
+    #[test]
+    fn the_invincible_button_gives_way_on_a_narrow_bar() {
+        for w in [640.0, 700.0, 800.0, 1000.0, 1100.0, 1280.0, 1920.0] {
+            let l = layout(Vec2::new(w, 480.0), Shown::Nothing, &[]);
+            let shown: Vec<Rect> = l.entries.iter().copied().filter(|r| r.width() > 0.0).collect();
+            for p in shown.windows(2) {
+                assert!(p[0].max.x <= p[1].min.x + 1e-3, "{w}: {:?} overlaps {:?}", p[0], p[1]);
+            }
+            assert!(shown.last().is_some_and(|r| (r.max.x - (w - MARGIN)).abs() < 1e-3), "{w}: Help ends at the right margin");
+            assert!(l.middle.width() >= if l.entries[super::super::editor::TOOLS.len()].width() > 0.0 { MIDDLE_MIN } else { 0.0 }, "{w}: {:?}", l.middle);
+            // (every box's middle is hit by its own entry)
+            for (k, r) in l.entries.iter().enumerate().filter(|(_, r)| r.width() > 0.0) {
+                assert_eq!(hit((r.min + r.max) * 0.5, &l), Some(Hit::Entry(k)), "{w}: entry {k}");
+            }
+        }
+        assert_eq!(layout(Vec2::new(640.0, 480.0), Shown::Nothing, &[]).entries[super::super::editor::TOOLS.len()].width(), 0.0, "off the bar at 640");
+        assert!(layout(Vec2::new(1280.0, 720.0), Shown::Nothing, &[]).entries[super::super::editor::TOOLS.len()].width() > 0.0, "on it at 1280");
+    }
+
     /// The toolbar's entries sit side by side from the margin (the tools) and against the right margin
-    /// (Play, Help); a point on one hits it, between the panels hits nothing (the world).
+    /// (Invincible, Play, Help); a point on one hits it, between the panels hits nothing (the world).
     #[test]
     fn the_hit_boxes() {
         let l = layout(Vec2::new(1280.0, 720.0), Shown::Tool, &[false; 3]);
         let n = super::super::editor::TOOLS.len();
-        assert_eq!(l.entries.len(), n + 2);
+        assert_eq!(l.entries.len(), n + 3);
         // (each tool's box starts where the last ended, at the toolbar's top)
         for w in l.entries[..n].windows(2) {
             assert_eq!(w[0].max.x, w[1].min.x);
         }
         assert_eq!(l.entries[0].min, Vec2::new(MARGIN, 0.0));
-        assert!((l.entries[n + 1].max.x - (1280.0 - MARGIN)).abs() < 1e-3, "Help ends at the right margin");
+        assert!((l.entries[n + 2].max.x - (1280.0 - MARGIN)).abs() < 1e-3, "Help ends at the right margin");
         let mid = |r: Rect| (r.min + r.max) * 0.5;
         for (k, r) in l.entries.iter().enumerate() {
             assert_eq!(hit(mid(*r), &l), Some(Hit::Entry(k)));
