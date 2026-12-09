@@ -111,7 +111,10 @@ straight into play: no loading screen, intro or menu (`src/bin/play_testmap.rs`)
   EDITOR (#193). F6 there is the editor's invincibility switch for the squad (#618, demo-own, off by
   default, in play too: no hit points lost to hits, blasts, falls, fire or gas, effects and reactions
   still played, placed NPCs and turrets unaffected). The deliberate kills still kill with it on: X,
-  `BF_TEST_SUICIDE` and `BF_TEST_DIE`, so the death and #615's respawn stay testable. See [editor.md](../editor.md).
+  `BF_TEST_SUICIDE` and `BF_TEST_DIE`, so the death and #615's respawn stay testable. Its ground tool
+  (B, #194) sculpts the floor into hills and pits with their collision, in edit mode: the floor's plane is
+  drawn with a hole where that ground is and the pillars it covers are hidden and stop nothing (play.rs
+  `FloorParts`, `pillars`); with no ground the floor is as before. See [editor.md](../editor.md).
 * **Backspace** leaves for the front end only when pressed twice within 2 s in a test session (a
   stray key doesn't throw away what was built); the first press says so, and the controls panel's
   tools line names it. `BF_TEST_BACK` still goes at once. A session opened from EDITOR comes back

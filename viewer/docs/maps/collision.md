@@ -69,3 +69,13 @@
   * Standing: characters stand on surfaces up to 65° (the game's ground limit), facing up by
     their winding, within a 0.5 m step; steeper surfaces are walls (#285: so is a surface facing
     down, under the body).
+  * **The map editor's ground (#194)** is terrain in the flat floor's arena (`Arena::set_ground`:
+    a height grid, `GroundGrid`, two triangles a cell, world material 0 with no slide flag, one body;
+    `Arena::shape_ground` makes again in place the cells a stroke changed; `Arena::ground_grid`
+    reads it). The arena's flat ground (`Arena::flat`) isn't under it: `ground`, the floors, the
+    rays and the faces answer the flat ground only outside the grid (`flat_at`, `flat_faces`), so
+    the standing, the step, the 65-degree limit, the shots and the faces near a body are a level's
+    terrain's there. A level's arena never has one, and the flat floor without one is as before
+    ([editor.md](../editor.md), "The ground"; `cargo test --lib arena`:
+    `the_editors_ground_takes_the_floors_place`, `the_editors_ground_holds_a_body_by_its_slopes`,
+    `a_new_ground_keeps_what_came_after_the_last`).

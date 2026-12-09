@@ -1829,7 +1829,7 @@ pub const IG_DNA_CANNISTER: i64 = 9;
 /// factors (h_049350bb .. h_e12e7b9d: 0.1 1 0.4 0.4 0.1 on every liquid but chloride) the game
 /// reads four here; h_ee656831 (0.4) isn't placed. todo/146-liquids leads §1-§3, §5;
 /// todo/5-liquid-sounds leads §1.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct LiquidType {
     /// liquid-type, the LT_ names (0x3be754): 0 ocean water (e40), 1 swamp water (sdm_e10's pond,
     /// the e40 pools), 2 lava (sdm_e13, the tutorial), 3 toxic waste (m09, m14), 4 sludge
@@ -2545,25 +2545,7 @@ impl Game {
                     self.follow_camera_fovs.entry(name).or_insert(fov);
                 }
             }
-            // liquid types: <h_fa2f5452><.. liquid-type=K h_06f6a40d=D..><base ..><base name=T/>
-            for t in root.children_named(H_LIQUIDS).flat_map(|l| l.children.iter()) {
-                let name = hash_of(t.child(h("base")).and_then(|b| b.child(h("base"))).and_then(|b| b.attr(h("name"))));
-                let f = |k: u32| t.attr(k).and_then(|v| v.as_f32()).unwrap_or(0.0);
-                if name != 0 {
-                    let effect = |k: u32| hash_of(t.attr(k)).ne(&h("")).then(|| hash_of(t.attr(k))).unwrap_or(0);
-                    let sound = |k: u32| hash_of(t.child(k).and_then(|s| s.attr(h("sound-id"))));
-                    self.liquids.entry(name).or_insert(LiquidType {
-                        kind: t.attr(h("liquid-type")).and_then(|v| v.ints().first().copied()).unwrap_or(0),
-                        damage: [f(0x06F6_A40D), f(0xEBA6_9D33), f(0xE048_9EA0)],
-                        effects: [effect(0x08F6_CD94), effect(0xE479_1ABC), effect(0x07AB_4143), effect(0xF458_DACA)],
-                        sounds: [sound(0xE259_380A), sound(0x0ED2_1145), sound(0x0C46_DFF8), sound(0xED05_5BCE)],
-                        big_radius: t.attr(0xE12E_7B9D).and_then(|v| v.as_f32()).unwrap_or(0.1),
-                        splash_speed: t.attr(0x1F6D_E6F9).and_then(|v| v.as_f32()).unwrap_or(0.4),
-                        ring_distance: t.attr(0x0493_50BB).and_then(|v| v.as_f32()).unwrap_or(0.1),
-                        ring_scale: t.attr(0xFD22_997D).and_then(|v| v.as_f32().or(v.as_i64().map(|i| i as f32))).unwrap_or(1.0),
-                    });
-                }
-            }
+            self.add_liquid_types(&root);
             self.add_effect_types(&root);
             self.add_object_types(&root, None);
             // turret types: <turret><h_e275fb80 alignment-type ..> (see `turret::TurretType`)
@@ -2690,6 +2672,30 @@ impl Game {
                 display: hash_of(t.attr(H_DISPLAY_NAME)).ne(&h("")).then(|| hash_of(t.attr(H_DISPLAY_NAME))).unwrap_or(0),
                 award: super::character_type::Award::of(t),
             });
+        }
+    }
+
+    /// An objecttypes file's liquid types (first loaded wins): `liquids`, each
+    /// `<h_fa2f5452><.. liquid-type=K h_06f6a40d=D ..><base ..><base name=T/>` (`LiquidType`'s
+    /// attributes). Also what the map editor's pools read from each level (liquids.rs, #186).
+    pub(crate) fn add_liquid_types(&mut self, root: &Element) {
+        for t in root.children_named(H_LIQUIDS).flat_map(|l| l.children.iter()) {
+            let name = hash_of(t.child(h("base")).and_then(|b| b.child(h("base"))).and_then(|b| b.attr(h("name"))));
+            let f = |k: u32| t.attr(k).and_then(|v| v.as_f32()).unwrap_or(0.0);
+            if name != 0 {
+                let effect = |k: u32| hash_of(t.attr(k)).ne(&h("")).then(|| hash_of(t.attr(k))).unwrap_or(0);
+                let sound = |k: u32| hash_of(t.child(k).and_then(|s| s.attr(h("sound-id"))));
+                self.liquids.entry(name).or_insert(LiquidType {
+                    kind: t.attr(h("liquid-type")).and_then(|v| v.ints().first().copied()).unwrap_or(0),
+                    damage: [f(0x06F6_A40D), f(0xEBA6_9D33), f(0xE048_9EA0)],
+                    effects: [effect(0x08F6_CD94), effect(0xE479_1ABC), effect(0x07AB_4143), effect(0xF458_DACA)],
+                    sounds: [sound(0xE259_380A), sound(0x0ED2_1145), sound(0x0C46_DFF8), sound(0xED05_5BCE)],
+                    big_radius: t.attr(0xE12E_7B9D).and_then(|v| v.as_f32()).unwrap_or(0.1),
+                    splash_speed: t.attr(0x1F6D_E6F9).and_then(|v| v.as_f32()).unwrap_or(0.4),
+                    ring_distance: t.attr(0x0493_50BB).and_then(|v| v.as_f32()).unwrap_or(0.1),
+                    ring_scale: t.attr(0xFD22_997D).and_then(|v| v.as_f32().or(v.as_i64().map(|i| i as f32))).unwrap_or(1.0),
+                });
+            }
         }
     }
 

@@ -92,6 +92,11 @@
     one's top at 14.40 m, its bottom at 3.45 m) in a pit whose walls are steeper than a floor
     (maps.md, "Collision": steep ground with no floor under it, #264).
   * The AI keeps out of the liquids that burn (#1): squad.md, "Liquids that burn".
+  * The map editor's pools (#186, [editor.md](../editor.md), "Pools") are liquids of the same
+    kind in the flat test map's arena: each a closed volume of one body (`Arena::set_pools`,
+    `PoolVolume`) of a level's liquid type, read by these same queries, so a character wades,
+    burns, splashes and rings in one as in a level's (a hit of 18 for each part going into a
+    lava pool on the flat map, as the tutorial's pit gives).
   * Test hooks: `BF_LIQUID_LOG=1` prints each character's parts in a liquid as their count
     changes, each entry hit, a death, the hit points each second in one, and a wingman waiting at
     the shore of one (#1); `BF_TEST_WALK=1`

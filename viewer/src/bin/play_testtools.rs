@@ -250,8 +250,9 @@ impl FreeCam {
 
 /// Which menu is open (Sky, Music, Levels: play_testworld.rs; Scenery: play_testscenery.rs;
 /// Squad: play_testsquad.rs; Gallery: play_testgallery.rs; Select: the map editor's selection,
-/// play_editor_select.rs, edit mode's only). The editor's screen keeps each one's list by it
-/// (play_editor_screen.rs `ToolLists`).
+/// play_editor_select.rs, edit mode's only; Ground: its ground tool, play_editor_ground.rs, #194,
+/// edit mode's only). The editor's screen keeps each one's list by it (play_editor_screen.rs
+/// `ToolLists`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Default, Debug)]
 pub(super) enum Panel {
     #[default]
@@ -265,6 +266,7 @@ pub(super) enum Panel {
     Squad,
     Gallery,
     Select,
+    Ground,
 }
 
 /// The player's aim and crouch, and whether the mouse was captured, before `read_input` (the free
@@ -612,8 +614,12 @@ pub(super) enum Hook {
     /// values as BF_EDITOR_EDIT gives them (`editor_select::Op::read` reads them)
     EditorEdit(String, Vec<String>),
     /// a drag of the left button in the world (#187): the pointer from `from` to `to` (0..1 across and
-    /// down the window, as BF_TEST_POINTER's), over `secs` s, Shift held if `shift`
+    /// down the window, as BF_TEST_POINTER's), over `secs` s, Shift held if `shift`; the selection's,
+    /// or with the Ground tool open the ground tool's (#186)
     EditorDrag { from: Vec2, to: Vec2, secs: f32, shift: bool },
+    /// the map editor's ground tool (#194, play_editor_ground.rs; edit mode): an edit by its word and
+    /// its values as BF_EDITOR_GROUND gives them (`editor_ground::Op::read` reads them)
+    EditorGround(String, Vec<String>),
 }
 
 impl std::fmt::Debug for FreeCam {
@@ -737,7 +743,7 @@ impl std::fmt::Debug for FreeCam {
 ///    Entries at later times page through it.
 ///  - The editor's screen (play_editor_screen.rs, #520; edit mode only, else ignored with a line
 ///    saying so): BF_EDITOR_TOOL=<s>,<tool> (a click on the toolbar's entry: `scenery`, `objects`,
-///    `npcs`, `squad`, `sky`, `music`, `level`, `gallery`, `select`, any case, a plural's s optional;
+///    `npcs`, `squad`, `sky`, `music`, `level`, `gallery`, `select`, `ground`, any case, a plural's s optional;
 ///    `none` closes the one open), BF_EDITOR_SEARCH=<s>,<text> (the open tool's search box given the text;
 ///    empty clears it), BF_EDITOR_ROW=<s>,<n> (a click on the n-th row from 0 of the list as the search
 ///    leaves it, once the list is in: the pick, or for the squad, sky and music the row taken),
@@ -753,7 +759,12 @@ impl std::fmt::Debug for FreeCam {
 ///    [,<values>][;...] (an edit as its key or button does it: select, move, moveto, nudge, drop, turn,
 ///    turnto, copy, paste, duplicate, delete, undo, redo, snap, look; their values in that module's
 ///    notes) and BF_EDITOR_DRAG=<s>,<x0>,<y0>,<x1>,<y1>[,<secs>[,shift]] (the left button pressed at
-///    (x0, y0) of the window, 0..1 as BF_TEST_POINTER's, taken to (x1, y1) over `secs` s and let go).
+///    (x0, y0) of the window, 0..1 as BF_TEST_POINTER's, taken to (x1, y1) over `secs` s and let go;
+///    with the Ground tool open, the ground tool's, #186).
+///  - The map editor's ground tool (play_editor_ground.rs, #194; edit mode only, the flat test map's):
+///    BF_EDITOR_GROUND=<s>,<word>[,<values>][;...] (new, remove, brush, radius, strength, falloff,
+///    height, size, spacing, stroke, hold, undo, redo; #195's paint and erase; #186's liquid, pour,
+///    pick, surface, depth, width, length, round, dig and drain; their values in that module's notes).
 ///
 /// Every hook but BF_TEST_LEVEL acts on one map of the session only (a switch would otherwise
 /// replay them on each map): the first, or the n-th with BF_TEST_ON_MAP=<n> (the tools on a map
@@ -1101,6 +1112,10 @@ fn read_hooks(map: usize) -> Vec<(f32, Hook)> {
         }
         add(num(&e, 0), drag);
     }
+    // the map editor's ground tool (#194, play_editor_ground.rs): an edit's word and its values
+    for e in entries("BF_EDITOR_GROUND") {
+        add(num(&e, 0), e.get(1).filter(|w| !w.is_empty()).map(|w| Hook::EditorGround(w.to_ascii_lowercase(), e[2..].to_vec())));
+    }
     out.sort_by(|a, b| a.0.total_cmp(&b.0));
     out
 }
@@ -1244,11 +1259,12 @@ pub(super) fn aim_word(tools: &Tools) -> &'static str {
 }
 
 /// The ground point under the crosshair (where its ray meets the world, dropped to the floor
-/// there), if the ray meets anything within PICK_RANGE.
+/// there; on the map editor's ground never under its terrain, so a steep face's own point, #194:
+/// play.rs `stand_y`), if the ray meets anything within PICK_RANGE.
 pub(super) fn ground_point(origin: Vec3, dir: Vec3) -> Option<Vec3> {
     let t = ray_hit(origin, dir, PICK_RANGE)?;
     let p = origin + dir * t;
-    Some(Vec3::new(p.x, floor_y(p.x, p.z, p.y + 0.5, world::Body::Character), p.z))
+    Some(Vec3::new(p.x, super::stand_y(p.x, p.z, p.y + 0.5, world::Body::Character), p.z))
 }
 
 /// Puts the controlled character on the ground at `to`, facing `yaw` with the camera behind
@@ -2694,8 +2710,9 @@ pub(super) fn show_panel(tools: Res<Tools>, list: Res<Catalogue>, npcs: Res<NpcL
             }
             s += &pictures.0;
         }
-        // (the selection is edit mode's alone: its panel is the editor's screen's, #187)
-        Panel::Select | Panel::None => {}
+        // (the selection and the ground tool are edit mode's alone: their panels are the editor's
+        // screen's, #187, #194)
+        Panel::Select | Panel::Ground | Panel::None => {}
     }
     let display = if s.is_empty() { Display::None } else { Display::Flex };
     if node.display != display {

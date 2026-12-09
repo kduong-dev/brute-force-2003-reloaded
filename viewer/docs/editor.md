@@ -62,8 +62,9 @@ command line needed:
 | left click on the screen | a toolbar entry opens its tool (the open one again closes it), Invincible is F6 (lit while on), Play is F5, Help is H; a row picks it (in the grid, a picture: #521); a category's heading folds or opens it; the count line's List or Grid shows the tool's rows as a list or as a grid of pictures; the scroll bar scrolls (click or drag); a button is its option; the search box takes the keyboard. On the gallery's picture panel, nothing. Never a click in the world |
 | `/` | the open tool's search box takes the keyboard (as a click on it): every other key reader sees nothing until Enter (picks the first match; with nothing typed it only leaves the box), Esc (leaves the box) or a click elsewhere |
 | Up / Down, Page Up / Down | the open tool's pick, in the browser's order (Page: the next or previous category's first row; a folded category opens as the pick comes into it). With the selection open, they move the thing selected instead (#187) |
-| P O N T Y U L [ V | the tools (the registry, below): scenery, objects, NPCs, squad (#302: its slots, or a whole predefined squad (#339), which the next play makes), sky, music, level, gallery, select (#187: edit mode's only, V is the skill's in play). The key again or Esc closes the menu. In play (the test map's play mode) P is the first-person view's instead ([first-person.md](play/first-person.md), #268) and the scenery menu opens on `\` there |
+| P O N T Y U L [ V B | the tools (the registry, below): scenery, objects, NPCs, squad (#302: its slots, or a whole predefined squad (#339), which the next play makes), sky, music, level, gallery, select (#187: edit mode's only, V is the skill's in play), ground (#194: edit mode's and the flat test map's only, B is the medkit's in play). The key again or Esc closes the menu. In play (the test map's play mode) P is the first-person view's instead ([first-person.md](play/first-person.md), #268) and the scenery menu opens on `\` there |
 | with the selection open | drag: move (Shift as it starts: up and down); arrows, Page Up / Down: a step across, up, down; End: onto the floor under it; R / Shift+R and the wheel: turn (Shift + wheel: up and down); Delete; G / Shift+G: the grid / angle snap; F: look at it; Ctrl+C, Ctrl+D (with it open), Ctrl+V, Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z (open or no menu open): copy, duplicate, paste, undo, redo ("The selection", below). With Ctrl held no tool's key opens its tool, and Ctrl flies down only once held 0.25 s with none of those letters |
+| with the ground tool open | the left button held in the world: the brush sculpts where the pointer meets the ground, a cyan ring showing it (with a texture or Erase picked, #195: paints or erases there; with a liquid picked, #186: a drag marks a pool out and pours it, a click picks the pool under the pointer); the wheel over the world: the brush's radius, Shift + the wheel: its strength (sculpting's or painting's; nothing with a liquid picked); Up / Down: the pick (a brush, a liquid, Erase, a texture); Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z: undo, redo ("The ground", "Painting the ground", "Pools", below) |
 | J / ; / ' / Delete | on the NPC under the pointer: team, fight or dummy, follow the leader or stay (#364: the apostrophe; a follower stands in edit mode, whose stand-in leads nobody, and follows again once play starts), remove (Shift+Delete: all). With a turret picked in the object menu J is the next turret's team instead (#538, "Turrets", below) and leaves the NPC alone |
 | Home | put back the pickups taken in play (the test map's grid and the ones the object tool put down, each where it was; `BF_TEST_RESET_PICKUPS`, [testtools.md](testtools.md) "Putting pickups back") |
 | F5 | play from the pointer (Shift+F5: from the map's start) |
@@ -91,15 +92,17 @@ screen pixels (the product owner's choice), so the small fonts draw texel for te
 tools' panels at the right are as before: the screen is edit mode's.
 
 * **The toolbar** across the top: the registry's tools (Scenery, Objects, NPCs, Squad, Sky, Music,
-  Level, Gallery), then Invincible (F6, #618: "Invincibility" below), Play (F5) and Help at the right. A
+  Level, Gallery, Select, Ground), then Invincible (F6, #618: "Invincibility" below), Play (F5) and Help at the right. A
   click opens a tool as its key does, the open one is lit. Between the tools and Invincible: what's
   placed on the map ("1 placed: 0 scenery, 1 object, 0 NPCs", `Placements::summary`), in sight with or
   without the help; with the pointer over an entry, its key and what it's for in that place instead (a
   tool's after the tools, the right group's against it), so the tip never covers the browser.
   Invincible is left off the bar where the middle would have under 260 px with it (`MIDDLE_MIN`: a
-  window under about 1,090 px wide, the 640 px minimum included, where its box would otherwise cover
-  Level and Gallery; #618's review): F6 and the help line still work. Where even the bar without it doesn't fit (the 640 px minimum, with #187's select tool the ninth),
-  the room each side of a word shrinks from 10 px to 7 at 640 (`MIN_ENTRY_PAD`, 4, at the least), so no entry overlaps another. Under it a thin line: the footer bar
+  window under about 1,150 px wide since #194's ground tool, 1,090 before, the 640 px minimum included, where its box would otherwise cover
+  Level and Gallery; #618's review): F6 and the help line still work. Where even the bar without it doesn't fit (the 640 px minimum, with #194's ground tool the tenth),
+  the room each side of a word shrinks from 10 px to 5 at 640 (7 with nine tools; `MIN_ENTRY_PAD`, 4, at the least), so no entry overlaps another.
+  At 1280 x 720 the middle has 392 px with Invincible on the bar (`the_hit_boxes` asks for `MIDDLE_MIN`; it asked for 400
+  before the tenth tool): a tip longer than that is cut short with "...", the squad tool's (484 px) and the selection's (408) among them. Under it a thin line: the footer bar
   h_f6eb1bbb's inked texels (its columns 0-448, rows 4-12) stretched across the window.
 * **The browser** on the left, for the open tool: its name, a search box, how many rows match,
   the list, a note of the tool's state, and its options as buttons. The rows are under their
@@ -585,8 +588,9 @@ stays.
 * **`TOOLS`**: each editing tool's key, its menu (`testtools::Panel`), its name and what it's for.
   `open_tools` opens and closes the menus from it, in both modes (the tools no longer read their
   own keys), and the edit mode's help lists it. A new tool adds an entry and a `Panel`: #187's
-  selection did (V, `Panel::Select`, the last entry; edit mode's only), #186 liquids, #189 lights,
-  #194 and #195 will.
+  selection did (V, `Panel::Select`; edit mode's only), and #194's ground (B, `Panel::Ground`, the last entry;
+  edit mode's and the flat test map's only: one entry for the ground's sculpting, #195's painting (its rows) and
+  #186's pools to come, the toolbar having room for one more at 640 px); #189 lights will.
 * **`Placements`**: the one list that owns what the tools have put on the map. Each entry: its
   number (1, 2, ... in the order placed), what it is (`Thing`: an object menu entry by its label and
   kind, a turret's also its team (#538); a level's scenery by its level, type and archetype; an NPC by its number, type, team,
@@ -846,7 +850,7 @@ editor, so the keys, the look and the steps are the demo's.
   record with them (`Scenery::moved`; its decals follow its model), as
   [maps/moving-objects.md](maps/moving-objects.md) describes. The change lives in the session: saving it is
   #188's.
-* **A liquid pool** (#625), a level's (the liquid pools tool, #186, places none yet), moves, turns and deletes
+* **A liquid pool** (#625), a level's (not the ground tool's pools, #186: the selection can't pick those yet, #641), moves, turns and deletes
   with its volume as the other level objects do: the liquid queries read a moved pool's copy where it is now
   (`Arena::liquid_tris`, behind `liquid_at`, `liquid_inside`, `liquid_below` and `liquid_crossing`), so a
   character wades, sinks, is burnt and splashes there, a shot, a grenade or a missile splashes there, the AI's
@@ -959,7 +963,8 @@ editor, so the keys, the look and the steps are the demo's.
   a liquid is since #625, above). A hummer (#554) is moved, turned and deleted, its prompt with it (its reach
   and ring are measured from where it is now, [play/vehicles.md](play/vehicles.md)).
   A dead NPC is deleted and copied (as a live one) but not moved; an undone deletion is a new thing, not the
-  one deleted (above). The liquid pools and lights tools (#186, #189) don't exist yet.
+  one deleted (above). The liquid pools (#186) are the ground tool's, picked and changed there ("Pools" below):
+  the selection can't select or move them yet (#641). The lights tool (#189) doesn't exist yet.
 * **Its keys** are edit mode's (in play V is the skill's, and the selection lets go of everything): Ctrl+Z,
   Ctrl+Y and Ctrl+V with the selection open or no tool open, the rest with it open (the controls above). While
   it's open the arrows and Page Up / Down are the thing's, not the list's (`ToolList::own_keys`); with Ctrl
@@ -974,6 +979,281 @@ editor, so the keys, the look and the steps are the demo's.
   `OnEnter(Playing)`, and bevy's order of both schedules moved (the meshes' draw order, `vis`, differed from
   main's in a fight with the editor off: [testtools/captures.md](testtools/captures.md)); now every other
   schedule runs main's order to the system.
+
+## The ground (#194)
+
+B in edit mode (`src/bin/play_editor_ground.rs`, of the map creation epic #190): sculpt the flat test map's
+ground into hills, pits and slopes, with its collision. Demo tooling: the game has no editor and no ground
+that changes, so the brush, the sizes, the keys and the look are the demo's; the limits a body walks it by are
+the game's.
+
+* **The tool**: B, the toolbar's last entry "Ground" (`BF_EDITOR_TOOL=<s>,ground`). Edit mode's only (in play
+  B is the medkit's) and the flat test map's only (`BF_MAP=flat`, `--edit` or `--test`): on a level its note
+  says "The ground tool works on the flat test map only" and a stroke does nothing, a level's terrain isn't
+  the editor's. Its rows are the brushes, under "Sculpt": Raise, Lower, Smooth, Flatten, Set height; then the
+  levels' liquids, under "Liquids" (#186, "Pools" below); then Erase, under "Paint", and every level's ground
+  textures under their levels (#195, "Painting the ground" below). Its notes:
+  the brush ("Raise: radius 10.0 m, 8.00 m/s, falloff 100%") and the ground ("Ground 64 m at 0.5 m (128 cells
+  a side)", or the one a stroke will make). Thirteen buttons: Undo (Ctrl+Z) and Redo (Ctrl+Y), lit when
+  there's a step to take; Radius - / + (x1.25, 0.5-24 m); Strength - / + (x1.5, 0.25-8 m/s); the falloff, a
+  whole row, in turn none, 25, 50, 75 and 100% of the radius ("Falloff: the outer 50% of the radius"); Set
+  height - / + (0.5 m a step, lit with Set height picked); the next ground's Size (16, 32, 64, 128, 192 m) and
+  Spacing (0.25, 0.5, 1, 2 m); New ground; Remove ground.
+* **Sculpting**: the left button held in the world sculpts where the pointer meets the ground, every frame
+  it's held; a cyan ring on the ground shows the brush there, a fainter one where its falloff starts. The wheel
+  over the world sets the radius, Shift + the wheel the strength. Each frame every vertex within the radius
+  (but the ground's edge) moves by the brush's rule at its weight: the whole of it out to the falloff's share
+  of the radius from the rim, then easing to nothing at the rim (a half cosine). Raise and Lower move it up and
+  down at the strength (m/s); Smooth toward the mean of its four neighbours, Flatten toward the height under
+  the brush's middle where the stroke began, Set height toward the set height over the floor (2 m at first),
+  each at most the strength. The ground stays within 25 m under and 50 m over the floor (`DEPTH_RANGE`).
+* **The ground** (`Shape`: bf_viewer's arena.rs `GroundGrid`, its corner, spacing and cells, and its heights):
+  a square grid of heights centred on the map's middle, flat at the floor's height to start. The first stroke
+  makes it (64 m at 0.5 m, 128 cells a side, unless Size and Spacing chose another), New ground makes another
+  of the chosen size and spacing in place of the last, Remove ground takes it away. At most 256 cells a side
+  (`MAX_CELLS`): 64 m at 0.25 m, 128 m at 0.5 m, 192 m at 1 m or 2 m; Size makes the spacing coarser where the
+  new size wouldn't fit at the old one, and Spacing passes over a spacing too fine for the size. Its edge stays
+  at the floor's height, so the two meet. It stays when play starts (F5) and goes with the map.
+* **Collision**: the ground is terrain in the flat floor's arena (`Arena::set_ground`: one body, two triangles
+  a cell, split and wound as the drawing's; `Arena::shape_ground` makes again in place the triangles of the
+  cells a stroke changed, each frame). The arena's flat ground (`Arena::flat`) isn't under it: its floor,
+  rays and faces answer only outside the grid (`flat_at`, `flat_faces`), and the pillars the ground covers stop
+  nothing (play.rs `pillars`). So a body walks it as a level's terrain: a step up of 0.5 m at most
+  (`STEP_UP`), up a slope less steep than 65 degrees (the game's ground limit, `FLOOR_NORMAL`, 0x30c440), held
+  by a steeper one as by a wall, and down off it; its world material is the floor's (0, no slide flag: the
+  levels' 50-degree slide of slide-flagged terrain doesn't start on it). Shots, bolts, missiles, the
+  crosshair's and the AI's sight rays, decals, the camera and the ragdolls meet it through the arena's rays
+  and faces as they meet a level's terrain. A grenade bounces off its side: it looked for its floor under its
+  own height, which a slope steeper than its flight rises over within one step, and flew on inside the hill;
+  a step from over the terrain to under it is now met where it crosses (play_grenade.rs `into_terrain`,
+  [grenades/throwing-and-placing.md](grenades/throwing-and-placing.md)).
+* **Undo** (the selection's history, #187: `Step::Ground`): a stroke is one step when it ends (the heights it
+  changed, before and after), and so is a ground made, made anew or removed; Ctrl+Z and Ctrl+Y (with the ground
+  tool open, the selection, or none), the buttons and the hooks undo and redo them among the selection's
+  steps, in its one history of 100. An undo or redo asked for during a stroke waits for its end. "Undid the
+  sculpting (undo 5 / redo 1)".
+* **What stands on it** (play_editor_select.rs `reseat`, each frame the ground changes, by how much the ground
+  under each thing moved): an NPC on it (its feet), a placed object or breakable on it, a loose pickup at rest
+  on it (by its lowest point: a tall one's origin is a metre over it, play_pickups.rs `Body::resting_base`) go
+  with it, put down on it again; a placed piece of scenery or turret (its stand with it) goes up or down with
+  its collision, as a move of the selection's takes it (`Things::put`, #622, #623); what hangs in the air, a
+  dead NPC and a pickup still moving stay (a moving one meets the ground by itself). Each goes by the ground
+  under its origin, where the selection's Drop (End) seats it: a big piece across a slope that changes
+  unevenly under it sinks into the side that rose more and floats over the side that rose less (sdm_e34's
+  14 m silo at the edge of a 3 m hill's top, "Verified": its far side about 2 m over the hill's side, where a
+  character run at it is held at its edge). Seating a piece by the lowest ground under it isn't done.
+* **The look** (`draw_ground`): in the flat floor's checkered material, its texture laid on as the floor's
+  (seen from above, the same 2 m squares, the pattern running on across the seam), lit by the floor's lights
+  through its normals (from the heights either side of each vertex) and in their shadows; the floor's plane
+  is drawn with a hole where the ground is (play.rs `FloorParts`: four rectangles round it, the plane's own
+  mesh back when there's no ground), and the pillars it covers are hidden. In pieces 32 cells a side (`CHUNK`),
+  so a stroke makes again only the pieces it changed. Its paint is drawn over it ("Painting the ground", below), the
+  layers following the heights a stroke changes.
+* **Its data** (for #188's save): `Shape` (its grid, heights and layers of paint) is plain data, the map's (it
+  goes with a level switch); the brush, what the list's pick does and the next ground's size and spacing are the
+  session's. The ticket's "saved and loaded in #188's map file" is **blocked on #188**, which has no map file
+  yet. For its loader: the editor makes 1 to 256 cells a side and `(cells + 1)^2` heights; a grid of no cells
+  has no surface (`GroundGrid::height_at` and `Arena::reshape_ground` pass one by: they panicked on one, #194's
+  review), and the brush and the drawing don't take one.
+* **Its schedule**: `GroundUpdate`, after the selection's `SelectUpdate` and before `PostUpdate` (outside
+  `Update` for the selection's reason, "The selection" above): the paint's textures (#195, play_editor_paint.rs
+  `textures`), the pools' liquids (#186, play_editor_pools.rs `liquids`), the tool, `reseat`, the paint's
+  drawing (`draw_paint`), `draw_ground`, then the pools' (`draw_pools`); its map-start reset is a call from
+  play_editor.rs `start_map` (the paint's and the pools' too, `editor_paint::start_map`,
+  `editor_pools::start_map`). Every other schedule runs in main's order (`BF_SCHEDULE_DUMP=1` against main's
+  1c3c3ca: the same lines but `GroundUpdate`'s five; with #195 its eight, five systems and three sync points;
+  with #186 its eleven, against main's 4e68e67: seven systems and four sync points).
+* **The limit and the frame time** (`BF_FRAME_TIME_LOG=1` with no capture, the debug build at opt-level 2,
+  the 1280 x 720 window in the background, the biggest brush (24 m) held 5 s at 1 m/s at the middle; medians
+  over the frames after the first tenth of each stretch, "whole" the frame from start to start):
+
+  | Ground | Brush each frame | Frame, whole (median / 95%) | The ground's own work a frame (arena / in all) |
+  |---|---|---|---|
+  | none (edit mode idle) | - | 3.8 / 7.2 ms | - |
+  | 128 m at 0.5 m (256 cells), idle | - | 4.6 / 6.7 ms | - |
+  | 128 m at 0.5 m, stroke | 9,025 vertices, 16 pieces | 5.0 / 7.7 ms (922 frames in 5 s) | 0.15 / 0.37 ms (max 0.46 / 0.95) |
+  | 64 m at 0.25 m (256 cells), idle | - | 5.2 / 6.4 ms | - |
+  | 64 m at 0.25 m, stroke | 36,481 vertices, 49 pieces | 9.7 / 12.0 ms (510 frames in 5 s) | 0.7 / 1.4 ms (max 1.1 / 2.2) |
+
+  Making a ground of 256 cells anew takes 90 ms once (64 pieces); one of 128 cells 22 ms. At the limit the
+  worst case, the whole 64 m ground under the brush, keeps about 100 frames a second; a finer or bigger ground
+  is refused rather than slowed ("128 m at 0.25 m is 512 cells a side: 256 at most").
+
+## Painting the ground (#195)
+
+The same Ground tool (B; the textures, their looks and the layers' drawing in `src/bin/play_editor_paint.rs`,
+the brush and the layers in `src/bin/play_editor_ground.rs`, the levels' textures read by bf_viewer's
+`src/bf/grounds.rs`): paint the sculpted ground with any ground texture the game's levels use. Demo tooling:
+the game has no editor. The textures, how each is laid on, and how layers blend are the game's levels';
+the list, the brush and the limits are the demo's.
+
+* **The rows**: after the brushes, Erase under "Paint" ("back to the floor"), then every level of the game's
+  list that has terrain, a heading each ("e34  Ripe for Plunder"), its terrain's textures under it: its ground
+  first, then its layers in their order, each by its colour texture's name (h_fc7b2b42), the layer it is
+  there ("ground", "layer 3") and its picture, the texture itself (its 128-texel level in the grid, made
+  small for the list; `Thumb::Made`). 139 textures from 50 levels, 145 rows with the brushes and Erase. The
+  search finds a texture by its name, its material's hash or its level. The pick is what the left button
+  does: a brush sculpts, Erase erases, a texture paints ("Paint: e34 h_1b752b97 (layer 3, a repeat every
+  15.4 m)"). The notes: "Paint e34 h_1b752b97: radius 4.0 m, falloff 50%, 1.00 a second", the ground with
+  how many textures are on it ("Ground 64 m at 0.5 m (128 cells a side), 3 textures"), and what's under way
+  ("listing every level's ground textures...", "loading e34's textures..."). With a texture or Erase picked,
+  eleven buttons: Set height's two are sculpting's alone, and Strength - / + set the paint's strength (x1.5,
+  0.1-8 a second, 1 at first); radius and falloff are the brush's, shared with sculpting.
+* **The list** (`grounds::scan_all`): read the first time it's wanted (the tool opened, a hook's texture, a
+  layer to draw), once a session, from every level's archive on up to 8 threads: each level's `<Terrain>`
+  mesh's geosets (level.rs `terrain_geosets`, as `Level::load` reads them), the ground's and each layer's
+  material and colour texture, that texture's 128-texel level for the picture, and the plane its uv lies on
+  (`GroundTexture::uv`: a least-squares fit of the layer's vertices' uv to their x and z, which gives the
+  texture's scale, its turn and mirroring and its offset). The fit misses by under 2 in uv on most layers;
+  sdm_e13's ground by about 30 (its uv isn't one plane). 0.8-0.9 s on this machine.
+* **Drawing a texture** (`Game::load_ground`): its materials and textures come from its own level's archive,
+  read on a thread when it's picked or a layer names it (e34's 8.4 MB of textures in 0.07 s), one archive
+  held at a time (the last read, as the scenery tool holds its pieces'); each texture's look is made once a
+  session (0.6-2.3 ms). Under `BF_CAPTURE` the list and the archive are read in the frame that wants them, so
+  a capture of the paint repeats.
+* **Painting** (`paint`): the left button held in the world paints where the pointer meets the ground, every
+  frame (the cyan rings show the brush, as for sculpting; with no ground yet a stroke makes one first). Every
+  vertex within the radius, the ground's edge included, takes more of the texture at the brush's weight (the
+  strength a second at the full weight, up to all of it) and loses as much of each texture painted after it,
+  so what's painted shows over what was; those before it keep theirs. Erase takes as much off every texture,
+  back to the floor's checker.
+* **The layers** (`Layer`): each texture painted is a layer of the ground, a weight at each vertex (0 to 1), in
+  the order first painted, as a level's terrain is its ground and its layers in their file's order, each
+  blended over the ones before by its mask. A stroke with a new texture adds a layer on top; one a stroke
+  leaves with no paint is taken off when it ends. 8 at most (the levels have 1 to 5, e34 5): "8 textures on
+  the ground at most: erase one's paint to paint another".
+* **The look** (`look`, `draw_paint`): each layer is a mesh over the ground's cells with its paint at a
+  corner, in the ground's 32-cell pieces, each vertex's alpha its weight (a level's mask is sampled at its
+  vertices too), blended over the checker and the layers before it in their order. The layer's material is
+  as `spawn_level` makes a terrain layer's where there's no baked light map: lit by the map's lights through
+  the ground's normals, white for its tint (a level's terrain lights tint it; the flat map has none), its
+  colour mixed with its detail within its fade distance of the eye (`level_scene::mix_detail`: the game's c20
+  from the terrain material's begin, FUN_00090f50), no bump map (`spawn_level` lights one only over a baked
+  light map), laid on as its level lays it (`GroundTexture::uv`; e34's ground painted round e34's start spot
+  has the same pattern at the same scale, turn and place as e34's own ground there). Sorted before every
+  other see-through thing and depth-biased 10 a layer, as `spawn_level` draws its layers
+  (`TERRAIN_LAYER_SORT`), all 0.02 m over the ground (`spawn_level` lifts each further layer 0.02 m more; a
+  blended mesh writes no depth, so that adds nothing to their order and would put the eighth 0.16 m up, over
+  the feet of what stands on it). Casting no shadow, as the terrain's layers don't; the ground's shadows and
+  the decals fall on them. Sculpting under paint carries it with the heights.
+* **Lighting** (the ticket's "as the demo lights terrain, and #181 if that has landed"): #181 is still open,
+  so it is the demo's lighting of terrain without a baked light map, above. The review's tester measured the
+  painted ground at about 1.4 times as bright as the level's own and redder (the levels' terrain is dimmed and
+  tinted by their baked light and terrain hue, which the flat map hasn't): accepted until #181.
+* **Undo** (the selection's history, #187): a paint stroke is one step when it ends (`Change::Paint`: the
+  layers over the vertices it painted, before and after, a layer it began or took off included), in the one
+  history with the sculpting and the selection's edits: "Painted: 47 frames, 2 textures on the ground (undo 3
+  / redo 0)", "Undid the painting (undo 2 / redo 1)". A ground made anew or removed takes its paint with it,
+  and its undo brings it back.
+* **Its data** (for #188's save): `Shape` holds the layers, each its texture (`PaintKey`: the level's zone and
+  the layer's material hash) and its weights: plain data with the heights. The ticket's "saved and loaded in
+  #188's map file" is **blocked on #188**, which has no map file yet. A layer whose texture can't be drawn
+  (its level's archive unreadable, or a texture the list hasn't: a stale key, as a loaded map's may be) keeps
+  its paint and isn't drawn; a stale key is passed over alone, the level's other textures still drawn
+  (`Painter::unknown`: it marked the whole level failed before, #194's review).
+* **What's made again** (`Ground::redraw`): a paint stroke's frame makes again only the colours and triangles
+  of the layers it changed, over the pieces round the vertices it changed (`Painted`: the box and the layers,
+  a bit each); a sculpting stroke's frame every layer's pieces round it, each piece's vertices worked out
+  once for all its layers; a layer added or taken off, or a texture's look coming in, all of it.
+* **The frame time** (as "The ground" above measures it: `BF_FRAME_TIME_LOG=1` with no capture, the debug
+  build, the window in the background; the 256-cell limit, 64 m at 0.25 m, the biggest brush, 24 m, held at the
+  middle; eight layers each painted there for 1 s at 8 a second, falloff 50%):
+
+  | What | The brush each frame | Frame, whole (median / 95%) | The paint's drawing a frame (median / 95%, max) |
+  |---|---|---|---|
+  | eight layers, idle | - | 5.1 / 7.6 ms | - |
+  | painting the eighth (a new layer) | 36,481 vertices, 36 pieces of 1 layer | 10.8 / 13.1 ms (92 frames in 1 s) | 0.9 / 1.3 ms (max 9.7, the frame it began: all made again) |
+  | painting the third of the eight (it and the five after it change) | 36,481 vertices, up to 216 pieces | 11.4 / 15.1 ms (422 frames in 5 s) | 3.2 / 4.2 ms (max 5.0) |
+  | erasing all eight | 36,481 vertices, up to 228 pieces | 6.6 / 8.6 ms (411 frames in 3 s) | 0.5 / 3.6 ms (max 4.4) |
+  | sculpting under the eight (Raise, 1 m/s) | 36,481 vertices, 49 pieces of ground, 288 of paint | 20.5 / 29.0 ms (231 frames in 5 s) | 7.9 / 9.5 ms (max 12.9) |
+
+  The worst case, sculpting the whole of a 256-cell ground's middle under eight layers of paint, keeps about
+  50 frames a second here; the review's tester measured it at 26 / 34 ms (median / 95%), about 38 frames a
+  second, on its own run (accepted). Painting, 65 to 90. The first build made every layer's pieces anew each frame of a
+  paint stroke: painting the eighth layer took 23.0 / 27.9 ms a frame, 11.5 of it the paint's drawing.
+
+## Pools (#186)
+
+The same Ground tool (B; the liquids, the pools' volumes and their drawing in `src/bin/play_editor_pools.rs`,
+the pool edits in `src/bin/play_editor_ground.rs`, the levels' liquids read by bf_viewer's
+`src/bf/liquids.rs`): pour pools of any liquid the game's levels use on the flat test map's ground. Demo
+tooling: the game has no editor. The liquids, their surfaces and what they do to whoever is in them are the
+levels' own, through the same code as a level's liquids ([levels/liquids-and-characters.md](levels/liquids-and-characters.md),
+[levels/what-a-liquid-plays.md](levels/what-a-liquid-plays.md)); the shapes, the sizes, the dig and the limits
+are the demo's.
+
+* **The rows**: under "Liquids", after the brushes: each liquid a level places (its `water-lava-flow-object`s'
+  liquid types), by its kind (the LT_ names, 0x3be754: swamp water, lava, ocean water, sludge, toxic waste,
+  chloride), its first level in the game's list and how many more place the same liquid ("sdm_e10 and 7
+  more"), with a picture of its surface's first texture (its 128-texel level). The same liquid: the same
+  surface material and the same type (its damage, effects and sounds), and for a water its surface at the same
+  height in its model (`same`): the 83 liquid types of 36 levels make 15 rows. The search finds one by its
+  kind, its levels, their titles or its type's hash. The pick is what a drag does: "Pour lava of sdm_e13: drag
+  on the ground to mark a pool out".
+* **The list** (`liquids::scan_all`): read the first time it's wanted (the tool opened, a hook's liquid, a pool
+  to draw), once a session, from every level's archive on threads as the ground textures' are
+  (`grounds::scan_each`): each liquid object's type (bf/character.rs `LiquidType`, `Game::add_liquid_types` as
+  a level's load reads them), its surface's material and first texture, the plane its uv lies on
+  (`LiquidKind::uv`, fitted as a ground texture's) and its surface's height in its model
+  (`LiquidKind::model_height`: a water's ramp coordinate). 0.7 s on this machine; under `BF_CAPTURE` in the
+  frame that wants it.
+* **Pouring** (`pour`): with a liquid picked, the left button dragged over the ground marks a pool out, the
+  box from where it went down to where it came up (round: the ellipse in that box, Round's choice for the
+  next pool), its outline drawn on the ground in the brush's cyan while it's dragged. Its surface is at the
+  lowest point of the ground round its rim and its bed at the lowest under it (`rim_and_bed`), so a pit
+  sculpted first is filled to its brim. Where the ground under it is flat (less than 0.25 m under its rim,
+  `PIT`) its basin is dug: the ground's vertices more than a spacing in from its rim are lowered toward its bed,
+  its depth (Depth's, 1.5 m at first: `START_DEPTH`, a squad member in it to the chest) under the surface, its
+  banks running down at 45 degrees (`BANK_SLOPE`: walked into and out of) from a spacing in, so the cells
+  across its rim stay at the surface's height. With no ground yet one is made first (a step of its own). A pool
+  stays a spacing in from the ground's edge; it's 0.5 m a side at least (`MIN_SIDE`) and 192 m at most; 32 pools
+  at most (`MAX_POOLS`: each is a volume in the arena and a mesh a pass). A click (a drag under 0.5 m) picks
+  the pool whose surface is under the pointer (the last drawn, on top), or none.
+* **The picked pool** (its outline drawn in the selection's yellow over its surface, its corners' drop to its
+  bed): thirteen buttons, Undo and Redo; Surface - / + (0.25 m a step, over the bed it has: its depth goes with
+  it); Depth - / + (0.25 m a step, 0.25-25 m: its bed under the surface it has; with none picked, the next dug
+  pool's depth); Width - / + and Length - / + (1 m a step, half on each side); Round (the picked pool's shape,
+  or with none picked the next one's); Dig its basin (the dig again, for its new size or depth: it lowers, it
+  fills nothing); Remove pool. The notes, a line each: "lava of sdm_e13: drag pours, click picks" and "2 pools;
+  the next round, dug 1.50 m deep", or "Pool 1 of 2: lava of sdm_e13" and "6.0 x 6.0 m, surface +0.25, 1.75 m
+  deep"; then what's under way ("listing every level's liquids...", "loading sdm_e13's liquids...").
+* **What it does** (`draw_pools`, `Arena::set_pools`): each pool is a liquid of its type in the flat floor's
+  arena, one body, a closed volume (`PoolVolume`: its outline from its surface down to 1 m under its bed,
+  `BELOW_BED`, as the levels' liquid volumes reach under their beds; a fan on top and below, a quad a side),
+  added after the floor's ground, the pools taken off and added again when they change (`without_pools`,
+  `with_pools`, in a copy of the arena: 1.3-2.7 ms for 1-8 pools). The liquid queries read it as a level's
+  (`liquid_inside`, `liquid_below`, `liquid_at`, `liquid_crossing`): a character's parts in it take its damage
+  (lava's: a hit for each part going in, 18 on the flat map, and the burn while in, about 16 a second), splash, ring and wade with its
+  effects and sounds (play_liquids.rs), a grenade or a missile splashes going in, an instant ray splashes at its
+  surface. Its effects and sounds are played from the test map's libraries (play_testmap.rs's archives), as a
+  level's from its own: every liquid of the list has all of its own there (`BF_TOOLS_LOG`'s list: "4 of 4 in
+  the test map's", chloride none, as its data has none). It isn't solid: a character walks down its banks to
+  its bed and out again. The game has no swimming and no drowning (#152): a deep pool is walked through on its
+  bed, burning in lava.
+* **The look**: its surface is its outline at its height, a fan facing up (`surface_mesh`), drawn with its
+  liquid's own materials, a pass each (level_scene.rs `liquid_materials`, as `spawn_level` makes a level's),
+  made from its level's archive (read as a ground texture's is, the paint's one held archive; 1-11 ms a look,
+  once a session); its textures laid on as its level lays them (`LiquidKind::uv`, at world x and z) on the level
+  liquids' clock; a water's ramp read at its level surface's height in its model (`water_opaque_at`: opaque
+  where its level's surface is, as sdm_e10's swamp water and sdm_e40's ocean); a lava's v0 the flat floor's key
+  light (play.rs `FLOOR_KEY`: BF_LavaMaterial's v0 is the world's key light, 0x41b478). Drawn over the ground
+  just under it by the liquids' depth bias (no seam where its rim cells meet it), keyed for the glare as the
+  liquid is (the lava's glow), casting no shadow, as the levels' liquids.
+* **Undo** (the selection's history): a pool poured (with the dig, after the ground made for it), changed or
+  removed is a step (`Change::Pools`: the pools before and after, and the heights a dig moved): "Pool 1 poured:
+  lava of sdm_e13, 8.0 x 4.0 m, surface +0.00, 1.50 m deep, its basin dug (undo 2 / redo 0)", "Its basin dug to
+  its bed, -1.50 m", "Undid the pool's removal (undo 8 / redo 1)". The pools and the dig go together or not at
+  all: an undo puts the pools back and then fills the basin, a redo digs it and then puts the pools; with the
+  ground it was dug in gone (another made in its place), the step changes nothing and is passed over, as any
+  step that can't be done (`Ground::apply`; the first build filled the basin before putting the pools back on
+  an undo, the reverse of what its comment said, #194's review).
+* **Its data** (for #188's save): `Pool` is plain data, the map's (it goes with a level switch): its liquid
+  (`LiquidKey`: the level's zone and the type's name), its box, round or not, its surface and its depth.
+* **Not done**: a surface raised over the ground round it floats, nothing drawn at its sides (the levels'
+  liquids always meet their terrain); a basin stays as dug when its pool is resized, made round or removed (the
+  pour's undo fills it back); the levels' lava and shore loops are their own placed sound-triggers, not the
+  liquid's, so a pool has none; the Select tool can't pick or move a pool (#641: a level's liquid it can, #625),
+  the Ground tool's buttons change one.
 
 ## Test hooks
 
@@ -990,7 +1270,7 @@ hooks (`BF_TEST_ON_MAP`, [testtools.md](testtools.md)).
 | `BF_TEST_FREECAM=<s>,<x>,<y>,<z>,<yaw>,<pitch>` | in edit mode: the edit camera put there (without a pose: nothing) |
 | `BF_TEST_FLY=...`, `BF_TEST_HELP`, `BF_TEST_TOOL_CLOSE` | fly the edit camera; H (the editor's help); Esc (a menu closes) |
 | `BF_EDITOR_INVINCIBLE=<s>[,on\|off\|1\|0\|toggle][;...]` | the squad's invincibility switch (#618, demo-own; `=1` alone is "flip at 1 s", not "on"; "Invincibility" above): set, or flipped with no second word, at `s`; in edit mode and in play. `0,on` is invincible from the start. The status line says "Squad invincible: on", `BF_COMBAT_LOG` / `BF_TOOLS_LOG` print it |
-| `BF_EDITOR_TOOL=<s>,<tool>[;...]` | the screen's toolbar (#520): a click on that tool's entry if it isn't open (`scenery`, `objects`, `npcs`, `squad`, `sky`, `music`, `level`, `gallery`, `select`, any case, a plural's s optional; open already: a line says so), sound and all; `none`: on the open tool's entry, which closes it |
+| `BF_EDITOR_TOOL=<s>,<tool>[;...]` | the screen's toolbar (#520): a click on that tool's entry if it isn't open (`scenery`, `objects`, `npcs`, `squad`, `sky`, `music`, `level`, `gallery`, `select`, `ground`, any case, a plural's s optional; open already: a line says so), sound and all; `none`: on the open tool's entry, which closes it |
 | `BF_EDITOR_SEARCH=<s>,<text>` | the open tool's search box holds that text (no keys needed; nothing after the comma clears it) |
 | `BF_EDITOR_ROW=<s>,<n>` | a click on the n-th row (from 0) of the open tool's list as the search leaves it, in the browser's order, once the list is in: all of it (`ToolList::partial`: the sky's and the music's lists wait for the levels' scan) |
 | `BF_EDITOR_OPTION=<s>,<n>` | a click on the open tool's n-th button (from 0; one it hasn't is the error sound and a line) |
@@ -1000,11 +1280,13 @@ hooks (`BF_TEST_ON_MAP`, [testtools.md](testtools.md)).
 | `BF_EDITOR_GRID=<s>[,on\|off]` | a click on the count line's Grid (`on`, or `grid`) or List (`off`, or `list`) of the open tool (#521); with nothing after the time, on the one not shown. The change sound when it changes the view |
 | `BF_EDITOR_THUMBS=<s>,<folder>[,<category>]` | the open tool's rows as the search leaves them (only the categories whose name has `<category>` in it, any case), once its list is in, rendered into the folder (#521): `<nnnn>_<label>.png` each, 128 px, and `index.txt` naming what each shows ("0000_h_0513f18c.png  scenery sdm_e40 h_0513f18c", "0082_Vengar_aura__unused_effect_vengar_.png  icon Aura"). A line when the last is written: how long it took, how many were rendered, came from the disk cache, were icons or couldn't be made or had nothing to draw (`missing`: the cross's picture in their place), the cache's size (its PNGs) and the frames' thumbnail work on the main thread (the worst, and how many went over 4 ms and over 8; #522). Edit mode's: in play it waits |
 | `BF_EDITOR_EDIT=<s>,<edit>[,<values>][;...]` | the selection's edits (#187), each as its key or button does: `select,<what>` (`placed:<n>`, `npc:<n>`, `level:<i>` (its place in the level's objects), a level object's name (`fv_hummer_0`, or as its hash `h_xxxxxxxx`; with none of that name, the first object of that type), `pointer` (what's under the pointer, as a click) or `none`), `move,<dx>,<dz>[,<dy>]` (m, the world's axes), `moveto,<x>,<z>[,<height above the ground>]`, `nudge,<left\|right\|away\|back\|up\|down>[,fast]`, `drop` (End), `turn,<deg>` (counter-clockwise from above), `turnto,<deg>`, `copy`, `paste[,<x>,<z>]` (else at the pointer), `duplicate`, `delete`, `undo[,<n>]`, `redo[,<n>]`, `snap,<grid m\|off\|next>[,<angle deg\|off\|next>]`, `look`, `weapon,<weapon\|own>` (the NPC selected given that gun, a label in any case or a hash as `BF_TEST_WEAPON` names one, or its type's own again; a step of the history, #629) and `weapons[,off]` (its gun list opens, or closes) |
-| `BF_EDITOR_DRAG=<s>,<x0>,<y0>,<x1>,<y1>[,<secs>[,shift]][;...]` | the left button pressed at (x0, y0) (0..1 across and down the window, as `BF_TEST_POINTER`), the pointer taken to (x1, y1) over `secs` s (0.5 by default, eased) and let go; `shift`: Shift held, up and down. With nothing under the press it lets go of the selection, as a click on nothing does, and says so ("BF_EDITOR_DRAG: nothing under the pointer at its start") |
+| `BF_EDITOR_DRAG=<s>,<x0>,<y0>,<x1>,<y1>[,<secs>[,shift]][;...]` | the left button pressed at (x0, y0) (0..1 across and down the window, as `BF_TEST_POINTER`), the pointer taken to (x1, y1) over `secs` s (0.5 by default, eased) and let go; `shift`: Shift held, up and down. With nothing under the press it lets go of the selection, as a click on nothing does, and says so ("BF_EDITOR_DRAG: nothing under the pointer at its start"). With the Ground tool open (#186) it's the ground tool's button and pointer instead (play_editor_ground.rs `ground_tool`): a stroke along it, a pool of the picked liquid dragged out from its start to its end (its outline drawn as it goes), or with no move and `0` s a click (a pool picked, or "No pool there") |
+| `BF_EDITOR_GROUND=<s>,<word>[,<values>][;...]` | the ground tool's edits (#194, edit mode on the flat test map; "The ground", above), each as its button or the mouse does it: `new[,<size m>[,<spacing m>]]`, `remove`, `brush,<raise\|lower\|smooth\|flatten\|set>`, `radius,<m\|+\|->`, `strength,<m/s\|+\|->`, `falloff,<0..1\|next>`, `height,<m over the floor\|+\|->`, `size,<m\|next>`, `spacing,<m\|next>`, `stroke,<x0>,<z0>,<x1>,<z1>[,<secs>]` (the brush held and taken from (x0, z0) to (x1, z1) over `secs` s, 1 by default), `hold[,<x>,<z>][,<secs>]` (held there, or at the pointer), `undo[,<n>]`, `redo[,<n>]`; and the paint's (#195, "Painting the ground" above): `paint,<texture>` (a texture row picked, once the list is in: `<level>:<n>`, the level's n-th from 0, its ground 0; `<level>:h_<texture or material>`; `h_<...>` alone, the first level's with it) and `erase` (Erase picked); and the pools' (#186, "Pools" above): `liquid,<liquid>` (a liquid row picked, once the list is in: `<n>`, the list's n-th from 0; `h_<type>`; a kind's words, `lava`, `ocean water`, the first of that kind; `<level>:<kind>`, the first of that kind the level places, `sdm_e13:lava`), `pour,<x0>,<z0>,<x1>,<z1>` (a pool of the picked liquid marked out from (x0, z0) to (x1, z1), as a drag does), `pick,<x>,<z>` (the pool there picked, as a click; none there: none), `surface,<m over the floor\|+\|->`, `depth,<m\|+\|->`, `width,<m\|+\|->`, `length,<m\|+\|->` (the picked pool's; `depth` with none picked the next one's), `round[,<0\|1>]` (the picked pool's shape, or the next one's; flipped with no value), `dig` (Dig its basin) and `drain` (Remove pool). `strength` sets the strength of what's picked (sculpting's m/s, painting's share a second), and `stroke` and `hold` sculpt or paint as it says. A stroke, a pour, a dig, an undo or a redo waits for the stroke under way to end. Without the tool open they still act |
+| `BF_GROUND_LOG=1` | the ground's work: each frame of a stroke, the brush and the vertices it moved ("Raise at [0.00, -1.05, 0.00]: 9025 vertices from (81, 81) to (175, 175)") and what the arena and the drawing took ("arena 0.15 ms, 16 pieces drawn again, 0.38 ms in all"), a ground made anew ("64 pieces, 89.6 ms"), and each thing `reseat` kept on it ("placed thing 1 kept on the ground: +0.266 m") or couldn't; the paint's frames (#195: "paint layer 2 at [0.00, -1.05, 0.00]: 36481 vertices from (33, 33) to (223, 223)") and what its drawing made and took ("paint changed: 216 pieces drawn again (288 drawn), 3.20 ms", "paint made anew: ..."); the pools' arena and drawing (#186: "pools: 8 (in the arena): arena 2.51 ms, 7 surfaces, 2.54 ms in all", "pools: 8 (drawn): ...") |
 | `BF_THUMB_DIR=<folder>` (`none`) | the thumbnails' disk cache in that folder (its `v1-<stamp>` folder made in it), in any run; `none`: no disk cache. Unset, a test run (`BF_SETTINGS` set counts) has none and any other run the user's (`%LOCALAPPDATA%\BruteForceReloaded\thumbs`) |
 | `BF_THUMB_LOG=1` | the thumbnails' work: the cache's folder, each model built (how long from the request, how much of it the main thread's, prepared and imported, and a worker's, how many meshes and points), each picture rendered (in how many frames), read back (how many frames after, and whether blank) or loaded from the cache (or its mark of nothing to draw), each scenery archive read, held and let go, the icons drawn, and any frame whose thumbnail work took over 4 ms (how long, how many jobs it started, how long the whole frame took, and the run's worst frame with how many were over 4 ms and over 8) |
 | `BF_THUMB_FAIL=<archive>[,<archive>...]` | those scenery archives' reads fail (any case), to try a piece whose archive can't be read: its rows show the cross, and a `BF_EDITOR_THUMBS` dump still ends |
-| `BF_TOOLS_LOG=1` | each switch (who leaves and comes, where, the edit camera) with every placement and where it is now, each placement as it's added and as it changes; each turret made from a placement (#538: its type, team, hit points, object and breakable numbers, collision and wreck, "Turrets" above; `BF_TURRET_LOG` too); each `BF_EDITOR_*` step and what it did ("t 2.53: editor screen: row 5 of 140 shown: Confed Marine (m01_a)", "button 0 (Team: enemy (J)) pressed", "pickups folded", "a click on the gallery's pictures: nothing there"); the selection's edits and what each did with the history's depth ("t 2.07: selection: Moved Radiation barrel: 11.00, -1.05, 18.00 turned 0 deg (undo 5 / redo 0)"), the steps it takes from the tools ("selection: step 2: placing 2 (object Supply crate ...)") and its rows' count by category each time what's on the map changes ("selection: 226 rows: level: breakables 38, level: scenery and objects 188") |
+| `BF_TOOLS_LOG=1` | each switch (who leaves and comes, where, the edit camera) with every placement and where it is now, each placement as it's added and as it changes; each turret made from a placement (#538: its type, team, hit points, object and breakable numbers, collision and wreck, "Turrets" above; `BF_TURRET_LOG` too); each `BF_EDITOR_*` step and what it did ("t 2.53: editor screen: row 5 of 140 shown: Confed Marine (m01_a)", "button 0 (Team: enemy (J)) pressed", "pickups folded", "a click on the gallery's pictures: nothing there"); the selection's edits and what each did with the history's depth ("t 2.07: selection: Moved Radiation barrel: 11.00, -1.05, 18.00 turned 0 deg (undo 5 / redo 0)"), the steps it takes from the tools ("selection: step 2: placing 2 (object Supply crate ...)") and its rows' count by category each time what's on the map changes ("selection: 226 rows: level: breakables 38, level: scenery and objects 188"); the ground tool's edits and messages (#194: "t 2.13: ground: Sculpted: 23 frames, the ground there now +0.00 to +12.27 m (undo 2 / redo 0)"; #195: "ground: Paint: e34 h_1b752b97 (layer 3, a repeat every 15.4 m)", "ground: Painted: 75 frames, 1 texture on the ground (undo 2 / redo 0)"), the ground textures' list as it comes in (#195: each texture, "ground texture 126: e34:3 material h_100ab313 texture h_1b752b97 (layer 3), a repeat every 15.38 m, u [0.0650, 0.0021, 0.1595] v [0.0032, 0.0667, -0.0714], its plane misses by 0.984"), each archive read for them ("ground textures: e34 read in 0.07 s (8.4 MB of textures)") and each texture's look made; the pools' (#186): the liquids' list as it comes in, each with its type and what of its effects and sounds the test map has ("liquid 4: sdm_e13 h_17f999f3 lava (2 placed; also ["e13"]): material h_e46b0c7e texture h_18d2f627, model height 5.47, damage [50.0, 50.0, 30.0], effects [...] (4 of 4 in the test map's), sounds [...] (4 of 4 playable)"), each liquid's look made ("liquids: sdm_e13 h_17f999f3's look made in 2.4 ms: 1 pass, lava's class"), each pool's edit ("ground: Pool 1 poured: lava of sdm_e13, 6.0 x 6.0 m, surface +0.00, 1.50 m deep, its basin dug (undo 2 / redo 0)"). Without it the lists' arrivals are still a line each: "test tools: ground textures of 50 levels, 139 textures, listed in 0.9 s", "test tools: liquids of 36 levels, 83 liquid types, 15 to pour, listed in 0.7 s" |
 
 The `BF_EDITOR_*` hooks are edit mode's: in play each is ignored with a line, but `BF_EDITOR_INVINCIBLE`,
 which works in play too. So a recipe that plays (`BF_TEST_PLAY`) times its edits before the play: an edit due
@@ -1965,3 +2247,165 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     differ, `capture_diff.py state` differs in entity ids alone;
   * `cargo build --bins` with no warnings; `cargo test`: 156 (the library) and 988 (bf_play) passed
     (`a_doors_own_triggers`' sphere case now goes by `DOORWAY`, not 3 m).
+* **The ground** (#194; `--edit BF_MAP=flat`, `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none BF_TOOLS_LOG=1`, the slot-4 build
+  of the branch with main's 1c3c3ca merged, frames looked at):
+  * a hill, a pit and a smoothing stroke (`BF_EDITOR_TOOL=0.3,ground BF_EDITOR_GROUND="0.5,radius,6;0.5,strength,4;0.6,hold,-7,-4,2;
+    2.8,brush,lower;2.9,hold,7,-4,2;5.2,brush,smooth;5.3,stroke,-12,-4,12,-4,2" BF_TEST_FREECAM=0.1,0,16,22,0,-35 BF_GROUND_LOG=1`,
+    130 frames): "New ground 64 m at 0.5 m, 128 cells a side", "+0.00 to +8.00 m", "-8.00 to +0.00 m", "-7.99 to +7.97 m"; the
+    ground meets the floor with no seam, its checks running on from the floor's, shaded by its slopes and shadowed, the pillars
+    inside it gone, the rings lying on it (frames 8, 39, 74, 119); a stroke frame took 0.05-0.14 ms of the ground's own work (2 or
+    4 pieces drawn again), making it 22 ms;
+  * walking it (the same edits with `falloff,1;radius,8;strength,1.5;hold,-10,-10,2;2.8,strength,8;2.9,hold,10,-10,1.75`, then
+    `BF_TEST_PLAY=5.5,start` and `BF_TEST_GOTO=-10,4,-10,-22` or `10,4,10,-22`, `BF_MOVE_LOG=frame`, 230 frames): over the 3 m
+    hill (30.5 degrees at its steepest) Tex's feet go -1.05, -0.22, 1.95 at the crest, down and on to the goal (-10.08, -21.99),
+    within 0.01 m of the hill's surface throughout; at the 14.4 m one (70.5 degrees at its steepest) he's held from 6.8 s to the
+    end at z -3.60, feet at 0.34 (1.39 m up, where the slope ahead passes 65 degrees);
+  * shots (`BF_EDITOR_GROUND="0.5,falloff,1;0.5,radius,10;0.5,strength,8;0.6,hold,0,-20,1.5" BF_TEST_PLAY=2.6,start
+    BF_TEST_GOTO=0,0,0,0 BF_CAMERA_PITCH=0.0 BF_TEST_FIRE=1 BF_SHOT_LOG=1`, 110 frames): a 12.3 m hill 20 m ahead; every shot
+    "hit on world material 0 at [0.05, 2.84, -13.80]" and the like, 3.9 m up its face where the hill's formula has it, the
+    sparks and holes on the face (frames 55-105);
+  * a grenade (the same hill 8 m high, `BF_TEST_GOTO=0,-2,0,-2 BF_CAMERA_PITCH=-0.05 BF_TEST_THROW=3.5,0.5 BF_GRENADE_LOG=1`,
+    120 frames): down 12.3 m out on the hill's face, rolled back to its foot and off at (-0.87, -0.77, -11.22) (frames 76-112);
+    the build before `into_terrain` let it through the hill, down 29.2 m out behind it;
+  * what stands on it and the undo (`BF_TEST_NPC="0.5,shrike soldier,enemy,dummy,3,-12,,200" BF_TEST_PLACE="0.6,Supply
+    crate,-3,-12;0.7,medkit,0,-8" BF_EDITOR_GROUND="1.0,radius,9;1.0,strength,4;1.0,falloff,0.5;1.1,hold,0,-12,2;3.5,brush,lower;
+    3.6,hold,0,-12,3;7.0,undo;7.5,undo;8.0,redo" BF_TEST_FREECAM=0.1,16,7,4,45,-17 BF_GROUND_LOG=1`, 150 frames): the NPC, the
+    crate, the medkit and the pickup grid's things near the middle ride the hill up 8 m and the pit down to -4.27, the undo puts the
+    hill back and then the flat, the redo the hill again ("Undid the sculpting (undo 5 / redo 1)", "(undo 4 / redo 2)", "Redid
+    the sculpting (undo 5 / redo 1)"), each placed thing "kept on the ground" 79 times. The first build left a tall pickup (its
+    origin 1 m over its lowest point) up in the air when the ground went down: it was lifted only once the ground came within a
+    step of its origin, and its lift then put it a metre too high; loose pickups are now taken by their lowest point (frames 80,
+    100 and 118 show none left in the air);
+  * the size limit's frame time ("The ground", above), and the toolbar at 640 px (`the_invincible_button_gives_way_on_a_narrow_bar`:
+    the ten tools, Play and Help clear of each other from 640 to 1920 px; the pad 5 px at 640);
+  * with the editor off, against main's 1c3c3ca build (`bf_play_1c3c3ca.exe`, the same hooks): the tutorial (`BF_TEST_GOTO=44,91,34.4,94.3
+    BF_TEST_FIRE=hip`, 90 frames), sdm_e34 (`BF_TEST_GOTO=14.7,84,14.7,112 BF_TEST_FIRE=hip`, 120), e34 (`BF_SCRIPT=off
+    BF_TEST_GOTO=-83.39,-82.79,-43,-80,27 BF_TEST_FIRE=hip`, 120) and the flat floor in play (`--test BF_TEST_GOTO=0,10,0,-10
+    BF_TEST_FIRE=hip BF_TEST_THROW=3,0.5`, 120): `capture_diff.py frames` 0 differ in each. Edit mode on the flat floor (45
+    frames, the selection opened at 1.0 s) differs only in the toolbar's Ground entry and the help's "B ground" line.
+    `BF_SCHEDULE_DUMP=1` (`--test`) lists main's systems in main's order and `GroundUpdate`'s five besides;
+  * `cargo test`: 155 in the library (the arena's three ground tests) and 964 in the bin (the ground module's eight: the brush's
+    rim, the brushes' rules, a stroke's undo and redo, what stands on it, the drawing's triangles the collision's, the plane's
+    hole, the hook words, every size fitting the limit).
+* **Painting the ground** (#195; `--edit BF_MAP=flat`, `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none BF_TOOLS_LOG=1`, the slot-4
+  build, frames looked at):
+  * the list (`BF_EDITOR_TOOL=0.3,ground BF_EDITOR_SEARCH=0.6,ripe BF_EDITOR_GRID=1.2,on BF_EDITOR_ROW=1.8,3`, 40 frames):
+    "ground textures of 50 levels, 139 textures, listed in 0.9 s", "5 of 145 rows match", e34's five with their pictures in the
+    list and at 128 px in the grid, the row picked "Paint: e34 h_1b752b97 (layer 3, a repeat every 15.4 m)";
+  * four of e34's textures blended (`BF_TEST_FREECAM=0.1,0,16,0,0,-89 BF_EDITOR_GROUND="0.5,new,64,0.5;0.6,paint,e34:0;
+    0.6,strength,8;0.6,radius,14;0.7,hold,0,0,0.5;1.4,paint,e34:1;1.4,strength,1.5;1.4,radius,6;1.5,hold,-5,-2,1;2.7,paint,e34:3;
+    2.8,hold,5,-2,1;4.0,paint,e34:4;4.0,strength,0.8;4.1,hold,0,4,1"`, 90 frames): the sand, the dark rock, the rippled sand and
+    the grey crust run into each other over the brush's falloff and into the checker at the edge, as e34's own layers run into its
+    sand seen from the same height (`BF_MAP=e34 BF_SCRIPT=off --test BF_TEST_FREECAM=0.3,12,52,-4,0,-89`); e34's are darker and
+    greener, by its baked light and terrain hue, which the flat map hasn't. e34's ground painted round e34's start spot
+    (192 m at 1 m, radius 16 at (-83.4, -82.8)) shows e34's pattern at the same scale, turn and place as e34 there;
+  * the undo (`paint,e34:1;hold`, `undo`, `redo`, `erase;hold`, `brush,raise;hold`, `undo`, `redo`): "Undid the painting
+    (undo 2 / redo 1)", the paint back, erased to the checker, a hill raised under it carrying it, the hill undone and redone;
+  * play on it (`BF_TEST_PLAY=4.2,start BF_TEST_GOTO=0,0,0,0 BF_CAMERA_PITCH=-0.62 BF_TEST_FIRE=1`, 170 frames, four
+    layers painted round the start): Tex's boots on the painted sand with nothing drawn over them (the first build lifted each
+    layer 0.02 m over the last, as `spawn_level` does: eight would stand 0.16 m up), the bullet holes 4.7 m ahead on the
+    painted sand ("hit on world material 0 at [0.00, -1.05, -4.76]"), the pickups' shadows on the paint (frame 165);
+  * the frame time ("Painting the ground", above): the first build drew each layer's pieces anew every frame of a stroke,
+    23 ms a frame painting the eighth layer; this one updates the colours and triangles alone;
+  * `BF_SCHEDULE_DUMP=1` (`--test`): every schedule as main's 1c3c3ca but `GroundUpdate`'s eight lines (its five systems and
+    three sync points);
+  * with the editor off, against main's 1c3c3ca build, the same five captures as the ground's (above): `capture_diff.py frames` 0 differ in the tutorial, sdm_e34, e34 and the flat floor in play; edit mode differs from main's as the ground's did and not at all from #194's build (0 of 45);
+  * `cargo test`: 157 in the library (bf/grounds.rs's two: a planar uv fitted exactly and a bent one's miss, a picture from the
+    128-texel level; its ignored third reads every level, `cargo test --lib -- --ignored every_level --nocapture`) and 969 in
+    the bin (the paint's five: the brush's rule and the layers it changed, a stroke's step undone and redone, the rows and
+    buttons by the pick, a layer's mesh over its painted cells, a texture found by its words; the hook words' test has `paint`
+    and `erase`).
+* **Pools** (#186; `--edit BF_MAP=flat`, `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none BF_TOOLS_LOG=1`, the slot-4 build, frames
+  looked at):
+  * the list (`BF_EDITOR_TOOL=0.3,ground`): "liquids of 36 levels, 83 liquid types, 15 to pour, listed in 0.7 s", the 15 rows
+    under "Liquids" with their pictures; every liquid's effects and sounds in the test map's libraries ("4 of 4 in the test
+    map's", "4 of 4 playable"; chloride's data has none);
+  * every edit (`BF_TEST_FREECAM=0.1,0,9,12,0,-38 BF_EDITOR_GROUND="0.5,liquid,sdm_e13:lava;0.6,pour,-9,-8,-3,-2;0.9,liquid,
+    sdm_e10:swamp water;0.95,pick,100,100;1.0,round,1;1.1,pour,2,-8,9,-1;2.0,pick,-6,-5;2.1,width,+;2.2,length,+;3.0,dig;
+    3.5,surface,+;3.9,surface,-;4.0,pick,5,-4;4.1,drain;4.6,undo;5.0,redo;5.3,undo"`, 90 frames): the ground made for the first
+    pour, sdm_e13's lava square and sdm_e10's round swamp water poured with their basins dug, the lava picked (its yellow
+    outline), widened and lengthened and its basin dug again ("Its basin dug to its bed, -1.50 m"), the water removed (its round
+    basin left), its removal undone, redone and undone again ("Undid the pool's removal (undo 8 / redo 1)");
+  * Surface and Depth (`0.6,pour,-9,-8,-3,-2;1.0,pick,100,100;1.3,pick,-6,-5;1.6,surface,+;1.9,surface,+;2.2,depth,-`, 40
+    frames): "surface +0.25, 1.75 m deep", "surface +0.50, 2.00 m deep" (the bed kept), then "surface +0.50, 1.75 m deep" (the
+    surface kept); the notes a line each, with a pool picked and with none (frames 14, 18, 27, 38). The first build moved the
+    bed with the surface, and its notes wrapped and were cut;
+  * eight pools of the six kinds (`BF_GROUND_LOG=1`, 45 frames): each look made in 0.9-8.4 ms ("water, opaque" for the swamp
+    and ocean waters), the arena 1.3-2.7 ms each time the pools change;
+  * play through them (`BF_EDITOR_GROUND="0.5,liquid,sdm_e13:lava;0.6,pour,-4,-10,4,-6;0.9,liquid,sdm_e10:swamp water;
+    1.0,pour,-4,-18,4,-13" BF_TEST_PLAY=2.5,start BF_TEST_GOTO=0,0,0,-26 BF_LIQUID_LOG=1 BF_SOUND_LOG=1`, 150 frames): Tex runs
+    down the lava's bank, five parts in, two without a splash (their spheres short of the surface, as at sdm_e13) and three
+    big splashes (h_e5902324, sound ef2c3bf6 0.7-1.3 m off), a hit of 18 for each (115 to 23.8 hp), the burn while in, a ring
+    (h_0ec89485) and a wading step (188ca605), out up the far bank at 19 hp; then the swamp water to his waist, ten parts in,
+    five big splashes (h_1bdcff6e, 0d339af9), rings (h_f08448cf), wading steps (fa93070a, 0.52 and 0.30 m under the surface),
+    no damage, and out on to the goal (frames 50-53 the lava round his legs and its splash, 66-71 the opaque water at his waist
+    and its ring). sdm_e13's own lava the same way (`BF_MAP=sdm_e13 BF_TEST_GOTO=-19.97,-122.80,-22.6,-102.0
+    BF_LIQUID_LOG=1`): its first part in without a splash, then the same big splashes and hits. Both lavas lose their glow while
+    the player is being hurt and get it back after (frames 53-58 here; main's c6b9baa at sdm_e13, frames 31-34, back at his death
+    in 40): `BF_GLARE_DEBUG=1` shows no glare key anywhere in the view from the first hurt (main's too, not the pools': not
+    traced, a separate issue);
+  * `BF_SCHEDULE_DUMP=1` (`--test`): every schedule as main's 4e68e67 but `GroundUpdate`'s eleven lines (its seven systems and
+    four sync points);
+  * the mouse's drag and click, by `BF_EDITOR_DRAG` (the follow-up build, after main's 30592cb merged; `BF_TEST_FREECAM=0.1,0,9,12,0,-38
+    BF_EDITOR_TOOL=0.3,ground BF_EDITOR_GROUND="0.5,liquid,sdm_e13:lava;3.5,brush,raise" BF_EDITOR_DRAG="1.0,0.263,0.445,0.474,0.286,1.0;
+    2.5,0.681,0.674,0.681,0.674,0;3.0,0.382,0.355,0.382,0.355,0;4.0,0.681,0.674,0.862,0.674,1.0"`, 90 frames): the pool's cyan
+    outline grows with the pointer (frames 16-28), let go it's poured ("New ground 64 m at 0.5 m", "Pool 1 poured: lava of
+    sdm_e13, 6.7 x 6.7 m, surface +0.00, 1.50 m deep, its basin dug (undo 2 / redo 0)", frame 32, picked); a click beside it
+    "No pool there" (frame 40, nothing picked), a click on it "Pool 1 of 1" (frame 48, its yellow outline); Raise picked, a drag
+    a stroke under the pointer ("Sculpted: 16 frames, the ground there now +0.00 to +2.13 m", frames 62-89). The selection's
+    own drag (a placed crate dragged, then up with Shift, 60 frames) the same as the build before (0 differ); the ground's five
+    regression captures (the four in play and edit mode's) 0 differ from that build's, the four in play 0 from main's 30592cb;
+    `cargo test` 159 and 999 (main's merged tests among them);
+  * with the editor off, against main's 4e68e67 build (the branch's base), the five captures of the ground's (above):
+    `capture_diff.py frames` 0 differ in the tutorial, sdm_e34, e34 and the flat floor in play; edit mode differs from main's
+    as the ground's did and not at all from #195's build (0 of 45);
+  * `cargo test`: 159 in the library (the arena's pools: inside and out, the surface ray, rays through them, kept over the
+    ground's rebuild and its reshaping, taken off) and 990 in the bin (the pools' four: the outline and what it holds, the
+    dig's banks and a pit filled to its brim, the picked pool by a ray, the surface's mesh facing up with a water's ramp coordinate; the hook words' test has
+    the pools' words).
+* **#194, #195 and #186's review** (round 2; `--edit BF_MAP=flat`, `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none
+  BF_TOOLS_LOG=1`, the slot-4 build of the branch with main's 3e520f8 merged, frames looked at; "the build before" is the
+  one the review had, from before 3e520f8):
+  * the squad's start on a hill (`BF_EDITOR_GROUND="0.5,radius,10;0.5,strength,8;0.6,hold,0,0,1.0" BF_TEST_PLAY=2.2,start`,
+    an 8 m hill over the map's start, 75 frames): "play from the map's start: tex leads at [0.00, 6.95, 0.00]", on the
+    hill's top, the camera behind him and over it (frame 74); the build before had "[0.00, -1.05, 0.00]", inside the hill,
+    the camera in it too (`player_at_start` and `place_in_formation` looked for a floor under the flat floor's height, and
+    the editor's ground has no plane there; play.rs `stand_y` looks from over its terrain). With `BF_TEST_FULL_SQUAD=1` and
+    the free camera looking straight down (`BF_TEST_FREECAM=2.9,0,26,-5,0,-89`, frame 49) the three others stand on the
+    hill's sides in their places, where the build before had them inside it;
+  * F5 on a face too steep to stand on (the same hill; `BF_TEST_FREECAM=0.1,0,4,20,0,-8 BF_TEST_POINTER=1.5,0.5368,0.51
+    BF_TEST_PLAY=2.5`, 80 frames): "play from [0.85, 2.15, 7.77] facing 0 deg: tex leads at [0.86, 1.74, 7.94]", on the
+    face, sliding down to its foot (frames 42, 79), the camera outside; the build before "play from [0.85, -1.05, 7.77]",
+    3.2 m under the face, the camera inside the ground by frame 79 (play_testtools.rs `ground_point` and `player_at` take
+    the terrain's surface now);
+  * placed pieces and a turret on a hill (the skip for them in `reseat` gone; `BF_TEST_FREECAM=0.1,0,12,16,0,-30
+    BF_EDITOR_TOOL=0.6,ground BF_EDITOR_GROUND="1.0,radius,14;1.0,strength,2;1.0,falloff,0.6;1.1,hold,0,-14,1.5"
+    BF_TEST_PLAY=3.0,start BF_MOVE_LOG=1`, a 3.07 m hill at (0, -14), 150 frames; each run again with no hill to compare):
+    * sdm_e34's rock (`BF_TEST_SCENERY_PLACE="0.3,sdm_e34:27,0,-14,0" BF_TEST_GOTO=0,0,0,-30`): "kept on the ground" 23
+      times (+0.133 m a frame) to "at [0.00, 2.02, -14.00]", on the hill's top (frame 44); Tex runs up the hill, meets
+      the rock at z -13.5, goes round it (out to x -1.16) and on to (-0.06, -29.99), every logged position the same as on
+      the flat floor to the hundredth (frames 70, 82 the same picture as the flat floor's but for its pillars, which the
+      hill hides); the build before left the rock at the floor's height, buried, and Tex ran over it in a straight line
+      to (0.02, -30.10);
+    * a turret on its stand (`BF_TEST_PLACE="0.4,Human turret on its stand,-5,-14,0,0,friend"`, placed in the same runs
+      as the silo below, `BF_TEST_GOTO=-5,0,-5,-30`): kept on the ground to "at [-5.00, 2.02, -14.00]"; Tex goes round it (out to x -3.52)
+      and ends at (-4.98, -30.22), every logged position as on the flat floor; the build before left it at the floor's
+      height, its stand in the hill and its gun out of it, and held Tex at z -12.8 against it (frame 80);
+    * sdm_e34's silo (`BF_TEST_SCENERY_PLACE="0.3,sdm_e34:4,6,-14,0" BF_TEST_GOTO=6,0,6,-30`, about 14 m across, at the
+      edge of the hill's top): kept on the ground to "at [6.00, 2.02, -14.00]" with the ground under its origin, its side
+      beyond the hill's top floating over the hill's falling side (its edge at about Tex's head where he stands, frames
+      90-149); Tex, run at it there, is held at its edge at (7.87, -6.78), where
+      on the flat floor, and with the build before (the silo left buried 3 m), he slides round its side (x 13.6 at z
+      -14.5 to -15.9 by 10.5 s). The selection's Drop seats a piece so too ("What stands on it", above);
+  * the arena's test of a piece moved by #622 kept over a ground made anew (`a_moved_piece_holds_over_a_ground_made_anew`:
+    its moving copy holds where it was moved and not at its old place, its top a floor, moved on from there), the pools'
+    undo and redo with the dig (`a_pools_step_goes_with_its_dig`: undone, the pools put back and the basin filled; redone,
+    dug and put again; on another ground, an error and nothing changed) and a grid of no cells
+    (`a_ground_of_no_cells_has_no_surface`: no height on it, the flat floor's plane kept, its reshaping passed by); the
+    stale paint key (`Painter::unknown`) by reading alone, as no map file loads one yet (#188);
+  * `BF_SCHEDULE_DUMP=1` (`--test`): every schedule as main's 3e520f8 but `GroundUpdate`'s eleven lines;
+  * with the editor off, against main's 3e520f8 build (`bf_play_3e520f8.exe`), the ground's five regression captures:
+    `capture_diff.py frames` 0 differ in the tutorial (90), sdm_e34 (120), e34 (120) and the flat floor in play (120);
+    edit mode (45) differs only in the toolbar's Ground entry and the help's "B ground" line (frame 0 side by side: the
+    lines under it one lower);
+  * `cargo test`: 164 in the library and 1006 in the bin, main's merged tests among them.

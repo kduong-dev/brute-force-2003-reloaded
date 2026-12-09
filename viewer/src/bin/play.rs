@@ -899,7 +899,8 @@ struct TestDied(bool);
 /// The player at the map's start: its squad spawn-trigger's transform where the level has one
 /// for it (`spawns`, #102: the feet on the ground under it, as the game's position setter puts
 /// a copy, and its template's inventory), else the map's start point (BF_START=<n> picks
-/// another); with the test hooks' starting camera and place.
+/// another); with the test hooks' starting camera and place. On the map editor's ground (#194) on
+/// its terrain or over it (`stand_y`): a hill at the flat floor's middle is stood on.
 fn player_at_start(start: usize, spawns: &triggers::SquadSpawns) -> Player {
     // test hooks: starting camera (yaw in radians, 0 = behind the character)
     let mut p = Player::new(start);
@@ -956,7 +957,7 @@ fn player_at_start(start: usize, spawns: &triggers::SquadSpawns) -> Player {
             return p;
         }
     }
-    p.position.y = floor_y(p.position.x, p.position.z, p.position.y + GROUND, world::Body::Player) - GROUND;
+    p.position.y = stand_y(p.position.x, p.position.z, p.position.y + GROUND, world::Body::Player) - GROUND;
     p.prev_xz = Vec2::new(p.position.x, p.position.z);
     p
 }
@@ -1004,11 +1005,12 @@ fn squad_at_start(start: usize, deathmatch: bool, spawns: &triggers::SquadSpawns
 
 /// The squad's leader `start` standing at `at` (its feet) facing `yaw`, the camera behind:
 /// where the map editor's "play from here" puts it (play_editor.rs, #191). Out of any wall
-/// there, as `squad_around` puts the others.
+/// there, as `squad_around` puts the others; on the map editor's ground on its terrain or over it
+/// (`stand_y`, #194).
 fn player_at(start: usize, at: Vec3, yaw: f32) -> Player {
     let mut p = Player::new(start);
     let xz = world::arena().map_or(at.xz(), |a| a.push_out(at.xz(), BODY_RADIUS, at.y, at.y + BODY_HEIGHT, STEP_UP, world::Body::Player));
-    let feet = floor_y(xz.x, xz.y, at.y + STEP_UP, world::Body::Player);
+    let feet = stand_y(xz.x, xz.y, at.y + STEP_UP, world::Body::Player);
     p.position = Vec3::new(xz.x, feet - GROUND, xz.y);
     p.prev_xz = xz;
     p.fall_from = feet;
@@ -1046,9 +1048,9 @@ fn squad_around(start: usize, origin: Option<(Vec3, f32)>, deathmatch: bool, spa
 /// Puts squad member `m` at formation place `place` (FORMATION) round `origin` (a place and the
 /// way it faces; None: the flat floor's origin, facing -z): half the formation's spacing round a
 /// place (a map's start, the map editor's play from here), its whole spacing round the flat
-/// floor's origin; on the floor (under `origin`'s height + 1 m) and out of the walls there.
-/// `squad_around`'s, and the test map's squad menu's for a member it adds (#302,
-/// play_testsquad.rs).
+/// floor's origin; on the floor (under `origin`'s height + 1 m; on the map editor's ground on its
+/// terrain or over it, `stand_y`, #194) and out of the walls there. `squad_around`'s, and the test
+/// map's squad menu's for a member it adds (#302, play_testsquad.rs).
 fn place_in_formation(m: &mut Player, origin: Option<(Vec3, f32)>, place: usize) {
     let f = FORMATION[place % FORMATION.len()];
     let top = origin.map_or(GROUND, |(at, _)| at.y + 1.0);
@@ -1057,11 +1059,11 @@ fn place_in_formation(m: &mut Player, origin: Option<(Vec3, f32)>, place: usize)
         None => Vec3::new(f.x, 0.0, f.y),
     };
     if let Some(a) = world::arena() {
-        let feet = floor_y(m.position.x, m.position.z, top, world::Body::Character);
+        let feet = stand_y(m.position.x, m.position.z, top, world::Body::Character);
         let q = a.push_out(Vec2::new(m.position.x, m.position.z), BODY_RADIUS, feet, feet + BODY_HEIGHT, STEP_UP, world::Body::Character);
         m.position = Vec3::new(q.x, 0.0, q.y);
     }
-    m.position.y = floor_y(m.position.x, m.position.z, top, world::Body::Character) - GROUND;
+    m.position.y = stand_y(m.position.x, m.position.z, top, world::Body::Character) - GROUND;
     m.prev_xz = Vec2::new(m.position.x, m.position.z);
     m.surface = usize::MAX;
 }
@@ -1483,6 +1485,12 @@ mod editor_screen;
 mod invincible;
 #[path = "play_editor_select.rs"]
 mod editor_select;
+#[path = "play_editor_ground.rs"]
+mod editor_ground;
+#[path = "play_editor_paint.rs"]
+mod editor_paint;
+#[path = "play_editor_pools.rs"]
+mod editor_pools;
 #[path = "play_gun_choice.rs"]
 mod gun_choice;
 #[path = "play_thumbs.rs"]
@@ -2195,6 +2203,23 @@ fn test_goto() -> Option<Vec<f32>> {
 /// pickup, a casing or a decal comes down on what's under it (`world::Body`, #298).
 fn floor_y(x: f32, z: f32, top: f32, body: world::Body) -> f32 {
     world::arena().and_then(|a| a.floor_below(x, z, top, body)).map_or(GROUND, |f| f.0)
+}
+
+/// The height a character put at (x, z) stands at, its floor looked for from `top` (`floor_y`). On
+/// the map editor's ground (#194, the flat test floor's) it's looked for from over the ground's
+/// terrain there if that's higher (`Arena::ground` + STEP_UP), and the terrain is the least it gets:
+/// inside a hill there's no floor under `top` (the flat floor's plane isn't under the ground) and a
+/// face too steep to stand on is no floor, so the squad started on a hill stood at GROUND inside it,
+/// and F5 on a steep face put the leader 2 m under it (#194's review). On a steep face it stands on
+/// the face and slides down it, as BF_TEST_GOTO's start on one does (#264). Elsewhere `floor_y`, as
+/// before. Where the squad starts or plays from (`player_at_start`, `player_at`,
+/// `place_in_formation`) and the tools' point under the pointer (play_testtools.rs `ground_point`).
+fn stand_y(x: f32, z: f32, top: f32, body: world::Body) -> f32 {
+    let terrain = world::arena().filter(|a| a.ground_grid().is_some_and(|g| g.covers(x, z))).and_then(|a| a.ground(x, z).map(|t| (a, t)));
+    match terrain {
+        Some((a, t)) => a.floor_below(x, z, top.max(t + STEP_UP), body).map_or(t, |f| f.0.max(t)),
+        None => floor_y(x, z, top, body),
+    }
 }
 
 #[derive(Resource)]
@@ -4460,17 +4485,34 @@ struct Fx {
     spark_mat: Handle<StandardMaterial>,
 }
 
-/// Whether the map is the flat test floor: no arena, or the one the test tools' scenery gave it
-/// (#185, `world::Arena::flat`: its ground and the pieces put on it).
-fn flat_floor() -> bool {
-    world::arena().is_none_or(|a| a.is_flat())
-}
-
-/// Pillars of the test ground (centres); they stop shots.
+/// Pillars of the test ground (centres); they stop shots. Only on the flat test floor (no arena, or
+/// the one the test tools' scenery gave it: #185, `world::Arena::flat`, its ground and the pieces put
+/// on it), and none where the map editor's ground is (#194, play_editor_ground.rs: it takes the
+/// floor's place there, and hides their drawn boxes, `FloorParts`).
 fn pillars() -> impl Iterator<Item = Vec3> {
-    (-3..=3).flat_map(|i| (-3..=3).map(move |j| (i, j))).filter(|_| flat_floor())
+    let arena = world::arena();
+    let flat = arena.as_ref().is_none_or(|a| a.is_flat());
+    let ground = arena.and_then(|a| a.ground_grid());
+    (-3..=3).flat_map(|i| (-3..=3).map(move |j| (i, j))).filter(move |_| flat)
         .filter(|&(i, j): &(i32, i32)| (i + j) % 2 == 0 && (i, j) != (0, 0))
         .map(|(i, j)| Vec3::new(i as f32 * 9.0, GROUND + 1.5, j as f32 * 9.0))
+        .filter(move |c| ground.is_none_or(|g| !g.covers(c.x, c.z)))
+}
+
+/// The flat test floor's checkered plane's size (m a side, centred on the map's middle): `test_floor`'s;
+/// the map editor's ground (#194, play_editor_ground.rs) lays its texture on as the plane's.
+pub const FLOOR_SIZE: f32 = 200.0;
+
+/// The flat test floor's checkered plane and its pillars (`test_floor`, `pillars`), and the plane's
+/// material: the map editor's ground (#194, play_editor_ground.rs) draws the plane with a hole where
+/// it is, hides the pillars it covers and draws itself in the plane's material. Kept by entity, not
+/// marked: a marker on them would change their archetype, and with it the order the renderer takes
+/// the meshes in, with the editor off (testtools/captures.md).
+#[derive(Resource)]
+pub struct FloorParts {
+    pub plane: Entity,
+    pub material: Handle<StandardMaterial>,
+    pub pillars: Vec<Entity>,
 }
 
 /// Distance along a ray to the ground, a pillar or a breakable object the test map's tools put
@@ -4670,6 +4712,11 @@ fn aim_ray(p: &Player) -> (Vec3, Vec3) {
     (eye, turn * camera::crosshair_local(p))
 }
 
+/// The flat test floor's key light's colour (sRGB, 0-1; `test_floor`'s first light, a key in the levels'
+/// manner): also the lava's key colour on the floor, the map editor's pools' (play_editor_pools.rs,
+/// #186), as BF_LavaMaterial takes the world's key light's (level.rs `objects_key`).
+const FLOOR_KEY: [f32; 3] = [0.85, 0.82, 0.76];
+
 /// The flat test floor: checkered ground, pillars, camera and lights (BF_MAP=flat).
 fn test_floor(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>,
               images: &mut Assets<Image>) {
@@ -4678,7 +4725,7 @@ fn test_floor(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mu
                     DistanceFog { color: Color::srgb(0.47, 0.55, 0.66), falloff: FogFalloff::Linear { start: 25.0, end: 90.0 }, ..default() }));
     // a key and a fill light in the levels' manner (see level_scene::spawn_lighting)
     commands.spawn((
-        DirectionalLight { illuminance: std::f32::consts::PI, color: Color::srgb(0.85, 0.82, 0.76), shadows_enabled: true, ..default() },
+        DirectionalLight { illuminance: std::f32::consts::PI, color: Color::srgb(FLOOR_KEY[0], FLOOR_KEY[1], FLOOR_KEY[2]), shadows_enabled: true, ..default() },
         Transform::from_xyz(4.0, 8.0, -5.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
     commands.spawn((
@@ -4706,26 +4753,29 @@ fn test_floor(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mu
         address_mode_v: bevy::image::ImageAddressMode::Repeat,
         ..bevy::image::ImageSamplerDescriptor::linear()
     });
-    commands.spawn((
-        Mesh3d(meshes.add(Plane3d::default().mesh().size(200.0, 200.0))),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            base_color_texture: Some(images.add(img)),
-            uv_transform: Affine2::from_scale(Vec2::splat(100.0)),   // 2 m squares
-            perceptual_roughness: 0.95,
-            ..default()
-        })),
+    let material = materials.add(StandardMaterial {
+        base_color_texture: Some(images.add(img)),
+        uv_transform: Affine2::from_scale(Vec2::splat(100.0)),   // 2 m squares
+        perceptual_roughness: 0.95,
+        ..default()
+    });
+    let plane = commands.spawn((
+        Mesh3d(meshes.add(Plane3d::default().mesh().size(FLOOR_SIZE, FLOOR_SIZE))),
+        MeshMaterial3d(material.clone()),
         Transform::from_xyz(0.0, GROUND, 0.0),
-    ));
+    )).id();
     let pillar = meshes.add(Cuboid::new(0.6, 3.0, 0.6));
     let stone = materials.add(StandardMaterial { base_color: Color::srgb(0.55, 0.5, 0.45), perceptual_roughness: 0.9, ..default() });
+    let mut pillars = vec![];
     for i in -3..=3 {
         for j in -3..=3 {
             if (i + j) % 2 == 0 && (i, j) != (0, 0) {
-                commands.spawn((Mesh3d(pillar.clone()), MeshMaterial3d(stone.clone()),
-                                Transform::from_xyz(i as f32 * 9.0, GROUND + 1.5, j as f32 * 9.0)));
+                pillars.push(commands.spawn((Mesh3d(pillar.clone()), MeshMaterial3d(stone.clone()),
+                                             Transform::from_xyz(i as f32 * 9.0, GROUND + 1.5, j as f32 * 9.0))).id());
             }
         }
     }
+    commands.insert_resource(FloorParts { plane, material, pillars });
 }
 
 /// A level's music or ambience bed playing (`setup`, or the test tools' music picker,
