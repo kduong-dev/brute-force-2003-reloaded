@@ -139,7 +139,14 @@ the hummer's view's `sight_room`), where the first build took every pull-in at o
 out the hummer and the cargo standing in its bed. The follow camera's own `wall_test` is `wall_test_in`
 with the game's 0.75 and 0.5, the 0.4 m floor and the one object (a turret's) or none, so nothing of the
 body's or the turret's camera changed (#556's captures against main: e34, the scope, a death, the
-tutorial, sdm_e34 and m03_b's turret, 0 pictures differ).
+tutorial, sdm_e34 and m03_b's turret, 0 pictures differ). Under a ceiling the hummer's view raises the
+turn's pitch it gives so the wedge's top (`WEDGE_TILT`, shared for it) runs under the ceiling out to the
+boom's end, and holds the pivot's height with it while a higher view would have less room
+(play_vehicle_camera.rs `duck_for`, round 3): the game's camera only pulls in, and the hummer's 10 m boom
+pulled in under sdm_e10's dropship left the view on the roof. The wall test reads the collision, as the
+game's does, so where a model is drawn outside its collision the eye goes through what is drawn: sdm_e10's
+dropship (its drawn hull up to 2 m outside it) and m08_b's tree, object 326 (its crown over its collision's
+5 m), both in [play/vehicles.md](play/vehicles.md)'s #556 "Found".
 
 ### The scope
 

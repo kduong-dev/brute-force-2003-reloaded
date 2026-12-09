@@ -715,18 +715,42 @@ round the hull last.
   (`the_boom_never_goes_under_the_roof_over_the_hull`).
 * **Under a ceiling** (`hang_under`, round 2): a probe (`probe`: an upright square prism `SIGHT_ROOM` either way)
   goes straight up from `SIGHT_ROOM` over the collision's top under the pivot, as the hummer stands, tilted or
-  not (`top_over`), to `CEILING_ROOM` over the pivot, against the follow camera's world
-  (`Arena::hull_triangles_except_all`, `convex_meet`; halved to `SEARCH_TO`, `ceiling_among`). The first thing it
-  meets is the ceiling: the pivot hangs `CEILING_ROOM` under it, or halfway between it and the collision's top
-  when that leaves less. Round 1 started the test at the drawn top, the antenna's 2.89 m, so a roof between it and
-  the collision's 2.27 m wasn't seen, and lowered only the wanted pivot, which the leash and the height's dead zone
+  not (`top_over`), to `HEADROOM` over the pivot (round 3; `CEILING_ROOM` before), against the follow camera's
+  world (`Arena::hull_triangles_except_all`, `convex_meet`; halved to `SEARCH_TO`, `ceiling_among`). The first
+  thing it meets is the ceiling: the pivot hangs `CEILING_ROOM` under it, or halfway between it and the
+  collision's top when that leaves less; a ceiling higher than that leaves the pivot alone and only ducks the boom
+  (below). Round 1 started the test at the drawn top, the antenna's 2.89 m, so a roof between it and the
+  collision's 2.27 m wasn't seen, and lowered only the wanted pivot, which the leash and the height's dead zone
   then carried down late (up to 0.5 s, seconds for a drop inside its 0.25 m): the pivot rose through mp8's shed B
   roof. Now the pivot the rig hangs from is held under it at once and the dead zone starts again there
-  (`camera::ChaseRules::ceiling`). Where the ceiling leaves the view less than `ROOM_MIN` (the guard's and the
-  sight line's, 0.55 m) over the collision's top at the middle and the tail has it, the view cuts to hang over the
-  tail instead (`pivot_of` over the back face's middle; `hangs_over_tail`), and cuts back once the middle has
-  `ROOM_SLACK` more: a hummer half through a wall, or jammed under a roof, is seen from behind its tail. With
-  neither end's room it stays over the middle, squeezed.
+  (`camera::ChaseRules::ceiling`).
+* **Over the tail** (`Over`, rounds 2 and 3): where the ceiling has left the view less than `ROOM_MIN` (the guard's
+  and the sight line's, 0.55 m) over the collision's top at the middle for `DWELL`, and the tail has it, the view
+  cuts to hang over the tail instead (`pivot_of` over the back face's middle): a hummer half through a wall, or
+  jammed under a roof, is seen from behind its tail. It cuts back once the middle has `ROOM_SLACK` more than
+  `ROOM_MIN`, or the tail has less than `ROOM_MIN` - `ROOM_SLACK` and no more than the middle; no cut comes
+  within `DWELL` of the last, and a ride's first frame decides at once. Round 2 cut the moment the middle lost
+  the room and the tail had it, and back the moment the tail lost it: the review found that a flat ceiling about
+  0.55 m over the collision's top, under which the suspension bobs, could cut it to and fro, and a beam 2.44 to
+  2.85 m up passed at 8 m/s cut it twice in about six frames; now the bobbing ceiling cuts once at most and the beam
+  (the middle short of room for about 0.1 s) not at all (`a_squeezed_middle_hangs_the_view_over_the_tail` runs both at
+  15 and 60 frames a second). With neither end's room it stays over the middle: the guard's hold keeps the last
+  clear eye while it may (below), else the eye is squeezed where the guard leaves it.
+* **The boom ducks under a ceiling** (`duck_for`, round 3): the chase's pitch is raised by as much as runs the
+  wall test's wedge (its top `camera::WEDGE_TILT`, 5 degrees, over the boom) `SIGHT_ROOM` under the ceiling out to
+  the boom's end, so the boom goes back under it rather than up into it; `HEADROOM` (3.03 m over the pivot) is
+  where the wedge's top reaches behind a level hummer, so no higher ceiling can cut the boom. The duck deepens with
+  a lag of `DUCK_IN` and comes back up with one of `DUCK_OUT`, but only while the higher view (the wanted pivot
+  and the shallower duck) has at least the room the view has now (the rig's pivot and the duck as it is, the wall
+  test's at both); otherwise the duck and the pivot's height are both held (`ChaseRules::ceiling` at the rig's
+  pivot, never under `SIGHT_ROOM` over the collision's top), so a boom still under a roof the hummer has driven
+  out of stays under it. The tester's r2_e10a drove under sdm_e10's dropship (object type h_1e50b5e0, its belly
+  0.75 m over the collision's top): round 2's rising boom met the belly 0.37 m over the capped pivot, the wall
+  test took it in to 1.25 m over three frames (eye steps of 4.1 and 4.55 m) and the view sat on the roof with the
+  belly over it until 4.6 s; on the way out the pivot rose past the belly's edge beside the fuselage's flank and the
+  boom met that. Now the view lowers behind the hummer as it goes under (the duck from 2.8 s, the probe's 3 m
+  reach seeing the belly 0.2 s before the boom would meet it) and stays 10 m behind it, low, past the landing gear
+  and out (round 3's frames below).
 * **The rig** (`camera::follow_chase`): the follow camera's leash and dead zone on the pivot, its boom's turn and
   its ease out; the first frame, and a pivot 10 m from the last one, cut, with the wall test. A pull-in is the
   game's ease in (FUN_00070090 over `EASE_OUT` x `EASE_IN`, 0.14 s; a longer frame snaps), held so the eye is never
@@ -757,7 +781,13 @@ round the hull last.
   the pivot (round 1 could push it up into a ceiling within `GUARD` of the roof); then the collision's own grown
   box's faces. One only in the drawn model's margin (by the antenna) tries its nearest face alone. An eye the wall
   test left at its floor is first kept in the pivot's sight. Where nothing will do and the eye isn't clear of the
-  collision (`clear_of`), the chase holds its last clear eye while the hull hasn't reached it.
+  collision (`clear_of`), the chase holds its last clear eye (`hold`) while the hull hasn't reached it, the pivot
+  still sees it (`in_sight`) and it is no further from the pivot than `DISTANCE` (round 3: round 2's hold had no
+  limit, so a held eye could be left behind a moving hummer or behind a wall); the chase keeps only an eye that is
+  clear, and with none to hold the eye stays where the guard left it, squeezed. An eye on a face of the collision's grown box,
+  where the guard puts one, is clear (`CLEAR_SLACK`: the box round the drawn model shares the collision's back face,
+  and round 2's strict test read an eye the guard had just put on it as inside 98 times in 200 in
+  `the_eye_is_put_out_of_the_hull`'s sweep, so the hold put a stale eye in its place).
 * **The blends**: the ride's first frame starts from the view the body's camera left and blends into the chase
   over `BLEND_IN`; a ride left with the body set down beside the hummer blends from its last view into the body's
   follow camera over `BLEND_OUT` (`blend_back`). A smooth step on the place, the turn slerped, the eye kept in
@@ -789,7 +819,11 @@ round the hull last.
 | `CEILING_ROOM` | 0.6 m | the pivot under a ceiling at most |
 | `SEARCH_TO` | 0.02 m | the ceiling's and the sight line's searches |
 | `ROOM_MIN` | 0.55 m | `GUARD` + `SIGHT_ROOM`: less room under a ceiling over the middle hangs the view over the tail |
-| `ROOM_SLACK` | 0.25 m | the more the middle needs to take the view back |
+| `ROOM_SLACK` | 0.25 m | the more the middle needs to take the view back, and the less the tail may have before it goes back |
+| `DWELL` | 0.25 s | the middle short of room this long before the view goes over the tail; no cut within it of the last |
+| `HEADROOM` | 3.03 m | how far over the pivot the ceiling probe looks: the wedge's reach at the boom's end behind a level hummer |
+| `DUCK_IN`, `DUCK_OUT` | 0.1 s, 0.35 s (`LAG`) | the boom's duck under a ceiling: its lags deeper and back up |
+| `CLEAR_SLACK` | 0.001 m | a point this far inside the collision's grown box is still clear of it (on a face) |
 
 #### The HUD in a vehicle
 
@@ -925,18 +959,73 @@ Round 2 (the review's and the tester's findings), the same flags:
   `a_hummer_on_its_nose_has_no_heading`), play_camera.rs's `a_chase_is_held_under_a_ceiling_and_eases_in` and the
   HUD's 2 (`the_hud_fades_in_over_a_second`, `the_bar_is_laid_out_over_the_line`).
 
+Round 3 (the review's and the tester's findings, main's 566a643 merged in), the same flags:
+* **Under sdm_e10's dropship** (the tester's r2_e10a: `BF_MAP=sdm_e10 BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6
+  BF_TEST_GOTO=14,-26,14,-26 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0`, `BF_TEST_DRIVE` its schedule, which starts
+  `1.5,1,1;3.5,1,1;6.0,1,-1`, 420 frames): at 10 m/s the probe meets the belly at t 2.8, 1.3 m over the pivot; the
+  duck rises to 16.2 degrees by 3.47 (the view 4.7 degrees up), the pivot is held at 19.21 from 3.53 to 4.53 while
+  the hummer comes out beside the fuselage's flank, and the duck eases out from 4.6 (2.4 degrees at 5.2). The boom
+  stays at 10 m but for an eased dip to 8.75 m at 4.2 (the landing gear's leg). Frames 38 to 73 show the view going
+  down behind the hummer as it goes under, the belly across the top of the picture, the landing gear passing on the
+  left, and out, where round 2's frames 44 to 52 jumped to just over the roof. The eye's worst step beyond the
+  hummer's from 2.8 to 5.2 s: 1.13 m at 4.2 (round 2: 3.87 and 3.45 m at 3.27 and 3.2).
+* **The grey column** (the tester's r2_e10b: as r2_e10a with `BF_TEST_MOVE_OBJECT=fv_hummer_0,0,22.34,10,94.6
+  BF_TEST_GOTO=14,10,14,10` and its own schedule, frames 202 to 207, t 13.80 to 14.0): still there, and not the
+  camera's (Found, below). The duck under the dropship's wing (up to 3.8 degrees at 11.67 to 11.87) moves the eye
+  at most 0.38 m from round 2's.
+* **Shed B** (round 2's recipe at 1 and at 0.3): the cut to the tail now comes `DWELL` after the middle lost its room,
+  at 2.467 (round 2: 2.2), and back at 2.933, at both speeds. From 2.2 to 2.4 the eye is squeezed 0.10 m over the
+  collision's top under the shelf (out 0: the guard has no face to use, and the last clear eye, over the shelf, is
+  out of the pivot's sight, so it isn't held): frames 32 to 35 show the hummer's roof with the shelf's edge, then the
+  cut (frame 36). No `held` line in any of round 3's runs.
+* **The guard's slack**: `the_eye_is_put_out_of_the_hull`'s sweep of 200 hummers placed and turned, an eye put out
+  through the back face the two boxes share: round 2's `clear_of` read it as inside 98 times, now none.
+* **The tester's other rides** (round 2's batch: sdm_e10's garage, m08_b's `fv_hummer_0`, `_6` and `_3`, mp8's
+  `fv_hummer_1`, `_2` and `_3`, 420 frames each): no ceiling within `HEADROOM` and no duck on any line, and the eye
+  within 1 mm of round 2's on all 428 lines of each; round 2's eased pull-in recipe the same (233 lines). So the
+  pull-ins of the tester's item C are unchanged and stay the game's ease (FUN_00070090, the rig's bullet above):
+  `fv_hummer_2` at the ramp's foot 10 to 8.26, 6.59 and 6.25 m (t 6.53 to 6.67, the eased pull-in recipe),
+  `fv_hummer_1` under the hangar's legs 10 to 7.10, 3.74 and 2.54 m (t 3.87 to 4.0, an eye step of 3.84 m).
+* **No change elsewhere**, against main's 566a643 (`bf_main/bf_play_566a643.exe`): the same eight recipes, 0 differ in
+  each. **The schedules** on e34: 701 lines each, sorted, the same but `VehicleUpdate`'s 4 and 5 (as above);
+  `vehicle_sound::hum` stays after the view (6); `Update`'s 318 lines in the same order.
+* **Tests and build**: `cargo build --bins` with no warnings; `cargo test --lib --bins`: the library 170 (168 passed,
+  2 ignored: main's, "needs the game's data"), `bf_play` 1033 (1032 passed, 1 ignored), none failed. The view's
+  tests now 13: `a_squeezed_middle_hangs_the_view_over_the_tail` rewritten for `Over` (at 15 and 60 frames a
+  second: the dwell, the slack at both ends, no cut within `DWELL`, the bobbing ceiling and the beam),
+  `the_eye_is_put_out_of_the_hull` with the sweep, and two new: `the_boom_ducks_under_a_ceiling` and
+  `the_last_clear_eye_is_held_within_limits` (`hold`).
+
 #### Guessed, not done, found
 
 * **Guessed**: every number in the table and the HUD's (invented); the bar's look (a cut of the tutorial's picture);
   the item box off aboard; the view over the tail where a ceiling leaves no room over the middle, and the spring
-  back's cap (round 2: the tester's "snappy" return, for the product owner to judge).
+  back's cap (round 2: the tester's "snappy" return, for the product owner to judge); the boom's duck under a
+  ceiling and the pivot's height held with it (round 3, the demo's own: the game's follow camera only pulls in; its
+  look under sdm_e10's dropship, the view 4.7 degrees up behind the hummer, is for the product owner to judge) and
+  the dwell between the middle and the tail.
 * **Not done**: the radar turns with the body's view; the first frame aboard still has the body's crosshair and item
   box (the HUD's systems run before the ride's in the frame of the take-over); the ride's HUD goes at once on leaving
   (no fade out, as the turret's); a hummer on its side or roof (the pivot follows its highest corner; not tried).
   The move between the middle and the tail is a cut each way (a blend between them would pass through the roof
-  that caused it); a hummer with no room under a ceiling at either end is seen squeezed over its middle (not
-  tried); the hummer still sits low in the picture with the HUD over its rear (the tester's note, left for the
-  product owner).
+  that caused it); a hummer with no room under a ceiling at either end is seen over its middle, from the last
+  clear eye while the guard's hold allows it (the hull hasn't reached it, the pivot sees it, within `DISTANCE`),
+  else from where the guard leaves the eye, squeezed (neither tried in the demo: no recipe found jams a hummer under
+  a roof at both ends; `the_last_clear_eye_is_held_within_limits` runs the hold's rules with a stand-in hull and
+  sight); the hummer still sits low in the picture with the HUD over its rear (the tester's note, left for the
+  product owner). Since round 3's dwell a hummer jammed under a shelf is seen from just over its roof for `DWELL`
+  before the view goes over its tail (shed B, frames 32 to 35, where round 2 cut at once).
+* **Found (round 3)**: sdm_e10's dropship, object 134 (type h_1e50b5e0, at (48.44, 16.96, 32.87)), is drawn well
+  outside its collision (body 363, 856 triangles). In the tester's r2_e10b at t 13.80 to 14.0 its drawn hull
+  (materials h_ea6cb22f and h_f165e395) is 0.0 to 0.5 m from the eye and crosses the line from the pivot 0.42 to
+  1.08 m from the eye, while the nearest of its collision's triangles is 1.45 to 2.05 m away and none crosses that
+  line. The wall test and the sight line test the collision, as the game's camera does (FUN_000718f0), so nothing
+  pulls the eye in and the grey column (a part of the drawn hull) fills frames 202 to 207. Nothing leaves it out of
+  the test (`own_objects` is the hummer's object 131 alone). The data's, not the camera's: not fixed.
+* **Found (round 3)**: m08_b's tree, object 326 (type h_e5c8065b, the tester's acacia), has a collision (body 523,
+  52 triangles, 111.55..115.31, 27.39..32.37, 192.98..194.74) that stops 5.0 m over its base, under a crown drawn
+  higher. In the tester's r2_m8b6 (`fv_hummer_6`) at t 12.9 to 13.4 the eye, 5.8 to 6.3 m over the tree's base,
+  passes through the drawn branches with nothing of the collision in reach. The data's, as the dropship's.
 * **Found (round 2)**: `BF_TEST_MOVE_OBJECT` puts a hummer wherever it is told, through walls: the shed B recipe
   leaves it half through the shed's back wall and into its left wall, and the drive then pushes it out backwards
   and up through the roof (t 2.2 to 3.4). The driving's own (#555), not the camera's.

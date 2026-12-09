@@ -152,9 +152,10 @@ const EASE_IN: f32 = 0.7;
 const TURN_TIME: f32 = 0.2;
 /// The wedge (FUN_000718f0): from the pivot, two points straight back along the boom at its
 /// distance and four at half of it (WEDGE_SIDE_REACH) turned WEDGE_SIDE either way (0x3f060a92),
-/// each pair WEDGE_TILT above and below the boom (0.08726647).
+/// each pair WEDGE_TILT above and below the boom (0.08726647). A driven hummer's view runs its boom
+/// under a ceiling by the wedge's top (play_vehicle_camera.rs `duck_for`).
 const WEDGE_SIDE: f32 = 30.0 * std::f32::consts::PI / 180.0;
-const WEDGE_TILT: f32 = 5.0 * std::f32::consts::PI / 180.0;
+pub const WEDGE_TILT: f32 = 5.0 * std::f32::consts::PI / 180.0;
 const WEDGE_SIDE_REACH: f32 = 0.5;
 /// Where the world meets the wedge it's shrunk by a quarter of the distance and tested again
 /// (`param_6 * 0.25`): clear at 0.75 or 0.5 of it, the camera sits there; still meeting it at 0.5,
