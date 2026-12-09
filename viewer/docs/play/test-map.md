@@ -74,7 +74,7 @@ straight into play: no loading screen, intro or menu (`src/bin/play_testmap.rs`)
   left, the camera goes on circling the body, #249; on the test map's floor the player respawns, below).
   `BF_TEST_SUICIDE=<s>` presses it at that time. Its hurt is K's (`enemies::lethal`), so a type
   with a stamina shield in the player's slot (a deathmatch Shrike, #302) dies too; so does
-  `BF_TEST_DIE`'s.
+  `BF_TEST_DIE`'s. These deliberate kills still kill with the editor's invincibility switch (F6, #618) on, so the death and the respawn stay testable.
 * **Dying alone respawns** (#302, the demo's rule for the test map, not the game's): with nobody
   to hand over to, 4 s after the death (the death camera's time to its hand-over) the player
   comes back where it stood, a fresh one of its type, its view and the squad's inventory kept.
@@ -108,7 +108,10 @@ straight into play: no loading screen, intro or menu (`src/bin/play_testmap.rs`)
   or HUD; a free camera, the right mouse button held looks; the tools at the mouse pointer), and
   F5 again plays from where the pointer is, the camera flying down to the squad and back up after.
   `cargo run --bin bf_play -- --edit` starts the session editing, and so does the front end's
-  EDITOR (#193). See [editor.md](../editor.md).
+  EDITOR (#193). F6 there is the editor's invincibility switch for the squad (#618, demo-own, off by
+  default, in play too: no hit points lost to hits, blasts, falls, fire or gas, effects and reactions
+  still played, placed NPCs and turrets unaffected). The deliberate kills still kill with it on: X,
+  `BF_TEST_SUICIDE` and `BF_TEST_DIE`, so the death and #615's respawn stay testable. See [editor.md](../editor.md).
 * **Backspace** leaves for the front end only when pressed twice within 2 s in a test session (a
   stray key doesn't throw away what was built); the first press says so, and the controls panel's
   tools line names it. `BF_TEST_BACK` still goes at once. A session opened from EDITOR comes back

@@ -89,11 +89,14 @@ screen pixels (the product owner's choice), so the small fonts draw texel for te
 tools' panels at the right are as before: the screen is edit mode's.
 
 * **The toolbar** across the top: the registry's tools (Scenery, Objects, NPCs, Squad, Sky, Music,
-  Level, Gallery), then Play (F5) and Help at the right. A click opens a tool as its key does, the
-  open one is lit. Between the tools and Play: what's placed on the map ("1 placed: 0 scenery, 1
-  object, 0 NPCs", `Placements::summary`), in sight with or without the help; with the pointer over
-  an entry, its key and what it's for in that place instead (a tool's after the tools, Play's and
-  Help's against Play), so the tip never covers the browser. Under it a thin line: the footer bar
+  Level, Gallery), then Invincible (F6, #618: "Invincibility" below), Play (F5) and Help at the right. A
+  click opens a tool as its key does, the open one is lit. Between the tools and Invincible: what's
+  placed on the map ("1 placed: 0 scenery, 1 object, 0 NPCs", `Placements::summary`), in sight with or
+  without the help; with the pointer over an entry, its key and what it's for in that place instead (a
+  tool's after the tools, the right group's against it), so the tip never covers the browser.
+  Invincible is left off the bar where the middle would have under 260 px with it (`MIDDLE_MIN`: a
+  window under about 1,020 px wide, the 640 px minimum included, where its box would otherwise cover
+  Level and Gallery; #618's review): F6 and the help line still work. Under it a thin line: the footer bar
   h_f6eb1bbb's inked texels (its columns 0-448, rows 4-12) stretched across the window.
 * **The browser** on the left, for the open tool: its name, a search box, how many rows match,
   the list, a note of the tool's state, and its options as buttons. The rows are under their
@@ -195,6 +198,11 @@ about it is from the game's data; the key, the button and the hook are the produ
   killing (a damage plate, an area's tick, a gas cloud's tick) did `health -= amount` by hand; all four now
   call `Player::lose_health`, which asks `invincible::protects`: the one place a hit point is lost. A hit's
   bio build-up (type-3 damage) still counts; with the hit points kept nobody dies of it.
+* **What it doesn't stop**: a deliberate kill of the squad's own. X on the test map (a character's own
+  suicide, [play/test-map.md](play/test-map.md)), `BF_TEST_SUICIDE` and `BF_TEST_DIE` go through
+  `invincible::deliberately`, which sets the switch aside for the one hit, so the death, the death camera,
+  the hand-over and #615's respawn can still be tested with it on (the squad then comes back as ever, and
+  the switch is still on). K's instant kill of a squad member by the player's shot is not one: it's held.
 * **How long**: the flag is a process-wide static (as `script::in_cutscene` is), so F5's fresh squad
   (`fresh_squad`, made new each time) and the campaign respawn of a test session (#615, play_testsquad.rs
   `respawn`, the same `fresh_squad`) are covered as the squad before them was; nothing is copied over. It
@@ -204,7 +212,9 @@ about it is from the game's data; the key, the button and the hook are the produ
   `testtools::active`). Out of the editor the flag is never set, and `lose_health` is the old subtraction.
 * **Hook**: `BF_EDITOR_INVINCIBLE=<s>[,on|off][;...]` sets the switch at sim time `s` (the controlled
   character's clock, which edit mode carries on), or flips it with no second word; `0,on` is invincible from
-  the start. Unlike the other `BF_EDITOR_*` hooks it works in play too. `BF_TEST_KEYS=<s>,f6` presses the key.
+  the start. Forms: the second word may be `on`, `1`, `off`, `0` or `toggle` (any case; nothing flips it); a
+  `=1` alone means "flip at 1 s", not "on", and a value with no time (`=on`) is dropped without a line, as every hook's is; an unknown second word is dropped with one. Unlike the
+  other `BF_EDITOR_*` hooks it works in play too. `BF_TEST_KEYS=<s>,f6` presses the key.
 
 ## Thumbnails and the grid (#521)
 
@@ -676,7 +686,7 @@ hooks (`BF_TEST_ON_MAP`, [testtools.md](testtools.md)).
 | `BF_TEST_POINTER=<s>,<x>,<y>` | the edit mode's pointer at that place of the window (0..1 across and down from the top left), as if the mouse were there |
 | `BF_TEST_FREECAM=<s>,<x>,<y>,<z>,<yaw>,<pitch>` | in edit mode: the edit camera put there (without a pose: nothing) |
 | `BF_TEST_FLY=...`, `BF_TEST_HELP`, `BF_TEST_TOOL_CLOSE` | fly the edit camera; H (the editor's help); Esc (a menu closes) |
-| `BF_EDITOR_INVINCIBLE=<s>[,on\|off][;...]` | the squad's invincibility switch (#618, demo-own; "Invincibility" above): set, or flipped with no second word, at `s`; in edit mode and in play. `0,on` is invincible from the start. The status line says "Squad invincible: on", `BF_COMBAT_LOG` / `BF_TOOLS_LOG` print it |
+| `BF_EDITOR_INVINCIBLE=<s>[,on\|off\|1\|0\|toggle][;...]` | the squad's invincibility switch (#618, demo-own; `=1` alone is "flip at 1 s", not "on"; "Invincibility" above): set, or flipped with no second word, at `s`; in edit mode and in play. `0,on` is invincible from the start. The status line says "Squad invincible: on", `BF_COMBAT_LOG` / `BF_TOOLS_LOG` print it |
 | `BF_EDITOR_TOOL=<s>,<tool>[;...]` | the screen's toolbar (#520): a click on that tool's entry if it isn't open (`scenery`, `objects`, `npcs`, `squad`, `sky`, `music`, `level`, `gallery`, any case, a plural's s optional; open already: a line says so), sound and all; `none`: on the open tool's entry, which closes it |
 | `BF_EDITOR_SEARCH=<s>,<text>` | the open tool's search box holds that text (no keys needed; nothing after the comma clears it) |
 | `BF_EDITOR_ROW=<s>,<n>` | a click on the n-th row (from 0) of the open tool's list as the search leaves it, in the browser's order, once the list is in: all of it (`ToolList::partial`: the sky's and the music's lists wait for the levels' scan) |
@@ -691,7 +701,8 @@ hooks (`BF_TEST_ON_MAP`, [testtools.md](testtools.md)).
 | `BF_THUMB_FAIL=<archive>[,<archive>...]` | those scenery archives' reads fail (any case), to try a piece whose archive can't be read: its rows show the cross, and a `BF_EDITOR_THUMBS` dump still ends |
 | `BF_TOOLS_LOG=1` | each switch (who leaves and comes, where, the edit camera) with every placement and where it is now, each placement as it's added and as it changes; each turret made from a placement (#538: its type, team, hit points, object and breakable numbers, collision and wreck, "Turrets" above; `BF_TURRET_LOG` too); each `BF_EDITOR_*` step and what it did ("t 2.53: editor screen: row 5 of 140 shown: Confed Marine (m01_a)", "button 0 (Team: enemy (J)) pressed", "pickups folded", "a click on the gallery's pictures: nothing there") |
 
-The `BF_EDITOR_*` hooks are edit mode's: in play each is ignored with a line. `BF_TEST_KEYS`
+The `BF_EDITOR_*` hooks are edit mode's: in play each is ignored with a line, but `BF_EDITOR_INVINCIBLE`,
+which works in play too. `BF_TEST_KEYS`
 ([testtools/test-hooks.md](testtools/test-hooks.md)) presses the keys the screen reads after the
 tools' hooks: `up`, `down`, `pageup`, `pagedown` move its pick.
 
@@ -1164,5 +1175,10 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     with and without `--test`, 120 frames each, main's cc8d081 build and this one: `tools/capture_diff.py frames` 0 of 120
     differ both times, the same two "hit" lines. Edit mode's frames differ from main's by the toolbar's new button and the
     help's F6 line only;
-  * `cargo test`: 917 tests in the bin (the new one: the rule, and `lose_health` with the switch off; the toolbar's layout
+  * the review's fixes (slot-2 build): the toolbar at `BF_WINDOW_SIZE=640x480` has no Invincible box (Level and Gallery clear,
+    Play and Help at the right margin) and at 1280x720 is as before, F6 working at both ("squad invincible: on");
+    `the_invincible_button_gives_way_on_a_narrow_bar` checks 640 to 1920 px for overlaps and hits; with
+    `BF_EDITOR_INVINCIBLE=0,on`, `BF_TEST_SUICIDE=1`, `BF_TEST_DIE=1` and X (`BF_TEST_KEYS="1.0,x"`) each log "hit tex for 115.0 -> 0.0 hp"
+    (they kill), and the e34 fall of 100 still reads "-> 115.0 hp";
+  * `cargo test`: 918 tests in the bin (the new one: the rule, and `lose_health` with the switch off; the toolbar's layout
     test counts the new entry).

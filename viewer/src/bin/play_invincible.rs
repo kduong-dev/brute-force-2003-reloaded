@@ -15,6 +15,9 @@
 //!    blast, fall, liquid and the damage triggers' kills go through: `hurt`, `burn`), and in the
 //!    three places that take a part of a tick off without killing (a damage plate, an area's tick,
 //!    a gas cloud's tick). They all call `Player::lose_health`, which asks `protects` here.
+//!  - **What it doesn't stop**: a deliberate kill of the squad's own: X on the test map, BF_TEST_SUICIDE
+//!    and BF_TEST_DIE (`deliberately`), so the death, the death camera, the hand-over and #615's
+//!    respawn can still be tested with the switch on.
 //!  - **How long it lasts**: the flag is a process-wide static (as the cutscene bit is, play_script.rs
 //!    `in_cutscene`), so a fresh squad (F5, the campaign respawn of #615: `fresh_squad` makes new
 //!    `Player`s) is covered as the old was, with nothing to carry over. It ends with the editor
@@ -42,10 +45,25 @@ pub fn on() -> bool {
     ON.load(Ordering::Relaxed)
 }
 
+thread_local! {
+    /// Set while a deliberate kill is being dealt (`deliberately`): the switch doesn't hold then.
+    static KILLING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f`, a deliberate kill of the squad's own (X on the test map, BF_TEST_SUICIDE, BF_TEST_DIE:
+/// the product owner's way to test the squad's death, the death camera, the hand-over and #615's
+/// respawn), with the switch not holding: the kill takes the hit points as it does with it off.
+pub fn deliberately<R>(f: impl FnOnce() -> R) -> R {
+    let before = KILLING.with(|k| k.replace(true));
+    let r = f();
+    KILLING.with(|k| k.set(before));
+    r
+}
+
 /// Whether `u` keeps its hit points: it's one of the squad (a test map NPC isn't) and the switch
-/// is on.
+/// is on, and no deliberate kill is being dealt (`deliberately`).
 pub fn protects(u: &Player) -> bool {
-    holds(on(), u)
+    holds(on() && !KILLING.with(|k| k.get()), u)
 }
 
 /// `protects` with the switch's state given (so the rule is tested without the process's flag,
