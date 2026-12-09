@@ -1065,6 +1065,13 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
   requests on m01_a (3.13, 3.60, 4.13, 5.13 s) queue one banner. Outside the editor e05's level-over: 0 of
   240 frames differ from main's build; m01_a's zone end: 1 of 240 (a pixel, the same noise as above).
   Not run: the banner's clearing at the level tool's next map and at the front end's return (code only).
+  After the second review (8429c29): `BF_MAP=m14_d BF_SCRIPT=m14_d_kill_HL,1 --test`, 340 frames: the script's 122
+  has the cutscene bit on, its fade to white starts at 10.93 s together with the level-over, "a level's end in the
+  map editor" is logged at 10.93 s, and the picture's mean luma goes 48 (frame 150) to 60 (the world, no bars, the
+  HUD up) from frame 165 on and stays 59-60 to frame 339 (22.6 s), no white (4a09e48 stayed at 255 from frame
+  180). e05_farcast_out again: bars (top row 0) in frames 100 and 135, none from 160 to 320. m01_a's zone end at
+  3 s cuts its opening (the cutscene bit is up: expected), and the same zone end at 60 s, no cutscene up, shows
+  its banner and logs no "a level's end": nothing is stopped.
 * **The squad's death in the editor** (#615; `BF_MAP=e05 --test`, `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none
   BF_MISSION_LOG=1 BF_TOOLS_LOG=1`; e05 opens with a cutscene in which the squad can't die, so the hurts are at
   40 s: `BF_TEST_HURT="0,9999,40;2,9999,40"` kills Brutus and Hawk, Tex lives on):
