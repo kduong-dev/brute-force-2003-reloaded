@@ -14,7 +14,7 @@
 //! (`Arena::carry`, FUN_0011caa0).
 //!
 //! Nothing in the data moves one: the test hook does (BF_TEST_MOVE_OBJECT, `SlideHook`), and the
-//! vehicles (#552) will. Test hooks: BF_TEST_MOVE_OBJECT slides one; BF_MOVING_LOG logs each of its
+//! driven hummer (play_driving.rs, #555) does. Test hooks: BF_TEST_MOVE_OBJECT slides one; BF_MOVING_LOG logs each of its
 //! moves and what moving its collision cost; BF_FRAME_TIME_LOG logs each frame's time (#553's
 //! frame-time check, with and without a move). Each system is added only when its hook is set, so
 //! a run without them keeps the schedule it had (#240).
@@ -152,8 +152,9 @@ pub fn plugin(app: &mut App) {
 /// Moves placed object `object` (its index in `Level::objects`) to `place`: its collision, when
 /// it has some (`Arena::move_object`, made movable by `Arena::movable`), its model (`root`, its
 /// placed root's Transform: its parts hang under it) and, for one with hit points, its scenery
-/// record (`Scenery::moved`). What moving the collision took (µs), for the log.
-fn move_placed(arena: &world::Arena, object: u32, place: Transform, root: Option<Entity>, transforms: &mut Query<&mut Transform>,
+/// record (`Scenery::moved`). What moving the collision took (µs), for the log. The driven hummer
+/// is put where it has driven to by it too (play_driving.rs `drive`, #555).
+pub(super) fn move_placed(arena: &world::Arena, object: u32, place: Transform, root: Option<Entity>, transforms: &mut Query<&mut Transform>,
                scenery: &mut super::scenery::Scenery) -> f32 {
     let began = Instant::now();
     arena.move_object(object, place.compute_matrix());

@@ -1,5 +1,5 @@
-//! Vehicles 2 (#554, under the vehicles epic #552): the player gets into a hummer and out of it. The
-//! hummer doesn't move yet (Vehicles 3); this is the hand-over and the hand-back.
+//! Vehicles 2 (#554, under the vehicles epic #552): the player gets into a hummer and out of it. This
+//! is the hand-over and the hand-back; driving it is play_driving.rs's (Vehicles 3, #555).
 //!
 //! **What the real game does: nothing like it.** There is no vehicle in the engine: no seat, no
 //! prompt, no string, no driver camera, and the hummer (`fv_hummer`, 25 placements on 8 maps) is a
@@ -41,7 +41,8 @@
 //!  - **The view** (`place_view`): a placeholder chase camera on the hummer (`camera::follow_object`,
 //!    the turret's camera): its pivot `PIVOT_UP` over the hummer's origin, `DISTANCE` behind it along
 //!    the view's turn, at first looking along the hummer's front and `PITCH` down. The right stick and
-//!    the mouse swing it round the hummer (`swung`); the left stick and WASD do nothing yet. Its
+//!    the mouse swing it round the hummer (`swung`), and it turns with the hummer as it is driven; the left stick, the
+//!    triggers and WASD drive (play_driving.rs, Vehicles 3, #555). Its
 //!    field of view is the follow camera's, the sounds are heard from it (`listener`), and none of the
 //!    body's screen effects show (play_dof.rs), as for a turret. The camera is the view's alone while the
 //!    body is parked (play.rs `follow_camera` leaves it as `place_view` left it, one frame behind), so what
@@ -326,6 +327,9 @@ pub(super) struct Vehicle {
     /// the doors' centre along the hummer (local z, m): the `fv_door` geosets' (the model measures -0.42 on the
     /// real one, a little ahead of its middle)
     pub door_z: f32,
+    /// its four wheels as its model draws them, from its `fv_tire`, `fv_wheel` and axle geosets (play_driving.rs `Rig::of`,
+    /// #555): what it is driven on; None for a model without a tyre in each quarter (it isn't driven)
+    pub rig: Option<super::driving::Rig>,
 }
 
 /// The facing that has a character look along horizontal heading `h` (the player's `yaw`: heading (-sin yaw, -cos yaw)).
@@ -354,19 +358,26 @@ fn start_view(v: &Vehicle) -> (f32, f32) {
 
 impl Vehicle {
     /// The hummer a level's placement `o` (the `object`th object) is: the hull of its collision (its drawn model's where
-    /// it has none) and its doors' centre from the `fv_door` geosets (the hull's middle without them). None for a placement
-    /// whose model can't be loaded.
+    /// it has none), its doors' centre from the `fv_door` geosets (the hull's middle without them) and its wheels from the
+    /// `fv_tire`, `fv_wheel` and axle ones (`Rig::of`). None for a placement whose model can't be loaded.
     fn of(object: usize, o: &Placement, game: &Game) -> Option<Vehicle> {
         let arch = o.archetype?;
         let mut body: Vec<Vec3> = vec![];
         let mut doors: Vec<Vec3> = vec![];
         let mut solid: Vec<Vec3> = vec![];
+        let (mut tyres, mut rims, mut axles): (Vec<Vec3>, Vec<Vec3>, Vec<Vec3>) = (vec![], vec![], vec![]);
         if let Ok(m) = WeaponModel::load(game, arch) {
             for p in &m.parts {
                 let place = Mat4::from_rotation_translation(p.rotation, p.offset);
                 for g in &p.geosets {
                     let at = g.positions.iter().map(|v| place.transform_point3(Vec3::from(*v)));
-                    if g.material == FV_DOOR { doors.extend(at) } else { body.extend(at) }
+                    match g.material {
+                        FV_DOOR => doors.extend(at),
+                        super::driving::FV_TIRE => tyres.extend(at),
+                        super::driving::FV_WHEEL => rims.extend(at),
+                        super::driving::FV_AXLE => axles.extend(at),
+                        _ => body.extend(at),
+                    }
                 }
                 // (the part's collision surface placed as the arena places it, `world::physics_tris`, which would load the model again)
                 if let Some(s) = p.physics {
@@ -374,13 +385,15 @@ impl Vehicle {
                 }
             }
         }
-        let hull = Hull::of(solid).or_else(|| Hull::of(body.iter().chain(&doors).copied()))?;
+        let hull = Hull::of(solid).or_else(|| Hull::of(body.iter().chain(&doors).chain(&tyres).chain(&rims).chain(&axles).copied()))?;
         let door_z = Hull::of(doors).map_or((hull.lo.z + hull.hi.z) * 0.5, |d| (d.lo.z + d.hi.z) * 0.5);
-        Some(Vehicle { name: o.name, object, rest: o.transform, hull, door_z })
+        let rig = super::driving::Rig::of(&tyres, &rims, &axles);
+        Some(Vehicle { name: o.name, object, rest: o.transform, hull, door_z, rig })
     }
 
     /// Where it is now: the arena's place for it if it is movable and has been moved (BF_TEST_MOVE_OBJECT, #553, and the map
-    /// editor's selection, #187, which `Usables::has` lets move a hummer; Vehicles 3 will), else where the level puts it.
+    /// editor's selection, #187, which `Usables::has` lets move a hummer; driving it, play_driving.rs, #555), else where the level
+    /// puts it.
     pub fn place(&self) -> Mat4 {
         world::arena().and_then(|a| a.moving_place(self.object as u32)).unwrap_or(self.rest)
     }
@@ -390,14 +403,28 @@ impl Vehicle {
         world::arena().and_then(|a| a.breakable(self.object))
     }
 
-    /// Whether it is in the world and whole enough to be driven: not destroyed, not broken, not taken out.
+    /// Whether it is in the world and whole enough to be driven: not destroyed, not broken, not taken out, not fallen under the
+    /// world's floor (`fallen`).
     pub fn usable(&self) -> bool {
-        world::arena().is_some_and(|a| a.breakable(self.object).is_none_or(|b| !a.is_dead(b) && !a.is_broken(b) && !a.is_gone(b)))
+        !self.fallen() && world::arena().is_some_and(|a| a.breakable(self.object).is_none_or(|b| !a.is_dead(b) && !a.is_broken(b) && !a.is_gone(b)))
     }
 
-    /// Whether it has been taken out of the world (a destroyer-trigger, or its break's countdown ran out).
+    /// Whether it is under the world's floor (play_driving.rs `OUT_OF_WORLD`, the game's -500 m): driven off the level, or moved
+    /// there by a hook (#555). It is driven no more there, and a ride in it ends as for one taken out of the world (`gone`).
+    fn fallen(&self) -> bool {
+        self.place().w_axis.y < super::driving::OUT_OF_WORLD
+    }
+
+    /// Whether it rolls, driven and not stopped yet (play_driving.rs `rolling`, #555): it isn't offered to get into then, and
+    /// `enter` refuses it.
+    pub fn rolling(&self) -> bool {
+        super::driving::rolling(self.object as u32)
+    }
+
+    /// Whether it has been taken out of the world (a destroyer-trigger, or its break's countdown ran out), or has fallen under its
+    /// floor (`fallen`).
     fn gone(&self) -> bool {
-        world::arena().is_none_or(|a| a.breakable(self.object).is_some_and(|b| a.is_gone(b)))
+        self.fallen() || world::arena().is_none_or(|a| a.breakable(self.object).is_some_and(|b| a.is_gone(b)))
     }
 
     /// Whether it has been destroyed or broken (the arena's `is_dead` / `is_broken`).
@@ -521,9 +548,9 @@ pub(super) fn of_level(level: &Level, game: &Game) -> Vec<Vehicle> {
     level.objects.iter().enumerate().filter(|(_, o)| o.kind == HUMMER).filter_map(|(i, o)| Vehicle::of(i, o, game)).collect()
 }
 
-/// A hummer's name for the logs: `fv_hummer_<n>` where the placement's name is one of the editor's (the level names them by
-/// the hash of that text), else `h_` and its hash.
-fn name_of(name: u32) -> String {
+/// A hummer's name for the logs (play_driving.rs's too): `fv_hummer_<n>` where the placement's name is one of the editor's (the
+/// level names them by the hash of that text), else `h_` and its hash.
+pub(super) fn name_of(name: u32) -> String {
     (0..64).map(|n| format!("fv_hummer_{n}")).find(|t| bf_viewer::bf::hash::h(t) == name).unwrap_or_else(|| format!("h_{name:08x}"))
 }
 
@@ -533,14 +560,24 @@ pub(super) struct Session {
     pub vehicle: Vehicle,
     /// the body left parked, by its root: a hand-over's new controlled character isn't it (`End::Body`)
     body: Option<Entity>,
-    /// where the body's feet were when it got in, the log's and the parked place
+    /// where the body's feet are parked: where they were when it got in, then where `ride_along` last put them (the log's)
     parked: Vec3,
+    /// where the body rides along beside the hummer while it moves (`ride_along`, #555), in the hummer's frame: where its feet were
+    /// when it got in, or the door's spot (`Vehicle::exit`) for a body the hook put in from out of the prompt's reach
+    beside: Vec3,
+    /// the body's facing from the hummer's heading (radians) when it got in, which it keeps as it rides along (`ride_along`)
+    turn: f32,
+    /// the hummer's place when the body was last put beside it (`ride_along`): where it was at the start
+    carried: Mat4,
     /// the view: a follow camera on the hummer (`place_view`), a new one cut on its first frame
     view: camera::Rig,
     /// the view's turn (radians, the player's yaw convention: heading (-sin, -cos), and pitch up positive), which the
     /// swing moves
     yaw: f32,
     pitch: f32,
+    /// the hummer's heading (the same convention) when the view last turned with it (`place_view`: the view turns with the
+    /// hummer as it is driven, #555)
+    heading: f32,
     /// the sim time it started (the log)
     since: f32,
     /// the view has been placed (the log's first line)
@@ -561,6 +598,13 @@ pub(super) struct VehicleControl {
     hooks: Option<Hooks>,
     /// the map's hummers have been logged (BF_VEHICLE_LOG)
     surveyed: bool,
+}
+
+impl VehicleControl {
+    /// The hummer the player is in while a ride runs and hasn't been left (`Session::ending`): what play_driving.rs drives (#555).
+    pub fn riding(&self) -> Option<&Vehicle> {
+        self.session.as_ref().filter(|s| !s.ending).map(|s| &s.vehicle)
+    }
 }
 
 /// BF_TEST_VEHICLE_ENTER's and BF_TEST_VEHICLE_LEAVE's entries, in time order as given, and how many of each have been
@@ -640,7 +684,7 @@ pub fn plugin(app: &mut App) {
 enum End {
     /// the controlled character isn't the body any more (a hand-over to a squad member)
     Body,
-    /// the hummer has left the world
+    /// the hummer has left the world (taken out, or fallen under its floor: `Vehicle::gone`)
     Gone,
     /// a turret was taken over meanwhile
     Taken,
@@ -686,7 +730,7 @@ fn crowd(squad: &Squad) -> Vec<Vec3> {
 /// body's controls off while a ride runs (`parks`). No press is read under a pause (the buttons' frame is none then), so nothing ends a
 /// ride while the game's clock is stopped, and none under a cutscene (the cutscene bit is the body's other controls' gate: A is one).
 #[allow(clippy::too_many_arguments)]
-fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::Triggers>>, mut player: ResMut<Player>, squad: Res<Squad>,
+pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::Triggers>>, mut player: ResMut<Player>, squad: Res<Squad>,
            cutscenes: Res<script::Cutscenes>, mut usables: Option<ResMut<super::usables::Usables>>, mut vis: Query<&mut Visibility>,
            mut noted: Local<Option<u32>>) {
     let now = player.sim_time;
@@ -779,10 +823,12 @@ fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::Triggers>>,
     if leave_due && ctl.session.is_none() && log {
         println!("t {now:.2}: BF_TEST_VEHICLE_LEAVE: the player isn't in a vehicle: nothing");
     }
-    let Some(s) = ctl.session.as_ref() else { return };
+    let Some(s) = ctl.session.as_mut() else { return };
     if s.ending {
         return;
     }
+    // the body rides along with the hummer (#555)
+    ride_along(s, &mut player);
     // the body's camera is an uncontrolled character's: cut every frame, so it is on its full boom when the player comes back to it
     player.rig.cut = true;
     // the body isn't drawn from the ride's first frame (`follow_camera` keeps it hidden after: play.rs), not a frame late, unless a
@@ -797,7 +843,8 @@ fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::Triggers>>,
 }
 
 /// The player gets into hummer `v`: refused (logged) when a ride runs already, the body is dead, not in the world, or its controls are
-/// off (a cutscene, a script's hold, a turret), or the hummer is destroyed, gone or has no ground at either door to come out on.
+/// off (a cutscene, a script's hold, a turret), or the hummer is destroyed, gone, still rolling (#555) or has no ground at either door
+/// to come out on.
 /// Otherwise the body is parked where it stands (hidden and still: `blocks_input`, `follow_camera`, `sight_list` and the rest read
 /// `parks`), the scope left, the use button's hold cleared, and the view started behind the hummer looking along its front.
 fn enter(ctl: &mut VehicleControl, v: Vehicle, player: &mut Player, body: Option<Entity>, how: &str, log: bool) {
@@ -808,6 +855,7 @@ fn enter(ctl: &mut VehicleControl, v: Vehicle, player: &mut Player, body: Option
         else if script::blocks_input(player) { Some("the body's controls are off") }
         else if player.special.is_some() { Some("the body is using something") }
         else if !v.usable() { Some("the hummer is destroyed or gone") }
+        else if v.rolling() { Some("the hummer is still rolling") }
         else if v.exit().is_none() { Some("no clear ground at either door to come out on") }
         else { None };
     if let Some(why) = why {
@@ -829,7 +877,38 @@ fn enter(ctl: &mut VehicleControl, v: Vehicle, player: &mut Player, body: Option
                  place.w_axis.truncate(), unit_name(player), v.approach(place, player.position).1, player.health, player.max_health, player.weapon, yaw.to_degrees(),
                  heading_yaw(place.transform_vector3(Vec3::NEG_Z)).to_degrees(), PITCH.to_degrees());
     }
-    ctl.session = Some(Session { vehicle: v, body, parked, view: camera::Rig::default(), yaw, pitch: PITCH, since: now, placed: false, ending: false, line: None });
+    let heading = heading_yaw(place.transform_vector3(Vec3::NEG_Z));
+    // (where it rides along, #555: where it stood, if that is within the prompt's reach of the hull, else the door's spot)
+    let near = v.approach(place, player.position).1 <= REACH;
+    let beside = place.inverse().transform_point3(if near { parked } else { v.exit().map_or(parked, |e| e.feet) });
+    ctl.session = Some(Session { vehicle: v, body, parked, beside, turn: player.yaw - heading, carried: place, view: camera::Rig::default(), yaw, pitch: PITCH,
+                                 heading, since: now, placed: false, ending: false, line: None });
+}
+
+/// The parked body rides along with the hummer (#555): each frame the hummer has moved (driven, or by the map editor), the body is put
+/// where it stood beside it when it got in (`Session::beside`, in the hummer's frame), on the floor there and facing as it did to the
+/// hummer, if a body can stand there (`ground_at`, the line from the hull's nearest point at the door's height); else on the spot it
+/// would come out on (`Vehicle::exit`); and where neither has ground it stays where it was last put. Put down as a ride's end sets it
+/// down (`testtools::teleport`: a standing start), hidden still. So the squad follows it, the triggers and the radar have it where the
+/// hummer is, and a hand-over (`End::Body`) leaves it beside the hummer, not where it got in (#555's check: switching to Flint left
+/// Tex 19 m behind the hummer, and switching back put him there). **The demo's own**; a hummer that isn't moved leaves the body where it
+/// parked (#554's rides).
+fn ride_along(s: &mut Session, player: &mut Player) {
+    let place = s.vehicle.place();
+    if place == s.carried {
+        return;
+    }
+    s.carried = place;
+    let Some(a) = world::arena() else { return };
+    let spot = place.transform_point3(s.beside);
+    let (door, _) = s.vehicle.approach(place, spot);
+    let feet = ground_at(&a, s.vehicle.object as u32, place.w_axis.y, Vec2::new(spot.x, spot.z), door).map(|y| Vec3::new(spot.x, y, spot.z))
+        .or_else(|| s.vehicle.exit().map(|e| e.feet));
+    if let Some(feet) = feet {
+        let yaw = super::turrets::wrap(heading_yaw(place.transform_vector3(Vec3::NEG_Z)) + s.turn);
+        super::testtools::teleport(player, feet, yaw);
+        s.parked = feet;
+    }
 }
 
 /// A ride ends (`End`): for A and a wrecked hummer the body is set down at `exit` (None: it stays where it is parked), for
@@ -858,7 +937,7 @@ fn leave(s: &mut Session, exit: Option<Exit>, player: &mut Player, why: End, log
             End::Wrecked => "the hummer was destroyed".to_string(),
             End::Button => "A".to_string(),
         };
-        let spot = exit.map_or("it stays where it was parked".to_string(), |e| {
+        let spot = exit.map_or(format!("the body stays where it is parked, at {:.2}", s.parked), |e| {
             format!("the body comes out on the {} side at {:.2} facing {:.1} degrees ({} spots tried on the driver's side, {} on the passenger's), from {:.2}",
                     e.side.name(), e.feet, e.yaw.to_degrees(), e.tried[0], e.tried[1], s.parked)
         });
@@ -885,9 +964,11 @@ fn swung(yaw: f32, pitch: f32, stick: Vec2, mouse: Vec2, dt: f32, mouse_turn: f3
 /// writer, and what reads the camera in the next frame's Update chain reads this view); as the turret's is, not over a cutscene's camera, the
 /// test tools' free camera or the editor's flight. Nothing on the frame the ride is left (`Session::ending`): the camera is what
 /// the frame has made of it already (a turret's first view, a hand-over's new character's) or the last frame's. The field of view is the
-/// follow camera's (`FOV_Y`). The sound system hears from it (`listener`).
+/// follow camera's (`FOV_Y`). The sound system hears from it (`listener`). While the hummer is driven (play_driving.rs, #555)
+/// the view's turn turns with it, by as much as its heading has turned since the last frame, so the swing is kept from its
+/// front: a placeholder as the rest (Vehicles 4's camera); a hummer that doesn't turn leaves the view's turn alone.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, player: Res<Player>, mut pad: ResMut<Pad>, settings: Res<Settings>,
+pub(super) fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, player: Res<Player>, mut pad: ResMut<Pad>, settings: Res<Settings>,
               (keys, buttons, motion, windows, pads): (Res<ButtonInput<KeyCode>>, Res<ButtonInput<MouseButton>>, Res<AccumulatedMouseMotion>,
                                                        Query<&Window, With<PrimaryWindow>>, Query<&Gamepad>),
               mut cam: Query<(&mut Transform, &mut Projection), With<MainCamera>>,
@@ -899,7 +980,14 @@ fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, player: Res<Play
         let (stick, mouse) = pad.look(player.sim_time, &keys, &buttons, &motion, captured, &pads);
         (s.yaw, s.pitch) = swung(s.yaw, s.pitch, stick, mouse, dt, settings.mouse_turn(), pause_menu::AimInvert(settings.aim_invert).sign());
     }
-    let pivot = s.vehicle.place().w_axis.truncate() + Vec3::Y * PIVOT_UP;
+    let place = s.vehicle.place();
+    let heading = heading_yaw(place.transform_vector3(Vec3::NEG_Z));
+    let turned = super::turrets::wrap(heading - s.heading);
+    if turned != 0.0 {
+        s.yaw = super::turrets::wrap(s.yaw + turned);
+        s.heading = heading;
+    }
+    let pivot = place.w_axis.truncate() + Vec3::Y * PIVOT_UP;
     let turn = Quat::from_rotation_y(s.yaw) * Quat::from_rotation_x(s.pitch);
     // (the first frame is a cut, which the game's follow camera gives no wall test (0x70339-0x70345): a turret's 2 m boom doesn't need one,
     // but this camera's 9 m boom came out inside the hangar's wall on sdm_e10 that frame, a flat grey slab over the lower picture. So
@@ -1000,7 +1088,7 @@ mod tests {
     /// placed at sdm_e10's `fv_hummer_0`.
     fn hummer() -> Vehicle {
         Vehicle { name: bf_viewer::bf::hash::h("fv_hummer_0"), object: 7, rest: Mat4::from_translation(Vec3::new(47.6, 16.9, -31.5)),
-                  hull: Hull { lo: LO, hi: HI }, door_z: -0.42 }
+                  hull: Hull { lo: LO, hi: HI }, door_z: -0.42, rig: None }
     }
 
     /// The same hummer turned 90 degrees (its front, -z, to -x): the turn the level's transform gives it.
