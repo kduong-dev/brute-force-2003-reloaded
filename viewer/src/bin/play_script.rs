@@ -610,6 +610,39 @@ impl Cutscenes {
         self.letterbox(true, 0.0);
     }
 
+    /// Whether a cutscene is up: the cutscene bit on (a script's 122), the letterbox in or going in,
+    /// or a script's camera shown. The map editor's level end (`end_all`) only ends scripts then:
+    /// a zone end fed by a detector with no use limit asks on every entry, so a request with no
+    /// cutscene up stops nothing (the looping ambient scripts go on); one while a cutscene is up
+    /// ends it, whichever it is (#616's review).
+    pub fn is_up(&self) -> bool {
+        in_cutscene() || self.bars_to > 0.0 || self.shown.is_some()
+    }
+
+    /// A level-over or zone end in the map editor's play mode (#616; the demo's own rule, the game
+    /// has none: there the level ends and the cutscene with it): every script stops as its own
+    /// stop does (`stop`: its events' ends, the characters it held let go, so the squad is free to
+    /// move again), the letterbox goes out at once, the view back to the game's camera and the
+    /// cutscene bit off. The exit scripts bring the bars in and hold the squad for the level's
+    /// end (e05_farcast_out's trigger_letterbox250 is never stopped, m01_b_farcast_out's likewise),
+    /// which in the editor, where the level goes on, would leave full bars and no HUD.
+    pub fn end_all(&mut self, player: &mut Player, squad: &mut Squad) {
+        for k in 0..self.players.len() {
+            stop(self, k, player, squad);
+        }
+        self.resume = None;
+        self.bars = 0.0;
+        self.bars_to = 0.0;
+        self.bars_left = 0.0;
+        if self.shown.take().is_some() {
+            player.rig.cut = true;
+        }
+        CUTSCENE.store(false, Ordering::Relaxed);
+        if self.log {
+            println!("t {:.2}: a level's end in the map editor: the scripts stopped, the squad let go, the letterbox out", self.clock);
+        }
+    }
+
     /// The letterbox going in (FUN_00073460: toward 1 over the show time, scaled by what's left)
     /// or out (FUN_000734b0: toward 0, scaled by what's in).
     fn letterbox(&mut self, show: bool, secs: f32) {

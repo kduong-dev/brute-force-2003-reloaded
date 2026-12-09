@@ -221,7 +221,7 @@ out of black.
   cutscene, the end screen's Operatives Lost) and no cutscene has the world, down by the frame's
   time; at 0 bits 1 and 0. take05: Tex dead at clk 324330, +0x24 48 -> 32 at once, 35 at clk
   327269. (Not run in a test session, the map editor's: its edit mode's stand-in counts as dead, and the
-  whole squad dead respawns in play instead, the demo's own rule: editor.md, #615.) The record's members are the demo's squad and the squad types on its side that the
+  whole squad dead respawns in play instead, the demo's own rule: editor.md, #615. The level-over and the zone's end don't run there either: they show a line and the editor stays, #616.) The record's members are the demo's squad and the squad types on its side that the
   session counts as members (their member flags set): the V-squad's marines once they've
   spawned, as take11 hands the control to one of them. With Tex dead and a marine alive there's
   no countdown (the demo doesn't hand the control over to a marine: its squad is the four).

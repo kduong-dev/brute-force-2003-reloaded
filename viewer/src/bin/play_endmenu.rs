@@ -542,6 +542,13 @@ fn title_of(selector: usize) -> usize {
     }
 }
 
+/// The title the end screen would show for a level-over (the map editor's banner, #616: the end
+/// screen itself never opens in a test session): MISSION SUCCESSFUL (selector 0) when
+/// `success`, else MISSION FAILED (a level-over is never the squad's death there: #615).
+pub(crate) fn level_over_title(game: &bf_viewer::bf::character::Game, success: bool) -> String {
+    string(game, TITLES[title_of(if success { 0 } else { 1 })])
+}
+
 /// BF_END_PRESS's presses (see the module notes).
 fn read_presses() -> Vec<(Press, f32)> {
     let Ok(v) = std::env::var("BF_END_PRESS") else { return vec![] };
