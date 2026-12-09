@@ -65,14 +65,19 @@
 //!    That is 40 of Tex's 115 hit points on STANDARD (the barrels' blast). **There is no knock-back**: the "throw" is the
 //!    set-down at the door and the damage, and a survivor is hurt where it stands. A body the hurt kills is shoved as every
 //!    blast kill is (`ragdoll::death_shoves`, the area's push 1: the CBT_DEAD handler's request, as `area_damage` makes it).
-//!    Anyone else the wreck's collision would stand on when it is put in (the squad's members, the body itself when it
-//!    isn't in the ride) is set down beyond its doors too (`Vehicle::out_of_wreck`).
+//!    Anyone else the wreck's collision overlaps when it is put in is set down beyond its doors too: the body itself when it
+//!    isn't in the ride and every character in `Squad`, which holds the squad's members **and the map's own characters, the enemies
+//!    and the NPCs among them**, each moved the same way (`clear_the_doors`). A character is overlapped where its body's axis, feet to
+//!    head, comes within a body's radius of one of the wreck's triangles (`body_gap`): only the two door fins hang out past the hull's
+//!    box, so the box (`Vehicle::near_wreck`) is just the first test, and a character beside the wreck that its collision doesn't
+//!    touch stays where it is. The move keeps the character's facing and, for the controlled body, its camera's yaw (`set_down`: the
+//!    teleport it is made with would turn the view to the body's facing); each one's new place counts for those that come after it.
 //!  - **Not done**: a hummer put down by the test map's object tool (`LateBreakable`: no arena
 //!    collision) is not swapped, its cargo (the barrels and cans on sdm_m03's and mp8's beds) is left where it was
 //!    and set off by the blast if it explodes, a wreck is not itself damaged or destroyed again, no fire
 //!    is kept on it past the burn effects' own lengths (`fire_short` about 12 s, `fsmoke` about 16 s,
-//!    their compiled estimates), enemies the wreck's doors land on aren't moved, and a hummer that is taken away (a
-//!    destroyer-trigger, the editor's deletion) is not swapped, only one that dies.
+//!    their compiled estimates), and a hummer that is taken away (a destroyer-trigger, the editor's deletion) is not swapped, only
+//!    one that dies.
 //!
 //! Where it runs: in the ride's schedule (`vehicles::VehicleUpdate`), the hooks before `control`
 //! (so a ride ends the frame the hummer dies, with its exit worked out while the hummer's collision
@@ -651,26 +656,73 @@ fn strike(mut states: Query<&mut Wrecks>, mut scenery: ResMut<Scenery>, game: Re
     }
 }
 
-/// Sets down beyond the wreck's doors every character its collision, put in at `settled`, would stand on (`Vehicle::out_of_wreck` of
-/// hummer `v`): the controlled body (while it isn't parked in a ride) and the squad's members, none out of the world or dead, none
-/// onto a spot another stands on (their hips are the `others` each is given). Put down as a ride's end sets a body down
-/// (`testtools::teleport`) with its camera not cut, its facing kept. How many were moved. Run before the wreck's collision is in the
-/// arena, so the line from the door to the spot isn't stopped by it.
-fn clear_the_doors(v: &Vehicle, settled: Mat4, player: &mut Player, squad: &mut Squad) -> usize {
+/// How far apart the points sampled along a body's axis are (m), for `body_gap`: under its radius, so the spheres of that radius round
+/// them cover its cylinder but for a sliver (radius 0.4 at 0.2 apart: 0.387 at the thinnest). The demo's own.
+const BODY_SAMPLE: f32 = 0.2;
+
+/// How near a body standing with its feet at `feet` comes to the wreck's collision `wreck` (its triangles, in the world): the least
+/// distance from one of them to a point of the body's axis, from its feet to its head (`BODY_HEIGHT`), sampled every `BODY_SAMPLE`
+/// (`ragdoll::closest_on_triangle`, either side of a triangle: the arena's walls are one-sided, which says nothing of whether a
+/// body is in the way of a door's fin). The body's cylinder (`BODY_RADIUS`, the arena's for a character) overlaps the wreck where this
+/// is less than that. `f32::MAX` for a wreck with no triangles.
+fn body_gap(wreck: &[[Vec3; 3]], feet: Vec3) -> f32 {
+    let samples = (BODY_HEIGHT / BODY_SAMPLE).ceil() as usize;
+    (0..=samples)
+        .map(|i| feet + Vec3::Y * (BODY_HEIGHT * i as f32 / samples as f32))
+        .map(|p| wreck.iter().map(|&t| p.distance(ragdoll::closest_on_triangle(p, t))).fold(f32::MAX, f32::min))
+        .fold(f32::MAX, f32::min)
+}
+
+/// What `clear_the_doors` made of one character that stood where the wreck's box reaches, for the log.
+struct Near {
+    /// the character's name (`who_name`)
+    name: String,
+    /// its feet before
+    feet: Vec3,
+    /// how near its body came to the wreck's collision (`body_gap`)
+    gap: f32,
+    /// where it was set down: only a character the collision overlaps (`gap` under `BODY_RADIUS`) is, and only where a spot beyond the
+    /// doors has ground
+    to: Option<Vec3>,
+}
+
+/// Sets `m` down on the ground at `to` as a ride's end sets a body down (`testtools::teleport`: no fall, no slide) with its facing,
+/// its camera's yaw and whether its camera is cut kept: the character is moved, its view is not turned (the first build let the
+/// teleport turn the camera to the body's facing: #559's review, round 3).
+fn set_down(m: &mut Player, to: Vec3) {
+    let (yaw, cam_yaw, cut) = (m.yaw, m.cam_yaw, m.rig.cut);
+    super::testtools::teleport(m, to, yaw);
+    m.cam_yaw = cam_yaw;
+    m.rig.cut = cut;
+}
+
+/// Sets down beyond the wreck's doors every character its collision overlaps, the wreck being put in at `settled` (`wreck`: its
+/// triangles in the world; `Vehicle::out_of_wreck` of hummer `v`): the controlled body (while it isn't parked in a ride) and every
+/// other character of the world, alive and present: `Squad` holds the squad's members and the map's own characters, the enemies and
+/// the NPCs among them, and each is moved the same way. A character is overlapped where its body (`body_gap`) comes within
+/// `BODY_RADIUS` of one of the triangles: the box round them (`Vehicle::near_wreck`) is only the first test, since all but two door
+/// fins of it lie inside the hull's own. None is put onto a spot another stands on (the others' hips, each one's new place counting
+/// once it has moved). Run before the wreck's collision is in the arena, so the line from the door to the spot isn't stopped by it.
+/// The characters that stood within the box, each with how near it came and where it went.
+fn clear_the_doors(v: &Vehicle, settled: Mat4, wreck: &[[Vec3; 3]], game: &Game, player: &mut Player, squad: &mut Squad) -> Vec<Near> {
     let present: Vec<&mut Player> = std::iter::once(player).chain(squad.0.iter_mut()).filter(|m| !m.absent && !m.dead && !vehicles::parks(m)).collect();
-    let hips: Vec<Vec3> = present.iter().map(|m| m.position).collect();
-    let mut moved = 0;
+    let mut hips: Vec<Vec3> = present.iter().map(|m| m.position).collect();
+    let mut found = vec![];
     for (i, m) in present.into_iter().enumerate() {
-        let others: Vec<Vec3> = hips.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, p)| *p).collect();
-        let feet = Vec3::new(m.position.x, m.position.y + GROUND, m.position.z);
-        if let Some(to) = v.out_of_wreck(settled, feet, &others) {
-            let (yaw, cut) = (m.yaw, m.rig.cut);
-            super::testtools::teleport(m, to, yaw);
-            m.rig.cut = cut;
-            moved += 1;
+        let feet = Vec3::new(m.position.x, m.position.y + GROUND + m.height, m.position.z);
+        if !v.near_wreck(settled, feet) {
+            continue;
         }
+        let gap = body_gap(wreck, feet);
+        let others: Vec<Vec3> = hips.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, p)| *p).collect();
+        let to = if gap < BODY_RADIUS { v.out_of_wreck(settled, feet, &others) } else { None };
+        if let Some(to) = to {
+            set_down(m, to);
+            hips[i] = m.position;
+        }
+        found.push(Near { name: who_name(m.who(), game), feet, gap, to });
     }
-    moved
+    found
 }
 
 /// A hummer that has died (`Arena::is_dead`, not broken or taken out): its blast and its rider's hurt once, and its swap for the wreck
@@ -780,8 +832,10 @@ fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut scenery: Re
         let low = low_points(&built.collision, pose);
         let drop = settle(&low, |p| arena.floor_below(p.x, p.z, p.y + FLOOR_RISE, world::Body::Thing).map(|f| f.0));
         let settled = Mat4::from_translation(Vec3::NEG_Y * drop) * pose;
-        // anyone its collision would stand on is set down beyond its doors (before it is in: its own doors would stop the lines from the door)
-        let cleared = usables.as_ref().and_then(|u| u.vehicle(hum.name)).map_or(0, |v| clear_the_doors(v, settled, &mut player, &mut squad));
+        // anyone its collision overlaps is set down beyond its doors (before it is in: its own doors would stop the lines from the door)
+        let wreck_tris: Vec<[Vec3; 3]> = built.collision.iter().map(|(tri, _)| tri.map(|p| settled.transform_point3(p))).collect();
+        let nearby = usables.as_ref().and_then(|u| u.vehicle(hum.name)).map_or(vec![], |v| clear_the_doors(v, settled, &wreck_tris, &game.0, &mut player, &mut squad));
+        let cleared = nearby.iter().filter(|n| n.to.is_some()).count();
         let root = commands.spawn((Transform::from_matrix(settled), Visibility::default(), HummerWreck,
                                    Name::new(format!("{name} wreck")))).id();
         let indoor = &mut w.indoor;
@@ -797,6 +851,11 @@ fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut scenery: Re
         let (_, rotation, origin) = settled.to_scale_rotation_translation();
         spawns.0.push(EffectSpawn { origin, rotation, ..EffectSpawn::new(burn_type(), burn_at) });
         if log {
+            for n in &nearby {
+                println!("t {now:.2}: {name}'s wreck: {} stands {:.2} m from its collision (feet {:.2}): {}", n.name, n.gap, n.feet,
+                         n.to.map_or(if n.gap < BODY_RADIUS { "overlapped, and no spot beyond its doors has ground: left".to_string() } else { "clear of it: left where it stands".to_string() },
+                                     |to| format!("overlapped: set down at {to:.2}")));
+            }
             println!("t {now:.2}: {name} is swapped for its wreck (from {}) at {:.2}, dropped {drop:.3} m to rest on the floor (on {} points), {} collision triangles as arena object {}{}; \
                       the fire starts at {burn_at:.2}{}",
                      built.archive, settled.w_axis.truncate(), low.len(), built.collision.len(), number.map_or("-".to_string(), |n| n.to_string()),
@@ -966,6 +1025,26 @@ mod tests {
         let side = rolled(pose, hull, 90.0);
         assert!((lowest(side) - lowest(pose)).abs() < 1e-4, "on its side: its lowest corner where the wheels' were");
         assert!((highest(side) - lowest(side) - (hull.hi.x - hull.lo.x)).abs() < 1e-3, "as tall as it was wide");
+    }
+
+    /// A body overlaps the wreck's collision where its axis (feet to head) comes within its radius of a triangle: a door's fin 0.2 m beside
+    /// it gives 0.2, 0.5 m beside it more than the radius, a body 0.9 m along the wreck from the fin (the review's repro: Tex 0.5 m off
+    /// the hull's side by the rear wheel, where no wreck part stands) is clear, one whose axis runs through it gives 0, one under a
+    /// triangle above its head gives the vertical gap, and a wreck with no triangles gives no gap.
+    #[test]
+    fn a_body_overlaps_the_wreck_where_its_axis_comes_within_its_radius() {
+        let fin = [[Vec3::new(-2.0, 0.2, -0.6), Vec3::new(-2.0, 0.2, -0.3), Vec3::new(-2.0, 1.2, -0.3)],
+                   [Vec3::new(-2.0, 0.2, -0.6), Vec3::new(-2.0, 1.2, -0.3), Vec3::new(-2.0, 1.2, -0.6)]];
+        let at = Vec3::new;
+        assert!((body_gap(&fin, at(-2.2, 0.0, -0.45)) - 0.2).abs() < 1e-4, "beside the fin");
+        assert!(body_gap(&fin, at(-2.2, 0.0, -0.45)) < BODY_RADIUS);
+        assert!(body_gap(&fin, at(-2.5, 0.0, -0.45)) > BODY_RADIUS, "0.5 m off it");
+        assert!(body_gap(&fin, at(-2.2, 0.0, 0.6)) > BODY_RADIUS, "along the wreck, past the fin's end");
+        assert!(body_gap(&fin, at(-2.0, 0.0, -0.45)) < 1e-4, "its axis through the fin");
+        let high = [[Vec3::new(-2.0, 3.0, -0.6), Vec3::new(-2.0, 3.0, -0.3), Vec3::new(-2.0, 4.0, -0.3)]];
+        assert!((body_gap(&high, at(-2.0, 0.0, -0.45)) - (3.0 - BODY_HEIGHT)).abs() < 1e-3, "a triangle above its head");
+        assert!(body_gap(&high, at(-2.0, 1.5, -0.45)) < 1e-3, "its head through the triangle");
+        assert_eq!(body_gap(&[], at(0.0, 0.0, 0.0)), f32::MAX);
     }
 
     /// The wreck's type and archive are what the notes say: the type's hash is the wreck's, and the other archive is one of the

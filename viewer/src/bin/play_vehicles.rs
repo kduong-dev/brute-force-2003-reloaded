@@ -503,18 +503,25 @@ impl Vehicle {
             .or_else(|| self.exit_beyond(place, reach, &ground))
     }
 
-    /// Where a character whose feet are at `feet` goes when the wreck that replaces the hummer is put in at `place` (#559), if it
-    /// stands in the strip the wreck's doors hang over: inside `reach_wrecked`'s box grown by a body's radius, at a height the box
-    /// reaches. The nearest spot beyond the wreck's reach on the side it is nearer to, then the other (`SPOTS`, along the character's own
-    /// place along the wreck instead of the doors'), that `ground_at` accepts and no one of `others` stands on (their hips); None for a
-    /// character the wreck doesn't stand on, or where no spot has ground. **The demo's own**: the game puts no wreck down.
-    pub fn out_of_wreck(&self, place: Mat4, feet: Vec3, others: &[Vec3]) -> Option<Vec3> {
+    /// Whether a character whose feet are at `feet` stands where the wreck that replaces the hummer at `place` could reach it (#559):
+    /// inside `reach_wrecked`'s box grown by a body's radius, at a height the box reaches. Only the cheap first test: the box is the
+    /// bounding box of the wreck's collision, most of which is inside the hull's (on sdm_e10 only two door fins reach beyond it, at the
+    /// doors' z), so what is near it is measured against the collision's own triangles (play_vehicle_wreck.rs `body_gap`).
+    pub fn near_wreck(&self, place: Mat4, feet: Vec3) -> bool {
         let reach = self.reach_wrecked();
         let local = place.inverse().transform_point3(feet);
         let across = |lo: f32, hi: f32, v: f32| v > lo - BODY_RADIUS && v < hi + BODY_RADIUS;
-        if !(across(reach.lo.x, reach.hi.x, local.x) && across(reach.lo.z, reach.hi.z, local.z) && local.y + BODY_HEIGHT > reach.lo.y && local.y < reach.hi.y) {
-            return None;
-        }
+        across(reach.lo.x, reach.hi.x, local.x) && across(reach.lo.z, reach.hi.z, local.z) && local.y + BODY_HEIGHT > reach.lo.y && local.y < reach.hi.y
+    }
+
+    /// Where a character whose feet are at `feet`, one the wreck's collision overlaps (the caller's test: `near_wreck`, then the
+    /// triangles), goes when the wreck that replaces the hummer is put in at `place` (#559): the nearest spot beyond the wreck's reach
+    /// on the side it is nearer to, then the other (`SPOTS`, along the character's own place along the wreck instead of the doors'), that
+    /// `ground_at` accepts and no one of `others` stands on (their hips); None where no spot has ground. **The demo's own**: the game
+    /// puts no wreck down.
+    pub fn out_of_wreck(&self, place: Mat4, feet: Vec3, others: &[Vec3]) -> Option<Vec3> {
+        let reach = self.reach_wrecked();
+        let local = place.inverse().transform_point3(feet);
         let a = world::arena()?;
         let nearer = if local.x < (reach.lo.x + reach.hi.x) * 0.5 { Side::Driver } else { Side::Passenger };
         let other = if nearer == Side::Driver { Side::Passenger } else { Side::Driver };
@@ -1156,6 +1163,23 @@ mod tests {
         assert!(v.exit_with(p, |_, _| Some(16.9)).expect("an exit").feet.x + BODY_RADIUS > 47.6 + WRECK.lo.x, "the hull's spot is under the doors");
         // (no model for the wreck: the hull's own reach, as before)
         assert_eq!(hummer().reach_wrecked(), Hull { lo: LO, hi: HI });
+    }
+
+    /// `near_wreck` is the first test of who the wreck might reach, the wreck's box grown by a body's radius and its height: a body at the
+    /// driver's door is in it, so is one by the rear wheel (the box is as long as the hummer: the wreck's triangles decide there, #559's
+    /// review, round 3), and one beyond the grown box, or standing on a floor the box is under, is not.
+    #[test]
+    fn near_wreck_is_the_wrecks_box_grown_by_a_body() {
+        let v = Vehicle { wreck: Some(WRECK), ..hummer() };
+        let p = v.place();
+        let feet = |x: f32, y: f32, z: f32| p.transform_point3(Vec3::new(x, y, z));
+        assert!(v.near_wreck(p, feet(-2.1, 0.0, -0.42)), "at the driver's door");
+        assert!(v.near_wreck(p, feet(-2.22, 0.0, 2.0)), "by the rear wheel, 0.5 m off the hull's side");
+        assert!(v.near_wreck(p, feet(2.27 + BODY_RADIUS - 0.01, 0.0, 0.0)), "just inside the box grown by a body's radius");
+        assert!(!v.near_wreck(p, feet(2.27 + BODY_RADIUS + 0.01, 0.0, 0.0)), "just beyond it");
+        assert!(!v.near_wreck(p, feet(0.0, 0.0, 2.97 + BODY_RADIUS + 0.01)), "past the tail");
+        assert!(!v.near_wreck(p, feet(-2.1, WRECK.hi.y + 0.1, -0.42)), "on a floor over the wreck's top");
+        assert!(!v.near_wreck(p, feet(-2.1, WRECK.lo.y - BODY_HEIGHT - 0.1, -0.42)), "on one far enough under it");
     }
 
     /// A spot another character stands within `CROWD` of is passed over for the next free one, a crowd is no refusal (the spots

@@ -1407,17 +1407,31 @@ was recorded for the shot list's A3 and A6.
   A body the hurt kills is shoved as every blast kill is: `ragdoll::death_shoves` from the hummer's origin to the body's
   root at the area's push (the CBT_DEAD handler's hit request, as `area_damage` asks for it; the code map's `FUN_0021ade0`
   and `FUN_000e00b0` rows). Run with 10 hit points the rider's corpse leaves the door at about 10 to 14 m/s (BF_RAGDOLL_LOG,
-  Verified). **Anyone else** the wreck's collision would stand on when it is put in, the squad's members and the body itself
-  when it isn't in the ride, is set down beyond the doors too (`Vehicle::out_of_wreck`: those whose feet are inside the
-  reach's box grown by a body's radius, set on the nearest spot beyond it on their side, else the other, the same
-  spots and ground tests; the log says "N characters set down beyond its doors"); enemies are not. #556's blend is not
+  Verified). **Anyone else** the wreck's collision overlaps when it is put in is set down beyond the doors too
+  (`clear_the_doors`): the body itself when it isn't in the ride and every character in `Squad`, which holds the squad's
+  members **and the map's own characters, the enemies and the NPCs among them** (`Player::in_squad()` tells them apart), each
+  moved the same way. A character is overlapped where its body's axis, feet to head, comes within a body's radius
+  (`BODY_RADIUS`, 0.4 m) of one of the wreck's triangles at the settled pose (`body_gap`: the axis sampled every `BODY_SAMPLE`
+  0.2 m, the nearest point of each triangle by `ragdoll::closest_on_triangle`, either side of it: the arena's walls are
+  one-sided). The wreck's box grown by a body's radius and height (`Vehicle::near_wreck`) is only the first test, since **all
+  but two door fins of the wreck lie inside the hull's own box**: the collision beyond the hull's x range, measured on sdm_e10's
+  wreck (284 triangles), is the two hanging doors', 14 triangles a side: the driver's at x -2.41 to -1.40, z -0.94 to -0.48, y 0.71 to
+  1.95 and the passenger's at x 1.39 to 2.27, z -0.93 to -0.27, y 0.70 to 2.02. (The test had been the box alone, which moved a character
+  0.5 m off the hull's side by the rear wheel, where the wreck has nothing: the review's finding.) One it overlaps is set on
+  the nearest spot beyond the reach on its side, else the other (`Vehicle::out_of_wreck`: the same spots and ground tests),
+  passing over a spot another character stands on (each one's new place counts for those after it: two at one door don't
+  land together). The move (`set_down`) keeps the character's facing and its camera's yaw and cut: `testtools::teleport`
+  turns the view to the body's facing, which the first version let it do, so a body moved at the swap saw its view swing
+  (180 degrees in the run below). The log has a line for each character the box takes in, before the swap's: how near its body
+  came and what was done (left where it stands, set down at [..], or overlapped with no ground beyond the doors: left), and the
+  swap's line has the number set down ("N characters set down beyond its doors"). #556's blend is not
   touched by it: the rider is put at the death frame by `control`, not at the swap, and the blend's copy of the hummer
   keeps the pose it had (`Back::vehicle`: a hummer taken out of the arena would otherwise be put back at the level's own
   placement by `Vehicle::place`, wherever it had been driven from; the staged runs below show no pop either way). **The
   amount is invented**: the game has no vehicle to ride in, so nothing says what its death does to a rider. "Moderate" was
   taken as the barrels' blast, 40 in all, a third of Tex's 115 on STANDARD: 15 and the blast's 25 make 40.
 * **Not there**: a wreck is not damaged or destroyed again; the cargo in a bed is not thrown (what the blast doesn't
-  break stays where it was, in the air if it was on the bed); an enemy the wreck's doors land on is not moved; a hummer
+  break stays where it was, in the air if it was on the bed); a hummer
   put down by the test map's object tool
   (`LateBreakable`, no arena collision) and one taken away (a destroyer trigger, the map editor's deletion) are not
   swapped: only one that dies is.
@@ -1461,7 +1475,9 @@ hooks' variables are set.
   a death ("is destroyed [by <who>]: its blast (...) starts at [..][, with the player in it]"); the rider ("the player is thrown
   out of ...: 15 EXPLOSION x the step and factors = A, health H -> H2 of M[, dead: its death shoved as a blast's kill is]"); and
   the swap ("is swapped for its wreck (from ...) at [..], dropped D m to rest on the floor (on N points), K collision triangles
-  as arena object J; the fire starts at [..][; N characters set down beyond its doors]").
+  as arena object J; the fire starts at [..][; N characters set down beyond its doors]"), the line before it for each character
+  the wreck's box takes in ("<hummer>'s wreck: <who> stands D m from its collision (feet [..]): clear of it: left where it
+  stands | overlapped: set down at [..] | overlapped, and no spot beyond its doors has ground: left").
 * `BF_SCENERY_LOG=1` logs every hit on the hummer, by whoever dealt it, with its factor; `BF_DAMAGE_LOG=1` the blast's
   area on the body tick by tick.
 * Used with them: `BF_TEST_GOTO`, `BF_TEST_GO_AT`, `BF_TEST_VEHICLE_ENTER`, `BF_TEST_DRIVE`, `BF_TEST_THROW=<s>,<hold>` with
@@ -1501,6 +1517,30 @@ the final build's logs.
   the body at [46.94, 16.94, -28.45] the next frame (BF_CAMERA_LOG: from [47.02, 16.94, -29.44], 1.0 m on). Frames 28 and 29 Tex stands at
   the whole hummer's side ("Hold [X] to drive the hummer."); frame 30 the wreck and the fireball with Tex where he stood, frame 31 a step
   nearer the camera; frames 33 to 89 Tex beside the wreck's open door.
+* **Who the wreck moves** (`clear_the_doors`; sdm_e10, `BF_VEHICLE_LOG=1`, 50 to 60 frames, the final build). **Not touched**: Tex 0.5 m off the
+  driver's side by the rear wheel, where the wreck has nothing (the review's staging: `BF_TEST_GOTO=49.42,-29.14,49.42,-29.14
+  BF_TEST_GOTO_LOOK_UNTIL=0.5 BF_TEST_VEHICLE_DAMAGE=2.0,500,10 BF_CAMERA_LOG=1`: the stand-still goal leaves the body facing -pi and the
+  camera at yaw 0, which is the case where a nudge turns the view): "tex stands 0.86 m from its collision (feet [49.43, 16.94, -29.14]): clear
+  of it: left where it stands" and no "set down" in the swap's line; the camera's feet read [49.427, 16.935, -29.14] and its yaw 0.0000 before
+  and after 2.07 (the first version moved him). **Overlapped, the view kept**: Tex at (47.02, -29.55), which the hummer's hull holds at
+  z -29.44, the door fin 0.17 m off (`BF_TEST_GOTO=47.02,-29.55,47.02,-29.55 BF_TEST_GOTO_LOOK_UNTIL=0.5 ...`): "tex stands 0.17 m from its
+  collision (feet [47.02, 16.94, -29.44]): overlapped: set down at [46.94, 16.94, -28.45]", the camera's feet 47.019 -> 46.939 at 2.13 and its
+  yaw 0.0000 before and after. A build with `set_down`'s restore of the yaw left out reads 0.0000, then **-3.1416 from 2.13 on**: frames 31 to 33
+  of it show the view turned round to Tex's front in the fog, of the final build's the same view as before with Tex a step nearer the camera and the wreck
+  and the fireball behind him. **The map's characters** (`--test`, so that `BF_TEST_NPC` runs; Tex at the door as above, `BF_TEST_NPC="0.5,h_0b5f6e21,
+  enemy,frozen,46.55,-29.4,16.94;0.5,hawk,friend,frozen,47.2,-33.8,16.94"`): Tex 0.23 m: set down at [47.01, 16.94, -28.44]; the enemy, a Filthy
+  Mutant, 0.46 m off (it was pushed off the fin by Tex): "clear of it: left where it stands"; the friend at the passenger's door, 0.22 m: "overlapped: set
+  down at [47.25, 16.94, -34.52]" (its own side: the passenger's spot); "2 characters set down beyond its doors". Two enemies at the driver's
+  door with Tex 9.5 m away (`BF_TEST_GOTO=47.2,-22,47.2,-23 BF_TEST_GO_AT=100`, enemies at (46.6, -29.55) and (47.05, -29.5), pushed to
+  (46.42, -29.50) and (47.22, -29.41) by each other): 0.28 m and 0.35 m, set down at [46.34, 16.94, -28.49] and [47.74, 16.94, -28.38], 1.4 m
+  apart (the second counts the first's new place: `others`; `crowded` itself is the unit-tested `a_spot_is_crowded_by_a_near_body_on_its_floor`).
+  With `BF_VIEW_AT=47.0,19.2,-24.0,0,-14` (60 frames): frames 27 and 29 have both mutants standing against the whole hummer's side, from frame 31
+  (2.07) they stand a metre nearer the camera in front of the wreck, clear of its hanging door, and frames 45, 55 and 59 show them there as the fireball and
+  the smoke go.
+  **A warped squad member** (`BF_TEST_WARP="1.9,flint,46.7,-29.55,0,17.5;1.9,hawk,47.2,-33.7,0,17.5"`, Tex at (47.2, -22)): "flint stands 0.06 m
+  from its collision (feet [46.68, 16.94, -29.48]): overlapped: set down at [46.60, 16.94, -28.47]"; Hawk, warped to the passenger's side, had
+  walked out of the wreck's box by 2.07 (the squad's follow) and has no line. The doors' fins were measured with a temporary print in `prepare`
+  (removed): the 28 of the 284 collision triangles that reach beyond the hull's x range, all of material 3, 14 a side, as the figures above.
 * **A rider the throw kills** (the ride above with `BF_TEST_HEALTH=10 BF_RAGDOLL_LOG=1`, 100 frames): "the player is thrown out
   of fv_hummer_0: 15 EXPLOSION ... health 10.0 -> 0.0 of 115.0, dead: its death shoved as a blast's kill is"; "ragdoll tex: death shoves
   asked: magnitude 30.0 type 10 factor 0.9 at [46.94, 18.13, -28.45] along [-0.20, 0.36, 0.91]", "ragdoll shove: magnitude 31.0
@@ -1570,6 +1610,24 @@ the final build's logs.
   batch's build, a build before a comment and a log line's plural were changed (`characters` to `character`), and the final build give
   the same pictures for the parked kill and the ride's (0 differ of 120 each) and differ in one picture of the strip's 90 by one pixel of
   1 to 2 levels (frame 80, at (540, 435)): not chased.
+* **Open: the m08_b ride kill's captures come in two versions, four pixels apart** (the review's tester found one-pixel differences between
+  repeat runs in this recipe, the 10 hit point ride kill (frame 54) and mp8's; chased for the third round's time box, **not pinned down**; only the
+  m08_b recipe was re-run). `BF_MAP=m08_b BF_TEST_GOTO=58.8,152.5,63.8,152.5 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0
+  BF_TEST_VEHICLE_DAMAGE=3.0,500,10,fv_hummer_0 BF_STATE_LOG=1`, 130 frames, `BF_MUTE=1 BF_BACKGROUND=1`, the final build, 8 runs: **4 and 4**.
+  Run B differs from run A at the same four pixels every time, by the same amounts: frame 85 at (406, 455) by 7 levels, frame 109 at
+  (887, 465) by 8, frame 118 at (287, 456) by 8 and frame 121 at (1007, 472) by 9 (one pixel each, on the wreck's body panels, B the
+  brighter; the other 126 frames are the same in all eight runs). So it is one discrete difference between processes, not noise. What it isn't, by
+  the runs: *the simulation or the entity ids* (`capture_diff.py state`: an A and a B run have every `state` line the same, ids included, and two
+  A runs differ in one group's ids for 0.4 to 0.7 s and have the same pictures; `rnd` is 0 throughout); *the drawing of a state* (the same recipe
+  with `BF_CAPTURE_FREEZE=80`, 190 frames: frame 81 differs from 80 and each of the 108 frames from 82 to 189 is identical to its predecessor); *the ride*
+  (main's 86d888f on the same ride with no death, three runs of 130 frames: 0 differ); *the effects' point lights* (`BF_NO_EFFECT_LIGHTS=1`, 8
+  runs: 5 and 3, the same four pixels by the same amounts; the pictures differ from the lit ones all over, so the four pixels do not depend on them);
+  *this module's own hash maps* (`low_points`'s cells are sorted, the two caches are only looked up). What it might be (guesses, none tried): a
+  tie between two coplanar faces of the wreck's model at an exactly equal depth, settled by a draw order that follows something the digests
+  don't cover (the meshes' asset ids, the order the render phase's bins are sorted in); or a difference in the wreck's own mesh data between processes.
+  Next step for whoever takes it: hide the wreck's parts, then the burn effect, then the blast with a temporary hook and see which removes the split
+  (8 runs show it; compare with `capture_diff.py frames <a> <b> --list`). The ticket's own pictures that repeated (the parked kill, the ride's, the strip's: each
+  twice or more, 0 differ) are not evidence either way.
 * **No change where no hummer dies**, against `bf_play_86d888f.exe` (`capture_diff.py frames`), run twice (the batch's build and the final
   build): e34 standing (`BF_TEST_GOTO=-31.86,14.77,-31.86,14.77 BF_TEST_GO_AT=100`, 75 pictures) and running
   (`BF_TEST_GOTO=-31.86,14.77,-20,10`, 75), sdm_e10's ride in and out (`BF_TEST_GOTO=47.2,-27.8,60,-27.8 BF_TEST_GO_AT=100
@@ -1586,10 +1644,12 @@ the final build's logs.
   order each run): 18 schedules, 701 systems on main's 86d888f and 703 here (705 with both hooks); the only schedule that differs is
   `VehicleUpdate` (7 systems to 9, or 11), with `prepare` and `wreck` (and `strike`, `roll`) added and the order of the others
   unchanged; every other schedule's lines are the same.
-* **Tests and build**: `cargo build --bins` with no warnings; `cargo test`: the library 168 passed (2 ignored), `bf_play` 1051
-  (1 ignored), 11 of them this module's (the blast, the burn, the two hooks' entries, the resting points, the roof, the settle and
-  its `MAX_DROP`, an upside-down wreck not sinking, the footprint box, a rolled hummer's pose and the wreck's type) and one the
-  vehicles' (`a_destroyed_hummers_exit_clears_its_wrecks_doors`).
+* **Tests and build**: `cargo build --bins` with no warnings; `cargo test`: the library 168 passed (2 ignored), `bf_play` 1053
+  (1 ignored), 12 of them this module's (the blast, the burn, the two hooks' entries, the resting points, the roof, the settle and
+  its `MAX_DROP`, an upside-down wreck not sinking, the footprint box, a rolled hummer's pose, the wreck's type and
+  `a_body_overlaps_the_wreck_where_its_axis_comes_within_its_radius`: a door fin beside, in front of and through a body, a triangle
+  over its head, none at all) and two the vehicles' (`a_destroyed_hummers_exit_clears_its_wrecks_doors` and
+  `near_wreck_is_the_wrecks_box_grown_by_a_body`).
 
 #### Guessed, not done, found
 
@@ -1601,12 +1661,12 @@ the final build's logs.
 * **Not done**: the wreck isn't damaged or destroyed again, isn't in the scenery menu's list and keeps no speed or spin; no
   fire is kept on it past the effects' own lengths (`fire_short` about 12 s, `fsmoke` about 16 s: compiled estimates of the
   ALE effects' durations, not measured against any footage, as there is none); the cargo in a bed isn't thrown; a hummer
-  put down by the test map's object tool, one removed by a destroyer trigger and one the map editor deletes are not swapped;
-  an enemy standing at a door when the wreck is put in is not moved (the squad and the body are). The wreck's sound as it burns,
+  put down by the test map's object tool, one removed by a destroyer trigger and one the map editor deletes are not swapped.
+  The wreck's sound as it burns,
   the doors' sound at a death (none plays) and the real-time cost of the first blast (captures run at a fixed step, and the
   effects' pipelines are warmed up at the map's start as the barrels') were not tried live; no run was made without `BF_MUTE`,
   so the engine's fade is read from `BF_SOUND_LOG` only.
-* **Found**: the hand-back's copy of the hummer (`Back::vehicle`, play_vehicle_camera.rs, #556) is `Vehicle::place()`d each tick, and
+* **Found**: the m08_b ride kill's two versions four pixels apart (Verified: open, not traced). The hand-back's copy of the hummer (`Back::vehicle`, play_vehicle_camera.rs, #556) is `Vehicle::place()`d each tick, and
   once the arena has taken the hummer out its place falls back to the level's own placement, wherever it had been driven from: it now
   keeps the pose it had when the ride ended (a small edit in #556's file; the staged runs showed no pop either way, so
   it is a precaution for a hummer that dies away from its placement). An upside-down hummer's origin is 2.28 m over the floor, which

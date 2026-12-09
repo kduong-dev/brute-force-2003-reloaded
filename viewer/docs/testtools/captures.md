@@ -187,6 +187,9 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
   or driver: it rounds otherwise, so the numbers below are one machine's runs. Sound isn't
   compared (`BF_MUTE=1` makes no sound entities). `bf_level` and `bf_viewer` aren't made to repeat
   (a single screenshot after a real-time delay).
+  *A hummer's death scene* (#559, m08_b's ride kill, 130 frames) comes out in two versions that differ at four pixels (1 pixel in each of four
+  frames, 7 to 9 levels), 4 runs of 8 each, with every `state` line the same and a frozen state drawn the same every time: not traced,
+  with the recipe and what was ruled out in [play/vehicles.md](../play/vehicles.md#vehicles-7-a-hummers-damage-and-death-559) (Verified, "Open").
 * **Checking a build repeats.** Two captures of the same build and hooks, then:
   ```sh
   python tools/capture_diff.py frames <dir_a> <dir_b> [--list] [--save <dir>]
