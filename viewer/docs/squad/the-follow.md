@@ -110,4 +110,6 @@
 * **The tutorial's Confed marines** (#227, [brain.md](../brain/confed-marines.md)): the V-squad's two follow Tex
   with this follow (#331: they never change mode, so they join no list and follow him; #243, closed), see by their sensor (80 m, 90 degrees either way) and fire with the AI's aim
   (accuracy 0.6). In take11 they trailed Tex and stopped 9-10 m behind him, as the follow's d2
-  stops them now. Switching to them (the d-pad) isn't done.
+  stops them now. Since #265 they are squad members from their spawn (the game's join; they keep
+  this brain), the d-pad switches to them, and the brain follows again once control passes back
+  to Tex ([confed-marines.md](../brain/confed-marines.md), [the hand-over](hand-over-and-name-label.md)).

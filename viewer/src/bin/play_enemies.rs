@@ -271,6 +271,13 @@ pub struct State {
     /// slot empty on every enemy: e34's A50s, Saryl-45s, Rail RVRs); None: its type's (the
     /// character's property handler 0x112eb0 gives a placement's inventory, FUN_001130e0)
     pub weapons: Option<Vec<u32>>,
+    /// what the placement it was spawned from leaves when it dies (`<h_0f77963d inventory-drop>`,
+    /// FUN_00156390 at 0x156666: `Placement::drops`); the memory chip's drop (play_dna.rs
+    /// `drop_chips`) is made only when it lists the chip. None: not from a placement (the squad's
+    /// own members, a test map NPC), where the squad's rule stands (a chip). Set on a level
+    /// character that joined the squad, #265: the V-squad marines' templates carry an empty
+    /// `<h_0f77963d/>`, so their deaths leave none
+    pub drops: Option<Vec<u32>>,
     /// the gun the map editor gave it (#629, play_gun_choice.rs): its weapon slot and the gun (a
     /// `Game::weapons` key), put in that slot of the inventory it starts with (`inventory_of`) in
     /// place of what the list above or its type has there; None: its own. The demo's tool, not

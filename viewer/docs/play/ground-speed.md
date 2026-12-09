@@ -26,6 +26,35 @@ the dash on a straight is **8.5**, and the demo's was too slow.
   #129 take34, a player's deathmatch Soldier: run 6.49, dash 8.44 (6.5 and 8.5). So the demo's
   plain run, WASD (the game's RUN: a pad's stick between a walk and 0.9), is 7.8-7.9, not the clips'
   4.4-5.0, and Shift's dash 8.5-8.7, not 6.7-8.0.
+* **A character of a type of its own that a player controls** (#265): the type's speeds as the
+  player's, whatever the type (FUN_0012cd10's human branch reads none): the tutorial's marines
+  when the d-pad hands one over run at 7.8 and dash at 8.5 (Tex's set), and a test map's own type in
+  a squad slot (#302) does as well; both moved by their clips' root before (`speeds_of`,
+  `moves_by_type`). The same characters under AI keep their clips' root (the level's brains, the
+  hooks' drive: play_enemies.rs), as before.
+  Checked (#265, `BF_SPEED_LOG=1`, the test map `--test BF_TEST_GOTO=0,30,0,-20 BF_TEST_GO_AT=3
+  "BF_TEST_SQUAD=<type>" BF_TEST_SELECT=0,2 [BF_TEST_SPRINT=3]`, the type taken at 2 s and sent 25 m,
+  against main's build at 30592cb): what changes for each type a player controls is its clip's root
+  speed (the "ground" table of the log's clips line, what the old build moved it by) becoming the
+  type's own speeds:
+
+  | type | run: root before, type now | dash: root before, type now |
+  |---|---|---|
+  | Confed Marine (the tutorial's and the test map's) | 4.72 -> 7.80 | 6.55 (measured 6.65: 24.4 m in 3.67 s) -> 8.50 (2.87 s) |
+  | Red Hand | 4.72 -> 5.50 | 6.55 -> 6.80 |
+  | Ugly Mutant | 3.89 -> 5.00 | 6.24 -> 7.00 |
+  | Edward Kingman | 4.72 -> 4.53 | 6.55 -> 6.20 |
+
+  (the marine's log rows: a run covers 7.79-7.82 m/s, a dash 8.2-9.0 a row with a mean of 8.50-8.55;
+  Tex and the squad's other three are as before, the sdm_e34 and e34 captures the same frame for
+  frame.) That is where #129 take34's player-controlled deathmatch Soldier ran at 6.49 and dashed
+  at 8.44, the type's 6.5 and 8.5. **A type whose clip isn't in the table keeps its root**, as
+  before: the Feral Shaman's dash (clip 21, which `clip_speeds` finds no root speed of its own
+  for; `speed::scale` is 1 for a clip it doesn't hold) covers 7.59 m/s with the log's target at
+  8.70, and the sdm_e34 capture of the Feral Hunting Pack's squad with it taken
+  (`BF_MATCH="10,-,0,1,0" BF_TEST_GOTO=0,0,0,-20 BF_TEST_GO_AT=3 BF_TEST_SELECT=0,2
+  BF_TEST_SPRINT=3`, 90 frames) is frame for frame main's. A follow-up could find those clips'
+  root speeds (not looked into: it needs the Ferals' leaping run read).
 * **An AI member**: FUN_0012cb40's x0.8 for a squad type (type+0x1a8 bit 0). #33 take08 (Hawk's
   Move To): the dash levels at 6.84 (6.8). The **follow's boost**: the follow's update sets the
   brain's speed record to 1.25 each update and its chase state takes it off while the leader is

@@ -262,6 +262,15 @@ pub(super) fn slot_kind(c: usize) -> Option<u32> {
     SLOT_KINDS.get(c).map(|k| k.load(std::sync::atomic::Ordering::Relaxed)).filter(|&k| k != 0)
 }
 
+/// A level character that joined the squad (play_triggers.rs `join_slot`, #265) takes slot `slot`:
+/// the logs name it by its type (`slot_kind`) in place of the slot's own name. `mirror_roster`
+/// writes the roster over it when the roster changes.
+pub(super) fn note_slot_kind(slot: usize, kind: u32) {
+    if let Some(k) = SLOT_KINDS.get(slot) {
+        k.store(kind, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 /// Keeps `SLOT_KINDS` to the map's roster as it changes (a map's start, the squad menu).
 fn mirror_roster(roster: Res<Roster>) {
     if !roster.is_changed() {

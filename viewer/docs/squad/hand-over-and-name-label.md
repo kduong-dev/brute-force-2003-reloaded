@@ -35,3 +35,58 @@
   read `Hidden` for Flint from the cut (2.5 s) on in main's build and `Inherited` after the fix. In the
   first-person view the cut goes to the new character's eyes, facing its own heading: `clear_follow_yaw` (the
   third-person boom's room) isn't asked ([first-person.md](../play/first-person.md)).
+* **A joined level character can be taken** (#265): the tutorial's V-squad marines (Private Cogburn,
+  Corporal Stout) join Tex's squad as they spawn (play_triggers.rs `join_slot`; the game's join,
+  0x8d430, [confed-marines.md](../brain/confed-marines.md)), so the d-pad, which reads nothing while
+  the squad is Tex alone (0xc7f1b), is live from then on: LEFT hands control to Cogburn (place 4),
+  DOWN to Stout (place 3), UP back to Tex, RIGHT nothing (nobody holds Gonzales's place). The
+  hand-over is `squad_control`'s as for the four: the same 0.5 s countdown (held with the game while
+  a panel's up: take11's LEFT took effect only once the SQUAD COMMANDS panel was closed), the
+  camera cut, the name label from the type (`display_name`: PRIVATE COGBURN, CORPORAL STOUT), the
+  chevrons at the place, the health bar by the type's maximum (90 HP: 222 px against Tex's 115,
+  284 px), the weapon panel (Confed LZR-23, 50 Regen), the shared item box unchanged. The member
+  left behind follows the controlled one again (its brain comes back, `orders::released`), and its
+  hand-over line shows as a speech icon at its portrait (take11). Nothing in the game's
+  hand-over (FUN_0008a720) reads the type.
+  Checked (#265; `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, 15 fps captures, the tutorial staged
+  at the V-squad, `BF_TEST_GOTO=-15.6,-87.4,...`; the frames looked at, compared with take11 and
+  with main's build at 30592cb by `tools/capture_diff.py`):
+  * the join (`BF_TRIGGER_LOG=1 BF_BRAIN_LOG=1`, 300 frames): Stout (confed_marine3_0) takes squad
+    slot 0 at 8.07 s and Cogburn (confed_marine2_0) slot 2 at 8.40 s, each keeping its brain (the
+    follow goal, formation slots 0 and 1), their portraits at the bottom and left of the radar
+    from frame 132 (the only pixels that differ from main's until the marines fight);
+  * take11's d-pad (`BF_TEST_VB="16,24,0.12" BF_TEST_COMMAND="24:hawk:0.12;28:flint:0.12;
+    30:brutus:0.12;34:tex:0.12" BF_TEST_PANEL=a,1`, 600 frames): the press at 24 s opens SQUAD
+    COMMANDS, A closes it 1 s later and the cut comes 7 frames (0.47 s) after that, PRIVATE COGBURN
+    with the chevrons at the left; the press at 28 s (Gonzales's place) does nothing; 30 s
+    CORPORAL STOUT at the bottom; 34 s back to Tex at the top; the portraits stay, the
+    left-behind member's speech icon shows, the health bar is 224 px for the 90 HP marines and
+    286 px for Tex's 115 (take11 222 and 284, the same ratio and the capture's 2 px);
+  * a marine as the player (`BF_TEST_SELECT=2,10 BF_TEST_GOTO=-15.6,-87.4,-60,-75 BF_TEST_GO_AT=14
+    BF_SPEED_LOG=1`): Cogburn runs at 7.80 (covers 7.80-7.82, mean 7.81 m/s) and, with
+    `BF_TEST_SPRINT=14`, dashes at 8.50 (mean 8.50-8.55); with `BF_TEST_AIM_HOSTILE=14
+    BF_SHOT_LOG=1 BF_COMBAT_LOG=1` (600 frames) he fires his LZR-23 (bolts "launched by Private
+    Cogburn", 150 m/s) at the Red Hand: 5.6, 3.4 and 3.1 off Red Hand 20004 (x1.40 the STANDARD
+    step, x0.50 its type), Stout firing from behind him;
+  * handing back (`BF_TEST_SELECT=2,10 BF_TEST_GOTO=-15.6,-87.4,-40,-80 BF_TEST_GO_AT=14
+    BF_TEST_COMMAND="30:tex"`, 720 frames): the tap's log line at 30.13 s of the game's clock, the
+    label TEX and the up chevron, the cut to Tex at frame 474 (0.5 s after the tap, the tutorial's
+    first panel's 1 s not counted in the game's clock), the speech icon at Cogburn's portrait at
+    frame 490, then both marines' blips on the radar's centre, on Tex, from frame 520 (their brains
+    came back: Cogburn runs after Tex and stands behind him, frame 560);
+  * the mission's end (`BF_TEST_GOTO=-15.6,-87.4,-57.0,83.8 BF_TEST_GO_AT=14
+    BF_TEST_WARP="12,me,-57.5,70,0" BF_TRIGGER_FIRE=h_efdf1040,8,1 BF_TRIGGER_LOG=1
+    BF_MISSION_LOG=1 BF_TEST_PANEL=a,1`, 600 frames): with both marines in the squad Tex entering
+    the pad's detector at 15.53 s sends the ending and the level-over comes at 24.53 s, the same
+    lines as main's build; with Cogburn selected (`BF_TEST_SELECT=2,10`) the detector's sender
+    is confed_marine2_0 (its filter, h_e707ecc1, is a character with a human player, `human` on
+    the controlled one) and the level-over comes at 24.60 s;
+  * unchanged: sdm_e34 (`BF_TEST_GOTO=0,0,0,-20 BF_TEST_FIRE=1 BF_TEST_HIT=2`, 150 frames) frame
+    for frame and state line for state line; e34 with Brutus taken (`BF_TEST_GOTO=-83.39,-82.79,
+    -43,-80,27 BF_TEST_GO_AT=4 BF_TEST_HEALTH=5000 BF_TEST_SELECT=0,6 BF_SCRIPT=off`, 300 frames)
+    frame for frame (its state lines differ only in entity ids, which two runs of main's build
+    differ in too); the schedules (`BF_SCHEDULE_DUMP=1`, the tutorial: 689 `SCHED` lines) the same
+    sorted lines as main's; the tutorial without a switch (450 frames of Tex fighting west with
+    the marines behind him): the first 131 frames the same, then only the portraits, and from 22.9 s the
+    marines' own bursts (their shots' seed is `shot_seed(slot, None)` now, not the NPC's number:
+    the same random draws, other values).

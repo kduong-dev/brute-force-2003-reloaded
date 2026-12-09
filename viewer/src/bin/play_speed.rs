@@ -66,10 +66,11 @@
 //! The demo moves the squad by root motion (the clips are looked up by name, the root decides
 //! the step), so the run and the dash take the game's speed by scaling the clip's root step: each
 //! layer of the crossfade by `target / the clip's own root speed` (`scale`), the animation itself
-//! untouched (rate 1, as the game's). Only those two gaits, forward, and only the four squad types
-//! (`enemies::enemy` ones keep the test hooks' drive, and the level characters their own
-//! walks): the walk, the crouch walk, the back and side steps keep their clip's root (the game's
-//! walking speed follows the stick; not done here). **A cutscene moves everyone by the clip's
+//! untouched (rate 1, as the game's). Only those two gaits, forward, and only the characters
+//! a player controls (any type, #265) and the AI squad's four (`enemies::enemy` ones that nobody
+//! controls keep the test hooks' drive, and the level characters their own walks): the walk,
+//! the crouch walk, the back and side steps keep their clip's root (the game's walking speed
+//! follows the stick; not done here). **A cutscene moves everyone by the clip's
 //! root times char+0x720** (FUN_0012cb40's other branch: `cutscene_factor`, #499), not by the
 //! type's speeds: 1.25 at a run or a dash for an AI squad member whose follow left its speed
 //! record on, 1.0 for the character a player controls and for the types of their own. The ease
@@ -223,11 +224,27 @@ pub fn targets(p: &Player, game: &Game) -> Option<Targets> {
     speeds_of(p, game)
 }
 
+/// Whether the run and the dash of a character take its type's speeds (`speeds_of`): not in a
+/// cutscene (`cutscene_factor`), and not a type of its own (`enemy`) that no player controls
+/// (`controlled`: its gait is the hooks' drive or its brain's, by its clips' root); the AI squad's
+/// four and any character a player controls do (FUN_0012cd10's human branch reads no type, #265).
+fn moves_by_type(enemy: bool, controlled: bool, in_cutscene: bool) -> bool {
+    (!enemy || controlled) && !in_cutscene
+}
+
 /// `targets` without BF_ROOT_SPEED (for the log). An AI character in FUN_001195c0's backward case
 /// (play_avoid.rs `View::backing`, char+0x800 = 0) takes AI_BACK_FACTOR off all of them, whatever
 /// clip it plays (FUN_0012cb40 multiplies char+0x720 itself); its back runs go at its run's.
+///
+/// None for a character of a type of its own (`enemies::enemy`: the test map's NPCs and squad
+/// members of another type, the level's characters) that no player controls: its gait is the
+/// test hook's drive or its brain's, by its clips' root (play_enemies.rs). A character a player
+/// controls takes its type's speeds whatever the type, as the game moves it (FUN_0012cd10's
+/// human branch calls FUN_0012c6c0 with the type's `speeds`, and nothing in it reads which type
+/// it is: the tutorial's marines run at 7.8 and dash at 8.5 once the d-pad hands one over,
+/// #265; a test map's own type in a squad slot (#302) ran by its clips' root before).
 fn speeds_of(p: &Player, game: &Game) -> Option<Targets> {
-    if enemies::enemy(p) || script::in_cutscene() {
+    if !moves_by_type(enemies::enemy(p), p.controlled, script::in_cutscene()) {
         return None;
     }
     let t = game.character_type(p.kind)?;
@@ -372,6 +389,19 @@ mod tests {
     /// Tex's type (objecttypes-common): speeds 3 3.6 7.8 8.5, h_e78efbb2.
     fn tex() -> CharacterType {
         CharacterType { speeds: [3.0, 3.6, 7.8, 8.5], player_type: true, ..Default::default() }
+    }
+
+    /// A type of its own keeps its clips' root until a player controls it (#265: the tutorial's
+    /// marines when the d-pad hands one over, a test map's own type in a squad slot, #302); the
+    /// four and a cutscene as before.
+    #[test]
+    fn a_controlled_character_of_any_type_takes_the_types_speeds() {
+        // (enemy, controlled, in a cutscene)
+        assert!(moves_by_type(false, false, false), "the AI squad's four");
+        assert!(moves_by_type(false, true, false), "the player's Tex");
+        assert!(!moves_by_type(true, false, false), "a marine, a test map NPC: the root");
+        assert!(moves_by_type(true, true, false), "a marine a player controls");
+        assert!(!moves_by_type(true, true, true) && !moves_by_type(false, true, true), "a cutscene moves everyone by the root");
     }
 
     #[test]

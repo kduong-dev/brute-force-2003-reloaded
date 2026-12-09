@@ -14,7 +14,13 @@
     on the release now rather than the press), with the menu open it toggles. Each action locks
     that direction out for 0.3 s. A selected member that dies drops out with h_0d93fbd9. The
     d-pad isn't read under another menu, during a hand-over, in a cutscene, or with no AI
-    member in the squad (a deathmatch, the test map's squad of one: 0xc7f1b). While the menu is
+    member in the squad (a deathmatch, the test map's squad of one: 0xc7f1b compares the squad's
+    count with the player manager's vtable +0x7c, 0x8d9f0, the player slots whose squad it is; the
+    tutorial's from the moment a V-squad marine joins). **The marines** (#265, [confed-marines.md](../brain/confed-marines.md)):
+    a level character that joined the squad stands at its type's place (Cogburn the left, Stout
+    the bottom, Gonzales the right: `SLOT_ORDER`) and a tap switches to it as to any member (take11:
+    LEFT after the SQUAD COMMANDS panel closed, DOWN, UP back to Tex, RIGHT nothing: no one holds
+    Gonzales's place); a hold doesn't select it yet (`may_order`, below). While the menu is
     open the d-pad comes as presses only (the open menu locks the player's game input,
     FUN_000c11f0): a key still held from the hold that opened it does nothing more (take01:
     LEFT held 1.2 s, Hawk kept), and every press is a tap.
@@ -104,10 +110,19 @@
     Flint's overlay draw only while the HUD isn't hidden, which is `hud::HudHidden` (#348: the
     letterbox and the editor set it where they hide the roots; play_scope_view.rs used to ask
     that every `HudRoot` be visible, which any root hidden for its own sake broke).
+  * **The d-pad's gates** (FUN_000ba320 ids 11, a hold's toggle, and 14, a tap's hand-over: what
+    FUN_000c8320 asks in its modes 0 and 1): always on, nothing to do (#265: the HUD's constructor
+    sets all 15 gates, HUD+0x1380 + id x 8, to 1 at 0xb8a3a; this item stood under "Not done"
+    as the tutorial's gates on the d-pad).
+  * **Orders to a joined level character** (the tutorial's marines, #265): not yet. The game's
+    FUN_000c1280 orders each selected member with a brain, the marines' too; the demo's order code
+    (play_orders.rs) works on the squad's own characters and its brainless followers, and a
+    marine's follower brain ignores the command mode, so `may_order` keeps a joined character out
+    of the hold's selection and the open menu's toggle (no flag, no sound; the tap that switches
+    is `may_select`'s). A follow-up ticket covers them.
   * **Not done**: a dead controlled character's press switching at once (0xc809c: the demo's
     death camera hands over by itself); split screen (the small layout 0x3c8fd8, no pause, the
-    radar hidden while selecting); the tutorial's gates on the d-pad (FUN_000ba320 ids 11 and 14,
-    #265); Medkit's heal (#329); the texts' and entries' fades as
+    radar hidden while selecting); Medkit's heal (#329); the texts' and entries' fades as
     the console's sRGB blend (drawn in linear light, a 0.3 s difference; the backdrop's is fitted
     for it, `backdrop_colour`: take01's picture under it is 0.29-0.30 of what it was at every
     level from a stored 24 to 128 against the code's 0.3137, the demo's now 0.30-0.31 from 48 to
@@ -130,6 +145,20 @@
   the selection (the takes' `sel` digits: game slots 0-4, Tex 1, Flint 2, Brutus 3, Hawk 4), the
   menu's opening and closing, each order, the cursor's point (its index, name, type and flags)
   and the accept.
+  **The tutorial's marines** (#265): the d-pad is live once the V-squad's marines have joined (the
+  trigger log's "joins the squad" lines: Stout at 8.07 s, Cogburn at 8.40 s with
+  `BF_TEST_GOTO=-15.6,-87.4,-15.6,-87.4`, the squad's start; Tex's place is the top, Cogburn's
+  the left, Stout's the bottom, Gonzales's the right and empty). Their hand-over takes the game's
+  road: a d-pad press in the tutorial also opens its SQUAD COMMANDS panel through the input
+  triggers (`BF_TEST_VB="16,24,0.12"`: the game's virtual buttons 16 left, 13 up, 14 right, 15 down, 0xc7e20;
+  these feed the level's triggers, not the squad menu), and the member's tap (`BF_TEST_COMMAND`, at the
+  same time) takes effect only after the panel is closed (`BF_TEST_PANEL=a,1`: A one second after
+  a panel opens), as in take11. Without a panel the tap works on its own, on a map where nothing
+  has opened one (`BF_TEST_COMMAND="30:tex"` hands back to Tex). Take11's sequence:
+  `BF_MAP=tutorial BF_TEST_GOTO=-15.6,-87.4,-15.6,-87.4 BF_TEST_PANEL=a,1 BF_TEST_VB="16,24,0.12"
+  BF_TEST_COMMAND="24:hawk:0.12;28:flint:0.12;30:brutus:0.12;34:tex:0.12" BF_SQUAD_MENU_LOG=1`
+  (hawk is the left place, flint the right, brutus the bottom: the slots of the places Cogburn, nobody and
+  Stout hold). `BF_TEST_SELECT=2,10` takes Cogburn without the d-pad.
 
   Verified for the order line and the hand-over's lines (#320; `BF_MUTE=1 BF_BACKGROUND=1
   BF_TEST_FULL_SQUAD=1 BF_CHATTER_LOG=1 BF_SOUND_LOG=1 BF_SQUAD_MENU_LOG=1`, the test map,

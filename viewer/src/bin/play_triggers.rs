@@ -32,9 +32,11 @@
 //!  * spawn-trigger (0x209ac0, 0x209bd0, FUN_002099e0): OPERATE spawns its template at its own
 //!    transform (after h_eab6952f s if set) while armed; it's armed once, SPAWN_RESET re-arms a
 //!    re-armable one (h_0f95f576). A character copy stands on the ground under the transform
-//!    (the position setter's ray, `on_ground`). A squad-type character's copy the session
-//!    doesn't count in the squad is taken away at once (FUN_00209900, `Triggers::member_kept`,
-//!    reading the save-game slots of play_flags.rs). A pickup's copy is made by
+//!    (the position setter's ray, `on_ground`). A squad-type character's copy in a mission joins
+//!    the player's squad (FUN_00209900 -> the player manager's 0x8d430, `join_slot`: the
+//!    tutorial's V-squad marines, #265); one the session doesn't count in the squad is taken
+//!    away at once (`Triggers::member_kept`, reading the save-game slots of play_flags.rs). A
+//!    pickup's copy is made by
 //!    play_pickup_spawns.rs (#278). The copy sends SPAWNED to its listeners, the trigger OPERATED
 //!    to its targets; the triggers that list the spawn-trigger listen to its copies.
 //!  * subject relay h_0cb602d0 (0x201310, #278): its entries unread, an event with a subject
@@ -1339,6 +1341,29 @@ fn copy_user(type_user: f32, placement: Option<f32>, clone: bool) -> f32 {
     if clone { placement.unwrap_or(type_user) } else { type_user.clamp(0.0, 1.0) }
 }
 
+/// The squad slot the game's join gives a character a spawn-trigger just made, one of a squad type
+/// (h_e78efbb2) in a mission, or why it stays outside the squad (#265): FUN_00209900 asks the player
+/// manager (the world's +0xbec, vtable +0x74 = 0x8d430), which puts the copy in the first player's
+/// squad (FUN_0008b400) unless a *living* member of the same type is already in it (0x8d430 reads
+/// each member's type name; a dead one it takes out and replaces, which no data needs: the V-squad's
+/// two come once). The controlled character counts as a member. The slot is the one the HUD's squad
+/// list shows the type at, `place` (the type's h_072ab4af, 1-4: FUN_000c84e0; `SLOT_ORDER`): Cogburn
+/// 4 (left), Stout 3 (bottom), Gonzales 2 (right). The demo's own refusals, which the game has no
+/// need of: a type with no place (`place` outside 1-4), and a slot a member holds already, absent
+/// ones included (two members can't share a `Player::character`).
+fn join_slot(place: i64, kind: u32, player: &Player, squad: &Squad) -> Result<usize, String> {
+    let slot = usize::try_from(place - 1).ok().and_then(|i| squad_menu::SLOT_ORDER.get(i)).copied()
+        .ok_or_else(|| format!("its type has no HUD place (h_072ab4af {place})"))?;
+    let members = || std::iter::once(player).chain(squad.0.iter()).filter(|u| u.in_squad());
+    if members().any(|u| u.kind == kind && !u.dead) {
+        return Err("a living member of its type is in the squad (0x8d430's refusal)".to_string());
+    }
+    if let Some(u) = members().find(|u| u.character == slot) {
+        return Err(format!("{} holds slot {slot}, its type's place {place}", unit_name(u)));
+    }
+    Ok(slot)
+}
+
 /// A spawn-trigger's copy in the world (FUN_00209620): its template's kind decides what it is.
 ///  * a squad member's template (`SquadSpawns`): that member, moved to the spawn (the demo has
 ///    the squad in the world from the start: #102's start, see play.rs `player_at_start`); its
@@ -1347,7 +1372,8 @@ fn copy_user(type_user: f32, placement: Option<f32>, clone: bool) -> f32 {
 ///    isn't doubled with an NPC of its own;
 ///  * any other character placement: a character of its type with the placement's weapons,
 ///    personality and team (as BF_TEST_NPC spawns a placement, #129), set to fight, facing the
-///    trigger's way;
+///    trigger's way. One of a squad type (h_e78efbb2) in a mission joins the player's squad
+///    (`join_slot`, #265: the tutorial's V-squad marines) and keeps its brain, which follows;
 ///  * an effect object: its effect type's ALE effects at the transform, once each, at the user
 ///    parameter the game gives the copy (`copy_user`: the type's, or the template placement's for a
 ///    clone). One whose emitters finish (the lava bursts, the farcast flashes, e40's beams) plays
@@ -1471,6 +1497,34 @@ fn spawn_copy(commands: &mut Commands, tr: &mut Triggers, player: &mut Player, s
         // its brain: home, base goal, sight, aim (#227, play_brain.rs; FUN_002096e0)
         m.sim_time = now;
         brain::spawned(&mut m, &tr.live[trigger].t, level, &t, placement.as_ref(), feet, player.team, tr.label(copy));
+        // the join (#265): a squad type's copy in a mission joins the player's squad, in the slot of
+        // its type's HUD place, and keeps its brain (FUN_00209900 -> the player manager's 0x8d430
+        // -> FUN_0008b400; the check h_0fa4f510 asks comes after, `Triggers::member_kept`)
+        if t.player_type && tr.mission {
+            match join_slot(t.footstep_type, kind, player, squad) {
+                Ok(slot) => {
+                    // (set before its first load: `spawn_player` loads a unit by its slot and type)
+                    m.character = slot;
+                    m.npc = None;
+                    m.joined = true;
+                    m.enemy.drops = placement.as_ref().map(|p| p.drops.clone());
+                    // (its type's hit points now: `spawn_unit` sets them at the load a frame on, and the HUD's health
+                    // flash would read the fall from `Player::new`'s 100 as a hit, a red face for a second)
+                    m.max_health = t.hitpoints;
+                    m.health = t.hitpoints;
+                    testsquad::note_slot_kind(slot, kind);
+                    if tr.log {
+                        println!("t {shown:.2}: {by}: {} joins the squad: its place {} is the squad slot {slot} ({}'s own), its brain kept", tr.label(copy),
+                                 t.footstep_type, CHARACTERS[slot]);
+                    }
+                }
+                Err(why) => {
+                    if tr.log {
+                        println!("t {shown:.2}: {by}: {} stays outside the squad: {why}", tr.label(copy));
+                    }
+                }
+            }
+        }
         squad.0.push(m);
         return;
     }
@@ -2025,17 +2079,22 @@ impl Triggers {
     }
 
     /// FUN_00209900, on spawn-trigger `i`'s copy of a squad-type character (`member`) in a
-    /// mission (and on the mission's roster, the world's +0xbec object's vtable +0x74, 0x8d430:
-    /// taken to hold every squad type, an inference; and with the session's +0xcc byte 0, as it
-    /// is in play). A clone has set its type's member flag on its set-up first (FUN_0012f440, the
-    /// session's +0xbc). With h_0fa4f510 (`check`) the copy is kept if the session counts it in
-    /// the squad (+0xb8, 0x83ee0: `Campaign::in_squad`, the save-game slots), else taken away at
-    /// once: its +0x144(1), a death (FUN_00112830 clears its type's flag), its hit points to 0
-    /// (FUN_0010f830), out of the world (its vtable +0xa0), and no SPAWNED goes out. Without
-    /// h_0fa4f510 its type's flag is set (+0xbc) and it's kept. So the tutorial's three start
-    /// marines (re-armable spawns: clones), whose save-game slots aren't alive, don't come with
-    /// Tex's farcast (take03-09: never seen) and leave their flags 0; the V-squad's (h_0fa4f510
-    /// false, take11) come and set theirs (take11's `1|0|1|1`).
+    /// mission (and with the session's +0xcc byte 0, as it is in play). The game first joins the
+    /// copy to the player's squad (the player manager's 0x8d430, FUN_0008b400; refused only when
+    /// a living member of its type is in the squad: `spawn_copy`'s `join_slot` does that, #265),
+    /// and then checks: the demo checks here, before the copy is made, which gives the same
+    /// result wherever the data has a squad-type spawn (a refused join leaves the copy in the
+    /// world outside the squad with no check at all: an extra marine at a farcast after the
+    /// V-squad joined, code-read, not filmed). A clone has set its type's member flag on its
+    /// set-up first (FUN_0012f440, the session's +0xbc). With h_0fa4f510 (`check`) the copy is
+    /// kept if the session counts it in the squad (+0xb8, 0x83ee0: `Campaign::in_squad`, the
+    /// save-game slots), else taken away at once: its +0x144(1), a death (FUN_00112830 clears its
+    /// type's flag), its hit points to 0 (FUN_0010f830), out of the world (its vtable +0xa0), and
+    /// no SPAWNED goes out. Without h_0fa4f510 its type's flag is set (+0xbc) and it's kept. So
+    /// the tutorial's three start marines (re-armable spawns: clones), whose save-game slots
+    /// aren't alive, don't come with Tex's farcast (take03-09: never seen) and leave their flags
+    /// 0; the V-squad's (h_0fa4f510 false, take11) come, join and set theirs (take11's
+    /// `1|0|1|1`).
     fn member_kept(&mut self, i: usize, member: Option<u32>, check: bool, clone: bool) -> bool {
         let Some(kind) = member.filter(|_| self.mission) else { return true };
         let (t, who) = (self.clock, self.label(self.live[i].t.name));
@@ -3209,5 +3268,61 @@ mod tests {
         tr.live[0].enabled = true;
         tr.detector_update(0, dt, &[actor(far)]);
         assert_eq!(tr.plate_restarts.len(), 1);
+    }
+
+    /// The join (#265): Cogburn's place 4 is the left (Hawk's slot 2), Stout's 3 the bottom (Brutus's
+    /// slot 0), Gonzales's 2 the right (Flint's slot 1); a type with no place in 1-4 doesn't join.
+    #[test]
+    fn a_squad_type_takes_the_slot_of_its_place() {
+        let (tex, squad) = (Player::new(3), Squad(vec![]));
+        let marine = 0xA5A5_0001;
+        assert_eq!(join_slot(4, marine, &tex, &squad), Ok(2));
+        assert_eq!(join_slot(3, marine, &tex, &squad), Ok(0));
+        assert_eq!(join_slot(2, marine, &tex, &squad), Ok(1));
+        assert!(join_slot(1, marine, &tex, &squad).is_err(), "Tex's own place is held by Tex");
+        assert!(join_slot(0, marine, &tex, &squad).is_err());
+        assert!(join_slot(5, marine, &tex, &squad).is_err());
+    }
+
+    /// 0x8d430 refuses a copy while a living member of its type is in the squad, the controlled
+    /// character counted; a dead one is replaced (the demo's join takes the dead one's slot only when
+    /// it's free, which a body in the squad doesn't leave), and a copy of another type isn't refused.
+    #[test]
+    fn a_living_member_of_the_type_refuses_the_join() {
+        let marine = 0xA5A5_0001;
+        let cogburn = || {
+            let mut u = Player::new(2);
+            u.kind = marine;
+            u
+        };
+        let mut tex = Player::new(3);
+        let squad = Squad(vec![cogburn()]);
+        let refused = join_slot(3, marine, &tex, &squad);
+        assert!(refused.as_ref().is_err_and(|e| e.contains("living member")), "{refused:?}");
+        // (the controlled character counts too)
+        tex.kind = marine;
+        assert!(join_slot(3, marine, &tex, &Squad(vec![])).is_err());
+        // (another type is not refused by it)
+        assert_eq!(join_slot(3, 0xA5A5_0002, &Player::new(3), &squad), Ok(0));
+        // (a dead one doesn't refuse; its slot still counts as held)
+        let mut dead = cogburn();
+        dead.dead = true;
+        let refused = join_slot(4, marine, &Player::new(3), &Squad(vec![dead]));
+        assert!(refused.as_ref().is_err_and(|e| e.contains("holds slot 2")), "{refused:?}");
+    }
+
+    /// The demo's own refusal: a slot a member holds (an absent one included) isn't given away, and
+    /// a test map NPC or a level character outside the squad holds none.
+    #[test]
+    fn a_held_slot_is_not_given_away() {
+        let marine = 0xA5A5_0001;
+        let mut hawk = Player::new(2);
+        hawk.absent = true;
+        let squad = Squad(vec![hawk]);
+        let refused = join_slot(4, marine, &Player::new(3), &squad);
+        assert!(refused.as_ref().is_err_and(|e| e.contains("holds slot 2")), "{refused:?}");
+        let mut npc = Player::new(2);
+        npc.npc = Some(testtools::Npc { id: 1, fight: true, face: 0.0, follow: false });
+        assert_eq!(join_slot(4, marine, &Player::new(3), &Squad(vec![npc])), Ok(2));
     }
 }

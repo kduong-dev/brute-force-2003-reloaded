@@ -13,7 +13,11 @@
 //!    FUN_000c8640: h_fac5d6b4 on, h_0d93fbd9 off); let go before, a tap: with the menu closed it
 //!    switches to that member (mode 1: the hand-over, play.rs `squad_control`), with it open it
 //!    toggles. Each action locks its direction out for 0.3 s. A flagged member that may no
-//!    longer be selected (dead) drops out with h_0d93fbd9.
+//!    longer be selected (dead) drops out with h_0d93fbd9. A level character that joined the
+//!    squad (the tutorial's V-squad marines, #265: play_triggers.rs `join_slot`) stands at the
+//!    place of its type (Cogburn left, Stout below, Gonzales right) and a tap switches to it like
+//!    to any member; its hold doesn't select it yet (`may_order`: the orders don't reach it,
+//!    #265's decision, a follow-up ticket).
 //!  - **The menu** (the squad command widget, FUN_000c0040, its update FUN_000c0fb0): it opens
 //!    as soon as a member is flagged (FUN_000c0940 -> FUN_000c10d0), pausing the game (single
 //!    player), with h_1bdc87d1, and fades in over 0.3 s (FUN_000c0cf0); the radar slides to the
@@ -327,8 +331,9 @@ impl SquadMenu {
     /// under way, no list or menu over the game; else nothing is held and a release isn't a
     /// tap), whether the controlled character is dead (then a press does nothing: the demo leaves
     /// the hand-over to the death camera, play_deathcam.rs; the game switches at once, 0xc809c)
-    /// and whether a slot's member may be selected (`may`, FUN_000c8470).
-    fn dpad(&mut self, dir: Option<usize>, dt: f32, live: bool, dead: bool, may: &dyn Fn(usize) -> bool, acts: &mut Vec<Act>) {
+    /// whether a slot's member may be selected (`may`, FUN_000c8470) and whether it may be given
+    /// an order (`order`: `may` less the joined level characters, see `may_order`, #265).
+    fn dpad(&mut self, dir: Option<usize>, dt: f32, live: bool, dead: bool, may: &dyn Fn(usize) -> bool, order: &dyn Fn(usize) -> bool, acts: &mut Vec<Act>) {
         let mut dir = dir.filter(|_| live);
         let mut tap_ok = live;
         if !live {
@@ -357,7 +362,7 @@ impl SquadMenu {
                     self.consumed = true;
                     self.hold = 0.0;
                     if tap_ok {
-                        self.act(h, tap, may, acts);
+                        self.act(h, tap, may, order, acts);
                     }
                 }
                 None => self.consumed = false,
@@ -366,7 +371,7 @@ impl SquadMenu {
                 self.hold += dt;
                 if self.hold >= HOLD {
                     (self.hold, self.held, self.consumed) = (0.0, None, true);
-                    self.act(d, SlotAct::Toggle, may, acts);
+                    self.act(d, SlotAct::Toggle, may, order, acts);
                 }
             }
             // another direction while one was held: the first's tap (0xc8198)
@@ -374,7 +379,7 @@ impl SquadMenu {
                 let h = self.held.take().unwrap_or(0);
                 (self.consumed, self.hold) = (true, 0.0);
                 if tap_ok {
-                    self.act(h, tap, may, acts);
+                    self.act(h, tap, may, order, acts);
                 }
             }
             Some(d) => {
@@ -403,8 +408,9 @@ impl SquadMenu {
     /// FUN_000c8320: a slot's action, unless it's locked out; it locks the slot out for LOCKOUT.
     /// A toggle (FUN_000c8640) of a member that may be selected sets or clears its flag with
     /// h_fac5d6b4 or h_0d93fbd9; a switch to one (FUN_000c8410 -> FUN_000c88c0) starts the
-    /// hand-over and clears every flag.
-    fn act(&mut self, c: usize, what: SlotAct, may: &dyn Fn(usize) -> bool, acts: &mut Vec<Act>) {
+    /// hand-over and clears every flag. A toggle of a member that `order` refuses (a joined level
+    /// character: the orders don't reach it yet, #265) does nothing, no flag and no sound.
+    fn act(&mut self, c: usize, what: SlotAct, may: &dyn Fn(usize) -> bool, order: &dyn Fn(usize) -> bool, acts: &mut Vec<Act>) {
         if self.lockout[c] > 0.0 {
             return;
         }
@@ -414,6 +420,9 @@ impl SquadMenu {
         }
         match what {
             SlotAct::Toggle => {
+                if !order(c) {
+                    return;
+                }
                 self.flags[c] = !self.flags[c];
                 acts.push(Act::Sound(if self.flags[c] { S_ON } else { S_OFF }));
             }
@@ -772,6 +781,16 @@ fn may_select(player: &Player, squad: &Squad, cursor: bool, c: usize) -> bool {
     member(player, squad, c).is_some_and(|u| u.loaded.is_some() && !u.dead && !u.stand_in && !(u.character == player.character && cursor))
 }
 
+/// Whether slot `c`'s member may be given an order (be selected with a hold, or toggled with a tap
+/// while the menu is open): `may_select`, less a level character that joined the squad (`joined`,
+/// the tutorial's marines, #265). The game gives them orders like any member; the demo's order
+/// code (play_orders.rs) works on the squad's own characters and the follower brains, so the
+/// marines stay out of the selection until a follow-up ticket brings them in (#265's decision).
+/// The d-pad still switches to them (`may_select`).
+fn may_order(player: &Player, squad: &Squad, cursor: bool, c: usize) -> bool {
+    may_select(player, squad, cursor, c) && member(player, squad, c).is_some_and(|u| !u.joined)
+}
+
 /// A HUD sound (FUN_000bb220): 2D, at its library entry's volume.
 fn hud_sound(p: &mut Player, game: &Game, id: u32) {
     let volume = game.sounds.params(id).map_or(1.0, |s| s.volume);
@@ -801,16 +820,19 @@ fn squad_menu(time: Res<Time>, input: Res<MenuInput>, mut menu: ResMut<SquadMenu
     } else {
         // the d-pad's read (0xc7f06-0xc7f5a): no hand-over under way (the select widget's +0x68
         // is its +0x70), no script holding the character, and a squad with more members than
-        // humans (0xc7f1b: the squad's count against the mode's vtable +0x7c): an AI member in
-        // the world (none in a deathmatch, nor on the test map's squad of one). (Another menu over
-        // the game, the item list's among them, stops the whole step above.)
+        // humans (0xc7f1b: the squad's record count against the player manager's vtable +0x7c,
+        // 0x8d9f0, the count of player slots whose squad it is): a member that isn't a player's
+        // in the world (none in a deathmatch, nor on the test map's squad of one; on the tutorial
+        // from the moment a marine joins, #265). (Another menu over the game, the item list's
+        // among them, stops the whole step above.)
         let ai_member = squad.0.iter().any(|u| u.in_squad() && !u.absent);
         // (a body parked in a hummer, #554, still gives its squad orders: `blocks_orders`, not its controls' `blocks_input`)
         let live = player.select.is_none() && !script::blocks_orders(&player) && ai_member;
         let dir = read_dir(m.open, &input);
         let cursor = m.cursor;
         let may = |c: usize| may_select(&player, &squad, cursor, c);
-        m.dpad(dir, dt, live, player.dead, &may, &mut acts);
+        let order = |c: usize| may_order(&player, &squad, cursor, c);
+        m.dpad(dir, dt, live, player.dead, &may, &order, &mut acts);
     }
     // the widget (FUN_000c0fb0): its character gone or dead, it closes and the selection empties
     let alive = player.loaded.is_some() && !player.dead && !player.stand_in;
@@ -1302,7 +1324,7 @@ mod tests {
     /// slot 3 (Tex).
     fn step(m: &mut SquadMenu, dir: Option<usize>, dt: f32) -> Vec<Act> {
         let mut acts = vec![];
-        m.dpad(dir, dt, true, false, &|_| true, &mut acts);
+        m.dpad(dir, dt, true, false, &|_| true, &|_| true, &mut acts);
         acts
     }
 
@@ -1387,13 +1409,13 @@ mod tests {
         let not_hawk = |c: usize| c != 2;
         for _ in 0..10 {
             let mut acts = vec![];
-            m.dpad(Some(2), 0.05, true, false, &not_hawk, &mut acts);
+            m.dpad(Some(2), 0.05, true, false, &not_hawk, &not_hawk, &mut acts);
             assert!(acts.is_empty());
         }
         assert!(!m.flags[2]);
         let mut m = SquadMenu { flags: [true, false, false, false], ..default() };
         let mut acts = vec![];
-        m.dpad(None, 0.1, true, false, &|c| c != 0, &mut acts);
+        m.dpad(None, 0.1, true, false, &|c| c != 0, &|c| c != 0, &mut acts);
         assert_eq!(acts, vec![Act::Sound(S_OFF)]);
         assert!(!m.flags[0]);
     }
