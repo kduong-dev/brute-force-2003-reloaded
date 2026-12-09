@@ -1629,8 +1629,9 @@ Not here: a pickup knocked by a turret's ray (characters attacking these turrets
 `src/bin/play_turret_contacts.rs`, with the pair table's muzzle bit (`play_turret_ai.rs`: `Pair::muzzle`, `muzzle_to`,
 `pair_bits`, the table renewed during a player's session too), the turret's sphere (`Turrets::sphere`), the sensor's
 turret contacts and the brains' goal (`play_brain.rs`: `Sensor::turrets`, `Command::allow_combat`, `turret_goal`), the
-squad's goal and watch rows (`play_orders.rs` `think`, `watch`) and the hit's floor (`play_squad_hit.rs`). **An AI
-character, a squad member or an enemy, takes a hostile turret within 50 m whose sight ray is clear as a contact of a
+squad's goal and watch rows (`play_orders.rs` `think`, `watch`), the test map NPCs' goal (`play_goals.rs` `npc_turret`,
+#619) and the hit's floor (`play_squad_hit.rs`). **An AI
+character, a squad member, an enemy or a test map NPC set to fight, takes a hostile turret within 50 m whose sight ray is clear as a contact of a
 kind of its own (5), is allowed to fire, and answers the event it posts, EVT_TURRET, with GOAL_ATTACK_GUARD: it stands,
 turns to the turret and fires at its middle until the turret breaks.** take24 (todo/233-campaign-turrets: Hawk and
 Brutus stop as they cross 50 m from e05's turret and shoot it dead from about 47 m) is the reference. Read from
@@ -1725,7 +1726,8 @@ during a player's session too, where Turrets 6's stood still.
   shows it in the demo.
 
 **Who runs it.** An AI squad member with no brain (`play_orders.rs` `think`, by its mode's personality: Cover Me,
-Fire At Will and Stand Ground answer, Move To doesn't), a following brain unit (before its follow), and a level
+Fire At Will and Stand Ground answer, Move To doesn't), a following brain unit (before its follow), a test map NPC
+set to fight (#619, below) and a level
 character's brain (`play_brain.rs` `turret_goal`: after its throw, its calls, GOAL_HIDE, GOAL_ALERT and the way home,
 which rank above 18.5 or are taken by `alarm::run` with this goal's 18.5 to beat, and over its fight and calm goals).
 A brain whose only enemy is a turret has the goal on its calm path, where the goals pushed over a goal run over it as
@@ -1737,6 +1739,131 @@ starts it again; the start's call for help isn't modelled, below).
 A squad member's dodge asked of it is played first (none in Stand Ground); else it holds its gun up, as the attack
 check raises it before reasons 4 to 11 (0x2509c), but not while its skill holds fire (reason 0 refuses first,
 0x2507a: a stealthed Hawk). The controlled character runs none (its sensor is cleared every frame).
+
+**The test map's NPCs (#619).** A placed NPC (the map editor's, `BF_TEST_NPC`) is a squad slot with `npc` set, so the sense
+step above already ran for it (`update_player` runs `sense` for every squad slot): a hostile turret within 50 m with a clear
+ray was its contact, allow_combat was set and its EVT_TURRET was posted, and nothing answered it. Now
+(`play_goals.rs` `npc_fight`, `npc_turret`, `npc_calm`; `play_orders.rs` `turret_personality`; `NpcMove::Turret`, which
+`play.rs` applies through `testtools::npc_ai`):
+* **One set to fight** (a friend or an enemy) answers with GOAL_ATTACK_GUARD as a level character's brain does, in the
+  brains' order (`play_brain.rs` `think` and `calm`): the fall-back (EVT_TGT_TOO_CLOSE, 20.17), the dodge (20.15) and the
+  hit reactions (20.2) go over it, it (18.5) goes over the attack goal (18), which waits under it and starts again once the
+  turret is gone (`Goals::fight_paused`: its approach is decided afresh). With nothing to fight (it knows no hostile, or none
+  it can use) the goals over it run while it holds a turret (`turret_contacts::holds`) and the goal runs on the calm path.
+  The goal's start gives up the NPC's walk, its approach and its route; the NPC stands, turns to the turret (`Npc::face`),
+  the gun up, and fires at the sphere's centre when the attack check passes, with no miss (the shot is `ai_fire`'s, as a
+  member's). It **knows an enemy by a turret contact with its ray clear**, as a brain does (the contact walk counts a
+  kind-5 entry with its ray bit as it counts a character, FUN_000447b0): a near miss on one that holds only a turret is
+  EVT_SHOT_AT for its goal machine (`brain::attacked`), taken at its next step over the goal, and a turret's bolt on one of
+  its own type (not the squad's four, whose `play_squad_hit.rs` has read it so since #549) is EVT_DAMAGE_LIGHT or _HEAVY, not
+  EVT_DAMAGED_NO_ENEMIES's stun or knock-down (`enemies::knows_an_enemy`). A dummy keeps no enemy.
+* **Its personality** is the one the game's brain would run (`goals::npc_turret_personality`, the same for a standing NPC and
+  for a following one, `orders::turret_personality`): the game runs FOLLOW for a squad type's fresh brain and FREEWILL for any
+  other (FUN_00016ff0). So a **squad type** (the type's flag h_e78efbb2, `player_type`: the 47 types that name a FOLLOW
+  personality, h_169b2725 in each, which has the entry: the squad's four, the marines, McTavish, the friendly colonists and the
+  multiplayer types) answers by its FOLLOW personality, and any other type by its FREEWILL one (the placement's, else the
+  type's `personality-freewill`). **126 of the 128 types have the entry** by that rule. The two that don't are not squad
+  types: m01_a's h_05578f70 and m04_a's h_13ee9801, whose FREEWILL h_0b9ace5e is a root personality with no EVT_TURRET entry;
+  an NPC of one logs "EVT_TURRET about a turret has no entry in personality h_0b9ace5e: no goal" and doesn't answer. The six
+  multiplayer deathmatch types whose FREEWILL personalities (h_066f2bf6, h_115ad7f3, h_145901da) aren't in personality.xml
+  at all (mp_tex, h_048b8580, h_086bd9cc, h_e3a313c1, h_e973af9e, h_e49fda49) are squad types, so they answer by FOLLOW's:
+  `BF_TEST_NPC=...,confed marine,...` takes the first of them (h_048b8580), which answers standing. A Red Hand set to follow
+  logged "no entry in personality h_00000000, mode FOLLOW: no goal" before #619, and answers by its FREEWILL
+  h_f0330ad7 now. The NPC's attack goal and the goals over it (the dodge, the hit reactions) keep its FREEWILL (#336, #405).
+* **A dummy never fires**, at a turret as at anyone (#364's rule, the product owner's choice): the turret pass still makes its
+  contact and posts the event (`BF_TURRET_LOG`), nothing answers it, and a goal it ran as a fighter ends when it is made a
+  dummy (`turret_contacts::let_go`). A following dummy used to attack a hostile turret (`orders::think` took it by the FOLLOW
+  personality, and the dummy flag didn't gate it): it doesn't now. A follower set to fight answers as it did.
+
+Verified (#619; `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, frames looked at: the first build (slot 5) against main's
+cc8d081 exe, then the review's build (slot 3, aebea12) against main's e68eb75 exe and against the first build's logs; on the
+flat floor, `BF_MAP=flat BF_TEST_GOTO=0,20,0,20 BF_TEST_HEALTH=99999 BF_TEST_PLACE="0.3,Human turret
+(e05),4.5,-30,0,0,enemy" BF_TEST_NPC="0.5,hawk,friend,fight,4.5,-6" BF_TEST_NPC_HP=0.6,1,999 BF_BRAIN_LOG=1 BF_TURRET_LOG=1
+BF_SCENERY_LOG=1 BF_GOAL_WATCH=0.5 -- --test`, 300 frames; the turret stands at x 4.5 because the floor's pillar at (0, -18) is
+on the x = 0 line to one at (0, -30)):
+* **A friend set to fight** (the staging above): Hawk takes the turret as a contact at 24.02 m (2.47 s), GOAL_ATTACK_GUARD
+  by his FOLLOW personality h_169b2725 (the squad-type rule; the first build drew it from his FREEWILL h_10b666d9, and its 80
+  event lines are the review's but for that name), the turret takes him as its target at 4.47 s, and he hits it 16 times from
+  4.13 s to its break at 14.00 s (the goal ends at 13.40 s by the NPC's clock); main's exe logs the contact and the post and
+  nothing more (no goal, no hit). Frames (`BF_VIEW_AT=-14,4,-18,-90,-3 BF_NO_HUD=1`, 270 frames): the turret idle at 3 s, firing its green
+  bolts from 5 s, the fireball at 14.33 s, the smoke at 16 s and the wreck at 17.67 s; from close by (`BF_VIEW_AT=8,1.8,-9,130,-3`,
+  150 frames) Hawk stands turned to the turret, the red marks of its bolts on him from 5 s.
+* **An enemy against a friendly turret** (`BF_TEST_PLACE="...,friend"`, `BF_TEST_NPC="0.5,h_12073efa,enemy,fight,4.5,-6"`, 450
+  frames): the Red Hand's attack goal on Tex first (EVT_ENEMY_SEEN, it approaches and stands 26.1 m off); at 7.60 s it takes
+  the turret (24.94 m, its alert state 2 by then): GOAL_ATTACK_GUARD by h_f0330ad7, the rows read `ATTACK_GUARD (a turret,
+  EVT_TURRET) ... target turret h_06aaf5b1 24.9 m` with the attack goal under it; it hits the turret 9 times from 9.60 s and
+  breaks it at 14.00 s, and the attack goal starts again (`attack: stands`, target Squad(3)).
+* **The fall-back over the goal** (the same, Tex running at it with `BF_TEST_GOTO=4.5,40,4.5,-6`, 450 frames): the goal runs
+  from 2.47 s (34.82 m); at 5.13 s Tex is 2.53 m off, within the Red Hand's 3.0 m: EVT_TGT_TOO_CLOSE, ATTACK_FALLBACK (7 m
+  straight back, BACKPEDAL) over it, done at 5.80 s (8.2 m off); the goal's rows come back from 6.53 s, the turret breaks at
+  9.80 s and the attack goal is back (`attack: stands ... target Squad(3) 12.3 m`).
+* **A near miss on the calm path and a bolt on a fighter** (the review's build; `BF_MAP=flat BF_TEST_GOTO=5.5,20,5.5,20
+  BF_CAMERA_PITCH=-0.113 BF_TEST_TRIGGER=3.0-14.0 BF_TEST_HEALTH=99999 BF_TEST_PLACE="0.3,Human turret (e05),4.5,-30,0,0,friend"
+  BF_TEST_NPC="0.5,h_12073efa,enemy,fight,4.5,-6,,270" BF_TEST_NPC_HP=0.6,1,999 BF_BRAIN_LOG=1 BF_TURRET_LOG=1 BF_ENEMY_LOG=1
+  BF_GOAL_WATCH=0.25 BF_VIEW_AT=9,2.0,-1,25,-4 BF_NO_HUD=1 -- --test`, 300 frames): a Red Hand set to fight faces a turret of the
+  squad's side 24 m off, with the player 26 m behind it, out of its view, firing level bolts that pass beside it from 3.0 s (the
+  world's clock), so it knows no character, only the turret. GOAL_ATTACK_GUARD runs from 2.47 s; the near miss at 2.67 s is EVT_SHOT_AT taken over
+  the goal (drawn: NOOP), and the one at 3.07 s draws **GOAL_DODGE (DODGE_LEFT) over its ATTACK_GUARD on a turret**: the rows
+  read `GOAL_DODGE (EVT_SHOT_AT) ... motion DODGE_LEFT`, the Red Hand rolls about 4 m to the left (x 4.45 to 0.5, the frames show
+  the roll), "GOAL_DODGE over: its ATTACK_GUARD on a turret starts again" at 5.00 s and the rows are `ATTACK_GUARD` again from
+  5.80 s. The turret's bolts that hit it from 4.27 s on, three of them while it dodges, all log `damage, record ... of max 999:
+  light` (EVT_DAMAGE_LIGHT, which has no stun), where main's e68eb75 exe, with no goal, logs every one as "no enemy known:
+  EVT_DAMAGED_NO_ENEMIES" and a KNOCKDOWN at 6.73 s; the first build logs the same "light" lines (it aims at the turret) but no
+  EVT_SHOT_AT and no dodge. When the goal ends (10.07 s, the turret broken) a bolt still in flight (10.13 s) is "no enemy
+  known" and knocks it down (10.47 s), as the game's brain would. These times are the NPC's clock (the log's `t=`; the world's is
+  0.6 s ahead: the turret breaks at 10.67 s). Without `BF_VIEW_AT` this staging's Red Hand falls at about 3.6 s and stays down,
+  and its log goes quiet; that happens on main's exe too and has not been looked into, so the view is part of the staging.
+* **e05's own turret** (`BF_MAP=e05 BF_TEST_NO_HOSTILES=1 BF_TEST_HEALTH=99999 BF_TEST_NPC="0.5,hawk,friend,fight,14.19,-68.10,40"`
+  with `BF_TEST_NPC_HP=0.6,1,999`, 450 frames): Hawk takes `h_e6c32f56` at 32.90 m (2.47 s) and destroys it at 12.60 s (the
+  goal ends at 12.00 s; the review's build prints the same lines but for the personality's name). **A `confed marine`** (the
+  first loaded, h_048b8580, FREEWILL h_066f2bf6; the ticket's literal case, `BF_TEST_NPC="0.5,confed marine,friend,fight,4.5,-6"`
+  on the flat staging above, 330 frames) logged "has no entry in personality h_066f2bf6: no goal" and didn't fire in the first
+  build, which drew every standing NPC's goal from its FREEWILL, and main's exe logs the contact and the post and nothing more;
+  with the squad-type rule it takes the contact at 2.47 s and runs GOAL_ATTACK_GUARD by FOLLOW's h_169b2725 ("personality
+  h_169b2725" in its log line), the turret takes it as its target at 4.47 s and it hits the turret from 4.13 s (50 hit points
+  down to 30.46 at 17.00 s). `confed marine@m01_a` took the turret by h_f0330ad7 and broke it at 9.67 s (the same 69 lines in
+  both builds).
+  An enemy Red Hand on the same spot with e05's turret put on the squad's side (`BF_TEST_TURRET_SIDE=1,h_e6c32f56,0`,
+  `BF_TEST_NPC="0.5,h_12073efa,enemy,fight,14.19,-68.10,40"`, 450 frames) takes it at 32.79 m (2.87 s) by h_f0330ad7, its rows
+  `ATTACK_GUARD (a turret, EVT_TURRET) ... facing -118 ... target turret h_e6c32f56 32.8 m` as #540's Red Hand brains' read, and
+  breaks it at 8.67 s.
+* **A dummy** (`hawk,friend,dummy,4.5,-6`, 300 frames): the contact at 2.47 s and the post, the turret takes him as its target at
+  4.47 s, and nothing else of the NPC: no goal, and the turret's hit points stay at 50 (the only "breakable 0" line is its
+  placement's). **A following dummy** (`BF_TEST_GOTO=4.5,-2,4.5,-2`, `hawk,friend,dummy+follow,4.5,-6`): the same, where main's
+  exe has it take GOAL_ATTACK_GUARD ("personality h_169b2725, mode FOLLOW") at 2.47 s and hit the turret from 4.13 s.
+* **A follower set to fight** (`hawk,friend,fight+follow,4.5,-6`, 300 frames): main's exe and this build print the same 117
+  lines and the same 300 frames (the goal by FOLLOW's h_169b2725, the turret destroyed at 13.13 s). A Red Hand set to
+  follow (`h_12073efa,friend,fight+follow`) takes the goal by h_f0330ad7 at 2.47 s and breaks the turret at 9.00 s, where
+  main's exe logs the "no entry in personality h_00000000, mode FOLLOW: no goal". The review's build prints the first build's
+  lines for these two (117 and 92 lines) and for the two dummies (88 and 89): the personality rule changes nothing there.
+* **The 50 m line and the ray** (a Hawk set to fight, the turret at (4.5, -30)): at z 19.45 (49.45 m from its root node to
+  the turret's origin) the contact, the post and the goal at 2.47 s; at z 20.55 (50.55 m) nothing. With the turret at (0, -30)
+  and Hawk at (0, -6) the pillar at (0, -18) cuts the ray ("the turret tests its ray to hawk (NPC 1): blocked 11.68 m along
+  by the terrain") and Hawk takes no contact and no goal.
+* **Regressions** (main's cc8d081 exe against this build, `tools/capture_diff.py frames`): the tutorial
+  (`BF_TEST_GOTO=-15.6,-87.4,-60,-75`, 150 frames), sdm_e34 (`BF_TEST_FIRE=1`, 150), e34 (`BF_TEST_GOTO=-53.56,30.81,-50.69,36.29
+  BF_TEST_FIRE=1`, 120), e05's start (`BF_TEST_FIRE=1`, 150), the hostile turret against the full squad (`BF_TEST_PLACE="0.3,Human
+  turret on its stand,0,-14,180,0,enemy" BF_TEST_GOTO=0,0,0,0 BF_TEST_FULL_SQUAD=1`, 240: Hawk destroys it at 10.53 s, 77
+  lines the same), the squad's take24 staging above (600 frames, 473 lines) and the enemies' (`BF_TEST_TURRET_SIDE=1,h_e6c32f56,0
+  BF_GOAL_WATCH=0.1`, 450 frames, 3780 lines, 143 `ATTACK_GUARD` rows): **0 frames and no log line differ**. The review's
+  build against main's e68eb75 exe: the tutorial, sdm_e34, e34, e05's start, the full squad (240 frames) and the enemies'
+  staging (450) again, **0 frames differ in each** (the take24 staging wasn't run again).
+* `cargo test`: the NPC's goal on its calm path (the goal, a near miss posted by `attacked` from the turret contact alone and
+  taken over the goal, a hit reaction standing it aside, its end), over the attack goal and starting it again, a dummy's hold,
+  a standing NPC's personality by its type (a squad type's FOLLOW with a FREEWILL that has no entry, another type's FREEWILL),
+  the enemy-known rule for a fighter and a dummy, and a follower's personality by its type and its fight flag
+  (`orders::turret_personality`): 932 tests of the demo and 152 of the library pass (920 and 151 on the first build, before
+  main's merge and the review's two tests).
+
+What differs from the game, the NPCs': a squad type's attack goal, dodge and hit reactions come from its FREEWILL
+personality (#336, #405), where the game's brain, running FOLLOW, draws them all from FOLLOW's: only EVT_TURRET's goal takes the
+game's personality; the start's call for help isn't made (as the brains'); the NPC's body turns the demo's
+way (`npc_ai` stops about 11 degrees short of the bearing it aims at, inside the attack check's 34); a non-squad NPC has the
+brains' gun-reach rule, a squad type's is spared it as a member's is; the NPC has no home area and doesn't path to a turret
+(the goal never does). The multiplayer bots (`play_bots.rs`) are `npc_fight` NPCs too and take the goal the same way; none of
+the levels with turrets (Turrets 1's table) is a multiplayer map, so it wasn't run. A following NPC set to fight is near-missed
+while it follows, and may draw a GOAL_DODGE for that old near miss once it is set to stay (the EVT_SHOT_AT post stays: true for
+character contacts since #405, and now for turret contacts too); not fixed here.
 
 **Hooks and logs.** `BF_TEST_TURRET_SIDE=<s>,<turret>,<team>[;...]` gives a turret a team at sim time s, the
 takes' trainer poke of turret+0x1c0 (the turret by its object's name: `h_` and the hash, the hash alone, or a name to

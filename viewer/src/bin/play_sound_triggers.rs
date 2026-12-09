@@ -576,7 +576,7 @@ fn listener(mut tr: ResMut<Triggers>, map: Res<MapLevel>, game: Res<GameData>, p
     if tr.live.is_empty() {
         return;
     }
-    if let Some(at) = cutscenes.camera_at().or_else(turret_control::listener) {
+    if let Some(at) = cutscenes.camera_at().or_else(turret_control::listener).or_else(super::vehicles::listener) {
         tr.sound.listener = Some(at);
         return;
     }

@@ -1232,8 +1232,8 @@ pub(super) fn ground_point(origin: Vec3, dir: Vec3) -> Option<Vec3> {
 }
 
 /// Puts the controlled character on the ground at `to`, facing `yaw` with the camera behind
-/// (a standing start: no fall, no slide). The map editor's selection puts an NPC it moves so too
-/// (play_editor_select.rs, #187).
+/// (a standing start: no fall, no slide). A ride's end sets the body down so (play_vehicles.rs `leave`), and so does the map
+/// editor's selection an NPC it moves (play_editor_select.rs, #187).
 pub(super) fn teleport(player: &mut Player, to: Vec3, yaw: f32) {
     player.position = Vec3::new(to.x, to.y - GROUND, to.z);
     player.prev_xz = Vec2::new(to.x, to.z);

@@ -105,7 +105,8 @@ The game's rule, as the analyst read the brain (`answers.md` Q1, Q2):
   hostile turret it holds as a contact with its ray clear (`brain::knows_enemy`,
   [play/turrets.md](play/turrets.md) "Turrets 8"). **"Knows an enemy" for a test-map NPC** (`damaged`'s `knows`, no level brain
   to carry the game's brain+0x3c4 bit 7): it aims at a hostile this frame (`ai_target`), **or, since #374,
-  it is set to fight and its sensor holds a contact** (`Sensor::known`). The second is for a goal that
+  it is set to fight and its sensor holds a contact** (`Sensor::known`; since #619 a turret contact with its
+  ray clear counts too, as it does for a brain: `enemies::knows_an_enemy`). The second is for a goal that
   holds the aim and fire off while the character still has its enemy in contact: the Supermutant's
   pound (`fallback::Out::Special`: `ai_fire` is given no target), whose own 4 HP of POWERBLADE then posts
   EVT_DAMAGE_LIGHT (the `default` entry never acts in a fight) rather than the dummy's stun or knock-down.

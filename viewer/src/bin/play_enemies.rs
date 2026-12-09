@@ -532,9 +532,9 @@ pub fn drive(u: &mut Player, mt: i64, goal: Option<Vec2>, ready: bool) {
 /// world): the brain's damage message and event, its personality's draw (answers.md Q1; the brain's
 /// handler 0x3dce0, CBT_DAMAGED at 0x3e528 posting EVT_DAMAGED, handled at 0x3e756):
 ///  1. the hit goes on the damage record (FUN_0003dab0), which keeps the last DAMAGE_WINDOW s;
-///  2. a brain that knows an enemy (the demo: an NPC set to fight that aims at a hostile or has one
-///     in contact, or a level character's brain with a contact, play_brain.rs) posts
-///     EVT_DAMAGE_HEAVY when the record's total is over HEAVY_SHARE of the max hit points (the
+///  2. a brain that knows an enemy (the demo: an NPC set to fight that aims at a hostile, has one in contact or
+///     holds a turret with its ray clear, or a level character's brain with a contact, play_brain.rs `knows_enemy`; all in
+///     `knows_an_enemy` below) posts EVT_DAMAGE_HEAVY when the record's total is over HEAVY_SHARE of the max hit points (the
 ///     record emptied), else EVT_DAMAGE_LIGHT; an entry under FIGHT_PRIORITY never acts;
 ///  3. one that knows none (brain+0x3c4 bit 7; the demo's dummies) posts EVT_DAMAGED_NO_ENEMIES,
 ///     whose entry posts EVT_USER2 ("Involuntary response", KNOCKDOWN 1 : STUN 1 at 100), unless the
@@ -586,8 +586,9 @@ pub fn damaged(u: &mut Player, game: &Game, amount: f32, way: Vec3, null_attacke
     // `ai_target` is None): the game's brain knows its enemies from its contacts, not from whether it
     // is shooting this frame, so a hit meanwhile, its own pound's, is EVT_DAMAGE_LIGHT whose entry
     // never acts in a fight, not EVT_DAMAGED_NO_ENEMIES's stun or knock-down. A dummy (not set to
-    // fight) keeps no enemy, #374)
-    let knows = u.ai_target.is_some() || brain::knows_enemy(u) || (u.npc.is_some_and(|n| n.fight) && u.sensor.known() > 0);
+    // fight) keeps no enemy, #374. A turret contact with its ray clear counts as a character does, for the NPC as for
+    // the brain, #619: `knows_an_enemy`)
+    let knows = knows_an_enemy(u);
     let sum: f32 = u.enemy.record.iter().map(|r| r.1).sum();
     let Some(event) = posted_event(knows, null_attacker, sum, u.max_health) else {
         if log {
@@ -636,6 +637,18 @@ pub fn damaged(u: &mut Player, game: &Game, amount: f32, way: Vec3, null_attacke
         return;
     }
     u.enemy.pending = Some((REACTION_DELAY, event, face));
+}
+
+/// Whether `u` knows an enemy as the damage handler reads it (brain+0x3c4 bit 7 clear; `damaged`'s `knows`): a level
+/// character's brain by its contacts (`brain::knows_enemy`: a character, or a turret whose ray bit is set, FUN_000447b0,
+/// #540); a test map NPC, which has no brain to carry the bit, when it aims at a hostile this frame (`ai_target`) or, set to
+/// fight, when its sensor holds a contact (`Sensor::known`, #374) or a turret contact with its ray clear
+/// (`TurretSense::enemy_known`, #619: the NPC that fights a turret is hit by its bolts with no character in contact, and its
+/// bolt is then EVT_DAMAGE_LIGHT or _HEAVY, not EVT_DAMAGED_NO_ENEMIES's stun or knock-down). A dummy keeps no enemy.
+pub fn knows_an_enemy(u: &Player) -> bool {
+    u.ai_target.is_some()
+        || brain::knows_enemy(u)
+        || (u.npc.is_some_and(|n| n.fight) && (u.sensor.known() > 0 || u.sensor.turrets.enemy_known()))
 }
 
 /// What the brain's damage handler posts for a hit that didn't kill (the EVT_DAMAGED case of 0x3dce0, the two

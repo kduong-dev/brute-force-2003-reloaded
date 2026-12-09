@@ -592,7 +592,10 @@ types the levels define, each with the model's thumbnail in the list and the gri
   "team: enemy (hostile to the squad: it fires at it)" or "team: friend (the squad's side: it fires at its
   enemies)". `BF_TEST_PLACE`'s seventh value (`friend`, `enemy`, `neutral` or 0-9) sets it for the turrets put
   down from then on. A hostile turret fires at the squad in play and the squad fires at it; a friendly one at
-  the squad's enemies.
+  the squad's enemies. **The NPCs the NPC tool places answer it too** (#619): one set to fight, a friend or an enemy, takes a
+  turret hostile to its team within 50 m, its ray clear, as its contact and fires at it (EVT_TURRET's GOAL_ATTACK_GUARD, over
+  its attack goal; [play/turrets.md](play/turrets.md), "Turrets 8", "The test map's NPCs"), a friend a hostile turret, an
+  enemy a friendly one; a dummy never fires at one, as at anyone (the semicolon on the NPC under the pointer switches fight and dummy).
 * **In play and back**: F5 plays with the turret in the world (the squad can take it over by holding X within
   2.5 m, looking at it: "Hold [X] to activate Turret."; A leaves, Y reprograms or self-destructs); what play
   does to it stays, F5 back to edit mode with the squad out of the world leaves it standing or, once
@@ -785,7 +788,9 @@ editor, so the keys, the look and the steps are the demo's.
   says why, and an edit does nothing but say so. A placed piece of scenery (its collision has no object number
   for #553's moves, `Arena::place` gives none, and deleting it would leave its triangles in the arena: #622),
   a turret, placed or the level's (its aim, use point and stand: #623), a level's door (its leaves' opening and
-  its sounds, `Doors`) and console or wall panel (its use point, play_usables.rs: #624). A liquid isn't moved
+  its sounds, `Doors`) and console or wall panel (its use point, play_usables.rs: #624). A hummer's prompt (#554) is not
+  one of these: its reach and ring are measured from where the hummer is now, so a hummer the editor moves, turns or deletes
+  takes its prompt with it (`Usables::has` leaves a hummer's usable out; [play/vehicles.md](play/vehicles.md)). A liquid isn't moved
   (#553 moves no liquid's volume: #625), nor an object that broke (it stays where it broke). The placing of a
   piece or a turret isn't a step for that reason (its undo would take it off), and neither is copied or
   duplicated ("Can't copy ...: a placed piece (its collision)", the copy's placing wouldn't be a step either).
@@ -1197,6 +1202,13 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
   * a scene without them is unchanged: against the b6784f7 build (the same source before the change), 0 frames differ in the
     editor with a crate, a barrel and a medkit (60), e05's start with `BF_TEST_FIRE=1` (75), sdm_e34's (75) and a hostile
     plain "Human turret (e05)" against the full squad (150).
+* **NPCs and a placed turret** (#619; `--test` on the flat floor, `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, the placed turret
+  `BF_TEST_PLACE="0.3,Human turret (e05),4.5,-30,0,0,enemy"` and the NPC `BF_TEST_NPC="0.5,hawk,friend,fight,4.5,-6"`, the first
+  build (slot 5) against main's cc8d081 and the review's (slot 3, aebea12) against main's e68eb75): the friend takes the turret
+  at 2.47 s and breaks it at 14.00 s, the multiplayer `confed marine` (a squad type, whose FREEWILL personality has no entry for
+  the event) takes it by its FOLLOW personality, a dummy and a following dummy hold fire (the turret keeps its 50 hit points), an
+  enemy Red Hand set to fight does the same against a friendly turret and dodges a near miss over the goal; the runs, the logs
+  and the regressions (0 frames differ) are in [play/turrets.md](play/turrets.md), "Turrets 8".
 * Not tested in a capture: the keys and the mouse themselves (F5, Shift+F5, the right button's
   look and the cursor put back, the wheel's speed, H, Esc, Backspace's second press, a click on the
   panel): agents run with `BF_BACKGROUND`, whose mouse events are dropped and whose window has no
@@ -1283,6 +1295,11 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     Tex runs into it in play and is held at z -29.36 to -29.38 by body 274 (object 131's blocker); left at its
     place he runs on to -35.20 (object 52); not moved at all he's held at -29.48; deleted he runs through, and
     after the deletion's undo he's held at -29.48 again;
+  * the same hummer after #554 (the hummers' prompt, [play/vehicles.md](play/vehicles.md); `Usables::has` leaves a hummer's usable
+    out, so it isn't refused as "a console or a panel"): `--edit`, `BF_MAP=sdm_e10 BF_EDITOR_EDIT="0.5,select,fv_hummer_0;1.0,moveto,57.6,-31.5"
+    BF_TEST_PLAY=2.0,start BF_TEST_GOTO=57.6,-22,57.6,-40`, 100 frames, main's build (e68eb75) against the merged one: "Moved h_f624d98a (level object 131, h_e48c8f5d):
+    57.60, 16.87, -31.50" in both, and the pictures are the same but for the prompt's text row and its ring on the moved hummer (58 of 100 differ, from the first with Tex in reach, 7,200 to
+    11,600 pixels each, nothing else in the difference images); Tex is at z -29.41 when the ride's log reads him at t 4.0 (`BF_TEST_VEHICLE_ENTER=4.0`; #187's own run read -29.36 to -29.38: the two builds' pictures are the same, so it is the same stop). Deleted, no prompt; undone, the prompt again;
   * e34 (`BF_EDITOR_EDIT="0.5,select,h_09da26aa;0.6,look;0.9,move,1,0;1.5,select,h_e7fb17bb;1.6,look;
     1.9,move,1,0;2.5,select,h_f5123ace;2.6,look;3.0,move,0,1.5;3.5,turn,90;4.0,delete;4.5,undo"`): the console
     h_09da26aa (level object 448, selected by its name) and the door (65: `select` by a hash takes a name, else

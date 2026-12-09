@@ -554,7 +554,7 @@ fn drive(mut commands: Commands, time: Res<Time>, turrets: Res<Turrets>, setting
     }
     // 2. the target and the wanted angles (FUN_00229ae0) and 3. the fire request (the slew's, tested
     // here with the hinges as the slew will find them)
-    let units: Vec<&Player> = std::iter::once(&*player).chain(squad.0.iter()).filter(|u| !u.absent && !u.stand_in).collect();
+    let units: Vec<&Player> = std::iter::once(&*player).chain(squad.0.iter()).filter(|u| !u.absent && !u.stand_in && !super::vehicles::parks(u)).collect();
     // (the pair table's insert count, +0x1c: raised by each insert of the frame, all turrets', and zeroed
     // at the top of each pass, here)
     let mut inserts = 0u32;
@@ -656,7 +656,7 @@ fn aim_fire(time: Res<Time>, turrets: Res<Turrets>, settings: Res<AiSettings>, g
         return;
     }
     let now = player.sim_time;
-    let units: Vec<&Player> = std::iter::once(&*player).chain(squad.0.iter()).filter(|u| !u.absent && !u.stand_in).collect();
+    let units: Vec<&Player> = std::iter::once(&*player).chain(squad.0.iter()).filter(|u| !u.absent && !u.stand_in && !super::vehicles::parks(u)).collect();
     for (t, hinges, tr, aim, mut ai) in &mut list {
         if !t.alive || turret_control::gone(t) {
             continue;
