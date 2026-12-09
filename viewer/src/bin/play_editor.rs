@@ -146,6 +146,8 @@ pub fn open_from_menu(commands: &mut Commands, mode: &mut NextState<EditorMode>)
 /// play as they do without it.
 fn leave_for_menu(mut commands: Commands, mode: Res<State<EditorMode>>, mut next: ResMut<NextState<EditorMode>>, from_menu: Option<Res<FromMenu>>,
                   test: Option<Res<TestMap>>, mut console: ResMut<super::mission::Console>) {
+    // (the editor session ends: the squad's invincibility switch with it, #618)
+    super::invincible::end_session();
     if test.is_some() {
         // a level-over's banner (play_mission.rs `editor_flow`, #616) doesn't show over the front end
         console.clear();

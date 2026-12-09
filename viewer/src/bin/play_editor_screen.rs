@@ -266,7 +266,7 @@ const PAD: f32 = 8.0;
 const TOOLBAR_H: f32 = 30.0;
 const ENTRY_PAD: f32 = 10.0;
 /// The least room each side of an entry's word (px), where the window is too narrow for ENTRY_PAD
-/// (the 640 px minimum with the registry's nine tools: 8 px; the demo's).
+/// (the 640 px minimum with the registry's nine tools: 7 px; the demo's).
 const MIN_ENTRY_PAD: f32 = 4.0;
 /// The room the toolbar's middle keeps (px) before the Invincible button is left off the bar (#618):
 /// the placed-things summary "0 placed: 0 scenery, 0 objects, 0 NPCs" is 250 px in BODY12, and the
@@ -560,7 +560,7 @@ fn button_cells(wide: &[bool]) -> (Vec<(usize, usize, usize)>, usize) {
 /// word in BODY12 and `pad` a side (ENTRY_PAD, less where the bar without Invincible wouldn't fit the
 /// window: down to MIN_ENTRY_PAD, so the 640 px minimum shows every tool with the registry's nine,
 /// #187's select tool included); Invincible, Play and Help end at the right margin. Invincible
-/// is left off (a zero-width box at the right margin, which nothing hits or draws) when the middle
+/// is left off (a zero-width box at Play's left edge, which nothing hits or draws) when the middle
 /// would be under `MIDDLE_MIN` with it: with the three at the right the tools' bar needs over 740 px
 /// at 10 px of padding (#618's review: at the 640 px minimum its box covered Level and Gallery), and
 /// the summary wants room too. `wide`: the open tool's option buttons, whether each takes a whole row (`wide`).
@@ -1155,11 +1155,6 @@ pub(super) struct EditorScreen {
 #[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct ScreenView;
 
-/// The screen's input system (`screen_input`), for what reads the hooks its clicks push, after it
-/// (play_invincible.rs's toolbar button, #618).
-#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
-pub(super) struct ScreenInput;
-
 /// The screen's systems: its state anew with each map; the key gate round the frame (in PreUpdate
 /// once bevy_input has read the keys, while a test session plays; back in Last, always); the input
 /// after the hooks and before the editor reads its own (`edit_input`, and so `before_input`, which
@@ -1171,7 +1166,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(OnEnter(AppState::Playing), start_map.after(setup).run_if(resource_exists::<TestMap>))
         .add_systems(PreUpdate, hide_keys.in_set(InputSystem).after(keyboard_input_system).run_if(super::testtools::active))
         .add_systems(Last, give_back_keys)
-        .add_systems(Update, screen_input.in_set(ScreenInput).after(super::testtools::press_keys).before(super::editor::edit_input).before(super::testtools::before_input)
+        .add_systems(Update, screen_input.after(super::testtools::press_keys).before(super::editor::edit_input).before(super::testtools::before_input)
             .run_if(super::testtools::active))
         .add_systems(Update, screen_view.in_set(ScreenView).after(squad_control).after(super::testtools::show_panel).after(super::editor::edit_view)
             .before(update_hud).run_if(super::testtools::active));

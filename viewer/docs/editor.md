@@ -99,7 +99,7 @@ tools' panels at the right are as before: the screen is edit mode's.
   Invincible is left off the bar where the middle would have under 260 px with it (`MIDDLE_MIN`: a
   window under about 1,090 px wide, the 640 px minimum included, where its box would otherwise cover
   Level and Gallery; #618's review): F6 and the help line still work. Where even the bar without it doesn't fit (the 640 px minimum, with #187's select tool the ninth),
-  the room each side of a word shrinks from 10 px to 8 (`MIN_ENTRY_PAD`, 4, at the least), so no entry overlaps another. Under it a thin line: the footer bar
+  the room each side of a word shrinks from 10 px to 7 at 640 (`MIN_ENTRY_PAD`, 4, at the least), so no entry overlaps another. Under it a thin line: the footer bar
   h_f6eb1bbb's inked texels (its columns 0-448, rows 4-12) stretched across the window.
 * **The browser** on the left, for the open tool: its name, a search box, how many rows match,
   the list, a note of the tool's state, and its options as buttons. The rows are under their
@@ -201,6 +201,12 @@ about it is from the game's data; the key, the button and the hook are the produ
   killing (a damage plate, an area's tick, a gas cloud's tick) did `health -= amount` by hand; all four now
   call `Player::lose_health`, which asks `invincible::protects`: the one place a hit point is lost. A hit's
   bio build-up (type-3 damage) still counts; with the hit points kept nobody dies of it.
+* **Its schedule**: the key and hook are read by one system in a schedule of its own after `Update` and before
+  `PostUpdate` (`InvincibleUpdate`, as the selection's `SelectUpdate`): a system added to `Update` re-sorted the
+  whole schedule (299 of 318 systems moved, the meshes' draw order with them, 15 of 123 `vis.hash` lines
+  different from main's on e34 with the editor off), and so would one in `OnEnter(Menu)`, so the session's end is
+  a call from `leave_for_menu`. The status line shows a frame after the press. `BF_SCHEDULE_DUMP=1` of this build
+  against main's differs by the new schedule alone.
 * **What it doesn't stop**: a deliberate kill of the squad's own. X on the test map (a character's own
   suicide, [play/test-map.md](play/test-map.md)), `BF_TEST_SUICIDE` and `BF_TEST_DIE` go through
   `invincible::deliberately`, which sets the switch aside for the one hit, so the death, the death camera,
@@ -210,7 +216,7 @@ about it is from the game's data; the key, the button and the hook are the produ
   (`fresh_squad`, made new each time) and the campaign respawn of a test session (#615, play_testsquad.rs
   `respawn`, the same `fresh_squad`) are covered as the squad before them was; nothing is copied over. It
   stays through a level switch (L) and every F5, and **ends with the editor session**: the front end
-  opening (`OnEnter(AppState::Menu)`) switches it off ("squad invincible: off (the editor session ended)" in
+  opening switches it off (`end_session`, called from `leave_for_menu`, so `--edit` and `--test` sessions end it too) ("squad invincible: off (the editor session ended)" in
   `BF_TOOLS_LOG`), and nothing outside a test session can switch it on (the key and the hook are gated on
   `testtools::active`). Out of the editor the flag is never set, and `lose_health` is the old subtraction.
 * **Hook**: `BF_EDITOR_INVINCIBLE=<s>[,on|off][;...]` sets the switch at sim time `s` (the controlled
@@ -1384,7 +1390,14 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     `BF_EDITOR_INVINCIBLE=0,on`, `BF_TEST_SUICIDE=1`, `BF_TEST_DIE=1` and X (`BF_TEST_KEYS="1.0,x"`) each log "hit tex for 115.0 -> 0.0 hp"
     (they kill), and the e34 fall of 100 still reads "-> 115.0 hp";
   * after merging main (#187's select tool, a ninth tool on the bar): the 640 px bar overlapped even without Invincible (Select ran
-    into Play), so the word padding now shrinks to fit (8 px at 640); the narrow-bar test (640 to 1920 px) passes, the crops at 640x480
+    into Play), so the word padding now shrinks to fit (7 px at 640); the narrow-bar test (640 to 1920 px) passes, the crops at 640x480
     and 1280x720 show every entry clear with F6 toggling at both ("squad invincible: on");
+  * the schedule (`BF_MAP=sdm_e34 BF_TEST_GOTO=0,0,0,-20 BF_TEST_FIRE=1 BF_STATE_LOG=1 BF_SCHEDULE_DUMP=1`, 100 frames, main's e68eb75
+    against this build): every schedule's systems are main's, in order, `Update`'s 318 included; the one addition is
+    `InvincibleUpdate` with `switch`; `capture_diff.py state` exits 0 with the 123 lines the same but the entity ids, and `frames`
+    gives 0 of 100 pictures different. (The first merge build had `switch` in `Update` and a `SystemSet` on `screen_input`: 270
+    of `Update`'s positions moved. Both gone.) F6, the button and `BF_EDITOR_INVINCIBLE` toggle as before, the fall on e34 with
+    the switch on reads "-> 115.0 hp", X kills ("115.0 -> 0.0 hp"), and the session's end prints in the EDITOR run and in `--edit`
+    (Backspace twice);
   * `cargo test`: 928 tests in the bin (the new one: the rule, and `lose_health` with the switch off; the toolbar's layout
     test counts the new entry).

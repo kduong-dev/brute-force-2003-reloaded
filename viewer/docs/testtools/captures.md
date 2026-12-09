@@ -232,7 +232,9 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
   (play_editor_select.rs `SelectUpdate`, before `PostUpdate`): its first build's system in `Update`
   changed the meshes' draw order (`vis`, 19 and 30 of 143 lines of two fights with the editor off,
   the pictures the same), and its system in `OnEnter(Playing)` moved 37 of that schedule's 73; its
-  map-start reset is now a call from play_editor.rs `start_map`. `BF_SCHEDULE_DUMP=1` of a build
+  map-start reset is now a call from play_editor.rs `start_map`. So does #618's invincibility switch
+  (play_invincible.rs `InvincibleUpdate`): its system in `Update` moved 299 of 318, and its end-of-session system in
+  `OnEnter(Menu)` is now a call from `leave_for_menu`. `BF_SCHEDULE_DUMP=1` of a build
   against main's, schedule by schedule, shows such a move.
 * **Verified** (this machine, `BF_MUTE=1 BF_BACKGROUND=1`, 1280 x 720, three runs of each, the
   second and third against the first; the numbers are the frames, or menu pictures, that differ

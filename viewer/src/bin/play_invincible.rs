@@ -21,13 +21,16 @@
 //!  - **How long it lasts**: the flag is a process-wide static (as the cutscene bit is, play_script.rs
 //!    `in_cutscene`), so a fresh squad (F5, the campaign respawn of #615: `fresh_squad` makes new
 //!    `Player`s) is covered as the old was, with nothing to carry over. It ends with the editor
-//!    session: the front end opening (`OnEnter(AppState::Menu)`) switches it off, and it's never
-//!    on without a test session (`testtools::active` gates the switches).
+//!    session: the front end opening switches it off (`end_session`, called from play_editor.rs
+//!    `leave_for_menu`, for `--edit` and `--test` sessions too), and it's never on without a test
+//!    session (`testtools::active` gates the switches).
 //!
 //! Test hook: BF_EDITOR_INVINCIBLE=<s>[,on|off] (on the controlled character's clock, which the
 //! stand-in carries on in edit mode): at `s` the switch is set, or flipped with no second word.
 //! `0,on` is invincible from the start. BF_TEST_KEYS=<s>,f6 presses the key.
 
+use bevy::app::MainScheduleOrder;
+use bevy::ecs::schedule::ScheduleLabel;
 use super::*;
 use super::testmap::TestMap;
 use super::testtools::{Hook, Script};
@@ -72,15 +75,26 @@ fn holds(on: bool, u: &Player) -> bool {
     on && u.in_squad()
 }
 
-/// The plugin: the switch's key and hook, and its end with the editor session.
+/// The switch's schedule, run each frame after `Update` and before `PostUpdate` (as the selection's
+/// is, play_editor_select.rs `SelectUpdate`). A system added to `Update` re-sorts its whole graph in
+/// bevy 0.16 (one new node moved 299 of 318 systems and the meshes' draw order with them, #618's
+/// review; docs/testtools/captures.md), so the switch has its own. Its key press and hooks are still
+/// there to read (`just_pressed` holds the whole frame, `Script::now` too); the cost is that it can't
+/// be ordered before `edit_input`: the status line shows a frame later.
+#[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct InvincibleUpdate;
+
+/// The plugin: the switch's key and hook, in `InvincibleUpdate`.
 pub fn plugin(app: &mut App) {
-    app.add_systems(OnEnter(AppState::Menu), end_session)
-        .add_systems(Update, switch.after(super::testtools::press_keys).after(super::editor_screen::ScreenInput)
-            .before(super::editor::edit_input).run_if(super::testtools::active));
+    app.init_schedule(InvincibleUpdate);
+    app.world_mut().resource_mut::<MainScheduleOrder>().insert_before(PostUpdate, InvincibleUpdate);
+    app.add_systems(InvincibleUpdate, switch.run_if(super::testtools::active));
 }
 
 /// The front end opens: the editor session ends, and the switch with it (see the module notes).
-fn end_session() {
+/// Called by play_editor.rs `leave_for_menu`, which runs on entering the menu for every test session
+/// (a system of its own there would reorder `OnEnter(Menu)`'s schedule).
+pub(super) fn end_session() {
     if ON.swap(false, Ordering::Relaxed) && std::env::var("BF_TOOLS_LOG").is_ok() {
         println!("squad invincible: off (the editor session ended)");
     }
