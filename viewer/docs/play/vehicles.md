@@ -376,8 +376,8 @@ The pedals (`pedal`, `engine`, `governor`), with `slope` the pull of the ground'
 * the brake, going forward, brakes at `BRAKE` (7.5 m/s²) times the pedal, plus the pedal's share of the slope's
   pull down a slope (none up one), so a full press slows the hummer at `BRAKE` on any slope its tyres hold and stops
   it on any it climbs; at a stop (under `HOLD_SPEED`, 0.3 m/s) or going backward it pulls backward to
-  `REVERSE_SPEED` (5 m/s) at `REVERSE_LAUNCH` (5 m/s²), but at a stop facing down a slope steeper than reverse
-  climbs (16 degrees at a full press: 18 sin 16 = 5) it holds the hummer instead (reversing, it would only roll on
+  `REVERSE_SPEED` (5 m/s) at `REVERSE_LAUNCH` (8.5 m/s²), but at a stop facing down a slope steeper than reverse
+  climbs (28.2 degrees at a full press: 18 sin 28.2 = 8.5) it holds the hummer instead (reversing, it would only roll on
   down, and the brakes and the pull would take turns at the stop);
 * the throttle going backward brakes the same way, unless it can't climb the slope it is on (its pull at a start,
   `start_pull`, less than the slope's against it: past 30 degrees at a full press): then it pulls, and the hummer
@@ -399,7 +399,7 @@ The pedals (`pedal`, `engine`, `governor`), with `slope` the pull of the ground'
 | `GRIP` | 1.0 x the load | dry ground; the ground's material (logged) isn't used yet |
 | `TOP_SPEED`, `REVERSE_SPEED` | 15 m/s (54 km/h), 5 m/s | the ticket's |
 | `LAUNCH`, `POWER`, `TAPER` | 9 m/s², 32 W/kg, 1 m/s | 0 to 15 m/s in about 4 s (the ticket's); 9 m/s² climbs 30 degrees against 18 m/s² (18 sin 30 = 9) |
-| `REVERSE_LAUNCH` | 5 m/s² | |
+| `REVERSE_LAUNCH` | 8.5 m/s² | a guess (#636): the data has no engine value; 5 (16 degrees) left mp8's `fv_hummer_2` stuck at its ramp's foot, so it climbs 28.2 degrees at a full press (the ticket's about 25 with a margin: 7.8, 25.7 degrees, only crawled up a 25 degree slope at 1 m/s) |
 | `BRAKE` | 7.5 m/s² | 15 m/s to a stop in 2 s and 15 m (the ticket's "about 2 s") |
 | `COAST` | 2.5 m/s² | 15 m/s to a stop in 6 s and 45 m |
 | `HOLD_SPEED` | 0.3 m/s | also the speed under which a left hummer is offered and can be got into again |
@@ -570,6 +570,19 @@ The second round (the review's and the tester's findings) on its own build, the 
   frames: no jump (the tester's anomaly script: no frame moved more than 1.6 times its speed and 3 m/s over), no frame
   with every wheel off, the cans in the bed. `fv_hummer_2` runs down a 16.3 degree ramp (the log's "slope 5.06
   m/s^2") into the wall at its foot, where reverse "holds" (it climbs 16.1 degrees at most) and it stays.
+* **Reverse climbs the ramp** (#636; the first build's `REVERSE_LAUNCH` 5 left it stuck at the wall): the guess is 8.5 m/s²
+  (28.2 degrees at a full press; the data has no engine, torque or gear value to use). mp8's `fv_hummer_2`
+  (`BF_MAP=mp8 BF_TEST_GO_AT=100 BF_TEST_GOTO=0,0,0,0 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_2 BF_TEST_DRIVE="1.5,1,0;5.9,-1,0"
+  BF_VEHICLE_LOG=1`, 240 frames): runs down the 16.3 degree ramp into the wall at 39.5, brakes to a stop at 6.5, reverses
+  back from 6.8 s (-0.65 m/s) to 4.3 m/s, climbs the ramp (y 16.6 to 18.86, x 39.5 to 31.05, 0 jumps and no frame with every
+  wheel off) and stops at 9.6 s at (31.1, 18.76) with its tail over the platform and the cans in the bed,
+  0.22 m under the platform's level, against its 3 body contacts (above: a crest the body's box catches on, the same x with
+  full steer either way; not looked into), where the first build stayed at (39.5, 16.6). The unit test
+  `reverse_climbs_25_degrees` (a full brake backs it up a 25 degree plane at over 3 m/s, holds it facing down a 30 degree one).
+  Forward and standing are untouched: `BF_TEST_DRIVE="1.5,1,0;5.9,0,0"` on the same hummer (150 frames) and e34 standing
+  (60) against main's 4e68e67 build: 0 of 150 and 0 of 60 differ (`tools/capture_diff.py frames`). With reverse from a
+  stop, `"1.5,-1,0;6,1,0"` 180 frames on m08_a 0, m08_b 2, mp8 0 and 2, m03_c 1: no jump (no frame further from the last
+  than 1.6 times the speed over the frame and 0.5 m) and no frame with every wheel off in any.
 * **The 25 placements** (`BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_<n>`, full throttle from 1.5 s, 120 frames each: e10 0;
   e16 0, 5; m03_c 1, 2; m08_a 0, 3, 5, 6, 8, 9, 11, 15; m08_b 0, 2, 3, 5, 6, 13; mp8 0 to 3; sdm_e10 0; sdm_m03 0): no
   jump and no frame with every wheel off in any; cargo in the three above and no other; e16's `fv_hummer_5` refused as
@@ -636,8 +649,8 @@ The second round (the review's and the tester's findings) on its own build, the 
   (the body rides along but doesn't walk; not tried since), so sdm_e10's garage door has to be opened by someone walking
   to it first. A pickup in the bed isn't carried; a broken piece of cargo's remains stay where it broke. Getting out of a
   hummer that is tilted or on its side isn't handled (a follow-up: the exit spots are measured level). Reverse climbs
-  16 degrees at most (`REVERSE_LAUNCH`), so a hummer that ran down a steeper ramp into a wall (mp8's `fv_hummer_2`)
-  can't back up it.
+  28.2 degrees at most (`REVERSE_LAUNCH`, a guess: forward climbs 30), so a hummer that ran down a steeper ramp into
+  a wall can't back up it (mp8's `fv_hummer_2`'s ramp is 16.3 degrees and it can, #636).
 * **Found**: the hummer is drawn dark, nearly black, out in the open: its placement is lit as indoors (its light
   usage), wherever it is; main's build draws a hummer moved out by `BF_TEST_MOVE_OBJECT` the same. A wheel's ray looks
   down only, so a step lower than the body's floor (0.45 m) is climbed with a jolt and the tyre can show through the

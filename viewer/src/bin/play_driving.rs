@@ -123,8 +123,13 @@ const LAUNCH: f32 = 9.0;
 /// The engine's power (W/kg): **invented**, so that 0 to the top speed takes about 4 s (the ticket's): the pull is the
 /// lesser of `LAUNCH` and this over the speed.
 const POWER: f32 = 32.0;
-/// The engine's pull in reverse (m/s^2): **invented**.
-const REVERSE_LAUNCH: f32 = 5.0;
+/// The engine's pull in reverse (m/s^2): **a guess**. The game's data has no engine, torque or gear value for the hummer
+/// (the game drives nothing: vehicles-research/leads.md), so it is raised from the first build's 5 (16 degrees, which left
+/// a hummer that ran down mp8's 16.3 degree ramp into the wall at its foot stuck there for good) to what climbs 28.2
+/// degrees at a full press (18 sin 28.2 = 8.5): the ticket's "about 25" with a margin, so that a 25 degree ramp is climbed
+/// at a usable pace (net 0.9 m/s^2 over the slope's 7.6; 7.8, which climbs 25.7 degrees, only crawled up it at 1 m/s in 6 s)
+/// where forward's `LAUNCH` climbs 30. The `POWER` over the speed still caps the pull past 3.8 m/s.
+const REVERSE_LAUNCH: f32 = 8.5;
 /// Over how much speed under the pedal's top speed (m/s) the pull fades to nothing, so it reaches it and holds it:
 /// **invented**. Past the pedal's speed the engine brakes, faded in over the same to `COAST` and the slope's pull
 /// (`governor`), so a descent with the pedal held stays within this of the pedal's speed.
@@ -342,7 +347,7 @@ enum Pedal {
 ///  - the throttle pulls forward (`engine`), the brake at a stop or going backward pulls backward. A throttle whose pull
 ///    at a start is less than the slope's against it (`start_pull`: past 30 degrees at a full press) pulls, and doesn't
 ///    brake, as the hummer rolls back: it slides back down the slope it can't climb, its pull against it. The brake pedal
-///    at a stop facing down a slope too steep for reverse to climb (16 degrees at a full press) holds the hummer instead
+///    at a stop facing down a slope too steep for reverse to climb (28.2 degrees at a full press) holds the hummer instead
 ///    of reversing (it would only roll on, and the brakes and the pull would take turns at the stop);
 ///  - nothing pressed, the hummer rolls to a stop (`COAST`; past the top speed either way the governor, `governor`) and
 ///    the brakes hold it under `HOLD_SPEED`.
@@ -1523,6 +1528,28 @@ mod tests {
         assert!(k.place().translation.z > 10.0, "{}", k.place().translation);
     }
 
+    /// Backed up a 25 degree slope from a stop, facing down it, the brake at a full press reverses it up it (the guess
+    /// `REVERSE_LAUNCH`), and facing down a 30 degree one it holds it.
+    #[test]
+    fn reverse_climbs_25_degrees() {
+        let a = 25f32.to_radians();
+        let down = Quat::from_rotation_x(a) * Quat::from_rotation_y(std::f32::consts::PI);
+        let mut k = car(Mat4::from_rotation_translation(down, Vec3::new(0.0, 100.0 * a.tan(), -100.0)));
+        let slope = plane(25.0);
+        let start = k.place().translation;
+        run(&mut k, 6.0, Controls { brake: 1.0, driver: true, ..default() }, &slope, |_, _, _| {});
+        let up = k.place().translation;
+        assert!(start.z - up.z > 8.0 && up.y > start.y + 3.0, "{start} -> {up} at {:.2} m/s", k.speed());
+        assert!(k.speed() < -3.0, "{}", k.speed());
+
+        let a = 30f32.to_radians();
+        let down = Quat::from_rotation_x(a) * Quat::from_rotation_y(std::f32::consts::PI);
+        let mut k = car(Mat4::from_rotation_translation(down, Vec3::new(0.0, 100.0 * a.tan(), -100.0)));
+        let start = k.place().translation;
+        run(&mut k, 3.0, Controls { brake: 1.0, driver: true, ..default() }, &plane(30.0), |_, _, _| {});
+        assert!(k.place().translation.distance(start) < 0.05, "{start} -> {}", k.place().translation);
+    }
+
     /// Left on a 20 degree slope with nobody driving, the handbrake holds it, and it rests.
     #[test]
     fn it_holds_on_a_slope() {
@@ -1599,9 +1626,13 @@ mod tests {
         assert!(matches!(pedal(c(0.0, 1.0), 10.0, -down), Pedal::Brake(f) if (f - BRAKE * MASS).abs() < 1.0));
         // (at a stop facing up a slope too steep for reverse to climb back up: the brake pedal holds it, not rolls it back;
         // facing down, reverse pulls it back up as on the flat if it can)
-        let steep = GRAVITY * 20f32.to_radians().sin();
+        let steep = GRAVITY * 30f32.to_radians().sin();
         assert_eq!(pedal(c(0.0, 1.0), 0.0, steep), Pedal::Hold);
         assert!(matches!(pedal(c(0.0, 1.0), 0.0, -0.1 * steep), Pedal::Drive(f) if f < 0.0));
+        // (a 25 degree slope, 16.3 degrees of mp8's ramp and beyond: reverse climbs it, not the hold)
+        for deg in [16.3f32, 25.0] {
+            assert!(matches!(pedal(c(0.0, 1.0), 0.0, GRAVITY * deg.to_radians().sin()), Pedal::Drive(f) if f < 0.0), "{deg}");
+        }
         // (the throttle facing up a slope steeper than it climbs: it pulls, at a stop and rolling back, so the hummer slides
         // back against its pull; rolling back down a slope it climbs, it brakes first)
         let steeper = -GRAVITY * 35f32.to_radians().sin();
