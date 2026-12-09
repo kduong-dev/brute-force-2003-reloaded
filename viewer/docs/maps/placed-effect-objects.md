@@ -9,8 +9,10 @@
     (objecttypes `<effect>`). The world ticks it from the level's start (0x21b7a0), and it made
     its ALE effects as it was set up from its type (0x21a180, FUN_00219fc0): it runs its effect
     type's ALE effects and its light effect where it's placed. A spawn-trigger's template isn't
-    in the world (FUN_000dfe90): only its copies run (the tutorial's lava jet and farcast pads,
-    "Effects the triggers make"). Nothing else starts these: no trigger names the tutorial's
+    in the world (FUN_000dfe90): only its copies run (the tutorial's lava jet and farcast pad,
+    "Effects the triggers make"; a copy with an emitter that never ends stays and runs under
+    these rules, with its light effect: [spawn-triggers.md](../triggers/spawn-triggers.md)
+    "Effect copies that stay", #631). Nothing else starts these: no trigger names the tutorial's
     flies, and their `lifetime` is FLT_MAX.
   * **The object.** Its life is the placement's `lifetime`, else its type's `max-life`: a 0 is
     taken away at the first tick (e01's exp_gasmain, never seen); every other placed life is 90
@@ -22,8 +24,9 @@
   * **Camera-attached types** (h_1e40fd68, the type's flag: the placement's own isn't read,
     0x21c000) are kept at the camera each frame, h_0e528ccb m along its view (FUN_0021a700). The
     levels place eight, all at 0 m: six start with their level (e01's dust storm, m03_a/b/c's,
-    m14_a/b's meteor rain), and m09_b/c's two are spawn-trigger templates the demo doesn't
-    spawn yet. Their particles stay where they're born.
+    m14_a/b's meteor rain), and m09_b/c's two are spawn-trigger templates, whose copies the
+    triggers make and keep at the camera the same way (#631). Their particles stay where
+    they're born.
   * **Taken away** by a destroyer-trigger that names one (play_triggers.rs takes them in with
     its copies: e34's six tutorial pointers, e40's io tablet glow ...), or with the breakable
     object it's attached to (`<parent Type="1">`, FUN_0021a700: e01's barrel fires go when
@@ -83,13 +86,18 @@
     it far too strongly, an orange curtain over the whole view of the tutorial's lava yard that
     take08 doesn't show (100-134 s: the far hills stay clear behind it); the likely cause is the
     faint added sheet taken as linear light (`Source`, #165's blend). They stay out until that's
-    drawn as the console does (`BF_PLACED_FX_VARIANTS=1` runs them anyway).
+    drawn as the console does (`BF_PLACED_FX_VARIANTS=1` runs them anyway). A trigger's copies
+    of them are held out the same way (e13's s-lavalight and s-lavapool, m07_a's shieldgen_27m,
+    slava-cavern-splash: `RUN_AT_USER` in play_triggers.rs, #631), but for the farcast pad's
+    `teleport_base`, whose rates are 0 at user parameter 0, so it runs at the game's 1.
   * **Budget:** the placed effects' particles have their own cap (4000; m01_a keeps ~2000
     alive, the tutorial ~300, e40 ~600, sdm_e34 ~430), so they never crowd out a fight's
     (3000). Both are counted afresh each frame from the particles there: a count kept from frame
     to frame missed a map's end, which takes them all at once, so m01_a loaded a second time
     drew half its torches and a third time none. Frame time (bf_play, 40 s, mean): the tutorial
-    5.5 ms against 5.2 without them, m01_a 5.6 against 5.1, e40 5.3 against 5.1.
+    5.5 ms against 5.2 without them, m01_a 5.6 against 5.1, e40 5.3 against 5.1. The copies
+    triggers keep (#631) count under the placed cap too: e13, which has the most of them, had
+    at most 2175 particles alive at once in 240 frames (main's build 1992), far under it.
   * **Not done:** their sounds (the fires' and torches' loops) and damage areas (e34's exp-oxy),
     a finite life's end and the start over of a type flagged h_0d5e990b (FUN_0021c500: none
     is placed with a life under 90 days), each alchemy entry's own max-life (the slot's +8,

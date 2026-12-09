@@ -25,7 +25,8 @@ character's move (#292); `BF_INSIDE_LOG=1` prints a character in a rock and one 
 `BF_ALE_DUMP=<effect name>` prints each particle that effect makes as it's born (where, how high
 above its effect, its velocity and life: "Placed effect objects", #290);
 `BF_NO_IDLE_FX=1` leaves out the power-ups' effects; `BF_NO_PLACED_FX=1` the level's placed
-effect objects, `BF_PLACED_FX_VARIANTS=1` starts the ones held out, `BF_LEVEL_DUMP=1` lists
+effect objects, `BF_PLACED_FX_VARIANTS=1` starts the ones held out (the held-out effects of a
+spawn-trigger's copy too, #631), `BF_LEVEL_DUMP=1` lists
 them):
 
 **Sections**

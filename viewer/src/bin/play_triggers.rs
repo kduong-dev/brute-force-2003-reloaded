@@ -490,8 +490,10 @@ enum Act {
     /// the mode table FUN_000cdc40 gives them the wrap 0xef2532de, #486)
     Anim { trigger: usize, object: u32, clip: u32, backward: bool, rate: f32, command: i64, looped: bool },
     /// a spawn-trigger's copy of its template at its transform, named `copy`; characters fade
-    /// in over `fade` s (char+0x73c = h_eeae96e7, FUN_00209620 -> FUN_0011bd00)
-    Spawn { trigger: usize, template: u32, copy: u32, at: Mat4, fade: f32 },
+    /// in over `fade` s (char+0x73c = h_eeae96e7, FUN_00209620 -> FUN_0011bd00). `clone`: the copy
+    /// is a clone of the template (FUN_000da730), not the template itself (FUN_000dfd90 at count
+    /// 0, `Triggers::takes_clone`): an effect copy's user parameter is told by it (`copy_user`)
+    Spawn { trigger: usize, template: u32, copy: u32, at: Mat4, fade: f32, clone: bool },
     /// a destroyer's object (FUN_00200d00 -> FUN_00200b70)
     Destroy { trigger: usize, object: u32 },
     /// a warp-trigger's OPERATE (FUN_00200480): its objects to its world point (`warp`), as they
@@ -1219,9 +1221,9 @@ pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Trigge
                         }
                     }
                 }
-                Act::Spawn { trigger, template, copy, at, fade } => {
+                Act::Spawn { trigger, template, copy, at, fade, clone } => {
                     spawn_copy(&mut commands, &mut tr, &mut player, &mut squad, &mut game.0, level, spawns, &mut fx, &mut copies, trigger, template, copy,
-                               at, fade);
+                               at, fade, clone);
                 }
                 Act::Destroy { trigger, object } => {
                     let by = tr.label(tr.live[trigger].t.name);
@@ -1302,6 +1304,41 @@ pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Trigge
     }
 }
 
+/// The ALE effects of a trigger's effect copy that vary with the user parameter and are run at the
+/// copy's own, the game's (FUN_0008f5d0 hands it to each ALE effect an object makes, 0x2abaa0).
+/// The pad's `teleport_base` (#631): its two emitters' rates are 0 at user parameter 0 (the demo
+/// ran every copy there, so the pad made nothing) and 89.1 and 9.4 a second at 1; it's checked
+/// against the half second take12 of #28 shows it (t 347.2-347.7 s, a blue-white dome at the lower
+/// left). The three other effects trigger copies have with variants by it (scan of every level's
+/// spawn-trigger templates, #631) stay at the 0.0 and the finite run they were given before:
+/// e13's `s-lavalight` and `s-lavapool` (h_0d28b28c), m07_a's `shieldgen_27m` (h_10d848d5) and
+/// `slava-cavern-splash` (h_1afe2d36: m02_a, m02_c, m04_a, m07_c). The game runs them at its 1
+/// too; the demo draws such variants far too strongly where it has them placed (ale_fx
+/// `PLACED_VARIANTS`), and none of these has been checked against footage. The same test hook,
+/// BF_PLACED_FX_VARIANTS=1, runs them at the game's here too.
+const RUN_AT_USER: [&str; 1] = ["teleport_base"];
+
+/// A life (s) at or past this is none, for the trigger log's sake (the copy's `AleExpire` takes
+/// the life as it is). The demo's own cut: the levels write an effect object's `lifetime` as
+/// 3.402823e+38, a hair under FLT_MAX as an f32 (e13's and sdm_e13's), and a few effect types'
+/// max-life is 1e+22 to 1e+32 (e40's surf, shrike_merc_drip, shrike_steamvent), which the log
+/// would otherwise print as a life.
+const NO_LIFE: f32 = 1e20;
+
+/// The user parameter an effect copy runs at (the object's +0xbc, which every curve of its ALE
+/// effects is read at: FUN_0008f5d0, FUN_0021c330), told by which copy it is (FUN_000dfd90):
+///  * a clone (FUN_000da730, a template that several spawn-triggers name, or a re-armable one):
+///    the template placement's h_eec9dd8d, which the effect object's copy-from (0x21a5d0) writes
+///    into +0xb8 and +0xbc, unclamped;
+///  * the template itself (a spawn-trigger's last copy, at count 0): its type's h_0c88c46c, which
+///    the set-up from the type gave it (0x21a1fc: FUN_0021c380, clamped to 0..1), the
+///    placement's h_eec9dd8d only landing in +0xb8 (0x21c000), where a restart reads it.
+/// A placement without h_eec9dd8d (none of the 2467 lacks it) gives its type's. Every farcast
+/// pad runs at 1 either way (#631).
+fn copy_user(type_user: f32, placement: Option<f32>, clone: bool) -> f32 {
+    if clone { placement.unwrap_or(type_user) } else { type_user.clamp(0.0, 1.0) }
+}
+
 /// A spawn-trigger's copy in the world (FUN_00209620): its template's kind decides what it is.
 ///  * a squad member's template (`SquadSpawns`): that member, moved to the spawn (the demo has
 ///    the squad in the world from the start: #102's start, see play.rs `player_at_start`); its
@@ -1311,8 +1348,15 @@ pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Trigge
 ///  * any other character placement: a character of its type with the placement's weapons,
 ///    personality and team (as BF_TEST_NPC spawns a placement, #129), set to fight, facing the
 ///    trigger's way;
-///  * an effect object: its effect type's ALE effects at the transform, once each (a looping one
-///    that the game keeps until a destroyer removes it plays its emitters once here);
+///  * an effect object: its effect type's ALE effects at the transform, once each, at the user
+///    parameter the game gives the copy (`copy_user`: the type's, or the template placement's for a
+///    clone). One whose emitters finish (the lava bursts, the farcast flashes, e40's beams) plays
+///    them out and goes. One with an emitter that never does (`Compiled::endless`: the farcast-out
+///    pad, `teleport_base`; a fire, a campfire, a cloud) stays, as the game's object does until its
+///    life ends or a destroyer takes it away (0x21b7a0, FUN_00200b70), with the type's light effect
+///    (the pad's blue lamp), its distance LOD and the placed effects' particle rules
+///    (`load_placed`), #631. An effect whose curves vary with the user parameter keeps the old
+///    user parameter 0 and finite run unless it's in `RUN_AT_USER`;
 ///  * a pickup (an inventory-object or a weapon-object, #278): a copy of it named `copy`, made
 ///    from its hidden model by play_pickup_spawns.rs this frame (`copies`): a power-up where the
 ///    transform puts it, an item on the ground under it, a weapon lying on its side there;
@@ -1324,7 +1368,7 @@ pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Trigge
 #[allow(clippy::too_many_arguments)]
 fn spawn_copy(commands: &mut Commands, tr: &mut Triggers, player: &mut Player, squad: &mut Squad, game: &mut Game, level: &Level, spawns: &SquadSpawns,
               fx: &mut (Option<ResMut<bf_viewer::ale_fx::AleAssets>>, ResMut<Assets<Image>>, ResMut<Assets<StandardMaterial>>),
-              copies: &mut pickup_spawns::PickupCopies, trigger: usize, template: u32, copy: u32, at: Mat4, fade: f32) {
+              copies: &mut pickup_spawns::PickupCopies, trigger: usize, template: u32, copy: u32, at: Mat4, fade: f32, clone: bool) {
     let now = tr.clock;
     let shown = tr.log_clock;
     let by = tr.label(tr.live[trigger].t.name);
@@ -1443,10 +1487,23 @@ fn spawn_copy(commands: &mut Commands, tr: &mut Triggers, player: &mut Player, s
     // creation-time is 0 is made at once, the others as the object's age reaches theirs, one at or
     // past the object's life never; e40's dropship beams `shrike_teleport_beam` at 0 s and
     // `shrike_teleport_grnd` at 0.5 s, type h_016e04ab, #392)
-    let (starts, max_life) = game.effect_type_defs.get(&o.kind).map_or((vec![], f32::MAX), |d| (d.starts.clone(), d.max_life));
+    let def = game.effect_type_defs.get(&o.kind).cloned();
+    let (starts, max_life) = def.as_ref().map_or((vec![], f32::MAX), |d| (d.starts.clone(), d.max_life));
     match (effects, fx.0.as_deref_mut()) {
         (Some(list), Some(ale)) => {
-            let mut made = vec![];
+            let def = def.unwrap_or_default();
+            // its placement among the level's effect objects (a template is one): its life, its
+            // distance in front of the camera, and the user parameter a clone of it runs at
+            let placement = level.effect_objects.iter().find(|p| p.name == template);
+            let user = copy_user(def.user, placement.and_then(|p| p.user), clone);
+            // the object's life (+0xa4: the placement's `lifetime`, else the type's max-life,
+            // 0x21a1ca / 0x21c000): its tick ends it past that (0x21b7a0)
+            let life = placement.and_then(|p| p.lifetime).unwrap_or(max_life);
+            let distance = placement.and_then(|p| p.distance).unwrap_or(def.distance);
+            let variants = std::env::var(bf_viewer::ale_fx::PLACED_VARIANTS).is_ok();
+            // what each ALE effect runs as: (its name hash, its creation-time, compiled, the user
+            // parameter, whether it never ends)
+            let mut plan = vec![];
             for (k, effect) in list.into_iter().enumerate() {
                 let start = starts.get(k).copied().unwrap_or(0.0);
                 if start >= max_life {
@@ -1456,21 +1513,59 @@ fn spawn_copy(commands: &mut Commands, tr: &mut Triggers, player: &mut Player, s
                 // facing: `Compiled::shapes`, `counted`, `facing`), as checked against take08's
                 // lava bursts (#228: the tutorial's only effects made by triggers), which the
                 // demo's half-size quads drew as a string of small blobs
-                if let Some(e) = ale.load_recorded_facing(game, &mut fx.1, &mut fx.2, effect) {
-                    let life = e.duration();
-                    let seed = (point.x * 977.0 + point.z * 131.0) as u32 ^ copy;
-                    let mut run = bf_viewer::ale_fx::AleEffect::once(e, 0.0, seed);
-                    run.active = start <= 0.0;
-                    let mut spawned = commands.spawn((Transform::from_matrix(at), Visibility::default(), run, AleExpire(life + start.max(0.0)),
-                                                      Name::new(format!("trigger effect h_{effect:08x}"))));
-                    if start > 0.0 {
-                        spawned.insert(bf_viewer::ale_fx::StartAfter(start));
-                    }
-                    made.push(spawned.id());
+                let Some(e) = ale.load_recorded_facing(game, &mut fx.1, &mut fx.2, effect) else { continue };
+                // (an effect with variants by the user parameter keeps the 0.0 these copies were always
+                // run at, and the rules and life they were checked with, unless it's in `RUN_AT_USER`)
+                let held = e.varies_with_user() && !variants && !RUN_AT_USER.contains(&e.name.as_str());
+                // one that never ends (the farcast pad, a fire, a campfire, a cloud) is a placed
+                // effect object's kind, and runs as the placed ones do (`load_placed`: the game's
+                // spawn for its emitters' shapes, none of its particles riding on it)
+                let endless = e.endless() && !held;
+                let e = if endless { ale.load_placed(game, &mut fx.1, &mut fx.2, effect).unwrap_or(e) } else { e };
+                plan.push((effect, start, e, if held { 0.0 } else { user }, endless));
+            }
+            // an object that stays has its light effect run with it (the lamp over the pad: ale_fx
+            // `EffectLamps`), as `spawn_placed_effects` runs the placed ones'. The game's object
+            // makes the light-objects its type lists when it's made from its type (0x21a180's tail,
+            // FUN_00219d00 with 0); whether the template taken as a spawn's copy does is open
+            // (code-map/effects-ale.md "Open (#631)"). A finite copy keeps running without one, as
+            // it was checked
+            if def.light != 0 && plan.iter().any(|p| p.4) {
+                if let Some(e) = ale.load_placed(game, &mut fx.1, &mut fx.2, def.light) {
+                    plan.push((def.light, 0.0, e.clone(), user, e.endless()));
                 }
             }
+            let kept = plan.iter().filter(|p| p.4).count();
+            let mut made = vec![];
+            for (effect, start, e, sp, endless) in plan {
+                // (one that never ends goes when its object's life ends, or the destroyer takes the
+                // copy away; any other when its emitters and particles have run)
+                let expire = if endless { life } else { e.duration() + start.max(0.0) };
+                let seed = (point.x * 977.0 + point.z * 131.0) as u32 ^ copy ^ if effect == def.light { 0x9E37_79B9 } else { 0 };
+                let mut run = bf_viewer::ale_fx::AleEffect::once(e, sp, seed);
+                if endless {
+                    // (the distance LOD of the type's bounding sphere, as the placed effects have it)
+                    run = run.with_lod_sphere(def.bounds);
+                }
+                run.active = start <= 0.0;
+                let mut spawned = commands.spawn((Transform::from_matrix(at), Visibility::default(), run, AleExpire(expire),
+                                                  Name::new(format!("trigger effect h_{effect:08x}"))));
+                if start > 0.0 {
+                    spawned.insert(bf_viewer::ale_fx::StartAfter(start));
+                }
+                // (a camera-attached type's object is kept in front of the camera, as the placed ones)
+                if endless && def.camera {
+                    spawned.insert(bf_viewer::ale_fx::FollowCamera(distance));
+                }
+                made.push(spawned.id());
+            }
             if tr.log {
-                println!("t {shown:.2}: {by} spawns {} (effect h_{:08x}: {} ALE effects) at {point:.2}", tr.label(copy), o.kind, made.len());
+                let stays = if kept == 0 { String::new() } else {
+                    format!(", {kept} of them with no end (user parameter {user}): kept until a destroyer takes the copy away{}{}",
+                            if life < NO_LIFE { format!(" or its life of {life} s ends") } else { String::new() },
+                            if def.camera { format!(", kept {distance} m in front of the camera") } else { String::new() })
+                };
+                println!("t {shown:.2}: {by} spawns {} (effect h_{:08x}: {} ALE effects{stays}) at {point:.2}", tr.label(copy), o.kind, made.len());
             }
             tr.effects.entry(copy).or_default().extend(made);
         }
@@ -2005,7 +2100,7 @@ impl Triggers {
         self.copy_of.insert(copy, i);
         let Some(at) = self.live[i].t.transform else { return };
         if self.member_kept(i, member, check, clone) {
-            self.acts.push(Act::Spawn { trigger: i, template, copy, at, fade });
+            self.acts.push(Act::Spawn { trigger: i, template, copy, at, fade, clone });
             self.object_event(copy, Ev::new(sig::SPAWNED, 0));
         } else if self.log {
             println!("t {:.2}: {}: its copy {} ({}) is taken away at once: the session doesn't count it in the squad (FUN_00209900, 0x83ee0)",
@@ -2958,6 +3053,19 @@ mod tests {
         // (an event without a subject binds nothing)
         tr.deliver(0, Ev::new(sig::OPERATED, 0));
         assert_eq!(tr.live[1].t.objects, vec![next]);
+    }
+
+    /// #631: an effect copy's user parameter. The template itself keeps its type's (FUN_0021c380 at
+    /// the set-up, clamped to 0..1), a clone takes the template placement's h_eec9dd8d as it is
+    /// (0x21a5d0), and a placement without one gives its type's.
+    #[test]
+    fn an_effect_copys_user_parameter_is_its_types_or_its_clones_placements() {
+        assert_eq!(copy_user(1.0, Some(0.0), false), 1.0, "the pad's template itself: its type's 1, whatever its placement says");
+        assert_eq!(copy_user(0.0, Some(1.0), false), 0.0, "powerup_spawn's type has 0");
+        assert_eq!(copy_user(1.002869, Some(1.0), false), 1.0, "clamped, as FUN_0021c380 does");
+        assert_eq!(copy_user(1.0, Some(0.3), true), 0.3, "a clone: the placement's");
+        assert_eq!(copy_user(0.0, Some(1.0), true), 1.0, "a clone takes the placement's 1 over its type's 0");
+        assert_eq!(copy_user(1.0, None, true), 1.0, "a placement with none");
     }
 
     /// #392: a spawn-trigger a script moves (e40's `trigger_spawn_enemyone`, attached to the dropship)

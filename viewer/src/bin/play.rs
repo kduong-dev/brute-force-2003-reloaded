@@ -1642,6 +1642,10 @@ mod hud_fade;
 mod fallback;
 #[path = "play_vary.rs"]
 mod vary;
+#[path = "play_idle_vary.rs"]
+mod idle_vary;
+#[path = "play_idle_pick.rs"]
+mod idle_pick;
 #[path = "play_restart.rs"]
 mod restart;
 #[path = "play_squad_hit.rs"]
@@ -2392,6 +2396,9 @@ struct Clips {
     /// per weapon slot (Sc_w1_* holds the first weapon, Sc_w2_* the second): carried and ready
     /// (rp_*, raised and pointing ahead, used while aiming or firing)
     slots: [SlotClips; 2],
+    /// a level enemy's general-idle and cautious-idle MOTIONs' clips, which its idle pick takes while it stands (#620,
+    /// play_idle_pick.rs; `enemies::table_clips`)
+    idle: idle_pick::Clips,
     /// the motion set's special motions, where it has them (Tex's berserk set, Flint's sniper set;
     /// see `SpecialClips`)
     special: Option<SpecialClips>,
@@ -2473,6 +2480,10 @@ struct SlotClips {
     rp: Locomotion,
     stand2crouch: Option<usize>,
     crouch_idle: Option<usize>,
+    /// the crouch MOTION's own script, `crouch_idle`, which a calm enemy plays (the ready timer 0): `crouch_idle` above is the
+    /// ready-script's `rp_crouch_idle` first, the gun held up at the chest (#620: FUN_0011a440's ready bit picks the ready-script only
+    /// while char+0x7dc is not 0, and GOAL_IDLE_VARY's set-ups zero it)
+    crouch_calm: Option<usize>,
     crouch2stand: Option<usize>,
     /// crouch walk forward / back (the motion scripts' cr_walk, cr_back_walk)
     cr_walk: Option<usize>,
@@ -4917,6 +4928,7 @@ fn pick_clips(model: &Character, game: &Game) -> Clips {
             },
             stand2crouch: n("stand2crouch"),
             crouch_idle: n("rp_crouch_idle").or(n("crouch_idle")),
+            crouch_calm: n("crouch_idle"),
             crouch2stand: n("crouch2stand"),
             cr_walk: n("cr_walk"),
             cr_back_walk: n("cr_back_walk"),
@@ -4967,6 +4979,7 @@ fn pick_clips(model: &Character, game: &Game) -> Clips {
         leg4_fall: named("Sc_4leg_w1_jump_fall"),
         leg4_land: named("Sc_4leg_w1_jump_land"),
         slide: named("Sc_w1_slide_idle"),
+        idle: default(),
     }
 }
 
@@ -5593,7 +5606,7 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
     let mut crouch_lift = HashMap::new();
     for set in &clips.slots {
         let sides = set.cr_side.map(|c| (c, true));
-        for (clip, looping) in [(set.stand2crouch, false), (set.crouch2stand, false), (set.crouch_idle, true), (set.cr_walk, true), (set.cr_back_walk, true)].into_iter().chain(sides) {
+        for (clip, looping) in [(set.stand2crouch, false), (set.crouch2stand, false), (set.crouch_idle, true), (set.crouch_calm, true), (set.cr_walk, true), (set.cr_back_walk, true)].into_iter().chain(sides) {
             if let Some(c) = clip {
                 crouch_lift.entry(c).or_insert_with(|| clip_lift(&model, game, c, looping));
             }
@@ -7586,6 +7599,10 @@ fn toggle_weapon(p: &mut Player) -> bool {
 /// living character's controller once an update (FUN_0011caa0 at 0x11dc87).
 fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::GrenadeKit], dt: f32, transforms: &mut Query<&mut Transform>) {
     p.sim_time += dt;
+    // (the character update counts the cautious-idle timer down after the AI update, #620: play_idle_pick.rs)
+    if p.brain.is_some() {
+        idle_pick::tick(p, dt);
+    }
     // (the heading the step starts from, for BF_HEADING_LOG)
     let yaw_was = p.yaw;
     // a special use under way (#145, play_special_use.rs): its frame, and while it runs the input is
@@ -8253,6 +8270,10 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         Gait::Side { left, back } => sides[side_index(left, back)].or(lo.walk),
         Gait::SideRun { left, back } => side_runs[side_index(left, back)].or(set.rp_side_run[side_index(left, back)]).or(if back { lo.run_back } else { lo.run }),
     }.or(lo.idle);
+    // (a level enemy crouched with its gun down, GOAL_IDLE_VARY's PAUSE_CROUCH, plays the crouch MOTION's own script: the ready-script
+    // `rp_crouch_idle` plays only while the ready timer char+0x7dc runs, whose raising `upper_aim` is here, FUN_0011a440; #620. Not a
+    // follower: the Confed marines' squad kneel stays main's `rp_crouch_idle` until there is footage of the game's, `idle_pick::calm_crouch`)
+    let calm_crouch = !upper_aim && idle_pick::calm_crouch(p);
     let (action_clip, once) = match p.action {
         Action::None => (if sliding { slide_clip } else { None }, false),
         Action::Dodge { left } => (if left { c.loco.dodge_left } else { c.loco.dodge_right }, true),
@@ -8266,7 +8287,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             Gait::WalkBack => stance.cr_back_walk.or(stance.cr_walk),
             Gait::Side { left, back } => stance.cr_side[side_index(left, back)].or(stance.cr_walk),
             _ => None,
-        }.or(stance.crouch_idle), false),
+        }.or(if calm_crouch { stance.crouch_calm } else { None }).or(stance.crouch_idle), false),
         Action::Rising => (stance.crouch2stand, true),
         Action::Dive => (stance.dive, true),
     };
@@ -8275,6 +8296,19 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         Some(s) => (Some(s.clip), s.once),
         None => (action_clip, once),
     };
+    // a level enemy that stands (no action, no motion over it) plays its idle MOTION's clip: the default motion's first, then the
+    // pick of general-idle or the look-around cautious-idle at each clip's end (#620, play_idle_pick.rs, FUN_00116ea0); anything
+    // else it does starts the sequence over
+    let mut gait_clip = gait_clip;
+    let mut fresh = false;
+    if idle_pick::applies(p) {
+        if action_clip.is_none() && p.gait == Gait::Idle && special.is_none() {
+            gait_clip = idle_pick::clip(p, l, lo.idle, ready_set, dt).or(gait_clip);
+            fresh = p.enemy.idle.take_fresh();
+        } else {
+            p.enemy.idle.reset();
+        }
+    }
     let Some(want) = action_clip.or(gait_clip) else { return };
 
     // ---- crossfade stack ----
@@ -8287,7 +8321,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         // loops start in phase with the current clip (keeps feet in step), one-shots from 0
         let phase = p.layers.last().map(|x| x.time / l.model.anims[x.clip].duration.max(1e-3)).unwrap_or(0.0);
         let first = p.layers.is_empty();
-        let time = if once || script.is_some() { 0.0 } else { phase * l.model.anims[want].duration };
+        let time = if once || script.is_some() || fresh { 0.0 } else { phase * l.model.anims[want].duration };
         p.layers.push(Layer { clip: want, time, weight: if first { 1.0 } else { 0.0 }, once, rate: 1.0, fade: script.unwrap_or(fade), script: script.is_some(),
                               in_place: script.is_some() });
     } else if let Some(top) = p.layers.last_mut() {

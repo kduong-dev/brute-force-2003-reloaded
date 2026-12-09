@@ -86,12 +86,23 @@ pub const EVT_SQUAD_MATE_FIRING: i64 = 44;
 /// case 0x3e45a-0x3e49b) posts it to the character it has as its target when that's of a squad
 /// type; the follow, guard and moveout personalities grant combat on it too.
 pub const EVT_SQUAD_IMA_TARGET: i64 = 43;
-/// EVT_IDLE_VARY_DATA (63): GOAL_IDLE_VARY's draw of its next pause: IDLE_VARY_DATA_PAUSE (97),
-/// _PAUSE_CAUTIOUS (98), _PAUSE_CROUCH (99), each with its length in a QG_IDLE_TIME quick goal.
+/// EVT_IDLE_VARY_DATA (63): GOAL_IDLE_VARY's draw of its next behaviour (FUN_00027ed0, #620), each with its
+/// length in a QG_IDLE_TIME quick goal. The behaviours are the GOAL_ name table's 97 to 105 (0x3bcbb0, 12-byte
+/// records; the goal id stays 2 while they run): IDLE_VARY_DATA_PAUSE (97), _PAUSE_CAUTIOUS (98), _PAUSE_CROUCH
+/// (99), _WALK_RANDOM (100), _RETURN_HOME (101), _PAUSE_READY (102), _PAUSE_CROUCH_READY (103), _PAUSE_LOOK
+/// (104) and _WALK_LOOK (105). The data lists 97 to 101 (`default`, h_0bb586cf, the guards and the squad's
+/// personalities: 97 to 99; `default` and the hounds' 100 and 101) and the hounds' 104 and 105; no personality
+/// lists 102 or 103. (Goal 106 after them is GOAL_PATH_TOWARD_HOME, the leash's, not a behaviour.)
 pub const EVT_IDLE_VARY_DATA: i64 = 63;
 pub const GOAL_PAUSE: i64 = 97;
 pub const GOAL_PAUSE_CAUTIOUS: i64 = 98;
 pub const GOAL_PAUSE_CROUCH: i64 = 99;
+pub const GOAL_WALK_RANDOM: i64 = 100;
+pub const GOAL_IDLE_RETURN_HOME: i64 = 101;
+pub const GOAL_PAUSE_READY: i64 = 102;
+pub const GOAL_PAUSE_CROUCH_READY: i64 = 103;
+pub const GOAL_PAUSE_LOOK: i64 = 104;
+pub const GOAL_WALK_LOOK: i64 = 105;
 /// The quick goals (FUN_0003a4a0, by the hash in `quick-goal`): h_f0233972 sets allow_combat
 /// (brain+0x464 bit 0) and starts its 10 s timer at brain+0x468 (0x3a744); h_ea874132 sets
 /// allow_cover (bit 1, 0x3a64e); h_ed46a645 gives an idle pause (its `goal`) its length (its

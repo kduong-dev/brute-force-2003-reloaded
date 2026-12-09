@@ -169,8 +169,8 @@ priorities of the events in the brain's personality: e23's hearing trigger (even
 (48 at 13) and not on a footstep (52 at 9), and the tutorial's event156 (49 at 10) on any event at least that important.
 
 **Not done, or a guess:** the look left and right (GUARD's states 0 and 1, never reached: take07-09's state byte reads only 0
-and 2), the cautious idle QG_RESET_CAUTIOUS_IDLE_TIMER starts (char+0x578 = 20 s of the motion set's `cautious-idle`, the idle
-pick 0x116ea0: the demo's enemies stand in their default motion, and the idle pick is the idle variations' work), a missile's
+and 2), (the cautious idle QG_RESET_CAUTIOUS_IDLE_TIMER starts, char+0x578 = 20 s of the motion set's `cautious-idle` through the idle
+pick 0x116ea0, is modelled since #620: [idle-vary.md](idle-vary.md); a brain that hears, with no target, looks around), a missile's
 blast (FUN_0004d490 at 75 m), an AI thrower's grenade, the goals a heard event draws that the demo doesn't run, struck out as
 the draw goes on (GOAL_TURN, 112: h_fee60d0c's answer to 48 and 52, m14's placements; GOAL_FOLLOW_HOLD_BACK, 132: h_e9b4c523's,
 the squad's follow personality's parent; GOAL_PURSUE, 10: the grenade's EVT_USER0, where the fight's pursuit stands in), the

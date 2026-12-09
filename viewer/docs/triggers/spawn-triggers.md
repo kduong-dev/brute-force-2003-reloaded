@@ -71,9 +71,10 @@
   placement's weapons, personality and team (as `BF_TEST_NPC` spawns a placement, #129), with a
   brain from the trigger (its home-point, h_131de144 and `locomotion`: the walk home, the patrol,
   sight and the fight, #227, [brain.md](../brain/README.md)); an effect
-  object plays its effect type's ALE effects once at the transform (the lava bursts, the farcast
-  flashes; the farcast-out pad, which the game keeps until its destroyer, plays its emitters once
-  here), each from its alchemy entry's creation-time and none at or past the type's max-life
+  object plays its effect type's ALE effects at the transform, once (the lava bursts, the farcast
+  flashes) or, with an emitter that never ends, for as long as the game keeps it (the farcast-out
+  pad, a fire, a cloud: "Effect copies that stay" below, #631), each from its alchemy entry's
+  creation-time and none at or past the type's max-life
   (FUN_00219fc0, #392: e40's dropship beam h_016e04ab, `shrike_teleport_beam` at once and
   `shrike_teleport_grnd` 0.5 s later; none of the tutorial's, e34's or e40's openings' copies has a
   later one), with the game's particle rules (`load_recorded_facing`: its shapes, its count once a
@@ -88,6 +89,81 @@
   call is the game object's 0x159b70 (no ray); where its body comes to rest is the demo's. Taking
   a copy removes it and sends PICKUP_OBJECT from it; what comes back is the trigger's next spawn
   ("Subject relays").
+* **Effect copies that stay: the farcast pad (#631).** What the game does: a spawn-trigger's
+  effect copy is an effect object (FUN_000dfd90 makes it: a clone of its template, FUN_000da730,
+  or the template itself at count 0), which the world ticks (0x21b7a0) until its life ends (the
+  placement's `lifetime`, else the type's max-life: FLT_MAX on nearly every type) or a
+  destroyer takes it away (FUN_00200b70). The tick ends it earlier only when every one of its
+  ALE slots has finished, and a slot with an emitter that never finishes never does: the farcast
+  pad's lifespan is 1e13 s, the fires' and clouds' 1e10 s. Its ALE effects run at its user
+  parameter, which the copy's kind tells (`copy_user`): the template itself at its type's
+  h_0c88c46c (the set-up 0x21a1fc, clamped to 0..1), a clone at the template placement's
+  h_eec9dd8d (its copy-from 0x21a5d0; `EffectObject::user`). Every farcast pad runs at 1
+  whichever it is, and its type's light effect runs with it.
+  * **The pad** is the blue dome with lightning that stands where the mission ends (type
+    h_e5e08ce6, the effect `teleport_base` and the light effect `light_teleport_base`; 19 levels
+    have one: e01, e05, e06, e10, e13, e16, e23, e34, e40, m01_b, m02_c, m03_c, m05_a, m05_c,
+    m05_d, m05_y, m08_b, m09_c and the tutorial's at (-57.55, 15.03, 81.94), spawned by
+    `trigger_spawn136` and taken away by `trigger_destroyer472` as Tex steps into
+    `detector_prox110`). Its glow cone makes 89.1 particles a second at user parameter 1 and none at
+    0, its lightning cone 9.4 and none, so the demo, which ran every copy at 0, made nothing:
+    the player couldn't see where to walk. The lamp is a blue one, (0.23, 0.47, 0.77), made by
+    the light effect's newest particle (one every 0.67 s).
+  * **The others that never end** were cut at 3-5 s as well (`Compiled::duration` counts an
+    emitter over 100 s as 3 s): e01's and sdm_e01's big flames, e13's and sdm_e13's ash, smoke
+    and vent steam, m05_a's campfires (with a lamp), e05's and e40's surf, m04_c's and m14's
+    `dwg_` beams, and the Shrike's engines, fog, flies and meteor rain on m09 and m14.
+  * **Now** (`spawn_copy`): an effect with an emitter that never ends (`Compiled::endless`:
+    lifespan over `ENDLESS_LIFESPAN`, 100 s) is made with the placed effects' rules
+    (`load_placed`: [placed-effect-objects.md](../maps/placed-effect-objects.md)) and the
+    distance LOD of the type's bounding sphere, at the copy's user parameter, with the type's
+    light effect, and stays for the object's life (sdm_e01's and e01's flames: the type's
+    300 s) or until a destroyer takes the copy away (`TakenAway`: its particles and its lamp go
+    with it on that frame); a camera-attached type's (m09_b's and m09_c's
+    `smeteor_rain_master`) is kept at the camera as the placed ones are (`FollowCamera`). The
+    trigger log says which: `(effect h_e5e08ce6: 2 ALE effects, 2 of them with no end (user
+    parameter 1): kept until a destroyer takes the copy away)`. An effect that finishes plays
+    out as before (`load_recorded_facing`, user parameter 0, gone when its emitters and
+    particles have run), with no light of its own (the farcast flash's `light_farcast` and the
+    explosions' `light_explosion` stay out, as they were checked).
+  * **Held out:** the effects whose curves vary with the user parameter, except the pad's
+    `teleport_base` (`RUN_AT_USER`), keep the 0 and the finite run: e13's s-lavalight and
+    s-lavapool, m07_a's shieldgen_27m and the slava-cavern-splash of m02_a, m02_c, m04_a and
+    m07_c. The game runs them at 1 too, but the demo draws such variants far too strongly where
+    they're placed ([placed-effect-objects.md](../maps/placed-effect-objects.md), "Held out"),
+    and none has been checked against footage. `BF_PLACED_FX_VARIANTS=1` runs them at the
+    game's here as well.
+  * **Not done:** the type's sounds (no effect copy plays any: the pad's h_fe848a00, which the
+    code map reads the game as playing through FUN_0021abe0 for its sound entry's 0.534 s
+    play-length and a 0.75 s fade, the flash's h_029cd51a, the campfires' loop), a destroyer that ramps an effect out over its
+    duration (FUN_0021c3e0: e01's and e16's `trigger_destroyer_FOUT`, e34's `trigger_destroyer462`
+    take the pad away over 1 s; the demo takes it at once), and the light-objects the pad's type
+    lists (h_09020c30): 0x21a180's tail makes them for an object set up from its type, and
+    whether the template taken as a spawn's copy does is open (shotlist.md A0 asks for the
+    footage). The lamp here is the light effect's alone, as the placed effects' are.
+  * **Checked** (#631, `BF_MUTE=1 BF_BACKGROUND=1`, 15 fps captures against main's build at the
+    branch point, 2227d93): the tutorial with `BF_TRIGGER_FIRE=h_efdf1040,8,1` (the pad's spawn,
+    1 s in) and Tex 12 m off (`BF_TEST_GOTO=-57.5,70,-57.5,82 BF_TEST_GO_AT=999`): the dome and
+    its lightning stand at the pad for the 16 s of the capture, building up over the first 1-2 s, a
+    translucent blue-white dome about 2 m across (main's shows nothing); take12's half second of
+    the pad (#28, 347.2-347.7 s) is the same blue-white dome. The lamp: `BF_LINK_LOG=1
+    BF_LINK_AT=-57.55,81.94` counts one point light near it from 1.7 s on (the first light
+    particle is due 0.67 s after the spawn), strength 0.56. Walking in (`BF_TEST_GOTO=-57.5,70,
+    -57.0,83.8 BF_TEST_GO_AT=3`): the pad goes at 4.40 s as Tex enters the detector, the
+    flash at 9.53 s and the level-over at 13.33 s, and the trigger log of the two builds is the
+    same line for line but the spawn's own (282 of the 300 frames differ: the pad from 1.0 to 4.4
+    s and, after it, 300-1000 pixels of the flies and embers in the sky, whose random draws
+    shift because each particle the pad makes takes a number from the particle sequence, `Seq`;
+    `BF_STATE_LOG`'s `rnd` is the same). e05 (`BF_TRIGGER_FIRE=h_e9bd14ae,8,1`: (19.37, 35.46,
+    -15.10)) and m01_b (`h_15f2787b,10,1`: (30.54, 94.90, 74.65)) show the dome for the 100
+    frames. The others: sdm_e01's four big flames burn on to the end of 160 frames where main's
+    are out at ~6.7 s; m05_a's three campfires (`BF_TRIGGER_FIRE=h_efcd678c,6,0.5`) keep their
+    smoke and a second point light at the fire for the 200 frames; e13 keeps its ash and smoke
+    (240 frames: at most 2175 live particles, main's 1992). No difference from main's
+    build (0 frames of 200 / 150 / 150 / 120) on the tutorial's plain run (its lava bursts at 4,
+    6 and 8 s), sdm_e34, e34 (its flashes at 8.9 s) and m07_a (the held-out shieldgen_27m);
+    main's newest build, 1c3c3ca, matches 2227d93 on the tutorial, sdm_e34 and e34 runs; the
+    sorted `BF_SCHEDULE_DUMP=1` lines are the same (685).
 * **The squad's start (#102).** A squad member (Brutus, Flint, Hawk, Tex) that a spawn-trigger
   spawns starts on the ground under that trigger's transform, named as its copy (`SquadSpawns`,
   play.rs `player_at_start`): the tutorial's Tex at (65.55, 25.25, 74.03), where take03 has him

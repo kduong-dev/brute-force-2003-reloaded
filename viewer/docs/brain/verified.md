@@ -5,6 +5,14 @@
 GOAL_ALERT and the fast pace ramp (#389, #434) are verified on [alert.md](alert.md) ("Verified"): take01's two alerters
 and take06's against their app clocks, the take09 and take08 dashes, and the regressions against main.
 
+GOAL_IDLE_VARY's behaviours and the idle clips that open the muzzle line (#620) are verified on [idle-vary.md](idle-vary.md) ("Verified"):
+e23's 240 s with nobody disturbed (the dwells 21.0, 13.07 and 5.06 s, the walks' arrivals, a RETURN_HOME within 2 m of home drawn again 18
+times, the 60 s lock at 121.33 s), the muzzle heights per pose against #548's reads (hanging 0.65 m, look-around 1.26-1.96, crouched
+0.74 with 1.17 m ahead), take01's spot (the Ugly takes Tex from the crouch, 0.77 m, and from the look-around, 1.60 m; main's never did) and
+e23_vary's (24.33 s), and the regressions against main (the schedule identical; the plate's `_18` at 19.67 s against 19.73 and its pictures
+diverging after the Red Hand patrol's start; the tutorial's and e34's walking enemies at another stride phase; e05's turret stage 0.8 s
+later; the e05 guard h_1a3ca3dd, a `locomotion 1` spawn off its home, standing on its pedestal as on main).
+
 GOAL_HIDE, GOAL_HIDE_SLOPPY and the event 93 (#453) are verified on [hide.md](hide.md) ("Verified"): the ticket's e13 repro,
 the staged posts on e34, and the regressions against main. No footage of the game's hide exists yet.
 
@@ -877,7 +885,7 @@ todo/28-tutorial's takes:
   "own muzzle line clear" bit staying 0 while the pistol hung (about 83 s of such frames). It picked only when an idle variant (GOAL_IDLE_VARY: the look-around, the crouch, the stand-up) lifted
   the muzzle over 1.0 m (1.03-1.50) or put it about 1 m ahead of the feet: 11 of 11 flips of the bit (a correlation, not a controlled test: the cache is rewritten every update, so the muzzle was not forced), the pick in the same 0.1 s sample or 0.1-0.2 s later in 10 of the 11 (take02's 0.94 s later) (run 1 at 0.91 s, runs
   3, 5 and 7 at 1.85-1.87 s from the look-around, run 4 at 9.94 s crouched). At e23_vary's place (Tex 15.3 m north) the game's Ugly took Tex 7 of 7 (take02 and six headless runs; the first picks, 1.35 to 24.84 s, are counted from the unfreeze and each came within 0.1-0.2 s of its flip (take02's 0.94 s later; run 6's about 3.5 s after its last noted flip at 8.35 s); five of the six runs flipped with the gun up or forward, 1.03-1.49 m, and run 6 walked off the ledge, goal 106, and flipped while descending with the muzzle at 0.41-0.81 m, so it is not the same way). Heights read: gun up standing 1.11-1.28 m (1.40-1.46 for 0.3 s after the raise), crouched with the gun down 0.50-0.95 m (median 0.75), the look-around 1.26-1.52 m.
-  So the demo's take01 never-pick **is the game's too, without an idle variant**, and **the missing piece is the idle variants themselves** (the demo's calm Ugly hangs the gun
+  So the demo's take01 never-pick **is the game's too, without an idle variant**, and **the missing piece is the idle variants themselves** (done since #620: [idle-vary.md](idle-vary.md); the demo's calm Ugly hung the gun
   for good where the game's cycles hanging, look-around, crouch and walks: in 164 s of a blinded ledge Ugly the muzzle was over 1.0 m 7.6 % of the time): a follow-up, not a taller carry height.
   The demo's e23_vary, same build, `BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="24,me,-61.0,47.5,0"` (700 frames, 46 s): h_e8008de4 sees Tex at 23.93 s with
   its muzzle at 0.66 m and **never takes him**, on main fff532b too (0.78 m): it does not reach the game's 7 of 7, which needs the variants. What the demo's raised Ugly does (e23's fight stage, `BF_SHOT_LOG`, the shot
