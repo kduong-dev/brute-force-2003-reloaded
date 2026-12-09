@@ -189,7 +189,11 @@ character types, their motion sets' clips and the placements, and exits
 directions; `BF_FEET_LOG=1` prints, every frame, the controlled character's soles (the posed
 model's lowest skinned vertex) and its two foot bones over its ground, whether it moves, and the
 overlays playing with their times (a pickup, a use, a reload, a throw: #293's check of the
-pickup clips' feet). Camera hooks ([camera.md](../camera.md)): `BF_CAMERA_YAW` / `BF_CAMERA_PITCH` set the
+pickup clips' feet); `BF_LIFT_LOG=1` prints, as each character spawns, how high the demo draws its
+pelvis over its soles in the stance's idle (GROUND + `Player::lift_now`) beside the animation data's
+`root-height` for that clip, where the game puts the character's root node over its feet
+(FUN_0023d4f0), and the same two for each crouch clip (its least and most over the clip's length,
+#548: [squad/standing-on-the-floor-and-scopes.md](../squad/standing-on-the-floor-and-scopes.md)). Camera hooks ([camera.md](../camera.md)): `BF_CAMERA_YAW` / `BF_CAMERA_PITCH` set the
 start (with `BF_TEST_GOTO`, `BF_CAMERA_PITCH` holds the pitch throughout, e.g. to fire down at
 something; held to +-60 degrees), `BF_CAMERA_DISTANCE` sets every character's boom,
 `BF_CAMERA_AIM_AT=x,y,z` turns the aim so the crosshair's ray passes through a point (the recipes

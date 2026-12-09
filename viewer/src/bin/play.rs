@@ -5579,6 +5579,30 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
     }
     p.lift_now = lift;
     info!("{label}: soles {lift:.3} m below the floor, raised by that; flesh {flesh}");
+    // test hook: BF_LIFT_LOG=1 (#548) prints, as each character spawns, how high the demo draws its pelvis over its soles in
+    // the stance's idle (GROUND's 1.05 m + the lift) beside the game's own number for the pose, the clip's `root-height`
+    // (FUN_0023d4f0: where the game puts the root node over the feet), and the same two for each crouch clip (`clip_lift`: the
+    // least and the most of its samples; a clip with no root-height of its own says none)
+    if std::env::var("BF_LIFT_LOG").is_ok() {
+        let rows = |clip: usize| {
+            let game_root = model.anims.get(clip).and_then(|a| a.root_height).map_or("none".to_string(), |r| format!("{r:.3}"));
+            let own = crouch_lift.get(&clip).map_or(lift, |t| t.iter().copied().fold(f32::MAX, f32::min));
+            let most = crouch_lift.get(&clip).map_or(lift, |t| t.iter().copied().fold(f32::MIN, f32::max));
+            format!("h_{:08x} root-height {game_root} against the demo's {:.3}..{:.3}", model.anims.get(clip).map_or(0, |a| a.name), -GROUND + own, -GROUND + most)
+        };
+        let mut crouch: Vec<(&str, usize)> = vec![];
+        for set in &clips.slots {
+            for (what, clip) in [("stand2crouch", set.stand2crouch), ("crouch_idle", set.crouch_idle), ("crouch2stand", set.crouch2stand), ("cr_walk", set.cr_walk), ("cr_back_walk", set.cr_back_walk)]
+                .into_iter().chain(set.cr_side.iter().map(|&c| ("cr_side", c)))
+            {
+                if let Some(c) = clip.filter(|c| !crouch.iter().any(|&(_, k)| k == *c)) {
+                    crouch.push((what, c));
+                }
+            }
+        }
+        println!("lift: {label}: stance idle {}; crouch clips: {}", clips.loco.idle.map_or("none".into(), rows),
+                 crouch.iter().map(|&(what, c)| format!("{what} {}", rows(c))).collect::<Vec<_>>().join("; "));
+    }
     // an enemy's personality, stamina refill and shield (play_enemies.rs)
     enemies::spawned(p, ty.as_ref());
     p.name = label;
@@ -8621,9 +8645,12 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
                  world[l.feet[0]].w_axis.y + up, world[l.feet[1]].w_axis.y + up, if moving { " moving" } else { "" }, overlays.concat());
     }
 
-    // (the root's lift, the clips' own, under the grenade's hand and the guns' muzzles in the first-person view, #465: the
-    // body is drawn on it (the joints' root above), and the shots left 0.13 m under the raised gun's muzzle without it.
-    // The third person's leave the root's height alone, as before: their gap is its own follow-up)
+    // (the root's lift, the clips' own, under the grenade's hand in the first-person view: the body is drawn on it (the joints'
+    // root above), and the first-person shots left 0.13 m under the raised muzzle without it (#465, measured on shots, not
+    // throws). `fp_lift` feeds only the throws now. The third person's throws leave the root's height alone, as before: their
+    // gap is a follow-up ticket. The guns' muzzles have the lift in every view since
+    // #548: the shots below leave the muzzle as drawn, where the flash is, and the AI's corridor starts at the same point,
+    // play_reticle.rs `gun_muzzle`)
     let fp_lift = if p.fp_body.is_some() { p.lift_now } else { 0.0 };
     // ---- grenade release: from the throwing hand, 15 degrees above the aim (the release event,
     // FUN_00117660 at 0x117be4; `grenade::throw_velocity`) ----
@@ -8663,7 +8690,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
                       p.second.and_then(|s| l.weapons.get(s.weapon).and_then(|w| w.second_hand.map(|m| (s.weapon, w, m))))];
         for (side, mount) in mounts.into_iter().enumerate() {
             let Some((index, w, (hb, r, t))) = mount else { continue };
-            let root = Transform::from_translation(p.position + Vec3::Y * (p.height + fp_lift)).with_rotation(facing).compute_matrix();
+            let root = Transform::from_translation(p.position + Vec3::Y * (p.height + p.lift_now)).with_rotation(facing).compute_matrix();
             let hand = root * world[hb];
             let barrel = hand.transform_vector3(r * w.fire_dir).normalize();
             let (cam, ray) = aim_ray(p);

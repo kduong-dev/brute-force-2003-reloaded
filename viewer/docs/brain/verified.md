@@ -796,7 +796,7 @@ todo/28-tutorial's takes:
   schedule (FUN_00057890: not modelled, sight-and-contacts.md); and e05's per-frame ATTACK_GUARD draws (CANT_ATTACK 93 and HIDE's retry) are
   main's too (140 starts on h_0135f267 there, 50 on h_eb2d427b here). Not seen in the game: no footage has a contact's lines kept cut (the
   e34 Heavies have none), and the lowered gun's muzzle height is the demo's carry pose: the game's muzzle is the gun as posed too
-  (FUN_00232180, no ready pose), but its height has had no live read (todo/452-reposition-loop/leads.md §A.5). Unit tests:
+  (FUN_00232180, no ready pose), its height has since been read live (#548: the Ugly's calm gun 0.65 m, "#548" below; todo/452-reposition-loop/leads.md §A.5 asked for it). Unit tests:
   `the_pick_takes_a_contact_back_only_with_both_lines_clear`, `the_lost_target_events_follow_the_clocks`, `the_ray_bit_and_its_clocks`.
   `cargo build --bins` clean, `cargo test` 144 in the lib, 880 in the bin. The tester's measures of the same build: the plate's
   `TUTORIAL_terrorist_18` takes Tex 2.6 s later than main (17.20 -> 19.80 s, its first hit 17.4 -> 21.3 s) and e05's turret stage's Red
@@ -825,7 +825,69 @@ todo/28-tutorial's takes:
   sight, 23.93 s, the lowered gun's corridor (0.78 m over its feet) is clear to Tex's head (the hips' blocked) and the Ugly takes him at
   once, as take01's Ugly took him from its lowered gun (the ready timer at 0.00 until the pick, leads §A.3). The sweep's take01 stage
   leaves the Ugly facing as it stood (127 degrees) until `BF_TEST_TURN` at 25.5 s, and its gun, held to the side, has both corridors cut
-  till then (its pick at 25.47 s). So the demo's lowered muzzle isn't too low at take01's spot, and the model's lift (#548) isn't needed
-  there. `e23_vary`'s "never takes Tex" (Tex 15 m north of the ledge Ugly: its corridor reads head and hips blocked at its first sight, 23.93 s, and never changes) is then what the code does with both corridors
+  till then (its pick at 25.47 s). So the demo's lowered muzzle wasn't too low at take01's spot, as it stood then (no model lift), and the
+  model's lift wasn't needed there; #548 gave the muzzle the lift, which lowers an Ugly's by 0.117 m and cuts this corridor (the next
+  paragraph). `e23_vary`'s "never takes Tex" (Tex 15 m north of the ledge Ugly: its corridor reads head and hips blocked at its first sight, 23.93 s, and never changes) is then what the code does with both corridors
   cut at every test (no target, so no attack check and no raise); whether the game's lowered gun is cut there too needs the live read
   of leads §A.5. `cargo test` 883 in the bin.
+* **#548, the muzzle's lift** ([sight-and-contacts.md](sight-and-contacts.md) "The muzzle corridor", [../play/first-person.md](../play/first-person.md) "The shots";
+  `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, 15 fps captures, main ef258a4's `bf_play` against this build with the same hooks, `python tools/capture_diff.py frames`
+  on each pair, and the brain logs with the muzzle heights and the route search's microseconds masked; the 20 cases are the recipes of [test-hooks.md](test-hooks.md) and
+  the #547 notes, the tester's own scripts not at hand: the plate's, take01's and e05's turret stage rebuilt from them, the plate reproducing the tester's
+  `TUTORIAL_terrorist_18` at 19.80 s on main). **The change**: the muzzle (`play_reticle.rs` `muzzle`: the AI's and the turret AI's corridor, the brain log, the
+  reticle's lock reach) and the third person's shots' root (play.rs) take the model's root as it is drawn, lift included, as the head point does. The lift is the game's own
+  number ([../squad/standing-on-the-floor-and-scopes.md](../squad/standing-on-the-floor-and-scopes.md): the idle clips' `root-height` against the demo's, `BF_LIFT_LOG=1`),
+  and **it is not always up**: an Ugly's lowered gun is 0.117 m lower (0.78 -> 0.66 m over its feet), a Molotov or Filthy Mutant's 0.11 lower, Hawk's 0.15 lower, a Red
+  Hand's 0.072 higher (1.20 -> 1.27 m; the Heavies' 1.32 -> 1.39), and Tex's shots leave 0.168 m higher (`BF_SHOT_LOG` on sdm_e34: 0.38 -> 0.55 m over his node; the
+  flash and the tracer start 0.17 m higher in the pictures, 104 of 120 differ in them, at a mean of at most 0.24).
+  **The #547 first-pick delays are not the lift's**: the plate's `_2` takes Tex at 17.20 s (17.27 on main) and `_18` at 19.73 (19.80); e05's turret stage: the Red Hand
+  h_f314cb63 sees Squad(0) 48.9 m off at 11.00 s with the line cut at head and hips on both builds (muzzle 1.20 -> 1.27 m) and takes Squad(3) at 14.33 s on both, the gun
+  "still rising", taken as clear; e23's ledge Ugly h_e8008de4 (`e23_vary`) never takes Tex on either (0.78 -> 0.66 m, head and hips cut on both). So 0.07 s of the
+  tester's +2.6 s, none of its +3.3 s, none for the Ugly: what cuts those lines isn't the muzzle's lift.
+  **The sweep**: *nothing changes* where nobody sights Tex or fires, tutorial, sdm_e34, e05, e34 (10 to 30 s) and `tut_patrol`: 0 of 30, 30, 18, 18 and 30 pictures differ, the
+  brain lines the same. *Only the shots' origin*: the test map's Ugly (`test_ugly`: the same 51 lines; 21 of 30 pictures, max mean 0.045, its tracers). *The Red Hands* (the
+  plate, 1.08 -> 1.15 m): `tut_plate` 49 of 104 pictures from frame_275 (17.9 s; the fight then runs differently: `_2` dies at 19.00 s where main's did at 19.93, and by
+  frame_365 a tutorial panel is up where main's shows none), `tut_plate_h` (Tex 5000 HP; 46 of 104, max mean 0.94: `_2` 17.53 against 17.60, and `_18`, its walk 0.07 s
+  sooner, first sees Tex at 19.67 s where main's did at 18.20: its pick 20.33 against 18.47), `tut_back` (61 of 104, max mean 0.81: the same picks, `_18`'s corridor lines a
+  frame later, 15.00 s for 14.93). *e34 and e05*: #452's repro (`e34_452`) has the same 13 target posts and 8 give-ups (25.13, 25.13, 25.93, 30.53, 32.87, 37.20, 37.80, 57.33 s
+  on main; 21.27, 25.00, 25.93, 31.87, 37.13, 47.73, 49.07, 55.07 here) and the same first sightings (the Heavies' muzzle 1.32 -> 1.39), 15 of 20 pictures, max mean 2.4; e34's
+  fight (#444's, `e34_fight`) the same 13 posts and 6 switches, 23 of 31 pictures, max mean 2.0; e05's turret stage the same picks (31 -> 32 posts), 4 of 18 pictures, max mean
+  0.23; e05's open ground (`e05_open`, 24 of 30 pictures, max mean 0.35) moves 13 of the 19 first picks both runs have, all earlier (0.07 to 1.86 s), and three brains that pick
+  in main's run don't in this one. *e23's mutants* (their lowered guns 0.11 m lower): `e23_vary` the same picks bar h_e187e355's, 27.93 -> 28.47 s; take06's stage h_e187e355
+  27.73 -> 27.93, h_e880d3c3 sees Tex at 34.27 (34.80), h_14b9e823 at 31.27 where main's never did; the alarm and fight stages the same picks (9 and 10 of 30 pictures, max mean
+  0.35 and 2.3: the shots, the fight stage's first difference a hit on the pelvis for the thigh); the throw stage h_e187e355 27.60 -> 27.80, the rest the same. **take01's
+  places regress** (the next paragraph). **The target churn** (the demo's per-frame pair bits against the game's schedule, FUN_00057890, not modelled: #547): posts after a
+  brain's first, main -> this build, e23's throw stage 34 -> 77 (19 -> 57 under 0.5 s apart; the Molotov h_14b9e823 30 of them, the Ugly h_e187e355 24) and e05's open ground
+  75 -> 144 (25 -> 77); the others the same (e34_452 8 and 8, e34_fight 6 and 6, e05_turret 23 and 24). The count follows the muzzle's height in no steady way: with a
+  throwaway offset on the muzzle (`BF_T548_DY`, reverted) e05's open ground gives 121, 101, 78, 163 and 136 target posts at -0.10, -0.072, -0.03, 0 and +0.03 m (main's 97) and
+  e23's throw stage 91, 95, 75, 84, 75, 54 and 85 at -0.10, -0.072, -0.03, 0, +0.03, +0.06 and +0.117 m (main's 41, and 41, 44 and 44 with Tex's place moved 1 and 2 cm); the
+  third person's shots left lift-less give 84 and 149 posts (against 84 and 163), so it is the AI's muzzle that moves it. The long contacts at 45-50 m flip the nearest-contact
+  pick on a grazing line, whichever height the muzzle has (h_1cf1fadf's two squad contacts, e05: both builds), and any height changes the fight's course and so the count: the
+  known mechanism at another level, not a new one.
+  **take01's places regress** (`BF_TEST_PUT` puts the ledge Ugly h_e8008de4 at (-62.10, 32.28), the live read's place (-62.101, 24.359, 32.279), turned to Tex at heading 185,
+  Tex at (-60.31, 52.36)): at its first sight, 23.93 s, the lowered gun's corridor (0.78 m over its feet) was clear to Tex's head and the Ugly took him at once, as #385's
+  take01 Ugly took him at 2.814 gt with the ready timer at 0.00 before (a look-around keeps it at 0.00 too, so that take's pick need not have been from the hanging gun: see the live read below); with the lift the muzzle is 0.66 m, both corridors are cut, and **it doesn't take Tex** in the 34.7 s run
+  (`take01`); the next Ugly h_eef1a370's first pick 24.73 -> 34.87 s, h_f5f8f2ca's 29.33 -> 29.53; with `BF_TEST_TURN` (`take01_turn`) the same, h_e8008de4's 25.47 -> none.
+  Bisected with the throwaway offset: the corridor clears from a muzzle of about 0.77 m (cut at 0.76, clear at 0.78), and what cuts it is a placed object's collision (a body
+  that isn't terrain) at (-62.29, 24.64, 34.82), 2.49 m ahead of the muzzle at (-62.57, 25.09, 32.38), whose top stands 0.2-0.35 m over the platform's floor, grazed by the
+  line (take01's video has a railing's bars crossing the distant Ugly; whether this body is the railing wasn't checked). **Settled by a live read of the game's muzzle cache**
+  (`todo/548-muzzle-lift/notes.md`: `[weapon+0x22c].y - [char+0x458].y` on the retail ledge Ugly at 10 Hz, thousands of samples over four recordings and 13 headless runs): its
+  calm standing lowered gun is **0.65 m** over its feet (median 0.64-0.66, sway 0.52-0.84), so the lift is right (0.66 m here) and 0.78 m was too high, and **the game's Ugly does
+  not take Tex from that pose either**: #548's own re-recording of take01 (the notes' S1, a different take from #385's, whose Ugly picked at 2.814 gt) never picked in 26 s and 2 of 7 headless runs of the same staging never picked in 15 s, the contact's
+  "own muzzle line clear" bit staying 0 while the pistol hung (about 83 s of such frames). It picked only when an idle variant (GOAL_IDLE_VARY: the look-around, the crouch, the stand-up) lifted
+  the muzzle over 1.0 m (1.03-1.50) or put it about 1 m ahead of the feet: 11 of 11 flips of the bit (a correlation, not a controlled test: the cache is rewritten every update, so the muzzle was not forced), the pick in the same 0.1 s sample or 0.1-0.2 s later in 10 of the 11 (take02's 0.94 s later) (run 1 at 0.91 s, runs
+  3, 5 and 7 at 1.85-1.87 s from the look-around, run 4 at 9.94 s crouched). At e23_vary's place (Tex 15.3 m north) the game's Ugly took Tex 7 of 7 (take02 and six headless runs; the first picks, 1.35 to 24.84 s, are counted from the unfreeze and each came within 0.1-0.2 s of its flip (take02's 0.94 s later; run 6's about 3.5 s after its last noted flip at 8.35 s); five of the six runs flipped with the gun up or forward, 1.03-1.49 m, and run 6 walked off the ledge, goal 106, and flipped while descending with the muzzle at 0.41-0.81 m, so it is not the same way). Heights read: gun up standing 1.11-1.28 m (1.40-1.46 for 0.3 s after the raise), crouched with the gun down 0.50-0.95 m (median 0.75), the look-around 1.26-1.52 m.
+  So the demo's take01 never-pick **is the game's too, without an idle variant**, and **the missing piece is the idle variants themselves** (the demo's calm Ugly hangs the gun
+  for good where the game's cycles hanging, look-around, crouch and walks: in 164 s of a blinded ledge Ugly the muzzle was over 1.0 m 7.6 % of the time): a follow-up, not a taller carry height.
+  The demo's e23_vary, same build, `BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="24,me,-61.0,47.5,0"` (700 frames, 46 s): h_e8008de4 sees Tex at 23.93 s with
+  its muzzle at 0.66 m and **never takes him**, on main fff532b too (0.78 m): it does not reach the game's 7 of 7, which needs the variants. What the demo's raised Ugly does (e23's fight stage, `BF_SHOT_LOG`, the shot
+  origins over the feet, the pelvis being `p.position` 1.05 m up): 1.34-1.49 m standing with the gun up and 0.81-0.84 m in the first two shots, against the game's 1.11-1.28 held and 1.40-1.46 just after the raise: the
+  standing raised pose reads up to 0.2 m high, not tuned here. A Red Hand's 1.27 m and the e34 Heavies' 1.39 m have no read of the game's own, except that the one Shrike Heavy read in the game (e34, spawned, blinded, one run)
+  stood at 0.85-1.09 m (mean 0.93), 0.30-0.54 m under the demo's (mean 0.46): an idle-pose difference to look at when someone reads the real Heavies' placed ones. First-pick delays after this ticket, the cases of its comment, main fff532b against this build
+  (`BF_BRAIN_LOG`, 15 fps captures, `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`): the plate with Tex shooting back (`BF_TEST_AIM_HOSTILE=14`) `TUTORIAL_terrorist_18` 19.80 -> 19.73 s, `_2` 17.27 -> 17.20; the plate with Tex at 5000 HP
+  `_18` 18.47 -> 20.33 s (it first sees Tex 18.20 -> 19.67 s: a fight that runs differently from the first frames the lift changes, as the sweep above has it), `_2` 17.60 -> 17.53; e05's turret stage h_f314cb63 sees Squad(0) at 11.00 s and takes Squad(3) at 14.33 s on both; e23_vary h_e8008de4 no pick on both;
+  take01's stage h_e8008de4 23.93 s -> no pick, h_eef1a370 24.73 -> 34.87, h_f5f8f2ca 29.33 -> 29.53, h_e187e355 34.60 on both. Left as it is: the ticket asks for the game's muzzle,
+  and the head point has had the lift all along (the code map's FUN_00057360 row says so too). Found, not changed: the third person's grenade release still has no lift
+  (`fp_lift`); the aim (`want_aim`, play.rs) still turns the barrel as if the model's root stood where it was before the lift, its lift lower than it is drawn (Tex 0.17 m
+  low, an Ugly 0.12 m high; the shots don't use it, they go from the muzzle to the aim point); the crouch clips' lifts are up to 6 cm above the game's `root-height` (the
+  demo's lowest vertex); Flint's lift isn't read. `cargo build --bins` clean, `cargo test` 151 in the lib (1 ignored), 916 in the bin (the merge of main fff532b).
