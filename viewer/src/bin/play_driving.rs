@@ -56,6 +56,11 @@
 //! Its systems run in the ride's schedule (`VehicleUpdate`, play_vehicles.rs) between the take-over and the view: no
 //! other schedule's order moves (`BF_SCHEDULE_DUMP`, docs/testtools/captures.md).
 //!
+//! **What it gives the sound** (#639, play_vehicle_sound.rs): each frame's strongest impact of the body and of the tyres
+//! (`Knock`: how fast it closed on the ground or wall, where, which world material), and how hard the tyres worked their
+//! grip (`Squeal`), found in the substeps where the speeds are (`Car::substep`, `Car::tyres`) and taken by `Driving::hear`.
+//! It makes no sound itself.
+//!
 //! Test hooks: BF_TEST_DRIVE=<s>,<throttle>,<steer>[;<s>,<throttle>,<steer>...] drives from those sim times on (the
 //! throttle -1..1, below 0 the brake and, at a stop, reverse; the steer -1..1, right positive, as the stick); with it, the
 //! pad (its left stick, its right and left triggers), W / S and A / D drive too. BF_VEHICLE_LOG=1 logs a hummer's first
@@ -113,10 +118,11 @@ const DROP_SPEED: f32 = 3.0;
 /// The tyres' grip: the most force a wheel carries across and along the ground, a share of its load. **Invented**
 /// (dry rubber on dirt or concrete); the ground's material (`Face::material`) isn't used for it yet.
 const GRIP: f32 = 1.0;
-/// The top speed forward (m/s, 54 km/h): **invented**, the ticket's "about 15 m/s".
-const TOP_SPEED: f32 = 15.0;
-/// The top speed in reverse (m/s): **invented**, the ticket's "5 m/s back".
-const REVERSE_SPEED: f32 = 5.0;
+/// The top speed forward (m/s, 54 km/h): **invented**, the ticket's "about 15 m/s". The engine's sound follows it
+/// (play_vehicle_sound.rs).
+pub(super) const TOP_SPEED: f32 = 15.0;
+/// The top speed in reverse (m/s): **invented**, the ticket's "5 m/s back". The engine's sound follows it too.
+pub(super) const REVERSE_SPEED: f32 = 5.0;
 /// The engine's pull at a start (m/s^2, a share of the mass): **invented**, enough to climb a 30 degree slope against the
 /// game's 18 m/s^2 (18 sin 30 = 9).
 const LAUNCH: f32 = 9.0;
@@ -217,6 +223,11 @@ const CARGO_SLACK: f32 = 0.1;
 const HOOK_SLACK: f32 = 1e-3;
 /// The wheels' names for the log, in `Rig::axle`'s order.
 const WHEELS: [&str; 4] = ["FL", "FR", "RL", "RR"];
+/// The slowest (m/s) a body ball or a tyre has to close on what it meets, along its normal, for the sound to be told of it
+/// (`Knock`): **invented**, so a ball resting on a wall, or sliding along it with the solver's small pushes, isn't an impact (a
+/// contact the previous substep held has the speed it left at, `RESTITUTION` of its closing speed or none: well under this).
+/// The game's own threshold, 3 m/s of relative speed (0x16a7f0), is the sound's (play_vehicle_sound.rs `KNOCK_FROM`).
+const IMPACT_MIN: f32 = 1.0;
 
 /// The suspension's spring (N/m, a wheel's): `SPRING_HZ` on a quarter of `MASS`.
 fn spring() -> f32 {
@@ -468,6 +479,60 @@ struct Contact {
     vn0: f32,
     /// how far the substep's solve has moved it out (the friction's limit)
     lambda: f32,
+    /// where the ball meets the face (the world) and the face's world-material id (`Face::material`): what the sound is told
+    at: Vec3,
+    material: u8,
+}
+
+/// An impact the hummer made, for the sound (#639; the demo's own record, `Car::substep`): the body's ball or a wheel closing on
+/// what it met, faster than `IMPACT_MIN`. Each frame keeps the strongest of the body's and of the tyres' (`Car::note`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Knock {
+    /// where it struck (the world): the ball's side toward the face, or the ground under the tyre
+    pub at: Vec3,
+    /// how fast it closed on the surface along its normal (m/s): the `v` of the game's rule (0x16a7f0), which takes the whole
+    /// relative speed's length; the demo takes the part along the normal, so a scrape isn't a knock
+    pub speed: f32,
+    /// what it struck: the world-material id of the face (`Face::material`)
+    pub material: u8,
+    /// whether a tyre came down (the ground) and not the body
+    pub tyre: bool,
+}
+
+/// How hard the tyres worked their grip in a frame, for the sound (#639; the demo's own measures, `Car::tyres`). The tyres here hold
+/// a hard turn and a hard stop inside their grip (nothing slides but a handbrake at speed), so it is these shares of it and not a
+/// slide's speed that tell a tyre is working hard.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct Squeal {
+    /// the turn's: how much of `GRIP` x gravity the hummer's centripetal acceleration (its speed along its front x its turn about
+    /// its up) is, while a wheel is on the ground. Not the tyres' sideways push: that is also what holds the hummer on a side slope
+    /// or over a bump, where nothing squeals.
+    pub side: f32,
+    /// the brakes': the largest share of its grip (`GRIP` x its load) a wheel used along its heading while the brake pedal or the
+    /// handbrake held it (0..1: 1 is a tyre at its limit)
+    pub brake: f32,
+    /// where it is loudest (the world): the ground under the wheel on the outside of the turn, or the one that used the most of
+    /// the brakes' grip
+    pub at: Vec3,
+}
+
+/// What the sound takes from a hummer each frame (`Driving::hear`).
+#[derive(Clone, Debug)]
+pub(super) struct Heard {
+    /// its level object (`Vehicle::object`) and its placement's name (`name_of`, the logs')
+    pub object: u32,
+    pub name: u32,
+    /// its origin (the model's, on the ground between the wheels) and its whole speed (m/s) and speed along its front (backward
+    /// negative)
+    pub origin: Vec3,
+    pub speed: f32,
+    pub forward: f32,
+    /// what the driver pushed the last time it was stepped
+    pub controls: Controls,
+    /// the impacts since the last call: the strongest of the body's and of the tyres' in each frame stepped
+    pub knocks: Vec<Knock>,
+    /// the tyres' work in the last frame stepped
+    pub squeal: Squeal,
 }
 
 /// A hummer as it drives: its layout from the model (scaled by its placement) and its body's state. Made at its first
@@ -519,6 +584,11 @@ pub(super) struct Car {
     skip: Vec<u32>,
     /// what it carries (`board`, `Cargo`)
     cargo: Vec<Cargo>,
+    /// what the sound is to be told (#639): the impacts since the last `Driving::hear`, the tyres' work in the last frame stepped
+    /// and what was pushed then
+    knocks: Vec<Knock>,
+    squeal: Squeal,
+    last: Controls,
 }
 
 /// A placed object a hummer carries (`Car::board`): its level object, its placement in the hummer's frame (the hummer's
@@ -549,7 +619,7 @@ impl Car {
         Car { object: v.object as u32, name: v.name, radius: rig.radius * scale.y, rolling: rig.rolling * scale.y, rig, scale, axle, com, points, lo, hi,
               wheelbase: rear - front, lock: full_lock(front, rear, TURN_CIRCLE), inv_inertia: inertia.recip(), reach, x: at + q * com, q,
               v: Vec3::ZERO, w: Vec3::ZERO, steer: 0.0, wheels, still: 0.0, asleep: false, touching: 0, written: place, skip: vec![v.object as u32],
-              cargo: vec![] }
+              cargo: vec![], knocks: vec![], squeal: Squeal::default(), last: Controls::default() }
     }
 
     /// Its cargo, at its first drive (`drive`): what stands wholly inside the box of its hull (`hull`, in its model's frame)
@@ -636,6 +706,8 @@ impl Car {
     /// A frame of `dt` s with controls `c`, in equal substeps of at most `MAX_STEP`, against `faces` (the world round it, its
     /// own collision left out); then whether it rests (`settle`).
     pub fn advance(&mut self, dt: f32, c: Controls, faces: &[Face]) {
+        self.squeal = Squeal::default();
+        self.last = c;
         let n = ((dt / MAX_STEP) - 1e-3).ceil().max(1.0) as u32;
         let h = dt / n as f32;
         for _ in 0..n {
@@ -666,7 +738,16 @@ impl Car {
         for i in 0..4 {
             let touch = self.wheel_contact(i, faces);
             let wheel = &mut self.wheels[i];
+            let airborne = wheel.touch.is_none();
             wheel.touch = touch;
+            // (a wheel that finds the ground again closes on it at its speed along the ground's normal: a tyre's knock, #639)
+            if let Some(t) = touch.filter(|_| airborne) {
+                let closing = -(self.v + self.w.cross(t.at - self.x)).dot(t.normal);
+                if closing >= IMPACT_MIN {
+                    self.note(Knock { at: t.at, speed: closing, material: t.material, tyre: true });
+                }
+            }
+            let wheel = &mut self.wheels[i];
             wheel.extension = match touch {
                 Some(t) => (rest_length() - t.compression).clamp(0.0, TRAVEL),
                 None => (wheel.extension + DROP_SPEED * h).min(TRAVEL),
@@ -679,7 +760,7 @@ impl Car {
                 self.push(t.at - self.x, t.normal * (t.load * h), &ii);
             }
         }
-        self.tyres(pedal, h, &ii);
+        self.tyres(pedal, c, h, &ii);
         for i in 0..4 {
             match self.wheels[i].touch {
                 // (it rolls with the ground under it: forward is a turn about -x)
@@ -705,6 +786,10 @@ impl Car {
         if contacts.is_empty() {
             return;
         }
+        // (the ball that closes on its face the fastest is the substep's impact, #639)
+        if let Some(c) = contacts.iter().filter(|c| -c.vn0 >= IMPACT_MIN).min_by(|a, b| a.vn0.total_cmp(&b.vn0)) {
+            self.note(Knock { at: c.at, speed: -c.vn0, material: c.material, tyre: false });
+        }
         for _ in 0..ITERATIONS {
             for c in &mut contacts {
                 self.solve_contact(c);
@@ -717,6 +802,15 @@ impl Car {
         self.contact_velocities(&contacts, h);
     }
 
+    /// Keeps `knock` for the sound if it is the strongest of its kind (body or tyre) since the last `Driving::hear`.
+    fn note(&mut self, knock: Knock) {
+        match self.knocks.iter_mut().find(|k| k.tyre == knock.tyre) {
+            Some(k) if k.speed >= knock.speed => {}
+            Some(k) => *k = knock,
+            None => self.knocks.push(knock),
+        }
+    }
+
     /// The tyres' pushes for a substep of `h` s with the pedals at `pedal` (`ii` the inverse inertia in the world's frame): at
     /// each wheel on the ground, across its heading the push that stops it sliding sideways, and along it the pedals' (the
     /// engine's pull shared equally among the wheels on the ground, the brakes' shared by their loads up to what stops the
@@ -726,7 +820,7 @@ impl Car {
     /// the 6.6 its grip holds. Solved as sequential impulses (the wheels one after another, each from the speeds the last
     /// left), `TYRE_ITERATIONS` times over, each wheel's pushes summed and the sum held to its limits, so the four agree: once
     /// over, the wheels pulled against each other and a hummer driven straight drifted 1.5 m sideways in 130 m.
-    fn tyres(&mut self, pedal: Pedal, h: f32, ii: &Mat3) {
+    fn tyres(&mut self, pedal: Pedal, c: Controls, h: f32, ii: &Mat3) {
         let grounded = self.wheels.iter().filter(|w| w.touch.is_some()).count();
         if grounded == 0 {
             return;
@@ -765,6 +859,31 @@ impl Car {
                 let d = want - sum[i];
                 sum[i] = want;
                 self.push(r, across * d.x + along * d.y, ii);
+            }
+        }
+        // the work of the tyres, for the sound (#639): the turn's share of the grip from the hummer's own turn, and along the
+        // heading the share each wheel used while the brake pedal (going forward) or the handbrake held it
+        let up = self.q * Vec3::Y;
+        let turn = self.w.dot(up);
+        let side = (self.speed() * turn).abs() / (GRIP * GRAVITY);
+        let braked = matches!(pedal, Pedal::Hold) || (matches!(pedal, Pedal::Brake(_)) && c.brake > 0.0);
+        let q = &mut self.squeal;
+        if side > q.side {
+            q.side = side;
+            // (the outside of the turn, the front wheel first: a left turn, `turn` over 0, has the right wheels, +x, outside)
+            let outer = if turn > 0.0 { [1, 3, 0, 2] } else { [0, 2, 1, 3] };
+            if let Some(t) = outer.iter().find_map(|&i| self.wheels[i].touch) {
+                q.at = t.at;
+            }
+        }
+        for i in 0..4 {
+            let (Some(t), Some((_, _, _, most, _))) = (self.wheels[i].touch, at[i]) else { continue };
+            let brake = if braked && most > 0.0 { sum[i].y.abs() / most } else { 0.0 };
+            if brake > q.brake {
+                q.brake = brake;
+                if brake >= side {
+                    q.at = t.at;
+                }
             }
         }
     }
@@ -825,7 +944,7 @@ impl Car {
                 let r = at - self.x;
                 let vn0 = way.dot(self.v + self.w.cross(r));
                 let depth = depth.min(((-vn0).max(0.0) + PUSH_SPEED) * h);
-                out.push(Contact { point: p - self.com, n: way, d: way.dot(at) + depth, vn0, lambda: 0.0 });
+                out.push(Contact { point: p - self.com, n: way, d: way.dot(at) + depth, vn0, lambda: 0.0, at: at - way * POINT_RADIUS, material: f.material });
             }
         }
         out
@@ -1021,6 +1140,15 @@ pub(super) struct Driving {
     /// each hummer's level object and the model root its drawn wheels were cut on (`pose_wheels`): kept when its car is
     /// dropped (a fall out of the world, the editor's deletion), so a hummer driven again isn't cut twice
     drawn: Vec<(u32, Entity)>,
+}
+
+impl Driving {
+    /// What the sound hears of each hummer since the last call (#639, play_vehicle_sound.rs): its place and speeds, what was pushed
+    /// at its last step, the impacts (taken: the next call gives only the new ones) and the tyres' work in that step.
+    pub(super) fn hear(&mut self) -> Vec<Heard> {
+        self.cars.iter_mut().map(|c| Heard { object: c.object, name: c.name, origin: c.place().translation, speed: c.v.length(), forward: c.speed(), controls: c.last,
+                                             knocks: std::mem::take(&mut c.knocks), squeal: std::mem::take(&mut c.squeal) }).collect()
+    }
 }
 
 /// Leaving the map (play.rs `end_play`): its hummers' bodies go with it.
@@ -1407,6 +1535,106 @@ mod tests {
     /// Full throttle.
     fn gas(t: f32) -> Controls {
         Controls { throttle: t, driver: true, ..default() }
+    }
+
+    /// The most the tyres' work reads over `seconds` of `c` at 15 fps, once the hummer has gone `from` m/s (`Squeal`): (the turn's
+    /// share of the grip's cornering, the share of its grip a wheel used along its heading under the brakes). What the invented tyre
+    /// noise (play_vehicle_sound.rs `SIDE_FROM`, `BRAKE_FROM`) is set against, measured on flat ground.
+    fn grip_used(k: &mut Car, seconds: f32, c: Controls, from: f32) -> (f32, f32) {
+        let (mut side, mut brake) = (0.0f32, 0.0f32);
+        let dt = 1.0 / 15.0;
+        for _ in 0..(seconds / dt).round() as usize {
+            k.asleep = false;
+            k.advance(dt, c, &flat());
+            if k.v.length() >= from {
+                side = side.max(k.squeal.side);
+                brake = brake.max(k.squeal.brake);
+            }
+        }
+        (side, brake)
+    }
+
+    /// The tyres' work, as the sound reads it (`Squeal`, measured on this hummer's tuning, flat ground, 15 fps): rolling straight
+    /// and coasting read nothing; a full brake from the top speed uses 0.43 of the grip along its heading, a half brake 0.21, the
+    /// handbrake with nobody driving at speed all of it; a full lock at the top speed reads 0.64 across (a turn's speed x yaw rate
+    /// against the grip's cornering), three quarters of a lock 0.48, half a lock 0.32; a full lock at 12 m/s reads 0.50, at 8 m/s 0.32.
+    #[test]
+    fn the_tyres_work_hard_in_a_hard_turn_and_a_hard_stop() {
+        let at_top = || {
+            let mut k = car(Mat4::IDENTITY);
+            run(&mut k, 8.0, gas(1.0), &flat(), |_, _, _| {});
+            k
+        };
+        let lock = |k: &mut Car, throttle: f32, steer: f32| grip_used(k, 3.0, Controls { throttle, steer, driver: true, ..default() }, 3.0).0;
+        let (side, brake) = grip_used(&mut at_top(), 4.0, gas(1.0), 3.0);
+        assert!(side < 0.01 && brake == 0.0, "straight at full throttle: {side:.2} across, {brake:.2} along");
+        let (side, brake) = grip_used(&mut at_top(), 3.0, Controls { driver: true, ..default() }, 3.0);
+        assert!(side < 0.01 && brake == 0.0, "coasting: {side:.2} across, {brake:.2} along");
+        let (side, brake) = grip_used(&mut at_top(), 1.5, Controls { brake: 1.0, driver: true, ..default() }, 3.0);
+        assert!(side < 0.01 && (0.38..0.5).contains(&brake), "a full brake from the top speed: {side:.2} across, {brake:.2} along");
+        let (_, brake) = grip_used(&mut at_top(), 1.5, Controls { brake: 0.5, driver: true, ..default() }, 3.0);
+        assert!((0.15..0.3).contains(&brake), "a half brake from the top speed: {brake:.2} along");
+        let full = lock(&mut at_top(), 1.0, 1.0);
+        assert!((0.58..0.7).contains(&full), "a full lock at the top speed: {full:.2} across");
+        let three_quarters = lock(&mut at_top(), 1.0, 0.75);
+        assert!((0.43..0.55).contains(&three_quarters), "three quarters of a lock at the top speed: {three_quarters:.2} across");
+        let half = lock(&mut at_top(), 1.0, 0.5);
+        assert!((0.27..0.38).contains(&half), "half a lock at the top speed: {half:.2} across");
+        let mut k = car(Mat4::IDENTITY);
+        run(&mut k, 3.0, gas(0.8), &flat(), |_, _, _| {});
+        let at_12 = lock(&mut k, 0.8, 1.0);
+        assert!((0.43..0.57).contains(&at_12), "a full lock at 12 m/s: {at_12:.2} across");
+        let mut k = car(Mat4::IDENTITY);
+        run(&mut k, 3.0, gas(0.55), &flat(), |_, _, _| {});
+        let at_8 = lock(&mut k, 0.55, 1.0);
+        assert!((0.25..0.38).contains(&at_8), "a full lock at 8 m/s: {at_8:.2} across");
+        let (_, brake) = grip_used(&mut at_top(), 1.0, Controls::default(), 3.0);
+        assert!(brake >= 0.99, "the handbrake at speed: {brake:.2} along");
+    }
+
+    /// A hummer dropped on flat ground makes its tyres' impact as each wheel finds the ground: at its fall's speed along the
+    /// ground's normal, on the ground's material, where the ground is; one standing or rolling on flat ground makes none, nor does
+    /// a gentle bump. A hummer driven into a wall makes the body's impact, at the speed it closes on the wall at.
+    #[test]
+    fn the_impacts_are_found_where_the_speeds_are() {
+        // (dropped from 0.8 m: it falls about 5.4 m/s after the 0.8 m less its rest height, 18 m/s^2 of gravity)
+        let mut k = car(Mat4::from_translation(Vec3::Y * 0.8));
+        let mut heard = vec![];
+        for _ in 0..15 {
+            k.asleep = false;
+            k.advance(1.0 / 15.0, Controls { driver: true, ..default() }, &flat());
+            heard.extend(std::mem::take(&mut k.knocks));
+        }
+        let tyre = heard.iter().find(|n| n.tyre).expect("a tyre's impact");
+        assert!((tyre.speed - (2.0 * GRAVITY * (0.8 - 0.25)).sqrt()).abs() < 1.0, "{} m/s", tyre.speed);
+        assert_eq!(tyre.material, 5);
+        assert!(tyre.at.y.abs() < 0.05 && tyre.at.x.abs() < 3.0, "{}", tyre.at);
+        // (standing, and driving along flat ground: no impact)
+        let mut k = car(Mat4::IDENTITY);
+        let mut still = vec![];
+        for _ in 0..60 {
+            k.asleep = false;
+            k.advance(1.0 / 15.0, gas(1.0), &flat());
+            still.extend(std::mem::take(&mut k.knocks));
+        }
+        assert!(still.is_empty(), "{still:?}");
+        // (a wall across its way, 40 m ahead: it closes on it at the top speed's 15 m/s minus what the wall's balls take at once)
+        let wall = vec![face(Vec3::new(-50.0, 0.0, -40.0), Vec3::new(50.0, 0.0, -40.0), Vec3::new(50.0, 10.0, -40.0)),
+                        face(Vec3::new(-50.0, 0.0, -40.0), Vec3::new(50.0, 10.0, -40.0), Vec3::new(-50.0, 10.0, -40.0))];
+        let mut faces = flat();
+        faces.extend(wall.into_iter().map(|f| Face { material: 7, ..f }));
+        let mut k = car(Mat4::IDENTITY);
+        let mut hits = vec![];
+        for _ in 0..(8 * 15) {
+            k.asleep = false;
+            k.advance(1.0 / 15.0, gas(1.0), &faces);
+            hits.extend(std::mem::take(&mut k.knocks).into_iter().filter(|n| !n.tyre));
+        }
+        assert!(!hits.is_empty(), "no impact with the wall");
+        let first = hits[0];
+        assert_eq!(first.material, 7);
+        assert!(first.speed > 10.0 && first.speed < 16.0, "{} m/s", first.speed);
+        assert!((first.at.z + 40.0).abs() < 0.5, "{}", first.at);
     }
 
     /// The real hummer's clusters give the wheels the model has (`Rig::of`): the axles in the tyres' middle across and

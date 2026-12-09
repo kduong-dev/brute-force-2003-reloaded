@@ -450,6 +450,12 @@ impl Vehicle {
         (across <= REACH && (point.y - at.y).abs() <= HEIGHT).then_some(point)
     }
 
+    /// The driver's door in the world (#639, where the sound's door clunk plays): on the driver's flank of the hull (`Side::Driver`: its
+    /// left, the demo's guess) at the doors' centre along it (`door_z`) and the door's height (`DOOR_UP`), the hummer at `place`.
+    pub fn driver_door(&self, place: Mat4) -> Vec3 {
+        place.transform_point3(Vec3::new(self.hull.lo.x, self.hull.lo.y + DOOR_UP, self.door_z))
+    }
+
     /// Whether the line from the door's point to the character at `at` is clear of the level: the hummer's own collision is
     /// passed (the line starts on it), the rest stops it (`ray_hit_past`).
     pub fn sees(&self, at: Vec3) -> bool {
@@ -586,6 +592,8 @@ pub(super) struct Session {
     /// what the camera was left as: `place_view` writes nothing now, so a turret's first view or a hand-over's new character's, written
     /// earlier in the frame, is not overwritten by the ride's)
     ending: bool,
+    /// what ended it, once `ending` (`leave`): the sound's door clunk is for the player's own leave (play_vehicle_sound.rs, #639)
+    pub end: Option<End>,
     /// the HUD line's root, once made (`hud_line`)
     line: Option<Entity>,
 }
@@ -604,6 +612,12 @@ impl VehicleControl {
     /// The hummer the player is in while a ride runs and hasn't been left (`Session::ending`): what play_driving.rs drives (#555).
     pub fn riding(&self) -> Option<&Vehicle> {
         self.session.as_ref().filter(|s| !s.ending).map(|s| &s.vehicle)
+    }
+
+    /// The hummer a ride was left in this frame and what ended it (`Session::end`), until `control` drops the session next frame:
+    /// what the sound's leave is told by (play_vehicle_sound.rs, #639).
+    pub fn ended(&self) -> Option<(&Vehicle, End)> {
+        self.session.as_ref().filter(|s| s.ending).and_then(|s| s.end.map(|e| (&s.vehicle, e)))
     }
 }
 
@@ -679,9 +693,10 @@ pub fn plugin(app: &mut App) {
         .add_systems(VehicleUpdate, (control, place_view, hud_line).chain().run_if(in_state(AppState::Playing)));
 }
 
-/// What ends a ride, in the order the checks come, for the log.
+/// What ends a ride, in the order the checks come, for the log (and for the sound: only `Button`, the player's own leave,
+/// shuts a door, play_vehicle_sound.rs).
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum End {
+pub(super) enum End {
     /// the controlled character isn't the body any more (a hand-over to a squad member)
     Body,
     /// the hummer has left the world (taken out, or fallen under its floor: `Vehicle::gone`)
@@ -882,7 +897,7 @@ fn enter(ctl: &mut VehicleControl, v: Vehicle, player: &mut Player, body: Option
     let near = v.approach(place, player.position).1 <= REACH;
     let beside = place.inverse().transform_point3(if near { parked } else { v.exit().map_or(parked, |e| e.feet) });
     ctl.session = Some(Session { vehicle: v, body, parked, beside, turn: player.yaw - heading, carried: place, view: camera::Rig::default(), yaw, pitch: PITCH,
-                                 heading, since: now, placed: false, ending: false, line: None });
+                                 heading, since: now, placed: false, ending: false, end: None, line: None });
 }
 
 /// The parked body rides along with the hummer (#555): each frame the hummer has moved (driven, or by the map editor), the body is put
@@ -927,6 +942,7 @@ fn leave(s: &mut Session, exit: Option<Exit>, player: &mut Player, why: End, log
     // the hummer's hull is where the boom would otherwise start from)
     camera::cut_walled(player);
     s.ending = true;
+    s.end = Some(why);
     set_parked(None);
     if log {
         let how = match why {

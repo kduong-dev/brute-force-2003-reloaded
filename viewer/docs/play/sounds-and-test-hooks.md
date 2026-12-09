@@ -106,6 +106,46 @@ class's slider x Master**, heard to change in the voices already playing as a sl
   non-capture run in the front end: a front-end capture's clock stands at 0). The settings come
   from `BF_TEST_SETTINGS` or a `BF_SETTINGS` file, never the player's own.
 
+**The hummer's sounds (#639).** A ride in a hummer has an engine, tyre squeals, knocks and the doors ([vehicles.md](vehicles.md),
+"Vehicles sound"; `play_vehicle_sound.rs`). **The game has none of it** (its hummers are silent scenery that never move), so every
+sound is a stand-in read from the game's libraries and only the knocks follow a rule of the game's:
+* **From the game**: the knock rule for physics bodies (0x16a7f0: nothing at 3 m/s or under, intensity min(1, (v - 3) / 37), one of the
+  pair's four sounds at the volume intensity + 0.2 and a pitch of +-0.35 octave; [code-map/sound.md](../code-map/sound.md)), the
+  pairs' sounds (the world materials' collision tables, `Surface::collisions`: SOLID_METAL for the body, RUBBER for a tyre, the other
+  the face's material; a pair the data leaves empty, such as DEFAULT, GRASS or the buildings with SOLID_METAL, is silent), and the three
+  waves: the engine h_1f936150 (`seismic_long_mono`, the data's one craft-engine loop: only e16, e34 and e40 define it), the skid
+  h_0ef0b208 (every material's slide sound, in every library) and the door h_1edc357e (`metal_door_1`; not in m03_c's or e16's).
+* **Invented** (each says so in its comment): the engine's pitch (2^(0.8 x rev)), volume and fades, the skid's thresholds, volume (6 x
+  the level) and repeat (0.5 s), the doors' places (the take-over, the player's own leave), the knocks' 0.25 s gap and what counts as an
+  impact. **The game's own lookup of the pairs is likely off** (by the id's place in the file, not the id: 26 of 27 materials would get
+  another's pair; the demo uses the data's labels): vehicles.md and the code map's 0x16abb4 say why.
+* **From another level**: a hummer map whose libraries lack the engine or the door reads them from another level's archive
+  (`Game::load_sounds_from`, at the map's load: the engine from e34's, the door from mp8's; `BF_SOUND_LOG` says "the hummer's engine
+  read from e34's libraries"). The decoded waves are byte for byte the originals' (#562's chopper uses the same helper).
+* **Under the sliders and the mute**: the engine, skids and knocks are Sound Effects (class sfx, their entries' `Type`), under Master
+  (#508), and `BF_MUTE` plays none and leaves the log. Nothing sounds in a cutscene, in the map editor's edit mode or after a death, and a
+  pause menu pauses the engine with every other voice.
+* **For the product owner to listen to** (agents run muted and never play sound; this is yours to run, without `BF_MUTE`, with
+  `BF_SETTINGS=none` so the settings file stays alone; `BF_SOUND_LOG=1` prints what plays, as the logs in vehicles.md's "Verified"):
+  ```sh
+  cd viewer
+  # a drive: the door, the engine idling and rising to the top speed, squeals in a full left lock at the top speed (4 s to 6 s),
+  # a straight run, squeals in a full brake (8 s), a reverse (the brake held at a stop), let go at 11 s; Space (A) gets out
+  BF_SETTINGS=none BF_MAP=sdm_e10 BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6 BF_TEST_GOTO=14,-26,14,-26 BF_TEST_GO_AT=100 \
+    BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_DRIVE="1.5,1,0;4.0,1,-1;6.0,1,0;8.0,-1,0;11.0,0,0" cargo run -q --bin bf_play
+  # a knock: into the garage's partition at 5.3 m/s (a quiet one, SOLID_METAL on CONCRETE)
+  BF_SETTINGS=none BF_MAP=sdm_e10 BF_TEST_GOTO=47.2,-27.8,60,-27.8 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0 \
+    BF_TEST_DRIVE="1.5,1,0" cargo run -q --bin bf_play
+  # a harder one: up the field's slope and into the pipe at its top (8 m/s, SOLID_METAL on SOLID_METAL, a clank)
+  BF_SETTINGS=none BF_MAP=sdm_e10 BF_TEST_MOVE_OBJECT=fv_hummer_0,0,88,-25,-85.4 BF_TEST_GOTO=80,-20,80,-20 BF_TEST_GO_AT=100 \
+    BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_DRIVE="1.5,1,0" cargo run -q --bin bf_play
+  ```
+  By hand: `BF_SETTINGS=none BF_MAP=sdm_e10 cargo run -q --bin bf_play`, walk to the hummer in the garage at (47.6, -31.5), hold the use
+  button at it ("Hold [X] to drive the hummer.") to get in, drive with W / S / A / D (or the triggers and the left stick) and get out with Space (A). On the first run, what to
+  listen for is whether the engine passes for a hummer's, whether its pitch and volume follow the speed, whether the squeal is loud
+  enough over the engine (the gain is a guess) and whether the knocks suit the hits: the numbers are the constants at the head of
+  `play_vehicle_sound.rs`.
+
 **The Xbox ADPCM decode (#399).** A block is 36 bytes a channel: a 4-byte header (an i16 sample, a
 u8 step index, a 0 byte) and 32 bytes of 4-bit codes, low nibble first; with two channels both
 headers come first, then 4-byte runs of codes taking turns. **It gives 64 samples: the header's

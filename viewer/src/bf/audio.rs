@@ -821,7 +821,54 @@ pub struct Surface {
     pub hit_effect: HashMap<i64, u32>,
     pub debris_effect: Option<u32>,
     pub slide: Vec<u32>,
+    /// what happens when a body of this material knocks against another's (`<h_0da4768b>`, #639), a
+    /// pair for each material, in the file's order (alphabetical by the other's name, not by its
+    /// id: see `Surface::collision` and `Surface::collision_by_slot`)
+    pub collisions: Vec<Collision>,
 }
+
+/// One pair of a world material's collision table (`<h_04cf94ee h_00dc198b=other>` with a `<collision
+/// h_eac86ec2=effect sound-effect=ids>` under it): the effect type and the four sounds of two bodies
+/// knocking together (the game's rule, 0x16a7f0: viewer/docs/code-map/sound.md). All 729 pairs
+/// of the data (27 materials, every level's file the same) have the effect type h_e5b0285f
+/// (`collide_puff`); 248 have sounds, the rest none.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Collision {
+    /// the other material's world-material id (the pair's `h_00dc198b`)
+    pub other: i64,
+    /// the effect type the knock starts (`collision`'s `h_eac86ec2`); 0 for none
+    pub effect: u32,
+    /// the four sounds one of which a knock plays (`sound-effect`), none for a silent pair
+    pub sounds: Vec<u32>,
+}
+
+impl Surface {
+    /// The pair of this material with material `other` as the data labels it (the pair whose
+    /// `h_00dc198b` is `other`): what the demo plays. None for a material it has no pair with.
+    pub fn collision(&self, other: i64) -> Option<&Collision> {
+        self.collisions.iter().find(|c| c.other == other)
+    }
+
+    /// The pair the game's own lookup would find for material `other` (0x16abb4: the record's
+    /// +0x214 table indexed by the other's id, x 0x18): the `other`-th pair **in the file's order**,
+    /// because the loader writes the pairs one after another as the file lists them (0x1a3a03,
+    /// 0x1a37d0, 0x1a3740) and nothing numbers them. The file lists them alphabetically by material
+    /// name (BLUE_CRYSTAL 15, CONCRETE 1, DEFAULT 0, DIRT 5, ...), so for all but a few materials this
+    /// is another material's pair: a likely slip of the game's (docs/code-map/sound.md). Kept to
+    /// show what it would be; nothing plays from it.
+    pub fn collision_by_slot(&self, other: i64) -> Option<&Collision> {
+        usize::try_from(other).ok().and_then(|slot| self.collisions.get(slot))
+    }
+}
+
+/// A world material's collision table (`h_0da4768b`), whose children are the pairs.
+const H_COLLISIONS: u32 = 0x0DA4_768B;
+/// A pair of that table (`h_04cf94ee`).
+const H_PAIR: u32 = 0x04CF_94EE;
+/// A world material's id, as a material's own attribute and as a pair's other material (`h_00dc198b`).
+const H_MATERIAL_ID: u32 = 0x00DC_198B;
+/// A pair's effect type (`h_eac86ec2`, on its `collision`; a slide's has the same attribute).
+const H_EFFECT: u32 = 0xEAC8_6EC2;
 
 /// world-materials.xmb -> surfaces.
 pub fn surfaces(root: &Element) -> Vec<Surface> {
@@ -848,6 +895,15 @@ pub fn surfaces(root: &Element) -> Vec<Surface> {
                 s.debris_effect = e.attr(h("debris-effect")).and_then(|v| v.as_hash());
             }
         }
+        // the knock pairs, in the file's order (#639)
+        s.collisions = m.child(H_COLLISIONS).into_iter().flat_map(|t| t.children_named(H_PAIR)).map(|p| {
+            let c = p.child(h("collision"));
+            Collision {
+                other: p.attr(H_MATERIAL_ID).and_then(|v| v.as_i64()).unwrap_or(-1),
+                effect: c.and_then(|c| c.attr(H_EFFECT)).and_then(|v| v.as_hash()).unwrap_or(0),
+                sounds: c.map(ids).unwrap_or_default(),
+            }
+        }).collect();
         s
     }).collect()
 }
@@ -1306,5 +1362,82 @@ mod tests {
                     pcm.len() as f32 / rate as f32, sounds.length(id).unwrap());
         }
         assert!(checked > 500, "{checked} sounds checked");
+    }
+
+    /// A world material element as the file has it: its id, then its collision table's pairs, each (the other's
+    /// id, the effect type, the sounds' names), in the order given (#639).
+    fn material(id: i64, pairs: &[(i64, u32, &[&str])]) -> Element {
+        let el = |name: u32, attrs: Vec<(u32, Value)>, children: Vec<Element>| Element { name, attrs, children, text: None };
+        let table = pairs.iter().map(|(other, effect, sounds)| {
+            let ids: Vec<Value> = sounds.iter().map(|n| Value::Hash(h(n))).collect();
+            let collision = el(h("collision"), vec![(H_EFFECT, Value::Hash(*effect)), (h("sound-effect"), Value::List(ids))], vec![]);
+            el(H_PAIR, vec![(H_MATERIAL_ID, Value::Int(*other))], vec![collision])
+        }).collect();
+        el(h("world-material"), vec![(H_MATERIAL_ID, Value::Int(id))], vec![el(H_COLLISIONS, vec![], table)])
+    }
+
+    /// The pairs are kept in the file's order and found by the id the data labels them with (`Surface::collision`), where the
+    /// game's own lookup takes the pair of that number in the file (`Surface::collision_by_slot`: 0x16abb4, the record's +0x214
+    /// table x 0x18 x the other's id, #639): with the file's order not the ids', the two find different pairs, which is
+    /// the slip the docs name. A material without a table has none; a pair without a collision has no sounds.
+    #[test]
+    fn a_pair_is_found_by_its_own_id_and_kept_in_the_files_order() {
+        let el = |name: u32, attrs: Vec<(u32, Value)>, children: Vec<Element>| Element { name, attrs, children, text: None };
+        // (the file's order here: 7, 2, 0: the pair of 0 comes third, so the game's lookup by number gives it for 2)
+        let root = el(h("world-materials"), vec![], vec![
+            material(3, &[(7, 1, &["wood_a", "wood_b"]), (2, 1, &["metal_a", "metal_b", "metal_c", "metal_d"]), (0, 0, &[])]),
+            el(h("world-material"), vec![(H_MATERIAL_ID, Value::Int(9))], vec![]),
+        ]);
+        let all = surfaces(&root);
+        assert_eq!(all.len(), 2);
+        let metal = &all[0];
+        assert_eq!(metal.collisions.iter().map(|c| c.other).collect::<Vec<_>>(), vec![7, 2, 0]);
+        let by_id = metal.collision(2).expect("the pair of 2");
+        assert_eq!(by_id.sounds, ["metal_a", "metal_b", "metal_c", "metal_d"].map(h));
+        assert_eq!(by_id.effect, 1);
+        assert_eq!(metal.collision(7).map(|c| c.sounds.len()), Some(2));
+        assert_eq!(metal.collision(0).map(|c| (c.effect, c.sounds.len())), Some((0, 0)));
+        assert!(metal.collision(5).is_none());
+        // (the game's lookup: the pair numbered 2 is the third in the file, the one labelled 0; the one numbered 0 is 7's)
+        assert_eq!(metal.collision_by_slot(2).map(|c| c.other), Some(0));
+        assert_eq!(metal.collision_by_slot(0).map(|c| c.other), Some(7));
+        assert!(metal.collision_by_slot(3).is_none() && metal.collision_by_slot(-1).is_none());
+        assert!(all[1].collisions.is_empty() && all[1].collision(0).is_none());
+    }
+
+    /// The real table (#639's ticket, read from e34's world-materials.xmb, the same in all 54 levels): 27 materials of 27
+    /// pairs each in one file order, a pair of every id once; SOLID_METAL (3) with CONCRETE (1) knocks with the
+    /// ticket's four sounds, with itself the clank, with RUBBER (20) the tyre's bumps, wood the wood's, and with DEFAULT (0)
+    /// and BLUE_CRYSTAL (15) not at all; and the game's lookup by number gives SOLID_METAL on DIRT (5) the pair labelled
+    /// 21 (silent) where the data's gives DIRT's, so the two lookups differ for 26 of the 27 (they agree only on CONCRETE, by chance). Skipped without the game's data.
+    #[test]
+    fn the_real_pairs_are_the_tickets() {
+        let Some(dir) = game_data() else { return };
+        let mut schemas = super::super::bxml::SchemaSet::default();
+        let common = super::super::archive::Archive::open(&dir.join("common.tgz"), |n| n.ends_with(".xsb")).unwrap();
+        for n in common.find("", ".xsb") {
+            schemas.add(common.get(&n).unwrap()).unwrap();
+        }
+        let ar = super::super::archive::Archive::open(&dir.join("e34.tgz"), |n| n == "world-materials.xmb").unwrap();
+        let root = super::super::bxml::parse(ar.get("world-materials.xmb").expect("the level's world materials"), &schemas).unwrap();
+        let all = surfaces(&root);
+        assert_eq!(all.len(), 27);
+        let order = [15, 1, 0, 5, 26, 21, 22, 25, 23, 24, 19, 4, 2, 9, 7, 18, 14, 12, 13, 20, 6, 11, 10, 3, 17, 8, 16];
+        for m in &all {
+            assert_eq!(m.collisions.iter().map(|c| c.other).collect::<Vec<_>>(), order, "material {}", m.id);
+            assert!(m.collisions.iter().all(|c| c.effect == 0xE5B0_285F), "material {}'s effect type", m.id);
+        }
+        let metal = all.iter().find(|m| m.id == 3).expect("SOLID_METAL");
+        let knock = ["h_19a733f0", "h_02ae624a", "h_0ba952dc", "h_0ba952dc"].map(|n| u32::from_str_radix(&n[2..], 16).unwrap());
+        let sounds = |other: i64| metal.collision(other).map(|c| c.sounds.clone()).unwrap();
+        assert_eq!(sounds(1), knock);
+        assert_eq!(sounds(5), knock);
+        assert_eq!(sounds(3), [0xF359_847B, 0xE850_D5C1, 0xE157_E557, 0xF359_847B]);
+        assert_eq!(sounds(20), [0x1AA6_B827, 0x01AF_E99D, 0x08A8_D90B, 0x1AA6_B827]);
+        assert!(sounds(0).is_empty() && sounds(15).is_empty());
+        // (the game's lookup by number: DIRT's 5 is the sixth pair of the file, labelled 21)
+        assert_eq!(metal.collision_by_slot(5).map(|c| c.other), Some(21));
+        assert_eq!((0..27).filter(|&k| metal.collision_by_slot(k).map(|c| c.other) != Some(k)).count(), 26);
+        assert_eq!(metal.collision_by_slot(1).map(|c| c.other), Some(1));
     }
 }
