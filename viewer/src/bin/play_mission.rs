@@ -508,7 +508,8 @@ fn begin(mut mode: ResMut<MissionMode>, mut fade: ResMut<Fade>, mut commands: Co
 #[allow(clippy::too_many_arguments)]
 fn frame(mut commands: Commands, time: Res<Time>, mut mode: ResMut<MissionMode>, mut tr: ResMut<triggers::Triggers>, player: Res<Player>,
          squad: Res<Squad>, mut fade: ResMut<Fade>, mut console: ResMut<Console>, mut objectives: ResMut<objectives::ObjectivesMenu>,
-         game: Res<GameData>, mut next: ResMut<NextState<AppState>>, campaign: Res<flags::Campaign>, current: Res<CurrentMap>) {
+         game: Res<GameData>, mut next: ResMut<NextState<AppState>>, campaign: Res<flags::Campaign>, current: Res<CurrentMap>,
+         test: Option<Res<super::testmap::TestMap>>) {
     if !mode.active {
         return;
     }
@@ -560,8 +561,12 @@ fn frame(mut commands: Commands, time: Res<Time>, mut mode: ResMut<MissionMode>,
     if !mode.ended {
         // the mode's update (FUN_00089c90): the squad-dead countdown (FUN_00089d30), while none
         // of the squad record's members lives (FUN_0005baf0: the joined marines count) and its
-        // +0x20 has a death counted (outside a cutscene, `Cash::lost`)
-        if !mode.over {
+        // +0x20 has a death counted (outside a cutscene, `Cash::lost`). Not in a test session (the
+        // map editor's: `--test`, `--edit`, the front end's EDITOR; the demo's own rule, not the
+        // game's, #615): edit mode's stand-in counts as dead, so the squad would be dead at once,
+        // and in play the whole squad dead respawns (play_testsquad.rs `respawn`) instead of ending
+        // the level
+        if !mode.over && test.is_none() {
             let living = std::iter::once(&*player).chain(squad.0.iter()).filter(|u| campaign.in_squad_record(&game.0, u) && !u.dead).count();
             if living == 0 && campaign.cash.lost > 0 && !script::in_cutscene() {
                 if mode.fresh {

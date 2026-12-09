@@ -60,9 +60,12 @@
     when it died, facing its way, a fresh one of its type (the menu's own-slot change: its body
     taken away, its view, the hooks' clock and the squad's inventory kept; the guns, blood and
     memory chip it left stay), and "Respawned" shows. The dead character's own clock stops, so
-    the wait counts the hooks' clock on: hooks due during it or after run on time. Only on the
-    test map's floor (a level a test session loads keeps the main game's rule: the camera goes on circling
-    the body), never for the editor's stand-in. `BF_TOOLS_LOG` prints "t 5.13: tex died alone:
+    the wait counts the hooks' clock on: hooks due during it or after run on time. On the
+    test map's floor it is the player alone; on a campaign mission a test session loads (the map
+    editor's, #615) the whole squad dead makes a fresh squad as F5 does, at the level's start, dressed
+    from the level's squad spawns (editor.md, "The squad's death never ends the level in the editor");
+    a deathmatch level a test session loads keeps its own rule (the camera goes on circling the body).
+    Never for the editor's stand-in. `BF_TOOLS_LOG` prints "t 5.13: tex died alone:
     respawned after 4 s at [-0.00, -1.05, 8.00], its heading -0 deg". Respawned beside the memory
     chip it dropped (0.5 m ahead), it takes it at once.
   * The controlled character's slot changes its type in place: a fresh character of the new
