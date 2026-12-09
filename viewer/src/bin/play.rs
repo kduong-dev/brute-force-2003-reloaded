@@ -1389,6 +1389,8 @@ fn main() {
         .add_plugins(placed_turrets::plugin)
         // (after the turrets': its schedule goes after theirs)
         .add_plugins(cash_display::plugin)
+        // (its systems only with its hooks: last, so the others' schedules are as they were)
+        .add_plugins(moving::plugin)
         .init_resource::<UsePanel>()
         .init_resource::<AiHits>()
         .init_resource::<GameRandom>()
@@ -1672,6 +1674,8 @@ mod turret_contacts;
 mod placed_turrets;
 #[path = "play_cash_display.rs"]
 mod cash_display;
+#[path = "play_moving.rs"]
+mod moving;
 use bf_viewer::arena as world;
 
 /// The map's level (drawn at startup), if playing on one.
@@ -3103,6 +3107,11 @@ struct Shot {
     /// object struck (FUN_0022c4a0); the hole lies on it and goes with it (play_fx.rs
     /// `tie_decals`, #301), though the hit may have broken it by the time the hole is laid
     breakable: Option<usize>,
+    /// where that object stood at the shot, if it moves (#553, `Arena::breakable_place`): its
+    /// hole, laid when the shot lands (an instant ray's a few frames on, `Projectile::wait`), is
+    /// tied to this pose and taken on by the object's move since, so it lies on the face the shot
+    /// met (play_fx.rs `tie_decals`)
+    struck_pose: Option<Transform>,
     /// the Damage's falloff mode (h_fb124e6c) over the bullet's range (`Shot::falloff_at`)
     falloff: i64,
     range: f32,
@@ -6663,6 +6672,22 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             }
             u.prev_xz = Vec2::new(u.position.x, u.position.z);
         }
+        // on their feet on a placed object that moved this frame (#553, play_moving.rs): carried
+        // by its move in x and z, with no turn and no change of height, and taken along with it
+        // (where they stood, `prev_xz`, too: the move is the object's, not theirs). The game's
+        // carry on a platform (FUN_0011caa0 after its physics step, `Arena::carry`); the moves
+        // are brought up to date first, once a frame, as its platform's update is (FUN_00156290)
+        if a.has_moving() {
+            a.settle_moves();
+            for u in units.iter_mut().filter(|u| !u.action.airborne()) {
+                let feet = u.position.y + GROUND + u.height.max(0.0);
+                if let Some(d) = a.carry(u.position.x, u.position.z, feet + STEP_UP, world::Mover::of(u.controlled)) {
+                    u.position.x += d.x;
+                    u.position.z += d.y;
+                    u.prev_xz += d;
+                }
+            }
+        }
     }
     for u in &units {
         if let Some(tr) = u.loaded.as_ref().and_then(|l| transforms.get_mut(l.root).ok()).as_mut() {
@@ -8696,11 +8721,12 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
                     continue;
                 }
                 let hit = shots::hit_normal(origin, dir, range);
+                let breakable = hit.and_then(|(t, _)| scenery::struck_at(origin, dir, t));
                 p.shots.push(Shot { weapon: w.def.name, origin, dir, dist: hit.map_or(range, |h| h.0), hit: hit.is_some(), speed,
                                     flight: if pellet.tracer { w.def.flight_effect } else { 0 }, hit_fx: w.def.hit_effect,
                                     damage: [w.def.damage_min.min(w.def.damage), w.def.damage], damage_type: w.def.damage_type, ammo: w.def.ammo_type,
                                     decal: w.def.decal, normal: hit.map_or(-dir, |h| h.1),
-                                    breakable: hit.and_then(|(t, _)| scenery::struck_at(origin, dir, t)), falloff: w.def.shots.falloff,
+                                    breakable, struck_pose: breakable.and_then(scenery::struck_pose), falloff: w.def.shots.falloff,
                                     // (the falloff runs over the bullet's range in the holder's
                                     // hands, FUN_00230040 at 0x2302ef)
                                     range: reach,
@@ -9835,7 +9861,7 @@ fn projectiles(mut commands: Commands, time: Res<Time>, mut game: ResMut<GameDat
             // the bullet's hole or scorch where it met the world, on the breakable object it met
             // there if it was one (play_fx.rs)
             if s.decal != 0 {
-                holes.0.push((s.decal, at, s.normal, s.breakable));
+                holes.0.push((s.decal, at, s.normal, s.breakable, s.struck_pose));
             }
             world_hit(&mut commands, &mut game.0, &mut ale, &mut images, &mut materials, &s, at, &mut chance, listener, &mut player, None);
         }
@@ -10485,7 +10511,7 @@ mod tests {
     #[test]
     fn a_beam_spans_the_ray() {
         let shot = |dist: f32, scoped: bool| Shot { weapon: 0, origin: Vec3::new(1.0, 2.0, 3.0), dir: Vec3::NEG_Z, dist, hit: true, speed: INSTANT_SHOT,
-                                                    flight: 0, hit_fx: 0, damage: [1.0, 2.0], damage_type: 0, ammo: 0, decal: 0, normal: Vec3::Z, breakable: None,
+                                                    flight: 0, hit_fx: 0, damage: [1.0, 2.0], damage_type: 0, ammo: 0, decal: 0, normal: Vec3::Z, breakable: None, struck_pose: None,
                                                     falloff: 0, range: 300.0, bolt: false, body: false, pass: false, scoped };
         let (place, sp) = beam_line(&shot(27.0, false));
         assert!(place.translation.distance(Vec3::new(1.0, 2.0, 3.0)) < 1e-6);

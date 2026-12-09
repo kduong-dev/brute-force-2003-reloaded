@@ -46,10 +46,20 @@
 //! has no arena until then; placing a solid one gives it an arena of its flat ground
 //! (`Arena::flat`, a plane at the floor's height everywhere, counted as terrain) with the pieces
 //! on it.
+//!
+//! A placed object can move as the game runs (#553, `Arena::movable`, `Arena::move_object`; the
+//! vehicles' machinery, #552): its bodies (its parts', its level blocker's, a breakable one's
+//! remains) leave the static index, which isn't rebuilt (their triangles stay in it, left out by
+//! `solid`), and copies of them follow the transform set each frame (`Moving`). Every query looks
+//! through those copies beside the static triangles, so the object's walls, floors, blocker and
+//! shootable faces are where it is drawn; a character standing on it is carried by its move
+//! (`carry`, the game's platform carry). Nothing moves until something asks: a map where nothing
+//! moves runs the queries it ran before, but for a relaxed load of the `moves` flag for each
+//! static triangle a query tests (`solid`) and one for its moving pass (`movers`).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, RwLock, RwLockReadGuard};
 
 /// How finely a shot's path is looked along for a liquid's surface (m).
 const LIQUID_STEP: f32 = 0.25;
@@ -185,6 +195,123 @@ pub struct Arena {
     /// A flag, since `has_objects` is asked every frame (the crosshair's ray) and by each sight ray
     /// (#538's review).
     has_objects: bool,
+    /// per body (`Tri::body`): taken out of the static index because its object moves (#553,
+    /// `movable`): its triangles there are left out (`solid`), its copies in `moving` stand in
+    detached: Vec<AtomicBool>,
+    /// whether any object moves (`moving` has one): only then does a query look at `detached` and
+    /// through `moving`, so a map where nothing moves pays this flag's load, for each static
+    /// triangle a query tests (`solid`) and once for its moving pass (`movers`)
+    moves: AtomicBool,
+    /// the placed objects that move (#553, `Moving`), each with its triangles where it is now
+    moving: RwLock<Vec<Moving>>,
+}
+
+/// How far (m) outside a moving object's box (`Moving::lo`, `hi`) a query still looks at its
+/// triangles: past the rounding of their corners and the slack `height_on` gives a floor's edge
+/// (1e-4 of a triangle's size). The demo's.
+const MOVING_SLACK: f32 = 0.05;
+
+/// A placed object whose collision follows it as it moves (#553, `Arena::movable`): its bodies
+/// (its parts', its level blocker's, `<blocker object-instance>`, and a breakable one's remains)
+/// copied out of the static index (where `Arena::detached` leaves them out) and moved from where
+/// the arena put them (`rest`, the object's placement in the level) to where the object is now
+/// (`at`). Every query looks through these copies beside the static triangles, with the same
+/// tests, so the object is solid, stood on, met by the AI's sweep and shot where it's drawn
+/// (bf_play's play_moving.rs). The game moves no type-2 object by itself (FUN_001590a0 keeps types
+/// 2, 0x1a and 0x1f off the world's list of moving objects), and its queries take every
+/// collidable object in its current pose (the camera's wedge, todo/126 answers.md Q8): this is
+/// the demo's, for the vehicles (#552) and whatever else sets an object's transform as it runs.
+#[derive(Clone)]
+struct Moving {
+    /// the placed object: its index in `Level::objects` (past them, a turret the map editor put
+    /// down, `Arena::place_turret`)
+    object: u32,
+    /// its breakable number (`Arena::breakable`), if it has hit points: once that is broken
+    /// (`Arena::set_broken`) it moves no more (`Arena::move_object`), so what it leaves behind
+    /// stays where it broke
+    breakable: Option<usize>,
+    /// its bodies (`Tri::body`)
+    bodies: Vec<u32>,
+    /// its placement when the arena put its triangles in: the level's
+    rest: Mat4,
+    /// its triangles as the arena put them in (at `rest`), with their flags
+    base: Vec<Tri>,
+    /// the twin pairs among them (places in `base`, `shell`): which of a pair is the back of a
+    /// floor stood on (`Tri::floor_back`) is asked again after a move that tilts it
+    twins: Vec<(u32, u32)>,
+    /// its placement now
+    at: Mat4,
+    /// its position before its last move and whether it has moved since `Arena::settle_moves`:
+    /// the platform's saved position (+0x1b0..+0x1b8, which FUN_0010ff50 reads) and its +0x1bc
+    /// bit 1, which its position setters keep and its update clears (`Arena::move_object`)
+    old: Vec3,
+    moved: bool,
+    /// its triangles where it is now (`place`), and their box
+    tris: Vec<Tri>,
+    lo: Vec3,
+    hi: Vec3,
+}
+
+impl Moving {
+    /// Its triangles put where `at` has it: `base` itself while it's where the arena put it (so
+    /// an object made movable and not moved is met exactly as before), else moved by `at` x
+    /// `rest`'s inverse, their normals made again from their corners (`Tri::front`, `Tri::n`, as
+    /// `Arena::add` makes them) and, of each twin pair, the back of a floor stood on
+    /// (`Tri::floor_back`, as `Arena::new_body` finds it: a tilt changes which faces look up). And
+    /// their box.
+    fn place(&mut self) {
+        if self.at == self.rest {
+            self.tris.clone_from(&self.base);
+        } else {
+            let by = self.at * self.rest.inverse();
+            self.tris.clear();
+            for b in &self.base {
+                let v = b.v.map(|p| by.transform_point3(p));
+                let front = (v[1] - v[0]).cross(v[2] - v[0]).normalize_or(b.front);
+                self.tris.push(Tri { v, front, n: if front.y < 0.0 { -front } else { front }, floor_back: false, ..*b });
+            }
+            for &(a, b) in &self.twins {
+                for (down, up) in [(a as usize, b as usize), (b as usize, a as usize)] {
+                    if self.tris[up].front.y >= FLOOR_NORMAL && !self.tris[up].inner {
+                        self.tris[down].floor_back = true;
+                    }
+                }
+            }
+        }
+        (self.lo, self.hi) = self.tris.iter().flat_map(|t| t.v).fold((Vec3::MAX, Vec3::MIN), |(l, h), v| (l.min(v), h.max(v)));
+    }
+
+    /// Whether its box, seen from above, meets the box (x, z) `lo`..`hi` (MOVING_SLACK wider).
+    fn near(&self, lo: Vec2, hi: Vec2) -> bool {
+        lo.x <= self.hi.x + MOVING_SLACK && hi.x >= self.lo.x - MOVING_SLACK && lo.y <= self.hi.z + MOVING_SLACK && hi.y >= self.lo.z - MOVING_SLACK
+    }
+
+    /// Whether its box meets the box `lo`..`hi` (MOVING_SLACK wider).
+    fn meets(&self, lo: Vec3, hi: Vec3) -> bool {
+        lo.cmple(self.hi + Vec3::splat(MOVING_SLACK)).all() && hi.cmpge(self.lo - Vec3::splat(MOVING_SLACK)).all()
+    }
+
+    /// Whether a ray from `origin` along `dir` passes through its box (MOVING_SLACK wider) within
+    /// `max` (the slab test).
+    fn on_ray(&self, origin: Vec3, dir: Vec3, max: f32) -> bool {
+        let (lo, hi) = (self.lo - Vec3::splat(MOVING_SLACK), self.hi + Vec3::splat(MOVING_SLACK));
+        let (mut near, mut far) = (0.0f32, max);
+        for k in 0..3 {
+            if dir[k].abs() < 1e-9 {
+                if origin[k] < lo[k] || origin[k] > hi[k] {
+                    return false;
+                }
+                continue;
+            }
+            let (a, b) = ((lo[k] - origin[k]) / dir[k], (hi[k] - origin[k]) / dir[k]);
+            near = near.max(a.min(b));
+            far = far.min(a.max(b));
+            if near > far {
+                return false;
+            }
+        }
+        true
+    }
 }
 
 /// The flat test floor's ground's body (`Tri::body`, `Arena::ray_shot`): numbered past any a map
@@ -474,6 +601,24 @@ pub fn arena() -> Option<Arc<Arena>> {
 
 fn cell(x: f32, z: f32) -> (i32, i32) {
     ((x / CELL).floor() as i32, (z / CELL).floor() as i32)
+}
+
+/// Why a placed object can't be made movable (`Arena::movable`, #553).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unmovable {
+    /// it has no collision in the arena (its model alone can move)
+    NoCollision,
+    /// it's a liquid: its volume is read from the static index alone (`Arena::liquid_at`)
+    Liquid,
+}
+
+/// Whether triangle `t`'s box, seen from above, meets the box (x, z) `lo`..`hi`: which of a
+/// moving object's triangles a query over that box takes (#553; the static index takes those of
+/// the cells the box covers).
+fn tri_near(t: &Tri, lo: Vec2, hi: Vec2) -> bool {
+    let (x0, x1) = (t.v[0].x.min(t.v[1].x).min(t.v[2].x), t.v[0].x.max(t.v[1].x).max(t.v[2].x));
+    let (z0, z1) = (t.v[0].z.min(t.v[1].z).min(t.v[2].z), t.v[0].z.max(t.v[1].z).max(t.v[2].z));
+    x0 <= hi.x && x1 >= lo.x && z0 <= hi.y && z1 >= lo.y
 }
 
 fn is_pickup(tag: u32) -> bool {
@@ -928,8 +1073,8 @@ impl Johnson {
 
 impl Arena {
     fn new(game: &Game, level: &Level) -> Arena {
-        let mut a = Arena { cells: HashMap::new(), tris: vec![], starts: vec![], doors: vec![], liquids: vec![], broken: vec![], dead: vec![], gone: vec![],
-                            breakable_of: HashMap::new(), flat: None, bodies: 0, spans: vec![], solid_shell: vec![], has_objects: false };
+        let mut a = Arena::flat(0.0);
+        a.flat = None;
         // breakable objects (with hit points, #263), numbered in level object order (and by name,
         // for their blockers)
         let mut by_name: HashMap<u32, u32> = HashMap::new();
@@ -1099,6 +1244,7 @@ impl Arena {
         }
         let moving = self.tris[first..].iter().any(|t| t.door.is_some() || t.liquid.is_some());
         self.spans.push((first as u32, self.tris.len() as u32));
+        self.detached.push(AtomicBool::new(false));
         let solid = closed && !moving && self.tris.len() > first;
         self.solid_shell.push(solid);
         if solid {
@@ -1166,7 +1312,8 @@ impl Arena {
     /// point (see `flat`).
     pub fn flat(ground: f32) -> Arena {
         Arena { cells: HashMap::new(), tris: vec![], starts: vec![], doors: vec![], liquids: vec![], broken: vec![], dead: vec![], gone: vec![],
-                breakable_of: HashMap::new(), flat: Some(ground), bodies: 0, spans: vec![], solid_shell: vec![], has_objects: false }
+                breakable_of: HashMap::new(), flat: Some(ground), bodies: 0, spans: vec![], solid_shell: vec![], has_objects: false,
+                detached: vec![], moves: AtomicBool::new(false), moving: RwLock::new(vec![]) }
     }
 
     /// Whether this is the flat test floor's arena (`Arena::flat`): what the flat floor has of its
@@ -1175,12 +1322,15 @@ impl Arena {
         self.flat.is_some()
     }
 
-    /// A copy of this arena (its doors' and breakables' state as they are now).
+    /// A copy of this arena (its doors' and breakables' state as they are now, and its moving
+    /// objects where they are now).
     fn duplicate(&self) -> Arena {
         let flags = |v: &[AtomicBool]| v.iter().map(|b| AtomicBool::new(b.load(Ordering::Relaxed))).collect();
+        let moving = self.moving.read().unwrap_or_else(|e| e.into_inner()).clone();
         Arena { cells: self.cells.clone(), tris: self.tris.clone(), starts: self.starts.clone(), doors: flags(&self.doors), liquids: self.liquids.clone(),
                 broken: flags(&self.broken), dead: flags(&self.dead), gone: flags(&self.gone), breakable_of: self.breakable_of.clone(), flat: self.flat, bodies: self.bodies,
-                spans: self.spans.clone(), solid_shell: self.solid_shell.clone(), has_objects: self.has_objects }
+                spans: self.spans.clone(), solid_shell: self.solid_shell.clone(), has_objects: self.has_objects, detached: flags(&self.detached),
+                moves: AtomicBool::new(self.moves.load(Ordering::Relaxed)), moving: RwLock::new(moving) }
     }
 
     /// Puts a placed object's collision into the current map's arena (the test tools' scenery,
@@ -1281,11 +1431,169 @@ impl Arena {
         }
     }
 
-    /// A triangle that blocks now (not an open door's leaf, nor a broken object's, nor the
-    /// remains of one not broken yet).
+    /// A triangle of the static index that blocks now (`live`), and isn't one of a body taken out
+    /// of the index because its object moves (`detached`, #553: its copy in `moving` stands in).
     fn solid(&self, t: &Tri) -> bool {
+        self.live(t) && !(self.moves.load(Ordering::Relaxed) && self.detached.get(t.body as usize).is_some_and(|d| d.load(Ordering::Relaxed)))
+    }
+
+    /// A triangle that blocks now (not an open door's leaf, nor a broken object's, nor the
+    /// remains of one not broken yet), wherever it is: a moving object's copies are asked this.
+    fn live(&self, t: &Tri) -> bool {
         t.liquid.is_none() && t.door.is_none_or(|d| !self.doors[d as usize].load(Ordering::Relaxed))
             && t.piece.is_none_or(|(b, after)| self.broken[b as usize].load(Ordering::Relaxed) == after)
+    }
+
+    /// The moving objects (#553, `Moving`) as they are now, while any is: a read of them for one
+    /// query, let go before it asks another (the lock is never taken twice on one thread).
+    fn movers(&self) -> Option<RwLockReadGuard<'_, Vec<Moving>>> {
+        self.moves.load(Ordering::Relaxed).then(|| self.moving.read().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    /// Whether any placed object moves (#553): what a caller asks before a query only a moving
+    /// object answers (play.rs's carry, `carry`).
+    pub fn has_moving(&self) -> bool {
+        self.moves.load(Ordering::Relaxed)
+    }
+
+    /// Makes placed object `object` movable (#553): its index in `Level::objects` (or, past them,
+    /// a turret the map editor put down), its triangles put in at `rest` (its placement: the
+    /// level's transform for it). Its bodies, those of its own triangles and of its level blocker
+    /// (`Tri::object`) and, for a breakable one, what it leaves behind (`Tri::piece`), are copied
+    /// out (`Moving`) and left out of the static index from now on (`detached`); the copies stand
+    /// where the arena had them until `move_object` moves them, so the object is met exactly as
+    /// before until then. Ok once it's movable (an object already is: Ok again); not for one with
+    /// no collision, nor for a liquid, whose volume the liquid queries read from the static index
+    /// alone (`Unmovable`). The static index isn't rebuilt and the arena isn't copied (`place`'s
+    /// 7-12 ms): only the flags change.
+    pub fn movable(&self, object: u32, rest: Mat4) -> Result<(), Unmovable> {
+        if self.moving.read().unwrap_or_else(|e| e.into_inner()).iter().any(|o| o.object == object) {
+            return Ok(());
+        }
+        let breakable = self.breakable(object as usize);
+        let bodies: Vec<u32> = (0..self.spans.len() as u32).filter(|&b| {
+            let (first, end) = self.spans[b as usize];
+            self.tris[first as usize..end as usize].first()
+                .is_some_and(|t| t.object == Some(object) || breakable.is_some_and(|b| t.piece.is_some_and(|p| p.0 as usize == b)))
+        }).collect();
+        let span = |b: u32| {
+            let (first, end) = self.spans[b as usize];
+            &self.tris[first as usize..end as usize]
+        };
+        if bodies.is_empty() {
+            return Err(Unmovable::NoCollision);
+        }
+        if bodies.iter().any(|&b| span(b).iter().any(|t| t.liquid.is_some())) {
+            return Err(Unmovable::Liquid);
+        }
+        let (mut base, mut twins) = (vec![], vec![]);
+        for &b in &bodies {
+            let at = base.len() as u32;
+            twins.extend(shell(span(b)).1.into_iter().map(|(x, y)| (at + x as u32, at + y as u32)));
+            base.extend_from_slice(span(b));
+        }
+        let mut o = Moving { object, breakable, bodies, rest, base, twins, at: rest, old: rest.w_axis.truncate(), moved: false, tris: vec![],
+                             lo: Vec3::ZERO, hi: Vec3::ZERO };
+        o.place();
+        let mut moving = self.moving.write().unwrap_or_else(|e| e.into_inner());
+        for &b in &o.bodies {
+            self.detached[b as usize].store(true, Ordering::Relaxed);
+        }
+        moving.push(o);
+        self.moves.store(true, Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// Moves placed object `object` (made movable, `movable`) to `to`, its placement (as a level
+    /// gives one), with its collision, its blocker and its shootable faces (#553); false if it
+    /// isn't movable. As a platform's position setters do (its vtable +0x38 0x15f360 and +0x44
+    /// 0x15f400): its position before the move is kept (+0x1b0..+0x1b8), what `carry` measures
+    /// the move from, and it's marked moved (+0x1bc bit 1) until `settle_moves`. A move to where
+    /// it is changes nothing but those. Its copies are moved, the static index left alone: a few
+    /// microseconds for the hummer's 588 triangles. A broken object (`set_broken`) isn't moved, so
+    /// what it leaves behind stays where it broke, as the drawn remains do (bf_play's
+    /// play_scenery.rs makes them where the object was): in the game they're a new object of their
+    /// own, made from its debris list as it breaks (FUN_00157260), and the broken one is taken out
+    /// of the world once its countdown ends (FUN_0015ae30 -> FUN_000db3e0). True still: it's
+    /// movable.
+    pub fn move_object(&self, object: u32, to: Mat4) -> bool {
+        if !self.moves.load(Ordering::Relaxed) {
+            return false;
+        }
+        let mut moving = self.moving.write().unwrap_or_else(|e| e.into_inner());
+        let Some(o) = moving.iter_mut().find(|o| o.object == object) else { return false };
+        if o.breakable.is_some_and(|b| self.is_broken(b)) {
+            return true;
+        }
+        o.old = o.at.w_axis.truncate();
+        o.moved = true;
+        if o.at != to {
+            o.at = to;
+            o.place();
+        }
+        true
+    }
+
+    /// Where movable object `object` is now (`move_object`), if it's movable.
+    pub fn moving_place(&self, object: u32) -> Option<Mat4> {
+        self.movers()?.iter().find(|o| o.object == object).map(|o| o.at)
+    }
+
+    /// Where the object that is breakable `b` is now, if it's movable (`move_object`): what a shot
+    /// that meets it keeps with its hit, so its hole, laid a few frames later, is laid on the face
+    /// the shot met wherever that has gone since (bf_play's play_fx.rs `tie_decals`).
+    pub fn breakable_place(&self, b: usize) -> Option<Mat4> {
+        self.movers()?.iter().find(|o| o.breakable == Some(b)).map(|o| o.at)
+    }
+
+    /// The moving objects brought up to date for the frame (#553), as a platform's update does
+    /// (its vtable +0x6c, 0x15f4a0, which FUN_00156290 runs once a frame, before the carry reads
+    /// the platform): one not moved since the last call has its position before its last move set
+    /// to where it is (it carries nothing, `carry`), and every one's moved mark is cleared. Called
+    /// once a frame before the characters are carried (play.rs `update_player`).
+    pub fn settle_moves(&self) {
+        if !self.moves.load(Ordering::Relaxed) {
+            return;
+        }
+        for o in self.moving.write().unwrap_or_else(|e| e.into_inner()).iter_mut() {
+            if !o.moved {
+                o.old = o.at.w_axis.truncate();
+            }
+            o.moved = false;
+        }
+    }
+
+    /// The move a character standing at (x, z), its feet under `top`, is carried by this frame
+    /// (#553): where its floor (`floor_at`'s) is a moving object's face, the change in x and z of
+    /// that object's position since before its last move (`move_object`, `settle_moves`), unless
+    /// it's nothing. The character update's carry on a platform (FUN_0011caa0, 0x11da43-0x11daeb,
+    /// after the physics step FUN_0012cd10): with its ground object (char+0x448) of type 0x1a
+    /// (OT_PLATFORM), the platform is brought up to date (FUN_00156290), its position less the one
+    /// FUN_0010ff50 gives (before its last move) is taken in x and z, and when the square of that
+    /// is over 0 the character is set there by (dx, 0, dz) (its vtable +0x48): no turn and no
+    /// height. The game carries on its platforms alone, which nothing in the data moves (the m05
+    /// elevators, #236); the demo on any object that moves (the game moves no type-2 object).
+    pub fn carry(&self, x: f32, z: f32, top: f32, who: Mover) -> Option<Vec2> {
+        if !self.moves.load(Ordering::Relaxed) {
+            return None;
+        }
+        let body = self.floor_tri(x, z, top, who.body())?.1?.body;
+        let moving = self.movers()?;
+        let o = moving.iter().find(|o| o.bodies.contains(&body))?;
+        let d = Vec2::new(o.at.w_axis.x - o.old.x, o.at.w_axis.z - o.old.z);
+        (d.length_squared() > 0.0).then_some(d)
+    }
+
+    /// Body `body`'s faces that block now (`live`, not a twin's second), wherever it is: a moving
+    /// object's copies (#553) or the static index's.
+    fn faces_of(&self, body: u32) -> Vec<Tri> {
+        if let Some(moving) = self.movers() {
+            if let Some(o) = moving.iter().find(|o| o.bodies.contains(&body)) {
+                return o.tris.iter().filter(|t| t.body == body && !t.duplicate && self.live(t)).copied().collect();
+            }
+        }
+        let Some(&(first, end)) = self.spans.get(body as usize) else { return vec![] };
+        self.tris[first as usize..end as usize].iter().filter(|t| !t.duplicate && self.solid(t)).copied().collect()
     }
 
     /// The breakable index of level object `object` (its place in `Level::objects`), if it has hit
@@ -1513,14 +1821,28 @@ impl Arena {
     /// AI's alone (`Mover::meets`, #341: m02_b's body 89 has 28 of them).
     pub fn flank_below(&self, x: f32, z: f32, top: f32, who: Mover) -> Option<(f32, Vec3)> {
         let mut best: Option<(f32, Vec3)> = None;
-        for &i in self.near(x, z) {
-            let t = &self.tris[i as usize];
-            if t.terrain || t.two_sided || t.inner || t.front.y >= FLOOR_NORMAL || t.front.y < SLOPE_UPRIGHT || !self.solid(t) || !who.meets(t) {
-                continue;
+        let mut flank = |t: &Tri| {
+            if t.terrain || t.two_sided || t.inner || t.front.y >= FLOOR_NORMAL || t.front.y < SLOPE_UPRIGHT || !who.meets(t) {
+                return;
             }
             if let Some(y) = Self::height_on(t, x, z).filter(|y| *y <= top) {
                 if best.is_none_or(|(b, _)| y > b) {
                     best = Some((y, t.front));
+                }
+            }
+        };
+        for &i in self.near(x, z) {
+            let t = &self.tris[i as usize];
+            if self.solid(t) {
+                flank(t);
+            }
+        }
+        // (the moving objects where they are now, #553)
+        if let Some(moving) = self.movers() {
+            let p = Vec2::new(x, z);
+            for t in moving.iter().filter(|o| o.near(p, p)).flat_map(|o| &o.tris) {
+                if self.live(t) {
+                    flank(t);
                 }
             }
         }
@@ -1562,18 +1884,32 @@ impl Arena {
     /// facing up into its own body's solid (`Tri::inner`: the twin of a rock's underside) isn't a
     /// floor: stood on, it took a body walking at a rock's foot into the rock. A drawn triangle of
     /// a level without collision data faces either way. A blocker's is a character's alone
-    /// (`Body`).
-    fn floor_tri(&self, x: f32, z: f32, top: f32, body: Body) -> Option<(f32, Option<&Tri>)> {
-        let mut best: Option<(f32, Option<&Tri>)> = self.flat.filter(|&g| g <= top).map(|g| (g, None));
-        for &i in self.near(x, z) {
-            let t = &self.tris[i as usize];
+    /// (`Body`). A moving object's face is met where the object is now (#553), and is given as a
+    /// copy.
+    fn floor_tri(&self, x: f32, z: f32, top: f32, body: Body) -> Option<(f32, Option<Tri>)> {
+        let mut best: Option<(f32, Option<Tri>)> = self.flat.filter(|&g| g <= top).map(|g| (g, None));
+        let mut floor = |t: &Tri| {
             let up = if t.two_sided { t.n.y } else { t.front.y };
-            if up < FLOOR_NORMAL || t.inner || !self.solid(t) || !body.meets(t) {
-                continue;
+            if up < FLOOR_NORMAL || t.inner || !body.meets(t) {
+                return;
             }
             if let Some(y) = Self::height_on(t, x, z).filter(|y| *y <= top) {
                 if best.is_none_or(|(b, _)| y > b) {
-                    best = Some((y, Some(t)));
+                    best = Some((y, Some(*t)));
+                }
+            }
+        };
+        for &i in self.near(x, z) {
+            let t = &self.tris[i as usize];
+            if self.solid(t) {
+                floor(t);
+            }
+        }
+        if let Some(moving) = self.movers() {
+            let p = Vec2::new(x, z);
+            for t in moving.iter().filter(|o| o.near(p, p)).flat_map(|o| &o.tris) {
+                if self.live(t) {
+                    floor(t);
                 }
             }
         }
@@ -1604,14 +1940,26 @@ impl Arena {
     /// in (FUN_00153810).
     pub fn inside(&self, at: Vec3) -> Option<u32> {
         let mut crossings: HashMap<u32, (u32, u32)> = HashMap::new();
+        let mut cross = |t: &Tri| {
+            if let Some(y) = Self::height_on(t, at.x, at.z) {
+                let c = crossings.entry(t.body).or_default();
+                if y < at.y { c.0 += 1 } else { c.1 += 1 }
+            }
+        };
         for &i in self.near(at.x, at.z) {
             let t = &self.tris[i as usize];
             if t.duplicate || !self.solid_shell[t.body as usize] || !self.solid(t) {
                 continue;
             }
-            if let Some(y) = Self::height_on(t, at.x, at.z) {
-                let c = crossings.entry(t.body).or_default();
-                if y < at.y { c.0 += 1 } else { c.1 += 1 }
+            cross(t);
+        }
+        // (the moving objects where they are now, #553)
+        if let Some(moving) = self.movers() {
+            let p = Vec2::new(at.x, at.z);
+            for t in moving.iter().filter(|o| o.near(p, p)).flat_map(|o| &o.tris) {
+                if !t.duplicate && self.solid_shell[t.body as usize] && self.live(t) {
+                    cross(t);
+                }
             }
         }
         crossings.into_iter().filter(|(_, (below, above))| below % 2 == 1 && above % 2 == 1).map(|(b, _)| b).min()
@@ -1662,6 +2010,26 @@ impl Arena {
         let mut p = p;
         let lo = feet + step;
         let n = 3;
+        // (a wall's push on the body at p)
+        let push = |t: &Tri, p: &mut Vec2| {
+            if t.n.y.abs() >= FLOOR_NORMAL || !body.meets(t) {
+                return;
+            }
+            let ty = (t.v[0].y.min(t.v[1].y).min(t.v[2].y), t.v[0].y.max(t.v[1].y).max(t.v[2].y));
+            if ty.1 < lo || ty.0 > head {
+                return;
+            }
+            for k in 0..n {
+                let y = lo + (head - lo) * (k as f32 + 0.5) / n as f32;
+                let c = Vec3::new(p.x, y, p.y);
+                let q = closest_on_tri(c, &t.v);
+                let d = Vec2::new(c.x - q.x, c.z - q.z);
+                if (q.y - y).abs() < radius && d.length() < radius {
+                    let dir = if d.length() > 1e-4 { d.normalize() } else { Vec2::new(t.n.x, t.n.z).normalize_or(Vec2::X) };
+                    *p += dir * (radius - d.length());
+                }
+            }
+        };
         for _ in 0..2 {
             let mut seen = HashSet::new();
             for dx in -1..=1 {
@@ -1671,23 +2039,19 @@ impl Arena {
                             continue;
                         }
                         let t = &self.tris[i as usize];
-                        if t.n.y.abs() >= FLOOR_NORMAL || !self.solid(t) || !body.meets(t) {
-                            continue;
+                        if self.solid(t) {
+                            push(t, &mut p);
                         }
-                        let ty = (t.v[0].y.min(t.v[1].y).min(t.v[2].y), t.v[0].y.max(t.v[1].y).max(t.v[2].y));
-                        if ty.1 < lo || ty.0 > head {
-                            continue;
-                        }
-                        for k in 0..n {
-                            let y = lo + (head - lo) * (k as f32 + 0.5) / n as f32;
-                            let c = Vec3::new(p.x, y, p.y);
-                            let q = closest_on_tri(c, &t.v);
-                            let d = Vec2::new(c.x - q.x, c.z - q.z);
-                            if (q.y - y).abs() < radius && d.length() < radius {
-                                let dir = if d.length() > 1e-4 { d.normalize() } else { Vec2::new(t.n.x, t.n.z).normalize_or(Vec2::X) };
-                                p += dir * (radius - d.length());
-                            }
-                        }
+                    }
+                }
+            }
+            // (the moving objects where they are now, #553: those within the cells round p)
+            if let Some(moving) = self.movers() {
+                let reach = Vec2::splat(2.0 * CELL);
+                let (lo, hi) = (p - reach, p + reach);
+                for o in moving.iter().filter(|o| o.near(lo, hi)) {
+                    for t in o.tris.iter().filter(|t| tri_near(t, lo, hi) && self.live(t)) {
+                        push(t, &mut p);
                     }
                 }
             }
@@ -1828,6 +2192,15 @@ impl Arena {
         let (c0, c1) = (cell(a.x, a.y), cell(b.x, b.y));
         let mut seen = HashSet::new();
         let mut out = vec![];
+        let mut wall = |t: &Tri| {
+            let wall = if t.two_sided { t.n.y < FLOOR_NORMAL } else { t.front.y < FLOOR_NORMAL };
+            if !wall || t.inner || !who.meets(t) || face.is_some_and(|f| t.terrain && t.n.x * f.x + t.n.z * f.z > 0.0) {
+                return;
+            }
+            if let Some(w) = WallSection::of(t, lo, head, feet, mid) {
+                out.push(w);
+            }
+        };
         for x in c0.0..=c1.0 {
             for z in c0.1..=c1.1 {
                 for &i in self.cells.get(&(x, z)).map_or(&[][..], |v| v.as_slice()) {
@@ -1835,13 +2208,18 @@ impl Arena {
                         continue;
                     }
                     let t = &self.tris[i as usize];
-                    let wall = if t.two_sided { t.n.y < FLOOR_NORMAL } else { t.front.y < FLOOR_NORMAL };
-                    if !wall || t.inner || !self.solid(t) || !who.meets(t) || face.is_some_and(|f| t.terrain && t.n.x * f.x + t.n.z * f.z > 0.0) {
-                        continue;
+                    if self.solid(t) {
+                        wall(t);
                     }
-                    if let Some(w) = WallSection::of(t, lo, head, feet, mid) {
-                        out.push(w);
-                    }
+                }
+            }
+        }
+        // (the moving objects where they are now, #553: their walls and blockers met where they
+        // stand this frame)
+        if let Some(moving) = self.movers() {
+            for o in moving.iter().filter(|o| o.near(a, b)) {
+                for t in o.tris.iter().filter(|t| tri_near(t, a, b) && self.live(t)) {
+                    wall(t);
                 }
             }
         }
@@ -1917,8 +2295,8 @@ impl Arena {
     /// doesn't let one in, FUN_00153810).
     pub fn escape(&self, at: Vec2, body: u32, radius: f32, feet: f32, lo: f32, hi: f32, who: Mover) -> Moved {
         let heights: Vec<f32> = [lo, (lo + hi) * 0.5, hi].into_iter().filter(|&y| self.inside(Vec3::new(at.x, y, at.y)) == Some(body)).collect();
-        let (first, end) = self.spans[body as usize];
-        let faces: Vec<&Tri> = self.tris[first as usize..end as usize].iter().filter(|t| !t.duplicate && self.solid(t)).collect();
+        // (where the body is now: a moving object's, #553, where it has moved to)
+        let faces = self.faces_of(body);
         // (rank: in a rock or with no floor near: after; then the distance)
         let mut best: Option<((bool, f32), Vec2, Option<f32>)> = None;
         for k in 0..ESCAPE_WAYS {
@@ -1962,7 +2340,7 @@ impl Arena {
     pub fn ray_normal(&self, origin: Vec3, dir: Vec3, max: f32) -> Option<(f32, Vec3)> {
         self.ray_tri_where(origin, dir, max, |t| Body::Thing.meets(t)).map(|(t, i)| {
             let Some(i) = i else { return (t, Vec3::Y) };
-            let v = &self.tris[i].v;
+            let v = &i.v;
             let n = (v[1] - v[0]).cross(v[2] - v[0]).normalize_or(Vec3::Y);
             (t, if n.dot(dir) > 0.0 { -n } else { n })
         })
@@ -1978,7 +2356,7 @@ impl Arena {
     /// front within FRONT_SLACK of the first face met is taken; else that first face (a lone
     /// triangle wound the other way). The flat floor's ground is material 0.
     pub fn ray_material(&self, origin: Vec3, dir: Vec3, max: f32) -> Option<(f32, u8)> {
-        let id = |i: Option<usize>| i.map_or(0, |i| self.tris[i].material & MATERIAL_ID);
+        let id = |i: Option<Tri>| i.map_or(0, |i| i.material & MATERIAL_ID);
         let thing = |t: &Tri| Body::Thing.meets(t);
         let first = self.ray_tri_where(origin, dir, max, thing)?;
         let front = self.ray_tri_where(origin, dir, max, |t| thing(t) && (t.v[1] - t.v[0]).cross(t.v[2] - t.v[0]).dot(dir) < 0.0)
@@ -1992,7 +2370,7 @@ impl Arena {
     /// object-instance>`) no longer stands for it: a shot strikes the object's own collision.
     pub fn ray_breakable(&self, origin: Vec3, dir: Vec3, max: f32) -> Option<(f32, Option<usize>)> {
         self.ray_tri_where(origin, dir, max, |t| Body::Thing.meets(t))
-            .map(|(t, i)| (t, i.and_then(|i| self.tris[i].piece.filter(|p| !p.1).map(|p| p.0 as usize))))
+            .map(|(t, i)| (t, i.and_then(|i| i.piece.filter(|p| !p.1).map(|p| p.0 as usize))))
     }
 
     /// What a melee sweep's cast meets of the world within `max` (#145, bf_play's
@@ -2029,6 +2407,7 @@ impl Arena {
     /// The level's blocker and hinter triangles with a corner within the box (x, z) `lo`..`hi`,
     /// with what each is (`body_kind`): bf_level's BF_ROUTE_FACES, to map them round a route.
     pub fn faces_in(&self, lo: Vec2, hi: Vec2) -> Vec<(BodyKind, [Vec3; 3])> {
+        // (a moving object's blocker, #553, is its own, `Tri::object`: never one of these)
         self.tris.iter().filter(|t| self.solid(t) && !t.terrain && t.object.is_none())
             .filter(|t| t.v.iter().any(|v| v.x >= lo.x && v.x <= hi.x && v.z >= lo.y && v.z <= hi.y))
             .map(|t| (self.body_kind(t.body), t.v)).filter(|(k, _)| matches!(k, BodyKind::Hinter(_) | BodyKind::Blocker(_))).collect()
@@ -2063,6 +2442,15 @@ impl Arena {
             }
             t = (t + step).min(max);
         }
+        // (the moving objects where they are now, #553)
+        let moving: Vec<Tri> = self.movers().map_or(vec![], |m| m.iter().filter(|o| o.on_ray(origin, dir, max))
+            .flat_map(|o| o.tris.iter().filter(|t| self.live(t)).copied()).collect());
+        for tri in &moving {
+            if let Some(d) = ray_triangle(&tri.v, origin, dir).filter(|&d| d > 1e-3 && d < max) {
+                let n = (tri.v[1] - tri.v[0]).cross(tri.v[2] - tri.v[0]).normalize_or_zero();
+                out.push((d, self.body_kind(tri.body), n.dot(dir)));
+            }
+        }
         out.sort_by(|a, b| a.0.total_cmp(&b.0));
         out
     }
@@ -2071,7 +2459,7 @@ impl Arena {
     /// stops a route's corridor ray (#334), for bf_play's BF_ROUTE_LOG and bf_level's
     /// BF_ROUTE_RAYS / BF_ROUTE_PROBE.
     pub fn ray_kind(&self, origin: Vec3, dir: Vec3, max: f32) -> Option<(f32, BodyKind)> {
-        self.ray_tri(origin, dir, max).map(|(t, i)| (t, i.map_or(BodyKind::Terrain, |i| self.body_kind(self.tris[i].body))))
+        self.ray_tri(origin, dir, max).map(|(t, i)| (t, i.map_or(BodyKind::Terrain, |i| self.body_kind(i.body))))
     }
 
     /// `ray_kind`, with the met triangle's normal turned to face back along the ray (the flat
@@ -2083,9 +2471,9 @@ impl Arena {
         self.ray_tri(origin, dir, max).map(|(t, i)| match i {
             None => (t, BodyKind::Terrain, Vec3::Y),
             Some(i) => {
-                let v = &self.tris[i].v;
+                let v = &i.v;
                 let n = (v[1] - v[0]).cross(v[2] - v[0]).normalize_or(Vec3::Y);
-                (t, self.body_kind(self.tris[i].body), if n.dot(dir) > 0.0 { -n } else { n })
+                (t, self.body_kind(i.body), if n.dot(dir) > 0.0 { -n } else { n })
             }
         })
     }
@@ -2094,7 +2482,7 @@ impl Arena {
     /// nearest thing on the ray is part of one: what the crosshair's centre ray is on
     /// (play_reticle.rs).
     pub fn ray_object(&self, origin: Vec3, dir: Vec3, max: f32) -> Option<(f32, Option<usize>)> {
-        self.ray_tri(origin, dir, max).map(|(t, i)| (t, i.and_then(|i| self.tris[i].object.map(|o| o as usize))))
+        self.ray_tri(origin, dir, max).map(|(t, i)| (t, i.and_then(|i| i.object.map(|o| o as usize))))
     }
 
     /// Distance along a ray to the terrain alone (no objects or blockers), if within `max`: the
@@ -2119,12 +2507,12 @@ impl Arena {
             // (the flat floor's ground)
             return (skip != Some(FLAT_BODY)).then_some(ShotHit { t, normal: Vec3::Y, material: 0, terrain: true, body: FLAT_BODY, breakable: None });
         };
-        let tri = &self.tris[i];
+        let tri = i;
         let n = (tri.v[1] - tri.v[0]).cross(tri.v[2] - tri.v[0]).normalize_or(Vec3::Y);
         // (the material by `ray_material`'s rule: of a face met from its front within FRONT_SLACK)
         let front = self.ray_tri_where(origin, dir, (t + FRONT_SLACK).min(max), |x| keep(x) && (x.v[1] - x.v[0]).cross(x.v[2] - x.v[0]).dot(dir) < 0.0)
             .and_then(|(_, j)| j).unwrap_or(i);
-        Some(ShotHit { t, normal: if n.dot(dir) > 0.0 { -n } else { n }, material: self.tris[front].material & MATERIAL_ID, terrain: tri.terrain,
+        Some(ShotHit { t, normal: if n.dot(dir) > 0.0 { -n } else { n }, material: front.material & MATERIAL_ID, terrain: tri.terrain,
                        body: tri.body, breakable: tri.piece.filter(|p| !p.1).map(|p| p.0 as usize) })
     }
 
@@ -2145,7 +2533,7 @@ impl Arena {
     /// liquids out too (its +0x110, 0x400000: object type 22), as `solid` does every query's.
     pub fn ray_shot_all(&self, origin: Vec3, dir: Vec3, max: f32) -> Vec<ShotHit> {
         // every face the ray crosses: (how far along, the triangle)
-        let mut crossings: Vec<(f32, usize)> = vec![];
+        let mut crossings: Vec<(f32, Tri)> = vec![];
         let mut seen = HashSet::new();
         let flat = Vec2::new(dir.x, dir.z).length();
         let step = if flat > 1e-4 { (CELL * 0.5 / flat).min(max) } else { max };
@@ -2161,7 +2549,7 @@ impl Arena {
                     continue;
                 }
                 if let Some(d) = ray_triangle(&tri.v, origin, dir).filter(|&d| d > 1e-3 && d <= max) {
-                    crossings.push((d, i as usize));
+                    crossings.push((d, *tri));
                 }
             }
             if t >= max {
@@ -2169,18 +2557,28 @@ impl Arena {
             }
             t = (t + step).min(max);
         }
+        // (the moving objects where they are now, #553)
+        if let Some(moving) = self.movers() {
+            for o in moving.iter().filter(|o| o.on_ray(origin, dir, max)) {
+                for tri in o.tris.iter().filter(|t| self.live(t) && !t.blocker) {
+                    if let Some(d) = ray_triangle(&tri.v, origin, dir).filter(|&d| d > 1e-3 && d <= max) {
+                        crossings.push((d, *tri));
+                    }
+                }
+            }
+        }
         crossings.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let front = |j: usize| (self.tris[j].v[1] - self.tris[j].v[0]).cross(self.tris[j].v[2] - self.tris[j].v[0]).dot(dir) < 0.0;
+        let front = |j: &Tri| (j.v[1] - j.v[0]).cross(j.v[2] - j.v[0]).dot(dir) < 0.0;
         // one crossing per twin pair or shared edge: (how far along, the triangle it takes its
         // material from)
-        let mut kept: Vec<(f32, usize)> = vec![];
+        let mut kept: Vec<(f32, Tri)> = vec![];
         for (d, i) in crossings {
-            let body = self.tris[i].body;
-            let twin = kept.iter_mut().rev().take_while(|k| d - k.0 <= FRONT_SLACK).find(|k| self.tris[k.1].body == body);
+            let body = i.body;
+            let twin = kept.iter_mut().rev().take_while(|k| d - k.0 <= FRONT_SLACK).find(|k| k.1.body == body);
             match twin {
                 // (the face met from its front carries the material and the flags)
                 Some(k) => {
-                    if front(i) && !front(k.1) {
+                    if front(&i) && !front(&k.1) {
                         k.1 = i;
                     }
                 }
@@ -2188,7 +2586,7 @@ impl Arena {
             }
         }
         let mut out: Vec<ShotHit> = kept.into_iter().map(|(t, i)| {
-            let tri = &self.tris[i];
+            let tri = &i;
             let n = (tri.v[1] - tri.v[0]).cross(tri.v[2] - tri.v[0]).normalize_or(Vec3::Y);
             ShotHit { t, normal: if n.dot(dir) > 0.0 { -n } else { n }, material: tri.material & MATERIAL_ID, terrain: tri.terrain, body: tri.body,
                       breakable: tri.piece.filter(|p| !p.1).map(|p| p.0 as usize) }
@@ -2243,6 +2641,18 @@ impl Arena {
         }
         let (c0, c1) = (cell(lo.x, lo.z), cell(hi.x, hi.z));
         let mut seen = HashSet::new();
+        let mut meet = |t: &Tri| {
+            if t.blocker || (own.is_some() && t.object == own) || (remains.is_some() && t.piece == remains) {
+                return;
+            }
+            let (tlo, thi) = (t.v[0].min(t.v[1]).min(t.v[2]), t.v[0].max(t.v[1]).max(t.v[2]));
+            if tlo.cmpgt(hi).any() || thi.cmplt(lo).any() {
+                return;
+            }
+            if convex_meet(points, &t.v) {
+                out.push(t.v);
+            }
+        };
         for x in c0.0..=c1.0 {
             for z in c0.1..=c1.1 {
                 for &i in self.cells.get(&(x, z)).map_or(&[][..], |v| v.as_slice()) {
@@ -2250,16 +2660,18 @@ impl Arena {
                         continue;
                     }
                     let t = &self.tris[i as usize];
-                    if !self.solid(t) || t.blocker || (own.is_some() && t.object == own) || (remains.is_some() && t.piece == remains) {
-                        continue;
+                    if self.solid(t) {
+                        meet(t);
                     }
-                    let (tlo, thi) = (t.v[0].min(t.v[1]).min(t.v[2]), t.v[0].max(t.v[1]).max(t.v[2]));
-                    if tlo.cmpgt(hi).any() || thi.cmplt(lo).any() {
-                        continue;
-                    }
-                    if convex_meet(points, &t.v) {
-                        out.push(t.v);
-                    }
+                }
+            }
+        }
+        // (the moving objects in their current pose, #553, as the game's query takes every
+        // collidable object)
+        if let Some(moving) = self.movers() {
+            for o in moving.iter().filter(|o| o.meets(lo, hi)) {
+                for t in o.tris.iter().filter(|t| self.live(t)) {
+                    meet(t);
                 }
             }
         }
@@ -2284,6 +2696,16 @@ impl Arena {
         }
         let (c0, c1) = (cell(lo.x, lo.z), cell(hi.x, hi.z));
         let mut seen = HashSet::new();
+        let mut face = |t: &Tri| {
+            if t.inner || !body.meets(t) {
+                return;
+            }
+            let (tlo, thi) = (t.v[0].min(t.v[1]).min(t.v[2]), t.v[0].max(t.v[1]).max(t.v[2]));
+            if tlo.cmpgt(hi).any() || thi.cmplt(lo).any() {
+                return;
+            }
+            out.push(Face { v: t.v, n: if t.two_sided { t.n } else { t.front }, two_sided: t.two_sided });
+        };
         for x in c0.0..=c1.0 {
             for z in c0.1..=c1.1 {
                 for &i in self.cells.get(&(x, z)).map_or(&[][..], |v| v.as_slice()) {
@@ -2291,29 +2713,34 @@ impl Arena {
                         continue;
                     }
                     let t = &self.tris[i as usize];
-                    if !self.solid(t) || t.inner || !body.meets(t) {
-                        continue;
+                    if self.solid(t) {
+                        face(t);
                     }
-                    let (tlo, thi) = (t.v[0].min(t.v[1]).min(t.v[2]), t.v[0].max(t.v[1]).max(t.v[2]));
-                    if tlo.cmpgt(hi).any() || thi.cmplt(lo).any() {
-                        continue;
-                    }
-                    out.push(Face { v: t.v, n: if t.two_sided { t.n } else { t.front }, two_sided: t.two_sided });
+                }
+            }
+        }
+        // (the moving objects where they are now, #553)
+        if let Some(moving) = self.movers() {
+            for o in moving.iter().filter(|o| o.meets(lo, hi)) {
+                for t in o.tris.iter().filter(|t| self.live(t)) {
+                    face(t);
                 }
             }
         }
         out
     }
 
-    /// `ray`, with the triangle hit (None: the flat floor's ground).
-    fn ray_tri(&self, origin: Vec3, dir: Vec3, max: f32) -> Option<(f32, Option<usize>)> {
+    /// `ray`, with (a copy of) the triangle hit (None: the flat floor's ground).
+    fn ray_tri(&self, origin: Vec3, dir: Vec3, max: f32) -> Option<(f32, Option<Tri>)> {
         self.ray_tri_where(origin, dir, max, |_| true)
     }
 
     /// `ray_tri` against the solid triangles `keep` takes, and the flat floor's ground (terrain,
     /// which every `keep` here takes) met from above, as the flat floor's own rays meet it
-    /// (play.rs `ray_hit`).
-    fn ray_tri_where(&self, origin: Vec3, dir: Vec3, max: f32, keep: impl Fn(&Tri) -> bool) -> Option<(f32, Option<usize>)> {
+    /// (play.rs `ray_hit`); and the moving objects' where they are now (#553), after the static
+    /// index's (one of theirs is the hit only when it's nearer). The triangle hit is given as a
+    /// copy.
+    fn ray_tri_where(&self, origin: Vec3, dir: Vec3, max: f32, keep: impl Fn(&Tri) -> bool) -> Option<(f32, Option<Tri>)> {
         let mut best = max;
         let mut hit = None;
         if let Some(g) = self.flat.filter(|_| dir.y < -1e-4) {
@@ -2339,13 +2766,26 @@ impl Arena {
                 }
                 if let Some(d) = ray_triangle(&tri.v, origin, dir).filter(|&d| d > 1e-3 && d < best) {
                     best = d;
-                    hit = Some(Some(i as usize));
+                    hit = Some(Some(*tri));
                 }
             }
             if t >= best || t >= max {
                 break;
             }
             t = (t + step).min(max);
+        }
+        if let Some(moving) = self.movers() {
+            for o in moving.iter() {
+                if !o.on_ray(origin, dir, best) {
+                    continue;
+                }
+                for tri in o.tris.iter().filter(|t| self.live(t) && keep(t)) {
+                    if let Some(d) = ray_triangle(&tri.v, origin, dir).filter(|&d| d > 1e-3 && d < best) {
+                        best = d;
+                        hit = Some(Some(*tri));
+                    }
+                }
+            }
         }
         hit.map(|i| (best, i))
     }
@@ -3070,5 +3510,197 @@ mod tests {
         let mut flat = aa_gun_parts();
         flat.parts.remove(0);
         assert_eq!(leaf_parts(&flat, &moving), vec![true, false, false, true]);
+    }
+
+    /// The flat floor at 0 with a 2 m box (-1..1, 0..2, -1..1, twinned) that is placed object 0,
+    /// breakable 0 (`Tri::piece`), for the moving-object tests (#553).
+    fn arena_with_object() -> Arena {
+        let mut a = arena_with(&box_tris(Vec3::new(-1.0, 0.0, -1.0), Vec3::new(1.0, 2.0, 1.0)), true);
+        for t in &mut a.tris {
+            t.object = Some(0);
+            t.piece = Some((0, false));
+        }
+        a.has_objects = true;
+        a.breakable_of.insert(0, 0);
+        a.broken.push(AtomicBool::new(false));
+        a.dead.push(AtomicBool::new(false));
+        a.gone.push(AtomicBool::new(false));
+        a
+    }
+
+    /// #553: a placed object made movable and not moved is met as before (its copies are its
+    /// triangles as they were); moved 10 m along x it's met where it is and not where it was: a
+    /// body's sweep stops at its new side and passes its old place, its top is a floor there and
+    /// not here, a point in it is inside it, a ray down meets it (the crosshair's object, a
+    /// shot's breakable and body), the camera's hull and a ragdoll's box meet its faces. Broken,
+    /// its copies stop blocking as its own triangles do. Moved back, its copies are its own
+    /// triangles again.
+    #[test]
+    fn a_moved_object_is_met_where_it_is() {
+        let a = arena_with_object();
+        assert!(!a.has_moving());
+        assert!(!a.move_object(0, Mat4::IDENTITY), "not movable yet");
+        assert_eq!(a.movable(5, Mat4::IDENTITY), Err(Unmovable::NoCollision), "no such object");
+        assert_eq!(a.movable(0, Mat4::IDENTITY), Ok(()));
+        assert_eq!(a.breakable_place(0), Some(Mat4::IDENTITY));
+        assert!(a.has_moving());
+        // (not moved: met as the rock is, `a_rock_holds_a_body_out`)
+        let m = go(&a, Vec2::new(-5.0, 0.1), Vec2::new(0.0, 0.1));
+        assert!((m.x - -1.4).abs() < 0.01, "{m:?}");
+        assert_eq!(a.inside(Vec3::new(0.2, 0.7, 0.1)), Some(0));
+        assert!(a.floor_at(0.0, 0.0, 3.0, Mover::Ai).is_some_and(|f| (f.0 - 2.0).abs() < 1e-4));
+        let there = Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0));
+        assert!(a.move_object(0, there));
+        assert_eq!(a.moving_place(0), Some(there));
+        assert_eq!(a.breakable_place(0), Some(there));
+        assert_eq!(a.breakable_place(1), None);
+        // (the old place is open, the new one holds)
+        let old = go(&a, Vec2::new(-5.0, 0.1), Vec2::new(0.0, 0.1));
+        assert!(old.distance(Vec2::new(0.0, 0.1)) < 1e-4, "{old:?}");
+        let new = go(&a, Vec2::new(5.0, 0.1), Vec2::new(10.0, 0.1));
+        assert!((new.x - 8.6).abs() < 0.01 && (new.y - 0.1).abs() < 1e-4, "{new:?}");
+        assert!(a.clear(Vec2::new(0.0, 0.0), 0.4, 0.0, 1.9, 0.5, Mover::Ai));
+        assert!(!a.clear(Vec2::new(8.7, 0.0), 0.4, 0.0, 1.9, 0.5, Mover::Ai));
+        assert!(a.floor_at(10.0, 0.0, 3.0, Mover::Ai).is_some_and(|f| (f.0 - 2.0).abs() < 1e-4));
+        assert!(a.floor_at(0.0, 0.0, 3.0, Mover::Ai).is_some_and(|f| f.0.abs() < 1e-4));
+        assert_eq!(a.inside(Vec3::new(10.2, 0.7, 0.1)), Some(0));
+        assert_eq!(a.inside(Vec3::new(0.2, 0.7, 0.1)), None);
+        // (a body left in it where it came is taken out of it, `escape`)
+        let out = a.escape(Vec2::new(10.6, 0.1), 0, 0.4, 0.0, 0.0, 1.9, Mover::Ai);
+        assert!(out.at.x > 11.39, "{:?}", out.at);
+        // (rays: the crosshair's, a shot's)
+        let down = Vec3::NEG_Y;
+        assert_eq!(a.ray_object(Vec3::new(10.0, 5.0, 0.0), down, 10.0).map(|h| ((h.0 * 1e3).round(), h.1)), Some((3000.0, Some(0))));
+        assert_eq!(a.ray_object(Vec3::new(0.0, 5.0, 0.0), down, 10.0).map(|h| ((h.0 * 1e3).round(), h.1)), Some((5000.0, None)));
+        assert_eq!(a.ray_breakable(Vec3::new(10.0, 5.0, 0.0), down, 10.0).and_then(|h| h.1), Some(0));
+        let shot = a.ray_shot(Vec3::new(5.0, 1.0, 0.2), Vec3::X, 20.0, None).unwrap();
+        assert!((shot.t - 4.0).abs() < 1e-4 && shot.body == 0 && shot.breakable == Some(0) && shot.normal.x < -0.99, "{shot:?}");
+        assert_eq!(a.ray_shot_all(Vec3::new(5.0, 1.0, 0.2), Vec3::X, 20.0).iter().filter(|h| h.body == 0).count(), 2);
+        assert!(a.ray_shot_all(Vec3::new(-5.0, 1.0, 0.2), Vec3::X, 9.0).iter().all(|h| h.body != 0));
+        // (the camera's hull, a ragdoll's box)
+        let hull = |x: f32| [Vec3::new(x - 1.5, 0.5, -0.2), Vec3::new(x - 1.5, 1.5, 0.2), Vec3::new(x - 0.5, 1.0, 0.0)];
+        assert!(!a.hull_triangles(&hull(10.0)).is_empty());
+        assert!(a.hull_triangles(&hull(0.0)).is_empty());
+        assert!(!a.faces_near(Vec3::new(8.5, 0.5, -0.5), Vec3::new(9.5, 1.5, 0.5), Body::Thing).is_empty());
+        assert!(a.faces_near(Vec3::new(-1.5, 0.5, -0.5), Vec3::new(-0.5, 1.5, 0.5), Body::Thing).is_empty());
+        // (broken: its copies stop blocking too)
+        a.set_broken(0, true);
+        assert!(go(&a, Vec2::new(5.0, 0.1), Vec2::new(10.0, 0.1)).distance(Vec2::new(10.0, 0.1)) < 1e-4);
+        assert_eq!(a.ray_object(Vec3::new(10.0, 5.0, 0.0), down, 10.0).and_then(|h| h.1), None);
+        a.set_broken(0, false);
+        // (back where it was: its own triangles again)
+        assert!(a.move_object(0, Mat4::IDENTITY));
+        let moving = a.moving.read().unwrap();
+        assert!(moving[0].tris.iter().zip(&moving[0].base).all(|(t, b)| t.v == b.v && t.front == b.front && t.floor_back == b.floor_back));
+    }
+
+    /// #553: an object turned as it moves is met in its new pose: a 4 x 1 m bar along x turned a
+    /// quarter about y lies along z, so a walk along x 1.5 m off its middle, which passed it, is
+    /// stopped, and its top is a floor there; its top's twin facing down stays the back of a
+    /// floor (`Tri::floor_back`).
+    #[test]
+    fn a_turned_object_is_met_in_its_new_pose() {
+        let mut a = arena_with(&box_tris(Vec3::new(-2.0, 0.0, -0.5), Vec3::new(2.0, 1.0, 0.5)), true);
+        for t in &mut a.tris {
+            t.object = Some(0);
+        }
+        let before = go(&a, Vec2::new(-5.0, 1.5), Vec2::new(5.0, 1.5));
+        assert!(before.distance(Vec2::new(5.0, 1.5)) < 1e-4, "{before:?}");
+        assert_eq!(a.movable(0, Mat4::IDENTITY), Ok(()));
+        assert!(a.move_object(0, Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2)));
+        let after = go(&a, Vec2::new(-5.0, 1.5), Vec2::new(5.0, 1.5));
+        assert!((after.x - -0.9).abs() < 0.01, "{after:?}");
+        assert!(a.floor_at(0.0, 1.5, 2.0, Mover::Ai).is_some_and(|f| (f.0 - 1.0).abs() < 1e-4));
+        let moving = a.moving.read().unwrap();
+        let backs = moving[0].tris.iter().filter(|t| t.floor_back).count();
+        assert_eq!(backs, moving[0].base.iter().filter(|t| t.floor_back).count());
+        assert!(backs > 0);
+    }
+
+    /// #553: a broken object moves no more: what it leaves behind (`Tri::piece` (b, true): a low
+    /// slab under its 2 m box) stays where it broke, as its drawn remains do (play_scenery.rs makes
+    /// them where it was), and carries nothing; mended, it moves again. A liquid isn't made movable.
+    #[test]
+    fn a_broken_object_leaves_its_remains_where_it_broke() {
+        let mut a = Arena::flat(0.0);
+        for hi in [Vec3::new(1.0, 2.0, 1.0), Vec3::new(1.0, 0.5, 1.0)] {
+            let first = a.tris.len();
+            for t in box_tris(Vec3::new(-1.0, 0.0, -1.0), hi) {
+                a.add(t, false, None, 0);
+                a.add([t[0], t[2], t[1]], false, None, 0);
+            }
+            a.new_body(first);
+        }
+        let remains = a.spans[1].0 as usize;
+        for (i, t) in a.tris.iter_mut().enumerate() {
+            t.object = (i < remains).then_some(0);
+            t.piece = Some((0, i >= remains));
+        }
+        a.has_objects = true;
+        a.breakable_of.insert(0, 0);
+        a.broken.push(AtomicBool::new(false));
+        a.dead.push(AtomicBool::new(false));
+        a.gone.push(AtomicBool::new(false));
+        let top = |a: &Arena, x: f32| a.floor_at(x, 0.0, 3.0, Mover::Ai).map(|f| (f.0 * 1e3).round() / 1e3);
+        let at = |x: f32| Mat4::from_translation(Vec3::new(x, 0.0, 0.0));
+        assert_eq!(a.movable(0, Mat4::IDENTITY), Ok(()));
+        assert!(a.move_object(0, at(10.0)));
+        assert_eq!(top(&a, 10.0), Some(2.0));
+        // (broken where it stands: its remains' top there)
+        a.set_broken(0, true);
+        assert_eq!(top(&a, 10.0), Some(0.5));
+        // (moved on: it stays, and what stands on it isn't carried)
+        a.settle_moves();
+        assert!(a.move_object(0, at(20.0)));
+        a.settle_moves();
+        assert_eq!((top(&a, 10.0), top(&a, 20.0)), (Some(0.5), Some(0.0)));
+        assert_eq!(a.moving_place(0), Some(at(10.0)));
+        assert_eq!(a.carry(10.0, 0.0, 1.0, Mover::Ai), None);
+        // (mended: it moves again)
+        a.set_broken(0, false);
+        assert!(a.move_object(0, at(20.0)));
+        assert_eq!((top(&a, 10.0), top(&a, 20.0)), (Some(0.0), Some(2.0)));
+        // (a liquid's volume stays the static index's)
+        let mut l = arena_with_liquid(&box_tris(Vec3::new(-1.0, 0.0, -1.0), Vec3::new(1.0, 1.0, 1.0)), true);
+        for t in &mut l.tris {
+            t.object = Some(0);
+        }
+        assert_eq!(l.movable(0, Mat4::IDENTITY), Err(Unmovable::Liquid));
+    }
+
+    /// #553: what a character standing on a moving object is carried by (`carry`), as the game's
+    /// platform carry reads it (FUN_0011caa0 with FUN_00156290 / 0x15f4a0 and FUN_0010ff50): the
+    /// object's last move in x and z, while it moved since the last `settle_moves`; nothing once a
+    /// frame passes without a move, nothing for a move in place or up and down, and nothing
+    /// off its top.
+    #[test]
+    fn a_character_on_a_moving_object_is_carried() {
+        let a = arena_with_object();
+        assert_eq!(a.carry(0.0, 0.0, 2.5, Mover::Ai), None);
+        assert_eq!(a.movable(0, Mat4::IDENTITY), Ok(()));
+        a.settle_moves();
+        assert_eq!(a.carry(0.0, 0.0, 2.5, Mover::Ai), None);
+        assert!(a.move_object(0, Mat4::from_translation(Vec3::new(0.25, 0.0, -0.1))));
+        a.settle_moves();
+        let d = a.carry(0.25, 0.0, 2.5, Mover::Ai).unwrap();
+        assert!(d.distance(Vec2::new(0.25, -0.1)) < 1e-6, "{d:?}");
+        // (off its top: on the flat floor)
+        assert_eq!(a.carry(5.0, 0.0, 2.5, Mover::Ai), None);
+        // (a frame with no move: nothing)
+        a.settle_moves();
+        assert_eq!(a.carry(0.25, 0.0, 2.5, Mover::Ai), None);
+        // (two moves in a frame: the last one's)
+        assert!(a.move_object(0, Mat4::from_translation(Vec3::new(0.5, 0.0, -0.1))));
+        assert!(a.move_object(0, Mat4::from_translation(Vec3::new(0.6, 0.0, -0.1))));
+        a.settle_moves();
+        assert!(a.carry(0.6, 0.0, 2.5, Mover::Ai).unwrap().distance(Vec2::new(0.1, 0.0)) < 1e-6);
+        // (a move up: no carry)
+        assert!(a.move_object(0, Mat4::from_translation(Vec3::new(0.6, 0.5, -0.1))));
+        a.settle_moves();
+        assert_eq!(a.carry(0.6, 0.0, 3.0, Mover::Ai), None);
+        // (a move in place: nothing)
+        assert!(a.move_object(0, Mat4::from_translation(Vec3::new(0.6, 0.5, -0.1))));
+        a.settle_moves();
+        assert_eq!(a.carry(0.6, 0.0, 3.0, Mover::Ai), None);
     }
 }

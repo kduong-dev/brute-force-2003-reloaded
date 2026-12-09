@@ -657,9 +657,12 @@ checked against take02 (m01_a), take03 (m09_b) and take05 / take06 (e40) of the 
   script moves is drawn where it is now (`place_objects`, the `Placed` model's root) and heard there:
   a sound-trigger whose first object it is plays at it and its voice follows it (FUN_00205fb0,
   `Triggers::object_moved`, play_sound_triggers.rs `object_place`). Its collision stays where the
-  level places it (the demo's world collision is fixed). A trigger moved makes its next copy where it
-  is now (FUN_00209620 reads its transform at the spawn: `Triggers::set_transform`), and a detector's
-  volume goes with it. m09_b's `m09_b_bug_path` takes its bug swarm `Bugs_0` and `trigger_damage614`
+  level places it: the scripts don't move it (the arena can since #553, `Arena::move_object`,
+  [maps/moving-objects.md](maps/moving-objects.md), but `place_objects` doesn't ask). Since #553 the
+  holes and other decals on a breakable one go with its model (play_fx.rs `untie_decals`), so a hole
+  laid where a shot met the collision rides the model off that spot. A trigger moved makes its next
+  copy where it is now (FUN_00209620 reads its transform at the spawn: `Triggers::set_transform`),
+  and a detector's volume goes with it. m09_b's `m09_b_bug_path` takes its bug swarm `Bugs_0` and `trigger_damage614`
   along `path_bugs` for 30 s from the level's start. The swarm is a spawn-trigger's copy
   (h_f63d4957's, named h_0621746f) of the effect object h_027f38be (type h_113fb55f), which the game
   binds to the script's entity (FUN_000deac0's case 0x11 -> FUN_00172840) and the demo plays once at

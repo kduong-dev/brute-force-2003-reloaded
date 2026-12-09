@@ -584,6 +584,20 @@ impl Scenery {
     pub(super) fn is_ready(&self) -> bool {
         self.ready
     }
+
+    /// Breakable `b` has moved to `place` (#553, play_moving.rs: its collision went with it,
+    /// `Arena::move_object`): its placement, its centre (where its effects start and blasts are
+    /// measured to and from) and where its last hit landed go with it, so its break and its
+    /// blasts happen where it is drawn. A broken one stays where it broke: its debris and remains
+    /// are made from here (`break_scenery`), where the arena keeps what it leaves behind
+    /// (`Arena::move_object` moves a broken object no more).
+    pub(super) fn moved(&mut self, b: usize, place: Transform) {
+        let Some(x) = self.list.get_mut(b).filter(|x| matches!(x.state, State::Intact | State::Dead)) else { return };
+        let by = place.compute_matrix() * x.place.compute_matrix().inverse();
+        x.centre = by.transform_point3(x.centre);
+        x.push = Push { at: by.transform_point3(x.push.at), dir: by.transform_vector3(x.push.dir).normalize_or_zero() };
+        x.place = place;
+    }
 }
 
 /// The boxes of the intact breakable objects put down without collision (`LateBreakable`): their
@@ -622,6 +636,14 @@ pub(super) fn struck_at(origin: Vec3, dir: Vec3, t: f32) -> Option<usize> {
     let there = |x: f32| (x - t).abs() <= SHOT_SLACK;
     world::arena().and_then(|a| a.ray_breakable(origin, dir, t + SHOT_SLACK)).filter(|&(x, _)| there(x)).and_then(|(_, b)| b)
         .or_else(|| rays_placed(origin, dir, t + SHOT_SLACK).into_iter().filter(|&(x, _)| there(x)).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, i)| i))
+}
+
+/// Where breakable `b`'s object stands now, if it moves (#553, `Arena::breakable_place`): what a
+/// shot that meets it keeps with its hit (play.rs `Shot::struck_pose`, play_bolts.rs `deal`), so
+/// its hole is laid on the face the shot met wherever that has gone by then (play_fx.rs
+/// `tie_decals`).
+pub(super) fn struck_pose(b: usize) -> Option<Transform> {
+    world::arena()?.breakable_place(b).map(Transform::from_matrix)
 }
 
 /// Every crossing of a placed breakable's box a ray (from `origin` along unit `dir`) makes within

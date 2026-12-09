@@ -37,7 +37,9 @@
   * Collision: its parts' collision surfaces (`arena::physics_tris`) are added to the map's
     arena, solid like its own placed objects (`Arena::place`: the arena is copied with them
     added, as it's shared read-only; 7-12 ms on m09_b's 149,166 triangles, none for a piece
-    without collision). The squad stands on it and is pushed out of its walls; shots,
+    without collision; moving a level's object copies nothing: the arena keeps its triangles
+    beside the cells, [maps/moving-objects.md](../maps/moving-objects.md), #553). The squad stands
+    on it and is pushed out of its walls; shots,
     grenades, missiles, the crosshair and the AI's sight meet it. One with no collision surface
     is walked and shot through, as in its level.
   * The flat floor has no arena: the first piece with collision put on it gives it one
