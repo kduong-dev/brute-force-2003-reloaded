@@ -27,7 +27,12 @@
     only by picking one up): the squad tool's last button "Gun: ..." (edit mode's browser) opens the gun list
     for the slot picked, and `BF_TEST_NPC_WEAPON=<s>,<brutus|flint|hawk|tex|me>,<weapon>` does it for a
     script ([npcs.md](npcs.md) "Any gun"). The member of the slot in the world, if there is one, is
-    changed in place (the gun in its hand replaced, its clip full); the choice is kept per slot (`Guns::squad`)
+    changed in place (the gun in its hand replaced, its clip full; one in the middle of a weapon swap or a
+    pickup's grab gets it when that ends, as a swap's own grab would put the new gun away); a gun that can't
+    be built (a model that doesn't load, a grenade or a natural weapon) is refused whole, so the slot keeps
+    what it had and the corner says why, and a dead member's line says it is dead while the slot's choice
+    still dresses its replacement. The tool's wheel and Delete are the gun list's while it is open, not the
+    slot's. The choice is kept per slot (`Guns::squad`)
     and **dresses every fresh member of the slot**: the squad F5 makes (play_editor.rs `fresh_squad`), a
     campaign map's respawn, the flat floor's, and a type the squad menu puts in the slot in play, in the first
     slot of its inventory. The ammo is the squad's reserve of that ammo type (full stacks on the flat floor,

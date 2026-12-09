@@ -1432,9 +1432,43 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     the gun given them; the Mutant's arm hangs by its side with the gun in its hand (the guess above), the
     others hold it up as their own gun's stance does. An enemy Mutant with the Minigun fires it at the squad
     from 2.5 m.
-  * `cargo test`: 931 bf_play tests pass (the selection's `every_button_has_its_edit` is 13 buttons now and
-    `Op::read` has the weapon words; play_gun_choice.rs's tests are the list's order and rows, the hook names,
-    the dressed squad, the list's open pick and its click, move, Enter and Back).
+  * **The review's fixes** (the build of the branch merged with main's e19fecd, `BF_MUTE=1 BF_BACKGROUND=1
+    BF_SETTINGS=none BF_TOOLS_LOG=1`, 15 fps frames looked at):
+    * *A give during a weapon switch waits* (`--test BF_TEST_SWITCH=2.0 BF_TEST_NPC_WEAPON="2.15,me,Jax-iC"
+      BF_WEAPON_LOG=1`, 100 frames): Tex's switch drops the gun at 2.53 s and grabs the Minigun at 3.13 s (the
+      switch clip is 1.83 s), the hook's give is made when it ends, 3.87 s: "Tex: Jax-iC in slot 2 (was RVG50
+      Minigun), 36 rounds", and at 3.93 s the Jax-iC is in the hand with the Confed LZR-23 stowed; the frames
+      show the Minigun held up at 3.3 s and the Jax-iC at 4.0 s with the message. Not run: an NPC (they don't
+      switch on their own) or a pickup's clip mid-give, which take the same `busy` branch.
+    * *A failed give leaves no step and no listing* (`--edit BF_TEST_NPC="0.4,shrike soldier,enemy,dummy,4.5,-12"
+      BF_EDITOR_TOOL="0.8,select" BF_EDITOR_EDIT="1.0,select,npc:1;1.4,weapon,h_01f142eb;1.8,weapon,Frag;2.2,
+      delete;2.8,undo;3.4,weapon,H_FA9E169D;4.0,delete;4.6,undo;5.2,undo;5.8,undo"`: h_01f142eb is one of the 13
+      definitions with a clip and no model, mesh-name ""): "Can't give NPC 1 (Shrike Soldier) a weapon:
+      h_01f142eb's model doesn't load (weapon archetype h_00000000 not found)" and "Frag isn't a hand gun"; the
+      deletion's line says "undo 2 / redo 0" (the placing and itself: the two refusals pushed nothing), the NPC
+      made again by its undo has no gun in its spawn line or its listing, `H_FA9E169D` gives "Bower 20 ... (undo
+      2 / redo 0)" and the remake after it is "gun Bower 20" / "gun h_fa9e169d", and the undos say "Undid the
+      deletion", "Undid the weapon" (MK-ASLT back) and "Undid the placing".
+    * *The hooks* (`--test`, no BF_TOOLS_LOG): `BF_TEST_NPC_WEAPON="1.0,1,Frag;1.2,1,h_01f142eb;1.4,aim,Jax-iC;
+      1.6,9,Jax-iC;1.8,all,Sonic"` prints "Frag isn't a hand gun (...)", "NPC 1 (Shrike Soldier) can't be given
+      h_01f142eb: h_01f142eb's model doesn't load (...)", "No NPC under the crosshair: Jax-iC not given", "No NPC
+      9 on the map: Jax-iC not given" and the same for Sonic and Sentry; `H_FA9E169D` and `bower 20` give;
+      `BF_TEST_NPC`'s ninth value takes `H_FA9E169D` ("gun Bower 20") and says "spawned with its own" for Sentry
+      and the modelless one. The squad F5 makes (`BF_TEST_PLAY=3.0`) still has Tex's Jax-iC in slot 1; "nonexistent
+      gun" and "Frag" are refused.
+    * *The NPC tool's copy* (`--edit BF_EDITOR_TOOL="0.5,npcs" BF_TEST_POINTER="0.6,0.5,0.55"
+      BF_EDITOR_OPTION="1.0,5" BF_EDITOR_SEARCH="1.6,minigun" BF_EDITOR_ROW="2.2,0"`): the copy is made at 0.60 s
+      and again at 2.27 s, when the row chooses the RVG50 Minigun; the frames before and after (a crop of the
+      copy) show another gun held across the body in the cannon class's stance.
+    * *The Squad tool* (`--edit BF_TEST_FULL_SQUAD=1 BF_EDITOR_TOOL="0.5,squad" BF_TEST_SQUAD_PICK="0.8,hawk,hawk"
+      BF_EDITOR_OPTION="1.2,5;2.4,0" BF_TEST_KEYS="1.8,delete;3.0,delete"`): Delete with the gun list open (1.8 s)
+      leaves "slot 3 (Hawk's place): Hawk"; Back closes the list, and the Delete at 3.0 s empties it ("squad slot 3
+      (Hawk's place): empty, was Hawk"; the frames show the note). The wheel's gate isn't driven by any hook: the
+      code only.
+  * `cargo test`: 954 bf_play and 152 library tests pass (the selection's `every_button_has_its_edit` is 13 buttons now and
+    `Op::read` has the weapon words; play_gun_choice.rs's tests are the list's order and rows, the hook names (an
+    `H_` prefix, the grenades and natural weapons refused), the wait for a swap, the dressed squad, the list's
+    open pick and its click, move, Enter and Back).
   * **No change with the editor off or no new hook**, main's e68eb75 against this build, each
     `tools/capture_diff.py frames`: the tutorial (`BF_MAP=tutorial BF_TEST_GOTO=46,-20,40,-10`, 150 frames),
     sdm_e34 as a test session (`--test BF_TEST_GOTO=0,10,0,10`, 240) and as the plain demo
@@ -1443,4 +1477,6 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     pictures differ. The #187 edit, play, edit run (the first verified bullet's hooks, 210 frames): 7 pictures
     differ, frames 16-22, the corner's message of the scenery piece loading (`Loading the scenery of sdm_e34`
     or `Placed ...`) and the piece's arrival; main's build against itself differs in the same frames (the
-    scenery's archive is read off the main thread), and the other 203 are the same.
+    scenery's archive is read off the main thread), and the other 203 are the same. After the review's fixes and
+    the merge of main's e19fecd (#554, #619), against main's e19fecd: the tutorial (150 frames), sdm_e34 as a
+    test session (240) and the flat floor in a fight (240): 0 of every run's pictures differ.
