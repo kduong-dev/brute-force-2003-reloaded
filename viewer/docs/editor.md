@@ -972,8 +972,9 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     run without the lift put the tower under the floor and showed the turret on the ground, which is how the model hangs
     below its origin was found;
   * the log: "placed stand h_f6dcd7b4 (stand:0): type h_1b0b40ec, model h_1b0b40ec, at [48.00, 50.78, -58.90], 40 hp, object
-    2580, breakable 673, collision 96 triangles" with "placed turret h_06aaf5b1 (placed:0): ... at [48.00, 50.78, -58.90],
-    team 1, 50 hp, object 2579, breakable 672, collision 188 triangles", the objects numbered past e05's 2579;
+    2579, breakable 672, collision 96 triangles" then "placed turret h_06aaf5b1 (placed:0): ... at [48.00, 50.78, -58.90],
+    team 1, 50 hp, object 2580, breakable 673, collision 188 triangles, wreck 72 in 1 bodies": the stand is made first (the
+    chain's order), the two numbered past e05's 2579 objects and 672 breakables;
   * a scene without them is unchanged: against the b6784f7 build (the same source before the change), 0 frames differ in the
     editor with a crate, a barrel and a medkit (60), e05's start with `BF_TEST_FIRE=1` (75), sdm_e34's (75) and a hostile
     plain "Human turret (e05)" against the full squad (150).

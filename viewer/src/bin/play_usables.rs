@@ -69,8 +69,9 @@
 //!    is inside it (`Arena::ray_past_object`), and ending `TURRET_LINE_SLACK` (1 cm) short of the
 //!    character's position (its pelvis), a margin the demo chose that a standing character doesn't need.
 //!    A turret on a stand (#614, the editor's "Human turret on its stand") has its use point 1 m over the
-//!    stand's foot, where a character reaches it (the pivot is 3 m higher), and its line passes the stand's
-//!    collision too (`TurretUse::stand`, `Arena::ray_past_objects`).
+//!    stand's foot (`PIVOT_UP` reused through `Usable::of_turret`, the demo's choice: the game takes a
+//!    turret over from a console), where a character reaches it (the turret's pivot is 3 m higher), and
+//!    its line passes the stand's collision too (`TurretUse::stand`, `Arena::ray_past_objects`).
 //!
 //!  - **Special uses** (#145, play_special_use.rs): the four placements with reticule-action 6
 //!    (RACT_SPECIAL_USE: e05's console and radar target, e13's and m08_b's panels) are candidates as

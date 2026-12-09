@@ -44,17 +44,18 @@
 //! features aren't built yet (tickets #187 and #188 are open); the tool lists the turret in the
 //! editor's `Placements`.
 //!
-//! The system runs in the turrets' schedule (`TurretUpdate`), between `find_turrets` and
-//! `pay_rewards`, so a turret put down in a frame's `Update` is made a turret and posed in that
-//! frame. The first turret on the flat floor waits one frame: it makes the empty list of usables
+//! The two systems (`late_stands`, then `late_turrets`, chained) run in the turrets' schedule
+//! (`TurretUpdate`), between `find_turrets` and `pay_rewards`, so a turret or a stand put down in a
+//! frame's `Update` is made in that frame. The first turret on the flat floor waits one frame: it makes the empty list of usables
 //! (`Usables::empty`) and goes on from the next frame. A level's start waits for its scenery list
-//! (`Scenery::is_ready`). Only that system and `forget_turrets` (a map's end) were added (play_turrets.rs
+//! (`Scenery::is_ready`). Only those systems and `forget_turrets` (a map's end) were added (play_turrets.rs
 //! says why: the maps without turrets capture as main does).
 //!
 //! Test hooks: BF_TEST_PLACE (play_testtools.rs) places one (its seventh value is the team);
 //! BF_TEST_TURRET_TAKE=<s>,placed:<n> has the player take the n-th turret placed on the map over
 //! (play_turret_control.rs); BF_TURRET_LOG=1 and BF_TOOLS_LOG=1 log each turret made (its type,
-//! team, hit points, breakable number, the triangles of its collision and its wreck's).
+//! team, hit points, breakable number, the triangles of its collision and its wreck's) and each
+//! stand ("placed stand h_f6dcd7b4 (stand:0): ... 40 hp, object .., breakable .., collision 96 triangles").
 
 use bf_viewer::bf::hash::h;
 
@@ -73,8 +74,10 @@ use super::*;
 pub(super) struct LateTurret {
     pub kind: u32,
     pub team: i64,
-    /// how far its root is above the foot of the stand it was put on (0 with none, #614): its usable
-    /// stands on the ground at the stand's foot, where a character can reach it (the pivot is 3 m up)
+    /// how far its root is above the foot of the stand it was put on (0 with none, #614; the pair's lift,
+    /// 3 m): its usable's use point is 1 m over the stand's foot (`PIVOT_UP` reused through
+    /// `Usable::of_turret`, the demo's choice: the game takes a turret over from a console), where a
+    /// character can reach it; the turret's pivot is 4 m over the foot (the root is 3 m up)
     pub stand_drop: f32,
 }
 
@@ -86,7 +89,9 @@ pub(super) struct LateStand {
 }
 
 /// On the root of the stand of a "Human turret on its stand" (#614): the turret's root it stands under,
-/// which carries the placement's `PlacedId`. What deletes the placement (#187) takes the stand with it.
+/// which carries the placement's `PlacedId`. For #187: the link doesn't reach the stand once the turret
+/// has broken (`track` marks the placement Gone and this root is despawned, so the stand, which stays,
+/// points at nothing): a delete can't find the stand through it then, only while the turret stands.
 #[derive(Component, Clone, Copy, Debug)]
 pub(super) struct StandUnder(pub Entity);
 
@@ -109,6 +114,8 @@ pub(super) fn object_of(objects: usize, n: usize) -> usize {
 /// The turrets' schedule has the editor's turrets made after the level's are found; a map's end
 /// (`OnExit(AppState::Playing)`) forgets what the turrets knew of it.
 pub fn plugin(app: &mut App) {
+    // (the stands first: a turret's usable reads its stand's object number, `Turrets::stand_objects`; made
+    // after it, the turret's use line would start inside the stand's collision and be blocked on a level)
     app.add_systems(TurretUpdate, (late_stands, late_turrets).chain().after(find_turrets).before(pay_rewards).run_if(in_state(AppState::Playing)))
         .add_systems(OnExit(AppState::Playing), forget_turrets);
 }
@@ -184,7 +191,8 @@ fn late_turrets(mut commands: Commands, mut scenery: ResMut<Scenery>, mut turret
         // (what the prompt calls it: the type's display name, as a console's is)
         let label = game.0.object_types.get(&kind).map(|t| t.display).filter(|&d| d != 0).and_then(|d| game.0.strings.get(&d)).cloned()
             .unwrap_or_else(|| "turret".to_string());
-        // (on a stand the use point is at the stand's foot, a character's reach: `LateTurret::stand_drop`)
+        // (on a stand the use point is `PIVOT_UP` (1 m) over the stand's foot, not over the turret's root, so a
+        // character can reach it: the demo's choice, `LateTurret::stand_drop`)
         let stand = turrets.stand_objects.get(&e).map(|&o| o as usize);
         usables.add(Usable::of_turret(TurretUse { name, object, breakable: b, stand }, label, place.translation - Vec3::Y * late.stand_drop, PIVOT_UP));
         if log {

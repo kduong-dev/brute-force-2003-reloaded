@@ -1202,8 +1202,8 @@ impl Arena {
         a
     }
 
-    /// Puts a turret the map editor placed (#538) into the current map's arena, as the level's own
-    /// turrets are in it (`Arena::new`: a placed object that has hit points is a breakable one):
+    /// Puts a turret the map editor placed (#538), or a stand (#614: `remains` empty, no wreck), into the
+    /// current map's arena, as the level's own turrets and static objects with hit points are in it (`Arena::new`: a placed object that has hit points is a breakable one):
     /// its collision `tris` (corners in its own frame, `physics_tris`, and their material) placed
     /// by `at`, belonging to placed object `object` (what `ray_object`, `body_object` and the
     /// turret's own sight ray name it by: a number past every level object's) and to breakable

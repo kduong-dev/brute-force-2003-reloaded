@@ -556,8 +556,9 @@ fn late_scenery(mut commands: Commands, mut scenery: ResMut<Scenery>, mut game: 
 }
 
 impl Scenery {
-    /// A turret the map editor placed (#538, play_placed_turrets.rs) joins the list as a level's
-    /// turret is in it (`find_scenery`): its type's hit points and debris (made ready), its centre
+    /// A turret the map editor placed (#538, play_placed_turrets.rs), or a stand (#614: the static base
+    /// under a human turret, a game object with hit points and no debris, which dies and stays), joins
+    /// the list as a level's turret or object is in it (`find_scenery`): its type's hit points and debris (made ready), its centre
     /// (its archetype's, in `place`), breaking as a turret does (`Breakable::at_once`), with the
     /// model root `entity`. Its collision is the arena's (`Arena::place_turret` is given the
     /// number returned here, so it stands as breakable number `Breakable`'s index), so shots and
