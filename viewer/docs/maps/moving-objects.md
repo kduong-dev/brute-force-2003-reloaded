@@ -106,8 +106,8 @@ play_editor_follow.rs).
   `start` seconds into the map (the controlled character's clock; 0 by default). The object is a
   placement's name (`fv_hummer_0`, hashed, or `h_` and eight hex digits) or else a type (the first
   placed object of that type). It waits for the scenery's list (play_scenery.rs, which finds a
-  breakable's model by where it stands). Nothing stops the object (the vehicles' driving is
-  Vehicles 3): it goes through walls, and a character in its way doesn't stop it but is pushed out
+  breakable's model by where it stands). Nothing stops the object (the driven hummer is
+  Vehicles 3's, #555, [play/vehicles.md](../play/vehicles.md#vehicles-3-drive-the-hummer-555)): it goes through walls, and a character in its way doesn't stop it but is pushed out
   of it, as by a door shut on him (`push_out` meets the moving copies): #553's tester saw one
   pushed ahead of a sliding hummer, ending flush at its rear (x 78.33 = 75 + 3.3), and one pushed
   out by a 90-degree turn in place. An object with no collision or a liquid has its model moved
@@ -247,4 +247,6 @@ captures, the baseline main 1405d1b.
   `Arena::moving_place` (`Vehicle::place`), so a hummer `BF_TEST_MOVE_OBJECT` has moved (that hook
   makes it movable) is offered, entered and left where it now stands: the exit spots and the camera's
   walls are measured there (the blocked-side runs of #554 put it by a wall that way). Vehicles 3
-  registers it where it drives it.
+  (#555) registers it at its first drive (`Arena::movable`), not before, and each frame it moves puts its collision,
+  model and scenery record where it has driven to (`move_placed`, this module's, shared); its body and wheels meet the
+  faces round it without its own (`Arena::faces_near_except`: its parts, its blocker and its remains), which move with it.
