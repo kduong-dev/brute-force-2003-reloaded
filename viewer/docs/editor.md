@@ -1141,10 +1141,12 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     editor with a crate, a barrel and a medkit (60), e05's start with `BF_TEST_FIRE=1` (75), sdm_e34's (75) and a hostile
     plain "Human turret (e05)" against the full squad (150).
 * **NPCs and a placed turret** (#619; `--test` on the flat floor, `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, the placed turret
-  `BF_TEST_PLACE="0.3,Human turret (e05),4.5,-30,0,0,enemy"` and the NPC `BF_TEST_NPC="0.5,hawk,friend,fight,4.5,-6"`, the slot-5
-  build against main's cc8d081): the friend takes the turret at 2.47 s and breaks it at 14.00 s, a dummy and a following dummy
-  hold fire (the turret keeps its 50 hit points), an enemy Red Hand set to fight does the same against a friendly turret; the
-  runs, the logs and the regressions (0 frames differ) are in [play/turrets.md](play/turrets.md), "Turrets 8".
+  `BF_TEST_PLACE="0.3,Human turret (e05),4.5,-30,0,0,enemy"` and the NPC `BF_TEST_NPC="0.5,hawk,friend,fight,4.5,-6"`, the first
+  build (slot 5) against main's cc8d081 and the review's (slot 3, aebea12) against main's e68eb75): the friend takes the turret
+  at 2.47 s and breaks it at 14.00 s, the multiplayer `confed marine` (a squad type, whose FREEWILL personality has no entry for
+  the event) takes it by its FOLLOW personality, a dummy and a following dummy hold fire (the turret keeps its 50 hit points), an
+  enemy Red Hand set to fight does the same against a friendly turret and dodges a near miss over the goal; the runs, the logs
+  and the regressions (0 frames differ) are in [play/turrets.md](play/turrets.md), "Turrets 8".
 * Not tested in a capture: the keys and the mouse themselves (F5, Shift+F5, the right button's
   look and the cursor put back, the wheel's speed, H, Esc, Backspace's second press, a click on the
   panel): agents run with `BF_BACKGROUND`, whose mouse events are dropped and whose window has no
