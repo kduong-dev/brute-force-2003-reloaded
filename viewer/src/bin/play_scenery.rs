@@ -586,17 +586,39 @@ impl Scenery {
     }
 
     /// Breakable `b` has moved to `place` (#553, play_moving.rs: its collision went with it,
-    /// `Arena::move_object`): its placement, its centre (where its effects start and blasts are
-    /// measured to and from) and where its last hit landed go with it, so its break and its
-    /// blasts happen where it is drawn. A broken one stays where it broke: its debris and remains
-    /// are made from here (`break_scenery`), where the arena keeps what it leaves behind
-    /// (`Arena::move_object` moves a broken object no more).
+    /// `Arena::move_object`; #187, the map editor's selection: one the object tool put down, whose
+    /// model's box stands in for its collision, `LateBreakable`, that box going with it): its
+    /// placement, its centre (where its effects start and blasts are measured to and from) and where
+    /// its last hit landed go with it, so its break and its blasts happen where it is drawn. A broken
+    /// one stays where it broke: its debris and remains are made from here (`break_scenery`), where
+    /// the arena keeps what it leaves behind (`Arena::move_object` moves a broken object no more).
     pub(super) fn moved(&mut self, b: usize, place: Transform) {
         let Some(x) = self.list.get_mut(b).filter(|x| matches!(x.state, State::Intact | State::Dead)) else { return };
         let by = place.compute_matrix() * x.place.compute_matrix().inverse();
         x.centre = by.transform_point3(x.centre);
         x.push = Push { at: by.transform_point3(x.push.at), dir: by.transform_vector3(x.push.dir).normalize_or_zero() };
         x.place = place;
+        for p in PLACED_BOXES.lock().unwrap().iter_mut().filter(|p| p.0 == b) {
+            p.1 = place;
+        }
+    }
+
+    /// The breakable whose drawn model is `entity` (its list index), if one is: the map editor's
+    /// selection finds a breakable it moves or deletes so (#187, play_editor_select.rs).
+    pub(super) fn index_of(&self, entity: Entity) -> Option<usize> {
+        self.list.iter().position(|b| b.entity == Some(entity))
+    }
+
+    /// Breakable `b` taken off the map by the map editor's selection (#187): gone, as one whose
+    /// break has ended is (`State::Gone`: its decals go with it, play_fx.rs `tie_decals`, and nothing
+    /// hits or sets it off any more), its box with it. Its model is the caller's to take away, and
+    /// a level object's collision the caller's to take out of the arena.
+    pub(super) fn take_off(&mut self, b: usize) {
+        if let Some(x) = self.list.get_mut(b) {
+            x.state = State::Gone;
+        }
+        self.hits.retain(|h| h.target != b);
+        PLACED_BOXES.lock().unwrap().retain(|p| p.0 != b);
     }
 }
 

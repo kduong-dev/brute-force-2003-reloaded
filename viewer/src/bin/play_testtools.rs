@@ -249,8 +249,9 @@ impl FreeCam {
 }
 
 /// Which menu is open (Sky, Music, Levels: play_testworld.rs; Scenery: play_testscenery.rs;
-/// Squad: play_testsquad.rs; Gallery: play_testgallery.rs). The editor's screen keeps each one's
-/// list by it (play_editor_screen.rs `ToolLists`).
+/// Squad: play_testsquad.rs; Gallery: play_testgallery.rs; Select: the map editor's selection,
+/// play_editor_select.rs, edit mode's only). The editor's screen keeps each one's list by it
+/// (play_editor_screen.rs `ToolLists`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Default, Debug)]
 pub(super) enum Panel {
     #[default]
@@ -263,6 +264,7 @@ pub(super) enum Panel {
     Scenery,
     Squad,
     Gallery,
+    Select,
 }
 
 /// The player's aim and crouch, and whether the mouse was captured, before `read_input` (the free
@@ -370,7 +372,7 @@ pub(super) fn ghost_material(assets: &mut ModelAssets, mat: Handle<StandardMater
 }
 
 /// What an object entry places (see the module's notes).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
     /// an inventory-object type (a `Game::items` key)
     Pickup(u32),
@@ -596,6 +598,12 @@ pub(super) enum Hook {
     /// text, if it's given), rendered as thumbnails into the folder `dir` once the list is in (#521,
     /// play_thumbs.rs `Thumbs::dump`)
     EditorThumbs { dir: String, category: Option<String> },
+    /// the map editor's selection (#187, play_editor_select.rs; edit mode): an edit by its word and its
+    /// values as BF_EDITOR_EDIT gives them (`editor_select::Op::read` reads them)
+    EditorEdit(String, Vec<String>),
+    /// a drag of the left button in the world (#187): the pointer from `from` to `to` (0..1 across and
+    /// down the window, as BF_TEST_POINTER's), over `secs` s, Shift held if `shift`
+    EditorDrag { from: Vec2, to: Vec2, secs: f32, shift: bool },
 }
 
 impl std::fmt::Debug for FreeCam {
@@ -711,8 +719,8 @@ impl std::fmt::Debug for FreeCam {
 ///    Entries at later times page through it.
 ///  - The editor's screen (play_editor_screen.rs, #520; edit mode only, else ignored with a line
 ///    saying so): BF_EDITOR_TOOL=<s>,<tool> (a click on the toolbar's entry: `scenery`, `objects`,
-///    `npcs`, `squad`, `sky`, `music`, `level`, `gallery`, any case, a plural's s optional; `none`
-///    closes the one open), BF_EDITOR_SEARCH=<s>,<text> (the open tool's search box given the text;
+///    `npcs`, `squad`, `sky`, `music`, `level`, `gallery`, `select`, any case, a plural's s optional;
+///    `none` closes the one open), BF_EDITOR_SEARCH=<s>,<text> (the open tool's search box given the text;
 ///    empty clears it), BF_EDITOR_ROW=<s>,<n> (a click on the n-th row from 0 of the list as the search
 ///    leaves it, once the list is in: the pick, or for the squad, sky and music the row taken),
 ///    BF_EDITOR_OPTION=<s>,<n> (a click on the n-th option button from 0), BF_EDITOR_SCROLL=<s>,<lines>
@@ -720,6 +728,11 @@ impl std::fmt::Debug for FreeCam {
 ///    that place of the window, in pixels from its top left, as if the mouse were there; `off`: none)
 ///    and BF_EDITOR_CLICK=<s>,<x>,<y> (a left click there, on the toolbar, a heading, a row, the search
 ///    box or a button).
+///  - The map editor's selection (play_editor_select.rs, #187; edit mode only): BF_EDITOR_EDIT=<s>,<edit>
+///    [,<values>][;...] (an edit as its key or button does it: select, move, moveto, nudge, drop, turn,
+///    turnto, copy, paste, duplicate, delete, undo, redo, snap, look; their values in that module's
+///    notes) and BF_EDITOR_DRAG=<s>,<x0>,<y0>,<x1>,<y1>[,<secs>[,shift]] (the left button pressed at
+///    (x0, y0) of the window, 0..1 as BF_TEST_POINTER's, taken to (x1, y1) over `secs` s and let go).
 ///
 /// Every hook but BF_TEST_LEVEL acts on one map of the session only (a switch would otherwise
 /// replay them on each map): the first, or the n-th with BF_TEST_ON_MAP=<n> (the tools on a map
@@ -1028,6 +1041,19 @@ fn read_hooks(map: usize) -> Vec<(f32, Hook)> {
         let category = e.get(2).filter(|c| !c.is_empty()).cloned();
         add(num(&e, 0), e.get(1).filter(|d| !d.is_empty()).map(|d| Hook::EditorThumbs { dir: d.clone(), category }));
     }
+    // the map editor's selection (#187, play_editor_select.rs): an edit's word and its values; a drag
+    // in the world (0.5 s and no Shift by default)
+    for e in entries("BF_EDITOR_EDIT") {
+        add(num(&e, 0), e.get(1).filter(|w| !w.is_empty()).map(|w| Hook::EditorEdit(w.to_ascii_lowercase(), e[2..].to_vec())));
+    }
+    for e in entries("BF_EDITOR_DRAG") {
+        let drag = (|| Some(Hook::EditorDrag { from: Vec2::new(num(&e, 1)?, num(&e, 2)?), to: Vec2::new(num(&e, 3)?, num(&e, 4)?),
+                                              secs: num(&e, 5).unwrap_or(0.5).max(0.0), shift: e.iter().skip(5).any(|x| x.eq_ignore_ascii_case("shift")) }))();
+        if drag.is_none() {
+            warn!("BF_EDITOR_DRAG: {e:?} wants <s>,<x0>,<y0>,<x1>,<y1>[,<secs>[,shift]]; skipped");
+        }
+        add(num(&e, 0), drag);
+    }
     out.sort_by(|a, b| a.0.total_cmp(&b.0));
     out
 }
@@ -1178,8 +1204,9 @@ pub(super) fn ground_point(origin: Vec3, dir: Vec3) -> Option<Vec3> {
 }
 
 /// Puts the controlled character on the ground at `to`, facing `yaw` with the camera behind
-/// (a standing start: no fall, no slide).
-fn teleport(player: &mut Player, to: Vec3, yaw: f32) {
+/// (a standing start: no fall, no slide). The map editor's selection puts an NPC it moves so too
+/// (play_editor_select.rs, #187).
+pub(super) fn teleport(player: &mut Player, to: Vec3, yaw: f32) {
     player.position = Vec3::new(to.x, to.y - GROUND, to.z);
     player.prev_xz = Vec2::new(to.x, to.z);
     player.height = 0.0;
@@ -1205,7 +1232,7 @@ fn teleport(player: &mut Player, to: Vec3, yaw: f32) {
 /// to teleport: F and the clicks do nothing there, BF_TEST_FREECAM's pose moves the edit camera,
 /// and Esc only closes the menu (the mouse is free already).
 #[allow(clippy::too_many_arguments)]
-fn camera_tool(keys: Res<ButtonInput<KeyCode>>, mouse: Res<ButtonInput<MouseButton>>, mut tools: ResMut<Tools>, mut player: ResMut<Player>,
+pub(super) fn camera_tool(keys: Res<ButtonInput<KeyCode>>, mouse: Res<ButtonInput<MouseButton>>, mut tools: ResMut<Tools>, mut player: ResMut<Player>,
                script: Res<Script>, mut status: ResMut<UsePanel>, cam: Query<&Transform, With<MainCamera>>,
                mut windows: Query<&mut Window, With<PrimaryWindow>>) {
     let edit = tools.edit;
@@ -1466,6 +1493,10 @@ struct Spawn {
     at: Option<(Vec2, Option<f32>, Option<f32>)>,
     /// the level placement it is spawned from (its weapons and personality)
     placed: Option<bf_viewer::bf::character_type::Placement>,
+    /// made by the map editor's selection (#187, play_editor_select.rs): the NPC number it keeps (an
+    /// undo or a redo makes it again as it was; None: a paste, a new one) and the number it's listed
+    /// under in `Placements`
+    again: Option<(Option<u32>, u32)>,
 }
 
 /// The NPC menu's list as the editor's screen's rows (play_editor_screen.rs `ListRow`): a squad type
@@ -1517,7 +1548,7 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             scroll: Res<AccumulatedMouseScroll>, mut tools: ResMut<Tools>, mut player: ResMut<Player>, mut squad: ResMut<Squad>,
             mut hits: ResMut<AiHits>, script: Res<Script>, mut status: ResMut<UsePanel>, game: Res<GameData>, mut npcs: ResMut<NpcList>,
             mut placements: ResMut<super::editor::Placements>, mut nav: ResMut<super::nav::Nav>,
-            mut seam: ResMut<super::editor_screen::ToolLists>) {
+            mut seam: ResMut<super::editor_screen::ToolLists>, mut asks: ResMut<super::editor_select::Asks>) {
     fill_npc_list(&mut npcs, &game.0);
     let types = &npcs.0;
     let open = tools.panel == Panel::Npcs;
@@ -1557,7 +1588,7 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         menu_keys(&keys, &mut tools);
         if keys.just_pressed(KeyCode::Enter) || tools.click {
             spawns.push(Spawn { kind: types[tools.npc_type].1, team: tools.npc_team, fight: tools.npc_fight, follow: tools.npc_follow, frozen: false,
-                                at: None, placed: None });
+                                at: None, placed: None, again: None });
         }
     } else {
         // (J is the next turret's team while the object menu has a turret picked, #538: not the NPC under
@@ -1571,7 +1602,7 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         match hook {
             Hook::Npc { character, team, fight, frozen, follow, at } => {
                 let spawn = |kind: u32, placed: Option<bf_viewer::bf::character_type::Placement>| Spawn { kind, team: *team, fight: *fight, follow: *follow, frozen: *frozen,
-                                                                                              at: *at, placed };
+                                                                                              at: *at, placed, again: None };
                 match (npc_kind(&game.0, character), npc_placement(&game.0, character)) {
                     (Some(kind), _) => spawns.push(spawn(kind, None)),
                     (None, Some(placed)) => spawns.push(spawn(placed.kind, Some(placed))),
@@ -1585,9 +1616,21 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             _ => {}
         }
     }
+    // the map editor's selection (#187, play_editor_select.rs): the NPCs it deleted, taken off as
+    // BF_TEST_NPC_REMOVE takes one off, and the ones it makes again (an undo or a redo: its number
+    // and listing as they were) or anew (a paste), each where its listing has it, facing its way
+    // (the selection says what it did, "Deleted ... Ctrl+Z brings it back": its removals say nothing)
+    let quiet_from = acts.len();
+    acts.extend(asks.remove_npcs.drain(..).map(|n| Hook::Remove(Pick::Nth(n))));
+    for r in asks.take(|t| matches!(t, super::editor::Thing::Npc { .. })) {
+        let super::editor::Thing::Npc { id, kind, team, fight, follow, frozen, placement } = r.thing else { continue };
+        let placed = placement.and_then(|p| game.0.placements.iter().find(|q| q.name == p).cloned());
+        spawns.push(Spawn { kind, team, fight, follow, frozen, at: Some((r.at.xz(), Some(r.at.y + STEP_UP), Some(r.yaw))), placed,
+                            again: Some((r.same.then_some(id), r.id)) });
+    }
     let log = std::env::var("BF_TOOLS_LOG").is_ok();
     let (origin, dir) = crosshair(&player, &tools);
-    for Spawn { kind, team, fight, follow, frozen, at, placed } in spawns {
+    for Spawn { kind, team, fight, follow, frozen, at, placed, again } in spawns {
         let ground = match at {
             Some((p, from, _)) => Some(Vec3::new(p.x, floor_y(p.x, p.y, from.unwrap_or(player.position.y + GROUND + 50.0), world::Body::Character), p.y)),
             None => ground_point(origin, dir),
@@ -1596,8 +1639,14 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             status.message = Some(("Nothing under the crosshair".into(), MESSAGE_TIME));
             continue;
         };
-        tools.spawned += 1;
-        let id = tools.spawned;
+        // (one the selection makes again keeps its number, #187)
+        let id = match again.and_then(|a| a.0) {
+            Some(n) => n,
+            None => {
+                tools.spawned += 1;
+                tools.spawned
+            }
+        };
         // a squad type is its slot's character; any other is OTHER with its own type
         let mut m = Player::new(squad_of(kind));
         m.kind = kind;
@@ -1634,13 +1683,16 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
                 pl.weapons.iter().map(|(w, _)| game.0.weapons.get(w).map_or(format!("h_{w:08x}"), |d| d.label.clone())).collect::<Vec<_>>(), pl.ai.personalities[0]));
             println!("t {:.2}: NPC {id}: {label} at {ground:.2} facing {:.0} deg, type h_{kind:08x}{from}", player.sim_time, m.yaw.to_degrees());
         }
-        status.message = Some((format!("Spawned {label}"), MESSAGE_TIME));
+        // (the selection says what its undo or paste did: play_editor_select.rs)
+        if again.is_none() {
+            status.message = Some((format!("Spawned {label}"), MESSAGE_TIME));
+        }
         let thing = super::editor::Thing::Npc { id, kind, team, fight, follow, frozen, placement: placed.as_ref().map(|pl| pl.name) };
-        placements.add(thing, ground, m.yaw, false, None);
+        placements.add_as(again.map(|a| a.1), thing, ground, m.yaw, false, None);
         squad.0.push(m);
     }
     let aimed = npc_at(&squad, origin, dir);
-    for act in acts {
+    for (nth, act) in acts.into_iter().enumerate() {
         match act {
             Hook::Motion(p, mt, goal, ready) => {
                 for i in picked(&squad, p, aimed) {
@@ -1716,7 +1768,9 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
                 if log {
                     println!("t {:.2}: removed {} NPCs, {} left", player.sim_time, list.len(), squad.0.iter().filter(|m| m.npc.is_some()).count());
                 }
-                status.message = Some((format!("Removed {} NPC{}", list.len(), if list.len() == 1 { "" } else { "s" }), MESSAGE_TIME));
+                if nth < quiet_from {
+                    status.message = Some((format!("Removed {} NPC{}", list.len(), if list.len() == 1 { "" } else { "s" }), MESSAGE_TIME));
+                }
             }
             _ => {}
         }
@@ -1878,6 +1932,19 @@ fn object_thumb(e: &Entry) -> super::thumbs::Thumb {
     }
 }
 
+/// The picture of a row of the map editor's selection (#187, play_editor_select.rs) for an object
+/// placed as `kind` (or a level's of that type): the object tool's entry's (`object_thumb`), none if no
+/// entry places it.
+pub(super) fn placed_object_thumb(list: &Catalogue, kind: Kind) -> super::thumbs::Thumb {
+    list.0.iter().find(|e| e.kind == kind).map_or_else(Default::default, object_thumb)
+}
+
+/// The label of the object tool's entry that places `kind`, if one does: the map editor's selection
+/// copies a level's pickup, gun or breakable as that entry (#187, play_editor_select.rs).
+pub(super) fn object_label(list: &Catalogue, kind: Kind) -> Option<String> {
+    list.0.iter().find(|e| e.kind == kind).map(|e| e.label.clone())
+}
+
 /// Spawns a model's `parts` under `root` (as modelled); `ghost`: in see-through copies of its
 /// materials (`ghost_material`), casting no shadow. A turret's parts (#538: `pose_parts`) are marked
 /// `ModelPart`, as a level's are (level_scene.rs `spawn_level`), so play_turrets.rs `pose_turrets`
@@ -1950,16 +2017,18 @@ pub(super) fn spot_at(origin: Vec3, dir: Vec3, freecam: bool, air: f32) -> Optio
 /// pickup is also put on the `shelf`, so Home can put it back where it was if it's taken. A turret
 /// (#538) takes the team `turret_team` (`Tools::turret_team`) and is made one by play_placed_turrets.rs
 /// in the same frame (`LateTurret`; the first one on the flat floor a frame later); the listing keeps
-/// its team.
+/// its team. `id`: the number it's listed under (#187: one the selection makes again keeps its own,
+/// play_editor_select.rs), else the next; that number is returned.
 #[allow(clippy::too_many_arguments)]
 fn place(commands: &mut Commands, game: &mut Game, assets: &mut ModelAssets, placements: &mut super::editor::Placements,
-         shelf: &mut super::testpickups::Shelf, list: &[Entry], i: usize, spot: Spot, yaw: f32, turret_team: u8) {
+         shelf: &mut super::testpickups::Shelf, list: &[Entry], i: usize, spot: Spot, yaw: f32, turret_team: u8, id: Option<u32>) -> u32 {
     let e = &list[i];
     let (pose, name) = (placed_at(e, spot.at(), yaw), format!("placed {}", e.label));
     let root = commands.spawn((pose, Visibility::default(), Name::new(name.clone()))).id();
     let team = e.kind.is_turret().then_some(turret_team);
-    let id = placements.add(super::editor::Thing::Object { label: e.label.clone(), kind: e.kind, team }, spot.at(), yaw, matches!(spot, Spot::Air { .. }),
-                            Some(root));
+    // (a number given: the selection's undo makes it again, or its paste, #187)
+    let id = placements.add_as(id, super::editor::Thing::Object { label: e.label.clone(), kind: e.kind, team }, spot.at(), yaw, matches!(spot, Spot::Air { .. }),
+                               Some(root));
     commands.entity(root).insert(super::editor::PlacedId(id));
     let air = matches!(spot, Spot::Air { .. });
     let fall = || super::pickups::Thrown { velocity: Vec3::ZERO, spin: Vec3::ZERO };
@@ -2007,12 +2076,13 @@ fn place(commands: &mut Commands, game: &mut Game, assets: &mut ModelAssets, pla
                 spawn_parts(commands, game, assets, &stand.model.parts, false, under, false);
                 spawn_parts(commands, game, assets, &turret.model.parts, true, root, false);
             }
-            return;
+            return id;
         }
         // (an effect isn't put as an object: `object_tool` asks play_effects.rs for it)
         Kind::Body(_) | Kind::Ale(_) => {}
     }
     spawn_parts(commands, game, assets, &e.model.parts, matches!(e.kind, Kind::Turret(_)), root, false);
+    id
 }
 
 /// An object entry's key: its type's, weapon's, effect's, ALE effect's or turret's hash, or a
@@ -2059,9 +2129,10 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
                (mut ghosts, mut gizmos): (Query<(&mut Transform, &mut Visibility), With<Ghost>>, Gizmos),
                mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>,
                mut bindposes: ResMut<Assets<SkinnedMeshInverseBindposes>>,
-               (mut placements, mut shelf, mut bodies, mut effects, mut seam): (ResMut<super::editor::Placements>, ResMut<super::testpickups::Shelf>,
-                                                                                 ResMut<super::effects::BodyRequests>, ResMut<super::effects::EffectSpawns>,
-                                                                                 ResMut<super::editor_screen::ToolLists>)) {
+               (mut placements, mut shelf, mut bodies, mut effects, mut seam, mut asks): (ResMut<super::editor::Placements>, ResMut<super::testpickups::Shelf>,
+                                                                                           ResMut<super::effects::BodyRequests>, ResMut<super::effects::EffectSpawns>,
+                                                                                           ResMut<super::editor_screen::ToolLists>,
+                                                                                           ResMut<super::editor_select::Asks>)) {
     if list.0.is_empty() {
         let Some(kits) = kits else { return };
         list.0 = catalogue(&game.0, &kits);
@@ -2086,8 +2157,22 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
     let mut assets = ModelAssets { meshes: &mut meshes, materials: &mut materials, images: &mut images, bindposes: &mut bindposes };
     let log = std::env::var("BF_TOOLS_LOG").is_ok();
     let mut click = false;
-    // (what to put: the entry, where, turned how, and the team a turret takes)
-    let mut direct: Vec<(usize, Spot, f32, u8)> = vec![];
+    // (what to put: the entry, where, turned how, the team a turret takes, and the number the selection
+    // gave it, #187)
+    let mut direct: Vec<(usize, Spot, f32, u8, Option<u32>)> = vec![];
+    // the selection's asks (#187, play_editor_select.rs): objects to make again (an undo, a redo) or
+    // anew (a paste), each the entry of its kind put as it was listed
+    for r in asks.take(|t| matches!(t, super::editor::Thing::Object { .. })) {
+        let super::editor::Thing::Object { kind, team, label } = &r.thing else { continue };
+        match list.0.iter().position(|e| e.kind == *kind) {
+            Some(i) => {
+                let below = Vec3::new(r.at.x, floor_y(r.at.x, r.at.z, r.at.y + AIR_MIN_HEIGHT, world::Body::Character), r.at.z);
+                let spot = if r.air && r.at.y - below.y >= AIR_MIN_HEIGHT { Spot::Air { at: r.at, below } } else { Spot::Ground(r.at) };
+                direct.push((i, spot, r.yaw, team.unwrap_or(ENEMY_TEAM), Some(r.id)));
+            }
+            None => println!("test tools: no object {label} to make again"),
+        }
+    }
     for hook in &script.now {
         match hook {
             Hook::Air(m) => tools.air = m.clamp(AIR_RANGE.0, AIR_RANGE.1),
@@ -2109,7 +2194,7 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
                     (Some(i), Some((p, yaw, up))) => {
                         let below = Vec3::new(p.x, floor_y(p.x, p.y, player.position.y + GROUND + 50.0, world::Body::Character), p.y);
                         let spot = if *up > AIR_MIN_HEIGHT { Spot::Air { at: below + Vec3::Y * *up, below } } else { Spot::Ground(below) };
-                        direct.push((i, spot, *yaw, tools.turret_team));
+                        direct.push((i, spot, *yaw, tools.turret_team, None));
                     }
                     (Some(i), None) => {
                         tools.object = i;
@@ -2159,11 +2244,11 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         // (an effect for a body goes on the controlled character wherever the crosshair is)
         let on_body = matches!(list.0[tools.object].kind, Kind::Body(_));
         match spot.or(on_body.then_some(Spot::Ground(Vec3::ZERO))) {
-            Some(at) => direct.push((tools.object, at, tools.yaw, tools.turret_team)),
+            Some(at) => direct.push((tools.object, at, tools.yaw, tools.turret_team, None)),
             None => status.message = Some(("Nothing under the crosshair".into(), MESSAGE_TIME)),
         }
     }
-    for (i, at, yaw, team) in direct {
+    for (i, at, yaw, team, id) in direct {
         // an effect for a body: on the controlled character (play_effects.rs says what it did: on, or
         // off if it was on already)
         if let Kind::Body(kind) = list.0[i].kind {
@@ -2183,8 +2268,11 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             }
             continue;
         }
-        place(&mut commands, &mut game.0, &mut assets, &mut placements, &mut shelf, &list.0, i, at, yaw, team);
-        status.message = Some((format!("Placed {}", list.0[i].label), MESSAGE_TIME));
+        place(&mut commands, &mut game.0, &mut assets, &mut placements, &mut shelf, &list.0, i, at, yaw, team, id);
+        // (the selection says what its undo or paste did: play_editor_select.rs)
+        if id.is_none() {
+            status.message = Some((format!("Placed {}", list.0[i].label), MESSAGE_TIME));
+        }
         if log {
             let how = match at {
                 Spot::Ground(_) => "on the ground".to_string(),
@@ -2314,13 +2402,23 @@ fn take_grenades(mut commands: Commands, mut player: ResMut<Player>, kits: Optio
     }
 }
 
+/// How long Ctrl is held alone (s) before the edit camera flies down on it (#187): in edit mode Ctrl
+/// is also the selection's shortcuts' key (Ctrl+Z, Ctrl+C, ...), which a short press with a letter
+/// is, so the camera doesn't drop while one is typed (the demo's).
+const CTRL_ALONE: f32 = 0.25;
+
 /// The free camera: the mouse turns it (once captured; in edit mode while the right button is
 /// held, play_editor.rs), WASD fly it, Space / E up and Ctrl / Q down (E / Q as the level
 /// viewer's, bf_level), Shift faster (BF_TEST_FLY), at `Tools::speed`; and it's the view (after
-/// the follow and death cameras have put theirs).
+/// the follow and death cameras have put theirs). In edit mode either Ctrl is the selection's
+/// shortcuts' key too (#187, play_editor_select.rs `keys_ops`), and flies down too: once held
+/// CTRL_ALONE s with no shortcut's key pressed with it in that hold (`editor_select::CHORD_KEYS`); D
+/// (Ctrl+D duplicates) doesn't fly while it's held. Out of edit mode the left Ctrl alone flies down,
+/// as before. `ctrl`: how long Ctrl has been held, and whether a shortcut went with it in this hold.
 #[allow(clippy::too_many_arguments)]
 fn fly(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, motion: Res<AccumulatedMouseMotion>, mut tools: ResMut<Tools>, player: Res<Player>,
-       windows: Query<&Window, With<PrimaryWindow>>, mut cam: Query<(&mut Transform, &mut Projection), With<MainCamera>>) {
+       windows: Query<&Window, With<PrimaryWindow>>, mut cam: Query<(&mut Transform, &mut Projection), With<MainCamera>>,
+       mut ctrl: Local<(f32, bool)>) {
     let Some(mut c) = tools.freecam else { return };
     let dt = frame_dt(&time);
     if windows.single().is_ok_and(|w| w.cursor_options.grab_mode != CursorGrabMode::None) {
@@ -2328,8 +2426,17 @@ fn fly(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, motion: Res<Accumulated
         c.pitch = (c.pitch - motion.delta.y * LOOK).clamp(-FLY_PITCH, FLY_PITCH);
     }
     let key = |k: KeyCode| keys.pressed(k) as i32 as f32;
-    let up = key(KeyCode::Space).max(key(KeyCode::KeyE)) - key(KeyCode::ControlLeft).max(key(KeyCode::KeyQ));
-    let mut v = Vec3::new(key(KeyCode::KeyD) - key(KeyCode::KeyA), up, key(KeyCode::KeyW) - key(KeyCode::KeyS));
+    // (Ctrl: down, but in edit mode only alone and held a moment; a chord's letter is the selection's)
+    let held = keys.pressed(KeyCode::ControlLeft) || (tools.edit && keys.pressed(KeyCode::ControlRight));
+    *ctrl = match (held, tools.edit) {
+        (false, _) => (0.0, false),
+        (true, false) => (ctrl.0 + dt, false),
+        (true, true) => (ctrl.0 + dt, ctrl.1 || keys.any_just_pressed(super::editor_select::CHORD_KEYS)),
+    };
+    let ctrl_down = held && (!tools.edit || (ctrl.0 >= CTRL_ALONE && !ctrl.1));
+    let right = if tools.edit && held { 0.0 } else { key(KeyCode::KeyD) };
+    let up = key(KeyCode::Space).max(key(KeyCode::KeyE)) - (ctrl_down as i32 as f32).max(key(KeyCode::KeyQ));
+    let mut v = Vec3::new(right - key(KeyCode::KeyA), up, key(KeyCode::KeyW) - key(KeyCode::KeyS));
     let mut fast = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
     if let Some((until, hv, hf)) = tools.fly {
         if player.sim_time < until {
@@ -2460,7 +2567,8 @@ pub(super) fn show_panel(tools: Res<Tools>, list: Res<Catalogue>, npcs: Res<NpcL
             }
             s += &pictures.0;
         }
-        Panel::None => {}
+        // (the selection is edit mode's alone: its panel is the editor's screen's, #187)
+        Panel::Select | Panel::None => {}
     }
     let display = if s.is_empty() { Display::None } else { Display::Flex };
     if node.display != display {

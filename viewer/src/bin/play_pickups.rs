@@ -376,6 +376,20 @@ pub struct LatePickup;
 #[derive(Resource, Default)]
 pub struct Blasts(pub Vec<(Vec3, f32)>);
 
+/// A loose pickup or gun the map editor holds (#187, play_editor_select.rs: dragged with the mouse):
+/// its body is left alone (`physics` skips it), so it goes where the pointer takes it, until it's let
+/// go (`PutDown`).
+#[derive(Component)]
+pub struct Held;
+
+/// A loose pickup or gun the map editor has moved (#187, play_editor_select.rs), to be put down where
+/// its Transform now has it (`put_down`): on the ground (`air` false) lying as one come to rest does,
+/// in the air falling from there as one put there does.
+#[derive(Component)]
+pub struct PutDown {
+    pub air: bool,
+}
+
 /// A used medkit's cross glow: red, at full strength.
 const USED_GLOW: Color = Color::srgb(0.9, 0.12, 0.08);
 
@@ -556,9 +570,11 @@ fn find_pickups(mut commands: Commands, mut game: ResMut<GameData>, mut pickups:
 #[allow(clippy::too_many_arguments)]
 fn take_pickups(mut commands: Commands, time: Res<Time>, game: Res<GameData>, mut pickups: ResMut<Pickups>, mut player: ResMut<Player>,
                 mut squad: ResMut<Squad>, mut status: ResMut<UsePanel>, mut feed: ResMut<PickupFeed>,
-                mut events: ResMut<super::triggers::TriggerEvents>, mut found: ResMut<DnaFound>) {
+                mut events: ResMut<super::triggers::TriggerEvents>, mut found: ResMut<DnaFound>, live: Query<(), With<Placed>>) {
     let dt = frame_dt(&time);
     let mut gone: Vec<Entity> = vec![];
+    // (one taken off the map otherwise, the map editor's delete, #187: no longer there to take)
+    pickups.list.retain(|p| live.contains(p.entity));
     feed.tick(dt);
     // (the selection after an item runs out is play_itembox.rs's `settle`)
     // who's near enough: the player first, then any squad member running over it (their
@@ -1019,7 +1035,7 @@ fn rigid_step(b: &mut Body, tr: &mut Transform, dt: f32) -> bool {
 /// character's walk moves none of them (the module notes: the game has no kick, #356).
 #[allow(clippy::too_many_arguments)]
 fn physics(time: Res<Time>, player: Res<Player>, squad: Res<Squad>, mut blasts: ResMut<Blasts>, mut pickups: ResMut<Pickups>,
-           mut bodies: Query<(Entity, &mut Body, &mut Transform, &Visibility)>, swept: Res<super::bolts::Sweeps>) {
+           mut bodies: Query<(Entity, &mut Body, &mut Transform, &Visibility), Without<Held>>, swept: Res<super::bolts::Sweeps>) {
     let dt = frame_dt(&time);
     if dt <= 0.0 {
         return;
@@ -1138,6 +1154,39 @@ fn physics(time: Res<Time>, player: Res<Player>, squad: Res<Squad>, mut blasts: 
     for p in &mut pickups.list {
         if let Ok((_, _, t, _)) = bodies.get(p.entity) {
             p.at = t.translation;
+        }
+    }
+}
+
+/// `put_down` as a system for the map editor's selection to add to its schedule, after itself
+/// (play_editor_select.rs `plugin`; `Body`, in its query, is this module's).
+pub(super) fn put_down_system() -> bevy::ecs::schedule::ScheduleConfigs<bevy::ecs::system::ScheduleSystem> {
+    put_down.into_configs()
+}
+
+/// The loose pickups and guns the map editor has moved (`PutDown`, #187): on the ground one with a
+/// body lies where it was put as one come to rest does (on the face most up, tilted to the ground
+/// there, `settle`, seated on its lowest point) and stays at rest; in the air it falls from there,
+/// from rest, as one put in the air does. One without a body (a gun or a grenade put on the ground:
+/// it has none until something moves it) is made one in the air (`Thrown` from rest), and on the
+/// ground left where the editor put it. In the selection's schedule, after it (play_editor_select.rs
+/// `SelectUpdate`: not in `Update`, whose order a system added there moves), so `physics` takes it
+/// from the next frame.
+fn put_down(mut commands: Commands, mut moved: Query<(Entity, &PutDown, Option<&mut Body>, &mut Transform)>) {
+    for (e, put, body, mut tr) in &mut moved {
+        commands.entity(e).remove::<PutDown>();
+        match (body, put.air) {
+            (Some(mut b), air) => {
+                (b.velocity, b.spin, b.rest, b.quiet, b.moving) = (Vec3::ZERO, Vec3::ZERO, None, 0.0, air);
+                if !air {
+                    tr.rotation = settle(tr.translation, tr.rotation);
+                    tr.translation.y = floor_y(tr.translation.x, tr.translation.z, tr.translation.y + 0.5, world::Body::Thing) + b.contact(tr.rotation);
+                }
+            }
+            (None, true) => {
+                commands.entity(e).insert(Thrown { velocity: Vec3::ZERO, spin: Vec3::ZERO });
+            }
+            (None, false) => {}
         }
     }
 }

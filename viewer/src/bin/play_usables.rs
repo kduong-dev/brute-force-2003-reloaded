@@ -321,6 +321,13 @@ impl Usables {
         std::mem::take(&mut self.takes)
     }
 
+    /// Whether a usable goes by `name` (a console's or a wall panel's: its level object's name, 0 for
+    /// none): the map editor's selection leaves such an object where it is, as its button and use
+    /// point would stay behind (#187, play_editor_select.rs).
+    pub(super) fn has(&self, name: u32) -> bool {
+        name != 0 && self.list.iter().any(|u| u.name == name)
+    }
+
     /// The level's usable objects, in the file's order (`Level::buttons`), listed by BF_DOOR_LOG;
     /// `doors` are the level's, for the doors each one's signal reaches.
     pub(super) fn new(level: &Level, game: &Game, doors: &[DoorState]) -> Usables {

@@ -2111,11 +2111,6 @@ impl Game {
         g
     }
 
-    /// Whether an objects file loaded has the archetype `name` (`archetype`).
-    pub fn has_archetype(&self, name: u32) -> bool {
-        self.archetype(name).is_some()
-    }
-
     fn parse(&self, ar: &Archive, name: &str) -> Result<Option<Element>, String> {
         match ar.get(name) {
             Some(d) => bxml::parse(d, &self.schemas).map(Some).map_err(|e| format!("{name}: {e}")),
