@@ -87,7 +87,15 @@
 //! (play_squad_hit.rs). On a brain's calm path (a turret its only enemy) the goals pushed over a goal run over it as
 //! over the attack goal in a fight (play_restart.rs, `holds`): a near miss's EVT_SHOT_AT (20.15) is taken at the next
 //! step and a hit reaction stands it aside; it takes up again where it stood when they're over (FUN_000377b0 at
-//! 0x37d85 starts it again).
+//! 0x37d85 starts it again). **A test map NPC set to fight** (#619; the map editor's placed NPCs, `BF_TEST_NPC`; it stands in
+//! for a level character, whose brain answers the event) runs it too, in the brains' order: a standing one through
+//! play_goals.rs `npc_fight` (the fall-back, the dodge and the hit reactions over it, it over its attack goal, and on the
+//! calm path the goals over it, as the brain's `calm`), a following one through play_orders.rs `think`
+//! (`turret_personality`); both draw the goal from the personality the game's brain would run (`npc_turret_personality`: a
+//! squad type's FOLLOW, any other type's FREEWILL, FUN_00016ff0). **A dummy runs none** (#364: it never fires): the pass
+//! still gives it the contact and posts the event, which nothing answers (`let_go` ends a goal it ran as a fighter). An NPC
+//! set to fight knows an enemy by a turret contact with its ray clear (`enemy_known`) as a brain does: a near miss on it is
+//! EVT_SHOT_AT (play_brain.rs `attacked`) and a bolt on it EVT_DAMAGE_LIGHT or _HEAVY (play_enemies.rs `knows_an_enemy`).
 //!
 //! Not modelled: ATTACK_GUARD's start's call for help (EVT_ALARM_CLOSE_RANGE to the friends within 15 m, 0x31943:
 //! it names its contact's world point, which the demo's calls take from a character); EVT_DEBUG1 (93) about a
@@ -290,6 +298,14 @@ pub(super) fn goal_priority(u: &Player) -> Option<f32> {
 /// 18.5 (20.15). Never on a map without turrets, whose calm brains run no push.
 pub(super) fn holds(u: &Player) -> bool {
     !u.sensor.turrets.is_empty()
+}
+
+/// A character that has no goals any more (#619: a test map NPC made a dummy, which never fires, a turret no exception):
+/// the goal it ran ends where it stands. Its contacts and its queued EVT_TURRET stay (the sense step's, which a dummy
+/// still runs), so the goal draws again from the event if the NPC is set to fight once more.
+pub(super) fn let_go(u: &mut Player) {
+    u.sensor.turrets.goal = None;
+    u.sensor.turrets.ran = false;
 }
 
 /// The way the goal's look faces (yaw, radians), while it runs: where a goal pushed over it leaves the character

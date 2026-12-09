@@ -55,7 +55,10 @@ counted down; #385's third round found the AI update's tick, FUN_000126f0, so a 
     it starts again after (FUN_000377b0 at 0x37d85), taking up where it stood. In a fight `restart::run` runs
     before it; on the calm path, a turret the brain's only enemy (play_brain.rs `think`), it runs while the
     brain's AI holds a turret (`turret_contacts::holds`), so a near miss is taken at the next step rather than at
-    the next fight. The calm goals take no push of their own (a brain with no turret runs as before).
+    the next fight. The calm goals take no push of their own (a brain with no turret runs as before). A test map
+    NPC set to fight has the same two places (#619, play_goals.rs `npc_fight`, `npc_calm`: `restart::run` before the
+    turret goal in a fight, and on the calm path while `turret_contacts::holds`; its near miss is posted by
+    `attacked` from the turret contact alone, which it counts as a known enemy as a brain does).
   * An event's GOAL_THROW_GRENADE (#386, play_throw.rs: EVT_TGT_IN_GROUP, EVT_TGT_ENTRENCHED) ends the
     attack goal as it starts (`begin`: `cover::end`, `Goals::took_over`) and its end starts it again
     (`finish`: `Goals::restart_attack`, FUN_000377b0 at 0x37d85, #386's review), ATTACK_VARY's start

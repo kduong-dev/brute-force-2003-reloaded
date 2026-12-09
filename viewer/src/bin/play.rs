@@ -6269,14 +6269,16 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             // (#364) a test map NPC set to follow a friend: the squad's own FOLLOW goal, the code a
             // squad member runs (`orders::think` in the mode the NPC starts in, FOLLOW), after the
             // controlled character (`lead`: the formation never lists it); it fires at a hostile
-            // it sees only if it's set to fight, as a standing NPC does (`npc_ai`)
+            // it sees only if it's set to fight, as a standing NPC does (`npc_ai`); a dummy answers
+            // no EVT_TURRET either (#619, play_orders.rs `turret_personality`)
             let fights = m.npc.is_some_and(|n| n.fight);
             orders::think(m, &player, lead, &follow_mates, place, heading, dt, target.filter(|_| fights), toward.filter(|_| fights), &game.0, nav.graph.as_mut());
         } else if m.npc.is_some() {
             // (an NPC that followed and doesn't now stands where it is: `follow::let_go`)
             follow::let_go(m, nav.graph.as_mut());
             // (#336) one set to fight closes in on its enemy as the attack goals' approach does
-            // (play_goals.rs `npc_fight`), holding fire meanwhile; else it stands and fires
+            // (play_goals.rs `npc_fight`), holding fire meanwhile; else it stands and fires; a hostile
+            // turret's EVT_TURRET goal runs for it as for a brain (#619)
             match goals::npc_fight(m, &game.0, &leads, nav.graph.as_mut(), target.is_some(), dt) {
                 goals::NpcMove::Walks => {
                     testtools::npc_ai(m, None, None, dt);
@@ -6304,6 +6306,16 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                     m.aim = true;
                     m.crouch_wanted = f.crouch;
                     if let Some(mt) = f.dodge.filter(|_| !enemies::reacting(m)) {
+                        enemies::drive(m, mt, None, true);
+                    }
+                }
+                // (#619: EVT_TURRET's GOAL_ATTACK_GUARD on a hostile turret, play_turret_contacts.rs: it stands turned to the
+                // turret and fires at its middle when the attack check passes, not at what the glance sees; a dodge a goal
+                // over it asks is played unless a hit reaction plays, as ATTACK_VARY's is)
+                goals::NpcMove::Turret { fire, aim, dodge } => {
+                    testtools::npc_ai(m, fire, None, dt);
+                    m.aim = aim;
+                    if let Some(mt) = dodge.filter(|_| !enemies::reacting(m)) {
                         enemies::drive(m, mt, None, true);
                     }
                 }

@@ -121,6 +121,21 @@ pub fn personality_of(u: &Player, game: &Game) -> u32 {
     game.character_type(u.kind).map_or(0, |t| t.ai.personalities[u.command.mode.index()])
 }
 
+/// The personality EVT_TURRET's GOAL_ATTACK_GUARD is drawn from for `u`, as `think` runs the goal (#619), None when `u`
+/// answers it with no goal at all:
+///  - an AI squad member's is its mode's (`personality_of`);
+///  - a test map NPC that follows (it reaches `think` through `follow::npc_follows`) and is a **dummy** never fires
+///    (#364's rule), a turret no exception: None. The turret pass still makes its contact and posts the event;
+///  - one set to fight answers by the game's rule (`goals::npc_turret_personality`, the one a standing NPC takes too: a fresh
+///    brain runs FOLLOW for a squad type and FREEWILL for any other, FUN_00016ff0, code-map ai.md): a squad type's FOLLOW
+///    personality (47 types: the squad's four, the marines, McTavish, the friendly colonists, the multiplayer types, which
+///    are the types that name one), any other type's FREEWILL personality, the placement's else the type's
+///    (`goals::npc_personality`). 126 of the 128 types have the entry by it.
+fn turret_personality(u: &Player, game: &Game) -> Option<u32> {
+    let Some(npc) = u.npc else { return Some(personality_of(u, game)) };
+    npc.fight.then(|| goals::npc_turret_personality(u, game))
+}
+
 /// The idle pauses `u` draws in its mode (its personality's EVT_IDLE_VARY_DATA entry, play.rs
 /// `squad_ai`): FOLLOW's PAUSE_CROUCH 15 s, PAUSE_CAUTIOUS 12 s and PAUSE 6 s, WINGMAN's first
 /// two (the table squad/ai-table.md had for the squad), GUARD's PAUSE_CROUCH alone.
@@ -187,7 +202,9 @@ pub fn gate(u: &Player, target: Option<Vec3>, toward: Option<Vec3>) -> (Option<V
 /// Ability has its goal on top, that goal alone (`toggle_skill`); or, while a special use runs or
 /// its order's GOAL_SPECIAL is on (#145, play_special_use.rs `think`), that alone; or, while
 /// EVT_TURRET's GOAL_ATTACK_GUARD runs on a hostile turret (#540, play_turret_contacts.rs: its 18.5
-/// over the mode's goals; Move To's personality has no entry), that alone. `graph`: the level's
+/// over the mode's goals; Move To's personality has no entry), that alone: a test map NPC that
+/// follows (`follow::npc_follows`) runs it only when it is set to fight, by the personality
+/// `turret_personality` names (#619); a dummy never fires. `graph`: the level's
 /// world points, which the follow and Move To walk routes over (play_routes.rs, #335).
 #[allow(clippy::too_many_arguments)]
 pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[follow::Mate], slot: usize, heading: f32, dt: f32, target: Option<Vec3>,
@@ -199,8 +216,13 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     if toggle_skill(m, dt) {
         return;
     }
-    if turret_contacts::squad_goal(m, personality_of(m, game), game, None, dt) {
-        return;
+    if let Some(personality) = turret_personality(m, game) {
+        if turret_contacts::squad_goal(m, personality, game, None, dt) {
+            return;
+        }
+    } else {
+        // (#619: a dummy that follows runs no goal of EVT_TURRET's; one it ran as a fighter ends)
+        turret_contacts::let_go(m);
     }
     match m.command.mode {
         Mode::Guard => guard(m, dt, target, toward),
@@ -1022,5 +1044,40 @@ mod tests {
         toggle_ability(&mut u, 0.0);
         taken(&mut u);
         assert!(u.command.toggle.is_none());
+    }
+
+    /// #619: the personality EVT_TURRET's goal is drawn from. A squad member's is its mode's; a test map NPC that follows is
+    /// None for a dummy (#364: it never fires) and, set to fight, answers by its type's FOLLOW personality when it is a squad
+    /// type (the game's rule, FUN_00016ff0), else by its FREEWILL one: the placement's, else the type's.
+    #[test]
+    fn a_following_npc_answers_a_turret_by_follow_else_freewill_and_a_dummy_never() {
+        use bf_viewer::bf::character_type::{CharacterType, TypeAi};
+        let mut game = Game::empty(bf_viewer::bf::bxml::SchemaSet::default());
+        let (freewill, follow, placed) = (0x1111_1111, 0x2222_2222, 0x3333_3333);
+        // (a squad type, which names both, as the squad's four and the marines do, and one that isn't, with FREEWILL alone, as most
+        // enemies' types: the game's brain runs FOLLOW for the first and FREEWILL for the second, FUN_00016ff0)
+        let (both, alone) = (0x0abc_def0, 0x0abc_def1);
+        let ai = |squad: bool, personalities: [u32; 6]| CharacterType { player_type: squad, ai: TypeAi { personalities, ..Default::default() }, ..Default::default() };
+        game.character_types.insert(both, ai(true, [freewill, follow, 0, 0, 0, 0]));
+        game.character_types.insert(alone, ai(false, [freewill, 0, 0, 0, 0, 0]));
+        let mut u = Player::new(0);
+        u.kind = both;
+        assert_eq!(turret_personality(&u, &game), Some(follow), "a squad member: its mode's, FOLLOW");
+        u.command.mode = Mode::Wingman;
+        assert_eq!(turret_personality(&u, &game), Some(0), "a member in a mode the type names nothing for: no entry, as before");
+        u.command.mode = Mode::Follow;
+        u.npc = Some(testtools::Npc { id: 1, fight: true, face: 0.0, follow: true });
+        assert_eq!(turret_personality(&u, &game), Some(follow), "a follower set to fight, a squad type: FOLLOW's");
+        u.enemy.personality = placed;
+        assert_eq!(turret_personality(&u, &game), Some(follow), "a squad type's FOLLOW before a placement's FREEWILL");
+        u.enemy.personality = 0;
+        u.kind = alone;
+        assert_eq!(turret_personality(&u, &game), Some(freewill), "not a squad type: its FREEWILL");
+        u.enemy.personality = placed;
+        assert_eq!(turret_personality(&u, &game), Some(placed), "the placement's FREEWILL before the type's");
+        u.npc = Some(testtools::Npc { id: 1, fight: false, face: 0.0, follow: true });
+        assert_eq!(turret_personality(&u, &game), None, "a dummy that follows: no goal");
+        u.kind = both;
+        assert_eq!(turret_personality(&u, &game), None, "whatever its type");
     }
 }
