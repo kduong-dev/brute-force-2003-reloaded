@@ -899,7 +899,8 @@ struct TestDied(bool);
 /// The player at the map's start: its squad spawn-trigger's transform where the level has one
 /// for it (`spawns`, #102: the feet on the ground under it, as the game's position setter puts
 /// a copy, and its template's inventory), else the map's start point (BF_START=<n> picks
-/// another); with the test hooks' starting camera and place.
+/// another); with the test hooks' starting camera and place. On the map editor's ground (#194) on
+/// its terrain or over it (`stand_y`): a hill at the flat floor's middle is stood on.
 fn player_at_start(start: usize, spawns: &triggers::SquadSpawns) -> Player {
     // test hooks: starting camera (yaw in radians, 0 = behind the character)
     let mut p = Player::new(start);
@@ -956,7 +957,7 @@ fn player_at_start(start: usize, spawns: &triggers::SquadSpawns) -> Player {
             return p;
         }
     }
-    p.position.y = floor_y(p.position.x, p.position.z, p.position.y + GROUND, world::Body::Player) - GROUND;
+    p.position.y = stand_y(p.position.x, p.position.z, p.position.y + GROUND, world::Body::Player) - GROUND;
     p.prev_xz = Vec2::new(p.position.x, p.position.z);
     p
 }
@@ -1004,11 +1005,12 @@ fn squad_at_start(start: usize, deathmatch: bool, spawns: &triggers::SquadSpawns
 
 /// The squad's leader `start` standing at `at` (its feet) facing `yaw`, the camera behind:
 /// where the map editor's "play from here" puts it (play_editor.rs, #191). Out of any wall
-/// there, as `squad_around` puts the others.
+/// there, as `squad_around` puts the others; on the map editor's ground on its terrain or over it
+/// (`stand_y`, #194).
 fn player_at(start: usize, at: Vec3, yaw: f32) -> Player {
     let mut p = Player::new(start);
     let xz = world::arena().map_or(at.xz(), |a| a.push_out(at.xz(), BODY_RADIUS, at.y, at.y + BODY_HEIGHT, STEP_UP, world::Body::Player));
-    let feet = floor_y(xz.x, xz.y, at.y + STEP_UP, world::Body::Player);
+    let feet = stand_y(xz.x, xz.y, at.y + STEP_UP, world::Body::Player);
     p.position = Vec3::new(xz.x, feet - GROUND, xz.y);
     p.prev_xz = xz;
     p.fall_from = feet;
@@ -1046,9 +1048,9 @@ fn squad_around(start: usize, origin: Option<(Vec3, f32)>, deathmatch: bool, spa
 /// Puts squad member `m` at formation place `place` (FORMATION) round `origin` (a place and the
 /// way it faces; None: the flat floor's origin, facing -z): half the formation's spacing round a
 /// place (a map's start, the map editor's play from here), its whole spacing round the flat
-/// floor's origin; on the floor (under `origin`'s height + 1 m) and out of the walls there.
-/// `squad_around`'s, and the test map's squad menu's for a member it adds (#302,
-/// play_testsquad.rs).
+/// floor's origin; on the floor (under `origin`'s height + 1 m; on the map editor's ground on its
+/// terrain or over it, `stand_y`, #194) and out of the walls there. `squad_around`'s, and the test
+/// map's squad menu's for a member it adds (#302, play_testsquad.rs).
 fn place_in_formation(m: &mut Player, origin: Option<(Vec3, f32)>, place: usize) {
     let f = FORMATION[place % FORMATION.len()];
     let top = origin.map_or(GROUND, |(at, _)| at.y + 1.0);
@@ -1057,11 +1059,11 @@ fn place_in_formation(m: &mut Player, origin: Option<(Vec3, f32)>, place: usize)
         None => Vec3::new(f.x, 0.0, f.y),
     };
     if let Some(a) = world::arena() {
-        let feet = floor_y(m.position.x, m.position.z, top, world::Body::Character);
+        let feet = stand_y(m.position.x, m.position.z, top, world::Body::Character);
         let q = a.push_out(Vec2::new(m.position.x, m.position.z), BODY_RADIUS, feet, feet + BODY_HEIGHT, STEP_UP, world::Body::Character);
         m.position = Vec3::new(q.x, 0.0, q.y);
     }
-    m.position.y = floor_y(m.position.x, m.position.z, top, world::Body::Character) - GROUND;
+    m.position.y = stand_y(m.position.x, m.position.z, top, world::Body::Character) - GROUND;
     m.prev_xz = Vec2::new(m.position.x, m.position.z);
     m.surface = usize::MAX;
 }
@@ -2200,6 +2202,23 @@ fn test_goto() -> Option<Vec<f32>> {
 /// pickup, a casing or a decal comes down on what's under it (`world::Body`, #298).
 fn floor_y(x: f32, z: f32, top: f32, body: world::Body) -> f32 {
     world::arena().and_then(|a| a.floor_below(x, z, top, body)).map_or(GROUND, |f| f.0)
+}
+
+/// The height a character put at (x, z) stands at, its floor looked for from `top` (`floor_y`). On
+/// the map editor's ground (#194, the flat test floor's) it's looked for from over the ground's
+/// terrain there if that's higher (`Arena::ground` + STEP_UP), and the terrain is the least it gets:
+/// inside a hill there's no floor under `top` (the flat floor's plane isn't under the ground) and a
+/// face too steep to stand on is no floor, so the squad started on a hill stood at GROUND inside it,
+/// and F5 on a steep face put the leader 2 m under it (#194's review). On a steep face it stands on
+/// the face and slides down it, as BF_TEST_GOTO's start on one does (#264). Elsewhere `floor_y`, as
+/// before. Where the squad starts or plays from (`player_at_start`, `player_at`,
+/// `place_in_formation`) and the tools' point under the pointer (play_testtools.rs `ground_point`).
+fn stand_y(x: f32, z: f32, top: f32, body: world::Body) -> f32 {
+    let terrain = world::arena().filter(|a| a.ground_grid().is_some_and(|g| g.covers(x, z))).and_then(|a| a.ground(x, z).map(|t| (a, t)));
+    match terrain {
+        Some((a, t)) => a.floor_below(x, z, top.max(t + STEP_UP), body).map_or(t, |f| f.0.max(t)),
+        None => floor_y(x, z, top, body),
+    }
 }
 
 #[derive(Resource)]

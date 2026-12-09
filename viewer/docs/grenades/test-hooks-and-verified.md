@@ -100,3 +100,12 @@ recordings at 60 fps):
   as take01 f170's sand does. The outline keeps its colour (brighter and harder than the
   take's, out of #162's scope). The Jax-iR
   (`BF_TEST_WEAPON=Jax-iR`) keeps its own crosshair (h_0ef11ee8) through a charge.
+* Throws into steep terrain on the levels (#194's review; `BF_MUTE=1 BF_BACKGROUND=1 BF_GRENADE_LOG=1
+  BF_TEST_THROW=1.0,0.6 BF_CAMERA_PITCH=0.1`, 90 frames, main's 3e520f8 build against #194's): from the
+  tutorial's east lava pit's rim (`BF_TEST_GOTO=46.26,-25.92,46.26,-25.92`), sdm_e34's (-44.4, 15.5) and e34's
+  start (`BF_SCRIPT=off BF_TEST_GRENADE_TYPE=Frag BF_TEST_GOTO=-83.39,-82.79,-83.39,-82.79`), main's Frag
+  flies into the face ahead and comes down 45.8, 84.3 and 81.3 m out, its blast 51.5, 94.4 and 91.4 m away
+  behind it; #194's meets the face, 17.9, 24.7 and 21.1 m out, and goes off at the pit wall's foot, on the
+  rock and on the canyon's side (the table in
+  [throwing-and-placing.md](throwing-and-placing.md), "It meets the terrain's side"). Throws short of a wall
+  are main's (the regression captures).

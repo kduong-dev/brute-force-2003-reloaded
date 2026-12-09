@@ -1259,11 +1259,12 @@ pub(super) fn aim_word(tools: &Tools) -> &'static str {
 }
 
 /// The ground point under the crosshair (where its ray meets the world, dropped to the floor
-/// there), if the ray meets anything within PICK_RANGE.
+/// there; on the map editor's ground never under its terrain, so a steep face's own point, #194:
+/// play.rs `stand_y`), if the ray meets anything within PICK_RANGE.
 pub(super) fn ground_point(origin: Vec3, dir: Vec3) -> Option<Vec3> {
     let t = ray_hit(origin, dir, PICK_RANGE)?;
     let p = origin + dir * t;
-    Some(Vec3::new(p.x, floor_y(p.x, p.z, p.y + 0.5, world::Body::Character), p.z))
+    Some(Vec3::new(p.x, super::stand_y(p.x, p.z, p.y + 0.5, world::Body::Character), p.z))
 }
 
 /// Puts the controlled character on the ground at `to`, facing `yaw` with the camera behind

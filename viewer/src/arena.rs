@@ -310,10 +310,12 @@ impl GroundGrid {
     }
 
     /// The ground's height at (x, z) by `heights`, on the plane of the triangle under it
-    /// (`cell_tris`'s), if (x, z) is on the grid: what its collision gives there.
+    /// (`cell_tris`'s), if (x, z) is on the grid: what its collision gives there. None on a grid of
+    /// no cells, which has no surface (the editor never makes one; #188's loader may read one, and
+    /// the cell's place below took one away from none).
     pub fn height_at(&self, heights: &[f32], x: f32, z: f32) -> Option<f32> {
         let (lo, hi) = self.bounds();
-        if x < lo.x || x > hi.x || z < lo.y || z > hi.y {
+        if self.cells == 0 || x < lo.x || x > hi.x || z < lo.y || z > hi.y {
             return None;
         }
         let n = self.cells as usize;
@@ -1622,9 +1624,10 @@ impl Arena {
         true
     }
 
-    /// `shape_ground`'s work on this arena.
+    /// `shape_ground`'s work on this arena. Nothing on a grid of no cells (which has no triangles;
+    /// its last cell's place below would be none, as `GroundGrid::height_at`'s).
     fn reshape_ground(&mut self, heights: &[f32], lo: (usize, usize), hi: (usize, usize)) {
-        let Some((grid, first, _)) = self.ground else { return };
+        let Some((grid, first, _)) = self.ground.filter(|g| g.0.cells > 0) else { return };
         let n = grid.cells as usize;
         // (the cells with a changed corner: a vertex's are those either side of it)
         for j in lo.1.saturating_sub(1)..=hi.1.min(n - 1) {
@@ -4408,6 +4411,48 @@ mod tests {
         let a = a.with_ground(grid, &heights);
         assert!((a.ground(0.0, 0.0).unwrap() - 1.0).abs() < 1e-5);
         assert!((a.ray(over, Vec3::X, 20.0).unwrap() - 5.0).abs() < 1e-5);
+    }
+
+    /// #194 with #622: a piece put on the map editor's ground and moved (`movable`, `move_object`)
+    /// keeps its place when the ground is made anew (`without_ground`, then `with_ground` with other
+    /// heights, as `set_ground` does for New ground or the undo of one): the ground's body is emptied
+    /// and the piece's triangles move down the list under it, its moving copy stays. That copy still
+    /// holds a body at its side where it was moved and none at its old place, its top is still a floor
+    /// there, it moves on from there, and the ground is the new one.
+    #[test]
+    fn a_moved_piece_holds_over_a_ground_made_anew() {
+        let boxed: Vec<([Vec3; 3], u8)> = box_tris(Vec3::new(-1.0, 0.0, -1.0), Vec3::new(1.0, 2.0, 1.0)).into_iter().map(|t| (t, 0)).collect();
+        let (a, grid, _) = arena_with_ground(|_, _| 0.0);
+        let (a, object) = a.with_piece(&boxed, Mat4::IDENTITY);
+        assert_eq!(a.movable(object, Mat4::IDENTITY), Ok(()));
+        let moved = Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0));
+        assert!(a.move_object(object, moved));
+        // (made anew: flat along the walks below, 0.2 m up from z 3 to its far edge)
+        let s = grid.side();
+        let heights: Vec<f32> = (0..s * s).map(|k| if k / s >= 14 && k / s < s - 1 && k % s > 0 && k % s < s - 1 { 0.2 } else { 0.0 }).collect();
+        let b = a.duplicate().without_ground().with_ground(grid, &heights);
+        assert!((b.ground(0.0, 3.25).unwrap() - 0.2).abs() < 1e-5);
+        assert_eq!(b.moving_place(object), Some(moved));
+        assert!(go(&b, Vec2::new(-5.0, 0.1), Vec2::new(0.0, 0.1)).distance(Vec2::new(0.0, 0.1)) < 1e-4);
+        assert!((go(&b, Vec2::new(5.0, 0.1), Vec2::new(10.0, 0.1)).x - 8.6).abs() < 0.01);
+        let floor = |a: &Arena, x: f32| a.floor_below_except(x, 0.1, 3.0, Body::Thing, &[]).map(|f| f.0);
+        assert_eq!((floor(&b, 10.2), floor(&b, 0.2)), (Some(2.0), Some(0.0)));
+        // (moved on, back onto the ground: held there again, its top a floor there)
+        assert!(b.move_object(object, Mat4::IDENTITY));
+        assert!((go(&b, Vec2::new(-5.0, 0.1), Vec2::new(0.0, 0.1)).x - -1.4).abs() < 0.01);
+        assert_eq!((floor(&b, 0.2), floor(&b, 10.2)), (Some(2.0), Some(0.0)));
+    }
+
+    /// #194's review: a grid of no cells (the editor makes none; #188's loader may read one) has no
+    /// surface: `height_at` gives none (its cell's place was taken one away from none, a panic), the
+    /// arena keeps the flat floor's plane there and its reshaping passes it by.
+    #[test]
+    fn a_ground_of_no_cells_has_no_surface() {
+        let grid = GroundGrid { origin: Vec2::ZERO, spacing: 0.5, cells: 0 };
+        assert_eq!(grid.height_at(&[1.0], 0.0, 0.0), None);
+        let mut a = Arena::flat(0.0).with_ground(grid, &[1.0]);
+        a.reshape_ground(&[2.0], (0, 0), (0, 0));
+        assert_eq!((a.ground(0.0, 0.0), a.ground(3.0, 3.0)), (Some(0.0), Some(0.0)));
     }
 
     /// #186: the map editor's pools are liquids as a level's are: in a pool's volume a point is in its

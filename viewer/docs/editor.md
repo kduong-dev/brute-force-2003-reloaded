@@ -1035,9 +1035,13 @@ the game's.
 * **What stands on it** (play_editor_select.rs `reseat`, each frame the ground changes, by how much the ground
   under each thing moved): an NPC on it (its feet), a placed object or breakable on it, a loose pickup at rest
   on it (by its lowest point: a tall one's origin is a metre over it, play_pickups.rs `Body::resting_base`) go
-  with it, put down on it again; what hangs in the air, a dead NPC and a pickup still moving stay (a moving
-  one meets the ground by itself). A placed piece of scenery or a turret stays where it was put: its collision
-  can't move yet (#622, #623).
+  with it, put down on it again; a placed piece of scenery or turret (its stand with it) goes up or down with
+  its collision, as a move of the selection's takes it (`Things::put`, #622, #623); what hangs in the air, a
+  dead NPC and a pickup still moving stay (a moving one meets the ground by itself). Each goes by the ground
+  under its origin, where the selection's Drop (End) seats it: a big piece across a slope that changes
+  unevenly under it sinks into the side that rose more and floats over the side that rose less (sdm_e34's
+  14 m silo at the edge of a 3 m hill's top, "Verified": its far side about 2 m over the hill's side, where a
+  character run at it is held at its edge). Seating a piece by the lowest ground under it isn't done.
 * **The look** (`draw_ground`): in the flat floor's checkered material, its texture laid on as the floor's
   (seen from above, the same 2 m squares, the pattern running on across the seam), lit by the floor's lights
   through its normals (from the heights either side of each vertex) and in their shadows; the floor's plane
@@ -1047,7 +1051,10 @@ the game's.
   layers following the heights a stroke changes.
 * **Its data** (for #188's save): `Shape` (its grid, heights and layers of paint) is plain data, the map's (it
   goes with a level switch); the brush, what the list's pick does and the next ground's size and spacing are the
-  session's.
+  session's. The ticket's "saved and loaded in #188's map file" is **blocked on #188**, which has no map file
+  yet. For its loader: the editor makes 1 to 256 cells a side and `(cells + 1)^2` heights; a grid of no cells
+  has no surface (`GroundGrid::height_at` and `Arena::reshape_ground` pass one by: they panicked on one, #194's
+  review), and the brush and the drawing don't take one.
 * **Its schedule**: `GroundUpdate`, after the selection's `SelectUpdate` and before `PostUpdate` (outside
   `Update` for the selection's reason, "The selection" above): the paint's textures (#195, play_editor_paint.rs
   `textures`), the pools' liquids (#186, play_editor_pools.rs `liquids`), the tool, `reseat`, the paint's
@@ -1130,15 +1137,20 @@ the list, the brush and the limits are the demo's.
   the feet of what stands on it). Casting no shadow, as the terrain's layers don't; the ground's shadows and
   the decals fall on them. Sculpting under paint carries it with the heights.
 * **Lighting** (the ticket's "as the demo lights terrain, and #181 if that has landed"): #181 is still open,
-  so it is the demo's lighting of terrain without a baked light map, above.
+  so it is the demo's lighting of terrain without a baked light map, above. The review's tester measured the
+  painted ground at about 1.4 times as bright as the level's own and redder (the levels' terrain is dimmed and
+  tinted by their baked light and terrain hue, which the flat map hasn't): accepted until #181.
 * **Undo** (the selection's history, #187): a paint stroke is one step when it ends (`Change::Paint`: the
   layers over the vertices it painted, before and after, a layer it began or took off included), in the one
   history with the sculpting and the selection's edits: "Painted: 47 frames, 2 textures on the ground (undo 3
   / redo 0)", "Undid the painting (undo 2 / redo 1)". A ground made anew or removed takes its paint with it,
   and its undo brings it back.
 * **Its data** (for #188's save): `Shape` holds the layers, each its texture (`PaintKey`: the level's zone and
-  the layer's material hash) and its weights: plain data with the heights. A layer whose texture can't be
-  drawn (its level's archive unreadable) keeps its paint and isn't drawn.
+  the layer's material hash) and its weights: plain data with the heights. The ticket's "saved and loaded in
+  #188's map file" is **blocked on #188**, which has no map file yet. A layer whose texture can't be drawn
+  (its level's archive unreadable, or a texture the list hasn't: a stale key, as a loaded map's may be) keeps
+  its paint and isn't drawn; a stale key is passed over alone, the level's other textures still drawn
+  (`Painter::unknown`: it marked the whole level failed before, #194's review).
 * **What's made again** (`Ground::redraw`): a paint stroke's frame makes again only the colours and triangles
   of the layers it changed, over the pieces round the vertices it changed (`Painted`: the box and the layers,
   a bit each); a sculpting stroke's frame every layer's pieces round it, each piece's vertices worked out
@@ -1156,7 +1168,8 @@ the list, the brush and the limits are the demo's.
   | sculpting under the eight (Raise, 1 m/s) | 36,481 vertices, 49 pieces of ground, 288 of paint | 20.5 / 29.0 ms (231 frames in 5 s) | 7.9 / 9.5 ms (max 12.9) |
 
   The worst case, sculpting the whole of a 256-cell ground's middle under eight layers of paint, keeps about
-  50 frames a second; painting, 65 to 90. The first build made every layer's pieces anew each frame of a
+  50 frames a second here; the review's tester measured it at 26 / 34 ms (median / 95%), about 38 frames a
+  second, on its own run (accepted). Painting, 65 to 90. The first build made every layer's pieces anew each frame of a
   paint stroke: painting the eighth layer took 23.0 / 27.9 ms a frame, 11.5 of it the paint's drawing.
 
 ## Pools (#186)
@@ -1229,13 +1242,18 @@ are the demo's.
 * **Undo** (the selection's history): a pool poured (with the dig, after the ground made for it), changed or
   removed is a step (`Change::Pools`: the pools before and after, and the heights a dig moved): "Pool 1 poured:
   lava of sdm_e13, 8.0 x 4.0 m, surface +0.00, 1.50 m deep, its basin dug (undo 2 / redo 0)", "Its basin dug to
-  its bed, -1.50 m", "Undid the pool's removal (undo 8 / redo 1)".
+  its bed, -1.50 m", "Undid the pool's removal (undo 8 / redo 1)". The pools and the dig go together or not at
+  all: an undo puts the pools back and then fills the basin, a redo digs it and then puts the pools; with the
+  ground it was dug in gone (another made in its place), the step changes nothing and is passed over, as any
+  step that can't be done (`Ground::apply`; the first build filled the basin before putting the pools back on
+  an undo, the reverse of what its comment said, #194's review).
 * **Its data** (for #188's save): `Pool` is plain data, the map's (it goes with a level switch): its liquid
   (`LiquidKey`: the level's zone and the type's name), its box, round or not, its surface and its depth.
 * **Not done**: a surface raised over the ground round it floats, nothing drawn at its sides (the levels'
   liquids always meet their terrain); a basin stays as dug when its pool is resized, made round or removed (the
   pour's undo fills it back); the levels' lava and shore loops are their own placed sound-triggers, not the
-  liquid's, so a pool has none.
+  liquid's, so a pool has none; the Select tool can't pick or move a pool (#641: a level's liquid it can, #625),
+  the Ground tool's buttons change one.
 
 ## Test hooks
 
@@ -2345,3 +2363,49 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     ground's rebuild and its reshaping, taken off) and 990 in the bin (the pools' four: the outline and what it holds, the
     dig's banks and a pit filled to its brim, the picked pool by a ray, the surface's mesh facing up with a water's ramp coordinate; the hook words' test has
     the pools' words).
+* **#194, #195 and #186's review** (round 2; `--edit BF_MAP=flat`, `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none
+  BF_TOOLS_LOG=1`, the slot-4 build of the branch with main's 3e520f8 merged, frames looked at; "the build before" is the
+  one the review had, from before 3e520f8):
+  * the squad's start on a hill (`BF_EDITOR_GROUND="0.5,radius,10;0.5,strength,8;0.6,hold,0,0,1.0" BF_TEST_PLAY=2.2,start`,
+    an 8 m hill over the map's start, 75 frames): "play from the map's start: tex leads at [0.00, 6.95, 0.00]", on the
+    hill's top, the camera behind him and over it (frame 74); the build before had "[0.00, -1.05, 0.00]", inside the hill,
+    the camera in it too (`player_at_start` and `place_in_formation` looked for a floor under the flat floor's height, and
+    the editor's ground has no plane there; play.rs `stand_y` looks from over its terrain). With `BF_TEST_FULL_SQUAD=1` and
+    the free camera looking straight down (`BF_TEST_FREECAM=2.9,0,26,-5,0,-89`, frame 49) the three others stand on the
+    hill's sides in their places, where the build before had them inside it;
+  * F5 on a face too steep to stand on (the same hill; `BF_TEST_FREECAM=0.1,0,4,20,0,-8 BF_TEST_POINTER=1.5,0.5368,0.51
+    BF_TEST_PLAY=2.5`, 80 frames): "play from [0.85, 2.15, 7.77] facing 0 deg: tex leads at [0.86, 1.74, 7.94]", on the
+    face, sliding down to its foot (frames 42, 79), the camera outside; the build before "play from [0.85, -1.05, 7.77]",
+    3.2 m under the face, the camera inside the ground by frame 79 (play_testtools.rs `ground_point` and `player_at` take
+    the terrain's surface now);
+  * placed pieces and a turret on a hill (the skip for them in `reseat` gone; `BF_TEST_FREECAM=0.1,0,12,16,0,-30
+    BF_EDITOR_TOOL=0.6,ground BF_EDITOR_GROUND="1.0,radius,14;1.0,strength,2;1.0,falloff,0.6;1.1,hold,0,-14,1.5"
+    BF_TEST_PLAY=3.0,start BF_MOVE_LOG=1`, a 3.07 m hill at (0, -14), 150 frames; each run again with no hill to compare):
+    * sdm_e34's rock (`BF_TEST_SCENERY_PLACE="0.3,sdm_e34:27,0,-14,0" BF_TEST_GOTO=0,0,0,-30`): "kept on the ground" 23
+      times (+0.133 m a frame) to "at [0.00, 2.02, -14.00]", on the hill's top (frame 44); Tex runs up the hill, meets
+      the rock at z -13.5, goes round it (out to x -1.16) and on to (-0.06, -29.99), every logged position the same as on
+      the flat floor to the hundredth (frames 70, 82 the same picture as the flat floor's but for its pillars, which the
+      hill hides); the build before left the rock at the floor's height, buried, and Tex ran over it in a straight line
+      to (0.02, -30.10);
+    * a turret on its stand (`BF_TEST_PLACE="0.4,Human turret on its stand,-5,-14,0,0,friend"`, placed in the same runs
+      as the silo below, `BF_TEST_GOTO=-5,0,-5,-30`): kept on the ground to "at [-5.00, 2.02, -14.00]"; Tex goes round it (out to x -3.52)
+      and ends at (-4.98, -30.22), every logged position as on the flat floor; the build before left it at the floor's
+      height, its stand in the hill and its gun out of it, and held Tex at z -12.8 against it (frame 80);
+    * sdm_e34's silo (`BF_TEST_SCENERY_PLACE="0.3,sdm_e34:4,6,-14,0" BF_TEST_GOTO=6,0,6,-30`, about 14 m across, at the
+      edge of the hill's top): kept on the ground to "at [6.00, 2.02, -14.00]" with the ground under its origin, its side
+      beyond the hill's top floating over the hill's falling side (its edge at about Tex's head where he stands, frames
+      90-149); Tex, run at it there, is held at its edge at (7.87, -6.78), where
+      on the flat floor, and with the build before (the silo left buried 3 m), he slides round its side (x 13.6 at z
+      -14.5 to -15.9 by 10.5 s). The selection's Drop seats a piece so too ("What stands on it", above);
+  * the arena's test of a piece moved by #622 kept over a ground made anew (`a_moved_piece_holds_over_a_ground_made_anew`:
+    its moving copy holds where it was moved and not at its old place, its top a floor, moved on from there), the pools'
+    undo and redo with the dig (`a_pools_step_goes_with_its_dig`: undone, the pools put back and the basin filled; redone,
+    dug and put again; on another ground, an error and nothing changed) and a grid of no cells
+    (`a_ground_of_no_cells_has_no_surface`: no height on it, the flat floor's plane kept, its reshaping passed by); the
+    stale paint key (`Painter::unknown`) by reading alone, as no map file loads one yet (#188);
+  * `BF_SCHEDULE_DUMP=1` (`--test`): every schedule as main's 3e520f8 but `GroundUpdate`'s eleven lines;
+  * with the editor off, against main's 3e520f8 build (`bf_play_3e520f8.exe`), the ground's five regression captures:
+    `capture_diff.py frames` 0 differ in the tutorial (90), sdm_e34 (120), e34 (120) and the flat floor in play (120);
+    edit mode (45) differs only in the toolbar's Ground entry and the help's "B ground" line (frame 0 side by side: the
+    lines under it one lower);
+  * `cargo test`: 164 in the library and 1006 in the bin, main's merged tests among them.

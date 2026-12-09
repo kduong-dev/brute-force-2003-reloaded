@@ -118,6 +118,10 @@ pub(super) struct Painter {
     held: Option<(String, Game)>,
     /// the archives that couldn't be read (not asked for again this session)
     failed: HashSet<String>,
+    /// the textures asked for that the list hasn't (a stale key, as a map #188 loads may hold one):
+    /// not looked for again, their layers not drawn; the level's other textures still are (the whole
+    /// level was marked failed before, #194's review)
+    unknown: HashSet<PaintKey>,
     /// the lights the looks are lit by (the flat test floor's: none of a level's, `lamps_of`)
     lamps: Option<Lamps>,
     /// the drawn pieces: by layer and piece, the entity and its mesh; and the layers as they were drawn
@@ -226,6 +230,8 @@ impl Painter {
         let key = key.filter(|k| !self.looks.contains_key(*k))?;
         Some(if self.failed.contains(&key.zone) {
             format!("no textures from {} (it couldn't be read)", key.zone)
+        } else if self.unknown.contains(key) {
+            format!("{} h_{:08x} isn't among the ground textures", key.zone, key.material)
         } else {
             format!("loading {}'s textures...", key.zone)
         })
@@ -355,14 +361,15 @@ pub(super) fn textures(mut painter: ResMut<Painter>, ground: Res<Ground>, pourer
     }
     // the looks wanted: from the archive held, else that archive read first (one at a time); then the
     // pools' liquids' archives
-    let missing: Vec<PaintKey> = wanted.into_iter().filter(|k| !p.looks.contains_key(*k) && !p.failed.contains(&k.zone)).cloned().collect();
+    let missing: Vec<PaintKey> = wanted.into_iter().filter(|k| !p.looks.contains_key(*k) && !p.failed.contains(&k.zone) && !p.unknown.contains(*k))
+        .cloned().collect();
     let Some(zone) = missing.first().map(|k| k.zone.clone()).or_else(|| pourer.missing(&liquids).into_iter().find(|z| !p.failed.contains(z))) else { return };
     if p.held.as_ref().is_some_and(|(a, _)| *a == zone) {
         let lamps = p.lamps.get_or_insert_with(|| bf_viewer::level_scene::lamps_of(None, &mut assets.buffers)).clone();
         for key in missing.iter().filter(|k| k.zone == zone) {
             let Some(t) = p.ground_texture(key).cloned() else {
                 println!("ground textures: {} h_{:08x} isn't in the list", key.zone, key.material);
-                p.failed.insert(key.zone.clone());
+                p.unknown.insert(key.clone());
                 continue;
             };
             let started = Instant::now();

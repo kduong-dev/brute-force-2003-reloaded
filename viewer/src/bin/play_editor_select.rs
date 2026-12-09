@@ -668,8 +668,11 @@ pub(super) fn reseat_system() -> bevy::ecs::schedule::ScheduleConfigs<bevy::ecs:
 /// lowest point while it rests (play_pickups.rs `Body::resting_base`: a tall pickup's origin is a metre
 /// over it, and by its origin one was lifted only once the ground came within a step of that, a metre
 /// too high, and left in the air when the ground went down; one still moving meets the ground by
-/// itself). A placed piece of scenery, turret or stand stays where it was put (its collision isn't
-/// moved: #622, #623), as do the rack's floating guns and the dead.
+/// itself). A placed piece of scenery or turret (with its stand) goes up or down with its collision,
+/// as a move of the selection's takes it (`Things::put`: `move_collision`, #622, #623), by the ground
+/// under its origin as `Op::Drop` seats it (a big piece across a slope that changes unevenly sinks
+/// into one side and floats over the other: docs/editor.md, "What stands on it"); the rack's floating
+/// guns and the dead stay.
 fn reseat(mut things: Things,
           own: Query<(Entity, Option<&super::pickups::Body>), (With<Placed>, Without<PlacedId>, Without<LevelObject>, Without<super::pickups::Held>)>) {
     if !things.ground.changed() {
@@ -680,7 +683,7 @@ fn reseat(mut things: Things,
     for id in ids {
         let key = Key::Placed(id);
         let dead = things.npc(id).is_some_and(|i| things.squad.0[i].dead);
-        if dead || things.in_air(key) || things.class(key) == Class::Solid {
+        if dead || things.in_air(key) {
             continue;
         }
         let Some(pose) = things.pose(key) else { continue };

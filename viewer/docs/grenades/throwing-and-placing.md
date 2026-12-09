@@ -107,6 +107,23 @@
     hill's face, back down its foot and off at (-0.87, -0.77, -11.22), 0.28 m up the foot; before, it came
     down 29.2 m out behind the hill. The level captures with the editor off (tutorial, sdm_e34, e34, the
     flat floor with a throw) are the same as main's, picture for picture.
+  * **On every level too.** The levels' terrain is a height field as the editor's ground is, and a throw into
+    a face steeper than the grenade's flight went through it there as well: before this, a Frag thrown at a
+    pit's wall, a rock or a canyon's side flew on inside the terrain and came down 50 to 99 m away beyond it
+    (the review's tester: the tutorial's lava pit, sdm_e34's rock, e34's walls). Now it meets the face and
+    comes down on it or at its foot. Ordinary throws, onto a floor short of any wall, are as before (the captures
+    above). The same throw on each (`BF_TEST_GOTO` at the place and its goal the same, so facing -z;
+    `BF_TEST_THROW=1.0,0.6 BF_CAMERA_PITCH=0.1 BF_GRENADE_LOG=1`; main's 3e520f8 build against #194's):
+
+    | Level, from | main's 3e520f8 | now |
+    |---|---|---|
+    | tutorial, the east lava pit's north rim (46.26, -25.92) | down 1.87 s after the hand, 45.8 m out; its blast at (45.98, 15.30, -77.39), 51.5 m away behind the pit's far wall | down 0.67 s after, 17.9 m out; its blast at (53.05, 13.62, -37.67), in the pit at the wall's foot |
+    | sdm_e34, (-44.4, 15.5) | down 3.53 s after, 84.3 m out; its blast at (-44.68, 1.62, -78.92), 94.4 m away beyond the rock | down 1.00 s after, 24.7 m out; its blast on the rock at (-36.34, 30.40, -7.44) |
+    | e34, its start (-83.39, -82.79) (`BF_SCRIPT=off BF_TEST_GRENADE_TYPE=Frag`) | down 3.40 s after, 81.3 m out; its blast at (-83.61, 0.95, -174.21), 91.4 m away beyond the canyon's side | down 0.80 s after, 21.1 m out; its blast on the canyon's side at (-92.39, 28.01, -102.31) |
+
+    The game's grenade meets the terrain from any side (an Ipion body), so this is nearer the game on the
+    levels too; where it comes to rest after meeting a face (its bounces off it) is the demo's, as its bounces
+    off a floor are (#161).
 * **Placing** (Roller, Sentry): the press drops the count and plays the event sound; the
   stance's `Sc_w1/w2_place_hi` clip takes it in hand at its reach event (0.23-0.47 s over the
   squad's clips: the recordings' "in hand 0.38-0.47 s", input to picture, so ~0.2-0.3 s in the

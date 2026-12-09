@@ -52,9 +52,9 @@
 //!    under way to end.
 //!  - **What stands on it** (play_editor_select.rs `reseat`): as the ground under it moves, an NPC on
 //!    it moves with it, a loose object (a placed one, the test map's pickup grid; by its lowest point,
-//!    at rest) is put down on it again, a placed breakable on it moves with it; what hangs in the air
-//!    stays. A placed piece of
-//!    scenery or a turret stays where it was put: its collision can't be moved yet (#622, #623).
+//!    at rest) is put down on it again, a placed breakable, piece of scenery or turret (its stand
+//!    with it) on it moves with it, the last two with their collision (#622, #623); what hangs in
+//!    the air stays.
 //!  - **The look** (`draw_ground`): the ground is drawn in the flat floor's checkered material, its
 //!    texture laid on as the floor's (from above, 2 m squares), lit by the floor's lights through its
 //!    normals (from the heights either side of each vertex), in pieces CHUNK cells a side: a stroke
@@ -218,7 +218,11 @@ pub(super) struct Layer {
 
 /// A ground: its grid (`GroundGrid`: where it is, how many cells a side and how far apart), its
 /// heights (m, the world's, row by row along x, `(cells + 1)^2`) and its paint (#195: its layers, in
-/// the order they're drawn). Plain data, for #188's file.
+/// the order they're drawn). Plain data, for #188's file. What #188's loader has to hold to, as the
+/// editor makes them: 1 to MAX_CELLS cells a side (the arena's `height_at` and `reshape_ground` pass
+/// a grid of none by, the brush and the drawing don't), `(cells + 1)^2` heights and as many weights
+/// in each layer, at most MAX_LAYERS layers. A layer whose texture the list hasn't (a stale key) is
+/// kept and not drawn, the level's others still are (play_editor_paint.rs `Painter::unknown`).
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Shape {
     pub(super) grid: GroundGrid,
@@ -606,13 +610,23 @@ impl Ground {
                 self.shape = if forward { after.clone() } else { before.clone() };
                 self.remade = true;
             }
-            // (the dig before the pools going forward, after them going back: each undone in turn)
+            // (the dig and the pools together or neither: the ground the basin was dug in is checked
+            // before anything changes, so one that can't be done changes nothing (the selection's
+            // history passes it over, as any step that can't be). Going forward the basin is dug and
+            // the pools put as they were after; going back the pools put back and the basin filled:
+            // each the other's reverse)
             Change::Pools { before, after, dug, .. } => {
-                if let Some(d) = dug {
-                    self.apply(d, forward)?;
+                if let Some(Change::Heights { grid, .. }) = dug.as_deref() {
+                    self.shape.as_ref().filter(|s| s.grid == *grid).ok_or("the ground its basin was dug in isn't there")?;
+                }
+                if let (true, Some(d)) = (forward, dug) {
+                    self.apply(d, true)?;
                 }
                 self.pools = if forward { after.clone() } else { before.clone() };
                 self.pool = self.pool.filter(|&i| i < self.pools.len());
+                if let (false, Some(d)) = (forward, dug) {
+                    self.apply(d, false)?;
+                }
             }
         }
         Ok(())
@@ -1866,6 +1880,30 @@ mod tests {
         assert_eq!(g.shape.as_ref().unwrap().heights, after);
         g.shape = Some(Shape::flat(32.0, 0.5));
         assert!(g.apply(&change, false).is_err());
+    }
+
+    /// #186: a pool's step and the dig of its basin go together: undone, the pools put back and the
+    /// basin filled; redone, the basin dug and the pool put again; with the ground it was dug in gone
+    /// (another ground in its place), it fails and neither changes.
+    #[test]
+    fn a_pools_step_goes_with_its_dig() {
+        let mut g = Ground { shape: Some(Shape::flat(16.0, 0.5)), ..default() };
+        let flat = g.shape.as_ref().unwrap().heights.clone();
+        let pool = Pool { key: LiquidKey { zone: "sdm_e13".into(), name: 1 }, lo: Vec2::splat(-2.0), hi: Vec2::splat(2.0), round: false, surface: GROUND,
+                          depth: 1.5 };
+        let dug = dig_step(&mut g, &pool).expect("its basin dug");
+        let deep = g.shape.as_ref().unwrap().heights.clone();
+        assert_ne!(deep, flat);
+        g.pools = vec![pool.clone()];
+        let change = Change::Pools { what: "new pool", before: vec![], after: vec![pool], dug: Some(Box::new(dug)) };
+        g.apply(&change, false).unwrap();
+        assert!(g.pools.is_empty() && g.shape.as_ref().unwrap().heights == flat);
+        g.apply(&change, true).unwrap();
+        assert!(g.pools.len() == 1 && g.shape.as_ref().unwrap().heights == deep);
+        g.shape = Some(Shape::flat(32.0, 0.5));
+        let other = g.shape.as_ref().unwrap().heights.clone();
+        assert!(g.apply(&change, false).is_err());
+        assert!(g.pools.len() == 1 && g.shape.as_ref().unwrap().heights == other);
     }
 
     /// What stands on the ground is lifted with it, measured from the ground the arena still has: on
