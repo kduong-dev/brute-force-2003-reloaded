@@ -36,17 +36,33 @@ vehicles (#552): nothing in the data moves one, the test hook does (`BF_TEST_MOV
   makes their normals again from their corners, finds again which twin of a pair is the back of a
   floor stood on (`Tri::floor_back`: a tilt changes which faces look up), and their box. Not moved,
   the copies are the triangles themselves, so an object made movable is met as before. A map where
-  nothing moves reads one flag a query and runs the queries it ran before.
+  nothing moves runs the queries it ran before, but for a relaxed load of the `moves` flag for each
+  static triangle a query tests (`solid`) and one for its moving pass. A liquid isn't made movable
+  (its volume is read from the static index alone: `Unmovable::Liquid`), nor an object with no
+  collision. **A broken object moves no more** (`Arena::set_broken`; one that dies and stays, with
+  no debris list, #263, still does): what it leaves behind stays where it broke, where its drawn
+  remains are made (play_scenery.rs `break_scenery`, from its scenery record, which stops there
+  too), and it carries nothing. In the game the remains are a new object made from the debris list
+  as it breaks (FUN_00157260), and the broken one is taken out of the world when its countdown ends
+  (FUN_0015ae30 -> FUN_000db3e0).
 * **The model and the scenery record** (bf_play's play_moving.rs `move_placed`): the object's placed
   root moves (its parts hang under it), and so does its scenery record if it has hit points
-  (play_scenery.rs `Scenery::moved`: its placement, its centre and where its last hit landed), so its
-  hits, its blasts and its break happen where it is.
+  (play_scenery.rs `Scenery::moved`: its placement, its centre and where its last hit landed, until
+  it breaks), so its hits, its blasts and its break happen where it is.
 * **Its decals** (play_fx.rs `untie_decals`): a decal tied to the object (a breakable's shot holes,
   the blood and scorches found on it, #301, [scenery.md](../scenery.md)) moves by its model's change
   of place and turn since the last frame. The game clips a decal to the object's own nodes and its
   record keeps the object and the node (FUN_00214710, FUN_00213770), so it is drawn with them: our
-  reading, the decals' drawing wasn't traced. A decal on an object that doesn't break isn't tied to
-  it (#301 ties only breakables'), so it stays where it was laid.
+  reading, the decals' drawing wasn't traced. A shot's hole is tied to where the object stood at the
+  hit (`Arena::breakable_place`, kept in play.rs `Shot::struck_pose` and play_bolts.rs `deal`):
+  an instant ray's hole is laid a few frames after its hit (its beam's first two frames,
+  `Projectile::wait`), a flying shot's when it lands, and the game lays it in the hit's frame
+  (0x22d0b0), so the hole is taken on by the object's move since and lies on the face the shot met.
+  A decal on an object that doesn't break isn't tied to it (#301 ties only breakables'), so it stays
+  where it was laid. Moving decals with their model reaches the objects a script moves along a path
+  too (#392, [cutscenes.md](../cutscenes.md) "Attachments and objects on paths"), whose collision
+  stays where the level puts it: a hole laid where a shot met that collision now rides the model off
+  the spot.
 * **The carry** (play.rs `update_player`, after the ground loop, while any object moves): the moves
   are brought up to date once a frame (`Arena::settle_moves`, as the platform's update: one that
   hasn't moved since the last frame has its position before its last move set to where it is, and
@@ -61,7 +77,8 @@ vehicles (#552): nothing in the data moves one, the test hook does (`BF_TEST_MOV
   and his squad, 3.7-3.8 µs a frame on average and 7.3 µs at most, with Tex standing and with him
   firing at it. So a frame with the hummer moving costs about 17 µs more, 0.1% of a 19 ms frame;
   the frame times of runs with and without the move differ by less than the runs of one build do
-  ("Verified"). A map where nothing moves reads the flag once a query.
+  ("Verified"). A map where nothing moves pays a relaxed load of the `moves` flag per triangle a
+  query tests and one per query.
 
 ### Test hooks
 
@@ -71,10 +88,14 @@ vehicles (#552): nothing in the data moves one, the test hook does (`BF_TEST_MOV
   `start` seconds into the map (the controlled character's clock; 0 by default). The object is a
   placement's name (`fv_hummer_0`, hashed, or `h_` and eight hex digits) or else a type (the first
   placed object of that type). It waits for the scenery's list (play_scenery.rs, which finds a
-  breakable's model by where it stands). Nothing stops the object: it goes through walls and
-  characters (the vehicles' driving is Vehicles 3); a character it moves into should be pushed out
-  as by a door shut on it (`push_out` meets the moving copies), untested. An object with no
-  collision has its model moved alone (said). Any map. Its system is added only with the hook.
+  breakable's model by where it stands). Nothing stops the object (the vehicles' driving is
+  Vehicles 3): it goes through walls, and a character in its way doesn't stop it but is pushed out
+  of it, as by a door shut on him (`push_out` meets the moving copies): #553's tester saw one
+  pushed ahead of a sliding hummer, ending flush at its rear (x 78.33 = 75 + 3.3), and one pushed
+  out by a 90-degree turn in place. An object with no collision or a liquid has its model moved
+  alone (said: "it has no collision" / "it's a liquid"). Once the object has broken it stays where
+  it broke, its model too (said under `BF_MOVING_LOG`: "object 261 has broken: it stays where it
+  broke"). Any map. Its system is added only with the hook.
 * `BF_MOVING_LOG=1`: the object found ("BF_TEST_MOVE_OBJECT: object 131 (h_e48c8f5d, type
   h_f624d98a) at [47.60, 16.93, -31.51]"), each move ("t 1.000: object 131 at [50.102, 16.926,
   -31.510], turned 0.0 deg: its collision moved in 14.9 us") and, at the end of the slide, the moves'
@@ -127,6 +148,41 @@ captures, the baseline main 1405d1b.
   frames): Tex's two bolts (1.27 and 1.73 s, 25 -> 14.52 hp) leave their hole at the bottom of the
   V on the crate's face; from 3 s the crate slides 1 m and turns 45 degrees, and the hole stays at
   the V's bottom in every frame (40, 52, 60, 68, 80, 99), none left in the air where the face was.
+* **A shot's hole on a moving face** (the hole tied where the object stood at the hit; the review's
+  fix, against d262171's build, which tied it where the object stood as the hole was laid): the same
+  crate sliding 3 m in 1.5 s (`BF_MAP=sdm_e34 BF_NO_SQUAD=1 BF_TEST_GOTO=-46,24,-42.37,28.3
+  BF_TEST_GO_AT=100 BF_CAMERA_AIM_AT=-42.37,29.75,28.3 BF_TEST_WEAPON=MK-ASLT BF_TEST_TRIGGER=1.1-1.6
+  BF_TEST_MOVE_OBJECT=h_e45338bd,1.5,-42.37,31.89,0,1 BF_SCENERY_LOG=1`, 60 frames) takes three
+  MK-ASLT rays (1.33, 1.47, 1.60 s, 25 -> 17.68 hp), and each hole is laid "on breakable 206 at
+  [0.29, 0.66, -0.77] in its frame, where the shot met it; it has moved 0.40 m since the hit: taken
+  on with it". Frames 40 and 59 show the three holes on the crate's face; d262171's build shows one
+  of them in the air off the crate, over the floor. The two builds' pictures differ from frame 22 on,
+  only around the holes (`capture_diff.py frames --list`). On sdm_e10 the hummer's back, its west
+  face as it slides east (`BF_TEST_MOVE_OBJECT=fv_hummer_0,4,57.6,-31.5,0,1
+  BF_TEST_GOTO=43.5,-31.5,60,-31.5 BF_TEST_GO_AT=100 BF_CAMERA_AIM_AT=48,18.0,-31.5
+  BF_TEST_WEAPON=MK-ASLT BF_TEST_TRIGGER=1.5-4.5 BF_SCENERY_LOG=1`, 100 frames), takes 12 holes,
+  each "moved 0.50 m since the hit" and laid at -2.11 to -2.87 m along the hummer in its frame, its
+  back; the bay is too dark in the frames to see them. The tester's recipe, the hummer going away
+  from Tex as he fires the minigun at its flank (`BF_MAP=sdm_e10 BF_TEST_WEAPON="RVG50 Minigun"
+  BF_TEST_MOVE_OBJECT=fv_hummer_0,4,47.6,-41.5,0,1 BF_TEST_GOTO=47.6,-24,47.6,-24 BF_TEST_FIRE=hip
+  BF_SHOT_LOG=1 BF_SCENERY_LOG=1 BF_MOVING_LOG=1`, 100 frames): its 24 holes on the hummer are each
+  laid three frames after their hit, when the hummer has moved 0.50 m, and taken on to within 0.03 m
+  of the flank's z that frame ("taken on with it, to [47.68, 18.73, -30.99]" for the first, the
+  hummer at z -32.345 then; the flank is the hummer's z plus 1.355: body 360's faces facing +z there
+  are at z -30.17 to -30.14 with the hummer at -31.51). d262171's build leaves the same 24 holes 0.46
+  to 0.51 m in front of the flank. The two builds' pictures differ from frame 20 on, only around the
+  holes (x 621-653, y 265-300).
+* **A broken object stays where it broke** (sdm_e34's breakable 178, `h_128f3de2`, object 233 at
+  (-61.58, 42.63), 1 hp, whose remains are body 252: a plate 0.3 m high with two posts on it;
+  `BF_MAP=sdm_e34 BF_NO_SQUAD=1 BF_TEST_MOVE_OBJECT=h_128f3de2,3,-55.58,42.63,0,1 BF_TEST_HIT=2.0
+  BF_TEST_HIT_NEAR=-59.58,42.63 BF_TEST_GOTO=-58.78,48,-58.78,36 BF_TEST_GO_AT=4.5 BF_HELD_LOG=1
+  BF_MOVING_LOG=1 BF_SCENERY_LOG=1`, 105 frames): the hit breaks it 1.87 m along its slide ("t 2.000:
+  object 233 has broken: it stays where it broke", after 14 moves), and Tex, run at one of the posts
+  where the wreck is drawn, is held "by body 252" from 5.27 s at z 43.07 to 43.03, standing on the
+  plate (feet 29.19): frames 78, 81 and 84 show him stopped at the drawn post. d262171's build slid
+  the remains' collision on to the slide's end (46 moves), and its Tex ran through the drawn post to
+  z 40.34, where a wall (body 92) held him. Crate 206 (no remains collision), broken mid-slide
+  (`BF_TEST_HIT=2.0 BF_TEST_HIT_NEAR=-42.37,30.9`), stops its slide the same way.
 * **Frame time** (`BF_MAP=sdm_e10 BF_TEST_GOTO=47.6,-24,47.6,-24 BF_FRAME_TIME_LOG=1`, 200 captured
   frames, three runs without and three with `BF_TEST_MOVE_OBJECT=fv_hummer_0,12,57.6,-31.5,0,0.5`,
   alternated; the frames after the 30th): the main schedules' median was 18.6, 31.5 and 23.6 ms
@@ -134,7 +190,8 @@ captures, the baseline main 1405d1b.
   machine's other work; one run with the move stalled three times for 2.8-8 s), so the move's 17 µs
   a frame doesn't show: not measurably worse.
 * **Unit tests** (`cargo test --lib arena::`): `a_moved_object_is_met_where_it_is`,
-  `a_turned_object_is_met_in_its_new_pose`, `a_character_on_a_moving_object_is_carried`; and
+  `a_turned_object_is_met_in_its_new_pose`, `a_character_on_a_moving_object_is_carried`,
+  `a_broken_object_leaves_its_remains_where_it_broke` (and that a liquid isn't made movable); and
   play_moving.rs's `the_hook_reads`, `the_slide_goes_from_the_placement_to_the_end`.
 * **Nothing changes where nothing moves.** Without the hook, 120 frames of each of five maps against
   main's build 1405d1b with `BF_STATE_LOG=1` (`tools/capture_diff.py frames` and `state`): the
@@ -151,7 +208,11 @@ captures, the baseline main 1405d1b.
 * Routes: the navigation graph isn't changed by a move, so the AI's routes still go round the object
   where the level put it (its sweep and feelers meet it where it is). Vehicles 6.
 * What hangs on the object (its lamps and effects, #308) and loose pickups on it don't go with it.
-* Nothing stops a moving object: the hook goes through walls and characters. A character it runs
-  into isn't pushed along by it; the push-out should take him out of it, untested.
+* Nothing stops a moving object: the hook goes through walls, and a character in its way doesn't
+  stop it either (the push-out moves him out of its way instead, "Test hooks" above).
 * A character carried along isn't turned with the object (the game's rule: x and z alone), and one
   in the air isn't carried.
+* An instant ray's sparks and debris (play.rs `world_hit`) play where the ray met the object at the
+  shot, when the ray lands a few frames on (`Projectile::wait`): on a moving object that's off its
+  face by the object's move in those frames. The hole is put on the face (`Shot::struck_pose`); the
+  effect isn't.

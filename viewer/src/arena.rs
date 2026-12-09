@@ -54,7 +54,8 @@
 //! through those copies beside the static triangles, so the object's walls, floors, blocker and
 //! shootable faces are where it is drawn; a character standing on it is carried by its move
 //! (`carry`, the game's platform carry). Nothing moves until something asks: a map where nothing
-//! moves runs the queries it ran before, the one difference a flag read (`moves`).
+//! moves runs the queries it ran before, but for a relaxed load of the `moves` flag for each
+//! static triangle a query tests (`solid`) and one for its moving pass (`movers`).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -198,7 +199,8 @@ pub struct Arena {
     /// `movable`): its triangles there are left out (`solid`), its copies in `moving` stand in
     detached: Vec<AtomicBool>,
     /// whether any object moves (`moving` has one): only then does a query look at `detached` and
-    /// through `moving`, so a map where nothing moves pays a flag's read
+    /// through `moving`, so a map where nothing moves pays this flag's load, for each static
+    /// triangle a query tests (`solid`) and once for its moving pass (`movers`)
     moves: AtomicBool,
     /// the placed objects that move (#553, `Moving`), each with its triangles where it is now
     moving: RwLock<Vec<Moving>>,
@@ -224,6 +226,10 @@ struct Moving {
     /// the placed object: its index in `Level::objects` (past them, a turret the map editor put
     /// down, `Arena::place_turret`)
     object: u32,
+    /// its breakable number (`Arena::breakable`), if it has hit points: once that is broken
+    /// (`Arena::set_broken`) it moves no more (`Arena::move_object`), so what it leaves behind
+    /// stays where it broke
+    breakable: Option<usize>,
     /// its bodies (`Tri::body`)
     bodies: Vec<u32>,
     /// its placement when the arena put its triangles in: the level's
@@ -595,6 +601,15 @@ pub fn arena() -> Option<Arc<Arena>> {
 
 fn cell(x: f32, z: f32) -> (i32, i32) {
     ((x / CELL).floor() as i32, (z / CELL).floor() as i32)
+}
+
+/// Why a placed object can't be made movable (`Arena::movable`, #553).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unmovable {
+    /// it has no collision in the arena (its model alone can move)
+    NoCollision,
+    /// it's a liquid: its volume is read from the static index alone (`Arena::liquid_at`)
+    Liquid,
 }
 
 /// Whether triangle `t`'s box, seen from above, meets the box (x, z) `lo`..`hi`: which of a
@@ -1447,26 +1462,29 @@ impl Arena {
     /// (`Tri::object`) and, for a breakable one, what it leaves behind (`Tri::piece`), are copied
     /// out (`Moving`) and left out of the static index from now on (`detached`); the copies stand
     /// where the arena had them until `move_object` moves them, so the object is met exactly as
-    /// before until then. True once it's movable (an object already is: true again); false for
-    /// one with no collision, and for a liquid, whose volume the liquid queries read from the
-    /// static index alone. The static index isn't rebuilt and the arena isn't copied (`place`'s
+    /// before until then. Ok once it's movable (an object already is: Ok again); not for one with
+    /// no collision, nor for a liquid, whose volume the liquid queries read from the static index
+    /// alone (`Unmovable`). The static index isn't rebuilt and the arena isn't copied (`place`'s
     /// 7-12 ms): only the flags change.
-    pub fn movable(&self, object: u32, rest: Mat4) -> bool {
+    pub fn movable(&self, object: u32, rest: Mat4) -> Result<(), Unmovable> {
         if self.moving.read().unwrap_or_else(|e| e.into_inner()).iter().any(|o| o.object == object) {
-            return true;
+            return Ok(());
         }
-        let breakable = self.breakable(object as usize).map(|b| b as u32);
+        let breakable = self.breakable(object as usize);
         let bodies: Vec<u32> = (0..self.spans.len() as u32).filter(|&b| {
             let (first, end) = self.spans[b as usize];
             self.tris[first as usize..end as usize].first()
-                .is_some_and(|t| t.object == Some(object) || breakable.is_some_and(|b| t.piece.is_some_and(|p| p.0 == b)))
+                .is_some_and(|t| t.object == Some(object) || breakable.is_some_and(|b| t.piece.is_some_and(|p| p.0 as usize == b)))
         }).collect();
         let span = |b: u32| {
             let (first, end) = self.spans[b as usize];
             &self.tris[first as usize..end as usize]
         };
-        if bodies.is_empty() || bodies.iter().any(|&b| span(b).iter().any(|t| t.liquid.is_some())) {
-            return false;
+        if bodies.is_empty() {
+            return Err(Unmovable::NoCollision);
+        }
+        if bodies.iter().any(|&b| span(b).iter().any(|t| t.liquid.is_some())) {
+            return Err(Unmovable::Liquid);
         }
         let (mut base, mut twins) = (vec![], vec![]);
         for &b in &bodies {
@@ -1474,7 +1492,8 @@ impl Arena {
             twins.extend(shell(span(b)).1.into_iter().map(|(x, y)| (at + x as u32, at + y as u32)));
             base.extend_from_slice(span(b));
         }
-        let mut o = Moving { object, bodies, rest, base, twins, at: rest, old: rest.w_axis.truncate(), moved: false, tris: vec![], lo: Vec3::ZERO, hi: Vec3::ZERO };
+        let mut o = Moving { object, breakable, bodies, rest, base, twins, at: rest, old: rest.w_axis.truncate(), moved: false, tris: vec![],
+                             lo: Vec3::ZERO, hi: Vec3::ZERO };
         o.place();
         let mut moving = self.moving.write().unwrap_or_else(|e| e.into_inner());
         for &b in &o.bodies {
@@ -1482,7 +1501,7 @@ impl Arena {
         }
         moving.push(o);
         self.moves.store(true, Ordering::Relaxed);
-        true
+        Ok(())
     }
 
     /// Moves placed object `object` (made movable, `movable`) to `to`, its placement (as a level
@@ -1491,13 +1510,21 @@ impl Arena {
     /// 0x15f400): its position before the move is kept (+0x1b0..+0x1b8), what `carry` measures
     /// the move from, and it's marked moved (+0x1bc bit 1) until `settle_moves`. A move to where
     /// it is changes nothing but those. Its copies are moved, the static index left alone: a few
-    /// microseconds for the hummer's 588 triangles.
+    /// microseconds for the hummer's 588 triangles. A broken object (`set_broken`) isn't moved, so
+    /// what it leaves behind stays where it broke, as the drawn remains do (bf_play's
+    /// play_scenery.rs makes them where the object was): in the game they're a new object of their
+    /// own, made from its debris list as it breaks (FUN_00157260), and the broken one is taken out
+    /// of the world once its countdown ends (FUN_0015ae30 -> FUN_000db3e0). True still: it's
+    /// movable.
     pub fn move_object(&self, object: u32, to: Mat4) -> bool {
         if !self.moves.load(Ordering::Relaxed) {
             return false;
         }
         let mut moving = self.moving.write().unwrap_or_else(|e| e.into_inner());
         let Some(o) = moving.iter_mut().find(|o| o.object == object) else { return false };
+        if o.breakable.is_some_and(|b| self.is_broken(b)) {
+            return true;
+        }
         o.old = o.at.w_axis.truncate();
         o.moved = true;
         if o.at != to {
@@ -1510,6 +1537,13 @@ impl Arena {
     /// Where movable object `object` is now (`move_object`), if it's movable.
     pub fn moving_place(&self, object: u32) -> Option<Mat4> {
         self.movers()?.iter().find(|o| o.object == object).map(|o| o.at)
+    }
+
+    /// Where the object that is breakable `b` is now, if it's movable (`move_object`): what a shot
+    /// that meets it keeps with its hit, so its hole, laid a few frames later, is laid on the face
+    /// the shot met wherever that has gone since (bf_play's play_fx.rs `tie_decals`).
+    pub fn breakable_place(&self, b: usize) -> Option<Mat4> {
+        self.movers()?.iter().find(|o| o.breakable == Some(b)).map(|o| o.at)
     }
 
     /// The moving objects brought up to date for the frame (#553), as a platform's update does
@@ -3506,8 +3540,9 @@ mod tests {
         let a = arena_with_object();
         assert!(!a.has_moving());
         assert!(!a.move_object(0, Mat4::IDENTITY), "not movable yet");
-        assert!(!a.movable(5, Mat4::IDENTITY), "no such object");
-        assert!(a.movable(0, Mat4::IDENTITY));
+        assert_eq!(a.movable(5, Mat4::IDENTITY), Err(Unmovable::NoCollision), "no such object");
+        assert_eq!(a.movable(0, Mat4::IDENTITY), Ok(()));
+        assert_eq!(a.breakable_place(0), Some(Mat4::IDENTITY));
         assert!(a.has_moving());
         // (not moved: met as the rock is, `a_rock_holds_a_body_out`)
         let m = go(&a, Vec2::new(-5.0, 0.1), Vec2::new(0.0, 0.1));
@@ -3517,6 +3552,8 @@ mod tests {
         let there = Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0));
         assert!(a.move_object(0, there));
         assert_eq!(a.moving_place(0), Some(there));
+        assert_eq!(a.breakable_place(0), Some(there));
+        assert_eq!(a.breakable_place(1), None);
         // (the old place is open, the new one holds)
         let old = go(&a, Vec2::new(-5.0, 0.1), Vec2::new(0.0, 0.1));
         assert!(old.distance(Vec2::new(0.0, 0.1)) < 1e-4, "{old:?}");
@@ -3569,7 +3606,7 @@ mod tests {
         }
         let before = go(&a, Vec2::new(-5.0, 1.5), Vec2::new(5.0, 1.5));
         assert!(before.distance(Vec2::new(5.0, 1.5)) < 1e-4, "{before:?}");
-        assert!(a.movable(0, Mat4::IDENTITY));
+        assert_eq!(a.movable(0, Mat4::IDENTITY), Ok(()));
         assert!(a.move_object(0, Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2)));
         let after = go(&a, Vec2::new(-5.0, 1.5), Vec2::new(5.0, 1.5));
         assert!((after.x - -0.9).abs() < 0.01, "{after:?}");
@@ -3578,6 +3615,57 @@ mod tests {
         let backs = moving[0].tris.iter().filter(|t| t.floor_back).count();
         assert_eq!(backs, moving[0].base.iter().filter(|t| t.floor_back).count());
         assert!(backs > 0);
+    }
+
+    /// #553: a broken object moves no more: what it leaves behind (`Tri::piece` (b, true): a low
+    /// slab under its 2 m box) stays where it broke, as its drawn remains do (play_scenery.rs makes
+    /// them where it was), and carries nothing; mended, it moves again. A liquid isn't made movable.
+    #[test]
+    fn a_broken_object_leaves_its_remains_where_it_broke() {
+        let mut a = Arena::flat(0.0);
+        for hi in [Vec3::new(1.0, 2.0, 1.0), Vec3::new(1.0, 0.5, 1.0)] {
+            let first = a.tris.len();
+            for t in box_tris(Vec3::new(-1.0, 0.0, -1.0), hi) {
+                a.add(t, false, None, 0);
+                a.add([t[0], t[2], t[1]], false, None, 0);
+            }
+            a.new_body(first);
+        }
+        let remains = a.spans[1].0 as usize;
+        for (i, t) in a.tris.iter_mut().enumerate() {
+            t.object = (i < remains).then_some(0);
+            t.piece = Some((0, i >= remains));
+        }
+        a.has_objects = true;
+        a.breakable_of.insert(0, 0);
+        a.broken.push(AtomicBool::new(false));
+        a.dead.push(AtomicBool::new(false));
+        a.gone.push(AtomicBool::new(false));
+        let top = |a: &Arena, x: f32| a.floor_at(x, 0.0, 3.0, Mover::Ai).map(|f| (f.0 * 1e3).round() / 1e3);
+        let at = |x: f32| Mat4::from_translation(Vec3::new(x, 0.0, 0.0));
+        assert_eq!(a.movable(0, Mat4::IDENTITY), Ok(()));
+        assert!(a.move_object(0, at(10.0)));
+        assert_eq!(top(&a, 10.0), Some(2.0));
+        // (broken where it stands: its remains' top there)
+        a.set_broken(0, true);
+        assert_eq!(top(&a, 10.0), Some(0.5));
+        // (moved on: it stays, and what stands on it isn't carried)
+        a.settle_moves();
+        assert!(a.move_object(0, at(20.0)));
+        a.settle_moves();
+        assert_eq!((top(&a, 10.0), top(&a, 20.0)), (Some(0.5), Some(0.0)));
+        assert_eq!(a.moving_place(0), Some(at(10.0)));
+        assert_eq!(a.carry(10.0, 0.0, 1.0, Mover::Ai), None);
+        // (mended: it moves again)
+        a.set_broken(0, false);
+        assert!(a.move_object(0, at(20.0)));
+        assert_eq!((top(&a, 10.0), top(&a, 20.0)), (Some(0.0), Some(2.0)));
+        // (a liquid's volume stays the static index's)
+        let mut l = arena_with_liquid(&box_tris(Vec3::new(-1.0, 0.0, -1.0), Vec3::new(1.0, 1.0, 1.0)), true);
+        for t in &mut l.tris {
+            t.object = Some(0);
+        }
+        assert_eq!(l.movable(0, Mat4::IDENTITY), Err(Unmovable::Liquid));
     }
 
     /// #553: what a character standing on a moving object is carried by (`carry`), as the game's
@@ -3589,7 +3677,7 @@ mod tests {
     fn a_character_on_a_moving_object_is_carried() {
         let a = arena_with_object();
         assert_eq!(a.carry(0.0, 0.0, 2.5, Mover::Ai), None);
-        assert!(a.movable(0, Mat4::IDENTITY));
+        assert_eq!(a.movable(0, Mat4::IDENTITY), Ok(()));
         a.settle_moves();
         assert_eq!(a.carry(0.0, 0.0, 2.5, Mover::Ai), None);
         assert!(a.move_object(0, Mat4::from_translation(Vec3::new(0.25, 0.0, -0.1))));

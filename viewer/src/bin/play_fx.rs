@@ -672,8 +672,10 @@ struct Decal {
 enum LaidOn {
     /// a shot's hole or scorch (`HoleRequests`), on what the shot met: a breakable object (its
     /// list index, as `ObjectHit::target` takes it), or None for the world or another object.
-    /// The hit record's object, which FUN_0022ca20 lays the decal on (FUN_0022c4a0)
-    Struck(Option<usize>),
+    /// The hit record's object, which FUN_0022ca20 lays the decal on (FUN_0022c4a0). And where
+    /// that object stood at the hit if it moves (#553): the hole is laid frames later, where the
+    /// shot met it then
+    Struck(Option<usize>, Option<Transform>),
     /// a decal that found its own surface: the floor under `at` (`normal` None, as
     /// `spawn_decal_alpha` and `spawn_game_decal` lay it) or the surface with that normal at `at`
     /// (the blood behind a body, which a ray found); what it lies on is found the same way again
@@ -681,8 +683,10 @@ enum LaidOn {
 }
 
 /// The model of the breakable object a decal lies on (#301; play_scenery.rs `Scenery::model`):
-/// the decal goes when the object does (`untie_decals`). And where that model was when the decal
-/// was tied to it: when the object moves (#553, play_moving.rs) the decal goes with it.
+/// the decal goes when the object does (`untie_decals`). And that model's pose as the decal last
+/// followed it (`untie_decals`: its pose last frame), first where the object stood as the decal
+/// was laid on it, a shot's hole's at the hit (`LaidOn::Struck`): when the object moves (#553,
+/// play_moving.rs) the decal goes with it.
 #[derive(Component)]
 struct OnObject(Entity, Transform);
 
@@ -710,9 +714,12 @@ pub struct DecalRequests(pub Vec<(u32, Vec3, f32)>);
 /// Bullet holes and scorches other modules ask for this frame (play_shots.rs): (the bullet's
 /// h_06a27365 decal, where the shot met the surface, the surface's normal facing the shooter,
 /// the breakable object the shot met there: its list index as `ObjectHit::target` takes it, None
-/// for the world or another object). The hole lies on that object (`LaidOn::Struck`).
+/// for the world or another object; and where that object stood at the hit if it moves, #553,
+/// `Arena::breakable_place`). The hole lies on that object (`LaidOn::Struck`), moved with it from
+/// where it stood at the hit: an instant ray's hole is laid a few frames after its hit (its beam's
+/// first two, play.rs `Projectile::wait`), a flying shot's when it lands.
 #[derive(Resource, Default)]
-pub struct HoleRequests(pub Vec<(u32, Vec3, Vec3, Option<usize>)>);
+pub struct HoleRequests(pub Vec<(u32, Vec3, Vec3, Option<usize>, Option<Transform>)>);
 
 /// How many bullet holes stay at once; the oldest goes first. A guess: the game's own limit
 /// isn't known (a Minigun clip is 80 rounds; the holes' data life is 25 s).
@@ -751,7 +758,10 @@ pub fn plugin(app: &mut App) {
 ///    own hole to it, though the break comes first: a breaking object keeps its model until its
 ///    countdown ends (`Scenery::model`). A hole laid after its object has gone goes at once: an
 ///    instant ray's hole comes a few frames after its damage (its beam's two first,
-///    play.rs `Projectile::wait`), and a barrel goes on the third frame of its break.
+///    play.rs `Projectile::wait`), and a barrel goes on the third frame of its break. On an
+///    object that moves (#553) the hole is tied to where the object stood at the hit (the shot's
+///    `Shot::struck_pose`), so `untie_decals` takes it on by the object's move since: the game
+///    lays it in the hit's frame (0x22d0b0), on the face the shot met.
 ///  - Another decal (`LaidOn::Found`) is found as its own query found its surface: the floor a
 ///    thing comes down on under its point (`Arena::floor_breakable`), or what a short ray back
 ///    along its normal meets (`Arena::ray_breakable`; on the flat floor, the boxes of the test
@@ -761,26 +771,38 @@ pub fn plugin(app: &mut App) {
 ///
 /// Decals on the world, on the other objects (they never go) and on what a broken object leaves
 /// behind (a game object of its own that stays) are left as they are.
-fn tie_decals(mut commands: Commands, mut state: ResMut<FxState>, laid: Query<(Entity, &LaidOn)>, scenery: Res<super::scenery::Scenery>,
+fn tie_decals(mut commands: Commands, mut state: ResMut<FxState>, laid: Query<(Entity, &LaidOn, &Transform)>, scenery: Res<super::scenery::Scenery>,
               objects: Query<&Transform, Without<Decal>>) {
     if laid.is_empty() {
         return;
     }
     let arena = world::arena();
-    for (e, l) in &laid {
+    for (e, l, laid_at) in &laid {
         commands.entity(e).remove::<LaidOn>();
-        let on = match *l {
-            LaidOn::Struck(b) => b,
-            LaidOn::Found { at, normal: None } => arena.as_ref().and_then(|a| a.floor_breakable(at.x, at.z, at.y + DECAL_FLOOR_ABOVE)),
+        let (on, then) = match *l {
+            LaidOn::Struck(b, then) => (b, then),
+            LaidOn::Found { at, normal: None } => (arena.as_ref().and_then(|a| a.floor_breakable(at.x, at.z, at.y + DECAL_FLOOR_ABOVE)), None),
             LaidOn::Found { at, normal: Some(n) } => {
                 let (from, back) = (at + n * DECAL_PROBE, -n);
-                arena.as_ref().and_then(|a| a.ray_breakable(from, back, 2.0 * DECAL_PROBE)).and_then(|(_, b)| b)
-                    .or_else(|| super::scenery::rays_placed(from, back, 2.0 * DECAL_PROBE).into_iter().min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, i)| i))
+                (arena.as_ref().and_then(|a| a.ray_breakable(from, back, 2.0 * DECAL_PROBE)).and_then(|(_, b)| b)
+                    .or_else(|| super::scenery::rays_placed(from, back, 2.0 * DECAL_PROBE).into_iter().min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, i)| i)),
+                 None)
             }
         };
         let Some(b) = on else { continue };
         if let Some(model) = scenery.model(b) {
-            commands.entity(e).insert(OnObject(model, objects.get(model).copied().unwrap_or_default()));
+            // (where it stood at the hit, if it moves: `untie_decals` then takes the hole on by
+            // its move since, this frame)
+            let now = objects.get(model).ok().copied();
+            let pose = then.or(now).unwrap_or_default();
+            if let (Some(then), Some(now), true) = (then, now, std::env::var("BF_SCENERY_LOG").is_ok()) {
+                // (`to`: where `untie_decals` puts it this frame, the same point of the object now)
+                let on = then.compute_affine().inverse().transform_point3(laid_at.translation);
+                let to = now.compute_affine().transform_point3(on);
+                println!("decal {e} lies on breakable {b} at {on:.2} in its frame, where the shot met it; it has moved {:.2} m since the hit: taken on with it, to {to:.2}",
+                         now.translation.distance(then.translation));
+            }
+            commands.entity(e).insert(OnObject(model, pose));
         } else if scenery.gone(b) {
             goes_with_object(&mut commands, &mut state, e);
         }
@@ -797,7 +819,10 @@ fn tie_decals(mut commands: Commands, mut state: ResMut<FxState>, laid: Query<(E
 /// While its object stays, a decal goes where it moves (#553, play_moving.rs): the game clips a
 /// decal to its object's own nodes (FUN_00214710, each through FUN_00214f50) and its record keeps
 /// the object and the node (FUN_00213770), so it is drawn with them (inferred: the decals' drawing
-/// wasn't traced). It moves by its model's change of place and turn since the last frame.
+/// wasn't traced). It moves by its model's change of place and turn since its `OnObject` pose: the
+/// last frame's, or at a hole's first the object's at the hit. This moves a hole on an object a
+/// script moves along a path too (#392, play_script.rs), whose collision stays where the level
+/// puts it: the hole, laid where the shot met that collision, goes with the model.
 fn untie_decals(mut commands: Commands, mut state: ResMut<FxState>, mut decals: Query<(Entity, &mut OnObject, &mut Transform), With<Decal>>,
                 objects: Query<(&Visibility, &Transform), Without<Decal>>) {
     for (e, mut on, mut tr) in &mut decals {
@@ -856,7 +881,7 @@ fn requested_holes(mut commands: Commands, mut game: ResMut<GameData>, fx: Optio
                    mut requests: ResMut<HoleRequests>, mut images: ResMut<Assets<Image>>,
                    mut materials: ResMut<Assets<StandardMaterial>>) {
     let Some(mut fx) = fx else { return };
-    for (name, at, normal, struck) in std::mem::take(&mut requests.0) {
+    for (name, at, normal, struck, then) in std::mem::take(&mut requests.0) {
         let Some(def) = game.0.decals.get(&name).cloned() else { continue };
         if def.textures.is_empty() {
             continue;
@@ -884,7 +909,7 @@ fn requested_holes(mut commands: Commands, mut game: ResMut<GameData>, fx: Optio
                                 Transform::from_translation(at + normal * (0.01 + 0.004 * state.random()))
                                     .with_rotation(Quat::from_rotation_arc(Vec3::Y, normal) * Quat::from_rotation_y(turn))
                                     .with_scale(Vec3::new(def.width * HOLE_SCALE, 1.0, def.height * HOLE_SCALE)),
-                                Decal { age: 0.0, def: def.clone(), material, multiply: false }, LaidOn::Struck(struck))).id();
+                                Decal { age: 0.0, def: def.clone(), material, multiply: false }, LaidOn::Struck(struck, then))).id();
         state.holes.push_back(e);
         while state.holes.len() > MAX_HOLES {
             if let Some(old) = state.holes.pop_front() {

@@ -94,7 +94,7 @@ struct Sliding {
     from: Transform,
     /// its drawn model's root (`Placed`), if it has one
     root: Option<Entity>,
-    /// whether its collision moves (`Arena::movable`: false for one with none)
+    /// whether its collision moves (`Arena::movable`: not for one with none, nor a liquid)
     solid: bool,
 }
 
@@ -104,8 +104,9 @@ struct Slide {
     hook: SlideHook,
     /// the object, once found (`Sliding`)
     sliding: Option<Sliding>,
-    /// the hook names nothing on this map: said once, nothing more done
-    failed: bool,
+    /// nothing more to do on this map: the hook names nothing here, or its object has broken (it
+    /// stays where it broke, `Arena::move_object`); said once
+    done: bool,
     /// how far through the slide the last move put it (0 to 1): a frame that changes nothing
     /// moves nothing
     last: f32,
@@ -116,7 +117,7 @@ struct Slide {
 impl Slide {
     /// The hook's state as a map starts: nothing found yet.
     fn new(hook: SlideHook) -> Slide {
-        Slide { hook, sliding: None, failed: false, last: 0.0, costs: vec![] }
+        Slide { hook, sliding: None, done: false, last: 0.0, costs: vec![] }
     }
 }
 
@@ -169,10 +170,13 @@ fn move_placed(arena: &world::Arena, object: u32, place: Transform, root: Option
 /// BF_TEST_MOVE_OBJECT's slide (`SlideHook`), a step each frame: the object found on the map and
 /// made movable once the scenery has its models (`Scenery::is_ready`: it finds a breakable's model
 /// by where it stands, so the object waits there until then), then put where the slide has it
-/// now (`move_placed`). BF_MOVING_LOG prints each move with its cost, and a summary at the end.
+/// now (`move_placed`). Once it has broken it stays where it broke, its model and scenery record
+/// with what it leaves behind (`Arena::move_object`), where its remains and debris are made
+/// (play_scenery.rs `break_scenery`, from its record). BF_MOVING_LOG prints each move with its
+/// cost, and a summary at the end.
 fn slide(mut slide: ResMut<Slide>, player: Res<Player>, map: Res<MapLevel>, placed: Query<(Entity, &Placed)>,
          mut transforms: Query<&mut Transform>, mut scenery: ResMut<super::scenery::Scenery>) {
-    if slide.failed || !scenery.is_ready() {
+    if slide.done || !scenery.is_ready() {
         return;
     }
     let (Some(level), Some(arena)) = (map.0.as_ref(), world::arena()) else { return };
@@ -186,21 +190,34 @@ fn slide(mut slide: ResMut<Slide>, player: Res<Player>, map: Res<MapLevel>, plac
         let name = slide.hook.object;
         let Some(i) = level.objects.iter().position(|o| o.name == name).or_else(|| level.objects.iter().position(|o| o.kind == name)) else {
             eprintln!("BF_TEST_MOVE_OBJECT: no placed object named h_{name:08x} or of that type on this map: nothing moved");
-            slide.failed = true;
+            slide.done = true;
             return;
         };
         let o = &level.objects[i];
         let from = Transform::from_matrix(o.transform);
-        let solid = arena.movable(i as u32, o.transform);
+        let movable = arena.movable(i as u32, o.transform);
         let root = placed.iter().filter(|(_, p)| p.kind == o.kind)
             .find(|(e, _)| transforms.get(*e).is_ok_and(|t| t.translation.distance(from.translation) < 0.01)).map(|(e, _)| e);
-        if log || !solid {
-            println!("BF_TEST_MOVE_OBJECT: object {i} (h_{:08x}, type h_{:08x}) at {:.2}{}{}", o.name, o.kind, from.translation,
-                     if solid { "" } else { ": it has no collision, only its model moves" }, if root.is_none() { ", no model" } else { "" });
+        if log || movable.is_err() {
+            let why = match movable {
+                Ok(()) => "",
+                Err(world::Unmovable::NoCollision) => ": it has no collision, only its model moves",
+                Err(world::Unmovable::Liquid) => ": it's a liquid, whose volume stays where the level puts it: only its model moves",
+            };
+            println!("BF_TEST_MOVE_OBJECT: object {i} (h_{:08x}, type h_{:08x}) at {:.2}{why}{}", o.name, o.kind, from.translation,
+                     if root.is_none() { ", no model" } else { "" });
         }
-        slide.sliding = Some(Sliding { object: i as u32, from, root, solid });
+        slide.sliding = Some(Sliding { object: i as u32, from, root, solid: movable.is_ok() });
     }
     let Some(s) = slide.sliding else { return };
+    if arena.breakable(s.object as usize).is_some_and(|b| arena.is_broken(b)) {
+        if log {
+            println!("t {:.3}: object {} has broken: it stays where it broke", player.sim_time, s.object);
+            summary(&slide, s.object);
+        }
+        slide.done = true;
+        return;
+    }
     let k = slide.hook.progress(player.sim_time);
     if k == slide.last {
         return;
@@ -213,11 +230,17 @@ fn slide(mut slide: ResMut<Slide>, player: Res<Player>, map: Res<MapLevel>, plac
         println!("t {:.3}: object {} at {:.3}, turned {:.1} deg: its collision moved in {cost:.1} us", player.sim_time, s.object, place.translation,
                  slide.hook.yaw * k);
         if k >= 1.0 {
-            let n = slide.costs.len().max(1) as f32;
-            let (mean, most) = (slide.costs.iter().sum::<f32>() / n, slide.costs.iter().copied().fold(0.0, f32::max));
-            println!("object {}: {} moves, its collision's move {mean:.1} us on average, {most:.1} us at most", s.object, slide.costs.len());
+            summary(&slide, s.object);
         }
     }
+}
+
+/// BF_MOVING_LOG's summary of a slide (`Slide::costs`): how many moves, and what moving the
+/// collision took on average and at most.
+fn summary(slide: &Slide, object: u32) {
+    let n = slide.costs.len().max(1) as f32;
+    let (mean, most) = (slide.costs.iter().sum::<f32>() / n, slide.costs.iter().copied().fold(0.0, f32::max));
+    println!("object {object}: {} moves, its collision's move {mean:.1} us on average, {most:.1} us at most", slide.costs.len());
 }
 
 /// BF_FRAME_TIME_LOG: a frame starts (`FrameClock`); the whole of the last one is measured here.

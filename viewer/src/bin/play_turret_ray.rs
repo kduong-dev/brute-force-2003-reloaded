@@ -172,7 +172,7 @@ mod tests {
     /// min 25 (`damage` and `damage_min`, in that order of the shot's [min, max]), taken as the roll's ends.
     fn m03b_shot() -> Shot {
         Shot { weapon: 0, origin: Vec3::ZERO, dir: Vec3::Z, dist: 100.0, hit: false, speed: INSTANT_SHOT, flight: 0x142f_d447, hit_fx: 0xf23a_93ad,
-               damage: [25.0, 20.0], damage_type: 1, ammo: 1, decal: 0, normal: -Vec3::Z, breakable: None, falloff: 0, range: 100.0, bolt: false,
+               damage: [25.0, 20.0], damage_type: 1, ammo: 1, decal: 0, normal: -Vec3::Z, breakable: None, struck_pose: None, falloff: 0, range: 100.0, bolt: false,
                body: false, pass: false, scoped: false }
     }
 
