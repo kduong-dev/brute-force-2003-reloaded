@@ -680,20 +680,15 @@ types the levels define, each with the model's thumbnail in the list and the gri
     turret 3 m above it, a turret as any other (team J and the fifth button, the usable, the AI, the take-over, Y,
     the kill reward). One placement in `Placements` ("object Human turret on its stand (OnStand(333484210), team 1) at
     [0.00, -1.05, 6.00]"), its root the turret's (`PlacedId`); the stand is a root of its own with `StandUnder` naming it,
-    for a delete to take along (the selection, #187, picks the turret through it; its delete is #623's). It reads `Gone` when the turret breaks although the stand stays, as the level's
+    for the selection to take along (#187 picks the turret through it; #623 moves, turns and deletes the two as one). It reads `Gone` when the turret breaks although the stand stays, as the level's
     base does. A turret taken from the ground needs a use point a character can reach (the pivot is 4 m up, the reach
     1.7 m), so the pair's usable sits at the stand's foot (1 m over it: "Hold [X] to activate Turret." from beside the
     tower) and its line passes the stand's collision as well as the turret's own.
-* **Not built**: moving, turning and deleting a placed turret, and saving and loading it with the map (#188).
-  The selection (#187) picks one (a click on its stand picks the turret), lists it, shows it in its panel and
-  looks at it, but refuses an edit: "can't move: a turret (its aim, use point and stand)", a follow-up. So a
-  placed turret can only be put down, taken over, shot or destroyed; it can't be taken back, and it goes with
-  the map (a level switch starts the next map without it; its number, `placed:<n>`, starts again at 0 with
-  each play of a map). Its placing isn't one of the selection's undo steps either (the undo would take it
-  off). What the follow-up needs of it: it finds it by `PlacedId` in `Placements` and, to delete it,
-  despawns the root and sets its breakable gone in the arena (`Arena::set_gone`, as a destroyer-trigger
-  does) and its usable gone; to move it, its collision moves as #553's and its aim, use point and stand with
-  it. #188 needs its type, team, place and turn, all in the `Placements` entry.
+* **The selection** (#623) moves, turns, copies and deletes a placed turret with its stand, and its placing is
+  one of its undo steps ([The selection](#the-selection-187), "Turrets"). **Not built**: saving and loading it with
+  the map (#188), which needs its type, team, place and turn, all in the `Placements` entry. It goes with the map
+  (a level switch starts the next map without it; its number, `placed:<n>`, starts again at 0 with each play of a
+  map).
 
 ## The selection (#187)
 
@@ -712,8 +707,8 @@ editor, so the keys, the look and the steps are the demo's.
   * what the tools placed (`Placements`): objects (pickups, guns, grenades, breakable scenery), the scenery
     tool's pieces, NPCs (by their bodies), the turrets of #538 (a click on a #614 stand picks its turret);
   * the level's own objects, by the `LevelObject(index)` each root now carries (`level_scene.rs`: its place in
-    `Level::objects`, the number the arena gives its collision): breakables, pickups, guns, turrets, liquids
-    and the rest. A spawn template (hidden) and an object that broke (its root gone or hidden) can't be.
+    `Level::objects`, the number the arena gives its collision): breakables, pickups, guns, turrets (a click
+    on the stand a level puts under a turret picks the turret, `Things::pair`, #623), liquids and the rest. A spawn template (hidden) and an object that broke (its root gone or hidden) can't be.
 
   Without a pointer (the cursor off the window, `BF_BACKGROUND`) nothing is outlined: the hooks select by
   name, number, row or `BF_TEST_POINTER` instead.
@@ -760,16 +755,28 @@ editor, so the keys, the look and the steps are the demo's.
   Ctrl+V puts a copy where the pointer meets the ground, Ctrl+D one 1 m to the right of it; the copy is made
   by the tool of its kind as its click makes one, and selected once it's there. A level's pickup, gun or
   breakable is copied as the object tool's entry of its type (sdm_e34's crate h_09a6856d pastes as "Supply
-  crate"); one the object tool has no entry for can't be, nor a placed piece or turret (below). An edit
+  crate"); a level's static scenery (#622) as the scenery tool's piece of its level and type, which that tool
+  makes from its level's archive (sdm_e34's Kingman silo h_ebace085, level object 268, pastes as "scenery
+  sdm_e34 h_ebace085"): turned as the level turns it about the vertical (a tilt isn't kept), its origin on the
+  ground as the tool puts a piece, so a copy of something the level sinks stands higher than it (the silo's origin
+  is at 28.17 in levels-sdm_e34.xml, where the terrain is at 29.29: its copy pasted where it stood is at 29.29,
+  1.12 m higher), at the tool's size. Which level objects are static scenery is the tool's own list once it's in, and before
+  that bf/pieces.rs's rule on the loaded types (`testscenery::is_piece`: a `<game-object>` of type
+  OT_STATIC_GEOMETRY with a model that doesn't break; a door, whose leaves the tool's list leaves out, isn't
+  one). A turret (#623) is copied as the object tool's entry of its type, with its team, on its stand if it's on one: a
+  placed one as it was put, a level's as its type's entry (e05's, e16's and m08_b's as "Human turret on its stand",
+  m09_b's as "Shrike turret (m09)"), but not m03_b's two, whose type has no "on its stand" entry ("no tool makes a
+  h_fb6e2a46 on its stand"). What no tool makes can't be copied ("no tool makes a ..."). An edit
   after a paste or a duplicate waits for the copy and is the copy's (`select_made`, before the next edit: the
   tester's paste, paste, delete took the original barrel out when the copy was selected after the edits).
   Delete takes it off the map: a placed object's root goes (a pickup off Home's shelf, a breakable off the
-  breakables), an NPC through the NPC tool's remove; a level object is put 1000 m under where it is with its
+  breakables, a piece's collision out of the arena, a turret's with its stand's, below), an NPC through the NPC tool's remove; a level object is put 1000 m under where it is with its
   collision, and hidden (nothing takes a level's object out of the arena), so its undo puts it back as it
-  was. What hangs from a level object stays behind when it's deleted (#624): its lamps lit and its effects
-  playing where it stood, and a shot's holes in a non-breakable one floating there (they stay where they
-  were when one is moved too); a breakable's holes go with it (play_fx.rs `OnObject`), but a deleted one's
-  don't come back with the undo.
+  was (a turret with its stand, and out of the fight while it's away, below). What the level keeps for it
+  elsewhere goes down with it and comes back with the undo (#624, below: a door's plates and sounds, a
+  console's use point, the lamps and effects hung on it). A shot's holes in a non-breakable one stay
+  floating where it was (they stay where they were when one is moved too: a follow-up); a breakable's holes go
+  with it (play_fx.rs `OnObject`), but a deleted one's don't come back with the undo.
 * **Giving an NPC a weapon** (#629, `src/bin/play_gun_choice.rs`; demo tooling, the game has no editor):
   with an NPC selected, "Give a weapon..." (the panel's last button, `BF_EDITOR_OPTION=<s>,12`; the hook
   `BF_EDITOR_EDIT=<s>,weapons`) swaps the panel's list for the **gun list**: "The type's own", then the
@@ -839,19 +846,120 @@ editor, so the keys, the look and the steps are the demo's.
   record with them (`Scenery::moved`; its decals follow its model), as
   [maps/moving-objects.md](maps/moving-objects.md) describes. The change lives in the session: saving it is
   #188's.
+* **A liquid pool** (#625), a level's (the liquid pools tool, #186, places none yet), moves, turns and deletes
+  with its volume as the other level objects do: the liquid queries read a moved pool's copy where it is now
+  (`Arena::liquid_tris`, behind `liquid_at`, `liquid_inside`, `liquid_below` and `liquid_crossing`), so a
+  character wades, sinks, is burnt and splashes there, a shot, a grenade or a missile splashes there, the AI's
+  and the followers' liquid guards and a hummer's exit spots meet it there, and none of it happens at its old
+  place. Deleted, it's 1000 m under with the rest; the undo brings it back. Its surface is drawn under its
+  root, so it goes along. It keeps its height over the ground as anything moved does (#187's rule: the floor
+  under its drawn box's foot, its own faces left out): `moveto,-40,-80` puts the tutorial's east lava pit at
+  11.15 (the level's 8.93), its surface at 16.62 (the level's 14.40), a flat sheet over the valley's grass cut
+  by its slopes; the pit's bed is the level's and stays, empty. The AI's routes keep out of lava by the level's
+  graph ([nav/lava.md](nav/lava.md)), which doesn't move: they may lead into a moved pool, where the liquid
+  guard (play_liquids.rs `burning_ahead`, which reads the queries above) holds a member at its edge (from the
+  code; not tried).
+* **What goes with a level object** (#624, `src/bin/play_editor_follow.rs`, `Follow`): what the level keeps for
+  it away from its model and collision is put where the move takes it, from where the level puts it (the move
+  `by` is the object's placement now times the inverse of its placement in the level, its scale left out: a
+  turn swings it round the object's origin, and many moves add up to no drift). A deletion takes it all 1000 m
+  under with the object, out of every reach, and the undo brings it back: it's parked there, not taken out (a
+  sconce's lamp and flame burn on 1000 m under, and `BF_LINK_AT`, which counts the lights near a place across
+  the ground alone, still counts its flame's light there). BF_TOOLS_LOG says what went with
+  each move ("selection: with level object 60 (h_196659f4): its triggers h_11f5c617 h_f4fa5e07 h_15c7ee32").
+  * **A door** (an object an `anim-trigger` plays): its leaves hang under its root and their faces are its
+    collision's, so they open and close where it is and stop blocking there while it's open (#553's
+    `Arena::set_door_open` holds for a moved door's faces). Its **own triggers** move with it (`follow::door_own`,
+    `Triggers::moved_with`): the plate and proximity detectors in its doorway whose signal reaches its
+    anim-triggers (directly or through routers; "in its doorway": the volume grown `DOORWAY`, 5 m, across holds
+    the door's origin), so it opens as someone comes to its new place and not at its old one; and the
+    sound-triggers its anim-triggers send to with no object of their own (its opening and closing sounds,
+    `Sound::moved_to`). `DOORWAY` is the demo's, set between the data on each side of it: of the 67 detectors in
+    the levels that reach one door, 39 hold its origin (the tutorial's 60 x 8 m yard plate among them: it goes
+    with the gate) and six miss it by 4.61 m at most: m01_a's two plates 5 m in front of its hatch (2.21 and
+    2.37 m) and four of the 13 that open a door of type h_e509629f, m09's and m14's doors (m09_c's h_08b49656 by
+    0.61 m, m14_b's sphere h_1e415857 by 1.46 m, m09_a's h_ed74a433 by 3.8 m and m09_b's h_1afe1968 by 4.61 m, 6.1
+    and 6.6 m from their doors; the other nine hold their door's origin). The rest, trip plates that open a door
+    as the squad reaches a place, miss by 6.2 to 81 m (the nearest, m09_b's h_f3ab8ec9, is a 60 x 20 m plate with
+    twelve targets). 5 m takes in every opener of that door type alike and nothing more, as nothing lies between
+    4.61 and 6.2 m; #624's first rounds had 3 m, which left m09_a's and m09_b's behind (the review's third round).
+    (#624's first survey turned each plate's frame the wrong way and gave 2.61, 5.23 and 6.6 m here, with the yard
+    plate outside and m09_b's plate inside; the code was right, as the second round's log shows: "with level
+    object 30 (h_06537687): its triggers h_eefcb023" on the tutorial, nothing for m09_b's h_028fb555 at 3 m.) The
+    trip plates stay with their place, as do the sounds a router before the anim-trigger plays beside a door
+    (e34's gate's, m08_a's doors') and a console that opens a door from elsewhere. So does what it shares with
+    another object an anim-trigger plays, which each one's move would put at its own place, so it would be
+    wherever the last one moved took it (`Triggers::moved_with` puts it where it's told; #624's review): a sound
+    with no object that the other's anim-triggers play too, and a detector that reaches the other's anim-triggers
+    and whose doorway holds the other's origin as well (a plate between two leaves; none in the data). A doorway's
+    plate that also opens a door farther off goes with its door: e10's h_f5f5e199 holds h_fa29ecfd's origin and
+    reaches h_fd12266b's anim-trigger through a router, 20.4 m away (the first round of the review left it behind,
+    so h_fa29ecfd moved opened at its old place). sdm_e34's door shares none: its three triggers move with it as
+    before.
+  * **The sounds that play at it**: a sound-trigger whose first object is the object plays where that object
+    is (FUN_00205fb0, play_sound_triggers.rs `sound_place`), so it's told where the object is now, as a
+    script's move tells it (`Triggers::object_moved`, #392): m09's and m14's Shrike doors' sounds, the
+    tutorial gate's.
+  * **A console or a wall panel**: its button, use point and facing, from where the level puts them
+    (`Usables::level_moved`, `Usable::home`), and a special use's points (#145), so the prompt, the ring, the
+    reach, the line of sight, the take-over of the turret it drives and a special use's walk go with it. A
+    placed turret's use point moves with `Usables::turret_moved` (#623), and a hummer's is measured from where
+    it is now (#554), so neither is one of these.
+  * **The lamps hung on it** (`LevelLamp::parent`, a `<parent>` link to it: the torches' and sconces' glows,
+    m14_d's capsules'; `LampsOut::move_lamp`): their place in the light buffer the level materials read
+    (`lamp_move`, the materials' bind groups made again `TOUCH_AFTER` frames on, as for a lamp put out) and for
+    the characters (`LampsOut::moved`, read by `lamp_light_at`). A lamp put out stays out. A deleted object's
+    lamps go 1000 m under with it and stay in the buffer, lighting nothing anyone sees.
+  * **The effects on it**: the level's placed effect objects attached to it or sitting at its hardpoint
+    (`EffectObject::parent`, `holder`: e01's barrel fires, the torches' flames), their entities moved, so their
+    next particles come from there (those already out finish their lives where they are) and their light
+    effects' lamps go with their newest particles.
+* **The scenery tool's pieces** (#622) move, turn and delete with their collision too. The tool puts a piece's
+  triangles in the arena under an object number of their own (`Arena::place`: the arena's count, past the
+  level's objects, which the editor's turrets and stands take theirs from as well), and its root keeps that
+  number with where the piece was put (`InArena`, play_editor.rs). A move makes them movable there and moves
+  them (`Arena::movable`, `Arena::move_object`; `move_collision`), each frame of a drag too, as a level
+  object's are; a deletion takes them out of the arena for good (`Arena::take_out`: the piece's body is left
+  out of the static index, and its copy dropped if it had moved), and the undo has the scenery tool make the
+  piece again from its listing, under the number it had in `Placements` and a new number in the arena. The
+  floor it keeps its height over is the one under it but its own faces (`floor_below_except` with its
+  number), so it goes onto a roof and down off one as a level object does. Placing one is a step now (its undo
+  takes it off), and a piece is copied, pasted and duplicated, the copies made by the tool. The tool's count on
+  its panel ("3 placed on this map") is of the pieces on the map, after deletions. One put or moved into a
+  hummer's bed isn't its cargo, nor is a turret or a stand put there: at the hummer's first drive it's left out of
+  the hummer's contacts and stays where it stands, with its collision (play_driving.rs `Car::board` carries the
+  level's objects alone, [play/vehicles.md](play/vehicles.md) "Cargo"; the review of #622 and #623 found its
+  collision carried off without its model).
+* **Turrets** (#623), placed or the level's, move, turn and delete with the stand they're on, as a pair. A placed
+  turret's root and its stand's (#614, `StandUnder`) keep their arena numbers and where they were put (`InArena`,
+  as a piece's), so a move takes both collisions along (`move_collision`), the turret's breakable record and the
+  stand's (`Scenery::moved`) and its use point, its ring and reach (`Usables::turret_moved`). Nothing else needs
+  moving: the turrets' systems read the root's place every frame, so the aim, the muzzles, the view, the
+  crosshair's capsule and the AI's rays go with it. A deletion takes both collisions out of the arena
+  (`Arena::take_out`), their records off the scenery's list and gone (`Scenery::take_off`, `Arena::set_gone`: a
+  turret that's gone isn't shot, locked on or taken over), its usable off the list (`Usables::remove_turret`) and
+  the roots away; the undo has the object tool make the pair again from its listing (a new turret: `placed:<n>`
+  with the next n, new numbers). Placing one is a step (its undo takes it off), and it's copied, pasted and
+  duplicated (above). A level's turret goes with the stand the level put at its position (`Things::level_stand`:
+  e05's, e16's, m03_b's two and m08_b's four), which keeps its place and turn on the turret's (the turret's move
+  times its placement's inverse times the stand's: turned with it on e05 and m08_b, unturned on e16 and m03_b);
+  a click on the stand picks the turret (`Things::pair`). Deleted, both are put away as a level object is, and the
+  turret is out of the fight while it's away (`Turret::alive` false: its AI, its slew, the crosshair's lock, the
+  contacts' list and its console's take-over leave it, and nothing pays for it); the undo has it fight again,
+  unless it had died. The stand is looked at before either moves, so a move that fails moves neither: one whose
+  root is gone is no stand (the turret moves alone), and the undo of a deletion shows the stand again only if it
+  was shown when the pair went (#623's review). Neither happens on the levels as they are: a stand has no debris
+  list, so one that breaks stays, shown. A level's turret is taken over at its console, which moves on its own
+  (#624, above).
+  The floor a turret keeps its height over is the one under its stand's foot, with neither one's faces
+  (`Things::own`), so a pair goes down off a roof's edge as a level object does, and a move doesn't bring it back
+  up more than a step: e05's moved 8 m west leaves the roof and ends 5.5 m lower (34.21, 45.46, -58.90).
 * **What can't be edited yet** (`Things::locked`): it's selected, listed and looked at, its notes' last line
-  says why, and an edit does nothing but say so. A placed piece of scenery (its collision has no object number
-  for #553's moves, `Arena::place` gives none, and deleting it would leave its triangles in the arena: #622),
-  a turret, placed or the level's (its aim, use point and stand: #623), a level's door (its leaves' opening and
-  its sounds, `Doors`) and console or wall panel (its use point, play_usables.rs: #624). A hummer's prompt (#554) is not
-  one of these: its reach and ring are measured from where the hummer is now, so a hummer the editor moves, turns or deletes
-  takes its prompt with it (`Usables::has` leaves a hummer's usable out; [play/vehicles.md](play/vehicles.md)). A liquid isn't moved
-  (#553 moves no liquid's volume: #625), nor an object that broke (it stays where it broke). The placing of a
-  piece or a turret isn't a step for that reason (its undo would take it off), and neither is copied or
-  duplicated ("Can't copy ...: a placed piece (its collision)", the copy's placing wouldn't be a step either).
-  What a level object's deletion leaves behind (its lamps, effects and holes, above) is #624's too. A dead NPC
-  is deleted and copied (as a live one) but not moved; an undone deletion is a new thing, not the one
-  deleted (above). The liquid pools and lights tools (#186, #189) don't exist yet.
+  says why, and an edit does nothing but say so. An object that broke isn't moved (it stays where it broke;
+  a liquid is since #625, above). A hummer (#554) is moved, turned and deleted, its prompt with it (its reach
+  and ring are measured from where it is now, [play/vehicles.md](play/vehicles.md)).
+  A dead NPC is deleted and copied (as a live one) but not moved; an undone deletion is a new thing, not the
+  one deleted (above). The liquid pools and lights tools (#186, #189) don't exist yet.
 * **Its keys** are edit mode's (in play V is the skill's, and the selection lets go of everything): Ctrl+Z,
   Ctrl+Y and Ctrl+V with the selection open or no tool open, the rest with it open (the controls above). While
   it's open the arrows and Page Up / Down are the thing's, not the list's (`ToolList::own_keys`); with Ctrl
@@ -899,7 +1007,9 @@ hooks (`BF_TEST_ON_MAP`, [testtools.md](testtools.md)).
 | `BF_TOOLS_LOG=1` | each switch (who leaves and comes, where, the edit camera) with every placement and where it is now, each placement as it's added and as it changes; each turret made from a placement (#538: its type, team, hit points, object and breakable numbers, collision and wreck, "Turrets" above; `BF_TURRET_LOG` too); each `BF_EDITOR_*` step and what it did ("t 2.53: editor screen: row 5 of 140 shown: Confed Marine (m01_a)", "button 0 (Team: enemy (J)) pressed", "pickups folded", "a click on the gallery's pictures: nothing there"); the selection's edits and what each did with the history's depth ("t 2.07: selection: Moved Radiation barrel: 11.00, -1.05, 18.00 turned 0 deg (undo 5 / redo 0)"), the steps it takes from the tools ("selection: step 2: placing 2 (object Supply crate ...)") and its rows' count by category each time what's on the map changes ("selection: 226 rows: level: breakables 38, level: scenery and objects 188") |
 
 The `BF_EDITOR_*` hooks are edit mode's: in play each is ignored with a line, but `BF_EDITOR_INVINCIBLE`,
-which works in play too. `BF_TEST_KEYS`
+which works in play too. So a recipe that plays (`BF_TEST_PLAY`) times its edits before the play: an edit due
+after it is ignored ("test tools: EditorEdit("delete", []) ignored: the selection is edit mode's"; a recheck of
+#624's sconce run that played at 1.5 s never deleted it). `BF_TEST_KEYS`
 ([testtools/test-hooks.md](testtools/test-hooks.md)) presses the keys the screen reads after the
 tools' hooks: `up`, `down`, `pageup`, `pagedown` move its pick.
 
@@ -1352,8 +1462,9 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     Tex runs into it in play and is held at z -29.36 to -29.38 by body 274 (object 131's blocker); left at its
     place he runs on to -35.20 (object 52); not moved at all he's held at -29.48; deleted he runs through, and
     after the deletion's undo he's held at -29.48 again;
-  * the same hummer after #554 (the hummers' prompt, [play/vehicles.md](play/vehicles.md); `Usables::has` leaves a hummer's usable
-    out, so it isn't refused as "a console or a panel"): `--edit`, `BF_MAP=sdm_e10 BF_EDITOR_EDIT="0.5,select,fv_hummer_0;1.0,moveto,57.6,-31.5"
+  * the same hummer after #554 (the hummers' prompt, [play/vehicles.md](play/vehicles.md); `Usables::has` left a hummer's usable
+    out, so it wasn't refused as "a console or a panel"; since #624 nothing refuses a console, and `Usables::level_moved` passes a
+    hummer's usable by): `--edit`, `BF_MAP=sdm_e10 BF_EDITOR_EDIT="0.5,select,fv_hummer_0;1.0,moveto,57.6,-31.5"
     BF_TEST_PLAY=2.0,start BF_TEST_GOTO=57.6,-22,57.6,-40`, 100 frames, main's build (e68eb75) against the merged one: "Moved h_f624d98a (level object 131, h_e48c8f5d):
     57.60, 16.87, -31.50" in both, and the pictures are the same but for the prompt's text row and its ring on the moved hummer (58 of 100 differ, from the first with Tex in reach, 7,200 to
     11,600 pixels each, nothing else in the difference images); Tex is at z -29.41 when the ride's log reads him at t 4.0 (`BF_TEST_VEHICLE_ENTER=4.0`; #187's own run read -29.36 to -29.38: the two builds' pictures are the same, so it is the same stop). Deleted, no prompt; undone, the prompt again;
@@ -1396,7 +1507,8 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     barrel (3). After a duplicate the edits are the copy's too;
   * a placed turret (`BF_TEST_PLACE` "Human turret (e05)") and a placed piece (`BF_TEST_SCENERY_PLACE=0.6,
     sdm_e34:13,4,18,0`): Duplicate and Copy say "Can't copy Human turret (e05): a turret (its aim, use point
-    and stand)" and "Can't copy sdm_e34 h_f455bbb6: a placed piece (its collision)", and nothing is made;
+    and stand)" and "Can't copy sdm_e34 h_f455bbb6: a placed piece (its collision)", and nothing is made (both are
+    copied since: the piece by #622, the turret by #623);
   * a level object on another's top (sdm_e34, `BF_TEST_FREECAM=0.3,-36.3,33.5,13,0,-30`): the crate 261
     (h_e45338bd) put 3 m up over the crate 263 (h_1239cc32) by `moveto,-36.8,6.2,3` has its ring on 263's top
     and "1.67 m up" in the notes. End stands it on 263's top (y 30.28; the terrain under it is at 28.96, where
@@ -1583,3 +1695,273 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     (Backspace twice);
   * `cargo test`: 928 tests in the bin (the new one: the rule, and `lose_health` with the switch off; the toolbar's layout
     test counts the new entry).
+* **The scenery tool's pieces in the selection** (#622; `--edit` on the flat floor, `BF_MUTE=1 BF_BACKGROUND=1
+  BF_SETTINGS=none BF_TOOLS_LOG=1 BF_MOVE_LOG=1`, the Kingman silo put down by `BF_TEST_SCENERY_PLACE="0.3,sdm_e34:4,4.5,-30,0"`
+  (h_ebace085), `BF_TEST_PLAY=4.0,start`, 230 frames; frames looked at):
+  * moved 30 m east (`BF_EDITOR_EDIT="3.0,select,placed:1;3.3,move,30,0"`: "Moved sdm_e34 h_ebace085: 34.50,
+    -1.05, -30.00"): Tex run through its old place (`BF_TEST_GOTO=4.5,10,4.5,-60`) reaches his goal, z -59.71;
+    run through the new (`BF_TEST_GOTO=34.5,10,34.5,-60`) he's held at z -22.51 against its side and slides along
+    it to stop at (27.45, -26.90). The silo put at (34.5, -30) by the tool and not moved holds him the same way:
+    his positions are the same to the hundredth, and from the play on (frames 62-229) the two captures are the
+    same picture for picture (`capture_diff.py frames`: the 31 that differ are frames 28-61, the selection's
+    outline and panel before the play);
+  * at x 4.5: not moved, he's held at z -22.51 and slides round it (on to (2.38, -52.57)); deleted (`3.3,delete`)
+    he reaches his goal; deleted and undone (`3.6,undo`: "Undid the deletion") or moved and undone ("Undid the
+    move"), held as before; its placing undone (`3.0,undo`: "Undid the placing (undo 0 / redo 1)"), he reaches
+    his goal;
+  * copied and pasted on the new place, the paste undone and redone (`3.0,select,placed:1;3.1,copy;
+    3.2,paste,34.5,-30;3.8,undo;4.2,redo`, the play at 5.0): "Pasted scenery sdm_e34 h_ebace085", "Redid the
+    placing (undo 2 / redo 0)", and Tex at x 34.5 held by the copy, stopping at (27.45, -26.90) as before;
+  * sdm_e34's own silo (level object 268; `BF_MAP=sdm_e34`, `BF_TEST_GOTO=-60,46.9,-10,46.9`,
+    `BF_TEST_PLAY=6.0,start`): copied, deleted and its copy pasted where it stood (`1.0,select,h_ebace085;1.2,copy;
+    1.4,delete;1.6,paste,-33.1,46.9`: "Copied h_ebace085 (level object 268, h_0c9b0612)", "Pasted scenery
+    sdm_e34 h_ebace085"): Tex is held at x -40.54 by the copy as at -40.49 by the level's silo (no edits), and
+    with the silo deleted alone he runs on through its place (x -33.51 at 9.5 s);
+  * sdm_e10's hummer, #554's check above (`select,fv_hummer_0;1.0,moveto,57.6,-31.5`, 100 frames): "Moved
+    h_f624d98a (level object 131, h_e48c8f5d): 57.60, 16.87, -31.50", Tex held at z -29.9 to -30.0, and 0 of 100
+    pictures differ from main's build (e19fecd);
+  * no change with the editor off, against main's build (e19fecd): tutorial, sdm_e34 (`BF_TEST_GOTO=14.7,84,14.7,112
+    BF_TEST_FIRE=hip`) and e34 (`BF_SCRIPT=off BF_TEST_GOTO=-83.39,-82.79,-43,-80,27 BF_TEST_FIRE=hip`), 120 frames
+    each, and e05 (150 frames): 0 pictures differ, and `capture_diff.py state` differs in entity ids alone.
+    `BF_SCHEDULE_DUMP=1` lists the same systems in every schedule (sorted: the dump prints the schedules in
+    another order from run to run);
+  * `cargo test`: `a_placed_piece_moves_and_goes` (the arena: a piece and a turret take the numbers past the
+    level's, the piece's floor isn't its own, it holds a character where it's moved and not where it was, and
+    once taken out it's met nowhere and can't be made movable), and the placed turrets' and stands' own
+    numbers (`a_placed_turret_has_its_own_name`, `a_stand_has_its_own_name`).
+* **Turrets in the selection** (#623; `--edit`, `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none BF_TOOLS_LOG=1
+  BF_TURRET_LOG=1`, frames looked at). On the flat floor, a turret put down by `BF_TEST_PLACE="0.3,<entry>,<x>,<z>,<yaw>,0,<team>"`
+  and edited by `BF_EDITOR_EDIT="1.0,select,placed:1;1.3,move,<dx>,0[;1.6,turn,<deg>]"`, the play at 2.0
+  (`BF_TEST_PLAY=2.0,start`):
+  * a hostile "Human turret (e05)" at (0, -14) moved 30 m east ("Moved Human turret (e05): 30.00, -1.05, -14.00
+    turned -180 deg (undo 2 / redo 0)": its placing is step 1), Tex standing at (30, 0): "takes tex as its target,
+    14.1 m away", and it fires at him from its new place (muzzles at x 29.59 and 30.41, z -12.16);
+  * a friendly one at (0, -6) moved 20 m east and turned 90 degrees, Tex 1.5 m from it, X held (`BF_TEST_USE`),
+    the trigger (`BF_TEST_RT`) and A (`BF_TEST_VB=36,8`): "use target console h_06aaf5b1 ("Turret") at [20.00,
+    -0.05, -6.00]", taken over at 3.87 s, the view's pivot [20.000, -0.050, -6.000] looking [1, 0, 0] (east, as
+    turned), its shots from (21.85, -0.08, -5.59 and -6.41), left at 8.13 s;
+  * one moved 30 m east and hit twice there (`BF_TEST_HIT=4.0,4.2 BF_TEST_HIT_NEAR=30,-14 BF_SCENERY_LOG=1`): "test
+    hit on breakable 0 (h_06aaf5b1), 10.0 m away" (from Tex at (30, -4): the record moved), "destroyed by nobody",
+    its fireball, debris and blast (h_fd65ed4e, h_fe4ae5f9, h_fbb764a6) and its wreck at the new place, the
+    placement "Gone" at [30.00, -1.05, -14.00];
+  * "Human turret on its stand" at (0, -14) moved 30 m east and turned 45 degrees, Tex run south from (30, 0)
+    (`BF_MOVE_LOG=1`): turned aside at (30.64, -13.28), past it at (31.40, -15.67), to his goal (30.03, -30.22),
+    the same positions as with the pair put at (30, -14) turned 45 by the tool; run south from (0, 0) through its
+    old place, the positions of a run with no turret on the map (both held at z -17.8 by what stands there).
+    Its use point moved with it ("use target console h_06aaf5b1 ("Turret") at [30.00, -0.05, -14.00]", 1 m over
+    the stand's foot), Tex beside it holding X: taken over at 3.40 s, the view's pivot [30.000, 2.951, -14.000]
+    looking [0.707, 0, 0.707], its shots at y 2.92;
+  * the pair deleted (`1.3,delete`): Tex runs through its place and there's no use target; deleted and undone
+    (`1.6,undo`: "Undid the deletion", "placed turret h_0fadc527 (placed:1) ... at [30.00, 1.95, -14.00]"): its
+    usable back and Tex turned aside as before; its placing undone (`1.0,undo`: "Undid the placing (undo 0 / redo
+    1)"), Tex runs through.
+  On the levels (`BF_EDITOR_EDIT` on the level's turret by its name):
+  * e05: its stand picked by name (`select,h_06bc85b3`, level object 61) selects the turret ("Selected h_13e090b2
+    (level object 731, h_e6c32f56)"), and the two move and turn together; moved 2.5 m west on the roof
+    (`2.0,move,-2.5,0`: "39.71, 50.95, -58.90"), played from the map's start (`BF_TEST_PLAY=3.0,start`) with Tex
+    standing at take20's place (42.21, -66.90), no squad (`BF_NO_SQUAD=1 BF_TEST_HEALTH=99999`): "takes tex as its
+    target, 8.6 m away", shots from its new place (x 39.4 to 40.6, z -60.7), the tower drawn there; moved so,
+    turned 90 and hit there (`BF_TEST_HIT=13.0,13.2 BF_TEST_HIT_NEAR=39.71,-58.9`): breakable 671 destroyed, its
+    blast kills the stand (breakable 1, h_06bc85b3: "dies (no debris list): it stays"), both at the new place. Deleted (`2.0,delete`):
+    no turret line in the log, the selection's rows 689 to 687, turret and tower gone from the frames; deleted and
+    undone: "takes tex as its target, 8.2 m away", from its own place. Copied and pasted (`1.2,copy;1.5,paste,46,-68`):
+    "Pasted object Human turret on its stand (OnStand(333484210), team 1)", the pair on the roof at (46, 47.78, -68)
+    turned -71 as the level's;
+  * m09_b's h_19d7e8fa (level object 778, no stand) moved 3 m along z and turned 45 (`2.0,move,0,3;2.5,turn,45`:
+    "-291.22, 50.56, -150.44 turned 45 deg", 1.84 m lower on the dome's slope), played from the map's start
+    (`BF_TEST_PLAY=3.0,start`) and taken over after the level's 12 s opening (`BF_TEST_TURRET_TAKE=17.0,h_19d7e8fa`;
+    taken during the opening, the cutscene's camera has the screen): the view's pivot [-291.219, 51.561, -150.445]
+    looking [0.707, 0, 0.707], shots from (-289.92, 51.53, -148.65) and (-289.42, 51.53, -149.15); hit six times in
+    edit mode (`BF_TEST_HIT=4.0,...,5.0 BF_TEST_HIT_NEAR=-291.22,-150.44`): breakable 631 destroyed, its fireball and
+    debris at the new place, the panel's "level: turrets" 5 to 4 and "Level(778) is gone";
+  * m03_b's h_17ffb9f3 (on an unturned stand): moved 2 m and turned 45 with the stand, and its copy refused ("no
+    tool makes a h_fb6e2a46 on its stand");
+  * sdm_e10's hummer, #554's check (`select,fv_hummer_0;1.0,moveto,57.6,-31.5`, 100 frames): 0 of 100 pictures
+    differ from main's build (e19fecd);
+  * no change with the editor off, against main's build (e19fecd): tutorial, sdm_e34, e34 and e05, as #622's: 0
+    pictures differ, `capture_diff.py state` differs in entity ids alone, and `BF_SCHEDULE_DUMP=1` lists the same
+    systems (sorted);
+  * `cargo test`: `a_level_turret_and_its_stand_are_a_pair` (the pairing both ways: a Shrike turret has no stand, a
+    stand 2 cm off isn't the turret's), `a_placed_turrets_usable_moves_and_goes_with_it` (play_usables.rs), and the
+    arena's `floor_below_except` with several objects left out.
+* **What goes with a level object** (#624; `--edit`, `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none BF_TOOLS_LOG=1`,
+  frames looked at; on the branch after main's #629 and #618 were merged in):
+  * **A door**, sdm_e34's h_196659f4 (level object 60; `BF_TEST_PLAY=2.0,start BF_DOOR_LOG=1 BF_TRIGGER_LOG=1
+    BF_SOUND_LOG=1 BF_MOVE_LOG=1`). Moved out onto the hill (`1.0,select,h_196659f4;1.3,moveto,14.7,98`: "with level
+    object 60 (h_196659f4): its triggers h_11f5c617 h_f4fa5e07 h_15c7ee32", "Moved ...: 14.70, 38.15, 98.00") and Tex
+    run past it (`BF_TEST_GOTO=10.95,90.94,18.45,105.06`): its doorway plate (detector_plate271) meets him there at
+    2.73 s, the door opens (trigger_anim273) with its opening sound at [15.0, 39.9, 98.4] (the level's at [-79.5,
+    30.8, -3.6]), closes as he leaves at 3.80 s with metal_gate_05_close (trigger_sound334) at [15.5, 39.9, 97.3],
+    and opens and closes again at 4.47 and 4.93; the frames show it shut and then open out there. Moved 4.5 m along
+    its own room (`1.3,move,2.11,3.97`) and run through (`BF_TEST_GOTO=-76.08,3.03,-79.13,-2.71`): it opens at 2.20 s,
+    its sound at [-77.4, 30.8, 0.3], and Tex goes through its new doorway to his goal (-79.09, -2.56). Run through
+    its old doorway with it moved away (`BF_TEST_GOTO=-76.08,3.03,-81.7,-7.56`): no plate event and no sound, a
+    straight run (yaw 28) to (-81.64, -7.55); deleted (`1.3,delete`) the same; not moved, it opens at 2.67 s at its
+    place and Tex is turned (yaw 41) to (-81.79, -7.58); deleted and undone (`1.6,undo`), the unmoved run's
+    events and positions to the hundredth. (Moved onto the 30 degree slope the door stands on its drawn box's
+    lowest corner, the uphill one, so its sill is a metre over the ground on the downhill side: the selection's
+    ground rule, #187's.)
+  * **A console**, m09_b's Shrike console h_1b2a7b46 (level object 151; `BF_CHARACTER=tex BF_TEST_PLAY=1.5,start
+    BF_TEST_GO_AT=99 BF_TEST_USE=3.0,0.6 BF_TRIGGER_FIRE=trigger_letterbox468,11,0.05 BF_TURRET_LOG=1 BF_DOOR_LOG=1`,
+    play/turrets.md's take-over recipe with Tex 0.95 m in front of the use point). Moved 3 m along z
+    (`0.5,select,h_1b2a7b46;0.7,move,0,3`: "its use point"; the ground rule put it 4 m higher, -6.61) and Tex in
+    front of its new use point (`BF_TEST_GOTO=-349.85,210.82,-350.5,212.4,-5.0`): "use target console h_1b2a7b46
+    ("Shrike console") at [-350.50, -4.19, 212.36]", "Hold [X] to activate Shrike console." on screen, used at
+    3.33 s and turret h_0bd989d6 taken over at 3.47 s (its view on screen). Tex at the old use point
+    (`BF_TEST_GOTO=-349.9,207.8,-350.5,209.4,-6.0`): no use target, no prompt, nothing used. Turned 180 degrees in
+    place (`0.7,turn,180`) and Tex on its other side (`BF_TEST_GOTO=-351.37,211.37,-350.7,209.8,-6.0`): the target at
+    [-350.69, -8.23, 209.84], used and taken over as before. Deleted: no target at the old place; deleted and
+    undone: the target back at [-350.50, -8.23, 209.36], used and taken over.
+  * **A wall panel**, sdm_e34's h_14643319 (level object 291): moved 2 m along its wall (`0.7,move,-1.86,-0.74`) and Tex
+    in front of it (`BF_TEST_GOTO=-25.01,78.68,-25.56,80.06,31 BF_TEST_USE=3.0,0.8`): "use target panel h_14643319
+    ("panel") at [-25.57, 29.99, 80.09]", the prompt and the ring on its button, used at 3.53 s, and the gate
+    h_14690535 opens (both clips).
+  * **Lamps and effects**, m01_a's sconce h_0b35bbce (level object 583, h_ff23484f), in edit mode throughout, with no
+    `BF_TEST_PLAY` (the edits after a play would be ignored: "Test hooks"): `BF_MAP=m01_a BF_NO_SQUAD=1 BF_LINK_LOG=1
+    BF_LINK_AT=41.3,37.6` (the old place; `45.3,37.6` the new) `BF_TOOLS_LOG=1
+    BF_EDITOR_EDIT="0.5,select,h_0b35bbce;0.6,look;1.5,move,4,0;1.6,look;3.0,delete;4.0,undo" -- --edit`, 80 frames.
+    Moved 4 m east: "with level object 583 (h_0b35bbce): lamp h_eec3373e at 45.86, 91.40, 36.49, 2 effects"; its
+    flame's light (`BF_LINK_AT`, within 3 m across) goes from 1 to 0 at the old place and from 0 to 1 at the new at
+    1.73 s, and the flame burns on the moved sconce (frame 30). Deleted at 3.0 s: the sconce goes, the flame's last
+    particles die down where they were over 0.6 s (frames 47-56), and the undo at 4.0 s brings both back. (The new
+    place's count stays 1 through the deletion: the lamp and the flame are parked under it, "lamp h_eec3373e at 45.86,
+    -908.60, 36.49", and `BF_LINK_AT` counts across the ground alone.) The level lamp alone (`BF_NO_PLACED_FX=1`, the
+    camera still): against the run with no edit, frame 40 of the moved run is darker on the floor by the old place
+    and lighter on the floor and the trunk by the new (the lamp's range seen as a disc on the trunk); deleted, the
+    old place's light is gone (132,771 pixels darker); moved and undone, the frame is the unedited run's to the
+    pixel.
+  * #622's and #623's checks again on this build: the silo moved 30 m east holds Tex at z -22.51 and lets him
+    through its old place (to z -51.62 at 15.5 s), the copy pasted, undone and redone holds him as before (27.45,
+    -26.90), sdm_e34's silo copy holds him at the same places as before; the turret on its stand moved and turned,
+    taken over at 3.40 s with the same view and shots; deleted and undone, its use target back; e05's moved
+    turret "takes tex as its target, 8.6 m away" and fires from (39.89, 51.35, -60.68): every line as before
+    the merge;
+  * sdm_e10's hummer, #554's check: 0 of 100 pictures differ from main's build (1c3c3ca);
+  * no change with the editor off, against main's build (1c3c3ca): tutorial, sdm_e34, e34 and e05, as #622's: 0
+    pictures differ, `capture_diff.py state` differs in entity ids alone, and `BF_SCHEDULE_DUMP=1` lists the same
+    systems (sorted, 686 lines);
+  * `cargo test`: `a_doors_own_triggers` (play_editor_follow.rs: the doorway's plates through a router and straight,
+    its sounds with no object; not a trip plate 10 m off, a plate that reaches another door, a sound with an object
+    of its own; a sphere by its radius across), `the_move_leaves_the_scale_out`, `a_level_consoles_use_point_moves_with_it`
+    (play_usables.rs: a second move goes from the level's places; a placed turret's usable doesn't move),
+    `a_moved_lamp_is_kept_and_touched` (play_lamps.rs) and `a_lamp_moved_changes_only_its_place` (level_scene.rs).
+* **Liquids in the selection** (#625; `--edit`, `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none BF_TOOLS_LOG=1
+  BF_LIQUID_LOG=1 BF_MOVE_LOG=1`, frames looked at; on the branch after main's #555 was merged in):
+  * **The tutorial's east lava pit**, h_ea243aea (level object 955, x 22 to 62, z -47 to 3; `BF_MAP=tutorial
+    BF_NO_SQUAD=1 BF_TEST_PLAY=1.5,start`). Moved onto the start valley (`0.5,select,level:955;0.8,moveto,-40,-80`:
+    "Moved h_ea243aea (level object 955, h_e1ae8899): -40.00, 11.15, -80.00") and Tex run west from the start
+    (`BF_TEST_GOTO=-15.6,-87.4,-60,-75`): at 2.13 s his parts go into liquid 0 (type 2) at its east edge, the entry
+    hits take him to 97, 79 and 61 hp, and they splash at its surface, 16.62 ("a big splash at [-20.02, 16.62,
+    -86.38]"); the frames show the lava sheet over the valley's grass ahead of him (frames 25-40). Selected and
+    not moved, the same run meets no liquid. (From 2.53 s both runs have him idle at (-16.26, -85.24), facing 150:
+    the tutorial's opening, not the editor. Main's build (c6b9baa) with no selection, `BF_TEST_PLAY=1.5,start` and
+    the run alone, puts him there at 2.53 s, and with the editor off at 1.0 s, (-16.20, -85.32).) #28's take08
+    run across the pit (`BF_TEST_GOTO=46.26,-25.92,45.96,-34`): not moved, his parts go in at 2.00 s, splashing at
+    14.40, and the hits take him to 0 hp at 2.27 s (frame 40); moved, no liquid, and he crosses the empty pit to
+    (45.91, -34.11) at full health (frames 15-40: no lava drawn there); deleted (`0.8,delete`), the same; deleted
+    and undone (`1.1,undo`), the unmoved run's lines, and its frames from play's start the same to the pixel.
+  * **sdm_e10's pond** (water, h_f38b6198, level object 659; levels/what-a-liquid-plays.md's wading recipe,
+    `BF_TEST_PLAY=1.0,start BF_TEST_WALK=1 BF_TEST_GOTO=74,5,74,-30 BF_STEP_LOG=1`): selected alone, Tex wades,
+    his steps 0.68 to 0.72 m under the surface (fa93070a), rings round his legs (frame 40); lowered 1 m
+    (`0.7,move,0,0,-1`: 14.22) he walks dry, no part in, no ring; raised 1 m (`0.7,move,0,0,1`: 16.22) his steps
+    are 1.68 to 1.72 m under it, up to 9 parts in, and the frames show him in it to the shoulders.
+  * #622's, #623's and #624's checks again on this build: the silo moved 30 m east holds Tex (33.91, -22.51 at
+    12.53 s) and lets him through its old place (to z -51.62 at 15.5 s), the copy pasted, undone and redone holds
+    him (27.45, -26.90), sdm_e34's silo copy holds him at the same places as before; the turret on its stand moved
+    and turned is taken over at 3.40 s with the same view; deleted and undone, its use target is back; e05's moved
+    turret "takes tex as its target, 8.6 m away" and fires from (39.89, 51.35, -60.68); the door moved onto the
+    hill and run past, its old doorway run through, the console moved and used and the wall panel moved and used
+    give #624's runs' pictures (0 differ) and lines; the sconce moved 4 m puts the old place's light from 1 to 0
+    and the new place's from 0 to 1 at 1.73 s, as before. (That recheck played at 1.5 s, so its deletion and undo
+    were ignored, the tester found; the review round below runs #624's recipe again, in edit mode throughout.)
+  * sdm_e10's hummer, #554's check: 0 of 100 pictures differ from main's build (4e68e67);
+  * no change with the editor off, against main's build (4e68e67): tutorial, sdm_e34, e34 and e05, as #622's: 0
+    pictures differ, `capture_diff.py state` differs in entity ids alone, and `BF_SCHEDULE_DUMP=1` lists the same
+    systems (sorted, 689 lines);
+  * `cargo test`: `a_moved_liquid_is_waded_where_it_is` (arena.rs: a liquid box made movable is found as before;
+    moved 10 m, `liquid_inside`, `liquid_at` and `liquid_below` find it there and not where it was, its twins
+    counted once, and its top is no floor; moved back, it's as the level had it; turned 90 degrees about its
+    origin, a box beside the origin is found where it swung to and not where it stood). A pool turned in the
+    game wasn't tried.
+* **The review of #622 to #625** (round 1; `--edit`, `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, frames looked at; on
+  the branch after main's c6b9baa was merged in, against the branch before these fixes, 315aae6):
+  * **What the editor put in a hummer's bed** (#622, #623): on sdm_m03, a scenery piece (sdm_e13's h_014c59c8, 1.2 x 0.5
+    x 0.9 m) put in `fv_hummer_0`'s bed and nudged (`BF_TEST_SCENERY_PLACE="0.3,sdm_e13:h_014c59c8,6.57,85.87,84.6"
+    BF_EDITOR_EDIT="3.0,select,placed:1;3.3,move,0.05,0"`), the hummer boarded and driven off (`BF_TEST_PLAY=4.0,start
+    BF_TEST_VEHICLE_ENTER=4.5,fv_hummer_0 BF_TEST_DRIVE=5.0,1,0`), and Tex let out at 10.5 s and run back along the
+    bridge through the piece's place (`BF_TEST_VEHICLE_LEAVE=10.5 BF_TEST_GO_AT=11.0 BF_TEST_GOTO=-12.2,87.7,14.58,85.10
+    BF_VEHICLE_LOG=1 BF_MOVE_LOG=1`, 255 frames): "has 2 objects inside it [339, 1214]: carries 1 (339 at [-0.23, 1.33,
+    1.92])", the barrel alone. The hummer drives off as before (its 94 lines the same as 315aae6's, up to 9.78 m/s and
+    onto the rock face at the bridge's end; the two runs' pictures are the same from frame 47 to 199, the drive, the
+    leave and the run up to the piece), and the piece stays where it was put, over the bridge with its collision: Tex
+    is held against it at (6.39, 85.93) at 13.53 s and goes round it (frames 200 to 214: the piece sticks out at his
+    right shoulder as he slides round it). 315aae6 carried the piece's collision ("carries 2 (339 ..., 1214 at [0.45,
+    1.48, 2.55])"), and Tex ran through its drawn copy: (7.34, 86.00) at 13.53 s (frame 203).
+  * **A door's shared triggers** (#624): `a_doors_own_triggers` has a plate in the doorway whose signal reaches the
+    door's anim-trigger and another door's through a router, and a sound with no object that both anim-triggers play:
+    neither is the door's now (the second round keeps the sound's rule and narrows the plate's: below). sdm_e34's
+    door h_196659f4 keeps its three ("its triggers h_11f5c617 h_f4fa5e07 h_15c7ee32"), and #624's door runs (onto the
+    hill and run past, its old doorway run through) give the #625 build's pictures (0 of 200 and of 150 differ).
+  * **A level turret's stand** (#623): e05's turret deleted and undone in edit mode (`1.0,select,h_e6c32f56;1.2,look;
+    2.0,delete;2.6,undo`, the play at 3.0, 120 frames): the pair goes and comes back on its tower (frames 28, 35, 42 and
+    70), 315aae6's pictures (0 of 120 differ). A stand hidden when its turret is deleted, or with no root, the two cases
+    the change is for, wasn't made: no level's stand hides or goes (a stand has no debris list).
+  * #622's, #623's and #624's checks again on this build: the silo runs (moved 30 m, run past old and new; copied,
+    pasted, undone and redone; sdm_e34's own silo's copy) give the #625 build's positions to the hundredth, and their
+    pictures differ only where the scenery tool's list and archive come in (its placing logged at 2.00 to 2.47 s from
+    run to run: a thread a capture doesn't wait for, [testtools/captures.md](testtools/captures.md)); the turret runs
+    on the flat floor and on e05, the door's, the wall panel's (0 differ against the #625 build) and the console's
+    (0 differ against 315aae6: main's merge changes m09_b's pictures) give the same pictures; #624's sconce run, in
+    edit mode throughout as its entry now gives it, deletes at 3.13 s and undoes at 4.13 s, and its lines and
+    pictures are #624's (0 of 80 differ, at both places);
+  * sdm_e10's hummer, #554's check: 0 of 100 pictures differ from main's build (c6b9baa); a drive with the editor off
+    (`BF_TEST_GOTO=47.2,-27.8,60,-27.8 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_DRIVE="1.5,1,0"`, 90
+    frames): 0 of 90;
+  * no change with the editor off, against main's build (c6b9baa): tutorial, sdm_e34, e34 and e05, as #622's: 0
+    pictures differ, `capture_diff.py state` differs in entity ids alone, and `BF_SCHEDULE_DUMP=1` lists the same
+    systems (sorted, 689 lines);
+  * `cargo build --bins` with no warnings; `cargo test`: 156 (the library) and 987 (bf_play) passed.
+* **The review of #622 to #625, round 2** (`--edit`, `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, frames looked at; on
+  the branch after main's 30592cb was merged in, against round 1's build):
+  * **A doorway plate that also opens a door farther off** (#624): e10's door h_fa29ecfd (level object 36) moved 10 m
+    out onto the grass (`BF_MAP=e10 BF_NO_SQUAD=1 BF_TEST_HEALTH=99999
+    BF_EDITOR_EDIT="1.0,select,h_fa29ecfd;1.2,move,0,10" BF_TEST_PLAY=2.0,start BF_TOOLS_LOG=1 BF_DOOR_LOG=1
+    BF_TRIGGER_LOG=1 BF_MOVE_LOG=1`, 120 frames): "its triggers h_f5f5e199" again (round 1 listed none). Tex run at
+    its new place (`BF_TEST_GOTO=39,0,39,-16`): its plate (detector_plate107) meets him there at 3.07 s,
+    trigger_anim108 opens it, and he goes through to (39.03, -15.74) (frames 46 to 58: the leaves part, the doorway
+    open); round 1's build holds him against the shut door at z -10.5 (frames 50 and 58). Run through its old doorway
+    (`BF_TEST_GOTO=39,-14.5,39,-26`): no event of detector_plate107 and the door stays shut; round 1's opened it from
+    there at 2.53 s. (Both builds' runs through the old doorway open h_fd12266b at 2.87 s: the level's 160 m plate
+    h_e4687527 along the building's front reaches it.)
+  * sdm_e34's door h_196659f4 keeps its three triggers, and #624's two runs give round 1's pictures (0 of 200 and of
+    150 differ); the hummer's cargo run (sdm_m03, above) gives its lines on this build, "carries 1 (339 ...)" and Tex
+    held at (6.39, 85.93), the pictures differing only in frames 24 to 28, where the scenery tool's list comes in;
+    e05's turret deleted and undone gives round 1's pictures (0 of 120 differ).
+  * **The doorway survey again**, with each detector's frame as `doorway` turns it (bf/level.rs `transform`: a level
+    transform's columns are the object's axes): of the 75 detectors whose signal reaches an object an anim-trigger
+    plays, 67 reach one (39 hold its origin, four miss it by 0.61 to 2.37 m, the rest by 3.8 to 81 m) and eight reach
+    several, of which e10's h_f5f5e199 alone holds one's origin; no detector's doorway holds two. The demo agrees
+    (round 1's build, whose `doorway` is this one's; `select,<door>;move,1,0`): "with level object 30 (h_06537687):
+    its triggers h_eefcb023" (the tutorial's gate and yard plate), "its triggers h_15eaa2d3 h_f2308e03 h_ecb335c3"
+    (m01_a's hatch), "its triggers h_08b49656" (m09_c's h_028fb555), and none for m09_b's h_028fb555 and m09_a's
+    h_1081d479.
+  * no change with the editor off, against main's build (30592cb): tutorial, sdm_e34, e34 and e05, as #622's: 0
+    pictures differ, `capture_diff.py state` differs in entity ids alone; sdm_e10's hummer, #554's check (the
+    selection's move) 0 of 100 and a drive with the editor off 0 of 90; `BF_SCHEDULE_DUMP=1` lists the same systems
+    (sorted, 689 lines);
+  * `cargo build --bins` with no warnings; `cargo test`: 156 (the library) and 988 (bf_play) passed.
+* **The review of #622 to #625, round 3** (`DOORWAY` 5 m; `--edit`, `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`,
+  frames looked at):
+  * **Each surveyed door's own triggers** (`BF_TOOLS_LOG=1 BF_EDITOR_EDIT="0.5,select,<door>;0.8,move,1,0"`, 20
+    frames): m09_b's h_028fb555 lists "its triggers h_1afe1968" and m09_a's h_1081d479 "its triggers h_ed74a433"
+    (round 2's 3 m listed none for either); the tutorial's gate h_06537687 (h_eefcb023), m01_a's hatch h_fa445160
+    (h_15eaa2d3 h_f2308e03 h_ecb335c3) and m09_c's h_028fb555 (h_08b49656) list what they listed in round 2, and
+    m14_b's h_028fb555 lists its 8 m sphere h_1e415857. Neither m09 door was run to: both plates start off
+    (`enabled="false"`), and a calculator-trigger turns each on (its CALCULATOR signal, which the plate takes as
+    ENABLE) once enough of the objects it counts are destroyed (m09_b's h_125550eb at 3, m09_a's h_10288151 at 7).
+  * e10's door (round 2's two runs) and sdm_e34's door h_196659f4 (#624's two runs, its three triggers) give round
+    2's pictures: 0 of 120, 120, 200 and 150 differ.
+  * no change with the editor off, against main's build (30592cb): tutorial, sdm_e34, e34 and e05: 0 pictures
+    differ, `capture_diff.py state` differs in entity ids alone;
+  * `cargo build --bins` with no warnings; `cargo test`: 156 (the library) and 988 (bf_play) passed
+    (`a_doors_own_triggers`' sphere case now goes by `DOORWAY`, not 3 m).

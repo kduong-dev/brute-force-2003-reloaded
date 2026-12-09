@@ -443,12 +443,17 @@ removed hummer is driven no more and stays where it is (its wreck is Vehicles 7'
 barrel (h_f865b599), mp8's `fv_hummer_0` two red fuel cans and its `fv_hummer_2` one (type h_e995bc09). The body's
 balls met them from inside, and the first build flung those hummers on the first push of the throttle (53 contacts,
 0.6 to 13.6 m/s in a frame, 9.6 m up). At a hummer's first drive, every object whose own collision stands wholly
-inside its hull's box (`CARGO_SLACK` 0.1 m wider) is left out of its contacts and its wheels' rays, and each one
-that isn't broken and can be made movable is carried: put each frame where it stood in the hummer (its collision,
-model and scenery record, `move_placed`), so the barrel and the cans ride in the bed. One broken or taken out is let
-go of (its remains, which the arena keeps where it broke, stay left out), and one the map editor or a hook moves is
-let go of too, and met again where it was put. **The demo's own** (the game moves no object): a pickup in the bed
-isn't carried, and a crate beside the hummer isn't cargo (it stops it, above).
+inside its hull's box (`CARGO_SLACK` 0.1 m wider) is left out of its contacts and its wheels' rays, and each level
+object among them that isn't broken and can be made movable is carried: put each frame where it stood in the hummer
+(its collision, model and scenery record, `move_placed`), so the barrel and the cans ride in the bed. One broken or
+taken out is let go of (its remains, which the arena keeps where it broke, stay left out), and one the map editor or
+a hook moves is let go of too, and met again where it was put. What the map editor put down in the bed (a scenery
+piece, a turret or a stand: [editor.md](../editor.md) "The selection") is left out of its contacts and isn't carried:
+it stays where it stands, with its collision. The arena numbers it past the level's objects, and its model, listing
+and record are the editor's, which the drive doesn't move: carried, its collision alone rode away (#622's and
+#623's review: a piece nudged into sdm_m03's bed was left drawn and walked through, its collision in the hummer).
+**The demo's own** (the game moves no object): a pickup in the bed isn't carried, and a crate beside the hummer
+isn't cargo (it stops it, above).
 
 **The drawn wheels** (`pose_wheels`): at a hummer's first drive each drawn part of its model whose every vertex is in a
 tyre's box (`WHEEL_SLACK` 0.06 m wider: the tyres, the rims and the inner discs behind them, three parts on sdm_e10's

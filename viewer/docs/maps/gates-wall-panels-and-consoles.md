@@ -83,6 +83,12 @@
   * The button glows green: material h_f87dca06 is shader type h_1df292a1 (851 materials), a
     lit shader whose glow texture h_e01baa40 is tinted by its constant of the same name
     (0.276 0.914 0.220 here) and added as light.
+  * Moved by the map editor (#624, [editor.md](../editor.md) "What goes with a level object"): a console
+    or a wall panel the selection moves, turns or deletes takes its button, use point and facing along
+    (`Usables::level_moved`, from where the level puts them, `Usable::home`), and a special use's points,
+    so the prompt, the ring, the reach and the use work at its new place and not at its old one (m09_b's
+    Shrike console h_1b2a7b46 moved 3 m and turned about, still taking Tex into its turret; sdm_e34's
+    panel h_14643319 moved 2 m along its wall, still opening its gate).
   * `BF_DOOR_LOG=1` lists the doors and the panels and consoles (each one's button, use point and
     facing, and what it opens unchanged; a door on transform joints or hinges with how many leaves
     are on each), and logs each door the triggers open or close and its leaves each second: how
