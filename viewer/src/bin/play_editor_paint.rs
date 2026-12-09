@@ -202,6 +202,17 @@ impl Painter {
         })
     }
 
+    /// The archive held to draw from, if it's `zone`'s: what the pools' liquids' looks are made from too
+    /// (play_editor_pools.rs `liquids`, #186), once `textures` has read it for them.
+    pub(super) fn held_game(&mut self, zone: &str) -> Option<&mut Game> {
+        self.held.as_mut().filter(|(a, _)| a == zone).map(|(_, g)| g)
+    }
+
+    /// Whether `zone`'s archive couldn't be read (it's not asked for again this session).
+    pub(super) fn failed(&self, zone: &str) -> bool {
+        self.failed.contains(zone)
+    }
+
     /// What's under way for the pick (the panel's note): the list coming in, its texture's archive
     /// loading, or why it can't be drawn.
     pub(super) fn status(&self, mode: &Mode) -> Option<String> {
@@ -239,8 +250,8 @@ pub(super) fn start_map(painter: &mut Painter) {
 }
 
 /// A thread's result, if it's in: its own, or `stopped` if the thread ended without one (it
-/// panicked), so nothing waits on it for ever.
-fn poll<T>(rx: &Mutex<Receiver<T>>, stopped: impl FnOnce() -> T) -> Option<T> {
+/// panicked), so nothing waits on it for ever. The pools' list's too (play_editor_pools.rs, #186).
+pub(super) fn poll<T>(rx: &Mutex<Receiver<T>>, stopped: impl FnOnce() -> T) -> Option<T> {
     match rx.lock().ok()?.try_recv() {
         Ok(x) => Some(x),
         Err(std::sync::mpsc::TryRecvError::Empty) => None,
@@ -257,17 +268,21 @@ pub(super) struct PaintAssets<'w> {
 }
 
 /// The textures each frame: the list's scan started the first time it's wanted (the Ground tool open, a
-/// hook's texture waiting for it, a texture wanted) and taken in, each texture's pictures made; then
-/// the archive of a texture wanted (the pick, the ground's layers: `Ground::wanted`) that has no look
-/// yet read, one at a time, and the looks of all the wanted ones it holds made from it.
-pub(super) fn textures(mut painter: ResMut<Painter>, ground: Res<Ground>, tools: Res<Tools>, game: Res<GameData>, mut assets: PaintAssets,
-                       mut status: ResMut<UsePanel>) {
+/// hook's texture waiting for it, a texture or a liquid wanted) and taken in, each texture's pictures
+/// made; then the archive of a texture wanted (the pick, the ground's layers: `Ground::wanted`) that
+/// has no look yet read, one at a time, and the looks of all the wanted ones it holds made from it;
+/// with none such, the archive of a liquid wanted that has no look (the pools', #186:
+/// play_editor_pools.rs `Pourer::missing`), whose looks `liquids` makes from it.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn textures(mut painter: ResMut<Painter>, ground: Res<Ground>, pourer: Res<super::editor_pools::Pourer>, tools: Res<Tools>, game: Res<GameData>,
+                       mut assets: PaintAssets, mut status: ResMut<UsePanel>) {
     let p = &mut *painter;
     let log = std::env::var("BF_TOOLS_LOG").is_ok();
     let det = super::determinism::on();
     let (wanted, hooked) = ground.wanted();
+    let liquids = ground.wanted_liquids();
     // the scan, the first time the list is wanted (in a repeating run, in this frame)
-    if !p.scanned && p.scan.is_none() && (tools.panel == Panel::Ground || hooked || !wanted.is_empty()) {
+    if !p.scanned && p.scan.is_none() && (tools.panel == Panel::Ground || hooked || !wanted.is_empty() || !liquids.is_empty() || ground.waits_for_liquids()) {
         let (tx, rx) = std::sync::mpsc::channel();
         let base = game.0.scenery_base();
         let zones: Vec<(String, String)> = super::testworld::level_list(&game.0).into_iter().filter(|e| e.zone != "flat").map(|e| (e.zone, e.title)).collect();
@@ -338,12 +353,13 @@ pub(super) fn textures(mut painter: ResMut<Painter>, ground: Res<Ground>, tools:
     if !p.scanned {
         return;
     }
-    // the looks wanted: from the archive held, else that archive read first (one at a time)
+    // the looks wanted: from the archive held, else that archive read first (one at a time); then the
+    // pools' liquids' archives
     let missing: Vec<PaintKey> = wanted.into_iter().filter(|k| !p.looks.contains_key(*k) && !p.failed.contains(&k.zone)).cloned().collect();
-    let Some(first) = missing.first() else { return };
-    if p.held.as_ref().is_some_and(|(a, _)| *a == first.zone) {
+    let Some(zone) = missing.first().map(|k| k.zone.clone()).or_else(|| pourer.missing(&liquids).into_iter().find(|z| !p.failed.contains(z))) else { return };
+    if p.held.as_ref().is_some_and(|(a, _)| *a == zone) {
         let lamps = p.lamps.get_or_insert_with(|| bf_viewer::level_scene::lamps_of(None, &mut assets.buffers)).clone();
-        for key in missing.iter().filter(|k| k.zone == first.zone) {
+        for key in missing.iter().filter(|k| k.zone == zone) {
             let Some(t) = p.ground_texture(key).cloned() else {
                 println!("ground textures: {} h_{:08x} isn't in the list", key.zone, key.material);
                 p.failed.insert(key.zone.clone());
@@ -361,7 +377,7 @@ pub(super) fn textures(mut painter: ResMut<Painter>, ground: Res<Ground>, tools:
     } else if p.loading.is_none() {
         let (tx, rx) = std::sync::mpsc::channel();
         let base = game.0.scenery_base();
-        let name = first.zone.clone();
+        let name = zone.clone();
         let run = move || {
             let t = Instant::now();
             let mut g = base;
@@ -374,9 +390,9 @@ pub(super) fn textures(mut painter: ResMut<Painter>, ground: Res<Ground>, tools:
             std::thread::spawn(run);
         }
         if log {
-            println!("ground textures: reading {}", first.zone);
+            println!("ground textures: reading {zone}");
         }
-        p.loading = Some((first.zone.clone(), Mutex::new(rx)));
+        p.loading = Some((zone, Mutex::new(rx)));
     }
 }
 

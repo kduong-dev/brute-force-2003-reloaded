@@ -207,6 +207,40 @@ pub struct Arena {
     /// the map editor's ground on the flat test floor (#194, `GroundGrid`), with its first triangle
     /// and its body: the flat floor's plane isn't under it (`flat_at`)
     ground: Option<(GroundGrid, u32, u32)>,
+    /// the map editor's pools on the flat test floor (#186, `PoolVolume`): the place of the first
+    /// one's liquid in `liquids` (theirs are the last) and their bodies, one each
+    pools: Option<(u32, Vec<u32>)>,
+}
+
+/// A pool of the map editor's (#186, bf_play's play_editor_pools.rs) as the arena takes it: a liquid
+/// of the levels' kinds in a volume of its own, closed as every level liquid's collision is
+/// (`Arena::liquid_inside`): its outline round it in turn (x, z; convex), from its surface's height
+/// `top` down to `bottom`, and its liquid's type.
+#[derive(Clone, Debug)]
+pub struct PoolVolume {
+    pub outline: Vec<Vec2>,
+    pub top: f32,
+    pub bottom: f32,
+    pub liquid: LiquidType,
+}
+
+impl PoolVolume {
+    /// Its faces: the top and the bottom each a fan round the outline's middle, a side a quad of
+    /// two triangles an edge of the outline. Closed: each edge is two faces'.
+    fn faces(&self) -> Vec<[Vec3; 3]> {
+        let n = self.outline.len();
+        let mid = self.outline.iter().copied().sum::<Vec2>() / n.max(1) as f32;
+        let at = |p: Vec2, y: f32| Vec3::new(p.x, y, p.y);
+        let mut out = Vec::with_capacity(4 * n);
+        for i in 0..n {
+            let (a, b) = (self.outline[i], self.outline[(i + 1) % n]);
+            out.push([at(mid, self.top), at(a, self.top), at(b, self.top)]);
+            out.push([at(mid, self.bottom), at(b, self.bottom), at(a, self.bottom)]);
+            out.push([at(a, self.bottom), at(b, self.bottom), at(b, self.top)]);
+            out.push([at(a, self.bottom), at(b, self.top), at(a, self.top)]);
+        }
+        out
+    }
 }
 
 /// The map editor's ground (#194, bf_play's play_editor_ground.rs): a square grid of heights on the
@@ -1398,7 +1432,7 @@ impl Arena {
     pub fn flat(ground: f32) -> Arena {
         Arena { cells: HashMap::new(), tris: vec![], starts: vec![], doors: vec![], liquids: vec![], broken: vec![], dead: vec![], gone: vec![],
                 breakable_of: HashMap::new(), flat: Some(ground), bodies: 0, spans: vec![], solid_shell: vec![], has_objects: false,
-                detached: vec![], moves: AtomicBool::new(false), moving: RwLock::new(vec![]), ground: None }
+                detached: vec![], moves: AtomicBool::new(false), moving: RwLock::new(vec![]), ground: None, pools: None }
     }
 
     /// Whether this is the flat test floor's arena (`Arena::flat`): what the flat floor has of its
@@ -1415,7 +1449,8 @@ impl Arena {
         Arena { cells: self.cells.clone(), tris: self.tris.clone(), starts: self.starts.clone(), doors: flags(&self.doors), liquids: self.liquids.clone(),
                 broken: flags(&self.broken), dead: flags(&self.dead), gone: flags(&self.gone), breakable_of: self.breakable_of.clone(), flat: self.flat, bodies: self.bodies,
                 spans: self.spans.clone(), solid_shell: self.solid_shell.clone(), has_objects: self.has_objects, detached: flags(&self.detached),
-                moves: AtomicBool::new(self.moves.load(Ordering::Relaxed)), moving: RwLock::new(moving), ground: self.ground }
+                moves: AtomicBool::new(self.moves.load(Ordering::Relaxed)), moving: RwLock::new(moving), ground: self.ground,
+                pools: self.pools.clone() }
     }
 
     /// Puts the map editor's ground into the current map's arena (#194): `grid` with its `heights`
@@ -1456,13 +1491,24 @@ impl Arena {
         self
     }
 
-    /// This arena without the map editor's ground (`set_ground`): its triangles taken out of the
-    /// list and the cells, the ones after them moved down (and the spans of their bodies); its body
-    /// keeps its number with no triangles.
+    /// This arena without the map editor's ground (`set_ground`): its body emptied (`empty_body`).
     fn without_ground(mut self) -> Arena {
-        let Some((_, _, body)) = self.ground.take() else { return self };
+        if let Some((_, _, body)) = self.ground.take() {
+            self.empty_body(body);
+        }
+        self
+    }
+
+    /// Body `body`'s triangles taken out of the list and the cells, the ones after them moved down (the
+    /// spans of their bodies, and the map editor's ground's first triangle, `ground`); the body keeps
+    /// its number with no triangles. The map editor's ground and pools (#194, #186), which nothing else
+    /// numbers by their triangles' places.
+    fn empty_body(&mut self, body: u32) {
         let (first, end) = self.spans[body as usize];
         let n = end - first;
+        if n == 0 {
+            return;
+        }
         self.tris.drain(first as usize..end as usize);
         for list in self.cells.values_mut() {
             list.retain(|&i| i < first || i >= end);
@@ -1475,7 +1521,68 @@ impl Arena {
             (s.0, s.1) = (s.0 - n, s.1 - n);
         }
         self.spans[body as usize] = (first, first);
+        if let Some(g) = self.ground.as_mut().filter(|g| g.1 >= end) {
+            g.1 -= n;
+        }
+    }
+
+    /// Puts the map editor's pools (#186, `PoolVolume`) into the current map's arena, in place of the
+    /// last ones (`without_pools`): each its liquid's type among the liquids (after the arena's own,
+    /// which the flat floor has none of) and its volume a body of its own (`with_pools`), which the
+    /// liquid queries read as they do a level liquid's (`liquid_inside`, `liquid_at`, `liquid_below`).
+    /// The flat test floor's alone, as `set_ground`: with no arena, one of its flat ground at `flat`
+    /// is made first; a map's own arena is left as it is (None), and so is no arena when there are no
+    /// pools to put in. A copy takes the shared arena's place (as `place`'s).
+    pub fn set_pools(pools: &[PoolVolume], flat: f32) -> Option<Arc<Arena>> {
+        let mut slot = ARENA.write().unwrap_or_else(|e| e.into_inner());
+        if slot.as_deref().is_some_and(|a| !a.is_flat()) || (slot.is_none() && pools.is_empty()) {
+            return None;
+        }
+        let a = slot.as_deref().map_or_else(|| Arena::flat(flat), Arena::duplicate).without_pools().with_pools(pools);
+        let a = Arc::new(a);
+        *slot = Some(a.clone());
+        Some(a)
+    }
+
+    /// This arena with `pools` added (`set_pools`): each one's liquid type at the end of `liquids`,
+    /// its faces (`PoolVolume::faces`) a body of their own, liquid, not terrain.
+    fn with_pools(mut self, pools: &[PoolVolume]) -> Arena {
+        if pools.is_empty() {
+            return self;
+        }
+        let first_liquid = self.liquids.len() as u32;
+        let mut bodies = vec![];
+        for p in pools {
+            self.liquids.push(p.liquid);
+            let l = self.liquids.len() as u32 - 1;
+            let first = self.tris.len();
+            for f in p.faces() {
+                self.add(f, false, None, 0);
+            }
+            for t in &mut self.tris[first..] {
+                t.liquid = Some(l);
+            }
+            self.new_body(first);
+            bodies.push(self.bodies - 1);
+        }
+        self.pools = Some((first_liquid, bodies));
         self
+    }
+
+    /// This arena without the map editor's pools (`set_pools`): their bodies emptied (`empty_body`)
+    /// and their liquids' types taken off the end of `liquids`.
+    fn without_pools(mut self) -> Arena {
+        let Some((first_liquid, bodies)) = self.pools.take() else { return self };
+        for b in bodies {
+            self.empty_body(b);
+        }
+        self.liquids.truncate(first_liquid as usize);
+        self
+    }
+
+    /// The map editor's pools in this arena (#186): how many.
+    pub fn pool_count(&self) -> usize {
+        self.pools.as_ref().map_or(0, |p| p.1.len())
     }
 
     /// The map editor's ground's heights changed over its vertices from `lo` to `hi` (i, j; #194):
@@ -4135,5 +4242,47 @@ mod tests {
         let a = a.with_ground(grid, &heights);
         assert!((a.ground(0.0, 0.0).unwrap() - 1.0).abs() < 1e-5);
         assert!((a.ray(over, Vec3::X, 20.0).unwrap() - 5.0).abs() < 1e-5);
+    }
+
+    /// #186: the map editor's pools are liquids as a level's are: in a pool's volume a point is in its
+    /// liquid (its own index, its type, its surface over it), over or under it or beside it not; the
+    /// surface ray meets its top; nothing solid stops at it. Put in again (`without_pools` then
+    /// `with_pools`) in place of the last ones, and with the ground made anew between, the pools and
+    /// the ground still answer where they are, and the ground's triangles are still found by place
+    /// (`reshape_ground`).
+    #[test]
+    fn the_editors_pools_are_liquids() {
+        let lava = LiquidType { kind: 2, damage: [50.0, 50.0, 30.0], ..Default::default() };
+        let water = LiquidType { kind: 1, ..Default::default() };
+        let square = |x: f32, z: f32, r: f32| vec![Vec2::new(x - r, z - r), Vec2::new(x + r, z - r), Vec2::new(x + r, z + r), Vec2::new(x - r, z + r)];
+        let round: Vec<Vec2> = (0..24).map(|k| Vec2::new(2.0, -2.0) + Vec2::from_angle(k as f32 / 24.0 * std::f32::consts::TAU) * 1.5).collect();
+        let pools = [PoolVolume { outline: square(-2.0, 0.0, 1.0), top: -0.5, bottom: -2.5, liquid: lava },
+                     PoolVolume { outline: round, top: 0.0, bottom: -1.0, liquid: water }];
+        let (a, grid, mut heights) = arena_with_ground(|_, _| -2.0);
+        let check = |a: &Arena| {
+            let (l, top, t) = a.liquid_inside(Vec3::new(-2.3, -1.0, 0.4)).expect("in the lava");
+            assert!((top + 0.5).abs() < 1e-5 && t.kind == 2 && a.liquid(l).is_some_and(|x| x.kind == 2));
+            assert!(a.liquid_inside(Vec3::new(-2.0, 0.0, 0.0)).is_none() && a.liquid_inside(Vec3::new(-2.0, -3.0, 0.0)).is_none());
+            assert!(a.liquid_inside(Vec3::new(-0.5, -1.0, 0.0)).is_none());
+            let (w, _, t) = a.liquid_inside(Vec3::new(2.5, -0.3, -1.0)).expect("in the water");
+            assert!(t.kind == 1 && w != l);
+            assert!(a.liquid_inside(Vec3::new(2.0 + 1.6, -0.3, -2.0)).is_none());
+            assert!((a.liquid_below(l, -2.0, 0.0, 0.0, 1.0).unwrap() + 0.5).abs() < 1e-5);
+            assert!((a.ray(Vec3::new(-2.0, 5.0, 0.0), Vec3::NEG_Y, 20.0).unwrap() - 7.0).abs() < 1e-4);
+        };
+        let a = a.with_pools(&pools);
+        check(&a);
+        assert_eq!(a.pool_count(), 2);
+        let a = a.without_pools().with_pools(&pools);
+        check(&a);
+        assert_eq!(a.liquids.len(), 2);
+        let mut a = a.without_ground().with_ground(grid, &heights);
+        check(&a);
+        heights.iter_mut().for_each(|h| *h = -1.0);
+        a.reshape_ground(&heights, (1, 1), (grid.cells as usize - 1, grid.cells as usize - 1));
+        assert!((a.ground(0.0, 0.0).unwrap() + 1.0).abs() < 1e-5);
+        let a = a.without_pools();
+        assert!(a.liquid_inside(Vec3::new(-2.3, -1.0, 0.4)).is_none() && a.liquids.is_empty() && a.tris.iter().all(|t| t.liquid.is_none()));
+        assert!((a.ground(0.0, 0.0).unwrap() + 1.0).abs() < 1e-5);
     }
 }

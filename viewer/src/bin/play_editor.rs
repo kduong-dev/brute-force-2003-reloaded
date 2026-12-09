@@ -574,9 +574,10 @@ fn set_capture(windows: &mut Query<&mut Window, With<PrimaryWindow>>, capture: b
 fn start_map(mut commands: Commands, mode: Res<State<EditorMode>>, mut editor: ResMut<Editor>, mut placements: ResMut<Placements>,
              mut tools: ResMut<Tools>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut hits: ResMut<AiHits>,
              mut windows: Query<&mut Window, With<PrimaryWindow>>,
-             (mut selection, mut asks, mut guns, mut ground, mut painter): (ResMut<super::editor_select::Selection>, ResMut<super::editor_select::Asks>,
-                                                                             ResMut<super::gun_choice::Guns>, ResMut<super::editor_ground::Ground>,
-                                                                             ResMut<super::editor_paint::Painter>)) {
+             (mut selection, mut asks, mut guns, mut ground, mut painter, mut pourer): (ResMut<super::editor_select::Selection>,
+                                                                                        ResMut<super::editor_select::Asks>, ResMut<super::gun_choice::Guns>,
+                                                                                        ResMut<super::editor_ground::Ground>, ResMut<super::editor_paint::Painter>,
+                                                                                        ResMut<super::editor_pools::Pourer>)) {
     *placements = Placements::default();
     // (the guns the editor gave the squad's slots and the NPC tool's choice are a map's, as its roster is)
     *guns = default();
@@ -584,6 +585,7 @@ fn start_map(mut commands: Commands, mode: Res<State<EditorMode>>, mut editor: R
     super::editor_select::start_map(&mut selection, &mut asks);
     super::editor_ground::start_map(&mut ground);
     super::editor_paint::start_map(&mut painter);
+    super::editor_pools::start_map(&mut pourer);
     let mark = commands.spawn((PointerMark, Visibility::Hidden,
                                Node { position_type: PositionType::Absolute, width: Val::Px(0.0), height: Val::Px(0.0), ..default() })).id();
     for (left, top, width, height) in [(-MARK_HALF, -MARK_THICK * 0.5, MARK_HALF * 2.0, MARK_THICK), (-MARK_THICK * 0.5, -MARK_HALF, MARK_THICK, MARK_HALF * 2.0)] {

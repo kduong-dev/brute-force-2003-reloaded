@@ -92,6 +92,7 @@ use bf_viewer::arena::GroundGrid;
 
 use super::*;
 use super::editor::EditorMode;
+use super::editor_pools::{LiquidKey, Pool, Pourer};
 use super::editor_screen::{ListRow, ToolButton, ToolLists};
 use super::editor_select::Selection;
 use super::testmap::TestMap;
@@ -135,7 +136,7 @@ const START_HEIGHT: f32 = 2.0;
 const HEIGHT_STEP: f32 = 0.5;
 /// How far below and above the floor the ground goes (m): a pit and a hill the edit camera sees
 /// whole. The demo's.
-const DEPTH_RANGE: (f32, f32) = (-25.0, 50.0);
+pub(super) const DEPTH_RANGE: (f32, f32) = (-25.0, 50.0);
 /// A drawn piece of the ground (cells a side): a stroke makes again only the pieces it changed. 32:
 /// 1,089 vertices a piece, 64 pieces at MAX_CELLS. The demo's. The paint's layers are drawn in the
 /// same pieces (play_editor_paint.rs).
@@ -158,8 +159,9 @@ const MAX_LAYERS: usize = 8;
 const START_PAINT: f32 = 1.0;
 const PAINT_STEP: f32 = 1.5;
 const PAINT_RANGE: (f32, f32) = (0.1, 8.0);
-/// The list's rows before the textures: the brushes, then Erase.
-const FIRST_TEXTURE_ROW: usize = BRUSHES.len() + 1;
+/// The list's first liquid row (#186): after the brushes. Then come Erase and the textures
+/// (`rows`).
+const FIRST_LIQUID_ROW: usize = BRUSHES.len();
 
 /// A brush (the tool's list's rows, in `BRUSHES`' order).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -182,13 +184,15 @@ const BRUSHES: [(Brush, &str, &str, &str); 5] = [
 ];
 
 /// What the left button does, the list's pick: sculpt with `Ground::brush`, paint a ground texture or
-/// take the paint off (#195).
+/// take the paint off (#195), or pour a pool of a liquid (#186: a drag marks it out, a click picks one;
+/// play_editor_pools.rs).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) enum Mode {
     #[default]
     Sculpt,
     Paint(PaintKey),
     Erase,
+    Pool(LiquidKey),
 }
 
 /// A ground texture (#195): the archive of the level whose terrain has it and its terrain layer's
@@ -221,7 +225,7 @@ pub(super) struct Shape {
 impl Shape {
     /// A flat ground at the floor's height (GROUND), `size` m a side at `spacing`, centred on the
     /// map's middle.
-    fn flat(size: f32, spacing: f32) -> Shape {
+    pub(super) fn flat(size: f32, spacing: f32) -> Shape {
         let cells = (size / spacing).round() as u32;
         let grid = GroundGrid { origin: Vec2::splat(-size * 0.5), spacing, cells };
         Shape { grid, heights: vec![GROUND; grid.side() * grid.side()], paint: vec![] }
@@ -230,7 +234,7 @@ impl Shape {
 
 /// The ground's height at (x, z): `shape`'s there (its triangles', `GroundGrid::height_at`), else the
 /// floor's.
-fn height_of(shape: Option<&Shape>, x: f32, z: f32) -> f32 {
+pub(super) fn height_of(shape: Option<&Shape>, x: f32, z: f32) -> f32 {
     shape.and_then(|s| s.grid.height_at(&s.heights, x, z)).unwrap_or(GROUND)
 }
 
@@ -263,12 +267,14 @@ pub(super) fn join(a: Option<Span>, b: Span) -> Span {
 /// a stroke's heights over the vertices of `span` (`cut`'s order) before and after; a paint stroke's
 /// layers before and after (#195: each the ground's layers then, in their order, with their weights
 /// over `span`; a layer the stroke began is in `after` alone, one it left with no paint in `before`
-/// alone); or the ground made, made anew or taken away.
+/// alone); the ground made, made anew or taken away; or the pools before and after (#186: one poured,
+/// changed or taken away, `what` in words), with the heights its basin's dig moved (a `Heights`).
 #[derive(Clone, Debug)]
 pub(super) enum Change {
     Heights { grid: GroundGrid, span: Span, before: Vec<f32>, after: Vec<f32> },
     Paint { grid: GroundGrid, span: Span, before: Vec<(PaintKey, Vec<f32>)>, after: Vec<(PaintKey, Vec<f32>)> },
     Remade { before: Option<Shape>, after: Option<Shape> },
+    Pools { what: &'static str, before: Vec<Pool>, after: Vec<Pool>, dug: Option<Box<Change>> },
 }
 
 impl Change {
@@ -279,6 +285,7 @@ impl Change {
             Change::Paint { .. } => "painting",
             Change::Remade { after: None, .. } => "ground's removal",
             Change::Remade { .. } => "new ground",
+            Change::Pools { what, .. } => what,
         }
     }
 }
@@ -343,6 +350,22 @@ enum Op {
     Texture(PaintKey),
     /// Erase picked
     Erase,
+    /// a liquid picked (#186): by a hook's words (`Pourer::find`, once the list is in), or a row's
+    Liquid(String),
+    Pour(LiquidKey),
+    /// a pool poured over the box from one corner (x, z) to the other (a drag's, a hook's)
+    Fill(Vec2, Vec2),
+    /// the pool at (x, z) picked (a hook's; a click picks by its ray)
+    PickPool(Vec2),
+    /// the picked pool's surface, depth (or the next one's), width (x) and length (z), and whether it's
+    /// round (or the next one), a step or to a value; its basin dug; it taken away
+    Surface(Amount),
+    Depth(Amount),
+    Width(Amount),
+    Length(Amount),
+    Round(Option<bool>),
+    Dig,
+    Drain,
 }
 
 impl Op {
@@ -379,10 +402,27 @@ impl Op {
             "redo" => vec![Op::Redo(count())],
             "paint" => args.first().map(|a| Op::Paint(a.trim().to_string())).into_iter().collect(),
             "erase" => vec![Op::Erase],
+            "liquid" => (!args.is_empty()).then(|| Op::Liquid(args.join(",").trim().to_string())).into_iter().collect(),
+            "pour" => match (num(0), num(1), num(2), num(3)) {
+                (Some(x0), Some(z0), Some(x1), Some(z1)) => vec![Op::Fill(Vec2::new(x0, z0), Vec2::new(x1, z1))],
+                _ => vec![],
+            },
+            "pick" => match (num(0), num(1)) {
+                (Some(x), Some(z)) => vec![Op::PickPool(Vec2::new(x, z))],
+                _ => vec![],
+            },
+            "surface" => amount().map(Op::Surface).into_iter().collect(),
+            "depth" => amount().map(Op::Depth).into_iter().collect(),
+            "width" => amount().map(Op::Width).into_iter().collect(),
+            "length" => amount().map(Op::Length).into_iter().collect(),
+            "round" => vec![Op::Round(args.first().and_then(|a| a.trim().parse::<u8>().ok()).map(|v| v != 0))],
+            "dig" => vec![Op::Dig],
+            "drain" => vec![Op::Drain],
             _ => vec![],
         };
         if ops.is_empty() {
-            println!("test tools: BF_EDITOR_GROUND: {word} {args:?}? (new, remove, brush, radius, strength, falloff, height, size, spacing, stroke, hold, undo, redo, paint, erase)");
+            println!("test tools: BF_EDITOR_GROUND: {word} {args:?}? (new, remove, brush, radius, strength, falloff, height, size, spacing, stroke, hold, undo, redo, paint, \
+                      erase, liquid, pour, pick, surface, depth, width, length, round, dig, drain)");
         }
         ops
     }
@@ -427,13 +467,22 @@ pub(super) struct Ground {
     chunks: Vec<(Entity, Handle<Mesh>, (usize, usize))>,
     /// the floor's plane's own mesh, while the plane is drawn with a hole where the ground is
     plane_mesh: Option<Handle<Mesh>>,
+    /// the map's pools (#186, play_editor_pools.rs), the one picked (its place among them), and where
+    /// the left button went down on the ground to mark out a new one
+    pools: Vec<Pool>,
+    pool: Option<usize>,
+    drag: Option<Vec2>,
+    /// whether the next pool is round, and a dug pool's depth (m): the session's
+    round: bool,
+    depth: f32,
 }
 
 impl Default for Ground {
     fn default() -> Self {
         Ground { shape: None, settled: None, dirty: None, remade: false, painted: None, relayered: false, mode: Mode::Sculpt, paint: START_PAINT,
                  brush: Brush::Raise, radius: START_RADIUS, strength: START_STRENGTH, falloff: START_FALLOFF, height: START_HEIGHT, size: START_SIZE,
-                 spacing: START_SPACING, stroke: None, queue: VecDeque::new(), at: None, chunks: vec![], plane_mesh: None }
+                 spacing: START_SPACING, stroke: None, queue: VecDeque::new(), at: None, chunks: vec![], plane_mesh: None, pools: vec![], pool: None,
+                 drag: None, round: false, depth: super::editor_pools::START_DEPTH }
     }
 }
 
@@ -457,6 +506,31 @@ impl Ground {
     /// The ground as edited (None: none made), for the paint's drawing (play_editor_paint.rs, #195).
     pub(super) fn shape(&self) -> Option<&Shape> {
         self.shape.as_ref()
+    }
+
+    /// The map's pools (#186), for their arena and drawing (play_editor_pools.rs `draw_pools`).
+    pub(super) fn pools(&self) -> &[Pool] {
+        &self.pools
+    }
+
+    /// The liquids wanted (#186): the one picked and the pools' (play_editor_pools.rs makes each one's
+    /// look, from its archive that play_editor_paint.rs reads).
+    pub(super) fn wanted_liquids(&self) -> Vec<&LiquidKey> {
+        let mut keys: Vec<&LiquidKey> = vec![];
+        if let Mode::Pool(k) = &self.mode {
+            keys.push(k);
+        }
+        for p in &self.pools {
+            if !keys.contains(&&p.key) {
+                keys.push(&p.key);
+            }
+        }
+        keys
+    }
+
+    /// Whether a hook's liquid waits for the liquids' list (#186).
+    pub(super) fn waits_for_liquids(&self) -> bool {
+        self.queue.iter().any(|op| matches!(op, Op::Liquid(_)))
     }
 
     /// What of the paint's drawing has to be made again since it last had the ground (#195,
@@ -524,6 +598,14 @@ impl Ground {
             Change::Remade { before, after } => {
                 self.shape = if forward { after.clone() } else { before.clone() };
                 self.remade = true;
+            }
+            // (the dig before the pools going forward, after them going back: each undone in turn)
+            Change::Pools { before, after, dug, .. } => {
+                if let Some(d) = dug {
+                    self.apply(d, forward)?;
+                }
+                self.pools = if forward { after.clone() } else { before.clone() };
+                self.pool = self.pool.filter(|&i| i < self.pools.len());
             }
         }
         Ok(())
@@ -593,33 +675,37 @@ impl Painted {
     }
 }
 
-/// A map starts: no ground (the last map's went with it, its drawing and its paint's too), nothing
-/// under way; the brush, what the pick does and the next ground's size stay (the session's). Called by
-/// play_editor.rs `start_map`.
+/// A map starts: no ground and no pools (the last map's went with it, their drawing and the paint's
+/// too), nothing under way; the brush, what the pick does, the next ground's size and the next pool's
+/// shape and depth stay (the session's). Called by play_editor.rs `start_map`.
 pub(super) fn start_map(ground: &mut Ground) {
     let g = std::mem::take(ground);
     *ground = Ground { brush: g.brush, radius: g.radius, strength: g.strength, falloff: g.falloff, height: g.height, size: g.size, spacing: g.spacing,
-                       mode: g.mode, paint: g.paint, ..default() };
+                       mode: g.mode, paint: g.paint, round: g.round, depth: g.depth, ..default() };
 }
 
 /// The ground's schedule: after the selection's (`SelectUpdate`, whose undo and redo change the ground
 /// too) and before `PostUpdate`, outside `Update` for the same reason as the selection's (a system
 /// added there moves the order of unrelated ones: play_editor_select.rs `SelectUpdate`). The paint's
-/// textures (play_editor_paint.rs, #195), its tool, then what stands on the ground kept on it
-/// (`reseat`), then the paint's drawing, the arena and the ground's drawing (which settles them).
+/// textures (play_editor_paint.rs, #195) and the pools' liquids (play_editor_pools.rs, #186), its tool,
+/// then what stands on the ground kept on it (`reseat`), then the paint's drawing, the arena and the
+/// ground's drawing (which settles them), and the pools' arena and drawing.
 #[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct GroundUpdate;
 
 /// The ground's systems, in `GroundUpdate`, each frame of a test session (they do nothing until the
-/// tool is used), the paint's among them (play_editor_paint.rs `plugin`, its state).
+/// tool is used), the paint's and the pools' among them (play_editor_paint.rs and play_editor_pools.rs
+/// `plugin`, their state).
 pub fn plugin(app: &mut App) {
     app.init_schedule(GroundUpdate);
     app.world_mut().resource_mut::<MainScheduleOrder>().insert_after(super::editor_select::SelectUpdate, GroundUpdate);
     super::editor_paint::plugin(app);
+    super::editor_pools::plugin(app);
     app.init_resource::<Ground>()
-        .add_systems(GroundUpdate, (super::editor_paint::textures.run_if(super::testtools::active), ground_tool.run_if(super::testtools::active),
-                                    super::editor_select::reseat_system().run_if(super::testtools::active),
-                                    super::editor_paint::draw_paint.run_if(super::testtools::active), draw_ground.run_if(super::testtools::active)).chain());
+        .add_systems(GroundUpdate, (super::editor_paint::textures.run_if(super::testtools::active), super::editor_pools::liquids.run_if(super::testtools::active),
+                                    ground_tool.run_if(super::testtools::active), super::editor_select::reseat_system().run_if(super::testtools::active),
+                                    super::editor_paint::draw_paint.run_if(super::testtools::active), draw_ground.run_if(super::testtools::active),
+                                    super::editor_pools::draw_pools.run_if(super::testtools::active)).chain());
 }
 
 /// The input the tool reads.
@@ -649,16 +735,27 @@ impl Say<'_> {
     }
 }
 
+/// The lists the tool's rows come from: the ground textures (#195) and the liquids (#186).
+#[derive(Clone, Copy)]
+struct Lists<'a> {
+    painter: &'a super::editor_paint::Painter,
+    pourer: &'a Pourer,
+}
+
 /// The ground tool each frame (see the module's notes). Out of edit mode a stroke ends and the hooks
 /// are passed over. Else: the hooks, the panel's row and buttons and the wheel made into edits, done in
-/// turn (a hook's texture waiting for the textures' list, #195); where the brush is; a click in the
-/// world starts a stroke, a frame of the brush each frame the button is held (or a hook's stroke goes
-/// on), its end a step; the panel's list, note and buttons; and the brush's rings.
+/// turn (a hook's texture or liquid waiting for its list, #195, #186); where the brush is; a click in
+/// the world starts a stroke, a frame of the brush each frame the button is held (or a hook's stroke
+/// goes on), its end a step; pouring (#186), the button held marks out a pool, let go it's poured (or
+/// a click picks one); the panel's list, note and buttons; and the brush's rings, or the pools'
+/// outlines.
 #[allow(clippy::too_many_arguments)]
 fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, tools: Res<Tools>, mut seam: ResMut<ToolLists>, mut status: ResMut<UsePanel>,
                player: Res<Player>, time: Res<Time>, input: ToolInput,
-               (test, current, painter): (Option<Res<TestMap>>, Res<CurrentMap>, Res<super::editor_paint::Painter>), mut gizmos: Gizmos) {
+               (test, current, painter, pourer): (Option<Res<TestMap>>, Res<CurrentMap>, Res<super::editor_paint::Painter>, Res<Pourer>),
+               mut gizmos: Gizmos) {
     let g = &mut *ground;
+    let lists = Lists { painter: &painter, pourer: &pourer };
     let mut say = Say { player: &player, status: &mut status, log: std::env::var("BF_TOOLS_LOG").is_ok() };
     let hooks: Vec<Hook> = input.script.now.iter().filter(|h| matches!(h, Hook::EditorGround(..))).cloned().collect();
     if *input.mode.get() != EditorMode::Edit {
@@ -666,7 +763,7 @@ fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, tools: Re
             println!("test tools: {h:?} ignored: the ground tool is edit mode's");
         }
         end_stroke(g, &mut sel, &mut say);
-        g.at = None;
+        (g.at, g.drag) = (None, None);
         return;
     }
     // (the flat test map's, with its arena the floor's)
@@ -681,29 +778,31 @@ fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, tools: Re
     // its edit (the buttons as they were shown, `options`)
     let (want, press) = seam.of(Panel::Ground).take();
     if let Some(r) = want.map(|a| a.row()) {
-        g.queue.extend(row_op(r, &painter));
+        g.queue.extend(row_op(r, lists));
     }
     g.queue.extend(press.and_then(|b| options(g, &sel).into_iter().nth(b)).map(|o| o.1));
     // the wheel over the world (the screen takes it over a panel): the radius, with Shift the strength
+    // (pouring has neither)
     let shift = input.keys.pressed(KeyCode::ShiftLeft) || input.keys.pressed(KeyCode::ShiftRight);
     let wheel = input.scroll.delta.y;
-    if open && wheel != 0.0 {
+    let pouring = matches!(g.mode, Mode::Pool(_));
+    if open && wheel != 0.0 && !pouring {
         let a = if wheel > 0.0 { Amount::More } else { Amount::Less };
         g.queue.push_back(if shift { Op::Strength(a) } else { Op::Radius(a) });
     }
     while let Some(op) = g.queue.front().cloned() {
-        if g.stroke.is_some() && matches!(op, Op::New(..) | Op::Remove | Op::Stroke { .. } | Op::Undo(_) | Op::Redo(_)) {
+        if g.stroke.is_some() && matches!(op, Op::New(..) | Op::Remove | Op::Stroke { .. } | Op::Undo(_) | Op::Redo(_) | Op::Fill(..) | Op::Dig) {
             break;
         }
-        // (a hook's texture by its words waits for the list, and what's after it with it)
-        if matches!(op, Op::Paint(_)) && !painter.scanned() {
+        // (a hook's texture or liquid by its words waits for its list, and what's after it with it)
+        if (matches!(op, Op::Paint(_)) && !painter.scanned()) || (matches!(op, Op::Liquid(_)) && !pourer.scanned()) {
             break;
         }
         g.queue.pop_front();
         if say.log {
             println!("t {:.2}: ground: edit {op:?}", player.sim_time);
         }
-        apply(op, g, &mut sel, floor, &painter, &mut say);
+        apply(op, g, &mut sel, floor, lists, &mut say);
     }
     // where the brush is: a hook's stroke's place, else where the pointer (with none, the crosshair)
     // meets the ground
@@ -719,13 +818,35 @@ fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, tools: Re
         None if open => pointed(),
         None => None,
     };
-    // a click in the world starts a stroke
+    // a click in the world starts a stroke; pouring, it marks a pool's first corner (#186)
+    let pouring = matches!(g.mode, Mode::Pool(_));
     if open && tools.click && g.stroke.is_none() {
-        start_stroke(g, &mut sel, Driver::Mouse, floor, &mut say);
+        if pouring {
+            g.drag = g.at.map(|a| Vec2::new(a.x, a.z));
+        } else {
+            start_stroke(g, &mut sel, Driver::Mouse, floor, &mut say);
+        }
     }
     // a frame of the stroke; its end (the button let go, a hook's time up) a step
     let dt = frame_dt(&time);
     let held = !super::background::on() && input.mouse.pressed(MouseButton::Left);
+    // the button let go after marking a pool's first corner: a pool poured to where it is now, or (moved
+    // less than MIN_SIDE either way) the pool under the pointer picked
+    if let Some(from) = g.drag.filter(|_| !held || !pouring || !open) {
+        g.drag = None;
+        let to = g.at.map(|a| Vec2::new(a.x, a.z));
+        match to.filter(|to| pouring && open && (*to - from).abs().min_element() >= super::editor_pools::MIN_SIDE) {
+            Some(to) => apply(Op::Fill(from, to), g, &mut sel, floor, lists, &mut say),
+            None if pouring && open => {
+                g.pool = super::editor_pools::pool_at_ray(&g.pools, origin, dir);
+                match g.pool {
+                    Some(i) => say.say(format!("Pool {} of {}: {}", i + 1, g.pools.len(), g.pools[i].describe(&pourer))),
+                    None => say.say("No pool there: drag on the ground to pour one".into()),
+                }
+            }
+            None => {}
+        }
+    }
     // (no ground: nothing to stroke, an undo having taken it away)
     if g.shape.is_none() {
         g.stroke = None;
@@ -782,7 +903,19 @@ fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, tools: Re
     if done {
         end_stroke(g, &mut sel, &mut say);
     }
-    publish(g, &sel, &mut seam, floor, &painter);
+    publish(g, &sel, &mut seam, floor, lists);
+    // pouring: the pool marked out (from its first corner to the pointer) and the picked one's outline
+    if pouring {
+        if let (Some(from), Some(at), true) = (g.drag, g.at, floor) {
+            let to = Vec2::new(at.x, at.z);
+            let marked = Pool { key: LiquidKey { zone: String::new(), name: 0 }, lo: from.min(to), hi: from.max(to), round: g.round, surface: 0.0, depth: 0.0 };
+            super::editor_pools::outline_on_ground(&mut gizmos, &marked.outline(), g.shape.as_ref());
+        }
+        if let Some(p) = g.pool.and_then(|i| g.pools.get(i)).filter(|_| open) {
+            super::editor_pools::outline_picked(&mut gizmos, p);
+        }
+        return;
+    }
     // the rings: the brush's and its falloff's inner one, on the ground
     if let Some(at) = g.at.filter(|_| floor && (open || g.stroke.is_some())) {
         ring(&mut gizmos, at, g.radius, g.shape.as_ref(), RING);
@@ -804,12 +937,15 @@ fn ground_hit(origin: Vec3, dir: Vec3) -> Option<Vec3> {
     Some(origin + dir * t)
 }
 
-/// The edit of the list's row `r` (`rows`' order): a brush, Erase, or a texture (once the list is in).
-fn row_op(r: usize, painter: &super::editor_paint::Painter) -> Option<Op> {
+/// The edit of the list's row `r` (`rows`' order): a brush, a liquid (once its list is in), Erase, or
+/// a texture (once its list is in).
+fn row_op(r: usize, lists: Lists) -> Option<Op> {
+    let erase = FIRST_LIQUID_ROW + lists.pourer.count();
     match r {
-        r if r < BRUSHES.len() => Some(Op::Brush(BRUSHES[r].0)),
-        r if r < FIRST_TEXTURE_ROW => Some(Op::Erase),
-        r => painter.key(r - FIRST_TEXTURE_ROW).map(Op::Texture),
+        r if r < FIRST_LIQUID_ROW => Some(Op::Brush(BRUSHES[r].0)),
+        r if r < erase => lists.pourer.key(r - FIRST_LIQUID_ROW).map(Op::Pour),
+        r if r == erase => Some(Op::Erase),
+        r => lists.painter.key(r - erase - 1).map(Op::Texture),
     }
 }
 
@@ -823,14 +959,29 @@ fn falloff_words(f: f32) -> String {
 /// falloff's: undo and redo (lit while there's a step to take, the selection's history's), the radius
 /// and the strength (sculpting's or painting's) a step down and up, the falloff (the next), sculpting's
 /// Set height's height a step down and up (lit with Set height the brush), the next ground's size and
-/// spacing (the next of each), a new ground and none.
+/// spacing (the next of each), a new ground and none. Pouring (#186), the picked pool's instead (lit
+/// with one picked): its surface, depth, width and length a step down and up, round or square (lit
+/// round), its basin dug, it taken away.
 fn options(g: &Ground, sel: &Selection) -> Vec<(ToolButton, Op)> {
     let b = |text: String, on: bool, op: Op| (ToolButton { text, on }, op);
     let set = g.brush == Brush::Set;
-    let mut out = vec![b("Undo (Ctrl+Z)".into(), sel.can_undo(), Op::Undo(1)), b("Redo (Ctrl+Y)".into(), sel.can_redo(), Op::Redo(1)),
-                       b("Radius -".into(), false, Op::Radius(Amount::Less)), b("Radius +".into(), false, Op::Radius(Amount::More)),
-                       b("Strength -".into(), false, Op::Strength(Amount::Less)), b("Strength +".into(), false, Op::Strength(Amount::More)),
-                       b(falloff_words(FALLOFFS[g.falloff]), false, Op::Falloff(None))];
+    let history = [b("Undo (Ctrl+Z)".into(), sel.can_undo(), Op::Undo(1)), b("Redo (Ctrl+Y)".into(), sel.can_redo(), Op::Redo(1))];
+    if matches!(g.mode, Mode::Pool(_)) {
+        let picked = g.pool.is_some();
+        let round = g.pool.and_then(|i| g.pools.get(i)).map_or(g.round, |p| p.round);
+        let mut out = history.to_vec();
+        out.extend([b("Surface -".into(), picked, Op::Surface(Amount::Less)), b("Surface +".into(), picked, Op::Surface(Amount::More)),
+                    b("Depth -".into(), picked, Op::Depth(Amount::Less)), b("Depth +".into(), picked, Op::Depth(Amount::More)),
+                    b("Width -".into(), picked, Op::Width(Amount::Less)), b("Width +".into(), picked, Op::Width(Amount::More)),
+                    b("Length -".into(), picked, Op::Length(Amount::Less)), b("Length +".into(), picked, Op::Length(Amount::More)),
+                    b("Round".into(), round, Op::Round(None)), b("Dig its basin".into(), picked, Op::Dig),
+                    b("Remove pool".into(), picked, Op::Drain)]);
+        return out;
+    }
+    let mut out = history.to_vec();
+    out.extend([b("Radius -".into(), false, Op::Radius(Amount::Less)), b("Radius +".into(), false, Op::Radius(Amount::More)),
+                b("Strength -".into(), false, Op::Strength(Amount::Less)), b("Strength +".into(), false, Op::Strength(Amount::More)),
+                b(falloff_words(FALLOFFS[g.falloff]), false, Op::Falloff(None))]);
     if g.mode == Mode::Sculpt {
         out.extend([b("Set height -".into(), set, Op::Height(Amount::Less)), b("Set height +".into(), set, Op::Height(Amount::More))]);
     }
@@ -839,27 +990,31 @@ fn options(g: &Ground, sel: &Selection) -> Vec<(ToolButton, Op)> {
     out
 }
 
-/// The list's rows: the brushes (under "Sculpt"), Erase (under "Paint") and, once the list is in, every
-/// level's ground textures under their levels (play_editor_paint.rs `Painter::rows`, #195).
-fn rows(painter: &super::editor_paint::Painter) -> Vec<ListRow> {
+/// The list's rows: the brushes (under "Sculpt"), once their list is in every level's liquids (under
+/// "Liquids": play_editor_pools.rs `Pourer::rows`, #186), Erase (under "Paint") and, once their list is
+/// in, every level's ground textures under their levels (play_editor_paint.rs `Painter::rows`, #195).
+fn rows(lists: Lists) -> Vec<ListRow> {
     let brushes = BRUSHES.iter().map(|b| ListRow { label: b.1.into(), category: "Sculpt".into(), detail: b.2.into(), keys: b.3.into(), ..default() });
     let erase = ListRow { label: "Erase".into(), category: "Paint".into(), detail: "back to the floor".into(), keys: "erase paint".into(), ..default() };
-    brushes.chain([erase]).chain(painter.rows()).collect()
+    brushes.chain(lists.pourer.rows()).chain([erase]).chain(lists.painter.rows()).collect()
 }
 
-/// The tool's panel: its list (`rows`), its pick (the brush, Erase or the texture), its buttons and its
-/// note (the brush's settings, sculpting's or painting's; the ground's size and spacing, or the next
-/// one's; how many textures it has, and what's loading).
-fn publish(g: &Ground, sel: &Selection, seam: &mut ToolLists, floor: bool, painter: &super::editor_paint::Painter) {
+/// The tool's panel: its list (`rows`), its pick (the brush, the liquid, Erase or the texture), its
+/// buttons and its note (the brush's settings, sculpting's or painting's, or the pour's; the ground's
+/// size and spacing, or the next one's; how many textures it has; the picked pool; and what's loading).
+fn publish(g: &Ground, sel: &Selection, seam: &mut ToolLists, floor: bool, lists: Lists) {
+    let (painter, pourer) = (lists.painter, lists.pourer);
     let list = seam.of(Panel::Ground);
-    let n = FIRST_TEXTURE_ROW + painter.count();
-    list.rows_of("ground", n, || rows(painter));
-    // (a hook's row waits for the textures' list while it comes in)
-    list.partial = !painter.scanned();
+    let erase = FIRST_LIQUID_ROW + pourer.count();
+    let n = erase + 1 + painter.count();
+    list.rows_of("ground", n, || rows(lists));
+    // (a hook's row waits for the textures' and the liquids' lists while they come in)
+    list.partial = !painter.scanned() || !pourer.scanned();
     list.pick = match &g.mode {
         Mode::Sculpt => BRUSHES.iter().position(|b| b.0 == g.brush),
-        Mode::Erase => Some(BRUSHES.len()),
-        Mode::Paint(key) => painter.entry_of(key).map(|e| FIRST_TEXTURE_ROW + e),
+        Mode::Pool(key) => pourer.entry_of(key).map(|e| FIRST_LIQUID_ROW + e),
+        Mode::Erase => Some(erase),
+        Mode::Paint(key) => painter.entry_of(key).map(|e| erase + 1 + e),
     };
     let next = format!("{} m at {} m", SIZES[g.size], SPACINGS[g.spacing]);
     let how = format!("radius {:.1} m, falloff {:.0}%", g.radius, FALLOFFS[g.falloff] * 100.0);
@@ -873,10 +1028,20 @@ fn publish(g: &Ground, sel: &Selection, seam: &mut ToolLists, floor: bool, paint
         }
         Mode::Erase => format!("Erase: {how}, {:.2} a second", g.paint),
         Mode::Paint(key) => format!("Paint {} h_{:08x}: {how}, {:.2} a second", key.zone, painter.texture_of(key).unwrap_or(key.material), g.paint),
+        // (each line short enough not to wrap, so the three lines hold the status too)
+        Mode::Pool(key) => match g.pool.and_then(|i| g.pools.get(i).map(|p| (i, p))) {
+            Some((i, p)) => format!("Pool {} of {}: {}", i + 1, g.pools.len(), pourer.kind_word(&p.key)),
+            None => format!("{}: drag pours, click picks", pourer.kind_word(key)),
+        },
     };
     note += "\n";
     note += &match (&g.shape, floor) {
         (_, false) => "The ground tool works on the flat test map only".into(),
+        (_, true) if matches!(g.mode, Mode::Pool(_)) => match g.pool.and_then(|i| g.pools.get(i)) {
+            Some(p) => p.shape_words(),
+            None => format!("{} pool{}; the next {}dug {:.2} m deep", g.pools.len(), if g.pools.len() == 1 { "" } else { "s" },
+                            if g.round { "round, " } else { "" }, g.depth),
+        },
         (None, true) => format!("No ground yet: a stroke makes one {next}"),
         (Some(s), true) => {
             let now = format!("{} m at {} m", s.grid.spacing * s.grid.cells as f32, s.grid.spacing);
@@ -888,14 +1053,20 @@ fn publish(g: &Ground, sel: &Selection, seam: &mut ToolLists, floor: bool, paint
             if now == next { format!("Ground {now} ({} cells a side{painted})", s.grid.cells) } else { format!("Ground {now}{painted}; New ground: {next}") }
         }
     };
-    if let Some(w) = painter.status(&g.mode) {
+    let pick = match &g.mode {
+        Mode::Pool(k) => Some(k),
+        _ => None,
+    };
+    if let Some(w) = painter.status(&g.mode).or_else(|| pourer.status(pick, painter)) {
         note += &format!("\n{w}");
     }
     list.show(options(g, sel).into_iter().map(|o| o.0).collect(), note);
 }
 
-/// Does an edit (see `Op`) and says what it did; a ground made, made anew or taken away is a step.
-fn apply(op: Op, g: &mut Ground, sel: &mut Selection, floor: bool, painter: &super::editor_paint::Painter, say: &mut Say) {
+/// Does an edit (see `Op`) and says what it did; a ground made, made anew or taken away is a step, and
+/// so is a pool poured, changed or taken away (#186).
+fn apply(op: Op, g: &mut Ground, sel: &mut Selection, floor: bool, lists: Lists, say: &mut Say) {
+    let painter = lists.painter;
     let only = "The ground tool works on the flat test map only";
     let step = |at: f32, by: f32, a: Amount, (lo, hi): (f32, f32)| match a {
         Amount::Less => (at / by).clamp(lo, hi),
@@ -943,9 +1114,93 @@ fn apply(op: Op, g: &mut Ground, sel: &mut Selection, floor: bool, painter: &sup
             say.say("Erase: the paint taken off, back to the floor".into());
         }
         Op::Paint(words) => match painter.find(&words) {
-            Some(key) => apply(Op::Texture(key), g, sel, floor, painter, say),
+            Some(key) => apply(Op::Texture(key), g, sel, floor, lists, say),
             None => say.say(format!("No ground texture {words}")),
         },
+        Op::Liquid(words) => match lists.pourer.find(&words) {
+            Some(key) => apply(Op::Pour(key), g, sel, floor, lists, say),
+            None => say.say(format!("No liquid {words}")),
+        },
+        Op::Pour(key) => {
+            say.say(format!("Pour {}: drag on the ground to mark a pool out", lists.pourer.kind_word(&key)));
+            g.mode = Mode::Pool(key);
+        }
+        Op::Fill(from, to) => pour(g, sel, from, to, floor, lists.pourer, say),
+        Op::PickPool(at) => {
+            g.pool = super::editor_pools::pool_at(&g.pools, at);
+            match g.pool {
+                Some(i) => say.say(format!("Pool {} of {}: {}", i + 1, g.pools.len(), g.pools[i].describe(lists.pourer))),
+                None => say.say(format!("No pool at {:.1}, {:.1}", at.x, at.y)),
+            }
+        }
+        // (the surface up or down over the bed it has, so its depth goes with it: a pit's pool filled
+        // higher or drained lower; Depth moves the bed under the surface)
+        Op::Surface(a) => change_pool(g, sel, "pool's surface", lists.pourer, say, |p| {
+            let (bed, (lo, hi)) = (p.bed(), super::editor_pools::POOL_DEPTHS);
+            let surface = match a {
+                Amount::Less => p.surface - super::editor_pools::SURFACE_STEP,
+                Amount::More => p.surface + super::editor_pools::SURFACE_STEP,
+                Amount::To(v) => GROUND + v,
+            }.clamp(GROUND + DEPTH_RANGE.0, GROUND + DEPTH_RANGE.1).clamp(bed + lo, bed + hi);
+            (p.surface, p.depth) = (surface, surface - bed);
+        }),
+        Op::Depth(a) => {
+            let (lo, hi) = super::editor_pools::POOL_DEPTHS;
+            let deeper = |d: f32| match a {
+                Amount::Less => d - super::editor_pools::DEPTH_STEP,
+                Amount::More => d + super::editor_pools::DEPTH_STEP,
+                Amount::To(v) => v,
+            }.clamp(lo, hi);
+            if g.pool.is_some() {
+                change_pool(g, sel, "pool's depth", lists.pourer, say, |p| p.depth = deeper(p.depth));
+                g.depth = g.pool.and_then(|i| g.pools.get(i)).map_or(g.depth, |p| p.depth);
+            } else {
+                g.depth = deeper(g.depth);
+                say.say(format!("The next pool dug {:.2} m deep", g.depth));
+            }
+        }
+        Op::Width(a) | Op::Length(a) => {
+            let k = if matches!(op, Op::Width(_)) { 0 } else { 1 };
+            change_pool(g, sel, "pool's size", lists.pourer, say, |p| {
+                let (mid, side) = ((p.lo[k] + p.hi[k]) * 0.5, p.hi[k] - p.lo[k]);
+                let side = match a {
+                    Amount::Less => side - super::editor_pools::SIDE_STEP,
+                    Amount::More => side + super::editor_pools::SIDE_STEP,
+                    Amount::To(v) => v,
+                }.clamp(super::editor_pools::MIN_SIDE, super::editor_pools::MAX_SIDE);
+                (p.lo[k], p.hi[k]) = (mid - side * 0.5, mid + side * 0.5);
+            });
+        }
+        Op::Round(v) => match g.pool {
+            Some(_) => {
+                change_pool(g, sel, "pool's shape", lists.pourer, say, |p| p.round = v.unwrap_or(!p.round));
+                g.round = g.pool.and_then(|i| g.pools.get(i)).map_or(g.round, |p| p.round);
+            }
+            None => {
+                g.round = v.unwrap_or(!g.round);
+                say.say(format!("The next pool {}", if g.round { "round" } else { "square" }));
+            }
+        },
+        Op::Dig => {
+            let Some(pool) = g.pool.and_then(|i| g.pools.get(i)).cloned() else { return say.say("No pool picked: click one".into()) };
+            match dig_step(g, &pool) {
+                Some(dug) => {
+                    let pools = g.pools.clone();
+                    sel.record_ground(Change::Pools { what: "pool's basin", before: pools.clone(), after: pools, dug: Some(Box::new(dug)) });
+                    say.say(format!("Its basin dug to its bed, {:+.2} m ({})", pool.bed() - GROUND, sel.depth()));
+                }
+                None if g.shape.is_none() => say.say("No ground to dig".into()),
+                None => say.say("Nothing to dig: the ground in it is at its bed or under it".into()),
+            }
+        }
+        Op::Drain => {
+            let Some(i) = g.pool.filter(|&i| i < g.pools.len()) else { return say.say("No pool picked: click one".into()) };
+            let before = g.pools.clone();
+            let gone = g.pools.remove(i);
+            g.pool = None;
+            sel.record_ground(Change::Pools { what: "pool's removal", before, after: g.pools.clone(), dug: None });
+            say.say(format!("Pool {} taken away: {} ({})", i + 1, gone.describe(lists.pourer), sel.depth()));
+        }
         Op::Texture(key) => {
             say.say(format!("Paint: {} h_{:08x} ({})", key.zone, painter.texture_of(&key).unwrap_or(key.material), painter.describe(&key)));
             g.mode = Mode::Paint(key);
@@ -1010,6 +1265,82 @@ fn apply(op: Op, g: &mut Ground, sel: &mut Selection, floor: bool, painter: &sup
     }
 }
 
+/// Pours a pool of the picked liquid over the box from `from` to `to` (x, z; #186, see
+/// play_editor_pools.rs's notes): its surface at the lowest of the ground round its rim and its bed at
+/// the lowest in it (`rim_and_bed`), or where that's flat its basin dug `Ground::depth` deep (`dig`); a
+/// step, with the dig, and it's picked. With no ground one is made first (a step of its own), if the
+/// pool will be on it; a pool stays a spacing in from the ground's edge.
+fn pour(g: &mut Ground, sel: &mut Selection, from: Vec2, to: Vec2, floor: bool, pourer: &Pourer, say: &mut Say) {
+    use super::editor_pools::{rim_and_bed, MAX_POOLS, MIN_SIDE, PIT};
+    if !floor {
+        return say.say("The ground tool works on the flat test map only".into());
+    }
+    let Mode::Pool(key) = g.mode.clone() else { return say.say("Pick a liquid to pour first".into()) };
+    if pourer.kind_of(&key).is_none() {
+        return say.say(format!("No liquid {} h_{:08x} in the list", key.zone, key.name));
+    }
+    if g.pools.len() >= MAX_POOLS {
+        return say.say(format!("{MAX_POOLS} pools at most: take one away to pour another"));
+    }
+    let (lo, hi) = (from.min(to), from.max(to));
+    if (hi - lo).min_element() < MIN_SIDE {
+        return say.say(format!("A pool is {MIN_SIDE} m a side at least"));
+    }
+    // (on the ground a spacing in from its edge, which stays at the floor's height; with none yet, on
+    // the one to be made, centred on the map's middle)
+    let inside = |(glo, ghi): (Vec2, Vec2), spacing: f32| lo.cmpge(glo + Vec2::splat(spacing)).all() && hi.cmple(ghi - Vec2::splat(spacing)).all();
+    if g.shape.is_none() {
+        let half = Vec2::splat(SIZES[g.size] * 0.5);
+        if !inside((-half, half), SPACINGS[g.spacing]) {
+            return say.say(format!("Off the ground to be made ({} m round the map's middle): Size makes it bigger", SIZES[g.size]));
+        }
+        make(g, sel, say);
+    }
+    let Some(shape) = g.shape.as_ref() else { return };
+    if !inside(shape.grid.bounds(), shape.grid.spacing) {
+        return say.say("Off the ground: a pool is on it, a spacing in from its edge".into());
+    }
+    let mut pool = Pool { key, lo, hi, round: g.round, surface: GROUND, depth: g.depth };
+    let (rim, bed) = rim_and_bed(Some(shape), &pool);
+    let filled = rim - bed >= PIT;
+    pool.surface = rim;
+    if filled {
+        pool.depth = rim - bed;
+    }
+    let before = g.pools.clone();
+    let dug = if filled { None } else { dig_step(g, &pool) };
+    g.pools.push(pool);
+    g.pool = Some(g.pools.len() - 1);
+    sel.record_ground(Change::Pools { what: "new pool", before, after: g.pools.clone(), dug: dug.map(Box::new) });
+    let how = if filled { "filling the pit there" } else { "its basin dug" };
+    say.say(format!("Pool {} poured: {}, {how} ({})", g.pools.len(), g.pools[g.pools.len() - 1].describe(pourer), sel.depth()));
+}
+
+/// Digs `pool`'s basin into the ground (play_editor_pools.rs `dig`): the vertices it moved marked
+/// changed (the arena, the drawing and what stands there follow), and their heights before and after
+/// (`Change::Heights`), if it moved any.
+fn dig_step(g: &mut Ground, pool: &Pool) -> Option<Change> {
+    let shape = g.shape.as_mut()?;
+    let was = shape.heights.clone();
+    let span = super::editor_pools::dig(shape, pool)?;
+    let side = shape.grid.side();
+    let change = Change::Heights { grid: shape.grid, span, before: cut(&was, side, span), after: cut(&shape.heights, side, span) };
+    g.touch(span);
+    Some(change)
+}
+
+/// Changes the picked pool by `edit` (#186): a step (`what`, in words) if it changed, and what it is
+/// now said; with none picked, that said.
+fn change_pool(g: &mut Ground, sel: &mut Selection, what: &'static str, pourer: &Pourer, say: &mut Say, edit: impl FnOnce(&mut Pool)) {
+    let Some(i) = g.pool.filter(|&i| i < g.pools.len()) else { return say.say("No pool picked: click one".into()) };
+    let before = g.pools.clone();
+    edit(&mut g.pools[i]);
+    if g.pools[i] != before[i] {
+        sel.record_ground(Change::Pools { what, before, after: g.pools.clone(), dug: None });
+    }
+    say.say(format!("Pool {}: {} ({})", i + 1, g.pools[i].describe(pourer), sel.depth()));
+}
+
 /// A new ground in place of the one there (none: the first), flat at the floor's height, the next
 /// ground's size and spacing, centred on the map's middle: a step.
 fn make(g: &mut Ground, sel: &mut Selection, say: &mut Say) {
@@ -1024,9 +1355,13 @@ fn make(g: &mut Ground, sel: &mut Selection, say: &mut Say) {
 /// A stroke begins (a click in the world, a hook), on the flat test map only: with no ground yet, one
 /// is made first (a step of its own), if the brush is on it. A paint stroke of a texture the ground
 /// hasn't got yet adds its layer, with no paint, after the others (#195): refused past MAX_LAYERS.
+/// Pouring has none (#186: a hook's pool is `pour`).
 fn start_stroke(g: &mut Ground, sel: &mut Selection, by: Driver, floor: bool, say: &mut Say) {
     if !floor {
         return say.say("The ground tool works on the flat test map only".into());
+    }
+    if matches!(g.mode, Mode::Pool(_)) {
+        return say.say("Pouring: a drag on the ground marks a pool out, a brush or a texture sculpts or paints".into());
     }
     if g.shape.is_none() {
         let (size, at) = (SIZES[g.size], g.at.map(|a| a.xz()));
@@ -1054,6 +1389,7 @@ fn start_stroke(g: &mut Ground, sel: &mut Selection, by: Driver, floor: bool, sa
             }
             Was::Layers(was)
         }
+        Mode::Pool(_) => return,
     };
     g.stroke = Some(Stroke { was, mode: g.mode.clone(), span: None, level: None, by, frames: 0 });
 }
@@ -1592,10 +1928,23 @@ mod tests {
         assert_eq!(Op::read("hold", &a(&["3"])), [Op::Stroke { from: None, to: None, secs: 3.0 }]);
         assert_eq!(Op::read("hold", &a(&["1", "2"])), [Op::Stroke { from: Some(Vec2::new(1.0, 2.0)), to: None, secs: HOOK_SECS }]);
         assert_eq!(Op::read("undo", &a(&["2"])), [Op::Undo(2)]);
-        assert!(Op::read("dig", &[]).is_empty() && Op::read("stroke", &a(&["1"])).is_empty());
+        assert!(Op::read("fly", &[]).is_empty() && Op::read("stroke", &a(&["1"])).is_empty());
         assert_eq!(Op::read("paint", &a(&["e34:2"])), [Op::Paint("e34:2".into())]);
         assert_eq!(Op::read("erase", &[]), [Op::Erase]);
         assert!(Op::read("paint", &[]).is_empty());
+        // (the pools', #186)
+        assert_eq!(Op::read("liquid", &a(&["sdm_e13:lava"])), [Op::Liquid("sdm_e13:lava".into())]);
+        assert_eq!(Op::read("pour", &a(&["-4", "-10", "4", "-6"])), [Op::Fill(Vec2::new(-4.0, -10.0), Vec2::new(4.0, -6.0))]);
+        assert_eq!(Op::read("pick", &a(&["1", "2"])), [Op::PickPool(Vec2::new(1.0, 2.0))]);
+        assert_eq!(Op::read("surface", &a(&["+"])), [Op::Surface(Amount::More)]);
+        assert_eq!(Op::read("depth", &a(&["2.5"])), [Op::Depth(Amount::To(2.5))]);
+        assert_eq!(Op::read("width", &a(&["-"])), [Op::Width(Amount::Less)]);
+        assert_eq!(Op::read("length", &a(&["6"])), [Op::Length(Amount::To(6.0))]);
+        assert_eq!(Op::read("round", &[]), [Op::Round(None)]);
+        assert_eq!(Op::read("round", &a(&["0"])), [Op::Round(Some(false))]);
+        assert_eq!(Op::read("dig", &[]), [Op::Dig]);
+        assert_eq!(Op::read("drain", &[]), [Op::Drain]);
+        assert!(Op::read("pour", &a(&["1", "2", "3"])).is_empty() && Op::read("pick", &[]).is_empty() && Op::read("liquid", &[]).is_empty());
     }
 
     /// Texture `m` of e34's key.
@@ -1700,7 +2049,8 @@ mod tests {
     }
 
     /// The buttons follow the pick, each the edit shown at its place: sculpting's with Set height's two,
-    /// painting's and erasing's without; the rows are the brushes, Erase, then the textures.
+    /// painting's and erasing's without, pouring's the pool's (#186); the rows are the brushes, the
+    /// liquids, Erase, then the textures (none of either before their lists are in).
     #[test]
     fn the_buttons_and_rows_follow_the_pick() {
         let sel = Selection::default();
@@ -1714,12 +2064,19 @@ mod tests {
         assert_eq!(erase.len(), 11);
         assert_eq!(erase[7].1, Op::Size(None));
         assert!(erase.iter().all(|o| !o.0.text.starts_with("Set height")));
-        let painter = super::super::editor_paint::Painter::default();
-        assert_eq!(row_op(0, &painter), Some(Op::Brush(Brush::Raise)));
-        assert_eq!(row_op(BRUSHES.len(), &painter), Some(Op::Erase));
-        assert_eq!(row_op(FIRST_TEXTURE_ROW, &painter), None);
-        let r = rows(&painter);
-        assert_eq!(r.len(), FIRST_TEXTURE_ROW);
+        g.mode = Mode::Pool(LiquidKey { zone: "sdm_e13".into(), name: 1 });
+        let pour = options(&g, &sel);
+        assert_eq!(pour.len(), 13);
+        assert_eq!(pour[2].1, Op::Surface(Amount::Less));
+        assert_eq!(pour[12].1, Op::Drain);
+        assert!(pour[2..].iter().all(|o| !o.0.on));
+        let (painter, pourer) = (super::super::editor_paint::Painter::default(), Pourer::default());
+        let lists = Lists { painter: &painter, pourer: &pourer };
+        assert_eq!(row_op(0, lists), Some(Op::Brush(Brush::Raise)));
+        assert_eq!(row_op(FIRST_LIQUID_ROW, lists), Some(Op::Erase));
+        assert_eq!(row_op(FIRST_LIQUID_ROW + 1, lists), None);
+        let r = rows(lists);
+        assert_eq!(r.len(), FIRST_LIQUID_ROW + 1);
         assert_eq!((r[BRUSHES.len()].label.as_str(), r[BRUSHES.len()].category.as_str()), ("Erase", "Paint"));
     }
 

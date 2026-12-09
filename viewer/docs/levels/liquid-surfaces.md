@@ -7,7 +7,10 @@
   h_fe3dec33, m14_c's three h_e82c9d42). The textures are taken as stored and the shaders' sums
   and products are on those values, as the console's combiners take the texels' bytes; the result
   is clamped as they clamp it, and fogged. Nothing doubles a colour, and no liquid gives its colour
-  as light.
+  as light. The map editor's pools (#186, [editor.md](../editor.md), "Pools") are drawn with the
+  same materials (`level_scene::liquid_materials`, made from their level's archive; a water's ramp
+  read at its level surface's height in its model, `water_opaque_at`), their lava's v0 the flat
+  test map's key light (play.rs `FLOOR_KEY`).
   * **BF_LavaMaterial** (`h_f124a774`: lava, sludge, toxic waste, chloride). t0 `texture-0` at uv /
     `texture-scale` + the clock x (`translate-u`, `translate-v`), t1 `texture-1` likewise with the
     `-1` constants (repeats per second, not divided by the scale; the names and offsets from its

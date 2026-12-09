@@ -458,9 +458,10 @@ fn run_liquid_clocks(clock: Res<LiquidClock>, mut liquids: ResMut<Assets<LiquidM
 
 /// The game's liquid material classes: BF_LavaMaterial (lava, sludge, toxic waste, chloride) and
 /// BF_OceanMaterialBase (water). (The e40 surf band's BF_OceanMaterialSurf, h_06591b8a, isn't
-/// one of them here: it keeps the level material, out of #4.)
-const LIQUID_LAYERS: u32 = 0xF124_A774;
-const LIQUID_WATER: u32 = 0x0F89_04B9;
+/// one of them here: it keeps the level material, out of #4.) Also what the map editor's pools
+/// find their levels' liquid surfaces by (bf/liquids.rs, #186).
+pub const LIQUID_LAYERS: u32 = 0xF124_A774;
+pub const LIQUID_WATER: u32 = 0x0F89_04B9;
 /// The water's ramp texture parameter (h_0b85cb09, its stage 2 slot; 0x925e0): the texture
 /// 0x92eb0 fills from the ramp's keys (`water_ramp`).
 const WATER_RAMP: u32 = 0x0B85_CB09;
@@ -641,10 +642,12 @@ fn ramp_image(images: &mut Assets<Image>, ramp: &[u8; RAMP_TEXELS]) -> Handle<Im
 /// the game's glare (answer-spec Q4), not an opacity: written as the glare's key (`glare_key`,
 /// `crate::glare`, #289).
 ///
+/// The map editor's pools draw with these too (bf_play's play_editor_pools.rs, #186).
+///
 /// Test hooks: BF_LIQUID_TEX=<hex> puts one texture on every liquid layer; BF_LIQUID_DEBUG=1 draws
 /// every liquid surface solid white; BF_LIQUID_LOG=1 prints each material's constants.
 #[allow(clippy::too_many_arguments)]
-fn liquid_materials(game: &mut Game, images: &mut Assets<Image>, liquids: &mut Assets<LiquidMaterial>,
+pub fn liquid_materials(game: &mut Game, images: &mut Assets<Image>, liquids: &mut Assets<LiquidMaterial>,
                     cache: &mut HashMap<(u32, bool), Vec<Handle<LiquidMaterial>>>, id: u32, opaque_water: bool, key: [f32; 3]) -> Option<Vec<Handle<LiquidMaterial>>> {
     let ty = game.material_type(id);
     if ty != LIQUID_LAYERS && ty != LIQUID_WATER {
@@ -767,6 +770,12 @@ fn water_mesh(mesh: &Mesh, node: Mat4) -> Option<Mesh> {
 fn water_opaque(mesh: &Mesh, ramp: &[u8; RAMP_TEXELS]) -> bool {
     let Some(VertexAttributeValues::Float32x3(positions)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else { return false };
     let (lo, hi) = positions.iter().fold((f32::MAX, f32::MIN), |(lo, hi), p| (lo.min(p[1]), hi.max(p[1])));
+    ramp_full(ramp, lo, hi)
+}
+
+/// Whether `ramp` is 1 between model heights `lo` and `hi` (the texels a linear sample there reads):
+/// `water_opaque`'s test. False for an empty span.
+fn ramp_full(ramp: &[u8; RAMP_TEXELS], lo: f32, hi: f32) -> bool {
     if lo > hi {
         return false;
     }
@@ -774,6 +783,13 @@ fn water_opaque(mesh: &Mesh, ramp: &[u8; RAMP_TEXELS]) -> bool {
     let texel = |u: f32| (u.clamp(0.0, 1.0) * RAMP_TEXELS as f32 - 0.5).clamp(0.0, (RAMP_TEXELS - 1) as f32);
     let (a, b) = (texel(lo).floor() as usize, texel(hi).ceil() as usize);
     ramp[a..=b.min(RAMP_TEXELS - 1)].iter().all(|&t| t == 255)
+}
+
+/// Whether water material `id`'s surface is opaque drawn with every vertex at model height `y` (its
+/// ramp 1 there, `water_opaque`'s test, `material_ramp`): the map editor's pools (#186), each drawn
+/// at its level surface's height in that surface's model (bf/liquids.rs `LiquidKind::model_height`).
+pub fn water_opaque_at(game: &Game, id: u32, y: f32) -> bool {
+    ramp_full(&material_ramp(game, id), y, y)
 }
 
 /// The level's point light at `p` from every direction (linear colour: each lamp's colour x

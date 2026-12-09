@@ -1486,6 +1486,8 @@ mod editor_select;
 mod editor_ground;
 #[path = "play_editor_paint.rs"]
 mod editor_paint;
+#[path = "play_editor_pools.rs"]
+mod editor_pools;
 #[path = "play_gun_choice.rs"]
 mod gun_choice;
 #[path = "play_thumbs.rs"]
@@ -4678,6 +4680,11 @@ fn aim_ray(p: &Player) -> (Vec3, Vec3) {
     (eye, turn * camera::crosshair_local(p))
 }
 
+/// The flat test floor's key light's colour (sRGB, 0-1; `test_floor`'s first light, a key in the levels'
+/// manner): also the lava's key colour on the floor, the map editor's pools' (play_editor_pools.rs,
+/// #186), as BF_LavaMaterial takes the world's key light's (level.rs `objects_key`).
+const FLOOR_KEY: [f32; 3] = [0.85, 0.82, 0.76];
+
 /// The flat test floor: checkered ground, pillars, camera and lights (BF_MAP=flat).
 fn test_floor(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>,
               images: &mut Assets<Image>) {
@@ -4686,7 +4693,7 @@ fn test_floor(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mu
                     DistanceFog { color: Color::srgb(0.47, 0.55, 0.66), falloff: FogFalloff::Linear { start: 25.0, end: 90.0 }, ..default() }));
     // a key and a fill light in the levels' manner (see level_scene::spawn_lighting)
     commands.spawn((
-        DirectionalLight { illuminance: std::f32::consts::PI, color: Color::srgb(0.85, 0.82, 0.76), shadows_enabled: true, ..default() },
+        DirectionalLight { illuminance: std::f32::consts::PI, color: Color::srgb(FLOOR_KEY[0], FLOOR_KEY[1], FLOOR_KEY[2]), shadows_enabled: true, ..default() },
         Transform::from_xyz(4.0, 8.0, -5.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
     commands.spawn((

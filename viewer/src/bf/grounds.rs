@@ -156,22 +156,28 @@ fn scan_archive(base: &Game, data_dir: &Path, archive: &str) -> Result<Vec<Groun
     Ok(out)
 }
 
-/// Every archive of `archives`' ground textures (`scan_archive`), in the list's order, on up to
-/// SCAN_THREADS threads, each taking the next; `base` gives each archive common's textures (a Game
-/// from `Game::scenery_base`). Per archive its textures or why it couldn't be read.
+/// Every archive of `archives`' ground textures (`scan_archive`), in the list's order, on the scan's
+/// threads (`scan_each`); `base` gives each archive common's textures (a Game from
+/// `Game::scenery_base`). Per archive its textures or why it couldn't be read.
 pub fn scan_all(base: &Game, data_dir: &Path, archives: &[String]) -> Vec<(String, Result<Vec<GroundTexture>, String>)> {
+    scan_each(archives, |a| scan_archive(base, data_dir, a))
+}
+
+/// `scan` run on every archive of `archives`, on up to SCAN_THREADS threads, each taking the next: per
+/// archive, in the list's order, what it gave, or why not (a reader that panicked: "its reader
+/// stopped"). The ground textures' (`scan_all`) and the liquids' (liquids.rs, #186).
+pub fn scan_each<T: Send>(archives: &[String], scan: impl Fn(&str) -> Result<T, String> + Sync) -> Vec<(String, Result<T, String>)> {
     use std::sync::atomic::{AtomicUsize, Ordering};
     let next = AtomicUsize::new(0);
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, SCAN_THREADS.min(archives.len().max(1)));
-    let mut found: Vec<Option<Result<Vec<GroundTexture>, String>>> = (0..archives.len()).map(|_| None).collect();
+    let mut found: Vec<Option<Result<T, String>>> = (0..archives.len()).map(|_| None).collect();
     std::thread::scope(|s| {
         let workers: Vec<_> = (0..threads).map(|_| s.spawn(|| {
             let mut mine = vec![];
             loop {
                 let i = next.fetch_add(1, Ordering::SeqCst);
                 let Some(a) = archives.get(i) else { break };
-                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| scan_archive(base, data_dir, a)))
-                    .unwrap_or_else(|_| Err("its reader stopped".into()));
+                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| scan(a))).unwrap_or_else(|_| Err("its reader stopped".into()));
                 mine.push((i, r));
             }
             mine

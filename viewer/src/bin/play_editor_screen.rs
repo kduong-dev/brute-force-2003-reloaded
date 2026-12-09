@@ -1942,7 +1942,7 @@ fn hints(panel: Panel) -> &'static str {
         Panel::Levels => "a row, then its button: load it   Esc: close",
         Panel::Gallery => "a row: that page   Esc: close",
         Panel::Select => "drag: move (Shift: up / down)   R: turn   Del: delete   Esc: close",
-        Panel::Ground => "hold: sculpt   wheel: radius   Shift+wheel: strength   Esc: close",
+        Panel::Ground => "hold: sculpt   drag: pour   wheel: radius   Shift+wheel: strength   Esc: close",
         Panel::None => "click: select   right button: look   WASD: fly   F5: play   H: help",
     }
 }
