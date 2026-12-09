@@ -47,7 +47,9 @@
   tutorial's lone Tex, #249's symptom: the old camera never started there; a lone character in
   deathmatch or on the test map) the same orbit goes on: through the squad-dead countdown (3.0 s) and the
   end fade (0.5 s) of a mission until the end screen cuts to the level's end camera
-  ([mission.md](../mission.md)), on the test map until its respawn 4 s after the death (#302), in
+  ([mission.md](../mission.md); not in a test session, the map editor's: there the camera circles until
+  the squad's respawn 4 s after the death, #615, [editor.md](../editor.md)), on the test map until its
+  respawn 4 s after the death (#302), in
   deathmatch without an end (what ends it there is untraced).
 
   On the death frame a squad switch picked just before is dropped, so the 4 s run in full. A scope ends

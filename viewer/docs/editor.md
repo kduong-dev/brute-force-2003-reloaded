@@ -408,6 +408,68 @@ the key asks for the switch (`edit_input`) and the state's change makes it (`to_
   line from 4.07 s (edit) to 9.07 s (play); the lava yard's timer383 pulsed at 4.00 s and next at
   13.07 s (its 4 s plus the 5 s held), timer384, due at 6.00 s, at 11.00 s.
 * **Play**: the test map as it always was.
+* **The squad's death never ends the level in the editor** (#615; the demo's own rule, not the
+  game's: there the squad-dead countdown, FUN_00089d30, ends the mission with SQUAD KILLED). On a
+  campaign map (`BF_MAP=e05`, the editor opened with `--edit`, `--test` or from the front end:
+  anything with a `TestMap`), play_mission.rs `frame` doesn't run the countdown:
+  * **Edit mode**: the stand-in counts as dead and the squad's members have left `Squad`, so the
+    squad record had no one alive and, once any death had been counted (`Cash::lost`), the 3 s
+    countdown ran and ended the level. It doesn't run now: edit mode stays up as long as you like,
+    with the squad mates dead or not.
+  * **Play mode**: with the whole squad dead (the controlled character dead, no living member in
+    the world, no hand-over under way) the squad respawns instead (play_testsquad.rs `respawn`, with
+    the test map's lone death's wait, #302): RESPAWN_TIME (4 s, the death camera's time) later a fresh
+    squad is made the way F5 makes one (`play_editor.rs fresh_squad`, which `to_play` calls too: the
+    level's squad spawns, each member dressed with its spawn's loadout and `<ai>`, the roster's
+    slots, at the level's start, its leader the character who led), not where each died (a squad
+    that died in lava or after a fall would respawn into it again). The dead bodies go, the
+    reserve is stocked and the death camera starts anew, as at F5; the squad's carried items reset
+    with it (medkits and items picked up are restocked from the level's start, as at F5, not kept
+    as the test map's respawn keeps them). The placements (scenery,
+    objects, turrets, NPCs) aren't touched and F5 still reaches edit mode. "Respawned" shows. A
+    campaign level only (`Campaign::in_mission`); a deathmatch level a test session loads keeps its
+    own rules, and the flat test map's lone death is as before (the player alone, where it stood).
+  * **A level's exit or zone end never leaves the editor's map** (#616; the demo's own rule too: in the
+    game the level-over ends the mission, 0x89d20 and FUN_000e0410, and a zone's end loads the next
+    zone, 0x207f70, both through `AppState::Menu`, which would end an EDITOR session
+    (`leave_for_menu`) and make the next zone a plain mission). In a test session (a `TestMap`)
+    play_mission.rs `frame` doesn't run the mission flow at all; `editor_flow` takes what the level-over
+    and zone triggers asked (the same `Triggers::take_flow`) and shows it on the status line (the
+    blue line at the bottom of the picture, 3 s, `EDITOR_BANNER`), nothing else changing: no fade to
+    black, no "Saving Campaign...", no end screen, no zone loaded, `MissionMode::over`, `ended` and
+    `zone_end` never set, so no menu is closed and no end-of-level cutscene bit is set.
+    * **Play mode**: a level-over (the mission's end) shows the end screen's title it would open with
+      ("MISSION SUCCESSFUL" when every enabled primary objective is complete, else "MISSION FAILED":
+      `endmenu::level_over_title`, FUN_00107e50's selector 0 / 1) and "- the editor stays on this map"; a
+      zone's end shows "Zone end (next: m01_b) - the editor stays on this map" (the zone the zone-trigger
+      names, 0x207de0; "no zone named" with none). The level goes on, the squad and the placements
+      as they were, F5 still reaches edit mode. Identical banners don't stack (`Console::say_once`:
+      skipped while the same text is shown or waiting: a zone end with no use limit, fed by a detector,
+      asks again and again); the status line is emptied when a map of the session begins (the level
+      tool's next one) and when the front end comes back, so a banner never shows over either.
+    * **The exit scripts end too** (`Cutscenes::end_all`, play_script.rs): the level's exit script
+      holds and warps the squad and brings the letterbox in for an end that never comes here
+      (e05_farcast_out's trigger_letterbox250 is never stopped, its trigger_level_over251 fires at 8.68 s;
+      m01_b_farcast_out is the same), so a level-over or zone end also stops every script (as its own
+      stop does: the squad let go), takes the letterbox out at once, the view back to the game's
+      camera and the cutscene bit off, and a script's fade to a colour that is under way or done is taken
+      off (`fade.on = false`: m14_d_kill_HL sends its level-over and then fades to white, m05_c_ship_destruction
+      fades to white 0.23 s before its level-over, the main flow's end step replaces them with its fade to black,
+      which a test session never starts; it also covers a script cut between its fade out and fade back,
+      m14_c_shield_away, M09_B_Whiteout, m09_b_startup's red, m03_kingman_intro). This only happens while a
+      cutscene is up (`Cutscenes::is_up`: the cutscene bit, the letterbox in or going in, or a script
+      camera shown): a zone end fed by a detector with no use limit (m04_a, m07_a, m02_a, m14_a) asks on
+      every entry, so a request with no cutscene up stops nothing (the looping scripts go on); one while
+      a cutscene is up ends it, whichever it is. Without
+      the stop each return to play showed full bars and a HUD at alpha 0.
+    * **Edit mode**: the flow doesn't run and nothing is taken. The held (#230) triggers make no
+      request while editing; one made in the frame F5 to edit was pressed in is taken at once, in
+      that frame's play, and the events that come due while editing are delivered, and their
+      requests taken, once play resumes. A banner already queued still shows its 3 s. A zone end's
+      fade can't be under way at F5 now: none starts.
+    * The squad-dead countdown's own gate (#615) is the same early return, so the line there is gone.
+  * **Outside a test session** a mission is unchanged: the countdown, SQUAD KILLED and the end
+    screen (see "Verified": the same run on main's build).
 
 ## Play from here, and back
 
@@ -532,6 +594,29 @@ types the levels define, each with the model's thumbnail in the list and the gri
   `BF_TURRET_LOG`) prints each one made: "placed turret h_06aaf5b1 (placed:0): type h_13e090b2, model
   h_ee8ee849, at [0.00, -1.05, -6.00], team 0, 50 hp, object 0, breakable 0, collision 188 triangles,
   wreck 72 in 1 bodies".
+* **The stand** (#614): the levels stand each human turret on a static base, a `game-object` of type h_1b0b40ec (3.8 m,
+  object-type 2, 40 hit points, EXPLOSION x10, no debris) placed at **the turret's own transform**: e05's is the
+  game-object h_06bc85b3 beside the turret-object h_e6c32f56 at (42.20804, 50.76033, -58.8993), e16's, m03_b's two and
+  m08_b's four the same (eight pairs in the four levels, no offset between the two: the model hangs below its origin, so
+  the turret sits on top of a tower whose foot is 3.0 m under that point). The Shrike turrets have none. The base was
+  already in the Scenery tool (P) as static scenery, listed in those four levels ("h_1b0b40ec 3.8 m"), which puts down
+  its collision and none of its hit points. The Objects tool has two entries more (6 of 229 rows match "turret",
+  227 before):
+  * **"Turret stand (the levels' base)"**, in the "scenery" group: the base alone, with its hit points and collision. It
+    is a breakable object of the scenery's list (`Scenery::add_turret` takes any `Game::shootable` type): shots and
+    blasts hurt it (BALLISTIC x1 on the 8 to 10 rolls: Tex's rifle killed it in 4.2 s) and at 0 it dies and stays (no
+    debris list), as the level's does; its collision is the arena's, under its own object number. Its lowest point goes on
+    the ground where it is put, as the other scenery's does.
+  * **"Human turret on its stand"**, in the "turrets" group, after the four: **the demo's own convenience** (the levels
+    place the two as separate objects, and the panel's first line says so: "turned 0 deg - the demo's own pairing").
+    One click puts e05's turret (h_13e090b2) and a stand at the one transform, the stand's foot on the ground and the
+    turret 3 m above it, a turret as any other (team J and the fifth button, the usable, the AI, the take-over, Y,
+    the kill reward). One placement in `Placements` ("object Human turret on its stand (OnStand(333484210), team 1) at
+    [0.00, -1.05, 6.00]"), its root the turret's (`PlacedId`); the stand is a root of its own with `StandUnder` naming it,
+    for #187's delete to take along. It reads `Gone` when the turret breaks although the stand stays, as the level's
+    base does. A turret taken from the ground needs a use point a character can reach (the pivot is 4 m up, the reach
+    1.7 m), so the pair's usable sits at the stand's foot (1 m over it: "Hold [X] to activate Turret." from beside the
+    tower) and its line passes the stand's collision as well as the turret's own.
 * **Not built**: selecting, moving, turning and deleting a placed turret (#187) and saving and loading it
   with the map (#188) aren't built yet (both tickets are open), so a placed turret can only be put down, taken
   over, shot or destroyed; it can't be taken back, and it goes with the map (a level switch starts the next map
@@ -908,6 +993,26 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
   * a map without turrets is unchanged: the editor scene of "Edit, play, edit" above with a missile rack in
     place of the scenery piece, 150 frames against main's 7806133: 0 frames differ (with the piece, read on a
     worker thread, 8 to 12 frames differ, as they do between two runs of main's).
+* **The turret's stand** (#614; `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none BF_TOOLS_LOG=1`, the slot-1 build, frames looked at;
+  the take-over, the fire, the death and the regressions are in [play/turrets.md](play/turrets.md), "Turrets 10"):
+  * the rows (`--edit BF_EDITOR_TOOL=0.3,objects BF_EDITOR_SEARCH=0.5,turret BF_EDITOR_ROW=1.0,5`, 60 frames): "6 of 229 rows
+    match", the categories "scenery" 1 ("Turret stand (the levels' base)") and "turrets" 5, the last "Human turret on its
+    stand"; with it picked the note reads "turned 0 deg - the demo's own pairing", the team line and the fifth button "Team:
+    enemy (J)" (the note has room for three lines, so the pairing is said on the first). The grid
+    (`BF_EDITOR_SEARCH=0.5,stand BF_EDITOR_GRID=0.9,on BF_EDITOR_THUMBS=1.2,<folder>`): two pictures, the tower alone and
+    the tower with the turret on it; the see-through copy is the whole pair;
+  * against e05's own (`BF_MAP=e05 --edit BF_TEST_FREECAM=0.3,45,54,-48,0,-14 BF_TEST_PLACE="1.0,Human turret on its
+    stand,48,-58.9,0"`, 80 frames): the placed pair beside the level's turret on its tower, 6 m from it: the same tower and
+    the same turret on it, the foot on the roof's floor (47.78) and the turret at 50.78 (the level's is 50.76); the first
+    run without the lift put the tower under the floor and showed the turret on the ground, which is how the model hangs
+    below its origin was found;
+  * the log: "placed stand h_f6dcd7b4 (stand:0): type h_1b0b40ec, model h_1b0b40ec, at [48.00, 50.78, -58.90], 40 hp, object
+    2579, breakable 672, collision 96 triangles" then "placed turret h_06aaf5b1 (placed:0): ... at [48.00, 50.78, -58.90],
+    team 1, 50 hp, object 2580, breakable 673, collision 188 triangles, wreck 72 in 1 bodies": the stand is made first (the
+    chain's order), the two numbered past e05's 2579 objects and 672 breakables;
+  * a scene without them is unchanged: against the b6784f7 build (the same source before the change), 0 frames differ in the
+    editor with a crate, a barrel and a medkit (60), e05's start with `BF_TEST_FIRE=1` (75), sdm_e34's (75) and a hostile
+    plain "Human turret (e05)" against the full squad (150).
 * Not tested in a capture: the keys and the mouse themselves (F5, Shift+F5, the right button's
   look and the cursor put back, the wheel's speed, H, Esc, Backspace's second press, a click on the
   panel): agents run with `BF_BACKGROUND`, whose mouse events are dropped and whose window has no
@@ -927,3 +1032,69 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
   (the pool's answers with no thread are unit-tested; the archive thread's failure isn't). Nor a capture whose readback
   came later than `DET_CHECK`'s 10 frames (none seen: at most 5), where the cross would come in a frame
   that varies.
+* **A level's exit or zone end in the editor** (#616; `--test`, `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none
+  BF_MISSION_LOG=1 BF_TOOLS_LOG=1 BF_TRIGGER_LOG=1`, main's build 18fa20f against this one; the level-over
+  and zone triggers have to be enabled first, which `BF_TRIGGER_FIRE` does with PICKUP_OBJECT (15); the
+  signals that operate them come from the trigger's entries):
+  * a zone's end in play (`BF_MAP=m01_a`, `BF_TRIGGER_FIRE="h_fd436c00,15,1.5;h_fd436c00,0,2;trigger_level_over315,15,2.5;trigger_level_over315,8,3"`,
+    240 frames): main's build logs "the zone's end: a 0.5 s fade" at 3.13 s, "the zone's post-movies, then
+    m01_b" at 3.67 s and loads m01_b (its frames show m01_b's tutorial panel); this branch logs "the
+    zone's end in the map editor (next: m01_b): no zone loaded, the level goes on" at 3.13 s and stays on
+    m01_a to frame 240 with the banner "Zone end (next: m01_b) - the editor stays on this map" shown;
+  * a zone-end fade under way at F5 (the same fires, `BF_TEST_EDIT=3.1 BF_TEST_PLAY=8`, a second
+    `trigger_level_over315,8,6` fired in edit mode): main's build starts the fade at 3.13 s, F5 follows at
+    3.20 s and the fade finishes in edit mode, 3.67 s, and loads m01_b. This branch starts no fade, stays in
+    edit mode (the editor's panels in the frames) with the 3.13 s banner still shown over them; the held
+    6.0 s fire's banner is shown at 8.20 s once play is back, and the session is still in the editor
+    at frame 240;
+  * a level-over in play (`BF_MAP=e05`, `trigger_level_over251,8,6`, a Brutus placed with `BF_TEST_NPC`,
+    `BF_TEST_EDIT=8 BF_TEST_PLAY=9`, 240 frames): the line "the level-over in the map editor:
+    "MISSION FAILED" shown, the level goes on" (main's build, the same run without the editor's play, opens
+    the end screen "MISSION FAILED (selector 1): objectives 0 / 2" at 3.67 s), then edit mode and play again
+    with "1 placed: 0 scenery, 0 objects, 1 NPC" in both switches' logs and no "left for the front end";
+  * outside the editor (no `--test`): `BF_MAP=m01_a` with the zone's end above and `BF_MAP=e05` with
+    `trigger_level_over251,8,3`, 240 frames each, logs the same lines as main's build, and `tools/capture_diff.py
+    frames` over the two captures: e05 0 of 240 differ; m01_a 1 of 240 (frame 80, one pixel by 1 in the
+    zone change's loading; main's build against its own second run differs by one pixel too, frame 100).
+* **The exit script and the banners** (#616's review; `BF_MAP=e05 BF_SCRIPT=e05_farcast_out,1 BF_SCRIPT_LOG=1
+  BF_MISSION_LOG=1`, `--test`, 330 frames): the script holds the squad and brings the bars in from 1.00 s; its
+  trigger_level_over251 fires at 9.67 s and the log reads "e05_farcast_out ends: releases tex_1, brutus_1,
+  hawk_1", "a level's end in the map editor: the scripts stopped, the squad let go, the letterbox out" and the
+  status line's "MISSION FAILED - the editor stays on this map". Frames 100 and 135 have the bars and no HUD;
+  from 148 no bars, the HUD (health, gun, radar, grenade) up, and the same after an edit round trip
+  (`BF_TEST_EDIT=11 BF_TEST_PLAY=12`, `BF_TEST_LSTICK="14,0,1,2"`: the squad walks at 14 s). Four zone-end
+  requests on m01_a (3.13, 3.60, 4.13, 5.13 s) queue one banner. Outside the editor e05's level-over: 0 of
+  240 frames differ from main's build; m01_a's zone end: 1 of 240 (a pixel, the same noise as above).
+  Not run: the banner's clearing at the level tool's next map and at the front end's return (code only).
+  After the second review (8429c29): `BF_MAP=m14_d BF_SCRIPT=m14_d_kill_HL,1 --test`, 340 frames: the script's 122
+  has the cutscene bit on, its fade to white starts at 10.93 s together with the level-over, "a level's end in the
+  map editor" is logged at 10.93 s, and the picture's mean luma goes 48 (frame 150) to 60 (the world, no bars, the
+  HUD up) from frame 165 on and stays 59-60 to frame 339 (22.6 s), no white (4a09e48 stayed at 255 from frame
+  180). e05_farcast_out again: bars (top row 0) in frames 100 and 135, none from 160 to 320. m01_a's zone end at
+  3 s cuts its opening (the cutscene bit is up: expected), and the same zone end at 60 s, no cutscene up, shows
+  its banner and logs no "a level's end": nothing is stopped.
+* **The squad's death in the editor** (#615; `BF_MAP=e05 --test`, `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none
+  BF_MISSION_LOG=1 BF_TOOLS_LOG=1`; e05 opens with a cutscene in which the squad can't die, so the hurts are at
+  40 s: `BF_TEST_HURT="0,9999,40;2,9999,40"` kills Brutus and Hawk, Tex lives on):
+  * edit mode with the squad mates dead (`BF_TEST_EDIT=42`): main's build (ef258a4) logs "the squad is
+    dead: a 3 s countdown" at 42.13 s, the level's end at 45.13 s and "end screen: SQUAD KILLED"; this
+    branch logs nothing of the mission flow after "edit mode", and edit mode is still up when
+    `BF_TEST_PLAY=55` plays 13 s later (frames show the edit view with its help, no end screen);
+  * play mode with the whole squad dead (the same run, `BF_TEST_HURT` adding `0,9999,60;2,9999,60;3,9999,60`
+    after the play; 1700 frames): no countdown line; at 64.13 s "tex died with its squad: respawned after 4 s at
+    the level's start, [65.44, 17.95, 98.26] ... (the whole squad: 2 members made fresh from the level's
+    spawns, 2 NPCs kept)". [65.44, 17.95, 98.26] is where `BF_TEST_PLAY=5,start` puts Tex. The log's loadout and
+    sight lines of the squad's three bodies are the same at the level's start, at F5's play and at the
+    respawn (Tex RVG50 Minigun + Bower 20, sight 80 m; Brutus Feral Cutter + Bower 20, 80 m; Hawk Confed
+    LZR-10 + L-Shot-50, 90 m); the first build, which made each member afresh where it died, gave Tex
+    Confed LZR-23 + Minigun and Hawk Foley 356 + LZR-23 at 80 m. The chips the three dropped lie where they
+    died ([45.02, 23.61, 97.60] and the others), 20 m from the respawn, and none is picked up after it
+    (`BF_PICKUP_LOG`; the first build's members landed on them: "Memory Chip Recovered!" three times).
+    Frames: the radar's three portraits and their health channels again, "Respawned", the level's two NPCs
+    still there;
+  * F5 unchanged by the `fresh_squad` extraction (`BF_TEST_EDIT=3 BF_TEST_PLAY=6`, 300 frames, no deaths):
+    main's build and this one, 0 of 300 pictures differ;
+  * a mission outside the editor (`BF_MAP=e05`, no `--test`, `BF_TEST_HURT="0,9999,40;2,9999,40;3,9999,40"`,
+    900 frames): main's build and this one log the same lines (the countdown at 40.07 s, the end at
+    43.07 s, "end screen: SQUAD KILLED (selector 3) ... operatives lost 3") and `tools/capture_diff.py
+    frames` over the two captures: 900 pictures, 0 differ.

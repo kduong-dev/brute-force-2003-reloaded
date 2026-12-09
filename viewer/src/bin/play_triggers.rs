@@ -2604,10 +2604,10 @@ impl Triggers {
                     self.cutscene.push(script::Request::Script { trigger: name, script: *script, command, signal: ev.signal });
                 }
                 (ClassState::Letterbox { show, .. }, act::OPERATE) => {
-                    self.cutscene.push(script::Request::Letterbox { trigger: name, show: true, secs: *show });
+                    self.cutscene.push(script::Request::Letterbox { trigger: name, show: true, secs: *show, signal: ev.signal });
                 }
                 (ClassState::Letterbox { hide, .. }, act::STOP) => {
-                    self.cutscene.push(script::Request::Letterbox { trigger: name, show: false, secs: *hide });
+                    self.cutscene.push(script::Request::Letterbox { trigger: name, show: false, secs: *hide, signal: ev.signal });
                 }
                 (ClassState::Warp { .. }, act::OPERATE) => {
                     let objects = self.live[i].t.objects.clone();

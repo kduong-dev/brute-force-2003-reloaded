@@ -74,6 +74,11 @@
 //!    posts again: Move To has no entry, so a member moving out takes no goal, and at its point it is in GUARD,
 //!    which has one.
 //!
+//! **What the level's scripts hear of it** (#568): the post goes through the brain's message handler (0x3dce0), whose head
+//! relays every message to the event-triggers listening to the character (0x3dd57-0x3dd80), so `sense` relays 95 at each post
+//! (`alarm::relay`: BF_HINT_LOG and BF_TRIGGER_LOG say "AI event EVT_TURRET (95) about ..." and each filtered trigger's answer),
+//! and `held` puts the event in the heap their filters read (`event_filter::heap`) at its entry's priority while it is queued.
+//!
 //! **Who runs it**: an AI squad member with no brain (play_orders.rs `think`, by its mode's personality: Cover Me,
 //! Fire At Will and Stand Ground answer, Move To doesn't), a level character's brain (play_brain.rs `think`, by its
 //! personality: after the throw, the calls, GOAL_HIDE, GOAL_ALERT and PATH_TOWARD_HOME, which rank above 18.5 or are
@@ -310,6 +315,21 @@ pub(super) fn watch_target(u: &Player) -> Option<(u32, f32)> {
     Some((g.name, missile::root_point(u).distance(c.origin)))
 }
 
+/// The events `u`'s heap holds because of a turret, for a level script's filter to read (#568, play_event_filter.rs `heap`): EVT_TURRET
+/// (95) at its entry's priority (`priority`, FUN_0003a990: 18.5 in every personality that has one) while it is queued, which
+/// is while ATTACK_GUARD runs too, the goal's own event staying at the heap's front (FUN_0003abe0, #385; the pop takes it when
+/// the goal ends, FUN_000230d0 at 0x379ae). A post the personality has no entry for is left out: the game queues it at 1e-7 and
+/// the demo drops it (`think`). The queue the filters read (FUN_0001ba10) is the one the handler 0x3dce0 fills (FUN_000435f0 ->
+/// FUN_0004dff0 -> the vtable +0x1c handler).
+pub(super) fn held(u: &Player, priority: event_filter::Priorities) -> Vec<(i64, f32)> {
+    let s = &u.sensor.turrets;
+    match (s.goal, s.queued) {
+        (Some(g), _) => vec![(EVT_TURRET, g.priority)],
+        (None, Some(_)) => priority(EVT_TURRET).map(|p| (EVT_TURRET, p)).into_iter().collect(),
+        _ => vec![],
+    }
+}
+
 /// The priority a call for help has to beat for `u`'s brain (personality `personality`) because of a turret
 /// (play_alarm.rs `run`'s `outrank`, play_brain.rs): the goal's while it runs, else EVT_TURRET's entry's while one
 /// is queued (the goal machine takes the highest event: the calls' 14.3 and under wait, and the one-shot calls
@@ -469,6 +489,9 @@ pub(super) fn sense(m: &mut Player, list: &TurretList, dt: f32) {
             m.command.allow_combat();
             if s.queued.is_none() {
                 s.queued = Some(t.object);
+                // (the handler 0x3dce0 relays the message to the event-triggers listening to the character at its head, 0x3dd57-0x3dd80,
+                // before the event is queued, whatever the personality does with it: #568)
+                alarm::relay(m, EVT_TURRET);
                 if log && s.unanswered != Some(t.object) {
                     println!("t={now:.2} {who}: posts EVT_TURRET (95) about turret h_{:08x}, {:.2} m off; allow_combat set (no timer), allow {:x}", t.name,
                              root.distance(t.origin), m.command.allow);
@@ -790,6 +813,45 @@ mod tests {
         assert!(s.renew(5));
         assert_eq!((s.queued, s.goal, s.unanswered, s.contacts.len()), (None, None, None, 1));
         assert!(s.enemy_known());
+    }
+
+    /// #568: the post relays EVT_TURRET to the event-triggers listening to the character, once (no second post while one is
+    /// queued), and the heap a script's filter reads holds it at its entry's priority while it is queued or its goal runs
+    /// (a priority table of the test's own: 95 at 18.5, EVT_ENEMY_SEEN 4 at 18, EVT_BASE 3 at 1), with no entry it holds
+    /// none, and after the contact is forgotten the heap is back to the base goal's.
+    #[test]
+    fn the_post_is_relayed_and_held_in_the_heap() {
+        let dt = 1.0 / 15.0;
+        let table = |e: i64| match e {
+            3 => Some(1.0),
+            4 => Some(18.0),
+            95 => Some(18.5),
+            _ => None,
+        };
+        let none = |e: i64| table(e).filter(|_| e != 95);
+        let mut m = Player::new(3);
+        m.team = 1;
+        let origin = Vec3::new(0.0, GROUND, -10.0);
+        let mut list = TurretList::default();
+        list.turrets.push(Listed { object: 4, name: 0xe6c3_2f56, team: 0, origin, centre: origin + Vec3::Y });
+        list.pairs.insert((4, m.who()), PairBits { ray: true, muzzle: true });
+        assert_eq!(event_filter::heap(&m, &table).front(), Some(1.0), "before the post: the base goal's");
+        sense(&mut m, &list, dt);
+        assert_eq!(alarm::take_relayed(&mut m), vec![EVT_TURRET], "the handler relays the post");
+        let h = event_filter::heap(&m, &table);
+        assert!(h.holds(EVT_TURRET) && h.front() == Some(18.5), "queued: 95 at 18.5 is the front");
+        assert!(!event_filter::heap(&m, &none).holds(EVT_TURRET), "a personality with no entry holds none");
+        sense(&mut m, &list, dt);
+        assert!(alarm::take_relayed(&mut m).is_empty(), "one is queued: no second post, no second relay");
+        // (the goal running: its event stays at the front)
+        m.sensor.turrets.goal = Some(Goal { object: 4, name: 0, view: 0.0, priority: 18.5 });
+        assert_eq!(event_filter::heap(&m, &table).front(), Some(18.5));
+        // (the turret leaves the world: `sense` drops the contact and the event; the goal goes at `think`'s next step, and the test clears it by hand)
+        list.turrets.clear();
+        sense(&mut m, &list, dt);
+        m.sensor.turrets.goal = None;
+        let h = event_filter::heap(&m, &table);
+        assert!(!h.holds(EVT_TURRET) && h.front() == Some(1.0), "back to the base goal's");
     }
 
     /// The hook's entries: by `h_` and the hash, the hash alone or a name; a short entry, or one whose time or team isn't

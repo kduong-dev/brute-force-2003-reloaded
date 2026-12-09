@@ -7,6 +7,8 @@
     theirs. Door leaves have their own and stop blocking while open. A blocker is a wall to
     every character or, a hinter, to the AI's alone (#292, "Blockers and hinters" below), and to
     nothing else: grenades, ragdolls, pickups, shots and decals pass through (#298).
+    A placed object can move with its collision and blocker: the arena keeps the moving ones'
+    triangles beside its cells, where they are each frame ([moving-objects.md](moving-objects.md), #553).
   * **Which level's shapes (#338).** A surface is found by the name its owner gives it, and the
     levels number their blockers and hinters alike. Of the 9057 surface names in the 53 level
     archives' tables 1967 are in more than one archive and 291 of those have more than one shape:

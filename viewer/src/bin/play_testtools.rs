@@ -76,6 +76,12 @@
 //!      Y reprograms or destroys it) and a hostile one fires at the squad. It hangs where it's put,
 //!      like the scenery. J in the menu (or its fifth button) sets the next one's team: hostile
 //!      (ENEMY_TEAM, the level placements') or the squad's side (0).
+//!    - The human turret's stand (#614): e05, e16, m03_b and m08_b stand each human turret on a static
+//!      base at its own transform (`HUMAN_TURRET_STAND`, 40 hit points, no debris). The "scenery" group
+//!      has the base alone ("Turret stand", with its hit points and collision: it dies of enough damage and
+//!      stays) and the "turrets" group "Human turret on its stand": the base and e05's turret at one spot,
+//!      one placement (the demo's own convenience: the levels place them as two objects), the turret's
+//!      team as any turret's. play_placed_turrets.rs makes both.
 //!    - Effects for a body (EFFECTS, #397): two effect types of common's objecttypes that nothing in
 //!      the game spawns, the Vengar aura (unused in the game) and `pshield` (an unspawned duplicate
 //!      of the shields' hit-effect: the game plays its effect as a 0.3 s burst at a shield hit, so
@@ -385,6 +391,21 @@ pub(super) enum Kind {
     /// a turret type (a `Game::turret_types` key, see TURRETS, #538): it is put as a level's turret
     /// is (play_placed_turrets.rs), on the side `Tools::turret_team` says, and hangs where it's put
     Turret(u32),
+    /// the human turrets' static base on its own (`HUMAN_TURRET_STAND`, a `Game::shootable` type of
+    /// the loaded data, #614): put as a level's static object with hit points (play_placed_turrets.rs
+    /// `LateStand`), and hangs where it's put
+    Stand(u32),
+    /// e05's human turret (the type) on its base, the demo's own pairing (#614): a turret as `Turret`
+    /// puts it and, at the same transform, a `Stand`, as the levels place the two; one placement
+    OnStand(u32),
+}
+
+impl Kind {
+    /// Whether it is a turret, with a team the tool's J and fifth button set (`Turret`, and the turret
+    /// on its stand).
+    fn is_turret(self) -> bool {
+        matches!(self, Kind::Turret(_) | Kind::OnStand(_))
+    }
 }
 
 /// The breakable scenery the object menu has: sdm_e34's three kinds (play_scenery.rs' notes),
@@ -407,6 +428,14 @@ const TURRETS: [(&str, u32); 4] = [
 ];
 /// The turrets group's name in the menu.
 const TURRETS_GROUP: &str = "turrets";
+
+/// The human turrets' static base on its own, in the object menu's "scenery" group (#614): the type
+/// `HUMAN_TURRET_STAND`, with the name the demo gives it (the type's own isn't recovered; the level's
+/// instance is h_06bc85b3 on e05). No `e05` or `human` in the label: BF_TEST_PLACE's words find the turrets.
+const STAND: (&str, u32) = ("Turret stand (the levels' base)", bf_viewer::bf::turret::HUMAN_TURRET_STAND);
+/// The pair's label, in the "turrets" group (#614): e05's human turret (`TURRETS[0]`) on `STAND`, at
+/// one transform as e05 places them. The ticket's name for it.
+const ON_STAND: &str = "Human turret on its stand";
 
 /// The object menu's effects group (#397): the two effect types of common's objecttypes that nothing
 /// in the game spawns (the cut-content catalogue, 3.1), each put on the controlled character's body
@@ -1772,6 +1801,28 @@ fn catalogue(game: &Game, kits: &grenade::GrenadeKits) -> Vec<Entry> {
             None => println!("test tools: no {label} (h_{kind:08x}) in the loaded data"),
         }
     }
+    // the human turret's base (#614), in the scenery group: the model hangs below its origin (e05's tower
+    // stands under the turret's transform, its foot 3 m under it), so its lowest vertex goes on the
+    // ground as any scenery's does; a type with hit points (`shootable`)
+    let stand = |kind: u32| game.shootable(kind).and(game.object_meshes.get(&kind)).and_then(|&a| WeaponModel::load(game, a).ok());
+    if let Some(model) = stand(STAND.1) {
+        let at = out.iter().position(|e| e.group == TURRETS_GROUP).unwrap_or(out.len());
+        out.insert(at, Entry { label: STAND.0.into(), group: "scenery", kind: Kind::Stand(STAND.1), lift: lift(&model, Quat::IDENTITY), rest: Quat::IDENTITY, model });
+    } else {
+        println!("test tools: no {} (h_{:08x}) in the loaded data", STAND.0, STAND.1);
+    }
+    // the pair (#614): the base's parts then e05's turret's, one model for the copy and the thumbnail
+    // (`place` makes the two objects from the stand's and the turret's own entries). Both go at the one
+    // transform, as the level places them (the offset between them is zero: the turret's origin is the
+    // top of the tower), the pair's foot on the ground, which is the base's: the turret stands higher
+    let (turret, base) = (TURRETS[0].1, STAND.1);
+    let both = game.turret_types.get(&turret).and(game.object_meshes.get(&turret)).and_then(|&a| WeaponModel::load(game, a).ok())
+        .zip(stand(base)).map(|(t, b)| WeaponModel { parts: b.parts.into_iter().chain(t.parts).collect(), hardpoints: t.hardpoints });
+    match both {
+        Some(model) => out.push(Entry { label: ON_STAND.into(), group: TURRETS_GROUP, kind: Kind::OnStand(turret), lift: lift(&model, Quat::IDENTITY),
+                                        rest: Quat::IDENTITY, model }),
+        None => println!("test tools: no {ON_STAND} (h_{turret:08x} on h_{base:08x}) in the loaded data"),
+    }
     // the effect types made for a body (#397): no model, so the see-through copy is empty
     for (label, kind) in EFFECTS {
         if game.effect_type_defs.contains_key(&kind) {
@@ -1827,15 +1878,15 @@ fn object_thumb(e: &Entry) -> super::thumbs::Thumb {
     }
 }
 
-/// Spawns entry `e`'s model under `root` (its parts as modelled); `ghost`: in see-through
-/// copies of its materials (`ghost_material`), casting no shadow. A turret's parts (#538) are marked
+/// Spawns a model's `parts` under `root` (as modelled); `ghost`: in see-through copies of its
+/// materials (`ghost_material`), casting no shadow. A turret's parts (#538: `pose_parts`) are marked
 /// `ModelPart`, as a level's are (level_scene.rs `spawn_level`), so play_turrets.rs `pose_turrets`
 /// finds them and poses them as the turret's hinges say.
-fn spawn_parts(commands: &mut Commands, game: &mut Game, assets: &mut ModelAssets, e: &Entry, root: Entity, ghost: bool) {
-    for part in &e.model.parts {
+fn spawn_parts(commands: &mut Commands, game: &mut Game, assets: &mut ModelAssets, parts: &[bf_viewer::bf::weapon::WeaponPart], pose_parts: bool, root: Entity, ghost: bool) {
+    for part in parts {
         let pe = commands.spawn((Transform::from_translation(part.offset).with_rotation(part.rotation), Visibility::Inherited, ChildOf(root))).id();
         if !ghost {
-            if matches!(e.kind, Kind::Turret(_)) {
+            if pose_parts {
                 commands.entity(pe).insert(ModelPart(part.name));
             }
             spawn_static(commands, game, &part.geosets, assets, pe, true);
@@ -1874,9 +1925,9 @@ impl Spot {
 /// grenades fall under play_pickups.rs's loose-body physics); breakable scenery hangs where it's
 /// put, as a level's scenery never moves (the ticket's choice, #116); an effect for a body goes
 /// on the character, and an ALE effect plays where it's put (#397); a turret hangs too (#538: a level's
-/// turret is fixed where it was placed, one hangs from a doorway's head on m14_a).
+/// turret is fixed where it was placed, one hangs from a doorway's head on m14_a), and so does its stand (#614).
 fn drops(k: Kind) -> bool {
-    !matches!(k, Kind::Breakable(_) | Kind::Body(_) | Kind::Ale(_) | Kind::Turret(_))
+    !matches!(k, Kind::Breakable(_) | Kind::Body(_) | Kind::Ale(_) | Kind::Turret(_) | Kind::Stand(_) | Kind::OnStand(_))
 }
 
 /// Where the crosshair puts an object. Following the character: on the ground under it. In the
@@ -1906,7 +1957,7 @@ fn place(commands: &mut Commands, game: &mut Game, assets: &mut ModelAssets, pla
     let e = &list[i];
     let (pose, name) = (placed_at(e, spot.at(), yaw), format!("placed {}", e.label));
     let root = commands.spawn((pose, Visibility::default(), Name::new(name.clone()))).id();
-    let team = matches!(e.kind, Kind::Turret(_)).then_some(turret_team);
+    let team = e.kind.is_turret().then_some(turret_team);
     let id = placements.add(super::editor::Thing::Object { label: e.label.clone(), kind: e.kind, team }, spot.at(), yaw, matches!(spot, Spot::Air { .. }),
                             Some(root));
     commands.entity(root).insert(super::editor::PlacedId(id));
@@ -1938,19 +1989,39 @@ fn place(commands: &mut Commands, game: &mut Game, assets: &mut ModelAssets, pla
             commands.entity(root).insert(super::scenery::LateBreakable(kind));
         }
         Kind::Turret(kind) => {
-            commands.entity(root).insert(super::placed_turrets::LateTurret { kind, team: turret_team as i64 });
+            commands.entity(root).insert(super::placed_turrets::LateTurret { kind, team: turret_team as i64, stand_drop: 0.0 });
+        }
+        Kind::Stand(kind) => {
+            commands.entity(root).insert(super::placed_turrets::LateStand { kind });
+        }
+        // (the pair, #614: this root is the turret, which has the placement's id; the stand is a root of
+        // its own at the same pose, made a stand, and `StandUnder` names the turret it stands under)
+        Kind::OnStand(kind) => {
+            commands.entity(root).insert(super::placed_turrets::LateTurret { kind, team: turret_team as i64, stand_drop: e.lift });
+            let stand = list.iter().find(|s| matches!(s.kind, Kind::Stand(_)));
+            let turret = list.iter().find(|t| matches!(t.kind, Kind::Turret(k) if k == kind));
+            if let (Some(stand), Some(turret)) = (stand, turret) {
+                let Kind::Stand(base) = stand.kind else { unreachable!() };
+                let under = commands.spawn((pose, Visibility::default(), Name::new(format!("placed {} (stand)", e.label)),
+                                            super::placed_turrets::LateStand { kind: base }, super::placed_turrets::StandUnder(root))).id();
+                spawn_parts(commands, game, assets, &stand.model.parts, false, under, false);
+                spawn_parts(commands, game, assets, &turret.model.parts, true, root, false);
+            }
+            return;
         }
         // (an effect isn't put as an object: `object_tool` asks play_effects.rs for it)
         Kind::Body(_) | Kind::Ale(_) => {}
     }
-    spawn_parts(commands, game, assets, e, root, false);
+    spawn_parts(commands, game, assets, &e.model.parts, matches!(e.kind, Kind::Turret(_)), root, false);
 }
 
 /// An object entry's key: its type's, weapon's, effect's, ALE effect's or turret's hash, or a
 /// grenade's place in `GrenadeKits`.
 fn kind_key(k: Kind) -> u32 {
     match k {
-        Kind::Pickup(k) | Kind::Weapon(k) | Kind::Breakable(k) | Kind::Body(k) | Kind::Ale(k) | Kind::Turret(k) => k,
+        Kind::Pickup(k) | Kind::Weapon(k) | Kind::Breakable(k) | Kind::Body(k) | Kind::Ale(k) | Kind::Turret(k) | Kind::Stand(k) => k,
+        // (the pair's key is its base's, which no other entry of the turrets group has)
+        Kind::OnStand(_) => STAND.1,
         Kind::Grenade(k) => k as u32,
     }
 }
@@ -2004,7 +2075,7 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
     }
     if let Some(k) = press {
         // (a turret pick has a fifth button, its team: #538)
-        if k == TEAM_BUTTON && list.0.get(tools.object).is_some_and(|e| matches!(e.kind, Kind::Turret(_))) {
+        if k == TEAM_BUTTON && list.0.get(tools.object).is_some_and(|e| e.kind.is_turret()) {
             tools.turret_team = other_side(tools.turret_team);
         } else {
             let (mut yaw, mut air) = (tools.yaw, tools.air);
@@ -2076,12 +2147,12 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         }
         // J: the next turret's team, while a turret is picked (#538; `npc_tool` leaves the NPC under the
         // crosshair alone then)
-        if keys.just_pressed(KeyCode::KeyJ) && matches!(list.0[tools.object].kind, Kind::Turret(_)) {
+        if keys.just_pressed(KeyCode::KeyJ) && list.0[tools.object].kind.is_turret() {
             tools.turret_team = other_side(tools.turret_team);
         }
         click |= keys.just_pressed(KeyCode::Enter) || tools.click;
     }
-    tools.turret_pick = open && list.0.get(tools.object).is_some_and(|e| matches!(e.kind, Kind::Turret(_)));
+    tools.turret_pick = open && list.0.get(tools.object).is_some_and(|e| e.kind.is_turret());
     let (origin, dir) = crosshair(&player, &tools);
     let spot = spot_at(origin, dir, tools.freecam.is_some(), tools.air);
     if click && n > 0 {
@@ -2120,7 +2191,7 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
                 Spot::Air { at, below } => format!("{:.2} m up ({})", at.y - below.y, if drops(list.0[i].kind) { "drops" } else { "hangs" }),
             };
             // (a turret's team: what it is on, as a level's turret's is)
-            let on = if matches!(list.0[i].kind, Kind::Turret(_)) { format!(", {} team ({team})", side(team)) } else { String::new() };
+            let on = if list.0[i].kind.is_turret() { format!(", {} team ({team})", side(team)) } else { String::new() };
             println!("t {:.2}: placed {} ({:?}) at {:.2} {how} turned {:.0} deg{on}", player.sim_time, list.0[i].label, list.0[i].kind, at.at(), yaw.to_degrees());
         }
     }
@@ -2132,7 +2203,7 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         }
         if let Some(i) = want {
             let root = commands.spawn((Transform::default(), Visibility::Hidden, Ghost, Name::new("ghost"))).id();
-            spawn_parts(&mut commands, &mut game.0, &mut assets, &list.0[i], root, true);
+            spawn_parts(&mut commands, &mut game.0, &mut assets, &list.0[i].model.parts, false, root, true);
             tools.ghost = Some((root, i));
         }
     }
@@ -2181,11 +2252,13 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         };
         // (a turret has a fifth button, its team: #538)
         let (mut buttons, mut team) = (copy_buttons(), String::new());
-        if matches!(list.0[tools.object].kind, Kind::Turret(_)) {
+        if list.0[tools.object].kind.is_turret() {
             buttons.push(super::editor_screen::ToolButton { text: format!("Team: {} (J)", side(tools.turret_team)), on: false });
             team = format!("\nteam: {}", team_note(tools.turret_team));
         }
-        tool.show(buttons, format!("turned {:.0} deg\n{how}{team}", tools.yaw.to_degrees()));
+        // (#614: the pair is the demo's own pairing, said on the first line: the note keeps three lines)
+        let note = if matches!(list.0[tools.object].kind, Kind::OnStand(_)) { " - the demo's own pairing" } else { "" };
+        tool.show(buttons, format!("turned {:.0} deg{note}\n{how}{team}", tools.yaw.to_degrees()));
     }
 }
 
@@ -2359,7 +2432,7 @@ pub(super) fn show_panel(tools: Res<Tools>, list: Res<Catalogue>, npcs: Res<NpcL
                 format!("click / Enter: place on the ground at {at}")
             };
             // (a turret's team: J, #538)
-            if matches!(list.0.get(tools.object).map(|e| e.kind), Some(Kind::Turret(_))) {
+            if list.0.get(tools.object).is_some_and(|e| e.kind.is_turret()) {
                 s += &format!("\nJ team: {}", team_note(tools.turret_team));
             }
         }
@@ -2528,6 +2601,25 @@ mod tests {
         assert_eq!([by_word("e05"), by_word("m03_b"), by_word("m09"), by_word("m14")], [Some(0), Some(1), Some(2), Some(3)]);
         assert_eq!((by_word("human"), by_word("shrike")), (Some(0), Some(2)));
         assert_eq!(kind_key(Kind::Turret(0xE2BB_CBC5)), 0xE2BB_CBC5);
+    }
+
+    /// #614: the stand and the turret on its stand are entries a hook can ask for (no `,` or `;`, and
+    /// neither takes `human` or `e05`, which find the turrets), the pair is a turret as far as the team
+    /// goes and the stand is not, and the pair's key (the stand's) is not one of the turrets group's.
+    #[test]
+    fn the_stand_and_the_pair_are_entries_of_their_own() {
+        for label in [STAND.0, ON_STAND] {
+            assert!(!label.contains(',') && !label.contains(';'), "{label}");
+        }
+        assert!(!STAND.0.to_ascii_lowercase().contains("human") && !STAND.0.contains("e05"));
+        assert!(Kind::OnStand(TURRETS[0].1).is_turret() && Kind::Turret(TURRETS[0].1).is_turret() && !Kind::Stand(STAND.1).is_turret());
+        assert_eq!((kind_key(Kind::Stand(STAND.1)), kind_key(Kind::OnStand(TURRETS[0].1))), (STAND.1, STAND.1));
+        assert!(TURRETS.iter().all(|t| t.1 != STAND.1));
+        // (they hang where they are put, as a level's turret and base are fixed where placed)
+        assert!(!drops(Kind::Stand(STAND.1)) && !drops(Kind::OnStand(TURRETS[0].1)));
+        // (and the pair's turret is the first of the group, e05's)
+        assert_eq!(TURRETS[0].1, 0x13E0_90B2);
+        assert_eq!(STAND.1, 0x1B0B_40EC);
     }
 
     /// A turret's team button is the fifth, after the copy's four; the other side of the level

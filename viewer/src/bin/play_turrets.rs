@@ -277,6 +277,14 @@ pub(super) struct Turrets {
     /// how many turrets the map editor has placed on this map (#538, play_placed_turrets.rs): each
     /// is numbered by it, its name and object number made from the number
     pub(super) placed: usize,
+    /// how many turret stands the editor has placed on this map (#614, play_placed_turrets.rs): the
+    /// object numbers the turrets and stands take are counted past the level's together, so no two
+    /// placed objects share one (the turrets' names, `placed:<n>`, count the turrets alone)
+    pub(super) stands: usize,
+    /// the object numbers of the stands put down under a turret (#614: the turret's root entity, the
+    /// stand's object number), which the turret's usable reads (`late_turrets`) so its use line passes
+    /// the stand's collision too
+    pub(super) stand_objects: HashMap<Entity, u32>,
 }
 
 impl Turrets {

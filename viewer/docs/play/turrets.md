@@ -84,7 +84,8 @@ missiles, grenade blasts and damage areas reach it by the scenery's paths.
   apart), h_fe4ae5f9 (the tilted wreck, which stays) and h_fbb764a6 (fire, smoke, sparks and a
   sound; its damage area is 80 EXPLOSION within 3 m for 0.5 s); the Shrike's h_1238c2bd,
   h_0271bc14 and h_0e2865cd. The blast hurts what stands by: the static base under e05's,
-  h_06bc85b3 (40 hit points, EXPLOSION x10), dies of it and stays, as it has no debris.
+  h_06bc85b3 (40 hit points, EXPLOSION x10), dies of it and stays, as it has no debris (the editor's
+  "Human turret on its stand" has the pair, #614: "Turrets 10").
 
 The scenery's own objects still break #85's way, one entry a frame from the death frame on
 ([scenery.md](../scenery.md) "Breaking"); the game's code is the turret's for them too.
@@ -744,9 +745,8 @@ green line with a blue head (a blue dot, end on, at zoom 3).
 * Y's reprogram and the self-destruct: Turrets 5 below (#479);
 * the turret's own AI, its targets and its fire (Turrets 6, #480), and the AI's reactions to the turret's
   shots passing them (play.rs reads only the characters' shots);
-* the weapon's own fire sounds (h_e33f08b8: e05's h_01f4cb8d is in no sound library; m03_b's, m09's
-  and m14's are): the routine that plays them isn't found (the code map's FUN_002326e0, read as the
-  fire sound, looks like the pad's rumble);
+* the weapon's own fire sounds: Turrets 11 below (#566; FUN_002326e0, which the code map had read as them, is the pad's
+  rumble);
 * the shot's view kick (FUN_0006bdd0 with `recoil-per-shot`, which is 0 on every turret);
 * the enemies woken while the turret isn't on the player's team yet (FUN_002299b0);
 * the collision following the hinges.
@@ -935,15 +935,15 @@ the hooks below; the take-over at 10.80 s, frame 161; against main's 1b715ba and
   nothing. Row 658 against the mean of the rows above and below it: under Y (x 660-679) +10.2 levels
   (up to +20.8), under A (x 424-455) -2.5 (down to -11.5) on the 5417c52 build; +0.1 (max +1.0) and +0.0
   (min -2.8) now, main's own backdrop there (main's frames with no HUD, the same rows). The row
-  trims each icon cell to the centre of its last whole texel row, 392.5, with the node's height cut by
+  trimmed each icon cell to the centre of its last whole texel row, 392.5, with the node's height cut by
   the same share and a hundredth of a unit (`icon_trimmed`, `TRIM_HAIR`; rows 391 and 392 under both cells
-  are empty, the ink ending at 390, so nothing visible is cut). The glyphs' other rows are within 2
-  levels of the 5417c52 build's. The hair is needed: the cut height is 31.9989 px at 1.5 px a unit and the
-  node's top is on half a pixel (625.5), which rounded its bottom to 657 and drew 31 rows, the glyph 3%
-  short with up to 76 levels off along its lower edge. Crops at 6 times the contrast, before and after:
-  the white dash and the dark one are gone. **The hint lines and the use prompt draw the same cells
-  with the same dash** (main's own "Press [Y] to switch weapons" has +45 on its row, the tutorial's hint
-  line); they are left as main has them (hints.md "Not done").
+  are empty, the ink ending at 390, so nothing visible was cut). **#542 replaced the trim**: at 1920 x 1080
+  (2.25 px a unit) and 2560 x 1440 the node's rounded pixel height changed the glyph's scale and moved its
+  edges by up to 91 levels, so the row and the hint lines now draw from a copy of the atlas with a blank
+  row added under the first row of cells (`hints::icon_atlas`, [hints.md](../hints.md) "The icon cells'
+  bottom row (#542)"): the node and the rect are the record's, no dash at any size, and this row is within
+  2 levels of the trimmed one's at 1280 x 720 (frames 164-299 of the e05 recipe, 136 frames differing by 1 to 2).
+  The glyphs' other rows were within 2 levels of the 5417c52 build's.
 * **A** (`BF_TEST_VB=36,15.0`). The HUD is on frames 163-225; the cut back to Hawk (frame 226) has
   the character's HUD and the prompt, and no turret HUD. Frames 226-239 are main's.
 * **Line 2 hidden** (`BF_TEST_TURRET_TEAM=0`): "to disconnect" alone, at x 241, as the code places it.
@@ -985,12 +985,13 @@ the hooks below; the take-over at 10.80 s, frame 161; against main's 1b715ba and
   held to 1), the mouse's rate over 50 ms (`MouseRate`: a mouse moving every other frame reads one
   rate on the frames with and without a move, still for a window it reads exactly 0 and the pad's
   value to the bit, a 15 fps frame is its own window, a window of 0 is each frame alone), the rings
-  under a 125 Hz mouse at six frame rates, an icon cell's trim (`icon_trimmed`); and the Shrike's
+  under a 125 Hz mouse at six frame rates, the icon atlas's blank row (`icon_atlas`, `icon_rect`); and the Shrike's
   `ui-data` (1 ring, no motion, a count over 3 held to it).
 
 What differs from the game, the demo's own: the mouse (the game has none) moves the rings as a stick
-push of its turn rate, averaged over the last 50 ms of frames; the icon cells of the row end 0.67
-texel short of the record's (the bilinear filter's dash, above); the HUD setting's OFF takes the
+push of its turn rate, averaged over the last 50 ms of frames; the icon cells of the row are drawn
+from the demo's copy of the atlas, with a blank row under the first row of cells (`hints::icon_atlas`,
+[hints.md](../hints.md) "The icon cells' bottom row (#542)"; the bilinear filter's dash, above); the HUD setting's OFF takes the
 rings and leaves the controls line (the game has no switch for its HUD); the rings' blend is a fit
 that depends on the picture (2/3 suits e05's sky and ground; a darker backdrop would want less, and
 the inner ring is 0.8 levels brighter than take01's); the A and Y glyphs' top row is 1.3 units short
@@ -1175,7 +1176,10 @@ Differences from the takes, and what stays open:
 * a reprogrammed turret killing, and the squad's and the enemies' answer to it (Turrets 6 and 8 read the team the release leaves, and a turret
   that changes sides stops being a contact at the next step; the game's result isn't matched: take48's 17 shots hit nothing, spec479 §8 Q4);
 * the wreck of a self-destructed turret seen from outside (it is a shot kill's break, take24's);
-* the sounds of Y, the banner and the self-destruct (none identified in the takes);
+* (the sounds of Y, the banner, the plain disconnect and the self-destruct: **none of their own, by the code** (#566: Y's branch
+  0x22ab7d-0x22ac74 calls no sound routine; the banner FUN_000cb020 / 0xcb100 / 0xca980 and the controls widget FUN_000ca4e0 / FUN_000ca410
+  never call the HUD's sound FUN_000bb220; FUN_00223160, the self-destruct's damage, plays none). The self-destruct's only sound is the
+  death effect's (e05's h_065168c9, the Shrike turret's h_fbf16cb0). Turrets 11 has the runs;)
 * (a session through m09_b's console, and the console going dead after a self-destruct, were here until #481: they are Turrets 9's,
   run with `BF_TEST_GOTO` to the console and `BF_TEST_USE`; e05's turret, 500 dealt of 50 hit points and +600, shows the same picture
   and HUD for Hawk's body.)
@@ -1465,7 +1469,7 @@ What differs from the game, the demo's own:
 * the first target's delay, the return to rest after a target goes (the 2 s rescan and the 45 degree
   slew back are in; unfilmed), the 98 m range and the elevation edges (unfilmed: the unit tests
   only), nearest of two, a stealthed target (visibility 0.3);
-* the AI's weapon sound `h_01f4cb8d` (in no library; the muzzle effect's sound plays).
+* (the AI's weapon sound `h_01f4cb8d` is in no library: Turrets 11 says what the game does with it; the muzzle effect's sound plays.)
 
 
 ### Turrets 7: the instant-ray turrets' fire (#543)
@@ -1616,9 +1620,9 @@ What differs from the game, the demo's own:
 * The demo's rays are dealt once the turrets' schedule runs, after `Update`: the damage reaches a character in the
   frame of the shot, the scenery's share (`ObjectHits`), the holes and the sounds the next frame.
 
-Not here: m03_b's own fire sound `h_f9abd4cf` (the weapon's `h_e33f08b8`; in a library, unlike e05's, but the routine
-that plays it isn't found, Turrets 3: FUN_002326e0 looks like a rumble), a pickup knocked by a turret's ray
-(characters attacking these turrets: Turrets 8, #540).
+m03_b's own fire sound `h_f9abd4cf` (the weapon's `h_e33f08b8`) plays with each ray: Turrets 11 (#566).
+
+Not here: a pickup knocked by a turret's ray (characters attacking these turrets: Turrets 8, #540).
 
 ### Turrets 8: the AI fights a turret (#540)
 
@@ -1847,10 +1851,18 @@ What differs from the game, the demo's own:
   FUN_00022bc0 through vtable +0xac (0x158ca0); how far the two differ isn't measured.
 * No take films a turret's contact made or lost but take24's two members: the numbers above are the code's.
 
-Not here: the wake beyond 50 m (FUN_00055390); EVT_DEBUG1 (93) about a turret; EVT_TURRET and the goal in the summary
-of the heap that the scripts' event filters read (`play_event_filter.rs` `Heap`, `play_brain.rs` `note_heap`: a scripted
-goal's exit test or an event-trigger's filter doesn't see the 18.5); a turret's own reply to being shot (its AI picks by
-distance alone).
+**EVT_TURRET reaches the level's scripts (#568).** The post goes through the brain's message handler like any event
+(FUN_000435f0 -> FUN_0004dff0 -> 0x3dce0), whose head relays it to the event-triggers listening to the character
+(0x3dd57-0x3dd80) before it is queued: `sense` calls `alarm::relay(m, EVT_TURRET)` at each post, so `BF_HINT_LOG=1` /
+`BF_TRIGGER_LOG=1` print "AI event EVT_TURRET (95) about <character>" and each filtered trigger's answer. And the event
+sits in the heap the filters read (`play_event_filter.rs` `Heap`, through `play_turret_contacts.rs` `held`) at its entry's
+priority, 18.5, while it is queued (which is while its ATTACK_GUARD runs: the goal's own event stays at the front), so an
+event-trigger on EVT_ENEMY_SEEN (4, P1 18) with h_08267484 hears 95 itself (P2 18.5, M >= P1) and a goal's exit test sees the
+18.5 at the front. A post the personality has no entry for is relayed too (the handler relays whatever it is given) and
+left out of the heap (the game queues it at 1e-7, the demo drops it). See brain/event-filters.md for the e05 run.
+
+Not here: the wake beyond 50 m (FUN_00055390); EVT_DEBUG1 (93) about a turret; a turret's own reply to being shot (its AI
+picks by distance alone).
 
 ### Turrets 9: m09's console turrets and e05's second panel (#481)
 
@@ -1944,7 +1956,9 @@ he does in take39. The console is his use target from the first frame at all eig
 1.00" at t 0.00), and the eight runs with the run held off and those without it give the same take-over: "used" at 1.27 s,
 the turret at 1.40 s, the HUD's lines 133 and 146 wide at x 168 and 326.
 
-The letterbox hooks: m09_b and m09_x open on a cutscene (m09_b's `m09_b_startup`, which holds the player's controls off for
+The letterbox hooks (before #571; since then `BF_TEST_GOTO` and `BF_SCRIPT` keep the letterbox out themselves, and the
+`BF_TRIGGER_FIRE` of the recipes above is no longer needed: sent anyway it does nothing, and the frames from the frame after
+it equal the new ones'): m09_b and m09_x open on a cutscene (m09_b's `m09_b_startup`, which holds the player's controls off for
 9 s, and m09_x's `m09_x_intro`, both 12 s long): `BF_TEST_GOTO` skips it but not the letterbox the level's first update puts
 in, which hides the HUD (the prompt and the turret's HUD) until the script's own last event, at 12.0 s (opcode 103), sends
 the letterbox its signal, so the recipes send the same one at 0.05 s (the frames of an m09_x run without it are letterboxed,
@@ -2046,7 +2060,8 @@ console to go through. Files: `play_placed_turrets.rs` (new: the turret made in 
 below), `play_turrets.rs` (`Turrets::ensure_rig`, `reset_for`) and `bf/type_assets.rs` (the types' loading).
 
 **The group** (the object menu, O, and the editor's Objects tool; [../editor.md](../editor.md), "Turrets"): "turrets",
-after the breakable scenery, four entries, one for each turret type the levels define (the table in Turrets 1). The
+after the breakable scenery, four entries (and, since #614, a fifth, "Human turret on its stand", with the stand's own
+in the "scenery" group: "The stand" below), one for each turret type the levels define (the table in Turrets 1). The
 types' own names aren't recovered; the demo's labels name the model, then the level that defines the type first and
 its hit points where they set it apart (a label has no `,` or `;`: the hooks split on them):
 
@@ -2204,6 +2219,58 @@ enemies. Taken over, the kept team is the placed one's, as a level's.
   character is. The margin stays as a harmless choice of the demo's, and the test sweeps both positions (run with the margin
   set to 0 for the check: the pelvis's count stayed 0, the ground's was 1,449 again). `cargo test` as above.
 
+**The stand** (#614; no new game code). e05, e16, m03_b and m08_b place each human turret (h_13e090b2, m03_b's h_fb6e2a46)
+on a static `game-object` of type h_1b0b40ec (mesh h_1b0b40ec, 3.8 m, object-type 2, 40 hit points, EXPLOSION x10, no
+debris), **at the turret-object's exact transform**: eight pairs (e05 1, e16 1, m03_b 2, m08_b 4, counted in the levels'
+files). The positions are identical; the yaws are the same on e05 and all four of m08_b's, and the base is unturned where the
+turret is turned on e16 and m03_b's two (the placed pair uses one yaw for both: the demo's). e05's is the game-object named h_06bc85b3 (the "runtime object 7f1df200" of #145's notes)
+beside the turret-object h_e6c32f56, at (42.20804, 50.76033, -58.8993). The Shrike turrets (m09, m14) have none. The
+model hangs below its origin, so the turret sits on top of the tower. The editor's "Turret stand (the levels' base)" (the
+"scenery" group) and "Human turret on its stand" (the "turrets" group, the demo's own convenience: the game places the
+two as separate objects) put them down ([../editor.md](../editor.md), "Turrets"). Files: `play_placed_turrets.rs`
+(`LateStand`, `late_stands`, `StandUnder`), `play_testtools.rs` (`Kind::Stand`, `Kind::OnStand`, the entries, `place`),
+`bf/turret.rs` (`HUMAN_TURRET_STAND`), `bf/type_assets.rs` (the stand's type loaded with the turret types),
+`play_turrets.rs` (`Turrets::stands`, `stand_objects`), `play_usables.rs` and `arena.rs` (the use line passes two
+objects: `ray_past_objects`). Nothing is traced for a stand: it is a game object with hit points, which the scenery
+already treats (FUN_00157260, FUN_002232d0: [../scenery.md](../scenery.md)).
+* **A stand** is a breakable object of the scenery's list (`Scenery::add_turret`, which takes any `Game::shootable` type),
+  its collision the arena's under its own object number past the level's (and the turrets', counted together:
+  `object_of(objects, placed + stands)`), without a wreck: shots and blasts hurt it; at 0 it dies and stays, as the level's.
+* **The pair** is a turret as above and a stand at the same transform, the stand's foot on the ground (the pair's lift is
+  the model's lowest point: 3.0 m) and the turret above it; one `Placements` entry. The turret's usable is at the **stand's
+  foot** (`LateTurret::stand_drop`: 1 m over the ground there), because the pivot is 4 m up and the use reach is 1.7 m: a
+  character beside the tower can hold X, and the use line, which starts inside the stand's collision, passes both the
+  turret's and the stand's (`TurretUse::stand`, `late_turrets` reads `Turrets::stand_objects`, which `late_stands` fills
+  from `StandUnder`; the stands are made first). The turret's own view, aim and muzzles are at its real root.
+* **Verified** (the slot-1 build, `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, frames looked at):
+  * **Taken over** (`BF_MAP=flat --test BF_TEST_PLACE="0.3,Human turret on its stand,0,-6,0,0,friend" BF_TEST_GOTO=0,-4,0,-4
+    BF_TEST_USE=1.0,0.6 BF_TEST_RT=3.0,1.0,2.0 BF_TEST_VB=36,6.0 BF_DOOR_LOG=1 BF_TURRET_LOG=1`): "usable h_06aaf5b1
+    ("Turret"): a placed turret, use point at [0.0, -0.0, -6.0]", the target at 0.47 s (dot 1.00), "Hold [X] to activate
+    Turret." in the frames, the hold at 1.27 s, the take-over at 1.33 s (view eye [0.000, 3.951, -7.720], pivot [0.000, 2.951,
+    -6.000], boom 1.990: Turrets 2's, 3 m up), the HUD's rings and "to disconnect / to self-destruct", shots from 3.00 s at
+    12 a second from the muzzles at y 2.92 ([-0.41, 2.92, -4.15] and [0.41, ...]: 3 m over the unlifted run's), A at 6.0 s,
+    the prompt back after. At z -3.2 (2.8 m from the use point) the prompt isn't offered: the reach is 2.5 m;
+  * **Its death kills the base** (`BF_TEST_PLACE="0.3,Human turret on its stand,0,-22,0,0,friend" BF_TEST_GOTO=0,-14,0,-14
+    BF_TEST_HIT=2.0,2.2 BF_TEST_HIT_NEAR=0,-22 BF_SCENERY_LOG=1`, 90 frames): the turret 50, 25, 0 hit points at 2.20 s,
+    spawns h_fd65ed4e, the wreck h_fe4ae5f9 and the blast h_fbb764a6 at 2.27 s and is gone; at 2.33 s "breakable 0
+    (h_f6dcd7b4) takes 2.67 x 10 (type 10) -> 13.33 hp", at 2.40 s "takes 5.33 x 10 -> 0.00 hp", "killed", "dies (no debris
+    list): it stays"; the blast's area ends at 2.80 s. The frames show the fireball over the tower, then the wreck on its
+    top and the tower standing. The turret's EXPLOSION x10 of the blast's 80 over 0.5 s: the base's 40 hit points go in
+    two ticks;
+  * **Hostile, against the squad** (`BF_TEST_PLACE="0.3,Human turret on its stand,0,-14,180,0,enemy" BF_TEST_GOTO=0,0,0,0
+    BF_TEST_FULL_SQUAD=1`, 240 frames): the turret takes Brutus as its target at 4.47 s (8.3 m), its ray to Hawk "blocked
+    2.84 m along by object 0" (the stand, which stops a sight ray as the level's base does); Hawk destroys it at 10.53 s
+    and its blast kills the stand at 10.73 s, "killed by hawk" (the effect's owner chain, #492);
+  * **The stand alone** (`BF_TEST_PLACE="0.3,Turret stand,0,-10,0" BF_TEST_GOTO=0,-3,0,-3 BF_TEST_FIRE=1.0
+    BF_SCENERY_LOG=1`): Tex's rifle takes it 4.94, 5.54, ... down to 0 in 8 hits, dead at 4.20 s, "it stays";
+  * **Beside e05's own** (the editor's page): the same tower and turret, 0 frames of difference elsewhere (below);
+  * **Regressions** against a build of the same source before the change (b6784f7): 0 frames differ in the editor scene
+    with scenery (60), e05's start (75, `BF_TEST_FIRE=1`), sdm_e34's (75) and a hostile plain "Human turret (e05)" against
+    the full squad (150). `cargo test`: 147 library tests (1 ignored) and 910 binary tests.
+* **Open**: the pair is e05's turret type only (h_13e090b2, 50 hit points; m03_b's 9999 hp type on a stand isn't an entry);
+  the stand alone in the Scenery tool (P) is still inert (its collision, no hit points): only the Objects tool's stand has
+  them; the placement's `Gone` when the turret breaks is the turret's, as the stand stays; the sounds weren't heard.
+
 **Guesses and what stays open:**
 * The four labels are the demo's. The take-over's timing is the usable's: a press at 1.0 s completes the 0.3 s hold in the
   frame logged at 1.27 s (`activate`, in `Update`, before the clock steps) and the turret schedule takes the turret over in
@@ -2219,3 +2286,72 @@ enemies. Taken over, the kept team is the placed one's, as a level's.
 * Not done: select, move, turn, copy and delete a placed turret (#187) and its save and load (#188). A delete should
   set its breakable gone (`Arena::set_gone`) beside despawning its root, as a destroyer-trigger does; a save needs its
   type, team, place and turn. The sounds weren't heard (the runs were muted).
+
+### Turrets 11: the weapon's fire sound (#566)
+
+Code: `play_weapon_voice.rs` (the notes there are the full reading), `play_turret_gun.rs` (`fire_voice`, from `fire_frames`),
+`play.rs` (`play_sounds`: the cut, the voice kept, the log). Sources: 0x22de10's second half (0x22df0a-0x22e03d, which
+the fire loop FUN_0022f2a0 calls once a round at 0x22f437), FUN_0022dcc0, FUN_00076310, FUN_0022b6d0 (the code map's
+weapons-and-projectiles.md and sound.md rows).
+
+* **What the game does.** A weapon whose type's sound list (the weapon type's `h_e33f08b8`, `WeaponDef::fire_sounds`) isn't
+  empty (+0x224 bit 0x20) plays one entry of it, picked at random (FUN_00076310: the game's one LCG, a draw modulo the
+  count), each round: the voice the weapon kept from the shot before (+0x364) is stopped first, so **a weapon has one fire
+  voice**. The voice is made from the sound libraries (none when no library has the id), placed at the weapon (the turret
+  object is the weapon: its own place) or, when FUN_0022dcc0 says the weapon is a local player's (a player running it), in the
+  block's other place (+0x10, played 2D as the controlled character's own footsteps are), and played with the library's
+  volume and no pitch (the -0.0833-octave constant is set only for a holder's current weapon). Fades of 0 and 0.35 are
+  set on it.
+* **The data.** h_e2bbcbc5 (m09_b, m09_c, m09_x) and h_f35e1e0e (m14_a-d): h_eb630ca1, h_f06a5d1b, h_f96d6d8d (0.32 s each,
+  the library's falloff 20, max 80); m03_b's h_fb6e2a46: h_f9abd4cf (0.41 s, falloff 13, max 39, volume 0.95); e05's, e16's and
+  m08_b's h_13e090b2: h_01f4cb8d, in no library, so no voice is made and those turrets sound only through their muzzle
+  effect's h_f06a5d1b (Turrets 3). The Shrike turret's own muzzle effect (h_08756150) has no sound, so m09's and m14's
+  turrets had none at all before.
+* **The demo.** `fire_frames` asks for the voice once a fire-loop round (`Gun::rounds`: a zero-delay burst's earlier shots
+  skip the block, as for the gunfire noise) in the turret's slot (its object number), into `WeaponVoices`' queue (not a
+  `Player`'s: a squad switch swaps the `Player` between the frame that asks and the one that plays, and the voice is the turret's).
+  `play_sounds` cuts the slot's kept voice (one asked for earlier in the same frame is dropped before it plays), hears the new one
+  from the listener by its library entry's distances (the turret's view while a player runs one) and keeps it, despawning a cut
+  voice that still plays. The table is forgotten at the map's end. The AI's gun and a player's session on the same turret share
+  the slot, as the game's one weapon does. **Draw order:** a ray turret's pick (when the round is counted) comes before its ray's
+  roll (dealt later in the frame, play_turret_ray.rs `resolve`), where the game's ray is dealt in FUN_0022f1d0 before 0x22f437:
+  the same draws in another order (a bolt's roll at its launch is before the pick, as the game's). The pick takes the demo's `GameRandom` (the game's LCG state) so it moves the other draws, as the
+  game's shared state does. Hand guns are unchanged (one overlapping sound a round, at the demo's own volume: a follow-up).
+* **BF_SOUND_LOG** prints, for each fire voice, a line `weapon <slot>: no voice kept` / `stops its voice <id> (<age> s into its
+  <len> s)` / `its voice <id> had ended (...)`, then the sound's own line with kind 0 (a muzzle effect's own sound is kind 5):
+  at the turret with its distance from the listener, `2D` for a player's session, or `no library has this sound (FUN_0017c170
+  makes no voice)` for h_01f4cb8d.
+* **Not done:** the 0 and 0.35 s fades (a cut voice ends at once; which fade is which isn't read), the reverb send, the weapon's
+  place beyond "the turret's origin" (the vtable +0x40's position record isn't read further), and the hand guns' use of the routine.
+* **Verified** (`BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none BF_SOUND_LOG=1`, the slot-2 build; the runs were muted, nothing was
+  heard):
+  * m14_a at the doorway (`BF_MAP=m14_a BF_TEST_GOTO=-128.84,119.01,-129.13,119.07,26.7 BF_TEST_HEALTH=99999`, 240 frames): the two
+    doorway turrets (slots 467 and 469) each play one of the three sounds a shot, 6.1 m and 30.5 m from the listener, each shot after
+    the first stopping the voice before ("stops its voice eb630ca1 (0.27 s into its 0.32 s)": the AI's 4 a second, a shot every 0.27 s).
+  * m09_x's first console taken, then the trigger (`BF_MAP=m09_x BF_CHARACTER=tex BF_TEST_GOTO=94.23,11.8,94.1,13.5,57.12
+    BF_TEST_GO_AT=99 BF_TEST_USE=1.0,0.6 BF_TRIGGER_FIRE=trigger_letterbox1024,12,0.05 BF_TEST_RT=3.0,1.0,1.5`): 16 shots from
+    3.07 s, each a random pick in 2D, each cutting the one before (0.07 and 0.13 s in: the player's 12 a second).
+  * m03_b (`BF_MAP=m03_b BF_TEST_TURRET_TAKE=2.0,h_17ffb9f3 BF_TEST_RT=3.0,1.0,1.5`): h_f9abd4cf, volume 0.95, with each ray, the
+    muzzle effect's h_f06a5d1b beside it (kind 5, as before).
+  * A placed Shrike turret against the squad (`BF_TEST_PLACE="0.3,Shrike turret (m09),0,-14,180,0,enemy" BF_TEST_GOTO=0,0,0,0 --test`,
+    240 frames): its shots from 6.27 s at the turret's place, 14.0 m away, a pick each, a cut each (the last "had ended").
+  * e05's human turret, placed and taken (`BF_TEST_PLACE="0.3,Human turret (e05),0,-6,0,0,friend" BF_TEST_GOTO=0,-4.5,0,-4.5
+    BF_TEST_USE=1.0,0.6 BF_TEST_RT=3.0,1.0,2.0 --test`) and hostile (`...,0,-14,180,0,enemy` against the squad): each shot logs
+    h_01f4cb8d as "no library has this sound", no voice kept, and the muzzle effect's h_f06a5d1b plays as before.
+  * Hand guns: e34 (`BF_TEST_GOTO=-53.56,30.81,-50.69,36.29 BF_TEST_FIRE=1`, 120 frames) against main's 1405d1b: the sound log is the same
+    lines (0 lines differ) and `capture_diff.py frames` says 120 pictures, 0 differ.
+  * **A squad switch** (`BF_MAP=m14_a BF_TEST_GOTO=-128.84,119.01,-129.13,119.07,26.7 BF_TEST_HEALTH=99999 BF_TEST_SELECT=1,5.0`, 420 frames):
+    104 turret shots and 104 fire voices (the first build, whose queue was the `Player`'s, lost the one at 5.53 s, turret slot 469, to the swap).
+  * **A level change** (`--test`, `BF_TEST_LEVEL=9.0,m14_a`, 600 frames): the first shot of each turret after the reload logs "no voice kept"
+    (the table is forgotten at the map's end; before, the first shot cut a voice of the old map's slot).
+  * **Silence at Y, the banner and the disconnect** (`BF_SOUND_LOG=1`, the cb4f908 build, the sounds of the console runs): m09_x's first
+    console with Tex and A at 3.0 s (`BF_TEST_VB=36,3.0`): no sound line from the take-over at 1.40 s but the footsteps (kind 4, out of reach);
+    a Hawk-taken hostile placed human turret with Y at 4.0 s (`BF_CHARACTER=hawk BF_TEST_PLACE="0.3,Human turret (e05),0,-6,0,0,enemy"
+    BF_TEST_TURRET_TAKE=2.0,placed:0 BF_TEST_VB=10,4.0 --test`: the reprogram and its banner at 4.13 s, the session's end at 6.93 s): no sound line
+    from 2.0 to 7 s. **The self-destruct** (Tex, Y at 4.0 s) logs one sound in the frame after the press, the death effect's:
+    m09_x's first, 31.9 m: `sound fbf16cb0 vol 0.45` at 4.27 s; m09_b's first (`-349.9,207.8,-350.5,209.4,-6.0`, letterbox468): the same id,
+    `vol 0.30` at 4.27 s; e05's (Hawk with `BF_TEST_TURRET_HUD=3,1,0`, Y at 14.0 s): h_065168c9, `vol 0.30` at 14.27 s.
+    **Not as the game's rule would have it:** play_effects.rs plays an effect's sounds by `blast_volume` (the grenades' choice, a floor of
+    BLAST_QUIET from BLAST_HEARD m), not by the library's distances, and the line has no place: the two far consoles (88 m and 86 m,
+    past the sounds' max of 80 and 60) play at the floor where the library's distances would give nothing. Left as it is (shared with the
+    grenades and the barrels); a follow-up if the PO wants the effects' sounds heard by their library entries.

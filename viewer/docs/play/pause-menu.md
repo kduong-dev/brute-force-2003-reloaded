@@ -234,10 +234,10 @@ centre, FUN_000f7420 and 0x1012e0), 25 units apart:
   menu's own kind (`MenuVoice`: it plays through the pause). First map of the run only, as the
   presses (a restart's second map starts none).
 * `BF_MATCH_QUIT=select`: QUIT in a match goes to that map's SELECT MISSION.
-* **A HUD on e34**: `BF_SCRIPT=off` alone skips the opening cutscene but leaves its letterbox up,
-  and with it no HUD. Add `BF_TRIGGER_FIRE=trigger_letterbox204,12,0.05` (the letterbox trigger's STOP,
-  signal 12, at 0.05 s, [camera.md](../camera.md)) to see the HUD and the squad chevrons under the
-  menu: `BF_MAP=e34 BF_SCRIPT=off BF_TRIGGER_FIRE=trigger_letterbox204,12,0.05 BF_TEST_PAUSE="esc@3;esc@5"`.
+* **A HUD on e34**: `BF_SCRIPT=off` skips the opening cutscene and, since #571, its letterbox, so the HUD
+  and the squad chevrons show under the menu (before #571 it left the letterbox up and the recipe added
+  `BF_TRIGGER_FIRE=trigger_letterbox204,12,0.05`, the letterbox trigger's STOP, signal 12, at 0.05 s,
+  [camera.md](../camera.md); it is harmless now): `BF_MAP=e34 BF_SCRIPT=off BF_TRIGGER_FIRE=trigger_letterbox204,12,0.05 BF_TEST_PAUSE="esc@3;esc@5"`.
 
 #### How it was checked
 

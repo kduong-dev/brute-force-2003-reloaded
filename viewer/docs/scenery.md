@@ -144,6 +144,13 @@
     objects that don't break, or haven't, stay as they were. Before, they hung in the air where
     the object had been, and after the review the shot that broke an object could still leave
     its own hole there: the hit and the hole's tie ran in either order.
+    A decal tied to an object that moves goes with it (#553, [maps/moving-objects.md](maps/moving-objects.md)):
+    the game clips it to the object's own nodes (FUN_00214710) and its record keeps the object and
+    the node (FUN_00213770), so it is drawn with them (inferred: the drawing wasn't traced);
+    `untie_decals` moves it by its model's change of place and turn since the last frame, a shot's
+    hole from where the object stood at the hit (`Shot::struck_pose`: an instant ray's hole comes
+    a few frames after its hit), so it lies on the face the shot met. A broken object stops
+    there: its remains are made where it broke, and its collision's stay with them.
     By the entry type's object-type:
     * 0, a compound: each part flies off as a loose tumbling body (play_pickups.rs' rigid
       body). A crate's go out from the hit, along it and up. An explosive object's go out from

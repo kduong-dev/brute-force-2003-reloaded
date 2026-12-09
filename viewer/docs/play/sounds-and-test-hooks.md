@@ -12,7 +12,9 @@ pitch); in a liquid the step is the liquid's wading step or nothing, by the dept
 liquids' sounds are requests with play parameters of their own (`WorldSound`: a position heard
 by the library's distances from the listener and dropped beyond its max distance, a volume, a
 pitch in octaves played as the speed); `BF_SOUND_LOG` prints each with its kind, volume, a
-footstep's gait factor, pitch and distance. Surface sounds live in level archives: `BF_LEVEL=<name>` (default `e01`) picks the
+footstep's gait factor, pitch and distance. A weapon's fire voice (a turret's shot, #566: turrets.md "Turrets 11") is one of them with kind 0, kept
+per weapon so that each shot cuts the one before (`play_weapon_voice.rs`); its log line is preceded by
+`weapon <slot>: ...` saying what was cut, and a sound no library has reads "no library has this sound". Surface sounds live in level archives: `BF_LEVEL=<name>` (default `e01`) picks the
 level; `mp1`'s bank is merged in too, since a mission only carries its own squad's footsteps. They
 load after the played map's own data (`load_map`, `load_default_level`) and only fill in what it
 lacks: where two levels name something alike the map's is the one found (#338, levels.md "Which

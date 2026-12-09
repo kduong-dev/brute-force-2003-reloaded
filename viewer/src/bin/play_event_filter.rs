@@ -25,7 +25,8 @@
 //!    compare filters ask whether the front event's priority B is at least the exit event's A (both from FUN_0003a990, both 0 or
 //!    more: `exit_filter`). What the goal machine does with the answer is play_ai_triggers.rs's.
 //!  - **The heap the demo keeps in pieces** (`Heap`): the game's one queue (brain+0x404) is spread over the demo's modules,
-//!    the calls' queue and what is waiting to join it (play_alarm.rs `held`), the damage events (play_enemies.rs `held`) and
+//!    the calls' queue and what is waiting to join it (play_alarm.rs `held`), the damage events (play_enemies.rs `held`),
+//!    EVT_TURRET while it is queued or its ATTACK_GUARD runs (play_turret_contacts.rs `held`, #568: relayed at its post too) and
 //!    the summary of the rest (the base goal, the fight, the walk home, GOAL_ALERT: play_alarm.rs `rest`, noted at the head of
 //!    every step of the brain, play_brain.rs `note_heap`). The throw's posts
 //!    (EVT_TGT_ENTRENCHED, EVT_TGT_IN_GROUP) and the fallback's EVT_TGT_TOO_CLOSE are kept by their own modules and not in it. The
@@ -83,6 +84,8 @@ pub fn name(e: i64) -> String {
         86 => "EVT_FRIEND_DEATH_NOISE",
         88 => "EVT_FIRST_ENEMY_KNOWN",
         93 => "EVT_DEBUG1",
+        // (the table 0x3bdb98 calls 95 EVT_DEBUG3; personality.xml's note h_0d1a0224 and the demo call it EVT_TURRET: #568)
+        95 => "EVT_TURRET",
         n => return format!("EVT {n}"),
     };
     format!("{name} ({e})")
@@ -175,10 +178,11 @@ pub fn priorities(game: &Game, personality: u32) -> impl Fn(i64) -> Option<f32> 
 
 /// The heap of `u`'s brain, whose personality has the priorities `priority` (the brain is taken out of `u` while it thinks, so
 /// the caller gives them): the calls' queue, the events waiting to join it and the rest of the brain (play_alarm.rs `held`),
-/// and its damage events (play_enemies.rs `held`).
+/// its damage events (play_enemies.rs `held`) and EVT_TURRET about a hostile turret (play_turret_contacts.rs `held`, #568).
 pub fn heap(u: &Player, priority: Priorities) -> Heap {
     let mut held = alarm::held(u, priority);
     held.extend(enemies::held(u, priority));
+    held.extend(turret_contacts::held(u, priority));
     Heap { held }
 }
 

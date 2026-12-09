@@ -90,6 +90,10 @@
 //!    would. Then (and with BF_TEST_GOTO) the level's start doesn't play its scripts (the opening,
 //!    which would hold the player for its 26 s) and the squad is in the world from the start, as
 //!    before #222. BF_SCRIPT=off: no script plays at all.
+//!    The five levels whose opening script takes down a letterbox their own FIRST_UPDATE shows
+//!    (e34, m05_b, m09_a, m09_b, m09_x, #571) start without the bars too: a letterbox-trigger's
+//!    show on FIRST_UPDATE is dropped under these hooks (logged under BF_SCRIPT_LOG), so the HUD
+//!    is up from the first frame; a show on any other signal, and every hide, work as before.
 //!  * BF_SCRIPT_LOG=1: each script's start and end, every event as it runs (the camera cuts, the
 //!    paths, the holds, the signals sent, the fades asked), the letterbox and the cutscene bit.
 //!  * BF_NO_FADE=1 (play_mission.rs): no level start fade, and no script's 120 either.
@@ -107,7 +111,7 @@ use std::sync::Arc;
 
 use bf_viewer::bf::gscr::{self, flags, Attach, EntityKind, EventKind, PathAnimation, Script, UserEvent};
 use bf_viewer::bf::hash::h;
-use bf_viewer::bf::triggers::sig;
+use bf_viewer::bf::triggers::{act, sig, Trigger};
 use bf_viewer::level_scene::Placed;
 
 use super::script_walk::{self, Walk};
@@ -303,6 +307,10 @@ pub struct Cutscenes {
     off: bool,
     /// BF_TEST_GOTO or BF_SCRIPT: the level's start doesn't play its scripts
     skip_start: bool,
+    /// BF_SCRIPT names a script one of the level's script-triggers plays on FIRST_UPDATE (the
+    /// level's own opening, `opening_scripts`): the hook plays that opening, so the letterbox
+    /// the level's start shows is kept (#571; its 103 is what takes the bars down)
+    plays_opening: bool,
     /// BF_SCRIPT=<name>[,<s>]: the script, when, and whether it's been asked
     hook: Option<(u32, f32, bool)>,
     /// the script whose update this frame stopped after an event that asked something of the
@@ -451,8 +459,10 @@ pub enum Request {
     /// `<script command>` (0 plays from the start, 1 plays it looped, 2 pause, 3 resume, 4 stop), and
     /// the signal it came on (the level's start, FIRST_UPDATE, is skipped under BF_TEST_GOTO / BF_SCRIPT)
     Script { trigger: u32, script: u32, command: i64, signal: i64 },
-    /// a letterbox-trigger's OPERATE (show) or STOP (hide), over that many seconds
-    Letterbox { trigger: u32, show: bool, secs: f32 },
+    /// a letterbox-trigger's OPERATE (show) or STOP (hide), over that many seconds, and the signal
+    /// it came on (a show on the level's start, FIRST_UPDATE, is skipped with the opening it
+    /// belongs to under BF_TEST_GOTO / BF_SCRIPT, #571)
+    Letterbox { trigger: u32, show: bool, secs: f32, signal: i64 },
 }
 
 /// The screen fade a script's code 120 asks for (the script controller's case at 0x1761e5, which
@@ -491,6 +501,18 @@ impl ScriptFade {
     }
 }
 
+/// The scripts the level's script-triggers play on the level's start: the `script-name` of each
+/// enabled script-trigger with an OPERATE entry on FIRST_UPDATE (FUN_00204ec0 plays its script;
+/// the level's start sends FIRST_UPDATE to every script-trigger, play_triggers.rs `run`). These
+/// are the levels' openings (e34_startup, m09_b_startup ...), skipped under `BF_TEST_GOTO` and
+/// `BF_SCRIPT` (#222); `BF_SCRIPT` naming one plays it as the level would.
+fn opening_scripts(triggers: &[Trigger]) -> HashSet<u32> {
+    triggers.iter()
+        .filter(|t| t.tag == h("script-trigger") && t.enabled && t.entries.iter().any(|e| e.signal == sig::FIRST_UPDATE && e.action == act::OPERATE))
+        .filter_map(|t| t.element.attr(h("script-name")).and_then(|v| v.as_hash()))
+        .collect()
+}
+
 /// A map starts: the level's scripts, cameras, paths and points; the hooks read.
 fn start(mut commands: Commands, game: Res<GameData>, map: Res<MapLevel>, current: Res<CurrentMap>) {
     CUTSCENE.store(false, Ordering::Relaxed);
@@ -506,6 +528,10 @@ fn start(mut commands: Commands, game: Res<GameData>, map: Res<MapLevel>, curren
         let name = it.next().unwrap_or("");
         let at = it.next().and_then(|s| s.parse().ok()).unwrap_or(0.0);
         cs.hook = Some((h(name), at, false));
+    }
+    // (#571: the level's own opening played by the hook keeps the letterbox its start shows)
+    if let (Some((name, _, _)), Some(level)) = (cs.hook, map.0.as_ref()) {
+        cs.plays_opening = opening_scripts(&level.triggers).contains(&name);
     }
     cs.mission = map.0.is_some() && !damage::multiplayer_map(&game.0, &current.0);
     if let Some(level) = map.0.as_ref() {
@@ -582,6 +608,39 @@ impl Cutscenes {
             self.shown = Some(c);
         }
         self.letterbox(true, 0.0);
+    }
+
+    /// Whether a cutscene is up: the cutscene bit on (a script's 122), the letterbox in or going in,
+    /// or a script's camera shown. The map editor's level end (`end_all`) only ends scripts then:
+    /// a zone end fed by a detector with no use limit asks on every entry, so a request with no
+    /// cutscene up stops nothing (the looping ambient scripts go on); one while a cutscene is up
+    /// ends it, whichever it is (#616's review).
+    pub fn is_up(&self) -> bool {
+        in_cutscene() || self.bars_to > 0.0 || self.shown.is_some()
+    }
+
+    /// A level-over or zone end in the map editor's play mode (#616; the demo's own rule, the game
+    /// has none: there the level ends and the cutscene with it): every script stops as its own
+    /// stop does (`stop`: its events' ends, the characters it held let go, so the squad is free to
+    /// move again), the letterbox goes out at once, the view back to the game's camera and the
+    /// cutscene bit off. The exit scripts bring the bars in and hold the squad for the level's
+    /// end (e05_farcast_out's trigger_letterbox250 is never stopped, m01_b_farcast_out's likewise),
+    /// which in the editor, where the level goes on, would leave full bars and no HUD.
+    pub fn end_all(&mut self, player: &mut Player, squad: &mut Squad) {
+        for k in 0..self.players.len() {
+            stop(self, k, player, squad);
+        }
+        self.resume = None;
+        self.bars = 0.0;
+        self.bars_to = 0.0;
+        self.bars_left = 0.0;
+        if self.shown.take().is_some() {
+            player.rig.cut = true;
+        }
+        CUTSCENE.store(false, Ordering::Relaxed);
+        if self.log {
+            println!("t {:.2}: a level's end in the map editor: the scripts stopped, the squad let go, the letterbox out", self.clock);
+        }
     }
 
     /// The letterbox going in (FUN_00073460: toward 1 over the show time, scaled by what's left)
@@ -708,10 +767,28 @@ fn take_requests(cs: &mut Cutscenes, tr: &mut Triggers, player: &mut Player, squ
     list.extend(tr.take_cutscene());
     for r in list {
         match r {
-            Request::Letterbox { trigger, show, secs } => {
+            Request::Letterbox { trigger, show, secs, signal } => {
+                // #571: e34, m05_b, m09_a, m09_b and m09_x show their letterbox on their own
+                // FIRST_UPDATE and only the opening's 103 takes it down (the opening, skipped
+                // here, is what would): the bars stay out, as the skipped opening leaves the view
+                // (a BF_SCRIPT that plays the level's own opening keeps the show: the opening sends
+                // only the hide, so without it the bars could never come in)
+                if show && cs.skip_start && !cs.plays_opening && signal == sig::FIRST_UPDATE {
+                    if cs.log {
+                        println!("t {:.2}: {}: the letterbox stays out (its show on FIRST_UPDATE, the skipped opening's; BF_TEST_GOTO / BF_SCRIPT)", cs.clock, cs.label(trigger));
+                    }
+                    continue;
+                }
+                // (a hide that finds the bars out and staying so, as the openings' under the hooks
+                // leave them, #571, is logged as that: it does nothing)
+                let idle = !show && cs.bars == 0.0 && cs.bars_to == 0.0;
                 cs.letterbox(show, secs);
                 if cs.log {
-                    println!("t {:.2}: {}: the letterbox {} over {secs} s", cs.clock, cs.label(trigger), if show { "in" } else { "out" });
+                    if idle {
+                        println!("t {:.2}: {}: the letterbox out over {secs} s: already out", cs.clock, cs.label(trigger));
+                    } else {
+                        println!("t {:.2}: {}: the letterbox {} over {secs} s", cs.clock, cs.label(trigger), if show { "in" } else { "out" });
+                    }
                 }
             }
             Request::Script { trigger, script, command, signal } => {
@@ -1903,6 +1980,38 @@ fn view(time: Res<Time>, mut cs: ResMut<Cutscenes>, player: Res<Player>, squad: 
             cs.hidden.swap_remove(i);
             *v = Visibility::Inherited;
         }
+    }
+}
+
+#[cfg(test)]
+mod opening_tests {
+    use super::*;
+    use bf_viewer::bf::bxml::{Element, Value};
+    use bf_viewer::bf::triggers::{Class, Entry};
+
+    /// A trigger of element `tag` naming `script`, enabled or not, with entries (signal, action).
+    fn trigger(tag: &str, script: &str, enabled: bool, entries: &[(i64, i64)]) -> Trigger {
+        let entries = entries.iter().map(|&(signal, action)| Entry { kind: 0, signal, action, match_id: 0, disable_when_spent: false,
+                                                                   limit: i64::from(i32::MAX), used: 0, extra: vec![] }).collect();
+        let element = Element { attrs: vec![(h("script-name"), Value::Hash(h(script)))], ..Default::default() };
+        Trigger { tag: h(tag), name: 1, enabled, disable_after_entry: false, disable_after_event: false, die_after_event: false, dead: false,
+                  id: 0, entries, targets: vec![], objects: vec![], transform: None, class: Class::Other, element }
+    }
+
+    /// `BF_SCRIPT` names the level's opening when a script-trigger that's enabled plays it on
+    /// FIRST_UPDATE; a script another signal plays, a disabled trigger's and a letterbox's don't
+    /// count (#571: m05_b, m09_a, m09_b and m09_x openings only hide the letterbox their start shows).
+    #[test]
+    fn the_openings_are_the_scripts_played_on_the_levels_start() {
+        let ts = [
+            trigger("script-trigger", "m09_a_startup", true, &[(sig::FIRST_UPDATE, act::OPERATE)]),
+            trigger("script-trigger", "later", true, &[(sig::USER_SIGNAL1, act::OPERATE)]),
+            trigger("script-trigger", "off", false, &[(sig::FIRST_UPDATE, act::OPERATE)]),
+            trigger("script-trigger", "stopped", true, &[(sig::FIRST_UPDATE, act::STOP)]),
+            trigger("letterbox-trigger", "box", true, &[(sig::FIRST_UPDATE, act::OPERATE)]),
+        ];
+        let set = opening_scripts(&ts);
+        assert_eq!(set, HashSet::from([h("m09_a_startup")]));
     }
 }
 

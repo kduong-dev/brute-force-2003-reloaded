@@ -341,11 +341,9 @@ pub fn plugin(app: &mut App) {
 /// edit mode hides and the letterbox fades with the rest of the HUD (play_hud_fade.rs: alpha 1 - 2 x
 /// the bars, #380). A line set under the bars shows once the HUD is back, its blink timer having
 /// run on meanwhile (whether the game's widget counts down while the HUD is off isn't traced).
-fn build(mut commands: Commands, mut game: ResMut<GameData>, mut images: ResMut<Assets<Image>>, mut shown: ResMut<HintLines>) {
-    let icons = game.0.texture_rgba(ICON_ATLAS).map(|(w, h, px)| images.add(Image::new(
-        bevy::render::render_resource::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-        bevy::render::render_resource::TextureDimension::D2, px,
-        bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb, bevy::asset::RenderAssetUsages::default())));
+fn build(mut commands: Commands, mut game: ResMut<GameData>, mut images: ResMut<Assets<Image>>, mut cache: ResMut<super::super::hud::HudImages>,
+         mut shown: ResMut<HintLines>) {
+    let icons = icon_atlas(&mut game.0, &mut images, &mut cache);
     let window = commands.spawn((HudRoot, Name::new("hint lines"), GlobalZIndex(HINT_Z),
                                  Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0),
                                         justify_content: JustifyContent::Center, ..default() })).id();
@@ -416,8 +414,8 @@ fn buttons(mut tr: ResMut<Triggers>, keys: Res<ButtonInput<KeyCode>>, mouse: Res
 
 /// The AI events of this frame, about the characters the triggers know by name (the player and the squad, the copies the
 /// triggers spawned among them): the events their brains' handlers relayed since the last frame (play_alarm.rs `relay`:
-/// the noises they heard, the calls, a hit's EVT_DAMAGED and the damage events after it, a near miss's EVT_SHOT_AT, their
-/// spawn-events, EVT_FIRST_ENEMY_KNOWN, the target pick's EVT_ENEMY_SEEN at each post, #547), EVT_ENEMY_SEEN the frame one
+/// the noises they heard, the calls, a hit's EVT_DAMAGED and the damage events after it, a near miss's EVT_SHOT_AT, EVT_TURRET's post
+/// about a hostile turret (#568), their spawn-events, EVT_FIRST_ENEMY_KNOWN, the target pick's EVT_ENEMY_SEEN at each post, #547), EVT_ENEMY_SEEN the frame one
 /// with no brain of the demo's that isn't the player's starts to see a hostile (its AI's target: the stand-in for the target
 /// pick's post, FUN_0004a860 at 0x4aadd, which a brain relays itself since #547), and a character's health, in whole percent
 /// of its most (truncated, as the damage handler's cvttss2si), falling from at least 75, 50 or 25 to under it
@@ -574,14 +572,70 @@ fn layout_width(kind: i64, vb: i64, words_text: &str, strings: &HashMap<u32, Str
     (cells, reach)
 }
 
+/// The atlas row the icon font's second row of cells starts in (`ICON_GLYPHS`'s H, I and J begin at
+/// 393.17, the first row's A to G end at 393.17): the demo's copy of the atlas (`icon_atlas`) opens
+/// its gap here.
+const ICON_ROW_SPLIT: u32 = 393;
+/// The key the demo's icon atlas is cached under in `hud::HudImages` (the texture's name xor this:
+/// the demo's own, beside the plain texture's and the grey ones' complements).
+const ICON_ATLAS_KEY: u32 = ICON_ATLAS ^ 0x0542_0542;
+
+/// The icon atlas the hint lines and the turret's controls row draw from: **the demo's fix, no part
+/// of the game**, for a faint dash under the A and Y glyphs (#542, found at #478). The record's
+/// cells for A to G end at row 393.17 and the game point-samples them 1:1, so it never draws a texel
+/// past the cell; Bevy filters the magnified node bilinearly, and its last pixel row then takes
+/// part of row 393, which holds other art: the top of the second row of cells (a white block at
+/// x 113-120 under Y, the Black button's dark top edge under A; the ink above ends at row 390 (391
+/// for E, F and G) and row 392 is empty under all seven: read from h_0b630034 through
+/// tools/tex_tool.py). So a row is added at
+/// `ICON_ROW_SPLIT`, a copy of the empty row 392 (`ICON_GAP` rows), and the second row's cells are
+/// drawn from where it moved to (`icon_rect`). Every sample then lands where it did, the glyphs
+/// drawing as before at any size, and the row under the first cells is empty. The menus' own
+/// uses of the atlas (play_menu.rs `BUTTONS`) are left on the plain texture.
+pub(crate) fn icon_atlas(game: &mut Game, images: &mut Assets<Image>, cache: &mut super::super::hud::HudImages) -> Option<Handle<Image>> {
+    super::super::hud::texture_edited(game, images, cache, ICON_ATLAS, ICON_ATLAS_KEY, gapped)
+}
+
+/// Rows `icon_atlas` adds. One is enough: every sample of A to G lies above row 393.17 (the cell's
+/// bottom edge), so the bilinear filter reaches row 393 at most, and that row is the added copy.
+const ICON_GAP: u32 = 1;
+
+/// `texture` (width, height, RGBA8) with `ICON_GAP` copies of row `ICON_ROW_SPLIT` - 1 inserted before
+/// row `ICON_ROW_SPLIT` (`icon_atlas`). A texture too short to have the row is returned as it is.
+fn gapped(w: u32, h: u32, px: Vec<u8>) -> (u32, u32, Vec<u8>) {
+    if h < ICON_ROW_SPLIT {
+        return (w, h, px);
+    }
+    let row = w as usize * 4;
+    let split = ICON_ROW_SPLIT as usize * row;
+    let mut out = Vec::with_capacity(px.len() + ICON_GAP as usize * row);
+    out.extend_from_slice(&px[..split]);
+    for _ in 0..ICON_GAP {
+        out.extend_from_slice(&px[split - row..split]);
+    }
+    out.extend_from_slice(&px[split..]);
+    (w, h + ICON_GAP, out)
+}
+
+/// An icon cell's rect on `icon_atlas`: the record's rect, a second-row cell (H, I, J) moved down
+/// by the rows added above it.
+pub(crate) fn icon_rect(rect: Rect) -> Rect {
+    if rect.min.y < ICON_ROW_SPLIT as f32 {
+        return rect;
+    }
+    let g = ICON_GAP as f32;
+    Rect::new(rect.min.x, rect.min.y + g, rect.max.x, rect.max.y + g)
+}
+
 /// A glyph line's cells as nodes under `parent`, from `corner` (units on the 640 x 480 screen):
-/// the icon font's from `icons`, the body font's from `font`.
+/// the icon font's from `icons` (`icon_atlas`, their rects `icon_rect`), the body font's from `font`.
 fn spawn_cells(commands: &mut Commands, parent: Entity, cells: Vec<Cell>, corner: Vec2, icons: &Option<Handle<Image>>, font: &Handle<Image>) {
     for c in cells {
         let image = if c.icon { icons.clone() } else { Some(font.clone()) };
         let Some(image) = image else { continue };
         let at = corner + c.at;
-        commands.spawn((ImageNode { rect: Some(c.rect), color: c.colour, ..ImageNode::new(image) },
+        let rect = if c.icon { icon_rect(c.rect) } else { c.rect };
+        commands.spawn((ImageNode { rect: Some(rect), color: c.colour, ..ImageNode::new(image) },
                         Node { position_type: PositionType::Absolute, left: Val::Percent(at.x / 6.4), top: Val::Percent(at.y / 4.8),
                                width: Val::Percent(c.size.x / 6.4), height: Val::Percent(c.size.y / 4.8), ..default() },
                         ChildOf(parent)));
@@ -837,6 +891,42 @@ impl Triggers {
 mod tests {
     use super::super::tests::live as tests_live;
     use super::*;
+
+    /// The demo's icon atlas (`gapped`, `icon_rect`): a copy of row 392 goes in before row 393, the
+    /// rows from 393 move down by one and the second row's cells with them; the first row's stay.
+    #[test]
+    fn the_icon_atlas_has_a_blank_row_under_the_first_cells() {
+        let (w, h) = (2u32, 395u32);
+        let px: Vec<u8> = (0..h).flat_map(|y| std::iter::repeat_n((y % 200) as u8, w as usize * 4)).collect();
+        let (w2, h2, out) = gapped(w, h, px);
+        assert_eq!((w2, h2, out.len()), (2, 396, 2 * 396 * 4));
+        let row = |y: usize| out[y * 8];
+        assert_eq!((row(391), row(392), row(393), row(394), row(395)), (191, 192, 192, 193, 194));
+        let a = Rect::new(40.16, 371.09, 63.25, 393.17);
+        assert_eq!(icon_rect(a), a);
+        let y0 = ICON_GLYPHS[7].2;
+        let h_cell = Rect::new(0.0, y0, 26.10, 415.26);
+        assert_eq!(icon_rect(h_cell), Rect::new(0.0, y0 + 1.0, 26.10, 416.26));
+        assert_eq!(gapped(2, 100, vec![0; 800]).1, 100);
+    }
+
+    /// The atlas rows the gap leans on, read from the game: row 392 of h_0b630034 has no ink (alpha 0)
+    /// under the first row's cells (x 40 to 205; the triggers' and START's ink reaches row 391), and the second row's cells (H, I, J) begin
+    /// in row 393 and end before the empty rows 414 to 417.
+    #[test]
+    #[ignore = "needs the game's data"]
+    fn the_rows_under_the_first_cells_are_empty_in_the_atlas() {
+        let dir = std::env::var_os("BF_DATA_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| "../Brute Force/data".into());
+        let mut game = bf_viewer::bf::character::Game::load(&dir).expect("the game's data");
+        let (w, h, px) = game.texture_rgba(ICON_ATLAS).expect("the icon atlas");
+        assert_eq!((w, h), (256, 512));
+        let alpha = |x: u32, y: u32| px[((y * w + x) * 4 + 3) as usize];
+        assert!((40..206).all(|x| alpha(x, 392) == 0));
+        for y in 414..418 {
+            assert!((0..70).all(|x| alpha(x, y) == 0), "row {y}");
+        }
+        assert!((0..70).any(|x| alpha(x, 393) > 0));
+    }
 
     /// A line just shown blinks off six times, a quarter second each, then stays on (FUN_000cb410
     /// with BLINK_TIME and BLINK_RATE; take04's BACK hint: six off phases, then steady).

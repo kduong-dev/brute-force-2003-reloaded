@@ -458,7 +458,7 @@ pub fn held(u: &Player, priority: event_filter::Priorities) -> Vec<(i64, f32)> {
 /// The message handler relays `event` to the event-triggers listening to `u`'s character (0x3dd57-0x3dd80: FUN_001fe440,
 /// before the mode test and before the event is queued): kept here until the frame's `ai_events` (play_hints.rs) hands
 /// it to them. Called wherever the demo hands a brain an event (a call, a heard noise, an entry's spawn, the damage
-/// events, EVT_FIRST_ENEMY_KNOWN), under the demo's own delivery conditions: the game relays at the handler's head, whoever
+/// events, EVT_FIRST_ENEMY_KNOWN, EVT_TURRET's post about a hostile turret: #568), under the demo's own delivery conditions: the game relays at the handler's head, whoever
 /// the event is for and whatever the brain does with it, and leaves before the relay only in a deathmatch and for a brain whose
 /// +0x794 flag is set (play_event_filter.rs). A level without triggers drops them at once.
 pub fn relay(u: &mut Player, event: i64) {

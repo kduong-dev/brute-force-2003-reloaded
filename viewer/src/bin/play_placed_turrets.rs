@@ -30,21 +30,32 @@
 //!    of its pivot, which asks play_turret_control.rs for the turret by its name (`name_of`). The
 //!    take-over is the one of #476; A leaves, Y reprograms (#479).
 //!
+//! **The stand** (#614): e05, e16, m03_b and m08_b stand each human turret on a static base,
+//! `bf::turret::HUMAN_TURRET_STAND` (h_1b0b40ec: object-type 2, 3.8 m, 40 hit points, EXPLOSION x10, no
+//! debris), placed at the turret's own transform. The object tool's "Turret stand" (`LateStand`) is that base
+//! on its own, and its "Human turret on its stand" is the pair put down as one placement: the turret as above,
+//! and a stand at the same transform (`StandUnder` names the turret it stands under). `late_stands` makes a
+//! stand what a level's is: a breakable object of the scenery's list with the type's hit points, which dies
+//! of enough damage and stays (it has no debris list), and its collision in the arena under its own object
+//! number (`Arena::place_turret` with no wreck). So the turret's death blast (80 EXPLOSION within 3 m) kills
+//! it as it does on e05. The pairing is the demo's own convenience: the game's levels place the two as separate objects.
+//!
 //! Not done: select, move, turn and delete a placed turret, and saving it with the map. Those
 //! features aren't built yet (tickets #187 and #188 are open); the tool lists the turret in the
 //! editor's `Placements`.
 //!
-//! The system runs in the turrets' schedule (`TurretUpdate`), between `find_turrets` and
-//! `pay_rewards`, so a turret put down in a frame's `Update` is made a turret and posed in that
-//! frame. The first turret on the flat floor waits one frame: it makes the empty list of usables
+//! The two systems (`late_stands`, then `late_turrets`, chained) run in the turrets' schedule
+//! (`TurretUpdate`), between `find_turrets` and `pay_rewards`, so a turret or a stand put down in a
+//! frame's `Update` is made in that frame. The first turret on the flat floor waits one frame: it makes the empty list of usables
 //! (`Usables::empty`) and goes on from the next frame. A level's start waits for its scenery list
-//! (`Scenery::is_ready`). Only that system and `forget_turrets` (a map's end) were added (play_turrets.rs
+//! (`Scenery::is_ready`). Only those systems and `forget_turrets` (a map's end) were added (play_turrets.rs
 //! says why: the maps without turrets capture as main does).
 //!
 //! Test hooks: BF_TEST_PLACE (play_testtools.rs) places one (its seventh value is the team);
 //! BF_TEST_TURRET_TAKE=<s>,placed:<n> has the player take the n-th turret placed on the map over
 //! (play_turret_control.rs); BF_TURRET_LOG=1 and BF_TOOLS_LOG=1 log each turret made (its type,
-//! team, hit points, breakable number, the triangles of its collision and its wreck's).
+//! team, hit points, breakable number, the triangles of its collision and its wreck's) and each
+//! stand ("placed stand h_f6dcd7b4 (stand:0): ... 40 hp, object .., breakable .., collision 96 triangles").
 
 use bf_viewer::bf::hash::h;
 
@@ -63,7 +74,26 @@ use super::*;
 pub(super) struct LateTurret {
     pub kind: u32,
     pub team: i64,
+    /// how far its root is above the foot of the stand it was put on (0 with none, #614; the pair's lift,
+    /// 3 m): its usable's use point is 1 m over the stand's foot (`PIVOT_UP` reused through
+    /// `Usable::of_turret`, the demo's choice: the game takes a turret over from a console), where a
+    /// character can reach it; the turret's pivot is 4 m over the foot (the root is 3 m up)
+    pub stand_drop: f32,
 }
+
+/// A static object with hit points the object tool has put down (#614), waiting to be made one
+/// (`late_stands`): its object type (`HUMAN_TURRET_STAND`), a game object of the loaded data.
+#[derive(Component, Clone, Copy, Debug)]
+pub(super) struct LateStand {
+    pub kind: u32,
+}
+
+/// On the root of the stand of a "Human turret on its stand" (#614): the turret's root it stands under,
+/// which carries the placement's `PlacedId`. For #187: the link doesn't reach the stand once the turret
+/// has broken (`track` marks the placement Gone and this root is despawned, so the stand, which stays,
+/// points at nothing): a delete can't find the stand through it then, only while the turret stands.
+#[derive(Component, Clone, Copy, Debug)]
+pub(super) struct StandUnder(pub Entity);
 
 /// The name a turret put down by the editor goes by (`Turret::name`, which a take-over asks for by
 /// and the logs print): the hash of `placed:<n>`, for the n-th one put on the map from 0.
@@ -72,10 +102,11 @@ pub(super) fn name_of(n: usize) -> u32 {
     h(&format!("placed:{n}"))
 }
 
-/// The object number of the n-th turret put down on a map whose level has `objects` objects (0 on
-/// the flat floor): past every one of the level's, so nothing that reads the level's objects by
-/// number takes it for one (`Turret::object` is the turret's identity for the contact list, the
-/// AI's rays and the crosshair, and the arena's `Tri::object`).
+/// The object number of the n-th object (turret or stand: `Turrets::placed` + `Turrets::stands`) put
+/// down on a map whose level has `objects` objects (0 on the flat floor): past every one of the level's,
+/// so nothing that reads the level's objects by number takes it for one (`Turret::object` is the
+/// turret's identity for the contact list, the AI's rays and the crosshair, and the arena's
+/// `Tri::object`).
 pub(super) fn object_of(objects: usize, n: usize) -> usize {
     objects + n
 }
@@ -83,7 +114,9 @@ pub(super) fn object_of(objects: usize, n: usize) -> usize {
 /// The turrets' schedule has the editor's turrets made after the level's are found; a map's end
 /// (`OnExit(AppState::Playing)`) forgets what the turrets knew of it.
 pub fn plugin(app: &mut App) {
-    app.add_systems(TurretUpdate, late_turrets.after(find_turrets).before(pay_rewards).run_if(in_state(AppState::Playing)))
+    // (the stands first: a turret's usable reads its stand's object number, `Turrets::stand_objects`; made
+    // after it, the turret's use line would start inside the stand's collision and be blocked on a level)
+    app.add_systems(TurretUpdate, (late_stands, late_turrets).chain().after(find_turrets).before(pay_rewards).run_if(in_state(AppState::Playing)))
         .add_systems(OnExit(AppState::Playing), forget_turrets);
 }
 
@@ -135,7 +168,7 @@ fn late_turrets(mut commands: Commands, mut scenery: ResMut<Scenery>, mut turret
             continue;
         }
         let n = turrets.placed;
-        let (name, object) = (name_of(n), object_of(objects, n));
+        let (name, object) = (name_of(n), object_of(objects, n + turrets.stands));
         let mut assets = ModelAssets { meshes: &mut meshes, materials: &mut materials, images: &mut images, bindposes: &mut bindposes };
         let Some(b) = scenery.add_turret(&mut commands, &mut game.0, &mut assets, ale.as_deref_mut(), kind, name, place, e) else {
             println!("placed turret: type h_{kind:08x} has no hit points: left as a model");
@@ -158,13 +191,74 @@ fn late_turrets(mut commands: Commands, mut scenery: ResMut<Scenery>, mut turret
         // (what the prompt calls it: the type's display name, as a console's is)
         let label = game.0.object_types.get(&kind).map(|t| t.display).filter(|&d| d != 0).and_then(|d| game.0.strings.get(&d)).cloned()
             .unwrap_or_else(|| "turret".to_string());
-        usables.add(Usable::of_turret(TurretUse { name, object, breakable: b }, label, place.translation, PIVOT_UP));
+        // (on a stand the use point is `PIVOT_UP` (1 m) over the stand's foot, not over the turret's root, so a
+        // character can reach it: the demo's choice, `LateTurret::stand_drop`)
+        let stand = turrets.stand_objects.get(&e).map(|&o| o as usize);
+        usables.add(Usable::of_turret(TurretUse { name, object, breakable: b, stand }, label, place.translation - Vec3::Y * late.stand_drop, PIVOT_UP));
         if log {
             let hp = game.0.object_types.get(&kind).map_or(0.0, |t| t.hitpoints);
             println!("t {now:.2}: placed turret h_{name:08x} (placed:{n}): type h_{kind:08x}, model h_{arch:08x}, at {:.2}, team {}, {hp} hp, object {object}, breakable {b}, \
                       collision {} triangles, wreck {} in {} bodies", place.translation, late.team, tris.len(), remains.iter().map(Vec::len).sum::<usize>(), remains.len());
         }
     }
+}
+
+/// The stands put down this frame (`LateStand`, by the object tool in `Update`), once the map's breakable
+/// objects are in: each joins the scenery's list as a level's static object with hit points does
+/// (`Scenery::add_turret` takes any `Game::shootable` type: the base has 40 hit points and no debris, so
+/// it dies and stays) and puts its collision in the arena (`Arena::place_turret`, no wreck) under its own
+/// object number. No turret components, no usable: it is scenery that shots, blasts and damage areas
+/// hurt.
+#[allow(clippy::too_many_arguments)]
+fn late_stands(mut commands: Commands, mut scenery: ResMut<Scenery>, mut turrets: ResMut<Turrets>, mut game: ResMut<GameData>, map: Res<MapLevel>,
+               current: Option<Res<CurrentMap>>, placed: Query<(Entity, &LateStand, &Transform, Option<&StandUnder>)>,
+               (mut meshes, mut materials, mut images, mut bindposes): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>, ResMut<Assets<Image>>,
+                                                                        ResMut<Assets<SkinnedMeshInverseBindposes>>),
+               mut ale: Option<ResMut<bf_viewer::ale_fx::AleAssets>>) {
+    if placed.is_empty() || !scenery.is_ready() {
+        return;
+    }
+    if let Some(m) = current.as_ref().filter(|m| !turrets.is_map(&m.0)) {
+        turrets.reset_for(&m.0);
+    }
+    let log = std::env::var("BF_TURRET_LOG").is_ok() || std::env::var("BF_TOOLS_LOG").is_ok();
+    let objects = map.0.as_ref().map_or(0, |l| l.objects.len());
+    for (e, late, &place, under) in &placed {
+        commands.entity(e).remove::<LateStand>();
+        let kind = late.kind;
+        let Some(arch) = game.0.object_meshes.get(&kind).copied() else {
+            println!("placed stand: type h_{kind:08x} has no model in the loaded data");
+            continue;
+        };
+        let n = turrets.stands;
+        let (name, object) = (stand_name(n), object_of(objects, turrets.placed + n));
+        let mut assets = ModelAssets { meshes: &mut meshes, materials: &mut materials, images: &mut images, bindposes: &mut bindposes };
+        let Some(b) = scenery.add_turret(&mut commands, &mut game.0, &mut assets, ale.as_deref_mut(), kind, name, place, e) else {
+            println!("placed stand: type h_{kind:08x} has no hit points: left as a model");
+            continue;
+        };
+        turrets.stands += 1;
+        let tris: Vec<([Vec3; 3], u8)> = bf_viewer::arena::physics_tris(&game.0, arch).into_iter().map(|(t, _, m)| (t, m)).collect();
+        if tris.is_empty() {
+            println!("placed stand h_{name:08x}: its model h_{arch:08x} has no collision in the loaded data: shots pass through it");
+        }
+        world::Arena::place_turret(&tris, &[], place.compute_matrix(), GROUND, object as u32, b);
+        // (a stand under a turret: the turret's usable passes its collision, `late_turrets`)
+        if let Some(&StandUnder(turret)) = under {
+            turrets.stand_objects.insert(turret, object as u32);
+        }
+        if log {
+            let hp = game.0.object_types.get(&kind).map_or(0.0, |t| t.hitpoints);
+            println!("placed stand h_{name:08x} (stand:{n}): type h_{kind:08x}, model h_{arch:08x}, at {:.2}, {hp} hp, object {object}, breakable {b}, collision {} triangles",
+                     place.translation, tris.len());
+        }
+    }
+}
+
+/// The name a stand put down by the editor goes by (its entry in the scenery's list, the logs): the
+/// hash of `stand:<n>`, for the n-th one put on the map from 0.
+pub(super) fn stand_name(n: usize) -> u32 {
+    h(&format!("stand:{n}"))
 }
 
 #[cfg(test)]
@@ -179,6 +273,17 @@ mod tests {
         assert_ne!(name_of(0), name_of(1));
         assert_eq!(object_of(0, 0), 0);
         assert_eq!(object_of(1200, 3), 1203);
+    }
+
+    /// #614: a stand's name and a turret's are different hashes, and the numbering the object numbers take
+    /// counts both (the n-th object put down, turret or stand, is `objects + n`).
+    #[test]
+    fn a_stand_has_its_own_name_and_shares_the_object_numbers() {
+        assert_ne!(stand_name(0), name_of(0));
+        assert_eq!(stand_name(0), h("stand:0"));
+        // a stand, then a turret, then a stand: 3 objects past a 1200-object level
+        let numbers = [object_of(1200, 0 + 0), object_of(1200, 0 + 1), object_of(1200, 1 + 1)];
+        assert_eq!(numbers, [1200, 1201, 1202]);
     }
 
     /// #538's review: leaving the map (`OnExit(AppState::Playing)`) forgets the turrets' book of it, so

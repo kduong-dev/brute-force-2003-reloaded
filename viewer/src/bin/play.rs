@@ -1384,10 +1384,13 @@ fn main() {
         .add_plugins(turret_reprogram::plugin)
         .add_plugins(turret_ai::plugin)
         .add_plugins(turret_ray::plugin)
+        .add_plugins(weapon_voice::plugin)
         .add_plugins(turret_contacts::plugin)
         .add_plugins(placed_turrets::plugin)
         // (after the turrets': its schedule goes after theirs)
         .add_plugins(cash_display::plugin)
+        // (its systems only with its hooks: last, so the others' schedules are as they were)
+        .add_plugins(moving::plugin)
         .init_resource::<UsePanel>()
         .init_resource::<AiHits>()
         .init_resource::<GameRandom>()
@@ -1663,12 +1666,16 @@ mod turret_reprogram;
 mod turret_ai;
 #[path = "play_turret_ray.rs"]
 mod turret_ray;
+#[path = "play_weapon_voice.rs"]
+mod weapon_voice;
 #[path = "play_turret_contacts.rs"]
 mod turret_contacts;
 #[path = "play_placed_turrets.rs"]
 mod placed_turrets;
 #[path = "play_cash_display.rs"]
 mod cash_display;
+#[path = "play_moving.rs"]
+mod moving;
 use bf_viewer::arena as world;
 
 /// The map's level (drawn at startup), if playing on one.
@@ -3100,6 +3107,11 @@ struct Shot {
     /// object struck (FUN_0022c4a0); the hole lies on it and goes with it (play_fx.rs
     /// `tie_decals`, #301), though the hit may have broken it by the time the hole is laid
     breakable: Option<usize>,
+    /// where that object stood at the shot, if it moves (#553, `Arena::breakable_place`): its
+    /// hole, laid when the shot lands (an instant ray's a few frames on, `Projectile::wait`), is
+    /// tied to this pose and taken on by the object's move since, so it lies on the face the shot
+    /// met (play_fx.rs `tie_decals`)
+    struck_pose: Option<Transform>,
     /// the Damage's falloff mode (h_fb124e6c) over the bullet's range (`Shot::falloff_at`)
     falloff: i64,
     range: f32,
@@ -4418,18 +4430,18 @@ fn pillars() -> impl Iterator<Item = Vec3> {
 /// down (flat floor; with the scenery put on it, #185, its arena's ground and pieces), or the
 /// map's collision, if within `max`.
 fn ray_hit(origin: Vec3, dir: Vec3, max: f32) -> Option<f32> {
-    ray_hit_past(origin, dir, max, None)
+    ray_hit_past(origin, dir, max, &[])
 }
 
-/// `ray_hit` with the arena's triangles of placed object `own` (`Tri::object`) left out, if given,
-/// and everything else kept, the level's blockers among it: the use check of a turret the map editor
-/// placed casts it from inside the turret's own collision (#538's review, play_usables.rs `sees`).
-/// With no object it is `ray_hit`.
-fn ray_hit_past(origin: Vec3, dir: Vec3, max: f32, own: Option<u32>) -> Option<f32> {
+/// `ray_hit` with the arena's triangles of the placed objects `own` (`Tri::object`) left out and
+/// everything else kept, the level's blockers among it: the use check of a turret the map editor
+/// placed casts it from inside the turret's own collision (#538's review, play_usables.rs `sees`), and
+/// from inside its stand's too when it stands on one (#614). With no object it is `ray_hit`.
+fn ray_hit_past(origin: Vec3, dir: Vec3, max: f32, own: &[u32]) -> Option<f32> {
     let arena = world::arena();
     let cast = |a: &world::Arena| match own {
-        Some(object) => a.ray_past_object(origin, dir, max, object),
-        None => a.ray(origin, dir, max),
+        [] => a.ray(origin, dir, max),
+        objects => a.ray_past_objects(origin, dir, max, objects),
     };
     if let Some(a) = arena.as_ref().filter(|a| !a.is_flat()) {
         return cast(a);
@@ -6684,6 +6696,22 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             }
             u.prev_xz = Vec2::new(u.position.x, u.position.z);
         }
+        // on their feet on a placed object that moved this frame (#553, play_moving.rs): carried
+        // by its move in x and z, with no turn and no change of height, and taken along with it
+        // (where they stood, `prev_xz`, too: the move is the object's, not theirs). The game's
+        // carry on a platform (FUN_0011caa0 after its physics step, `Arena::carry`); the moves
+        // are brought up to date first, once a frame, as its platform's update is (FUN_00156290)
+        if a.has_moving() {
+            a.settle_moves();
+            for u in units.iter_mut().filter(|u| !u.action.airborne()) {
+                let feet = u.position.y + GROUND + u.height.max(0.0);
+                if let Some(d) = a.carry(u.position.x, u.position.z, feet + STEP_UP, world::Mover::of(u.controlled)) {
+                    u.position.x += d.x;
+                    u.position.z += d.y;
+                    u.prev_xz += d;
+                }
+            }
+        }
     }
     for u in &units {
         if let Some(tr) = u.loaded.as_ref().and_then(|l| transforms.get_mut(l.root).ok()).as_mut() {
@@ -8719,11 +8747,12 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
                     continue;
                 }
                 let hit = shots::hit_normal(origin, dir, range);
+                let breakable = hit.and_then(|(t, _)| scenery::struck_at(origin, dir, t));
                 p.shots.push(Shot { weapon: w.def.name, origin, dir, dist: hit.map_or(range, |h| h.0), hit: hit.is_some(), speed,
                                     flight: if pellet.tracer { w.def.flight_effect } else { 0 }, hit_fx: w.def.hit_effect,
                                     damage: [w.def.damage_min.min(w.def.damage), w.def.damage], damage_type: w.def.damage_type, ammo: w.def.ammo_type,
                                     decal: w.def.decal, normal: hit.map_or(-dir, |h| h.1),
-                                    breakable: hit.and_then(|(t, _)| scenery::struck_at(origin, dir, t)), falloff: w.def.shots.falloff,
+                                    breakable, struck_pose: breakable.and_then(scenery::struck_pose), falloff: w.def.shots.falloff,
                                     // (the falloff runs over the bullet's range in the holder's
                                     // hands, FUN_00230040 at 0x2302ef)
                                     range: reach,
@@ -8806,6 +8835,8 @@ struct WorldSound {
     /// played at 2^pitch the speed
     pitch: f32,
     /// the request's kind, FUN_00179250's third argument (KIND_STEP, KIND_SPLASH, KIND_RAY, and
+    /// play_weapon_voice.rs's KIND_FIRE, 0: a weapon's fire voice is played by FUN_0017c110 directly, with no
+    /// request and so no kind, #566; and
     /// play_turret_gun.rs's KIND_EFFECT, the same 5 as a splash's: the game pushes 5 for both; for
     /// BF_SOUND_LOG, where the id tells those two apart)
     kind: u8,
@@ -8848,7 +8879,8 @@ const KIND_RAY: u8 = 7;
 /// Decode queued sound ids (cached as in-memory WAVs) and play them: the plain queue
 /// (`Player::sound_queue`) as it is, the world's sounds (`WorldSound`) as the game requests them.
 fn play_sounds(mut commands: Commands, mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>,
-               mut cache: ResMut<SoundCache>, mut sources: ResMut<Assets<AudioSource>>, cutscenes: Res<script::Cutscenes>, settings: Res<Settings>) {
+               mut cache: ResMut<SoundCache>, mut sources: ResMut<Assets<AudioSource>>, cutscenes: Res<script::Cutscenes>, settings: Res<Settings>,
+               mut voices: ResMut<weapon_voice::WeaponVoices>) {
     // squad members' sounds join the player's, quieter with distance (none from one not in the
     // world yet, play_script.rs: its queue is dropped; the player's own queue carries the world's
     // sounds to the listener too, so an absent leader's stays, its body making none: no step)
@@ -8881,11 +8913,34 @@ fn play_sounds(mut commands: Commands, mut player: ResMut<Player>, mut squad: Re
     // (`distance_gain`), and dropped where that's at or beyond the entry's max distance or the
     // library hasn't the id; a 2D one plays at its volume
     let listener = cutscenes.camera_at().or_else(turret_control::listener).unwrap_or(player.position + Vec3::Y * (GROUND + player.height.max(0.0)));
-    let mut queue: Vec<(u32, f32, f32)> = player.sound_queue.drain(..).map(|(id, v)| (id, v, 1.0)).collect();
-    for s in world {
-        let heard = s.heard(game.0.sounds.params(s.id), listener);
+    let mut queue: Vec<(u32, f32, f32, Option<usize>)> = player.sound_queue.drain(..).map(|(id, v)| (id, v, 1.0, None)).collect();
+    // (a weapon's fire voices come after the rest, each with its slot: the weapon's kept voice is cut
+    // first, play_weapon_voice.rs)
+    let fire: Vec<_> = voices.take().into_iter().map(|f| (f.sound, Some(f.slot))).collect();
+    let now = player.sim_time;
+    for (s, slot) in world.into_iter().map(|s| (s, None)).chain(fire) {
+        if let Some(slot) = slot {
+            // 0x22df20-0x22df5c: the weapon's last voice is stopped before the next is made; the voice
+            // is kept only when a library has the sound (FUN_0017c170 finds an entry)
+            let cut = voices.cut(slot, now);
+            if let Some((_, Some(e))) = &cut {
+                commands.entity(*e).try_despawn();
+            }
+            // (a voice asked for earlier in this frame hasn't been spawned yet: dropped, not orphaned)
+            queue.retain(|q| q.3 != Some(slot));
+            if log {
+                println!("{}", weapon_voice::cut_line(slot, cut.as_ref().map(|c| &c.0)));
+            }
+            if game.0.sounds.params(s.id).is_some() {
+                let len = voices.length(&game.0.sounds, s.id);
+                voices.made(slot, s.id, now, len);
+            }
+        }
+        // (a weapon's voice is made from the libraries (FUN_0017c170): with no entry there is none, 2D or not)
+        let heard = s.heard(game.0.sounds.params(s.id), listener).filter(|_| slot.is_none() || game.0.sounds.params(s.id).is_some());
         if log {
             let place = match (s.at, heard) {
+                (_, None) if slot.is_some() && game.0.sounds.params(s.id).is_none() => "no library has this sound (FUN_0017c170 makes no voice)".to_string(),
                 (Some(at), Some((_, Some(d)))) => format!("at {at:.2}, {d:.1} m from the listener"),
                 (Some(at), _) => format!("at {at:.2}, {:.1} m from the listener: not heard (beyond the entry's max distance, or no entry)", listener.distance(at)),
                 (None, _) => "2D".to_string(),
@@ -8897,20 +8952,23 @@ fn play_sounds(mut commands: Commands, mut player: ResMut<Player>, mut squad: Re
                      how(s.id, heard.map_or(0.0, |h| h.0)));
         }
         if let Some((volume, _)) = heard.filter(|h| h.0 > 0.0) {
-            queue.push((s.id, volume, 2f32.powf(s.pitch)));
+            queue.push((s.id, volume, 2f32.powf(s.pitch), slot));
         }
     }
     if std::env::var("BF_MUTE").is_ok() {
         return;
     }
-    for (id, volume, speed) in queue {
+    for (id, volume, speed, slot) in queue {
         let handle = cache.0.entry(id).or_insert_with(|| {
             game.0.sounds.wav(id).map(|w| sources.add(AudioSource { bytes: Arc::from(w.into_boxed_slice()) }))
         });
         match handle.clone() {
             Some(h) => {
-                commands.spawn((AudioPlayer::new(h), PlaybackSettings { speed, ..PlaybackSettings::DESPAWN },
-                                sound_classes::Voice::new(sound_classes::voice_class(&game.0.sounds, id), volume)));
+                let voice = commands.spawn((AudioPlayer::new(h), PlaybackSettings { speed, ..PlaybackSettings::DESPAWN },
+                                            sound_classes::Voice::new(sound_classes::voice_class(&game.0.sounds, id), volume))).id();
+                if let Some(slot) = slot {
+                    voices.attach(slot, voice);
+                }
             }
             None => if log {
                 println!("  sound {id:08x}: no sample data in the loaded banks");
@@ -9606,7 +9664,8 @@ impl Shot {
 /// choice draws from it, so its draws vary from hit to hit; the demo's copy is drawn by its shots
 /// only: each shot's flight effect's seed, a bolt's roll at its launch (play_bolts.rs,
 /// FUN_0022bac0), and at a hit on the world the roll (an instant ray's), the hit effects' seed and
-/// the sound (`projectiles`, `world_hit`; the seeds are the demo's draws). It replaces a
+/// the sound (`projectiles`, `world_hit`; the seeds are the demo's draws), and a turret weapon's fire
+/// voice's pick, one draw a round (FUN_00076310: play_weapon_voice.rs, #566). It replaces a
 /// seed from the muzzle's place, which saturated to 0 wherever x 977 + z 131 was negative (every
 /// shot at e34's gate: one sound, one roll, one burst).
 #[derive(Resource, Default)]
@@ -9828,7 +9887,7 @@ fn projectiles(mut commands: Commands, time: Res<Time>, mut game: ResMut<GameDat
             // the bullet's hole or scorch where it met the world, on the breakable object it met
             // there if it was one (play_fx.rs)
             if s.decal != 0 {
-                holes.0.push((s.decal, at, s.normal, s.breakable));
+                holes.0.push((s.decal, at, s.normal, s.breakable, s.struck_pose));
             }
             world_hit(&mut commands, &mut game.0, &mut ale, &mut images, &mut materials, &s, at, &mut chance, listener, &mut player, None);
         }
@@ -10478,7 +10537,7 @@ mod tests {
     #[test]
     fn a_beam_spans_the_ray() {
         let shot = |dist: f32, scoped: bool| Shot { weapon: 0, origin: Vec3::new(1.0, 2.0, 3.0), dir: Vec3::NEG_Z, dist, hit: true, speed: INSTANT_SHOT,
-                                                    flight: 0, hit_fx: 0, damage: [1.0, 2.0], damage_type: 0, ammo: 0, decal: 0, normal: Vec3::Z, breakable: None,
+                                                    flight: 0, hit_fx: 0, damage: [1.0, 2.0], damage_type: 0, ammo: 0, decal: 0, normal: Vec3::Z, breakable: None, struck_pose: None,
                                                     falloff: 0, range: 300.0, bolt: false, body: false, pass: false, scoped };
         let (place, sp) = beam_line(&shot(27.0, false));
         assert!(place.translation.distance(Vec3::new(1.0, 2.0, 3.0)) < 1e-6);
