@@ -64,6 +64,11 @@
     the first uv set as it is (the vertex declaration at 0x3c9860 puts it at v9), and take03's
     wall-gate shot, where the cliff is past 20 m, shows the same rock features at the same size
     as the demo.
+    The map editor's paint (#195, [editor.md](../editor.md) "Painting the ground") makes its
+    layers' materials the same way: `level_scene::mix_detail` is the mix `spawn_level` calls,
+    and the textures' list reads each level's terrain through `Level::terrain_geosets`, the
+    geosets `Level::load` takes (re-split from the decoder's grid where a level's `width` or cell
+    isn't the 65 x 2 m one).
   * **The bump map (#271).** The terrain materials name a normal map in their slot h_ed0b519d
     ("normalmap" by its hash; the class is `BF_DetailTextureBlend`, h_0ec4edf0, described in the
     executable as "Terrain Detail-Bump-Alpha Blend"): 140 of the 141, all P8, 132 of them 256 x

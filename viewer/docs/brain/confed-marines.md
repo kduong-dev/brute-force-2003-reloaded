@@ -14,10 +14,49 @@ yard (t335test's recipe): they reach 9.5-9.7 m from Tex at 85.7 and 88.9 s (main
 places within 8 m of the yard's end at 87.1 and 90.1 s), Cogburn walking to a cover point by him,
 both behind him where main's stood in front. They're on the player's team (0,
 their placements' alignment-type), see by the sensor above (90 degrees either way of their
-facing), fire at what they see with their aim (above), and the Red Hand fire at them. Not done:
-switching to them (the d-pad), their portraits, the squad commands. The test map's NPCs can follow
-the controlled character the way they do, without a brain (#364, [testtools.md](../testtools/npcs.md)
-"Follower": the same follow, no formation list, no squad slot).
+facing), fire at what they see with their aim (above), and the Red Hand fire at them. The test map's
+NPCs can follow the controlled character the way they do, without a brain (#364,
+[testtools.md](../testtools/npcs.md) "Follower": the same follow, no formation list, no squad slot).
+
+**They join Tex's squad, and the d-pad hands control to them** (#265). The game's spawn
+(FUN_002099e0 -> FUN_00209900) joins a squad-type copy to the first player's squad through the
+player manager (world+0xbec, vtable +0x74 = 0x8d430, then FUN_0008b400 and FUN_0005b9a0), before the
+member check, and refuses it only when a living member of the same type is already there. From the
+join a marine is a squad member like the four: the HUD's squad list puts it at its type's place
+(h_072ab4af: Cogburn 4, the left; Stout 3, the bottom; Gonzales 2, the right: FUN_000c84e0), the
+d-pad's direction of that place takes control of it (0xc7e20 reads the squad's count against the
+player manager's 0x8d9f0, so the d-pad is live once a marine is in; FUN_0008a720 reads nothing about
+the type), and the HUD (portraits, name, bars) follows whoever is controlled. The demo's
+`spawn_copy` (play_triggers.rs `join_slot`) does the same: the copy takes the squad slot of its
+type's place (`SLOT_ORDER`: Cogburn 2, Stout 0, Gonzales 1, the slots of Hawk, Brutus and Flint
+on the main game's list), `npc` None (`Player::joined`), and **keeps its brain**: nobody controls
+it, it follows as before (the follower branch of `brain::think`; the brain's `npc` writes are put
+back at the dispatch, play.rs). When a player takes it the brain is parked
+(`Player::parked`: `orders::taken` puts it there, `orders::released` brings it back as the control
+passes on: the game turns the brain off for the controlled character, 0x129430 -> FUN_00129530,
+FUN_00018150) and the character is driven like #302's own types on the test map: its type's
+camera, weapons, 90 HP and bars, the Orbital Beam, **its type's run (7.8) and dash (8.5)** (a
+controlled character of any type has them, `speeds_of`). The join is refused, and the copy stays
+an NPC, for a type with a living member in the squad (the controlled character counts) or whose
+slot is taken. The memory chip: their placements' `<h_0f77963d/>` is empty, so a death leaves none
+(`enemies::State::drops`, play_dna.rs `drop_chips`).
+
+Not done here: **orders to the marines** (a hold on their place doesn't select them, `may_order`:
+a follow-up ticket; the game gives them orders like the four, FUN_000c1280 on any member with a
+brain); the game's replacement of a dead same-type member at the join (0x8d430: FUN_001129e0 and
+FUN_0005bee0; no data needs it); a released marine's brain holding fire in FOLLOW the way the
+squad brain does (`orders::gate` skips brain members).
+
+**What counting as squad members changes** (#265's review; the details and what was checked are in
+[the hand-over page](../squad/hand-over-and-name-label.md)): the marines take the squad's pace
+record in FOLLOW (`fast_pace`: a 0.17 s step up the dash's ramp where they had 1.0 s, FUN_00058670
+fitting; not compared with main's build, whose log prints no marine's pace); the death camera cuts to
+a marine when Tex dies (`next_member`; unfilmed); a hand-over of more than 50 m sets the marine left
+to GUARD while its brain follows anyway; `BF_TEST_ORDER` with `all` writes the marines' command mode
+and their brains go on following. **They stay through the map editor's F5 round trip and a test
+session's respawn** (play_editor.rs `leave_world`: they stay in `Squad` as NPCs do, one the player
+controls is let go first, and the new squad's leader is a slot of the squad's own, Tex's, never
+a marine's), the squad menu's roster replacing a marine whose slot it gives a type of its own.
 
 Their walk to their h_131de144 points: the spawn makes those points their homes (wpoint1380 and
 wpoint1006, 0.5 and 0.9 m from their pads), but without a home-point nothing sends them there,

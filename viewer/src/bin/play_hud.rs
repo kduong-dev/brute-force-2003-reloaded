@@ -149,7 +149,7 @@ const TAB_FLASH_GROW: f32 = 1.8;
 const TAB_FLASH_SHIFT: f32 = -1.8;
 const HEALTH_ICON: u32 = 0x1BFA_5678;
 /// bar fills (4 x 8 gradients): health red, energy blue
-const HEALTH_FILL: u32 = 0xE801_997B;
+pub(super) const HEALTH_FILL: u32 = 0xE801_997B;
 /// The charge meter (the recordings, every grenade): a blue outlined bar x 354.0-367.7,
 /// y 162.0-221.7 right of the crosshair (todo/119 take01: outline y 161.3-222.0, fill y 164.0-218.7,
 /// tick y 178-180); its fill x 355.3-365.7 grows linearly from
@@ -390,7 +390,7 @@ const BAR_CHANNEL_COLS: (f32, f32) = (5.0, 175.0);
 /// The bar fills (HEALTH_FILL, ENERGY_FILL: 4 x 8 texels) are coloured in their texel rows
 /// 2-7 only (rows 0-1, as stored, are clear): just those are drawn, filling the channel's 6 open
 /// rows exactly (drawn whole, the clear rows left the colour off-centre in its box)
-const BAR_FILL_RECT: (f32, f32, f32, f32) = (0.0, 2.0, 4.0, 8.0);
+pub(super) const BAR_FILL_RECT: (f32, f32, f32, f32) = (0.0, 2.0, 4.0, 8.0);
 
 /// The bars' left edge and full width on screen (the channels' open columns).
 fn bar_span() -> (f32, f32) {
@@ -410,27 +410,27 @@ fn bar_channel(i: usize) -> (f32, f32) {
 /// in). Cut in three across: the left cap with the icons, a middle that stretches, the right cap.
 /// Its baked bars are cleared (TB_EMPTY) and the live bars drawn over them. Upright texel columns
 /// and rows:
-const TUTORIAL_BAR: u32 = 0x17F3_4CBE;
+pub(super) const TUTORIAL_BAR: u32 = 0x17F3_4CBE;
 /// the picture's frame (icons to the right tab) and its pieces: the icons (drawn solid), then the
 /// frame's left cap, middle and right cap (drawn as glass)
 const TB_ROWS: (u32, u32) = (12, 51);
 const TB_ICONS: (u32, u32) = (34, 46);
-const TB_LEFT: (u32, u32) = (46, 75);
-const TB_MIDDLE: (u32, u32) = (75, 185);
-const TB_RIGHT: (u32, u32) = (185, 212);
+pub(super) const TB_LEFT: (u32, u32) = (46, 75);
+pub(super) const TB_MIDDLE: (u32, u32) = (75, 185);
+pub(super) const TB_RIGHT: (u32, u32) = (185, 212);
 /// the bars (health, stamina): rows, and the columns both span
-const TB_BAR_ROWS: [(u32, u32); 2] = [(22, 28), (35, 41)];
-const TB_BAR_COLS: (u32, u32) = (56, 200);
+pub(super) const TB_BAR_ROWS: [(u32, u32); 2] = [(22, 28), (35, 41)];
+pub(super) const TB_BAR_COLS: (u32, u32) = (56, 200);
 /// The bars' empty part is see-through, the channel's inside clear (#35 spec 5.1: the sky shows
 /// through the empty stamina channel, take10 14 s; the dark scene through both, take07). It was
 /// the picture's own empty-bar navy (0 20 107) before the takes.
-const TB_EMPTY: [u8; 4] = [0, 20, 107, 0];
+pub(super) const TB_EMPTY: [u8; 4] = [0, 20, 107, 0];
 /// where the picture's icons and frame go on the 640 x 480 screen (their top-left, native size: its body
 /// is 38 texels high, the old frame's 37)
 const TB_AT: (f32, f32) = (52.0, 39.0);
 /// how opaque the frame is drawn (the picture is opaque, baked on the tutorial's screen; the
 /// capture's frame is glass, the sky showing through)
-const TB_ALPHA: f32 = 0.45;
+pub(super) const TB_ALPHA: f32 = 0.45;
 /// The picture row where the frame's lower half begins: the stamina widget's own frame (its
 /// pieces h_1289112b / h_f5678943 / h_0565a96e, 0xb7cb0), which the low-stamina blink tints
 /// (#35 spec 5.4: from y 57.3 down, take02; TB_AT puts picture row 12 at y 39, so 57.3 is row
@@ -445,10 +445,10 @@ const BAR_X: f32 = 73.0;
 /// bar and stamina / max-stamina x max health for the stamina bar (FUN_000b7fb0, 0xb817d): 1.66
 /// units a hit point. Measured at full (#35 spec 5.1): Tex 190.0, Brutus 174.0, Flint 148.7,
 /// Hawk 106.7 (the code's 190.9, 174.3, 149.4, 107.9).
-const BAR_PER_HP: f32 = 249.0 / 150.0;
+pub(super) const BAR_PER_HP: f32 = 249.0 / 150.0;
 /// A bar above 0 is drawn at least this long (FUN_000b7050: 2 units; the takes' sliver at 0.4
 /// stamina, take02 16.3-17.0 s).
-const BAR_MIN: f32 = 2.0;
+pub(super) const BAR_MIN: f32 = 2.0;
 
 /// The bars' full length (screen units) for a maximum health.
 fn bar_length(max_health: f32) -> f32 {

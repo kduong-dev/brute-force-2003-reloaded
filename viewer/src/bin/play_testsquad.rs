@@ -186,7 +186,9 @@ const RESPAWN_TIME: f32 = 4.0;
 ///    level's squad spawns, dressed with their loadout and `<ai>`, at the level's start, the
 ///    roster's slots), not where it died (a squad that died in lava or after a fall would respawn
 ///    into it again). The dead bodies go, the reserve is stocked again and the death camera
-///    starts anew, as F5's; the map editor's placements and NPCs aren't touched, and F5 still
+///    starts anew, as F5's; the map editor's placements and NPCs aren't touched, nor are the level
+///    characters that joined the squad (#265: the tutorial's marines, dead where they fell; the
+///    one who died last doesn't give the new squad its leader: play_editor.rs `leave_world`), and F5 still
 ///    reaches edit mode (the dead player isn't the stand-in until then). A level a test session
 ///    has loaded that isn't a mission (a deathmatch map) keeps its own rules.
 #[allow(clippy::too_many_arguments)]
@@ -211,19 +213,16 @@ fn respawn(mut commands: Commands, time: Res<Time>, mut player: ResMut<Player>, 
     *wait = 0.0;
     let (c, kind, who) = (player.character, player.kind, unit_name(&player));
     if mission {
-        // (the bodies of the dead squad and their slide puffs go, the NPCs stay after the new squad)
-        for u in std::iter::once(&mut *player).chain(squad.0.iter_mut().filter(|m| m.in_squad())) {
-            if let Some(l) = u.loaded.take() {
-                commands.entity(l.root).despawn();
-            }
-            if let Some(e) = u.slide_fx.take() {
-                commands.entity(e).despawn();
-            }
+        // (the bodies of the dead squad and their slide puffs go; the NPCs and the joined members, #265, stay after the new
+        // squad, and its leader is one of the squad's own, never the slot of a joined member who died last: `leave_world`)
+        let leader = super::editor::leave_world(&mut commands, &mut player, &mut squad);
+        let (p, mut members) = super::editor::fresh_squad(leader, None, mode.deathmatch, spawns.as_deref(), (Some(&*roster), Some(&*guns)), &player);
+        let stay = std::mem::take(&mut squad.0);
+        let (n, kept) = (members.0.len(), stay.len());
+        let (gone, replaced) = super::editor::keep_after(&p, &mut members, stay);
+        for e in gone {
+            commands.entity(e).despawn();
         }
-        let (p, mut members) = super::editor::fresh_squad(c, None, mode.deathmatch, spawns.as_deref(), (Some(&*roster), Some(&*guns)), &player);
-        let npcs: Vec<Player> = squad.0.drain(..).filter(|m| !m.in_squad()).collect();
-        let (n, kept) = (members.0.len(), npcs.len());
-        members.0.extend(npcs);
         *squad = members;
         *player = p;
         hits.0.clear();
@@ -231,8 +230,8 @@ fn respawn(mut commands: Commands, time: Res<Time>, mut player: ResMut<Player>, 
         commands.insert_resource(super::deathcam::DeathCam::default());
         status.message = Some(("Respawned".into(), MESSAGE_TIME));
         if std::env::var("BF_TOOLS_LOG").is_ok() {
-            println!("t {:.2}: {who} died with its squad: respawned after {RESPAWN_TIME} s at the level's start, {:.2}, its heading {:.0} deg (the whole squad: {n} members made fresh from the level's spawns, {kept} NPCs kept)",
-                     player.sim_time, player.position + Vec3::Y * GROUND, player.yaw.to_degrees());
+            println!("t {:.2}: {who} died with its squad: respawned after {RESPAWN_TIME} s at the level's start, {:.2}, its heading {:.0} deg (the whole squad: {n} members made fresh from the level's spawns, led by {}; {kept} NPCs and joined members kept, {replaced} of them replaced by the roster's slots)",
+                     player.sim_time, player.position + Vec3::Y * GROUND, player.yaw.to_degrees(), unit_name(&player));
         }
         return;
     }
@@ -260,6 +259,15 @@ static SLOT_KINDS: [std::sync::atomic::AtomicU32; SQUAD] = [const { std::sync::a
 /// The type squad slot `c` holds on this map (`SLOT_KINDS`), if a roster says so.
 pub(super) fn slot_kind(c: usize) -> Option<u32> {
     SLOT_KINDS.get(c).map(|k| k.load(std::sync::atomic::Ordering::Relaxed)).filter(|&k| k != 0)
+}
+
+/// A level character that joined the squad (play_triggers.rs `join_slot`, #265) takes slot `slot`:
+/// the logs name it by its type (`slot_kind`) in place of the slot's own name. `mirror_roster`
+/// writes the roster over it when the roster changes.
+pub(super) fn note_slot_kind(slot: usize, kind: u32) {
+    if let Some(k) = SLOT_KINDS.get(slot) {
+        k.store(kind, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 /// Keeps `SLOT_KINDS` to the map's roster as it changes (a map's start, the squad menu).
@@ -516,9 +524,13 @@ pub(super) fn start(game: &Game, player: &mut Player, squad: &mut Squad, deathma
 /// Makes the squad `player` leads match `roster` (`change` for each slot that differs; one that
 /// already holds its type is left as it was made, so the four give the start of before #302 to
 /// the frame): one just made, with no bodies yet (the test map's start; the map editor's play,
-/// play_editor.rs `to_play`).
+/// play_editor.rs `to_play`). A slot a joined member holds (#265) is left alone: the roster is the
+/// squad's own, and `change` would take the level character's body away unseen.
 pub(super) fn apply(roster: &Roster, player: &mut Player, squad: &mut Squad, deathmatch: bool) {
     for (c, &kind) in roster.0.iter().enumerate() {
+        if squad.0.iter().any(|m| m.joined && m.character == c) {
+            continue;
+        }
         let now = if c == player.character { Some(player.kind) } else { squad.0.iter().find(|m| m.character == c && m.in_squad()).map(|m| m.kind) };
         if now == kind || (c == player.character && kind.is_none()) {
             continue;

@@ -9,7 +9,9 @@
 //!    tool's model (play_testtools.rs `object_model`; a weapon turned side on, as it isn't seen from
 //!    its muzzle), a character standing as a new NPC stands (play_npc_ghost.rs `standing`: its idle
 //!    pose with its first gun in hand). Everything else gets an icon drawn here (`Icon`): the effects,
-//!    the skies, the music, the levels, the gallery's pages, the predefined squads, and "off".
+//!    the skies, the music, the levels, the gallery's pages, the predefined squads, and "off"; but the
+//!    ground tool's textures (#195), whose pictures the tool makes itself from each texture
+//!    (`Thumb::Made`, play_editor_paint.rs): shown as they are, never rendered, cached or dumped here.
 //!  - **The picture**: the model framed to fit (`frame`: its vertices seen along VIEW, the camera
 //!    backed off until the farthest one is inside the picture less FILL_MARGIN), from a fixed
 //!    three-quarter view (VIEW: in front, to the model's right and above), on a flat neutral background
@@ -251,6 +253,9 @@ pub(super) enum Thumb {
     Object { group: &'static str, key: u32 },
     /// a character type, by its key (play_npc_ghost.rs `standing`)
     Character(u32),
+    /// a picture its tool made itself, shown as it is: its THUMB_PX one and its SMALL_PX one (the
+    /// ground's textures, #195: play_editor_paint.rs makes them from each texture's picture)
+    Made { big: Handle<Image>, small: Handle<Image> },
 }
 
 impl std::fmt::Display for Thumb {
@@ -263,6 +268,7 @@ impl std::fmt::Display for Thumb {
             Thumb::Scenery { archive, archetype } => write!(f, "scenery {archive} h_{archetype:08x}"),
             Thumb::Object { group, key } => write!(f, "object {group} h_{key:08x}"),
             Thumb::Character(k) => write!(f, "character h_{k:08x}"),
+            Thumb::Made { .. } => write!(f, "made"),
         }
     }
 }
@@ -515,6 +521,7 @@ impl Thumbs {
     pub(super) fn picture(&mut self, thumb: &Thumb, small: bool) -> Option<Handle<Image>> {
         match thumb {
             Thumb::None => None,
+            Thumb::Made { big, small: little } => Some(if small { little.clone() } else { big.clone() }),
             t if self.failed.contains(t) => self.picture(&Thumb::Icon(Icon::Missing), small),
             Thumb::Icon(i) => {
                 let got = self.icons.get(&(*i, small)).cloned();
@@ -1186,7 +1193,8 @@ fn dump_items(t: &mut Thumbs, game: &Game, budget: &Budget, det: bool, log: bool
         n += 1;
         let file = d.dir.join(format!("{name}.png"));
         match (&thumb, icon) {
-            (Thumb::None, _) => {}
+            // (a made picture is its tool's: none to write here)
+            (Thumb::None | Thumb::Made { .. }, _) => {}
             (_, Some(i)) => {
                 // (an icon's row, or a model that couldn't be made: the missing icon)
                 d.counts[if matches!(thumb, Thumb::Icon(_)) { 2 } else { 3 }] += 1;
@@ -1487,7 +1495,7 @@ fn prepare(thumb: &Thumb, make: &mut Makers, held: Option<&Held>) -> Result<Plan
             }
             Ok(Plan::Model(request(parts, &mut make.game.0)))
         }
-        Thumb::None | Thumb::Icon(_) => Err("not a model".into()),
+        Thumb::None | Thumb::Icon(_) | Thumb::Made { .. } => Err("not a model".into()),
     }
 }
 
@@ -1598,7 +1606,7 @@ fn disk_file(t: &Thumbs, game: &Game, thumb: &Thumb) -> Option<PathBuf> {
         Thumb::Scenery { archive, archetype } => ("scenery", slug(archive), *archetype),
         Thumb::Object { group, key } => ("objects", slug(group), *key),
         Thumb::Character(k) => ("characters", game.character_type(*k).map_or("squad".to_string(), |c| slug(&c.archive)), *k),
-        Thumb::None | Thumb::Icon(_) => return None,
+        Thumb::None | Thumb::Icon(_) | Thumb::Made { .. } => return None,
     };
     Some(dir.join(kind).join(folder).join(format!("{key:08x}.png")))
 }
@@ -1621,13 +1629,13 @@ fn load_picture(file: &Path) -> Option<(Image, Image)> {
 }
 
 /// An sRGB RGBA picture `size` px square as an image.
-fn picture_image(rgba: Vec<u8>, size: u32, usage: RenderAssetUsages) -> Image {
+pub(super) fn picture_image(rgba: Vec<u8>, size: u32, usage: RenderAssetUsages) -> Image {
     Image::new(Extent3d { width: size, height: size, depth_or_array_layers: 1 }, TextureDimension::D2, rgba, TextureFormat::Rgba8UnormSrgb, usage)
 }
 
 /// An sRGB RGBA picture `from` px square made `to` px square: each texel the average of what it covers
 /// (in linear light).
-fn shrink(rgba: &[u8], from: u32, to: u32) -> Vec<u8> {
+pub(super) fn shrink(rgba: &[u8], from: u32, to: u32) -> Vec<u8> {
     let lin = |c: u8| (c as f32 / 255.0).powf(2.2);
     let table: Vec<f32> = (0..=255u8).map(lin).collect();
     let k = from as f32 / to as f32;

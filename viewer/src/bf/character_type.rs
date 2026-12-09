@@ -89,10 +89,11 @@ const H_SHIELD_RECHARGE: [u32; 3] = [0xF0A5_6297, 0x1CF6_5A16, 0xFE14_A5B7];
 const H_NPC_READY: u32 = 0x170D_B5CD;
 const H_PC_READY: u32 = 0xF599_B114;
 const H_IN_TIME: u32 = 0x1414_33F1;
-/// A placement's attributes: h_17a554bf (a character a player can take control of), h_ec5337fb
-/// (whether h_072837bb, the accuracy bonus, applies), and its drops `<h_0f77963d inventory-drop>`
-/// and ammo and grenades `<inventory><h_10dd6db2 name count>`.
-const H_CONTROLLABLE: u32 = 0x17A5_54BF;
+/// A placement's attributes: h_17a554bf (`enable-follow-camera`: the character gets its own follow
+/// camera, FUN_000da8f0; it doesn't decide whether a player can take control of it, #265),
+/// h_ec5337fb (whether h_072837bb, the accuracy bonus, applies), and its drops
+/// `<h_0f77963d inventory-drop>` and ammo and grenades `<inventory><h_10dd6db2 name count>`.
+const H_FOLLOW_CAMERA: u32 = 0x17A5_54BF;
 const H_ACCURACY_ON: u32 = 0xEC53_37FB;
 const H_ACCURACY: u32 = 0x0728_37BB;
 /// A placement `<ai>`'s h_11cddd9f (its own `vision` counts, `PlacementAi::vision_own`) and
@@ -276,8 +277,10 @@ pub struct CharacterType {
     /// `StowPlaces`), #297
     pub pickup_mode: i64,
     /// `<speeds speed>`: crouch walk, walk, run, dash (m/s; type+0x6f8..0x704, read by
-    /// FUN_0012c6c0); the squad's run and dash move by them (play_speed.rs, #345), an NPC's
-    /// drive by all four (play_enemies.rs), the rest by root motion
+    /// FUN_0012c6c0); the squad's run and dash move by them (play_speed.rs, #345), and so do those of
+    /// any character a player controls, whatever its type (#265: the tutorial's marines taken by the
+    /// d-pad, a deathmatch's `mp_*` types, `moves_by_type`), an NPC's drive by all four
+    /// (play_enemies.rs), the rest (an AI's of a type of its own) by root motion
     pub speeds: [f32; 4],
     /// `<cylinder-extents>` (FUN_00190290; type+0x1d4..0x1e0)
     pub capsule: Capsule,
@@ -603,8 +606,12 @@ pub struct Placement {
     pub items: Vec<(u32, i64)>,
     /// `<h_0f77963d inventory-drop>`: what it leaves when it dies (FUN_00156390 at 0x156666)
     pub drops: Vec<u32>,
-    /// h_17a554bf: a character a player can take control of (FUN_00156390: object +0x70 bit 4)
-    pub controllable: bool,
+    /// h_17a554bf, `enable-follow-camera` (FUN_00156390: object +0x70 bit 4, read by the character's
+    /// vtable +0x124, 0x10f8e0): the character is given a follow camera of its own as it enters the
+    /// world (FUN_000da8f0, code-map/camera.md). Not a gate on control: FUN_0008a720 and the
+    /// d-pad read nothing of it (the tutorial's V-squad marines have it and are taken by the d-pad,
+    /// #265; this field was called `controllable` before)
+    pub follow_camera: bool,
     /// h_072837bb, the accuracy bonus (-100..100, char+0x49c), when h_ec5337fb is set
     pub accuracy_bonus: Option<i64>,
 }
@@ -987,7 +994,7 @@ pub fn parse_placements(root: &Element, archive: &str) -> Vec<Placement> {
             weapons: inventory.map(|i| counted(i.children_named(h("weapon")))).unwrap_or_default(),
             items: inventory.map(|i| counted(i.children_named(H_AMMO_ITEM))).unwrap_or_default(),
             drops: e.child(H_DROPS).map(|d| weapon::hashes(d, h("inventory-drop")).into_iter().filter(|&x| x != h("")).collect()).unwrap_or_default(),
-            controllable: int(e, H_CONTROLLABLE).unwrap_or(0) != 0,
+            follow_camera: int(e, H_FOLLOW_CAMERA).unwrap_or(0) != 0,
             accuracy_bonus: (int(e, H_ACCURACY_ON).unwrap_or(0) != 0).then(|| int(e, H_ACCURACY).unwrap_or(0)),
         })
     }).collect()
@@ -1219,7 +1226,7 @@ impl Game {
             out.push(format!("placement [{}] h_{:08x} type h_{:08x} {}: \"{}\" team {} {} (own {}, type's {}) at {:.1} {:.1} {:.1} weapons {:?} drops {}{}",
                 p.archive, p.name, p.kind, if t.is_some() { "ok" } else { "UNRESOLVED" }, self.type_label(p.kind), p.team(t), team(p.team(t)),
                 p.ai.alignment, own, at.x, at.y, at.z, p.weapons.iter().map(|(w, _)| self.weapons.get(w).map_or(format!("h_{w:08x}"), |d| d.label.clone())).collect::<Vec<_>>(),
-                p.drops.len(), if p.controllable { " controllable" } else { "" }));
+                p.drops.len(), if p.follow_camera { " follow-camera" } else { "" }));
         }
         let classes = self.character_types.values().filter(|t| t.is_class()).count();
         out.push(format!("{} character types ({} models not loaded, {} without a motion set, {} without clips; {} MOTION clips missing), {} motion sets, {} placements ({} unresolved, {} with their own team)",

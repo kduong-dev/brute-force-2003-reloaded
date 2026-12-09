@@ -407,6 +407,10 @@ pub fn load_map(game: &mut Game, map: &str) -> Option<Level> {
                 collision_check(game, &l, map);
                 std::process::exit(0);
             }
+            // a map with a hummer: the engine and door sounds its libraries lack are read from other levels' (#639)
+            if l.objects.iter().any(|o| o.kind == vehicles::HUMMER) {
+                vehicle_sound::borrow(game);
+            }
             let a = world::Arena::install(game, &l);
             a.settle_pickups(game, &mut l);
             // test hook: BF_FIND_HINTER=1 scans the map's terrain extent every half metre and
@@ -899,7 +903,8 @@ struct TestDied(bool);
 /// The player at the map's start: its squad spawn-trigger's transform where the level has one
 /// for it (`spawns`, #102: the feet on the ground under it, as the game's position setter puts
 /// a copy, and its template's inventory), else the map's start point (BF_START=<n> picks
-/// another); with the test hooks' starting camera and place.
+/// another); with the test hooks' starting camera and place. On the map editor's ground (#194) on
+/// its terrain or over it (`stand_y`): a hill at the flat floor's middle is stood on.
 fn player_at_start(start: usize, spawns: &triggers::SquadSpawns) -> Player {
     // test hooks: starting camera (yaw in radians, 0 = behind the character)
     let mut p = Player::new(start);
@@ -956,7 +961,7 @@ fn player_at_start(start: usize, spawns: &triggers::SquadSpawns) -> Player {
             return p;
         }
     }
-    p.position.y = floor_y(p.position.x, p.position.z, p.position.y + GROUND, world::Body::Player) - GROUND;
+    p.position.y = stand_y(p.position.x, p.position.z, p.position.y + GROUND, world::Body::Player) - GROUND;
     p.prev_xz = Vec2::new(p.position.x, p.position.z);
     p
 }
@@ -1004,11 +1009,12 @@ fn squad_at_start(start: usize, deathmatch: bool, spawns: &triggers::SquadSpawns
 
 /// The squad's leader `start` standing at `at` (its feet) facing `yaw`, the camera behind:
 /// where the map editor's "play from here" puts it (play_editor.rs, #191). Out of any wall
-/// there, as `squad_around` puts the others.
+/// there, as `squad_around` puts the others; on the map editor's ground on its terrain or over it
+/// (`stand_y`, #194).
 fn player_at(start: usize, at: Vec3, yaw: f32) -> Player {
     let mut p = Player::new(start);
     let xz = world::arena().map_or(at.xz(), |a| a.push_out(at.xz(), BODY_RADIUS, at.y, at.y + BODY_HEIGHT, STEP_UP, world::Body::Player));
-    let feet = floor_y(xz.x, xz.y, at.y + STEP_UP, world::Body::Player);
+    let feet = stand_y(xz.x, xz.y, at.y + STEP_UP, world::Body::Player);
     p.position = Vec3::new(xz.x, feet - GROUND, xz.y);
     p.prev_xz = xz;
     p.fall_from = feet;
@@ -1046,9 +1052,9 @@ fn squad_around(start: usize, origin: Option<(Vec3, f32)>, deathmatch: bool, spa
 /// Puts squad member `m` at formation place `place` (FORMATION) round `origin` (a place and the
 /// way it faces; None: the flat floor's origin, facing -z): half the formation's spacing round a
 /// place (a map's start, the map editor's play from here), its whole spacing round the flat
-/// floor's origin; on the floor (under `origin`'s height + 1 m) and out of the walls there.
-/// `squad_around`'s, and the test map's squad menu's for a member it adds (#302,
-/// play_testsquad.rs).
+/// floor's origin; on the floor (under `origin`'s height + 1 m; on the map editor's ground on its
+/// terrain or over it, `stand_y`, #194) and out of the walls there. `squad_around`'s, and the test
+/// map's squad menu's for a member it adds (#302, play_testsquad.rs).
 fn place_in_formation(m: &mut Player, origin: Option<(Vec3, f32)>, place: usize) {
     let f = FORMATION[place % FORMATION.len()];
     let top = origin.map_or(GROUND, |(at, _)| at.y + 1.0);
@@ -1057,11 +1063,11 @@ fn place_in_formation(m: &mut Player, origin: Option<(Vec3, f32)>, place: usize)
         None => Vec3::new(f.x, 0.0, f.y),
     };
     if let Some(a) = world::arena() {
-        let feet = floor_y(m.position.x, m.position.z, top, world::Body::Character);
+        let feet = stand_y(m.position.x, m.position.z, top, world::Body::Character);
         let q = a.push_out(Vec2::new(m.position.x, m.position.z), BODY_RADIUS, feet, feet + BODY_HEIGHT, STEP_UP, world::Body::Character);
         m.position = Vec3::new(q.x, 0.0, q.y);
     }
-    m.position.y = floor_y(m.position.x, m.position.z, top, world::Body::Character) - GROUND;
+    m.position.y = stand_y(m.position.x, m.position.z, top, world::Body::Character) - GROUND;
     m.prev_xz = Vec2::new(m.position.x, m.position.z);
     m.surface = usize::MAX;
 }
@@ -1097,7 +1103,7 @@ fn end_play(mut commands: Commands, before: Option<Res<Before>>,
                                                     Without<bevy::ecs::observer::Observer>)>,
             mut cursor: Query<&mut Window, With<PrimaryWindow>>, mut saved: ResMut<focus::Saved>,
             mut turret: ResMut<turret_control::TurretControl>, mut hidden: ResMut<hud::HudHidden>, mut ride: ResMut<vehicles::VehicleControl>,
-            mut driving: ResMut<driving::Driving>) {
+            mut driving: ResMut<driving::Driving>, mut hum: ResMut<vehicle_sound::Hum>) {
     let before = before.map(|b| b.0.clone()).unwrap_or_default();
     // (a grab saved across a lost focus belongs to this map: play_focus.rs)
     saved.0 = None;
@@ -1106,6 +1112,8 @@ fn end_play(mut commands: Commands, before: Option<Res<Before>>,
     // (so is a hummer the player is in: play_vehicles.rs; and the driven hummers' bodies, play_driving.rs)
     vehicles::leave_map(&mut ride);
     driving::leave_map(&mut driving);
+    // (and the sound of the hummers: play_vehicle_sound.rs)
+    vehicle_sound::leave_map(&mut hum);
     for (e, parent) in &all {
         let new = |e: Entity| !before.contains(&e);
         if new(e) && parent.is_none_or(|p| !new(p.parent())) {
@@ -1402,6 +1410,10 @@ fn main() {
         .add_plugins(vehicles::plugin)
         // (in the ride's schedule, which the one before makes)
         .add_plugins(driving::plugin)
+        .add_plugins(vehicle_camera::plugin)
+        .add_plugins(vehicle_hud::plugin)
+        // (the hummer's sound: in the ride's schedule too, after the view)
+        .add_plugins(vehicle_sound::plugin)
         // (its systems only with its hooks: last, so the others' schedules are as they were)
         .add_plugins(moving::plugin)
         // (a hummer's death and its wreck, #559: in the ride's schedule too)
@@ -1485,6 +1497,12 @@ mod editor_screen;
 mod invincible;
 #[path = "play_editor_select.rs"]
 mod editor_select;
+#[path = "play_editor_ground.rs"]
+mod editor_ground;
+#[path = "play_editor_paint.rs"]
+mod editor_paint;
+#[path = "play_editor_pools.rs"]
+mod editor_pools;
 #[path = "play_gun_choice.rs"]
 mod gun_choice;
 #[path = "play_thumbs.rs"]
@@ -1703,6 +1721,12 @@ mod cash_display;
 mod vehicles;
 #[path = "play_driving.rs"]
 mod driving;
+#[path = "play_vehicle_camera.rs"]
+mod vehicle_camera;
+#[path = "play_vehicle_hud.rs"]
+mod vehicle_hud;
+#[path = "play_vehicle_sound.rs"]
+mod vehicle_sound;
 #[path = "play_moving.rs"]
 mod moving;
 #[path = "play_vehicle_wreck.rs"]
@@ -2199,6 +2223,23 @@ fn test_goto() -> Option<Vec<f32>> {
 /// pickup, a casing or a decal comes down on what's under it (`world::Body`, #298).
 fn floor_y(x: f32, z: f32, top: f32, body: world::Body) -> f32 {
     world::arena().and_then(|a| a.floor_below(x, z, top, body)).map_or(GROUND, |f| f.0)
+}
+
+/// The height a character put at (x, z) stands at, its floor looked for from `top` (`floor_y`). On
+/// the map editor's ground (#194, the flat test floor's) it's looked for from over the ground's
+/// terrain there if that's higher (`Arena::ground` + STEP_UP), and the terrain is the least it gets:
+/// inside a hill there's no floor under `top` (the flat floor's plane isn't under the ground) and a
+/// face too steep to stand on is no floor, so the squad started on a hill stood at GROUND inside it,
+/// and F5 on a steep face put the leader 2 m under it (#194's review). On a steep face it stands on
+/// the face and slides down it, as BF_TEST_GOTO's start on one does (#264). Elsewhere `floor_y`, as
+/// before. Where the squad starts or plays from (`player_at_start`, `player_at`,
+/// `place_in_formation`) and the tools' point under the pointer (play_testtools.rs `ground_point`).
+fn stand_y(x: f32, z: f32, top: f32, body: world::Body) -> f32 {
+    let terrain = world::arena().filter(|a| a.ground_grid().is_some_and(|g| g.covers(x, z))).and_then(|a| a.ground(x, z).map(|t| (a, t)));
+    match terrain {
+        Some((a, t)) => a.floor_below(x, z, top.max(t + STEP_UP), body).map_or(t, |f| f.0.max(t)),
+        None => floor_y(x, z, top, body),
+    }
 }
 
 #[derive(Resource)]
@@ -3609,8 +3650,21 @@ struct Player {
     /// its step runs the game's clock), until play_triggers.rs `spawn_copy` brings it (#222)
     absent: bool,
     /// the brain of a character a spawn-trigger made (#227, play_brain.rs: its home, patrol,
-    /// target, aim); None for the squad and the test map's NPCs
+    /// target, aim); a level character that joined the squad (`joined`, #265) keeps it, in `parked`
+    /// while a player controls it. None for the squad's four, the test map's NPCs and a character
+    /// a player controls
     brain: Option<Box<brain::Brain>>,
+    /// the brain of a joined member (`joined`) while a player controls it: `orders::taken` puts it here and `orders::released`
+    /// takes it back (#265). FUN_0008a720 passes control with 0x129430, which sets char+0x834 bit 3, and FUN_00129530 then
+    /// turns the brain off and the player's controller on, so nothing of the brain acts on the character a player drives:
+    /// the code keyed on `brain` (a hit's `brain::attacked`, the idle pick, the ai-triggers' pushes, the alarm lookups by
+    /// label) finds none, as it finds none on the controlled member of the test map. None for everyone else
+    parked: Option<Box<brain::Brain>>,
+    /// a level character that joined the player's squad when its spawn-trigger made it (play_triggers.rs `spawn_copy`:
+    /// FUN_00209900 -> the player manager's 0x8d430 -> FUN_0008b400, #265: the tutorial's V-squad marines): a squad member
+    /// (`npc` None, its type's HUD place for its `character`) that keeps its level brain, in `brain` or in `parked`. The
+    /// Squad Command menu's orders don't reach it yet (play_squad_menu.rs `may_order`, #265's decision: a follow-up ticket)
+    joined: bool,
     /// its AI's sensor (char+0x1b4, play_brain.rs `Sensor`): its sight distance and field of view,
     /// from its type and the placement it came from (#197), and the hostiles it knows
     sensor: brain::Sensor,
@@ -3764,6 +3818,8 @@ impl Player {
             script_walk: Default::default(),
             absent: false,
             brain: None,
+            parked: None,
+            joined: false,
             sensor: Default::default(),
             command: Default::default(),
             controlled: false,
@@ -3839,8 +3895,9 @@ impl Player {
     }
 
     /// One of the squad (Brutus, Flint, Hawk, Tex as the game has them; on the test map any type
-    /// in their slots, #302), not a test map NPC: the one control can pass to, shown on the HUD's
-    /// portraits.
+    /// in their slots, #302; a level character that joined it, `joined`, #265: the tutorial's
+    /// V-squad marines), not a test map NPC or a level character outside the squad: the one control
+    /// can pass to, shown on the HUD's portraits.
     fn in_squad(&self) -> bool {
         self.npc.is_none()
     }
@@ -4464,17 +4521,34 @@ struct Fx {
     spark_mat: Handle<StandardMaterial>,
 }
 
-/// Whether the map is the flat test floor: no arena, or the one the test tools' scenery gave it
-/// (#185, `world::Arena::flat`: its ground and the pieces put on it).
-fn flat_floor() -> bool {
-    world::arena().is_none_or(|a| a.is_flat())
-}
-
-/// Pillars of the test ground (centres); they stop shots.
+/// Pillars of the test ground (centres); they stop shots. Only on the flat test floor (no arena, or
+/// the one the test tools' scenery gave it: #185, `world::Arena::flat`, its ground and the pieces put
+/// on it), and none where the map editor's ground is (#194, play_editor_ground.rs: it takes the
+/// floor's place there, and hides their drawn boxes, `FloorParts`).
 fn pillars() -> impl Iterator<Item = Vec3> {
-    (-3..=3).flat_map(|i| (-3..=3).map(move |j| (i, j))).filter(|_| flat_floor())
+    let arena = world::arena();
+    let flat = arena.as_ref().is_none_or(|a| a.is_flat());
+    let ground = arena.and_then(|a| a.ground_grid());
+    (-3..=3).flat_map(|i| (-3..=3).map(move |j| (i, j))).filter(move |_| flat)
         .filter(|&(i, j): &(i32, i32)| (i + j) % 2 == 0 && (i, j) != (0, 0))
         .map(|(i, j)| Vec3::new(i as f32 * 9.0, GROUND + 1.5, j as f32 * 9.0))
+        .filter(move |c| ground.is_none_or(|g| !g.covers(c.x, c.z)))
+}
+
+/// The flat test floor's checkered plane's size (m a side, centred on the map's middle): `test_floor`'s;
+/// the map editor's ground (#194, play_editor_ground.rs) lays its texture on as the plane's.
+pub const FLOOR_SIZE: f32 = 200.0;
+
+/// The flat test floor's checkered plane and its pillars (`test_floor`, `pillars`), and the plane's
+/// material: the map editor's ground (#194, play_editor_ground.rs) draws the plane with a hole where
+/// it is, hides the pillars it covers and draws itself in the plane's material. Kept by entity, not
+/// marked: a marker on them would change their archetype, and with it the order the renderer takes
+/// the meshes in, with the editor off (testtools/captures.md).
+#[derive(Resource)]
+pub struct FloorParts {
+    pub plane: Entity,
+    pub material: Handle<StandardMaterial>,
+    pub pillars: Vec<Entity>,
 }
 
 /// Distance along a ray to the ground, a pillar or a breakable object the test map's tools put
@@ -4674,6 +4748,11 @@ fn aim_ray(p: &Player) -> (Vec3, Vec3) {
     (eye, turn * camera::crosshair_local(p))
 }
 
+/// The flat test floor's key light's colour (sRGB, 0-1; `test_floor`'s first light, a key in the levels'
+/// manner): also the lava's key colour on the floor, the map editor's pools' (play_editor_pools.rs,
+/// #186), as BF_LavaMaterial takes the world's key light's (level.rs `objects_key`).
+const FLOOR_KEY: [f32; 3] = [0.85, 0.82, 0.76];
+
 /// The flat test floor: checkered ground, pillars, camera and lights (BF_MAP=flat).
 fn test_floor(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>,
               images: &mut Assets<Image>) {
@@ -4682,7 +4761,7 @@ fn test_floor(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mu
                     DistanceFog { color: Color::srgb(0.47, 0.55, 0.66), falloff: FogFalloff::Linear { start: 25.0, end: 90.0 }, ..default() }));
     // a key and a fill light in the levels' manner (see level_scene::spawn_lighting)
     commands.spawn((
-        DirectionalLight { illuminance: std::f32::consts::PI, color: Color::srgb(0.85, 0.82, 0.76), shadows_enabled: true, ..default() },
+        DirectionalLight { illuminance: std::f32::consts::PI, color: Color::srgb(FLOOR_KEY[0], FLOOR_KEY[1], FLOOR_KEY[2]), shadows_enabled: true, ..default() },
         Transform::from_xyz(4.0, 8.0, -5.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
     commands.spawn((
@@ -4710,26 +4789,29 @@ fn test_floor(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mu
         address_mode_v: bevy::image::ImageAddressMode::Repeat,
         ..bevy::image::ImageSamplerDescriptor::linear()
     });
-    commands.spawn((
-        Mesh3d(meshes.add(Plane3d::default().mesh().size(200.0, 200.0))),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            base_color_texture: Some(images.add(img)),
-            uv_transform: Affine2::from_scale(Vec2::splat(100.0)),   // 2 m squares
-            perceptual_roughness: 0.95,
-            ..default()
-        })),
+    let material = materials.add(StandardMaterial {
+        base_color_texture: Some(images.add(img)),
+        uv_transform: Affine2::from_scale(Vec2::splat(100.0)),   // 2 m squares
+        perceptual_roughness: 0.95,
+        ..default()
+    });
+    let plane = commands.spawn((
+        Mesh3d(meshes.add(Plane3d::default().mesh().size(FLOOR_SIZE, FLOOR_SIZE))),
+        MeshMaterial3d(material.clone()),
         Transform::from_xyz(0.0, GROUND, 0.0),
-    ));
+    )).id();
     let pillar = meshes.add(Cuboid::new(0.6, 3.0, 0.6));
     let stone = materials.add(StandardMaterial { base_color: Color::srgb(0.55, 0.5, 0.45), perceptual_roughness: 0.9, ..default() });
+    let mut pillars = vec![];
     for i in -3..=3 {
         for j in -3..=3 {
             if (i + j) % 2 == 0 && (i, j) != (0, 0) {
-                commands.spawn((Mesh3d(pillar.clone()), MeshMaterial3d(stone.clone()),
-                                Transform::from_xyz(i as f32 * 9.0, GROUND + 1.5, j as f32 * 9.0)));
+                pillars.push(commands.spawn((Mesh3d(pillar.clone()), MeshMaterial3d(stone.clone()),
+                                             Transform::from_xyz(i as f32 * 9.0, GROUND + 1.5, j as f32 * 9.0))).id());
             }
         }
     }
+    commands.insert_resource(FloorParts { plane, material, pillars });
 }
 
 /// A level's music or ambience bed playing (`setup`, or the test tools' music picker,
@@ -5904,14 +5986,21 @@ fn autopilot(player: &mut Player) -> bool {
         // (BF_CAMERA_PITCH: another pitch, e.g. to fire down at something; with the turn a scope's
         // re-aim has given the aim, which the mouse would keep: play_camera.rs `Rig::hook_turn`)
         let turn = player.rig.hook_turn;
-        player.cam_yaw = (-to.x).atan2(-to.y) + turn.x;
+        // (BF_TEST_GOTO_LOOK_UNTIL=<s> (#265): turn the camera toward the goal only until that time
+        // and leave it after, so a hand-over's cut, which lands behind the new character along its
+        // facing, isn't turned away a frame later: the new character then runs along its facing
+        // (the stick is the camera's), not toward the goal)
+        let looking = std::env::var("BF_TEST_GOTO_LOOK_UNTIL").ok().and_then(|v| v.parse::<f32>().ok()).map_or(true, |t| player.sim_time <= t);
+        if looking {
+            player.cam_yaw = (-to.x).atan2(-to.y) + turn.x;
+        }
         let pitch: f32 = std::env::var("BF_CAMERA_PITCH").ok().and_then(|v| v.parse().ok()).unwrap_or(-0.2);
         let (down, up) = camera::pitch_limits(player);
         player.cam_pitch = (pitch + turn.y).clamp(down, up);
         player.aim = std::env::var("BF_TEST_AIM").is_ok();
         // a goal on the start itself: stand there (and look down -z)
         let stay = g[0] == g[2] && g[1] == g[3];
-        if stay {
+        if stay && looking {
             player.cam_yaw = turn.x;
         }
         // (BF_TEST_GO_AT=<s>: set off at that time instead of after 1 s, as #35 take08's dash at
@@ -6200,8 +6289,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     // the level's patrol points, for the brains' patrols (#227, play_brain.rs)
     let patrols = map.0.as_ref().map_or(&[][..], |l| &l.patrols[..]);
     // a follower's slot comes after the squad's own members' (play_brain.rs: its cautious look's
-    // phase)
-    let mut follower = squad.0.iter().filter(|m| m.in_squad()).count();
+    // phase). A joined member (#265) is counted as a follower, once, as it was before it joined
+    let mut follower = squad.0.iter().filter(|m| m.in_squad() && !m.joined).count();
     // (#335) the own world points (FUN_0014f860, kept by the character update) of the controlled
     // character and of the AI squad and its followers, and the friends the AI update's route
     // round one in the way looks through (FUN_00041870, play_routes.rs)
@@ -6325,6 +6414,11 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             script_walk::step(m, nav.graph.as_mut(), &mates, dt);
         } else if m.brain.is_some() {
             brain::think(m, &player, lead, &follow_mates, place, heading, dt, target, patrols, &game.0, difficulty.n, nav.graph.as_mut(), &leads, &profiles, kits);
+            // (#265: a joined member's brain drives the body by `testtools::npc_ai` in the goals that aren't the follow's, and that
+            // takes the character's NPC state, which the brain makes where it finds none: the member goes on being one of the squad)
+            if m.joined {
+                m.npc = None;
+            }
         } else if follow::npc_follows(m, &player) {
             // (#364) a test map NPC set to follow a friend: the squad's own FOLLOW goal, the code a
             // squad member runs (`orders::think` in the mode the NPC starts in, FOLLOW), after the
@@ -8943,7 +9037,9 @@ struct WorldSound {
     pitch: f32,
     /// the request's kind, FUN_00179250's third argument (KIND_STEP, KIND_SPLASH, KIND_RAY, and
     /// play_weapon_voice.rs's KIND_FIRE, 0: a weapon's fire voice is played by FUN_0017c110 directly, with no
-    /// request and so no kind, #566; and
+    /// request and so no kind, #566; play_vehicle_sound.rs's KIND_NONE, 0: the hummer's knocks, which
+    /// the knock rule 0x16a7f0 plays through FUN_0017c020 at once, no request (#639; the demo's own skid
+    /// and door take it too); and
     /// play_turret_gun.rs's KIND_EFFECT, the same 5 as a splash's: the game pushes 5 for both; for
     /// BF_SOUND_LOG, where the id tells those two apart)
     kind: u8,
@@ -9341,11 +9437,13 @@ fn follow_camera(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             }
         }
     }
-    // (a body parked in a hummer, #554, leaves the camera to the ride's view: play_vehicles.rs `place_view` writes it after this system, and
-    // what reads it in the next Update chain, the reticle and the Squad Command menu's Move To cursor, reads that view, a frame behind)
+    // (a body parked in a hummer, #554, leaves the camera to the ride's view: play_vehicle_camera.rs `place_view` writes it after this system,
+    // and what reads it in the next Update chain, the reticle and the Squad Command menu's Move To cursor, reads that view, a frame behind)
     if vehicles::parks(&player) {
         return;
     }
+    // (a ride just left blends its last view into this one, #556)
+    let (at, turn) = vehicle_camera::blend_back(at, turn, player.rig.hang().0, player.who(), dt);
     if let Ok((mut tr, mut projection)) = cam.single_mut() {
         *tr = Transform::from_translation(at).with_rotation(turn);
         if let Projection::Perspective(pp) = projection.as_mut() {
@@ -9780,7 +9878,10 @@ impl Shot {
 /// the sound (`projectiles`, `world_hit`; the seeds are the demo's draws), and a turret weapon's fire
 /// voice's pick, one draw a round (FUN_00076310: play_weapon_voice.rs, #566). It replaces a
 /// seed from the muzzle's place, which saturated to 0 wherever x 977 + z 131 was negative (every
-/// shot at e34's gate: one sound, one roll, one burst).
+/// shot at e34's gate: one sound, one roll, one burst). Shots draw from this one and nothing
+/// else does: the chatter keeps a copy of its own (play_chatter.rs `Lcg`) and so does the
+/// hummer's sound (play_vehicle_sound.rs `Hum::random`, a value of this type that is not the
+/// resource), so a line's roll or a squeal's pitch moves no shot's damage, effect or hit sound.
 #[derive(Resource, Default)]
 struct GameRandom(u32);
 

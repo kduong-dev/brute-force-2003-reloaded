@@ -307,10 +307,11 @@ impl Campaign {
 
     /// Whether `u` is in the campaign squad's record (the mode's +0x1c: the members FUN_0005baf0
     /// counts alive for the squad-dead countdown, FUN_00089d30; the deaths FUN_00115d50 counts as
-    /// operatives lost), in the world: the demo's own squad, or a squad type on its side that the
-    /// session counts as a member, its member flag set (the V-squad's marines once they spawn,
-    /// FUN_00209900: take11 hands the control to one of them with Tex alive, so they're the
-    /// squad's; the start marines are taken away at their spawn, the member check).
+    /// operatives lost), in the world: the demo's own squad (a level character that joined it is one,
+    /// `in_squad`: the V-squad's marines at their spawn, #265, FUN_00209900's join), or a squad type
+    /// on its side that the session counts as a member, its member flag set, that stayed outside the
+    /// squad (a join the demo refuses: a living member of its type is there, 0x8d430's rule, or its
+    /// slot is held; the start marines are taken away at their spawn, the member check).
     pub fn in_squad_record(&self, game: &Game, u: &Player) -> bool {
         if u.stand_in || u.absent {
             return false;

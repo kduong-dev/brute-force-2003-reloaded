@@ -95,9 +95,17 @@ circles and the wedge), from the radar widget's code (FUN_000ae580 and the funct
   ("hawk flint") Tex and Brutus. A member out of the world (`absent`: waiting for its spawn-trigger,
   or its copy taken away by FUN_00209900) counts as missing too. In the game the HUD's squad list
   (five entries at +0x34, one per slot by the type's +0x150) is kept each frame by FUN_000bd790:
-  FUN_000c8570 drops the characters gone, FUN_000c84e0 adds the new ones (which list it reads and
-  that the portraits draw from it aren't traced). The test map's emptied slots (#302) are the same
-  rule. Checked (30 frames each, standing at the leader's spawn): `BF_MAP=tutorial
+  FUN_000c8570 drops the characters gone, FUN_000c84e0 adds the new ones: the list at the HUD's
+  +0x30 is the squad record (the d-pad handler's too, 0xc7f1b), a character is added when it has a
+  squad (char+0x59c) and the squad is a human's (FUN_0005c0a0), and its place is its type's
+  +0x150, whatever the type. **A level character that joined the squad** (the tutorial's V-squad
+  marines, #265: the spawn's join, 0x8d430) is such a member: Cogburn stands at the left (place
+  4), Stout at the bottom (3), Gonzales at the right (2), each with its type's portrait
+  (h_f9d94425), a follow tab and a channel from its spawn on (take11), and the place it never
+  holds stays dark (take11's Gonzales). The demo gives the joined copy the squad slot of its place
+  (play_triggers.rs `join_slot`), and `slot_member` shows it like any member; the controlled
+  character's portrait never moves (a place belongs to the type, not to who is controlled). The test
+  map's emptied slots (#302) are the same rule. Checked (30 frames each, standing at the leader's spawn): `BF_MAP=tutorial
   BF_TEST_GOTO=46,-20,46,-20` and `BF_MAP=m01_a BF_TEST_GOTO=79.6,-100.5,79.6,-100.5` Tex alone,
   as take04; `BF_MAP=m01_b BF_TEST_GOTO=24.4,-10.0,24.4,-10.0` Tex and Brutus; `BF_MAP=e40
   BF_TEST_GOTO=-18.9,168.8,-18.9,168.8` and `BF_MAP=mp1` the four, as before; `BF_MAP=mp1

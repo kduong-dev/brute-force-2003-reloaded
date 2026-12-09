@@ -261,7 +261,9 @@ fn drop_chips(mut commands: Commands, chip: Option<Res<ChipModel>>, mut player: 
             continue;
         }
         u.dna_done = true;
-        if !deaths_drop {
+        // (a level character that joined the squad leaves what its placement's inventory-drop lists:
+        // the V-squad marines' is empty, #265; the four's own placements all name the chip)
+        if !deaths_drop || u.enemy.drops.as_ref().is_some_and(|d| !d.contains(&MEMORY_CHIP)) {
             continue;
         }
         // where they stood as they died, along the way they faced (forward is -z turned by yaw)

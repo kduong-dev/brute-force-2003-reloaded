@@ -1149,9 +1149,11 @@ fn draw(boxed: Res<ItemBox>, player: Res<Player>, mut game: ResMut<GameData>, ki
     let none = GrenadeKits(vec![]);
     let rgb = |c: [u8; 3]| Color::srgb_u8(c[0], c[1], c[2]);
     // (no box without a character: the editor's stand-in. The box's own level, `box_level`: with the
-    // HUD off it shows with the list only)
+    // HUD off it shows with the list only. None while the body is parked in a hummer, #556: its items
+    // can't be used or changed aboard, its controls being off, play_vehicle_hud.rs; the demo's choice)
     let level = |s: usize| if s == 0 { box_level(off.0, b.open) } else { b.open };
-    let shown = |s: usize| p.loaded.is_some() && !p.stand_in && b.slots[s].pair.is_some() && !b.slots[s].hidden && level(s) > 0.0;
+    let parked = super::vehicles::parks(p);
+    let shown = |s: usize| p.loaded.is_some() && !p.stand_in && !parked && b.slots[s].pair.is_some() && !b.slots[s].hidden && level(s) > 0.0;
     // (the widget's alpha under the Squad Command menu, FUN_000c17c0 at 0xabdb5: gone as the menu
     // fades in, none while the Move To cursor is up, #319)
     let share = menu.hud_share();

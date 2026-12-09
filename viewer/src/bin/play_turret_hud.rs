@@ -178,7 +178,7 @@ pub(super) const HUD_Z: i32 = 1;
 /// updates grow it), a line of the 14 point body font (`briefing::LINE`, 24) and the glyph 3 units
 /// lower (`GLYPH_DROP`) and one more than the icon font's 16 point line tall (`ICON_LINE`, 22): 25.
 /// What a hidden line 2 leaves in place (its height is the text widget's own). The hummer's "get out" line
-/// (play_vehicles.rs) stands where this one does.
+/// (play_vehicle_hud.rs) stands where this one does.
 pub(super) const LINE_HEIGHT: f32 = if super::briefing::LINE > hints::GLYPH_DROP + hints::ICON_LINE + 1.0 {
     super::briefing::LINE
 } else {
@@ -350,7 +350,7 @@ fn lines_place(w1: f32, w2: f32, second_hidden: bool, bottom: f32) -> (f32, f32,
 
 /// The shadow's alpha for a line at `level` (the widget's alpha): half of it as a dark layer,
 /// `SHADOW_POWER`'s blend (as play_hints.rs `words`), 0 at 0.
-fn shadow_alpha(level: f32) -> f32 {
+pub(super) fn shadow_alpha(level: f32) -> f32 {
     1.0 - (1.0 - SHADOW_SHARE * level.clamp(0.0, 1.0)).powf(SHADOW_POWER)
 }
 

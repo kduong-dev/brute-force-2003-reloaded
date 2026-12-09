@@ -544,6 +544,14 @@ pub(crate) fn glyph_line(vb: i64, words_text: &str, strings: &HashMap<u32, Strin
     layout_width(0, vb, words_text, strings)
 }
 
+/// The words alone in a glyph line's look (`words`: the body font at 14 points over its shadow) and how far they reach: the
+/// hummer's HUD's label (play_vehicle_hud.rs, #556; the demo's own).
+pub(crate) fn text_line(words_text: &str) -> (Vec<Cell>, f32) {
+    let mut cells = vec![];
+    let reach = words(&mut cells, words_text, Vec2::ZERO);
+    (cells, reach)
+}
+
 /// `layout`'s cells and the line's width (see `glyph_line`).
 fn layout_width(kind: i64, vb: i64, words_text: &str, strings: &HashMap<u32, String>) -> (Vec<Cell>, f32) {
     let text = |id: u32| strings.get(&id).cloned().unwrap_or_default();

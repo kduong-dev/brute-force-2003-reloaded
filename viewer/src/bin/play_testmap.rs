@@ -223,6 +223,7 @@ pub fn plugin(app: &mut App) {
     super::editor_screen::plugin(app);
     super::invincible::plugin(app);
     super::editor_select::plugin(app);
+    super::editor_ground::plugin(app);
     super::gun_choice::plugin(app);
     super::thumbs::plugin(app);
     super::npc_ghost::plugin(app);

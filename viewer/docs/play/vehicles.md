@@ -8,11 +8,12 @@ up. What follows the game is the *shape*: the engine's one take-over of an objec
 [turrets.md](turrets.md#turrets-2-the-player-takes-a-turret-476)). This ticket is the hand-over and the hand-back; the hummer is
 driven since Vehicles 3 (#555, [below](#vehicles-3-drive-the-hummer-555)).
 
-`src/bin/play_vehicles.rs` is the whole ride (the schedule `VehicleUpdate`, `control`, `place_view`,
-`hud_line`, the hummer's hull and exit spots). It reaches the rest through small edits: `play_usables.rs`
+`src/bin/play_vehicles.rs` is the whole ride (the schedule `VehicleUpdate`, `control`, the hummer's hull and
+exit spots; its view and its HUD are Vehicles 4's `play_vehicle_camera.rs` and `play_vehicle_hud.rs` since #556,
+[below](#vehicles-4-the-driving-camera-and-the-hud-in-a-vehicle-556)). It reaches the rest through small edits: `play_usables.rs`
 (the prompt: `Usable::of_vehicle`, `in_front`, `sees`, `ring_at`, `Usables::take_rides`), `play_script.rs`
 (`blocks_input` is also true for the parked body, `blocks_orders` is the part of it that isn't), `play_squad_menu.rs`
-(the Squad Command menu asks `blocks_orders`), `play_camera.rs` (`wall_room`), `play.rs` (`follow_camera`
+(the Squad Command menu asks `blocks_orders`), `play.rs` (`follow_camera`
 hides the body and, while it is parked, leaves the camera to the ride's view; `sight_list` leaves it out,
 `play_sounds` hears from the view, `end_play` ends the ride with the map), `play_turret_ai.rs` (a hostile
 turret's AI doesn't pick it), `play_hud.rs` (no crosshair while it is parked), `play_dof.rs`,
@@ -48,8 +49,8 @@ cut frame has no wall test (0x70339-0x70345). No data hands a slot to any object
 | What enemies see | nothing of the body while it is hidden: it is left out of `sight_list` and out of a hostile turret's AI pick (`drive`, `aim_fire`). It does not wipe what an enemy already knew: the brain keeps a contact until its forget time (`brain::FORGET`, 15 s), so for that long an enemy that knew the body may still have it as its target, unseen | follows from "hidden"; the contact memory is the brain's and is left alone |
 | The squad | its leader stays the player: the squad follows the body where it stands (beside the hummer, once it is driven); the Squad Command menu still takes orders (`blocks_orders`); a hand-over to a squad member ends the ride (below) | orders keep working. The d-pad's keys 1-4 are the menu's (a tap hands over, held 0.25 s selects for the menu) and work aboard; only the `BF_TEST_SELECT` hook is read by the body's own input and is cut |
 | The crosshair | off while the body is parked (`play_hud.rs`): its gun is cut and the picture isn't its aim's. The reticle itself runs: its centre ray and the Squad Command menu's Move To cursor read the ride's view (below) | nothing to aim at; a centre dot would suggest the hummer fires |
-| The HUD | stays (the bars, the radar, the squad's portraits, the weapon and item panels), with one line more: "[A] to get out." in the turret's controls line's place, a HUD root as the hint lines' so the letterbox fades it, and hidden while the squad menu or its Move To cursor is up (their hint rows are in that place) | the turret's HUD goes with its footage; a hummer has none, the body can be hurt, and the menu is how orders are given |
-| The camera | a placeholder chase camera (below) | the camera is Vehicles 4's |
+| The HUD | stays (the bars, the radar, the squad's portraits, the weapon panel), with one line more: "[A] to get out." in the turret's controls line's place, a HUD root as the hint lines' so the letterbox fades it, and hidden while the squad menu or its Move To cursor is up (their hint rows are in that place). Since Vehicles 4 the hummer's health bar stands over that line and the item box is off aboard ([below](#the-hud-in-a-vehicle)) | the turret's HUD goes with its footage; a hummer has none, the body can be hurt, and the menu is how orders are given |
+| The camera | #554's was a placeholder; since Vehicles 4 a chase view over the hummer's roof ([below](#vehicles-4-the-driving-camera-and-the-hud-in-a-vehicle-556)) | the camera is Vehicles 4's |
 | Leaving | A (VB 36, Space on the keyboard), on its press, nothing while a cutscene has the world (`script::in_cutscene`: the body's other controls are off then) | the turret's button |
 | The exit spot | beside the driver's door on clear ground, else the other side's, else a refusal (below); a spot another character stands on (`CROWD`, 0.8 m) is passed over while another has ground | the ticket's |
 | A hummer with no exit | not offered at the prompt, refused for the hook (`enter`: "no clear ground at either door to come out on") | nobody gets in who can't get out |
@@ -72,7 +73,7 @@ cab's geosets sit toward -z, "so the front is likely +z", todo/vehicles-research
 which hasn't been recorded). The ride's start view looks along -z from behind the hummer, and its frames show the
 tail lamps and the bed toward the camera; the right stick's swing of about 160 degrees round it
 ([Verified](#verified), the "Enter by the hold" recipe) shows the grille and the headlights at the other end. If a
-take of the real hummer says otherwise, `Vehicle::of`'s -z and `start_view`'s `NEG_Z` are the places to turn.
+take of the real hummer says otherwise, `Vehicle::of`'s -z and play_vehicle_camera.rs `heading_of`'s `NEG_Z` are the places to turn.
 
 #### Getting in
 
@@ -96,7 +97,8 @@ cleared, `PARKED` (who the parked body is, `vehicles::parks`) set. From that fra
   parked body (`parks` is by who it is), so it is drawn, takes its pad and is a target from the frame of the
   hand-over, where the first build's global flag hid it for that frame;
 * the camera is the ride's alone: `follow_camera` still steps the body's camera rig but does not write the main
-  camera while the body is parked, and `place_view` (after the Update chain, schedule `VehicleUpdate`) does. What
+  camera while the body is parked, and the ride's view (play_vehicle_camera.rs `place_view`, after the Update chain, schedule
+  `VehicleUpdate`) does. What
   reads the camera in the Update chain, the reticle's centre ray, the Squad Command menu's Move To cursor and the
   depth of field, therefore reads the ride's view, one frame behind (the first frame aboard's reticle is still the
   body's). A Move To given aboard points where the ride's view looks (Verified);
@@ -105,34 +107,18 @@ cleared, `PARKED` (who the parked body is, `vehicles::parks`) set. From that fra
 
 #### The view
 
-A placeholder chase camera (`place_view`, on `camera::follow_object`, the turret's camera): its pivot
-`PIVOT_UP` = 1.5 m over the hummer's origin, its boom `DISTANCE` = 9 m straight back along the view's turn,
-the view starting `PITCH` = -0.3 rad (17.2 degrees) down; the field of view the follow camera's (55.41
-degrees vertical); the near plane 0.1 m. The right stick and the mouse swing it round the hummer
-(`swung`: the stick cubed as the turret's is, 2 rad/s at a full push, the mouse by the settings' turn and the
-aim-invert's sign, the pitch held between -1.2 and +0.05 rad: a look-up past about 9.6 degrees (eye 1.5 - 9 sin(pitch) over the ground)
-puts the 9 m boom's eye under the floor, where the wall test pulled the boom in to a few metres and the hull filled the picture, which a full
-look-up at the first build's +0.35 rad did; the limit is 3 degrees now). The left stick, the triggers and WASD drive the hummer since Vehicles 3 ([below](#vehicles-3-drive-the-hummer-555)), and the view turns with it (`place_view` adds the hummer's turn since the last frame to the view's, so the swing is kept from its front). Under a cutscene the swing is off as the body's controls are.
-The wall test leaves the hummer's own collision out of it. **All of these numbers are the demo's.** Two
-things about the start:
-* the first frame is a cut, which the game's follow camera gives no wall test; the turret's 2 m boom doesn't
-  need one but this 9 m boom came out inside sdm_e10's hangar wall on that frame (a flat grey slab over the
-  lower picture). So the cut's boom is the room the wall test leaves (`camera::wall_room`, the first-person
-  view's walled cut's own test) and the eased boom grows out to 9 m from there;
-* a hummer parked with a wall at its back (mp8's, 0.4 m of room) would start with the eye inside its hull, so
-  `start_view` tries the turn straight behind it and seven more (`START_TURNS`) and takes the first with the
-  most room the wall test leaves (a later one only if it has more than `ROOM_GAIN` = 0.5 m over the best so
-  far). On sdm_e10's `fv_hummer_0` the straight-behind boom has 6.75 m of room (the hangar's wall; the log of a build
-  without this step) so the view starts 45 degrees to the side of it, with the full 9 m (the log's "view yaw 40.4 (the hummer's front is 85.4) ...
-  the wall test leaves 9.00 m").
+#554 had a placeholder chase camera here (its pivot 1.5 m over the hummer's origin, a 9 m boom, the right stick's swing; a
+first frame walled by `camera::wall_room` and a start turned by `start_view` to the side with the most room). Vehicles 4 (#556)
+replaced it with the ride's own view, play_vehicle_camera.rs ([below](#vehicles-4-the-driving-camera-and-the-hud-in-a-vehicle-556)):
+that pivot was inside the cab, which is how the view came to show the hull's insides.
 
-The radar turns with the body's own view, not this one: a placeholder.
+The radar turns with the body's own view, not the ride's: not changed by Vehicles 4.
 
 #### Leaving, and the exit spot
 
 A (VB 36: Space, the pad's A) on its press, the turret's leave, and nothing while a cutscene has the world
 (`script::in_cutscene`; the hook's press included: it is spent, logged, and the ride goes on); the "[A] to get out." line
-(`hud_line`, the hint lines' own look, a `HudRoot` so the letterbox fades it with the rest of the HUD, play_hud_fade.rs) says so; it is
+(play_vehicle_hud.rs since #556, the hint lines' own look, a `HudRoot` so the letterbox fades it with the rest of the HUD, play_hud_fade.rs) says so; it is
 hidden while the Squad Command menu or its Move To cursor is up (`SquadMenu::up`: the cursor's own hint rows are drawn in the same
 place and the two overprinted when it was shown) and under the map editor and a turret's HUD, as the hint lines are. `Vehicle::exit` finds where the body comes out: the driver's side first
 (the hummer's local -x, the left: **a guess**, left-hand drive; the model has no seat or wheel to say), then
@@ -152,7 +138,8 @@ side with no spot hands the body to the other; with none on either **the press i
 had an exit at its start, so this is a hummer moved or walled in since). The body's camera cuts back
 looking at the door from the open side (`Exit::look`: the heading from the spot to the door's point, the
 body facing the other way), with its wall test (`camera::cut_walled`), so the picture has the hummer and
-its "Hold [X] to drive the hummer." in it: the body is back within reach.
+its "Hold [X] to drive the hummer." in it: the body is back within reach. Since Vehicles 4 the ride's last view blends into that one
+over half a second (play_vehicle_camera.rs `blend_back`).
 
 #### The ends
 
@@ -163,7 +150,7 @@ a time: a guard); the body died; the hummer was destroyed (the body comes out as
 where no door has ground; since Vehicles 7, #559, it is thrown out and hurt, and the hummer is swapped for its wreck a frame later, [below](#vehicles-7-a-hummers-damage-and-death-559)); A. Leaving the map ends the ride with it (`leave_map`). A ride that ends keeps its
 session one more frame (`Session::ending`, the demo's: the body's camera is cut at once, `PARKED` is cleared in the
 frame of the end so that frame's input, drawing and sight are the body's, and the session is dropped at the next frame's start).
-That frame's picture is the camera as it was left: `place_view` writes nothing once the ride is left, so a turret's first view (a turret
+That frame's picture is the camera as it was left: the ride's `place_view` writes nothing once the ride is left, so a turret's first view (a turret
 taken over while aboard) and a hand-over's new character's camera, both made earlier in that frame, are not overwritten by the ride's
 view for a frame, as the first build did.
 
@@ -273,8 +260,8 @@ and #109 in) with this branch merged in; "main's build" below is `bf_main/bf_pla
 * **Not done**: (the hummer is driven since Vehicles 3, [below](#vehicles-3-drive-the-hummer-555): made movable at its first drive, not at a map's load, [maps/moving-objects.md](../maps/moving-objects.md))
   `BF_TEST_SELECT` is cut aboard (the keys 1-4, the menu's own, work); a refused A has a log line and no message
   or sound; the crosshair is off aboard and nothing replaces it (its centre ray and the Move To cursor read the ride's view, a frame behind); enemies that knew the
-  body keep it as a contact for 15 s (above); nothing sounds for the door; no sound for the engine; the radar turns with the body, not the view; a hummer pushed against a wall at its back still
-  gets the minimal boom the wall test leaves (a placeholder camera in a tight spot: Vehicles 4's).
+  body keep it as a contact for 15 s (above); the door and the engine sound since #639 ([below](#vehicles-sound-the-hummers-engine-skids-knocks-and-doors-639)); the radar turns with the body, not the view; a hummer pushed against a wall at its back still
+  gets the minimal boom the wall test leaves (a placeholder camera in a tight spot: Vehicles 4's, which hangs the view over the roof instead).
 * **Found**: e16's `fv_hummer_5` is under the hilltop (the level places it so), so both of its sides are blocked and it can't be reached on foot: nothing to do with the ride.
   `BF_TEST_GOTO`'s autopilot overrides the camera's yaw every frame (`player.cam_yaw`), so a run that wants a particular on-foot view has to use the free camera (`BF_TEST_FREECAM`, which didn't engage on sdm_e10 in this ticket's trials: not looked into) or `BF_VIEW_AT`.
   The test tools' hooks (`BF_TEST_NPC`, `BF_TEST_EDIT` ...) run only under `--test` or `--edit`; a plain `BF_MAP` run ignores them without a word.
@@ -286,10 +273,10 @@ gravity, its steepest floor and the model's measurements is made up, the ticket'
 comment says "invented". The product owner judges how it feels.
 
 `src/bin/play_driving.rs` is the whole of it (`plugin`: `drive` and `pose_wheels`, chained in the ride's schedule
-`VehicleUpdate` after `control` and before `place_view`). It reaches the rest through small edits:
+`VehicleUpdate` after `control` and before the ride's view, play_vehicle_camera.rs `place_view`). It reaches the rest through small edits:
 `play_vehicles.rs` (`Vehicle::rig`, the wheels and axles measured with the hull; `VehicleControl::riding`;
 `Vehicle::rolling`, a hummer still rolling isn't got into; `ride_along`, the parked body carried beside the hummer;
-`Vehicle::fallen`, a hummer under the world's floor is gone; `place_view` turns the view with the hummer),
+`Vehicle::fallen`, a hummer under the world's floor is gone; #555's `place_view` turned the view with the hummer, Vehicles 4's follows its heading),
 `play_usables.rs` (`in_front`: no prompt on a rolling hummer), `play_turret_gun.rs` (`Pad::drive`: the left stick
 through the pad's dead zone, the triggers), `play_moving.rs` (`move_placed`, shared with `BF_TEST_MOVE_OBJECT`: the
 collision, the model and the scenery record put where the hummer is), `play_ragdoll.rs` (`closest_on_triangle`,
@@ -473,9 +460,10 @@ largest of them); the brake (at a stop, reverse) the left trigger, S or the hook
 stick across (through the pad's tracked dead zone, FUN_001f29c0 / FUN_001f3400, as the turret's sticks), D minus A
 and the hook's, summed and held to -1..1. Nothing is read under a cutscene or while the Squad Command menu is up
 (the hummer is still driven then, with nothing pressed: it rolls to a stop and holds). A (Space) gets out (#554):
-the handbrake then holds it. The view swings round it as before (#554's right stick and mouse) and turns with it:
-`place_view` adds the hummer's turn since the last frame to the view's, so a turning hummer keeps the swing from its
-front (the pitch isn't followed; the camera is Vehicles 4's).
+the handbrake then holds it. The view swings round it (the right stick and the mouse) and follows it: #555 added the
+hummer's turn since the last frame to the view's; since Vehicles 4 the view hangs behind the hummer's heading with a
+lag, its pitch following the slope, and the swing springs back
+([below](#vehicles-4-the-driving-camera-and-the-hud-in-a-vehicle-556)).
 
 #### The body rides along
 
@@ -668,9 +656,9 @@ The second round (the review's and the tester's findings) on its own build, the 
 * **Guessed**: every number in the table (invented), and the model itself (a box's inertia, a box of balls for the
   body: the bonnet's slope and the bumpers aren't followed); that crates and barrels stop it; that what stands in the
   bed rides in it (cargo) and that the body rides along beside the hummer.
-* **Not done**: hitting characters and breaking what it hits (Vehicles 5), the AI (6), damage and the wreck (7, done: #559, below), the
-  camera (4: the view only turns with it), the chopper, an engine or tyre sound; the ground's material doesn't change
-  the grip; a liquid (sdm_e10's pond) is nothing to it (not tried); a driven hummer doesn't open what opens for a character
+* **Not done**: hitting characters and breaking what it hits (Vehicles 5), the AI (6), damage and the wreck (7, done: #559, [below](#vehicles-7-a-hummers-damage-and-death-559)), the
+  camera (4: the view only turns with it), the chopper (#562: its engine is the loop the hummer's now plays, [below](#vehicles-sound-the-hummers-engine-skids-knocks-and-doors-639)); the ground's material doesn't change
+  the grip (the hummer's sounds are #639's, below); a liquid (sdm_e10's pond) is nothing to it (not tried); a driven hummer doesn't open what opens for a character
   (the body rides along but doesn't walk; not tried since), so sdm_e10's garage door has to be opened by someone walking
   to it first. A pickup in the bed isn't carried; a broken piece of cargo's remains stay where it broke. Getting out of a
   hummer that is tilted or on its side isn't handled (a follow-up: the exit spots are measured level). Reverse climbs
@@ -684,6 +672,619 @@ The second round (the review's and the tester's findings) on its own build, the 
   down only, so a step lower than the body's floor (0.45 m) is climbed with a jolt and the tyre can show through the
   step's face for a frame or two. `BF_TEST_FREECAM` with several entries didn't move the camera on to the later poses
   in these runs: one pose a run was used.
+
+### Vehicles 4: the driving camera and the HUD in a vehicle (#556)
+
+**This is the demo's own.** The game has no vehicle camera and no vehicle HUD (todo/vehicles-research/leads.md §2.4):
+a game object's answer to the follow camera (0x15b260) is a camera on its origin that turns with it, nothing to
+build a chase on. So the view is the follow camera's rig ([camera.md](../camera.md#a-driven-hummers-view-556-demo-own):
+the leash, the height's dead zone, the boom's turn, the wedge's wall test, the distance's ease) on a pivot and a
+turn of the demo's own, and the HUD borrows the turret's controls line and the health bar's look. **Every number
+below is invented** and its const's comment says so.
+
+`src/bin/play_vehicle_camera.rs` is the view (`place_view`, in `VehicleUpdate` after the drive; `blend_back`, which
+play.rs `follow_camera` applies after a ride), `src/bin/play_vehicle_hud.rs` the HUD (`update`, after the view).
+Small edits: `play_camera.rs` (`follow_chase` and its `ChaseRules`, `wall_test_in`, `Rig::hang`, `CUT_DISTANCE`
+shared), `arena.rs` (`hull_triangles_except_all`),
+`play_vehicles.rs` (the session holds the view's and the HUD's state; `Vehicle::drawn`, the model's box; #554's
+view, swing and HUD line moved out and replaced), `play_itembox.rs` (no item box while the body is parked),
+`play_hud.rs` (the tutorial bar picture's constants shared), `play_hints.rs` (`text_line`), `play_turret_hud.rs`
+(`shadow_alpha` shared), `play_driving.rs` (`CARGO_SLACK` shared), `play_turret_gun.rs` (`Pad::look`'s doc) and
+`play.rs` (the hand-back, given the controlled character). Code map rows:
+camera.md's `FUN_000702a0`, `FUN_000718f0`, `FUN_00073710`, `FUN_00073970`, `FUN_00070090`, `FUN_00073f90` and
+`0x15b260`; hud.md's `FUN_000b7050` and `0xca980`.
+
+#### Why the view went inside the hull
+
+The product owner saw the camera go inside the hummer while driving, the hull's insides stretched across the
+picture. #554's view hung from a pivot 1.5 m over the hummer's origin: inside the cab (the hull's top is 2.27 m
+over it). Its wall test left the hummer's own collision out but not what stands in its bed: mp8's `fv_hummer_0`
+carries two fuel cans (objects 304 and 305, cargo since #555). Through a hard turn the wedge met them
+(`BF_CAMERA_LOG=2` on main's build: triangles 1.7 to 1.9 m over the ground 2 m behind the origin, t 1.67 to 1.87)
+and with no step clear the boom fell to the 0.4 m floor: the eye 0.4 m from a pivot inside the cab, so inside the
+hull (main's frames 25 to 28 of the first recipe below). Any wall the wedge met that close did the same. The view
+below hangs the pivot over the roof, leaves the cargo out of the wall test, pulls in by eighths and keeps a guard
+round the hull last.
+
+#### The view
+
+* **The pivot** (`pivot_of`): over the middle of the box round the hummer's collision and its drawn model
+  (`guard_box`: x -1.73..1.76, y 0.00..2.89, z -2.96..2.97 on sdm_e10's and mp8's), `OVER_ROOF` over the box's
+  highest corner as the hummer stands, so a tilted hummer's raised corner lifts it: 3.49 m over a level hummer's
+  origin. A boom going back and up from there keeps the eye outside the hull however short the wall test makes it
+  (`the_boom_never_goes_under_the_roof_over_the_hull`).
+* **Under a ceiling** (`hang_under`, round 2): a probe (`probe`: an upright square prism `SIGHT_ROOM` either way)
+  goes straight up from `SIGHT_ROOM` over the collision's top under the pivot, as the hummer stands, tilted or
+  not (`top_over`), to `HEADROOM` over the pivot (round 3; `CEILING_ROOM` before), against the follow camera's
+  world (`Arena::hull_triangles_except_all`, `convex_meet`; halved to `SEARCH_TO`, `ceiling_among`). The first
+  thing it meets is the ceiling: the pivot hangs `CEILING_ROOM` under it, or halfway between it and the
+  collision's top when that leaves less; a ceiling higher than that leaves the pivot alone and only ducks the boom
+  (below). Round 1 started the test at the drawn top, the antenna's 2.89 m, so a roof between it and the
+  collision's 2.27 m wasn't seen, and lowered only the wanted pivot, which the leash and the height's dead zone
+  then carried down late (up to 0.5 s, seconds for a drop inside its 0.25 m): the pivot rose through mp8's shed B
+  roof. Now the pivot the rig hangs from is held under it at once and the dead zone starts again there
+  (`camera::ChaseRules::ceiling`).
+* **Over the tail** (`Over`, rounds 2 and 3): where the ceiling has left the view less than `ROOM_MIN` (the guard's
+  and the sight line's, 0.55 m) over the collision's top at the middle for `DWELL`, and the tail has it, the view
+  cuts to hang over the tail instead (`pivot_of` over the back face's middle): a hummer half through a wall, or
+  jammed under a roof, is seen from behind its tail. It cuts back once the middle has `ROOM_SLACK` more than
+  `ROOM_MIN`, or the tail has less than `ROOM_MIN` - `ROOM_SLACK` and no more than the middle; no cut comes
+  within `DWELL` of the last, and a ride's first frame decides at once. Round 2 cut the moment the middle lost
+  the room and the tail had it, and back the moment the tail lost it: the review found that a flat ceiling about
+  0.55 m over the collision's top, under which the suspension bobs, could cut it to and fro, and a beam 2.44 to
+  2.85 m up passed at 8 m/s cut it twice in about six frames; now the bobbing ceiling cuts once at most and the beam
+  (the middle short of room for about 0.1 s) not at all (`a_squeezed_middle_hangs_the_view_over_the_tail` runs both at
+  15 and 60 frames a second). With neither end's room it stays over the middle: the guard's hold keeps the last
+  clear eye while it may (below), else the eye is squeezed where the guard leaves it.
+* **The boom ducks under a ceiling** (`duck_for`, round 3): the chase's pitch is raised by as much as runs the
+  wall test's wedge (its top `camera::WEDGE_TILT`, 5 degrees, over the boom) `SIGHT_ROOM` under the ceiling out to
+  the boom's end, so the boom goes back under it rather than up into it; `HEADROOM` (3.03 m over the pivot) is
+  where the wedge's top reaches behind a level hummer, so no higher ceiling can cut the boom. The duck deepens with
+  a lag of `DUCK_IN` and comes back up with one of `DUCK_OUT`, but only while the higher view (the wanted pivot
+  and the shallower duck) has at least the room the view has now (the rig's pivot and the duck as it is, the wall
+  test's at both); otherwise the duck and the pivot's height are both held (`ChaseRules::ceiling` at the rig's
+  pivot, never under `SIGHT_ROOM` over the collision's top), so a boom still under a roof the hummer has driven
+  out of stays under it. The tester's r2_e10a drove under sdm_e10's dropship (object type h_1e50b5e0, its belly
+  0.75 m over the collision's top): round 2's rising boom met the belly 0.37 m over the capped pivot, the wall
+  test took it in to 1.25 m over three frames (eye steps of 4.1 and 4.55 m) and the view sat on the roof with the
+  belly over it until 4.6 s; on the way out the pivot rose past the belly's edge beside the fuselage's flank and the
+  boom met that. Now the view lowers behind the hummer as it goes under (the duck from 2.8 s, the probe's 3 m
+  reach seeing the belly 0.2 s before the boom would meet it) and stays 10 m behind it, low, past the landing gear
+  and out (round 3's frames below).
+* **The rig** (`camera::follow_chase`): the follow camera's leash and dead zone on the pivot, its boom's turn and
+  its ease out; the first frame, and a pivot 10 m from the last one, cut, with the wall test. A pull-in is the
+  game's ease in (FUN_00070090 over `EASE_OUT` x `EASE_IN`, 0.14 s; a longer frame snaps), held so the eye is never
+  further out than the sight line from the pivot leaves this frame (`sight_room`): the wedge's eighths pull in for
+  what stands beside the boom too, and those now ease, where round 1 took every pull-in at once (mp8's
+  `fv_hummer_2` at the ramp's foot: 10 to 6.25 m in one frame, the picture changed at once); what stands on the
+  boom itself still pulls the eye in to its side at once.
+* **The boom**: `DISTANCE` straight back along the view's turn, whose yaw is the chase's heading plus the
+  look-around's and whose pitch is `PITCH` plus `SLOPE_FOLLOW` of the hummer's slope plus the look-around's, held
+  within `PITCH_DOWN`..`PITCH_UP`. Behind a level hummer the eye is 9.8 m behind and 2.0 m over the pivot: 5.5 m
+  over the ground, 2.6 m over the roof, the whole hummer in the picture's lower half. The field of view is the
+  follow camera's (55.41 degrees vertical), the near plane 0.1 m.
+* **The heading lags** (`LAG`): the chase's heading follows the hummer's front by a first-order lag, so a turn is
+  seen from outside it; the slope follows with the same lag. Reversing, the view stays behind the hummer's front
+  (the heading is the front's, not the motion's).
+* **The look-around**: the right stick (cubed, `STICK_TURN` at a full push) and the mouse (the settings' turn and
+  aim-invert) swing the view all the way round and up and down within the pitch's limits; `LOOK_HOLD` after they
+  are let go it springs back (`LOOK_RETURN`, at most `LOOK_RETURN_RATE`: round 1's return brought a half turn back
+  at about 500 degrees a second, now 172 at most, most of the way in about 1.3 s). Not read under a cutscene or a
+  pause. **Held while the Squad Command menu or its Move To cursor is up** (`SquadMenu::up`): aboard, the cursor
+  is on the ride view's centre ray (play_squad_menu.rs `find_point`), and round 1's spring back slid it back 0.6 s
+  after the stick was let go.
+* **The wall test** (`camera::wall_test_in`): the follow camera's wedge, `STEPS` of eighths of the boom where the
+  game's tries 0.75 and 0.5, the game's 0.4 m `FLOOR`, and the hummer's own collision and its cargo left out
+  (`own_objects`: what play_driving.rs's body leaves out of its contacts, `CARGO_SLACK`).
+* **The guard** (`out_of_hull`): last, an eye inside the box grown by `GUARD` is put out through its nearest face
+  (not its floor) that leaves it in the pivot's sight (`in_sight`) and a near plane's room under the ceiling over
+  the pivot (round 1 could push it up into a ceiling within `GUARD` of the roof); then the collision's own grown
+  box's faces. One only in the drawn model's margin (by the antenna) tries its nearest face alone. An eye the wall
+  test left at its floor is first kept in the pivot's sight. Where nothing will do and the eye isn't clear of the
+  collision (`clear_of`), the chase holds its last clear eye (`hold`) while the hull hasn't reached it, the pivot
+  still sees it (`in_sight`) and it is no further from the pivot than `DISTANCE` (round 3: round 2's hold had no
+  limit, so a held eye could be left behind a moving hummer or behind a wall); the chase keeps only an eye that is
+  clear, and with none to hold the eye stays where the guard left it, squeezed. An eye on a face of the collision's grown box,
+  where the guard puts one, is clear (`CLEAR_SLACK`: the box round the drawn model shares the collision's back face,
+  and round 2's strict test read an eye the guard had just put on it as inside 98 times in 200 in
+  `the_eye_is_put_out_of_the_hull`'s sweep, so the hold put a stale eye in its place).
+* **The blends**: the ride's first frame starts from the view the body's camera left and blends into the chase
+  over `BLEND_IN`; a ride left with the body set down beside the hummer blends from its last view into the body's
+  follow camera over `BLEND_OUT` (`blend_back`). A smooth step on the place, the turn slerped, the eye kept in
+  sight of the pivot of the view it blends into (`in_sight`: nothing of the world within `SIGHT_ROOM` of the line
+  from the pivot, or the eye is pulled in toward it) and guarded. A start more than `BLEND_REACH` away, or out of
+  that pivot's sight, cuts (`BF_TEST_VEHICLE_ENTER` into a hummer across a map's fences). The hand-back ends where it
+  is if another character is controlled (`Player::who`) or the body's view jumps more than the follow camera's
+  10 m cut (`camera::CUT_DISTANCE`: a teleport); round 1 carried it across.
+* Not written over a cutscene's camera, the test tools' free camera or the map editor's flight; the sound system
+  hears from its eye. The radar turns with the body's view, not this one (not changed).
+
+| Const (play_vehicle_camera.rs) | Value | What |
+|---|---|---|
+| `OVER_ROOF` | 0.6 m | the pivot over the box's highest corner |
+| `DISTANCE` | 10 m | the boom |
+| `PITCH` | -0.2 rad (11.5 degrees down) | the view's pitch behind a level hummer |
+| `SLOPE_FOLLOW` | 0.5 | the share of the hummer's slope the pitch takes |
+| `PITCH_DOWN`, `PITCH_UP` | -1.2, +0.15 rad | the pitch's limits (the look-around's) |
+| `STICK_TURN` | 2 rad/s | the right stick at a full push, cubed (#554's) |
+| `LAG` | 0.35 s | the heading's and the slope's lag: 13.7 degrees behind at 40 degrees a second at 60 fps, 12.4 at the captures' 15 |
+| `LOOK_HOLD`, `LOOK_RETURN` | 0.6 s, 0.3 s | the look-around held, then its spring back's time constant |
+| `LOOK_RETURN_RATE` | 3 rad/s | the spring back at most |
+| `STEPS` | 0.875, 0.75 ... 0.125 | the wall test's steps |
+| `FLOOR` | 0.4 m | the wall test's floor: the game's (0x3f7f18) |
+| `GUARD` | 0.35 m | the eye kept this far outside the box |
+| `BLEND_IN`, `BLEND_OUT` | 0.6 s, 0.5 s | the blends |
+| `BLEND_REACH` | 25 m | a start further off cuts |
+| `SIGHT_ROOM` | 0.2 m | the room round a line of sight (the blends', the eased pull-in's, the guard's faces); the ceiling probe's half width and how far over the collision's top it starts |
+| `CEILING_ROOM` | 0.6 m | the pivot under a ceiling at most |
+| `SEARCH_TO` | 0.02 m | the ceiling's and the sight line's searches |
+| `ROOM_MIN` | 0.55 m | `GUARD` + `SIGHT_ROOM`: less room under a ceiling over the middle hangs the view over the tail |
+| `ROOM_SLACK` | 0.25 m | the more the middle needs to take the view back, and the less the tail may have before it goes back |
+| `DWELL` | 0.25 s | the middle short of room this long before the view goes over the tail; no cut within it of the last |
+| `HEADROOM` | 3.03 m | how far over the pivot the ceiling probe looks: the wedge's reach at the boom's end behind a level hummer |
+| `DUCK_IN`, `DUCK_OUT` | 0.1 s, 0.35 s (`LAG`) | the boom's duck under a ceiling: its lags deeper and back up |
+| `CLEAR_SLACK` | 0.001 m | a point this far inside the collision's grown box is still clear of it (on a face) |
+
+#### The HUD in a vehicle
+
+* **The body's HUD stays** (the bars, the radar and the portraits, the weapon panel: the body can still be hurt,
+  and its loadout is what it gets out with), without the crosshair (#554) and, since this ticket, without the item
+  box while the body is parked (play_itembox.rs: its items can't be used or changed aboard; the demo's choice).
+* **The hummer's health**: a bar in the health bar's own look, one channel cut from the tutorial's picture of the
+  health and stamina frame (its top edge and health channel, rows 12-31, over its bottom edge, rows 44-50), glass as
+  that frame is, the health bar's red fill at the characters' 1.66 units a hit point (`hud::BAR_PER_HP`,
+  FUN_000b7050; held to `BAR_FULL`, the game's 249-unit bar, at most: the demo's choice), "Hummer" beside it in the
+  hint lines' font, centred `BAR_GAP` (4 units)
+  over the leave line. sdm_e10's and mp8's hummers have 100 hit points: a bar of 166 units at (272, 393), the frame
+  at (263, 383) on the 640 x 480 screen. It reads the hummer's hit points as shots and blasts leave them
+  (`Scenery::hit_points`); full is the more of its type's and what it had as the ride started.
+* **The leave line**: #554's "[A] to get out." in the turret's controls line's place, now drawn here.
+* **The HUD off** (`hud::HudOff`: `BF_NO_HUD` or the HUD setting off): no bar; the leave line stays, as the
+  turret's controls line and the hint lines do (#478's rule: what tells the player how to get out isn't the HUD).
+  Round 1 drew the bar regardless.
+* **The fade**: both fade in over 1 s as the turret's controls widget does (0xca980); hidden while the Squad Command
+  menu or its Move To cursor is up, in the map editor's edit mode and under a turret's HUD; the letterbox fades it
+  with the rest of the HUD. The ride's end removes it; back on foot the HUD is as before.
+* `LABEL_GAP` (6 units), `LABEL_DROP` (1), the rows cut and the words "Hummer" and "to get out." are the demo's own.
+
+#### Test hooks
+
+* `BF_CAMERA_LOG=1` while a ride runs: a `vehicle camera:` line every 0.05 s: the time, the hummer and its origin,
+  `heading` (its front's, degrees), `chase` (the view's) and `lag` (the difference), `look` (the look-around's yaw
+  and pitch), `slope`, `want` (the pivot wanted) and `piv` (the leashed one), `cam` (the eye written), `d'` (the
+  boom wanted), `target` and `d` (the wall test's room and the eased boom), `wall` (1, the step or floor),
+  `local` (the eye in the hummer's frame: +y up, +z behind), `over roof` and `behind tail` (that eye over the box's
+  top and past its tail), `out` (the guard's push, m), `held` (the last clear eye held), `blend` (the blend in's
+  weight, 1 once done) and `over tail` while the view hangs over the tail; `ceil` after `want` is the ceiling found
+  over the pivot (world y, `-` for none). "the view cuts to hang over the hummer's tail / middle: the room under a
+  ceiling over its middle .. m, over its tail .. m" when it moves. Each frame of a hand-back: "the hand-back at ..
+  of 0.5 s: weight .., cam .. (the body's ..), pulled in .., out .."; "the hand-back cuts" when it does, "the
+  hand-back ends at .. s: another character is controlled / the body's view jumped" when it stops early. `=2` also
+  prints the triangles the wedge meets.
+* `BF_VEHICLE_LOG=1`: the ride's first view ("view: eye .., pivot .., boom .. of 10, blending over 0.6 s from the
+  body's view" or "cut (the body's view too far off / out of the pivot's sight)", and the objects the wall test
+  leaves out), the HUD made ("HUD: health 100.0 of 100.0 (its type's 100.0), the bar 166.0 units at [272.0, 393.0],
+  the frame at [263.0, 383.0], the leave line under it", or "no bar (the HUD is off)") and each change of the hit
+  points it shows.
+* Used with them: `BF_TEST_VEHICLE_ENTER`, `BF_TEST_VEHICLE_LEAVE`, `BF_TEST_DRIVE`, `BF_TEST_RSTICK` and
+  `BF_TEST_MOUSE` (the look-around), `BF_TEST_HIT` with `BF_TEST_HIT_ANY` (the bar: 50 ballistic a hit on the
+  breakable nearest the body, the hummer), `BF_TEST_MOVE_OBJECT` (open ground, a shed), `BF_TEST_COMMAND` with
+  `BF_SQUAD_MENU_LOG` (a Move To aboard), `BF_TEST_SELECT` (a hand-over during the hand-back), `BF_NO_HUD`.
+
+#### Verified
+
+Recipes with `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, `BF_CAPTURE` at 15 fps, `BF_VEHICLE_LOG=1 BF_CAMERA_LOG=1`,
+the frames looked at.
+* **The report's drive** (mp8, `BF_TEST_GOTO=0,0,0,0 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0
+  BF_TEST_DRIVE="1.5,1,1;4,1,-1;6.5,-1,1;8.5,1,0"`, 150 frames): main's build (c6b9baa) shows the hull's insides on
+  frames 26 and 28; this one has the view behind and over the hummer through the hard turns, the crash and the
+  reverse: `out` 0 on every line, the eye 2.0 to 3.2 m over the roof; the hangar's legs pull the boom in to 6.25 m at
+  8.7 to 9.7 s and it eases out after. The ride starts with a cut ("the body's view out of the pivot's sight": the
+  hook brings the player in from 27 m away; the first build blended through the map's fences, frames 17 to 19).
+* **In and out in the garage** (sdm_e10, `BF_TEST_GOTO=47.2,-27.8,60,-27.8 BF_TEST_GO_AT=100
+  BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_VEHICLE_LEAVE=3.0`, 90 frames): the blend in from the body's view (frames 15 to
+  24), under the garage's roof the pivot where a level hummer's is (the ceiling higher), the boom at 7.5 m (step
+  0.75: the shut roller door), the eye 4.4 m behind the tail; the blend back to the body's camera (frames 45 to 53),
+  `pulled in` and `out` 0.
+* **Reversing out of the garage into its wall** (sdm_e10, `BF_TEST_GOTO=47.2,-27.8,52,-28 BF_TEST_VEHICLE_ENTER=3.0
+  BF_TEST_DRIVE="5.5,-1,0;8.5,0,0;9.5,1,-1" BF_DOOR_LOG=1 BF_TEST_VEHICLE_LEAVE=13.0`, 225 frames): the boom out to
+  10 m once the door is up (t 4.0), the view behind the hummer as it backs out through the doorway (frames 102 to
+  126), the turn at full lock (lag up to 10.8 degrees) into the garage's outer wall (frames 165 to 189), the leave
+  and the blend back (frames 195 to 202).
+* **Straight, a turn, reverse, the look-around and a hit** (sdm_e10's open ground,
+  `BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6 BF_TEST_GOTO=14,-26,14,-26 BF_TEST_GO_AT=100
+  BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_DRIVE="1.5,1,0;3.5,0.5,-1;9.0,-1,0;11.5,0,0"
+  BF_TEST_RSTICK="12.0,1,0,0.8;14.5,0,1,0.6" BF_TEST_HIT=6.0 BF_TEST_HIT_ANY=1 BF_TEST_VEHICLE_LEAVE=17.0`, 285
+  frames): straight up to 10.4 m/s, lag 0, the eye 9.8 m behind and 5.5 m over the origin; turning at 39 to 40
+  degrees a second the lag holds at 12.3 to 12.4 degrees (frames 55 to 85 show the hummer's flank); reversing at
+  5 m/s the view stays behind the tail (lag 0); the push right swings the view 91.7 degrees right (2 rad/s for
+  0.8 s), holds 0.6 s and is back to 3.3 degrees by 14.33 (frames 185 to 215); the push up tilts it 20 degrees to
+  `PITCH_UP`, the eye 0.75 m under the roof's height and 6.9 m behind the tail, and back (frames 218 to 250); the hit
+  at 6.0 takes the bar from 166 to 83 units ("health 50.0 of 100.0", frames 85 and 100); out at 17.0, the HUD as on
+  foot, the item box back (frame 270).
+* **A full-lock circle** (sdm_e10, `BF_TEST_MOVE_OBJECT=fv_hummer_0,0,22.34,10,94.6 BF_TEST_GOTO=14,10,14,10
+  BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_DRIVE="1.5,0.4,-1"`, 210 frames): a lap and a half at 6 m/s
+  and 37 degrees a second, the lag 11.4 to 12.0 degrees all the way (11.75 expected at 15 fps), the boom 10 m.
+* **A slope and a wall** (mp8's `fv_hummer_2`, `BF_TEST_GOTO=0,0,0,0 BF_TEST_GO_AT=100
+  BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_2 BF_TEST_DRIVE="1.5,1,0;9,-1,0"`, 195 frames): down the 16 degree ramp (the
+  slope followed to -16.9 degrees) into the wall at its foot and the reverse from 9 s (on this ticket's base, before
+  #636, reverse holds there); the walls round the foot pull the boom in to 6.25 to 8.6 m, the eye stays 1.6 m over
+  the roof and 5.3 m behind the tail; `out` 0.
+* **Never in the hull**: over these six rides' 999 logged lines (`local` against the box round the collision and the
+  model) the eye was never nearer the hummer's box than 1.08 m (the garage's blend in) and the guard never moved it.
+
+Round 2 (the review's and the tester's findings), the same flags:
+* **A low roof** (mp8's shed B: `BF_TEST_GOTO=0,0,0,0 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0
+  BF_TEST_MOVE_OBJECT=fv_hummer_0,0,-15,-4,122.8 BF_TEST_DRIVE=2.0,1,0`, 120 frames, and `2.0,0.3,0`, 180): the hook
+  puts the hummer half through the shed's back wall (the shed is one body, object 62) and its left side into the
+  left wall, its collision's top 0.08 m under a shelf. Until t 2.13 the pivot hangs 0.6 m under the roof (`ceil`
+  22.82 to 22.56), the eye at the wall test's floor over the hummer's middle looking out through the shed's door
+  (frames 26 to 31). The drive pushes it back into the wall's top and rears it (up to 17 degrees): at t 2.2 the
+  middle's room is 0.2 m and the view cuts to hang over the tail, out behind the shed, the tail under the eave
+  (frames 32 to 43); at 2.93 the hull is through the roof, no ceiling is over the middle, and the view cuts back,
+  the hummer seen rearing out through the roof (frames 44 to 56). At 0.3 the same cuts come at the same times, and
+  the hummer, pushed out behind the shed, settles there with the view behind it (frames 64 to 179). No frame is in
+  or on the roof (round 1's frames 35 to 40 were filled with its slab) and none in the hull: over both runs' 316
+  lines the eye comes no nearer the box than the guard's 0.35 m (t 2.07, `out` 0.12), no `held`.
+* **A Move To aboard** (m08_b: `BF_TEST_GOTO=58.8,152.5,63.8,152.5 BF_TEST_GO_AT=100
+  BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0 BF_TEST_COMMAND="2.0:flint:0.4;3.0:move;7.0:accept"
+  BF_TEST_RSTICK="3.2,1,0,1.2" BF_SQUAD_MENU_LOG=1`, 120 frames): the push swings the view 137.5 degrees right; with
+  the cursor up the look holds there for 2.1 s, to the accept, and the cursor stays on point 680 (80.0, 22.6,
+  156.0) from the swing's end to the accept, which sends Flint there; the spring back starts 0.6 s after it. (The
+  squad menu's log and `BF_TEST_COMMAND` run on a clock 1.07 s ahead of the camera log's sim time.)
+* **The eased pull-in** (mp8's `fv_hummer_2`, `BF_TEST_DRIVE="1.5,1,0"`, 225 frames): at the ramp's foot (t 6.53)
+  the boom comes in from 10 to 6.25 m over three frames (8.26, 6.59, 6.25: frames 97 to 99), where round 1 took
+  it in one; `out` 0.
+* **The HUD off** (the open-ground recipe's start with `BF_NO_HUD=1`, 45 frames): no bar ("no bar (the HUD is
+  off)"), the leave line there (frames 40 and 44).
+* **A hand-over during the hand-back** (m08_b as above with `BF_TEST_VEHICLE_LEAVE=3.0 BF_TEST_SELECT=2,2.6`, 70
+  frames): control can't pass aboard, so Hawk takes over 0.47 s into the hand-back: "the hand-back ends at 0.47 s:
+  another character is controlled", and frame 52 cuts to Hawk's view. Her view is more than 10 m off, so the
+  jump's end holds on that frame too; a teleport alone during a hand-back wasn't tried.
+* **No change elsewhere**, against main's build (`bf_main/bf_play_c6b9baa.exe`), `capture_diff.py frames`: e34
+  standing (75) and running (75), Flint's scope on e34 (`BF_CHARACTER=1 BF_TEST_SCOPE_PRESS=1.5,2.5,3.8`, 75), a
+  death on e34 (`BF_TEST_DIE=2.0`, 90), the tutorial (90), sdm_e34 (75), m03_b's turret take-over (70) and sdm_e10's
+  walk past the hummer to the garage (`BF_TEST_GOTO=47.2,-27.8,58,-28.5`, 120): 0 differ in each. Round 2, the same
+  eight against `bf_main/bf_play_30592cb.exe` (this branch has main's 30592cb merged): 0 differ in each.
+* **The schedules**: `BF_SCHEDULE_DUMP=1` on e34 for both builds, sorted: the same 689 lines but `VehicleUpdate`'s
+  4 and 5 (`vehicles::place_view` and `vehicles::hud_line` now `vehicle_camera::place_view` and
+  `vehicle_hud::update`, in the same places); `Update`'s order unchanged. Round 2 against 30592cb's: the same (696
+  lines, those two the only ones that differ).
+* **Tests and build**: `cargo build --bins` with no warnings; `cargo test`: the library 153 passed (1 ignored),
+  `bf_play` 995 (1 ignored) in round 2, among them the view's 11 (`the_pivot_is_over_the_highest_corner`,
+  `a_squeezed_middle_hangs_the_view_over_the_tail`, `the_eye_is_put_out_of_the_hull`, `the_top_follows_the_tilted_box`,
+  `a_ceiling_is_found_over_the_pivot`, `the_boom_never_goes_under_the_roof_over_the_hull`,
+  `a_steady_turn_is_seen_lag_behind`, `the_look_around_springs_back` (the rate's cap too),
+  `the_sticks_and_the_mouse_swing_the_view` (#554's, moved), `a_blend_runs_from_one_view_to_the_other`,
+  `a_hummer_on_its_nose_has_no_heading`), play_camera.rs's `a_chase_is_held_under_a_ceiling_and_eases_in` and the
+  HUD's 2 (`the_hud_fades_in_over_a_second`, `the_bar_is_laid_out_over_the_line`).
+
+Round 3 (the review's and the tester's findings, main's 566a643 merged in), the same flags:
+* **Under sdm_e10's dropship** (the tester's r2_e10a: `BF_MAP=sdm_e10 BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6
+  BF_TEST_GOTO=14,-26,14,-26 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0`, `BF_TEST_DRIVE` its schedule, which starts
+  `1.5,1,1;3.5,1,1;6.0,1,-1`, 420 frames): at 10 m/s the probe meets the belly at t 2.8, 1.3 m over the pivot; the
+  duck rises to 16.2 degrees by 3.47 (the view 4.7 degrees up), the pivot is held at 19.21 from 3.53 to 4.53 while
+  the hummer comes out beside the fuselage's flank, and the duck eases out from 4.6 (2.4 degrees at 5.2). The boom
+  stays at 10 m but for an eased dip to 8.75 m at 4.2 (the landing gear's leg). Frames 38 to 73 show the view going
+  down behind the hummer as it goes under, the belly across the top of the picture, the landing gear passing on the
+  left, and out, where round 2's frames 44 to 52 jumped to just over the roof. The eye's worst step beyond the
+  hummer's from 2.8 to 5.2 s: 1.13 m at 4.2 (round 2: 3.87 and 3.45 m at 3.27 and 3.2).
+* **The grey column** (the tester's r2_e10b: as r2_e10a with `BF_TEST_MOVE_OBJECT=fv_hummer_0,0,22.34,10,94.6
+  BF_TEST_GOTO=14,10,14,10` and its own schedule, frames 202 to 207, t 13.80 to 14.0): still there, and not the
+  camera's (Found, below). The duck under the dropship's wing (up to 3.8 degrees at 11.67 to 11.87) moves the eye
+  at most 0.38 m from round 2's.
+* **Shed B** (round 2's recipe at 1 and at 0.3): the cut to the tail now comes `DWELL` after the middle lost its room,
+  at 2.467 (round 2: 2.2), and back at 2.933, at both speeds. From 2.2 to 2.4 the eye is squeezed 0.10 m over the
+  collision's top under the shelf (out 0: the guard has no face to use, and the last clear eye, over the shelf, is
+  out of the pivot's sight, so it isn't held): frames 32 to 35 show the hummer's roof with the shelf's edge, then the
+  cut (frame 36). No `held` line in any of round 3's runs.
+* **The guard's slack**: `the_eye_is_put_out_of_the_hull`'s sweep of 200 hummers placed and turned, an eye put out
+  through the back face the two boxes share: round 2's `clear_of` read it as inside 98 times, now none.
+* **The tester's other rides** (round 2's batch: sdm_e10's garage, m08_b's `fv_hummer_0`, `_6` and `_3`, mp8's
+  `fv_hummer_1`, `_2` and `_3`, 420 frames each): no ceiling within `HEADROOM` and no duck on any line, and the eye
+  within 1 mm of round 2's on all 428 lines of each; round 2's eased pull-in recipe the same (233 lines). So the
+  pull-ins of the tester's item C are unchanged and stay the game's ease (FUN_00070090, the rig's bullet above):
+  `fv_hummer_2` at the ramp's foot 10 to 8.26, 6.59 and 6.25 m (t 6.53 to 6.67, the eased pull-in recipe),
+  `fv_hummer_1` under the hangar's legs 10 to 7.10, 3.74 and 2.54 m (t 3.87 to 4.0, an eye step of 3.84 m).
+* **No change elsewhere**, against main's 566a643 (`bf_main/bf_play_566a643.exe`): the same eight recipes, 0 differ in
+  each. **The schedules** on e34: 701 lines each, sorted, the same but `VehicleUpdate`'s 4 and 5 (as above);
+  `vehicle_sound::hum` stays after the view (6); `Update`'s 318 lines in the same order.
+* **Tests and build**: `cargo build --bins` with no warnings; `cargo test --lib --bins`: the library 170 (168 passed,
+  2 ignored: main's, "needs the game's data"), `bf_play` 1033 (1032 passed, 1 ignored), none failed. The view's
+  tests now 13: `a_squeezed_middle_hangs_the_view_over_the_tail` rewritten for `Over` (at 15 and 60 frames a
+  second: the dwell, the slack at both ends, no cut within `DWELL`, the bobbing ceiling and the beam),
+  `the_eye_is_put_out_of_the_hull` with the sweep, and two new: `the_boom_ducks_under_a_ceiling` and
+  `the_last_clear_eye_is_held_within_limits` (`hold`).
+
+#### Guessed, not done, found
+
+* **Guessed**: every number in the table and the HUD's (invented); the bar's look (a cut of the tutorial's picture);
+  the item box off aboard; the view over the tail where a ceiling leaves no room over the middle, and the spring
+  back's cap (round 2: the tester's "snappy" return, for the product owner to judge); the boom's duck under a
+  ceiling and the pivot's height held with it (round 3, the demo's own: the game's follow camera only pulls in; its
+  look under sdm_e10's dropship, the view 4.7 degrees up behind the hummer, is for the product owner to judge) and
+  the dwell between the middle and the tail.
+* **Not done**: the radar turns with the body's view; the first frame aboard still has the body's crosshair and item
+  box (the HUD's systems run before the ride's in the frame of the take-over); the ride's HUD goes at once on leaving
+  (no fade out, as the turret's); a hummer on its side or roof (the pivot follows its highest corner; not tried).
+  The move between the middle and the tail is a cut each way (a blend between them would pass through the roof
+  that caused it); a hummer with no room under a ceiling at either end is seen over its middle, from the last
+  clear eye while the guard's hold allows it (the hull hasn't reached it, the pivot sees it, within `DISTANCE`),
+  else from where the guard leaves the eye, squeezed (neither tried in the demo: no recipe found jams a hummer under
+  a roof at both ends; `the_last_clear_eye_is_held_within_limits` runs the hold's rules with a stand-in hull and
+  sight); the hummer still sits low in the picture with the HUD over its rear (the tester's note, left for the
+  product owner). Since round 3's dwell a hummer jammed under a shelf is seen from just over its roof for `DWELL`
+  before the view goes over its tail (shed B, frames 32 to 35, where round 2 cut at once).
+* **Found (round 3)**: sdm_e10's dropship, object 134 (type h_1e50b5e0, at (48.44, 16.96, 32.87)), is drawn well
+  outside its collision (body 363, 856 triangles). In the tester's r2_e10b at t 13.80 to 14.0 its drawn hull
+  (materials h_ea6cb22f and h_f165e395) is 0.0 to 0.5 m from the eye and crosses the line from the pivot 0.42 to
+  1.08 m from the eye, while the nearest of its collision's triangles is 1.45 to 2.05 m away and none crosses that
+  line. The wall test and the sight line test the collision, as the game's camera does (FUN_000718f0), so nothing
+  pulls the eye in and the grey column (a part of the drawn hull) fills frames 202 to 207. Nothing leaves it out of
+  the test (`own_objects` is the hummer's object 131 alone). The data's, not the camera's: not fixed.
+* **Found (round 3)**: m08_b's tree, object 326 (type h_e5c8065b, the tester's acacia), has a collision (body 523,
+  52 triangles, 111.55..115.31, 27.39..32.37, 192.98..194.74) that stops 5.0 m over its base, under a crown drawn
+  higher. In the tester's r2_m8b6 (`fv_hummer_6`) at t 12.9 to 13.4 the eye, 5.8 to 6.3 m over the tree's base,
+  passes through the drawn branches with nothing of the collision in reach. The data's, as the dropship's.
+* **Found (round 2)**: `BF_TEST_MOVE_OBJECT` puts a hummer wherever it is told, through walls: the shed B recipe
+  leaves it half through the shed's back wall and into its left wall, and the drive then pushes it out backwards
+  and up through the roof (t 2.2 to 3.4). The driving's own (#555), not the camera's.
+* **Found**: after a leave under `BF_TEST_GOTO` the body's camera keeps the hook's yaw, not the leave's look at the
+  door (`Exit::look`), so where the hook's yaw points the boom into the hummer the body's view sits at the wall
+  test's 0.4 m floor behind its head (the open-ground recipe's frames 260 to 284: yaw 0, the hummer behind the
+  body; `BF_TEST_GO_AT` doesn't lift the hold, #554's found). The hummer is still drawn dark out in the open
+  (#555's).
+
+### Vehicles sound: the hummer's engine, skids, knocks and doors (#639)
+
+**The game's hummers make no sound, so every sound here is a stand-in from the game's own libraries.** The knocks follow the
+game's rule for physics bodies that strike each other; the engine's, the skid's and the doors' rules are the demo's own,
+invented, and each says so in its comment. The product owner judges by ear (the recipe is in
+[sounds-and-test-hooks.md](sounds-and-test-hooks.md), "The hummer's sounds").
+
+`src/bin/play_vehicle_sound.rs` is the whole of it (`plugin`: the system `hum`, in the ride's schedule `VehicleUpdate` after
+the view's `place_view`, play_vehicle_camera.rs since #556, so no other schedule's order moves). It reaches the rest through small edits: `bf/audio.rs` (`Surface::collisions`:
+the world materials' collision pairs, which the demo had not read), `bf/character.rs` (`Game::sound_bank_from`,
+`Game::load_sounds_from`, `Game::borrowed_sounds`: a sound read from another level's libraries), `play_driving.rs` (`Car` notes
+each substep's impacts and the tyres' work: `Knock`, `Squeal`, `Driving::hear`), `play_vehicles.rs` (`Session::end` kept for the
+leave's door, `VehicleControl::ended`, `Vehicle::driver_door`), `play.rs` (the module; `load_map` reads what a hummer map lacks;
+`end_play` forgets the state). Read from default.xbe, statically (rows in [code-map/sound.md](../code-map/sound.md)): the knock
+rule 0x16a7f0, its pair lookup 0x16abb4, the world-material record's table 0x1a9d70 and its loader, and the voice's mix-bin call
+0x181c40 (and the vector length FUN_002b67e0, in [code-map/other.md](../code-map/other.md)); and from the data
+(`todo/drafts/hummer-sound.md`, the analyst's draft of the ticket).
+
+#### What the real game does
+
+* **Nothing for a hummer** (data): `fv_hummer` has no `sound-name`, no base sound and no attached effect, none of its 25
+  placements has a sound-trigger, and it never moves (a type-2 object that FUN_001590a0 leaves off the moving list), so the
+  knock rule below never fires for one. There is no engine, idle, tyre, skid or car-door wave in any bank.
+* **The knock rule for physics bodies** (0x16a7f0, likely: read statically; slot 0 of vtable 0x39a7f8, the world's collision
+  listener, made at 0x16a2ba). The contact's relative speed v = its vector's length (FUN_002b67e0); **nothing at 3 m/s or
+  under** (0x39a848); both bodies' owners must be of kind 0 or 2 (an owner of kind 0xa ends it), and an owner of kind 0 whose
+  object has +0x26 bit 6 needs its type's +0x138 at **0.5 or more** (0x3a4f74: only for kind 0, 0x16aacc-0x16aad7 skip it for
+  kind 2; a hummer has no such check in the demo); the intensity is min(1, (v - 3) / (40 - 3)) (0x3a5510 = 40); the pair is the
+  first body's world-material record's table (+0x214, 27 pairs of 0x18 bytes: the other's id, the effect type, four sound ids)
+  at the other's id; with all of the listener's 16 effect slots busy it returns there, before the pick (0x16abe4-0x16abfe
+  against 0x16ac5d), so no effect, no sound and no draw; **one of the pair's four sounds** (FUN_0012af30: one step of the shared
+  LCG at 0x46cfd8, its low two bits) **plays at the contact point at the volume intensity + 0.2** (0x3a4f90; the mixer clamps at
+  1, so full from 32.6 m/s) **and a pitch of U[0,1) x 0.7 - 0.35 octave** (FUN_00233b90; 0x3a5154, 0x3a5478), at once through
+  FUN_0017c020. Every one of the 729 pairs has the effect type h_e5b0285f (its one ALE effect is `collide_puff`, h_ec4b1adf): the demo plays no
+  puff here. **A pair with no sound** (481 of the 729 hold none) **still spends the pick**: the slot search is passed for it like
+  any pair's (its effect type is not the empty id, 0x16abdc), an effect starts in the free slot (0x16ac48), and the pick at 0x16ac5d
+  comes before the test of the id it gives; only then 0x16ac62-0x16ac66 finds the id empty (0: the pair's constructor 0x1a9df0 clears the four,
+  through 0x12de40) and returns, skipping the pitch draw and the play.
+* **A likely slip in the game's lookup** (static): the loader writes the pairs in the file's order, which is alphabetical by the
+  material's name (15 BLUE_CRYSTAL, 1 CONCRETE, 0 DEFAULT, 5 DIRT, ...: 0x1a3a03 starts a cursor at +0x1fc, 0x1a37d0 adds
+  0x18 for each pair, 0x1a3740 writes the pair's own id into its +0), but 0x16abb4 indexes the table by the other's id with no
+  re-sort found. If that holds, a hit gets the pair at the id's place in the file, not the pair labelled with the id: metal on
+  DIRT would get FLESH_HUMAN's (silence), metal on SOLID_METAL DIRT's. **The demo keys the pairs by their own id**, as the
+  data labels them (`Surface::collision`); `Surface::collision_by_slot` is the game's way, kept for the docs and the unit
+  test (26 of the 27 slots hold another material's pair than their id; only CONCRETE agrees by chance). A live read in xemu
+  would settle it: the record's +0x214 + 0x18 x k should hold the ids 15, 1, 0, 5, ... in file order.
+* **Sounds the data has** (all measured on the decoded waves, which the unit tests and the dumps read; sound ids are hashes):
+  * the one engine-like loop, **h_1f936150** (its wave goes by `seismic_long_mono` in the bank; the id is not that name's hash,
+    which is h_fba42722; 4.01 s, mono, 22050 Hz, streamed; entry falloff 30, max
+    125, volume 0.9; 99% of its energy between 58 and 256 Hz, centroid 153 Hz): e16's escape chopper, e34's flyby and e40's
+    dropship loop it. **Only e16, e34 and e40 define it**, and of the hummer maps only e16 does (its hummer is under the
+    hilltop, unreachable);
+  * **h_0ef0b208**, every material's `slide` sound (0.75 s, a quiet high scrape that swells from -37 to -27 dB, rms -31 dBFS,
+    peak -16.3, centroid 2.7 kHz; entry 5 / 20 / 1), in every library's memory bank; the game plays it as a character
+    starts a slide (FUN_0012bc60, the record's +0x1e8);
+  * **h_1edc357e** `metal_door_1` (0.93 s, a heavy clunk; entry 10 / 25 / 1, streamed): e10, m08_a, m08_b, mp8, sdm_e10 and
+    sdm_m03 have it, **m03_c and e16 do not**;
+  * the pairs' knocks: SOLID_METAL with CONCRETE, DIRT, ROCK_*, SAND, STONE, PLANT the 0.31 s knocks (h_19a733f0, h_02ae624a,
+    h_0ba952dc twice); with HOLLOW_METAL and SOLID_METAL the clanks (h_f359847b, h_e850d5c1, h_e157e557); with the woods
+    short ones; RUBBER with everything (and metal with RUBBER) the 0.15 s bumps (h_1aa6b827, h_01afe99d, h_08a8d90b).
+    **DEFAULT, GRASS, MUD, BLUE_CRYSTAL, LEATHER, the buildings, the flesh materials and GLASS have none with SOLID_METAL**: a
+    hit on them is silent, the data's own, not the demo's (the logs say "has no sound"). **For the product owner's ear: a hummer's
+    body driven into the ground's DEFAULT, GRASS or MUD, or into a building's wall, makes no knock; only its tyres bump there.**
+
+#### What is the demo's own
+
+* **The engine** (invented, `Hum::engine`): while the player rides, a looping voice of h_1f936150 from the hummer's origin,
+  heard by its entry's distances (30 / 125: the ride's eye is 9.6 m away, so always at full), its class's slider and Master
+  (#508), fading in over `FADE_IN` 0.1 s (the Minigun's `SPIN_FADE`) and out over `FADE_OUT` 0.3 s. Its rev r (0..1) heads for
+  max(|speed along the front| / the pedal's top (`TOP_SPEED` 15 forward, `REVERSE_SPEED` 5 back), `REV_ON_SPOT` 0.3 x the push)
+  with an exponential lag of `REV_LAG` 0.3 s (the push: the throttle, or the brake at a stop, which reverses); its **playback
+  speed is 2^(0.8 r)** (`PITCH_OCTAVES`: the wave's own pitch at idle, 0.8 octave up at the top speed; set live with
+  `AudioSink::set_speed`, which resamples, pitch and tempo together) and its **volume the entry's 0.9 x (0.5 + 0.5 x
+  max(r, push))**. All these numbers are the ticket's guesses, to tune by ear.
+* **The skid** (invented): h_0ef0b208 played again every `SKID_REPEAT` 0.5 s (a little under its 0.75 s) at the wheel that works
+  its grip hardest, while the tyres do (`Squeal`, below), at a random pitch as the knock's and a volume of `SKID_GAIN` 6 x the level
+  (0.5 at the threshold to 1 at the limit). The wave is quiet (peak -16.3 dBFS, the engine's -3.0) and the ride's eye is 11 m from
+  the wheel, where the entry's rolloff leaves 0.375: 6 brings the wave's peak to 0.92 of full scale at the loudest and about a
+  third of that at the eye's distance. **The ticket asked for "a wheel's sideways speed over about 2 m/s"**; the demo's tyres
+  never slide that far (their grip holds a hard turn and a hard stop inside the friction circle: only the handbrake at speed
+  saturates it), so `Car::tyres` measures the work instead (`Squeal`): `side`, the turn's centripetal acceleration (speed along
+  the front x the turn about its up) over `GRIP` x gravity, with the outside wheel the sound is put at, and `brake`, the largest
+  share of its grip a wheel uses along its heading while the brake pedal (going forward) or the handbrake holds. A first version
+  took the tyres' sideways push, which also holds the hummer on a side slope and over a bump: sdm_e10's garage road gave 0.55 to
+  0.99 rolling straight. The turn's measure at 15 fps on flat ground (the test `the_tyres_work_hard_in_a_hard_turn_and_a_hard_stop`):
+  rolling straight and coasting 0; a full lock at the top speed 0.64, three quarters of a lock 0.48, half a lock 0.32; a full lock
+  at 12 m/s 0.50, at 8 m/s 0.32; a half brake from the top speed 0.21 along, a full brake 0.43, the handbrake with nobody
+  driving at speed 1.0. It squeals from `SIDE_FROM` 0.45 (to the loudest at `SIDE_FULL` 0.65) and `BRAKE_FROM` 0.35 (to
+  `BRAKE_FULL` 1.0), at 3 m/s or over (`SQUEAL_SPEED`). The place is the wheel of the measure that is further over its own
+  threshold (`squeal_place`; each measure keeps its wheel, `Squeal::side_at`, `brake_at`). The squeal's tail after the tyres stop is up to 0.75 s (a played wave isn't cut).
+  **No skid for `CRASH_QUIET` 0.5 s after a body knock the rule takes** (a body impact over 3 m/s, with a sound for it or not):
+  a wall's impact yaws the hummer and the kick reads as a hard turn, though the tyres hold (sdm_e10's half-lock run, 22 deg/s at
+  the top speed and 0.27 of the cornering, read 0.65 at 13.5 m/s the frame after a 5 m/s knock into DIRT, the hummer turning 53 deg/s,
+  and stayed over 36 deg/s for 0.3 s; the tester's wall crash, 12.97 m/s into CONCRETE, read 1.40 at 3.2 m/s). The window is the demo's own, invented.
+* **The doors** (invented): h_1edc357e once at the take-over and once at the player's own leave (`End::Button`: not at a hand-over,
+  the editor, a death or the hummer's wreck), at the driver's door (`Vehicle::driver_door`: the hull's door height and z, on
+  the driver's side), by the entry's distances (the ride's eye 9.6 m away is inside the 10 m minimum: full).
+* **The knocks** follow the rule above, with the demo's parts: the body is SOLID_METAL (the hummer's own collision surface is 196
+  triangles of it) and a tyre RUBBER, the pair taken as (the hummer, what it struck) by the other's id from the face's world
+  material (`Face::material`); v is the speed the strongest ball closed on its face **along the face's normal** (`Contact::vn0`;
+  the game takes the contact's whole relative speed, so a scrape along a wall isn't a knock here), counted from `IMPACT_MIN`
+  1 m/s so that rolling contact isn't a candidate; a **tyre's** is the speed an airborne wheel closes on the ground it finds;
+  `KNOCK_GAP` 0.25 s holds a hummer's body, and its tyres, to one knock in that time, in place of the game's cap of 16 effect
+  slots (a scrape or a bounce along a wall knocks at most four times a second); the game's return for busy slots comes before
+  its pick (0x16abe4-0x16abfe against 0x16ac5d), so the gap is looked at **before** the pick is drawn and a held knock draws
+  nothing (`take_knock`: the speed, the gap, then the pick and the pitch, the game's order); **a pair with no sound is the one place
+  the order differs**: the demo skips it before drawing anything, where the game spends the pick on it (every pair has an effect, so the
+  slot search is passed, and the pick at 0x16ac5d comes before the test of the id it gives, 0x16ac62-0x16ac66, which skips only the pitch
+  draw and the play); the pick is one draw of the
+  hummer sound's own random state (`Hum::random`: the game's LCG step from 0 at each map's start, as play_chatter.rs's `Lcg`, the
+  pick stirred as `GameRandom::stirred` does) and the pitch another, and so is a skid's pitch: **none of them is a draw of the
+  shots' `GameRandom`**, so a hummer's knocks and squeals move no shot's damage roll, effect seed or hit sound, and
+  `BF_STATE_LOG`'s `rnd` is what the shots alone make it (a first version drew from the shots' state: Verified, round 2). It plays through `WorldSound` at the contact
+  point (`play.rs` `play_sounds`: by the entry's distances from the listener, the pair's volume in place of the entry's, the
+  pitch as the speed 2^pitch, BF_MUTE).
+* **Quiet**: the engine, the knocks, the skids and the doors stop for a cutscene that has the world (`script::in_cutscene`,
+  which the level's end sets too), in the map editor's edit mode and after the player's death (the engine fades out; the
+  others are not made), and leaving the map ends the state (`end_play` -> `vehicle_sound::leave_map`; the voices go with the
+  map's entities). A rolling hummer after the leave is heard from the body's eye: `driving.hear()` is drained every frame,
+  and what the tyres and body make goes through the same positional path (the handbrake skid at the leave).
+
+#### Where the sounds are read from
+
+`Game::load_sounds_from(data_dir, donors, lang, ids)` (`bf/character.rs`) is the reusable helper (#562's chopper needs it too):
+it opens each donor level's archive (`<level>.tgz`'s `sounds-*` libraries and their `.mem`), attaches each library's language
+bank (`ml-sounds/<lang>/<library>-<lang>.tgz`, which holds the streamed waves) and keeps `SoundBank::subset(ids)`, merged into the
+map's bank for only the ids it lacks (`SoundBank::merge`): what the map has is left alone, and `Game::borrowed_sounds` says
+where each came from. `play_vehicle_sound::borrow` asks for the engine from e34, e40, e16 and the door from mp8, sdm_m03, sdm_e10, e10, in
+the order of what a read costs: a read unpacks the donor level's whole archive (`Archive::open` walks its gzip stream) and takes its
+language bank, so the order is by their sum, e34 13.2 MB (the archive 10.4 + the bank 2.8), e40 15.0 (11.4 + 3.6), e16 16.3 (9.5 + 6.8),
+and mp8 5.5 (5.4 + 0.05), sdm_m03 7.1 (7.1 + 0.03), sdm_e10 8.1 (8.0 + 0.1), e10 11.7 (8.2 + 3.5). It runs **at a map's load on a thread
+of its own with the map's `Game`**, when the map has a hummer (`load_map`), and nowhere else: a hummer comes from the level's objects
+(the map editor moves, copies and deletes them but adds none to a map that has none), so there is no later look, and no read of up
+to 30 MB inside a frame. The decoded waves are byte for byte the originals' (the dumps' hashes agree: Verified).
+
+#### Test hooks
+
+No new `BF_*` hook: the sound is driven by the ride's (`BF_TEST_VEHICLE_ENTER`, `BF_TEST_DRIVE`, `BF_TEST_VEHICLE_LEAVE`,
+`BF_TEST_MOVE_OBJECT`, above) and read from `BF_SOUND_LOG=1` (the engine's start with the level its wave was read from, its
+playback speed and volume every `LOG_EVERY` 0.5 s with the gain's product, each knock the rule takes or ignores with the pair it
+found, each skid with the two measures, each door, the engine's stop and its fade-out frame by frame, and play.rs's own line for
+each sound it plays with its distance from the listener). `BF_MUTE` skips the voices and leaves the lines.
+
+#### Verified
+
+**Nobody listened.** Every check below is a log or a frame: the runs are `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none BF_SOUND_LOG=1`
+(`BF_VEHICLE_LOG=1` where the ride's lines are wanted), `BF_CAPTURE` at 15 fps, the build of main's 3e520f8 with #639 (the baseline
+`bf_main/bf_play_3e520f8.exe`; round 1 was run against 30592cb). Whether the sounds suit the hummer is the product owner's ear's
+([sounds-and-test-hooks.md](sounds-and-test-hooks.md), "The hummer's sounds").
+* **The shots' random state is left alone (round 2)**: the listening recipe's drive with the body firing after it, on sdm_e10
+  (`BF_MAP=sdm_e10 BF_SOUND_LOG=1 BF_SHOT_LOG=1 BF_STATE_LOG=1 BF_STATE_ALL=1 BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6
+  BF_TEST_GOTO=14,-26,14,-26 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0
+  BF_TEST_DRIVE="1.5,1,0;4.0,1,-1;5.0,1,1;6.0,1,0;8.0,-1,0;11.0,0,0" BF_TEST_VEHICLE_LEAVE=14.0 BF_TEST_TRIGGER=15-17`, 285 frames:
+  eight skids and three knocks that played on the way, the leave at 14.0, the body's trigger held from 15 to 17 s), main's 3e520f8
+  against this build: **`rnd` is the same on all 376 state lines** (0 until the first shot at 15.20, then 11 values to a509a484 at
+  17.20), the 5 shot lines the same, all 456 other log lines the same (this build's 62 more are the hummer's own sound lines),
+  **285 pictures, 0 differ**, and `capture_diff.py state` lists only entity ids (its exit status 0). It repeats: a second run of
+  this build gave 285 pictures, 0 differ from the first and from main's. For contrast, round 1's build, which drew the knocks' and
+  skids' numbers from the shots' state, on the same recipe against 30592cb: `rnd` left main's at 4.07 s, the first skid (3c6ef35f),
+  247 of 376 state lines differed and 42 of 285 pictures, from frame 227 (the first shot, 15.2 s).
+* **The skid at a crash (round 2)**: the half-lock run (`BF_MAP=sdm_e10 BF_SOUND_LOG=1 BF_VEHICLE_LOG=1
+  BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6 BF_TEST_GOTO=14,-26,14,-26 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0
+  BF_TEST_DRIVE="1.5,1,0;4.0,1,-0.5"`, 195 frames): a half lock at the top speed turns 22 deg/s (the measure 0.27). The hummer
+  strikes the slope at 10.73 (a body knock, 5.07 m/s into DIRT), its turn goes to 52.6 deg/s and stays over 36 deg/s to 11.00 (33.5 at
+  11.13, 26.9 at 11.20), and the measure reads 0.65, 0.64, 0.63, 0.55, 0.46, 0.46 at 10.80 to 11.13. Round 1's build played a skid at
+  10.80 (13.5 m/s, turn 0.65, volume 5.95) with nothing steering; this build logs six "held: a body knock 0.07 s ago kicked it round
+  (CRASH_QUIET 0.5 s)" lines, 10.80 to 11.13 (0.07 to 0.40 s after), plays none, and none follows (the measure is under 0.45 from
+  11.20). The 12.12 m/s knock into SOLID_METAL at 7.20 on the same run has no skid either side. The tester's wall crash (12.97 m/s
+  into CONCRETE at 9.33 s, then a skid at 3.2 m/s with the measure 1.40) was another run, whose recipe wasn't available: it is the same
+  mechanism, and that run itself wasn't reproduced.
+* **The listening recipe's drive, the S-curve (round 2)** (`BF_MAP=sdm_e10 BF_SOUND_LOG=1 BF_VEHICLE_LOG=1
+  BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6 BF_TEST_GOTO=14,-26,14,-26 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0
+  BF_TEST_DRIVE="1.5,1,0;4.0,1,-1;5.0,1,1;6.0,1,0;8.0,-1,0;11.0,0,0" BF_TEST_VB=36,14.0`, 255 frames): the door at the take-over
+  (1.00); skids in the full left lock at 4.07 (13.0 m/s, turn 0.49) and 4.60 (14.3, 0.61) and in the full right lock at 5.33 (14.6,
+  0.49) and 5.87 (14.9, 0.63); the straight run from 6.0; a body knock at 6.67 on a metal thing at (41.2, 16.9, 31.8) (3.21 m/s,
+  SOLID_METAL on SOLID_METAL's f359847b, volume 0.21, and 6.65 m/s a frame later held by the gap); tyre knocks at 7.20 (4.48 m/s into
+  DIRT) and 7.47 (5.99); **one skid at 7.40** (12.6 m/s, turn 0.46, the measure just over its threshold: the hummer swings 37 deg/s
+  after its tyres land at 7.20, with nobody steering; the pipe's knock swung it 17 deg/s, gone by 6.9); skids in the full brake at
+  8.00, 8.53 and 9.07 (12.1, 8.0 and 4.2 m/s, brakes 0.49 to 0.51); the reverse pull after it; at rest by 14.0 at (42.95, 17.21, 42.83)
+  facing -157.9 degrees. **The A press at 14.0 is taken** ("t 14.13: the player leaves fv_hummer_0 after 13.13 s: A; the body comes
+  out on the driver's side at (45.35, 17.07, 42.36) ... 1 spots tried"), the door plays at (44.70, 18.36, 42.43) and the engine stops
+  and fades. The recipe's first form (the left lock alone, 4 s to 6 s) ended in sdm_e10's pond: the hummer at rest at y 14.5 under the
+  water at 15.22, and the A refused ("no clear ground at either door").
+* **The engine** (sdm_e10, `BF_MAP=sdm_e10 BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6 BF_TEST_GOTO=14,-26,14,-26 BF_TEST_GO_AT=100
+  BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_DRIVE="1.5,1,0;5.5,-1,0;7.6,0,0" BF_TEST_VEHICLE_LEAVE=9.0`, 165 frames): at the load "sound 1f936150: the
+  hummer's engine read from e34's libraries (the map's own lack it)"; at 1.00 the door and the loop start (rev 0.00, playback speed 1.000,
+  volume 0.45 x the fade-in), and the engine's line every 0.5 s follows the speed: 0.60 m/s (throttle 1.00) rev 0.06, speed 1.034, volume 0.90;
+  5.08 m/s 0.27, 1.161; 9.73 0.58, 1.380; 13.62 0.84, 1.596; 14.72 0.97, 1.716 (+0.78 octave). From the brake at 5.5 the volume drops with the rev
+  (11.88 m/s: 0.89, 1.640, 0.85; 3.35 m/s: 0.36, 1.221, 0.61), the brake held at a stop (the reverse pull) takes it up to 0.90 at -0.65 m/s, and
+  at rest it settles at rev 0.04, 1.021, 0.47 by 8.47. The leave at 9.00 logs the door at the driver's door and "stops (the hummer's engine, the
+  ride is over; fading out over 0.3 s)", then the fade, a line a frame: volume 0.35, 0.25, 0.15, 0.05, 0.00 of the 0.45 it stopped at.
+* **The skid**, none rolling straight: the run above from 1.53 to 5.5 s at every speed up to 14.7 m/s, and 6.0 to 8.0 s at the top speed in the
+  listening recipe, log no skid (the first build's force-based measure logged them on sdm_e10's slopes; the demo's `Squeal::side` is the turn's
+  now). In a hard stop (the brake at 5.5 from 14.7 m/s): skids at 5.53 (14.1 m/s, "turn 0.00 of the grip's cornering, brakes 0.39 of a wheel's
+  grip": level 0.53, volume 3.20, at the wheel 11.0 m from the eye, heard at 1.20), 6.07 (9.6 m/s, 0.43) and 6.60 (5.4 m/s, 0.43), none from
+  7.0 (under 3 m/s). In a hard turn (the same start, `BF_TEST_DRIVE="1.5,1,0;4.0,1,-1;6.0,1,0"`, 135 frames): 4.07 (13.0 m/s, turn 0.49), 4.60
+  (14.3, 0.61), 5.13 (14.7, 0.62), 5.67 (15.1, 0.65), louder as it tightens (volume 3.56 to 5.96, heard 1.17 to 2.06), and none from the straight at
+  6.0. The handbrake at a leave at speed (`"1.5,1,0"`, `BF_TEST_VEHICLE_LEAVE=4.0`): one at 4.00 (11.5 m/s, brakes 1.00, volume 6.00, heard at
+  1.58 from the body's camera 12.3 m off); a hand-over to Flint while rolling (m08_b, `BF_TEST_COMMAND="3.0:flint:0.1;6.0:tex:0.1"`): one at 3.67, 12.2
+  m from Flint: 1.66. Their volumes follow the entry's rolloff (11.0 m: 0.375 of what was asked, 11.5: 0.333, 12.2: 0.277, 12.3: 0.263). The hummer
+  stops in 0.6 s at the leave, so a rolling hummer far off isn't reachable: this is as far as a hummer's squeals go after a leave.
+* **The knocks**, the rule's: sdm_e10's garage partition (`BF_TEST_GOTO=47.2,-27.8,60,-27.8 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0`, `BF_TEST_DRIVE="1.5,<t>,0"`, 90
+  frames): full throttle meets it at 5.32 m/s (CONCRETE): "intensity 0.06, volume 0.26, pitch -0.155 oct: SOLID_METAL x CONCRETE's sound
+  19a733f0" and nothing more while it stays pressed against it under full throttle to the end of the run; throttle 0.5 at 3.96 m/s: intensity 0.03, volume 0.23; throttle 0.15 at
+  1.88 m/s: "none: 1.88 m/s is 3 or under (0x16a7f0)". The field's slope (`BF_TEST_MOVE_OBJECT=fv_hummer_0,0,88,-25,-85.4 BF_TEST_GOTO=80,-20,80,-20`, `"1.5,1,0"`, 150 frames):
+  the landing of the first drop a tyre knock at 3.66 m/s (RUBBER x DIRT's sound 1aa6b827, intensity 0.02, volume 0.22), the next frame's 6.09 m/s "held: the last was 0.07 s ago (KNOCK_GAP
+  0.25)", a body contact at 2.27 m/s "none", and the pipe at the top at 8.14 m/s (SOLID_METAL x SOLID_METAL's e850d5c1, intensity 0.14, volume 0.34, pitch -0.081). mp8's
+  `fv_hummer_2` down its ramp (`BF_MAP=mp8 BF_TEST_GO_AT=100 BF_TEST_GOTO=0,0,0,0 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_2 BF_TEST_DRIVE="1.5,1,0"`, 240 frames): 3.08 m/s (just over: intensity 0.00,
+  volume 0.20, SOLID_METAL x SOLID_METAL's f359847b), 2.93 m/s "none", 7.93 m/s into DEFAULT "SOLID_METAL x DEFAULT has no sound" (the data's), a tyre 6.83 and a body 6.11 m/s together at 4.07, then a
+  scrape of 1.1 to 2.6 m/s contacts for 1.7 s with no knock, a tyre at 4.69 m/s into HOLLOW_METAL (RUBBER's 01afe99d), and 9.20 m/s into HOLLOW_METAL at 6.53 (intensity 0.17, volume 0.37, e157e557).
+  The field's turn (`"1.5,1,0;4.0,1,-1;6.0,1,0"`) ends on the slope at x 100: 11.92 m/s into DIRT, intensity 0.24, volume 0.44, SOLID_METAL x DIRT's 19a733f0.
+* **The doors**: one at the take-over (t 1.00, played at 1.07, 9.6 m from the eye, volume 1.00 as the entry's) and one at the player's own leave on
+  sdm_e10 (9.00; 4.00 at speed), mp8 (3.53), e10, m08_a, m08_b, sdm_m03 (3.53), and, with the sound read from mp8, on m03_c (1.00, 3.53) and e16 (1.00, 3.53).
+  No door at a hand-over (m08_b above), the editor's takeover (below) or a death (`BF_TEST_DIE=2.0`: the engine stops at 2.00 and nothing plays).
+* **The sounds from another level**: "the hummer's engine read from e34's libraries" on sdm_e10, mp8, e10, m03_c, m08_a, m08_b and sdm_m03; none on e16, which has it ("looping
+  (the hummer's engine, fv_hummer_0): BF_MUTE", no "read from"), and "the hummer's door read from mp8's libraries" on m03_c and e16 only. `BF_DUMP_SOUND_IDS=<dir>:1f936150,1edc357e,0ef0b208`
+  on sdm_e10, e34, m03_c, mp8, e16 and m08_b gives WAVs with the same SHA-256 for each id (the engine 4.00 s, the door 0.93 s, the skid 0.75 s, 22050 Hz mono): what is read from another
+  level is what that level plays. The unit tests in `bf/character.rs` (`donor_sound_tests`) check the same on the real archives: the engine's entry (30 / 125 / 0.9), the door's (10 / 25 / 1),
+  m03_c and e16 without a door and m03_c's from mp8.
+* **Quiet**: a cutscene (`BF_MAP=m08_b BF_SCRIPT=m08_b_boss_cam,2.5 BF_SCRIPT_LOG=1 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0 BF_TEST_VB=36,3.6 BF_TEST_DRIVE="1.5,1,0;3.0,-1,0"
+  BF_TEST_VEHICLE_LEAVE=4.0`, 100 frames): the cutscene bit at 2.53, the engine "stops (the hummer's engine, the world is quiet ...)" at 2.60 and fades (0.90 to 0 in 0.3 s), and the hummer coasts to rest
+  by 5.47 (no input in a cutscene: the drive's 3.0 step isn't taken) with no engine, skid or knock line after the fade; the A presses at 3.6 and 4.0 are refused ("A pressed during a cutscene: nothing"), so no door plays either. The map editor (`--test`, sdm_e10, the "map editor moves a rolling hummer"
+  recipe above, 105 frames): the editor takes the ride at 3.20 with the hummer at 9.7 m/s, the engine stops and fades, and no door and no handbrake skid is made (a leave at speed outside the
+  editor, the 4.00 one above, makes both). A slider (`BF_TEST_SETTINGS="sound_effects=0.5@2;master=0.5@4"`): the engine's line reads "own 0.90 x sound_effects 1.00 x master 1.00 = gain 0.90" before 2, "sound_effects 0.50 = gain 0.45" after and "master 0.50 = gain 0.22"
+  after 4; the skid's "own 3.20 x sound_effects 0.50 x master 0.50 = gain 0.80". The pause menu pauses every `AudioSink`, the engine's too (play_pause_menu.rs `hold`; not run with a ride).
+  Leaving the map (`end_play`) forgets the state and the voices are among the entities it despawns (read, not run).
+* **No change where nothing is driven**, against main's 3e520f8 (round 1 against 30592cb: the same), `capture_diff.py frames`: e34 standing (`BF_TEST_GOTO=-31.86,14.77,-31.86,14.77 BF_TEST_GO_AT=100`, 75 pictures), the tutorial
+  (`BF_TEST_GOTO=44,91,34.4,94.3 BF_TEST_PANEL=a,1 BF_TEST_HEALTH=5000`, 90), sdm_e34 (the start, 75), sdm_e10 with the body away from the hummer (`BF_TEST_GOTO=47.2,10,47.2,10 BF_TEST_GO_AT=100`, 60), a ride
+  in and out without driving (`BF_TEST_GOTO=47.2,-27.8,60,-27.8 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_VEHICLE_LEAVE=3.0`, 75) and the engine recipe above (165, with the drive, the brake and the leave): **0 differ in
+  each**, so the driving itself is unchanged by the new notes. Their logs (`BF_SOUND_LOG=1`, the timestamps, the screenshots' paths and the lines that print a hash map's keys left out) are main's line for line on e34 (150 lines), the tutorial (52) and sdm_e34 (56);
+  on sdm_e10 the only added lines are this ticket's own: the borrow's one at the load (the far run, 1 line), and with a ride the door, the engine, the knocks and the skids (16 lines in and out, 33 in the drive).
+  **Captures repeat** (#240): the fire recipe above three times on this build (two before and one after the last edit), 285 pictures each, 0 differ among them and from main's.
+* **The schedules**: `BF_SCHEDULE_DUMP=1` on sdm_e34, main's 3e520f8 against this build (re-run in round 2: 689 lines and 690), every schedule's systems in the same order and nothing added anywhere but `VehicleUpdate`'s, which gains
+  `bf_play::vehicle_sound::hum` after `hud_line` (the one line the sorted dumps differ by, "SCHED VehicleUpdate 6 bf_play::vehicle_sound::hum"); nothing new in `Update`, `OnEnter` or `OnExit(Playing)`, no `in_set` or ordering on an existing system.
+* **Tests and build**: `cargo build --bins` with no warnings; `cargo test --lib --bins` (round 2, after main's 3e520f8 was merged in): the library 161 tests (160 passed, 1 ignored, the one that was already), `bf_play` 1000 (999 passed, 1 ignored, the same), none failed. The tests this ticket added: `bf/audio.rs` 2 (the pair found by its own id and kept in file order; the real pairs are the ticket's), `bf/character.rs` 2 (`donor_sound_tests`: the engine's and the door's entries read from another level's archives, the door from mp8 for m03_c), `play_driving.rs` 2 (the impacts are found where the speeds are; the tyres work hard in a hard turn and a hard stop), `play_vehicle_sound.rs` 9 (the rule, the pitch and the pick, the rev, its lag, the squeal's level, its place by the measure further over its threshold, a knock's draws in the game's order, the crash's hold, the materials' names).
+
+#### Guessed, not done, found
+
+* **Guessed**: every number of the engine, the skid and the doors ("What is the demo's own"); that the squeal's measures (the turn's share of the grip's cornering, the share of a wheel's grip along the heading
+  under the brakes) mark "a hard turn" and "a hard stop" where they do; the skid's gain (6) and repeat and its quiet for `CRASH_QUIET` 0.5 s after a body knock (fitted to one run, the half-lock's: the kick read over the threshold for 0.4 s); the knock's `IMPACT_MIN` 1 m/s and `KNOCK_GAP` 0.25 s; that the body is SOLID_METAL and a tyre RUBBER
+  for the pairs; and the data's pairs over the game's likely slip. **Nobody has listened**: whether the loop passes for an engine, and whether the squeal is loud enough over it, is the product owner's.
+* **Not done**: the engine's subwoofer send (the entry's h_fc07a71a 0.1, 0x181c40: the demo's output is stereo); stereo placement (the sounds are gain by distance only, as the game's other positional ones here);
+  the pair's `collide_puff` effect; a rolling or wind noise, a horn, a gear change; a squeal's tail after the tyres let go (up to 0.75 s: a played wave isn't cut); another hummer than the ridden one makes
+  no engine (none is driven but the player's: Vehicles 6's AI would need a voice each); a scrape along a wall (the body's contacts under `IMPACT_MIN`) makes no sound; the chopper's engine (#562) takes the
+  same loop and `Game::load_sounds_from`.
+* **Found**: (1) the pair lookup slip above would be settled by one live read in xemu (a world-material record's +0x214 + 0x18 x k): no ticket. (2) DEFAULT, GRASS, MUD, the buildings and the flesh
+  materials have no sound with SOLID_METAL in the data, so a hummer's body on them is silent (a hit into DEFAULT, 7.93 m/s on mp8); a tyre bumps on all of them. (3) The listening recipe's first form (a left lock alone, 4 s to 6 s) ended in sdm_e10's pond, so the A was refused there ("no clear ground at either
+  door ... 10 spots tried" on each side, the hummer at rest at (80.0, 14.5, 9.5), under the water at 15.22): the exit rule's own, Vehicles 2's, on a hummer left in water; the recipe now has the S-curve and rests on dry ground, where the A is taken (Verified, round 2).
+  (4) A squeal can still chirp from a yaw swing that isn't a body knock's: 7.40 in the S-curve (the measure 0.46, just over `SIDE_FROM` 0.45, after the tyres landed from a bump). The measure reads the hummer's whole turn, not only
+  the steering, so uneven ground makes it too, and so would a crash's kick that outlasted the 0.5 s (the half-lock's lasted 0.4 s): left for the product owner's ear.
 
 ### Vehicles 7: a hummer's damage and death (#559)
 
