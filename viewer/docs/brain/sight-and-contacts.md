@@ -148,9 +148,9 @@ ray's, that the demo didn't have:
   take Tex from the hanging pose either**: at take01's places the recorded take never picked in 26 s (the contact's
   "own muzzle line clear" bit, +0x80 bit 4, stayed 0) and 2 of 7 headless runs never picked in 15 s; the bit flipped 0 -> 1
   only when an idle variant (GOAL_IDLE_VARY: the look-around, the crouch, the stand-up) put the muzzle over 1.0 m or a
-  metre ahead of the feet, and the pick came in the same 0.1 s sample or 0.1-0.2 s later (11 of 11 flips). At e23_vary's
-  place the game's Ugly takes Tex 7 of 7 (take02 and six headless runs, first picks 1.35 to 24.84 s, every one after such a flip). So the demo's
-  take01 never-pick is the game's too; **what the demo lacks is the idle variants** (its Ugly hangs the gun for good),
+  metre ahead of the feet (11 of 11 flips, a correlation, not a controlled test: the cache is rewritten every update, so the muzzle was not forced), and the pick came in the same 0.1 s sample or 0.1-0.2 s later in 10 of the 11 (take02's 0.94 s later). At e23_vary's
+  place the game's Ugly takes Tex 7 of 7 (take02 and six headless runs, first picks 1.35 to 24.84 s, each after such a flip bar run 6, which walked off the ledge and flipped on the way down with the muzzle at 0.41-0.81 m). So the demo's
+  take01 never-pick is the game's too (#548's re-recording of take01, not #385's, whose Ugly picked at 2.814 gt); **what the demo lacks is the idle variants** (its Ugly hangs the gun for good),
   not a taller carry height: a follow-up. Other poses read: a Shrike Heavy's idle 0.85-1.09 m (mean 0.93), a soldier's
   rifle across the body 1.0-1.13 m or hanging 0.34-0.50 m (e34, spawned and blinded, one run each: low confidence).
   What cuts the demo's line at 0.66 m is a placed object's collision 2.5 m ahead (the corridor clears from about 0.77 m;

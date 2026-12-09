@@ -8645,9 +8645,10 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
                  world[l.feet[0]].w_axis.y + up, world[l.feet[1]].w_axis.y + up, if moving { " moving" } else { "" }, overlays.concat());
     }
 
-    // (the root's lift, the clips' own, under the grenade's hand in the first-person view, #465: the body is drawn on it (the
-    // joints' root above), and the throws left 0.13 m under the raised hand without it. The third person's throws leave the
-    // root's height alone, as before: their gap is its own follow-up. The guns' muzzles have the lift in every view since
+    // (the root's lift, the clips' own, under the grenade's hand in the first-person view: the body is drawn on it (the joints'
+    // root above), and the first-person shots left 0.13 m under the raised muzzle without it (#465, measured on shots, not
+    // throws). `fp_lift` feeds only the throws now. The third person's throws leave the root's height alone, as before: their
+    // gap is a follow-up ticket. The guns' muzzles have the lift in every view since
     // #548: the shots below leave the muzzle as drawn, where the flash is, and the AI's corridor starts at the same point,
     // play_reticle.rs `gun_muzzle`)
     let fp_lift = if p.fp_body.is_some() { p.lift_now } else { 0.0 };

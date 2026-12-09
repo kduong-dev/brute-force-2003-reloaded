@@ -22,7 +22,7 @@
   `head_point`, `muzzle`). The stance's idle, game against demo (m): Ugly Mutant 0.931 / 0.933 (lift -0.117),
   Filthy Mutant 0.931 / 0.941 (-0.109), Red Hand 1.119 / 1.122 (+0.072), Brutus 0.980 / 0.979 (-0.071),
   Hawk 0.897 / 0.900 (-0.150), Tex 1.190 / 1.218 (+0.168); Flint's isn't read (not in the runs below). So
-  the lift is the game's root height to 3 mm for five of the six and 10 and 28 mm out for the Filthy Mutant
+  the lift is the game's root height to 3 mm for four of the six and 10 and 28 mm out for the Filthy Mutant
   and Tex. The crouch clips are within 6 cm, the demo's always the higher (its lowest skinned vertex, a
   knee or a toe, is a little under the game's floor): the crouch idle 0.453 / 0.454 (Ugly), 0.561 / 0.581
   (Red Hand), 0.565 / 0.598 (Brutus), 0.421 / 0.450 (Hawk), 0.598 / 0.615 (Tex); the crouch walk 0.893 /
