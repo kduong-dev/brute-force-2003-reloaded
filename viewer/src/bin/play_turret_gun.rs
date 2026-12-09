@@ -278,6 +278,24 @@ impl Pad {
         self.ticks = self.ticks.wrapping_add(1);
         (self.right.read(device(c.right)), c.mouse)
     }
+
+    /// What a driven hummer's pedals and steering read from the pad (play_driving.rs, #555): the left stick as the pad reads it
+    /// (its tracker's dead zone, FUN_001f29c0 and FUN_001f3400; the device's floats, so its x is right positive) and the right and
+    /// left triggers' pulls (0..1). BF_TEST_LSTICK and BF_TEST_RT give the stick and the right trigger, a pad all three; the
+    /// keys are play_driving.rs's own (WASD), not read here.
+    pub(super) fn drive(&mut self, now: f32, pads: &Query<&Gamepad>) -> (Vec2, f32, f32) {
+        let mut left = held(&self.hooks[0], now);
+        let mut right_trigger = held(&self.hooks[2], now).x;
+        let mut left_trigger = 0.0f32;
+        // (a pad's raw values, as `controls` reads them)
+        if let Some(g) = pads.iter().next() {
+            let raw = |a: GamepadAxis| g.get_unclamped(a).unwrap_or(0.0);
+            left += Vec2::new(raw(GamepadAxis::LeftStickX), raw(GamepadAxis::LeftStickY));
+            right_trigger = right_trigger.max(g.get_unclamped(GamepadButton::RightTrigger2).unwrap_or(0.0));
+            left_trigger = left_trigger.max(g.get_unclamped(GamepadButton::LeftTrigger2).unwrap_or(0.0));
+        }
+        (self.left.read(device(left.clamp(Vec2::NEG_ONE, Vec2::ONE))), right_trigger.clamp(0.0, 1.0), left_trigger.clamp(0.0, 1.0))
+    }
 }
 
 /// What the player's controls push this frame, before the pad reads them: the sticks (right and up

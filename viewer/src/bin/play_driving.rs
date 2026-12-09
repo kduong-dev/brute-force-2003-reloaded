@@ -1,0 +1,1702 @@
+//! Vehicles 3 (#555, under the vehicles epic #552): the player drives the hummer. Throttle, brakes and reverse, steering, a
+//! spring and damper on each of four wheels standing on the level's ground, and a body that walls, rocks, crates and barrels
+//! stop. Getting in and out is play_vehicles.rs's (#554); the moving collision play_moving.rs's and arena.rs's (#553).
+//!
+//! **What the real game does: nothing like it.** No vehicle moves under anyone's control: default.xbe has no throttle,
+//! steering, wheel or suspension code, and the hummer (`fv_hummer`) is a type-2 game object the engine never puts on its
+//! list of moving objects (FUN_001590a0; todo/vehicles-research/leads.md §0, §2.1). Its mass is every object's default, 1
+//! (h_1a19ff7a): no help. What the game gives here: the characters' gravity, 18 m/s^2 (FUN_0012cd10, play.rs `GRAVITY`), the
+//! world this hummer falls in; the steepest ground a character stands on, 65 degrees (0x30c440, arena.rs `FLOOR_NORMAL`), here
+//! the steepest a wheel rolls on (`WHEEL_FLOOR`); and the hummer's model, measured: its four wheels' axles and tyres from the
+//! `fv_tire` and `fv_wheel` geosets (`Rig::of`), its body from its collision's box (play_vehicles.rs `Hull`).
+//!
+//! **Every other number is the demo's own, invented** (the ticket's suggested starting points where it gives one), each a
+//! named const below that says so; docs/play/vehicles.md has them in a table. The handling is the product owner's to judge.
+//!
+//! The model (a raycast vehicle on one rigid body, the demo's own; the ragdoll's solver, play_ragdoll.rs, is the house style
+//! it borrows its contacts from):
+//!  - **The body** (`Car`): one rigid body of `MASS` with a box's inertia (the hull's size) and its centre of mass `COM_UP`
+//!    over the ground, stepped in equal substeps of at most `MAX_STEP` a frame (`Car::advance`). Gravity, the wheels' forces,
+//!    then a move, then its contacts with the world held by moving it out (extended position-based dynamics, as the ragdoll:
+//!    `solve_contact`), the velocities taken from the move and the contacts' bounce and friction (`contact_velocities`).
+//!  - **The wheels** (`Wheel`): a ray each, down the hummer's up from over its travel's top, against the faces round the
+//!    hummer (`ground_ray`: not the level's blockers, which only characters meet, nor a face steeper than `WHEEL_FLOOR` to
+//!    the hummer's up). A spring (`SPRING_HZ`) and a damper (`DAMPING_RATIO`) of a length that holds the hummer at its
+//!    model's height on flat ground (`rest_length`), `BUMP` up and `DROOP` down from there, and a stiff stop past the top
+//!    (`BUMP_STOP`); the load they give pushes along the ground's normal. The tyre's grip (`GRIP` x the load) holds the
+//!    wheel from sliding sideways and carries the engine's pull and the brakes' along its heading, both within that grip.
+//!  - **The pedals** (`pedal`): the throttle pulls up to `TOP_SPEED` x the pedal (`LAUNCH` at a start, `POWER` beyond, faded
+//!    out over the last `TAPER`), the brake stops (`BRAKE`, and what cancels the slope's pull, so it stops the hummer on any
+//!    slope its tyres hold) and, at a stop, reverses to `REVERSE_SPEED`; let go, the hummer rolls to a stop (`COAST`) and the
+//!    brakes hold it under `HOLD_SPEED`; past the pedal's speed down a slope the engine brakes the slope's pull away
+//!    (`governor`); with nobody driving the handbrake holds it.
+//!  - **The steering** (`full_lock`, `wheel_steer`): the front wheels turn at `STEER_RATE` to the stick's share of full lock,
+//!    which gives `TURN_CIRCLE` at a low speed (the two by Ackermann's geometry, so neither scrubs), less as the speed grows
+//!    (`lock_share`).
+//!  - **The body's contacts** (`Car::find_contacts`): balls of `POINT_RADIUS` at most `POINT_SPACING` apart over the
+//!    surface of the hull's box from `BODY_FLOOR` up, against the same faces (the blockers too, as a character meets them,
+//!    and never the hummer's own collision, `Arena::faces_near_except`). Crates and barrels are static objects in the game
+//!    (type 2, as the hummer): it stops at them as at a wall (Vehicles 5 adds breaking them). A ball found in a face is
+//!    pushed out of it at `PUSH_SPEED` at most, so no overlap launches the hummer.
+//!  - **Cargo** (`Car::board`): what stands inside its hull at its first drive (a barrel or fuel cans in the bed, on sdm_m03
+//!    and mp8) is left out of its contacts and carried, moved with it where it stood in it.
+//!  - **Rest** (`Car::settle`): with nothing asked of it and still for `SLEEP_TIME`, the hummer sleeps and isn't stepped:
+//!    no creep, no jitter. A push of a control wakes it.
+//!  - **Moved by another** (`drive`): a hummer that the map editor or a hook has moved since it last moved itself is taken
+//!    up from there, still; one under the world's floor (the game's -500 m, `OUT_OF_WORLD`, where the editor's deletion
+//!    sinks it too) is driven no more. Its speed is held to what its contacts hold (`MAX_SPEED`), so a fall stays bounded.
+//!
+//! The arena (`Arena::movable`, `Arena::move_object`) and the model's root (play_moving.rs `move_placed`) follow it each
+//! frame; the drawn wheels (`pose_wheels`) are the model's tyre, rim and inner disc geosets cut into four at the first
+//! drive (`Rig::wheel_of`), each on a node of its own that the suspension raises, the steering turns and the roll spins;
+//! the axle geoset's four halves (`Rig::half_axle_of`) pivot on the middle line as their wheels rise and fall.
+//! Nothing happens to a hummer until it is first driven: it is made movable and its wheels cut then, so a map that is only
+//! looked at, or a ride that is only got in and out of, is as it was (#554's checks).
+//!
+//! Its systems run in the ride's schedule (`VehicleUpdate`, play_vehicles.rs) between the take-over and the view: no
+//! other schedule's order moves (`BF_SCHEDULE_DUMP`, docs/testtools/captures.md).
+//!
+//! Test hooks: BF_TEST_DRIVE=<s>,<throttle>,<steer>[;<s>,<throttle>,<steer>...] drives from those sim times on (the
+//! throttle -1..1, below 0 the brake and, at a stop, reverse; the steer -1..1, right positive, as the stick); with it, the
+//! pad (its left stick, its right and left triggers), W / S and A / D drive too. BF_VEHICLE_LOG=1 logs a hummer's first
+//! drive (its layout and its cargo), a line a frame while it moves (where it is, its heading and speed, the pedals and each
+//! wheel's contact and compression, the body's contacts, the slope's pull and the pedals' force) and its coming to rest, a
+//! move by another, a fall out of the world.
+
+use std::sync::Mutex;
+
+use super::turret_gun::Pad;
+use super::vehicles::{Hull, Vehicle, VehicleControl};
+use super::*;
+use bevy::render::mesh::{Indices, VertexAttributeValues};
+use bf_viewer::arena::Face;
+use bf_viewer::bf::level::Level;
+use bf_viewer::level_scene::{LevelMaterial, LevelObject};
+
+/// The material of the hummer's tyres, `fv_tire` (h_02c44494, by hashing; BF_PART_DUMP=f624d98a: one geoset of 544
+/// vertices in four clusters of 136, one a tyre, x -1.73..1.76, y 0..1.21, z -2.79..2.65).
+pub(super) const FV_TIRE: u32 = 0x02C4_4494;
+/// The material of its rims, `fv_wheel` (h_084f67f9: 136 vertices in four clusters of 34, round about the axle: y
+/// 0.23..0.92, centre 0.575).
+pub(super) const FV_WHEEL: u32 = 0x084F_67F9;
+/// The material of its axles, h_fb371286 (its name isn't known; BF_PART_DUMP=f624d98a: one geoset of 490 vertices, x
+/// -1.17..1.17, y 0.24..0.94, z -2.49..2.35: across between each pair of wheels at their height, hubs and shafts, and 30
+/// vertices of a shaft between the two pairs). Drawn with the wheels' rise and fall (`Rig::half_axle_of`).
+pub(super) const FV_AXLE: u32 = 0xFB37_1286;
+/// How far outside a tyre's box (m) a drawn part's vertex may lie and still be that wheel's (`Rig::wheel_of`), and outside
+/// the axles' box still theirs: the inner disc behind each rim (h_1dc5f792, x 1.16..1.22) reaches 0.01 m inside the tyre's
+/// inner face (1.17). **Invented.**
+const WHEEL_SLACK: f32 = 0.06;
+
+/// The hummer's mass (kg): **invented**, about a real Humvee's 2.4 t. The data's mass is every object's default, 1
+/// (h_1a19ff7a: leads.md §1.1), no help; all that matters is its share against the inertia and the forces, which are given
+/// as accelerations of it.
+const MASS: f32 = 2500.0;
+/// How high the centre of mass is over the ground under the hummer at rest (m, over its model's origin): **invented**, low
+/// (the ticket's "the centre of mass low"): with the track of 2.9 m it tips only past about 58 degrees of side slope.
+const COM_UP: f32 = 0.9;
+/// The suspension's natural frequency on one wheel's share of the mass (Hz): **invented**, a soft truck's.
+const SPRING_HZ: f32 = 1.6;
+/// The suspension's damping, a share of the critical: **invented**.
+const DAMPING_RATIO: f32 = 0.45;
+/// How far a wheel's axle can rise from its place in the model before its stop (m): **invented**.
+const BUMP: f32 = 0.2;
+/// How far it can drop below that place (m): **invented**.
+const DROOP: f32 = 0.25;
+/// The axle's whole travel (m): `BUMP` and `DROOP`.
+const TRAVEL: f32 = BUMP + DROOP;
+/// The bump stop's stiffness, as a share of the spring's: past the travel's top the wheel pushes this much harder for
+/// each metre. **Invented.**
+const BUMP_STOP: f32 = 12.0;
+/// How fast a wheel off the ground drops to the end of its travel (m/s), drawn: **invented**.
+const DROP_SPEED: f32 = 3.0;
+/// The tyres' grip: the most force a wheel carries across and along the ground, a share of its load. **Invented**
+/// (dry rubber on dirt or concrete); the ground's material (`Face::material`) isn't used for it yet.
+const GRIP: f32 = 1.0;
+/// The top speed forward (m/s, 54 km/h): **invented**, the ticket's "about 15 m/s".
+const TOP_SPEED: f32 = 15.0;
+/// The top speed in reverse (m/s): **invented**, the ticket's "5 m/s back".
+const REVERSE_SPEED: f32 = 5.0;
+/// The engine's pull at a start (m/s^2, a share of the mass): **invented**, enough to climb a 30 degree slope against the
+/// game's 18 m/s^2 (18 sin 30 = 9).
+const LAUNCH: f32 = 9.0;
+/// The engine's power (W/kg): **invented**, so that 0 to the top speed takes about 4 s (the ticket's): the pull is the
+/// lesser of `LAUNCH` and this over the speed.
+const POWER: f32 = 32.0;
+/// The engine's pull in reverse (m/s^2): **invented**.
+const REVERSE_LAUNCH: f32 = 5.0;
+/// Over how much speed under the pedal's top speed (m/s) the pull fades to nothing, so it reaches it and holds it:
+/// **invented**. Past the pedal's speed the engine brakes, faded in over the same to `COAST` and the slope's pull
+/// (`governor`), so a descent with the pedal held stays within this of the pedal's speed.
+const TAPER: f32 = 1.0;
+/// The brakes (m/s^2): **invented**, from the top speed to a stop in 2 s and 15 m on the flat (the ticket's "about 2 s").
+/// On a slope the pedal adds what cancels the slope's pull the way the hummer moves (`pedal`), so a full press stops it
+/// on any slope its tyres hold (their grip is the limit, `Car::tyres`: 45 degrees), steeper than any it climbs (30).
+const BRAKE: f32 = 7.5;
+/// The slowing with nothing pressed, rolling and the engine's drag (m/s^2): **invented**, from the top speed to a stop in
+/// 6 s and 45 m on the flat. Down a slope steeper than 8 degrees (18 sin 8 = 2.5) it gathers speed, to the top speed,
+/// where the governor holds it (`governor`).
+const COAST: f32 = 2.5;
+/// Under this speed (m/s) with nothing pressed the brakes hold the hummer (it doesn't creep or roll down a slope), and the
+/// brake pedal reverses instead of braking: **invented**.
+const HOLD_SPEED: f32 = 0.3;
+/// The turning circle at full lock and a low speed (m, across the circle the hummer's origin runs round): **invented**,
+/// the ticket's "about 12 m across".
+const TURN_CIRCLE: f32 = 12.0;
+/// How fast the front wheels turn to where the stick asks (rad/s): **invented**.
+const STEER_RATE: f32 = 2.0;
+/// Up to this speed (m/s) the stick turns the wheels to full lock: **invented**.
+const STEER_FULL: f32 = 3.0;
+/// Past `STEER_FULL` the lock is divided by 1 + the speed over it in these (m/s): **invented**, a third of full lock
+/// at the top speed (12 degrees, a 19 m turn the tyres hold at 12 m/s^2).
+const STEER_FADE: f32 = 6.0;
+/// The underside of the body's box over the ground at rest (m): the chassis's lowest geoset (h_f1101e8c, y 0.43) in the
+/// model, rounded. Below it only the wheels meet the world.
+const BODY_FLOOR: f32 = 0.45;
+/// The body's contact balls' radius (m): **invented**.
+const POINT_RADIUS: f32 = 0.3;
+/// The most room between two of them (m): **invented**; an edge can come 0.13 m into the box between two.
+const POINT_SPACING: f32 = 0.5;
+/// How deep behind a face's plane a ball's middle may be and still be pushed out of it (m): **invented**. With the ball's
+/// radius in front, a window of 0.55 m that a ball crosses in one substep only past (`POINT_RADIUS` + this) / `MAX_STEP`
+/// = 66 m/s (`MAX_SPEED`, the most the body is let go): the top speed, 15 m/s, is 0.13 m a substep, and a hummer going
+/// down a slope or falling faster is still met.
+const DEEP: f32 = 0.25;
+/// How far off a face a ball's middle behind the face's plane may lie and still be over it (m): **invented**.
+const EDGE_SLACK: f32 = 0.02;
+/// The body's friction against the world (sliding along a wall): **invented**.
+const BODY_FRICTION: f32 = 0.3;
+/// How much of the speed it hits the world at the body keeps, back: **invented**.
+const RESTITUTION: f32 = 0.1;
+/// How many times a substep's body contacts are gone over: **invented**.
+const ITERATIONS: usize = 2;
+/// How many times a substep's tyre pushes are gone over (`Car::tyres`): **invented**.
+const TYRE_ITERATIONS: usize = 4;
+/// The longest substep (s): **invented**, 8 to a capture's frame, 2 to a 60 Hz one.
+const MAX_STEP: f32 = 1.0 / 120.0;
+/// The fastest the body is let move (m/s): what its contacts can hold, a ball's whole window crossed in one substep
+/// ((`POINT_RADIUS` + `DEEP`) / `MAX_STEP` = 66 m/s). **Invented** (from the solver's window): only a long fall reaches it,
+/// and it bounds how far round the hummer its faces are gathered (`Car::gather`).
+const MAX_SPEED: f32 = (POINT_RADIUS + DEEP) / MAX_STEP;
+/// How fast a wheel off the ground loses its spin (a share of it a second): **invented**.
+const FREE_SPIN_DECAY: f32 = 2.0;
+/// The steepest ground a wheel rolls on, as the normal's share of the hummer's up: the game's 65 degrees for a character
+/// (cos 65, set up at 0x30c440; arena.rs `FLOOR_NORMAL`). A steeper face is a wall: the body meets it.
+const WHEEL_FLOOR: f32 = 0.422_618_26;
+/// The world's floor (m): a hummer whose origin is under it is driven no more. The game's: under -500 (0x3a5524) a game
+/// object's update refuses it (FUN_00157c40 at 0x157c61, "out of the world"). The map editor's deletion sinks an object
+/// 1000 m (play_editor_select.rs `PARK_DEPTH`), under it too. A ride in a hummer under it ends (play_vehicles.rs
+/// `Vehicle::fallen`): the body stays where it was last put beside it.
+pub(super) const OUT_OF_WORLD: f32 = -500.0;
+/// Slower than this (m/s) and turning slower than `SLEEP_SPIN` for `SLEEP_TIME`, with nothing asked of it, the hummer
+/// rests: **invented**.
+const SLEEP_SPEED: f32 = 0.05;
+/// The turning (rad/s) under which it may rest (`SLEEP_SPEED`): **invented**.
+const SLEEP_SPIN: f32 = 0.05;
+/// How long (s) it has to be still to rest (`SLEEP_SPEED`): **invented**.
+const SLEEP_TIME: f32 = 0.5;
+/// How far round the hummer's reach this frame (m) the faces are gathered: **invented**.
+const FACE_MARGIN: f32 = 0.5;
+/// The fastest (m/s) a body contact pushes the hummer out of an overlap it didn't drive into this substep (`find_contacts`):
+/// **invented**, so no overlap, an object it was put into or one moved into it, can fling it (#555's check: a barrel in
+/// sdm_m03's hummer's bed pushed it out at 13.6 m/s in a frame). What it drove into this substep is all pushed back. The
+/// body leaves such an overlap at up to about twice this (`an_overlap_pushes_it_out_slowly`: 1.85 m/s), as the contacts'
+/// velocities are taken away at the balls that pushed and the middle keeps some of each push.
+const PUSH_SPEED: f32 = 1.0;
+/// How far outside the hull's box (m) an object standing inside the hummer may reach and still be its cargo (`Car::board`):
+/// **invented**, a little, so a barrel or a can in the bed is and a crate beside the hummer isn't.
+const CARGO_SLACK: f32 = 0.1;
+/// How close two sim times have to be to be the same (a hook's time is met by the frame whose clock is within this):
+/// play_turret_gun.rs `HOOK_SLACK`.
+const HOOK_SLACK: f32 = 1e-3;
+/// The wheels' names for the log, in `Rig::axle`'s order.
+const WHEELS: [&str; 4] = ["FL", "FR", "RL", "RR"];
+
+/// The suspension's spring (N/m, a wheel's): `SPRING_HZ` on a quarter of `MASS`.
+fn spring() -> f32 {
+    let w = std::f32::consts::TAU * SPRING_HZ;
+    MASS * 0.25 * w * w
+}
+
+/// The suspension's damper (N s/m, a wheel's): `DAMPING_RATIO` of the critical on a quarter of `MASS`.
+fn damper() -> f32 {
+    2.0 * DAMPING_RATIO * (spring() * MASS * 0.25).sqrt()
+}
+
+/// How far below its travel's top a wheel's axle hangs with its spring free (m): its place in the model (`BUMP`) and the
+/// sag that a quarter of the hummer's weight gives the spring, so the hummer stands at its model's height on flat ground.
+fn rest_length() -> f32 {
+    BUMP + MASS * 0.25 * GRAVITY / spring()
+}
+
+/// The hummer's wheels as its model draws them (`Rig::of`): what the suspension holds up and what is drawn rolling and
+/// steering. Measured on the hummer's model (BF_PART_DUMP=f624d98a; the leads' "wheel centres about 0.56-0.58 m up").
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Rig {
+    /// each wheel's axle in the hummer's frame (x across, the right +; y up from where it stands; z along, the front -z:
+    /// play_vehicles.rs `Hull`), in `WHEELS`' order: front left, front right, rear left, rear right. Across and along, the
+    /// middle of its tyre's cluster; up, the middle of its rim's (the real one's: (-1.45, 0.575, -2.145), (1.465, 0.575,
+    /// -2.145), (-1.45, 0.575, 2.005), (1.475, 0.575, 2.005))
+    pub axle: [Vec3; 4],
+    /// each tyre's box in the hummer's frame (its cluster's): what the drawn wheels are cut out of the model by
+    pub tyre: [(Vec3, Vec3); 4],
+    /// the axle's height over its tyre's lowest point (m): 0.575. The tyre is modelled flattened under the axle (the lowest
+    /// vertices 0.575 from it, the rest 0.62 to 0.65), as a loaded tyre is: so this is the radius the suspension holds the
+    /// hummer up by, and the model's tyres stand on the ground
+    pub radius: f32,
+    /// the tyre's radius along the hummer (m): half its cluster's length, 0.645; what it rolls by (`Wheel::rate`)
+    pub rolling: f32,
+    /// the box round the model's axle geoset (`FV_AXLE`) in the hummer's frame, if it has one: the drawn part that is cut
+    /// into the four halves that follow the wheels (`half_axle_of`)
+    pub axles: Option<(Vec3, Vec3)>,
+}
+
+impl Rig {
+    /// The wheels from the model's tyre vertices (`tyres`, in the hummer's frame), its rims' (`rims`) and its axles'
+    /// (`axles`): the tyres split in four about their box's middle, across and along. None unless each quarter has a tyre.
+    pub fn of(tyres: &[Vec3], rims: &[Vec3], axles: &[Vec3]) -> Option<Rig> {
+        let (lo, hi) = bounds(tyres.iter().copied())?;
+        let mid = (lo + hi) * 0.5;
+        let quarter = |p: Vec3| (p.x > mid.x) as usize + 2 * (p.z > mid.z) as usize;
+        let mut tyre = [(Vec3::ZERO, Vec3::ZERO); 4];
+        let mut axle = [Vec3::ZERO; 4];
+        let (mut radius, mut rolling) = (0.0f32, 0.0f32);
+        for (k, (t, a)) in tyre.iter_mut().zip(&mut axle).enumerate() {
+            let (tl, th) = bounds(tyres.iter().copied().filter(|p| quarter(*p) == k))?;
+            let rim = bounds(rims.iter().copied().filter(|p| quarter(*p) == k));
+            let length = (th.z - tl.z) * 0.5;
+            let up = rim.map_or(th.y - length, |(rl, rh)| (rl.y + rh.y) * 0.5);
+            *t = (tl, th);
+            *a = Vec3::new((tl.x + th.x) * 0.5, up, (tl.z + th.z) * 0.5);
+            radius += (up - tl.y) * 0.25;
+            rolling += length * 0.25;
+        }
+        Some(Rig { axle, tyre, radius, rolling, axles: bounds(axles.iter().copied()) })
+    }
+
+    /// The wheel whose tyre's box (`WHEEL_SLACK` wider) holds `p` (in the hummer's frame), if one does.
+    pub fn wheel_of(&self, p: Vec3) -> Option<usize> {
+        self.tyre.iter().position(|(lo, hi)| p.cmpge(*lo - Vec3::splat(WHEEL_SLACK)).all() && p.cmple(*hi + Vec3::splat(WHEEL_SLACK)).all())
+    }
+
+    /// Whether `p` (in the hummer's frame) is in the axles' box (`WHEEL_SLACK` wider): every vertex of a drawn part that
+    /// is the axles' (no other part of the real model is: the chassis's lowest, h_f1101e8c, reaches 1.41 m up).
+    pub fn in_axles(&self, p: Vec3) -> bool {
+        self.axles.is_some_and(|(lo, hi)| p.cmpge(lo - Vec3::splat(WHEEL_SLACK)).all() && p.cmple(hi + Vec3::splat(WHEEL_SLACK)).all())
+    }
+
+    /// The wheel whose half of an axle `p` (in the hummer's frame) is on: the wheel on its side of its pair's middle whose
+    /// tyre's length (`WHEEL_SLACK` longer) it is along; None between the two pairs (the shaft there stays with the body).
+    pub fn half_axle_of(&self, p: Vec3) -> Option<usize> {
+        (0..4).find(|&i| {
+            let (lo, hi) = self.tyre[i];
+            let along = p.z >= lo.z - WHEEL_SLACK && p.z <= hi.z + WHEEL_SLACK;
+            along && (p.x >= self.middle(i)) == (self.axle[i].x >= self.middle(i))
+        })
+    }
+
+    /// Wheel `i`'s pair's middle across (m, in the hummer's frame): halfway between its axle and the other's on its end.
+    fn middle(&self, i: usize) -> f32 {
+        (self.axle[i & !1].x + self.axle[i | 1].x) * 0.5
+    }
+}
+
+/// The box round `points`; None for none.
+fn bounds(points: impl Iterator<Item = Vec3>) -> Option<(Vec3, Vec3)> {
+    points.fold(None, |b: Option<(Vec3, Vec3)>, p| Some(b.map_or((p, p), |(l, h)| (l.min(p), h.max(p)))))
+}
+
+/// What the driver asks this frame: the throttle and the brake (0..1; at a stop the brake reverses), the steering (-1..1,
+/// right positive as the stick's x), and whether anyone drives (nobody: the handbrake holds it, the wheels go straight).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct Controls {
+    pub throttle: f32,
+    pub brake: f32,
+    pub steer: f32,
+    pub driver: bool,
+}
+
+impl Controls {
+    /// Whether the driver pushes anything: what wakes a resting hummer (and makes a hummer drivable at all, the first time).
+    fn asked(&self) -> bool {
+        self.driver && (self.throttle > 0.0 || self.brake > 0.0 || self.steer != 0.0)
+    }
+}
+
+/// What the wheels do along their headings this substep (`pedal`): pull (N, all the wheels on the ground together, + the
+/// hummer's front), brake (N, against the way each wheel rolls, never past a stop), or hold (each wheel's roll taken away,
+/// within its grip: the brakes at a stop, and the handbrake).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Pedal {
+    Drive(f32),
+    Brake(f32),
+    Hold,
+}
+
+/// The pedals at `speed` (m/s along the hummer's front, backward negative) on ground whose slope pulls the hummer along
+/// its front at `slope` (m/s^2, its front downhill positive: `Car::slope`), the demo's own logic:
+///  - no driver, the handbrake;
+///  - the brake while going forward, or the throttle while going backward, brakes: `BRAKE` x the pedal, and the pedal's
+///    share of what cancels the slope's pull the way it moves, so a full press slows it at `BRAKE` on any slope (within
+///    the tyres' grip, `Car::tyres`) and stops it on any it can climb;
+///  - the throttle pulls forward (`engine`), the brake at a stop or going backward pulls backward. A throttle whose pull
+///    at a start is less than the slope's against it (`start_pull`: past 30 degrees at a full press) pulls, and doesn't
+///    brake, as the hummer rolls back: it slides back down the slope it can't climb, its pull against it. The brake pedal
+///    at a stop facing down a slope too steep for reverse to climb (16 degrees at a full press) holds the hummer instead
+///    of reversing (it would only roll on, and the brakes and the pull would take turns at the stop);
+///  - nothing pressed, the hummer rolls to a stop (`COAST`; past the top speed either way the governor, `governor`) and
+///    the brakes hold it under `HOLD_SPEED`.
+fn pedal(c: Controls, speed: f32, slope: f32) -> Pedal {
+    if !c.driver {
+        return Pedal::Hold;
+    }
+    let (throttle, brake) = (c.throttle.clamp(0.0, 1.0), c.brake.clamp(0.0, 1.0));
+    let stalled = start_pull(throttle, TOP_SPEED, LAUNCH) < -slope;
+    if brake > 0.0 && speed > HOLD_SPEED {
+        Pedal::Brake(brake * MASS * (BRAKE + slope.max(0.0)))
+    } else if throttle > 0.0 && speed < -HOLD_SPEED && !stalled {
+        Pedal::Brake(throttle * MASS * (BRAKE + (-slope).max(0.0)))
+    } else if throttle > 0.0 {
+        engine(throttle, speed, TOP_SPEED, LAUNCH, 1.0, slope)
+    } else if brake > 0.0 {
+        if speed.abs() <= HOLD_SPEED && start_pull(brake, REVERSE_SPEED, REVERSE_LAUNCH) < slope {
+            Pedal::Hold
+        } else {
+            engine(brake, -speed, REVERSE_SPEED, REVERSE_LAUNCH, -1.0, -slope)
+        }
+    } else if speed.abs() < HOLD_SPEED {
+        Pedal::Hold
+    } else {
+        Pedal::Brake(MASS * (COAST + governor(speed.abs() - TOP_SPEED, slope * speed.signum())))
+    }
+}
+
+/// The engine with a pedal of `share` (0..1) at `speed` (m/s, the way it pulls positive), pulling `way` (+1 forward, -1
+/// back) on ground whose slope pulls the hummer `downhill` m/s^2 that way: toward the pedal's share of `top`, at `launch`
+/// from a start and `POWER` over the speed beyond, both x the pedal and faded out over the last `TAPER`; past the pedal's
+/// speed it brakes, faded in over `TAPER` to `COAST`, with the governor (`governor`) on a descent.
+fn engine(share: f32, speed: f32, top: f32, launch: f32, way: f32, downhill: f32) -> Pedal {
+    let aim = share * top;
+    if speed > aim {
+        return Pedal::Brake(MASS * (COAST * ((speed - aim) / TAPER).min(1.0) + governor(speed - aim, downhill)));
+    }
+    let pull = launch.min(POWER / speed.max(1e-3)) * ((aim - speed) / TAPER).min(1.0);
+    Pedal::Drive(way * share * pull * MASS)
+}
+
+/// The engine's pull at a standstill (m/s^2) with a pedal of `share` toward `top` from `launch` (`engine` at speed 0).
+fn start_pull(share: f32, top: f32, launch: f32) -> f32 {
+    share * launch * (share * top / TAPER).min(1.0)
+}
+
+/// The governor (m/s^2 of braking): `over` m/s past the speed it holds, going down a slope that pulls the hummer on at
+/// `downhill` m/s^2, as much of that pull as `over` is of `TAPER` (all of it from `TAPER` past). **The demo's own** (so a
+/// descent with the throttle held, or let go, stays within `TAPER` of its speed instead of gathering speed without end):
+/// within the tyres' grip it holds a 20 degree descent 0.7 m/s past the pedal's speed.
+fn governor(over: f32, downhill: f32) -> f32 {
+    downhill.max(0.0) * (over / TAPER).clamp(0.0, 1.0)
+}
+
+/// How much of full lock the stick gets at `speed` (m/s): all of it up to `STEER_FULL`, then 1 / (1 + the speed over it /
+/// `STEER_FADE`). **Invented**, so a turn at speed stays within the tyres' grip.
+fn lock_share(speed: f32) -> f32 {
+    1.0 / (1.0 + ((speed - STEER_FULL) / STEER_FADE).max(0.0))
+}
+
+/// Full lock (radians, the bicycle model's angle) that turns the hummer's origin round a circle `circle` m across at a low
+/// speed: the turning centre on the rear axle's line (`rear` its z, the front axle's `front`), as far across as puts the
+/// origin half the circle from it.
+fn full_lock(front: f32, rear: f32, circle: f32) -> f32 {
+    let r = circle * 0.5;
+    let across = (r * r - rear * rear).max(1e-3).sqrt();
+    ((rear - front) / across).atan()
+}
+
+/// A front wheel's steer (radians about the hummer's up, left +) for the steering `steer` (the bicycle model's), the wheel
+/// `x` across (m, the right +) and `wheelbase` m ahead of the rear axle: Ackermann's, every wheel's heading square to the
+/// line from the one turning centre, so none scrubs (the inner wheel turns more).
+fn wheel_steer(steer: f32, x: f32, wheelbase: f32) -> f32 {
+    if steer.abs() < 1e-5 {
+        return steer;
+    }
+    (wheelbase / (x + wheelbase / steer.tan())).atan()
+}
+
+/// One wheel as it drives (`Car`).
+#[derive(Clone, Copy, Debug, Default)]
+struct Wheel {
+    /// how far its axle hangs below its travel's top (m, 0 to `TRAVEL`): `BUMP` at the model's place
+    extension: f32,
+    /// its steer (radians about the hummer's up, left +)
+    steer: f32,
+    /// its turn about its axle (radians) and how fast it turns (rad/s)
+    spin: f32,
+    rate: f32,
+    /// its contact this substep, if it is on the ground
+    touch: Option<Touch>,
+}
+
+/// A wheel's contact (`Car::wheel_contact`).
+#[derive(Clone, Copy, Debug)]
+struct Touch {
+    /// where the tyre meets the ground, and the ground's normal
+    at: Vec3,
+    normal: Vec3,
+    /// the force the suspension pushes with (N)
+    load: f32,
+    /// how far the spring is pressed from its free length (m; past the travel's top, more)
+    compression: f32,
+    /// the ground's world-material id (`Face::material`)
+    material: u8,
+}
+
+/// A contact of the body with a face (`Car::find_contacts`), the ragdoll's (play_ragdoll.rs `Contact`) for one body.
+#[derive(Clone, Copy, Debug)]
+struct Contact {
+    /// the ball's middle from the centre of mass, in the hummer's frame (scaled)
+    point: Vec3,
+    /// the way out (unit) and where the ball's middle has to be out to along it (`n . p >= d`)
+    n: Vec3,
+    d: f32,
+    /// its speed along `n` as the substep's move began (for the bounce)
+    vn0: f32,
+    /// how far the substep's solve has moved it out (the friction's limit)
+    lambda: f32,
+}
+
+/// A hummer as it drives: its layout from the model (scaled by its placement) and its body's state. Made at its first
+/// drive (`Car::new`), kept for the map (`Driving`).
+#[derive(Clone, Debug)]
+pub(super) struct Car {
+    /// its level object (`Tri::object`, `LevelObject`) and its placement's name (the logs')
+    pub object: u32,
+    pub name: u32,
+    /// its wheels as the model has them (unscaled: the drawn wheels' places)
+    rig: Rig,
+    /// its placement's scale: the model's, kept as it is drawn; the frame the physics turns and moves is unscaled, and the
+    /// layout below is scaled by it
+    scale: Vec3,
+    /// the axles, the centre of mass, the body's balls and box, in the hummer's frame (scaled)
+    axle: [Vec3; 4],
+    com: Vec3,
+    points: Vec<Vec3>,
+    lo: Vec3,
+    hi: Vec3,
+    /// the tyres' radii (scaled: `Rig::radius`, `Rig::rolling`)
+    radius: f32,
+    rolling: f32,
+    /// the wheelbase (m) and full lock (radians)
+    wheelbase: f32,
+    lock: f32,
+    /// the inverse of the inertia about its own axes (a box's: the hull's size)
+    inv_inertia: Vec3,
+    /// how far from the centre of mass its farthest part is (m): what the faces are gathered round
+    reach: f32,
+    /// the centre of mass, the turn, the speed and the spin (the world's)
+    x: Vec3,
+    q: Quat,
+    v: Vec3,
+    w: Vec3,
+    /// the steering now (radians, the bicycle model's, left +)
+    steer: f32,
+    wheels: [Wheel; 4],
+    /// how long it has been still with nothing asked of it (s), and whether it rests (`settle`)
+    still: f32,
+    pub asleep: bool,
+    /// the body's contacts in the last substep (the log)
+    touching: usize,
+    /// the place it last put its collision at (`Arena::move_object` through `move_placed`; at first where it stood): the
+    /// arena's place for it differs from this only when someone else has moved it since (`drive`)
+    written: Mat4,
+    /// the placed objects its body and wheels don't meet (`Arena::faces_near_except`): its own, and what stood inside it at
+    /// its first drive (`board`)
+    skip: Vec<u32>,
+    /// what it carries (`board`, `Cargo`)
+    cargo: Vec<Cargo>,
+}
+
+/// A placed object a hummer carries (`Car::board`): its level object, its placement in the hummer's frame (the hummer's
+/// placement's inverse x its own) and the placement it was last put at (the arena's place for it, `Arena::moving_place`,
+/// differs from this only when someone else has moved it since: the map editor's move or deletion).
+#[derive(Clone, Copy, Debug)]
+struct Cargo {
+    object: u32,
+    rel: Mat4,
+    written: Mat4,
+}
+
+impl Car {
+    /// The car of hummer `v` with wheels `rig`, standing still where `place` (its placement now, `Vehicle::place`) has it.
+    pub fn new(v: &Vehicle, rig: Rig, place: Mat4) -> Car {
+        let (scale, q, at) = place.to_scale_rotation_translation();
+        let axle = rig.axle.map(|a| a * scale);
+        let (front, rear) = ((axle[0].z + axle[1].z) * 0.5, (axle[2].z + axle[3].z) * 0.5);
+        let com = Vec3::new(0.0, COM_UP * scale.y, (front + rear) * 0.5);
+        let (lo, hi) = (Vec3::new(v.hull.lo.x, BODY_FLOOR, v.hull.lo.z) * scale, v.hull.hi * scale);
+        let size = (v.hull.hi - v.hull.lo) * scale;
+        // (a solid box's: m (b^2 + c^2) / 12 about each axis)
+        let inertia = Vec3::new(size.y * size.y + size.z * size.z, size.x * size.x + size.z * size.z, size.x * size.x + size.y * size.y) * (MASS / 12.0);
+        let points = surface_points(lo, hi, POINT_RADIUS, POINT_SPACING);
+        let corners = [lo, hi, Vec3::new(lo.x, 0.0, lo.z), Vec3::new(hi.x, 0.0, hi.z), Vec3::new(lo.x, hi.y, hi.z), Vec3::new(hi.x, 0.0, lo.z)];
+        let reach = corners.iter().map(|c| (*c - com).length()).fold(0.0, f32::max);
+        let wheels = [Wheel { extension: BUMP, ..default() }; 4];
+        Car { object: v.object as u32, name: v.name, radius: rig.radius * scale.y, rolling: rig.rolling * scale.y, rig, scale, axle, com, points, lo, hi,
+              wheelbase: rear - front, lock: full_lock(front, rear, TURN_CIRCLE), inv_inertia: inertia.recip(), reach, x: at + q * com, q,
+              v: Vec3::ZERO, w: Vec3::ZERO, steer: 0.0, wheels, still: 0.0, asleep: false, touching: 0, written: place, skip: vec![v.object as u32],
+              cargo: vec![] }
+    }
+
+    /// Its cargo, at its first drive (`drive`): what stands wholly inside the box of its hull (`hull`, in its model's frame)
+    /// where it is (`Arena::objects_within`, `CARGO_SLACK` wider) is met by neither its body nor its wheels (`skip`), and
+    /// each such object that isn't broken and can be made movable (`Arena::movable`, at its level placement: `level`'s
+    /// `Placement::transform`) is carried (`cargo`): put each frame where it stood in the hummer (`drive`). **The demo's
+    /// own**: the game moves no object (module notes). sdm_m03's `fv_hummer_0` has a barrel (h_f865b599) in its bed and
+    /// mp8's `fv_hummer_0` and `fv_hummer_2` fuel cans (type h_e995bc09); the body's balls met them from inside, and the
+    /// first push of the throttle flung the hummer (#555's check: 53 contacts, 0.6 to 13.6 m/s in a frame, 9.6 m up). What
+    /// it leaves out but can't carry (broken, whose remains the arena keeps where it broke) is left where it is.
+    fn board(&mut self, arena: &world::Arena, level: &Level, hull: Hull) -> Vec<u32> {
+        let place = self.written;
+        let inside = arena.objects_within(place, hull.lo, hull.hi, CARGO_SLACK, self.object);
+        for &o in &inside {
+            self.skip.push(o);
+            let broken = arena.breakable(o as usize).is_some_and(|b| arena.is_broken(b) || arena.is_gone(b));
+            let rest = arena.moving_place(o).or_else(|| level.objects.get(o as usize).map(|p| p.transform));
+            if broken || rest.is_none_or(|r| arena.movable(o, r).is_err()) {
+                continue;
+            }
+            if let Some(at) = arena.moving_place(o) {
+                self.cargo.push(Cargo { object: o, rel: place.inverse() * at, written: at });
+            }
+        }
+        inside
+    }
+
+    /// Its placement now: its model's origin and turn (the centre of mass moved back), and the level's scale.
+    pub fn place(&self) -> Transform {
+        Transform { translation: self.x - self.q * self.com, rotation: self.q, scale: self.scale }
+    }
+
+    /// Takes up where `place` has it, still: a hummer someone else has moved since it last moved itself (the map editor,
+    /// #187; a test hook). Its steering and wheels are as they were.
+    fn put(&mut self, place: Mat4) {
+        let (_, q, at) = place.to_scale_rotation_translation();
+        self.q = q;
+        self.x = at + q * self.com;
+        self.v = Vec3::ZERO;
+        self.w = Vec3::ZERO;
+        self.written = place;
+    }
+
+    /// A point of the hummer's frame (scaled) in the world.
+    fn world(&self, p: Vec3) -> Vec3 {
+        self.x + self.q * (p - self.com)
+    }
+
+    /// The inverse inertia in the world's frame.
+    fn inv_inertia_world(&self) -> Mat3 {
+        let r = Mat3::from_quat(self.q);
+        r * Mat3::from_diagonal(self.inv_inertia) * r.transpose()
+    }
+
+    /// How hard the body is to move along `n` at `r` from its centre of mass (the inverse of the effective mass).
+    fn give(&self, r: Vec3, n: Vec3, ii: &Mat3) -> f32 {
+        let rn = r.cross(n);
+        1.0 / MASS + rn.dot(*ii * rn)
+    }
+
+    /// An impulse `j` (N s) at `r` from the centre of mass.
+    fn push(&mut self, r: Vec3, j: Vec3, ii: &Mat3) {
+        self.v += j / MASS;
+        self.w += *ii * r.cross(j);
+    }
+
+    /// Its speed along its front (m/s, backward negative).
+    pub fn speed(&self) -> f32 {
+        self.v.dot(self.q * Vec3::NEG_Z)
+    }
+
+    /// How hard gravity pulls it along its front over the ground under its wheels (m/s^2, its front downhill positive): the
+    /// game's 18 m/s^2 by the slope, along its heading, of the plane of its wheels' ground normals' mean; none with no wheel
+    /// on the ground. The body's own pitch on its springs (braking, a launch) isn't in it.
+    fn slope(&self) -> f32 {
+        let normal = self.wheels.iter().filter_map(|w| w.touch.map(|t| t.normal)).sum::<Vec3>().normalize_or_zero();
+        if normal == Vec3::ZERO {
+            return 0.0;
+        }
+        let front = self.q * Vec3::NEG_Z;
+        -GRAVITY * (front - normal * front.dot(normal)).normalize_or_zero().y
+    }
+
+    /// A frame of `dt` s with controls `c`, in equal substeps of at most `MAX_STEP`, against `faces` (the world round it, its
+    /// own collision left out); then whether it rests (`settle`).
+    pub fn advance(&mut self, dt: f32, c: Controls, faces: &[Face]) {
+        let n = ((dt / MAX_STEP) - 1e-3).ceil().max(1.0) as u32;
+        let h = dt / n as f32;
+        for _ in 0..n {
+            self.substep(h, c, faces);
+        }
+        self.settle(dt, c);
+    }
+
+    /// The steering it turns to with controls `c` at its speed now: the stick's share of the lock its speed allows; none
+    /// without a driver.
+    fn wanted_steer(&self, c: Controls) -> f32 {
+        if c.driver { -c.steer.clamp(-1.0, 1.0) * self.lock * lock_share(self.speed().abs()) } else { 0.0 }
+    }
+
+    /// One substep of `h` s: the steering, the wheels' contacts and loads, the pedals on that ground, gravity, the springs'
+    /// push and the tyres', the move (its speed held to `MAX_SPEED`), the body's contacts. The loads are measured before
+    /// gravity's pull is added (the dampers would take it for a fall, and the hummer would stand a centimetre high), the
+    /// tyres' pushes after it (so they hold what it adds in the same substep: a held hummer doesn't creep down a slope by a
+    /// substep's fall each substep).
+    fn substep(&mut self, h: f32, c: Controls, faces: &[Face]) {
+        let want = self.wanted_steer(c);
+        self.steer += (want - self.steer).clamp(-STEER_RATE * h, STEER_RATE * h);
+        for i in 0..4 {
+            self.wheels[i].steer = if i < 2 { wheel_steer(self.steer, self.axle[i].x, self.wheelbase) } else { 0.0 };
+        }
+        let ii = self.inv_inertia_world();
+        // the wheels on the ground and their loads
+        for i in 0..4 {
+            let touch = self.wheel_contact(i, faces);
+            let wheel = &mut self.wheels[i];
+            wheel.touch = touch;
+            wheel.extension = match touch {
+                Some(t) => (rest_length() - t.compression).clamp(0.0, TRAVEL),
+                None => (wheel.extension + DROP_SPEED * h).min(TRAVEL),
+            };
+        }
+        let pedal = pedal(c, self.speed(), self.slope());
+        self.v.y -= GRAVITY * h;
+        for i in 0..4 {
+            if let Some(t) = self.wheels[i].touch {
+                self.push(t.at - self.x, t.normal * (t.load * h), &ii);
+            }
+        }
+        self.tyres(pedal, h, &ii);
+        for i in 0..4 {
+            match self.wheels[i].touch {
+                // (it rolls with the ground under it: forward is a turn about -x)
+                Some(t) => {
+                    let r = t.at - self.x;
+                    let along = self.q * (Quat::from_rotation_y(self.wheels[i].steer) * Vec3::NEG_Z);
+                    self.wheels[i].rate = -(self.v + self.w.cross(r)).dot(along) / self.rolling;
+                }
+                // (a wheel off the ground slows by itself)
+                None => self.wheels[i].rate *= 1.0 - (FREE_SPIN_DECAY * h).min(1.0),
+            }
+        }
+        for w in &mut self.wheels {
+            w.spin = (w.spin + w.rate * h) % std::f32::consts::TAU;
+        }
+        // the move, then the body's contacts held by moving it out (the ragdoll's way, play_ragdoll.rs)
+        self.v = self.v.clamp_length_max(MAX_SPEED);
+        let (x0, q0) = (self.x, self.q);
+        self.x += self.v * h;
+        self.q = (self.q + Quat::from_xyzw(self.w.x, self.w.y, self.w.z, 0.0) * self.q * (0.5 * h)).normalize();
+        let mut contacts = self.find_contacts(faces, h);
+        self.touching = contacts.len();
+        if contacts.is_empty() {
+            return;
+        }
+        for _ in 0..ITERATIONS {
+            for c in &mut contacts {
+                self.solve_contact(c);
+            }
+        }
+        self.v = (self.x - x0) / h;
+        let dq = self.q * q0.inverse();
+        let dq = if dq.w < 0.0 { -dq } else { dq };
+        self.w = Vec3::new(dq.x, dq.y, dq.z) * (2.0 / h);
+        self.contact_velocities(&contacts, h);
+    }
+
+    /// The tyres' pushes for a substep of `h` s with the pedals at `pedal` (`ii` the inverse inertia in the world's frame): at
+    /// each wheel on the ground, across its heading the push that stops it sliding sideways, and along it the pedals' (the
+    /// engine's pull shared equally among the wheels on the ground, the brakes' shared by their loads up to what stops the
+    /// wheel's roll, the hold's all of that), the two together within the tyre's grip (`GRIP` x its load). The brakes by the
+    /// loads (**invented**, as a real car's brakes are balanced front to back): shared equally, the wheels the braking and a
+    /// descent unload couldn't carry their share, and a full brake down a 30 degree slope slowed the hummer at 4.2 m/s^2, not
+    /// the 6.6 its grip holds. Solved as sequential impulses (the wheels one after another, each from the speeds the last
+    /// left), `TYRE_ITERATIONS` times over, each wheel's pushes summed and the sum held to its limits, so the four agree: once
+    /// over, the wheels pulled against each other and a hummer driven straight drifted 1.5 m sideways in 130 m.
+    fn tyres(&mut self, pedal: Pedal, h: f32, ii: &Mat3) {
+        let grounded = self.wheels.iter().filter(|w| w.touch.is_some()).count();
+        if grounded == 0 {
+            return;
+        }
+        let share = 1.0 / grounded as f32;
+        let loads: f32 = self.wheels.iter().filter_map(|w| w.touch.map(|t| t.load)).sum();
+        // (each wheel's contact from the centre of mass, its heading along the ground and across it, its grip, its share of
+        // the brakes; and the pushes summed: (across, along))
+        let mut at: [Option<(Vec3, Vec3, Vec3, f32, f32)>; 4] = [None; 4];
+        for (i, a) in at.iter_mut().enumerate() {
+            let Some(t) = self.wheels[i].touch else { continue };
+            let heading = self.q * (Quat::from_rotation_y(self.wheels[i].steer) * Vec3::NEG_Z);
+            let along = (heading - t.normal * heading.dot(t.normal)).normalize_or_zero();
+            if along != Vec3::ZERO {
+                let braking = if loads > 0.0 { t.load / loads } else { share };
+                *a = Some((t.at - self.x, along, t.normal.cross(along), GRIP * t.load * h, braking));
+            }
+        }
+        let mut sum = [Vec2::ZERO; 4];
+        for _ in 0..TYRE_ITERATIONS {
+            for i in 0..4 {
+                let Some((r, along, across, most, braking)) = at[i] else { continue };
+                let vel = self.v + self.w.cross(r);
+                let (va, vc) = (vel.dot(along), vel.dot(across));
+                let side = sum[i].x - vc / self.give(r, across, ii);
+                let stop = sum[i].y - va / self.give(r, along, ii);
+                let roll = match pedal {
+                    Pedal::Drive(f) => f * share * h,
+                    Pedal::Brake(f) => stop.clamp(-f * braking * h, f * braking * h),
+                    Pedal::Hold => stop,
+                };
+                let mut want = Vec2::new(side, roll);
+                if want.length() > most {
+                    want *= most / want.length();
+                }
+                let d = want - sum[i];
+                sum[i] = want;
+                self.push(r, across * d.x + along * d.y, ii);
+            }
+        }
+    }
+
+    /// Wheel `i`'s contact with the ground: a ray down the hummer's up from a radius over its travel's top (so ground come
+    /// over the top is found, and the bump stop meets it) to its tyre's bottom at full droop (`ground_ray`), and the load
+    /// its spring, its stop and its damper give there (none pulls). None off the ground.
+    fn wheel_contact(&self, i: usize, faces: &[Face]) -> Option<Touch> {
+        let up = self.q * Vec3::Y;
+        let top = self.world(self.axle[i]) + up * BUMP;
+        let origin = top + up * self.radius;
+        let (t, normal, material) = ground_ray(faces, origin, -up, 2.0 * self.radius + TRAVEL, up)?;
+        // (how far below its travel's top the axle is: under 0, past the stop)
+        let extension = t - 2.0 * self.radius;
+        let compression = rest_length() - extension;
+        let pressed = spring() * compression.max(0.0) + BUMP_STOP * spring() * (-extension).max(0.0);
+        let rising = (self.v + self.w.cross(top - self.x)).dot(up);
+        let load = (pressed - damper() * rising).max(0.0);
+        Some(Touch { at: origin - up * t, normal, load, compression, material })
+    }
+
+    /// The body's contacts where it is now, after a substep's move of `h` s: each of its balls (`points`) that meets a face
+    /// (the closest point of the face within the ball; a ball whose middle has gone behind the face's plane, over the face
+    /// itself), the face taken from the side the body's middle is on (one facing away holds nothing: its twin does, as the
+    /// ragdoll's). A face whose plane is clear of the body's box (`clear_of`) is passed at once. Each is held to push the
+    /// ball out by what it came in this substep (its speed into the face x `h`) and `PUSH_SPEED` x `h` more: an overlap it
+    /// was in already is let go of slowly, not in one substep.
+    fn find_contacts(&self, faces: &[Face], h: f32) -> Vec<Contact> {
+        let axes = [self.q * Vec3::X, self.q * Vec3::Y, self.q * Vec3::Z];
+        let half = (self.hi - self.lo) * 0.5 + Vec3::splat(0.01);
+        let middle = self.world((self.lo + self.hi) * 0.5);
+        let mut out = vec![];
+        for f in faces {
+            let n = if f.two_sided && (middle - f.v[0]).dot(f.n) < 0.0 { -f.n } else { f.n };
+            if (middle - f.v[0]).dot(n) < 0.0 || clear_of(middle, axes, half, &f.v, n) {
+                continue;
+            }
+            for &p in &self.points {
+                let at = self.world(p);
+                let s = (at - f.v[0]).dot(n);
+                if s >= POINT_RADIUS || s <= -DEEP {
+                    continue;
+                }
+                let close = super::ragdoll::closest_on_triangle(at, f.v);
+                let (way, depth) = if s >= 0.0 {
+                    let off = at - close;
+                    let d = off.length();
+                    if d >= POINT_RADIUS {
+                        continue;
+                    }
+                    (if d > 1e-6 { off / d } else { n }, POINT_RADIUS - d)
+                } else {
+                    if close.distance(at - n * s) > EDGE_SLACK {
+                        continue;
+                    }
+                    (n, POINT_RADIUS - s)
+                };
+                let r = at - self.x;
+                let vn0 = way.dot(self.v + self.w.cross(r));
+                let depth = depth.min(((-vn0).max(0.0) + PUSH_SPEED) * h);
+                out.push(Contact { point: p - self.com, n: way, d: way.dot(at) + depth, vn0, lambda: 0.0 });
+            }
+        }
+        out
+    }
+
+    /// Contact `c` held: its ball moved out to its plane by moving and turning the body (its effective mass's share of each).
+    fn solve_contact(&mut self, c: &mut Contact) {
+        let r = self.q * c.point;
+        let depth = c.d - c.n.dot(self.x + r);
+        if depth <= 0.0 {
+            return;
+        }
+        let ii = self.inv_inertia_world();
+        let push = depth / self.give(r, c.n, &ii);
+        self.x += c.n * (push / MASS);
+        let turn = ii * r.cross(c.n) * push;
+        self.q = (self.q + Quat::from_xyzw(turn.x, turn.y, turn.z, 0.0) * self.q * 0.5).normalize();
+        c.lambda += push;
+    }
+
+    /// The contacts' speeds after a substep's solve (the ragdoll's `contact_velocities`): one pushed out leaves at
+    /// `RESTITUTION` of the speed it came in at (none below 2 g h), then its speed across the face is taken away up to
+    /// `BODY_FRICTION` x the push.
+    fn contact_velocities(&mut self, contacts: &[Contact], h: f32) {
+        let ii = self.inv_inertia_world();
+        for c in contacts.iter().filter(|c| c.lambda > 0.0) {
+            let r = self.q * c.point;
+            let vn = c.n.dot(self.v + self.w.cross(r));
+            let leave = if c.vn0 < -2.0 * GRAVITY * h { -RESTITUTION * c.vn0 } else { 0.0 };
+            if (vn - leave).abs() > 1e-6 {
+                let k = self.give(r, c.n, &ii);
+                self.push(r, c.n * ((leave - vn) / k), &ii);
+            }
+            let vp = self.v + self.w.cross(r);
+            let vt = vp - c.n * c.n.dot(vp);
+            let speed = vt.length();
+            if speed > 1e-6 {
+                let t = vt / speed;
+                let k = self.give(r, t, &ii);
+                self.push(r, -t * (BODY_FRICTION * c.lambda / h).min(speed / k), &ii);
+            }
+        }
+    }
+
+    /// The frame's end: still, with nothing asked of it, for `SLEEP_TIME`, it rests (its speeds put to 0; `advance` isn't
+    /// called again until a control is pushed).
+    fn settle(&mut self, dt: f32, c: Controls) {
+        let still = self.v.length() < SLEEP_SPEED && self.w.length() < SLEEP_SPIN && (self.steer - self.wanted_steer(c)).abs() < 1e-4;
+        self.still = if !c.asked() && still { self.still + dt } else { 0.0 };
+        if self.still >= SLEEP_TIME {
+            self.asleep = true;
+            self.v = Vec3::ZERO;
+            self.w = Vec3::ZERO;
+            for w in &mut self.wheels {
+                w.rate = 0.0;
+            }
+        }
+    }
+
+    /// The box round it and its reach this frame (`dt` s at its speed, at most `MAX_SPEED`), with `FACE_MARGIN`: the faces to
+    /// gather.
+    fn gather(&self, dt: f32) -> (Vec3, Vec3) {
+        let e = Vec3::splat(self.reach + DROOP + self.radius + self.v.length().min(MAX_SPEED) * dt + FACE_MARGIN);
+        (self.x - e, self.x + e)
+    }
+
+    /// How far wheel `i`'s axle is raised from its place in the model by the suspension (m, unscaled: the drawn model's).
+    fn lift(&self, i: usize) -> f32 {
+        (BUMP - self.wheels[i].extension) / self.scale.y.max(1e-3)
+    }
+
+    /// Drawn wheel `i`'s place on the model's root (unscaled): its axle raised or dropped by the suspension, turned by the
+    /// steering and spun by the roll.
+    pub fn wheel_pose(&self, i: usize) -> Transform {
+        let w = &self.wheels[i];
+        Transform::from_translation(self.rig.axle[i] + Vec3::Y * self.lift(i))
+            .with_rotation(Quat::from_rotation_y(w.steer) * Quat::from_rotation_x(w.spin))
+    }
+
+    /// Where drawn half-axle `i` pivots on the model's root (unscaled): its pair's middle across, at its wheel's axle.
+    fn axle_pivot(&self, i: usize) -> Vec3 {
+        let a = self.rig.axle[i];
+        Vec3::new(self.rig.middle(i), a.y, a.z)
+    }
+
+    /// Drawn half-axle `i`'s place on the model's root (unscaled): turned about the hummer's length through its pivot
+    /// (`axle_pivot`) so that at its wheel's axle it rises and falls as the wheel does (`lift`). It doesn't steer.
+    pub fn axle_pose(&self, i: usize) -> Transform {
+        let pivot = self.axle_pivot(i);
+        let out = self.rig.axle[i].x - pivot.x;
+        let turn = if out.abs() > 1e-3 { (self.lift(i) / out).atan() } else { 0.0 };
+        Transform::from_translation(pivot).with_rotation(Quat::from_rotation_z(turn))
+    }
+}
+
+/// Balls of radius `r` over the surface of the box `lo`..`hi`, each touching it from inside, at most `spacing` apart.
+fn surface_points(lo: Vec3, hi: Vec3, r: f32, spacing: f32) -> Vec<Vec3> {
+    let (a, b) = (lo + Vec3::splat(r), (hi - Vec3::splat(r)).max(lo + Vec3::splat(r)));
+    let n = ((b - a) / spacing).ceil().max(Vec3::ONE);
+    let (nx, ny, nz) = (n.x as usize, n.y as usize, n.z as usize);
+    let at = |i: usize, k: usize, a: f32, b: f32| a + (b - a) * i as f32 / k as f32;
+    let mut out = vec![];
+    for i in 0..=nx {
+        for j in 0..=ny {
+            for k in 0..=nz {
+                if i == 0 || i == nx || j == 0 || j == ny || k == 0 || k == nz {
+                    out.push(Vec3::new(at(i, nx, a.x, b.x), at(j, ny, a.y, b.y), at(k, nz, a.z, b.z)));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Whether the box (its middle, its three axes and half sizes) is clear of triangle `v` (normal `n`) on one of four axes:
+/// the box's own and the triangle's normal (a quick part of the separating-axis test: a face that passes it may still be
+/// clear, and `find_contacts`' balls then find nothing).
+fn clear_of(middle: Vec3, axes: [Vec3; 3], half: Vec3, v: &[Vec3; 3], n: Vec3) -> bool {
+    for (k, a) in axes.iter().enumerate() {
+        let c = a.dot(middle);
+        let (lo, hi) = v.iter().map(|p| a.dot(*p)).fold((f32::MAX, f32::MIN), |(l, h), d| (l.min(d), h.max(d)));
+        if lo > c + half[k] || hi < c - half[k] {
+            return true;
+        }
+    }
+    let r = half.x * n.dot(axes[0]).abs() + half.y * n.dot(axes[1]).abs() + half.z * n.dot(axes[2]).abs();
+    n.dot(middle - v[0]).abs() > r
+}
+
+/// Where a wheel's ray from `origin` along `dir` (unit) meets the ground within `max`: the nearest face met from its front
+/// (or either side, `Face::two_sided`) that isn't one of the level's blockers, with its normal and material; None if that
+/// face is steeper than `WHEEL_FLOOR` to the hummer's `up` (a wall: the body meets it) or there's none.
+fn ground_ray(faces: &[Face], origin: Vec3, dir: Vec3, max: f32, up: Vec3) -> Option<(f32, Vec3, u8)> {
+    let mut best: Option<(f32, Vec3, u8)> = None;
+    for f in faces.iter().filter(|f| !f.blocker) {
+        let n = if f.two_sided && f.n.dot(dir) > 0.0 { -f.n } else { f.n };
+        if n.dot(dir) >= 0.0 {
+            continue;
+        }
+        if let Some(t) = ray_triangle(&f.v, origin, dir).filter(|&t| (0.0..=max).contains(&t) && best.is_none_or(|b| t < b.0)) {
+            best = Some((t, n, f.material));
+        }
+    }
+    best.filter(|b| b.1.dot(up) >= WHEEL_FLOOR)
+}
+
+/// Where a ray (from `o` along unit `d`) crosses triangle `v` (Moller-Trumbore), either side: how far along, if it does.
+fn ray_triangle(v: &[Vec3; 3], o: Vec3, d: Vec3) -> Option<f32> {
+    let (e1, e2) = (v[1] - v[0], v[2] - v[0]);
+    let p = d.cross(e2);
+    let det = e1.dot(p);
+    if det.abs() < 1e-12 {
+        return None;
+    }
+    let s = o - v[0];
+    let u = s.dot(p) / det;
+    if !(0.0..=1.0).contains(&u) {
+        return None;
+    }
+    let q = s.cross(e1);
+    let w = d.dot(q) / det;
+    if w < 0.0 || u + w > 1.0 {
+        return None;
+    }
+    Some(e2.dot(q) / det)
+}
+
+/// BF_TEST_DRIVE's entries: (the sim time, the throttle, the steer), each from its time until the next's.
+fn parse_drive(v: &str) -> Vec<(f32, f32, f32)> {
+    v.split(';').filter(|e| !e.trim().is_empty()).filter_map(|e| {
+        let n: Option<Vec<f32>> = e.split(',').map(|x| x.trim().parse::<f32>().ok().filter(|f| f.is_finite())).collect();
+        let entry = n.filter(|n| n.len() == 3).map(|n| (n[0], n[1].clamp(-1.0, 1.0), n[2].clamp(-1.0, 1.0)));
+        if entry.is_none() {
+            warn!("BF_TEST_DRIVE: {e:?} isn't <s>,<throttle>,<steer>; skipped");
+        }
+        entry
+    }).collect()
+}
+
+/// What BF_TEST_DRIVE's `entries` push at sim time `now`: the last one begun, (throttle, steer); nothing before the first.
+fn drive_hook(entries: &[(f32, f32, f32)], now: f32) -> (f32, f32) {
+    entries.iter().rev().find(|e| now >= e.0 - HOOK_SLACK).map_or((0.0, 0.0), |e| (e.1, e.2))
+}
+
+/// The map's driven hummers (`Car`, made at each one's first drive) and BF_TEST_DRIVE's entries.
+#[derive(Resource, Default)]
+pub(super) struct Driving {
+    cars: Vec<Car>,
+    hook: Option<Vec<(f32, f32, f32)>>,
+    /// the level objects of the hummers whose collision can't be made to move (`Arena::movable`'s refusal): refused once,
+    /// with a warning, and not asked again
+    refused: Vec<u32>,
+    /// each hummer's level object and the model root its drawn wheels were cut on (`pose_wheels`): kept when its car is
+    /// dropped (a fall out of the world, the editor's deletion), so a hummer driven again isn't cut twice
+    drawn: Vec<(u32, Entity)>,
+}
+
+/// Leaving the map (play.rs `end_play`): its hummers' bodies go with it.
+pub fn leave_map(driving: &mut Driving) {
+    driving.cars.clear();
+    driving.refused.clear();
+    driving.drawn.clear();
+    set_rolling(vec![]);
+}
+
+/// The hummers that roll (their level objects): driven at some time, not at rest, and moving at `HOLD_SPEED` or more. Written
+/// by `drive` each frame it steps one, read by the use prompt (play_usables.rs `Usable::in_front`, through `rolling`), which
+/// offers a hummer only once it has stopped: a hummer left at 12 m/s was offered while it rolled on (#555's check). A static
+/// as play_vehicles.rs `PARKED` is, so the prompt's system reads it without this module's resource and no schedule's order
+/// moves. **The demo's own** rule.
+static ROLLING: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+/// Whether the hummer of level object `object` rolls (see ROLLING): no one gets into it then.
+pub fn rolling(object: u32) -> bool {
+    ROLLING.lock().is_ok_and(|r| r.contains(&object))
+}
+
+/// ROLLING set to `objects`.
+fn set_rolling(objects: Vec<u32>) {
+    if let Ok(mut r) = ROLLING.lock() {
+        if *r != objects {
+            *r = objects;
+        }
+    }
+}
+
+/// A drawn wheel's node, or a drawn half-axle's (`pose_wheels`): the hummer's level object, which wheel (`Rig::axle`'s
+/// order) and whether it is the half of the axles on that wheel's side.
+#[derive(Component, Clone, Copy, Debug)]
+struct WheelNode {
+    object: u32,
+    wheel: usize,
+    axle: bool,
+}
+
+/// The driving's systems in the ride's schedule (`VehicleUpdate`, play_vehicles.rs): after the take-over (`control`) and
+/// before the view (`place_view`), so the view and the frame's picture have where the hummer is now.
+pub fn plugin(app: &mut App) {
+    app.init_resource::<Driving>()
+        .add_systems(vehicles::VehicleUpdate, (drive, pose_wheels).chain().after(vehicles::control).before(vehicles::place_view)
+            .run_if(in_state(AppState::Playing)));
+}
+
+/// What the player pushes while driving (`Controls`): the pad's left stick across (its tracker's dead zone: `Pad::drive`)
+/// and D / A steer, its right trigger and W the throttle, its left trigger and S the brake, and BF_TEST_DRIVE's entry; none
+/// under a cutscene or while the Squad Command menu is up (its own controls).
+fn controls(pad: &mut Pad, now: f32, keys: &ButtonInput<KeyCode>, pads: &Query<&Gamepad>, hook: (f32, f32), blocked: bool) -> Controls {
+    if blocked {
+        return Controls { driver: true, ..default() };
+    }
+    let (stick, rt, lt) = pad.drive(now, pads);
+    let key = |k: KeyCode| if keys.pressed(k) { 1.0 } else { 0.0 };
+    Controls {
+        throttle: rt.max(key(KeyCode::KeyW)).max(hook.0.max(0.0)),
+        brake: lt.max(key(KeyCode::KeyS)).max((-hook.0).max(0.0)),
+        steer: (stick.x + key(KeyCode::KeyD) - key(KeyCode::KeyA) + hook.1).clamp(-1.0, 1.0),
+        driver: true,
+    }
+}
+
+/// The frame's driving: the ride's controls to its hummer, which is made drivable at its first push (`Car::new`: its
+/// collision made movable, `Arena::movable`, and what stands inside it taken aboard, `Car::board`; refused, with a warning,
+/// for a hummer whose collision can't move) and woken by any push; each hummer that isn't resting stepped (`Car::advance`)
+/// against the faces round it, and its collision, model and scenery record put where it is (play_moving.rs `move_placed`),
+/// and its cargo where it stood in it. One that someone else has moved since it last moved itself (the map editor's move,
+/// turn or deletion; a hook) is taken up from there first (`Car::put`), so their move isn't undone; cargo someone else has
+/// moved is let go (and met again where it is), and so is cargo that has broken or gone (a broken one's remains, which the
+/// arena keeps where it broke, still left out). Nothing under a pause (the frame's time is none), nor with no ride and every
+/// hummer at rest. A hummer destroyed, broken or taken out is dropped (its wreck stays where it is: Vehicles 7's), and so is
+/// one under the world's floor (`OUT_OF_WORLD`: fallen out of the level, or deleted by the editor). The hummers still rolling
+/// are noted for the use prompt (`ROLLING`). BF_VEHICLE_LOG logs each step.
+#[allow(clippy::too_many_arguments)]
+fn drive(mut driving: ResMut<Driving>, ctl: Res<VehicleControl>, time: Res<Time>, player: Res<Player>, mut pad: ResMut<Pad>,
+         keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, menu: Res<super::squad_menu::SquadMenu>, map: Res<MapLevel>,
+         roots: Query<(Entity, &LevelObject)>, mut transforms: Query<&mut Transform>, mut scenery: ResMut<super::scenery::Scenery>) {
+    let dt = frame_dt(&time);
+    if dt <= 0.0 {
+        return;
+    }
+    let Some(arena) = world::arena() else { return };
+    // the ride's hummer (none: nothing to do unless a hummer left by its driver is still rolling)
+    let ride = ctl.riding().filter(|v| v.rig.is_some()).cloned();
+    if ride.is_none() && driving.cars.iter().all(|c| c.asleep) {
+        set_rolling(vec![]);
+        return;
+    }
+    let now = player.sim_time;
+    let log = std::env::var("BF_VEHICLE_LOG").is_ok();
+    // (a hummer destroyed, broken or taken out of the world is driven no more: it stays where it is, as its collision does,
+    // `Arena::move_object`)
+    driving.cars.retain(|c| {
+        let whole = arena.breakable(c.object as usize).is_none_or(|b| !arena.is_dead(b) && !arena.is_broken(b) && !arena.is_gone(b));
+        if !whole && log {
+            println!("t {now:.2}: {} is wrecked: it is driven no more", vehicles::name_of(c.name));
+        }
+        whole
+    });
+    let hook = drive_hook(driving.hook.get_or_insert_with(|| parse_drive(&std::env::var("BF_TEST_DRIVE").unwrap_or_default())), now);
+    // what the driver pushes
+    let pushed = ride.as_ref().map(|_| controls(&mut pad, now, &keys, &pads, hook, script::in_cutscene() || menu.up()));
+    if let (Some(v), Some(rig), Some(c)) = (&ride, ride.as_ref().and_then(|v| v.rig.clone()), pushed) {
+        let object = v.object as u32;
+        let known = driving.cars.iter().position(|k| k.object == object);
+        if c.asked() {
+            match known {
+                // (a hummer whose collision can't move isn't driven: its model alone would drive off its collision)
+                None if driving.refused.contains(&object) => {}
+                None => match arena.movable(object, v.rest) {
+                    Err(why) => {
+                        warn!("{} can't be driven: its collision can't be made to move ({why:?})", vehicles::name_of(v.name));
+                        driving.refused.push(object);
+                    }
+                    Ok(()) => {
+                        let mut car = Car::new(v, rig, v.place());
+                        let inside = map.0.as_ref().map(|level| car.board(&arena, level, v.hull)).unwrap_or_default();
+                        if log {
+                            println!("t {now:.2}: {} is driven: its collision moving; mass {MASS} kg, the centre of mass {:.2} over the ground, \
+                                      wheels at {:.3?} (radius {:.3}, rolling {:.3}), wheelbase {:.2} m, full lock {:.1} degrees for a {TURN_CIRCLE} m circle; \
+                                      springs {:.0} N/m (rest length {:.3} m, travel {BUMP} up and {DROOP} down), dampers {:.0} N s/m; {} body balls",
+                                     vehicles::name_of(v.name), car.com.y, car.axle, car.radius, car.rolling, car.wheelbase, car.lock.to_degrees(), spring(),
+                                     rest_length(), damper(), car.points.len());
+                            if !inside.is_empty() {
+                                let carried: Vec<String> = car.cargo.iter().map(|c| format!("{} at {:.2}", c.object, c.rel.w_axis.truncate())).collect();
+                                println!("t {now:.2}: {} has {} objects inside it {inside:?}: carries {} ({}), the rest left out of its contacts", vehicles::name_of(v.name),
+                                         inside.len(), car.cargo.len(), carried.join(", "));
+                            }
+                        }
+                        driving.cars.push(car);
+                    }
+                },
+                Some(k) if driving.cars[k].asleep => {
+                    let car = &mut driving.cars[k];
+                    car.asleep = false;
+                    car.still = 0.0;
+                    if log {
+                        println!("t {now:.2}: {} wakes", vehicles::name_of(car.name));
+                    }
+                }
+                Some(_) => {}
+            }
+        }
+    }
+    let mut gone = vec![];
+    for car in driving.cars.iter_mut().filter(|c| !c.asleep) {
+        // (moved since it last moved itself, by the map editor or a hook: taken up from there, still, so their move stands)
+        if let Some(at) = arena.moving_place(car.object).filter(|at| *at != car.written) {
+            car.put(at);
+            if log {
+                println!("t {now:.2}: {} was moved by another: taken up at {:.3}", vehicles::name_of(car.name), at.w_axis.truncate());
+            }
+        }
+        // (under the world's floor, deleted by the editor or fallen out of the level: driven no more)
+        if car.place().translation.y < OUT_OF_WORLD {
+            if log {
+                println!("t {now:.2}: {} is out of the world at {:.3}: it is driven no more", vehicles::name_of(car.name), car.place().translation);
+            }
+            gone.push(car.object);
+            continue;
+        }
+        let driven = ride.as_ref().is_some_and(|v| v.object as u32 == car.object);
+        let c = if driven { pushed.unwrap_or_default() } else { Controls::default() };
+        let (lo, hi) = car.gather(dt);
+        let faces = arena.faces_near_except(lo, hi, world::Body::Player, &car.skip);
+        car.advance(dt, c, &faces);
+        let root = roots.iter().find(|(_, o)| o.0 == car.object).map(|(e, _)| e);
+        let place = car.place();
+        super::moving::move_placed(&arena, car.object, place, root, &mut transforms, &mut scenery);
+        car.written = place.compute_matrix();
+        // (its cargo where it stood in it: let go once broken or gone, its remains still left out, or once someone else
+        // has moved it, met again where they put it)
+        let carrier = car.written;
+        let (name, skip) = (car.name, &mut car.skip);
+        car.cargo.retain_mut(|k| {
+            let whole = arena.breakable(k.object as usize).is_none_or(|b| !arena.is_broken(b) && !arena.is_gone(b));
+            let mine = arena.moving_place(k.object) == Some(k.written);
+            if !mine {
+                skip.retain(|&o| o != k.object);
+            }
+            if !whole || !mine {
+                if log {
+                    println!("t {now:.2}: {} lets go of object {}: {}", vehicles::name_of(name), k.object, if mine { "it has broken" } else { "moved by another" });
+                }
+                return false;
+            }
+            let to = Transform::from_matrix(carrier * k.rel);
+            let root = roots.iter().find(|(_, o)| o.0 == k.object).map(|(e, _)| e);
+            super::moving::move_placed(&arena, k.object, to, root, &mut transforms, &mut scenery);
+            k.written = to.compute_matrix();
+            true
+        });
+        if log {
+            step_log(car, c, now, faces.len());
+        }
+    }
+    driving.cars.retain(|c| !gone.contains(&c.object));
+    set_rolling(driving.cars.iter().filter(|c| !c.asleep && c.v.length() >= HOLD_SPEED).map(|c| c.object).collect());
+}
+
+/// BF_VEHICLE_LOG's line for a frame of hummer `car` driven with `c` at sim time `now` (`faces` gathered round it): where its
+/// origin is, its heading (degrees, the player's yaw convention), its speed (along its front, and all of it), its turn, the
+/// steering, the pedals, each wheel's contact (on: how far its spring is pressed and the ground's material; off), the
+/// body's contacts, the slope's pull along its front (`Car::slope`) and what the pedals make of it there (`pedal`: the
+/// engine's pull or the brakes' force, in N, or the hold); and its coming to rest.
+fn step_log(car: &Car, c: Controls, now: f32, faces: usize) {
+    let place = car.place();
+    let front = place.rotation * Vec3::NEG_Z;
+    let wheels: Vec<String> = car.wheels.iter().zip(WHEELS).map(|(w, name)| match w.touch {
+        Some(t) => format!("{name} on {:.3} m mat {}", t.compression, t.material),
+        None => format!("{name} off"),
+    }).collect();
+    let slope = car.slope();
+    let pedals = match pedal(c, car.speed(), slope) {
+        Pedal::Drive(f) => format!("pull {f:.0} N"),
+        Pedal::Brake(f) => format!("brakes {f:.0} N"),
+        Pedal::Hold => "hold".to_string(),
+    };
+    println!("t {now:.2}: {} at {:.3} heading {:.2}, speed {:.2} m/s ({:.2} all), turning {:.1} deg/s, steer {:.1} deg; throttle {:.2} brake {:.2} steer {:.2}{}; {}; body {} contacts, {faces} faces;               slope {slope:.2} m/s^2, {pedals}",
+             vehicles::name_of(car.name), place.translation, (-front.x).atan2(-front.z).to_degrees(), car.speed(), car.v.length(),
+             car.w.dot(place.rotation * Vec3::Y).to_degrees(), car.steer.to_degrees(), c.throttle, c.brake, c.steer, if c.driver { "" } else { " (nobody driving)" },
+             wheels.join(", "), car.touching);
+    if car.asleep {
+        println!("t {now:.2}: {} comes to rest at {:.3} heading {:.2}", vehicles::name_of(car.name), place.translation, (-front.x).atan2(-front.z).to_degrees());
+    }
+}
+
+/// The drawn wheels and axles: at a hummer's first drive its model's wheel parts (each drawn part of its root whose every
+/// vertex is in a tyre's box, `Rig::wheel_of`: the tyres, the rims and the discs behind them) are hidden and cut into four,
+/// one a wheel (each triangle the wheel's its middle is in), each on a node of its own under the root at its axle
+/// (`WheelNode`); its axle part (every vertex in the axles' box, `Rig::in_axles`) is cut the same into four halves, one a
+/// wheel's side of its pair (`Rig::half_axle_of`), each on a node at its pivot, and what lies between the pairs is kept where
+/// it was. Each frame after, the nodes are put where `Car::wheel_pose` and `Car::axle_pose` have them. A root made again (the
+/// map editor's) is cut again; a hummer driven again on the same root isn't (`Driving::drawn`).
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn pose_wheels(mut commands: Commands, mut driving: ResMut<Driving>, roots: Query<(Entity, &LevelObject, &Children)>,
+               parts: Query<(&Mesh3d, &Transform, Option<&MeshMaterial3d<LevelMaterial>>), Without<WheelNode>>, mut meshes: ResMut<Assets<Mesh>>,
+               mut vis: Query<&mut Visibility>, mut nodes: Query<(&WheelNode, &mut Transform)>) {
+    let Driving { cars, drawn, .. } = &mut *driving;
+    for car in cars.iter() {
+        let Some((root, _, children)) = roots.iter().find(|(_, o, _)| o.0 == car.object) else { continue };
+        if drawn.contains(&(car.object, root)) {
+            continue;
+        }
+        drawn.retain(|d| d.0 != car.object);
+        drawn.push((car.object, root));
+        let (wheels, halves) = (spawn_nodes(&mut commands, car, root, false), spawn_nodes(&mut commands, car, root, true));
+        let (mut cut, mut axles) = (0, 0);
+        for child in children.iter() {
+            let Ok((mesh, at, material)) = parts.get(child) else { continue };
+            let Some(m) = meshes.get(&mesh.0).cloned() else { continue };
+            let Some(VertexAttributeValues::Float32x3(positions)) = m.attribute(Mesh::ATTRIBUTE_POSITION) else { continue };
+            let place = at.compute_matrix();
+            let placed: Vec<Vec3> = positions.iter().map(|p| place.transform_point3(Vec3::from(*p))).collect();
+            let wheel = !placed.is_empty() && placed.iter().all(|p| car.rig.wheel_of(*p).is_some());
+            let axle = !wheel && !placed.is_empty() && placed.iter().all(|p| car.rig.in_axles(*p));
+            if !wheel && !axle {
+                continue;
+            }
+            let Some(indices) = m.indices().map(|i| i.iter().map(|i| i as u32).collect::<Vec<u32>>()) else { continue };
+            // (a triangle's owner by its middle: a wheel, a half-axle, or none, which stays where it was)
+            let owner = |t: &[u32]| {
+                let middle = (placed[t[0] as usize] + placed[t[1] as usize] + placed[t[2] as usize]) / 3.0;
+                if wheel { car.rig.wheel_of(middle) } else { car.rig.half_axle_of(middle) }
+            };
+            // (the part's own vertices, only the triangles given, placed under `under` as it was on the root)
+            let mut take = |tris: Vec<u32>, under: Entity, local: Mat4| {
+                let mut part = m.clone();
+                part.insert_indices(Indices::U32(tris));
+                let e = commands.spawn((Mesh3d(meshes.add(part)), Transform::from_matrix(local), NotShadowCaster, ChildOf(under))).id();
+                if let Some(mat) = material {
+                    commands.entity(e).insert(mat.clone());
+                }
+            };
+            for i in 0..4 {
+                let mine: Vec<u32> = indices.chunks_exact(3).filter(|t| owner(t) == Some(i)).flatten().copied().collect();
+                if !mine.is_empty() {
+                    let (node, pivot) = if wheel { (wheels[i], car.rig.axle[i]) } else { (halves[i], car.axle_pivot(i)) };
+                    take(mine, node, Mat4::from_translation(-pivot) * place);
+                }
+            }
+            let rest: Vec<u32> = indices.chunks_exact(3).filter(|t| owner(t).is_none()).flatten().copied().collect();
+            if !rest.is_empty() {
+                take(rest, root, place);
+            }
+            if let Ok(mut v) = vis.get_mut(child) {
+                *v = Visibility::Hidden;
+            }
+            if wheel {
+                cut += 1;
+            } else {
+                axles += 1;
+            }
+        }
+        if std::env::var("BF_VEHICLE_LOG").is_ok() {
+            println!("{}: its drawn wheels cut from {cut} of its model's parts, its axles from {axles}", vehicles::name_of(car.name));
+        }
+    }
+    for (node, mut tr) in &mut nodes {
+        if let Some(car) = cars.iter().find(|c| c.object == node.object) {
+            let want = if node.axle { car.axle_pose(node.wheel) } else { car.wheel_pose(node.wheel) };
+            if *tr != want {
+                *tr = want;
+            }
+        }
+    }
+}
+
+/// Four nodes under hummer `car`'s model root `root` for its drawn wheels (`axle` false) or its half-axles (true), each
+/// where it is now (`pose_wheels`).
+fn spawn_nodes(commands: &mut Commands, car: &Car, root: Entity, axle: bool) -> [Entity; 4] {
+    std::array::from_fn(|i| {
+        let (pose, name) = if axle { (car.axle_pose(i), "half-axle") } else { (car.wheel_pose(i), "wheel") };
+        commands.spawn((WheelNode { object: car.object, wheel: i, axle }, pose, Visibility::default(), Name::new(format!("{name} {}", WHEELS[i])),
+                        ChildOf(root))).id()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The real hummer's wheels as `Rig::of` measures them on sdm_e10's `fv_hummer_0` (BF_PART_DUMP=f624d98a's clusters).
+    fn rig() -> Rig {
+        Rig { axle: [Vec3::new(-1.45, 0.575, -2.145), Vec3::new(1.465, 0.575, -2.145), Vec3::new(-1.45, 0.575, 2.005), Vec3::new(1.475, 0.575, 2.005)],
+              tyre: [(Vec3::new(-1.73, 0.0, -2.79), Vec3::new(-1.17, 1.21, -1.5)), (Vec3::new(1.18, 0.0, -2.79), Vec3::new(1.75, 1.21, -1.5)),
+                     (Vec3::new(-1.73, 0.0, 1.36), Vec3::new(-1.17, 1.21, 2.65)), (Vec3::new(1.2, 0.0, 1.36), Vec3::new(1.76, 1.21, 2.65))],
+              radius: 0.575, rolling: 0.645, axles: Some((Vec3::new(-1.17, 0.24, -2.49), Vec3::new(1.17, 0.94, 2.35))) }
+    }
+
+    /// The real hummer (play_vehicles.rs's tests' hull) with `rig`, placed at `place`.
+    fn car(place: Mat4) -> Car {
+        let v = Vehicle { name: bf_viewer::bf::hash::h("fv_hummer_0"), object: 7, rest: place,
+                          hull: Hull { lo: Vec3::new(-1.72, 0.01, -2.88), hi: Vec3::new(1.73, 2.27, 2.97) }, door_z: -0.42, rig: Some(rig()) };
+        Car::new(&v, rig(), place)
+    }
+
+    /// A face of corners `a`, `b`, `c` facing their winding's way.
+    fn face(a: Vec3, b: Vec3, c: Vec3) -> Face {
+        Face { v: [a, b, c], n: (b - a).cross(c - a).normalize(), two_sided: false, blocker: false, material: 5 }
+    }
+
+    /// Flat ground at height 0, 1 km across.
+    fn flat() -> Vec<Face> {
+        let (a, b, c, d) = (Vec3::new(-500.0, 0.0, -500.0), Vec3::new(500.0, 0.0, -500.0), Vec3::new(500.0, 0.0, 500.0), Vec3::new(-500.0, 0.0, 500.0));
+        vec![face(a, d, b), face(b, d, c)]
+    }
+
+    /// Ground rising toward -z at `deg` degrees from z = `from` on (flat at height 0 before it), 1 km across.
+    fn ramp(deg: f32, from: f32) -> Vec<Face> {
+        let rise = deg.to_radians().tan();
+        let y = |z: f32| (from - z).max(0.0) * rise;
+        let (a, b) = (Vec3::new(-500.0, 0.0, 500.0), Vec3::new(500.0, 0.0, 500.0));
+        let (c, d) = (Vec3::new(500.0, y(from), from), Vec3::new(-500.0, y(from), from));
+        let (e, f) = (Vec3::new(500.0, y(-500.0), -500.0), Vec3::new(-500.0, y(-500.0), -500.0));
+        vec![face(a, b, d), face(b, c, d), face(d, c, f), face(c, e, f)]
+    }
+
+    /// Ground rising toward -z at `deg` degrees through the origin, 1 km across.
+    fn plane(deg: f32) -> Vec<Face> {
+        let rise = 500.0 * deg.to_radians().tan();
+        let (a, b) = (Vec3::new(-500.0, -rise, 500.0), Vec3::new(500.0, -rise, 500.0));
+        let (c, d) = (Vec3::new(500.0, rise, -500.0), Vec3::new(-500.0, rise, -500.0));
+        vec![face(a, b, d), face(b, c, d)]
+    }
+
+    /// A hummer at the origin facing -z, run `seconds` at 15 fps (the captures' step) with `c`, on `faces`; each frame's
+    /// (time, its origin, its speed along its front) given to `each`.
+    fn run(car: &mut Car, seconds: f32, c: Controls, faces: &[Face], mut each: impl FnMut(f32, Vec3, f32)) {
+        let dt = 1.0 / 15.0;
+        let frames = (seconds / dt).round() as usize;
+        for k in 0..frames {
+            if !car.asleep || c.asked() {
+                car.asleep = false;
+                car.advance(dt, c, faces);
+            }
+            each((k + 1) as f32 * dt, car.place().translation, car.speed());
+        }
+    }
+
+    /// Full throttle.
+    fn gas(t: f32) -> Controls {
+        Controls { throttle: t, driver: true, ..default() }
+    }
+
+    /// The real hummer's clusters give the wheels the model has (`Rig::of`): the axles in the tyres' middle across and
+    /// along and the rims' up, the tyre's radius under the axle and along it.
+    #[test]
+    fn the_wheels_are_measured_from_the_model() {
+        let mut tyres = vec![];
+        let mut rims = vec![];
+        for (lo, hi) in rig().tyre {
+            tyres.extend([lo, hi, Vec3::new(lo.x, 0.6, hi.z)]);
+            let mid = (lo + hi) * 0.5;
+            rims.extend([Vec3::new(mid.x, 0.23, mid.z), Vec3::new(mid.x, 0.92, mid.z)]);
+        }
+        let r = Rig::of(&tyres, &rims, &[Vec3::new(-1.17, 0.24, -2.49), Vec3::new(1.17, 0.94, 2.35)]).expect("four wheels");
+        for k in 0..4 {
+            assert!((r.axle[k] - rig().axle[k]).length() < 0.01, "{k}: {} {}", r.axle[k], rig().axle[k]);
+        }
+        assert!((r.radius - 0.575).abs() < 1e-3 && (r.rolling - 0.645).abs() < 1e-3, "{} {}", r.radius, r.rolling);
+        // (a model with a quarter empty has no rig)
+        assert!(Rig::of(&tyres[..9], &rims, &[]).is_none());
+        // (a vertex of the disc behind the front left rim, 0.01 m inside the tyre's inner face, is that wheel's; the body's isn't)
+        assert_eq!(r.wheel_of(Vec3::new(-1.16, 0.6, -2.1)), Some(0));
+        assert_eq!(r.wheel_of(Vec3::new(-0.87, 1.0, -2.1)), None);
+        // (the axles: their box, and each half on its wheel's side of its pair, along its tyre; the shaft between the pairs is
+        // the body's)
+        assert_eq!(r.axles, rig().axles);
+        assert!(r.in_axles(Vec3::new(0.0, 0.6, 0.0)) && !r.in_axles(Vec3::new(0.0, 1.2, 0.0)));
+        assert_eq!(r.half_axle_of(Vec3::new(-0.5, 0.6, -2.1)), Some(0));
+        assert_eq!(r.half_axle_of(Vec3::new(0.5, 0.6, -2.1)), Some(1));
+        assert_eq!(r.half_axle_of(Vec3::new(-0.5, 0.6, 2.0)), Some(2));
+        assert_eq!(r.half_axle_of(Vec3::new(0.5, 0.6, 2.0)), Some(3));
+        assert_eq!(r.half_axle_of(Vec3::new(0.0, 0.6, 0.0)), None);
+        assert!(Rig::of(&tyres, &rims, &[]).unwrap().axles.is_none());
+    }
+
+    /// The drawn axle halves: a wheel raised by the suspension turns its half about its pair's middle so the half's outer end
+    /// rises with it; one where the model has it stays.
+    #[test]
+    fn the_half_axles_follow_their_wheels() {
+        let mut k = car(Mat4::IDENTITY);
+        assert_eq!(k.axle_pose(0).rotation, Quat::IDENTITY);
+        k.wheels[0].extension = BUMP - 0.1;
+        let pose = k.axle_pose(0);
+        let end = pose.transform_point(k.rig.axle[0] - k.axle_pivot(0));
+        assert!((end.y - (k.rig.axle[0].y + 0.1)).abs() < 0.01 && (end.x - k.rig.axle[0].x).abs() < 0.01, "{end} {}", k.rig.axle[0]);
+        assert!((k.wheel_pose(0).translation.y - (k.rig.axle[0].y + 0.1)).abs() < 1e-4);
+        // (the other wheel's half on that pair stays)
+        assert_eq!(k.axle_pose(1).rotation, Quat::IDENTITY);
+    }
+
+    /// Left alone on flat ground it stands at its model's height (its springs' rest length is chosen so) and rests.
+    #[test]
+    fn it_stands_at_its_model_height() {
+        let mut k = car(Mat4::IDENTITY);
+        run(&mut k, 3.0, Controls { driver: true, ..default() }, &flat(), |_, _, _| {});
+        let at = k.place().translation;
+        assert!(at.y.abs() < 0.01 && at.x.abs() < 0.01 && at.z.abs() < 0.01, "{at}");
+        assert!(k.asleep);
+        for w in &k.wheels {
+            assert!((w.extension - BUMP).abs() < 0.01, "{}", w.extension);
+        }
+    }
+
+    /// The straight line: full throttle takes it to about the top speed in about 4 s and holds it there.
+    #[test]
+    fn it_reaches_its_top_speed_and_holds_it() {
+        let mut k = car(Mat4::IDENTITY);
+        let mut speeds = vec![];
+        run(&mut k, 10.0, gas(1.0), &flat(), |t, _, v| speeds.push((t, v)));
+        let at = |s: f32| speeds.iter().find(|x| x.0 >= s - 1e-3).unwrap().1;
+        assert!(at(4.0) > 14.0 && at(4.0) < TOP_SPEED, "{}", at(4.0));
+        assert!((at(10.0) - TOP_SPEED).abs() < 0.05, "{}", at(10.0));
+        // (straight: it went along -z)
+        assert!(k.place().translation.x.abs() < 0.05, "{}", k.place().translation);
+    }
+
+    /// Let go at the top speed it rolls to a stop in about 6 s and 45 m (`COAST`); braked, in about 2 s and 15 m (`BRAKE`);
+    /// stopped and let go, the brakes hold it.
+    #[test]
+    fn it_rolls_to_a_stop_and_brakes_within_its_distance() {
+        for (c, distance, seconds) in [(Controls { driver: true, ..default() }, 45.0, 6.0), (Controls { brake: 1.0, driver: true, ..default() }, 15.0, 2.0)] {
+            let mut k = car(Mat4::IDENTITY);
+            run(&mut k, 10.0, gas(1.0), &flat(), |_, _, _| {});
+            let (from, start) = (k.place().translation, k.speed());
+            // (frame by frame until it has stopped: the brake held past a stop reverses)
+            let (dt, mut t) = (1.0 / 15.0, 0.0);
+            while k.speed() > 0.05 && t < 10.0 {
+                k.advance(dt, c, &flat());
+                t += dt;
+            }
+            let d = k.place().translation.distance(from);
+            assert!((d - distance).abs() < distance * 0.1, "from {start:.2} m/s: {d:.2} m in {t:.2} s");
+            assert!((t - seconds).abs() < seconds * 0.15, "from {start:.2} m/s: {d:.2} m in {t:.2} s");
+            let rest = k.place().translation;
+            run(&mut k, 2.0, Controls { driver: true, ..default() }, &flat(), |_, _, _| {});
+            assert!(k.place().translation.distance(rest) < 0.01, "{rest} -> {}", k.place().translation);
+            assert!(k.asleep);
+        }
+    }
+
+    /// The circle: full lock at a low speed runs the origin round a circle `TURN_CIRCLE` across.
+    #[test]
+    fn full_lock_turns_the_chosen_circle() {
+        let mut k = car(Mat4::IDENTITY);
+        let mut track = vec![];
+        run(&mut k, 30.0, Controls { throttle: 0.15, steer: 1.0, driver: true, ..default() }, &flat(), |t, at, _| if t > 10.0 { track.push(at) });
+        let (lo, hi) = bounds(track.iter().copied()).unwrap();
+        let across = ((hi.x - lo.x) + (hi.z - lo.z)) * 0.5;
+        assert!((across - TURN_CIRCLE).abs() < 0.5, "{across:.2} m ({lo} .. {hi}) at {:.2} m/s", k.speed());
+        // (to the right: the stick's +x turns it clockwise seen from above, toward +x from its -z front)
+        assert!(hi.x > 4.0, "{lo} .. {hi}");
+    }
+
+    /// The brake held at a stop reverses it to its top speed back.
+    #[test]
+    fn the_brake_at_a_stop_reverses() {
+        let mut k = car(Mat4::IDENTITY);
+        run(&mut k, 6.0, Controls { brake: 1.0, driver: true, ..default() }, &flat(), |_, _, _| {});
+        assert!((k.speed() + REVERSE_SPEED).abs() < 0.1, "{}", k.speed());
+        assert!(k.place().translation.z > 10.0, "{}", k.place().translation);
+    }
+
+    /// Left on a 20 degree slope with nobody driving, the handbrake holds it, and it rests.
+    #[test]
+    fn it_holds_on_a_slope() {
+        let tilt = Quat::from_rotation_x(20f32.to_radians());
+        let mut k = car(Mat4::from_rotation_translation(tilt, Vec3::ZERO));
+        let slope = plane(20.0);
+        run(&mut k, 2.0, Controls::default(), &slope, |_, _, _| {});
+        let settled = k.place().translation;
+        run(&mut k, 5.0, Controls::default(), &slope, |_, _, _| {});
+        assert!(k.place().translation.distance(settled) < 0.02, "{settled} -> {}", k.place().translation);
+        assert!(k.asleep);
+    }
+
+    /// Driven at a wall it stops at it: the body's box never goes more than a few centimetres into it.
+    #[test]
+    fn it_stops_at_a_wall() {
+        let mut faces = flat();
+        // (a wall across the way at z -30, facing +z, 4 m high)
+        let (a, b, c, d) = (Vec3::new(-50.0, 0.0, -30.0), Vec3::new(50.0, 0.0, -30.0), Vec3::new(50.0, 4.0, -30.0), Vec3::new(-50.0, 4.0, -30.0));
+        faces.extend([face(a, b, c), face(a, c, d)]);
+        let mut k = car(Mat4::IDENTITY);
+        let mut deepest = f32::MAX;
+        run(&mut k, 12.0, gas(1.0), &faces, |_, at, _| deepest = deepest.min(at.z - 2.88));
+        assert!(deepest > -30.0 - 0.1, "{deepest}");
+        assert!(k.speed().abs() < 0.5, "{}", k.speed());
+    }
+
+    /// It climbs a 25 degree slope from flat ground.
+    #[test]
+    fn it_climbs_a_slope() {
+        let mut k = car(Mat4::IDENTITY);
+        run(&mut k, 12.0, gas(1.0), &ramp(25.0, -10.0), |_, _, _| {});
+        let at = k.place().translation;
+        assert!(at.y > 10.0, "{at}");
+    }
+
+    /// Ackermann's wheels: the inner turns more, both square to the one centre; full lock is what puts the origin on the circle.
+    #[test]
+    fn the_steering_geometry() {
+        let lock = full_lock(-2.145, 2.005, 12.0);
+        // (the centre is on the rear axle's line, so far across that the origin is 6 m from it)
+        let across = 4.15 / lock.tan();
+        assert!(((across * across + 2.005 * 2.005).sqrt() - 6.0).abs() < 1e-3);
+        let (inner, outer) = (wheel_steer(lock, -1.45, 4.15), wheel_steer(lock, 1.465, 4.15));
+        assert!(inner > lock && outer < lock && outer > 0.0, "{inner} {lock} {outer}");
+        assert!(((4.15 / inner.tan()) - (across - 1.45)).abs() < 1e-3);
+        assert_eq!(wheel_steer(0.0, 1.0, 4.0), 0.0);
+        // (to the right, the mirror)
+        assert!((wheel_steer(-lock, 1.465, 4.15) + inner_of(lock)).abs() < 0.02);
+        fn inner_of(lock: f32) -> f32 {
+            wheel_steer(lock, -1.465, 4.15)
+        }
+    }
+
+    /// The pedals: the brake brakes going forward and reverses at a stop; the throttle brakes going backward; nothing held
+    /// coasts, and holds under `HOLD_SPEED`; no driver, the handbrake. On a slope the brake adds what cancels the slope's
+    /// pull, a pedal too weak to start the hummer against the slope holds it, and the governor holds a descent.
+    #[test]
+    fn the_pedals() {
+        let c = |t: f32, b: f32| Controls { throttle: t, brake: b, driver: true, ..default() };
+        assert!(matches!(pedal(c(0.0, 1.0), 10.0, 0.0), Pedal::Brake(f) if (f - BRAKE * MASS).abs() < 1.0));
+        assert!(matches!(pedal(c(0.0, 1.0), 0.0, 0.0), Pedal::Drive(f) if f < 0.0));
+        assert!(matches!(pedal(c(1.0, 0.0), -3.0, 0.0), Pedal::Brake(_)));
+        assert!(matches!(pedal(c(1.0, 0.0), 0.0, 0.0), Pedal::Drive(f) if (f - LAUNCH * MASS).abs() < 1.0));
+        assert_eq!(pedal(c(0.0, 0.0), 0.1, 0.0), Pedal::Hold);
+        assert_eq!(pedal(c(0.0, 0.0), 5.0, 0.0), Pedal::Brake(COAST * MASS));
+        assert_eq!(pedal(Controls::default(), 10.0, 0.0), Pedal::Hold);
+        // (half throttle: half the pull, toward half the top speed, and the engine's brake past it)
+        assert!(matches!(pedal(c(0.5, 0.0), 0.0, 0.0), Pedal::Drive(f) if (f - 0.5 * LAUNCH * MASS).abs() < 1.0));
+        assert!(matches!(pedal(c(0.5, 0.0), 10.0, 0.0), Pedal::Brake(_)));
+        // (going down a slope that pulls it on at 9 m/s^2, a full brake cancels the pull and brakes at BRAKE; going up, BRAKE)
+        let down = GRAVITY * 30f32.to_radians().sin();
+        assert!(matches!(pedal(c(0.0, 1.0), 10.0, down), Pedal::Brake(f) if (f - (BRAKE + down) * MASS).abs() < 1.0));
+        assert!(matches!(pedal(c(0.0, 1.0), 10.0, -down), Pedal::Brake(f) if (f - BRAKE * MASS).abs() < 1.0));
+        // (at a stop facing up a slope too steep for reverse to climb back up: the brake pedal holds it, not rolls it back;
+        // facing down, reverse pulls it back up as on the flat if it can)
+        let steep = GRAVITY * 20f32.to_radians().sin();
+        assert_eq!(pedal(c(0.0, 1.0), 0.0, steep), Pedal::Hold);
+        assert!(matches!(pedal(c(0.0, 1.0), 0.0, -0.1 * steep), Pedal::Drive(f) if f < 0.0));
+        // (the throttle facing up a slope steeper than it climbs: it pulls, at a stop and rolling back, so the hummer slides
+        // back against its pull; rolling back down a slope it climbs, it brakes first)
+        let steeper = -GRAVITY * 35f32.to_radians().sin();
+        assert!(matches!(pedal(c(1.0, 0.0), 0.0, steeper), Pedal::Drive(f) if f > 0.0));
+        assert!(matches!(pedal(c(1.0, 0.0), -2.0, steeper), Pedal::Drive(f) if f > 0.0));
+        assert!(matches!(pedal(c(1.0, 0.0), -2.0, -0.9 * down), Pedal::Brake(_)));
+        assert!(matches!(pedal(c(1.0, 0.0), 0.0, -down), Pedal::Drive(_)));
+        // (let go past the top speed down a slope: the coast and the governor's share of the slope's pull)
+        assert_eq!(pedal(c(0.0, 0.0), TOP_SPEED + 0.5 * TAPER, down), Pedal::Brake(MASS * (COAST + 0.5 * down)));
+        // (the throttle held past its speed down a slope: the engine's brake and all of the slope's pull from TAPER past)
+        assert_eq!(pedal(c(1.0, 0.0), TOP_SPEED + 2.0 * TAPER, down), Pedal::Brake(MASS * (COAST + down)));
+    }
+
+    /// A full brake stops it going down a 30 degree slope (the steepest it climbs) and holds it there.
+    #[test]
+    fn the_brake_stops_it_down_the_steepest_slope_it_climbs() {
+        let a = 30f32.to_radians();
+        // (on the plane rising toward -z, facing +z: downhill, up it a way)
+        let mut k = car(Mat4::from_rotation_translation(Quat::from_rotation_x(a) * Quat::from_rotation_y(std::f32::consts::PI), Vec3::new(0.0, 100.0 * a.tan(), -100.0)));
+        let slope = plane(30.0);
+        // (the throttle down it to about the top speed, then the brake)
+        run(&mut k, 2.5, gas(1.0), &slope, |_, _, _| {});
+        let before = k.speed();
+        let mut speeds = vec![];
+        run(&mut k, 4.0, Controls { brake: 1.0, driver: true, ..default() }, &slope, |_, _, v| speeds.push(v));
+        assert!(before > TOP_SPEED - 1.0, "{before}");
+        let stopped = speeds.iter().position(|v| *v < HOLD_SPEED).expect("stopped");
+        assert!((stopped as f32) / 15.0 < 3.0, "{stopped} frames from {before:.2} m/s");
+        // (and stays: no creep down, no reverse up)
+        let at = k.place().translation;
+        run(&mut k, 3.0, Controls { brake: 1.0, driver: true, ..default() }, &slope, |_, _, _| {});
+        assert!(k.place().translation.distance(at) < 0.05, "{at} -> {}", k.place().translation);
+    }
+
+    /// Down a 20 degree slope with the throttle held it stays near the top speed (the governor), and let go it doesn't
+    /// gather speed past it.
+    #[test]
+    fn a_descent_stays_near_the_top_speed() {
+        let a = 20f32.to_radians();
+        let slope = plane(20.0);
+        for c in [gas(1.0), Controls { driver: true, ..default() }] {
+            let mut k = car(Mat4::from_rotation_translation(Quat::from_rotation_x(a) * Quat::from_rotation_y(std::f32::consts::PI), Vec3::new(0.0, 100.0 * a.tan(), -100.0)));
+            // (started at the top speed, as from a run-up)
+            k.v = k.q * Vec3::NEG_Z * TOP_SPEED;
+            let mut fastest = 0.0f32;
+            run(&mut k, 8.0, c, &slope, |_, _, v| fastest = fastest.max(v));
+            assert!(fastest < TOP_SPEED + 1.5 * TAPER, "{c:?}: {fastest:.2} m/s");
+            assert!(k.speed() > TOP_SPEED - 2.0, "{c:?}: {:.2} m/s", k.speed());
+        }
+    }
+
+    /// The body's push out of an overlap it was put in is held to `PUSH_SPEED`: a hummer stood with its right side 0.23 m into
+    /// a wall leaves it slowly, not in one substep (the whole depth in one substep of 1/120 s would be 28 m/s). It goes at up
+    /// to twice that speed (1.85 m/s here): the contacts' velocities are taken away at the balls that pushed, which leaves the
+    /// middle some of each push for the next substep.
+    #[test]
+    fn an_overlap_pushes_it_out_slowly() {
+        let mut faces = flat();
+        // (a wall along z at x 1.5, facing -x, the hummer's middle's side: its right side is at 1.73)
+        let x = 1.5;
+        let (a, b, c, d) = (Vec3::new(x, 0.0, -10.0), Vec3::new(x, 0.0, 10.0), Vec3::new(x, 4.0, 10.0), Vec3::new(x, 4.0, -10.0));
+        faces.extend([face(a, b, c), face(a, c, d)]);
+        let mut k = car(Mat4::IDENTITY);
+        let dt = 1.0 / 15.0;
+        let mut xs = vec![0.0];
+        for _ in 0..30 {
+            k.advance(dt, Controls { driver: true, ..default() }, &faces);
+            xs.push(k.place().translation.x);
+        }
+        let steps: Vec<f32> = xs.windows(2).map(|w| w[1] - w[0]).collect();
+        assert!(steps.iter().all(|s| s.abs() <= 2.0 * PUSH_SPEED * dt), "{steps:?}");
+        assert!(xs[30] < -0.2, "{xs:?}");
+    }
+
+    /// The hook: entries split by `;`, each three numbers, the last begun holding; one that doesn't read is skipped.
+    #[test]
+    fn the_drive_hook_reads() {
+        let e = parse_drive("1,1,0; 5,-1,0.5;x;6,2,-3");
+        assert_eq!(e, vec![(1.0, 1.0, 0.0), (5.0, -1.0, 0.5), (6.0, 1.0, -1.0)]);
+        assert_eq!(drive_hook(&e, 0.5), (0.0, 0.0));
+        assert_eq!(drive_hook(&e, 1.0), (1.0, 0.0));
+        assert_eq!(drive_hook(&e, 5.5), (-1.0, 0.5));
+        assert_eq!(drive_hook(&e, 60.0), (1.0, -1.0));
+        assert!(parse_drive("").is_empty());
+    }
+
+    /// The balls cover the box's surface, at most `POINT_SPACING` apart, each inside it by its radius.
+    #[test]
+    fn the_body_balls_cover_its_box() {
+        let (lo, hi) = (Vec3::new(-1.72, 0.45, -2.88), Vec3::new(1.73, 2.27, 2.97));
+        let p = surface_points(lo, hi, POINT_RADIUS, POINT_SPACING);
+        assert!(p.iter().all(|p| p.cmpge(lo + Vec3::splat(POINT_RADIUS - 1e-4)).all() && p.cmple(hi - Vec3::splat(POINT_RADIUS - 1e-4)).all()));
+        // (the corners are among them)
+        assert!(p.iter().any(|q| q.distance(lo + Vec3::splat(POINT_RADIUS)) < 1e-4));
+        assert!(p.iter().any(|q| q.distance(hi - Vec3::splat(POINT_RADIUS)) < 1e-4));
+        assert!(p.len() > 150 && p.len() < 300, "{}", p.len());
+    }
+}

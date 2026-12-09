@@ -1096,14 +1096,16 @@ fn end_play(mut commands: Commands, before: Option<Res<Before>>,
             all: Query<(Entity, Option<&ChildOf>), (Without<Window>, Without<bevy::render::view::screenshot::Screenshot>,
                                                     Without<bevy::ecs::observer::Observer>)>,
             mut cursor: Query<&mut Window, With<PrimaryWindow>>, mut saved: ResMut<focus::Saved>,
-            mut turret: ResMut<turret_control::TurretControl>, mut hidden: ResMut<hud::HudHidden>, mut ride: ResMut<vehicles::VehicleControl>) {
+            mut turret: ResMut<turret_control::TurretControl>, mut hidden: ResMut<hud::HudHidden>, mut ride: ResMut<vehicles::VehicleControl>,
+            mut driving: ResMut<driving::Driving>) {
     let before = before.map(|b| b.0.clone()).unwrap_or_default();
     // (a grab saved across a lost focus belongs to this map: play_focus.rs)
     saved.0 = None;
     // (a turret the player runs is left with the map: play_turret_control.rs)
     turret_control::leave_map(&mut turret, &mut hidden);
-    // (so is a hummer the player is in: play_vehicles.rs)
+    // (so is a hummer the player is in: play_vehicles.rs; and the driven hummers' bodies, play_driving.rs)
     vehicles::leave_map(&mut ride);
+    driving::leave_map(&mut driving);
     for (e, parent) in &all {
         let new = |e: Entity| !before.contains(&e);
         if new(e) && parent.is_none_or(|p| !new(p.parent())) {
@@ -1397,6 +1399,8 @@ fn main() {
         .add_plugins(cash_display::plugin)
         // (after the cash display's: the ride's schedule goes after that one's, so the schedules before it keep their order)
         .add_plugins(vehicles::plugin)
+        // (in the ride's schedule, which the one before makes)
+        .add_plugins(driving::plugin)
         // (its systems only with its hooks: last, so the others' schedules are as they were)
         .add_plugins(moving::plugin)
         .init_resource::<UsePanel>()
@@ -1694,6 +1698,8 @@ mod placed_turrets;
 mod cash_display;
 #[path = "play_vehicles.rs"]
 mod vehicles;
+#[path = "play_driving.rs"]
+mod driving;
 #[path = "play_moving.rs"]
 mod moving;
 use bf_viewer::arena as world;

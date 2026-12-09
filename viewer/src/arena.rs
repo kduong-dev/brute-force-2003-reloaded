@@ -318,14 +318,19 @@ impl Moving {
 /// would use.
 pub const FLAT_BODY: u32 = u32::MAX;
 
-/// A face of the level a ragdoll's body meets (`Arena::faces_near`, #259): its corners, the way
-/// it faces (its front by its winding, unit) and whether it's met from either side (a drawn
-/// triangle of a level without collision data, `Tri::two_sided`).
+/// A face of the level a ragdoll's body meets (`Arena::faces_near`, #259), or a vehicle's body and
+/// wheels (`Arena::faces_near_except`, #555): its corners, the way it faces (its front by its
+/// winding, unit) and whether it's met from either side (a drawn triangle of a level without
+/// collision data, `Tri::two_sided`); whether it's one of the level's blockers (`Tri::blocker`: the
+/// wheels of bf_play's play_driving.rs roll on what a shot meets, not on a blocker's top) and its
+/// world-material id (`Tri::material`'s low bits, MATERIAL_ID; 0 for the flat floor's ground).
 #[derive(Clone, Copy, Debug)]
 pub struct Face {
     pub v: [Vec3; 3],
     pub n: Vec3,
     pub two_sided: bool,
+    pub blocker: bool,
+    pub material: u8,
 }
 
 /// Who a character's sweep moves (`Arena::move_body`, `Arena::clear`, #292): FUN_0012cd10 builds
@@ -2703,23 +2708,34 @@ impl Arena {
     /// collision data faces either way (`Face::two_sided`). With the flat floor, its ground under
     /// the box as a face round it.
     pub fn faces_near(&self, lo: Vec3, hi: Vec3, body: Body) -> Vec<Face> {
+        self.faces_near_except(lo, hi, body, &[])
+    }
+
+    /// `faces_near` without the faces of the placed objects `own` (their indices in
+    /// `Level::objects`: their own parts' and their level blockers', made movable or not, and what
+    /// each leaves behind if it's breakable, as `hull_triangles_except` leaves its target out): what
+    /// a driven hummer's body and wheels meet (bf_play's play_driving.rs, #555), whose own collision
+    /// and its cargo's (`objects_within`) move with it and would otherwise hold it where it stands.
+    pub fn faces_near_except(&self, lo: Vec3, hi: Vec3, body: Body, own: &[u32]) -> Vec<Face> {
+        let remains: Vec<(u32, bool)> = own.iter().filter_map(|o| self.breakable_of.get(&(*o as usize)).map(|&b| (b, true))).collect();
         let mut out = vec![];
         if let Some(g) = self.flat.filter(|&g| lo.y <= g) {
             let size = (hi - lo).max_element() + 1.0;
             let corner = Vec3::new(lo.x - 1.0, g, lo.z - 1.0);
-            out.push(Face { v: [corner, corner + Vec3::Z * size * 3.0, corner + Vec3::X * size * 3.0], n: Vec3::Y, two_sided: false });
+            out.push(Face { v: [corner, corner + Vec3::Z * size * 3.0, corner + Vec3::X * size * 3.0], n: Vec3::Y, two_sided: false, blocker: false,
+                            material: 0 });
         }
         let (c0, c1) = (cell(lo.x, lo.z), cell(hi.x, hi.z));
         let mut seen = HashSet::new();
         let mut face = |t: &Tri| {
-            if t.inner || !body.meets(t) {
+            if t.inner || !body.meets(t) || t.object.is_some_and(|o| own.contains(&o)) || t.piece.is_some_and(|p| remains.contains(&p)) {
                 return;
             }
             let (tlo, thi) = (t.v[0].min(t.v[1]).min(t.v[2]), t.v[0].max(t.v[1]).max(t.v[2]));
             if tlo.cmpgt(hi).any() || thi.cmplt(lo).any() {
                 return;
             }
-            out.push(Face { v: t.v, n: if t.two_sided { t.n } else { t.front }, two_sided: t.two_sided });
+            out.push(Face { v: t.v, n: if t.two_sided { t.n } else { t.front }, two_sided: t.two_sided, blocker: t.blocker, material: t.material & MATERIAL_ID });
         };
         for x in c0.0..=c1.0 {
             for z in c0.1..=c1.1 {
@@ -2743,6 +2759,57 @@ impl Arena {
             }
         }
         out
+    }
+
+    /// The placed objects other than `own` (their indices in `Level::objects`) whose collision
+    /// lies wholly inside the box `lo`..`hi` of the frame `place` (`slack` m wider each way), where
+    /// each is now (a moving one's copies, #553): every triangle of its own parts and its level
+    /// blocker (`Tri::object`), whole or broken, and none a liquid's. What stands inside a hummer
+    /// at its first drive, its cargo (bf_play's play_driving.rs, #555: a barrel or fuel cans in
+    /// its bed, which its body's contacts would otherwise meet from inside). In the order of their
+    /// indices.
+    pub fn objects_within(&self, place: Mat4, lo: Vec3, hi: Vec3, slack: f32, own: u32) -> Vec<u32> {
+        let to_box = place.inverse();
+        let (lo, hi) = (lo - Vec3::splat(slack), hi + Vec3::splat(slack));
+        let inside = |t: &Tri| t.v.iter().all(|p| {
+            let q = to_box.transform_point3(*p);
+            q.cmpge(lo).all() && q.cmple(hi).all()
+        });
+        // (the box's corners in the world, and the box round them: where the cells and the moving objects are looked through)
+        let (wlo, whi) = (0..8).map(|k| place.transform_point3(Vec3::new(if k & 1 == 0 { lo.x } else { hi.x }, if k & 2 == 0 { lo.y } else { hi.y },
+                                                                         if k & 4 == 0 { lo.z } else { hi.z })))
+            .fold((Vec3::MAX, Vec3::MIN), |(l, h), c| (l.min(c), h.max(c)));
+        let moving = self.movers();
+        let detached = |t: &Tri| self.moves.load(Ordering::Relaxed) && self.detached.get(t.body as usize).is_some_and(|d| d.load(Ordering::Relaxed));
+        // (each object with a triangle inside: the static index's where its own isn't moving, a moving one's copies)
+        let mut found = std::collections::BTreeSet::new();
+        let (c0, c1) = (cell(wlo.x, wlo.z), cell(whi.x, whi.z));
+        for x in c0.0..=c1.0 {
+            for z in c0.1..=c1.1 {
+                for &i in self.cells.get(&(x, z)).map_or(&[][..], |v| v.as_slice()) {
+                    let t = &self.tris[i as usize];
+                    if let Some(o) = t.object.filter(|&o| o != own && !found.contains(&o)) {
+                        if !detached(t) && inside(t) {
+                            found.insert(o);
+                        }
+                    }
+                }
+            }
+        }
+        for m in moving.iter().flat_map(|m| m.iter()).filter(|m| m.object != own && m.meets(wlo, whi)) {
+            if m.tris.iter().any(|t| t.object == Some(m.object) && inside(t)) {
+                found.insert(m.object);
+            }
+        }
+        // (and every triangle of it inside)
+        found.into_iter().filter(|&o| {
+            let tris: Vec<&Tri> = match moving.as_ref().and_then(|m| m.iter().find(|m| m.object == o)) {
+                Some(m) => m.tris.iter().filter(|t| t.object == Some(o)).collect(),
+                None => self.spans.iter().map(|&(a, b)| &self.tris[a as usize..b as usize]).filter(|s| s.first().is_some_and(|t| t.object == Some(o)))
+                    .flatten().collect(),
+            };
+            !tris.is_empty() && tris.iter().all(|t| t.liquid.is_none() && inside(t))
+        }).collect()
     }
 
     /// `ray`, with (a copy of) the triangle hit (None: the flat floor's ground).
@@ -3700,6 +3767,33 @@ mod tests {
             t.object = Some(0);
         }
         assert_eq!(l.movable(0, Mat4::IDENTITY), Err(Unmovable::Liquid));
+    }
+
+    /// #555: what stands wholly inside a box of a frame (`objects_within`), a hummer's cargo: the 2 m
+    /// box object (-1..1, 0..2, -1..1) is inside a box round it, turned or not, and is found where it
+    /// has moved to; not in a box it sticks out of (unless the slack takes it in), nor when it is the
+    /// box's own object. The faces round it leave it out with the box's own (`faces_near_except`).
+    #[test]
+    fn what_stands_inside_a_box_is_found() {
+        let a = arena_with_object();
+        let (lo, hi) = (Vec3::new(-2.0, -0.5, -3.0), Vec3::new(2.0, 2.5, 3.0));
+        assert_eq!(a.objects_within(Mat4::IDENTITY, lo, hi, 0.0, 7), vec![0]);
+        assert_eq!(a.objects_within(Mat4::from_rotation_y(0.7), lo, hi, 0.0, 7), vec![0]);
+        assert!(a.objects_within(Mat4::IDENTITY, lo, hi, 0.0, 0).is_empty());
+        let low = Vec3::new(2.0, 1.5, 3.0);
+        assert!(a.objects_within(Mat4::IDENTITY, lo, low, 0.0, 7).is_empty());
+        assert_eq!(a.objects_within(Mat4::IDENTITY, lo, low, 0.6, 7), vec![0]);
+        // (moved, it's found where it is and not where it was)
+        let there = Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0));
+        assert_eq!(a.movable(0, Mat4::IDENTITY), Ok(()));
+        assert!(a.move_object(0, there));
+        assert!(a.objects_within(Mat4::IDENTITY, lo, hi, 0.0, 7).is_empty());
+        assert_eq!(a.objects_within(there, lo, hi, 0.0, 7), vec![0]);
+        // (left out of the faces met, with another)
+        let near = |own: &[u32]| a.faces_near_except(Vec3::new(8.5, 0.5, -0.5), Vec3::new(9.5, 1.5, 0.5), Body::Thing, own).len();
+        assert!(near(&[]) > 0);
+        assert!(near(&[3]) > 0);
+        assert_eq!(near(&[3, 0]), 0);
     }
 
     /// #553: what a character standing on a moving object is carried by (`carry`), as the game's

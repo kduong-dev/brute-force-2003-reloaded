@@ -1516,8 +1516,9 @@ fn corners(tris: &[[Vec3; 3]]) -> Vec<Vec3> {
     kept
 }
 
-/// The point of triangle `v` nearest `p` (by its regions: corners, edges, face).
-fn closest_on_triangle(p: Vec3, [a, b, c]: [Vec3; 3]) -> Vec3 {
+/// The point of triangle `v` nearest `p` (by its regions: corners, edges, face). The driven hummer's body contacts use it too
+/// (play_driving.rs `Car::find_contacts`, #555).
+pub(super) fn closest_on_triangle(p: Vec3, [a, b, c]: [Vec3; 3]) -> Vec3 {
     let (ab, ac, ap) = (b - a, c - a, p - a);
     let (d1, d2) = (ab.dot(ap), ac.dot(ap));
     if d1 <= 0.0 && d2 <= 0.0 {
