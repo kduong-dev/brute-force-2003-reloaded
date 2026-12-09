@@ -390,17 +390,25 @@ pub(super) fn head_point(u: &Player) -> Option<Vec3> {
 /// A held gun's muzzle (FUN_00232180): its hardpoint on the hand as posed, as play.rs's shots
 /// leave from it, the gun held at `mount` (its `in_hand`, or its `second_hand` in Tex's berserk);
 /// None while it isn't held there. The hand as drawn: in the first-person view the arms are moved
-/// up into the picture, where the shots leave the muzzle (`first_person::drawn_world`, #484).
+/// up into the picture, where the shots leave the muzzle (`first_person::drawn_world`, #484), and
+/// on the model as drawn, its root's lift included (`damage::model_root`, the root `head_point`
+/// reads its bone through): the game's muzzle and head are frames of the same drawn model's nodes
+/// (FUN_0022e780 composes the muzzle part's node frame with the hardpoint's, the head node's
+/// +0x38..+0x40 is the three floats FUN_00057360 reads at 0x57470), so whatever lifts the
+/// model lifts both (#548). The lift is the stance's or the crouch clip's own (`Player::lift_now`).
+/// It is negative where the model's soles stand nearer its root than the demo's GROUND does (an
+/// Ugly's -0.117 m, the clip's `root-height` agreeing: `BF_LIFT_LOG`), so such a model's corridor
+/// starts lower than it did before #548.
 fn muzzle(p: &Player, w: &HeldWeapon, mount: Option<(usize, Quat, Vec3)>) -> Option<Vec3> {
     let (hb, r, t) = mount?;
-    let root = Mat4::from_rotation_translation(Quat::from_rotation_y(p.yaw), p.position + Vec3::Y * p.height);
-    Some((root * *first_person::drawn_world(p).get(hb)?).transform_point3(r * w.muzzle.point + t))
+    Some((damage::model_root(p) * *first_person::drawn_world(p).get(hb)?).transform_point3(r * w.muzzle.point + t))
 }
 
 /// The muzzle of the gun `p` holds in its hand: where an AI's muzzle corridor starts (FUN_00057360
 /// asks the weapon in hand for muzzle 0's world position, FUN_00232180: play_brain.rs `Gun`), the
-/// same point `muzzle` gives the reticle and the point the demo's shots leave from. None without a
-/// gun in the hand, and before the character's first pose (`Player::last_world`).
+/// same point `muzzle` gives the reticle and the point the demo's shots leave from (play.rs
+/// `step_player`, whose root has the same lift since #548). None without a gun in the hand, and
+/// before the character's first pose (`Player::last_world`).
 pub(super) fn gun_muzzle(p: &Player) -> Option<Vec3> {
     let w = p.loaded.as_ref()?.weapons.get(p.weapon)?;
     muzzle(p, w, w.in_hand)

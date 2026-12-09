@@ -41,8 +41,9 @@
     `BF_TEST_PLACE`'s seventh value. In play it has no console to be taken from, so it is its own usable
     ("Hold [X] to activate Turret."), and a hostile one fires at the squad, which destroys it and leaves
     the wreck ([../play/turrets.md](../play/turrets.md), "Turrets 10"). It is listed in the editor's
-    `Placements` ([../editor.md](../editor.md), "Turrets"); selecting, moving, turning and deleting it
-    (#187) and saving it with the map (#188) aren't built. **The stand** (#614): the "scenery" group's
+    `Placements` ([../editor.md](../editor.md), "Turrets"); the map editor's selection (#187) selects it and
+    looks at it but refuses to move, turn, copy or delete it (its aim, use point and stand would stay:
+    #623), and saving it with the map (#188) isn't built. **The stand** (#614): the "scenery" group's
     "Turret stand (the levels' base)" (h_1b0b40ec: 40 hit points, no debris, so it dies and stays) and the
     turrets group's "Human turret on its stand" (the base and e05's turret at one transform, as the levels place
     them: the demo's own pairing, one placement; the take-over's use point at the stand's foot)
@@ -80,8 +81,8 @@
     made live out their lives. Four of the 139: `singeflame` (105 s: a flame that stays), `tornado_master`
     and `tornado_master_40` (1e9 s: a particle life with no end) and `breakup_console_master` (63 s,
     which shows nothing); the longest left alone are `stunned_fx` (30 s) and `godray40_bounds`
-    (28 s). There is **no way to clear** an ALE effect once started (the object menu removes
-    nothing it places: [level-switch.md](level-switch.md), "Not done", #187), which is why they're
+    (28 s). There is **no way to clear** an ALE effect once started (an effect the object menu starts
+    isn't a placement, so the map editor's selection, #187, can't select or delete it), which is why they're
     cut; the log says "(an estimate of 105 s: taken as one that never ends)" and "plays ... for
     3.00 s" (checked with `BF_TEST_EFFECT`: the flame's column is gone about 1.5 s after the cut,
     the tornados' dust fades out about 5 s after it). They aren't placements and don't stay.

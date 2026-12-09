@@ -382,6 +382,14 @@ impl Usables {
         self.vehicles().find(|v| v.name == name)
     }
 
+    /// Whether a console or a wall panel goes by `name` (its level object's name, 0 for none): the map editor's selection
+    /// leaves such an object where it is, as its button and use point would stay behind (#187, play_editor_select.rs). A
+    /// hummer's usable (#554) is not one: its reach and its ring are measured from where the hummer is now (`Vehicle::place`,
+    /// the arena's place for it once it has been moved), so the editor may move it and the prompt goes with it.
+    pub(super) fn has(&self, name: u32) -> bool {
+        name != 0 && self.list.iter().any(|u| u.name == name && u.vehicle.is_none())
+    }
+
     /// The level's usable objects, in the file's order (`Level::buttons`), listed by BF_DOOR_LOG, then its
     /// hummers (`vehicles::of_level`, #554); `doors` are the level's, for the doors each one's signal reaches.
     pub(super) fn new(level: &Level, game: &Game, doors: &[DoorState]) -> Usables {

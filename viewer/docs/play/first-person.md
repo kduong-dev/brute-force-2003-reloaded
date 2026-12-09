@@ -509,10 +509,12 @@ Everything here is the demo's own, the product owner's request; the clips and th
 
 **The shots leave the raised gun's muzzle** (play.rs `step_player` through `first_person::shot_origin`), the muzzle in the
 character's hand as it is drawn, toward what the crosshair is on, so the tracer starts where the flash is. The hand is placed on
-the root node lifted by the clips' root lift (`Player::lift_now`) as the body is drawn: the shots' and the throws' root in the view
-(`fp_lift`, play.rs). Without it they left 0.13-0.17 m under the drawn muzzle (#465's review; Tex's LZR-23 on the flat floor,
-`BF_SHOT_LOG`: from y 0.69 against the muzzle's 0.86). The third person's leave the root's height alone, as before (its gap
-is its own follow-up). The muzzle is 0.6-1.2 m ahead of the eye, so **when what the crosshair is on is nearer along its ray than
+the root node lifted by the clips' root lift (`Player::lift_now`) as the body is drawn: the shots' root in the view since #465 and, with
+`fp_lift` (play.rs), now only the throws' (the shots have the lift in every view since #548). Without it the shots left 0.13-0.17 m under the drawn muzzle (#465's review; Tex's LZR-23 on the flat floor,
+`BF_SHOT_LOG`: from y 0.69 against the muzzle's 0.86). **Since #548 the third person's shots leave from the lifted muzzle too**
+(`BF_SHOT_LOG` on sdm_e34, Tex walking and firing: the origin 0.17 m higher, his lift, 0.38 -> 0.55 over his node), and so does the
+AI's muzzle corridor (play_reticle.rs `muzzle`, [brain/sight-and-contacts.md](../brain/sight-and-contacts.md)); the third person's
+grenade release leaves the root's height alone, as before (its gap is a follow-up ticket). The muzzle is 0.6-1.2 m ahead of the eye, so **when what the crosshair is on is nearer along its ray than
 the muzzle is** (a wall, a pillar, the ground at the feet, a locked character) **or another living character's body is, the shot
 leaves the eye**, at most 0.3 m ahead along the ray as the scope's does (`EYE_SHOT`) and half way to what is in the way
 (`ORIGIN_SHARE`), and hits what the muzzle would have passed. The body test is the cylinder the demo's shots use (play.rs

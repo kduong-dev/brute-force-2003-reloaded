@@ -50,10 +50,12 @@
   Gone with them, the demo's rules fitted to single recordings: the grenades' outward-facing perp
   quads from fast sphere emitters and the Sonic's cone (`PERP_RADIAL_SPEED`, `PERP_OUT_CONES`:
   facings 3 and 2 now), the Light's sparks drawn as streaks (`SPARK_ASPECT`: facing 3). Kept, as
-  guesses: the Sonic's godrays built about the world's up (`VERTICAL_STREAKS`, grenades.md "Sonic
-  grenade"), the Light's spike rising by its appearance's offset (`UPRIGHT_WIDTH`), and in the
+  guesses: the Light's spike rising by its appearance's offset (`UPRIGHT_WIDTH`), and in the
   holder's scope a muzzle flash's facing-0 and -2 quads lying along its barrel and its smoke
-  cards left out (`AleEffect::hide_flat`, play.md "Muzzle effects").
+  cards left out (`AleEffect::hide_flat`, play.md "Muzzle effects"). The Sonic's godrays, built
+  about the world's up as a third guess (`VERTICAL_STREAKS`), are facing 3 along their motion
+  since #109, thrown by the game's own spawn
+  ([grenades/sonic-grenade.md](../grenades/sonic-grenade.md)).
   * Checked (15 fps captures beside main's build and the takes; scratchpad `t286dev/`): the
     Frag's blast on e40 at #119 take01's spot and on e34 near #85 take21's (grenades.md, "The
     blast": round, no flat discs or horizontal streaks, still narrower than the take's, #164),

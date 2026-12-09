@@ -79,6 +79,22 @@ impl Shelf {
         self.0.push(Piece { kind, pose, drop_in, name: name.to_string(), entity, placement });
     }
 
+    /// The object tool's pickup listed as placement `id` was moved by the map editor's selection
+    /// (#187, play_editor_select.rs): Home puts it back where it now is, posed `pose`, falling from
+    /// there if it's in the air (`drop_in`).
+    pub(super) fn moved(&mut self, id: u32, pose: Transform, drop_in: bool) {
+        for p in self.0.iter_mut().filter(|p| p.placement == Some(id)) {
+            (p.pose, p.drop_in) = (pose, drop_in);
+        }
+    }
+
+    /// The object tool's pickup listed as placement `id` was deleted by the map editor's selection
+    /// (#187): off the shelf, so Home doesn't bring it back (its undo makes it again, and puts it on the
+    /// shelf anew).
+    pub(super) fn forget(&mut self, id: u32) {
+        self.0.retain(|p| p.placement != Some(id));
+    }
+
     /// The pieces (indices) whose pickup is gone from the world: `alive` says whether an entity
     /// still is in it.
     fn missing(&self, alive: impl Fn(Entity) -> bool) -> Vec<usize> {
