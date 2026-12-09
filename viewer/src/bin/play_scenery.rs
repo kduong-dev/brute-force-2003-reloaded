@@ -583,6 +583,18 @@ impl Scenery {
     pub(super) fn is_ready(&self) -> bool {
         self.ready
     }
+
+    /// Breakable `b` has moved to `place` (#553, play_moving.rs: its collision went with it,
+    /// `Arena::move_object`): its placement, its centre (where its effects start and blasts are
+    /// measured to and from) and where its last hit landed go with it, so its break and its
+    /// blasts happen where it is drawn.
+    pub(super) fn moved(&mut self, b: usize, place: Transform) {
+        let Some(x) = self.list.get_mut(b) else { return };
+        let by = place.compute_matrix() * x.place.compute_matrix().inverse();
+        x.centre = by.transform_point3(x.centre);
+        x.push = Push { at: by.transform_point3(x.push.at), dir: by.transform_vector3(x.push.dir).normalize_or_zero() };
+        x.place = place;
+    }
 }
 
 /// The boxes of the intact breakable objects put down without collision (`LateBreakable`): their

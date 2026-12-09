@@ -1,0 +1,157 @@
+*Part of [maps/](README.md).*
+
+## Moving objects (#553)
+
+A placed object can move while the game runs, with everything solid about it: its collision, its
+level blocker (`<blocker object-instance>`) and the faces shots meet are where its model is drawn,
+every frame, and a character standing on it is carried along. It is the shared machinery of the
+vehicles (#552): nothing in the data moves one, the test hook does (`BF_TEST_MOVE_OBJECT`, below).
+
+* **What the game does.** It moves no type-2 game object (the hummer's class) by itself:
+  FUN_001590a0 keeps object types 2 (OT_STATIC_GEOMETRY), 0x1a (OT_PLATFORM) and 0x1f
+  (OT_WORLDBUTTON) off the world's list of moving objects ([code-map/other.md](../code-map/other.md)).
+  Its queries take every collidable object where it is that frame (the follow camera's wedge,
+  todo/126-follow-camera/answers.md Q8), so what's wanted is "solid where it's drawn". Standing on
+  something that moves has one rule in the engine, the platform carry
+  ([code-map/characters-and-motion.md](../code-map/characters-and-motion.md), 0x11da43-0x11daeb):
+  after its physics step (FUN_0012cd10) a character whose ground object is an OT_PLATFORM has the
+  platform brought up to date for the frame (FUN_00156290, its update 0x15f4a0) and is moved by the
+  platform's change of position in x and z since before its last move (FUN_0010ff50: the position
+  its setters 0x15f360 / 0x15f400 saved), when that isn't nothing; no turn and no change of height
+  (the platform's vtable 0x39aab0, [code-map/levels-and-triggers.md](../code-map/levels-and-triggers.md)).
+  The data's one platform type, the m05 elevators (#236), is never moved. The demo carries a
+  character on any object that moves: its choice, as the game moves none of them.
+* **The arena** (`src/arena.rs`: `Arena::movable`, `Arena::move_object`, `Moving`). The static
+  triangles stay in their cell index: nothing is rebuilt and the arena isn't copied (`Arena::place`'s
+  7-12 ms, [testtools/scenery.md](../testtools/scenery.md)). An object made movable has its bodies
+  (its parts', its blocker's and, for a breakable one, what it leaves behind) copied out with their
+  flags and marked detached: the static index's triangles of those bodies are left out of every
+  query from then on (`solid`), and each query looks through the moving copies after the static
+  triangles with the same tests: the floors (`floor_at` and the others), the sweep's walls
+  (`move_body`, `clear`, `holding`), the push-out, a rock's inside and the way out of it, every ray
+  (the shots' single and multi-hit rays, their material and breakable, the crosshair's object, the
+  AI's feelers and sight, the decals' ray back), the follow camera's wedge and a ragdoll's faces. A
+  query skips an object whose box is nowhere near it, and a static face wins a tie. A move puts the
+  copies where the object is (its placement now times the inverse of its placement in the level),
+  makes their normals again from their corners, finds again which twin of a pair is the back of a
+  floor stood on (`Tri::floor_back`: a tilt changes which faces look up), and their box. Not moved,
+  the copies are the triangles themselves, so an object made movable is met as before. A map where
+  nothing moves reads one flag a query and runs the queries it ran before.
+* **The model and the scenery record** (bf_play's play_moving.rs `move_placed`): the object's placed
+  root moves (its parts hang under it), and so does its scenery record if it has hit points
+  (play_scenery.rs `Scenery::moved`: its placement, its centre and where its last hit landed), so its
+  hits, its blasts and its break happen where it is.
+* **Its decals** (play_fx.rs `untie_decals`): a decal tied to the object (a breakable's shot holes,
+  the blood and scorches found on it, #301, [scenery.md](../scenery.md)) moves by its model's change
+  of place and turn since the last frame. The game clips a decal to the object's own nodes and its
+  record keeps the object and the node (FUN_00214710, FUN_00213770), so it is drawn with them: our
+  reading, the decals' drawing wasn't traced. A decal on an object that doesn't break isn't tied to
+  it (#301 ties only breakables'), so it stays where it was laid.
+* **The carry** (play.rs `update_player`, after the ground loop, while any object moves): the moves
+  are brought up to date once a frame (`Arena::settle_moves`, as the platform's update: one that
+  hasn't moved since the last frame has its position before its last move set to where it is, and
+  carries nothing), then each character on its feet whose floor (its feet within a step) is a moving
+  object's face is moved by that object's last move in x and z (`Arena::carry`), and where it stood
+  (`prev_xz`) with it, so the move isn't its own (the AI's ledge stop reads its own). Two moves in a
+  frame carry the last one's, as the game's setters keep only the position before the last.
+* **Cost.** A move of the hummer's 588 triangles took 12.8 µs on average and 22.6 µs at most (61
+  moves of the 4 s slide below, `BF_MOVING_LOG`; 13.5-14.0 µs on average over 181 moves of a 12 s
+  one; a crate's 1.8-2.0 µs). The queries' passes through the moving copies, timed in a scratch
+  build around each pass: about 91 queries a frame went through them with the hummer moving by Tex
+  and his squad, 3.7-3.8 µs a frame on average and 7.3 µs at most, with Tex standing and with him
+  firing at it. So a frame with the hummer moving costs about 17 µs more, 0.1% of a 19 ms frame;
+  the frame times of runs with and without the move differ by less than the runs of one build do
+  ("Verified"). A map where nothing moves reads the flag once a query.
+
+### Test hooks
+
+* `BF_TEST_MOVE_OBJECT=<object>,<s>,<x>,<z>[,<yaw>[,<start>]]`: slides a placed object from where
+  the level puts it to (x, z) over `s` seconds (0: at once), its height kept, turning it `yaw`
+  degrees about the vertical on the way (counter-clockwise seen from above; 0 by default), from
+  `start` seconds into the map (the controlled character's clock; 0 by default). The object is a
+  placement's name (`fv_hummer_0`, hashed, or `h_` and eight hex digits) or else a type (the first
+  placed object of that type). It waits for the scenery's list (play_scenery.rs, which finds a
+  breakable's model by where it stands). Nothing stops the object: it goes through walls and
+  characters (the vehicles' driving is Vehicles 3); a character it moves into should be pushed out
+  as by a door shut on it (`push_out` meets the moving copies), untested. An object with no
+  collision has its model moved alone (said). Any map. Its system is added only with the hook.
+* `BF_MOVING_LOG=1`: the object found ("BF_TEST_MOVE_OBJECT: object 131 (h_e48c8f5d, type
+  h_f624d98a) at [47.60, 16.93, -31.51]"), each move ("t 1.000: object 131 at [50.102, 16.926,
+  -31.510], turned 0.0 deg: its collision moved in 14.9 us") and, at the end of the slide, the moves'
+  count and their average and longest cost.
+* `BF_FRAME_TIME_LOG=1`: each frame while playing, `frame <n>: main <ms> ms, whole <ms> ms`: the
+  time from the start of the `First` schedule to the end of `Last` (the game's systems, the arena
+  queries among them) and from one frame's start to the next (drawing and a capture's pictures too).
+  For runs with and without a moving object, the same hooks otherwise. Its two systems are added
+  only with the hook.
+
+### Verified
+
+On sdm_e10, whose hummer `fv_hummer_0` (object 131, type h_f624d98a, breakable 82 with 100 hp)
+stands in a garage bay at (47.60, 16.93, -31.51): its own body 360 (476 triangles) and its blocker,
+body 274 (112, `blocker of object 131`). `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, 15 fps
+captures, the baseline main 1405d1b.
+
+* **The slide** (`BF_MAP=sdm_e10 BF_TEST_MOVE_OBJECT=fv_hummer_0,4,57.6,-31.5,0,1 BF_TEST_TYPES=none
+  BF_TEST_FREECAM=0.2,52.6,21.5,-20,0,-15 -- --test`, 100 frames): the hummer leaves the bay from 1 s
+  and is at (57.60, -31.50) at 5 s, drawn where its collision is; the ticket's 10 m along x takes it
+  through the bay's side wall (nothing stops the hook's slide), into the open on the other side.
+* **Its collision and blocker where it is** (`BF_TEST_MOVE_OBJECT=fv_hummer_0,4,57.6,-31.5
+  BF_TEST_GOTO=<x>,-24,<x>,-38 BF_TEST_GO_AT=5 BF_HELD_LOG=1 BF_MOVE_LOG=1`, 150 frames): at the new
+  spot (x 57.6) Tex is held at z -29.36 to -29.44 "by body 274 (blocker of object 131)" and slides
+  along it west; main's build without the move runs there to z -34.40 (held by object 52). At the old
+  spot (x 47.6) he runs through to z -35.08 (object 52); main holds him at z -29.38 by body 274. The
+  stop at the new spot is main's at the old one, 10 m east.
+* **The AI's sweep** (`BF_TEST_NPC=0.3,shrike soldier@sdm_shrike,neutral,dummy,<x>,-24,18
+  BF_TEST_NPC_MOTION=3,1,run,<x>,-38 BF_ENEMY_LOG=1 -- --test`, 135 frames): the Shrike driven
+  through the new spot stops at z -29.37 to -29.44 and slides along the hummer (main: on to -34.41);
+  through the old spot it runs on to -35.20 (main: held at -29.39 to -29.46). (Spawned without the
+  height, 18, it stood on the bay's roof and ran over both spots on main too.)
+* **Shots and the crosshair** (`BF_TEST_MOVE_OBJECT=fv_hummer_0,0,57.6,-31.5
+  BF_TEST_GOTO=<x>,-24,<x>,-24 BF_TEST_FIRE=hip BF_SCENERY_LOG=1 BF_RETICLE_LOG=1`, 60 frames):
+  facing the new spot the crosshair is on h_e48c8f5d at 10.2 m once it has moved, and the hummer
+  takes Tex's shots, 100 -> 95.06 -> 89.52 ... -> 37.42 hp by 5.47 s, the same hits main's hummer
+  takes at its own spot; main there hits breakable 3 (h_e739601c) behind, 15 m off. Facing the old
+  spot the crosshair goes to h_e739601c at 15.8 m and the shots kill breakable 3: none hits the
+  empty bay. The frames show the holes and sparks on the moved hummer.
+* **The carry** (`BF_TEST_GOTO=47.6,-31.5,47.6,-31.5,22 BF_TEST_MOVE_OBJECT=fv_hummer_0,4,47.6,-25.5,0,1
+  BF_MOVE_LOG=frame`, 105 frames): Tex stands on the hummer's top (feet 19.299) and rides it out of
+  the bay, 0.30 m every 0.2 s from 1 s to 5 s, z -31.50 to -25.49 (the hummer's move: 6.01 m), his
+  feet at 19.299 throughout. With a 30-degree turn on the way and Tex 1 m off its middle
+  (`BF_TEST_GOTO=48.6,-31.5,...`, `...,47.6,-25.5,30,1`, `BF_MOVE_LOG=1`), he goes from (48.60,
+  -31.50) to (48.59, -25.49) facing -180 throughout: carried by its position alone, as the game's
+  rule has it.
+* **Its decals** (sdm_e34's crate 206 of #301, `h_e45338bd`: `BF_MAP=sdm_e34 BF_NO_SQUAD=1
+  BF_TEST_GOTO=-42.37,22.5,-42.37,40 BF_TEST_GO_AT=100 BF_CAMERA_AIM_AT=-42.37,29.4,28.3
+  BF_TEST_TRIGGER=1.0-1.9 BF_TEST_MOVE_OBJECT=h_e45338bd,2,-41.37,28.89,45,3 BF_SCENERY_LOG=1`, 100
+  frames): Tex's two bolts (1.27 and 1.73 s, 25 -> 14.52 hp) leave their hole at the bottom of the
+  V on the crate's face; from 3 s the crate slides 1 m and turns 45 degrees, and the hole stays at
+  the V's bottom in every frame (40, 52, 60, 68, 80, 99), none left in the air where the face was.
+* **Frame time** (`BF_MAP=sdm_e10 BF_TEST_GOTO=47.6,-24,47.6,-24 BF_FRAME_TIME_LOG=1`, 200 captured
+  frames, three runs without and three with `BF_TEST_MOVE_OBJECT=fv_hummer_0,12,57.6,-31.5,0,0.5`,
+  alternated; the frames after the 30th): the main schedules' median was 18.6, 31.5 and 23.6 ms
+  without the move and 21.3, 29.6 and 19.3 ms with it. The runs of one build spread by 13 ms (the
+  machine's other work; one run with the move stalled three times for 2.8-8 s), so the move's 17 µs
+  a frame doesn't show: not measurably worse.
+* **Unit tests** (`cargo test --lib arena::`): `a_moved_object_is_met_where_it_is`,
+  `a_turned_object_is_met_in_its_new_pose`, `a_character_on_a_moving_object_is_carried`; and
+  play_moving.rs's `the_hook_reads`, `the_slide_goes_from_the_placement_to_the_end`.
+* **Nothing changes where nothing moves.** Without the hook, 120 frames of each of five maps against
+  main's build 1405d1b with `BF_STATE_LOG=1` (`tools/capture_diff.py frames` and `state`): the
+  tutorial (`BF_TEST_GOTO=44,91,34.4,94.3 BF_TEST_FIRE=hip`), e34 (`BF_SCRIPT=off
+  BF_TEST_GOTO=-83.39,-82.79,-43,-80,27 BF_TEST_FIRE=hip`), e05 (`BF_TEST_GOTO=43.96,-59.89,43.70,-59.74,48.5
+  BF_TEST_FIRE=hip`), sdm_e34 (`BF_TEST_GOTO=14.7,84,14.7,112 BF_TEST_FIRE=hip`) and m09_b
+  (`BF_TEST_GOTO=-1.89,-331.28,2.33,-327.03,9.5 BF_TEST_FIRE=hip`): 0 of 120 pictures differ on each,
+  and the `state` lines differ in entity ids alone (and `lights.order`, which follows them), as two
+  runs of one build do ([testtools/captures.md](../testtools/captures.md)). `BF_SCHEDULE_DUMP=1`
+  lists every schedule's systems in the same order in both builds.
+
+### Not done
+
+* Routes: the navigation graph isn't changed by a move, so the AI's routes still go round the object
+  where the level put it (its sweep and feelers meet it where it is). Vehicles 6.
+* What hangs on the object (its lamps and effects, #308) and loose pickups on it don't go with it.
+* Nothing stops a moving object: the hook goes through walls and characters. A character it runs
+  into isn't pushed along by it; the push-out should take him out of it, untested.
+* A character carried along isn't turned with the object (the game's rule: x and z alone), and one
+  in the air isn't carried.

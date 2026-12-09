@@ -681,9 +681,10 @@ enum LaidOn {
 }
 
 /// The model of the breakable object a decal lies on (#301; play_scenery.rs `Scenery::model`):
-/// the decal goes when the object does (`untie_decals`).
+/// the decal goes when the object does (`untie_decals`). And where that model was when the decal
+/// was tied to it: when the object moves (#553, play_moving.rs) the decal goes with it.
 #[derive(Component)]
-struct OnObject(Entity);
+struct OnObject(Entity, Transform);
 
 /// How far in front of a decal's surface (m) `tie_decals` looks back along its normal for the
 /// surface (the demo's: past the decal's own lift, 0.01-0.014 m, well inside any object).
@@ -760,7 +761,8 @@ pub fn plugin(app: &mut App) {
 ///
 /// Decals on the world, on the other objects (they never go) and on what a broken object leaves
 /// behind (a game object of its own that stays) are left as they are.
-fn tie_decals(mut commands: Commands, mut state: ResMut<FxState>, laid: Query<(Entity, &LaidOn)>, scenery: Res<super::scenery::Scenery>) {
+fn tie_decals(mut commands: Commands, mut state: ResMut<FxState>, laid: Query<(Entity, &LaidOn)>, scenery: Res<super::scenery::Scenery>,
+              objects: Query<&Transform, Without<Decal>>) {
     if laid.is_empty() {
         return;
     }
@@ -778,7 +780,7 @@ fn tie_decals(mut commands: Commands, mut state: ResMut<FxState>, laid: Query<(E
         };
         let Some(b) = on else { continue };
         if let Some(model) = scenery.model(b) {
-            commands.entity(e).insert(OnObject(model));
+            commands.entity(e).insert(OnObject(model, objects.get(model).copied().unwrap_or_default()));
         } else if scenery.gone(b) {
             goes_with_object(&mut commands, &mut state, e);
         }
@@ -792,12 +794,23 @@ fn tie_decals(mut commands: Commands, mut state: ResMut<FxState>, laid: Query<(E
 /// (FUN_000db3e0), its destructor (FUN_001553f0) clears every weak pointer to it (FUN_0008f720),
 /// and the decal manager's update (FUN_002173a0, each decal list's FUN_00213f40) frees a decal
 /// that FUN_00217430 finds without its object. Nothing follows its remains: they're a new object.
-fn untie_decals(mut commands: Commands, mut state: ResMut<FxState>, decals: Query<(Entity, &OnObject)>, objects: Query<&Visibility, Without<Decal>>) {
-    for (e, on) in &decals {
-        if objects.get(on.0).is_ok_and(|v| *v != Visibility::Hidden) {
+/// While its object stays, a decal goes where it moves (#553, play_moving.rs): the game clips a
+/// decal to its object's own nodes (FUN_00214710, each through FUN_00214f50) and its record keeps
+/// the object and the node (FUN_00213770), so it is drawn with them (inferred: the decals' drawing
+/// wasn't traced). It moves by its model's change of place and turn since the last frame.
+fn untie_decals(mut commands: Commands, mut state: ResMut<FxState>, mut decals: Query<(Entity, &mut OnObject, &mut Transform), With<Decal>>,
+                objects: Query<(&Visibility, &Transform), Without<Decal>>) {
+    for (e, mut on, mut tr) in &mut decals {
+        let Some(now) = objects.get(on.0).ok().filter(|(v, _)| **v != Visibility::Hidden).map(|(_, t)| *t) else {
+            goes_with_object(&mut commands, &mut state, e);
             continue;
+        };
+        if now != on.1 {
+            let turn = now.rotation * on.1.rotation.inverse();
+            tr.translation = now.translation + turn * (tr.translation - on.1.translation);
+            tr.rotation = turn * tr.rotation;
+            on.1 = now;
         }
-        goes_with_object(&mut commands, &mut state, e);
     }
 }
 

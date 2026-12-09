@@ -1388,6 +1388,8 @@ fn main() {
         .add_plugins(placed_turrets::plugin)
         // (after the turrets': its schedule goes after theirs)
         .add_plugins(cash_display::plugin)
+        // (its systems only with its hooks: last, so the others' schedules are as they were)
+        .add_plugins(moving::plugin)
         .init_resource::<UsePanel>()
         .init_resource::<AiHits>()
         .init_resource::<GameRandom>()
@@ -1669,6 +1671,8 @@ mod turret_contacts;
 mod placed_turrets;
 #[path = "play_cash_display.rs"]
 mod cash_display;
+#[path = "play_moving.rs"]
+mod moving;
 use bf_viewer::arena as world;
 
 /// The map's level (drawn at startup), if playing on one.
@@ -6659,6 +6663,22 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                 frame_log(u);
             }
             u.prev_xz = Vec2::new(u.position.x, u.position.z);
+        }
+        // on their feet on a placed object that moved this frame (#553, play_moving.rs): carried
+        // by its move in x and z, with no turn and no change of height, and taken along with it
+        // (where they stood, `prev_xz`, too: the move is the object's, not theirs). The game's
+        // carry on a platform (FUN_0011caa0 after its physics step, `Arena::carry`); the moves
+        // are brought up to date first, once a frame, as its platform's update is (FUN_00156290)
+        if a.has_moving() {
+            a.settle_moves();
+            for u in units.iter_mut().filter(|u| !u.action.airborne()) {
+                let feet = u.position.y + GROUND + u.height.max(0.0);
+                if let Some(d) = a.carry(u.position.x, u.position.z, feet + STEP_UP, world::Mover::of(u.controlled)) {
+                    u.position.x += d.x;
+                    u.position.z += d.y;
+                    u.prev_xz += d;
+                }
+            }
         }
     }
     for u in &units {
