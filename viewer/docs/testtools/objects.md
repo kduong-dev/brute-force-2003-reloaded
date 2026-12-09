@@ -42,7 +42,11 @@
     ("Hold [X] to activate Turret."), and a hostile one fires at the squad, which destroys it and leaves
     the wreck ([../play/turrets.md](../play/turrets.md), "Turrets 10"). It is listed in the editor's
     `Placements` ([../editor.md](../editor.md), "Turrets"); selecting, moving, turning and deleting it
-    (#187) and saving it with the map (#188) aren't built.
+    (#187) and saving it with the map (#188) aren't built. **The stand** (#614): the "scenery" group's
+    "Turret stand (the levels' base)" (h_1b0b40ec: 40 hit points, no debris, so it dies and stays) and the
+    turrets group's "Human turret on its stand" (the base and e05's turret at one transform, as the levels place
+    them: the demo's own pairing, one placement; the take-over's use point at the stand's foot)
+    ([../play/turrets.md](../play/turrets.md), "Turrets 10").
   * **effects for a body** (#397): a group, "[effects (unspawned types)]", of two effect types of
     common's objecttypes that nothing in the game spawns (the cut-content catalogue, 3.1), put on a
     body by the demo: "Vengar aura (unused effect vengar)" (h_fb1e5895), which **is unused in the

@@ -4418,18 +4418,18 @@ fn pillars() -> impl Iterator<Item = Vec3> {
 /// down (flat floor; with the scenery put on it, #185, its arena's ground and pieces), or the
 /// map's collision, if within `max`.
 fn ray_hit(origin: Vec3, dir: Vec3, max: f32) -> Option<f32> {
-    ray_hit_past(origin, dir, max, None)
+    ray_hit_past(origin, dir, max, &[])
 }
 
-/// `ray_hit` with the arena's triangles of placed object `own` (`Tri::object`) left out, if given,
-/// and everything else kept, the level's blockers among it: the use check of a turret the map editor
-/// placed casts it from inside the turret's own collision (#538's review, play_usables.rs `sees`).
-/// With no object it is `ray_hit`.
-fn ray_hit_past(origin: Vec3, dir: Vec3, max: f32, own: Option<u32>) -> Option<f32> {
+/// `ray_hit` with the arena's triangles of the placed objects `own` (`Tri::object`) left out and
+/// everything else kept, the level's blockers among it: the use check of a turret the map editor
+/// placed casts it from inside the turret's own collision (#538's review, play_usables.rs `sees`), and
+/// from inside its stand's too when it stands on one (#614). With no object it is `ray_hit`.
+fn ray_hit_past(origin: Vec3, dir: Vec3, max: f32, own: &[u32]) -> Option<f32> {
     let arena = world::arena();
     let cast = |a: &world::Arena| match own {
-        Some(object) => a.ray_past_object(origin, dir, max, object),
-        None => a.ray(origin, dir, max),
+        [] => a.ray(origin, dir, max),
+        objects => a.ray_past_objects(origin, dir, max, objects),
     };
     if let Some(a) = arena.as_ref().filter(|a| !a.is_flat()) {
         return cast(a);

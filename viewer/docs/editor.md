@@ -559,6 +559,29 @@ types the levels define, each with the model's thumbnail in the list and the gri
   `BF_TURRET_LOG`) prints each one made: "placed turret h_06aaf5b1 (placed:0): type h_13e090b2, model
   h_ee8ee849, at [0.00, -1.05, -6.00], team 0, 50 hp, object 0, breakable 0, collision 188 triangles,
   wreck 72 in 1 bodies".
+* **The stand** (#614): the levels stand each human turret on a static base, a `game-object` of type h_1b0b40ec (3.8 m,
+  object-type 2, 40 hit points, EXPLOSION x10, no debris) placed at **the turret's own transform**: e05's is the
+  game-object h_06bc85b3 beside the turret-object h_e6c32f56 at (42.20804, 50.76033, -58.8993), e16's, m03_b's two and
+  m08_b's four the same (eight pairs in the four levels, no offset between the two: the model hangs below its origin, so
+  the turret sits on top of a tower whose foot is 3.0 m under that point). The Shrike turrets have none. The base was
+  already in the Scenery tool (P) as static scenery, listed in those four levels ("h_1b0b40ec 3.8 m"), which puts down
+  its collision and none of its hit points. The Objects tool has two entries more (6 of 229 rows match "turret",
+  227 before):
+  * **"Turret stand (the levels' base)"**, in the "scenery" group: the base alone, with its hit points and collision. It
+    is a breakable object of the scenery's list (`Scenery::add_turret` takes any `Game::shootable` type): shots and
+    blasts hurt it (BALLISTIC x1 on the 8 to 10 rolls: Tex's rifle killed it in 4.2 s) and at 0 it dies and stays (no
+    debris list), as the level's does; its collision is the arena's, under its own object number. Its lowest point goes on
+    the ground where it is put, as the other scenery's does.
+  * **"Human turret on its stand"**, in the "turrets" group, after the four: **the demo's own convenience** (the levels
+    place the two as separate objects, and the panel's first line says so: "turned 0 deg - the demo's own pairing").
+    One click puts e05's turret (h_13e090b2) and a stand at the one transform, the stand's foot on the ground and the
+    turret 3 m above it, a turret as any other (team J and the fifth button, the usable, the AI, the take-over, Y,
+    the kill reward). One placement in `Placements` ("object Human turret on its stand (OnStand(333484210), team 1) at
+    [0.00, -1.05, 6.00]"), its root the turret's (`PlacedId`); the stand is a root of its own with `StandUnder` naming it,
+    for #187's delete to take along. It reads `Gone` when the turret breaks although the stand stays, as the level's
+    base does. A turret taken from the ground needs a use point a character can reach (the pivot is 4 m up, the reach
+    1.7 m), so the pair's usable sits at the stand's foot (1 m over it: "Hold [X] to activate Turret." from beside the
+    tower) and its line passes the stand's collision as well as the turret's own.
 * **Not built**: selecting, moving, turning and deleting a placed turret (#187) and saving and loading it
   with the map (#188) aren't built yet (both tickets are open), so a placed turret can only be put down, taken
   over, shot or destroyed; it can't be taken back, and it goes with the map (a level switch starts the next map
@@ -935,6 +958,25 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
   * a map without turrets is unchanged: the editor scene of "Edit, play, edit" above with a missile rack in
     place of the scenery piece, 150 frames against main's 7806133: 0 frames differ (with the piece, read on a
     worker thread, 8 to 12 frames differ, as they do between two runs of main's).
+* **The turret's stand** (#614; `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none BF_TOOLS_LOG=1`, the slot-1 build, frames looked at;
+  the take-over, the fire, the death and the regressions are in [play/turrets.md](play/turrets.md), "Turrets 10"):
+  * the rows (`--edit BF_EDITOR_TOOL=0.3,objects BF_EDITOR_SEARCH=0.5,turret BF_EDITOR_ROW=1.0,5`, 60 frames): "6 of 229 rows
+    match", the categories "scenery" 1 ("Turret stand (the levels' base)") and "turrets" 5, the last "Human turret on its
+    stand"; with it picked the note reads "turned 0 deg - the demo's own pairing", the team line and the fifth button "Team:
+    enemy (J)" (the note has room for three lines, so the pairing is said on the first). The grid
+    (`BF_EDITOR_SEARCH=0.5,stand BF_EDITOR_GRID=0.9,on BF_EDITOR_THUMBS=1.2,<folder>`): two pictures, the tower alone and
+    the tower with the turret on it; the see-through copy is the whole pair;
+  * against e05's own (`BF_MAP=e05 --edit BF_TEST_FREECAM=0.3,45,54,-48,0,-14 BF_TEST_PLACE="1.0,Human turret on its
+    stand,48,-58.9,0"`, 80 frames): the placed pair beside the level's turret on its tower, 6 m from it: the same tower and
+    the same turret on it, the foot on the roof's floor (47.78) and the turret at 50.78 (the level's is 50.76); the first
+    run without the lift put the tower under the floor and showed the turret on the ground, which is how the model hangs
+    below its origin was found;
+  * the log: "placed stand h_f6dcd7b4 (stand:0): type h_1b0b40ec, model h_1b0b40ec, at [48.00, 50.78, -58.90], 40 hp, object
+    2580, breakable 673, collision 96 triangles" with "placed turret h_06aaf5b1 (placed:0): ... at [48.00, 50.78, -58.90],
+    team 1, 50 hp, object 2579, breakable 672, collision 188 triangles", the objects numbered past e05's 2579;
+  * a scene without them is unchanged: against the b6784f7 build (the same source before the change), 0 frames differ in the
+    editor with a crate, a barrel and a medkit (60), e05's start with `BF_TEST_FIRE=1` (75), sdm_e34's (75) and a hostile
+    plain "Human turret (e05)" against the full squad (150).
 * Not tested in a capture: the keys and the mouse themselves (F5, Shift+F5, the right button's
   look and the cursor put back, the wheel's speed, H, Esc, Backspace's second press, a click on the
   panel): agents run with `BF_BACKGROUND`, whose mouse events are dropped and whose window has no

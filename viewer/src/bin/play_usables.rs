@@ -68,6 +68,9 @@
 //!    level's collision with its blockers) with the turret's own collision passed, since the use point
 //!    is inside it (`Arena::ray_past_object`), and ending `TURRET_LINE_SLACK` (1 cm) short of the
 //!    character's position (its pelvis), a margin the demo chose that a standing character doesn't need.
+//!    A turret on a stand (#614, the editor's "Human turret on its stand") has its use point 1 m over the
+//!    stand's foot, where a character reaches it (the pivot is 3 m higher), and its line passes the stand's
+//!    collision too (`TurretUse::stand`, `Arena::ray_past_objects`).
 //!
 //!  - **Special uses** (#145, play_special_use.rs): the four placements with reticule-action 6
 //!    (RACT_SPECIAL_USE: e05's console and radar target, e13's and m08_b's panels) are candidates as
@@ -160,6 +163,9 @@ pub(super) struct TurretUse {
     pub name: u32,
     pub object: usize,
     pub breakable: usize,
+    /// the object number of the stand it was put on (#614, the editor's "Human turret on its stand"),
+    /// whose collision its use line passes too
+    pub stand: Option<usize>,
 }
 
 impl Usable {
@@ -223,17 +229,17 @@ impl Usable {
     /// demo chose that a standing character doesn't need (`at` is its pelvis, a metre over the floor).
     fn sees(&self, at: Vec3) -> bool {
         let (dir, length, own) = self.use_line(at);
-        ray_hit_past(self.reach, dir, length, own).is_none()
+        ray_hit_past(self.reach, dir, length, &own).is_none()
     }
 
     /// The line `sees` casts from the use point to the character at `at`: its direction and length,
-    /// and the placed object whose collision it passes (a placed turret's own). A console's runs to
+    /// and the placed objects whose collision it passes (a placed turret's own, and its stand's). A console's runs to
     /// the position itself; a placed turret's ends `TURRET_LINE_SLACK` short of it.
-    fn use_line(&self, at: Vec3) -> (Vec3, f32, Option<u32>) {
+    fn use_line(&self, at: Vec3) -> (Vec3, f32, Vec<u32>) {
         let to = at - self.reach;
         match self.turret {
-            Some(t) => (to.normalize_or_zero(), (to.length() - TURRET_LINE_SLACK).max(0.0), Some(t.object as u32)),
-            None => (to.normalize_or_zero(), to.length(), None),
+            Some(t) => (to.normalize_or_zero(), (to.length() - TURRET_LINE_SLACK).max(0.0), [Some(t.object), t.stand].into_iter().flatten().map(|o| o as u32).collect()),
+            None => (to.normalize_or_zero(), to.length(), vec![]),
         }
     }
 
@@ -611,13 +617,13 @@ mod tests {
         let (mut standing, mut on_ground) = (0, 0);
         for _ in 0..20_000 {
             let root = Vec3::new(next(-3.0, 3.0), floor, next(-40.0, 40.0));
-            let turret = Usable::of_turret(TurretUse { name: 1, object: 3, breakable: 0 }, "Turret".into(), root, 1.0);
+            let turret = Usable::of_turret(TurretUse { name: 1, object: 3, breakable: 0, stand: None }, "Turret".into(), root, 1.0);
             let (x, z) = (next(-3.0, 3.0), next(-40.0, 40.0));
             // the same place twice: the pelvis of a character standing on the floor there (the feet's height
             // less GROUND, as play.rs sets `position`), and the ground itself
             for (y, blocked) in [(floor - GROUND, &mut standing), (floor, &mut on_ground)] {
                 let (dir, length, own) = turret.use_line(Vec3::new(x, y, z));
-                assert_eq!(own, Some(3));
+                assert_eq!(own, [3]);
                 *blocked += arena.ray_past_object(turret.reach, dir, length, 3).is_some() as u32;
             }
         }
@@ -625,6 +631,6 @@ mod tests {
         assert_eq!(on_ground, 0, "lines to a point on the ground that the floor stopped");
         let (c, at) = (e34_console(), Vec3::new(-33.2, 34.67, 25.6));
         let (_, length, own) = c.use_line(at);
-        assert_eq!((own, length), (None, (at - c.reach).length()));
+        assert_eq!((own, length), (vec![], (at - c.reach).length()));
     }
 }
