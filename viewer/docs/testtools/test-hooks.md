@@ -113,8 +113,9 @@ its own behaviour across a switch:
   `BF_CAMERA_*`, `BF_TEST_HEALTH`, `BF_TEST_KILL` (it fires at the squad member
   on whichever map); `BF_TEST_DIE` once per map (`TestDied` is reset with each one);
 * once per process, latched in a system's `Local` the first time: `BF_TEST_DROP` (gas),
-  `BF_TEST_DETONATE` (grenades), `BF_TEST_TOGGLE_KILL`, `BF_TEST_SUICIDE`, and (by #114's review;
-  not on this branch) its test clip hook; on a later map they don't fire again.
+  `BF_TEST_DETONATE` (grenades), `BF_TEST_EXPLOSION_AT` (grenades: each time it lists, once;
+  #109), `BF_TEST_TOGGLE_KILL`, `BF_TEST_SUICIDE`, and (by #114's review; not on this branch)
+  its test clip hook; on a later map they don't fire again.
 
 `--test` with `BF_MAP=<level>` starts the session on that level (a deathmatch arena alone, as
 the switch plays one: by the game's level list).

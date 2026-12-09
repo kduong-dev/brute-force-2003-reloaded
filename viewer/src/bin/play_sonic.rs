@@ -4,7 +4,9 @@
 //! explosion h_faced66c: Damage 39-71.5, damage-type 7 = DTYPE_SONIC, radius 10; the effect type
 //! h_0c18f6cc: the ALE effect grenade_sonic - the dome, the ring and the godray shafts - with
 //! light_sonic_grenade and the sound f36fb063; decal h_fb24bcb7), but its damage isn't dealt
-//! 0.1 s after it goes off: it reaches each body when the ring does.
+//! 0.1 s after it goes off: it spreads out from the blast at the particles' launch speed
+//! (RING_SPEED), reaching each body in turn. The drawn dome and ring then slow under their air
+//! field (#109, ale_fx.rs `AIR_RATE`), so past ~2 m the damage runs ahead of them.
 //!
 //! The recording (todo/Sonic Grenade.mp4, the reference agent's frames): the health bars drop
 //! at +0.17 s for a body ~2 m out, +0.23 s and +0.47 s for ones farther off; an enemy ~1 m away
@@ -19,12 +21,15 @@ use super::grenade::GrenadeKits;
 use bf_viewer::bf::hash::h;
 
 /// The ALE effect of the Sonic's blast (in the explosion's effect type's list): a blast with it
-/// deals its damage as its ring passes (`carries_damage`).
+/// deals its damage spreading out at RING_SPEED (`carries_damage`), not all at once.
 const RING_EFFECT: &str = "grenade_sonic";
 /// How fast the damage spreads out (m/s): sonic_grenade.emt's particle speed (Emitter_Pressure)
-/// at its first key, 11.68 - the dome's first particles. With it a body 2 m out is hit at
-/// +0.17 s, as recorded; the recording's +0.47 s hit would be ~5.5 m out (its distance wasn't
-/// measured).
+/// at its first key, 11.68, the speed the dome's first particles are launched at. With it a body
+/// 2 m out is hit at +0.17 s, as recorded; the recording's +0.47 s hit would be ~5.5 m out (its
+/// distance wasn't measured). The drawn particles don't keep it: since #109 the air field slows
+/// them (ale_fx.rs `AIR_RATE`), so the damage outruns the drawn ring past ~2 m - at 5 m by
+/// 0.43 s, where the ring (its 38 particles of 0.30 s) passes 5 m at ~0.64 s. The value stays,
+/// held by the recorded hit at 2 m.
 const RING_SPEED: f32 = 11.68;
 /// The earliest a body is hit after the blast (s): the other blasts' delay (play_grenade.rs's
 /// DAMAGE_DELAY, the Sonic recording's tint 3 game frames after its flash).
@@ -78,8 +83,8 @@ fn clear(mut requests: ResMut<RingRequests>, mut hits: ResMut<RingHits>) {
     hits.0.clear();
 }
 
-/// Whether a grenade type's damage comes with its ring (its effect type has RING_EFFECT: the
-/// Sonic).
+/// Whether a grenade type's damage spreads out from the blast at RING_SPEED rather than landing
+/// at once (its effect type has RING_EFFECT: the Sonic).
 pub fn carries_damage(kit: &super::grenade::GrenadeKit) -> bool {
     kit.blast_fx.effects.contains(&h(RING_EFFECT))
 }
@@ -89,11 +94,12 @@ fn self_damage(kit: &super::grenade::GrenadeKit, d: f32) -> f32 {
     SELF_PEAK * kit.blast.damage * (1.0 - d / SELF_REACH).max(0.0)
 }
 
-/// New Sonic blasts schedule a hit on every living body within the radius, for when the ring
-/// gets to it; due hits hurt (`hurt_by_blast`, the thrower by `self_damage`), with the red tint
-/// for the player if it hurt them by TINT_MIN or more. A body that has left the radius by then
-/// is missed. Nobody is knocked down by the ring: the recording's Tex took 28 HP at ~2 m and
-/// an enemy ~1 m away lurched back, and both stayed up (no blast moves a living body, #471).
+/// New Sonic blasts schedule a hit on every living body within the radius, for when the damage,
+/// spreading at RING_SPEED, gets to it; due hits hurt (`hurt_by_blast`, the thrower by
+/// `self_damage`), with the red tint for the player if it hurt them by TINT_MIN or more. A body
+/// that has left the radius by then is missed. Nobody is knocked down by it: the recording's Tex
+/// took 28 HP at ~2 m and an enemy ~1 m away lurched back, and both stayed up (no blast moves a
+/// living body, #471).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn ring(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>, kits: Option<Res<GrenadeKits>>,
                    mut requests: ResMut<RingRequests>, mut hits: ResMut<RingHits>, mut tint: ResMut<super::grenade::ScreenTint>,
