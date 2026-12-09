@@ -117,8 +117,9 @@ The bullet's `<mirv>` count 3 is dead data: its mode is 0, NO_MIRV, plan §2):
 (#238) and the beam (#237), from its data: an instant ray, 90 m, 2.5 a second, 13.25-18.25
 BALLISTIC with no falloff, n1 1, n2 500 and the pass flag, no scope; railhit_s with
 light_hit_rail where it strikes, rgun_perp_s, rgun_side_s and rgun_beam in flight; on e34 the
-start's letterbox hides the HUD: add `BF_NO_SQUAD=1 BF_TRIGGER_FIRE=trigger_letterbox204,12,0.05`
-to the e34 recipes below for it, camera.md, the tester's):
+start's letterbox hides the HUD unless a `BF_TEST_GOTO` or `BF_SCRIPT` skips it (#571; before it, add
+`BF_NO_SQUAD=1 BF_TRIGGER_FIRE=trigger_letterbox204,12,0.05` to the e34 recipes below, camera.md, the
+tester's; it does nothing now):
 * The beam (§ Tracers and beams) at e34's gate 10 m out (take01's spot, `-- --test BF_MAP=e34
   BF_CHARACTER=2 BF_TEST_WEAPON="Rail RVR;Foley 356 Tact" BF_TEST_GOTO=-52.76,31.02,-52.9,31.5
   BF_TEST_GO_AT=100 BF_CAMERA_PITCH=-0.08 BF_TEST_TRIGGER=2.0-2.08`; the Foley as the second gun

@@ -836,7 +836,14 @@ m09_a, m09_b and m09_x show theirs on the letterbox-trigger's own FIRST_UPDATE, 
 opening's 103 hides, so under these hooks the show on FIRST_UPDATE is dropped (`BF_SCRIPT_LOG=1`: "the
 letterbox stays out"); the bars are never in and the HUD is up from the first frame. A show on another
 signal, and every hide, work as before; without the hooks nothing changes (frames equal main's on e34
-and m09_b). The skipped openings' other signals (their sounds, radar markers) aren't sent.
+and m09_b). `BF_SCRIPT=<the level's own opening>` keeps the show (the opening plays, and takes the bars down at its
+end). **Not sent, and not a regression** (the skipped openings' other 103s, so what they set up isn't
+there under the hooks): e34_startup's trigger_router_startup at 9 s (2 spawns, 3 timers, a sound) and
+router324 at 23 s; m05_b_intro's trigger_radar177 at 9 s; m09_a_startup's trigger_spawn850 and 299 at 0 s,
+router303 at 4 s, trigger_destroyer556 at 5 s and radar322 at 20 s; m09_b_startup's spawns 612, 657, 658
+and 659, trigger_anim466 at 0.2 s, three blood-splat routers and trigger_worldpoint522 at 12 s (a
+route-graph point); m09_x_intro's trigger_anim1023 at 8 s. A test that needs one of them sends it by hand
+(`BF_TRIGGER_FIRE`).
 
 ## In the map editor
 
@@ -870,7 +877,10 @@ names.
   script-trigger would. Then, as with `BF_TEST_GOTO`, the level's start doesn't play its scripts
   and the squad is in the world from the start. `BF_SCRIPT=off` (or `none`, `0`): no script
   plays. The hook doesn't use the script's trigger, so its once-only entry is still there: a
-  script that warps Tex onto its own plate (the V-squad's) plays again from it.
+  script that warps Tex onto its own plate (the V-squad's) plays again from it. A `BF_SCRIPT` that
+  names the level's own opening (a script one of its script-triggers plays on FIRST_UPDATE:
+  `BF_MAP=m09_a BF_SCRIPT=m09_a_startup,6`) keeps the letterbox the level's start shows (#571): the
+  opening sends only its hide, so the bars start in and the HUD is hidden until its 103.
 * `BF_SCRIPT_LOG=1`: at the start, the map's scripts, cameras and paths. Then each script's
   start (what it holds) and end (what it releases), and every event as it runs: the cuts with
   their angle, the paths, the holds, the signals sent, what isn't run. Also the letterbox, the
