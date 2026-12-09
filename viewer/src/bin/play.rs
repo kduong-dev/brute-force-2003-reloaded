@@ -407,6 +407,10 @@ pub fn load_map(game: &mut Game, map: &str) -> Option<Level> {
                 collision_check(game, &l, map);
                 std::process::exit(0);
             }
+            // a map with a hummer: the engine and door sounds its libraries lack are read from other levels' (#639)
+            if l.objects.iter().any(|o| o.kind == vehicles::HUMMER) {
+                vehicle_sound::borrow(game);
+            }
             let a = world::Arena::install(game, &l);
             a.settle_pickups(game, &mut l);
             // test hook: BF_FIND_HINTER=1 scans the map's terrain extent every half metre and
@@ -1099,7 +1103,7 @@ fn end_play(mut commands: Commands, before: Option<Res<Before>>,
                                                     Without<bevy::ecs::observer::Observer>)>,
             mut cursor: Query<&mut Window, With<PrimaryWindow>>, mut saved: ResMut<focus::Saved>,
             mut turret: ResMut<turret_control::TurretControl>, mut hidden: ResMut<hud::HudHidden>, mut ride: ResMut<vehicles::VehicleControl>,
-            mut driving: ResMut<driving::Driving>) {
+            mut driving: ResMut<driving::Driving>, mut hum: ResMut<vehicle_sound::Hum>) {
     let before = before.map(|b| b.0.clone()).unwrap_or_default();
     // (a grab saved across a lost focus belongs to this map: play_focus.rs)
     saved.0 = None;
@@ -1108,6 +1112,8 @@ fn end_play(mut commands: Commands, before: Option<Res<Before>>,
     // (so is a hummer the player is in: play_vehicles.rs; and the driven hummers' bodies, play_driving.rs)
     vehicles::leave_map(&mut ride);
     driving::leave_map(&mut driving);
+    // (and the sound of the hummers: play_vehicle_sound.rs)
+    vehicle_sound::leave_map(&mut hum);
     for (e, parent) in &all {
         let new = |e: Entity| !before.contains(&e);
         if new(e) && parent.is_none_or(|p| !new(p.parent())) {
@@ -1404,6 +1410,8 @@ fn main() {
         .add_plugins(vehicles::plugin)
         // (in the ride's schedule, which the one before makes)
         .add_plugins(driving::plugin)
+        // (the hummer's sound: in the ride's schedule too, after the view)
+        .add_plugins(vehicle_sound::plugin)
         // (its systems only with its hooks: last, so the others' schedules are as they were)
         .add_plugins(moving::plugin)
         .init_resource::<UsePanel>()
@@ -1709,6 +1717,8 @@ mod cash_display;
 mod vehicles;
 #[path = "play_driving.rs"]
 mod driving;
+#[path = "play_vehicle_sound.rs"]
+mod vehicle_sound;
 #[path = "play_moving.rs"]
 mod moving;
 use bf_viewer::arena as world;
@@ -8989,7 +8999,9 @@ struct WorldSound {
     pitch: f32,
     /// the request's kind, FUN_00179250's third argument (KIND_STEP, KIND_SPLASH, KIND_RAY, and
     /// play_weapon_voice.rs's KIND_FIRE, 0: a weapon's fire voice is played by FUN_0017c110 directly, with no
-    /// request and so no kind, #566; and
+    /// request and so no kind, #566; play_vehicle_sound.rs's KIND_NONE, 0: the hummer's knocks, which
+    /// the knock rule 0x16a7f0 plays through FUN_0017c020 at once, no request (#639; the demo's own skid
+    /// and door take it too); and
     /// play_turret_gun.rs's KIND_EFFECT, the same 5 as a splash's: the game pushes 5 for both; for
     /// BF_SOUND_LOG, where the id tells those two apart)
     kind: u8,
@@ -9826,7 +9838,10 @@ impl Shot {
 /// the sound (`projectiles`, `world_hit`; the seeds are the demo's draws), and a turret weapon's fire
 /// voice's pick, one draw a round (FUN_00076310: play_weapon_voice.rs, #566). It replaces a
 /// seed from the muzzle's place, which saturated to 0 wherever x 977 + z 131 was negative (every
-/// shot at e34's gate: one sound, one roll, one burst).
+/// shot at e34's gate: one sound, one roll, one burst). Shots draw from this one and nothing
+/// else does: the chatter keeps a copy of its own (play_chatter.rs `Lcg`) and so does the
+/// hummer's sound (play_vehicle_sound.rs `Hum::random`, a value of this type that is not the
+/// resource), so a line's roll or a squeal's pitch moves no shot's damage, effect or hit sound.
 #[derive(Resource, Default)]
 struct GameRandom(u32);
 
