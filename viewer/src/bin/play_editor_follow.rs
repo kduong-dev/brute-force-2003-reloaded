@@ -12,10 +12,13 @@
 //!    detectors in its doorway whose signal reaches its anim-triggers, so it opens as someone comes to
 //!    its new place and not at its old one; and the sound-triggers its anim-triggers send to that have no
 //!    object of their own (its opening and closing sounds, which play at their own place:
-//!    `Sound::moved_to`). One that another object's anim-triggers are reached by or send to as well (a
-//!    plate between two doors, a sound two leaves share) is theirs too, and stays where the level puts
-//!    it: each door's move would put it at its own place, so it would be wherever the last one moved
-//!    took it. A sound-trigger whose first object is the object plays where that object is
+//!    `Sound::moved_to`). What it shares with another object an anim-trigger plays is theirs too, and
+//!    stays where the level puts it (each one's move would put it at its own place, so it would be
+//!    wherever the last one moved took it): a sound that object's anim-triggers send to as well (two
+//!    leaves' sound), and a detector whose doorway holds that object's origin too (a plate between two
+//!    leaves; none in the data). A doorway's plate that also opens a door farther off goes with its
+//!    door (e10's h_f5f5e199, which reaches h_fd12266b 20.4 m away). A sound-trigger whose first object
+//!    is the object plays where that object is
 //!    (FUN_00205fb0, play_sound_triggers.rs `sound_place`), so it's told where the object is now, as a
 //!    script's move tells it (#392, `Triggers::object_moved`): m09's and m14's Shrike doors' sounds, the
 //!    tutorial gate's;
@@ -48,13 +51,16 @@ use super::*;
 
 /// How far outside a detector's volume (m, across in its frame: a plate's box grown on its x and z, a
 /// proximity detector's radius) a door's origin may lie for the detector to be the door's own
-/// (`door_own`). The demo's rule, set between the levels' data on each side of it (a survey of every
-/// level's detectors whose signal reaches one door alone): the doorway plates hold their door's origin
-/// (sdm_e34's eight, sdm_e10's four, mp8's four ...) or miss it by 2.61 m at most (m01_a's two plates 5 m
-/// in front of its hatch h_fa445160, 2.48 and 2.61 m; m09_b's h_1afe1968, 2.55 m; m14_b's sphere, 1.46 m);
-/// the next misses by 5.23 m (the tutorial's 60 x 20 m yard plate h_eefcb023, 13.8 m from its gate) and
-/// the rest by 6.6 m to 70 m: the trip plates that open a door as the squad reaches a place, which stay
-/// with that place.
+/// (`door_own`). The demo's rule, set between the levels' data on each side of it (a survey of the 67
+/// detectors in the levels whose signal reaches one door alone, each door's origin taken into the
+/// detector's frame as `doorway` takes it): 39 hold their door's origin (sdm_e34's eight plates, sdm_e10's
+/// four, mp8's four, the tutorial's 60 x 8 m yard plate h_eefcb023, whose box takes in its gate ...) and
+/// four miss it by 2.37 m at most (m01_a's two plates 5 m in front of its hatch h_fa445160, 2.21 and
+/// 2.37 m; m14_b's sphere, 1.46 m; m09_c's h_08b49656, 0.61 m); the next miss by 3.8 m (m09_a's
+/// h_ed74a433, 6.1 m from h_1081d479, with nine targets) and 4.61 m (m09_b's h_1afe1968, 6.6 m from
+/// h_028fb555, three targets), and the rest by 6.2 m to 81 m: the trip plates that open a door as the
+/// squad reaches a place, which stay with that place. (#624's first survey turned each plate's frame
+/// the wrong way and gave other numbers: the review's second round.)
 pub(super) const DOORWAY: f32 = 3.0;
 
 /// What follows a level object the selection moves (see the module notes): the level (where each of
@@ -86,7 +92,9 @@ impl Follow<'_> {
         // its triggers: those bound to it told where it is, a door's own moved with it
         if let Some(tr) = self.triggers.as_mut() {
             tr.object_moved(o.name, by.transform_point3(o.transform.w_axis.truncate()));
-            let own = door_own(&level.triggers, o.name, o.transform.w_axis.truncate());
+            // (an object's origin in the level, by name: the first of that name, as a trigger's name finds it)
+            let origin = |name: u32| level.objects.iter().find(|p| p.name == name).map(|p| p.transform.w_axis.truncate());
+            let own = door_own(&level.triggers, o.name, o.transform.w_axis.truncate(), origin);
             for &(name, m) in &own {
                 tr.moved_with(name, by * m);
             }
@@ -138,25 +146,32 @@ impl Follow<'_> {
 /// object of their own (they play at their own place: a door's opening and closing sounds, 42 in the
 /// data, none farther than 6 m from its door), and the plate and proximity detectors whose signal
 /// reaches one of its anim-triggers (through routers, as the level's doorway plates reach theirs) and
-/// whose volume, grown `DOORWAY` across, holds its origin (`doorway`). Not one that another object's
-/// anim-triggers send to or are reached by too (#624's review): it's that object's as well, and the
-/// last of them moved would take it (`Triggers::moved_with` puts it where it's told), so it stays where
-/// the level puts it. None for an object no anim-trigger plays. The demo's rule for the map editor
+/// whose volume, grown `DOORWAY` across, holds its origin (`doorway`). Not what it shares with another
+/// object an anim-trigger plays (#624's review), which would be wherever the last of the two moved took
+/// it (`Triggers::moved_with` puts it where it's told), so it stays where the level puts it: a sound
+/// that object's anim-triggers send to as well, and a detector that reaches them too and whose doorway
+/// holds that object's origin (`origin`: where the level puts an object, by name) as well as this
+/// door's, as a plate between two leaves would. A detector in this door's doorway that also opens a
+/// door farther off is this door's (the second round of the review: e10's plate h_f5f5e199 holds
+/// h_fa29ecfd's origin and reaches h_fd12266b's anim-trigger through a router, 20.4 m away; the first
+/// round left it behind). None for an object no anim-trigger plays. The demo's rule for the map editor
 /// (#624): the game moves no door.
-pub(super) fn door_own(triggers: &[Trigger], door: u32, at: Vec3) -> Vec<(u32, Mat4)> {
+pub(super) fn door_own(triggers: &[Trigger], door: u32, at: Vec3, origin: impl Fn(u32) -> Option<Vec3>) -> Vec<(u32, Mat4)> {
     let anims: HashSet<u32> = triggers.iter().filter(|t| matches!(t.class, Class::Anim) && t.objects.first() == Some(&door)).map(|t| t.name).collect();
     if anims.is_empty() {
         return vec![];
     }
-    // (the anim-triggers that play another object: what they share with this door's stays)
-    let others: HashSet<u32> =
-        triggers.iter().filter(|t| matches!(t.class, Class::Anim) && t.objects.first().is_some_and(|&o| o != door)).map(|t| t.name).collect();
-    let shared = |sound: u32| triggers.iter().any(|t| others.contains(&t.name) && t.targets.contains(&sound));
     // (a name's first trigger, as `Triggers::by_name` keeps it)
     let mut by_name: HashMap<u32, &Trigger> = HashMap::new();
     for t in triggers {
         by_name.entry(t.name).or_insert(t);
     }
+    // (the anim-triggers that play another object, with that object: what they share with this door's stays)
+    let others: HashMap<u32, u32> = by_name.values()
+        .filter(|t| matches!(t.class, Class::Anim))
+        .filter_map(|t| t.objects.first().filter(|&&o| o != door).map(|&o| (t.name, o)))
+        .collect();
+    let shared = |sound: u32| triggers.iter().any(|t| others.contains_key(&t.name) && t.targets.contains(&sound));
     let mut own: Vec<(u32, Mat4)> = vec![];
     let mut add = |name: u32, m: Mat4| {
         if !own.iter().any(|x| x.0 == name) {
@@ -174,29 +189,32 @@ pub(super) fn door_own(triggers: &[Trigger], door: u32, at: Vec3) -> Vec<(u32, M
     }
     for d in triggers {
         let (Class::Detector { volume, .. }, Some(m)) = (&d.class, d.transform) else { continue };
-        if doorway(*volume, m, at) && reaches(d, &anims, &by_name) && !reaches(d, &others, &by_name) {
+        if !doorway(*volume, m, at) {
+            continue;
+        }
+        let reached = reached(d, &by_name);
+        // (another object it opens whose origin its doorway holds too: theirs as much as this door's)
+        let theirs_too = || reached.iter().filter_map(|n| others.get(n)).filter_map(|&o| origin(o)).any(|p| doorway(*volume, m, p));
+        if reached.iter().any(|n| anims.contains(n)) && !theirs_too() {
             add(d.name, m);
         }
     }
     own
 }
 
-/// Whether detector `d`'s signal reaches one of `anims` (anim-triggers, by name): one of its targets,
-/// or a router's that it reaches.
-fn reaches(d: &Trigger, anims: &HashSet<u32>, by_name: &HashMap<u32, &Trigger>) -> bool {
+/// The triggers detector `d`'s signal reaches, by name: its targets, and the targets of each router
+/// it reaches (`by_name`: a name's first trigger).
+fn reached(d: &Trigger, by_name: &HashMap<u32, &Trigger>) -> HashSet<u32> {
     let mut seen: HashSet<u32> = HashSet::new();
     let mut next: Vec<u32> = d.targets.clone();
     while let Some(n) = next.pop() {
-        if anims.contains(&n) {
-            return true;
-        }
         if seen.insert(n) {
             if let Some(r) = by_name.get(&n).filter(|r| matches!(r.class, Class::Router { .. })) {
                 next.extend(&r.targets);
             }
         }
     }
-    false
+    seen
 }
 
 /// Whether a detector's volume `volume` at `m`, grown `DOORWAY` across, holds `at` seen from above: a
@@ -249,23 +267,33 @@ mod tests {
     /// #624: a door's own triggers are its anim-trigger's sounds with no object, and the plates in its
     /// doorway that reach its anim-trigger through routers; a plate that reaches it from farther than
     /// DOORWAY, one in its doorway that reaches another door, a sound with an object of its own and
-    /// another door's sound aren't, nor (the review) a plate in its doorway or a sound with no object
-    /// that it shares with another door.
+    /// another door's sound aren't, nor (the review) a sound with no object that it shares with another
+    /// door or a plate it shares with another door in the same doorway (a second leaf beside it). A plate
+    /// in its doorway that also opens a door 20 m off is its own, as e10's h_f5f5e199 (the review's
+    /// second round), and so is one that also opens an object the level doesn't place.
     #[test]
     fn a_doors_own_triggers() {
         let door = 0xd00d;
+        let router = |name: u32, targets: &[u32]| trigger(name, Class::Router { filters: false, out_signal: -1 }, targets, &[], None);
         let triggers = vec![
             trigger(1, Class::Anim, &[10, 11, 12, 14], &[door], None),
-            trigger(2, Class::Router { filters: false, out_signal: -1 }, &[1], &[], None),
+            router(2, &[1]),
             trigger(10, sound(), &[], &[], Some(Vec3::new(1.0, 2.0, 0.0))),
             trigger(11, sound(), &[], &[door], Some(Vec3::new(1.0, 2.0, 0.0))),
             // (another door's anim-trigger and sound, and a sound the two share)
             trigger(3, Class::Anim, &[13, 14], &[0xbeef], None),
             trigger(13, sound(), &[], &[], Some(Vec3::ZERO)),
             trigger(14, sound(), &[], &[], Some(Vec3::new(1.0, 2.0, 0.0))),
-            // (a plate in the doorway that opens both, through a router to each)
-            trigger(4, Class::Router { filters: false, out_signal: -1 }, &[1, 3], &[], None),
+            // (a plate in the doorway that opens both, through a router to each: the other leaf is 1 m off)
+            router(4, &[1, 3]),
             trigger(24, plate(Vec3::new(2.0, 2.0, 2.0)), &[4], &[], Some(Vec3::ZERO)),
+            // (e10's shape: a plate in the doorway that opens this door and, through a router, a door 20 m
+            // off; one that opens this door and an object the level doesn't place)
+            trigger(5, Class::Anim, &[], &[0xfa2], None),
+            router(6, &[5]),
+            trigger(25, plate(Vec3::new(2.0, 2.0, 3.0)), &[1, 6], &[], Some(Vec3::new(0.0, 1.3, 0.5))),
+            trigger(7, Class::Anim, &[], &[0xcafe], None),
+            trigger(26, plate(Vec3::new(2.0, 2.0, 2.0)), &[1, 7], &[], Some(Vec3::ZERO)),
             // the doorway's plate, through the router; one 2 m outside its door's box, straight to it
             trigger(20, plate(Vec3::new(4.0, 2.0, 2.0)), &[2], &[], Some(Vec3::new(0.5, -2.0, 0.3))),
             trigger(21, plate(Vec3::new(2.0, 2.0, 2.0)), &[1], &[], Some(Vec3::new(0.0, -2.0, 4.0))),
@@ -273,8 +301,18 @@ mod tests {
             trigger(22, plate(Vec3::new(2.0, 2.0, 2.0)), &[2], &[], Some(Vec3::new(0.0, 0.0, 10.0))),
             trigger(23, plate(Vec3::new(2.0, 2.0, 2.0)), &[3], &[], Some(Vec3::ZERO)),
         ];
-        let own: Vec<u32> = door_own(&triggers, door, Vec3::new(0.0, 1.0, 0.0)).into_iter().map(|(n, _)| n).collect();
-        assert_eq!(own, vec![10, 20, 21]);
+        let origin = |name: u32| match name {
+            0xd00d => Some(Vec3::new(0.0, 1.0, 0.0)),
+            0xbeef => Some(Vec3::new(1.0, 1.0, 0.0)),
+            0xfa2 => Some(Vec3::new(17.0, 3.0, -11.0)),
+            _ => None,
+        };
+        let own: Vec<u32> = door_own(&triggers, door, Vec3::new(0.0, 1.0, 0.0), origin).into_iter().map(|(n, _)| n).collect();
+        assert_eq!(own, vec![10, 25, 26, 20, 21]);
+        // (the other leaf 20 m off: the plate they share is this door's again)
+        let far = |name: u32| if name == 0xbeef { Some(Vec3::new(20.0, 1.0, 0.0)) } else { origin(name) };
+        let own: Vec<u32> = door_own(&triggers, door, Vec3::new(0.0, 1.0, 0.0), far).into_iter().map(|(n, _)| n).collect();
+        assert_eq!(own, vec![10, 24, 25, 26, 20, 21]);
         // (a sphere: by its radius across, whatever the height)
         let triggers = vec![
             trigger(1, Class::Anim, &[], &[door], None),
@@ -283,9 +321,9 @@ mod tests {
             trigger(31, Class::Detector { volume: Volume::Sphere(5.0), filter: Filter::default(), keep_when_disabled: false, phantom: 0, damage: None },
                     &[1], &[], Some(Vec3::new(8.1, 0.0, 0.0))),
         ];
-        assert_eq!(door_own(&triggers, door, Vec3::ZERO).into_iter().map(|(n, _)| n).collect::<Vec<_>>(), vec![30]);
+        assert_eq!(door_own(&triggers, door, Vec3::ZERO, origin).into_iter().map(|(n, _)| n).collect::<Vec<_>>(), vec![30]);
         // (an object no anim-trigger plays has none)
-        assert!(door_own(&triggers, 0xbeef, Vec3::ZERO).is_empty());
+        assert!(door_own(&triggers, 0xbeef, Vec3::ZERO, origin).is_empty());
     }
 
     /// #624: what follows a move goes by the object's turn and place, not its scale.
