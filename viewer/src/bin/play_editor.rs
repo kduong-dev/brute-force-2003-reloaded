@@ -143,7 +143,12 @@ pub fn open_from_menu(commands: &mut Commands, mode: &mut NextState<EditorMode>)
 /// session opened from EDITOR (`FromMenu`) ends: its test map state goes (unless the command line
 /// made this a test session, `--test` / `--edit`, which keeps its own), so CAMPAIGN and the modes
 /// play as they do without it.
-fn leave_for_menu(mut commands: Commands, mode: Res<State<EditorMode>>, mut next: ResMut<NextState<EditorMode>>, from_menu: Option<Res<FromMenu>>) {
+fn leave_for_menu(mut commands: Commands, mode: Res<State<EditorMode>>, mut next: ResMut<NextState<EditorMode>>, from_menu: Option<Res<FromMenu>>,
+                  test: Option<Res<TestMap>>, mut console: ResMut<super::mission::Console>) {
+    if test.is_some() {
+        // a level-over's banner (play_mission.rs `editor_flow`, #616) doesn't show over the front end
+        console.clear();
+    }
     if *mode.get() != EditorMode::Play {
         next.set(EditorMode::Play);
     }
