@@ -1014,6 +1014,10 @@ fn player_at(start: usize, at: Vec3, yaw: f32) -> Player {
     p.fall_from = feet;
     p.yaw = yaw;
     p.cam_yaw = yaw;
+    // (BF_CAMERA_PITCH's pitch, as at the map's start, `player_at_start`: #191's review, #187)
+    if let Some(v) = std::env::var("BF_CAMERA_PITCH").ok().and_then(|s| s.parse::<f32>().ok()) {
+        p.cam_pitch = v.clamp(-camera::PITCH_LIMIT, camera::PITCH_LIMIT);
+    }
     // (the follow camera starts on them, cut there: `camera::Rig`'s first frame)
     p
 }
@@ -1468,6 +1472,8 @@ mod editor;
 mod editor_screen;
 #[path = "play_invincible.rs"]
 mod invincible;
+#[path = "play_editor_select.rs"]
+mod editor_select;
 #[path = "play_thumbs.rs"]
 mod thumbs;
 #[path = "play_npc_ghost.rs"]

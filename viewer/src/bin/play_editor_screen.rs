@@ -8,7 +8,7 @@
 //! pixel, so the small fonts draw texel for texel), not in the game's 640 x 480 units.
 //!
 //!  - **The toolbar** across the top: the tool registry's tools (play_editor.rs `TOOLS`: Scenery,
-//!    Objects, NPCs, Squad, Sky, Music, Level, Gallery), then Invincible (F6, #618), Play (F5) and Help
+//!    Objects, NPCs, Squad, Sky, Music, Level, Gallery, Select), then Invincible (F6, #618), Play (F5) and Help
 //!    at the right. A click opens a tool as its key does (the open one again closes it), the open one is
 //!    marked; Invincible is the squad's invincibility switch (play_invincible.rs), lit while it's on,
 //!    and is left off the bar when the window is too narrow to keep the summary's room (`layout`: F6
@@ -47,7 +47,9 @@
 //!    category and its detail (#521).
 //!  - **The seam** (`ToolLists`): each tool publishes its rows, its pick, its buttons and a note while
 //!    it's open in edit mode, and takes the screen's requests (a row asked for, `Ask`; a button pressed)
-//!    at the top of its system, so the screen drives the tools themselves, not copies of them. Every
+//!    at the top of its system, so the screen drives the tools themselves, not copies of them; what no
+//!    tool took is dropped at the end of the screen's frame, but the selection's, which takes its own
+//!    after `Update` (`ToolLists::drop_untaken`, #187). Every
 //!    key stays a shortcut: the tools read theirs as before, but for the list's Up / Down and Page Up /
 //!    Down, which in edit mode move the pick in the browser's order (folded categories open as the
 //!    pick comes into them) and are taken from the tools.
@@ -81,7 +83,7 @@
 //!
 //! Test hooks (play_testtools.rs `read_hooks`, timed as the tools' are; edit mode only), each as the
 //! click it stands for, sounds and all: BF_EDITOR_TOOL=<s>,<tool> (a click on that tool's entry if it
-//! isn't open: `scenery`, `objects`, `npcs`, `squad`, `sky`, `music`, `level`, `gallery`; `none`: on
+//! isn't open: `scenery`, `objects`, `npcs`, `squad`, `sky`, `music`, `level`, `gallery`, `select`; `none`: on
 //! the open one's, which closes it), BF_EDITOR_SEARCH=<s>,<text> (the search box's text, no keys
 //! needed), BF_EDITOR_ROW=<s>,<n> (a click on the n-th row of the filtered list from 0, once the list
 //! is in: a list still coming in, `ToolList::partial`, is waited for), BF_EDITOR_OPTION=<s>,<n> (the
@@ -171,6 +173,9 @@ pub(super) struct ToolList {
     /// the rows are still coming in (the sky's and the music's lists grow as the levels' skies and
     /// banks are listed): a row a hook asks for waits for the rest (BF_EDITOR_ROW)
     pub(super) partial: bool,
+    /// the tool reads the list's keys itself (Up / Down, Page Up / Down): the screen leaves them to
+    /// it (the selection's, #187, whose arrows move the thing selected)
+    pub(super) own_keys: bool,
     /// the row asked for, and the button pressed: the tool takes them (`take`)
     want: Option<Ask>,
     press: Option<usize>,
@@ -191,9 +196,25 @@ impl ToolList {
         }
     }
 
+    /// Publishes `rows` as list `source` whatever it was: a list whose rows change in place (the map
+    /// editor's selection's, #187: a thing moved, deleted or put back). The view keeps its search,
+    /// folds and scroll (`View::refresh`).
+    pub(super) fn rows_anew(&mut self, source: &str, rows: Vec<ListRow>) {
+        self.rows = rows;
+        self.source = source.to_string();
+        self.stamp = STAMPS.fetch_add(1, Ordering::Relaxed);
+    }
+
     /// The screen's requests, taken: the row asked for and the button pressed.
     pub(super) fn take(&mut self) -> (Option<Ask>, Option<usize>) {
         (self.want.take(), self.press.take())
+    }
+
+    /// The screen's requests set as a click on row `want` or a press of button `press` sets them, for
+    /// the tests (play_editor_select.rs `a_press_reaches_the_selection`).
+    #[cfg(test)]
+    pub(super) fn ask(&mut self, want: Option<Ask>, press: Option<usize>) {
+        (self.want, self.press) = (want, press);
     }
 
     /// The tool's options and note this frame.
@@ -216,6 +237,18 @@ impl ToolLists {
     pub(super) fn of(&mut self, panel: Panel) -> &mut ToolList {
         self.0.entry(panel).or_default()
     }
+
+    /// The requests no tool took this frame dropped, at the end of the screen's frame (`screen_view`; a
+    /// tool that couldn't take them): all but the selection's (#187), which takes its own later in the
+    /// frame, after `Update` (play_editor_select.rs `SelectUpdate`, `panel_ops`). Dropped here too, its
+    /// row clicks and button presses never reached it (#187's tester).
+    pub(super) fn drop_untaken(&mut self) {
+        for (panel, list) in self.0.iter_mut() {
+            if *panel != Panel::Select {
+                (list.want, list.press) = (None, None);
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -232,6 +265,9 @@ const PAD: f32 = 8.0;
 /// entry's word (the demo's).
 const TOOLBAR_H: f32 = 30.0;
 const ENTRY_PAD: f32 = 10.0;
+/// The least room each side of an entry's word (px), where the window is too narrow for ENTRY_PAD
+/// (the 640 px minimum with the registry's nine tools: 8 px; the demo's).
+const MIN_ENTRY_PAD: f32 = 4.0;
 /// The room the toolbar's middle keeps (px) before the Invincible button is left off the bar (#618):
 /// the placed-things summary "0 placed: 0 scenery, 0 objects, 0 NPCs" is 250 px in BODY12, and the
 /// tip of an entry wants about as much (the demo's).
@@ -275,8 +311,8 @@ const NOTE_LINES: usize = 3;
 const BUTTONS_A_ROW: usize = 2;
 const BUTTON_H: f32 = 20.0;
 const GAP: f32 = 4.0;
-/// The most option buttons a tool has (the squad's five; room for more).
-const MAX_BUTTONS: usize = 8;
+/// The most option buttons a tool has (the selection's twelve, #187).
+const MAX_BUTTONS: usize = 12;
 /// The scroll bar's width (px; the demo's: the game's listboxes have only arrows).
 const BAR_W: f32 = 6.0;
 /// The shortest the scroll bar's thumb gets (px; the demo's).
@@ -521,15 +557,19 @@ fn button_cells(wide: &[bool]) -> (Vec<(usize, usize, usize)>, usize) {
 }
 
 /// The screen's layout (see Layout). The tools' entries go left to right from the margin, each its
-/// word in BODY12 and ENTRY_PAD a side; Invincible, Play and Help end at the right margin. Invincible
+/// word in BODY12 and `pad` a side (ENTRY_PAD, less where the bar without Invincible wouldn't fit the
+/// window: down to MIN_ENTRY_PAD, so the 640 px minimum shows every tool with the registry's nine,
+/// #187's select tool included); Invincible, Play and Help end at the right margin. Invincible
 /// is left off (a zero-width box at the right margin, which nothing hits or draws) when the middle
-/// would be under `MIDDLE_MIN` with it: 741 px is where the three first meet the tools at 10 px of
-/// padding (#618's review: at the 640 px minimum its box covered Level and Gallery), and the summary
-/// wants room too. `wide`: the open tool's option buttons, whether each takes a whole row (`wide`).
+/// would be under `MIDDLE_MIN` with it: with the three at the right the tools' bar needs over 740 px
+/// at 10 px of padding (#618's review: at the 640 px minimum its box covered Level and Gallery), and
+/// the summary wants room too. `wide`: the open tool's option buttons, whether each takes a whole row (`wide`).
 fn layout(window: Vec2, shown: Shown, wide: &[bool]) -> Layout {
     let font = &fonts::BODY12;
     let all = entries();
-    let width = |e: Entry| font.measure(&entry_word(e)) + 2.0 * ENTRY_PAD;
+    let others: Vec<f32> = all.iter().filter(|e| **e != Entry::Invincible).map(|e| font.measure(&entry_word(*e))).collect();
+    let pad = ((window.x - 2.0 * MARGIN - others.iter().sum::<f32>()) / (2.0 * others.len() as f32)).clamp(MIN_ENTRY_PAD, ENTRY_PAD).floor();
+    let width = |e: Entry| font.measure(&entry_word(e)) + 2.0 * pad;
     let mut boxes = vec![];
     let mut x = MARGIN;
     for e in all.iter().filter(|e| matches!(e, Entry::Tool(_))) {
@@ -539,7 +579,7 @@ fn layout(window: Vec2, shown: Shown, wide: &[bool]) -> Layout {
     let tools_end = x;
     let right: Vec<Entry> = all.iter().copied().filter(|e| !matches!(e, Entry::Tool(_))).collect();
     let all_width = right.iter().map(|e| width(*e)).sum::<f32>();
-    let room = window.x - MARGIN - all_width - ENTRY_PAD - (tools_end + ENTRY_PAD);
+    let room = window.x - MARGIN - all_width - pad - (tools_end + pad);
     let width = |e: Entry| if e == Entry::Invincible && room < MIDDLE_MIN { 0.0 } else { width(e) };
     let mut x = window.x - MARGIN - right.iter().map(|e| width(*e)).sum::<f32>();
     let play_at = x;
@@ -547,7 +587,7 @@ fn layout(window: Vec2, shown: Shown, wide: &[bool]) -> Layout {
         boxes.push(rect(x, 0.0, width(e), TOOLBAR_H));
         x += width(e);
     }
-    let middle = Rect::new(tools_end + ENTRY_PAD, 0.0, (play_at - ENTRY_PAD).max(tools_end + ENTRY_PAD), TOOLBAR_H);
+    let middle = Rect::new(tools_end + pad, 0.0, (play_at - pad).max(tools_end + pad), TOOLBAR_H);
     let status = rect(0.0, window.y - STATUS_H, window.x, STATUS_H);
     let browser = (shown != Shown::Nothing).then(|| {
         let (x, top, bottom) = (MARGIN, UNDER_TOOLBAR, status.min.y - MARGIN);
@@ -932,6 +972,14 @@ fn cut(text: &str, record: &Record, width: f32) -> String {
     format!("{}...", out.trim_end())
 }
 
+/// A line of a tool panel's notes cut to the panel's width (BODY10 in the browser's body, as
+/// `wrap` lays the notes out) with "..." where it's cut: a tool whose notes are one line each (the
+/// selection's, play_editor_select.rs) keeps each to its line, so a long name doesn't push the
+/// last of the NOTE_LINES out.
+pub(super) fn note_line(text: &str) -> String {
+    fit(text, &fonts::BODY10, BROWSER_W - 2.0 * PAD)
+}
+
 /// `text`'s lines wrapped at their spaces to `width` px in `record`, at most `most` of them: a word
 /// wider than the width is cut (`fit`), and a last line with more after it ends in "..." (`cut`).
 fn wrap(text: &str, record: &Record, width: f32, most: usize) -> Vec<String> {
@@ -1232,7 +1280,7 @@ fn screen_input(mut screen: ResMut<EditorScreen>, mut lists: ResMut<ToolLists>, 
             }
             None => {
                 if let Some(at) = hook_click {
-                    println!("test tools: BF_EDITOR_CLICK at {at}: not on the screen (a click in the world is BF_TEST_PLACE's)");
+                    println!("test tools: BF_EDITOR_CLICK at {at}: not on the screen (a click in the world is BF_TEST_PLACE's, or BF_EDITOR_EDIT's select,pointer)");
                 }
             }
         }
@@ -1297,7 +1345,7 @@ fn screen_input(mut screen: ResMut<EditorScreen>, mut lists: ResMut<ToolLists>, 
                         None => println!("test tools: BF_EDITOR_TOOL={name}: open already"),
                     }
                 }
-                None => println!("test tools: BF_EDITOR_TOOL: no tool {name} (scenery, objects, npcs, squad, sky, music, level, gallery, none)"),
+                None => println!("test tools: BF_EDITOR_TOOL: no tool {name} (scenery, objects, npcs, squad, sky, music, level, gallery, select, none)"),
             },
             Hook::EditorSearch(text) => match tools.panel {
                 Panel::None => println!("test tools: BF_EDITOR_SEARCH: no tool open"),
@@ -1389,7 +1437,7 @@ fn screen_input(mut screen: ResMut<EditorScreen>, mut lists: ResMut<ToolLists>, 
     if tools.panel != Panel::None && !typing.0 {
         let p = tools.panel;
         let slots = screen.layout.browser.as_ref().map_or(1, |b| b.slots);
-        let has = lists.0.get(&p).is_some_and(|l| !l.rows.is_empty());
+        let has = lists.0.get(&p).is_some_and(|l| !l.rows.is_empty() && !l.own_keys);
         if input.keys.clear_just_pressed(KeyCode::Slash) {
             typing.0 = true;
         }
@@ -1877,7 +1925,15 @@ fn play(commands: &mut Commands, s: &mut Sounds, id: u32, t: f32) {
     }
 }
 
-/// The status bar's hints for the open tool: its mouse and keys (the demo's words).
+/// The room the status bar's right part has (a message, else the open tool's `hints`) in a window
+/// `width` px wide (px): from past the pointer's place to the right margin. Longer is cut (`fit`).
+fn status_room(width: f32) -> f32 {
+    width - (width / 3.0 * 2.0 - 80.0) - MARGIN
+}
+
+/// The status bar's hints for the open tool: its mouse and keys (the demo's words; as many as fit,
+/// `status_room`: with none open the wheel's speed is the help's to say, with the selection's the
+/// click and the undo, which its panel's notes and buttons show).
 fn hints(panel: Panel) -> &'static str {
     match panel {
         Panel::Scenery | Panel::Objects => "click: place   wheel: turn   Shift+wheel: distance   Esc: close",
@@ -1887,7 +1943,8 @@ fn hints(panel: Panel) -> &'static str {
         Panel::Music => "a row: play it   Left / Right: banks   Esc: close",
         Panel::Levels => "a row, then its button: load it   Esc: close",
         Panel::Gallery => "a row: that page   Esc: close",
-        Panel::None => "right button: look   WASD: fly   wheel: speed   F5: play   H: help",
+        Panel::Select => "drag: move (Shift: up / down)   R: turn   Del: delete   Esc: close",
+        Panel::None => "click: select   right button: look   WASD: fly   F5: play   H: help",
     }
 }
 
@@ -2023,7 +2080,7 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
         place(&mut ui.nodes, n.entry_bands[k], band.map(|_| r));
         fill(&mut ui.fills, n.entry_bands[k], band.unwrap_or(Color::NONE));
         let colour = if open || hovered { rgba(BRIGHT) } else { rgba(TEXT) };
-        write(&mut ui.texts, n.entry_words[k], &entry_word(*e), r.min.x + ENTRY_PAD, (TOOLBAR_H - ROW_H) * 0.5, colour, Across::Left);
+        write(&mut ui.texts, n.entry_words[k], &entry_word(*e), r.min.x + (r.width() - fonts::BODY12.measure(&entry_word(*e))) * 0.5, (TOOLBAR_H - ROW_H) * 0.5, colour, Across::Left);
         if hovered {
             tip = Some((*e, entry_tip(*e)));
         }
@@ -2272,7 +2329,7 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
         Some((m, _)) => (m.clone(), rgba(BRIGHT)),
         None => (hints(panel).to_string(), rgba(GREY)),
     };
-    write(&mut ui.texts, n.status[2], &fit(&right, &fonts::BODY12, size.x - (third * 2.0 - 80.0) - MARGIN), size.x - MARGIN, y, colour, Across::Right);
+    write(&mut ui.texts, n.status[2], &fit(&right, &fonts::BODY12, status_room(size.x)), size.x - MARGIN, y, colour, Across::Right);
     // the pictures of the lines past the window, asked for after the shown ones' (#521): a page more
     if let (Some(v), Shown::Tool) = (view, shown) {
         let ahead = if grid_on { COLUMNS * 4 } else { slots };
@@ -2311,10 +2368,8 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
     }).filter(|r| r.width() > 0.0 && r.height() > 0.0);
     screen.layout = l;
     screen.shown = lines_shown;
-    // the requests not taken this frame are dropped (a tool that couldn't take them)
-    for list in lists.0.values_mut() {
-        (list.want, list.press) = (None, None);
-    }
+    // the requests not taken this frame are dropped (a tool that couldn't take them), but the selection's
+    lists.drop_untaken();
     // each sound once a frame
     let t = player.sim_time;
     let mut played: Vec<u32> = vec![];
@@ -2352,14 +2407,14 @@ mod tests {
                 assert!(p[0].max.x <= p[1].min.x + 1e-3, "{w}: {:?} overlaps {:?}", p[0], p[1]);
             }
             assert!(shown.last().is_some_and(|r| (r.max.x - (w - MARGIN)).abs() < 1e-3), "{w}: Help ends at the right margin");
-            assert!(l.middle.width() >= if l.entries[8].width() > 0.0 { MIDDLE_MIN } else { 0.0 }, "{w}: {:?}", l.middle);
+            assert!(l.middle.width() >= if l.entries[super::super::editor::TOOLS.len()].width() > 0.0 { MIDDLE_MIN } else { 0.0 }, "{w}: {:?}", l.middle);
             // (every box's middle is hit by its own entry)
             for (k, r) in l.entries.iter().enumerate().filter(|(_, r)| r.width() > 0.0) {
                 assert_eq!(hit((r.min + r.max) * 0.5, &l), Some(Hit::Entry(k)), "{w}: entry {k}");
             }
         }
-        assert_eq!(layout(Vec2::new(640.0, 480.0), Shown::Nothing, &[]).entries[8].width(), 0.0, "off the bar at 640");
-        assert!(layout(Vec2::new(1280.0, 720.0), Shown::Nothing, &[]).entries[8].width() > 0.0, "on it at 1280");
+        assert_eq!(layout(Vec2::new(640.0, 480.0), Shown::Nothing, &[]).entries[super::super::editor::TOOLS.len()].width(), 0.0, "off the bar at 640");
+        assert!(layout(Vec2::new(1280.0, 720.0), Shown::Nothing, &[]).entries[super::super::editor::TOOLS.len()].width() > 0.0, "on it at 1280");
     }
 
     /// The toolbar's entries sit side by side from the margin (the tools) and against the right margin
@@ -2367,13 +2422,14 @@ mod tests {
     #[test]
     fn the_hit_boxes() {
         let l = layout(Vec2::new(1280.0, 720.0), Shown::Tool, &[false; 3]);
-        assert_eq!(l.entries.len(), super::super::editor::TOOLS.len() + 3);
+        let n = super::super::editor::TOOLS.len();
+        assert_eq!(l.entries.len(), n + 3);
         // (each tool's box starts where the last ended, at the toolbar's top)
-        for w in l.entries[..8].windows(2) {
+        for w in l.entries[..n].windows(2) {
             assert_eq!(w[0].max.x, w[1].min.x);
         }
         assert_eq!(l.entries[0].min, Vec2::new(MARGIN, 0.0));
-        assert!((l.entries[10].max.x - (1280.0 - MARGIN)).abs() < 1e-3, "Help ends at the right margin");
+        assert!((l.entries[n + 2].max.x - (1280.0 - MARGIN)).abs() < 1e-3, "Help ends at the right margin");
         let mid = |r: Rect| (r.min + r.max) * 0.5;
         for (k, r) in l.entries.iter().enumerate() {
             assert_eq!(hit(mid(*r), &l), Some(Hit::Entry(k)));
@@ -2411,7 +2467,7 @@ mod tests {
         assert_eq!(hit(Vec2::new(800.0, 600.0), &gallery), None);
         assert_eq!(hit(mid(b.list), &gallery), Some(Hit::Slot(((mid(b.list).y - b.list.min.y) / ROW_H) as usize)));
         // the toolbar's middle: between the tools and Play
-        assert!(l.middle.min.x > l.entries[7].max.x && l.middle.max.x < l.entries[8].min.x && l.middle.width() > 400.0, "{:?}", l.middle);
+        assert!(l.middle.min.x > l.entries[n - 1].max.x && l.middle.max.x < l.entries[n].min.x && l.middle.width() > 400.0, "{:?}", l.middle);
         // the help: no search box, no buttons, more rows
         let help = layout(Vec2::new(1280.0, 720.0), Shown::Help, &[]);
         let h = help.browser.as_ref().expect("help");
@@ -2684,6 +2740,16 @@ mod tests {
         assert!(cut.ends_with("...") && r.measure(&cut) <= 150.0, "{cut}");
     }
 
+    /// Each tool's hints, and those with none open, fit the status bar at 1280 x 720 whole (#187's
+    /// first ones were cut).
+    #[test]
+    fn the_hints_fit() {
+        let room = status_room(1280.0);
+        let long: Vec<(Panel, f32)> = super::super::editor::TOOLS.iter().map(|t| t.panel).chain([Panel::None])
+            .map(|p| (p, fonts::BODY12.measure(hints(p)))).filter(|(_, w)| *w > room).collect();
+        assert!(long.is_empty(), "{long:?} px, of {room}");
+    }
+
     /// The tools the hook names: a registry tool's name, any case, a plural's s optional; none closes.
     #[test]
     fn tools_by_name() {
@@ -2694,6 +2760,7 @@ mod tests {
         assert_eq!(tool_named("NPCs"), Some(Panel::Npcs));
         assert_eq!(tool_named("levels"), Some(Panel::Levels));
         assert_eq!(tool_named("gallery"), Some(Panel::Gallery));
+        assert_eq!(tool_named("Select"), Some(Panel::Select));
         assert_eq!(tool_named("none"), Some(Panel::None));
         assert_eq!(tool_named("lights"), None);
     }
@@ -2719,6 +2786,12 @@ mod tests {
         });
         assert_eq!(made, 2);
         assert!(list.stamp != first);
+        // (a list whose rows change in place is published each time it's given: #187's)
+        let second = list.stamp;
+        list.rows_anew("select", vec![row("e", "")]);
+        let third = list.stamp;
+        list.rows_anew("select", vec![row("e", "")]);
+        assert!(third != second && list.stamp != third && list.rows.len() == 1);
     }
 
     /// The key gate: while the search box has the keyboard, the frame's readers see no key (WASD, a

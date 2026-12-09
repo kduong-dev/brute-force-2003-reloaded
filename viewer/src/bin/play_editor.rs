@@ -30,8 +30,9 @@
 //!    `open_tools` opens and closes them, in both modes, and the edit mode's help lists them. One key
 //!    changes with the mode: P is the scenery tool's in edit mode only, and in play it is the
 //!    first-person view's (play_first_person.rs, #268), the scenery tool's key there `\` (`SCENERY_PLAY_KEY`).
-//!    A later tool (#186 liquids, #189 lights,
-//!    #187's selection, #194, #195) adds an entry and its `Panel`.
+//!    V (edit mode's only) is the selection's (play_editor_select.rs, #187: click a thing to move,
+//!    turn, copy or delete it, undo and redo). A later tool (#186 liquids, #189 lights, #194, #195)
+//!    adds an entry and its `Panel`.
 //!  - **The placed things** (`Placements`, the one list that owns them): what the tools have put
 //!    on the map, each with its number, what it is (enough to make it again: #188's file, #187's
 //!    undo), where it was put and turned, and its root in the world (`PlacedId` on it) or, for an
@@ -180,7 +181,10 @@ pub(super) struct Tool {
 /// test tools' (#111, #116, #185, #302, #397), none of them the game's controls. A new tool adds its
 /// entry here and its `Panel`. The gallery of unused pictures (`[`, #397) isn't an editing tool, but
 /// it's a menu on the same panel, so it's registered here for the keys and the edit mode's help.
-pub(super) const TOOLS: [Tool; 8] = [
+/// The selection (#187, play_editor_select.rs) is last, so the toolbar's other entries keep their
+/// places; its key V (the selection tool's in the common paint and layout programs, the demo's
+/// choice) is edit mode's only: in play V is the skill's and the Squad Command menu's.
+pub(super) const TOOLS: [Tool; 9] = [
     Tool { key: KeyCode::KeyP, key_name: "P", panel: Panel::Scenery, name: "scenery", about: "any level's buildings and static scenery" },
     Tool { key: KeyCode::KeyO, key_name: "O", panel: Panel::Objects, name: "objects", about: "pickups, weapons, grenades, breakables" },
     Tool { key: KeyCode::KeyN, key_name: "N", panel: Panel::Npcs, name: "NPCs", about: "any character type, friend or enemy" },
@@ -189,6 +193,8 @@ pub(super) const TOOLS: [Tool; 8] = [
     Tool { key: KeyCode::KeyU, key_name: "U", panel: Panel::Music, name: "music", about: "any level's music" },
     Tool { key: KeyCode::KeyL, key_name: "L", panel: Panel::Levels, name: "level", about: "the map to build on (what's placed goes)" },
     Tool { key: super::testgallery::KEY, key_name: "[", panel: Panel::Gallery, name: "gallery", about: "the game's unused pictures and faces" },
+    Tool { key: super::editor_select::KEY, key_name: "V", panel: Panel::Select, name: "select",
+           about: "click a thing to move, turn, copy or delete it; undo and redo" },
 ];
 
 /// A switch between the modes, asked for (F5, a hook) and done as the state changes (`to_edit`,
@@ -276,7 +282,9 @@ pub(super) enum Now {
 /// or a piece's lowest point or origin as the tool put it, an NPC's feet) and its turn (rad),
 /// whether it was put in the air (to drop, or hang), its root in the world (objects and scenery;
 /// an NPC is `Squad`'s, by its number), where it is now and whether its root has been seen yet
-/// (it's made by the tool's commands).
+/// (it's made by the tool's commands). The selection's edits (#187) keep `at` and `yaw` where it was
+/// moved and turned to.
+#[derive(Clone)]
 pub(super) struct Placement {
     pub(super) id: u32,
     pub(super) thing: Thing,
@@ -299,16 +307,52 @@ pub(super) struct Placements {
 }
 
 impl Placements {
-    /// Lists a thing just placed; its number (1, 2, ...).
-    pub(super) fn add(&mut self, thing: Thing, at: Vec3, yaw: f32, air: bool, entity: Option<Entity>) -> u32 {
-        self.next += 1;
-        let id = self.next;
+    /// Lists a thing just placed under number `id` if one is given (#187: a thing the selection's
+    /// undo makes again keeps the number it had, and a paste takes the one `reserve` gave it), else
+    /// the next (1, 2, ...); its number. The list stays in the numbers' order.
+    pub(super) fn add_as(&mut self, id: Option<u32>, thing: Thing, at: Vec3, yaw: f32, air: bool, entity: Option<Entity>) -> u32 {
+        let id = id.unwrap_or_else(|| self.reserve());
+        self.next = self.next.max(id);
         let p = Placement { id, thing, at, yaw, air, entity, now: Now::Here, seen: entity.is_none() };
         if std::env::var("BF_TOOLS_LOG").is_ok() {
             println!("placement {}", listing(&p));
         }
-        self.list.push(p);
+        self.list.retain(|q| q.id != id);
+        let at = self.list.iter().position(|q| q.id > id).unwrap_or(self.list.len());
+        self.list.insert(at, p);
         id
+    }
+
+    /// A number for a thing still to be made (#187: a paste, which its tool makes in the next frame,
+    /// or once its piece is built): no other thing takes it.
+    pub(super) fn reserve(&mut self) -> u32 {
+        self.next += 1;
+        self.next
+    }
+
+    /// Placed thing `id`, if it's listed.
+    pub(super) fn get(&self, id: u32) -> Option<&Placement> {
+        self.list.iter().find(|p| p.id == id)
+    }
+
+    /// A placed thing taken off the map (#187: the selection deleted it): struck off the list, and
+    /// its listing given back (what the undo makes it again from).
+    pub(super) fn take(&mut self, id: u32) -> Option<Placement> {
+        let k = self.list.iter().position(|p| p.id == id)?;
+        let p = self.list.remove(k);
+        if std::env::var("BF_TOOLS_LOG").is_ok() {
+            println!("placement {} taken off the map", p.id);
+        }
+        Some(p)
+    }
+
+    /// Placed thing `id` moved and turned by the selection (#187): its listing's place (`at`, as the
+    /// tool's: an object's lowest point, a piece's origin, an NPC's feet), turn and whether it's in
+    /// the air are now these.
+    pub(super) fn moved(&mut self, id: u32, at: Vec3, yaw: f32, air: bool) {
+        if let Some(p) = self.list.iter_mut().find(|p| p.id == id) {
+            (p.at, p.yaw, p.air) = (at, wrap_angle(yaw), air);
+        }
     }
 
     /// An NPC's team, behaviour or follow changed (J, ;, ', the hooks): its listing keeps it.
@@ -355,8 +399,8 @@ impl Placements {
     }
 }
 
-/// A placed thing in words, for the logs.
-fn describe(thing: &Thing) -> String {
+/// A placed thing in words, for the logs (and the selection's, #187).
+pub(super) fn describe(thing: &Thing) -> String {
     match thing {
         Thing::Object { label, kind, team } => format!("object {label} ({kind:?}{})", team.map_or(String::new(), |t| format!(", team {t}"))),
         Thing::Scenery { zone, kind, archetype } => format!("scenery {zone} h_{kind:08x} (archetype h_{archetype:08x})"),
@@ -414,10 +458,20 @@ pub fn plugin(app: &mut App) {
 pub(super) const SCENERY_PLAY_KEY: KeyCode = KeyCode::Backslash;
 
 /// The registry's keys (`TOOLS`): each opens its tool's menu, or closes it if it's the one open
-/// (before the tools read their menus' keys). The scenery tool's is `SCENERY_PLAY_KEY` in play.
+/// (before the tools read their menus' keys). The scenery tool's is `SCENERY_PLAY_KEY` in play; the
+/// selection's acts in edit mode only (#187: it works at the mouse pointer, and V is the skill's in
+/// play). In edit mode none acts with Ctrl held: Ctrl+V and Ctrl+Y are the selection's paste and redo
+/// (play_editor_select.rs `CHORD_KEYS`).
 pub(super) fn open_tools(keys: Res<ButtonInput<KeyCode>>, mut tools: ResMut<Tools>, mode: Res<State<EditorMode>>) {
+    let play = *mode.get() == EditorMode::Play;
+    if !play && keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]) {
+        return;
+    }
     for t in &TOOLS {
-        let key = if t.panel == Panel::Scenery && *mode.get() == EditorMode::Play { SCENERY_PLAY_KEY } else { t.key };
+        if t.panel == Panel::Select && play {
+            continue;
+        }
+        let key = if t.panel == Panel::Scenery && play { SCENERY_PLAY_KEY } else { t.key };
         if keys.just_pressed(key) {
             tools.panel = if tools.panel == t.panel { Panel::None } else { t.panel };
         }
@@ -485,15 +539,19 @@ fn set_capture(windows: &mut Query<&mut Window, With<PrimaryWindow>>, capture: b
 }
 
 /// A map starts: nothing placed, no switch or flight under way, the edit camera from before
-/// dropped (it was another map's); the pointer cross made (the tools' messages show on the editor's
-/// screen's status bar, play_editor_screen.rs). Starting in edit mode (`--edit`, or a level switch
-/// while editing): the squad leaves at once, the edit camera behind and above the start.
+/// dropped (it was another map's); nothing selected and no history (play_editor_select.rs
+/// `start_map`: here, not a system of its own, which moved `OnEnter(Playing)`'s order); the
+/// pointer cross made (the tools' messages show on the editor's screen's status bar,
+/// play_editor_screen.rs). Starting in edit mode (`--edit`, or a level switch while editing): the
+/// squad leaves at once, the edit camera behind and above the start.
 #[allow(clippy::too_many_arguments)]
 fn start_map(mut commands: Commands, mode: Res<State<EditorMode>>, mut editor: ResMut<Editor>, mut placements: ResMut<Placements>,
              mut tools: ResMut<Tools>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut hits: ResMut<AiHits>,
-             mut windows: Query<&mut Window, With<PrimaryWindow>>) {
+             mut windows: Query<&mut Window, With<PrimaryWindow>>,
+             (mut selection, mut asks): (ResMut<super::editor_select::Selection>, ResMut<super::editor_select::Asks>)) {
     *placements = Placements::default();
     *editor = Editor { help: editor.help, ..default() };
+    super::editor_select::start_map(&mut selection, &mut asks);
     let mark = commands.spawn((PointerMark, Visibility::Hidden,
                                Node { position_type: PositionType::Absolute, width: Val::Px(0.0), height: Val::Px(0.0), ..default() })).id();
     for (left, top, width, height) in [(-MARK_HALF, -MARK_THICK * 0.5, MARK_HALF * 2.0, MARK_THICK), (-MARK_THICK * 0.5, -MARK_HALF, MARK_THICK, MARK_HALF * 2.0)] {
