@@ -1749,14 +1749,17 @@ const H_HOME_HEIGHT: u32 = 0x062F_BAF0;
 /// holding cover takes both into its cover goal's hook first (play_cover.rs `hit`, `shot_at`: the
 /// hits that blow the cover, the peeks cut short; #384). A near miss on a brain that knows an enemy,
 /// the hook not keeping it, is EVT_SHOT_AT for its goal machine (play_restart.rs: `default`'s
-/// GOAL_DODGE 1 : NOOP 9 over the attack goal; #405), and so is one on a test map NPC set to fight.
+/// GOAL_DODGE 1 : NOOP 9 over the attack goal; #405), and so is one on a test map NPC set to fight that knows a
+/// contact or holds a turret with its ray clear (#619: its ATTACK_GUARD on the calm path).
 pub fn attacked(u: &mut Player, by: Who, hit: bool) {
     if u.dead {
         return;
     }
     let me = u.who();
-    // (a brainless AI knows an enemy by its sensor's contacts; a brain by brain+0x3c4 bit 7, below)
-    let knows = !u.sensor.contacts.is_empty();
+    // (a brainless AI knows an enemy by its sensor's contacts, a test map NPC set to fight also by a turret contact whose ray is
+    // clear, which the contact walk counts as it counts a character (FUN_000447b0, #540: `knows_enemy`; #619); a brain by
+    // brain+0x3c4 bit 7, below)
+    let knows = !u.sensor.contacts.is_empty() || (u.npc.is_some_and(|n| n.fight) && u.sensor.turrets.enemy_known());
     // (a near miss is the message EVT_SHOT_AT, which the brain's handler relays to the event-triggers listening to the
     // character first, 0x3dd57-0x3dd80: #450. A hit's EVT_DAMAGED is relayed where the damage handler runs, play_enemies.rs
     // `damaged`)

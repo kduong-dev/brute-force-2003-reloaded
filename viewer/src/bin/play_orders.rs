@@ -126,15 +126,14 @@ pub fn personality_of(u: &Player, game: &Game) -> u32 {
 ///  - an AI squad member's is its mode's (`personality_of`);
 ///  - a test map NPC that follows (it reaches `think` through `follow::npc_follows`) and is a **dummy** never fires
 ///    (#364's rule), a turret no exception: None. The turret pass still makes its contact and posts the event;
-///  - one set to fight answers by its mode's personality, FOLLOW's, when its type names one (47 types: the squad's four, the
-///    marines, McTavish, the friendly colonists, the deathmatch types); a type with none (81 types, most of them the enemies':
-///    one placed as a friend that follows) by its FREEWILL personality, the placement's else the type's
-///    (`goals::npc_personality`). That is the demo's choice for its own follow, after the game's rule: a fresh brain runs FOLLOW
-///    for a squad type and FREEWILL for any other (FUN_00016ff0, code-map ai.md), and 120 of the 128 types answer EVT_TURRET
-///    through their FREEWILL personality.
+///  - one set to fight answers by the game's rule (`goals::npc_turret_personality`, the one a standing NPC takes too: a fresh
+///    brain runs FOLLOW for a squad type and FREEWILL for any other, FUN_00016ff0, code-map ai.md): a squad type's FOLLOW
+///    personality (47 types: the squad's four, the marines, McTavish, the friendly colonists, the multiplayer types, which
+///    are the types that name one), any other type's FREEWILL personality, the placement's else the type's
+///    (`goals::npc_personality`). 126 of the 128 types have the entry by it.
 fn turret_personality(u: &Player, game: &Game) -> Option<u32> {
     let Some(npc) = u.npc else { return Some(personality_of(u, game)) };
-    npc.fight.then(|| Some(personality_of(u, game)).filter(|&p| p != 0).unwrap_or_else(|| goals::npc_personality(u, game)))
+    npc.fight.then(|| goals::npc_turret_personality(u, game))
 }
 
 /// The idle pauses `u` draws in its mode (its personality's EVT_IDLE_VARY_DATA entry, play.rs
@@ -1048,18 +1047,19 @@ mod tests {
     }
 
     /// #619: the personality EVT_TURRET's goal is drawn from. A squad member's is its mode's; a test map NPC that follows is
-    /// None for a dummy (#364: it never fires) and, set to fight, answers by its type's FOLLOW personality when it names one,
-    /// else by its FREEWILL one: the placement's, else the type's.
+    /// None for a dummy (#364: it never fires) and, set to fight, answers by its type's FOLLOW personality when it is a squad
+    /// type (the game's rule, FUN_00016ff0), else by its FREEWILL one: the placement's, else the type's.
     #[test]
     fn a_following_npc_answers_a_turret_by_follow_else_freewill_and_a_dummy_never() {
         use bf_viewer::bf::character_type::{CharacterType, TypeAi};
         let mut game = Game::empty(bf_viewer::bf::bxml::SchemaSet::default());
         let (freewill, follow, placed) = (0x1111_1111, 0x2222_2222, 0x3333_3333);
-        // (a type with both, as the squad's four and the marines have them, and one with FREEWILL alone, as most enemies' types)
+        // (a squad type, which names both, as the squad's four and the marines do, and one that isn't, with FREEWILL alone, as most
+        // enemies' types: the game's brain runs FOLLOW for the first and FREEWILL for the second, FUN_00016ff0)
         let (both, alone) = (0x0abc_def0, 0x0abc_def1);
-        let ai = |personalities: [u32; 6]| CharacterType { ai: TypeAi { personalities, ..Default::default() }, ..Default::default() };
-        game.character_types.insert(both, ai([freewill, follow, 0, 0, 0, 0]));
-        game.character_types.insert(alone, ai([freewill, 0, 0, 0, 0, 0]));
+        let ai = |squad: bool, personalities: [u32; 6]| CharacterType { player_type: squad, ai: TypeAi { personalities, ..Default::default() }, ..Default::default() };
+        game.character_types.insert(both, ai(true, [freewill, follow, 0, 0, 0, 0]));
+        game.character_types.insert(alone, ai(false, [freewill, 0, 0, 0, 0, 0]));
         let mut u = Player::new(0);
         u.kind = both;
         assert_eq!(turret_personality(&u, &game), Some(follow), "a squad member: its mode's, FOLLOW");
@@ -1067,9 +1067,12 @@ mod tests {
         assert_eq!(turret_personality(&u, &game), Some(0), "a member in a mode the type names nothing for: no entry, as before");
         u.command.mode = Mode::Follow;
         u.npc = Some(testtools::Npc { id: 1, fight: true, face: 0.0, follow: true });
-        assert_eq!(turret_personality(&u, &game), Some(follow), "a follower set to fight: FOLLOW's");
+        assert_eq!(turret_personality(&u, &game), Some(follow), "a follower set to fight, a squad type: FOLLOW's");
+        u.enemy.personality = placed;
+        assert_eq!(turret_personality(&u, &game), Some(follow), "a squad type's FOLLOW before a placement's FREEWILL");
+        u.enemy.personality = 0;
         u.kind = alone;
-        assert_eq!(turret_personality(&u, &game), Some(freewill), "no FOLLOW personality: its FREEWILL");
+        assert_eq!(turret_personality(&u, &game), Some(freewill), "not a squad type: its FREEWILL");
         u.enemy.personality = placed;
         assert_eq!(turret_personality(&u, &game), Some(placed), "the placement's FREEWILL before the type's");
         u.npc = Some(testtools::Npc { id: 1, fight: false, face: 0.0, follow: true });

@@ -1713,8 +1713,9 @@ pub fn guard_failed(m: &mut Player) {
 ///
 /// **EVT_TURRET's GOAL_ATTACK_GUARD on a hostile turret (#619)** runs for the NPC as it runs for a level
 /// character's brain (play_brain.rs `think`, `calm`; play_turret_contacts.rs): the sense step has made the turret
-/// a contact and queued the event already (`update_player`), and the goal answers it by the NPC's personality
-/// (`npc_personality`: the placement's, else the type's FREEWILL; 120 of the 128 types have an entry for it). In the
+/// a contact and queued the event already (`update_player`), and the goal answers it by the personality the game's brain
+/// would run (`npc_turret_personality`: a squad type's FOLLOW, any other type's FREEWILL; 126 of the 128 types have an entry
+/// for it), where the attack goal and the goals over it keep the NPC's FREEWILL (`npc_personality`). In the
 /// brains' order: the fall-back (20.17), the dodge (20.15) and the hit reactions (20.2) go over it, it (18.5) goes
 /// over the attack goal (18), which waits under it and starts again once the turret is gone; with no contact to
 /// fight (no character known, or none it can use) the goals over it run while the NPC holds a turret
@@ -1810,7 +1811,7 @@ pub fn npc_fight(m: &mut Player, game: &Game, everyone: &[follow::Lead], g: Opti
     // GOAL_ATTACK_GUARD on a turret (#619, play_turret_contacts.rs): EVT_TURRET's 18.5, under the fall-back, the dodge and the
     // hit reactions above (20.17, 20.15, 20.2), over the attack goal, which waits under it and starts again after it: the
     // brains' place for it (play_brain.rs `think`)
-    if let Some(turret) = npc_turret(m, game, g.as_deref_mut(), personality, &label, dt) {
+    if let Some(turret) = npc_turret(m, game, g.as_deref_mut(), &label, dt) {
         return turret;
     }
     let (standoff, near) = (standoff(m, game), near_bound(m, game));
@@ -1851,25 +1852,41 @@ pub fn npc_fight(m: &mut Player, game: &Game, everyone: &[follow::Lead], g: Opti
     }
 }
 
-/// A test map NPC's FREEWILL personality (the one `npc_fight` draws its goals from): the placement's, else its type's
-/// `personality-freewill` (`TypeAi::personalities[0]`); 0 when it has neither. `play_enemies.rs` `spawned` sets the
-/// placement's or the type's as the model loads, which may come after the NPC's first contact. The game runs FREEWILL
-/// for a brain whose type isn't a squad type (FUN_00016ff0 puts a squad type's in FOLLOW), which is every type the demo
-/// puts a fighting NPC of; a squad type's standing NPC takes it too, as it did before #619.
+/// A test map NPC's FREEWILL personality (the one `npc_fight` draws its attack goal and the goals over it from): the
+/// placement's, else its type's `personality-freewill` (`TypeAi::personalities[0]`); 0 when it has neither.
+/// `play_enemies.rs` `spawned` sets the placement's or the type's as the model loads, which may come after the NPC's first
+/// contact. EVT_TURRET's goal is drawn from `npc_turret_personality` instead.
 pub fn npc_personality(m: &Player, game: &Game) -> u32 {
     Some(m.enemy.personality).filter(|&p| p != 0).or(game.character_type(m.kind).map(|t| t.ai.personalities[0])).unwrap_or(0)
 }
 
+/// The personality EVT_TURRET's GOAL_ATTACK_GUARD is drawn from for the test map NPC `m` (#619, by the game's rule: a fresh
+/// brain runs FOLLOW for a squad type, type+0x1a8 bit 0, `CharacterType::player_type`, and FREEWILL for any other,
+/// FUN_00016ff0, code-map ai.md), standing or following (play_orders.rs `turret_personality`): a squad type's FOLLOW
+/// personality, any other type's FREEWILL one (`npc_personality`). The 47 squad types are exactly the types that name a
+/// FOLLOW personality (all h_169b2725, which has the entry): the squad's four, the marines, McTavish, the friendly colonists
+/// and the multiplayer types, whose own FREEWILL personalities (h_066f2bf6, h_115ad7f3, h_145901da) have none. A squad type
+/// that named none would take its FREEWILL one. The attack goal and the goals over it (the dodge, the hit reactions) keep
+/// the NPC's FREEWILL, as before #619.
+pub fn npc_turret_personality(m: &Player, game: &Game) -> u32 {
+    game.character_type(m.kind)
+        .filter(|t| t.player_type)
+        .map(|t| t.ai.personalities[brain::Mode::Follow.index()])
+        .filter(|&p| p != 0)
+        .unwrap_or_else(|| npc_personality(m, game))
+}
+
 /// GOAL_ATTACK_GUARD on a turret for the test map NPC `m` this frame (#619; the brains' `turret_goal`, play_brain.rs, and
-/// play_turret_contacts.rs `think`: the event's goal, its start, update and end), `personality` its own (`npc_personality`),
+/// play_turret_contacts.rs `think`: the event's goal, its start, update and end), drawn from `npc_turret_personality`,
 /// `label` its name for the log: its move when the goal has the frame, None when it doesn't run. The goal's start gives up
 /// what ran before as an event's push does (FUN_0003b750, as the brains' do): the calm goals' walk, the attack goal's
 /// approach and pursuit (to start again after it, `Goals::fight_paused`), the route. Each frame it stands (FUN_0004d970 mode
 /// 1), turned the look's way (`Npc::face`, which the NPC's stand turns it to), the gun up, and fires at the turret's sphere
 /// centre when the attack check passes, with no miss (FUN_00024f80 at 0x253e5-0x25447: no aim). A squad type is spared the
 /// gun's reach test (its brain+0x3c4 bit 8, `CharacterType::player_type`), as `squad_goal`'s members are.
-fn npc_turret(m: &mut Player, game: &Game, g: Option<&mut Graph>, personality: u32, label: &str, dt: f32) -> Option<NpcMove> {
+fn npc_turret(m: &mut Player, game: &Game, g: Option<&mut Graph>, label: &str, dt: f32) -> Option<NpcMove> {
     let squad_type = game.character_type(m.kind).is_some_and(|t| t.player_type);
+    let personality = npc_turret_personality(m, game);
     let act = turret_contacts::think(m, personality, game, squad_type, Some(label), dt)?;
     if act.started {
         m.goals.calm_over();
@@ -1913,7 +1930,7 @@ fn npc_calm(m: &mut Player, game: &Game, g: Option<&mut Graph>, personality: u32
             return Some(NpcMove::Turret { fire: None, aim: look.is_some(), dodge });
         }
     }
-    npc_turret(m, game, g, personality, label, dt)
+    npc_turret(m, game, g, label, dt)
 }
 
 /// What a test map NPC's fight comes to this frame (`npc_fight`): it stands and fires at what it sees,
@@ -2191,8 +2208,10 @@ mod tests {
         assert!(matches!(mv, NpcMove::Turret { fire: Some(_), aim: true, dodge: None }), "the goal starts and fires: {mv:?}");
         assert!(turret_contacts::watch_target(&m).is_some(), "ATTACK_GUARD has the frame");
         assert_eq!(m.npc.map(|n| n.face), Some(0.0), "stood turned to the turret, dead ahead");
-        // (a near miss: taken at the next step, over the goal's 18.5; GOAL_DODGE refused, NOOP drawn)
-        restart::shot_at(&mut m);
+        // (a near miss: the NPC knows an enemy by the turret alone, so `attacked` posts EVT_SHOT_AT, taken at the next step, over
+        // the goal's 18.5; GOAL_DODGE refused, NOOP drawn)
+        brain::attacked(&mut m, Player::new(0).who(), false);
+        assert!(m.goals.pushed.posted(), "a turret contact with its ray clear is an enemy known: EVT_SHOT_AT is posted");
         npc_step(&mut m, &game, &list, &[]);
         assert!(!m.goals.pushed.posted(), "EVT_SHOT_AT is taken at the next step");
         assert!(turret_contacts::watch_target(&m).is_some(), "its NOOP: the goal goes on");
@@ -2259,5 +2278,55 @@ mod tests {
         let mv = npc_step(&mut m, &game, &list, &[]);
         assert!(matches!(mv, NpcMove::Turret { .. }), "{mv:?}");
         assert!(turret_contacts::goal_priority(&m).is_some());
+    }
+
+    /// #619's review: EVT_TURRET's goal is drawn from the personality the game's brain would run (FUN_00016ff0), for a standing
+    /// NPC as for a following one: a squad type's FOLLOW, any other type's FREEWILL. A squad type whose FREEWILL has no entry for
+    /// the event (the multiplayer marines', h_066f2bf6) answers by FOLLOW's all the same; a type that isn't one and whose FREEWILL
+    /// has none (m01_a's h_05578f70, m04_a's h_13ee9801) has no goal.
+    #[test]
+    fn a_standing_npc_answers_a_turret_by_follow_if_a_squad_type_else_freewill() {
+        use bf_viewer::bf::character_type::{CharacterType, TypeAi};
+        use bf_viewer::bf::personality::Personality;
+        let (_, mut game, mut list) = npc_by_a_turret(true);
+        // (`npc_by_a_turret`'s personality has the entry; a second, empty one stands for a FREEWILL that has none)
+        let (with_entry, empty) = (0x0bb5_86cf, 0x0bb5_86d0);
+        game.personalities.insert(empty, Personality { parent: 0, events: vec![] });
+        let ai = |squad: bool| CharacterType { player_type: squad, ai: TypeAi { personalities: [empty, with_entry, 0, 0, 0, 0], ..Default::default() }, ..Default::default() };
+        let (squad, other) = (0x0abc_def2, 0x0abc_def3);
+        game.character_types.insert(squad, ai(true));
+        game.character_types.insert(other, ai(false));
+        for (kind, answers) in [(squad, true), (other, false)] {
+            let (mut m, _, _) = npc_by_a_turret(true);
+            // (the placement gives no personality: the type's FREEWILL is the NPC's own; the pair's key names the NPC by its type)
+            m.enemy.personality = 0;
+            m.kind = kind;
+            list.pairs.insert((4, m.who()), turret_contacts::PairBits { ray: true, muzzle: true });
+            let mv = npc_step(&mut m, &game, &list, &[]);
+            assert_eq!(matches!(mv, NpcMove::Turret { fire: Some(_), aim: true, .. }), answers, "kind {kind:#x}: {mv:?}");
+            assert_eq!(turret_contacts::goal_priority(&m).is_some(), answers, "kind {kind:#x}: its goal");
+        }
+    }
+
+    /// #619's review: a test map NPC set to fight knows an enemy by a turret contact with its ray clear, as a brain does (the
+    /// contact walk counts a kind-5 entry with its ray bit as it counts a character, FUN_000447b0): `enemies::knows_an_enemy` is
+    /// what the damage handler reads, so a turret's bolt on it is EVT_DAMAGE_LIGHT or _HEAVY, not EVT_DAMAGED_NO_ENEMIES's stun or
+    /// knock-down, and a near miss on it is EVT_SHOT_AT for its goal machine (`brain::attacked`). A dummy keeps no enemy.
+    #[test]
+    fn an_npc_set_to_fight_knows_an_enemy_by_a_turret_with_its_ray_clear() {
+        let (mut m, game, list) = npc_by_a_turret(true);
+        assert!(!enemies::knows_an_enemy(&m), "no contact yet");
+        npc_step(&mut m, &game, &list, &[]);
+        assert_eq!(m.sensor.known(), 0, "no character in contact: the turret alone");
+        assert!(enemies::knows_an_enemy(&m), "a turret with its ray clear is an enemy known");
+        brain::attacked(&mut m, Player::new(0).who(), false);
+        assert!(m.goals.pushed.posted(), "a near miss is EVT_SHOT_AT");
+        // (a dummy: the same contact, no enemy known, and a near miss tells it nothing)
+        let (mut d, game, list) = npc_by_a_turret(false);
+        npc_step(&mut d, &game, &list, &[]);
+        assert!(turret_contacts::holds(&d), "its contact is the sense step's");
+        assert!(!enemies::knows_an_enemy(&d), "a dummy keeps no enemy");
+        brain::attacked(&mut d, Player::new(0).who(), false);
+        assert!(!d.goals.pushed.posted(), "no EVT_SHOT_AT for a dummy");
     }
 }

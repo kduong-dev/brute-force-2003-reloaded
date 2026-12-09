@@ -90,10 +90,12 @@
 //! 0x37d85 starts it again). **A test map NPC set to fight** (#619; the map editor's placed NPCs, `BF_TEST_NPC`; it stands in
 //! for a level character, whose brain answers the event) runs it too, in the brains' order: a standing one through
 //! play_goals.rs `npc_fight` (the fall-back, the dodge and the hit reactions over it, it over its attack goal, and on the
-//! calm path the goals over it, as the brain's `calm`; its personality `npc_personality`: the placement's, else its type's
-//! FREEWILL), a following one through play_orders.rs `think` (FOLLOW's personality, or its FREEWILL one for a type with no
-//! FOLLOW personality: `turret_personality`). **A dummy runs none** (#364: it never fires): the pass still gives it the
-//! contact and posts the event, which nothing answers (`let_go` ends a goal it ran as a fighter).
+//! calm path the goals over it, as the brain's `calm`), a following one through play_orders.rs `think`
+//! (`turret_personality`); both draw the goal from the personality the game's brain would run (`npc_turret_personality`: a
+//! squad type's FOLLOW, any other type's FREEWILL, FUN_00016ff0). **A dummy runs none** (#364: it never fires): the pass
+//! still gives it the contact and posts the event, which nothing answers (`let_go` ends a goal it ran as a fighter). An NPC
+//! set to fight knows an enemy by a turret contact with its ray clear (`enemy_known`) as a brain does: a near miss on it is
+//! EVT_SHOT_AT (play_brain.rs `attacked`) and a bolt on it EVT_DAMAGE_LIGHT or _HEAVY (play_enemies.rs `knows_an_enemy`).
 //!
 //! Not modelled: ATTACK_GUARD's start's call for help (EVT_ALARM_CLOSE_RANGE to the friends within 15 m, 0x31943:
 //! it names its contact's world point, which the demo's calls take from a character); EVT_DEBUG1 (93) about a
