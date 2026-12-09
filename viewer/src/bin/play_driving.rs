@@ -128,7 +128,8 @@ const POWER: f32 = 32.0;
 /// a hummer that ran down mp8's 16.3 degree ramp into the wall at its foot stuck there for good) to what climbs 28.2
 /// degrees at a full press (18 sin 28.2 = 8.5): the ticket's "about 25" with a margin, so that a 25 degree ramp is climbed
 /// at a usable pace (net 0.9 m/s^2 over the slope's 7.6; 7.8, which climbs 25.7 degrees, only crawled up it at 1 m/s in 6 s)
-/// where forward's `LAUNCH` climbs 30. The `POWER` over the speed still caps the pull past 3.8 m/s.
+/// where forward's `LAUNCH` climbs 30. The `POWER` over the speed now caps the pull past 3.8 m/s (with the old 5,
+/// 32 / 5 = 6.4 m/s was above `REVERSE_SPEED`: it never did).
 const REVERSE_LAUNCH: f32 = 8.5;
 /// Over how much speed under the pedal's top speed (m/s) the pull fades to nothing, so it reaches it and holds it:
 /// **invented**. Past the pedal's speed the engine brakes, faded in over the same to `COAST` and the slope's pull
